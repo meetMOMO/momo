@@ -1,26 +1,27 @@
 # Ember 文本 MVP 部署规划与评审
 
-2026-12-16 · 依据[部署原稿 v0.3](../../整体技术与部署规划.md)、[产品计划](../../README.md)及[数据地图](../../docs/data-lifecycle.md)。下文区分已采用的设计、候选服务和待实测的参数。仓库目前只有工程和需求工具，产品服务尚未部署。
+2026-12-16 · [产品计划](../../README.md) · [技术栈](tech-stack.md) · [数据地图](../../docs/data-lifecycle.md)
 
 ## 首轮部署范围
 
 ```mermaid
 flowchart LR
-  Web[Web 客户端] --> API[会话 API]
+  Web[React 静态站点] -->|HTTP 读写| API[Hono API]
+  API -->|SSE 状态通知| Web
   API --> AI[生成与审核服务]
-  API <--> DB[(PostgreSQL 会话、权限、事实和 outbox)]
-  Worker[后台处理器] <--> DB
+  API <-->|Drizzle ORM + pg| DB[(PostgreSQL)]
+  Worker[Node.js Worker] <-->|Drizzle ORM + pg| DB
+  Worker -->|记忆提取| AI
   Worker --> Files[私有导出存储]
   API -->|授权下载| Files
+  Migration[Drizzle Kit 迁移任务] --> DB
 ```
 
-| 原稿章节   | 评审结论                         | 执行方式                                                                                                                                              |
-| ---------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| §1–3、§5   | 采纳会话边界                     | TypeScript API 负责归属校验、危机分流、全文审核、短事务提交和交付前复查。生成、审核和其他网络调用在数据库事务外执行。浏览器只接收仍可见的已提交结果。 |
-| §4、§9–10  | 采纳分进程和分环境部署           | 先用 Docker Compose 验证 API、后台处理器、PostgreSQL 与模拟服务。API 和处理器可共用镜像，分别启动和扩缩容。验证环境只接合成数据。                     |
-| §6         | 采纳事务 outbox，修正完成条件    | 首轮用 PostgreSQL 轮询作对照基线。Trigger.dev 是可选唤醒方式。两者都从业务库领取事件，调度中断后可补扫。                                              |
-| §7、§11–14 | 采纳验收目标，统一计时和去重边界 | 文本按浏览器可见计时。问候和语音独立关闭、独立验证。首版暂缓独立问候调度器、音频输入、Rust 和第二套状态库。                                           |
-| §3–4、§8   | 保留为候选                       | Supabase Postgres/Auth、Cloudflare Pages、AI Gateway、R2 可分别评估。区域、供应商合同、连接数、镜像规格和副本数由目标地区、压测及恢复演练决定。       |
+首轮用 Docker Compose 启动 API、Worker、PostgreSQL 和模拟外部服务，验证环境只接收合成数据。Web 由 Vite 构建为静态资源。API 与 Worker 可共用镜像，分别启动和扩缩容。产品服务尚未部署。
+
+- **API** 负责归属校验、危机分流、全文审核、短事务提交和交付前复查。生成、审核和其他网络调用在数据库事务外执行。浏览器按[交付流程](tech-stack.md#一轮聊天如何交付)读取完整回复。
+- **Worker** 轮询 PostgreSQL outbox，调度中断后从数据库补扫。Trigger.dev 仅作可选唤醒方式。首版暂缓独立问候调度器、音频输入、Rust 和第二套状态库。
+- **部署环境** 分别评估 Supabase Postgres/Auth、Cloudflare Pages、AI Gateway 和 R2。目标地区、供应商合同、压测与恢复演练结果决定服务选择、连接数、镜像规格和副本数。
 
 ## 后台事件与删除
 
@@ -32,7 +33,7 @@ flowchart LR
 6. **删除清理单独处理。** 依 `deletion_id` 和目标存储幂等执行，后续数据版本递增或撤权不得取消清理。恢复旧快照时按[恢复规则](../../docs/data-lifecycle.md#从旧快照恢复)核验独立删除登记、授权变更及危机暂停状态，完成 [D1–D6](../../docs/data-lifecycle.md#3-删除验证表) 的适用检查后再开放。
 7. 外部调用无法跟数据库一起回滚。每次尝试有独立费用记录，供应商支持时复用逻辑幂等键。结果未知且不能去重时暂停付费重试，按回执核对。在途请求涉及删除时跟踪外部副本处理结果。
 
-原稿 §6.4 仅比较事件行与旧执行者持有的租约和版本，同一过期值仍能相等。[完成条件复验](#完成条件复验)给出了反例。参考 PostgreSQL 的 [SKIP LOCKED 语义](https://www.postgresql.org/docs/18/sql-select.html#SQL-FOR-UPDATE-SHARE)和[数据库时钟](https://www.postgresql.org/docs/18/functions-datetime.html#FUNCTIONS-DATETIME-CURRENT)。
+仅检查事件编号、租约截止时间和数据版本是否与领取时相同，会错误放行已过期的任务。[完成条件复验](#完成条件复验)给出了反例。参考 PostgreSQL 的 [SKIP LOCKED 语义](https://www.postgresql.org/docs/18/sql-select.html#SQL-FOR-UPDATE-SHARE)和[数据库时钟](https://www.postgresql.org/docs/18/functions-datetime.html#FUNCTIONS-DATETIME-CURRENT)。
 
 ## 身份、数据流与地区
 
@@ -42,18 +43,19 @@ flowchart LR
 | 数据库连接 | API、处理器与数据库尽量同区。若选 Supabase，常驻容器按网络可达性验证直连或会话池。核算各副本连接总量并预留迁移和管理连接。若选 Supabase 共享事务池，按对应连接模式核对驱动的预处理语句和流水线配置，验证事务间无身份残留。见[连接指南](https://supabase.com/docs/guides/database/connecting-to-postgres)。                                                                                                   |
 | 网关与模型 | 先用模拟服务建立对照。启用网关前逐条确认生成、审核、语音路由支持情况及数据去向。关闭敏感内容的[响应缓存](https://developers.cloudflare.com/ai-gateway/features/caching/)和[正文日志](https://developers.cloudflare.com/ai-gateway/observability/logging/)，另查 Logpush、追踪、错误上报和供应商留存。故障切换只允许已核验的服务，计入预算。审核不可用时走预设提示。                                          |
 | 导出与备份 | 对象保持私有。下载经应用逐次校验身份及最新删除状态，禁止共享缓存。若向用户发放 [R2 预签名 URL](https://developers.cloudflare.com/r2/api/s3/presigned-urls/)，有效期内持有者仍可能绕开应用复查。首轮只交付可撤销的应用链接。数据库备份、对象副本和独立变更登记分别验证恢复。                                                                                                                                  |
-| 试用地区   | [Supabase 区域清单](https://supabase.com/docs/guides/platform/regions)列出新加坡、东京和首尔等候选地区。原稿的 80–150 ms 没有测量依据。分开测用户到 API、API 到数据库及模型服务的实际链路。面向中国大陆时，另核对 [China Network 接入条件](https://developers.cloudflare.com/china-network/get-started/)、各产品覆盖和数据处理范围。网络接入与数据出境判断分别记录。                                         |
+| 试用地区   | [Supabase 区域清单](https://supabase.com/docs/guides/platform/regions)列出新加坡、东京和首尔等候选地区。分别实测用户到 API、API 到数据库及模型服务的延迟。面向中国大陆时，另核对 [China Network 接入条件](https://developers.cloudflare.com/china-network/get-started/)、各产品覆盖和数据处理范围。网络接入与数据出境判断分别记录。                                                                          |
 
 ## 部署与验收
 
 - **第 1–2 周**用合成数据和两个账号验证身份隔离、可见性、提交前后中断、旧任务、删除和费用记录。候选环境记录服务所在地区、网络路径、处理方及故障回退。先测单进程，再用两个消费者演练抢占和租约过期。
-- **上线演练**先由独立任务做向后兼容的数据库扩展，再滚动发布兼容新旧事件的 API 和处理器。先验证就绪检查、停止领取、在途任务恢复及旧镜像回退，再另行收缩旧字段。保留镜像、策略、模型及人格版本。记录数据库恢复点、实际恢复耗时、积压清空时间与失败告警，按结果确定容量。
+- **数据库迁移**按[数据库访问与迁移](tech-stack.md#数据库访问与迁移)生成和复核 SQL。独立任务使用迁移角色执行 `drizzle-kit migrate`，先做向后兼容的数据库扩展。迁移失败时停止发布。API 和 Worker 启动时不执行迁移。
+- **上线演练**迁移成功后，依次滚动发布兼容新旧事件的 API 和 Worker。先验证就绪检查、停止领取、在途任务恢复及旧镜像回退，再另行收缩旧字段。保留镜像、策略、模型及人格版本。记录数据库恢复点、实际恢复耗时、积压清空时间与失败告警，按结果确定容量。
 - **文本性能**以[发布指标](../../README.md#文本-mvp)为准。固定模型、地区、预热条件和输入分布，10 个并发会话至少 200 轮。用户发送到完整已审文本可见的目标为 P50 ≤ 2.5 秒、P95 ≤ 5 秒。首 token 是生成阶段内的诊断点，分段 P95 不相加。按[文本评估口径](../verification-report.md#文本评估口径)核对超时、降级与失败。
 - **独立 Beta**按 `(user_id, last_user_message_id)` 限制同一沉默期的可见问候，策略升级不重置额度。关闭后取消待发、隐藏未读、保留已读。语音按回复、音色及配置版本合并请求，分别测提交到可播放和发送到可播放，P95 目标为 3 秒和 8 秒。
 
 ## 完成条件复验
 
-2026-12-16 在 PostgreSQL 18.6 隔离容器中运行[合成数据 SQL](outbox-lease-check.sql)。六条记录依次为过期、用户版本已变、已经完成、授权撤回、正常、重新领取且期限相同。原稿 §6.4 的条件匹配全部六条。加入当前授权、用户版本、状态、领取代次和时钟检查后，首次只匹配第 5 条，再次执行匹配零条。
+2026-12-16 在 PostgreSQL 18.6 隔离容器中运行[合成数据 SQL](outbox-lease-check.sql)。六条记录依次为过期、用户版本已变、已经完成、授权撤回、正常、重新领取且期限相同。仅比较事件编号、租约截止时间和数据版本的对照组匹配全部六条。加入当前授权、用户版本、状态、领取代次和时钟检查后，首次只匹配第 5 条，再次执行匹配零条。
 
 同一脚本补验了以下边界。故意放宽条件的反例也有断言，以确认对照数据确实能暴露问题。
 

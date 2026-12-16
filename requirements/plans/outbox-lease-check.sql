@@ -14,7 +14,7 @@ INSERT INTO outbox_events VALUES
   (5, 1, 'processing', now() + interval '1 hour',   1, 1, NULL), -- 有效对照
   (6, 1, 'processing', now() + interval '1 hour',   1, 2, NULL); -- 同一截止时间，已重新领取
 
--- 模拟旧执行者持有的参数，批量执行 v0.3 第 6.4 节的 WHERE 条件。
+-- 对照组模拟旧执行者提交，只比较事件编号、租约截止时间和数据版本。
 CREATE TEMP TABLE claims AS
   SELECT id, lease_until, data_version, 1 AS claim_no FROM outbox_events;
 SAVEPOINT original;
@@ -26,8 +26,8 @@ BEGIN
     FROM claims c WHERE e.id = c.id AND e.lease_until = c.lease_until AND e.data_version = c.data_version
     RETURNING e.id
   ) SELECT array_agg(id ORDER BY id) INTO ids FROM accepted;
-  RAISE NOTICE 'v0.3 accepted %', ids;
-  IF ids IS DISTINCT FROM ARRAY[1,2,3,4,5,6] THEN RAISE EXCEPTION '原稿反例未复现'; END IF;
+  RAISE NOTICE 'equality-only check accepted %', ids;
+  IF ids IS DISTINCT FROM ARRAY[1,2,3,4,5,6] THEN RAISE EXCEPTION '仅比较领取时参数的反例未复现'; END IF;
 END $$;
 ROLLBACK TO original;
 

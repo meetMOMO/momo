@@ -15,3 +15,11 @@
 ## D-04 部署环境与供应商
 
 采用[评审后的部署规划](plans/deployment.md)。API 和后台处理器独立运行，复用同一业务数据库。Supabase 和 Cloudflare 按实际启用的服务分别评估，地区、容量和副本数由[部署演练](stories/release/EMBER-US-204-deployment.md)确定。[外部数据流验证](stories/release/EMBER-US-205-data-routing.md)覆盖正常请求、故障切换和日志导出。
+
+## D-05 文本 MVP 技术栈与消息交付
+
+2026-12-16 确定[技术栈](plans/tech-stack.md)。React 客户端与 Hono API 通过 Hono RPC 共享类型。SSE 只通知状态，浏览器通过 HTTP 按游标读取已提交的回复。首次交付与[断线恢复](stories/conversation/EMBER-US-001-turn-recovery.md)共用同一条读取路径，每次都复查当前权限和删除状态。
+
+## D-06 数据库访问与迁移
+
+API 和 Worker 统一使用 Drizzle ORM 与 `pg` 访问 PostgreSQL。两者共享表定义，分开授予运行权限。需要行锁和租约校验的操作在同一 Drizzle 事务内执行参数化 SQL。Drizzle Kit 生成的迁移纳入版本管理，发布时由独立任务执行。详见[数据库访问与迁移](plans/tech-stack.md#数据库访问与迁移)。

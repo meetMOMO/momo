@@ -6,19 +6,19 @@ Web、会话 API、后台任务和评估程序统一用 TypeScript。下表记�
 
 ## 已选技术
 
-| 层次 | 技术 | 在 Ember 中的职责 |
-| --- | --- | --- |
-| 工程 | Node.js 26、pnpm workspace、Nx、TypeScript、ESLint、Prettier | 统一构建、类型检查、测试和依赖管理，版本见[根项目清单](../../package.json) |
-| Web | [React](https://react.dev/) 19+、Vite、React Router | 构建静态部署的单页应用，提供聊天、记忆管理和设置页面 |
-| 样式与交互 | Tailwind CSS、[daisyUI](https://daisyui.com/docs/install/vite/)、[UI SDK](https://ui-sdk.dev/) | Tailwind CSS 负责布局，daisyUI 负责组件样式与主题。按需封装 UI SDK 的聊天滚动、行内编辑和键盘交互 |
-| 前端状态 | React 本地状态与 Context、TanStack Query | 输入草稿和主题留在界面层。查询会话、记忆和设置时按账号隔离内存缓存 |
-| 会话 API | [Hono](https://hono.dev/)、`@hono/node-server`、[Hono RPC](https://hono.dev/docs/guides/rpc)、Zod、`@hono/zod-validator` | 共享 HTTP 请求与响应类型，服务端校验输入、身份与资源归属，`handleTurn` 控制整轮对话 |
-| 通信 | HTTP、[SSE](https://hono.dev/docs/helpers/streaming) | HTTP 负责读写及按游标恢复。SSE 只通知处理状态和结果就绪 |
-| 数据 | PostgreSQL、[Drizzle ORM](https://orm.drizzle.team/docs/get-started-postgresql)、Drizzle Kit、`pg`（node-postgres） | Drizzle ORM 负责表定义、查询和事务，Drizzle Kit 管理 SQL 迁移，`pg` 提供驱动和连接池 |
-| 后台任务 | Node.js Worker、PostgreSQL 事务 outbox | 独立进程轮询、领取和重试记忆提取、删除清理与导出任务 |
-| AI 与角色 | 自研 TypeScript 会话、记忆、安全和 VAD 情绪模块，Zod 校验结构化结果 | 服务端分别调用生成与审核接口。模型只提出候选事实，记忆服务核对来源、授权和版本后写入 |
-| 测试与评估 | Vitest、Playwright、真实 PostgreSQL 容器、自研评估程序 | 验证时间衰减、浏览器重连、账号隔离、并发事务和跨天记忆 |
-| 部署与持续集成 | Docker、Docker Compose、GitHub Actions | 本地用模拟服务和合成数据联调，API 与 Worker 独立运行，数据库迁移单独执行 |
+| 层次           | 技术                                                                                                                     | 在 Ember 中的职责                                                                                 |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| 工程           | Node.js 26、pnpm workspace、Nx、TypeScript、ESLint、Prettier                                                             | 统一构建、类型检查、测试和依赖管理，版本见[根项目清单](../../package.json)                        |
+| Web            | [React](https://react.dev/) 19+、Vite、React Router                                                                      | 构建静态部署的单页应用，提供聊天、记忆管理和设置页面                                              |
+| 样式与交互     | Tailwind CSS、[daisyUI](https://daisyui.com/docs/install/vite/)、[UI SDK](https://ui-sdk.dev/)                           | Tailwind CSS 负责布局，daisyUI 负责组件样式与主题。按需封装 UI SDK 的聊天滚动、行内编辑和键盘交互 |
+| 前端状态       | React 本地状态与 Context、TanStack Query                                                                                 | 输入草稿和主题留在界面层。查询会话、记忆和设置时按账号隔离内存缓存                                |
+| 会话 API       | [Hono](https://hono.dev/)、`@hono/node-server`、[Hono RPC](https://hono.dev/docs/guides/rpc)、Zod、`@hono/zod-validator` | 共享 HTTP 请求与响应类型，服务端校验输入、身份与资源归属，`handleTurn` 控制整轮对话               |
+| 通信           | HTTP、[SSE](https://hono.dev/docs/helpers/streaming)                                                                     | HTTP 负责读写及按游标恢复。SSE 只通知处理状态和结果就绪                                           |
+| 数据           | PostgreSQL、[Drizzle ORM](https://orm.drizzle.team/docs/get-started-postgresql)、Drizzle Kit、`pg`（node-postgres）      | Drizzle ORM 负责表定义、查询和事务，Drizzle Kit 管理 SQL 迁移，`pg` 提供驱动和连接池              |
+| 后台任务       | Node.js Worker、PostgreSQL 事务 outbox                                                                                   | 独立进程轮询、领取和重试记忆提取、删除清理与导出任务                                              |
+| AI 与角色      | 自研 TypeScript 会话、记忆、安全和 VAD 情绪模块，Zod 校验结构化结果                                                      | 服务端分别调用生成与审核接口。模型只提出候选事实，记忆服务核对来源、授权和版本后写入              |
+| 测试与评估     | Vitest、Playwright、真实 PostgreSQL 容器、自研评估程序                                                                   | 验证时间衰减、浏览器重连、账号隔离、并发事务和跨天记忆                                            |
+| 部署与持续集成 | Docker、Docker Compose、GitHub Actions                                                                                   | 本地用模拟服务和合成数据联调，API 与 Worker 独立运行，数据库迁移单独执行                          |
 
 ## 应用与数据边界
 
