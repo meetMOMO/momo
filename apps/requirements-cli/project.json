@@ -5,7 +5,10 @@
   "sourceRoot": "apps/requirements-cli/src",
   "tags": ["scope:tooling", "type:app"],
   "targets": {
-    "build": {}, "lint": {}, "typecheck": {}, "test": {},
+    "build": {},
+    "lint": {},
+    "typecheck": {},
+    "test": {},
     "audit-requirements": {
       "dependsOn": ["build"],
       "cache": false,

@@ -6,6 +6,21 @@ Ember 要在跨天对话中记得用户的近况，接受更正，也能按要�
 
 **第 6 周交付内部文本版，第 12 周交付文本 MVP、评估报告和发布决定。** 主动问候和情感语音作为两个独立 Beta，默认关闭，分别验收。公开上线取决于目标地区和发布检查结果。下文的性能、保留期限和策略参数为首轮目标，实测从第 2 周开始记录。
 
+## 工程与需求入口
+
+仓库使用 pnpm workspace 和 Nx 管理 TypeScript 项目。当前可运行的是需求管理工具，聊天产品处于规划阶段。
+
+```bash
+# Node.js 26，pnpm 版本见 package.json 的 packageManager
+pnpm install --frozen-lockfile
+pnpm nx show projects
+pnpm test-all
+```
+
+- [开发与脚本索引](scripts/README.md)说明单项目运行、依赖图、增量检查和添加项目的方法。
+- [需求管理](requirements/README.md)提供[故事进度](requirements/status-overview.md)、[逐项验收](requirements/capability-matrix.md)和[交付路线图](requirements/roadmap.md)。改动故事后运行 `pnpm audit:requirements:update`，提交前用 `pnpm audit:requirements` 校验。
+- [整体技术与部署规划](整体技术与部署规划.md)记录部署方案。后台调度的选型差异见[决策记录](requirements/decisions.md)。
+
 ## 1. 先用一段对话验收产品
 
 | 时间 | 用户行为 | Ember 应有的表现 |

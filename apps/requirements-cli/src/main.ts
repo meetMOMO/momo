@@ -8,8 +8,13 @@ function markdown(text: string) {
   const slugger = new GithubSlugger();
   const headings = new Set<string>();
   const links: string[] = [];
-  marked.walkTokens(marked.lexer(text), token => {
-    if (token.type === 'heading') headings.add(slugger.slug(token.text));
+  const parser = new marked.Parser();
+  const body = text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '');
+  marked.walkTokens(marked.lexer(body), token => {
+    if (token.type === 'heading') {
+      const label = token.tokens ? parser.parseInline(token.tokens, parser.textRenderer) : token.text;
+      headings.add(slugger.slug(label));
+    }
     if (token.type === 'link' || token.type === 'image') links.push(token.href);
   });
   return { headings, links };

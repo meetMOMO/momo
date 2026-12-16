@@ -1,0 +1,19 @@
+# Ember 需求管理
+
+Web、会话 API、后台任务和评估共用一套产品需求。先看[状态总览](status-overview.md)找故事和依赖，再从[能力矩阵](capability-matrix.md)进入具体场景、预期结果和证据。
+
+| 要做的事           | 入口                                                                                                                                                     |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 了解范围和交付顺序 | [技术计划](../README.md) · [路线图](roadmap.md) · [决策记录](decisions.md)                                                                               |
+| 选择史诗           | [文本会话](epics/EMBER-EPIC-001.md) · [长期记忆](epics/EMBER-EPIC-002.md) · [评估与发布](epics/EMBER-EPIC-003.md) · [独立 Beta](epics/EMBER-EPIC-004.md) |
+| 新建或调整需求     | [编号与状态约定](CONVENTIONS.md) · [故事模板](stories/story.template.md) · [史诗模板](epics/epic.template.md)                                            |
+| 复核实现           | [验证记录](verification-report.md) · [评审问题模板](reviews/review.template.md) · [删除验证表](../docs/data-lifecycle.md#3-删除验证表)                   |
+
+故事文件中的 YAML `status` 是唯一的故事状态来源。史诗通过 `epic` 关联故事。每条验收标准（AC）的结果和证据写在故事正文。修改后在仓库根目录运行以下命令，将源文件与生成的视图一同提交。
+
+```bash
+pnpm audit:requirements:update
+pnpm audit:requirements
+```
+
+检查会验证结构、依赖、证据格式、需求文档中的本地 Markdown 链接和生成结果。真实服务、跨天场景与删除效果需要按 AC 单独验证。
