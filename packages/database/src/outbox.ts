@@ -1,0 +1,126 @@
+import { sql } from 'drizzle-orm';
+import { asUser, type Database, type Transaction } from './index.js';
+
+export type Job = {
+  id: string;
+  user_id: string;
+  reference: string;
+  operation: 'memory' | 'online' | 'external' | 'backup' | 'export';
+  claim_no: number;
+  data_version: number;
+  consent_version: number;
+};
+export async function takeJob(db: Database, ttl = 20000, only?: string) {
+  const [job] = (
+    await db.execute<Job>(sql`
+    update outbox set state='processing',claim_no=claim_no+1,lease_until=clock_timestamp()+${ttl}*interval '1 millisecond'
+    where id=(select id from outbox where operation<>'backup' and (operation in ('online','external') or channel_available('text')) and schema_version in (1,2) and ${only ? sql`id=${only}` : sql`true`} and
+      ((state='queued' and due_at<=clock_timestamp()) or (state='processing' and lease_until<=clock_timestamp()))
+      order by due_at,id limit 1 for update skip locked) returning *`)
+  ).rows;
+  return job;
+}
+async function lockCurrent(tx: Transaction, job: Job) {
+  await tx.execute(sql`select id from outbox where id=${job.id} for update`);
+  return !!(
+    await tx.execute(
+      sql`select id from outbox where id=${job.id} and state='processing' and claim_no=${job.claim_no} and operation=${job.operation} and reference=${job.reference} and user_id=${job.user_id} and data_version=${job.data_version} and consent_version=${job.consent_version} and lease_until>clock_timestamp()`
+    )
+  ).rowCount;
+}
+export function renew(db: Database, job: Job, ttl: number) {
+  return db.transaction(async tx => {
+    if (!(await lockCurrent(tx, job))) return false;
+    return !!(
+      await tx.execute(
+        sql`update outbox set lease_until=clock_timestamp()+${ttl}*interval '1 millisecond' where id=${job.id} and lease_until>clock_timestamp()`
+      )
+    ).rowCount;
+  });
+}
+export function failJob(db: Database, job: Job) {
+  return db.transaction(async tx => {
+    if (!(await lockCurrent(tx, job))) return false;
+    return !!(
+      await tx.execute(sql`update outbox set state=case when attempts>=4 then 'failed' else 'queued' end,attempts=attempts+1,
+      due_at=clock_timestamp()+power(2,attempts)*interval '1 second',lease_until=null,error_code='processing_error'
+      where id=${job.id} and lease_until>clock_timestamp()`)
+    ).rowCount;
+  });
+}
+export async function replay(db: Database, id: string) {
+  return (
+    (
+      await db.execute(
+        sql`update outbox set state='queued',attempts=0,error_code=null,due_at=clock_timestamp() where id=${id} and state='failed' and operation<>'backup'`
+      )
+    ).rowCount === 1
+  );
+}
+class Expired extends Error {}
+
+export function guardedJob<T>(db: Database, job: Job, work: (tx: Transaction) => Promise<T>) {
+  return asUser(db, job.user_id, async tx => {
+    const [a] = (
+      await tx.execute<{
+        memory: boolean;
+        memory_version: number;
+        data_version: number;
+        deleted_at: string | null;
+      }>(sql`
+      select memory,memory_version,data_version,deleted_at from accounts where user_id=${job.user_id} for update`)
+    ).rows;
+    if (!a || !(await lockCurrent(tx, job))) return;
+    if (job.operation === 'memory' || job.operation === 'export') {
+      if (
+        a.deleted_at ||
+        a.data_version !== job.data_version ||
+        !(await tx.execute(sql`select 1 where channel_available('text')`)).rowCount
+      )
+        return;
+      if (job.operation === 'memory') {
+        if (!a.memory || a.memory_version !== job.consent_version) return;
+        const source = await tx.execute(
+          sql`select 1 from turns where id=${job.reference} and state='committed' and kind='normal' and removed_at is null and memory_version=${a.memory_version}`
+        );
+        if (!source.rowCount) return;
+      }
+    } else if (
+      !(await tx.execute(sql`select 1 from deletions where id=${job.reference} and user_id=${job.user_id}`)).rowCount
+    )
+      return;
+    return work(tx);
+  });
+}
+
+export async function finishJob(db: Database, job: Job, work: (tx: Transaction) => Promise<void>, receipt?: string) {
+  try {
+    return (
+      (await guardedJob(db, job, async tx => {
+        await work(tx);
+        const marked =
+          await tx.execute(sql`update outbox set state='done',completed_at=clock_timestamp(),lease_until=null,receipt=${receipt ?? null},error_code=null
+        where id=${job.id} and claim_no=${job.claim_no} and state='processing' and lease_until>clock_timestamp()`);
+        if (!marked.rowCount) throw new Expired();
+        return true;
+      })) ?? false
+    );
+  } catch (e) {
+    if (e instanceof Expired) return false;
+    throw e;
+  }
+}
+
+export async function confirmFacts(tx: Transaction, job: Job, at: Date) {
+  await tx.execute(sql`update facts set state=case when valid_from+interval '24 hours'<${at} then 'blocked' else 'confirmed' end,
+    confirmed_at=case when valid_from+interval '24 hours'<${at} then null else ${at}::timestamptz end
+    where turn_id=${job.reference} and user_id=${job.user_id} and consent_version=${job.consent_version} and state='pending'`);
+}
+
+export async function verifyCleanup(tx: Transaction, job: Job) {
+  const remains = await tx.execute(sql`select 1 from deletions d where d.id=${job.reference} and (
+    exists(select 1 from facts f where f.source_no<=d.cutoff and (d.fact_key='all' or f.fact_key=d.fact_key)) or
+    exists(select 1 from turns t where t.source_no<=d.cutoff and (d.fact_key='all' or t.source_no=any(d.sources) or d.fact_key=any(t.used_keys)) and (t.input is not null or t.reply is not null)) or
+    exists(select 1 from exports e where e.data_version<d.version and e.body is not null))`);
+  if (remains.rowCount) throw new Error('cleanup_incomplete');
+}

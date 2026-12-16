@@ -1,0 +1,325 @@
+import { timingSafeEqual } from 'node:crypto';
+import { Hono } from 'hono';
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
+import { streamSSE } from 'hono/streaming';
+import { sign, verify } from 'hono/jwt';
+import { z } from 'zod';
+import {
+  sql,
+  asUser,
+  consent,
+  preview,
+  erase,
+  deletionProgress,
+  exportFile,
+  factKeys,
+  memoryList
+} from '@aiao/ember-database';
+import { ticket, speechConsent, streamAudio } from './speech.js';
+import { inbox, greetingConsent } from './greetings.js';
+import { screen } from './policy.js';
+import { authorized, conversation, Denied, openSession, read, register, type Session } from './store.js';
+import type { Engine } from './engine.js';
+
+const claims = { iss: 'ember-local', aud: 'ember-api' };
+const cookie = 'ember_session';
+const uuid = z.uuid();
+const deletionScope = z.strictObject({
+  key: z.enum([...factKeys, 'all']),
+  extras: z.array(z.number().int().positive()).max(1000).default([])
+});
+const login = z.strictObject({ user: z.string().min(1).max(64), password: z.string().min(1).max(128) });
+const message = z.strictObject({
+  client_message_id: uuid,
+  input: z
+    .string()
+    .min(1)
+    .max(2000)
+    .refine(text => !!text.trim())
+});
+export interface LoginConfig {
+  key: string;
+  users: Map<string, { password: string; region: string }>;
+}
+export async function authenticate(token: string | undefined, config: LoginConfig): Promise<Session> {
+  if (!token) throw new Denied(401);
+  try {
+    const payload = await verify(token, config.key, { alg: 'HS256', ...claims });
+    if (
+      typeof payload.sub !== 'string' ||
+      !config.users.has(payload.sub) ||
+      typeof payload.exp !== 'number' ||
+      !Number.isSafeInteger(payload.exp) ||
+      payload.iss !== claims.iss ||
+      payload.aud !== claims.aud ||
+      payload.exp <= Date.now() / 1000
+    )
+      throw new Denied(401);
+    return { user: payload.sub, id: uuid.parse(payload.jti) };
+  } catch {
+    throw new Denied(401);
+  }
+}
+
+export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: string) => void) {
+  const db = engine.db;
+  const app = new Hono<{ Variables: { session: Session } }>();
+  app.onError((error, c) => {
+    if (error instanceof Denied) return c.json({ error: 'unavailable' }, error.status);
+    if (error instanceof z.ZodError || error instanceof SyntaxError) return c.json({ error: 'invalid_request' }, 400);
+    return c.json({ error: 'unavailable' }, 503);
+  });
+  app.use('*', async (c, next) => {
+    c.header('Cache-Control', 'private, no-store');
+    if (
+      c.req.method !== 'GET' &&
+      (c.req.header('Sec-Fetch-Site') === 'cross-site' || c.req.header('X-Ember') !== 'chat')
+    )
+      return c.json({ error: 'forbidden' }, 403);
+    await next();
+  });
+  app.post('/login', async c => {
+    const { user, password } = login.parse(await c.req.json());
+    const fixture = config.users.get(user);
+    const supplied = Buffer.from(password);
+    if (
+      !fixture ||
+      supplied.length !== Buffer.byteLength(fixture.password) ||
+      !timingSafeEqual(supplied, Buffer.from(fixture.password))
+    )
+      throw new Denied(401);
+    const id = crypto.randomUUID();
+    const exp = Math.floor(Date.now() / 1000) + 3600;
+    await openSession(db, user, id, new Date(exp * 1000), fixture.region);
+    const token = await sign({ ...claims, sub: user, jti: id, exp }, config.key, 'HS256');
+    setCookie(c, cookie, token, { httpOnly: true, sameSite: 'Strict', path: '/api/chat', maxAge: 3600 });
+    return c.json({ user });
+  });
+  // A one-time receipt can check cleanup progress after full deletion, without restoring account access.
+  app.post('/deletions/:id/status', async c => {
+    const { user, proof } = z.strictObject({ user: z.string().max(64), proof: uuid }).parse(await c.req.json());
+    const id = uuid.parse(c.req.param('id'));
+    const progress = await asUser(db, user, tx => deletionProgress(tx, id, proof));
+    if (!progress) throw new Denied(404);
+    return c.json(progress);
+  });
+  app.use('*', async (c, next) => {
+    c.set('session', await authenticate(getCookie(c, cookie), config));
+    await next();
+  });
+  app.put('/speech', async c => {
+    if (!engine.channels.speech) throw new Denied(404);
+    const { enabled } = z.strictObject({ enabled: z.boolean() }).parse(await c.req.json());
+    await authorized(db, c.get('session'), (tx, a) => speechConsent(tx, a, enabled));
+    return c.body(null, 204);
+  });
+  app.post('/speech/:reply', async c =>
+    c.json(await ticket(engine, c.get('session'), uuid.parse(c.req.param('reply'))))
+  );
+  app.get('/audio/:id', async c =>
+    streamAudio(engine, c.get('session'), uuid.parse(c.req.param('id')), c.req.raw.signal)
+  );
+  app.delete('/audio/:id', async c => {
+    const id = uuid.parse(c.req.param('id'));
+    const changed = await authorized(db, c.get('session'), tx =>
+      tx.execute(sql`update audio_requests set revoked_at=clock_timestamp() where id=${id} and revoked_at is null`)
+    );
+    if (!changed.rowCount) throw new Denied(404);
+    return c.body(null, 204);
+  });
+  app.get('/channels', async c =>
+    c.json(
+      await authorized(db, c.get('session'), async (tx, a) => ({
+        user: a.user_id,
+        available: engine.channels,
+        greeting: a.greeting && engine.channels.greeting,
+        speech: a.speech && engine.channels.speech,
+        paused: !!a.paused_at,
+        timezone: a.timezone,
+        inbox: engine.channels.greeting ? await inbox(tx) : []
+      }))
+    )
+  );
+  app.put('/greeting', async c => {
+    if (!engine.channels.greeting) throw new Denied(404);
+    const { enabled, timezone } = z
+      .strictObject({ enabled: z.boolean(), timezone: z.string().max(80).nullable() })
+      .parse(await c.req.json());
+    await authorized(db, c.get('session'), (tx, a) => greetingConsent(tx, a, enabled, timezone, engine.clock()));
+    return c.body(null, 204);
+  });
+  app.post('/greeting/resume', async c => {
+    if (!engine.channels.greeting) throw new Denied(404);
+    await authorized(db, c.get('session'), tx =>
+      tx.execute(
+        sql`update accounts set paused_at=null,greeting_version=greeting_version+1 where paused_at is not null`
+      )
+    );
+    return c.body(null, 204);
+  });
+  app.post('/greeting/:id/read', async c => {
+    if (!engine.channels.greeting) throw new Denied(404);
+    const id = uuid.parse(c.req.param('id'));
+    const result = await authorized(db, c.get('session'), tx =>
+      tx.execute(
+        sql`update greetings set read_at=coalesce(read_at,${engine.clock()}) where id=${id} and sent_at is not null and hidden_at is null`
+      )
+    );
+    if (!result.rowCount) throw new Denied(404);
+    return c.body(null, 204);
+  });
+  app.get('/memory', async c =>
+    c.json(
+      await authorized(db, c.get('session'), async (tx, a) => ({
+        enabled: a.memory,
+        version: a.data_version,
+        facts: await memoryList(tx, engine.clock())
+      }))
+    )
+  );
+  app.put('/memory', async c => {
+    const { enabled } = z.strictObject({ enabled: z.boolean() }).parse(await c.req.json());
+    await authorized(db, c.get('session'), (tx, a) => consent(tx, a, enabled));
+    return c.body(null, 204);
+  });
+  app.post('/deletions/preview', async c => {
+    const { key, extras } = deletionScope.parse(await c.req.json());
+    return c.json(await authorized(db, c.get('session'), (tx, a) => preview(tx, a, key, extras)));
+  });
+  app.post('/deletions', async c => {
+    const { key, revision, extras } = deletionScope
+      .extend({ revision: z.string().length(64) })
+      .parse(await c.req.json());
+    const result = await authorized(db, c.get('session'), (tx, a) => erase(tx, a, key, revision, extras));
+    if (!result) throw new Denied(409);
+    if (key === 'all') deleteCookie(c, cookie, { path: '/api/chat' });
+    return c.json(result, 201);
+  });
+  app.post('/exports', async c =>
+    c.json(await authorized(db, c.get('session'), (tx, a) => exportFile(tx, a, engine.clock())), 202)
+  );
+  app.get('/exports/:id', async c => {
+    const id = uuid.parse(c.req.param('id'));
+    const file = await authorized(
+      db,
+      c.get('session'),
+      async (tx, a) =>
+        (
+          await tx.execute<{ body: { turns: unknown[]; facts: unknown[] } | null }>(
+            sql`select body from exports where id=${id} and data_version=${a.data_version} and expires_at>${engine.clock()} and revoked_at is null`
+          )
+        ).rows[0]
+    );
+    if (!file) throw new Denied(404);
+    if (!file.body) return c.json({ status: 'pending' }, 202);
+    c.header('Content-Disposition', 'attachment; filename="ember.json"');
+    return c.json(file.body);
+  });
+  app.post('/logout', async c => {
+    const s = c.get('session');
+    deleteCookie(c, cookie, { path: '/api/chat' });
+    await authorized(db, s, tx => tx.execute(sql`delete from login_sessions where id=${s.id}`));
+    return c.body(null, 204);
+  });
+  app.get('/conversations', async c => {
+    const s = c.get('session');
+    return c.json(
+      await authorized(db, s, async tx => ({
+        user: s.user,
+        conversations: (
+          await tx.execute<{ id: string; created_at: string }>(
+            sql`select id,created_at from conversations where revoked_at is null order by created_at desc`
+          )
+        ).rows
+      }))
+    );
+  });
+  app.post('/conversations', async c => {
+    const s = c.get('session');
+    const id = crypto.randomUUID();
+    await authorized(db, s, tx => tx.execute(sql`insert into conversations(id,user_id) values (${id},${s.user})`));
+    return c.json({ id }, 201);
+  });
+  app.post('/conversations/:id/turns', async c => {
+    const s = c.get('session');
+    const id = uuid.parse(c.req.param('id'));
+    const body = message.parse(await c.req.json());
+    await authorized(db, s, tx => conversation(tx, id));
+    const kind = await screen(body.input, engine.provider.screen);
+    const result = await authorized(db, s, (tx, a) =>
+      register(tx, a, id, body.client_message_id, body.input, kind, engine.clock())
+    );
+    if (result.state === 'queued' || result.state === 'processing') wake(s.user);
+    return c.json(result, 202);
+  });
+  app.get('/conversations/:id/turns', async c => {
+    const id = uuid.parse(c.req.param('id'));
+    const after = z.coerce
+      .number()
+      .int()
+      .min(0)
+      .max(2147483647)
+      .parse(c.req.query('after') ?? 0);
+    return c.json(
+      await authorized(db, c.get('session'), async (tx, a) => ({
+        ...(await read(tx, id, after)),
+        dataVersion: a.data_version
+      }))
+    );
+  });
+  app.get('/conversations/:id/events', async c => {
+    const s = c.get('session');
+    const id = uuid.parse(c.req.param('id'));
+    const status = () => authorized(db, s, tx => conversation(tx, id));
+    await status();
+    const response = streamSSE(c, async stream => {
+      let revision = -1;
+      try {
+        while (!stream.aborted && !stream.closed) {
+          const current = await status();
+          if (current.revision !== revision) {
+            revision = current.revision;
+            await stream.writeSSE({ event: 'change', data: JSON.stringify({ revision }) });
+          }
+          await stream.sleep(400);
+        }
+      } catch {
+        if (!stream.aborted) await stream.writeSSE({ event: 'unavailable', data: '{}' });
+      }
+    });
+    response.headers.set('Cache-Control', 'private, no-store');
+    return response;
+  });
+  app.delete('/conversations/:id/turns/:client', async c => {
+    const s = c.get('session');
+    const id = uuid.parse(c.req.param('id'));
+    const client = uuid.parse(c.req.param('client'));
+    await authorized(db, s, async tx => {
+      await conversation(tx, id);
+      const changed = await tx.execute(
+        sql`update turns set state='cancelled',lease_until=null where conversation_id=${id} and client_message_id=${client} and state in ('queued','processing','paused')`
+      );
+      if (!changed.rowCount) throw new Denied(409);
+      await tx.execute(sql`update conversations set revision=revision+1 where id=${id}`);
+    });
+    wake(s.user);
+    return c.body(null, 204);
+  });
+  app.delete('/conversations/:id', async c => {
+    const id = uuid.parse(c.req.param('id'));
+    await authorized(db, c.get('session'), async tx => {
+      await conversation(tx, id);
+      await tx.execute(sql`delete from facts where turn_id in(select id from turns where conversation_id=${id})`);
+      await tx.execute(
+        sql`update outbox set state='cancelled',lease_until=null where operation='memory' and reference in(select id from turns where conversation_id=${id}) and state<>'done'`
+      );
+      await tx.execute(sql`update exports set revoked_at=clock_timestamp(),body=null`);
+      await tx.execute(sql`update conversations set revoked_at=clock_timestamp() where id=${id}`);
+      await tx.execute(
+        sql`update turns set state='removed',input=null,reply=null,removed_at=clock_timestamp(),lease_until=null where conversation_id=${id}`
+      );
+    });
+    return c.body(null, 204);
+  });
+  return app;
+}

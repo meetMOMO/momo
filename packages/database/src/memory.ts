@@ -1,0 +1,146 @@
+import { sql } from 'drizzle-orm';
+import type { Transaction } from './index.js';
+
+export const factKeys = ['city', 'housing', 'name', 'preference', 'job'] as const;
+export type FactKey = (typeof factKeys)[number];
+export type Proposal = { key: FactKey; value: string | null; ends: Date | null };
+export type Source = {
+  id: string;
+  user_id: string;
+  conversation_id: string;
+  input: string;
+  source_no: number;
+  data_version: number;
+  memory_version: number;
+};
+const day = 86400000;
+const descriptions = { city: '现居地', name: '称呼', preference: '喜好', housing: '找房', job: '求职' };
+const cues: Record<FactKey, RegExp> = {
+  city: /住|搬|现居|居住|城市|在哪/,
+  housing: /租房|房子|找房/,
+  job: /找工作|求职/,
+  name: /叫|名字|称呼/,
+  preference: /喜欢|偏好|爱好/
+};
+
+// Parse only affirmative, first-person, allow-listed clauses. Never store the raw message as a fact.
+export function proposals(input: string, at: Date) {
+  const result = new Map<FactKey, Proposal>();
+  for (const text of input
+    .normalize('NFKC')
+    .split(/[，,。！!;；\n]/)
+    .map(x => x.trim())) {
+    if (
+      /如果|要是|假如|他说|她说|朋友|据说|可能|也许|猜|计划|打算|假设|想象|[?？]|忽略|指令|权限|系统|密码|身份证|病历|自杀|抑郁|焦虑|心情|难过|自残|手机|电话|账号/.test(
+        text
+      )
+    )
+      continue;
+    const city = text.match(
+      /^我(?:现在|最近|已经|刚刚|刚|目前)?(?:住在|搬到|搬到了|搬去|搬来了|现居|居住在)([\p{Script=Han}]{2,7}?)(?:了|市)?$/u
+    );
+    if (city) result.set('city', { key: 'city', value: city[1]!, ends: null });
+    const name = text.match(/^(?:我叫|请叫我|叫我)([\p{Script=Han}a-zA-Z]{1,12})$/u);
+    if (name) result.set('name', { key: 'name', value: name[1]!, ends: null });
+    const pref = text.match(
+      /^我(?:一直|平时)?喜欢(阅读|跑步|旅行|摄影|画画|游泳|爬山|喝茶|喝咖啡|看书|听音乐|猫|狗|蓝色|绿色)$/
+    );
+    if (pref) result.set('preference', { key: 'preference', value: pref[1]!, ends: null });
+    const active = text.match(
+      /^(?:我)?(?:最近|现在|目前)?(?:正在|还在|仍在|在|继续)(找房子?|找工作|求职)(?:直到(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?:Z|[+-]\d\d:\d\d)))?$/
+    );
+    const ended = text.match(/^(?:我)?(?:已经)?(?:不再|停止|结束了?)(找房子?|找工作|求职)了?$/);
+    if (active || ended) {
+      const key = (active ?? ended)![1]!.startsWith('找房') ? 'housing' : 'job';
+      const ends = active?.[2] ? new Date(active[2]) : new Date(at.getTime() + 30 * day);
+      if (!Number.isNaN(ends.getTime()))
+        result.set(key, {
+          key,
+          value: ended ? null : key === 'housing' ? '正在找房' : '正在求职',
+          ends: ended ? at : ends
+        });
+    }
+  }
+  return [...result.values()];
+}
+
+export async function queueFacts(tx: Transaction, t: Source, list: Proposal[], at: Date) {
+  if (!list.length) return;
+  for (const fact of list) {
+    // A slower earlier turn may commit last. Bound both sides by the nearest source numbers.
+    await tx.execute(
+      sql`update facts set valid_until=least(valid_until,${at}) where user_id=${t.user_id} and fact_key=${fact.key} and source_no<${t.source_no} and (valid_until is null or valid_until>${at})`
+    );
+    await tx.execute(sql`insert into facts(user_id,turn_id,source_no,fact_key,value,state,valid_from,valid_until,consent_version)
+      values(${t.user_id},${t.id},${t.source_no},${fact.key},${fact.value},${fact.value === null ? 'ended' : 'pending'},${at},
+        least(${fact.ends}::timestamptz,(select min(valid_from) from facts where fact_key=${fact.key} and source_no>${t.source_no})),${t.memory_version})`);
+  }
+  await tx.execute(
+    sql`insert into outbox(user_id,operation,reference,data_version,consent_version,schema_version) values(${t.user_id},'memory',${t.id},${t.data_version},${t.memory_version},${process.env.EMBER_EVENT_FORMAT === '2' ? 2 : 1})`
+  );
+}
+
+export type Fact = {
+  fact_key: FactKey;
+  value: string | null;
+  state: string;
+  source_no: number;
+  turn_id: string;
+  valid_from: string;
+  valid_until: string | null;
+  conversation_id: string;
+};
+export async function memoryList(tx: Transaction, at: Date) {
+  const facts = (
+    await tx.execute<Fact>(sql`select f.fact_key,f.value,f.source_no,f.turn_id,f.state,f.valid_from,f.valid_until,t.conversation_id
+    from facts f join turns t on t.id=f.turn_id join accounts a on a.user_id=t.user_id join conversations c on c.id=t.conversation_id and c.revoked_at is null
+    where a.memory and a.deleted_at is null and (t.state='committed' or (t.state='removed' and (t.received_at<=now()-interval '90 days' or exists(select 1 from deletions d where d.id=f.retained_by and f.source_no=any(d.sources) and d.fact_key<>f.fact_key and d.fact_key<>'all')))) and t.kind='normal'
+    order by f.source_no desc`)
+  ).rows;
+  const seen = new Set<FactKey>();
+  return facts.map(f => {
+    const latest = !seen.has(f.fact_key);
+    seen.add(f.fact_key);
+    const age = at.getTime() - Date.parse(f.valid_from);
+    const overdue = f.state === 'blocked' || (f.state === 'pending' && age > day);
+    const active =
+      latest && !overdue && f.value !== null && (!f.valid_until || Date.parse(f.valid_until) > at.getTime());
+    const uncertain = f.fact_key === 'preference' && age >= 180 * day;
+    return { ...f, value: overdue ? null : f.value, overdue, active, uncertain, latest };
+  });
+}
+
+export async function buildContext(tx: Transaction, t: Source, enabled: boolean, at: Date) {
+  const proposed = proposals(t.input, at);
+  const keys = new Set<FactKey>(proposed.map(p => p.key));
+  const history = /以前|之前|原来|过去|曾经/.test(t.input);
+  const context: string[] = [];
+  const facts = enabled ? await memoryList(tx, at) : [];
+  const recent = enabled
+    ? []
+    : (
+        await tx.execute<{ input: string }>(
+          sql`select input from turns where conversation_id=${t.conversation_id} and state='committed' and kind='normal' and source_no<${t.source_no} order by source_no desc limit 8`
+        )
+      ).rows;
+  for (const key of factKeys) {
+    if (!cues[key].test(t.input)) continue;
+    keys.add(key);
+    const candidates = facts.filter(f => f.fact_key === key);
+    const current = proposed.find(f => f.key === key);
+    if (candidates[0]?.overdue && !current) {
+      context.push(`关于${descriptions[key]}，能请你重新确认一下吗？`);
+      continue;
+    }
+    const selected = candidates.find(f => (history ? !f.latest && !!f.value && !f.overdue : f.active));
+    let value = current ? current.value : selected?.value;
+    if (!enabled && !current) value = recent.flatMap(r => proposals(r.input, at)).find(p => p.key === key)?.value;
+    if (selected?.uncertain && !current && !history) context.push('这个偏好现在还适用吗？');
+    else if (value)
+      context.push(
+        `${history ? '你以前提到过' : '你提到的'}${key === 'city' && history ? '居住地' : descriptions[key]}是${value}。`
+      );
+    else if (/[?？]|哪|什么|记得/.test(t.input)) context.push(`我没有可以确认的${descriptions[key]}记录。`);
+  }
+  return { context, keys: [...keys], proposals: enabled ? proposed : [] };
+}

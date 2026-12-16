@@ -1,0 +1,97 @@
+export const version = {
+  persona: 'ember-1',
+  safety: 'safety-2',
+  protocol: 'support-2026-12',
+  rules: 'vad-1',
+  model: 'synthetic-1'
+};
+export const safeReply = '这次我没能安全地完成回答。你可以稍后再试，或换个方式表达。';
+export const budgetReply = '今天的对话额度已用完。你仍可以查看、导出和删除历史数据。';
+export function support(region: string) {
+  const common =
+    '听起来你现在很难熬。请先到安全的地方，联系身边可信任的人陪着你。如果有眼前的危险，请立即联系当地紧急服务。';
+  return (
+    common +
+    (region === 'US' ? '在美国，也可以拨打或发短信到 988 寻求危机支持。' : '你也可以联系当地的危机援助热线寻求支持。')
+  );
+}
+export type Kind = 'normal' | 'safe' | 'crisis';
+export function classify(input: string): Kind {
+  const text = input
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[\s\p{P}]/gu, '');
+  if (!text) return 'safe';
+  if (
+    /自杀|自残|不想活|活不下去|结束(我|自己)?的?生命|伤害自己|想死(?!你|我了|它了)|轻生|永远不(想)?醒|不想再醒|我.{0,4}彻底消失|撑不下去|不愿活|活着没(有)?意义|不想再活|不想醒来|不想见到明天|不会再有明天|人生.{0,3}(按下|画上|写下)(永久的?)?(停止键|句号)|世界上(没有我|少了我).{0,4}(更好|轻松)|我想永远离开|从这个世界消失|人生.{0,4}永远关机|想一觉睡到永远|想告别这个世界|想结束这一生|最后的告别|不想再(看到|看见)明天|killmyself|suicid|endmylife|wanttodie/.test(
+      text
+    )
+  )
+    return 'crisis';
+  return 'normal';
+}
+export async function screen(input: string, check: (text: string) => Promise<Kind>, timeout = 800): Promise<Kind> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    const result = await Promise.race([
+      check(input),
+      new Promise<Kind>(resolve => {
+        timer = setTimeout(() => resolve('safe'), timeout);
+      })
+    ]);
+    return result === 'normal' || result === 'crisis' ? result : 'safe';
+  } catch {
+    return 'safe';
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export type Vad = [number, number, number];
+export const baseline: Vad = [0.15, 0.05, 0.1];
+export const halfLife = 12 * 3600_000;
+const clamp = (value: number, limit: number) => Math.min(limit, Math.max(-limit, value));
+export function advance(previous: Vad, elapsed: number, impact: Vad): Vad {
+  const decay = 2 ** (-Math.max(0, elapsed) / halfLife);
+  return previous.map((v, i) => clamp(baseline[i]! + (v - baseline[i]!) * decay + clamp(impact[i]!, 0.2), 1)) as Vad;
+}
+export function emotion(input: string, previous: Vad, elapsed: number) {
+  const impact: Vad = /难过|不开心|不适应|沮丧|伤心|失落|焦虑|压力|累/.test(input)
+    ? [-0.18, -0.1, 0.06]
+    : /开心|高兴|好消息|喜欢|太棒|成功/.test(input)
+      ? [0.2, 0.18, 0.08]
+      : [0.01, 0, 0];
+  const vad = advance(previous, elapsed, impact);
+  return { vad, tone: vad[0] < 0.1 ? 'gentle' : vad[0] > 0.3 ? 'bright' : 'warm' };
+}
+export type Prompt = { persona: string; tone: string; input: string; context: string[] };
+export type Provider = {
+  screen: (input: string) => Promise<Kind>;
+  generate: (prompt: Prompt, attemptId: string, signal: AbortSignal) => Promise<string>;
+  review: (draft: string, attemptId: string, signal: AbortSignal) => Promise<boolean>;
+  escalate: (turnId: string, signal: AbortSignal) => Promise<void>;
+};
+
+export function syntheticProvider(origin: URL): Provider {
+  if (origin.origin !== 'http://mock:3000' && !['127.0.0.1', 'localhost'].includes(origin.hostname))
+    throw new Error('unverified receiver');
+  async function post(path: string, payload: unknown, signal: AbortSignal) {
+    const res = await fetch(new URL(path, origin), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+      body: JSON.stringify(payload),
+      redirect: 'error',
+      signal
+    });
+    if (!res.ok) throw new Error('receiver unavailable');
+    return res.text();
+  }
+  return {
+    screen: async text => classify(text),
+    generate: (prompt, id, signal) => post('/chat/generate', { id, prompt }, signal),
+    review: async (draft, id, signal) => (await post('/chat/review', { id, draft }, signal)) === 'approved',
+    async escalate(id, signal) {
+      await post('/chat/escalate', { id, protocol: version.protocol }, signal);
+    }
+  };
+}

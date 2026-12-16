@@ -13,3 +13,5 @@ COPY packages/ packages/
 COPY apps/ apps/
 RUN pnpm -r --filter '@aiao/ember-*' exec tsc -p tsconfig.json
 USER node
+ARG EMBER_EVENT_FORMAT=2
+ENV EMBER_EVENT_FORMAT=$EMBER_EVENT_FORMAT

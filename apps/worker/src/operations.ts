@@ -1,0 +1,18 @@
+import { connect, alerts, queueHealth, replay, sql } from '@aiao/ember-database';
+// Trusted operator entry point. Neither the queue nor its replay switch is exposed over HTTP.
+const db = connect();
+try {
+  const [command, id] = process.argv.slice(2);
+  if (command === 'status') {
+    const stats = await queueHealth(db);
+    const failed = await db.execute(
+      sql`select id,operation,attempts,error_code from outbox where state='failed' order by received_at limit 100`
+    );
+    console.log(JSON.stringify({ stats, alerts: alerts(stats), failed: failed.rows }));
+  } else if (command === 'replay' && id && /^[0-9a-f-]{36}$/.test(id)) {
+    if (!(await replay(db, id))) throw new Error('job is not eligible for replay');
+    console.log('queued');
+  } else throw new Error('expected status or replay <job-id>');
+} finally {
+  await db.$client.end();
+}

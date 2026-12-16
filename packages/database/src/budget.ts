@@ -1,0 +1,98 @@
+import { createHash } from 'node:crypto';
+import { sql } from 'drizzle-orm';
+import { asUser, type Database, type Transaction } from './index.js';
+
+export type Purpose = 'generation' | 'review' | 'memory' | 'greeting' | 'speech';
+export type Budget = { timezone: string; total: number; user: number; features: Record<Purpose, number> };
+export type Attempt = { id: string; user: string; day: string; purpose: Purpose; estimate: number };
+export type Outcome = 'success' | 'failed' | 'cancelled' | 'unknown';
+
+export function budgetDay(time: Date, timezone: string) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).formatToParts(time);
+  return ['year', 'month', 'day'].map(key => parts.find(part => part.type === key)!.value).join('-');
+}
+function scopes(user: string, purpose: Purpose) {
+  return ['total', `feature/${purpose}`, `user/${createHash('sha256').update(user).digest('hex')}`];
+}
+
+// Every reservation and settlement locks the global row first. A denied attempt leaves all balances unchanged.
+export async function reserve(
+  tx: Transaction,
+  user: string,
+  operation: string,
+  purpose: Purpose,
+  version: string,
+  estimate: number,
+  limits: Budget,
+  at: Date
+) {
+  const day = budgetDay(at, limits.timezone);
+  const amounts = [limits.total, limits.features[purpose], limits.user];
+  if (!Number.isSafeInteger(estimate) || estimate <= 0 || amounts.some(n => !Number.isSafeInteger(n) || n < 0))
+    throw new Error('invalid cost policy');
+  const keys = scopes(user, purpose);
+  // Serialized by account lock in the caller, including across budget days.
+  const prior = await tx.execute(
+    sql`select 1 from call_attempts where user_id=${user} and operation=${operation} and outcome in ('started','unknown') and receipt is null`
+  );
+  if (prior.rowCount) return 'unresolved';
+  await tx.execute(sql`insert into daily_usage(day,scope) values (${day},'total') on conflict do nothing`);
+  await tx.execute(sql`select units from daily_usage where day=${day} and scope='total' for update`);
+  const usage = await tx.execute<{ scope: string; units: number }>(
+    sql`select scope,units from daily_usage where day=${day} and scope in (${sql.join(
+      keys.map(key => sql`${key}`),
+      sql`,`
+    )})`
+  );
+  if (keys.some((key, i) => (usage.rows.find(row => row.scope === key)?.units ?? 0) + estimate > amounts[i]!))
+    return 'exhausted';
+  for (const key of keys)
+    await tx.execute(
+      sql`insert into daily_usage(day,scope,units) values (${day},${key},${estimate}) on conflict(day,scope) do update set units=daily_usage.units+excluded.units`
+    );
+  const id = crypto.randomUUID();
+  await tx.execute(sql`insert into call_attempts(id,user_id,operation,purpose,version,reserved_at,timezone,day,estimate,outcome)
+    values(${id},${user},${operation},${purpose},${version},${at},${limits.timezone},${day},${estimate},'started')`);
+  return { id, user, day, purpose, estimate } satisfies Attempt;
+}
+
+export function finishAttempt(db: Database, a: Attempt, outcome: Outcome) {
+  return asUser(db, a.user, tx =>
+    tx.execute(sql`update call_attempts set outcome=${outcome}, amount=${outcome === 'unknown' ? null : a.estimate}
+    where id=${a.id} and outcome='started' and receipt is null`)
+  );
+}
+
+// Process a verified billing receipt against the original date. No incoming date, scope or rate is trusted.
+export function settle(db: Database, user: string, id: string, receipt: string, amount: number) {
+  if (!Number.isSafeInteger(amount) || amount < 0 || !receipt) throw new Error('invalid receipt');
+  return asUser(db, user, async tx => {
+    const [a] = (
+      await tx.execute<{ day: string; purpose: Purpose; estimate: number }>(
+        sql`select day,purpose,estimate from call_attempts where id=${id} and user_id=${user} and receipt is null for update`
+      )
+    ).rows;
+    if (!a) return false;
+    for (const scope of scopes(user, a.purpose))
+      await tx.execute(
+        sql`update daily_usage set units=units+${amount - a.estimate} where day=${a.day} and scope=${scope}`
+      );
+    await tx.execute(
+      sql`update call_attempts set receipt=${receipt},amount=${amount},outcome=case when outcome='started' then 'unknown' else outcome end where id=${id}`
+    );
+    return true;
+  });
+}
+
+// Integer units for the local receiver. Real routes require their own upper bounds and approval.
+export const syntheticBudget: Budget = {
+  timezone: 'Asia/Shanghai',
+  user: 10000,
+  total: 100000,
+  features: { generation: 60000, review: 40000, memory: 20000, greeting: 5000, speech: 5000 }
+};

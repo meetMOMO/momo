@@ -69,3 +69,14 @@ export async function checkDatabase(db: NodePgDatabase, role: 'api' | 'worker') 
     if (!(error instanceof TransactionRollbackError)) throw error;
   }
 }
+
+export { sql } from 'drizzle-orm';
+export type { Transaction };
+export type Database = ReturnType<typeof connect>;
+export * from './budget.js';
+export * from './memory.js';
+export * from './outbox.js';
+export * from './privacy.js';
+export * from './processor.js';
+export * from './operations.js';
+export * from './recovery.js';

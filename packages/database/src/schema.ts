@@ -19,3 +19,5 @@ export const probes = pgTable(
     pgPolicy('consume_probes', { to: 'ember_worker', using: sql`true`, withCheck: sql`processed_at is not null` })
   ]
 ).enableRLS();
+
+export * from './conversation-schema.js';

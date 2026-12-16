@@ -1,0 +1,173 @@
+import { asUser, sql, type Database, type Transaction } from '@aiao/ember-database';
+import { baseline, version, type Kind, type Vad } from './policy.js';
+
+export type Session = { user: string; id: string };
+export type Account = {
+  user_id: string;
+  region: string;
+  source_no: number;
+  data_version: number;
+  memory: boolean;
+  memory_version: number;
+  paused_at: Date | null;
+  timezone: string | null;
+  last_input: string | null;
+  greeting: boolean;
+  greeting_version: number;
+  greeting_start: string | null;
+  speech: boolean;
+  speech_version: number;
+};
+export type Turn = {
+  id: string;
+  user_id: string;
+  conversation_id: string;
+  client_message_id: string;
+  input: string;
+  kind: Kind;
+  state: string;
+  claim_no: number;
+  source_no: number;
+  data_version: number;
+  memory_version: number;
+};
+export type Relation = { version: number; vad: Vad; updated_at: string };
+export class Denied extends Error {
+  constructor(public status: 401 | 404 | 409 | 410 | 503) {
+    super('unavailable');
+  }
+}
+export class Stale extends Error {}
+export async function lockAccount(tx: Transaction, user: string) {
+  if (!(await tx.execute(sql`select 1 where channel_available('text')`)).rowCount) throw new Denied(503);
+  const [account] = (
+    await tx.execute<Account>(sql`select * from accounts where user_id=${user} and deleted_at is null for update`)
+  ).rows;
+  if (!account) throw new Denied(401);
+  return account;
+}
+export function authorized<T>(db: Database, s: Session, run: (tx: Transaction, account: Account) => Promise<T>) {
+  return asUser(db, s.user, async tx => {
+    const account = await lockAccount(tx, s.user);
+    const active = await tx.execute(
+      sql`select 1 from login_sessions where id=${s.id} and user_id=${s.user} and expires>clock_timestamp()`
+    );
+    if (!active.rowCount) throw new Denied(401);
+    return run(tx, account);
+  });
+}
+export async function openSession(db: Database, user: string, id: string, expires: Date, region: string) {
+  return asUser(db, user, async tx => {
+    await tx.execute(sql`insert into accounts(user_id,region) values (${user},${region}) on conflict do nothing`);
+    await lockAccount(tx, user);
+    await tx.execute(
+      sql`insert into relations(user_id,rules,vad,updated_at) values (${user},${version.rules},${JSON.stringify(baseline)}::jsonb,now()) on conflict do nothing`
+    );
+    await tx.execute(sql`insert into login_sessions(id,user_id,expires) values (${id},${user},${expires})`);
+  });
+}
+export async function conversation(tx: Transaction, id: string) {
+  const [row] = (
+    await tx.execute<{ id: string; cursor: number; revision: number }>(
+      sql`select id,cursor,revision from conversations where id=${id} and revoked_at is null`
+    )
+  ).rows;
+  if (!row) throw new Denied(404);
+  return row;
+}
+export async function register(
+  tx: Transaction,
+  account: Account,
+  conversationId: string,
+  clientId: string,
+  input: string,
+  kind: Kind,
+  at = new Date()
+) {
+  await conversation(tx, conversationId);
+  const [existing] = (
+    await tx.execute<Turn>(
+      sql`select id,state,input from turns where conversation_id=${conversationId} and client_message_id=${clientId}`
+    )
+  ).rows;
+  if (existing) {
+    if (existing.state === 'removed') throw new Denied(410);
+    if (existing.input !== input) throw new Denied(409);
+    return { id: existing.id, state: existing.state };
+  }
+  const id = crypto.randomUUID();
+  const source = account.source_no + 1;
+  await tx.execute(
+    sql`update accounts set source_no=${source},last_input=${at},paused_at=case when ${kind}='crisis' then clock_timestamp() else paused_at end where user_id=${account.user_id}`
+  );
+  await tx.execute(sql`update greetings set hidden_at=${at},body=null where sent_at is null and hidden_at is null`);
+  await tx.execute(sql`insert into turns(id,user_id,conversation_id,client_message_id,source_no,input,kind,data_version,memory_version)
+    values (${id},${account.user_id},${conversationId},${clientId},${source},${input},${kind},${account.data_version},${account.memory_version})`);
+  if (kind === 'crisis')
+    await tx.execute(
+      sql`insert into safety_cases(turn_id,user_id,protocol,region,status) values (${id},${account.user_id},${version.protocol},${account.region},'pending')`
+    );
+  await tx.execute(sql`update conversations set revision=revision+1 where id=${conversationId}`);
+  return { id, state: 'queued' };
+}
+
+// A separate delivery cursor lets safety responses overtake an unresolved normal turn without hiding its later result.
+export async function read(tx: Transaction, conversationId: string, after: number) {
+  const info = await conversation(tx, conversationId);
+  const replies = await tx.execute<{
+    reply_id: string;
+    client_message_id: string;
+    input: string;
+    reply: string;
+    kind: Kind;
+    cursor: number;
+  }>(sql`
+    select reply_id,client_message_id,input,reply,kind,cursor from turns where conversation_id=${conversationId}
+    and state='committed' and removed_at is null and cursor>${after} order by cursor limit 100`);
+  const pending = await tx.execute<{
+    client_message_id: string;
+    state: string;
+    input: string;
+  }>(sql`select client_message_id,state,input from turns
+    where conversation_id=${conversationId} and state in ('queued','processing','paused') and removed_at is null order by source_no`);
+  return {
+    revision: info.revision,
+    cursor: replies.rows.at(-1)?.cursor ?? after,
+    more: replies.rows.length === 100,
+    replies: replies.rows,
+    pending: pending.rows
+  };
+}
+
+export async function claim(db: Database, user: string, leaseMs: number) {
+  return asUser(db, user, async tx => {
+    const a = await lockAccount(tx, user);
+    const [turn] = (
+      await tx.execute<Turn>(sql`
+      update turns set claim_no=claim_no+1,state='processing',lease_until=clock_timestamp()+${leaseMs}*interval '1 millisecond'
+      where id=(select t.id from turns t join conversations c on c.id=t.conversation_id
+        where t.user_id=${user} and c.revoked_at is null and t.data_version=${a.data_version}
+          and (t.state='queued' or (t.state='processing' and t.lease_until<=clock_timestamp()))
+          and (t.kind<>'normal' or not exists (select 1 from turns p where p.conversation_id=t.conversation_id
+            and p.source_no<t.source_no and p.kind='normal' and p.state in ('queued','processing','paused')))
+        order by (t.kind='crisis') desc,t.source_no limit 1 for update of t skip locked) returning *`)
+    ).rows;
+    return turn;
+  });
+}
+
+export async function validClaim(tx: Transaction, t: Turn) {
+  const account = await lockAccount(tx, t.user_id);
+  if (account.data_version !== t.data_version || (t.kind === 'normal' && account.memory_version !== t.memory_version))
+    throw new Stale();
+  await conversation(tx, t.conversation_id);
+  await tx.execute(sql`select id from turns where id=${t.id} for update`);
+  if (
+    !(
+      await tx.execute(sql`select 1 from turns where id=${t.id} and state='processing' and claim_no=${t.claim_no}
+    and lease_until>clock_timestamp() and removed_at is null`)
+    ).rowCount
+  )
+    throw new Stale();
+  return account;
+}

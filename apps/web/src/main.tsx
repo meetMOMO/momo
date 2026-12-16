@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes } from 'react-router';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
@@ -23,6 +23,7 @@ import {
 import { checks, measure } from './checks';
 import './style.css';
 
+const Chat = import.meta.env.DEV ? lazy(() => import('./chat')) : null;
 const icons = { site: Globe, asset: FileJson, route: RouteIcon, headers: ShieldCheck, local: Server };
 const client = new QueryClient();
 
@@ -36,6 +37,11 @@ function Header() {
           Ember
         </a>
         <span className="environment">开发环境</span>
+        {Chat && (
+          <a href="/chat" className="ml-4 text-sm font-medium text-blue-600">
+            聊天
+          </a>
+        )}
         <a
           className="external ml-auto flex items-center gap-2"
           href="https://www.cloudflare.com/"
@@ -173,6 +179,17 @@ createRoot(document.getElementById('root')!).render(
       <Header />
       <Routes>
         <Route path="/" element={<Dashboard />} />
+        {Chat && (
+          <Route
+            path="/chat/:thread?"
+            element={
+              <Suspense fallback={<main className="shell">正在连接…</main>}>
+                <Chat />
+              </Suspense>
+            }
+          />
+        )}
+
         <Route path="/cloudflare/*" element={<Dashboard />} />
         <Route
           path="*"

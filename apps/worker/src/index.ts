@@ -1,6 +1,7 @@
+import { receive } from './queue.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { serve } from '@hono/node-server';
-import { checkDatabase, connect, consume } from '@aiao/ember-database';
+import { checkDatabase, connect, consume, monitor } from '@aiao/ember-database';
 import { health } from '@aiao/ember-probe';
 
 export async function poll(ready: () => Promise<void>, next: () => Promise<boolean>, signal: AbortSignal) {
@@ -21,6 +22,7 @@ export async function poll(ready: () => Promise<void>, next: () => Promise<boole
 if (import.meta.main) {
   const db = connect();
   const ready = () => checkDatabase(db, 'worker');
+  const inspectQueue = monitor(db);
   const controller = new AbortController();
   const server = serve({ fetch: health(ready).fetch, port: 3000 });
   for (const signal of ['SIGTERM', 'SIGINT'])
@@ -28,6 +30,14 @@ if (import.meta.main) {
       controller.abort();
       server.close();
     });
-  await poll(ready, () => consume(db), controller.signal);
+  await poll(
+    ready,
+    async () => {
+      await inspectQueue();
+      const probe = await consume(db);
+      return (await receive(db)) || probe;
+    },
+    controller.signal
+  );
   await db.$client.end();
 }

@@ -46,11 +46,21 @@ services:
     command: ['node', 'apps/api/dist/index.js']
     environment:
       DATABASE_URL: postgres://ember_api:local-api@postgres/ember
+      EMBER_SYNTHETIC: 'true'
+      EMBER_GREETING: ${EMBER_GREETING:-off}
+      EMBER_SPEECH: ${EMBER_SPEECH:-off}
+      EMBER_SESSION_KEY: ${EMBER_SESSION_KEY:-synthetic-dev-session-signing-key-only-for-ember-on-loopback}
       MOCK_ORIGIN: http://mock:3000
     ports: ['127.0.0.1:4870:3000']
     depends_on:
       migrate: { condition: service_completed_successfully }
       mock: { condition: service_healthy }
+    healthcheck: *health
+
+  speech:
+    profiles: [speech]
+    image: aiao-ember-speech:dev
+    build: ./deploy/speech
     healthcheck: *health
 
   worker:

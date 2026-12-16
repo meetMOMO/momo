@@ -70,3 +70,11 @@ pnpm nx run @aiao/ember:audit-requirements
 4. 运行 `pnpm install` 更新锁文件，用 `pnpm nx show projects` 确认发现新成员，再运行 `pnpm test-all`。提交时包含清单、项目配置和锁文件。
 
 [安装前检查](preinstall.mjs)只核对 Node 和 pnpm 环境。[共享路径](workspace.mjs)以仓库根为基准，脚本不会修改本地环境文件或删除依赖目录。
+
+## 合成聊天与数据恢复
+
+`pnpm dev` 后打开 [本地聊天](http://127.0.0.1:5173/chat)，使用 `synthetic-a` 与口令 `local-a`，或 `synthetic-b` 与 `local-b`。仅使用合成数据。Cloudflare 测试站没有聊天入口。测试全删使用专用测试项目，避免停用本机常用账号。
+
+- `pnpm test:chat` 新建隔离卷验证 API、Worker、预算、隐私与 PostgreSQL。`pnpm test:restore` 在独立项目中用实际快照验证变更登记重放和缺失保护，两条命令都自动移除临时卷。
+- `pnpm test:browser` 需要本地 API 和 Worker，自动启动或复用 Vite，使用两个开发账号测试重连、导出与单项遗忘。
+- `pnpm queue:status` 查询失败任务与告警。排除原因后执行 `pnpm queue:replay <任务编号>`，再检查清理回执。未知费用要先对账。备份任务需要独立证明，普通重放无法结案。

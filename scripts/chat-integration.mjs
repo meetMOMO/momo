@@ -1,0 +1,26 @@
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { root } from './workspace.mjs';
+
+// Fresh database per run. Consumers are driven by the tests to make races reproducible.
+const name = 'ember-tests-' + randomUUID();
+const compose = (...args) => execFileSync('docker', ['compose', '-p', name, ...args], { cwd: root, stdio: 'inherit' });
+try {
+  compose('up', '-d', '--wait', 'postgres', 'mock');
+  compose('run', '--no-deps', '--rm', 'migrate');
+  compose(
+    'run',
+    '--no-deps',
+    '--rm',
+    '-T',
+    '-e',
+    'TEST_WORKER_URL=postgres://ember_worker:local-worker@postgres/ember',
+    'api',
+    'node',
+    '--test',
+    '--test-timeout=30000',
+    'apps/api/tests/*.integration.mjs'
+  );
+} finally {
+  compose('down', '-v');
+}

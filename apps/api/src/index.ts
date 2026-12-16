@@ -1,3 +1,8 @@
+import { randomBytes } from 'node:crypto';
+import { greet } from './chat/greetings.js';
+import { chatRoutes } from './chat/routes.js';
+import { createEngine, startRunner } from './chat/engine.js';
+import { syntheticProvider } from './chat/policy.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { serve } from '@hono/node-server';
 import { checkDatabase, completed, connect, enqueue } from '@aiao/ember-database';
@@ -44,6 +49,33 @@ if (import.meta.main) {
     },
     () => runProbe(db, mock)
   );
+  let schedule: NodeJS.Timeout | undefined;
+  let runner: ReturnType<typeof startRunner> | undefined;
+  if (process.env.EMBER_SYNTHETIC === 'true') {
+    const users = new Map([
+      ['synthetic-a', { password: 'local-a', region: 'US' }],
+      ['synthetic-b', { password: 'local-b', region: 'unknown' }]
+    ]);
+    if (process.env.EMBER_EVALUATION === 'isolated')
+      for (let i = 0; i < 10; i++) users.set(`lab-${i}`, { password: `lab-only-${i}`, region: 'unknown' });
+    const key = process.env.EMBER_SESSION_KEY ?? randomBytes(32).toString('hex');
+    const engine = createEngine(db, syntheticProvider(mock));
+    engine.channels.speech = process.env.EMBER_SPEECH === 'synthetic';
+    engine.channels.greeting = process.env.EMBER_GREETING === 'synthetic';
+    if (engine.channels.greeting)
+      schedule = setInterval(() => {
+        for (const id of users.keys()) void greet(engine, id).catch(() => {});
+      }, 30000);
+    runner = startRunner(engine, [...users.keys()]);
+    app.route('/api/chat', chatRoutes(engine, { key, users }, runner.wake));
+  }
   const server = serve({ fetch: app.fetch, port: 3000 });
-  for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => server.close(() => void db.$client.end()));
+  for (const signal of ['SIGTERM', 'SIGINT'])
+    process.once(signal, async () => {
+      clearInterval(schedule);
+      server.close();
+      if ('closeAllConnections' in server) server.closeAllConnections();
+      await runner?.stop();
+      await db.$client.end();
+    });
 }

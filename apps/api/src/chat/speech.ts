@@ -1,0 +1,137 @@
+import { finishAttempt, reserve, sql, type Transaction } from '@aiao/ember-database';
+import { authorized, Denied, type Session, type Account } from './store.js';
+import type { Engine } from './engine.js';
+const voice = 'cmn';
+const config = 'espeak-cmn-155-v1';
+export type Synthesize = (text: string, signal: AbortSignal) => Promise<Response>;
+export const localVoice: Synthesize = (text, signal) =>
+  fetch('http://speech:3000/synthesize', { method: 'POST', body: text, redirect: 'error', signal });
+export async function speechConsent(tx: Transaction, a: Account, enabled: boolean) {
+  if (enabled === a.speech) return;
+  await tx.execute(
+    sql`update accounts set speech=${enabled},speech_version=speech_version+1 where user_id=${a.user_id}`
+  );
+  await tx.execute(sql`update audio_requests set revoked_at=clock_timestamp() where revoked_at is null`);
+}
+export function ticket(engine: Engine, s: Session, reply: string) {
+  return authorized(engine.db, s, async (tx, a) => {
+    if (!engine.channels.speech || !a.speech) throw new Denied(404);
+    const now = engine.clock();
+    const [turn] = (
+      await tx.execute<{ id: string }>(sql`select t.id from turns t join conversations c on c.id=t.conversation_id
+    where channel_available('speech') and t.reply_id=${reply} and t.state='committed' and t.kind='normal' and t.removed_at is null and c.revoked_at is null`)
+    ).rows;
+    if (!turn) throw new Denied(404);
+    const [prior] = (
+      await tx.execute<{
+        id: string;
+      }>(sql`select id from audio_requests where turn_id=${turn.id} and voice=${voice} and config=${config}
+     and consent_version=${a.speech_version} and expires_at>${now} and revoked_at is null and state in ('ready','streaming')`)
+    ).rows;
+    if (prior) return prior;
+    const id = crypto.randomUUID();
+    await tx.execute(sql`insert into audio_requests(id,user_id,turn_id,consent_version,voice,config,created_at,expires_at)
+    values(${id},${s.user},${turn.id},${a.speech_version},${voice},${config},${now},${new Date(+now + 60000)})`);
+    return { id };
+  });
+}
+async function visible(engine: Engine, tx: Transaction, id: string, state: string) {
+  if (!engine.channels.speech) throw new Denied(404);
+  const [row] = (
+    await tx.execute<{
+      reply: string;
+      turn_id: string;
+    }>(sql`select t.reply,r.turn_id from audio_requests r join turns t on t.id=r.turn_id
+ join accounts a on a.user_id=t.user_id join conversations c on c.id=t.conversation_id
+ where channel_available('speech') and r.id=${id} and a.speech and a.speech_version=r.consent_version and r.config=${config} and r.voice=${voice} and r.state=${state}
+ and r.revoked_at is null and r.expires_at>${engine.clock()} and c.revoked_at is null and t.state='committed' and t.kind='normal' and t.removed_at is null`)
+  ).rows;
+  if (!row) throw new Denied(404);
+  return row;
+}
+export async function streamAudio(engine: Engine, s: Session, id: string, client: AbortSignal) {
+  const attempt = await authorized(engine.db, s, async (tx, a) => {
+    const turn = await visible(engine, tx, id, 'ready');
+    const result = await reserve(
+      tx,
+      s.user,
+      `${turn.turn_id}/${voice}/${config}/${a.speech_version}`,
+      'speech',
+      config,
+      1,
+      engine.budget,
+      engine.clock()
+    );
+    if (typeof result === 'string') throw new Denied(409);
+    await tx.execute(sql`update audio_requests set state='streaming' where id=${id}`);
+    return result;
+  });
+  const stop = new AbortController();
+  const timeout = AbortSignal.timeout(engine.timeoutMs);
+  const signal = AbortSignal.any([client, stop.signal, timeout]);
+  let closed = false;
+  async function end(success: boolean) {
+    if (closed) return;
+    closed = true;
+    stop.abort();
+    await finishAttempt(engine.db, attempt, success ? 'success' : timeout.aborted ? 'unknown' : 'cancelled');
+    await authorized(engine.db, s, tx =>
+      tx.execute(sql`update audio_requests set state='finished' where id=${id}`)
+    ).catch(() => {});
+  }
+  const aborted = new Promise<null>(resolve => {
+    if (signal.aborted) resolve(null);
+    else signal.addEventListener('abort', () => resolve(null), { once: true });
+  });
+  try {
+    await engine.beforeDispatch?.('speech');
+    const { pending } = await authorized(engine.db, s, async tx => {
+      const row = await visible(engine, tx, id, 'streaming');
+      signal.throwIfAborted();
+      return { pending: (engine.synthesize ?? localVoice)(row.reply, signal).catch(() => null) };
+    });
+    const response = await Promise.race([pending, aborted]);
+    if (!response?.ok || !response.body || response.headers.get('content-type') !== 'audio/wav')
+      throw new Error('speech unavailable');
+    const reader = response.body.getReader();
+    await authorized(engine.db, s, tx => visible(engine, tx, id, 'streaming'));
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        async pull(controller) {
+          try {
+            const part = await Promise.race([reader.read(), aborted]);
+            if (!part || part.done) {
+              await end(!!part);
+              controller.close();
+              return;
+            }
+            await authorized(engine.db, s, async tx => {
+              await visible(engine, tx, id, 'streaming');
+              signal.throwIfAborted();
+              controller.enqueue(part.value);
+            });
+          } catch {
+            await reader.cancel().catch(() => {});
+            await end(false);
+            controller.close();
+          }
+        },
+        async cancel() {
+          await end(false);
+          await reader.cancel().catch(() => {});
+        }
+      },
+      { highWaterMark: 0 }
+    );
+    return new Response(stream, {
+      headers: {
+        'Content-Type': 'audio/wav',
+        'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff'
+      }
+    });
+  } catch (error) {
+    await end(false);
+    throw error;
+  }
+}

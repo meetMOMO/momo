@@ -1,0 +1,69 @@
+import { test, expect } from 'vitest';
+import { generateKeyPairSync, sign } from 'node:crypto';
+import { roles, fingerprint, signedData, assess, requirements, authorizedScope } from '../dist/admission.js';
+// Ephemeral test keys cannot grant access to an application. No reviewer approvals are stored here.
+const pairs = Object.fromEntries(roles.map(role => [role, generateKeyPairSync('ed25519')]));
+const trust = Object.fromEntries(roles.map(role => [role, pairs[role].publicKey]));
+const scope = {
+  build: 'fixture',
+  environment: 'isolated',
+  model: 'synthetic',
+  policy: 'test',
+  config: 'A',
+  region: 'local',
+  cohort: 'synthetic',
+  minimumAge: 18,
+  invitation: 'sandbox',
+  channel: 'text',
+  receivers: ['mock']
+};
+function dossier(s = scope) {
+  const evidence = requirements(s).map(key => ({
+    key,
+    scope: fingerprint(s),
+    owner: 'fixture',
+    reference: `mock/${key}`,
+    result: 'pass',
+    retest: 'fixture'
+  }));
+  const d = { scope: s, decision: 'eligible', evidence, signatures: {} };
+  for (const role of roles) d.signatures[role] = sign(null, signedData(d), pairs[role].privateKey).toString('base64');
+  return d;
+}
+test('203,206 · omissions, scope changes, hold, absent and duplicate signers close the gate', () => {
+  for (const key of requirements(scope)) {
+    const d = dossier();
+    d.evidence = d.evidence.filter(e => e.key !== key);
+    expect(assess(scope, d, trust).missing).toContain(key);
+  }
+  for (const field of ['build', 'environment', 'model', 'policy', 'config', 'region', 'cohort', 'invitation'])
+    expect(assess({ ...scope, [field]: 'other' }, dossier(), trust).eligible).toBe(false);
+  expect(assess({ ...scope, receivers: ['mock', 'new'] }, dossier(), trust).eligible).toBe(false);
+  expect(assess(scope, { ...dossier(), decision: 'hold' }, trust).eligible).toBe(false);
+  expect(assess(scope, dossier(), {}).eligible).toBe(false);
+  const reused = dossier();
+  reused.signatures.safety = reused.signatures.product;
+  expect(assess(scope, reused, { ...trust, safety: trust.product }).eligible).toBe(false);
+});
+test('206.2 · scoped dry-run only covers the exact region, age, cohort and channel', () => {
+  const d = dossier();
+  const requested = { region: 'local', cohort: 'synthetic', channel: 'text', age: 18, invited: true };
+  expect(authorizedScope(scope, d, trust, requested)).toBe(true);
+  for (const change of [
+    { region: 'unknown' },
+    { cohort: 'other' },
+    { invited: false },
+    { age: 17 },
+    { channel: 'greeting' },
+    { channel: 'speech' }
+  ])
+    expect(authorizedScope(scope, d, trust, { ...requested, ...change })).toBe(false);
+});
+test.each(['greeting', 'speech'])('301.3,302.3 · %s needs independent signed routing, budget and D1–D6', channel => {
+  const current = { ...scope, channel, receivers: ['mock', channel] };
+  expect(assess(current, dossier(), trust).eligible).toBe(false);
+  const grant = dossier(current);
+  expect(assess(current, grant, trust).eligible).toBe(true);
+  grant.evidence.find(r => r.key === 'D5').result = 'insufficient';
+  expect(assess(current, grant, trust).missing).toContain('D5');
+});
