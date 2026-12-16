@@ -1,0 +1,20 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "@aiao/ember-requirements-cli",
+  "projectType": "application",
+  "sourceRoot": "apps/requirements-cli/src",
+  "tags": ["scope:tooling", "type:app"],
+  "targets": {
+    "build": {}, "lint": {}, "typecheck": {}, "test": {},
+    "audit-requirements": {
+      "dependsOn": ["build"],
+      "cache": false,
+      "command": "node apps/requirements-cli/dist/main.js --check"
+    },
+    "update-requirements": {
+      "dependsOn": ["build"],
+      "cache": false,
+      "command": "node apps/requirements-cli/dist/main.js --update"
+    }
+  }
+}

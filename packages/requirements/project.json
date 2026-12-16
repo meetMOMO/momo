@@ -1,0 +1,8 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "@aiao/ember-requirements",
+  "projectType": "library",
+  "sourceRoot": "packages/requirements/src",
+  "tags": ["scope:tooling", "type:lib"],
+  "targets": { "build": {}, "lint": {}, "typecheck": {}, "test": {} }
+}

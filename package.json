@@ -1,0 +1,43 @@
+{
+  "name": "@aiao/ember",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.16.1",
+  "engines": { "node": ">=26", "pnpm": ">=12" },
+  "nx": { "includedScripts": [] },
+  "scripts": {
+    "preinstall": "node scripts/preinstall.mjs",
+    "check-workspace": "nx run @aiao/ember:check-workspace",
+    "check-commit": "node scripts/commit-lint.mjs",
+    "clean": "node scripts/clean.mjs",
+    "reset": "nx reset",
+    "dep-graph": "nx graph",
+    "build": "nx run-many -t build",
+    "build-packages": "nx run-many -t build --projects='packages/*'",
+    "typecheck": "nx run-many -t typecheck",
+    "lint": "nx run-many -t lint",
+    "test": "nx run-many -t test test-scripts",
+    "test-scripts": "nx run @aiao/ember:test-scripts",
+    "audit:action-pins": "nx run @aiao/ember:audit-action-pins",
+    "audit:requirements": "nx run @aiao/ember-requirements-cli:audit-requirements",
+    "audit:requirements:update": "nx run @aiao/ember-requirements-cli:update-requirements",
+    "check-format": "prettier --check .",
+    "format": "prettier --write .",
+    "affected:build": "nx affected -t build",
+    "affected:test": "nx affected -t test test-scripts",
+    "test-affected": "pnpm run checks && nx affected -t lint typecheck test build",
+    "checks": "nx run-many -t check-workspace audit-action-pins test-scripts audit-requirements check-format",
+    "test-all": "nx run-many -t check-workspace audit-action-pins test-scripts audit-requirements check-format lint typecheck test build --output-style=static"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "26.6.12",
+    "eslint": "10.17.0",
+    "globals": "17.15.0",
+    "nx": "24.1.1",
+    "prettier": "3.10.2",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.75.0",
+    "yaml": "2.9.1"
+  }
+}

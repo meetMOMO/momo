@@ -1,0 +1,11 @@
+{
+  "$schema": "./node_modules/nx/schemas/project-schema.json",
+  "name": "@aiao/ember",
+  "targets": {
+    "check-workspace": { "command": "node scripts/check-workspace.mjs", "cache": false },
+    "check-format": { "command": "prettier --check .", "cache": false },
+    "test-scripts": { "command": "node --test \"scripts/**/*.spec.mjs\"", "cache": false },
+    "audit-action-pins": { "command": "node scripts/audit/workflow-action-pins.mjs", "cache": false },
+    "lint": { "command": "eslint scripts eslint.config.mjs --max-warnings=0" }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "name": "@aiao/ember-requirements-cli",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@aiao/ember-requirements": "workspace:*",
+    "github-slugger": "2.0.0",
+    "marked": "16.4.2"
+  }
+}
