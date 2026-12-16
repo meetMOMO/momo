@@ -8,7 +8,7 @@ Ember 要在跨天对话中记得用户的近况，接受更正，也能按要�
 
 ## 工程与需求入口
 
-仓库使用 pnpm workspace 和 Nx 管理 TypeScript 项目。当前可运行的是需求管理工具，聊天产品处于规划阶段。
+仓库使用 pnpm workspace 和 Nx 管理 TypeScript 项目。[文本 MVP 技术栈](requirements/plans/tech-stack.md)已确定。当前可运行的是需求管理工具，聊天产品处于规划阶段。
 
 ```bash
 # Node.js 26，pnpm 版本见 package.json 的 packageManager
@@ -19,7 +19,7 @@ pnpm test-all
 
 - [开发与脚本索引](scripts/README.md)说明单项目运行、依赖图、增量检查和添加项目的方法。
 - [需求管理](requirements/README.md)提供[故事进度](requirements/status-overview.md)、[逐项验收](requirements/capability-matrix.md)和[交付路线图](requirements/roadmap.md)。改动故事后运行 `pnpm audit:requirements:update`，提交前用 `pnpm audit:requirements` 校验。
-- [部署规划与评审](requirements/plans/deployment.md)列出首轮部署范围、已复现的问题、候选服务和待测参数。[原稿](整体技术与部署规划.md)保留供对照。
+- [部署规划与评审](requirements/plans/deployment.md)列出首轮部署范围、已复现的问题、候选服务和待测参数。
 
 ## 1. 先用一段对话验收产品
 
@@ -39,13 +39,15 @@ pnpm test-all
 
 [可编辑架构图（SVG）](docs/architecture.svg) · [高清架构图（PNG）](docs/architecture.png)
 
-**TypeScript API 控制整轮对话，PostgreSQL 保存业务记录和待处理事件。** 图中的 Trigger.dev 为可选调度服务，首轮先验证数据库轮询。 图中第 04 步提交成功后，API 再检查可见性并交付完整回复。后台任务延迟不影响已提交回复的读取。
+**Hono API 控制整轮对话，PostgreSQL 保存业务记录和待处理事件。** 图中第 04 步提交成功后，API 再检查可见性并交付完整回复。独立的 Node.js Worker 轮询数据库，图中的 Trigger.dev 仅作可选调度服务。后台任务延迟不影响已提交回复的读取。
 
 ### 2.1 技术选择与验证条件
 
+Web 端使用 React、Vite 和 React Router，样式由 Tailwind CSS 与 daisyUI 提供，UI SDK 按需处理聊天滚动与记忆编辑。TanStack Query 管理服务端数据，Hono RPC 共享接口类型，Zod 校验输入。API 与 Worker 使用 Drizzle ORM 和 `pg` 访问 PostgreSQL，Drizzle Kit 管理迁移。详见[技术栈与应用分工](requirements/plans/tech-stack.md)。
+
 | 决策 | 首版方案 | 什么时候调整 |
 | --- | --- | --- |
-| 会话运行时 | TypeScript API 的 `handleTurn` 负责鉴权、生成、审核、提交和交付。重连只从业务库读取 | `chat.agent()` 仅作备选。改用前须用合成数据证明提交失败时客户端收不到正文、恢复时不会读到已删数据、遥测无明文 |
+| 会话运行时 | Node.js 上的 Hono API 通过 `handleTurn` 负责鉴权、生成、审核、提交和交付。重连只从业务库读取 | 更换运行时前须用合成数据证明提交失败时客户端收不到正文、恢复时不会读到已删数据、遥测无明文 |
 | 后台任务 | 事务内登记 `outbox` 事件。处理器从库中领取，复核授权和版本后写回。外部调度只传事件编号或触发扫描 | 调度中断时保留待办，恢复后按事件编号补跑。清理积压单独告警 |
 | 状态和检索 | PostgreSQL 保存会话、事实版本、情绪、设置和任务。先用结构化查询、时间过滤与关键词检索 | 以第 6 周错误样本做对照。缺少人格上下文时评估 Letta，时间推理持续出错时评估 Zep。按相同用例比较准确率、延迟、成本和删除能力 |
 | 人格和情绪 | 版本化人格配置 + 自建 VAD 状态更新函数 | 规则无法解释的案例进入回放集，再对比小模型或 molroo。第三方依赖先核对许可和数据去向 |
@@ -58,18 +60,21 @@ pnpm test-all
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Web as Web 客户端
-    participant Turn as TypeScript API
+    participant Web as React 客户端
+    participant Turn as Hono API
     participant DB as PostgreSQL
     participant Model as 生成模型
     participant Job as 后台处理器
-    Web->>Turn: 发送消息和 client_message_id
+    Web->>Turn: HTTP POST 发送消息和 client_message_id
     Turn->>DB: 校验归属，登记轮次或查找已有结果
     alt 已提交的重复请求
-        DB-->>Turn: 按最新权限过滤原回复
-        Turn-->>Web: 重放可见结果或告知不可用
+        DB-->>Turn: 返回原轮次状态
+        Turn-->>Web: 返回原轮次状态
+        Web->>Turn: HTTP GET 读取原结果
+        Turn->>DB: 复查归属与可见性
+        Turn-->>Web: 返回可见结果或告知不可用
     else 处理中的重复请求
-        Turn-->>Web: 订阅原轮次，等待结果
+        Turn-->>Web: SSE 通知原轮次状态，就绪后按游标读取
     else 新轮次
         Turn->>Turn: 检查输入和危机信号
         alt 命中危机
@@ -87,6 +92,8 @@ sequenceDiagram
         else 提交成功
             DB-->>Turn: 返回 reply_id 和游标
             par 回复交付
+                Turn-->>Web: SSE 通知结果就绪，不含正文
+                Web->>Turn: HTTP GET 按游标拉取结果
                 Turn->>DB: 复查归属与可见性
                 Turn-->>Web: 仅交付仍可见的完整回复
             and 适用的后台事件
@@ -98,7 +105,7 @@ sequenceDiagram
 ```
 
 - **连发与重试**　服务端从登录态取得 `user_id`，逐次校验会话、订阅和音频归属。以 `(user_id, conversation_id, client_message_id)` 去重。同一会话的普通轮次按接收顺序执行，输入安全检查不等待前一轮的付费重试或对账。处理中的重复请求订阅原轮次。同键不同内容拒绝复用。
-- **崩溃与重连**　登记轮次时分配顺序号和执行租约。生成时不持有数据库事务。提交前崩溃可在租约过期后重试，旧执行者凭过期版本无法提交。提交后断线按游标补发，前端按 `reply_id` 去重，避免重新生成或自动重播音频。
+- **崩溃与重连**　登记轮次时分配顺序号和执行租约。生成时不持有数据库事务。提交前崩溃可在租约过期后重试，旧执行者凭过期版本无法提交。提交后断线或遗漏通知时，前端从上次已读取的游标补拉，按 `reply_id` 去重，避免重新生成或自动重播音频。
 - **后台重试**　处理器按 `event_id` 领取任务，业务写入和完成标记同事务提交。失败时退避重试，超过上限告警并保留人工重放入口。重放同样执行授权和删除检查。
 - **取消与删除**　停止生成、撤回授权或删除会使相关轮次或数据版本失效。每次向外部服务发送正文前重新核对授权版本和来源，提交前丢弃过期草稿。交付、重连、导出和语音拉取都读取最新权限，已删除的请求重试只返回不可用状态。
 
