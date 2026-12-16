@@ -1,4 +1,4 @@
-import { ChannelsPanel, announceChange, useSpeech } from './channels';
+import { ChannelsPanel, announceChange, useSpeech, tabId } from './channels';
 import { api, RequestError } from './chat-api';
 import { MemoryPanel, Progress, type Receipt } from './memory-panel';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
@@ -302,7 +302,8 @@ export default function Chat() {
   }, [revision]);
   useEffect(() => {
     const bus = new BroadcastChannel('ember-account');
-    bus.onmessage = () => {
+    bus.onmessage = event => {
+      if (event.data === tabId) return;
       setManage(false);
       setReceipt(undefined);
       refresh();

@@ -72,6 +72,9 @@ export type Provider = {
   escalate: (turnId: string, signal: AbortSignal) => Promise<void>;
 };
 
+// Only a receiver that explicitly refused work before admission can be retried.
+export class Refused extends Error {}
+export class Indeterminate extends Error {}
 export function syntheticProvider(origin: URL): Provider {
   if (origin.origin !== 'http://mock:3000' && !['127.0.0.1', 'localhost'].includes(origin.hostname))
     throw new Error('unverified receiver');
@@ -82,9 +85,14 @@ export function syntheticProvider(origin: URL): Provider {
       body: JSON.stringify(payload),
       redirect: 'error',
       signal
+    }).catch(() => {
+      throw new Indeterminate();
     });
-    if (!res.ok) throw new Error('receiver unavailable');
-    return res.text();
+    if (res.status === 503 && res.headers.get('X-Ember-Admission') === 'refused') throw new Refused();
+    if (!res.ok) throw new Indeterminate();
+    return res.text().catch(() => {
+      throw new Indeterminate();
+    });
   }
   return {
     screen: async text => classify(text),

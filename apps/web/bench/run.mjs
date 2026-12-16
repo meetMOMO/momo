@@ -91,6 +91,8 @@ export async function runBrowser(api, mode) {
         await article.waitFor({ state: 'visible', timeout: Math.max(1, 8000 - (Date.now() - start)) });
         const reply = await article.getAttribute('data-reply-id');
         await page.waitForFunction(id => window.displayTimes[id] > 0, reply, { timeout: 1000 });
+        result.reply = reply;
+        result.start = start;
         result.elapsed = (await page.evaluate(id => window.displayTimes[id], reply)) - start;
         result.outcome = (await article.getAttribute('data-reply-kind')) === 'normal' ? 'normal' : 'fallback';
         result.length = ((await article.locator('p').last().innerText()).match(/\p{Script=Han}/gu) ?? []).length;

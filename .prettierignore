@@ -8,3 +8,5 @@ requirements/capability-matrix.md
 **/playwright-report/**
 **/test-results/**
 packages/database/drizzle/meta/
+
+.review-kits/

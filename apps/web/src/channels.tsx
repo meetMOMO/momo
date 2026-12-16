@@ -8,9 +8,10 @@ interface Channels {
   paused: boolean;
   inbox: { id: string; body: string; read_at: string | null }[];
 }
+export const tabId = crypto.randomUUID();
 export function announceChange() {
   const bus = new BroadcastChannel('ember-account');
-  bus.postMessage('refresh');
+  bus.postMessage(tabId);
   bus.close();
 }
 export function ChannelsPanel({

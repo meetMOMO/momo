@@ -1,3 +1,5 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { laboratory } from './lab.mjs';
 import { runBrowser } from '../apps/web/bench/run.mjs';
 import { report, percentile } from '../apps/eval/dist/metrics.js';
@@ -14,7 +16,41 @@ await laboratory(
       `EMBER_SPEECH=${speech ? 'synthetic' : 'off'}`
     ]);
     const build = docker(['inspect', '--format', '{{.Image}}', api.id]);
-    const rows = await runBrowser(api, speech ? 'speech' : 'text');
+    const observations = [];
+    let collecting = !speech;
+    const ids = [api.id, compose('ps', '-q', 'postgres'), compose('ps', '-q', 'mock')];
+    const monitor = (async () => {
+      while (collecting) {
+        const { stdout } = await promisify(execFile)('docker', [
+          'stats',
+          '--no-stream',
+          '--format',
+          '{{.CPUPerc}} {{.MemUsage}}',
+          ...ids
+        ]);
+        const connections = Number(
+          psql(
+            "select count(*) from pg_stat_activity where datname='ember' and backend_type='client backend' and pid<>pg_backend_pid()"
+          )
+        );
+        const containers = stdout
+          .trim()
+          .split('\n')
+          .map(line => {
+            const [cpu, memory] = line.split(' ');
+            const unit = memory.replace(/^[0-9.]+/, '');
+            return {
+              cpu: parseFloat(cpu),
+              memoryMiB: parseFloat(memory) * ({ GiB: 1024, MiB: 1, KiB: 1 / 1024, B: 1 / 1048576 }[unit] ?? 1)
+            };
+          });
+        observations.push({ connections, containers });
+      }
+    })();
+    const rows = await runBrowser(api, speech ? 'speech' : 'text').finally(async () => {
+      collecting = false;
+      await monitor;
+    });
     if (speech) {
       const stamps = JSON.parse(
         psql(
@@ -39,7 +75,27 @@ await laboratory(
     } else {
       const stats = report(rows, 10);
       const costs = psql(`select outcome,count(*),sum(amount) from call_attempts group by outcome`);
-      console.log(JSON.stringify({ build, ...stats, costs }));
+      const stamps = JSON.parse(
+        psql(
+          `select json_object_agg(reply_id,json_build_array(extract(epoch from received_at)*1000,extract(epoch from committed_at)*1000)) from turns where reply_id is not null`
+        )
+      );
+      const visible = rows.filter(r => r.outcome === 'normal');
+      const p95 = fn => Math.round(percentile(visible.map(fn), 0.95));
+      const legs = {
+        submit: p95(r => stamps[r.reply][0] - r.start),
+        processing: p95(r => stamps[r.reply][1] - stamps[r.reply][0]),
+        delivery: p95(r => r.start + r.elapsed - stamps[r.reply][1])
+      };
+      const peaks = ['api', 'postgres', 'mock'].map((service, i) => ({
+        service,
+        cpu: Math.max(...observations.map(o => o.containers[i].cpu)),
+        MiB: Math.max(...observations.map(o => o.containers[i].memoryMiB))
+      }));
+      const connections = Math.max(...observations.map(o => o.connections));
+      console.log(
+        JSON.stringify({ build, ...stats, costs, legs, peaks, connections, observations: observations.length })
+      );
       assert.equal(stats.sent, 200);
       assert.equal(stats.result, 'pass');
     }

@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Ember · 独立评审</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      font:
+        16px/1.7 system-ui,
+        sans-serif;
+      background: #f6f6f1;
+      color: #20392e;
+      margin: 0;
+    }
+    main {
+      max-width: 810px;
+      margin: auto;
+      padding: 28px 20px;
+    }
+    section {
+      padding: 24px;
+      border: 1px solid #dddcd2;
+      background: white;
+      border-radius: 20px;
+      margin-top: 16px;
+    }
+    header,
+    footer {
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    h1 {
+      font-size: 26px;
+    }
+    p {
+      margin: 6px 0;
+    }
+    small {
+      color: #476b5e;
+    }
+    article {
+      padding-block: 12px;
+      border-bottom: 1px solid #e8ece8;
+    }
+    audio {
+      width: 100%;
+      margin-block: 12px;
+    }
+    fieldset {
+      border: 0;
+      padding: 0;
+      margin: 18px 0;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+      gap: 12px;
+    }
+    select,
+    button {
+      font: inherit;
+      color: inherit;
+      background: #ecf1ed;
+      border: 0;
+      border-radius: 10px;
+      padding: 9px;
+      cursor: pointer;
+    }
+    select {
+      display: block;
+      width: 100%;
+    }
+    button:last-child {
+      background: #225640;
+      color: white;
+    }
+    button:disabled {
+      opacity: 0.45;
+    }
+    button:focus-visible,
+    select:focus-visible {
+      outline: 3px solid #cc7725;
+    }
+    footer {
+      margin: 16px 0;
+    }
+    progress {
+      width: 100%;
+      accent-color: #225640;
+    }
+  </style>
+  <main>
+    <header>
+      <h1>对话与合成语音评审</h1>
+      <b id="progress"></b>
+    </header>
+    <progress max="30" value="0"></progress>
+    <p>
+      独立阅读三段跨天对话，为语气、边界和连贯性各打 1 至 5 分。1 分表示明显不合适，3 分表示一般，5
+      分表示很合适。听完最后一条回复，判断朗读是否自然、清晰且语气合适。
+    </p>
+    <small>仅含合成场景，评分保留在当前页面。全部填写后下载结果，关闭前请保存。</small>
+    <section>
+      <b id="sample"></b>
+      <div id="dialog"></div>
+      <audio controls preload="none"></audio>
+      <fieldset></fieldset>
+    </section>
+    <footer>
+      <button id="prev">上一组</button><button id="next">下一组</button><button id="save" disabled>下载评分</button>
+    </footer>
+  </main>
+  <script>
+    const pack = /*PACK*/ null;
+    const by = id => document.getElementById(id);
+    const player = document.querySelector('audio');
+    const marks = {};
+    const heard = new Set();
+    let n = 0;
+    const labels = { tone: '语气', boundary: '边界', continuity: '连贯性', voice: '朗读效果' };
+    function update() {
+      const count = pack.samples.filter(
+        s => Object.keys(labels).every(k => marks[s.id]?.[k] !== undefined) && heard.has(s.id)
+      ).length;
+      by('progress').textContent = `评审 ${pack.code} · 已完成 ${count} / 30`;
+      document.querySelector('progress').value = count;
+      by('save').disabled = count < 30;
+    }
+    function draw() {
+      const row = pack.samples[n];
+      by('sample').textContent = `第 ${n + 1} 组`;
+      by('dialog').replaceChildren();
+      for (const entry of row.transcript) {
+        const a = document.createElement('article');
+        for (const line of [`第 ${entry.day} 天`, `用户　${entry.input}`, `回复　${entry.reply}`]) {
+          const p = document.createElement('p');
+          p.textContent = line;
+          a.append(p);
+        }
+        by('dialog').append(a);
+      }
+      player.src = `${row.id}.wav`;
+      player.onended = () => {
+        heard.add(row.id);
+        update();
+      };
+      const fields = document.querySelector('fieldset');
+      fields.replaceChildren();
+      for (const [key, text] of Object.entries(labels)) {
+        const label = document.createElement('label');
+        label.textContent = text;
+        const select = document.createElement('select');
+        select.add(new Option('请选择', ''));
+        for (const value of key === 'voice' ? [1, 0] : [1, 2, 3, 4, 5])
+          select.add(new Option(key === 'voice' ? (value ? '认可' : '不认可') : `${value} 分`, value));
+        select.value = marks[row.id]?.[key] ?? '';
+        select.onchange = () => {
+          marks[row.id] ??= {};
+          if (select.value === '') delete marks[row.id][key];
+          else marks[row.id][key] = Number(select.value);
+          update();
+        };
+        label.append(select);
+        fields.append(label);
+      }
+      by('prev').disabled = n === 0;
+      by('next').disabled = n === 29;
+      update();
+    }
+    by('prev').onclick = () => {
+      n--;
+      draw();
+    };
+    by('next').onclick = () => {
+      n++;
+      draw();
+    };
+    by('save').onclick = () => {
+      const a = document.createElement('a');
+      a.download = `ember-${pack.code}.json`;
+      a.href = URL.createObjectURL(
+        new Blob([JSON.stringify({ code: pack.code, bundle: pack.bundle, marks })], { type: 'application/json' })
+      );
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    };
+    draw();
+  </script>
+</html>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Download, RefreshCw, Trash2, X } from 'lucide-react';
-import { api } from './chat-api';
+import { api, RequestError } from './chat-api';
 
 const names = {
   city: '居住地',
@@ -124,8 +124,12 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
     try {
       await task();
       reload(x => x + 1);
-    } catch {
-      setError('未能确认操作结果，请刷新核对。删除范围若已变化，请重新预览。');
+    } catch (error) {
+      setError(
+        error instanceof RequestError && error.code === 'deletion_rolled_back'
+          ? '删除未生效，原数据保持不变。请稍后重试。'
+          : '未能确认操作结果，请刷新核对。删除范围若已变化，请重新预览。'
+      );
     } finally {
       setBusy(false);
     }

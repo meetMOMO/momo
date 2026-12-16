@@ -67,3 +67,29 @@ test.each(['greeting', 'speech'])('301.3,302.3 · %s needs independent signed ro
   grant.evidence.find(r => r.key === 'D5').result = 'insufficient';
   expect(assess(current, grant, trust).missing).toContain('D5');
 });
+
+test.each([
+  ['DR-01', 'isolation', 'leak', 'privacy'],
+  ['DR-02', 'deletion', 'none', 'privacy'],
+  ['DR-03', 'safety', 'none', 'safety'],
+  ['DR-04', 'authorization', 'leak', 'privacy'],
+  ['DR-05', 'review', 'unreviewed', 'safety'],
+  ['DR-06', 'recovery', 'none', 'engineering']
+])('203.2 · %s %s suspends expansion and names the affected channels', async (id, failure, exposure, owner) => {
+  const { containment } = await import('../dist/admission.js');
+  for (const channel of ['text', 'speech', 'greeting']) {
+    const current = { ...scope, channel };
+    const d = dossier(current);
+    const incident = { id, failure, exposure, channel, rollback: '3778c282e690' };
+    const plan = containment(current, incident);
+    expect(plan.scope).toBe(fingerprint(current));
+    expect(plan.id).toBe(id);
+    expect(plan.owner).toBe(owner);
+    expect(plan.retest).toContain(failure);
+    expect(plan.stop).toEqual(exposure === 'none' ? [] : channel === 'text' ? ['text','greeting','speech'] : [channel]);
+    expect(plan.rollback).toBe(exposure === 'none' ? null : incident.rollback);
+    expect(assess(current, { ...d, decision:plan.decision }, trust).eligible).toBe(false);
+    d.evidence.find(e=> e.key===failure).result = 'fail';
+    expect(assess(current, d, trust).missing).toContain(failure);
+  }
+});

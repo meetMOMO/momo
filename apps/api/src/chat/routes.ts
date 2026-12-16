@@ -190,7 +190,20 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     const { key, revision, extras } = deletionScope
       .extend({ revision: z.string().length(64) })
       .parse(await c.req.json());
-    const result = await authorized(db, c.get('session'), (tx, a) => erase(tx, a, key, revision, extras));
+    const result = await authorized(db, c.get('session'), (tx, a) => erase(tx, a, key, revision, extras)).catch(
+      (error: unknown) => {
+        // A server-side SQL error aborts the transaction. A lost COMMIT acknowledgement is ambiguous.
+        if (
+          error instanceof Error &&
+          error.cause instanceof Error &&
+          'code' in error.cause &&
+          /^(22|23|40)/.test(String(error.cause.code))
+        )
+          return null;
+        throw error;
+      }
+    );
+    if (result === null) return c.json({ error: 'deletion_rolled_back' }, 503);
     if (!result) throw new Denied(409);
     if (key === 'all') deleteCookie(c, cookie, { path: '/api/chat' });
     return c.json(result, 201);

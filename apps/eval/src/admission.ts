@@ -140,3 +140,27 @@ export function authorizedScope(
     requested.age >= current.minimumAge
   );
 }
+
+const owners = {
+  isolation: 'privacy', deletion: 'privacy', safety: 'safety', authorization: 'privacy', review: 'safety', recovery: 'engineering'
+} as const;
+type Incident = {
+  id: string;
+  failure: keyof typeof owners;
+  exposure: 'none' | 'leak' | 'unreviewed';
+  channel: Channel;
+  rollback: string;
+};
+// Use the incident record to freeze expansion even when the original dossier still has valid signatures.
+export function containment(scope: Scope, incident: Incident) {
+  const stop = incident.exposure !== 'none';
+  if (!/^[A-Za-z0-9-]{1,64}$/.test(incident.id) || !Object.hasOwn(owners, incident.failure) || incident.channel !== scope.channel)
+    throw Error('invalid incident reference or scope');
+  return {
+    id: incident.id, scope: fingerprint(scope), owner: owners[incident.failure],
+    decision: 'hold' as const,
+    stop: stop ? incident.channel === 'text' ? ['text','greeting','speech'] : [incident.channel] : [],
+    rollback: stop ? incident.rollback.trim() || null : null,
+    retest: [incident.failure, ...(stop ? ['shutdown','rollback'] : [])]
+  };
+}

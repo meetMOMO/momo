@@ -279,7 +279,9 @@ test('103.7 · stale preview and failed transaction leave access intact', async 
   assert.equal((await a.request('/deletions', 'POST', { key: 'city', revision: plan.revision })).status, 409);
   await a.query(sql`update conversations set revision=2147483647`);
   const current = await (await a.request('/deletions/preview', 'POST', { key: 'city' })).json();
-  assert.equal((await a.request('/deletions', 'POST', { key: 'city', revision: current.revision })).status, 503);
+  const failure = await a.request('/deletions', 'POST', { key: 'city', revision: current.revision });
+  assert.equal(failure.status, 503);
+  assert.equal((await failure.json()).error, 'deletion_rolled_back');
   assert.deepEqual(await a.query(sql`select id from deletions`), []);
   assert.equal((await a.history()).replies.length, 2);
   await a.query(sql`update conversations set revision=2`);

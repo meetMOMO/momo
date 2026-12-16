@@ -11,7 +11,19 @@ import {
   type Purpose,
   type Transaction
 } from '@aiao/ember-database';
-import { budgetReply, emotion, safeReply, support, version, type Kind, type Provider, type Vad } from './policy.js';
+import {
+  Refused,
+  Indeterminate,
+  syntheticProvider,
+  budgetReply,
+  emotion,
+  safeReply,
+  support,
+  version,
+  type Kind,
+  type Provider,
+  type Vad
+} from './policy.js';
 import { claim, Denied, Stale, validClaim, type Turn, type Relation } from './store.js';
 
 export { syntheticBudget } from '@aiao/ember-database';
@@ -20,6 +32,7 @@ export interface Engine {
   synthesize?: import('./speech.js').Synthesize;
   channels: { greeting: boolean; speech: boolean };
   provider: Provider;
+  standby?: URL;
   clock: () => Date;
   budget: Budget;
   leaseMs: number;
@@ -52,15 +65,38 @@ async function invoke<T>(
   engine: Engine,
   turn: Turn,
   purpose: Purpose,
-  action: (id: string, signal: AbortSignal) => Promise<T>
+  action: (id: string, signal: AbortSignal) => Promise<T>,
+  route = 'primary'
 ) {
   await engine.beforeDispatch?.(purpose);
   const attempt = await checked(engine, turn, tx =>
-    reserve(tx, turn.user_id, `${turn.id}/${purpose}`, purpose, version.model, 1, engine.budget, engine.clock())
+    reserve(
+      tx,
+      turn.user_id,
+      `${turn.id}/${purpose}`,
+      purpose,
+      `${version.model}/${route}`,
+      1,
+      engine.budget,
+      engine.clock()
+    )
   );
   if (attempt === 'exhausted') throw new BudgetLimit();
   if (attempt === 'unresolved') throw new Unknown();
-  const signal = AbortSignal.timeout(engine.timeoutMs);
+  const revoked = new AbortController();
+  const signal = AbortSignal.any([revoked.signal, AbortSignal.timeout(engine.timeoutMs)]);
+  let rechecking = false;
+  const watchdog = setInterval(async () => {
+    if (rechecking || signal.aborted) return;
+    rechecking = true;
+    try {
+      await checked(engine, turn, async () => true);
+    } catch {
+      revoked.abort();
+    } finally {
+      rechecking = false;
+    }
+  }, 100);
   let output: T;
   let started = false;
   try {
@@ -75,21 +111,44 @@ async function invoke<T>(
         })
       ]).then(
         value => ({ value }),
-        () => null
+        (error: unknown) => ({ error })
       );
       return { result };
     });
     const reply = await result;
-    if (!reply) throw new Error('provider failed');
+    if ('error' in reply) throw reply.error;
     output = reply.value;
   } catch (error) {
-    await finishAttempt(engine.db, attempt, !started ? 'cancelled' : signal.aborted ? 'unknown' : 'failed');
+    const unknown = signal.aborted || error instanceof Indeterminate;
+    await finishAttempt(engine.db, attempt, !started ? 'cancelled' : unknown ? 'unknown' : 'failed');
+    if (revoked.signal.aborted) throw new Stale();
     if (error instanceof Stale || error instanceof Denied) throw error;
-    if (signal.aborted && purpose === 'generation') throw new Unknown();
+    if (error instanceof Refused) throw error;
+    if (unknown && purpose === 'generation') throw new Unknown();
     throw new Error('provider failed', { cause: error });
+  } finally {
+    clearInterval(watchdog);
   }
   await finishAttempt(engine.db, attempt, 'success');
   return output;
+}
+
+async function routed<T>(
+  engine: Engine,
+  t: Turn,
+  purpose: 'generation' | 'review',
+  operation: (provider: Provider, id: string, signal: AbortSignal) => Promise<T>
+) {
+  for (const route of ['primary', 'retry', 'standby']) {
+    if (route === 'standby' && !engine.standby) break;
+    const provider = route === 'standby' ? syntheticProvider(engine.standby!) : engine.provider;
+    try {
+      return await invoke(engine, t, purpose, (id, signal) => operation(provider, id, signal), route);
+    } catch (error) {
+      if (!(error instanceof Refused)) throw error;
+    }
+  }
+  throw new Refused();
 }
 
 type Candidate = {
@@ -121,13 +180,13 @@ async function prepare(engine: Engine, t: Turn): Promise<Candidate> {
   });
   const { vad, tone } = emotion(t.input, relation.vad, at.getTime() - new Date(relation.updated_at).getTime());
   try {
-    const draft = await invoke(engine, t, 'generation', (id, signal) =>
-      engine.provider.generate({ persona: version.persona, tone, input: t.input, context: memory.context }, id, signal)
+    const draft = await routed(engine, t, 'generation', (provider, id, signal) =>
+      provider.generate({ persona: version.persona, tone, input: t.input, context: memory.context }, id, signal)
     );
     if (
       draft.trim() &&
       draft.length <= 4000 &&
-      (await invoke(engine, t, 'review', (id, signal) => engine.provider.review(draft, id, signal)))
+      (await routed(engine, t, 'review', (provider, id, signal) => provider.review(draft, id, signal)))
     ) {
       return { memory, kind: 'normal', text: draft, update: { version: relation.version, vad, at } };
     }

@@ -57,6 +57,20 @@
       "when": 1797437833892,
       "tag": "0007_admission",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797439356836,
+      "tag": "0008_archive_proof",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797440608704,
+      "tag": "0009_safety_review",
+      "breakpoints": true
     }
   ]
 }

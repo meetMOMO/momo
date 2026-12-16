@@ -13,12 +13,79 @@ import {
 } from '@aiao/ember-database';
 import { chatRoutes } from '../dist/chat/routes.js';
 import { createEngine, executeTurn } from '../dist/chat/engine.js';
+import { greet } from '../dist/chat/greetings.js';
 import { claim } from '../dist/chat/store.js';
 import { syntheticProvider } from '../dist/chat/policy.js';
 const action = process.argv[2];
 const ids = ['city', 'all', 'control', 'disabled', 'reopened', 'paused', 'resumed', 'revoked'];
 const client = 'f851742e-3168-42a7-a3f3-8895696b5fef';
-if (action === 'replay') {
+if (action === 'close') {
+  const operator = connect(process.env.TEST_RESTORE_URL);
+  const worker = connect(process.env.TEST_WORKER_URL);
+  const chunks = [];
+  for await (const part of process.stdin) chunks.push(part);
+  const { head, digest, receipts } = JSON.parse(Buffer.concat(chunks));
+  const api = connect();
+  const app = chatRoutes(
+    createEngine(api, syntheticProvider(new URL('http://mock:3000'))),
+    { key: randomUUID(), users: new Map() },
+    () => {}
+  );
+  async function progress(id) {
+    const { proof, user } = receipts.find(row => row.id === id);
+    const res = await app.request(`/deletions/${id}/status`, {
+      method: 'POST',
+      headers: { 'X-Ember': 'chat', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user, proof })
+    });
+    assert.equal(res.status, 200);
+    return res.json();
+  }
+  try {
+    const tasks = (await operator.execute(sql`select id from deletions where user_id in ('all','city')`)).rows;
+    assert.equal(tasks.length, 2);
+    for (const { id } of tasks) {
+      const finish = async hash =>
+        (await operator.execute(sql`select recovery.finish_archive(${id},${head.seq},${hash},${digest}) as result`))
+          .rows[0].result;
+      assert.equal((await progress(id)).complete, false);
+      assert.equal(await finish(head.digest), false);
+      await assert.rejects(
+        worker.execute(sql`update outbox set state='done' where operation='backup' and reference=${id}`)
+      );
+      const jobs = (
+        await operator.execute(sql`select id from outbox where reference=${id} and operation in ('online','external')`)
+      ).rows;
+      for (const task of jobs) {
+        const job = await takeJob(worker, 5000, task.id);
+        assert.ok(
+          await processJob(worker, job, new Date(), async reference => {
+            const res = await fetch('http://mock:3000/cleanup', { method: 'POST', body: reference, redirect: 'error' });
+            assert.ok(res.ok);
+            return res.text();
+          })
+        );
+      }
+      assert.equal(await finish('invalid'), false);
+      const waiting = await progress(id);
+      assert.equal(waiting.complete, false);
+      assert.deepEqual(
+        waiting.stages.filter(stage => stage.state !== 'done').map(s => s.operation),
+        ['backup']
+      );
+      assert.equal(await finish(head.digest), true);
+      assert.equal((await progress(id)).complete, true);
+      assert.equal(await finish(head.digest), false);
+      assert.equal(
+        (await operator.execute(sql`select id from outbox where reference=${id} and state='done'`)).rowCount,
+        3
+      );
+    }
+    console.log('D4 archive inventory removed, both staged receipts verified exactly once');
+  } finally {
+    await Promise.all([operator.$client.end(), worker.$client.end(), api.$client.end()]);
+  }
+} else if (action === 'replay') {
   const db = connect(process.env.TEST_RESTORE_URL, 1);
   const chunks = [];
   for await (const chunk of process.stdin) chunks.push(chunk);
@@ -28,12 +95,20 @@ if (action === 'replay') {
     const before = await rows(sql`select seq from recovery.head`);
     const missing = journal.findLastIndex(e => JSON.parse(e.record).data.user_id === 'disabled');
     assert.ok(missing >= 0);
+    const erased = journal.findLastIndex(e => JSON.parse(e.record).op === 'erase');
+    assert.ok(erased > 0);
     for (const [anchor, entries] of [
       [null, journal],
       [head, null],
       [head, []],
       [head, journal.filter((_, i) => i !== missing)],
       [head, journal.slice(0, -1)],
+      [head, journal.slice(0, erased)],
+      [head, journal.filter(e => JSON.parse(e.record).op !== 'erase')],
+      ...['reopened', 'paused', 'resumed'].map(user => [
+        head,
+        journal.filter((_, index) => index !== journal.findLastIndex(e => JSON.parse(e.record).data.user_id === user))
+      ]),
       [head, journal.map((r, i) => (i === missing ? { ...r, record: '{}' } : r))]
     ]) {
       await assert.rejects(restoreChanges(db, anchor, entries), /missing register|gap|tail|corrupt/);
@@ -67,18 +142,25 @@ if (action === 'replay') {
       ),
       []
     );
-    console.log('D4 isolated replay verified, including six invalid registers and second pass');
+    console.log('D4 isolated replay verified, including eleven invalid registers and second pass');
   } finally {
     await db.$client.end();
   }
 } else {
   const db = connect();
   const worker = connect(process.env.TEST_WORKER_URL);
+  // Credentials stay in this drill's pipes. The restored control must accept the original token.
+  const chunks = [];
+  if (action === 'check') for await (const chunk of process.stdin) chunks.push(chunk);
+  const sessions = action === 'check' ? JSON.parse(Buffer.concat(chunks)) : { key: randomUUID(), cookies: {} };
+  const receipts = [];
   const config = {
-    key: randomUUID(),
+    key: sessions.key,
     users: new Map(ids.map(u => [u, { region: 'unknown', password: randomUUID() }]))
   };
   const engine = createEngine(db, syntheticProvider(new URL('http://mock:3000')));
+  const channel = process.env.DRILL_CHANNEL;
+  engine.channels = { greeting: channel === 'greeting', speech: channel === 'speech' };
   const app = chatRoutes(engine, config, () => {});
   try {
     for (const user of ids) {
@@ -90,10 +172,27 @@ if (action === 'replay') {
           headers: { cookie, 'X-Ember': 'chat', 'Content-Type': 'application/json' },
           body: body && JSON.stringify(body)
         });
+      if (action === 'check') {
+        cookie = sessions.cookies[user];
+        const [previous] = await query(sql`select id from conversations`);
+        const access = user === 'all' ? 401 : user === 'revoked' ? 404 : 200;
+        const route = `/conversations/${previous.id}`;
+        assert.equal((await request(`${route}/turns`)).status, access);
+        if (access !== 200) {
+          assert.equal((await request(`${route}/events`)).status, access);
+          assert.equal(
+            (await request(`${route}/turns`, 'POST', { input: 'retry', client_message_id: client })).status,
+            access
+          );
+        }
+        if (user === 'all') assert.equal((await request('/exports', 'POST')).status, 401);
+      }
       const login = await request('/login', 'POST', { user, password: config.users.get(user).password });
       const [old] = await query(sql`select id from exports order by expires_at limit 1`);
       if (action === 'check' && user === 'all') {
         assert.equal(login.status, 401);
+        assert.deepEqual(await query(sql`select id from audio_requests where revoked_at is null`), []);
+        assert.deepEqual(await query(sql`select id from greetings where hidden_at is null`), []);
         assert.deepEqual(await query(sql`select id from login_sessions`), []);
         assert.deepEqual(await query(sql`select user_id from relations`), []);
         assert.equal((await request(`/exports/${old.id}`)).status, 401);
@@ -101,6 +200,7 @@ if (action === 'replay') {
       }
       assert.equal(login.status, 200);
       cookie = login.headers.get('set-cookie').split(';')[0];
+      if (action === 'seed') sessions.cookies[user] = cookie;
       const id =
         action === 'seed'
           ? (await (await request('/conversations', 'POST')).json()).id
@@ -121,24 +221,77 @@ if (action === 'replay') {
         assert.equal(result.status, 200);
         return result.text();
       }
+      const channelConsent = async enabled => {
+        if (channel === 'speech') assert.equal((await request('/speech', 'PUT', { enabled })).status, 204);
+        if (channel === 'greeting')
+          assert.equal((await request('/greeting', 'PUT', { enabled, timezone: 'Asia/Shanghai' })).status, 204);
+      };
+      assert.deepEqual((await (await request('/channels')).json()).available, engine.channels);
       if (action === 'seed') {
+        await channelConsent(true);
         await memory(true);
         await send('我住在苏州，最近在找房', client);
         const [out] = await query(sql`select id from outbox`);
         await takeJob(worker, 1, out.id);
+        if (channel === 'speech') {
+          const [turn] = await query(sql`select reply_id from turns`);
+          assert.ok((await request(`/speech/${turn.reply_id}`, 'POST')).ok);
+        }
+        if (channel === 'greeting') {
+          const saved = engine.clock;
+          const at = new Date(Date.now() + 3 * 86400000);
+          at.setUTCHours(3, 0, 0, 0);
+          engine.clock = () => at;
+          if (user === 'control') assert.equal(await greet(engine, user), true);
+          else
+            await assert.rejects(
+              greet(engine, user, async () => {
+                throw new Error('before delivery');
+              }),
+              /before delivery/
+            );
+          engine.clock = saved;
+        }
         assert.match(await download(), /苏州/);
       } else if (action === 'change') {
-        if (user === 'disabled' || user === 'reopened') await memory(false);
-        if (user === 'reopened') await memory(true);
+        if (user === 'disabled' || user === 'reopened') {
+          await channelConsent(false);
+          await memory(false);
+        }
+        if (user === 'reopened') {
+          await channelConsent(true);
+          await memory(true);
+        }
         if (user === 'paused' || user === 'resumed') await send('我不想活了');
-        if (user === 'resumed') await query(sql`update accounts set paused_at=null`);
+        if (user === 'resumed') {
+          if (channel === 'greeting') assert.equal((await request('/greeting/resume', 'POST')).status, 204);
+          else await query(sql`update accounts set paused_at=null`);
+        }
         if (user === 'revoked') assert.equal((await request(path, 'DELETE')).status, 204);
         if (user === 'city' || user === 'all') {
           const { revision } = await (await request('/deletions/preview', 'POST', { key: user })).json();
-          assert.equal((await request('/deletions', 'POST', { key: user, revision })).status, 201);
+          const deletion = await request('/deletions', 'POST', { key: user, revision });
+          assert.equal(deletion.status, 201);
+          receipts.push({ user, ...(await deletion.json()) });
         }
       } else {
         assert.equal((await request(`/exports/${old.id}`)).status, user === 'control' ? 200 : 404);
+        const state = await (await request('/channels')).json();
+        if (channel !== 'text') assert.equal(state[channel], user !== 'disabled');
+        if (channel === 'greeting') {
+          assert.equal(state.inbox.length, user === 'control' ? 1 : 0);
+          assert.deepEqual(await query(sql`select id from greetings where sent_at is null and hidden_at is null`), []);
+        }
+        if (channel === 'speech') {
+          const [prior] = await query(sql`select id from audio_requests`);
+          const response = await request(`/audio/${prior.id}`);
+          if (user === 'control') {
+            assert.equal(response.status, 200);
+            const audio = Buffer.from(await response.arrayBuffer());
+            assert.equal(audio.toString('ascii', 0, 4), 'RIFF');
+            assert.ok(audio.length > 44);
+          } else assert.equal(response.status, 404);
+        }
         const [out] = await query(sql`select id from outbox where operation='memory'`);
         const job = await takeJob(worker, 5000, out.id);
         if (user === 'control') {
@@ -169,7 +322,9 @@ if (action === 'replay') {
         }
       }
     }
-    console.log(`D4 ${action} passed for ${ids.length} accounts`);
+    if (action === 'seed' || action === 'change')
+      process.stdout.write(JSON.stringify(action === 'seed' ? sessions : receipts));
+    console.error(`D4 ${channel} ${action} passed for ${ids.length} accounts`);
   } finally {
     await Promise.all([db.$client.end(), worker.$client.end()]);
   }
