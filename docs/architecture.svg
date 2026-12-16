@@ -1,0 +1,131 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="1040" viewBox="0 0 1280 1040" role="img" aria-labelledby="title desc" lang="zh-CN">
+  <title id="title">Ember 对话系统架构</title>
+  <desc id="desc">Web 客户端提交消息，服务端鉴权、去重并检查输入。正常请求读取人格、记忆与情绪，模型生成的全文通过审核后写入 PostgreSQL。危机信号和审核拦截分别使用预设文案。客户端仅接收已提交的回复。Trigger.dev 在后台处理记忆、清理和主动问候。</desc>
+  <defs>
+    <style>
+      text {font-family:"PingFang SC","Microsoft YaHei","Noto Sans CJK SC","Hiragino Sans GB",sans-serif;fill:#162f40}
+      .title {font-size:34px;font-weight:700}
+      .heading {font-size:26px;font-weight:650}
+      .body {font-size:21px;fill:#425d6b}
+      .small {font-size:19px;fill:#486471;font-weight:500}
+      .num {font-size:19px;font-family:Arial,sans-serif;font-weight:700;fill:#006f68;text-anchor:middle}
+      .line {stroke:#067c73;stroke-width:3;fill:none;stroke-linecap:round;stroke-linejoin:round;marker-end:url(#green)}
+      .bypass {stroke:#bc521d;marker-end:url(#orange)}
+      .job {stroke:#7254b1;stroke-dasharray:8 8;marker-end:url(#purple)}
+      .box {fill:#fff;stroke:#c5d7dc;stroke-width:1.8}
+      .label {font-size:19px;font-weight:600;fill:#006f68}
+      .amber {fill:#a94314}
+      .violet {fill:#604094}
+      .light {fill:#e2f5f2}
+      .white {fill:#fff}
+      .icon {fill:none;stroke:currentColor;stroke-width:2.3;stroke-linecap:round;stroke-linejoin:round}
+    </style>
+    <marker id="green" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" refX="12" refY="7" orient="auto"><path fill="#067c73" d="M0 0 13 7 0 14 3 7Z"/></marker>
+    <marker id="orange" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" refX="12" refY="7" orient="auto"><path fill="#bc521d" d="M0 0 13 7 0 14 3 7Z"/></marker>
+    <marker id="purple" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" refX="12" refY="7" orient="auto"><path fill="#7254b1" d="M0 0 13 7 0 14 3 7Z"/></marker>
+  </defs>
+  <rect width="1280" height="1040" fill="#f5f9fa" rx="24"/>
+  <!-- Header and line key -->
+  <g transform="translate(40,30)">
+    <rect width="52" height="52" rx="15" fill="#133b46"/>
+    <path d="M26 6C29 17 12 20 12 32a14 14 0 0 0 28 0c0-7-3-13-7-17 1 6-1 9-4 10 2-7 1-14-3-19Z" fill="#ff9860"/>
+    <path d="M26 26c0 6-7 8-7 13a7 7 0 0 0 14 0c0-4-3-9-7-13Z" fill="#ffebba"/>
+    <text class="title" x="69" y="19">Ember 对话系统架构</text>
+    <text class="small" x="70" y="55">01–03  会话服务 · 首选 Trigger.dev chat.agent()，待验证</text>
+  </g>
+  <g transform="translate(704,60)">
+    <path class="line" d="M0 0h48"/><text class="small" x="61" y="7">对话流程</text>
+    <path class="line bypass" d="M187 0h48"/><text class="small" x="248" y="7">安全分支</text>
+    <path class="line job" d="M374 0h48"/><text class="small" x="435" y="7">后台任务</text>
+  </g>
+  <path d="M40 112H1240" stroke="#d0dfe4" stroke-width="1.6"/>
+  <!-- Left column: the client and the only delivery path -->
+  <g id="client" transform="translate(40,148)">
+    <rect class="box" width="332" height="370" rx="22"/>
+    <g class="icon" color="#087970" transform="translate(26,27)">
+      <rect width="33" height="27" y="2" rx="5"/><path d="M0 11h33M6 6.5h.2M11 6.5h.2"/>
+    </g>
+    <text class="heading" x="74" y="52">Web 客户端</text>
+    <text class="body" x="26" y="94">发送消息 · 按游标重连</text>
+    <path d="M26 122H306" stroke="#d5e2e7" stroke-width="1.5"/>
+    <path d="M108 148H289Q306 148 306 165V205H108Q91 205 91 188V165Q91 148 108 148Z" fill="#08776f"/>
+    <text class="body white" x="112" y="184">我搬到杭州了。</text>
+    <path d="M43 225H265Q282 225 282 242V265Q282 282 265 282H26V242Q26 225 43 225Z" fill="#eaf1f4"/>
+    <text class="body" x="45" y="261">新家住得还习惯吗？</text>
+    <circle cx="43" cy="324" r="16" fill="#d9f2ec"/><path d="M39 316 51 324 39 332Z" fill="#08776f"/>
+    <path d="M73 322v4m7-9v14m7-19v24m7-16v8m7-12v16m7-23v30m7-22v14m7-10v6m7-10v14m7-9v4" stroke="#08776f" stroke-width="3.5" stroke-linecap="round"/>
+    <text class="small" x="157" y="331">语音可选</text>
+  </g>
+  <g id="delivery" transform="translate(40,594)">
+    <rect class="box" width="332" height="150" rx="20"/>
+    <rect x="24" y="22" width="44" height="34" rx="10" fill="#dcf4ee"/><text class="num" x="46" y="46">05</text>
+    <text class="heading" x="82" y="49">回复交付</text>
+    <text class="body" x="25" y="90">SSE 推送已提交文本</text>
+    <text class="body" x="25" y="123">可选 TTS 流式播放</text>
+  </g>
+  <!-- Input, generation and protected bypass -->
+  <g id="ingress" transform="translate(474,148)">
+    <rect class="box" width="332" height="148" rx="20"/>
+    <rect x="24" y="22" width="44" height="34" rx="10" fill="#dcf4ee"/><text class="num" x="46" y="46">01</text>
+    <text class="heading" x="82" y="49">会话入口</text>
+    <text class="body" x="25" y="90">校验归属 · 消息去重</text>
+    <text class="body" x="25" y="123">检查输入与危机信号</text>
+  </g>
+  <g id="context" transform="translate(908,148)">
+    <rect class="box" width="332" height="148" rx="20"/>
+    <rect x="24" y="22" width="44" height="34" rx="10" fill="#dcf4ee"/><text class="num" x="46" y="46">02</text>
+    <text class="heading" x="82" y="49">构建上下文</text>
+    <text class="body" x="25" y="90">读取人格、近期对话和事实</text>
+    <text class="body" x="25" y="123">计算本轮情绪</text>
+  </g>
+  <g id="generation" transform="translate(908,370)">
+    <rect class="box" width="332" height="148" rx="20"/>
+    <rect x="24" y="22" width="44" height="34" rx="10" fill="#dcf4ee"/><text class="num" x="46" y="46">03</text>
+    <text class="heading" x="82" y="49">生成与审核</text>
+    <text class="body" x="25" y="90">服务端暂存 LLM 草稿</text>
+    <text class="body" x="25" y="123">审核完整回复</text>
+  </g>
+  <g id="safety" transform="translate(474,370)">
+    <rect width="332" height="148" rx="20" stroke="#e8ad85" fill="#fff4e9" stroke-width="1.8"/>
+    <g transform="translate(26,23)" class="icon" color="#ae491b"><path d="M16 0 30 6v10c0 9-7 15-14 18C9 31 2 25 2 16V6Z"/><path d="m10 16 4 4 8-9"/></g>
+    <text class="heading amber" x="72" y="49">预设安全回复</text>
+    <text class="body amber" x="25" y="90">危机转介或安全提示</text>
+    <text class="body amber" x="25" y="123">跳过记忆提取与语音</text>
+  </g>
+  <!-- The transaction is the boundary between generation and delivery. -->
+  <g id="commit" transform="translate(474,594)">
+    <rect width="766" height="150" rx="20" fill="#123e49"/>
+    <rect x="24" y="22" width="44" height="34" rx="10" fill="#cef5e9"/><text class="num" x="46" y="46">04</text>
+    <text class="heading white" x="82" y="49">PostgreSQL · 单轮事务</text>
+    <text class="body light" x="25" y="90">校验版本，提交最终回复与本轮状态</text>
+    <text class="body light" x="25" y="123">同一事务登记待执行任务（Outbox）</text>
+    <g transform="translate(653,37)" class="icon" color="#97d9ce" stroke-width="3">
+      <ellipse cx="36" cy="13" rx="34" ry="12"/><path d="M2 13v51a34 12 0 0 0 68 0V13M2 38a34 12 0 0 0 68 0"/>
+    </g>
+  </g>
+  <!-- Flow edges -->
+  <path class="line" d="M373 222H470"/><text class="label" text-anchor="middle" x="423" y="207">发送</text>
+  <path class="line" d="M807 222H904"/><text class="label" text-anchor="middle" x="857" y="207">通过</text>
+  <path class="line bypass" d="M640 297V366"/><text class="label amber" x="655" y="340">危机</text>
+  <path class="line" d="M1074 297V366"/>
+  <path class="line bypass" d="M907 444H810"/><text class="label amber" text-anchor="middle" x="857" y="429">拦截</text>
+  <path class="line bypass" d="M640 519V590"/>
+  <path class="line" d="M1074 519V590"/><text class="label" x="1089" y="563">通过</text>
+  <path class="line" d="M473 669H376"/><text class="label" text-anchor="middle" x="423" y="654">提交后</text>
+  <path class="line" d="M206 593V522"/>
+  <path class="line job" d="M857 745V818"/><text class="label violet" x="875" y="790">按事件编号领取</text>
+  <!-- Asynchronous processing and scheduled work -->
+  <g id="background" transform="translate(40,822)">
+    <rect width="1200" height="178" rx="20" stroke="#cfc2e6" fill="#f3effb" stroke-width="1.8"/>
+    <g class="icon" color="#63439b" transform="translate(26,23)"><circle cx="16" cy="16" r="14"/><path d="M16 7v10l7 4"/></g>
+    <text class="heading violet" x="73" y="48">Trigger.dev 后台任务</text>
+    <text class="small violet" x="1170" y="46" text-anchor="end">事件重试与定时调度</text>
+    <path d="M26 69H1174M403 87V155M796 87V155" stroke="#d5cbe8" stroke-width="1.5"/>
+    <g font-size="22" font-weight="650">
+      <text class="violet" x="28" y="111">记忆更新</text><text class="violet" x="432" y="111">隐私清理</text><text class="violet" x="826" y="111">主动问候 · 可选</text>
+    </g>
+    <text class="small" x="28" y="146">提取事实，按来源顺序更新</text>
+    <text class="small" x="432" y="146">执行删除，复查残留副本</text>
+    <text class="small" x="826" y="146">复核授权与频控，复用输出审核</text>
+  </g>
+</svg>
