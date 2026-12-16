@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { audit } from '../dist/main.js';
+import { audit } from './requirements.ts';
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'ember-audit-'));

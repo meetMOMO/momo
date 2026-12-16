@@ -24,8 +24,8 @@
     "test": "nx run-many -t test test-scripts",
     "test-scripts": "nx run @aiao/ember:test-scripts",
     "audit:action-pins": "nx run @aiao/ember:audit-action-pins",
-    "audit:requirements": "nx run @aiao/ember-requirements-cli:audit-requirements",
-    "audit:requirements:update": "nx run @aiao/ember-requirements-cli:update-requirements",
+    "audit:requirements": "nx run @aiao/ember:audit-requirements",
+    "audit:requirements:update": "nx run @aiao/ember:update-requirements",
     "check-format": "prettier --check .",
     "format": "prettier --write .",
     "affected:build": "nx affected -t build",
@@ -38,11 +38,14 @@
     "@eslint/js": "10.0.1",
     "@types/node": "26.6.12",
     "eslint": "10.17.0",
+    "github-slugger": "2.0.0",
     "globals": "17.15.0",
+    "marked": "16.4.2",
     "nx": "24.1.1",
     "prettier": "3.10.2",
     "typescript": "6.0.3",
     "typescript-eslint": "8.75.0",
-    "yaml": "2.9.1"
+    "yaml": "2.9.1",
+    "zod": "4.6.6"
   }
 }

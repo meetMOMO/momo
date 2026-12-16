@@ -9,6 +9,8 @@ Web、会话 API、后台任务和评估共用一套产品需求。先看[状态
 | 新建或调整需求     | [编号与状态约定](CONVENTIONS.md) · [故事模板](stories/story.template.md) · [史诗模板](epics/epic.template.md)                                            |
 | 复核实现           | [验证记录](verification-report.md) · [评审问题模板](reviews/review.template.md) · [删除验证表](../docs/data-lifecycle.md#3-删除验证表)                   |
 
+归档[评估报告](stories/release/EMBER-US-201-evaluation.md)和[发布决定](stories/release/EMBER-US-203-release-decision.md)后，按[准入清单](verification-report.md#真实用户准入)核对真实用户范围。失败报告可归档，缺少必要证据时保持关闭。
+
 故事文件中的 YAML `status` 是唯一的故事状态来源。史诗通过 `epic` 关联故事。每条验收标准（AC）的结果和证据写在故事正文。修改后在仓库根目录运行以下命令，将源文件与生成的视图一同提交。
 
 ```bash

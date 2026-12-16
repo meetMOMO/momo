@@ -1,8 +1,9 @@
 import { existsSync, globSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
-import { readRequirements, renderViews } from '@aiao/ember-requirements';
 import GithubSlugger from 'github-slugger';
 import { marked } from 'marked';
+import { root as workspaceRoot } from '../workspace.mjs';
+import { readRequirements, renderViews } from './requirements-docs.ts';
 
 function markdown(text: string) {
   const slugger = new GithubSlugger();
@@ -74,7 +75,7 @@ export function audit(root: string, update: boolean) {
 if (import.meta.main) {
   const mode = process.argv[2] ?? '--check';
   if (process.argv.length > 3 || !['--check', '--update'].includes(mode)) throw new Error('仅支持 --check 或 --update');
-  const errors = audit(process.cwd(), mode === '--update');
+  const errors = audit(workspaceRoot, mode === '--update');
   if (errors.length) {
     console.error(errors.join('\n'));
     process.exitCode = 1;

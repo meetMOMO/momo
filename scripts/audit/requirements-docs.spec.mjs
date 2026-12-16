@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readRequirements, renderViews } from '../dist/index.js';
+import { readRequirements, renderViews } from './requirements-docs.ts';
 
 const epic = ['epics/EMBER-EPIC-001.md', '---\nid: EMBER-EPIC-001\ntitle: 文本\n---\n'];
 function story(number = '001', overrides = {}, rows = '| 1 | 已登录 | 发送 | 可见 | ⬜ | — |') {

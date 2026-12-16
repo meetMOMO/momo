@@ -1,21 +1,18 @@
 # 开发与脚本索引
 
-使用 Node.js 26 和 `package.json` 所指定的 pnpm，从仓库根运行 `pnpm install --frozen-lockfile`。本地和 CI 使用同一套 Nx 目标，首次构建会先编译工作区依赖。运行仓库检查无需业务密钥或外部服务。
+使用 Node.js 26 和 `package.json` 所指定的 pnpm，从仓库根运行 `pnpm install --frozen-lockfile`。本地和 CI 使用同一套 Nx 目标。运行仓库检查无需构建、业务密钥或外部服务。
 
-## 项目和依赖
+## 仓库脚本
 
-| Nx 项目                        | 职责                                                                                            |
-| ------------------------------ | ----------------------------------------------------------------------------------------------- |
-| `@aiao/ember`                  | [根任务](../project.json)管理脚本测试、格式、工作区和 CI 检查                                   |
-| `@aiao/ember-requirements-cli` | [需求 CLI](../apps/requirements-cli/src/main.ts)加载文档，检查本地链接，核对或写入派生视图      |
-| `@aiao/ember-requirements`     | [共享库](../packages/requirements/src/index.ts)解析故事与史诗，验证 AC 和前置依赖，渲染两份视图 |
+仓库维护工具放在 `scripts/`，由[根项目](../project.json) `@aiao/ember` 统一运行。Node.js 直接执行 TypeScript 脚本，`pnpm typecheck` 单独[检查类型](tsconfig.json)。
+
+[需求检查脚本](audit/requirements.ts)读取 Markdown，检查本地链接，核对或更新状态总览和能力矩阵。[文档解析模块](audit/requirements-docs.ts)负责验证故事、史诗、验收标准和前置依赖，并生成这两份视图。
 
 ```bash
 pnpm nx show projects
 pnpm dep-graph
-pnpm nx show project @aiao/ember-requirements-cli
-pnpm nx test @aiao/ember-requirements
-pnpm nx run @aiao/ember-requirements-cli:audit-requirements
+pnpm nx show project @aiao/ember
+pnpm nx run @aiao/ember:audit-requirements
 ```
 
 ## 选择检查范围
@@ -40,7 +37,7 @@ pnpm nx run @aiao/ember-requirements-cli:audit-requirements
 
 ## 添加项目
 
-1. 将可执行项目放入 `apps/<name>`，共享库放入 `packages/<name>`。参考[现有库](../packages/requirements/package.json)和[项目配置](../packages/requirements/project.json)，保持 `package.json` 与 `project.json` 名称相同，使用 `@aiao/ember-` 前缀。仓库内部成员使用 `private: true`。
+1. 将独立应用放入 `apps/<name>`，共享库放入 `packages/<name>`。在 `project.json` 中分别设置 `projectType` 为 `application` 或 `library`。保持 `package.json` 与 `project.json` 名称相同，使用 `@aiao/ember-` 前缀。仓库内部成员使用 `private: true`。
 2. 为普通 TypeScript 项目添加 `src/`、`tests/` 及继承[基础配置](../tsconfig.base.json)的 `tsconfig.json`。声明 `lint`、`typecheck`、`test`、`build` 四个目标即可复用 [nx.json](../nx.json) 默认配置。自定义构建工具时，在对应项目内指定命令、输入与产物目录。
 3. 跨项目导入通过包名和 `workspace:*` 依赖声明。Nx 根据依赖图先构建共享库，再编译使用方。默认测试读取编译产物，写在 `tests/**/*.spec.mjs`。读取全仓文件或修改源文件的任务应声明完整输入或关闭缓存。
 4. 运行 `pnpm install` 更新锁文件，用 `pnpm nx show projects` 确认发现新成员，再运行 `pnpm test-all`。提交时包含清单、项目配置和锁文件。
