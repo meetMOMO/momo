@@ -1,0 +1,19 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "@aiao/ember-eval",
+  "projectType": "application",
+  "targets": {
+    "lint": {},
+    "typecheck": {},
+    "build": {},
+    "test": {},
+    "smoke": {
+      "command": "node dist/index.js",
+      "options": {
+        "cwd": "apps/eval"
+      },
+      "dependsOn": ["build"],
+      "cache": false
+    }
+  }
+}

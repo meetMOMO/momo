@@ -1,0 +1,9 @@
+{
+  "name": "@aiao/ember-eval",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@aiao/ember-probe": "workspace:*",
+    "hono": "5.0.3"
+  }
+}

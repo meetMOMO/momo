@@ -77,7 +77,7 @@
 | [EMBER-US-203 AC#2](stories/release/EMBER-US-203-release-decision.md#验收标准) | 暂停扩大试用。泄露或未审内容外发时明确停用渠道、回退版本、事件编号和恢复条件 | ⬜ |
 | [EMBER-US-203 AC#3](stories/release/EMBER-US-203-release-decision.md#验收标准) | 决定为暂不开放真实用户，列明缺项、负责人及下一次复核条件。原故事保持未通过 | ⬜ |
 | [EMBER-US-203 AC#4](stories/release/EMBER-US-203-release-decision.md#验收标准) | 决定明确可申请准入的范围，未覆盖的地区和渠道继续关闭，不能凭决定单独放行 | ⬜ |
-| [EMBER-US-204 AC#1](stories/release/EMBER-US-204-deployment.md#验收标准) | 迁移由独立任务执行，进程存活和可接收业务流量的状态可分别观测 | ⬜ |
+| [EMBER-US-204 AC#1](stories/release/EMBER-US-204-deployment.md#验收标准) | 迁移由独立任务执行，进程存活和可接收业务流量的状态可分别观测 | ✅ |
 | [EMBER-US-204 AC#2](stories/release/EMBER-US-204-deployment.md#验收标准) | 新处理器能接手旧事件，旧处理器能处理新事件。停机停止领取，重启后回复可恢复且结果不重复 | ⬜ |
 | [EMBER-US-204 AC#3](stories/release/EMBER-US-204-deployment.md#验收标准) | 报告记录链路、连接与资源峰值、恢复耗时及积压告警，并说明容量与副本选择依据 | ⬜ |
 | [EMBER-US-204 AC#4](stories/release/EMBER-US-204-deployment.md#验收标准) | 断连后依赖数据库的实例退出就绪，处理器停止领取。恢复后仅在读写探测通过时重新接流和领取 | ⬜ |

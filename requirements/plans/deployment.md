@@ -17,7 +17,7 @@ flowchart LR
   Migration[Drizzle Kit 迁移任务] --> DB
 ```
 
-首轮用 Docker Compose 启动 API、Worker、PostgreSQL 和模拟外部服务，验证环境只接收合成数据。Web 由 Vite 构建为静态资源。API 与 Worker 可共用镜像，分别启动和扩缩容。产品服务尚未部署。
+首轮用 Docker Compose 启动 API、Worker、PostgreSQL 和模拟外部服务，验证环境只接收合成数据。Web 由 Vite 构建为静态资源。API 与 Worker 可共用镜像，分别启动和扩缩容。本地联调和 Cloudflare Pages 静态测试页已完成[开发环境复验](2026-12-16-dev.md)。产品服务尚未部署。
 
 - **API** 负责归属校验、危机分流、全文审核、短事务提交和交付前复查。生成、审核和其他网络调用在数据库事务外执行。浏览器按[交付流程](tech-stack.md#一轮聊天如何交付)读取完整回复。
 - **Worker** 轮询 PostgreSQL outbox，调度中断后从数据库补扫。Trigger.dev 仅作可选唤醒方式。首版暂缓独立问候调度器、音频输入、Rust 和第二套状态库。

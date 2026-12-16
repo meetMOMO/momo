@@ -26,3 +26,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm test-all
+      - run: pnpm dev:up
+      - run: pnpm dev:recovery
+      - if: always()
+        run: pnpm dev:down
+      - run: pnpm --dir apps/web exec playwright install --with-deps chromium --only-shell
+      - run: pnpm pages:test

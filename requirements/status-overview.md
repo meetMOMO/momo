@@ -2,7 +2,7 @@
 
 > 由 `pnpm audit:requirements:update` 生成。请修改故事或史诗源文件。
 
-共 14 条故事 · Backlog 14 · In Progress 0 · In Review 0 · Blocked 0 · Done 0
+共 14 条故事 · Backlog 13 · In Progress 1 · In Review 0 · Blocked 0 · Done 0
 
 ## EMBER-EPIC-001
 
@@ -33,7 +33,7 @@
 | [EMBER-US-201 固定时钟回放与文本验收报告](stories/release/EMBER-US-201-evaluation.md) | High | Backlog | 0/5 | — | 2026-12-16 |
 | [EMBER-US-202 外部调用费用可追踪、可限制](stories/release/EMBER-US-202-budget.md) | High | Backlog | 0/5 | — | 2026-12-16 |
 | [EMBER-US-203 试用边界与发布回退](stories/release/EMBER-US-203-release-decision.md) | Critical | Backlog | 0/4 | EMBER-US-201 | 2026-12-16 |
-| [EMBER-US-204 验证环境、滚动部署与回退](stories/release/EMBER-US-204-deployment.md) | High | Backlog | 0/5 | — | 2026-12-16 |
+| [EMBER-US-204 验证环境、滚动部署与回退](stories/release/EMBER-US-204-deployment.md) | High | In Progress | 1/5 | — | 2026-12-16 |
 | [EMBER-US-205 外部服务的数据流与隐私验证](stories/release/EMBER-US-205-data-routing.md) | Critical | Backlog | 0/5 | — | 2026-12-16 |
 | [EMBER-US-206 文本版真实用户准入与紧急停用](stories/release/EMBER-US-206-trial-admission.md) | Critical | Backlog | 0/4 | EMBER-US-003、EMBER-US-103、EMBER-US-202、EMBER-US-203、EMBER-US-204、EMBER-US-205 | 2026-12-16 |
 

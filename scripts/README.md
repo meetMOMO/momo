@@ -2,6 +2,33 @@
 
 使用 Node.js 26 和 `package.json` 所指定的 pnpm，从仓库根运行 `pnpm install --frozen-lockfile`。本地和 CI 使用同一套 Nx 目标。运行仓库检查无需构建、业务密钥或外部服务。
 
+## 本地联调
+
+启动 Docker 和支持 `--wait` 的 Compose，执行 `pnpm dev`，浏览器访问 [Vite 开发页](http://127.0.0.1:5173/)。页面应显示 5/5。停止 Vite 用 Ctrl+C，随后 `pnpm dev:down` 停止容器并保留数据库卷。
+
+- `pnpm dev:up` 构建本地镜像，启动 [Compose 服务](../compose.yaml)并等待就绪。修改 API、Worker、模拟服务或数据库代码后重新执行。`pnpm dev:web` 单独启动支持热更新的 Vite。
+- `pnpm dev:check` 检查 API 和 Worker 的存活和就绪状态，发出固定合成请求，等待 Worker 确认，随后用相同池连接验证两账号与无身份请求的行级隔离。`pnpm dev:recovery` 会**短暂停止并重启当前 Compose 项目的 PostgreSQL**，核对存活与就绪变化，再运行上述检查。
+- API 监听 `127.0.0.1:4870`，Worker 监听 `127.0.0.1:4871`。两者均提供 `/health/live` 和 `/health/ready`。`docker compose ps -a` 中迁移任务应为 `Exited (0)`。启动失败先查 `docker compose logs migrate postgres api worker mock`。
+- Vite 通过同源代理访问 `POST /api/probe`。仅接受固定的 `{"fixture":"ping"}`。数据库只保存合成事件的编号、合成账号和时间。Worker 以单条 SQL 加锁并确认事件。[复验记录](../requirements/plans/2026-12-16-dev.md)说明验证范围。
+
+### 数据库迁移
+
+PostgreSQL 和模拟服务仅在 Compose 网络内提供服务。空卷由 [init.sql](../deploy/local/init.sql) 创建迁移、API 和 Worker 三个角色。仓库内的固定密码仅供本地隔离环境使用。无需提供业务密钥。
+
+修改[表定义](../packages/database/src/schema.ts)后运行 `pnpm db:generate --name=变更名`。复核并提交 `packages/database/drizzle` 下的 SQL 和元数据。`pnpm db:migrate` 可单独执行迁移。`pnpm dev:up` 也会先运行迁移任务，成功后再启动 API 和 Worker。
+
+## Cloudflare Pages 测试页
+
+[线上预览](https://dev.aiao-ember-test.pages.dev/cloudflare)和 `pnpm pages:dev` 启动的 [Wrangler 本地预览](http://127.0.0.1:8788/cloudflare)应显示 4/4。页面验证入口 HTML、静态 JSON、单页路由回退和响应头。点击检测行可展开详情。静态构建不含本地服务探测，预览无需数据库或模型密钥。
+
+```bash
+pnpm pages:build                                       # 构建到 apps/web/dist
+pnpm --dir apps/web exec playwright install chromium   # 首次运行浏览器测试
+pnpm pages:test                                        # 独立使用 127.0.0.1:8799
+```
+
+`pnpm pages:deploy` 会将新构建发布到 [Wrangler 配置](../apps/web/wrangler.jsonc)指定项目的 `dev` 预览分支，需有对应项目权限。首次使用可在 `apps/web` 下运行 `pnpm exec wrangler login`。不要在静态目录或 `VITE_*` 变量中存放密钥或真实数据。CI 仅在本地模拟 Pages，不执行发布。
+
 ## 仓库脚本
 
 仓库维护工具放在 `scripts/`，由[根项目](../project.json) `@aiao/ember` 统一运行。Node.js 直接执行 TypeScript 脚本，`pnpm typecheck` 单独[检查类型](tsconfig.json)。
@@ -39,7 +66,7 @@ pnpm nx run @aiao/ember:audit-requirements
 
 1. 将独立应用放入 `apps/<name>`，共享库放入 `packages/<name>`。在 `project.json` 中分别设置 `projectType` 为 `application` 或 `library`。保持 `package.json` 与 `project.json` 名称相同，使用 `@aiao/ember-` 前缀。仓库内部成员使用 `private: true`。
 2. 为普通 TypeScript 项目添加 `src/`、`tests/` 及继承[基础配置](../tsconfig.base.json)的 `tsconfig.json`。声明 `lint`、`typecheck`、`test`、`build` 四个目标即可复用 [nx.json](../nx.json) 默认配置。自定义构建工具时，在对应项目内指定命令、输入与产物目录。
-3. 跨项目导入通过包名和 `workspace:*` 依赖声明。Nx 根据依赖图先构建共享库，再编译使用方。默认测试读取编译产物，写在 `tests/**/*.spec.mjs`。读取全仓文件或修改源文件的任务应声明完整输入或关闭缓存。
+3. 跨项目导入通过包名和 `workspace:*` 依赖声明。Nx 根据依赖图先构建共享库，再编译使用方。默认用 Vitest 运行 `tests/` 下的单元测试。Node 项目测试读取编译产物。读取全仓文件或修改源文件的任务应声明完整输入或关闭缓存。
 4. 运行 `pnpm install` 更新锁文件，用 `pnpm nx show projects` 确认发现新成员，再运行 `pnpm test-all`。提交时包含清单、项目配置和锁文件。
 
 [安装前检查](preinstall.mjs)只核对 Node 和 pnpm 环境。[共享路径](workspace.mjs)以仓库根为基准，脚本不会修改本地环境文件或删除依赖目录。

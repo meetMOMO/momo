@@ -2,7 +2,7 @@
 
 2026-12-16 · [产品计划](../../README.md) · [部署规划](deployment.md) · [决策记录](../decisions.md)
 
-Web、会话 API、后台任务和评估程序统一用 TypeScript。下表记录首版开发选型。仓库目前已有工程和需求工具，产品依赖随各项目创建时安装，具体版本由项目清单和 `pnpm-lock.yaml` 锁定。
+Web、会话 API、后台任务和评估程序统一用 TypeScript。下表记录首版开发选型。[开发环境](../../scripts/README.md#本地联调)已支持合成数据验证，具体版本由项目清单和 `pnpm-lock.yaml` 锁定。
 
 ## 已选技术
 
@@ -22,7 +22,7 @@ Web、会话 API、后台任务和评估程序统一用 TypeScript。下表记�
 
 ## 应用与数据边界
 
-按[工作区约定](../../scripts/README.md#添加项目)逐步创建 `apps/web`、`apps/api`、`apps/worker` 和 `apps/eval`。共享组件和接口定义放入 `packages/`。Web 只导入公开类型、校验规则和客户端代码，数据库驱动、模型适配器和供应商密钥留在服务端。
+工作区包括 `apps/web`、`apps/api`、`apps/worker` 和 `apps/eval`。共享组件和接口定义放入 `packages/`。Web 只导入公开类型、校验规则和客户端代码，数据库驱动、模型适配器和供应商密钥留在服务端。
 
 ### 一轮聊天如何交付
 

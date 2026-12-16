@@ -1,0 +1,67 @@
+name: aiao-ember
+
+x-runtime: &runtime
+  image: aiao-ember:dev
+  build: .
+
+x-health: &health
+  test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:3000/health/ready').then(r => process.exit(r.ok ? 0 : 1))"]
+  interval: 5s
+  timeout: 4s
+  retries: 6
+  start_period: 10s
+  start_interval: 1s
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: ember
+      POSTGRES_PASSWORD: local-admin
+    volumes:
+      - postgres:/var/lib/postgresql
+      - ./deploy/local/init.sql:/docker-entrypoint-initdb.d/roles.sql:ro
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres', '-d', 'ember']
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    <<: *runtime
+    working_dir: /ember/packages/database
+    command: ['./node_modules/.bin/drizzle-kit', 'migrate']
+    environment:
+      DATABASE_URL: postgres://ember_migrate:local-migrate@postgres/ember
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  mock:
+    <<: *runtime
+    command: ['node', 'apps/api/dist/mock.js']
+    healthcheck: *health
+
+  api:
+    <<: *runtime
+    command: ['node', 'apps/api/dist/index.js']
+    environment:
+      DATABASE_URL: postgres://ember_api:local-api@postgres/ember
+      MOCK_ORIGIN: http://mock:3000
+    ports: ['127.0.0.1:4870:3000']
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      mock: { condition: service_healthy }
+    healthcheck: *health
+
+  worker:
+    <<: *runtime
+    command: ['node', 'apps/worker/dist/index.js']
+    environment:
+      DATABASE_URL: postgres://ember_worker:local-worker@postgres/ember
+    ports: ['127.0.0.1:4871:3000']
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck: *health
+
+volumes:
+  postgres:

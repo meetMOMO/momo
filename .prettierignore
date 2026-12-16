@@ -3,3 +3,8 @@ requirements/status-overview.md
 requirements/capability-matrix.md
 /README.md
 /docs/
+**/dist/**
+**/.wrangler/**
+**/playwright-report/**
+**/test-results/**
+packages/database/drizzle/meta/

@@ -1,0 +1,15 @@
+**
+!package.json
+!pnpm-workspace.yaml
+!pnpm-lock.yaml
+!tsconfig.base.json
+!scripts/preinstall.mjs
+!apps/api/
+!apps/worker/
+!packages/database/
+!packages/probe/
+**/node_modules
+**/dist
+**/coverage
+**/.env*
+**/.dev.vars*

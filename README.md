@@ -8,13 +8,15 @@ Ember 要在跨天对话中记得用户的近况，接受更正，也能按要�
 
 ## 工程与需求入口
 
-仓库使用 pnpm workspace 和 Nx 管理 TypeScript 项目。[文本 MVP 技术栈](requirements/plans/tech-stack.md)已确定。当前可运行的是需求管理工具，聊天产品处于规划阶段。
+仓库使用 pnpm workspace 和 Nx 管理 TypeScript 项目。[文本 MVP 技术栈](requirements/plans/tech-stack.md)已确定。当前提供[本地合成数据联调](scripts/README.md#本地联调)和 [Cloudflare Pages 测试页](https://dev.aiao-ember-test.pages.dev/cloudflare)。聊天服务尚未开放。
 
 ```bash
 # Node.js 26，pnpm 版本见 package.json 的 packageManager
 pnpm install --frozen-lockfile
-pnpm nx show projects
-pnpm test-all
+pnpm dev         # 需要 Docker Compose，启动后访问 http://127.0.0.1:5173
+# 以下命令在另一个终端运行
+pnpm dev:check   # 合成请求、后台消费和数据库隔离
+pnpm test-all    # 工作区检查、构建和单元测试
 ```
 
 - [开发与脚本索引](scripts/README.md)说明单项目运行、依赖图、增量检查和添加项目的方法。

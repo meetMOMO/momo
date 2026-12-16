@@ -4,7 +4,14 @@ import globals from 'globals';
 import ts from 'typescript-eslint';
 
 export default defineConfig(
-  globalIgnores(['**/dist/**', '**/coverage/**', '.nx/**']),
+  globalIgnores([
+    '**/dist/**',
+    '**/coverage/**',
+    '.nx/**',
+    '**/.wrangler/**',
+    '**/playwright-report/**',
+    '**/test-results/**'
+  ]),
   { files: ['**/*.mjs'], extends: [js.configs.recommended], languageOptions: { globals: globals.nodeBuiltin } },
-  { files: ['**/*.ts'], extends: [js.configs.recommended, ts.configs.recommended] }
+  { files: ['**/*.{ts,tsx}'], extends: [js.configs.recommended, ts.configs.recommended] }
 );

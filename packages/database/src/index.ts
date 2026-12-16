@@ -1,0 +1,71 @@
+import { TransactionRollbackError, eq, sql } from 'drizzle-orm';
+import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { Pool } from 'pg';
+import { probes } from './schema.js';
+
+export function connect(connectionString = process.env.DATABASE_URL, max = 4) {
+  if (!connectionString) throw new Error('DATABASE_URL is required');
+  const pool = new Pool({ connectionString, max, connectionTimeoutMillis: 1500, statement_timeout: 2000 });
+  // pg also reports disconnects on idle clients, outside the request promise.
+  pool.on('error', () => console.warn('database connection lost'));
+  return drizzle(pool);
+}
+
+type Transaction = Parameters<Parameters<NodePgDatabase['transaction']>[0]>[0];
+export function asUser<T>(db: NodePgDatabase, ownerId: string, work: (tx: Transaction) => Promise<T>) {
+  return db.transaction(async tx => {
+    await tx.execute(sql`select set_config('ember.user_id', ${ownerId}, true)`);
+    return work(tx);
+  });
+}
+
+// Drizzle's insert builder includes DEFAULT columns. Keep INSERT grants restricted to id and owner_id.
+function insertProbe(tx: Transaction, ownerId: string, id: string) {
+  return tx.execute(sql`insert into dev_outbox (id, owner_id) values (${id}, ${ownerId}) returning id`);
+}
+
+export function enqueue(db: NodePgDatabase, ownerId: string, id: string) {
+  return asUser(db, ownerId, tx => insertProbe(tx, ownerId, id));
+}
+
+export async function completed(db: NodePgDatabase, ownerId: string, id: string) {
+  const [row] = await asUser(db, ownerId, tx =>
+    tx.select({ processedAt: probes.processedAt }).from(probes).where(eq(probes.id, id))
+  );
+  return Boolean(row?.processedAt);
+}
+
+// Synthetic acknowledgement only. Selection and completion are atomic, with no external side effect.
+export async function consume(db: NodePgDatabase) {
+  const result = await db.execute(sql`
+    update dev_outbox set processed_at = clock_timestamp()
+    where id = (
+      select id from dev_outbox where processed_at is null
+      order by created_at, id limit 1 for update skip locked
+    ) returning id`);
+  return result.rowCount === 1;
+}
+
+// Exercise the runtime role's real write path, then discard the probe even on success.
+export async function checkDatabase(db: NodePgDatabase, role: 'api' | 'worker') {
+  try {
+    await db.transaction(async tx => {
+      const result = await tx.execute(sql`select current_user as role`);
+      if (result.rows[0]?.role !== `ember_${role}`) throw new Error('unexpected database role');
+      if (role === 'api') {
+        await tx.execute(sql`select set_config('ember.user_id', 'api-health', true)`);
+        await insertProbe(tx, 'api-health', crypto.randomUUID());
+      } else {
+        const updated = await tx
+          .update(probes)
+          .set({ processedAt: new Date() })
+          .where(eq(probes.ownerId, 'worker-health'))
+          .returning({ id: probes.id });
+        if (!updated.length) throw new Error('missing health marker');
+      }
+      tx.rollback();
+    });
+  } catch (error) {
+    if (!(error instanceof TransactionRollbackError)) throw error;
+  }
+}

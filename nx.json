@@ -35,7 +35,7 @@
     },
     "test": {
       "executor": "nx:run-commands",
-      "options": { "command": "node --test \"tests/**/*.spec.mjs\"", "cwd": "{projectRoot}" },
+      "options": { "command": "vitest run tests/", "cwd": "{projectRoot}" },
       "cache": true,
       "dependsOn": ["build"],
       "inputs": ["default", "^production"]

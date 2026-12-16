@@ -8,3 +8,8 @@ coverage/
 .env.*
 !.env.example
 .DS_Store
+.wrangler/
+.dev.vars
+.dev.vars.*
+playwright-report/
+test-results/
