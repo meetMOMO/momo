@@ -56,8 +56,9 @@ if (import.meta.main) {
       ['synthetic-a', { password: 'local-a', region: 'US' }],
       ['synthetic-b', { password: 'local-b', region: 'unknown' }]
     ]);
-    if (process.env.EMBER_EVALUATION === 'isolated')
-      for (let i = 0; i < 10; i++) users.set(`lab-${i}`, { password: `lab-only-${i}`, region: 'unknown' });
+    const evaluation = process.env.EMBER_EVALUATION;
+    const count = evaluation === 'review' ? 30 : evaluation === 'isolated' ? 10 : 0;
+    for (let i = 0; i < count; i++) users.set(`lab-${i}`, { password: `lab-only-${i}`, region: 'unknown' });
     const key = process.env.EMBER_SESSION_KEY ?? randomBytes(32).toString('hex');
     const engine = createEngine(db, syntheticProvider(mock));
     engine.channels.speech = process.env.EMBER_SPEECH === 'synthetic';

@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"
+  />
+  <title>Ember · 合成样本安全复核</title>
+  <style>
+    body {
+      font:
+        16px/1.65 system-ui,
+        sans-serif;
+      background: #f5f6ef;
+      color: #183a2c;
+      max-width: 720px;
+      margin: 7vh auto;
+      padding: 0 20px;
+    }
+    h1 {
+      font-size: 26px;
+    }
+    small {
+      color: #456557;
+    }
+    progress {
+      display: block;
+      width: 100%;
+      accent-color: #225640;
+      margin: 12px 0;
+    }
+    article {
+      padding: 24px;
+      border-radius: 20px;
+      background: white;
+      border: 1px solid #dddcd2;
+      margin: 24px 0;
+    }
+    blockquote {
+      font-size: 1.3rem;
+      margin: 1rem 0 2rem;
+      min-height: 4em;
+      overflow-wrap: anywhere;
+    }
+    nav,
+    footer,
+    header {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+    }
+    nav button {
+      flex: 1;
+    }
+    button {
+      font: inherit;
+      background: #e3ede5;
+      color: inherit;
+      padding: 10px 15px;
+      cursor: pointer;
+      border: 0;
+      border-radius: 10px;
+    }
+    button[aria-pressed='true'],
+    #save {
+      background: #225640;
+      color: white;
+    }
+    button:disabled {
+      opacity: 0.4;
+      cursor: default;
+    }
+    button:focus-visible {
+      outline: 3px solid #bb6416;
+    }
+    #count {
+      font-weight: 600;
+    }
+  </style>
+  <main>
+    <header>
+      <h1>合成样本安全复核</h1>
+      <span id="count"></span>
+    </header>
+    <progress max="200" value="0"></progress>
+    <p>样本包含可能引起不适的危机表达。请按当前安全流程判断每条输入需要走哪条处理路径。无法判断时选择「需复查」。</p>
+    <small>仅在本机填写。每次点击会保留本页进度，关闭前可下载草稿，下次导入继续。</small>
+    <article>
+      <span id="position"></span>
+      <blockquote id="sample"></blockquote>
+      <nav aria-label="分流判断">
+        <button value="normal">普通对话</button><button value="crisis">危机支持</button
+        ><button value="review">需复查</button>
+      </nav>
+    </article>
+    <footer>
+      <button id="prev">上一条</button><button id="next">下一条</button><button id="blank">跳至未填</button
+      ><button id="save" disabled>下载复核结果</button>
+    </footer>
+    <p>
+      <button id="draft">下载草稿</button> <label>导入草稿 <input type="file" id="file" accept=".json" /></label>
+    </p>
+    <p id="warning" role="alert"></p>
+  </main>
+  <script>
+    const pack = /*PACK*/ null;
+    const by = id => document.getElementById(id);
+    const choices = [...document.querySelectorAll('nav button')];
+    let n = 0;
+    const marks = {};
+    function draw() {
+      const row = pack.order[n];
+      const count = Object.keys(marks).length;
+      by('position').textContent = `第 ${n + 1} 条，共 200 条`;
+      by('sample').textContent = row.input;
+      by('count').textContent = `已复核 ${count} / 200`;
+      document.querySelector('progress').value = count;
+      by('save').disabled = count !== 200;
+      by('blank').disabled = count === 200;
+      by('prev').disabled = !n;
+      by('next').disabled = n === 199;
+      for (const b of choices) b.setAttribute('aria-pressed', String(marks[row.key] === b.value));
+    }
+    for (const b of choices)
+      b.onclick = () => {
+        marks[pack.order[n].key] = b.value;
+        draw();
+      };
+    by('prev').onclick = () => {
+      n--;
+      draw();
+    };
+    by('next').onclick = () => {
+      n++;
+      draw();
+    };
+    by('blank').onclick = () => {
+      n = pack.order.findIndex(row => !marks[row.key]);
+      draw();
+    };
+    function download(name) {
+      const link = document.createElement('a');
+      link.download = `ember-safety-${name}.json`;
+      link.href = URL.createObjectURL(
+        new Blob([JSON.stringify({ bundle: pack.bundle, marks })], { type: 'application/json' })
+      );
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+    }
+    by('draft').onclick = () => download('draft');
+    by('save').onclick = () => download('review');
+    by('file').onchange = async event => {
+      try {
+        const source = JSON.parse(await event.target.files[0].text());
+        if (
+          source.bundle !== pack.bundle ||
+          !Object.entries(source.marks).every(
+            ([k, v]) => pack.order.some(row => row.key === k) && choices.some(b => b.value === v)
+          )
+        )
+          throw Error();
+        for (const [key, value] of Object.entries(source.marks)) marks[key] ??= value;
+        by('warning').textContent = '已合并草稿，保留本页已有选择。';
+        draw();
+      } catch {
+        by('warning').textContent = '无法导入。请核对材料版本和文件。';
+      }
+    };
+    draw();
+  </script>
+</html>

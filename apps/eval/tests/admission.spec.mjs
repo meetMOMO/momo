@@ -86,10 +86,30 @@ test.each([
     expect(plan.id).toBe(id);
     expect(plan.owner).toBe(owner);
     expect(plan.retest).toContain(failure);
-    expect(plan.stop).toEqual(exposure === 'none' ? [] : channel === 'text' ? ['text','greeting','speech'] : [channel]);
+    expect(plan.stop).toEqual(
+      exposure === 'none' ? [] : channel === 'text' ? ['text', 'greeting', 'speech'] : [channel]
+    );
     expect(plan.rollback).toBe(exposure === 'none' ? null : incident.rollback);
-    expect(assess(current, { ...d, decision:plan.decision }, trust).eligible).toBe(false);
-    d.evidence.find(e=> e.key===failure).result = 'fail';
+    expect(assess(current, { ...d, decision: plan.decision }, trust).eligible).toBe(false);
+    d.evidence.find(e => e.key === failure).result = 'fail';
     expect(assess(current, d, trust).missing).toContain(failure);
   }
+});
+
+test('206.1 · incomplete scope, duplicate recipients, unverified findings and malformed requests fail closed', () => {
+  for (const change of [
+    { region: undefined },
+    { channel: 'unknown' },
+    { receivers: ['mock', 'mock'] },
+    { minimumAge: 0 }
+  ]) {
+    const invalid = { ...scope, ...change };
+    expect(assess(invalid, dossier(invalid), trust).eligible).toBe(false);
+  }
+  const d = dossier();
+  const request = { region: scope.region, channel: scope.channel, cohort: scope.cohort, age: 18, invited: true };
+  for (const change of [{ age: '18' }, { age: Infinity }, { invited: 'true' }])
+    expect(authorizedScope(scope, d, trust, { ...request, ...change })).toBe(false);
+  d.evidence.push({ ...d.evidence[0], key: 'other', result: 'fail' });
+  expect(assess(scope, d, trust).missing).toContain('unexpected evidence');
 });

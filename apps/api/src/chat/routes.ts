@@ -303,6 +303,25 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     response.headers.set('Cache-Control', 'private, no-store');
     return response;
   });
+  // A new paid attempt is explicit. A charged, unsettled or deleted request cannot be replayed here.
+  app.post('/conversations/:id/turns/:client/resume', async c => {
+    const s = c.get('session');
+    const id = uuid.parse(c.req.param('id'));
+    const client = uuid.parse(c.req.param('client'));
+    await authorized(db, s, async (tx, a) => {
+      await conversation(tx, id);
+      const changed = await tx.execute(sql`update turns t set state='queued' where t.conversation_id=${id}
+        and t.client_message_id=${client} and t.state='paused' and t.kind='normal' and t.removed_at is null
+        and t.data_version=${a.data_version} and t.memory_version=${a.memory_version}
+        and exists(select 1 from call_attempts x where x.operation=t.id::text||'/generation' and x.outcome='unknown')
+        and not exists(select 1 from call_attempts x where x.operation=t.id::text||'/generation' and x.outcome in ('started','unknown')
+          and (x.receipt is null or x.amount is distinct from 0))`);
+      if (!changed.rowCount) throw new Denied(409);
+      await tx.execute(sql`update conversations set revision=revision+1 where id=${id}`);
+    });
+    wake(s.user);
+    return c.body(null, 204);
+  });
   app.delete('/conversations/:id/turns/:client', async c => {
     const s = c.get('session');
     const id = uuid.parse(c.req.param('id'));

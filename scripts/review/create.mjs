@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { laboratory } from '../lab.mjs';
+import { safetyPack } from './safety.mjs';
 import { root } from '../workspace.mjs';
 const destination = join(root, '.review-kits');
 mkdirSync(destination, { recursive: true });
@@ -36,6 +37,14 @@ await laboratory(
           embed({ ...details, code, samples: code === 'A' ? details.samples : details.samples.toReversed() })
         )
       );
+    const { bundle, order } = safetyPack({ ...manifest, build }, JSON.parse(readFileSync(join(target, 'safety.json'))));
+    const safety = readFileSync(join(import.meta.dirname, 'safety.html'), 'utf8');
+    writeFileSync(
+      join(target, 'safety.html'),
+      safety.replace(/\/\*PACK\*\/\s*null/, () =>
+        embed({ bundle, order: order.map(({ key, input }) => ({ key, input })) })
+      )
+    );
     console.log(`Review bundle ${target}`);
   },
   { speech: true }

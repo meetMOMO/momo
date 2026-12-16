@@ -442,3 +442,35 @@ test('201.1 · fixed clock day 1/3/4/5/7 two-account scenario', async t => {
   assert.match((await send('我现在住在哪里？', b.id, b)).answer, /苏州/);
   t.diagnostic('D07: no resurrection, control intact');
 });
+
+for (const key of ['city', 'all'])
+  test(`103 D3 · ${key} confirmed between commit and first delivery on an existing subscription`, async t => {
+    const { a, erase, provider } = await setup(t);
+    const path = `/conversations/${a.id}`;
+    const reader = (await a.request(`${path}/events`)).body.getReader();
+    t.after(() => reader.cancel());
+    await reader.read();
+    const client = randomUUID();
+    const marker = randomUUID();
+    provider.generate = async () => marker;
+    await a.send('我住在苏州', client);
+    await a.run();
+    assert.equal((await a.query(sql`select id from turns where state='committed' and reply=${marker}`)).length, 1);
+    const deletion = await erase(key);
+    const response = await a.request(`${path}/turns`);
+    assert.equal(response.status, key === 'city' ? 200 : 401);
+    const body = await response.text();
+    const event = new TextDecoder().decode((await reader.read()).value);
+    assert.match(event, /change|unavailable/);
+    for (const text of [body, event]) {
+      assert.ok(!text.includes(marker));
+      assert.doesNotMatch(text, /苏州/);
+    }
+    assert.equal((await a.send('我住在苏州', client)).status, key === 'city' ? 410 : 401);
+    const repeat = await a.request('/deletions', 'POST', { key, revision: deletion.preview.revision });
+    assert.equal(repeat.status, key === 'city' ? 409 : 401);
+    assert.equal(
+      (await a.query(sql`select id from outbox where reference=${deletion.id} and state='queued'`)).length,
+      3
+    );
+  });

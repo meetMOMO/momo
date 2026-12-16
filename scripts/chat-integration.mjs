@@ -21,6 +21,22 @@ try {
     '--test-timeout=30000',
     'apps/api/tests/*.integration.mjs'
   );
+  // Only the offline test process receives operator access. Runtime services never get this connection.
+  compose(
+    'run',
+    '--no-deps',
+    '--rm',
+    '-T',
+    '-e',
+    'TEST_OPERATOR_URL=postgres://ember_migrate:local-migrate@postgres/ember',
+    '-e',
+    'TEST_WORKER_URL=postgres://ember_worker:local-worker@postgres/ember',
+    'api',
+    'node',
+    '--test',
+    '--test-timeout=15000',
+    'apps/api/tests/operator.mjs'
+  );
 } finally {
   compose('down', '-v');
 }

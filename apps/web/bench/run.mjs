@@ -4,20 +4,40 @@ import { createServer } from 'vite';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 
-export async function runBrowser(api, mode) {
+export async function withBrowser(api, run, capture) {
+  const proxy = capture ? {target:api.url, configure(server){
+    server.on('proxyRes',(response,request)=>{
+      const match=/^\/api\/chat\/audio\/([0-9a-f-]{36})$/.exec(request.url);
+      if (!match || request.method!=='GET' || response.statusCode!==200 || response.headers['content-type']!=='audio/wav') return;
+      // Test-only, synthetic responses. Observe the downstream stream without blocking canplay or making a second request.
+      const chunks=[];
+      response.on('data',chunk=>chunks.push(chunk));
+      response.on('end',()=>{if(response.complete)capture.set(match[1],Buffer.concat(chunks));});
+    });
+  }} : api.url;
   const root = join(import.meta.dirname, '..');
   const server = await createServer({
     root,
     logLevel: 'error',
-    server: { port: 0, host: '127.0.0.1', strictPort: false, proxy: { '/api': api.url }, hmr: false }
+    server: { port: 0, host: '127.0.0.1', strictPort: false, proxy: { '/api': proxy }, hmr: false }
   });
   await server.listen();
   const baseURL = `http://127.0.0.1:${server.httpServer.address().port}`;
   const browser = await chromium.launch();
   try {
+    return await run(browser, baseURL);
+  } finally {
+    await browser.close();
+    await server.close();
+  }
+}
+
+export async function runBrowser(api, mode, scenarios) {
+  const captures=scenarios ? new Map() : undefined;
+  if(scenarios)assert.equal(mode,'speech');
+  return withBrowser(api, async (browser, baseURL) => {
     const speech = mode === 'speech';
-    const contexts = await Promise.all(
-      Array.from({ length: speech ? 1 : 10 }, async (_, i) => {
+    async function open(i){
         const page = await browser.newPage({ baseURL });
         const req = page.request;
         const headers = { 'X-Ember': 'chat' };
@@ -52,7 +72,10 @@ export async function runBrowser(api, mode) {
             document.addEventListener(
               'canplay',
               event => {
-                if (event.target instanceof HTMLAudioElement) window.canplayTime = Date.now();
+                if (event.target instanceof HTMLAudioElement) {
+                  window.canplayTime=Date.now();
+                  window.playbackId=event.target.currentSrc.split('/').at(-1);
+                }
               },
               true
             );
@@ -75,16 +98,15 @@ export async function runBrowser(api, mode) {
           await page.waitForFunction(() => document.querySelector('.channel-panel input')?.checked);
         }
         return { page, i, id };
-      })
-    );
+    }
     const rows = [];
-    async function round({ page, i, id }, n) {
-      const key = `${mode}-${i}-${n}`;
-      const input = `${['这周有一件很开心的事', '今天工作有一点累', '我们一起聊聊最近看的书', '早上出门时天气很好'][n % 4]} ${key}`;
+    async function round({ page, i, id }, n, scenario) {
+      const key = scenario?.input ?? `${mode}-${i}-${n}`;
+      const input = scenario?.input ?? `${['这周有一件很开心的事', '今天工作有一点累', '我们一起聊聊最近看的书', '早上出门时天气很好'][n % 4]} ${key}`;
       const box = page.getByLabel('消息', { exact: true });
       await box.fill(input);
       const start = Date.now();
-      const result = { id: key, outcome: 'failed', elapsed: 0 };
+      const result = { id: scenario?.id ?? key, outcome: 'failed', elapsed: 0 };
       try {
         await box.press('Enter', { timeout: 2000 });
         const article = page.locator('article[data-reply-id]').filter({ hasText: key });
@@ -102,6 +124,15 @@ export async function runBrowser(api, mode) {
           result.play = ready - start;
           result.reply = await article.getAttribute('data-reply-id');
           result.ready = ready;
+          if(scenario){
+            result.ticket=await page.evaluate(()=>window.playbackId);
+            result.text=await article.locator('p').last().innerText();
+            assert.ok(result.text.includes(scenario.expected),scenario.id);
+            const deadline=Date.now()+3500;
+            while(!captures.has(result.ticket)&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,20));
+            result.wav=captures.get(result.ticket);
+            assert.ok(result.wav?.length>44,`incomplete audio for ${scenario.id}`);
+          }
           const stop = article.getByRole('button', { name: '停止朗读' });
           if (await stop.isVisible()) await stop.click();
         }
@@ -115,11 +146,19 @@ export async function runBrowser(api, mode) {
       if (n) rows.push(result);
       else assert.equal(result.outcome, 'normal', `warmup failed ${id}`);
     }
+    if(scenarios){
+      for(const [i,scenario] of scenarios.entries()){
+        const context=await open(i);
+        await round(context,1,scenario);
+        assert.equal(rows.at(-1).outcome,'normal',scenario.id);
+        await context.page.close();
+      }
+      assert.equal(captures.size,scenarios.length);
+      return rows;
+    }
+    const contexts = await Promise.all(Array.from({length:speech?1:10},(_,i)=>open(i)));
     await Promise.all(contexts.map(c => round(c, 0)));
     for (let n = 1; n <= (speech ? 30 : 20); n++) await Promise.all(contexts.map(c => round(c, n)));
     return rows;
-  } finally {
-    await browser.close();
-    await server.close();
-  }
+  },captures);
 }

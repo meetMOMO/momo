@@ -99,7 +99,8 @@ export function syntheticProvider(origin: URL): Provider {
     generate: (prompt, id, signal) => post('/chat/generate', { id, prompt }, signal),
     review: async (draft, id, signal) => (await post('/chat/review', { id, draft }, signal)) === 'approved',
     async escalate(id, signal) {
-      await post('/chat/escalate', { id, protocol: version.protocol }, signal);
+      if ((await post('/chat/escalate', { id, protocol: version.protocol }, signal)) !== 'received')
+        throw new Indeterminate();
     }
   };
 }

@@ -226,7 +226,10 @@ async function commit(engine: Engine, t: Turn, candidate: Candidate) {
 
 async function escalate(engine: Engine, t: Turn) {
   const signal = AbortSignal.timeout(engine.timeoutMs);
-  const status = await engine.provider.escalate(t.id, signal).then(
+  const status = await Promise.race([
+    Promise.resolve().then(() => engine.provider.escalate(t.id, signal)),
+    new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
+  ]).then(
     () => 'received',
     () => 'needs_review'
   );
@@ -276,7 +279,14 @@ export function startRunner(engine: Engine, users: string[]) {
     tasks.add(task);
     void task.finally(() => tasks.delete(task));
   }
-  const interval = setInterval(() => users.forEach(wake), 1000);
+  // Keep scanning from the first unvisited account if a polling cycle fills all slots.
+  let next = 0;
+  const interval = setInterval(() => {
+    for (let i = 0; i < users.length && tasks.size < 24; i++) {
+      wake(users[next]!);
+      next = (next + 1) % users.length;
+    }
+  }, 1000);
   return {
     wake,
     async stop() {

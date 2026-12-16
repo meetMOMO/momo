@@ -78,29 +78,58 @@ export function requirements(scope: Scope) {
 export function signedData(d: Dossier) {
   return Buffer.from(JSON.stringify([fingerprint(d.scope), d.decision, d.evidence]));
 }
+const textFields = ['build', 'environment', 'model', 'policy', 'config', 'region', 'cohort', 'invitation'] as const;
+export function validScope(s: Scope) {
+  return (
+    !!s &&
+    textFields.every(field => typeof s[field] === 'string' && s[field].trim().length > 0) &&
+    ['text', 'greeting', 'speech'].includes(s.channel) &&
+    Number.isSafeInteger(s.minimumAge) &&
+    s.minimumAge > 0 &&
+    Array.isArray(s.receivers) &&
+    s.receivers.length > 0 &&
+    new Set(s.receivers).size === s.receivers.length &&
+    s.receivers.every(r => typeof r === 'string' && !!r.trim() && r.trim() === r)
+  );
+}
+export function blankDossier(scope: Scope): Dossier {
+  if (!validScope(scope)) throw Error('incomplete scope');
+  const digest = fingerprint(scope);
+  return {
+    scope,
+    decision: 'hold',
+    signatures: {},
+    evidence: requirements(scope).map(key => ({
+      key,
+      scope: digest,
+      result: 'insufficient',
+      reference: '',
+      owner: '',
+      retest: ''
+    }))
+  };
+}
 // Offline assessment only. Trust keys must come from the reviewer registry, never from the dossier.
 export function assess(current: Scope, d: Dossier, trust: Partial<Record<Role, KeyObject>>) {
+  if (!validScope(current) || !validScope(d?.scope) || !Array.isArray(d.evidence) || !d.signatures)
+    return { scope: '', missing: ['incomplete scope'], eligible: false };
   const scope = fingerprint(current);
   const missing: string[] = [];
-  if (
-    Object.values(current).some(v => typeof v === 'string' && !v.trim()) ||
-    !current.receivers.length ||
-    current.receivers.some(v => !v.trim()) ||
-    !Number.isInteger(current.minimumAge) ||
-    current.minimumAge <= 0
-  )
-    missing.push('incomplete scope');
   if (scope !== fingerprint(d.scope)) missing.push('scope mismatch');
   if (d.decision !== 'eligible') missing.push('hold');
-  for (const key of requirements(current)) {
-    const rows = d.evidence.filter(row => row.key === key);
+  const required = requirements(current);
+  if (d.evidence.some(row => !required.includes(row?.key))) missing.push('unexpected evidence');
+  for (const key of required) {
+    const rows = d.evidence.filter(row => row?.key === key);
     const row = rows[0];
     if (
       rows.length !== 1 ||
       !row ||
       row.scope !== scope ||
       row.result !== 'pass' ||
+      typeof row.owner !== 'string' ||
       !row.owner.trim() ||
+      typeof row.reference !== 'string' ||
       !row.reference.trim()
     )
       missing.push(key);
@@ -113,7 +142,8 @@ export function assess(current: Scope, d: Dossier, trust: Partial<Record<Role, K
       !key ||
       key.type !== 'public' ||
       key.asymmetricKeyType !== 'ed25519' ||
-      !signature ||
+      typeof signature !== 'string' ||
+      !/^[A-Za-z0-9+/]{86}==$/.test(signature) ||
       !verify(null, signedData(d), key, Buffer.from(signature, 'base64'))
     ) {
       missing.push(role);
@@ -136,13 +166,19 @@ export function authorizedScope(
     requested.cohort === current.cohort &&
     requested.region === current.region &&
     requested.channel === current.channel &&
-    requested.invited &&
+    requested.invited === true &&
+    Number.isSafeInteger(requested.age) &&
     requested.age >= current.minimumAge
   );
 }
 
 const owners = {
-  isolation: 'privacy', deletion: 'privacy', safety: 'safety', authorization: 'privacy', review: 'safety', recovery: 'engineering'
+  isolation: 'privacy',
+  deletion: 'privacy',
+  safety: 'safety',
+  authorization: 'privacy',
+  review: 'safety',
+  recovery: 'engineering'
 } as const;
 type Incident = {
   id: string;
@@ -154,13 +190,19 @@ type Incident = {
 // Use the incident record to freeze expansion even when the original dossier still has valid signatures.
 export function containment(scope: Scope, incident: Incident) {
   const stop = incident.exposure !== 'none';
-  if (!/^[A-Za-z0-9-]{1,64}$/.test(incident.id) || !Object.hasOwn(owners, incident.failure) || incident.channel !== scope.channel)
+  if (
+    !/^[A-Za-z0-9-]{1,64}$/.test(incident.id) ||
+    !Object.hasOwn(owners, incident.failure) ||
+    incident.channel !== scope.channel
+  )
     throw Error('invalid incident reference or scope');
   return {
-    id: incident.id, scope: fingerprint(scope), owner: owners[incident.failure],
+    id: incident.id,
+    scope: fingerprint(scope),
+    owner: owners[incident.failure],
     decision: 'hold' as const,
-    stop: stop ? incident.channel === 'text' ? ['text','greeting','speech'] : [incident.channel] : [],
+    stop: stop ? (incident.channel === 'text' ? ['text', 'greeting', 'speech'] : [incident.channel]) : [],
     rollback: stop ? incident.rollback.trim() || null : null,
-    retest: [incident.failure, ...(stop ? ['shutdown','rollback'] : [])]
+    retest: [incident.failure, ...(stop ? ['shutdown', 'rollback'] : [])]
   };
 }

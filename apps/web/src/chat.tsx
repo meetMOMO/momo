@@ -193,6 +193,15 @@ function Transcript({ id, refresh, audio }: { id: string; refresh: () => void; a
       setSending(false);
     }
   }
+  async function resume(client: string) {
+    try {
+      await api(`${path}/turns/${client}/resume`, 'POST');
+      setError('');
+    } catch {
+      setError('未能确认上次调用免费或仍可重试。请稍后核对，也可以停止这条消息。');
+    }
+    load.current();
+  }
   async function cancel(client: string) {
     try {
       await api(`${path}/turns/${client}`, 'DELETE');
@@ -237,6 +246,9 @@ function Transcript({ id, refresh, audio }: { id: string; refresh: () => void; a
         {history?.pending.map(item => (
           <article key={item.client_message_id}>
             <p className="mine">{item.input}</p>
+            {item.state === 'paused' && (
+              <button onClick={() => resume(item.client_message_id)}>核对后重新生成（可能收费）</button>
+            )}
             <button onClick={() => cancel(item.client_message_id)}>
               <CircleStop size={16} />
               {item.state === 'paused' ? '费用待核对，已暂停' : '正在处理'} · 停止

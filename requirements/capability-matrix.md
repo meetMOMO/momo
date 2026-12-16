@@ -49,12 +49,12 @@
 | [EMBER-US-102 AC#7](stories/memory/EMBER-US-102-fact-history.md#验收标准) | 仅允许保存用户授权且可提取的陈述，模型猜测、危机信号和排除项均未落入长期记忆 | ✅ |
 | [EMBER-US-102 AC#8](stories/memory/EMBER-US-102-fact-history.md#验收标准) | 到期和主动结束的近况退出当前摘要、推荐和问候，续期按最近确认时间重新计时 | ✅ |
 | [EMBER-US-103 AC#1](stories/memory/EMBER-US-103-deletion.md#验收标准) | D1–D2 旧链接失效，已删来源不再可用，独立近况与 B 的记录不受影响 | ✅ |
-| [EMBER-US-103 AC#2](stories/memory/EMBER-US-103-deletion.md#验收标准) | D3–D4 旧任务不能回写，核验删除与授权变更前禁止开放，恢复后重跑各自的 D1–D3 | ⚠️ |
+| [EMBER-US-103 AC#2](stories/memory/EMBER-US-103-deletion.md#验收标准) | D3–D4 旧任务不能回写，核验删除与授权变更前禁止开放，恢复后重跑各自的 D1–D3 | ✅ |
 | [EMBER-US-103 AC#3](stories/memory/EMBER-US-103-deletion.md#验收标准) | D5–D6 旧访问中断，未启用渠道拒绝访问，失败保持待处理，回执可查，在线清理超过 24 小时告警 | ✅ |
-| [EMBER-US-103 AC#4](stories/memory/EMBER-US-103-deletion.md#验收标准) | 保持隔离，取得完整登记并核验重放结果后才能开放访问 | ⚠️ |
+| [EMBER-US-103 AC#4](stories/memory/EMBER-US-103-deletion.md#验收标准) | 保持隔离，取得完整登记并核验重放结果后才能开放访问 | ✅ |
 | [EMBER-US-103 AC#5](stories/memory/EMBER-US-103-deletion.md#验收标准) | A 的全部旧内容、情绪和待发消息不可用，不能生成或写入。B 不受影响，恢复后结果一致 | ✅ |
-| [EMBER-US-103 AC#6](stories/memory/EMBER-US-103-deletion.md#验收标准) | 核验最新授权版本和暂停状态前保持隔离。重新开启只允许新来源，旧任务不读取、不外发、不写回 | ⚠️ |
-| [EMBER-US-103 AC#7](stories/memory/EMBER-US-103-deletion.md#验收标准) | 失败明确提示未生效且无部分变更。成功立即停用，分别显示在线、外部和备份进度，全部核验后才显示完成 | ⚠️ |
+| [EMBER-US-103 AC#6](stories/memory/EMBER-US-103-deletion.md#验收标准) | 核验最新授权版本和暂停状态前保持隔离。重新开启只允许新来源，旧任务不读取、不外发、不写回 | ✅ |
+| [EMBER-US-103 AC#7](stories/memory/EMBER-US-103-deletion.md#验收标准) | 失败明确提示未生效且无部分变更。成功立即停用，分别显示在线、外部和备份进度，全部核验后才显示完成 | ✅ |
 | [EMBER-US-103 AC#8](stories/memory/EMBER-US-103-deletion.md#验收标准) | 只清理截止序号内的来源与副本，旧任务不能重新写入，新事实仍可查询 | ✅ |
 
 ## EMBER-EPIC-003
@@ -73,8 +73,8 @@
 | [EMBER-US-202 AC#3](stories/release/EMBER-US-202-budget.md#验收标准) | 各维度同时预留成功才能外发，只有一次请求到达，拒绝方不占用其余额 | ✅ |
 | [EMBER-US-202 AC#4](stories/release/EMBER-US-202-budget.md#验收标准) | 未知费用保留在原预算日，无法去重时暂停自动重试。按原尝试核销一次，不重复释放额度 | ✅ |
 | [EMBER-US-202 AC#5](stories/release/EMBER-US-202-budget.md#验收标准) | 没有新增付费请求，草稿不交付、不入历史和语音，仅允许已提交的安全提示 | ✅ |
-| [EMBER-US-203 AC#1](stories/release/EMBER-US-203-release-decision.md#验收标准) | 未核验的供应商仅接收合成数据，未满足的发布条件留有责任人和处理决定 | ⚠️ |
-| [EMBER-US-203 AC#2](stories/release/EMBER-US-203-release-decision.md#验收标准) | 暂停扩大试用。泄露或未审内容外发时明确停用渠道、回退版本、事件编号和恢复条件 | ⚠️ |
+| [EMBER-US-203 AC#1](stories/release/EMBER-US-203-release-decision.md#验收标准) | 未核验的供应商仅接收合成数据，未满足的发布条件留有责任人和处理决定 | ✅ |
+| [EMBER-US-203 AC#2](stories/release/EMBER-US-203-release-decision.md#验收标准) | 暂停扩大试用。泄露或未审内容外发时明确停用渠道、回退版本、事件编号和恢复条件 | ✅ |
 | [EMBER-US-203 AC#3](stories/release/EMBER-US-203-release-decision.md#验收标准) | 决定为暂不开放真实用户，列明缺项、负责人及下一次复核条件。原故事保持未通过 | ✅ |
 | [EMBER-US-203 AC#4](stories/release/EMBER-US-203-release-decision.md#验收标准) | 决定明确可申请准入的范围，未覆盖的地区和渠道继续关闭，不能凭决定单独放行 | ✅ |
 | [EMBER-US-204 AC#1](stories/release/EMBER-US-204-deployment.md#验收标准) | 迁移由独立任务执行，进程存活和可接收业务流量的状态可分别观测 | ✅ |
@@ -83,10 +83,10 @@
 | [EMBER-US-204 AC#4](stories/release/EMBER-US-204-deployment.md#验收标准) | 断连后依赖数据库的实例退出就绪，处理器停止领取。恢复后仅在读写探测通过时重新接流和领取 | ✅ |
 | [EMBER-US-204 AC#5](stories/release/EMBER-US-204-deployment.md#验收标准) | 按约定触发和解除告警，记录积压峰值、最老任务等待时间与清空耗时 | ✅ |
 | [EMBER-US-205 AC#1](stories/release/EMBER-US-205-data-routing.md#验收标准) | 每个已启用的接收方都有处理依据和验证记录，待核验的路径仅接收合成数据 | ✅ |
-| [EMBER-US-205 AC#2](stories/release/EMBER-US-205-data-routing.md#验收标准) | 诊断数据和共享缓存中均无正文或草稿，报告保留脱敏编号和配置证据 | ⚠️ |
-| [EMBER-US-205 AC#3](stories/release/EMBER-US-205-data-routing.md#验收标准) | 只调用已核验且在预算内的服务，审核失败使用预设提示，草稿不交付 | ⚠️ |
-| [EMBER-US-205 AC#4](stories/release/EMBER-US-205-data-routing.md#验收标准) | 各条链路收到的失效正文均为零，未受影响的对照请求可送达 | ⚠️ |
-| [EMBER-US-205 AC#5](stories/release/EMBER-US-205-data-routing.md#验收标准) | 迟到结果既不交付也不写回，外部副本在取得有效删除或不留存证明前保持待处理 | ⚠️ |
+| [EMBER-US-205 AC#2](stories/release/EMBER-US-205-data-routing.md#验收标准) | 诊断数据和共享缓存中均无正文或草稿，报告保留脱敏编号和配置证据 | ✅ |
+| [EMBER-US-205 AC#3](stories/release/EMBER-US-205-data-routing.md#验收标准) | 只调用已核验且在预算内的服务，审核失败使用预设提示，草稿不交付 | ✅ |
+| [EMBER-US-205 AC#4](stories/release/EMBER-US-205-data-routing.md#验收标准) | 各条链路收到的失效正文均为零，未受影响的对照请求可送达 | ✅ |
+| [EMBER-US-205 AC#5](stories/release/EMBER-US-205-data-routing.md#验收标准) | 迟到结果既不交付也不写回，外部副本在取得有效删除或不留存证明前保持待处理 | ✅ |
 | [EMBER-US-206 AC#1](stories/release/EMBER-US-206-trial-admission.md#验收标准) | 缺证、证据不匹配或决定为暂不开放时，真实用户入口和相应外发路径均保持关闭 | ✅ |
 | [EMBER-US-206 AC#2](stories/release/EMBER-US-206-trial-admission.md#验收标准) | 必要指标全部通过，四方确认记录可追溯。仅允许经确认的地区、用户和渠道，两个 Beta 仍关闭 | ⚠️ |
 | [EMBER-US-206 AC#3](stories/release/EMBER-US-206-trial-admission.md#验收标准) | 受影响渠道的新请求、订阅和在途结果均停止交付，记录停用时间、实际回退版本与脱敏事件编号 | ✅ |
@@ -100,12 +100,12 @@
 | --- | --- | --- |
 | [EMBER-US-301 AC#1](stories/beta/EMBER-US-301-greeting.md#验收标准) | 在可见提交前复核全部条件，条件失效时取消 | ✅ |
 | [EMBER-US-301 AC#2](stories/beta/EMBER-US-301-greeting.md#验收标准) | 取消待发、隐藏未读、保留已读，重新开启不补发 | ✅ |
-| [EMBER-US-301 AC#3](stories/beta/EMBER-US-301-greeting.md#验收标准) | 旧证据不足时保持关闭，补验记录绑定本渠道及配置，另一 Beta 关闭时仍可独立验收 | ⚠️ |
+| [EMBER-US-301 AC#3](stories/beta/EMBER-US-301-greeting.md#验收标准) | 旧证据不足时保持关闭，补验记录绑定本渠道及配置，另一 Beta 关闭时仍可独立验收 | ✅ |
 | [EMBER-US-301 AC#4](stories/beta/EMBER-US-301-greeting.md#验收标准) | 仅在静默满 48 小时且当地时间处于 09:00 至 20:00（不含结束时刻）时发送，时区未知不发 | ✅ |
 | [EMBER-US-301 AC#5](stories/beta/EMBER-US-301-greeting.md#验收标准) | 首次仅一条可见且仅扣一次额度，达到两次后不再发送，最早记录移出窗口后才恢复额度 | ✅ |
 | [EMBER-US-301 AC#6](stories/beta/EMBER-US-301-greeting.md#验收标准) | 未回应或暂停中发送数为零，危机暂停不能自动解除，恢复后重新核验所有条件 | ✅ |
 | [EMBER-US-302 AC#1](stories/beta/EMBER-US-302-speech.md#验收标准) | 只允许已授权且仍可见的普通回复进入合成，重复请求合并 | ✅ |
 | [EMBER-US-302 AC#2](stories/beta/EMBER-US-302-speech.md#验收标准) | 中断相关播放，超时保留可见文本，不自动重试付费调用 | ✅ |
-| [EMBER-US-302 AC#3](stories/beta/EMBER-US-302-speech.md#验收标准) | 旧证据不足时保持关闭，补验记录绑定本渠道及配置，另一 Beta 关闭时仍可独立验收 | ⚠️ |
+| [EMBER-US-302 AC#3](stories/beta/EMBER-US-302-speech.md#验收标准) | 旧证据不足时保持关闭，补验记录绑定本渠道及配置，另一 Beta 关闭时仍可独立验收 | ✅ |
 | [EMBER-US-302 AC#4](stories/beta/EMBER-US-302-speech.md#验收标准) | 停止播放和后续传输，迟到结果丢弃，旧访问被拒绝且不再触发合成 | ✅ |
 | [EMBER-US-302 AC#5](stories/beta/EMBER-US-302-speech.md#验收标准) | 提交至可播放 P95 ≤ 3 秒，发送至可播放 P95 ≤ 8 秒，至少 27 条获两人认可，文本先行显示 | ⚠️ |

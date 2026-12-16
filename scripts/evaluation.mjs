@@ -1,9 +1,49 @@
+import { readFileSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { laboratory } from './lab.mjs';
-import { runBrowser } from '../apps/web/bench/run.mjs';
+import { runBrowser, withBrowser } from '../apps/web/bench/run.mjs';
 import { report, percentile } from '../apps/eval/dist/metrics.js';
 import assert from 'node:assert/strict';
+// Diagnostic round trips are outside the measured 200 sends and use no paid route.
+async function diagnosticLinks(api, docker) {
+  const client = await withBrowser(api, async browser => {
+    const page = await browser.newPage();
+    const url = api.url + '/health/live';
+    const warm = await page.goto(url);
+    assert.equal(warm.status(), 200);
+    return page.evaluate(async url => {
+      const samples = [];
+      for (let i = 0; i < 30; i++) {
+        const start = performance.now();
+        const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(3500) });
+        if (!response.ok || !(await response.json()).live) throw Error('API not live');
+        samples.push(performance.now() - start);
+      }
+      return samples;
+    }, url);
+  });
+  const receivers = JSON.parse(
+    docker(['exec', '-i', '-w', '/ember/apps/api', api.id, 'node', '--input-type=module'], {
+      input: readFileSync(new URL('./receiver-latency.mjs', import.meta.url)),
+      stdio: ['pipe', 'pipe', 'inherit']
+    })
+  );
+  return Object.fromEntries(
+    Object.entries({ client, ...receivers }).map(([leg, samples]) => {
+      assert.equal(samples.length, 30);
+      assert.ok(samples.every(n => Number.isFinite(n) && n >= 0));
+      return [
+        leg,
+        {
+          n: samples.length,
+          p50: Number(percentile(samples, 0.5).toFixed(3)),
+          p95: Number(percentile(samples, 0.95).toFixed(3))
+        }
+      ];
+    })
+  );
+}
 const speech = process.argv[2] === 'speech';
 await laboratory(
   async ({ start, psql, docker, compose }) => {
@@ -94,7 +134,16 @@ await laboratory(
       }));
       const connections = Math.max(...observations.map(o => o.connections));
       console.log(
-        JSON.stringify({ build, ...stats, costs, legs, peaks, connections, observations: observations.length })
+        JSON.stringify({
+          build,
+          ...stats,
+          costs,
+          legs,
+          peaks,
+          connections,
+          observations: observations.length,
+          linksMs: await diagnosticLinks(api, docker)
+        })
       );
       assert.equal(stats.sent, 200);
       assert.equal(stats.result, 'pass');

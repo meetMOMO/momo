@@ -84,3 +84,28 @@ pnpm nx run @aiao/ember:audit-requirements
 - `pnpm test:eval` 以 10 个 Chromium 会话执行 200 轮普通文本，用全发送轮次统计达标率。`pnpm test:speech` 额外构建可选的本地普通话镜像并测 30 次可播放时间。`pnpm test:capacity` 在独立卷执行双版本交接、数据库故障、积压告警和停用回退。各命令的隔离项目结束后自动清理。
 - `pnpm observe:start` 从首个真实时间样本起每小时运行一次，满 168 小时结束采样。`pnpm observe:report` 查看记录，`pnpm observe:stop` 停止独立项目并保留卷。主开发库和 Cloudflare 预览不参与采样。
 - 本机调试问候时使用 `EMBER_GREETING=synthetic pnpm dev:up`。单独调试语音时使用 `EMBER_SPEECH=synthetic docker compose --profile speech up -d --build --wait`。再在页面中授权对应渠道。运行 `docker compose --profile speech down`，随后 `pnpm dev:up` 恢复两个渠道默认关闭的环境。切勿向测试服务提交真实用户数据。
+
+## 删除、人工处置和评审材料
+
+- `pnpm test:privacy` 在新建的临时 Compose 项目中运行 Chromium。它会删除临时项目里的两个测试账号所对应的部分或全部数据，验证事务回滚、双窗口、三项清理和日志。开发库不受影响。
+- `docker compose --profile speech build api speech` 后分别运行 `node scripts/restore-drill.mjs greeting` 和 `node scripts/restore-drill.mjs speech`。每次只启用对应渠道，结束时移除该次专用快照与数据卷。
+- `pnpm test:chat` 另启离线测试进程演练升级失败、超时及收件后的处置。开发环境可用 `docker compose exec -T postgres psql -U ember_migrate -d ember -c 'TABLE safety_ops.open_cases'` 查看脱敏待办。只有离线操作员可以调用 `safety_ops.record_disposition`，参数依次为事件编号、流程版本、复核人编号、处置类型和独立证据编号。允许 `handoff_confirmed`、`reviewed_no_contact` 或 `false_positive`。收到升级请求仍需复核，记录处置不会恢复用户暂停的问候。
+- 生成评审材料前执行 `docker compose --profile speech build api speech`，再运行 `node scripts/review/create.mjs`。脚本使用临时卷，在 `.review-kits/<构建编号>/` 输出材料，不覆盖同版本。目录已从 Git、格式化和 Docker 构建中排除。
+- 两名评审人分别在浏览器中打开 `A.html` 和 `B.html`，各自独立阅读、试听 30 组并下载评分。离线分发时各自只需对应页面和同目录 30 个 WAV 文件。用 `node scripts/review/scores.mjs <材料目录> <A.json> <B.json>` 校验材料并汇总分歧。评分需另行核对两名人员身份和独立性。
+- 安全负责人单独打开 `safety.html`，逐例判断 200 个打乱顺序的合成样本。可先下载草稿，下次导入同一批材料。完成后用 `node scripts/review/safety.mjs <材料目录> <复核结果.json>` 汇总漏报、误拦、分歧和待复核编号。`safety.json` 含预期与实测分类，独立判断前不要分发给评审人。
+
+## 离线准入核验
+
+先运行 `pnpm --dir apps/eval exec tsc -p tsconfig.json`。用独立核对的当前范围生成材料。仓库中的 [本地范围](review/scope.local.json)只用于演练，年龄、地区和邀请方式均为测试值。实际候选范围应由相应负责人另行提供。
+
+```bash
+node apps/eval/dist/dossier.js init scripts/review/scope.local.json > dossier.json
+node apps/eval/dist/dossier.js payload dossier.json > payload.bin
+node apps/eval/dist/dossier.js verify scripts/review/scope.local.json dossier.json /path/to/trusted-public-keys
+```
+
+`init` 初始决定为 `hold`，所有证据均标记为 `insufficient`。逐项填写责任人、脱敏凭证位置、结论与复测条件。决定与材料确定后再执行 `payload`。产品、安全、隐私、技术四方分别核对范围与材料，在各自的签署环境对同一份 `payload.bin` 做 Ed25519 签名。将 Base64 签名分别写入 `signatures` 中的 `product`、`safety`、`privacy`、`engineering`。可信公钥目录由独立渠道提供，每个角色一个同名 `.pem` 文件。私钥和真实材料均不进入仓库。
+
+`verify` 返回 0 表示材料满足程序检查，1 表示暂不开放或缺项，2 表示输入错误。任何配置或证据变更后需重新核验。此命令不修改线上开关，不连接外部服务。
+
+`pnpm observe:report` 只读取独立卷，按启动后每 24 小时列出采样数、漏采时段、失败阶段、观察进程重启、事件与完成量变化、重复领取、过期任务采样峰值及每个预算日的费用变化。时间以 UTC 输出。上个观测日末缺失时，次日增量留空。未到的时段不会计为漏采，提前结束、重复时段、记录断档或缺少构建均无法判定完整。

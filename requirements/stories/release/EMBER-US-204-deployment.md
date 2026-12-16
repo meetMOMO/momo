@@ -1,7 +1,7 @@
 ---
 id: EMBER-US-204
 title: 验证环境、滚动部署与回退
-status: In Progress
+status: In Review
 priority: High
 epic: EMBER-EPIC-003
 created: 2026-12-16

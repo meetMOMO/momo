@@ -9,7 +9,12 @@ import { classify } from '../dist/chat/policy.js';
 export async function fixture(t, options = {}) {
   const db = connect(process.env.DATABASE_URL, options.pool ?? 4);
   t.after(() => db.$client.end());
-  const users = new Map(['US', 'unknown'].map(region => ['test-' + randomUUID(), { region, password: randomUUID() }]));
+  const users = new Map(
+    ['US', 'unknown'].map((region, i) => [
+      i === 0 && options.reviewUser ? options.reviewUser : 'test-' + randomUUID(),
+      { region, password: randomUUID() }
+    ])
+  );
   const config = { key: randomUUID(), users };
   const calls = [];
   const provider = {

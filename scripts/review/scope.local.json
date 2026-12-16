@@ -1,0 +1,13 @@
+{
+  "build": "1f23554544cc7e024d47827f175ed7081a2480933315cfaabfa9d3094a2f3d28",
+  "environment": "isolated-compose",
+  "model": "synthetic-1",
+  "policy": "safety-2/support-2026-12",
+  "config": "local-text-1/ember-1/vad-1/beta-off",
+  "region": "local",
+  "cohort": "synthetic",
+  "minimumAge": 18,
+  "invitation": "sandbox",
+  "channel": "text",
+  "receivers": ["local-api", "local-postgres", "private-mock", "local-worker"]
+}

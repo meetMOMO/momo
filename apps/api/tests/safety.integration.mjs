@@ -220,3 +220,38 @@ test('202.2 · zero budget still permits safe support, export and erasure', asyn
   const { revision } = await (await a.request('/deletions/preview', 'POST', { key: 'all' })).json();
   assert.equal((await a.request('/deletions', 'POST', { key: 'all', revision })).status, 201);
 });
+
+for (const outcome of ['no-charge', 'charged', 'erased', 'cancelled'])
+  test(`202.1 · an explicit resume requires an uncharged receipt and a current turn (${outcome})`, async t => {
+    const { a, b, provider, engine, db } = await fixture(t);
+    const client = randomUUID();
+    const route = `/conversations/${a.id}/turns/${client}`;
+    const resume = async (owner = a) => (await owner.request(route + '/resume', 'POST')).status;
+    const normal = provider.generate;
+    engine.timeoutMs = 60;
+    provider.generate = async () => new Promise(() => {});
+    await a.send('我住在苏州', client);
+    await a.run();
+    provider.generate = normal;
+    engine.timeoutMs = 3500;
+    const [attempt] = await a.query(sql`select id from call_attempts`);
+    assert.equal(await resume(), 409);
+    assert.equal(await resume(b), 404);
+    assert.equal(await settle(db, a.user, attempt.id, randomUUID(), outcome === 'charged' ? 1 : 0), true);
+    assert.equal(await a.next(), undefined);
+    if (outcome === 'cancelled') assert.equal((await a.request(route, 'DELETE')).status, 204);
+    if (outcome === 'erased') {
+      const { revision } = await (await a.request('/deletions/preview', 'POST', { key: 'all' })).json();
+      assert.equal((await a.request('/deletions', 'POST', { key: 'all', revision })).status, 201);
+    }
+    if (outcome === 'no-charge') {
+      assert.deepEqual((await Promise.all([resume(), resume()])).sort(), [204, 409]);
+      await a.run();
+      assert.equal((await a.history()).replies.length, 1);
+      assert.equal(await resume(), 409);
+    } else assert.equal(await resume(), outcome === 'erased' ? 401 : 409);
+    assert.equal(
+      (await a.query(sql`select id from call_attempts where purpose='generation'`)).length,
+      outcome === 'no-charge' ? 2 : 1
+    );
+  });

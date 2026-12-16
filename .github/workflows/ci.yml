@@ -31,6 +31,7 @@ jobs:
       - run: pnpm dev:recovery
       - run: pnpm test:chat
       - run: pnpm test:restore
+      - run: pnpm test:privacy
       - run: pnpm test:browser
       - if: always()
         run: pnpm dev:down

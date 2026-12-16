@@ -114,5 +114,8 @@ export async function greet(engine: Engine, user: string, beforeCommit?: () => P
       sql`update greetings set hidden_at=${engine.clock()},body=null where id=${slot.id} and sent_at is null`
     );
     return false;
+  }).catch((error: unknown) => {
+    if (error instanceof Denied) return false;
+    throw error;
   });
 }

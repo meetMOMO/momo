@@ -43,7 +43,7 @@ test('301.4 · 48h, time zones and local half-open window', async t => {
   await toggle();
   assert.equal(await schedule(), true);
 });
-for (const event of ['zone', 'message', 'crisis', 'close', 'delete', 'expired'])
+for (const event of ['zone', 'message', 'crisis', 'close', 'delete', 'all', 'expired'])
   test(`301.1 · invalidate pending greeting by ${event}`, async t => {
     const { a, toggle, advance, schedule, inbox, send } = await setup(t);
     const result = await schedule(async () => {
@@ -56,13 +56,15 @@ for (const event of ['zone', 'message', 'crisis', 'close', 'delete', 'expired'])
         await toggle();
       }
       if (event === 'expired') advance(12 * 3600000);
-      if (event === 'delete') {
-        const { revision } = await (await a.request('/deletions/preview', 'POST', { key: 'city' })).json();
-        await a.request('/deletions', 'POST', { key: 'city', revision });
+      if (event === 'delete' || event === 'all') {
+        const key = event === 'delete' ? 'city' : 'all';
+        const { revision } = await (await a.request('/deletions/preview', 'POST', { key })).json();
+        assert.equal((await a.request('/deletions', 'POST', { key, revision })).status, 201);
       }
     });
     assert.equal(result, false);
-    assert.deepEqual(await inbox(), []);
+    if (event === 'all') assert.equal((await a.request('/channels')).status, 401);
+    else assert.deepEqual(await inbox(), []);
   });
 test('301.2,5,6 · concurrency, read and unread, rolling cap and unanswered silence', async t => {
   const { a, advance, schedule, inbox, send, toggle } = await setup(t);
@@ -120,8 +122,7 @@ async function spoken(t) {
   assert.ok(tickets[0].id);
   assert.equal(tickets[0].id, tickets[1].id);
   const path = `/audio/${tickets[0].id}`;
-  const remove = async () => {
-    const key = 'city';
+  const remove = async (key = 'city') => {
     const { revision } = await (await a.request('/deletions/preview', 'POST', { key })).json();
     assert.equal((await a.request('/deletions', 'POST', { key, revision })).status, 201);
   };
@@ -150,7 +151,7 @@ test('302.1,4 · ticket scoped to user, one synthesis, no crisis or stale link',
   await toggle(true);
   assert.equal((await play()).status, 404);
 });
-for (const event of ['close', 'delete', 'stop', 'switch'])
+for (const event of ['close', 'delete', 'all', 'stop', 'switch'])
   test(`302.2,4 D5 · stop an active stream on ${event}`, async t => {
     const { a, engine, toggle, play, remove, path, issue } = await spoken(t);
     let cancelled = false;
@@ -168,12 +169,13 @@ for (const event of ['close', 'delete', 'stop', 'switch'])
     const reader = (await play()).body.getReader();
     assert.equal((await reader.read()).done, false);
     if (event === 'delete') await remove();
+    else if (event === 'all') await remove('all');
     else if (event === 'close') await toggle(false);
     else if (event === 'switch') await reader.cancel();
     else await a.request(path, 'DELETE');
     assert.equal((await reader.read()).done, true);
     assert.equal(cancelled, true);
-    assert.equal((await play()).status, 404);
+    assert.equal((await play()).status, event === 'all' ? 401 : 404);
     if (event === 'delete' || event === 'close') assert.equal((await issue()).status, 404);
   });
 for (const mode of ['timeout', 'late', 'budget'])
@@ -194,4 +196,33 @@ for (const mode of ['timeout', 'late', 'budget'])
     assert.equal((await play()).ok, false);
     assert.equal(requests, mode === 'budget' ? 0 : 1);
     assert.equal((await a.history()).replies.length, mode === 'late' ? 0 : 1);
+  });
+
+test('301.3 · zero greeting allowance does not reach the reviewer or consume a slot', async t => {
+  const { a, engine, provider, inbox, schedule } = await setup(t);
+  engine.budget.features.greeting = 0;
+  let reviews = 0;
+  provider.review = async () => {
+    reviews++;
+    return true;
+  };
+  assert.equal(await schedule(), false);
+  assert.equal(reviews, 0);
+  assert.deepEqual(await inbox(), []);
+  assert.deepEqual(await a.query(sql`select id from call_attempts where purpose='greeting'`), []);
+});
+for (const action of ['revoke', 'city', 'all'])
+  test(`302.3 · ${action} before speech dispatch blocks the receiver`, async t => {
+    const { engine, play, toggle, remove } = await spoken(t);
+    let received = 0;
+    engine.beforeDispatch = async () => {
+      if (action === 'revoke') await toggle(false);
+      else await remove(action);
+    };
+    engine.synthesize = async () => {
+      received++;
+      return wav(Uint8Array.of(1));
+    };
+    assert.equal((await play()).ok, false);
+    assert.equal(received, 0);
   });
