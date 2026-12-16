@@ -19,7 +19,7 @@ pnpm test-all
 
 - [开发与脚本索引](scripts/README.md)说明单项目运行、依赖图、增量检查和添加项目的方法。
 - [需求管理](requirements/README.md)提供[故事进度](requirements/status-overview.md)、[逐项验收](requirements/capability-matrix.md)和[交付路线图](requirements/roadmap.md)。改动故事后运行 `pnpm audit:requirements:update`，提交前用 `pnpm audit:requirements` 校验。
-- [整体技术与部署规划](整体技术与部署规划.md)记录部署方案。后台调度的选型差异见[决策记录](requirements/decisions.md)。
+- [部署规划与评审](requirements/plans/deployment.md)列出首轮部署范围、已复现的问题、候选服务和待测参数。[原稿](整体技术与部署规划.md)保留供对照。
 
 ## 1. 先用一段对话验收产品
 
@@ -39,14 +39,14 @@ pnpm test-all
 
 [可编辑架构图（SVG）](docs/architecture.svg) · [高清架构图（PNG）](docs/architecture.png)
 
-**TypeScript API 控制整轮对话，PostgreSQL 保存业务记录，Trigger.dev 只调度后台任务。** 图中第 04 步提交成功后，API 再检查可见性并交付完整回复。后台任务延迟不影响已提交回复的读取。
+**TypeScript API 控制整轮对话，PostgreSQL 保存业务记录和待处理事件。** 图中的 Trigger.dev 为可选调度服务，首轮先验证数据库轮询。 图中第 04 步提交成功后，API 再检查可见性并交付完整回复。后台任务延迟不影响已提交回复的读取。
 
 ### 2.1 技术选择与验证条件
 
 | 决策 | 首版方案 | 什么时候调整 |
 | --- | --- | --- |
 | 会话运行时 | TypeScript API 的 `handleTurn` 负责鉴权、生成、审核、提交和交付。重连只从业务库读取 | `chat.agent()` 仅作备选。改用前须用合成数据证明提交失败时客户端收不到正文、恢复时不会读到已删数据、遥测无明文 |
-| 后台任务 | 事务内登记 `outbox` 事件。Trigger.dev 只传事件编号或发起定时扫描，受控的业务服务负责读取数据和写回结果 | 调度中断时保留待办，恢复后按事件编号补跑。清理积压单独告警 |
+| 后台任务 | 事务内登记 `outbox` 事件。处理器从库中领取，复核授权和版本后写回。外部调度只传事件编号或触发扫描 | 调度中断时保留待办，恢复后按事件编号补跑。清理积压单独告警 |
 | 状态和检索 | PostgreSQL 保存会话、事实版本、情绪、设置和任务。先用结构化查询、时间过滤与关键词检索 | 以第 6 周错误样本做对照。缺少人格上下文时评估 Letta，时间推理持续出错时评估 Zep。按相同用例比较准确率、延迟、成本和删除能力 |
 | 人格和情绪 | 版本化人格配置 + 自建 VAD 状态更新函数 | 规则无法解释的案例进入回放集，再对比小模型或 molroo。第三方依赖先核对许可和数据去向 |
 | 生成和语音 | 用 `generateReply` 隔离模型调用，用 `synthesize` 封装情感语音。MiniMax TTS 为首个候选 | 以中文样本验证音色、情绪、首音频延迟和费用。语音异常时保留文本 |
