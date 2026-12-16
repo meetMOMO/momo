@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="1040" viewBox="0 0 1280 1040" role="img" aria-labelledby="title desc" lang="zh-CN">
   <title id="title">Ember 对话系统架构</title>
-  <desc id="desc">Web 客户端提交消息，服务端鉴权、去重并检查输入。正常请求读取人格、记忆与情绪，模型生成的全文通过审核后写入 PostgreSQL。危机信号和审核拦截分别使用预设文案。客户端仅接收已提交的回复。Trigger.dev 在后台处理记忆、清理和主动问候。</desc>
+  <desc id="desc">TypeScript API 校验消息、构建上下文并审核完整回复。危机信号触发分级处置和预设回复。PostgreSQL 提交成功后再次校验可见性，再交付文本和可选语音。Trigger.dev 仅调度记忆更新、隐私清理和可选站内问候。</desc>
   <defs>
     <style>
       text {font-family:"PingFang SC","Microsoft YaHei","Noto Sans CJK SC","Hiragino Sans GB",sans-serif;fill:#162f40}
@@ -31,7 +31,7 @@
     <path d="M26 6C29 17 12 20 12 32a14 14 0 0 0 28 0c0-7-3-13-7-17 1 6-1 9-4 10 2-7 1-14-3-19Z" fill="#ff9860"/>
     <path d="M26 26c0 6-7 8-7 13a7 7 0 0 0 14 0c0-4-3-9-7-13Z" fill="#ffebba"/>
     <text class="title" x="69" y="19">Ember 对话系统架构</text>
-    <text class="small" x="70" y="55">01–03  会话服务 · 首选 Trigger.dev chat.agent()，待验证</text>
+    <text class="small" x="70" y="55">TypeScript API 编排对话 · 提交后交付完整回复</text>
   </g>
   <g transform="translate(704,60)">
     <path class="line" d="M0 0h48"/><text class="small" x="61" y="7">对话流程</text>
@@ -60,14 +60,14 @@
     <rect class="box" width="332" height="150" rx="20"/>
     <rect x="24" y="22" width="44" height="34" rx="10" fill="#dcf4ee"/><text class="num" x="46" y="46">05</text>
     <text class="heading" x="82" y="49">回复交付</text>
-    <text class="body" x="25" y="90">SSE 推送已提交文本</text>
-    <text class="body" x="25" y="123">可选 TTS 流式播放</text>
+    <text class="body" x="25" y="90">复查权限与回复可见性</text>
+    <text class="body" x="25" y="123">完整文本 · 可选流式语音</text>
   </g>
   <!-- Input, generation and protected bypass -->
   <g id="ingress" transform="translate(474,148)">
     <rect class="box" width="332" height="148" rx="20"/>
     <rect x="24" y="22" width="44" height="34" rx="10" fill="#dcf4ee"/><text class="num" x="46" y="46">01</text>
-    <text class="heading" x="82" y="49">会话入口</text>
+    <text class="heading" x="82" y="49">TypeScript API</text>
     <text class="body" x="25" y="90">校验归属 · 消息去重</text>
     <text class="body" x="25" y="123">检查输入与危机信号</text>
   </g>
@@ -75,8 +75,8 @@
     <rect class="box" width="332" height="148" rx="20"/>
     <rect x="24" y="22" width="44" height="34" rx="10" fill="#dcf4ee"/><text class="num" x="46" y="46">02</text>
     <text class="heading" x="82" y="49">构建上下文</text>
-    <text class="body" x="25" y="90">读取人格、近期对话和事实</text>
-    <text class="body" x="25" y="123">计算本轮情绪</text>
+    <text class="body" x="25" y="90">人格 · 近期对话 · 有效事实</text>
+    <text class="body" x="25" y="123">按用户与角色计算情绪</text>
   </g>
   <g id="generation" transform="translate(908,370)">
     <rect class="box" width="332" height="148" rx="20"/>
@@ -89,7 +89,7 @@
     <rect width="332" height="148" rx="20" stroke="#e8ad85" fill="#fff4e9" stroke-width="1.8"/>
     <g transform="translate(26,23)" class="icon" color="#ae491b"><path d="M16 0 30 6v10c0 9-7 15-14 18C9 31 2 25 2 16V6Z"/><path d="m10 16 4 4 8-9"/></g>
     <text class="heading amber" x="72" y="49">预设安全回复</text>
-    <text class="body amber" x="25" y="90">危机转介或安全提示</text>
+    <text class="body amber" x="25" y="90">危机分级处置或安全提示</text>
     <text class="body amber" x="25" y="123">跳过记忆提取与语音</text>
   </g>
   <!-- The transaction is the boundary between generation and delivery. -->
@@ -97,7 +97,7 @@
     <rect width="766" height="150" rx="20" fill="#123e49"/>
     <rect x="24" y="22" width="44" height="34" rx="10" fill="#cef5e9"/><text class="num" x="46" y="46">04</text>
     <text class="heading white" x="82" y="49">PostgreSQL · 单轮事务</text>
-    <text class="body light" x="25" y="90">校验版本，提交最终回复与本轮状态</text>
+    <text class="body light" x="25" y="90">校验租约与数据版本，提交最终回复与关系状态</text>
     <text class="body light" x="25" y="123">同一事务登记待执行任务（Outbox）</text>
     <g transform="translate(653,37)" class="icon" color="#97d9ce" stroke-width="3">
       <ellipse cx="36" cy="13" rx="34" ry="12"/><path d="M2 13v51a34 12 0 0 0 68 0V13M2 38a34 12 0 0 0 68 0"/>
@@ -113,19 +113,19 @@
   <path class="line" d="M1074 519V590"/><text class="label" x="1089" y="563">通过</text>
   <path class="line" d="M473 669H376"/><text class="label" text-anchor="middle" x="423" y="654">提交后</text>
   <path class="line" d="M206 593V522"/>
-  <path class="line job" d="M857 745V818"/><text class="label violet" x="875" y="790">按事件编号领取</text>
+  <path class="line job" d="M857 745V818"/><text class="label violet" x="875" y="790">仅传事件编号</text>
   <!-- Asynchronous processing and scheduled work -->
   <g id="background" transform="translate(40,822)">
     <rect width="1200" height="178" rx="20" stroke="#cfc2e6" fill="#f3effb" stroke-width="1.8"/>
     <g class="icon" color="#63439b" transform="translate(26,23)"><circle cx="16" cy="16" r="14"/><path d="M16 7v10l7 4"/></g>
-    <text class="heading violet" x="73" y="48">Trigger.dev 后台任务</text>
+    <text class="heading violet" x="73" y="48">Trigger.dev 后台调度</text>
     <text class="small violet" x="1170" y="46" text-anchor="end">事件重试与定时调度</text>
     <path d="M26 69H1174M403 87V155M796 87V155" stroke="#d5cbe8" stroke-width="1.5"/>
     <g font-size="22" font-weight="650">
       <text class="violet" x="28" y="111">记忆更新</text><text class="violet" x="432" y="111">隐私清理</text><text class="violet" x="826" y="111">主动问候 · 可选</text>
     </g>
-    <text class="small" x="28" y="146">提取事实，按来源顺序更新</text>
-    <text class="small" x="432" y="146">执行删除，复查残留副本</text>
-    <text class="small" x="826" y="146">复核授权与频控，复用输出审核</text>
+    <text class="small" x="28" y="146">核对来源、授权和事实有效期</text>
+    <text class="small" x="432" y="146">清理副本，核对删除回执</text>
+    <text class="small" x="826" y="146">待发草稿不可见，发送前复核</text>
   </g>
 </svg>
