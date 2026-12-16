@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@aiao/ember-admission": "workspace:*",
     "@aiao/ember-probe": "workspace:*",
     "hono": "5.0.3"
   }

@@ -27,7 +27,7 @@ if (action === 'close') {
   const { head, digest, receipts } = JSON.parse(Buffer.concat(chunks));
   const api = connect();
   const app = chatRoutes(
-    createEngine(api, syntheticProvider(new URL('http://mock:3000'))),
+    createEngine(api, syntheticProvider(new URL('http://mock:3000')), () => false),
     { key: randomUUID(), users: new Map() },
     () => {}
   );
@@ -158,7 +158,7 @@ if (action === 'close') {
     key: sessions.key,
     users: new Map(ids.map(u => [u, { region: 'unknown', password: randomUUID() }]))
   };
-  const engine = createEngine(db, syntheticProvider(new URL('http://mock:3000')));
+  const engine = createEngine(db, syntheticProvider(new URL('http://mock:3000')), user => config.users.has(user));
   const channel = process.env.DRILL_CHANNEL;
   engine.channels = { greeting: channel === 'greeting', speech: channel === 'speech' };
   const app = chatRoutes(engine, config, () => {});

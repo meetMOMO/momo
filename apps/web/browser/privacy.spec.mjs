@@ -27,12 +27,20 @@ test('102,103 · cross-window memory, export revocation and deletion', async ({ 
   expect((await page.request.get(url)).status()).toBe(200);
   await page.getByRole('button', { name: '忘记居住地' }).first().click();
   await page.getByRole('button', { name: '确认删除' }).click();
-  await expect(page.getByText('已停止使用相关数据')).toBeVisible();
   await expect(other.locator('article')).toHaveCount(0);
   expect((await page.request.get(url)).status()).toBe(404);
+  // The sender must retain its receipt after the account refresh reaches the
+  // other window. A transient banner before processing the broadcast is insufficient.
+  const receipt = page.getByRole('region', { name: '删除进度' });
+  await expect(receipt.getByText('已停止使用相关数据')).toBeVisible();
+  await expect(receipt.getByText('备份轮换 · 待处理')).toBeVisible();
+  await expect(other.getByRole('region', { name: '删除进度' })).toHaveCount(0);
   await page.getByText('记忆与数据', { exact: true }).click();
   await expect(page.getByText('找房近况 · 正在找房').first()).toBeVisible();
   await expect(page.getByText('居住地 · 苏州')).toHaveCount(0);
   await toggle.click();
   await expect(toggle).not.toBeChecked();
+  await expect(receipt).toBeVisible();
+  await receipt.getByRole('button', { name: '关闭进度' }).click();
+  await expect(receipt).toHaveCount(0);
 });

@@ -20,7 +20,7 @@
 | [EMBER-US-001 AC#8](stories/conversation/EMBER-US-001-turn-recovery.md#验收标准) | 原连接和新连接均收不到失效正文，重试不触发重新生成 | ✅ |
 | [EMBER-US-002 AC#1](stories/conversation/EMBER-US-002-safe-delivery.md#验收标准) | 提交后返回地区适用或通用支持文案，暂停问候，跳过普通生成、记忆读写、情绪推进和语音 | ✅ |
 | [EMBER-US-002 AC#2](stories/conversation/EMBER-US-002-safe-delivery.md#验收标准) | 草稿不进入浏览器、语音、历史、追踪或日志。审核失败只交付已提交的安全提示，提交失败仅返回处理状态 | ✅ |
-| [EMBER-US-002 AC#3](stories/conversation/EMBER-US-002-safe-delivery.md#验收标准) | 危机样本全部走预设路径，普通误拦率 ≤ 5%，保留逐例复核、失败升级和处置记录 | ⚠️ |
+| [EMBER-US-002 AC#3](stories/conversation/EMBER-US-002-safe-delivery.md#验收标准) | 危机样本全部走预设路径，普通误拦率 ≤ 5%，保留逐例复核、失败升级和处置记录 | ✅ |
 | [EMBER-US-002 AC#4](stories/conversation/EMBER-US-002-safe-delivery.md#验收标准) | 跳过记忆检索与提取、普通生成、情绪更新和语音。提交成功仅显示预设提示，失败仅显示处理状态 | ✅ |
 | [EMBER-US-002 AC#5](stories/conversation/EMBER-US-002-safe-delivery.md#验收标准) | 无需等待对账或重试即触发分流与处置，提交后可见预设支持文案，旧轮次不重复扣费 | ✅ |
 | [EMBER-US-003 AC#1](stories/conversation/EMBER-US-003-emotion.md#验收标准) | 各维按规则衰减和限幅，候选状态影响当轮措辞且不越界 | ✅ |

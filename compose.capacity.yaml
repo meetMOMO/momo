@@ -1,0 +1,22 @@
+# For scripts/evaluation.mjs handoff only. Keep the developer and observation projects unchanged.
+services:
+  api:
+    cpus: ${EMBER_LAB_CPUS:?choose 0.5 or 1}
+    mem_limit: 256m
+    memswap_limit: 256m
+  worker:
+    cpus: ${EMBER_LAB_WORKER_CPUS:-${EMBER_LAB_CPUS:?choose 0.5 or 1}}
+    mem_limit: 384m
+    memswap_limit: 384m
+  postgres:
+    cpus: 1
+    mem_limit: 512m
+    memswap_limit: 512m
+  mock:
+    cpus: 0.5
+    mem_limit: 192m
+    memswap_limit: 192m
+  queue-watch:
+    cpus: 0.25
+    mem_limit: 192m
+    memswap_limit: 192m

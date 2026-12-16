@@ -10,11 +10,21 @@ export type Job = {
   data_version: number;
   consent_version: number;
 };
-export async function takeJob(db: Database, ttl = 20000, only?: string) {
+export async function takeJob(db: Database, ttl = 20000, only?: string, admitted?: string[]) {
+  // Revocation pauses delivery work. Deletion and external cleanup still need to run.
+  const permitted =
+    admitted === undefined
+      ? sql`true`
+      : admitted.length
+        ? sql`user_id in (${sql.join(
+            admitted.map(id => sql`${id}`),
+            sql`, `
+          )})`
+        : sql`false`;
   const [job] = (
     await db.execute<Job>(sql`
     update outbox set state='processing',claim_no=claim_no+1,lease_until=clock_timestamp()+${ttl}*interval '1 millisecond'
-    where id=(select id from outbox where operation<>'backup' and (operation in ('online','external') or channel_available('text')) and schema_version in (1,2) and ${only ? sql`id=${only}` : sql`true`} and
+    where id=(select id from outbox where operation<>'backup' and (operation in ('online','external') or (channel_available('text') and ${permitted})) and schema_version in (1,2) and ${only ? sql`id=${only}` : sql`true`} and
       ((state='queued' and due_at<=clock_timestamp()) or (state='processing' and lease_until<=clock_timestamp()))
       order by due_at,id limit 1 for update skip locked) returning *`)
   ).rows;

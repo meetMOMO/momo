@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { root } from './workspace.mjs';
 
 // Isolated project. Do not share volumes, credentials, host ports, or API accounts with the developer's running app.
-export async function laboratory(run, { speech = false } = {}) {
+export async function laboratory(run, { speech = false, limited = false } = {}) {
   const name = `ember-lab-${randomUUID()}`;
   const docker = (args, options = {}) =>
     execFileSync('docker', args, {
@@ -13,7 +13,8 @@ export async function laboratory(run, { speech = false } = {}) {
       stdio: ['ignore', 'pipe', 'inherit'],
       ...options
     }).trim();
-  const compose = (...args) => docker(['compose', '-p', name, ...args]);
+  const files = limited ? ['-f', 'compose.yaml', '-f', 'compose.capacity.yaml'] : [];
+  const compose = (...args) => docker(['compose', '-p', name, ...files, ...args]);
   const psql = statement =>
     compose(
       'exec',

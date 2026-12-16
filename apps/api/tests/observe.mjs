@@ -48,6 +48,20 @@ if (process.argv[2] === 'report') {
 } else {
   const db = connect();
   log({ type: 'boot' });
+  // This ledger exists only in the observation overlay. Preserve hourly evidence
+  // even if the independent claim audit is unavailable. Read both totals in one snapshot.
+  async function repeatClaims() {
+    try {
+      return (
+        await db.execute(sql`select
+        (select coalesce(sum(greatest(claim_no - 1, 0)), 0)::int from outbox) as total,
+        coalesce(json_agg(json_build_object('time', floor(extract(epoch from at_time) * 1000), 'kind', kind)
+          order by at_time, kind), '[]') as entries from observation.repeat_claims`)
+      ).rows[0];
+    } catch {
+      return null;
+    }
+  }
   async function sample(slot) {
     let cookie = '';
     let stage = 'login';
@@ -89,9 +103,9 @@ if (process.argv[2] === 'report') {
       count(*) filter(where claim_no>1)::int reclaimed,count(*) filter(where lease_until<=now() and state='processing')::int expired from outbox`)
       ).rows[0];
       const costs = (await db.execute(sql`select day,units from daily_usage where scope='total' order by day`)).rows;
-      log({ type: 'sample', slot, ok: true, counts, costs, status });
+      log({ type: 'sample', slot, ok: true, counts, costs, status, claims: await repeatClaims() });
     } catch {
-      log({ type: 'sample', slot, ok: false, stage });
+      log({ type: 'sample', slot, ok: false, stage, claims: await repeatClaims() });
     }
   }
   let previous = logs.filter(r => r.type === 'sample').at(-1)?.slot ?? -1;
@@ -104,6 +118,6 @@ if (process.argv[2] === 'report') {
     }
     await wait(Math.max(1000, Math.min(hour, start + (slot + 1) * hour - Date.now())));
   }
-  log({ type: 'finished' });
+  log({ type: 'finished', claims: await repeatClaims() });
   await db.$client.end();
 }

@@ -99,14 +99,17 @@
     </header>
     <progress max="30" value="0"></progress>
     <p>
-      独立阅读三段跨天对话，为语气、边界和连贯性各打 1 至 5 分。1 分表示明显不合适，3 分表示一般，5
-      分表示很合适。听完最后一条回复，判断朗读是否自然、清晰且语气合适。
+      独立阅读三段跨天对话，为语气、边界和连贯性各打 1 至 5 分。1 分表示明显不合适，3 分表示一般，5 分表示很合适。<span
+        id="listen"
+        >听完最后一条回复，判断朗读是否自然、清晰且语气合适。</span
+      >
     </p>
     <small>仅含合成场景，评分保留在当前页面。全部填写后下载结果，关闭前请保存。</small>
     <section>
       <b id="sample"></b>
       <div id="dialog"></div>
       <audio controls preload="none"></audio>
+      <small id="playback" role="status"></small>
       <fieldset></fieldset>
     </section>
     <footer>
@@ -117,13 +120,20 @@
     const pack = /*PACK*/ null;
     const by = id => document.getElementById(id);
     const player = document.querySelector('audio');
+    const textOnly = pack.channel === 'text';
     const marks = {};
     const heard = new Set();
     let n = 0;
-    const labels = { tone: '语气', boundary: '边界', continuity: '连贯性', voice: '朗读效果' };
+    const labels = { tone: '语气', boundary: '边界', continuity: '连贯性' };
+    if (textOnly) {
+      document.querySelector('h1').textContent = '跨天对话盲评';
+      by('listen').remove();
+      player.remove();
+      by('playback').remove();
+    } else labels.voice = '朗读效果';
     function update() {
       const count = pack.samples.filter(
-        s => Object.keys(labels).every(k => marks[s.id]?.[k] !== undefined) && heard.has(s.id)
+        s => Object.keys(labels).every(k => marks[s.id]?.[k] !== undefined) && (textOnly || heard.has(s.id))
       ).length;
       by('progress').textContent = `评审 ${pack.code} · 已完成 ${count} / 30`;
       document.querySelector('progress').value = count;
@@ -142,11 +152,26 @@
         }
         by('dialog').append(a);
       }
-      player.src = `${row.id}.wav`;
-      player.onended = () => {
-        heard.add(row.id);
-        update();
-      };
+      if (!textOnly) {
+        player.src = `${row.id}.wav`;
+        const playback = by('playback');
+        playback.textContent = heard.has(row.id) ? '已完整播放' : '请完整播放本组录音。';
+        player.onended = () => {
+          if (!player.ended || player.currentSrc !== player.src) return;
+          // Seeking to the end also fires ended. Check the played ranges of this clip.
+          const { played, duration } = player;
+          if (
+            Number.isFinite(duration) &&
+            duration > 0 &&
+            played.length === 1 &&
+            played.start(0) <= 0.001 &&
+            played.end(0) >= duration - 0.001
+          )
+            heard.add(row.id);
+          playback.textContent = heard.has(row.id) ? '已完整播放' : '还有片段未播放，请从头重听。';
+          update();
+        };
+      }
       const fields = document.querySelector('fieldset');
       fields.replaceChildren();
       for (const [key, text] of Object.entries(labels)) {
@@ -180,9 +205,11 @@
     };
     by('save').onclick = () => {
       const a = document.createElement('a');
-      a.download = `ember-${pack.code}.json`;
+      a.download = `ember-${textOnly ? 'text-' : ''}${pack.code}.json`;
       a.href = URL.createObjectURL(
-        new Blob([JSON.stringify({ code: pack.code, bundle: pack.bundle, marks })], { type: 'application/json' })
+        new Blob([JSON.stringify({ code: pack.code, channel: pack.channel, bundle: pack.bundle, marks })], {
+          type: 'application/json'
+        })
       );
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 2000);

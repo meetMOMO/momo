@@ -52,8 +52,10 @@
     "test:privacy": "docker compose build api && node scripts/privacy-drill.mjs",
     "test:restore": "docker compose build api && node scripts/restore-drill.mjs",
     "test:capacity": "docker compose build api && node scripts/capacity.mjs",
-    "test:eval": "pnpm --dir apps/eval exec tsc -p tsconfig.json && docker compose build api && node scripts/evaluation.mjs",
-    "test:speech": "pnpm --dir apps/eval exec tsc -p tsconfig.json && docker compose --profile speech build api speech && node scripts/evaluation.mjs speech",
+    "test:admission": "pnpm nx run @aiao/ember-eval:build && docker compose build api && node scripts/review/admission-drill.mjs",
+    "test:eval": "pnpm nx run @aiao/ember-eval:build && docker compose build api && node scripts/evaluation.mjs",
+    "test:load": "pnpm nx run @aiao/ember-eval:build && docker compose build api && node scripts/evaluation.mjs memory 1 && node scripts/evaluation.mjs memory 2",
+    "test:speech": "pnpm nx run @aiao/ember-eval:build && docker compose --profile speech build api speech && node scripts/evaluation.mjs speech",
     "observe:start": "node scripts/observe.mjs start",
     "observe:report": "node scripts/observe.mjs report",
     "observe:stop": "node scripts/observe.mjs stop"

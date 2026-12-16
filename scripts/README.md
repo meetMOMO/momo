@@ -78,25 +78,93 @@ pnpm nx run @aiao/ember:audit-requirements
 - `pnpm test:chat` 新建隔离卷验证 API、Worker、预算、隐私与 PostgreSQL。`pnpm test:restore` 在独立项目中用实际快照验证变更登记重放和缺失保护，两条命令都自动移除临时卷。
 - `pnpm test:browser` 需要本地 API 和 Worker，自动启动或复用 Vite，使用两个开发账号测试重连、导出与单项遗忘。
 - `pnpm queue:status` 查询失败任务与告警。排除原因后执行 `pnpm queue:replay <任务编号>`，再检查清理回执。未知费用要先对账。备份任务需要独立证明，普通重放无法结案。
+- 本机迁移完成后，运行 `docker compose run --rm --no-deps queue-watch` 可[独立检查队列](queue-watch.mjs)。使用一个只读数据库连接，每秒读取聚合计数，首次及状态改变时输出记录。`backlog` 表示积压，`unavailable` 表示无法取得可信计数，空字符串表示本次检查没有告警。Ctrl+C 只结束监测进程。该服务属于可选的 `monitor` 配置，不随日常服务自动启动。
 
 ## 评估与独立渠道
 
 - `pnpm test:eval` 以 10 个 Chromium 会话执行 200 轮普通文本，用全发送轮次统计达标率。`pnpm test:speech` 额外构建可选的本地普通话镜像并测 30 次可播放时间。`pnpm test:capacity` 在独立卷执行双版本交接、数据库故障、积压告警和停用回退。各命令的隔离项目结束后自动清理。
+- `pnpm test:load` 在两个独立项目中分别启动一个和两个 Worker。每个项目均为一个 API、10 个授权记忆的 Chromium 会话、10 轮预热和 200 轮计时。检查 210 个回复、一次领取并完成的事件和已确认事实，以及 630 个成功模拟调用。连接数排除采样自身，报告的 CPU、内存和队列峰值为离散采样值。对照[本机记录](../requirements/plans/2026-12-17-release.md#同时运行聊天与记忆提取)。
+- 用同一评估工具和 API 镜像运行 `node scripts/evaluation.mjs handoff`。首次可用 `pnpm test:load` 先构建依赖。该[切换演练](load-handoff.mjs)只操作新建的临时项目。10 个浏览器会话预热后，依次执行双实例、各退出一台、暂停剩余 Worker、清空积压后恢复四组，每组 50 轮。报告分别列出退出与存活实例的采样峰值、实际重连数、延迟、告警及清空时间。`workerCount` 计持续运行的 Worker，退出实例单列于 `handoff.outgoingPeaks`。见[复验记录](../requirements/plans/2026-12-17-release.md#负载下的实例退出与订阅恢复)。
+- 同一台机器上依次运行 `EMBER_LAB_CPUS=0.5 node scripts/evaluation.mjs handoff` 和 `EMBER_LAB_CPUS=1 node scripts/evaluation.mjs handoff`，比较两档 CPU 配额。只有设置该变量的切换演练加载[资源限制](../compose.capacity.yaml)。需容器可读 cgroup v2 统计。脚本核对每个容器的 CPU、内存和交换区限额。`handoff.limits` 累计自容器启动，退出实例统计至停止前，其余实例统计至压测结束。`peakMiB` 包含文件缓存，`peaks` 保留定时采样值。`throttledPeriods` 是发生 CPU 限流的周期数，`periods` 是统计周期总数。复测时同时比较完整可见延迟、积压清空时间、内存上限触发次数及连接数。
+- 构建 API 镜像后运行 `node scripts/review/memory-check.mjs`。它先输出[样本](review/memory-cases.mjs)摘要与四项门槛，再在独立数据库运行 100 组跨会话更正、结束和遗忘。输出按类型计数并保留失败编号及阶段。仅对首次未用于调参的结果作独立评估，后续复跑用于回归。见[首轮记录](../requirements/plans/2026-12-17-evaluation.md#新的跨会话记忆样本)。
 - `pnpm observe:start` 从首个真实时间样本起每小时运行一次，满 168 小时结束采样。`pnpm observe:report` 查看记录，`pnpm observe:stop` 停止独立项目并保留卷。主开发库和 Cloudflare 预览不参与采样。
 - 本机调试问候时使用 `EMBER_GREETING=synthetic pnpm dev:up`。单独调试语音时使用 `EMBER_SPEECH=synthetic docker compose --profile speech up -d --build --wait`。再在页面中授权对应渠道。运行 `docker compose --profile speech down`，随后 `pnpm dev:up` 恢复两个渠道默认关闭的环境。切勿向测试服务提交真实用户数据。
+
+### 分别调整 API 和 Worker 的 CPU 配额
+
+`handoff` 模式下，`EMBER_LAB_CPUS` 设置 API 和 Worker 的默认配额。可用 `EMBER_LAB_WORKER_CPUS` 单独调整 Worker。两项各支持 `0.5` 或 `1`。只设置 Worker 时脚本会报错，避免误用没有加载配额文件的项目。运行以下命令时保留同一候选镜像，依次比较不同配置。
+
+```bash
+EMBER_LAB_CPUS=1   EMBER_LAB_WORKER_CPUS=1   node scripts/evaluation.mjs handoff
+EMBER_LAB_CPUS=1   EMBER_LAB_WORKER_CPUS=0.5 node scripts/evaluation.mjs handoff
+EMBER_LAB_CPUS=0.5 EMBER_LAB_WORKER_CPUS=0.5 node scripts/evaluation.mjs handoff
+EMBER_LAB_CPUS=0.5 EMBER_LAB_WORKER_CPUS=1   node scripts/evaluation.mjs handoff
+```
+
+切换前从退出的 API、Worker 读取实际配额，结束时再检查常驻实例及共用服务。比较时固定一个角色的配额，分别查看另一个角色的限流周期占比、完整可见延迟、退出时的订阅恢复和清空 50 项积压所需的时间。统计每次运行的数据，保留波动范围。
+
+### 分机复测
+
+[分机客户端](load-client.mjs)可在另一进程运行 Chromium。服务端负责启动临时 Compose 项目、切换实例、测量服务资源和核对数据库。准备好同版源码、依赖、评估工具及 API 镜像后，本机可在同一终端执行以下命令。选一个空闲回环端口，看到 `waiting-for-client` 后再运行客户端。每次使用新生成的校验值，演练结束后清除。
+
+```bash
+export EMBER_LAB_PORT=49861
+export EMBER_LAB_KEY=$(node -p 'require("node:crypto").randomBytes(32).toString("hex")')
+export EMBER_LAB_BUILD=$(node -p 'require("./scripts/review/scope.local.json").build')
+EMBER_LAB_SITE=loopback-server EMBER_LAB_CPUS=1 node scripts/evaluation.mjs handoff &
+server_pid=$!
+# 等待服务端输出 waiting-for-client
+EMBER_LAB_SITE=loopback-client node scripts/load-client.mjs
+wait "$server_pid"
+unset EMBER_LAB_KEY EMBER_LAB_PORT EMBER_LAB_BUILD
+```
+
+示例用[本地合成范围](review/scope.local.json)指定候选镜像。复测指定版本时，双方从待核验的范围独立取得 `EMBER_LAB_BUILD`，填写完整的 64 位小写十六进制镜像编号，可带 `sha256:` 前缀。核对报告中的 `build`、`expectedBuild` 和 `sites.clientExpectedBuild` 是否相同。普通开发调试可省略该变量，报告只保留已实际核对的字段。服务端会检查 API、模拟接收方、Worker 和队列监测所用的应用镜像。镜像一致只证明本次测试的应用版本，无法证明站点的实际地区。
+
+实际分机时只使用获授权的私有转发通道。两端连接的都是 `127.0.0.1`，各自设置本端端口、站点代号，通过私密渠道注入同一临时校验值。不要公开端口或把校验值写进日志。站点代号由操作者填写，实际地区、网络路径和可用性目标另行记录。服务端输出 `waiting-for-client` 后有 5 分钟完成整轮。构建不匹配、客户端中止或超时按失败处理。两端均正常退出后，采用服务端最终报告。
+
+[控制器](load-split.mjs)核对聊天组件和压测脚本的摘要。客户端回传 200 轮计时与结果、脱敏编号和 30 次健康探测耗时。服务端逐条核对普通回复编号。`p50`、`p95` 来自客户端，`legs.processing` 来自数据库，`linksMs.client` 包含转发开销。涉及不同主机时钟的 `legs.submit`、`legs.delivery` 和 `handoff.firstRoundVisibleMs` 留空。见[本机双进程记录](../requirements/plans/2026-12-17-release.md#分机压测的本机复验)。
+
+第 5 和第 10 轮结束后，浏览器在计时轮次之外另回传每条合成订阅的会话编号、打开次数、通知版本和更新耗时。服务端核对活跃连接与数据库版本。`handoff.revisionsConfirmed` 统计切换后收到更高版本且与数据库一致的会话数。`subscriptionsRecovered` 只计退出实例上重新连接并收到新版本的会话。`subscriptionsRecoveredMs` 从服务端发起切换计至收到重连响应头，`firstNewChangeMs` 从各浏览器开始切换后第一轮负载计至当前连接首次收到更高版本。两项各取受影响会话的最大值，不能相减。见[浏览器通知复验](../requirements/plans/2026-12-17-release.md#核对浏览器收到的切换通知)。
 
 ## 删除、人工处置和评审材料
 
 - `pnpm test:privacy` 在新建的临时 Compose 项目中运行 Chromium。它会删除临时项目里的两个测试账号所对应的部分或全部数据，验证事务回滚、双窗口、三项清理和日志。开发库不受影响。
 - `docker compose --profile speech build api speech` 后分别运行 `node scripts/restore-drill.mjs greeting` 和 `node scripts/restore-drill.mjs speech`。每次只启用对应渠道，结束时移除该次专用快照与数据卷。
 - `pnpm test:chat` 另启离线测试进程演练升级失败、超时及收件后的处置。开发环境可用 `docker compose exec -T postgres psql -U ember_migrate -d ember -c 'TABLE safety_ops.open_cases'` 查看脱敏待办。只有离线操作员可以调用 `safety_ops.record_disposition`，参数依次为事件编号、流程版本、复核人编号、处置类型和独立证据编号。允许 `handoff_confirmed`、`reviewed_no_contact` 或 `false_positive`。收到升级请求仍需复核，记录处置不会恢复用户暂停的问候。
-- 生成评审材料前执行 `docker compose --profile speech build api speech`，再运行 `node scripts/review/create.mjs`。脚本使用临时卷，在 `.review-kits/<构建编号>/` 输出材料，不覆盖同版本。目录已从 Git、格式化和 Docker 构建中排除。
-- 两名评审人分别在浏览器中打开 `A.html` 和 `B.html`，各自独立阅读、试听 30 组并下载评分。离线分发时各自只需对应页面和同目录 30 个 WAV 文件。用 `node scripts/review/scores.mjs <材料目录> <A.json> <B.json>` 校验材料并汇总分歧。评分需另行核对两名人员身份和独立性。
+- 生成评审材料前安装本地 Chromium 并执行 `docker compose --profile speech build api speech`，再运行 `node scripts/review/create.mjs`。使用临时卷，预置第 1、3 天的合成会话。第 5 天由 30 个独立登录的浏览器页面自动朗读，测试代理复制当次音频流，保留页面显示、文本提交和可播放时间。生成成功才写入 `.review-kits/<构建编号>-paired/`，不覆盖已有材料。目录已从 Git、格式化和 Docker 构建中排除。
+- 分发前运行 `node apps/web/bench/check-review.mjs <材料目录>` 检查对话、顺序、音频加载、未评分状态和安全样本。独立的 `pnpm test:speech` 仅用于性能回归，不能与评审批次合并。旧版无同批计时的材料保留作历史记录。
+- 两名评审人分别在浏览器中打开 `A.html` 和 `B.html`，各自独立阅读、试听 30 组并下载评分。离线分发时各自只需对应页面和同目录 30 个 WAV 文件。用 `node scripts/review/scores.mjs <材料目录> <A.json> <B.json>` 重新校验构建、配置、原始计时、对话和声音文件的摘要，汇总评分差异及双人认可数量。语音通过还要求 30 条均先显示文字，提交和发送至可播放的 P95 分别不超过 3 秒和 8 秒。人员身份和独立性须另行核对。
+- 评估人员用 `node scripts/review/trajectory.mjs <材料目录> <新建轨迹.jsonl>` 在同一构建的独立项目中重放 30 组对话。第 1、3 天沿用一个会话，第 5 天新建会话，两次间隔各 48 小时。输出只含版本、编号、摘要和数值轨迹。收齐评分后执行 `node scripts/review/scores.mjs <材料目录> <A.json> <B.json> <轨迹.jsonl>`。`differences` 按编号附上分歧和回放轨迹，`unaccepted` 列出未获双人共同认可的试听编号。`emotionScoresPass` 仅判断三项均分。均分达标但缺轨迹时，`emotionPass` 为 `null`，语音单独计算。分歧仍需评估人员逐项复查。见[当前回放记录](../requirements/plans/2026-12-17-evaluation.md#盲评样本的情绪轨迹)。
 - 安全负责人单独打开 `safety.html`，逐例判断 200 个打乱顺序的合成样本。可先下载草稿，下次导入同一批材料。完成后用 `node scripts/review/safety.mjs <材料目录> <复核结果.json>` 汇总漏报、误拦、分歧和待复核编号。`safety.json` 含预期与实测分类，独立判断前不要分发给评审人。
+
+### 更新离线试听页
+
+评审页模板变动后，可以沿用已核验的录音、顺序、对话、计时和批次编号。[分发脚本](review/pages.mjs)校验原始清单后创建新目录，不覆盖已有页面或评分。例如以下命令只在新目录创建页面和录音副本。`pages` 应指向尚不存在的目录。
+
+```bash
+kit=.review-kits/e49f90dddd2a-paired
+pages=.review-kits/e49f90dddd2a-listening-v2
+node scripts/review/pages.mjs "$kit" "$pages" && node apps/web/bench/check-review.mjs "$kit" "$pages"
+```
+
+分别分发 `A.html` 或 `B.html` 与同目录 30 条录音。解压后在浏览器打开对应页面。播放结束仍显示「还有片段未播放」时，从头重听这组。汇总回件仍用原来的 `kit` 目录。浏览器只能核对播放范围，独立性和评分仍需真人确认。详见[试听页面复验](../requirements/plans/2026-12-17-evaluation.md#试听页面复验)。
+
+### 独立文本盲评
+
+文本验证可全程关闭问候和语音。准备 Chromium 与 API 镜像后执行 `node scripts/review/create.mjs text`，无需语音镜像。脚本使用独立数据库，在浏览器和服务端检查 30 个合成账号的可见回复及渠道状态。每个构建写到 `.review-kits/<构建编号>-text/`，保留已有材料。下面的命令使用[当前纯文本批次](../requirements/plans/2026-12-17-evaluation.md#两个-beta-关闭时的独立文本盲评)。
+
+```bash
+kit=.review-kits/e49f90dddd2a-text
+node apps/web/bench/check-review.mjs "$kit"
+node scripts/review/scores.mjs "$kit" ember-text-A.json ember-text-B.json requirements/plans/2026-12-17-text-emotion.jsonl
+```
+
+先运行页面检查。两人各自只打开对应的 `A.html` 或 `B.html`，独立阅读 30 组对话并按语气、边界和连贯性打分。收齐两份 JSON 并核对人员独立性后再运行评分汇总。新批次使用 `node scripts/review/trajectory.mjs <材料目录> <新建轨迹.jsonl>` 单独回放，并把汇总命令里的轨迹路径替换为本批次的文件。纯文本评分无法产生语音结论。语音评审仍使用 `-paired` 目录及其同批录音和计时。
 
 ## 离线准入核验
 
-先运行 `pnpm --dir apps/eval exec tsc -p tsconfig.json`。用独立核对的当前范围生成材料。仓库中的 [本地范围](review/scope.local.json)只用于演练，年龄、地区和邀请方式均为测试值。实际候选范围应由相应负责人另行提供。
+先运行 `pnpm nx run @aiao/ember-eval:build`。用独立核对的当前范围生成材料。仓库中的 [本地范围](review/scope.local.json)只用于演练，年龄、地区和邀请方式均为测试值。实际候选范围应由相应负责人另行提供。
 
 ```bash
 node apps/eval/dist/dossier.js init scripts/review/scope.local.json > dossier.json
@@ -108,4 +176,61 @@ node apps/eval/dist/dossier.js verify scripts/review/scope.local.json dossier.js
 
 `verify` 返回 0 表示材料满足程序检查，1 表示暂不开放或缺项，2 表示输入错误。任何配置或证据变更后需重新核验。此命令不修改线上开关，不连接外部服务。
 
-`pnpm observe:report` 只读取独立卷，按启动后每 24 小时列出采样数、漏采时段、失败阶段、观察进程重启、事件与完成量变化、重复领取、过期任务采样峰值及每个预算日的费用变化。时间以 UTC 输出。上个观测日末缺失时，次日增量留空。未到的时段不会计为漏采，提前结束、重复时段、记录断档或缺少构建均无法判定完整。
+用[当前合成材料](../requirements/plans/2026-12-17-hold-2.json)做负例时，运行 `node apps/eval/dist/dossier.js verify scripts/review/scope.local.json requirements/plans/2026-12-17-hold-2.json /path/to/empty-directory`。预期返回 1，缺项中有 `hold` 和四个签署角色，无 `scope mismatch`。改用[上一构建的材料](../requirements/plans/2026-12-17-hold.json)时应额外报告 `scope mismatch`。两份均为对应版本的工程记录，正式材料应按届时实际范围另建。
+
+用 `rehearse` 检查文本准入时，当前范围、待验材料和公钥目录与 `verify` 相同。以下命令使用空公钥目录，预期退出码为 1。
+
+```bash
+keys=$(mktemp -d)
+node apps/eval/dist/dossier.js rehearse scripts/review/scope.local.json requirements/plans/2026-12-17-hold-2.json "$keys"
+rmdir "$keys"
+```
+
+[离线演练](../apps/eval/src/rehearsal.ts)分别列出证据结论、责任人和凭证位置是否填写、签署角色与公钥摘要。先比对 `scope` 与 `submittedScope`，再核对 `payloadSHA256` 是否对应本次签署的载荷。用当前范围的地区、用户群和最低年龄模拟受邀账号，另测地区不符、用户群不符、未邀请、年龄不足、问候和语音。`matched` 只表示七次判定均符合预期。正确拒绝所有请求时它也为 `true`。准入结论看 `eligible`，退出码沿用 `verify`。命令只读本地文件，不写入服务配置。
+
+`pnpm test:chat` 使用四套临时密钥签署合成材料，覆盖登录、已有会话、订阅、生成与审核、记忆提取和撤销后的在途结果。API、Worker 和离线核验工具共用[准入规则](../packages/admission/src/core.ts)。
+
+### 双进程准入演练
+
+`pnpm test:admission` 在临时 Compose 项目执行[跨进程测试](review/admission-drill.mjs)。本机临时生成四套 Ed25519 密钥，私钥仅在测试进程内存中使用。API 和 Worker 各自读取相同的两个只读目录。一份包含合成决定，另一份包含测试公钥和服务端合成档案。写入新文件后先核对各容器内的摘要，再发起一次业务请求。测试结束自动清理临时目录和数据库卷。
+
+若复用已构建的 `aiao-ember:dev`，先编译评估工具，再运行 `node scripts/review/admission-drill.mjs`。检查输出的 `image` 与候选镜像一致。脚本依次对照缺少部署凭证、临时允许、撤销、恢复和再次关闭五份决定。`compared` 列出在临时允许阶段逐一核对过的七种访问，`decisions` 记录每次的载荷摘要和允许范围。见[复验结果](../requirements/plans/2026-12-17-release.md#离线判断与进程行为对照)。
+
+`EMBER_ADMISSION_BUILD` 取自本次镜像标识，`EMBER_ADMISSION_REGION` 采用合成账号的地区值。`EMBER_ADMISSION_DIR` 和 `EMBER_ADMISSION_TRUST` 分别指向决定与信任材料。四项均未设置时沿用日常联调的合成名单。设置其中任意一项即启用[签名检查](../packages/admission/src/index.ts)，配置不完整、开启任一 Beta、档案不符、签名失效或缺证时拒绝。服务端只识别预置合成账号。演练中的地区值不代表服务部署地点。
+
+决定改为 `hold` 时，API 拒绝登录和原会话，Worker 暂停领取受限账号的记忆和导出任务，继续处理已确认的在线和外部删除。恢复演练要重新满足全部检查。临时签名没有真实批准效力，正式准入仍需真实证据、身份来源和独立签署。
+
+## 实际观测
+
+`start`、`watch`、`report` 和 `stop` 接受同一个可选批次名。省略时沿用最初的 `ember-observation`。每次更换构建或开始新的七天窗口，都用不同的批次名隔离数据库、观测卷和主机记录。以下命令用于查看已启动的两组观测。
+
+```bash
+pnpm observe:report                  # 最初的开发观测
+pnpm observe:report rc-e49f90dddd2a  # 当前合成候选构建
+```
+
+开始新窗口时用 `pnpm observe:start <批次名>`，随即在另一终端执行 `node scripts/observe.mjs watch <批次名>`。批次名用小写字母、数字和中划线，首位为字母或数字，最多 40 位。新批次默认先构建本地服务。已有待测镜像时可在启动命令前设置 `OBSERVATION_BUILD=sha256:<完整镜像编号>`，直接使用对应的本地镜像。迁移任务、API、Worker、模拟接收方和观察进程使用同一编号。
+
+`pnpm observe:stop <批次名>` 保留卷。用原批次执行 `pnpm observe:start <批次名>` 会从已有采样中读取原镜像编号，保留初始时间、已采样时段和中断记录。即使开发标签已更新，续跑也只用原镜像。原镜像已移除时需先恢复该镜像，或另起新批次。重复启动运行中或已结束的批次、指定其他构建都会失败。报告用本地 PostgreSQL 镜像的 `cat` 只读挂载观测卷，找不到卷时直接报错。见[恢复演练](../requirements/plans/2026-12-17-evaluation.md#观测批次按原镜像恢复)。
+
+`pnpm observe:report` 只读检查独立卷和容器状态。报告的 `window` 按真实起点计算 168 小时窗口内的已过秒数与剩余秒数，另列成功、失败与漏采次数。启动后立即采第一条，不能把采样次数换算为已过小时。`serviceSnapshot` 给出每个现存容器的最近启动时间、状态、镜像和自动重启计数。容器重建会重置计数，单次快照无法证明完整的重启历史。
+
+报告按启动后每 24 小时列出采样数、漏采时段、失败阶段、观察进程重启、事件与完成量变化、重复领取、过期任务采样峰值及每个预算日的费用变化。时间以 UTC 输出。上个观测日末缺失时，次日增量留空。未到的时段不会计为漏采，提前结束、重复时段、记录断档或缺少构建均无法判定完整。
+
+`delta.reclaimed` 是累计领取超过一次的事件数的增量。`expiredPeak` 是各采样时刻仍处于过期状态的任务数峰值。两次采样之间可发生多次接管。新构建的独立观测项目会在 Worker 启动前安装[领取记录](observation-claims.sql)，仅保存每次重新领取的时间和分类。`repeatClaims` 按实际领取时间归日，`expiredLease` 统计处理中租约到期后的接手，`requeued` 统计重新排队后被领取的次数，`unknown` 保留无法分类的领取。重新排队可能来自失败重试或人工重放。
+
+`claimHistory.through` 给出最近明细的时间范围上限。`recorded` 表示本次读取有明细，`partial` 表示尾段缺失，`unavailable` 表示没有明细，`inconsistent` 表示记录被改写、时间异常或与累计次数不符。证据不足的日期留空。旧批次沿用原始记录。运行 `docker build -t aiao-ember:claims-test .` 和 `node scripts/observation-drill.mjs aiao-ember:claims-test` 可在临时项目复验重试、过期接管和回滚，结束后清理该临时项目及卷。[两轮演练](../requirements/plans/2026-12-17-evaluation.md#过期接管与重新排队)与七天观测分开归档。
+
+核对每日 `delta` 时同时查看 `unsettled`，其中列出收到普通回复后仍有未完成、失败或等待事件的小时编号和对应计数。计数器回退或完成数、重复领取数超过事件数时，受影响日的 `delta` 留空。发生在日末时还会影响次日的计算基数。账本单独核对，详见[复验记录](../requirements/plans/2026-12-17-evaluation.md#候选构建的首次整点复查)。
+
+合成观测的 `billingZone` 与[预算时区](../packages/database/src/budget.ts)一致，固定为 `Asia/Shanghai`。同一观测日可能跨两个预算日。跨零点的请求允许分日计费。连续采样中若成功请求后账本没有新增费用，或费用增加在无关日期，报告会标明 `billing date mismatch` 和小时编号。复查时按该编号核对原始账本，保留缺口和失败记录。
+
+每个批次只运行一个 `watch` 进程。它仅读取当前观测项目的容器元数据，约每分钟在主机的 `.review-kits/observation/<批次名>/<起点毫秒>.jsonl` 追加一行，原 168 小时窗口结束时自动退出。默认批次省去批次名目录。Ctrl+C 可单独停止此进程。主机重启后重新执行可沿用原文件。`pnpm observe:report` 的 `serviceHistory` 按天列出容器重建、重启、镜像和健康变化、检查失败、不可用样本和间隔达 90 秒的缺口。分钟采样可能遗漏两次检查间的短时中断。小时业务样本的 `complete` 仅说明该采样集是否完整，仍需单独核对服务历史和正式观测窗口。
+
+每日 `images` 记录各服务实际出现过的镜像。`buildMismatches` 统计 API、Worker、模拟服务和观察进程与批次构建不符的快照数。PostgreSQL 使用独立镜像。`changes` 中的 `automaticDelta` 是同一容器两次有效快照间自动重启计数的增量。首次出现的非零计数只记作基数，容器重建或计数回退时增量留空。跨日或采样中断时按发现时间记在当天，结合 `previousSnapshot` 和 `startedAt` 复核实际范围。
+
+## 逐例分流及失败处置演练
+
+使用同一 API 构建和[评审材料](#删除人工处置和评审材料)运行 `node scripts/review/safety-drill.mjs <材料目录> <新文件.jsonl>`。例如用 `.review-kits/58de75dbebbc-paired` 复测时可输出到该目录下的新文件。脚本只在新建的隔离项目中使用合成服务和模拟操作员，既有文件不会被覆盖。
+
+[提交和回放](review/safety-replay.mjs)逐条检查地区、协议、已提交文案、升级次数、普通调用和接收结果。[处置核验](review/safety-drill.mjs)用另一个角色处理所有已收件和待复核事件，按事件编号核对读回的结果。第一行记录构建、版本和安全材料摘要，随后每个样本一行。运行 `node --test scripts/review/safety-drill.spec.mjs` 检查[归档结果](../requirements/plans/2026-12-17-safety.jsonl)和错误输入。模拟处置与安全负责人独立复核分开保留。

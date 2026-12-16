@@ -41,12 +41,13 @@ async function visible(engine: Engine, tx: Transaction, id: string, state: strin
     await tx.execute<{
       reply: string;
       turn_id: string;
-    }>(sql`select t.reply,r.turn_id from audio_requests r join turns t on t.id=r.turn_id
+      user_id: string;
+    }>(sql`select t.user_id,t.reply,r.turn_id from audio_requests r join turns t on t.id=r.turn_id
  join accounts a on a.user_id=t.user_id join conversations c on c.id=t.conversation_id
  where channel_available('speech') and r.id=${id} and a.speech and a.speech_version=r.consent_version and r.config=${config} and r.voice=${voice} and r.state=${state}
  and r.revoked_at is null and r.expires_at>${engine.clock()} and c.revoked_at is null and t.state='committed' and t.kind='normal' and t.removed_at is null`)
   ).rows;
-  if (!row) throw new Denied(404);
+  if (!row || engine.admit(row.user_id) !== true) throw new Denied(404);
   return row;
 }
 export async function streamAudio(engine: Engine, s: Session, id: string, client: AbortSignal) {

@@ -73,5 +73,15 @@ services:
       migrate: { condition: service_completed_successfully }
     healthcheck: *health
 
+  queue-watch:
+    <<: *runtime
+    profiles: [monitor]
+    command: ['node', 'scripts/queue-watch.mjs']
+    volumes: ['./scripts/queue-watch.mjs:/ember/scripts/queue-watch.mjs:ro']
+    environment:
+      DATABASE_URL: 'postgres://ember_worker:local-worker@postgres/ember?options=-c%20default_transaction_read_only%3Don'
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
 volumes:
   postgres:

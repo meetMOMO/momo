@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@aiao/ember-admission": "workspace:*",
     "@aiao/ember-database": "workspace:*",
     "@aiao/ember-probe": "workspace:*",
     "@hono/node-server": "2.1.12"

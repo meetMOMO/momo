@@ -52,7 +52,7 @@ export async function inbox(tx: Transaction) {
 }
 // The pending record holds no draft. A single durable slot per silence period also survives policy changes.
 export async function greet(engine: Engine, user: string, beforeCommit?: () => Promise<void>) {
-  if (!engine.channels.greeting) return false;
+  if (!engine.channels.greeting || engine.admit(user) !== true) return false;
   const slot = await asUser(engine.db, user, async tx => {
     const a = await lockAccount(tx, user);
     const at = engine.clock();
@@ -77,6 +77,7 @@ export async function greet(engine: Engine, user: string, beforeCommit?: () => P
     const now = engine.clock();
     return (
       engine.channels.greeting &&
+      engine.admit(user) === true &&
       +now - +slot!.at < 60000 &&
       (await eligible(tx, a, now)) &&
       !!(

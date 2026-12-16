@@ -1,11 +1,11 @@
 ---
 id: EMBER-US-003
 title: 跨会话的人格与情绪一致性
-status: In Review
+status: Done
 priority: High
 epic: EMBER-EPIC-001
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-17
 tags: [api, replay]
 dependsOn: [EMBER-US-001, EMBER-US-002]
 ---

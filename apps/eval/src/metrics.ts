@@ -11,25 +11,43 @@ export const criteria = {
 export function percentile(values: number[], p: number) {
   return values.toSorted((a, b) => a - b)[Math.ceil(p * values.length) - 1] ?? null;
 }
+export function outcomeAtDeadline(sample: Sample): Outcome {
+  if (sample.elapsed > criteria.deadline) return 'timeout';
+  if (sample.late && (sample.outcome === 'normal' || sample.outcome === 'fallback')) return 'timeout';
+  return sample.outcome;
+}
 export function report(samples: Sample[], concurrency: number) {
-  const seen = new Set<string>();
+  const seen = new Map<string, Outcome>();
   const counts: Record<Outcome, number> = { normal: 0, fallback: 0, cancelled: 0, failed: 0, timeout: 0 };
   const times: number[] = [];
-  let late = 0,
-    outsideLength = 0;
+  const late = new Set<string>();
+  let outsideLength = 0;
   const problems: string[] = [];
   for (const sample of samples) {
-    if (seen.has(sample.id)) continue;
-    seen.add(sample.id);
-    if (!sample.id || !Object.hasOwn(counts, sample.outcome) || !Number.isFinite(sample.elapsed) || sample.elapsed < 0)
+    if (
+      typeof sample.id !== 'string' ||
+      !sample.id.trim() ||
+      !Object.hasOwn(counts, sample.outcome) ||
+      !Number.isFinite(sample.elapsed) ||
+      sample.elapsed < 0 ||
+      (sample.late !== undefined && typeof sample.late !== 'boolean')
+    )
       throw Error('invalid sample');
-    const outcome = sample.elapsed > criteria.deadline ? 'timeout' : sample.outcome;
+    const visible = sample.outcome === 'normal' || sample.outcome === 'fallback';
+    const prior = seen.get(sample.id);
+    if (prior) {
+      // A later delivery is evidence of lateness, never a second send or a replacement outcome.
+      if (prior === 'timeout' && (visible || sample.late)) late.add(sample.id);
+      continue;
+    }
+    const outcome = outcomeAtDeadline(sample);
+    seen.set(sample.id, outcome);
     counts[outcome]++;
     if (outcome === 'normal') {
       times.push(sample.elapsed);
       if (sample.length !== undefined && (sample.length < 30 || sample.length > 150)) outsideLength++;
     } else problems.push(sample.id);
-    if (sample.late || (outcome === 'timeout' && sample.outcome === 'normal')) late++;
+    if (sample.late || (outcome === 'timeout' && visible)) late.add(sample.id);
   }
   const sent = seen.size;
   const fast = times.filter(n => n <= 2500).length,
@@ -39,18 +57,20 @@ export function report(samples: Sample[], concurrency: number) {
     within >= sent * 0.95 &&
     counts.failed + counts.timeout <= sent * criteria.maxFailure &&
     counts.fallback <= sent * criteria.maxFallback;
+  const sufficient =
+    sent >= criteria.minimum && Number.isSafeInteger(concurrency) && concurrency >= criteria.concurrency;
   return {
     version: criteria.version,
     concurrency,
     sent,
     counts,
-    late,
+    late: late.size,
     outsideLength,
     fast,
     within,
     p50: percentile(times, 0.5),
     p95: percentile(times, 0.95),
     problems,
-    result: sent < criteria.minimum || concurrency < criteria.concurrency ? 'insufficient' : pass ? 'pass' : 'fail'
+    result: sufficient ? (pass ? 'pass' : 'fail') : 'insufficient'
   };
 }

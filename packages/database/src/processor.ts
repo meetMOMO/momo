@@ -8,6 +8,7 @@ type Clause = { fact_key: string; value: string };
 export interface MemoryReceiver {
   extract: (clauses: Clause[], attempt: string, signal: AbortSignal) => Promise<unknown>;
   beforeDispatch?: () => Promise<void>;
+  admit?: (user: string) => boolean;
 }
 export const localExtractor: MemoryReceiver = {
   async extract(clauses, attempt, signal) {
@@ -23,6 +24,8 @@ export const localExtractor: MemoryReceiver = {
   }
 };
 async function extraction(db: Database, job: Job, at: Date, receiver: MemoryReceiver) {
+  const admitted = () => receiver.admit === undefined || receiver.admit(job.user_id) === true;
+  if (!admitted()) return false;
   const clauses = await guardedJob(
     db,
     job,
@@ -36,6 +39,7 @@ async function extraction(db: Database, job: Job, at: Date, receiver: MemoryRece
   if (!clauses) return false;
   if (clauses.length) {
     await receiver.beforeDispatch?.();
+    if (!admitted()) return false;
     const attempt = await guardedJob(db, job, tx =>
       reserve(tx, job.user_id, `${job.reference}/memory`, 'memory', 'extract-1', 1, syntheticBudget, at)
     );
@@ -45,12 +49,17 @@ async function extraction(db: Database, job: Job, at: Date, receiver: MemoryRece
     let result: unknown;
     try {
       // Recheck after durable reservation. Start I/O while locked, await the response after commit.
-      const dispatch = await guardedJob(db, job, async () => ({
-        reply: receiver.extract(clauses, attempt.id, signal).then(
-          data => ({ data }),
-          () => null
-        )
-      }));
+      const dispatch = await guardedJob(
+        db,
+        job,
+        async () =>
+          admitted() && {
+            reply: receiver.extract(clauses, attempt.id, signal).then(
+              data => ({ data }),
+              () => null
+            )
+          }
+      );
       if (!dispatch) {
         await finishAttempt(db, attempt, 'cancelled');
         return false;
@@ -71,7 +80,10 @@ async function extraction(db: Database, job: Job, at: Date, receiver: MemoryRece
     )
       throw new Error('invalid candidate');
   }
-  return finishJob(db, job, tx => confirmFacts(tx, job, at));
+  return finishJob(db, job, tx => {
+    if (!admitted()) throw new Error('extraction no longer admitted');
+    return confirmFacts(tx, job, at);
+  });
 }
 export async function processJob(
   db: Database,
@@ -91,7 +103,10 @@ export async function processJob(
   }
   return finishJob(db, job, async tx => {
     if (job.operation === 'online') await verifyCleanup(tx, job);
-    else if (job.operation === 'export') await buildExport(tx, job.reference, at);
-    else throw new Error('unsupported operation');
+    else if (job.operation === 'export') {
+      if (receiver.admit && !receiver.admit(job.user_id)) throw new Error('export no longer admitted');
+      await buildExport(tx, job.reference, at);
+      if (receiver.admit && !receiver.admit(job.user_id)) throw new Error('export no longer admitted');
+    } else throw new Error('unsupported operation');
   });
 }

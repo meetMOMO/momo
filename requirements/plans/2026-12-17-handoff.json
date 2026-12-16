@@ -1,0 +1,242 @@
+{
+  "date": "2026-12-17",
+  "zone": "Asia/Shanghai",
+  "environment": "isolated-compose",
+  "webChatSHA256": "791be9ed997f4dc939981a4d5ccd525c7a7f7705249462deeac58ffcada8ee12",
+  "capacity": {
+    "old": "sha256:3778c282e6905771d256a8ef8ec6d556273908f67dffcce52fe23bf1bb935af0",
+    "candidate": "sha256:e49f90dddd2a3edc6baba31dc73fb2ef5a3b52807f77479e34a335b8dc89bc58",
+    "peak": {
+      "failed": 0,
+      "oldest": 3.605923,
+      "online": 0,
+      "unknown": 0,
+      "waiting": 14,
+      "external": 0,
+      "corrections": 0,
+      "escalations": 0
+    },
+    "drainMs": 1521,
+    "alerts": [
+      {
+        "active": "backlog",
+        "waiting": 14,
+        "oldest": 4.14328
+      },
+      {
+        "active": "",
+        "waiting": 0,
+        "oldest": 0
+      }
+    ],
+    "connectionSample": 10,
+    "resources": ["0.15% 149.8MiB / 27.36GiB", "0.82% 277MiB / 27.36GiB", "0.91% 257.1MiB / 27.36GiB"],
+    "recoveryMs": 2651,
+    "independentAlerts": [
+      {
+        "active": "",
+        "waiting": 0,
+        "oldest": 0
+      },
+      {
+        "active": "backlog",
+        "waiting": 14,
+        "oldest": 3.469831
+      },
+      {
+        "active": "",
+        "waiting": 0,
+        "oldest": 0
+      },
+      {
+        "active": "unavailable"
+      },
+      {
+        "active": "",
+        "waiting": 0,
+        "oldest": 0
+      }
+    ],
+    "incident": "361c1bd9-1f65-4b1e-8c0d-9d49f5637813",
+    "stopped": "2026-12-16 19:30:25.32023+00",
+    "rollback": "sha256:3778c282e6905771d256a8ef8ec6d556273908f67dffcce52fe23bf1bb935af0",
+    "final": []
+  },
+  "handoff": {
+    "build": "sha256:e49f90dddd2a3edc6baba31dc73fb2ef5a3b52807f77479e34a335b8dc89bc58",
+    "mode": "handoff",
+    "workerCount": 1,
+    "handoff": {
+      "outgoingPeaks": [
+        {
+          "service": "api",
+          "samples": 4,
+          "cpu": 23.5,
+          "MiB": 152.4
+        },
+        {
+          "service": "worker",
+          "samples": 4,
+          "cpu": 11.38,
+          "MiB": 278.7
+        }
+      ],
+      "sentAtDrain": [30, 30],
+      "subscriptionsAtDrain": [5, 5],
+      "stopMs": 544,
+      "backlog": {
+        "failed": 0,
+        "oldest": 3.699329,
+        "online": 0,
+        "unknown": 0,
+        "waiting": 50,
+        "external": 0,
+        "corrections": 0,
+        "escalations": 0
+      },
+      "drainMs": 703,
+      "independentAlerts": [
+        {
+          "active": "",
+          "waiting": 0,
+          "oldest": 0
+        },
+        {
+          "active": "backlog",
+          "waiting": 50,
+          "oldest": 3.152598
+        },
+        {
+          "active": "",
+          "waiting": 16,
+          "oldest": 2.098568
+        }
+      ],
+      "alerts": [
+        {
+          "active": "backlog",
+          "waiting": 50,
+          "oldest": 3.738132
+        },
+        {
+          "active": "",
+          "waiting": 0,
+          "oldest": 0
+        }
+      ],
+      "sent": [180, 30],
+      "subscriptionsRecovered": 5,
+      "subscriptionsRecoveredMs": 1595,
+      "firstRoundVisibleMs": 1610,
+      "phases": [
+        {
+          "name": "two",
+          "sent": 50,
+          "normal": 50,
+          "p95": 536,
+          "max": 597
+        },
+        {
+          "name": "handoff",
+          "sent": 50,
+          "normal": 50,
+          "p95": 1591,
+          "max": 1594
+        },
+        {
+          "name": "paused",
+          "sent": 50,
+          "normal": 50,
+          "p95": 319,
+          "max": 343
+        },
+        {
+          "name": "recovered",
+          "sent": 50,
+          "normal": 50,
+          "p95": 543,
+          "max": 548
+        }
+      ]
+    },
+    "jobs": {
+      "events": 210,
+      "once": 210,
+      "confirmed": 210,
+      "replies": 210,
+      "waitingPeak": 50,
+      "oldestSeconds": 3.738132,
+      "finalCheckMs": 166
+    },
+    "version": "local-text-1",
+    "concurrency": 10,
+    "sent": 200,
+    "counts": {
+      "normal": 200,
+      "fallback": 0,
+      "cancelled": 0,
+      "failed": 0,
+      "timeout": 0
+    },
+    "late": 0,
+    "outsideLength": 0,
+    "fast": 200,
+    "within": 200,
+    "p50": 395,
+    "p95": 555,
+    "problems": [],
+    "result": "pass",
+    "costs": "success|630|630",
+    "legs": {
+      "submit": 42,
+      "processing": 156,
+      "delivery": 402
+    },
+    "peaks": [
+      {
+        "service": "api",
+        "cpu": 34.62,
+        "MiB": 152.6
+      },
+      {
+        "service": "postgres",
+        "cpu": 47.96,
+        "MiB": 65.5
+      },
+      {
+        "service": "mock",
+        "cpu": 15.89,
+        "MiB": 45.79
+      },
+      {
+        "service": "worker-1",
+        "cpu": 24.36,
+        "MiB": 280.8
+      }
+    ],
+    "connections": 11,
+    "observations": 11,
+    "linksMs": {
+      "client": {
+        "n": 30,
+        "p50": 1,
+        "p95": 1.4
+      },
+      "postgres": {
+        "n": 30,
+        "p50": 0.22,
+        "p95": 0.379
+      },
+      "generation": {
+        "n": 30,
+        "p50": 0.614,
+        "p95": 1.223
+      },
+      "review": {
+        "n": 30,
+        "p50": 0.55,
+        "p95": 1.132
+      }
+    }
+  }
+}

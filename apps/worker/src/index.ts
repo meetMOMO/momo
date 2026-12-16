@@ -1,4 +1,5 @@
 import { receive } from './queue.js';
+import { signedRehearsal } from '@aiao/ember-admission';
 import { setTimeout as delay } from 'node:timers/promises';
 import { serve } from '@hono/node-server';
 import { checkDatabase, connect, consume, monitor } from '@aiao/ember-database';
@@ -20,6 +21,7 @@ export async function poll(ready: () => Promise<void>, next: () => Promise<boole
 }
 
 if (import.meta.main) {
+  const admitted = signedRehearsal(process.env);
   const db = connect();
   const ready = () => checkDatabase(db, 'worker');
   const inspectQueue = monitor(db);
@@ -35,7 +37,7 @@ if (import.meta.main) {
     async () => {
       await inspectQueue();
       const probe = await consume(db);
-      return (await receive(db)) || probe;
+      return (await receive(db, admitted)) || probe;
     },
     controller.signal
   );

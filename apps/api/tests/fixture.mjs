@@ -31,7 +31,7 @@ export async function fixture(t, options = {}) {
       calls.push('escalate');
     }
   };
-  const engine = createEngine(db, provider);
+  const engine = createEngine(db, provider, user => users.has(user));
   engine.budget = { ...engine.budget, features: { ...engine.budget.features } };
   const app = chatRoutes(engine, config, () => {});
   async function account([user, { password }]) {

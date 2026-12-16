@@ -1,20 +1,40 @@
 # Dedicated, port-free synthetic soak. Never attach this overlay to the developer's project.
+x-observation-runtime: &observation-runtime
+  image: ${OBSERVATION_BUILD:-aiao-ember:dev}
+  pull_policy: never
+
 services:
+  migrate:
+    <<: *observation-runtime
   api:
+    <<: *observation-runtime
     ports: !reset []
     restart: unless-stopped
     environment:
       EMBER_GREETING: 'off'
       EMBER_SPEECH: 'off'
   worker:
+    <<: *observation-runtime
     ports: !reset []
     restart: unless-stopped
+    depends_on:
+      claim-log: { condition: service_completed_successfully }
+  claim-log:
+    image: postgres:18-alpine
+    entrypoint: ['psql', '-X', '-v', 'ON_ERROR_STOP=1']
+    command: ['-h', 'postgres', '-U', 'ember_migrate', '-d', 'ember', '-f', '/claims.sql']
+    environment:
+      PGPASSWORD: local-migrate
+    volumes: ['./scripts/observation-claims.sql:/claims.sql:ro']
+    depends_on:
+      migrate: { condition: service_completed_successfully }
   postgres:
     restart: unless-stopped
   mock:
+    <<: *observation-runtime
     restart: unless-stopped
   observer:
-    image: aiao-ember:dev
+    <<: *observation-runtime
     command: ['node', 'apps/api/tests/observe.mjs']
     restart: on-failure
     environment:

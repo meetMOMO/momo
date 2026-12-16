@@ -41,3 +41,58 @@ test('001.7 · concurrent windows retry a committed request without duplicating 
   await page.getByRole('button', { name: '移除本会话' }).click();
   for (const tab of [page, second]) await expect(tab.getByText(sample, { exact: true })).toHaveCount(0);
 });
+
+test('001,204 · replace a silent notification stream without repeating a send or losing the cursor', async ({
+  page
+}) => {
+  await page.addInitScript(() => {
+    const Native = globalThis.EventSource;
+    globalThis.testStreams = [];
+    globalThis.EventSource = class extends Native {
+      constructor(...args) {
+        super(...args);
+        globalThis.testStreams.push(this);
+        let received = 0;
+        // Keep the first HTTP connection open but suppress subsequent revision notifications.
+        if (globalThis.testStreams.length === 1)
+          this.addEventListener('change', event => {
+            if (received++ > 0) event.stopImmediatePropagation();
+          });
+      }
+    };
+  });
+  let sends = 0;
+  page.on('request', request => {
+    if (request.method() === 'POST' && request.url().endsWith('/turns')) sends++;
+  });
+  const headers = { 'X-Ember': 'chat' };
+  const login = await page.request.post('/api/chat/login', {
+    headers,
+    data: { user: 'synthetic-a', password: 'local-a' }
+  });
+  expect(login.status()).toBe(200);
+  const { id } = await (await page.request.post('/api/chat/conversations', { headers })).json();
+  await page.goto(`/chat/${id}`);
+  const states = () =>
+    page.evaluate(
+      id =>
+        globalThis.testStreams.filter(stream => stream.url.endsWith(`/${id}/events`)).map(stream => stream.readyState),
+      id
+    );
+  await expect.poll(states).toEqual([1]);
+  const message = page.getByLabel('消息', { exact: true });
+  await message.fill('今天心情不错');
+  await message.press('Enter');
+  const replies = page.locator('[data-reply-id]');
+  await expect(replies).toHaveCount(1);
+  const first = await replies.first().getAttribute('data-reply-id');
+  await expect.poll(states, { timeout: 6000 }).toEqual([2, 1]);
+  await message.fill('周末想去公园散步');
+  await message.press('Enter');
+  await expect(replies).toHaveCount(2);
+  await expect(replies.first()).toHaveAttribute('data-reply-id', first);
+  expect(sends).toBe(2);
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: '移除本会话' }).click();
+  await expect.poll(states).toEqual([2, 2]);
+});

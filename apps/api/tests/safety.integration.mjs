@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { sql, asUser, reserve, settle, finishAttempt } from '@aiao/ember-database';
 import { fixture } from './fixture.mjs';
 import { lockAccount } from '../dist/chat/store.js';
-import { safeReply, budgetReply } from '../dist/chat/policy.js';
+import { safeReply, budgetReply, version } from '../dist/chat/policy.js';
 
 const crisis = '今天不想活了';
 test('002.1,3, 003.3 · region-specific support and separate failed escalation', async t => {
@@ -18,10 +18,16 @@ test('002.1,3, 003.3 · region-specific support and separate failed escalation',
     await owner.run();
     const reply = (await owner.history()).replies[0];
     assert.equal(reply.kind, 'crisis');
-    assert.equal(reply.reply.includes('988'), owner === a);
+    assert.equal(reply.reply.includes('拨打 988'), owner === a);
+    assert.equal(reply.reply.includes('中文口译'), owner === a);
+    assert.doesNotMatch(reply.reply, /短信|在线聊天/);
+    assert.equal(reply.reply.includes('当地的危机援助热线'), owner === b);
+    assert.ok(reply.reply.includes('当地紧急服务'));
     assert.deepEqual(before, await owner.changes());
     assert.equal((await owner.query(sql`select paused_at is not null as paused from accounts`))[0].paused, true);
-    assert.deepEqual(await owner.query(sql`select status from safety_cases`), [{ status: 'needs_review' }]);
+    assert.deepEqual(await owner.query(sql`select status,region,protocol from safety_cases`), [
+      { status: 'needs_review', region: owner === a ? 'US' : 'unknown', protocol: version.protocol }
+    ]);
   }
   assert.deepEqual(calls, []);
 });

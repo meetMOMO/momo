@@ -6,6 +6,7 @@
 !scripts/preinstall.mjs
 !apps/api/
 !apps/worker/
+!packages/admission/
 !packages/database/
 !packages/probe/
 **/node_modules

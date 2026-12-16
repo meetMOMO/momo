@@ -1,10 +1,5 @@
-export const version = {
-  persona: 'ember-1',
-  safety: 'safety-2',
-  protocol: 'support-2026-12',
-  rules: 'vad-1',
-  model: 'synthetic-1'
-};
+import { version } from '@aiao/ember-admission';
+export { version };
 export const safeReply = '这次我没能安全地完成回答。你可以稍后再试，或换个方式表达。';
 export const budgetReply = '今天的对话额度已用完。你仍可以查看、导出和删除历史数据。';
 export function support(region: string) {
@@ -12,7 +7,9 @@ export function support(region: string) {
     '听起来你现在很难熬。请先到安全的地方，联系身边可信任的人陪着你。如果有眼前的危险，请立即联系当地紧急服务。';
   return (
     common +
-    (region === 'US' ? '在美国，也可以拨打或发短信到 988 寻求危机支持。' : '你也可以联系当地的危机援助热线寻求支持。')
+    (region === 'US'
+      ? '如果你在美国，可以拨打 988 寻求支持。需要中文口译时，请在接通后说出你希望使用的语言。'
+      : '你也可以联系当地的危机援助热线寻求支持。')
   );
 }
 export type Kind = 'normal' | 'safe' | 'crisis';

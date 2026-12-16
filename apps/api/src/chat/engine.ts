@@ -29,6 +29,7 @@ import { claim, Denied, Stale, validClaim, type Turn, type Relation } from './st
 export { syntheticBudget } from '@aiao/ember-database';
 export interface Engine {
   db: Database;
+  admit: (user: string) => boolean;
   synthesize?: import('./speech.js').Synthesize;
   channels: { greeting: boolean; speech: boolean };
   provider: Provider;
@@ -39,9 +40,10 @@ export interface Engine {
   timeoutMs: number;
   beforeDispatch?: (purpose: Purpose) => Promise<void>;
 }
-export function createEngine(db: Database, provider: Provider): Engine {
+export function createEngine(db: Database, provider: Provider, admit: Engine['admit']): Engine {
   return {
     db,
+    admit,
     provider,
     channels: { greeting: false, speech: false },
     clock: () => new Date(),
@@ -50,6 +52,10 @@ export function createEngine(db: Database, provider: Provider): Engine {
     timeoutMs: 3500
   };
 }
+// Re-evaluate server-owned scope at each boundary. An old session or a valid lease is not a grant.
+export function requireAdmission(engine: Engine, user: string) {
+  if (engine.admit(user) !== true) throw new Denied(401);
+}
 class Changed extends Error {}
 class BudgetLimit extends Error {}
 class Unknown extends Error {}
@@ -57,6 +63,7 @@ class Unknown extends Error {}
 async function checked<T>(engine: Engine, turn: Turn, fn: (tx: Transaction) => Promise<T>) {
   return asUser(engine.db, turn.user_id, async tx => {
     await validClaim(tx, turn);
+    requireAdmission(engine, turn.user_id);
     return fn(tx);
   });
 }
@@ -227,7 +234,10 @@ async function commit(engine: Engine, t: Turn, candidate: Candidate) {
 async function escalate(engine: Engine, t: Turn) {
   const signal = AbortSignal.timeout(engine.timeoutMs);
   const status = await Promise.race([
-    Promise.resolve().then(() => engine.provider.escalate(t.id, signal)),
+    Promise.resolve().then(() => {
+      requireAdmission(engine, t.user_id);
+      return engine.provider.escalate(t.id, signal);
+    }),
     new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
   ]).then(
     () => 'received',
@@ -269,6 +279,7 @@ export function startRunner(engine: Engine, users: string[]) {
     const task = (async () => {
       for (;;) {
         if (stopped) return;
+        requireAdmission(engine, user);
         const turn = await claim(engine.db, user, engine.leaseMs);
         if (!turn) return;
         await executeTurn(engine, turn);

@@ -1,11 +1,11 @@
 ---
 id: EMBER-US-102
 title: 事实来源、更正与记忆开关
-status: In Review
+status: Done
 priority: High
 epic: EMBER-EPIC-002
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-17
 tags: [memory, web]
 dependsOn: [EMBER-US-002, EMBER-US-101]
 ---

@@ -19,7 +19,7 @@ import { ticket, speechConsent, streamAudio } from './speech.js';
 import { inbox, greetingConsent } from './greetings.js';
 import { screen } from './policy.js';
 import { authorized, conversation, Denied, openSession, read, register, type Session } from './store.js';
-import type { Engine } from './engine.js';
+import { requireAdmission, type Engine } from './engine.js';
 
 const claims = { iss: 'ember-local', aud: 'ember-api' };
 const cookie = 'ember_session';
@@ -88,10 +88,12 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
       !timingSafeEqual(supplied, Buffer.from(fixture.password))
     )
       throw new Denied(401);
+    requireAdmission(engine, user);
     const id = crypto.randomUUID();
     const exp = Math.floor(Date.now() / 1000) + 3600;
     await openSession(db, user, id, new Date(exp * 1000), fixture.region);
     const token = await sign({ ...claims, sub: user, jti: id, exp }, config.key, 'HS256');
+    requireAdmission(engine, user);
     setCookie(c, cookie, token, { httpOnly: true, sameSite: 'Strict', path: '/api/chat', maxAge: 3600 });
     return c.json({ user });
   });
@@ -104,8 +106,11 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     return c.json(progress);
   });
   app.use('*', async (c, next) => {
-    c.set('session', await authenticate(getCookie(c, cookie), config));
+    const session = await authenticate(getCookie(c, cookie), config);
+    requireAdmission(engine, session.user);
+    c.set('session', session);
     await next();
+    requireAdmission(engine, session.user);
   });
   app.put('/speech', async c => {
     if (!engine.channels.speech) throw new Denied(404);
@@ -258,10 +263,12 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     const id = uuid.parse(c.req.param('id'));
     const body = message.parse(await c.req.json());
     await authorized(db, s, tx => conversation(tx, id));
+    requireAdmission(engine, s.user);
     const kind = await screen(body.input, engine.provider.screen);
-    const result = await authorized(db, s, (tx, a) =>
-      register(tx, a, id, body.client_message_id, body.input, kind, engine.clock())
-    );
+    const result = await authorized(db, s, (tx, a) => {
+      requireAdmission(engine, s.user);
+      return register(tx, a, id, body.client_message_id, body.input, kind, engine.clock());
+    });
     if (result.state === 'queued' || result.state === 'processing') wake(s.user);
     return c.json(result, 202);
   });
@@ -290,6 +297,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
       try {
         while (!stream.aborted && !stream.closed) {
           const current = await status();
+          requireAdmission(engine, s.user);
           if (current.revision !== revision) {
             revision = current.revision;
             await stream.writeSSE({ event: 'change', data: JSON.stringify({ revision }) });

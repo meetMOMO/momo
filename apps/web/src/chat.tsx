@@ -81,14 +81,59 @@ function Transcript({ id, refresh, audio }: { id: string; refresh: () => void; a
   useEffect(() => {
     const abort = new AbortController();
     controller.current = abort;
-    const events = new EventSource(`/api/chat${path}/events`);
+    let events: EventSource;
+    let notificationCheck: { revision: number; timer: number } | undefined;
+    let notified = -1;
     let version: number | undefined;
     let cursor = 0,
       reading = false,
       queued = false;
     const replies = new Map<string, Reply>();
+    function subscribe() {
+      const stream = new EventSource(`/api/chat${path}/events`);
+      events = stream;
+      notified = -1;
+      stream.addEventListener('change', event => {
+        if (stream !== events || abort.signal.aborted) return;
+        try {
+          const revision = JSON.parse((event as MessageEvent<string>).data).revision;
+          if (Number.isSafeInteger(revision)) {
+            notified = revision;
+            if (notificationCheck && notified >= notificationCheck.revision) {
+              clearTimeout(notificationCheck.timer);
+              notificationCheck = undefined;
+            }
+          }
+        } catch {
+          // A damaged notification cannot replace the authenticated history read.
+        }
+        void read();
+      });
+      stream.addEventListener('unavailable', () => {
+        if (stream === events) reset();
+      });
+      stream.onerror = () => {
+        if (stream !== events || abort.signal.aborted) return;
+        setOffline(true);
+        void read();
+      };
+    }
+    function checkSubscription(revision: number) {
+      // A proxy can keep a dead upstream stream open. Allow several 400 ms notification
+      // cycles to catch up with a known HTTP revision before replacing that stream.
+      const caughtUp = () => notified >= revision && events.readyState !== EventSource.CLOSED;
+      if (notificationCheck !== undefined || caughtUp()) return;
+      const timer = window.setTimeout(() => {
+        notificationCheck = undefined;
+        if (abort.signal.aborted || caughtUp()) return;
+        events.close();
+        subscribe();
+      }, 1500);
+      notificationCheck = { revision, timer };
+    }
     function reset() {
       if (abort.signal.aborted) return;
+      clearTimeout(notificationCheck?.timer);
       events.close();
       abort.abort();
       setHistory(undefined);
@@ -126,6 +171,7 @@ function Transcript({ id, refresh, audio }: { id: string; refresh: () => void; a
             continue;
           }
           setHistory({ ...page, replies: [...replies.values()] });
+          checkSubscription(page.revision);
           setOffline(false);
         } while (queued);
       } catch (e) {
@@ -137,18 +183,14 @@ function Transcript({ id, refresh, audio }: { id: string; refresh: () => void; a
       }
     }
     load.current = read;
-    events.addEventListener('change', read);
-    events.addEventListener('unavailable', reset);
-    events.onerror = () => {
-      setOffline(true);
-      void read();
-    };
+    subscribe();
     // Lost notifications must not strand a committed turn.
     const timer = setInterval(read, 4000);
     window.addEventListener('focus', read);
     void read();
     return () => {
       clearInterval(timer);
+      clearTimeout(notificationCheck?.timer);
       window.removeEventListener('focus', read);
       events.close();
       abort.abort();

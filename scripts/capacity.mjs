@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { queueSignals } from './load-samples.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -19,6 +19,10 @@ await laboratory(async ({ start, docker, compose, psql }) => {
   const api = await start('api');
   const image = id => docker(['inspect', '-f', '{{.Image}}', id]);
   const stats = { old: image(old.id), candidate: image(api.id) };
+  const watcher = compose('run', '-d', '--no-deps', 'queue-watch');
+  assert.equal(image(watcher), stats.candidate);
+  const independent = () => queueSignals(watcher).at(-1);
+  await eventually(() => independent()?.active === '');
   assert.notEqual(stats.old, stats.candidate);
   let cookie = '';
   async function call(server, path, method = 'GET', payload) {
@@ -59,6 +63,7 @@ await laboratory(async ({ start, docker, compose, psql }) => {
   await eventually(() => pending().waiting === 14);
   assert.equal(psql('select count(*) from outbox where schema_version=2'), '14');
   await eventually(() => pending().oldest >= 3);
+  await eventually(() => independent()?.active === 'backlog');
   stats.peak = pending();
   const started = Date.now();
   const w1 = await start('worker', [], 'v1', previous);
@@ -67,16 +72,10 @@ await laboratory(async ({ start, docker, compose, psql }) => {
   stats.drainMs = Date.now() - started;
   assert.equal(psql("select count(*) from outbox where state='done' and claim_no=1"), '15');
   assert.equal(psql("select count(*) from facts where state='confirmed'"), '15');
-  const signals = () => {
-    const logs = spawnSync('docker', ['logs', w1.id], { encoding: 'utf8' });
-    assert.equal(logs.status, 0);
-    return (logs.stderr + logs.stdout)
-      .split('\n')
-      .filter(line => line.startsWith('{') && line.includes('queue_health'))
-      .map(line => JSON.parse(line));
-  };
+  const signals = () => queueSignals(w1.id);
   await eventually(() => signals().some(row => row.active.includes('backlog')) && signals().at(-1).active === '');
-  stats.alerts = signals().map(row => ({ active: row.active, waiting: row.stats.waiting }));
+  stats.alerts = signals();
+  await eventually(() => independent()?.active === '');
   const liveAlerts = () => docker(['exec', w2.id, 'node', 'apps/worker/dist/operations.js', 'status']);
   assert.doesNotMatch(liveAlerts(), /backlog/);
   stats.connectionSample = Number(psql("select count(*) from pg_stat_activity where datname='ember'"));
@@ -99,6 +98,8 @@ await laboratory(async ({ start, docker, compose, psql }) => {
       assert.equal(await health(client, 'ready'), 503);
     }
     assert.equal((await call(api, path + '/turns')).status, 503);
+    await eventually(() => independent()?.active === 'unavailable');
+    assert.equal(independent().waiting, undefined);
   } finally {
     const since = Date.now();
     compose('start', '--wait', 'postgres');
@@ -106,6 +107,12 @@ await laboratory(async ({ start, docker, compose, psql }) => {
     stats.recoveryMs = Date.now() - since;
   }
   for (const client of services) assert.equal(await health(client, 'ready'), 200);
+  await eventually(() => independent()?.active === '');
+  stats.independentAlerts = queueSignals(watcher);
+  assert.deepEqual(
+    stats.independentAlerts.map(r => r.active),
+    ['', 'backlog', '', 'unavailable', '']
+  );
   await send(api);
   await eventually(() => psql("select count(*) from facts where state='confirmed'") === '16');
   // Hold the receiver while the request is in flight, interrupt and verify no result after release.

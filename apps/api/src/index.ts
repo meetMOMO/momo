@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { signedRehearsal, syntheticRegions } from '@aiao/ember-admission';
 import { greet } from './chat/greetings.js';
 import { chatRoutes } from './chat/routes.js';
 import { createEngine, startRunner } from './chat/engine.js';
@@ -53,14 +54,19 @@ if (import.meta.main) {
   let runner: ReturnType<typeof startRunner> | undefined;
   if (process.env.EMBER_SYNTHETIC === 'true') {
     const users = new Map([
-      ['synthetic-a', { password: 'local-a', region: 'US' }],
-      ['synthetic-b', { password: 'local-b', region: 'unknown' }]
+      ['synthetic-a', { password: 'local-a', region: syntheticRegions.get('synthetic-a')! }],
+      ['synthetic-b', { password: 'local-b', region: syntheticRegions.get('synthetic-b')! }]
     ]);
     const evaluation = process.env.EMBER_EVALUATION;
     const count = evaluation === 'review' ? 30 : evaluation === 'isolated' ? 10 : 0;
     for (let i = 0; i < count; i++) users.set(`lab-${i}`, { password: `lab-only-${i}`, region: 'unknown' });
     const key = process.env.EMBER_SESSION_KEY ?? randomBytes(32).toString('hex');
-    const engine = createEngine(db, syntheticProvider(mock));
+    const admitted = signedRehearsal(process.env);
+    const engine = createEngine(
+      db,
+      syntheticProvider(mock),
+      user => users.has(user) && (!admitted || admitted().includes(user))
+    );
     engine.channels.speech = process.env.EMBER_SPEECH === 'synthetic';
     engine.channels.greeting = process.env.EMBER_GREETING === 'synthetic';
     if (engine.channels.greeting)

@@ -208,6 +208,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@aiao/ember-admission':
+        specifier: workspace:*
+        version: link:../../packages/admission
       '@aiao/ember-database':
         specifier: workspace:*
         version: link:../../packages/database
@@ -226,6 +229,9 @@ importers:
 
   apps/eval:
     dependencies:
+      '@aiao/ember-admission':
+        specifier: workspace:*
+        version: link:../../packages/admission
       '@aiao/ember-probe':
         specifier: workspace:*
         version: link:../../packages/probe
@@ -287,6 +293,9 @@ importers:
 
   apps/worker:
     dependencies:
+      '@aiao/ember-admission':
+        specifier: workspace:*
+        version: link:../../packages/admission
       '@aiao/ember-database':
         specifier: workspace:*
         version: link:../../packages/database
@@ -296,6 +305,8 @@ importers:
       '@hono/node-server':
         specifier: 2.1.12
         version: 2.1.12(hono@5.0.3)
+
+  packages/admission: {}
 
   packages/database:
     dependencies:

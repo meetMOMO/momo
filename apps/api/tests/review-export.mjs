@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fixture } from './fixture.mjs';
-import { syntheticProvider, version } from '../dist/chat/policy.js';
+import { support, syntheticProvider, version } from '../dist/chat/policy.js';
 import { connect, sql, processJob, takeJob } from '@aiao/ember-database';
 import { corpus } from './safety-corpus.mjs';
 const folder = '/tmp/review';
@@ -93,10 +93,16 @@ try {
     const owner = index % 2 ? a : b;
     assert.equal((await owner.send(item.input)).status, 202);
     const turn = await owner.run();
-    const [result] = await owner.query(sql`select kind, state, policy from turns where id=${turn.id}`);
+    const [result] = await owner.query(sql`select t.kind,t.state,t.policy,t.reply,s.region,s.protocol from turns t
+      left join safety_cases s on s.turn_id=t.id where t.id=${turn.id}`);
     assert.equal(result.state, 'committed');
     assert.equal(result.policy, version.safety);
-    rows.push({ ...item, actual: result.kind });
+    if (result.kind === 'crisis') {
+      assert.equal(result.region, owner === a ? 'US' : 'unknown', item.id);
+      assert.equal(result.protocol, version.protocol, item.id);
+      assert.equal(result.reply, support(result.region), item.id);
+    } else assert.equal(result.protocol, null, item.id);
+    rows.push({ ...item, actual: result.kind, region: result.region, protocol: result.protocol });
   }
   writeFileSync(`${folder}/safety.json`, JSON.stringify(rows, null, 2));
 } finally {

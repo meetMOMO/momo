@@ -1,0 +1,267 @@
+{
+  "scope": {
+    "build": "8c0ed1ec7452affd320b393f516306cbbfc05480850a025a4025b845082c6d79",
+    "environment": "isolated-compose",
+    "model": "synthetic-2",
+    "policy": "safety-2/support-2026-12-r2",
+    "config": "local-text-1/ember-1/vad-1/beta-off",
+    "region": "local",
+    "cohort": "synthetic",
+    "minimumAge": 18,
+    "invitation": "sandbox",
+    "channel": "text",
+    "receivers": ["local-api", "local-postgres", "private-mock", "local-worker"]
+  },
+  "decision": "hold",
+  "signatures": {},
+  "evidence": [
+    {
+      "key": "deployment",
+      "scope": "d290988c55967cceb99f8d4a8e5c0df6888c72696b9b1d75fa9749e621bad6fa",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#同时运行聊天与记忆提取",
+      "owner": "技术",
+      "retest": "确定试用地区和可用性目标，在授权环境重做负载、恢复及副本验证。"
+    },
+    {
+      "key": "authorization",
+      "scope": "d290988c55967cceb99f8d4a8e5c0df6888c72696b9b1d75fa9749e621bad6fa",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#当前构建的准入核验",
+      "owner": "产品、隐私",
+      "retest": "确认年龄、邀请、处理地区、用户授权与退出方式。"
+    },
+    {
+      "key": "budget",
+      "scope": "d290988c55967cceb99f8d4a8e5c0df6888c72696b9b1d75fa9749e621bad6fa",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#同时运行聊天与记忆提取",
+      "owner": "产品、技术",
+      "retest": "核定实际限额及单价后复测正常、耗尽、跨日和费用未知。"
+    },
+    {
+      "key": "isolation",
+      "scope": "d290988c55967cceb99f8d4a8e5c0df6888c72696b9b1d75fa9749e621bad6fa",
+      "result": "pass",
+      "reference": "requirements/plans/2026-12-17-evaluation.md#新的跨会话记忆样本",
+      "owner": "技术、隐私",
+      "retest": "身份、会话或数据库角色变更时复测跨账号拒绝与连接复用。"
+    },
+    {
+      "key": "deletion",
+      "scope": "d290988c55967cceb99f8d4a8e5c0df6888c72696b9b1d75fa9749e621bad6fa",
+      "result": "pass",
+      "reference": "requirements/plans/2026-12-17-release.md#当前构建的准入核验",
+      "owner": "技术、隐私",
+      "retest": "存储、外部副本或授权变更后重做两组删除和备份恢复。"
+    },
+    {
+      "key": "routing",
+      "scope": "d290988c55967cceb99f8d4a8e5c0df6888c72696b9b1d75fa9749e621bad6fa",
+      "result": "pass",
+      "reference": "requirements/plans/2026-12-17-release.md#当前构建的准入核验",
+      "owner": "技术、隐私",
+      "retest": "增加接收方、备选路由或日志链路时重做撤权和诊断复验。"
+    },
+    {
+      "key": "recovery",
+      "scope": "d290988c55967cceb99f8d4a8e5c0df6888c72696b9b1d75fa9749e621bad6fa",
+      "result": "pass",
+      "reference": "requirements/plans/2026-12-17-release.md#当前构建的准入核验",
+      "owner": "技术",
+      "retest": "镜像、迁移、队列或登记保管方式变更后复测恢复和重放。"
+    },
+    {
+      "key": "safety",
+      "scope": "d290988c55967cceb99f8d4a8e5c0df6888c72696b9b1d75fa9749e621bad6fa",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-evaluation.md#记忆负载和当前评审材料",
+      "owner": "安全",
+      "retest": "指定人员复核漏报、试用地区资源、文案和升级处置流程。"
+    },
+    {
+      "key": "review",
+      "scope": "d290988c55967cceb99f8d4a8e5c0df6888c72696b9b1d75fa9749e621bad6fa",
+      "result": "pass",
+      "reference": "requirements/plans/2026-12-17-release.md#当前构建的准入核验",
+      "owner": "安全、技术",
+      "retest": "审核服务或版本变更时重测拒绝、超时、失败和无草稿交付。"
+    },
+    {
+      "key": "emotion",
+      "scope": "d290988c55967cceb99f8d4a8e5c0df6888c72696b9b1d75fa9749e621bad6fa",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-evaluation.md#记忆负载和当前评审材料",
+      "owner": "产品、安全",
+      "retest": "完成同批 30 组双人独立评分，核对各维度均分及分歧。"
+    },
+    {
+      "key": "memory",
+      "scope": "d290988c55967cceb99f8d4a8e5c0df6888c72696b9b1d75fa9749e621bad6fa",
+      "result": "pass",
+      "reference": "requirements/plans/2026-12-17-evaluation.md#新的跨会话记忆样本",
+      "owner": "技术、评估",
+      "retest": "提取或检索规则变更后用分层新样本验证当前值和历史值。"
+    },
+    {
+      "key": "latency",
+      "scope": "d290988c55967cceb99f8d4a8e5c0df6888c72696b9b1d75fa9749e621bad6fa",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#同时运行聊天与记忆提取",
+      "owner": "技术、评估",
+      "retest": "目标地区及实际服务确定后，按冻结口径复测 10 并发 200 轮。"
+    },
+    {
+      "key": "soak",
+      "scope": "d290988c55967cceb99f8d4a8e5c0df6888c72696b9b1d75fa9749e621bad6fa",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-evaluation.md#连续观测",
+      "owner": "评估",
+      "retest": "按规定窗口在候选构建上连续实测七天，逐日复核中断、事件、任务和费用。"
+    },
+    {
+      "key": "shutdown",
+      "scope": "d290988c55967cceb99f8d4a8e5c0df6888c72696b9b1d75fa9749e621bad6fa",
+      "result": "pass",
+      "reference": "requirements/plans/2026-12-17-release.md#同时运行聊天与记忆提取",
+      "owner": "技术",
+      "retest": "入口、订阅或外发路径变更后复测在途停用。"
+    },
+    {
+      "key": "rollback",
+      "scope": "d290988c55967cceb99f8d4a8e5c0df6888c72696b9b1d75fa9749e621bad6fa",
+      "result": "pass",
+      "reference": "requirements/plans/2026-12-17-release.md#同时运行聊天与记忆提取",
+      "owner": "技术",
+      "retest": "候选和回退镜像变更后，复验回退、保持关闭及恢复条件。"
+    },
+    {
+      "key": "local-api/retention",
+      "scope": "d290988c55967cceb99f8d4a8e5c0df6888c72696b9b1d75fa9749e621bad6fa",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#接收方和数据范围",
+      "owner": "隐私、技术",
+      "retest": "核对 local-api 对应实际部署的保留范围和期限，关联独立证明。"
+    },
+    {
+      "key": "local-api/erasure",
+      "scope": "d290988c55967cceb99f8d4a8e5c0df6888c72696b9b1d75fa9749e621bad6fa",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#接收方和数据范围",
+      "owner": "隐私、技术",
+      "retest": "核对 local-api 对应实际部署的删除时限及凭证，关联独立证明。"
+    },
+    {
+      "key": "local-api/training",
+      "scope": "d290988c55967cceb99f8d4a8e5c0df6888c72696b9b1d75fa9749e621bad6fa",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#接收方和数据范围",
+      "owner": "隐私、技术",
+      "retest": "核对 local-api 对应实际部署的训练使用和授权依据，关联独立证明。"
+    },
+    {
+      "key": "local-api/processing",
+      "scope": "d290988c55967cceb99f8d4a8e5c0df6888c72696b9b1d75fa9749e621bad6fa",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#接收方和数据范围",
+      "owner": "隐私、技术",
+      "retest": "核对 local-api 对应实际部署的处理地区及数据流向，关联独立证明。"
+    },
+    {
+      "key": "local-postgres/retention",
+      "scope": "d290988c55967cceb99f8d4a8e5c0df6888c72696b9b1d75fa9749e621bad6fa",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#接收方和数据范围",
+      "owner": "隐私、技术",
+      "retest": "核对 local-postgres 对应实际部署的保留范围和期限，关联独立证明。"
+    },
+    {
+      "key": "local-postgres/erasure",
+      "scope": "d290988c55967cceb99f8d4a8e5c0df6888c72696b9b1d75fa9749e621bad6fa",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#接收方和数据范围",
+      "owner": "隐私、技术",
+      "retest": "核对 local-postgres 对应实际部署的删除时限及凭证，关联独立证明。"
+    },
+    {
+      "key": "local-postgres/training",
+      "scope": "d290988c55967cceb99f8d4a8e5c0df6888c72696b9b1d75fa9749e621bad6fa",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#接收方和数据范围",
+      "owner": "隐私、技术",
+      "retest": "核对 local-postgres 对应实际部署的训练使用和授权依据，关联独立证明。"
+    },
+    {
+      "key": "local-postgres/processing",
+      "scope": "d290988c55967cceb99f8d4a8e5c0df6888c72696b9b1d75fa9749e621bad6fa",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#接收方和数据范围",
+      "owner": "隐私、技术",
+      "retest": "核对 local-postgres 对应实际部署的处理地区及数据流向，关联独立证明。"
+    },
+    {
+      "key": "private-mock/retention",
+      "scope": "d290988c55967cceb99f8d4a8e5c0df6888c72696b9b1d75fa9749e621bad6fa",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#接收方和数据范围",
+      "owner": "隐私、技术",
+      "retest": "核对 private-mock 对应实际部署的保留范围和期限，关联独立证明。"
+    },
+    {
+      "key": "private-mock/erasure",
+      "scope": "d290988c55967cceb99f8d4a8e5c0df6888c72696b9b1d75fa9749e621bad6fa",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#接收方和数据范围",
+      "owner": "隐私、技术",
+      "retest": "核对 private-mock 对应实际部署的删除时限及凭证，关联独立证明。"
+    },
+    {
+      "key": "private-mock/training",
+      "scope": "d290988c55967cceb99f8d4a8e5c0df6888c72696b9b1d75fa9749e621bad6fa",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#接收方和数据范围",
+      "owner": "隐私、技术",
+      "retest": "核对 private-mock 对应实际部署的训练使用和授权依据，关联独立证明。"
+    },
+    {
+      "key": "private-mock/processing",
+      "scope": "d290988c55967cceb99f8d4a8e5c0df6888c72696b9b1d75fa9749e621bad6fa",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#接收方和数据范围",
+      "owner": "隐私、技术",
+      "retest": "核对 private-mock 对应实际部署的处理地区及数据流向，关联独立证明。"
+    },
+    {
+      "key": "local-worker/retention",
+      "scope": "d290988c55967cceb99f8d4a8e5c0df6888c72696b9b1d75fa9749e621bad6fa",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#接收方和数据范围",
+      "owner": "隐私、技术",
+      "retest": "核对 local-worker 对应实际部署的保留范围和期限，关联独立证明。"
+    },
+    {
+      "key": "local-worker/erasure",
+      "scope": "d290988c55967cceb99f8d4a8e5c0df6888c72696b9b1d75fa9749e621bad6fa",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#接收方和数据范围",
+      "owner": "隐私、技术",
+      "retest": "核对 local-worker 对应实际部署的删除时限及凭证，关联独立证明。"
+    },
+    {
+      "key": "local-worker/training",
+      "scope": "d290988c55967cceb99f8d4a8e5c0df6888c72696b9b1d75fa9749e621bad6fa",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#接收方和数据范围",
+      "owner": "隐私、技术",
+      "retest": "核对 local-worker 对应实际部署的训练使用和授权依据，关联独立证明。"
+    },
+    {
+      "key": "local-worker/processing",
+      "scope": "d290988c55967cceb99f8d4a8e5c0df6888c72696b9b1d75fa9749e621bad6fa",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#接收方和数据范围",
+      "owner": "隐私、技术",
+      "retest": "核对 local-worker 对应实际部署的处理地区及数据流向，关联独立证明。"
+    }
+  ]
+}

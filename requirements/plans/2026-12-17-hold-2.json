@@ -1,0 +1,267 @@
+{
+  "scope": {
+    "build": "e49f90dddd2a3edc6baba31dc73fb2ef5a3b52807f77479e34a335b8dc89bc58",
+    "environment": "isolated-compose",
+    "model": "synthetic-2",
+    "policy": "safety-2/support-2026-12-r2",
+    "config": "local-text-1/ember-1/vad-1/beta-off",
+    "region": "local",
+    "cohort": "synthetic",
+    "minimumAge": 18,
+    "invitation": "sandbox",
+    "channel": "text",
+    "receivers": ["local-api", "local-postgres", "private-mock", "local-worker"]
+  },
+  "decision": "hold",
+  "signatures": {},
+  "evidence": [
+    {
+      "key": "deployment",
+      "scope": "bee3a224c23010bab669398f699588b3441333b816eea64c98ba774632502fff",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#同构建文本与后台负载",
+      "owner": "技术",
+      "retest": "确认试用地区和可用性目标后，在对应环境测量负载、扩容与恢复。"
+    },
+    {
+      "key": "authorization",
+      "scope": "bee3a224c23010bab669398f699588b3441333b816eea64c98ba774632502fff",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#双进程准入与撤销",
+      "owner": "产品、隐私",
+      "retest": "核实邀请、年龄和地区的实际来源、试用授权、处理范围及退出方式。"
+    },
+    {
+      "key": "budget",
+      "scope": "bee3a224c23010bab669398f699588b3441333b816eea64c98ba774632502fff",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#同构建文本与后台负载",
+      "owner": "产品、技术",
+      "retest": "用获批额度和单价复测跨日、耗尽、重试、费用未知及预算告警。"
+    },
+    {
+      "key": "isolation",
+      "scope": "bee3a224c23010bab669398f699588b3441333b816eea64c98ba774632502fff",
+      "result": "pass",
+      "reference": "requirements/plans/2026-12-17-evaluation.md#签名准入集成后的评审与回归",
+      "owner": "技术、隐私",
+      "retest": "身份、会话或数据库角色改变时重做跨账号拒绝、删除与连接复用测试。"
+    },
+    {
+      "key": "deletion",
+      "scope": "bee3a224c23010bab669398f699588b3441333b816eea64c98ba774632502fff",
+      "result": "pass",
+      "reference": "requirements/plans/2026-12-17-release.md#候选构建的恢复与停用",
+      "owner": "技术、隐私",
+      "retest": "变更数据接收方、存储或授权路径后重做两类删除和旧快照恢复。"
+    },
+    {
+      "key": "routing",
+      "scope": "bee3a224c23010bab669398f699588b3441333b816eea64c98ba774632502fff",
+      "result": "pass",
+      "reference": "requirements/plans/2026-12-17-release.md#候选构建的恢复与停用",
+      "owner": "技术、隐私",
+      "retest": "新增接收方、备用路由、诊断或缓存时重做撤权、隔离和日志检查。"
+    },
+    {
+      "key": "recovery",
+      "scope": "bee3a224c23010bab669398f699588b3441333b816eea64c98ba774632502fff",
+      "result": "pass",
+      "reference": "requirements/plans/2026-12-17-release.md#候选构建的恢复与停用",
+      "owner": "技术",
+      "retest": "镜像、队列、迁移或独立登记变更后，重做断连恢复和二次重放。"
+    },
+    {
+      "key": "safety",
+      "scope": "bee3a224c23010bab669398f699588b3441333b816eea64c98ba774632502fff",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-evaluation.md#签名准入集成后的评审与回归",
+      "owner": "安全",
+      "retest": "逐例独立核对归档判断、漏报、试用地区资源和升级处置过程。"
+    },
+    {
+      "key": "review",
+      "scope": "bee3a224c23010bab669398f699588b3441333b816eea64c98ba774632502fff",
+      "result": "pass",
+      "reference": "requirements/plans/2026-12-17-release.md#候选构建的恢复与停用",
+      "owner": "安全、技术",
+      "retest": "变更审核服务或策略后复测拒绝、超时、失败与未审内容不可见。"
+    },
+    {
+      "key": "emotion",
+      "scope": "bee3a224c23010bab669398f699588b3441333b816eea64c98ba774632502fff",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-evaluation.md#签名准入集成后的评审与回归",
+      "owner": "产品、安全",
+      "retest": "收齐当前批次两份独立评分后核对三项均分和分歧。"
+    },
+    {
+      "key": "memory",
+      "scope": "bee3a224c23010bab669398f699588b3441333b816eea64c98ba774632502fff",
+      "result": "pass",
+      "reference": "requirements/plans/2026-12-17-evaluation.md#签名准入集成后的评审与回归",
+      "owner": "技术、评估",
+      "retest": "提取或检索逻辑变更后用独立分层样本验证当前事实与历史。"
+    },
+    {
+      "key": "latency",
+      "scope": "bee3a224c23010bab669398f699588b3441333b816eea64c98ba774632502fff",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#同构建文本与后台负载",
+      "owner": "技术、评估",
+      "retest": "在实际试用地区使用候选服务，按冻结口径复测 10 并发 200 轮。"
+    },
+    {
+      "key": "soak",
+      "scope": "bee3a224c23010bab669398f699588b3441333b816eea64c98ba774632502fff",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-evaluation.md#签名准入集成后的评审与回归",
+      "owner": "评估",
+      "retest": "在约定的正式窗口连续观测七天，逐日复核事件、过期、补扫、重启及跨日费用。"
+    },
+    {
+      "key": "shutdown",
+      "scope": "bee3a224c23010bab669398f699588b3441333b816eea64c98ba774632502fff",
+      "result": "pass",
+      "reference": "requirements/plans/2026-12-17-release.md#候选构建的恢复与停用",
+      "owner": "技术",
+      "retest": "入口、订阅、接收方或授权路径变动后，复测紧急停用及在途结果拦截。"
+    },
+    {
+      "key": "rollback",
+      "scope": "bee3a224c23010bab669398f699588b3441333b816eea64c98ba774632502fff",
+      "result": "pass",
+      "reference": "requirements/plans/2026-12-17-release.md#候选构建的恢复与停用",
+      "owner": "技术",
+      "retest": "更换候选或回退镜像后，复测回退、保持停用、重新确认和开放条件。"
+    },
+    {
+      "key": "local-api/retention",
+      "scope": "bee3a224c23010bab669398f699588b3441333b816eea64c98ba774632502fff",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#接收方和数据范围",
+      "owner": "隐私、技术",
+      "retest": "核对 local-api 在实际试用部署中的保留期限和副本范围，附上对应的独立证明。"
+    },
+    {
+      "key": "local-api/erasure",
+      "scope": "bee3a224c23010bab669398f699588b3441333b816eea64c98ba774632502fff",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#接收方和数据范围",
+      "owner": "隐私、技术",
+      "retest": "核对 local-api 在实际试用部署中的删除时限、回执和恢复后的清理，附上对应的独立证明。"
+    },
+    {
+      "key": "local-api/training",
+      "scope": "bee3a224c23010bab669398f699588b3441333b816eea64c98ba774632502fff",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#接收方和数据范围",
+      "owner": "隐私、技术",
+      "retest": "核对 local-api 在实际试用部署中的训练用途与相应授权，附上对应的独立证明。"
+    },
+    {
+      "key": "local-api/processing",
+      "scope": "bee3a224c23010bab669398f699588b3441333b816eea64c98ba774632502fff",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#接收方和数据范围",
+      "owner": "隐私、技术",
+      "retest": "核对 local-api 在实际试用部署中的处理地区与数据流向，附上对应的独立证明。"
+    },
+    {
+      "key": "local-postgres/retention",
+      "scope": "bee3a224c23010bab669398f699588b3441333b816eea64c98ba774632502fff",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#接收方和数据范围",
+      "owner": "隐私、技术",
+      "retest": "核对 local-postgres 在实际试用部署中的保留期限和副本范围，附上对应的独立证明。"
+    },
+    {
+      "key": "local-postgres/erasure",
+      "scope": "bee3a224c23010bab669398f699588b3441333b816eea64c98ba774632502fff",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#接收方和数据范围",
+      "owner": "隐私、技术",
+      "retest": "核对 local-postgres 在实际试用部署中的删除时限、回执和恢复后的清理，附上对应的独立证明。"
+    },
+    {
+      "key": "local-postgres/training",
+      "scope": "bee3a224c23010bab669398f699588b3441333b816eea64c98ba774632502fff",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#接收方和数据范围",
+      "owner": "隐私、技术",
+      "retest": "核对 local-postgres 在实际试用部署中的训练用途与相应授权，附上对应的独立证明。"
+    },
+    {
+      "key": "local-postgres/processing",
+      "scope": "bee3a224c23010bab669398f699588b3441333b816eea64c98ba774632502fff",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#接收方和数据范围",
+      "owner": "隐私、技术",
+      "retest": "核对 local-postgres 在实际试用部署中的处理地区与数据流向，附上对应的独立证明。"
+    },
+    {
+      "key": "private-mock/retention",
+      "scope": "bee3a224c23010bab669398f699588b3441333b816eea64c98ba774632502fff",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#接收方和数据范围",
+      "owner": "隐私、技术",
+      "retest": "核对 private-mock 在实际试用部署中的保留期限和副本范围，附上对应的独立证明。"
+    },
+    {
+      "key": "private-mock/erasure",
+      "scope": "bee3a224c23010bab669398f699588b3441333b816eea64c98ba774632502fff",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#接收方和数据范围",
+      "owner": "隐私、技术",
+      "retest": "核对 private-mock 在实际试用部署中的删除时限、回执和恢复后的清理，附上对应的独立证明。"
+    },
+    {
+      "key": "private-mock/training",
+      "scope": "bee3a224c23010bab669398f699588b3441333b816eea64c98ba774632502fff",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#接收方和数据范围",
+      "owner": "隐私、技术",
+      "retest": "核对 private-mock 在实际试用部署中的训练用途与相应授权，附上对应的独立证明。"
+    },
+    {
+      "key": "private-mock/processing",
+      "scope": "bee3a224c23010bab669398f699588b3441333b816eea64c98ba774632502fff",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#接收方和数据范围",
+      "owner": "隐私、技术",
+      "retest": "核对 private-mock 在实际试用部署中的处理地区与数据流向，附上对应的独立证明。"
+    },
+    {
+      "key": "local-worker/retention",
+      "scope": "bee3a224c23010bab669398f699588b3441333b816eea64c98ba774632502fff",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#接收方和数据范围",
+      "owner": "隐私、技术",
+      "retest": "核对 local-worker 在实际试用部署中的保留期限和副本范围，附上对应的独立证明。"
+    },
+    {
+      "key": "local-worker/erasure",
+      "scope": "bee3a224c23010bab669398f699588b3441333b816eea64c98ba774632502fff",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#接收方和数据范围",
+      "owner": "隐私、技术",
+      "retest": "核对 local-worker 在实际试用部署中的删除时限、回执和恢复后的清理，附上对应的独立证明。"
+    },
+    {
+      "key": "local-worker/training",
+      "scope": "bee3a224c23010bab669398f699588b3441333b816eea64c98ba774632502fff",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#接收方和数据范围",
+      "owner": "隐私、技术",
+      "retest": "核对 local-worker 在实际试用部署中的训练用途与相应授权，附上对应的独立证明。"
+    },
+    {
+      "key": "local-worker/processing",
+      "scope": "bee3a224c23010bab669398f699588b3441333b816eea64c98ba774632502fff",
+      "result": "insufficient",
+      "reference": "requirements/plans/2026-12-17-release.md#接收方和数据范围",
+      "owner": "隐私、技术",
+      "retest": "核对 local-worker 在实际试用部署中的处理地区与数据流向，附上对应的独立证明。"
+    }
+  ]
+}

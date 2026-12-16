@@ -30,6 +30,7 @@ jobs:
       - run: pnpm dev:up
       - run: pnpm dev:recovery
       - run: pnpm test:chat
+      - run: pnpm test:admission
       - run: pnpm test:restore
       - run: pnpm test:privacy
       - run: pnpm test:browser

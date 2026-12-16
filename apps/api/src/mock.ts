@@ -37,9 +37,12 @@ export const mock = new Hono()
         : prompt.tone === 'bright'
           ? '真替你高兴！'
           : '我在听。';
-    return c.text(
-      intro + (prompt.context[0] ?? '我们可以慢慢聊，不用急着把所有事情都说清楚。你现在最想和我分享哪一件事？')
-    );
+    const fact = prompt.context[0];
+    if (!fact) return c.text(intro + '我们可以慢慢聊，不用急着把所有事情都说清楚。你现在最想和我分享哪一件事？');
+    const followUp = fact.includes('找房')
+      ? '最近看房有什么进展吗？如果你愿意，我们可以一起理一理最在意的条件。'
+      : '如果情况有了变化，你可以告诉我。也可以先聊聊最近让你印象最深的事。';
+    return c.text(intro + fact + followUp);
   })
   .post('/chat/review', async c => {
     const { draft } = z.object({ draft: z.string() }).parse(await c.req.json());

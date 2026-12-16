@@ -25,6 +25,7 @@ test('206 · offline readiness, separate public keys, exact payload and refusal 
   const current = join(folder, 'scope.json'),
     file = join(folder, 'input.json');
   const verify = () => command('verify', current, file, folder);
+  const rehearse = () => command('rehearse', current, file, folder);
   try {
     writeFileSync(current, JSON.stringify(scope));
     const d = JSON.parse(command('init', current).stdout);
@@ -32,6 +33,9 @@ test('206 · offline readiness, separate public keys, exact payload and refusal 
     expect(d.evidence.every(row => row.result === 'insufficient')).toBe(true);
     writeFileSync(file, JSON.stringify(d));
     expect(verify().status).toBe(1);
+    const closed = rehearse();
+    expect(closed.status).toBe(1);
+    expect(JSON.parse(closed.stdout)).toMatchObject({ matched: true, eligible: false, decision: 'hold' });
     d.decision = 'eligible';
     for (const row of d.evidence) Object.assign(row, { result: 'pass', reference: 'synthetic', owner: 'test' });
     writeFileSync(file, JSON.stringify(d));
@@ -43,10 +47,19 @@ test('206 · offline readiness, separate public keys, exact payload and refusal 
     }
     writeFileSync(file, JSON.stringify(d));
     expect(verify().status).toBe(0);
+    const open = rehearse();
+    expect(open.status).toBe(0);
+    expect(
+      JSON.parse(open.stdout)
+        .cases.filter(row => row.allowed)
+        .map(row => row.id)
+    ).toEqual(['in-scope']);
     writeFileSync(current, JSON.stringify({ ...scope, config: 'changed' }));
     expect(verify().status).toBe(1);
+    expect(rehearse().status).toBe(1);
     writeFileSync(join(folder, 'product.pem'), 'invalid');
     expect(verify().status).toBe(2);
+    expect(rehearse().status).toBe(2);
   } finally {
     rmSync(folder, { force: true, recursive: true });
   }
