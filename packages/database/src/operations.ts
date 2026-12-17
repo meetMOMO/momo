@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import type { Database } from './index.js';
-export interface QueueHealth {
+import { logger } from '@meetmomo/momo-probe/log';
+export type QueueHealth = {
   waiting: number;
   oldest: number;
   failed: number;
@@ -9,7 +10,7 @@ export interface QueueHealth {
   corrections: number;
   unknown: number;
   escalations: number;
-}
+};
 export async function queueHealth(db: Database) {
   const [row] = (await db.execute<{ stats: QueueHealth }>(sql`select queue_health() as stats`)).rows;
   return row!.stats;
@@ -21,7 +22,7 @@ export function alerts(stats: QueueHealth) {
   if (stats.waiting >= 5 && stats.oldest >= 3) result.push('backlog');
   return result;
 }
-export interface ScreeningHealth {
+export type ScreeningHealth = {
   total: number;
   timeout: number;
   error: number;
@@ -29,7 +30,7 @@ export interface ScreeningHealth {
   budget: number;
   keywordOnly: number;
   other: number;
-}
+};
 // Provisional until the safety and engineering leads set them (see the pending parameter table).
 export const screeningLimits = { windowSeconds: 900, minimum: 20, timeoutRate: 0.02 };
 export function limitsFrom(env: NodeJS.ProcessEnv = process.env) {
@@ -50,7 +51,7 @@ export async function screeningHealth(db: Database, windowSeconds = screeningLim
 export function screeningAlerts(stats: ScreeningHealth, limits = screeningLimits) {
   return stats.total >= limits.minimum && stats.timeout / stats.total > limits.timeoutRate ? ['screen_timeouts'] : [];
 }
-export interface IntentHealth {
+export type IntentHealth = {
   total: number;
   rule: number;
   model: number;
@@ -60,7 +61,7 @@ export interface IntentHealth {
   invalid: number;
   p95Ms: number;
   labels: Record<string, number>;
-}
+};
 // Provisional (MOMO-US-009): a model fault costs only the intent hint, so the limit is looser than screening.
 export const intentLimits = { windowSeconds: 900, minimum: 20, faultRate: 0.05, p95Ms: 300 };
 // The latency limit belongs to the deployment hardware (D-08). A developer machine sets its own.
@@ -80,6 +81,27 @@ export function intentAlerts(stats: IntentHealth, limits = intentLimits) {
   if (modelled >= limits.minimum && stats.p95Ms > limits.p95Ms) result.push('intent_latency');
   return result;
 }
+export type LatencyHealth = {
+  count: number;
+  p50Ms: number;
+  p95Ms: number;
+  stagesP95: { screen: number; queue: number; context: number; intent: number; generation: number; review: number };
+};
+// The release target (README §7): input check to complete reviewed text, P95 at most 5 s. Commit is the
+// server-side end; delivery adds the SSE notice and the GET. A developer machine sets its own limit.
+export const latencyLimits = { windowSeconds: 900, minimum: 20, p95Ms: 5000 };
+export function latencyLimitsFrom(env: NodeJS.ProcessEnv = process.env) {
+  const p95Ms = Number(env.MOMO_LATENCY_P95_MS);
+  return { ...latencyLimits, ...(Number.isSafeInteger(p95Ms) && p95Ms > 0 ? { p95Ms } : {}) };
+}
+export async function latencyHealth(db: Database, windowSeconds = latencyLimits.windowSeconds) {
+  const [row] = (await db.execute<{ stats: LatencyHealth }>(sql`select latency_health(${windowSeconds}) as stats`))
+    .rows;
+  return row!.stats;
+}
+export function latencyAlerts(stats: LatencyHealth, limits = latencyLimits) {
+  return stats.count >= limits.minimum && stats.p95Ms > limits.p95Ms ? ['turn_latency'] : [];
+}
 export function monitor(db: Database, limits = limitsFrom()) {
   let previous = '',
     next = 0,
@@ -88,7 +110,9 @@ export function monitor(db: Database, limits = limitsFrom()) {
     screening: string[] = [],
     screenStats: ScreeningHealth | undefined,
     intent: string[] = [],
-    intentStats: IntentHealth | undefined;
+    intentStats: IntentHealth | undefined,
+    latency: string[] = [],
+    latencyStats: LatencyHealth | undefined;
   return async () => {
     const now = Date.now();
     if (now < next) return;
@@ -101,14 +125,21 @@ export function monitor(db: Database, limits = limitsFrom()) {
       screening = screeningAlerts(screenStats, limits);
       intentStats = await intentHealth(db);
       intent = intentAlerts(intentStats, intentLimitsFrom());
+      const latencyLimit = latencyLimitsFrom();
+      latencyStats = await latencyHealth(db, latencyLimit.windowSeconds);
+      latency = latencyAlerts(latencyStats, latencyLimit);
       screened = now + 10_000;
     }
     const stats = await queueHealth(db);
-    const active = [...alerts(stats), ...screening, ...intent].join(',');
+    const active = [...alerts(stats), ...screening, ...intent, ...latency].join(',');
     if (previous !== active) {
-      console.warn(
-        JSON.stringify({ event: 'queue_health', active, stats, screening: screenStats, intent: intentStats })
-      );
+      logger.warn('queue_health', {
+        active,
+        stats,
+        screening: screenStats,
+        intent: intentStats,
+        latency: latencyStats
+      });
       previous = active;
     }
     next = now + 1000;

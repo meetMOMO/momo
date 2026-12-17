@@ -16,3 +16,13 @@ test('identity is set on the same transaction before business queries', async ()
   expect(result).toBe(42);
   expect(calls).toEqual(['identity', 'query']);
 });
+
+test('turn latency alerts only with enough committed turns over the limit', async () => {
+  const { latencyAlerts, latencyLimits, latencyLimitsFrom } = await import('../dist/index.js');
+  const stats = { count: 20, p50Ms: 1800, p95Ms: 5200, stagesP95: {} };
+  expect(latencyAlerts(stats)).toEqual(['turn_latency']);
+  expect(latencyAlerts({ ...stats, count: 19 })).toEqual([]);
+  expect(latencyAlerts({ ...stats, p95Ms: 5000 })).toEqual([]);
+  expect(latencyLimitsFrom({ MOMO_LATENCY_P95_MS: '30000' }).p95Ms).toBe(30000);
+  expect(latencyLimitsFrom({ MOMO_LATENCY_P95_MS: 'fast' }).p95Ms).toBe(latencyLimits.p95Ms);
+});

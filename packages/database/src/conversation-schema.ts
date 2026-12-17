@@ -141,7 +141,9 @@ export const turns = pgTable(
     intentSource: text('intent_source'),
     intentConfidence: real('intent_confidence'),
     intentVersion: text('intent_version'),
-    intentMs: integer('intent_ms')
+    intentMs: integer('intent_ms'),
+    // Milliseconds per stage (screen, queue, context, intent, generation, review) and attempts. No content.
+    timings: jsonb()
   },
   t => [
     isolation(),

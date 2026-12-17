@@ -11,6 +11,7 @@ import { openaiProvider } from './chat/openai.js';
 import { chatRoutes } from './chat/routes.js';
 import { createEngine, startRunner, type Engine } from './chat/engine.js';
 import { syntheticProvider } from './chat/policy.js';
+import { errorCode, logger } from '@meetmomo/momo-probe/log';
 
 // The composition root. Each profile in the configuration mounts its own engine and routes; nothing below
 // reads the environment. Without a profile the API serves only its health and probe endpoints.
@@ -45,7 +46,8 @@ export function composeApi(app: Hono, db: Database, config: Config) {
     if (engine.channels.greeting)
       timers.push(
         setInterval(() => {
-          for (const id of users.keys()) void greet(engine, id).catch(() => {});
+          for (const id of users.keys())
+            void greet(engine, id).catch(error => logger.warn('greeting_failed', { error: errorCode(error) }));
         }, 30000)
       );
     const runner = startRunner(engine);
@@ -68,7 +70,7 @@ export function composeApi(app: Hono, db: Database, config: Config) {
       try {
         engine.openai = openaiProvider(local.openai);
       } catch {
-        console.warn('Invalid OpenAI configuration. Check the development API settings.');
+        logger.warn('openai_config_invalid', { hint: 'check OPENAI_API_KEY, OPENAI_MODEL and OPENAI_BASE_URL' });
       }
     // Pending turns are found through ready_turn_users, which returns identifiers only. A restart does not
     // wait for the account to log in again before its queued turns run.

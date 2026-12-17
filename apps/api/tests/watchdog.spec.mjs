@@ -1,14 +1,17 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { watchClaim } from '../dist/chat/watchdog.js';
 import { Denied, Stale } from '../dist/chat/store.js';
+import { captureLog } from '@meetmomo/momo-probe/log';
 
+let lines, restore;
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  lines = [];
+  restore = captureLog((level, line) => lines.push({ level, ...JSON.parse(line) }));
 });
 afterEach(() => {
   vi.useRealTimers();
-  vi.restoreAllMocks();
+  restore();
 });
 
 const poolTimeout = () => new Error('timeout exceeded when trying to connect');
@@ -21,12 +24,14 @@ test('a failed recheck is not a revocation: the call continues and later checks 
     const failure = failures.shift();
     if (failure) throw failure;
   });
-  const watch = watchClaim(check, new AbortController().signal, 250);
+  const watch = watchClaim(check, new AbortController().signal, 250, { turn: 'turn-1', purpose: 'generation' });
   await vi.advanceTimersByTimeAsync(1000);
   expect(check).toHaveBeenCalledTimes(4);
   expect(watch.revoked.aborted).toBe(false);
-  // One warning per watched call, not one per tick during an outage.
-  expect(console.warn).toHaveBeenCalledTimes(1);
+  // One line per watched call, not one per tick during an outage, and no error message.
+  expect(lines).toHaveLength(1);
+  expect(lines[0]).toMatchObject({ level: 'warn', event: 'claim_recheck_failed', turn: 'turn-1', error: 'Error' });
+  expect(JSON.stringify(lines[0])).not.toMatch(/timeout exceeded/);
   watch.stop();
 });
 

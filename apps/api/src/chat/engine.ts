@@ -61,6 +61,7 @@ import type { Oncall } from './escalation.js';
 import { defaultAgent, localPersona, type AgentRow } from './agent.js';
 import { recognizeIntent, type IntentClassifier } from './intent.js';
 import { watchClaim } from './watchdog.js';
+import { errorCode, logger } from '@meetmomo/momo-probe/log';
 
 export { syntheticBudget } from '@meetmomo/momo-database';
 export interface Engine {
@@ -162,7 +163,10 @@ async function invoke<T>(
   if (attempt === 'unresolved') throw new Unknown();
   const timeout = AbortSignal.timeout(engine.timeoutMs);
   // Read-only: it must not queue behind (or block) the account's other readers.
-  const watchdog = watchClaim(() => checked(engine, turn, async () => true, 'share'), timeout, engine.recheckMs);
+  const watchdog = watchClaim(() => checked(engine, turn, async () => true, 'share'), timeout, engine.recheckMs, {
+    turn: turn.id,
+    purpose
+  });
   const signal = AbortSignal.any([watchdog.revoked, timeout]);
   let output: T;
   let started = false;
@@ -270,6 +274,26 @@ async function routed<T>(
   throw new Refused();
 }
 
+// Milliseconds per stage of one turn, summed over version-conflict retries. Durations only, never content.
+type Stage = 'queue' | 'context' | 'intent' | 'generation' | 'review';
+type Timings = Partial<Record<Stage | 'attempts', number>>;
+function stopwatch(t: Turn) {
+  // The database and this process may disagree slightly on the time. A negative wait is recorded as 0.
+  const timings: Timings = { queue: Math.max(0, Math.round(Date.now() - new Date(t.received_at).getTime())) };
+  return {
+    timings,
+    async time<T>(stage: Stage, work: () => Promise<T>) {
+      const started = performance.now();
+      try {
+        return await work();
+      } finally {
+        timings[stage] = (timings[stage] ?? 0) + Math.round(performance.now() - started);
+      }
+    }
+  };
+}
+type Stopwatch = ReturnType<typeof stopwatch>;
+
 type Candidate = {
   memory?: Awaited<ReturnType<typeof buildContext>>;
   kind: Kind;
@@ -328,7 +352,7 @@ async function localHistory(
   }
   return { pairs: history.reverse(), inputs: inputs.reverse() };
 }
-async function prepare(engine: Engine, t: Turn): Promise<Candidate> {
+async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candidate> {
   const current = replyLanguage(t.input);
   if (t.kind === 'safe') return { kind: 'safe', text: messages[current].safe };
   if (t.kind === 'other' || t.kind === 'fault') {
@@ -359,69 +383,68 @@ async function prepare(engine: Engine, t: Turn): Promise<Candidate> {
     region,
     habit,
     reflect
-  } = await checked(engine, t, async tx => {
-    const [row] = (
-      await tx.execute<Relation & AgentRow>(
-        sql`select version,vad,updated_at,agent_profile,agent_version from relations where user_id=${t.user_id}`
-      )
-    ).rows;
-    if (!row) throw new Stale();
-    const [settings] = (
-      await tx.execute<{
-        user_id: string;
-        memory: boolean;
-        memory_version: number;
-        data_version: number;
-        timezone: string | null;
-        region: string;
-        reflection: boolean;
-        events: boolean;
-      }>(
-        sql`select user_id,memory,memory_version,data_version,timezone,region,reflection,events from accounts where user_id=${t.user_id}`
-      )
-    ).rows;
-    const languageTail = await tx.execute<{ input: string }>(sql`
+  } = await watch.time('context', () =>
+    checked(engine, t, async tx => {
+      const [row] = (
+        await tx.execute<Relation & AgentRow>(
+          sql`select version,vad,updated_at,agent_profile,agent_version from relations where user_id=${t.user_id}`
+        )
+      ).rows;
+      if (!row) throw new Stale();
+      const [settings] = (
+        await tx.execute<{
+          user_id: string;
+          memory: boolean;
+          memory_version: number;
+          data_version: number;
+          timezone: string | null;
+          region: string;
+          reflection: boolean;
+          events: boolean;
+        }>(
+          sql`select user_id,memory,memory_version,data_version,timezone,region,reflection,events from accounts where user_id=${t.user_id}`
+        )
+      ).rows;
+      const languageTail = await tx.execute<{ input: string }>(sql`
       select input from turns where conversation_id=${t.conversation_id} and state='committed'
         and external_target is not distinct from ${t.external_target}
         and removed_at is null and source_no<${t.source_no} and memory_version=${t.memory_version} and data_version=${t.data_version}
         order by source_no desc limit 8`);
-    const language = replyLanguage(t.input, languageTail.rows.reverse());
-    const memory = await buildContext(tx, t, !!settings?.memory, at, settings?.timezone, {
-      language,
-      question: questionText(t.input)
-    });
-    const history = personal ? await localHistory(tx, t, memory, engine.historyChars) : undefined;
-    const memoryOn = !!settings?.memory;
-    // Confirmed events are added only for a relevant update, with their ids as deletion dependencies.
-    const events = await eventContext(
-      tx,
-      { memory: memoryOn, events: !!settings?.events, timezone: settings?.timezone ?? null },
-      questionText(t.input),
-      at,
-      language
-    );
-    memory.context.push(...events.lines);
-    for (const id of events.used) memory.keys.push(`event:${id}` as FactKey);
-    memory.sources.push(...events.sources);
-    return {
-      relation: row,
-      memory,
-      history,
-      language,
-      region: settings?.region ?? 'unknown',
-      habit: await confirmedHabit(tx, { memory: memoryOn }),
-      reflect: memoryOn && (!!settings?.reflection || !!settings?.events)
-    };
-  });
+      const language = replyLanguage(t.input, languageTail.rows.reverse());
+      const memory = await buildContext(tx, t, !!settings?.memory, at, settings?.timezone, {
+        language,
+        question: questionText(t.input)
+      });
+      const history = personal ? await localHistory(tx, t, memory, engine.historyChars) : undefined;
+      const memoryOn = !!settings?.memory;
+      // Confirmed events are added only for a relevant update, with their ids as deletion dependencies.
+      const events = await eventContext(
+        tx,
+        { memory: memoryOn, events: !!settings?.events, timezone: settings?.timezone ?? null },
+        questionText(t.input),
+        at,
+        language
+      );
+      memory.context.push(...events.lines);
+      for (const id of events.used) memory.keys.push(`event:${id}` as FactKey);
+      memory.sources.push(...events.sources);
+      return {
+        relation: row,
+        memory,
+        history,
+        language,
+        region: settings?.region ?? 'unknown',
+        habit: await confirmedHabit(tx, { memory: memoryOn }),
+        reflect: memoryOn && (!!settings?.reflection || !!settings?.events)
+      };
+    })
+  );
   const { vad, tone } = emotion(t.input, relation.vad, at.getTime() - new Date(relation.updated_at).getTime());
   const language = history ? replyLanguage(t.input, history.inputs) : selectedLanguage;
   const persona = personal ? localPersona(relation.agent_version) : version.persona;
   // Accepted rules first, then the optional model. The label shapes only this reply.
-  const intent = await recognizeIntent(
-    engine.intent,
-    t.input,
-    history?.inputs.map(i => i.input) ?? [],
-    engine.intentTimeoutMs
+  const intent = await watch.time('intent', () =>
+    recognizeIntent(engine.intent, t.input, history?.inputs.map(i => i.input) ?? [], engine.intentTimeoutMs)
   );
   // A question unrelated to the user carries no long-term memory, so nothing is recorded as its source.
   if (intent.label === 'task') {
@@ -462,12 +485,14 @@ async function prepare(engine: Engine, t: Turn): Promise<Candidate> {
       : {})
   };
   try {
-    const draft = await routed(engine, t, 'generation', (provider, id, signal) =>
-      provider.generate(prompt, id, signal)
+    const draft = await watch.time('generation', () =>
+      routed(engine, t, 'generation', (provider, id, signal) => provider.generate(prompt, id, signal))
     );
     if (draft.trim() && draft.length <= 4000) {
       const verdict = reviewVerdict(
-        await routed(engine, t, 'review', (provider, id, signal) => provider.review(draft, id, signal))
+        await watch.time('review', () =>
+          routed(engine, t, 'review', (provider, id, signal) => provider.review(draft, id, signal))
+        )
       );
       if (verdict.approved)
         return {
@@ -503,7 +528,7 @@ const pgArray = (values: (string | number)[], type: 'text' | 'integer') =>
     sql`,`
   )}]::${sql.raw(type)}[]`;
 
-async function commit(engine: Engine, t: Turn, candidate: Candidate) {
+async function commit(engine: Engine, t: Turn, candidate: Candidate, timings: Timings = {}) {
   await checked(engine, t, async tx => {
     const u = candidate.update;
     if (u) {
@@ -533,7 +558,8 @@ async function commit(engine: Engine, t: Turn, candidate: Candidate) {
       context_sources=${pgArray(candidate.kind === 'normal' ? (candidate.memory?.sources ?? []) : [], 'integer')},kind=${candidate.kind}, reply=${candidate.text},reply_id=gen_random_uuid(),
       cursor=${c.cursor}, committed_at=clock_timestamp(),lease_until=null,persona=${u?.persona ?? version.persona},policy=${version.safety},
       intent=${candidate.intent?.label ?? null},intent_source=${candidate.intent?.source ?? null},
-      intent_confidence=${candidate.intent?.confidence ?? null},intent_version=${candidate.intent?.version ?? null},intent_ms=${candidate.intent?.ms ?? null}
+      intent_confidence=${candidate.intent?.confidence ?? null},intent_version=${candidate.intent?.version ?? null},intent_ms=${candidate.intent?.ms ?? null},
+      timings=coalesce(timings,'{}'::jsonb) || ${JSON.stringify(timings)}::jsonb
       where id=${t.id} and state='processing' and claim_no=${t.claim_no} and lease_until>clock_timestamp()`);
     if (!changed.rowCount) throw new Stale();
     if (candidate.escalation) {
@@ -629,17 +655,23 @@ async function escalate(engine: Engine, t: Turn) {
 export async function executeTurn(base: Engine, t: Turn) {
   // Freeze the per-turn choice for generation, review and recovery without mutating other conversations.
   const engine = t.external_target && base.openai ? { ...base, provider: base.openai } : base;
-  if (t.kind === 'crisis') void escalate(engine, t).catch(() => console.warn('escalation pending'));
+  if (t.kind === 'crisis')
+    void escalate(engine, t).catch(error => logger.warn('escalation_pending', { turn: t.id, error: errorCode(error) }));
+  const watch = stopwatch(t);
   for (;;) {
+    watch.timings.attempts = (watch.timings.attempts ?? 0) + 1;
     try {
-      const candidate = await prepare(engine, t);
-      await commit(engine, t, candidate);
-      if (candidate.escalation) void escalate(engine, t).catch(() => console.warn('escalation pending'));
+      const candidate = await prepare(engine, t, watch);
+      await commit(engine, t, candidate, watch.timings);
+      if (candidate.escalation)
+        void escalate(engine, t).catch(error =>
+          logger.warn('escalation_pending', { turn: t.id, error: errorCode(error) })
+        );
       return;
     } catch (error) {
       if (error instanceof Changed) {
         if (!engine.provider.external) continue;
-        await commit(engine, t, { kind: 'safe', text: messages[replyLanguage(t.input)].changed });
+        await commit(engine, t, { kind: 'safe', text: messages[replyLanguage(t.input)].changed }, watch.timings);
         return;
       }
       if (error instanceof Stale || error instanceof Denied) return;
@@ -673,7 +705,7 @@ export function startRunner(engine: Engine, { slots = 24, pollMs = 1000 } = {}) 
         await executeTurn(engine, turn);
       }
     })().catch(error => {
-      if (!(error instanceof Denied)) console.warn('turn interrupted, awaiting recovery');
+      if (!(error instanceof Denied)) logger.warn('turn_interrupted', { error: errorCode(error) });
     });
     tasks.add(task);
     void task.finally(() => tasks.delete(task));

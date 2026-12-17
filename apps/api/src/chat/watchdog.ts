@@ -1,3 +1,4 @@
+import { errorCode, logger, type Fields } from '@meetmomo/momo-probe/log';
 import { Denied, Stale } from './store.js';
 
 // Recheck a claim while a provider call is in flight. Only a definite answer revokes the call: the turn is
@@ -5,7 +6,7 @@ import { Denied, Stale } from './store.js';
 // reason (pool or statement timeout, a dropped connection, a deadlock retry) proves neither, so the call
 // continues: the provider timeout still bounds it and the commit revalidates the lease and versions. Treating
 // such a failure as revocation would leave the lease held, and the user's turn stuck, until it expired.
-export function watchClaim(check: () => Promise<unknown>, until: AbortSignal, intervalMs = 250) {
+export function watchClaim(check: () => Promise<unknown>, until: AbortSignal, intervalMs = 250, context: Fields = {}) {
   const revoked = new AbortController();
   let rechecking = false;
   let stopped = false;
@@ -20,7 +21,8 @@ export function watchClaim(check: () => Promise<unknown>, until: AbortSignal, in
       if (error instanceof Stale || error instanceof Denied) revoked.abort();
       else if (!warned) {
         warned = true;
-        console.warn('claim recheck failed; the call continues and the commit revalidates');
+        // The call continues and the commit revalidates. One line per call, not one per tick during an outage.
+        logger.warn('claim_recheck_failed', { ...context, error: errorCode(error) });
       }
     } finally {
       rechecking = false;

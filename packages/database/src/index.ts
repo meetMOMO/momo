@@ -2,12 +2,13 @@ import { TransactionRollbackError, eq, sql } from 'drizzle-orm';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import { probes } from './schema.js';
+import { errorCode, logger } from '@meetmomo/momo-probe/log';
 
 export function connect(connectionString = process.env.DATABASE_URL, max = 4) {
   if (!connectionString) throw new Error('DATABASE_URL is required');
   const pool = new Pool({ connectionString, max, connectionTimeoutMillis: 1500, statement_timeout: 2000 });
   // pg also reports disconnects on idle clients, outside the request promise.
-  pool.on('error', () => console.warn('database connection lost'));
+  pool.on('error', error => logger.warn('database_connection_lost', { error: errorCode(error) }));
   return drizzle(pool);
 }
 

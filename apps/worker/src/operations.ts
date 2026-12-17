@@ -4,6 +4,9 @@ import {
   intentAlerts,
   intentHealth,
   intentLimitsFrom,
+  latencyAlerts,
+  latencyHealth,
+  latencyLimitsFrom,
   limitsFrom,
   queueHealth,
   replay,
@@ -23,12 +26,20 @@ try {
     const limits = limitsFrom();
     const screening = await screeningHealth(db, limits.windowSeconds);
     const intent = await intentHealth(db);
+    const latencyLimits = latencyLimitsFrom();
+    const latency = await latencyHealth(db, latencyLimits.windowSeconds);
     console.log(
       JSON.stringify({
         stats,
         screening,
         intent,
-        alerts: [...alerts(stats), ...screeningAlerts(screening, limits), ...intentAlerts(intent, intentLimitsFrom())],
+        latency,
+        alerts: [
+          ...alerts(stats),
+          ...screeningAlerts(screening, limits),
+          ...intentAlerts(intent, intentLimitsFrom()),
+          ...latencyAlerts(latency, latencyLimits)
+        ],
         failed: failed.rows
       })
     );

@@ -382,12 +382,24 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     requireAdmission(engine, s.user);
     // The receiver chosen for this turn also checks it, so a local outage does not block the external path.
     const receiver = external && engine.openai ? engine.openai : engine.provider;
+    const screenStarted = performance.now();
     const screening = registered
       ? undefined
       : await screenInput(engine, s, receiver, id, body.client_message_id, body.input);
+    const screenMs = screening ? performance.now() - screenStarted : undefined;
     const result = await authorized(db, s, (tx, a) => {
       requireAdmission(engine, s.user);
-      return register(tx, a, id, body.client_message_id, body.input, screening, engine.clock(), external?.target);
+      return register(
+        tx,
+        a,
+        id,
+        body.client_message_id,
+        body.input,
+        screening,
+        engine.clock(),
+        external?.target,
+        screenMs
+      );
     });
     if (result.state === 'queued' || result.state === 'processing') wake(s.user);
     return c.json(result, 202);

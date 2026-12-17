@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { companion, type Format, type Message } from './companion.js';
 import { Indeterminate, personalTiming, type ModelStatus, type Provider } from './policy.js';
+import { logger } from '@meetmomo/momo-probe/log';
 
 const models = z.object({ data: z.array(z.object({ id: z.string() })) });
 const response = z.object({
@@ -81,7 +82,7 @@ export function openaiProvider(env: NodeJS.ProcessEnv): Provider {
     if (!res.ok) {
       cached = undefined;
       await res.body?.cancel().catch(() => {});
-      console.warn('OpenAI request failed', format?.name ?? 'generation', res.status);
+      logger.warn('openai_request_failed', { purpose: format?.name ?? 'generation', status: res.status });
       if (res.status >= 500 || res.status === 408) throw new Indeterminate();
       throw new Error('external request rejected');
     }
@@ -92,7 +93,10 @@ export function openaiProvider(env: NodeJS.ProcessEnv): Provider {
     );
     if (!result.success) {
       // Diagnostics deliberately exclude all payloads and upstream error messages.
-      console.warn('OpenAI response rejected', format?.name ?? 'generation', result.error.issues[0]?.path.join('.'));
+      logger.warn('openai_response_rejected', {
+        purpose: format?.name ?? 'generation',
+        path: result.error.issues[0]?.path.join('.')
+      });
       throw new Error('invalid external response');
     }
     const messages = result.data.output.filter(item => item.type === 'message');

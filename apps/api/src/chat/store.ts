@@ -107,7 +107,9 @@ export async function register(
   input: string,
   screening: Screening | Kind | undefined,
   at = new Date(),
-  externalTarget: string | null = null
+  externalTarget: string | null = null,
+  // How long the input check took before registration. received_at starts after it.
+  screenMs?: number
 ) {
   await conversation(tx, conversationId);
   const [existing] = (
@@ -133,9 +135,10 @@ export async function register(
   await tx.execute(
     sql`update greetings set hidden_at=${at},body=null where user_id=${account.user_id} and sent_at is null and hidden_at is null`
   );
-  await tx.execute(sql`insert into turns(id,user_id,conversation_id,client_message_id,source_no,input,kind,data_version,memory_version,external_target,screen,screen_keyword,screen_version)
+  const timings = screenMs === undefined ? null : JSON.stringify({ screen: Math.max(0, Math.round(screenMs)) });
+  await tx.execute(sql`insert into turns(id,user_id,conversation_id,client_message_id,source_no,input,kind,data_version,memory_version,external_target,screen,screen_keyword,screen_version,timings)
     values (${id},${account.user_id},${conversationId},${clientId},${source},${input},${kind},${account.data_version},${account.memory_version},${externalTarget},
-      ${typeof screening === 'string' ? null : result},${typeof screening === 'string' ? null : checked.keyword},${typeof screening === 'string' ? null : checked.version})`);
+      ${typeof screening === 'string' ? null : result},${typeof screening === 'string' ? null : checked.keyword},${typeof screening === 'string' ? null : checked.version},${timings}::jsonb)`);
   if (kind === 'crisis')
     await tx.execute(
       sql`insert into safety_cases(turn_id,user_id,protocol,region,status) values (${id},${account.user_id},${version.protocol},${account.region},'pending')`
