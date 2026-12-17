@@ -52,6 +52,11 @@
 | [EMBER-US-007 AC#3](stories/conversation/EMBER-US-007-language.md#验收标准) | 以英文提供对应提示，危机仍走原分流，仅按账号地区选择资源，失败轮不学习 | ✅ |
 | [EMBER-US-007 AC#4](stories/conversation/EMBER-US-007-language.md#验收标准) | 分语言报告选择与整句回复是否正确、角色和称呼是否一致、语气是否自然，保留失败编号 | ⚠️ |
 | [EMBER-US-007 AC#5](stories/conversation/EMBER-US-007-language.md#验收标准) | 控件、日期、错误和确认信息一起切换，保留原文，不改变对话语言、地区或授权 | ⚠️ |
+| [EMBER-US-008 AC#1](stories/conversation/EMBER-US-008-model-switch.md#验收标准) | 首次跟随服务端默认值，浏览器只保存手动选择的服务商。中英文均可选，无额外勾选或披露弹窗 | ✅ |
+| [EMBER-US-008 AC#2](stories/conversation/EMBER-US-008-model-switch.md#验收标准) | 不可用时只显示 OpenAI，隐藏下拉框和安装提示。恢复后可切换，已有手动偏好不丢失 | ✅ |
+| [EMBER-US-008 AC#3](stories/conversation/EMBER-US-008-model-switch.md#验收标准) | 只显示 OpenAI 对应状态，不虚构模型。不能发送，草稿仍在，恢复后等用户手动发送 | ✅ |
+| [EMBER-US-008 AC#4](stories/conversation/EMBER-US-008-model-switch.md#验收标准) | 切换保留草稿，按发送时选择登记。冲突时重查配置，保留输入，不自动重发 | ✅ |
+| [EMBER-US-008 AC#5](stories/conversation/EMBER-US-008-model-switch.md#验收标准) | 已登记目标不变，近期历史仅取同目标。配置变更不改投，外部结果不明时不重复调用，模拟聊天拒绝外部路由 | ✅ |
 
 ## EMBER-EPIC-002
 
@@ -159,7 +164,7 @@
 | [EMBER-US-208 AC#2](stories/release/EMBER-US-208-letta-evaluation.md#验收标准) | 分组报告识别、检索、已审回复、重复错误、无关泄露、虚构经历、P95、费用与失败分母 | ⬜ |
 | [EMBER-US-208 AC#3](stories/release/EMBER-US-208-letta-evaluation.md#验收标准) | 两项各至少 18/20，反例误用 0 次。分别报告真实分数，缺证或未达标不建议启用 | ⬜ |
 | [EMBER-US-208 AC#4](stories/release/EMBER-US-208-letta-evaluation.md#验收标准) | 记录收益、风险和采用决定。任一门槛缺证或未达标时保留原路径，反思没有减少重复错误时保持关闭 | ⬜ |
-| [EMBER-US-208 AC#5](stories/release/EMBER-US-208-letta-evaluation.md#验收标准) | 分开报告身份、当前事实、兴趣和整句回复语言、临时/长期分类、问句行为及无关兴趣引用 | ⚠️ |
+| [EMBER-US-208 AC#5](stories/release/EMBER-US-208-letta-evaluation.md#验收标准) | 分开报告身份、当前事实、兴趣和整句回复语言、临时/长期分类、问句行为及无关兴趣引用 | ✅ |
 
 ## EMBER-EPIC-004
 

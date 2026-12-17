@@ -87,7 +87,10 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   if (config.local && modelStatus)
     app.get('/model', async c => {
       const [local, external] = await Promise.all([modelStatus(), engine.openai?.modelStatus?.()]);
-      if (external && local.state !== 'ready') return c.json({ ...external, options: [external] });
+      if (local.state !== 'ready') {
+        if (external) return c.json({ ...external, options: [external] });
+        return c.json({ provider: 'openai', state: 'unconfigured', model: null, options: [] });
+      }
       const selected = engine.preferOpenai && external ? external : local;
       return c.json({ ...selected, options: external ? [local, external] : [local] });
     });

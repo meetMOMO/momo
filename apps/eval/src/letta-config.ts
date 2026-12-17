@@ -11,7 +11,7 @@ export function parseRunCount(raw?: string) {
 // Never spread the caller's environment or evaluate arbitrary .env settings in the SDK process.
 export function parseTrialConfig(env: NodeJS.ProcessEnv, file: NodeJS.ProcessEnv = {}) {
   const key = (env.OPENAI_API_KEY ?? file.OPENAI_API_KEY)?.trim();
-  const model = (env.OPENAI_MODEL ?? file.OPENAI_MODEL ?? 'gpt-5.4-mini').trim();
+  const model = (env.OPENAI_MODEL ?? file.OPENAI_MODEL ?? 'gpt-6.2-sol').trim();
   const endpoint = (env.OPENAI_BASE_URL ?? file.OPENAI_BASE_URL ?? 'https://api.openai.com/v1').trim();
   if (!key || /\s/.test(key)) throw new Error('Invalid OPENAI_API_KEY');
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(model)) throw new Error('Invalid OPENAI_MODEL');

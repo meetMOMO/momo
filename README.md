@@ -4,11 +4,11 @@
 
 Momo 要在跨天对话中记得用户的近况，接受更正，也能按要求忘记。用户应该能认出同一个角色，感受到情绪变化，并随时决定哪些事可以被记住、何时可以收到问候。
 
-**首周先让人试聊。** 从[本机聊天](http://127.0.0.1:5173/local)开始，用[六组试聊](requirements/plans/2026-12-17-tryout.md)检查角色风格、情绪转折、跨会话回忆和忘记。第 6 周汇总内部文本候选版，第 12 周交付文本 MVP 评估报告和发布决定。问候和语音默认关闭，分别验收。
+**首周先让人试聊。** 从[聊天页](http://127.0.0.1:5173/local)开始，用[六组试聊](requirements/plans/2026-12-17-tryout.md)检查角色风格、情绪转折、跨会话回忆和忘记。第 6 周汇总内部文本候选版，第 12 周交付文本 MVP 评估报告和发布决定。问候和语音默认关闭，分别验收。
 
 ## 工程与需求入口
 
-仓库使用 pnpm workspace 和 Nx 管理 TypeScript 项目。[文本 MVP 技术栈](requirements/plans/tech-stack.md)已确定。当前可以在本机使用 Ollama 的 `qwen3:8b` 进行多轮文本聊天。另有[合成数据联调](scripts/README.md#本地联调)和 [Cloudflare Pages 测试页](https://dev.aiao-ember-test.pages.dev/cloudflare)。聊天功能仅在本地开发环境启用。
+仓库使用 pnpm workspace 和 Nx 管理 TypeScript 项目。[文本 MVP 技术栈](requirements/plans/tech-stack.md)已确定。开发环境支持本机 Ollama `qwen3:8b` 和 `.env` 配置的 OpenAI 兼容模型。没有本机模型时只显示 OpenAI。另有[合成数据联调](scripts/README.md#本地联调)和 [Cloudflare Pages 测试页](https://dev.aiao-ember-test.pages.dev/cloudflare)。聊天功能仅在本地开发环境启用。
 
 ```bash
 # Node.js 26，pnpm 版本见 package.json 的 packageManager
@@ -19,7 +19,7 @@ pnpm dev:check   # 合成请求、后台消费和数据库隔离
 pnpm test-all    # 工作区检查、构建和单元测试
 ```
 
-- 打开[本机聊天](http://127.0.0.1:5173/local)，确认 `qwen3:8b` 已就绪。首次使用时创建本机账号并设置至少 8 位口令，点击「开始聊天」。长期记忆默认关闭，可在「记忆与数据」中开启。[本机模型说明](scripts/README.md#本机模型聊天)包括模型准备、登录、故障排查和实测命令。
+- 打开[聊天页](http://127.0.0.1:5173/local)，查看当前模型。两种模型都可用时，可在登录、欢迎或聊天页切换，草稿会保留。首次使用时创建本机账号并设置至少 8 位口令，点击「开始聊天」。长期记忆默认关闭，可在「记忆与数据」中开启。[聊天模型说明](scripts/README.md#聊天模型切换)包括模型准备、登录、故障排查和实测命令。
 - [本地调试面板](http://127.0.0.1:4872/)集中显示服务和迁移状态，可运行一次合成请求，打开[模拟聊天](http://127.0.0.1:5173/chat)、[本地站点检测](http://127.0.0.1:5173/)和 [Cloudflare 本地预览](http://127.0.0.1:8788/cloudflare)。VS Code 也可按 F5 启动，见[本地联调](scripts/README.md#本地联调)。
 - [开发与脚本索引](scripts/README.md)说明单项目运行、依赖图、增量检查和添加项目的方法。
 - [需求管理](requirements/README.md)提供[故事进度](requirements/status-overview.md)、[逐项验收](requirements/capability-matrix.md)和[交付路线图](requirements/roadmap.md)。改动故事后运行 `pnpm audit:requirements:update`，提交前用 `pnpm audit:requirements` 校验。

@@ -85,7 +85,7 @@ if (import.meta.main) {
         try {
           local.openai = openaiProvider(process.env);
         } catch {
-          console.warn('Invalid OpenAI configuration. Only Ollama is available.');
+          console.warn('Invalid OpenAI configuration. Check the development API settings.');
         }
       }
       // Discover personal accounts only on successful login. No global account listing or RLS bypass.

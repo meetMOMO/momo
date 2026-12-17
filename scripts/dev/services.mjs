@@ -52,6 +52,10 @@ export async function checkModel(api = backends[0]) {
     if (res.ok) {
       // Older APIs only supported Ollama and omitted the provider.
       const { provider = 'ollama', model, state } = await res.json();
+      if (provider === 'openai' && state === 'unconfigured') {
+        // Never forward a rejected model, provider options or configuration diagnostics.
+        return { provider, model: null, state };
+      }
       if (
         ['openai', 'ollama'].includes(provider) &&
         typeof model === 'string' &&

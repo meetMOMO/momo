@@ -19,7 +19,7 @@ test('208 · 命令行变量优先于文件，未指定时使用 OpenAI 示例�
   expect(parseTrialConfig({ OPENAI_API_KEY: 'fake' })).toEqual({
     key: 'fake',
     baseURL: 'https://api.openai.com/v1',
-    model: 'gpt-5.4-mini',
+    model: 'gpt-6.2-sol',
     runs: 1
   });
   expect(parseTrialConfig({ OPENAI_MODEL: 'another-model', LETTA_EVAL_RUNS: '1' }, file)).toEqual({
