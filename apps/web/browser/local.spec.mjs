@@ -111,7 +111,7 @@ test('本机 Qwen · 编辑智能体、跨会话区分姓名、改名和忘记',
     await expect(dialog.getByLabel('角色介绍')).toHaveValue('擅长陪人阅读的旅行搭档');
     await expect(dialog.getByLabel('说话风格')).toHaveValue('简洁，用中文回答');
     await button('恢复默认').click();
-    await expect(dialog.getByLabel('智能体名称')).toHaveValue('Ember');
+    await expect(dialog.getByLabel('智能体名称')).toHaveValue('Momo');
     await button('取消').click();
     await button('记忆与数据').click();
     const toggle = page.getByRole('checkbox', { name: '允许长期记忆' });
@@ -147,9 +147,9 @@ test('本机 Qwen · 编辑智能体、跨会话区分姓名、改名和忘记',
     await button('编辑智能体 松果').click();
     await button('恢复默认').click();
     await button('保存设置').click();
-    await expect(button('编辑智能体 Ember')).toBeVisible();
+    await expect(button('编辑智能体 Momo')).toBeVisible();
     await expect(box).toHaveValue('还没发出的草稿');
-    await expect(other.getByRole('button', { name: '编辑智能体 Ember' })).toBeVisible();
+    await expect(other.getByRole('button', { name: '编辑智能体 Momo' })).toBeVisible();
     await other.close();
   } finally {
     const preview = await page.request.post('/api/local/deletions/preview', { headers, data: { key: 'all' } });

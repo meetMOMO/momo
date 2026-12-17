@@ -17,7 +17,7 @@ test.each([
 
 test('007.1 · 短回应跟随获准的上文，正文可以切回另一种语言', () => {
   const recent = [{ input: '请用英文回答。' }, { input: 'OK!' }];
-  for (const input of ['🙂', '嗯', '42', 'Ember', '`hello world`']) expect(replyLanguage(input, recent)).toBe('en');
+  for (const input of ['🙂', '嗯', '42', 'Momo', '`hello world`']) expect(replyLanguage(input, recent)).toBe('en');
   expect(replyLanguage('后来我才明白', recent)).toBe('zh-CN');
   expect(questionText('Please reply in Chinese. What is my hobby?')).toBe('What is my hobby?');
 });

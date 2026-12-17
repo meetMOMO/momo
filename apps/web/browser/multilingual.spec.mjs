@@ -6,7 +6,7 @@ test.use({ timezoneId: 'Asia/Shanghai' });
 const account = {
   user: 'synthetic-a',
   agent: {
-    name: 'Ember',
+    name: 'Momo',
     description: 'A thoughtful companion',
     style: 'Brief and warm',
     version: 1
@@ -163,14 +163,14 @@ test('记忆日期、角色设置、问候和语音面板跟随界面语言切�
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('heading', { name: '智能体设置', exact: true })).toBeVisible();
-  await expect(dialog.getByLabel('智能体名称', { exact: true })).toHaveValue('Ember');
+  await expect(dialog.getByLabel('智能体名称', { exact: true })).toHaveValue('Momo');
   await expect(dialog.getByRole('button', { name: '关闭设置', exact: true })).toBeVisible();
   await dialog.getByRole('button', { name: '关闭设置', exact: true }).click();
 
   await page.getByLabel('界面语言', { exact: true }).selectOption('en');
   await page.getByRole('button', { name: 'Agent settings', exact: true }).click();
   await expect(page.getByRole('dialog').getByRole('heading', { name: 'Agent settings', exact: true })).toBeVisible();
-  await expect(page.getByRole('dialog').getByLabel('Agent name', { exact: true })).toHaveValue('Ember');
+  await expect(page.getByRole('dialog').getByLabel('Agent name', { exact: true })).toHaveValue('Momo');
 });
 
 test('记忆、角色和频道错误提示及可访问名称跟随语言切换', async ({ page }) => {

@@ -90,7 +90,7 @@ test('切换 · 队列按每条消息锁定生成和审核；取同一接收方�
     'external/generate',
     'external/review'
   ]);
-  assert.equal(prompts[1].agent.name, 'Ember');
+  assert.equal(prompts[1].agent.name, 'Momo');
   assert.equal(prompts[1].mode, 'listen');
   assert.equal(prompts[1].language, 'en');
   assert.deepEqual(prompts[1].history, []);

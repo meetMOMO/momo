@@ -262,7 +262,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     );
     if (!file) throw new Denied(404);
     if (!file.body) return c.json({ status: 'pending' }, 202);
-    c.header('Content-Disposition', 'attachment; filename="ember.json"');
+    c.header('Content-Disposition', 'attachment; filename="momo.json"');
     return c.json(file.body);
   });
   app.post('/logout', async c => {

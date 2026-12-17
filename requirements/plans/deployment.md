@@ -1,4 +1,4 @@
-# Ember 文本 MVP 部署规划与评审
+# Momo 文本 MVP 部署规划与评审
 
 2026-12-16 · [产品计划](../../README.md) · [技术栈](tech-stack.md) · [数据地图](../../docs/data-lifecycle.md)
 

@@ -151,7 +151,7 @@ test('智能体仅在本机按账号保存，版本冲突不能静默覆盖', as
     second = await register();
   const get = async cookie => (await request(cookie, '/conversations')).json();
   const { user, agent } = await get(first);
-  assert.deepEqual(agent, { name: 'Ember', description: '', style: '', version: 0 });
+  assert.deepEqual(agent, { name: 'Momo', description: '', style: '', version: 0 });
   const edit = { ...agent, name: ' 松果 ', description: '旅行搭档', style: '先给结论' };
   const put = body => request(first, '/agent', 'PUT', body);
   assert.equal((await a.request('/agent', 'PUT', edit)).status, 404);
@@ -191,7 +191,7 @@ test('生成期间编辑智能体，只有重新生成并审核的版本会提�
   };
   await a.send('你叫什么');
   await a.run();
-  assert.deepEqual(drafts, ['Ember', '松果']);
+  assert.deepEqual(drafts, ['Momo', '松果']);
   assert.deepEqual(
     (await a.history()).replies.map(r => r.reply),
     ['松果']
@@ -272,7 +272,7 @@ test('007 · 语言与倾听各自延续，不跨会话、授权和危机分流'
     last = null;
     assert.equal((await a.send(input, randomUUID(), id)).status, 202);
     await a.run();
-    assert.deepEqual([last.language, last.mode, last.agent.name], [language, mode, 'Ember']);
+    assert.deepEqual([last.language, last.mode, last.agent.name], [language, mode, 'Momo']);
   }
   await check('先听我说，别给建议。', 'zh-CN', 'listen');
   await check('Let me continue.', 'en', 'listen');

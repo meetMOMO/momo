@@ -13,7 +13,7 @@ export function available(port) {
 export async function reuseSite(site) {
   if (await available(site.port)) return false;
   if ((await checkHttp(site)).ready) return true;
-  throw new Error(`${site.name} 端口 ${site.port} 已被占用，未检测到对应的 Ember 页面。`);
+  throw new Error(`${site.name} 端口 ${site.port} 已被占用，未检测到对应的 Momo 页面。`);
 }
 
 export async function preflight() {

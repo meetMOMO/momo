@@ -356,7 +356,7 @@ function Transcript({
             <Pencil size={14} />
           </button>
         ) : (
-          'Ember'
+          'Momo'
         )}
         {localChat ? <ModelPicker models={models} language={language} /> : <span>{uiText(language, 'simulated')}</span>}
       </div>
@@ -420,7 +420,7 @@ function Transcript({
           aria-label={uiText(language, 'message')}
           placeholder={
             localChat
-              ? uiText(language, 'localPlaceholder', { name: agent?.name ?? 'Ember' })
+              ? uiText(language, 'localPlaceholder', { name: agent?.name ?? 'Momo' })
               : uiText(language, 'syntheticPlaceholder')
           }
           value={draft}
@@ -614,7 +614,7 @@ export default function Chat() {
           ) : (
             <div className="welcome">
               <img src="/ember.svg" alt="" width="52" />
-              <h2>{uiText(language, 'welcome', { name: account.agent?.name ?? 'Ember' })}</h2>
+              <h2>{uiText(language, 'welcome', { name: account.agent?.name ?? 'Momo' })}</h2>
               {localChat ? (
                 <>
                   <ModelPicker models={models} language={language} />

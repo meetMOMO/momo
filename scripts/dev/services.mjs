@@ -31,7 +31,7 @@ export async function checkHttp(service) {
       const page = await res.text();
       ready =
         res.ok &&
-        page.includes('name="application-name" content="Ember"') &&
+        page.includes('name="application-name" content="Momo"') &&
         (id === 'web' ? page.includes('/@vite/client') : page.includes('/assets/') && !page.includes('/@vite/client'));
     } else {
       ready = res.ok && (await res.json()).ready === true;

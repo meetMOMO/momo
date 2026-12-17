@@ -27,7 +27,7 @@ test('Nx、编辑器和调试面板使用同一启动入口与端口', () => {
   assert.equal(targets['dev-stack'].options.env.COMPOSE_PROJECT_NAME, 'aiao-ember');
   assert.ok(readJson('package.json').scripts.dev.startsWith(`nx dev ${name}`));
   const [launch, chat, personal] = readJson('.vscode/launch.json').configurations;
-  assert.equal(new RegExp(launch.serverReadyAction.pattern).exec(`Ember 本地调试面板已就绪 ${panelUrl}`)[1], panelUrl);
+  assert.equal(new RegExp(launch.serverReadyAction.pattern).exec(`Momo 本地调试面板已就绪 ${panelUrl}`)[1], panelUrl);
   assert.equal(chat.url, `${address(web)}/chat`);
   assert.equal(personal.url, `${address(web)}/local`);
   const html = readFileSync(new URL('dashboard.html', import.meta.url), 'utf8');
@@ -35,7 +35,7 @@ test('Nx、编辑器和调试面板使用同一启动入口与端口', () => {
     assert.ok(html.includes(`href="${link}"`));
 });
 
-test('空闲端口启动新进程，已有服务必须匹配 Ember 站点和构建模式', async t => {
+test('空闲端口启动新进程，已有服务必须匹配 Momo 站点和构建模式', async t => {
   assert.equal(await reuseSite({ ...web, port: 0 }), false);
   let html = '<html>other</html>';
   const port = await listen(
@@ -44,7 +44,7 @@ test('空闲端口启动新进程，已有服务必须匹配 Ember 站点和构�
   );
   assert.equal(await available(port), false);
   await assert.rejects(reuseSite({ ...web, port }), /端口.*已被占用/);
-  const marker = '<meta name="application-name" content="Ember">';
+  const marker = '<meta name="application-name" content="Momo">';
   html = marker + '<script src="/@vite/client"></script>';
   assert.ok(await reuseSite({ ...web, port }));
   await assert.rejects(reuseSite({ ...pages, port }), /Wrangler/);

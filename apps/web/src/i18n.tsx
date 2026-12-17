@@ -26,7 +26,7 @@ const copy = {
     openaiMissing: '模型不可用，请检查模型配置',
     openaiOffline: 'OpenAI 服务离线，正在重试…',
     modelConflict: '消息未发送。请核对当前模型后重试。',
-    loginTitle: '与 Ember 聊聊',
+    loginTitle: '与 Momo 聊聊',
     localIntro: '账号和对话保存在本机。日期按浏览器时区计算。长期记忆默认关闭，可在「记忆与数据」中开启。',
     syntheticIntro: '这是 AI 对话测试环境。请使用合成数据，避免输入个人信息。',
     localAccount: '本机账号',
@@ -105,7 +105,7 @@ const copy = {
     openaiMissing: 'Model unavailable. Check the model configuration.',
     openaiOffline: 'OpenAI is offline. Retrying…',
     modelConflict: 'Message not sent. Check the current model and try again.',
-    loginTitle: 'Chat with Ember',
+    loginTitle: 'Chat with Momo',
     localIntro:
       'Accounts and conversations are stored on this device. Dates use your browser time zone. Long-term memory is off by default. Enable it under Memory & data.',
     syntheticIntro: 'This is an AI conversation test environment. Use synthetic data and avoid personal information.',

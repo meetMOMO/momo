@@ -108,7 +108,7 @@ async function commitProfile(agentId: string, previous: string, next: string) {
     'git',
     [
       '-c',
-      'user.name=Ember Eval',
+      'user.name=Momo Eval',
       '-c',
       'user.email=eval@example.invalid',
       'commit',

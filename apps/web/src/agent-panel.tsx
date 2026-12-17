@@ -153,7 +153,7 @@ export function AgentPanel({
               type="button"
               className="reset-agent"
               onClick={() => {
-                setDraft({ name: 'Ember', description: '', style: '', version: draft.version });
+                setDraft({ name: 'Momo', description: '', style: '', version: draft.version });
                 setError(undefined);
               }}
             >

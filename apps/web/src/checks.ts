@@ -19,11 +19,11 @@ async function checkHtml(path: string, signal: AbortSignal) {
   const html = await response.text();
   if (
     !response.headers.get('content-type')?.includes('text/html') ||
-    !html.includes('name="application-name" content="Ember"')
+    !html.includes('name="application-name" content="Momo"')
   ) {
-    throw new Error('响应中缺少 Ember 页面标记');
+    throw new Error('响应中缺少 Momo 页面标记');
   }
-  return 'HTTP 200 · text/html · Ember';
+  return 'HTTP 200 · text/html · Momo';
 }
 
 export const checks: Check[] = [

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="1040" viewBox="0 0 1280 1040" role="img" aria-labelledby="title desc" lang="zh-CN">
-  <title id="title">Ember 对话系统架构</title>
+  <title id="title">Momo 对话系统架构</title>
   <desc id="desc">TypeScript API 校验消息、构建上下文并审核完整回复。危机信号触发分级处置和预设回复。PostgreSQL 提交成功后再次校验可见性，再交付文本和可选语音。Trigger.dev 仅调度记忆更新、隐私清理和可选站内问候。</desc>
   <defs>
     <style>
@@ -30,7 +30,7 @@
     <rect width="52" height="52" rx="15" fill="#133b46"/>
     <path d="M26 6C29 17 12 20 12 32a14 14 0 0 0 28 0c0-7-3-13-7-17 1 6-1 9-4 10 2-7 1-14-3-19Z" fill="#ff9860"/>
     <path d="M26 26c0 6-7 8-7 13a7 7 0 0 0 14 0c0-4-3-9-7-13Z" fill="#ffebba"/>
-    <text class="title" x="69" y="19">Ember 对话系统架构</text>
+    <text class="title" x="69" y="19">Momo 对话系统架构</text>
     <text class="small" x="70" y="55">TypeScript API 编排对话 · 提交后交付完整回复</text>
   </g>
   <g transform="translate(704,60)">

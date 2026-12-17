@@ -79,7 +79,7 @@ async function start() {
     server.listen(panelPort, host);
     await once(server, 'listening');
     signal.throwIfAborted();
-    console.info(`Ember 本地调试面板已就绪 ${panelUrl}`);
+    console.info(`Momo 本地调试面板已就绪 ${panelUrl}`);
     await openDashboard().catch(() => console.warn(`请手动打开 ${panelUrl}`));
     if (!signal.aborted) await once(signal, 'abort');
     signal.throwIfAborted();
