@@ -10,7 +10,7 @@ async function notify(step, data = {}) {
     method: 'POST',
     redirect: 'error',
     signal: AbortSignal.timeout(30000),
-    headers: { 'Content-Type': 'application/json', 'X-Ember-Lab': key },
+    headers: { 'Content-Type': 'application/json', 'X-Momo-Lab': key },
     body: JSON.stringify(data)
   });
   if (!response.ok) throw Error(`分机演练阶段 ${step} 被拒绝 ${response.status}`);

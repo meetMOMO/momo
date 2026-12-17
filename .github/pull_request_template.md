@@ -4,7 +4,7 @@
 
 ## Related Stories
 
-<!-- Refs: EMBER-US-XXX。纯维护变更可写不适用。 -->
+<!-- Refs: MOMO-US-XXX。纯维护变更可写不适用。 -->
 
 ## 验证
 

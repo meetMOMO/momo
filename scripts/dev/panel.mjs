@@ -93,7 +93,7 @@ run.onclick = async () => {
   try {
     const response = await fetch('/probe', {
       method: 'POST',
-      headers: { 'X-Ember-Dev': 'probe' },
+      headers: { 'X-Momo-Dev': 'probe' },
       signal: AbortSignal.timeout(12000)
     });
     if (!response.ok) throw new Error();
