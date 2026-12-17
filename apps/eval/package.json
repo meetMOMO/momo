@@ -6,5 +6,9 @@
     "@aiao/ember-admission": "workspace:*",
     "@aiao/ember-probe": "workspace:*",
     "hono": "5.0.3"
+  },
+  "devDependencies": {
+    "@letta-ai/letta-agent-sdk": "0.8.91",
+    "@letta-ai/letta-code": "0.34.103"
   }
 }

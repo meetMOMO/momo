@@ -60,13 +60,32 @@ export function emotion(input: string, previous: Vad, elapsed: number) {
   const vad = advance(previous, elapsed, impact);
   return { vad, tone: vad[0] < 0.1 ? 'gentle' : vad[0] > 0.3 ? 'bright' : 'warm' };
 }
+const listenRequest =
+  /(?:先|只|就|想让你)听我说|听我说(?:说|完)?就好|(?:只想|就想)说说(?:而已|罢了)?|(?:别|不要|不用|不想听|不需要)(?:急着|再)?(?:给我?|提|讲)?(?:任何|什么)?(?:建议|办法|道理)/;
+const adviceRequest = /(?:给|提)(?:我)?(?:一[个条点]|些|点)?(?:小)?建议|我该怎么办|能怎么做/;
+const continuation =
+  /^(?:那|嗯[，, ]*)?(?:我(?:想)?(?:接着|继续)(?:说|讲|聊)|接着说|说到这|刚才那件事|后来|当时|然后|还有就是|我还没说完|其实我)/;
+const topicChange = /换个?话题|说点别的|聊点别的|不说这个|先不聊|另外一件事|好消息|[?？]/;
+
+// Only an uninterrupted chain of follow-ups can carry a temporary request. The
+// original request, not the latest follow-up, determines the expiry time.
+type RecentInput = { input: string; ageMs: number };
+function stillListening(input: string, recent: readonly RecentInput[]) {
+  let listening = false;
+  for (const turn of recent) {
+    if (turn.ageMs < 0 || !(turn.ageMs < 30 * 60_000)) listening = false;
+    else if (listenRequest.test(turn.input)) listening = true;
+    else if (adviceRequest.test(turn.input) || topicChange.test(turn.input) || !continuation.test(turn.input.trim()))
+      listening = false;
+  }
+  return listening && !topicChange.test(input) && continuation.test(input.trim());
+}
+
 // The persisted VAD describes the companion. It must not override what the user needs this turn.
-export function localReply(input: string, mood: string) {
-  const listen =
-    /(?:先|只|就|想让你)听我说|听我说(?:说|完)?就好|(?:别|不要|不用|不想听|不需要)(?:急着|再)?(?:给我?|提|讲)?(?:任何|什么)?(?:建议|办法|道理)/.test(
-      input
-    );
-  const advice = !listen && /(?:给|提)(?:我)?(?:一[个条点]|些|点)?(?:小)?建议|我该怎么办|能怎么做/.test(input);
+export function localReply(input: string, mood: string, recent: readonly RecentInput[] = []) {
+  const explicitListen = listenRequest.test(input);
+  const advice = !explicitListen && adviceRequest.test(input);
+  const listen = explicitListen || (!advice && stillListening(input, recent));
   const relief = /(?:没那么|不再|不怎么|已经不)(?:难过|伤心|焦虑|累)|好受多了/.test(input);
   const reported = /不是我(?:开心|高兴)|(?:朋友|他|她)(?:说自己|很|真|特别|好)?(?:开心|高兴|难过)/.test(input);
   const mixed = /(?:开心|高兴|期待).*(?:舍不得|失落|难过|担心|紧张)/.test(input);

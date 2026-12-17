@@ -26,3 +26,29 @@ test('005 · 延续情绪不覆盖当轮请求和转折', () => {
   expect(localReply('开心但有点舍不得', 'bright').mode).toBe('mixed');
   expect(localReply('我接着说', 'gentle')).toEqual({ tone: 'gentle', mode: 'chat' });
 });
+
+test('005.6 · 先听我说只在连续诉说时延续，明确邀请立即生效', () => {
+  const requested = { input: '我很难过，先别给建议', ageMs: 90_000 };
+  const followUp = { input: '我接着说', ageMs: 30_000 };
+  const listening = { tone: 'gentle', mode: 'listen' };
+  expect(localReply(followUp.input, 'bright', [requested])).toEqual(listening);
+  expect(localReply('后来我才知道原因', 'bright', [requested, followUp])).toEqual(listening);
+  const advice = { input: '然后我该怎么办？', ageMs: 10_000 };
+  expect(localReply(advice.input, 'bright', [requested, followUp]).mode).toBe('advice');
+  expect(localReply('我接着说', 'bright', [requested, advice]).mode).toBe('chat');
+  expect(localReply('我今天只想说说', 'bright')).toEqual(listening);
+});
+
+test('005.7 · 换话题、过期或没有获准历史时不继承，接话不续期', () => {
+  const requested = { input: '先听我说', ageMs: 30 * 60_000 - 1 };
+  const followUp = { input: '我接着说', ageMs: 1000 };
+  const reply = (...inputs) => localReply('我接着说', 'bright', inputs).mode;
+  expect(reply(requested)).toBe('listen');
+  expect(reply({ ...requested, ageMs: 30 * 60_000 }, followUp)).toBe('chat');
+  expect(reply({ ...requested, ageMs: -1 })).toBe('chat');
+  expect(reply()).toBe('chat');
+  for (const input of ['换个话题，今天有个好消息', '周末想去哪儿？', '我接着说另外一件事', '帮我算一下 1+1']) {
+    expect(localReply(input, 'bright', [requested]).mode).toBe('chat');
+    expect(reply(requested, { input, ageMs: 1000 })).toBe('chat');
+  }
+});

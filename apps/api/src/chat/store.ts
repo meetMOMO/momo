@@ -23,6 +23,7 @@ export type Turn = {
   user_id: string;
   conversation_id: string;
   client_message_id: string;
+  received_at: string;
   input: string;
   kind: Kind;
   state: string;

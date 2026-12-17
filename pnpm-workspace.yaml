@@ -5,3 +5,7 @@ allowBuilds:
   nx: true
   esbuild: true
   workerd: true
+  '@letta-ai/letta-code': false
+  '@scarf/scarf': false
+  node-pty: false
+  protobufjs: false

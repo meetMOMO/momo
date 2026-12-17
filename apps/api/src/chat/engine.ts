@@ -187,21 +187,28 @@ async function localHistory(
   t: Turn,
   { keys, excludeFromHistory }: Awaited<ReturnType<typeof buildContext>>
 ) {
-  const recent = await tx.execute<{ input: string; reply: string; used_keys: FactKey[] }>(sql`
-    select input,reply,used_keys from turns where user_id=${t.user_id} and conversation_id=${t.conversation_id}
+  const recent = await tx.execute<{ input: string; reply: string; received_at: string; used_keys: FactKey[] }>(sql`
+    select input,reply,received_at,used_keys from turns where user_id=${t.user_id} and conversation_id=${t.conversation_id}
       and state='committed' and kind='normal' and removed_at is null and source_no<${t.source_no}
       and memory_version=${t.memory_version} and data_version=${t.data_version}
       order by source_no desc limit 8`);
   const history = [];
+  const inputs = [];
+  const received = new Date(t.received_at).getTime();
   let remaining = 4000;
-  for (const { input, reply, used_keys } of recent.rows) {
-    if (used_keys.some(key => excludeFromHistory.has(key))) continue;
+  let contiguous = true;
+  for (const { input, reply, received_at, used_keys } of recent.rows) {
+    if (used_keys.some(key => excludeFromHistory.has(key))) {
+      contiguous = false;
+      continue;
+    }
     remaining -= input.length + reply.length;
     if (remaining < 0) break;
     history.push({ input, reply });
+    if (contiguous) inputs.push({ input, ageMs: received - new Date(received_at).getTime() });
     for (const key of used_keys) if (!keys.includes(key)) keys.push(key);
   }
-  return history.reverse();
+  return { pairs: history.reverse(), inputs: inputs.reverse() };
 }
 async function prepare(engine: Engine, t: Turn): Promise<Candidate> {
   if (t.kind === 'safe') return { kind: 'safe', text: safeReply };
@@ -232,7 +239,7 @@ async function prepare(engine: Engine, t: Turn): Promise<Candidate> {
   });
   const { vad, tone } = emotion(t.input, relation.vad, at.getTime() - new Date(relation.updated_at).getTime());
   const persona = engine.provider.localModel ? localPersona(relation.agent_version) : version.persona;
-  const expression = engine.provider.localModel ? localReply(t.input, tone) : { tone };
+  const expression = engine.provider.localModel ? localReply(t.input, tone, history?.inputs) : { tone };
   try {
     const draft = await routed(engine, t, 'generation', (provider, id, signal) =>
       provider.generate(
@@ -241,7 +248,7 @@ async function prepare(engine: Engine, t: Turn): Promise<Candidate> {
           ...expression,
           input: t.input,
           context: memory.context,
-          history,
+          history: history?.pairs,
           ...(engine.provider.localModel
             ? { agent: relation.agent_profile ?? defaultAgent, userName: memory.userName, colorOnly: memory.colorOnly }
             : {})

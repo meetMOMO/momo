@@ -207,14 +207,50 @@ test('004/005 · 本机版本随审核一起提交，连续报喜后切换到倾
     prompts.push(prompt);
     return '普通回复';
   };
-  for (const input of ['好消息，今天很开心', '我成功了', '我很难过，先别给建议', '现在可以给我一个小建议了']) {
+  for (const input of [
+    '好消息，今天很开心',
+    '我成功了',
+    '我很难过，先别给建议',
+    '我接着说',
+    '后来我才知道原因',
+    '现在可以给我一个小建议了',
+    '我接着说'
+  ]) {
     await a.send(input);
     await a.run();
   }
-  assert.equal(prompts[2].tone, 'gentle');
-  assert.equal(prompts[2].mode, 'listen');
-  assert.equal(prompts[3].mode, 'advice');
+  for (const prompt of prompts.slice(2, 5)) {
+    assert.equal(prompt.tone, 'gentle');
+    assert.equal(prompt.mode, 'listen');
+  }
+  assert.equal(prompts[5].mode, 'advice');
+  assert.equal(prompts[6].mode, 'chat');
   assert.deepEqual(await a.query(sql`select distinct persona from turns`), [{ persona: 'ember-local-3/0' }]);
-  assert.equal((await a.changes())[0].events, 4);
+  assert.equal((await a.changes())[0].events, 7);
   assert.deepEqual(await a.query(sql`select * from facts`), []);
+});
+
+test('005.7 · 倾听不跨账号、会话、记忆授权或话题', async t => {
+  const { a, b, provider } = await fixture(t);
+  provider.localModel = 'qwen3:8b';
+  let current;
+  provider.generate = async prompt => {
+    current = prompt.mode;
+    return '普通回复';
+  };
+  async function check(input, mode, actor = a, conversation = actor.id) {
+    current = undefined;
+    assert.equal((await actor.send(input, randomUUID(), conversation)).status, 202);
+    await actor.run();
+    assert.equal(current, mode);
+  }
+  await check('先听我说', 'listen');
+  await check('我接着说', 'chat', b);
+  await check('我接着说', 'chat', a, await a.create());
+  await check('我接着说', 'listen');
+  await check('换个话题', 'chat');
+  await check('我接着说', 'chat');
+  await check('先听我说', 'listen');
+  assert.equal((await a.request('/memory', 'PUT', { enabled: true })).status, 204);
+  await check('我接着说', 'chat');
 });
