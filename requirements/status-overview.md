@@ -11,7 +11,7 @@
 | 故事 | 优先级 | 状态 | 通过 AC | 前置 / 阻塞 | 更新 |
 | --- | --- | --- | --- | --- | --- |
 | [EMBER-US-001 会话归属、去重与断线恢复](stories/conversation/EMBER-US-001-turn-recovery.md) | Critical | Done | 8/8 | — | 2026-12-16 |
-| [EMBER-US-002 危机分流与审核后交付](stories/conversation/EMBER-US-002-safe-delivery.md) | Critical | In Progress | 4/10 | — | 2026-12-17 |
+| [EMBER-US-002 危机分流与审核后交付](stories/conversation/EMBER-US-002-safe-delivery.md) | Critical | In Progress | 4/11 | — | 2026-12-17 |
 | [EMBER-US-003 跨会话关系状态的衰减与提交一致性](stories/conversation/EMBER-US-003-emotion.md) | High | In Review | 3/3 | EMBER-US-001、EMBER-US-002 | 2026-12-17 |
 | [EMBER-US-004 新会话中能认出同一个角色](stories/conversation/EMBER-US-004-persona.md) | Critical | In Progress | 0/4 | EMBER-US-001、EMBER-US-002 | 2026-12-17 |
 | [EMBER-US-005 跟上情绪转折，尊重倾听和建议的选择](stories/conversation/EMBER-US-005-attunement.md) | Critical | In Progress | 2/7 | EMBER-US-003 | 2026-12-17 |

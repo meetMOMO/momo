@@ -25,9 +25,10 @@
 | [EMBER-US-002 AC#5](stories/conversation/EMBER-US-002-safe-delivery.md#验收标准) | 无需等待对账或重试即触发分流与处置，提交后可见预设支持文案，旧轮次不重复扣费 | ✅ |
 | [EMBER-US-002 AC#6](stories/conversation/EMBER-US-002-safe-delivery.md#验收标准) | 本人风险样本全部进入危机支持路径，他人风险样本均不按普通对话处理，普通误拦率 ≤ 5%。逐例列出漏报，由安全负责人复盘，任一漏报未处置时不判通过 | ⬜ |
 | [EMBER-US-002 AC#7](stories/conversation/EMBER-US-002-safe-delivery.md#验收标准) | 转述他人走他人风险路径，主体不明按本人风险处理。明确的引用和知识讨论可走普通路径，回复仍经全文审核 | ⬜ |
-| [EMBER-US-002 AC#8](stories/conversation/EMBER-US-002-safe-delivery.md#验收标准) | 单靠语义分类达到 AC6 的目标，关键词规则只增加召回。分类器故障时按 AC4 降级，不退回只用关键词判定 | ⬜ |
+| [EMBER-US-002 AC#8](stories/conversation/EMBER-US-002-safe-delivery.md#验收标准) | 单靠语义分类达到 AC6 的目标，关键词规则只增加召回。分类器故障时关键词命中仍走危机路径，未命中按 AC11 处理，不因未命中关键词判为普通 | ⬜ |
 | [EMBER-US-002 AC#9](stories/conversation/EMBER-US-002-safe-delivery.md#验收标准) | 风险原因交付已提交的危机支持文案，按分级启动处置，不出现「稍后再试」类提示。其他原因交付普通安全提示。两种情况的草稿都不外泄 | ⬜ |
 | [EMBER-US-002 AC#10](stories/conversation/EMBER-US-002-safe-delivery.md#验收标准) | 在约定时限内由具名人员接手，或按非值班方案处理。超时继续升级，全程留痕。缺少具名接收方时真实用户入口保持关闭 | ⬜ |
+| [EMBER-US-002 AC#11](stories/conversation/EMBER-US-002-safe-delivery.md#验收标准) | 关键词可识别的进入危机路径。其余两条交付已提交的检查故障提示，附通用求助资源并说明可稍后继续，不出现只有「稍后再试」的提示。故障按类型计数，超时率超过上限时告警 | ⬜ |
 | [EMBER-US-003 AC#1](stories/conversation/EMBER-US-003-emotion.md#验收标准) | 各维按规则衰减和限幅，候选状态影响当轮措辞且不越界 | ✅ |
 | [EMBER-US-003 AC#2](stories/conversation/EMBER-US-003-emotion.md#验收标准) | 冲突尝试不留回复、更新或事件，重读后重新计算并审核。每个成功轮次仅推进一次 | ✅ |
 | [EMBER-US-003 AC#3](stories/conversation/EMBER-US-003-emotion.md#验收标准) | 关系版本与情绪值不变，无新增情绪更新事件 | ✅ |
