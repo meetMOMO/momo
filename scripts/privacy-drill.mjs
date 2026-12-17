@@ -14,7 +14,8 @@ await laboratory(async ({ start, psql, compose, docker }) => {
       ['city', 'all'].map(async (key, i) => {
         const suffix = i ? 'b' : 'a';
         const user = `synthetic-${suffix}`;
-        const context = await browser.newContext({ baseURL });
+        // The drill asserts the Chinese UI, which follows the browser language. Pin it like the Playwright suites.
+        const context = await browser.newContext({ baseURL, locale: 'zh-CN' });
         const page = await context.newPage();
         page.setDefaultTimeout(10000);
         const text = name => page.getByText(name, { exact: true });

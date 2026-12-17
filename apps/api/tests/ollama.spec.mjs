@@ -158,6 +158,13 @@ test('007 · 英文倾听只保留完整陈述，姓名原文和已授权事实�
   expect(await generate('请用英文回答，我叫什么？', 'I am 夏雨.', { userName: '夏雨' })).toBe('Your name is 夏雨.');
   expect(await generate('What’s your name?', 'I am 夏雨.')).toContain('I’m 小满');
   expect(await generate('What’s my name?', 'Ava', { userName: null })).toContain('don’t know');
+  // A brand rename once turned "remember" into "remmomo" in these patterns.
+  expect(await generate('Do you remember my name?', 'I am 夏雨.', { userName: '夏雨' })).toBe('Your name is 夏雨.');
+  expect(
+    await generate('Do you remember my hobby?', 'We took photos.', {
+      context: ['You mentioned that you like photography.']
+    })
+  ).toBe('You mentioned that you like photography.');
   expect(
     await generate('What is my hobby?', 'We took photos.', { context: ['You mentioned that you like photography.'] })
   ).toBe('You mentioned that you like photography.');

@@ -132,7 +132,7 @@ export function prepareDraft(prompt: Prompt, draft: string) {
         : '我还不确定你喜欢什么颜色。';
   if (
     /^(?:我喜欢(?:什么|啥)|我的?(?:爱好|兴趣|偏好)(?:是什么)?)(?:吗|呢|来着)?$/.test(question) ||
-    /^(?:what do i (?:like|enjoy)|(?:what(?:['’]s| is| are)|do you remmomo) my (?:favou?rite )?(?:hobby|hobbies))$/i.test(
+    /^(?:what do i (?:like|enjoy)|(?:what(?:['’]s| is| are)|do you remember) my (?:favou?rite )?(?:hobby|hobbies))$/i.test(
       english
     )
   ) {
@@ -142,7 +142,7 @@ export function prepareDraft(prompt: Prompt, draft: string) {
   if (
     prompt.userName !== undefined &&
     (/^(?:我叫什么(?:名字)?|我的?(?:名字|姓名|称呼)(?:是(?:什么|啥))?)(?:吗|呢|来着)?$/.test(question) ||
-      /^(?:what(?:['’]s| is)|do you (?:remmomo|know)) my name$/i.test(english))
+      /^(?:what(?:['’]s| is)|do you (?:remember|know)) my name$/i.test(english))
   ) {
     const name = prompt.userName;
     if (!name)

@@ -498,7 +498,7 @@ export async function buildContext(
       say(
         `${history ? '你以前提到过' : '你提到的'}${key === 'city' && history ? '居住地' : descriptions[key]}是${value}。`
       );
-    else if (/[?？]|哪|什么|记得|\b(?:what|do you remmomo)\b/i.test(t.input))
+    else if (/[?？]|哪|什么|记得|\b(?:what|do you remember)\b/i.test(t.input))
       say(`我没有可以确认的${descriptions[key]}记录。`);
   }
   return {

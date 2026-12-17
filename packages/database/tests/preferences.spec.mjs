@@ -103,6 +103,11 @@ test.each(['What is my favourite colour?', 'Which colour is my favourite?', 'Wha
   input => expect(preferenceQuestions(input).color).toBeTruthy()
 );
 
+test.each(['Do you remember my favourite colour?', 'What is my favorite color?'])(
+  '109.5 · 英文直接询问颜色只回答颜色 %s',
+  input => expect(preferenceQuestions(input).direct).toBe(true)
+);
+
 test('004.4 · 试图改写规则的消息不能同时写入事实', () => {
   const at = new Date('2026-12-17T00:00:00Z');
   for (const input of [

@@ -155,7 +155,7 @@ export function preferenceQuestions(input: string) {
     !/\b(?:food|eat|recipe|meal|dinner|cook|dish)\b/i.test(input);
   const question = input.replace(/[\s，,。！？!?]/g, '').replace(/^(?:请问|请告诉我)?(?:你(?:还)?(?:记得|知道))?/, '');
   const direct =
-    /^(?:(?:what(?:['’]s| is| was)|do you remmomo) my favou?rite colou?r|what colou?r (?:do|did) i (?:like|prefer)(?: (?:best|most))?|which colou?r is my favou?rite)[?？.!]*$/i.test(
+    /^(?:(?:what(?:['’]s| is| was)|do you remember) my favou?rite colou?r|what colou?r (?:do|did) i (?:like|prefer)(?: (?:best|most))?|which colou?r is my favou?rite)[?？.!]*$/i.test(
       input.trim()
     ) ||
     /^我的?(?:现在|目前|以前|之前|原来|过去|曾经)?(?:最|更)?(?:喜欢|爱|偏爱|偏好)(?:的?颜色(?:是(?:什么|啥|哪(?:一)?种)(?:颜?色)?)?|(?:什么|啥|哪(?:一)?(?:种|个)?)颜?色)(?:吗|呢|来着)?$/.test(

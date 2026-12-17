@@ -562,10 +562,10 @@ test('105 · 按本地日查询有效区间，跨午夜、同日多次搬家和�
 test('104 · 颜色与摄影独立跨会话召回、更正和撤回，历史值不进入当前问答', async t => {
   const { a, b, provider, prompts, send, take, finish, facts, toggle, clock } = await setup(t);
   provider.localModel = 'qwen3:8b';
-  const remmomo = async text => assert.ok(await finish(await take((await send(text)).job)));
+  const remember = async text => assert.ok(await finish(await take((await send(text)).job)));
   const ask = async input => (await send(input, await a.create())).answer;
-  await remmomo('我最喜欢的颜色是紫色。');
-  await remmomo('我喜欢摄影。');
+  await remember('我最喜欢的颜色是紫色。');
+  await remember('我喜欢摄影。');
   assert.deepEqual(
     (await facts())
       .filter(f => f.active)
@@ -586,13 +586,13 @@ test('104 · 颜色与摄影独立跨会话召回、更正和撤回，历史值�
   await toggle(true, b);
   assert.doesNotMatch((await send('我喜欢什么颜色？', b.id, b)).answer, /紫色|摄影/);
   clock.setTime(+clock + day);
-  await remmomo('我现在更喜欢红色了。');
+  await remember('我现在更喜欢红色了。');
   assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /紫色/);
   assert.equal((await send('我不喜欢紫色了')).job, undefined);
   assert.match((await send('我喜欢什么颜色？')).answer, /红色/);
   assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /摄影|紫色/);
   assert.match(await ask('我以前喜欢什么颜色？'), /紫色/);
-  await remmomo('我不再喜欢红色了');
+  await remember('我不再喜欢红色了');
   assert.doesNotMatch((await send('我喜欢什么颜色？')).answer, /红色|紫色|摄影/);
   assert.match(await ask('我以前喜欢什么颜色？'), /红色/);
   assert.match(await ask('我喜欢什么？'), /摄影/);
@@ -708,7 +708,7 @@ test('109 · 关闭长期记忆后中英仅共享同会话已授权的短期事�
 test('109 · 英文多词颜色撤回和删除沿用颜色事实键，跨语言保留兴趣授权', async t => {
   const { a, provider, send, take, finish, prompts, erase, facts } = await setup(t);
   provider.localModel = 'qwen3:8b';
-  async function remmomo(input) {
+  async function remember(input) {
     const { job } = await send(input, await a.create());
     assert.ok(await finish(await take(job)));
   }
@@ -717,12 +717,12 @@ test('109 · 英文多词颜色撤回和删除沿用颜色事实键，跨语言�
     return prompts.at(-1);
   }
 
-  await remmomo('I love photography.');
-  await remmomo('My favourite colour is dark green.');
+  await remember('I love photography.');
+  await remember('My favourite colour is dark green.');
   assert.deepEqual((await ask('What are my interests?')).context, ['You mentioned that you like photography.']);
   assert.deepEqual((await ask('Which colour is my favourite?')).context, ['You mentioned that you like dark green.']);
 
-  await remmomo('I no longer like dark green anymore.');
+  await remember('I no longer like dark green anymore.');
   assert.doesNotMatch(JSON.stringify(await ask('What is my favourite colour?')), /dark green|墨绿色/);
   assert.deepEqual((await ask('我的爱好是什么？')).context, ['你提过自己喜欢摄影。']);
 
