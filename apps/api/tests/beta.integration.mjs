@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { sql } from '@/momo-database';
+import { sql } from '@momo/momo-database';
 import { fixture } from './fixture.mjs';
 import { greet, localWindow } from '../dist/chat/greetings.js';
 const day = 86400000;

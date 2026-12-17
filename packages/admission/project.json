@@ -1,6 +1,6 @@
 {
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
-  "name": "@/momo-admission",
+  "name": "@momo/momo-admission",
   "projectType": "library",
   "targets": {
     "lint": {},

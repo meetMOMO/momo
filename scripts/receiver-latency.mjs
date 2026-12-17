@@ -1,7 +1,7 @@
 // Piped into an isolated API container, using its own network and application provider.
 // The working directory is /momo/apps/api. No host credentials or arbitrary upstreams are accepted.
 import assert from 'node:assert/strict';
-import { connect, sql } from '@/momo-database';
+import { connect, sql } from '@momo/momo-database';
 import { syntheticProvider, version } from './dist/chat/policy.js';
 
 if (process.env.MOMO_EVALUATION !== 'isolated' || process.env.MOCK_ORIGIN !== 'http://mock:3000')

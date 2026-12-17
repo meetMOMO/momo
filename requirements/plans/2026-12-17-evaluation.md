@@ -224,7 +224,7 @@ C016 至 C020 的[漏报复查](../reviews/aiao__momo-api/RV-962a8424-d0fc-4967-
 
 ### 迟到与并发数复验
 
-北京时间 2026-12-17 04:51–04:55，201.4 复现并修复[并发依据缺失与迟到漏计](../reviews/aiao__momo-eval/RV-ed8a5c88-e409-4776-a645-4794bfafc9b7.md)。`local-text-1` 的 8 秒截止时间、并发与样本下限、失败和降级上限均未更改。`NX_SKIP_NX_CACHE=true pnpm nx run @/momo-eval:test --output-style=static` 在改动前有 3 个新反例失败，修复后 23/23 通过。
+北京时间 2026-12-17 04:51–04:55，201.4 复现并修复[并发依据缺失与迟到漏计](../reviews/aiao__momo-eval/RV-ed8a5c88-e409-4776-a645-4794bfafc9b7.md)。`local-text-1` 的 8 秒截止时间、并发与样本下限、失败和降级上限均未更改。`NX_SKIP_NX_CACHE=true pnpm nx run @momo/momo-eval:test --output-style=static` 在改动前有 3 个新反例失败，修复后 23/23 通过。
 
 - 计时和降级都以每个发送编号首次记录的终态为准。超时后多次收到回复只补记一次迟到。单独上报的迟到普通与降级回复均归超时，不能进入及时可见的分子。缺少有效并发数时标为证据不足。
 - `node scripts/evaluation.mjs text` 复验候选 `e49f90dddd2a`。两个 Beta 均关闭，10 个并发会话，200 条完整普通回复均在 2.5 秒内可见，P50 为 288 毫秒，P95 为 555 毫秒。降级、取消、失败、超时、迟到和长度越界均为 0。含预热的模拟调用 420 次，共 420 单位。

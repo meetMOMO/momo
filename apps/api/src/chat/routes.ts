@@ -17,7 +17,7 @@ import {
   candidateList,
   decide,
   isLocalUser
-} from '@/momo-database';
+} from '@momo/momo-database';
 import { ticket, speechConsent, streamAudio } from './speech.js';
 import { inbox, greetingConsent } from './greetings.js';
 import { localLogin } from './local-account.js';

@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/nx/schemas/project-schema.json",
-  "name": "@/momo",
+  "name": "@momo/momo",
   "targets": {
     "dev-ports": { "command": "node scripts/dev/ports.mjs", "cache": false },
     "dev-stack": {
@@ -11,7 +11,7 @@
     },
     "dev": {
       "command": "node scripts/dev/start.mjs",
-      "dependsOn": ["dev-stack", { "projects": ["@/momo-web"], "target": "build" }],
+      "dependsOn": ["dev-stack", { "projects": ["@momo/momo-web"], "target": "build" }],
       "cache": false,
       "continuous": true,
       "readyWhen": { "url": "http://127.0.0.1:4872/" }

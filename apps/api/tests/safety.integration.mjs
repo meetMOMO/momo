@@ -10,8 +10,8 @@ import {
   finishAttempt,
   screeningAlerts,
   screeningHealth
-} from '@/momo-database';
-import { parsePlan } from '@/momo-admission';
+} from '@momo/momo-database';
+import { parsePlan } from '@momo/momo-admission';
 import { fixture } from './fixture.mjs';
 import { webhook } from '../dist/chat/escalation.js';
 import { lockAccount } from '../dist/chat/store.js';

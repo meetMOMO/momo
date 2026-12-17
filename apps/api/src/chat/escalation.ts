@@ -1,4 +1,4 @@
-import type { OncallPlan, Receiver } from '@/momo-admission';
+import type { OncallPlan, Receiver } from '@momo/momo-admission';
 
 // The receiver gets a case reference, protocol, region and reason. Never the user's words or identifier.
 export type CasePayload = { case: string; protocol: string; region: string; reason: string };

@@ -10,7 +10,7 @@ import {
   renderProjection,
   sql,
   takeJob
-} from '@/momo-database';
+} from '@momo/momo-database';
 import { fixture } from './fixture.mjs';
 
 async function setup(t) {

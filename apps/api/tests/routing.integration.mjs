@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
-import { sql, connect, processJob, takeJob } from '@/momo-database';
+import { sql, connect, processJob, takeJob } from '@momo/momo-database';
 import { fixture } from './fixture.mjs';
 import { syntheticProvider, safeReply } from '../dist/chat/policy.js';
 

@@ -2,8 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
-import { sql, connect, processJob, takeJob } from '@/momo-database';
-import { roles, authorizedScope, blankDossier, signedData } from '@/momo-admission';
+import { sql, connect, processJob, takeJob } from '@momo/momo-database';
+import { roles, authorizedScope, blankDossier, signedData } from '@momo/momo-admission';
 import { fixture } from './fixture.mjs';
 import { version, Refused } from '../dist/chat/policy.js';
 

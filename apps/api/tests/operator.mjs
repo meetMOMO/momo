@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as wait } from 'node:timers/promises';
-import { connect, sql, queueHealth } from '@/momo-database';
+import { connect, sql, queueHealth } from '@momo/momo-database';
 import { version } from '../dist/chat/policy.js';
 import { fixture } from './fixture.mjs';
 

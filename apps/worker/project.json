@@ -1,6 +1,6 @@
 {
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
-  "name": "@/momo-worker",
+  "name": "@momo/momo-worker",
   "projectType": "application",
   "targets": {
     "lint": {},

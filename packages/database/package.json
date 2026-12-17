@@ -1,5 +1,5 @@
 {
-  "name": "@/momo-database",
+  "name": "@momo/momo-database",
   "private": true,
   "type": "module",
   "exports": "./dist/index.js",

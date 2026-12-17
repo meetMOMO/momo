@@ -13,7 +13,7 @@ import {
   confirmFacts,
   guardedJob,
   replay
-} from '@/momo-database';
+} from '@momo/momo-database';
 import { fixture } from './fixture.mjs';
 
 const day = 86400000;
@@ -225,7 +225,7 @@ async function deliverExport(ctx, actor) {
   const receipt = await (await actor.request('/exports', 'POST')).json();
   const [pending] = await actor.query(sql`select id from outbox where reference=${receipt.id}`);
   const job = await take(pending.id);
-  const { buildExport } = await import('@/momo-database');
+  const { buildExport } = await import('@momo/momo-database');
   assert.equal(await finishJob(worker, job, tx => buildExport(tx, receipt.id, clock)), true);
   const download = () => actor.request(`/exports/${receipt.id}`);
   const file = await download();
@@ -304,7 +304,7 @@ test('101.4,103.8 · cleanup is keyed by deletion and target, independent of fut
     (await a.request(`/deletions/${deletion.id}/status`, 'POST', { user: a.user, proof: deletion.proof })).json();
   const [online] = await a.query(sql`select id from outbox where reference=${deletion.id} and operation='online'`);
   const job = await take(online.id);
-  const { verifyCleanup } = await import('@/momo-database');
+  const { verifyCleanup } = await import('@momo/momo-database');
   const complete = () => finishJob(worker, job, tx => verifyCleanup(tx, job));
   assert.equal(await complete(), true);
   assert.equal(await complete(), false);
@@ -316,7 +316,7 @@ test('101.4,103.8 · cleanup is keyed by deletion and target, independent of fut
 
 for (const action of ['delete', 'disable', 'late', 'control', 'invention'])
   test(`101.7,102.7 · worker receiver boundary ${action}`, async t => {
-    const { processJob, localExtractor } = await import('@/momo-database');
+    const { processJob, localExtractor } = await import('@momo/momo-database');
     const { worker, clock, a, send, take, toggle, erase } = await setup(t);
     const job = await take((await send('我住在苏州，假如我喜欢摄影')).job);
     let count = 0;
@@ -367,7 +367,7 @@ test('103.1 · preview finds direct mentions, binds extra fragments and retains 
 for (const key of ['city', 'all'])
   test(`103.3 D6 · ${key} timeout, invalid proof, alert, replay and duplicate receipts`, async t => {
     const { a, worker, clock, send, take, erase } = await setup(t);
-    const { queueHealth, alerts, processJob } = await import('@/momo-database');
+    const { queueHealth, alerts, processJob } = await import('@momo/momo-database');
     await send('我住在苏州');
     const deletion = await erase(key);
     const [target] = await a.query(sql`select id from outbox where reference=${deletion.id} and operation='external'`);

@@ -1,4 +1,4 @@
-import type { ProbeApi } from '@/momo-probe';
+import type { ProbeApi } from '@momo/momo-probe';
 import { hc } from 'hono/client';
 
 export type Check = {

@@ -1,4 +1,4 @@
-import { version } from '@/momo-admission';
+import { version } from '@momo/momo-admission';
 import type { ReplyLanguage } from './language.js';
 import type { Agent } from './agent.js';
 export { version };

@@ -7,7 +7,7 @@
 启动 Docker 和支持 `--wait` 的 Compose，在仓库根执行以下任一命令。
 
 ```bash
-pnpm nx dev momo     # 根项目全名为 @/momo
+pnpm nx dev momo     # 根项目全名为 @momo/momo
 pnpm dev              # 同一目标，持续输出日志
 ```
 
@@ -83,7 +83,7 @@ pnpm eval:compare
 只验证自定义地址和失败清理时，使用本机假服务，无需真实密钥：
 
 ```bash
-pnpm nx run @/momo-eval:build
+pnpm nx run @momo/momo-eval:build
 node --test apps/eval/tests/letta-provider.integration.mjs
 ```
 
@@ -107,15 +107,15 @@ pnpm pages:test                                        # 独立使用 127.0.0.1:
 
 ## 仓库脚本
 
-仓库维护工具放在 `scripts/`，由[根项目](../project.json) `@/momo` 统一运行。Node.js 直接执行 TypeScript 脚本，`pnpm typecheck` 单独[检查类型](tsconfig.json)。
+仓库维护工具放在 `scripts/`，由[根项目](../project.json) `@momo/momo` 统一运行。Node.js 直接执行 TypeScript 脚本，`pnpm typecheck` 单独[检查类型](tsconfig.json)。
 
 [需求检查脚本](audit/requirements.ts)读取 Markdown，检查本地链接，核对或更新状态总览和能力矩阵。[文档解析模块](audit/requirements-docs.ts)负责验证故事、史诗、验收标准和前置依赖，并生成这两份视图。
 
 ```bash
 pnpm nx show projects
 pnpm dep-graph
-pnpm nx show project @/momo
-pnpm nx run @/momo:audit-requirements
+pnpm nx show project @momo/momo
+pnpm nx run @momo/momo:audit-requirements
 ```
 
 ## 选择检查范围
@@ -140,7 +140,7 @@ pnpm nx run @/momo:audit-requirements
 
 ## 添加项目
 
-1. 将独立应用放入 `apps/<name>`，共享库放入 `packages/<name>`。在 `project.json` 中分别设置 `projectType` 为 `application` 或 `library`。保持 `package.json` 与 `project.json` 名称相同，使用 `@/momo-` 前缀。仓库内部成员使用 `private: true`。
+1. 将独立应用放入 `apps/<name>`，共享库放入 `packages/<name>`。在 `project.json` 中分别设置 `projectType` 为 `application` 或 `library`。保持 `package.json` 与 `project.json` 名称相同，使用 `@momo/momo-` 前缀。仓库内部成员使用 `private: true`。
 2. 为普通 TypeScript 项目添加 `src/`、`tests/` 及继承[基础配置](../tsconfig.base.json)的 `tsconfig.json`。声明 `lint`、`typecheck`、`test`、`build` 四个目标即可复用 [nx.json](../nx.json) 默认配置。自定义构建工具时，在对应项目内指定命令、输入与产物目录。
 3. 跨项目导入通过包名和 `workspace:*` 依赖声明。Nx 根据依赖图先构建共享库，再编译使用方。默认用 Vitest 运行 `tests/` 下的单元测试。Node 项目测试读取编译产物。读取全仓文件或修改源文件的任务应声明完整输入或关闭缓存。
 4. 运行 `pnpm install` 更新锁文件，用 `pnpm nx show projects` 确认发现新成员，再运行 `pnpm test-all`。提交时包含清单、项目配置和锁文件。
@@ -240,7 +240,7 @@ node scripts/review/scores.mjs "$kit" momo-text-A.json momo-text-B.json requirem
 
 ## 离线准入核验
 
-先运行 `pnpm nx run @/momo-eval:build`。用独立核对的当前范围生成材料。仓库中的 [本地范围](review/scope.local.json)只用于演练，年龄、地区和邀请方式均为测试值。实际候选范围应由相应负责人另行提供。
+先运行 `pnpm nx run @momo/momo-eval:build`。用独立核对的当前范围生成材料。仓库中的 [本地范围](review/scope.local.json)只用于演练，年龄、地区和邀请方式均为测试值。实际候选范围应由相应负责人另行提供。
 
 ```bash
 node apps/eval/dist/dossier.js init scripts/review/scope.local.json > dossier.json
