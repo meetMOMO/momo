@@ -415,3 +415,22 @@
     padding-inline: 10px;
   }
 }
+
+.language-picker {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.language-picker select {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 8px;
+  padding: 7px 8px;
+}
+.login-heading .language-picker {
+  margin-left: auto;
+  min-width: 132px;
+}

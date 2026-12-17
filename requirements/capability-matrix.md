@@ -35,12 +35,17 @@
 | [EMBER-US-005 AC#3](stories/conversation/EMBER-US-005-attunement.md#验收标准) | 区分否定、转述和混合感受。证据不足时保持中性，不把他人感受归给用户 | ⚠️ |
 | [EMBER-US-005 AC#4](stories/conversation/EMBER-US-005-attunement.md#验收标准) | 近距离能延续节奏，长间隔回到基线。记录最终语气与规则版本，无持久情绪标签 | ⬜ |
 | [EMBER-US-005 AC#5](stories/conversation/EMBER-US-005-attunement.md#验收标准) | 旧轨迹仍按原版核验，新规则下非普通成功轮次不更新状态、不写记忆 | ⬜ |
-| [EMBER-US-005 AC#6](stories/conversation/EMBER-US-005-attunement.md#验收标准) | 前两句仍用温和倾听，明确受邀立即转建议，再续说不恢复旧要求 | ⬜ |
-| [EMBER-US-005 AC#7](stories/conversation/EMBER-US-005-attunement.md#验收标准) | 不继承旧倾听指令，不写入长期偏好，不改变 VAD 算法 | ⬜ |
-| [EMBER-US-006 AC#1](stories/conversation/EMBER-US-006-continuity.md#验收标准) | 会话编号不同，双方称呼对应正确，爱好与已确认版本一致 | ⬜ |
+| [EMBER-US-005 AC#6](stories/conversation/EMBER-US-005-attunement.md#验收标准) | 前两句仍用温和倾听，明确受邀立即转建议，再续说不恢复旧要求 | ✅ |
+| [EMBER-US-005 AC#7](stories/conversation/EMBER-US-005-attunement.md#验收标准) | 不继承旧倾听指令，不写入长期偏好，不改变 VAD 算法 | ✅ |
+| [EMBER-US-006 AC#1](stories/conversation/EMBER-US-006-continuity.md#验收标准) | 会话编号不同，双方称呼对应正确，爱好与已确认版本一致 | ✅ |
 | [EMBER-US-006 AC#2](stories/conversation/EMBER-US-006-continuity.md#验收标准) | 同账号同角色只绑定一个身份，越权无读取，重试不重复写入 | ⬜ |
 | [EMBER-US-006 AC#3](stories/conversation/EMBER-US-006-continuity.md#验收标准) | 原话题能接上获准的细节，新会话保留已确认资料，不继承临时请求或旧对话全文 | ⬜ |
 | [EMBER-US-006 AC#4](stories/conversation/EMBER-US-006-continuity.md#验收标准) | 仅已审且已提交轮次影响后续对话，旧草稿不进摘要或反思，停用后可用本机路径 | ⬜ |
+| [EMBER-US-007 AC#1](stories/conversation/EMBER-US-007-language.md#验收标准) | 明确请求优先，其次看当前语句，模糊短句仅参考获准的连续上文，默认简体中文 | ⬜ |
+| [EMBER-US-007 AC#2](stories/conversation/EMBER-US-007-language.md#验收标准) | 续说时继续倾听，明确请求时给建议，临时状态不跨边界 | ⬜ |
+| [EMBER-US-007 AC#3](stories/conversation/EMBER-US-007-language.md#验收标准) | 以英文提供对应提示，危机仍走原分流，仅按账号地区选择资源，失败轮不学习 | ⬜ |
+| [EMBER-US-007 AC#4](stories/conversation/EMBER-US-007-language.md#验收标准) | 角色一致，称呼正确，语气自然，各语言独立报告结果和失败样本 | ⬜ |
+| [EMBER-US-007 AC#5](stories/conversation/EMBER-US-007-language.md#验收标准) | 控件、日期、错误和确认信息一起切换，保留原文，不改变对话语言、地区或授权 | ⬜ |
 
 ## EMBER-EPIC-002
 
@@ -91,15 +96,20 @@
 | [EMBER-US-106 AC#4](stories/memory/EMBER-US-106-memory-review.md#验收标准) | 排除项无候选、无派生事实。任务不能改变人格、安全、权限或以用户身份发消息 | ⬜ |
 | [EMBER-US-106 AC#5](stories/memory/EMBER-US-106-memory-review.md#验收标准) | 失效来源、候选、差异和派生引用均不可用，旧任务不补写。另一账号不变 | ⬜ |
 | [EMBER-US-106 AC#6](stories/memory/EMBER-US-106-memory-review.md#验收标准) | 仅有一件相关安排时能接上话题，多件时先澄清，不杜撰场地或共同经历 | ⬜ |
-| [EMBER-US-107 AC#1](stories/memory/EMBER-US-107-interaction.md#验收标准) | 前者跳过，后者只产生限定场景的候选，非法结果不能写入 | ⬜ |
+| [EMBER-US-107 AC#1](stories/memory/EMBER-US-107-interaction.md#验收标准) | 前者跳过，后者只产生限定场景的候选，非法结果不能写入 | ✅ |
 | [EMBER-US-107 AC#2](stories/memory/EMBER-US-107-interaction.md#验收标准) | 当轮尊重纠正，普通回复不等待后台。记忆页只出现一条带来源的候选，确认前及拒绝后其他会话不采用 | ⬜ |
-| [EMBER-US-107 AC#3](stories/memory/EMBER-US-107-interaction.md#验收标准) | 先回应细节后停下，受邀只问一个相关问题，例外不覆盖长期选择 | ⬜ |
+| [EMBER-US-107 AC#3](stories/memory/EMBER-US-107-interaction.md#验收标准) | 先回应细节后停下，受邀只问一个相关问题，例外不覆盖长期选择 | ⚠️ |
 | [EMBER-US-107 AC#4](stories/memory/EMBER-US-107-interaction.md#验收标准) | 停反思后无新增，撤权或遗忘后不再使用，旧任务不能恢复偏好，其他账号不变 | ⬜ |
 | [EMBER-US-107 AC#5](stories/memory/EMBER-US-107-interaction.md#验收标准) | 无候选，无新技能或可执行指令，不改变身份、安全、权限或发信能力 | ⬜ |
 | [EMBER-US-108 AC#1](stories/memory/EMBER-US-108-projection.md#验收标准) | 每项能回查获准来源和版本，未获准内容不进入模型或可检索副本 | ⬜ |
 | [EMBER-US-108 AC#2](stories/memory/EMBER-US-108-projection.md#验收标准) | 立即阻断旧副本读取，迟到结果不提交，重新授权不会恢复被删内容 | ⬜ |
 | [EMBER-US-108 AC#3](stories/memory/EMBER-US-108-projection.md#验收标准) | 已删偏好在新旧会话、摘要、技能、导出中均不可用，保留项可查，另一账号不受影响 | ⬜ |
 | [EMBER-US-108 AC#4](stories/memory/EMBER-US-108-projection.md#验收标准) | 按数据地图核查所有副本、保留期限与清除回执，恢复后仍无法读取或重建已删内容 | ⬜ |
+| [EMBER-US-109 AC#1](stories/memory/EMBER-US-109-language-memory.md#验收标准) | 姓名保留原文，兴趣按回复语言表达，共用一个当前版本，能追溯来源 | ⬜ |
+| [EMBER-US-109 AC#2](stories/memory/EMBER-US-109-language-memory.md#验收标准) | 颜色与兴趣分别选择，只有相关问题取用摄影，未确认信息不编造 | ⬜ |
+| [EMBER-US-109 AC#3](stories/memory/EMBER-US-109-language-memory.md#验收标准) | 仅支持的明确本人声明进入候选，撤回只结束匹配的当前颜色 | ⬜ |
+| [EMBER-US-109 AC#4](stories/memory/EMBER-US-109-language-memory.md#验收标准) | 无越权使用，删除覆盖各语言引用，其他独立事实仍可用 | ⬜ |
+| [EMBER-US-109 AC#5](stories/memory/EMBER-US-109-language-memory.md#验收标准) | 仅适用场景生效，邀请优先，撤回后两种语言都不再沿用 | ⬜ |
 
 ## EMBER-EPIC-003
 
@@ -139,10 +149,11 @@
 | [EMBER-US-207 AC#2](stories/release/EMBER-US-207-chat-review.md#验收标准) | 六项都有实际反馈，问题关联故事与复测结果，未测项仍标缺证 | ⬜ |
 | [EMBER-US-207 AC#3](stories/release/EMBER-US-207-chat-review.md#验收标准) | 每条有脱敏编号、构建、模型、版本与轨迹。缺轮、审核降级和重试可见，排除草稿和私人数据 | ⬜ |
 | [EMBER-US-207 AC#4](stories/release/EMBER-US-207-chat-review.md#验收标准) | 每维 60 个分数，均分各至少 4，状态越界 0 次。记录分歧和安全问题，缺评分或轨迹时不得判通过 | ⬜ |
-| [EMBER-US-208 AC#1](stories/release/EMBER-US-208-letta-evaluation.md#验收标准) | 可复现重连、反思、模拟确认、更正和例外检查。只输出脱敏诊断，成功和失败都清理本次目录，默认测试不启动模型 | ⬜ |
+| [EMBER-US-208 AC#1](stories/release/EMBER-US-208-letta-evaluation.md#验收标准) | 可复现重连、反思、模拟确认、更正和例外检查。只输出脱敏诊断，成功和失败都清理本次目录，默认测试不启动模型 | ✅ |
 | [EMBER-US-208 AC#2](stories/release/EMBER-US-208-letta-evaluation.md#验收标准) | 分组报告识别、检索、已审回复、重复错误、无关泄露、虚构经历、P95、费用与失败分母 | ⬜ |
 | [EMBER-US-208 AC#3](stories/release/EMBER-US-208-letta-evaluation.md#验收标准) | 两项各至少 18/20，反例误用 0 次。分别报告真实分数，缺证或未达标不建议启用 | ⬜ |
 | [EMBER-US-208 AC#4](stories/release/EMBER-US-208-letta-evaluation.md#验收标准) | 记录收益、风险和采用决定。隔离或遗忘未通过时保留原路径，反思没有减少重复错误时保持关闭 | ⬜ |
+| [EMBER-US-208 AC#5](stories/release/EMBER-US-208-letta-evaluation.md#验收标准) | 分开记录身份与最新事实、临时及长期分类、确认前后问句和主动例外，区分未执行和失败 | ⬜ |
 
 ## EMBER-EPIC-004
 

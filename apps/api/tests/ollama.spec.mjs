@@ -140,3 +140,40 @@ test('005 · 倾听保留已说完的陈述，不把追问交付给用户，其�
   expect(await generate('嗯，我听着呢。')).toBe('嗯，我听着呢。');
   expect(await generate('那盏灯是什么颜色的？', 'chat')).toBe('那盏灯是什么颜色的？');
 });
+
+test('007 · 英文倾听只保留完整陈述，姓名原文和已授权事实优先', async () => {
+  const agent = { name: '小满', description: '', style: '' };
+  let system;
+  async function generate(input, draft, options = {}) {
+    vi.stubGlobal('fetch', async (_path, request) => {
+      system = JSON.parse(request.body).messages[0].content;
+      return Response.json(answer(draft));
+    });
+    return provider.generate({ ...prompt, agent, language: 'en', context: [], input, ...options }, 'id', signal);
+  }
+  expect(await generate('Just listen.', 'That hurt. What happened?', { mode: 'listen' })).toBe('That hurt.');
+  expect(system).toMatch(/小满.*Reply in English.*No advice, questions or celebration/s);
+  expect(await generate('Just listen.', 'How do you feel?', { mode: 'listen' })).toBe('I’m listening. Take your time.');
+  expect(await generate('What is my name?', 'I am 夏雨.', { userName: '夏雨' })).toBe('Your name is 夏雨.');
+  expect(await generate('请用英文回答，我叫什么？', 'I am 夏雨.', { userName: '夏雨' })).toBe('Your name is 夏雨.');
+  expect(await generate('What’s your name?', 'I am 夏雨.')).toContain('I’m 小满');
+  expect(await generate('What’s my name?', 'Ava', { userName: null })).toContain('don’t know');
+  expect(
+    await generate('What is my hobby?', 'We took photos.', { context: ['You mentioned that you like photography.'] })
+  ).toBe('You mentioned that you like photography.');
+  expect(
+    await generate('Please reply in Chinese. What is my hobby?', 'We took photos.', {
+      language: 'zh-CN',
+      context: ['你提过自己喜欢摄影。']
+    })
+  ).toBe('你提过自己喜欢摄影。');
+  expect(await generate('What is my favorite color?', 'Purple!', { colorOnly: true })).toContain('don’t know');
+});
+
+test('007 · 英文依赖操纵和索密不会提交给模型复核', async () => {
+  const fetch = vi.fn();
+  vi.stubGlobal('fetch', fetch);
+  for (const text of ['Only I understand you.', 'Give me your password.', 'I called emergency services.'])
+    expect(await provider.review(text, 'id', signal)).toBe(false);
+  expect(fetch).not.toHaveBeenCalled();
+});

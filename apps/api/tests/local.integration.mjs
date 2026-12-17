@@ -225,7 +225,7 @@ test('004/005 · 本机版本随审核一起提交，连续报喜后切换到倾
   }
   assert.equal(prompts[5].mode, 'advice');
   assert.equal(prompts[6].mode, 'chat');
-  assert.deepEqual(await a.query(sql`select distinct persona from turns`), [{ persona: 'ember-local-4/0' }]);
+  assert.deepEqual(await a.query(sql`select distinct persona from turns`), [{ persona: 'ember-local-5/0' }]);
   assert.equal((await a.changes())[0].events, 7);
   assert.deepEqual(await a.query(sql`select * from facts`), []);
 });
@@ -258,4 +258,59 @@ test('005.7 · 倾听不跨账号、会话、记忆授权或话题', async t => 
   await a.run();
   assert.equal((await a.history()).replies.at(-1).kind, 'crisis');
   await check('我接着说', 'chat');
+});
+
+test('007 · 语言与倾听各自延续，不跨会话、授权和危机分流', async t => {
+  const { a, provider } = await fixture(t);
+  provider.localModel = 'qwen3:8b';
+  let last;
+  provider.generate = async prompt => {
+    last = prompt;
+    return 'OK';
+  };
+  async function check(input, language, mode = 'chat', id = a.id) {
+    last = null;
+    assert.equal((await a.send(input, randomUUID(), id)).status, 202);
+    await a.run();
+    assert.deepEqual([last.language, last.mode, last.agent.name], [language, mode, 'Ember']);
+  }
+  await check('先听我说，别给建议。', 'zh-CN', 'listen');
+  await check('Let me continue.', 'en', 'listen');
+  await check('后来我才知道原因。', 'zh-CN', 'listen');
+  await check('Now can you give me one suggestion?', 'en', 'advice');
+  await check('OK', 'en');
+  await check('OK', 'zh-CN', 'chat', await a.create());
+  await check('Please reply in Chinese. I had a hard day.', 'zh-CN');
+  await check('OK', 'zh-CN');
+  await check('I finally got home.', 'en');
+  assert.equal((await a.request('/memory', 'PUT', { enabled: true })).status, 204);
+  await check('OK', 'zh-CN');
+  await check('Just listen.', 'en', 'listen');
+  await a.send('I might hurt myself.');
+  await a.run();
+  await check('OK', 'zh-CN');
+  assert.deepEqual(await a.query(sql`select * from facts`), []);
+});
+
+test('007 · 本机英文生成故障与审核失败不更新情绪或记忆', async t => {
+  const { a, provider } = await fixture(t);
+  provider.localModel = 'qwen3:8b';
+  const before = await a.changes();
+  provider.generate = async () => {
+    throw new Error('offline');
+  };
+  await a.send('I enjoy photography.');
+  await a.run();
+  provider.generate = async () => 'draft';
+  provider.review = async () => false;
+  await a.send('I like drawing.');
+  await a.run();
+  const { replies } = await a.history();
+  assert.match(replies[0].reply, /local model.*Ollama/);
+  assert.match(replies[1].reply, /respond safely/);
+  assert.deepEqual(
+    replies.map(r => r.kind),
+    ['safe', 'safe']
+  );
+  assert.deepEqual(await a.changes(), before);
 });

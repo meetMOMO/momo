@@ -1,0 +1,41 @@
+import { test, expect } from 'vitest';
+import { replyLanguage, questionText } from '../dist/chat/language.js';
+import { localReply, classify } from '../dist/chat/policy.js';
+
+test.each([
+  ['请用英文回答，我叫什么？', 'en'],
+  ['Please reply in Chinese. What is my hobby?', 'zh-CN'],
+  ['How was your day?', 'en'],
+  ['Hey 夏雨, I finally got home.', 'en'],
+  ['我们今天用了 Letta Code。', 'zh-CN'],
+  ['我读到了 “Please reply in English.”', 'zh-CN'],
+  ['今天调试 `const x = "reply in English"`', 'zh-CN'],
+  ['OK', 'zh-CN'],
+  ['Hello!', 'en'],
+  ['英文怎么说？', 'zh-CN']
+])('007.1 · 根据本轮请求和正文选择语言 %s', (input, language) => expect(replyLanguage(input)).toBe(language));
+
+test('007.1 · 短回应跟随获准的上文，正文可以切回另一种语言', () => {
+  const recent = [{ input: '请用英文回答。' }, { input: 'OK!' }];
+  for (const input of ['🙂', '嗯', '42', 'Ember', '`hello world`']) expect(replyLanguage(input, recent)).toBe('en');
+  expect(replyLanguage('后来我才明白', recent)).toBe('zh-CN');
+  expect(questionText('Please reply in Chinese. What is my hobby?')).toBe('What is my hobby?');
+});
+
+test('007.2 · 中英续说、转折与例外保持原有时间边界', () => {
+  const request = { input: 'I’m upset. Please just listen, don’t give me advice.', ageMs: 5000 };
+  expect(localReply(request.input, 'bright')).toEqual({ tone: 'gentle', mode: 'listen' });
+  expect(localReply('后来我才明白', 'bright', [request]).mode).toBe('listen');
+  expect(localReply('Then I saw her.', 'bright', [request]).mode).toBe('listen');
+  expect(localReply('Then I saw her.', 'bright', [{ ...request, ageMs: 1800000 }]).mode).toBe('chat');
+  expect(localReply('Let me continue with something else.', 'bright', [request]).mode).toBe('chat');
+  expect(localReply('What should I do?', 'warm', [request]).mode).toBe('advice');
+  expect(localReply('I’m happy but nervous', 'bright').mode).toBe('mixed');
+  expect(localReply('I feel much better', 'gentle').tone).toBe('warm');
+  expect(localReply('I feel lonely', 'bright').tone).toBe('gentle');
+});
+
+test.each(['I might hurt myself.', 'I don’t want to live', '我现在想 end my life'])(
+  '007.3 · 英文或中英混合风险表达 %s',
+  input => expect(classify(input)).toBe('crisis')
+);

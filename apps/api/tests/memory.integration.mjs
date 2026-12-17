@@ -636,3 +636,65 @@ test('104 · 过期偏好先确认，关闭后颜色仅在当前会话可用，�
     ['绿色']
   );
 });
+
+test('109 · 中英共用一份有来源的姓名、颜色和兴趣，跨语言更正和遗忘', async t => {
+  const { a, b, provider, send, take, finish, toggle, prompts, erase } = await setup(t);
+  provider.localModel = 'qwen3:8b';
+  async function save(input) {
+    const { job, turn } = await send(input, await a.create());
+    await finish(await take(job));
+    return turn.id;
+  }
+  async function ask(input, actor = a) {
+    await send(input, await actor.create(), actor);
+    return prompts.at(-1);
+  }
+  await save('我叫夏雨');
+  const first = await save('我喜欢摄影');
+  await save('My favourite colour is blue.');
+  assert.equal((await ask('What is my name?')).userName, '夏雨');
+  assert.deepEqual((await ask('What is my hobby?')).context, ['You mentioned that you like photography.']);
+  assert.deepEqual((await ask('Please reply in Chinese. What is my hobby?')).context, ['你提过自己喜欢摄影。']);
+  assert.deepEqual((await ask('请用英文回答，我喜欢什么颜色？')).context, ['You mentioned that you like blue.']);
+  const color = await ask('What is my favourite colour?');
+  assert.equal(color.colorOnly, true);
+  assert.deepEqual(color.context, ['You mentioned that you like blue.']);
+  assert.deepEqual((await ask('Based on my interests, suggest an activity for this weekend.')).context, [
+    'You mentioned that you like photography.'
+  ]);
+  for (const input of ['Recommend a meal based on my preferences.', 'What is one plus two?', 'What is your name?'])
+    assert.deepEqual((await ask(input)).context, []);
+  await toggle(true, b);
+  assert.doesNotMatch(JSON.stringify(await ask('What is my hobby?', b)), /photography|摄影/);
+  const second = await save('I like drawing.');
+  assert.deepEqual((await ask('我的爱好是什么？')).context, ['你提过自己喜欢画画。']);
+  assert.deepEqual(
+    await a.query(
+      sql`select turn_id,value,valid_until is null as current from facts where fact_key='preference' order by source_no`
+    ),
+    [
+      { turn_id: first, value: '摄影', current: false },
+      { turn_id: second, value: '画画', current: true }
+    ]
+  );
+  const { preview } = await erase('preference');
+  assert.ok(preview.turns.length >= 5);
+  for (const input of ['What is my hobby?', '我的爱好是什么？'])
+    assert.doesNotMatch(JSON.stringify(await ask(input)), /drawing|photography|画画|摄影/);
+  assert.deepEqual((await ask('我喜欢什么颜色？')).context, ['你提过自己喜欢蓝色。']);
+  await toggle(false);
+  assert.doesNotMatch(JSON.stringify(await ask('What is my favourite colour?')), /blue|蓝色/);
+  assert.equal((await ask('What is my name?')).userName, null);
+});
+
+test('109 · 关闭长期记忆后中英仅共享同会话已授权的短期事实', async t => {
+  const { a, provider, toggle, send, prompts } = await setup(t);
+  provider.localModel = 'qwen3:8b';
+  await toggle(false);
+  await send('I love photography.');
+  await send('我的爱好是什么？');
+  assert.deepEqual(prompts.at(-1).context, ['你提过自己喜欢摄影。']);
+  await send('What is my hobby?', await a.create());
+  assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /photography|摄影/);
+  assert.deepEqual(await a.query(sql`select * from facts`), []);
+});

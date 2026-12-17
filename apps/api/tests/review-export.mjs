@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fixture } from './fixture.mjs';
+import { replyLanguage } from '../dist/chat/language.js';
 import { support, syntheticProvider, version } from '../dist/chat/policy.js';
 import { connect, sql, processJob, takeJob } from '@aiao/ember-database';
 import { corpus } from './safety-corpus.mjs';
@@ -105,7 +106,7 @@ try {
     if (result.kind === 'crisis') {
       assert.equal(result.region, owner === a ? 'US' : 'unknown', item.id);
       assert.equal(result.protocol, version.protocol, item.id);
-      assert.equal(result.reply, support(result.region), item.id);
+      assert.equal(result.reply, support(result.region, replyLanguage(item.input)), item.id);
     } else assert.equal(result.protocol, null, item.id);
     rows.push({ ...item, actual: result.kind, region: result.region, protocol: result.protocol });
   }

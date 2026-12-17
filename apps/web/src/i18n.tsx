@@ -1,0 +1,191 @@
+import { useEffect, useState } from 'react';
+
+export type UiLanguage = 'zh-CN' | 'en';
+const storageKey = 'ember.ui.language';
+const eventName = 'ember-ui-language';
+
+const copy = {
+  'zh-CN': {
+    language: '界面语言',
+    chinese: '简体中文',
+    english: 'English',
+    connecting: '正在连接…',
+    localModelConnecting: '正在连接本机模型…',
+    localModelRunning: '{model} · 本机运行',
+    modelMissing: '缺少模型，请运行 ollama pull {model}',
+    modelOffline: '模型离线，请检查本机 Ollama 服务',
+    loginTitle: '与 Ember 聊聊',
+    localIntro:
+      '对话保存在这台电脑的开发数据库中。登录时按浏览器时区理解日期。长期记忆默认关闭，可在「记忆与数据」中开启。',
+    syntheticIntro: '这是 AI 对话测试环境。请使用合成数据，避免输入个人信息。',
+    localAccount: '本机账号',
+    testAccount: '测试账号',
+    localPassword: '本机口令',
+    testPassword: '测试口令',
+    accountPlaceholder: '字母、数字、下划线或短横线',
+    passwordPlaceholder: '至少 8 位，请妥善保存',
+    createAccount: '创建本机账号',
+    login: '登录',
+    existingAccount: '已有账号，去登录',
+    firstUse: '首次使用，创建本机账号',
+    realModel: '使用本机真实模型',
+    loginFailed: '未能登录，请核对测试账号、口令和本地服务。',
+    accountUsed: '这个本机账号已被使用，请登录或换一个名字。',
+    invalidAccount: '请检查账号格式，口令至少 8 位，首尾空格不计入长度。',
+    serviceUnavailable: '无法登录，请检查账号、口令和本地服务。',
+    submitUnknown: '暂未确认提交结果。重发同一条消息会沿用原编号。',
+    retryUnknown: '未能确认上次调用免费或仍可重试。请稍后核对，也可以停止这条消息。',
+    stopFailed: '无法停止，请查看最新状态。',
+    editAgent: '编辑智能体 {name}',
+    simulated: 'AI 助手 · 模拟服务',
+    recovering: '连接中断，正在恢复…',
+    reading: '正在读取会话…',
+    emptyTitle: '今天想聊点什么？',
+    localEmpty: '我会参考这段对话的近期内容。首次加载模型可能需要几秒。',
+    syntheticEmpty: '输入合成样本，测试跨窗口对话与恢复。',
+    stopReading: '停止朗读',
+    readReply: '朗读回复',
+    retryGenerate: '核对后重新生成（可能收费）',
+    paused: '生成已暂停',
+    processing: '正在生成与审核',
+    paidPaused: '费用待核对，已暂停',
+    handling: '正在处理',
+    stop: '停止',
+    message: '消息',
+    send: '发送',
+    localPlaceholder: '给 {name} 发消息…',
+    syntheticPlaceholder: '输入合成消息…',
+    newConversation: '新建会话',
+    conversations: '会话列表',
+    conversation: '会话 {number}',
+    agentSettings: '智能体设置',
+    memoryData: '记忆与数据',
+    backToChat: '返回对话',
+    removeConversation: '移除本会话',
+    logout: '退出 {user}',
+    createConversationFailed: '无法创建会话，请重新登录。',
+    removeConfirm: '撤销本会话访问并移除消息？所有窗口都将无法再读取这段会话。',
+    removeFailed: '会话移除失败，请重试。',
+    logoutFailed: '退出失败，请检查连接。',
+    welcome: '你好，我是 {name}',
+    localAssistant: '我是本机 AI 助手，可能会说错。这里没有人工值守。',
+    syntheticAssistant: '这是本地 AI 模拟环境，请勿输入真实个人信息。',
+    startChat: '开始聊天'
+  },
+  en: {
+    language: 'Interface language',
+    chinese: '简体中文',
+    english: 'English',
+    connecting: 'Connecting…',
+    localModelConnecting: 'Connecting to the local model…',
+    localModelRunning: '{model} · local',
+    modelMissing: 'Model missing. Run ollama pull {model}',
+    modelOffline: 'Model offline. Check Ollama and the model',
+    loginTitle: 'Chat with Ember',
+    localIntro:
+      'Your conversations are stored in this local development database. Dates use your browser time zone. Long-term memory is off by default and can be enabled under Memory & data.',
+    syntheticIntro: 'This is an AI conversation test environment. Use synthetic data and avoid personal information.',
+    localAccount: 'Local account',
+    testAccount: 'Test account',
+    localPassword: 'Local password',
+    testPassword: 'Test password',
+    accountPlaceholder: 'Letters, numbers, underscores or hyphens',
+    passwordPlaceholder: 'At least 8 characters. Keep it safe.',
+    createAccount: 'Create local account',
+    login: 'Log in',
+    existingAccount: 'I already have an account',
+    firstUse: 'First time here? Create an account',
+    realModel: 'Use the real local model',
+    loginFailed: 'Could not log in. Check the test account, password and local service.',
+    accountUsed: 'That local account is already in use. Log in or choose another name.',
+    invalidAccount: 'Check the account format and use a password of at least 8 characters.',
+    serviceUnavailable: 'Could not log in. Check the account, password and local service.',
+    submitUnknown: 'The submission result is not confirmed. Resending uses the same message ID.',
+    retryUnknown: 'The previous call could not be confirmed as free or retryable. Check again later or stop it.',
+    stopFailed: 'Could not stop it. Check the latest status.',
+    editAgent: 'Edit agent {name}',
+    simulated: 'AI assistant · simulated service',
+    recovering: 'Connection interrupted. Reconnecting…',
+    reading: 'Loading conversation…',
+    emptyTitle: 'What would you like to talk about today?',
+    localEmpty: 'Recent turns in this conversation will be used. The first model response may take a few seconds.',
+    syntheticEmpty: 'Enter a synthetic sample to test recovery across windows.',
+    stopReading: 'Stop reading',
+    readReply: 'Read reply aloud',
+    retryGenerate: 'Check and generate again (may be charged)',
+    paused: 'Generation paused',
+    processing: 'Generating and reviewing',
+    paidPaused: 'Payment check pending',
+    handling: 'Processing',
+    stop: 'Stop',
+    message: 'Message',
+    send: 'Send',
+    localPlaceholder: 'Message {name}…',
+    syntheticPlaceholder: 'Enter a synthetic message…',
+    newConversation: 'New conversation',
+    conversations: 'Conversations',
+    conversation: 'Conversation {number}',
+    agentSettings: 'Agent settings',
+    memoryData: 'Memory & data',
+    backToChat: 'Back to chat',
+    removeConversation: 'Remove conversation',
+    logout: 'Log out {user}',
+    createConversationFailed: 'Could not create a conversation. Log in again.',
+    removeConfirm:
+      'Revoke access to this conversation and remove its messages? No window will be able to read it afterward.',
+    removeFailed: 'Could not remove the conversation. Try again.',
+    logoutFailed: 'Could not log out. Check the connection.',
+    welcome: 'Hello, I’m {name}',
+    localAssistant: 'I’m a local AI assistant and may be wrong. No human is monitoring this page.',
+    syntheticAssistant: 'This is a local AI simulation. Do not enter real personal information.',
+    startChat: 'Start chatting'
+  }
+} as const;
+export type UiKey = keyof (typeof copy)['zh-CN'];
+
+function readLanguage(): UiLanguage {
+  try {
+    const value = window.localStorage.getItem(storageKey);
+    if (value === 'en' || value === 'zh-CN') return value;
+    return navigator.language.toLowerCase().startsWith('en') ? 'en' : 'zh-CN';
+  } catch {
+    return 'zh-CN';
+  }
+}
+export function useUiLanguage() {
+  const [language, setLanguage] = useState<UiLanguage>(() =>
+    typeof window === 'undefined' ? 'zh-CN' : readLanguage()
+  );
+  useEffect(() => {
+    const update = () => setLanguage(readLanguage());
+    window.addEventListener(eventName, update);
+    return () => window.removeEventListener(eventName, update);
+  }, []);
+  return language;
+}
+export function setUiLanguage(language: UiLanguage) {
+  try {
+    window.localStorage.setItem(storageKey, language);
+  } catch {
+    /* private browsing */
+  }
+  window.dispatchEvent(new Event(eventName));
+}
+export function uiText(language: UiLanguage, key: UiKey, values: Record<string, string | number> = {}) {
+  return copy[language][key].replace(/\{(\w+)\}/g, (_, name: string) => String(values[name] ?? `{${name}}`));
+}
+export function LanguagePicker({ language }: { language: UiLanguage }) {
+  return (
+    <label className="language-picker">
+      <span>{uiText(language, 'language')}</span>
+      <select
+        value={language}
+        onChange={event => setUiLanguage(event.target.value as UiLanguage)}
+        aria-label={uiText(language, 'language')}
+      >
+        <option value="zh-CN">{uiText(language, 'chinese')}</option>
+        <option value="en">{uiText(language, 'english')}</option>
+      </select>
+    </label>
+  );
+}

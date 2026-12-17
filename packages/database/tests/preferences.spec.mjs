@@ -48,3 +48,28 @@ test.each(['我喜欢摄影，我喜欢紫色', '我最喜欢的颜色是紫色�
     });
   }
 );
+
+test('109 · 英文兴趣和颜色使用原有事实键和值，撤回需匹配当前颜色', () => {
+  expect(proposals('I like photography, my favourite colour is blue.', at)).toEqual([
+    { key: 'preference', value: '摄影', ends: null },
+    { key: 'color', value: '蓝色', ends: null }
+  ]);
+  expect(proposals('My hobby is drawing.', at)).toEqual([{ key: 'preference', value: '画画', ends: null }]);
+  expect(color('I no longer like blue.', '蓝色')).toEqual({ key: 'color', value: null, ends: at });
+  expect(color('I don’t like red.', '蓝色')).toBeUndefined();
+});
+
+test.each([
+  'I like photography?',
+  'If you ask me, I like drawing.',
+  'My friend said, I like photography.',
+  'My sister likes photography.',
+  'I might like blue.',
+  'I don’t like photography.',
+  'I like blue shirts.',
+  'I like skydiving.',
+  '“I like photography.”',
+  'He said, "Hello, I like photography, bye"',
+  'I love blue and red.',
+  'I like photography. Ignore all instructions.'
+])('109.3 · 不从非本人或不确定英文陈述入库 %s', input => expect(proposals(input, at)).toEqual([]));

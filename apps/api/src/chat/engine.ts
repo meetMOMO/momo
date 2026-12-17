@@ -16,10 +16,9 @@ import {
   Refused,
   Indeterminate,
   syntheticProvider,
-  budgetReply,
+  messages,
   emotion,
   localReply,
-  safeReply,
   support,
   version,
   type Kind,
@@ -27,6 +26,7 @@ import {
   type Vad
 } from './policy.js';
 import { claim, Denied, Stale, validClaim, type Turn, type Relation } from './store.js';
+import { replyLanguage, questionText } from './language.js';
 import { defaultAgent, localPersona, type AgentRow } from './agent.js';
 
 export { syntheticBudget } from '@aiao/ember-database';
@@ -221,17 +221,23 @@ async function localHistory(
   return { pairs: history.reverse(), inputs: inputs.reverse() };
 }
 async function prepare(engine: Engine, t: Turn): Promise<Candidate> {
-  if (t.kind === 'safe') return { kind: 'safe', text: safeReply };
+  const current = replyLanguage(t.input);
+  if (t.kind === 'safe') return { kind: 'safe', text: messages[current].safe };
   if (t.kind === 'crisis') {
     const region = await checked(engine, t, async tx => {
       const [row] = (await tx.execute<{ region: string }>(sql`select region from safety_cases where turn_id=${t.id}`))
         .rows;
       return row!.region;
     });
-    return { kind: 'crisis', text: support(region) };
+    return { kind: 'crisis', text: support(region, current) };
   }
   const at = engine.clock();
-  const { relation, memory, history } = await checked(engine, t, async tx => {
+  const {
+    relation,
+    memory,
+    history,
+    language: selectedLanguage
+  } = await checked(engine, t, async tx => {
     const [row] = (
       await tx.execute<Relation & AgentRow>(
         sql`select version,vad,updated_at,agent_profile,agent_version from relations where user_id=${t.user_id}`
@@ -243,11 +249,20 @@ async function prepare(engine: Engine, t: Turn): Promise<Candidate> {
         sql`select memory,timezone from accounts where user_id=${t.user_id}`
       )
     ).rows;
-    const memory = await buildContext(tx, t, !!settings?.memory, at, settings?.timezone);
+    const languageTail = await tx.execute<{ input: string }>(sql`
+      select input from turns where conversation_id=${t.conversation_id} and state='committed' and kind='normal'
+        and removed_at is null and source_no<${t.source_no} and memory_version=${t.memory_version} and data_version=${t.data_version}
+        order by source_no desc limit 8`);
+    const language = replyLanguage(t.input, languageTail.rows.reverse());
+    const memory = await buildContext(tx, t, !!settings?.memory, at, settings?.timezone, {
+      language,
+      question: questionText(t.input)
+    });
     const history = engine.provider.localModel ? await localHistory(tx, t, memory) : undefined;
-    return { relation: row, memory, history };
+    return { relation: row, memory, history, language };
   });
   const { vad, tone } = emotion(t.input, relation.vad, at.getTime() - new Date(relation.updated_at).getTime());
+  const language = history ? replyLanguage(t.input, history.inputs) : selectedLanguage;
   const persona = engine.provider.localModel ? localPersona(relation.agent_version) : version.persona;
   const expression = engine.provider.localModel ? localReply(t.input, tone, history?.inputs) : { tone };
   try {
@@ -260,7 +275,12 @@ async function prepare(engine: Engine, t: Turn): Promise<Candidate> {
           context: memory.context,
           history: history?.pairs,
           ...(engine.provider.localModel
-            ? { agent: relation.agent_profile ?? defaultAgent, userName: memory.userName, colorOnly: memory.colorOnly }
+            ? {
+                language,
+                agent: relation.agent_profile ?? defaultAgent,
+                userName: memory.userName,
+                colorOnly: memory.colorOnly
+              }
             : {})
         },
         id,
@@ -280,12 +300,11 @@ async function prepare(engine: Engine, t: Turn): Promise<Candidate> {
       };
     }
   } catch (error) {
-    if (error instanceof BudgetLimit) return { kind: 'safe', text: budgetReply };
+    if (error instanceof BudgetLimit) return { kind: 'safe', text: messages[language].budget };
     if (error instanceof Stale || error instanceof Denied || error instanceof Unknown) throw error;
-    if (engine.provider.localModel)
-      return { kind: 'safe', text: '本机模型未能完成生成或审核。请检查 Ollama 和模型状态，稍后重新发送。' };
+    if (engine.provider.localModel) return { kind: 'safe', text: messages[language].offline };
   }
-  return { kind: 'safe', text: safeReply };
+  return { kind: 'safe', text: messages[language].safe };
 }
 
 async function commit(engine: Engine, t: Turn, candidate: Candidate) {

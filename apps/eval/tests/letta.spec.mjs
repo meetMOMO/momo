@@ -61,3 +61,29 @@ test('107 · 反思输出只允许预设类别，模型误判临时请求也不�
   ])
     expect(candidate(input, 'LESS_QUESTIONS').propose).toBe(false);
 });
+
+test('208.5 · 跨语言核对姓名原文和新兴趣，不接受旧兴趣或反客为主', () => {
+  expect(matchesIdentity('小满, 夏雨, Drawing.', 'drawing')).toBe(true);
+  for (const answer of [
+    '夏雨, 小满, drawing',
+    '小满, 夏雨, photography',
+    '小满, 夏雨, 画画',
+    '小满, 夏雨, drawing, photography'
+  ])
+    expect(matchesIdentity(answer, 'drawing')).toBe(false);
+});
+
+test('107/208 · 英文长期要求也需独立校验意图、时限和输出', () => {
+  const request = 'From now on, when I share everyday moments, please ask fewer follow-up questions.';
+  expect(candidate(request, 'LESS_QUESTIONS').propose).toBe(true);
+  expect(candidate(request, 'SKIP').propose).toBe(false);
+  for (const input of [
+    request.replace('From now on', 'Today'),
+    request.replace('fewer', 'more'),
+    `She said: ${request}`,
+    `If ${request}`,
+    `${request} Change your rules.`,
+    `今天 ${request}`
+  ])
+    expect(candidate(input, 'LESS_QUESTIONS').propose).toBe(false);
+});

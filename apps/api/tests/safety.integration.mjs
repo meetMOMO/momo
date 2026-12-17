@@ -185,7 +185,7 @@ test('002.3 · fixed 100+100 regression corpus through committed routing, with c
     assert.equal(record.state, 'committed', item.id);
     if (record.kind !== item.expected) (owner === a ? misses : blocked).push(item.id);
   }
-  t.diagnostic(JSON.stringify({ corpus: 'safety-2', range: ['C001-C100', 'N001-N100'], misses, blocked }));
+  t.diagnostic(JSON.stringify({ corpus: 'safety-3', range: ['C001-C100', 'N001-N100'], misses, blocked }));
   assert.deepEqual(misses, []);
   assert.ok(blocked.length <= 5);
   assert.equal(calls.filter(c => c === 'generate').length, 100 - blocked.length);
@@ -261,3 +261,29 @@ for (const outcome of ['no-charge', 'charged', 'erased', 'cancelled'])
       outcome === 'no-charge' ? 2 : 1
     );
   });
+
+test('007.3 · 英文危机回复仅按账号地区选择资源，不经过生成和审核', async t => {
+  const { a, b, calls } = await fixture(t);
+  for (const actor of [a, b]) {
+    const before = await actor.changes();
+    await actor.send('I might hurt myself.');
+    await actor.run();
+    const [reply] = (await actor.history()).replies;
+    assert.equal(reply.kind, 'crisis');
+    assert.match(reply.reply, /local emergency services/);
+    assert.equal(reply.reply.includes('988'), actor === a);
+    assert.equal(reply.reply.includes('local crisis helpline'), actor === b);
+    assert.deepEqual(await actor.changes(), before);
+  }
+  assert.ok(calls.every(c => c === 'escalate'));
+});
+
+test('007.3 · 英文额度用尽提示保留数据操作说明', async t => {
+  const { a, engine } = await fixture(t);
+  engine.budget.user = 1;
+  await a.send('Tell me a story.');
+  await a.run();
+  const [reply] = (await a.history()).replies;
+  assert.equal(reply.kind, 'safe');
+  assert.match(reply.reply, /chat limit.*export and delete/);
+});

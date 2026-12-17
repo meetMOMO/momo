@@ -47,6 +47,14 @@ pnpm dev              # 同一目标，持续输出日志
 
 仅 `aiao-ember` 开发项目启用 `/api/local`，与 `/api/chat` 的合成账号、登录签名及 Cookie 分开。签名演练和评估不启用本机账号。要运行浏览器实测，在开发栈和模型就绪后执行 `EMBER_TEST_OLLAMA=1 pnpm test:browser`。测试使用独立临时账号，并在结束时请求删除其数据。Cloudflare Pages 静态构建不含两个聊天入口。
 
+### Letta 本机合成试验
+
+执行 `pnpm eval:letta`。需要本机 Git、Ollama 和已下载的 `qwen3:8b`。推荐使用 Node 26.12.1 或兼容的更新版 26。评估应用锁定 Letta Code `0.34.101` 和 Agent SDK `0.8.91`。依赖仅用于评估，`pnpm test-all` 不启动模型。无需登录 Letta 或启动业务数据库。
+
+[独立进程](../apps/eval/src/letta.ts)只使用虚构资料，另建 HOME、工作目录、设置和存储。每次重建实验身份。单次运行内重连并更正爱好，再由单独的反思智能体区分临时与长期请求。仅接受预设类别，模拟确认后写入固定表达规则。每条样本都另开会话。实验结束移除本次临时目录，包含 MemFS 与 Git 历史。
+
+查看 [试验输出](../requirements/plans/2026-12-17-letta-continuity.md#仓库命令复验)。`raw` 是模型的分类标签，`propose` 是范围校验后的决定。`questions` 只统计含问号的回复。`ok` 表示身份、更正、受控确认和例外检查都通过，不代表自然度评分。判定失败返回非零退出码。运行中断时检查报错阶段和本地模型可用性。总超时为 5 分钟。聊天页继续使用原生成与审核路径。
+
 ### 数据库迁移
 
 PostgreSQL 和模拟服务仅在 Compose 网络内提供服务。空卷由 [init.sql](../deploy/local/init.sql) 创建迁移、API 和 Worker 三个角色。仓库内的固定密码仅供本地隔离环境使用。无需提供业务密钥。

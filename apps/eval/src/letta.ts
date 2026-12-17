@@ -38,7 +38,7 @@ async function runTrial(cwd: string, env: NodeJS.ProcessEnv) {
     env,
     execArgv: [],
     stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
-    timeout: 300_000
+    timeout: 600_000
   });
   let report: Report | undefined;
   let stage = 'startup';

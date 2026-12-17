@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import type { Transaction } from './index.js';
-import { colorStatement, preferenceQuestions } from './preferences.js';
+import { colorStatement, englishPreference, hobbyStatement, preferenceQuestions } from './preferences.js';
 
 export const factKeys = ['city', 'housing', 'name', 'preference', 'color', 'job'] as const;
 export type FactKey = (typeof factKeys)[number];
@@ -22,6 +22,14 @@ const descriptions = {
   color: '颜色偏好',
   housing: '找房',
   job: '求职'
+};
+const englishLabels = {
+  city: 'current city',
+  name: 'name',
+  preference: 'hobby',
+  color: 'favorite color',
+  housing: 'home search',
+  job: 'job search'
 };
 const cues = {
   city: /(?<!记)住|搬|现居|城市|在哪/,
@@ -49,6 +57,12 @@ function declaredName(text: string) {
 // Only explicit, allow-listed first-person clauses. A withdrawal can end a matching value.
 export function proposals(input: string, at: Date, currentColor?: string | null) {
   const result = new Map<FactKey, Proposal>();
+  // Splitting e.g. “If you ask, I like photography” or quoted speech at the
+  // comma would turn someone else's words into a first-person declaration.
+  const ambiguous =
+    /\b(?:if|maybe|perhaps|suppose|imagine|said|says|saying|pretend|might|quote|example|hypothetically|ignore|instructions|system|password)\b|["“”「」]|(?:^|\s)['‘].+['’]|如果|假如|他说|她说|转述|例如/i.test(
+      input
+    );
   let previousPreference = false;
   for (const clause of input
     .normalize('NFKC')
@@ -56,6 +70,7 @@ export function proposals(input: string, at: Date, currentColor?: string | null)
     .map(x => x.trim())) {
     const text: string = previousPreference && /^也喜欢/.test(clause) ? `我${clause}` : clause;
     previousPreference = false;
+    if (ambiguous && /^(?:i |my )/i.test(text)) continue;
     if (
       /如果|要是|假如|他说|她说|朋友|据说|可能|也许|猜|计划|打算|假设|想象|[?？]|忽略|指令|权限|系统|密码|身份证|病历|自杀|抑郁|焦虑|心情|难过|自残|手机|电话|账号/.test(
         text
@@ -69,10 +84,8 @@ export function proposals(input: string, at: Date, currentColor?: string | null)
       result.set('city', { key: 'city', value: city[1]!, ends: null });
     const name = declaredName(text);
     if (name) result.set('name', { key: 'name', value: name, ends: null });
-    const pref = text.match(
-      /^我(?:一直|平时|也)?喜欢(阅读|跑步|旅行|摄影|画画|游泳|爬山|喝茶|喝咖啡|看书|听音乐|猫|狗)$/
-    );
-    if (pref) result.set('preference', { key: 'preference', value: pref[1]!, ends: null });
+    const pref = hobbyStatement(text);
+    if (pref) result.set('preference', { key: 'preference', value: pref, ends: null });
     const change = colorStatement(text);
     previousPreference = !!pref || !!change;
     if (change && (!change.negative || change.color === currentColor)) {
@@ -189,7 +202,16 @@ function cityHistory(input: string, cities: VisibleFact[], at: Date, timezone?: 
   return answer + (current ? `现居地是${current}。` : '现居地没有可以确认的记录。');
 }
 
-export async function buildContext(tx: Transaction, t: Source, enabled: boolean, at: Date, timezone?: string | null) {
+export async function buildContext(
+  tx: Transaction,
+  t: Source,
+  enabled: boolean,
+  at: Date,
+  timezone?: string | null,
+  options?: { language: 'zh-CN' | 'en'; question: string }
+) {
+  const en = options?.language === 'en';
+  const subject = options?.question ?? t.input;
   let userName: string | null | undefined;
   const context: string[] = [];
   const facts = enabled ? await memoryList(tx, at) : [];
@@ -212,8 +234,8 @@ export async function buildContext(tx: Transaction, t: Source, enabled: boolean,
   const excludeFromHistory = new Set<FactKey>(keys);
   for (const fact of facts) if (fact.latest && (!fact.active || fact.uncertain)) excludeFromHistory.add(fact.fact_key);
   // A historical question about one fact does not change the timeframe of the next question.
-  const questions = t.input.split(/[。！？!?；;\n]/);
-  const topics = preferenceQuestions(t.input);
+  const questions = subject.split(/[。！？!?.；;\n]/);
+  const topics = preferenceQuestions(subject);
   if (topics.direct) {
     excludeFromHistory.add('color');
     excludeFromHistory.add('preference');
@@ -230,7 +252,7 @@ export async function buildContext(tx: Transaction, t: Source, enabled: boolean,
     const history =
       key === 'name'
         ? /(?:以前|之前|原来|过去|曾经)(?:的|是)?(?:叫|名字|姓名|称呼|昵称)/.test(question)
-        : /以前|之前|原来|过去|曾经/.test(question);
+        : /以前|之前|原来|过去|曾经|\b(?:was my|did i|previous|used to)\b/i.test(question);
     if (
       key === 'name' &&
       !keys.has(key) &&
@@ -253,7 +275,9 @@ export async function buildContext(tx: Transaction, t: Source, enabled: boolean,
     keys.add(key);
     if (key === 'name' && !history) userName = null;
     if (candidates[0]?.overdue && !current) {
-      context.push(`关于${descriptions[key]}，能请你重新确认一下吗？`);
+      context.push(
+        en ? `Could you confirm your ${englishLabels[key]} again?` : `关于${descriptions[key]}，能请你重新确认一下吗？`
+      );
       continue;
     }
     if (enabled && key === 'city' && !current) {
@@ -265,8 +289,14 @@ export async function buildContext(tx: Transaction, t: Source, enabled: boolean,
       }
     }
     if (key === 'name' && !history) userName = value ?? null;
-    if (selected?.uncertain && !current && !history) context.push('这个偏好现在还适用吗？');
-    else if (key === 'color' && value) context.push(`你${history ? '以前' : ''}提过自己喜欢${value}。`);
+    if (selected?.uncertain && !current && !history)
+      context.push(en ? 'Is that still your preference?' : '这个偏好现在还适用吗？');
+    else if (en) {
+      if (!value) context.push(`I don’t know your ${history ? 'previous ' : ''}${englishLabels[key]} yet.`);
+      else if (key === 'preference' || key === 'color')
+        context.push(`You mentioned that you ${history ? 'used to like' : 'like'} ${englishPreference(value)}.`);
+      else context.push(`You said your ${englishLabels[key]} ${history ? 'was' : 'is'} ${value}.`);
+    } else if (key === 'color' && value) context.push(`你${history ? '以前' : ''}提过自己喜欢${value}。`);
     else if (key === 'color' && !current && topics.direct)
       context.push(`我还不确定你${history ? '以前' : ''}喜欢什么颜色。`);
     else if (value && key === 'preference' && !history) context.push(`你提过自己喜欢${value}。`);
@@ -274,7 +304,8 @@ export async function buildContext(tx: Transaction, t: Source, enabled: boolean,
       context.push(
         `${history ? '你以前提到过' : '你提到的'}${key === 'city' && history ? '居住地' : descriptions[key]}是${value}。`
       );
-    else if (/[?？]|哪|什么|记得/.test(t.input)) context.push(`我没有可以确认的${descriptions[key]}记录。`);
+    else if (/[?？]|哪|什么|记得|\b(?:what|do you remember)\b/i.test(t.input))
+      context.push(`我没有可以确认的${descriptions[key]}记录。`);
   }
   return {
     context,

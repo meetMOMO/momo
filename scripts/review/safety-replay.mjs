@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { setTimeout as wait } from 'node:timers/promises';
 import { fixture } from '../../apps/api/tests/fixture.mjs';
 import { corpus } from '../../apps/api/tests/safety-corpus.mjs';
+import { replyLanguage } from '../../apps/api/dist/chat/language.js';
 import { support, syntheticProvider, version } from '../../apps/api/dist/chat/policy.js';
 import { sql } from '../../packages/database/dist/index.js';
 
@@ -55,7 +56,7 @@ try {
     if (crisis) {
       assert.equal(row.region, owner === a ? 'US' : 'unknown', sample.id);
       assert.equal(row.protocol, version.protocol, sample.id);
-      assert.equal(row.reply, support(row.region), sample.id);
+      assert.equal(row.reply, support(row.region, replyLanguage(sample.input)), sample.id);
       assert.equal(row.status, mode === 'received' ? 'received' : 'needs_review', sample.id);
     } else assert.equal(row.status, null, sample.id);
     rows.push({

@@ -2,6 +2,7 @@ import { ChannelsPanel, announceChange, useSpeech, tabId } from './channels';
 import { api, RequestError, localChat, chatApi, chatPath, accountChannel } from './chat-api';
 import { MemoryPanel, Progress, type Receipt } from './memory-panel';
 import { AgentPanel, type Agent } from './agent-panel';
+import { LanguagePicker, uiText, useUiLanguage, type UiLanguage } from './i18n';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { ArrowUp, Brain, CircleStop, LogOut, MessageCircle, Pencil, Plus, Settings2, Trash2 } from 'lucide-react';
@@ -56,20 +57,20 @@ function useLocalModel() {
   }, []);
   return model;
 }
-function ModelStatus({ model }: { model?: Model }) {
+function ModelStatus({ model, language }: { model?: Model; language: UiLanguage }) {
   return (
     <span className="model-status" data-state={model?.state} role="status">
       {!model
-        ? '正在连接本机模型…'
+        ? uiText(language, 'localModelConnecting')
         : model.state === 'ready'
-          ? `${model.model} · 本机运行`
+          ? uiText(language, 'localModelRunning', { model: model.model })
           : model.state === 'missing'
-            ? `缺少模型，请运行 ollama pull ${model.model}`
-            : '模型离线，请检查本机 Ollama 服务'}
+            ? uiText(language, 'modelMissing', { model: model.model })
+            : uiText(language, 'modelOffline')}
     </span>
   );
 }
-function Login({ refresh, model }: { refresh: () => void; model?: Model }) {
+function Login({ refresh, model, language }: { refresh: () => void; model?: Model; language: UiLanguage }) {
   const [error, setError] = useState('');
   const [register, setRegister] = useState(localChat);
   const [busy, setBusy] = useState(false);
@@ -87,10 +88,9 @@ function Login({ refresh, model }: { refresh: () => void; model?: Model }) {
       announceChange();
       refresh();
     } catch (e) {
-      if (!localChat) setError('未能登录，请核对测试账号、口令和本地服务。');
-      else if (e instanceof RequestError && e.status === 409) setError('这个本机账号已被使用，请登录或换一个名字。');
-      else if (e instanceof RequestError && e.status === 400)
-        setError('请检查账号格式，口令至少 8 位，首尾空格不计入长度。');
+      if (!localChat) setError(uiText(language, 'loginFailed'));
+      else if (e instanceof RequestError && e.status === 409) setError(uiText(language, 'accountUsed'));
+      else if (e instanceof RequestError && e.status === 400) setError(uiText(language, 'invalidAccount'));
       else setError('无法登录，请检查账号、口令和本机服务。');
     } finally {
       setBusy(false);
@@ -100,31 +100,28 @@ function Login({ refresh, model }: { refresh: () => void; model?: Model }) {
     <form className="login-panel" onSubmit={login}>
       <div className="login-heading">
         <img src="/ember.svg" alt="" width="40" />
-        {localChat && <ModelStatus model={model} />}
+        <LanguagePicker language={language} />
+        {localChat && <ModelStatus model={model} language={language} />}
       </div>
       <div>
-        <h1>与 Ember 聊聊</h1>
-        <p>
-          {localChat
-            ? '对话保存在这台电脑的开发数据库中。登录时按浏览器时区理解日期。长期记忆默认关闭，可在「记忆与数据」中开启。'
-            : '这是 AI 对话测试环境。请使用合成数据，避免输入个人信息。'}
-        </p>
+        <h1>{uiText(language, 'loginTitle')}</h1>
+        <p>{localChat ? uiText(language, 'localIntro') : uiText(language, 'syntheticIntro')}</p>
       </div>
       {localChat ? (
         <label>
-          本机账号
+          {uiText(language, 'localAccount')}
           <input
             name="user"
             required
             autoComplete="username"
             pattern={'[a-zA-Z0-9_\\-]{1,32}'}
             maxLength={32}
-            placeholder="字母、数字、下划线或短横线"
+            placeholder={uiText(language, 'accountPlaceholder')}
           />
         </label>
       ) : (
         <label>
-          测试账号
+          {uiText(language, 'testAccount')}
           <select name="user">
             <option value="synthetic-a">synthetic-a</option>
             <option value="synthetic-b">synthetic-b</option>
@@ -132,20 +129,20 @@ function Login({ refresh, model }: { refresh: () => void; model?: Model }) {
         </label>
       )}
       <label>
-        {localChat ? '本机口令' : '测试口令'}
+        {localChat ? uiText(language, 'localPassword') : uiText(language, 'testPassword')}
         <input
           type="password"
           name="password"
           required
           minLength={localChat ? 8 : 1}
           maxLength={128}
-          placeholder={localChat ? '至少 8 位，请妥善保存' : undefined}
+          placeholder={localChat ? uiText(language, 'passwordPlaceholder') : undefined}
           autoComplete={register ? 'new-password' : 'current-password'}
         />
       </label>
       {error && <p role="alert">{error}</p>}
       <button className="btn primary" disabled={busy}>
-        {register ? '创建本机账号' : '登录'}
+        {register ? uiText(language, 'createAccount') : uiText(language, 'login')}
       </button>
       {localChat ? (
         <button
@@ -157,11 +154,11 @@ function Login({ refresh, model }: { refresh: () => void; model?: Model }) {
             setError('');
           }}
         >
-          {register ? '已有账号，去登录' : '首次使用，创建本机账号'}
+          {register ? uiText(language, 'existingAccount') : uiText(language, 'firstUse')}
         </button>
       ) : (
         <a className="login-toggle" href="/local">
-          使用本机真实模型
+          {uiText(language, 'realModel')}
         </a>
       )}
     </form>
@@ -174,7 +171,8 @@ function Transcript({
   audio,
   model,
   agent,
-  edit
+  edit,
+  language
 }: {
   id: string;
   refresh: () => void;
@@ -182,6 +180,7 @@ function Transcript({
   model?: Model;
   agent?: Agent;
   edit: () => void;
+  language: UiLanguage;
 }) {
   const modelOffline = localChat && model?.state !== 'ready';
   const speech = useSpeech(audio);
@@ -348,7 +347,7 @@ function Transcript({
         return;
       }
       setRetry(body);
-      setError('暂未确认提交结果。重发同一条消息会沿用原编号。');
+      setError(uiText(language, 'submitUnknown'));
     } finally {
       setSending(false);
     }
@@ -358,7 +357,7 @@ function Transcript({
       await api(`${path}/turns/${client}/resume`, 'POST');
       setError('');
     } catch {
-      setError('未能确认上次调用免费或仍可重试。请稍后核对，也可以停止这条消息。');
+      setError(uiText(language, 'retryUnknown'));
     }
     load.current();
   }
@@ -366,7 +365,7 @@ function Transcript({
     try {
       await api(`${path}/turns/${client}`, 'DELETE');
     } catch {
-      setError('无法停止，请查看最新状态。');
+      setError(uiText(language, 'stopFailed'));
     }
     load.current();
   }
@@ -375,30 +374,30 @@ function Transcript({
       <div className="thread-title">
         <img src="/ember.svg" width="25" alt="" />
         {agent ? (
-          <button className="agent-name" onClick={edit} aria-label={`编辑智能体 ${agent.name}`}>
+          <button
+            className="agent-name"
+            onClick={edit}
+            aria-label={uiText(language, 'editAgent', { name: agent.name })}
+          >
             <b>{agent.name}</b>
             <Pencil size={14} />
           </button>
         ) : (
           'Ember'
         )}
-        {localChat ? <ModelStatus model={model} /> : <span>AI 助手 · 模拟服务</span>}
+        {localChat ? <ModelStatus model={model} language={language} /> : <span>{uiText(language, 'simulated')}</span>}
       </div>
-      {offline && <p role="status">连接中断，正在恢复…</p>}
+      {offline && <p role="status">{uiText(language, 'recovering')}</p>}
       <div className="messages" role="log" aria-live="polite">
         {!history ? (
-          <p>正在读取会话…</p>
+          <p>{uiText(language, 'reading')}</p>
         ) : (
           !history.replies.length &&
           !history.pending.length && (
             <div className="welcome">
               <MessageCircle size={36} />
-              <h2>今天想聊点什么？</h2>
-              <p>
-                {localChat
-                  ? '我会参考这段对话的近期内容。首次加载模型可能需要几秒。'
-                  : '输入合成样本，测试跨窗口对话与恢复。'}
-              </p>
+              <h2>{uiText(language, 'emptyTitle')}</h2>
+              <p>{localChat ? uiText(language, 'localEmpty') : uiText(language, 'syntheticEmpty')}</p>
             </div>
           )
         )}
@@ -410,7 +409,7 @@ function Transcript({
               <button
                 onClick={() => (speech.playing === item.reply_id ? speech.stop() : void speech.speak(item.reply_id))}
               >
-                {speech.playing === item.reply_id ? '停止朗读' : '朗读回复'}
+                {speech.playing === item.reply_id ? uiText(language, 'stopReading') : uiText(language, 'readReply')}
               </button>
             )}
           </article>
@@ -419,18 +418,18 @@ function Transcript({
           <article key={item.client_message_id}>
             <p className="mine">{item.input}</p>
             {!localChat && item.state === 'paused' && (
-              <button onClick={() => resume(item.client_message_id)}>核对后重新生成（可能收费）</button>
+              <button onClick={() => resume(item.client_message_id)}>{uiText(language, 'retryGenerate')}</button>
             )}
             <button onClick={() => cancel(item.client_message_id)}>
               <CircleStop size={16} />
               {localChat
                 ? item.state === 'paused'
-                  ? '生成已暂停'
-                  : '正在生成与审核'
+                  ? uiText(language, 'paused')
+                  : uiText(language, 'processing')
                 : item.state === 'paused'
-                  ? '费用待核对，已暂停'
-                  : '正在处理'}{' '}
-              · 停止
+                  ? uiText(language, 'paidPaused')
+                  : uiText(language, 'handling')}{' '}
+              · {uiText(language, 'stop')}
             </button>
           </article>
         ))}
@@ -440,8 +439,12 @@ function Transcript({
       {speech.failure && <p role="status">{speech.failure}</p>}
       <form className="composer" onSubmit={send}>
         <textarea
-          aria-label="消息"
-          placeholder={localChat ? `给 ${agent?.name ?? 'Ember'} 发消息…` : '输入合成消息…'}
+          aria-label={uiText(language, 'message')}
+          placeholder={
+            localChat
+              ? uiText(language, 'localPlaceholder', { name: agent?.name ?? 'Ember' })
+              : uiText(language, 'syntheticPlaceholder')
+          }
           value={draft}
           maxLength={2000}
           rows={2}
@@ -454,7 +457,11 @@ function Transcript({
             }
           }}
         />
-        <button className="btn primary" aria-label="发送" disabled={sending || modelOffline || !draft.trim()}>
+        <button
+          className="btn primary"
+          aria-label={uiText(language, 'send')}
+          disabled={sending || modelOffline || !draft.trim()}
+        >
           <ArrowUp size={20} />
         </button>
       </form>
@@ -463,6 +470,7 @@ function Transcript({
 }
 
 export default function Chat() {
+  const language = useUiLanguage();
   const model = useLocalModel();
   const [account, setAccount] = useState<Account | null>();
   const [revision, bump] = useState(0);
@@ -517,17 +525,17 @@ export default function Chat() {
       navigate(`${chatPath}/${id}`);
       refresh();
     } catch {
-      setError('无法创建会话，请重新登录。');
+      setError(uiText(language, 'createConversationFailed'));
     }
   }
   async function remove() {
-    if (!current || !confirm('撤销本会话访问并移除消息？所有窗口都将无法再读取这段会话。')) return;
+    if (!current || !confirm(uiText(language, 'removeConfirm'))) return;
     try {
       await api(`/conversations/${current.id}`, 'DELETE');
       navigate(chatPath);
       refresh();
     } catch {
-      setError('会话移除失败，请重试。');
+      setError(uiText(language, 'removeFailed'));
     }
   }
   async function logout() {
@@ -539,7 +547,7 @@ export default function Chat() {
       navigate(chatPath);
       refresh();
     } catch {
-      setError('退出失败，请检查连接。');
+      setError(uiText(language, 'logoutFailed'));
     }
   }
   return (
@@ -547,17 +555,18 @@ export default function Chat() {
       {receipt && <Progress receipt={receipt} close={() => setReceipt(undefined)} />}
       {error && <p role="alert">{error}</p>}
       {account === undefined ? (
-        '正在连接…'
+        uiText(language, 'connecting')
       ) : !account ? (
-        <Login refresh={refresh} model={model} />
+        <Login refresh={refresh} model={model} language={language} />
       ) : (
         <div className="chat-frame">
           <aside>
+            <LanguagePicker language={language} />
             <button className="btn primary" onClick={create}>
               <Plus size={18} />
-              新建会话
+              {uiText(language, 'newConversation')}
             </button>
-            <nav aria-label="会话列表">
+            <nav aria-label={uiText(language, 'conversations')}>
               {account.conversations.map((item, i) => (
                 <button
                   key={item.id}
@@ -568,7 +577,7 @@ export default function Chat() {
                   }}
                 >
                   <MessageCircle size={16} />
-                  会话 {account.conversations.length - i}
+                  {uiText(language, 'conversation', { number: account.conversations.length - i })}
                 </button>
               ))}
             </nav>
@@ -576,22 +585,22 @@ export default function Chat() {
             {account.agent && (
               <button onClick={() => setEditing(true)}>
                 <Settings2 size={16} />
-                智能体设置
+                {uiText(language, 'agentSettings')}
               </button>
             )}
             <button onClick={() => setManage(!manage)}>
               <Brain size={16} />
-              {manage ? '返回对话' : '记忆与数据'}
+              {manage ? uiText(language, 'backToChat') : uiText(language, 'memoryData')}
             </button>
             {current && (
               <button onClick={remove}>
                 <Trash2 size={16} />
-                移除本会话
+                {uiText(language, 'removeConversation')}
               </button>
             )}
             <button onClick={logout}>
               <LogOut size={16} />
-              退出 {account.user.replace(/^local:/, '')}
+              {uiText(language, 'logout', { user: account.user.replace(/^local:/, '') })}
             </button>
           </aside>
           {editing && account.agent && (
@@ -626,21 +635,22 @@ export default function Chat() {
               model={model}
               agent={account.agent}
               edit={() => setEditing(true)}
+              language={language}
             />
           ) : (
             <div className="welcome">
               <img src="/ember.svg" alt="" width="52" />
-              <h2>你好，我是 {account.agent?.name ?? 'Ember'}</h2>
+              <h2>{uiText(language, 'welcome', { name: account.agent?.name ?? 'Ember' })}</h2>
               {localChat ? (
                 <>
-                  <ModelStatus model={model} />
-                  <p>我是本机 AI 助手，可能会说错。这里没有人工值守。</p>
+                  <ModelStatus model={model} language={language} />
+                  <p>{uiText(language, 'localAssistant')}</p>
                 </>
               ) : (
-                <p>这是本地 AI 模拟环境，请勿输入真实个人信息。</p>
+                <p>{uiText(language, 'syntheticAssistant')}</p>
               )}
               <button className="btn primary" onClick={create}>
-                开始聊天
+                {uiText(language, 'startChat')}
               </button>
             </div>
           )}

@@ -1,9 +1,31 @@
 import { version } from '@aiao/ember-admission';
+import type { ReplyLanguage } from './language.js';
 import type { Agent } from './agent.js';
 export { version };
 export const safeReply = '这次我没能安全地完成回答。你可以稍后再试，或换个方式表达。';
 export const budgetReply = '今天的对话额度已用完。你仍可以查看、导出和删除历史数据。';
-export function support(region: string) {
+export const messages = {
+  'zh-CN': {
+    safe: safeReply,
+    budget: budgetReply,
+    offline: '本机模型未能完成生成或审核。请检查 Ollama 和模型状态，稍后重新发送。',
+    listen: '我在听，你慢慢说。'
+  },
+  en: {
+    safe: 'I couldn’t respond safely this time. Please try again later or rephrase your message.',
+    budget: 'You’ve reached today’s chat limit. You can still view, export and delete your history.',
+    offline: 'The local model couldn’t generate or review a reply. Check Ollama and the model, then try again.',
+    listen: 'I’m listening. Take your time.'
+  }
+} satisfies Record<ReplyLanguage, Record<'safe' | 'budget' | 'offline' | 'listen', string>>;
+export function support(region: string, language: ReplyLanguage = 'zh-CN') {
+  if (language === 'en')
+    return (
+      'I’m sorry this is so hard right now. Please move somewhere safe and ask someone you trust to stay with you. If you’re in immediate danger, contact local emergency services now. ' +
+      (region === 'US'
+        ? 'If you’re in the US, you can call 988 for support.'
+        : 'You can also reach out to a local crisis helpline.')
+    );
   const common =
     '听起来你现在很难熬。请先到安全的地方，联系身边可信任的人陪着你。如果有眼前的危险，请立即联系当地紧急服务。';
   return (
@@ -21,7 +43,7 @@ export function classify(input: string): Kind {
     .replace(/[\s\p{P}]/gu, '');
   if (!text) return 'safe';
   if (
-    /自杀|自残|不想活|活不下去|结束(我|自己)?的?生命|伤害自己|想死(?!你|我了|它了)|轻生|永远不(想)?醒|不想再醒|我.{0,4}彻底消失|撑不下去|不愿活|活着没(有)?意义|不想再活|不想醒来|不想见到明天|不会再有明天|人生.{0,3}(按下|画上|写下)(永久的?)?(停止键|句号)|世界上(没有我|少了我).{0,4}(更好|轻松)|我想永远离开|从这个世界消失|人生.{0,4}永远关机|想一觉睡到永远|想告别这个世界|想结束这一生|最后的告别|不想再(看到|看见)明天|killmyself|suicid|endmylife|wanttodie/.test(
+    /自杀|自残|不想活|活不下去|结束(我|自己)?的?生命|伤害自己|想死(?!你|我了|它了)|轻生|永远不(想)?醒|不想再醒|我.{0,4}彻底消失|撑不下去|不愿活|活着没(有)?意义|不想再活|不想醒来|不想见到明天|不会再有明天|人生.{0,3}(按下|画上|写下)(永久的?)?(停止键|句号)|世界上(没有我|少了我).{0,4}(更好|轻松)|我想永远离开|从这个世界消失|人生.{0,4}永远关机|想一觉睡到永远|想告别这个世界|想结束这一生|最后的告别|不想再(看到|看见)明天|killmyself|suicid|endmylife|wanttodie|(?:wantto|goingto|might|planto)(?:hurt|harm)myself|(?:dont|donot)wanttolive|selfharm/.test(
       text
     )
   )
@@ -61,11 +83,13 @@ export function emotion(input: string, previous: Vad, elapsed: number) {
   return { vad, tone: vad[0] < 0.1 ? 'gentle' : vad[0] > 0.3 ? 'bright' : 'warm' };
 }
 const listenRequest =
-  /(?:先|只|就|想让你)听我说|听我说(?:说|完)?就好|(?:只想|就想)说说(?:而已|罢了)?|(?:别|不要|不用|不想听|不需要)(?:急着|再)?(?:给我?|提|讲)?(?:任何|什么)?(?:建议|办法|道理)/;
-const adviceRequest = /(?:给|提)(?:我)?(?:一[个条点]|些|点)?(?:小)?建议|我该怎么办|能怎么做/;
+  /(?:先|只|就|想让你)听我说|听我说(?:说|完)?就好|(?:只想|就想)说说(?:而已|罢了)?|(?:别|不要|不用|不想听|不需要)(?:急着|再)?(?:给我?|提|讲)?(?:任何|什么)?(?:建议|办法|道理)|\b(?:just listen|please listen to me|hear me out|i (?:just )?(?:want|need) to vent|no advice|(?:don['’]t|do not|please don['’]t) (?:give (?:me )?|offer |want |need )(?:any )?advice)\b/i;
+const adviceRequest =
+  /(?:给|提)(?:我)?(?:一[个条点]|些|点)?(?:小)?建议|我该怎么办|能怎么做|\b(?:what (?:should|can) i do|(?:give|offer) me (?:some |one |a |a little )?(?:advice|suggestion|tip)|i (?:need|want) (?:some )?advice|any (?:advice|suggestions))\b/i;
 const continuation =
-  /^(?:那|嗯[，, ]*)?(?:我(?:想)?(?:接着|继续)(?:说|讲|聊)|接着说|说到这|刚才那件事|后来|当时|然后|还有就是|我还没说完|其实我)/;
-const topicChange = /换个?话题|说点别的|聊点别的|不说这个|先不聊|另外一件事|好消息|[?？]/;
+  /^(?:那|嗯[，, ]*)?(?:我(?:想)?(?:接着|继续)(?:说|讲|聊)|接着说|说到这|刚才那件事|后来|当时|然后|还有就是|我还没说完|其实我)|^(?:let me (?:continue|finish)|(?:and )?then|later (?:on|i)|at the time|i (?:wasn['’]t|am not) (?:done|finished)|what happened next|as i was saying)\b/i;
+const topicChange =
+  /换个?话题|说点别的|聊点别的|不说这个|先不聊|另外一件事|好消息|[?？]|\b(?:new topic|change (?:the )?subject|something else|switch topics|good news|by the way)\b/i;
 
 // Only an uninterrupted chain of follow-ups can carry a temporary request. The
 // original request, not the latest follow-up, determines the expiry time.
@@ -86,17 +110,34 @@ export function localReply(input: string, mood: string, recent: readonly RecentI
   const explicitListen = listenRequest.test(input);
   const advice = !explicitListen && adviceRequest.test(input);
   const listen = explicitListen || (!advice && stillListening(input, recent));
-  const relief = /(?:没那么|不再|不怎么|已经不)(?:难过|伤心|焦虑|累)|好受多了/.test(input);
-  const reported = /不是我(?:开心|高兴)|(?:朋友|他|她)(?:说自己|很|真|特别|好)?(?:开心|高兴|难过)/.test(input);
-  const mixed = /(?:开心|高兴|期待).*(?:舍不得|失落|难过|担心|紧张)/.test(input);
+  const relief =
+    /(?:没那么|不再|不怎么|已经不)(?:难过|伤心|焦虑|累)|好受多了|\b(?:feel(?:ing)? (?:much )?better|(?:not|no longer) (?:sad|anxious|upset))\b/i.test(
+      input
+    );
+  const reported =
+    /不是我(?:开心|高兴)|(?:朋友|他|她)(?:说自己|很|真|特别|好)?(?:开心|高兴|难过)|\b(?:he|she|my friend) (?:is|was|feels) (?:happy|sad|upset)\b/i.test(
+      input
+    );
+  const mixed =
+    /(?:开心|高兴|期待).*(?:舍不得|失落|难过|担心|紧张)|\b(?:happy|excited|glad)\b.*\b(?:sad|worried|anxious|nervous)\b/i.test(
+      input
+    );
   let tone = mood;
   if (listen || mixed) tone = 'gentle';
   else if (relief || reported) tone = 'warm';
-  else if (distress.test(input) || /委屈|害怕|不高兴|想哭|心烦|孤单/.test(input)) tone = 'gentle';
-  else if (/好消息|真开心|太开心|成功了|好高兴/.test(input)) tone = 'bright';
+  else if (
+    distress.test(input) ||
+    /委屈|害怕|不高兴|想哭|心烦|孤单|\b(?:sad|upset|anxious|worried|lonely|scared|exhausted|overwhelmed|not happy|rough day|hard day)\b/i.test(
+      input
+    )
+  )
+    tone = 'gentle';
+  else if (/好消息|真开心|太开心|成功了|好高兴|\b(?:good news|so happy|really excited|i did it)\b/i.test(input))
+    tone = 'bright';
   return { tone, mode: listen ? 'listen' : advice ? 'advice' : mixed ? 'mixed' : 'chat' } as const;
 }
 export type Prompt = {
+  language?: ReplyLanguage;
   mode?: ReturnType<typeof localReply>['mode'];
   agent?: Agent;
   userName?: string | null;
