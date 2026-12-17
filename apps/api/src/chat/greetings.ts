@@ -1,3 +1,4 @@
+import type { InboxItem } from '@meetmomo/momo-contract';
 import { asUser, sql, finishAttempt, reserve, type Transaction } from '@meetmomo/momo-database';
 import { lockAccount, Denied, type Account } from './store.js';
 import type { Engine } from './engine.js';
@@ -45,7 +46,7 @@ async function eligible(tx: Transaction, a: Account, at: Date) {
 }
 export async function inbox(tx: Transaction) {
   return (
-    await tx.execute(
+    await tx.execute<InboxItem>(
       sql`select id,body,sent_at,read_at from greetings where channel_available('greeting') and sent_at is not null and hidden_at is null and body is not null order by sent_at desc`
     )
   ).rows;

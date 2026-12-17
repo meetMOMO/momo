@@ -1,9 +1,9 @@
 // Event and habit proposal rules. Pure functions: no database, no network.
 // Post-conversation proposals. The rules only propose preset shapes; the user decides on the memory page.
 export const reflectionRules = 'reflect-1';
-export type CandidateKind = 'event' | 'habit';
-export type EventProposal = { title: string; date: string; replaces?: string };
-export type HabitProposal = { category: 'fewer_questions'; scope: 'everyday_sharing' };
+import type { EventProposal, HabitProposal, ProposalKind } from '@meetmomo/momo-contract';
+export type { EventProposal, HabitProposal };
+export type CandidateKind = ProposalKind;
 export const habitProposal: HabitProposal = { category: 'fewer_questions', scope: 'everyday_sharing' };
 
 // Same whole-request rule as the Letta evaluation (apps/eval/src/letta-candidate.ts). Keep them identical:

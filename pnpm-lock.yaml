@@ -214,6 +214,9 @@ importers:
       '@meetmomo/momo-admission':
         specifier: workspace:*
         version: link:../../packages/admission
+      '@meetmomo/momo-contract':
+        specifier: workspace:*
+        version: link:../../packages/contract
       '@meetmomo/momo-core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -257,6 +260,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@meetmomo/momo-contract':
+        specifier: workspace:*
+        version: link:../../packages/contract
       '@meetmomo/momo-probe':
         specifier: workspace:*
         version: link:../../packages/probe
@@ -324,17 +330,29 @@ importers:
 
   packages/admission: {}
 
+  packages/contract:
+    dependencies:
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
+
   packages/core:
     dependencies:
       '@meetmomo/momo-admission':
         specifier: workspace:*
         version: link:../admission
+      '@meetmomo/momo-contract':
+        specifier: workspace:*
+        version: link:../contract
       zod:
         specifier: 4.6.6
         version: 4.6.6
 
   packages/database:
     dependencies:
+      '@meetmomo/momo-contract':
+        specifier: workspace:*
+        version: link:../contract
       '@meetmomo/momo-core':
         specifier: workspace:*
         version: link:../core
@@ -357,6 +375,9 @@ importers:
 
   packages/llm:
     dependencies:
+      '@meetmomo/momo-contract':
+        specifier: workspace:*
+        version: link:../contract
       '@meetmomo/momo-core':
         specifier: workspace:*
         version: link:../core

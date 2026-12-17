@@ -9,11 +9,8 @@ import {
 
 // What the engine needs from a model service: screening, generation, review and escalation, each
 // cancellable, plus optional model status, preflight and timing. Adapters live next to this file.
-export type ModelStatus = {
-  provider: 'ollama' | 'openai';
-  model: string;
-  state: 'ready' | 'missing' | 'offline';
-};
+export type { ModelOption as ModelStatus } from '@meetmomo/momo-contract';
+import type { ModelOption as ModelStatus } from '@meetmomo/momo-contract';
 // Lease and timeouts an engine uses with a provider. A personal model (local or hosted on the user's choice of
 // endpoint) is far slower than the synthetic receivers, so its lease outlives a full generation and review.
 export type Timing = { leaseMs: number; timeoutMs: number; screenTimeoutMs: number };

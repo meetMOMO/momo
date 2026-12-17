@@ -14,6 +14,7 @@ import {
   type HabitProposal,
   type Upcoming
 } from '@meetmomo/momo-core';
+import type { MemoryProposal } from '@meetmomo/momo-contract';
 import type { Transaction } from './index.js';
 import type { Job } from './outbox.js';
 
@@ -73,7 +74,7 @@ type Account = {
   timezone: string | null;
 };
 // Proposals of the current consent and data versions, plus decided rows the user may still act on or review.
-export async function candidateList(tx: Transaction, a: Account, at: Date): Promise<Candidate[]> {
+export async function candidateList(tx: Transaction, a: Account, at: Date): Promise<MemoryProposal[]> {
   if (!a.memory) return [];
   const today = a.timezone ? localDate(at, a.timezone) : null;
   const rows = (
@@ -86,10 +87,14 @@ export async function candidateList(tx: Transaction, a: Account, at: Date): Prom
         or m.state in ('confirmed','ended','superseded','withdrawn'))
       order by m.source_no desc,m.created_at desc`)
   ).rows;
-  return rows.map(r => ({
-    ...r,
-    expired: r.kind === 'event' && r.state === 'confirmed' && !!today && (r.proposal as EventProposal).date < today
-  }));
+  // Each row's kind and proposal were written together by reflect() or decide(), so the pairing holds.
+  return rows.map(
+    r =>
+      ({
+        ...r,
+        expired: r.kind === 'event' && r.state === 'confirmed' && !!today && (r.proposal as EventProposal).date < today
+      }) as MemoryProposal
+  );
 }
 
 export type Decision = 'confirm' | 'reject' | 'edit' | 'end' | 'withdraw';

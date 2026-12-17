@@ -1,16 +1,10 @@
 import { useEffect, useState } from 'react';
 import { api, localChat } from './chat-api';
 import { uiText, type UiLanguage } from './i18n';
+import type { ModelOption, ModelResponse } from '@meetmomo/momo-contract';
 
-type Provider = 'ollama' | 'openai';
-interface Model {
-  provider: Provider;
-  model: string;
-  state: 'ready' | 'missing' | 'offline';
-}
-type ModelResponse =
-  | (Omit<Model, 'provider'> & { provider?: Provider; options?: Model[] })
-  | { provider: 'openai'; state: 'unconfigured'; model: null; options: [] };
+type Model = ModelOption;
+type Provider = ModelOption['provider'];
 const storageKey = 'momo.chat.provider';
 
 function isProvider(value: unknown): value is Provider {

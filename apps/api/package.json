@@ -5,6 +5,7 @@
   "dependencies": {
     "@hono/node-server": "2.1.12",
     "@meetmomo/momo-admission": "workspace:*",
+    "@meetmomo/momo-contract": "workspace:*",
     "@meetmomo/momo-core": "workspace:*",
     "@meetmomo/momo-database": "workspace:*",
     "@meetmomo/momo-llm": "workspace:*",

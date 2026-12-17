@@ -1,8 +1,9 @@
 // Fact extraction and correction rules. Pure functions: no database, no network.
 import { colorStatement, hobbyContinuation, hobbyStatements, hobbyWithdrawal } from './preferences.js';
 
-export const factKeys = ['city', 'housing', 'name', 'preference', 'color', 'job'] as const;
-export type FactKey = (typeof factKeys)[number];
+import { factKeys, type FactKey } from '@meetmomo/momo-contract';
+// The keys are part of the HTTP contract: the memory page and deletion requests name them.
+export { factKeys, type FactKey };
 // `item` separates values that can be current at the same time. Only interests use it; other keys use ''.
 export type Proposal = { key: FactKey; value: string | null; ends: Date | null; item?: string };
 export const multiple: ReadonlySet<FactKey> = new Set(['preference']);

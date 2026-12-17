@@ -35,4 +35,4 @@ dependsOn: [MOMO-US-104, MOMO-US-106, MOMO-US-107, MOMO-US-209]
 
 ## 依据
 
-[所属史诗](../../epics/MOMO-EPIC-005.md) · [理解层方案](../../plans/2026-12-17-understanding.md#用户画像) · [画像校验与证据门槛](../../../packages/database/src/understanding.ts) · [上下文选择](../../../packages/database/src/memory.ts) · [记忆页](../../../apps/web/src/memory-panel.tsx)
+[所属史诗](../../epics/MOMO-EPIC-005.md) · [理解层方案](../../plans/2026-12-17-understanding.md#用户画像) · [画像校验与证据门槛](../../../packages/core/src/understanding.ts) · [上下文选择](../../../packages/database/src/memory.ts) · [记忆页](../../../apps/web/src/memory-panel.tsx)

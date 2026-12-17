@@ -151,12 +151,16 @@ export async function erase(tx: Transaction, a: Account, key: Scope, revision: s
 }
 export async function deletionProgress(tx: Transaction, id: string, proof: string) {
   const hash = createHash('sha256').update(proof).digest('hex');
-  const rows = await tx.execute<{ operation: string; state: string; overdue: boolean }>(sql`select o.operation,o.state,
+  const rows = await tx.execute<{
+    operation: 'online' | 'external' | 'backup';
+    state: string;
+    overdue: boolean;
+  }>(sql`select o.operation,o.state,
     (o.operation='online' and o.state<>'done' and d.created_at<clock_timestamp()-interval '24 hours') as overdue from deletions d join outbox o on o.reference=d.id
     where d.id=${id} and d.proof_hash=${hash} and o.operation in ('online','external','backup') order by o.operation`);
   if (!rows.rowCount) return;
   return {
-    disabled: true,
+    disabled: true as const,
     stages: rows.rows,
     complete: rows.rows.length === 3 && rows.rows.every(r => r.state === 'done')
   };

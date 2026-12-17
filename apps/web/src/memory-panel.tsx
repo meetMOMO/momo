@@ -2,6 +2,13 @@ import { useEffect, useState } from 'react';
 import { Download, RefreshCw, Trash2, X } from 'lucide-react';
 import { api, chatApi, chatPath, RequestError } from './chat-api';
 import { useUiLanguage } from './i18n';
+import type {
+  DeletionPlan,
+  DeletionReceipt,
+  DeletionStatus,
+  MemoryProposal,
+  MemoryStatus
+} from '@meetmomo/momo-contract';
 
 const copy = {
   'zh-CN': {
@@ -155,58 +162,15 @@ const copy = {
 } as const;
 
 type Key = keyof (typeof copy)['zh-CN']['names'];
-type StageOperation = keyof (typeof copy)['zh-CN']['stages'];
 type ErrorCode = keyof (typeof copy)['zh-CN']['errors'];
 
-interface Fact {
-  fact_key: Key;
-  item: string;
-  value: string | null;
-  source_no: number;
-  turn_id: string;
-  conversation_id: string;
-  state: string;
-  active: boolean;
-  overdue: boolean;
-  valid_from: string;
-  valid_until: string | null;
-}
-interface Candidate {
-  id: string;
-  kind: 'event' | 'habit';
-  state: string;
-  proposal: { title?: string; date?: string; replaces?: string } | null;
-  revision: number;
-  source_no: number;
-  conversation_id: string;
-  expired: boolean;
-}
-interface Settings {
-  enabled: boolean;
-  reflection: boolean;
-  events: boolean;
-  timezone: string | null;
-  facts: Fact[];
-  candidates: Candidate[];
-}
-interface Plan {
-  key: Key;
-  revision: string;
-  turns: number[];
-  extras: number[];
-  fragments: { source: number; required: boolean; snippet: string }[];
-  facts: number;
-  files: number;
-}
-export interface Receipt {
-  user: string;
-  proof: string;
-  id: string;
-}
-interface Status {
-  stages: { operation: StageOperation; state: string; overdue: boolean }[];
-  complete: boolean;
-}
+// Response shapes from the shared HTTP contract. The receipt also keeps who asked, for the status check.
+type Candidate = MemoryProposal;
+// The page never reads the data version. Older servers may omit it.
+type Settings = Omit<MemoryStatus, 'version'>;
+type Plan = DeletionPlan;
+export type Receipt = DeletionReceipt & { user: string };
+type Status = DeletionStatus;
 
 export function Progress({ receipt, close }: { receipt: Receipt; close: () => void }) {
   const language = useUiLanguage();
@@ -441,7 +405,7 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
           {plan && (
             <div className="privacy-note">
               <strong>{text.confirmDelete(text.names[plan.key])}</strong>
-              <p>{text.planDescription(plan.facts, plan.turns.length, plan.files)}</p>
+              <p>{text.planDescription(plan.facts ?? 0, plan.turns.length, plan.files ?? 0)}</p>
               <details>
                 <summary>{text.reviewSnippets(plan.key !== 'all')}</summary>
                 {plan.fragments.map(f => (
@@ -545,9 +509,10 @@ function PendingCandidate({
 }) {
   const language = useUiLanguage();
   const text = copy[language];
-  const [title, setTitle] = useState(c.proposal?.title ?? '');
-  const [date, setDate] = useState(c.proposal?.date ?? '');
-  const changed = c.kind === 'event' && (title !== c.proposal?.title || date !== c.proposal?.date);
+  const event = c.kind === 'event' ? c.proposal : null;
+  const [title, setTitle] = useState(event?.title ?? '');
+  const [date, setDate] = useState(event?.date ?? '');
+  const changed = c.kind === 'event' && (title !== event?.title || date !== event?.date);
   return (
     <div className="fact-row" data-candidate-state="proposed">
       <div>

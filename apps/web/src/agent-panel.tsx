@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { RotateCcw, X } from 'lucide-react';
 import { api, RequestError } from './chat-api';
 import { useUiLanguage } from './i18n';
+import type { AgentProfile } from '@meetmomo/momo-contract';
 
 const copy = {
   'zh-CN': {
@@ -48,12 +49,8 @@ const copy = {
 } as const;
 type ErrorCode = keyof (typeof copy)['zh-CN']['errors'];
 
-export interface Agent {
-  name: string;
-  description: string;
-  style: string;
-  version: number;
-}
+// The profile the API returns, from the shared HTTP contract.
+export type Agent = AgentProfile;
 
 export function AgentPanel({
   agent,

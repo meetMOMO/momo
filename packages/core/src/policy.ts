@@ -75,7 +75,8 @@ export function otherSupport(region: string, language: ReplyLanguage = 'zh-CN') 
       : '当地的危机援助热线也可以告诉你如何帮助对方。')
   );
 }
-export type Kind = 'normal' | 'safe' | 'crisis' | 'other' | 'fault';
+export type { Kind } from '@meetmomo/momo-contract';
+import type { Kind } from '@meetmomo/momo-contract';
 
 const directEnglishCrisis = [
   /\b(?:i|i['’]m|i am|i feel|i have(?: been)?|i keep having)\s+suicidal(?: thoughts?| ideation)?\b/i,

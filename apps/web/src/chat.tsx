@@ -8,32 +8,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { ArrowUp, Brain, CircleStop, LogOut, MessageCircle, Pencil, Plus, Settings2, Trash2 } from 'lucide-react';
 import './chat.css';
+import type { Conversations as Account, History, Reply } from '@meetmomo/momo-contract';
 
-interface Reply {
-  reply_id: string;
-  client_message_id: string;
-  input: string;
-  reply: string;
-  kind: string;
-}
-interface Pending {
-  client_message_id: string;
-  input: string;
-  state: string;
-}
-interface History {
-  replies: Reply[];
-  pending: Pending[];
-  cursor: number;
-  dataVersion: number;
-  revision: number;
-  more: boolean;
-}
-interface Account {
-  user: string;
-  agent?: Agent;
-  conversations: { id: string; created_at: string }[];
-}
 function Login({ refresh, models, language }: { refresh: () => void; models: ModelSelection; language: UiLanguage }) {
   const [error, setError] = useState<UiKey>();
   const [register, setRegister] = useState(localChat);

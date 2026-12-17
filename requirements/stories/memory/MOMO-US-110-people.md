@@ -36,4 +36,4 @@ dependsOn: [MOMO-US-101, MOMO-US-103, MOMO-US-106, MOMO-US-209]
 
 ## 依据
 
-[所属史诗](../../epics/MOMO-EPIC-005.md) · [理解层方案](../../plans/2026-12-17-understanding.md#身边的人) · [人物校验器](../../../packages/database/src/understanding.ts) · [候选流程](../../../packages/database/src/candidates.ts) · [记忆页](../../../apps/web/src/memory-panel.tsx)
+[所属史诗](../../epics/MOMO-EPIC-005.md) · [理解层方案](../../plans/2026-12-17-understanding.md#身边的人) · [人物校验器](../../../packages/core/src/understanding.ts) · [候选流程](../../../packages/database/src/candidates.ts) · [记忆页](../../../apps/web/src/memory-panel.tsx)

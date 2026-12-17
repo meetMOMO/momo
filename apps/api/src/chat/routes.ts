@@ -17,7 +17,26 @@ import {
   decide,
   isLocalUser
 } from '@meetmomo/momo-database';
-import { factKeys } from '@meetmomo/momo-core';
+import {
+  deletionRequest,
+  deletionScope,
+  loginRequest as login,
+  messageRequest as message,
+  uuid,
+  type AgentProfile,
+  type Channels,
+  type Conversations,
+  type Created,
+  type Decision,
+  type DeletionPlan,
+  type DeletionReceipt,
+  type DeletionStatus,
+  type ExportTicket,
+  type History,
+  type MemoryStatus,
+  type ModelResponse,
+  type TurnAccepted
+} from '@meetmomo/momo-contract';
 import { ticket, speechConsent, streamAudio } from './speech.js';
 import { inbox, greetingConsent } from './greetings.js';
 import { localLogin } from './local-account.js';
@@ -28,21 +47,6 @@ import { loginLimiter } from './login-limit.js';
 
 const claims = { iss: 'momo-local', aud: 'momo-api' };
 
-const uuid = z.uuid();
-const deletionScope = z.strictObject({
-  key: z.enum([...factKeys, 'all']),
-  extras: z.array(z.number().int().positive()).max(1000).default([])
-});
-const login = z.strictObject({ user: z.string().min(1).max(64), password: z.string().min(1).max(128) });
-const message = z.strictObject({
-  client_message_id: uuid,
-  externalModel: z.string().min(1).max(128).optional(),
-  input: z
-    .string()
-    .min(1)
-    .max(2000)
-    .refine(text => !!text.trim())
-});
 export type LoginConfig = { key: string } & (
   { local: true } | { local?: false; users: Map<string, { password: string; region: string }> }
 );
@@ -91,11 +95,11 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     app.get('/model', async c => {
       const [local, external] = await Promise.all([modelStatus(), engine.openai?.modelStatus?.()]);
       if (local.state !== 'ready') {
-        if (external) return c.json({ ...external, options: [external] });
-        return c.json({ provider: 'openai', state: 'unconfigured', model: null, options: [] });
+        if (external) return c.json({ ...external, options: [external] } satisfies ModelResponse);
+        return c.json({ provider: 'openai', state: 'unconfigured', model: null, options: [] } satisfies ModelResponse);
       }
       const selected = engine.preferOpenai && external ? external : local;
-      return c.json({ ...selected, options: external ? [local, external] : [local] });
+      return c.json({ ...selected, options: external ? [local, external] : [local] } satisfies ModelResponse);
     });
   app.post('/login', async c => {
     const body: unknown = await c.req.json();
@@ -146,7 +150,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     if (config.local ? !isLocalUser(user) : !config.users.has(user)) throw new Denied(404);
     const progress = await asUser(db, user, tx => deletionProgress(tx, id, proof));
     if (!progress) throw new Denied(404);
-    return c.json(progress);
+    return c.json(progress satisfies DeletionStatus);
   });
   app.use('*', async (c, next) => {
     const session = await authenticate(getCookie(c, cookie), config);
@@ -159,7 +163,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     app.put('/agent', async c => {
       const session = c.get('session');
       const profile = agentInput.parse(await c.req.json());
-      return c.json(await authorized(db, session, tx => saveAgent(tx, session.user, profile)));
+      return c.json((await authorized(db, session, tx => saveAgent(tx, session.user, profile))) satisfies AgentProfile);
     });
   }
   app.put('/speech', async c => {
@@ -186,7 +190,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   });
   app.get('/channels', async c =>
     c.json(
-      await authorized(db, c.get('session'), async (tx, a) => ({
+      (await authorized(db, c.get('session'), async (tx, a) => ({
         user: a.user_id,
         available: engine.channels,
         greeting: a.greeting && engine.channels.greeting,
@@ -194,7 +198,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
         paused: !!a.paused_at,
         timezone: a.timezone,
         inbox: engine.channels.greeting ? await inbox(tx) : []
-      }))
+      }))) satisfies Channels
     )
   );
   app.put('/greeting', async c => {
@@ -227,7 +231,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   });
   app.get('/memory', async c =>
     c.json(
-      await authorized(db, c.get('session'), async (tx, a) => ({
+      (await authorized(db, c.get('session'), async (tx, a) => ({
         enabled: a.memory,
         version: a.data_version,
         reflection: a.reflection,
@@ -235,7 +239,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
         timezone: a.timezone,
         facts: await memoryList(tx, engine.clock()),
         candidates: await candidateList(tx, a, engine.clock())
-      }))
+      }))) satisfies MemoryStatus
     )
   );
   // Both switches need long-term memory. Turning one off stops new proposals and drops undecided ones.
@@ -284,7 +288,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
         decide(tx, a, id, action, revision, engine.clock(), { title, date })
       );
       if (!result) throw new Denied(409);
-      return c.json(result);
+      return c.json(result satisfies Decision);
     });
   app.put('/memory', async c => {
     const { enabled } = z.strictObject({ enabled: z.boolean() }).parse(await c.req.json());
@@ -293,12 +297,12 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   });
   app.post('/deletions/preview', async c => {
     const { key, extras } = deletionScope.parse(await c.req.json());
-    return c.json(await authorized(db, c.get('session'), (tx, a) => preview(tx, a, key, extras)));
+    return c.json(
+      (await authorized(db, c.get('session'), (tx, a) => preview(tx, a, key, extras))) satisfies DeletionPlan
+    );
   });
   app.post('/deletions', async c => {
-    const { key, revision, extras } = deletionScope
-      .extend({ revision: z.string().length(64) })
-      .parse(await c.req.json());
+    const { key, revision, extras } = deletionRequest.parse(await c.req.json());
     const result = await authorized(db, c.get('session'), (tx, a) => erase(tx, a, key, revision, extras)).catch(
       (error: unknown) => {
         // A server-side SQL error aborts the transaction. A lost COMMIT acknowledgement is ambiguous.
@@ -315,11 +319,12 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     if (result === null) return c.json({ error: 'deletion_rolled_back' }, 503);
     if (!result) throw new Denied(409);
     if (key === 'all') deleteCookie(c, cookie, { path });
-    return c.json(result, 201);
+    return c.json(result satisfies DeletionReceipt, 201);
   });
-  app.post('/exports', async c =>
-    c.json(await authorized(db, c.get('session'), (tx, a) => exportFile(tx, a, engine.clock())), 202)
-  );
+  app.post('/exports', async c => {
+    const { id, expires } = await authorized(db, c.get('session'), (tx, a) => exportFile(tx, a, engine.clock()));
+    return c.json({ id, expires: expires.toISOString() } satisfies ExportTicket, 202);
+  });
   app.get('/exports/:id', async c => {
     const id = uuid.parse(c.req.param('id'));
     const file = await authorized(
@@ -346,7 +351,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   app.get('/conversations', async c => {
     const s = c.get('session');
     return c.json(
-      await authorized(db, s, async tx => ({
+      (await authorized(db, s, async tx => ({
         user: s.user,
         ...(config.local ? { agent: await readAgent(tx, s.user) } : {}),
         conversations: (
@@ -354,14 +359,14 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
             sql`select id,created_at from conversations where revoked_at is null order by created_at desc`
           )
         ).rows
-      }))
+      }))) satisfies Conversations
     );
   });
   app.post('/conversations', async c => {
     const s = c.get('session');
     const id = crypto.randomUUID();
     await authorized(db, s, tx => tx.execute(sql`insert into conversations(id,user_id) values (${id},${s.user})`));
-    return c.json({ id }, 201);
+    return c.json({ id } satisfies Created, 201);
   });
   app.post('/conversations/:id/turns', async c => {
     const s = c.get('session');
@@ -402,7 +407,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
       );
     });
     if (result.state === 'queued' || result.state === 'processing') wake(s.user);
-    return c.json(result, 202);
+    return c.json(result satisfies TurnAccepted, 202);
   });
   app.get('/conversations/:id/turns', async c => {
     const id = uuid.parse(c.req.param('id'));
@@ -416,10 +421,11 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
       await authorized(
         db,
         c.get('session'),
-        async (tx, a) => ({
-          ...(await read(tx, id, after)),
-          dataVersion: a.data_version
-        }),
+        async (tx, a) =>
+          ({
+            ...(await read(tx, id, after)),
+            dataVersion: a.data_version
+          }) satisfies History,
         'share'
       )
     );

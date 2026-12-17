@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@meetmomo/momo-contract": "workspace:*",
     "@meetmomo/momo-probe": "workspace:*",
     "@tanstack/react-query": "5.108.7",
     "hono": "5.0.3",
