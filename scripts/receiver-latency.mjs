@@ -2,7 +2,8 @@
 // The working directory is /momo/apps/api. No host credentials or arbitrary upstreams are accepted.
 import assert from 'node:assert/strict';
 import { connect, sql } from '@meetmomo/momo-database';
-import { syntheticProvider, version } from './dist/chat/policy.js';
+import { version } from '@meetmomo/momo-core';
+import { syntheticProvider } from '@meetmomo/momo-llm';
 
 if (process.env.MOMO_EVALUATION !== 'isolated' || process.env.MOCK_ORIGIN !== 'http://mock:3000')
   throw Error('isolated API required');

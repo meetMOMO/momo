@@ -1,0 +1,10 @@
+// Momo's domain rules: what may be remembered, how a turn is screened and answered, how emotion moves.
+// Pure functions and constants only. Database access lives in @meetmomo/momo-database, model adapters in
+// @meetmomo/momo-llm.
+export * from './agent.js';
+export * from './events.js';
+export * from './facts.js';
+export * from './language.js';
+export * from './policy.js';
+export * from './preferences.js';
+export * from './understanding.js';

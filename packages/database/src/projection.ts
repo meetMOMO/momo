@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import type { Transaction } from './index.js';
 import { memoryList } from './memory.js';
-import { localDate } from './candidates.js';
+import { localDate } from '@meetmomo/momo-core';
 
 // A companion's memory copy (for example a Letta memory block) is a rebuildable projection of rows that
 // PostgreSQL currently authorizes. Only confirmed values enter it, each with its source turn and version.

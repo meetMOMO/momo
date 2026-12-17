@@ -15,7 +15,7 @@ import { chatRoutes } from '../dist/chat/routes.js';
 import { createEngine, executeTurn } from '../dist/chat/engine.js';
 import { greet } from '../dist/chat/greetings.js';
 import { claim } from '../dist/chat/store.js';
-import { syntheticProvider } from '../dist/chat/policy.js';
+import { syntheticProvider } from '@meetmomo/momo-llm';
 const action = process.argv[2];
 const ids = ['city', 'color', 'all', 'control', 'disabled', 'reopened', 'paused', 'resumed', 'revoked'];
 const client = 'f851742e-3168-42a7-a3f3-8895696b5fef';

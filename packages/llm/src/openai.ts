@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { companion, type Format, type Message } from './companion.js';
-import { Indeterminate, personalTiming, type ModelStatus, type Provider } from './policy.js';
+import { Indeterminate, personalTiming, type ModelStatus, type Provider } from './provider.js';
 import { logger } from '@meetmomo/momo-probe/log';
 
 const models = z.object({ data: z.array(z.object({ id: z.string() })) });

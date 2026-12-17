@@ -6,7 +6,7 @@ import { fixture } from './fixture.mjs';
 import { chatRoutes } from '../dist/chat/routes.js';
 import { createEngine, executeTurn } from '../dist/chat/engine.js';
 import { claim } from '../dist/chat/store.js';
-import { Indeterminate } from '../dist/chat/policy.js';
+import { Indeterminate } from '@meetmomo/momo-llm';
 
 async function personal(t) {
   const { db, provider, a } = await fixture(t);

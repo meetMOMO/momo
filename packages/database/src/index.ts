@@ -1,7 +1,7 @@
-import { TransactionRollbackError, eq, sql } from 'drizzle-orm';
+import { TransactionRollbackError, eq, sql, type InferSelectModel, type Table } from 'drizzle-orm';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
-import { probes } from './schema.js';
+import { probes, type accounts, type turns } from './schema.js';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
 
 export function connect(connectionString = process.env.DATABASE_URL, max = 4) {
@@ -80,6 +80,17 @@ export async function readyTurnUsers(db: NodePgDatabase, max: number) {
   return rows.map(row => row.user_id);
 }
 
+// The shape `tx.execute` returns for `select *` and `returning *`: database column names, jsonb parsed, and
+// timestamps as the text PostgreSQL sent (drizzle's node-postgres session keeps them unparsed). Derived from
+// the table definitions, so a column added to a table changes the type and a query typed with it cannot
+// silently disagree with the schema.
+type RawValue<V> = V extends Date ? string : V;
+export type Row<T extends Table> = {
+  [K in keyof InferSelectModel<T, { dbColumnNames: true }>]: RawValue<InferSelectModel<T, { dbColumnNames: true }>[K]>;
+};
+export type AccountRow = Row<typeof accounts>;
+export type TurnRow = Row<typeof turns>;
+
 export { sql } from 'drizzle-orm';
 export type { Transaction };
 export type Database = ReturnType<typeof connect>;
@@ -92,4 +103,3 @@ export * from './processor.js';
 export * from './projection.js';
 export * from './operations.js';
 export * from './recovery.js';
-export * from './understanding.js';

@@ -7,7 +7,9 @@
 !apps/api/
 !apps/worker/
 !packages/admission/
+!packages/core/
 !packages/database/
+!packages/llm/
 !packages/probe/
 **/node_modules
 **/dist

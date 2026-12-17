@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { z } from 'zod';
 import { signedRehearsal } from '@meetmomo/momo-admission';
-import { defaultModel, defaultOrigin } from './chat/ollama.js';
+import { defaultModel, defaultOrigin } from '@meetmomo/momo-llm';
 
 // Every environment variable the API reads, validated once at startup. The rest of the API receives typed
 // values and never reads process.env, so a profile is decided here and nowhere else.

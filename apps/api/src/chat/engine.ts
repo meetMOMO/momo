@@ -4,9 +4,6 @@ import {
   buildContext,
   confirmedHabit,
   eventContext,
-  fewerQuestionsNow,
-  invitesQuestion,
-  sharing,
   queueFacts,
   finishAttempt,
   readyTurnUsers,
@@ -16,34 +13,43 @@ import {
   type Attempt,
   type Budget,
   type Database,
-  type FactKey,
-  type IntentDecision,
   type Purpose,
   type Transaction
 } from '@meetmomo/momo-database';
 import {
-  Refused,
-  Indeterminate,
-  syntheticProvider,
-  messages,
   classify,
+  describe,
   emotion,
   faultNotice,
+  fewerQuestionsNow,
+  invitesQuestion,
   localReply,
+  messages,
   otherSupport,
-  personalTiming,
-  receiverTiming,
+  questionText,
+  replyLanguage,
   reviewVerdict,
   riskReasons,
   screen,
-  describe,
+  sharing,
   support,
   version,
+  type FactKey,
+  type IntentDecision,
   type Kind,
-  type Provider,
   type Screening,
   type Vad
-} from './policy.js';
+} from '@meetmomo/momo-core';
+import {
+  Indeterminate,
+  personalTiming,
+  receiverTiming,
+  recognizeIntent,
+  Refused,
+  syntheticProvider,
+  type IntentClassifier,
+  type Provider
+} from '@meetmomo/momo-llm';
 import {
   authorized,
   claim,
@@ -55,11 +61,9 @@ import {
   type Turn,
   type Relation
 } from './store.js';
-import { replyLanguage, questionText } from './language.js';
 import { assignment } from '@meetmomo/momo-admission';
 import type { Oncall } from './escalation.js';
 import { defaultAgent, localPersona, type AgentRow } from './agent.js';
-import { recognizeIntent, type IntentClassifier } from './intent.js';
 import { watchClaim } from './watchdog.js';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
 

@@ -5,7 +5,8 @@ import { generateKeyPairSync, sign } from 'node:crypto';
 import { sql, connect, processJob, takeJob } from '@meetmomo/momo-database';
 import { roles, authorizedScope, blankDossier, signedData } from '@meetmomo/momo-admission';
 import { fixture } from './fixture.mjs';
-import { version, Refused } from '../dist/chat/policy.js';
+import { version } from '@meetmomo/momo-core';
+import { Refused } from '@meetmomo/momo-llm';
 
 async function candidate(t) {
   const f = await fixture(t);

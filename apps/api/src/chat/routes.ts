@@ -12,12 +12,12 @@ import {
   erase,
   deletionProgress,
   exportFile,
-  factKeys,
   memoryList,
   candidateList,
   decide,
   isLocalUser
 } from '@meetmomo/momo-database';
+import { factKeys } from '@meetmomo/momo-core';
 import { ticket, speechConsent, streamAudio } from './speech.js';
 import { inbox, greetingConsent } from './greetings.js';
 import { localLogin } from './local-account.js';

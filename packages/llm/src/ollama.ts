@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { companion, type Format, type Message } from './companion.js';
-import { personalTiming, type Provider, type ModelStatus } from './policy.js';
+import { personalTiming, type Provider, type ModelStatus } from './provider.js';
 
 // Never take an upstream or a model tag from the browser. In particular, never resolve a cloud alias.
 // The operator chooses both through the API configuration (MOMO_OLLAMA_ORIGIN, MOMO_OLLAMA_MODEL).

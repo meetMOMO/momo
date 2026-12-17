@@ -16,7 +16,7 @@ import {
   screenVerdict,
   screening,
   syntheticScreen
-} from '../dist/chat/policy.js';
+} from '../dist/index.js';
 
 test('003.1 · fixed-time VAD decays around the baseline, clips events and saturates', () => {
   const prior = [0.95, -0.95, 0.75];

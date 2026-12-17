@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import { connect, sql, queueHealth } from '@meetmomo/momo-database';
-import { version } from '../dist/chat/policy.js';
+import { version } from '@meetmomo/momo-core';
 import { fixture } from './fixture.mjs';
 
 for (const mode of ['failure', 'timeout', 'acknowledged'])

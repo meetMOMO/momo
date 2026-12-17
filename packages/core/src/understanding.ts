@@ -1,4 +1,4 @@
-import { fewerQuestionsNow, habitRequest } from './candidates.js';
+import { fewerQuestionsNow, habitRequest } from './events.js';
 
 // Shared by the API, the Worker and the evaluation (MOMO-EPIC-005). A model only suggests a label or a
 // claim. Every rule here runs in code, so a model output can never bypass it.

@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { model, modelStatus, ollamaProvider as provider } from '../dist/chat/ollama.js';
+import { model, modelStatus, ollamaProvider as provider } from '../dist/index.js';
 
 const url = 'http://host.docker.internal:11434/api';
 const signal = new AbortController().signal;

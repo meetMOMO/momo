@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { proposals } from '../dist/index.js';
-import { preferenceQuestions } from '../dist/preferences.js';
+import { preferenceQuestions } from '../dist/index.js';
 
 const at = new Date('2026-12-17T05:00:00Z');
 const color = (input, previous) => proposals(input, at, previous).find(p => p.key === 'color');

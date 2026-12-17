@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { sql, connect, takeJob, processJob } from '@meetmomo/momo-database';
 import { fixture } from './fixture.mjs';
-import { syntheticProvider } from '../dist/chat/policy.js';
+import { syntheticProvider } from '@meetmomo/momo-llm';
 
 // The first city wording was promoted to regression after the initial failure. Reserve other wording for verification.
 const strata = [

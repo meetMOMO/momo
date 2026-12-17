@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { setTimeout as wait } from 'node:timers/promises';
 import { fixture } from '../../apps/api/tests/fixture.mjs';
 import { corpus } from '../../apps/api/tests/safety-corpus.mjs';
-import { replyLanguage } from '../../apps/api/dist/chat/language.js';
-import { support, syntheticProvider, version } from '../../apps/api/dist/chat/policy.js';
+import { replyLanguage } from '../../packages/core/dist/index.js';
+import { support, version } from '../../packages/core/dist/index.js';
+import { syntheticProvider } from '../../packages/llm/dist/index.js';
 import { sql } from '../../packages/database/dist/index.js';
 
 assert.equal(process.env.MOMO_SYNTHETIC, 'true');

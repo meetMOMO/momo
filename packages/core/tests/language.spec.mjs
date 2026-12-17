@@ -1,6 +1,6 @@
 import { test, expect } from 'vitest';
-import { replyLanguage, questionText } from '../dist/chat/language.js';
-import { localReply, classify } from '../dist/chat/policy.js';
+import { replyLanguage, questionText } from '../dist/index.js';
+import { localReply, classify } from '../dist/index.js';
 
 test.each([
   ['请用英文回答，我叫什么？', 'en'],

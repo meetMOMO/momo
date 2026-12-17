@@ -1,4 +1,4 @@
-import type { IntentLabel, KnownPerson, RelationType, TraitCategory } from '@meetmomo/momo-database';
+import type { IntentLabel, KnownPerson, RelationType, TraitCategory } from '@meetmomo/momo-core';
 
 // Evaluation data for MOMO-US-209. Fictional people only: no tryout text and no account data.
 export type Lang = 'zh' | 'en';

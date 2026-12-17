@@ -7,7 +7,7 @@ import {
   ruleIntent,
   understandingRules,
   type IntentDecision
-} from '@meetmomo/momo-database';
+} from '@meetmomo/momo-core';
 
 // MOMO-US-009. The classifier only suggests a label; resolveIntent applies the rules, threshold and fallback.
 export interface IntentClassifier {

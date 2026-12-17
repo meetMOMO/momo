@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
-import { memoryList, type FactKey } from './memory.js';
+import type { FactKey } from '@meetmomo/momo-core';
+import { memoryList } from './memory.js';
 import type { Transaction } from './index.js';
 
 export function isLocalUser(user: string) {

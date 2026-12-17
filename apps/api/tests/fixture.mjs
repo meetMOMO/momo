@@ -4,7 +4,7 @@ import { asUser, connect, sql } from '@meetmomo/momo-database';
 import { chatRoutes } from '../dist/chat/routes.js';
 import { createEngine, executeTurn } from '../dist/chat/engine.js';
 import { claim } from '../dist/chat/store.js';
-import { classify } from '../dist/chat/policy.js';
+import { classify } from '@meetmomo/momo-core';
 
 export async function fixture(t, options = {}) {
   const db = connect(process.env.DATABASE_URL, options.pool ?? 4);

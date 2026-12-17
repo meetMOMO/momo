@@ -1,16 +1,17 @@
 import { z } from 'zod';
-import { questionText } from './language.js';
 import {
+  defaultAgent,
+  defaultVoice,
   messages,
+  questionText,
   reviewReasons,
   reviewVerdict,
   riskLabels,
   screening,
   type Prompt,
-  type Provider,
   type ReviewReason
-} from './policy.js';
-import { defaultAgent, defaultVoice } from './agent.js';
+} from '@meetmomo/momo-core';
+import type { Provider } from './provider.js';
 
 export type Message = { role: 'system' | 'user' | 'assistant'; content: string };
 // Every provider sends the same rules and shapes drafts the same way.

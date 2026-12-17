@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { openaiProvider } from '../dist/chat/openai.js';
-import { Indeterminate } from '../dist/chat/policy.js';
+import { openaiProvider } from '@meetmomo/momo-llm';
+import { Indeterminate } from '@meetmomo/momo-llm';
 import { chatRoutes } from '../dist/chat/routes.js';
 
 const env = {

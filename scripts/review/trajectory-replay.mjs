@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fixture } from '../../apps/api/tests/fixture.mjs';
-import { baseline, halfLife, syntheticProvider, version } from '../../apps/api/dist/chat/policy.js';
+import { baseline, halfLife, version } from '../../packages/core/dist/index.js';
+import { syntheticProvider } from '../../packages/llm/dist/index.js';
 import { connect, sql, processJob, takeJob } from '../../packages/database/dist/index.js';
 
 assert.equal(process.env.MOMO_EVALUATION, 'isolated');

@@ -5,7 +5,8 @@ import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { sql, connect, processJob, takeJob } from '@meetmomo/momo-database';
 import { fixture } from './fixture.mjs';
-import { syntheticProvider, safeReply } from '../dist/chat/policy.js';
+import { safeReply } from '@meetmomo/momo-core';
+import { syntheticProvider } from '@meetmomo/momo-llm';
 
 async function receiver(t, handler) {
   const http = createServer(async (req, res) => {

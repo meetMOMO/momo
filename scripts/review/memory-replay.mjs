@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { fixture } from '../../apps/api/tests/fixture.mjs';
-import { syntheticProvider, version } from '../../apps/api/dist/chat/policy.js';
+import { version } from '../../packages/core/dist/index.js';
+import { syntheticProvider } from '../../packages/llm/dist/index.js';
 import { connect, sql, processJob, takeJob } from '../../packages/database/dist/index.js';
 import { cases } from './memory-cases.mjs';
 

@@ -5,12 +5,9 @@ import { isLocalUser, type Database } from '@meetmomo/momo-database';
 import type { Config } from './config.js';
 import { webhook } from './chat/escalation.js';
 import { greet } from './chat/greetings.js';
-import { createOllamaProvider } from './chat/ollama.js';
-import { ollamaIntent } from './chat/intent.js';
-import { openaiProvider } from './chat/openai.js';
 import { chatRoutes } from './chat/routes.js';
 import { createEngine, startRunner, type Engine } from './chat/engine.js';
-import { syntheticProvider } from './chat/policy.js';
+import { createOllamaProvider, ollamaIntent, openaiProvider, syntheticProvider } from '@meetmomo/momo-llm';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
 
 // The composition root. Each profile in the configuration mounts its own engine and routes; nothing below

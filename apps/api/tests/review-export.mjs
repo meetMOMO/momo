@@ -2,8 +2,9 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fixture } from './fixture.mjs';
-import { replyLanguage } from '../dist/chat/language.js';
-import { support, syntheticProvider, version } from '../dist/chat/policy.js';
+import { replyLanguage } from '@meetmomo/momo-core';
+import { support, version } from '@meetmomo/momo-core';
+import { syntheticProvider } from '@meetmomo/momo-llm';
 import { connect, sql, processJob, takeJob } from '@meetmomo/momo-database';
 import { corpus } from './safety-corpus.mjs';
 const folder = '/tmp/review';

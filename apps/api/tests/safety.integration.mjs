@@ -15,7 +15,7 @@ import { parsePlan } from '@meetmomo/momo-admission';
 import { fixture } from './fixture.mjs';
 import { webhook } from '../dist/chat/escalation.js';
 import { lockAccount } from '../dist/chat/store.js';
-import { safeReply, budgetReply, faultNotice, otherSupport, support, version } from '../dist/chat/policy.js';
+import { safeReply, budgetReply, faultNotice, otherSupport, support, version } from '@meetmomo/momo-core';
 
 const crisis = '今天不想活了';
 test('002.1,3, 003.3 · region-specific support and separate failed escalation', async t => {

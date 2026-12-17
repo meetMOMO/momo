@@ -19,7 +19,7 @@ import {
   type TraitCategory,
   type TraitEvidence,
   type TraitProposal
-} from '@meetmomo/momo-database';
+} from '@meetmomo/momo-core';
 import { percentile } from './metrics.js';
 import {
   extractionCases,
@@ -113,7 +113,13 @@ export async function runIntent(
   });
 }
 
-async function extract(model: string, input: string, known: readonly KnownPerson[], complete: Complete, timeoutMs: number) {
+async function extract(
+  model: string,
+  input: string,
+  known: readonly KnownPerson[],
+  complete: Complete,
+  timeoutMs: number
+) {
   const started = performance.now();
   let raw: unknown;
   try {
@@ -182,7 +188,11 @@ export async function runSequences(
     s.messages.forEach((m, i) => {
       for (const t of own[i]!.traits) {
         const list = evidence.get(t.category) ?? [];
-        list.push({ conversationId: m.conversation, at: new Date(start + m.hours * 3_600_000), stability: t.stability });
+        list.push({
+          conversationId: m.conversation,
+          at: new Date(start + m.hours * 3_600_000),
+          stability: t.stability
+        });
         evidence.set(t.category, list);
       }
     });
@@ -462,7 +472,7 @@ if (import.meta.main) {
     traitSequences.length >= gates.minimum.traits;
   const results: Result[] = [];
   const raw: Record<string, unknown> = {};
-  const empty = <T,>(): T[] => [];
+  const empty = <T>(): T[] => [];
   for (const model of models) {
     if (model !== 'rules' && !tags.has(model)) {
       console.error(`跳过 ${model}：本机 Ollama 未安装`);
@@ -472,7 +482,9 @@ if (import.meta.main) {
     if (model !== 'rules')
       await complete(model, intentPrompt, intentMessage('你好'), intentSchema, 8, AbortSignal.timeout(120_000));
     const timeout = 60_000 * concurrency;
-    const intentRows = tasks.has('intent') ? await runIntent(model, intentCases, complete, timeout, concurrency) : empty<IntentRow>();
+    const intentRows = tasks.has('intent')
+      ? await runIntent(model, intentCases, complete, timeout, concurrency)
+      : empty<IntentRow>();
     const peopleRows = tasks.has('people')
       ? await runExtraction(model, extractionCases, complete, 2 * timeout, concurrency)
       : empty<ExtractionRow>();

@@ -16,7 +16,7 @@ import {
   uuid
 } from 'drizzle-orm/pg-core';
 
-const instant = (name: string) => timestamp(name, { withTimezone: true });
+const instant = <N extends string>(name: N) => timestamp(name, { withTimezone: true });
 const owned = () =>
   text('user_id')
     .notNull()

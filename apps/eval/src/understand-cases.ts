@@ -1,4 +1,4 @@
-import type { IntentLabel, KnownPerson } from '@meetmomo/momo-database';
+import type { IntentLabel, KnownPerson } from '@meetmomo/momo-core';
 import type { ExtractionCase, IntentCase } from './understand-types.js';
 import { intentData } from './understand-data/intent.js';
 import { peopleData } from './understand-data/people.js';

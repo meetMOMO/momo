@@ -1,40 +1,11 @@
-import { asUser, sql, type Database, type Transaction } from '@meetmomo/momo-database';
-import { baseline, describe, version, type Kind, type Screening, type Vad } from './policy.js';
+import { asUser, sql, type AccountRow, type Database, type Transaction, type TurnRow } from '@meetmomo/momo-database';
+import { baseline, describe, version, type Kind, type Screening, type Vad } from '@meetmomo/momo-core';
 
 export type Session = { user: string; id: string };
-export type Account = {
-  user_id: string;
-  region: string;
-  source_no: number;
-  data_version: number;
-  memory: boolean;
-  memory_version: number;
-  paused_at: Date | null;
-  timezone: string | null;
-  last_input: string | null;
-  greeting: boolean;
-  greeting_version: number;
-  greeting_start: string | null;
-  speech: boolean;
-  speech_version: number;
-  reflection: boolean;
-  events: boolean;
-};
-export type Turn = {
-  id: string;
-  user_id: string;
-  conversation_id: string;
-  client_message_id: string;
-  external_target: string | null;
-  received_at: string;
-  input: string;
-  kind: Kind;
-  state: string;
-  claim_no: number;
-  source_no: number;
-  data_version: number;
-  memory_version: number;
-};
+// `select *` from accounts and `returning *` from turns, derived from the table definitions (see Row).
+export type Account = AccountRow;
+// A claimed turn is queued or processing, so its input is present. Its kind is checked by the database.
+export type Turn = Omit<TurnRow, 'kind' | 'input'> & { kind: Kind; input: string };
 export type Relation = { version: number; vad: Vad; updated_at: string };
 export class Denied extends Error {
   constructor(public status: 401 | 404 | 409 | 410 | 429 | 503) {
@@ -113,7 +84,7 @@ export async function register(
 ) {
   await conversation(tx, conversationId);
   const [existing] = (
-    await tx.execute<Turn>(
+    await tx.execute<Pick<TurnRow, 'id' | 'state' | 'input' | 'external_target'>>(
       sql`select id,state,input,external_target from turns where conversation_id=${conversationId} and client_message_id=${clientId}`
     )
   ).rows;

@@ -6,7 +6,9 @@ COPY scripts/preinstall.mjs scripts/
 COPY apps/api/package.json apps/api/
 COPY apps/worker/package.json apps/worker/
 COPY packages/admission/package.json packages/admission/
+COPY packages/core/package.json packages/core/
 COPY packages/database/package.json packages/database/
+COPY packages/llm/package.json packages/llm/
 COPY packages/probe/package.json packages/probe/
 RUN --mount=type=cache,target=/pnpm/store pnpm install --frozen-lockfile --store-dir=/pnpm/store
 COPY tsconfig.base.json ./

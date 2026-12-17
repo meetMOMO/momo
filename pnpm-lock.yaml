@@ -214,9 +214,15 @@ importers:
       '@meetmomo/momo-admission':
         specifier: workspace:*
         version: link:../../packages/admission
+      '@meetmomo/momo-core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@meetmomo/momo-database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@meetmomo/momo-llm':
+        specifier: workspace:*
+        version: link:../../packages/llm
       '@meetmomo/momo-probe':
         specifier: workspace:*
         version: link:../../packages/probe
@@ -232,9 +238,9 @@ importers:
       '@meetmomo/momo-admission':
         specifier: workspace:*
         version: link:../../packages/admission
-      '@meetmomo/momo-database':
+      '@meetmomo/momo-core':
         specifier: workspace:*
-        version: link:../../packages/database
+        version: link:../../packages/core
       '@meetmomo/momo-probe':
         specifier: workspace:*
         version: link:../../packages/probe
@@ -318,8 +324,20 @@ importers:
 
   packages/admission: {}
 
+  packages/core:
+    dependencies:
+      '@meetmomo/momo-admission':
+        specifier: workspace:*
+        version: link:../admission
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
+
   packages/database:
     dependencies:
+      '@meetmomo/momo-core':
+        specifier: workspace:*
+        version: link:../core
       '@meetmomo/momo-probe':
         specifier: workspace:*
         version: link:../probe
@@ -336,6 +354,18 @@ importers:
       drizzle-kit:
         specifier: 0.31.11
         version: 0.31.11
+
+  packages/llm:
+    dependencies:
+      '@meetmomo/momo-core':
+        specifier: workspace:*
+        version: link:../core
+      '@meetmomo/momo-probe':
+        specifier: workspace:*
+        version: link:../probe
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
 
   packages/probe:
     dependencies:

@@ -1,0 +1,11 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "@meetmomo/momo-llm",
+  "projectType": "library",
+  "targets": {
+    "lint": {},
+    "typecheck": {},
+    "build": {},
+    "test": {}
+  }
+}
