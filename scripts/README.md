@@ -87,6 +87,19 @@ pnpm nx run @meetmomo/momo-eval:build
 node --test apps/eval/tests/letta-provider.integration.ts
 ```
 
+### 运行配置
+
+API 启动时由 [`config.ts`](../apps/api/src/config.ts) 校验全部环境变量，非法值直接拒绝启动，不会静默回退。除已有的 `MOMO_*` 与 `OPENAI_*` 外，可选项如下：
+
+| 变量                                      | 默认                                            | 作用                                       |
+| ----------------------------------------- | ----------------------------------------------- | ------------------------------------------ |
+| `DATABASE_POOL_MAX`                       | API 10，Worker 4                                | 每个进程的数据库连接数                     |
+| `MOMO_OLLAMA_ORIGIN`、`MOMO_OLLAMA_MODEL` | `http://host.docker.internal:11434`、`qwen3:8b` | 本机聊天模型的地址和标签                   |
+| `MOMO_RECHECK_MS`                         | 250                                             | 在途模型调用复查授权的间隔                 |
+| `MOMO_LATENCY_P95_MS`                     | 5000                                            | Worker 监控的单轮 P95 告警线，开发机可放宽 |
+
+日志是每行一个 JSON 对象，只含标识、计数、耗时和错误码。`pnpm queue:status` 同时输出队列、输入检查、意图和单轮延迟的汇总；每个已提交轮次的分阶段耗时在 `turns.timings`。
+
 ### 数据库迁移
 
 PostgreSQL 和模拟服务仅在 Compose 网络内提供服务。空卷由 [init.sql](../deploy/local/init.sql) 创建迁移、API 和 Worker 三个角色。仓库内的固定密码仅供本地隔离环境使用。无需提供业务密钥。

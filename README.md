@@ -47,7 +47,7 @@ pnpm test-all    # 工作区检查、构建和单元测试
 
 ### 2.1 技术选择与验证条件
 
-Web 端使用 React、Vite 和 React Router，样式由 Tailwind CSS 与 daisyUI 提供，UI SDK 按需处理聊天滚动与记忆编辑。TanStack Query 管理服务端数据，Hono RPC 共享接口类型，Zod 校验输入。API 与 Worker 使用 Drizzle ORM 和 `pg` 访问 PostgreSQL，Drizzle Kit 管理迁移。详见[技术栈与应用分工](requirements/plans/tech-stack.md)。
+Web 端使用 React、Vite 和 React Router，样式由 Tailwind CSS 与 daisyUI 提供。TanStack Query 管理服务端数据，`@meetmomo/momo-contract` 共享接口类型，Zod 校验输入。领域规则在 `@meetmomo/momo-core`，模型适配在 `@meetmomo/momo-llm`。API 与 Worker 使用 Drizzle ORM 和 `pg` 访问 PostgreSQL，Drizzle Kit 管理迁移。详见[技术栈与应用分工](requirements/plans/tech-stack.md)。
 
 | 决策 | 首版方案 | 什么时候调整 |
 | --- | --- | --- |

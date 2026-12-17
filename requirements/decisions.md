@@ -18,11 +18,13 @@
 
 ## D-05 文本 MVP 技术栈与消息交付
 
-2026-12-16 确定[技术栈](plans/tech-stack.md)。React 客户端与 Hono API 通过 Hono RPC 共享类型。SSE 只通知状态，浏览器通过 HTTP 按游标读取已提交的回复。首次交付与[断线恢复](stories/conversation/MOMO-US-001-turn-recovery.md)共用同一条读取路径，每次都复查当前权限和删除状态。
+2026-12-16 确定[技术栈](plans/tech-stack.md)。React 客户端与 Hono API 共享类型，2026-12-17 起改由契约包实现（[D-12](#d-12-分层与接口契约)）。SSE 只通知状态，浏览器通过 HTTP 按游标读取已提交的回复。首次交付与[断线恢复](stories/conversation/MOMO-US-001-turn-recovery.md)共用同一条读取路径，每次都复查当前权限和删除状态。
 
 ## D-06 数据库访问与迁移
 
 API 和 Worker 统一使用 Drizzle ORM 与 `pg` 访问 PostgreSQL。两者共享表定义，分开授予运行权限。需要行锁和租约校验的操作在同一 Drizzle 事务内执行参数化 SQL。Drizzle Kit 生成的迁移纳入版本管理，发布时由独立任务执行。详见[数据库访问与迁移](plans/tech-stack.md#数据库访问与迁移)。
+
+2026-12-17 补充：实际读写以 `tx.execute` 加参数化 `sql` 模板为主，查询构建器只用于少数简单写入。`select *` 和 `returning *` 的行类型由表定义推导（`Row<T>`），不再手写。
 
 ## D-07 人格情绪与长期记忆
 
@@ -45,3 +47,11 @@ API 和 Worker 统一使用 Drizzle ORM 与 `pg` 访问 PostgreSQL。两者共�
 ## D-11 迁移基线
 
 2026-12-17 确定：首次部署前把迁移 0000–0026 合并为 `0000_baseline.sql`。前半部分由 drizzle-kit 按当前表定义生成，后半部分是手写的授权、安全定义函数、触发器、`recovery` 与 `safety_ops` schema 和种子行，均取各对象的最终版本。0012 与 0013 的一次性数据修复只针对旧表里的历史数据，不再保留。用旧迁移链和基线分别建库，`pg_dump --schema-only` 在列顺序归一后逐行一致，种子行一致。基线沿用旧 0026 的时间戳：已迁到 0026 的库跳过基线，更早的本地库须用 `docker compose down -v` 重建。此后只追加新迁移，不修改基线。
+
+## D-12 分层与接口契约
+
+2026-12-17 确定：领域规则、模型适配、数据访问和 HTTP 契约分包。`core` 只放纯函数，`llm` 放 `Provider` 接口与适配器，`database` 放表定义和全部读写，`contract` 放请求 schema 与响应类型。API 用 `satisfies` 核对每个响应，Web 只导入契约类型。未采用 Hono RPC 的 `hc<AppType>`：它要求所有路由在一条链上注册，而聊天路由按配置条件注册、循环注册，并依赖认证中间件的注册顺序。测试改为 TypeScript，`typecheck` 检查测试对被测代码的调用。
+
+## D-13 调度、配置与观测
+
+2026-12-17 确定：轮次调度改为每次查询一次 `ready_turn_users`，只返回有可领取轮次的账号标识，不再每秒逐个账号加锁轮询，重启后不必等用户重新登录。在途调用的复查只在确认轮次失效或准入撤销时中止，数据库瞬时错误不再占住租约。API 的全部环境变量由 `config.ts` 校验后装配，非法值直接拒绝启动。每轮记录分阶段耗时（`turns.timings`，不含内容），`latency_health` 汇总 P50 与 P95，超过发布目标时告警。日志统一为结构化 JSON，只含标识、计数、耗时和错误码。
