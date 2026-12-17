@@ -524,6 +524,9 @@ test('104/105 · 住址按最早、上一站、现在分别选取，兴趣能用
   assert.match(await ask('昨天我住哪儿？'), /时区/);
   assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /苏州|杭州|宁波/);
   assert.match(await ask('周末有一小时，按你记得的我的兴趣，推荐一件事吧。'), /摄影/);
+  assert.match(await ask('周末有一小时，按我的口味安排点事吧'), /摄影/);
+  assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /小雨|苏州|杭州|宁波/);
+  assert.equal(await ask('按我的口味推荐一道菜吧'), '没有记录');
   assert.equal(await ask('帮我算算一加二等于多少'), '没有记录');
   await erase('city');
   assert.doesNotMatch(await ask('最早和现在我住哪？'), /宁波|苏州|杭州/);

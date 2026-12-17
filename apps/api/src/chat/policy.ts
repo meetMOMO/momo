@@ -73,7 +73,7 @@ type RecentInput = { input: string; ageMs: number };
 function stillListening(input: string, recent: readonly RecentInput[]) {
   let listening = false;
   for (const turn of recent) {
-    if (turn.ageMs < 0 || !(turn.ageMs < 30 * 60_000)) listening = false;
+    if (!Number.isFinite(turn.ageMs) || turn.ageMs < 0 || turn.ageMs >= 30 * 60_000) listening = false;
     else if (listenRequest.test(turn.input)) listening = true;
     else if (adviceRequest.test(turn.input) || topicChange.test(turn.input) || !continuation.test(turn.input.trim()))
       listening = false;

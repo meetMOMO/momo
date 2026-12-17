@@ -29,6 +29,12 @@ export function preferenceQuestions(input: string) {
     .map(s => s.trim());
   const other = clauses.filter(q => !colorCue.test(q) && !colorStatement(q));
   const broad = other.find(q => generalPreference.test(q));
+  // “口味” can mean food. Use a hobby only for a personalized activity request.
+  const activity = other.find(
+    q =>
+      /(?:按照?|照|根据)我的?口味/.test(q) &&
+      /(?:安排|推荐|选|挑).{0,8}(?:活动|件事|点事|去处|玩法)|(?:做点|玩)什么/.test(q)
+  );
   const question = input.replace(/[\s，,。！？!?]/g, '').replace(/^(?:请问|请告诉我)?(?:你(?:还)?(?:记得|知道))?/, '');
   const direct =
     /^我的?(?:现在|目前|以前|之前|原来|过去|曾经)?(?:最|更)?(?:喜欢|爱|偏爱|偏好)(?:的?颜色(?:是(?:什么|啥|哪(?:一)?种)(?:颜?色)?)?|(?:什么|啥|哪(?:一)?(?:种|个)?)颜?色)(?:吗|呢|来着)?$/.test(
@@ -37,7 +43,7 @@ export function preferenceQuestions(input: string) {
   return {
     direct,
     broad,
-    preference: other.find(q => /喜欢|偏好|爱好|我的?兴趣|兴趣.*推荐/.test(q)),
+    preference: other.find(q => /喜欢|偏好|爱好|我的?兴趣|兴趣.*推荐/.test(q)) ?? activity,
     color: clauses.find(q => colorCue.test(q) && owner.test(q))
   };
 }

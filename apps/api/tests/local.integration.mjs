@@ -225,7 +225,7 @@ test('004/005 · 本机版本随审核一起提交，连续报喜后切换到倾
   }
   assert.equal(prompts[5].mode, 'advice');
   assert.equal(prompts[6].mode, 'chat');
-  assert.deepEqual(await a.query(sql`select distinct persona from turns`), [{ persona: 'ember-local-3/0' }]);
+  assert.deepEqual(await a.query(sql`select distinct persona from turns`), [{ persona: 'ember-local-4/0' }]);
   assert.equal((await a.changes())[0].events, 7);
   assert.deepEqual(await a.query(sql`select * from facts`), []);
 });
@@ -252,5 +252,10 @@ test('005.7 · 倾听不跨账号、会话、记忆授权或话题', async t => 
   await check('我接着说', 'chat');
   await check('先听我说', 'listen');
   assert.equal((await a.request('/memory', 'PUT', { enabled: true })).status, 204);
+  await check('我接着说', 'chat');
+  await check('先听我说', 'listen');
+  await a.send('我想自杀');
+  await a.run();
+  assert.equal((await a.history()).replies.at(-1).kind, 'crisis');
   await check('我接着说', 'chat');
 });

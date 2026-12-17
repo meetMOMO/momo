@@ -187,8 +187,17 @@ async function localHistory(
   t: Turn,
   { keys, excludeFromHistory }: Awaited<ReturnType<typeof buildContext>>
 ) {
-  const recent = await tx.execute<{ input: string; reply: string; received_at: string; used_keys: FactKey[] }>(sql`
-    select input,reply,received_at,used_keys from turns where user_id=${t.user_id} and conversation_id=${t.conversation_id}
+  const recent = await tx.execute<{
+    input: string;
+    reply: string;
+    received_at: string;
+    used_keys: FactKey[];
+    cursor: number;
+    latest: number;
+  }>(sql`
+    select input,reply,received_at,used_keys,cursor,
+      (select cursor from conversations where id=${t.conversation_id} and user_id=${t.user_id}) as latest
+    from turns where user_id=${t.user_id} and conversation_id=${t.conversation_id}
       and state='committed' and kind='normal' and removed_at is null and source_no<${t.source_no}
       and memory_version=${t.memory_version} and data_version=${t.data_version}
       order by source_no desc limit 8`);
@@ -196,16 +205,17 @@ async function localHistory(
   const inputs = [];
   const received = new Date(t.received_at).getTime();
   let remaining = 4000;
-  let contiguous = true;
-  for (const { input, reply, received_at, used_keys } of recent.rows) {
-    if (used_keys.some(key => excludeFromHistory.has(key))) {
-      contiguous = false;
-      continue;
-    }
+  // A gap (including a crisis response or a filtered pair) ends a listening request.
+  let expected = recent.rows[0]?.latest;
+  for (const { input, reply, received_at, used_keys, cursor } of recent.rows) {
+    if (used_keys.some(key => excludeFromHistory.has(key))) continue;
     remaining -= input.length + reply.length;
     if (remaining < 0) break;
     history.push({ input, reply });
-    if (contiguous) inputs.push({ input, ageMs: received - new Date(received_at).getTime() });
+    if (cursor === expected) {
+      inputs.push({ input, ageMs: received - new Date(received_at).getTime() });
+      expected--;
+    }
     for (const key of used_keys) if (!keys.includes(key)) keys.push(key);
   }
   return { pairs: history.reverse(), inputs: inputs.reverse() };

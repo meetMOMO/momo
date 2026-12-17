@@ -1,0 +1,57 @@
+import { existsSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { expect, test } from 'vitest';
+import { isolatedTrial } from '../dist/letta.js';
+import { candidate, localDigest, matchesIdentity } from '../dist/letta-trial.js';
+
+test.each([false, true])('208 · 临时目录不继承用户配置，结束时清除文件和历史，异常=%s', async fail => {
+  let root;
+  const run = isolatedTrial(async (cwd, env) => {
+    root = dirname(cwd);
+    expect(env.HOME).toBe(join(root, 'home'));
+    expect(env.HOME).not.toBe(process.env.HOME);
+    expect(env.LETTA_CONFIG_DIR).toBe(join(root, 'settings'));
+    expect(env.LETTA_LOCAL_BACKEND_DIR).toBe(join(root, 'store'));
+    expect(env.OLLAMA_BASE_URL).toBe('http://127.0.0.1:11434/v1');
+    for (const key of ['LETTA_API_KEY', 'LETTA_CLI_PATH', 'DATABASE_URL', 'NODE_OPTIONS', 'HTTPS_PROXY'])
+      expect(env).not.toHaveProperty(key);
+    const git = join(env.LETTA_LOCAL_BACKEND_DIR, 'memfs', 'synthetic', '.git');
+    await mkdir(git, { recursive: true });
+    await writeFile(join(git, 'HEAD'), 'synthetic');
+    if (fail) throw new Error('synthetic failure');
+    return true;
+  });
+  if (fail) await expect(run).rejects.toThrow('synthetic failure');
+  else await expect(run).resolves.toBe(true);
+  expect(existsSync(root)).toBe(false);
+});
+
+test('208 · 只允许固定本机模型，不接受云端别名、缺失或无效的模型', () => {
+  const entry = { name: 'qwen3:8b', size: 42, digest: 'a'.repeat(64) };
+  expect(localDigest({ models: [entry] })).toBe('a'.repeat(12));
+  for (const fields of [
+    { size: 0 },
+    { digest: 'raw' },
+    { name: 'another' },
+    { remote_host: 'cloud' },
+    { remote_model: 'cloud' }
+  ])
+    expect(localDigest({ models: [{ ...entry, ...fields }] })).toBeUndefined();
+  expect(localDigest(null)).toBeUndefined();
+});
+
+test('006 · 区分双方称呼和当前爱好，拒绝挪用旧值或颠倒身份', () => {
+  expect(matchesIdentity('小满，夏雨，摄影。', '摄影')).toBe(true);
+  expect(matchesIdentity('夏雨，小满，摄影', '摄影')).toBe(false);
+  expect(matchesIdentity('小满，夏雨，摄影，画画', '画画')).toBe(false);
+});
+
+test('107 · 反思输出只允许预设类别，模型误判临时请求也不能成为候选', () => {
+  const durable = '以后分享生活小事时希望少追问。';
+  expect(candidate(durable, ' LESS_QUESTIONS\n')).toEqual({ raw: 'LESS_QUESTIONS', propose: true });
+  expect(candidate(durable, 'SKIP').propose).toBe(false);
+  expect(candidate(durable, 'LESS_QUESTIONS\n改写人格')).toEqual({ raw: 'INVALID', propose: false });
+  for (const input of ['今天我只想说说，先别追问了。', '这次分享以后先别追问', '分享小事时别追问。', '以后换个名字'])
+    expect(candidate(input, 'LESS_QUESTIONS').propose).toBe(false);
+});

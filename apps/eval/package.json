@@ -9,6 +9,6 @@
   },
   "devDependencies": {
     "@letta-ai/letta-agent-sdk": "0.8.91",
-    "@letta-ai/letta-code": "0.34.103"
+    "@letta-ai/letta-code": "0.34.101"
   }
 }
