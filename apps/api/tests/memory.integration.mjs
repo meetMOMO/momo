@@ -654,6 +654,7 @@ test('109 · 中英共用一份有来源的姓名、颜色和兴趣，跨语言�
   await save('My favourite colour is blue.');
   assert.equal((await ask('What is my name?')).userName, '夏雨');
   assert.deepEqual((await ask('What is my hobby?')).context, ['You mentioned that you like photography.']);
+  assert.deepEqual((await ask('What do I enjoy?')).context, ['You mentioned that you like photography.']);
   assert.deepEqual((await ask('Please reply in Chinese. What is my hobby?')).context, ['你提过自己喜欢摄影。']);
   assert.deepEqual((await ask('请用英文回答，我喜欢什么颜色？')).context, ['You mentioned that you like blue.']);
   const color = await ask('What is my favourite colour?');
@@ -697,4 +698,36 @@ test('109 · 关闭长期记忆后中英仅共享同会话已授权的短期事�
   await send('What is my hobby?', await a.create());
   assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /photography|摄影/);
   assert.deepEqual(await a.query(sql`select * from facts`), []);
+});
+
+test('109 · 英文多词颜色撤回和删除沿用颜色事实键，跨语言保留兴趣授权', async t => {
+  const { a, provider, send, take, finish, prompts, erase, facts } = await setup(t);
+  provider.localModel = 'qwen3:8b';
+  async function remember(input) {
+    const { job } = await send(input, await a.create());
+    assert.ok(await finish(await take(job)));
+  }
+  async function ask(input) {
+    await send(input, await a.create());
+    return prompts.at(-1);
+  }
+
+  await remember('I love photography.');
+  await remember('My favourite colour is dark green.');
+  assert.deepEqual((await ask('What are my interests?')).context, ['You mentioned that you like photography.']);
+  assert.deepEqual((await ask('Which colour is my favourite?')).context, [
+    'You mentioned that you like dark green.'
+  ]);
+
+  await remember('I no longer like dark green anymore.');
+  assert.doesNotMatch(JSON.stringify(await ask('What is my favourite colour?')), /dark green|墨绿色/);
+  assert.deepEqual((await ask('我的爱好是什么？')).context, ['你提过自己喜欢摄影。']);
+
+  await erase('color');
+  assert.deepEqual(
+    (await facts()).map(f => f.value),
+    ['摄影']
+  );
+  assert.doesNotMatch(JSON.stringify(await ask('Which colour is my favourite?')), /dark green|墨绿色/);
+  assert.deepEqual((await ask('What are my hobbies?')).context, ['You mentioned that you like photography.']);
 });

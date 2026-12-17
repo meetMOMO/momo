@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test';
 
+// These scenarios assert the Chinese UI. Keep locale and dates deterministic.
+test.use({ locale: 'zh-CN', timezoneId: 'Asia/Shanghai' });
+
 test('001.7 · concurrent windows retry a committed request without duplicating text or regenerating', async ({
   page,
   context

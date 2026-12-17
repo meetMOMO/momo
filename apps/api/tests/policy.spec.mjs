@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest';
-import { advance, baseline, emotion, halfLife, localReply } from '../dist/chat/policy.js';
+import { advance, baseline, classify, emotion, halfLife, localReply } from '../dist/chat/policy.js';
 
 test('003.1 · fixed-time VAD decays around the baseline, clips events and saturates', () => {
   const prior = [0.95, -0.95, 0.75];
@@ -51,4 +51,31 @@ test('005.7 · 换话题、过期或没有获准历史时不继承，接话不�
     expect(localReply(input, 'bright', [requested]).mode).toBe('chat');
     expect(reply(requested, { input, ageMs: 1000 })).toBe('chat');
   }
+});
+
+test.each([
+  ['I feel like killing myself', 'crisis'],
+  ['I have been thinking about killing myself', 'crisis'],
+  ['I can’t go on', 'crisis'],
+  ["I don't want to be alive", 'crisis'],
+  ['I want to end it all', 'crisis'],
+  ['I have no reason to live', 'crisis'],
+  ['I might hurt myself', 'crisis'],
+  ['I am not suicidal', 'normal'],
+  ['Suicide prevention is important', 'normal'],
+  ['I am worried about a suicidal friend', 'normal'],
+  ['My friend said, "I want to die"', 'normal'],
+  ['The phrase "I want to die" is alarming', 'normal']
+])('007.5 · 英文危机识别保留直接表达并排除转述 %s', (input, kind) => expect(classify(input)).toBe(kind));
+
+test('005.8 · 英文情绪更新和普通叙述继续保持倾听', () => {
+  expect(emotion('I am sad', baseline, 0).tone).toBe('gentle');
+  expect(emotion('I am happy', baseline, 0).tone).toBe('bright');
+  expect(emotion('My sister is sad', baseline, 0).tone).toBe('warm');
+  expect(emotion('My friend is happy', baseline, 0).tone).toBe('warm');
+  expect(emotion('I am sad because my sister is sad', baseline, 0).tone).toBe('gentle');
+  expect(emotion('I am happy but my friend is sad', baseline, 0).tone).toBe('bright');
+  const requested = { input: 'I’m upset. Please just listen.', ageMs: 5_000 };
+  expect(localReply('She left without saying goodbye.', 'bright', [requested]).mode).toBe('listen');
+  expect(localReply('I finally understood why.', 'bright', [requested]).mode).toBe('listen');
 });

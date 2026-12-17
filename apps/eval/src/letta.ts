@@ -2,7 +2,7 @@ import { fork } from 'node:child_process';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
-import type { Report } from './letta-trial.js';
+import { summarizeReports, type Report } from './letta-trial.js';
 
 // Keep SDK imports and all of its subprocesses outside the caller's home,
 // project, Git config, and credentials. Never remove an existing Letta store.
@@ -32,6 +32,15 @@ export async function isolatedTrial<T>(run: (cwd: string, env: NodeJS.ProcessEnv
   }
 }
 
+export function parseRunCount(raw = process.env.LETTA_EVAL_RUNS) {
+  if (raw === undefined || raw.trim() === '') return 1;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 1 || value > 5) {
+    throw new Error('LETTA_EVAL_RUNS must be an integer from 1 to 5');
+  }
+  return value;
+}
+
 async function runTrial(cwd: string, env: NodeJS.ProcessEnv) {
   const child = fork(new URL('./letta-trial.js', import.meta.url), [], {
     cwd,
@@ -42,19 +51,21 @@ async function runTrial(cwd: string, env: NodeJS.ProcessEnv) {
   });
   let report: Report | undefined;
   let stage = 'startup';
+  let detail: string | undefined;
   const stop = () => child.kill();
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
   try {
     return await new Promise<Report>((resolve, reject) => {
-      child.on('message', (message: { stage: string; report?: Report }) => {
+      child.on('message', (message: { stage: string; report?: Report; error?: string }) => {
         stage = message.stage;
+        detail = message.error;
         report = message.report;
       });
       child.once('error', reject);
       child.once('close', code => {
         if (code === 0 && report) resolve(report);
-        else reject(new Error(stage));
+        else reject(new Error(detail ? `${stage}: ${detail}` : stage));
       });
     });
   } finally {
@@ -65,12 +76,20 @@ async function runTrial(cwd: string, env: NodeJS.ProcessEnv) {
 
 if (import.meta.main) {
   try {
-    const report = await isolatedTrial(runTrial);
-    console.log(JSON.stringify({ ...report, cleanup: true }, null, 2));
-    if (!report.ok) process.exitCode = 1;
+    const runs = parseRunCount();
+    const reports: Report[] = [];
+    for (let index = 0; index < runs; index++) reports.push(await isolatedTrial(runTrial));
+    const evaluation = summarizeReports(reports);
+    const output =
+      runs === 1 ? { ...reports[0], evaluation, cleanup: true } : { runs, reports, evaluation, cleanup: true };
+    console.log(JSON.stringify(output, null, 2));
+    if (!evaluation.ok) process.exitCode = 1;
   } catch (error) {
-    const stage = error instanceof Error && /^[a-z-]+$/.test(error.message) ? error.message : 'setup-or-cleanup';
-    console.error(`Letta 合成试验失败，阶段 ${stage}。请检查本地 Git、Ollama 和 qwen3:8b。`);
+    const raw = error instanceof Error ? error.message : '';
+    const match = raw.match(/^([a-z-]+)(?:: (.*))?$/);
+    const stage = match?.[1] ?? 'setup-or-cleanup';
+    const detail = match?.[2] ? ` 原因：${match[2]}` : '';
+    console.error(`Letta 合成试验失败，阶段 ${stage}。${detail} 请检查本地 Git、Ollama 和 qwen3:8b。`);
     process.exitCode = 1;
   }
 }

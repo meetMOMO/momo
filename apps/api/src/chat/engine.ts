@@ -250,7 +250,7 @@ async function prepare(engine: Engine, t: Turn): Promise<Candidate> {
       )
     ).rows;
     const languageTail = await tx.execute<{ input: string }>(sql`
-      select input from turns where conversation_id=${t.conversation_id} and state='committed' and kind='normal'
+      select input from turns where conversation_id=${t.conversation_id} and state='committed'
         and removed_at is null and source_no<${t.source_no} and memory_version=${t.memory_version} and data_version=${t.data_version}
         order by source_no desc limit 8`);
     const language = replyLanguage(t.input, languageTail.rows.reverse());

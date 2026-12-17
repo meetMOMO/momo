@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 
+// These legacy scenarios assert the Chinese UI. Keep the browser locale explicit so they
+// exercise the no-selection fallback without depending on the host's navigator.language.
+test.use({ locale: 'zh-CN', timezoneId: 'Asia/Shanghai' });
+
 function conversation(page) {
   const button = name => page.getByRole('button', { name, exact: true });
   const box = page.getByLabel('消息', { exact: true });

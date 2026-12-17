@@ -243,7 +243,7 @@ export async function buildContext(
   for (const key of factKeys) {
     const question =
       key === 'color'
-        ? (topics.color ?? (keys.has(key) ? t.input : topics.broad))
+        ? (topics.color ?? (keys.has(key) ? t.input : en ? undefined : topics.broad))
         : key === 'preference'
           ? topics.preference
           : questions.find(part => cues[key].test(part));

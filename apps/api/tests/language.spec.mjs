@@ -39,3 +39,26 @@ test.each(['I might hurt myself.', 'I don’t want to live', '我现在想 end m
   '007.3 · 英文或中英混合风险表达 %s',
   input => expect(classify(input)).toBe('crisis')
 );
+
+test.each([
+  ['Can you reply in Chinese?', 'zh-CN'],
+  ['Could you answer in English?', 'en'],
+  ['Can you please answer in Chinese?', 'zh-CN'],
+  ['Can you please reply in English?', 'en'],
+  ['可以用英文回答吗？', 'en'],
+  ['请用英文跟我聊。', 'en'],
+  ['Hello 夏雨', 'en'],
+  ['Thanks 夏雨', 'en'],
+  ['I like 摄影', 'en'],
+  ['我想知道 hello 是什么意思', 'zh-CN'],
+  ['我和 you 说一件事', 'zh-CN']
+])('007.4 · 显式请求和中英混合短句选择语言 %s', (input, language) => expect(replyLanguage(input)).toBe(language));
+
+test('007.4 · 带 please 的显式请求只移除请求本身，短回应继承最近语言', () => {
+  expect(questionText('Can you please answer in Chinese? What is my hobby?')).toBe('What is my hobby?');
+  expect(questionText('Can you please reply in English? Which colour is my favourite?')).toBe(
+    'Which colour is my favourite?'
+  );
+  expect(replyLanguage('42', [{ input: 'I might hurt myself.' }])).toBe('en');
+  expect(replyLanguage('42', [{ input: '我不想活了' }])).toBe('zh-CN');
+});

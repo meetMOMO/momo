@@ -25,10 +25,33 @@ const colors = new Map([
   ['black', '黑色'],
   ['white', '白色'],
   ['gray', '灰色'],
-  ['brown', '棕色']
+  ['brown', '棕色'],
+  ['dark green', '墨绿色'],
+  ['light blue', '浅蓝色'],
+  ['sky blue', '天蓝色'],
+  ['navy blue', '藏蓝色'],
+  ['mint green', '薄荷绿色'],
+  ['forest green', '森林绿色'],
+  ['olive green', '橄榄绿色'],
+  ['lavender', '薰衣草紫色'],
+  ['khaki', '卡其色'],
+  ['off-white', '米白色'],
+  ['coral pink', '珊瑚粉色']
 ]);
+const englishColors = new Map([...colors, ['grey', '灰色']]);
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const englishColorAlternation = [...englishColors.keys()]
+  .sort((a, b) => b.length - a.length)
+  .map(escapeRegExp)
+  .join('|');
+const englishColorStatement = new RegExp(
+  `^(?:i\\s+(no longer like|no longer prefer|don['’]t like|do not like|dont like|don['’]t prefer|do not prefer|dont prefer|like|love|prefer)\\s+(?:the\\s+)?(?:colou?r\\s+)?(${englishColorAlternation})(?:\\s+any(?:\\s+)?more)?|my\\s+favou?rite\\s+colou?r\\s+is\\s+(${englishColorAlternation}))\\.?$`,
+  'i'
+);
 const english = new Map([...hobbies, ...colors].map(([en, zh]) => [zh, en]));
 english.set('看书', 'reading');
+english.set('墨绿', 'dark green');
+english.set('天蓝', 'sky blue');
 export function englishPreference(value: string) {
   return english.get(value) ?? value;
 }
@@ -52,12 +75,11 @@ const declaration =
 const withdrawal = /^我(?:现在|已经)?不(?:再)?喜欢(.+?)了?$/;
 
 export function colorStatement(text: string) {
-  const en = text.match(
-    /^(i (?:no longer like|don['’]t like|do not like|like|love)|my favou?rite colou?r is) ([a-z]+)\.?$/i
-  );
+  const en = text.match(englishColorStatement);
   if (en) {
-    const color = colors.get(en[2]!.toLowerCase().replace(/^grey$/, 'gray'));
-    if (color) return { color, negative: /no longer|don['’]t|do not/i.test(en[1]!) };
+    const value = (en[2] ?? en[3])!.toLowerCase().replace(/^grey$/, 'gray');
+    const color = colors.get(value);
+    if (color) return { color, negative: /^(?:no longer|don['’]t|do not|dont)/i.test(en[1] ?? '') };
     return;
   }
   const negative = text.match(withdrawal);
@@ -74,7 +96,7 @@ const colorCue = /颜色|配色|色系|什么色|啥色|哪(?:一)?(?:种|个)?�
 const owner =
   /我(?:的)?(?:现在|目前|以前|之前|原来|过去|曾经)?(?:的)?(?:最|更)?(?:喜欢|爱|偏爱|偏好|颜色|配色|色系)|\b(?:my (?:favou?rite )?colou?r|colou?r (?:do|did) i (?:like|prefer))\b/i;
 const generalPreference =
-  /我(?:现在|目前|以前|之前|最)?喜欢(?:什么|啥)|我的?(?:现在的|以前的|之前的)?偏好|\bwhat (?:do i (?:like|enjoy)|did i (?:use to )?like)$/i;
+  /我(?:现在|目前|以前|之前|最)?喜欢(?:什么|啥)|我的?(?:现在的|以前的|之前的)?(?:偏好|兴趣)|\bwhat (?:do i (?:like|enjoy)|did i (?:use to )?(?:like|enjoy))\b|\bwhat are my (?:hobbies|interests)\b/i;
 
 // Resolve the topic per clause so “喜欢什么颜色” never retrieves an unrelated hobby.
 export function preferenceQuestions(input: string) {
@@ -98,7 +120,7 @@ export function preferenceQuestions(input: string) {
     !/\b(?:food|eat|recipe|meal|dinner|cook|dish)\b/i.test(input);
   const question = input.replace(/[\s，,。！？!?]/g, '').replace(/^(?:请问|请告诉我)?(?:你(?:还)?(?:记得|知道))?/, '');
   const direct =
-    /^(?:(?:what(?:['’]s| is| was)|do you remember) my favou?rite colou?r|what colou?r (?:do|did) i (?:like|prefer)(?: (?:best|most))?)[?？.!]*$/i.test(
+    /^(?:(?:what(?:['’]s| is| was)|do you remember) my favou?rite colou?r|what colou?r (?:do|did) i (?:like|prefer)(?: (?:best|most))?|which colou?r is my favou?rite)[?？.!]*$/i.test(
       input.trim()
     ) ||
     /^我的?(?:现在|目前|以前|之前|原来|过去|曾经)?(?:最|更)?(?:喜欢|爱|偏爱|偏好)(?:的?颜色(?:是(?:什么|啥|哪(?:一)?种)(?:颜?色)?)?|(?:什么|啥|哪(?:一)?(?:种|个)?)颜?色)(?:吗|呢|来着)?$/.test(
@@ -110,12 +132,14 @@ export function preferenceQuestions(input: string) {
     preference:
       other.find(
         q =>
-          /喜欢|偏好|爱好|我的?兴趣|兴趣.*推荐|\bmy (?:favou?rite |previous )?(?:hobby|hobbies)\b/i.test(q) ||
+          /喜欢|偏好|爱好|我的?兴趣|兴趣.*推荐|\bmy (?:favou?rite |previous )?(?:hobby|hobbies|interests)\b|\bwhat are my (?:hobbies|interests)\b/i.test(q) ||
           hobbyStatement(q)
       ) ??
       broad ??
       activity ??
       (personalized ? input : undefined),
-    color: clauses.find(q => colorCue.test(q) && owner.test(q))
+    color: clauses.find(
+      q => colorCue.test(q) && (owner.test(q) || /^(?:which|what) colou?r is my favou?rite[?？.!]*$/i.test(q.trim()))
+    )
   };
 }

@@ -16,7 +16,7 @@
 | [EMBER-US-004 新会话中能认出同一个角色](stories/conversation/EMBER-US-004-persona.md) | Critical | In Progress | 0/4 | EMBER-US-001、EMBER-US-002 | 2026-12-17 |
 | [EMBER-US-005 跟上情绪转折，尊重倾听和建议的选择](stories/conversation/EMBER-US-005-attunement.md) | Critical | In Progress | 2/7 | EMBER-US-003 | 2026-12-17 |
 | [EMBER-US-006 换会话仍认得彼此，临时要求留在原话题](stories/conversation/EMBER-US-006-continuity.md) | High | In Progress | 1/4 | EMBER-US-002、EMBER-US-004、EMBER-US-108 | 2026-12-17 |
-| [EMBER-US-007 换语言仍能接着聊，同一个伙伴继续听](stories/conversation/EMBER-US-007-language.md) | High | In Progress | 0/5 | EMBER-US-002、EMBER-US-005 | 2026-12-17 |
+| [EMBER-US-007 换语言仍能接着聊，同一个伙伴继续听](stories/conversation/EMBER-US-007-language.md) | High | In Progress | 4/5 | EMBER-US-002、EMBER-US-005 | 2026-12-17 |
 
 ## EMBER-EPIC-002
 
@@ -32,7 +32,7 @@
 | [EMBER-US-106 对话后整理经历，用户确认记忆变化](stories/memory/EMBER-US-106-memory-review.md) | High | Backlog | 0/6 | EMBER-US-101、EMBER-US-103、EMBER-US-104、EMBER-US-105 | 2026-12-17 |
 | [EMBER-US-107 纠正一次，确认后下次换种方式回应](stories/memory/EMBER-US-107-interaction.md) | High | In Progress | 1/5 | EMBER-US-005、EMBER-US-006、EMBER-US-101 | 2026-12-17 |
 | [EMBER-US-108 收回授权或遗忘后，伙伴的记忆副本也随之失效](stories/memory/EMBER-US-108-projection.md) | Critical | Backlog | 0/4 | EMBER-US-101、EMBER-US-103 | 2026-12-17 |
-| [EMBER-US-109 用另一种语言也能想起、更正和忘记同一件事](stories/memory/EMBER-US-109-language-memory.md) | High | In Progress | 0/5 | EMBER-US-103、EMBER-US-104 | 2026-12-17 |
+| [EMBER-US-109 用另一种语言也能想起、更正和忘记同一件事](stories/memory/EMBER-US-109-language-memory.md) | High | In Progress | 4/5 | EMBER-US-103、EMBER-US-104 | 2026-12-17 |
 
 ## EMBER-EPIC-003
 

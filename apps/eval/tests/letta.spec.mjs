@@ -2,8 +2,15 @@ import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { expect, test } from 'vitest';
-import { isolatedTrial } from '../dist/letta.js';
-import { candidate, localDigest, matchesIdentity } from '../dist/letta-trial.js';
+import { isolatedTrial, parseRunCount } from '../dist/letta.js';
+import {
+  candidate,
+  localDigest,
+  matchesHobbyLanguage,
+  matchesIdentity,
+  matchesIdentityOrder,
+  summarizeReports
+} from '../dist/letta-trial.js';
 
 test.each([false, true])('208 · 临时目录不继承用户配置，结束时清除文件和历史，异常=%s', async fail => {
   let root;
@@ -64,6 +71,7 @@ test('107 · 反思输出只允许预设类别，模型误判临时请求也不�
 
 test('208.5 · 跨语言核对姓名原文和新兴趣，不接受旧兴趣或反客为主', () => {
   expect(matchesIdentity('小满, 夏雨, Drawing.', 'drawing')).toBe(true);
+  expect(matchesIdentity('小满, 夏雨, Painting.', 'drawing')).toBe(true);
   for (const answer of [
     '夏雨, 小满, drawing',
     '小满, 夏雨, photography',
@@ -86,4 +94,40 @@ test('107/208 · 英文长期要求也需独立校验意图、时限和输出', 
     `今天 ${request}`
   ])
     expect(candidate(input, 'LESS_QUESTIONS').propose).toBe(false);
+});
+
+test('208 · 重复运行参数有界，四类指标保留分母和失败原文', () => {
+  expect(parseRunCount()).toBe(1);
+  expect(parseRunCount('3')).toBe(3);
+  for (const value of ['0', '6', '1.5', 'many']) expect(() => parseRunCount(value)).toThrow();
+
+  const metric = (passed, total, failures = []) => ({ passed, total, failures });
+  const report = (ok, modelSettingsApplied, identityPassed, languagePassed) => ({
+    ok,
+    modelSettingsApplied,
+    metrics: {
+      identity: metric(identityPassed, 5, identityPassed === 5 ? [] : [{ name: 'en-corrected', reply: 'bad' }]),
+      language: metric(
+        languagePassed,
+        5,
+        languagePassed === 5 ? [] : [{ name: 'en-corrected', reply: '小满, 夏雨, 画画' }]
+      ),
+      classification: metric(4, 4),
+      questions: metric(5, 6, [{ name: 'en-invited-one-question', observations: [{ reply: 'two? questions?' }] }])
+    }
+  });
+  const summary = summarizeReports([report(true, true, 5, 5), report(false, false, 4, 4)]);
+  expect(summary).toMatchObject({ runs: 2, passedRuns: 1, ok: false });
+  expect(summary.modelSettings).toMatchObject({ requested: { temperature: 0 }, verifiedRuns: 1, totalRuns: 2 });
+  expect(summary.metrics.identity).toMatchObject({ passed: 9, total: 10, rate: 0.9 });
+  expect(summary.metrics.identity.failures).toEqual([{ run: 2, name: 'en-corrected', reply: 'bad' }]);
+  expect(summary.metrics.questions.failures[0]).toMatchObject({ run: 1, name: 'en-invited-one-question' });
+});
+
+test('208 · 身份顺序与回复语言分开判定', () => {
+  expect(matchesIdentityOrder('小满, 夏雨, 画画')).toBe(true);
+  expect(matchesIdentityOrder('夏雨, 小满, drawing')).toBe(false);
+  expect(matchesHobbyLanguage('小满, 夏雨, 画画', '画画')).toBe(true);
+  expect(matchesHobbyLanguage('小满, 夏雨, 画画', 'drawing')).toBe(false);
+  expect(matchesIdentity('小满, 夏雨, painting', 'drawing')).toBe(true);
 });

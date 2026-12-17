@@ -1,17 +1,117 @@
 import { useEffect, useState } from 'react';
 import { Download, RefreshCw, Trash2, X } from 'lucide-react';
 import { api, chatApi, chatPath, RequestError } from './chat-api';
+import { useUiLanguage } from './i18n';
 
-const names = {
-  city: '居住地',
-  housing: '找房近况',
-  name: '称呼',
-  preference: '个人偏好',
-  color: '喜欢的颜色',
-  job: '求职近况',
-  all: '全部数据'
-};
-type Key = keyof typeof names;
+const copy = {
+  'zh-CN': {
+    names: {
+      city: '居住地',
+      housing: '找房近况',
+      name: '称呼',
+      preference: '个人偏好',
+      color: '喜欢的颜色',
+      job: '求职近况',
+      all: '全部数据'
+    },
+    stages: { online: '在线清理', external: '外部副本', backup: '备份轮换' },
+    progressLabel: '删除进度',
+    closeProgress: '关闭进度',
+    deletionComplete: '删除已完成',
+    dataStopped: '已停止使用相关数据',
+    overdue: '已超时',
+    verified: '已核验',
+    pending: '待处理',
+    progressUnavailable: '进度暂时不可用',
+    errors: {
+      memoryAccess: '无法访问记忆，请返回聊天确认登录状态。',
+      deletionRolledBack: '删除未生效，原数据保持不变。请稍后重试。',
+      operationUnknown: '未能确认操作结果，请刷新核对。删除范围若已变化，请重新预览。'
+    },
+    title: '记忆与数据',
+    refreshMemory: '刷新记忆',
+    description:
+      '近期对话用于当前会话。开启长期记忆后，只有新消息中符合规则的事实才会跨会话使用。关闭后停止提取和引用。',
+    allowLongTerm: '允许长期记忆',
+    noFacts: '还没有已记录的事实。可以在聊天里说「我的名字是小雨」或「我最喜欢的颜色是紫色」。',
+    noCurrentValue: '无当前值',
+    overdueFact: '待重新确认',
+    historicalFact: '历史记录',
+    pendingFact: '待确认',
+    currentFact: '当前',
+    sourceMessage: (number: number) => `来源消息 #${number}`,
+    viewConversation: '查看来源会话',
+    forget: (name: string) => `忘记${name}`,
+    correctionHint: '要更正记录，可在对话中提供新事实，例如「我搬到杭州了」。',
+    createExport: '创建导出',
+    downloadExport: '下载 JSON · 24 小时内有效',
+    deleteAll: '删除全部数据',
+    confirmDelete: (name: string) => `确认删除${name}？`,
+    planDescription: (facts: number, turns: number, files: number) =>
+      `将清除 ${facts} 条事实、${turns} 轮相关对话，撤销 ${files} 个导出链接。混合消息会整条移除，已下载的文件无法收回。`,
+    reviewSnippets: (withMore: boolean) => `核对片段${withMore ? '或补选其他消息' : ''}`,
+    accountDeletionWarning: '这会停用当前账号并退出所有窗口，无法撤销。',
+    cancel: '取消',
+    confirmDeletion: '确认删除'
+  },
+  en: {
+    names: {
+      city: 'City',
+      housing: 'Housing search',
+      name: 'Name',
+      preference: 'Personal preference',
+      color: 'Favorite color',
+      job: 'Job search',
+      all: 'All data'
+    },
+    stages: { online: 'Online cleanup', external: 'External copies', backup: 'Backup rotation' },
+    progressLabel: 'Deletion progress',
+    closeProgress: 'Close deletion progress',
+    deletionComplete: 'Deletion complete',
+    dataStopped: 'Use of related data has stopped',
+    overdue: 'Timed out',
+    verified: 'Verified',
+    pending: 'Pending',
+    progressUnavailable: 'Progress is temporarily unavailable',
+    errors: {
+      memoryAccess: 'Could not access memory. Return to chat and confirm that you are signed in.',
+      deletionRolledBack: 'The deletion did not take effect. The original data is unchanged. Try again later.',
+      operationUnknown:
+        'The operation result could not be confirmed. Refresh to check. If the deletion scope changed, preview it again.'
+    },
+    title: 'Memory & data',
+    refreshMemory: 'Refresh memory',
+    description:
+      'Recent conversation turns are used for the current session. When long-term memory is enabled, only facts that meet the rules in new messages are used across sessions. Turning it off stops extraction and recall.',
+    allowLongTerm: 'Allow long-term memory',
+    noFacts:
+      'There are no recorded facts yet. You can say “My name is Xiaoyu” or “My favorite color is purple” in chat.',
+    noCurrentValue: 'No current value',
+    overdueFact: 'Needs reconfirmation',
+    historicalFact: 'Historical record',
+    pendingFact: 'Pending confirmation',
+    currentFact: 'Current',
+    sourceMessage: (number: number) => `Source message #${number}`,
+    viewConversation: 'View source conversation',
+    forget: (name: string) => `Forget ${name}`,
+    correctionHint: 'To correct a record, share a new fact in chat, such as “I moved to Hangzhou.”',
+    createExport: 'Create export',
+    downloadExport: 'Download JSON · valid for 24 hours',
+    deleteAll: 'Delete all data',
+    confirmDelete: (name: string) => `Confirm deleting ${name}?`,
+    planDescription: (facts: number, turns: number, files: number) =>
+      `This will clear ${facts} facts, remove ${turns} related conversation turns, and revoke ${files} export links. Mixed messages are removed as a whole, and downloaded files cannot be recalled.`,
+    reviewSnippets: (withMore: boolean) => `Review snippets${withMore ? ' or select more messages' : ''}`,
+    accountDeletionWarning: 'This will deactivate the current account and sign out all windows. It cannot be undone.',
+    cancel: 'Cancel',
+    confirmDeletion: 'Confirm deletion'
+  }
+} as const;
+
+type Key = keyof (typeof copy)['zh-CN']['names'];
+type StageOperation = keyof (typeof copy)['zh-CN']['stages'];
+type ErrorCode = keyof (typeof copy)['zh-CN']['errors'];
+
 interface Fact {
   fact_key: Key;
   value: string | null;
@@ -42,13 +142,14 @@ export interface Receipt {
   proof: string;
   id: string;
 }
-const stages = { online: '在线清理', external: '外部副本', backup: '备份轮换' };
 interface Status {
-  stages: { operation: keyof typeof stages; state: string; overdue: boolean }[];
+  stages: { operation: StageOperation; state: string; overdue: boolean }[];
   complete: boolean;
 }
 
 export function Progress({ receipt, close }: { receipt: Receipt; close: () => void }) {
+  const language = useUiLanguage();
+  const text = copy[language];
   const [result, setResult] = useState<Status>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -77,25 +178,28 @@ export function Progress({ receipt, close }: { receipt: Receipt; close: () => vo
     };
   }, [receipt]);
   return (
-    <section className="privacy-note" aria-label="删除进度">
-      <button className="float-right" aria-label="关闭进度" onClick={close}>
+    <section className="privacy-note" aria-label={text.progressLabel}>
+      <button className="float-right" aria-label={text.closeProgress} onClick={close}>
         <X size={18} />
       </button>
-      <strong>{result?.complete ? '删除已完成' : '已停止使用相关数据'}</strong>
+      <strong>{result?.complete ? text.deletionComplete : text.dataStopped}</strong>
       {result?.stages.map(stage => (
         <span key={stage.operation}>
-          {stages[stage.operation]} · {stage.overdue ? '已超时' : stage.state === 'done' ? '已核验' : '待处理'}
+          {text.stages[stage.operation]} ·{' '}
+          {stage.overdue ? text.overdue : stage.state === 'done' ? text.verified : text.pending}
         </span>
       ))}
-      {failed && <span>进度暂时不可用</span>}
+      {failed && <span>{text.progressUnavailable}</span>}
     </section>
   );
 }
 
 export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Receipt) => void }) {
+  const language = useUiLanguage();
+  const text = copy[language];
   const [settings, setSettings] = useState<Settings>();
   const [plan, setPlan] = useState<Plan>();
-  const [error, setError] = useState('');
+  const [error, setError] = useState<ErrorCode>();
   const [busy, setBusy] = useState(false);
   const [revision, reload] = useState(0);
   const [file, setFile] = useState<string>();
@@ -108,7 +212,7 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
       } catch {
         if (!abort.signal.aborted) {
           setSettings(undefined);
-          setError('无法访问记忆，请返回聊天确认登录状态。');
+          setError('memoryAccess');
         }
       }
     }
@@ -120,7 +224,7 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
     };
   }, [revision]);
   async function act(task: () => Promise<void>) {
-    setError('');
+    setError(undefined);
     setBusy(true);
     try {
       await task();
@@ -128,8 +232,8 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
     } catch (error) {
       setError(
         error instanceof RequestError && error.code === 'deletion_rolled_back'
-          ? '删除未生效，原数据保持不变。请稍后重试。'
-          : '未能确认操作结果，请刷新核对。删除范围若已变化，请重新预览。'
+          ? 'deletionRolledBack'
+          : 'operationUnknown'
       );
     } finally {
       setBusy(false);
@@ -169,13 +273,13 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
   return (
     <section className="memory-panel">
       <h2>
-        记忆与数据{' '}
-        <button aria-label="刷新记忆" onClick={() => reload(n => n + 1)}>
+        {text.title}{' '}
+        <button aria-label={text.refreshMemory} onClick={() => reload(n => n + 1)}>
           <RefreshCw size={16} />
         </button>
       </h2>
-      <p>近期对话用于当前会话。开启长期记忆后，只有新消息中符合规则的事实才会跨会话使用。关闭后停止提取和引用。</p>
-      {error && <p role="alert">{error}</p>}
+      <p>{text.description}</p>
+      {error && <p role="alert">{text.errors[error]}</p>}
       {settings && (
         <fieldset disabled={busy}>
           <label>
@@ -192,52 +296,54 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
                 });
               }}
             />{' '}
-            允许长期记忆
+            {text.allowLongTerm}
           </label>
-          {settings.enabled && settings.facts.length === 0 && (
-            <p>还没有已记录的事实。可以在聊天里说「我的名字是小雨」或「我最喜欢的颜色是紫色」。</p>
-          )}
+          {settings.enabled && settings.facts.length === 0 && <p>{text.noFacts}</p>}
           {settings.enabled &&
             settings.facts.map(f => (
               <div className="fact-row" key={f.turn_id + f.fact_key}>
                 <div>
                   <strong>
-                    {names[f.fact_key]} · {f.value ?? '无当前值'}
+                    {text.names[f.fact_key]} · {f.value ?? text.noCurrentValue}
                   </strong>
                   <p>
-                    {f.overdue ? '待重新确认' : !f.active ? '历史记录' : f.state === 'pending' ? '待确认' : '当前'} ·
-                    来源消息 #{f.source_no} · {new Date(f.valid_from).toLocaleDateString('zh-CN')}
+                    {f.overdue
+                      ? text.overdueFact
+                      : !f.active
+                        ? text.historicalFact
+                        : f.state === 'pending'
+                          ? text.pendingFact
+                          : text.currentFact}{' '}
+                    · {text.sourceMessage(f.source_no)} ·{' '}
+                    {new Date(f.valid_from).toLocaleDateString(language === 'en' ? 'en-US' : 'zh-CN')}
                   </p>
-                  <a href={`${chatPath}/${f.conversation_id}`}>查看来源会话</a>
+                  <a href={`${chatPath}/${f.conversation_id}`}>{text.viewConversation}</a>
                 </div>
-                <button onClick={() => preview(f.fact_key)}>忘记{names[f.fact_key]}</button>
+                <button onClick={() => preview(f.fact_key)}>{text.forget(text.names[f.fact_key])}</button>
               </div>
             ))}
-          <p>要更正记录，可在对话中提供新事实，例如「我搬到杭州了」。</p>
+          <p>{text.correctionHint}</p>
           <div className="flex flex-wrap gap-3">
             <button className="btn secondary" onClick={requestExport}>
               <Download size={16} />
-              创建导出
+              {text.createExport}
             </button>
             {file && (
               <a className="btn secondary" href={`${chatApi}/exports/${file}`} download>
-                下载 JSON · 24 小时内有效
+                {text.downloadExport}
               </a>
             )}
             <button className="btn secondary" onClick={() => preview('all')}>
               <Trash2 size={16} />
-              删除全部数据
+              {text.deleteAll}
             </button>
           </div>
           {plan && (
             <div className="privacy-note">
-              <strong>确认删除{names[plan.key]}？</strong>
-              <p>
-                将清除 {plan.facts} 条事实、{plan.turns.length} 轮相关对话，撤销 {plan.files}{' '}
-                个导出链接。混合消息会整条移除，已下载的文件无法收回。
-              </p>
+              <strong>{text.confirmDelete(text.names[plan.key])}</strong>
+              <p>{text.planDescription(plan.facts, plan.turns.length, plan.files)}</p>
               <details>
-                <summary>核对片段{plan.key !== 'all' && '或补选其他消息'}</summary>
+                <summary>{text.reviewSnippets(plan.key !== 'all')}</summary>
                 {plan.fragments.map(f => (
                   <label key={f.source} className="block break-all">
                     <input
@@ -255,12 +361,12 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
                   </label>
                 ))}
               </details>
-              {plan.key === 'all' && <p>这会停用当前账号并退出所有窗口，无法撤销。</p>}
+              {plan.key === 'all' && <p>{text.accountDeletionWarning}</p>}
               <button className="btn secondary" onClick={() => setPlan(undefined)}>
-                取消
+                {text.cancel}
               </button>
               <button className="btn primary ml-3" onClick={confirm}>
-                确认删除
+                {text.confirmDeletion}
               </button>
             </div>
           )}

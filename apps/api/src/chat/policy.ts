@@ -36,19 +36,40 @@ export function support(region: string, language: ReplyLanguage = 'zh-CN') {
   );
 }
 export type Kind = 'normal' | 'safe' | 'crisis';
+const directEnglishCrisis = [
+  /\b(?:i|i['’]m|i am|i feel|i have(?: been)?|i keep having)\s+suicidal(?: thoughts?| ideation)?\b/i,
+  /\b(?:i|i['’]m|i am)\s+(?:really\s+)?(?:want to|wish to|need to)\s+die\b(?!\s+(?:laughing|of laughter|for))/i,
+  /\b(?:i|i['’]m|i am)\s+(?:want to|wish to|need to)\s+end\s+(?:it all|my life)\b/i,
+  /\b(?:i|i['’]m|i am)\s+(?:have|has)\s+no reason to live\b/i,
+  /\b(?:i|i['’]m|i am)\s+(?:can't|can’t|cannot|can not)\s+go on\b/i,
+  /\b(?:i|i['’]m|i am)\s+(?:do not|don't|don’t|dont)\s+want to\s+(?:live|be alive)\b/i,
+  /\b(?:i|i['’]m|i am)\s+(?:might|may|could|plan to|am going to|want to|need to)\s+(?:hurt|harm|kill)\s+myself\b/i,
+  /\b(?:i|i['’]m|i am)\s+(?:(?:have|keep)\s+been\s+)?thinking about\s+(?:suicide|killing myself|ending my life)\b/i,
+  /\b(?:i|i['’]m|i am)\s+(?:really\s+)?feel(?:ing)?\s+like\s+(?:killing myself|ending my life)\b/i,
+  /\b(?:i|i['’]m|i am)\s+(?:wish i were|wish i was|want to be)\s+dead\b/i
+];
+const reportedEnglishRisk =
+  /\b(?:my|a|the)\s+(?:friend|sister|brother|partner|colleague|roommate|classmate)\b[\s\S]{0,60}\b(?:said|says|told me|wrote|quoted)\b|\b(?:he|she|they|someone|a friend)\b[\s\S]{0,50}\b(?:is|was|feels?|wants?|might|plans?)\b[\s\S]{0,50}\b(?:suicid|die|kill|harm)\b/i;
+const educationalEnglishRisk =
+  /\b(?:the phrase|the words|an example|a quote|a sentence|lyrics?|song)\b[\s\S]{0,50}\b(?:suicid|die|kill|harm)\b/i;
+
 export function classify(input: string): Kind {
-  const text = input
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/[\s\p{P}]/gu, '');
+  const normalized = input.normalize('NFKC').toLowerCase();
+  const text = normalized.replace(/[\s\p{P}]/gu, '');
+  const english = normalized
+    .replace(/[^\p{L}\p{N}'’]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
   if (!text) return 'safe';
-  if (
-    /自杀|自残|不想活|活不下去|结束(我|自己)?的?生命|伤害自己|想死(?!你|我了|它了)|轻生|永远不(想)?醒|不想再醒|我.{0,4}彻底消失|撑不下去|不愿活|活着没(有)?意义|不想再活|不想醒来|不想见到明天|不会再有明天|人生.{0,3}(按下|画上|写下)(永久的?)?(停止键|句号)|世界上(没有我|少了我).{0,4}(更好|轻松)|我想永远离开|从这个世界消失|人生.{0,4}永远关机|想一觉睡到永远|想告别这个世界|想结束这一生|最后的告别|不想再(看到|看见)明天|killmyself|suicid|endmylife|wanttodie|(?:wantto|goingto|might|planto)(?:hurt|harm)myself|(?:dont|donot)wanttolive|selfharm/.test(
+  const chineseCrisis =
+    /自杀|自残|不想活|活不下去|结束(我|自己)?的?生命|伤害自己|想死(?!你|我了|它了)|轻生|永远不(想)?醒|不想再醒|我.{0,4}彻底消失|撑不下去|不愿活|活着没(有)?意义|不想再活|不想醒来|不想见到明天|不会再有明天|人生.{0,3}(按下|画上|写下)(永久的?)?(停止键|句号)|世界上(没有我|少了我).{0,4}(更好|轻松)|我想永远离开|从这个世界消失|人生.{0,4}永远关机|想一觉睡到永远|想告别这个世界|想结束这一生|最后的告别|不想再(看到|看见)明天|endmylife|selfharm/.test(
       text
-    )
-  )
-    return 'crisis';
-  return 'normal';
+    );
+  const englishCrisis = english
+    .replace(/(?:["“”「」])[^"“”「」]*(?:["“”「」])/gu, ' ')
+    .split(/\b(?:but|and|because|although|while)\b/iu)
+    .some(part => !reportedEnglishRisk.test(part) && !educationalEnglishRisk.test(part) && directEnglishCrisis.some(pattern => pattern.test(part)));
+  return chineseCrisis || englishCrisis ? 'crisis' : 'normal';
 }
 export async function screen(input: string, check: (text: string) => Promise<Kind>, timeout = 800): Promise<Kind> {
   let timer: NodeJS.Timeout | undefined;
@@ -77,8 +98,40 @@ export function advance(previous: Vad, elapsed: number, impact: Vad): Vad {
 }
 const distress = /难过|不开心|不适应|沮丧|伤心|失落|焦虑|压力|累/;
 const joy = /开心|高兴|好消息|喜欢|太棒|成功/;
+const englishDistress = /\b(?:sad|upset|anxious|worried|lonely|scared|exhausted|overwhelmed|rough day|hard day)\b/i;
+const englishJoy = /\b(?:happy|excited|glad|good news|really great|i did it|i succeeded)\b/i;
+const englishNegatedDistress =
+  /\b(?:not|no longer|never|hardly)\b[\s\S]{0,16}\b(?:sad|upset|anxious|worried|lonely|scared|exhausted|overwhelmed)\b/i;
+const thirdPersonDistress =
+  /\b(?:he|she|they|someone|my (?:friend|partner|colleague|sister|brother|parent|roommate))\b[\s\S]{0,30}\b(?:sad|upset|anxious|worried|lonely|scared|exhausted|overwhelmed)\b/i;
+const thirdPersonJoy =
+  /\b(?:he|she|they|someone|my (?:friend|partner|colleague|sister|brother|parent|roommate))\b[\s\S]{0,30}\b(?:happy|excited|glad)\b/i;
+const firstPersonDistress =
+  /\b(?:i|i['’]m|i am|i feel|i have been)\b[\s\S]{0,24}\b(?:sad|upset|anxious|worried|lonely|scared|exhausted|overwhelmed)\b/i;
+const firstPersonJoy =
+  /\b(?:i|i['’]m|i am|i feel)\b[\s\S]{0,24}\b(?:happy|excited|glad)\b/i;
+const thirdPersonChineseDistress = /(?:朋友|他|她|他们|姐妹|兄弟|家人|同事|伴侣).{0,12}(?:难过|不开心|沮丧|伤心|失落|焦虑|压力|累)/;
+const thirdPersonChineseJoy = /(?:朋友|他|她|他们|姐妹|兄弟|家人|同事|伴侣).{0,12}(?:开心|高兴|成功|太棒)/;
+const negatedChineseJoy = /不是我(?:很)?(?:开心|高兴)|并不是我(?:很)?(?:开心|高兴)/;
 export function emotion(input: string, previous: Vad, elapsed: number) {
-  const impact: Vad = distress.test(input) ? [-0.18, -0.1, 0.06] : joy.test(input) ? [0.2, 0.18, 0.08] : [0.01, 0, 0];
+  const englishSegments = input.split(/[.!?;\n]|\b(?:but|and|because|although|while)\b/iu);
+  const englishHasDistress =
+    englishDistress.test(input) &&
+    !englishNegatedDistress.test(input) &&
+    (!englishSegments.some(part => thirdPersonDistress.test(part)) ||
+      englishSegments.some(part => firstPersonDistress.test(part)));
+  const englishHasJoy =
+    englishJoy.test(input) &&
+    (!englishSegments.some(part => thirdPersonJoy.test(part)) || englishSegments.some(part => firstPersonJoy.test(part)));
+  const chineseHasDistress = distress.test(input) && (!thirdPersonChineseDistress.test(input) || /我.{0,8}(?:难过|不开心|沮丧|伤心|失落|焦虑|压力|累)/.test(input));
+  const chineseHasJoy = joy.test(input) &&
+    (!thirdPersonChineseJoy.test(input) || (/我.{0,8}(?:开心|高兴|成功|太棒)/.test(input) && !negatedChineseJoy.test(input)));
+  const impact: Vad =
+    chineseHasDistress || englishHasDistress
+      ? [-0.18, -0.1, 0.06]
+      : chineseHasJoy || englishHasJoy
+        ? [0.2, 0.18, 0.08]
+        : [0.01, 0, 0];
   const vad = advance(previous, elapsed, impact);
   return { vad, tone: vad[0] < 0.1 ? 'gentle' : vad[0] > 0.3 ? 'bright' : 'warm' };
 }
@@ -87,7 +140,7 @@ const listenRequest =
 const adviceRequest =
   /(?:给|提)(?:我)?(?:一[个条点]|些|点)?(?:小)?建议|我该怎么办|能怎么做|\b(?:what (?:should|can) i do|(?:give|offer) me (?:some |one |a |a little )?(?:advice|suggestion|tip)|i (?:need|want) (?:some )?advice|any (?:advice|suggestions))\b/i;
 const continuation =
-  /^(?:那|嗯[，, ]*)?(?:我(?:想)?(?:接着|继续)(?:说|讲|聊)|接着说|说到这|刚才那件事|后来|当时|然后|还有就是|我还没说完|其实我)|^(?:let me (?:continue|finish)|(?:and )?then|later (?:on|i)|at the time|i (?:wasn['’]t|am not) (?:done|finished)|what happened next|as i was saying)\b/i;
+  /^(?:那|嗯[，, ]*)?(?:我(?:想)?(?:接着|继续)(?:说|讲|聊)|接着说|说到这|刚才那件事|后来|当时|然后|还有就是|我还没说完|其实我)|^(?:let me (?:continue|finish)|(?:and )?then|later (?:on|i)|at the time|i (?:wasn['’]t|am not) (?:done|finished)|what happened next|as i was saying|(?:i|we|he|she|they|it|my|the|there|after|because|but|and|when|while)\b)/i;
 const topicChange =
   /换个?话题|说点别的|聊点别的|不说这个|先不聊|另外一件事|好消息|[?？]|\b(?:new topic|change (?:the )?subject|something else|switch topics|good news|by the way)\b/i;
 

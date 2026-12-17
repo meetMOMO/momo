@@ -1,5 +1,8 @@
 import { test, expect } from '@playwright/test';
 
+// These scenarios assert the Chinese UI. Keep locale and dates deterministic.
+test.use({ locale: 'zh-CN', timezoneId: 'Asia/Shanghai' });
+
 test('102,103 · cross-window memory, export revocation and deletion', async ({ page, context }) => {
   await page.goto('/chat');
   await page.getByLabel('测试账号').selectOption('synthetic-b');

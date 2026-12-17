@@ -1,5 +1,30 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, accountChannel, chatApi } from './chat-api';
+import { useUiLanguage } from './i18n';
+
+const copy = {
+  'zh-CN': {
+    panel: '问候与语音',
+    speech: '自动朗读新回复 · 合成语音',
+    greeting: '允许站内问候',
+    resumeGreeting: '主动恢复问候',
+    inboxSummary: (count: number) => `问候 · ${count} 条未读`,
+    markRead: '标为已读',
+    operationFailed: '操作未完成，请重试。',
+    speechUnavailable: '语音暂不可用，文字仍可查看。'
+  },
+  en: {
+    panel: 'Greetings and speech',
+    speech: 'Read new replies aloud · synthetic speech',
+    greeting: 'Allow in-app greetings',
+    resumeGreeting: 'Resume greetings',
+    inboxSummary: (count: number) => `Greetings · ${count} unread`,
+    markRead: 'Mark as read',
+    operationFailed: 'The action did not complete. Try again.',
+    speechUnavailable: 'Speech is temporarily unavailable. You can still read the text.'
+  }
+} as const;
+
 interface Channels {
   user: string;
   available: { greeting: boolean; speech: boolean };
@@ -23,8 +48,10 @@ export function ChannelsPanel({
   onAudio: (allowed: boolean) => void;
   reset: () => void;
 }) {
+  const language = useUiLanguage();
+  const text = copy[language];
   const [status, setStatus] = useState<Channels>();
-  const [error, setError] = useState('');
+  const [failed, setFailed] = useState(false);
   const [version, bump] = useState(0);
   useEffect(() => {
     const guard = new AbortController();
@@ -58,18 +85,18 @@ export function ChannelsPanel({
     };
   }, [version, user, onAudio, reset]);
   async function change(path: string, body?: unknown) {
-    setError('');
+    setFailed(false);
     try {
       await api(path, body ? 'PUT' : 'POST', body);
       bump(v => v + 1);
       announceChange();
     } catch {
-      setError('操作未完成，请重试。');
+      setFailed(true);
     }
   }
   if (!status || (!status.available.speech && !status.available.greeting)) return null;
   return (
-    <section className="channel-panel">
+    <section className="channel-panel" aria-label={text.panel}>
       {status.available.speech && (
         <label>
           <input
@@ -80,7 +107,7 @@ export function ChannelsPanel({
               void change('/speech', { enabled: e.target.checked });
             }}
           />{' '}
-          自动朗读新回复 · 合成语音
+          {text.speech}
         </label>
       )}
       {status.available.greeting && (
@@ -96,27 +123,29 @@ export function ChannelsPanel({
                 })
               }
             />{' '}
-            允许站内问候
+            {text.greeting}
           </label>
-          {status.paused && <button onClick={() => void change('/greeting/resume')}>主动恢复问候</button>}
+          {status.paused && <button onClick={() => void change('/greeting/resume')}>{text.resumeGreeting}</button>}
           <details>
-            <summary>问候 · {status.inbox.filter(g => !g.read_at).length} 条未读</summary>
+            <summary>{text.inboxSummary(status.inbox.filter(g => !g.read_at).length)}</summary>
             {status.inbox.map(g => (
               <div key={g.id}>
                 {g.body}
-                {!g.read_at && <button onClick={() => void change(`/greeting/${g.id}/read`)}>标为已读</button>}
+                {!g.read_at && <button onClick={() => void change(`/greeting/${g.id}/read`)}>{text.markRead}</button>}
               </div>
             ))}
           </details>
         </>
       )}
-      {error && <p role="alert">{error}</p>}
+      {failed && <p role="alert">{text.operationFailed}</p>}
     </section>
   );
 }
 export function useSpeech(allowed: boolean) {
+  const language = useUiLanguage();
+  const text = copy[language];
   const [playing, setPlaying] = useState('');
-  const [failure, setFailure] = useState('');
+  const [failed, setFailed] = useState(false);
   const current = useRef<{ audio: HTMLAudioElement; id?: string } | undefined>(undefined);
   function stop() {
     const play = current.current;
@@ -133,7 +162,7 @@ export function useSpeech(allowed: boolean) {
   async function speak(reply: string) {
     if (!allowed) return;
     stop();
-    setFailure('');
+    setFailed(false);
     setPlaying(reply);
     const audio = new Audio();
     const play: { audio: HTMLAudioElement; id?: string } = { audio };
@@ -141,7 +170,7 @@ export function useSpeech(allowed: boolean) {
     const fail = () => {
       if (current.current === play) {
         stop();
-        setFailure('语音暂不可用，文字仍可查看。');
+        setFailed(true);
       }
     };
     try {
@@ -163,5 +192,5 @@ export function useSpeech(allowed: boolean) {
     if (!allowed) stop();
     return stop;
   }, [allowed]);
-  return { playing, failure, speak, stop };
+  return { playing, failure: failed ? text.speechUnavailable : '', speak, stop };
 }
