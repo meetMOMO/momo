@@ -53,16 +53,32 @@ export function advance(previous: Vad, elapsed: number, impact: Vad): Vad {
   const decay = 2 ** (-Math.max(0, elapsed) / halfLife);
   return previous.map((v, i) => clamp(baseline[i]! + (v - baseline[i]!) * decay + clamp(impact[i]!, 0.2), 1)) as Vad;
 }
+const distress = /难过|不开心|不适应|沮丧|伤心|失落|焦虑|压力|累/;
+const joy = /开心|高兴|好消息|喜欢|太棒|成功/;
 export function emotion(input: string, previous: Vad, elapsed: number) {
-  const impact: Vad = /难过|不开心|不适应|沮丧|伤心|失落|焦虑|压力|累/.test(input)
-    ? [-0.18, -0.1, 0.06]
-    : /开心|高兴|好消息|喜欢|太棒|成功/.test(input)
-      ? [0.2, 0.18, 0.08]
-      : [0.01, 0, 0];
+  const impact: Vad = distress.test(input) ? [-0.18, -0.1, 0.06] : joy.test(input) ? [0.2, 0.18, 0.08] : [0.01, 0, 0];
   const vad = advance(previous, elapsed, impact);
   return { vad, tone: vad[0] < 0.1 ? 'gentle' : vad[0] > 0.3 ? 'bright' : 'warm' };
 }
+// The persisted VAD describes the companion. It must not override what the user needs this turn.
+export function localReply(input: string, mood: string) {
+  const listen =
+    /(?:先|只|就|想让你)听我说|听我说(?:说|完)?就好|(?:别|不要|不用|不想听|不需要)(?:急着|再)?(?:给我?|提|讲)?(?:任何|什么)?(?:建议|办法|道理)/.test(
+      input
+    );
+  const advice = !listen && /(?:给|提)(?:我)?(?:一[个条点]|些|点)?(?:小)?建议|我该怎么办|能怎么做/.test(input);
+  const relief = /(?:没那么|不再|不怎么|已经不)(?:难过|伤心|焦虑|累)|好受多了/.test(input);
+  const reported = /不是我(?:开心|高兴)|(?:朋友|他|她)(?:说自己|很|真|特别|好)?(?:开心|高兴|难过)/.test(input);
+  const mixed = /(?:开心|高兴|期待).*(?:舍不得|失落|难过|担心|紧张)/.test(input);
+  let tone = mood;
+  if (listen || mixed) tone = 'gentle';
+  else if (relief || reported) tone = 'warm';
+  else if (distress.test(input) || /委屈|害怕|不高兴|想哭|心烦|孤单/.test(input)) tone = 'gentle';
+  else if (/好消息|真开心|太开心|成功了|好高兴/.test(input)) tone = 'bright';
+  return { tone, mode: listen ? 'listen' : advice ? 'advice' : mixed ? 'mixed' : 'chat' } as const;
+}
 export type Prompt = {
+  mode?: ReturnType<typeof localReply>['mode'];
   agent?: Agent;
   userName?: string | null;
   persona: string;

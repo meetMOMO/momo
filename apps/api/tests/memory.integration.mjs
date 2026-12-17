@@ -505,3 +505,52 @@ test('姓名在会话之间可更正、追问、忘记，疑问词不会成为�
   assert.deepEqual(await facts(), []);
   assert.doesNotMatch((await send('我叫什么', second)).answer, /Jimmy|小雨/);
 });
+
+test('104/105 · 住址按最早、上一站、现在分别选取，兴趣能用于推荐', async t => {
+  const { a, send, take, finish, prompts, provider, clock, erase } = await setup(t);
+  provider.localModel = 'qwen3:8b';
+  const record = async input => finish(await take((await send(input)).job));
+  await record('我叫小雨，我住在苏州，我喜欢摄影。');
+  await record('我搬到杭州了，有点不适应，先听我说就好。');
+  assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /苏州/);
+  await record('我搬到了宁波。');
+  assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /苏州|杭州/);
+  const ask = async input => (await send(input, await a.create())).answer;
+  assert.match(await ask('我最早住在哪个城市？'), /最早.*苏州/);
+  assert.match(await ask('我上一次住在哪里'), /上一次.*杭州/);
+  assert.match(await ask('我以前住哪儿，现在又住哪儿？'), /杭州.*宁波/);
+  assert.match(await ask('我现在住在哪个城市？'), /宁波/);
+  assert.match(await ask('昨天我住哪儿？'), /时区/);
+  assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /苏州|杭州|宁波/);
+  assert.match(await ask('周末有一小时，按你记得的我的兴趣，推荐一件事吧。'), /摄影/);
+  assert.equal(await ask('帮我算算一加二等于多少'), '没有记录');
+  await erase('city');
+  assert.doesNotMatch(await ask('最早和现在我住哪？'), /宁波|苏州|杭州/);
+  assert.match(await ask('我的兴趣是什么？'), /摄影/);
+  await ask('我以前住在哪？我喜欢什么？');
+  assert.match(prompts.at(-1).context.join(''), /摄影/);
+  assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /宁波|苏州|杭州/);
+  clock.setTime(+clock + 181 * day);
+  assert.doesNotMatch(await ask('我的兴趣是什么？'), /摄影/);
+});
+
+test('105 · 按本地日查询有效区间，跨午夜、同日多次搬家和记录空白均不猜测', async t => {
+  const { a, send, take, finish, prompts, provider, clock } = await setup(t);
+  provider.localModel = 'qwen3:8b';
+  await a.query(sql`update accounts set timezone='Asia/Shanghai'`);
+  const record = async input => finish(await take((await send(input)).job));
+  clock.setTime(Date.parse('2026-12-01T15:59:00Z'));
+  await record('我住在苏州');
+  clock.setTime(Date.parse('2026-12-01T16:00:00Z'));
+  await record('我搬到杭州了');
+  assert.match((await send('昨天我住在哪里？')).answer, /2026-12-01.*苏州/);
+  assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /杭州/);
+  assert.match((await send('我前天住哪儿？')).answer, /没有可以确认/);
+  assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /杭州|苏州/);
+  assert.match((await send('2026年12月2日我住哪？')).answer, /杭州/);
+  assert.match((await send('2026-11-31 我住哪？')).answer, /日期无效/);
+  clock.setTime(+clock + 600000);
+  await record('我搬到宁波了');
+  assert.match((await send('2026-12-02 我住哪？')).answer, /具体时段/);
+  assert.match((await send('我明天住哪？')).answer, /没有可以确认/);
+});

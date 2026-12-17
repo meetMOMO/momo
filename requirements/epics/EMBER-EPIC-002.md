@@ -9,7 +9,7 @@ title: 用户可控的长期记忆
 
 ## 范围边界
 
-先验证结构化检索与事实版本。引入外部记忆服务前另做对照评估。
+在事实版本与删除机制上验证[相关记忆](../stories/memory/EMBER-US-104-context.md)和[时间追问](../stories/memory/EMBER-US-105-temporal-recall.md)。[轮后整理](../stories/memory/EMBER-US-106-memory-review.md)先试一个有日期的事件。引入外部记忆服务前另做对照评估。
 
 ## 故事
 

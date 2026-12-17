@@ -87,9 +87,10 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   app.post('/login', async c => {
     const body: unknown = await c.req.json();
     let user: string;
+    let timezone: string | undefined;
     let region = 'unknown';
     if (config.local) {
-      user = await localLogin(db, body);
+      ({ user, timezone } = await localLogin(db, body));
     } else {
       const parsed = login.parse(body);
       user = parsed.user;
@@ -106,7 +107,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     requireAdmission(engine, user);
     const id = crypto.randomUUID();
     const exp = Math.floor(Date.now() / 1000) + 3600;
-    await openSession(db, user, id, new Date(exp * 1000), region);
+    await openSession(db, user, id, new Date(exp * 1000), region, timezone);
     const token = await sign({ ...claims, sub: user, jti: id, exp }, config.key, 'HS256');
     requireAdmission(engine, user);
     setCookie(c, cookie, token, { httpOnly: true, sameSite: 'Strict', path, maxAge: 3600 });

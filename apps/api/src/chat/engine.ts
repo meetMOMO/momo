@@ -18,6 +18,7 @@ import {
   syntheticProvider,
   budgetReply,
   emotion,
+  localReply,
   safeReply,
   support,
   version,
@@ -26,7 +27,7 @@ import {
   type Vad
 } from './policy.js';
 import { claim, Denied, Stale, validClaim, type Turn, type Relation } from './store.js';
-import { defaultAgent, type AgentRow } from './agent.js';
+import { defaultAgent, localPersona, type AgentRow } from './agent.js';
 
 export { syntheticBudget } from '@aiao/ember-database';
 export interface Engine {
@@ -177,11 +178,15 @@ type Candidate = {
   memory?: Awaited<ReturnType<typeof buildContext>>;
   kind: Kind;
   text: string;
-  update?: { version: number; agentVersion: number; vad: Vad; at: Date };
+  update?: { version: number; agentVersion: number; persona: string; vad: Vad; at: Date };
 };
 // Only send complete, still-authorized pairs. Carry their fact dependencies forward so that
 // deletion also removes a follow-up which paraphrases a remembered fact without repeating it.
-async function localHistory(tx: Transaction, t: Turn, keys: FactKey[]) {
+async function localHistory(
+  tx: Transaction,
+  t: Turn,
+  { keys, excludeFromHistory }: Awaited<ReturnType<typeof buildContext>>
+) {
   const recent = await tx.execute<{ input: string; reply: string; used_keys: FactKey[] }>(sql`
     select input,reply,used_keys from turns where user_id=${t.user_id} and conversation_id=${t.conversation_id}
       and state='committed' and kind='normal' and removed_at is null and source_no<${t.source_no}
@@ -190,6 +195,7 @@ async function localHistory(tx: Transaction, t: Turn, keys: FactKey[]) {
   const history = [];
   let remaining = 4000;
   for (const { input, reply, used_keys } of recent.rows) {
+    if (used_keys.some(key => excludeFromHistory.has(key))) continue;
     remaining -= input.length + reply.length;
     if (remaining < 0) break;
     history.push({ input, reply });
@@ -216,19 +222,23 @@ async function prepare(engine: Engine, t: Turn): Promise<Candidate> {
     ).rows;
     if (!row) throw new Stale();
     const [settings] = (
-      await tx.execute<{ memory: boolean }>(sql`select memory from accounts where user_id=${t.user_id}`)
+      await tx.execute<{ memory: boolean; timezone: string | null }>(
+        sql`select memory,timezone from accounts where user_id=${t.user_id}`
+      )
     ).rows;
-    const memory = await buildContext(tx, t, !!settings?.memory, at);
-    const history = engine.provider.localModel ? await localHistory(tx, t, memory.keys) : undefined;
+    const memory = await buildContext(tx, t, !!settings?.memory, at, settings?.timezone);
+    const history = engine.provider.localModel ? await localHistory(tx, t, memory) : undefined;
     return { relation: row, memory, history };
   });
   const { vad, tone } = emotion(t.input, relation.vad, at.getTime() - new Date(relation.updated_at).getTime());
+  const persona = engine.provider.localModel ? localPersona(relation.agent_version) : version.persona;
+  const expression = engine.provider.localModel ? localReply(t.input, tone) : { tone };
   try {
     const draft = await routed(engine, t, 'generation', (provider, id, signal) =>
       provider.generate(
         {
-          persona: version.persona,
-          tone,
+          persona,
+          ...expression,
           input: t.input,
           context: memory.context,
           history,
@@ -249,7 +259,7 @@ async function prepare(engine: Engine, t: Turn): Promise<Candidate> {
         memory,
         kind: 'normal',
         text: draft,
-        update: { version: relation.version, agentVersion: relation.agent_version, vad, at }
+        update: { version: relation.version, agentVersion: relation.agent_version, persona, vad, at }
       };
     }
   } catch (error) {
@@ -282,7 +292,7 @@ async function commit(engine: Engine, t: Turn, candidate: Candidate) {
     if (!c) throw new Stale();
     const changed =
       await tx.execute(sql`update turns set state='committed',used_keys=${`{${candidate.memory?.keys.join(',') ?? ''}}`}::text[],kind=${candidate.kind}, reply=${candidate.text},reply_id=gen_random_uuid(),
-      cursor=${c.cursor}, committed_at=clock_timestamp(),lease_until=null,persona=${version.persona},policy=${version.safety}
+      cursor=${c.cursor}, committed_at=clock_timestamp(),lease_until=null,persona=${u?.persona ?? version.persona},policy=${version.safety}
       where id=${t.id} and state='processing' and claim_no=${t.claim_no} and lease_until>clock_timestamp()`);
     if (!changed.rowCount) throw new Stale();
   });

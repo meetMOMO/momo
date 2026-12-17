@@ -1,6 +1,6 @@
 # Ember 文本 MVP 技术栈
 
-2026-12-16 · [产品计划](../../README.md) · [部署规划](deployment.md) · [决策记录](../decisions.md)
+2026-12-17 · [产品计划](../../README.md) · [部署规划](deployment.md) · [决策记录](../decisions.md)
 
 Web、会话 API、后台任务和评估程序统一用 TypeScript。下表记录首版开发选型。[开发环境](../../scripts/README.md#本地联调)已支持合成数据验证，具体版本由项目清单和 `pnpm-lock.yaml` 锁定。
 
@@ -38,6 +38,10 @@ Web、会话 API、后台任务和评估程序统一用 TypeScript。下表记�
 - **用户隔离**　API 在每次[事务](https://orm.drizzle.team/docs/transactions)内设置仅本次有效的可信用户身份。身份设置和受行级安全策略（RLS）保护的查询共用同一 `tx`。用同一连接池轮换两个账号和无身份请求，验证身份不会残留。
 - **并发控制**　常规读写使用 Drizzle 查询构建器。领取 outbox 事件时通过 `tx.execute` 和[参数化 `sql` 模板](https://orm.drizzle.team/docs/sql)执行 `FOR UPDATE SKIP LOCKED`。领取后先提交，再调用外部服务。写回时另开短事务，按[事件完成条件](deployment.md#后台事件与删除)校验租约和版本。
 - **结构变更**　修改表定义后用 [`drizzle-kit generate`](https://orm.drizzle.team/docs/drizzle-kit-generate) 生成迁移，按需补充自定义 SQL。评审并提交 SQL、迁移元数据和表定义。在空库和上一个发布版本上验证迁移，再由独立任务执行 [`drizzle-kit migrate`](https://orm.drizzle.team/docs/drizzle-kit-migrate)。发布顺序见[部署与验收](deployment.md#部署与验收)。
+
+## 本机聊天与记忆
+
+`/local` 在本机调用 `qwen3:8b` 生成和审核，`/chat` 连接模拟服务。账号档案、关系状态与授权事实由 PostgreSQL 管理。[会话方案](2026-12-17-companion.md)对照 Letta Code 的人格预设、记忆分层与轮后整理，先复用 TypeScript 会话服务和后台任务。Letta 与 Zep 仍为待对照的独立服务。只有候选路由已核验后，才能接收对应授权范围的数据。
 
 ## 需要单独验证的接入项
 

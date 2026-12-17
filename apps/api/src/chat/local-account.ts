@@ -16,12 +16,25 @@ const credentials = z.strictObject({
     .min(8)
     .max(128)
     .refine(value => value.trim().length >= 8),
-  register: z.boolean().optional()
+  register: z.boolean().optional(),
+  timezone: z
+    .string()
+    .min(1)
+    .max(80)
+    .refine(zone => {
+      try {
+        new Intl.DateTimeFormat('en', { timeZone: zone });
+        return true;
+      } catch {
+        return false;
+      }
+    })
+    .optional()
 });
 
 // Never provision on a failed login. Account creation and binding its verifier are atomic.
 export async function localLogin(db: Database, body: unknown) {
-  const { user: name, password, register } = credentials.parse(body);
+  const { user: name, password, register, timezone } = credentials.parse(body);
   const user = `local:${name}`;
   const stored = register
     ? undefined
@@ -46,5 +59,5 @@ export async function localLogin(db: Database, body: unknown) {
       );
     });
   } else if (!stored || !timingSafeEqual(key, Buffer.from(stored.verifier, 'hex'))) throw new Denied(401);
-  return user;
+  return { user, timezone };
 }

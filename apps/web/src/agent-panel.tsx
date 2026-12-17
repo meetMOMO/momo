@@ -80,7 +80,7 @@ export function AgentPanel({
             </span>
             <textarea
               rows={3}
-              placeholder="例如，擅长陪我练习英语的旅行搭档"
+              placeholder="默认是留意生活细节、愿意慢慢聊的 AI 伙伴"
               maxLength={300}
               value={draft.description}
               onChange={e => setDraft({ ...draft, description: e.target.value })}
@@ -92,7 +92,7 @@ export function AgentPanel({
             </span>
             <textarea
               rows={2}
-              placeholder="例如，语气轻松，先给结论，再举一个例子"
+              placeholder="默认简短亲切，先倾听，需要时再给建议"
               maxLength={120}
               value={draft.style}
               onChange={e => setDraft({ ...draft, style: e.target.value })}

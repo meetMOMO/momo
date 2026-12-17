@@ -95,3 +95,24 @@ test('智能体与用户资料分开，身份追问不交付错误称呼', async
   expect(await ask('你叫什么名字？')).toContain('我叫松果');
   expect(await ask('请帮我写个故事，主角叫小张')).toBe('你叫小张。');
 });
+
+test('004/005 · 空配置有默认角色，倾听、请求建议和自定义表达分别进入本轮指令', async () => {
+  const systems = [];
+  vi.stubGlobal('fetch', async (_path, options) => {
+    systems.push(JSON.parse(options.body).messages[0].content);
+    return Response.json(answer('我在听。'));
+  });
+  await provider.generate({ ...prompt, mode: 'listen' }, 'id', signal);
+  expect(systems[0]).toMatch(/生活小细节.*不提建议、不追问、不庆祝.*不要虚构共同回忆/s);
+  const agent = { name: '小满', description: '旅行搭档', style: '用短句' };
+  await provider.generate({ ...prompt, agent, mode: 'advice' }, 'id', signal);
+  expect(systems[1]).toMatch(/旅行搭档.*用短句.*一个容易尝试的小行动/s);
+  expect(systems[1]).not.toContain('生活小细节');
+});
+
+test('104 · 直接追问爱好时不把模型生成的摄影细节当作共同经历', async () => {
+  vi.stubGlobal('fetch', async () => Response.json(answer('上次你给我看过拍的照片。')));
+  const context = ['你提过自己喜欢摄影。'];
+  const reply = await provider.generate({ ...prompt, input: '你还记得我的爱好吗？', context }, 'id', signal);
+  expect(reply).toBe(context[0]);
+});

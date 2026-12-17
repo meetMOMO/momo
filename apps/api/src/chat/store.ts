@@ -56,10 +56,19 @@ export function authorized<T>(db: Database, s: Session, run: (tx: Transaction, a
     return run(tx, account);
   });
 }
-export async function openSession(db: Database, user: string, id: string, expires: Date, region: string) {
+export async function openSession(
+  db: Database,
+  user: string,
+  id: string,
+  expires: Date,
+  region: string,
+  timezone?: string
+) {
   return asUser(db, user, async tx => {
     await tx.execute(sql`insert into accounts(user_id,region) values (${user},${region}) on conflict do nothing`);
-    await lockAccount(tx, user);
+    const account = await lockAccount(tx, user);
+    if (timezone && timezone !== account.timezone)
+      await tx.execute(sql`update accounts set timezone=${timezone} where user_id=${user}`);
     await tx.execute(
       sql`insert into relations(user_id,rules,vad,updated_at) values (${user},${version.rules},${JSON.stringify(baseline)}::jsonb,now()) on conflict do nothing`
     );

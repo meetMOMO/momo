@@ -16,11 +16,11 @@ export type Source = {
 const day = 86400000;
 const descriptions = { city: '现居地', name: '称呼', preference: '喜好', housing: '找房', job: '求职' };
 const cues: Record<FactKey, RegExp> = {
-  city: /住|搬|现居|居住|城市|在哪/,
+  city: /(?<!记)住|搬|现居|城市|在哪/,
   housing: /租房|房子|找房/,
   job: /找工作|求职/,
   name: /叫|名字|姓名|称呼|昵称|我是谁|\bmy name\b/i,
-  preference: /喜欢|偏好|爱好/
+  preference: /喜欢|偏好|爱好|我的?兴趣|兴趣.*推荐/
 };
 
 // Only an explicit introduction can set the name. A question mark is optional in chat.
@@ -53,9 +53,10 @@ export function proposals(input: string, at: Date) {
     )
       continue;
     const city = text.match(
-      /^我(?:现在|最近|已经|刚刚|刚|目前)?(?:住在|搬到|搬到了|搬去|搬来了|现居|居住在)([\p{Script=Han}]{2,7}?)(?:了|市)?$/u
+      /^我(?:现在|最近|已经|刚刚|刚|目前)?(?:住在|搬到了|搬到|搬去|搬来了|现居|居住在)([\p{Script=Han}]{2,7}?)(?:了|市)?$/u
     );
-    if (city) result.set('city', { key: 'city', value: city[1]!, ends: null });
+    if (city && !/哪|什么|怎么|[吗呢么吧]$/.test(city[1]!))
+      result.set('city', { key: 'city', value: city[1]!, ends: null });
     const name = declaredName(text);
     if (name) result.set('name', { key: 'name', value: name, ends: null });
     const pref = text.match(
@@ -126,12 +127,61 @@ export async function memoryList(tx: Transaction, at: Date) {
   });
 }
 
-export async function buildContext(tx: Transaction, t: Source, enabled: boolean, at: Date) {
+type VisibleFact = Awaited<ReturnType<typeof memoryList>>[number];
+
+// Inputs are already authorized, newest source first. Never substitute today's value for a gap.
+function cityHistory(input: string, cities: VisibleFact[], at: Date, timezone?: string | null) {
+  const first = /最早|最初|一开始/.test(input);
+  const previous = /以前|之前|原来|过去|曾经|上一次|上次|搬家前/.test(input);
+  const relative = input.match(/昨天|昨日|前天|明天/);
+  const explicit = input.match(/(\d{4})(?:年|-)(\d{1,2})(?:月|-)(\d{1,2})[日号]?/);
+  if (relative || explicit) {
+    if (!timezone) return '没有可以确认的该日期居住地记录。需要先确认用户时区，不能用现居地推断。';
+    const calendar = new Intl.DateTimeFormat('sv-SE', {
+      timeZone: timezone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    });
+    const today = calendar.format(at);
+    // Shift a calendar label, not the instant. A local day may span 23 or 25 hours.
+    const offset = relative?.[0] === '前天' ? -2 : relative?.[0] === '明天' ? 1 : -1;
+    const target = explicit
+      ? `${explicit[1]}-${explicit[2]!.padStart(2, '0')}-${explicit[3]!.padStart(2, '0')}`
+      : new Date(Date.parse(today) + offset * day).toISOString().slice(0, 10);
+    if (explicit && (!Number.isFinite(Date.parse(target)) || new Date(target).toISOString().slice(0, 10) !== target))
+      return '日期无效，请确认具体日期。';
+    const values = new Set<string>();
+    if (target <= today) {
+      for (const city of cities) {
+        if (!city.value || city.overdue || calendar.format(new Date(city.valid_from)) > target) continue;
+        if (city.valid_until && calendar.format(new Date(Date.parse(city.valid_until) - 1)) < target) continue;
+        values.add(city.value);
+      }
+    }
+    if (values.size > 1) return `${target} 有多段居住记录，请先问清具体时段。`;
+    return values.size
+      ? `${target} 有记录的居住地是${[...values][0]}。`
+      : `${target} 没有可以确认的居住地记录。不要猜测。`;
+  }
+  if (!first && !previous) return;
+  const current = cities.find(f => f.active)?.value;
+  const past = first ? cities.at(-1) : cities.find(f => !f.latest && f.value !== current);
+  const label = first ? '最早有记录的居住地' : '上一次居住地';
+  const answer = past?.value ? `${label}是${past.value}。` : `我没有可以确认的${label}记录。`;
+  if (!/现在|目前|如今|现居/.test(input)) return answer;
+  return answer + (current ? `现居地是${current}。` : '现居地没有可以确认的记录。');
+}
+
+export async function buildContext(tx: Transaction, t: Source, enabled: boolean, at: Date, timezone?: string | null) {
   const proposed = proposals(t.input, at);
   const keys = new Set<FactKey>(proposed.map(p => p.key));
   let userName: string | null | undefined;
   const context: string[] = [];
   const facts = enabled ? await memoryList(tx, at) : [];
+  // A previous answer can repeat a superseded value even if retrieval itself is correct.
+  const excludeFromHistory = new Set<FactKey>(keys);
+  for (const fact of facts) if (fact.latest && (!fact.active || fact.uncertain)) excludeFromHistory.add(fact.fact_key);
   const recent = enabled
     ? []
     : (
@@ -139,13 +189,16 @@ export async function buildContext(tx: Transaction, t: Source, enabled: boolean,
           sql`select input from turns where conversation_id=${t.conversation_id} and state='committed' and kind='normal' and removed_at is null and memory_version=${t.memory_version} and data_version=${t.data_version} and source_no<${t.source_no} order by source_no desc limit 8`
         )
       ).rows;
+  // A historical question about one fact does not change the timeframe of the next question.
+  const questions = t.input.split(/[。！？!?；;\n]/);
   for (const key of factKeys) {
-    if (!cues[key].test(t.input)) continue;
+    const question = questions.find(part => cues[key].test(part));
+    if (!question) continue;
     // “之前告诉过你我叫什么” asks for the current name, “我之前叫什么” asks for the old one.
     const history =
       key === 'name'
-        ? /(?:以前|之前|原来|过去|曾经)(?:的|是)?(?:叫|名字|姓名|称呼|昵称)/.test(t.input)
-        : /以前|之前|原来|过去|曾经/.test(t.input);
+        ? /(?:以前|之前|原来|过去|曾经)(?:的|是)?(?:叫|名字|姓名|称呼|昵称)/.test(question)
+        : /以前|之前|原来|过去|曾经/.test(question);
     if (
       key === 'name' &&
       !keys.has(key) &&
@@ -161,16 +214,25 @@ export async function buildContext(tx: Transaction, t: Source, enabled: boolean,
       context.push(`关于${descriptions[key]}，能请你重新确认一下吗？`);
       continue;
     }
+    if (enabled && key === 'city' && !current) {
+      const answer = cityHistory(question, candidates, at, timezone);
+      if (answer || candidates.length > 1) excludeFromHistory.add(key);
+      if (answer) {
+        context.push(answer);
+        continue;
+      }
+    }
     const selected = candidates.find(f => (history ? !f.latest && !!f.value && !f.overdue : f.active));
     let value = current ? current.value : selected?.value;
     if (!enabled && !current) value = recent.flatMap(r => proposals(r.input, at)).find(p => p.key === key)?.value;
     if (key === 'name' && !history) userName = value ?? null;
     if (selected?.uncertain && !current && !history) context.push('这个偏好现在还适用吗？');
+    else if (value && key === 'preference' && !history) context.push(`你提过自己喜欢${value}。`);
     else if (value)
       context.push(
         `${history ? '你以前提到过' : '你提到的'}${key === 'city' && history ? '居住地' : descriptions[key]}是${value}。`
       );
     else if (/[?？]|哪|什么|记得/.test(t.input)) context.push(`我没有可以确认的${descriptions[key]}记录。`);
   }
-  return { context, userName, keys: [...keys], proposals: enabled ? proposed : [] };
+  return { context, userName, excludeFromHistory, keys: [...keys], proposals: enabled ? proposed : [] };
 }

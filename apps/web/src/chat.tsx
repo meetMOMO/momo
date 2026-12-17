@@ -82,7 +82,7 @@ function Login({ refresh, model }: { refresh: () => void; model?: Model }) {
       await api('/login', 'POST', {
         user: data.get('user'),
         password: data.get('password'),
-        ...(localChat ? { register } : {})
+        ...(localChat ? { register, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone } : {})
       });
       announceChange();
       refresh();
@@ -106,7 +106,7 @@ function Login({ refresh, model }: { refresh: () => void; model?: Model }) {
         <h1>与 Ember 聊聊</h1>
         <p>
           {localChat
-            ? '对话保存在这台电脑的开发数据库中。长期记忆默认关闭，可在「记忆与数据」中开启。'
+            ? '对话保存在这台电脑的开发数据库中。登录时按浏览器时区理解日期。长期记忆默认关闭，可在「记忆与数据」中开启。'
             : '这是 AI 对话测试环境。请使用合成数据，避免输入个人信息。'}
         </p>
       </div>

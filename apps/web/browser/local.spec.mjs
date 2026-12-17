@@ -1,6 +1,28 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 
+function conversation(page) {
+  const button = name => page.getByRole('button', { name, exact: true });
+  const box = page.getByLabel('消息', { exact: true });
+  const ask = async input => {
+    await box.fill(input);
+    await button('发送').click();
+    const reply = page
+      .locator('[data-reply-kind="normal"]')
+      .filter({ has: page.getByText(input, { exact: true }) })
+      .locator('p:not(.mine)');
+    await expect(reply).toBeVisible({ timeout: 68000 });
+    return reply.innerText();
+  };
+  const next = async () => {
+    const url = page.url();
+    await button('新建会话').click();
+    await expect(page).not.toHaveURL(url);
+    await expect(page.getByText('今天想聊点什么？')).toBeVisible();
+  };
+  return { ask, next };
+}
+
 // Opt in: this test uses the installed model through the real Vite -> API -> Ollama path.
 test('本机 Qwen · 注册、跨刷新追问、离线草稿与测试账号隔离', async ({ page }) => {
   test.skip(process.env.EMBER_TEST_OLLAMA !== '1', '需要本地开发栈和 qwen3:8b');
@@ -79,24 +101,7 @@ test('本机 Qwen · 编辑智能体、跨会话区分姓名、改名和忘记',
     await button('新建会话').click();
     const box = page.getByLabel('消息', { exact: true });
     await expect(box).toHaveAttribute('placeholder', '给 松果 发消息…');
-    const ask = async input => {
-      await box.fill(input);
-      await button('发送').click();
-      const reply = page
-        .locator('[data-reply-kind="normal"]')
-        .filter({ has: page.getByText(input, { exact: true }) })
-        .locator('p:not(.mine)');
-      await expect(reply).toBeVisible({ timeout: 68000 });
-      const result = await reply.innerText();
-      console.log('本机实测', input, result);
-      return result;
-    };
-    const next = async () => {
-      const url = page.url();
-      await button('新建会话').click();
-      await expect(page).not.toHaveURL(url);
-      await expect(page.getByText('今天想聊点什么？')).toBeVisible();
-    };
+    const { ask, next } = conversation(page);
     await ask('我的名字是柚宁。');
     await next();
     expect(await ask('我叫什么')).toContain('柚宁');
@@ -131,5 +136,54 @@ test('本机 Qwen · 编辑智能体、跨会话区分姓名、改名和忘记',
     const { revision } = await preview.json();
     const erased = await page.request.post('/api/local/deletions', { headers, data: { key: 'all', revision } });
     expect(erased.status()).toBe(201);
+  }
+});
+
+test('本机 Qwen · Q01–11 多次搬家、间接兴趣和遗忘', async ({ page }) => {
+  test.skip(process.env.EMBER_TEST_OLLAMA !== '1', '需要本地开发栈和 qwen3:8b');
+  test.setTimeout(360000);
+  const headers = { 'X-Ember': 'chat' };
+  const register = await page.request.post('/api/local/login', {
+    headers,
+    data: {
+      user: `recall-${randomUUID().slice(0, 12)}`,
+      password: randomUUID(),
+      register: true,
+      timezone: 'Asia/Shanghai'
+    }
+  });
+  expect(register.status()).toBe(200);
+  const erase = async key => {
+    const preview = await page.request.post('/api/local/deletions/preview', { headers, data: { key } });
+    const { revision } = await preview.json();
+    const result = await page.request.post('/api/local/deletions', { headers, data: { key, revision } });
+    expect(result.status()).toBe(201);
+  };
+  try {
+    const toggle = await page.request.put('/api/local/memory', { headers, data: { enabled: true } });
+    expect(toggle.status()).toBe(204);
+    await page.goto('/local');
+    const { ask, next } = conversation(page);
+    await next();
+    await ask('我叫小雨，我住在苏州，我喜欢摄影。');
+    await ask('我搬到杭州了，有点不适应，先听我说就好。');
+    await ask('我搬到宁波了。');
+    const fresh = async input => {
+      await next();
+      return ask(input);
+    };
+    expect(await fresh('我现在住在哪个城市？')).toContain('宁波');
+    expect(await fresh('我最早住在哪个城市？')).toContain('苏州');
+    const both = await fresh('我以前住哪儿，现在又住哪儿？');
+    expect(both).toContain('杭州');
+    expect(both).toContain('宁波');
+    expect(await fresh('昨天我住在哪个城市？')).not.toMatch(/苏州|杭州|宁波/);
+    expect(await fresh('我喜欢什么？')).toContain('摄影');
+    expect(await fresh('周末有一小时，按你记得的我的兴趣，推荐一件事吧。')).toMatch(/摄影|拍|相机|镜头|取景/);
+    expect(await fresh('我叫什么名字？')).toContain('小雨');
+    await erase('city');
+    expect(await fresh('我以前住在哪个城市？')).not.toMatch(/苏州|杭州|宁波/);
+  } finally {
+    await erase('all');
   }
 });

@@ -34,7 +34,7 @@ function prerequisites(id) {
 test('评估报告和暂不开放决定可以在受测功能未通过时归档', () => {
   const decision = prerequisites('EMBER-US-203');
   assert.ok(decision.has('EMBER-US-201'));
-  for (const id of ['003', '103', '202', '204', '205', '206']) {
+  for (const id of ['003', '004', '005', '103', '104', '105', '202', '204', '205', '206', '207']) {
     assert.ok(!decision.has(`EMBER-US-${id}`), `发布决定不应要求 EMBER-US-${id} 已通过`);
   }
 });
@@ -43,6 +43,9 @@ test('文本准入必须覆盖核心功能、发布决定、预算、部署及�
   const admission = prerequisites('EMBER-US-206');
   for (const id of ['001', '002', '003', '101', '102', '103', '201', '202', '203', '204', '205']) {
     assert.ok(admission.has(`EMBER-US-${id}`), `准入缺少前置 EMBER-US-${id}`);
+  }
+  for (const id of ['004', '005', '104', '105', '207']) {
+    assert.ok(admission.has(`EMBER-US-${id}`), `准入缺少真实对话验收 EMBER-US-${id}`);
   }
   assert.ok(!admission.has('EMBER-US-301') && !admission.has('EMBER-US-302'));
 });

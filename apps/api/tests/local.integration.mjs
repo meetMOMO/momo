@@ -21,10 +21,17 @@ test('本机账号独立注册、校验与注销，模拟凭据不能跨入口�
   const login = data => request('/login', '', data);
   assert.equal((await login({ user, password })).status, 401);
   assert.equal((await login({ user: 'synthetic-a', password: 'local-a' })).status, 400);
-  const first = await login({ user, password, register: true });
+  assert.equal((await login({ user, password, register: true, timezone: 'no/such-zone' })).status, 400);
+  const first = await login({ user, password, register: true, timezone: 'Asia/Shanghai' });
   assert.equal(first.status, 200);
   const id = (await first.json()).user;
   assert.equal(id, `local:${user}`);
+  const zone = await asUser(
+    db,
+    id,
+    async tx => (await tx.execute(sql`select timezone from accounts`)).rows[0].timezone
+  );
+  assert.equal(zone, 'Asia/Shanghai');
   assert.match(first.headers.get('set-cookie'), /^ember_local_session=.*Path=\/api\/local.*HttpOnly/);
   const cookie = first.headers.get('set-cookie').split(';')[0];
   const created = await request('/conversations', cookie, {});
@@ -190,4 +197,24 @@ test('生成期间编辑智能体，只有重新生成并审核的版本会提�
     ['松果']
   );
   assert.equal((await a.changes())[0].events, 1);
+});
+
+test('004/005 · 本机版本随审核一起提交，连续报喜后切换到倾听和建议', async t => {
+  const { a, provider } = await fixture(t);
+  provider.localModel = 'qwen3:8b';
+  const prompts = [];
+  provider.generate = async prompt => {
+    prompts.push(prompt);
+    return '普通回复';
+  };
+  for (const input of ['好消息，今天很开心', '我成功了', '我很难过，先别给建议', '现在可以给我一个小建议了']) {
+    await a.send(input);
+    await a.run();
+  }
+  assert.equal(prompts[2].tone, 'gentle');
+  assert.equal(prompts[2].mode, 'listen');
+  assert.equal(prompts[3].mode, 'advice');
+  assert.deepEqual(await a.query(sql`select distinct persona from turns`), [{ persona: 'ember-local-2/0' }]);
+  assert.equal((await a.changes())[0].events, 4);
+  assert.deepEqual(await a.query(sql`select * from facts`), []);
 });
