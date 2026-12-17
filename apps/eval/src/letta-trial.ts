@@ -97,7 +97,7 @@ export function matchesIdentity(reply: string, hobby: '摄影' | '画画' | 'pho
 
 // Local MemFS in Letta Code 0.34.101 compiles committed files. Preserve the
 // SDK's front matter and only replace the exact previous synthetic revision.
-async function commitProfile(agentId: string, previous: string, next: string) {
+export async function commitProfile(agentId: string, previous: string, next: string) {
   if (!/^agent-local-[a-f0-9-]+$/.test(agentId)) throw new Error('Unexpected local agent');
   const cwd = join(process.env.LETTA_LOCAL_BACKEND_DIR!, 'memfs', agentId, 'memory');
   const path = join(cwd, 'human.md');

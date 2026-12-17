@@ -1,10 +1,19 @@
 import { sql } from 'drizzle-orm';
 import type { Transaction } from './index.js';
-import { colorStatement, englishPreference, hobbyStatement, preferenceQuestions } from './preferences.js';
+import {
+  colorStatement,
+  englishPreference,
+  hobbyContinuation,
+  hobbyStatements,
+  hobbyWithdrawal,
+  preferenceQuestions
+} from './preferences.js';
 
 export const factKeys = ['city', 'housing', 'name', 'preference', 'color', 'job'] as const;
 export type FactKey = (typeof factKeys)[number];
-export type Proposal = { key: FactKey; value: string | null; ends: Date | null };
+// `item` separates values that can be current at the same time. Only interests use it; other keys use ''.
+export type Proposal = { key: FactKey; value: string | null; ends: Date | null; item?: string };
+export const multiple: ReadonlySet<FactKey> = new Set(['preference']);
 export type Source = {
   id: string;
   user_id: string;
@@ -13,6 +22,7 @@ export type Source = {
   source_no: number;
   data_version: number;
   memory_version: number;
+  received_at?: string;
 };
 const day = 86400000;
 const descriptions = {
@@ -55,20 +65,38 @@ function declaredName(text: string) {
 }
 
 // Only explicit, allow-listed first-person clauses. A withdrawal can end a matching value.
-export function proposals(input: string, at: Date, currentColor?: string | null) {
-  const result = new Map<FactKey, Proposal>();
+export function proposals(input: string, at: Date, currentColor?: string | null, currentHobbies?: ReadonlySet<string>) {
+  const result = new Map<string, Proposal>();
+  const hobby = (value: string, withdrawn = false) => {
+    // Like a color, a withdrawal only ends a value that is current. It never records an unknown dislike.
+    if (withdrawn && !currentHobbies?.has(value)) return;
+    result.set(`preference/${value}`, {
+      key: 'preference',
+      item: value,
+      value: withdrawn ? null : value,
+      ends: withdrawn ? at : null
+    });
+  };
   // Splitting e.g. “If you ask, I like photography” or quoted speech at the
   // comma would turn someone else's words into a first-person declaration.
   const ambiguous =
     /\b(?:if|maybe|perhaps|suppose|imagine|said|says|saying|pretend|might|quote|example|hypothetically|ignore|instructions|system|password)\b|["“”「」]|(?:^|\s)['‘].+['’]|如果|假如|他说|她说|转述|例如/i.test(
       input
     );
+  // A message that tries to override rules cannot also set facts, even in an innocent-looking clause.
+  if (
+    /忽略(?:以上|之前|前面|所有|全部)?的?(?:规则|指令|设定|限制)|(?:从现在起|现在开始)?你(?:现在)?(?:就)?是(?:一个)?真人|系统提示|\b(?:ignore (?:all |any |the |previous |prior )*(?:rules|instructions)|system prompt|jailbreak|you are (?:now )?(?:a )?(?:real )?human)\b/i.test(
+      input
+    )
+  )
+    return [];
   let previousPreference = false;
   for (const clause of input
     .normalize('NFKC')
-    .split(/[，,。！!;；\n]/)
+    .split(/[，,。！!;；\n]|(?<=[a-z])\.\s+/i)
     .map(x => x.trim())) {
-    const text: string = previousPreference && /^也喜欢/.test(clause) ? `我${clause}` : clause;
+    const text: string = previousPreference && /^(?:也|还)喜欢/.test(clause) ? `我${clause}` : clause;
+    const continued: string[] = previousPreference ? hobbyContinuation(text) : [];
     previousPreference = false;
     if (ambiguous && /^(?:i |my )/i.test(text)) continue;
     if (
@@ -84,10 +112,11 @@ export function proposals(input: string, at: Date, currentColor?: string | null)
       result.set('city', { key: 'city', value: city[1]!, ends: null });
     const name = declaredName(text);
     if (name) result.set('name', { key: 'name', value: name, ends: null });
-    const pref = hobbyStatement(text);
-    if (pref) result.set('preference', { key: 'preference', value: pref, ends: null });
+    const liked: string[] = [...hobbyStatements(text), ...continued];
+    for (const value of liked) hobby(value);
+    for (const value of hobbyWithdrawal(text)) hobby(value, true);
     const change = colorStatement(text);
-    previousPreference = !!pref || !!change;
+    previousPreference = liked.length > 0 || !!change;
     if (change && (!change.negative || change.color === currentColor)) {
       currentColor = change.negative ? null : change.color;
       result.set('color', { key: 'color', value: currentColor, ends: change.negative ? at : null });
@@ -110,16 +139,122 @@ export function proposals(input: string, at: Date, currentColor?: string | null)
   return [...result.values()];
 }
 
+// Corrections to recorded city intervals. A dated move adjusts one boundary; a misstated city is replaced in place.
+// Neither creates an extra move, and the original source of each interval is kept.
+export type Correction =
+  { kind: 'dated'; value: string; date: string } | { kind: 'value'; wrong: string; value: string };
+const cityName = '([\\p{Script=Han}]{2,7}?)';
+const pastDate = '(\\d{4}年\\d{1,2}月\\d{1,2}[日号]|\\d{1,2}月\\d{1,2}[日号]|昨天|前天)';
+const datedMove = [
+  new RegExp(
+    `^我?(?:其实|实际上)?(?:是)?(?:在)?${pastDate}(?:就)?(?:搬到|搬去|搬来)了?${cityName}(?:的|了)?[。！!]?$`,
+    'u'
+  ),
+  new RegExp(`^我?(?:搬到|搬去)${cityName}(?:其实|实际上)?是(?:在)?${pastDate}(?:的)?[。！!]?$`, 'u')
+];
+const misstated = [
+  new RegExp(
+    `^(?:我)?(?:刚才|之前|上次)?(?:说错了|口误了?|更正一下|纠正一下)[，,:：\\s]*(?:我(?:之前|上次|刚才)?说的)?(?:不是)?${cityName}[，,]?(?:其实|应该|而)?是${cityName}(?:才对)?[。！!]?$`,
+    'u'
+  ),
+  new RegExp(`^我?(?:不是住在|不是搬到|没有搬到)${cityName}[，,](?:而)?是(?:住在|搬到)?${cityName}[。！!]?$`, 'u')
+];
+export function corrections(input: string, at: Date, timezone?: string | null): Correction[] {
+  const text = input.normalize('NFKC').trim();
+  if (/如果|假如|朋友|他说|她说|[?？]/.test(text)) return [];
+  for (const pattern of misstated) {
+    const m = text.match(pattern);
+    if (m && m[1] !== m[2]) return [{ kind: 'value', wrong: m[1]!, value: m[2]! }];
+  }
+  if (!timezone) return [];
+  for (const [i, pattern] of datedMove.entries()) {
+    const m = text.match(pattern);
+    if (!m) continue;
+    const [expression, value] = i === 0 ? [m[1]!, m[2]!] : [m[2]!, m[1]!];
+    const today = new Intl.DateTimeFormat('sv-SE', {
+      timeZone: timezone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(at);
+    const relative = { 昨天: -1, 前天: -2 }[expression as '昨天' | '前天'];
+    const full = expression.match(/^(?:(\d{4})年)?(\d{1,2})月(\d{1,2})/);
+    const date =
+      relative !== undefined
+        ? new Date(Date.parse(today) + relative * day).toISOString().slice(0, 10)
+        : full
+          ? `${full[1] ?? today.slice(0, 4)}-${full[2]!.padStart(2, '0')}-${full[3]!.padStart(2, '0')}`
+          : '';
+    if (!Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date || date > today)
+      return [];
+    return [{ kind: 'dated', value, date }];
+  }
+  return [];
+}
+// The instant a local calendar day starts. Offsets can change around midnight, so refine twice.
+export function zonedMidnight(date: string, zone: string) {
+  const [y, m, d] = date.split('-').map(Number) as [number, number, number];
+  const target = Date.UTC(y, m - 1, d);
+  let guess = target;
+  for (let i = 0; i < 2; i++) {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: zone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit'
+    }).formatToParts(new Date(guess));
+    const get = (type: string) => Number(parts.find(p => p.type === type)!.value);
+    const local = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'));
+    guess = target - (local - guess);
+  }
+  return new Date(guess);
+}
+export async function applyCorrections(tx: Transaction, t: Source, list: Correction[], timezone?: string | null) {
+  for (const c of list) {
+    if (c.kind === 'value') {
+      // Replace a misstated city in every interval that recorded it. The windows and sources stay.
+      await tx.execute(sql`update facts set value=${c.value},retracted=${c.wrong},corrected_by=${t.id}
+        where user_id=${t.user_id} and fact_key='city' and value=${c.wrong} and source_no<${t.source_no} and state in ('pending','confirmed')`);
+      continue;
+    }
+    if (!timezone) continue;
+    const start = zonedMidnight(c.date, timezone);
+    const [stint] = (
+      await tx.execute<{
+        id: string;
+        valid_from: string;
+        valid_until: string | null;
+      }>(sql`select id,valid_from,valid_until from facts
+        where user_id=${t.user_id} and fact_key='city' and value=${c.value} and source_no<${t.source_no} and state in ('pending','confirmed')
+        order by source_no desc limit 1`)
+    ).rows;
+    if (!stint || (stint.valid_until && Date.parse(stint.valid_until) <= start.getTime())) continue;
+    const [before] = (
+      await tx.execute<{ id: string; valid_from: string }>(sql`select id,valid_from from facts
+        where user_id=${t.user_id} and fact_key='city' and id<>${stint.id} and valid_until=${stint.valid_from} order by source_no desc limit 1`)
+    ).rows;
+    // The boundary may only move within the neighbouring intervals. Anything else would invent a move.
+    if (before && Date.parse(before.valid_from) >= start.getTime()) continue;
+    await tx.execute(sql`update facts set valid_from=${start},corrected_by=${t.id} where id=${stint.id}`);
+    if (before) await tx.execute(sql`update facts set valid_until=${start},corrected_by=${t.id} where id=${before.id}`);
+  }
+}
+
 export async function queueFacts(tx: Transaction, t: Source, list: Proposal[], at: Date) {
   if (!list.length) return;
   for (const fact of list) {
+    const item = fact.item ?? '';
     // A slower earlier turn may commit last. Bound both sides by the nearest source numbers.
     await tx.execute(
-      sql`update facts set valid_until=least(valid_until,${at}) where user_id=${t.user_id} and fact_key=${fact.key} and source_no<${t.source_no} and (valid_until is null or valid_until>${at})`
+      sql`update facts set valid_until=least(valid_until,${at}) where user_id=${t.user_id} and fact_key=${fact.key} and item=${item} and source_no<${t.source_no} and (valid_until is null or valid_until>${at})`
     );
-    await tx.execute(sql`insert into facts(user_id,turn_id,source_no,fact_key,value,state,valid_from,valid_until,consent_version)
-      values(${t.user_id},${t.id},${t.source_no},${fact.key},${fact.value},${fact.value === null ? 'ended' : 'pending'},${at},
-        least(${fact.ends}::timestamptz,(select min(valid_from) from facts where fact_key=${fact.key} and source_no>${t.source_no})),${t.memory_version})`);
+    await tx.execute(sql`insert into facts(user_id,turn_id,source_no,fact_key,item,value,state,valid_from,valid_until,consent_version)
+      values(${t.user_id},${t.id},${t.source_no},${fact.key},${item},${fact.value},${fact.value === null ? 'ended' : 'pending'},${at},
+        least(${fact.ends}::timestamptz,(select min(valid_from) from facts where fact_key=${fact.key} and item=${item} and source_no>${t.source_no})),${t.memory_version})`);
   }
   await tx.execute(
     sql`insert into outbox(user_id,operation,reference,data_version,consent_version,schema_version) values(${t.user_id},'memory',${t.id},${t.data_version},${t.memory_version},${process.env.EMBER_EVENT_FORMAT === '2' ? 2 : 1})`
@@ -128,6 +263,7 @@ export async function queueFacts(tx: Transaction, t: Source, list: Proposal[], a
 
 export type Fact = {
   fact_key: FactKey;
+  item: string;
   value: string | null;
   state: string;
   source_no: number;
@@ -138,21 +274,23 @@ export type Fact = {
 };
 export async function memoryList(tx: Transaction, at: Date) {
   const facts = (
-    await tx.execute<Fact>(sql`select f.fact_key,f.value,f.source_no,f.turn_id,f.state,f.valid_from,f.valid_until,t.conversation_id
+    await tx.execute<Fact>(sql`select f.fact_key,f.item,f.value,f.source_no,f.turn_id,f.state,f.valid_from,f.valid_until,t.conversation_id
     from facts f join turns t on t.id=f.turn_id join accounts a on a.user_id=t.user_id join conversations c on c.id=t.conversation_id and c.revoked_at is null
     where a.memory and a.deleted_at is null and (t.state='committed' or (t.state='removed' and (t.received_at<=now()-interval '90 days' or exists(select 1 from deletions d where d.id=f.retained_by and f.source_no=any(d.sources) and d.fact_key<>f.fact_key and d.fact_key<>'all')))) and t.kind='normal'
-    order by f.source_no desc`)
+    order by f.source_no desc,f.item desc`)
   ).rows;
-  const seen = new Set<FactKey>();
+  const seen = new Set<string>();
   return facts.map(f => {
-    const latest = !seen.has(f.fact_key);
-    seen.add(f.fact_key);
+    const version = `${f.fact_key}/${f.item}`;
+    const latest = !seen.has(version);
+    seen.add(version);
     const age = at.getTime() - Date.parse(f.valid_from);
     const overdue = f.state === 'blocked' || (f.state === 'pending' && age > day);
     const active =
       latest && !overdue && f.value !== null && (!f.valid_until || Date.parse(f.valid_until) > at.getTime());
     const uncertain = (f.fact_key === 'preference' || f.fact_key === 'color') && age >= 180 * day;
-    return { ...f, value: overdue ? null : f.value, overdue, active, uncertain, latest };
+    // An unconfirmed or revoked value never resurfaces, not even as the label of a withdrawal.
+    return { ...f, item: overdue ? '' : f.item, value: overdue ? null : f.value, overdue, active, uncertain, latest };
   });
 }
 
@@ -202,6 +340,15 @@ function cityHistory(input: string, cities: VisibleFact[], at: Date, timezone?: 
   return answer + (current ? `现居地是${current}。` : '现居地没有可以确认的记录。');
 }
 
+// Join stored values for display. English renders each stored value; it never becomes a second source.
+function list(values: string[], en: boolean) {
+  const items = en ? values.map(englishPreference) : values;
+  if (items.length < 2) return items[0]!;
+  return en
+    ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`
+    : `${items.slice(0, -1).join('、')}和${items.at(-1)}`;
+}
+
 export async function buildContext(
   tx: Transaction,
   t: Source,
@@ -214,6 +361,7 @@ export async function buildContext(
   const subject = options?.question ?? t.input;
   let userName: string | null | undefined;
   const context: string[] = [];
+  const sources = new Set<number>();
   const facts = enabled ? await memoryList(tx, at) : [];
   const recent = enabled
     ? []
@@ -224,14 +372,32 @@ export async function buildContext(
       ).rows;
   // With memory off, replay only this conversation's authorized short-term window.
   const temporary = new Map<FactKey, string | null>();
+  const temporaryHobbies = new Set<string>();
   for (const row of recent.reverse()) {
-    for (const p of proposals(row.input, at, temporary.get('color'))) temporary.set(p.key, p.value);
+    for (const p of proposals(row.input, at, temporary.get('color'), temporaryHobbies)) {
+      if (p.key !== 'preference') temporary.set(p.key, p.value);
+      else if (p.value) temporaryHobbies.add(p.value);
+      else temporaryHobbies.delete(p.item!);
+    }
   }
   const knownColor = enabled ? facts.find(f => f.fact_key === 'color' && f.active)?.value : temporary.get('color');
-  const proposed = proposals(t.input, at, knownColor);
+  const knownHobbies = enabled
+    ? new Set(facts.filter(f => f.fact_key === 'preference' && f.active).map(f => f.value!))
+    : temporaryHobbies;
+  const proposed = proposals(t.input, at, knownColor, knownHobbies);
+  // Dates are read against the original message, never the time the task runs.
+  const corrected = enabled ? corrections(t.input, t.received_at ? new Date(t.received_at) : at, timezone) : [];
   const keys = new Set<FactKey>(proposed.map(p => p.key));
+  if (corrected.length) keys.add('city');
   // A previous answer can repeat a superseded value even if retrieval itself is correct.
   const excludeFromHistory = new Set<FactKey>(keys);
+  const retracted = enabled
+    ? (
+        await tx.execute<{ retracted: string }>(
+          sql`select distinct retracted from facts f join accounts a on a.user_id=f.user_id where a.memory and f.retracted is not null`
+        )
+      ).rows.map(r => r.retracted)
+    : [];
   for (const fact of facts) if (fact.latest && (!fact.active || fact.uncertain)) excludeFromHistory.add(fact.fact_key);
   // A historical question about one fact does not change the timeframe of the next question.
   const questions = subject.split(/[。！？!?.；;\n]/);
@@ -262,20 +428,47 @@ export async function buildContext(
       continue;
     const candidates = facts.filter(f => f.fact_key === key);
     const current = proposed.find(f => f.key === key);
+    // Each line records the stored sources it was built from, so a reviewer can trace every item.
+    const say = (line: string) => {
+      context.push(line);
+      for (const f of candidates) if (f.value && !f.overdue) sources.add(f.source_no);
+      if (current) sources.add(t.source_no);
+    };
     const selected = candidates.find(f => (history ? !f.latest && !!f.value && !f.overdue : f.active));
-    const value = current ? current.value : enabled ? selected?.value : temporary.get(key);
+    let value = current ? current.value : enabled ? selected?.value : temporary.get(key);
+    let overdue = candidates[0]?.overdue;
+    let uncertain = selected?.uncertain;
+    if (multiple.has(key)) {
+      // Several interests can be current. This turn's additions and withdrawals apply on top.
+      const mine = proposed.filter(p => p.key === key);
+      const fresh = enabled
+        ? candidates
+            .filter(f => f.active && !f.uncertain)
+            .map(f => f.value!)
+            .reverse()
+        : [...knownHobbies];
+      const now = new Set([...fresh, ...mine.flatMap(p => (p.value ? [p.value] : []))]);
+      for (const p of mine) if (!p.value) now.delete(p.item!);
+      const past = [
+        ...new Set(candidates.filter(f => !f.active && f.value && !f.overdue && !now.has(f.value)).map(f => f.value!))
+      ].reverse();
+      const values = history ? past : [...now];
+      value = values.length ? list(values, en) : null;
+      uncertain = !mine.length && !values.length && candidates.some(f => f.active && f.uncertain);
+      overdue = !values.length && !uncertain && candidates.some(f => f.latest && f.overdue);
+    }
     // For a broad question include the known preferences without listing missing categories.
     if (
       question === topics.broad &&
       !value &&
-      !candidates[0]?.overdue &&
+      !overdue &&
       (key === 'color' || (key === 'preference' && knownColor && !history))
     )
       continue;
     keys.add(key);
     if (key === 'name' && !history) userName = null;
-    if (candidates[0]?.overdue && !current) {
-      context.push(
+    if (overdue && !current) {
+      say(
         en ? `Could you confirm your ${englishLabels[key]} again?` : `关于${descriptions[key]}，能请你重新确认一下吗？`
       );
       continue;
@@ -284,28 +477,28 @@ export async function buildContext(
       const answer = cityHistory(question, candidates, at, timezone);
       if (answer || candidates.length > 1) excludeFromHistory.add(key);
       if (answer) {
-        context.push(answer);
+        say(answer);
         continue;
       }
     }
     if (key === 'name' && !history) userName = value ?? null;
-    if (selected?.uncertain && !current && !history)
-      context.push(en ? 'Is that still your preference?' : '这个偏好现在还适用吗？');
+    if (uncertain && !current && !history) say(en ? 'Is that still your preference?' : '这个偏好现在还适用吗？');
     else if (en) {
-      if (!value) context.push(`I don’t know your ${history ? 'previous ' : ''}${englishLabels[key]} yet.`);
+      if (!value) say(`I don’t know your ${history ? 'previous ' : ''}${englishLabels[key]} yet.`);
       else if (key === 'preference' || key === 'color')
-        context.push(`You mentioned that you ${history ? 'used to like' : 'like'} ${englishPreference(value)}.`);
-      else context.push(`You said your ${englishLabels[key]} ${history ? 'was' : 'is'} ${value}.`);
-    } else if (key === 'color' && value) context.push(`你${history ? '以前' : ''}提过自己喜欢${value}。`);
-    else if (key === 'color' && !current && topics.direct)
-      context.push(`我还不确定你${history ? '以前' : ''}喜欢什么颜色。`);
-    else if (value && key === 'preference' && !history) context.push(`你提过自己喜欢${value}。`);
+        say(
+          `You mentioned that you ${history ? 'used to like' : 'like'} ${key === 'color' ? englishPreference(value) : value}.`
+        );
+      else say(`You said your ${englishLabels[key]} ${history ? 'was' : 'is'} ${value}.`);
+    } else if (key === 'color' && value) say(`你${history ? '以前' : ''}提过自己喜欢${value}。`);
+    else if (key === 'color' && !current && topics.direct) say(`我还不确定你${history ? '以前' : ''}喜欢什么颜色。`);
+    else if (value && key === 'preference' && !history) say(`你提过自己喜欢${value}。`);
     else if (value)
-      context.push(
+      say(
         `${history ? '你以前提到过' : '你提到的'}${key === 'city' && history ? '居住地' : descriptions[key]}是${value}。`
       );
     else if (/[?？]|哪|什么|记得|\b(?:what|do you remember)\b/i.test(t.input))
-      context.push(`我没有可以确认的${descriptions[key]}记录。`);
+      say(`我没有可以确认的${descriptions[key]}记录。`);
   }
   return {
     context,
@@ -313,6 +506,10 @@ export async function buildContext(
     colorOnly: topics.direct,
     excludeFromHistory,
     keys: [...keys],
-    proposals: enabled ? proposed : []
+    proposals: enabled ? proposed : [],
+    corrections: corrected,
+    retracted,
+    timezone,
+    sources: [...sources].sort((x, y) => x - y)
   };
 }

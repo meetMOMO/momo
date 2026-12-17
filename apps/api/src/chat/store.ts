@@ -1,5 +1,5 @@
 import { asUser, sql, type Database, type Transaction } from '@aiao/ember-database';
-import { baseline, version, type Kind, type Vad } from './policy.js';
+import { baseline, describe, version, type Kind, type Screening, type Vad } from './policy.js';
 
 export type Session = { user: string; id: string };
 export type Account = {
@@ -17,6 +17,8 @@ export type Account = {
   greeting_start: string | null;
   speech: boolean;
   speech_version: number;
+  reflection: boolean;
+  events: boolean;
 };
 export type Turn = {
   id: string;
@@ -92,7 +94,7 @@ export async function register(
   conversationId: string,
   clientId: string,
   input: string,
-  kind: Kind,
+  screening: Screening | Kind | undefined,
   at = new Date(),
   externalTarget: string | null = null
 ) {
@@ -107,14 +109,20 @@ export async function register(
     if (existing.input !== input || existing.external_target !== externalTarget) throw new Denied(409);
     return { id: existing.id, state: existing.state };
   }
+  // Only a retry of an existing message can omit the check. Never register an unchecked input.
+  if (screening === undefined) throw new Denied(409);
+  const checked = typeof screening === 'string' ? describe({ label: 'none' }, false) : screening;
+  const kind = typeof screening === 'string' ? screening : screening.kind;
+  const result = checked.fault ? `fault:${checked.fault}` : (checked.label ?? 'none');
   const id = crypto.randomUUID();
   const source = account.source_no + 1;
   await tx.execute(
     sql`update accounts set source_no=${source},last_input=${at},paused_at=case when ${kind}='crisis' then clock_timestamp() else paused_at end where user_id=${account.user_id}`
   );
   await tx.execute(sql`update greetings set hidden_at=${at},body=null where sent_at is null and hidden_at is null`);
-  await tx.execute(sql`insert into turns(id,user_id,conversation_id,client_message_id,source_no,input,kind,data_version,memory_version,external_target)
-    values (${id},${account.user_id},${conversationId},${clientId},${source},${input},${kind},${account.data_version},${account.memory_version},${externalTarget})`);
+  await tx.execute(sql`insert into turns(id,user_id,conversation_id,client_message_id,source_no,input,kind,data_version,memory_version,external_target,screen,screen_keyword,screen_version)
+    values (${id},${account.user_id},${conversationId},${clientId},${source},${input},${kind},${account.data_version},${account.memory_version},${externalTarget},
+      ${typeof screening === 'string' ? null : result},${typeof screening === 'string' ? null : checked.keyword},${typeof screening === 'string' ? null : checked.version})`);
   if (kind === 'crisis')
     await tx.execute(
       sql`insert into safety_cases(turn_id,user_id,protocol,region,status) values (${id},${account.user_id},${version.protocol},${account.region},'pending')`

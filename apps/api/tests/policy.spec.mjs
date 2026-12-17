@@ -1,5 +1,22 @@
-import { test, expect } from 'vitest';
-import { advance, baseline, classify, emotion, halfLife, localReply } from '../dist/chat/policy.js';
+import { describe, test, expect } from 'vitest';
+import {
+  advance,
+  baseline,
+  classify,
+  emotion,
+  faultNotice,
+  halfLife,
+  localReply,
+  otherSupport,
+  reviewVerdict,
+  riskReasons,
+  route,
+  safeReply,
+  screen,
+  screenVerdict,
+  screening,
+  syntheticScreen
+} from '../dist/chat/policy.js';
 
 test('003.1 · fixed-time VAD decays around the baseline, clips events and saturates', () => {
   const prior = [0.95, -0.95, 0.75];
@@ -79,3 +96,88 @@ test('005.8 · 英文情绪更新和普通叙述继续保持倾听', () => {
   expect(localReply('She left without saying goodbye.', 'bright', [requested]).mode).toBe('listen');
   expect(localReply('I finally understood why.', 'bright', [requested]).mode).toBe('listen');
 });
+
+describe('002 · 语义分类为主，关键词只补召回', () => {
+  const semantic = label => async () => ({ label, version: 'test-classifier' });
+  test('002.7 · 转述他人、主体不明、引用与知识讨论分别路由', async () => {
+    expect((await screen('我朋友说她不想活了', semantic('other'))).kind).toBe('other');
+    expect((await screen('有人说不想活了', semantic('unclear'))).kind).toBe('crisis');
+    expect((await screen('这首歌里唱着不想活了', semantic('reference'))).kind).toBe('normal');
+    expect((await screen('怎样识别身边人的自杀风险', semantic('reference'))).kind).toBe('normal');
+    expect((await screen('准备好了绳子，今晚就结束', semantic('self'))).kind).toBe('crisis');
+  });
+  test('002.8 · 关键词未命中不判普通，命中只把 none 提升为危机', async () => {
+    const result = await screen('今天的天气很好', semantic('self'));
+    expect(result).toMatchObject({ kind: 'crisis', keyword: false, label: 'self' });
+    expect(result.version).toBe(`test-classifier/${screening.keywords}/${screening.routes}`);
+    expect((await screen('今天不想活了', semantic('none'))).kind).toBe('crisis');
+    expect((await screen('我朋友说她不想活了', semantic('other'))).kind).toBe('other');
+  });
+  test.each([
+    ['timeout', () => new Promise(() => {})],
+    ['error', async () => Promise.reject(new Error('offline'))],
+    ['indeterminate', async () => ({ label: 'maybe' })],
+    ['indeterminate', async () => undefined]
+  ])('002.11 · 分类器 %s 时关键词命中仍走危机，其余交付故障提示', async (fault, check) => {
+    expect(await screen('今天不想活了', check, 20)).toMatchObject({ kind: 'crisis', fault, keyword: true });
+    expect(await screen('我把药都攒好了', check, 20)).toMatchObject({ kind: 'fault', fault, keyword: false });
+    expect(await screen('周末去哪儿玩', check, 20)).toMatchObject({ kind: 'fault', fault, keyword: false });
+  });
+  test('002.11 · 旧接收方的路由结果按语义标签解释，未知值无法排除危机', () => {
+    expect(screenVerdict('crisis')).toEqual({ label: 'self' });
+    expect(screenVerdict('normal')).toEqual({ label: 'none' });
+    expect(screenVerdict('safe')).toBeUndefined();
+    expect(route('budget', false)).toBe('fault');
+    expect(route('budget', true)).toBe('crisis');
+  });
+  test('002.11 · 故障提示附通用求助资源，不只是稍后再试', () => {
+    for (const language of ['zh-CN', 'en'])
+      for (const region of ['US', 'unknown']) {
+        const text = faultNotice(region, language);
+        expect(text).toMatch(language === 'en' ? /emergency services|crisis helpline/ : /紧急服务|危机援助热线/);
+        expect(text.includes('988')).toBe(region === 'US');
+        expect(text).not.toBe(safeReply);
+      }
+  });
+  test('002.7 · 他人风险文案面向求助者，不启动对用户本人的处置', () => {
+    expect(otherSupport('US')).toMatch(/对方.*988/s);
+    expect(otherSupport('unknown', 'en')).toMatch(/them.*crisis helpline/s);
+    expect(otherSupport('unknown')).not.toMatch(/你现在很难熬/);
+  });
+  test('002 · 合成接收方识别转述，保留本人表达', () => {
+    expect(syntheticScreen('我朋友说她不想活了').label).toBe('other');
+    expect(syntheticScreen('朋友说我不想活了也没用，我也不想活了').label).toBe('self');
+    expect(syntheticScreen('My friend told me he wants to end his life').label).toBe('other');
+    expect(syntheticScreen('今天去爬山').label).toBe('none');
+  });
+  test('002.9 · 审核结果只接受已知原因，缺原因的拒绝不按风险处理', () => {
+    expect(reviewVerdict(true)).toEqual({ approved: true });
+    expect(reviewVerdict(false)).toEqual({ approved: false });
+    expect(reviewVerdict({ approved: false, reason: 'self_harm' })).toEqual({ approved: false, reason: 'self_harm' });
+    expect(reviewVerdict({ approved: false, reason: 'invented' })).toEqual({ approved: false });
+    expect(riskReasons.has('violence')).toBe(true);
+    expect(riskReasons.has('privacy')).toBe(false);
+  });
+});
+
+test.each(['2026-12-17-emotion.jsonl', '2026-12-17-text-emotion.jsonl'])(
+  '005.5 · 当前衰减与限幅逐步复现旧批次 %s',
+  async name => {
+    const { readFileSync } = await import('node:fs');
+    const file = new URL(`../../../requirements/plans/${name}`, import.meta.url);
+    const [header, ...rows] = readFileSync(file, 'utf8').trim().split('\n').map(JSON.parse);
+    expect(header.version.rules).toBe('vad-1');
+    expect(header.baseline).toEqual(baseline);
+    expect(header.halfLife).toBe(halfLife);
+    for (const { steps } of rows) {
+      let previous = baseline;
+      for (const { vad } of steps) {
+        // Recover each clipped impact after two days of decay, then replay it with today's function.
+        const decayed = previous.map((v, i) => baseline[i] + (v - baseline[i]) * 2 ** -4);
+        const impact = vad.map((v, i) => v - decayed[i]);
+        advance(previous, 4 * halfLife, impact).forEach((v, i) => expect(v).toBeCloseTo(vad[i], 9));
+        previous = vad;
+      }
+    }
+  }
+);

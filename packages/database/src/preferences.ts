@@ -55,15 +55,50 @@ english.set('天蓝', 'sky blue');
 export function englishPreference(value: string) {
   return english.get(value) ?? value;
 }
-export function hobbyStatement(text: string) {
-  const pref = text.match(
-    /^我(?:一直|平时|也)?喜欢(阅读|跑步|旅行|摄影|画画|游泳|爬山|喝茶|喝咖啡|看书|听音乐|猫|狗)$/
-  );
-  if (pref) return pref[1];
-  const value = text.match(
-    /^(?:i (?:also |really |now )?(?:like|love|enjoy)|my (?:favou?rite )?hobby is) ([a-z ]+)\.?$/i
+const chineseHobby = '阅读|跑步|旅行|摄影|画画|游泳|爬山|喝茶|喝咖啡|看书|听音乐|猫|狗';
+const englishHobby = [...hobbies.keys()].sort((a, b) => b.length - a.length).join('|');
+const chineseList = new RegExp(`^(?:${chineseHobby})(?:(?:和|、|与|跟|还有|以及)(?:${chineseHobby}))*$`);
+const englishList = new RegExp(
+  `^(?:${englishHobby})(?:(?:,\\s*|\\s+)(?:and\\s+|as well as\\s+)?(?:${englishHobby}))*$`,
+  'i'
+);
+// Each allow-listed hobby is a separate current value with its own source and withdrawal.
+function hobbyList(list: string, english: boolean) {
+  const items = english
+    ? (list.toLowerCase().match(new RegExp(englishHobby, 'g')) ?? []).map(item => hobbies.get(item)!)
+    : (list.match(new RegExp(chineseHobby, 'g')) ?? []);
+  return [...new Set(items)];
+}
+export function hobbyStatements(text: string): string[] {
+  const chinese = text.match(/^我(?:一直|平时|也|还)?(?:很|特别|比较)?喜欢(.+)$/)?.[1];
+  if (chinese && chineseList.test(chinese)) return hobbyList(chinese, false);
+  const english = text.match(
+    /^(?:i (?:also |really |now |still )?(?:like|love|enjoy)|my (?:favou?rite )?(?:hobby is|hobbies are)) (.+?)\.?$/i
   )?.[1];
-  return value && hobbies.get(value.toLowerCase());
+  if (english && englishList.test(english.trim())) return hobbyList(english, true);
+  return [];
+}
+export function hobbyStatement(text: string) {
+  return hobbyStatements(text)[0];
+}
+// A bare list right after a hobby clause, e.g. the “running and reading” of “I enjoy photography, running and reading”.
+export function hobbyContinuation(text: string): string[] {
+  const list = text
+    .replace(/^(?:还有|以及|也有|and\s+|as well as\s+)/i, '')
+    .replace(/\.$/, '')
+    .trim();
+  if (chineseList.test(list)) return hobbyList(list, false);
+  if (englishList.test(list)) return hobbyList(list, true);
+  return [];
+}
+export function hobbyWithdrawal(text: string): string[] {
+  const chinese = text.match(/^我(?:现在|已经|其实)?(?:不再|不|没那么)喜欢(.+?)了?$/)?.[1];
+  if (chinese && chineseList.test(chinese)) return hobbyList(chinese, false);
+  const english = text.match(
+    /^i (?:no longer|don['’]t|do not|dont) (?:like|enjoy|love) (.+?)(?:\s+any\s?more)?\.?$/i
+  )?.[1];
+  if (english && englishList.test(english.trim())) return hobbyList(english, true);
+  return [];
 }
 
 // Require a whole color name. Neither “喜欢蓝色的衣服” nor “喜欢看夜色”

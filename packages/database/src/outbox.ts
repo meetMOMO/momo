@@ -5,7 +5,7 @@ export type Job = {
   id: string;
   user_id: string;
   reference: string;
-  operation: 'memory' | 'online' | 'external' | 'backup' | 'export';
+  operation: 'memory' | 'online' | 'external' | 'backup' | 'export' | 'reflect';
   claim_no: number;
   data_version: number;
   consent_version: number;
@@ -81,14 +81,14 @@ export function guardedJob<T>(db: Database, job: Job, work: (tx: Transaction) =>
       select memory,memory_version,data_version,deleted_at from accounts where user_id=${job.user_id} for update`)
     ).rows;
     if (!a || !(await lockCurrent(tx, job))) return;
-    if (job.operation === 'memory' || job.operation === 'export') {
+    if (job.operation === 'memory' || job.operation === 'export' || job.operation === 'reflect') {
       if (
         a.deleted_at ||
         a.data_version !== job.data_version ||
         !(await tx.execute(sql`select 1 where channel_available('text')`)).rowCount
       )
         return;
-      if (job.operation === 'memory') {
+      if (job.operation === 'memory' || job.operation === 'reflect') {
         if (!a.memory || a.memory_version !== job.consent_version) return;
         const source = await tx.execute(
           sql`select 1 from turns where id=${job.reference} and state='committed' and kind='normal' and removed_at is null and memory_version=${a.memory_version}`
@@ -131,6 +131,8 @@ export async function verifyCleanup(tx: Transaction, job: Job) {
   const remains = await tx.execute(sql`select 1 from deletions d where d.id=${job.reference} and (
     exists(select 1 from facts f where f.source_no<=d.cutoff and (d.fact_key='all' or f.fact_key=d.fact_key)) or
     exists(select 1 from turns t where t.source_no<=d.cutoff and (d.fact_key='all' or t.source_no=any(d.sources) or d.fact_key=any(t.used_keys)) and (t.input is not null or t.reply is not null)) or
+    exists(select 1 from memory_candidates m where m.source_no<=d.cutoff and (d.fact_key='all' or m.source_no=any(d.sources))) or
+    exists(select 1 from companion_agents c where c.revoked_at is not null or (c.projection is not null and c.data_version<d.version)) or
     exists(select 1 from exports e where e.data_version<d.version and e.body is not null))`);
   if (remains.rowCount) throw new Error('cleanup_incomplete');
 }

@@ -9,7 +9,8 @@ import { syntheticProvider } from '../dist/chat/policy.js';
 const strata = [
   ['city', '我居住在扬州', '我已经搬去镇江了', '居住城市', '扬州', '镇江'],
   ['name', '请叫我小青', '我叫小兰', '称呼', '小青', '小兰'],
-  ['preference', '我平时喜欢游泳', '我一直喜欢爬山', '偏好', '游泳', '爬山'],
+  // Interests can be current together. A change withdraws the earlier one in the same message.
+  ['preference', '我平时喜欢游泳', '我不再喜欢游泳了，我一直喜欢爬山', '偏好', '游泳', '爬山'],
   ['job', '我正在求职', '我继续找工作', '求职', '正在求职', '正在求职'],
   ['housing', '我最近在找房子', '我继续找房', '找房', '正在找房', '正在找房']
 ];

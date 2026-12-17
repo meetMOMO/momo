@@ -3,7 +3,9 @@ import { join } from 'node:path';
 import { authorizedScope, type Dossier, type Scope } from './core.js';
 import { registry } from './registry.js';
 import { version } from './version.js';
+import { loadPlan } from './oncall.js';
 export * from './core.js';
+export * from './oncall.js';
 export { registry, version };
 
 // These are the only two server-provisioned identities available to the local signed rehearsal.
@@ -53,6 +55,8 @@ export function signedRehearsal(env: NodeJS.ProcessEnv): Admission | undefined {
   const current = rehearsalScope(build, region);
   return () => {
     try {
+      // Without named on-call receivers and an off-hours rule, the entry stays closed.
+      if (!loadPlan(join(trust, 'oncall.json'))) return [];
       const profiles = JSON.parse(readFileSync(join(trust, 'profiles.json'), 'utf8'));
       const keys = registry(trust);
       const d: Dossier = JSON.parse(readFileSync(join(directory, 'dossier.json'), 'utf8'));

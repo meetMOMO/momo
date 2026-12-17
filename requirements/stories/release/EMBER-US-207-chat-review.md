@@ -1,7 +1,7 @@
 ---
 id: EMBER-US-207
 title: 真实模型试聊与独立双人盲评
-status: In Progress
+status: In Review
 priority: Critical
 epic: EMBER-EPIC-003
 created: 2026-12-17

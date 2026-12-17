@@ -15,9 +15,16 @@ export async function consent(tx: Transaction, a: Account, allowed: boolean) {
     sql`update accounts set memory=${allowed},memory_version=memory_version+1 where user_id=${a.user_id}`
   );
   await tx.execute(
-    sql`update outbox set state='cancelled',lease_until=null where user_id=${a.user_id} and operation='memory' and state in ('queued','processing','failed')`
+    sql`update outbox set state='cancelled',lease_until=null where user_id=${a.user_id} and operation in ('memory','reflect') and state in ('queued','processing','failed')`
   );
-  await tx.execute(sql`update facts set value=null,state='blocked' where user_id=${a.user_id} and state='pending'`);
+  // An undecided proposal from the old consent version can never be confirmed later.
+  await tx.execute(
+    sql`update memory_candidates set state='blocked',proposal=null where user_id=${a.user_id} and state='proposed'`
+  );
+  // A revoked, unconfirmed interest keeps no readable label. The row id keeps each one distinct.
+  await tx.execute(
+    sql`update facts set value=null,state='blocked',item=case when item='' then '' else id::text end where user_id=${a.user_id} and state='pending'`
+  );
   await tx.execute(
     sql`update turns set state='cancelled',lease_until=null where user_id=${a.user_id} and state in ('queued','processing','paused') and kind='normal'`
   );
@@ -29,15 +36,32 @@ export async function consent(tx: Transaction, a: Account, allowed: boolean) {
 const numbers = (ids: number[]) => sql`${`{${ids.join(',')}}`}::integer[]`;
 export async function preview(tx: Transaction, a: Account, key: Scope, selected: number[] = []) {
   const fragments = (
-    await tx.execute<{ source_no: number; required: boolean; input: string; reply: string | null; state: string }>(sql`
-   select t.source_no,t.input,t.reply,t.state,
+    await tx.execute<{
+      source_no: number;
+      required: boolean;
+      input: string;
+      reply: string | null;
+      state: string;
+      used_keys: string[];
+    }>(sql`
+   select t.source_no,t.input,t.reply,t.state,t.used_keys,
       (${key}='all' or ${key}=any(t.used_keys) or t.state in ('queued','processing','paused') or
-       exists(select 1 from facts f where f.fact_key=${key} and (f.turn_id=t.id or (length(f.value)>0 and
+       exists(select 1 from facts f where f.fact_key=${key} and (f.turn_id=t.id or f.corrected_by=t.id or f.source_no=any(t.context_sources) or (length(f.value)>0 and
          (strpos(t.input,f.value)>0 or strpos(t.reply,f.value)>0))))) as required
    from turns t where t.state<>'removed' and t.source_no<=${a.source_no} order by t.source_no`)
   ).rows;
-  const extras = fragments.filter(f => !f.required && selected.includes(f.source_no)).map(f => f.source_no);
-  const turns = fragments.filter(f => f.required || extras.includes(f.source_no)).map(f => f.source_no);
+  let extras = fragments.filter(f => !f.required && selected.includes(f.source_no)).map(f => f.source_no);
+  let sources = fragments.filter(f => f.required || extras.includes(f.source_no)).map(f => f.source_no);
+  // A reply that used a confirmed event is derived from that event's source and goes with it.
+  const derived = (
+    await tx.execute<{ id: string }>(
+      sql`select id from memory_candidates where ${key}='all' or source_no=any(${numbers(sources)})`
+    )
+  ).rows.map(r => `event:${r.id}`);
+  for (const f of fragments) if (!f.required && f.used_keys.some(k => derived.includes(k))) f.required = true;
+  extras = extras.filter(n => !fragments.find(f => f.source_no === n)!.required);
+  sources = fragments.filter(f => f.required || extras.includes(f.source_no)).map(f => f.source_no);
+  const turns = sources;
   const facts = await tx.execute(
     sql`select id from facts where (${key}='all' or fact_key=${key} or source_no=any(${numbers(extras)})) order by id`
   );
@@ -53,7 +77,8 @@ export async function preview(tx: Transaction, a: Account, key: Scope, selected:
         fragments,
         extras,
         facts.rows,
-        files.rows
+        files.rows,
+        derived
       ])
     )
     .digest('hex');
@@ -83,10 +108,18 @@ export async function erase(tx: Transaction, a: Account, key: Scope, revision: s
   await tx.execute(
     sql`delete from facts where source_no<=${a.source_no} and (${full} or fact_key=${key} or source_no=any(${numbers(plan.extras)}))`
   );
+  // A correction is derived from its message. Removing the message removes the corrected fact.
+  await tx.execute(
+    sql`delete from facts where corrected_by in (select id from turns where source_no=any(${numbers(plan.turns)}))`
+  );
+  // Proposals and confirmed events or habits derived from a removed source go with it.
+  await tx.execute(
+    sql`delete from memory_candidates where source_no<=${a.source_no} and (${full} or source_no=any(${numbers(plan.turns)}))`
+  );
   // Preserve an independently authorized clause with its precise source, never the mixed original.
   await tx.execute(sql`update facts set retained_by=${id} where source_no=any(${numbers(plan.turns)})`);
   await tx.execute(
-    sql`update turns set input=null,reply=null,state='removed',lease_until=null,removed_at=clock_timestamp(),used_keys='{}' where source_no=any(${numbers(plan.turns)})`
+    sql`update turns set input=null,reply=null,state='removed',lease_until=null,removed_at=clock_timestamp(),used_keys='{}',context_sources='{}' where source_no=any(${numbers(plan.turns)})`
   );
   await tx.execute(
     sql`update audio_requests set revoked_at=clock_timestamp() where revoked_at is null and turn_id in (select id from turns where state='removed')`
@@ -99,18 +132,23 @@ export async function erase(tx: Transaction, a: Account, key: Scope, revision: s
   );
   await tx.execute(sql`update exports set revoked_at=clock_timestamp(),body=null where user_id=${a.user_id}`);
   await tx.execute(
-    sql`update outbox set state='cancelled',lease_until=null where user_id=${a.user_id} and operation in ('memory','export') and state<>'done'`
+    sql`update outbox set state='cancelled',lease_until=null where user_id=${a.user_id} and operation in ('memory','export','reflect') and state<>'done'`
   );
   for (const op of ['online', 'external', 'backup'])
     await tx.execute(sql`insert into outbox(user_id,operation,reference,data_version,consent_version)
     values(${a.user_id},${op},${id},${a.data_version + 1},${a.memory_version})`);
+  // Every companion replica is rebuilt after a deletion. A full deletion revokes it for purging.
+  if (full)
+    await tx.execute(
+      sql`update companion_agents set revoked_at=clock_timestamp() where user_id=${a.user_id} and revoked_at is null`
+    );
   if (full) {
     await tx.execute(sql`delete from login_sessions where user_id=${a.user_id}`);
     await tx.execute(sql`delete from local_credentials where user_id=${a.user_id}`);
     await tx.execute(sql`delete from relations where user_id=${a.user_id}`);
     await tx.execute(sql`delete from emotion_changes where user_id=${a.user_id}`);
     await tx.execute(
-      sql`update accounts set deleted_at=clock_timestamp(),memory=false,memory_version=memory_version+1,speech=false,speech_version=speech_version+1,greeting=false,greeting_version=greeting_version+1,greeting_start=null,region='unknown',timezone=null,last_input=null,paused_at=null where user_id=${a.user_id}`
+      sql`update accounts set deleted_at=clock_timestamp(),memory=false,reflection=false,events=false,memory_version=memory_version+1,speech=false,speech_version=speech_version+1,greeting=false,greeting_version=greeting_version+1,greeting_start=null,region='unknown',timezone=null,last_input=null,paused_at=null where user_id=${a.user_id}`
     );
   }
   return { id, proof };
@@ -140,10 +178,16 @@ export async function exportFile(tx: Transaction, a: Account, now: Date) {
 }
 export async function buildExport(tx: Transaction, id: string, at: Date) {
   const turns =
-    await tx.execute(sql`select t.input,t.reply,t.reply_id,t.committed_at from turns t join conversations c on t.conversation_id=c.id
+    await tx.execute(sql`select t.input,t.reply,t.reply_id,t.committed_at,t.context_sources from turns t join conversations c on t.conversation_id=c.id
     where t.state='committed' and t.removed_at is null and c.revoked_at is null order by t.source_no`);
   const facts = await memoryList(tx, at);
+  // The user's own decisions and pending proposals. A rejected or revoked proposal keeps no content.
+  const candidates = (
+    await tx.execute(sql`select m.kind,m.state,m.proposal,m.source_no,m.created_at,m.decided_at from memory_candidates m
+      join accounts a on a.user_id=m.user_id where a.memory and m.state not in ('rejected','blocked') and m.data_version=a.data_version
+      order by m.source_no`)
+  ).rows;
   await tx.execute(
-    sql`update exports set body=${JSON.stringify({ turns: turns.rows, facts })}::jsonb where id=${id} and revoked_at is null and expires_at>${at}`
+    sql`update exports set body=${JSON.stringify({ turns: turns.rows, facts, candidates })}::jsonb where id=${id} and revoked_at is null and expires_at>${at}`
   );
 }

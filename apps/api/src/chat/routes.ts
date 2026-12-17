@@ -14,15 +14,16 @@ import {
   exportFile,
   factKeys,
   memoryList,
+  candidateList,
+  decide,
   isLocalUser
 } from '@aiao/ember-database';
 import { ticket, speechConsent, streamAudio } from './speech.js';
 import { inbox, greetingConsent } from './greetings.js';
 import { localLogin } from './local-account.js';
 import { agentInput, readAgent, saveAgent } from './agent.js';
-import { screen } from './policy.js';
 import { authorized, conversation, Denied, openSession, read, register, type Session } from './store.js';
-import { requireAdmission, type Engine } from './engine.js';
+import { requireAdmission, screenInput, type Engine } from './engine.js';
 
 const claims = { iss: 'ember-local', aud: 'ember-api' };
 
@@ -210,13 +211,67 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
       await authorized(db, c.get('session'), async (tx, a) => ({
         enabled: a.memory,
         version: a.data_version,
-        facts: await memoryList(tx, engine.clock())
+        reflection: a.reflection,
+        events: a.events,
+        timezone: a.timezone,
+        facts: await memoryList(tx, engine.clock()),
+        candidates: await candidateList(tx, a, engine.clock())
       }))
     )
   );
+  // Both switches need long-term memory. Turning one off stops new proposals and drops undecided ones.
+  app.put('/memory/features', async c => {
+    const body = z
+      .strictObject({ reflection: z.boolean().optional(), events: z.boolean().optional() })
+      .parse(await c.req.json());
+    await authorized(db, c.get('session'), async (tx, a) => {
+      if (!a.memory && (body.reflection || body.events)) throw new Denied(409);
+      for (const [feature, kind] of [
+        ['reflection', 'habit'],
+        ['events', 'event']
+      ] as const) {
+        if (body[feature] === undefined || body[feature] === a[feature]) continue;
+        await tx.execute(sql`update accounts set ${sql.raw(feature)}=${body[feature]} where user_id=${a.user_id}`);
+        if (!body[feature])
+          await tx.execute(
+            sql`update memory_candidates set state='blocked',proposal=null where kind=${kind} and state='proposed'`
+          );
+      }
+      const [after] = (
+        await tx.execute<{ reflection: boolean; events: boolean }>(
+          sql`select reflection,events from accounts where user_id=${a.user_id}`
+        )
+      ).rows;
+      if (!after!.reflection && !after!.events)
+        await tx.execute(
+          sql`update outbox set state='cancelled',lease_until=null where operation='reflect' and state in ('queued','processing','failed')`
+        );
+    });
+    return c.body(null, 204);
+  });
+  const decision = z.strictObject({
+    revision: z.number().int().nonnegative(),
+    title: z.string().max(48).optional(),
+    date: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional()
+  });
+  for (const action of ['confirm', 'reject', 'edit', 'end', 'withdraw'] as const)
+    app.post(`/candidates/:id/${action}`, async c => {
+      const id = uuid.parse(c.req.param('id'));
+      const { revision, title, date } = decision.parse(await c.req.json());
+      const result = await authorized(db, c.get('session'), (tx, a) =>
+        decide(tx, a, id, action, revision, engine.clock(), { title, date })
+      );
+      if (!result) throw new Denied(409);
+      return c.json(result);
+    });
   app.put('/memory', async c => {
     const { enabled } = z.strictObject({ enabled: z.boolean() }).parse(await c.req.json());
     await authorized(db, c.get('session'), (tx, a) => consent(tx, a, enabled));
+    // A consent change makes every replica stale. Remove it now instead of at the next reply.
+    void engine.replica?.sweep(c.get('session').user).catch(() => console.warn('companion replica purge pending'));
     return c.body(null, 204);
   });
   app.post('/deletions/preview', async c => {
@@ -242,6 +297,8 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     );
     if (result === null) return c.json({ error: 'deletion_rolled_back' }, 503);
     if (!result) throw new Denied(409);
+    // Purge stale replicas now rather than at the next reply. The online check waits for it.
+    void engine.replica?.sweep(c.get('session').user).catch(() => console.warn('companion replica purge pending'));
     if (key === 'all') deleteCookie(c, cookie, { path });
     return c.json(result, 201);
   });
@@ -298,12 +355,24 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     // Omitted model always means the existing local or synthetic path, even after a default change.
     const external = config.local && body.externalModel ? engine.openai?.external : undefined;
     if (body.externalModel !== external?.model) throw new Denied(409);
-    await authorized(db, s, tx => conversation(tx, id));
+    // A retry of a registered message never repeats the input check.
+    const registered = await authorized(db, s, async tx => {
+      await conversation(tx, id);
+      return (
+        await tx.execute(
+          sql`select 1 from turns where conversation_id=${id} and client_message_id=${body.client_message_id}`
+        )
+      ).rowCount;
+    });
     requireAdmission(engine, s.user);
-    const kind = await screen(body.input, engine.provider.screen);
+    // The receiver chosen for this turn also checks it, so a local outage does not block the external path.
+    const receiver = external && engine.openai ? engine.openai : engine.provider;
+    const screening = registered
+      ? undefined
+      : await screenInput(engine, s, receiver, id, body.client_message_id, body.input);
     const result = await authorized(db, s, (tx, a) => {
       requireAdmission(engine, s.user);
-      return register(tx, a, id, body.client_message_id, body.input, kind, engine.clock(), external?.target);
+      return register(tx, a, id, body.client_message_id, body.input, screening, engine.clock(), external?.target);
     });
     if (result.state === 'queued' || result.state === 'processing') wake(s.user);
     return c.json(result, 202);
@@ -385,12 +454,19 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     const id = uuid.parse(c.req.param('id'));
     await authorized(db, c.get('session'), async tx => {
       await conversation(tx, id);
-      await tx.execute(sql`delete from facts where turn_id in(select id from turns where conversation_id=${id})`);
       await tx.execute(
-        sql`update outbox set state='cancelled',lease_until=null where operation='memory' and reference in(select id from turns where conversation_id=${id}) and state<>'done'`
+        sql`delete from facts where turn_id in(select id from turns where conversation_id=${id}) or corrected_by in(select id from turns where conversation_id=${id})`
+      );
+      await tx.execute(
+        sql`delete from memory_candidates where turn_id in(select id from turns where conversation_id=${id})`
+      );
+      await tx.execute(
+        sql`update outbox set state='cancelled',lease_until=null where operation in ('memory','reflect') and reference in(select id from turns where conversation_id=${id}) and state<>'done'`
       );
       await tx.execute(sql`update exports set revoked_at=clock_timestamp(),body=null`);
       await tx.execute(sql`update conversations set revoked_at=clock_timestamp() where id=${id}`);
+      // A removed conversation may have passed through the replica. Purge it and rebuild on next use.
+      await tx.execute(sql`update companion_agents set revoked_at=clock_timestamp() where revoked_at is null`);
       await tx.execute(
         sql`update turns set state='removed',input=null,reply=null,removed_at=clock_timestamp(),lease_until=null where conversation_id=${id}`
       );

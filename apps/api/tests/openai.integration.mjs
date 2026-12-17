@@ -102,7 +102,9 @@ test('切换 · 队列按每条消息锁定生成和审核；取同一接收方�
     await query(sql`select version,count(*)::int as count from call_attempts group by version order by version`),
     [
       { version: 'openai/gpt-test/primary', count: 4 },
-      { version: 'qwen3:8b/primary', count: 4 }
+      { version: 'openai/gpt-test/screen', count: 2 },
+      { version: 'qwen3:8b/primary', count: 4 },
+      { version: 'qwen3:8b/screen', count: 2 }
     ]
   );
 });
@@ -138,7 +140,7 @@ test('外部调用状态不明与租约恢复均不重复收费；审核前撤�
   await send('No reply yet.', 'gpt-test');
   await run();
   assert.deepEqual(calls, ['start']);
-  assert.equal((await query(sql`select outcome from call_attempts`))[0].outcome, 'unknown');
+  assert.equal((await query(sql`select outcome from call_attempts where purpose<>'screen'`))[0].outcome, 'unknown');
   assert.match((await history())[0].reply, /OpenAI/);
   engine.openai.generate = working;
   await send('进程意外退出。', 'gpt-test');

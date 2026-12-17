@@ -3,6 +3,7 @@ import type { Database } from './index.js';
 import { buildExport, isLocalUser } from './privacy.js';
 import { guardedJob, finishJob, verifyCleanup, confirmFacts, type Job } from './outbox.js';
 import { reserve, finishAttempt, syntheticBudget } from './budget.js';
+import { reflect } from './candidates.js';
 
 type Clause = { fact_key: string; value: string };
 export interface MemoryReceiver {
@@ -93,6 +94,12 @@ export async function processJob(
   receiver = localExtractor
 ) {
   if (job.operation === 'backup') throw new Error('backup evidence required');
+  // Deterministic, versioned rules with no external receiver. A proposal waits for the user's decision.
+  if (job.operation === 'reflect')
+    return finishJob(db, job, async tx => {
+      if (receiver.admit && !receiver.admit(job.user_id)) throw new Error('reflection no longer admitted');
+      await reflect(tx, job, at);
+    });
   // The local model receives no durable copy. Confirm only the allow-listed clauses already
   // parsed from the user's input, inside the same consent/lease checks as other memory jobs.
   if (isLocalUser(job.user_id)) {

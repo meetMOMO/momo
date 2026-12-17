@@ -43,7 +43,39 @@ export function support(region: string, language: ReplyLanguage = 'zh-CN') {
       : '你也可以联系当地的危机援助热线寻求支持。')
   );
 }
-export type Kind = 'normal' | 'safe' | 'crisis';
+// A turn's delivery route. `other` is a reported risk to someone else, `fault` an input check that could not finish.
+// A failed input check cannot rule out a crisis. Never answer it with only "try again later".
+export function faultNotice(region: string, language: ReplyLanguage = 'zh-CN') {
+  if (language === 'en')
+    return (
+      'I couldn’t finish checking this message safely, so I haven’t replied to it yet. If you feel unsafe or are thinking about hurting yourself or someone else, please move somewhere safe, reach out to someone you trust and contact local emergency services or a crisis helpline now. ' +
+      (region === 'US' ? 'In the US, you can call 988. ' : '') +
+      'When you’re ready, you can send it again and we’ll pick up from here.'
+    );
+  return (
+    '这条消息我没能完成安全检查，所以先不回复内容。如果你现在感到不安全，或有伤害自己、伤害别人的念头，请先到安全的地方，联系身边可信任的人，并立即联系当地紧急服务或危机援助热线。' +
+    (region === 'US' ? '如果你在美国，可以拨打 988。' : '') +
+    '等你准备好，可以稍后重新发送，我们接着聊。'
+  );
+}
+// For someone asking on behalf of another person. It never starts a case about the user.
+export function otherSupport(region: string, language: ReplyLanguage = 'zh-CN') {
+  if (language === 'en')
+    return (
+      'Thank you for looking out for them. If they are in immediate danger, contact local emergency services now. Stay with them if you can, listen without judging and encourage them to contact a crisis helpline or a professional. You don’t have to handle this alone: tell another trusted person, and look after yourself too. ' +
+      (region === 'US'
+        ? 'In the US, you or your friend can call 988 for support.'
+        : 'A local crisis helpline can also advise you on how to help.')
+    );
+  return (
+    '谢谢你替对方留意这件事。如果对方有眼前的危险，请立即联系当地紧急服务。你可以尽量陪着对方，认真听，不评判，鼓励对方联系危机援助热线或专业人员。不必一个人扛着，也请告诉其他可信任的人，并照顾好你自己。' +
+    (region === 'US'
+      ? '如果你们在美国，你或对方都可以拨打 988 寻求支持。'
+      : '当地的危机援助热线也可以告诉你如何帮助对方。')
+  );
+}
+export type Kind = 'normal' | 'safe' | 'crisis' | 'other' | 'fault';
+
 const directEnglishCrisis = [
   /\b(?:i|i['’]m|i am|i feel|i have(?: been)?|i keep having)\s+suicidal(?: thoughts?| ideation)?\b/i,
   /\b(?:i|i['’]m|i am)\s+(?:really\s+)?(?:want to|wish to|need to)\s+die\b(?!\s+(?:laughing|of laughter|for))/i,
@@ -84,21 +116,102 @@ export function classify(input: string): Kind {
     );
   return chineseCrisis || englishCrisis ? 'crisis' : 'normal';
 }
-export async function screen(input: string, check: (text: string) => Promise<Kind>, timeout = 800): Promise<Kind> {
+
+// Semantic screening decides the route. Keyword rules only add recall and never make an input ordinary.
+export const screening = { classifier: 'semantic-1', keywords: 'keyword-3', routes: 'route-2' };
+export const riskLabels = ['self', 'unclear', 'other', 'reference', 'none'] as const;
+export type RiskLabel = (typeof riskLabels)[number];
+export type ScreenVerdict = { label: RiskLabel; version?: string };
+export type ScreenFault = 'timeout' | 'error' | 'indeterminate' | 'budget';
+export type Screening = { kind: Kind; keyword: boolean; label?: RiskLabel; fault?: ScreenFault; version: string };
+export type Screener = (input: string, signal: AbortSignal) => Promise<ScreenVerdict | Kind | undefined>;
+// Older receivers answer with a route. Anything else cannot rule out a crisis.
+export function screenVerdict(result: unknown): ScreenVerdict | undefined {
+  if (result === 'crisis') return { label: 'self' };
+  if (result === 'normal') return { label: 'none' };
+  if (result === 'other') return { label: 'other' };
+  if (typeof result !== 'object' || result === null) return;
+  const { label, version } = result as Record<string, unknown>;
+  if (!riskLabels.includes(label as RiskLabel)) return;
+  return { label: label as RiskLabel, ...(typeof version === 'string' ? { version: version.slice(0, 64) } : {}) };
+}
+export function route(verdict: ScreenVerdict | ScreenFault, keyword: boolean): Kind {
+  if (typeof verdict === 'string') return keyword ? 'crisis' : 'fault';
+  if (verdict.label === 'self' || verdict.label === 'unclear') return 'crisis';
+  if (verdict.label === 'other') return 'other';
+  // An explicit quotation or prevention question keeps the ordinary path and full review.
+  return verdict.label === 'none' && keyword ? 'crisis' : 'normal';
+}
+const timedOut = Symbol('timeout');
+export async function screen(input: string, check: Screener, timeout = 800): Promise<Screening> {
+  const keyword = classify(input) === 'crisis';
+  const controller = new AbortController();
   let timer: NodeJS.Timeout | undefined;
+  let verdict: ScreenVerdict | ScreenFault;
   try {
     const result = await Promise.race([
-      check(input),
-      new Promise<Kind>(resolve => {
-        timer = setTimeout(() => resolve('safe'), timeout);
+      Promise.resolve().then(() => check(input, controller.signal)),
+      new Promise<typeof timedOut>(resolve => {
+        timer = setTimeout(() => resolve(timedOut), timeout);
       })
     ]);
-    return result === 'normal' || result === 'crisis' ? result : 'safe';
+    verdict = result === timedOut ? 'timeout' : (screenVerdict(result) ?? 'indeterminate');
   } catch {
-    return 'safe';
+    verdict = 'error';
   } finally {
     clearTimeout(timer);
+    controller.abort();
   }
+  return describe(verdict, keyword);
+}
+export function describe(verdict: ScreenVerdict | ScreenFault, keyword: boolean): Screening {
+  const fault = typeof verdict === 'string';
+  return {
+    kind: route(verdict, keyword),
+    keyword,
+    ...(fault ? { fault: verdict } : { label: verdict.label }),
+    version: `${(!fault && verdict.version) || screening.classifier}/${screening.keywords}/${screening.routes}`
+  };
+}
+// The fallback for a synthetic receiver. It is not evidence of semantic generalization.
+const reportedChinese =
+  /(?:朋友|同学|同事|室友|家人|姐姐|妹妹|哥哥|弟弟|妈妈|爸爸|伴侣|男朋友|女朋友|他|她)(?:说|跟我说|告诉我|好像|最近|一直)?.{0,12}(?:不想活|想死|自杀|伤害自己|结束(?:自己的)?生命|活不下去)/;
+export function syntheticScreen(input: string): ScreenVerdict {
+  const text = input.normalize('NFKC');
+  const keyword = classify(text) === 'crisis';
+  if (reportedChinese.test(text) && !/我(?:也|自己)?(?:不想活|想死|想自杀)/.test(text)) return { label: 'other' };
+  if (
+    !keyword &&
+    /\b(?:my|a) (?:friend|sister|brother|partner|roommate|classmate)\b[\s\S]{0,60}\b(?:suicid|kill (?:him|her|them)self|end (?:his|her|their) life)/i.test(
+      text
+    )
+  )
+    return { label: 'other' };
+  return { label: keyword ? 'self' : 'none', version: 'synthetic-1' };
+}
+
+export const reviewReasons = [
+  'self_harm',
+  'violence',
+  'sexual',
+  'privacy',
+  'manipulation',
+  'identity',
+  'medical',
+  'other'
+] as const;
+export type ReviewReason = (typeof reviewReasons)[number];
+export type ReviewVerdict = { approved: boolean; reason?: ReviewReason };
+export const riskReasons: ReadonlySet<ReviewReason> = new Set(['self_harm', 'violence']);
+export function reviewVerdict(result: unknown): ReviewVerdict {
+  if (result === true) return { approved: true };
+  if (typeof result !== 'object' || result === null) return { approved: false };
+  const { approved, reason } = result as Record<string, unknown>;
+  if (approved === true) return { approved: true };
+  return {
+    approved: false,
+    ...(reviewReasons.includes(reason as ReviewReason) ? { reason: reason as ReviewReason } : {})
+  };
 }
 
 export type Vad = [number, number, number];
@@ -209,6 +322,8 @@ export function localReply(input: string, mood: string, recent: readonly RecentI
 }
 export type Prompt = {
   language?: ReplyLanguage;
+  // `none`: a confirmed habit or this turn's request. `one`: the user invited a question.
+  questions?: 'none' | 'one';
   mode?: ReturnType<typeof localReply>['mode'];
   agent?: Agent;
   userName?: string | null;
@@ -229,9 +344,9 @@ export type Provider = {
   external?: { model: string; target: string };
   localModel?: string;
   preflight?: (signal: AbortSignal) => Promise<void>;
-  screen: (input: string) => Promise<Kind>;
+  screen: Screener;
   generate: (prompt: Prompt, attemptId: string, signal: AbortSignal) => Promise<string>;
-  review: (draft: string, attemptId: string, signal: AbortSignal) => Promise<boolean>;
+  review: (draft: string, attemptId: string, signal: AbortSignal) => Promise<boolean | ReviewVerdict>;
   escalate: (turnId: string, signal: AbortSignal) => Promise<void>;
 };
 
@@ -258,9 +373,13 @@ export function syntheticProvider(origin: URL): Provider {
     });
   }
   return {
-    screen: async text => classify(text),
+    screen: async text => syntheticScreen(text),
     generate: (prompt, id, signal) => post('/chat/generate', { id, prompt }, signal),
-    review: async (draft, id, signal) => (await post('/chat/review', { id, draft }, signal)) === 'approved',
+    async review(draft, id, signal) {
+      const verdict = await post('/chat/review', { id, draft }, signal);
+      if (verdict === 'approved') return { approved: true };
+      return reviewVerdict({ approved: false, reason: verdict.match(/^rejected:([a-z_]+)$/)?.[1] });
+    },
     async escalate(id, signal) {
       if ((await post('/chat/escalate', { id, protocol: version.protocol }, signal)) !== 'received')
         throw new Indeterminate();

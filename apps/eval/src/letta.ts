@@ -13,12 +13,12 @@ const removeTrialRoot: TrialCleanup = root => rm(root, { recursive: true, force:
 
 // Keep SDK subprocesses outside the caller's home, project, Git config and credentials.
 // Only remove the fresh directory created for this trial.
-export async function isolatedTrial(
-  run: (cwd: string, env: NodeJS.ProcessEnv) => Promise<Report>,
+export async function isolatedTrial<T = Report>(
+  run: (cwd: string, env: NodeJS.ProcessEnv) => Promise<T>,
   cleanup: TrialCleanup = removeTrialRoot
-): Promise<Report> {
+): Promise<T> {
   const root = await mkdtemp(join(tmpdir(), 'ember-letta-'));
-  let outcome: { report: Report } | { error: unknown };
+  let outcome: { report: T } | { error: unknown };
   try {
     const home = join(root, 'home');
     const cwd = join(root, 'work');
@@ -56,7 +56,7 @@ export async function isolatedTrial(
     if (!(error instanceof TrialFailure)) throw error;
     throw new TrialFailure(error.stage, cleanupSucceeded && error.cleanupSucceeded !== false, error.completedReport);
   }
-  if (!cleanupSucceeded) throw new TrialFailure('cleanup', false, outcome.report);
+  if (!cleanupSucceeded) throw new TrialFailure('cleanup', false, outcome.report as Report | undefined);
   return outcome.report;
 }
 

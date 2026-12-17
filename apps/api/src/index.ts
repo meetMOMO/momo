@@ -1,5 +1,8 @@
 import { randomBytes } from 'node:crypto';
-import { signedRehearsal, syntheticRegions } from '@aiao/ember-admission';
+import { join } from 'node:path';
+import { loadPlan, signedRehearsal, syntheticRegions } from '@aiao/ember-admission';
+import { webhook } from './chat/escalation.js';
+import { lettaLocalBackend, replica } from './chat/replica.js';
 import { greet } from './chat/greetings.js';
 import { ollamaProvider } from './chat/ollama.js';
 import { openaiProvider } from './chat/openai.js';
@@ -69,6 +72,10 @@ if (import.meta.main) {
       syntheticProvider(mock),
       user => users.has(user) && (!admitted || admitted().includes(user))
     );
+    // The safety lead's plan is reread for every case. The rehearsal mounts it with other trust material.
+    const trust = process.env.EMBER_ADMISSION_TRUST;
+    const plan = process.env.EMBER_ONCALL_PLAN ?? (trust ? join(trust, 'oncall.json') : undefined);
+    if (plan) engine.oncall = { plan: () => loadPlan(plan), deliver: webhook };
     engine.channels.speech = process.env.EMBER_SPEECH === 'synthetic';
     engine.channels.greeting = process.env.EMBER_GREETING === 'synthetic';
     if (engine.channels.greeting)
@@ -81,6 +88,8 @@ if (import.meta.main) {
     if (process.env.EMBER_LOCAL_PROJECT === 'aiao-ember' && !admitted && evaluation === undefined) {
       const local = createEngine(db, ollamaProvider, isLocalUser);
       local.preferOpenai = process.env.EMBER_CHAT_PROVIDER === 'openai';
+      // Off by default. Requires the Letta SDK and its local store; failures fall back to the local path.
+      if (process.env.EMBER_COMPANION === 'letta') local.replica = replica(db, lettaLocalBackend(process.env));
       if (local.preferOpenai || (process.env.OPENAI_API_KEY && process.env.OPENAI_MODEL)) {
         try {
           local.openai = openaiProvider(process.env);

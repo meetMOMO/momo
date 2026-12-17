@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { companion, verdictSchema, type Message } from './companion.js';
+import { companion, type Format, type Message } from './companion.js';
 import type { Provider, ModelStatus } from './policy.js';
 
 // Never take an upstream or a model tag from the browser. In particular, never resolve a cloud alias.
@@ -32,7 +32,7 @@ const completion = z.object({
   done_reason: z.literal('stop'),
   message: z.object({ role: z.literal('assistant'), content: z.string().trim().min(1).max(4000) })
 });
-async function complete(messages: Message[], signal: AbortSignal, review = false) {
+async function complete(messages: Message[], signal: AbortSignal, format?: Format) {
   const res = await fetch(`${origin}/api/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -43,8 +43,8 @@ async function complete(messages: Message[], signal: AbortSignal, review = false
       messages,
       stream: false,
       think: false,
-      ...(review ? { format: verdictSchema } : {}),
-      options: { num_ctx: 8192, num_predict: review ? 32 : 768, temperature: review ? 0 : 0.65 }
+      ...(format ? { format: format.schema } : {}),
+      options: { num_ctx: 8192, num_predict: format ? 48 : 768, temperature: format ? 0 : 0.65 }
     })
   });
   if (!res.ok) throw new Error('local generation failed');

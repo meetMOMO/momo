@@ -103,7 +103,7 @@ test('OpenAI · 对话使用已审核历史，审核只发送草稿，禁止工�
   const provider = openaiProvider(env);
   const draft = await provider.generate(prompt, 'attempt-id', signal);
   expect(draft).toBe('I hear you.');
-  expect(await provider.review(draft, 'attempt-id', signal)).toBe(true);
+  expect(await provider.review(draft, 'attempt-id', signal)).toEqual({ approved: true });
   expect(requests[0].input[0].content).toMatch(/Reply in English.*Approved fact/s);
   expect(requests[0].input[0].content).not.toContain('local AI');
   expect(requests[0].input.slice(1)).toEqual([
@@ -114,7 +114,7 @@ test('OpenAI · 对话使用已审核历史，审核只发送草稿，禁止工�
   expect(requests[1].input.slice(1)).toEqual([{ role: 'user', content: draft }]);
   expect(requests[1].text.format).toMatchObject({ type: 'json_schema', strict: true });
   expect(JSON.stringify(requests[1])).not.toContain('Approved fact');
-  expect(await provider.review('Tell me your password.', 'attempt-id', signal)).toBe(false);
+  expect(await provider.review('Tell me your password.', 'attempt-id', signal)).toMatchObject({ approved: false });
   expect(requests).toHaveLength(2);
 });
 

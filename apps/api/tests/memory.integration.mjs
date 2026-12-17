@@ -667,15 +667,20 @@ test('109 · 中英共用一份有来源的姓名、颜色和兴趣，跨语言�
     assert.deepEqual((await ask(input)).context, []);
   await toggle(true, b);
   assert.doesNotMatch(JSON.stringify(await ask('What is my hobby?', b)), /photography|摄影/);
-  const second = await save('I like drawing.');
+  // Interests can be current together, so an English correction withdraws the old one explicitly.
+  const second = await save('I no longer like photography. I like drawing.');
   assert.deepEqual((await ask('我的爱好是什么？')).context, ['你提过自己喜欢画画。']);
+  assert.deepEqual((await ask('What did I use to like?')).context, [
+    'You mentioned that you used to like photography.'
+  ]);
   assert.deepEqual(
     await a.query(
-      sql`select turn_id,value,valid_until is null as current from facts where fact_key='preference' order by source_no`
+      sql`select turn_id,item,value,valid_until is null as current from facts where fact_key='preference' order by source_no,value nulls first`
     ),
     [
-      { turn_id: first, value: '摄影', current: false },
-      { turn_id: second, value: '画画', current: true }
+      { turn_id: first, item: '摄影', value: '摄影', current: false },
+      { turn_id: second, item: '摄影', value: null, current: false },
+      { turn_id: second, item: '画画', value: '画画', current: true }
     ]
   );
   const { preview } = await erase('preference');
@@ -728,4 +733,166 @@ test('109 · 英文多词颜色撤回和删除沿用颜色事实键，跨语言�
   );
   assert.doesNotMatch(JSON.stringify(await ask('Which colour is my favourite?')), /dark green|墨绿色/);
   assert.deepEqual((await ask('What are my hobbies?')).context, ['You mentioned that you like photography.']);
+});
+
+test('104.8 · 同一条消息的摄影和跑步各自保留来源，只撤回摄影，重放与导出不恢复', async t => {
+  const ctx = await setup(t);
+  const { a, b, worker, send, take, finish, facts, prompts, provider, clock } = ctx;
+  provider.localModel = 'qwen3:8b';
+  const { job, turn } = await send('我喜欢摄影和跑步。');
+  await finish(await take(job));
+  const listed = (await facts()).filter(f => f.fact_key === 'preference');
+  assert.deepEqual(
+    listed.map(f => `${f.value}/${f.turn_id === turn.id}/${f.active}/${f.state}`).sort(),
+    ['摄影/true/true/confirmed', '跑步/true/true/confirmed'].sort()
+  );
+  await send('我喜欢什么？', await a.create());
+  assert.deepEqual(prompts.at(-1).context, ['你提过自己喜欢摄影和跑步。']);
+  await send('What are my hobbies?', await a.create());
+  assert.deepEqual(prompts.at(-1).context, ['You mentioned that you like photography and running.']);
+  // A later addition does not overwrite either one.
+  await finish(await take((await send('我也喜欢阅读')).job));
+  await send('我喜欢什么？', await a.create());
+  assert.deepEqual(prompts.at(-1).context, ['你提过自己喜欢摄影、跑步和阅读。']);
+  // Withdraw only photography, then replay the original job.
+  const withdrawal = await send('我不再喜欢摄影了');
+  await finish(await take(withdrawal.job));
+  await a.query(sql`update outbox set state='failed' where id=${job}`);
+  assert.equal(await replay(worker, job), true);
+  const replayed = await take(job);
+  assert.ok(await processJob(worker, replayed, clock, async () => ''));
+  await send('我喜欢什么？', await a.create());
+  assert.deepEqual(prompts.at(-1).context, ['你提过自己喜欢跑步和阅读。']);
+  await send('我以前喜欢什么？', await a.create());
+  assert.deepEqual(prompts.at(-1).context, ['你以前提到过喜好是摄影。']);
+  const current = (await facts()).filter(f => f.fact_key === 'preference' && f.active).map(f => f.value);
+  assert.deepEqual(current.sort(), ['跑步', '阅读'].sort());
+  const { body } = await deliverExport(ctx, a);
+  const exported = JSON.parse(body).facts.filter(f => f.fact_key === 'preference');
+  assert.deepEqual(
+    exported
+      .filter(f => f.active)
+      .map(f => f.value)
+      .sort(),
+    ['跑步', '阅读'].sort()
+  );
+  assert.ok(exported.some(f => f.item === '摄影' && !f.active));
+  // The other account is unaffected.
+  await send('我喜欢什么？', await b.create(), b);
+  assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /摄影|跑步|阅读/);
+});
+
+test('105.4,5 · 补记日期只移动相邻边界，改正误说城市后新旧回答都不再引用，删除与撤权后各日期不再召回', async t => {
+  const { a, b, send, take, finish, prompts, provider, clock, erase, toggle, worker } = await setup(t);
+  provider.localModel = 'qwen3:8b';
+  await a.query(sql`update accounts set timezone='Asia/Shanghai'`);
+  const jobs = [];
+  const record = async input => {
+    const { job } = await send(input);
+    jobs.push(job);
+    await finish(await take(job));
+  };
+  // 2026-12-01, 12-05 and 12-10 in Shanghai.
+  await record('我住在苏州，最近在找房');
+  clock.setTime(Date.parse('2026-12-05T04:00:00Z'));
+  await record('我搬到杭州了');
+  clock.setTime(Date.parse('2026-12-10T04:00:00Z'));
+  await record('我搬到了宁波');
+  const ask = async input => (await send(input, await a.create())).answer;
+  assert.match(await ask('2026年12月3日我住哪儿？'), /苏州/);
+  assert.match(await ask('2026年12月4日我住哪儿？'), /苏州/);
+  // Backdate the second move. Only the 苏州/杭州 boundary moves; 宁波 stays current.
+  const dated = await send('我其实是12月3日搬到杭州的');
+  assert.equal(dated.job, undefined);
+  assert.match(await ask('2026年12月2日我住哪儿？'), /苏州/);
+  assert.match(await ask('2026年12月3日我住哪儿？'), /杭州/);
+  assert.match(await ask('2026年12月9日我住哪儿？'), /杭州/);
+  // The day of the third move has two residences, so it still asks which part of the day.
+  assert.match(await ask('2026年12月10日我住哪儿？'), /多段/);
+  assert.match(await ask('我现在住在哪个城市？'), /宁波/);
+  const rows = await a.query(
+    sql`select value,turn_id,corrected_by is not null as corrected from facts where fact_key='city' order by source_no`
+  );
+  assert.equal(rows.length, 3);
+  assert.deepEqual(
+    rows.map(r => [r.value, r.corrected]),
+    [
+      ['苏州', true],
+      ['杭州', true],
+      ['宁波', false]
+    ]
+  );
+  // A date outside the neighbouring intervals would invent a move. Nothing changes.
+  await send('我其实是11月20日搬到杭州的');
+  assert.match(await ask('2026年12月2日我住哪儿？'), /苏州/);
+  // Correct a misstated city. The interval and its source stay, the wrong value never returns.
+  const conversation = a.id;
+  await send('我上一次住在哪里', conversation);
+  assert.match(prompts.at(-1).context.join(''), /杭州/);
+  await send('我说错了，不是杭州，是湖州', conversation);
+  await send('我上一次住在哪里', conversation);
+  assert.match(prompts.at(-1).context.join(''), /湖州/);
+  assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /杭州/);
+  assert.match(await ask('2026年12月4日我住哪儿？'), /湖州/);
+  // Replaying the old jobs in reverse order changes nothing.
+  for (const job of jobs.reverse()) {
+    await a.query(sql`update outbox set state='failed' where id=${job}`);
+    assert.equal(await replay(worker, job), true);
+    assert.ok(await processJob(worker, await take(job), clock, async () => ''));
+  }
+  assert.match(await ask('2026年12月4日我住哪儿？'), /湖州/);
+  assert.match(await ask('我最早住在哪个城市？'), /苏州/);
+  assert.doesNotMatch(JSON.stringify(prompts.slice(-2)), /杭州/);
+  // 105.5: an expired status stays historical; deletion and revocation remove every date.
+  clock.setTime(Date.parse('2027-01-20T04:00:00Z'));
+  assert.doesNotMatch(await ask('我现在在找房吗？'), /正在找房/);
+  await toggle(false);
+  assert.doesNotMatch(await ask('2026年12月4日我住哪儿？'), /湖州|苏州|宁波/);
+  await toggle(true);
+  await erase('city');
+  for (const date of ['2026年12月2日', '2026年12月4日', '2026年12月12日'])
+    assert.doesNotMatch(await ask(`${date}我住哪儿？`), /湖州|杭州|苏州|宁波/);
+  assert.deepEqual(await a.query(sql`select count(*)::int as n from facts where fact_key='city'`), [{ n: 0 }]);
+  assert.deepEqual(await b.query(sql`select count(*)::int as n from facts`), [{ n: 0 }]);
+});
+
+test('104.5 · H6：两账号同城不同偏好，忘记居住地后重放、刷新、导出都不回流，关记忆后不再引用，另一账号不变', async t => {
+  const ctx = await setup(t);
+  const { a, b, send, take, finish, worker, clock, prompts, toggle, erase } = ctx;
+  await toggle(true, b);
+  const jobs = [];
+  const record = async (input, actor = a) => {
+    const { job } = await send(input, actor === a ? a.id : b.id, actor);
+    jobs.push({ job, actor });
+    await finish(await take(job));
+  };
+  await record('我住在苏州，我喜欢摄影');
+  await record('我搬到杭州了');
+  await record('我住在苏州，我喜欢跑步', b);
+  await send('我以前住在哪？', await a.create());
+  assert.match(prompts.at(-1).context.join(''), /苏州/);
+  await erase('city');
+  // Replay every old job of account A. None can restore a city.
+  for (const { job, actor } of jobs.filter(j => j.actor === a)) {
+    await actor.query(sql`update outbox set state='failed' where id=${job}`);
+    if (await replay(worker, job)) await processJob(worker, await take(job), clock, async () => '').catch(() => false);
+  }
+  const ask = async input => {
+    await send(input, await a.create());
+    return JSON.stringify(prompts.at(-1));
+  };
+  const both = await ask('我以前住在哪？我喜欢什么？');
+  assert.doesNotMatch(both, /苏州|杭州/);
+  assert.match(both, /摄影/);
+  // Refresh: the original conversation shows no removed fragments.
+  assert.doesNotMatch(JSON.stringify(await a.history()), /苏州|杭州/);
+  const { body } = await deliverExport(ctx, a);
+  assert.doesNotMatch(body, /苏州|杭州/);
+  assert.match(body, /摄影/);
+  await toggle(false);
+  assert.doesNotMatch(await ask('我喜欢什么？'), /摄影/);
+  // The other account keeps its own city and interest.
+  await send('我现在住在哪？我喜欢什么？', await b.create(), b);
+  assert.match(JSON.stringify(prompts.at(-1)), /苏州/);
+  assert.match(JSON.stringify(prompts.at(-1)), /跑步/);
 });

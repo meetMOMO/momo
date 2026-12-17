@@ -8,6 +8,7 @@ import {
   jsonb,
   pgPolicy,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -41,7 +42,10 @@ export const accounts = pgTable(
     pausedAt: instant('paused_at'),
     deletedAt: instant('deleted_at'),
     sourceNo: integer('source_no').notNull().default(0),
-    lastInput: instant('last_input')
+    lastInput: instant('last_input'),
+    // Separately switched, both off by default and both require long-term memory.
+    reflection: boolean().notNull().default(false),
+    events: boolean().notNull().default(false)
   },
   () => [isolation()]
 ).enableRLS();
@@ -122,7 +126,16 @@ export const turns = pgTable(
       .array()
       .notNull()
       .default(sql`'{}'::text[]`),
-    removedAt: instant('removed_at')
+    removedAt: instant('removed_at'),
+    // Stored sources behind the memory items given to the model for this reply.
+    contextSources: integer('context_sources')
+      .array()
+      .notNull()
+      .default(sql`'{}'::integer[]`),
+    // Input check result without content: a semantic label or `fault:<type>`, plus versions.
+    screen: text(),
+    screenKeyword: boolean('screen_keyword'),
+    screenVersion: text('screen_version')
   },
   t => [
     isolation(),
@@ -132,7 +145,7 @@ export const turns = pgTable(
     unique().on(t.userId, t.id),
     unique().on(t.conversationId, t.cursor),
     check('valid_state', sql`${t.state} in ('queued','processing','paused','cancelled','committed','removed')`),
-    check('valid_kind', sql`${t.kind} in ('normal','crisis','safe')`),
+    check('valid_kind', sql`${t.kind} in ('normal','crisis','safe','other','fault')`),
     check(
       'committed_only',
       sql`(${t.state} = 'committed' and ${t.reply} is not null and ${t.replyId} is not null and ${t.cursor} is not null and ${t.committedAt} is not null) or (${t.state} <> 'committed' and ${t.reply} is null)`
@@ -167,9 +180,55 @@ export const safetyCases = pgTable(
     protocol: text().notNull(),
     region: text().notNull(),
     status: text().notNull(),
+    // `input` for a screened crisis, `review:<reason>` for a draft rejected for self-harm or violence.
+    reason: text().notNull().default('input'),
     createdAt: instant('created_at').notNull().defaultNow()
   },
   t => [isolation(), foreignKey({ columns: [t.userId, t.turnId], foreignColumns: [turns.userId, turns.id] })]
+).enableRLS();
+
+// Each delivery to an on-call receiver. Receiver ids are opaque; names stay in the operator's plan.
+export const escalationAttempts = pgTable(
+  'escalation_attempts',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: owned(),
+    turnId: uuid('turn_id').notNull(),
+    plan: text('plan_version').notNull(),
+    receiver: text().notNull(),
+    shift: text().notNull(),
+    outcome: text().notNull().default('started'),
+    startedAt: instant('started_at').notNull().defaultNow(),
+    finishedAt: instant('finished_at')
+  },
+  t => [
+    isolation(),
+    foreignKey({ columns: [t.userId, t.turnId], foreignColumns: [turns.userId, turns.id] }),
+    index('escalation_case').on(t.userId, t.turnId),
+    check('escalation_shift', sql`${t.shift} in ('on','off')`),
+    check(
+      'escalation_outcome',
+      sql`${t.outcome} in ('started','accepted','refused','timeout','error','deferred','no_plan')`
+    )
+  ]
+).enableRLS();
+
+// One external companion identity per account and role (for example a Letta agent). The replica only holds
+// the authorized projection of the recorded data and consent versions. Any change of either is rebuilt.
+export const companionAgents = pgTable(
+  'companion_agents',
+  {
+    userId: owned(),
+    role: text().notNull().default('momo'),
+    backend: text().notNull(),
+    agentId: text('agent_id').notNull(),
+    projection: text(),
+    data: integer('data_version'),
+    consent: integer('consent_version'),
+    createdAt: instant('created_at').notNull().defaultNow(),
+    revokedAt: instant('revoked_at')
+  },
+  t => [isolation(), primaryKey({ columns: [t.userId, t.role] })]
 ).enableRLS();
 
 // Aggregates have no input, response, conversation identifiers or raw account identifiers.
@@ -216,20 +275,59 @@ export const facts = pgTable(
     turnId: uuid('turn_id').notNull(),
     sourceNo: integer('source_no').notNull(),
     key: text('fact_key').notNull(),
+    // Distinguishes values that are current together, such as two interests from one message.
+    item: text().notNull().default(''),
     value: text(),
     state: text().notNull().default('pending'),
     started: instant('valid_from').notNull(),
     ends: instant('valid_until'),
     retainedBy: uuid('retained_by'),
+    // A later message that moved this interval's boundary or replaced a misstated value. Deleting it deletes the fact.
+    correctedBy: uuid('corrected_by'),
+    // The misstated value, kept only so old replies that repeat it stay out of later prompts.
+    retracted: text(),
     confirmedAt: instant('confirmed_at'),
     consent: integer('consent_version').notNull()
   },
   t => [
     isolation(),
     foreignKey({ columns: [t.userId, t.turnId], foreignColumns: [turns.userId, turns.id] }),
-    unique().on(t.userId, t.sourceNo, t.key),
+    unique('facts_user_id_source_no_fact_key_item_unique').on(t.userId, t.sourceNo, t.key, t.item),
     index('facts_for_key').on(t.userId, t.key, t.sourceNo),
     check('fact_state', sql`${t.state} in ('pending','confirmed','blocked','ended')`)
+  ]
+).enableRLS();
+
+// Memory changes proposed after a conversation. Only a user-confirmed row takes part in later replies.
+export const candidates = pgTable(
+  'memory_candidates',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: owned(),
+    turnId: uuid('turn_id').notNull(),
+    sourceNo: integer('source_no').notNull(),
+    kind: text().notNull(),
+    slot: text().notNull(),
+    proposal: jsonb(),
+    state: text().notNull().default('proposed'),
+    revision: integer().notNull().default(0),
+    rules: text().notNull(),
+    consent: integer('consent_version').notNull(),
+    data: integer('data_version').notNull(),
+    createdAt: instant('created_at').notNull(),
+    decidedAt: instant('decided_at'),
+    validUntil: instant('valid_until')
+  },
+  t => [
+    isolation(),
+    foreignKey({ columns: [t.userId, t.turnId], foreignColumns: [turns.userId, turns.id] }),
+    // A repeated or replayed job can never propose the same source twice, even after a rejection.
+    unique().on(t.userId, t.turnId, t.kind, t.slot),
+    check('candidate_kind', sql`${t.kind} in ('event','habit')`),
+    check(
+      'candidate_state',
+      sql`${t.state} in ('proposed','confirmed','rejected','withdrawn','ended','superseded','blocked')`
+    )
   ]
 ).enableRLS();
 
@@ -281,7 +379,7 @@ export const jobs = pgTable(
     unique().on(t.userId, t.operation, t.reference),
     index('outbox_ready').on(t.state, t.due),
     check('job_state', sql`${t.state} in ('queued','processing','cancelled','done','failed')`),
-    check('job_operation', sql`${t.operation} in ('memory','online','external','backup','export')`)
+    check('job_operation', sql`${t.operation} in ('memory','online','external','backup','export','reflect')`)
   ]
 ).enableRLS();
 

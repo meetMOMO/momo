@@ -40,7 +40,27 @@ export function rehearsal(build) {
     // The second identity is provisioned with an unknown home region even if this file says otherwise.
     write(join(trust, 'profiles.json'), JSON.stringify({ 'synthetic-a': a, 'synthetic-b': a }));
   }
+  // Fictional names for the rehearsal only. A real plan is written and signed off by the safety lead.
+  function oncall(changes = {}) {
+    write(
+      join(trust, 'oncall.json'),
+      JSON.stringify({
+        version: 'oncall-test-1',
+        owner: '演练安全负责人',
+        timezone: 'UTC',
+        responseSeconds: 0.2,
+        receivers: [
+          { id: 'primary', name: '演练值班员甲', endpoint: 'http://mock:3000/oncall/primary' },
+          { id: 'backup', name: '演练值班员乙', endpoint: 'http://mock:3000/oncall/backup' }
+        ],
+        shifts: [{ days: [0, 1, 2, 3, 4, 5, 6], start: '00:00', end: '23:59', chain: ['primary', 'backup'] }],
+        offHours: { mode: 'receivers', chain: ['backup'] },
+        ...changes
+      })
+    );
+  }
   profile();
+  oncall();
   return {
     env: {
       EMBER_ADMISSION_DIR: directory,
@@ -54,6 +74,7 @@ export function rehearsal(build) {
     },
     decide,
     profile,
+    oncall,
     cleanup: () => rmSync(temp, { recursive: true, force: true })
   };
 }

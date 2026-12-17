@@ -54,6 +54,7 @@
     "test:capacity": "docker compose build api && node scripts/capacity.mjs",
     "test:admission": "pnpm nx run @aiao/ember-eval:build && docker compose build api && node scripts/review/admission-drill.mjs",
     "eval:letta": "pnpm nx run @aiao/ember-eval:build && node apps/eval/dist/letta.js",
+    "eval:compare": "pnpm nx run @aiao/ember-eval:build && node apps/eval/dist/compare.js",
     "test:eval": "pnpm nx run @aiao/ember-eval:build && docker compose build api && node scripts/evaluation.mjs",
     "test:load": "pnpm nx run @aiao/ember-eval:build && docker compose build api && node scripts/evaluation.mjs memory 1 && node scripts/evaluation.mjs memory 2",
     "test:speech": "pnpm nx run @aiao/ember-eval:build && docker compose --profile speech build api speech && node scripts/evaluation.mjs speech",

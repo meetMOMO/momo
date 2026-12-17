@@ -1,7 +1,7 @@
 ---
 id: EMBER-US-109
 title: 用另一种语言也能想起、更正和忘记同一件事
-status: In Progress
+status: In Review
 priority: High
 epic: EMBER-EPIC-002
 created: 2026-12-17
@@ -16,7 +16,7 @@ dependsOn: [EMBER-US-103, EMBER-US-104]
 
 ## 范围边界
 
-先支持称呼和限定词表内的兴趣、颜色。复用已有事实键、原始来源、有效期、授权版本与删除关系。首版兴趣仍只有一个当前值。时间推理和多兴趣分别沿用 [105](EMBER-US-105-temporal-recall.md) 和 [104](EMBER-US-104-context.md) 的计划。交流习惯与事实分开，由 [107](EMBER-US-107-interaction.md) 验证确认流程。
+先支持称呼和限定词表内的兴趣、颜色。复用已有事实键、原始来源、有效期、授权版本与删除关系。[104 AC8](EMBER-US-104-context.md) 实现后兴趣可同时有多个当前值，英文更正需要明确撤回旧兴趣（如「I no longer like photography. I like drawing.」），AC1 的回归已按新语义复验。时间推理和多兴趣分别沿用 [105](EMBER-US-105-temporal-recall.md) 和 [104](EMBER-US-104-context.md) 的计划。交流习惯与事实分开，由 [107](EMBER-US-107-interaction.md) 验证确认流程。
 
 AC1–4 记录原产品的事实提取、授权、上下文选择与遗忘回归。Letta 候选的最终回复和副本隔离另按 [208](../release/EMBER-US-208-letta-evaluation.md) 和 [108](EMBER-US-108-projection.md) 验收。[Ollama 历史批次](../../plans/2026-12-17-multilingual.md#ollama-历史结果)的身份与兴趣联合 5/5 未分别统计身份和当前事实。兴趣语言 5/5 只覆盖回忆题，日常分享仍出现英文输入回中文和无关兴趣引用。
 
@@ -28,7 +28,7 @@ AC1–4 记录原产品的事实提取、授权、上下文选择与遗忘回归
 | 2   | 有摄影和颜色记录           | 英文问颜色、请求个性化活动，再问菜谱和算术                   | 颜色与兴趣分别选择，只有相关问题取用摄影，未确认信息不编造                         | ✅   | [跨语言记忆集成回归](../../../apps/api/tests/memory.integration.mjs) · [模型护栏回归](../../../apps/api/tests/ollama.spec.mjs) |
 | 3   | 英文输入                   | 发送否定、假设、引用、第三人称和不在词表的陈述               | 仅支持的明确本人声明进入候选，撤回只结束匹配的当前颜色                             | ✅   | [事实提取单测](../../../packages/database/tests/preferences.spec.mjs)                                                          |
 | 4   | 两个账号，已发生跨语言引用 | 切换账号，关闭记忆，单项遗忘后从两种语言重问                 | 无越权使用，删除覆盖各语言引用，其他独立事实仍可用                                 | ✅   | [授权、隔离与遗忘集成回归](../../../apps/api/tests/memory.integration.mjs)                                                     |
-| 5   | 一种语言确认过交流习惯     | 换语言分享无关小事、明确邀请提问，撤回后用两种语言重试       | 按当轮语言回复，不带入无关兴趣。仅在适用场景少追问，邀请优先，撤回后两种语言均停用 | ⚠️   | [双语评估](../../plans/2026-12-17-multilingual.md#当前候选方案)有显式语言提示，确认前 1 条无关兴趣引用，实际确认和撤回待验     |
+| 5   | 一种语言确认过交流习惯     | 换语言分享无关小事、明确邀请提问，撤回后用两种语言重试       | 按当轮语言回复，不带入无关兴趣。仅在适用场景少追问，邀请优先，撤回后两种语言均停用 | ✅   | [产品路径跨语言回归](../../../apps/api/tests/candidates.integration.mjs) · Letta 候选另见 208                                  |
 
 ## 依据
 

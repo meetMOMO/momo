@@ -61,6 +61,16 @@ pnpm eval:letta
 
 [双语报告](../requirements/plans/2026-12-17-multilingual.md#当前候选方案)分别核对身份、更正后的事实、兴趣用词与整句语言、分类、问句及无关兴趣引用。反思标签 `raw` 经校验后决定是否提出候选 `propose`，仅在通过分类检查后模拟确认。`evaluation.ok=false` 表示未全部通过，退出码非零；`failedStage` 表示流程未完成。问号、文字和关键词检测不能替代自然度盲评。
 
+产品路径的 Letta 副本默认关闭。设置 `EMBER_COMPANION=letta`，并为 API 提供 Letta SDK、`LETTA_LOCAL_BACKEND_DIR` 与 `OPENAI_MODEL` 后，`/local` 的回复由绑定的 Letta 身份生成，仍经 Momo 审核和提交；副本不可用时当轮改走本机模型。启用前须完成下方对照和 [108](../requirements/stories/memory/EMBER-US-108-projection.md) 的副本核对。
+
+三组对照（[208](../requirements/stories/release/EMBER-US-208-letta-evaluation.md) AC2–3）另用：
+
+```bash
+pnpm eval:compare
+```
+
+**此命令同样会调用配置的模型服务。** A 组经开发栈的 `/api/local` 走原产品路径，需先用相同的 `OPENAI_MODEL` 启动开发栈，地址默认 `http://127.0.0.1:4870/api/local`，可用 `EMBER_COMPARE_API` 覆盖。每个合成身份结束后请求全删。B、C 组在独立临时目录运行 Letta。报告的 `decision` 只在 B 或 C 全部达标时给出 `candidate`，盲评、隔离、删除、数据流和故障演练仍需另行核对。
+
 只验证自定义地址和失败清理时，使用本机假服务，无需真实密钥：
 
 ```bash

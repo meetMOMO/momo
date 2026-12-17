@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { companion, verdictSchema, type Message } from './companion.js';
+import { companion, type Format, type Message } from './companion.js';
 import { Indeterminate, type ModelStatus, type Provider } from './policy.js';
 
 const models = z.object({ data: z.array(z.object({ id: z.string() })) });
@@ -58,7 +58,7 @@ export function openaiProvider(env: NodeJS.ProcessEnv): Provider {
     if (!cached || cached.expires <= Date.now()) cached = { expires: Date.now() + 30_000, state: inspect() };
     return { provider: 'openai', model, state: await cached.state };
   }
-  async function complete(input: Message[], signal: AbortSignal, review = false) {
+  async function complete(input: Message[], signal: AbortSignal, format?: Format) {
     const res = await fetch(`${base}/responses`, {
       method: 'POST',
       headers,
@@ -70,9 +70,9 @@ export function openaiProvider(env: NodeJS.ProcessEnv): Provider {
         store: false,
         stream: false,
         reasoning: { effort: 'medium' },
-        max_output_tokens: review ? 512 : 768,
-        ...(review
-          ? { text: { format: { type: 'json_schema', name: 'review', strict: true, schema: verdictSchema } } }
+        max_output_tokens: format ? 512 : 768,
+        ...(format
+          ? { text: { format: { type: 'json_schema', name: format.name, strict: true, schema: format.schema } } }
           : {})
       })
     }).catch(() => {
@@ -81,7 +81,7 @@ export function openaiProvider(env: NodeJS.ProcessEnv): Provider {
     if (!res.ok) {
       cached = undefined;
       await res.body?.cancel().catch(() => {});
-      console.warn('OpenAI request failed', review ? 'review' : 'generation', res.status);
+      console.warn('OpenAI request failed', format?.name ?? 'generation', res.status);
       if (res.status >= 500 || res.status === 408) throw new Indeterminate();
       throw new Error('external request rejected');
     }
@@ -92,11 +92,7 @@ export function openaiProvider(env: NodeJS.ProcessEnv): Provider {
     );
     if (!result.success) {
       // Diagnostics deliberately exclude all payloads and upstream error messages.
-      console.warn(
-        'OpenAI response rejected',
-        review ? 'review' : 'generation',
-        result.error.issues[0]?.path.join('.')
-      );
+      console.warn('OpenAI response rejected', format?.name ?? 'generation', result.error.issues[0]?.path.join('.'));
       throw new Error('invalid external response');
     }
     const messages = result.data.output.filter(item => item.type === 'message');
