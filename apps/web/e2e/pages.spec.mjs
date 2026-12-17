@@ -15,7 +15,7 @@ test('Pages 深链接、静态内容、复制报告和重试', async ({ page, co
   await expect(page.getByRole('status')).toHaveText('全部检测通过');
   await expect(page.getByText('通过', { exact: true })).toHaveCount(4);
   await page.getByText('响应头配置').click();
-  await expect(page.getByText(/X-Ember-Preview: static/)).toBeVisible();
+  await expect(page.getByText(/X-Momo-Preview: static/)).toBeVisible();
   await page.getByRole('button', { name: '复制报告' }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('GET /cloudflare/verify · 通过');
   expect(problems).toEqual([]);

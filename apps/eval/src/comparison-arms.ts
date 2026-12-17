@@ -28,7 +28,7 @@ export function productArm(options: {
         const res = await request(`${base}${path}`, {
           method,
           redirect: 'error',
-          headers: { 'X-Ember': 'chat', 'Content-Type': 'application/json', ...(cookie ? { cookie } : {}) },
+          headers: { 'X-Momo': 'chat', 'Content-Type': 'application/json', ...(cookie ? { cookie } : {}) },
           body: body === undefined ? undefined : JSON.stringify(body)
         });
         const set = res.headers.get('set-cookie');

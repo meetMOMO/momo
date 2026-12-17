@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
-import { sql, connect, processJob, takeJob } from '@momo/momo-database';
+import { sql, connect, processJob, takeJob } from '@meetMOMO/momo-database';
 import { fixture } from './fixture.mjs';
 import { syntheticProvider, safeReply } from '../dist/chat/policy.js';
 
@@ -47,7 +47,7 @@ async function routing(t, stage, mode) {
         await resume.promise;
       }
       if (mode === 'refuse' || (mode === 'standby' && site === 'primary')) {
-        res.writeHead(503, { 'X-Ember-Admission': 'refused' }).end();
+        res.writeHead(503, { 'X-Momo-Admission': 'refused' }).end();
         return;
       }
       if (mode === 'reject' && purpose === 'review') {

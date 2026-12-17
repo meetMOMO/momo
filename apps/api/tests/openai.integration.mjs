@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { asUser, sql, isLocalUser } from '@momo/momo-database';
+import { asUser, sql, isLocalUser } from '@meetMOMO/momo-database';
 import { fixture } from './fixture.mjs';
 import { chatRoutes } from '../dist/chat/routes.js';
 import { createEngine, executeTurn } from '../dist/chat/engine.js';
@@ -36,7 +36,7 @@ async function personal(t) {
   const request = (path, body, method = body ? 'POST' : 'GET') =>
     app.request(path, {
       method,
-      headers: { cookie, 'X-Ember': 'chat', 'Content-Type': 'application/json' },
+      headers: { cookie, 'X-Momo': 'chat', 'Content-Type': 'application/json' },
       body: body && JSON.stringify(body)
     });
   const registered = await request('/login', {

@@ -7,7 +7,7 @@ import {
   screeningAlerts,
   screeningHealth,
   sql
-} from '@momo/momo-database';
+} from '@meetMOMO/momo-database';
 // Trusted operator entry point. Neither the queue nor its replay switch is exposed over HTTP.
 const db = connect();
 try {

@@ -208,13 +208,13 @@ importers:
 
   apps/api:
     dependencies:
-      '@momo/momo-admission':
+      '@meetMOMO/momo-admission':
         specifier: workspace:*
         version: link:../../packages/admission
-      '@momo/momo-database':
+      '@meetMOMO/momo-database':
         specifier: workspace:*
         version: link:../../packages/database
-      '@momo/momo-probe':
+      '@meetMOMO/momo-probe':
         specifier: workspace:*
         version: link:../../packages/probe
       '@hono/node-server':
@@ -229,10 +229,10 @@ importers:
 
   apps/eval:
     dependencies:
-      '@momo/momo-admission':
+      '@meetMOMO/momo-admission':
         specifier: workspace:*
         version: link:../../packages/admission
-      '@momo/momo-probe':
+      '@meetMOMO/momo-probe':
         specifier: workspace:*
         version: link:../../packages/probe
       hono:
@@ -248,7 +248,7 @@ importers:
 
   apps/web:
     dependencies:
-      '@momo/momo-probe':
+      '@meetMOMO/momo-probe':
         specifier: workspace:*
         version: link:../../packages/probe
       '@tanstack/react-query':
@@ -300,13 +300,13 @@ importers:
 
   apps/worker:
     dependencies:
-      '@momo/momo-admission':
+      '@meetMOMO/momo-admission':
         specifier: workspace:*
         version: link:../../packages/admission
-      '@momo/momo-database':
+      '@meetMOMO/momo-database':
         specifier: workspace:*
         version: link:../../packages/database
-      '@momo/momo-probe':
+      '@meetMOMO/momo-probe':
         specifier: workspace:*
         version: link:../../packages/probe
       '@hono/node-server':

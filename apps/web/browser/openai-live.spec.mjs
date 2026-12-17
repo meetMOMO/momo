@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
 test('OpenAI · 真实生成和审核、双向切换、刷新后跨语言追问、删除临时账号', async ({ page }) => {
   test.skip(process.env.MOMO_TEST_OPENAI !== '1', '需要启用 OpenAI 的开发栈，可能产生费用');
   test.setTimeout(415_000);
-  const headers = { 'X-Ember': 'chat' };
+  const headers = { 'X-Momo': 'chat' };
   const { options } = await (await page.request.get('/api/local/model')).json();
   const { model } = options.find(option => option.provider === 'openai' && option.state === 'ready');
   await page.goto('/local');

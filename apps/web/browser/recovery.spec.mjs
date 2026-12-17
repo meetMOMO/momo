@@ -25,7 +25,7 @@ test('001.7 · concurrent windows retry a committed request without duplicating 
   await Promise.all([page, second].map(tab => tab.reload({ waitUntil: 'domcontentloaded' })));
   await Promise.all(
     [page, second].map(async tab => {
-      const res = await tab.request.post(sent.url(), { headers: { 'X-Ember': 'chat' }, data: sent.postDataJSON() });
+      const res = await tab.request.post(sent.url(), { headers: { 'X-Momo': 'chat' }, data: sent.postDataJSON() });
       expect(res.status()).toBe(202);
       expect((await res.json()).state).toBe('committed');
       await expect(tab.locator('[data-reply-id]')).toHaveCount(1);
@@ -36,7 +36,7 @@ test('001.7 · concurrent windows retry a committed request without duplicating 
     })
   );
   const mismatch = await page.request.post(sent.url(), {
-    headers: { 'X-Ember': 'chat' },
+    headers: { 'X-Momo': 'chat' },
     data: { ...sent.postDataJSON(), input: 'different' }
   });
   expect(mismatch.status()).toBe(409);
@@ -68,7 +68,7 @@ test('001,204 · replace a silent notification stream without repeating a send o
   page.on('request', request => {
     if (request.method() === 'POST' && request.url().endsWith('/turns')) sends++;
   });
-  const headers = { 'X-Ember': 'chat' };
+  const headers = { 'X-Momo': 'chat' };
   const login = await page.request.post('/api/chat/login', {
     headers,
     data: { user: 'synthetic-a', password: 'local-a' }

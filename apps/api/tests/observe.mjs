@@ -1,7 +1,7 @@
 import { appendFileSync, readFileSync, existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
-import { sql, connect, queueHealth } from '@momo/momo-database';
+import { sql, connect, queueHealth } from '@meetMOMO/momo-database';
 const file = '/tmp/momo-samples.jsonl';
 const hour = 3600000;
 const build = process.env.OBSERVATION_BUILD;
@@ -68,7 +68,7 @@ if (process.argv[2] === 'report') {
     async function call(path, method = 'GET', data) {
       const r = await fetch('http://api:3000/api/chat' + path, {
         method,
-        headers: { 'Content-Type': 'application/json', 'X-Ember': 'chat', cookie },
+        headers: { 'Content-Type': 'application/json', 'X-Momo': 'chat', cookie },
         body: data && JSON.stringify(data),
         signal: AbortSignal.timeout(6000),
         redirect: 'error'

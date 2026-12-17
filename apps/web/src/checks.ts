@@ -1,4 +1,4 @@
-import type { ProbeApi } from '@momo/momo-probe';
+import type { ProbeApi } from '@meetMOMO/momo-probe';
 import { hc } from 'hono/client';
 
 export type Check = {
@@ -51,10 +51,10 @@ export const checks: Check[] = [
     request: 'HEAD /probe.json',
     async run(signal) {
       const { headers } = await request('/probe.json', signal, 'HEAD');
-      const marker = headers.get('X-Ember-Preview');
+      const marker = headers.get('X-Momo-Preview');
       const sniff = headers.get('X-Content-Type-Options');
       if (marker !== 'static' || sniff !== 'nosniff') throw new Error('请检查 _headers 中的预览标记和 nosniff 配置');
-      return 'X-Ember-Preview: static · X-Content-Type-Options: nosniff';
+      return 'X-Momo-Preview: static · X-Content-Type-Options: nosniff';
     }
   }
 ];

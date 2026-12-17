@@ -1,4 +1,4 @@
-import { sql, type Transaction } from '@momo/momo-database';
+import { sql, type Transaction } from '@meetMOMO/momo-database';
 import { z } from 'zod';
 import { Denied } from './store.js';
 

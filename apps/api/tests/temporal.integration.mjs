@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { confirmFacts, connect, finishJob, sql, takeJob } from '@momo/momo-database';
+import { confirmFacts, connect, finishJob, sql, takeJob } from '@meetMOMO/momo-database';
 import { fixture } from './fixture.mjs';
 import { cases } from './temporal-cases.mjs';
 

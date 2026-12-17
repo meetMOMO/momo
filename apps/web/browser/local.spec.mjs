@@ -49,7 +49,7 @@ test('本机 Qwen · 注册、跨刷新追问、离线草稿与测试账号隔�
   test.skip(process.env.MOMO_TEST_OLLAMA !== '1', '需要本地开发栈和 qwen3:8b');
   test.setTimeout(150000);
   const name = `test-${randomUUID().slice(0, 12)}`;
-  const headers = { 'X-Ember': 'chat' };
+  const headers = { 'X-Momo': 'chat' };
   const pass = randomUUID();
   await localPage(page);
   await page.getByLabel('本机账号', { exact: true }).fill(name);
@@ -91,7 +91,7 @@ test('本机 Qwen · 编辑智能体、跨会话区分姓名、改名和忘记',
   test.skip(process.env.MOMO_TEST_OLLAMA !== '1', '需要本地开发栈和 qwen3:8b');
   test.setTimeout(240000);
   const button = name => page.getByRole('button', { name, exact: true });
-  const headers = { 'X-Ember': 'chat' };
+  const headers = { 'X-Momo': 'chat' };
   const res = await page.request.post('/api/local/login', {
     headers,
     data: { user: `agent-${randomUUID().slice(0, 10)}`, password: randomUUID(), register: true }
@@ -162,7 +162,7 @@ test('本机 Qwen · 编辑智能体、跨会话区分姓名、改名和忘记',
 test('本机 Qwen · Q01–11 多次搬家、间接兴趣和遗忘', async ({ page }) => {
   test.skip(process.env.MOMO_TEST_OLLAMA !== '1', '需要本地开发栈和 qwen3:8b');
   test.setTimeout(360000);
-  const headers = { 'X-Ember': 'chat' };
+  const headers = { 'X-Momo': 'chat' };
   const register = await page.request.post('/api/local/login', {
     headers,
     data: {
@@ -211,7 +211,7 @@ test('本机 Qwen · Q01–11 多次搬家、间接兴趣和遗忘', async ({ pa
 test('本机 Qwen · 颜色与摄影分别记忆、更正及单独忘记', async ({ page }) => {
   test.skip(process.env.MOMO_TEST_OLLAMA !== '1', '需要本地开发栈和 qwen3:8b');
   test.setTimeout(240000);
-  const headers = { 'X-Ember': 'chat' };
+  const headers = { 'X-Momo': 'chat' };
   const button = name => page.getByRole('button', { name, exact: true });
   const register = await page.request.post('/api/local/login', {
     headers,

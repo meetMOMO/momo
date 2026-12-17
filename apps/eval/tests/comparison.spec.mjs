@@ -95,7 +95,7 @@ test('208.2 · A 组经产品接口走原路径，同一模型，按版本确认
   const fetch = vi.fn(async (url, init) => {
     const path = new URL(url).pathname.replace('/api/local', '');
     const body = init.body ? JSON.parse(init.body) : undefined;
-    calls.push({ path, method: init.method, body, momo: init.headers['X-Ember'], cookie: init.headers.cookie });
+    calls.push({ path, method: init.method, body, momo: init.headers['X-Momo'], cookie: init.headers.cookie });
     if (path === '/login') return respond(200, { user: 'local:x' });
     if (path === '/conversations' && init.method === 'POST') return respond(201, { id: 'c1' });
     if (path === '/conversations/c1/turns' && init.method === 'POST') {

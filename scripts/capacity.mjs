@@ -28,7 +28,7 @@ await laboratory(async ({ start, docker, compose, psql }) => {
   async function call(server, path, method = 'GET', payload) {
     return fetch(`${server.url}/api/chat${path}`, {
       method,
-      headers: { cookie, 'Content-Type': 'application/json', 'X-Ember': 'chat' },
+      headers: { cookie, 'Content-Type': 'application/json', 'X-Momo': 'chat' },
       body: payload && JSON.stringify(payload),
       signal: AbortSignal.timeout(8000)
     });

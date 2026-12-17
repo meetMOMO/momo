@@ -1,4 +1,4 @@
-import type { ProbeApi } from '@momo/momo-probe';
+import type { ProbeApi } from '@meetMOMO/momo-probe';
 import { hc } from 'hono/client';
 
 export async function smoke(api: string, worker: string) {

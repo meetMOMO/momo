@@ -17,7 +17,7 @@ import {
   candidateList,
   decide,
   isLocalUser
-} from '@momo/momo-database';
+} from '@meetMOMO/momo-database';
 import { ticket, speechConsent, streamAudio } from './speech.js';
 import { inbox, greetingConsent } from './greetings.js';
 import { localLogin } from './local-account.js';
@@ -79,7 +79,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     c.header('Cache-Control', 'private, no-store');
     if (
       c.req.method !== 'GET' &&
-      (c.req.header('Sec-Fetch-Site') === 'cross-site' || c.req.header('X-Ember') !== 'chat')
+      (c.req.header('Sec-Fetch-Site') === 'cross-site' || c.req.header('X-Momo') !== 'chat')
     )
       return c.json({ error: 'forbidden' }, 403);
     await next();

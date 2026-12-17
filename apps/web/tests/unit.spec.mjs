@@ -7,7 +7,7 @@ test.each([
   ['site', () => new Response('<html>unrelated</html>')],
   ['route', () => new Response('Page not found', { status: 404 })],
   ['asset', () => Response.json({ app: 'other', probe: 'static-v1' })],
-  ['headers', () => new Response(null, { headers: { 'X-Ember-Preview': 'static' } })]
+  ['headers', () => new Response(null, { headers: { 'X-Momo-Preview': 'static' } })]
 ])('does not report false success for %s', async (id, response) => {
   vi.stubGlobal('fetch', response);
   const result = await measure(checks.find(check => check.id === id));

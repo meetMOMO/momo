@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { asUser, buildProjection, renderProjection, sql, type Database, type Projection } from '@momo/momo-database';
+import { asUser, buildProjection, renderProjection, sql, type Database, type Projection } from '@meetMOMO/momo-database';
 import type { Message } from './companion.js';
 
 // An optional external companion identity (Letta). PostgreSQL stays the only writer of what it may know:

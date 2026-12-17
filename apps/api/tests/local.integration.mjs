@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { asUser, sql, isLocalUser } from '@momo/momo-database';
+import { asUser, sql, isLocalUser } from '@meetMOMO/momo-database';
 import { fixture } from './fixture.mjs';
 import { chatRoutes } from '../dist/chat/routes.js';
 import { createEngine, executeTurn } from '../dist/chat/engine.js';
@@ -17,7 +17,7 @@ test('本机账号独立注册、校验与注销，模拟凭据不能跨入口�
   const request = (path, cookie = '', body) =>
     app.request(path, {
       method: body ? 'POST' : 'GET',
-      headers: { cookie, 'X-Ember': 'chat', 'Content-Type': 'application/json' },
+      headers: { cookie, 'X-Momo': 'chat', 'Content-Type': 'application/json' },
       body: body ? JSON.stringify(body) : undefined
     });
   const login = data => request('/login', '', data);
@@ -137,7 +137,7 @@ test('智能体仅在本机按账号保存，版本冲突不能静默覆盖', as
   const request = (cookie, path, method = 'GET', body) =>
     app.request(path, {
       method,
-      headers: { cookie, 'X-Ember': 'chat', 'Content-Type': 'application/json' },
+      headers: { cookie, 'X-Momo': 'chat', 'Content-Type': 'application/json' },
       body: body && JSON.stringify(body)
     });
   async function register() {
@@ -326,7 +326,7 @@ async function localAccount(t) {
   const request = (path, body, method = body ? 'POST' : 'GET') =>
     app.request(path, {
       method,
-      headers: { cookie, 'X-Ember': 'chat', 'Content-Type': 'application/json' },
+      headers: { cookie, 'X-Momo': 'chat', 'Content-Type': 'application/json' },
       body: body && JSON.stringify(body)
     });
   const registered = await request('/login', {

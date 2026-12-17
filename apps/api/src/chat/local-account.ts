@@ -1,6 +1,6 @@
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
-import { asUser, sql, type Database } from '@momo/momo-database';
+import { asUser, sql, type Database } from '@meetMOMO/momo-database';
 import { z } from 'zod';
 import { Denied } from './store.js';
 

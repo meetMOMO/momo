@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { asUser, connect, sql } from '@momo/momo-database';
+import { asUser, connect, sql } from '@meetMOMO/momo-database';
 import { chatRoutes } from '../dist/chat/routes.js';
 import { createEngine, executeTurn } from '../dist/chat/engine.js';
 import { claim } from '../dist/chat/store.js';
@@ -37,7 +37,7 @@ export async function fixture(t, options = {}) {
   async function account([user, { password }]) {
     const login = await app.request('/login', {
       method: 'POST',
-      headers: { 'X-Ember': 'chat', 'content-type': 'application/json' },
+      headers: { 'X-Momo': 'chat', 'content-type': 'application/json' },
       body: JSON.stringify({ user, password })
     });
     assert.equal(login.status, 200);
@@ -45,7 +45,7 @@ export async function fixture(t, options = {}) {
     function request(path, method = 'GET', body, session = cookie) {
       return app.request(path, {
         method,
-        headers: { 'X-Ember': 'chat', 'Content-Type': 'application/json', cookie: session },
+        headers: { 'X-Momo': 'chat', 'Content-Type': 'application/json', cookie: session },
         body: body && JSON.stringify(body)
       });
     }

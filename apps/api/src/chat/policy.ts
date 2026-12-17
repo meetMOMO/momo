@@ -1,4 +1,4 @@
-import { version } from '@momo/momo-admission';
+import { version } from '@meetMOMO/momo-admission';
 import type { ReplyLanguage } from './language.js';
 import type { Agent } from './agent.js';
 export { version };
@@ -366,7 +366,7 @@ export function syntheticProvider(origin: URL): Provider {
     }).catch(() => {
       throw new Indeterminate();
     });
-    if (res.status === 503 && res.headers.get('X-Ember-Admission') === 'refused') throw new Refused();
+    if (res.status === 503 && res.headers.get('X-Momo-Admission') === 'refused') throw new Refused();
     if (!res.ok) throw new Indeterminate();
     return res.text().catch(() => {
       throw new Indeterminate();

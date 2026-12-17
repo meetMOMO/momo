@@ -1,11 +1,11 @@
 {
-  "name": "@momo/momo-worker",
+  "name": "@meetMOMO/momo-worker",
   "private": true,
   "type": "module",
   "dependencies": {
-    "@momo/momo-admission": "workspace:*",
-    "@momo/momo-database": "workspace:*",
-    "@momo/momo-probe": "workspace:*",
+    "@meetMOMO/momo-admission": "workspace:*",
+    "@meetMOMO/momo-database": "workspace:*",
+    "@meetMOMO/momo-probe": "workspace:*",
     "@hono/node-server": "2.1.12"
   }
 }

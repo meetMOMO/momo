@@ -1,1 +1,1 @@
-export * from '@momo/momo-admission';
+export * from '@meetMOMO/momo-admission';

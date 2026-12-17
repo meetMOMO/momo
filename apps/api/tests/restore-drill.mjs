@@ -10,7 +10,7 @@ import {
   processJob,
   buildExport,
   finishJob
-} from '@momo/momo-database';
+} from '@meetMOMO/momo-database';
 import { chatRoutes } from '../dist/chat/routes.js';
 import { createEngine, executeTurn } from '../dist/chat/engine.js';
 import { greet } from '../dist/chat/greetings.js';
@@ -36,7 +36,7 @@ if (action === 'close') {
     const { proof, user } = receipts.find(row => row.id === id);
     const res = await app.request(`/deletions/${id}/status`, {
       method: 'POST',
-      headers: { 'X-Ember': 'chat', 'Content-Type': 'application/json' },
+      headers: { 'X-Momo': 'chat', 'Content-Type': 'application/json' },
       body: JSON.stringify({ user, proof })
     });
     assert.equal(res.status, 200);
@@ -171,7 +171,7 @@ if (action === 'close') {
       const request = (path, method = 'GET', body) =>
         app.request(path, {
           method,
-          headers: { cookie, 'X-Ember': 'chat', 'Content-Type': 'application/json' },
+          headers: { cookie, 'X-Momo': 'chat', 'Content-Type': 'application/json' },
           body: body && JSON.stringify(body)
         });
       if (action === 'check') {

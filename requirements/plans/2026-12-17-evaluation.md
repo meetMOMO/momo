@@ -224,7 +224,7 @@ C016 至 C020 的[漏报复查](../reviews/momo__momo-api/RV-962a8424-d0fc-4967-
 
 ### 迟到与并发数复验
 
-北京时间 2026-12-17 04:51–04:55，201.4 复现并修复[并发依据缺失与迟到漏计](../reviews/momo__momo-eval/RV-ed8a5c88-e409-4776-a645-4794bfafc9b7.md)。`local-text-1` 的 8 秒截止时间、并发与样本下限、失败和降级上限均未更改。`NX_SKIP_NX_CACHE=true pnpm nx run @momo/momo-eval:test --output-style=static` 在改动前有 3 个新反例失败，修复后 23/23 通过。
+北京时间 2026-12-17 04:51–04:55，201.4 复现并修复[并发依据缺失与迟到漏计](../reviews/momo__momo-eval/RV-ed8a5c88-e409-4776-a645-4794bfafc9b7.md)。`local-text-1` 的 8 秒截止时间、并发与样本下限、失败和降级上限均未更改。`NX_SKIP_NX_CACHE=true pnpm nx run @meetMOMO/momo-eval:test --output-style=static` 在改动前有 3 个新反例失败，修复后 23/23 通过。
 
 - 计时和降级都以每个发送编号首次记录的终态为准。超时后多次收到回复只补记一次迟到。单独上报的迟到普通与降级回复均归超时，不能进入及时可见的分子。缺少有效并发数时标为证据不足。
 - `node scripts/evaluation.mjs text` 复验候选 `e49f90dddd2a`。两个 Beta 均关闭，10 个并发会话，200 条完整普通回复均在 2.5 秒内可见，P50 为 288 毫秒，P95 为 555 毫秒。降级、取消、失败、超时、迟到和长度越界均为 0。含预热的模拟调用 420 次，共 420 单位。
@@ -251,8 +251,8 @@ C016 至 C020 的[漏报复查](../reviews/momo__momo-api/RV-962a8424-d0fc-4967-
 
 | 文件                    | 压缩包 SHA256                                                      |
 | ----------------------- | ------------------------------------------------------------------ |
-| `Ember-review-A-v2.zip` | `9fdcaad93baff925e8e9b50d4df289e1075c4daa03282dab47b162d0daf0cc4d` |
-| `Ember-review-B-v2.zip` | `854a3d3de4064741b470ca71f4181d4e1b732186bfd7e460e7cd3dff6ba25c3f` |
+| `Momo-review-A-v2.zip` | `9fdcaad93baff925e8e9b50d4df289e1075c4daa03282dab47b162d0daf0cc4d` |
+| `Momo-review-B-v2.zip` | `854a3d3de4064741b470ca71f4181d4e1b732186bfd7e460e7cd3dff6ba25c3f` |
 
 从两份解压副本分别取顺序中的前 15 项，合计覆盖 R01–R30。Chromium 六页并行静音测试，每页第一项先跳到最后 0.25 秒，6/6 提示重听。完整播放 30/30 正确显示已完整播放，未填分、未下载评分、无外部请求。原速音频合计约 10 分 30 秒。自动播放只验证页面行为。仍需两名独立评审人各听 30 条、核验人员独立性并统计共同认可数量。302.5 保持待复核。
 
