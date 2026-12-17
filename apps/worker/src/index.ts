@@ -4,6 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { serve } from '@hono/node-server';
 import { checkDatabase, connect, consume, monitor } from '@meetmomo/momo-database';
 import { health } from '@meetmomo/momo-probe';
+import { defaultOrigin, ollamaExtractor } from '@meetmomo/momo-llm';
 
 export async function poll(ready: () => Promise<void>, next: () => Promise<boolean>, signal: AbortSignal) {
   let connected = false;
@@ -26,6 +27,17 @@ if (import.meta.main) {
   const db = connect(process.env.DATABASE_URL, Number.isSafeInteger(pool) && pool > 0 ? pool : 4);
   const cleanup = new URL('/cleanup', process.env.MOCK_ORIGIN ?? 'http://mock:3000');
   const ready = () => checkDatabase(db, 'worker');
+  // Optional local extraction model for people and traits. Without it, only rule-based proposals are made. The
+  // model is fixed by the operator; accuracy first (D-08), so a developer machine may allow a longer timeout.
+  const model = process.env.MOMO_EXTRACT_MODEL?.trim();
+  const timeout = Number(process.env.MOMO_EXTRACT_TIMEOUT_MS);
+  const understand = model
+    ? ollamaExtractor(
+        process.env.MOMO_OLLAMA_ORIGIN?.trim() || defaultOrigin,
+        model,
+        Number.isSafeInteger(timeout) && timeout > 0 && timeout <= 120000 ? timeout : undefined
+      )
+    : undefined;
   const inspectQueue = monitor(db);
   const controller = new AbortController();
   const server = serve({ fetch: health(ready).fetch, port: 3000 });
@@ -39,7 +51,7 @@ if (import.meta.main) {
     async () => {
       await inspectQueue();
       const probe = await consume(db);
-      return (await receive(db, admitted, cleanup)) || probe;
+      return (await receive(db, admitted, cleanup, understand)) || probe;
     },
     controller.signal
   );

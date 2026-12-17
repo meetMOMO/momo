@@ -75,6 +75,11 @@ test('209 · 完美模型在种子集上指标满分，但数据量不足，门�
   expect(extraction.excludedLeaks).toBe(0);
   expect(verdict('fake', intent, extraction)).toEqual({ model: 'fake', pass: false, failures: ['dataset_size'] });
   expect(formatReport([{ model: 'fake', digest: 'x', intent, extraction }])).toContain('未通过：dataset_size');
+  // AC2: the resident memory Ollama reports is part of each row.
+  expect(formatReport([{ model: 'fake', digest: 'x', memoryMb: 6246, intent, extraction }])).toContain(
+    '| x | 6.1 GB |'
+  );
+  expect(formatReport([{ model: 'fake', digest: 'x', intent, extraction }])).toContain('| x | — |');
 });
 
 test('209 · 模型把排除项写成候选、输出非法或超时都计为失败', async () => {

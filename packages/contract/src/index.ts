@@ -8,11 +8,50 @@ import { z } from 'zod';
 // ── Vocabulary ────────────────────────────────────────────────────────────────────────────────────────────
 export const factKeys = ['city', 'housing', 'name', 'preference', 'color', 'job'] as const;
 export type FactKey = (typeof factKeys)[number];
-export type DeletionKey = FactKey | 'all';
+// People and traits (MOMO-EPIC-005) are forgotten as a whole kind, or one item at a time.
+export const memoryScopes = ['people', 'traits'] as const;
+export type MemoryScope = (typeof memoryScopes)[number];
+export type DeletionKey = FactKey | MemoryScope | 'all';
 export type Kind = 'normal' | 'safe' | 'crisis' | 'other' | 'fault';
-export type ProposalKind = 'event' | 'habit';
+export type ProposalKind = 'event' | 'habit' | 'person' | 'trait';
 export type EventProposal = { title: string; date: string; replaces?: string };
 export type HabitProposal = { category: 'fewer_questions'; scope: 'everyday_sharing' };
+// Relations to the user only, never between other people. A pet is listed apart and is not a person.
+export const relationTypes = [
+  'father',
+  'mother',
+  'partner',
+  'child',
+  'sibling',
+  'grandparent',
+  'relative',
+  'friend',
+  'ex',
+  'colleague',
+  'manager',
+  'report',
+  'classmate',
+  'teacher',
+  'roommate',
+  'neighbor',
+  'pet'
+] as const;
+export type RelationType = (typeof relationTypes)[number];
+export const traitCategories = ['routine', 'living', 'diet', 'work_style'] as const;
+export type TraitCategory = (typeof traitCategories)[number];
+// A confirmed person. `aliasSources` names the message each learned alias came from, so deleting that message
+// drops the alias. The name, the relation and the first alias come from the person's own source.
+export type PersonRecord = {
+  name: string | null;
+  relation: RelationType;
+  aliases: string[];
+  aliasSources?: Record<string, number>;
+};
+// A proposed change to a confirmed person: another way the user refers to them, or the end of the relation.
+export type PersonChange =
+  | { action: 'alias'; alias: string; name: string | null; relation: RelationType }
+  | { action: 'end'; name: string | null; relation: RelationType };
+export type TraitRecord = { category: TraitCategory; value: string; stability: 'recurring' | 'stated_stable' };
 
 // ── Requests ──────────────────────────────────────────────────────────────────────────────────────────────
 export const uuid = z.uuid();
@@ -27,8 +66,10 @@ export const messageRequest = z.strictObject({
     .refine(text => !!text.trim())
 });
 export const deletionScope = z.strictObject({
-  key: z.enum([...factKeys, 'all']),
-  extras: z.array(z.number().int().positive()).max(1000).default([])
+  key: z.enum([...factKeys, ...memoryScopes, 'all']),
+  extras: z.array(z.number().int().positive()).max(1000).default([]),
+  // One person or one trait. Only with the matching key.
+  item: uuid.optional()
 });
 export const deletionRequest = deletionScope.extend({ revision: z.string().length(64) });
 const text = (limit: number) =>
@@ -48,6 +89,32 @@ export const agentInput = z.strictObject({
   style: text(120),
   version: z.number().int().nonnegative()
 });
+// Edits of a confirmed person on the memory page. Each names the revision the user saw.
+const label = z
+  .string()
+  .trim()
+  .min(1)
+  .max(20)
+  .regex(/^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} .·'’_-]*$/u);
+export const personEdit = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('rename'), revision: z.number().int().nonnegative(), name: label }),
+  z.strictObject({ action: z.literal('add_alias'), revision: z.number().int().nonnegative(), alias: label }),
+  z.strictObject({ action: z.literal('remove_alias'), revision: z.number().int().nonnegative(), alias: label }),
+  z.strictObject({
+    action: z.literal('merge'),
+    revision: z.number().int().nonnegative(),
+    into: uuid,
+    intoRevision: z.number().int().nonnegative()
+  })
+]);
+export const memoryFeatures = z.strictObject({
+  reflection: z.boolean().optional(),
+  events: z.boolean().optional(),
+  people: z.boolean().optional(),
+  traits: z.boolean().optional()
+});
+export type PersonEdit = z.input<typeof personEdit>;
+export type MemoryFeatures = z.input<typeof memoryFeatures>;
 export type LoginRequest = z.input<typeof loginRequest>;
 export type MessageRequest = z.input<typeof messageRequest>;
 export type DeletionScope = z.input<typeof deletionScope>;
@@ -111,7 +178,10 @@ export type MemoryFact = {
   uncertain: boolean;
   latest: boolean;
 };
-// A rejected or revoked proposal keeps no content, so `proposal` may be null for either kind.
+// A rejected or revoked proposal keeps no content, so `proposal` may be null for any kind.
+// `sources` lists every message an item rests on: a trait collects several, a person gains one per learned alias.
+// `subject_id` ties a proposed person change to the confirmed person it changes. `uncertain` marks a trait with
+// no new evidence for 180 days: it is no longer used until the user mentions it again.
 export type MemoryProposal = {
   id: string;
   state: string;
@@ -121,22 +191,50 @@ export type MemoryProposal = {
   created_at: string;
   decided_at: string | null;
   expired: boolean;
-} & ({ kind: 'event'; proposal: EventProposal | null } | { kind: 'habit'; proposal: HabitProposal | null });
+  sources?: number[];
+  subject_id?: string | null;
+  uncertain?: boolean;
+} & (
+  | { kind: 'event'; proposal: EventProposal | null }
+  | { kind: 'habit'; proposal: HabitProposal | null }
+  | { kind: 'person'; proposal: PersonRecord | PersonChange | null }
+  | { kind: 'trait'; proposal: TraitRecord | null }
+);
+// “About me” (MOMO-US-111 AC5): every confirmed item by category with its sources. The export carries the same view.
+export type AboutItem<P> = { id: string; state: string; proposal: P | null; sources: number[]; uncertain?: boolean };
+export type AboutMe = {
+  facts: { key: FactKey; value: string | null; sources: number[] }[];
+  events: AboutItem<EventProposal>[];
+  habits: AboutItem<HabitProposal>[];
+  people: AboutItem<PersonRecord>[];
+  traits: AboutItem<TraitRecord>[];
+};
 export type MemoryStatus = {
   enabled: boolean;
   version: number;
   reflection: boolean;
   events: boolean;
+  people: boolean;
+  traits: boolean;
   timezone: string | null;
   facts: MemoryFact[];
   candidates: MemoryProposal[];
+  about: AboutMe;
 };
-// PUT /memory/candidates/:id/<action>
-export type Decision = { id: string; state: string; proposal: EventProposal | HabitProposal | null; revision: number };
+// PUT /memory/candidates/:id/<action> and POST /people/:id
+export type Decision = {
+  id: string;
+  state: string;
+  proposal: EventProposal | HabitProposal | PersonRecord | PersonChange | TraitRecord | null;
+  revision: number;
+};
 
 // POST /deletions/preview
 export type DeletionPlan = {
   key: DeletionKey;
+  // One person or trait, and every memory item the deletion removes by choice (the item and its changes).
+  item?: string;
+  items: string[];
   cutoff: number;
   revision: string;
   turns: number[];

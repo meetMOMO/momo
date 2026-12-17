@@ -1,0 +1,515 @@
+import { createHash } from 'node:crypto';
+import { sql } from 'drizzle-orm';
+import {
+  extractionRules,
+  extractionSignal,
+  mentionedPeople,
+  personLabelAllowed,
+  traitReady,
+  traitUncertain,
+  validateExtraction,
+  type KnownPerson,
+  type PersonProposal,
+  type RejectReason,
+  type TraitProposal
+} from '@meetmomo/momo-core';
+import type {
+  PersonChange,
+  PersonEdit,
+  PersonRecord,
+  RelationType,
+  TraitCategory,
+  TraitRecord
+} from '@meetmomo/momo-contract';
+import { logger } from '@meetmomo/momo-probe/log';
+import type { Transaction } from './index.js';
+import type { Job } from './outbox.js';
+
+// People and traits (MOMO-US-110, 111). The extraction model proposes, the validator in core decides what may be
+// proposed, and only the user confirms. Keys of a proposal are hashed, so a rejected or blocked row keeps no
+// readable content and still stops a replayed job from proposing the same thing again.
+const digest = (text: string) => createHash('sha256').update(text.normalize('NFKC')).digest('hex').slice(0, 16);
+const numbers = (ids: readonly number[]) => sql`${`{${ids.join(',')}}`}::integer[]`;
+
+type PersonRow = { id: string; state: string; proposal: PersonRecord | null; source_no: number; sources: number[] };
+export type ConfirmedPerson = KnownPerson & { state: string; sources: number[] };
+// Confirmed and ended people. An ended relation still prevents a duplicate, but it cannot be ended again.
+export async function confirmedPeople(tx: Transaction): Promise<ConfirmedPerson[]> {
+  const rows = (
+    await tx.execute<PersonRow>(sql`select m.id,m.state,m.proposal,m.source_no,
+      coalesce((select array_agg(s.source_no order by s.source_no) from memory_sources s where s.item_id=m.id),array[m.source_no]) as sources
+      from memory_items m where m.kind='person' and m.subject_id is null and m.state in ('confirmed','ended') and m.proposal is not null
+      order by m.source_no`)
+  ).rows;
+  return rows.map(r => ({
+    id: r.id,
+    name: r.proposal!.name,
+    aliases: r.proposal!.aliases,
+    relation: r.proposal!.relation,
+    ended: r.state === 'ended',
+    state: r.state,
+    sources: r.sources
+  }));
+}
+
+// Read under the job's guard. Nothing to extract (switches off, no cue) returns null and costs no model call.
+export async function extractionPlan(tx: Transaction, job: Job) {
+  const [row] = (
+    await tx.execute<{
+      input: string | null;
+      kind: string;
+      people: boolean;
+      traits: boolean;
+    }>(sql`select t.input,t.kind,a.people,a.traits
+      from turns t join accounts a on a.user_id=t.user_id where t.id=${job.reference} and t.state='committed' and t.removed_at is null`)
+  ).rows;
+  if (!row?.input || row.kind !== 'normal') return null;
+  const known = row.people ? await confirmedPeople(tx) : [];
+  const signal = extractionSignal(row.input, known);
+  if (!((row.people && signal.people) || (row.traits && signal.traits))) return null;
+  // Names of confirmed people go to the model only while the people switch is on.
+  return { input: row.input, known };
+}
+
+type Source = { input: string; source_no: number; people: boolean; traits: boolean };
+// Runs in the job's final transaction. The switches, the known people and the source are read again here, so a
+// result that arrives after a switch, consent or deletion change writes nothing it no longer may.
+export async function recordExtraction(tx: Transaction, job: Job, raw: unknown, at: Date) {
+  const [row] = (
+    await tx.execute<Source>(sql`select t.input,t.source_no,a.people,a.traits from turns t join accounts a on a.user_id=t.user_id
+      where t.id=${job.reference} and t.state='committed' and t.kind='normal' and t.removed_at is null`)
+  ).rows;
+  if (!row?.input || !(row.people || row.traits)) return;
+  const known = await confirmedPeople(tx);
+  const result = validateExtraction(row.input, raw, known);
+  let people = 0;
+  let traits = 0;
+  if (row.people) for (const p of result.people) people += await proposePerson(tx, job, row, p, known, at);
+  if (row.traits) for (const t of result.traits) traits += await collectTrait(tx, job, row, t, at);
+  // Counts by reason only. Never the claims, the text or the model output.
+  const rejected: Partial<Record<RejectReason, number>> = {};
+  for (const r of result.rejected) rejected[r.reason] = (rejected[r.reason] ?? 0) + 1;
+  logger.info('reflect_extraction', { job: job.id, people, traits, rejected });
+}
+
+async function proposePerson(
+  tx: Transaction,
+  job: Job,
+  source: Source,
+  p: PersonProposal,
+  known: readonly ConfirmedPerson[],
+  at: Date
+) {
+  let key: string;
+  let subject: string | null = null;
+  let proposal: PersonRecord | PersonChange;
+  if (p.action === 'new') {
+    key = `new:${p.relation}:${digest(p.name ?? p.alias)}`;
+    proposal = { name: p.name, relation: p.relation, aliases: [p.alias] };
+  } else {
+    const person = known.find(k => k.id === p.personId)!;
+    subject = person.id;
+    if (p.action === 'alias') {
+      key = `alias:${person.id}:${digest(p.alias)}`;
+      proposal = { action: 'alias', alias: p.alias, name: person.name, relation: person.relation };
+    } else {
+      key = `end:${person.id}`;
+      proposal = { action: 'end', name: person.name, relation: person.relation };
+    }
+  }
+  // A person the user already has, is deciding on, or turned down is never proposed a second time.
+  const inserted =
+    await tx.execute(sql`insert into memory_items(user_id,turn_id,source_no,kind,key,proposal,state,rules,consent_version,data_version,created_at,subject_id)
+    select ${job.user_id},${job.reference},${source.source_no},'person',${key},${JSON.stringify(proposal)}::jsonb,'proposed',${extractionRules},${job.consent_version},${job.data_version},${at},${subject}
+    where not exists(select 1 from memory_items where kind='person' and key=${key} and (state in ('proposed','confirmed','rejected','withdrawn') or turn_id=${job.reference}))
+    on conflict do nothing`);
+  return inserted.rowCount ?? 0;
+}
+
+// One explicit long-term statement proposes at once. Anything else collects evidence (source numbers only) until
+// two conversations at least 24 hours apart agree. New evidence for a confirmed trait keeps it current.
+async function collectTrait(tx: Transaction, job: Job, source: Source, t: TraitProposal, at: Date) {
+  const key = `${t.category}/${digest(t.value)}`;
+  const [item] = (
+    await tx.execute<{ id: string; state: string }>(
+      sql`select id,state from memory_items where kind='trait' and key=${key} and state<>'blocked' order by state in ('collecting','proposed','confirmed') desc,created_at desc limit 1`
+    )
+  ).rows;
+  const record: TraitRecord = { category: t.category, value: t.value, stability: t.stability };
+  if (item && !['collecting', 'proposed', 'confirmed'].includes(item.state)) return 0;
+  if (!item) {
+    const ready = t.stability === 'stated_stable';
+    const [created] = (
+      await tx.execute<{
+        id: string;
+      }>(sql`insert into memory_items(user_id,turn_id,source_no,kind,key,proposal,state,rules,consent_version,data_version,created_at)
+        values (${job.user_id},${job.reference},${source.source_no},'trait',${key},${ready ? JSON.stringify(record) : null}::jsonb,${ready ? 'proposed' : 'collecting'},${extractionRules},${job.consent_version},${job.data_version},${at})
+        on conflict do nothing returning id`)
+    ).rows;
+    if (!created) return 0;
+    await addSource(tx, job, created.id, source.source_no);
+    return ready ? 1 : 0;
+  }
+  await addSource(tx, job, item.id, source.source_no);
+  if (item.state !== 'collecting') return 0;
+  const evidence = (
+    await tx.execute<{
+      conversation_id: string;
+      received_at: string;
+    }>(sql`select t.conversation_id,t.received_at from memory_sources s
+      join turns t on t.id=s.turn_id where s.item_id=${item.id} and t.state='committed' and t.removed_at is null`)
+  ).rows.map(e => ({
+    conversationId: e.conversation_id,
+    at: new Date(e.received_at),
+    stability: 'recurring' as const
+  }));
+  if (!(t.stability === 'stated_stable' || traitReady(evidence))) return 0;
+  await tx.execute(sql`update memory_items set state='proposed',proposal=${JSON.stringify(record)}::jsonb,revision=revision+1,
+    consent_version=${job.consent_version},data_version=${job.data_version},rules=${extractionRules} where id=${item.id} and state='collecting'`);
+  return 1;
+}
+function addSource(tx: Transaction, job: Job, item: string, sourceNo: number) {
+  return tx.execute(sql`insert into memory_sources(user_id,item_id,turn_id,source_no) values (${job.user_id},${item},${job.reference},${sourceNo})
+    on conflict do nothing`);
+}
+
+// ── User decisions (memory page) ─────────────────────────────────────────────────────────────────────────────
+type Locked = {
+  id: string;
+  kind: string;
+  state: string;
+  proposal: unknown;
+  revision: number;
+  turn_id: string;
+  source_no: number;
+  subject_id: string | null;
+};
+// Applies a confirmed alias or end to the person it names. The change row stays as the record of its source.
+export async function applyPersonChange(tx: Transaction, user: string, c: Locked, at: Date) {
+  const change = c.proposal as PersonChange;
+  const [person] = (
+    await tx.execute<{ id: string; state: string; proposal: PersonRecord }>(
+      sql`select id,state,proposal from memory_items where id=${c.subject_id} and kind='person' and subject_id is null and state in ('confirmed','ended') for update`
+    )
+  ).rows;
+  if (!person) return false;
+  if (change.action === 'end' && person.state !== 'confirmed') return false;
+  if (change.action === 'alias') {
+    const next = withAlias(person.proposal, change.alias, c.source_no);
+    await tx.execute(
+      sql`update memory_items set proposal=${JSON.stringify(next)}::jsonb,revision=revision+1 where id=${person.id}`
+    );
+  } else
+    await tx.execute(
+      sql`update memory_items set state='ended',valid_until=${at},decided_at=${at},revision=revision+1 where id=${person.id}`
+    );
+  await tx.execute(sql`insert into memory_sources(user_id,item_id,turn_id,source_no) values (${user},${person.id},${c.turn_id},${c.source_no})
+    on conflict do nothing`);
+  return true;
+}
+function withAlias(record: PersonRecord, alias: string, source?: number): PersonRecord {
+  if (alias === record.name || record.aliases.includes(alias)) return record;
+  return {
+    ...record,
+    aliases: [...record.aliases, alias],
+    ...(source === undefined ? {} : { aliasSources: { ...record.aliasSources, [alias]: source } })
+  };
+}
+
+// Rename, add or remove an alias, or merge into another person. Each names the revision the user saw. Merging is
+// only ever the user's decision: the extraction never joins two people, even with the same name.
+export async function editPerson(
+  tx: Transaction,
+  a: { user_id: string; memory: boolean },
+  id: string,
+  edit: PersonEdit
+) {
+  if (!a.memory) return;
+  const lock = (target: string) =>
+    tx.execute<{ id: string; state: string; proposal: PersonRecord; revision: number; source_no: number }>(
+      sql`select id,state,proposal,revision,source_no from memory_items where id=${target} and kind='person' and subject_id is null and state in ('confirmed','ended') and proposal is not null for update`
+    );
+  const [person] = (await lock(id)).rows;
+  if (!person || person.revision !== edit.revision) return;
+  let record = person.proposal;
+  if (edit.action === 'rename') {
+    if (!personLabelAllowed(edit.name)) return;
+    record = { ...record, name: edit.name, aliases: record.aliases.filter(x => x !== edit.name) };
+  } else if (edit.action === 'add_alias') {
+    if (!personLabelAllowed(edit.alias) || edit.alias === record.name || record.aliases.includes(edit.alias)) return;
+    record = withAlias(record, edit.alias);
+  } else if (edit.action === 'remove_alias') {
+    if (!record.aliases.includes(edit.alias)) return;
+    const rest = Object.fromEntries(
+      Object.entries(record.aliasSources ?? {}).filter(([alias]) => alias !== edit.alias)
+    );
+    record = { ...record, aliases: record.aliases.filter(x => x !== edit.alias), aliasSources: rest };
+  } else {
+    if (edit.into === id) return;
+    const [into] = (await lock(edit.into)).rows;
+    if (!into || into.revision !== edit.intoRevision) return;
+    // Every label of the merged person becomes an alias, tied to the source it came from.
+    let merged = into.proposal;
+    for (const label of [person.proposal.name, ...person.proposal.aliases])
+      if (label) merged = withAlias(merged, label, person.proposal.aliasSources?.[label] ?? person.source_no);
+    await tx.execute(
+      sql`update memory_items set proposal=${JSON.stringify(merged)}::jsonb,revision=revision+1 where id=${into.id}`
+    );
+    await tx.execute(sql`insert into memory_sources(user_id,item_id,turn_id,source_no)
+      select user_id,${into.id}::uuid,turn_id,source_no from memory_sources where item_id=${id}
+      union select user_id,${into.id}::uuid,turn_id,source_no from memory_items where id=${id} on conflict do nothing`);
+    await tx.execute(sql`delete from memory_sources where item_id=${id}`);
+    await tx.execute(sql`update memory_items set subject_id=${into.id} where subject_id=${id}`);
+    await tx.execute(
+      sql`update turns set used_keys=array_replace(used_keys,${`person:${id}`},${`person:${into.id}`}) where ${`person:${id}`}=any(used_keys)`
+    );
+    // The merged row stays as an empty marker of its source, so a replayed job cannot propose it again.
+    await tx.execute(
+      sql`update memory_items set state='superseded',proposal=null,subject_id=${into.id},revision=revision+1 where id=${id}`
+    );
+    return { id: into.id, state: 'confirmed', proposal: merged, revision: into.revision + 1 };
+  }
+  await tx.execute(
+    sql`update memory_items set proposal=${JSON.stringify(record)}::jsonb,revision=revision+1 where id=${id}`
+  );
+  return { id, state: person.state, proposal: record, revision: person.revision + 1 };
+}
+
+// ── Removal ──────────────────────────────────────────────────────────────────────────────────────────────────
+// What a deletion of the given source messages takes with it. A person goes with its own source, and an alias
+// with the message it was learned from. A trait goes when no source remains; with some left, it moves to the
+// earliest one, and an unconfirmed trait goes back to collecting if the rest no longer meets the evidence rule.
+// Takes the user explicitly, so the operator's restore can run it outside row-level security.
+export async function dropSources(tx: Transaction, user: string, sourceNos: readonly number[]) {
+  if (!sourceNos.length) return;
+  // Most accounts have neither people nor traits: one cheap check instead of the full pass.
+  const present = await tx.execute(
+    sql`select 1 from memory_items where user_id=${user} and kind in ('person','trait') limit 1`
+  );
+  if (!present.rowCount) return;
+  const nos = numbers(sourceNos);
+  await tx.execute(sql`delete from memory_items where user_id=${user} and kind='person' and source_no=any(${nos})`);
+  const learned = (
+    await tx.execute<{
+      id: string;
+      proposal: PersonRecord;
+    }>(sql`select id,proposal from memory_items m where user_id=${user} and kind='person'
+      and proposal->'aliasSources' is not null and exists(select 1 from jsonb_each_text(proposal->'aliasSources') e where e.value::int=any(${nos}))`)
+  ).rows;
+  for (const p of learned) {
+    const gone = Object.entries(p.proposal.aliasSources ?? {}).filter(([, n]) => sourceNos.includes(n));
+    const drop = new Set(gone.map(([alias]) => alias));
+    const record: PersonRecord = {
+      ...p.proposal,
+      aliases: p.proposal.aliases.filter(x => !drop.has(x)),
+      aliasSources: Object.fromEntries(Object.entries(p.proposal.aliasSources ?? {}).filter(([x]) => !drop.has(x)))
+    };
+    await tx.execute(
+      sql`update memory_items set proposal=${JSON.stringify(record)}::jsonb,revision=revision+1 where id=${p.id}`
+    );
+  }
+  const reopened = (
+    await tx.execute<{
+      id: string;
+    }>(sql`select distinct m.id from memory_items m join memory_sources s on s.item_id=m.id
+      where m.user_id=${user} and m.kind='trait' and m.state='proposed' and m.proposal->>'stability'='recurring' and s.source_no=any(${nos})`)
+  ).rows.map(r => r.id);
+  await tx.execute(sql`delete from memory_sources where user_id=${user} and source_no=any(${nos})`);
+  await tx.execute(
+    sql`delete from memory_items m where user_id=${user} and kind='trait' and not exists(select 1 from memory_sources s where s.item_id=m.id)`
+  );
+  await tx.execute(sql`update memory_items m set turn_id=s.turn_id,source_no=s.source_no
+    from (select distinct on (item_id) item_id,turn_id,source_no from memory_sources where user_id=${user} order by item_id,source_no) s
+    where m.id=s.item_id and m.user_id=${user} and m.kind='trait' and m.source_no=any(${nos})`);
+  for (const id of reopened) {
+    const evidence = (
+      await tx.execute<{
+        conversation_id: string;
+        received_at: string;
+      }>(sql`select t.conversation_id,t.received_at from memory_sources s
+        join turns t on t.id=s.turn_id where s.item_id=${id}`)
+    ).rows.map(e => ({
+      conversationId: e.conversation_id,
+      at: new Date(e.received_at),
+      stability: 'recurring' as const
+    }));
+    if (evidence.length && !traitReady(evidence))
+      await tx.execute(
+        sql`update memory_items set state='collecting',proposal=null,revision=revision+1 where id=${id} and state='proposed'`
+      );
+  }
+}
+
+// Removes a conversation's memory: every event, habit and fact from it or corrected by it, and whatever people
+// and traits rest on its messages. A reply elsewhere that used an event, person or trait which goes with it is
+// removed too, as a deletion preview would require. The API route and the operator's restore share it.
+export async function removeConversationMemory(tx: Transaction, user: string, conversation: string) {
+  const sources = (
+    await tx.execute<{ source_no: number }>(
+      sql`select source_no from turns where user_id=${user} and conversation_id=${conversation}`
+    )
+  ).rows.map(r => r.source_no);
+  const nos = numbers(sources);
+  const derived = (
+    await tx.execute<{ key: string }>(sql`select kind||':'||id as key from memory_items m where user_id=${user} and (
+      (kind in ('event','person') and source_no=any(${nos}))
+      or (kind='trait' and not exists(select 1 from memory_sources s where s.item_id=m.id and not s.source_no=any(${nos}))))`)
+  ).rows.map(r => r.key);
+  await tx.execute(
+    sql`delete from memory_items where user_id=${user} and kind in ('fact','event','habit') and (turn_id in(select id from turns where user_id=${user} and conversation_id=${conversation}) or corrected_by in(select id from turns where user_id=${user} and conversation_id=${conversation}))`
+  );
+  await dropSources(tx, user, sources);
+  if (!derived.length) return;
+  const keys = sql`${`{${derived.map(k => JSON.stringify(k)).join(',')}}`}::text[]`;
+  const touched = (
+    await tx.execute<{
+      conversation_id: string;
+    }>(sql`update turns set state='removed',input=null,reply=null,removed_at=clock_timestamp(),lease_until=null,used_keys='{}',context_sources='{}'
+      where user_id=${user} and conversation_id<>${conversation} and state<>'removed' and used_keys && ${keys} returning conversation_id`)
+  ).rows;
+  for (const id of new Set(touched.map(r => r.conversation_id)))
+    await tx.execute(sql`update conversations set revision=revision+1 where id=${id} and user_id=${user}`);
+}
+
+// ── Context ──────────────────────────────────────────────────────────────────────────────────────────────────
+const relationZh: Record<RelationType, string> = {
+  father: '爸爸',
+  mother: '妈妈',
+  partner: '伴侣',
+  child: '孩子',
+  sibling: '兄弟姐妹',
+  grandparent: '祖辈',
+  relative: '亲戚',
+  friend: '朋友',
+  ex: '前任',
+  colleague: '同事',
+  manager: '上司',
+  report: '下属',
+  classmate: '同学',
+  teacher: '老师',
+  roommate: '室友',
+  neighbor: '邻居',
+  pet: '宠物'
+};
+const relationEn: Record<RelationType, string> = {
+  father: 'father',
+  mother: 'mother',
+  partner: 'partner',
+  child: 'child',
+  sibling: 'sibling',
+  grandparent: 'grandparent',
+  relative: 'relative',
+  friend: 'friend',
+  ex: 'ex-partner',
+  colleague: 'colleague',
+  manager: 'manager',
+  report: 'direct report',
+  classmate: 'classmate',
+  teacher: 'teacher',
+  roommate: 'roommate',
+  neighbor: 'neighbor',
+  pet: 'pet'
+};
+const historyCue = /以前|之前|上次|过去|曾经|前任|分手|\b(?:before|used to|previous|former|ex)\b/i;
+// The people this message names, with only a name and a relation. One label naming several people adds no
+// identity: the reply asks which one is meant (as with several plans, MOMO-US-106 AC6). An ended relation is
+// used only when the user asks about the past.
+export async function peopleContext(tx: Transaction, a: { memory: boolean }, input: string, language: 'zh-CN' | 'en') {
+  const none = { lines: [] as string[], used: [] as string[], sources: [] as number[] };
+  if (!a.memory) return none;
+  const asksHistory = historyCue.test(input);
+  const people = (await confirmedPeople(tx)).filter(p => !p.ended || asksHistory);
+  if (!people.length) return none;
+  const { single, ambiguous } = mentionedPeople(input, people);
+  const en = language === 'en';
+  const result = { ...none, lines: [] as string[] };
+  for (const { label, person } of single) {
+    const who = person.name ?? label;
+    const relation = (en ? relationEn : relationZh)[person.relation];
+    if (person.ended)
+      result.lines.push(
+        en
+          ? `${who} used to be the user's ${relation}; that relationship has ended. Mention it only about the past.`
+          : `${who}曾是用户的${relation}，这段关系已经结束。只在谈到过去时提及。`
+      );
+    else if (person.relation === 'pet')
+      result.lines.push(
+        en
+          ? `"${label}" is the user's pet${person.name && person.name !== label ? `, ${person.name}` : ''}, not a person. Only its name is known; do not invent its story or any other relation.`
+          : `「${label}」是用户的宠物${person.name && person.name !== label ? `${person.name}` : ''}，不是人。只知道名字，不要编造它的经历，也不要推断其他关系。`
+      );
+    else
+      result.lines.push(
+        en
+          ? `"${label}" is ${who}, the user's ${relation}. Only the name and relation are known; do not invent anything else about them.`
+          : `用户提到的「${label}」是${who}（${relation}）。只知道名字和关系，不要编造这个人的经历或其他信息。`
+      );
+    result.used.push(`person:${person.id}`);
+    result.sources.push(...person.sources);
+  }
+  for (const { label, people: list } of ambiguous) {
+    const options = list.map(p =>
+      en ? `${p.name ?? label} (${relationEn[p.relation]})` : `${relationZh[p.relation]}${p.name ?? label}`
+    );
+    result.lines.push(
+      en
+        ? `"${label}" could be ${options.join(' or ')}. Do not guess which one; if it matters, ask naturally.`
+        : `「${label}」可能是${options.join('，也可能是')}。不要猜是哪一位，需要时自然地问清楚。`
+    );
+    for (const p of list) {
+      result.used.push(`person:${p.id}`);
+      result.sources.push(...p.sources);
+    }
+  }
+  return result;
+}
+
+export type TraitRow = { id: string; proposal: TraitRecord; sources: number[]; last: string };
+// Confirmed traits, newest evidence first. They apply while long-term memory is on, even after the traits
+// switch is turned off, until the user withdraws them.
+export async function confirmedTraits(tx: Transaction, a: { memory: boolean }): Promise<TraitRow[]> {
+  if (!a.memory) return [];
+  return (
+    await tx.execute<TraitRow>(sql`select m.id,m.proposal,array_agg(s.source_no order by s.source_no) as sources,max(t.received_at) as last
+      from memory_items m join memory_sources s on s.item_id=m.id join turns t on t.id=s.turn_id
+      where m.kind='trait' and m.state='confirmed' and m.proposal is not null group by m.id order by max(t.received_at) desc`)
+  ).rows;
+}
+const categoryZh: Record<TraitCategory, string> = {
+  routine: '作息',
+  living: '生活方式',
+  diet: '饮食口味',
+  work_style: '工作学习方式'
+};
+const categoryEn: Record<TraitCategory, string> = {
+  routine: 'routine',
+  living: 'living situation',
+  diet: 'food',
+  work_style: 'work or study'
+};
+// Up to three current traits for a plan or advice. One with no evidence for 180 days is not used; the reply may
+// ask whether it still holds.
+export function traitLines(rows: readonly TraitRow[], at: Date, language: 'zh-CN' | 'en') {
+  const en = language === 'en';
+  const fresh = rows.filter(r => !traitUncertain(new Date(r.last), at)).slice(0, 3);
+  const stale = rows.find(r => traitUncertain(new Date(r.last), at));
+  const lines: string[] = [];
+  const label = (r: TraitRow) =>
+    en
+      ? `${categoryEn[r.proposal.category]}: ${r.proposal.value}`
+      : `${categoryZh[r.proposal.category]}：${r.proposal.value}`;
+  if (fresh.length)
+    lines.push(
+      en
+        ? `The user confirmed these habits: ${fresh.map(label).join('; ')}. Take them into account and say which one you relied on. Do not infer health or anything else from them, and do not invent details.`
+        : `用户确认过的生活习惯：${fresh.map(label).join('；')}。安排或建议时可以考虑，并点明依据；不要据此推断健康或其他情况，也不要编造细节。`
+    );
+  if (stale && fresh.length < 3)
+    lines.push(
+      en
+        ? `More than six months ago the user mentioned "${label(stale)}" and has not since. Do not plan around it; if it matters, first ask whether it still holds.`
+        : `用户半年多以前提过「${label(stale)}」，之后没有再提。不要直接据此安排；如果相关，可以先问一句现在是否还是这样。`
+    );
+  const used = [...fresh, ...(stale && fresh.length < 3 ? [stale] : [])];
+  return { lines, used: used.map(r => `trait:${r.id}`), sources: used.flatMap(r => r.sources) };
+}

@@ -14,9 +14,11 @@ import {
   type HabitProposal,
   type Upcoming
 } from '@meetmomo/momo-core';
-import type { MemoryProposal } from '@meetmomo/momo-contract';
+import { traitUncertain } from '@meetmomo/momo-core';
+import type { MemoryProposal, PersonChange, PersonRecord, TraitRecord } from '@meetmomo/momo-contract';
 import type { Transaction } from './index.js';
 import type { Job } from './outbox.js';
+import { applyPersonChange } from './understanding.js';
 
 // Runs for one committed, ordinary source under the same lease and consent checks as other memory jobs.
 export async function reflect(tx: Transaction, job: Job, at: Date) {
@@ -54,17 +56,21 @@ async function upcomingEvents(tx: Transaction, at: Date, zone: string) {
   ).rows;
 }
 
+type Proposal = EventProposal | HabitProposal | PersonRecord | PersonChange | TraitRecord;
 export type Candidate = {
   id: string;
   kind: CandidateKind;
   state: string;
-  proposal: EventProposal | HabitProposal | null;
+  proposal: Proposal | null;
   revision: number;
   source_no: number;
   conversation_id: string;
   created_at: string;
   decided_at: string | null;
   expired: boolean;
+  sources: number[];
+  subject_id: string | null;
+  last: string | null;
 };
 type Account = {
   user_id: string;
@@ -74,35 +80,51 @@ type Account = {
   timezone: string | null;
 };
 // Proposals of the current consent and data versions, plus decided rows the user may still act on or review.
+// A decided row stays listed after an unrelated deletion: its own deletion removes it. Evidence still being
+// collected for a trait, and changes already applied to a person, are never listed.
 export async function candidateList(tx: Transaction, a: Account, at: Date): Promise<MemoryProposal[]> {
   if (!a.memory) return [];
   const today = a.timezone ? localDate(at, a.timezone) : null;
   const rows = (
     await tx.execute<
       Omit<Candidate, 'expired'>
-    >(sql`select m.id,m.kind,m.state,m.proposal,m.revision,m.source_no,t.conversation_id,m.created_at,m.decided_at
+    >(sql`select m.id,m.kind,m.state,m.proposal,m.revision,m.source_no,t.conversation_id,m.created_at,m.decided_at,m.subject_id,
+      coalesce((select array_agg(s.source_no order by s.source_no) from memory_sources s where s.item_id=m.id),array[m.source_no]) as sources,
+      (select max(st.received_at) from memory_sources s join turns st on st.id=s.turn_id where s.item_id=m.id) as last
       from memory_items m join turns t on t.id=m.turn_id join conversations c on c.id=t.conversation_id and c.revoked_at is null
-      where m.kind<>'fact' and m.data_version=${a.data_version} and (
-        (m.state='proposed' and m.consent_version=${a.memory_version} and t.state='committed' and t.removed_at is null)
-        or m.state in ('confirmed','ended','superseded','withdrawn'))
+      where m.kind<>'fact' and (
+        (m.state='proposed' and m.data_version=${a.data_version} and m.consent_version=${a.memory_version} and t.state='committed' and t.removed_at is null)
+        or (m.state in ('confirmed','ended','superseded','withdrawn') and (m.kind<>'person' or m.subject_id is null)))
       order by m.source_no desc,m.created_at desc`)
   ).rows;
-  // Each row's kind and proposal were written together by reflect() or decide(), so the pairing holds.
-  return rows.map(
-    r =>
-      ({
-        ...r,
-        expired: r.kind === 'event' && r.state === 'confirmed' && !!today && (r.proposal as EventProposal).date < today
-      }) as MemoryProposal
-  );
+  // Each row's kind and proposal were written together by reflect(), the extraction or decide(), so the pairing holds.
+  return rows.map(({ last, ...r }) => {
+    const item = {
+      ...r,
+      expired: r.kind === 'event' && r.state === 'confirmed' && !!today && (r.proposal as EventProposal).date < today
+    };
+    // Only people and traits carry several sources and a subject.
+    if (r.kind !== 'person' && r.kind !== 'trait')
+      return Object.fromEntries(
+        Object.entries(item).filter(([field]) => field !== 'sources' && field !== 'subject_id')
+      ) as MemoryProposal;
+    return {
+      ...item,
+      ...(r.kind === 'trait'
+        ? { uncertain: r.state === 'confirmed' && !!last && traitUncertain(new Date(last), at) }
+        : {})
+    } as MemoryProposal;
+  });
 }
 
 export type Decision = 'confirm' | 'reject' | 'edit' | 'end' | 'withdraw';
 export type Edit = { title?: string; date?: string };
+type Switches = { reflection: boolean; events: boolean; people: boolean; traits: boolean };
+const switchFor = { event: 'events', habit: 'reflection', person: 'people', trait: 'traits' } as const;
 // Every decision names the revision the user saw. A stale view, revoked consent or deleted source changes nothing.
 export async function decide(
   tx: Transaction,
-  a: Account & { reflection: boolean; events: boolean },
+  a: Account & Switches,
   id: string,
   action: Decision,
   revision: number,
@@ -112,23 +134,38 @@ export async function decide(
   if (!a.memory) return;
   const [c] = (
     await tx.execute<{
+      id: string;
       kind: CandidateKind;
       state: string;
-      proposal: EventProposal | HabitProposal | null;
+      proposal: Proposal | null;
       revision: number;
       consent_version: number;
       data_version: number;
+      turn_id: string;
+      source_no: number;
+      subject_id: string | null;
       source: boolean;
-    }>(sql`select m.kind,m.state,m.proposal,m.revision,m.consent_version,m.data_version,
+    }>(sql`select m.id,m.kind,m.state,m.proposal,m.revision,m.consent_version,m.data_version,m.turn_id,m.source_no,m.subject_id,
       exists(select 1 from turns t join conversations c on c.id=t.conversation_id where t.id=m.turn_id and t.state='committed' and t.removed_at is null and c.revoked_at is null) as source
       from memory_items m where m.id=${id} and m.kind<>'fact' for update`)
   ).rows;
-  if (!c || c.revision !== revision || c.data_version !== a.data_version) return;
-  const enabled = c.kind === 'event' ? a.events : a.reflection;
+  if (!c || c.revision !== revision) return;
+  const enabled = a[switchFor[c.kind]];
   if (action === 'confirm' || action === 'reject' || action === 'edit') {
-    if (c.state !== 'proposed' || c.consent_version !== a.memory_version || !c.source) return;
+    if (
+      c.state !== 'proposed' ||
+      c.consent_version !== a.memory_version ||
+      c.data_version !== a.data_version ||
+      !c.source
+    )
+      return;
     if (action !== 'reject' && !enabled) return;
-  } else if (c.state !== 'confirmed' || (action === 'end' && c.kind !== 'event')) return;
+  } else if (
+    c.state !== 'confirmed' ||
+    (c.kind === 'person' && c.subject_id) ||
+    (action === 'end' && c.kind !== 'event' && c.kind !== 'person')
+  )
+    return;
   let proposal = c.proposal;
   if (action === 'edit') {
     if (c.kind !== 'event' || !a.timezone) return;
@@ -161,6 +198,12 @@ export async function decide(
       await tx.execute(
         sql`update memory_items set state='superseded',valid_until=${at},decided_at=${at} where id=${replaces} and kind='event' and state='confirmed'`
       );
+    // A change to a person applies to that person; the person and each trait keep their own sources.
+    if (c.kind === 'person' && c.subject_id) {
+      if (!(await applyPersonChange(tx, a.user_id, c, at))) return;
+    } else if (c.kind === 'person')
+      await tx.execute(sql`insert into memory_sources(user_id,item_id,turn_id,source_no) values (${a.user_id},${id},${c.turn_id},${c.source_no})
+        on conflict do nothing`);
   }
   // A rejection keeps no proposed content. Its row only blocks a replayed job from proposing it again.
   await tx.execute(sql`update memory_items set state=${state},decided_at=${at},revision=revision+1,

@@ -12,6 +12,7 @@ describe('009 · 当轮意图告警', () => {
       timeout: 0,
       error: 0,
       invalid: 0,
+      conflict: 0,
       p95Ms: 120,
       labels: {}
     };
@@ -30,6 +31,7 @@ describe('009 · 当轮意图告警', () => {
       timeout: 0,
       error: 0,
       invalid: 0,
+      conflict: 0,
       p95Ms: 1800,
       labels: {}
     };

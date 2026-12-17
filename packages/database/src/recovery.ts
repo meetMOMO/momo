@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import type { Database } from './index.js';
+import { dropSources, removeConversationMemory } from './understanding.js';
 
 export type Anchor = { seq: number; digest: string };
 export type Entry = Anchor & { record: string };
@@ -59,10 +60,7 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
         );
       } else if (op === 'revoke') {
         await tx.execute(sql`update conversations set revoked_at=now() where user_id=${user} and id=${d.id}`);
-        await tx.execute(
-          sql`delete from memory_items where user_id=${user} and (turn_id in(select id from turns where conversation_id=${d.id})
-            or corrected_by in(select id from turns where conversation_id=${d.id}))`
-        );
+        await removeConversationMemory(tx, user, d.id);
         await tx.execute(
           sql`update turns set state='removed',input=null,reply=null,removed_at=now() where user_id=${user} and conversation_id=${d.id}`
         );
@@ -81,9 +79,18 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
             or (kind='fact' and (key=${d.fact_key}
               or (${d.fact_key}='color' and key='preference' and value in ('蓝色','绿色'))
               or source_no=any((select extras from deletions where id=${d.id})::int[])))
-            or (kind<>'fact' and source_no=any((select sources from deletions where id=${d.id})::int[]))))
+            or (kind in ('event','habit') and source_no=any((select sources from deletions where id=${d.id})::int[]))))
             or corrected_by in (select t.id from turns t join deletions x on x.id=${d.id} where t.user_id=${user} and t.source_no=any(x.sources)))`
         );
+        // People and traits: the chosen kind or item, then whatever rested on the removed messages.
+        const [kind, item] = String(d.fact_key).split(':');
+        if (kind === 'people' || kind === 'traits')
+          await tx.execute(
+            sql`delete from memory_items where user_id=${user} and kind=${kind === 'people' ? 'person' : 'trait'} and source_no<=${d.cutoff}`
+          );
+        else if ((kind === 'person' || kind === 'trait') && item)
+          await tx.execute(sql`delete from memory_items where user_id=${user} and kind=${kind} and id=${item}::uuid`);
+        await dropSources(tx, user, Array.isArray(d.sources) ? d.sources : []);
         await tx.execute(
           sql`update memory_items f set retained_by=${d.id} from deletions d where f.user_id=${user} and f.kind='fact' and d.id=${d.id} and f.source_no=any(d.sources)`
         );
@@ -99,7 +106,7 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
           await tx.execute(sql`delete from greetings where user_id=${user}`);
           await tx.execute(sql`update conversations set revoked_at=now() where user_id=${user}`);
           await tx.execute(
-            sql`update accounts set deleted_at=now(),memory=false,speech=false,greeting=false,memory_version=memory_version+1,speech_version=speech_version+1,greeting_version=greeting_version+1,paused_at=null,last_input=null,timezone=null,region='unknown',greeting_start=null where user_id=${user}`
+            sql`update accounts set deleted_at=now(),memory=false,reflection=false,events=false,people=false,traits=false,speech=false,greeting=false,memory_version=memory_version+1,speech_version=speech_version+1,greeting_version=greeting_version+1,paused_at=null,last_input=null,timezone=null,region='unknown',greeting_start=null where user_id=${user}`
           );
         }
       }

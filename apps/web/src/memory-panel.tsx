@@ -7,8 +7,10 @@ import type {
   DeletionReceipt,
   DeletionStatus,
   MemoryProposal,
-  MemoryStatus
+  MemoryStatus,
+  PersonEdit
 } from '@meetmomo/momo-contract';
+import { AboutMe, PeopleSection, describeUnderstanding, useUnderstandingText } from './people-panel';
 
 const copy = {
   'zh-CN': {
@@ -19,6 +21,8 @@ const copy = {
       preference: '个人偏好',
       color: '喜欢的颜色',
       job: '求职近况',
+      people: '身边的人',
+      traits: '生活习惯',
       all: '全部数据'
     },
     stages: { online: '在线清理', external: '外部副本', backup: '备份轮换' },
@@ -62,7 +66,10 @@ const copy = {
     confirmDeletion: '确认删除',
     allowEvents: '对话后整理有日期的安排（试验）',
     allowReflection: '学习我确认过的交流习惯',
+    allowPeople: '记住我提到的家人、朋友和同事（试验）',
+    allowTraits: '慢慢了解我的作息和生活习惯（试验）',
     featureHint: '只会提出候选，经你确认后才在其他会话使用。需要先开启长期记忆。',
+    oneItem: '这一项',
     timezoneMissing: '整理安排需要知道你的时区，请重新登录后再试。',
     proposals: '待确认的记忆变化',
     confirmed: '已确认的安排与习惯',
@@ -91,6 +98,8 @@ const copy = {
       preference: 'Personal preference',
       color: 'Favorite color',
       job: 'Job search',
+      people: 'People in my life',
+      traits: 'Habits',
       all: 'All data'
     },
     stages: { online: 'Online cleanup', external: 'External copies', backup: 'Backup rotation' },
@@ -136,6 +145,9 @@ const copy = {
     confirmDeletion: 'Confirm deletion',
     allowEvents: 'Suggest dated plans after conversations (trial)',
     allowReflection: 'Learn conversation habits I confirm',
+    allowPeople: 'Remember family, friends and colleagues I mention (trial)',
+    allowTraits: 'Get to know my routine and lifestyle over time (trial)',
+    oneItem: 'this item',
     featureHint:
       'These only suggest changes. They are used in other conversations after you confirm. Long-term memory must be on.',
     timezoneMissing: 'Plans need your time zone. Sign in again, then try once more.',
@@ -243,8 +255,11 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
           setSettings({
             reflection: false,
             events: false,
+            people: false,
+            traits: false,
             timezone: null,
             candidates: [],
+            about: { facts: [], events: [], habits: [], people: [], traits: [] },
             ...result
           });
       } catch {
@@ -277,7 +292,7 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
       setBusy(false);
     }
   }
-  function feature(name: 'reflection' | 'events', enabled: boolean) {
+  function feature(name: 'reflection' | 'events' | 'people' | 'traits', enabled: boolean) {
     void act(async () => {
       await api('/memory/features', 'PUT', { [name]: enabled });
     });
@@ -287,8 +302,15 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
       await api(`/candidates/${c.id}/${action}`, 'POST', { revision: c.revision, ...edit });
     });
   }
-  function preview(key: Key, extras: number[] = []) {
-    void act(async () => setPlan(await api<Plan>('/deletions/preview', 'POST', { key, extras })));
+  function preview(key: Key, extras: number[] = [], item?: string) {
+    void act(async () =>
+      setPlan(await api<Plan>('/deletions/preview', 'POST', { key, extras, ...(item ? { item } : {}) }))
+    );
+  }
+  function editPerson(id: string, body: PersonEdit) {
+    void act(async () => {
+      await api(`/people/${id}`, 'POST', body);
+    });
   }
   function confirm() {
     if (plan)
@@ -296,7 +318,8 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
         const result = await api<Receipt>('/deletions', 'POST', {
           key: plan.key,
           revision: plan.revision,
-          extras: plan.extras
+          extras: plan.extras,
+          ...(plan.item ? { item: plan.item } : {})
         });
         setSettings(undefined);
         setFile(undefined);
@@ -346,7 +369,7 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
             />{' '}
             {text.allowLongTerm}
           </label>
-          {(['events', 'reflection'] as const).map(name => (
+          {(['events', 'reflection', 'people', 'traits'] as const).map(name => (
             <label key={name}>
               <input
                 type="checkbox"
@@ -354,15 +377,38 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
                 disabled={!settings.enabled}
                 onChange={e => feature(name, e.target.checked)}
               />{' '}
-              {name === 'events' ? text.allowEvents : text.allowReflection}
+              {
+                {
+                  events: text.allowEvents,
+                  reflection: text.allowReflection,
+                  people: text.allowPeople,
+                  traits: text.allowTraits
+                }[name]
+              }
             </label>
           ))}
           <p>{text.featureHint}</p>
           {settings.enabled && settings.events && !settings.timezone && <p role="note">{text.timezoneMissing}</p>}
-          {settings.enabled && (settings.events || settings.reflection || settings.candidates.length > 0) && (
-            <Candidates settings={settings} act={candidate} />
-          )}
+          {settings.enabled &&
+            (settings.events ||
+              settings.reflection ||
+              settings.people ||
+              settings.traits ||
+              settings.candidates.length > 0) && <Candidates settings={settings} act={candidate} />}
+          {settings.enabled &&
+            (settings.people ||
+              settings.traits ||
+              settings.candidates.some(c => c.kind === 'person' || c.kind === 'trait')) && (
+              <PeopleSection
+                candidates={settings.candidates}
+                act={candidate}
+                edit={editPerson}
+                forget={(key, item) => preview(key, [], item)}
+              />
+            )}
+          {settings.enabled && <AboutMe about={settings.about} />}
           {settings.enabled && settings.facts.length === 0 && <p>{text.noFacts}</p>}
+          <span id="memory-facts" />
           {settings.enabled &&
             settings.facts.map(f => (
               <div className="fact-row" key={`${f.turn_id}/${f.fact_key}/${f.item}`}>
@@ -404,7 +450,7 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
           </div>
           {plan && (
             <div className="privacy-note">
-              <strong>{text.confirmDelete(text.names[plan.key])}</strong>
+              <strong>{text.confirmDelete(plan.item ? text.oneItem : text.names[plan.key])}</strong>
               <p>{text.planDescription(plan.facts ?? 0, plan.turns.length, plan.files ?? 0)}</p>
               <details>
                 <summary>{text.reviewSnippets(plan.key !== 'all')}</summary>
@@ -449,12 +495,24 @@ function Candidates({
 }) {
   const language = useUiLanguage();
   const text = copy[language];
+  const understanding = useUnderstandingText();
   const pending = settings.candidates.filter(c => c.state === 'proposed');
-  const decided = settings.candidates.filter(c => c.state !== 'proposed');
+  // Confirmed people and traits are listed and edited in their own section.
+  const decided = settings.candidates.filter(c => c.state !== 'proposed' && (c.kind === 'event' || c.kind === 'habit'));
   const describe = (c: Candidate) =>
-    c.kind === 'habit' ? text.habitText : `${c.proposal?.date ?? ''} · ${c.proposal?.title ?? ''}`;
+    c.kind === 'habit'
+      ? text.habitText
+      : c.kind === 'event'
+        ? `${c.proposal?.date ?? ''} · ${c.proposal?.title ?? ''}`
+        : (describeUnderstanding(c, understanding)?.describe ?? '');
   const kind = (c: Candidate) =>
-    c.kind === 'habit' ? text.habitKind : c.proposal?.replaces ? text.rescheduleKind : text.eventKind;
+    c.kind === 'habit'
+      ? text.habitKind
+      : c.kind === 'event'
+        ? c.proposal?.replaces
+          ? text.rescheduleKind
+          : text.eventKind
+        : (describeUnderstanding(c, understanding)?.kind ?? '');
   const status = (c: Candidate) =>
     c.state === 'confirmed'
       ? c.expired
@@ -466,7 +524,7 @@ function Candidates({
           ? text.supersededCandidate
           : text.withdrawnCandidate;
   return (
-    <div className="candidates">
+    <div className="candidates" id="memory-candidates">
       <h3>{text.proposals}</h3>
       {pending.length === 0 && <p>{text.noProposals}</p>}
       {pending.map(c => (
@@ -529,7 +587,7 @@ function PendingCandidate({
             </label>
           </span>
         )}
-        <p>{text.sourceMessage(c.source_no)}</p>
+        <p>{(c.sources ?? [c.source_no]).map(n => text.sourceMessage(n)).join(' · ')}</p>
         <a href={`${chatPath}/${c.conversation_id}`}>{text.viewConversation}</a>
       </div>
       <span className="flex gap-2">

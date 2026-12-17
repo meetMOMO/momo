@@ -1,7 +1,20 @@
 import type { Admission } from '@meetmomo/momo-admission';
-import { processJob, failJob, takeJob, localExtractor, type Database } from '@meetmomo/momo-database';
+import {
+  processJob,
+  failJob,
+  takeJob,
+  localExtractor,
+  type Database,
+  type Understander
+} from '@meetmomo/momo-database';
 // The cleanup receiver is the mock service in every current profile. The worker's entry point passes it in.
-export async function receive(db: Database, admitted?: Admission, cleanup = new URL('http://mock:3000/cleanup')) {
+// `understand` is the optional local extraction model for people and traits (MOMO-US-110, 111).
+export async function receive(
+  db: Database,
+  admitted?: Admission,
+  cleanup = new URL('http://mock:3000/cleanup'),
+  understand?: Understander
+) {
   const job = await takeJob(db, undefined, undefined, admitted?.());
   if (!job) return false;
   try {
@@ -19,7 +32,11 @@ export async function receive(db: Database, admitted?: Admission, cleanup = new 
         if (!response.ok) throw new Error('mock failed');
         return response.text();
       },
-      admitted ? { ...localExtractor, admit: user => admitted().includes(user) } : localExtractor
+      {
+        ...localExtractor,
+        ...(admitted ? { admit: (user: string) => admitted().includes(user) } : {}),
+        ...(understand ? { understand } : {})
+      }
     );
   } catch {
     await failJob(db, job);

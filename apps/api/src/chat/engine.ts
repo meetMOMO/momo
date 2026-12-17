@@ -3,7 +3,10 @@ import {
   asUser,
   buildContext,
   confirmedHabit,
+  confirmedTraits,
   eventContext,
+  peopleContext,
+  traitLines,
   queueFacts,
   finishAttempt,
   readyTurnUsers,
@@ -30,9 +33,12 @@ import {
   replyLanguage,
   reviewVerdict,
   riskReasons,
+  ruleIntent,
+  ruleOverride,
   screen,
   sharing,
   support,
+  usesProfile,
   version,
   type FactKey,
   type IntentDecision,
@@ -341,8 +347,8 @@ async function localHistory(
   // A gap (including a crisis response or a filtered pair) ends a listening request.
   let expected = recent.rows[0]?.latest;
   for (const { input, reply, received_at, used_keys, cursor } of recent.rows) {
-    // Events are reread from their confirmed rows each turn. An old reply never carries one forward.
-    if (used_keys.some(key => excludeFromHistory.has(key as FactKey) || key.startsWith('event:'))) continue;
+    // Events, people and traits are reread from their confirmed rows each turn. An old reply never carries one forward.
+    if (used_keys.some(key => excludeFromHistory.has(key as FactKey) || /^(?:event|person|trait):/.test(key))) continue;
     // A misstated value that was corrected never returns through an old question or answer.
     if (retracted.some(value => input.includes(value) || reply.includes(value))) continue;
     remaining -= input.length + reply.length;
@@ -386,6 +392,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     language: selectedLanguage,
     region,
     habit,
+    traits,
     reflect
   } = await watch.time('context', () =>
     checked(engine, t, async tx => {
@@ -405,8 +412,10 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
           region: string;
           reflection: boolean;
           events: boolean;
+          people: boolean;
+          traits: boolean;
         }>(
-          sql`select user_id,memory,memory_version,data_version,timezone,region,reflection,events from accounts where user_id=${t.user_id}`
+          sql`select user_id,memory,memory_version,data_version,timezone,region,reflection,events,people,traits from accounts where user_id=${t.user_id}`
         )
       ).rows;
       const languageTail = await tx.execute<{ input: string }>(sql`
@@ -432,6 +441,11 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       memory.context.push(...events.lines);
       for (const id of events.used) memory.keys.push(`event:${id}` as FactKey);
       memory.sources.push(...events.sources);
+      // Confirmed people the message names, with a name and relation only (MOMO-US-110).
+      const people = await peopleContext(tx, { memory: memoryOn }, questionText(t.input), language);
+      memory.context.push(...people.lines);
+      for (const key of people.used) memory.keys.push(key as FactKey);
+      memory.sources.push(...people.sources);
       return {
         relation: row,
         memory,
@@ -439,17 +453,46 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         language,
         region: settings?.region ?? 'unknown',
         habit: await confirmedHabit(tx, { memory: memoryOn }),
-        reflect: memoryOn && (!!settings?.reflection || !!settings?.events)
+        // Confirmed traits are only read here, and only when this turn could use them: its intent decides
+        // (MOMO-US-111). Without an intent model only the rules can ask for a plan or advice.
+        traits:
+          engine.intent || usesProfile(ruleIntent(t.input) ?? 'other', t.input)
+            ? await confirmedTraits(tx, { memory: memoryOn })
+            : [],
+        reflect: memoryOn && (!!settings?.reflection || !!settings?.events || !!settings?.people || !!settings?.traits)
       };
     })
   );
   const { vad, tone } = emotion(t.input, relation.vad, at.getTime() - new Date(relation.updated_at).getTime());
   const language = history ? replyLanguage(t.input, history.inputs) : selectedLanguage;
   const persona = personal ? localPersona(relation.agent_version) : version.persona;
-  // Accepted rules first, then the optional model. The label shapes only this reply.
-  const intent = await watch.time('intent', () =>
-    recognizeIntent(engine.intent, t.input, history?.inputs.map(i => i.input) ?? [], engine.intentTimeoutMs)
-  );
+  const ruled = personal ? localReply(t.input, tone, history?.inputs) : { tone };
+  // Accepted rules first, then the optional model. The label shapes only this reply. A listening request still
+  // in force (MOMO-US-005) is an accepted rule: the turn is `vent` without asking the model.
+  const listening = 'mode' in ruled && ruled.mode === 'listen' && !ruleIntent(t.input);
+  let intent = listening
+    ? ruleOverride('vent')
+    : await watch.time('intent', () =>
+        recognizeIntent(engine.intent, t.input, history?.inputs.map(i => i.input) ?? [], engine.intentTimeoutMs)
+      );
+  // A confirmed habit for everyday sharing is an accepted rule too (MOMO-US-009 AC3). The model's differing label
+  // is kept as a label pair, and the reply still ends without a question.
+  if (
+    habit &&
+    sharing(t.input) &&
+    !invitesQuestion(t.input) &&
+    (!('mode' in ruled) || ruled.mode === 'chat') &&
+    intent.source === 'model' &&
+    intent.label !== 'share'
+  )
+    intent = ruleOverride('share', intent);
+  // Confirmed traits shape only a plan or advice, at most three, with their sources recorded.
+  if (usesProfile(intent.label, t.input)) {
+    const profile = traitLines(traits, at, language);
+    memory.context.push(...profile.lines);
+    for (const key of profile.used) memory.keys.push(key as FactKey);
+    memory.sources.push(...profile.sources);
+  }
   // A question unrelated to the user carries no long-term memory, so nothing is recorded as its source.
   if (intent.label === 'task') {
     memory.context = [];
@@ -457,7 +500,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     memory.sources = [];
     memory.userName = null;
   }
-  const ruled = personal ? localReply(t.input, tone, history?.inputs) : { tone };
+  memory.sources = [...new Set(memory.sources)].sort((x, y) => x - y);
   // A confident model label may only fill in where the rules saw an ordinary chat turn (MOMO-US-005 stays in charge).
   const expression =
     'mode' in ruled && ruled.mode === 'chat' && intent.source === 'model' && intent.label === 'vent'
@@ -563,6 +606,7 @@ async function commit(engine: Engine, t: Turn, candidate: Candidate, timings: Ti
       cursor=${c.cursor}, committed_at=clock_timestamp(),lease_until=null,persona=${u?.persona ?? version.persona},policy=${version.safety},
       intent=${candidate.intent?.label ?? null},intent_source=${candidate.intent?.source ?? null},
       intent_confidence=${candidate.intent?.confidence ?? null},intent_version=${candidate.intent?.version ?? null},intent_ms=${candidate.intent?.ms ?? null},
+      intent_conflict=${candidate.intent?.conflict ?? null},
       timings=coalesce(timings,'{}'::jsonb) || ${JSON.stringify(timings)}::jsonb
       where id=${t.id} and state='processing' and claim_no=${t.claim_no} and lease_until>clock_timestamp()`);
     if (!changed.rowCount) throw new Stale();

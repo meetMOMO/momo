@@ -15,13 +15,18 @@ import {
   memoryList,
   candidateList,
   decide,
+  editPerson,
+  aboutMe,
+  removeConversationMemory,
   isLocalUser
 } from '@meetmomo/momo-database';
 import {
   deletionRequest,
   deletionScope,
   loginRequest as login,
+  memoryFeatures,
   messageRequest as message,
+  personEdit,
   uuid,
   type AgentProfile,
   type Channels,
@@ -236,36 +241,40 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
         version: a.data_version,
         reflection: a.reflection,
         events: a.events,
+        people: a.people,
+        traits: a.traits,
         timezone: a.timezone,
         facts: await memoryList(tx, engine.clock()),
-        candidates: await candidateList(tx, a, engine.clock())
+        candidates: await candidateList(tx, a, engine.clock()),
+        about: await aboutMe(tx, engine.clock())
       }))) satisfies MemoryStatus
     )
   );
-  // Both switches need long-term memory. Turning one off stops new proposals and drops undecided ones.
+  // Every switch needs long-term memory. Turning one off stops new proposals and drops undecided ones, including
+  // evidence a trait was still collecting. What the user already confirmed applies until they withdraw it.
   app.put('/memory/features', async c => {
-    const body = z
-      .strictObject({ reflection: z.boolean().optional(), events: z.boolean().optional() })
-      .parse(await c.req.json());
+    const body = memoryFeatures.parse(await c.req.json());
     await authorized(db, c.get('session'), async (tx, a) => {
-      if (!a.memory && (body.reflection || body.events)) throw new Denied(409);
+      if (!a.memory && (body.reflection || body.events || body.people || body.traits)) throw new Denied(409);
       for (const [feature, kind] of [
         ['reflection', 'habit'],
-        ['events', 'event']
+        ['events', 'event'],
+        ['people', 'person'],
+        ['traits', 'trait']
       ] as const) {
         if (body[feature] === undefined || body[feature] === a[feature]) continue;
         await tx.execute(sql`update accounts set ${sql.raw(feature)}=${body[feature]} where user_id=${a.user_id}`);
         if (!body[feature])
           await tx.execute(
-            sql`update memory_items set state='blocked',proposal=null where user_id=${a.user_id} and kind=${kind} and state='proposed'`
+            sql`update memory_items set state='blocked',proposal=null where user_id=${a.user_id} and kind=${kind} and state in ('proposed','collecting')`
           );
       }
       const [after] = (
-        await tx.execute<{ reflection: boolean; events: boolean }>(
-          sql`select reflection,events from accounts where user_id=${a.user_id}`
+        await tx.execute<{ reflection: boolean; events: boolean; people: boolean; traits: boolean }>(
+          sql`select reflection,events,people,traits from accounts where user_id=${a.user_id}`
         )
       ).rows;
-      if (!after!.reflection && !after!.events)
+      if (!after!.reflection && !after!.events && !after!.people && !after!.traits)
         await tx.execute(
           sql`update outbox set state='cancelled',lease_until=null where user_id=${a.user_id} and operation='reflect' and state in ('queued','processing','failed')`
         );
@@ -290,20 +299,29 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
       if (!result) throw new Denied(409);
       return c.json(result satisfies Decision);
     });
+  // Rename, change aliases or merge a confirmed person (MOMO-US-110 AC7). Ending and withdrawing use the candidate
+  // actions; deleting one person uses the deletion preview with key `people` and the person's id.
+  app.post('/people/:id', async c => {
+    const id = uuid.parse(c.req.param('id'));
+    const edit = personEdit.parse(await c.req.json());
+    const result = await authorized(db, c.get('session'), (tx, a) => editPerson(tx, a, id, edit));
+    if (!result) throw new Denied(409);
+    return c.json(result satisfies Decision);
+  });
   app.put('/memory', async c => {
     const { enabled } = z.strictObject({ enabled: z.boolean() }).parse(await c.req.json());
     await authorized(db, c.get('session'), (tx, a) => consent(tx, a, enabled));
     return c.body(null, 204);
   });
   app.post('/deletions/preview', async c => {
-    const { key, extras } = deletionScope.parse(await c.req.json());
-    return c.json(
-      (await authorized(db, c.get('session'), (tx, a) => preview(tx, a, key, extras))) satisfies DeletionPlan
-    );
+    const { key, extras, item } = deletionScope.parse(await c.req.json());
+    const plan = await authorized(db, c.get('session'), (tx, a) => preview(tx, a, key, extras, item));
+    if (!plan) throw new Denied(404);
+    return c.json(plan satisfies DeletionPlan);
   });
   app.post('/deletions', async c => {
-    const { key, revision, extras } = deletionRequest.parse(await c.req.json());
-    const result = await authorized(db, c.get('session'), (tx, a) => erase(tx, a, key, revision, extras)).catch(
+    const { key, revision, extras, item } = deletionRequest.parse(await c.req.json());
+    const result = await authorized(db, c.get('session'), (tx, a) => erase(tx, a, key, revision, extras, item)).catch(
       (error: unknown) => {
         // A server-side SQL error aborts the transaction. A lost COMMIT acknowledgement is ambiguous.
         if (
@@ -494,10 +512,9 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     await authorized(db, c.get('session'), async (tx, a) => {
       const user = a.user_id;
       await conversation(tx, id);
-      // Every memory item from this conversation, and every fact one of its messages corrected.
-      await tx.execute(
-        sql`delete from memory_items where user_id=${user} and (turn_id in(select id from turns where user_id=${user} and conversation_id=${id}) or corrected_by in(select id from turns where user_id=${user} and conversation_id=${id}))`
-      );
+      // Every memory item from this conversation, every fact one of its messages corrected, and whatever people
+      // and traits rest on its messages.
+      await removeConversationMemory(tx, user, id);
       await tx.execute(
         sql`update outbox set state='cancelled',lease_until=null where user_id=${user} and operation in ('memory','reflect') and reference in(select id from turns where user_id=${user} and conversation_id=${id}) and state<>'done'`
       );

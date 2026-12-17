@@ -9,6 +9,8 @@ export type Job = {
   claim_no: number;
   data_version: number;
   consent_version: number;
+  // Earlier failed attempts. An extraction gives up on the model after a few and keeps the rule-based proposals.
+  attempts?: number;
 };
 export async function takeJob(db: Database, ttl = 20000, only?: string, admitted?: string[]) {
   // Revocation pauses delivery work. Deletion and external cleanup still need to run.
@@ -128,9 +130,15 @@ export async function confirmFacts(tx: Transaction, job: Job, at: Date) {
 }
 
 export async function verifyCleanup(tx: Transaction, job: Job) {
+  // People and traits: a whole kind, one item (person:<id>, trait:<id>), a person whose own source went, a trait
+  // with no source left, and any evidence row of a removed message.
   const remains = await tx.execute(sql`select 1 from deletions d where d.id=${job.reference} and (
     exists(select 1 from memory_items m where m.source_no<=d.cutoff and (d.fact_key='all'
-      or (m.kind='fact' and m.key=d.fact_key) or (m.kind<>'fact' and m.source_no=any(d.sources)))) or
+      or (m.kind='fact' and m.key=d.fact_key) or (m.kind in ('event','habit','person') and m.source_no=any(d.sources))
+      or (m.kind='person' and (d.fact_key='people' or d.fact_key='person:'||m.id or d.fact_key='person:'||m.subject_id))
+      or (m.kind='trait' and (d.fact_key='traits' or d.fact_key='trait:'||m.id
+        or not exists(select 1 from memory_sources s where s.item_id=m.id and not s.source_no=any(d.sources)))))) or
+    exists(select 1 from memory_sources s where s.source_no=any(d.sources)) or
     exists(select 1 from turns t where t.source_no<=d.cutoff and (d.fact_key='all' or t.source_no=any(d.sources) or d.fact_key=any(t.used_keys)) and (t.input is not null or t.reply is not null)) or
     exists(select 1 from exports e where e.data_version<d.version and e.body is not null))`);
   if (remains.rowCount) throw new Error('cleanup_incomplete');

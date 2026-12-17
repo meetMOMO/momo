@@ -1,6 +1,7 @@
 import type { IntentLabel, KnownPerson } from '@meetmomo/momo-core';
 import type { ExtractionCase, IntentCase } from './understand-types.js';
 import { intentData } from './understand-data/intent.js';
+import { freshIntentData } from './understand-data/intent-fresh.js';
 import { peopleData } from './understand-data/people.js';
 import { traitSequences } from './understand-data/traits.js';
 
@@ -261,13 +262,14 @@ export const seedExtractionCases: ExtractionCase[] = [
   { id: 't-en-4', lang: 'en', input: 'I feel like pizza tonight.', ...none, tag: 'transient' }
 ];
 
-export const intentCases: IntentCase[] = [...seedIntentCases, ...intentData];
+export const intentCases: IntentCase[] = [...seedIntentCases, ...intentData, ...freshIntentData];
 export const extractionCases: ExtractionCase[] = [...seedExtractionCases, ...peopleData];
 
 export type Split = 'dev' | 'holdout';
 // Deterministic 30% hold-out for the expanded data. Never use the hold-out split to tune a prompt or to train.
 export function splitOf(id: string): Split {
-  if (id.startsWith('i-hold-')) return 'holdout';
+  // h2-: the second hold-out batch, frozen before the next prompt change (understand-data/intent-fresh.ts).
+  if (id.startsWith('i-hold-') || id.startsWith('h2-')) return 'holdout';
   if (!id.startsWith('x-')) return 'dev';
   let hash = 2166136261;
   for (const char of id) hash = Math.imul(hash ^ char.codePointAt(0)!, 16777619);

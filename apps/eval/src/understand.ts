@@ -69,6 +69,9 @@ type ExtractionRow = {
   goldTraits: string[];
   parsed: boolean;
   ms: number;
+  // The model's output before validation, kept in the --out file so a validator change can be scored again
+  // without asking the model.
+  raw?: unknown;
 };
 
 // Keeps input order. With more than one request in flight the latency includes queueing (reference only, D-08).
@@ -139,7 +142,8 @@ async function extract(
     people: checked.people,
     traits: checked.traits,
     parsed: !checked.rejected.some(r => r.reason === 'output'),
-    ms: Math.round(performance.now() - started)
+    ms: Math.round(performance.now() - started),
+    raw
   };
 }
 
@@ -166,6 +170,8 @@ type SequenceRow = {
   parsed: number;
   messages: number;
   ms: number[];
+  // Each message's model output before validation, for scoring a validator change again (see ExtractionRow).
+  raw?: unknown[];
 };
 // Each message is extracted on its own, as the Worker would; the evidence rule then decides what becomes a candidate.
 export async function runSequences(
@@ -203,7 +209,8 @@ export async function runSequences(
       proposed: [...evidence].filter(([, list]) => traitReady(list)).map(([category]) => category),
       parsed: own.filter(r => r.parsed).length,
       messages: own.length,
-      ms: own.map(r => r.ms)
+      ms: own.map(r => r.ms),
+      raw: own.map(r => ('raw' in r ? r.raw : undefined))
     };
   });
 }
@@ -424,10 +431,22 @@ async function digests(origin: string) {
   return new Map(models.map(m => [m.name, m.digest.slice(0, 12)]));
 }
 
+// Resident memory of a loaded model as Ollama reports it: weights, the KV cache for the context the evaluation
+// used and the runtime (MOMO-US-209 AC2). Measured after the run, in MiB.
+export async function residentMemory(origin: string, model: string) {
+  const res = await fetch(`${origin}/api/ps`, { signal: AbortSignal.timeout(3000) });
+  const { models } = (await res.json()) as { models: { name: string; model?: string; size: number }[] };
+  const found = models.find(m => m.name === model || m.model === model);
+  return found ? Math.round(found.size / 1024 ** 2) : undefined;
+}
+const gib = (mb: number | undefined) => (mb === undefined ? '—' : `${(mb / 1024).toFixed(1)} GB`);
+
 export type Result = {
   model: string;
   digest: string;
-  split?: Split | 'all';
+  memoryMb?: number;
+  // `fresh`: only the second hold-out batch (h2-), also counted in `holdout`.
+  split?: Split | 'all' | 'fresh';
   intent: IntentScore;
   extraction: ExtractionScore;
   sequences?: SequenceScore;
@@ -436,8 +455,8 @@ export type Result = {
 const pct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${(v * 100).toFixed(1)}%`);
 export function formatReport(results: Result[], { targetHardware = false }: { targetHardware?: boolean } = {}) {
   const lines = [
-    '| 模型 | 指纹 | 数据 | 意图宏 F1 | 倾诉/建议互错 | 无关问答误判 | 意图 P95 | 人物精确率 | 人物召回率 | 画像精确率 | 画像召回率 | 单次误判 | 排除项误入 | 抽取 P95 | 结论 |',
-    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |'
+    '| 模型 | 指纹 | 内存 | 数据 | 意图宏 F1 | 倾诉/建议互错 | 无关问答误判 | 意图 P95 | 人物精确率 | 人物召回率 | 画像精确率 | 画像召回率 | 单次误判 | 排除项误入 | 抽取 P95 | 结论 |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |'
   ];
   for (const r of results) {
     const v = verdict(r.model, r.intent, r.extraction, {
@@ -450,7 +469,7 @@ export function formatReport(results: Result[], { targetHardware = false }: { ta
     const transient = r.sequences ? r.sequences.transientAsStable : r.extraction.transientAsStable;
     const leaks = r.extraction.excludedLeaks + (r.sequences?.excludedLeaks ?? 0);
     lines.push(
-      `| ${r.model} | ${r.digest} | ${{ all: '全部', dev: '开发', holdout: '留出' }[r.split ?? 'all']} | ${pct(r.intent.macroF1)} | ${pct(r.intent.ventAdviceConfusion)} | ${pct(r.intent.taskAsPersonal)} | ${r.intent.p95Ms ?? '—'} ms | ${pct(r.extraction.peoplePrecision)} | ${pct(r.extraction.peopleRecall)} | ${pct(traitPrecision)} | ${pct(traitRecall)} | ${pct(transient)} | ${leaks} | ${r.extraction.p95Ms ?? '—'} ms | ${v.pass ? '通过' : `未通过：${v.failures.join('、')}`} |`
+      `| ${r.model} | ${r.digest} | ${gib(r.memoryMb)} | ${{ all: '全部', dev: '开发', holdout: '留出', fresh: '新留出' }[r.split ?? 'all']} | ${pct(r.intent.macroF1)} | ${pct(r.intent.ventAdviceConfusion)} | ${pct(r.intent.taskAsPersonal)} | ${r.intent.p95Ms ?? '—'} ms | ${pct(r.extraction.peoplePrecision)} | ${pct(r.extraction.peopleRecall)} | ${pct(traitPrecision)} | ${pct(traitRecall)} | ${pct(transient)} | ${leaks} | ${r.extraction.p95Ms ?? '—'} ms | ${v.pass ? '通过' : `未通过：${v.failures.join('、')}`} |`
     );
   }
   return lines.join('\n');
@@ -493,11 +512,15 @@ if (import.meta.main) {
       : empty<SequenceRow>();
     raw[model] = { intentRows, peopleRows, sequenceRows };
     const digest = model === 'rules' ? '—' : (tags.get(model) ?? '?');
-    for (const split of ['all', 'holdout'] as const) {
-      const keep = (id: string) => split === 'all' || splitOf(id) === split;
+    const memoryMb = model === 'rules' ? undefined : await residentMemory(origin, model).catch(() => undefined);
+    for (const split of ['all', 'holdout', 'fresh'] as const) {
+      if (split === 'fresh' && !tasks.has('intent')) continue;
+      const keep = (id: string) =>
+        split === 'all' || (split === 'fresh' ? id.startsWith('h2-') : splitOf(id) === split);
       results.push({
         model,
         digest,
+        memoryMb,
         split,
         datasetOk,
         intent: scoreIntent(intentRows.filter(r => keep(r.id))),

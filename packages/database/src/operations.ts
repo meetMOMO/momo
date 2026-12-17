@@ -59,6 +59,8 @@ export type IntentHealth = {
   timeout: number;
   error: number;
   invalid: number;
+  // Turns where an accepted rule overruled the model's label.
+  conflict: number;
   p95Ms: number;
   labels: Record<string, number>;
 };
