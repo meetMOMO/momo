@@ -218,6 +218,7 @@
 
 - **已完成（意图）**：共享规则、意图解析与回退（`packages/core/src/understanding.ts`）；API 接入并写入 `turns`；迁移、触发器和汇总函数；Worker 告警；导出；单测和集成测试。补充：仍在生效的倾听请求直接判为 `vent`；已确认少追问习惯时日常分享以规则为准，模型的不同标签记入 `turns.intent_conflict`，`intent_health` 汇总冲突数；`plan`、`advice` 开始决定是否带画像。
 - **已完成（人物与画像）**：迁移 `0001_understanding.sql`（`accounts.people`、`accounts.traits`，`memory_items` 的 `person`、`trait` 与 `collecting` 状态、`subject_id`，`memory_sources` 及其 RLS、授权，更新保留期函数和意图触发器）；Worker 的 `reflect-2`：规则预筛、可选的本机抽取模型（`MOMO_EXTRACT_MODEL`，默认为空）、校验和写候选；确认、拒绝、停用、结束、改名、增删称呼、合并与单独删除；对话中按称呼载入人物、按意图载入画像，记录来源；删除来源、删除会话、按键遗忘、全删、旧快照恢复和清理核验覆盖新数据；「关于我」与导出共用一份视图；记忆页「身边的人」「关于我」和两个开关。110、111 各 AC 的集成测试见故事。
+- **上线门槛的执行**：通过 209 的版本登记在 `approvedModels`，按任务、模型、Ollama 指纹和规则版本匹配。API 和 Worker 启动时核对本机模型指纹，未登记时不使用模型，日志写明原因；开发机试验须设 `MOMO_UNDERSTAND_TRIAL=true`。目前登记为空。
 - **本机冒烟**：`qwen3:8b` 经抽取适配器和校验器跑 6 条合成句（新人物、宠物、转述、假设、结束关系、稳定画像），结论全部正确，单次 6–16 秒。Worker 在调用前把任务租约延长到超时加 5 秒。
 - **准确率优先（D-08）**：意图和抽取都用 `qwen3:8b`；`qwen3:14b` 在扩充评估集的留出集上不比 8B 准，延迟门槛只在目标部署硬件上判定。在评估集达到 209 AC1 的规模之前，`MOMO_INTENT_MODEL` 仍默认为空。
 - **评估**：见[评估报告](2026-12-17-understanding-run.md)。`qwen3:1.7b` 暴露了校验器缺口，已加上原文依据和第一人称检查，三个模型的排除项误入都降为零。

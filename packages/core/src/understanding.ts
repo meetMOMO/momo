@@ -560,3 +560,24 @@ export function mentionedPeople<T extends KnownPerson>(input: string, people: re
   }
   return { single, ambiguous };
 }
+
+// Model versions that passed MOMO-US-209 on the held-out split, by task. Chat and the worker use a local model
+// only when its exact fingerprint and this module's rules version are listed (AC4): a new model, a re-pulled tag
+// or a prompt or validator change falls back to the rules until it is evaluated again and added here with its
+// report. Empty: no version has passed yet (see requirements/plans/2026-12-17-understanding-run.md).
+export type UnderstandingTask = 'intent' | 'extraction';
+export type ApprovedModel = { task: UnderstandingTask; model: string; digest: string; rules: string; report: string };
+export const approvedModels: readonly ApprovedModel[] = [];
+// `digest` is the 12-character prefix Ollama's /api/tags reports and the evaluation prints.
+export function modelApproved(
+  task: UnderstandingTask,
+  model: string,
+  digest: string | undefined,
+  rules = understandingRules,
+  registry: readonly ApprovedModel[] = approvedModels
+) {
+  return (
+    !!digest &&
+    registry.some(a => a.task === task && a.model === model && a.digest === digest.slice(0, 12) && a.rules === rules)
+  );
+}

@@ -40,7 +40,11 @@ test('operator settings are parsed once; blank values mean unset', () => {
   expect(config.database.poolMax).toBe(16);
   expect(config.engine.recheckMs).toBe(500);
   expect(config.local?.ollama).toEqual({ origin: 'http://127.0.0.1:11434', model: 'qwen3:14b' });
-  expect(config.local?.intent).toEqual({ model: 'qwen3:14b', timeoutMs: undefined });
+  expect(config.local?.intent).toEqual({ model: 'qwen3:14b', timeoutMs: undefined, trial: false });
+  // A trial of an unevaluated model must be declared (MOMO-US-209 AC4).
+  expect(
+    loadConfig({ ...developer, MOMO_INTENT_MODEL: 'qwen3:8b', MOMO_UNDERSTAND_TRIAL: 'true' }).local?.intent?.trial
+  ).toBe(true);
   expect(config.local?.preferOpenai).toBe(true);
   expect(config.local?.openai).toBeDefined();
 });
@@ -48,6 +52,7 @@ test('operator settings are parsed once; blank values mean unset', () => {
 test.each([
   ['a missing database', { MOMO_SYNTHETIC: 'true' }],
   ['an unknown channel value', { ...developer, MOMO_SPEECH: 'on' }],
+  ['an unknown trial value', { ...developer, MOMO_UNDERSTAND_TRIAL: 'yes' }],
   ['an unknown evaluation', { ...developer, MOMO_EVALUATION: 'memory' }],
   ['a model tag with spaces', { ...developer, MOMO_OLLAMA_MODEL: 'qwen3 8b' }],
   ['a pool of zero', { ...base, DATABASE_POOL_MAX: '0' }]

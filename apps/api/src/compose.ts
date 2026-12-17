@@ -7,7 +7,7 @@ import { webhook } from './chat/escalation.js';
 import { greet } from './chat/greetings.js';
 import { chatRoutes } from './chat/routes.js';
 import { createEngine, startRunner, type Engine } from './chat/engine.js';
-import { createOllamaProvider, ollamaIntent, openaiProvider, syntheticProvider } from '@meetmomo/momo-llm';
+import { admitModel, createOllamaProvider, ollamaIntent, openaiProvider, syntheticProvider } from '@meetmomo/momo-llm';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
 
 // The composition root. Each profile in the configuration mounts its own engine and routes; nothing below
@@ -59,9 +59,19 @@ export function composeApi(app: Hono, db: Database, config: Config) {
     const engine = tune(createEngine(db, ollama.provider, isLocalUser));
     engine.preferOpenai = local.preferOpenai;
     if (local.intent) {
-      engine.intent = ollamaIntent(ollama.origin, local.intent.model);
+      const { model, timeoutMs, trial } = local.intent;
       // Accuracy first (D-08): a developer machine may need longer than the deployment budget.
-      if (local.intent.timeoutMs) engine.intentTimeoutMs = local.intent.timeoutMs;
+      if (timeoutMs) engine.intentTimeoutMs = timeoutMs;
+      // Only a fingerprint that passed MOMO-US-209 (or a declared trial) labels turns. Until the check answers,
+      // and whenever it refuses, the accepted rules label every turn.
+      void admitModel('intent', ollama.origin, model, { trial }).then(admission => {
+        if (admission.use) engine.intent = ollamaIntent(ollama.origin, model);
+        logger[admission.use && admission.reason === 'approved' ? 'info' : 'warn']('intent_model', {
+          model,
+          reason: admission.reason,
+          used: admission.use
+        });
+      });
     }
     if (local.openai)
       try {

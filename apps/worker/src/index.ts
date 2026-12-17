@@ -4,7 +4,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { serve } from '@hono/node-server';
 import { checkDatabase, connect, consume, monitor } from '@meetmomo/momo-database';
 import { health } from '@meetmomo/momo-probe';
-import { defaultOrigin, ollamaExtractor } from '@meetmomo/momo-llm';
+import { admitModel, defaultOrigin, ollamaExtractor } from '@meetmomo/momo-llm';
+import { logger } from '@meetmomo/momo-probe/log';
 
 export async function poll(ready: () => Promise<void>, next: () => Promise<boolean>, signal: AbortSignal) {
   let connected = false;
@@ -31,13 +32,25 @@ if (import.meta.main) {
   // model is fixed by the operator; accuracy first (D-08), so a developer machine may allow a longer timeout.
   const model = process.env.MOMO_EXTRACT_MODEL?.trim();
   const timeout = Number(process.env.MOMO_EXTRACT_TIMEOUT_MS);
-  const understand = model
-    ? ollamaExtractor(
-        process.env.MOMO_OLLAMA_ORIGIN?.trim() || defaultOrigin,
-        model,
-        Number.isSafeInteger(timeout) && timeout > 0 && timeout <= 120000 ? timeout : undefined
-      )
+  const origin = process.env.MOMO_OLLAMA_ORIGIN?.trim() || defaultOrigin;
+  // Only a fingerprint that passed MOMO-US-209, or a declared developer trial, proposes people and traits.
+  const admission = model
+    ? await admitModel('extraction', origin, model, { trial: process.env.MOMO_UNDERSTAND_TRIAL === 'true' })
     : undefined;
+  if (model)
+    logger[admission?.reason === 'approved' ? 'info' : 'warn']('extraction_model', {
+      model,
+      reason: admission!.reason,
+      used: admission!.use
+    });
+  const understand =
+    model && admission?.use
+      ? ollamaExtractor(
+          origin,
+          model,
+          Number.isSafeInteger(timeout) && timeout > 0 && timeout <= 120000 ? timeout : undefined
+        )
+      : undefined;
   const inspectQueue = monitor(db);
   const controller = new AbortController();
   const server = serve({ fetch: health(ready).fetch, port: 3000 });

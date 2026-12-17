@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import {
+  approvedModels,
   extractionSignal,
+  modelApproved,
   mentionedPeople,
   parseIntent,
   personLabelAllowed,
@@ -458,5 +460,22 @@ describe('111 · 画像校验放宽后仍守住主语和类别', () => {
         .traits
     ).toHaveLength(1);
     expect(check('我读研二，每天泡在实验室', { category: 'work_style', value: '研究生' }).traits).toHaveLength(1);
+  });
+});
+
+describe('209 AC4 · 只有通过评估的模型指纹和规则版本才能进入聊天', () => {
+  const registry = [
+    { task: 'intent' as const, model: 'qwen3:8b', digest: '500a1f067a9f', rules: 'understand-3', report: 'run.md' }
+  ];
+  test('任务、模型、指纹和规则版本都要一致', () => {
+    expect(modelApproved('intent', 'qwen3:8b', '500a1f067a9f782620b4', 'understand-3', registry)).toBe(true);
+    expect(modelApproved('extraction', 'qwen3:8b', '500a1f067a9f', 'understand-3', registry)).toBe(false);
+    expect(modelApproved('intent', 'qwen3:8b', 'bdbd181c33f2', 'understand-3', registry)).toBe(false);
+    expect(modelApproved('intent', 'qwen3:8b', '500a1f067a9f', 'understand-4', registry)).toBe(false);
+    expect(modelApproved('intent', 'qwen3:8b', undefined, 'understand-3', registry)).toBe(false);
+  });
+  test('目前没有通过门槛的版本，默认登记为空', () => {
+    expect(approvedModels).toEqual([]);
+    expect(modelApproved('intent', 'qwen3:8b', '500a1f067a9f')).toBe(false);
   });
 });

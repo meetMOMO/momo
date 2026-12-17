@@ -39,6 +39,8 @@ const schema = z.object({
       .optional()
   ),
   MOMO_INTENT_TIMEOUT_MS: count(1, 120000),
+  // A developer trial of an intent model that has not passed MOMO-US-209. Synthetic data only.
+  MOMO_UNDERSTAND_TRIAL: z.preprocess(blank, z.enum(['true', 'false']).default('false')),
   MOMO_RECHECK_MS: count(50, 10000),
   OPENAI_API_KEY: text,
   OPENAI_MODEL: text
@@ -72,8 +74,15 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
       ? {
           preferOpenai: e.MOMO_CHAT_PROVIDER === 'openai',
           ollama: { origin: e.MOMO_OLLAMA_ORIGIN.replace(/\/+$/, ''), model: e.MOMO_OLLAMA_MODEL },
-          // Off unless the operator names a local model that passed MOMO-US-209. Rules still label every turn.
-          intent: e.MOMO_INTENT_MODEL ? { model: e.MOMO_INTENT_MODEL, timeoutMs: e.MOMO_INTENT_TIMEOUT_MS } : undefined,
+          // Off unless the operator names a local model, and then used only if its fingerprint passed MOMO-US-209
+          // (or a declared trial). Rules still label every turn.
+          intent: e.MOMO_INTENT_MODEL
+            ? {
+                model: e.MOMO_INTENT_MODEL,
+                timeoutMs: e.MOMO_INTENT_TIMEOUT_MS,
+                trial: e.MOMO_UNDERSTAND_TRIAL === 'true'
+              }
+            : undefined,
           // openaiProvider validates the key, model and base URL itself and reads them from the environment.
           openai: e.MOMO_CHAT_PROVIDER === 'openai' || (e.OPENAI_API_KEY && e.OPENAI_MODEL) ? env : undefined
         }
