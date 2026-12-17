@@ -93,6 +93,8 @@ PostgreSQL 和模拟服务仅在 Compose 网络内提供服务。空卷由 [init
 
 修改[表定义](../packages/database/src/schema.ts)后运行 `pnpm db:generate --name=变更名`。复核并提交 `packages/database/drizzle` 下的 SQL 和元数据。`pnpm db:migrate` 可单独执行迁移。`pnpm dev:up` 也会先运行迁移任务，成功后再启动 API 和 Worker。
 
+2026-12-17 起 0000–0026 已合并为 [`0000_baseline.sql`](../packages/database/drizzle/0000_baseline.sql)（[D-11](../requirements/decisions.md#d-11-迁移基线)）。基线后半部分是手写的授权、函数、触发器和其他 schema，drizzle-kit 不会生成它们，修改须写新迁移，不能改基线。已迁到旧 0026 的库会跳过基线，停在更早版本的本地库须重建：`docker compose down -v` 后再运行 `pnpm dev:up`。卷中只有合成数据和本机试聊记录，重建会清空它们。
+
 ## Cloudflare Pages 测试页
 
 [线上预览](https://dev.momo-test.pages.dev/cloudflare)和 `pnpm pages:dev` 启动的 [Wrangler 本地预览](http://127.0.0.1:8788/cloudflare)应显示 4/4。页面验证入口 HTML、静态 JSON、单页路由回退和响应头。点击检测行可展开详情。静态构建不含本地服务探测，预览无需数据库或模型密钥。

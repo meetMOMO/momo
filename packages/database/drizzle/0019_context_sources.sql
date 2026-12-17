@@ -1,1 +1,0 @@
-ALTER TABLE "turns" ADD COLUMN "context_sources" integer[] DEFAULT '{}'::integer[] NOT NULL;

@@ -69,7 +69,7 @@
 - **判定顺序**：输入检查 → 已验收的规则（`sharing`、`fewerQuestionsNow`、`invitesQuestion`、倾听请求） → 模型 → 置信度低于阈值时记为 `other`。阈值首版定为 0.6，按 209 的结果校准。
 - **模型输入**：当轮消息加最近 2 轮已提交问答，不带事实和画像。部署硬件上的超时预算为 300 毫秒；开发机可以用 `MOMO_INTENT_TIMEOUT_MS` 放宽（开发机上 `qwen3:8b` 约需 2 秒，`qwen3:14b` 约需 4.5 秒），超时仍回退为 `other`。提示词版本为 `understand-2`，针对种子集中的三类错误写明了判断要点，并附 4 个不在评估集中的示例。
 - **槽位**：只在本轮内存中使用，不写库。`people` 是当轮称呼原文，供 110 解析人物；`time` 标记是否涉及具体时间，供 105 选择版本。
-- **存储**：`turns` 新增 `intent`、`intent_source`、`intent_confidence`、`intent_version` 和 `intent_ms` 五列（迁移 `0021_intent.sql`），与 `screen` 的记法一致，不存原话。轮次被移除时由触发器 `clear_removed_intent` 清空，覆盖所有删除路径。导出只包含标签。
+- **存储**：`turns` 新增 `intent`、`intent_source`、`intent_confidence`、`intent_version` 和 `intent_ms` 五列（原迁移 `0021_intent.sql`，现已并入 `0000_baseline.sql`），与 `screen` 的记法一致，不存原话。轮次被移除时由触发器 `clear_removed_intent` 清空，覆盖所有删除路径。导出只包含标签。
 - **生效范围**：模型只能把规则判为普通聊天的轮次改为倾听或建议。`task` 清空本轮的长期记忆、称呼和来源记录。其他标签暂不改变回复。
 
 ## 身边的人
@@ -148,7 +148,7 @@
 
 ## 数据模型
 
-意图部分已在 `0021_intent.sql` 落地。人物和画像按 [D-10](../decisions.md#d-10-统一记忆条目) 作为 `memory_items` 的新 kind 落库，计划新增一个迁移，在 `packages/database` 中同步更新表定义：
+意图部分已落地（原 `0021_intent.sql`，现并入 `0000_baseline.sql`）。人物和画像按 [D-10](../decisions.md#d-10-统一记忆条目) 作为 `memory_items` 的新 kind 落库，计划新增一个迁移，在 `packages/database` 中同步更新表定义：
 
 | 对象                     | 改动                                                                                                            |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------- |
@@ -250,19 +250,19 @@
 
 计划改动的代码位置（新文件以实际评审为准）：
 
-| 位置                                               | 改动                                           |
-| -------------------------------------------------- | ---------------------------------------------- |
-| `packages/database/drizzle/0022_understanding.sql` | 人物和画像的新表、约束、RLS、授权和保留期函数  |
-| `packages/database/src/understanding.ts`           | 已完成：意图规则、校验器、消歧和证据门槛       |
-| `packages/database/src/candidates.ts`              | 新增候选类型，确认、拒绝和合并，`reflect-2`    |
-| `packages/database/src/processor.ts`               | `reflect` 按开关调用预筛和抽取                 |
-| `packages/database/src/memory.ts`                  | 按意图选择人物和画像，记录 `context_sources`   |
-| `packages/database/src/privacy.ts`                 | 删除、遗忘和导出覆盖新数据                     |
-| `apps/api/src/chat/intent.ts`                      | 已完成：意图识别客户端，规则优先，超时回退     |
-| `apps/api/src/chat/engine.ts`                      | 已完成：生成前调用意图识别，按标签选择回应方式 |
-| `apps/api/src/chat/routes.ts`                      | 人物和画像的确认、编辑、合并与删除接口         |
-| `apps/web/src/memory-panel.tsx`                    | 「身边的人」「关于我」两页和两个开关           |
-| `apps/eval/src/understand.ts`                      | 已完成：理解层评估和报告                       |
+| 位置                                               | 改动                                                               |
+| -------------------------------------------------- | ------------------------------------------------------------------ |
+| `packages/database/drizzle/0001_understanding.sql` | 人物和画像的新 kind、`memory_sources`、约束、RLS、授权和保留期函数 |
+| `packages/database/src/understanding.ts`           | 已完成：意图规则、校验器、消歧和证据门槛                           |
+| `packages/database/src/candidates.ts`              | 新增候选类型，确认、拒绝和合并，`reflect-2`                        |
+| `packages/database/src/processor.ts`               | `reflect` 按开关调用预筛和抽取                                     |
+| `packages/database/src/memory.ts`                  | 按意图选择人物和画像，记录 `context_sources`                       |
+| `packages/database/src/privacy.ts`                 | 删除、遗忘和导出覆盖新数据                                         |
+| `apps/api/src/chat/intent.ts`                      | 已完成：意图识别客户端，规则优先，超时回退                         |
+| `apps/api/src/chat/engine.ts`                      | 已完成：生成前调用意图识别，按标签选择回应方式                     |
+| `apps/api/src/chat/routes.ts`                      | 人物和画像的确认、编辑、合并与删除接口                             |
+| `apps/web/src/memory-panel.tsx`                    | 「身边的人」「关于我」两页和两个开关                               |
+| `apps/eval/src/understand.ts`                      | 已完成：理解层评估和报告                                           |
 
 ## 微调决策
 
