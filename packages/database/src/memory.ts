@@ -243,8 +243,13 @@ export async function buildContext(tx: Transaction, t: Source, enabled: boolean,
     const selected = candidates.find(f => (history ? !f.latest && !!f.value && !f.overdue : f.active));
     const value = current ? current.value : enabled ? selected?.value : temporary.get(key);
     // For a broad question include the known preferences without listing missing categories.
-    if (question === topics.broad && !value && !candidates[0]?.overdue &&
-        (key === 'color' || (key === 'preference' && knownColor && !history))) continue;
+    if (
+      question === topics.broad &&
+      !value &&
+      !candidates[0]?.overdue &&
+      (key === 'color' || (key === 'preference' && knownColor && !history))
+    )
+      continue;
     keys.add(key);
     if (key === 'name' && !history) userName = null;
     if (candidates[0]?.overdue && !current) {

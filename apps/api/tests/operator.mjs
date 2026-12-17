@@ -137,4 +137,8 @@ test('104 · 旧偏好只拆分已有颜色，保留原始来源与有效期，�
     (await rows()).map(f => f.value),
     ['摄影']
   );
+  assert.deepEqual(
+    (await a.history()).replies.map(r => r.input),
+    ['我喜欢摄影']
+  );
 });
