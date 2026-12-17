@@ -1,0 +1,82 @@
+import { join } from 'node:path';
+import { z } from 'zod';
+import { signedRehearsal } from '@meetmomo/momo-admission';
+import { defaultModel, defaultOrigin } from './chat/ollama.js';
+
+// Every environment variable the API reads, validated once at startup. The rest of the API receives typed
+// values and never reads process.env, so a profile is decided here and nowhere else.
+const blank = (value: unknown) => (typeof value === 'string' && value.trim() === '' ? undefined : value);
+const text = z.preprocess(blank, z.string().trim().min(1).optional());
+const count = (min: number, max: number) => z.preprocess(blank, z.coerce.number().int().min(min).max(max).optional());
+const channel = z.preprocess(blank, z.enum(['off', 'synthetic']).default('off'));
+
+const schema = z.object({
+  DATABASE_URL: z.string().min(1),
+  DATABASE_POOL_MAX: count(1, 100),
+  MOCK_ORIGIN: z.preprocess(blank, z.url().default('http://127.0.0.1:4312')),
+  MOMO_SYNTHETIC: z.preprocess(blank, z.enum(['true', 'false']).default('false')),
+  MOMO_EVALUATION: z.preprocess(blank, z.enum(['review', 'isolated']).optional()),
+  MOMO_SESSION_KEY: text,
+  MOMO_LOCAL_PROJECT: text,
+  MOMO_GREETING: channel,
+  MOMO_SPEECH: channel,
+  MOMO_ADMISSION_TRUST: text,
+  MOMO_ONCALL_PLAN: text,
+  MOMO_CHAT_PROVIDER: z.preprocess(blank, z.enum(['ollama', 'openai']).default('ollama')),
+  MOMO_OLLAMA_ORIGIN: z.preprocess(blank, z.url().default(defaultOrigin)),
+  MOMO_OLLAMA_MODEL: z.preprocess(
+    blank,
+    z
+      .string()
+      .regex(/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/)
+      .default(defaultModel)
+  ),
+  MOMO_INTENT_MODEL: z.preprocess(
+    blank,
+    z
+      .string()
+      .regex(/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/)
+      .optional()
+  ),
+  MOMO_INTENT_TIMEOUT_MS: count(1, 120000),
+  MOMO_RECHECK_MS: count(50, 10000),
+  OPENAI_API_KEY: text,
+  OPENAI_MODEL: text
+});
+
+export type Config = ReturnType<typeof loadConfig>;
+
+export function loadConfig(env: NodeJS.ProcessEnv) {
+  const e = schema.parse(env);
+  const synthetic = e.MOMO_SYNTHETIC === 'true';
+  // A signed rehearsal limits /api/chat to its invited cohort. Unset when no admission variable is present.
+  const admitted = synthetic ? signedRehearsal(env) : undefined;
+  // The developer's own chat (/api/local) only runs in the developer stack, never in a rehearsal or lab.
+  const local = synthetic && e.MOMO_LOCAL_PROJECT === 'momo' && !admitted && e.MOMO_EVALUATION === undefined;
+  return {
+    database: { url: e.DATABASE_URL, poolMax: e.DATABASE_POOL_MAX ?? 10 },
+    mockOrigin: new URL(e.MOCK_ORIGIN),
+    engine: { recheckMs: e.MOMO_RECHECK_MS },
+    // Fixture accounts, mock receivers and synthetic data only (/api/chat).
+    synthetic: synthetic
+      ? {
+          evaluation: e.MOMO_EVALUATION,
+          admitted,
+          sessionKey: e.MOMO_SESSION_KEY,
+          channels: { greeting: e.MOMO_GREETING === 'synthetic', speech: e.MOMO_SPEECH === 'synthetic' },
+          oncallPlan:
+            e.MOMO_ONCALL_PLAN ?? (e.MOMO_ADMISSION_TRUST ? join(e.MOMO_ADMISSION_TRUST, 'oncall.json') : undefined)
+        }
+      : undefined,
+    local: local
+      ? {
+          preferOpenai: e.MOMO_CHAT_PROVIDER === 'openai',
+          ollama: { origin: e.MOMO_OLLAMA_ORIGIN.replace(/\/+$/, ''), model: e.MOMO_OLLAMA_MODEL },
+          // Off unless the operator names a local model that passed MOMO-US-209. Rules still label every turn.
+          intent: e.MOMO_INTENT_MODEL ? { model: e.MOMO_INTENT_MODEL, timeoutMs: e.MOMO_INTENT_TIMEOUT_MS } : undefined,
+          // openaiProvider validates the key, model and base URL itself and reads them from the environment.
+          openai: e.MOMO_CHAT_PROVIDER === 'openai' || (e.OPENAI_API_KEY && e.OPENAI_MODEL) ? env : undefined
+        }
+      : undefined
+  };
+}

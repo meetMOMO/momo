@@ -31,6 +31,8 @@ import {
   faultNotice,
   localReply,
   otherSupport,
+  personalTiming,
+  receiverTiming,
   reviewVerdict,
   riskReasons,
   screen,
@@ -89,7 +91,7 @@ export interface Engine {
   beforeDispatch?: (purpose: Purpose) => Promise<void>;
 }
 export function createEngine(db: Database, provider: Provider, admit: Engine['admit']): Engine {
-  const personal = provider.localModel || provider.external;
+  const timing = provider.timing ?? (provider.localModel || provider.external ? personalTiming : receiverTiming);
   return {
     db,
     admit,
@@ -97,9 +99,7 @@ export function createEngine(db: Database, provider: Provider, admit: Engine['ad
     channels: { greeting: false, speech: false },
     clock: () => new Date(),
     budget: syntheticBudget,
-    leaseMs: personal ? 135000 : 15000,
-    timeoutMs: personal ? 60000 : 3500,
-    screenTimeoutMs: personal ? 8000 : 800,
+    ...timing,
     historyChars: 4000,
     intentTimeoutMs: 300,
     recheckMs: 250

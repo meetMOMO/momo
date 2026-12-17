@@ -22,7 +22,9 @@ export async function poll(ready: () => Promise<void>, next: () => Promise<boole
 
 if (import.meta.main) {
   const admitted = signedRehearsal(process.env);
-  const db = connect();
+  const pool = Number(process.env.DATABASE_POOL_MAX);
+  const db = connect(process.env.DATABASE_URL, Number.isSafeInteger(pool) && pool > 0 ? pool : 4);
+  const cleanup = new URL('/cleanup', process.env.MOCK_ORIGIN ?? 'http://mock:3000');
   const ready = () => checkDatabase(db, 'worker');
   const inspectQueue = monitor(db);
   const controller = new AbortController();
@@ -37,7 +39,7 @@ if (import.meta.main) {
     async () => {
       await inspectQueue();
       const probe = await consume(db);
-      return (await receive(db, admitted)) || probe;
+      return (await receive(db, admitted, cleanup)) || probe;
     },
     controller.signal
   );

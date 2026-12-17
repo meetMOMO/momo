@@ -1,0 +1,86 @@
+import { randomBytes } from 'node:crypto';
+import type { Hono } from 'hono';
+import { loadPlan, syntheticRegions } from '@meetmomo/momo-admission';
+import { isLocalUser, type Database } from '@meetmomo/momo-database';
+import type { Config } from './config.js';
+import { webhook } from './chat/escalation.js';
+import { greet } from './chat/greetings.js';
+import { createOllamaProvider } from './chat/ollama.js';
+import { ollamaIntent } from './chat/intent.js';
+import { openaiProvider } from './chat/openai.js';
+import { chatRoutes } from './chat/routes.js';
+import { createEngine, startRunner, type Engine } from './chat/engine.js';
+import { syntheticProvider } from './chat/policy.js';
+
+// The composition root. Each profile in the configuration mounts its own engine and routes; nothing below
+// reads the environment. Without a profile the API serves only its health and probe endpoints.
+export function composeApi(app: Hono, db: Database, config: Config) {
+  const runners: ReturnType<typeof startRunner>[] = [];
+  const timers: NodeJS.Timeout[] = [];
+  const tune = (engine: Engine) => {
+    if (config.engine.recheckMs) engine.recheckMs = config.engine.recheckMs;
+    return engine;
+  };
+
+  const synthetic = config.synthetic;
+  if (synthetic) {
+    const users = new Map([
+      ['synthetic-a', { password: 'local-a', region: syntheticRegions.get('synthetic-a')! }],
+      ['synthetic-b', { password: 'local-b', region: syntheticRegions.get('synthetic-b')! }]
+    ]);
+    const count = synthetic.evaluation === 'review' ? 30 : synthetic.evaluation === 'isolated' ? 10 : 0;
+    for (let i = 0; i < count; i++) users.set(`lab-${i}`, { password: `lab-only-${i}`, region: 'unknown' });
+    const { admitted } = synthetic;
+    const engine = tune(
+      createEngine(
+        db,
+        syntheticProvider(config.mockOrigin),
+        user => users.has(user) && (!admitted || admitted().includes(user))
+      )
+    );
+    // The safety lead's plan is reread for every case. The rehearsal mounts it with other trust material.
+    const plan = synthetic.oncallPlan;
+    if (plan) engine.oncall = { plan: () => loadPlan(plan), deliver: webhook };
+    engine.channels = { ...synthetic.channels };
+    if (engine.channels.greeting)
+      timers.push(
+        setInterval(() => {
+          for (const id of users.keys()) void greet(engine, id).catch(() => {});
+        }, 30000)
+      );
+    const runner = startRunner(engine);
+    runners.push(runner);
+    const key = synthetic.sessionKey ?? randomBytes(32).toString('hex');
+    app.route('/api/chat', chatRoutes(engine, { key, users }, runner.wake));
+  }
+
+  const local = config.local;
+  if (local) {
+    const ollama = createOllamaProvider(local.ollama);
+    const engine = tune(createEngine(db, ollama.provider, isLocalUser));
+    engine.preferOpenai = local.preferOpenai;
+    if (local.intent) {
+      engine.intent = ollamaIntent(ollama.origin, local.intent.model);
+      // Accuracy first (D-08): a developer machine may need longer than the deployment budget.
+      if (local.intent.timeoutMs) engine.intentTimeoutMs = local.intent.timeoutMs;
+    }
+    if (local.openai)
+      try {
+        engine.openai = openaiProvider(local.openai);
+      } catch {
+        console.warn('Invalid OpenAI configuration. Check the development API settings.');
+      }
+    // Pending turns are found through ready_turn_users, which returns identifiers only. A restart does not
+    // wait for the account to log in again before its queued turns run.
+    const runner = startRunner(engine);
+    runners.push(runner);
+    app.route('/api/local', chatRoutes(engine, { local: true, key: randomBytes(32).toString('hex') }, runner.wake));
+  }
+
+  return {
+    async stop() {
+      for (const timer of timers) clearInterval(timer);
+      await Promise.all(runners.map(runner => runner.stop()));
+    }
+  };
+}

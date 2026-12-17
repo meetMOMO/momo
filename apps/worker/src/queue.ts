@@ -1,6 +1,7 @@
 import type { Admission } from '@meetmomo/momo-admission';
 import { processJob, failJob, takeJob, localExtractor, type Database } from '@meetmomo/momo-database';
-export async function receive(db: Database, admitted?: Admission) {
+// The cleanup receiver is the mock service in every current profile. The worker's entry point passes it in.
+export async function receive(db: Database, admitted?: Admission, cleanup = new URL('http://mock:3000/cleanup')) {
   const job = await takeJob(db, undefined, undefined, admitted?.());
   if (!job) return false;
   try {
@@ -9,7 +10,7 @@ export async function receive(db: Database, admitted?: Admission) {
       job,
       new Date(),
       async id => {
-        const response = await fetch('http://mock:3000/cleanup', {
+        const response = await fetch(cleanup, {
           method: 'POST',
           body: id,
           signal: AbortSignal.timeout(2500),

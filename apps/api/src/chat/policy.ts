@@ -336,8 +336,15 @@ export type ModelStatus = {
   model: string;
   state: 'ready' | 'missing' | 'offline';
 };
+// Lease and timeouts an engine uses with a provider. A personal model (local or hosted on the user's choice of
+// endpoint) is far slower than the synthetic receivers, so its lease outlives a full generation and review.
+export type Timing = { leaseMs: number; timeoutMs: number; screenTimeoutMs: number };
+export const receiverTiming: Timing = { leaseMs: 15000, timeoutMs: 3500, screenTimeoutMs: 800 };
+export const personalTiming: Timing = { leaseMs: 135000, timeoutMs: 60000, screenTimeoutMs: 8000 };
 export type Provider = {
   modelStatus?: () => Promise<ModelStatus>;
+  // Declared by real providers. A provider without it gets personalTiming when it names a model.
+  timing?: Timing;
   external?: { model: string; target: string };
   localModel?: string;
   preflight?: (signal: AbortSignal) => Promise<void>;

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { companion, type Format, type Message } from './companion.js';
-import { Indeterminate, type ModelStatus, type Provider } from './policy.js';
+import { Indeterminate, personalTiming, type ModelStatus, type Provider } from './policy.js';
 
 const models = z.object({ data: z.array(z.object({ id: z.string() })) });
 const response = z.object({
@@ -110,6 +110,7 @@ export function openaiProvider(env: NodeJS.ProcessEnv): Provider {
   }
   return {
     external: { model, target },
+    timing: personalTiming,
     modelStatus,
     async preflight(signal) {
       if ((await modelStatus()).state !== 'ready') throw new Error('external model unavailable');
