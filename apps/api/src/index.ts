@@ -45,7 +45,7 @@ export async function runProbe(db: Database, mock: URL): Promise<Stage> {
 }
 
 if (import.meta.main) {
-  const db = connect();
+  const db = connect(undefined, 10);
   const mock = new URL(process.env.MOCK_ORIGIN ?? 'http://127.0.0.1:4312');
   const app = probeApi(
     async () => {
@@ -82,7 +82,7 @@ if (import.meta.main) {
       schedule = setInterval(() => {
         for (const id of users.keys()) void greet(engine, id).catch(() => {});
       }, 30000);
-    const runner = startRunner(engine, [...users.keys()]);
+    const runner = startRunner(engine);
     runners.push(runner);
     app.route('/api/chat', chatRoutes(engine, { key, users }, runner.wake));
     if (process.env.MOMO_LOCAL_PROJECT === 'momo' && !admitted && evaluation === undefined) {
@@ -102,17 +102,11 @@ if (import.meta.main) {
           console.warn('Invalid OpenAI configuration. Check the development API settings.');
         }
       }
-      // Discover personal accounts only on successful login. No global account listing or RLS bypass.
-      const active: string[] = [];
-      const personal = startRunner(local, active);
+      // Pending turns are found through ready_turn_users, which returns identifiers only. A restart no longer
+      // waits for the account to log in again before its queued turns run.
+      const personal = startRunner(local);
       runners.push(personal);
-      app.route(
-        '/api/local',
-        chatRoutes(local, { local: true, key: randomBytes(32).toString('hex') }, user => {
-          if (!active.includes(user)) active.push(user);
-          personal.wake(user);
-        })
-      );
+      app.route('/api/local', chatRoutes(local, { local: true, key: randomBytes(32).toString('hex') }, personal.wake));
     }
   }
   const server = serve({ fetch: app.fetch, port: 3000 });

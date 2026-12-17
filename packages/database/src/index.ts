@@ -70,6 +70,15 @@ export async function checkDatabase(db: NodePgDatabase, role: 'api' | 'worker') 
   }
 }
 
+// Accounts with a claimable turn, oldest pending turn first. Only identifiers leave the database. The caller
+// claims under each account's own RLS context, which rechecks the lease, versions and ordering.
+export async function readyTurnUsers(db: NodePgDatabase, max: number) {
+  const { rows } = await db.execute<{ user_id: string }>(
+    sql`select u as user_id from ready_turn_users(${Math.max(0, Math.trunc(max))}) as u`
+  );
+  return rows.map(row => row.user_id);
+}
+
 export { sql } from 'drizzle-orm';
 export type { Transaction };
 export type Database = ReturnType<typeof connect>;

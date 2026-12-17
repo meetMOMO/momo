@@ -162,6 +162,13 @@
       "when": 1797526082917,
       "tag": "0022_drop_companion_agents",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797526274577,
+      "tag": "0023_ready_turns",
+      "breakpoints": true
     }
   ]
 }

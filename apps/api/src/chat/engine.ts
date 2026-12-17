@@ -9,6 +9,7 @@ import {
   sharing,
   queueFacts,
   finishAttempt,
+  readyTurnUsers,
   reserve,
   syntheticBudget,
   sql,
@@ -83,6 +84,8 @@ export interface Engine {
   intent?: IntentClassifier;
   // Extra wait allowed for the intent model before generation. A timeout falls back to `other`.
   intentTimeoutMs: number;
+  // How often an in-flight provider call rechecks its claim. Each check is one short read-only transaction.
+  recheckMs: number;
   beforeDispatch?: (purpose: Purpose) => Promise<void>;
 }
 export function createEngine(db: Database, provider: Provider, admit: Engine['admit']): Engine {
@@ -98,7 +101,8 @@ export function createEngine(db: Database, provider: Provider, admit: Engine['ad
     timeoutMs: personal ? 60000 : 3500,
     screenTimeoutMs: personal ? 8000 : 800,
     historyChars: 4000,
-    intentTimeoutMs: 300
+    intentTimeoutMs: 300,
+    recheckMs: 250
   };
 }
 // Re-evaluate server-owned scope at each boundary. An old session or a valid lease is not a grant.
@@ -158,7 +162,7 @@ async function invoke<T>(
   if (attempt === 'unresolved') throw new Unknown();
   const timeout = AbortSignal.timeout(engine.timeoutMs);
   // Read-only: it must not queue behind (or block) the account's other readers.
-  const watchdog = watchClaim(() => checked(engine, turn, async () => true, 'share'), timeout);
+  const watchdog = watchClaim(() => checked(engine, turn, async () => true, 'share'), timeout, engine.recheckMs);
   const signal = AbortSignal.any([watchdog.revoked, timeout]);
   let output: T;
   let started = false;
@@ -652,11 +656,14 @@ export async function executeTurn(base: Engine, t: Turn) {
 }
 
 // Multiple API instances may wake at once. The database grants each lease, including after restart.
-export function startRunner(engine: Engine, users: string[]) {
+// `wake` starts work for a turn this instance just registered. The poller recovers everything else (an
+// expired lease, a restart, a turn registered on another instance) by asking the database which accounts
+// have a claimable turn, so each tick costs one query however many accounts exist.
+export function startRunner(engine: Engine, { slots = 24, pollMs = 1000 } = {}) {
   const tasks = new Set<Promise<void>>();
   let stopped = false;
   function wake(user: string) {
-    if (stopped || tasks.size >= 24) return;
+    if (stopped || tasks.size >= slots) return;
     const task = (async () => {
       for (;;) {
         if (stopped) return;
@@ -671,14 +678,22 @@ export function startRunner(engine: Engine, users: string[]) {
     tasks.add(task);
     void task.finally(() => tasks.delete(task));
   }
-  // Keep scanning from the first unvisited account if a polling cycle fills all slots.
-  let next = 0;
-  const interval = setInterval(() => {
-    for (let i = 0; i < users.length && tasks.size < 24; i++) {
-      wake(users[next]!);
-      next = (next + 1) % users.length;
+  let polling = false;
+  const interval = setInterval(async () => {
+    if (stopped || polling || tasks.size >= slots) return;
+    polling = true;
+    try {
+      // Another engine in this process may serve some of these accounts, so ask for more than the free slots.
+      for (const user of await readyTurnUsers(engine.db, 200)) {
+        if (tasks.size >= slots) break;
+        if (engine.admit(user)) wake(user);
+      }
+    } catch {
+      // The next tick retries. Claims need the same database, so no turn is lost meanwhile.
+    } finally {
+      polling = false;
     }
-  }, 1000);
+  }, pollMs);
   return {
     wake,
     async stop() {
