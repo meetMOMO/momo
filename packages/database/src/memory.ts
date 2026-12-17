@@ -257,7 +257,7 @@ export async function queueFacts(tx: Transaction, t: Source, list: Proposal[], a
         least(${fact.ends}::timestamptz,(select min(valid_from) from facts where fact_key=${fact.key} and item=${item} and source_no>${t.source_no})),${t.memory_version})`);
   }
   await tx.execute(
-    sql`insert into outbox(user_id,operation,reference,data_version,consent_version,schema_version) values(${t.user_id},'memory',${t.id},${t.data_version},${t.memory_version},${process.env.EMBER_EVENT_FORMAT === '2' ? 2 : 1})`
+    sql`insert into outbox(user_id,operation,reference,data_version,consent_version,schema_version) values(${t.user_id},'memory',${t.id},${t.data_version},${t.memory_version},${process.env.MOMO_EVENT_FORMAT === '2' ? 2 : 1})`
   );
 }
 
@@ -497,7 +497,7 @@ export async function buildContext(
       say(
         `${history ? '你以前提到过' : '你提到的'}${key === 'city' && history ? '居住地' : descriptions[key]}是${value}。`
       );
-    else if (/[?？]|哪|什么|记得|\b(?:what|do you remember)\b/i.test(t.input))
+    else if (/[?？]|哪|什么|记得|\b(?:what|do you remmomo)\b/i.test(t.input))
       say(`我没有可以确认的${descriptions[key]}记录。`);
   }
   return {

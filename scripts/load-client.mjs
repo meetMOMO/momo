@@ -3,7 +3,7 @@ import { clientProbe } from './client-probe.mjs';
 import { controlPath, splitConfig, validateClient } from './load-split.mjs';
 
 const { port, key, location, web, bench, expectedBuild } = splitConfig(process.env);
-delete process.env.EMBER_LAB_KEY;
+delete process.env.MOMO_LAB_KEY;
 const api = { url: `http://127.0.0.1:${port}` };
 async function notify(step, data = {}) {
   const response = await fetch(api.url + controlPath + step, {

@@ -1,13 +1,13 @@
 ---
-id: EMBER-US-203
+id: MOMO-US-203
 title: 试用边界与发布回退
 status: In Review
 priority: Critical
-epic: EMBER-EPIC-003
+epic: MOMO-EPIC-003
 created: 2026-12-16
 updated: 2026-12-17
 tags: [release, privacy]
-dependsOn: [EMBER-US-201]
+dependsOn: [MOMO-US-201]
 ---
 
 # 试用边界与发布回退
@@ -16,7 +16,7 @@ dependsOn: [EMBER-US-201]
 
 ## 范围边界
 
-产品、安全、隐私与技术负责人可归档暂不开放的决定。预算前置和实际停用演练由[真实用户准入](EMBER-US-206-trial-admission.md)核验。AC 3–4 分别用缺证和齐备的合成材料验证两条决策路径，实际决定另附当次记录。首版按文本独立决策，记录[部署演练](EMBER-US-204-deployment.md)和[数据流验证](EMBER-US-205-data-routing.md)的结果及未验证项。
+产品、安全、隐私与技术负责人可归档暂不开放的决定。预算前置和实际停用演练由[真实用户准入](MOMO-US-206-trial-admission.md)核验。AC 3–4 分别用缺证和齐备的合成材料验证两条决策路径，实际决定另附当次记录。首版按文本独立决策，记录[部署演练](MOMO-US-204-deployment.md)和[数据流验证](MOMO-US-205-data-routing.md)的结果及未验证项。
 
 ## 验收标准
 
@@ -29,4 +29,4 @@ dependsOn: [EMBER-US-201]
 
 ## 依据
 
-[所属史诗](../../epics/EMBER-EPIC-003.md) · [试用与公开发布](../../../README.md#43-试用与公开发布)
+[所属史诗](../../epics/MOMO-EPIC-003.md) · [试用与公开发布](../../../README.md#43-试用与公开发布)

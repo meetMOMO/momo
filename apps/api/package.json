@@ -1,11 +1,11 @@
 {
-  "name": "@aiao/ember-api",
+  "name": "@/momo-api",
   "private": true,
   "type": "module",
   "dependencies": {
-    "@aiao/ember-admission": "workspace:*",
-    "@aiao/ember-database": "workspace:*",
-    "@aiao/ember-probe": "workspace:*",
+    "@/momo-admission": "workspace:*",
+    "@/momo-database": "workspace:*",
+    "@/momo-probe": "workspace:*",
     "@hono/node-server": "2.1.12",
     "hono": "5.0.3",
     "zod": "4.6.6"

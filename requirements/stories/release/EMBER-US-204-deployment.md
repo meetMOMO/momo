@@ -1,9 +1,9 @@
 ---
-id: EMBER-US-204
+id: MOMO-US-204
 title: 验证环境、滚动部署与回退
 status: In Review
 priority: High
-epic: EMBER-EPIC-003
+epic: MOMO-EPIC-003
 created: 2026-12-16
 updated: 2026-12-17
 tags: [deployment, recovery]
@@ -30,4 +30,4 @@ dependsOn: []
 
 ## 依据
 
-[发布史诗](../../epics/EMBER-EPIC-003.md) · [部署与验收](../../plans/deployment.md#部署与验收)
+[发布史诗](../../epics/MOMO-EPIC-003.md) · [部署与验收](../../plans/deployment.md#部署与验收)

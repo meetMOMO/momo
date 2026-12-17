@@ -1,8 +1,8 @@
 import { appendFileSync, readFileSync, existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
-import { sql, connect, queueHealth } from '@aiao/ember-database';
-const file = '/tmp/ember-samples.jsonl';
+import { sql, connect, queueHealth } from '@/momo-database';
+const file = '/tmp/momo-samples.jsonl';
 const hour = 3600000;
 const build = process.env.OBSERVATION_BUILD;
 const logs = existsSync(file)

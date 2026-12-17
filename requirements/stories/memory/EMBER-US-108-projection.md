@@ -1,13 +1,13 @@
 ---
-id: EMBER-US-108
+id: MOMO-US-108
 title: 收回授权或遗忘后，伙伴的记忆副本也随之失效
 status: In Review
 priority: Critical
-epic: EMBER-EPIC-002
+epic: MOMO-EPIC-002
 created: 2026-12-17
 updated: 2026-12-17
 tags: [letta, privacy, deletion]
-dependsOn: [EMBER-US-101, EMBER-US-103]
+dependsOn: [MOMO-US-101, MOMO-US-103]
 ---
 
 # 收回授权或遗忘后，伙伴的记忆副本也随之失效
@@ -16,7 +16,7 @@ dependsOn: [EMBER-US-101, EMBER-US-103]
 
 ## 范围边界
 
-PostgreSQL 决定哪些来源获准使用。Letta 里的会话、摘要、记忆文件和衍生技能均按可重建的副本处理。先用虚构账号验证。删除智能体的回执只覆盖接口操作，完整遗忘另查文件和历史。正式数据流另验 [205](../release/EMBER-US-205-data-routing.md)。
+PostgreSQL 决定哪些来源获准使用。Letta 里的会话、摘要、记忆文件和衍生技能均按可重建的副本处理。先用虚构账号验证。删除智能体的回执只覆盖接口操作，完整遗忘另查文件和历史。正式数据流另验 [205](../release/MOMO-US-205-data-routing.md)。
 
 2026-12-17 已实现 PostgreSQL 一侧的授权投影：副本只能由 `buildProjection` 生成，只含已确认的事实、安排和交流习惯，每项带来源轮次。任何撤权、删除、撤回或新确认都会改变投影版本，读取或提交副本结果前用 `projectionCurrent` 核对，版本不符即拒绝。产品路径的 Letta 副本只写入渲染后的授权投影（`renderProjection`），撤回或新确认就地改写；数据版本或授权版本变化时整份清除（删除智能体及其 MemFS 目录）后从剩余授权重建，关闭记忆和删除接口会立即触发清除。全删吊销副本，清除完成前在线删除核验保持未完成。回归使用替身后端；真实 Letta 的会话库、Git 对象和恢复结果仍需在启用候选版的环境核对。
 
@@ -31,4 +31,4 @@ PostgreSQL 决定哪些来源获准使用。Letta 里的会话、摘要、记忆
 
 ## 依据
 
-[记忆史诗](../../epics/EMBER-EPIC-002.md) · [删除验证表](../../../docs/data-lifecycle.md#3-删除验证表) · [本地删除实验](../../plans/2026-12-17-letta-continuity.md#在本机跑过的-letta-实验)
+[记忆史诗](../../epics/MOMO-EPIC-002.md) · [删除验证表](../../../docs/data-lifecycle.md#3-删除验证表) · [本地删除实验](../../plans/2026-12-17-letta-continuity.md#在本机跑过的-letta-实验)

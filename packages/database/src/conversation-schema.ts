@@ -20,9 +20,9 @@ const owned = () =>
   text('user_id')
     .notNull()
     .references(() => accounts.userId);
-const identity = sql`user_id = nullif(current_setting('ember.user_id', true), '')`;
+const identity = sql`user_id = nullif(current_setting('momo.user_id', true), '')`;
 function isolation() {
-  return pgPolicy('account_isolation', { to: ['ember_api', 'ember_worker'], using: identity, withCheck: identity });
+  return pgPolicy('account_isolation', { to: ['momo_api', 'momo_worker'], using: identity, withCheck: identity });
 }
 
 export const accounts = pgTable(
@@ -58,7 +58,7 @@ export const localCredentials = pgTable(
     salt: text().notNull(),
     verifier: text().notNull()
   },
-  () => [pgPolicy('local_owner', { to: 'ember_api', using: identity, withCheck: identity })]
+  () => [pgPolicy('local_owner', { to: 'momo_api', using: identity, withCheck: identity })]
 ).enableRLS();
 
 export const sessions = pgTable(
@@ -88,7 +88,7 @@ export const relations = pgTable(
   'relations',
   {
     userId: owned().primaryKey(),
-    characterId: text('character_id').notNull().default('ember'),
+    characterId: text('character_id').notNull().default('momo'),
     agentProfile: jsonb('agent_profile'),
     agentVersion: integer('agent_version').notNull().default(0),
     version: integer().notNull().default(0),
@@ -375,7 +375,7 @@ export const jobs = pgTable(
   },
   t => [
     isolation(),
-    pgPolicy('background_queue', { to: 'ember_worker', using: sql`true`, withCheck: sql`true` }),
+    pgPolicy('background_queue', { to: 'momo_worker', using: sql`true`, withCheck: sql`true` }),
     unique().on(t.userId, t.operation, t.reference),
     index('outbox_ready').on(t.state, t.due),
     check('job_state', sql`${t.state} in ('queued','processing','cancelled','done','failed')`),

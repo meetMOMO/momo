@@ -2,7 +2,7 @@
 export const localChat = /^\/local(?:\/|$)/.test(window.location.pathname);
 export const chatPath = localChat ? '/local' : '/chat';
 export const chatApi = `/api${chatPath}`;
-export const accountChannel = localChat ? 'ember-local-account' : 'ember-account';
+export const accountChannel = localChat ? 'momo-local-account' : 'momo-account';
 
 export class RequestError extends Error {
   constructor(

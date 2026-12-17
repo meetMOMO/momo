@@ -1,4 +1,4 @@
-import { asUser, sql, type Database, type Transaction } from '@aiao/ember-database';
+import { asUser, sql, type Database, type Transaction } from '@/momo-database';
 import { baseline, describe, version, type Kind, type Screening, type Vad } from './policy.js';
 
 export type Session = { user: string; id: string };

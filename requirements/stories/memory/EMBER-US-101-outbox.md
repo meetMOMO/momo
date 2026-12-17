@@ -1,13 +1,13 @@
 ---
-id: EMBER-US-101
+id: MOMO-US-101
 title: 后台事件可重试且库内结果只生效一次
 status: Done
 priority: Critical
-epic: EMBER-EPIC-002
+epic: MOMO-EPIC-002
 created: 2026-12-16
 updated: 2026-12-16
 tags: [outbox, storage]
-dependsOn: [EMBER-US-001]
+dependsOn: [MOMO-US-001]
 ---
 
 # 后台事件可重试且库内结果只生效一次
@@ -16,7 +16,7 @@ dependsOn: [EMBER-US-001]
 
 ## 范围边界
 
-业务事务登记事件，消费者按事件编号领取和提交。同一事件可多次投递，库内结果幂等。外部付费调用按[费用故事](../release/EMBER-US-202-budget.md)另行核对。
+业务事务登记事件，消费者按事件编号领取和提交。同一事件可多次投递，库内结果幂等。外部付费调用按[费用故事](../release/MOMO-US-202-budget.md)另行核对。
 
 ## 验收标准
 
@@ -32,4 +32,4 @@ dependsOn: [EMBER-US-001]
 
 ## 依据
 
-[所属史诗](../../epics/EMBER-EPIC-002.md) · [调度决策](../../decisions.md#d-02-后台调度待验证) · [完成条件反例](../../plans/deployment.md#完成条件复验)
+[所属史诗](../../epics/MOMO-EPIC-002.md) · [调度决策](../../decisions.md#d-02-后台调度待验证) · [完成条件反例](../../plans/deployment.md#完成条件复验)

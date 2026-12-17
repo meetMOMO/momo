@@ -1,7 +1,7 @@
-name: aiao-ember
+name: momo
 
 x-runtime: &runtime
-  image: aiao-ember:dev
+  image: momo:dev
   build: .
 
 x-health: &health
@@ -16,23 +16,23 @@ services:
   postgres:
     image: postgres:18-alpine
     environment:
-      POSTGRES_DB: ember
+      POSTGRES_DB: momo
       POSTGRES_PASSWORD: local-admin
     volumes:
       - postgres:/var/lib/postgresql
       - ./deploy/local/init.sql:/docker-entrypoint-initdb.d/roles.sql:ro
     healthcheck:
-      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres', '-d', 'ember']
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres', '-d', 'momo']
       interval: 2s
       timeout: 3s
       retries: 20
 
   migrate:
     <<: *runtime
-    working_dir: /ember/packages/database
+    working_dir: /momo/packages/database
     command: ['./node_modules/.bin/drizzle-kit', 'migrate']
     environment:
-      DATABASE_URL: postgres://ember_migrate:local-migrate@postgres/ember
+      DATABASE_URL: postgres://momo_migrate:local-migrate@postgres/momo
     depends_on:
       postgres: { condition: service_healthy }
 
@@ -45,12 +45,12 @@ services:
     <<: *runtime
     command: ['node', 'apps/api/dist/index.js']
     environment:
-      DATABASE_URL: postgres://ember_api:local-api@postgres/ember
-      EMBER_SYNTHETIC: 'true'
-      EMBER_LOCAL_PROJECT: ${COMPOSE_PROJECT_NAME}
-      EMBER_GREETING: ${EMBER_GREETING:-off}
-      EMBER_SPEECH: ${EMBER_SPEECH:-off}
-      EMBER_SESSION_KEY: ${EMBER_SESSION_KEY:-synthetic-dev-session-signing-key-only-for-ember-on-loopback}
+      DATABASE_URL: postgres://momo_api:local-api@postgres/momo
+      MOMO_SYNTHETIC: 'true'
+      MOMO_LOCAL_PROJECT: ${COMPOSE_PROJECT_NAME}
+      MOMO_GREETING: ${MOMO_GREETING:-off}
+      MOMO_SPEECH: ${MOMO_SPEECH:-off}
+      MOMO_SESSION_KEY: ${MOMO_SESSION_KEY:-synthetic-dev-session-signing-key-only-for-momo-on-loopback}
       MOCK_ORIGIN: http://mock:3000
     ports: ['127.0.0.1:4870:3000']
     depends_on:
@@ -60,7 +60,7 @@ services:
 
   speech:
     profiles: [speech]
-    image: aiao-ember-speech:dev
+    image: momo-speech:dev
     build: ./deploy/speech
     healthcheck: *health
 
@@ -68,7 +68,7 @@ services:
     <<: *runtime
     command: ['node', 'apps/worker/dist/index.js']
     environment:
-      DATABASE_URL: postgres://ember_worker:local-worker@postgres/ember
+      DATABASE_URL: postgres://momo_worker:local-worker@postgres/momo
     ports: ['127.0.0.1:4871:3000']
     depends_on:
       migrate: { condition: service_completed_successfully }
@@ -78,9 +78,9 @@ services:
     <<: *runtime
     profiles: [monitor]
     command: ['node', 'scripts/queue-watch.mjs']
-    volumes: ['./scripts/queue-watch.mjs:/ember/scripts/queue-watch.mjs:ro']
+    volumes: ['./scripts/queue-watch.mjs:/momo/scripts/queue-watch.mjs:ro']
     environment:
-      DATABASE_URL: 'postgres://ember_worker:local-worker@postgres/ember?options=-c%20default_transaction_read_only%3Don'
+      DATABASE_URL: 'postgres://momo_worker:local-worker@postgres/momo?options=-c%20default_transaction_read_only%3Don'
     depends_on:
       migrate: { condition: service_completed_successfully }
 

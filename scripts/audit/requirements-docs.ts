@@ -3,8 +3,8 @@ import { parse } from 'yaml';
 import { z } from 'zod';
 
 const statuses = ['Backlog', 'In Progress', 'In Review', 'Blocked', 'Done'] as const;
-const storyId = z.string().regex(/^EMBER-US-\d{3}$/);
-const epicId = z.string().regex(/^EMBER-EPIC-\d{3}$/);
+const storyId = z.string().regex(/^MOMO-US-\d{3}$/);
+const epicId = z.string().regex(/^MOMO-EPIC-\d{3}$/);
 const title = z
   .string()
   .trim()

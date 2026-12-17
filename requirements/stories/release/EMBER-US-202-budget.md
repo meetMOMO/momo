@@ -1,9 +1,9 @@
 ---
-id: EMBER-US-202
+id: MOMO-US-202
 title: 外部调用费用可追踪、可限制
 status: Done
 priority: High
-epic: EMBER-EPIC-003
+epic: MOMO-EPIC-003
 created: 2026-12-16
 updated: 2026-12-17
 tags: [api, cost]
@@ -30,4 +30,4 @@ dependsOn: []
 
 ## 依据
 
-[所属史诗](../../epics/EMBER-EPIC-003.md) · [外部调用与费用](../../../README.md#23-外部调用与费用)
+[所属史诗](../../epics/MOMO-EPIC-003.md) · [外部调用与费用](../../../README.md#23-外部调用与费用)

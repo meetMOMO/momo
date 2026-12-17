@@ -1,5 +1,5 @@
 ---
-id: EMBER-EPIC-004
+id: MOMO-EPIC-004
 title: 可独立关闭的问候和语音
 ---
 
@@ -13,4 +13,4 @@ title: 可独立关闭的问候和语音
 
 ## 故事
 
-[归属故事与进度](../status-overview.md#ember-epic-004) · [逐项验收](../capability-matrix.md#ember-epic-004)
+[归属故事与进度](../status-overview.md#momo-epic-004) · [逐项验收](../capability-matrix.md#momo-epic-004)

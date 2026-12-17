@@ -28,6 +28,6 @@ CREATE TABLE "daily_usage" (
 --> statement-breakpoint
 ALTER TABLE "call_attempts" ADD CONSTRAINT "call_attempts_user_id_accounts_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."accounts"("user_id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "operation_attempts" ON "call_attempts" USING btree ("user_id","operation");--> statement-breakpoint
-CREATE POLICY "account_isolation" ON "call_attempts" AS PERMISSIVE FOR ALL TO "ember_api", "ember_worker" USING (user_id = nullif(current_setting('ember.user_id', true), '')) WITH CHECK (user_id = nullif(current_setting('ember.user_id', true), ''));
+CREATE POLICY "account_isolation" ON "call_attempts" AS PERMISSIVE FOR ALL TO "momo_api", "momo_worker" USING (user_id = nullif(current_setting('momo.user_id', true), '')) WITH CHECK (user_id = nullif(current_setting('momo.user_id', true), ''));
 --> statement-breakpoint
-GRANT SELECT, INSERT, UPDATE ON daily_usage, call_attempts TO ember_api, ember_worker;
+GRANT SELECT, INSERT, UPDATE ON daily_usage, call_attempts TO momo_api, momo_worker;

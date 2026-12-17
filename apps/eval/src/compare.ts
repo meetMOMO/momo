@@ -7,13 +7,13 @@ import { productArm, lettaArm, type LettaClient } from './comparison-arms.js';
 import { runComparison } from './comparison.js';
 
 // `pnpm eval:compare` sends only the built-in synthetic scenarios. A needs the local dev API with the same
-// OPENAI_MODEL (EMBER_COMPARE_API, default http://127.0.0.1:4870/api/local). B and C run Letta in a fresh,
+// OPENAI_MODEL (MOMO_COMPARE_API, default http://127.0.0.1:4870/api/local). B and C run Letta in a fresh,
 // isolated home that is removed afterwards. The default test suite never calls this entry point.
 type Result = Awaited<ReturnType<typeof runComparison>>;
 
 async function child() {
   const model = process.env.OPENAI_MODEL;
-  const api = process.env.EMBER_COMPARE_API;
+  const api = process.env.MOMO_COMPARE_API;
   if (!model || !process.env.OPENAI_API_KEY || !api) throw new Error('Missing comparison configuration');
   const connect = () => new LettaAgentClient({ backend: 'local' }) as unknown as LettaClient;
   const result = await runComparison([
@@ -52,15 +52,15 @@ if (import.meta.main) {
   } else {
     try {
       const config = await loadTrialConfig();
-      const api = process.env.EMBER_COMPARE_API ?? 'http://127.0.0.1:4870/api/local';
+      const api = process.env.MOMO_COMPARE_API ?? 'http://127.0.0.1:4870/api/local';
       const result = await isolatedTrial(async (cwd, env) =>
-        runChild(cwd, { ...(await prepareProvider(env, config)), EMBER_COMPARE_API: api })
+        runChild(cwd, { ...(await prepareProvider(env, config)), MOMO_COMPARE_API: api })
       );
       console.log(formatTrialOutput(result, config));
       if (result.decision.reflection !== 'candidate' || result.decision.persistentIdentity !== 'candidate')
         process.exitCode = 1;
     } catch {
-      console.error('对照评估未完成。请检查 .env 的 OpenAI 配置、本机 API（EMBER_COMPARE_API）与 Letta 隔离环境。');
+      console.error('对照评估未完成。请检查 .env 的 OpenAI 配置、本机 API（MOMO_COMPARE_API）与 Letta 隔离环境。');
       process.exitCode = 1;
     }
   }

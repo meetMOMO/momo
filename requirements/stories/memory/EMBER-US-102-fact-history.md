@@ -1,13 +1,13 @@
 ---
-id: EMBER-US-102
+id: MOMO-US-102
 title: 事实来源、更正与记忆开关
 status: In Review
 priority: High
-epic: EMBER-EPIC-002
+epic: MOMO-EPIC-002
 created: 2026-12-16
 updated: 2026-12-17
 tags: [memory, web]
-dependsOn: [EMBER-US-002, EMBER-US-101]
+dependsOn: [MOMO-US-002, MOMO-US-101]
 ---
 
 # 事实来源、更正与记忆开关
@@ -16,7 +16,7 @@ dependsOn: [EMBER-US-002, EMBER-US-101]
 
 ## 范围边界
 
-按事实键、来源和有效时间保存版本。临时情绪、危机信号、假设与模型猜测不得成为长期事实。现有验收覆盖五类事实与一次更正。新增[间接问法及近期问答过滤](EMBER-US-104-context.md)、[多段历史与指定日期](EMBER-US-105-temporal-recall.md)单独核对模型输入与回复。
+按事实键、来源和有效时间保存版本。临时情绪、危机信号、假设与模型猜测不得成为长期事实。现有验收覆盖五类事实与一次更正。新增[间接问法及近期问答过滤](MOMO-US-104-context.md)、[多段历史与指定日期](MOMO-US-105-temporal-recall.md)单独核对模型输入与回复。
 
 ## 验收标准
 
@@ -33,4 +33,4 @@ dependsOn: [EMBER-US-002, EMBER-US-101]
 
 ## 依据
 
-[所属史诗](../../epics/EMBER-EPIC-002.md) · [写入与检索](../../../README.md#31-什么可以被记住)
+[所属史诗](../../epics/MOMO-EPIC-002.md) · [写入与检索](../../../README.md#31-什么可以被记住)

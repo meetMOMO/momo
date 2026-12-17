@@ -1,6 +1,6 @@
 {
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
-  "name": "@aiao/ember-eval",
+  "name": "@/momo-eval",
   "projectType": "application",
   "targets": {
     "lint": {},

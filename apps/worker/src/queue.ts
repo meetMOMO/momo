@@ -1,5 +1,5 @@
-import type { Admission } from '@aiao/ember-admission';
-import { processJob, failJob, takeJob, localExtractor, type Database } from '@aiao/ember-database';
+import type { Admission } from '@/momo-admission';
+import { processJob, failJob, takeJob, localExtractor, type Database } from '@/momo-database';
 export async function receive(db: Database, admitted?: Admission) {
   const job = await takeJob(db, undefined, undefined, admitted?.());
   if (!job) return false;

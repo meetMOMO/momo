@@ -33,8 +33,8 @@ export interface ScreeningHealth {
 // Provisional until the safety and engineering leads set them (see the pending parameter table).
 export const screeningLimits = { windowSeconds: 900, minimum: 20, timeoutRate: 0.02 };
 export function limitsFrom(env: NodeJS.ProcessEnv = process.env) {
-  const rate = Number(env.EMBER_SCREEN_TIMEOUT_RATE);
-  const minimum = Number(env.EMBER_SCREEN_ALERT_MINIMUM);
+  const rate = Number(env.MOMO_SCREEN_TIMEOUT_RATE);
+  const minimum = Number(env.MOMO_SCREEN_ALERT_MINIMUM);
   return {
     ...screeningLimits,
     ...(rate > 0 && rate < 1 ? { timeoutRate: rate } : {}),

@@ -29,7 +29,7 @@ Web、会话 API、后台任务和评估程序统一用 TypeScript。下表记�
 1. Web 用 HTTP POST 发送消息和 `client_message_id`。重试复用同一编号。API 从登录态取得用户身份，验证会话归属后登记或查找原轮次。
 2. API 在事务外完成生成和全文审核，再用同一笔 Drizzle 事务提交回复、关系状态和适用的 outbox 事件。提交成功后才通知结果就绪。SSE 不传对话正文、模型草稿或 token。
 3. Web 收到通知或重新连接后，用 HTTP GET 从上次已读取的游标拉取结果。API 复查归属与可见性，只返回仍可见的已提交回复。Web 按 `reply_id` 去重。通知丢失时也能按游标补读，无需重新生成。
-4. 退出登录、换号、撤权或删除时，取消受影响的请求和订阅，清除对应缓存并丢弃迟到结果。聊天和记忆正文不写入浏览器持久化缓存。按[会话恢复](../stories/conversation/EMBER-US-001-turn-recovery.md)和[删除验证表](../../docs/data-lifecycle.md#3-删除验证表)复验。
+4. 退出登录、换号、撤权或删除时，取消受影响的请求和订阅，清除对应缓存并丢弃迟到结果。聊天和记忆正文不写入浏览器持久化缓存。按[会话恢复](../stories/conversation/MOMO-US-001-turn-recovery.md)和[删除验证表](../../docs/data-lifecycle.md#3-删除验证表)复验。
 
 ### 数据库访问与迁移
 
@@ -41,10 +41,10 @@ Web、会话 API、后台任务和评估程序统一用 TypeScript。下表记�
 
 ## 本机聊天与记忆
 
-`/local` 在本机调用 `qwen3:8b` 生成和审核，`/chat` 连接模拟服务。账号档案、关系状态与授权事实由 PostgreSQL 管理。[会话方案](2026-12-17-companion.md)对照 Letta Code 的人格预设、记忆分层与轮后整理，先复用 TypeScript 会话服务和后台任务。[本地 Letta SDK](2026-12-17-letta-continuity.md)先在评估应用内验证，不接收已有账号资料。Zep 仍按时间题结果决定是否对照。只有候选路由已核验后，才能接收对应授权范围的数据。
+`/local` 用[选中的模型](../stories/conversation/MOMO-US-008-model-switch.md)生成并审核，可选本机 `qwen3:8b` 或配置的 OpenAI 兼容模型，`/chat` 连接模拟服务。账号档案、关系状态与授权事实由 PostgreSQL 管理。[会话方案](2026-12-17-companion.md)对照 Letta Code 的人格预设、记忆分层与轮后整理，先复用 TypeScript 会话服务和后台任务。[本地 Letta SDK](2026-12-17-letta-continuity.md)先在评估应用内验证，不接收已有账号资料。Zep 仍按时间题结果决定是否对照。只有候选路由已核验后，才能接收对应授权范围的数据。
 
 ## 需要单独验证的接入项
 
-- **模型适配器**　服务端优先验证 Vercel AI SDK Core 的文本生成和结构化记忆提取。使用 [`maxRetries: 0`](https://ai-sdk.dev/docs/reference/ai-sdk-core/generate-text) 关闭 SDK 自动重试，关闭正文遥测。通过模拟超时和失败，核对每次付费尝试均先[登记费用并预留预算](../stories/release/EMBER-US-202-budget.md)。
-- **供应商**　生成、审核、身份、托管数据库、静态站点、网关和私有对象存储分别选定。Supabase 和 Cloudflare 的候选服务及采用条件见[部署规划](deployment.md#身份数据流与地区)。未通过[外部数据流验证](../stories/release/EMBER-US-205-data-routing.md)的路径只使用合成数据。
-- **可选能力**　首版由 Worker 直接轮询 PostgreSQL，额外调度按[调度决策](../decisions.md#d-02-后台调度待验证)评估。主动问候与情感语音默认关闭，按[独立 Beta](../epics/EMBER-EPIC-004.md)分别验收。
+- **模型适配器**　服务端优先验证 Vercel AI SDK Core 的文本生成和结构化记忆提取。使用 [`maxRetries: 0`](https://ai-sdk.dev/docs/reference/ai-sdk-core/generate-text) 关闭 SDK 自动重试，关闭正文遥测。通过模拟超时和失败，核对每次付费尝试均先[登记费用并预留预算](../stories/release/MOMO-US-202-budget.md)。
+- **供应商**　生成、审核、身份、托管数据库、静态站点、网关和私有对象存储分别选定。Supabase 和 Cloudflare 的候选服务及采用条件见[部署规划](deployment.md#身份数据流与地区)。未通过[外部数据流验证](../stories/release/MOMO-US-205-data-routing.md)的路径只使用合成数据。
+- **可选能力**　首版由 Worker 直接轮询 PostgreSQL，额外调度按[调度决策](../decisions.md#d-02-后台调度待验证)评估。主动问候与情感语音默认关闭，按[独立 Beta](../epics/MOMO-EPIC-004.md)分别验收。

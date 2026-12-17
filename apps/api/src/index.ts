@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
-import { loadPlan, signedRehearsal, syntheticRegions } from '@aiao/ember-admission';
+import { loadPlan, signedRehearsal, syntheticRegions } from '@/momo-admission';
 import { webhook } from './chat/escalation.js';
 import { lettaLocalBackend, replica } from './chat/replica.js';
 import { greet } from './chat/greetings.js';
@@ -11,8 +11,8 @@ import { createEngine, startRunner } from './chat/engine.js';
 import { syntheticProvider } from './chat/policy.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { serve } from '@hono/node-server';
-import { checkDatabase, completed, connect, enqueue, isLocalUser } from '@aiao/ember-database';
-import { probeApi, type Stage } from '@aiao/ember-probe';
+import { checkDatabase, completed, connect, enqueue, isLocalUser } from '@/momo-database';
+import { probeApi, type Stage } from '@/momo-probe';
 
 type Database = ReturnType<typeof connect>;
 const account = 'synthetic-a';
@@ -57,15 +57,15 @@ if (import.meta.main) {
   );
   let schedule: NodeJS.Timeout | undefined;
   const runners: ReturnType<typeof startRunner>[] = [];
-  if (process.env.EMBER_SYNTHETIC === 'true') {
+  if (process.env.MOMO_SYNTHETIC === 'true') {
     const users = new Map([
       ['synthetic-a', { password: 'local-a', region: syntheticRegions.get('synthetic-a')! }],
       ['synthetic-b', { password: 'local-b', region: syntheticRegions.get('synthetic-b')! }]
     ]);
-    const evaluation = process.env.EMBER_EVALUATION;
+    const evaluation = process.env.MOMO_EVALUATION;
     const count = evaluation === 'review' ? 30 : evaluation === 'isolated' ? 10 : 0;
     for (let i = 0; i < count; i++) users.set(`lab-${i}`, { password: `lab-only-${i}`, region: 'unknown' });
-    const key = process.env.EMBER_SESSION_KEY ?? randomBytes(32).toString('hex');
+    const key = process.env.MOMO_SESSION_KEY ?? randomBytes(32).toString('hex');
     const admitted = signedRehearsal(process.env);
     const engine = createEngine(
       db,
@@ -73,11 +73,11 @@ if (import.meta.main) {
       user => users.has(user) && (!admitted || admitted().includes(user))
     );
     // The safety lead's plan is reread for every case. The rehearsal mounts it with other trust material.
-    const trust = process.env.EMBER_ADMISSION_TRUST;
-    const plan = process.env.EMBER_ONCALL_PLAN ?? (trust ? join(trust, 'oncall.json') : undefined);
+    const trust = process.env.MOMO_ADMISSION_TRUST;
+    const plan = process.env.MOMO_ONCALL_PLAN ?? (trust ? join(trust, 'oncall.json') : undefined);
     if (plan) engine.oncall = { plan: () => loadPlan(plan), deliver: webhook };
-    engine.channels.speech = process.env.EMBER_SPEECH === 'synthetic';
-    engine.channels.greeting = process.env.EMBER_GREETING === 'synthetic';
+    engine.channels.speech = process.env.MOMO_SPEECH === 'synthetic';
+    engine.channels.greeting = process.env.MOMO_GREETING === 'synthetic';
     if (engine.channels.greeting)
       schedule = setInterval(() => {
         for (const id of users.keys()) void greet(engine, id).catch(() => {});
@@ -85,16 +85,16 @@ if (import.meta.main) {
     const runner = startRunner(engine, [...users.keys()]);
     runners.push(runner);
     app.route('/api/chat', chatRoutes(engine, { key, users }, runner.wake));
-    if (process.env.EMBER_LOCAL_PROJECT === 'aiao-ember' && !admitted && evaluation === undefined) {
+    if (process.env.MOMO_LOCAL_PROJECT === 'momo' && !admitted && evaluation === undefined) {
       const local = createEngine(db, ollamaProvider, isLocalUser);
-      local.preferOpenai = process.env.EMBER_CHAT_PROVIDER === 'openai';
+      local.preferOpenai = process.env.MOMO_CHAT_PROVIDER === 'openai';
       // Off by default. Requires the Letta SDK and its local store; failures fall back to the local path.
-      if (process.env.EMBER_COMPANION === 'letta') local.replica = replica(db, lettaLocalBackend(process.env));
+      if (process.env.MOMO_COMPANION === 'letta') local.replica = replica(db, lettaLocalBackend(process.env));
       if (local.preferOpenai || (process.env.OPENAI_API_KEY && process.env.OPENAI_MODEL)) {
         try {
           local.openai = openaiProvider(process.env);
         } catch {
-          console.warn('Invalid OpenAI configuration. Only Ollama is available.');
+          console.warn('Invalid OpenAI configuration. Check the development API settings.');
         }
       }
       // Discover personal accounts only on successful login. No global account listing or RLS bypass.

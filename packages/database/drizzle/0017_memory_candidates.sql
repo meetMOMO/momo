@@ -26,11 +26,11 @@ ALTER TABLE "accounts" ADD COLUMN "events" boolean DEFAULT false NOT NULL;--> st
 ALTER TABLE "memory_candidates" ADD CONSTRAINT "memory_candidates_user_id_accounts_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."accounts"("user_id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "memory_candidates" ADD CONSTRAINT "memory_candidates_user_id_turn_id_turns_user_id_id_fk" FOREIGN KEY ("user_id","turn_id") REFERENCES "public"."turns"("user_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "outbox" ADD CONSTRAINT "job_operation" CHECK ("outbox"."operation" in ('memory','online','external','backup','export','reflect'));--> statement-breakpoint
-CREATE POLICY "account_isolation" ON "memory_candidates" AS PERMISSIVE FOR ALL TO "ember_api", "ember_worker" USING (user_id = nullif(current_setting('ember.user_id', true), '')) WITH CHECK (user_id = nullif(current_setting('ember.user_id', true), ''));--> statement-breakpoint
-GRANT SELECT, INSERT, UPDATE, DELETE ON memory_candidates TO ember_api;
+CREATE POLICY "account_isolation" ON "memory_candidates" AS PERMISSIVE FOR ALL TO "momo_api", "momo_worker" USING (user_id = nullif(current_setting('momo.user_id', true), '')) WITH CHECK (user_id = nullif(current_setting('momo.user_id', true), ''));--> statement-breakpoint
+GRANT SELECT, INSERT, UPDATE, DELETE ON memory_candidates TO momo_api;
 --> statement-breakpoint
 -- The worker proposes from a committed source and reads its own rows. It never confirms or edits a decision.
-GRANT SELECT, INSERT ON memory_candidates TO ember_worker;
+GRANT SELECT, INSERT ON memory_candidates TO momo_worker;
 --> statement-breakpoint
 CREATE OR REPLACE FUNCTION maintain_retention() RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
 BEGIN

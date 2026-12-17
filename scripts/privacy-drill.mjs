@@ -6,7 +6,7 @@ import { withBrowser } from '../apps/web/bench/run.mjs';
 
 // Disposable project: exercise the actual UI, both accounts and an actual operator-only archive receipt.
 await laboratory(async ({ start, psql, compose, docker }) => {
-  const api = await start('api', ['-e', 'EMBER_GREETING=off', '-e', 'EMBER_SPEECH=off']);
+  const api = await start('api', ['-e', 'MOMO_GREETING=off', '-e', 'MOMO_SPEECH=off']);
   const worker = await start('worker');
   const markers = [];
   await withBrowser(api, async (browser, baseURL) => {
@@ -41,7 +41,7 @@ await laboratory(async ({ start, psql, compose, docker }) => {
         // Take a real pre-deletion snapshot, which stays confined to the project's private container.
         const archive = `/tmp/${key}.dump`;
         const exec = (...args) => compose('exec', '-T', 'postgres', ...args);
-        exec('pg_dump', '-U', 'postgres', '-Fc', '-d', 'ember', '-f', archive);
+        exec('pg_dump', '-U', 'postgres', '-Fc', '-d', 'momo', '-f', archive);
         await button(i ? '删除全部数据' : '忘记居住地')
           .first()
           .click();

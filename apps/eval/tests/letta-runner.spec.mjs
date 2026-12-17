@@ -137,7 +137,7 @@ test('infrastructure failure retains reports, identifies the failed phase and co
 });
 
 test('unknown exceptions do not claim cleanup succeeded or expose sensitive details', async () => {
-  const sensitive = 'SDK token=secret /Users/private/tmp/ember-letta-abc';
+  const sensitive = 'SDK token=secret /Users/private/tmp/momo-letta-abc';
   const batch = await runTrials(3, async run => {
     if (run === 1) throw new Error(sensitive);
     return report(run);
@@ -161,7 +161,7 @@ test('isolatedTrial keeps completed reports on cleanup failure and preserves tri
   const cleanupAttempts = [];
   const removeTestRoots = async () => {
     for (const root of roots) {
-      if (dirname(root) === tmpdir() && basename(root).startsWith('ember-letta-')) {
+      if (dirname(root) === tmpdir() && basename(root).startsWith('momo-letta-')) {
         await rm(root, { recursive: true, force: true, maxRetries: 3 });
       }
     }

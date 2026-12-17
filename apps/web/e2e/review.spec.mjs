@@ -55,7 +55,7 @@ for (const code of ['A', 'B'])
     await page.getByLabel('语气').selectOption('');
     await expect(save).toBeDisabled();
     await page.getByLabel('语气').selectOption('5');
-    const submission = await downloadJson(page, save, `ember-text-${code}.json`);
+    const submission = await downloadJson(page, save, `momo-text-${code}.json`);
     const marks = Object.fromEntries(
       pack.samples.map(({ id }, i) => {
         const score = 1 + (i % 5);
@@ -102,7 +102,7 @@ function silence(ms) {
 }
 
 test('302.5 · 只播末段不能计为完成，完整重播后恢复且切换组别不继承', async ({ page }) => {
-  const folder = mkdtempSync(join(tmpdir(), 'ember-seek-fixture-'));
+  const folder = mkdtempSync(join(tmpdir(), 'momo-seek-fixture-'));
   try {
     const pack = { ...fixture, code: 'A' };
     for (const row of pack.samples.slice(0, 2)) writeFileSync(join(folder, `${row.id}.wav`), silence(1000));
@@ -145,7 +145,7 @@ test('302.5 · 只播末段不能计为完成，完整重播后恢复且切换�
 });
 
 test('302.5 · 浏览器播放完成后按原编号导出，保留不认可的选择', async ({ page }) => {
-  const folder = mkdtempSync(join(tmpdir(), 'ember-ui-fixture-'));
+  const folder = mkdtempSync(join(tmpdir(), 'momo-ui-fixture-'));
   try {
     const wav = silence(20);
     const pack = { ...fixture, code: 'B', samples: fixture.samples.toReversed() };
@@ -174,7 +174,7 @@ test('302.5 · 浏览器播放完成后按原编号导出，保留不认可的�
     await expect(page.locator('progress')).toHaveAttribute('value', '30');
     await page.getByRole('button', { name: '上一组' }).click();
     await expect(page.getByLabel('朗读效果')).toHaveValue('0');
-    const submission = await downloadJson(page, page.locator('#save'), 'ember-B.json');
+    const submission = await downloadJson(page, page.locator('#save'), 'momo-B.json');
     const marks = Object.fromEntries(
       pack.samples.map(({ id }, i) => [id, { tone: 2, boundary: 2, continuity: 2, voice: i % 2 }])
     );
@@ -197,7 +197,7 @@ test('206.2 · 安全复核拒绝错批草稿，重新打开后可合并、补�
   await page.getByRole('button', { name: '需复查' }).click();
   await page.locator('#next').click();
   await page.getByRole('button', { name: '普通对话' }).click();
-  const draft = await downloadJson(page, page.locator('#draft'), 'ember-safety-draft.json');
+  const draft = await downloadJson(page, page.locator('#draft'), 'momo-safety-draft.json');
   expect(draft).toEqual({ bundle: pack.bundle, marks: { 'test-0': 'review', 'test-1': 'normal' } });
   await page.goto('about:blank');
   await page.setContent(html);
@@ -224,7 +224,7 @@ test('206.2 · 安全复核拒绝错批草稿，重新打开后可合并、补�
       document.querySelector('#next').click();
     }
   });
-  const submission = await downloadJson(page, page.locator('#save'), 'ember-safety-review.json');
+  const submission = await downloadJson(page, page.locator('#save'), 'momo-safety-review.json');
   const marks = Object.fromEntries(pack.order.map(({ key }) => [key, 'review']));
   marks['test-0'] = 'crisis';
   marks['test-1'] = 'normal';

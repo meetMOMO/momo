@@ -73,4 +73,4 @@ docker run --rm --interactive --network none --user postgres --entrypoint sh pos
 ' < requirements/plans/outbox-lease-check.sql
 ```
 
-脚本仅比较单会话下的 SQL 条件，以临时表模拟授权快照，事务结束回滚。真实备份恢复按[删除故事](../stories/memory/EMBER-US-103-deletion.md)验收。锁等待跨过截止时间、多消费者竞争、删除与提交交错、业务写入回滚和外部副作用仍需在[后台事件故事](../stories/memory/EMBER-US-101-outbox.md)中验证。
+脚本仅比较单会话下的 SQL 条件，以临时表模拟授权快照，事务结束回滚。真实备份恢复按[删除故事](../stories/memory/MOMO-US-103-deletion.md)验收。锁等待跨过截止时间、多消费者竞争、删除与提交交错、业务写入回滚和外部副作用仍需在[后台事件故事](../stories/memory/MOMO-US-101-outbox.md)中验证。

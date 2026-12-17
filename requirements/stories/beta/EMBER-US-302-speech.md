@@ -1,13 +1,13 @@
 ---
-id: EMBER-US-302
+id: MOMO-US-302
 title: 只朗读已提交且可见的回复
 status: In Review
 priority: Medium
-epic: EMBER-EPIC-004
+epic: MOMO-EPIC-004
 created: 2026-12-16
 updated: 2026-12-17
 tags: [beta, speech]
-dependsOn: [EMBER-US-002, EMBER-US-103, EMBER-US-202, EMBER-US-205]
+dependsOn: [MOMO-US-002, MOMO-US-103, MOMO-US-202, MOMO-US-205]
 ---
 
 # 只朗读已提交且可见的回复
@@ -30,4 +30,4 @@ dependsOn: [EMBER-US-002, EMBER-US-103, EMBER-US-202, EMBER-US-205]
 
 ## 依据
 
-[所属史诗](../../epics/EMBER-EPIC-004.md) · [情感语音](../../../README.md#情感语音)
+[所属史诗](../../epics/MOMO-EPIC-004.md) · [情感语音](../../../README.md#情感语音)

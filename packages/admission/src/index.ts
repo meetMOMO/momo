@@ -33,10 +33,10 @@ export type Admission = () => string[];
 // mounts public keys and account profiles separately from the signed decision. Never cache a grant.
 export function signedRehearsal(env: NodeJS.ProcessEnv): Admission | undefined {
   const {
-    EMBER_ADMISSION_DIR: directory,
-    EMBER_ADMISSION_TRUST: trust,
-    EMBER_ADMISSION_BUILD: build,
-    EMBER_ADMISSION_REGION: region
+    MOMO_ADMISSION_DIR: directory,
+    MOMO_ADMISSION_TRUST: trust,
+    MOMO_ADMISSION_BUILD: build,
+    MOMO_ADMISSION_REGION: region
   } = env;
   if ([directory, trust, build, region].every(value => value === undefined)) return undefined;
   if (
@@ -46,10 +46,10 @@ export function signedRehearsal(env: NodeJS.ProcessEnv): Admission | undefined {
     !build ||
     !/^[a-f0-9]{64}$/.test(build) ||
     !region?.trim() ||
-    (env.EMBER_GREETING ?? 'off') !== 'off' ||
-    (env.EMBER_SPEECH ?? 'off') !== 'off' ||
+    (env.MOMO_GREETING ?? 'off') !== 'off' ||
+    (env.MOMO_SPEECH ?? 'off') !== 'off' ||
     env.MOCK_ORIGIN !== 'http://mock:3000' ||
-    env.EMBER_SYNTHETIC !== 'true'
+    env.MOMO_SYNTHETIC !== 'true'
   )
     return () => [];
   const current = rehearsalScope(build, region);

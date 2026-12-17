@@ -1,5 +1,5 @@
 ---
-id: EMBER-EPIC-003
+id: MOMO-EPIC-003
 title: 文本 MVP 评估与发布
 ---
 
@@ -9,8 +9,8 @@ title: 文本 MVP 评估与发布
 
 ## 范围边界
 
-在两个 Beta 都关闭时验收文本版。[真实模型试聊和盲评](../stories/release/EMBER-US-207-chat-review.md)与合成测试分别记录。报告和暂不开放的决定可独立于受测功能的通过状态归档。[Letta 对照](../stories/release/EMBER-US-208-letta-evaluation.md)单独记录启用和回退决定。真实用户试用按[准入清单](../verification-report.md#真实用户准入)核验，公开发布另行确认目标地区和适用条件。
+在两个 Beta 都关闭时验收文本版。[真实模型试聊和盲评](../stories/release/MOMO-US-207-chat-review.md)与合成测试分别记录。报告和暂不开放的决定可独立于受测功能的通过状态归档。[Letta 对照](../stories/release/MOMO-US-208-letta-evaluation.md)单独记录启用和回退决定。真实用户试用按[准入清单](../verification-report.md#真实用户准入)核验，公开发布另行确认目标地区和适用条件。
 
 ## 故事
 
-[归属故事与进度](../status-overview.md#ember-epic-003) · [逐项验收](../capability-matrix.md#ember-epic-003)
+[归属故事与进度](../status-overview.md#momo-epic-003) · [逐项验收](../capability-matrix.md#momo-epic-003)

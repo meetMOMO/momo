@@ -8,13 +8,13 @@
 
 ## 借鉴 Letta Code 的部分
 
-对照 [Letta Code 源码快照 a8565e6](https://github.com/letta-ai/letta-code/tree/a8565e61cb1d898aaf8140c194dce697049b9b65)。左列链接指向该版本，右列为 Momo 的设计。当前 `/local` 使用本机 Qwen 和 PostgreSQL，未连接 Letta 或 Zep。
+对照 [Letta Code 源码快照 a8565e6](https://github.com/letta-ai/letta-code/tree/a8565e61cb1d898aaf8140c194dce697049b9b65)。左列链接指向该版本，右列为 Momo 的设计。当前 `/local` 可在本机 Qwen 和 OpenAI 之间[切换模型](../stories/conversation/MOMO-US-008-model-switch.md)，业务数据仍由 PostgreSQL 管理，未连接 Letta 或 Zep。
 
 | 可复查的上游设计                                                                                                                                                                                                                                                                                | Momo 的取舍与落点                                                                                                                                                              |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [人格预设及默认资料](https://github.com/letta-ai/letta-code/blob/a8565e61cb1d898aaf8140c194dce697049b9b65/src/agent/personality-presets.ts)                                                                                                                                                     | [004](../stories/conversation/EMBER-US-004-persona.md) 先做好一个默认角色。在服务端合并固定边界、角色行为示例与账号风格。恢复默认只替换角色配置                                |
-| [MemFS 区分核心记忆和按需内容](https://github.com/letta-ai/letta-code/blob/a8565e61cb1d898aaf8140c194dce697049b9b65/src/agent/memory-format.ts)                                                                                                                                                 | [104](../stories/memory/EMBER-US-104-context.md) 每轮组装简短的当前资料，具体经历按问题取用。保留来源和版本，正文只在已授权存储内处理。聊天记录与记忆不提交到 Git              |
-| [轮后触发条件](https://github.com/letta-ai/letta-code/blob/a8565e61cb1d898aaf8140c194dce697049b9b65/src/cli/helpers/post-turn-reflection.ts)和[后台整理任务](https://github.com/letta-ai/letta-code/blob/a8565e61cb1d898aaf8140c194dce697049b9b65/src/agent/subagents/builtin/reflection-v2.md) | [106](../stories/memory/EMBER-US-106-memory-review.md) 从已提交且有授权的普通轮次提出候选，复用 Worker 与 outbox。无新事实时不写入。模型不能改写人格、安全策略、授权或执行脚本 |
+| [人格预设及默认资料](https://github.com/letta-ai/letta-code/blob/a8565e61cb1d898aaf8140c194dce697049b9b65/src/agent/personality-presets.ts)                                                                                                                                                     | [004](../stories/conversation/MOMO-US-004-persona.md) 先做好一个默认角色。在服务端合并固定边界、角色行为示例与账号风格。恢复默认只替换角色配置                                |
+| [MemFS 区分核心记忆和按需内容](https://github.com/letta-ai/letta-code/blob/a8565e61cb1d898aaf8140c194dce697049b9b65/src/agent/memory-format.ts)                                                                                                                                                 | [104](../stories/memory/MOMO-US-104-context.md) 每轮组装简短的当前资料，具体经历按问题取用。保留来源和版本，正文只在已授权存储内处理。聊天记录与记忆不提交到 Git              |
+| [轮后触发条件](https://github.com/letta-ai/letta-code/blob/a8565e61cb1d898aaf8140c194dce697049b9b65/src/cli/helpers/post-turn-reflection.ts)和[后台整理任务](https://github.com/letta-ai/letta-code/blob/a8565e61cb1d898aaf8140c194dce697049b9b65/src/agent/subagents/builtin/reflection-v2.md) | [106](../stories/memory/MOMO-US-106-memory-review.md) 从已提交且有授权的普通轮次提出候选，复用 Worker 与 outbox。无新事实时不写入。模型不能改写人格、安全策略、授权或执行脚本 |
 | [记忆变更展示](https://github.com/letta-ai/letta-code/blob/a8565e61cb1d898aaf8140c194dce697049b9b65/src/cli/components/MemoryDiffRenderer.tsx)                                                                                                                                                  | 在「记忆与数据」展示新增、替换、结束的差异、来源和生效日期，允许编辑、拒绝与忘记。删除后不保留可还原正文的差异副本                                                             |
 
 ## 首周改动路径
@@ -22,12 +22,12 @@
 1. **角色行为**。在 [agent.ts](../../apps/api/src/chat/agent.ts) 给出默认身份、表达习惯、边界和正反例。[智能体设置](../../apps/web/src/agent-panel.tsx)呈现默认效果并允许预览修改。角色版本、个人设置版本和情绪规则分别记录。首批改动在本机生成时为新旧账号的空字段应用默认表达，保留已保存的自定义设置。
 2. **当前感受与延续状态**。[policy.ts](../../apps/api/src/chat/policy.ts) 先识别当轮态度、否定、转折和请求，如「只听我说」「给一个建议」。明确请求决定回应方式，历史 VAD 只调节强度、节奏和主动程度。无新信号时沿用衰减状态。临时感受不进入事实表。规则升级时保留 [vad-1 轨迹核验](../../scripts/review/trajectory.mjs)，为新规则单独验证状态和最终语气。
 3. **授权记忆与时间选择**。[memory.ts](../../packages/database/src/memory.ts) 先按账号、记忆开关、删除版本和当前更正筛选，再区分称呼、偏好、近况、历史经历。问周末活动可使用摄影偏好，单纯问算术不需注入城市。问过去和现在时给出分开标记的事实，不能只取第一条非当前值。
-4. **送入模型前最后一次检查**。[engine.ts](../../apps/api/src/chat/engine.ts) 统一过滤结构化事实、摘要与最近 8 轮问答，保留来源依赖供遗忘使用。旧回复可能复述旧值。更正、到期或待确认超时后，当前事实路径必须排除冲突片段。[ollama.ts](../../apps/api/src/chat/ollama.ts) 分开传递固定边界、角色风格、当轮回应方式、带时间的资料和近期对话。预算不足时先裁掉低相关片段，保留安全规则和本轮输入。
+4. **送入模型前最后一次检查**。[engine.ts](../../apps/api/src/chat/engine.ts) 统一过滤结构化事实、摘要与最近 8 轮问答，保留来源依赖供遗忘使用。旧回复可能复述旧值。更正、到期或待确认超时后，当前事实路径必须排除冲突片段。[两种模型共用的提示](../../apps/api/src/chat/companion.ts)分开传递固定边界、角色风格、当轮回应方式、带时间的资料和近期对话。预算不足时先裁掉低相关片段，保留安全规则和本轮输入。
 5. **提交与回查**。危机和检查失败沿用预设路径。普通回复通过审核且关系、角色、授权版本仍有效时才能提交。冲突重读并重新审核。诊断记录用例编号、版本、目标时点、来源编号、选择或排除原因和最终语气，不写原话、草稿或完整提示。人工只看界面可见回复。
 
 ## 时间题的判定方法
 
-[105](../stories/memory/EMBER-US-105-temporal-recall.md) 的完整目标是在原有事实版本上分开记录用户说出这件事的时间、事实实际生效的区间，以及系统何时接受更正。下表使用 `Asia/Shanghai` 和虚构日期。仅在用户明确提供日期时回填事件时间。日期不明时以首次确认时间为已知下界，不推断更早的经历。
+[105](../stories/memory/MOMO-US-105-temporal-recall.md) 的完整目标是在原有事实版本上分开记录用户说出这件事的时间、事实实际生效的区间，以及系统何时接受更正。下表使用 `Asia/Shanghai` 和虚构日期。仅在用户明确提供日期时回填事件时间。日期不明时以首次确认时间为已知下界，不推断更早的经历。
 
 | 来源       | 测试动作                                   | 期待的事实                                                                  |
 | ---------- | ------------------------------------------ | --------------------------------------------------------------------------- |
@@ -43,6 +43,6 @@
 
 首轮直接在本机实现上述行为，保留相同模型和审核路径。对照时固定输入顺序、时钟、时区、模型、提示预算和授权状态。每次报告检索阶段与可见回复的独立结果，注明样本数、P95、每轮成本、删除回执和回退结果。
 
-- **Letta** 首周接入[本地 SDK 实验](2026-12-17-letta-continuity.md)，用虚构样本验证重连、独立会话和确认后的偏好变化。按 [208](../stories/release/EMBER-US-208-letta-evaluation.md) 同题比较当前 Momo、持久身份与记忆、增加反思三组。资料完整但回复风格漂移时，先修角色示例和模型表达。
+- **Letta** 首周接入[本地 SDK 实验](2026-12-17-letta-continuity.md)，用虚构样本验证重连、独立会话和确认后的偏好变化。按 [208](../stories/release/MOMO-US-208-letta-evaluation.md) 同题比较当前 Momo、持久身份与记忆、增加反思三组。资料完整但回复风格漂移时，先修角色示例和模型表达。
 - **Zep** 仅在时间推理持续出错时评估。首轮约定两批各 100 组独立场景，每组有当前和历史两个断言。每批覆盖多次更正、相对日期、跨时区、到期和无记录五类，各 20 组。首批修复后换题再测。若两批历史正确率都低于 90%，且复查仍有同类有效期或时间排序错误，启动 [Zep 事实时间对照](https://help.getzep.com/facts)。使用原始事件时间，分别核对生效、失效、写入与撤销时间。当前正确率目标仍为 95%。单次错答、提取漏项或模型误读单列，不直接触发换库。
-- **采用条件**。只用合成数据做隔离实验，不向新服务发送本机账号的真实对话。比较相同问题上的收益、延迟与费用。数据隔离、授权、遗忘、恢复和[外部数据流](../stories/release/EMBER-US-205-data-routing.md)未通过时保留原路径。通过对照后另记采用决定与关闭方法。每次实验后清理测试副本。
+- **采用条件**。只用合成数据做隔离实验，不向新服务发送本机账号的真实对话。比较相同问题上的收益、延迟与费用。数据隔离、授权、遗忘、恢复和[外部数据流](../stories/release/MOMO-US-205-data-routing.md)未通过时保留原路径。通过对照后另记采用决定与关闭方法。每次实验后清理测试副本。

@@ -18,7 +18,7 @@ import {
   type FactKey,
   type Purpose,
   type Transaction
-} from '@aiao/ember-database';
+} from '@/momo-database';
 import {
   Refused,
   Indeterminate,
@@ -42,13 +42,13 @@ import {
 } from './policy.js';
 import { authorized, claim, Denied, Stale, validClaim, type Session, type Turn, type Relation } from './store.js';
 import { replyLanguage, questionText } from './language.js';
-import { assignment } from '@aiao/ember-admission';
+import { assignment } from '@/momo-admission';
 import type { Oncall } from './escalation.js';
 import { defaultAgent, localPersona, type AgentRow } from './agent.js';
 import { conversation, prepareDraft } from './companion.js';
 import type { Replica } from './replica.js';
 
-export { syntheticBudget } from '@aiao/ember-database';
+export { syntheticBudget } from '@/momo-database';
 export interface Engine {
   db: Database;
   admit: (user: string) => boolean;
@@ -60,7 +60,7 @@ export interface Engine {
   standby?: URL;
   // Named receivers from the safety lead's plan. Without it, the provider's receiver is used.
   oncall?: Oncall;
-  // Optional external companion identity (EMBER_COMPANION=letta). Any failure falls back to the provider.
+  // Optional external companion identity (MOMO_COMPANION=letta). Any failure falls back to the provider.
   replica?: Replica;
   clock: () => Date;
   budget: Budget;
@@ -273,7 +273,7 @@ type Candidate = {
   reflect?: boolean;
 };
 // Only send complete, still-authorized pairs. Carry their fact dependencies forward so that
-// deletion also removes a follow-up which paraphrases a remembered fact without repeating it.
+// deletion also removes a follow-up which paraphrases a remmomoed fact without repeating it.
 async function localHistory(
   tx: Transaction,
   t: Turn,

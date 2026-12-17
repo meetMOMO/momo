@@ -4,14 +4,14 @@
 
 | 目录                    | 编号段              | 覆盖范围                   |
 | ----------------------- | ------------------- | -------------------------- |
-| `stories/conversation/` | EMBER-US-001 至 099 | 会话、审核、人格与情绪     |
-| `stories/memory/`       | EMBER-US-101 至 199 | 记忆、授权、删除与后台事件 |
-| `stories/release/`      | EMBER-US-201 至 299 | 回放、费用与发布           |
-| `stories/beta/`         | EMBER-US-301 至 399 | 主动问候与语音             |
+| `stories/conversation/` | MOMO-US-001 至 099 | 会话、审核、人格与情绪     |
+| `stories/memory/`       | MOMO-US-101 至 199 | 记忆、授权、删除与后台事件 |
+| `stories/release/`      | MOMO-US-201 至 299 | 回放、费用与发布           |
+| `stories/beta/`         | MOMO-US-301 至 399 | 主动问候与语音             |
 
-1. 复制[故事模板](stories/story.template.md)到 `stories/<domain>/EMBER-US-NNN-<slug>.md`。选未使用的三位编号，英文短名用小写连字符。多个应用协作交付同一能力时，共用同一条故事。
+1. 复制[故事模板](stories/story.template.md)到 `stories/<domain>/MOMO-US-NNN-<slug>.md`。选未使用的三位编号，英文短名用小写连字符。多个应用协作交付同一能力时，共用同一条故事。
 2. 填写用户收益、范围边界、验收表和依据。`priority` 使用 `Critical`、`High`、`Medium` 或 `Low`。`created` 和 `updated` 用 `YYYY-MM-DD`。`dependsOn` 只列完成本故事必须先验收的故事，普通关联用正文链接。
-3. 新的交付目标可以用[史诗模板](epics/epic.template.md)创建 `epics/EMBER-EPIC-NNN.md`。史诗按目标分组，故事归属由 `epic` 指定，清单自动生成。
+3. 新的交付目标可以用[史诗模板](epics/epic.template.md)创建 `epics/MOMO-EPIC-NNN.md`。史诗按目标分组，故事归属由 `epic` 指定，清单自动生成。
 4. 大故事在同一文件内按交付阶段说明 AC 范围，保留一张连续编号的表。范围转移要在两条故事中写明关联和原因，未验收项保持未通过。计划与运行记录可放 `plans/`，评审问题放 `reviews/`。
 
 ## 状态与证据
@@ -30,4 +30,4 @@
 
 ## 提交与检查
 
-修改故事时同步 `updated`，运行 `pnpm audit:requirements:update` 后检查两份视图的差异，再运行 `pnpm test-all`。提交或 PR 用 `Refs: EMBER-US-001` 关联需求。故事编号与 GitHub issue 编号分开管理。
+修改故事时同步 `updated`，运行 `pnpm audit:requirements:update` 后检查两份视图的差异，再运行 `pnpm test-all`。提交或 PR 用 `Refs: MOMO-US-001` 关联需求。故事编号与 GitHub issue 编号分开管理。

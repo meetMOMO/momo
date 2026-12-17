@@ -12,9 +12,9 @@ const billingDay = new Intl.DateTimeFormat('en-CA', {
 }).format;
 
 export function observationProject(batch) {
-  if (batch === undefined) return 'ember-observation';
+  if (batch === undefined) return 'momo-observation';
   if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(batch)) throw Error('批次名限 1–40 位小写字母、数字及中划线，首位不能为中划线');
-  return `ember-observation-${batch}`;
+  return `momo-observation-${batch}`;
 }
 
 export function checkResume(report, build) {

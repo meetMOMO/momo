@@ -14,7 +14,7 @@ $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION queue_health() FROM PUBLIC;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION queue_health() TO ember_worker;
+GRANT EXECUTE ON FUNCTION queue_health() TO momo_worker;
 --> statement-breakpoint
 CREATE FUNCTION maintain_retention() RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
 BEGIN
@@ -32,4 +32,4 @@ END $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION maintain_retention() FROM PUBLIC;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION maintain_retention() TO ember_worker;
+GRANT EXECUTE ON FUNCTION maintain_retention() TO momo_worker;

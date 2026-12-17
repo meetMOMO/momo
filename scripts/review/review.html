@@ -205,7 +205,7 @@
     };
     by('save').onclick = () => {
       const a = document.createElement('a');
-      a.download = `ember-${textOnly ? 'text-' : ''}${pack.code}.json`;
+      a.download = `momo-${textOnly ? 'text-' : ''}${pack.code}.json`;
       a.href = URL.createObjectURL(
         new Blob([JSON.stringify({ code: pack.code, channel: pack.channel, bundle: pack.bundle, marks })], {
           type: 'application/json'

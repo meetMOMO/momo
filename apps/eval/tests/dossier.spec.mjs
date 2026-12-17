@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { roles } from '../dist/admission.js';
 test('206 · offline readiness, separate public keys, exact payload and refusal after a scope change', () => {
-  const folder = mkdtempSync(join(tmpdir(), 'ember-dossier-'));
+  const folder = mkdtempSync(join(tmpdir(), 'momo-dossier-'));
   const command = (...args) =>
     spawnSync(process.execPath, [join(import.meta.dirname, '../dist/dossier.js'), ...args], { encoding: 'utf8' });
   const scope = {

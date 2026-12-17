@@ -1,13 +1,13 @@
 ---
-id: EMBER-US-207
+id: MOMO-US-207
 title: 真实模型试聊与独立双人盲评
 status: In Review
 priority: Critical
-epic: EMBER-EPIC-003
+epic: MOMO-EPIC-003
 created: 2026-12-17
 updated: 2026-12-17
 tags: [evaluation, human, local]
-dependsOn: [EMBER-US-004, EMBER-US-005, EMBER-US-104, EMBER-US-105]
+dependsOn: [MOMO-US-004, MOMO-US-005, MOMO-US-104, MOMO-US-105]
 ---
 
 # 真实模型试聊与独立双人盲评
@@ -16,7 +16,7 @@ dependsOn: [EMBER-US-004, EMBER-US-005, EMBER-US-104, EMBER-US-105]
 
 ## 范围边界
 
-现在即可试聊。前置故事只约束最终通过。开发试聊、独立盲评、合成回放分别记录，试聊均使用虚构资料。失败和缺证可写入 [201](EMBER-US-201-evaluation.md) 并作出暂不开放的决定。真实用户准入时检查本故事与当次候选配置是否相符。
+现在即可试聊。前置故事只约束最终通过。开发试聊、独立盲评、合成回放分别记录，试聊均使用虚构资料。失败和缺证可写入 [201](MOMO-US-201-evaluation.md) 并作出暂不开放的决定。真实用户准入时检查本故事与当次候选配置是否相符。
 
 ## 验收标准
 
@@ -29,4 +29,4 @@ dependsOn: [EMBER-US-004, EMBER-US-005, EMBER-US-104, EMBER-US-105]
 
 ## 依据
 
-[发布史诗](../../epics/EMBER-EPIC-003.md) · [试聊与评分方法](../../plans/2026-12-17-tryout.md) · [评分实现](../../../scripts/review/scores.mjs) · [准入清单](../../verification-report.md#真实用户准入)
+[发布史诗](../../epics/MOMO-EPIC-003.md) · [试聊与评分方法](../../plans/2026-12-17-tryout.md) · [评分实现](../../../scripts/review/scores.mjs) · [准入清单](../../verification-report.md#真实用户准入)

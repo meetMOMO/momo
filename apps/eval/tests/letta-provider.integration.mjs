@@ -35,7 +35,7 @@ if (import.meta.url.endsWith('#loopback')) {
 }
 
 async function checkProvider(t) {
-  const root = await mkdtemp(join(tmpdir(), 'ember-provider-'));
+  const root = await mkdtemp(join(tmpdir(), 'momo-provider-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const key = `sk-fake-${randomUUID()}`;
   const model = 'gpt-6.2-sol';

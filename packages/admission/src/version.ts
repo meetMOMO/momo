@@ -1,5 +1,5 @@
 export const version = {
-  persona: 'ember-1',
+  persona: 'momo-1',
   safety: 'safety-3',
   protocol: 'support-2026-12-r3',
   rules: 'vad-1',

@@ -1,13 +1,13 @@
 ---
-id: EMBER-US-206
+id: MOMO-US-206
 title: 文本版真实用户准入与紧急停用
 status: In Review
 priority: Critical
-epic: EMBER-EPIC-003
+epic: MOMO-EPIC-003
 created: 2026-12-16
 updated: 2026-12-17
 tags: [release, privacy, safety]
-dependsOn: [EMBER-US-003, EMBER-US-103, EMBER-US-202, EMBER-US-203, EMBER-US-204, EMBER-US-205, EMBER-US-207]
+dependsOn: [MOMO-US-003, MOMO-US-103, MOMO-US-202, MOMO-US-203, MOMO-US-204, MOMO-US-205, MOMO-US-207]
 ---
 
 # 文本版真实用户准入与紧急停用
@@ -16,7 +16,7 @@ dependsOn: [EMBER-US-003, EMBER-US-103, EMBER-US-202, EMBER-US-203, EMBER-US-204
 
 ## 范围边界
 
-承接[评估报告](EMBER-US-201-evaluation.md)原有的情绪、删除前置和[发布决定](EMBER-US-203-release-decision.md)的预算、实际回退核验。两项 Beta 都关闭时验证。通过[207](EMBER-US-207-chat-review.md)核对人格、情绪、长期记忆和时间追问的实际回复。若启用[轮后整理](../memory/EMBER-US-106-memory-review.md)，另附该能力的授权、确认与删除验证。暂不开放可以完成报告和决定，本故事保持未通过。每次扩大范围或变更构建、配置、地区及接收方时重新核对受影响证据。公开发布另行评审。
+承接[评估报告](MOMO-US-201-evaluation.md)原有的情绪、删除前置和[发布决定](MOMO-US-203-release-decision.md)的预算、实际回退核验。两项 Beta 都关闭时验证。通过[207](MOMO-US-207-chat-review.md)核对人格、情绪、长期记忆和时间追问的实际回复。若启用[轮后整理](../memory/MOMO-US-106-memory-review.md)，另附该能力的授权、确认与删除验证。暂不开放可以完成报告和决定，本故事保持未通过。每次扩大范围或变更构建、配置、地区及接收方时重新核对受影响证据。公开发布另行评审。
 
 ## 验收标准
 
@@ -29,4 +29,4 @@ dependsOn: [EMBER-US-003, EMBER-US-103, EMBER-US-202, EMBER-US-203, EMBER-US-204
 
 ## 依据
 
-[发布史诗](../../epics/EMBER-EPIC-003.md) · [准入清单](../../verification-report.md#真实用户准入) · [试用与公开发布](../../../README.md#43-试用与公开发布)
+[发布史诗](../../epics/MOMO-EPIC-003.md) · [准入清单](../../verification-report.md#真实用户准入) · [试用与公开发布](../../../README.md#43-试用与公开发布)

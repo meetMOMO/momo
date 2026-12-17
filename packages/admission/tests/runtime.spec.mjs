@@ -18,13 +18,13 @@ test('206.1 · an incomplete signed deployment never falls back to the developme
   decide();
   expect(signedRehearsal({})).toBeUndefined();
   for (const change of [
-    { EMBER_ADMISSION_DIR: '' },
-    { EMBER_ADMISSION_TRUST: undefined },
-    { EMBER_ADMISSION_BUILD: 'b'.repeat(64) },
-    { EMBER_ADMISSION_REGION: 'unknown' },
-    { EMBER_SYNTHETIC: 'false' },
-    { EMBER_GREETING: 'synthetic' },
-    { EMBER_SPEECH: 'synthetic' },
+    { MOMO_ADMISSION_DIR: '' },
+    { MOMO_ADMISSION_TRUST: undefined },
+    { MOMO_ADMISSION_BUILD: 'b'.repeat(64) },
+    { MOMO_ADMISSION_REGION: 'unknown' },
+    { MOMO_SYNTHETIC: 'false' },
+    { MOMO_GREETING: 'synthetic' },
+    { MOMO_SPEECH: 'synthetic' },
     { MOCK_ORIGIN: 'http://other:3000' }
   ])
     expect(signedRehearsal({ ...env, ...change })()).toEqual([]);
@@ -46,7 +46,7 @@ test('206.2 · reload account eligibility, signed evidence and public keys for e
   decide(d => (d.decision = 'hold'));
   expect(check()).toEqual([]);
   decide();
-  const file = join(env.EMBER_ADMISSION_DIR, 'dossier.json');
+  const file = join(env.MOMO_ADMISSION_DIR, 'dossier.json');
   const invalid = JSON.parse(readFileSync(file));
   invalid.evidence[0].reference = 'modified';
   writeFileSync(file, JSON.stringify(invalid));
@@ -55,7 +55,7 @@ test('206.2 · reload account eligibility, signed evidence and public keys for e
   expect(check()).toEqual([]);
   decide();
   expect(check()).toEqual(['synthetic-a']);
-  rmSync(join(env.EMBER_ADMISSION_TRUST, 'engineering.pem'));
+  rmSync(join(env.MOMO_ADMISSION_TRUST, 'engineering.pem'));
   expect(check()).toEqual([]);
 });
 
@@ -76,7 +76,7 @@ test('002.10 · 缺少具名值班接收方或非值班方案时入口保持关�
     oncall(change);
     expect(check()).toEqual([]);
   }
-  rmSync(join(env.EMBER_ADMISSION_TRUST, 'oncall.json'));
+  rmSync(join(env.MOMO_ADMISSION_TRUST, 'oncall.json'));
   expect(check()).toEqual([]);
   oncall();
   expect(check()).toEqual(['synthetic-a']);

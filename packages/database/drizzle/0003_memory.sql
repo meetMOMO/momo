@@ -67,21 +67,21 @@ ALTER TABLE "facts" ADD CONSTRAINT "facts_user_id_turn_id_turns_user_id_id_fk" F
 ALTER TABLE "outbox" ADD CONSTRAINT "outbox_user_id_accounts_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."accounts"("user_id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "facts_for_key" ON "facts" USING btree ("user_id","fact_key","source_no");--> statement-breakpoint
 CREATE INDEX "outbox_ready" ON "outbox" USING btree ("state","due_at");--> statement-breakpoint
-CREATE POLICY "account_isolation" ON "deletions" AS PERMISSIVE FOR ALL TO "ember_api", "ember_worker" USING (user_id = nullif(current_setting('ember.user_id', true), '')) WITH CHECK (user_id = nullif(current_setting('ember.user_id', true), ''));--> statement-breakpoint
-CREATE POLICY "account_isolation" ON "exports" AS PERMISSIVE FOR ALL TO "ember_api", "ember_worker" USING (user_id = nullif(current_setting('ember.user_id', true), '')) WITH CHECK (user_id = nullif(current_setting('ember.user_id', true), ''));--> statement-breakpoint
-CREATE POLICY "account_isolation" ON "facts" AS PERMISSIVE FOR ALL TO "ember_api", "ember_worker" USING (user_id = nullif(current_setting('ember.user_id', true), '')) WITH CHECK (user_id = nullif(current_setting('ember.user_id', true), ''));--> statement-breakpoint
-CREATE POLICY "account_isolation" ON "outbox" AS PERMISSIVE FOR ALL TO "ember_api", "ember_worker" USING (user_id = nullif(current_setting('ember.user_id', true), '')) WITH CHECK (user_id = nullif(current_setting('ember.user_id', true), ''));--> statement-breakpoint
-CREATE POLICY "background_queue" ON "outbox" AS PERMISSIVE FOR ALL TO "ember_worker" USING (true) WITH CHECK (true);
+CREATE POLICY "account_isolation" ON "deletions" AS PERMISSIVE FOR ALL TO "momo_api", "momo_worker" USING (user_id = nullif(current_setting('momo.user_id', true), '')) WITH CHECK (user_id = nullif(current_setting('momo.user_id', true), ''));--> statement-breakpoint
+CREATE POLICY "account_isolation" ON "exports" AS PERMISSIVE FOR ALL TO "momo_api", "momo_worker" USING (user_id = nullif(current_setting('momo.user_id', true), '')) WITH CHECK (user_id = nullif(current_setting('momo.user_id', true), ''));--> statement-breakpoint
+CREATE POLICY "account_isolation" ON "facts" AS PERMISSIVE FOR ALL TO "momo_api", "momo_worker" USING (user_id = nullif(current_setting('momo.user_id', true), '')) WITH CHECK (user_id = nullif(current_setting('momo.user_id', true), ''));--> statement-breakpoint
+CREATE POLICY "account_isolation" ON "outbox" AS PERMISSIVE FOR ALL TO "momo_api", "momo_worker" USING (user_id = nullif(current_setting('momo.user_id', true), '')) WITH CHECK (user_id = nullif(current_setting('momo.user_id', true), ''));--> statement-breakpoint
+CREATE POLICY "background_queue" ON "outbox" AS PERMISSIVE FOR ALL TO "momo_worker" USING (true) WITH CHECK (true);
 --> statement-breakpoint
-GRANT SELECT, INSERT, UPDATE, DELETE ON facts, exports TO ember_api;
+GRANT SELECT, INSERT, UPDATE, DELETE ON facts, exports TO momo_api;
 --> statement-breakpoint
-GRANT SELECT, INSERT ON deletions TO ember_api;
+GRANT SELECT, INSERT ON deletions TO momo_api;
 --> statement-breakpoint
-GRANT SELECT, INSERT, UPDATE ON outbox TO ember_api;
+GRANT SELECT, INSERT, UPDATE ON outbox TO momo_api;
 --> statement-breakpoint
-GRANT SELECT, UPDATE ON outbox, facts, exports TO ember_worker;
+GRANT SELECT, UPDATE ON outbox, facts, exports TO momo_worker;
 --> statement-breakpoint
-GRANT SELECT ON deletions TO ember_worker;
+GRANT SELECT ON deletions TO momo_worker;
 --> statement-breakpoint
 -- PostgreSQL requires column-level UPDATE privilege for SELECT FOR UPDATE. RLS binds the identity to this same key.
-GRANT UPDATE (user_id) ON accounts TO ember_worker;
+GRANT UPDATE (user_id) ON accounts TO momo_worker;

@@ -1,9 +1,9 @@
 import { receive } from './queue.js';
-import { signedRehearsal } from '@aiao/ember-admission';
+import { signedRehearsal } from '@/momo-admission';
 import { setTimeout as delay } from 'node:timers/promises';
 import { serve } from '@hono/node-server';
-import { checkDatabase, connect, consume, monitor } from '@aiao/ember-database';
-import { health } from '@aiao/ember-probe';
+import { checkDatabase, connect, consume, monitor } from '@/momo-database';
+import { health } from '@/momo-probe';
 
 export async function poll(ready: () => Promise<void>, next: () => Promise<boolean>, signal: AbortSignal) {
   let connected = false;

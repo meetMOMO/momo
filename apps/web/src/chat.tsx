@@ -63,7 +63,7 @@ function Login({ refresh, models, language }: { refresh: () => void; models: Mod
   return (
     <form className="login-panel" onSubmit={login}>
       <div className="login-heading">
-        <img src="/ember.svg" alt="" width="40" />
+        <img src="/momo.svg" alt="" width="40" />
         <LanguagePicker language={language} />
         {localChat && <ModelPicker models={models} language={language} />}
       </div>
@@ -345,7 +345,7 @@ function Transcript({
   return (
     <div className="thread-body">
       <div className="thread-title">
-        <img src="/ember.svg" width="25" alt="" />
+        <img src="/momo.svg" width="25" alt="" />
         {agent ? (
           <button
             className="agent-name"
@@ -613,7 +613,7 @@ export default function Chat() {
             />
           ) : (
             <div className="welcome">
-              <img src="/ember.svg" alt="" width="52" />
+              <img src="/momo.svg" alt="" width="52" />
               <h2>{uiText(language, 'welcome', { name: account.agent?.name ?? 'Momo' })}</h2>
               {localChat ? (
                 <>

@@ -42,7 +42,7 @@ async function mockApi(page) {
 const picker = page => page.getByLabel('聊天模型', { exact: true });
 const message = page => page.getByLabel('消息', { exact: true });
 const send = page => page.getByRole('button', { name: '发送', exact: true });
-const preference = page => page.evaluate(() => globalThis.localStorage.getItem('ember.chat.provider'));
+const preference = page => page.evaluate(() => globalThis.localStorage.getItem('momo.chat.provider'));
 
 async function expectOnlyOpenAI(page) {
   await expect(page.getByText('OpenAI · demo-cloud', { exact: true })).toBeVisible({ timeout: 10000 });

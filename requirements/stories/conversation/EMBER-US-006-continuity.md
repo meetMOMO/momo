@@ -1,13 +1,13 @@
 ---
-id: EMBER-US-006
+id: MOMO-US-006
 title: 换会话仍认得彼此，临时要求留在原话题
 status: In Review
 priority: High
-epic: EMBER-EPIC-001
+epic: MOMO-EPIC-001
 created: 2026-12-17
 updated: 2026-12-17
 tags: [letta, identity, conversation]
-dependsOn: [EMBER-US-002, EMBER-US-004, EMBER-US-108]
+dependsOn: [MOMO-US-002, MOMO-US-004, MOMO-US-108]
 ---
 
 # 换会话仍认得彼此，临时要求留在原话题
@@ -16,9 +16,9 @@ dependsOn: [EMBER-US-002, EMBER-US-004, EMBER-US-108]
 
 ## 范围边界
 
-先在隔离评估中验证 Letta 身份，再接内部试聊。服务端按账号和角色绑定智能体，每个会话使用独立的对话记录。[004](EMBER-US-004-persona.md) 负责风格，[005](EMBER-US-005-attunement.md) 负责短期倾听，[108](../memory/EMBER-US-108-projection.md) 负责副本的生命周期。仅启用 Letta 的候选版需要本故事。
+先在隔离评估中验证 Letta 身份，再接内部试聊。服务端按账号和角色绑定智能体，每个会话使用独立的对话记录。[004](MOMO-US-004-persona.md) 负责风格，[005](MOMO-US-005-attunement.md) 负责短期倾听，[108](../memory/MOMO-US-108-projection.md) 负责副本的生命周期。仅启用 Letta 的候选版需要本故事。
 
-2026-12-17 产品路径接入已实现，开关 `EMBER_COMPANION=letta` 默认关闭：`companion_agents` 以账号和角色为主键绑定唯一身份，并发首次使用时多建的身份会被清除；每轮回复新建一次 Letta 会话并在回复后删除，只发送本会话已审提交的问答和与本机路径相同的规则，草稿照常经 Momo 审核和提交；副本不可用时当轮改走本机模型。回归使用替身后端，真实 Letta 的会话、压缩与换模型行为待 [208](../release/EMBER-US-208-letta-evaluation.md) 以真实模型运行时复核。
+2026-12-17 产品路径接入已实现，开关 `MOMO_COMPANION=letta` 默认关闭：`companion_agents` 以账号和角色为主键绑定唯一身份，并发首次使用时多建的身份会被清除；每轮回复新建一次 Letta 会话并在回复后删除，只发送本会话已审提交的问答和与本机路径相同的规则，草稿照常经 Momo 审核和提交；副本不可用时当轮改走本机模型。回归使用替身后端，真实 Letta 的会话、压缩与换模型行为待 [208](../release/MOMO-US-208-letta-evaluation.md) 以真实模型运行时复核。
 
 ## 验收标准
 
@@ -31,4 +31,4 @@ dependsOn: [EMBER-US-002, EMBER-US-004, EMBER-US-108]
 
 ## 依据
 
-[会话史诗](../../epics/EMBER-EPIC-001.md) · [接入顺序](../../plans/2026-12-17-letta-continuity.md#接入顺序与验收) · [会话引擎](../../../apps/api/src/chat/engine.ts)
+[会话史诗](../../epics/MOMO-EPIC-001.md) · [接入顺序](../../plans/2026-12-17-letta-continuity.md#接入顺序与验收) · [会话引擎](../../../apps/api/src/chat/engine.ts)

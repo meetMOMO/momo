@@ -175,7 +175,7 @@ export async function runBilingualTrial({ model, connect, writeProfile, stage }:
       human: initialRecall,
       memfs: true,
       systemPrompt:
-        'Follow the language of the current request. Reply in natural concise Chinese or English. When using a name, keep its original spelling and script without translation or romanization. Express remembered facts in the requested language. Use a personal fact only when it is relevant to what the user just said. Do not change the subject to bring up a memory. The current request overrides an earlier temporary preference. When asked to ask a question, ask one specific question about the named topic and end it with a question mark.\n{CORE_MEMORY}'
+        'Follow the language of the current request. Reply in natural concise Chinese or English. When using a name, keep its original spelling and script without translation or romanization. Express remmomoed facts in the requested language. Use a personal fact only when it is relevant to what the user just said. Do not change the subject to bring up a memory. The current request overrides an earlier temporary preference. When asked to ask a question, ask one specific question about the named topic and end it with a question mark.\n{CORE_MEMORY}'
     });
     const persistedModelSettings = await configureSampling(client.agents, agent);
     const firstReply = await ask(agent, recall, 'zh-CN');

@@ -5,7 +5,7 @@ import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import { setTimeout as wait } from 'node:timers/promises';
 import { sign, decode } from 'hono/jwt';
-import { sql } from '@aiao/ember-database';
+import { sql } from '@/momo-database';
 import { fixture } from './fixture.mjs';
 
 const path = (id, resource = 'turns') => `/conversations/${id}/${resource}`;
@@ -49,7 +49,7 @@ test('001.1,4,5 · cross-account reads, subscriptions, retries, JWT validation a
       )
     ))
   ]) {
-    const result = await a.request(path(a.id), 'GET', undefined, 'ember_session=' + token);
+    const result = await a.request(path(a.id), 'GET', undefined, 'momo_session=' + token);
     assert.equal(result.status, 401);
   }
   assert.equal(acquisitions, 0);

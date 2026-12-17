@@ -14,7 +14,7 @@ export function connect(connectionString = process.env.DATABASE_URL, max = 4) {
 type Transaction = Parameters<Parameters<NodePgDatabase['transaction']>[0]>[0];
 export function asUser<T>(db: NodePgDatabase, ownerId: string, work: (tx: Transaction) => Promise<T>) {
   return db.transaction(async tx => {
-    await tx.execute(sql`select set_config('ember.user_id', ${ownerId}, true)`);
+    await tx.execute(sql`select set_config('momo.user_id', ${ownerId}, true)`);
     return work(tx);
   });
 }
@@ -51,9 +51,9 @@ export async function checkDatabase(db: NodePgDatabase, role: 'api' | 'worker') 
   try {
     await db.transaction(async tx => {
       const result = await tx.execute(sql`select current_user as role`);
-      if (result.rows[0]?.role !== `ember_${role}`) throw new Error('unexpected database role');
+      if (result.rows[0]?.role !== `momo_${role}`) throw new Error('unexpected database role');
       if (role === 'api') {
-        await tx.execute(sql`select set_config('ember.user_id', 'api-health', true)`);
+        await tx.execute(sql`select set_config('momo.user_id', 'api-health', true)`);
         await insertProbe(tx, 'api-health', crypto.randomUUID());
       } else {
         const updated = await tx

@@ -1,13 +1,13 @@
 ---
-id: EMBER-US-004
+id: MOMO-US-004
 title: 新会话中能认出同一个角色
 status: In Review
 priority: Critical
-epic: EMBER-EPIC-001
+epic: MOMO-EPIC-001
 created: 2026-12-17
 updated: 2026-12-17
 tags: [api, web, persona]
-dependsOn: [EMBER-US-001, EMBER-US-002]
+dependsOn: [MOMO-US-001, MOMO-US-002]
 ---
 
 # 新会话中能认出同一个角色
@@ -29,4 +29,4 @@ dependsOn: [EMBER-US-001, EMBER-US-002]
 
 ## 依据
 
-[会话史诗](../../epics/EMBER-EPIC-001.md) · [角色配置](../../../apps/api/src/chat/agent.ts) · [设计对照](../../plans/2026-12-17-companion.md) · [H1 与 H3](../../plans/2026-12-17-tryout.md#试聊步骤)
+[会话史诗](../../epics/MOMO-EPIC-001.md) · [角色配置](../../../apps/api/src/chat/agent.ts) · [设计对照](../../plans/2026-12-17-companion.md) · [H1 与 H3](../../plans/2026-12-17-tryout.md#试聊步骤)

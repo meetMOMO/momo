@@ -37,7 +37,7 @@ REVOKE ALL ON FUNCTION safety_ops.record_disposition(uuid,text,uuid,text,uuid) F
 -- Runtime roles may only create a pending case and record its first receiver acknowledgement.
 CREATE FUNCTION safety_ops.guard_case() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS $$
 BEGIN
- IF current_user IN ('ember_api','ember_worker') THEN
+ IF current_user IN ('momo_api','momo_worker') THEN
   IF (TG_OP='INSERT' AND NEW.status<>'pending') OR
      (TG_OP='UPDATE' AND (OLD.status<>'pending' OR NEW.status NOT IN ('needs_review','received') OR
        (to_jsonb(OLD)-'status') IS DISTINCT FROM (to_jsonb(NEW)-'status'))) THEN

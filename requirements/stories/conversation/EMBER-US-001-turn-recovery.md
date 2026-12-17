@@ -1,9 +1,9 @@
 ---
-id: EMBER-US-001
+id: MOMO-US-001
 title: 会话归属、去重与断线恢复
 status: Done
 priority: Critical
-epic: EMBER-EPIC-001
+epic: MOMO-EPIC-001
 created: 2026-12-16
 updated: 2026-12-16
 tags: [web, api]
@@ -33,4 +33,4 @@ dependsOn: []
 
 ## 依据
 
-[所属史诗](../../epics/EMBER-EPIC-001.md) · [单轮时序与恢复](../../../README.md#22-单轮时序与恢复)
+[所属史诗](../../epics/MOMO-EPIC-001.md) · [单轮时序与恢复](../../../README.md#22-单轮时序与恢复)

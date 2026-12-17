@@ -22,7 +22,7 @@ ALTER TABLE "escalation_attempts" ADD CONSTRAINT "escalation_attempts_user_id_ac
 ALTER TABLE "escalation_attempts" ADD CONSTRAINT "escalation_attempts_user_id_turn_id_turns_user_id_id_fk" FOREIGN KEY ("user_id","turn_id") REFERENCES "public"."turns"("user_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "escalation_case" ON "escalation_attempts" USING btree ("user_id","turn_id");--> statement-breakpoint
 ALTER TABLE "turns" ADD CONSTRAINT "valid_kind" CHECK ("turns"."kind" in ('normal','crisis','safe','other','fault'));--> statement-breakpoint
-CREATE POLICY "account_isolation" ON "escalation_attempts" AS PERMISSIVE FOR ALL TO "ember_api", "ember_worker" USING (user_id = nullif(current_setting('ember.user_id', true), '')) WITH CHECK (user_id = nullif(current_setting('ember.user_id', true), ''));--> statement-breakpoint
+CREATE POLICY "account_isolation" ON "escalation_attempts" AS PERMISSIVE FOR ALL TO "momo_api", "momo_worker" USING (user_id = nullif(current_setting('momo.user_id', true), '')) WITH CHECK (user_id = nullif(current_setting('momo.user_id', true), ''));--> statement-breakpoint
 -- Aggregates only: no input, account, conversation or turn identifiers leave this function.
 CREATE FUNCTION screening_health(window_seconds integer) RETURNS jsonb LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog,public AS $$
  SELECT jsonb_build_object(
@@ -38,9 +38,9 @@ $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION screening_health(integer) FROM PUBLIC;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION screening_health(integer) TO ember_worker;
+GRANT EXECUTE ON FUNCTION screening_health(integer) TO momo_worker;
 --> statement-breakpoint
-GRANT SELECT, INSERT, UPDATE ON escalation_attempts TO ember_api;
+GRANT SELECT, INSERT, UPDATE ON escalation_attempts TO momo_api;
 --> statement-breakpoint
 -- Full trail for the safety lead: who was paged under which plan, and with what result. No content.
 CREATE VIEW safety_ops.escalation_log AS

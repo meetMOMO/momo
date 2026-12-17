@@ -6,20 +6,20 @@ import { test } from 'node:test';
 import { audit } from './requirements.ts';
 
 function fixture(t) {
-  const root = mkdtempSync(join(tmpdir(), 'ember-audit-'));
+  const root = mkdtempSync(join(tmpdir(), 'momo-audit-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const dir = join(root, 'requirements');
   mkdirSync(join(dir, 'epics'), { recursive: true });
   mkdirSync(join(dir, 'stories/chat'), { recursive: true });
-  writeFileSync(join(dir, 'epics/EMBER-EPIC-001.md'), '---\nid: EMBER-EPIC-001\ntitle: 会话\n---\n');
+  writeFileSync(join(dir, 'epics/MOMO-EPIC-001.md'), '---\nid: MOMO-EPIC-001\ntitle: 会话\n---\n');
   writeFileSync(
-    join(dir, 'stories/chat/EMBER-US-001-chat.md'),
+    join(dir, 'stories/chat/MOMO-US-001-chat.md'),
     `---
-id: EMBER-US-001
+id: MOMO-US-001
 title: 发送
 status: Backlog
 priority: High
-epic: EMBER-EPIC-001
+epic: MOMO-EPIC-001
 created: 2026-12-16
 updated: 2026-12-16
 tags: []
@@ -37,7 +37,7 @@ dependsOn: []
 
 test('检查只读，更新可重复，手工修改派生视图会失败', t => {
   const { root, view, index } = fixture(t);
-  writeFileSync(index, '[清单](status-overview.md#ember-epic-001)');
+  writeFileSync(index, '[清单](status-overview.md#momo-epic-001)');
   assert.match(audit(root, false).join(), /需要同步/);
   assert.equal(existsSync(view), false);
   assert.deepEqual(audit(root, true), []);

@@ -7,7 +7,7 @@ import { address, backends, internal, sites } from './config.mjs';
 export async function containers(execute = promisify(execFile)) {
   const { stdout } = await execute(
     'docker',
-    ['compose', '-p', 'aiao-ember', '-f', 'compose.yaml', 'ps', '--all', '--format', 'json'],
+    ['compose', '-p', 'momo', '-f', 'compose.yaml', 'ps', '--all', '--format', 'json'],
     { cwd: root, timeout: 4000, env: childEnv() }
   );
   return stdout
@@ -52,6 +52,10 @@ export async function checkModel(api = backends[0]) {
     if (res.ok) {
       // Older APIs only supported Ollama and omitted the provider.
       const { provider = 'ollama', model, state } = await res.json();
+      if (provider === 'openai' && state === 'unconfigured') {
+        // Never forward a rejected model, provider options or configuration diagnostics.
+        return { provider, model: null, state };
+      }
       if (
         ['openai', 'ollama'].includes(provider) &&
         typeof model === 'string' &&

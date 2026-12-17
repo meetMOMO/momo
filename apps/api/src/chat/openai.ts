@@ -24,7 +24,7 @@ const response = z.object({
 
 // Only the development API receives these settings. Never fall back to a different recipient.
 export function openaiProvider(env: NodeJS.ProcessEnv): Provider {
-  const key = env.OPENAI_API_KEY?.trim();
+  const key = env.OPENAI_API_KEY?.trim() ?? '';
   const model = env.OPENAI_MODEL?.trim() ?? '';
   const raw = (env.OPENAI_BASE_URL ?? 'https://api.openai.com/v1').trim();
   const url = URL.parse(raw);
@@ -103,7 +103,9 @@ export function openaiProvider(env: NodeJS.ProcessEnv): Provider {
             .join('')
             .trim()
         : '';
-    if (!text || text.length > 4000 || /<\/?think\b/i.test(text)) throw new Error('invalid external response');
+    // A proxy can echo request details even in a successful response. Never persist that text as a draft.
+    if (!text || text.length > 4000 || /<\/?think\b/i.test(text) || text.includes(key) || text.includes(base))
+      throw new Error('invalid external response');
     return text;
   }
   return {

@@ -1,13 +1,13 @@
 ---
-id: EMBER-US-104
+id: MOMO-US-104
 title: 换个问法也能用上相关记忆
 status: In Review
 priority: Critical
-epic: EMBER-EPIC-002
+epic: MOMO-EPIC-002
 created: 2026-12-17
 updated: 2026-12-17
 tags: [memory, context, privacy]
-dependsOn: [EMBER-US-102, EMBER-US-103]
+dependsOn: [MOMO-US-102, MOMO-US-103]
 ---
 
 # 换个问法也能用上相关记忆
@@ -16,7 +16,7 @@ dependsOn: [EMBER-US-102, EMBER-US-103]
 
 ## 范围边界
 
-在原有五类事实基础上单列喜欢的颜色。结合当前会话最近 8 轮，按用途选择相关资料。使用同一套可见性检查，逐条关联来源。跨会话不拼接整段历史。第一版先做好已确认偏好与近况，[新增经历](EMBER-US-106-memory-review.md)单独验收。兴趣可以同时有多个当前值，每项各有来源，新增不覆盖已有兴趣，撤回只结束点名的那一项。颜色仍只记一个当前值。每轮回复记录所用资料的来源编号（`turns.context_sources`），删除来源时连带移除据此生成的回复。缩小历史预算只裁剪旧对话，不裁剪系统规则、人格、当轮输入和所选资料。
+在原有五类事实基础上单列喜欢的颜色。结合当前会话最近 8 轮，按用途选择相关资料。使用同一套可见性检查，逐条关联来源。跨会话不拼接整段历史。第一版先做好已确认偏好与近况，[新增经历](MOMO-US-106-memory-review.md)单独验收。兴趣可以同时有多个当前值，每项各有来源，新增不覆盖已有兴趣，撤回只结束点名的那一项。颜色仍只记一个当前值。每轮回复记录所用资料的来源编号（`turns.context_sources`），删除来源时连带移除据此生成的回复。缩小历史预算只裁剪旧对话，不裁剪系统规则、人格、当轮输入和所选资料。
 
 ## 验收标准
 
@@ -33,4 +33,4 @@ dependsOn: [EMBER-US-102, EMBER-US-103]
 
 ## 依据
 
-[记忆史诗](../../epics/EMBER-EPIC-002.md) · [上下文选择](../../../packages/database/src/memory.ts) · [近期问答](../../../apps/api/src/chat/engine.ts) · [试聊卡](../../plans/2026-12-17-tryout.md)
+[记忆史诗](../../epics/MOMO-EPIC-002.md) · [上下文选择](../../../packages/database/src/memory.ts) · [近期问答](../../../apps/api/src/chat/engine.ts) · [试聊卡](../../plans/2026-12-17-tryout.md)

@@ -33,7 +33,7 @@ function readReport() {
     '--entrypoint',
     'cat',
     'postgres:18-alpine',
-    '/samples/ember-samples.jsonl'
+    '/samples/momo-samples.jsonl'
   ]);
   return observationReport(data.split('\n').filter(Boolean).map(JSON.parse));
 }
@@ -56,7 +56,7 @@ if (command === 'start') {
     throw Error('观测卷与数据库卷不配对，保留原始记录并另建批次');
   const expected = observationBuild(process.env.OBSERVATION_BUILD, hasSamples ? readReport() : undefined);
   if (!expected) docker('compose', 'build', 'api');
-  const build = read(['image', 'inspect', '--format', '{{.Id}}', expected ?? 'aiao-ember:dev']);
+  const build = read(['image', 'inspect', '--format', '{{.Id}}', expected ?? 'momo:dev']);
   if (expected && expected !== build) throw Error('未找到本批次的原始镜像');
   for (const row of services())
     if (row.service !== 'postgres' && row.image !== build) throw Error(`${row.service} 已有容器与指定构建不符`);

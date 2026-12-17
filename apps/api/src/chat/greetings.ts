@@ -1,4 +1,4 @@
-import { asUser, sql, finishAttempt, reserve, type Transaction } from '@aiao/ember-database';
+import { asUser, sql, finishAttempt, reserve, type Transaction } from '@/momo-database';
 import { lockAccount, Denied, type Account } from './store.js';
 import type { Engine } from './engine.js';
 

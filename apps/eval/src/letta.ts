@@ -17,7 +17,7 @@ export async function isolatedTrial<T = Report>(
   run: (cwd: string, env: NodeJS.ProcessEnv) => Promise<T>,
   cleanup: TrialCleanup = removeTrialRoot
 ): Promise<T> {
-  const root = await mkdtemp(join(tmpdir(), 'ember-letta-'));
+  const root = await mkdtemp(join(tmpdir(), 'momo-letta-'));
   let outcome: { report: T } | { error: unknown };
   try {
     const home = join(root, 'home');

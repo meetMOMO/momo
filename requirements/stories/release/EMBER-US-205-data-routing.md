@@ -1,9 +1,9 @@
 ---
-id: EMBER-US-205
+id: MOMO-US-205
 title: 外部服务的数据流与隐私验证
 status: Done
 priority: Critical
-epic: EMBER-EPIC-003
+epic: MOMO-EPIC-003
 created: 2026-12-16
 updated: 2026-12-17
 tags: [privacy, deployment]
@@ -30,4 +30,4 @@ dependsOn: []
 
 ## 依据
 
-[发布史诗](../../epics/EMBER-EPIC-003.md) · [身份、数据流与地区](../../plans/deployment.md#身份数据流与地区) · [数据地图](../../../docs/data-lifecycle.md)
+[发布史诗](../../epics/MOMO-EPIC-003.md) · [身份、数据流与地区](../../plans/deployment.md#身份数据流与地区) · [数据地图](../../../docs/data-lifecycle.md)

@@ -25,8 +25,8 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
   await db.transaction(async tx => {
     const {
       rows: [guard]
-    } = await tx.execute<{ isolated: boolean }>(sql`select current_database() like 'ember_restore_%'
-    and not has_database_privilege('ember_api',current_database(),'connect') and not has_database_privilege('ember_worker',current_database(),'connect')
+    } = await tx.execute<{ isolated: boolean }>(sql`select current_database() like 'momo_restore_%'
+    and not has_database_privilege('momo_api',current_database(),'connect') and not has_database_privilege('momo_worker',current_database(),'connect')
     and not exists(select 1 from pg_stat_activity where datname=current_database() and pid<>pg_backend_pid() and backend_type='client backend') as isolated`);
     if (!guard?.isolated) throw Error('restore must be isolated');
     const base = (await tx.execute<Anchor>(sql`select seq::int,digest from recovery.head for update`)).rows[0];

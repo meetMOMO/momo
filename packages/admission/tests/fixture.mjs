@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { blankDossier, roles, rehearsalScope, signedData } from '../dist/index.js';
 
 export function rehearsal(build) {
-  const temp = mkdtempSync(join(tmpdir(), 'ember-rehearsal-'));
+  const temp = mkdtempSync(join(tmpdir(), 'momo-rehearsal-'));
   const trust = join(temp, 'trust');
   const directory = join(temp, 'decision');
   for (const path of [trust, directory]) mkdirSync(path, { mode: 0o755 });
@@ -63,14 +63,14 @@ export function rehearsal(build) {
   oncall();
   return {
     env: {
-      EMBER_ADMISSION_DIR: directory,
-      EMBER_ADMISSION_TRUST: trust,
-      EMBER_ADMISSION_BUILD: build,
-      EMBER_ADMISSION_REGION: 'US',
-      EMBER_SYNTHETIC: 'true',
+      MOMO_ADMISSION_DIR: directory,
+      MOMO_ADMISSION_TRUST: trust,
+      MOMO_ADMISSION_BUILD: build,
+      MOMO_ADMISSION_REGION: 'US',
+      MOMO_SYNTHETIC: 'true',
       MOCK_ORIGIN: 'http://mock:3000',
-      EMBER_GREETING: 'off',
-      EMBER_SPEECH: 'off'
+      MOMO_GREETING: 'off',
+      MOMO_SPEECH: 'off'
     },
     decide,
     profile,

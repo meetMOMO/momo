@@ -104,7 +104,7 @@ export function AgentPanel({
     >
       <form onSubmit={save}>
         <div className="agent-heading">
-          <img src="/ember.svg" alt="" width="32" />
+          <img src="/momo.svg" alt="" width="32" />
           <h2 id="agent-title">{text.title}</h2>
           <button type="button" aria-label={text.close} disabled={busy} onClick={close}>
             <X size={19} />

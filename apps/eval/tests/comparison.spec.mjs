@@ -90,12 +90,12 @@ test('208.2 · A 组经产品接口走原路径，同一模型，按版本确认
   const respond = (status, body) =>
     new Response(body === undefined ? null : JSON.stringify(body), {
       status,
-      headers: { 'content-type': 'application/json', 'set-cookie': 'ember_local_session=s1; Path=/api/local' }
+      headers: { 'content-type': 'application/json', 'set-cookie': 'momo_local_session=s1; Path=/api/local' }
     });
   const fetch = vi.fn(async (url, init) => {
     const path = new URL(url).pathname.replace('/api/local', '');
     const body = init.body ? JSON.parse(init.body) : undefined;
-    calls.push({ path, method: init.method, body, ember: init.headers['X-Ember'], cookie: init.headers.cookie });
+    calls.push({ path, method: init.method, body, momo: init.headers['X-Ember'], cookie: init.headers.cookie });
     if (path === '/login') return respond(200, { user: 'local:x' });
     if (path === '/conversations' && init.method === 'POST') return respond(201, { id: 'c1' });
     if (path === '/conversations/c1/turns' && init.method === 'POST') {
@@ -130,8 +130,8 @@ test('208.2 · A 组经产品接口走原路径，同一模型，按版本确认
   expect(await identity.decide('confirm')).toBe(true);
   expect(await identity.habit()).toBe(true);
   await identity.close();
-  expect(calls.every(c => c.ember === 'chat')).toBe(true);
-  expect(calls.slice(1).every(c => c.cookie === 'ember_local_session=s1')).toBe(true);
+  expect(calls.every(c => c.momo === 'chat')).toBe(true);
+  expect(calls.slice(1).every(c => c.cookie === 'momo_local_session=s1')).toBe(true);
   expect(
     calls
       .filter(c => c.path === '/conversations/c1/turns' && c.method === 'POST')

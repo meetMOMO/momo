@@ -1,6 +1,6 @@
 # Dedicated, port-free synthetic soak. Never attach this overlay to the developer's project.
 x-observation-runtime: &observation-runtime
-  image: ${OBSERVATION_BUILD:-aiao-ember:dev}
+  image: ${OBSERVATION_BUILD:-momo:dev}
   pull_policy: never
 
 services:
@@ -11,8 +11,8 @@ services:
     ports: !reset []
     restart: unless-stopped
     environment:
-      EMBER_GREETING: 'off'
-      EMBER_SPEECH: 'off'
+      MOMO_GREETING: 'off'
+      MOMO_SPEECH: 'off'
   worker:
     <<: *observation-runtime
     ports: !reset []
@@ -22,7 +22,7 @@ services:
   claim-log:
     image: postgres:18-alpine
     entrypoint: ['psql', '-X', '-v', 'ON_ERROR_STOP=1']
-    command: ['-h', 'postgres', '-U', 'ember_migrate', '-d', 'ember', '-f', '/claims.sql']
+    command: ['-h', 'postgres', '-U', 'momo_migrate', '-d', 'momo', '-f', '/claims.sql']
     environment:
       PGPASSWORD: local-migrate
     volumes: ['./scripts/observation-claims.sql:/claims.sql:ro']
@@ -38,7 +38,7 @@ services:
     command: ['node', 'apps/api/tests/observe.mjs']
     restart: on-failure
     environment:
-      DATABASE_URL: postgres://ember_worker:local-worker@postgres/ember
+      DATABASE_URL: postgres://momo_worker:local-worker@postgres/momo
       OBSERVATION_BUILD: ${OBSERVATION_BUILD:-unknown}
     volumes: ['samples:/tmp']
     depends_on:

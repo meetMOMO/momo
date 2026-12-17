@@ -15,7 +15,7 @@ await laboratory(async ({ name, compose, docker }) => {
   const id = `${name}-memory`;
   const mounts = ['memory-cases.mjs', 'memory-replay.mjs'].flatMap(f => [
     '-v',
-    `${join(import.meta.dirname, f)}:/ember/scripts/review/${f}:ro`
+    `${join(import.meta.dirname, f)}:/momo/scripts/review/${f}:ro`
   ]);
   const { version, rows } = JSON.parse(
     compose(
@@ -25,13 +25,13 @@ await laboratory(async ({ name, compose, docker }) => {
       id,
       '-T',
       '-e',
-      'EMBER_EVALUATION=isolated',
+      'MOMO_EVALUATION=isolated',
       '-e',
-      'EMBER_GREETING=off',
+      'MOMO_GREETING=off',
       '-e',
-      'EMBER_SPEECH=off',
+      'MOMO_SPEECH=off',
       '-e',
-      'TEST_WORKER_URL=postgres://ember_worker:local-worker@postgres/ember',
+      'TEST_WORKER_URL=postgres://momo_worker:local-worker@postgres/momo',
       ...mounts,
       'api',
       'node',

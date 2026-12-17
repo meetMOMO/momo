@@ -40,9 +40,9 @@ ALTER TABLE "audio_requests" ADD CONSTRAINT "audio_requests_user_id_accounts_use
 ALTER TABLE "audio_requests" ADD CONSTRAINT "audio_requests_user_id_turn_id_turns_user_id_id_fk" FOREIGN KEY ("user_id","turn_id") REFERENCES "public"."turns"("user_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "greetings" ADD CONSTRAINT "greetings_user_id_accounts_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."accounts"("user_id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "speech_lookup" ON "audio_requests" USING btree ("user_id","turn_id","consent_version","voice","config");--> statement-breakpoint
-CREATE POLICY "account_isolation" ON "audio_requests" AS PERMISSIVE FOR ALL TO "ember_api", "ember_worker" USING (user_id = nullif(current_setting('ember.user_id', true), '')) WITH CHECK (user_id = nullif(current_setting('ember.user_id', true), ''));--> statement-breakpoint
-CREATE POLICY "account_isolation" ON "greetings" AS PERMISSIVE FOR ALL TO "ember_api", "ember_worker" USING (user_id = nullif(current_setting('ember.user_id', true), '')) WITH CHECK (user_id = nullif(current_setting('ember.user_id', true), ''));
+CREATE POLICY "account_isolation" ON "audio_requests" AS PERMISSIVE FOR ALL TO "momo_api", "momo_worker" USING (user_id = nullif(current_setting('momo.user_id', true), '')) WITH CHECK (user_id = nullif(current_setting('momo.user_id', true), ''));--> statement-breakpoint
+CREATE POLICY "account_isolation" ON "greetings" AS PERMISSIVE FOR ALL TO "momo_api", "momo_worker" USING (user_id = nullif(current_setting('momo.user_id', true), '')) WITH CHECK (user_id = nullif(current_setting('momo.user_id', true), ''));
 --> statement-breakpoint
-GRANT SELECT, INSERT, UPDATE, DELETE ON audio_requests, greetings TO ember_api;
+GRANT SELECT, INSERT, UPDATE, DELETE ON audio_requests, greetings TO momo_api;
 --> statement-breakpoint
-GRANT SELECT ON audio_requests, greetings TO ember_worker;
+GRANT SELECT ON audio_requests, greetings TO momo_worker;

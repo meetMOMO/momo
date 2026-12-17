@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { asUser, buildProjection, renderProjection, sql, type Database, type Projection } from '@aiao/ember-database';
+import { asUser, buildProjection, renderProjection, sql, type Database, type Projection } from '@/momo-database';
 import type { Message } from './companion.js';
 
 // An optional external companion identity (Letta). PostgreSQL stays the only writer of what it may know:
@@ -111,7 +111,7 @@ export function replica(db: Database, backend: CompanionBackend, role = 'momo') 
 }
 export type Replica = ReturnType<typeof replica>;
 
-// Letta Code's local backend, loaded only when EMBER_COMPANION=letta. Without the SDK every call is
+// Letta Code's local backend, loaded only when MOMO_COMPANION=letta. Without the SDK every call is
 // Unavailable and the engine keeps using the local model path.
 type LettaModule = { LettaAgentClient: new (options: { backend: 'local' }) => LettaClient };
 type LettaClient = {

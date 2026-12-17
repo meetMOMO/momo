@@ -4,7 +4,7 @@ import { checkWorkspace } from './check-workspace.mjs';
 import { validTitle } from './commit-lint.mjs';
 import { unpinnedActions } from './audit/workflow-action-pins.mjs';
 
-const member = (name, path, dependencies = {}) => ({
+const mmomo = (name, path, dependencies = {}) => ({
   path,
   manifest: { name, private: true, dependencies },
   project: {
@@ -15,8 +15,8 @@ const member = (name, path, dependencies = {}) => ({
 });
 
 test('workspace 包边只指向存在的内部库', () => {
-  const lib = member('@aiao/ember-lib', 'packages/lib');
-  const app = member('@aiao/ember-web', 'apps/web', { '@aiao/ember-lib': 'workspace:*' });
+  const lib = mmomo('@/momo-lib', 'packages/lib');
+  const app = mmomo('@/momo-web', 'apps/web', { '@/momo-lib': 'workspace:*' });
   assert.deepEqual(checkWorkspace([app, lib]), []);
   assert.match(checkWorkspace([app]).join(), /未找到/);
   lib.manifest.dependencies[app.manifest.name] = 'workspace:*';

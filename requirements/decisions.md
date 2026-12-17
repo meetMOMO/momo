@@ -6,7 +6,7 @@
 
 ## D-02 后台调度待验证
 
-首轮让处理器轮询 PostgreSQL outbox，保留定时补扫。需要额外调度时再对比 Trigger.dev 唤醒方式，两者共用[事件领取与写回规则](plans/deployment.md#后台事件与删除)。按[事件故事](stories/memory/EMBER-US-101-outbox.md)验证故障恢复和库内幂等，另评估延迟、费用与数据流向。
+首轮让处理器轮询 PostgreSQL outbox，保留定时补扫。需要额外调度时再对比 Trigger.dev 唤醒方式，两者共用[事件领取与写回规则](plans/deployment.md#后台事件与删除)。按[事件故事](stories/memory/MOMO-US-101-outbox.md)验证故障恢复和库内幂等，另评估延迟、费用与数据流向。
 
 ## D-03 独立 Beta
 
@@ -14,11 +14,11 @@
 
 ## D-04 部署环境与供应商
 
-采用[评审后的部署规划](plans/deployment.md)。API 和后台处理器独立运行，复用同一业务数据库。Supabase 和 Cloudflare 按实际启用的服务分别评估，地区、容量和副本数由[部署演练](stories/release/EMBER-US-204-deployment.md)确定。[外部数据流验证](stories/release/EMBER-US-205-data-routing.md)覆盖正常请求、故障切换和日志导出。
+采用[评审后的部署规划](plans/deployment.md)。API 和后台处理器独立运行，复用同一业务数据库。Supabase 和 Cloudflare 按实际启用的服务分别评估，地区、容量和副本数由[部署演练](stories/release/MOMO-US-204-deployment.md)确定。[外部数据流验证](stories/release/MOMO-US-205-data-routing.md)覆盖正常请求、故障切换和日志导出。
 
 ## D-05 文本 MVP 技术栈与消息交付
 
-2026-12-16 确定[技术栈](plans/tech-stack.md)。React 客户端与 Hono API 通过 Hono RPC 共享类型。SSE 只通知状态，浏览器通过 HTTP 按游标读取已提交的回复。首次交付与[断线恢复](stories/conversation/EMBER-US-001-turn-recovery.md)共用同一条读取路径，每次都复查当前权限和删除状态。
+2026-12-16 确定[技术栈](plans/tech-stack.md)。React 客户端与 Hono API 通过 Hono RPC 共享类型。SSE 只通知状态，浏览器通过 HTTP 按游标读取已提交的回复。首次交付与[断线恢复](stories/conversation/MOMO-US-001-turn-recovery.md)共用同一条读取路径，每次都复查当前权限和删除状态。
 
 ## D-06 数据库访问与迁移
 
@@ -26,6 +26,6 @@ API 和 Worker 统一使用 Drizzle ORM 与 `pg` 访问 PostgreSQL。两者共�
 
 ## D-07 人格情绪与长期记忆
 
-2026-12-17 先交付可以人工试聊的单角色文本体验。参考 [Letta Code 的人格、分层记忆和轮后整理](plans/2026-12-17-companion.md#借鉴-letta-code-的部分)，沿用本机模型与 PostgreSQL 的授权、版本、来源和删除机制。默认角色行为、用户选择的风格、当轮回应方式和已确认事实分开处理。新增经历先做可确认、可拒绝的候选。
+2026-12-17 先交付可以人工试聊的单角色文本体验。参考 [Letta Code 的人格、分层记忆和轮后整理](plans/2026-12-17-companion.md#借鉴-letta-code-的部分)，允许开发环境[切换本机与 OpenAI 模型](stories/conversation/MOMO-US-008-model-switch.md)，沿用 PostgreSQL 的授权、版本、来源和删除机制。默认角色行为、用户选择的风格、当轮回应方式和已确认事实分开处理。新增经历先做可确认、可拒绝的候选。
 
-[试聊基线](plans/2026-12-17-tryout.md#本机基线)已发现时间选择和情绪转折问题。首周在[评估应用](../apps/eval)接入本地 Letta SDK，仅使用虚构资料。按[同题对照](stories/release/EMBER-US-208-letta-evaluation.md)决定是否将持久身份与受限反思分别接入聊天。偏好须用户确认，真实数据启用前核验[副本清理](stories/memory/EMBER-US-108-projection.md)和数据流。未通过时保留现有路径。模型资料齐全时优先修回复，持续选错时间版本时再评估 Zep。
+[试聊基线](plans/2026-12-17-tryout.md#本机基线)已发现时间选择和情绪转折问题。首周在[评估应用](../apps/eval)接入本地 Letta SDK，仅使用虚构资料。按[同题对照](stories/release/MOMO-US-208-letta-evaluation.md)决定是否将持久身份与受限反思分别接入聊天。偏好须用户确认，真实数据启用前核验[副本清理](stories/memory/MOMO-US-108-projection.md)和数据流。未通过时保留现有路径。模型资料齐全时优先修回复，持续选错时间版本时再评估 Zep。

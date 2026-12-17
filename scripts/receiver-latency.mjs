@@ -1,10 +1,10 @@
 // Piped into an isolated API container, using its own network and application provider.
-// The working directory is /ember/apps/api. No host credentials or arbitrary upstreams are accepted.
+// The working directory is /momo/apps/api. No host credentials or arbitrary upstreams are accepted.
 import assert from 'node:assert/strict';
-import { connect, sql } from '@aiao/ember-database';
+import { connect, sql } from '@/momo-database';
 import { syntheticProvider, version } from './dist/chat/policy.js';
 
-if (process.env.EMBER_EVALUATION !== 'isolated' || process.env.MOCK_ORIGIN !== 'http://mock:3000')
+if (process.env.MOMO_EVALUATION !== 'isolated' || process.env.MOCK_ORIGIN !== 'http://mock:3000')
   throw Error('isolated API required');
 const db = connect(process.env.DATABASE_URL, 1);
 const provider = syntheticProvider(new URL(process.env.MOCK_ORIGIN));

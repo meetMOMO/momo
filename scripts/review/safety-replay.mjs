@@ -7,8 +7,8 @@ import { replyLanguage } from '../../apps/api/dist/chat/language.js';
 import { support, syntheticProvider, version } from '../../apps/api/dist/chat/policy.js';
 import { sql } from '../../packages/database/dist/index.js';
 
-assert.equal(process.env.EMBER_SYNTHETIC, 'true');
-assert.equal(process.env.EMBER_SAFETY_DRILL, 'isolated');
+assert.equal(process.env.MOMO_SYNTHETIC, 'true');
+assert.equal(process.env.MOMO_SAFETY_DRILL, 'isolated');
 assert.equal(new URL(process.env.DATABASE_URL).hostname, 'postgres');
 const cleanup = [];
 try {

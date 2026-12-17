@@ -1,13 +1,13 @@
 ---
-id: EMBER-US-105
+id: MOMO-US-105
 title: 分清最早、上一次、指定日期和现在
 status: In Review
 priority: Critical
-epic: EMBER-EPIC-002
+epic: MOMO-EPIC-002
 created: 2026-12-17
 updated: 2026-12-17
 tags: [memory, time, evaluation]
-dependsOn: [EMBER-US-102, EMBER-US-103]
+dependsOn: [MOMO-US-102, MOMO-US-103]
 ---
 
 # 分清最早、上一次、指定日期和现在
@@ -16,7 +16,7 @@ dependsOn: [EMBER-US-102, EMBER-US-103]
 
 ## 范围边界
 
-[102](EMBER-US-102-fact-history.md) 已有旧值、更正与时效机制。本故事增加多版本选择、相对日期、时间不确定和一句多问。先以居住地验证，再覆盖其他支持的事实类型。区分实际变动、补充日期与纠正错误。补记日期只移动该段与前一段之间的边界，日期超出相邻区间时不调整。改正误说的城市在原区间内替换，保留原来源并记录更正消息（`facts.corrected_by`）。被改掉的值不再经历史问答回到模型输入。删除更正消息时连同被它修改的事实一起删除。按[时间题](../../plans/2026-12-17-companion.md#时间题的判定方法)验证事实选择和最终回复。AC6 的 100 组场景（`temporal-1`）在首次运行前固定，分最早、上一次、指定日期和记录之前四类，逐题分别判定提取、时间选择和已提交回复。首轮用合成生成器，当前与历史均为 100/100，暂不需要 Zep 对照。真实模型的回复质量另按 [207](../release/EMBER-US-207-chat-review.md) 盲评，复测须换新场景集。
+[102](MOMO-US-102-fact-history.md) 已有旧值、更正与时效机制。本故事增加多版本选择、相对日期、时间不确定和一句多问。先以居住地验证，再覆盖其他支持的事实类型。区分实际变动、补充日期与纠正错误。补记日期只移动该段与前一段之间的边界，日期超出相邻区间时不调整。改正误说的城市在原区间内替换，保留原来源并记录更正消息（`facts.corrected_by`）。被改掉的值不再经历史问答回到模型输入。删除更正消息时连同被它修改的事实一起删除。按[时间题](../../plans/2026-12-17-companion.md#时间题的判定方法)验证事实选择和最终回复。AC6 的 100 组场景（`temporal-1`）在首次运行前固定，分最早、上一次、指定日期和记录之前四类，逐题分别判定提取、时间选择和已提交回复。首轮用合成生成器，当前与历史均为 100/100，暂不需要 Zep 对照。真实模型的回复质量另按 [207](../release/MOMO-US-207-chat-review.md) 盲评，复测须换新场景集。
 
 ## 验收标准
 
@@ -31,4 +31,4 @@ dependsOn: [EMBER-US-102, EMBER-US-103]
 
 ## 依据
 
-[记忆史诗](../../epics/EMBER-EPIC-002.md) · [时间与选型规则](../../plans/2026-12-17-companion.md#何时评估-letta-和-zep) · [原有回归集](../../../scripts/review/memory-cases.mjs)
+[记忆史诗](../../epics/MOMO-EPIC-002.md) · [时间与选型规则](../../plans/2026-12-17-companion.md#何时评估-letta-和-zep) · [原有回归集](../../../scripts/review/memory-cases.mjs)

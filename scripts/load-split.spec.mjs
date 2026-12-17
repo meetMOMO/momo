@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { localRouter } from './load-handoff.mjs';
 import { controlPath, splitConfig, splitController, validateClient, validateNotices } from './load-split.mjs';
 
-const env = { EMBER_LAB_PORT: '49861', EMBER_LAB_KEY: 'e'.repeat(64), EMBER_LAB_SITE: 'test-server' };
+const env = { MOMO_LAB_PORT: '49861', MOMO_LAB_KEY: 'e'.repeat(64), MOMO_LAB_SITE: 'test-server' };
 const config = { ...splitConfig(env), port: 0 };
 const start = { location: 'test-client', web: config.web, bench: config.bench };
 const build = `sha256:${'a'.repeat(64)}`;
@@ -35,9 +35,9 @@ function sample() {
 test('204.3 · 分机模式要求有效的本地端口、一次性校验值及不含地址的站点代号', () => {
   assert.equal(splitConfig(env).port, 49861);
   for (const [key, bad] of Object.entries({
-    EMBER_LAB_PORT: [undefined, '1023', '65536', '-1024', '04986', '8080/path', 1234],
-    EMBER_LAB_KEY: [undefined, 'e'.repeat(63), 'g'.repeat(64), [env.EMBER_LAB_KEY]],
-    EMBER_LAB_SITE: [undefined, '', '127.0.0.1', 'a/b', 'a'.repeat(49), ['host']]
+    MOMO_LAB_PORT: [undefined, '1023', '65536', '-1024', '04986', '8080/path', 1234],
+    MOMO_LAB_KEY: [undefined, 'e'.repeat(63), 'g'.repeat(64), [env.MOMO_LAB_KEY]],
+    MOMO_LAB_SITE: [undefined, '', '127.0.0.1', 'a/b', 'a'.repeat(49), ['host']]
   }))
     for (const value of bad) assert.throws(() => splitConfig({ ...env, [key]: value }));
 });
@@ -87,7 +87,7 @@ async function fixture(t, onRound = async () => {}) {
   async function post(step, body = {}, key = config.key) {
     const response = await fetch(router.url + step, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-ember-lab': key },
+      headers: { 'content-type': 'application/json', 'x-momo-lab': key },
       body: JSON.stringify(body)
     });
     const text = await response.text();
@@ -106,7 +106,7 @@ async function fixture(t, onRound = async () => {}) {
 
 test('204.3 · 候选镜像按完整摘要核对，服务端或客户端指定了其他版本时均不能开始压测', async t => {
   const other = `sha256:${'a'.repeat(63)}b`;
-  const pinned = value => splitConfig({ ...env, EMBER_LAB_BUILD: value });
+  const pinned = value => splitConfig({ ...env, MOMO_LAB_BUILD: value });
   for (const invalid of ['', 'a'.repeat(12), 'dev', `${build}0`, [build], null])
     assert.throws(() => pinned(invalid), /SHA256/);
   assert.equal(pinned(build.slice(7)).expectedBuild, build);
@@ -133,7 +133,7 @@ test('204.3 · 分机仅按顺序切换，控制消息与校验值不转发到 A
   assert.equal(await (await fetch(url + '/health/live')).text(), 'ok');
   assert.equal((await fetch(url + controlPath + 'start')).status, 403);
   assert.equal(await post('/api/chat/login'), 404);
-  assert.equal(await post('/__ember_handoff'), 404);
+  assert.equal(await post('/__momo_handoff'), 404);
   assert.equal(await step('start', start, 'wrong'), 403);
   assert.equal(await step('5'), 409);
   assert.equal(await step('start', start), 200);

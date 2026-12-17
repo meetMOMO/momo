@@ -1,13 +1,13 @@
 ---
-id: EMBER-US-103
+id: MOMO-US-103
 title: 忘记、导出与删除传播
 status: In Review
 priority: Critical
-epic: EMBER-EPIC-002
+epic: MOMO-EPIC-002
 created: 2026-12-16
 updated: 2026-12-17
 tags: [memory, privacy]
-dependsOn: [EMBER-US-102]
+dependsOn: [MOMO-US-102]
 ---
 
 # 忘记、导出与删除传播
@@ -33,4 +33,4 @@ dependsOn: [EMBER-US-102]
 
 ## 依据
 
-[所属史诗](../../epics/EMBER-EPIC-002.md) · [删除验证表](../../../docs/data-lifecycle.md#3-删除验证表)
+[所属史诗](../../epics/MOMO-EPIC-002.md) · [删除验证表](../../../docs/data-lifecycle.md#3-删除验证表)

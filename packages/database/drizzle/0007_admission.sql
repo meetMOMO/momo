@@ -11,7 +11,7 @@ $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION channel_available(text) FROM PUBLIC;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION channel_available(text) TO ember_api,ember_worker;
+GRANT EXECUTE ON FUNCTION channel_available(text) TO momo_api,momo_worker;
 --> statement-breakpoint
 CREATE FUNCTION stop_channel(event_id uuid,target text,scope_id text,failed text[]) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN

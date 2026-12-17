@@ -175,8 +175,8 @@ test('201.3 · 不接受模糊结果和超过事件总数的完成数', () => {
 });
 
 test('201.3 · 原始项目与命名批次分开，只允许合法的独立项目后缀', () => {
-  assert.equal(observationProject(), 'ember-observation');
-  assert.equal(observationProject('rc-3'), 'ember-observation-rc-3');
+  assert.equal(observationProject(), 'momo-observation');
+  assert.equal(observationProject('rc-3'), 'momo-observation-rc-3');
   for (const name of ['', '../rc', 'apply/rc', '-q', 'Test', '1 2', 'a'.repeat(41)])
     assert.throws(() => observationProject(name), /批次名/);
 });
@@ -197,7 +197,7 @@ test('201.3 · 续跑固定原镜像，只有全新未指定版本的批次才�
   assert.throws(() => observationBuild(`sha256:${'b'.repeat(64)}`, prior), /构建/);
   assert.throws(() => observationBuild(undefined, { ...prior, finished: prior.end }), /结束/);
   assert.throws(() => observationBuild(undefined, { ...prior, issues: [{ kind: 'mixed builds' }] }), /构建/);
-  for (const value of ['', 'aiao-ember:dev', 'sha256:abc', 'a'.repeat(64), null, [build]]) {
+  for (const value of ['', 'momo:dev', 'sha256:abc', 'a'.repeat(64), null, [build]]) {
     assert.throws(() => observationBuild(value), /完整/);
     assert.throws(() => observationBuild(undefined, { ...prior, build: value }), /完整/);
   }

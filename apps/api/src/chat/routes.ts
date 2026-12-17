@@ -17,7 +17,7 @@ import {
   candidateList,
   decide,
   isLocalUser
-} from '@aiao/ember-database';
+} from '@/momo-database';
 import { ticket, speechConsent, streamAudio } from './speech.js';
 import { inbox, greetingConsent } from './greetings.js';
 import { localLogin } from './local-account.js';
@@ -25,7 +25,7 @@ import { agentInput, readAgent, saveAgent } from './agent.js';
 import { authorized, conversation, Denied, openSession, read, register, type Session } from './store.js';
 import { requireAdmission, screenInput, type Engine } from './engine.js';
 
-const claims = { iss: 'ember-local', aud: 'ember-api' };
+const claims = { iss: 'momo-local', aud: 'momo-api' };
 
 const uuid = z.uuid();
 const deletionScope = z.strictObject({
@@ -67,7 +67,7 @@ export async function authenticate(token: string | undefined, config: LoginConfi
 
 export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: string) => void) {
   const db = engine.db;
-  const cookie = config.local ? 'ember_local_session' : 'ember_session';
+  const cookie = config.local ? 'momo_local_session' : 'momo_session';
   const path = config.local ? '/api/local' : '/api/chat';
   const app = new Hono<{ Variables: { session: Session } }>();
   app.onError((error, c) => {
@@ -88,7 +88,10 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   if (config.local && modelStatus)
     app.get('/model', async c => {
       const [local, external] = await Promise.all([modelStatus(), engine.openai?.modelStatus?.()]);
-      if (external && local.state !== 'ready') return c.json({ ...external, options: [external] });
+      if (local.state !== 'ready') {
+        if (external) return c.json({ ...external, options: [external] });
+        return c.json({ provider: 'openai', state: 'unconfigured', model: null, options: [] });
+      }
       const selected = engine.preferOpenai && external ? external : local;
       return c.json({ ...selected, options: external ? [local, external] : [local] });
     });

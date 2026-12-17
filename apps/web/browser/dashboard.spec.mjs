@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { dashboard } from '../../../scripts/dev/dashboard.mjs';
 import { address, backends, host, internal, sites } from '../../../scripts/dev/config.mjs';
 
-test('聊天入口随状态切换 OpenAI、旧版 Ollama 和接口不可用提示', async ({ page }) => {
+test('聊天入口区分 OpenAI 未配置、旧版模型状态和接口不可用', async ({ page }) => {
   const name = 'gpt-test-with-a-very-long-model-identifier';
   let model = { provider: 'openai', model: name, state: 'ready' };
   const server = dashboard({ inspect: async () => ({ checks: [], model }) });
@@ -34,6 +34,17 @@ test('聊天入口随状态切换 OpenAI、旧版 Ollama 和接口不可用提�
     await refresh.click();
     await expect(page.getByText('Ollama 聊天')).toBeVisible();
     await expect(indicator).toHaveText('请安装 qwen3:8b');
+
+    model = { provider: 'openai', state: 'unconfigured', model: null, options: [] };
+    await refresh.click();
+    await expect(chat).toHaveText(/^\s*OpenAI 聊天\s*未配置\s*$/);
+    await expect(indicator).toHaveText('未配置');
+    await expect(indicator).toHaveAttribute('data-ok', 'false');
+
+    model = { model: name, state: 'missing' };
+    await refresh.click();
+    await expect(indicator).toHaveText(`${name} · 未找到模型`);
+    await expect(page.getByText('AI 聊天', { exact: true })).toBeVisible();
     model = { state: 'unavailable' };
     await refresh.click();
     await expect(indicator).toHaveText('无法连接模型接口');

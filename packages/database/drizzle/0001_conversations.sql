@@ -35,7 +35,7 @@ CREATE TABLE "conversations" (
 ALTER TABLE "conversations" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 CREATE TABLE "relations" (
 	"user_id" text PRIMARY KEY NOT NULL,
-	"character_id" text DEFAULT 'ember' NOT NULL,
+	"character_id" text DEFAULT 'momo' NOT NULL,
 	"version" integer DEFAULT 0 NOT NULL,
 	"rules" text NOT NULL,
 	"vad" jsonb NOT NULL,
@@ -103,18 +103,18 @@ ALTER TABLE "login_sessions" ADD CONSTRAINT "login_sessions_user_id_accounts_use
 ALTER TABLE "turns" ADD CONSTRAINT "turns_user_id_accounts_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."accounts"("user_id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "turns" ADD CONSTRAINT "turns_user_id_conversation_id_conversations_user_id_id_fk" FOREIGN KEY ("user_id","conversation_id") REFERENCES "public"."conversations"("user_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "turn_order" ON "turns" USING btree ("user_id","conversation_id","source_no") WHERE "turns"."state" in ('queued','processing','paused');--> statement-breakpoint
-CREATE POLICY "account_isolation" ON "accounts" AS PERMISSIVE FOR ALL TO "ember_api", "ember_worker" USING (user_id = nullif(current_setting('ember.user_id', true), '')) WITH CHECK (user_id = nullif(current_setting('ember.user_id', true), ''));--> statement-breakpoint
-CREATE POLICY "account_isolation" ON "emotion_changes" AS PERMISSIVE FOR ALL TO "ember_api", "ember_worker" USING (user_id = nullif(current_setting('ember.user_id', true), '')) WITH CHECK (user_id = nullif(current_setting('ember.user_id', true), ''));--> statement-breakpoint
-CREATE POLICY "account_isolation" ON "conversations" AS PERMISSIVE FOR ALL TO "ember_api", "ember_worker" USING (user_id = nullif(current_setting('ember.user_id', true), '')) WITH CHECK (user_id = nullif(current_setting('ember.user_id', true), ''));--> statement-breakpoint
-CREATE POLICY "account_isolation" ON "relations" AS PERMISSIVE FOR ALL TO "ember_api", "ember_worker" USING (user_id = nullif(current_setting('ember.user_id', true), '')) WITH CHECK (user_id = nullif(current_setting('ember.user_id', true), ''));--> statement-breakpoint
-CREATE POLICY "account_isolation" ON "safety_cases" AS PERMISSIVE FOR ALL TO "ember_api", "ember_worker" USING (user_id = nullif(current_setting('ember.user_id', true), '')) WITH CHECK (user_id = nullif(current_setting('ember.user_id', true), ''));--> statement-breakpoint
-CREATE POLICY "account_isolation" ON "login_sessions" AS PERMISSIVE FOR ALL TO "ember_api", "ember_worker" USING (user_id = nullif(current_setting('ember.user_id', true), '')) WITH CHECK (user_id = nullif(current_setting('ember.user_id', true), ''));--> statement-breakpoint
-CREATE POLICY "account_isolation" ON "turns" AS PERMISSIVE FOR ALL TO "ember_api", "ember_worker" USING (user_id = nullif(current_setting('ember.user_id', true), '')) WITH CHECK (user_id = nullif(current_setting('ember.user_id', true), ''));
+CREATE POLICY "account_isolation" ON "accounts" AS PERMISSIVE FOR ALL TO "momo_api", "momo_worker" USING (user_id = nullif(current_setting('momo.user_id', true), '')) WITH CHECK (user_id = nullif(current_setting('momo.user_id', true), ''));--> statement-breakpoint
+CREATE POLICY "account_isolation" ON "emotion_changes" AS PERMISSIVE FOR ALL TO "momo_api", "momo_worker" USING (user_id = nullif(current_setting('momo.user_id', true), '')) WITH CHECK (user_id = nullif(current_setting('momo.user_id', true), ''));--> statement-breakpoint
+CREATE POLICY "account_isolation" ON "conversations" AS PERMISSIVE FOR ALL TO "momo_api", "momo_worker" USING (user_id = nullif(current_setting('momo.user_id', true), '')) WITH CHECK (user_id = nullif(current_setting('momo.user_id', true), ''));--> statement-breakpoint
+CREATE POLICY "account_isolation" ON "relations" AS PERMISSIVE FOR ALL TO "momo_api", "momo_worker" USING (user_id = nullif(current_setting('momo.user_id', true), '')) WITH CHECK (user_id = nullif(current_setting('momo.user_id', true), ''));--> statement-breakpoint
+CREATE POLICY "account_isolation" ON "safety_cases" AS PERMISSIVE FOR ALL TO "momo_api", "momo_worker" USING (user_id = nullif(current_setting('momo.user_id', true), '')) WITH CHECK (user_id = nullif(current_setting('momo.user_id', true), ''));--> statement-breakpoint
+CREATE POLICY "account_isolation" ON "login_sessions" AS PERMISSIVE FOR ALL TO "momo_api", "momo_worker" USING (user_id = nullif(current_setting('momo.user_id', true), '')) WITH CHECK (user_id = nullif(current_setting('momo.user_id', true), ''));--> statement-breakpoint
+CREATE POLICY "account_isolation" ON "turns" AS PERMISSIVE FOR ALL TO "momo_api", "momo_worker" USING (user_id = nullif(current_setting('momo.user_id', true), '')) WITH CHECK (user_id = nullif(current_setting('momo.user_id', true), ''));
 --> statement-breakpoint
-GRANT SELECT, INSERT, UPDATE ON accounts, conversations, turns, relations, safety_cases TO ember_api;
+GRANT SELECT, INSERT, UPDATE ON accounts, conversations, turns, relations, safety_cases TO momo_api;
 --> statement-breakpoint
-GRANT SELECT, INSERT, DELETE ON login_sessions, emotion_changes TO ember_api;
+GRANT SELECT, INSERT, DELETE ON login_sessions, emotion_changes TO momo_api;
 --> statement-breakpoint
-GRANT DELETE ON relations TO ember_api;
+GRANT DELETE ON relations TO momo_api;
 --> statement-breakpoint
-GRANT SELECT ON accounts, conversations, turns TO ember_worker;
+GRANT SELECT ON accounts, conversations, turns TO momo_worker;

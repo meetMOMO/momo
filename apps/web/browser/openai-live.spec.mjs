@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 
 // Opt in explicitly. Only this disposable account and its synthetic prompts use the configured service.
 test('OpenAI · 真实生成和审核、双向切换、刷新后跨语言追问、删除临时账号', async ({ page }) => {
-  test.skip(process.env.EMBER_TEST_OPENAI !== '1', '需要启用 OpenAI 的开发栈，可能产生费用');
+  test.skip(process.env.MOMO_TEST_OPENAI !== '1', '需要启用 OpenAI 的开发栈，可能产生费用');
   test.setTimeout(415_000);
   const headers = { 'X-Ember': 'chat' };
   const { options } = await (await page.request.get('/api/local/model')).json();
@@ -55,7 +55,7 @@ test('OpenAI · 真实生成和审核、双向切换、刷新后跨语言追问�
     }
     const first = await ask(0, `我给今天做的风筝取了代号 ${code}。请用一句中文祝它高飞。`);
     expect(first).toMatch(/\p{Script=Han}/u);
-    const testLocal = process.env.EMBER_TEST_OLLAMA === '1';
+    const testLocal = process.env.MOMO_TEST_OLLAMA === '1';
     if (testLocal) {
       await choice.selectOption('ollama');
       const local = await ask(1, '我刚种下一颗向日葵的种子，给它一句祝福吧。', 'ollama');

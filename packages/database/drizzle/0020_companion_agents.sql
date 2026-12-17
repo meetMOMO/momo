@@ -13,8 +13,8 @@ CREATE TABLE "companion_agents" (
 --> statement-breakpoint
 ALTER TABLE "companion_agents" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 ALTER TABLE "companion_agents" ADD CONSTRAINT "companion_agents_user_id_accounts_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."accounts"("user_id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-CREATE POLICY "account_isolation" ON "companion_agents" AS PERMISSIVE FOR ALL TO "ember_api", "ember_worker" USING (user_id = nullif(current_setting('ember.user_id', true), '')) WITH CHECK (user_id = nullif(current_setting('ember.user_id', true), ''));--> statement-breakpoint
-GRANT SELECT, INSERT, UPDATE, DELETE ON companion_agents TO ember_api;
+CREATE POLICY "account_isolation" ON "companion_agents" AS PERMISSIVE FOR ALL TO "momo_api", "momo_worker" USING (user_id = nullif(current_setting('momo.user_id', true), '')) WITH CHECK (user_id = nullif(current_setting('momo.user_id', true), ''));--> statement-breakpoint
+GRANT SELECT, INSERT, UPDATE, DELETE ON companion_agents TO momo_api;
 --> statement-breakpoint
 -- The worker only verifies that a deletion left no stale or revoked replica behind.
-GRANT SELECT ON companion_agents TO ember_worker;
+GRANT SELECT ON companion_agents TO momo_worker;

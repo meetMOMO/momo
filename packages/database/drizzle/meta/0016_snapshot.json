@@ -62,17 +62,17 @@
           "as": "PERMISSIVE",
           "for": "ALL",
           "to": [
-            "ember_api"
+            "momo_api"
           ],
-          "using": "owner_id = nullif(current_setting('ember.user_id', true), '')",
-          "withCheck": "owner_id = nullif(current_setting('ember.user_id', true), '')"
+          "using": "owner_id = nullif(current_setting('momo.user_id', true), '')",
+          "withCheck": "owner_id = nullif(current_setting('momo.user_id', true), '')"
         },
         "consume_probes": {
           "name": "consume_probes",
           "as": "PERMISSIVE",
           "for": "ALL",
           "to": [
-            "ember_worker"
+            "momo_worker"
           ],
           "using": "true",
           "withCheck": "processed_at is not null"
@@ -195,11 +195,11 @@
           "as": "PERMISSIVE",
           "for": "ALL",
           "to": [
-            "ember_api",
-            "ember_worker"
+            "momo_api",
+            "momo_worker"
           ],
-          "using": "user_id = nullif(current_setting('ember.user_id', true), '')",
-          "withCheck": "user_id = nullif(current_setting('ember.user_id', true), '')"
+          "using": "user_id = nullif(current_setting('momo.user_id', true), '')",
+          "withCheck": "user_id = nullif(current_setting('momo.user_id', true), '')"
         }
       },
       "checkConstraints": {},
@@ -336,11 +336,11 @@
           "as": "PERMISSIVE",
           "for": "ALL",
           "to": [
-            "ember_api",
-            "ember_worker"
+            "momo_api",
+            "momo_worker"
           ],
-          "using": "user_id = nullif(current_setting('ember.user_id', true), '')",
-          "withCheck": "user_id = nullif(current_setting('ember.user_id', true), '')"
+          "using": "user_id = nullif(current_setting('momo.user_id', true), '')",
+          "withCheck": "user_id = nullif(current_setting('momo.user_id', true), '')"
         }
       },
       "checkConstraints": {
@@ -505,11 +505,11 @@
           "as": "PERMISSIVE",
           "for": "ALL",
           "to": [
-            "ember_api",
-            "ember_worker"
+            "momo_api",
+            "momo_worker"
           ],
-          "using": "user_id = nullif(current_setting('ember.user_id', true), '')",
-          "withCheck": "user_id = nullif(current_setting('ember.user_id', true), '')"
+          "using": "user_id = nullif(current_setting('momo.user_id', true), '')",
+          "withCheck": "user_id = nullif(current_setting('momo.user_id', true), '')"
         }
       },
       "checkConstraints": {},
@@ -599,11 +599,11 @@
           "as": "PERMISSIVE",
           "for": "ALL",
           "to": [
-            "ember_api",
-            "ember_worker"
+            "momo_api",
+            "momo_worker"
           ],
-          "using": "user_id = nullif(current_setting('ember.user_id', true), '')",
-          "withCheck": "user_id = nullif(current_setting('ember.user_id', true), '')"
+          "using": "user_id = nullif(current_setting('momo.user_id', true), '')",
+          "withCheck": "user_id = nullif(current_setting('momo.user_id', true), '')"
         }
       },
       "checkConstraints": {},
@@ -687,11 +687,11 @@
           "as": "PERMISSIVE",
           "for": "ALL",
           "to": [
-            "ember_api",
-            "ember_worker"
+            "momo_api",
+            "momo_worker"
           ],
-          "using": "user_id = nullif(current_setting('ember.user_id', true), '')",
-          "withCheck": "user_id = nullif(current_setting('ember.user_id', true), '')"
+          "using": "user_id = nullif(current_setting('momo.user_id', true), '')",
+          "withCheck": "user_id = nullif(current_setting('momo.user_id', true), '')"
         }
       },
       "checkConstraints": {},
@@ -838,11 +838,11 @@
           "as": "PERMISSIVE",
           "for": "ALL",
           "to": [
-            "ember_api",
-            "ember_worker"
+            "momo_api",
+            "momo_worker"
           ],
-          "using": "user_id = nullif(current_setting('ember.user_id', true), '')",
-          "withCheck": "user_id = nullif(current_setting('ember.user_id', true), '')"
+          "using": "user_id = nullif(current_setting('momo.user_id', true), '')",
+          "withCheck": "user_id = nullif(current_setting('momo.user_id', true), '')"
         }
       },
       "checkConstraints": {},
@@ -971,11 +971,11 @@
           "as": "PERMISSIVE",
           "for": "ALL",
           "to": [
-            "ember_api",
-            "ember_worker"
+            "momo_api",
+            "momo_worker"
           ],
-          "using": "user_id = nullif(current_setting('ember.user_id', true), '')",
-          "withCheck": "user_id = nullif(current_setting('ember.user_id', true), '')"
+          "using": "user_id = nullif(current_setting('momo.user_id', true), '')",
+          "withCheck": "user_id = nullif(current_setting('momo.user_id', true), '')"
         }
       },
       "checkConstraints": {
@@ -1056,11 +1056,11 @@
           "as": "PERMISSIVE",
           "for": "ALL",
           "to": [
-            "ember_api",
-            "ember_worker"
+            "momo_api",
+            "momo_worker"
           ],
-          "using": "user_id = nullif(current_setting('ember.user_id', true), '')",
-          "withCheck": "user_id = nullif(current_setting('ember.user_id', true), '')"
+          "using": "user_id = nullif(current_setting('momo.user_id', true), '')",
+          "withCheck": "user_id = nullif(current_setting('momo.user_id', true), '')"
         }
       },
       "checkConstraints": {},
@@ -1230,11 +1230,11 @@
           "as": "PERMISSIVE",
           "for": "ALL",
           "to": [
-            "ember_api",
-            "ember_worker"
+            "momo_api",
+            "momo_worker"
           ],
-          "using": "user_id = nullif(current_setting('ember.user_id', true), '')",
-          "withCheck": "user_id = nullif(current_setting('ember.user_id', true), '')"
+          "using": "user_id = nullif(current_setting('momo.user_id', true), '')",
+          "withCheck": "user_id = nullif(current_setting('momo.user_id', true), '')"
         }
       },
       "checkConstraints": {
@@ -1350,11 +1350,11 @@
           "as": "PERMISSIVE",
           "for": "ALL",
           "to": [
-            "ember_api",
-            "ember_worker"
+            "momo_api",
+            "momo_worker"
           ],
-          "using": "user_id = nullif(current_setting('ember.user_id', true), '')",
-          "withCheck": "user_id = nullif(current_setting('ember.user_id', true), '')"
+          "using": "user_id = nullif(current_setting('momo.user_id', true), '')",
+          "withCheck": "user_id = nullif(current_setting('momo.user_id', true), '')"
         }
       },
       "checkConstraints": {},
@@ -1524,18 +1524,18 @@
           "as": "PERMISSIVE",
           "for": "ALL",
           "to": [
-            "ember_api",
-            "ember_worker"
+            "momo_api",
+            "momo_worker"
           ],
-          "using": "user_id = nullif(current_setting('ember.user_id', true), '')",
-          "withCheck": "user_id = nullif(current_setting('ember.user_id', true), '')"
+          "using": "user_id = nullif(current_setting('momo.user_id', true), '')",
+          "withCheck": "user_id = nullif(current_setting('momo.user_id', true), '')"
         },
         "background_queue": {
           "name": "background_queue",
           "as": "PERMISSIVE",
           "for": "ALL",
           "to": [
-            "ember_worker"
+            "momo_worker"
           ],
           "using": "true",
           "withCheck": "true"
@@ -1600,10 +1600,10 @@
           "as": "PERMISSIVE",
           "for": "ALL",
           "to": [
-            "ember_api"
+            "momo_api"
           ],
-          "using": "user_id = nullif(current_setting('ember.user_id', true), '')",
-          "withCheck": "user_id = nullif(current_setting('ember.user_id', true), '')"
+          "using": "user_id = nullif(current_setting('momo.user_id', true), '')",
+          "withCheck": "user_id = nullif(current_setting('momo.user_id', true), '')"
         }
       },
       "checkConstraints": {},
@@ -1624,7 +1624,7 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "default": "'ember'"
+          "default": "'momo'"
         },
         "agent_profile": {
           "name": "agent_profile",
@@ -1689,11 +1689,11 @@
           "as": "PERMISSIVE",
           "for": "ALL",
           "to": [
-            "ember_api",
-            "ember_worker"
+            "momo_api",
+            "momo_worker"
           ],
-          "using": "user_id = nullif(current_setting('ember.user_id', true), '')",
-          "withCheck": "user_id = nullif(current_setting('ember.user_id', true), '')"
+          "using": "user_id = nullif(current_setting('momo.user_id', true), '')",
+          "withCheck": "user_id = nullif(current_setting('momo.user_id', true), '')"
         }
       },
       "checkConstraints": {},
@@ -1787,11 +1787,11 @@
           "as": "PERMISSIVE",
           "for": "ALL",
           "to": [
-            "ember_api",
-            "ember_worker"
+            "momo_api",
+            "momo_worker"
           ],
-          "using": "user_id = nullif(current_setting('ember.user_id', true), '')",
-          "withCheck": "user_id = nullif(current_setting('ember.user_id', true), '')"
+          "using": "user_id = nullif(current_setting('momo.user_id', true), '')",
+          "withCheck": "user_id = nullif(current_setting('momo.user_id', true), '')"
         }
       },
       "checkConstraints": {},
@@ -1844,11 +1844,11 @@
           "as": "PERMISSIVE",
           "for": "ALL",
           "to": [
-            "ember_api",
-            "ember_worker"
+            "momo_api",
+            "momo_worker"
           ],
-          "using": "user_id = nullif(current_setting('ember.user_id', true), '')",
-          "withCheck": "user_id = nullif(current_setting('ember.user_id', true), '')"
+          "using": "user_id = nullif(current_setting('momo.user_id', true), '')",
+          "withCheck": "user_id = nullif(current_setting('momo.user_id', true), '')"
         }
       },
       "checkConstraints": {},
@@ -2123,11 +2123,11 @@
           "as": "PERMISSIVE",
           "for": "ALL",
           "to": [
-            "ember_api",
-            "ember_worker"
+            "momo_api",
+            "momo_worker"
           ],
-          "using": "user_id = nullif(current_setting('ember.user_id', true), '')",
-          "withCheck": "user_id = nullif(current_setting('ember.user_id', true), '')"
+          "using": "user_id = nullif(current_setting('momo.user_id', true), '')",
+          "withCheck": "user_id = nullif(current_setting('momo.user_id', true), '')"
         }
       },
       "checkConstraints": {

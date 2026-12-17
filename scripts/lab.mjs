@@ -5,7 +5,7 @@ import { root } from './workspace.mjs';
 
 // Isolated project. Do not share volumes, credentials, host ports, or API accounts with the developer's running app.
 export async function laboratory(run, { speech = false, limited = false } = {}) {
-  const name = `ember-lab-${randomUUID()}`;
+  const name = `momo-lab-${randomUUID()}`;
   const docker = (args, options = {}) =>
     execFileSync('docker', args, {
       encoding: 'utf8',
@@ -25,7 +25,7 @@ export async function laboratory(run, { speech = false, limited = false } = {}) 
       '-U',
       'postgres',
       '-d',
-      'ember',
+      'momo',
       '-v',
       'ON_ERROR_STOP=1',
       '-c',
@@ -38,15 +38,15 @@ export async function laboratory(run, { speech = false, limited = false } = {}) 
         service === 'api'
           ? [
               '-e',
-              'DATABASE_URL=postgres://ember_api:local-api@postgres/ember',
+              'DATABASE_URL=postgres://momo_api:local-api@postgres/momo',
               '-e',
-              'EMBER_SYNTHETIC=true',
+              'MOMO_SYNTHETIC=true',
               '-e',
               'MOCK_ORIGIN=http://mock:3000',
               '-e',
-              'EMBER_SESSION_KEY=synthetic-dev-session-signing-key-only-for-ember-on-loopback'
+              'MOMO_SESSION_KEY=synthetic-dev-session-signing-key-only-for-momo-on-loopback'
             ]
-          : ['-e', 'DATABASE_URL=postgres://ember_worker:local-worker@postgres/ember'];
+          : ['-e', 'DATABASE_URL=postgres://momo_worker:local-worker@postgres/momo'];
       docker([
         'run',
         '--rm',

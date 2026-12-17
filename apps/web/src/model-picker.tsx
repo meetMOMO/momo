@@ -11,7 +11,7 @@ interface Model {
 type ModelResponse =
   | (Omit<Model, 'provider'> & { provider?: Provider; options?: Model[] })
   | { provider: 'openai'; state: 'unconfigured'; model: null; options: [] };
-const storageKey = 'ember.chat.provider';
+const storageKey = 'momo.chat.provider';
 
 function isProvider(value: unknown): value is Provider {
   return value === 'ollama' || value === 'openai';

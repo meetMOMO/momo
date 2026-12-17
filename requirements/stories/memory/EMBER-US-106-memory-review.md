@@ -1,13 +1,13 @@
 ---
-id: EMBER-US-106
+id: MOMO-US-106
 title: 对话后整理经历，用户确认记忆变化
 status: In Review
 priority: High
-epic: EMBER-EPIC-002
+epic: MOMO-EPIC-002
 created: 2026-12-17
 updated: 2026-12-17
 tags: [memory, worker, web]
-dependsOn: [EMBER-US-101, EMBER-US-103, EMBER-US-104, EMBER-US-105]
+dependsOn: [MOMO-US-101, MOMO-US-103, MOMO-US-104, MOMO-US-105]
 ---
 
 # 对话后整理经历，用户确认记忆变化
@@ -16,7 +16,7 @@ dependsOn: [EMBER-US-101, EMBER-US-103, EMBER-US-104, EMBER-US-105]
 
 ## 范围边界
 
-首个试验只扩展有明确时间的普通事件，使用本机模型和独立开关。保留既有明确事实的更正路径。对话后整理只能提出候选，未经用户确认不参与跨会话回答。关闭试验不影响已有六类记忆。与[交流偏好](EMBER-US-107-interaction.md)共用确认和拒绝流程，事件到期规则独立。若纳入候选构建，按该构建复验数据流和删除。
+首个试验只扩展有明确时间的普通事件，使用本机模型和独立开关。保留既有明确事实的更正路径。对话后整理只能提出候选，未经用户确认不参与跨会话回答。关闭试验不影响已有六类记忆。与[交流偏好](MOMO-US-107-interaction.md)共用确认和拒绝流程，事件到期规则独立。若纳入候选构建，按该构建复验数据流和删除。
 
 2026-12-17 首版实现：试验开关为 `accounts.events`，与长期记忆和交流习惯开关分开，均默认关闭。提交普通轮次后排入后台 `reflect` 任务，由版本化的本机规则（`reflect-1`）按原消息时区解析明确日期，只提出「日期 + 安排」或指向已确认安排的改期，候选写入 `memory_candidates`。同一来源同一内容只会提出一次，拒绝后保留空记录阻止重放再次提出。用户在记忆页修改、确认、拒绝、标记结束或撤回，每次操作都要带当前版本号。已确认的安排只在明确的进展或历史问题中进入模型输入，每轮重新读取，旧回复不会带回已结束或已撤回的安排。首版不调用模型；之后接入的模型只能提出同样的预设结构，仍由同一套校验决定。
 
@@ -33,4 +33,4 @@ dependsOn: [EMBER-US-101, EMBER-US-103, EMBER-US-104, EMBER-US-105]
 
 ## 依据
 
-[记忆史诗](../../epics/EMBER-EPIC-002.md) · [Letta Code 对照](../../plans/2026-12-17-companion.md#借鉴-letta-code-的部分) · [后台处理](../../../packages/database/src/processor.ts) · [删除验证](../../../docs/data-lifecycle.md#3-删除验证表)
+[记忆史诗](../../epics/MOMO-EPIC-002.md) · [Letta Code 对照](../../plans/2026-12-17-companion.md#借鉴-letta-code-的部分) · [后台处理](../../../packages/database/src/processor.ts) · [删除验证](../../../docs/data-lifecycle.md#3-删除验证表)

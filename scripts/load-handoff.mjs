@@ -43,7 +43,7 @@ export async function localRouter(primary, leaving, controller) {
   }
   const server = createServer((req, res) => {
     if (controller && req.url.startsWith(controlPath)) return controller.handle(req, res);
-    if (req.headers['x-ember-lab'] !== undefined || (!req.url.startsWith('/api/') && req.url !== '/health/live'))
+    if (req.headers['x-momo-lab'] !== undefined || (!req.url.startsWith('/api/') && req.url !== '/health/live'))
       return res.writeHead(404).end();
     const submit = req.method === 'POST' && req.url.endsWith('/turns');
     const subscribe = req.method === 'GET' && /^\/api\/chat\/conversations\/([a-f0-9-]+)\/events$/.exec(req.url);

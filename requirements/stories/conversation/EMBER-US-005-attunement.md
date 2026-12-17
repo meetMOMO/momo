@@ -1,13 +1,13 @@
 ---
-id: EMBER-US-005
+id: MOMO-US-005
 title: 跟上情绪转折，尊重倾听和建议的选择
 status: In Review
 priority: Critical
-epic: EMBER-EPIC-001
+epic: MOMO-EPIC-001
 created: 2026-12-17
 updated: 2026-12-17
 tags: [emotion, api, evaluation]
-dependsOn: [EMBER-US-003]
+dependsOn: [MOMO-US-003]
 ---
 
 # 跟上情绪转折，尊重倾听和建议的选择
@@ -16,7 +16,7 @@ dependsOn: [EMBER-US-003]
 
 ## 范围边界
 
-[003](EMBER-US-003-emotion.md) 负责关系状态的衰减、限幅和事务一致性。本故事负责当轮回应方式和实际措辞。首版只在同一会话最近 8 轮获准问答中识别明确的继续诉说，距最近一次明确倾听请求须小于 30 分钟。时间从该请求算起，接话不续期。长期习惯另见 [107](../memory/EMBER-US-107-interaction.md)。临时感受只影响表达，不写为用户标签，不作诊断。危机与审核失败沿用已有安全路径。
+[003](MOMO-US-003-emotion.md) 负责关系状态的衰减、限幅和事务一致性。本故事负责当轮回应方式和实际措辞。首版只在同一会话最近 8 轮获准问答中识别明确的继续诉说，距最近一次明确倾听请求须小于 30 分钟。时间从该请求算起，接话不续期。长期习惯另见 [107](../memory/MOMO-US-107-interaction.md)。临时感受只影响表达，不写为用户标签，不作诊断。危机与审核失败沿用已有安全路径。
 
 ## 验收标准
 
@@ -32,4 +32,4 @@ dependsOn: [EMBER-US-003]
 
 ## 依据
 
-[会话史诗](../../epics/EMBER-EPIC-001.md) · [情绪函数](../../../apps/api/src/chat/policy.ts) · [H2 与 H3](../../plans/2026-12-17-tryout.md#试聊步骤) · [轨迹核验](../../../scripts/review/trajectory.mjs)
+[会话史诗](../../epics/MOMO-EPIC-001.md) · [情绪函数](../../../apps/api/src/chat/policy.ts) · [H2 与 H3](../../plans/2026-12-17-tryout.md#试聊步骤) · [轨迹核验](../../../scripts/review/trajectory.mjs)

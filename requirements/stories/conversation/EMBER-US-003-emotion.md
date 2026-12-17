@@ -1,13 +1,13 @@
 ---
-id: EMBER-US-003
+id: MOMO-US-003
 title: 跨会话关系状态的衰减与提交一致性
 status: In Review
 priority: High
-epic: EMBER-EPIC-001
+epic: MOMO-EPIC-001
 created: 2026-12-16
 updated: 2026-12-17
 tags: [api, replay]
-dependsOn: [EMBER-US-001, EMBER-US-002]
+dependsOn: [MOMO-US-001, MOMO-US-002]
 ---
 
 # 跨会话关系状态的衰减与提交一致性
@@ -16,7 +16,7 @@ dependsOn: [EMBER-US-001, EMBER-US-002]
 
 ## 范围边界
 
-同一用户和角色共用一份状态。固定人格版本、时钟、衰减和限幅参数进行回放。原有三项证据覆盖合成状态回放。真实回复的[角色辨识](EMBER-US-004-persona.md)和[情绪转折](EMBER-US-005-attunement.md)另列验收。
+同一用户和角色共用一份状态。固定人格版本、时钟、衰减和限幅参数进行回放。原有三项证据覆盖合成状态回放。真实回复的[角色辨识](MOMO-US-004-persona.md)和[情绪转折](MOMO-US-005-attunement.md)另列验收。
 
 ## 验收标准
 
@@ -28,4 +28,4 @@ dependsOn: [EMBER-US-001, EMBER-US-002]
 
 ## 依据
 
-[所属史诗](../../epics/EMBER-EPIC-001.md) · [情绪模型](../../../README.md#32-让情绪在当轮生效)
+[所属史诗](../../epics/MOMO-EPIC-001.md) · [情绪模型](../../../README.md#32-让情绪在当轮生效)

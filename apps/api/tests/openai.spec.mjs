@@ -77,8 +77,14 @@ test.each(['ready', 'missing', 'offline'])('模型列表 · 本机 %s 时优先�
   expect(await get()).toEqual({ ...options[0], options });
   engine.preferOpenai = true;
   expect(await get()).toEqual({ ...external, options });
+  external.state = 'offline';
+  expect(await get()).toEqual({ ...external, options });
   engine.openai = undefined;
-  expect(await get()).toEqual({ ...local, options: [local] });
+  expect(await get()).toEqual(
+    state === 'ready'
+      ? { ...local, options: [local] }
+      : { provider: 'openai', state: 'unconfigured', model: null, options: [] }
+  );
 });
 
 test('OpenAI · 对话使用已审核历史，审核只发送草稿，禁止工具、存储和重定向', async () => {
@@ -126,6 +132,8 @@ test.each([
   answer('draft', { output: [{ ...answer('draft').output[1], content: [{ type: 'refusal' }] }] }),
   answer('draft', { output: [{ ...answer('draft').output[1], phase: 'commentary' }] }),
   answer('<think>private</think>'),
+  answer(`proxy echoed ${env.OPENAI_API_KEY}`),
+  answer(`proxy echoed ${env.OPENAI_BASE_URL}responses`),
   answer('  ')
 ])('OpenAI · 拒绝不完整、非最终或非文本输出 %#', async response => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});

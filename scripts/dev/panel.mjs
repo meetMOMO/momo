@@ -22,19 +22,25 @@ for (const { id, name, port, path } of services) {
 }
 
 function renderModel(status) {
-  const { provider = 'ollama', model, state } = status ?? {};
+  const { provider, model, state } = status ?? {};
   const title = byId('chat-title');
   const indicator = byId('model');
-  indicator.dataset.ok = String(state === 'ready');
+  indicator.dataset.ok = String(state === 'ready' && !!model);
+  if (provider === 'openai' && state === 'unconfigured') {
+    title.textContent = 'OpenAI 聊天';
+    indicator.textContent = '未配置';
+    return;
+  }
   if (!model) {
     title.textContent = 'AI 聊天';
     indicator.textContent = '无法连接模型接口';
     return;
   }
-  const openai = provider === 'openai';
-  title.textContent = openai ? 'OpenAI 聊天' : 'Ollama 聊天';
+  // Older dashboard processes dropped the provider even for remote models.
+  const ollama = provider === 'ollama' || (provider === undefined && /^qwen/i.test(model));
+  title.textContent = provider === 'openai' ? 'OpenAI 聊天' : ollama ? 'Ollama 聊天' : 'AI 聊天';
   if (state === 'ready') indicator.textContent = `${model} · 已就绪`;
-  else if (state === 'missing') indicator.textContent = openai ? `${model} · 未找到模型` : `请安装 ${model}`;
+  else if (state === 'missing') indicator.textContent = ollama ? `请安装 ${model}` : `${model} · 未找到模型`;
   else indicator.textContent = `${model} · 离线`;
 }
 
@@ -108,7 +114,7 @@ for (const [name, command] of [
   ['检查隔离', 'pnpm dev:check'],
   ['查看队列', 'pnpm queue:status'],
   ['查看日志', 'docker compose logs -f api worker'],
-  ['连接数据库', 'docker compose exec postgres psql -U postgres -d ember'],
+  ['连接数据库', 'docker compose exec postgres psql -U postgres -d momo'],
   ['重建预览', 'pnpm pages:build']
 ]) {
   const button = document.createElement('button');

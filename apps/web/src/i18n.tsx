@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 
 export type UiLanguage = 'zh-CN' | 'en';
-const storageKey = 'ember.ui.language';
-const eventName = 'ember-ui-language';
+const storageKey = 'momo.ui.language';
+const eventName = 'momo-ui-language';
 
 const copy = {
   'zh-CN': {

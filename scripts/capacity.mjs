@@ -12,9 +12,9 @@ async function eventually(check, timeout = 15000) {
   throw new Error(`timeout: ${check.toString().slice(0, 90)}`);
 }
 await laboratory(async ({ start, docker, compose, psql }) => {
-  const previous = process.env.EMBER_PREVIOUS_IMAGE ?? 'aiao-ember:rollback-v1';
+  const previous = process.env.MOMO_PREVIOUS_IMAGE ?? 'momo:rollback-v1';
   if (!docker(['image', 'ls', '--quiet', previous]))
-    docker(['build', '--build-arg', 'EMBER_EVENT_FORMAT=1', '-t', previous, '.']);
+    docker(['build', '--build-arg', 'MOMO_EVENT_FORMAT=1', '-t', previous, '.']);
   const old = await start('api', [], 'old-api', previous);
   const api = await start('api');
   const image = id => docker(['inspect', '-f', '{{.Image}}', id]);
@@ -78,7 +78,7 @@ await laboratory(async ({ start, docker, compose, psql }) => {
   await eventually(() => independent()?.active === '');
   const liveAlerts = () => docker(['exec', w2.id, 'node', 'apps/worker/dist/operations.js', 'status']);
   assert.doesNotMatch(liveAlerts(), /backlog/);
-  stats.connectionSample = Number(psql("select count(*) from pg_stat_activity where datname='ember'"));
+  stats.connectionSample = Number(psql("select count(*) from pg_stat_activity where datname='momo'"));
   stats.resources = docker([
     'stats',
     '--no-stream',

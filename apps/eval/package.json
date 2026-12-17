@@ -1,10 +1,10 @@
 {
-  "name": "@aiao/ember-eval",
+  "name": "@/momo-eval",
   "private": true,
   "type": "module",
   "dependencies": {
-    "@aiao/ember-admission": "workspace:*",
-    "@aiao/ember-probe": "workspace:*",
+    "@/momo-admission": "workspace:*",
+    "@/momo-probe": "workspace:*",
     "hono": "5.0.3"
   },
   "devDependencies": {

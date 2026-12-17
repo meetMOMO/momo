@@ -1,9 +1,9 @@
 {
-  "name": "@aiao/ember-web",
+  "name": "@/momo-web",
   "private": true,
   "type": "module",
   "dependencies": {
-    "@aiao/ember-probe": "workspace:*",
+    "@/momo-probe": "workspace:*",
     "@tanstack/react-query": "5.108.7",
     "hono": "5.0.3",
     "lucide-react": "1.91.0",

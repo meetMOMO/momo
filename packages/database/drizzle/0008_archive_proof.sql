@@ -26,7 +26,7 @@ REVOKE ALL ON FUNCTION recovery.finish_archive(uuid,bigint,text,text) FROM PUBLI
 --> statement-breakpoint
 CREATE FUNCTION recovery.guard_archive() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$
 BEGIN
- IF (NEW.operation='backup' OR (TG_OP='UPDATE' AND OLD.operation='backup')) AND current_user IN ('ember_api','ember_worker') THEN
+ IF (NEW.operation='backup' OR (TG_OP='UPDATE' AND OLD.operation='backup')) AND current_user IN ('momo_api','momo_worker') THEN
    IF TG_OP='UPDATE' OR NEW.state<>'queued' OR NEW.receipt IS NOT NULL THEN RAISE EXCEPTION 'archive evidence required'; END IF;
  END IF;
  RETURN NEW;

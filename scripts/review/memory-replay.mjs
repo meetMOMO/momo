@@ -6,8 +6,8 @@ import { syntheticProvider, version } from '../../apps/api/dist/chat/policy.js';
 import { connect, sql, processJob, takeJob } from '../../packages/database/dist/index.js';
 import { cases } from './memory-cases.mjs';
 
-assert.equal(process.env.EMBER_SYNTHETIC, 'true');
-assert.equal(process.env.EMBER_EVALUATION, 'isolated');
+assert.equal(process.env.MOMO_SYNTHETIC, 'true');
+assert.equal(process.env.MOMO_EVALUATION, 'isolated');
 assert.equal(new URL(process.env.TEST_WORKER_URL).hostname, 'postgres');
 assert.equal(new URL(process.env.DATABASE_URL).hostname, 'postgres');
 const worker = connect(process.env.TEST_WORKER_URL);

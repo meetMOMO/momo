@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { sql, connect, takeJob, processJob } from '@aiao/ember-database';
+import { sql, connect, takeJob, processJob } from '@/momo-database';
 import { fixture } from './fixture.mjs';
 import { syntheticProvider } from '../dist/chat/policy.js';
 
