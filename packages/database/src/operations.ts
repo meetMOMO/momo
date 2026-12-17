@@ -50,13 +50,45 @@ export async function screeningHealth(db: Database, windowSeconds = screeningLim
 export function screeningAlerts(stats: ScreeningHealth, limits = screeningLimits) {
   return stats.total >= limits.minimum && stats.timeout / stats.total > limits.timeoutRate ? ['screen_timeouts'] : [];
 }
+export interface IntentHealth {
+  total: number;
+  rule: number;
+  model: number;
+  fallback: number;
+  timeout: number;
+  error: number;
+  invalid: number;
+  p95Ms: number;
+  labels: Record<string, number>;
+}
+// Provisional (MOMO-US-009): a model fault costs only the intent hint, so the limit is looser than screening.
+export const intentLimits = { windowSeconds: 900, minimum: 20, faultRate: 0.05, p95Ms: 300 };
+// The latency limit belongs to the deployment hardware (D-08). A developer machine sets its own.
+export function intentLimitsFrom(env: NodeJS.ProcessEnv = process.env) {
+  const p95Ms = Number(env.MOMO_INTENT_P95_MS);
+  return { ...intentLimits, ...(Number.isSafeInteger(p95Ms) && p95Ms > 0 ? { p95Ms } : {}) };
+}
+export async function intentHealth(db: Database, windowSeconds = intentLimits.windowSeconds) {
+  const [row] = (await db.execute<{ stats: IntentHealth }>(sql`select intent_health(${windowSeconds}) as stats`)).rows;
+  return row!.stats;
+}
+export function intentAlerts(stats: IntentHealth, limits = intentLimits) {
+  const result: string[] = [];
+  const modelled = stats.model + stats.fallback + stats.timeout + stats.error + stats.invalid;
+  if (modelled >= limits.minimum && (stats.timeout + stats.error + stats.invalid) / modelled > limits.faultRate)
+    result.push('intent_faults');
+  if (modelled >= limits.minimum && stats.p95Ms > limits.p95Ms) result.push('intent_latency');
+  return result;
+}
 export function monitor(db: Database, limits = limitsFrom()) {
   let previous = '',
     next = 0,
     maintenance = 0,
     screened = 0,
     screening: string[] = [],
-    screenStats: ScreeningHealth | undefined;
+    screenStats: ScreeningHealth | undefined,
+    intent: string[] = [],
+    intentStats: IntentHealth | undefined;
   return async () => {
     const now = Date.now();
     if (now < next) return;
@@ -67,12 +99,16 @@ export function monitor(db: Database, limits = limitsFrom()) {
     if (now >= screened) {
       screenStats = await screeningHealth(db, limits.windowSeconds);
       screening = screeningAlerts(screenStats, limits);
+      intentStats = await intentHealth(db);
+      intent = intentAlerts(intentStats, intentLimitsFrom());
       screened = now + 10_000;
     }
     const stats = await queueHealth(db);
-    const active = [...alerts(stats), ...screening].join(',');
+    const active = [...alerts(stats), ...screening, ...intent].join(',');
     if (previous !== active) {
-      console.warn(JSON.stringify({ event: 'queue_health', active, stats, screening: screenStats }));
+      console.warn(
+        JSON.stringify({ event: 'queue_health', active, stats, screening: screenStats, intent: intentStats })
+      );
       previous = active;
     }
     next = now + 1000;

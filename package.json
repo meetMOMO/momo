@@ -55,6 +55,7 @@
     "test:admission": "pnpm nx run @meetmomo/momo-eval:build && docker compose build api && node scripts/review/admission-drill.mjs",
     "eval:letta": "pnpm nx run @meetmomo/momo-eval:build && node apps/eval/dist/letta.js",
     "eval:compare": "pnpm nx run @meetmomo/momo-eval:build && node apps/eval/dist/compare.js",
+    "eval:understand": "pnpm nx run @meetmomo/momo-eval:build && node apps/eval/dist/understand.js",
     "test:eval": "pnpm nx run @meetmomo/momo-eval:build && docker compose build api && node scripts/evaluation.mjs",
     "test:load": "pnpm nx run @meetmomo/momo-eval:build && docker compose build api && node scripts/evaluation.mjs memory 1 && node scripts/evaluation.mjs memory 2",
     "test:speech": "pnpm nx run @meetmomo/momo-eval:build && docker compose --profile speech build api speech && node scripts/evaluation.mjs speech",

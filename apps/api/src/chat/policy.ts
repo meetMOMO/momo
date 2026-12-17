@@ -1,4 +1,5 @@
 import { version } from '@meetmomo/momo-admission';
+import { adviceRequest, listenRequest } from '@meetmomo/momo-database';
 import type { ReplyLanguage } from './language.js';
 import type { Agent } from './agent.js';
 export { version };
@@ -266,10 +267,6 @@ export function emotion(input: string, previous: Vad, elapsed: number) {
   const vad = advance(previous, elapsed, impact);
   return { vad, tone: vad[0] < 0.1 ? 'gentle' : vad[0] > 0.3 ? 'bright' : 'warm' };
 }
-const listenRequest =
-  /(?:先|只|就|想让你)听我说|听我说(?:说|完)?就好|(?:只想|就想)说说(?:而已|罢了)?|(?:别|不要|不用|不想听|不需要)(?:急着|再)?(?:给我?|提|讲)?(?:任何|什么)?(?:建议|办法|道理)|\b(?:just listen|please listen to me|hear me out|i (?:just )?(?:want|need) to vent|no advice|(?:don['’]t|do not|please don['’]t) (?:give (?:me )?|offer |want |need )(?:any )?advice)\b/i;
-const adviceRequest =
-  /(?:给|提)(?:我)?(?:一[个条点]|些|点)?(?:小)?建议|我该怎么办|能怎么做|\b(?:what (?:should|can) i do|(?:give|offer) me (?:some |one |a |a little )?(?:advice|suggestion|tip)|i (?:need|want) (?:some )?advice|any (?:advice|suggestions))\b/i;
 const continuation =
   /^(?:那|嗯[，, ]*)?(?:我(?:想)?(?:接着|继续)(?:说|讲|聊)|接着说|说到这|刚才那件事|后来|当时|然后|还有就是|我还没说完|其实我)|^(?:let me (?:continue|finish)|(?:and )?then|later (?:on|i)|at the time|i (?:wasn['’]t|am not) (?:done|finished)|what happened next|as i was saying|(?:i|we|he|she|they|it|my|the|there|after|because|but|and|when|while)\b)/i;
 const topicChange =

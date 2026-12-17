@@ -16,6 +16,7 @@ import {
   type Budget,
   type Database,
   type FactKey,
+  type IntentDecision,
   type Purpose,
   type Transaction
 } from '@meetmomo/momo-database';
@@ -57,6 +58,8 @@ import type { Oncall } from './escalation.js';
 import { defaultAgent, localPersona, type AgentRow } from './agent.js';
 import { conversation, prepareDraft } from './companion.js';
 import type { Replica } from './replica.js';
+import { recognizeIntent, type IntentClassifier } from './intent.js';
+import { watchClaim } from './watchdog.js';
 
 export { syntheticBudget } from '@meetmomo/momo-database';
 export interface Engine {
@@ -80,6 +83,10 @@ export interface Engine {
   screenTimeoutMs: number;
   // Characters of same-conversation history sent to a model.
   historyChars: number;
+  // Optional local intent model (MOMO-US-009). Without it, only the accepted rules label a turn.
+  intent?: IntentClassifier;
+  // Extra wait allowed for the intent model before generation. A timeout falls back to `other`.
+  intentTimeoutMs: number;
   beforeDispatch?: (purpose: Purpose) => Promise<void>;
 }
 export function createEngine(db: Database, provider: Provider, admit: Engine['admit']): Engine {
@@ -94,7 +101,8 @@ export function createEngine(db: Database, provider: Provider, admit: Engine['ad
     leaseMs: personal ? 135000 : 15000,
     timeoutMs: personal ? 60000 : 3500,
     screenTimeoutMs: personal ? 8000 : 800,
-    historyChars: 4000
+    historyChars: 4000,
+    intentTimeoutMs: 300
   };
 }
 // Re-evaluate server-owned scope at each boundary. An old session or a valid lease is not a grant.
@@ -152,21 +160,10 @@ async function invoke<T>(
   });
   if (attempt === 'exhausted') throw new BudgetLimit();
   if (attempt === 'unresolved') throw new Unknown();
-  const revoked = new AbortController();
-  const signal = AbortSignal.any([revoked.signal, AbortSignal.timeout(engine.timeoutMs)]);
-  let rechecking = false;
-  const watchdog = setInterval(async () => {
-    if (rechecking || signal.aborted) return;
-    rechecking = true;
-    try {
-      // Read-only: it must not queue behind (or block) the account's other readers.
-      await checked(engine, turn, async () => true, 'share');
-    } catch {
-      revoked.abort();
-    } finally {
-      rechecking = false;
-    }
-  }, 250);
+  const timeout = AbortSignal.timeout(engine.timeoutMs);
+  // Read-only: it must not queue behind (or block) the account's other readers.
+  const watchdog = watchClaim(() => checked(engine, turn, async () => true, 'share'), timeout);
+  const signal = AbortSignal.any([watchdog.revoked, timeout]);
   let output: T;
   let started = false;
   try {
@@ -196,15 +193,15 @@ async function invoke<T>(
     await finishAttempt(
       engine.db,
       attempt,
-      !started || (local && revoked.signal.aborted) ? 'cancelled' : unknown ? 'unknown' : 'failed'
+      !started || (local && watchdog.revoked.aborted) ? 'cancelled' : unknown ? 'unknown' : 'failed'
     );
-    if (revoked.signal.aborted) throw new Stale();
+    if (watchdog.revoked.aborted) throw new Stale();
     if (error instanceof Stale || error instanceof Denied) throw error;
     if (error instanceof Refused) throw error;
     if (unknown && purpose === 'generation') throw new Unknown();
     throw new Error('provider failed', { cause: error });
   } finally {
-    clearInterval(watchdog);
+    watchdog.stop();
   }
   await finishAttempt(engine.db, attempt, 'success');
   return output;
@@ -282,6 +279,8 @@ type Candidate = {
   escalation?: { reason: string; region: string };
   // Queue post-conversation reflection for this committed ordinary turn.
   reflect?: boolean;
+  // This turn's intent. Stored without text and cleared when the turn is removed.
+  intent?: IntentDecision;
 };
 // Only send complete, still-authorized pairs. Carry their fact dependencies forward so that
 // deletion also removes a follow-up which paraphrases a removed fact without repeating it.
@@ -420,7 +419,28 @@ async function prepare(engine: Engine, t: Turn): Promise<Candidate> {
   const { vad, tone } = emotion(t.input, relation.vad, at.getTime() - new Date(relation.updated_at).getTime());
   const language = history ? replyLanguage(t.input, history.inputs) : selectedLanguage;
   const persona = personal ? localPersona(relation.agent_version) : version.persona;
-  const expression = personal ? localReply(t.input, tone, history?.inputs) : { tone };
+  // Accepted rules first, then the optional model. The label shapes only this reply.
+  const intent = await recognizeIntent(
+    engine.intent,
+    t.input,
+    history?.inputs.map(i => i.input) ?? [],
+    engine.intentTimeoutMs
+  );
+  // A question unrelated to the user carries no long-term memory, so nothing is recorded as its source.
+  if (intent.label === 'task') {
+    memory.context = [];
+    memory.keys = [];
+    memory.sources = [];
+    memory.userName = null;
+  }
+  const ruled = personal ? localReply(t.input, tone, history?.inputs) : { tone };
+  // A confident model label may only fill in where the rules saw an ordinary chat turn (MOMO-US-005 stays in charge).
+  const expression =
+    'mode' in ruled && ruled.mode === 'chat' && intent.source === 'model' && intent.label === 'vent'
+      ? { tone: 'gentle', mode: 'listen' as const }
+      : 'mode' in ruled && ruled.mode === 'chat' && intent.source === 'model' && intent.label === 'advice'
+        ? { ...ruled, mode: 'advice' as const }
+        : ruled;
   // An invitation allows one question. A confirmed habit, or this turn's own request, allows none.
   const questions = invitesQuestion(t.input)
     ? ('one' as const)
@@ -469,7 +489,8 @@ async function prepare(engine: Engine, t: Turn): Promise<Candidate> {
           kind: 'normal',
           text: draft,
           update: { version: relation.version, agentVersion: relation.agent_version, persona, vad, at },
-          reflect
+          reflect,
+          intent
         };
       // The rejected draft is never delivered. A risk reason gets support, not "try again later".
       if (verdict.reason && riskReasons.has(verdict.reason))
@@ -480,13 +501,13 @@ async function prepare(engine: Engine, t: Turn): Promise<Candidate> {
         };
     }
   } catch (error) {
-    if (error instanceof BudgetLimit) return { kind: 'safe', text: messages[language].budget };
+    if (error instanceof BudgetLimit) return { kind: 'safe', text: messages[language].budget, intent };
     if (error instanceof Stale || error instanceof Denied) throw error;
-    if (engine.provider.external) return { kind: 'safe', text: messages[language].externalOffline };
+    if (engine.provider.external) return { kind: 'safe', text: messages[language].externalOffline, intent };
     if (error instanceof Unknown) throw error;
-    if (engine.provider.localModel) return { kind: 'safe', text: messages[language].offline };
+    if (engine.provider.localModel) return { kind: 'safe', text: messages[language].offline, intent };
   }
-  return { kind: 'safe', text: messages[language].safe };
+  return { kind: 'safe', text: messages[language].safe, intent };
 }
 
 // A parameterized array, so a value with a comma or a quote can never change the literal's shape.
@@ -524,7 +545,9 @@ async function commit(engine: Engine, t: Turn, candidate: Candidate) {
     const changed =
       await tx.execute(sql`update turns set state='committed',used_keys=${pgArray(candidate.memory?.keys ?? [], 'text')},
       context_sources=${pgArray(candidate.kind === 'normal' ? (candidate.memory?.sources ?? []) : [], 'integer')},kind=${candidate.kind}, reply=${candidate.text},reply_id=gen_random_uuid(),
-      cursor=${c.cursor}, committed_at=clock_timestamp(),lease_until=null,persona=${u?.persona ?? version.persona},policy=${version.safety}
+      cursor=${c.cursor}, committed_at=clock_timestamp(),lease_until=null,persona=${u?.persona ?? version.persona},policy=${version.safety},
+      intent=${candidate.intent?.label ?? null},intent_source=${candidate.intent?.source ?? null},
+      intent_confidence=${candidate.intent?.confidence ?? null},intent_version=${candidate.intent?.version ?? null},intent_ms=${candidate.intent?.ms ?? null}
       where id=${t.id} and state='processing' and claim_no=${t.claim_no} and lease_until>clock_timestamp()`);
     if (!changed.rowCount) throw new Stale();
     if (candidate.escalation) {

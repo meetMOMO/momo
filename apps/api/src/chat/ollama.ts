@@ -3,7 +3,7 @@ import { companion, type Format, type Message } from './companion.js';
 import type { Provider, ModelStatus } from './policy.js';
 
 // Never take an upstream or a model tag from the browser. In particular, never resolve a cloud alias.
-const origin = 'http://host.docker.internal:11434';
+export const origin = 'http://host.docker.internal:11434';
 export const model = 'qwen3:8b';
 const tags = z.object({
   models: z.array(

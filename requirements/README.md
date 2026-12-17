@@ -7,7 +7,7 @@ Web、会话 API、后台任务和评估共用一套产品需求。先看[状态
 | 要做的事           | 入口                                                                                                                                                                                         |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 了解范围和交付顺序 | [技术计划](../README.md) · [技术栈](plans/tech-stack.md) · [部署规划与评审](plans/deployment.md) · [路线图](roadmap.md) · [决策记录](decisions.md)                                           |
-| 选择史诗           | [文本会话](epics/MOMO-EPIC-001.md) · [长期记忆](epics/MOMO-EPIC-002.md) · [评估与发布](epics/MOMO-EPIC-003.md) · [独立 Beta](epics/MOMO-EPIC-004.md)                                     |
+| 选择史诗           | [文本会话](epics/MOMO-EPIC-001.md) · [长期记忆](epics/MOMO-EPIC-002.md) · [评估与发布](epics/MOMO-EPIC-003.md) · [独立 Beta](epics/MOMO-EPIC-004.md) · [理解用户](epics/MOMO-EPIC-005.md)    |
 | 新建或调整需求     | [编号与状态约定](CONVENTIONS.md) · [故事模板](stories/story.template.md) · [史诗模板](epics/epic.template.md)                                                                                |
 | 复核实现           | [验证记录](verification-report.md) · [评审问题模板](reviews/review.template.md) · [删除验证表](../docs/data-lifecycle.md#3-删除验证表) · [需求评审](plans/2026-12-17-requirements-review.md) |
 

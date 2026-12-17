@@ -9,6 +9,7 @@ import {
   pgPolicy,
   pgTable,
   primaryKey,
+  real,
   text,
   timestamp,
   unique,
@@ -135,7 +136,13 @@ export const turns = pgTable(
     // Input check result without content: a semantic label or `fault:<type>`, plus versions.
     screen: text(),
     screenKeyword: boolean('screen_keyword'),
-    screenVersion: text('screen_version')
+    screenVersion: text('screen_version'),
+    // This turn's intent (MOMO-US-009): a label, how it was decided and the latency. No text. Cleared on removal.
+    intent: text(),
+    intentSource: text('intent_source'),
+    intentConfidence: real('intent_confidence'),
+    intentVersion: text('intent_version'),
+    intentMs: integer('intent_ms')
   },
   t => [
     isolation(),
@@ -146,6 +153,10 @@ export const turns = pgTable(
     unique().on(t.conversationId, t.cursor),
     check('valid_state', sql`${t.state} in ('queued','processing','paused','cancelled','committed','removed')`),
     check('valid_kind', sql`${t.kind} in ('normal','crisis','safe','other','fault')`),
+    check(
+      'valid_intent',
+      sql`(${t.intent} is null and ${t.intentSource} is null) or (${t.intent} in ('share','vent','advice','recall','plan','correct','task','other') and ${t.intentSource} in ('rule','model','fallback','fault:timeout','fault:error','fault:invalid'))`
+    ),
     check(
       'committed_only',
       sql`(${t.state} = 'committed' and ${t.reply} is not null and ${t.replyId} is not null and ${t.cursor} is not null and ${t.committedAt} is not null) or (${t.state} <> 'committed' and ${t.reply} is null)`

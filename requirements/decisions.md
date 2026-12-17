@@ -29,3 +29,7 @@ API 和 Worker 统一使用 Drizzle ORM 与 `pg` 访问 PostgreSQL。两者共�
 2026-12-17 先交付可以人工试聊的单角色文本体验。参考 [Letta Code 的人格、分层记忆和轮后整理](plans/2026-12-17-companion.md#借鉴-letta-code-的部分)，允许开发环境[切换本机与 OpenAI 模型](stories/conversation/MOMO-US-008-model-switch.md)，沿用 PostgreSQL 的授权、版本、来源和删除机制。默认角色行为、用户选择的风格、当轮回应方式和已确认事实分开处理。新增经历先做可确认、可拒绝的候选。
 
 [试聊基线](plans/2026-12-17-tryout.md#本机基线)已发现时间选择和情绪转折问题。首周在[评估应用](../apps/eval)接入本地 Letta SDK，仅使用虚构资料。按[同题对照](stories/release/MOMO-US-208-letta-evaluation.md)决定是否将持久身份与受限反思分别接入聊天。偏好须用户确认，真实数据启用前核验[副本清理](stories/memory/MOMO-US-108-projection.md)和数据流。未通过时保留现有路径。模型资料齐全时优先修回复，持续选错时间版本时再评估 Zep。
+
+## D-08 理解层模型准确率优先
+
+2026-12-17 确定：意图识别和人物、画像抽取按准确率选模型，不为开发机上的延迟牺牲准确率，因为正式部署的机器性能会高很多。[评估门槛](plans/2026-12-17-understanding.md#评估与门槛)中的准确率项不变；延迟项只在目标部署硬件上判定，开发机测得的延迟只作参考。[种子集评估](plans/2026-12-17-understanding-run.md)中，意图准确率最高的是 `qwen3:14b`，抽取最好的是 `qwen3:8b`，分别作为当前首选；差距只有几条样本，需在扩充后的评估集上确认。意图模型仍需先通过准确率门槛和[评估故事 209](stories/release/MOMO-US-209-understanding-eval.md) 的数据量要求，才能在聊天中默认开启。

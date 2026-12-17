@@ -2,7 +2,7 @@
 
 > 由 `pnpm audit:requirements:update` 生成。请修改故事或史诗源文件。
 
-共 27 条故事 · Backlog 0 · In Progress 0 · In Review 22 · Blocked 0 · Done 5
+共 31 条故事 · Backlog 2 · In Progress 2 · In Review 22 · Blocked 0 · Done 5
 
 ## MOMO-EPIC-001
 
@@ -58,3 +58,14 @@
 | --- | --- | --- | --- | --- | --- |
 | [MOMO-US-301 站内问候可撤销](stories/beta/MOMO-US-301-greeting.md) | Medium | In Review | 6/6 | MOMO-US-002、MOMO-US-103、MOMO-US-202、MOMO-US-205 | 2026-12-17 |
 | [MOMO-US-302 只朗读已提交且可见的回复](stories/beta/MOMO-US-302-speech.md) | Medium | In Review | 4/5 | MOMO-US-002、MOMO-US-103、MOMO-US-202、MOMO-US-205 | 2026-12-17 |
+
+## MOMO-EPIC-005
+
+[用小模型理解用户：当轮意图、身边的人和用户画像](epics/MOMO-EPIC-005.md)
+
+| 故事 | 优先级 | 状态 | 通过 AC | 前置 / 阻塞 | 更新 |
+| --- | --- | --- | --- | --- | --- |
+| [MOMO-US-009 听懂这一轮想要什么，回应方式跟着变](stories/conversation/MOMO-US-009-turn-intent.md) | High | In Progress | 2/8 | MOMO-US-002、MOMO-US-005、MOMO-US-104、MOMO-US-209 | 2026-12-17 |
+| [MOMO-US-110 记住我提到的人，确认后跨会话认得出](stories/memory/MOMO-US-110-people.md) | High | Backlog | 0/9 | MOMO-US-101、MOMO-US-103、MOMO-US-106、MOMO-US-209 | 2026-12-17 |
+| [MOMO-US-111 慢慢了解我的习惯，在「关于我」页可查可改](stories/memory/MOMO-US-111-profile.md) | Medium | Backlog | 0/8 | MOMO-US-104、MOMO-US-106、MOMO-US-107、MOMO-US-209 | 2026-12-17 |
+| [MOMO-US-209 意图、人物和画像小模型的离线评估与上线门槛](stories/release/MOMO-US-209-understanding-eval.md) | High | In Progress | 1/5 | — | 2026-12-17 |

@@ -208,6 +208,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@hono/node-server':
+        specifier: 2.1.12
+        version: 2.1.12(hono@5.0.3)
       '@meetmomo/momo-admission':
         specifier: workspace:*
         version: link:../../packages/admission
@@ -217,9 +220,6 @@ importers:
       '@meetmomo/momo-probe':
         specifier: workspace:*
         version: link:../../packages/probe
-      '@hono/node-server':
-        specifier: 2.1.12
-        version: 2.1.12(hono@5.0.3)
       hono:
         specifier: 5.0.3
         version: 5.0.3
@@ -232,6 +232,9 @@ importers:
       '@meetmomo/momo-admission':
         specifier: workspace:*
         version: link:../../packages/admission
+      '@meetmomo/momo-database':
+        specifier: workspace:*
+        version: link:../../packages/database
       '@meetmomo/momo-probe':
         specifier: workspace:*
         version: link:../../packages/probe
@@ -300,6 +303,9 @@ importers:
 
   apps/worker:
     dependencies:
+      '@hono/node-server':
+        specifier: 2.1.12
+        version: 2.1.12(hono@5.0.3)
       '@meetmomo/momo-admission':
         specifier: workspace:*
         version: link:../../packages/admission
@@ -309,9 +315,6 @@ importers:
       '@meetmomo/momo-probe':
         specifier: workspace:*
         version: link:../../packages/probe
-      '@hono/node-server':
-        specifier: 2.1.12
-        version: 2.1.12(hono@5.0.3)
 
   packages/admission: {}
 

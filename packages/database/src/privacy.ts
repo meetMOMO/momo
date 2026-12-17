@@ -180,7 +180,7 @@ export async function exportFile(tx: Transaction, a: Account, now: Date) {
 }
 export async function buildExport(tx: Transaction, id: string, at: Date) {
   const turns =
-    await tx.execute(sql`select t.input,t.reply,t.reply_id,t.committed_at,t.context_sources from turns t join conversations c on t.conversation_id=c.id
+    await tx.execute(sql`select t.input,t.reply,t.reply_id,t.committed_at,t.context_sources,t.intent from turns t join conversations c on t.conversation_id=c.id
     where t.state='committed' and t.removed_at is null and c.revoked_at is null order by t.source_no`);
   const facts = await memoryList(tx, at);
   // The user's own decisions and pending proposals. A rejected or revoked proposal keeps no content.

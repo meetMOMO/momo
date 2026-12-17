@@ -3,6 +3,14 @@ services:
   api:
     environment:
       MOMO_CHAT_PROVIDER: ${MOMO_CHAT_PROVIDER:-ollama}
+      # Optional local intent model (MOMO-US-009). Empty means rules only.
+      MOMO_INTENT_MODEL: ${MOMO_INTENT_MODEL:-}
+      # Accuracy first (D-08): on a developer machine qwen3:8b needs about 2 s, qwen3:14b about 4.5 s. Default 300 ms.
+      MOMO_INTENT_TIMEOUT_MS: ${MOMO_INTENT_TIMEOUT_MS:-}
       OPENAI_MODEL: ${OPENAI_MODEL:-}
       OPENAI_BASE_URL: ${OPENAI_BASE_URL-https://api.openai.com/v1}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  worker:
+    environment:
+      # Latency alert for the intent model on this machine (D-08). Empty means the 300 ms deployment limit.
+      MOMO_INTENT_P95_MS: ${MOMO_INTENT_P95_MS:-}

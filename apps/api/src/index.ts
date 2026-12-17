@@ -4,7 +4,8 @@ import { loadPlan, signedRehearsal, syntheticRegions } from '@meetmomo/momo-admi
 import { webhook } from './chat/escalation.js';
 import { lettaLocalBackend, replica } from './chat/replica.js';
 import { greet } from './chat/greetings.js';
-import { ollamaProvider } from './chat/ollama.js';
+import { ollamaProvider, origin as ollamaOrigin } from './chat/ollama.js';
+import { ollamaIntent } from './chat/intent.js';
 import { openaiProvider } from './chat/openai.js';
 import { chatRoutes } from './chat/routes.js';
 import { createEngine, startRunner } from './chat/engine.js';
@@ -88,6 +89,13 @@ if (import.meta.main) {
     if (process.env.MOMO_LOCAL_PROJECT === 'momo' && !admitted && evaluation === undefined) {
       const local = createEngine(db, ollamaProvider, isLocalUser);
       local.preferOpenai = process.env.MOMO_CHAT_PROVIDER === 'openai';
+      // Off unless the operator names a local model that passed MOMO-US-209. Rules still label every turn.
+      if (process.env.MOMO_INTENT_MODEL) {
+        local.intent = ollamaIntent(ollamaOrigin, process.env.MOMO_INTENT_MODEL);
+        // Accuracy first (D-08): a developer machine may need longer than the deployment budget.
+        const timeout = Number(process.env.MOMO_INTENT_TIMEOUT_MS);
+        if (Number.isSafeInteger(timeout) && timeout > 0) local.intentTimeoutMs = timeout;
+      }
       // Off by default. Requires the Letta SDK and its local store; failures fall back to the local path.
       if (process.env.MOMO_COMPANION === 'letta') local.replica = replica(db, lettaLocalBackend(process.env));
       if (local.preferOpenai || (process.env.OPENAI_API_KEY && process.env.OPENAI_MODEL)) {

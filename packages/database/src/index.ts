@@ -82,3 +82,4 @@ export * from './processor.js';
 export * from './projection.js';
 export * from './operations.js';
 export * from './recovery.js';
+export * from './understanding.js';

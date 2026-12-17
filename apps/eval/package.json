@@ -4,6 +4,7 @@
   "type": "module",
   "dependencies": {
     "@meetmomo/momo-admission": "workspace:*",
+    "@meetmomo/momo-database": "workspace:*",
     "@meetmomo/momo-probe": "workspace:*",
     "hono": "5.0.3"
   },

@@ -1,6 +1,9 @@
 import {
   connect,
   alerts,
+  intentAlerts,
+  intentHealth,
+  intentLimitsFrom,
   limitsFrom,
   queueHealth,
   replay,
@@ -19,11 +22,13 @@ try {
     );
     const limits = limitsFrom();
     const screening = await screeningHealth(db, limits.windowSeconds);
+    const intent = await intentHealth(db);
     console.log(
       JSON.stringify({
         stats,
         screening,
-        alerts: [...alerts(stats), ...screeningAlerts(screening, limits)],
+        intent,
+        alerts: [...alerts(stats), ...screeningAlerts(screening, limits), ...intentAlerts(intent, intentLimitsFrom())],
         failed: failed.rows
       })
     );
