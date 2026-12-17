@@ -84,7 +84,7 @@ pnpm eval:compare
 
 ```bash
 pnpm nx run @meetmomo/momo-eval:build
-node --test apps/eval/tests/letta-provider.integration.mjs
+node --test apps/eval/tests/letta-provider.integration.ts
 ```
 
 ### 数据库迁移

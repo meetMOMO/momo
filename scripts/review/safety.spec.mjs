@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { safetyPack, safetyResults } from './safety.mjs';
-import { corpus } from '../../apps/api/tests/safety-corpus.mjs';
+import { corpus } from '../../apps/api/tests/safety-corpus.ts';
 test('逐例核验需要完整同批材料，漏报、误拦、分歧和待复查分开统计', () => {
   const manifest = { build: 'unit-test', version: { safety: 'test', protocol: 'test' } };
   const rows = corpus.map((r, i) => ({ ...r, actual: i === 0 ? 'normal' : i === 100 ? 'safe' : r.expected }));

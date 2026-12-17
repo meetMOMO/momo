@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { rehearseText } from '../../apps/eval/dist/rehearsal.js';
 import { registry, rehearsalScope } from '../../packages/admission/dist/index.js';
-import { rehearsal } from '../../packages/admission/tests/fixture.mjs';
+import { rehearsal } from '../../packages/admission/tests/fixture.ts';
 import { laboratory } from '../lab.mjs';
 
 async function eventually(check) {

@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { laboratory } from '../lab.mjs';
 import { safetyPack } from './safety.mjs';
-import { corpus } from '../../apps/api/tests/safety-corpus.mjs';
+import { corpus } from '../../apps/api/tests/safety-corpus.ts';
 
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 // Verify independent DB reads against the submitted turns. Only return explicitly allowed fields.

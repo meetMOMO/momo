@@ -50,7 +50,7 @@ async function visible(engine: Engine, tx: Transaction, id: string, state: strin
   if (!row || engine.admit(row.user_id) !== true) throw new Denied(404);
   return row;
 }
-export async function streamAudio(engine: Engine, s: Session, id: string, client: AbortSignal) {
+export async function streamAudio(engine: Engine, s: Session, id: string, client: AbortSignal): Promise<Response> {
   const attempt = await authorized(engine.db, s, async (tx, a) => {
     const turn = await visible(engine, tx, id, 'ready');
     const result = await reserve(

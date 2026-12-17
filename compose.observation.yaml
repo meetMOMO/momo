@@ -35,7 +35,7 @@ services:
     restart: unless-stopped
   observer:
     <<: *observation-runtime
-    command: ['node', 'apps/api/tests/observe.mjs']
+    command: ['node', 'apps/api/tests/observe.ts']
     restart: on-failure
     environment:
       DATABASE_URL: postgres://momo_worker:local-worker@postgres/momo

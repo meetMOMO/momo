@@ -28,7 +28,7 @@ await laboratory(
       'TEST_WORKER_URL=postgres://momo_worker:local-worker@postgres/momo',
       'api',
       'node',
-      'apps/api/tests/review-export.mjs'
+      'apps/api/tests/review-export.ts'
     );
     const build = docker(['inspect', '--format', '{{.Image}}', instance]);
     assert.equal(docker(['inspect', '--format', '{{.Image}}', compose('ps', '-q', 'mock')]), build);

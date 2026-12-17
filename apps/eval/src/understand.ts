@@ -34,7 +34,7 @@ import {
 } from './understand-cases.js';
 
 // MOMO-US-209. `pnpm eval:understand` compares the accepted rules with local models on synthetic cases only.
-// The default test suite never calls a model; tests/understand.spec.mjs drives this module with a fake completion.
+// The default test suite never calls a model; tests/understand.spec.ts drives this module with a fake completion.
 export type Complete = (
   model: string,
   system: string,

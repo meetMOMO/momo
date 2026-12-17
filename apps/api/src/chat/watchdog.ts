@@ -6,7 +6,12 @@ import { Denied, Stale } from './store.js';
 // reason (pool or statement timeout, a dropped connection, a deadlock retry) proves neither, so the call
 // continues: the provider timeout still bounds it and the commit revalidates the lease and versions. Treating
 // such a failure as revocation would leave the lease held, and the user's turn stuck, until it expired.
-export function watchClaim(check: () => Promise<unknown>, until: AbortSignal, intervalMs = 250, context: Fields = {}) {
+export function watchClaim(
+  check: () => Promise<unknown>,
+  until: AbortSignal,
+  intervalMs = 250,
+  context: Fields = {}
+): { revoked: AbortSignal; stop(): void } {
   const revoked = new AbortController();
   let rechecking = false;
   let stopped = false;

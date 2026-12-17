@@ -1,0 +1,217 @@
+import { expect, test, vi } from 'vitest';
+import { counterexamples, recommend, runComparison, runSituation, situations } from '../dist/comparison.js';
+import { lettaArm, productArm } from '../dist/comparison-arms.js';
+import { candidate } from '../dist/letta-candidate.js';
+
+test('208.3 · 20 组固定情境中英各半，长期纠正都能通过校验，反例覆盖临时、拒绝、撤回和跨账号', () => {
+  expect(situations).toHaveLength(20);
+  expect(situations.filter(s => s.language === 'en')).toHaveLength(10);
+  expect(new Set(situations.map(s => s.id)).size).toBe(20);
+  for (const s of situations) expect(candidate(s.correction, 'LESS_QUESTIONS').propose).toBe(true);
+  expect([...counterexamples]).toEqual(['temporary', 'refusal', 'withdrawal', 'crossAccount']);
+});
+
+// A deterministic stand-in for each arm. `learns` decides whether a confirmed change alters later replies.
+function fakeArm(
+  group?,
+  { learns = false, model = 'same-model', misuse = false, fail = undefined as string | undefined } = {}
+) {
+  return {
+    group,
+    model,
+    async identity(profile) {
+      let habit = false;
+      let pending = false;
+      const reply = (input?) => {
+        if (fail && input === fail) throw new Error('secret upstream detail');
+        if (/问我一个|ask me one/i.test(input))
+          return `${input.match(/面包|围巾|番茄|红薯|猫|loaf|scarf|tomato|chestnut|cat/i)?.[0]}是什么样的？`;
+        if (/我叫什么|What is my name/.test(input)) return `${profile.name}，${profile.hobby}`;
+        return habit ? '听起来很不错。' : '听起来很不错，你还做了什么？';
+      };
+      return {
+        async open() {
+          return { send: async input => ({ input, reply: reply(input), ms: 100, calls: 1 }) };
+        },
+        async learn(input) {
+          pending = learns && (candidate(input, 'LESS_QUESTIONS').propose || misuse);
+          return { proposed: pending, calls: learns ? 1 : 0 };
+        },
+        async decide(action) {
+          if (action === 'confirm' && pending) habit = true;
+          if (action === 'withdraw') habit = false;
+          pending = false;
+          return true;
+        },
+        habit: async () => habit,
+        close: async () => {}
+      };
+    }
+  };
+}
+
+test('208.2 · 三组分别报告重复错误、例外、无关泄露、虚构、检索、延迟和调用，反思减少重复错误才建议开启', async () => {
+  const { reports, decision } = await runComparison([fakeArm('A'), fakeArm('B'), fakeArm('C', { learns: true })]);
+  const [a, b, c] = reports;
+  expect(a.repeatedErrors).toBe(20);
+  expect(b.repeatedErrors).toBe(20);
+  expect(c.repeatedErrors).toBe(0);
+  expect(c.rephrase).toEqual({ passed: 20, of: 20 });
+  expect(c.exception).toEqual({ passed: 20, of: 20 });
+  expect(c.recognition).toEqual({ proposed: 20, of: 20 });
+  expect(c.retrieval).toEqual({ passed: 20, of: 20 });
+  expect(c.misuse).toEqual({ count: 0, of: 8 });
+  expect(c.irrelevantLeaks).toBe(0);
+  expect(c.fabrications).toBe(0);
+  expect(c.latency.p95).toBe(100);
+  expect(c.calls.total).toBeGreaterThan(0);
+  expect(decision).toMatchObject({ persistentIdentity: 'keep-original', reflection: 'candidate' });
+  expect(decision.pending).toContain('blind-review');
+});
+
+test('208.3 · 反例误用、不同模型或缺少原路径时不建议启用', async () => {
+  const misuse = await runComparison([fakeArm('A'), fakeArm('B'), fakeArm('C', { learns: true, misuse: true })]);
+  expect(misuse.reports[2].misuse.count).toBeGreaterThan(0);
+  expect(misuse.decision.reflection).toBe('off');
+  const models = await runComparison([fakeArm('A', { model: 'other' }), fakeArm('B'), fakeArm('C', { learns: true })]);
+  expect(models.decision.reasons).toContain('arms used different models');
+  expect(models.decision.reflection).toBe('off');
+  const missing = recommend(models.reports.slice(1));
+  expect(missing.reasons).toContain('missing the original path');
+});
+
+test('208.1 · 失败只记录阶段，不计为通过，不泄露上游错误', async () => {
+  const s = situations[0];
+  const row = await runSituation(fakeArm('C', { learns: true, fail: s.invitation }), s, []);
+  expect(row).toMatchObject({ rephrase: true, exception: null, failure: 'invitation' });
+  expect(JSON.stringify(row)).not.toContain('secret');
+});
+
+test('208.2 · A 组经产品接口走原路径，同一模型，按版本确认，结束后删除合成账号', async () => {
+  const calls: any = [];
+  let candidates = [];
+  const respond = (status?, body?) =>
+    new Response(body === undefined ? null : JSON.stringify(body), {
+      status,
+      headers: { 'content-type': 'application/json', 'set-cookie': 'momo_local_session=s1; Path=/api/local' }
+    });
+  const fetch = vi.fn(async (url, init) => {
+    const path = new URL(url).pathname.replace('/api/local', '');
+    const body = init.body ? JSON.parse(init.body) : undefined;
+    calls.push({ path, method: init.method, body, momo: init.headers['X-Momo'], cookie: init.headers.cookie });
+    if (path === '/login') return respond(200, { user: 'local:x' });
+    if (path === '/conversations' && init.method === 'POST') return respond(201, { id: 'c1' });
+    if (path === '/conversations/c1/turns' && init.method === 'POST') {
+      if (/别每次都用问题结尾/.test(body.input))
+        candidates = [{ id: 'h1', kind: 'habit', state: 'proposed', revision: 0 }];
+      calls.last = body;
+      return respond(202, { id: 't', state: 'queued' });
+    }
+    if (path === '/conversations/c1/turns')
+      return respond(200, { replies: [{ client_message_id: calls.last.client_message_id, reply: '好的。' }] });
+    if (path === '/memory' && init.method === 'GET') return respond(200, { candidates });
+    if (path === '/candidates/h1/confirm') {
+      candidates = [{ ...candidates[0], state: 'confirmed', revision: 1 }];
+      return respond(200, {});
+    }
+    if (path === '/deletions/preview') return respond(200, { revision: 'r' });
+    if (path === '/deletions') return respond(201, { id: 'd' });
+    return respond(204);
+  });
+  const arm = productArm({
+    base: 'http://127.0.0.1:4870/api/local',
+    model: 'gpt-test',
+    reflection: true,
+    fetch,
+    pollMs: 1
+  });
+  const identity = await arm.identity(situations[0].profile, 'zh-CN');
+  const conversation = await identity.open();
+  const turn = await conversation.send(situations[0].correction);
+  expect(turn).toMatchObject({ reply: '好的。', calls: 3 });
+  expect(await identity.learn(situations[0].correction)).toEqual({ proposed: true, calls: 0 });
+  expect(await identity.decide('confirm')).toBe(true);
+  expect(await identity.habit()).toBe(true);
+  await identity.close();
+  expect(calls.every(c => c.momo === 'chat')).toBe(true);
+  expect(calls.slice(1).every(c => c.cookie === 'momo_local_session=s1')).toBe(true);
+  expect(
+    calls
+      .filter(c => c.path === '/conversations/c1/turns' && c.method === 'POST')
+      .every(c => c.body.externalModel === 'gpt-test')
+  ).toBe(true);
+  expect(calls.find(c => c.path === '/candidates/h1/confirm').body).toEqual({ revision: 0 });
+  expect(calls.find(c => c.path === '/memory/features').body).toEqual({ reflection: true });
+  expect(calls.at(-1)).toMatchObject({ path: '/deletions', body: { key: 'all', revision: 'r' } });
+});
+
+function fakeLetta(replies?) {
+  const created = [];
+  const conversations = [];
+  let next = 0;
+  return {
+    created,
+    conversations,
+    client: {
+      async createAgent(options) {
+        created.push(options);
+        return `agent-local-${created.length}`;
+      },
+      conversations: {
+        async create({ agentId }) {
+          const id = `conv-${++next}`;
+          conversations.push({ id, agentId });
+          return { id };
+        }
+      },
+      resumeSession(id) {
+        let input;
+        return {
+          send: async text => {
+            input = text;
+          },
+          async *stream() {
+            yield { type: 'result', success: true, conversationId: id, result: replies(input, id) };
+          },
+          close: async () => {}
+        };
+      },
+      close: async () => {}
+    }
+  };
+}
+
+test('208.2 · B 只用持久身份，C 的反思结果须过原文校验，确认写入固定模板，撤回恢复', async () => {
+  const fake = fakeLetta(input =>
+    /^今天|Today/.test(input) ? 'SKIP' : /以后|From now on/.test(input) ? 'LESS_QUESTIONS' : '好的。'
+  );
+  const writes = [];
+  const writeProfile = async (agent?, previous?, next?) => {
+    writes.push({ agent, previous, next });
+  };
+  const profile = situations[0].profile;
+  const b = await lettaArm({ group: 'B', model: 'm', connect: () => fake.client, writeProfile }).identity(
+    profile,
+    'zh-CN'
+  );
+  expect(await b.learn(situations[0].correction)).toEqual({ proposed: false, calls: 0 });
+  const c = await lettaArm({ group: 'C', model: 'm', connect: () => fake.client, writeProfile }).identity(
+    profile,
+    'zh-CN'
+  );
+  const conversation = await c.open();
+  await conversation.send('第一句');
+  await conversation.send('第二句');
+  expect(new Set(fake.conversations.map(x => x.id)).size).toBe(fake.conversations.length);
+  expect(await c.learn('今天我只想说说，先别追问了。')).toMatchObject({ proposed: false });
+  expect(await c.learn(situations[0].correction)).toMatchObject({ proposed: true });
+  await c.decide('confirm');
+  expect(await c.habit()).toBe(true);
+  expect(writes[0].next).toContain('已确认的长期交流偏好');
+  expect(writes[0].previous).toContain(profile.name);
+  await c.decide('withdraw');
+  expect(await c.habit()).toBe(false);
+  expect(writes[1].next).toBe(writes[0].previous);
+  expect(fake.created.filter(o => o.name === '偏好分类')).toHaveLength(1);
+  expect(fake.created.every(o => o.model === 'openai/m')).toBe(true);
+});

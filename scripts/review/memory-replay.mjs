@@ -1,7 +1,7 @@
 // Only mounted inside the disposable synthetic lab. No conversations or user IDs leave the lab.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { fixture } from '../../apps/api/tests/fixture.mjs';
+import { fixture } from '../../apps/api/tests/fixture.ts';
 import { version } from '../../packages/core/dist/index.js';
 import { syntheticProvider } from '../../packages/llm/dist/index.js';
 import { connect, sql, processJob, takeJob } from '../../packages/database/dist/index.js';

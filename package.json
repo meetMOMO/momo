@@ -37,7 +37,7 @@
     "dev:up": "docker compose -f compose.yaml -f compose.local.yaml up -d --build --wait",
     "dev:down": "docker compose down",
     "dev:web": "nx run @meetmomo/momo-web:dev --output-style=stream",
-    "dev:check": "nx run @meetmomo/momo-eval:smoke && docker compose exec -T api node --test packages/database/tests/isolation.integration.mjs",
+    "dev:check": "nx run @meetmomo/momo-eval:smoke && docker compose exec -T api node --test packages/database/tests/isolation.integration.ts",
     "db:generate": "pnpm --dir packages/database exec drizzle-kit generate",
     "db:migrate": "docker compose run --build --rm migrate",
     "pages:build": "nx run @meetmomo/momo-web:build",

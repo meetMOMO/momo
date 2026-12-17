@@ -19,7 +19,7 @@ try {
     'node',
     '--test',
     '--test-timeout=30000',
-    'apps/api/tests/*.integration.mjs'
+    'apps/api/tests/*.integration.ts'
   );
   // Only the offline test process receives operator access. Runtime services never get this connection.
   compose(
@@ -35,7 +35,7 @@ try {
     'node',
     '--test',
     '--test-timeout=15000',
-    'apps/api/tests/operator.mjs'
+    'apps/api/tests/operator.ts'
   );
 } finally {
   compose('down', '-v');

@@ -26,7 +26,7 @@ const test = (phase, db = 'momo', input) =>
         : []),
       'api',
       'node',
-      'apps/api/tests/restore-drill.mjs',
+      'apps/api/tests/restore-drill.ts',
       phase
     ],
     { input, stdio: ['pipe', ['seed', 'change'].includes(phase) ? 'pipe' : 'inherit', 'inherit'] }
@@ -76,7 +76,7 @@ try {
     'node',
     '--test',
     '--test-timeout=30000',
-    ...['memory', 'conversation', 'routing', 'beta'].map(group => `apps/api/tests/${group}.integration.mjs`)
+    ...['memory', 'conversation', 'routing', 'beta'].map(group => `apps/api/tests/${group}.integration.ts`)
   ]);
   // Dispose of this project's only archive after the last verification. Other environments require their own evidence.
   const inventory = run(['exec', '-T', 'postgres', 'sha256sum', '/tmp/before.dump'], {
