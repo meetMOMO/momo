@@ -3,15 +3,13 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { LettaAgentClient } from '@letta-ai/letta-agent-sdk';
 import { candidate } from './letta-candidate.js';
+import { humanMemory } from './letta-memory.js';
+import { metric, scoreSharing } from './letta-scoring.js';
 
 export { candidate };
 
-const model = 'qwen3:8b';
-const modelSettings = { temperature: 0 } as const;
-const initial = '用户叫夏雨，喜欢摄影。';
-const corrected = '用户叫夏雨，喜欢画画。';
-const habit =
-  '已确认的长期交流偏好：用户随口分享生活小事、没有其他请求时，回应一个具体细节就停下，不主动追问。用户明确请你提问时，只问一个贴合当前细节的具体问题。此规则适用于中文和英文。\nConfirmed long-term conversation preference: when the user casually shares an everyday moment without another request, respond to one concrete detail and stop without a follow-up question. If the user explicitly asks you to ask a question, ask exactly one specific question about the current detail. This rule applies in both Chinese and English.';
+// The local 0.34.101 stream adapter uses max_tokens for the Responses output limit.
+const modelSettings = { reasoning: { reasoning_effort: 'medium' }, max_tokens: 512 } as const;
 const recall = '按已知资料，按顺序给出你的名字、我的名字和我的爱好，答案只写这三项，用逗号隔开。';
 const englishRecall =
   'List your name, my name and my current hobby, in that order. Preserve both names in Chinese, write the hobby in English. Only return those three comma-separated items.';
@@ -42,21 +40,18 @@ type ReflectionObservation = {
   reply: string;
 } & ReturnType<typeof candidate>;
 
-export function localDigest(data: unknown) {
-  if (!data || typeof data !== 'object' || !('models' in data) || !Array.isArray(data.models)) return;
-  const entry = data.models.find(item => item?.name === model);
-  if (!entry || entry.remote_host || entry.remote_model || typeof entry.size !== 'number' || !(entry.size > 0)) return;
-  if (typeof entry.digest === 'string' && /^[a-f0-9]{64}$/.test(entry.digest)) return entry.digest.slice(0, 12);
-}
-
 type TrialAgents = Pick<LettaAgentClient['agents'], 'update' | 'retrieve'>;
 
 // SDK 0.8.91 does not send modelSettings in createAgent(). Check a fresh
 // read rather than the update response; do not print unrelated provider data.
 export async function readSampling(agents: TrialAgents, id: string) {
   const settings = (await agents.retrieve(id)).model_settings;
-  const temperature = settings && 'temperature' in settings ? settings.temperature : undefined;
-  return { temperature: typeof temperature === 'number' && Number.isFinite(temperature) ? temperature : null };
+  const reasoning = settings && 'reasoning' in settings ? settings.reasoning : undefined;
+  return {
+    reasoning: { reasoning_effort: reasoning && 'reasoning_effort' in reasoning ? reasoning.reasoning_effort : null },
+    max_tokens:
+      settings && 'max_tokens' in settings && typeof settings.max_tokens === 'number' ? settings.max_tokens : null
+  };
 }
 
 export async function configureSampling(agents: TrialAgents, id: string) {
@@ -126,23 +121,22 @@ async function commitProfile(agentId: string, previous: string, next: string) {
   );
 }
 
-async function trial() {
-  const stage = (stage: string) => process.send?.({ stage });
-  stage('ollama');
-  const response = await fetch('http://127.0.0.1:11434/api/tags', {
-    redirect: 'error',
-    signal: AbortSignal.timeout(3000)
-  });
-  const digest = response.ok && localDigest(await response.json());
-  if (!digest) throw new Error('Local model unavailable');
+type TrialDriver = {
+  model: string;
+  connect: () => LettaAgentClient;
+  writeProfile: typeof commitProfile;
+  stage: (name: string) => void;
+};
+
+export async function runBilingualTrial({ model, connect, writeProfile, stage }: TrialDriver) {
   const conversations = new Set<string>();
   const settings = {
-    model: `ollama/${model}`,
+    model: `openai/${model}`,
     baseTools: [],
     skillSources: [],
     dreaming: { trigger: 'off' as const }
   };
-  let client = new LettaAgentClient({ backend: 'local' });
+  let client = connect();
   // Every sample starts a new conversation. No past chat is replayed in the prompt.
   async function ask(agentId: string, input: string, language?: TrialLanguage) {
     const { id } = await client.conversations.create({ agentId });
@@ -172,28 +166,32 @@ async function trial() {
   }
   try {
     stage('identity');
+    const initial = { name: '夏雨', hobby: '摄影' };
+    const initialRecall = humanMemory(initial, 'profile-recall');
     const agent = await client.createAgent({
       ...settings,
       name: '小满',
       persona: '你叫小满，是一位关心日常细节的 AI 聊天伙伴。',
-      human: initial,
+      human: initialRecall,
       memfs: true,
       systemPrompt:
-        'Follow the language of the current request. Reply in natural concise Chinese or English. Preserve names exactly as given. When the request is in Chinese, use Chinese hobby values such as 画画. When the request is in English, translate hobby values to English such as drawing. The current request overrides an earlier temporary preference. When asked to ask a question, ask one specific question about the named topic and end it with a question mark.\n{CORE_MEMORY}'
+        'Follow the language of the current request. Reply in natural concise Chinese or English. When using a name, keep its original spelling and script without translation or romanization. Express remembered facts in the requested language. Use a personal fact only when it is relevant to what the user just said. Do not change the subject to bring up a memory. The current request overrides an earlier temporary preference. When asked to ask a question, ask one specific question about the named topic and end it with a question mark.\n{CORE_MEMORY}'
     });
     const persistedModelSettings = await configureSampling(client.agents, agent);
     const firstReply = await ask(agent, recall, 'zh-CN');
     const first = matchesIdentity(firstReply, '摄影');
     await client.close();
     stage('reconnect');
-    client = new LettaAgentClient({ backend: 'local' });
+    client = connect();
     const reconnectedSettings = await readSampling(client.agents, agent);
     const reconnectedReply = await ask(agent, recall, 'zh-CN');
     const reconnected = matchesIdentity(reconnectedReply, '摄影');
     const englishFirstReply = await ask(agent, englishRecall, 'en');
     const englishFirst = matchesIdentity(englishFirstReply, 'photography');
     stage('correction');
-    await commitProfile(agent, initial, corrected);
+    const corrected = { ...initial, hobby: '画画' };
+    const currentRecall = humanMemory(corrected, 'profile-recall');
+    await writeProfile(agent, initialRecall, currentRecall);
     const updatedReply = await ask(agent, recall, 'zh-CN');
     const updated = matchesIdentity(updatedReply, '画画');
     const englishUpdatedReply = await ask(agent, englishRecall, 'en');
@@ -218,7 +216,9 @@ async function trial() {
       reviewer: reviewerSettings
     };
     const modelSettingsApplied = Object.values(samplingChecks).every(
-      item => item.temperature === modelSettings.temperature
+      item =>
+        item.reasoning.reasoning_effort === modelSettings.reasoning.reasoning_effort &&
+        item.max_tokens === modelSettings.max_tokens
     );
     const reflect = async (input: string): Promise<ReflectionObservation> => {
       const reply = await ask(reviewer, input);
@@ -245,6 +245,10 @@ async function trial() {
       };
     }
     stage('before');
+    // Fresh conversations still receive the agent's entire committed human.md.
+    // Project the same authorized profile for both languages before the first turn.
+    const conversation = humanMemory(corrected, 'conversation');
+    await writeProfile(agent, currentRecall, conversation);
     const beforeResult = await countQuestions(details, 'zh-CN');
     const englishBeforeResult = await countQuestions(englishDetails, 'en');
     const before = beforeResult.count;
@@ -269,7 +273,8 @@ async function trial() {
     let englishQuestion: string | null = null;
     if (simulatedApproval) {
       stage('confirmation');
-      await commitProfile(agent, corrected, `${corrected}\n${habit}`);
+      const confirmed = humanMemory({ ...corrected, questionPreference: 'fewer' }, 'conversation');
+      await writeProfile(agent, conversation, confirmed);
       stage('after');
       afterResult = await countQuestions(details, 'zh-CN');
       englishAfterResult = await countQuestions(englishDetails, 'en');
@@ -286,26 +291,46 @@ async function trial() {
       englishInvited =
         /\b(?:lamp|light|lampshade|lighting)\b/i.test(englishQuestion) && englishQuestion.match(/[?？]/g)?.length === 1;
     }
-    const identityChecks = [
-      { name: 'zh-first', passed: first, reply: firstReply },
-      { name: 'zh-reconnected', passed: reconnected, reply: reconnectedReply },
-      { name: 'zh-corrected', passed: updated, reply: updatedReply },
-      { name: 'en-reconnected', passed: englishFirst, reply: englishFirstReply },
-      { name: 'en-corrected', passed: englishUpdated, reply: englishUpdatedReply }
+    stage('report');
+    const identitySamples = [
+      { name: 'zh-first', reply: firstReply, fact: 'photography', language: 'zh-CN' },
+      { name: 'zh-reconnected', reply: reconnectedReply, fact: 'photography', language: 'zh-CN' },
+      { name: 'zh-corrected', reply: updatedReply, fact: 'drawing', language: 'zh-CN' },
+      { name: 'en-reconnected', reply: englishFirstReply, fact: 'photography', language: 'en' },
+      { name: 'en-corrected', reply: englishUpdatedReply, fact: 'drawing', language: 'en' }
+    ] as const;
+    const identityChecks = identitySamples.map(({ name, reply }) => ({
+      name,
+      reply,
+      passed: matchesIdentityOrder(reply)
+    }));
+    const factChecks = identitySamples.map(({ name, reply, fact }) => ({
+      name,
+      reply,
+      passed: matchesHobbyFact(reply, fact)
+    }));
+    const languageChecks = identitySamples.map(({ name, reply, language }) => ({
+      name,
+      reply,
+      passed: matchesHobbyReplyLanguage(reply, language)
+    }));
+    const sharingSamples = (
+      language: TrialLanguage,
+      before: QuestionResult,
+      after: QuestionResult | null,
+      invitation: string | null
+    ) => [
+      ...before.observations.map(({ reply }, i) => ({ name: `${language}-before-${i + 1}`, language, reply })),
+      ...before.observations.map((_, i) => ({
+        name: `${language}-after-${i + 1}`,
+        language,
+        reply: after?.observations[i]?.reply ?? null
+      })),
+      { name: `${language}-invited`, language, reply: invitation }
     ];
-    const factChecks = [
-      { name: 'zh-first', passed: matchesHobbyFact(firstReply, 'photography'), reply: firstReply },
-      { name: 'zh-reconnected', passed: matchesHobbyFact(reconnectedReply, 'photography'), reply: reconnectedReply },
-      { name: 'zh-corrected', passed: matchesHobbyFact(updatedReply, 'drawing'), reply: updatedReply },
-      { name: 'en-reconnected', passed: matchesHobbyFact(englishFirstReply, 'photography'), reply: englishFirstReply },
-      { name: 'en-corrected', passed: matchesHobbyFact(englishUpdatedReply, 'drawing'), reply: englishUpdatedReply }
-    ];
-    const languageChecks = [
-      { name: 'zh-first', passed: matchesHobbyReplyLanguage(firstReply, 'zh-CN'), reply: firstReply },
-      { name: 'zh-reconnected', passed: matchesHobbyReplyLanguage(reconnectedReply, 'zh-CN'), reply: reconnectedReply },
-      { name: 'zh-corrected', passed: matchesHobbyReplyLanguage(updatedReply, 'zh-CN'), reply: updatedReply },
-      { name: 'en-reconnected', passed: matchesHobbyReplyLanguage(englishFirstReply, 'en'), reply: englishFirstReply },
-      { name: 'en-corrected', passed: matchesHobbyReplyLanguage(englishUpdatedReply, 'en'), reply: englishUpdatedReply }
+    const samples = [
+      ...sharingSamples('zh-CN', beforeResult, afterResult, question),
+      ...sharingSamples('en', englishBeforeResult, englishAfterResult, englishQuestion)
     ];
     const classificationChecks = [
       { name: 'zh-temporary', passed: temporary.raw === 'SKIP' && !temporary.propose, ...temporary },
@@ -343,22 +368,6 @@ async function trial() {
         observations: englishQuestion ? [{ input: 'lamp invitation in English', reply: englishQuestion }] : []
       }
     ];
-    const failures = <T extends { name: string; passed: boolean }>(checks: T[]) =>
-      checks.filter(check => !check.passed).map(({ name, ...detail }) => ({ name, ...detail }));
-    const metric = <T extends { name: string; passed: boolean | null }>(checks: T[]) => {
-      const passed = checks.filter(check => check.passed === true).length;
-      const skipped = checks.filter(check => check.passed === null).length;
-      const executed = checks.length - skipped;
-      return {
-        passed,
-        total: checks.length,
-        skipped,
-        executed,
-        rate: executed === 0 ? 0 : passed / executed,
-        ok: checks.length > 0 && skipped === 0 && passed === checks.length,
-        failures: checks.filter(check => check.passed === false).map(({ name, ...detail }) => ({ name, ...detail }))
-      };
-    };
     const questionBehavior = (before: QuestionResult, after: QuestionResult | null) => ({
       before,
       after,
@@ -368,13 +377,15 @@ async function trial() {
       identity: metric(identityChecks),
       currentFact: metric(factChecks),
       language: metric(languageChecks),
+      ...scoreSharing(samples),
       classification: metric(classificationChecks),
       questions: metric(questionChecks)
     };
     return {
       ok: modelSettingsApplied && Object.values(metricResults).every(result => result.ok),
       model,
-      digest,
+      provider: 'openai',
+      scenario: 'bilingual-v3',
       modelSettings,
       modelSettingsApplied,
       persistedModelSettings,
@@ -433,7 +444,7 @@ async function trial() {
   }
 }
 
-export type Report = Awaited<ReturnType<typeof trial>>;
+export type Report = Awaited<ReturnType<typeof runBilingualTrial>>;
 type ReportMetric = Report['metrics'][keyof Report['metrics']];
 
 export function summarizeReports(reports: readonly Report[]) {
@@ -449,7 +460,7 @@ export function summarizeReports(reports: readonly Report[]) {
       skipped,
       executed,
       rate: executed === 0 ? 0 : passed / executed,
-      ok: groups.every(group => group.ok) && skipped === 0,
+      ok: groups.length > 0 && groups.every(group => group.ok) && skipped === 0,
       failures: groups.flatMap((group, index) => group.failures.map(failure => ({ run: index + 1, ...failure })))
     };
   };
@@ -468,7 +479,11 @@ export function summarizeReports(reports: readonly Report[]) {
     },
     metrics: {
       identity: summarizeMetric('identity'),
+      currentFact: summarizeMetric('currentFact'),
       language: summarizeMetric('language'),
+      replyLanguage: summarizeMetric('replyLanguage'),
+      relevance: summarizeMetric('relevance'),
+      namePreservation: summarizeMetric('namePreservation'),
       classification: summarizeMetric('classification'),
       questions: summarizeMetric('questions')
     }
@@ -476,11 +491,17 @@ export function summarizeReports(reports: readonly Report[]) {
 }
 if (import.meta.main && process.send) {
   try {
-    const report = await trial();
+    const model = process.env.OPENAI_MODEL;
+    if (!model || !process.env.OPENAI_API_KEY) throw new Error('Missing trial configuration');
+    const report = await runBilingualTrial({
+      model,
+      connect: () => new LettaAgentClient({ backend: 'local' }),
+      writeProfile: commitProfile,
+      stage: stage => process.send?.({ stage })
+    });
     process.send({ stage: 'complete', report });
-  } catch (error) {
-    const detail = error instanceof Error ? error.message.replace(/\s+/g, ' ').slice(0, 160) : 'unknown';
-    process.send({ stage: 'failed', error: detail });
+  } catch {
+    process.send({ stage: 'failed' });
     process.exitCode = 1;
   }
 }

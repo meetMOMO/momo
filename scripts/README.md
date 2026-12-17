@@ -49,11 +49,24 @@ pnpm dev              # 同一目标，持续输出日志
 
 ### Letta 本机合成试验
 
-执行 `pnpm eval:letta`。需要本机 Git、Ollama 和已下载的 `qwen3:8b`。推荐使用 Node 26.12.1 或兼容的更新版 26。评估应用锁定 Letta Code `0.34.101` 和 Agent SDK `0.8.91`。依赖仅用于评估，`pnpm test-all` 不启动模型。无需登录 Letta 或启动业务数据库。
+在仓库根目录按 [`.env.example`](../.env.example) 配置本机 `.env`，已有文件不要覆盖。设置 `OPENAI_API_KEY`、`OPENAI_BASE_URL`（含 API 版本前缀，不含 `/responses`）及服务实际支持的 `OPENAI_MODEL`（不加 `openai/`）。未指定地址和模型时使用示例默认值。进程环境同名变量优先。地址须为 HTTPS，只有本机回环地址允许 HTTP；请确认密钥与服务相匹配，不要提交 `.env`。
 
-[独立进程](../apps/eval/src/letta.ts)只使用虚构资料，另建 HOME、工作目录、设置和存储。每次重建实验身份。单次运行内重连并更正爱好，再由单独的反思智能体区分临时与长期请求。仅接受预设类别，模拟确认后写入固定表达规则。每条样本都另开会话。实验结束移除本次临时目录，包含 MemFS 与 Git 历史。
+```bash
+pnpm eval:letta
+```
 
-查看 [试验输出](../requirements/plans/2026-12-17-letta-continuity.md#仓库命令复验)。`raw` 是模型的分类标签，`propose` 是范围校验后的决定。`questions` 只统计含问号的回复。`ok` 表示身份、更正、受控确认和例外检查都通过，不代表自然度评分。判定失败返回非零退出码。运行中断时检查报错阶段和本地模型可用性。总超时为 10 分钟。聊天页继续使用原生成与审核路径。
+**此命令会调用配置的模型服务，可能产生费用。** `LETTA_EVAL_RUNS` 默认 1，可填 1–5。每轮串行执行最多 23 个合成会话，单轮限时 10 分钟。中断会保留已完成的报告，列出失败轮次、阶段和未执行轮数。`pnpm test-all` 不调用真实模型。需要本机 Git 和 Node 26，不需要 Ollama、Letta 账号或业务数据库。
+
+[评估启动器](../apps/eval/src/letta.ts)为每轮创建独立的 HOME、设置和 Letta 本地存储。评估使用 Agent SDK `0.8.91`、Letta Code `0.34.101`，通过临时 provider 配置应用自定义地址，密钥只经环境变量传入。模型接收内置合成资料及提示，不导入真实聊天。每轮结束清理临时目录、MemFS 和 Git 历史。常规 `/local` 聊天不切换模型。
+
+[双语报告](../requirements/plans/2026-12-17-multilingual.md#当前候选方案)分别核对身份、更正后的事实、兴趣用词与整句语言、分类、问句及无关兴趣引用。反思标签 `raw` 经校验后决定是否提出候选 `propose`，仅在通过分类检查后模拟确认。`evaluation.ok=false` 表示未全部通过，退出码非零；`failedStage` 表示流程未完成。问号、文字和关键词检测不能替代自然度盲评。
+
+只验证自定义地址和失败清理时，使用本机假服务，无需真实密钥：
+
+```bash
+pnpm nx run @aiao/ember-eval:build
+node --test apps/eval/tests/letta-provider.integration.mjs
+```
 
 ### 数据库迁移
 

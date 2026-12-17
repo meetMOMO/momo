@@ -34,7 +34,7 @@
     "checks": "nx run-many -t check-workspace audit-action-pins test-scripts audit-requirements check-format",
     "test-all": "nx run-many -t check-workspace audit-action-pins test-scripts audit-requirements check-format lint typecheck test build --output-style=static",
     "dev": "nx dev @aiao/ember --output-style=stream",
-    "dev:up": "docker compose up -d --build --wait",
+    "dev:up": "docker compose -f compose.yaml -f compose.local.yaml up -d --build --wait",
     "dev:down": "docker compose down",
     "dev:web": "nx run @aiao/ember-web:dev --output-style=stream",
     "dev:check": "nx run @aiao/ember-eval:smoke && docker compose exec -T api node --test packages/database/tests/isolation.integration.mjs",

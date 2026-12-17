@@ -102,6 +102,7 @@ export const turns = pgTable(
     userId: owned(),
     conversationId: uuid('conversation_id').notNull(),
     clientId: uuid('client_message_id').notNull(),
+    externalTarget: text('external_target'),
     sourceNo: integer('source_no').notNull(),
     input: text(),
     receivedAt: instant('received_at').notNull().defaultNow(),

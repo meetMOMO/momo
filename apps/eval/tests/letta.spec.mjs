@@ -5,7 +5,6 @@ import { expect, test } from 'vitest';
 import { isolatedTrial, parseRunCount } from '../dist/letta.js';
 import {
   candidate,
-  localDigest,
   matchesHobbyFact,
   matchesHobbyLanguage,
   matchesHobbyReplyLanguage,
@@ -22,8 +21,17 @@ test.each([false, true])('208 · 临时目录不继承用户配置，结束时�
     expect(env.HOME).not.toBe(process.env.HOME);
     expect(env.LETTA_CONFIG_DIR).toBe(join(root, 'settings'));
     expect(env.LETTA_LOCAL_BACKEND_DIR).toBe(join(root, 'store'));
-    expect(env.OLLAMA_BASE_URL).toBe('http://127.0.0.1:11434/v1');
-    for (const key of ['LETTA_API_KEY', 'LETTA_CLI_PATH', 'DATABASE_URL', 'NODE_OPTIONS', 'HTTPS_PROXY'])
+    for (const key of [
+      'OLLAMA_BASE_URL',
+      'OPENAI_API_KEY',
+      'OPENAI_BASE_URL',
+      'OPENAI_MODEL',
+      'LETTA_API_KEY',
+      'LETTA_CLI_PATH',
+      'DATABASE_URL',
+      'NODE_OPTIONS',
+      'HTTPS_PROXY'
+    ])
       expect(env).not.toHaveProperty(key);
     const git = join(env.LETTA_LOCAL_BACKEND_DIR, 'memfs', 'synthetic', '.git');
     await mkdir(git, { recursive: true });
@@ -34,20 +42,6 @@ test.each([false, true])('208 · 临时目录不继承用户配置，结束时�
   if (fail) await expect(run).rejects.toThrow('synthetic failure');
   else await expect(run).resolves.toBe(true);
   expect(existsSync(root)).toBe(false);
-});
-
-test('208 · 只允许固定本机模型，不接受云端别名、缺失或无效的模型', () => {
-  const entry = { name: 'qwen3:8b', size: 42, digest: 'a'.repeat(64) };
-  expect(localDigest({ models: [entry] })).toBe('a'.repeat(12));
-  for (const fields of [
-    { size: 0 },
-    { digest: 'raw' },
-    { name: 'another' },
-    { remote_host: 'cloud' },
-    { remote_model: 'cloud' }
-  ])
-    expect(localDigest({ models: [{ ...entry, ...fields }] })).toBeUndefined();
-  expect(localDigest(null)).toBeUndefined();
 });
 
 test('006 · 区分双方称呼和当前爱好，拒绝挪用旧值或颠倒身份', () => {
@@ -75,6 +69,7 @@ test('208.5 · 跨语言核对姓名原文和新兴趣，不接受旧兴趣或�
   expect(matchesIdentity('小满, 夏雨, Drawing.', 'drawing')).toBe(true);
   expect(matchesIdentity('小满, 夏雨, Painting.', 'drawing')).toBe(true);
   for (const answer of [
+    '小满, Xia Yu, drawing',
     '夏雨, 小满, drawing',
     '小满, 夏雨, photography',
     '小满, 夏雨, 画画',
@@ -98,7 +93,7 @@ test('107/208 · 英文长期要求也需独立校验意图、时限和输出', 
     expect(candidate(input, 'LESS_QUESTIONS').propose).toBe(false);
 });
 
-test('208 · 重复运行参数有界，四类指标保留分母和失败原文', () => {
+test('208 · 重复运行参数有界，各项指标保留分母和失败原文', () => {
   expect(parseRunCount()).toBe(1);
   expect(parseRunCount('3')).toBe(3);
   for (const value of ['0', '6', '1.5', 'many']) expect(() => parseRunCount(value)).toThrow();
@@ -126,17 +121,26 @@ test('208 · 重复运行参数有界，四类指标保留分母和失败原文'
         5,
         languagePassed === 5 ? [] : [{ name: 'en-corrected', reply: '小满, 夏雨, 画画' }]
       ),
+      replyLanguage: metric(14, 14),
+      relevance: metric(14, 14),
+      namePreservation: metric(7, 7),
       classification: metric(4, 4),
-      questions: metric(5, 6, [{ name: 'en-invited-one-question', observations: [{ reply: 'two? questions?' }] }], 0)
+      questions: ok
+        ? metric(4, 4)
+        : metric(3, 4, [{ name: 'en-invited-one-question', observations: [{ reply: 'two? questions?' }] }], 0)
     }
   });
   const summary = summarizeReports([report(true, true, 5, 5), report(false, false, 4, 4)]);
   expect(summary).toMatchObject({ runs: 2, passedRuns: 1, ok: false });
-  expect(summary.modelSettings).toMatchObject({ requested: { temperature: 0 }, verifiedRuns: 1, totalRuns: 2 });
+  expect(summary.modelSettings).toMatchObject({
+    requested: { reasoning: { reasoning_effort: 'medium' }, max_tokens: 512 },
+    verifiedRuns: 1,
+    totalRuns: 2
+  });
   expect(summary.metrics.identity).toMatchObject({ passed: 9, total: 10, rate: 0.9 });
   expect(summary.metrics.currentFact).toMatchObject({ passed: 9, total: 10, rate: 0.9 });
   expect(summary.metrics.identity.failures).toEqual([{ run: 2, name: 'en-corrected', reply: 'bad' }]);
-  expect(summary.metrics.questions.failures[0]).toMatchObject({ run: 1, name: 'en-invited-one-question' });
+  expect(summary.metrics.questions.failures[0]).toMatchObject({ run: 2, name: 'en-invited-one-question' });
 });
 
 test('208 · 身份顺序与回复语言分开判定', () => {

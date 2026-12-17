@@ -219,6 +219,7 @@ section {
   display: flex;
   margin-top: 6px;
   font-size: 12px;
+  overflow-wrap: anywhere;
 }
 .sites code {
   display: block;

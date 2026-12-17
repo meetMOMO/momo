@@ -16,7 +16,7 @@
 | [EMBER-US-004 新会话中能认出同一个角色](stories/conversation/EMBER-US-004-persona.md) | Critical | In Progress | 0/4 | EMBER-US-001、EMBER-US-002 | 2026-12-17 |
 | [EMBER-US-005 跟上情绪转折，尊重倾听和建议的选择](stories/conversation/EMBER-US-005-attunement.md) | Critical | In Progress | 2/7 | EMBER-US-003 | 2026-12-17 |
 | [EMBER-US-006 换会话仍认得彼此，临时要求留在原话题](stories/conversation/EMBER-US-006-continuity.md) | High | In Progress | 1/4 | EMBER-US-002、EMBER-US-004、EMBER-US-108 | 2026-12-17 |
-| [EMBER-US-007 换语言仍能接着聊，同一个伙伴继续听](stories/conversation/EMBER-US-007-language.md) | High | In Progress | 4/5 | EMBER-US-002、EMBER-US-005 | 2026-12-17 |
+| [EMBER-US-007 换语言仍能接着聊，同一个伙伴继续听](stories/conversation/EMBER-US-007-language.md) | High | In Progress | 3/5 | EMBER-US-002、EMBER-US-005 | 2026-12-17 |
 
 ## EMBER-EPIC-002
 

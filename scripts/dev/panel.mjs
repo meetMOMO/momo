@@ -21,6 +21,23 @@ for (const { id, name, port, path } of services) {
   row.insertCell().innerHTML = '<span class="state">检测中</span>';
 }
 
+function renderModel(status) {
+  const { provider = 'ollama', model, state } = status ?? {};
+  const title = byId('chat-title');
+  const indicator = byId('model');
+  indicator.dataset.ok = String(state === 'ready');
+  if (!model) {
+    title.textContent = 'AI 聊天';
+    indicator.textContent = '无法连接模型接口';
+    return;
+  }
+  const openai = provider === 'openai';
+  title.textContent = openai ? 'OpenAI 聊天' : 'Ollama 聊天';
+  if (state === 'ready') indicator.textContent = `${model} · 已就绪`;
+  else if (state === 'missing') indicator.textContent = openai ? `${model} · 未找到模型` : `请安装 ${model}`;
+  else indicator.textContent = `${model} · 离线`;
+}
+
 const refreshButton = byId('refresh-now');
 async function refresh() {
   if (refreshButton.disabled) return;
@@ -32,17 +49,7 @@ async function refresh() {
   } catch {
     /* An unreachable panel must not continue to show old green checks. */
   }
-  const model = snapshot?.model;
-  const indicator = byId('model');
-  indicator.dataset.ok = String(model?.state === 'ready');
-  indicator.textContent =
-    model?.state === 'ready'
-      ? `${model.model} · 已就绪`
-      : model?.state === 'missing'
-        ? `请安装 ${model.model}`
-        : model?.state === 'offline'
-          ? 'Ollama 离线'
-          : '无法连接模型接口';
+  renderModel(snapshot?.model);
   const checks = snapshot?.checks ?? [];
   const ready = checks.filter(check => check.ready).length;
   for (const { id } of services) {

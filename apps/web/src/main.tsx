@@ -21,6 +21,7 @@ import {
   Sun
 } from 'lucide-react';
 import { checks, measure } from './checks';
+import { uiText, useUiLanguage } from './i18n';
 import './style.css';
 
 const Chat = import.meta.env.DEV ? lazy(() => import('./chat')) : null;
@@ -28,6 +29,7 @@ const icons = { site: Globe, asset: FileJson, route: RouteIcon, headers: ShieldC
 const client = new QueryClient();
 
 function Header() {
+  const language = useUiLanguage();
   const [dark, setDark] = useState(false);
   return (
     <header>
@@ -36,10 +38,10 @@ function Header() {
           <img src="/ember.svg" alt="" width="30" height="34" />
           Ember
         </a>
-        <span className="environment">开发环境</span>
+        <span className="environment">{uiText(language, 'development')}</span>
         {Chat && (
           <a href="/local" className="ml-4 text-sm font-medium text-blue-600">
-            本机聊天
+            {uiText(language, 'chat')}
           </a>
         )}
         <a
@@ -59,7 +61,7 @@ function Header() {
         </a>
         <button
           className="theme btn btn-ghost btn-circle"
-          aria-label={dark ? '切换浅色模式' : '切换深色模式'}
+          aria-label={uiText(language, dark ? 'lightMode' : 'darkMode')}
           onClick={() => {
             document.documentElement.classList.toggle('dark', !dark);
             setDark(!dark);
@@ -70,6 +72,11 @@ function Header() {
       </div>
     </header>
   );
+}
+
+function ChatLoading() {
+  const language = useUiLanguage();
+  return <main className="shell">{uiText(language, 'connecting')}</main>;
 }
 
 function Dashboard() {
@@ -185,7 +192,7 @@ createRoot(document.getElementById('root')!).render(
               key={path}
               path={path}
               element={
-                <Suspense fallback={<main className="shell">正在连接…</main>}>
+                <Suspense fallback={<ChatLoading />}>
                   <Chat />
                 </Suspense>
               }

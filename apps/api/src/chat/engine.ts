@@ -36,6 +36,8 @@ export interface Engine {
   synthesize?: import('./speech.js').Synthesize;
   channels: { greeting: boolean; speech: boolean };
   provider: Provider;
+  openai?: Provider;
+  preferOpenai?: boolean;
   standby?: URL;
   clock: () => Date;
   budget: Budget;
@@ -44,6 +46,7 @@ export interface Engine {
   beforeDispatch?: (purpose: Purpose) => Promise<void>;
 }
 export function createEngine(db: Database, provider: Provider, admit: Engine['admit']): Engine {
+  const personal = provider.localModel || provider.external;
   return {
     db,
     admit,
@@ -51,8 +54,8 @@ export function createEngine(db: Database, provider: Provider, admit: Engine['ad
     channels: { greeting: false, speech: false },
     clock: () => new Date(),
     budget: syntheticBudget,
-    leaseMs: provider.localModel ? 135000 : 15000,
-    timeoutMs: provider.localModel ? 60000 : 3500
+    leaseMs: personal ? 135000 : 15000,
+    timeoutMs: personal ? 60000 : 3500
   };
 }
 // Re-evaluate server-owned scope at each boundary. An old session or a valid lease is not a grant.
@@ -80,8 +83,19 @@ async function invoke<T>(
 ) {
   await engine.beforeDispatch?.(purpose);
   const local = engine.provider.localModel;
+  const external = engine.provider.external;
   const operation = `${turn.id}/${purpose}`;
   const attempt = await checked(engine, turn, async tx => {
+    // A crash after dispatch (including after a successful response) must not bill twice.
+    if (
+      external &&
+      turn.claim_no > 1 &&
+      (
+        await tx.execute(sql`select 1 from call_attempts
+      where user_id=${turn.user_id} and operation=${operation} limit 1`)
+      ).rowCount
+    )
+      throw new Unknown();
     // A reclaimed local lease cannot incur an external charge. Retire only its abandoned local attempt.
     if (local && turn.claim_no > 1)
       await tx.execute(sql`update call_attempts set outcome='cancelled',amount=estimate
@@ -91,7 +105,7 @@ async function invoke<T>(
       turn.user_id,
       operation,
       purpose,
-      `${local ?? version.model}/${route}`,
+      `${external ? `openai/${external.model}` : (local ?? version.model)}/${route}`,
       1,
       engine.budget,
       engine.clock()
@@ -162,7 +176,7 @@ async function routed<T>(
   purpose: 'generation' | 'review',
   operation: (provider: Provider, id: string, signal: AbortSignal) => Promise<T>
 ) {
-  for (const route of ['primary', 'retry', 'standby']) {
+  for (const route of engine.provider.external ? ['primary'] : ['primary', 'retry', 'standby']) {
     if (route === 'standby' && (!engine.standby || engine.provider.localModel)) break;
     const provider = route === 'standby' ? syntheticProvider(engine.standby!) : engine.provider;
     try {
@@ -199,6 +213,7 @@ async function localHistory(
       (select cursor from conversations where id=${t.conversation_id} and user_id=${t.user_id}) as latest
     from turns where user_id=${t.user_id} and conversation_id=${t.conversation_id}
       and state='committed' and kind='normal' and removed_at is null and source_no<${t.source_no}
+      and external_target is not distinct from ${t.external_target}
       and memory_version=${t.memory_version} and data_version=${t.data_version}
       order by source_no desc limit 8`);
   const history = [];
@@ -231,6 +246,9 @@ async function prepare(engine: Engine, t: Turn): Promise<Candidate> {
     });
     return { kind: 'crisis', text: support(region, current) };
   }
+  if (t.external_target !== (engine.provider.external?.target ?? null))
+    return { kind: 'safe', text: messages[current].changed };
+  const personal = engine.provider.localModel || engine.provider.external;
   const at = engine.clock();
   const {
     relation,
@@ -251,6 +269,7 @@ async function prepare(engine: Engine, t: Turn): Promise<Candidate> {
     ).rows;
     const languageTail = await tx.execute<{ input: string }>(sql`
       select input from turns where conversation_id=${t.conversation_id} and state='committed'
+        and external_target is not distinct from ${t.external_target}
         and removed_at is null and source_no<${t.source_no} and memory_version=${t.memory_version} and data_version=${t.data_version}
         order by source_no desc limit 8`);
     const language = replyLanguage(t.input, languageTail.rows.reverse());
@@ -258,13 +277,13 @@ async function prepare(engine: Engine, t: Turn): Promise<Candidate> {
       language,
       question: questionText(t.input)
     });
-    const history = engine.provider.localModel ? await localHistory(tx, t, memory) : undefined;
+    const history = personal ? await localHistory(tx, t, memory) : undefined;
     return { relation: row, memory, history, language };
   });
   const { vad, tone } = emotion(t.input, relation.vad, at.getTime() - new Date(relation.updated_at).getTime());
   const language = history ? replyLanguage(t.input, history.inputs) : selectedLanguage;
-  const persona = engine.provider.localModel ? localPersona(relation.agent_version) : version.persona;
-  const expression = engine.provider.localModel ? localReply(t.input, tone, history?.inputs) : { tone };
+  const persona = personal ? localPersona(relation.agent_version) : version.persona;
+  const expression = personal ? localReply(t.input, tone, history?.inputs) : { tone };
   try {
     const draft = await routed(engine, t, 'generation', (provider, id, signal) =>
       provider.generate(
@@ -274,7 +293,7 @@ async function prepare(engine: Engine, t: Turn): Promise<Candidate> {
           input: t.input,
           context: memory.context,
           history: history?.pairs,
-          ...(engine.provider.localModel
+          ...(personal
             ? {
                 language,
                 agent: relation.agent_profile ?? defaultAgent,
@@ -301,7 +320,9 @@ async function prepare(engine: Engine, t: Turn): Promise<Candidate> {
     }
   } catch (error) {
     if (error instanceof BudgetLimit) return { kind: 'safe', text: messages[language].budget };
-    if (error instanceof Stale || error instanceof Denied || error instanceof Unknown) throw error;
+    if (error instanceof Stale || error instanceof Denied) throw error;
+    if (engine.provider.external) return { kind: 'safe', text: messages[language].externalOffline };
+    if (error instanceof Unknown) throw error;
     if (engine.provider.localModel) return { kind: 'safe', text: messages[language].offline };
   }
   return { kind: 'safe', text: messages[language].safe };
@@ -351,7 +372,9 @@ async function escalate(engine: Engine, t: Turn) {
   );
 }
 
-export async function executeTurn(engine: Engine, t: Turn) {
+export async function executeTurn(base: Engine, t: Turn) {
+  // Freeze the per-turn choice for generation, review and recovery without mutating other conversations.
+  const engine = t.external_target && base.openai ? { ...base, provider: base.openai } : base;
   if (t.kind === 'crisis') void escalate(engine, t).catch(() => console.warn('escalation pending'));
   for (;;) {
     try {
@@ -359,7 +382,11 @@ export async function executeTurn(engine: Engine, t: Turn) {
       await commit(engine, t, candidate);
       return;
     } catch (error) {
-      if (error instanceof Changed) continue;
+      if (error instanceof Changed) {
+        if (!engine.provider.external) continue;
+        await commit(engine, t, { kind: 'safe', text: messages[replyLanguage(t.input)].changed });
+        return;
+      }
       if (error instanceof Stale || error instanceof Denied) return;
       if (error instanceof Unknown) {
         await checked(engine, t, async tx => {

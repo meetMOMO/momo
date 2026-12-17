@@ -2,7 +2,8 @@ import { ChannelsPanel, announceChange, useSpeech, tabId } from './channels';
 import { api, RequestError, localChat, chatApi, chatPath, accountChannel } from './chat-api';
 import { MemoryPanel, Progress, type Receipt } from './memory-panel';
 import { AgentPanel, type Agent } from './agent-panel';
-import { LanguagePicker, uiText, useUiLanguage, type UiLanguage } from './i18n';
+import { ModelPicker, useLocalModel, type ModelSelection } from './model-picker';
+import { LanguagePicker, uiText, useUiLanguage, type UiKey, type UiLanguage } from './i18n';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { ArrowUp, Brain, CircleStop, LogOut, MessageCircle, Pencil, Plus, Settings2, Trash2 } from 'lucide-react';
@@ -33,52 +34,15 @@ interface Account {
   agent?: Agent;
   conversations: { id: string; created_at: string }[];
 }
-type Model = { model: string; state: 'ready' | 'missing' | 'offline' };
-function useLocalModel() {
-  const [model, setModel] = useState<Model>();
-  useEffect(() => {
-    if (!localChat) return;
-    const controller = new AbortController();
-    async function check() {
-      const status = await api<Model>(
-        '/model',
-        'GET',
-        undefined,
-        AbortSignal.any([controller.signal, AbortSignal.timeout(4000)])
-      ).catch(() => ({ model: 'Ollama', state: 'offline' as const }));
-      if (!controller.signal.aborted) setModel(status);
-    }
-    void check();
-    const timer = setInterval(check, 5000);
-    return () => {
-      controller.abort();
-      clearInterval(timer);
-    };
-  }, []);
-  return model;
-}
-function ModelStatus({ model, language }: { model?: Model; language: UiLanguage }) {
-  return (
-    <span className="model-status" data-state={model?.state} role="status">
-      {!model
-        ? uiText(language, 'localModelConnecting')
-        : model.state === 'ready'
-          ? uiText(language, 'localModelRunning', { model: model.model })
-          : model.state === 'missing'
-            ? uiText(language, 'modelMissing', { model: model.model })
-            : uiText(language, 'modelOffline')}
-    </span>
-  );
-}
-function Login({ refresh, model, language }: { refresh: () => void; model?: Model; language: UiLanguage }) {
-  const [error, setError] = useState('');
+function Login({ refresh, models, language }: { refresh: () => void; models: ModelSelection; language: UiLanguage }) {
+  const [error, setError] = useState<UiKey>();
   const [register, setRegister] = useState(localChat);
   const [busy, setBusy] = useState(false);
   async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     setBusy(true);
-    setError('');
+    setError(undefined);
     try {
       await api('/login', 'POST', {
         user: data.get('user'),
@@ -88,10 +52,10 @@ function Login({ refresh, model, language }: { refresh: () => void; model?: Mode
       announceChange();
       refresh();
     } catch (e) {
-      if (!localChat) setError(uiText(language, 'loginFailed'));
-      else if (e instanceof RequestError && e.status === 409) setError(uiText(language, 'accountUsed'));
-      else if (e instanceof RequestError && e.status === 400) setError(uiText(language, 'invalidAccount'));
-      else setError('无法登录，请检查账号、口令和本机服务。');
+      if (!localChat) setError('loginFailed');
+      else if (e instanceof RequestError && e.status === 409) setError('accountUsed');
+      else if (e instanceof RequestError && e.status === 400) setError('invalidAccount');
+      else setError('serviceUnavailable');
     } finally {
       setBusy(false);
     }
@@ -101,7 +65,7 @@ function Login({ refresh, model, language }: { refresh: () => void; model?: Mode
       <div className="login-heading">
         <img src="/ember.svg" alt="" width="40" />
         <LanguagePicker language={language} />
-        {localChat && <ModelStatus model={model} language={language} />}
+        {localChat && <ModelPicker models={models} language={language} />}
       </div>
       <div>
         <h1>{uiText(language, 'loginTitle')}</h1>
@@ -140,7 +104,7 @@ function Login({ refresh, model, language }: { refresh: () => void; model?: Mode
           autoComplete={register ? 'new-password' : 'current-password'}
         />
       </label>
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{uiText(language, error)}</p>}
       <button className="btn primary" disabled={busy}>
         {register ? uiText(language, 'createAccount') : uiText(language, 'login')}
       </button>
@@ -151,7 +115,7 @@ function Login({ refresh, model, language }: { refresh: () => void; model?: Mode
           disabled={busy}
           onClick={() => {
             setRegister(!register);
-            setError('');
+            setError(undefined);
           }}
         >
           {register ? uiText(language, 'existingAccount') : uiText(language, 'firstUse')}
@@ -169,7 +133,7 @@ function Transcript({
   id,
   refresh,
   audio,
-  model,
+  models,
   agent,
   edit,
   language
@@ -177,12 +141,12 @@ function Transcript({
   id: string;
   refresh: () => void;
   audio: boolean;
-  model?: Model;
+  models: ModelSelection;
   agent?: Agent;
   edit: () => void;
   language: UiLanguage;
 }) {
-  const modelOffline = localChat && model?.state !== 'ready';
+  const model = models.selected;
   const speech = useSpeech(audio);
   const submitted = useRef(new Set<string>());
   const path = `/conversations/${id}`;
@@ -190,7 +154,7 @@ function Transcript({
   const [draft, setDraft] = useState('');
   const [retry, setRetry] = useState<{ client_message_id: string; input: string }>();
   const [sending, setSending] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<UiKey>();
   const [offline, setOffline] = useState(false);
   const end = useRef<HTMLDivElement>(null);
   const load = useRef<() => void>(() => {});
@@ -329,13 +293,15 @@ function Transcript({
   useEffect(() => {
     end.current?.scrollIntoView({ block: 'nearest' });
   }, [history?.revision]);
+  const canSend = !sending && !!draft.trim() && (!localChat || model?.state === 'ready');
   async function send(event: FormEvent) {
     event.preventDefault();
-    if (!draft.trim() || sending || modelOffline) return;
-    const body = retry?.input === draft ? retry : { client_message_id: crypto.randomUUID(), input: draft };
-    submitted.current.add(body.client_message_id);
+    if (!canSend) return;
+    const message = retry?.input === draft ? retry : { client_message_id: crypto.randomUUID(), input: draft };
+    const body = model?.provider === 'openai' ? { ...message, externalModel: model.model } : message;
+    submitted.current.add(message.client_message_id);
     setSending(true);
-    setError('');
+    setError(undefined);
     try {
       await api(`${path}/turns`, 'POST', body, controller.current?.signal);
       setDraft('');
@@ -346,8 +312,15 @@ function Transcript({
         refresh();
         return;
       }
-      setRetry(body);
-      setError(uiText(language, 'submitUnknown'));
+      if (localChat && e instanceof RequestError && e.status === 409) {
+        submitted.current.delete(message.client_message_id);
+        setRetry(undefined);
+        setError('modelConflict');
+        models.recheck();
+        return;
+      }
+      setRetry(message);
+      setError('submitUnknown');
     } finally {
       setSending(false);
     }
@@ -355,9 +328,9 @@ function Transcript({
   async function resume(client: string) {
     try {
       await api(`${path}/turns/${client}/resume`, 'POST');
-      setError('');
+      setError(undefined);
     } catch {
-      setError(uiText(language, 'retryUnknown'));
+      setError('retryUnknown');
     }
     load.current();
   }
@@ -365,7 +338,7 @@ function Transcript({
     try {
       await api(`${path}/turns/${client}`, 'DELETE');
     } catch {
-      setError(uiText(language, 'stopFailed'));
+      setError('stopFailed');
     }
     load.current();
   }
@@ -385,7 +358,7 @@ function Transcript({
         ) : (
           'Ember'
         )}
-        {localChat ? <ModelStatus model={model} language={language} /> : <span>{uiText(language, 'simulated')}</span>}
+        {localChat ? <ModelPicker models={models} language={language} /> : <span>{uiText(language, 'simulated')}</span>}
       </div>
       {offline && <p role="status">{uiText(language, 'recovering')}</p>}
       <div className="messages" role="log" aria-live="polite">
@@ -397,7 +370,12 @@ function Transcript({
             <div className="welcome">
               <MessageCircle size={36} />
               <h2>{uiText(language, 'emptyTitle')}</h2>
-              <p>{localChat ? uiText(language, 'localEmpty') : uiText(language, 'syntheticEmpty')}</p>
+              <p>
+                {uiText(
+                  language,
+                  !localChat ? 'syntheticEmpty' : model?.provider === 'ollama' ? 'localEmpty' : 'assistant'
+                )}
+              </p>
             </div>
           )
         )}
@@ -435,7 +413,7 @@ function Transcript({
         ))}
         <div ref={end} />
       </div>
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{uiText(language, error)}</p>}
       {speech.failure && <p role="status">{speech.failure}</p>}
       <form className="composer" onSubmit={send}>
         <textarea
@@ -457,11 +435,7 @@ function Transcript({
             }
           }}
         />
-        <button
-          className="btn primary"
-          aria-label={uiText(language, 'send')}
-          disabled={sending || modelOffline || !draft.trim()}
-        >
+        <button className="btn primary" aria-label={uiText(language, 'send')} disabled={!canSend}>
           <ArrowUp size={20} />
         </button>
       </form>
@@ -471,10 +445,10 @@ function Transcript({
 
 export default function Chat() {
   const language = useUiLanguage();
-  const model = useLocalModel();
+  const models = useLocalModel();
   const [account, setAccount] = useState<Account | null>();
   const [revision, bump] = useState(0);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<UiKey>();
   const [receipt, setReceipt] = useState<Receipt>();
   const [audio, setAudio] = useState(false);
   const [manage, setManage] = useState(false);
@@ -493,12 +467,12 @@ export default function Chat() {
       .then(data => {
         if (controller.signal.aborted) return;
         setAccount(data);
-        setError('');
+        setError(undefined);
       })
       .catch(e => {
         if (controller.signal.aborted) return;
         setAccount(null);
-        if (!(e instanceof RequestError && e.status === 401)) setError('本地服务暂不可用。');
+        if (!(e instanceof RequestError && e.status === 401)) setError('accountUnavailable');
       });
     return () => controller.abort();
   }, [revision]);
@@ -525,7 +499,7 @@ export default function Chat() {
       navigate(`${chatPath}/${id}`);
       refresh();
     } catch {
-      setError(uiText(language, 'createConversationFailed'));
+      setError('createConversationFailed');
     }
   }
   async function remove() {
@@ -535,7 +509,7 @@ export default function Chat() {
       navigate(chatPath);
       refresh();
     } catch {
-      setError(uiText(language, 'removeFailed'));
+      setError('removeFailed');
     }
   }
   async function logout() {
@@ -547,17 +521,17 @@ export default function Chat() {
       navigate(chatPath);
       refresh();
     } catch {
-      setError(uiText(language, 'logoutFailed'));
+      setError('logoutFailed');
     }
   }
   return (
     <main className="shell chat-page">
       {receipt && <Progress receipt={receipt} close={() => setReceipt(undefined)} />}
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{uiText(language, error)}</p>}
       {account === undefined ? (
         uiText(language, 'connecting')
       ) : !account ? (
-        <Login refresh={refresh} model={model} language={language} />
+        <Login refresh={refresh} models={models} language={language} />
       ) : (
         <div className="chat-frame">
           <aside>
@@ -632,7 +606,7 @@ export default function Chat() {
               id={current.id}
               refresh={refresh}
               audio={audio}
-              model={model}
+              models={models}
               agent={account.agent}
               edit={() => setEditing(true)}
               language={language}
@@ -643,8 +617,8 @@ export default function Chat() {
               <h2>{uiText(language, 'welcome', { name: account.agent?.name ?? 'Ember' })}</h2>
               {localChat ? (
                 <>
-                  <ModelStatus model={model} language={language} />
-                  <p>{uiText(language, 'localAssistant')}</p>
+                  <ModelPicker models={models} language={language} />
+                  <p>{uiText(language, 'assistant')}</p>
                 </>
               ) : (
                 <p>{uiText(language, 'syntheticAssistant')}</p>

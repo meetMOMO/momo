@@ -23,6 +23,7 @@ export type Turn = {
   user_id: string;
   conversation_id: string;
   client_message_id: string;
+  external_target: string | null;
   received_at: string;
   input: string;
   kind: Kind;
@@ -92,17 +93,18 @@ export async function register(
   clientId: string,
   input: string,
   kind: Kind,
-  at = new Date()
+  at = new Date(),
+  externalTarget: string | null = null
 ) {
   await conversation(tx, conversationId);
   const [existing] = (
     await tx.execute<Turn>(
-      sql`select id,state,input from turns where conversation_id=${conversationId} and client_message_id=${clientId}`
+      sql`select id,state,input,external_target from turns where conversation_id=${conversationId} and client_message_id=${clientId}`
     )
   ).rows;
   if (existing) {
     if (existing.state === 'removed') throw new Denied(410);
-    if (existing.input !== input) throw new Denied(409);
+    if (existing.input !== input || existing.external_target !== externalTarget) throw new Denied(409);
     return { id: existing.id, state: existing.state };
   }
   const id = crypto.randomUUID();
@@ -111,8 +113,8 @@ export async function register(
     sql`update accounts set source_no=${source},last_input=${at},paused_at=case when ${kind}='crisis' then clock_timestamp() else paused_at end where user_id=${account.user_id}`
   );
   await tx.execute(sql`update greetings set hidden_at=${at},body=null where sent_at is null and hidden_at is null`);
-  await tx.execute(sql`insert into turns(id,user_id,conversation_id,client_message_id,source_no,input,kind,data_version,memory_version)
-    values (${id},${account.user_id},${conversationId},${clientId},${source},${input},${kind},${account.data_version},${account.memory_version})`);
+  await tx.execute(sql`insert into turns(id,user_id,conversation_id,client_message_id,source_no,input,kind,data_version,memory_version,external_target)
+    values (${id},${account.user_id},${conversationId},${clientId},${source},${input},${kind},${account.data_version},${account.memory_version},${externalTarget})`);
   if (kind === 'crisis')
     await tx.execute(
       sql`insert into safety_cases(turn_id,user_id,protocol,region,status) values (${id},${account.user_id},${version.protocol},${account.region},'pending')`

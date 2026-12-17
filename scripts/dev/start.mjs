@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { root } from '../workspace.mjs';
+import { childEnv } from './child-env.mjs';
 import { dashboard } from './dashboard.mjs';
 import { reuseSite } from './ports.mjs';
 import { address, host, panelPort, panelUrl, sites } from './config.mjs';
@@ -13,15 +14,16 @@ export async function openDashboard(enabled = process.env.AIAO_DEV_OPEN !== 'fal
   if (!enabled) return;
   const opener = { darwin: 'open', linux: 'xdg-open', win32: 'rundll32' }[process.platform];
   const args = process.platform === 'win32' ? ['url.dll,FileProtocolHandler', panelUrl] : [panelUrl];
-  await launch(opener, args, { timeout: 10000 });
+  await launch(opener, args, { timeout: 10000, env: childEnv() });
 }
 
 // Each owned frontend gets its own process group, including pnpm and workerd.
-export function serve(site, controller) {
+export function serve(site, controller, launch = spawn) {
   const windows = process.platform === 'win32';
   const args = site.id === 'web' ? ['vite'] : ['wrangler', 'pages', 'dev', '--ip', host];
-  const child = spawn('pnpm', ['--dir', 'apps/web', 'exec', ...args, '--port', String(site.port)], {
+  const child = launch('pnpm', ['--dir', 'apps/web', 'exec', ...args, '--port', String(site.port)], {
     cwd: root,
+    env: childEnv(),
     detached: !windows,
     shell: windows,
     stdio: ['ignore', 'inherit', 'inherit']
@@ -32,7 +34,7 @@ export function serve(site, controller) {
     'abort',
     () => {
       if (!child.pid) return;
-      if (windows) return execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], () => {});
+      if (windows) return execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], { env: childEnv() }, () => {});
       try {
         process.kill(-child.pid, 'SIGTERM');
       } catch (error) {
@@ -64,13 +66,9 @@ async function start() {
   for (const event of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(event, () => controller.abort());
   try {
     const model = await startOllama(signal).catch(() => 'unavailable');
-    console.info(
-      model === 'started'
-        ? '启动本机 Ollama'
-        : model === 'reuse'
-          ? '保留本机 11434 端口的已有服务'
-          : '未能启动 Ollama，仍可使用模拟联调。'
-    );
+    if (model === 'started') console.info('启动本机 Ollama');
+    else if (model === 'reuse') console.info('保留本机 11434 端口的已有服务');
+    else if (model === 'unavailable') console.info('未能启动 Ollama，仍可使用已配置的 OpenAI 或模拟联调。');
     for (const site of sites) {
       const reuse = await reuseSite(site);
       signal.throwIfAborted();

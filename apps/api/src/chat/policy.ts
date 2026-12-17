@@ -8,16 +8,24 @@ export const messages = {
   'zh-CN': {
     safe: safeReply,
     budget: budgetReply,
+    externalOffline: '外部模型未能完成生成或审核。请检查 OpenAI API 配置和模型状态。',
+    changed: '模型或角色配置已更改。请确认设置后重新发送。',
     offline: '本机模型未能完成生成或审核。请检查 Ollama 和模型状态，稍后重新发送。',
     listen: '我在听，你慢慢说。'
   },
   en: {
     safe: 'I couldn’t respond safely this time. Please try again later or rephrase your message.',
     budget: 'You’ve reached today’s chat limit. You can still view, export and delete your history.',
+    externalOffline:
+      'The external model couldn’t generate or review a reply. Check the OpenAI API configuration and model status.',
+    changed: 'The model or companion settings changed. Please check them before sending again.',
     offline: 'The local model couldn’t generate or review a reply. Check Ollama and the model, then try again.',
     listen: 'I’m listening. Take your time.'
   }
-} satisfies Record<ReplyLanguage, Record<'safe' | 'budget' | 'offline' | 'listen', string>>;
+} satisfies Record<
+  ReplyLanguage,
+  Record<'safe' | 'budget' | 'offline' | 'externalOffline' | 'changed' | 'listen', string>
+>;
 export function support(region: string, language: ReplyLanguage = 'zh-CN') {
   if (language === 'en')
     return (
@@ -211,7 +219,14 @@ export type Prompt = {
   context: string[];
   history?: { input: string; reply: string }[];
 };
+export type ModelStatus = {
+  provider: 'ollama' | 'openai';
+  model: string;
+  state: 'ready' | 'missing' | 'offline';
+};
 export type Provider = {
+  modelStatus?: () => Promise<ModelStatus>;
+  external?: { model: string; target: string };
   localModel?: string;
   preflight?: (signal: AbortSignal) => Promise<void>;
   screen: (input: string) => Promise<Kind>;

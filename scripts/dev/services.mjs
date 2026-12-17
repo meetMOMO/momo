@@ -1,15 +1,14 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { root } from '../workspace.mjs';
-
+import { childEnv } from './child-env.mjs';
 import { address, backends, internal, sites } from './config.mjs';
 
-const execute = promisify(execFile);
-export async function containers() {
+export async function containers(execute = promisify(execFile)) {
   const { stdout } = await execute(
     'docker',
     ['compose', '-p', 'aiao-ember', '-f', 'compose.yaml', 'ps', '--all', '--format', 'json'],
-    { cwd: root, timeout: 4000 }
+    { cwd: root, timeout: 4000, env: childEnv() }
   );
   return stdout
     .trim()
@@ -44,15 +43,23 @@ export async function checkHttp(service) {
 }
 
 // Probe from the API container's perspective. Never send chat data or invoke inference on a timer.
-export async function checkModel() {
+export async function checkModel(api = backends[0]) {
   try {
-    const res = await fetch(`${address(backends[0])}/api/local/model`, {
+    const res = await fetch(`${address(api)}/api/local/model`, {
       redirect: 'error',
-      signal: AbortSignal.timeout(2500)
+      signal: AbortSignal.timeout(3600)
     });
     if (res.ok) {
-      const { model, state } = await res.json();
-      if (typeof model === 'string' && ['ready', 'missing', 'offline'].includes(state)) return { model, state };
+      // Older APIs only supported Ollama and omitted the provider.
+      const { provider = 'ollama', model, state } = await res.json();
+      if (
+        ['openai', 'ollama'].includes(provider) &&
+        typeof model === 'string' &&
+        model.trim() &&
+        ['ready', 'missing', 'offline'].includes(state)
+      ) {
+        return { provider, model, state };
+      }
     }
   } catch {
     /* API may still be booting. */

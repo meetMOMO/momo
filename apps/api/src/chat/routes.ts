@@ -20,7 +20,6 @@ import { ticket, speechConsent, streamAudio } from './speech.js';
 import { inbox, greetingConsent } from './greetings.js';
 import { localLogin } from './local-account.js';
 import { agentInput, readAgent, saveAgent } from './agent.js';
-import { modelStatus } from './ollama.js';
 import { screen } from './policy.js';
 import { authorized, conversation, Denied, openSession, read, register, type Session } from './store.js';
 import { requireAdmission, type Engine } from './engine.js';
@@ -35,6 +34,7 @@ const deletionScope = z.strictObject({
 const login = z.strictObject({ user: z.string().min(1).max(64), password: z.string().min(1).max(128) });
 const message = z.strictObject({
   client_message_id: uuid,
+  externalModel: z.string().min(1).max(128).optional(),
   input: z
     .string()
     .min(1)
@@ -83,7 +83,14 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
       return c.json({ error: 'forbidden' }, 403);
     await next();
   });
-  if (config.local) app.get('/model', async c => c.json(await modelStatus()));
+  const modelStatus = engine.provider.modelStatus;
+  if (config.local && modelStatus)
+    app.get('/model', async c => {
+      const [local, external] = await Promise.all([modelStatus(), engine.openai?.modelStatus?.()]);
+      if (external && local.state !== 'ready') return c.json({ ...external, options: [external] });
+      const selected = engine.preferOpenai && external ? external : local;
+      return c.json({ ...selected, options: external ? [local, external] : [local] });
+    });
   app.post('/login', async c => {
     const body: unknown = await c.req.json();
     let user: string;
@@ -288,12 +295,15 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     const s = c.get('session');
     const id = uuid.parse(c.req.param('id'));
     const body = message.parse(await c.req.json());
+    // Omitted model always means the existing local or synthetic path, even after a default change.
+    const external = config.local && body.externalModel ? engine.openai?.external : undefined;
+    if (body.externalModel !== external?.model) throw new Denied(409);
     await authorized(db, s, tx => conversation(tx, id));
     requireAdmission(engine, s.user);
     const kind = await screen(body.input, engine.provider.screen);
     const result = await authorized(db, s, (tx, a) => {
       requireAdmission(engine, s.user);
-      return register(tx, a, id, body.client_message_id, body.input, kind, engine.clock());
+      return register(tx, a, id, body.client_message_id, body.input, kind, engine.clock(), external?.target);
     });
     if (result.state === 'queued' || result.state === 'processing') wake(s.user);
     return c.json(result, 202);

@@ -5,6 +5,23 @@ import { expect, test } from '@playwright/test';
 // exercise the no-selection fallback without depending on the host's navigator.language.
 test.use({ locale: 'zh-CN', timezoneId: 'Asia/Shanghai' });
 
+// An Ollama-only run must never send test prompts to the configured external service.
+async function localPage(page) {
+  await page.route('**/api/local/conversations/*/turns', route => {
+    const req = route.request();
+    if (req.method() === 'POST' && req.postDataJSON().externalModel) return route.abort();
+    return route.continue();
+  });
+  await page.goto('/local');
+  const picker = page.getByLabel('聊天模型', { exact: true });
+  const badge = page.getByText('qwen3:8b · 本机运行', { exact: true });
+  await expect(picker.or(badge)).toBeVisible();
+  if (await picker.isVisible()) {
+    await picker.selectOption('ollama');
+    await expect(picker.locator('option:checked')).toContainText('qwen3:8b');
+  }
+}
+
 function conversation(page) {
   const button = name => page.getByRole('button', { name, exact: true });
   const box = page.getByLabel('消息', { exact: true });
@@ -34,8 +51,7 @@ test('本机 Qwen · 注册、跨刷新追问、离线草稿与测试账号隔�
   const name = `test-${randomUUID().slice(0, 12)}`;
   const headers = { 'X-Ember': 'chat' };
   const pass = randomUUID();
-  await page.goto('/local');
-  await expect(page.getByText('qwen3:8b · 本机运行')).toBeVisible();
+  await localPage(page);
   await page.getByLabel('本机账号', { exact: true }).fill(name);
   await page.getByLabel('本机口令').fill(pass);
   await page.getByRole('button', { name: '创建本机账号', exact: true }).click();
@@ -82,7 +98,7 @@ test('本机 Qwen · 编辑智能体、跨会话区分姓名、改名和忘记',
   });
   expect(res.status()).toBe(200);
   try {
-    await page.goto('/local');
+    await localPage(page);
     await button('智能体设置').click();
     const dialog = page.getByRole('dialog', { name: '智能体设置' });
     await dialog.getByLabel('智能体名称').fill('松果');
@@ -166,7 +182,7 @@ test('本机 Qwen · Q01–11 多次搬家、间接兴趣和遗忘', async ({ pa
   try {
     const toggle = await page.request.put('/api/local/memory', { headers, data: { enabled: true } });
     expect(toggle.status()).toBe(204);
-    await page.goto('/local');
+    await localPage(page);
     const { ask, next } = conversation(page);
     await next();
     await ask('我叫小雨，我住在苏州，我喜欢摄影。');
@@ -203,7 +219,7 @@ test('本机 Qwen · 颜色与摄影分别记忆、更正及单独忘记', async
   });
   expect(register.status()).toBe(200);
   try {
-    await page.goto('/local');
+    await localPage(page);
     await button('记忆与数据').click();
     const toggle = page.getByRole('checkbox', { name: '允许长期记忆' });
     await toggle.click();

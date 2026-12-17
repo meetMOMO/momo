@@ -1,0 +1,8 @@
+# Only the developer stack opts in. Labs, synthetic tests and rehearsal projects use compose.yaml alone.
+services:
+  api:
+    environment:
+      EMBER_CHAT_PROVIDER: ${EMBER_CHAT_PROVIDER:-ollama}
+      OPENAI_MODEL: ${OPENAI_MODEL:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL-https://api.openai.com/v1}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}

@@ -8,8 +8,8 @@ import { address, backends, host, pages, panelUrl, web } from './config.mjs';
 import { dashboard } from './dashboard.mjs';
 import { startOllama } from './ollama.mjs';
 import { available, reuseSite } from './ports.mjs';
-import { checkHttp } from './services.mjs';
-import { openDashboard, waitForServices } from './start.mjs';
+import { checkHttp, checkModel, containers } from './services.mjs';
+import { openDashboard, serve, waitForServices } from './start.mjs';
 
 async function listen(t, server) {
   server.listen(0, host);
@@ -70,6 +70,25 @@ test('HTTP 200 但未就绪和重定向均不算通过', async t => {
   assert.equal((await checkHttp(api)).ready, true);
 });
 
+test('模型状态只转发服务商、模型和状态，旧接口默认 Ollama', async t => {
+  let payload = { provider: 'openai', model: 'gpt-test', state: 'ready', debug: 'private' };
+  const port = await listen(
+    t,
+    createServer((req, res) => {
+      if (req.url !== '/api/local/model' || req.method !== 'GET') res.writeHead(404);
+      res.end(JSON.stringify(payload));
+    })
+  );
+  const inspect = () => checkModel({ port });
+  assert.deepEqual(await inspect(), { provider: 'openai', model: 'gpt-test', state: 'ready' });
+  payload = { model: 'qwen3:8b', state: 'offline' };
+  assert.deepEqual(await inspect(), { provider: 'ollama', ...payload });
+  payload = { provider: 'ollama', model: 'qwen3:8b', state: 'missing' };
+  assert.deepEqual(await inspect(), payload);
+  payload.provider = 'unknown';
+  assert.deepEqual(await inspect(), { state: 'unavailable' });
+});
+
 test('服务及迁移全部就绪才放行，失败和取消可退出', async () => {
   const controller = new AbortController();
   const snapshot = { checks: [{ id: 'api', ready: false }], migrated: false };
@@ -90,6 +109,33 @@ test('自动打开能关闭，开启时仅打开本机面板一次', async () =>
   await openDashboard(true, open);
   assert.equal(calls.length, 1);
   assert.ok(calls[0][1].includes(panelUrl));
+});
+
+test('前端、面板打开器和 Compose 状态检查均不继承聊天配置', async t => {
+  const original = process.env;
+  t.after(() => {
+    process.env = original;
+  });
+  process.env = {
+    PATH: 'bin',
+    EMBER_CHAT_PROVIDER: 'openai',
+    OPENAI_API_KEY: 'test-only',
+    OPENAI_BASE_URL: 'https://example.invalid',
+    OPENAI_MODEL: 'gpt-test'
+  };
+  const launch = (_cmd, _args, { env }) => {
+    assert.deepEqual(env, { PATH: 'bin' });
+    return new EventEmitter();
+  };
+  const controller = new AbortController();
+  for (const site of [web, pages]) serve(site, controller, launch);
+  controller.abort();
+  await openDashboard(true, launch);
+  await containers(async (...args) => {
+    launch(...args);
+    return { stdout: '' };
+  });
+  assert.ok(process.env.OPENAI_API_KEY);
 });
 
 test('面板文件使用白名单，拒绝陌生 Host 和跨站请求，读状态不会触发联调', async t => {
@@ -121,21 +167,29 @@ test('面板文件使用白名单，拒绝陌生 Host 和跨站请求，读状�
   assert.deepEqual(await (await post({ origin, 'x-ember-dev': 'probe' })).json(), { count: 1 });
 });
 
-test('模型服务可选，只在端口空闲时启动本机 Ollama，不下载或启用云端', async () => {
+test('OpenAI 默认模式也能复用本机 Ollama 供随时切换', async () => {
+  const { signal } = new AbortController();
+  assert.equal(await startOllama(signal, async () => false, assert.fail, { EMBER_CHAT_PROVIDER: 'openai' }), 'reuse');
+});
+
+test('默认仅在端口空闲时启动本机 Ollama，不下载或启用云端', async () => {
   const controller = new AbortController();
   const { signal } = controller;
+  const env = { OPENAI_API_KEY: 'test-only', OPENAI_BASE_URL: 'https://example.invalid' };
   const launch = (cmd, args, options) => {
     assert.equal(cmd, 'ollama');
     assert.deepEqual(args, ['serve']);
     assert.equal(options.signal, signal);
     assert.equal(options.env.OLLAMA_HOST, '127.0.0.1:11434');
     assert.equal(options.env.OLLAMA_NO_CLOUD, '1');
+    assert.equal(options.env.OLLAMA_NOPRUNE, '1');
+    assert.ok(!('OPENAI_API_KEY' in options.env) && !('OPENAI_BASE_URL' in options.env));
     const child = new EventEmitter();
     queueMicrotask(() => child.emit('spawn'));
     return child;
   };
-  assert.equal(await startOllama(signal, async () => false, assert.fail), 'reuse');
-  assert.equal(await startOllama(signal, async () => true, launch), 'started');
+  assert.equal(await startOllama(signal, async () => false, assert.fail, env), 'reuse');
+  assert.equal(await startOllama(signal, async () => true, launch, env), 'started');
   assert.equal(
     await startOllama(
       signal,
@@ -144,13 +198,14 @@ test('模型服务可选，只在端口空闲时启动本机 Ollama，不下载�
         const child = new EventEmitter();
         queueMicrotask(() => child.emit('error', new Error('not installed')));
         return child;
-      }
+      },
+      { EMBER_CHAT_PROVIDER: 'ollama' }
     ),
     'unavailable'
   );
   controller.abort();
   await assert.rejects(
-    startOllama(signal, async () => true, assert.fail),
+    startOllama(signal, async () => true, assert.fail, env),
     { name: 'AbortError' }
   );
 });

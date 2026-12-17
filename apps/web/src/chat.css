@@ -15,6 +15,7 @@
 }
 .login-panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 22px;
   max-width: 440px;
   margin: 4vh auto;
@@ -39,14 +40,14 @@
 }
 .login-panel p,
 .welcome p,
-.thread-title span,
+.thread-title > span,
 .thread-body [role='status'] {
   font-size: 14px;
   color: var(--muted);
 }
 .chat-frame {
   display: grid;
-  grid-template-columns: 225px 1fr;
+  grid-template-columns: 225px minmax(0, 1fr);
   height: calc(100dvh - 148px);
   min-height: 470px;
 }
@@ -98,13 +99,16 @@
   padding-bottom: 16px;
   border-bottom: 1px solid var(--line);
 }
-.thread-title span {
+.thread-title > span {
   font-weight: 400;
   margin-left: auto;
 }
+.thread-body {
+  overflow-y: auto;
+}
 .messages {
   flex: 1;
-  min-height: 0;
+  min-height: 96px;
   overflow: auto;
   padding-right: 4px;
 }
@@ -112,11 +116,14 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  height: 100%;
+  justify-content: safe center;
+  overflow: auto;
   gap: 16px;
   text-align: center;
   padding: 20px;
+}
+.messages .welcome {
+  min-height: 100%;
 }
 .welcome svg {
   color: var(--primary);
@@ -183,6 +190,14 @@
   }
   .thread-body {
     padding: 14px;
+    gap: 8px;
+  }
+  .thread-title {
+    padding-bottom: 8px;
+  }
+  .messages .welcome {
+    gap: 8px;
+    padding: 8px;
   }
   .messages article p {
     max-width: 96%;
@@ -259,9 +274,13 @@
 }
 .login-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+}
+.login-heading .model-picker {
+  flex-basis: 100%;
 }
 .login-panel p {
   margin-top: 8px;
@@ -273,26 +292,44 @@
   font-size: 14px;
   text-align: center;
 }
-.model-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
+.model-picker {
+  display: inline-grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   color: var(--muted);
   font-size: 14px;
 }
-.model-status::before {
+.model-picker select {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--ink);
+  background: var(--page);
+  font-weight: 500;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+.model-picker select:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.model-picker[data-state='ready'] > span::before {
   content: '';
-  height: 8px;
+  display: inline-block;
   width: 8px;
-  flex: none;
+  height: 8px;
+  margin-right: 7px;
   border-radius: 50%;
-  background: currentColor;
+  background: var(--success);
 }
-.model-status[data-state] {
+.model-picker small[role='status'] {
   color: var(--danger);
-}
-.model-status[data-state='ready'] {
-  color: var(--success);
+  font-size: 13px;
 }
 .login-panel :is(label, input) {
   min-width: 0;
@@ -300,9 +337,6 @@
 @media (max-width: 400px) {
   .login-panel {
     padding: 20px;
-  }
-  .model-status {
-    font-size: 12px;
   }
 }
 .agent-name,
@@ -334,9 +368,16 @@
 .reset-agent:hover {
   color: var(--primary);
 }
-.thread-title .model-status {
+.thread-title .model-picker {
   flex: none;
-  max-width: 58%;
+  max-width: 64%;
+  text-align: right;
+}
+@media (max-width: 400px) {
+  .thread-title .model-picker select {
+    padding-inline: 6px;
+    font-size: 13px;
+  }
 }
 .welcome h2 {
   overflow-wrap: anywhere;

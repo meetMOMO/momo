@@ -2,28 +2,29 @@ import { fork } from 'node:child_process';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
+import { loadTrialConfig, prepareProvider } from './letta-config.js';
 import { summarizeReports, type Report } from './letta-trial.js';
 
-// Keep SDK imports and all of its subprocesses outside the caller's home,
-// project, Git config, and credentials. Never remove an existing Letta store.
+export { parseRunCount } from './letta-config.js';
+
 type TrialCleanup = (root: string) => Promise<void>;
 
 const removeTrialRoot: TrialCleanup = root => rm(root, { recursive: true, force: true, maxRetries: 3 });
 
+// Keep SDK subprocesses outside the caller's home, project, Git config and credentials.
+// Only remove the fresh directory created for this trial.
 export async function isolatedTrial(
   run: (cwd: string, env: NodeJS.ProcessEnv) => Promise<Report>,
   cleanup: TrialCleanup = removeTrialRoot
 ): Promise<Report> {
   const root = await mkdtemp(join(tmpdir(), 'ember-letta-'));
-  let report: Report | undefined;
-  let trialError: unknown;
-  let trialFailed = false;
+  let outcome: { report: Report } | { error: unknown };
   try {
     const home = join(root, 'home');
     const cwd = join(root, 'work');
     await mkdir(home);
     await mkdir(cwd);
-    report = await run(cwd, {
+    const report = await run(cwd, {
       HOME: home,
       TMPDIR: root,
       PATH: [dirname(process.execPath), '/usr/bin', '/bin', '/usr/local/bin', '/opt/homebrew/bin'].join(delimiter),
@@ -34,12 +35,11 @@ export async function isolatedTrial(
       LETTA_CONFIG_DIR: join(root, 'settings'),
       LETTA_SKIP_KEYCHAIN_CHECK: '1',
       LETTA_CODE_TELEM: '0',
-      DO_NOT_TRACK: '1',
-      OLLAMA_BASE_URL: 'http://127.0.0.1:11434/v1'
+      DO_NOT_TRACK: '1'
     });
+    outcome = { report };
   } catch (error) {
-    trialFailed = true;
-    trialError = error;
+    outcome = { error };
   }
 
   let cleanupSucceeded = false;
@@ -47,48 +47,22 @@ export async function isolatedTrial(
     await cleanup(root);
     cleanupSucceeded = true;
   } catch {
-    // The cleanup error may contain paths or other sensitive details; report only its status.
+    // Cleanup errors can include sensitive paths. Only expose whether removal succeeded.
   }
 
-  if (trialFailed) {
-    if (trialError instanceof TrialFailure) {
-      throw new TrialFailure(trialError.stage, cleanupSucceeded, trialError.completedReport);
-    }
-    throw new TrialFailure('setup-or-cleanup', cleanupSucceeded);
+  if ('error' in outcome) {
+    const { error } = outcome;
+    // Preserve the callback's rejection for direct callers. runTrials sanitizes unknown errors.
+    if (!(error instanceof TrialFailure)) throw error;
+    throw new TrialFailure(error.stage, cleanupSucceeded && error.cleanupSucceeded !== false, error.completedReport);
   }
-  if (!cleanupSucceeded) throw new TrialFailure('cleanup', false, report);
-  if (!report) throw new TrialFailure('setup-or-cleanup', true);
-  return report;
+  if (!cleanupSucceeded) throw new TrialFailure('cleanup', false, outcome.report);
+  return outcome.report;
 }
 
-export function parseRunCount(raw = process.env.LETTA_EVAL_RUNS) {
-  if (raw === undefined || raw.trim() === '') return 1;
-  const value = Number(raw);
-  if (!Number.isInteger(value) || value < 1 || value > 5) {
-    throw new Error('LETTA_EVAL_RUNS must be an integer from 1 to 5');
-  }
-  return value;
-}
-
-export type TrialStage =
-  | 'startup'
-  | 'ollama'
-  | 'identity'
-  | 'reconnect'
-  | 'correction'
-  | 'reflection'
-  | 'before'
-  | 'confirmation'
-  | 'after'
-  | 'exception'
-  | 'report'
-  | 'process-exit'
-  | 'cleanup'
-  | 'setup-or-cleanup';
-
-const trialStages: readonly string[] = [
+const trialStages = [
   'startup',
-  'ollama',
+  'provider',
   'identity',
   'reconnect',
   'correction',
@@ -101,10 +75,12 @@ const trialStages: readonly string[] = [
   'process-exit',
   'cleanup',
   'setup-or-cleanup'
-];
+] as const;
+
+export type TrialStage = (typeof trialStages)[number];
 
 function isTrialStage(value: unknown): value is TrialStage {
-  return typeof value === 'string' && trialStages.includes(value);
+  return trialStages.some(stage => stage === value);
 }
 
 // Never retain or serialize an SDK error: only the known, non-sensitive phase crosses the runner boundary.
@@ -143,13 +119,14 @@ export async function runTrials(
     try {
       reports.push(await runTrial(run));
     } catch (error) {
-      if (error instanceof TrialFailure && error.completedReport) reports.push(error.completedReport);
-      const stage = error instanceof TrialFailure ? error.stage : 'setup-or-cleanup';
+      const failure = error instanceof TrialFailure && isTrialStage(error.stage) ? error : undefined;
+      if (failure?.completedReport) reports.push(failure.completedReport);
+      const stage = failure?.stage ?? 'setup-or-cleanup';
       return {
         requestedRuns,
         completedRuns: reports.length,
         reports,
-        failure: { run, stage, cleanup: error instanceof TrialFailure && error.cleanupSucceeded === true },
+        failure: { run, stage, cleanup: stage !== 'cleanup' && failure?.cleanupSucceeded === true },
         unexecutedRuns: requestedRuns - run
       };
     }
@@ -194,6 +171,19 @@ export function buildFailureOutput(
   };
 }
 
+// Successful API responses are also external input. Avoid echoing credentials or
+// a private endpoint if a provider returns either inside an otherwise valid reply.
+export function formatTrialOutput(output: unknown, config: { key: string; baseURL: string }) {
+  return JSON.stringify(
+    output,
+    (_, value) =>
+      typeof value === 'string'
+        ? value.replaceAll(config.baseURL, '[endpoint]').replaceAll(config.key, '[redacted]')
+        : value,
+    2
+  );
+}
+
 async function runTrial(cwd: string, env: NodeJS.ProcessEnv): Promise<Report> {
   const child = fork(new URL('./letta-trial.js', import.meta.url), [], {
     cwd,
@@ -212,9 +202,10 @@ async function runTrial(cwd: string, env: NodeJS.ProcessEnv): Promise<Report> {
       child.on('message', (message: { stage?: unknown; report?: Report }) => {
         // The child reports `failed` after its last progress message. Keep the last
         // actual stage instead of replacing useful context with that generic marker.
-        if (message.stage === 'complete') stage = 'process-exit';
-        else if (message.stage !== 'failed' && isTrialStage(message.stage)) stage = message.stage;
-        if (message.report) report = message.report;
+        if (message.stage === 'complete') {
+          stage = 'process-exit';
+          report = message.report;
+        } else if (isTrialStage(message.stage)) stage = message.stage;
       });
       child.once('error', () => reject(new TrialFailure(stage, undefined, report)));
       child.once('close', code => {
@@ -233,21 +224,31 @@ async function runTrial(cwd: string, env: NodeJS.ProcessEnv): Promise<Report> {
 
 if (import.meta.main) {
   try {
-    const requestedRuns = parseRunCount();
-    const batch = await runTrials(requestedRuns, () => isolatedTrial(runTrial));
+    const config = await loadTrialConfig();
+    const requestedRuns = config.runs;
+    const batch = await runTrials(requestedRuns, () =>
+      isolatedTrial(async (cwd, env) => {
+        const childEnv = await prepareProvider(env, config).catch(() => {
+          throw new TrialFailure('provider');
+        });
+        return runTrial(cwd, childEnv);
+      })
+    );
     if ('failure' in batch) {
-      console.log(JSON.stringify(buildFailureOutput(requestedRuns, batch.reports, batch.failure), null, 2));
+      console.log(formatTrialOutput(buildFailureOutput(requestedRuns, batch.reports, batch.failure), config));
       console.error('Letta 合成试验未完成，已完成报告及失败 run/阶段见标准输出 JSON。');
       process.exitCode = 1;
     } else {
       const evaluation = summarizeReports(batch.reports);
       const output = buildSuccessOutput(batch.reports, evaluation);
-      console.log(JSON.stringify(output, null, 2));
+      console.log(formatTrialOutput(output, config));
       if (!evaluation.ok) process.exitCode = 1;
     }
   } catch {
     // Do not print raw SDK errors, tokens, environment values, or temporary paths.
-    console.error('Letta 合成试验失败。请检查重复运行参数及本机隔离环境。');
+    console.error(
+      'Letta 合成试验失败。请检查 .env 的 OPENAI_API_KEY、OPENAI_MODEL、OPENAI_BASE_URL、LETTA_EVAL_RUNS 及本机隔离环境。'
+    );
     process.exitCode = 1;
   }
 }

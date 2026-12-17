@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { signedRehearsal, syntheticRegions } from '@aiao/ember-admission';
 import { greet } from './chat/greetings.js';
 import { ollamaProvider } from './chat/ollama.js';
+import { openaiProvider } from './chat/openai.js';
 import { chatRoutes } from './chat/routes.js';
 import { createEngine, startRunner } from './chat/engine.js';
 import { syntheticProvider } from './chat/policy.js';
@@ -79,6 +80,14 @@ if (import.meta.main) {
     app.route('/api/chat', chatRoutes(engine, { key, users }, runner.wake));
     if (process.env.EMBER_LOCAL_PROJECT === 'aiao-ember' && !admitted && evaluation === undefined) {
       const local = createEngine(db, ollamaProvider, isLocalUser);
+      local.preferOpenai = process.env.EMBER_CHAT_PROVIDER === 'openai';
+      if (local.preferOpenai || (process.env.OPENAI_API_KEY && process.env.OPENAI_MODEL)) {
+        try {
+          local.openai = openaiProvider(process.env);
+        } catch {
+          console.warn('Invalid OpenAI configuration. Only Ollama is available.');
+        }
+      }
       // Discover personal accounts only on successful login. No global account listing or RLS bypass.
       const active: string[] = [];
       const personal = startRunner(local, active);
