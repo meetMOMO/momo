@@ -2,11 +2,7 @@
 
 > 由 `pnpm audit:requirements:update` 生成。请修改故事或史诗源文件。
 
-<<<<<<< HEAD
-共 26 条故事 · Backlog 0 · In Progress 0 · In Review 22 · Blocked 0 · Done 4
-=======
-共 27 条故事 · Backlog 2 · In Progress 12 · In Review 8 · Blocked 0 · Done 5
->>>>>>> origin/main
+共 27 条故事 · Backlog 0 · In Progress 0 · In Review 22 · Blocked 0 · Done 5
 
 ## MOMO-EPIC-001
 
@@ -17,18 +13,11 @@
 | [MOMO-US-001 会话归属、去重与断线恢复](stories/conversation/MOMO-US-001-turn-recovery.md) | Critical | Done | 8/8 | — | 2026-12-16 |
 | [MOMO-US-002 危机分流与审核后交付](stories/conversation/MOMO-US-002-safe-delivery.md) | Critical | In Review | 6/11 | — | 2026-12-17 |
 | [MOMO-US-003 跨会话关系状态的衰减与提交一致性](stories/conversation/MOMO-US-003-emotion.md) | High | In Review | 3/3 | MOMO-US-001、MOMO-US-002 | 2026-12-17 |
-<<<<<<< HEAD
 | [MOMO-US-004 新会话中能认出同一个角色](stories/conversation/MOMO-US-004-persona.md) | Critical | In Review | 2/4 | MOMO-US-001、MOMO-US-002 | 2026-12-17 |
 | [MOMO-US-005 跟上情绪转折，尊重倾听和建议的选择](stories/conversation/MOMO-US-005-attunement.md) | Critical | In Review | 4/7 | MOMO-US-003 | 2026-12-17 |
 | [MOMO-US-006 换会话仍认得彼此，临时要求留在原话题](stories/conversation/MOMO-US-006-continuity.md) | High | In Review | 2/4 | MOMO-US-002、MOMO-US-004、MOMO-US-108 | 2026-12-17 |
 | [MOMO-US-007 换语言仍能接着聊，同一个伙伴继续听](stories/conversation/MOMO-US-007-language.md) | High | In Review | 4/5 | MOMO-US-002、MOMO-US-005 | 2026-12-17 |
-=======
-| [MOMO-US-004 新会话中能认出同一个角色](stories/conversation/MOMO-US-004-persona.md) | Critical | In Progress | 0/4 | MOMO-US-001、MOMO-US-002 | 2026-12-17 |
-| [MOMO-US-005 跟上情绪转折，尊重倾听和建议的选择](stories/conversation/MOMO-US-005-attunement.md) | Critical | In Progress | 2/7 | MOMO-US-003 | 2026-12-17 |
-| [MOMO-US-006 换会话仍认得彼此，临时要求留在原话题](stories/conversation/MOMO-US-006-continuity.md) | High | In Progress | 1/4 | MOMO-US-002、MOMO-US-004、MOMO-US-108 | 2026-12-17 |
-| [MOMO-US-007 换语言仍能接着聊，同一个伙伴继续听](stories/conversation/MOMO-US-007-language.md) | High | In Progress | 3/5 | MOMO-US-002、MOMO-US-005 | 2026-12-17 |
 | [MOMO-US-008 在聊天中切换本机与 OpenAI 模型](stories/conversation/MOMO-US-008-model-switch.md) | High | Done | 5/5 | MOMO-US-001 | 2026-12-17 |
->>>>>>> origin/main
 
 ## MOMO-EPIC-002
 
@@ -58,13 +47,8 @@
 | [MOMO-US-204 验证环境、滚动部署与回退](stories/release/MOMO-US-204-deployment.md) | High | In Review | 4/5 | — | 2026-12-17 |
 | [MOMO-US-205 外部服务的数据流与隐私验证](stories/release/MOMO-US-205-data-routing.md) | Critical | Done | 5/5 | — | 2026-12-17 |
 | [MOMO-US-206 文本版真实用户准入与紧急停用](stories/release/MOMO-US-206-trial-admission.md) | Critical | In Review | 3/4 | MOMO-US-003、MOMO-US-103、MOMO-US-202、MOMO-US-203、MOMO-US-204、MOMO-US-205、MOMO-US-207 | 2026-12-17 |
-<<<<<<< HEAD
 | [MOMO-US-207 真实模型试聊与独立双人盲评](stories/release/MOMO-US-207-chat-review.md) | Critical | In Review | 1/4 | MOMO-US-004、MOMO-US-005、MOMO-US-104、MOMO-US-105 | 2026-12-17 |
-| [MOMO-US-208 对照验证 Letta 能否减少重复犯错](stories/release/MOMO-US-208-letta-evaluation.md) | High | In Review | 1/5 | — | 2026-12-17 |
-=======
-| [MOMO-US-207 真实模型试聊与独立双人盲评](stories/release/MOMO-US-207-chat-review.md) | Critical | In Progress | 1/4 | MOMO-US-004、MOMO-US-005、MOMO-US-104、MOMO-US-105 | 2026-12-17 |
-| [MOMO-US-208 对照验证 Letta 能否减少重复犯错](stories/release/MOMO-US-208-letta-evaluation.md) | High | In Progress | 2/5 | — | 2026-12-17 |
->>>>>>> origin/main
+| [MOMO-US-208 对照验证 Letta 能否减少重复犯错](stories/release/MOMO-US-208-letta-evaluation.md) | High | In Review | 2/5 | — | 2026-12-17 |
 
 ## MOMO-EPIC-004
 
