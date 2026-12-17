@@ -16,6 +16,7 @@ import { createEngine, executeTurn } from '../dist/chat/engine.js';
 import { greet } from '../dist/chat/greetings.js';
 import { claim } from '../dist/chat/store.js';
 import { syntheticProvider } from '@meetmomo/momo-llm';
+import { asTest } from './fixture.ts';
 const action = process.argv[2];
 const ids = ['city', 'color', 'all', 'control', 'disabled', 'reopened', 'paused', 'resumed', 'revoked'];
 const client = 'f851742e-3168-42a7-a3f3-8895696b5fef';
@@ -40,7 +41,7 @@ if (action === 'close') {
       body: JSON.stringify({ user, proof })
     });
     assert.equal(res.status, 200);
-    return res.json();
+    return (await res.json()) as any;
   }
   try {
     const tasks = (await operator.execute(sql`select id from deletions where user_id in ('all','city','color')`)).rows;
@@ -169,14 +170,16 @@ if (action === 'close') {
   const app = chatRoutes(engine, config, () => {});
   try {
     for (const user of ids) {
-      const query = (stmt?) => asUser(db, user, async tx => (await tx.execute(stmt)).rows);
+      const query = (stmt?): Promise<any[]> => asUser(db, user, async tx => (await tx.execute(stmt)).rows);
       let cookie = '';
       const request = (path?, method = 'GET', body?) =>
-        app.request(path, {
-          method,
-          headers: { cookie, 'X-Momo': 'chat', 'Content-Type': 'application/json' },
-          body: body && JSON.stringify(body)
-        });
+        asTest(
+          app.request(path, {
+            method,
+            headers: { cookie, 'X-Momo': 'chat', 'Content-Type': 'application/json' },
+            body: body && JSON.stringify(body)
+          })
+        );
       if (action === 'check') {
         cookie = sessions.cookies[user];
         const [previous] = await query(sql`select id from conversations`);

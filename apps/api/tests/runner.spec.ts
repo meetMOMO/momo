@@ -6,7 +6,7 @@ afterEach(() => vi.useRealTimers());
 
 // readyTurnUsers is the only plain execute. Each claim opens one transaction; this fake finds no turn.
 function fakeDatabase(ready?) {
-  const db = {
+  const db: any = {
     polls: 0,
     claims: 0,
     async execute() {
@@ -24,7 +24,7 @@ function fakeDatabase(ready?) {
 
 test('one query per tick finds pending accounts; only accounts this engine admits are claimed', async () => {
   const db = fakeDatabase(['local:a', 'synthetic-a', 'local:b']);
-  const engine = createEngine(db, {}, user => user.startsWith('local:'));
+  const engine = createEngine(db, {} as any, user => user.startsWith('local:'));
   const runner = startRunner(engine, { pollMs: 1000 });
   await vi.advanceTimersByTimeAsync(1000);
   expect(db.polls).toBe(1);
@@ -36,7 +36,7 @@ test('nothing is polled or woken while every slot is busy', async () => {
   const db = fakeDatabase(['local:a', 'local:b']);
   let release;
   db.transaction = vi.fn(() => new Promise(resolve => (release = resolve)));
-  const engine = createEngine(db, {}, () => true);
+  const engine = createEngine(db, {} as any, () => true);
   const runner = startRunner(engine, { slots: 1, pollMs: 1000 });
   await vi.advanceTimersByTimeAsync(1000);
   // The first account takes the only slot; the second waits for the next tick.
@@ -59,7 +59,7 @@ test('a failed poll is retried on the next tick without stopping the runner', as
     if (fail) throw new Error('database unavailable');
     return ['local:a'];
   });
-  const engine = createEngine(db, {}, () => true);
+  const engine = createEngine(db, {} as any, () => true);
   const runner = startRunner(engine, { pollMs: 1000 });
   await vi.advanceTimersByTimeAsync(1000);
   expect(db.claims).toBe(0);

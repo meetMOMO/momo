@@ -88,7 +88,7 @@ test('001.2,7 · concurrent registration, retries, delivery cursors and status-o
 });
 
 async function interrupt(user?, phase?) {
-  const child = fork(new URL('./crash-executor.mjs', import.meta.url), [user, phase], {
+  const child = fork(new URL('./crash-executor.ts', import.meta.url), [user, phase], {
     stdio: ['ignore', 'ignore', 'inherit', 'ipc']
   });
   const timer = setTimeout(() => child.kill('SIGKILL'), 5000);

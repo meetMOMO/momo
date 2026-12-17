@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { asUser, sql, isLocalUser } from '@meetmomo/momo-database';
-import { fixture } from './fixture.ts';
+import { asTest, fixture } from './fixture.ts';
 import { chatRoutes } from '../dist/chat/routes.js';
 import { createEngine, executeTurn } from '../dist/chat/engine.js';
 import { claim } from '../dist/chat/store.js';
@@ -34,11 +34,13 @@ async function personal(t?) {
   const app = chatRoutes(engine, { local: true, key: randomUUID() }, () => {});
   let cookie = '';
   const request = (path?, body?, method = body ? 'POST' : 'GET') =>
-    app.request(path, {
-      method,
-      headers: { cookie, 'X-Momo': 'chat', 'Content-Type': 'application/json' },
-      body: body && JSON.stringify(body)
-    });
+    asTest(
+      app.request(path, {
+        method,
+        headers: { cookie, 'X-Momo': 'chat', 'Content-Type': 'application/json' },
+        body: body && JSON.stringify(body)
+      })
+    );
   const registered = await request('/login', {
     user: randomUUID().slice(0, 12),
     password: randomUUID(),

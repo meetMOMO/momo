@@ -474,7 +474,7 @@ function plan(overrides = {}) {
 }
 const onShift = new Date('2026-12-18T10:00:00Z');
 const offShift = new Date('2026-12-18T22:00:00Z');
-for (const [name, setup, expected] of <[string, any, string[]][]>[
+for (const [name, setup, expected] of [
   ['on shift, primary accepts', { at: onShift, answers: { primary: 'accepted' } }, ['primary:on:accepted']],
   [
     'on shift, refusal moves to backup',
@@ -494,7 +494,7 @@ for (const [name, setup, expected] of <[string, any, string[]][]>[
     ['next_shift:off:deferred']
   ],
   ['no valid plan', { at: onShift, answers: {}, plan: { owner: '待定' } }, ['none:off:no_plan']]
-])
+] as [string, any, string[]][])
   test(`002.10 · escalation ${name}`, async t => {
     const { a, engine, calls } = await fixture(t);
     const delivered = [];

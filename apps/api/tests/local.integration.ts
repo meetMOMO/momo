@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { asUser, sql, isLocalUser } from '@meetmomo/momo-database';
-import { fixture } from './fixture.ts';
+import { fixture, asTest } from './fixture.ts';
 import { chatRoutes } from '../dist/chat/routes.js';
 import { createEngine, executeTurn } from '../dist/chat/engine.js';
 import { claim } from '../dist/chat/store.js';
@@ -15,11 +15,13 @@ test('本机账号独立注册、校验与注销，模拟凭据不能跨入口�
   const user = randomUUID().slice(0, 12);
   const password = randomUUID();
   const request = (path?, cookie = '', body?) =>
-    app.request(path, {
-      method: body ? 'POST' : 'GET',
-      headers: { cookie, 'X-Momo': 'chat', 'Content-Type': 'application/json' },
-      body: body ? JSON.stringify(body) : undefined
-    });
+    asTest(
+      app.request(path, {
+        method: body ? 'POST' : 'GET',
+        headers: { cookie, 'X-Momo': 'chat', 'Content-Type': 'application/json' },
+        body: body ? JSON.stringify(body) : undefined
+      })
+    );
   const login = (data?) => request('/login', '', data);
   assert.equal((await login({ user, password })).status, 401);
   assert.equal((await login({ user: 'synthetic-a', password: 'local-a' })).status, 400);
@@ -135,11 +137,13 @@ test('智能体仅在本机按账号保存，版本冲突不能静默覆盖', as
   const { db, a } = await fixture(t);
   const app = chatRoutes(createEngine(db, ollamaProvider, isLocalUser), { local: true, key: randomUUID() }, () => {});
   const request = (cookie?, path?, method = 'GET', body?) =>
-    app.request(path, {
-      method,
-      headers: { cookie, 'X-Momo': 'chat', 'Content-Type': 'application/json' },
-      body: body && JSON.stringify(body)
-    });
+    asTest(
+      app.request(path, {
+        method,
+        headers: { cookie, 'X-Momo': 'chat', 'Content-Type': 'application/json' },
+        body: body && JSON.stringify(body)
+      })
+    );
   async function register() {
     const res = await request('', '/login', 'POST', {
       user: randomUUID().slice(0, 12),
@@ -324,11 +328,13 @@ async function localAccount(t?) {
   const app = chatRoutes(engine, { local: true, key: randomUUID() }, () => {});
   let cookie = '';
   const request = (path?, body?, method = body ? 'POST' : 'GET') =>
-    app.request(path, {
-      method,
-      headers: { cookie, 'X-Momo': 'chat', 'Content-Type': 'application/json' },
-      body: body && JSON.stringify(body)
-    });
+    asTest(
+      app.request(path, {
+        method,
+        headers: { cookie, 'X-Momo': 'chat', 'Content-Type': 'application/json' },
+        body: body && JSON.stringify(body)
+      })
+    );
   const registered = await request('/login', {
     user: randomUUID().slice(0, 12),
     password: randomUUID(),

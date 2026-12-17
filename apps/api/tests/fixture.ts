@@ -9,6 +9,9 @@ import type { Provider } from '@meetmomo/momo-llm';
 import type { TestContext } from 'node:test';
 
 type Options = { pool?: number; reviewUser?: string };
+// Tests read response bodies field by field. The web client checks the same shapes against the contract.
+export type TestResponse = Omit<Response, 'json'> & { json(): Promise<any> };
+export const asTest = (response: Response | Promise<Response>) => response as Promise<TestResponse>;
 
 export async function fixture(t: TestContext, options: Options = {}) {
   const db = connect(process.env.DATABASE_URL, options.pool ?? 4);
@@ -47,11 +50,13 @@ export async function fixture(t: TestContext, options: Options = {}) {
     assert.equal(login.status, 200);
     const cookie = login.headers.get('set-cookie').split(';')[0];
     function request(path?, method = 'GET', body?, session = cookie) {
-      return app.request(path, {
-        method,
-        headers: { 'X-Momo': 'chat', 'Content-Type': 'application/json', cookie: session },
-        body: body && JSON.stringify(body)
-      });
+      return asTest(
+        app.request(path, {
+          method,
+          headers: { 'X-Momo': 'chat', 'Content-Type': 'application/json', cookie: session },
+          body: body && JSON.stringify(body)
+        })
+      );
     }
     async function create() {
       const res = await request('/conversations', 'POST');
@@ -64,7 +69,7 @@ export async function fixture(t: TestContext, options: Options = {}) {
     const history = async (conversation = id, after = 0) => {
       const res = await request(`/conversations/${conversation}/turns?after=${after}`);
       assert.equal(res.status, 200);
-      return res.json();
+      return (await res.json()) as any;
     };
     // Rows are loosely typed on purpose: tests read the columns they assert on.
     const query = async (statement): Promise<any[]> => asUser(db, user, async tx => (await tx.execute(statement)).rows);

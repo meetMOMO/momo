@@ -72,7 +72,7 @@ test.each(['ready', 'missing', 'offline'])('模型列表 · 本机 %s 时优先�
   const local = { provider: 'ollama', model: 'qwen3:8b', state };
   const external = { provider: 'openai', model: env.OPENAI_MODEL, state: 'ready' };
   const engine = { provider: { modelStatus: async () => local }, openai: { modelStatus: async () => external } };
-  const app = chatRoutes(engine, { local: true, key: 'test' }, () => {});
+  const app = chatRoutes(engine as any, { local: true, key: 'test' }, () => {});
   const get = async () => (await app.request('/model')).json();
   const options = state === 'ready' ? [local, external] : [external];
   expect(await get()).toEqual({ ...options[0], options });
