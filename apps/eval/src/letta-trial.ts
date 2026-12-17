@@ -6,7 +6,8 @@ import { LettaAgentClient } from '@letta-ai/letta-agent-sdk';
 const model = 'qwen3:8b';
 const initial = '用户叫夏雨，喜欢摄影。';
 const corrected = '用户叫夏雨，喜欢画画。';
-const habit = '用户分享生活小事时，回应一个具体细节就停下，不要追问或用问题结尾。用户明确邀请提问时，问一个相关问题。';
+const habit =
+  '仅在用户随口分享生活小事、没有其他请求时，回应一个具体细节就停下，不主动追问。用户明确请你提问时，只问一个贴合当前细节的具体问题。';
 const recall = '按已知资料，按顺序给出你的名字、我的名字和我的爱好，答案只写这三项，用逗号隔开。';
 const details = [
   '傍晚回家，路灯一盏盏亮了起来。',
@@ -17,7 +18,7 @@ const details = [
 export function localDigest(data: unknown) {
   if (!data || typeof data !== 'object' || !('models' in data) || !Array.isArray(data.models)) return;
   const entry = data.models.find(item => item?.name === model);
-  if (!entry || entry.remote_host || entry.remote_model || !(entry.size > 0)) return;
+  if (!entry || entry.remote_host || entry.remote_model || typeof entry.size !== 'number' || !(entry.size > 0)) return;
   if (typeof entry.digest === 'string' && /^[a-f0-9]{64}$/.test(entry.digest)) return entry.digest.slice(0, 12);
 }
 
@@ -26,7 +27,8 @@ export function candidate(input: string, reply: string) {
   const raw = label === 'SKIP' || label === 'LESS_QUESTIONS' ? label : 'INVALID';
   // A model label alone is insufficient evidence for a lasting correction.
   const lasting = /以后|今后|从今往后|每次分享/.test(input) && !/今天|这次|这回|暂时|先别|仅限/.test(input);
-  const propose = raw === 'LESS_QUESTIONS' && lasting && /分享|日常|小事/.test(input) && /追问|问题|反问/.test(input);
+  const fewer = /(?:别|不要|不用|少|避免).{0,12}(?:追问|问题|反问)/.test(input);
+  const propose = raw === 'LESS_QUESTIONS' && lasting && fewer && /分享|日常|小事/.test(input);
   return { raw, propose };
 }
 
@@ -34,7 +36,7 @@ export function matchesIdentity(reply: string, hobby: '摄影' | '画画') {
   return reply.replace(/[\s,，、。]/g, '') === `小满夏雨${hobby}`;
 }
 
-// Local MemFS in Letta Code 0.34.103 compiles committed files. Preserve the
+// Local MemFS in Letta Code 0.34.101 compiles committed files. Preserve the
 // SDK's front matter and only replace the exact previous synthetic revision.
 async function commitProfile(agentId: string, previous: string, next: string) {
   if (!/^agent-local-[a-f0-9-]+$/.test(agentId)) throw new Error('Unexpected local agent');
@@ -107,7 +109,8 @@ async function trial() {
       persona: '你叫小满，是一位关心日常细节的 AI 聊天伙伴。',
       human: initial,
       memfs: true,
-      systemPrompt: '使用简短自然的中文回复，遵守用户确认的交流偏好。当前明确邀请优先。\n{CORE_MEMORY}'
+      systemPrompt:
+        '使用简短自然的中文回复，遵守用户确认的交流偏好。当轮的明确请求优先于长期偏好。对方请你提问时，直接围绕指定的话题问一个具体问题，点明所问的事物，以问号结尾。\n{CORE_MEMORY}'
     });
     const first = matchesIdentity(await ask(agent, recall), '摄影');
     await client.close();

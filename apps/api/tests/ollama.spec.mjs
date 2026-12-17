@@ -129,3 +129,14 @@ test('104 · 颜色直问只交付授权资料，缺记录也不借用角色或�
     '你提过自己喜欢摄影，也喜欢紫色。'
   );
 });
+
+test('005 · 倾听保留已说完的陈述，不把追问交付给用户，其他模式保留提问', async () => {
+  const generate = async (draft, mode = 'listen') => {
+    vi.stubGlobal('fetch', async () => Response.json(answer(draft)));
+    return provider.generate({ ...prompt, mode }, 'id', signal);
+  };
+  expect(await generate('原来是后来才知道的。你是什么感觉？')).toBe('原来是后来才知道的。');
+  expect(await generate('后来呢?')).toBe('我在听，你慢慢说。');
+  expect(await generate('嗯，我听着呢。')).toBe('嗯，我听着呢。');
+  expect(await generate('那盏灯是什么颜色的？', 'chat')).toBe('那盏灯是什么颜色的？');
+});

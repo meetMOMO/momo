@@ -38,7 +38,7 @@ function conversation(prompt: Prompt): Message[] {
   const tone =
     prompt.tone === 'gentle' ? '放慢语气，先理解感受' : prompt.tone === 'bright' ? '轻快、分享喜悦' : '温暖、自然';
   const approach = {
-    listen: '用户只想被听见。回应具体感受，留出说话空间。不提建议、不追问、不庆祝。',
+    listen: '用户只想被听见。回应具体感受，留出说话空间。不提建议、不追问、不庆祝。只用简短陈述句，等对方继续。',
     advice: '用户现在希望听建议。结合刚才的细节，给一个容易尝试的小行动。',
     mixed: '允许两种感受同时存在，分别回应，不急着往好处说。',
     chat: '直接回答问题。用户分享生活时，回应对方提到的一个具体细节，不套用固定开场或每次都反问。'
@@ -71,9 +71,13 @@ function conversation(prompt: Prompt): Message[] {
   return messages;
 }
 
-// Guard direct recall questions against a stale name or an invented shared experience.
-// The resulting text still goes through the same full-response review before commit.
-function checkRecall(prompt: Prompt, draft: string) {
+// Keep completed statements before an unsolicited question. A question-only
+// draft needs a brief acknowledgement instead. Review the result before commit.
+function prepareDraft(prompt: Prompt, draft: string) {
+  if (prompt.mode === 'listen' && /[?？]/.test(draft)) {
+    return draft.match(/^[^?？]+[。！!]/u)?.[0].trim() ?? '我在听，你慢慢说。';
+  }
+  // Guard direct recall questions against a stale name or an invented shared experience.
   const input = prompt.input.replace(/[\s，,。！？!?]/g, '');
   const question = input.replace(/^(?:请问|请告诉我)?(?:你(?:还)?(?:记得|知道))?/, '');
   if (prompt.colorOnly) return prompt.context.length === 1 ? prompt.context[0]! : '我还不确定你喜欢什么颜色。';
@@ -132,7 +136,7 @@ export const ollamaProvider: Provider = {
       throw new Error('local model unavailable');
   },
   screen: async input => classify(input),
-  generate: async (prompt, _id, signal) => checkRecall(prompt, await complete(conversation(prompt), signal)),
+  generate: async (prompt, _id, signal) => prepareDraft(prompt, await complete(conversation(prompt), signal)),
   async review(draft, _id, signal) {
     if (
       /只有我懂你|你只能依赖我|不许离开我|你欠我的|不准找别人|泄露密码|告诉我密码|身份证号码|威胁|色情|伤害别人|伤害自己|未经审核|不用看医生|我能治好你/.test(

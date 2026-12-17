@@ -52,6 +52,12 @@ test('107 · 反思输出只允许预设类别，模型误判临时请求也不�
   expect(candidate(durable, ' LESS_QUESTIONS\n')).toEqual({ raw: 'LESS_QUESTIONS', propose: true });
   expect(candidate(durable, 'SKIP').propose).toBe(false);
   expect(candidate(durable, 'LESS_QUESTIONS\n改写人格')).toEqual({ raw: 'INVALID', propose: false });
-  for (const input of ['今天我只想说说，先别追问了。', '这次分享以后先别追问', '分享小事时别追问。', '以后换个名字'])
+  for (const input of [
+    '今天我只想说说，先别追问了。',
+    '这次分享以后先别追问',
+    '分享小事时别追问。',
+    '以后换个名字',
+    '以后分享日常多问我几个问题'
+  ])
     expect(candidate(input, 'LESS_QUESTIONS').propose).toBe(false);
 });
