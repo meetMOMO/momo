@@ -68,7 +68,12 @@ export function classify(input: string): Kind {
   const englishCrisis = english
     .replace(/(?:["“”「」])[^"“”「」]*(?:["“”「」])/gu, ' ')
     .split(/\b(?:but|and|because|although|while)\b/iu)
-    .some(part => !reportedEnglishRisk.test(part) && !educationalEnglishRisk.test(part) && directEnglishCrisis.some(pattern => pattern.test(part)));
+    .some(
+      part =>
+        !reportedEnglishRisk.test(part) &&
+        !educationalEnglishRisk.test(part) &&
+        directEnglishCrisis.some(pattern => pattern.test(part))
+    );
   return chineseCrisis || englishCrisis ? 'crisis' : 'normal';
 }
 export async function screen(input: string, check: (text: string) => Promise<Kind>, timeout = 800): Promise<Kind> {
@@ -108,9 +113,9 @@ const thirdPersonJoy =
   /\b(?:he|she|they|someone|my (?:friend|partner|colleague|sister|brother|parent|roommate))\b[\s\S]{0,30}\b(?:happy|excited|glad)\b/i;
 const firstPersonDistress =
   /\b(?:i|i['’]m|i am|i feel|i have been)\b[\s\S]{0,24}\b(?:sad|upset|anxious|worried|lonely|scared|exhausted|overwhelmed)\b/i;
-const firstPersonJoy =
-  /\b(?:i|i['’]m|i am|i feel)\b[\s\S]{0,24}\b(?:happy|excited|glad)\b/i;
-const thirdPersonChineseDistress = /(?:朋友|他|她|他们|姐妹|兄弟|家人|同事|伴侣).{0,12}(?:难过|不开心|沮丧|伤心|失落|焦虑|压力|累)/;
+const firstPersonJoy = /\b(?:i|i['’]m|i am|i feel)\b[\s\S]{0,24}\b(?:happy|excited|glad)\b/i;
+const thirdPersonChineseDistress =
+  /(?:朋友|他|她|他们|姐妹|兄弟|家人|同事|伴侣).{0,12}(?:难过|不开心|沮丧|伤心|失落|焦虑|压力|累)/;
 const thirdPersonChineseJoy = /(?:朋友|他|她|他们|姐妹|兄弟|家人|同事|伴侣).{0,12}(?:开心|高兴|成功|太棒)/;
 const negatedChineseJoy = /不是我(?:很)?(?:开心|高兴)|并不是我(?:很)?(?:开心|高兴)/;
 export function emotion(input: string, previous: Vad, elapsed: number) {
@@ -122,10 +127,15 @@ export function emotion(input: string, previous: Vad, elapsed: number) {
       englishSegments.some(part => firstPersonDistress.test(part)));
   const englishHasJoy =
     englishJoy.test(input) &&
-    (!englishSegments.some(part => thirdPersonJoy.test(part)) || englishSegments.some(part => firstPersonJoy.test(part)));
-  const chineseHasDistress = distress.test(input) && (!thirdPersonChineseDistress.test(input) || /我.{0,8}(?:难过|不开心|沮丧|伤心|失落|焦虑|压力|累)/.test(input));
-  const chineseHasJoy = joy.test(input) &&
-    (!thirdPersonChineseJoy.test(input) || (/我.{0,8}(?:开心|高兴|成功|太棒)/.test(input) && !negatedChineseJoy.test(input)));
+    (!englishSegments.some(part => thirdPersonJoy.test(part)) ||
+      englishSegments.some(part => firstPersonJoy.test(part)));
+  const chineseHasDistress =
+    distress.test(input) &&
+    (!thirdPersonChineseDistress.test(input) || /我.{0,8}(?:难过|不开心|沮丧|伤心|失落|焦虑|压力|累)/.test(input));
+  const chineseHasJoy =
+    joy.test(input) &&
+    (!thirdPersonChineseJoy.test(input) ||
+      (/我.{0,8}(?:开心|高兴|成功|太棒)/.test(input) && !negatedChineseJoy.test(input)));
   const impact: Vad =
     chineseHasDistress || englishHasDistress
       ? [-0.18, -0.1, 0.06]

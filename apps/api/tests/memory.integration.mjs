@@ -715,9 +715,7 @@ test('109 · 英文多词颜色撤回和删除沿用颜色事实键，跨语言�
   await remember('I love photography.');
   await remember('My favourite colour is dark green.');
   assert.deepEqual((await ask('What are my interests?')).context, ['You mentioned that you like photography.']);
-  assert.deepEqual((await ask('Which colour is my favourite?')).context, [
-    'You mentioned that you like dark green.'
-  ]);
+  assert.deepEqual((await ask('Which colour is my favourite?')).context, ['You mentioned that you like dark green.']);
 
   await remember('I no longer like dark green anymore.');
   assert.doesNotMatch(JSON.stringify(await ask('What is my favourite colour?')), /dark green|墨绿色/);

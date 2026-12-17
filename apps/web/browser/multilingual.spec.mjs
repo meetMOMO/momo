@@ -96,7 +96,7 @@ async function mockChatApi(page, options = {}) {
 
 function seedLanguage(page, language) {
   return page.addInitScript(value => {
-    window.localStorage.setItem('ember.ui.language', value);
+    globalThis.localStorage.setItem('ember.ui.language', value);
   }, language);
 }
 
@@ -106,9 +106,9 @@ function browserDate(iso, language) {
 
 test('界面语言选择写入 localStorage，并在刷新后恢复', async ({ page }) => {
   await page.addInitScript(() => {
-    if (!window.sessionStorage.getItem('multilingual-language-seeded')) {
-      window.localStorage.setItem('ember.ui.language', 'zh-CN');
-      window.sessionStorage.setItem('multilingual-language-seeded', '1');
+    if (!globalThis.sessionStorage.getItem('multilingual-language-seeded')) {
+      globalThis.localStorage.setItem('ember.ui.language', 'zh-CN');
+      globalThis.sessionStorage.setItem('multilingual-language-seeded', '1');
     }
   });
   await mockChatApi(page);
@@ -121,7 +121,7 @@ test('界面语言选择写入 localStorage，并在刷新后恢复', async ({ p
   await expect(page.getByLabel('Interface language', { exact: true })).toHaveValue('en');
   await expect(page.getByRole('button', { name: 'Memory & data', exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Greetings and speech', exact: true })).toBeVisible();
-  await expect(page.evaluate(() => window.localStorage.getItem('ember.ui.language'))).resolves.toBe('en');
+  await expect(page.evaluate(() => globalThis.localStorage.getItem('ember.ui.language'))).resolves.toBe('en');
 
   await page.reload();
   await expect(page.getByLabel('Interface language', { exact: true })).toHaveValue('en');
@@ -129,7 +129,7 @@ test('界面语言选择写入 localStorage，并在刷新后恢复', async ({ p
 
   await page.getByLabel('Interface language', { exact: true }).selectOption('zh-CN');
   await expect(page.getByLabel('界面语言', { exact: true })).toHaveValue('zh-CN');
-  await expect(page.evaluate(() => window.localStorage.getItem('ember.ui.language'))).resolves.toBe('zh-CN');
+  await expect(page.evaluate(() => globalThis.localStorage.getItem('ember.ui.language'))).resolves.toBe('zh-CN');
 });
 
 test('记忆日期、角色设置、问候和语音面板跟随界面语言切换', async ({ page }) => {

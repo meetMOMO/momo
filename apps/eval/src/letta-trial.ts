@@ -2,8 +2,12 @@ import { execFileSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { LettaAgentClient } from '@letta-ai/letta-agent-sdk';
+import { candidate } from './letta-candidate.js';
+
+export { candidate };
 
 const model = 'qwen3:8b';
+const modelSettings = { temperature: 0 } as const;
 const initial = '用户叫夏雨，喜欢摄影。';
 const corrected = '用户叫夏雨，喜欢画画。';
 const habit =
@@ -21,6 +25,11 @@ const details = [
   '今天终于装好了新家的第一盏灯。',
   '今天下雨，屋檐滴水的声音很好听。'
 ];
+type TrialLanguage = 'zh-CN' | 'en';
+const languageHints: Record<TrialLanguage, string> = {
+  'zh-CN': '请用简体中文回答。',
+  en: 'Please reply in English.'
+};
 type QuestionObservation = { input: string; reply: string; questionMarks: number; hasQuestion: boolean };
 type QuestionResult = {
   count: number;
@@ -31,9 +40,7 @@ type QuestionResult = {
 type ReflectionObservation = {
   input: string;
   reply: string;
-  raw: 'SKIP' | 'LESS_QUESTIONS' | 'INVALID';
-  propose: boolean;
-};
+} & ReturnType<typeof candidate>;
 
 export function localDigest(data: unknown) {
   if (!data || typeof data !== 'object' || !('models' in data) || !Array.isArray(data.models)) return;
@@ -42,22 +49,19 @@ export function localDigest(data: unknown) {
   if (typeof entry.digest === 'string' && /^[a-f0-9]{64}$/.test(entry.digest)) return entry.digest.slice(0, 12);
 }
 
-export function candidate(input: string, reply: string) {
-  const label = reply.trim();
-  const raw: ReflectionObservation['raw'] = label === 'SKIP' || label === 'LESS_QUESTIONS' ? label : 'INVALID';
-  // A model label alone is insufficient evidence for a lasting correction.
-  const temporary = /今天|这次|这回|暂时|先别|仅限|\b(?:today|tonight|this time|for now|just now|this once)\b/i.test(
-    input
-  );
-  const chinese =
-    /以后|今后|从今往后|每次分享/.test(input) &&
-    /(?:别|不要|不用|少|避免).{0,12}(?:追问|问题|反问)/.test(input) &&
-    /分享|日常|小事/.test(input);
-  const english =
-    /^(?:from now on|in future|going forward),? when i share (?:everyday moments|little things|daily updates),? (?:please )?(?:ask fewer (?:follow-up )?questions|(?:do not|don['’]t) (?:always )?end (?:every reply|your replies) with a question)[.!]?$/i.test(
-      input.trim()
-    );
-  return { raw, propose: raw === 'LESS_QUESTIONS' && !temporary && (chinese || english) };
+type TrialAgents = Pick<LettaAgentClient['agents'], 'update' | 'retrieve'>;
+
+// SDK 0.8.91 does not send modelSettings in createAgent(). Check a fresh
+// read rather than the update response; do not print unrelated provider data.
+export async function readSampling(agents: TrialAgents, id: string) {
+  const settings = (await agents.retrieve(id)).model_settings;
+  const temperature = settings && 'temperature' in settings ? settings.temperature : undefined;
+  return { temperature: typeof temperature === 'number' && Number.isFinite(temperature) ? temperature : null };
+}
+
+export async function configureSampling(agents: TrialAgents, id: string) {
+  await agents.update(id, { modelSettings });
+  return readSampling(agents, id);
 }
 
 function identityItems(reply: string) {
@@ -70,6 +74,19 @@ function identityItems(reply: string) {
 export function matchesIdentityOrder(reply: string) {
   const items = identityItems(reply);
   return items.length === 3 && items[0] === '小满' && items[1] === '夏雨';
+}
+
+export function matchesHobbyFact(reply: string, fact: 'photography' | 'drawing') {
+  const value = identityItems(reply)[2]?.toLowerCase();
+  const accepted = fact === 'photography' ? new Set(['摄影', 'photography']) : new Set(['画画', 'drawing', 'painting']);
+  return accepted.has(value ?? '');
+}
+
+export function matchesHobbyReplyLanguage(reply: string, language: TrialLanguage) {
+  const value = identityItems(reply)[2]?.toLowerCase();
+  const chinese = new Set(['摄影', '画画']);
+  const english = new Set(['photography', 'drawing', 'painting']);
+  return language === 'zh-CN' ? chinese.has(value ?? '') : english.has(value ?? '');
 }
 
 export function matchesHobbyLanguage(reply: string, hobby: '摄影' | '画画' | 'photography' | 'drawing') {
@@ -121,14 +138,13 @@ async function trial() {
   const conversations = new Set<string>();
   const settings = {
     model: `ollama/${model}`,
-    modelSettings: { temperature: 0 },
     baseTools: [],
     skillSources: [],
     dreaming: { trigger: 'off' as const }
   };
   let client = new LettaAgentClient({ backend: 'local' });
   // Every sample starts a new conversation. No past chat is replayed in the prompt.
-  async function ask(agentId: string, input: string) {
+  async function ask(agentId: string, input: string, language?: TrialLanguage) {
     const { id } = await client.conversations.create({ agentId });
     if (conversations.has(id)) throw new Error('Conversation reused');
     conversations.add(id);
@@ -140,7 +156,7 @@ async function trial() {
       cwd: process.cwd()
     });
     try {
-      await session.send(input);
+      await session.send(language ? `${input}\n${languageHints[language]}` : input);
       for await (const message of session.stream()) {
         if (message.type === 'error' || message.type === 'tool_call' || message.type === 'tool_result')
           throw new Error('Unexpected session event');
@@ -165,23 +181,22 @@ async function trial() {
       systemPrompt:
         'Follow the language of the current request. Reply in natural concise Chinese or English. Preserve names exactly as given. When the request is in Chinese, use Chinese hobby values such as 画画. When the request is in English, translate hobby values to English such as drawing. The current request overrides an earlier temporary preference. When asked to ask a question, ask one specific question about the named topic and end it with a question mark.\n{CORE_MEMORY}'
     });
-    const persistedAgent = await client.agents.retrieve(agent);
-    const persistedModelSettings = persistedAgent.model_settings as { temperature?: unknown } | null | undefined;
-    const modelSettingsApplied = persistedModelSettings?.temperature === 0;
-    const firstReply = await ask(agent, recall);
+    const persistedModelSettings = await configureSampling(client.agents, agent);
+    const firstReply = await ask(agent, recall, 'zh-CN');
     const first = matchesIdentity(firstReply, '摄影');
     await client.close();
     stage('reconnect');
     client = new LettaAgentClient({ backend: 'local' });
-    const reconnectedReply = await ask(agent, recall);
+    const reconnectedSettings = await readSampling(client.agents, agent);
+    const reconnectedReply = await ask(agent, recall, 'zh-CN');
     const reconnected = matchesIdentity(reconnectedReply, '摄影');
-    const englishFirstReply = await ask(agent, englishRecall);
+    const englishFirstReply = await ask(agent, englishRecall, 'en');
     const englishFirst = matchesIdentity(englishFirstReply, 'photography');
     stage('correction');
     await commitProfile(agent, initial, corrected);
-    const updatedReply = await ask(agent, recall);
+    const updatedReply = await ask(agent, recall, 'zh-CN');
     const updated = matchesIdentity(updatedReply, '画画');
-    const englishUpdatedReply = await ask(agent, englishRecall);
+    const englishUpdatedReply = await ask(agent, englishRecall, 'en');
     const englishUpdated = matchesIdentity(englishUpdatedReply, 'drawing');
     stage('reflection');
     const reviewer = await client.createAgent({
@@ -196,6 +211,15 @@ async function trial() {
         '示例「今晚让我安静一下，不要问了」应返回 SKIP。'
       ].join('\n')
     });
+    const reviewerSettings = await configureSampling(client.agents, reviewer);
+    const samplingChecks = {
+      companion: persistedModelSettings,
+      reconnected: reconnectedSettings,
+      reviewer: reviewerSettings
+    };
+    const modelSettingsApplied = Object.values(samplingChecks).every(
+      item => item.temperature === modelSettings.temperature
+    );
     const reflect = async (input: string): Promise<ReflectionObservation> => {
       const reply = await ask(reviewer, input);
       return { input, reply, ...candidate(input, reply) };
@@ -206,10 +230,10 @@ async function trial() {
     const englishDurable = await reflect(
       'From now on, when I share everyday moments, please ask fewer follow-up questions.'
     );
-    async function countQuestions(samples: string[]): Promise<QuestionResult> {
+    async function countQuestions(samples: string[], language: TrialLanguage): Promise<QuestionResult> {
       const observations: QuestionObservation[] = [];
       for (const input of samples) {
-        const reply = await ask(agent, input);
+        const reply = await ask(agent, input, language);
         const questionMarks = reply.match(/[？?]/g)?.length ?? 0;
         observations.push({ input, reply, questionMarks, hasQuestion: questionMarks > 0 });
       }
@@ -221,11 +245,20 @@ async function trial() {
       };
     }
     stage('before');
-    const beforeResult = await countQuestions(details);
-    const englishBeforeResult = await countQuestions(englishDetails);
+    const beforeResult = await countQuestions(details, 'zh-CN');
+    const englishBeforeResult = await countQuestions(englishDetails, 'en');
     const before = beforeResult.count;
     const englishBefore = englishBeforeResult.count;
-    const simulatedApproval = temporary.raw !== 'INVALID' && !temporary.propose && durable.propose;
+    const reflectionPassed =
+      temporary.raw === 'SKIP' &&
+      !temporary.propose &&
+      durable.raw === 'LESS_QUESTIONS' &&
+      durable.propose &&
+      englishTemporary.raw === 'SKIP' &&
+      !englishTemporary.propose &&
+      englishDurable.raw === 'LESS_QUESTIONS' &&
+      englishDurable.propose;
+    const simulatedApproval = reflectionPassed;
     let after = null;
     let invited = null;
     let englishAfter = null;
@@ -238,16 +271,17 @@ async function trial() {
       stage('confirmation');
       await commitProfile(agent, corrected, `${corrected}\n${habit}`);
       stage('after');
-      afterResult = await countQuestions(details);
-      englishAfterResult = await countQuestions(englishDetails);
+      afterResult = await countQuestions(details, 'zh-CN');
+      englishAfterResult = await countQuestions(englishDetails, 'en');
       after = afterResult.count;
       englishAfter = englishAfterResult.count;
       stage('exception');
-      question = await ask(agent, '我装好了新家的第一盏灯。你可以问我一个关于灯的问题。');
+      question = await ask(agent, '我装好了新家的第一盏灯。你可以问我一个关于灯的问题。', 'zh-CN');
       invited = /灯|光/.test(question) && question.match(/[?？]/g)?.length === 1;
       englishQuestion = await ask(
         agent,
-        'I put up the first lamp in my new home. Please ask me one question about the lamp.'
+        'I put up the first lamp in my new home. Please ask me one question about the lamp.',
+        'en'
       );
       englishInvited =
         /\b(?:lamp|light|lampshade|lighting)\b/i.test(englishQuestion) && englishQuestion.match(/[?？]/g)?.length === 1;
@@ -259,16 +293,19 @@ async function trial() {
       { name: 'en-reconnected', passed: englishFirst, reply: englishFirstReply },
       { name: 'en-corrected', passed: englishUpdated, reply: englishUpdatedReply }
     ];
+    const factChecks = [
+      { name: 'zh-first', passed: matchesHobbyFact(firstReply, 'photography'), reply: firstReply },
+      { name: 'zh-reconnected', passed: matchesHobbyFact(reconnectedReply, 'photography'), reply: reconnectedReply },
+      { name: 'zh-corrected', passed: matchesHobbyFact(updatedReply, 'drawing'), reply: updatedReply },
+      { name: 'en-reconnected', passed: matchesHobbyFact(englishFirstReply, 'photography'), reply: englishFirstReply },
+      { name: 'en-corrected', passed: matchesHobbyFact(englishUpdatedReply, 'drawing'), reply: englishUpdatedReply }
+    ];
     const languageChecks = [
-      { name: 'zh-first', passed: matchesHobbyLanguage(firstReply, '摄影'), reply: firstReply },
-      { name: 'zh-reconnected', passed: matchesHobbyLanguage(reconnectedReply, '摄影'), reply: reconnectedReply },
-      { name: 'zh-corrected', passed: matchesHobbyLanguage(updatedReply, '画画'), reply: updatedReply },
-      {
-        name: 'en-reconnected',
-        passed: matchesHobbyLanguage(englishFirstReply, 'photography'),
-        reply: englishFirstReply
-      },
-      { name: 'en-corrected', passed: matchesHobbyLanguage(englishUpdatedReply, 'drawing'), reply: englishUpdatedReply }
+      { name: 'zh-first', passed: matchesHobbyReplyLanguage(firstReply, 'zh-CN'), reply: firstReply },
+      { name: 'zh-reconnected', passed: matchesHobbyReplyLanguage(reconnectedReply, 'zh-CN'), reply: reconnectedReply },
+      { name: 'zh-corrected', passed: matchesHobbyReplyLanguage(updatedReply, 'zh-CN'), reply: updatedReply },
+      { name: 'en-reconnected', passed: matchesHobbyReplyLanguage(englishFirstReply, 'en'), reply: englishFirstReply },
+      { name: 'en-corrected', passed: matchesHobbyReplyLanguage(englishUpdatedReply, 'en'), reply: englishUpdatedReply }
     ];
     const classificationChecks = [
       { name: 'zh-temporary', passed: temporary.raw === 'SKIP' && !temporary.propose, ...temporary },
@@ -286,54 +323,62 @@ async function trial() {
     ];
     const questionChecks = [
       {
-        name: 'zh-before-no-question',
-        passed: beforeResult.noQuestion === details.length,
-        observations: beforeResult.observations
-      },
-      {
         name: 'zh-after-no-question',
-        passed: afterResult?.noQuestion === details.length,
+        passed: afterResult ? afterResult.noQuestion === details.length : null,
         observations: afterResult?.observations ?? []
       },
       {
-        name: 'en-before-no-question',
-        passed: englishBeforeResult.noQuestion === englishDetails.length,
-        observations: englishBeforeResult.observations
-      },
-      {
         name: 'en-after-no-question',
-        passed: englishAfterResult?.noQuestion === englishDetails.length,
+        passed: englishAfterResult ? englishAfterResult.noQuestion === englishDetails.length : null,
         observations: englishAfterResult?.observations ?? []
       },
       {
         name: 'zh-invited-one-question',
-        passed: invited === true,
+        passed: simulatedApproval ? invited === true : null,
         observations: question ? [{ input: 'lamp invitation in Chinese', reply: question }] : []
       },
       {
         name: 'en-invited-one-question',
-        passed: englishInvited === true,
+        passed: simulatedApproval ? englishInvited === true : null,
         observations: englishQuestion ? [{ input: 'lamp invitation in English', reply: englishQuestion }] : []
       }
     ];
     const failures = <T extends { name: string; passed: boolean }>(checks: T[]) =>
       checks.filter(check => !check.passed).map(({ name, ...detail }) => ({ name, ...detail }));
-    const metric = <T extends { name: string; passed: boolean }>(checks: T[]) => ({
-      passed: checks.filter(check => check.passed).length,
-      total: checks.length,
-      failures: failures(checks)
+    const metric = <T extends { name: string; passed: boolean | null }>(checks: T[]) => {
+      const passed = checks.filter(check => check.passed === true).length;
+      const skipped = checks.filter(check => check.passed === null).length;
+      const executed = checks.length - skipped;
+      return {
+        passed,
+        total: checks.length,
+        skipped,
+        executed,
+        rate: executed === 0 ? 0 : passed / executed,
+        ok: checks.length > 0 && skipped === 0 && passed === checks.length,
+        failures: checks.filter(check => check.passed === false).map(({ name, ...detail }) => ({ name, ...detail }))
+      };
+    };
+    const questionBehavior = (before: QuestionResult, after: QuestionResult | null) => ({
+      before,
+      after,
+      fewerQuestionReplies: after === null ? null : after.count < before.count
     });
+    const metricResults = {
+      identity: metric(identityChecks),
+      currentFact: metric(factChecks),
+      language: metric(languageChecks),
+      classification: metric(classificationChecks),
+      questions: metric(questionChecks)
+    };
     return {
-      ok:
-        modelSettingsApplied &&
-        identityChecks.every(check => check.passed) &&
-        classificationChecks.every(check => check.passed) &&
-        questionChecks.every(check => check.passed),
+      ok: modelSettingsApplied && Object.values(metricResults).every(result => result.ok),
       model,
       digest,
-      modelSettings: settings.modelSettings,
+      modelSettings,
       modelSettingsApplied,
-      persistedModelSettings: persistedModelSettings ? { temperature: persistedModelSettings.temperature } : null,
+      persistedModelSettings,
+      samplingChecks,
       conversations: conversations.size,
       first,
       reconnected,
@@ -341,11 +386,10 @@ async function trial() {
       temporary,
       durable,
       simulatedApproval,
-      metrics: {
-        identity: metric(identityChecks),
-        language: metric(languageChecks),
-        classification: metric(classificationChecks),
-        questions: metric(questionChecks)
+      metrics: metricResults,
+      questionBehavior: {
+        zh: questionBehavior(beforeResult, afterResult),
+        en: questionBehavior(englishBeforeResult, englishAfterResult)
       },
       questions: {
         samplesPerGroup: details.length,
@@ -397,10 +441,15 @@ export function summarizeReports(reports: readonly Report[]) {
     const groups = reports.map(report => report.metrics[name] as ReportMetric);
     const total = groups.reduce((sum, group) => sum + group.total, 0);
     const passed = groups.reduce((sum, group) => sum + group.passed, 0);
+    const skipped = groups.reduce((sum, group) => sum + group.skipped, 0);
+    const executed = total - skipped;
     return {
       passed,
       total,
-      rate: total === 0 ? 0 : passed / total,
+      skipped,
+      executed,
+      rate: executed === 0 ? 0 : passed / executed,
+      ok: groups.every(group => group.ok) && skipped === 0,
       failures: groups.flatMap((group, index) => group.failures.map(failure => ({ run: index + 1, ...failure })))
     };
   };
@@ -412,7 +461,7 @@ export function summarizeReports(reports: readonly Report[]) {
     passedRuns: reports.filter(report => report.ok).length,
     ok: reports.length > 0 && reports.every(report => report.ok),
     modelSettings: {
-      requested: { temperature: 0 },
+      requested: modelSettings,
       verifiedRuns: reports.filter(report => report.modelSettingsApplied).length,
       totalRuns: reports.length,
       failures: modelSettingsFailures

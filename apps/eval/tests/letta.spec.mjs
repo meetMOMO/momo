@@ -6,7 +6,9 @@ import { isolatedTrial, parseRunCount } from '../dist/letta.js';
 import {
   candidate,
   localDigest,
+  matchesHobbyFact,
   matchesHobbyLanguage,
+  matchesHobbyReplyLanguage,
   matchesIdentity,
   matchesIdentityOrder,
   summarizeReports
@@ -101,25 +103,38 @@ test('208 · 重复运行参数有界，四类指标保留分母和失败原文'
   expect(parseRunCount('3')).toBe(3);
   for (const value of ['0', '6', '1.5', 'many']) expect(() => parseRunCount(value)).toThrow();
 
-  const metric = (passed, total, failures = []) => ({ passed, total, failures });
+  const metric = (passed, total, failures = [], skipped = 0) => {
+    const executed = total - skipped;
+    return {
+      passed,
+      total,
+      skipped,
+      executed,
+      rate: executed === 0 ? 0 : passed / executed,
+      ok: skipped === 0 && passed === total,
+      failures
+    };
+  };
   const report = (ok, modelSettingsApplied, identityPassed, languagePassed) => ({
     ok,
     modelSettingsApplied,
     metrics: {
       identity: metric(identityPassed, 5, identityPassed === 5 ? [] : [{ name: 'en-corrected', reply: 'bad' }]),
+      currentFact: metric(identityPassed, 5, identityPassed === 5 ? [] : [{ name: 'en-corrected', reply: 'bad' }]),
       language: metric(
         languagePassed,
         5,
         languagePassed === 5 ? [] : [{ name: 'en-corrected', reply: '小满, 夏雨, 画画' }]
       ),
       classification: metric(4, 4),
-      questions: metric(5, 6, [{ name: 'en-invited-one-question', observations: [{ reply: 'two? questions?' }] }])
+      questions: metric(5, 6, [{ name: 'en-invited-one-question', observations: [{ reply: 'two? questions?' }] }], 0)
     }
   });
   const summary = summarizeReports([report(true, true, 5, 5), report(false, false, 4, 4)]);
   expect(summary).toMatchObject({ runs: 2, passedRuns: 1, ok: false });
   expect(summary.modelSettings).toMatchObject({ requested: { temperature: 0 }, verifiedRuns: 1, totalRuns: 2 });
   expect(summary.metrics.identity).toMatchObject({ passed: 9, total: 10, rate: 0.9 });
+  expect(summary.metrics.currentFact).toMatchObject({ passed: 9, total: 10, rate: 0.9 });
   expect(summary.metrics.identity.failures).toEqual([{ run: 2, name: 'en-corrected', reply: 'bad' }]);
   expect(summary.metrics.questions.failures[0]).toMatchObject({ run: 1, name: 'en-invited-one-question' });
 });
@@ -130,4 +145,13 @@ test('208 · 身份顺序与回复语言分开判定', () => {
   expect(matchesHobbyLanguage('小满, 夏雨, 画画', '画画')).toBe(true);
   expect(matchesHobbyLanguage('小满, 夏雨, 画画', 'drawing')).toBe(false);
   expect(matchesIdentity('小满, 夏雨, painting', 'drawing')).toBe(true);
+});
+
+test('208 · 当前事实正确与本轮回复语言分开核验', () => {
+  expect(matchesHobbyFact('小满, 夏雨, drawing', 'drawing')).toBe(true);
+  expect(matchesHobbyFact('小满, 夏雨, 画画', 'drawing')).toBe(true);
+  expect(matchesHobbyFact('小满, 夏雨, photography', 'drawing')).toBe(false);
+  expect(matchesHobbyReplyLanguage('小满, 夏雨, 画画', 'zh-CN')).toBe(true);
+  expect(matchesHobbyReplyLanguage('小满, 夏雨, drawing', 'en')).toBe(true);
+  expect(matchesHobbyReplyLanguage('小满, 夏雨, 画画', 'en')).toBe(false);
 });

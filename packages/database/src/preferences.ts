@@ -132,8 +132,9 @@ export function preferenceQuestions(input: string) {
     preference:
       other.find(
         q =>
-          /喜欢|偏好|爱好|我的?兴趣|兴趣.*推荐|\bmy (?:favou?rite |previous )?(?:hobby|hobbies|interests)\b|\bwhat are my (?:hobbies|interests)\b/i.test(q) ||
-          hobbyStatement(q)
+          /喜欢|偏好|爱好|我的?兴趣|兴趣.*推荐|\bmy (?:favou?rite |previous )?(?:hobby|hobbies|interests)\b|\bwhat are my (?:hobbies|interests)\b/i.test(
+            q
+          ) || hobbyStatement(q)
       ) ??
       broad ??
       activity ??
