@@ -75,11 +75,12 @@ function conversation(prompt: Prompt): Message[] {
 function checkRecall(prompt: Prompt, draft: string) {
   const input = prompt.input.replace(/[\s，,。！？!?]/g, '');
   const question = input.replace(/^(?:请问|请告诉我)?(?:你(?:还)?(?:记得|知道))?/, '');
+  if (prompt.colorOnly) return prompt.context[0] ?? '我还不确定你喜欢什么颜色。';
   if (
-    /^(?:我喜欢什么|我的?(?:爱好|兴趣|偏好)(?:是什么)?)(?:吗|呢|来着)?$/.test(question) &&
-    prompt.context.length === 1
+    /^(?:我喜欢(?:什么|啥)|我的?(?:爱好|兴趣|偏好)(?:是什么)?)(?:吗|呢|来着)?$/.test(question) &&
+    prompt.context.length
   )
-    return prompt.context[0]!;
+    return prompt.context.join('');
   if (
     prompt.userName !== undefined &&
     /^(?:我叫什么(?:名字)?|我的?(?:名字|姓名|称呼)(?:是(?:什么|啥))?)(?:吗|呢|来着)?$/.test(question)

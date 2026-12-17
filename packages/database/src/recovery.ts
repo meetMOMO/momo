@@ -73,8 +73,11 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
         await tx.execute(
           sql`update accounts set data_version=${d.version},source_no=greatest(source_no,${d.cutoff}) where user_id=${user} and data_version<${d.version}`
         );
+        // A snapshot from before 0013 still stores the original colors as preferences.
         await tx.execute(
-          sql`delete from facts where user_id=${user} and source_no<=${d.cutoff} and (${full} or fact_key=${d.fact_key} or source_no=any((select extras from deletions where id=${d.id})::int[]))`
+          sql`delete from facts where user_id=${user} and source_no<=${d.cutoff} and (${full} or fact_key=${d.fact_key}
+            or (${d.fact_key}='color' and fact_key='preference' and value in ('蓝色','绿色'))
+            or source_no=any((select extras from deletions where id=${d.id})::int[]))`
         );
         await tx.execute(
           sql`update facts f set retained_by=${d.id} from deletions d where f.user_id=${user} and d.id=${d.id} and f.source_no=any(d.sources)`

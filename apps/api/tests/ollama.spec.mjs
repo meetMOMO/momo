@@ -116,3 +116,11 @@ test('104 · 直接追问爱好时不把模型生成的摄影细节当作共同�
   const reply = await provider.generate({ ...prompt, input: '你还记得我的爱好吗？', context }, 'id', signal);
   expect(reply).toBe(context[0]);
 });
+
+test('104 · 颜色直问只交付授权资料，缺记录也不借用角色或虚构的偏好', async () => {
+  vi.stubGlobal('fetch', async () => Response.json(answer('你上次拍的蓝色剪影很好看。')));
+  const ask = context =>
+    provider.generate({ ...prompt, input: '我最喜欢的颜色是什么？', colorOnly: true, context }, 'id', signal);
+  expect(await ask(['你提过自己喜欢紫色。'])).toBe('你提过自己喜欢紫色。');
+  expect(await ask([])).toMatch(/不确定/);
+});

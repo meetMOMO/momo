@@ -7,6 +7,7 @@ const names = {
   housing: '找房近况',
   name: '称呼',
   preference: '个人偏好',
+  color: '喜欢的颜色',
   job: '求职近况',
   all: '全部数据'
 };
@@ -194,7 +195,7 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
             允许长期记忆
           </label>
           {settings.enabled && settings.facts.length === 0 && (
-            <p>还没有已记录的事实。可以在聊天里说「我的名字是小雨」或「我住在苏州」。</p>
+            <p>还没有已记录的事实。可以在聊天里说「我的名字是小雨」或「我最喜欢的颜色是紫色」。</p>
           )}
           {settings.enabled &&
             settings.facts.map(f => (

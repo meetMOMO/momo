@@ -104,3 +104,37 @@ test('旧姓名修复只使用当前授权和版本的有效来源，重复执�
   await repair();
   assert.deepEqual(await names(), []);
 });
+
+test('104 · 旧偏好只拆分已有颜色，保留原始来源与有效期，重复迁移不恢复被删记录', async t => {
+  const { a } = await fixture(t);
+  const operator = connect(process.env.TEST_OPERATOR_URL);
+  t.after(() => operator.$client.end());
+  const migration = await readFile(
+    new URL('../../../packages/database/drizzle/0013_separate_color.sql', import.meta.url),
+    'utf8'
+  );
+  const repair = () => operator.execute(sql.raw(migration));
+  await a.request('/memory', 'PUT', { enabled: true });
+  for (const input of ['我喜欢蓝色', '我喜欢绿色', '我喜欢摄影']) {
+    await a.send(input);
+    await a.run();
+  }
+  await a.query(sql`update facts set fact_key='preference',state='confirmed' where fact_key='color'`);
+  await a.query(sql`update turns set used_keys='{preference}'`);
+  const rows = () =>
+    a.query(sql`select fact_key,value,turn_id,source_no,valid_from,valid_until from facts order by source_no`);
+  const old = await rows();
+  await repair();
+  await repair();
+  assert.deepEqual(
+    await rows(),
+    old.map(f => ({ ...f, fact_key: f.value === '摄影' ? 'preference' : 'color' }))
+  );
+  const { revision } = await (await a.request('/deletions/preview', 'POST', { key: 'color' })).json();
+  assert.equal((await a.request('/deletions', 'POST', { key: 'color', revision })).status, 201);
+  await repair();
+  assert.deepEqual(
+    (await rows()).map(f => f.value),
+    ['摄影']
+  );
+});

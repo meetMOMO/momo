@@ -243,7 +243,7 @@ async function prepare(engine: Engine, t: Turn): Promise<Candidate> {
           context: memory.context,
           history,
           ...(engine.provider.localModel
-            ? { agent: relation.agent_profile ?? defaultAgent, userName: memory.userName }
+            ? { agent: relation.agent_profile ?? defaultAgent, userName: memory.userName, colorOnly: memory.colorOnly }
             : {})
         },
         id,

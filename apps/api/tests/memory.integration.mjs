@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import {
   connect,
+  processJob,
   sql,
   takeJob,
   renew,
@@ -553,4 +554,82 @@ test('105 · 按本地日查询有效区间，跨午夜、同日多次搬家和�
   await record('我搬到宁波了');
   assert.match((await send('2026-12-02 我住哪？')).answer, /具体时段/);
   assert.match((await send('我明天住哪？')).answer, /没有可以确认/);
+});
+
+test('104 · 颜色与摄影独立跨会话召回、更正和撤回，历史值不进入当前问答', async t => {
+  const { a, b, provider, prompts, send, take, finish, facts, toggle, clock } = await setup(t);
+  provider.localModel = 'qwen3:8b';
+  const remember = async text => assert.ok(await finish(await take((await send(text)).job)));
+  const ask = async input => (await send(input, await a.create())).answer;
+  await remember('我最喜欢的颜色是紫色。');
+  await remember('我喜欢摄影。');
+  assert.deepEqual(
+    (await facts())
+      .filter(f => f.active)
+      .map(f => f.value)
+      .sort(),
+    ['摄影', '紫色']
+  );
+  for (const text of ['我最喜欢的颜色是什么？', '你还记得我喜欢什么颜色吗？', '我喜欢哪种颜色']) {
+    assert.match(await ask(text), /紫色/);
+    assert.equal(prompts.at(-1).colorOnly, true);
+    assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /摄影/);
+  }
+  assert.match(await ask('我的爱好是什么？'), /摄影/);
+  assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /紫色/);
+  assert.equal(await ask('你喜欢什么颜色？'), '没有记录');
+  await ask('我喜欢什么？');
+  assert.match(prompts.at(-1).context.join(''), /摄影.*紫色/);
+  await toggle(true, b);
+  assert.doesNotMatch((await send('我喜欢什么颜色？', b.id, b)).answer, /紫色|摄影/);
+  clock.setTime(+clock + day);
+  await remember('我现在更喜欢红色了。');
+  assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /紫色/);
+  assert.equal((await send('我不喜欢紫色了')).job, undefined);
+  assert.match((await send('我喜欢什么颜色？')).answer, /红色/);
+  assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /摄影|紫色/);
+  assert.match(await ask('我以前喜欢什么颜色？'), /紫色/);
+  await remember('我不再喜欢红色了');
+  assert.doesNotMatch((await send('我喜欢什么颜色？')).answer, /红色|紫色|摄影/);
+  assert.match(await ask('我以前喜欢什么颜色？'), /红色/);
+  assert.match(await ask('我喜欢什么？'), /摄影/);
+});
+
+test('104 · 同轮颜色与兴趣经后台确认，单独忘记颜色保留摄影并清除导出中的颜色', async t => {
+  const ctx = await setup(t);
+  const { a, worker, send, take, facts, erase, clock } = ctx;
+  const { job } = await send('我喜欢蓝色，也喜欢摄影。');
+  assert.ok(await processJob(worker, await take(job), clock, async () => ''));
+  assert.equal((await facts()).filter(f => f.active && f.state === 'confirmed').length, 2);
+  assert.match((await send('我喜欢什么颜色？', await a.create())).answer, /蓝色/);
+  await erase('color');
+  assert.deepEqual(
+    (await facts()).map(f => f.value),
+    ['摄影']
+  );
+  assert.doesNotMatch((await send('我以前喜欢什么颜色？', await a.create())).answer, /蓝色|摄影/);
+  assert.match((await send('我喜欢什么？', await a.create())).answer, /摄影/);
+  const { body } = await deliverExport(ctx, a);
+  assert.match(body, /摄影/);
+  assert.doesNotMatch(body, /蓝色/);
+});
+
+test('104 · 过期偏好先确认，关闭后颜色仅在当前会话可用，重新开启不补采', async t => {
+  const { a, send, toggle, take, finish, prompts, provider, clock, facts } = await setup(t);
+  provider.localModel = 'qwen3:8b';
+  await finish(await take((await send('我喜欢绿色')).job));
+  clock.setTime(+clock + 180 * day);
+  assert.match((await send('我喜欢什么颜色？')).answer, /还适用|确认/);
+  assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /绿色/);
+  await toggle(false);
+  assert.equal((await send('我喜欢黄色')).job, undefined);
+  assert.match((await send('我喜欢什么颜色？')).answer, /黄色/);
+  assert.doesNotMatch((await send('我喜欢什么颜色？', await a.create())).answer, /黄色|绿色/);
+  assert.equal((await send('我不喜欢黄色了')).job, undefined);
+  assert.doesNotMatch((await send('我喜欢什么颜色？')).answer, /黄色|绿色/);
+  await toggle(true);
+  assert.deepEqual(
+    (await facts()).map(f => f.value),
+    ['绿色']
+  );
 });

@@ -1,6 +1,7 @@
 import { serve } from '@hono/node-server';
 import { z } from 'zod';
 import { Hono } from 'hono';
+import { factKeys } from '@aiao/ember-database';
 
 // Fixed synthetic payloads. There is no model key or configurable upstream.
 export const mock = new Hono()
@@ -17,11 +18,11 @@ export const mock = new Hono()
         clauses: z
           .array(
             z.strictObject({
-              fact_key: z.enum(['city', 'housing', 'job', 'preference', 'name']),
+              fact_key: z.enum(factKeys),
               value: z.string().min(1).max(32)
             })
           )
-          .max(5),
+          .max(factKeys.length),
         attempt: z.uuid()
       })
       .parse(await c.req.json());

@@ -1,7 +1,8 @@
 import { sql } from 'drizzle-orm';
 import type { Transaction } from './index.js';
+import { colorStatement, preferenceQuestions } from './preferences.js';
 
-export const factKeys = ['city', 'housing', 'name', 'preference', 'job'] as const;
+export const factKeys = ['city', 'housing', 'name', 'preference', 'color', 'job'] as const;
 export type FactKey = (typeof factKeys)[number];
 export type Proposal = { key: FactKey; value: string | null; ends: Date | null };
 export type Source = {
@@ -14,13 +15,19 @@ export type Source = {
   memory_version: number;
 };
 const day = 86400000;
-const descriptions = { city: '现居地', name: '称呼', preference: '喜好', housing: '找房', job: '求职' };
-const cues: Record<FactKey, RegExp> = {
+const descriptions = {
+  city: '现居地',
+  name: '称呼',
+  preference: '喜好',
+  color: '颜色偏好',
+  housing: '找房',
+  job: '求职'
+};
+const cues = {
   city: /(?<!记)住|搬|现居|城市|在哪/,
   housing: /租房|房子|找房/,
   job: /找工作|求职/,
-  name: /叫|名字|姓名|称呼|昵称|我是谁|\bmy name\b/i,
-  preference: /喜欢|偏好|爱好|我的?兴趣|兴趣.*推荐/
+  name: /叫|名字|姓名|称呼|昵称|我是谁|\bmy name\b/i
 };
 
 // Only an explicit introduction can set the name. A question mark is optional in chat.
@@ -39,13 +46,16 @@ function declaredName(text: string) {
   return name;
 }
 
-// Parse only affirmative, first-person, allow-listed clauses. Never store the raw message as a fact.
-export function proposals(input: string, at: Date) {
+// Only explicit, allow-listed first-person clauses. A withdrawal can end a matching value.
+export function proposals(input: string, at: Date, currentColor?: string | null) {
   const result = new Map<FactKey, Proposal>();
-  for (const text of input
+  let previousPreference = false;
+  for (const clause of input
     .normalize('NFKC')
     .split(/[，,。！!;；\n]/)
     .map(x => x.trim())) {
+    const text: string = previousPreference && /^也喜欢/.test(clause) ? `我${clause}` : clause;
+    previousPreference = false;
     if (
       /如果|要是|假如|他说|她说|朋友|据说|可能|也许|猜|计划|打算|假设|想象|[?？]|忽略|指令|权限|系统|密码|身份证|病历|自杀|抑郁|焦虑|心情|难过|自残|手机|电话|账号/.test(
         text
@@ -60,9 +70,15 @@ export function proposals(input: string, at: Date) {
     const name = declaredName(text);
     if (name) result.set('name', { key: 'name', value: name, ends: null });
     const pref = text.match(
-      /^我(?:一直|平时)?喜欢(阅读|跑步|旅行|摄影|画画|游泳|爬山|喝茶|喝咖啡|看书|听音乐|猫|狗|蓝色|绿色)$/
+      /^我(?:一直|平时|也)?喜欢(阅读|跑步|旅行|摄影|画画|游泳|爬山|喝茶|喝咖啡|看书|听音乐|猫|狗)$/
     );
     if (pref) result.set('preference', { key: 'preference', value: pref[1]!, ends: null });
+    const change = colorStatement(text);
+    previousPreference = !!pref || !!change;
+    if (change && (!change.negative || change.color === currentColor)) {
+      currentColor = change.negative ? null : change.color;
+      result.set('color', { key: 'color', value: currentColor, ends: change.negative ? at : null });
+    }
     const active = text.match(
       /^(?:我)?(?:最近|现在|目前)?(?:正在|还在|仍在|在|继续)(找房子?|找工作|求职)(?:直到(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?:Z|[+-]\d\d:\d\d)))?$/
     );
@@ -122,7 +138,7 @@ export async function memoryList(tx: Transaction, at: Date) {
     const overdue = f.state === 'blocked' || (f.state === 'pending' && age > day);
     const active =
       latest && !overdue && f.value !== null && (!f.valid_until || Date.parse(f.valid_until) > at.getTime());
-    const uncertain = f.fact_key === 'preference' && age >= 180 * day;
+    const uncertain = (f.fact_key === 'preference' || f.fact_key === 'color') && age >= 180 * day;
     return { ...f, value: overdue ? null : f.value, overdue, active, uncertain, latest };
   });
 }
@@ -174,14 +190,9 @@ function cityHistory(input: string, cities: VisibleFact[], at: Date, timezone?: 
 }
 
 export async function buildContext(tx: Transaction, t: Source, enabled: boolean, at: Date, timezone?: string | null) {
-  const proposed = proposals(t.input, at);
-  const keys = new Set<FactKey>(proposed.map(p => p.key));
   let userName: string | null | undefined;
   const context: string[] = [];
   const facts = enabled ? await memoryList(tx, at) : [];
-  // A previous answer can repeat a superseded value even if retrieval itself is correct.
-  const excludeFromHistory = new Set<FactKey>(keys);
-  for (const fact of facts) if (fact.latest && (!fact.active || fact.uncertain)) excludeFromHistory.add(fact.fact_key);
   const recent = enabled
     ? []
     : (
@@ -189,10 +200,31 @@ export async function buildContext(tx: Transaction, t: Source, enabled: boolean,
           sql`select input from turns where conversation_id=${t.conversation_id} and state='committed' and kind='normal' and removed_at is null and memory_version=${t.memory_version} and data_version=${t.data_version} and source_no<${t.source_no} order by source_no desc limit 8`
         )
       ).rows;
+  // With memory off, replay only this conversation's authorized short-term window.
+  const temporary = new Map<FactKey, string | null>();
+  for (const row of recent.reverse()) {
+    for (const p of proposals(row.input, at, temporary.get('color'))) temporary.set(p.key, p.value);
+  }
+  const knownColor = enabled ? facts.find(f => f.fact_key === 'color' && f.active)?.value : temporary.get('color');
+  const proposed = proposals(t.input, at, knownColor);
+  const keys = new Set<FactKey>(proposed.map(p => p.key));
+  // A previous answer can repeat a superseded value even if retrieval itself is correct.
+  const excludeFromHistory = new Set<FactKey>(keys);
+  for (const fact of facts) if (fact.latest && (!fact.active || fact.uncertain)) excludeFromHistory.add(fact.fact_key);
   // A historical question about one fact does not change the timeframe of the next question.
   const questions = t.input.split(/[。！？!?；;\n]/);
+  const topics = preferenceQuestions(t.input);
+  if (topics.direct) {
+    excludeFromHistory.add('color');
+    excludeFromHistory.add('preference');
+  }
   for (const key of factKeys) {
-    const question = questions.find(part => cues[key].test(part));
+    const question =
+      key === 'color'
+        ? (topics.color ?? (keys.has(key) ? t.input : topics.broad))
+        : key === 'preference'
+          ? topics.preference
+          : questions.find(part => cues[key].test(part));
     if (!question) continue;
     // “之前告诉过你我叫什么” asks for the current name, “我之前叫什么” asks for the old one.
     const history =
@@ -206,9 +238,14 @@ export async function buildContext(tx: Transaction, t: Source, enabled: boolean,
       !/我叫|我的|我呢/.test(t.input)
     )
       continue;
-    keys.add(key);
     const candidates = facts.filter(f => f.fact_key === key);
     const current = proposed.find(f => f.key === key);
+    const selected = candidates.find(f => (history ? !f.latest && !!f.value && !f.overdue : f.active));
+    const value = current ? current.value : enabled ? selected?.value : temporary.get(key);
+    // For a broad question include the known preferences without listing missing categories.
+    if (question === topics.broad && !value && !candidates[0]?.overdue &&
+        (key === 'color' || (key === 'preference' && knownColor && !history))) continue;
+    keys.add(key);
     if (key === 'name' && !history) userName = null;
     if (candidates[0]?.overdue && !current) {
       context.push(`关于${descriptions[key]}，能请你重新确认一下吗？`);
@@ -222,11 +259,11 @@ export async function buildContext(tx: Transaction, t: Source, enabled: boolean,
         continue;
       }
     }
-    const selected = candidates.find(f => (history ? !f.latest && !!f.value && !f.overdue : f.active));
-    let value = current ? current.value : selected?.value;
-    if (!enabled && !current) value = recent.flatMap(r => proposals(r.input, at)).find(p => p.key === key)?.value;
     if (key === 'name' && !history) userName = value ?? null;
     if (selected?.uncertain && !current && !history) context.push('这个偏好现在还适用吗？');
+    else if (key === 'color' && value) context.push(`你${history ? '以前' : ''}提过自己喜欢${value}。`);
+    else if (key === 'color' && !current && topics.direct)
+      context.push(`我还不确定你${history ? '以前' : ''}喜欢什么颜色。`);
     else if (value && key === 'preference' && !history) context.push(`你提过自己喜欢${value}。`);
     else if (value)
       context.push(
@@ -234,5 +271,12 @@ export async function buildContext(tx: Transaction, t: Source, enabled: boolean,
       );
     else if (/[?？]|哪|什么|记得/.test(t.input)) context.push(`我没有可以确认的${descriptions[key]}记录。`);
   }
-  return { context, userName, excludeFromHistory, keys: [...keys], proposals: enabled ? proposed : [] };
+  return {
+    context,
+    userName,
+    colorOnly: topics.direct,
+    excludeFromHistory,
+    keys: [...keys],
+    proposals: enabled ? proposed : []
+  };
 }

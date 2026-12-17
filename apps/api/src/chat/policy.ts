@@ -81,6 +81,7 @@ export type Prompt = {
   mode?: ReturnType<typeof localReply>['mode'];
   agent?: Agent;
   userName?: string | null;
+  colorOnly?: boolean;
   persona: string;
   tone: string;
   input: string;

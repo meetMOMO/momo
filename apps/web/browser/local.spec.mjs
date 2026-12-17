@@ -187,3 +187,51 @@ test('本机 Qwen · Q01–11 多次搬家、间接兴趣和遗忘', async ({ pa
     await erase('all');
   }
 });
+
+test('本机 Qwen · 颜色与摄影分别记忆、更正及单独忘记', async ({ page }) => {
+  test.skip(process.env.EMBER_TEST_OLLAMA !== '1', '需要本地开发栈和 qwen3:8b');
+  test.setTimeout(240000);
+  const headers = { 'X-Ember': 'chat' };
+  const button = name => page.getByRole('button', { name, exact: true });
+  const register = await page.request.post('/api/local/login', {
+    headers,
+    data: { user: `color-${randomUUID().slice(0, 12)}`, password: randomUUID(), register: true }
+  });
+  expect(register.status()).toBe(200);
+  try {
+    await page.goto('/local');
+    await button('记忆与数据').click();
+    const toggle = page.getByRole('checkbox', { name: '允许长期记忆' });
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+    const { ask, next } = conversation(page);
+    const fresh = async input => {
+      await next();
+      return ask(input);
+    };
+    await fresh('我最喜欢的颜色是紫色。');
+    await ask('我喜欢摄影。');
+    await button('记忆与数据').click();
+    await expect(page.getByText('喜欢的颜色 · 紫色')).toBeVisible();
+    await expect(page.getByText('个人偏好 · 摄影')).toBeVisible();
+    const first = await fresh('你还记得我喜欢什么颜色吗？');
+    expect(first).toContain('紫色');
+    expect(first).not.toContain('摄影');
+    await ask('我现在更喜欢蓝色了。');
+    expect(await fresh('我最喜欢的颜色是什么？')).toContain('蓝色');
+    expect(await fresh('我以前喜欢什么颜色？')).toContain('紫色');
+    await button('记忆与数据').click();
+    await button('忘记喜欢的颜色').first().click();
+    await button('确认删除').click();
+    await expect(page.getByLabel('删除进度')).toBeVisible();
+    const unknown = await fresh('我喜欢什么颜色？');
+    expect(unknown).toMatch(/不确定|不知道|没有/);
+    expect(unknown).not.toMatch(/蓝色|紫色|摄影/);
+    expect(await fresh('我的爱好是什么？')).toContain('摄影');
+  } finally {
+    const preview = await page.request.post('/api/local/deletions/preview', { headers, data: { key: 'all' } });
+    const { revision } = await preview.json();
+    const erased = await page.request.post('/api/local/deletions', { headers, data: { key: 'all', revision } });
+    expect(erased.status()).toBe(201);
+  }
+});
