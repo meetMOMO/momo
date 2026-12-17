@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
-import { loadPlan, signedRehearsal, syntheticRegions } from '@meetMOMO/momo-admission';
+import { loadPlan, signedRehearsal, syntheticRegions } from '@meetmomo/momo-admission';
 import { webhook } from './chat/escalation.js';
 import { lettaLocalBackend, replica } from './chat/replica.js';
 import { greet } from './chat/greetings.js';
@@ -11,8 +11,8 @@ import { createEngine, startRunner } from './chat/engine.js';
 import { syntheticProvider } from './chat/policy.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { serve } from '@hono/node-server';
-import { checkDatabase, completed, connect, enqueue, isLocalUser } from '@meetMOMO/momo-database';
-import { probeApi, type Stage } from '@meetMOMO/momo-probe';
+import { checkDatabase, completed, connect, enqueue, isLocalUser } from '@meetmomo/momo-database';
+import { probeApi, type Stage } from '@meetmomo/momo-probe';
 
 type Database = ReturnType<typeof connect>;
 const account = 'synthetic-a';

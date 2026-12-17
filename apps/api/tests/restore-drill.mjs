@@ -10,7 +10,7 @@ import {
   processJob,
   buildExport,
   finishJob
-} from '@meetMOMO/momo-database';
+} from '@meetmomo/momo-database';
 import { chatRoutes } from '../dist/chat/routes.js';
 import { createEngine, executeTurn } from '../dist/chat/engine.js';
 import { greet } from '../dist/chat/greetings.js';

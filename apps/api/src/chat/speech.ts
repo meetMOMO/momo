@@ -1,4 +1,4 @@
-import { finishAttempt, reserve, sql, type Transaction } from '@meetMOMO/momo-database';
+import { finishAttempt, reserve, sql, type Transaction } from '@meetmomo/momo-database';
 import { authorized, Denied, type Session, type Account } from './store.js';
 import type { Engine } from './engine.js';
 const voice = 'cmn';

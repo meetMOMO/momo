@@ -1,4 +1,4 @@
-import { connect } from '@meetMOMO/momo-database';
+import { connect } from '@meetmomo/momo-database';
 import { claim } from '../dist/chat/store.js';
 import { createEngine, executeTurn } from '../dist/chat/engine.js';
 import { syntheticProvider } from '../dist/chat/policy.js';

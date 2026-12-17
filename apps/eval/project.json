@@ -1,6 +1,6 @@
 {
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
-  "name": "@meetMOMO/momo-eval",
+  "name": "@meetmomo/momo-eval",
   "projectType": "application",
   "targets": {
     "lint": {},

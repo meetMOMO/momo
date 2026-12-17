@@ -18,7 +18,7 @@ import {
   type FactKey,
   type Purpose,
   type Transaction
-} from '@meetMOMO/momo-database';
+} from '@meetmomo/momo-database';
 import {
   Refused,
   Indeterminate,
@@ -42,13 +42,13 @@ import {
 } from './policy.js';
 import { authorized, claim, Denied, Stale, validClaim, type Session, type Turn, type Relation } from './store.js';
 import { replyLanguage, questionText } from './language.js';
-import { assignment } from '@meetMOMO/momo-admission';
+import { assignment } from '@meetmomo/momo-admission';
 import type { Oncall } from './escalation.js';
 import { defaultAgent, localPersona, type AgentRow } from './agent.js';
 import { conversation, prepareDraft } from './companion.js';
 import type { Replica } from './replica.js';
 
-export { syntheticBudget } from '@meetMOMO/momo-database';
+export { syntheticBudget } from '@meetmomo/momo-database';
 export interface Engine {
   db: Database;
   admit: (user: string) => boolean;

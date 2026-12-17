@@ -15,8 +15,8 @@ const mmomo = (name, path, dependencies = {}) => ({
 });
 
 test('workspace 包边只指向存在的内部库', () => {
-  const lib = mmomo('@meetMOMO/momo-lib', 'packages/lib');
-  const app = mmomo('@meetMOMO/momo-web', 'apps/web', { '@meetMOMO/momo-lib': 'workspace:*' });
+  const lib = mmomo('@meetmomo/momo-lib', 'packages/lib');
+  const app = mmomo('@meetmomo/momo-web', 'apps/web', { '@meetmomo/momo-lib': 'workspace:*' });
   assert.deepEqual(checkWorkspace([app, lib]), []);
   assert.match(checkWorkspace([app]).join(), /未找到/);
   lib.manifest.dependencies[app.manifest.name] = 'workspace:*';

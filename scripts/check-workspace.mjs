@@ -5,8 +5,8 @@ export function checkWorkspace(projects) {
   const packages = new Map();
   for (const { path, manifest, project } of projects) {
     const { name } = manifest;
-    if (name !== project.name || !name?.startsWith('@meetMOMO/momo-'))
-      errors.push(`${path} 包名与 Nx 项目名应一致并使用 @meetMOMO/momo- 前缀`);
+    if (name !== project.name || !name?.startsWith('@meetmomo/momo-'))
+      errors.push(`${path} 包名与 Nx 项目名应一致并使用 @meetmomo/momo- 前缀`);
     if (packages.has(name)) errors.push(`${path} 包名重复 ${name}`);
     packages.set(name, path);
     if (manifest.private !== true) errors.push(`${path} 请确认 private: true，避免误发布`);
@@ -19,7 +19,7 @@ export function checkWorkspace(projects) {
   for (const { path, manifest } of projects) {
     for (const field of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) {
       for (const [name, version] of Object.entries(manifest[field] ?? {})) {
-        if (!name.startsWith('@meetMOMO/momo-') && !version.startsWith('workspace:')) continue;
+        if (!name.startsWith('@meetmomo/momo-') && !version.startsWith('workspace:')) continue;
         const target = packages.get(name);
         if (!target) errors.push(`${path} 未找到内部包 ${name}`);
         else if (target === path || target.startsWith('apps/')) errors.push(`${path} 不允许依赖自身或应用 ${name}`);

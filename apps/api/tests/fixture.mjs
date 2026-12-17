@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { asUser, connect, sql } from '@meetMOMO/momo-database';
+import { asUser, connect, sql } from '@meetmomo/momo-database';
 import { chatRoutes } from '../dist/chat/routes.js';
 import { createEngine, executeTurn } from '../dist/chat/engine.js';
 import { claim } from '../dist/chat/store.js';

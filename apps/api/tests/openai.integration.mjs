@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { asUser, sql, isLocalUser } from '@meetMOMO/momo-database';
+import { asUser, sql, isLocalUser } from '@meetmomo/momo-database';
 import { fixture } from './fixture.mjs';
 import { chatRoutes } from '../dist/chat/routes.js';
 import { createEngine, executeTurn } from '../dist/chat/engine.js';

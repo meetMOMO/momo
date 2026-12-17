@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { fixture } from './fixture.mjs';
 import { replyLanguage } from '../dist/chat/language.js';
 import { support, syntheticProvider, version } from '../dist/chat/policy.js';
-import { connect, sql, processJob, takeJob } from '@meetMOMO/momo-database';
+import { connect, sql, processJob, takeJob } from '@meetmomo/momo-database';
 import { corpus } from './safety-corpus.mjs';
 const folder = '/tmp/review';
 mkdirSync(folder);

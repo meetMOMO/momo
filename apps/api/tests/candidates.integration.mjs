@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { connect, processJob, replay, sql, takeJob } from '@meetMOMO/momo-database';
+import { connect, processJob, replay, sql, takeJob } from '@meetmomo/momo-database';
 import { fixture } from './fixture.mjs';
 
 // Thursday 2026-12-17, 10:00 in Shanghai. 下周六 is 2026-12-26.

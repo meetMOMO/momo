@@ -1,11 +1,11 @@
 {
-  "name": "@meetMOMO/momo-api",
+  "name": "@meetmomo/momo-api",
   "private": true,
   "type": "module",
   "dependencies": {
-    "@meetMOMO/momo-admission": "workspace:*",
-    "@meetMOMO/momo-database": "workspace:*",
-    "@meetMOMO/momo-probe": "workspace:*",
+    "@meetmomo/momo-admission": "workspace:*",
+    "@meetmomo/momo-database": "workspace:*",
+    "@meetmomo/momo-probe": "workspace:*",
     "@hono/node-server": "2.1.12",
     "hono": "5.0.3",
     "zod": "4.6.6"

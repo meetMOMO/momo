@@ -1,7 +1,7 @@
 import { appendFileSync, readFileSync, existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
-import { sql, connect, queueHealth } from '@meetMOMO/momo-database';
+import { sql, connect, queueHealth } from '@meetmomo/momo-database';
 const file = '/tmp/momo-samples.jsonl';
 const hour = 3600000;
 const build = process.env.OBSERVATION_BUILD;

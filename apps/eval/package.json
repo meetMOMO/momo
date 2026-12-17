@@ -1,10 +1,10 @@
 {
-  "name": "@meetMOMO/momo-eval",
+  "name": "@meetmomo/momo-eval",
   "private": true,
   "type": "module",
   "dependencies": {
-    "@meetMOMO/momo-admission": "workspace:*",
-    "@meetMOMO/momo-probe": "workspace:*",
+    "@meetmomo/momo-admission": "workspace:*",
+    "@meetmomo/momo-probe": "workspace:*",
     "hono": "5.0.3"
   },
   "devDependencies": {

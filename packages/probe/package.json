@@ -1,5 +1,5 @@
 {
-  "name": "@meetMOMO/momo-probe",
+  "name": "@meetmomo/momo-probe",
   "private": true,
   "type": "module",
   "exports": "./dist/index.js",

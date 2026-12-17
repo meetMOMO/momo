@@ -1,7 +1,7 @@
 import { serve } from '@hono/node-server';
 import { z } from 'zod';
 import { Hono } from 'hono';
-import { factKeys } from '@meetMOMO/momo-database';
+import { factKeys } from '@meetmomo/momo-database';
 
 // Fixed synthetic payloads. There is no model key or configurable upstream.
 export const mock = new Hono()

@@ -1,9 +1,9 @@
 import { receive } from './queue.js';
-import { signedRehearsal } from '@meetMOMO/momo-admission';
+import { signedRehearsal } from '@meetmomo/momo-admission';
 import { setTimeout as delay } from 'node:timers/promises';
 import { serve } from '@hono/node-server';
-import { checkDatabase, connect, consume, monitor } from '@meetMOMO/momo-database';
-import { health } from '@meetMOMO/momo-probe';
+import { checkDatabase, connect, consume, monitor } from '@meetmomo/momo-database';
+import { health } from '@meetmomo/momo-probe';
 
 export async function poll(ready: () => Promise<void>, next: () => Promise<boolean>, signal: AbortSignal) {
   let connected = false;

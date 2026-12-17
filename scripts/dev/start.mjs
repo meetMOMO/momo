@@ -10,7 +10,7 @@ import { address, host, panelPort, panelUrl, sites } from './config.mjs';
 import { startOllama } from './ollama.mjs';
 import { status } from './services.mjs';
 
-export async function openDashboard(enabled = process.env.AIAO_DEV_OPEN !== 'false', launch = promisify(execFile)) {
+export async function openDashboard(enabled = process.env.MEETMOMO_DEV_OPEN !== 'false', launch = promisify(execFile)) {
   if (!enabled) return;
   const opener = { darwin: 'open', linux: 'xdg-open', win32: 'rundll32' }[process.platform];
   const args = process.platform === 'win32' ? ['url.dll,FileProtocolHandler', panelUrl] : [panelUrl];

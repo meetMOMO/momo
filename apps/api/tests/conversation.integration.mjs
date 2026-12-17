@@ -5,7 +5,7 @@ import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import { setTimeout as wait } from 'node:timers/promises';
 import { sign, decode } from 'hono/jwt';
-import { sql } from '@meetMOMO/momo-database';
+import { sql } from '@meetmomo/momo-database';
 import { fixture } from './fixture.mjs';
 
 const path = (id, resource = 'turns') => `/conversations/${id}/${resource}`;

@@ -8,7 +8,7 @@
       "cwd": "${workspaceFolder}",
       "runtimeExecutable": "pnpm",
       "runtimeArgs": ["dev"],
-      "env": { "AIAO_DEV_OPEN": "false" },
+      "env": { "MEETMOMO_DEV_OPEN": "false" },
       "outputCapture": "std",
       "serverReadyAction": {
         "action": "debugWithChrome",

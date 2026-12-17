@@ -12,7 +12,7 @@ RUN --mount=type=cache,target=/pnpm/store pnpm install --frozen-lockfile --store
 COPY tsconfig.base.json ./
 COPY packages/ packages/
 COPY apps/ apps/
-RUN pnpm -r --filter '@meetMOMO/momo-*' exec tsc -p tsconfig.json
+RUN pnpm -r --filter '@meetmomo/momo-*' exec tsc -p tsconfig.json
 USER node
 ARG MOMO_EVENT_FORMAT=2
 ENV MOMO_EVENT_FORMAT=$MOMO_EVENT_FORMAT
