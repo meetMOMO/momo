@@ -217,8 +217,8 @@ export async function applyCorrections(tx: Transaction, t: Source, list: Correct
   for (const c of list) {
     if (c.kind === 'value') {
       // Replace a misstated city in every interval that recorded it. The windows and sources stay.
-      await tx.execute(sql`update facts set value=${c.value},retracted=${c.wrong},corrected_by=${t.id}
-        where user_id=${t.user_id} and fact_key='city' and value=${c.wrong} and source_no<${t.source_no} and state in ('pending','confirmed')`);
+      await tx.execute(sql`update memory_items set value=${c.value},retracted=${c.wrong},corrected_by=${t.id}
+        where user_id=${t.user_id} and kind='fact' and key='city' and value=${c.wrong} and source_no<${t.source_no} and state in ('pending','confirmed')`);
       continue;
     }
     if (!timezone) continue;
@@ -228,19 +228,20 @@ export async function applyCorrections(tx: Transaction, t: Source, list: Correct
         id: string;
         valid_from: string;
         valid_until: string | null;
-      }>(sql`select id,valid_from,valid_until from facts
-        where user_id=${t.user_id} and fact_key='city' and value=${c.value} and source_no<${t.source_no} and state in ('pending','confirmed')
+      }>(sql`select id,valid_from,valid_until from memory_items
+        where user_id=${t.user_id} and kind='fact' and key='city' and value=${c.value} and source_no<${t.source_no} and state in ('pending','confirmed')
         order by source_no desc limit 1`)
     ).rows;
     if (!stint || (stint.valid_until && Date.parse(stint.valid_until) <= start.getTime())) continue;
     const [before] = (
-      await tx.execute<{ id: string; valid_from: string }>(sql`select id,valid_from from facts
-        where user_id=${t.user_id} and fact_key='city' and id<>${stint.id} and valid_until=${stint.valid_from} order by source_no desc limit 1`)
+      await tx.execute<{ id: string; valid_from: string }>(sql`select id,valid_from from memory_items
+        where user_id=${t.user_id} and kind='fact' and key='city' and id<>${stint.id} and valid_until=${stint.valid_from} order by source_no desc limit 1`)
     ).rows;
     // The boundary may only move within the neighbouring intervals. Anything else would invent a move.
     if (before && Date.parse(before.valid_from) >= start.getTime()) continue;
-    await tx.execute(sql`update facts set valid_from=${start},corrected_by=${t.id} where id=${stint.id}`);
-    if (before) await tx.execute(sql`update facts set valid_until=${start},corrected_by=${t.id} where id=${before.id}`);
+    await tx.execute(sql`update memory_items set valid_from=${start},corrected_by=${t.id} where id=${stint.id}`);
+    if (before)
+      await tx.execute(sql`update memory_items set valid_until=${start},corrected_by=${t.id} where id=${before.id}`);
   }
 }
 
@@ -250,11 +251,11 @@ export async function queueFacts(tx: Transaction, t: Source, list: Proposal[], a
     const item = fact.item ?? '';
     // A slower earlier turn may commit last. Bound both sides by the nearest source numbers.
     await tx.execute(
-      sql`update facts set valid_until=least(valid_until,${at}) where user_id=${t.user_id} and fact_key=${fact.key} and item=${item} and source_no<${t.source_no} and (valid_until is null or valid_until>${at})`
+      sql`update memory_items set valid_until=least(valid_until,${at}) where user_id=${t.user_id} and kind='fact' and key=${fact.key} and item=${item} and source_no<${t.source_no} and (valid_until is null or valid_until>${at})`
     );
-    await tx.execute(sql`insert into facts(user_id,turn_id,source_no,fact_key,item,value,state,valid_from,valid_until,consent_version)
-      values(${t.user_id},${t.id},${t.source_no},${fact.key},${item},${fact.value},${fact.value === null ? 'ended' : 'pending'},${at},
-        least(${fact.ends}::timestamptz,(select min(valid_from) from facts where fact_key=${fact.key} and item=${item} and source_no>${t.source_no})),${t.memory_version})`);
+    await tx.execute(sql`insert into memory_items(user_id,turn_id,source_no,kind,key,item,value,state,valid_from,valid_until,consent_version)
+      values(${t.user_id},${t.id},${t.source_no},'fact',${fact.key},${item},${fact.value},${fact.value === null ? 'ended' : 'pending'},${at},
+        least(${fact.ends}::timestamptz,(select min(valid_from) from memory_items where kind='fact' and key=${fact.key} and item=${item} and source_no>${t.source_no})),${t.memory_version})`);
   }
   await tx.execute(
     sql`insert into outbox(user_id,operation,reference,data_version,consent_version,schema_version) values(${t.user_id},'memory',${t.id},${t.data_version},${t.memory_version},${process.env.MOMO_EVENT_FORMAT === '2' ? 2 : 1})`
@@ -274,9 +275,9 @@ export type Fact = {
 };
 export async function memoryList(tx: Transaction, at: Date) {
   const facts = (
-    await tx.execute<Fact>(sql`select f.fact_key,f.item,f.value,f.source_no,f.turn_id,f.state,f.valid_from,f.valid_until,t.conversation_id
-    from facts f join turns t on t.id=f.turn_id join accounts a on a.user_id=t.user_id join conversations c on c.id=t.conversation_id and c.revoked_at is null
-    where a.memory and a.deleted_at is null and (t.state='committed' or (t.state='removed' and (t.received_at<=now()-interval '90 days' or exists(select 1 from deletions d where d.id=f.retained_by and f.source_no=any(d.sources) and d.fact_key<>f.fact_key and d.fact_key<>'all')))) and t.kind='normal'
+    await tx.execute<Fact>(sql`select f.key as fact_key,f.item,f.value,f.source_no,f.turn_id,f.state,f.valid_from,f.valid_until,t.conversation_id
+    from memory_items f join turns t on t.id=f.turn_id join accounts a on a.user_id=t.user_id join conversations c on c.id=t.conversation_id and c.revoked_at is null
+    where f.kind='fact' and a.memory and a.deleted_at is null and (t.state='committed' or (t.state='removed' and (t.received_at<=now()-interval '90 days' or exists(select 1 from deletions d where d.id=f.retained_by and f.source_no=any(d.sources) and d.fact_key<>f.key and d.fact_key<>'all')))) and t.kind='normal'
     order by f.source_no desc,f.item desc`)
   ).rows;
   const seen = new Set<string>();
@@ -394,7 +395,7 @@ export async function buildContext(
   const retracted = enabled
     ? (
         await tx.execute<{ retracted: string }>(
-          sql`select distinct retracted from facts f join accounts a on a.user_id=f.user_id where a.memory and f.retracted is not null`
+          sql`select distinct retracted from memory_items f join accounts a on a.user_id=f.user_id where f.kind='fact' and a.memory and f.retracted is not null`
         )
       ).rows.map(r => r.retracted)
     : [];

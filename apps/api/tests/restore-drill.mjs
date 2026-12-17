@@ -119,7 +119,9 @@ if (action === 'close') {
     await restoreChanges(db, head, journal);
     assert.deepEqual(await rows(sql`select seq::int,digest from recovery.head`), [head]);
     assert.equal((await rows(sql`select * from outbox where operation in ('online','external','backup')`)).length, 9);
-    assert.deepEqual(await rows(sql`select fact_key from facts where user_id='color'`), [{ fact_key: 'city' }]);
+    assert.deepEqual(await rows(sql`select key as fact_key from memory_items where kind='fact' and user_id='color'`), [
+      { fact_key: 'city' }
+    ]);
     for (const user of ids) {
       const [a] = await rows(
         sql`select memory,memory_version,paused_at is not null as paused,deleted_at is not null as deleted from accounts where user_id=${user}`
@@ -234,7 +236,8 @@ if (action === 'close') {
         await memory(true);
         await send(user === 'color' ? '我住在苏州，我喜欢蓝色' : '我住在苏州，最近在找房', client);
         // The dump predates the key split. Apply the relabel on the origin only after the dump.
-        if (user === 'color') await query(sql`update facts set fact_key='preference' where fact_key='color'`);
+        if (user === 'color')
+          await query(sql`update memory_items set key='preference' where kind='fact' and key='color'`);
         const [out] = await query(sql`select id from outbox`);
         await takeJob(worker, 1, out.id);
         if (channel === 'speech') {
@@ -272,7 +275,8 @@ if (action === 'close') {
           else await query(sql`update accounts set paused_at=null`);
         }
         if (user === 'revoked') assert.equal((await request(path, 'DELETE')).status, 204);
-        if (user === 'color') await query(sql`update facts set fact_key='color' where fact_key='preference'`);
+        if (user === 'color')
+          await query(sql`update memory_items set key='color' where kind='fact' and key='preference'`);
         if (user === 'city' || user === 'all' || user === 'color') {
           const { revision } = await (await request('/deletions/preview', 'POST', { key: user })).json();
           const deletion = await request('/deletions', 'POST', { key: user, revision });

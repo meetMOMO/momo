@@ -253,7 +253,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
         await tx.execute(sql`update accounts set ${sql.raw(feature)}=${body[feature]} where user_id=${a.user_id}`);
         if (!body[feature])
           await tx.execute(
-            sql`update memory_candidates set state='blocked',proposal=null where user_id=${a.user_id} and kind=${kind} and state='proposed'`
+            sql`update memory_items set state='blocked',proposal=null where user_id=${a.user_id} and kind=${kind} and state='proposed'`
           );
       }
       const [after] = (
@@ -488,11 +488,9 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     await authorized(db, c.get('session'), async (tx, a) => {
       const user = a.user_id;
       await conversation(tx, id);
+      // Every memory item from this conversation, and every fact one of its messages corrected.
       await tx.execute(
-        sql`delete from facts where user_id=${user} and (turn_id in(select id from turns where user_id=${user} and conversation_id=${id}) or corrected_by in(select id from turns where user_id=${user} and conversation_id=${id}))`
-      );
-      await tx.execute(
-        sql`delete from memory_candidates where user_id=${user} and turn_id in(select id from turns where user_id=${user} and conversation_id=${id})`
+        sql`delete from memory_items where user_id=${user} and (turn_id in(select id from turns where user_id=${user} and conversation_id=${id}) or corrected_by in(select id from turns where user_id=${user} and conversation_id=${id}))`
       );
       await tx.execute(
         sql`update outbox set state='cancelled',lease_until=null where user_id=${user} and operation in ('memory','reflect') and reference in(select id from turns where user_id=${user} and conversation_id=${id}) and state<>'done'`

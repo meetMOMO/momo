@@ -12,6 +12,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid
 } from 'drizzle-orm/pg-core';
 
@@ -261,66 +262,76 @@ export const attempts = pgTable(
   ]
 ).enableRLS();
 
-export const facts = pgTable(
-  'facts',
-  {
-    id: uuid().primaryKey().defaultRandom(),
-    userId: owned(),
-    turnId: uuid('turn_id').notNull(),
-    sourceNo: integer('source_no').notNull(),
-    key: text('fact_key').notNull(),
-    // Distinguishes values that are current together, such as two interests from one message.
-    item: text().notNull().default(''),
-    value: text(),
-    state: text().notNull().default('pending'),
-    started: instant('valid_from').notNull(),
-    ends: instant('valid_until'),
-    retainedBy: uuid('retained_by'),
-    // A later message that moved this interval's boundary or replaced a misstated value. Deleting it deletes the fact.
-    correctedBy: uuid('corrected_by'),
-    // The misstated value, kept only so old replies that repeat it stay out of later prompts.
-    retracted: text(),
-    confirmedAt: instant('confirmed_at'),
-    consent: integer('consent_version').notNull()
-  },
-  t => [
-    isolation(),
-    foreignKey({ columns: [t.userId, t.turnId], foreignColumns: [turns.userId, turns.id] }),
-    unique('facts_user_id_source_no_fact_key_item_unique').on(t.userId, t.sourceNo, t.key, t.item),
-    index('facts_for_key').on(t.userId, t.key, t.sourceNo),
-    check('fact_state', sql`${t.state} in ('pending','confirmed','blocked','ended')`)
-  ]
-).enableRLS();
-
-// Memory changes proposed after a conversation. Only a user-confirmed row takes part in later replies.
-export const candidates = pgTable(
-  'memory_candidates',
+// Every long-term memory item, whatever its kind, in one table: one provenance, one deletion path, one export
+// and one projection. A fact is extracted at commit and confirmed by the worker; an event or habit is proposed
+// after the conversation and decided by the user. People and traits (MOMO-EPIC-005) become further kinds.
+// Kind-specific columns stay null for other kinds. Only rows the rules below allow take part in replies.
+export const memoryKinds = ['fact', 'event', 'habit'] as const;
+const factStates = sql.raw(`'pending','confirmed','blocked','ended'`);
+const proposalStates = sql.raw(`'proposed','confirmed','rejected','withdrawn','ended','superseded','blocked'`);
+const ownsMemory = sql`user_id = nullif(current_setting('momo.user_id', true), '')`;
+export const memoryItems = pgTable(
+  'memory_items',
   {
     id: uuid().primaryKey().defaultRandom(),
     userId: owned(),
     turnId: uuid('turn_id').notNull(),
     sourceNo: integer('source_no').notNull(),
     kind: text().notNull(),
-    slot: text().notNull(),
+    // A fact's key (city, name, …) or a proposal's slot.
+    key: text().notNull(),
+    // Distinguishes facts that are current together, such as two interests from one message.
+    item: text().notNull().default(''),
+    // A fact's value. Proposals keep their structured content in `proposal`.
+    value: text(),
     proposal: jsonb(),
-    state: text().notNull().default('proposed'),
-    revision: integer().notNull().default(0),
-    rules: text().notNull(),
-    consent: integer('consent_version').notNull(),
-    data: integer('data_version').notNull(),
-    createdAt: instant('created_at').notNull(),
+    state: text().notNull(),
+    // A fact's validity interval. A proposal uses valid_until when it ends, is withdrawn or superseded.
+    validFrom: instant('valid_from'),
+    validUntil: instant('valid_until'),
+    // When the worker confirmed a fact, or when the user decided on a proposal.
     decidedAt: instant('decided_at'),
-    validUntil: instant('valid_until')
+    createdAt: instant('created_at').notNull().defaultNow(),
+    // Every user decision names the revision it saw.
+    revision: integer().notNull().default(0),
+    // The reflection rules that proposed it.
+    rules: text(),
+    consent: integer('consent_version').notNull(),
+    data: integer('data_version'),
+    retainedBy: uuid('retained_by'),
+    // A later message that moved this interval's boundary or replaced a misstated value. Deleting it deletes the fact.
+    correctedBy: uuid('corrected_by'),
+    // The misstated value, kept only so old replies that repeat it stay out of later prompts.
+    retracted: text()
   },
   t => [
-    isolation(),
+    // The API owns every kind. The worker confirms or blocks facts and proposes events and habits, nothing else.
+    pgPolicy('account_isolation', { to: 'momo_api', using: ownsMemory, withCheck: ownsMemory }),
+    pgPolicy('worker_reads', { for: 'select', to: 'momo_worker', using: ownsMemory }),
+    pgPolicy('worker_confirms_facts', {
+      for: 'update',
+      to: 'momo_worker',
+      using: sql`${ownsMemory} and kind = 'fact'`,
+      withCheck: sql`${ownsMemory} and kind = 'fact'`
+    }),
+    pgPolicy('worker_proposes', {
+      for: 'insert',
+      to: 'momo_worker',
+      withCheck: sql`${ownsMemory} and kind <> 'fact' and state = 'proposed'`
+    }),
     foreignKey({ columns: [t.userId, t.turnId], foreignColumns: [turns.userId, turns.id] }),
-    // A repeated or replayed job can never propose the same source twice, even after a rejection.
-    unique().on(t.userId, t.turnId, t.kind, t.slot),
-    check('candidate_kind', sql`${t.kind} in ('event','habit')`),
+    // One version per fact key and item per source; a replayed job never proposes the same slot twice.
+    uniqueIndex('memory_fact_version')
+      .on(t.userId, t.sourceNo, t.key, t.item)
+      .where(sql`kind = 'fact'`),
+    uniqueIndex('memory_proposal_source')
+      .on(t.userId, t.turnId, t.kind, t.key)
+      .where(sql`kind <> 'fact'`),
+    index('memory_for_key').on(t.userId, t.kind, t.key, t.sourceNo),
+    check('memory_kind', sql`${t.kind} in ('fact','event','habit')`),
     check(
-      'candidate_state',
-      sql`${t.state} in ('proposed','confirmed','rejected','withdrawn','ended','superseded','blocked')`
+      'memory_state',
+      sql`(${t.kind} = 'fact' and ${t.state} in (${factStates}) and ${t.validFrom} is not null) or (${t.kind} <> 'fact' and ${t.state} in (${proposalStates}))`
     )
   ]
 ).enableRLS();

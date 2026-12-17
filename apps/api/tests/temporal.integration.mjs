@@ -53,7 +53,9 @@ for (let batch = 0; batch < 10; batch++)
           await finishJob(worker, job, tx => confirmFacts(tx, job, new Date(now)));
         }
       }
-      const facts = (await a.query(sql`select value from facts where fact_key='city'`)).map(r => r.value);
+      const facts = (await a.query(sql`select value from memory_items where kind='fact' and key='city'`)).map(
+        r => r.value
+      );
       const current = await ask(c.current.question, c.askAt);
       const history = await ask(c.history.question, c.askAt);
       results.current.push({

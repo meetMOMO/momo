@@ -160,7 +160,7 @@ await laboratory(async ({ start, docker, psql }) => {
         '2'
     );
     assert.equal(calls(), '1');
-    assert.equal(psql("select count(*) from facts where state='confirmed'"), '1');
+    assert.equal(psql("select count(*) from memory_items where kind='fact' and state='confirmed'"), '1');
     assert.equal(psql('select count(*) from exports where body is not null'), '1');
     checkAccess(restored, 'in-scope', await call(turns));
     const closed = await publish('close', false, d => {

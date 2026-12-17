@@ -176,6 +176,20 @@
       "when": 1797526784731,
       "tag": "0024_turn_timings",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797527145199,
+      "tag": "0025_memory_items",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797527167343,
+      "tag": "0026_drop_legacy_memory",
+      "breakpoints": true
     }
   ]
 }

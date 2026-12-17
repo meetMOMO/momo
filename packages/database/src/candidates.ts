@@ -182,15 +182,15 @@ export async function reflect(tx: Transaction, job: Job, at: Date) {
       rows.push({ kind: 'event', slot, proposal });
   }
   for (const c of rows)
-    await tx.execute(sql`insert into memory_candidates(user_id,turn_id,source_no,kind,slot,proposal,rules,consent_version,data_version,created_at)
-      values (${job.user_id},${job.reference},${row.source_no},${c.kind},${c.slot},${JSON.stringify(c.proposal)}::jsonb,${reflectionRules},${job.consent_version},${job.data_version},${at})
+    await tx.execute(sql`insert into memory_items(user_id,turn_id,source_no,kind,key,proposal,state,rules,consent_version,data_version,created_at)
+      values (${job.user_id},${job.reference},${row.source_no},${c.kind},${c.slot},${JSON.stringify(c.proposal)}::jsonb,'proposed',${reflectionRules},${job.consent_version},${job.data_version},${at})
       on conflict do nothing`);
 }
 
 async function upcomingEvents(tx: Transaction, at: Date, zone: string) {
   const today = localDate(at, zone);
   return (
-    await tx.execute<Upcoming>(sql`select id,proposal->>'title' as title,proposal->>'date' as date from memory_candidates
+    await tx.execute<Upcoming>(sql`select id,proposal->>'title' as title,proposal->>'date' as date from memory_items
       where kind='event' and state='confirmed' and proposal->>'date'>=${today} order by proposal->>'date',created_at`)
   ).rows;
 }
@@ -222,8 +222,8 @@ export async function candidateList(tx: Transaction, a: Account, at: Date): Prom
     await tx.execute<
       Omit<Candidate, 'expired'>
     >(sql`select m.id,m.kind,m.state,m.proposal,m.revision,m.source_no,t.conversation_id,m.created_at,m.decided_at
-      from memory_candidates m join turns t on t.id=m.turn_id join conversations c on c.id=t.conversation_id and c.revoked_at is null
-      where m.data_version=${a.data_version} and (
+      from memory_items m join turns t on t.id=m.turn_id join conversations c on c.id=t.conversation_id and c.revoked_at is null
+      where m.kind<>'fact' and m.data_version=${a.data_version} and (
         (m.state='proposed' and m.consent_version=${a.memory_version} and t.state='committed' and t.removed_at is null)
         or m.state in ('confirmed','ended','superseded','withdrawn'))
       order by m.source_no desc,m.created_at desc`)
@@ -258,7 +258,7 @@ export async function decide(
       source: boolean;
     }>(sql`select m.kind,m.state,m.proposal,m.revision,m.consent_version,m.data_version,
       exists(select 1 from turns t join conversations c on c.id=t.conversation_id where t.id=m.turn_id and t.state='committed' and t.removed_at is null and c.revoked_at is null) as source
-      from memory_candidates m where m.id=${id} for update`)
+      from memory_items m where m.id=${id} and m.kind<>'fact' for update`)
   ).rows;
   if (!c || c.revision !== revision || c.data_version !== a.data_version) return;
   const enabled = c.kind === 'event' ? a.events : a.reflection;
@@ -282,7 +282,7 @@ export async function decide(
       return;
     proposal = { ...current, title, date };
     await tx.execute(
-      sql`update memory_candidates set proposal=${JSON.stringify(proposal)}::jsonb,revision=revision+1 where id=${id}`
+      sql`update memory_items set proposal=${JSON.stringify(proposal)}::jsonb,revision=revision+1 where id=${id}`
     );
     return { id, state: 'proposed', proposal, revision: revision + 1 };
   }
@@ -291,16 +291,16 @@ export async function decide(
     // One habit per category. A confirmed change of date replaces the event it names.
     if (c.kind === 'habit')
       await tx.execute(
-        sql`update memory_candidates set state='superseded',valid_until=${at},decided_at=${at} where kind='habit' and state='confirmed' and id<>${id}`
+        sql`update memory_items set state='superseded',valid_until=${at},decided_at=${at} where kind='habit' and state='confirmed' and id<>${id}`
       );
     const replaces = c.kind === 'event' ? (proposal as EventProposal).replaces : undefined;
     if (replaces)
       await tx.execute(
-        sql`update memory_candidates set state='superseded',valid_until=${at},decided_at=${at} where id=${replaces} and kind='event' and state='confirmed'`
+        sql`update memory_items set state='superseded',valid_until=${at},decided_at=${at} where id=${replaces} and kind='event' and state='confirmed'`
       );
   }
   // A rejection keeps no proposed content. Its row only blocks a replayed job from proposing it again.
-  await tx.execute(sql`update memory_candidates set state=${state},decided_at=${at},revision=revision+1,
+  await tx.execute(sql`update memory_items set state=${state},decided_at=${at},revision=revision+1,
     proposal=case when ${state}='rejected' then null else proposal end,
     valid_until=case when ${state} in ('ended','withdrawn') then ${at}::timestamptz else valid_until end where id=${id}`);
   return { id, state, proposal: state === 'rejected' ? null : proposal, revision: revision + 1 };
@@ -309,7 +309,7 @@ export async function decide(
 // Only confirmed habits apply, and only while long-term memory is on.
 export async function confirmedHabit(tx: Transaction, a: { memory: boolean }) {
   if (!a.memory) return false;
-  return !!(await tx.execute(sql`select 1 from memory_candidates where kind='habit' and state='confirmed' limit 1`))
+  return !!(await tx.execute(sql`select 1 from memory_items where kind='habit' and state='confirmed' limit 1`))
     .rowCount;
 }
 
@@ -336,7 +336,7 @@ export async function eventContext(
       state: string;
       source_no: number;
     }>(sql`select m.id,m.proposal->>'title' as title,m.proposal->>'date' as date,m.state,m.source_no
-      from memory_candidates m where m.kind='event' and m.state in ('confirmed','ended','superseded') and m.proposal is not null
+      from memory_items m where m.kind='event' and m.state in ('confirmed','ended','superseded') and m.proposal is not null
       order by m.proposal->>'date',m.created_at`)
   ).rows;
   const named = rows.filter(r => overlaps(r.title, input) || overlaps(input, r.title));

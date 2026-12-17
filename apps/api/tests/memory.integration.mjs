@@ -70,7 +70,7 @@ test('101.1,2 · committed history remains readable without worker, atomic rollb
     }),
     /rollback/
   );
-  assert.deepEqual(await a.query(sql`select state from facts`), [{ state: 'pending' }]);
+  assert.deepEqual(await a.query(sql`select state from memory_items where kind='fact'`), [{ state: 'pending' }]);
   assert.equal(await failJob(worker, first), true);
   for (let i = 1; i <= 4; i++) {
     await a.query(sql`update outbox set due_at=now()`);
@@ -83,12 +83,12 @@ test('101.1,2 · committed history remains readable without worker, atomic rollb
   const results = await Promise.all([takeJob(worker, 5000, job), takeJob(worker, 5000, job)]);
   assert.equal(results.filter(Boolean).length, 1);
   assert.equal(await finish(results.find(Boolean)), true);
-  assert.deepEqual(await a.query(sql`select state from facts`), [{ state: 'confirmed' }]);
+  assert.deepEqual(await a.query(sql`select state from memory_items where kind='fact'`), [{ state: 'confirmed' }]);
   await a.query(sql`update conversations set cursor=2147483647`);
   await a.send('我住在杭州');
   await assert.rejects(a.run(), e => e.cause?.code === '22003');
   assert.equal((await a.query(sql`select id from outbox`)).length, 1);
-  assert.equal((await a.query(sql`select id from facts`)).length, 1);
+  assert.equal((await a.query(sql`select id from memory_items where kind='fact'`)).length, 1);
 });
 
 test('101.3,5,6 · lock wait crossing expiration, stale generation, concurrent completion', async t => {
@@ -127,7 +127,7 @@ for (const action of ['disable', 'delete', 'version'])
     const material = await guardedJob(
       worker,
       job,
-      async tx => (await tx.execute(sql`select value from facts`)).rows[0].value
+      async tx => (await tx.execute(sql`select value from memory_items where kind='fact'`)).rows[0].value
     );
     assert.equal(material, '苏州');
     if (action === 'disable') {
@@ -139,7 +139,7 @@ for (const action of ['disable', 'delete', 'version'])
     if (await guardedJob(worker, job, async () => true)) receiver.push(material);
     assert.equal(receiver.length, 0);
     assert.equal(await finish(job), false);
-    assert.deepEqual(await a.query(sql`select id from facts where state='confirmed'`), []);
+    assert.deepEqual(await a.query(sql`select id from memory_items where kind='fact' and state='confirmed'`), []);
   });
 
 test('102.1,2,4 · correction replaces current city before background confirmation, including reverse delivery', async t => {
@@ -268,7 +268,7 @@ for (const key of ['city', 'all'])
       assert.equal((await a.request('/exports', 'POST')).status, 401);
       assert.equal((await a.request('/conversations')).status, 401);
       assert.deepEqual(await a.changes(), []);
-      assert.deepEqual(await a.query(sql`select id from facts`), []);
+      assert.deepEqual(await a.query(sql`select id from memory_items where kind='fact'`), []);
     }
   });
 
@@ -339,7 +339,7 @@ for (const action of ['delete', 'disable', 'late', 'control', 'invention'])
     else assert.equal(await run(), action === 'control');
     assert.equal(count, ['disable', 'delete'].includes(action) ? 0 : 1);
     assert.equal(
-      (await a.query(sql`select id from facts where state='confirmed'`)).length,
+      (await a.query(sql`select id from memory_items where kind='fact' and state='confirmed'`)).length,
       action === 'control' ? 1 : 0
     );
   });
@@ -675,7 +675,7 @@ test('109 · 中英共用一份有来源的姓名、颜色和兴趣，跨语言�
   ]);
   assert.deepEqual(
     await a.query(
-      sql`select turn_id,item,value,valid_until is null as current from facts where fact_key='preference' order by source_no,value nulls first`
+      sql`select turn_id,item,value,valid_until is null as current from memory_items where kind='fact' and key='preference' order by source_no,value nulls first`
     ),
     [
       { turn_id: first, item: '摄影', value: '摄影', current: false },
@@ -702,7 +702,7 @@ test('109 · 关闭长期记忆后中英仅共享同会话已授权的短期事�
   assert.deepEqual(prompts.at(-1).context, ['你提过自己喜欢摄影。']);
   await send('What is my hobby?', await a.create());
   assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /photography|摄影/);
-  assert.deepEqual(await a.query(sql`select * from facts`), []);
+  assert.deepEqual(await a.query(sql`select * from memory_items where kind='fact'`), []);
 });
 
 test('109 · 英文多词颜色撤回和删除沿用颜色事实键，跨语言保留兴趣授权', async t => {
@@ -811,7 +811,7 @@ test('105.4,5 · 补记日期只移动相邻边界，改正误说城市后新旧
   assert.match(await ask('2026年12月10日我住哪儿？'), /多段/);
   assert.match(await ask('我现在住在哪个城市？'), /宁波/);
   const rows = await a.query(
-    sql`select value,turn_id,corrected_by is not null as corrected from facts where fact_key='city' order by source_no`
+    sql`select value,turn_id,corrected_by is not null as corrected from memory_items where kind='fact' and key='city' order by source_no`
   );
   assert.equal(rows.length, 3);
   assert.deepEqual(
@@ -852,8 +852,10 @@ test('105.4,5 · 补记日期只移动相邻边界，改正误说城市后新旧
   await erase('city');
   for (const date of ['2026年12月2日', '2026年12月4日', '2026年12月12日'])
     assert.doesNotMatch(await ask(`${date}我住哪儿？`), /湖州|杭州|苏州|宁波/);
-  assert.deepEqual(await a.query(sql`select count(*)::int as n from facts where fact_key='city'`), [{ n: 0 }]);
-  assert.deepEqual(await b.query(sql`select count(*)::int as n from facts`), [{ n: 0 }]);
+  assert.deepEqual(await a.query(sql`select count(*)::int as n from memory_items where kind='fact' and key='city'`), [
+    { n: 0 }
+  ]);
+  assert.deepEqual(await b.query(sql`select count(*)::int as n from memory_items where kind='fact'`), [{ n: 0 }]);
 });
 
 test('104.5 · H6：两账号同城不同偏好，忘记居住地后重放、刷新、导出都不回流，关记忆后不再引用，另一账号不变', async t => {

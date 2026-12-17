@@ -71,7 +71,7 @@ await laboratory(async ({ start, docker, compose, psql }) => {
   await eventually(() => pending().waiting === 0);
   stats.drainMs = Date.now() - started;
   assert.equal(psql("select count(*) from outbox where state='done' and claim_no=1"), '15');
-  assert.equal(psql("select count(*) from facts where state='confirmed'"), '15');
+  assert.equal(psql("select count(*) from memory_items where kind='fact' and state='confirmed'"), '15');
   const signals = () => queueSignals(w1.id);
   await eventually(() => signals().some(row => row.active.includes('backlog')) && signals().at(-1).active === '');
   stats.alerts = signals();
@@ -114,7 +114,7 @@ await laboratory(async ({ start, docker, compose, psql }) => {
     ['', 'backlog', '', 'unavailable', '']
   );
   await send(api);
-  await eventually(() => psql("select count(*) from facts where state='confirmed'") === '16');
+  await eventually(() => psql("select count(*) from memory_items where kind='fact' and state='confirmed'") === '16');
   // Hold the receiver while the request is in flight, interrupt and verify no result after release.
   const reader = (await call(api, path + '/events')).body.getReader();
   await reader.read();

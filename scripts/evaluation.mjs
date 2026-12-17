@@ -52,7 +52,7 @@ async function verifyJobs(psql, observations, handoffStats) {
   const query = `select json_build_object('events',count(*), 'once',count(*) filter(where o.state='done' and o.claim_no=1),
     'confirmed',count(*) filter(where f.state='confirmed'), 'replies',count(distinct t.reply_id))
     from outbox o join turns t on t.id=o.reference and t.user_id=o.user_id
-    join facts f on f.turn_id=t.id and f.user_id=t.user_id where o.operation='memory'`;
+    join memory_items f on f.kind='fact' and f.turn_id=t.id and f.user_id=t.user_id where o.operation='memory'`;
   let counts;
   do {
     counts = JSON.parse(psql(query));

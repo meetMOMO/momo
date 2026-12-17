@@ -2,7 +2,7 @@
 
 2026-12-17 · [史诗 005](../epics/MOMO-EPIC-005.md) · [技术栈](tech-stack.md) · [数据地图](../../docs/data-lifecycle.md) · [决策记录](../decisions.md)
 
-三项能力读的是同一段对话，但时间尺度不同，所以分开处理。意图只影响当轮回复，在生成前在线识别。人物和画像跨会话使用，由 Worker 在提交后提出候选，用户确认后才生效。三者都复用现有的授权、版本、来源和删除机制，也复用 `memory_candidates` 和 `reflect` 任务，不新建第二套记忆。
+三项能力读的是同一段对话，但时间尺度不同，所以分开处理。意图只影响当轮回复，在生成前在线识别。人物和画像跨会话使用，由 Worker 在提交后提出候选，用户确认后才生效。三者都复用现有的授权、版本、来源和删除机制，也复用统一的记忆条目表 `memory_items`（[D-10](../decisions.md#d-10-统一记忆条目)）和 `reflect` 任务，不新建第二套记忆。
 
 ## 能力边界
 
@@ -34,7 +34,7 @@
            ├─ 预筛：规则判断有无人物或特征信号，没有则结束
            ├─ 抽取：qwen3:8b + JSON Schema，一次输出 people 和 traits
            ├─ 校验：白名单、证据原文、说话人、排除项、授权与数据版本
-           └─ 写入 memory_candidates ─► 记忆页确认 ─► 之后的轮次按相关性取用
+           └─ 写入 memory_items（proposed）─► 记忆页确认 ─► 之后的轮次按相关性取用
 ```
 
 - 复用现有 `reflect` 任务。同一个已提交的普通轮次只排一次，按账号开关决定执行哪些步骤。规则版本升为 `reflect-2`，`rules` 字段记录 `reflect-2/<模型>@<指纹>`。
@@ -148,19 +148,19 @@
 
 ## 数据模型
 
-意图部分已在 `0021_intent.sql` 落地。人物和画像计划新增迁移 `0022_understanding.sql`，在 `packages/database` 中同步更新表定义：
+意图部分已在 `0021_intent.sql` 落地。人物和画像按 [D-10](../decisions.md#d-10-统一记忆条目) 作为 `memory_items` 的新 kind 落库，计划新增一个迁移，在 `packages/database` 中同步更新表定义：
 
-| 对象                        | 改动                                                                                                                          |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `accounts`                  | 新增 `people boolean default false` 和 `traits boolean default false`                                                         |
-| `turns`（已完成）           | 新增意图五列和 `valid_intent` 约束，移除时由触发器清空                                                                        |
-| `memory_candidates`         | `kind` 增加 `person` 和 `trait`，`state` 增加 `collecting`，新增可空的 `person_id`                                            |
-| `people`（新表）            | `id`、`user_id`、`display_name`、`relation`、`aliases text[]`、`state`、`valid_from`、`valid_until`、`revision`、`created_at` |
-| `candidate_sources`（新表） | `user_id`、`candidate_id`、`turn_id`、`source_no`，用于记录画像的多条来源                                                     |
+| 对象                     | 改动                                                                                                            |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| `accounts`               | 新增 `people boolean default false` 和 `traits boolean default false`                                           |
+| `turns`（已完成）        | 新增意图五列和 `valid_intent` 约束，移除时由触发器清空                                                          |
+| `memory_items`           | `kind` 增加 `person` 和 `trait`，提议状态增加 `collecting`，新增可空的 `subject_id`（画像或别名指向的人物条目） |
+| `memory_sources`（新表） | `user_id`、`item_id`、`turn_id`、`source_no`，一条记忆有多条来源时登记，用于画像累积的证据                      |
 
-- 两张新表都启用 RLS，使用与现有表相同的 `account_isolation` 策略。
-- `momo_api` 对新表有读写权限。`momo_worker` 只能读 `people`（用于别名匹配），对 `candidate_sources` 只能读和插入。
-- 人物的来源等于关联到它的已确认候选的 `turn_id` 和 `source_no`。删除来源后，没有剩余已确认候选的人物会被移除。
+- 人物不另建表。确认后的人物就是 `kind='person'` 的记忆条目，称呼、关系和别名放在 `proposal` 中，与事实、安排共用删除、导出和投影。
+- `memory_sources` 启用 RLS，使用与现有表相同的 `account_isolation` 策略。`momo_api` 有读写权限，`momo_worker` 只能读和插入。
+- `memory_items` 的现有策略不变：Worker 只能插入 `proposed` 状态的非事实条目，不能确认，也不能改写人物。
+- 人物的来源等于它自己的来源加上关联到它的已确认条目的来源。删除来源后，没有剩余已确认来源的人物会被移除。
 - `maintain_retention()` 增加两项：轮次被遮盖时清空 `intent`；`collecting` 和 `proposed` 候选的任一来源失效时，按剩余来源重算或作废。
 
 ## 删除与授权

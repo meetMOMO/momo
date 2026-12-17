@@ -19,11 +19,11 @@ export async function consent(tx: Transaction, a: Account, allowed: boolean) {
   );
   // An undecided proposal from the old consent version can never be confirmed later.
   await tx.execute(
-    sql`update memory_candidates set state='blocked',proposal=null where user_id=${a.user_id} and state='proposed'`
+    sql`update memory_items set state='blocked',proposal=null where user_id=${a.user_id} and kind<>'fact' and state='proposed'`
   );
   // A revoked, unconfirmed interest keeps no readable label. The row id keeps each one distinct.
   await tx.execute(
-    sql`update facts set value=null,state='blocked',item=case when item='' then '' else id::text end where user_id=${a.user_id} and state='pending'`
+    sql`update memory_items set value=null,state='blocked',item=case when item='' then '' else id::text end where user_id=${a.user_id} and kind='fact' and state='pending'`
   );
   await tx.execute(
     sql`update turns set state='cancelled',lease_until=null where user_id=${a.user_id} and state in ('queued','processing','paused') and kind='normal'`
@@ -46,7 +46,7 @@ export async function preview(tx: Transaction, a: Account, key: Scope, selected:
     }>(sql`
    select t.source_no,t.input,t.reply,t.state,t.used_keys,
       (${key}='all' or ${key}=any(t.used_keys) or t.state in ('queued','processing','paused') or
-       exists(select 1 from facts f where f.fact_key=${key} and (f.turn_id=t.id or f.corrected_by=t.id or f.source_no=any(t.context_sources) or (length(f.value)>0 and
+       exists(select 1 from memory_items f where f.kind='fact' and f.key=${key} and (f.turn_id=t.id or f.corrected_by=t.id or f.source_no=any(t.context_sources) or (length(f.value)>0 and
          (strpos(t.input,f.value)>0 or strpos(t.reply,f.value)>0))))) as required
    from turns t where t.state<>'removed' and t.source_no<=${a.source_no} order by t.source_no`)
   ).rows;
@@ -55,7 +55,7 @@ export async function preview(tx: Transaction, a: Account, key: Scope, selected:
   // A reply that used a confirmed event is derived from that event's source and goes with it.
   const derived = (
     await tx.execute<{ id: string }>(
-      sql`select id from memory_candidates where ${key}='all' or source_no=any(${numbers(sources)})`
+      sql`select id from memory_items where kind<>'fact' and (${key}='all' or source_no=any(${numbers(sources)}))`
     )
   ).rows.map(r => `event:${r.id}`);
   for (const f of fragments) if (!f.required && f.used_keys.some(k => derived.includes(k))) f.required = true;
@@ -63,7 +63,7 @@ export async function preview(tx: Transaction, a: Account, key: Scope, selected:
   sources = fragments.filter(f => f.required || extras.includes(f.source_no)).map(f => f.source_no);
   const turns = sources;
   const facts = await tx.execute(
-    sql`select id from facts where (${key}='all' or fact_key=${key} or source_no=any(${numbers(extras)})) order by id`
+    sql`select id from memory_items where kind='fact' and (${key}='all' or key=${key} or source_no=any(${numbers(extras)})) order by id`
   );
   const files = await tx.execute(sql`select id from exports where revoked_at is null order by id`);
   const revision = createHash('sha256')
@@ -105,20 +105,18 @@ export async function erase(tx: Transaction, a: Account, key: Scope, revision: s
     sql`insert into deletions(id,user_id,fact_key,cutoff,version,proof_hash,sources,extras) values(${id},${a.user_id},${key},${a.source_no},${a.data_version + 1},${hash},${numbers(plan.turns)},${numbers(plan.extras)})`
   );
   await tx.execute(sql`update accounts set data_version=data_version+1 where user_id=${a.user_id}`);
+  // One deletion for every kind of memory. Facts of the chosen key (or selected extras) go; proposals and
+  // confirmed events or habits go with any removed source. A correction is derived from its message, so
+  // removing the message removes the fact it corrected.
   await tx.execute(
-    sql`delete from facts where user_id=${a.user_id} and source_no<=${a.source_no} and (${full} or fact_key=${key} or source_no=any(${numbers(plan.extras)}))`
-  );
-  // A correction is derived from its message. Removing the message removes the corrected fact.
-  await tx.execute(
-    sql`delete from facts where user_id=${a.user_id} and corrected_by in (select id from turns where user_id=${a.user_id} and source_no=any(${numbers(plan.turns)}))`
-  );
-  // Proposals and confirmed events or habits derived from a removed source go with it.
-  await tx.execute(
-    sql`delete from memory_candidates where user_id=${a.user_id} and source_no<=${a.source_no} and (${full} or source_no=any(${numbers(plan.turns)}))`
+    sql`delete from memory_items where user_id=${a.user_id} and ((source_no<=${a.source_no} and (${full}
+      or (kind='fact' and (key=${key} or source_no=any(${numbers(plan.extras)})))
+      or (kind<>'fact' and source_no=any(${numbers(plan.turns)}))))
+      or corrected_by in (select id from turns where user_id=${a.user_id} and source_no=any(${numbers(plan.turns)})))`
   );
   // Preserve an independently authorized clause with its precise source, never the mixed original.
   await tx.execute(
-    sql`update facts set retained_by=${id} where user_id=${a.user_id} and source_no=any(${numbers(plan.turns)})`
+    sql`update memory_items set retained_by=${id} where user_id=${a.user_id} and kind='fact' and source_no=any(${numbers(plan.turns)})`
   );
   await tx.execute(
     sql`update turns set input=null,reply=null,state='removed',lease_until=null,removed_at=clock_timestamp(),used_keys='{}',context_sources='{}' where user_id=${a.user_id} and source_no=any(${numbers(plan.turns)})`
@@ -180,8 +178,8 @@ export async function buildExport(tx: Transaction, id: string, at: Date) {
   const facts = await memoryList(tx, at);
   // The user's own decisions and pending proposals. A rejected or revoked proposal keeps no content.
   const candidates = (
-    await tx.execute(sql`select m.kind,m.state,m.proposal,m.source_no,m.created_at,m.decided_at from memory_candidates m
-      join accounts a on a.user_id=m.user_id where a.memory and m.state not in ('rejected','blocked') and m.data_version=a.data_version
+    await tx.execute(sql`select m.kind,m.state,m.proposal,m.source_no,m.created_at,m.decided_at from memory_items m
+      join accounts a on a.user_id=m.user_id where m.kind<>'fact' and a.memory and m.state not in ('rejected','blocked') and m.data_version=a.data_version
       order by m.source_no`)
   ).rows;
   await tx.execute(

@@ -91,7 +91,7 @@ test('106.2 · 拒绝后旧任务重放不再提出同一来源', async t => {
   assert.equal(await replay(worker, job), true);
   await work(job);
   assert.deepEqual(await memory(), []);
-  assert.deepEqual(await a.query(sql`select state,proposal from memory_candidates`), [
+  assert.deepEqual(await a.query(sql`select state,proposal from memory_items where kind<>'fact'`), [
     { state: 'rejected', proposal: null }
   ]);
 });
@@ -145,7 +145,7 @@ test('106.4, 107.5 · 假设、转述、敏感、危机和改写边界的内容�
   assert.equal(crisis.reply.kind, 'crisis');
   assert.equal(crisis.job, undefined);
   assert.deepEqual(await memory(), []);
-  assert.deepEqual(await a.query(sql`select count(*)::int as n from memory_candidates`), [{ n: 0 }]);
+  assert.deepEqual(await a.query(sql`select count(*)::int as n from memory_items where kind<>'fact'`), [{ n: 0 }]);
 });
 
 test('106.5 · 关闭记忆、删除来源和全删后迟到结果不补写，另一账号不变', async t => {
@@ -168,7 +168,7 @@ test('106.5 · 关闭记忆、删除来源和全删后迟到结果不补写，�
   await a.query(sql`update outbox set state='failed' where id=${second.job}`);
   await replay(worker, second.job);
   assert.equal(await work(second.job), false);
-  assert.deepEqual(await a.query(sql`select count(*)::int as n from memory_candidates`), [{ n: 0 }]);
+  assert.deepEqual(await a.query(sql`select count(*)::int as n from memory_items where kind<>'fact'`), [{ n: 0 }]);
   // Full deletion removes confirmed rows too.
   await work((await send('下周日要去爬山', undefined, b)).job);
   await act((await memory(b))[0], 'confirm', {}, b);
@@ -176,7 +176,7 @@ test('106.5 · 关闭记忆、删除来源和全删后迟到结果不补写，�
   await act((await memory())[0], 'confirm');
   const { revision } = await (await a.request('/deletions/preview', 'POST', { key: 'all' })).json();
   assert.equal((await a.request('/deletions', 'POST', { key: 'all', revision })).status, 201);
-  assert.deepEqual(await a.query(sql`select count(*)::int as n from memory_candidates`), [{ n: 0 }]);
+  assert.deepEqual(await a.query(sql`select count(*)::int as n from memory_items where kind<>'fact'`), [{ n: 0 }]);
   assert.equal((await memory(b)).filter(c => c.state === 'confirmed').length, 1);
 });
 
@@ -278,7 +278,9 @@ test('106/107 · 开关依赖长期记忆，导出包含自己的决定但不含
   await act(readers, 'reject');
   const receipt = await (await a.request('/exports', 'POST')).json();
   assert.ok(receipt.id);
-  const rows = await a.query(sql`select state,proposal->>'title' as title from memory_candidates order by source_no`);
+  const rows = await a.query(
+    sql`select state,proposal->>'title' as title from memory_items where kind<>'fact' order by source_no`
+  );
   assert.deepEqual(rows, [
     { state: 'confirmed', title: '办摄影展' },
     { state: 'rejected', title: null }

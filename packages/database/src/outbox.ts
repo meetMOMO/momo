@@ -122,16 +122,16 @@ export async function finishJob(db: Database, job: Job, work: (tx: Transaction) 
 }
 
 export async function confirmFacts(tx: Transaction, job: Job, at: Date) {
-  await tx.execute(sql`update facts set state=case when valid_from+interval '24 hours'<${at} then 'blocked' else 'confirmed' end,
-    confirmed_at=case when valid_from+interval '24 hours'<${at} then null else ${at}::timestamptz end
-    where turn_id=${job.reference} and user_id=${job.user_id} and consent_version=${job.consent_version} and state='pending'`);
+  await tx.execute(sql`update memory_items set state=case when valid_from+interval '24 hours'<${at} then 'blocked' else 'confirmed' end,
+    decided_at=case when valid_from+interval '24 hours'<${at} then null else ${at}::timestamptz end
+    where kind='fact' and turn_id=${job.reference} and user_id=${job.user_id} and consent_version=${job.consent_version} and state='pending'`);
 }
 
 export async function verifyCleanup(tx: Transaction, job: Job) {
   const remains = await tx.execute(sql`select 1 from deletions d where d.id=${job.reference} and (
-    exists(select 1 from facts f where f.source_no<=d.cutoff and (d.fact_key='all' or f.fact_key=d.fact_key)) or
+    exists(select 1 from memory_items m where m.source_no<=d.cutoff and (d.fact_key='all'
+      or (m.kind='fact' and m.key=d.fact_key) or (m.kind<>'fact' and m.source_no=any(d.sources)))) or
     exists(select 1 from turns t where t.source_no<=d.cutoff and (d.fact_key='all' or t.source_no=any(d.sources) or d.fact_key=any(t.used_keys)) and (t.input is not null or t.reply is not null)) or
-    exists(select 1 from memory_candidates m where m.source_no<=d.cutoff and (d.fact_key='all' or m.source_no=any(d.sources))) or
     exists(select 1 from exports e where e.data_version<d.version and e.body is not null))`);
   if (remains.rowCount) throw new Error('cleanup_incomplete');
 }

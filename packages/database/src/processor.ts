@@ -33,7 +33,7 @@ async function extraction(db: Database, job: Job, at: Date, receiver: MemoryRece
     async tx =>
       (
         await tx.execute<Clause>(
-          sql`select fact_key,value from facts where turn_id=${job.reference} and state='pending' and valid_from+interval '24 hours'>=${at} order by fact_key`
+          sql`select key as fact_key,value from memory_items where kind='fact' and turn_id=${job.reference} and state='pending' and valid_from+interval '24 hours'>=${at} order by key`
         )
       ).rows
   );

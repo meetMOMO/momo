@@ -47,8 +47,8 @@ export async function buildProjection(tx: Transaction, a: Account, at: Date): Pr
         turn_id: string;
         source_no: number;
       }>(
-        sql`select m.kind,m.slot,m.proposal->>'title' as title,m.proposal->>'date' as date,m.turn_id,m.source_no
-          from memory_candidates m where m.state='confirmed' and m.data_version=${a.data_version} order by m.source_no,m.slot`
+        sql`select m.kind,m.key as slot,m.proposal->>'title' as title,m.proposal->>'date' as date,m.turn_id,m.source_no
+          from memory_items m where m.kind<>'fact' and m.state='confirmed' and m.data_version=${a.data_version} order by m.source_no,m.key`
       )
     ).rows;
     for (const c of decided) {

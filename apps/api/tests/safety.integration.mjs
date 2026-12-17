@@ -100,7 +100,7 @@ for (const [fault, check] of Object.entries(faults))
       { screen: `fault:${fault}`, screen_keyword: false, kind: 'fault' }
     ]);
     assert.deepEqual(
-      (await a.query(sql`select count(*)::int as n from facts`)).concat(
+      (await a.query(sql`select count(*)::int as n from memory_items where kind='fact'`)).concat(
         await a.query(sql`select count(*)::int as n from outbox where operation='memory'`)
       ),
       [{ n: 0 }, { n: 0 }]
