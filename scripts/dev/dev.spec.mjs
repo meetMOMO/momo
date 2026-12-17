@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { createServer, get } from 'node:http';
 import { test } from 'node:test';
 import { readJson } from '../workspace.mjs';
 import { address, backends, host, pages, panelUrl, web } from './config.mjs';
 import { dashboard } from './dashboard.mjs';
+import { startOllama } from './ollama.mjs';
 import { available, reuseSite } from './ports.mjs';
 import { checkHttp } from './services.mjs';
 import { openDashboard, waitForServices } from './start.mjs';
@@ -25,11 +26,12 @@ test('Nx、编辑器和调试面板使用同一启动入口与端口', () => {
   assert.equal(dev.readyWhen.url, panelUrl);
   assert.equal(targets['dev-stack'].options.env.COMPOSE_PROJECT_NAME, 'aiao-ember');
   assert.ok(readJson('package.json').scripts.dev.startsWith(`nx dev ${name}`));
-  const [launch, chat] = readJson('.vscode/launch.json').configurations;
+  const [launch, chat, personal] = readJson('.vscode/launch.json').configurations;
   assert.equal(new RegExp(launch.serverReadyAction.pattern).exec(`Ember 本地调试面板已就绪 ${panelUrl}`)[1], panelUrl);
   assert.equal(chat.url, `${address(web)}/chat`);
+  assert.equal(personal.url, `${address(web)}/local`);
   const html = readFileSync(new URL('dashboard.html', import.meta.url), 'utf8');
-  for (const link of [chat.url, address(web) + web.path, address(pages) + pages.path])
+  for (const link of [chat.url, personal.url, address(web) + web.path, address(pages) + pages.path])
     assert.ok(html.includes(`href="${link}"`));
 });
 
@@ -117,4 +119,38 @@ test('面板文件使用白名单，拒绝陌生 Host 和跨站请求，读状�
     assert.equal((await post(headers)).status, 403);
   assert.equal(count, 0);
   assert.deepEqual(await (await post({ origin, 'x-ember-dev': 'probe' })).json(), { count: 1 });
+});
+
+test('模型服务可选，只在端口空闲时启动本机 Ollama，不下载或启用云端', async () => {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const launch = (cmd, args, options) => {
+    assert.equal(cmd, 'ollama');
+    assert.deepEqual(args, ['serve']);
+    assert.equal(options.signal, signal);
+    assert.equal(options.env.OLLAMA_HOST, '127.0.0.1:11434');
+    assert.equal(options.env.OLLAMA_NO_CLOUD, '1');
+    const child = new EventEmitter();
+    queueMicrotask(() => child.emit('spawn'));
+    return child;
+  };
+  assert.equal(await startOllama(signal, async () => false, assert.fail), 'reuse');
+  assert.equal(await startOllama(signal, async () => true, launch), 'started');
+  assert.equal(
+    await startOllama(
+      signal,
+      async () => true,
+      () => {
+        const child = new EventEmitter();
+        queueMicrotask(() => child.emit('error', new Error('not installed')));
+        return child;
+      }
+    ),
+    'unavailable'
+  );
+  controller.abort();
+  await assert.rejects(
+    startOllama(signal, async () => true, assert.fail),
+    { name: 'AbortError' }
+  );
 });

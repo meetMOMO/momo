@@ -47,12 +47,12 @@
         </div>
       </div>
       <nav class="sites" aria-label="本地入口">
-        <a href="http://127.0.0.1:5173/chat" target="_blank" rel="noreferrer">
+        <a href="http://127.0.0.1:5173/local" target="_blank" rel="noreferrer">
           <svg class="tile chat" viewBox="0 0 24 24">
             <path d="M22 11.5a9.6 9.6 0 0 1-10 9 11 11 0 0 1-4-.7L2 22l1.6-5.5A9 9 0 0 1 2 11.5a10 9 0 0 1 20 0Z" />
             <path d="M8 11.5h.1m3.9 0h.1m3.9 0h.1" stroke-width="2.7" />
           </svg>
-          <div><strong>聊天调试</strong><code>127.0.0.1:5173/chat</code></div>
+          <div><strong>本机聊天</strong><span class="state" id="model" role="status">正在检查模型…</span></div>
           <svg><use href="#arrow" /></svg>
         </a>
         <a href="http://127.0.0.1:5173/" target="_blank" rel="noreferrer">
@@ -108,7 +108,7 @@
             <div class="section-title">
               <h2>测试账号</h2>
               <a href="http://127.0.0.1:5173/chat" target="_blank" rel="noreferrer"
-                >打开聊天<svg><use href="#arrow" /></svg
+                >模拟聊天<svg><use href="#arrow" /></svg
               ></a>
             </div>
             <div class="credentials">
@@ -123,7 +123,7 @@
                 <code>local-b</code><svg><use href="#copy" /></svg>
               </button>
             </div>
-            <p>点击复制口令。测试时请使用合成数据。</p>
+            <p>仅供模拟聊天使用，点击复制测试口令。</p>
           </section>
         </div>
       </div>

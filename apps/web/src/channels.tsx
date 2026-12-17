@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api } from './chat-api';
+import { api, accountChannel, chatApi } from './chat-api';
 interface Channels {
   user: string;
   available: { greeting: boolean; speech: boolean };
@@ -9,9 +9,9 @@ interface Channels {
   inbox: { id: string; body: string; read_at: string | null }[];
 }
 export const tabId = crypto.randomUUID();
-export function announceChange() {
-  const bus = new BroadcastChannel('ember-account');
-  bus.postMessage(tabId);
+export function announceChange(type: 'account' | 'agent' = 'account') {
+  const bus = new BroadcastChannel(accountChannel);
+  bus.postMessage({ tab: tabId, type });
   bus.close();
 }
 export function ChannelsPanel({
@@ -153,7 +153,7 @@ export function useSpeech(allowed: boolean) {
       play.id = ticket.id;
       audio.onended = stop;
       audio.onerror = fail;
-      audio.src = `/api/chat/audio/${ticket.id}`;
+      audio.src = `${chatApi}/audio/${ticket.id}`;
       await audio.play();
     } catch {
       fail();

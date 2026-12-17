@@ -47,6 +47,7 @@ services:
     environment:
       DATABASE_URL: postgres://ember_api:local-api@postgres/ember
       EMBER_SYNTHETIC: 'true'
+      EMBER_LOCAL_PROJECT: ${COMPOSE_PROJECT_NAME}
       EMBER_GREETING: ${EMBER_GREETING:-off}
       EMBER_SPEECH: ${EMBER_SPEECH:-off}
       EMBER_SESSION_KEY: ${EMBER_SESSION_KEY:-synthetic-dev-session-signing-key-only-for-ember-on-loopback}

@@ -32,6 +32,17 @@ async function refresh() {
   } catch {
     /* An unreachable panel must not continue to show old green checks. */
   }
+  const model = snapshot?.model;
+  const indicator = byId('model');
+  indicator.dataset.ok = String(model?.state === 'ready');
+  indicator.textContent =
+    model?.state === 'ready'
+      ? `${model.model} · 已就绪`
+      : model?.state === 'missing'
+        ? `请安装 ${model.model}`
+        : model?.state === 'offline'
+          ? 'Ollama 离线'
+          : '无法连接模型接口';
   const checks = snapshot?.checks ?? [];
   const ready = checks.filter(check => check.ready).length;
   for (const { id } of services) {

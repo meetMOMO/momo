@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import type { Database } from './index.js';
-import { buildExport } from './privacy.js';
+import { buildExport, isLocalUser } from './privacy.js';
 import { guardedJob, finishJob, verifyCleanup, confirmFacts, type Job } from './outbox.js';
 import { reserve, finishAttempt, syntheticBudget } from './budget.js';
 
@@ -93,6 +93,16 @@ export async function processJob(
   receiver = localExtractor
 ) {
   if (job.operation === 'backup') throw new Error('backup evidence required');
+  // The local model receives no durable copy. Confirm only the allow-listed clauses already
+  // parsed from the user's input, inside the same consent/lease checks as other memory jobs.
+  if (isLocalUser(job.user_id)) {
+    if (job.operation === 'memory')
+      return finishJob(db, job, tx => {
+        if (receiver.admit && !receiver.admit(job.user_id)) throw new Error('memory no longer admitted');
+        return confirmFacts(tx, job, at);
+      });
+    if (job.operation === 'external') return finishJob(db, job, async () => {}, `local-only/${job.reference}`);
+  }
   if (job.operation === 'memory') return extraction(db, job, at, receiver);
   if (job.operation === 'external') {
     const id = await guardedJob(db, job, async () => job.reference);

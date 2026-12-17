@@ -519,3 +519,12 @@ footer {
     gap: 6px;
   }
 }
+@media (max-width: 420px) {
+  header .external {
+    font-size: 0;
+    gap: 0;
+  }
+  header .external svg:last-child {
+    display: none;
+  }
+}

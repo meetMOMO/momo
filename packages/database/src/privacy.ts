@@ -3,6 +3,10 @@ import { sql } from 'drizzle-orm';
 import { memoryList, type FactKey } from './memory.js';
 import type { Transaction } from './index.js';
 
+export function isLocalUser(user: string) {
+  return /^local:[a-z0-9_-]{1,32}$/.test(user);
+}
+
 type Scope = FactKey | 'all';
 type Account = { user_id: string; source_no: number; data_version: number; memory_version: number; memory: boolean };
 export async function consent(tx: Transaction, a: Account, allowed: boolean) {
@@ -102,6 +106,7 @@ export async function erase(tx: Transaction, a: Account, key: Scope, revision: s
     values(${a.user_id},${op},${id},${a.data_version + 1},${a.memory_version})`);
   if (full) {
     await tx.execute(sql`delete from login_sessions where user_id=${a.user_id}`);
+    await tx.execute(sql`delete from local_credentials where user_id=${a.user_id}`);
     await tx.execute(sql`delete from relations where user_id=${a.user_id}`);
     await tx.execute(sql`delete from emotion_changes where user_id=${a.user_id}`);
     await tx.execute(

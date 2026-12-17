@@ -43,10 +43,27 @@ export async function checkHttp(service) {
   }
 }
 
+// Probe from the API container's perspective. Never send chat data or invoke inference on a timer.
+export async function checkModel() {
+  try {
+    const res = await fetch(`${address(backends[0])}/api/local/model`, {
+      redirect: 'error',
+      signal: AbortSignal.timeout(2500)
+    });
+    if (res.ok) {
+      const { model, state } = await res.json();
+      if (typeof model === 'string' && ['ready', 'missing', 'offline'].includes(state)) return { model, state };
+    }
+  } catch {
+    /* API may still be booting. */
+  }
+  return { state: 'unavailable' };
+}
 export async function status() {
-  const [checks, rows] = await Promise.all([
+  const [checks, rows, model] = await Promise.all([
     Promise.all([...sites, ...backends].map(checkHttp)),
-    containers().catch(() => [])
+    containers().catch(() => []),
+    checkModel()
   ]);
   for (const { id } of internal) {
     checks.push({
@@ -55,5 +72,5 @@ export async function status() {
     });
   }
   const migrated = rows.some(row => row.Service === 'migrate' && row.State === 'exited' && row.ExitCode === 0);
-  return { checks, migrated };
+  return { checks, migrated, model };
 }

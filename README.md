@@ -8,7 +8,7 @@ Ember 要在跨天对话中记得用户的近况，接受更正，也能按要�
 
 ## 工程与需求入口
 
-仓库使用 pnpm workspace 和 Nx 管理 TypeScript 项目。[文本 MVP 技术栈](requirements/plans/tech-stack.md)已确定。当前提供[本地合成数据联调](scripts/README.md#本地联调)和 [Cloudflare Pages 测试页](https://dev.aiao-ember-test.pages.dev/cloudflare)。聊天服务尚未开放。
+仓库使用 pnpm workspace 和 Nx 管理 TypeScript 项目。[文本 MVP 技术栈](requirements/plans/tech-stack.md)已确定。当前可以在本机使用 Ollama 的 `qwen3:8b` 进行多轮文本聊天。另有[合成数据联调](scripts/README.md#本地联调)和 [Cloudflare Pages 测试页](https://dev.aiao-ember-test.pages.dev/cloudflare)。聊天功能仅在本地开发环境启用。
 
 ```bash
 # Node.js 26，pnpm 版本见 package.json 的 packageManager
@@ -19,7 +19,8 @@ pnpm dev:check   # 合成请求、后台消费和数据库隔离
 pnpm test-all    # 工作区检查、构建和单元测试
 ```
 
-- [本地调试面板](http://127.0.0.1:4872/)集中显示服务和迁移状态，可运行一次合成请求，打开[聊天](http://127.0.0.1:5173/chat)、[本地站点检测](http://127.0.0.1:5173/)和 [Cloudflare 本地预览](http://127.0.0.1:8788/cloudflare)。VS Code 也可按 F5 启动，见[本地联调](scripts/README.md#本地联调)。
+- 打开[本机聊天](http://127.0.0.1:5173/local)，确认 `qwen3:8b` 已就绪。首次使用时创建本机账号并设置至少 8 位口令，点击「开始聊天」。长期记忆默认关闭，可在「记忆与数据」中开启。[本机模型说明](scripts/README.md#本机模型聊天)包括模型准备、登录、故障排查和实测命令。
+- [本地调试面板](http://127.0.0.1:4872/)集中显示服务和迁移状态，可运行一次合成请求，打开[模拟聊天](http://127.0.0.1:5173/chat)、[本地站点检测](http://127.0.0.1:5173/)和 [Cloudflare 本地预览](http://127.0.0.1:8788/cloudflare)。VS Code 也可按 F5 启动，见[本地联调](scripts/README.md#本地联调)。
 - [开发与脚本索引](scripts/README.md)说明单项目运行、依赖图、增量检查和添加项目的方法。
 - [需求管理](requirements/README.md)提供[故事进度](requirements/status-overview.md)、[逐项验收](requirements/capability-matrix.md)和[交付路线图](requirements/roadmap.md)。改动故事后运行 `pnpm audit:requirements:update`，提交前用 `pnpm audit:requirements` 校验。
 - [部署规划与评审](requirements/plans/deployment.md)列出首轮部署范围、已复现的问题、候选服务和待测参数。

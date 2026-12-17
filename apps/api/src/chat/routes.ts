@@ -13,16 +13,20 @@ import {
   deletionProgress,
   exportFile,
   factKeys,
-  memoryList
+  memoryList,
+  isLocalUser
 } from '@aiao/ember-database';
 import { ticket, speechConsent, streamAudio } from './speech.js';
 import { inbox, greetingConsent } from './greetings.js';
+import { localLogin } from './local-account.js';
+import { agentInput, readAgent, saveAgent } from './agent.js';
+import { modelStatus } from './ollama.js';
 import { screen } from './policy.js';
 import { authorized, conversation, Denied, openSession, read, register, type Session } from './store.js';
 import { requireAdmission, type Engine } from './engine.js';
 
 const claims = { iss: 'ember-local', aud: 'ember-api' };
-const cookie = 'ember_session';
+
 const uuid = z.uuid();
 const deletionScope = z.strictObject({
   key: z.enum([...factKeys, 'all']),
@@ -37,17 +41,16 @@ const message = z.strictObject({
     .max(2000)
     .refine(text => !!text.trim())
 });
-export interface LoginConfig {
-  key: string;
-  users: Map<string, { password: string; region: string }>;
-}
+export type LoginConfig = { key: string } & (
+  { local: true } | { local?: false; users: Map<string, { password: string; region: string }> }
+);
 export async function authenticate(token: string | undefined, config: LoginConfig): Promise<Session> {
   if (!token) throw new Denied(401);
   try {
     const payload = await verify(token, config.key, { alg: 'HS256', ...claims });
     if (
       typeof payload.sub !== 'string' ||
-      !config.users.has(payload.sub) ||
+      !(config.local ? isLocalUser(payload.sub) : config.users.has(payload.sub)) ||
       typeof payload.exp !== 'number' ||
       !Number.isSafeInteger(payload.exp) ||
       payload.iss !== claims.iss ||
@@ -63,6 +66,8 @@ export async function authenticate(token: string | undefined, config: LoginConfi
 
 export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: string) => void) {
   const db = engine.db;
+  const cookie = config.local ? 'ember_local_session' : 'ember_session';
+  const path = config.local ? '/api/local' : '/api/chat';
   const app = new Hono<{ Variables: { session: Session } }>();
   app.onError((error, c) => {
     if (error instanceof Denied) return c.json({ error: 'unavailable' }, error.status);
@@ -78,29 +83,41 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
       return c.json({ error: 'forbidden' }, 403);
     await next();
   });
+  if (config.local) app.get('/model', async c => c.json(await modelStatus()));
   app.post('/login', async c => {
-    const { user, password } = login.parse(await c.req.json());
-    const fixture = config.users.get(user);
-    const supplied = Buffer.from(password);
-    if (
-      !fixture ||
-      supplied.length !== Buffer.byteLength(fixture.password) ||
-      !timingSafeEqual(supplied, Buffer.from(fixture.password))
-    )
-      throw new Denied(401);
+    const body: unknown = await c.req.json();
+    let user: string;
+    let region = 'unknown';
+    if (config.local) {
+      user = await localLogin(db, body);
+    } else {
+      const parsed = login.parse(body);
+      user = parsed.user;
+      const fixture = config.users.get(user);
+      const supplied = Buffer.from(parsed.password);
+      if (
+        !fixture ||
+        supplied.length !== Buffer.byteLength(fixture.password) ||
+        !timingSafeEqual(supplied, Buffer.from(fixture.password))
+      )
+        throw new Denied(401);
+      region = fixture.region;
+    }
     requireAdmission(engine, user);
     const id = crypto.randomUUID();
     const exp = Math.floor(Date.now() / 1000) + 3600;
-    await openSession(db, user, id, new Date(exp * 1000), fixture.region);
+    await openSession(db, user, id, new Date(exp * 1000), region);
     const token = await sign({ ...claims, sub: user, jti: id, exp }, config.key, 'HS256');
     requireAdmission(engine, user);
-    setCookie(c, cookie, token, { httpOnly: true, sameSite: 'Strict', path: '/api/chat', maxAge: 3600 });
+    setCookie(c, cookie, token, { httpOnly: true, sameSite: 'Strict', path, maxAge: 3600 });
+    if (config.local) wake(user);
     return c.json({ user });
   });
   // A one-time receipt can check cleanup progress after full deletion, without restoring account access.
   app.post('/deletions/:id/status', async c => {
     const { user, proof } = z.strictObject({ user: z.string().max(64), proof: uuid }).parse(await c.req.json());
     const id = uuid.parse(c.req.param('id'));
+    if (config.local ? !isLocalUser(user) : !config.users.has(user)) throw new Denied(404);
     const progress = await asUser(db, user, tx => deletionProgress(tx, id, proof));
     if (!progress) throw new Denied(404);
     return c.json(progress);
@@ -112,6 +129,13 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     await next();
     requireAdmission(engine, session.user);
   });
+  if (config.local) {
+    app.put('/agent', async c => {
+      const session = c.get('session');
+      const profile = agentInput.parse(await c.req.json());
+      return c.json(await authorized(db, session, tx => saveAgent(tx, session.user, profile)));
+    });
+  }
   app.put('/speech', async c => {
     if (!engine.channels.speech) throw new Denied(404);
     const { enabled } = z.strictObject({ enabled: z.boolean() }).parse(await c.req.json());
@@ -210,7 +234,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     );
     if (result === null) return c.json({ error: 'deletion_rolled_back' }, 503);
     if (!result) throw new Denied(409);
-    if (key === 'all') deleteCookie(c, cookie, { path: '/api/chat' });
+    if (key === 'all') deleteCookie(c, cookie, { path });
     return c.json(result, 201);
   });
   app.post('/exports', async c =>
@@ -235,7 +259,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   });
   app.post('/logout', async c => {
     const s = c.get('session');
-    deleteCookie(c, cookie, { path: '/api/chat' });
+    deleteCookie(c, cookie, { path });
     await authorized(db, s, tx => tx.execute(sql`delete from login_sessions where id=${s.id}`));
     return c.body(null, 204);
   });
@@ -244,6 +268,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     return c.json(
       await authorized(db, s, async tx => ({
         user: s.user,
+        ...(config.local ? { agent: await readAgent(tx, s.user) } : {}),
         conversations: (
           await tx.execute<{ id: string; created_at: string }>(
             sql`select id,created_at from conversations where revoked_at is null order by created_at desc`

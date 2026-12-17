@@ -1,12 +1,13 @@
 import { randomBytes } from 'node:crypto';
 import { signedRehearsal, syntheticRegions } from '@aiao/ember-admission';
 import { greet } from './chat/greetings.js';
+import { ollamaProvider } from './chat/ollama.js';
 import { chatRoutes } from './chat/routes.js';
 import { createEngine, startRunner } from './chat/engine.js';
 import { syntheticProvider } from './chat/policy.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { serve } from '@hono/node-server';
-import { checkDatabase, completed, connect, enqueue } from '@aiao/ember-database';
+import { checkDatabase, completed, connect, enqueue, isLocalUser } from '@aiao/ember-database';
 import { probeApi, type Stage } from '@aiao/ember-probe';
 
 type Database = ReturnType<typeof connect>;
@@ -51,7 +52,7 @@ if (import.meta.main) {
     () => runProbe(db, mock)
   );
   let schedule: NodeJS.Timeout | undefined;
-  let runner: ReturnType<typeof startRunner> | undefined;
+  const runners: ReturnType<typeof startRunner>[] = [];
   if (process.env.EMBER_SYNTHETIC === 'true') {
     const users = new Map([
       ['synthetic-a', { password: 'local-a', region: syntheticRegions.get('synthetic-a')! }],
@@ -73,8 +74,23 @@ if (import.meta.main) {
       schedule = setInterval(() => {
         for (const id of users.keys()) void greet(engine, id).catch(() => {});
       }, 30000);
-    runner = startRunner(engine, [...users.keys()]);
+    const runner = startRunner(engine, [...users.keys()]);
+    runners.push(runner);
     app.route('/api/chat', chatRoutes(engine, { key, users }, runner.wake));
+    if (process.env.EMBER_LOCAL_PROJECT === 'aiao-ember' && !admitted && evaluation === undefined) {
+      const local = createEngine(db, ollamaProvider, isLocalUser);
+      // Discover personal accounts only on successful login. No global account listing or RLS bypass.
+      const active: string[] = [];
+      const personal = startRunner(local, active);
+      runners.push(personal);
+      app.route(
+        '/api/local',
+        chatRoutes(local, { local: true, key: randomBytes(32).toString('hex') }, user => {
+          if (!active.includes(user)) active.push(user);
+          personal.wake(user);
+        })
+      );
+    }
   }
   const server = serve({ fetch: app.fetch, port: 3000 });
   for (const signal of ['SIGTERM', 'SIGINT'])
@@ -82,7 +98,7 @@ if (import.meta.main) {
       clearInterval(schedule);
       server.close();
       if ('closeAllConnections' in server) server.closeAllConnections();
-      await runner?.stop();
+      await Promise.all(runners.map(runner => runner.stop()));
       await db.$client.end();
     });
 }

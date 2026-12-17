@@ -38,8 +38,8 @@ function Header() {
         </a>
         <span className="environment">开发环境</span>
         {Chat && (
-          <a href="/chat" className="ml-4 text-sm font-medium text-blue-600">
-            聊天
+          <a href="/local" className="ml-4 text-sm font-medium text-blue-600">
+            本机聊天
           </a>
         )}
         <a
@@ -167,7 +167,7 @@ function Dashboard() {
       </section>
       <footer className="flex items-center justify-center gap-2">
         <ShieldCheck size={15} />
-        {import.meta.env.DEV ? '本地联调仅使用合成数据' : '仅检测当前站点的静态资源与配置'}
+        {import.meta.env.DEV ? '站点检测仅使用合成数据' : '仅检测当前站点的静态资源与配置'}
       </footer>
     </main>
   );
@@ -179,16 +179,18 @@ createRoot(document.getElementById('root')!).render(
       <Header />
       <Routes>
         <Route path="/" element={<Dashboard />} />
-        {Chat && (
-          <Route
-            path="/chat/:thread?"
-            element={
-              <Suspense fallback={<main className="shell">正在连接…</main>}>
-                <Chat />
-              </Suspense>
-            }
-          />
-        )}
+        {Chat &&
+          ['/chat/:thread?', '/local/:thread?'].map(path => (
+            <Route
+              key={path}
+              path={path}
+              element={
+                <Suspense fallback={<main className="shell">正在连接…</main>}>
+                  <Chat />
+                </Suspense>
+              }
+            />
+          ))}
 
         <Route path="/cloudflare/*" element={<Dashboard />} />
         <Route

@@ -13,23 +13,37 @@ pnpm dev              # 同一目标，持续输出日志
 
 [Nx 目标](../project.json)检查固定端口，启动 `aiao-ember` 开发栈并执行数据库迁移，同时构建 Web 静态资源。[启动脚本](dev/start.mjs)启动 Vite 和 Wrangler，等六项服务就绪、迁移成功后自动打开[本地调试面板](http://127.0.0.1:4872/)。无图形界面时使用 `AIAO_DEV_OPEN=false pnpm dev`。
 
-在 VS Code 的「运行和调试」选择「Ember · 启动本地调试环境」并按 F5，可以在 Chrome 中打开面板。服务已启动时选择「Ember · 调试聊天（环境已启动）」即可在 `apps/web/src` 下设置断点。见[调试配置](../.vscode/launch.json)。
+在 VS Code 的「运行和调试」选择「Ember · 启动本地调试环境」并按 F5，可以在 Chrome 中打开面板。服务已启动时选择「Ember · 调试本机模型（环境已启动）」或「Ember · 调试模拟聊天（环境已启动）」即可在 `apps/web/src` 下设置断点。见[调试配置](../.vscode/launch.json)。
 
 | 入口                                                    | 用途                                                                                          |
 | ------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | [本地调试面板](http://127.0.0.1:4872/)                  | 每 5 秒检查一次服务。点击「运行联调」通过 Vite 代理发送一次合成请求，显示经过的时间或失败阶段 |
-| [聊天](http://127.0.0.1:5173/chat)                      | 测试账号和可复制的口令见面板。不要输入真实个人信息                                            |
+| [本机聊天](http://127.0.0.1:5173/local)                 | 使用 Ollama 的 `qwen3:8b`，自行设置本机账号和口令                                             |
+| [模拟聊天](http://127.0.0.1:5173/chat)                  | 测试账号和可复制的口令见面板。不要输入真实个人信息                                            |
 | [Vite 开发页](http://127.0.0.1:5173/)                   | 热更新，包含 API、模拟服务、数据库和 Worker 的联调，应显示 5/5                                |
 | [Cloudflare 本地预览](http://127.0.0.1:8788/cloudflare) | Wrangler 只预览静态构建，应显示 4/4。修改 Web 后执行 `pnpm pages:build` 更新预览              |
 
 面板只监听 `127.0.0.1`，不打包进 Pages，也不会自动部署。面板里的「常用命令」点击后复制到剪贴板。服务端口见[配置](dev/config.mjs)。已运行的 Vite 或 Wrangler 通过 Ember 页面标记和构建模式检查后会被复用。端口冲突时保留原进程并报错，若面板已启动可直接访问现有地址。
 
-**Ctrl+C** 关闭面板和本次启动的 Vite、Wrangler。已复用的进程和 Compose 服务继续运行。`pnpm dev:down` 可停止开发容器并保留数据库卷。
+**Ctrl+C** 关闭面板和本次启动的 Vite、Wrangler 和 Ollama。已复用的进程和 Compose 服务继续运行。`pnpm dev:down` 可停止开发容器并保留数据库卷。
 
 - `pnpm dev:up` 构建本地镜像，启动 [Compose 服务](../compose.yaml)并等待就绪。修改 API、Worker、模拟服务或数据库代码后重新执行。`pnpm dev:web` 单独启动支持热更新的 Vite。
 - `pnpm dev:check` 检查 API 和 Worker 的存活和就绪状态，发出固定合成请求，等待 Worker 确认，随后用相同池连接验证两账号与无身份请求的行级隔离。`pnpm dev:recovery` 会**短暂停止并重启当前 Compose 项目的 PostgreSQL**，核对存活与就绪变化，再运行上述检查。
 - API 监听 `127.0.0.1:4870`，Worker 监听 `127.0.0.1:4871`。两者均提供 `/health/live` 和 `/health/ready`。`docker compose ps -a` 中迁移任务应为 `Exited (0)`。启动失败先查 `docker compose logs migrate postgres api worker mock`。
 - Vite 通过同源代理访问 `POST /api/probe`。仅接受固定的 `{"fixture":"ping"}`。数据库只保存合成事件的编号、合成账号和时间。Worker 以单条 SQL 加锁并确认事件。[复验记录](../requirements/plans/2026-12-16-dev.md)说明验证范围。
+
+### 本机模型聊天
+
+1. 在主机安装 Ollama，使用 `ollama list` 检查是否已有 `qwen3:8b`。缺少模型时，在 Ollama 运行期间执行 `ollama pull qwen3:8b`。开发脚本不会自动下载模型，也无需云端密钥。
+2. 执行 `pnpm dev`。如果 `127.0.0.1:11434` 空闲，[启动脚本](dev/ollama.mjs)会在该地址启动 `ollama serve` 并设置 `OLLAMA_NO_CLOUD=1`。已有的服务继续使用自身配置。面板通过 API 检查模型清单，不会自动发起推理。模型状态独立于六项基础服务。
+3. 打开[本机聊天](http://127.0.0.1:5173/local)。创建账号时使用 1 到 32 个英文字母、数字、下划线或短横线，账号不区分大小写。口令至少 8 位，保存在数据库中的是加盐 scrypt 校验值。没有找回功能，请妥善保管口令。登录一小时后或 API 重启后，点击「已有账号，去登录」重新登录。
+4. 点击「开始聊天」。可以给一只风筝起个临时代号，刷新后追问代号。要验证跨会话记忆，在「记忆与数据」开启长期记忆，说「我住在苏州，我喜欢摄影」，再新建会话询问居住地和喜好。关闭长期记忆后停止跨会话引用。可预览并删除相关记录或导出数据。删除全部数据会停用账号，该账号名不能再次注册。
+
+[模型适配器](../apps/api/src/chat/ollama.ts)只连接 `http://host.docker.internal:11434`，已在 macOS Docker Desktop 验证。若显示离线，从宿主机请求 `curl http://127.0.0.1:4870/api/local/model`。`offline` 表示 API 无法读取 Ollama 模型清单，检查主机服务与容器到主机的连接。`missing` 表示清单中没有指定的本地模型。模型不可用时仍能查看已有记录，系统不会改用模拟回复。没有 Ollama 的机器仍可运行模拟联调和常规 CI。
+
+普通对话最多附带本会话最近 8 轮已审核的问答，历史合计上限 4000 字符。跨会话只引用获准的结构化事实。生成和全文审核分别调用本机模型，每次最多等待 60 秒。记录的用量单位用于开发配额，不产生云端推理费用。危机信号走预设支持回复，本机没有人工值守。请在可信的单机环境使用，消息正文保存在开发库中，能管理该数据库或 Docker 的人员可读取记录。不要将开发端口向公网开放。
+
+仅 `aiao-ember` 开发项目启用 `/api/local`，与 `/api/chat` 的合成账号、登录签名及 Cookie 分开。签名演练和评估不启用本机账号。要运行浏览器实测，在开发栈和模型就绪后执行 `EMBER_TEST_OLLAMA=1 pnpm test:browser`。测试使用独立临时账号，并在结束时请求删除其数据。Cloudflare Pages 静态构建不含两个聊天入口。
 
 ### 数据库迁移
 
@@ -93,7 +107,7 @@ pnpm nx run @aiao/ember:audit-requirements
 
 ## 合成聊天与数据恢复
 
-`pnpm dev` 后打开 [本地聊天](http://127.0.0.1:5173/chat)，使用 `synthetic-a` 与口令 `local-a`，或 `synthetic-b` 与 `local-b`。仅使用合成数据。Cloudflare 测试站没有聊天入口。测试全删使用专用测试项目，避免停用本机常用账号。
+`pnpm dev` 后打开 [模拟聊天](http://127.0.0.1:5173/chat)，使用 `synthetic-a` 与口令 `local-a`，或 `synthetic-b` 与 `local-b`。仅使用合成数据。Cloudflare 测试站没有聊天入口。测试全删使用专用测试项目，避免停用本机常用账号。
 
 - `pnpm test:chat` 新建隔离卷验证 API、Worker、预算、隐私与 PostgreSQL。`pnpm test:restore` 在独立项目中用实际快照验证变更登记重放和缺失保护，两条命令都自动移除临时卷。
 - `pnpm test:browser` 需要本地 API 和 Worker，自动启动或复用 Vite，使用两个开发账号测试重连、导出与单项遗忘。

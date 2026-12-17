@@ -257,3 +257,161 @@
   padding: 10px 0;
   border-top: 1px solid var(--line);
 }
+.login-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.login-panel p {
+  margin-top: 8px;
+  line-height: 1.7;
+}
+.login-toggle {
+  cursor: pointer;
+  color: var(--primary);
+  font-size: 14px;
+  text-align: center;
+}
+.model-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.model-status::before {
+  content: '';
+  height: 8px;
+  width: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+}
+.model-status[data-state] {
+  color: var(--danger);
+}
+.model-status[data-state='ready'] {
+  color: var(--success);
+}
+.login-panel :is(label, input) {
+  min-width: 0;
+}
+@media (max-width: 400px) {
+  .login-panel {
+    padding: 20px;
+  }
+  .model-status {
+    font-size: 12px;
+  }
+}
+.agent-name,
+.agent-heading,
+.agent-actions,
+.reset-agent {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.agent-name,
+.agent-name b {
+  min-width: 0;
+}
+.agent-name b {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.agent-name svg,
+.agent-heading button,
+.reset-agent {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.agent-name:hover,
+.agent-name:hover svg,
+.agent-heading button:hover,
+.reset-agent:hover {
+  color: var(--primary);
+}
+.thread-title .model-status {
+  flex: none;
+  max-width: 58%;
+}
+.welcome h2 {
+  overflow-wrap: anywhere;
+}
+.agent-panel {
+  margin: auto;
+  width: min(500px, 94vw);
+  max-height: 94dvh;
+  overflow-y: auto;
+  border-radius: 20px;
+  border: 1px solid var(--line);
+  padding: clamp(18px, 4vw, 30px);
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: 0 18px 70px #15234225;
+}
+.agent-panel::backdrop {
+  background: #0d193368;
+}
+.agent-heading button {
+  padding: 6px;
+  margin-left: auto;
+}
+.agent-panel p {
+  font-size: 14px;
+  color: var(--muted);
+  line-height: 1.7;
+  margin: 12px 0 20px;
+}
+.agent-panel fieldset {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+.agent-panel label {
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 550;
+}
+.agent-panel small {
+  float: right;
+  font-weight: 400;
+  color: var(--muted);
+}
+.agent-panel :is(input, textarea) {
+  width: 100%;
+  min-width: 0;
+  font-weight: 400;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--page);
+  resize: vertical;
+}
+.agent-panel :is(input, textarea):focus {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.agent-actions {
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+}
+.reset-agent {
+  font-size: 14px;
+  gap: 6px;
+  margin-right: auto;
+}
+@media (max-width: 400px) {
+  .agent-actions {
+    gap: 6px;
+  }
+  .agent-actions .btn {
+    padding-inline: 10px;
+  }
+}

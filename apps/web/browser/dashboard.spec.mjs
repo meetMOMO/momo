@@ -6,7 +6,8 @@ import { address, backends, host, internal, sites } from '../../../scripts/dev/c
 // The ephemeral dashboard exercises the real Vite proxy without requiring Wrangler in the chat CI job.
 test('本地调试面板可刷新、检测链路、复制口令，窄屏无横向溢出', async ({ page, context }) => {
   const checks = [...sites, ...backends, ...internal].map(({ id }) => ({ id, ready: true }));
-  const server = dashboard({ inspect: async () => ({ checks, migrated: true }) });
+  const model = { model: 'qwen3:8b', state: 'ready' };
+  const server = dashboard({ inspect: async () => ({ checks, migrated: true, model }) });
   server.listen(0, host);
   await once(server, 'listening');
   try {
@@ -14,6 +15,11 @@ test('本地调试面板可刷新、检测链路、复制口令，窄屏无横�
     await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
     await page.goto(origin);
     await expect(page.getByText('6/6 就绪')).toBeVisible();
+    await expect(page.getByRole('link', { name: /本机聊天/ })).toHaveAttribute('href', 'http://127.0.0.1:5173/local');
+    await expect(page.getByText('qwen3:8b · 已就绪')).toBeVisible();
+    model.state = 'offline';
+    await page.getByRole('button', { name: '刷新' }).click();
+    await expect(page.getByText('Ollama 离线')).toBeVisible();
     await page.getByRole('button', { name: '运行联调' }).click();
     await expect(page.getByText(/联调通过/)).toBeVisible({ timeout: 12000 });
     checks[0].ready = false;

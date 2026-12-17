@@ -474,3 +474,34 @@ for (const key of ['city', 'all'])
       3
     );
   });
+
+test('姓名在会话之间可更正、追问、忘记，疑问词不会成为新称呼', async t => {
+  const { a, b, send, facts, take, finish, toggle, erase } = await setup(t);
+  const second = await a.create();
+  await finish(await take((await send('请记住我的名字是小雨。')).job));
+  for (const q of ['我叫什么', '我叫什么名字', '我的姓名是什么？', '你记得我的名字吗', '我叫小雨吗']) {
+    const { answer, job } = await send(q, second);
+    assert.match(answer, /小雨/);
+    assert.equal(job, undefined);
+  }
+  assert.equal((await facts()).length, 1);
+  assert.doesNotMatch((await send('你叫什么名字？', second)).answer, /小雨/);
+  await toggle(true, b);
+  assert.doesNotMatch((await send('我叫什么', b.id, b)).answer, /小雨/);
+  await finish(await take((await send('以后叫我 Jimmy', second)).job));
+  assert.match((await send('我之前告诉过你我叫什么')).answer, /Jimmy/);
+  assert.match((await send('我以前叫什么')).answer, /小雨/);
+  assert.deepEqual(
+    (await facts()).map(f => [f.value, f.active]),
+    [
+      ['Jimmy', true],
+      ['小雨', false]
+    ]
+  );
+  await toggle(false);
+  assert.doesNotMatch((await send('我叫什么', await a.create())).answer, /Jimmy|小雨/);
+  await toggle(true);
+  await erase('name');
+  assert.deepEqual(await facts(), []);
+  assert.doesNotMatch((await send('我叫什么', second)).answer, /Jimmy|小雨/);
+});

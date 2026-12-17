@@ -87,6 +87,7 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
           await tx.execute(sql`delete from relations where user_id=${user}`);
           await tx.execute(sql`delete from emotion_changes where user_id=${user}`);
           await tx.execute(sql`delete from login_sessions where user_id=${user}`);
+          await tx.execute(sql`delete from local_credentials where user_id=${user}`);
           await tx.execute(sql`delete from greetings where user_id=${user}`);
           await tx.execute(sql`update conversations set revoked_at=now() where user_id=${user}`);
           await tx.execute(

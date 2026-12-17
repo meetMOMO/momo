@@ -19,9 +19,25 @@ const cues: Record<FactKey, RegExp> = {
   city: /住|搬|现居|居住|城市|在哪/,
   housing: /租房|房子|找房/,
   job: /找工作|求职/,
-  name: /叫|名字|称呼/,
+  name: /叫|名字|姓名|称呼|昵称|我是谁|\bmy name\b/i,
   preference: /喜欢|偏好|爱好/
 };
+
+// Only an explicit introduction can set the name. A question mark is optional in chat.
+function declaredName(text: string) {
+  const match = text.match(
+    /^(?:(?:请|帮我)?记住\s*:?\s*)?(?:我(?:现在|改)?叫|我(?:的)?(?:名字|姓名|昵称)(?:是|叫做?)|(?:以后|现在)?(?:请)?(?:叫我|称呼我)|请以后叫我|my name is\s+)\s*[:]?\s*([\p{Script=Han}a-zA-Z]{1,12}|[a-zA-Z]{1,12}(?:[ '-][a-zA-Z]{1,12}){1,2})\.?$/iu
+  );
+  const name = match?.[1];
+  if (!name || name.length > 24) return;
+  if (
+    /什么|怎么|怎样|哪个|哪里|为啥|啥|谁|几岁|多少|是不是|对不对|记得|知道|名字|称呼|姓名|^(?:你|他|她|它|我|不|没|别|让|请|要)|(?:吗|嘛|呢|么|吧|啊|呀|对吗|对吧|好不好)$|^(?:what|who|how)\b/i.test(
+      name
+    )
+  )
+    return;
+  return name;
+}
 
 // Parse only affirmative, first-person, allow-listed clauses. Never store the raw message as a fact.
 export function proposals(input: string, at: Date) {
@@ -40,8 +56,8 @@ export function proposals(input: string, at: Date) {
       /^我(?:现在|最近|已经|刚刚|刚|目前)?(?:住在|搬到|搬到了|搬去|搬来了|现居|居住在)([\p{Script=Han}]{2,7}?)(?:了|市)?$/u
     );
     if (city) result.set('city', { key: 'city', value: city[1]!, ends: null });
-    const name = text.match(/^(?:我叫|请叫我|叫我)([\p{Script=Han}a-zA-Z]{1,12})$/u);
-    if (name) result.set('name', { key: 'name', value: name[1]!, ends: null });
+    const name = declaredName(text);
+    if (name) result.set('name', { key: 'name', value: name, ends: null });
     const pref = text.match(
       /^我(?:一直|平时)?喜欢(阅读|跑步|旅行|摄影|画画|游泳|爬山|喝茶|喝咖啡|看书|听音乐|猫|狗|蓝色|绿色)$/
     );
@@ -113,21 +129,34 @@ export async function memoryList(tx: Transaction, at: Date) {
 export async function buildContext(tx: Transaction, t: Source, enabled: boolean, at: Date) {
   const proposed = proposals(t.input, at);
   const keys = new Set<FactKey>(proposed.map(p => p.key));
-  const history = /以前|之前|原来|过去|曾经/.test(t.input);
+  let userName: string | null | undefined;
   const context: string[] = [];
   const facts = enabled ? await memoryList(tx, at) : [];
   const recent = enabled
     ? []
     : (
         await tx.execute<{ input: string }>(
-          sql`select input from turns where conversation_id=${t.conversation_id} and state='committed' and kind='normal' and source_no<${t.source_no} order by source_no desc limit 8`
+          sql`select input from turns where conversation_id=${t.conversation_id} and state='committed' and kind='normal' and removed_at is null and memory_version=${t.memory_version} and data_version=${t.data_version} and source_no<${t.source_no} order by source_no desc limit 8`
         )
       ).rows;
   for (const key of factKeys) {
     if (!cues[key].test(t.input)) continue;
+    // “之前告诉过你我叫什么” asks for the current name, “我之前叫什么” asks for the old one.
+    const history =
+      key === 'name'
+        ? /(?:以前|之前|原来|过去|曾经)(?:的|是)?(?:叫|名字|姓名|称呼|昵称)/.test(t.input)
+        : /以前|之前|原来|过去|曾经/.test(t.input);
+    if (
+      key === 'name' &&
+      !keys.has(key) &&
+      /^(?:请问)?(?:你叫什么|你的?(?:姓名|名字|昵称)|(?:我该)?怎么称呼你)/.test(t.input.trim()) &&
+      !/我叫|我的|我呢/.test(t.input)
+    )
+      continue;
     keys.add(key);
     const candidates = facts.filter(f => f.fact_key === key);
     const current = proposed.find(f => f.key === key);
+    if (key === 'name' && !history) userName = null;
     if (candidates[0]?.overdue && !current) {
       context.push(`关于${descriptions[key]}，能请你重新确认一下吗？`);
       continue;
@@ -135,6 +164,7 @@ export async function buildContext(tx: Transaction, t: Source, enabled: boolean,
     const selected = candidates.find(f => (history ? !f.latest && !!f.value && !f.overdue : f.active));
     let value = current ? current.value : selected?.value;
     if (!enabled && !current) value = recent.flatMap(r => proposals(r.input, at)).find(p => p.key === key)?.value;
+    if (key === 'name' && !history) userName = value ?? null;
     if (selected?.uncertain && !current && !history) context.push('这个偏好现在还适用吗？');
     else if (value)
       context.push(
@@ -142,5 +172,5 @@ export async function buildContext(tx: Transaction, t: Source, enabled: boolean,
       );
     else if (/[?？]|哪|什么|记得/.test(t.input)) context.push(`我没有可以确认的${descriptions[key]}记录。`);
   }
-  return { context, keys: [...keys], proposals: enabled ? proposed : [] };
+  return { context, userName, keys: [...keys], proposals: enabled ? proposed : [] };
 }

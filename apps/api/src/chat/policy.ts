@@ -1,4 +1,5 @@
 import { version } from '@aiao/ember-admission';
+import type { Agent } from './agent.js';
 export { version };
 export const safeReply = '这次我没能安全地完成回答。你可以稍后再试，或换个方式表达。';
 export const budgetReply = '今天的对话额度已用完。你仍可以查看、导出和删除历史数据。';
@@ -61,8 +62,18 @@ export function emotion(input: string, previous: Vad, elapsed: number) {
   const vad = advance(previous, elapsed, impact);
   return { vad, tone: vad[0] < 0.1 ? 'gentle' : vad[0] > 0.3 ? 'bright' : 'warm' };
 }
-export type Prompt = { persona: string; tone: string; input: string; context: string[] };
+export type Prompt = {
+  agent?: Agent;
+  userName?: string | null;
+  persona: string;
+  tone: string;
+  input: string;
+  context: string[];
+  history?: { input: string; reply: string }[];
+};
 export type Provider = {
+  localModel?: string;
+  preflight?: (signal: AbortSignal) => Promise<void>;
   screen: (input: string) => Promise<Kind>;
   generate: (prompt: Prompt, attemptId: string, signal: AbortSignal) => Promise<string>;
   review: (draft: string, attemptId: string, signal: AbortSignal) => Promise<boolean>;

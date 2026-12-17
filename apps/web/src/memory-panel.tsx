@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Download, RefreshCw, Trash2, X } from 'lucide-react';
-import { api, RequestError } from './chat-api';
+import { api, chatApi, chatPath, RequestError } from './chat-api';
 
 const names = {
   city: '居住地',
@@ -154,7 +154,7 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
     void act(async () => {
       const { id } = await api<{ id: string }>('/exports', 'POST');
       for (let count = 0; count < 20; count++) {
-        const res = await fetch(`/api/chat/exports/${id}`, { cache: 'no-store' });
+        const res = await fetch(`${chatApi}/exports/${id}`, { cache: 'no-store' });
         if (res.status === 200) {
           setFile(id);
           return;
@@ -193,7 +193,9 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
             />{' '}
             允许长期记忆
           </label>
-          {settings.enabled && settings.facts.length === 0 && <p>还没有已记录的事实。可以在聊天里说「我住在苏州」。</p>}
+          {settings.enabled && settings.facts.length === 0 && (
+            <p>还没有已记录的事实。可以在聊天里说「我的名字是小雨」或「我住在苏州」。</p>
+          )}
           {settings.enabled &&
             settings.facts.map(f => (
               <div className="fact-row" key={f.turn_id + f.fact_key}>
@@ -205,7 +207,7 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
                     {f.overdue ? '待重新确认' : !f.active ? '历史记录' : f.state === 'pending' ? '待确认' : '当前'} ·
                     来源消息 #{f.source_no} · {new Date(f.valid_from).toLocaleDateString('zh-CN')}
                   </p>
-                  <a href={`/chat/${f.conversation_id}`}>查看来源会话</a>
+                  <a href={`${chatPath}/${f.conversation_id}`}>查看来源会话</a>
                 </div>
                 <button onClick={() => preview(f.fact_key)}>忘记{names[f.fact_key]}</button>
               </div>
@@ -217,7 +219,7 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
               创建导出
             </button>
             {file && (
-              <a className="btn secondary" href={`/api/chat/exports/${file}`} download>
+              <a className="btn secondary" href={`${chatApi}/exports/${file}`} download>
                 下载 JSON · 24 小时内有效
               </a>
             )}

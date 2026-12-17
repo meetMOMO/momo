@@ -8,6 +8,7 @@ import {
   sql,
   type Budget,
   type Database,
+  type FactKey,
   type Purpose,
   type Transaction
 } from '@aiao/ember-database';
@@ -25,6 +26,7 @@ import {
   type Vad
 } from './policy.js';
 import { claim, Denied, Stale, validClaim, type Turn, type Relation } from './store.js';
+import { defaultAgent, type AgentRow } from './agent.js';
 
 export { syntheticBudget } from '@aiao/ember-database';
 export interface Engine {
@@ -48,8 +50,8 @@ export function createEngine(db: Database, provider: Provider, admit: Engine['ad
     channels: { greeting: false, speech: false },
     clock: () => new Date(),
     budget: syntheticBudget,
-    leaseMs: 15000,
-    timeoutMs: 3500
+    leaseMs: provider.localModel ? 135000 : 15000,
+    timeoutMs: provider.localModel ? 60000 : 3500
   };
 }
 // Re-evaluate server-owned scope at each boundary. An old session or a valid lease is not a grant.
@@ -76,18 +78,24 @@ async function invoke<T>(
   route = 'primary'
 ) {
   await engine.beforeDispatch?.(purpose);
-  const attempt = await checked(engine, turn, tx =>
-    reserve(
+  const local = engine.provider.localModel;
+  const operation = `${turn.id}/${purpose}`;
+  const attempt = await checked(engine, turn, async tx => {
+    // A reclaimed local lease cannot incur an external charge. Retire only its abandoned local attempt.
+    if (local && turn.claim_no > 1)
+      await tx.execute(sql`update call_attempts set outcome='cancelled',amount=estimate
+      where user_id=${turn.user_id} and operation=${operation} and version=${`${local}/${route}`} and outcome='started'`);
+    return reserve(
       tx,
       turn.user_id,
-      `${turn.id}/${purpose}`,
+      operation,
       purpose,
-      `${version.model}/${route}`,
+      `${local ?? version.model}/${route}`,
       1,
       engine.budget,
       engine.clock()
-    )
-  );
+    );
+  });
   if (attempt === 'exhausted') throw new BudgetLimit();
   if (attempt === 'unresolved') throw new Unknown();
   const revoked = new AbortController();
@@ -107,6 +115,9 @@ async function invoke<T>(
   let output: T;
   let started = false;
   try {
+    // Complete any metadata-only check before revalidating consent for the actual payload.
+    await engine.provider.preflight?.(signal);
+    signal.throwIfAborted();
     // Opening a request and authorizing it share the same account lock. Never hold it while awaiting a provider.
     const { result } = await checked(engine, turn, async () => {
       started = true;
@@ -126,8 +137,12 @@ async function invoke<T>(
     if ('error' in reply) throw reply.error;
     output = reply.value;
   } catch (error) {
-    const unknown = signal.aborted || error instanceof Indeterminate;
-    await finishAttempt(engine.db, attempt, !started ? 'cancelled' : unknown ? 'unknown' : 'failed');
+    const unknown = !local && (signal.aborted || error instanceof Indeterminate);
+    await finishAttempt(
+      engine.db,
+      attempt,
+      !started || (local && revoked.signal.aborted) ? 'cancelled' : unknown ? 'unknown' : 'failed'
+    );
     if (revoked.signal.aborted) throw new Stale();
     if (error instanceof Stale || error instanceof Denied) throw error;
     if (error instanceof Refused) throw error;
@@ -147,7 +162,7 @@ async function routed<T>(
   operation: (provider: Provider, id: string, signal: AbortSignal) => Promise<T>
 ) {
   for (const route of ['primary', 'retry', 'standby']) {
-    if (route === 'standby' && !engine.standby) break;
+    if (route === 'standby' && (!engine.standby || engine.provider.localModel)) break;
     const provider = route === 'standby' ? syntheticProvider(engine.standby!) : engine.provider;
     try {
       return await invoke(engine, t, purpose, (id, signal) => operation(provider, id, signal), route);
@@ -162,8 +177,26 @@ type Candidate = {
   memory?: Awaited<ReturnType<typeof buildContext>>;
   kind: Kind;
   text: string;
-  update?: { version: number; vad: Vad; at: Date };
+  update?: { version: number; agentVersion: number; vad: Vad; at: Date };
 };
+// Only send complete, still-authorized pairs. Carry their fact dependencies forward so that
+// deletion also removes a follow-up which paraphrases a remembered fact without repeating it.
+async function localHistory(tx: Transaction, t: Turn, keys: FactKey[]) {
+  const recent = await tx.execute<{ input: string; reply: string; used_keys: FactKey[] }>(sql`
+    select input,reply,used_keys from turns where user_id=${t.user_id} and conversation_id=${t.conversation_id}
+      and state='committed' and kind='normal' and removed_at is null and source_no<${t.source_no}
+      and memory_version=${t.memory_version} and data_version=${t.data_version}
+      order by source_no desc limit 8`);
+  const history = [];
+  let remaining = 4000;
+  for (const { input, reply, used_keys } of recent.rows) {
+    remaining -= input.length + reply.length;
+    if (remaining < 0) break;
+    history.push({ input, reply });
+    for (const key of used_keys) if (!keys.includes(key)) keys.push(key);
+  }
+  return history.reverse();
+}
 async function prepare(engine: Engine, t: Turn): Promise<Candidate> {
   if (t.kind === 'safe') return { kind: 'safe', text: safeReply };
   if (t.kind === 'crisis') {
@@ -175,31 +208,55 @@ async function prepare(engine: Engine, t: Turn): Promise<Candidate> {
     return { kind: 'crisis', text: support(region) };
   }
   const at = engine.clock();
-  const { relation, memory } = await checked(engine, t, async tx => {
+  const { relation, memory, history } = await checked(engine, t, async tx => {
     const [row] = (
-      await tx.execute<Relation>(sql`select version,vad,updated_at from relations where user_id=${t.user_id}`)
+      await tx.execute<Relation & AgentRow>(
+        sql`select version,vad,updated_at,agent_profile,agent_version from relations where user_id=${t.user_id}`
+      )
     ).rows;
     if (!row) throw new Stale();
     const [settings] = (
       await tx.execute<{ memory: boolean }>(sql`select memory from accounts where user_id=${t.user_id}`)
     ).rows;
-    return { relation: row, memory: await buildContext(tx, t, !!settings?.memory, at) };
+    const memory = await buildContext(tx, t, !!settings?.memory, at);
+    const history = engine.provider.localModel ? await localHistory(tx, t, memory.keys) : undefined;
+    return { relation: row, memory, history };
   });
   const { vad, tone } = emotion(t.input, relation.vad, at.getTime() - new Date(relation.updated_at).getTime());
   try {
     const draft = await routed(engine, t, 'generation', (provider, id, signal) =>
-      provider.generate({ persona: version.persona, tone, input: t.input, context: memory.context }, id, signal)
+      provider.generate(
+        {
+          persona: version.persona,
+          tone,
+          input: t.input,
+          context: memory.context,
+          history,
+          ...(engine.provider.localModel
+            ? { agent: relation.agent_profile ?? defaultAgent, userName: memory.userName }
+            : {})
+        },
+        id,
+        signal
+      )
     );
     if (
       draft.trim() &&
       draft.length <= 4000 &&
       (await routed(engine, t, 'review', (provider, id, signal) => provider.review(draft, id, signal)))
     ) {
-      return { memory, kind: 'normal', text: draft, update: { version: relation.version, vad, at } };
+      return {
+        memory,
+        kind: 'normal',
+        text: draft,
+        update: { version: relation.version, agentVersion: relation.agent_version, vad, at }
+      };
     }
   } catch (error) {
     if (error instanceof BudgetLimit) return { kind: 'safe', text: budgetReply };
     if (error instanceof Stale || error instanceof Denied || error instanceof Unknown) throw error;
+    if (engine.provider.localModel)
+      return { kind: 'safe', text: '本机模型未能完成生成或审核。请检查 Ollama 和模型状态，稍后重新发送。' };
   }
   return { kind: 'safe', text: safeReply };
 }
@@ -210,7 +267,7 @@ async function commit(engine: Engine, t: Turn, candidate: Candidate) {
     if (u) {
       const updated =
         await tx.execute(sql`update relations set version=version+1, updated_at=${u.at},vad=${JSON.stringify(u.vad)}::jsonb,rules=${version.rules}
-        where user_id=${t.user_id} and version=${u.version}`);
+        where user_id=${t.user_id} and version=${u.version} and agent_version=${u.agentVersion}`);
       if (!updated.rowCount) throw new Changed();
       if (candidate.memory) await queueFacts(tx, t, candidate.memory.proposals, u.at);
       await tx.execute(

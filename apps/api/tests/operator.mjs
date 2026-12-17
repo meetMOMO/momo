@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { setTimeout as wait } from 'node:timers/promises';
 import { connect, sql, queueHealth } from '@aiao/ember-database';
 import { version } from '../dist/chat/policy.js';
@@ -51,3 +52,55 @@ for (const mode of ['failure', 'timeout', 'acknowledged'])
     assert.equal((await queueHealth(worker)).escalations, prior.escalations);
     assert.equal((await a.query(sql`select paused_at is not null as paused from accounts`))[0].paused, true);
   });
+
+test('旧姓名修复只使用当前授权和版本的有效来源，重复执行不恢复删除的数据', async t => {
+  const { a } = await fixture(t, { reviewUser: `local:${randomUUID().slice(0, 10)}` });
+  const operator = connect(process.env.TEST_OPERATOR_URL);
+  t.after(() => operator.$client.end());
+  const migration = await readFile(
+    new URL('../../../packages/database/drizzle/0012_repair_local_names.sql', import.meta.url),
+    'utf8'
+  );
+  const repair = () => operator.execute(sql.raw(migration));
+  const turn = async (input, thread = a.id) => {
+    assert.equal((await a.send(input, randomUUID(), thread)).status, 202);
+    return a.run();
+  };
+  const activate = async enabled => assert.equal((await a.request('/memory', 'PUT', { enabled })).status, 204);
+  await turn('我的名字是授权前');
+  await activate(true);
+  await turn('我的名字是旧授权');
+  await activate(false);
+  await activate(true);
+  const revoked = await a.create();
+  await turn('我的名字是已移除', revoked);
+  assert.equal((await a.request(`/conversations/${revoked}`, 'DELETE')).status, 204);
+  const old = await turn('我叫小青');
+  const firstQuestion = await turn('我叫什么');
+  // Simulate the pre-fix extractor, including the wrong expiry on the previous fact.
+  await a.query(sql`delete from facts where turn_id<>${old.id}`);
+  await a.query(sql`update facts set valid_until=now(),state='confirmed' where turn_id=${old.id}`);
+  await a.query(sql`insert into facts(user_id,turn_id,source_no,fact_key,value,state,valid_from,consent_version)
+    select user_id,${firstQuestion.id},${firstQuestion.source_no},'name','什么','confirmed',valid_until,consent_version from facts where turn_id=${old.id}`);
+  await repair();
+  const names = async () =>
+    (await (await a.request('/memory')).json()).facts.filter(f => f.fact_key === 'name').map(f => [f.value, f.active]);
+  assert.deepEqual(await names(), [['小青', true]]);
+  const missed = await turn('我的名字是小兰，我喜欢摄影。');
+  await a.query(sql`delete from facts where turn_id=${missed.id} and fact_key='name'`);
+  await a.query(sql`update turns set used_keys='{preference}' where id=${missed.id}`);
+  await repair();
+  await repair();
+  assert.deepEqual(await names(), [
+    ['小兰', true],
+    ['小青', false]
+  ]);
+  assert.deepEqual(await a.query(sql`select used_keys from turns where id=${missed.id}`), [
+    { used_keys: ['preference', 'name'] }
+  ]);
+  assert.equal((await a.query(sql`select id from outbox where reference=${missed.id}`)).length, 1);
+  const plan = await (await a.request('/deletions/preview', 'POST', { key: 'name' })).json();
+  assert.equal((await a.request('/deletions', 'POST', { key: 'name', revision: plan.revision })).status, 201);
+  await repair();
+  assert.deepEqual(await names(), []);
+});

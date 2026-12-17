@@ -215,6 +215,11 @@ section {
 .sites strong {
   font-size: 16px;
 }
+#model {
+  display: flex;
+  margin-top: 6px;
+  font-size: 12px;
+}
 .sites code {
   display: block;
   margin-top: 6px;

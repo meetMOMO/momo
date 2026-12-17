@@ -6,6 +6,7 @@ import { root } from '../workspace.mjs';
 import { dashboard } from './dashboard.mjs';
 import { reuseSite } from './ports.mjs';
 import { address, host, panelPort, panelUrl, sites } from './config.mjs';
+import { startOllama } from './ollama.mjs';
 import { status } from './services.mjs';
 
 export async function openDashboard(enabled = process.env.AIAO_DEV_OPEN !== 'false', launch = promisify(execFile)) {
@@ -62,6 +63,14 @@ async function start() {
   const server = dashboard();
   for (const event of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(event, () => controller.abort());
   try {
+    const model = await startOllama(signal).catch(() => 'unavailable');
+    console.info(
+      model === 'started'
+        ? '启动本机 Ollama'
+        : model === 'reuse'
+          ? '保留本机 11434 端口的已有服务'
+          : '未能启动 Ollama，仍可使用模拟联调。'
+    );
     for (const site of sites) {
       const reuse = await reuseSite(site);
       signal.throwIfAborted();

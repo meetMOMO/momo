@@ -46,6 +46,17 @@ export const accounts = pgTable(
   () => [isolation()]
 ).enableRLS();
 
+// Only the local API can read password verifiers. Neither the worker nor exports need them.
+export const localCredentials = pgTable(
+  'local_credentials',
+  {
+    userId: owned().primaryKey(),
+    salt: text().notNull(),
+    verifier: text().notNull()
+  },
+  () => [pgPolicy('local_owner', { to: 'ember_api', using: identity, withCheck: identity })]
+).enableRLS();
+
 export const sessions = pgTable(
   'login_sessions',
   {
@@ -74,6 +85,8 @@ export const relations = pgTable(
   {
     userId: owned().primaryKey(),
     characterId: text('character_id').notNull().default('ember'),
+    agentProfile: jsonb('agent_profile'),
+    agentVersion: integer('agent_version').notNull().default(0),
     version: integer().notNull().default(0),
     rules: text().notNull(),
     vad: jsonb().$type<number[]>().notNull(),
