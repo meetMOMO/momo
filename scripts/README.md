@@ -91,12 +91,14 @@ node --test apps/eval/tests/letta-provider.integration.ts
 
 API 启动时由 [`config.ts`](../apps/api/src/config.ts) 校验全部环境变量，非法值直接拒绝启动，不会静默回退。除已有的 `MOMO_*` 与 `OPENAI_*` 外，可选项如下：
 
-| 变量                                      | 默认                                            | 作用                                       |
-| ----------------------------------------- | ----------------------------------------------- | ------------------------------------------ |
-| `DATABASE_POOL_MAX`                       | API 10，Worker 4                                | 每个进程的数据库连接数                     |
-| `MOMO_OLLAMA_ORIGIN`、`MOMO_OLLAMA_MODEL` | `http://host.docker.internal:11434`、`qwen3:8b` | 本机聊天模型的地址和标签                   |
-| `MOMO_RECHECK_MS`                         | 250                                             | 在途模型调用复查授权的间隔                 |
-| `MOMO_LATENCY_P95_MS`                     | 5000                                            | Worker 监控的单轮 P95 告警线，开发机可放宽 |
+| 变量                                      | 默认                                            | 作用                                         |
+| ----------------------------------------- | ----------------------------------------------- | -------------------------------------------- |
+| `DATABASE_POOL_MAX`                       | API 10，Worker 4                                | 每个进程的数据库连接数                       |
+| `MOMO_OLLAMA_ORIGIN`、`MOMO_OLLAMA_MODEL` | `http://host.docker.internal:11434`、`qwen3:8b` | 本机聊天模型的地址和标签                     |
+| `MOMO_RECHECK_MS`                         | 250                                             | 在途模型调用复查授权的间隔                   |
+| `MOMO_LATENCY_P95_MS`                     | 5000                                            | Worker 监控的单轮 P95 告警线，开发机可放宽   |
+| `MOMO_EXTRACT_MODEL`                      | 空（只用规则候选）                              | Worker 提出人物和画像候选的本机模型          |
+| `MOMO_EXTRACT_TIMEOUT_MS`                 | 15000                                           | 抽取模型超时，开发机上 `qwen3:8b` 需 6–16 秒 |
 
 日志是每行一个 JSON 对象，只含标识、计数、耗时和错误码。`pnpm queue:status` 同时输出队列、输入检查、意图和单轮延迟的汇总；每个已提交轮次的分阶段耗时在 `turns.timings`。
 
@@ -106,7 +108,7 @@ PostgreSQL 和模拟服务仅在 Compose 网络内提供服务。空卷由 [init
 
 修改[表定义](../packages/database/src/schema.ts)后运行 `pnpm db:generate --name=变更名`。复核并提交 `packages/database/drizzle` 下的 SQL 和元数据。`pnpm db:migrate` 可单独执行迁移。`pnpm dev:up` 也会先运行迁移任务，成功后再启动 API 和 Worker。
 
-2026-12-17 起 0000–0026 已合并为 [`0000_baseline.sql`](../packages/database/drizzle/0000_baseline.sql)（[D-11](../requirements/decisions.md#d-11-迁移基线)）。基线后半部分是手写的授权、函数、触发器和其他 schema，drizzle-kit 不会生成它们，修改须写新迁移，不能改基线。已迁到旧 0026 的库会跳过基线，停在更早版本的本地库须重建：`docker compose down -v` 后再运行 `pnpm dev:up`。卷中只有合成数据和本机试聊记录，重建会清空它们。
+`0001_understanding.sql` 为人物和画像（[110](../requirements/stories/memory/MOMO-US-110-people.md)、[111](../requirements/stories/memory/MOMO-US-111-profile.md)）新增 `memory_items` 的 `person`、`trait` 两种条目、`memory_sources` 来源表和两个开关，并更新意图触发器、保留期函数和 `intent_health`。2026-12-17 起 0000–0026 已合并为 [`0000_baseline.sql`](../packages/database/drizzle/0000_baseline.sql)（[D-11](../requirements/decisions.md#d-11-迁移基线)）。基线后半部分是手写的授权、函数、触发器和其他 schema，drizzle-kit 不会生成它们，修改须写新迁移，不能改基线。已迁到旧 0026 的库会跳过基线，停在更早版本的本地库须重建：`docker compose down -v` 后再运行 `pnpm dev:up`。卷中只有合成数据和本机试聊记录，重建会清空它们。
 
 ## Cloudflare Pages 测试页
 

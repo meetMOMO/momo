@@ -191,32 +191,32 @@
 | 验收项 | 预期结果 | 验收 |
 | --- | --- | --- |
 | [MOMO-US-009 AC#1](stories/conversation/MOMO-US-009-turn-intent.md#验收标准) | 标签依次为 share、vent、advice、recall、task，回应方式随之变化。算术轮的模型输入不含任何个人资料 | ⚠️ |
-| [MOMO-US-009 AC#2](stories/conversation/MOMO-US-009-turn-intent.md#验收标准) | 前三轮为 vent，不给建议。受邀后为 advice，行为与 005 一致 | ⬜ |
-| [MOMO-US-009 AC#3](stories/conversation/MOMO-US-009-turn-intent.md#验收标准) | 以规则结果为准，回复不以问题结尾。冲突只记录标签对，不记原话 | ⚠️ |
+| [MOMO-US-009 AC#2](stories/conversation/MOMO-US-009-turn-intent.md#验收标准) | 前三轮为 vent，不给建议。受邀后为 advice，行为与 005 一致 | ✅ |
+| [MOMO-US-009 AC#3](stories/conversation/MOMO-US-009-turn-intent.md#验收标准) | 以规则结果为准，回复不以问题结尾。冲突只记录标签对，不记原话 | ✅ |
 | [MOMO-US-009 AC#4](stories/conversation/MOMO-US-009-turn-intent.md#验收标准) | 回复的额外等待不超过预算。标签记为 other，判定来源记为对应的故障类型，走默认路径，用户看不到报错 | ✅ |
 | [MOMO-US-009 AC#5](stories/conversation/MOMO-US-009-turn-intent.md#验收标准) | 不调用意图模型，沿用 002 安全路径，turns.intent 为空 | ✅ |
-| [MOMO-US-009 AC#6](stories/conversation/MOMO-US-009-turn-intent.md#验收标准) | 标签与中文结果一致，回复语言按 007 处理 | ⬜ |
-| [MOMO-US-009 AC#7](stories/conversation/MOMO-US-009-turn-intent.md#验收标准) | 导出包含标签，但不额外包含原文。删除后标签随轮次一起移除，从未出现在事实、候选或摘要中 | ⚠️ |
-| [MOMO-US-009 AC#8](stories/conversation/MOMO-US-009-turn-intent.md#验收标准) | 只影响当轮分类，人格、安全、权限和记忆都不受影响 | ⬜ |
-| [MOMO-US-110 AC#1](stories/memory/MOMO-US-110-people.md#验收标准) | 普通回复不等待后台。只产生一条带来源的人物候选（林悦、姐姐、别名「我姐」），确认前新会话不使用 | ⬜ |
-| [MOMO-US-110 AC#2](stories/memory/MOMO-US-110-people.md#验收标准) | 模型输入只带林悦的名字和关系，来源记入 turns.context_sources。回复不杜撰林悦的经历 | ⬜ |
-| [MOMO-US-110 AC#3](stories/memory/MOMO-US-110-people.md#验收标准) | 不合并，不猜测是哪一位，需要时自然地澄清。记忆页中两人分开显示 | ⬜ |
-| [MOMO-US-110 AC#4](stories/memory/MOMO-US-110-people.md#验收标准) | 不新增人物候选。否定句只能对已确认的关系提出结束 | ⬜ |
-| [MOMO-US-110 AC#5](stories/memory/MOMO-US-110-people.md#验收标准) | 提出结束该关系的候选。确认后不再称阿杰为男朋友，只在询问历史时使用 | ⬜ |
-| [MOMO-US-110 AC#6](stories/memory/MOMO-US-110-people.md#验收标准) | 候选只含白名单字段，人物档案中不出现这些内容 | ⬜ |
-| [MOMO-US-110 AC#7](stories/memory/MOMO-US-110-people.md#验收标准) | 每次操作都带当前版本号。删除后人物、别名、候选和用到它的回复均不可用，重放旧任务也不能恢复 | ⬜ |
-| [MOMO-US-110 AC#8](stories/memory/MOMO-US-110-people.md#验收标准) | 不写入。关开关后不再提出候选，已确认人物沿用到撤回为止。关记忆后不再使用。另一账号不受影响 | ⬜ |
-| [MOMO-US-110 AC#9](stories/memory/MOMO-US-110-people.md#验收标准) | 识别为宠物团子，不当作人，也不推断任何与用户的社会关系 | ⬜ |
-| [MOMO-US-111 AC#1](stories/memory/MOMO-US-111-profile.md#验收标准) | 不产生画像候选，临时想法不会成为标签 | ⬜ |
-| [MOMO-US-111 AC#2](stories/memory/MOMO-US-111-profile.md#验收标准) | 一次提及时无候选。两次提及后出现一条作息候选，附两条来源。明确的长期陈述一条即可提出 | ⬜ |
-| [MOMO-US-111 AC#3](stories/memory/MOMO-US-111-profile.md#验收标准) | 安排考虑作息，来源可查。算术轮不带画像。未确认的候选不使用 | ⬜ |
-| [MOMO-US-111 AC#4](stories/memory/MOMO-US-111-profile.md#验收标准) | 不产生候选，校验器丢弃并计数 | ⬜ |
-| [MOMO-US-111 AC#5](stories/memory/MOMO-US-111-profile.md#验收标准) | 按类别列出全部已确认内容，每条可展开来源并跳转编辑。导出与页面一致，不混入待确认候选和收集中的证据 | ⬜ |
-| [MOMO-US-111 AC#6](stories/memory/MOMO-US-111-profile.md#验收标准) | 画像标记为不确定，不主动使用。话题相关时可以请用户重新确认 | ⬜ |
-| [MOMO-US-111 AC#7](stories/memory/MOMO-US-111-profile.md#验收标准) | 剩一条来源时保持确认。全部删除后画像移除，用过它的回复一并移除。收集中的证据随来源删除 | ⬜ |
-| [MOMO-US-111 AC#8](stories/memory/MOMO-US-111-profile.md#验收标准) | 不写入，收集中的证据作废。关开关后已确认画像沿用到撤回为止，关记忆后不再使用。另一账号不受影响 | ⬜ |
+| [MOMO-US-009 AC#6](stories/conversation/MOMO-US-009-turn-intent.md#验收标准) | 标签与中文结果一致，回复语言按 007 处理 | ⚠️ |
+| [MOMO-US-009 AC#7](stories/conversation/MOMO-US-009-turn-intent.md#验收标准) | 导出包含标签，但不额外包含原文。删除后标签随轮次一起移除，从未出现在事实、候选或摘要中 | ✅ |
+| [MOMO-US-009 AC#8](stories/conversation/MOMO-US-009-turn-intent.md#验收标准) | 只影响当轮分类，人格、安全、权限和记忆都不受影响 | ✅ |
+| [MOMO-US-110 AC#1](stories/memory/MOMO-US-110-people.md#验收标准) | 普通回复不等待后台。只产生一条带来源的人物候选（林悦、姐姐、别名「我姐」），确认前新会话不使用 | ✅ |
+| [MOMO-US-110 AC#2](stories/memory/MOMO-US-110-people.md#验收标准) | 模型输入只带林悦的名字和关系，来源记入 turns.context_sources。回复不杜撰林悦的经历 | ⚠️ |
+| [MOMO-US-110 AC#3](stories/memory/MOMO-US-110-people.md#验收标准) | 不合并，不猜测是哪一位，需要时自然地澄清。记忆页中两人分开显示 | ⚠️ |
+| [MOMO-US-110 AC#4](stories/memory/MOMO-US-110-people.md#验收标准) | 不新增人物候选。否定句只能对已确认的关系提出结束 | ✅ |
+| [MOMO-US-110 AC#5](stories/memory/MOMO-US-110-people.md#验收标准) | 提出结束该关系的候选。确认后不再称阿杰为男朋友，只在询问历史时使用 | ✅ |
+| [MOMO-US-110 AC#6](stories/memory/MOMO-US-110-people.md#验收标准) | 候选只含白名单字段，人物档案中不出现这些内容 | ✅ |
+| [MOMO-US-110 AC#7](stories/memory/MOMO-US-110-people.md#验收标准) | 每次操作都带当前版本号。删除后人物、别名、候选和用到它的回复均不可用，重放旧任务也不能恢复 | ✅ |
+| [MOMO-US-110 AC#8](stories/memory/MOMO-US-110-people.md#验收标准) | 不写入。关开关后不再提出候选，已确认人物沿用到撤回为止。关记忆后不再使用。另一账号不受影响 | ✅ |
+| [MOMO-US-110 AC#9](stories/memory/MOMO-US-110-people.md#验收标准) | 识别为宠物团子，不当作人，也不推断任何与用户的社会关系 | ✅ |
+| [MOMO-US-111 AC#1](stories/memory/MOMO-US-111-profile.md#验收标准) | 不产生画像候选，临时想法不会成为标签 | ✅ |
+| [MOMO-US-111 AC#2](stories/memory/MOMO-US-111-profile.md#验收标准) | 一次提及时无候选。两次提及后出现一条作息候选，附两条来源。明确的长期陈述一条即可提出 | ✅ |
+| [MOMO-US-111 AC#3](stories/memory/MOMO-US-111-profile.md#验收标准) | 安排考虑作息，来源可查。算术轮不带画像。未确认的候选不使用 | ⚠️ |
+| [MOMO-US-111 AC#4](stories/memory/MOMO-US-111-profile.md#验收标准) | 不产生候选，校验器丢弃并计数 | ✅ |
+| [MOMO-US-111 AC#5](stories/memory/MOMO-US-111-profile.md#验收标准) | 按类别列出全部已确认内容，每条可展开来源并跳转编辑。导出与页面一致，不混入待确认候选和收集中的证据 | ✅ |
+| [MOMO-US-111 AC#6](stories/memory/MOMO-US-111-profile.md#验收标准) | 画像标记为不确定，不主动使用。话题相关时可以请用户重新确认 | ✅ |
+| [MOMO-US-111 AC#7](stories/memory/MOMO-US-111-profile.md#验收标准) | 剩一条来源时保持确认。全部删除后画像移除，用过它的回复一并移除。收集中的证据随来源删除 | ✅ |
+| [MOMO-US-111 AC#8](stories/memory/MOMO-US-111-profile.md#验收标准) | 不写入，收集中的证据作废。关开关后已确认画像沿用到撤回为止，关记忆后不再使用。另一账号不受影响 | ✅ |
 | [MOMO-US-209 AC#1](stories/release/MOMO-US-209-understanding-eval.md#验收标准) | 意图每类至少 40 条，人物至少 150 段，画像至少 100 组跨会话序列，中英各半。30% 留出集未用于调提示词，意图标注 κ ≥ 0.8，不含真实对话 | ⚠️ |
 | [MOMO-US-209 AC#2](stories/release/MOMO-US-209-understanding-eval.md#验收标准) | 报告按任务列出各项指标、P95 延迟、内存占用和模型指纹，逐条列出失败样本编号 | ⚠️ |
 | [MOMO-US-209 AC#3](stories/release/MOMO-US-209-understanding-eval.md#验收标准) | 全部丢弃并计为失败，不进入候选表 | ✅ |
 | [MOMO-US-209 AC#4](stories/release/MOMO-US-209-understanding-eval.md#验收标准) | 任一指标低于门槛时评估判为不通过，产品路径保持上一个达标版本或规则 | ⚠️ |
-| [MOMO-US-209 AC#5](stories/release/MOMO-US-209-understanding-eval.md#验收标准) | 排除项误入候选数为零 | ⚠️ |
+| [MOMO-US-209 AC#5](stories/release/MOMO-US-209-understanding-eval.md#验收标准) | 排除项误入候选数为零 | ✅ |
