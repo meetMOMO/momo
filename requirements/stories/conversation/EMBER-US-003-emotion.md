@@ -1,7 +1,7 @@
 ---
 id: EMBER-US-003
 title: 跨会话关系状态的衰减与提交一致性
-status: Done
+status: In Review
 priority: High
 epic: EMBER-EPIC-001
 created: 2026-12-16

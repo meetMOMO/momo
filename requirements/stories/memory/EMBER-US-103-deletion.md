@@ -1,7 +1,7 @@
 ---
 id: EMBER-US-103
 title: 忘记、导出与删除传播
-status: Done
+status: In Review
 priority: Critical
 epic: EMBER-EPIC-002
 created: 2026-12-16

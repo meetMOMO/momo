@@ -2,7 +2,7 @@
 
 > 由 `pnpm audit:requirements:update` 生成。请修改故事或史诗源文件。
 
-共 26 条故事 · Backlog 2 · In Progress 11 · In Review 4 · Blocked 0 · Done 9
+共 26 条故事 · Backlog 2 · In Progress 12 · In Review 8 · Blocked 0 · Done 4
 
 ## EMBER-EPIC-001
 
@@ -11,8 +11,8 @@
 | 故事 | 优先级 | 状态 | 通过 AC | 前置 / 阻塞 | 更新 |
 | --- | --- | --- | --- | --- | --- |
 | [EMBER-US-001 会话归属、去重与断线恢复](stories/conversation/EMBER-US-001-turn-recovery.md) | Critical | Done | 8/8 | — | 2026-12-16 |
-| [EMBER-US-002 危机分流与审核后交付](stories/conversation/EMBER-US-002-safe-delivery.md) | Critical | Done | 5/5 | — | 2026-12-17 |
-| [EMBER-US-003 跨会话关系状态的衰减与提交一致性](stories/conversation/EMBER-US-003-emotion.md) | High | Done | 3/3 | EMBER-US-001、EMBER-US-002 | 2026-12-17 |
+| [EMBER-US-002 危机分流与审核后交付](stories/conversation/EMBER-US-002-safe-delivery.md) | Critical | In Progress | 4/10 | — | 2026-12-17 |
+| [EMBER-US-003 跨会话关系状态的衰减与提交一致性](stories/conversation/EMBER-US-003-emotion.md) | High | In Review | 3/3 | EMBER-US-001、EMBER-US-002 | 2026-12-17 |
 | [EMBER-US-004 新会话中能认出同一个角色](stories/conversation/EMBER-US-004-persona.md) | Critical | In Progress | 0/4 | EMBER-US-001、EMBER-US-002 | 2026-12-17 |
 | [EMBER-US-005 跟上情绪转折，尊重倾听和建议的选择](stories/conversation/EMBER-US-005-attunement.md) | Critical | In Progress | 2/7 | EMBER-US-003 | 2026-12-17 |
 | [EMBER-US-006 换会话仍认得彼此，临时要求留在原话题](stories/conversation/EMBER-US-006-continuity.md) | High | In Progress | 1/4 | EMBER-US-002、EMBER-US-004、EMBER-US-108 | 2026-12-17 |
@@ -25,8 +25,8 @@
 | 故事 | 优先级 | 状态 | 通过 AC | 前置 / 阻塞 | 更新 |
 | --- | --- | --- | --- | --- | --- |
 | [EMBER-US-101 后台事件可重试且库内结果只生效一次](stories/memory/EMBER-US-101-outbox.md) | Critical | Done | 7/7 | EMBER-US-001 | 2026-12-16 |
-| [EMBER-US-102 事实来源、更正与记忆开关](stories/memory/EMBER-US-102-fact-history.md) | High | Done | 8/8 | EMBER-US-002、EMBER-US-101 | 2026-12-17 |
-| [EMBER-US-103 忘记、导出与删除传播](stories/memory/EMBER-US-103-deletion.md) | Critical | Done | 8/8 | EMBER-US-102 | 2026-12-17 |
+| [EMBER-US-102 事实来源、更正与记忆开关](stories/memory/EMBER-US-102-fact-history.md) | High | In Review | 8/8 | EMBER-US-002、EMBER-US-101 | 2026-12-17 |
+| [EMBER-US-103 忘记、导出与删除传播](stories/memory/EMBER-US-103-deletion.md) | Critical | In Review | 8/8 | EMBER-US-102 | 2026-12-17 |
 | [EMBER-US-104 换个问法也能用上相关记忆](stories/memory/EMBER-US-104-context.md) | Critical | In Progress | 3/8 | EMBER-US-102、EMBER-US-103 | 2026-12-17 |
 | [EMBER-US-105 分清最早、上一次、指定日期和现在](stories/memory/EMBER-US-105-temporal-recall.md) | Critical | In Progress | 1/6 | EMBER-US-102、EMBER-US-103 | 2026-12-17 |
 | [EMBER-US-106 对话后整理经历，用户确认记忆变化](stories/memory/EMBER-US-106-memory-review.md) | High | Backlog | 0/6 | EMBER-US-101、EMBER-US-103、EMBER-US-104、EMBER-US-105 | 2026-12-17 |
@@ -55,5 +55,5 @@
 
 | 故事 | 优先级 | 状态 | 通过 AC | 前置 / 阻塞 | 更新 |
 | --- | --- | --- | --- | --- | --- |
-| [EMBER-US-301 站内问候可撤销](stories/beta/EMBER-US-301-greeting.md) | Medium | Done | 6/6 | EMBER-US-002、EMBER-US-103、EMBER-US-202、EMBER-US-205 | 2026-12-17 |
+| [EMBER-US-301 站内问候可撤销](stories/beta/EMBER-US-301-greeting.md) | Medium | In Review | 6/6 | EMBER-US-002、EMBER-US-103、EMBER-US-202、EMBER-US-205 | 2026-12-17 |
 | [EMBER-US-302 只朗读已提交且可见的回复](stories/beta/EMBER-US-302-speech.md) | Medium | In Review | 4/5 | EMBER-US-002、EMBER-US-103、EMBER-US-202、EMBER-US-205 | 2026-12-17 |

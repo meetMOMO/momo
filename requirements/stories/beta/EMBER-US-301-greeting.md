@@ -1,7 +1,7 @@
 ---
 id: EMBER-US-301
 title: 站内问候可撤销
-status: Done
+status: In Review
 priority: Medium
 epic: EMBER-EPIC-004
 created: 2026-12-16

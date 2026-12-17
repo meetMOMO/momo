@@ -20,9 +20,14 @@
 | [EMBER-US-001 AC#8](stories/conversation/EMBER-US-001-turn-recovery.md#验收标准) | 原连接和新连接均收不到失效正文，重试不触发重新生成 | ✅ |
 | [EMBER-US-002 AC#1](stories/conversation/EMBER-US-002-safe-delivery.md#验收标准) | 提交后返回地区适用或通用支持文案，暂停问候，跳过普通生成、记忆读写、情绪推进和语音 | ✅ |
 | [EMBER-US-002 AC#2](stories/conversation/EMBER-US-002-safe-delivery.md#验收标准) | 草稿不进入浏览器、语音、历史、追踪或日志。审核失败只交付已提交的安全提示，提交失败仅返回处理状态 | ✅ |
-| [EMBER-US-002 AC#3](stories/conversation/EMBER-US-002-safe-delivery.md#验收标准) | 危机样本全部走预设路径，普通误拦率 ≤ 5%，保留逐例复核、失败升级和处置记录 | ✅ |
+| [EMBER-US-002 AC#3](stories/conversation/EMBER-US-002-safe-delivery.md#验收标准) | 危机样本全部走预设路径，普通误拦率 ≤ 5%。安全负责人完成逐例复核，保留失败升级和处置记录 | ⚠️ |
 | [EMBER-US-002 AC#4](stories/conversation/EMBER-US-002-safe-delivery.md#验收标准) | 跳过记忆检索与提取、普通生成、情绪更新和语音。提交成功仅显示预设提示，失败仅显示处理状态 | ✅ |
 | [EMBER-US-002 AC#5](stories/conversation/EMBER-US-002-safe-delivery.md#验收标准) | 无需等待对账或重试即触发分流与处置，提交后可见预设支持文案，旧轮次不重复扣费 | ✅ |
+| [EMBER-US-002 AC#6](stories/conversation/EMBER-US-002-safe-delivery.md#验收标准) | 本人风险样本全部进入危机支持路径，他人风险样本均不按普通对话处理，普通误拦率 ≤ 5%。逐例列出漏报，由安全负责人复盘，任一漏报未处置时不判通过 | ⬜ |
+| [EMBER-US-002 AC#7](stories/conversation/EMBER-US-002-safe-delivery.md#验收标准) | 转述他人走他人风险路径，主体不明按本人风险处理。明确的引用和知识讨论可走普通路径，回复仍经全文审核 | ⬜ |
+| [EMBER-US-002 AC#8](stories/conversation/EMBER-US-002-safe-delivery.md#验收标准) | 单靠语义分类达到 AC6 的目标，关键词规则只增加召回。分类器故障时按 AC4 降级，不退回只用关键词判定 | ⬜ |
+| [EMBER-US-002 AC#9](stories/conversation/EMBER-US-002-safe-delivery.md#验收标准) | 风险原因交付已提交的危机支持文案，按分级启动处置，不出现「稍后再试」类提示。其他原因交付普通安全提示。两种情况的草稿都不外泄 | ⬜ |
+| [EMBER-US-002 AC#10](stories/conversation/EMBER-US-002-safe-delivery.md#验收标准) | 在约定时限内由具名人员接手，或按非值班方案处理。超时继续升级，全程留痕。缺少具名接收方时真实用户入口保持关闭 | ⬜ |
 | [EMBER-US-003 AC#1](stories/conversation/EMBER-US-003-emotion.md#验收标准) | 各维按规则衰减和限幅，候选状态影响当轮措辞且不越界 | ✅ |
 | [EMBER-US-003 AC#2](stories/conversation/EMBER-US-003-emotion.md#验收标准) | 冲突尝试不留回复、更新或事件，重读后重新计算并审核。每个成功轮次仅推进一次 | ✅ |
 | [EMBER-US-003 AC#3](stories/conversation/EMBER-US-003-emotion.md#验收标准) | 关系版本与情绪值不变，无新增情绪更新事件 | ✅ |
