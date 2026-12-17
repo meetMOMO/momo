@@ -104,6 +104,7 @@ test('004/005 · 空配置有默认角色，倾听、请求建议和自定义表
   });
   await provider.generate({ ...prompt, mode: 'listen' }, 'id', signal);
   expect(systems[0]).toMatch(/生活小细节.*不提建议、不追问、不庆祝.*不要虚构共同回忆/s);
+  expect(systems[0]).toMatch(/喜好属于用户.*不要声称自己也有相同的喜好/);
   const agent = { name: '小满', description: '旅行搭档', style: '用短句' };
   await provider.generate({ ...prompt, agent, mode: 'advice' }, 'id', signal);
   expect(systems[1]).toMatch(/旅行搭档.*用短句.*一个容易尝试的小行动/s);
@@ -123,4 +124,8 @@ test('104 · 颜色直问只交付授权资料，缺记录也不借用角色或�
     provider.generate({ ...prompt, input: '我最喜欢的颜色是什么？', colorOnly: true, context }, 'id', signal);
   expect(await ask(['你提过自己喜欢紫色。'])).toBe('你提过自己喜欢紫色。');
   expect(await ask([])).toMatch(/不确定/);
+  const context = ['你提过自己喜欢摄影。', '你提过自己喜欢紫色。'];
+  expect(await provider.generate({ ...prompt, input: '我喜欢什么？', context }, 'id', signal)).toBe(
+    '你提过自己喜欢摄影，也喜欢紫色。'
+  );
 });

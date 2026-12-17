@@ -214,7 +214,7 @@ test('004/005 · 本机版本随审核一起提交，连续报喜后切换到倾
   assert.equal(prompts[2].tone, 'gentle');
   assert.equal(prompts[2].mode, 'listen');
   assert.equal(prompts[3].mode, 'advice');
-  assert.deepEqual(await a.query(sql`select distinct persona from turns`), [{ persona: 'ember-local-2/0' }]);
+  assert.deepEqual(await a.query(sql`select distinct persona from turns`), [{ persona: 'ember-local-3/0' }]);
   assert.equal((await a.changes())[0].events, 4);
   assert.deepEqual(await a.query(sql`select * from facts`), []);
 });

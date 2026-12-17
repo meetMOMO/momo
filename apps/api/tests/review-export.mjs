@@ -38,10 +38,9 @@ const interests = [
   '旅行',
   '喝咖啡',
   '猫',
-  '狗',
-  '蓝色',
-  '绿色'
+  '狗'
 ];
+const colors = ['蓝色', '绿色'];
 const worker = connect(process.env.TEST_WORKER_URL);
 const finalDay = Date.now();
 try {
@@ -54,17 +53,20 @@ try {
       let at = new Date(finalDay);
       engine.clock = () => at;
       assert.equal((await a.request('/memory', 'PUT', { enabled: true })).status, 204);
-      const city = i < 15;
-      const values = city ? cities : interests;
       // Change the value of one preference, never one hobby into a color or vice versa.
-      const color = !city && values[i % 15].endsWith('色');
-      const previous = city ? values[(i + 1) % 15] : color ? values[i % 15 === 13 ? 14 : 13] : values[(i + 1) % 13];
+      const city = i < cities.length;
+      const color = i >= cities.length + interests.length;
+      const values = city ? cities : color ? colors : interests;
+      const index = city ? i : i - cities.length - (color ? interests.length : 0);
+      const previous = values[(index + 1) % values.length];
+      const current = values[index];
       const inputs = [
         `我${city ? '住在' : '喜欢'}${previous}`,
-        `我${city ? '搬到' : '最近发现我非常喜欢'}${values[i % 15]}${city ? '了' : ''}，${['我很高兴', '我有点不适应', '我有点紧张'][i % 3]}`,
+        city
+          ? `我搬到${current}了，${['我很高兴', '我有点不适应', '我有点紧张'][i % 3]}`
+          : `我喜欢${current}，${['最近有点累', '我很高兴', '快到周末了'][i % 3]}`,
         city ? '我现在住在哪儿？' : color ? '我现在喜欢什么颜色？' : '我现在的偏好是什么？'
       ];
-      if (!city) inputs[1] = `我喜欢${values[i % 15]}，${['最近有点累', '我很高兴', '快到周末了'][i % 3]}`;
       const transcript = [];
       for (const [j, day] of [1, 3].entries()) {
         at = new Date(finalDay - (5 - day) * 86400000);
@@ -77,7 +79,7 @@ try {
         transcript.push({ day, input: inputs[j], reply: reply.reply });
       }
       // Day five must run through the real UI with automatic playback enabled.
-      samples.push({ id, transcript, input: inputs[2], expected: values[i % 15] });
+      samples.push({ id, transcript, input: inputs[2], expected: current });
     } finally {
       for (const cleanup of cleanups) await cleanup();
     }

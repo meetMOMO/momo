@@ -28,4 +28,4 @@ API 和 Worker 统一使用 Drizzle ORM 与 `pg` 访问 PostgreSQL。两者共�
 
 2026-12-17 先交付可以人工试聊的单角色文本体验。参考 [Letta Code 的人格、分层记忆和轮后整理](plans/2026-12-17-companion.md#借鉴-letta-code-的部分)，沿用本机模型与 PostgreSQL 的授权、版本、来源和删除机制。默认角色行为、用户选择的风格、当轮回应方式和已确认事实分开处理。新增经历先做可确认、可拒绝的候选。
 
-[试聊基线](plans/2026-12-17-tryout.md#本机基线)已发现时间选择和情绪转折问题。接入 Letta 或 Zep 前按[同题对照](plans/2026-12-17-companion.md#何时评估-letta-和-zep)验证收益与删除能力。模型资料齐全时优先修回复，持续选错时间版本时再评估 Zep。
+[试聊基线](plans/2026-12-17-tryout.md#本机基线)已发现时间选择和情绪转折问题。首周在[评估应用](../apps/eval)接入本地 Letta SDK，仅使用虚构资料。按[同题对照](stories/release/EMBER-US-208-letta-evaluation.md)决定是否将持久身份与受限反思分别接入聊天。偏好须用户确认，真实数据启用前核验[副本清理](stories/memory/EMBER-US-108-projection.md)和数据流。未通过时保留现有路径。模型资料齐全时优先修回复，持续选错时间版本时再评估 Zep。

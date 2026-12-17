@@ -17,7 +17,7 @@ import { greet } from '../dist/chat/greetings.js';
 import { claim } from '../dist/chat/store.js';
 import { syntheticProvider } from '../dist/chat/policy.js';
 const action = process.argv[2];
-const ids = ['city', 'all', 'control', 'disabled', 'reopened', 'paused', 'resumed', 'revoked'];
+const ids = ['city', 'color', 'all', 'control', 'disabled', 'reopened', 'paused', 'resumed', 'revoked'];
 const client = 'f851742e-3168-42a7-a3f3-8895696b5fef';
 if (action === 'close') {
   const operator = connect(process.env.TEST_RESTORE_URL);
@@ -28,7 +28,8 @@ if (action === 'close') {
   const api = connect();
   const app = chatRoutes(
     createEngine(api, syntheticProvider(new URL('http://mock:3000')), () => false),
-    { key: randomUUID(), users: new Map() },
+    // The receipt endpoint verifies the fixture's account scope even after full erasure.
+    { key: randomUUID(), users: new Map(ids.map(user => [user, { region: 'unknown', password: randomUUID() }])) },
     () => {}
   );
   async function progress(id) {
@@ -42,8 +43,8 @@ if (action === 'close') {
     return res.json();
   }
   try {
-    const tasks = (await operator.execute(sql`select id from deletions where user_id in ('all','city')`)).rows;
-    assert.equal(tasks.length, 2);
+    const tasks = (await operator.execute(sql`select id from deletions where user_id in ('all','city','color')`)).rows;
+    assert.equal(tasks.length, 3);
     for (const { id } of tasks) {
       const finish = async hash =>
         (await operator.execute(sql`select recovery.finish_archive(${id},${head.seq},${hash},${digest}) as result`))
@@ -81,7 +82,7 @@ if (action === 'close') {
         3
       );
     }
-    console.log('D4 archive inventory removed, both staged receipts verified exactly once');
+    console.log('D4 archive inventory removed, three staged receipts verified exactly once');
   } finally {
     await Promise.all([operator.$client.end(), worker.$client.end(), api.$client.end()]);
   }
@@ -117,7 +118,8 @@ if (action === 'close') {
     await restoreChanges(db, head, journal);
     await restoreChanges(db, head, journal);
     assert.deepEqual(await rows(sql`select seq::int,digest from recovery.head`), [head]);
-    assert.equal((await rows(sql`select * from outbox where operation in ('online','external','backup')`)).length, 6);
+    assert.equal((await rows(sql`select * from outbox where operation in ('online','external','backup')`)).length, 9);
+    assert.deepEqual(await rows(sql`select fact_key from facts where user_id='color'`), [{ fact_key: 'city' }]);
     for (const user of ids) {
       const [a] = await rows(
         sql`select memory,memory_version,paused_at is not null as paused,deleted_at is not null as deleted from accounts where user_id=${user}`
@@ -138,7 +140,7 @@ if (action === 'close') {
     }
     assert.deepEqual(
       await rows(
-        sql`select id from turns where user_id in ('city','all','revoked') and (reply is not null or input is not null)`
+        sql`select id from turns where user_id in ('city','color','all','revoked') and (reply is not null or input is not null)`
       ),
       []
     );
@@ -230,7 +232,9 @@ if (action === 'close') {
       if (action === 'seed') {
         await channelConsent(true);
         await memory(true);
-        await send('我住在苏州，最近在找房', client);
+        await send(user === 'color' ? '我住在苏州，我喜欢蓝色' : '我住在苏州，最近在找房', client);
+        // The dump predates the key split. Apply the relabel on the origin only after the dump.
+        if (user === 'color') await query(sql`update facts set fact_key='preference' where fact_key='color'`);
         const [out] = await query(sql`select id from outbox`);
         await takeJob(worker, 1, out.id);
         if (channel === 'speech') {
@@ -268,7 +272,8 @@ if (action === 'close') {
           else await query(sql`update accounts set paused_at=null`);
         }
         if (user === 'revoked') assert.equal((await request(path, 'DELETE')).status, 204);
-        if (user === 'city' || user === 'all') {
+        if (user === 'color') await query(sql`update facts set fact_key='color' where fact_key='preference'`);
+        if (user === 'city' || user === 'all' || user === 'color') {
           const { revision } = await (await request('/deletions/preview', 'POST', { key: user })).json();
           const deletion = await request('/deletions', 'POST', { key: user, revision });
           assert.equal(deletion.status, 201);
@@ -300,6 +305,12 @@ if (action === 'close') {
           continue;
         }
         assert.equal(job, undefined);
+        if (user === 'color') {
+          await send('我喜欢什么颜色？');
+          const file = await download();
+          assert.doesNotMatch(file, /蓝色/);
+          assert.match(file, /苏州/);
+        }
         if (user === 'revoked') assert.equal((await request(`${path}/turns`)).status, 404);
         if (user === 'city') {
           assert.equal(
