@@ -4,7 +4,27 @@
 
 ## 本地联调
 
-启动 Docker 和支持 `--wait` 的 Compose，执行 `pnpm dev`，浏览器访问 [Vite 开发页](http://127.0.0.1:5173/)。页面应显示 5/5。停止 Vite 用 Ctrl+C，随后 `pnpm dev:down` 停止容器并保留数据库卷。
+启动 Docker 和支持 `--wait` 的 Compose，在仓库根执行以下任一命令。
+
+```bash
+pnpm nx dev ember     # 根项目全名为 @aiao/ember
+pnpm dev              # 同一目标，持续输出日志
+```
+
+[Nx 目标](../project.json)检查固定端口，启动 `aiao-ember` 开发栈并执行数据库迁移，同时构建 Web 静态资源。[启动脚本](dev/start.mjs)启动 Vite 和 Wrangler，等六项服务就绪、迁移成功后自动打开[本地调试面板](http://127.0.0.1:4872/)。无图形界面时使用 `AIAO_DEV_OPEN=false pnpm dev`。
+
+在 VS Code 的「运行和调试」选择「Ember · 启动本地调试环境」并按 F5，可以在 Chrome 中打开面板。服务已启动时选择「Ember · 调试聊天（环境已启动）」即可在 `apps/web/src` 下设置断点。见[调试配置](../.vscode/launch.json)。
+
+| 入口                                                    | 用途                                                                                          |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| [本地调试面板](http://127.0.0.1:4872/)                  | 每 5 秒检查一次服务。点击「运行联调」通过 Vite 代理发送一次合成请求，显示经过的时间或失败阶段 |
+| [聊天](http://127.0.0.1:5173/chat)                      | 测试账号和可复制的口令见面板。不要输入真实个人信息                                            |
+| [Vite 开发页](http://127.0.0.1:5173/)                   | 热更新，包含 API、模拟服务、数据库和 Worker 的联调，应显示 5/5                                |
+| [Cloudflare 本地预览](http://127.0.0.1:8788/cloudflare) | Wrangler 只预览静态构建，应显示 4/4。修改 Web 后执行 `pnpm pages:build` 更新预览              |
+
+面板只监听 `127.0.0.1`，不打包进 Pages，也不会自动部署。面板里的「常用命令」点击后复制到剪贴板。服务端口见[配置](dev/config.mjs)。已运行的 Vite 或 Wrangler 通过 Ember 页面标记和构建模式检查后会被复用。端口冲突时保留原进程并报错，若面板已启动可直接访问现有地址。
+
+**Ctrl+C** 关闭面板和本次启动的 Vite、Wrangler。已复用的进程和 Compose 服务继续运行。`pnpm dev:down` 可停止开发容器并保留数据库卷。
 
 - `pnpm dev:up` 构建本地镜像，启动 [Compose 服务](../compose.yaml)并等待就绪。修改 API、Worker、模拟服务或数据库代码后重新执行。`pnpm dev:web` 单独启动支持热更新的 Vite。
 - `pnpm dev:check` 检查 API 和 Worker 的存活和就绪状态，发出固定合成请求，等待 Worker 确认，随后用相同池连接验证两账号与无身份请求的行级隔离。`pnpm dev:recovery` 会**短暂停止并重启当前 Compose 项目的 PostgreSQL**，核对存活与就绪变化，再运行上述检查。

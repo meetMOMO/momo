@@ -1,0 +1,92 @@
+import { execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
+import { promisify } from 'node:util';
+import { root } from '../workspace.mjs';
+import { dashboard } from './dashboard.mjs';
+import { reuseSite } from './ports.mjs';
+import { address, host, panelPort, panelUrl, sites } from './config.mjs';
+import { status } from './services.mjs';
+
+export async function openDashboard(enabled = process.env.AIAO_DEV_OPEN !== 'false', launch = promisify(execFile)) {
+  if (!enabled) return;
+  const opener = { darwin: 'open', linux: 'xdg-open', win32: 'rundll32' }[process.platform];
+  const args = process.platform === 'win32' ? ['url.dll,FileProtocolHandler', panelUrl] : [panelUrl];
+  await launch(opener, args, { timeout: 10000 });
+}
+
+// Each owned frontend gets its own process group, including pnpm and workerd.
+export function serve(site, controller) {
+  const windows = process.platform === 'win32';
+  const args = site.id === 'web' ? ['vite'] : ['wrangler', 'pages', 'dev', '--ip', host];
+  const child = spawn('pnpm', ['--dir', 'apps/web', 'exec', ...args, '--port', String(site.port)], {
+    cwd: root,
+    detached: !windows,
+    shell: windows,
+    stdio: ['ignore', 'inherit', 'inherit']
+  });
+  child.once('error', error => controller.abort(error));
+  child.once('exit', (code, signal) => controller.abort(new Error(`${site.name} 提前退出 (${signal ?? code})`)));
+  controller.signal.addEventListener(
+    'abort',
+    () => {
+      if (!child.pid) return;
+      if (windows) return execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], () => {});
+      try {
+        process.kill(-child.pid, 'SIGTERM');
+      } catch (error) {
+        if (error.code !== 'ESRCH') console.warn(error.message);
+      }
+    },
+    { once: true }
+  );
+}
+
+export async function waitForServices(signal, inspect = status, timeout = 60000) {
+  const until = Date.now() + timeout;
+  for (;;) {
+    signal.throwIfAborted();
+    const { checks, migrated } = await inspect();
+    signal.throwIfAborted();
+    const missing = checks.filter(check => !check.ready).map(check => check.id);
+    if (!migrated) missing.push('migrate');
+    if (!missing.length) return;
+    if (Date.now() >= until) throw new Error(`等待服务就绪超时，检查 ${missing.join('、')} 和 docker compose ps -a。`);
+    await delay(500, undefined, { signal });
+  }
+}
+
+async function start() {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const server = dashboard();
+  for (const event of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(event, () => controller.abort());
+  try {
+    for (const site of sites) {
+      const reuse = await reuseSite(site);
+      signal.throwIfAborted();
+      console.info(`${reuse ? '复用' : '启动'} ${site.name} · ${address(site)}${site.path}`);
+      if (!reuse) serve(site, controller);
+    }
+    await waitForServices(signal);
+    server.listen(panelPort, host);
+    await once(server, 'listening');
+    signal.throwIfAborted();
+    console.info(`Ember 本地调试面板已就绪 ${panelUrl}`);
+    await openDashboard().catch(() => console.warn(`请手动打开 ${panelUrl}`));
+    if (!signal.aborted) await once(signal, 'abort');
+    signal.throwIfAborted();
+  } catch (error) {
+    const reason = signal.aborted ? signal.reason : error;
+    if (reason.name !== 'AbortError') {
+      console.error(reason.message);
+      process.exitCode = 1;
+    }
+  } finally {
+    controller.abort();
+    server.close();
+    server.closeAllConnections();
+  }
+}
+
+if (import.meta.main) await start();

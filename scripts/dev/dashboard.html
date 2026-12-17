@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <title>本地调试面板 · Ember</title>
+    <link rel="icon" href="/ember.svg" />
+    <link rel="stylesheet" href="/panel.css" />
+    <script type="module" src="/panel.mjs"></script>
+  </head>
+  <body>
+    <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="arrow" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12" /></symbol>
+      <symbol id="copy" viewBox="0 0 24 24">
+        <rect x="8" y="8" width="13" height="13" rx="3" />
+        <path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2" />
+      </symbol>
+      <symbol id="book" viewBox="0 0 24 24"><path d="M12 6q-4-3-10-1v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14" /></symbol>
+      <symbol id="refresh" viewBox="0 0 24 24">
+        <path d="M3 11a9 9 0 0 1 16-5l2 3m0-6v6h-6m6 4a9 9 0 0 1-16 5l-2-3m0 6v-6h6" />
+      </symbol>
+      <symbol id="terminal" viewBox="0 0 24 24"><path d="m4 5 7 7-7 7m8 0h8" /></symbol>
+    </svg>
+    <header>
+      <div class="shell bar">
+        <strong class="brand"><img src="/ember.svg" width="26" alt="" />Ember</strong>
+        <span class="local">LOCAL</span>
+        <nav aria-label="相关资源">
+          <a href="/docs" target="_blank" rel="noreferrer"
+            ><svg><use href="#book" /></svg>开发文档</a
+          >
+          <a href="https://dev.aiao-ember-test.pages.dev/cloudflare" target="_blank" rel="noreferrer"
+            >线上测试页<svg><use href="#arrow" /></svg
+          ></a>
+        </nav>
+      </div>
+    </header>
+    <main class="shell">
+      <div class="heading">
+        <h1>本地调试面板</h1>
+        <div class="updates">
+          <span id="time">正在检查服务…</span>
+          <button id="refresh-now" type="button">
+            <svg><use href="#refresh" /></svg>刷新
+          </button>
+        </div>
+      </div>
+      <nav class="sites" aria-label="本地入口">
+        <a href="http://127.0.0.1:5173/chat" target="_blank" rel="noreferrer">
+          <svg class="tile chat" viewBox="0 0 24 24">
+            <path d="M22 11.5a9.6 9.6 0 0 1-10 9 11 11 0 0 1-4-.7L2 22l1.6-5.5A9 9 0 0 1 2 11.5a10 9 0 0 1 20 0Z" />
+            <path d="M8 11.5h.1m3.9 0h.1m3.9 0h.1" stroke-width="2.7" />
+          </svg>
+          <div><strong>聊天调试</strong><code>127.0.0.1:5173/chat</code></div>
+          <svg><use href="#arrow" /></svg>
+        </a>
+        <a href="http://127.0.0.1:5173/" target="_blank" rel="noreferrer">
+          <svg class="tile web" viewBox="0 0 24 24">
+            <path
+              d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM2 9h20m-16-2.5h.1m3 0h.1M7 14h3l2-3 2 6 1-3h2"
+            />
+          </svg>
+          <div><strong>本地站点检测</strong><code>127.0.0.1:5173/</code></div>
+          <svg><use href="#arrow" /></svg>
+        </a>
+        <a href="http://127.0.0.1:8788/cloudflare" target="_blank" rel="noreferrer">
+          <svg class="tile cloud" viewBox="0 0 38 24" stroke="none" fill="currentColor">
+            <path d="M1 21a6 6 0 0 1 6-7.4A4.3 4.3 0 0 1 12 8a10.3 10.3 0 0 1 19 3L28 18l-14 1 13 .6-.6 1.4Z" />
+            <path opacity=".68" d="M32 11a8 8 0 0 1 5 10h-9l.5-1.5 6-.5-5-.8Z" />
+          </svg>
+          <div><strong>Cloudflare 本地预览</strong><code>127.0.0.1:8788/cloudflare</code></div>
+          <svg><use href="#arrow" /></svg>
+        </a>
+      </nav>
+      <div class="workspace">
+        <section class="services">
+          <div class="section-title">
+            <h2>服务状态</h2>
+            <span id="summary" class="state" role="status">检测中</span>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>服务</th>
+                <th>端口 / 网络</th>
+                <th>耗时</th>
+                <th>状态</th>
+              </tr>
+            </thead>
+            <tbody id="services"></tbody>
+          </table>
+          <div class="foot"><span id="migration">正在检查迁移…</span><span>每 5 秒刷新</span></div>
+        </section>
+        <div class="tools">
+          <section class="test">
+            <div class="section-title">
+              <h2>端到端联调</h2>
+              <code>POST /api/probe</code>
+            </div>
+            <p>模拟生成 → 审核 → 数据入库 → 后台消费</p>
+            <button id="test" type="button">
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="m6 4 13 8-13 8Z" /></svg><span>运行联调</span>
+            </button>
+            <div id="result" role="status">仅发送一条合成测试请求</div>
+          </section>
+          <section class="accounts">
+            <div class="section-title">
+              <h2>测试账号</h2>
+              <a href="http://127.0.0.1:5173/chat" target="_blank" rel="noreferrer"
+                >打开聊天<svg><use href="#arrow" /></svg
+              ></a>
+            </div>
+            <div class="credentials">
+              <code>synthetic-a</code
+              ><button type="button" data-copy="local-a" aria-label="复制 synthetic-a 口令">
+                <code>local-a</code><svg><use href="#copy" /></svg>
+              </button>
+            </div>
+            <div class="credentials">
+              <code>synthetic-b</code
+              ><button type="button" data-copy="local-b" aria-label="复制 synthetic-b 口令">
+                <code>local-b</code><svg><use href="#copy" /></svg>
+              </button>
+            </div>
+            <p>点击复制口令。测试时请使用合成数据。</p>
+          </section>
+        </div>
+      </div>
+      <section class="commands">
+        <div class="section-title">
+          <h2>
+            <svg><use href="#terminal" /></svg>常用命令
+          </h2>
+          <span>点击复制</span>
+        </div>
+        <div id="commands"></div>
+      </section>
+      <div id="toast" role="status"></div>
+    </main>
+  </body>
+</html>

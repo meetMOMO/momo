@@ -1,0 +1,29 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Ember · 启动本地调试环境",
+      "type": "node",
+      "request": "launch",
+      "cwd": "${workspaceFolder}",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["dev"],
+      "env": { "AIAO_DEV_OPEN": "false" },
+      "outputCapture": "std",
+      "serverReadyAction": {
+        "action": "debugWithChrome",
+        "pattern": "Ember 本地调试面板已就绪 (http://127\\.0\\.0\\.1:4872/)",
+        "uriFormat": "%s",
+        "webRoot": "${workspaceFolder}/scripts/dev",
+        "killOnServerStop": true
+      }
+    },
+    {
+      "name": "Ember · 调试聊天（环境已启动）",
+      "type": "chrome",
+      "request": "launch",
+      "url": "http://127.0.0.1:5173/chat",
+      "webRoot": "${workspaceFolder}/apps/web"
+    }
+  ]
+}

@@ -1,0 +1,59 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { root } from '../workspace.mjs';
+
+import { address, backends, internal, sites } from './config.mjs';
+
+const execute = promisify(execFile);
+export async function containers() {
+  const { stdout } = await execute(
+    'docker',
+    ['compose', '-p', 'aiao-ember', '-f', 'compose.yaml', 'ps', '--all', '--format', 'json'],
+    { cwd: root, timeout: 4000 }
+  );
+  return stdout
+    .trim()
+    .split('\n')
+    .filter(Boolean)
+    .flatMap(line => JSON.parse(line));
+}
+
+// A generic HTTP 200 (including SPA fallback) is not enough to reuse an occupied port.
+export async function checkHttp(service) {
+  const start = performance.now();
+  const { id, path } = service;
+  try {
+    const res = await fetch(address(service) + path, {
+      signal: AbortSignal.timeout(2000),
+      redirect: 'error'
+    });
+    let ready = false;
+    if (id === 'web' || id === 'pages') {
+      const page = await res.text();
+      ready =
+        res.ok &&
+        page.includes('name="application-name" content="Ember"') &&
+        (id === 'web' ? page.includes('/@vite/client') : page.includes('/assets/') && !page.includes('/@vite/client'));
+    } else {
+      ready = res.ok && (await res.json()).ready === true;
+    }
+    return { id, ready, ms: Math.round(performance.now() - start) };
+  } catch {
+    return { id, ready: false };
+  }
+}
+
+export async function status() {
+  const [checks, rows] = await Promise.all([
+    Promise.all([...sites, ...backends].map(checkHttp)),
+    containers().catch(() => [])
+  ]);
+  for (const { id } of internal) {
+    checks.push({
+      id,
+      ready: rows.some(row => row.Service === id && row.State === 'running' && row.Health === 'healthy')
+    });
+  }
+  const migrated = rows.some(row => row.Service === 'migrate' && row.State === 'exited' && row.ExitCode === 0);
+  return { checks, migrated };
+}

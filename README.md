@@ -13,12 +13,13 @@ Ember 要在跨天对话中记得用户的近况，接受更正，也能按要�
 ```bash
 # Node.js 26，pnpm 版本见 package.json 的 packageManager
 pnpm install --frozen-lockfile
-pnpm dev         # 需要 Docker Compose，启动后访问 http://127.0.0.1:5173
+pnpm nx dev ember  # 也可以用 pnpm dev。需要 Docker Compose，服务就绪后自动打开调试面板
 # 以下命令在另一个终端运行
 pnpm dev:check   # 合成请求、后台消费和数据库隔离
 pnpm test-all    # 工作区检查、构建和单元测试
 ```
 
+- [本地调试面板](http://127.0.0.1:4872/)集中显示服务和迁移状态，可运行一次合成请求，打开[聊天](http://127.0.0.1:5173/chat)、[本地站点检测](http://127.0.0.1:5173/)和 [Cloudflare 本地预览](http://127.0.0.1:8788/cloudflare)。VS Code 也可按 F5 启动，见[本地联调](scripts/README.md#本地联调)。
 - [开发与脚本索引](scripts/README.md)说明单项目运行、依赖图、增量检查和添加项目的方法。
 - [需求管理](requirements/README.md)提供[故事进度](requirements/status-overview.md)、[逐项验收](requirements/capability-matrix.md)和[交付路线图](requirements/roadmap.md)。改动故事后运行 `pnpm audit:requirements:update`，提交前用 `pnpm audit:requirements` 校验。
 - [部署规划与评审](requirements/plans/deployment.md)列出首轮部署范围、已复现的问题、候选服务和待测参数。

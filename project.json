@@ -2,6 +2,20 @@
   "$schema": "./node_modules/nx/schemas/project-schema.json",
   "name": "@aiao/ember",
   "targets": {
+    "dev-ports": { "command": "node scripts/dev/ports.mjs", "cache": false },
+    "dev-stack": {
+      "command": "pnpm dev:up",
+      "options": { "env": { "COMPOSE_PROJECT_NAME": "aiao-ember", "COMPOSE_FILE": "compose.yaml" } },
+      "dependsOn": ["dev-ports"],
+      "cache": false
+    },
+    "dev": {
+      "command": "node scripts/dev/start.mjs",
+      "dependsOn": ["dev-stack", { "projects": ["@aiao/ember-web"], "target": "build" }],
+      "cache": false,
+      "continuous": true,
+      "readyWhen": { "url": "http://127.0.0.1:4872/" }
+    },
     "check-workspace": { "command": "node scripts/check-workspace.mjs", "cache": false },
     "check-format": { "command": "prettier --check .", "cache": false },
     "test-scripts": { "command": "node --test \"scripts/**/*.spec.mjs\"", "cache": false },
