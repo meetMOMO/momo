@@ -75,7 +75,9 @@ test('006.2 · 同账号同角色只绑定一个身份，并发与重启不重�
   await a.send('第二件事', randomUUID(), second);
   const turns = [await claim(db, a.user, engine.leaseMs), await claim(db, a.user, engine.leaseMs)];
   assert.ok(turns.every(Boolean));
-  await Promise.all(turns.map(turn => executeTurn(engine, turn)));
+  // Two API processes: each has its own replica, so only the unique binding keeps them from duplicating.
+  const otherProcess = { ...engine, replica: replica(db, backend) };
+  await Promise.all([executeTurn(engine, turns[0]), executeTurn(otherProcess, turns[1])]);
   const [bound] = await bindings(a);
   assert.equal((await bindings(a)).length, 1);
   assert.equal(state.created.length, 2);
@@ -198,4 +200,31 @@ test('108.4 · 全删后副本被吊销，清除完成前在线删除核验不�
   assert.ok(state.purged.includes(bound.agent_id));
   await a.query(sql`update outbox set state='queued',due_at=now(),lease_until=null where id=${online.id}`);
   assert.equal(await processJob(worker, await takeJob(worker, 3000, online.id), clock, async () => ''), true);
+});
+
+test('006.9 · 同账号并发回复时，副本写入互斥，且相同投影只写一次', async t => {
+  const { a, db, state, backend } = await setup(t);
+  let active = 0;
+  let peak = 0;
+  let writes = 0;
+  const write = backend.writeMemory;
+  backend.writeMemory = async (id, text) => {
+    active++;
+    writes++;
+    peak = Math.max(peak, active);
+    await new Promise(resolve => setTimeout(resolve, 50));
+    await write(id, text);
+    active--;
+  };
+  const projection = await asUser(db, a.user, async tx =>
+    buildProjection(tx, (await tx.execute(sql`select * from accounts`)).rows[0], new Date())
+  );
+  const engineReplica = replica(db, backend);
+  const messages = [{ role: 'user', content: 'hi' }];
+  await Promise.all(
+    [1, 2, 3].map(() => engineReplica.generate(a.user, projection, messages, AbortSignal.timeout(5000)))
+  );
+  assert.equal(peak, 1);
+  assert.equal(writes, 1);
+  assert.equal(state.created.length, 1);
 });

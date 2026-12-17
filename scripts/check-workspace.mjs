@@ -1,4 +1,4 @@
-import { mmomos, readJson } from './workspace.mjs';
+import { members, readJson } from './workspace.mjs';
 
 export function checkWorkspace(projects) {
   const errors = [];
@@ -32,7 +32,7 @@ export function checkWorkspace(projects) {
 
 if (import.meta.main) {
   const errors = checkWorkspace(
-    mmomos.map(path => ({
+    members.map(path => ({
       path,
       manifest: readJson(`${path}/package.json`),
       project: readJson(`${path}/project.json`)
@@ -41,5 +41,5 @@ if (import.meta.main) {
   if (errors.length) {
     console.error(errors.join('\n'));
     process.exitCode = 1;
-  } else console.log(`已核对 ${mmomos.length} 个工作区成员。`);
+  } else console.log(`已核对 ${members.length} 个工作区成员。`);
 }

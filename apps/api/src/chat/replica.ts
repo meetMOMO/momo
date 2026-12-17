@@ -2,7 +2,14 @@ import { execFile } from 'node:child_process';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { asUser, buildProjection, renderProjection, sql, type Database, type Projection } from '@meetmomo/momo-database';
+import {
+  asUser,
+  buildProjection,
+  renderProjection,
+  sql,
+  type Database,
+  type Projection
+} from '@meetmomo/momo-database';
 import type { Message } from './companion.js';
 
 // An optional external companion identity (Letta). PostgreSQL stays the only writer of what it may know:
@@ -25,10 +32,26 @@ type Binding = {
 type Account = Parameters<typeof buildProjection>[1];
 
 export function replica(db: Database, backend: CompanionBackend, role = 'momo') {
+  // Serialize work per account inside this process. Every reply and every sweep touches the same MemFS git
+  // repository, and two writers would race on its index lock or leave a stale projection behind. Replicas
+  // live on this host's disk, so a process-local queue matches where the conflict can happen. Another
+  // process can still create a second agent: the unique binding keeps one and the loser purges its own.
+  const queues = new Map<string, Promise<unknown>>();
+  async function exclusive<T>(key: string, work: () => Promise<T>): Promise<T> {
+    const previous = queues.get(key) ?? Promise.resolve();
+    const turn = previous.then(work, work);
+    const tail = turn.catch(() => {});
+    queues.set(key, tail);
+    try {
+      return await turn;
+    } finally {
+      if (queues.get(key) === tail) queues.delete(key);
+    }
+  }
   // Drop every copy that no longer matches the account's data and consent versions, or was revoked by
   // a full deletion or a removed conversation. A failed purge keeps the row, so it is retried and the
   // online deletion check stays incomplete.
-  async function sweep(user: string) {
+  async function sweepNow(user: string) {
     const stale = await asUser(
       db,
       user,
@@ -37,7 +60,7 @@ export function replica(db: Database, backend: CompanionBackend, role = 'momo') 
           await tx.execute<{
             agent_id: string;
           }>(sql`select c.agent_id from companion_agents c join accounts a on a.user_id=c.user_id
-            where c.role=${role} and (c.revoked_at is not null or (c.projection is not null and
+            where c.user_id=${user} and c.role=${role} and (c.revoked_at is not null or (c.projection is not null and
               (c.data_version is distinct from a.data_version or c.consent_version is distinct from a.memory_version)))`)
         ).rows
     );
@@ -49,10 +72,11 @@ export function replica(db: Database, backend: CompanionBackend, role = 'momo') 
         continue;
       }
       await asUser(db, user, tx =>
-        tx.execute(sql`delete from companion_agents where role=${role} and agent_id=${agent_id}`)
+        tx.execute(sql`delete from companion_agents where user_id=${user} and role=${role} and agent_id=${agent_id}`)
       );
     }
   }
+  const sweep = (user: string) => exclusive(user, () => sweepNow(user));
   // One identity per account and role. Concurrent first uses may both create an agent; the loser purges its own.
   async function bind(user: string) {
     const current = async () =>
@@ -63,7 +87,7 @@ export function replica(db: Database, backend: CompanionBackend, role = 'momo') 
           async tx =>
             (
               await tx.execute<Binding>(
-                sql`select agent_id,projection,data_version,consent_version from companion_agents where role=${role} and revoked_at is null`
+                sql`select agent_id,projection,data_version,consent_version from companion_agents where user_id=${user} and role=${role} and revoked_at is null`
               )
             ).rows
         )
@@ -85,17 +109,19 @@ export function replica(db: Database, backend: CompanionBackend, role = 'momo') 
     if (!bound) throw new Unavailable();
     return bound;
   }
-  async function prepare(user: string, projection: Projection) {
-    await sweep(user);
-    const binding = await bind(user);
-    if (binding.projection !== projection.version) {
-      await backend.writeMemory(binding.agent_id, renderProjection(projection));
-      await asUser(db, user, tx =>
-        tx.execute(sql`update companion_agents set projection=${projection.version},data_version=${projection.dataVersion},
-          consent_version=${projection.consentVersion} where role=${role} and agent_id=${binding.agent_id} and revoked_at is null`)
-      );
-    }
-    return binding.agent_id;
+  function prepare(user: string, projection: Projection) {
+    return exclusive(user, async () => {
+      await sweepNow(user);
+      const binding = await bind(user);
+      if (binding.projection !== projection.version) {
+        await backend.writeMemory(binding.agent_id, renderProjection(projection));
+        await asUser(db, user, tx =>
+          tx.execute(sql`update companion_agents set projection=${projection.version},data_version=${projection.dataVersion},
+          consent_version=${projection.consentVersion} where user_id=${user} and role=${role} and agent_id=${binding.agent_id} and revoked_at is null`)
+        );
+      }
+      return binding.agent_id;
+    });
   }
   return {
     backend: backend.name,
@@ -188,6 +214,8 @@ export function lettaLocalBackend(env: NodeJS.ProcessEnv): CompanionBackend {
           '-c',
           'user.email=replica@example.invalid',
           'commit',
+          // A new projection version can render to the same text. That must not fail the reply.
+          '--allow-empty',
           '-m',
           'Authorized projection',
           '--',
@@ -231,12 +259,18 @@ export function lettaLocalBackend(env: NodeJS.ProcessEnv): CompanionBackend {
     // Deleting the agent through the API leaves MemFS and Git behind, so remove the directory as well.
     async purge(agent) {
       const letta = await client();
+      let removed = false;
       try {
-        await letta.agents?.delete?.(agent);
+        // A missing delete API must not look like success. Keep the binding so the purge is retried.
+        if (letta.agents?.delete) {
+          await letta.agents.delete(agent);
+          removed = true;
+        }
       } finally {
         await letta.close();
       }
       await rm(memoryDir(agent), { recursive: true, force: true });
+      if (!removed) throw new Error('agent deletion is not supported by this SDK');
     }
   };
 }

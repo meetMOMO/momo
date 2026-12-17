@@ -27,7 +27,7 @@ export async function greetingConsent(tx: Transaction, a: Account, allowed: bool
   await tx.execute(sql`update accounts set greeting=${allowed},timezone=${zone},greeting_version=greeting_version+1,
  greeting_start=case when ${allowed} and not greeting then ${at}::timestamptz else greeting_start end where user_id=${a.user_id}`);
   await tx.execute(
-    sql`update greetings set hidden_at=${at},body=null where hidden_at is null and (sent_at is null or (${!allowed} and read_at is null))`
+    sql`update greetings set hidden_at=${at},body=null where user_id=${a.user_id} and hidden_at is null and (sent_at is null or (${!allowed} and read_at is null))`
   );
 }
 async function eligible(tx: Transaction, a: Account, at: Date) {

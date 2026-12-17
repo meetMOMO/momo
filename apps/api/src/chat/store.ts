@@ -37,22 +37,33 @@ export type Turn = {
 };
 export type Relation = { version: number; vad: Vad; updated_at: string };
 export class Denied extends Error {
-  constructor(public status: 401 | 404 | 409 | 410 | 503) {
+  constructor(public status: 401 | 404 | 409 | 410 | 429 | 503) {
     super('unavailable');
   }
 }
 export class Stale extends Error {}
-export async function lockAccount(tx: Transaction, user: string) {
+// 'update' serializes against every other writer of the account. 'share' still waits for a pending writer
+// and blocks one while held, but concurrent read-only checks (watchdog, event stream) no longer queue behind
+// each other. Never write the accounts row inside a 'share' transaction: two upgrades would deadlock.
+export type LockMode = 'update' | 'share';
+export async function lockAccount(tx: Transaction, user: string, mode: LockMode = 'update') {
   if (!(await tx.execute(sql`select 1 where channel_available('text')`)).rowCount) throw new Denied(503);
   const [account] = (
-    await tx.execute<Account>(sql`select * from accounts where user_id=${user} and deleted_at is null for update`)
+    await tx.execute<Account>(
+      sql`select * from accounts where user_id=${user} and deleted_at is null ${mode === 'share' ? sql`for share` : sql`for update`}`
+    )
   ).rows;
   if (!account) throw new Denied(401);
   return account;
 }
-export function authorized<T>(db: Database, s: Session, run: (tx: Transaction, account: Account) => Promise<T>) {
+export function authorized<T>(
+  db: Database,
+  s: Session,
+  run: (tx: Transaction, account: Account) => Promise<T>,
+  mode: LockMode = 'update'
+) {
   return asUser(db, s.user, async tx => {
-    const account = await lockAccount(tx, s.user);
+    const account = await lockAccount(tx, s.user, mode);
     const active = await tx.execute(
       sql`select 1 from login_sessions where id=${s.id} and user_id=${s.user} and expires>clock_timestamp()`
     );
@@ -119,7 +130,9 @@ export async function register(
   await tx.execute(
     sql`update accounts set source_no=${source},last_input=${at},paused_at=case when ${kind}='crisis' then clock_timestamp() else paused_at end where user_id=${account.user_id}`
   );
-  await tx.execute(sql`update greetings set hidden_at=${at},body=null where sent_at is null and hidden_at is null`);
+  await tx.execute(
+    sql`update greetings set hidden_at=${at},body=null where user_id=${account.user_id} and sent_at is null and hidden_at is null`
+  );
   await tx.execute(sql`insert into turns(id,user_id,conversation_id,client_message_id,source_no,input,kind,data_version,memory_version,external_target,screen,screen_keyword,screen_version)
     values (${id},${account.user_id},${conversationId},${clientId},${source},${input},${kind},${account.data_version},${account.memory_version},${externalTarget},
       ${typeof screening === 'string' ? null : result},${typeof screening === 'string' ? null : checked.keyword},${typeof screening === 'string' ? null : checked.version})`);
@@ -127,7 +140,9 @@ export async function register(
     await tx.execute(
       sql`insert into safety_cases(turn_id,user_id,protocol,region,status) values (${id},${account.user_id},${version.protocol},${account.region},'pending')`
     );
-  await tx.execute(sql`update conversations set revision=revision+1 where id=${conversationId}`);
+  await tx.execute(
+    sql`update conversations set revision=revision+1 where id=${conversationId} and user_id=${account.user_id}`
+  );
   return { id, state: 'queued' };
 }
 
@@ -176,12 +191,16 @@ export async function claim(db: Database, user: string, leaseMs: number) {
   });
 }
 
-export async function validClaim(tx: Transaction, t: Turn) {
-  const account = await lockAccount(tx, t.user_id);
+export async function validClaim(tx: Transaction, t: Turn, mode: LockMode = 'update') {
+  const account = await lockAccount(tx, t.user_id, mode);
   if (account.data_version !== t.data_version || (t.kind === 'normal' && account.memory_version !== t.memory_version))
     throw new Stale();
   await conversation(tx, t.conversation_id);
-  await tx.execute(sql`select id from turns where id=${t.id} for update`);
+  await tx.execute(
+    mode === 'share'
+      ? sql`select id from turns where id=${t.id} for share`
+      : sql`select id from turns where id=${t.id} for update`
+  );
   if (
     !(
       await tx.execute(sql`select 1 from turns where id=${t.id} and state='processing' and claim_no=${t.claim_no}

@@ -40,7 +40,17 @@ import {
   type Screening,
   type Vad
 } from './policy.js';
-import { authorized, claim, Denied, Stale, validClaim, type Session, type Turn, type Relation } from './store.js';
+import {
+  authorized,
+  claim,
+  Denied,
+  Stale,
+  validClaim,
+  type LockMode,
+  type Session,
+  type Turn,
+  type Relation
+} from './store.js';
 import { replyLanguage, questionText } from './language.js';
 import { assignment } from '@meetmomo/momo-admission';
 import type { Oncall } from './escalation.js';
@@ -95,9 +105,9 @@ class Changed extends Error {}
 class BudgetLimit extends Error {}
 class Unknown extends Error {}
 
-async function checked<T>(engine: Engine, turn: Turn, fn: (tx: Transaction) => Promise<T>) {
+async function checked<T>(engine: Engine, turn: Turn, fn: (tx: Transaction) => Promise<T>, mode: LockMode = 'update') {
   return asUser(engine.db, turn.user_id, async tx => {
-    await validClaim(tx, turn);
+    await validClaim(tx, turn, mode);
     requireAdmission(engine, turn.user_id);
     return fn(tx);
   });
@@ -149,13 +159,14 @@ async function invoke<T>(
     if (rechecking || signal.aborted) return;
     rechecking = true;
     try {
-      await checked(engine, turn, async () => true);
+      // Read-only: it must not queue behind (or block) the account's other readers.
+      await checked(engine, turn, async () => true, 'share');
     } catch {
       revoked.abort();
     } finally {
       rechecking = false;
     }
-  }, 100);
+  }, 250);
   let output: T;
   let started = false;
   try {
@@ -273,7 +284,7 @@ type Candidate = {
   reflect?: boolean;
 };
 // Only send complete, still-authorized pairs. Carry their fact dependencies forward so that
-// deletion also removes a follow-up which paraphrases a remmomoed fact without repeating it.
+// deletion also removes a follow-up which paraphrases a removed fact without repeating it.
 async function localHistory(
   tx: Transaction,
   t: Turn,
@@ -478,6 +489,13 @@ async function prepare(engine: Engine, t: Turn): Promise<Candidate> {
   return { kind: 'safe', text: messages[language].safe };
 }
 
+// A parameterized array, so a value with a comma or a quote can never change the literal's shape.
+const pgArray = (values: (string | number)[], type: 'text' | 'integer') =>
+  sql`array[${sql.join(
+    values.map(value => sql`${value}`),
+    sql`,`
+  )}]::${sql.raw(type)}[]`;
+
 async function commit(engine: Engine, t: Turn, candidate: Candidate) {
   await checked(engine, t, async tx => {
     const u = candidate.update;
@@ -504,8 +522,8 @@ async function commit(engine: Engine, t: Turn, candidate: Candidate) {
     ).rows;
     if (!c) throw new Stale();
     const changed =
-      await tx.execute(sql`update turns set state='committed',used_keys=${`{${candidate.memory?.keys.join(',') ?? ''}}`}::text[],
-      context_sources=${`{${candidate.kind === 'normal' ? (candidate.memory?.sources.join(',') ?? '') : ''}}`}::integer[],kind=${candidate.kind}, reply=${candidate.text},reply_id=gen_random_uuid(),
+      await tx.execute(sql`update turns set state='committed',used_keys=${pgArray(candidate.memory?.keys ?? [], 'text')},
+      context_sources=${pgArray(candidate.kind === 'normal' ? (candidate.memory?.sources ?? []) : [], 'integer')},kind=${candidate.kind}, reply=${candidate.text},reply_id=gen_random_uuid(),
       cursor=${c.cursor}, committed_at=clock_timestamp(),lease_until=null,persona=${u?.persona ?? version.persona},policy=${version.safety}
       where id=${t.id} and state='processing' and claim_no=${t.claim_no} and lease_until>clock_timestamp()`);
     if (!changed.rowCount) throw new Stale();
@@ -515,7 +533,7 @@ async function commit(engine: Engine, t: Turn, candidate: Candidate) {
       );
       await tx.execute(sql`update accounts set paused_at=clock_timestamp() where user_id=${t.user_id}`);
       await tx.execute(
-        sql`update greetings set hidden_at=clock_timestamp(),body=null where sent_at is null and hidden_at is null`
+        sql`update greetings set hidden_at=clock_timestamp(),body=null where user_id=${t.user_id} and sent_at is null and hidden_at is null`
       );
     }
   });

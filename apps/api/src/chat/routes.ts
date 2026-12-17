@@ -24,6 +24,7 @@ import { localLogin } from './local-account.js';
 import { agentInput, readAgent, saveAgent } from './agent.js';
 import { authorized, conversation, Denied, openSession, read, register, type Session } from './store.js';
 import { requireAdmission, screenInput, type Engine } from './engine.js';
+import { loginLimiter } from './login-limit.js';
 
 const claims = { iss: 'momo-local', aud: 'momo-api' };
 
@@ -70,6 +71,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   const cookie = config.local ? 'momo_local_session' : 'momo_session';
   const path = config.local ? '/api/local' : '/api/chat';
   const app = new Hono<{ Variables: { session: Session } }>();
+  const attempts = loginLimiter(() => engine.clock().getTime());
   app.onError((error, c) => {
     if (error instanceof Denied) return c.json({ error: 'unavailable' }, error.status);
     if (error instanceof z.ZodError || error instanceof SyntaxError) return c.json({ error: 'invalid_request' }, 400);
@@ -97,24 +99,36 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     });
   app.post('/login', async c => {
     const body: unknown = await c.req.json();
+    // Count by the name the client typed, so guesses against one account share a budget.
+    const name =
+      typeof (body as { user?: unknown } | null)?.user === 'string'
+        ? (body as { user: string }).user.trim().toLowerCase().slice(0, 64)
+        : '';
+    attempts.check(name);
     let user: string;
     let timezone: string | undefined;
     let region = 'unknown';
-    if (config.local) {
-      ({ user, timezone } = await localLogin(db, body));
-    } else {
-      const parsed = login.parse(body);
-      user = parsed.user;
-      const fixture = config.users.get(user);
-      const supplied = Buffer.from(parsed.password);
-      if (
-        !fixture ||
-        supplied.length !== Buffer.byteLength(fixture.password) ||
-        !timingSafeEqual(supplied, Buffer.from(fixture.password))
-      )
-        throw new Denied(401);
-      region = fixture.region;
+    try {
+      if (config.local) {
+        ({ user, timezone } = await localLogin(db, body));
+      } else {
+        const parsed = login.parse(body);
+        user = parsed.user;
+        const fixture = config.users.get(user);
+        const supplied = Buffer.from(parsed.password);
+        if (
+          !fixture ||
+          supplied.length !== Buffer.byteLength(fixture.password) ||
+          !timingSafeEqual(supplied, Buffer.from(fixture.password))
+        )
+          throw new Denied(401);
+        region = fixture.region;
+      }
+    } catch (error) {
+      if (error instanceof Denied) attempts.fail(name);
+      throw error;
     }
+    attempts.clear(name);
     requireAdmission(engine, user);
     const id = crypto.randomUUID();
     const exp = Math.floor(Date.now() / 1000) + 3600;
@@ -162,8 +176,10 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   );
   app.delete('/audio/:id', async c => {
     const id = uuid.parse(c.req.param('id'));
-    const changed = await authorized(db, c.get('session'), tx =>
-      tx.execute(sql`update audio_requests set revoked_at=clock_timestamp() where id=${id} and revoked_at is null`)
+    const changed = await authorized(db, c.get('session'), (tx, a) =>
+      tx.execute(
+        sql`update audio_requests set revoked_at=clock_timestamp() where id=${id} and user_id=${a.user_id} and revoked_at is null`
+      )
     );
     if (!changed.rowCount) throw new Denied(404);
     return c.body(null, 204);
@@ -191,9 +207,9 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   });
   app.post('/greeting/resume', async c => {
     if (!engine.channels.greeting) throw new Denied(404);
-    await authorized(db, c.get('session'), tx =>
+    await authorized(db, c.get('session'), (tx, a) =>
       tx.execute(
-        sql`update accounts set paused_at=null,greeting_version=greeting_version+1 where paused_at is not null`
+        sql`update accounts set paused_at=null,greeting_version=greeting_version+1 where user_id=${a.user_id} and paused_at is not null`
       )
     );
     return c.body(null, 204);
@@ -201,9 +217,9 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   app.post('/greeting/:id/read', async c => {
     if (!engine.channels.greeting) throw new Denied(404);
     const id = uuid.parse(c.req.param('id'));
-    const result = await authorized(db, c.get('session'), tx =>
+    const result = await authorized(db, c.get('session'), (tx, a) =>
       tx.execute(
-        sql`update greetings set read_at=coalesce(read_at,${engine.clock()}) where id=${id} and sent_at is not null and hidden_at is null`
+        sql`update greetings set read_at=coalesce(read_at,${engine.clock()}) where id=${id} and user_id=${a.user_id} and sent_at is not null and hidden_at is null`
       )
     );
     if (!result.rowCount) throw new Denied(404);
@@ -237,7 +253,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
         await tx.execute(sql`update accounts set ${sql.raw(feature)}=${body[feature]} where user_id=${a.user_id}`);
         if (!body[feature])
           await tx.execute(
-            sql`update memory_candidates set state='blocked',proposal=null where kind=${kind} and state='proposed'`
+            sql`update memory_candidates set state='blocked',proposal=null where user_id=${a.user_id} and kind=${kind} and state='proposed'`
           );
       }
       const [after] = (
@@ -247,7 +263,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
       ).rows;
       if (!after!.reflection && !after!.events)
         await tx.execute(
-          sql`update outbox set state='cancelled',lease_until=null where operation='reflect' and state in ('queued','processing','failed')`
+          sql`update outbox set state='cancelled',lease_until=null where user_id=${a.user_id} and operation='reflect' and state in ('queued','processing','failed')`
         );
     });
     return c.body(null, 204);
@@ -389,16 +405,22 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
       .max(2147483647)
       .parse(c.req.query('after') ?? 0);
     return c.json(
-      await authorized(db, c.get('session'), async (tx, a) => ({
-        ...(await read(tx, id, after)),
-        dataVersion: a.data_version
-      }))
+      await authorized(
+        db,
+        c.get('session'),
+        async (tx, a) => ({
+          ...(await read(tx, id, after)),
+          dataVersion: a.data_version
+        }),
+        'share'
+      )
     );
   });
   app.get('/conversations/:id/events', async c => {
     const s = c.get('session');
     const id = uuid.parse(c.req.param('id'));
-    const status = () => authorized(db, s, tx => conversation(tx, id));
+    // Read-only and repeated every 400 ms: a shared lock keeps it from queueing behind the account's other work.
+    const status = () => authorized(db, s, tx => conversation(tx, id), 'share');
     await status();
     const response = streamSSE(c, async stream => {
       let revision = -1;
@@ -427,13 +449,13 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     await authorized(db, s, async (tx, a) => {
       await conversation(tx, id);
       const changed = await tx.execute(sql`update turns t set state='queued' where t.conversation_id=${id}
-        and t.client_message_id=${client} and t.state='paused' and t.kind='normal' and t.removed_at is null
+        and t.user_id=${a.user_id} and t.client_message_id=${client} and t.state='paused' and t.kind='normal' and t.removed_at is null
         and t.data_version=${a.data_version} and t.memory_version=${a.memory_version}
         and exists(select 1 from call_attempts x where x.operation=t.id::text||'/generation' and x.outcome='unknown')
         and not exists(select 1 from call_attempts x where x.operation=t.id::text||'/generation' and x.outcome in ('started','unknown')
           and (x.receipt is null or x.amount is distinct from 0))`);
       if (!changed.rowCount) throw new Denied(409);
-      await tx.execute(sql`update conversations set revision=revision+1 where id=${id}`);
+      await tx.execute(sql`update conversations set revision=revision+1 where id=${id} and user_id=${a.user_id}`);
     });
     wake(s.user);
     return c.body(null, 204);
@@ -442,36 +464,39 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     const s = c.get('session');
     const id = uuid.parse(c.req.param('id'));
     const client = uuid.parse(c.req.param('client'));
-    await authorized(db, s, async tx => {
+    await authorized(db, s, async (tx, a) => {
       await conversation(tx, id);
       const changed = await tx.execute(
-        sql`update turns set state='cancelled',lease_until=null where conversation_id=${id} and client_message_id=${client} and state in ('queued','processing','paused')`
+        sql`update turns set state='cancelled',lease_until=null where user_id=${a.user_id} and conversation_id=${id} and client_message_id=${client} and state in ('queued','processing','paused')`
       );
       if (!changed.rowCount) throw new Denied(409);
-      await tx.execute(sql`update conversations set revision=revision+1 where id=${id}`);
+      await tx.execute(sql`update conversations set revision=revision+1 where id=${id} and user_id=${a.user_id}`);
     });
     wake(s.user);
     return c.body(null, 204);
   });
   app.delete('/conversations/:id', async c => {
     const id = uuid.parse(c.req.param('id'));
-    await authorized(db, c.get('session'), async tx => {
+    await authorized(db, c.get('session'), async (tx, a) => {
+      const user = a.user_id;
       await conversation(tx, id);
       await tx.execute(
-        sql`delete from facts where turn_id in(select id from turns where conversation_id=${id}) or corrected_by in(select id from turns where conversation_id=${id})`
+        sql`delete from facts where user_id=${user} and (turn_id in(select id from turns where user_id=${user} and conversation_id=${id}) or corrected_by in(select id from turns where user_id=${user} and conversation_id=${id}))`
       );
       await tx.execute(
-        sql`delete from memory_candidates where turn_id in(select id from turns where conversation_id=${id})`
+        sql`delete from memory_candidates where user_id=${user} and turn_id in(select id from turns where user_id=${user} and conversation_id=${id})`
       );
       await tx.execute(
-        sql`update outbox set state='cancelled',lease_until=null where operation in ('memory','reflect') and reference in(select id from turns where conversation_id=${id}) and state<>'done'`
+        sql`update outbox set state='cancelled',lease_until=null where user_id=${user} and operation in ('memory','reflect') and reference in(select id from turns where user_id=${user} and conversation_id=${id}) and state<>'done'`
       );
-      await tx.execute(sql`update exports set revoked_at=clock_timestamp(),body=null`);
-      await tx.execute(sql`update conversations set revoked_at=clock_timestamp() where id=${id}`);
+      await tx.execute(sql`update exports set revoked_at=clock_timestamp(),body=null where user_id=${user}`);
+      await tx.execute(sql`update conversations set revoked_at=clock_timestamp() where id=${id} and user_id=${user}`);
       // A removed conversation may have passed through the replica. Purge it and rebuild on next use.
-      await tx.execute(sql`update companion_agents set revoked_at=clock_timestamp() where revoked_at is null`);
       await tx.execute(
-        sql`update turns set state='removed',input=null,reply=null,removed_at=clock_timestamp(),lease_until=null where conversation_id=${id}`
+        sql`update companion_agents set revoked_at=clock_timestamp() where user_id=${user} and revoked_at is null`
+      );
+      await tx.execute(
+        sql`update turns set state='removed',input=null,reply=null,removed_at=clock_timestamp(),lease_until=null where user_id=${user} and conversation_id=${id}`
       );
     });
     return c.body(null, 204);

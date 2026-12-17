@@ -10,3 +10,4 @@ requirements/capability-matrix.md
 packages/database/drizzle/meta/
 
 .review-kits/
+.agents/

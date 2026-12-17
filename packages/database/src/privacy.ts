@@ -106,26 +106,28 @@ export async function erase(tx: Transaction, a: Account, key: Scope, revision: s
   );
   await tx.execute(sql`update accounts set data_version=data_version+1 where user_id=${a.user_id}`);
   await tx.execute(
-    sql`delete from facts where source_no<=${a.source_no} and (${full} or fact_key=${key} or source_no=any(${numbers(plan.extras)}))`
+    sql`delete from facts where user_id=${a.user_id} and source_no<=${a.source_no} and (${full} or fact_key=${key} or source_no=any(${numbers(plan.extras)}))`
   );
   // A correction is derived from its message. Removing the message removes the corrected fact.
   await tx.execute(
-    sql`delete from facts where corrected_by in (select id from turns where source_no=any(${numbers(plan.turns)}))`
+    sql`delete from facts where user_id=${a.user_id} and corrected_by in (select id from turns where user_id=${a.user_id} and source_no=any(${numbers(plan.turns)}))`
   );
   // Proposals and confirmed events or habits derived from a removed source go with it.
   await tx.execute(
-    sql`delete from memory_candidates where source_no<=${a.source_no} and (${full} or source_no=any(${numbers(plan.turns)}))`
+    sql`delete from memory_candidates where user_id=${a.user_id} and source_no<=${a.source_no} and (${full} or source_no=any(${numbers(plan.turns)}))`
   );
   // Preserve an independently authorized clause with its precise source, never the mixed original.
-  await tx.execute(sql`update facts set retained_by=${id} where source_no=any(${numbers(plan.turns)})`);
   await tx.execute(
-    sql`update turns set input=null,reply=null,state='removed',lease_until=null,removed_at=clock_timestamp(),used_keys='{}',context_sources='{}' where source_no=any(${numbers(plan.turns)})`
+    sql`update facts set retained_by=${id} where user_id=${a.user_id} and source_no=any(${numbers(plan.turns)})`
   );
   await tx.execute(
-    sql`update audio_requests set revoked_at=clock_timestamp() where revoked_at is null and turn_id in (select id from turns where state='removed')`
+    sql`update turns set input=null,reply=null,state='removed',lease_until=null,removed_at=clock_timestamp(),used_keys='{}',context_sources='{}' where user_id=${a.user_id} and source_no=any(${numbers(plan.turns)})`
   );
   await tx.execute(
-    sql`update greetings set body=null,hidden_at=clock_timestamp() where hidden_at is null and (${full} or sent_at is null)`
+    sql`update audio_requests set revoked_at=clock_timestamp() where user_id=${a.user_id} and revoked_at is null and turn_id in (select id from turns where user_id=${a.user_id} and state='removed')`
+  );
+  await tx.execute(
+    sql`update greetings set body=null,hidden_at=clock_timestamp() where user_id=${a.user_id} and hidden_at is null and (${full} or sent_at is null)`
   );
   await tx.execute(
     sql`update conversations set revision=revision+1,revoked_at=case when ${full} then clock_timestamp() else revoked_at end where user_id=${a.user_id}`
