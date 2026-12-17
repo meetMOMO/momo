@@ -8,7 +8,6 @@ import {
   jsonb,
   pgPolicy,
   pgTable,
-  primaryKey,
   real,
   text,
   timestamp,
@@ -222,24 +221,6 @@ export const escalationAttempts = pgTable(
       sql`${t.outcome} in ('started','accepted','refused','timeout','error','deferred','no_plan')`
     )
   ]
-).enableRLS();
-
-// One external companion identity per account and role (for example a Letta agent). The replica only holds
-// the authorized projection of the recorded data and consent versions. Any change of either is rebuilt.
-export const companionAgents = pgTable(
-  'companion_agents',
-  {
-    userId: owned(),
-    role: text().notNull().default('momo'),
-    backend: text().notNull(),
-    agentId: text('agent_id').notNull(),
-    projection: text(),
-    data: integer('data_version'),
-    consent: integer('consent_version'),
-    createdAt: instant('created_at').notNull().defaultNow(),
-    revokedAt: instant('revoked_at')
-  },
-  t => [isolation(), primaryKey({ columns: [t.userId, t.role] })]
 ).enableRLS();
 
 // Aggregates have no input, response, conversation identifiers or raw account identifiers.

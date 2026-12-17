@@ -56,8 +56,6 @@ import { replyLanguage, questionText } from './language.js';
 import { assignment } from '@meetmomo/momo-admission';
 import type { Oncall } from './escalation.js';
 import { defaultAgent, localPersona, type AgentRow } from './agent.js';
-import { conversation, prepareDraft } from './companion.js';
-import type { Replica } from './replica.js';
 import { recognizeIntent, type IntentClassifier } from './intent.js';
 import { watchClaim } from './watchdog.js';
 
@@ -73,8 +71,6 @@ export interface Engine {
   standby?: URL;
   // Named receivers from the safety lead's plan. Without it, the provider's receiver is used.
   oncall?: Oncall;
-  // Optional external companion identity (MOMO_COMPANION=letta). Any failure falls back to the provider.
-  replica?: Replica;
   clock: () => Date;
   budget: Budget;
   leaseMs: number;
@@ -358,8 +354,7 @@ async function prepare(engine: Engine, t: Turn): Promise<Candidate> {
     language: selectedLanguage,
     region,
     habit,
-    reflect,
-    projection
+    reflect
   } = await checked(engine, t, async tx => {
     const [row] = (
       await tx.execute<Relation & AgentRow>(
@@ -411,9 +406,7 @@ async function prepare(engine: Engine, t: Turn): Promise<Candidate> {
       language,
       region: settings?.region ?? 'unknown',
       habit: await confirmedHabit(tx, { memory: memoryOn }),
-      reflect: memoryOn && (!!settings?.reflection || !!settings?.events),
-      // The replica receives only this authorized projection, computed under the same lock as the context.
-      projection: engine.replica && personal && settings ? await engine.replica.projection(tx, settings, at) : undefined
+      reflect: memoryOn && (!!settings?.reflection || !!settings?.events)
     };
   });
   const { vad, tone } = emotion(t.input, relation.vad, at.getTime() - new Date(relation.updated_at).getTime());
@@ -465,20 +458,9 @@ async function prepare(engine: Engine, t: Turn): Promise<Candidate> {
       : {})
   };
   try {
-    const draft = await routed(engine, t, 'generation', async (provider, id, signal) => {
-      // The replica gets the same rules and committed history; its draft is shaped and reviewed like any other.
-      if (engine.replica && projection)
-        try {
-          return prepareDraft(
-            prompt,
-            await engine.replica.generate(t.user_id, projection, conversation(prompt), signal)
-          );
-        } catch {
-          signal.throwIfAborted();
-          console.warn('companion replica unavailable, using the local path');
-        }
-      return provider.generate(prompt, id, signal);
-    });
+    const draft = await routed(engine, t, 'generation', (provider, id, signal) =>
+      provider.generate(prompt, id, signal)
+    );
     if (draft.trim() && draft.length <= 4000) {
       const verdict = reviewVerdict(
         await routed(engine, t, 'review', (provider, id, signal) => provider.review(draft, id, signal))

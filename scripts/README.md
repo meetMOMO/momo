@@ -70,7 +70,7 @@ pnpm eval:letta
 
 [双语报告](../requirements/plans/2026-12-17-multilingual.md#当前候选方案)分别核对身份、更正后的事实、兴趣用词与整句语言、分类、问句及无关兴趣引用。反思标签 `raw` 经校验后决定是否提出候选 `propose`，仅在通过分类检查后模拟确认。`evaluation.ok=false` 表示未全部通过，退出码非零；`failedStage` 表示流程未完成。问号、文字和关键词检测不能替代自然度盲评。
 
-产品路径的 Letta 副本默认关闭。设置 `MOMO_COMPANION=letta`，并为 API 提供 Letta SDK、`LETTA_LOCAL_BACKEND_DIR` 与 `OPENAI_MODEL` 后，`/local` 的回复由绑定的 Letta 身份生成，仍经 Momo 审核和提交；副本不可用时当轮改走本机模型。启用前须完成下方对照和 [108](../requirements/stories/memory/MOMO-US-108-projection.md) 的副本核对。
+Letta 只在评估应用中运行，API 不再加载 Letta 副本，也不保存 `companion_agents`。若对照证明值得接入，按 [D-09](../requirements/decisions.md#d-09-letta-只留在评估应用) 作为独立服务和独立存储重新评审，副本仍只接收 [108](../requirements/stories/memory/MOMO-US-108-projection.md) 的授权投影。
 
 三组对照（[208](../requirements/stories/release/MOMO-US-208-letta-evaluation.md) AC2–3）另用：
 

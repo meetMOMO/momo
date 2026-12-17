@@ -33,3 +33,7 @@ API 和 Worker 统一使用 Drizzle ORM 与 `pg` 访问 PostgreSQL。两者共�
 ## D-08 理解层模型准确率优先
 
 2026-12-17 确定：意图识别和人物、画像抽取按准确率选模型，不为开发机上的延迟牺牲准确率，因为正式部署的机器性能会高很多。[评估门槛](plans/2026-12-17-understanding.md#评估与门槛)中的准确率项不变；延迟项只在目标部署硬件上判定，开发机测得的延迟只作参考。[种子集评估](plans/2026-12-17-understanding-run.md)中，意图准确率最高的是 `qwen3:14b`，抽取最好的是 `qwen3:8b`，分别作为当前首选；差距只有几条样本，需在扩充后的评估集上确认。意图模型仍需先通过准确率门槛和[评估故事 209](stories/release/MOMO-US-209-understanding-eval.md) 的数据量要求，才能在聊天中默认开启。
+
+## D-09 Letta 只留在评估应用
+
+2026-12-17 确定：API 不再加载 Letta 副本，删除 `companion_agents`。副本在 API 主机磁盘上保存 MemFS 仓库并按进程串行写入，与无状态、可水平扩展的 API 冲突，也扩大了删除范围。[评估应用](../apps/eval)保留 Letta 试验和[同题对照](stories/release/MOMO-US-208-letta-evaluation.md)。对照通过后如需接入，作为独立服务、独立存储重新评审，副本仍只接收 [108](stories/memory/MOMO-US-108-projection.md) 的授权投影。D-07 中"分别接入聊天"的选项以此为准。

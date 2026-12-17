@@ -2,7 +2,6 @@ import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { loadPlan, signedRehearsal, syntheticRegions } from '@meetmomo/momo-admission';
 import { webhook } from './chat/escalation.js';
-import { lettaLocalBackend, replica } from './chat/replica.js';
 import { greet } from './chat/greetings.js';
 import { ollamaProvider, origin as ollamaOrigin } from './chat/ollama.js';
 import { ollamaIntent } from './chat/intent.js';
@@ -96,8 +95,6 @@ if (import.meta.main) {
         const timeout = Number(process.env.MOMO_INTENT_TIMEOUT_MS);
         if (Number.isSafeInteger(timeout) && timeout > 0) local.intentTimeoutMs = timeout;
       }
-      // Off by default. Requires the Letta SDK and its local store; failures fall back to the local path.
-      if (process.env.MOMO_COMPANION === 'letta') local.replica = replica(db, lettaLocalBackend(process.env));
       if (local.preferOpenai || (process.env.OPENAI_API_KEY && process.env.OPENAI_MODEL)) {
         try {
           local.openai = openaiProvider(process.env);

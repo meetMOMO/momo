@@ -13,7 +13,7 @@ import {
 import { defaultAgent, defaultVoice } from './agent.js';
 
 export type Message = { role: 'system' | 'user' | 'assistant'; content: string };
-// Shared with the optional Letta replica, so both paths send the same rules and shape drafts the same way.
+// Every provider sends the same rules and shapes drafts the same way.
 export function conversation(prompt: Prompt): Message[] {
   const agent = prompt.agent ?? defaultAgent;
   const tone =

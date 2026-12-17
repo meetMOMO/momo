@@ -139,11 +139,6 @@ export async function erase(tx: Transaction, a: Account, key: Scope, revision: s
   for (const op of ['online', 'external', 'backup'])
     await tx.execute(sql`insert into outbox(user_id,operation,reference,data_version,consent_version)
     values(${a.user_id},${op},${id},${a.data_version + 1},${a.memory_version})`);
-  // Every companion replica is rebuilt after a deletion. A full deletion revokes it for purging.
-  if (full)
-    await tx.execute(
-      sql`update companion_agents set revoked_at=clock_timestamp() where user_id=${a.user_id} and revoked_at is null`
-    );
   if (full) {
     await tx.execute(sql`delete from login_sessions where user_id=${a.user_id}`);
     await tx.execute(sql`delete from local_credentials where user_id=${a.user_id}`);

@@ -289,8 +289,6 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   app.put('/memory', async c => {
     const { enabled } = z.strictObject({ enabled: z.boolean() }).parse(await c.req.json());
     await authorized(db, c.get('session'), (tx, a) => consent(tx, a, enabled));
-    // A consent change makes every replica stale. Remove it now instead of at the next reply.
-    void engine.replica?.sweep(c.get('session').user).catch(() => console.warn('companion replica purge pending'));
     return c.body(null, 204);
   });
   app.post('/deletions/preview', async c => {
@@ -316,8 +314,6 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     );
     if (result === null) return c.json({ error: 'deletion_rolled_back' }, 503);
     if (!result) throw new Denied(409);
-    // Purge stale replicas now rather than at the next reply. The online check waits for it.
-    void engine.replica?.sweep(c.get('session').user).catch(() => console.warn('companion replica purge pending'));
     if (key === 'all') deleteCookie(c, cookie, { path });
     return c.json(result, 201);
   });
@@ -491,10 +487,6 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
       );
       await tx.execute(sql`update exports set revoked_at=clock_timestamp(),body=null where user_id=${user}`);
       await tx.execute(sql`update conversations set revoked_at=clock_timestamp() where id=${id} and user_id=${user}`);
-      // A removed conversation may have passed through the replica. Purge it and rebuild on next use.
-      await tx.execute(
-        sql`update companion_agents set revoked_at=clock_timestamp() where user_id=${user} and revoked_at is null`
-      );
       await tx.execute(
         sql`update turns set state='removed',input=null,reply=null,removed_at=clock_timestamp(),lease_until=null where user_id=${user} and conversation_id=${id}`
       );

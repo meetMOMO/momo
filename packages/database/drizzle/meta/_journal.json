@@ -155,6 +155,13 @@
       "when": 1797516158215,
       "tag": "0021_intent",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797526082917,
+      "tag": "0022_drop_companion_agents",
+      "breakpoints": true
     }
   ]
 }

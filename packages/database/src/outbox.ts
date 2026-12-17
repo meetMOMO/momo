@@ -132,7 +132,6 @@ export async function verifyCleanup(tx: Transaction, job: Job) {
     exists(select 1 from facts f where f.source_no<=d.cutoff and (d.fact_key='all' or f.fact_key=d.fact_key)) or
     exists(select 1 from turns t where t.source_no<=d.cutoff and (d.fact_key='all' or t.source_no=any(d.sources) or d.fact_key=any(t.used_keys)) and (t.input is not null or t.reply is not null)) or
     exists(select 1 from memory_candidates m where m.source_no<=d.cutoff and (d.fact_key='all' or m.source_no=any(d.sources))) or
-    exists(select 1 from companion_agents c where c.revoked_at is not null or (c.projection is not null and c.data_version<d.version)) or
     exists(select 1 from exports e where e.data_version<d.version and e.body is not null))`);
   if (remains.rowCount) throw new Error('cleanup_incomplete');
 }
