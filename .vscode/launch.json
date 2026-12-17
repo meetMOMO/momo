@@ -26,7 +26,7 @@
       "webRoot": "${workspaceFolder}/apps/web"
     },
     {
-      "name": "Ember · 调试本机模型（环境已启动）",
+      "name": "Ember · 调试聊天模型（环境已启动）",
       "type": "chrome",
       "request": "launch",
       "url": "http://127.0.0.1:5173/local",

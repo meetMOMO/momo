@@ -41,7 +41,7 @@ Web、会话 API、后台任务和评估程序统一用 TypeScript。下表记�
 
 ## 本机聊天与记忆
 
-`/local` 在本机调用 `qwen3:8b` 生成和审核，`/chat` 连接模拟服务。账号档案、关系状态与授权事实由 PostgreSQL 管理。[会话方案](2026-12-17-companion.md)对照 Letta Code 的人格预设、记忆分层与轮后整理，先复用 TypeScript 会话服务和后台任务。[本地 Letta SDK](2026-12-17-letta-continuity.md)先在评估应用内验证，不接收已有账号资料。Zep 仍按时间题结果决定是否对照。只有候选路由已核验后，才能接收对应授权范围的数据。
+`/local` 用[选中的模型](../stories/conversation/EMBER-US-008-model-switch.md)生成并审核，可选本机 `qwen3:8b` 或配置的 OpenAI 兼容模型，`/chat` 连接模拟服务。账号档案、关系状态与授权事实由 PostgreSQL 管理。[会话方案](2026-12-17-companion.md)对照 Letta Code 的人格预设、记忆分层与轮后整理，先复用 TypeScript 会话服务和后台任务。[本地 Letta SDK](2026-12-17-letta-continuity.md)先在评估应用内验证，不接收已有账号资料。Zep 仍按时间题结果决定是否对照。只有候选路由已核验后，才能接收对应授权范围的数据。
 
 ## 需要单独验证的接入项
 

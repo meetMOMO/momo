@@ -2,7 +2,7 @@
 
 > 由 `pnpm audit:requirements:update` 生成。请修改故事或史诗源文件。
 
-共 26 条故事 · Backlog 2 · In Progress 12 · In Review 8 · Blocked 0 · Done 4
+共 27 条故事 · Backlog 2 · In Progress 12 · In Review 8 · Blocked 0 · Done 5
 
 ## EMBER-EPIC-001
 
@@ -17,6 +17,7 @@
 | [EMBER-US-005 跟上情绪转折，尊重倾听和建议的选择](stories/conversation/EMBER-US-005-attunement.md) | Critical | In Progress | 2/7 | EMBER-US-003 | 2026-12-17 |
 | [EMBER-US-006 换会话仍认得彼此，临时要求留在原话题](stories/conversation/EMBER-US-006-continuity.md) | High | In Progress | 1/4 | EMBER-US-002、EMBER-US-004、EMBER-US-108 | 2026-12-17 |
 | [EMBER-US-007 换语言仍能接着聊，同一个伙伴继续听](stories/conversation/EMBER-US-007-language.md) | High | In Progress | 3/5 | EMBER-US-002、EMBER-US-005 | 2026-12-17 |
+| [EMBER-US-008 在聊天中切换本机与 OpenAI 模型](stories/conversation/EMBER-US-008-model-switch.md) | High | Done | 5/5 | EMBER-US-001 | 2026-12-17 |
 
 ## EMBER-EPIC-002
 
@@ -47,7 +48,7 @@
 | [EMBER-US-205 外部服务的数据流与隐私验证](stories/release/EMBER-US-205-data-routing.md) | Critical | Done | 5/5 | — | 2026-12-17 |
 | [EMBER-US-206 文本版真实用户准入与紧急停用](stories/release/EMBER-US-206-trial-admission.md) | Critical | In Review | 3/4 | EMBER-US-003、EMBER-US-103、EMBER-US-202、EMBER-US-203、EMBER-US-204、EMBER-US-205、EMBER-US-207 | 2026-12-17 |
 | [EMBER-US-207 真实模型试聊与独立双人盲评](stories/release/EMBER-US-207-chat-review.md) | Critical | In Progress | 1/4 | EMBER-US-004、EMBER-US-005、EMBER-US-104、EMBER-US-105 | 2026-12-17 |
-| [EMBER-US-208 对照验证 Letta 能否减少重复犯错](stories/release/EMBER-US-208-letta-evaluation.md) | High | In Progress | 1/5 | — | 2026-12-17 |
+| [EMBER-US-208 对照验证 Letta 能否减少重复犯错](stories/release/EMBER-US-208-letta-evaluation.md) | High | In Progress | 2/5 | — | 2026-12-17 |
 
 ## EMBER-EPIC-004
 

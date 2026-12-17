@@ -81,6 +81,15 @@ test('模型状态只转发服务商、模型和状态，旧接口默认 Ollama'
   );
   const inspect = () => checkModel({ port });
   assert.deepEqual(await inspect(), { provider: 'openai', model: 'gpt-test', state: 'ready' });
+  const unconfigured = { provider: 'openai', model: null, state: 'unconfigured' };
+  payload = { ...unconfigured, options: [] };
+  assert.deepEqual(await inspect(), unconfigured);
+  payload = { ...unconfigured, model: 'rejected-model', options: ['private-option'], debug: 'private-detail' };
+  assert.deepEqual(await inspect(), unconfigured);
+  payload = { ...unconfigured, provider: 'ollama' };
+  assert.deepEqual(await inspect(), { state: 'unavailable' });
+  payload = { ...unconfigured, state: 'ready' };
+  assert.deepEqual(await inspect(), { state: 'unavailable' });
   payload = { model: 'qwen3:8b', state: 'offline' };
   assert.deepEqual(await inspect(), { provider: 'ollama', ...payload });
   payload = { provider: 'ollama', model: 'qwen3:8b', state: 'missing' };
