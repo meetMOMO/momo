@@ -1,13 +1,14 @@
 // Only mounted inside the disposable synthetic lab. No conversations or user IDs leave the lab.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { fixture } from '../../apps/api/tests/fixture.mjs';
-import { syntheticProvider, version } from '../../apps/api/dist/chat/policy.js';
+import { fixture } from '../../apps/api/tests/fixture.ts';
+import { version } from '../../packages/core/dist/index.js';
+import { syntheticProvider } from '../../packages/llm/dist/index.js';
 import { connect, sql, processJob, takeJob } from '../../packages/database/dist/index.js';
 import { cases } from './memory-cases.mjs';
 
-assert.equal(process.env.EMBER_SYNTHETIC, 'true');
-assert.equal(process.env.EMBER_EVALUATION, 'isolated');
+assert.equal(process.env.MOMO_SYNTHETIC, 'true');
+assert.equal(process.env.MOMO_EVALUATION, 'isolated');
 assert.equal(new URL(process.env.TEST_WORKER_URL).hostname, 'postgres');
 assert.equal(new URL(process.env.DATABASE_URL).hostname, 'postgres');
 const worker = connect(process.env.TEST_WORKER_URL);

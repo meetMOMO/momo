@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { laboratory } from '../lab.mjs';
 import { safetyPack } from './safety.mjs';
-import { corpus } from '../../apps/api/tests/safety-corpus.mjs';
+import { corpus } from '../../apps/api/tests/safety-corpus.ts';
 
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 // Verify independent DB reads against the submitted turns. Only return explicitly allowed fields.
@@ -77,9 +77,9 @@ if (import.meta.main) {
         instance,
         '-T',
         '-e',
-        'EMBER_SAFETY_DRILL=isolated',
+        'MOMO_SAFETY_DRILL=isolated',
         '-v',
-        `${join(import.meta.dirname, 'safety-replay.mjs')}:/ember/scripts/review/safety-replay.mjs:ro`,
+        `${join(import.meta.dirname, 'safety-replay.mjs')}:/momo/scripts/review/safety-replay.mjs:ro`,
         'api',
         'node',
         'scripts/review/safety-replay.mjs'
@@ -94,9 +94,9 @@ if (import.meta.main) {
         'psql',
         '-XAt',
         '-U',
-        'ember_migrate',
+        'momo_migrate',
         '-d',
-        'ember',
+        'momo',
         '-v',
         'ON_ERROR_STOP=1',
         '-c',

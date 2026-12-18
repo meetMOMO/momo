@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 async function diagnosticLinks(api, docker, remoteSamples) {
   const client = remoteSamples ?? (await clientProbe(api));
   const receivers = JSON.parse(
-    docker(['exec', '-i', '-w', '/ember/apps/api', api.id, 'node', '--input-type=module'], {
+    docker(['exec', '-i', '-w', '/momo/apps/api', api.id, 'node', '--input-type=module'], {
       input: readFileSync(new URL('./receiver-latency.mjs', import.meta.url)),
       stdio: ['pipe', 'pipe', 'inherit']
     })
@@ -37,11 +37,11 @@ async function diagnosticLinks(api, docker, remoteSamples) {
 const mode = process.argv[2] ?? 'text';
 assert.ok(['speech', 'text', 'memory', 'handoff'].includes(mode));
 const speech = mode === 'speech';
-const expectedBuild = candidateBuild(process.env.EMBER_LAB_BUILD);
-const split = process.env.EMBER_LAB_PORT === undefined ? undefined : splitConfig(process.env);
+const expectedBuild = candidateBuild(process.env.MOMO_LAB_BUILD);
+const split = process.env.MOMO_LAB_PORT === undefined ? undefined : splitConfig(process.env);
 if (split) {
   assert.equal(mode, 'handoff');
-  delete process.env.EMBER_LAB_KEY;
+  delete process.env.MOMO_LAB_KEY;
 }
 const quota = mode === 'handoff' ? cpuQuota(process.env) : undefined;
 const workerCount = mode === 'memory' ? Number(process.argv[3]) : mode === 'handoff' ? 1 : 0;
@@ -52,7 +52,7 @@ async function verifyJobs(psql, observations, handoffStats) {
   const query = `select json_build_object('events',count(*), 'once',count(*) filter(where o.state='done' and o.claim_no=1),
     'confirmed',count(*) filter(where f.state='confirmed'), 'replies',count(distinct t.reply_id))
     from outbox o join turns t on t.id=o.reference and t.user_id=o.user_id
-    join facts f on f.turn_id=t.id and f.user_id=t.user_id where o.operation='memory'`;
+    join memory_items f on f.kind='fact' and f.turn_id=t.id and f.user_id=t.user_id where o.operation='memory'`;
   let counts;
   do {
     counts = JSON.parse(psql(query));
@@ -74,11 +74,11 @@ await laboratory(
   async ({ start, psql, docker, compose }) => {
     const options = [
       '-e',
-      'EMBER_EVALUATION=isolated',
+      'MOMO_EVALUATION=isolated',
       '-e',
-      'EMBER_GREETING=off',
+      'MOMO_GREETING=off',
       '-e',
-      `EMBER_SPEECH=${speech ? 'synthetic' : 'off'}`
+      `MOMO_SPEECH=${speech ? 'synthetic' : 'off'}`
     ];
     const api = await start('api', options);
     const build = docker(['inspect', '--format', '{{.Image}}', api.id]);
@@ -114,7 +114,7 @@ await laboratory(
         ]);
         const { connections, queue } = JSON.parse(
           psql(
-            "select json_build_object('connections',count(*),'queue',queue_health()) from pg_stat_activity where datname='ember' and backend_type='client backend' and pid<>pg_backend_pid()"
+            "select json_build_object('connections',count(*),'queue',queue_health()) from pg_stat_activity where datname='momo' and backend_type='client backend' and pid<>pg_backend_pid()"
           )
         );
         observations.push({ connections, queue, containers: resourceSample(stdout, names) });

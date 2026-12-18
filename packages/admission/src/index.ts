@@ -3,7 +3,9 @@ import { join } from 'node:path';
 import { authorizedScope, type Dossier, type Scope } from './core.js';
 import { registry } from './registry.js';
 import { version } from './version.js';
+import { loadPlan } from './oncall.js';
 export * from './core.js';
+export * from './oncall.js';
 export { registry, version };
 
 // These are the only two server-provisioned identities available to the local signed rehearsal.
@@ -31,10 +33,10 @@ export type Admission = () => string[];
 // mounts public keys and account profiles separately from the signed decision. Never cache a grant.
 export function signedRehearsal(env: NodeJS.ProcessEnv): Admission | undefined {
   const {
-    EMBER_ADMISSION_DIR: directory,
-    EMBER_ADMISSION_TRUST: trust,
-    EMBER_ADMISSION_BUILD: build,
-    EMBER_ADMISSION_REGION: region
+    MOMO_ADMISSION_DIR: directory,
+    MOMO_ADMISSION_TRUST: trust,
+    MOMO_ADMISSION_BUILD: build,
+    MOMO_ADMISSION_REGION: region
   } = env;
   if ([directory, trust, build, region].every(value => value === undefined)) return undefined;
   if (
@@ -44,15 +46,17 @@ export function signedRehearsal(env: NodeJS.ProcessEnv): Admission | undefined {
     !build ||
     !/^[a-f0-9]{64}$/.test(build) ||
     !region?.trim() ||
-    (env.EMBER_GREETING ?? 'off') !== 'off' ||
-    (env.EMBER_SPEECH ?? 'off') !== 'off' ||
+    (env.MOMO_GREETING ?? 'off') !== 'off' ||
+    (env.MOMO_SPEECH ?? 'off') !== 'off' ||
     env.MOCK_ORIGIN !== 'http://mock:3000' ||
-    env.EMBER_SYNTHETIC !== 'true'
+    env.MOMO_SYNTHETIC !== 'true'
   )
     return () => [];
   const current = rehearsalScope(build, region);
   return () => {
     try {
+      // Without named on-call receivers and an off-hours rule, the entry stays closed.
+      if (!loadPlan(join(trust, 'oncall.json'))) return [];
       const profiles = JSON.parse(readFileSync(join(trust, 'profiles.json'), 'utf8'));
       const keys = registry(trust);
       const d: Dossier = JSON.parse(readFileSync(join(directory, 'dossier.json'), 'utf8'));

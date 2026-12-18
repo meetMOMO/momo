@@ -9,6 +9,6 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     proxy: { '/api': 'http://127.0.0.1:4870' },
-    headers: { 'X-Ember-Preview': 'static', 'X-Content-Type-Options': 'nosniff' }
+    headers: { 'X-Momo-Preview': 'static', 'X-Content-Type-Options': 'nosniff' }
   }
 });

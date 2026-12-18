@@ -35,7 +35,7 @@ function Header() {
     <header>
       <div className="shell flex items-center justify-between">
         <a className="brand flex items-center" href="/">
-          <img src="/ember.svg" alt="" width="30" height="34" />
+          <img src="/momo.svg" alt="" width="30" height="34" />
           Momo
         </a>
         <span className="environment">{uiText(language, 'development')}</span>

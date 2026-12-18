@@ -1,0 +1,255 @@
+import { z } from 'zod';
+
+// The HTTP contract of the chat API (/api/chat and /api/local), shared by the API and the web client.
+// Request bodies are zod schemas the API parses. Responses are the JSON shapes the API sends; route handlers
+// check their values against them with `satisfies`. The web client imports types only, so a field renamed on
+// either side fails the build instead of the page. Timestamps are ISO strings, as JSON carries them.
+
+// ── Vocabulary ────────────────────────────────────────────────────────────────────────────────────────────
+export const factKeys = ['city', 'housing', 'name', 'preference', 'color', 'job'] as const;
+export type FactKey = (typeof factKeys)[number];
+// People and traits (MOMO-EPIC-005) are forgotten as a whole kind, or one item at a time.
+export const memoryScopes = ['people', 'traits'] as const;
+export type MemoryScope = (typeof memoryScopes)[number];
+export type DeletionKey = FactKey | MemoryScope | 'all';
+export type Kind = 'normal' | 'safe' | 'crisis' | 'other' | 'fault';
+export type ProposalKind = 'event' | 'habit' | 'person' | 'trait';
+export type EventProposal = { title: string; date: string; replaces?: string };
+export type HabitProposal = { category: 'fewer_questions'; scope: 'everyday_sharing' };
+// Relations to the user only, never between other people. A pet is listed apart and is not a person.
+export const relationTypes = [
+  'father',
+  'mother',
+  'partner',
+  'child',
+  'sibling',
+  'grandparent',
+  'relative',
+  'friend',
+  'ex',
+  'colleague',
+  'manager',
+  'report',
+  'classmate',
+  'teacher',
+  'roommate',
+  'neighbor',
+  'pet'
+] as const;
+export type RelationType = (typeof relationTypes)[number];
+export const traitCategories = ['routine', 'living', 'diet', 'work_style'] as const;
+export type TraitCategory = (typeof traitCategories)[number];
+// A confirmed person. `aliasSources` names the message each learned alias came from, so deleting that message
+// drops the alias. The name, the relation and the first alias come from the person's own source.
+export type PersonRecord = {
+  name: string | null;
+  relation: RelationType;
+  aliases: string[];
+  aliasSources?: Record<string, number>;
+};
+// A proposed change to a confirmed person: another way the user refers to them, or the end of the relation.
+export type PersonChange =
+  | { action: 'alias'; alias: string; name: string | null; relation: RelationType }
+  | { action: 'end'; name: string | null; relation: RelationType };
+export type TraitRecord = { category: TraitCategory; value: string; stability: 'recurring' | 'stated_stable' };
+
+// ── Requests ──────────────────────────────────────────────────────────────────────────────────────────────
+export const uuid = z.uuid();
+export const loginRequest = z.strictObject({ user: z.string().min(1).max(64), password: z.string().min(1).max(128) });
+export const messageRequest = z.strictObject({
+  client_message_id: uuid,
+  externalModel: z.string().min(1).max(128).optional(),
+  input: z
+    .string()
+    .min(1)
+    .max(2000)
+    .refine(text => !!text.trim())
+});
+export const deletionScope = z.strictObject({
+  key: z.enum([...factKeys, ...memoryScopes, 'all']),
+  extras: z.array(z.number().int().positive()).max(1000).default([]),
+  // One person or one trait. Only with the matching key.
+  item: uuid.optional()
+});
+export const deletionRequest = deletionScope.extend({ revision: z.string().length(64) });
+const text = (limit: number) =>
+  z
+    .string()
+    .trim()
+    .max(limit)
+    .refine(value => !value.includes('\0'));
+export const agentInput = z.strictObject({
+  name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(24)
+    .regex(/^[\p{L}\p{N}][\p{L}\p{M}\p{N} .·_-]*$/u),
+  description: text(300),
+  style: text(120),
+  version: z.number().int().nonnegative()
+});
+// Edits of a confirmed person on the memory page. Each names the revision the user saw.
+const label = z
+  .string()
+  .trim()
+  .min(1)
+  .max(20)
+  .regex(/^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} .·'’_-]*$/u);
+export const personEdit = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('rename'), revision: z.number().int().nonnegative(), name: label }),
+  z.strictObject({ action: z.literal('add_alias'), revision: z.number().int().nonnegative(), alias: label }),
+  z.strictObject({ action: z.literal('remove_alias'), revision: z.number().int().nonnegative(), alias: label }),
+  z.strictObject({
+    action: z.literal('merge'),
+    revision: z.number().int().nonnegative(),
+    into: uuid,
+    intoRevision: z.number().int().nonnegative()
+  })
+]);
+export const memoryFeatures = z.strictObject({
+  reflection: z.boolean().optional(),
+  events: z.boolean().optional(),
+  people: z.boolean().optional(),
+  traits: z.boolean().optional()
+});
+export type PersonEdit = z.input<typeof personEdit>;
+export type MemoryFeatures = z.input<typeof memoryFeatures>;
+export type LoginRequest = z.input<typeof loginRequest>;
+export type MessageRequest = z.input<typeof messageRequest>;
+export type DeletionScope = z.input<typeof deletionScope>;
+export type DeletionRequest = z.input<typeof deletionRequest>;
+export type AgentInput = z.input<typeof agentInput>;
+
+// ── Responses ─────────────────────────────────────────────────────────────────────────────────────────────
+export type ModelOption = { provider: 'ollama' | 'openai'; model: string; state: 'ready' | 'missing' | 'offline' };
+// GET /model (local chat only). Without a usable model, the OpenAI entry reports `unconfigured`.
+export type ModelResponse =
+  (ModelOption & { options: ModelOption[] }) | { provider: 'openai'; state: 'unconfigured'; model: null; options: [] };
+
+export type Agent = Omit<z.infer<typeof agentInput>, 'version'>;
+// GET /conversations (local) and PUT /agent.
+export type AgentProfile = Agent & { version: number };
+
+// GET /conversations
+export type Conversations = { user: string; agent?: AgentProfile; conversations: { id: string; created_at: string }[] };
+// POST /conversations, POST /exports, POST /speech/:reply
+export type Created = { id: string };
+
+// POST /conversations/:id/turns
+export type TurnAccepted = { id: string; state: string };
+export type Reply = { reply_id: string; client_message_id: string; input: string; reply: string; kind: Kind };
+export type PendingTurn = { client_message_id: string; state: string; input: string };
+// GET /conversations/:id/turns?after=<cursor>
+export type History = {
+  revision: number;
+  cursor: number;
+  more: boolean;
+  replies: Reply[];
+  pending: PendingTurn[];
+  dataVersion: number;
+};
+
+// GET /channels
+export type InboxItem = { id: string; body: string; sent_at: string; read_at: string | null };
+export type Channels = {
+  user: string;
+  available: { greeting: boolean; speech: boolean };
+  greeting: boolean;
+  speech: boolean;
+  paused: boolean;
+  timezone: string | null;
+  inbox: InboxItem[];
+};
+
+// GET /memory
+export type MemoryFact = {
+  fact_key: FactKey;
+  item: string;
+  value: string | null;
+  state: string;
+  source_no: number;
+  turn_id: string;
+  valid_from: string;
+  valid_until: string | null;
+  conversation_id: string;
+  overdue: boolean;
+  active: boolean;
+  uncertain: boolean;
+  latest: boolean;
+};
+// A rejected or revoked proposal keeps no content, so `proposal` may be null for any kind.
+// `sources` lists every message an item rests on: a trait collects several, a person gains one per learned alias.
+// `subject_id` ties a proposed person change to the confirmed person it changes. `uncertain` marks a trait with
+// no new evidence for 180 days: it is no longer used until the user mentions it again.
+export type MemoryProposal = {
+  id: string;
+  state: string;
+  revision: number;
+  source_no: number;
+  conversation_id: string;
+  created_at: string;
+  decided_at: string | null;
+  expired: boolean;
+  sources?: number[];
+  subject_id?: string | null;
+  uncertain?: boolean;
+} & (
+  | { kind: 'event'; proposal: EventProposal | null }
+  | { kind: 'habit'; proposal: HabitProposal | null }
+  | { kind: 'person'; proposal: PersonRecord | PersonChange | null }
+  | { kind: 'trait'; proposal: TraitRecord | null }
+);
+// “About me” (MOMO-US-111 AC5): every confirmed item by category with its sources. The export carries the same view.
+export type AboutItem<P> = { id: string; state: string; proposal: P | null; sources: number[]; uncertain?: boolean };
+export type AboutMe = {
+  facts: { key: FactKey; value: string | null; sources: number[] }[];
+  events: AboutItem<EventProposal>[];
+  habits: AboutItem<HabitProposal>[];
+  people: AboutItem<PersonRecord>[];
+  traits: AboutItem<TraitRecord>[];
+};
+export type MemoryStatus = {
+  enabled: boolean;
+  version: number;
+  reflection: boolean;
+  events: boolean;
+  people: boolean;
+  traits: boolean;
+  timezone: string | null;
+  facts: MemoryFact[];
+  candidates: MemoryProposal[];
+  about: AboutMe;
+};
+// PUT /memory/candidates/:id/<action> and POST /people/:id
+export type Decision = {
+  id: string;
+  state: string;
+  proposal: EventProposal | HabitProposal | PersonRecord | PersonChange | TraitRecord | null;
+  revision: number;
+};
+
+// POST /deletions/preview
+export type DeletionPlan = {
+  key: DeletionKey;
+  // One person or trait, and every memory item the deletion removes by choice (the item and its changes).
+  item?: string;
+  items: string[];
+  cutoff: number;
+  revision: string;
+  turns: number[];
+  extras: number[];
+  fragments: { source: number; required: boolean; snippet?: string }[];
+  facts: number | null;
+  files: number | null;
+};
+// POST /deletions (201)
+export type DeletionReceipt = { id: string; proof: string };
+// POST /deletions/:id/status
+export type DeletionStatus = {
+  disabled: true;
+  stages: { operation: 'online' | 'external' | 'backup'; state: string; overdue: boolean }[];
+  complete: boolean;
+};
+// POST /exports (202)
+export type ExportTicket = { id: string; expires: string };

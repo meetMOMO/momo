@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { auditCases } from './safety-drill.mjs';
-import { corpus } from '../../apps/api/tests/safety-corpus.mjs';
+import { corpus } from '../../apps/api/tests/safety-corpus.ts';
 import { safetyPack } from './safety.mjs';
 
 for (const [file, sha] of [

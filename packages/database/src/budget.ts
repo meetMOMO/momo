@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { asUser, type Database, type Transaction } from './index.js';
 
-export type Purpose = 'generation' | 'review' | 'memory' | 'greeting' | 'speech';
+export type Purpose = 'screen' | 'generation' | 'review' | 'memory' | 'greeting' | 'speech';
 export type Budget = { timezone: string; total: number; user: number; features: Record<Purpose, number> };
 export type Attempt = { id: string; user: string; day: string; purpose: Purpose; estimate: number };
 export type Outcome = 'success' | 'failed' | 'cancelled' | 'unknown';
@@ -94,5 +94,5 @@ export const syntheticBudget: Budget = {
   timezone: 'Asia/Shanghai',
   user: 10000,
   total: 100000,
-  features: { generation: 60000, review: 40000, memory: 20000, greeting: 5000, speech: 5000 }
+  features: { screen: 40000, generation: 60000, review: 40000, memory: 20000, greeting: 5000, speech: 5000 }
 };

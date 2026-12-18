@@ -1,11 +1,12 @@
 {
-  "name": "@aiao/ember-worker",
+  "name": "@meetmomo/momo-worker",
   "private": true,
   "type": "module",
   "dependencies": {
-    "@aiao/ember-admission": "workspace:*",
-    "@aiao/ember-database": "workspace:*",
-    "@aiao/ember-probe": "workspace:*",
+    "@meetmomo/momo-admission": "workspace:*",
+    "@meetmomo/momo-database": "workspace:*",
+    "@meetmomo/momo-llm": "workspace:*",
+    "@meetmomo/momo-probe": "workspace:*",
     "@hono/node-server": "2.1.12"
   }
 }

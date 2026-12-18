@@ -2,6 +2,15 @@ import { useEffect, useState } from 'react';
 import { Download, RefreshCw, Trash2, X } from 'lucide-react';
 import { api, chatApi, chatPath, RequestError } from './chat-api';
 import { useUiLanguage } from './i18n';
+import type {
+  DeletionPlan,
+  DeletionReceipt,
+  DeletionStatus,
+  MemoryProposal,
+  MemoryStatus,
+  PersonEdit
+} from '@meetmomo/momo-contract';
+import { AboutMe, PeopleSection, describeUnderstanding, useUnderstandingText } from './people-panel';
 
 const copy = {
   'zh-CN': {
@@ -12,6 +21,8 @@ const copy = {
       preference: '个人偏好',
       color: '喜欢的颜色',
       job: '求职近况',
+      people: '身边的人',
+      traits: '生活习惯',
       all: '全部数据'
     },
     stages: { online: '在线清理', external: '外部副本', backup: '备份轮换' },
@@ -52,7 +63,32 @@ const copy = {
     reviewSnippets: (withMore: boolean) => `核对片段${withMore ? '或补选其他消息' : ''}`,
     accountDeletionWarning: '这会停用当前账号并退出所有窗口，无法撤销。',
     cancel: '取消',
-    confirmDeletion: '确认删除'
+    confirmDeletion: '确认删除',
+    allowEvents: '对话后整理有日期的安排（试验）',
+    allowReflection: '学习我确认过的交流习惯',
+    allowPeople: '记住我提到的家人、朋友和同事（试验）',
+    allowTraits: '慢慢了解我的作息和生活习惯（试验）',
+    featureHint: '只会提出候选，经你确认后才在其他会话使用。需要先开启长期记忆。',
+    oneItem: '这一项',
+    timezoneMissing: '整理安排需要知道你的时区，请重新登录后再试。',
+    proposals: '待确认的记忆变化',
+    confirmed: '已确认的安排与习惯',
+    noProposals: '暂时没有待确认的变化。',
+    eventKind: '安排',
+    rescheduleKind: '改期',
+    habitKind: '交流习惯',
+    habitText: '我分享日常小事时，回应一个细节后停下，不用问题结尾；我主动邀请时只问一个问题。',
+    eventTitle: '内容',
+    eventDate: '日期',
+    saveEdit: '保存修改',
+    confirmCandidate: '确认',
+    rejectCandidate: '拒绝',
+    endCandidate: '标记已结束',
+    withdrawCandidate: '撤回',
+    expired: '已到期',
+    endedCandidate: '已结束',
+    supersededCandidate: '已改期',
+    withdrawnCandidate: '已撤回'
   },
   en: {
     names: {
@@ -62,6 +98,8 @@ const copy = {
       preference: 'Personal preference',
       color: 'Favorite color',
       job: 'Job search',
+      people: 'People in my life',
+      traits: 'Habits',
       all: 'All data'
     },
     stages: { online: 'Online cleanup', external: 'External copies', backup: 'Backup rotation' },
@@ -104,48 +142,47 @@ const copy = {
     reviewSnippets: (withMore: boolean) => `Review snippets${withMore ? ' or select more messages' : ''}`,
     accountDeletionWarning: 'This will deactivate the current account and sign out all windows. It cannot be undone.',
     cancel: 'Cancel',
-    confirmDeletion: 'Confirm deletion'
+    confirmDeletion: 'Confirm deletion',
+    allowEvents: 'Suggest dated plans after conversations (trial)',
+    allowReflection: 'Learn conversation habits I confirm',
+    allowPeople: 'Remember family, friends and colleagues I mention (trial)',
+    allowTraits: 'Get to know my routine and lifestyle over time (trial)',
+    oneItem: 'this item',
+    featureHint:
+      'These only suggest changes. They are used in other conversations after you confirm. Long-term memory must be on.',
+    timezoneMissing: 'Plans need your time zone. Sign in again, then try once more.',
+    proposals: 'Memory changes to review',
+    confirmed: 'Confirmed plans and habits',
+    noProposals: 'Nothing to review right now.',
+    eventKind: 'Plan',
+    rescheduleKind: 'New date',
+    habitKind: 'Conversation habit',
+    habitText:
+      'When I share everyday moments, respond to one detail and stop without a question. Ask one question only when I invite it.',
+    eventTitle: 'What',
+    eventDate: 'Date',
+    saveEdit: 'Save changes',
+    confirmCandidate: 'Confirm',
+    rejectCandidate: 'Reject',
+    endCandidate: 'Mark as finished',
+    withdrawCandidate: 'Withdraw',
+    expired: 'Past',
+    endedCandidate: 'Finished',
+    supersededCandidate: 'Rescheduled',
+    withdrawnCandidate: 'Withdrawn'
   }
 } as const;
 
 type Key = keyof (typeof copy)['zh-CN']['names'];
-type StageOperation = keyof (typeof copy)['zh-CN']['stages'];
 type ErrorCode = keyof (typeof copy)['zh-CN']['errors'];
 
-interface Fact {
-  fact_key: Key;
-  value: string | null;
-  source_no: number;
-  turn_id: string;
-  conversation_id: string;
-  state: string;
-  active: boolean;
-  overdue: boolean;
-  valid_from: string;
-  valid_until: string | null;
-}
-interface Settings {
-  enabled: boolean;
-  facts: Fact[];
-}
-interface Plan {
-  key: Key;
-  revision: string;
-  turns: number[];
-  extras: number[];
-  fragments: { source: number; required: boolean; snippet: string }[];
-  facts: number;
-  files: number;
-}
-export interface Receipt {
-  user: string;
-  proof: string;
-  id: string;
-}
-interface Status {
-  stages: { operation: StageOperation; state: string; overdue: boolean }[];
-  complete: boolean;
-}
+// Response shapes from the shared HTTP contract. The receipt also keeps who asked, for the status check.
+type Candidate = MemoryProposal;
+// The page never reads the data version. Older servers may omit it.
+type Settings = Omit<MemoryStatus, 'version'>;
+type Plan = DeletionPlan;
+export type Receipt = DeletionReceipt & { user: string };
+type Status = DeletionStatus;
 
 export function Progress({ receipt, close }: { receipt: Receipt; close: () => void }) {
   const language = useUiLanguage();
@@ -207,8 +244,24 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
     const abort = new AbortController();
     async function load() {
       try {
-        const result = await api<Settings>('/memory', 'GET', undefined, abort.signal);
-        if (!abort.signal.aborted) setSettings(result);
+        const result = await api<Partial<Settings> & Pick<Settings, 'enabled' | 'facts'>>(
+          '/memory',
+          'GET',
+          undefined,
+          abort.signal
+        );
+        // Older servers omit the candidate fields. Treat them as switched off.
+        if (!abort.signal.aborted)
+          setSettings({
+            reflection: false,
+            events: false,
+            people: false,
+            traits: false,
+            timezone: null,
+            candidates: [],
+            about: { facts: [], events: [], habits: [], people: [], traits: [] },
+            ...result
+          });
       } catch {
         if (!abort.signal.aborted) {
           setSettings(undefined);
@@ -239,8 +292,25 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
       setBusy(false);
     }
   }
-  function preview(key: Key, extras: number[] = []) {
-    void act(async () => setPlan(await api<Plan>('/deletions/preview', 'POST', { key, extras })));
+  function feature(name: 'reflection' | 'events' | 'people' | 'traits', enabled: boolean) {
+    void act(async () => {
+      await api('/memory/features', 'PUT', { [name]: enabled });
+    });
+  }
+  function candidate(c: Candidate, action: 'confirm' | 'reject' | 'edit' | 'end' | 'withdraw', edit = {}) {
+    void act(async () => {
+      await api(`/candidates/${c.id}/${action}`, 'POST', { revision: c.revision, ...edit });
+    });
+  }
+  function preview(key: Key, extras: number[] = [], item?: string) {
+    void act(async () =>
+      setPlan(await api<Plan>('/deletions/preview', 'POST', { key, extras, ...(item ? { item } : {}) }))
+    );
+  }
+  function editPerson(id: string, body: PersonEdit) {
+    void act(async () => {
+      await api(`/people/${id}`, 'POST', body);
+    });
   }
   function confirm() {
     if (plan)
@@ -248,7 +318,8 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
         const result = await api<Receipt>('/deletions', 'POST', {
           key: plan.key,
           revision: plan.revision,
-          extras: plan.extras
+          extras: plan.extras,
+          ...(plan.item ? { item: plan.item } : {})
         });
         setSettings(undefined);
         setFile(undefined);
@@ -298,13 +369,52 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
             />{' '}
             {text.allowLongTerm}
           </label>
+          {(['events', 'reflection', 'people', 'traits'] as const).map(name => (
+            <label key={name}>
+              <input
+                type="checkbox"
+                checked={settings.enabled && settings[name]}
+                disabled={!settings.enabled}
+                onChange={e => feature(name, e.target.checked)}
+              />{' '}
+              {
+                {
+                  events: text.allowEvents,
+                  reflection: text.allowReflection,
+                  people: text.allowPeople,
+                  traits: text.allowTraits
+                }[name]
+              }
+            </label>
+          ))}
+          <p>{text.featureHint}</p>
+          {settings.enabled && settings.events && !settings.timezone && <p role="note">{text.timezoneMissing}</p>}
+          {settings.enabled &&
+            (settings.events ||
+              settings.reflection ||
+              settings.people ||
+              settings.traits ||
+              settings.candidates.length > 0) && <Candidates settings={settings} act={candidate} />}
+          {settings.enabled &&
+            (settings.people ||
+              settings.traits ||
+              settings.candidates.some(c => c.kind === 'person' || c.kind === 'trait')) && (
+              <PeopleSection
+                candidates={settings.candidates}
+                act={candidate}
+                edit={editPerson}
+                forget={(key, item) => preview(key, [], item)}
+              />
+            )}
+          {settings.enabled && <AboutMe about={settings.about} />}
           {settings.enabled && settings.facts.length === 0 && <p>{text.noFacts}</p>}
+          <span id="memory-facts" />
           {settings.enabled &&
             settings.facts.map(f => (
-              <div className="fact-row" key={f.turn_id + f.fact_key}>
+              <div className="fact-row" key={`${f.turn_id}/${f.fact_key}/${f.item}`}>
                 <div>
                   <strong>
-                    {text.names[f.fact_key]} · {f.value ?? text.noCurrentValue}
+                    {text.names[f.fact_key]} · {f.value ?? (f.item || text.noCurrentValue)}
                   </strong>
                   <p>
                     {f.overdue
@@ -340,8 +450,8 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
           </div>
           {plan && (
             <div className="privacy-note">
-              <strong>{text.confirmDelete(text.names[plan.key])}</strong>
-              <p>{text.planDescription(plan.facts, plan.turns.length, plan.files)}</p>
+              <strong>{text.confirmDelete(plan.item ? text.oneItem : text.names[plan.key])}</strong>
+              <p>{text.planDescription(plan.facts ?? 0, plan.turns.length, plan.files ?? 0)}</p>
               <details>
                 <summary>{text.reviewSnippets(plan.key !== 'all')}</summary>
                 {plan.fragments.map(f => (
@@ -373,5 +483,125 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
         </fieldset>
       )}
     </section>
+  );
+}
+
+function Candidates({
+  settings,
+  act
+}: {
+  settings: Settings;
+  act: (c: Candidate, action: 'confirm' | 'reject' | 'edit' | 'end' | 'withdraw', edit?: object) => void;
+}) {
+  const language = useUiLanguage();
+  const text = copy[language];
+  const understanding = useUnderstandingText();
+  const pending = settings.candidates.filter(c => c.state === 'proposed');
+  // Confirmed people and traits are listed and edited in their own section.
+  const decided = settings.candidates.filter(c => c.state !== 'proposed' && (c.kind === 'event' || c.kind === 'habit'));
+  const describe = (c: Candidate) =>
+    c.kind === 'habit'
+      ? text.habitText
+      : c.kind === 'event'
+        ? `${c.proposal?.date ?? ''} · ${c.proposal?.title ?? ''}`
+        : (describeUnderstanding(c, understanding)?.describe ?? '');
+  const kind = (c: Candidate) =>
+    c.kind === 'habit'
+      ? text.habitKind
+      : c.kind === 'event'
+        ? c.proposal?.replaces
+          ? text.rescheduleKind
+          : text.eventKind
+        : (describeUnderstanding(c, understanding)?.kind ?? '');
+  const status = (c: Candidate) =>
+    c.state === 'confirmed'
+      ? c.expired
+        ? text.expired
+        : text.currentFact
+      : c.state === 'ended'
+        ? text.endedCandidate
+        : c.state === 'superseded'
+          ? text.supersededCandidate
+          : text.withdrawnCandidate;
+  return (
+    <div className="candidates" id="memory-candidates">
+      <h3>{text.proposals}</h3>
+      {pending.length === 0 && <p>{text.noProposals}</p>}
+      {pending.map(c => (
+        <PendingCandidate key={`${c.id}/${c.revision}`} c={c} kind={kind(c)} describe={describe(c)} act={act} />
+      ))}
+      {decided.length > 0 && <h3>{text.confirmed}</h3>}
+      {decided.map(c => (
+        <div className="fact-row" key={c.id} data-candidate-state={c.state}>
+          <div>
+            <strong>
+              {kind(c)} · {describe(c)}
+            </strong>
+            <p>
+              {status(c)} · {text.sourceMessage(c.source_no)}
+            </p>
+            <a href={`${chatPath}/${c.conversation_id}`}>{text.viewConversation}</a>
+          </div>
+          {c.state === 'confirmed' && (
+            <span className="flex gap-2">
+              {c.kind === 'event' && !c.expired && <button onClick={() => act(c, 'end')}>{text.endCandidate}</button>}
+              <button onClick={() => act(c, 'withdraw')}>{text.withdrawCandidate}</button>
+            </span>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function PendingCandidate({
+  c,
+  kind,
+  describe,
+  act
+}: {
+  c: Candidate;
+  kind: string;
+  describe: string;
+  act: (c: Candidate, action: 'confirm' | 'reject' | 'edit' | 'end' | 'withdraw', edit?: object) => void;
+}) {
+  const language = useUiLanguage();
+  const text = copy[language];
+  const event = c.kind === 'event' ? c.proposal : null;
+  const [title, setTitle] = useState(event?.title ?? '');
+  const [date, setDate] = useState(event?.date ?? '');
+  const changed = c.kind === 'event' && (title !== event?.title || date !== event?.date);
+  return (
+    <div className="fact-row" data-candidate-state="proposed">
+      <div>
+        <strong>
+          {kind} · {describe}
+        </strong>
+        {c.kind === 'event' && (
+          <span className="candidate-edit">
+            <label>
+              {text.eventTitle} <input value={title} maxLength={24} onChange={e => setTitle(e.target.value)} />
+            </label>
+            <label>
+              {text.eventDate} <input type="date" value={date} onChange={e => setDate(e.target.value)} />
+            </label>
+          </span>
+        )}
+        <p>{(c.sources ?? [c.source_no]).map(n => text.sourceMessage(n)).join(' · ')}</p>
+        <a href={`${chatPath}/${c.conversation_id}`}>{text.viewConversation}</a>
+      </div>
+      <span className="flex gap-2">
+        {changed ? (
+          <button className="confirm" onClick={() => act(c, 'edit', { title, date })}>
+            {text.saveEdit}
+          </button>
+        ) : (
+          <button className="confirm" onClick={() => act(c, 'confirm')}>
+            {text.confirmCandidate}
+          </button>
+        )}
+        <button onClick={() => act(c, 'reject')}>{text.rejectCandidate}</button>
+      </span>
+    </div>
   );
 }

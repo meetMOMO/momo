@@ -1,14 +1,24 @@
 import { sql } from 'drizzle-orm';
 import type { Database } from './index.js';
 import { buildExport, isLocalUser } from './privacy.js';
-import { guardedJob, finishJob, verifyCleanup, confirmFacts, type Job } from './outbox.js';
+import { guardedJob, finishJob, verifyCleanup, confirmFacts, renew, type Job } from './outbox.js';
 import { reserve, finishAttempt, syntheticBudget } from './budget.js';
+import { reflect } from './candidates.js';
+import { extractionPlan, recordExtraction } from './understanding.js';
+import type { KnownPerson } from '@meetmomo/momo-core';
 
 type Clause = { fact_key: string; value: string };
+// The local extraction model for people and traits (MOMO-US-110, 111). It only suggests; the validator decides.
+export interface Understander {
+  version: string;
+  extract: (input: string, known: readonly KnownPerson[], signal: AbortSignal) => Promise<unknown>;
+  timeoutMs?: number;
+}
 export interface MemoryReceiver {
   extract: (clauses: Clause[], attempt: string, signal: AbortSignal) => Promise<unknown>;
   beforeDispatch?: () => Promise<void>;
   admit?: (user: string) => boolean;
+  understand?: Understander;
 }
 export const localExtractor: MemoryReceiver = {
   async extract(clauses, attempt, signal) {
@@ -32,7 +42,7 @@ async function extraction(db: Database, job: Job, at: Date, receiver: MemoryRece
     async tx =>
       (
         await tx.execute<Clause>(
-          sql`select fact_key,value from facts where turn_id=${job.reference} and state='pending' and valid_from+interval '24 hours'>=${at} order by fact_key`
+          sql`select key as fact_key,value from memory_items where kind='fact' and turn_id=${job.reference} and state='pending' and valid_from+interval '24 hours'>=${at} order by key`
         )
       ).rows
   );
@@ -85,6 +95,34 @@ async function extraction(db: Database, job: Job, at: Date, receiver: MemoryRece
     return confirmFacts(tx, job, at);
   });
 }
+// Rule-based proposals (events, habits) need no model. People and traits ask the local extraction model outside
+// any transaction, then write under the same guard as every memory job: a result that arrives after the switch,
+// consent, source or data version changed writes nothing. A model that keeps failing costs only its own part.
+async function reflection(db: Database, job: Job, at: Date, receiver: MemoryReceiver) {
+  const admitted = () => !receiver.admit || receiver.admit(job.user_id);
+  let raw: unknown;
+  const understand = receiver.understand;
+  if (understand) {
+    const plan = await guardedJob(db, job, tx => extractionPlan(tx, job));
+    if (plan === undefined) return false;
+    if (plan) {
+      if (!admitted()) throw new Error('reflection no longer admitted');
+      // A local model may take longer than the default lease (D-08): hold the job for the whole call.
+      const timeout = understand.timeoutMs ?? 15000;
+      if (!(await renew(db, job, timeout + 5000))) return false;
+      try {
+        raw = await understand.extract(plan.input, plan.known, AbortSignal.timeout(timeout));
+      } catch {
+        if ((job.attempts ?? 0) < 3) throw new Error('extraction unavailable');
+      }
+    }
+  }
+  return finishJob(db, job, async tx => {
+    if (!admitted()) throw new Error('reflection no longer admitted');
+    await reflect(tx, job, at);
+    if (raw !== undefined) await recordExtraction(tx, job, raw, at);
+  });
+}
 export async function processJob(
   db: Database,
   job: Job,
@@ -93,6 +131,8 @@ export async function processJob(
   receiver = localExtractor
 ) {
   if (job.operation === 'backup') throw new Error('backup evidence required');
+  // Deterministic, versioned rules with no external receiver. A proposal waits for the user's decision.
+  if (job.operation === 'reflect') return reflection(db, job, at, receiver);
   // The local model receives no durable copy. Confirm only the allow-listed clauses already
   // parsed from the user's input, inside the same consent/lease checks as other memory jobs.
   if (isLocalUser(job.user_id)) {

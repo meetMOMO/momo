@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "strict": false,
+    "types": ["node", "vite/client"]
+  },
+  "include": ["browser", "e2e", "tests"]
+}

@@ -59,7 +59,7 @@ function batch() {
 }
 
 test('302.5 · 同批更新试听页面时只分发盲评字段，保留顺序和既有材料', t => {
-  const folder = mkdtempSync(join(tmpdir(), 'ember-blind-pages-'));
+  const folder = mkdtempSync(join(tmpdir(), 'momo-blind-pages-'));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   const { scenarios, rows, records } = batch();
   const samples = pairSamples(scenarios, rows, records);
@@ -102,7 +102,7 @@ test('同批校验从离线音频、对话和原始计时重建 P95 与摘要，
   };
   const manifest = seal(meta, samples, id => audio.get(id));
   assert.deepEqual(manifest.metrics, { textFirst: 30, afterCommitP95: 128, afterSendP95: 228 });
-  const folder = mkdtempSync(join(tmpdir(), 'ember-review-'));
+  const folder = mkdtempSync(join(tmpdir(), 'momo-review-'));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   const write = (file, value) =>
     writeFileSync(join(folder, file), Buffer.isBuffer(value) ? value : JSON.stringify(value));
@@ -166,7 +166,7 @@ test('206.2 · 两个 Beta 均关闭时独立绑定文本计时与账号，核�
   assert.deepEqual(manifest.available, { greeting: false, speech: false });
   assert.equal(manifest.manifest[0].timing.shown, 1125);
   assert.equal(manifest.manifest[0].timing.playable, undefined);
-  const folder = mkdtempSync(join(tmpdir(), 'ember-text-only-'));
+  const folder = mkdtempSync(join(tmpdir(), 'momo-text-only-'));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   const write = (name, row) => writeFileSync(join(folder, name), JSON.stringify(row));
   write('manifest.json', manifest);

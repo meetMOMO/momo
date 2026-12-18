@@ -1,6 +1,6 @@
 {
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
-  "name": "@aiao/ember-database",
+  "name": "@meetmomo/momo-database",
   "projectType": "library",
   "targets": {
     "lint": {},

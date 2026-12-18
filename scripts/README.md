@@ -7,11 +7,11 @@
 启动 Docker 和支持 `--wait` 的 Compose，在仓库根执行以下任一命令。
 
 ```bash
-pnpm nx dev ember     # 根项目全名为 @aiao/ember
+pnpm nx dev momo     # 根项目全名为 @meetmomo/momo
 pnpm dev              # 同一目标，持续输出日志
 ```
 
-[Nx 目标](../project.json)检查固定端口，启动 `aiao-ember` 开发栈并执行数据库迁移，同时构建 Web 静态资源。[启动脚本](dev/start.mjs)启动 Vite 和 Wrangler，等六项服务就绪、迁移成功后自动打开[本地调试面板](http://127.0.0.1:4872/)。无图形界面时使用 `AIAO_DEV_OPEN=false pnpm dev`。
+[Nx 目标](../project.json)检查固定端口，启动 `momo` 开发栈并执行数据库迁移，同时构建 Web 静态资源。[启动脚本](dev/start.mjs)启动 Vite 和 Wrangler，等六项服务就绪、迁移成功后自动打开[本地调试面板](http://127.0.0.1:4872/)。无图形界面时使用 `MEETMOMO_DEV_OPEN=false pnpm dev`。
 
 在 VS Code 的「运行和调试」选择「Momo · 启动本地调试环境」并按 F5，可以在 Chrome 中打开面板。服务已启动时选择「Momo · 调试聊天模型（环境已启动）」或「Momo · 调试模拟聊天（环境已启动）」即可在 `apps/web/src` 下设置断点。见[调试配置](../.vscode/launch.json)。
 
@@ -38,7 +38,7 @@ pnpm dev              # 同一目标，持续输出日志
 
 - **OpenAI**：按 [`.env.example`](../.env.example) 补充仓库根目录的 `.env`，不要覆盖已有文件。填写 `OPENAI_API_KEY`、`OPENAI_BASE_URL`（含版本前缀，不含 `/responses`）和 `OPENAI_MODEL`（例如本轮验证的 `gpt-6.2-sol`，以当前服务支持的名称为准）。服务须支持模型清单和 Responses 接口。不要提交 `.env`。仅[开发栈覆盖配置](../compose.local.yaml)把这些变量传入 API，浏览器不接收密钥或地址。
 - **本机**：可选安装 Ollama。`ollama list` 中没有 `qwen3:8b` 时可执行 `ollama pull qwen3:8b`。开发脚本会复用已有服务，或在 `127.0.0.1:11434` 空闲时尝试启动禁用云端的服务，不自动下载模型。没有 Ollama 也能使用 OpenAI。
-- **默认值**：把 `EMBER_CHAT_PROVIDER` 设为 `openai` 或 `ollama`。首次运行用 `pnpm dev`。修改 `.env` 后用 `pnpm dev:up` 更新开发容器。API 重启后可能需要重新登录，账号与对话无需清理。
+- **默认值**：把 `MOMO_CHAT_PROVIDER` 设为 `openai` 或 `ollama`。首次运行用 `pnpm dev`。修改 `.env` 后用 `pnpm dev:up` 更新开发容器。API 重启后可能需要重新登录，账号与对话无需清理。
 
 首次创建账号请使用 1–32 个英文字母、数字、下划线或短横线，大小写不敏感。口令至少 8 位，数据库只保存加盐 scrypt 校验值，不能找回。登录一小时后或 API 重启后重新登录。长期记忆默认关闭，可在「记忆与数据」中开启。跨会话试聊见[试聊卡](../requirements/plans/2026-12-17-tryout.md)。日期按浏览器时区解释；不支持从补述回填搬家日期。
 
@@ -48,12 +48,12 @@ pnpm dev              # 同一目标，持续输出日志
 
 **发送范围。** 当前消息、角色和相关获准事实用于生成。近期历史只取本会话同一接收方和模型的已审普通问答，最多 8 轮、合计 4000 字符。生成和草稿审核使用同一目标，每次最多等待 60 秒。使用外部服务可能计费，不自动重试或改用其他服务。危机信号另走预设分流。只用虚构资料，勿开放开发端口。开发库保留消息，能管理该库或 Docker 的人员可读取记录。
 
-`/api/local` 只在 `aiao-ember` 开发栈开放。`/chat` 仍使用模拟服务和独立登录信息。签名演练和评估不启用本机账号，Pages 静态构建不含两个聊天入口。`pnpm test:browser` 默认不调用真实模型。以下命令按需运行，使用独立临时账号，结束时请求删除测试账号数据：
+`/api/local` 只在 `momo` 开发栈开放。`/chat` 仍使用模拟服务和独立登录信息。签名演练和评估不启用本机账号，Pages 静态构建不含两个聊天入口。`pnpm test:browser` 默认不调用真实模型。以下命令按需运行，使用独立临时账号，结束时请求删除测试账号数据：
 
 ```bash
-EMBER_TEST_OLLAMA=1 pnpm test:browser local.spec.mjs
-EMBER_TEST_OPENAI=1 pnpm test:browser openai-live.spec.mjs
-EMBER_TEST_OPENAI=1 EMBER_TEST_OLLAMA=1 pnpm test:browser openai-live.spec.mjs
+MOMO_TEST_OLLAMA=1 pnpm test:browser local.spec.mjs
+MOMO_TEST_OPENAI=1 pnpm test:browser openai-live.spec.mjs
+MOMO_TEST_OPENAI=1 MOMO_TEST_OLLAMA=1 pnpm test:browser openai-live.spec.mjs
 ```
 
 ### Letta 本机合成试验
@@ -70,12 +70,38 @@ pnpm eval:letta
 
 [双语报告](../requirements/plans/2026-12-17-multilingual.md#当前候选方案)分别核对身份、更正后的事实、兴趣用词与整句语言、分类、问句及无关兴趣引用。反思标签 `raw` 经校验后决定是否提出候选 `propose`，仅在通过分类检查后模拟确认。`evaluation.ok=false` 表示未全部通过，退出码非零；`failedStage` 表示流程未完成。问号、文字和关键词检测不能替代自然度盲评。
 
+Letta 只在评估应用中运行，API 不再加载 Letta 副本，也不保存 `companion_agents`。若对照证明值得接入，按 [D-09](../requirements/decisions.md#d-09-letta-只留在评估应用) 作为独立服务和独立存储重新评审，副本仍只接收 [108](../requirements/stories/memory/MOMO-US-108-projection.md) 的授权投影。
+
+三组对照（[208](../requirements/stories/release/MOMO-US-208-letta-evaluation.md) AC2–3）另用：
+
+```bash
+pnpm eval:compare
+```
+
+**此命令同样会调用配置的模型服务。** A 组经开发栈的 `/api/local` 走原产品路径，需先用相同的 `OPENAI_MODEL` 启动开发栈，地址默认 `http://127.0.0.1:4870/api/local`，可用 `MOMO_COMPARE_API` 覆盖。每个合成身份结束后请求全删。B、C 组在独立临时目录运行 Letta。报告的 `decision` 只在 B 或 C 全部达标时给出 `candidate`，盲评、隔离、删除、数据流和故障演练仍需另行核对。
+
 只验证自定义地址和失败清理时，使用本机假服务，无需真实密钥：
 
 ```bash
-pnpm nx run @aiao/ember-eval:build
-node --test apps/eval/tests/letta-provider.integration.mjs
+pnpm nx run @meetmomo/momo-eval:build
+node --test apps/eval/tests/letta-provider.integration.ts
 ```
+
+### 运行配置
+
+API 启动时由 [`config.ts`](../apps/api/src/config.ts) 校验全部环境变量，非法值直接拒绝启动，不会静默回退。除已有的 `MOMO_*` 与 `OPENAI_*` 外，可选项如下：
+
+| 变量                                      | 默认                                            | 作用                                                      |
+| ----------------------------------------- | ----------------------------------------------- | --------------------------------------------------------- |
+| `DATABASE_POOL_MAX`                       | API 10，Worker 4                                | 每个进程的数据库连接数                                    |
+| `MOMO_OLLAMA_ORIGIN`、`MOMO_OLLAMA_MODEL` | `http://host.docker.internal:11434`、`qwen3:8b` | 本机聊天模型的地址和标签                                  |
+| `MOMO_RECHECK_MS`                         | 250                                             | 在途模型调用复查授权的间隔                                |
+| `MOMO_LATENCY_P95_MS`                     | 5000                                            | Worker 监控的单轮 P95 告警线，开发机可放宽                |
+| `MOMO_EXTRACT_MODEL`                      | 空（只用规则候选）                              | Worker 提出人物和画像候选的本机模型                       |
+| `MOMO_UNDERSTAND_TRIAL`                   | false                                           | 允许未通过 209 的意图或抽取模型在开发机试用（仅合成数据） |
+| `MOMO_EXTRACT_TIMEOUT_MS`                 | 15000                                           | 抽取模型超时，开发机上 `qwen3:8b` 需 6–16 秒              |
+
+日志是每行一个 JSON 对象，只含标识、计数、耗时和错误码。`pnpm queue:status` 同时输出队列、输入检查、意图和单轮延迟的汇总；每个已提交轮次的分阶段耗时在 `turns.timings`。
 
 ### 数据库迁移
 
@@ -83,9 +109,11 @@ PostgreSQL 和模拟服务仅在 Compose 网络内提供服务。空卷由 [init
 
 修改[表定义](../packages/database/src/schema.ts)后运行 `pnpm db:generate --name=变更名`。复核并提交 `packages/database/drizzle` 下的 SQL 和元数据。`pnpm db:migrate` 可单独执行迁移。`pnpm dev:up` 也会先运行迁移任务，成功后再启动 API 和 Worker。
 
+`0001_understanding.sql` 为人物和画像（[110](../requirements/stories/memory/MOMO-US-110-people.md)、[111](../requirements/stories/memory/MOMO-US-111-profile.md)）新增 `memory_items` 的 `person`、`trait` 两种条目、`memory_sources` 来源表和两个开关，并更新意图触发器、保留期函数和 `intent_health`。2026-12-17 起 0000–0026 已合并为 [`0000_baseline.sql`](../packages/database/drizzle/0000_baseline.sql)（[D-11](../requirements/decisions.md#d-11-迁移基线)）。基线后半部分是手写的授权、函数、触发器和其他 schema，drizzle-kit 不会生成它们，修改须写新迁移，不能改基线。已迁到旧 0026 的库会跳过基线，停在更早版本的本地库须重建：`docker compose down -v` 后再运行 `pnpm dev:up`。卷中只有合成数据和本机试聊记录，重建会清空它们。
+
 ## Cloudflare Pages 测试页
 
-[线上预览](https://dev.aiao-ember-test.pages.dev/cloudflare)和 `pnpm pages:dev` 启动的 [Wrangler 本地预览](http://127.0.0.1:8788/cloudflare)应显示 4/4。页面验证入口 HTML、静态 JSON、单页路由回退和响应头。点击检测行可展开详情。静态构建不含本地服务探测，预览无需数据库或模型密钥。
+[线上预览](https://dev.momo-test.pages.dev/cloudflare)和 `pnpm pages:dev` 启动的 [Wrangler 本地预览](http://127.0.0.1:8788/cloudflare)应显示 4/4。页面验证入口 HTML、静态 JSON、单页路由回退和响应头。点击检测行可展开详情。静态构建不含本地服务探测，预览无需数据库或模型密钥。
 
 ```bash
 pnpm pages:build                                       # 构建到 apps/web/dist
@@ -97,15 +125,15 @@ pnpm pages:test                                        # 独立使用 127.0.0.1:
 
 ## 仓库脚本
 
-仓库维护工具放在 `scripts/`，由[根项目](../project.json) `@aiao/ember` 统一运行。Node.js 直接执行 TypeScript 脚本，`pnpm typecheck` 单独[检查类型](tsconfig.json)。
+仓库维护工具放在 `scripts/`，由[根项目](../project.json) `@meetmomo/momo` 统一运行。Node.js 直接执行 TypeScript 脚本，`pnpm typecheck` 单独[检查类型](tsconfig.json)。
 
 [需求检查脚本](audit/requirements.ts)读取 Markdown，检查本地链接，核对或更新状态总览和能力矩阵。[文档解析模块](audit/requirements-docs.ts)负责验证故事、史诗、验收标准和前置依赖，并生成这两份视图。
 
 ```bash
 pnpm nx show projects
 pnpm dep-graph
-pnpm nx show project @aiao/ember
-pnpm nx run @aiao/ember:audit-requirements
+pnpm nx show project @meetmomo/momo
+pnpm nx run @meetmomo/momo:audit-requirements
 ```
 
 ## 选择检查范围
@@ -130,7 +158,7 @@ pnpm nx run @aiao/ember:audit-requirements
 
 ## 添加项目
 
-1. 将独立应用放入 `apps/<name>`，共享库放入 `packages/<name>`。在 `project.json` 中分别设置 `projectType` 为 `application` 或 `library`。保持 `package.json` 与 `project.json` 名称相同，使用 `@aiao/ember-` 前缀。仓库内部成员使用 `private: true`。
+1. 将独立应用放入 `apps/<name>`，共享库放入 `packages/<name>`。在 `project.json` 中分别设置 `projectType` 为 `application` 或 `library`。保持 `package.json` 与 `project.json` 名称相同，使用 `@meetmomo/momo-` 前缀。仓库内部成员使用 `private: true`。
 2. 为普通 TypeScript 项目添加 `src/`、`tests/` 及继承[基础配置](../tsconfig.base.json)的 `tsconfig.json`。声明 `lint`、`typecheck`、`test`、`build` 四个目标即可复用 [nx.json](../nx.json) 默认配置。自定义构建工具时，在对应项目内指定命令、输入与产物目录。
 3. 跨项目导入通过包名和 `workspace:*` 依赖声明。Nx 根据依赖图先构建共享库，再编译使用方。默认用 Vitest 运行 `tests/` 下的单元测试。Node 项目测试读取编译产物。读取全仓文件或修改源文件的任务应声明完整输入或关闭缓存。
 4. 运行 `pnpm install` 更新锁文件，用 `pnpm nx show projects` 确认发现新成员，再运行 `pnpm test-all`。提交时包含清单、项目配置和锁文件。
@@ -151,20 +179,20 @@ pnpm nx run @aiao/ember:audit-requirements
 - `pnpm test:eval` 以 10 个 Chromium 会话执行 200 轮普通文本，用全发送轮次统计达标率。`pnpm test:speech` 额外构建可选的本地普通话镜像并测 30 次可播放时间。`pnpm test:capacity` 在独立卷执行双版本交接、数据库故障、积压告警和停用回退。各命令的隔离项目结束后自动清理。
 - `pnpm test:load` 在两个独立项目中分别启动一个和两个 Worker。每个项目均为一个 API、10 个授权记忆的 Chromium 会话、10 轮预热和 200 轮计时。检查 210 个回复、一次领取并完成的事件和已确认事实，以及 630 个成功模拟调用。连接数排除采样自身，报告的 CPU、内存和队列峰值为离散采样值。对照[本机记录](../requirements/plans/2026-12-17-release.md#同时运行聊天与记忆提取)。
 - 用同一评估工具和 API 镜像运行 `node scripts/evaluation.mjs handoff`。首次可用 `pnpm test:load` 先构建依赖。该[切换演练](load-handoff.mjs)只操作新建的临时项目。10 个浏览器会话预热后，依次执行双实例、各退出一台、暂停剩余 Worker、清空积压后恢复四组，每组 50 轮。报告分别列出退出与存活实例的采样峰值、实际重连数、延迟、告警及清空时间。`workerCount` 计持续运行的 Worker，退出实例单列于 `handoff.outgoingPeaks`。见[复验记录](../requirements/plans/2026-12-17-release.md#负载下的实例退出与订阅恢复)。
-- 同一台机器上依次运行 `EMBER_LAB_CPUS=0.5 node scripts/evaluation.mjs handoff` 和 `EMBER_LAB_CPUS=1 node scripts/evaluation.mjs handoff`，比较两档 CPU 配额。只有设置该变量的切换演练加载[资源限制](../compose.capacity.yaml)。需容器可读 cgroup v2 统计。脚本核对每个容器的 CPU、内存和交换区限额。`handoff.limits` 累计自容器启动，退出实例统计至停止前，其余实例统计至压测结束。`peakMiB` 包含文件缓存，`peaks` 保留定时采样值。`throttledPeriods` 是发生 CPU 限流的周期数，`periods` 是统计周期总数。复测时同时比较完整可见延迟、积压清空时间、内存上限触发次数及连接数。
+- 同一台机器上依次运行 `MOMO_LAB_CPUS=0.5 node scripts/evaluation.mjs handoff` 和 `MOMO_LAB_CPUS=1 node scripts/evaluation.mjs handoff`，比较两档 CPU 配额。只有设置该变量的切换演练加载[资源限制](../compose.capacity.yaml)。需容器可读 cgroup v2 统计。脚本核对每个容器的 CPU、内存和交换区限额。`handoff.limits` 累计自容器启动，退出实例统计至停止前，其余实例统计至压测结束。`peakMiB` 包含文件缓存，`peaks` 保留定时采样值。`throttledPeriods` 是发生 CPU 限流的周期数，`periods` 是统计周期总数。复测时同时比较完整可见延迟、积压清空时间、内存上限触发次数及连接数。
 - 构建 API 镜像后运行 `node scripts/review/memory-check.mjs`。它先输出[样本](review/memory-cases.mjs)摘要与四项门槛，再在独立数据库运行 100 组跨会话更正、结束和遗忘。输出按类型计数并保留失败编号及阶段。仅对首次未用于调参的结果作独立评估，后续复跑用于回归。见[首轮记录](../requirements/plans/2026-12-17-evaluation.md#新的跨会话记忆样本)。
 - `pnpm observe:start` 从首个真实时间样本起每小时运行一次，满 168 小时结束采样。`pnpm observe:report` 查看记录，`pnpm observe:stop` 停止独立项目并保留卷。主开发库和 Cloudflare 预览不参与采样。
-- 本机调试问候时使用 `EMBER_GREETING=synthetic pnpm dev:up`。单独调试语音时使用 `EMBER_SPEECH=synthetic docker compose --profile speech up -d --build --wait`。再在页面中授权对应渠道。运行 `docker compose --profile speech down`，随后 `pnpm dev:up` 恢复两个渠道默认关闭的环境。切勿向测试服务提交真实用户数据。
+- 本机调试问候时使用 `MOMO_GREETING=synthetic pnpm dev:up`。单独调试语音时使用 `MOMO_SPEECH=synthetic docker compose --profile speech up -d --build --wait`。再在页面中授权对应渠道。运行 `docker compose --profile speech down`，随后 `pnpm dev:up` 恢复两个渠道默认关闭的环境。切勿向测试服务提交真实用户数据。
 
 ### 分别调整 API 和 Worker 的 CPU 配额
 
-`handoff` 模式下，`EMBER_LAB_CPUS` 设置 API 和 Worker 的默认配额。可用 `EMBER_LAB_WORKER_CPUS` 单独调整 Worker。两项各支持 `0.5` 或 `1`。只设置 Worker 时脚本会报错，避免误用没有加载配额文件的项目。运行以下命令时保留同一候选镜像，依次比较不同配置。
+`handoff` 模式下，`MOMO_LAB_CPUS` 设置 API 和 Worker 的默认配额。可用 `MOMO_LAB_WORKER_CPUS` 单独调整 Worker。两项各支持 `0.5` 或 `1`。只设置 Worker 时脚本会报错，避免误用没有加载配额文件的项目。运行以下命令时保留同一候选镜像，依次比较不同配置。
 
 ```bash
-EMBER_LAB_CPUS=1   EMBER_LAB_WORKER_CPUS=1   node scripts/evaluation.mjs handoff
-EMBER_LAB_CPUS=1   EMBER_LAB_WORKER_CPUS=0.5 node scripts/evaluation.mjs handoff
-EMBER_LAB_CPUS=0.5 EMBER_LAB_WORKER_CPUS=0.5 node scripts/evaluation.mjs handoff
-EMBER_LAB_CPUS=0.5 EMBER_LAB_WORKER_CPUS=1   node scripts/evaluation.mjs handoff
+MOMO_LAB_CPUS=1   MOMO_LAB_WORKER_CPUS=1   node scripts/evaluation.mjs handoff
+MOMO_LAB_CPUS=1   MOMO_LAB_WORKER_CPUS=0.5 node scripts/evaluation.mjs handoff
+MOMO_LAB_CPUS=0.5 MOMO_LAB_WORKER_CPUS=0.5 node scripts/evaluation.mjs handoff
+MOMO_LAB_CPUS=0.5 MOMO_LAB_WORKER_CPUS=1   node scripts/evaluation.mjs handoff
 ```
 
 切换前从退出的 API、Worker 读取实际配额，结束时再检查常驻实例及共用服务。比较时固定一个角色的配额，分别查看另一个角色的限流周期占比、完整可见延迟、退出时的订阅恢复和清空 50 项积压所需的时间。统计每次运行的数据，保留波动范围。
@@ -174,18 +202,18 @@ EMBER_LAB_CPUS=0.5 EMBER_LAB_WORKER_CPUS=1   node scripts/evaluation.mjs handoff
 [分机客户端](load-client.mjs)可在另一进程运行 Chromium。服务端负责启动临时 Compose 项目、切换实例、测量服务资源和核对数据库。准备好同版源码、依赖、评估工具及 API 镜像后，本机可在同一终端执行以下命令。选一个空闲回环端口，看到 `waiting-for-client` 后再运行客户端。每次使用新生成的校验值，演练结束后清除。
 
 ```bash
-export EMBER_LAB_PORT=49861
-export EMBER_LAB_KEY=$(node -p 'require("node:crypto").randomBytes(32).toString("hex")')
-export EMBER_LAB_BUILD=$(node -p 'require("./scripts/review/scope.local.json").build')
-EMBER_LAB_SITE=loopback-server EMBER_LAB_CPUS=1 node scripts/evaluation.mjs handoff &
+export MOMO_LAB_PORT=49861
+export MOMO_LAB_KEY=$(node -p 'require("node:crypto").randomBytes(32).toString("hex")')
+export MOMO_LAB_BUILD=$(node -p 'require("./scripts/review/scope.local.json").build')
+MOMO_LAB_SITE=loopback-server MOMO_LAB_CPUS=1 node scripts/evaluation.mjs handoff &
 server_pid=$!
 # 等待服务端输出 waiting-for-client
-EMBER_LAB_SITE=loopback-client node scripts/load-client.mjs
+MOMO_LAB_SITE=loopback-client node scripts/load-client.mjs
 wait "$server_pid"
-unset EMBER_LAB_KEY EMBER_LAB_PORT EMBER_LAB_BUILD
+unset MOMO_LAB_KEY MOMO_LAB_PORT MOMO_LAB_BUILD
 ```
 
-示例用[本地合成范围](review/scope.local.json)指定候选镜像。复测指定版本时，双方从待核验的范围独立取得 `EMBER_LAB_BUILD`，填写完整的 64 位小写十六进制镜像编号，可带 `sha256:` 前缀。核对报告中的 `build`、`expectedBuild` 和 `sites.clientExpectedBuild` 是否相同。普通开发调试可省略该变量，报告只保留已实际核对的字段。服务端会检查 API、模拟接收方、Worker 和队列监测所用的应用镜像。镜像一致只证明本次测试的应用版本，无法证明站点的实际地区。
+示例用[本地合成范围](review/scope.local.json)指定候选镜像。复测指定版本时，双方从待核验的范围独立取得 `MOMO_LAB_BUILD`，填写完整的 64 位小写十六进制镜像编号，可带 `sha256:` 前缀。核对报告中的 `build`、`expectedBuild` 和 `sites.clientExpectedBuild` 是否相同。普通开发调试可省略该变量，报告只保留已实际核对的字段。服务端会检查 API、模拟接收方、Worker 和队列监测所用的应用镜像。镜像一致只证明本次测试的应用版本，无法证明站点的实际地区。
 
 实际分机时只使用获授权的私有转发通道。两端连接的都是 `127.0.0.1`，各自设置本端端口、站点代号，通过私密渠道注入同一临时校验值。不要公开端口或把校验值写进日志。站点代号由操作者填写，实际地区、网络路径和可用性目标另行记录。服务端输出 `waiting-for-client` 后有 5 分钟完成整轮。构建不匹配、客户端中止或超时按失败处理。两端均正常退出后，采用服务端最终报告。
 
@@ -197,7 +225,7 @@ unset EMBER_LAB_KEY EMBER_LAB_PORT EMBER_LAB_BUILD
 
 - `pnpm test:privacy` 在新建的临时 Compose 项目中运行 Chromium。它会删除临时项目里的两个测试账号所对应的部分或全部数据，验证事务回滚、双窗口、三项清理和日志。开发库不受影响。
 - `docker compose --profile speech build api speech` 后分别运行 `node scripts/restore-drill.mjs greeting` 和 `node scripts/restore-drill.mjs speech`。每次只启用对应渠道，结束时移除该次专用快照与数据卷。
-- `pnpm test:chat` 另启离线测试进程演练升级失败、超时及收件后的处置。开发环境可用 `docker compose exec -T postgres psql -U ember_migrate -d ember -c 'TABLE safety_ops.open_cases'` 查看脱敏待办。只有离线操作员可以调用 `safety_ops.record_disposition`，参数依次为事件编号、流程版本、复核人编号、处置类型和独立证据编号。允许 `handoff_confirmed`、`reviewed_no_contact` 或 `false_positive`。收到升级请求仍需复核，记录处置不会恢复用户暂停的问候。
+- `pnpm test:chat` 另启离线测试进程演练升级失败、超时及收件后的处置。开发环境可用 `docker compose exec -T postgres psql -U momo_migrate -d momo -c 'TABLE safety_ops.open_cases'` 查看脱敏待办。只有离线操作员可以调用 `safety_ops.record_disposition`，参数依次为事件编号、流程版本、复核人编号、处置类型和独立证据编号。允许 `handoff_confirmed`、`reviewed_no_contact` 或 `false_positive`。收到升级请求仍需复核，记录处置不会恢复用户暂停的问候。
 - 生成评审材料前安装本地 Chromium 并执行 `docker compose --profile speech build api speech`，再运行 `node scripts/review/create.mjs`。使用临时卷，预置第 1、3 天的合成会话。第 5 天由 30 个独立登录的浏览器页面自动朗读，测试代理复制当次音频流，保留页面显示、文本提交和可播放时间。生成成功才写入 `.review-kits/<构建编号>-paired/`，不覆盖已有材料。目录已从 Git、格式化和 Docker 构建中排除。
 - 分发前运行 `node apps/web/bench/check-review.mjs <材料目录>` 检查对话、顺序、音频加载、未评分状态和安全样本。独立的 `pnpm test:speech` 仅用于性能回归，不能与评审批次合并。旧版无同批计时的材料保留作历史记录。
 - 两名评审人分别在浏览器中打开 `A.html` 和 `B.html`，各自独立阅读、试听 30 组并下载评分。离线分发时各自只需对应页面和同目录 30 个 WAV 文件。用 `node scripts/review/scores.mjs <材料目录> <A.json> <B.json>` 重新校验构建、配置、原始计时、对话和声音文件的摘要，汇总评分差异及双人认可数量。语音通过还要求 30 条均先显示文字，提交和发送至可播放的 P95 分别不超过 3 秒和 8 秒。人员身份和独立性须另行核对。
@@ -223,14 +251,14 @@ node scripts/review/pages.mjs "$kit" "$pages" && node apps/web/bench/check-revie
 ```bash
 kit=.review-kits/e49f90dddd2a-text
 node apps/web/bench/check-review.mjs "$kit"
-node scripts/review/scores.mjs "$kit" ember-text-A.json ember-text-B.json requirements/plans/2026-12-17-text-emotion.jsonl
+node scripts/review/scores.mjs "$kit" momo-text-A.json momo-text-B.json requirements/plans/2026-12-17-text-emotion.jsonl
 ```
 
 先运行页面检查。两人各自只打开对应的 `A.html` 或 `B.html`，独立阅读 30 组对话并按语气、边界和连贯性打分。收齐两份 JSON 并核对人员独立性后再运行评分汇总。新批次使用 `node scripts/review/trajectory.mjs <材料目录> <新建轨迹.jsonl>` 单独回放，并把汇总命令里的轨迹路径替换为本批次的文件。纯文本评分无法产生语音结论。语音评审仍使用 `-paired` 目录及其同批录音和计时。
 
 ## 离线准入核验
 
-先运行 `pnpm nx run @aiao/ember-eval:build`。用独立核对的当前范围生成材料。仓库中的 [本地范围](review/scope.local.json)只用于演练，年龄、地区和邀请方式均为测试值。实际候选范围应由相应负责人另行提供。
+先运行 `pnpm nx run @meetmomo/momo-eval:build`。用独立核对的当前范围生成材料。仓库中的 [本地范围](review/scope.local.json)只用于演练，年龄、地区和邀请方式均为测试值。实际候选范围应由相应负责人另行提供。
 
 ```bash
 node apps/eval/dist/dossier.js init scripts/review/scope.local.json > dossier.json
@@ -260,15 +288,15 @@ rmdir "$keys"
 
 `pnpm test:admission` 在临时 Compose 项目执行[跨进程测试](review/admission-drill.mjs)。本机临时生成四套 Ed25519 密钥，私钥仅在测试进程内存中使用。API 和 Worker 各自读取相同的两个只读目录。一份包含合成决定，另一份包含测试公钥和服务端合成档案。写入新文件后先核对各容器内的摘要，再发起一次业务请求。测试结束自动清理临时目录和数据库卷。
 
-若复用已构建的 `aiao-ember:dev`，先编译评估工具，再运行 `node scripts/review/admission-drill.mjs`。检查输出的 `image` 与候选镜像一致。脚本依次对照缺少部署凭证、临时允许、撤销、恢复和再次关闭五份决定。`compared` 列出在临时允许阶段逐一核对过的七种访问，`decisions` 记录每次的载荷摘要和允许范围。见[复验结果](../requirements/plans/2026-12-17-release.md#离线判断与进程行为对照)。
+若复用已构建的 `momo:dev`，先编译评估工具，再运行 `node scripts/review/admission-drill.mjs`。检查输出的 `image` 与候选镜像一致。脚本依次对照缺少部署凭证、临时允许、撤销、恢复和再次关闭五份决定。`compared` 列出在临时允许阶段逐一核对过的七种访问，`decisions` 记录每次的载荷摘要和允许范围。见[复验结果](../requirements/plans/2026-12-17-release.md#离线判断与进程行为对照)。
 
-`EMBER_ADMISSION_BUILD` 取自本次镜像标识，`EMBER_ADMISSION_REGION` 采用合成账号的地区值。`EMBER_ADMISSION_DIR` 和 `EMBER_ADMISSION_TRUST` 分别指向决定与信任材料。四项均未设置时沿用日常联调的合成名单。设置其中任意一项即启用[签名检查](../packages/admission/src/index.ts)，配置不完整、开启任一 Beta、档案不符、签名失效或缺证时拒绝。服务端只识别预置合成账号。演练中的地区值不代表服务部署地点。
+`MOMO_ADMISSION_BUILD` 取自本次镜像标识，`MOMO_ADMISSION_REGION` 采用合成账号的地区值。`MOMO_ADMISSION_DIR` 和 `MOMO_ADMISSION_TRUST` 分别指向决定与信任材料。四项均未设置时沿用日常联调的合成名单。设置其中任意一项即启用[签名检查](../packages/admission/src/index.ts)，配置不完整、开启任一 Beta、档案不符、签名失效或缺证时拒绝。服务端只识别预置合成账号。演练中的地区值不代表服务部署地点。
 
 决定改为 `hold` 时，API 拒绝登录和原会话，Worker 暂停领取受限账号的记忆和导出任务，继续处理已确认的在线和外部删除。恢复演练要重新满足全部检查。临时签名没有真实批准效力，正式准入仍需真实证据、身份来源和独立签署。
 
 ## 实际观测
 
-`start`、`watch`、`report` 和 `stop` 接受同一个可选批次名。省略时沿用最初的 `ember-observation`。每次更换构建或开始新的七天窗口，都用不同的批次名隔离数据库、观测卷和主机记录。以下命令用于查看已启动的两组观测。
+`start`、`watch`、`report` 和 `stop` 接受同一个可选批次名。省略时沿用最初的 `momo-observation`。每次更换构建或开始新的七天窗口，都用不同的批次名隔离数据库、观测卷和主机记录。以下命令用于查看已启动的两组观测。
 
 ```bash
 pnpm observe:report                  # 最初的开发观测
@@ -285,7 +313,7 @@ pnpm observe:report rc-e49f90dddd2a  # 当前合成候选构建
 
 `delta.reclaimed` 是累计领取超过一次的事件数的增量。`expiredPeak` 是各采样时刻仍处于过期状态的任务数峰值。两次采样之间可发生多次接管。新构建的独立观测项目会在 Worker 启动前安装[领取记录](observation-claims.sql)，仅保存每次重新领取的时间和分类。`repeatClaims` 按实际领取时间归日，`expiredLease` 统计处理中租约到期后的接手，`requeued` 统计重新排队后被领取的次数，`unknown` 保留无法分类的领取。重新排队可能来自失败重试或人工重放。
 
-`claimHistory.through` 给出最近明细的时间范围上限。`recorded` 表示本次读取有明细，`partial` 表示尾段缺失，`unavailable` 表示没有明细，`inconsistent` 表示记录被改写、时间异常或与累计次数不符。证据不足的日期留空。旧批次沿用原始记录。运行 `docker build -t aiao-ember:claims-test .` 和 `node scripts/observation-drill.mjs aiao-ember:claims-test` 可在临时项目复验重试、过期接管和回滚，结束后清理该临时项目及卷。[两轮演练](../requirements/plans/2026-12-17-evaluation.md#过期接管与重新排队)与七天观测分开归档。
+`claimHistory.through` 给出最近明细的时间范围上限。`recorded` 表示本次读取有明细，`partial` 表示尾段缺失，`unavailable` 表示没有明细，`inconsistent` 表示记录被改写、时间异常或与累计次数不符。证据不足的日期留空。旧批次沿用原始记录。运行 `docker build -t momo:claims-test .` 和 `node scripts/observation-drill.mjs momo:claims-test` 可在临时项目复验重试、过期接管和回滚，结束后清理该临时项目及卷。[两轮演练](../requirements/plans/2026-12-17-evaluation.md#过期接管与重新排队)与七天观测分开归档。
 
 核对每日 `delta` 时同时查看 `unsettled`，其中列出收到普通回复后仍有未完成、失败或等待事件的小时编号和对应计数。计数器回退或完成数、重复领取数超过事件数时，受影响日的 `delta` 留空。发生在日末时还会影响次日的计算基数。账本单独核对，详见[复验记录](../requirements/plans/2026-12-17-evaluation.md#候选构建的首次整点复查)。
 

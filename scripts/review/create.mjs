@@ -25,10 +25,10 @@ await laboratory(
       '-T',
       '--no-deps',
       '-e',
-      'TEST_WORKER_URL=postgres://ember_worker:local-worker@postgres/ember',
+      'TEST_WORKER_URL=postgres://momo_worker:local-worker@postgres/momo',
       'api',
       'node',
-      'apps/api/tests/review-export.mjs'
+      'apps/api/tests/review-export.ts'
     );
     const build = docker(['inspect', '--format', '{{.Image}}', instance]);
     assert.equal(docker(['inspect', '--format', '{{.Image}}', compose('ps', '-q', 'mock')]), build);
@@ -41,11 +41,11 @@ await laboratory(
       const { samples: scenarios, version } = JSON.parse(readFileSync(file('scenarios.json')));
       const api = await start('api', [
         '-e',
-        'EMBER_EVALUATION=review',
+        'MOMO_EVALUATION=review',
         '-e',
-        'EMBER_GREETING=off',
+        'MOMO_GREETING=off',
         '-e',
-        `EMBER_SPEECH=${speech ? 'synthetic' : 'off'}`
+        `MOMO_SPEECH=${speech ? 'synthetic' : 'off'}`
       ]);
       assert.equal(docker(['inspect', '--format', '{{.Image}}', api.id]), build);
       const rows = await runBrowser(api, channel, scenarios);

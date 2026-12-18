@@ -1,13 +1,19 @@
 import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
-import { memoryList, type FactKey } from './memory.js';
+import type { FactKey } from '@meetmomo/momo-core';
+import type { AboutMe, MemoryScope } from '@meetmomo/momo-contract';
+import { memoryList } from './memory.js';
+import { candidateList } from './candidates.js';
+import { dropSources } from './understanding.js';
 import type { Transaction } from './index.js';
 
 export function isLocalUser(user: string) {
   return /^local:[a-z0-9_-]{1,32}$/.test(user);
 }
 
-type Scope = FactKey | 'all';
+type Scope = FactKey | MemoryScope | 'all';
+const scopeKind = { people: 'person', traits: 'trait' } as const;
+const isScope = (key: Scope): key is MemoryScope => key === 'people' || key === 'traits';
 type Account = { user_id: string; source_no: number; data_version: number; memory_version: number; memory: boolean };
 export async function consent(tx: Transaction, a: Account, allowed: boolean) {
   if (a.memory === allowed) return;
@@ -15,9 +21,16 @@ export async function consent(tx: Transaction, a: Account, allowed: boolean) {
     sql`update accounts set memory=${allowed},memory_version=memory_version+1 where user_id=${a.user_id}`
   );
   await tx.execute(
-    sql`update outbox set state='cancelled',lease_until=null where user_id=${a.user_id} and operation='memory' and state in ('queued','processing','failed')`
+    sql`update outbox set state='cancelled',lease_until=null where user_id=${a.user_id} and operation in ('memory','reflect') and state in ('queued','processing','failed')`
   );
-  await tx.execute(sql`update facts set value=null,state='blocked' where user_id=${a.user_id} and state='pending'`);
+  // An undecided proposal, or a trait still collecting evidence, from the old consent version never counts later.
+  await tx.execute(
+    sql`update memory_items set state='blocked',proposal=null where user_id=${a.user_id} and kind<>'fact' and state in ('proposed','collecting')`
+  );
+  // A revoked, unconfirmed interest keeps no readable label. The row id keeps each one distinct.
+  await tx.execute(
+    sql`update memory_items set value=null,state='blocked',item=case when item='' then '' else id::text end where user_id=${a.user_id} and kind='fact' and state='pending'`
+  );
   await tx.execute(
     sql`update turns set state='cancelled',lease_until=null where user_id=${a.user_id} and state in ('queued','processing','paused') and kind='normal'`
   );
@@ -27,19 +40,76 @@ export async function consent(tx: Transaction, a: Account, allowed: boolean) {
 // Preview and confirmation use exactly the same list under the account lock. The digest binds
 // optional selections and fragment changes, including a reply committed after preview.
 const numbers = (ids: number[]) => sql`${`{${ids.join(',')}}`}::integer[]`;
-export async function preview(tx: Transaction, a: Account, key: Scope, selected: number[] = []) {
+const texts = (values: string[]) => sql`${`{${values.map(v => JSON.stringify(v)).join(',')}}`}::text[]`;
+// The people or traits a scoped deletion targets: the whole kind, or one item with the changes that refer to it.
+async function scoped(tx: Transaction, key: Scope, item?: string) {
+  if (!isScope(key))
+    return { ids: [] as string[], sources: [] as number[], keys: [] as string[], names: [] as string[] };
+  const kind = scopeKind[key];
+  const rows = (
+    await tx.execute<{
+      id: string;
+      source_no: number;
+      name: string | null;
+      subject_id: string | null;
+    }>(sql`select id,source_no,proposal->>'name' as name,subject_id from memory_items
+      where kind=${kind} and (${item ?? null}::uuid is null or id=${item ?? null}::uuid or subject_id=${item ?? null}::uuid)`)
+  ).rows;
+  if (item && !rows.some(r => r.id === item && !r.subject_id)) return;
+  const ids = rows.map(r => r.id);
+  const sources = (
+    await tx.execute<{ source_no: number }>(
+      sql`select distinct source_no from memory_sources where item_id=any(${sql`${`{${ids.join(',')}}`}::uuid[]`})`
+    )
+  ).rows.map(r => r.source_no);
+  return {
+    ids,
+    sources: [...new Set([...rows.map(r => r.source_no), ...sources])],
+    keys: rows.filter(r => !r.subject_id).map(r => `${kind}:${r.id}`),
+    // A person's own name in a later message is a trace of them. A shared alias such as 我姐 is not.
+    names: rows.flatMap(r => (r.name && [...r.name].length >= 2 && !r.subject_id ? [r.name] : []))
+  };
+}
+export async function preview(tx: Transaction, a: Account, key: Scope, selected: number[] = [], item?: string) {
+  if (item && !isScope(key)) return;
+  const target = await scoped(tx, key, item);
+  if (!target) return;
   const fragments = (
-    await tx.execute<{ source_no: number; required: boolean; input: string; reply: string | null; state: string }>(sql`
-   select t.source_no,t.input,t.reply,t.state,
+    await tx.execute<{
+      source_no: number;
+      required: boolean;
+      input: string;
+      reply: string | null;
+      state: string;
+      used_keys: string[];
+    }>(sql`
+   select t.source_no,t.input,t.reply,t.state,t.used_keys,
       (${key}='all' or ${key}=any(t.used_keys) or t.state in ('queued','processing','paused') or
-       exists(select 1 from facts f where f.fact_key=${key} and (f.turn_id=t.id or (length(f.value)>0 and
-         (strpos(t.input,f.value)>0 or strpos(t.reply,f.value)>0))))) as required
+       exists(select 1 from memory_items f where f.kind='fact' and f.key=${key} and (f.turn_id=t.id or f.corrected_by=t.id or f.source_no=any(t.context_sources) or (length(f.value)>0 and
+         (strpos(t.input,f.value)>0 or strpos(t.reply,f.value)>0)))) or
+       t.source_no=any(${numbers(target.sources)}) or t.used_keys && ${texts(target.keys)} or
+       exists(select 1 from unnest(${texts(target.names)}) n where strpos(t.input,n)>0 or strpos(t.reply,n)>0)) as required
    from turns t where t.state<>'removed' and t.source_no<=${a.source_no} order by t.source_no`)
   ).rows;
-  const extras = fragments.filter(f => !f.required && selected.includes(f.source_no)).map(f => f.source_no);
-  const turns = fragments.filter(f => f.required || extras.includes(f.source_no)).map(f => f.source_no);
+  let extras = fragments.filter(f => !f.required && selected.includes(f.source_no)).map(f => f.source_no);
+  let sources = fragments.filter(f => f.required || extras.includes(f.source_no)).map(f => f.source_no);
+  // A reply that used a confirmed event or person is derived from its source and goes with it. So does one that
+  // used a trait every remaining source of which goes.
+  const derived = [
+    ...(
+      await tx.execute<{ key: string }>(
+        sql`select kind||':'||id as key from memory_items where kind in ('event','person','trait') and (${key}='all' or (kind<>'trait' and source_no=any(${numbers(sources)}))
+          or (kind='trait' and not exists(select 1 from memory_sources s where s.item_id=memory_items.id and not s.source_no=any(${numbers(sources)}))))`
+      )
+    ).rows.map(r => r.key),
+    ...target.keys
+  ];
+  for (const f of fragments) if (!f.required && f.used_keys.some(k => derived.includes(k))) f.required = true;
+  extras = extras.filter(n => !fragments.find(f => f.source_no === n)!.required);
+  sources = fragments.filter(f => f.required || extras.includes(f.source_no)).map(f => f.source_no);
+  const turns = sources;
   const facts = await tx.execute(
-    sql`select id from facts where (${key}='all' or fact_key=${key} or source_no=any(${numbers(extras)})) order by id`
+    sql`select id from memory_items where kind='fact' and (${key}='all' or key=${key} or source_no=any(${numbers(extras)})) order by id`
   );
   const files = await tx.execute(sql`select id from exports where revoked_at is null order by id`);
   const revision = createHash('sha256')
@@ -53,12 +123,16 @@ export async function preview(tx: Transaction, a: Account, key: Scope, selected:
         fragments,
         extras,
         facts.rows,
-        files.rows
+        files.rows,
+        derived,
+        target
       ])
     )
     .digest('hex');
   return {
     key,
+    ...(item ? { item } : {}),
+    items: target.ids,
     cutoff: a.source_no,
     revision,
     turns,
@@ -69,37 +143,60 @@ export async function preview(tx: Transaction, a: Account, key: Scope, selected:
   };
 }
 
-export async function erase(tx: Transaction, a: Account, key: Scope, revision: string, selected: number[] = []) {
-  const plan = await preview(tx, a, key, selected);
-  if (plan.revision !== revision) return;
+export async function erase(
+  tx: Transaction,
+  a: Account,
+  key: Scope,
+  revision: string,
+  selected: number[] = [],
+  item?: string
+) {
+  const plan = await preview(tx, a, key, selected, item);
+  if (!plan || plan.revision !== revision) return;
   const id = crypto.randomUUID();
   const proof = crypto.randomUUID();
   const hash = createHash('sha256').update(proof).digest('hex');
   const full = key === 'all';
+  // One person or trait is recorded as person:<id> or trait:<id>, so the cleanup check and a restore find it.
+  const recorded = item && isScope(key) ? `${scopeKind[key]}:${item}` : key;
   await tx.execute(
-    sql`insert into deletions(id,user_id,fact_key,cutoff,version,proof_hash,sources,extras) values(${id},${a.user_id},${key},${a.source_no},${a.data_version + 1},${hash},${numbers(plan.turns)},${numbers(plan.extras)})`
+    sql`insert into deletions(id,user_id,fact_key,cutoff,version,proof_hash,sources,extras) values(${id},${a.user_id},${recorded},${a.source_no},${a.data_version + 1},${hash},${numbers(plan.turns)},${numbers(plan.extras)})`
   );
   await tx.execute(sql`update accounts set data_version=data_version+1 where user_id=${a.user_id}`);
+  // One deletion for every kind of memory. Facts of the chosen key (or selected extras) go; proposals and
+  // confirmed events or habits go with any removed source. A correction is derived from its message, so
+  // removing the message removes the fact it corrected.
   await tx.execute(
-    sql`delete from facts where source_no<=${a.source_no} and (${full} or fact_key=${key} or source_no=any(${numbers(plan.extras)}))`
+    sql`delete from memory_items where user_id=${a.user_id} and ((source_no<=${a.source_no} and (${full}
+      or (kind='fact' and (key=${key} or source_no=any(${numbers(plan.extras)})))
+      or (kind in ('event','habit') and source_no=any(${numbers(plan.turns)}))))
+      or corrected_by in (select id from turns where user_id=${a.user_id} and source_no=any(${numbers(plan.turns)})))`
   );
+  // The chosen people or traits, then whatever other people and traits rested on the removed messages.
+  if (plan.items.length)
+    await tx.execute(
+      sql`delete from memory_items where user_id=${a.user_id} and id=any(${sql`${`{${plan.items.join(',')}}`}::uuid[]`})`
+    );
+  await dropSources(tx, a.user_id, plan.turns);
   // Preserve an independently authorized clause with its precise source, never the mixed original.
-  await tx.execute(sql`update facts set retained_by=${id} where source_no=any(${numbers(plan.turns)})`);
   await tx.execute(
-    sql`update turns set input=null,reply=null,state='removed',lease_until=null,removed_at=clock_timestamp(),used_keys='{}' where source_no=any(${numbers(plan.turns)})`
+    sql`update memory_items set retained_by=${id} where user_id=${a.user_id} and kind='fact' and source_no=any(${numbers(plan.turns)})`
   );
   await tx.execute(
-    sql`update audio_requests set revoked_at=clock_timestamp() where revoked_at is null and turn_id in (select id from turns where state='removed')`
+    sql`update turns set input=null,reply=null,state='removed',lease_until=null,removed_at=clock_timestamp(),used_keys='{}',context_sources='{}' where user_id=${a.user_id} and source_no=any(${numbers(plan.turns)})`
   );
   await tx.execute(
-    sql`update greetings set body=null,hidden_at=clock_timestamp() where hidden_at is null and (${full} or sent_at is null)`
+    sql`update audio_requests set revoked_at=clock_timestamp() where user_id=${a.user_id} and revoked_at is null and turn_id in (select id from turns where user_id=${a.user_id} and state='removed')`
+  );
+  await tx.execute(
+    sql`update greetings set body=null,hidden_at=clock_timestamp() where user_id=${a.user_id} and hidden_at is null and (${full} or sent_at is null)`
   );
   await tx.execute(
     sql`update conversations set revision=revision+1,revoked_at=case when ${full} then clock_timestamp() else revoked_at end where user_id=${a.user_id}`
   );
   await tx.execute(sql`update exports set revoked_at=clock_timestamp(),body=null where user_id=${a.user_id}`);
   await tx.execute(
-    sql`update outbox set state='cancelled',lease_until=null where user_id=${a.user_id} and operation in ('memory','export') and state<>'done'`
+    sql`update outbox set state='cancelled',lease_until=null where user_id=${a.user_id} and operation in ('memory','export','reflect') and state<>'done'`
   );
   for (const op of ['online', 'external', 'backup'])
     await tx.execute(sql`insert into outbox(user_id,operation,reference,data_version,consent_version)
@@ -110,19 +207,23 @@ export async function erase(tx: Transaction, a: Account, key: Scope, revision: s
     await tx.execute(sql`delete from relations where user_id=${a.user_id}`);
     await tx.execute(sql`delete from emotion_changes where user_id=${a.user_id}`);
     await tx.execute(
-      sql`update accounts set deleted_at=clock_timestamp(),memory=false,memory_version=memory_version+1,speech=false,speech_version=speech_version+1,greeting=false,greeting_version=greeting_version+1,greeting_start=null,region='unknown',timezone=null,last_input=null,paused_at=null where user_id=${a.user_id}`
+      sql`update accounts set deleted_at=clock_timestamp(),memory=false,reflection=false,events=false,people=false,traits=false,memory_version=memory_version+1,speech=false,speech_version=speech_version+1,greeting=false,greeting_version=greeting_version+1,greeting_start=null,region='unknown',timezone=null,last_input=null,paused_at=null where user_id=${a.user_id}`
     );
   }
   return { id, proof };
 }
 export async function deletionProgress(tx: Transaction, id: string, proof: string) {
   const hash = createHash('sha256').update(proof).digest('hex');
-  const rows = await tx.execute<{ operation: string; state: string; overdue: boolean }>(sql`select o.operation,o.state,
+  const rows = await tx.execute<{
+    operation: 'online' | 'external' | 'backup';
+    state: string;
+    overdue: boolean;
+  }>(sql`select o.operation,o.state,
     (o.operation='online' and o.state<>'done' and d.created_at<clock_timestamp()-interval '24 hours') as overdue from deletions d join outbox o on o.reference=d.id
     where d.id=${id} and d.proof_hash=${hash} and o.operation in ('online','external','backup') order by o.operation`);
   if (!rows.rowCount) return;
   return {
-    disabled: true,
+    disabled: true as const,
     stages: rows.rows,
     complete: rows.rows.length === 3 && rows.rows.every(r => r.state === 'done')
   };
@@ -140,10 +241,58 @@ export async function exportFile(tx: Transaction, a: Account, now: Date) {
 }
 export async function buildExport(tx: Transaction, id: string, at: Date) {
   const turns =
-    await tx.execute(sql`select t.input,t.reply,t.reply_id,t.committed_at from turns t join conversations c on t.conversation_id=c.id
+    await tx.execute(sql`select t.input,t.reply,t.reply_id,t.committed_at,t.context_sources,t.intent from turns t join conversations c on t.conversation_id=c.id
     where t.state='committed' and t.removed_at is null and c.revoked_at is null order by t.source_no`);
   const facts = await memoryList(tx, at);
+  // The user's own decisions and pending event and habit proposals. A rejected or revoked proposal keeps no
+  // content. People and traits are exported as the user sees them in “About me”: confirmed items only, never a
+  // pending proposal or evidence still being collected (MOMO-US-111 AC5).
+  const candidates = (
+    await tx.execute(sql`select m.kind,m.state,m.proposal,m.source_no,m.created_at,m.decided_at from memory_items m
+      join accounts a on a.user_id=m.user_id where m.kind in ('event','habit') and a.memory and m.state not in ('rejected','blocked') and m.data_version=a.data_version
+      order by m.source_no`)
+  ).rows;
+  const about = await aboutMe(tx, at);
   await tx.execute(
-    sql`update exports set body=${JSON.stringify({ turns: turns.rows, facts })}::jsonb where id=${id} and revoked_at is null and expires_at>${at}`
+    sql`update exports set body=${JSON.stringify({ turns: turns.rows, facts, candidates, about })}::jsonb where id=${id} and revoked_at is null and expires_at>${at}`
   );
+}
+
+// “About me” (MOMO-US-111 AC5): everything confirmed, by category, each with its sources. The page and the export
+// read this one view, so they always agree. It stores nothing of its own.
+export async function aboutMe(tx: Transaction, at: Date): Promise<AboutMe> {
+  const [account] = (
+    await tx.execute<{
+      memory: boolean;
+      memory_version: number;
+      data_version: number;
+      timezone: string | null;
+      user_id: string;
+    }>(sql`select user_id,memory,memory_version,data_version,timezone from accounts limit 1`)
+  ).rows;
+  if (!account?.memory) return { facts: [], events: [], habits: [], people: [], traits: [] };
+  const facts = (await memoryList(tx, at))
+    .filter(f => f.active && f.state === 'confirmed')
+    .map(f => ({ key: f.fact_key, value: f.value, sources: [f.source_no] }));
+  const items = (await candidateList(tx, account, at)).filter(
+    c => c.state === 'confirmed' || (c.kind === 'person' && c.state === 'ended')
+  );
+  // The proposal of each kind was written with that kind, so the cast only names what the row already holds.
+  const pick = <P>(kind: string) =>
+    items
+      .filter(c => c.kind === kind)
+      .map(c => ({
+        id: c.id,
+        state: c.state,
+        proposal: c.proposal as P | null,
+        sources: c.sources ?? [c.source_no],
+        ...(c.uncertain ? { uncertain: true } : {})
+      }));
+  return {
+    facts,
+    events: pick('event'),
+    habits: pick('habit'),
+    people: pick('person'),
+    traits: pick('trait')
+  } as AboutMe;
 }

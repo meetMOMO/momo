@@ -3,14 +3,14 @@ import { clientProbe } from './client-probe.mjs';
 import { controlPath, splitConfig, validateClient } from './load-split.mjs';
 
 const { port, key, location, web, bench, expectedBuild } = splitConfig(process.env);
-delete process.env.EMBER_LAB_KEY;
+delete process.env.MOMO_LAB_KEY;
 const api = { url: `http://127.0.0.1:${port}` };
 async function notify(step, data = {}) {
   const response = await fetch(api.url + controlPath + step, {
     method: 'POST',
     redirect: 'error',
     signal: AbortSignal.timeout(30000),
-    headers: { 'Content-Type': 'application/json', 'X-Ember-Lab': key },
+    headers: { 'Content-Type': 'application/json', 'X-Momo-Lab': key },
     body: JSON.stringify(data)
   });
   if (!response.ok) throw Error(`分机演练阶段 ${step} 被拒绝 ${response.status}`);

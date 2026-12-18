@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, accountChannel, chatApi } from './chat-api';
 import { useUiLanguage } from './i18n';
+import type { Channels } from '@meetmomo/momo-contract';
 
 const copy = {
   'zh-CN': {
@@ -25,14 +26,6 @@ const copy = {
   }
 } as const;
 
-interface Channels {
-  user: string;
-  available: { greeting: boolean; speech: boolean };
-  greeting: boolean;
-  speech: boolean;
-  paused: boolean;
-  inbox: { id: string; body: string; read_at: string | null }[];
-}
 export const tabId = crypto.randomUUID();
 export function announceChange(type: 'account' | 'agent' = 'account') {
   const bus = new BroadcastChannel(accountChannel);

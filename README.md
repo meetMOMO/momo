@@ -8,18 +8,18 @@ Momo 要在跨天对话中记得用户的近况，接受更正，也能按要求
 
 ## 工程与需求入口
 
-仓库使用 pnpm workspace 和 Nx 管理 TypeScript 项目。[文本 MVP 技术栈](requirements/plans/tech-stack.md)已确定。开发环境支持本机 Ollama `qwen3:8b` 和 `.env` 配置的 OpenAI 兼容模型。没有本机模型时只显示 OpenAI。另有[合成数据联调](scripts/README.md#本地联调)和 [Cloudflare Pages 测试页](https://dev.aiao-ember-test.pages.dev/cloudflare)。聊天功能仅在本地开发环境启用。
+仓库使用 pnpm workspace 和 Nx 管理 TypeScript 项目。[文本 MVP 技术栈](requirements/plans/tech-stack.md)已确定。开发环境支持本机 Ollama `qwen3:8b` 和 `.env` 配置的 OpenAI 兼容模型。没有本机模型时只显示 OpenAI。另有[合成数据联调](scripts/README.md#本地联调)和 [Cloudflare Pages 测试页](https://dev.momo-test.pages.dev/cloudflare)。聊天功能仅在本地开发环境启用。
 
 ```bash
 # Node.js 26，pnpm 版本见 package.json 的 packageManager
 pnpm install --frozen-lockfile
-pnpm nx dev ember  # 也可以用 pnpm dev。需要 Docker Compose，服务就绪后自动打开调试面板
+pnpm nx dev momo  # 也可以用 pnpm dev。需要 Docker Compose，服务就绪后自动打开调试面板
 # 以下命令在另一个终端运行
 pnpm dev:check   # 合成请求、后台消费和数据库隔离
 pnpm test-all    # 工作区检查、构建和单元测试
 ```
 
-- 打开[聊天页](http://127.0.0.1:5173/local)，查看当前模型。两种模型都可用时，可在登录、欢迎或聊天页切换，草稿会保留。首次使用时创建本机账号并设置至少 8 位口令，点击「开始聊天」。长期记忆默认关闭，可在「记忆与数据」中开启。[聊天模型说明](scripts/README.md#聊天模型切换)包括模型准备、登录、故障排查和实测命令。
+- 打开[聊天页](http://127.0.0.1:5173/local)，查看当前模型。两种模型都可用时，可在登录、欢迎或聊天页切换，草稿会保留。首次使用时创建本机账号并设置至少 8 位口令，点击「开始聊天」。长期记忆默认关闭，可在「记忆与数据」中开启。同一页还有「身边的人」和「生活习惯」两个试验开关（默认关闭），确认过的内容汇总在「关于我」；Worker 只有设置了 `MOMO_EXTRACT_MODEL` 才用本机模型提出这两类候选。[聊天模型说明](scripts/README.md#聊天模型切换)包括模型准备、登录、故障排查和实测命令。
 - [本地调试面板](http://127.0.0.1:4872/)集中显示服务和迁移状态，可运行一次合成请求，打开[模拟聊天](http://127.0.0.1:5173/chat)、[本地站点检测](http://127.0.0.1:5173/)和 [Cloudflare 本地预览](http://127.0.0.1:8788/cloudflare)。VS Code 也可按 F5 启动，见[本地联调](scripts/README.md#本地联调)。
 - [开发与脚本索引](scripts/README.md)说明单项目运行、依赖图、增量检查和添加项目的方法。
 - [需求管理](requirements/README.md)提供[故事进度](requirements/status-overview.md)、[逐项验收](requirements/capability-matrix.md)和[交付路线图](requirements/roadmap.md)。改动故事后运行 `pnpm audit:requirements:update`，提交前用 `pnpm audit:requirements` 校验。
@@ -47,14 +47,14 @@ pnpm test-all    # 工作区检查、构建和单元测试
 
 ### 2.1 技术选择与验证条件
 
-Web 端使用 React、Vite 和 React Router，样式由 Tailwind CSS 与 daisyUI 提供，UI SDK 按需处理聊天滚动与记忆编辑。TanStack Query 管理服务端数据，Hono RPC 共享接口类型，Zod 校验输入。API 与 Worker 使用 Drizzle ORM 和 `pg` 访问 PostgreSQL，Drizzle Kit 管理迁移。详见[技术栈与应用分工](requirements/plans/tech-stack.md)。
+Web 端使用 React、Vite 和 React Router，样式由 Tailwind CSS 与 daisyUI 提供。TanStack Query 管理服务端数据，`@meetmomo/momo-contract` 共享接口类型，Zod 校验输入。领域规则在 `@meetmomo/momo-core`，模型适配在 `@meetmomo/momo-llm`。API 与 Worker 使用 Drizzle ORM 和 `pg` 访问 PostgreSQL，Drizzle Kit 管理迁移。详见[技术栈与应用分工](requirements/plans/tech-stack.md)。
 
 | 决策 | 首版方案 | 什么时候调整 |
 | --- | --- | --- |
 | 会话运行时 | Node.js 上的 Hono API 通过 `handleTurn` 负责鉴权、生成、审核、提交和交付。重连只从业务库读取 | 更换运行时前须用合成数据证明提交失败时客户端收不到正文、恢复时不会读到已删数据、遥测无明文 |
 | 后台任务 | 事务内登记 `outbox` 事件。处理器从库中领取，复核授权和版本后写回。外部调度只传事件编号或触发扫描 | 调度中断时保留待办，恢复后按事件编号补跑。清理积压单独告警 |
 | 状态和检索 | PostgreSQL 保存会话、事实版本、情绪、设置和任务。先用结构化查询、时间过滤与关键词检索 | 首周用[本地 Letta SDK](requirements/plans/2026-12-17-letta-continuity.md)验证持久身份和纠错学习，仅用合成资料。持续选错历史版本时对照 Zep |
-| 人格和情绪 | 默认人格、账号风格和当轮回应方式分开管理，VAD 控制情绪延续 | 用[人工试聊和双人盲评](requirements/stories/release/EMBER-US-207-chat-review.md)检查实际措辞，状态回放另验 |
+| 人格和情绪 | 默认人格、账号风格和当轮回应方式分开管理，VAD 控制情绪延续 | 用[人工试聊和双人盲评](requirements/stories/release/MOMO-US-207-chat-review.md)检查实际措辞，状态回放另验 |
 | 生成和语音 | 用 `generateReply` 隔离模型调用，用 `synthesize` 封装情感语音。MiniMax TTS 为首个候选 | 以中文样本验证音色、情绪、首音频延迟和费用。语音异常时保留文本 |
 
 **每类数据只设一个写入方。** 会话服务写回复和关系状态，记忆服务写事实版本。外部记忆服务只接受可重建的索引。引入前先用合成数据对照测试。
@@ -121,7 +121,7 @@ sequenceDiagram
 
 ## 3. 记忆、人格与情绪
 
-以下为目标行为。已有[状态回放](requirements/stories/conversation/EMBER-US-003-emotion.md)和[五类事实版本](requirements/stories/memory/EMBER-US-102-fact-history.md)的工程证据。实际对话见[本机基线](requirements/plans/2026-12-17-tryout.md#本机基线)，新增验收见[路线图](requirements/roadmap.md)。
+以下为目标行为。已有[状态回放](requirements/stories/conversation/MOMO-US-003-emotion.md)和[五类事实版本](requirements/stories/memory/MOMO-US-102-fact-history.md)的工程证据。实际对话见[本机基线](requirements/plans/2026-12-17-tryout.md#本机基线)，新增验收见[路线图](requirements/roadmap.md)。
 
 ### 3.1 什么可以被记住
 

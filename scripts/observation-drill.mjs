@@ -8,7 +8,7 @@ import { root } from './workspace.mjs';
 
 const batch = `drill-${randomUUID().slice(0, 32)}`;
 const project = observationProject(batch);
-const image = process.argv[2] ?? 'aiao-ember:dev';
+const image = process.argv[2] ?? 'momo:dev';
 const build = execFileSync('docker', ['image', 'inspect', '--format', '{{.Id}}', image], { encoding: 'utf8' }).trim();
 const compose = (...args) =>
   execFileSync('docker', ['compose', '-p', project, '-f', 'compose.yaml', '-f', 'compose.observation.yaml', ...args], {
@@ -63,7 +63,7 @@ try {
   );
   let records;
   for (let i = 0; i < 20; i++) {
-    records = compose('exec', '-T', 'observer', 'cat', '/tmp/ember-samples.jsonl').split('\n').map(JSON.parse);
+    records = compose('exec', '-T', 'observer', 'cat', '/tmp/momo-samples.jsonl').split('\n').map(JSON.parse);
     if (records.some(r => r.type === 'sample')) break;
     await wait(250);
   }
@@ -107,7 +107,7 @@ try {
     '-U',
     'postgres',
     '-d',
-    'ember',
+    'momo',
     '-XAt',
     '-c',
     `select count(*),sum(claim_no),count(*) filter (where state='done') from outbox;

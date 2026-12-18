@@ -1,15 +1,9 @@
-import { randomBytes } from 'node:crypto';
-import { signedRehearsal, syntheticRegions } from '@aiao/ember-admission';
-import { greet } from './chat/greetings.js';
-import { ollamaProvider } from './chat/ollama.js';
-import { openaiProvider } from './chat/openai.js';
-import { chatRoutes } from './chat/routes.js';
-import { createEngine, startRunner } from './chat/engine.js';
-import { syntheticProvider } from './chat/policy.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { serve } from '@hono/node-server';
-import { checkDatabase, completed, connect, enqueue, isLocalUser } from '@aiao/ember-database';
-import { probeApi, type Stage } from '@aiao/ember-probe';
+import { checkDatabase, completed, connect, enqueue } from '@meetmomo/momo-database';
+import { probeApi, type Stage } from '@meetmomo/momo-probe';
+import { composeApi } from './compose.js';
+import { loadConfig } from './config.js';
 
 type Database = ReturnType<typeof connect>;
 const account = 'synthetic-a';
@@ -42,8 +36,9 @@ export async function runProbe(db: Database, mock: URL): Promise<Stage> {
 }
 
 if (import.meta.main) {
-  const db = connect();
-  const mock = new URL(process.env.MOCK_ORIGIN ?? 'http://127.0.0.1:4312');
+  const config = loadConfig(process.env);
+  const db = connect(config.database.url, config.database.poolMax);
+  const mock = config.mockOrigin;
   const app = probeApi(
     async () => {
       await checkDatabase(db, 'api');
@@ -52,62 +47,13 @@ if (import.meta.main) {
     },
     () => runProbe(db, mock)
   );
-  let schedule: NodeJS.Timeout | undefined;
-  const runners: ReturnType<typeof startRunner>[] = [];
-  if (process.env.EMBER_SYNTHETIC === 'true') {
-    const users = new Map([
-      ['synthetic-a', { password: 'local-a', region: syntheticRegions.get('synthetic-a')! }],
-      ['synthetic-b', { password: 'local-b', region: syntheticRegions.get('synthetic-b')! }]
-    ]);
-    const evaluation = process.env.EMBER_EVALUATION;
-    const count = evaluation === 'review' ? 30 : evaluation === 'isolated' ? 10 : 0;
-    for (let i = 0; i < count; i++) users.set(`lab-${i}`, { password: `lab-only-${i}`, region: 'unknown' });
-    const key = process.env.EMBER_SESSION_KEY ?? randomBytes(32).toString('hex');
-    const admitted = signedRehearsal(process.env);
-    const engine = createEngine(
-      db,
-      syntheticProvider(mock),
-      user => users.has(user) && (!admitted || admitted().includes(user))
-    );
-    engine.channels.speech = process.env.EMBER_SPEECH === 'synthetic';
-    engine.channels.greeting = process.env.EMBER_GREETING === 'synthetic';
-    if (engine.channels.greeting)
-      schedule = setInterval(() => {
-        for (const id of users.keys()) void greet(engine, id).catch(() => {});
-      }, 30000);
-    const runner = startRunner(engine, [...users.keys()]);
-    runners.push(runner);
-    app.route('/api/chat', chatRoutes(engine, { key, users }, runner.wake));
-    if (process.env.EMBER_LOCAL_PROJECT === 'aiao-ember' && !admitted && evaluation === undefined) {
-      const local = createEngine(db, ollamaProvider, isLocalUser);
-      local.preferOpenai = process.env.EMBER_CHAT_PROVIDER === 'openai';
-      if (local.preferOpenai || (process.env.OPENAI_API_KEY && process.env.OPENAI_MODEL)) {
-        try {
-          local.openai = openaiProvider(process.env);
-        } catch {
-          console.warn('Invalid OpenAI configuration. Check the development API settings.');
-        }
-      }
-      // Discover personal accounts only on successful login. No global account listing or RLS bypass.
-      const active: string[] = [];
-      const personal = startRunner(local, active);
-      runners.push(personal);
-      app.route(
-        '/api/local',
-        chatRoutes(local, { local: true, key: randomBytes(32).toString('hex') }, user => {
-          if (!active.includes(user)) active.push(user);
-          personal.wake(user);
-        })
-      );
-    }
-  }
+  const composed = composeApi(app, db, config);
   const server = serve({ fetch: app.fetch, port: 3000 });
   for (const signal of ['SIGTERM', 'SIGINT'])
     process.once(signal, async () => {
-      clearInterval(schedule);
       server.close();
       if ('closeAllConnections' in server) server.closeAllConnections();
-      await Promise.all(runners.map(runner => runner.stop()));
+      await composed.stop();
       await db.$client.end();
     });
 }

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import type { Database } from './index.js';
+import { dropSources, removeConversationMemory } from './understanding.js';
 
 export type Anchor = { seq: number; digest: string };
 export type Entry = Anchor & { record: string };
@@ -25,8 +26,8 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
   await db.transaction(async tx => {
     const {
       rows: [guard]
-    } = await tx.execute<{ isolated: boolean }>(sql`select current_database() like 'ember_restore_%'
-    and not has_database_privilege('ember_api',current_database(),'connect') and not has_database_privilege('ember_worker',current_database(),'connect')
+    } = await tx.execute<{ isolated: boolean }>(sql`select current_database() like 'momo_restore_%'
+    and not has_database_privilege('momo_api',current_database(),'connect') and not has_database_privilege('momo_worker',current_database(),'connect')
     and not exists(select 1 from pg_stat_activity where datname=current_database() and pid<>pg_backend_pid() and backend_type='client backend') as isolated`);
     if (!guard?.isolated) throw Error('restore must be isolated');
     const base = (await tx.execute<Anchor>(sql`select seq::int,digest from recovery.head for update`)).rows[0];
@@ -55,13 +56,11 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
       speech=${d.speech},speech_version=${d.speech_version},greeting=${d.greeting},greeting_version=${d.greeting_version},
       greeting_start=now() where user_id=${user} and deleted_at is null`);
         await tx.execute(
-          sql`update facts set state='blocked',value=null where user_id=${user} and state='pending' and consent_version<>${d.memory_version}`
+          sql`update memory_items set state='blocked',value=null where user_id=${user} and kind='fact' and state='pending' and consent_version<>${d.memory_version}`
         );
       } else if (op === 'revoke') {
         await tx.execute(sql`update conversations set revoked_at=now() where user_id=${user} and id=${d.id}`);
-        await tx.execute(
-          sql`delete from facts where user_id=${user} and turn_id in(select id from turns where conversation_id=${d.id})`
-        );
+        await removeConversationMemory(tx, user, d.id);
         await tx.execute(
           sql`update turns set state='removed',input=null,reply=null,removed_at=now() where user_id=${user} and conversation_id=${d.id}`
         );
@@ -74,13 +73,26 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
           sql`update accounts set data_version=${d.version},source_no=greatest(source_no,${d.cutoff}) where user_id=${user} and data_version<${d.version}`
         );
         // A snapshot from before 0013 still stores the original colors as preferences.
+        // The same scope as the original deletion, for every kind of memory.
         await tx.execute(
-          sql`delete from facts where user_id=${user} and source_no<=${d.cutoff} and (${full} or fact_key=${d.fact_key}
-            or (${d.fact_key}='color' and fact_key='preference' and value in ('蓝色','绿色'))
-            or source_no=any((select extras from deletions where id=${d.id})::int[]))`
+          sql`delete from memory_items where user_id=${user} and ((source_no<=${d.cutoff} and (${full}
+            or (kind='fact' and (key=${d.fact_key}
+              or (${d.fact_key}='color' and key='preference' and value in ('蓝色','绿色'))
+              or source_no=any((select extras from deletions where id=${d.id})::int[])))
+            or (kind in ('event','habit') and source_no=any((select sources from deletions where id=${d.id})::int[]))))
+            or corrected_by in (select t.id from turns t join deletions x on x.id=${d.id} where t.user_id=${user} and t.source_no=any(x.sources)))`
         );
+        // People and traits: the chosen kind or item, then whatever rested on the removed messages.
+        const [kind, item] = String(d.fact_key).split(':');
+        if (kind === 'people' || kind === 'traits')
+          await tx.execute(
+            sql`delete from memory_items where user_id=${user} and kind=${kind === 'people' ? 'person' : 'trait'} and source_no<=${d.cutoff}`
+          );
+        else if ((kind === 'person' || kind === 'trait') && item)
+          await tx.execute(sql`delete from memory_items where user_id=${user} and kind=${kind} and id=${item}::uuid`);
+        await dropSources(tx, user, Array.isArray(d.sources) ? d.sources : []);
         await tx.execute(
-          sql`update facts f set retained_by=${d.id} from deletions d where f.user_id=${user} and d.id=${d.id} and f.source_no=any(d.sources)`
+          sql`update memory_items f set retained_by=${d.id} from deletions d where f.user_id=${user} and f.kind='fact' and d.id=${d.id} and f.source_no=any(d.sources)`
         );
         await tx.execute(sql`update turns t set state='removed',used_keys='{}',input=null,reply=null,removed_at=now(),lease_until=null from deletions d
        where t.user_id=${user} and d.id=${d.id} and t.source_no<=d.cutoff and (${full} or t.source_no=any(d.sources) or d.fact_key=any(t.used_keys))`);
@@ -94,7 +106,7 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
           await tx.execute(sql`delete from greetings where user_id=${user}`);
           await tx.execute(sql`update conversations set revoked_at=now() where user_id=${user}`);
           await tx.execute(
-            sql`update accounts set deleted_at=now(),memory=false,speech=false,greeting=false,memory_version=memory_version+1,speech_version=speech_version+1,greeting_version=greeting_version+1,paused_at=null,last_input=null,timezone=null,region='unknown',greeting_start=null where user_id=${user}`
+            sql`update accounts set deleted_at=now(),memory=false,reflection=false,events=false,people=false,traits=false,speech=false,greeting=false,memory_version=memory_version+1,speech_version=speech_version+1,greeting_version=greeting_version+1,paused_at=null,last_input=null,timezone=null,region='unknown',greeting_start=null where user_id=${user}`
           );
         }
       }
@@ -105,6 +117,6 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
     await tx.execute(sql`alter table deletions enable trigger record_erasure`);
     await tx.execute(sql`select maintain_retention()`);
   });
-  await db.execute(sql`reindex table facts`);
+  await db.execute(sql`reindex table memory_items`);
   await db.execute(sql`reindex table turns`);
 }

@@ -4,19 +4,19 @@ import { readFileSync } from 'node:fs';
 
 // A prearranged private forwarding path may connect the two loopback ports.
 // No external hosts, credentials or Docker commands are accepted from the client.
-export const controlPath = '/__ember_handoff/';
+export const controlPath = '/__momo_handoff/';
 const site = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$/;
 
 // The reviewed scope stores the full hex ID. Docker inspect prefixes it with sha256:.
 export function candidateBuild(value) {
   if (value === undefined) return undefined;
   if (typeof value !== 'string' || !/^(?:sha256:)?[a-f0-9]{64}$/.test(value))
-    throw Error('EMBER_LAB_BUILD 需要完整的候选镜像 SHA256');
+    throw Error('MOMO_LAB_BUILD 需要完整的候选镜像 SHA256');
   return `sha256:${value.slice(-64)}`;
 }
 
 export function splitConfig(env) {
-  const { EMBER_LAB_PORT: port, EMBER_LAB_KEY: key, EMBER_LAB_SITE: location } = env;
+  const { MOMO_LAB_PORT: port, MOMO_LAB_KEY: key, MOMO_LAB_SITE: location } = env;
   if (
     typeof port !== 'string' ||
     !/^[1-9]\d{3,4}$/.test(port) ||
@@ -36,7 +36,7 @@ export function splitConfig(env) {
     port: Number(port),
     key,
     location,
-    expectedBuild: candidateBuild(env.EMBER_LAB_BUILD),
+    expectedBuild: candidateBuild(env.MOMO_LAB_BUILD),
     web: hash('../apps/web/src/chat.tsx'),
     bench: hash('../apps/web/bench/run.mjs')
   };
@@ -126,7 +126,7 @@ export function splitController(config, build, timeout = 300000) {
       if (
         !req.url.startsWith(controlPath) ||
         req.method !== 'POST' ||
-        req.headers['x-ember-lab'] !== config.key ||
+        req.headers['x-momo-lab'] !== config.key ||
         req.headers['content-type'] !== 'application/json'
       )
         return res.writeHead(403).end();

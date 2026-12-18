@@ -1,4 +1,5 @@
-import { asUser, sql, finishAttempt, reserve, type Transaction } from '@aiao/ember-database';
+import type { InboxItem } from '@meetmomo/momo-contract';
+import { asUser, sql, finishAttempt, reserve, type Transaction } from '@meetmomo/momo-database';
 import { lockAccount, Denied, type Account } from './store.js';
 import type { Engine } from './engine.js';
 
@@ -27,7 +28,7 @@ export async function greetingConsent(tx: Transaction, a: Account, allowed: bool
   await tx.execute(sql`update accounts set greeting=${allowed},timezone=${zone},greeting_version=greeting_version+1,
  greeting_start=case when ${allowed} and not greeting then ${at}::timestamptz else greeting_start end where user_id=${a.user_id}`);
   await tx.execute(
-    sql`update greetings set hidden_at=${at},body=null where hidden_at is null and (sent_at is null or (${!allowed} and read_at is null))`
+    sql`update greetings set hidden_at=${at},body=null where user_id=${a.user_id} and hidden_at is null and (sent_at is null or (${!allowed} and read_at is null))`
   );
 }
 async function eligible(tx: Transaction, a: Account, at: Date) {
@@ -45,7 +46,7 @@ async function eligible(tx: Transaction, a: Account, at: Date) {
 }
 export async function inbox(tx: Transaction) {
   return (
-    await tx.execute(
+    await tx.execute<InboxItem>(
       sql`select id,body,sent_at,read_at from greetings where channel_available('greeting') and sent_at is not null and hidden_at is null and body is not null order by sent_at desc`
     )
   ).rows;

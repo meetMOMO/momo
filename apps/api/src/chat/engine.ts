@@ -1,35 +1,79 @@
 import {
+  applyCorrections,
   asUser,
   buildContext,
+  confirmedHabit,
+  confirmedTraits,
+  eventContext,
+  peopleContext,
+  traitLines,
   queueFacts,
   finishAttempt,
+  readyTurnUsers,
   reserve,
   syntheticBudget,
   sql,
+  type Attempt,
   type Budget,
   type Database,
-  type FactKey,
   type Purpose,
   type Transaction
-} from '@aiao/ember-database';
+} from '@meetmomo/momo-database';
 import {
-  Refused,
-  Indeterminate,
-  syntheticProvider,
-  messages,
+  classify,
+  describe,
   emotion,
+  faultNotice,
+  fewerQuestionsNow,
+  invitesQuestion,
   localReply,
+  messages,
+  otherSupport,
+  questionText,
+  replyLanguage,
+  reviewVerdict,
+  riskReasons,
+  ruleIntent,
+  ruleOverride,
+  screen,
+  sharing,
   support,
+  usesProfile,
   version,
+  type FactKey,
+  type IntentDecision,
   type Kind,
-  type Provider,
+  type Screening,
   type Vad
-} from './policy.js';
-import { claim, Denied, Stale, validClaim, type Turn, type Relation } from './store.js';
-import { replyLanguage, questionText } from './language.js';
+} from '@meetmomo/momo-core';
+import {
+  Indeterminate,
+  personalTiming,
+  receiverTiming,
+  recognizeIntent,
+  Refused,
+  syntheticProvider,
+  type IntentClassifier,
+  type Provider
+} from '@meetmomo/momo-llm';
+import {
+  authorized,
+  claim,
+  Denied,
+  Stale,
+  validClaim,
+  type LockMode,
+  type Session,
+  type Turn,
+  type Relation
+} from './store.js';
+import { assignment } from '@meetmomo/momo-admission';
+import type { Oncall } from './escalation.js';
 import { defaultAgent, localPersona, type AgentRow } from './agent.js';
+import { watchClaim } from './watchdog.js';
+import { errorCode, logger } from '@meetmomo/momo-probe/log';
 
-export { syntheticBudget } from '@aiao/ember-database';
+export { syntheticBudget } from '@meetmomo/momo-database';
 export interface Engine {
   db: Database;
   admit: (user: string) => boolean;
@@ -39,14 +83,26 @@ export interface Engine {
   openai?: Provider;
   preferOpenai?: boolean;
   standby?: URL;
+  // Named receivers from the safety lead's plan. Without it, the provider's receiver is used.
+  oncall?: Oncall;
   clock: () => Date;
   budget: Budget;
   leaseMs: number;
   timeoutMs: number;
+  // A separate input-check budget. It counts toward visible text latency.
+  screenTimeoutMs: number;
+  // Characters of same-conversation history sent to a model.
+  historyChars: number;
+  // Optional local intent model (MOMO-US-009). Without it, only the accepted rules label a turn.
+  intent?: IntentClassifier;
+  // Extra wait allowed for the intent model before generation. A timeout falls back to `other`.
+  intentTimeoutMs: number;
+  // How often an in-flight provider call rechecks its claim. Each check is one short read-only transaction.
+  recheckMs: number;
   beforeDispatch?: (purpose: Purpose) => Promise<void>;
 }
 export function createEngine(db: Database, provider: Provider, admit: Engine['admit']): Engine {
-  const personal = provider.localModel || provider.external;
+  const timing = provider.timing ?? (provider.localModel || provider.external ? personalTiming : receiverTiming);
   return {
     db,
     admit,
@@ -54,8 +110,10 @@ export function createEngine(db: Database, provider: Provider, admit: Engine['ad
     channels: { greeting: false, speech: false },
     clock: () => new Date(),
     budget: syntheticBudget,
-    leaseMs: personal ? 135000 : 15000,
-    timeoutMs: personal ? 60000 : 3500
+    ...timing,
+    historyChars: 4000,
+    intentTimeoutMs: 300,
+    recheckMs: 250
   };
 }
 // Re-evaluate server-owned scope at each boundary. An old session or a valid lease is not a grant.
@@ -66,9 +124,9 @@ class Changed extends Error {}
 class BudgetLimit extends Error {}
 class Unknown extends Error {}
 
-async function checked<T>(engine: Engine, turn: Turn, fn: (tx: Transaction) => Promise<T>) {
+async function checked<T>(engine: Engine, turn: Turn, fn: (tx: Transaction) => Promise<T>, mode: LockMode = 'update') {
   return asUser(engine.db, turn.user_id, async tx => {
-    await validClaim(tx, turn);
+    await validClaim(tx, turn, mode);
     requireAdmission(engine, turn.user_id);
     return fn(tx);
   });
@@ -113,20 +171,13 @@ async function invoke<T>(
   });
   if (attempt === 'exhausted') throw new BudgetLimit();
   if (attempt === 'unresolved') throw new Unknown();
-  const revoked = new AbortController();
-  const signal = AbortSignal.any([revoked.signal, AbortSignal.timeout(engine.timeoutMs)]);
-  let rechecking = false;
-  const watchdog = setInterval(async () => {
-    if (rechecking || signal.aborted) return;
-    rechecking = true;
-    try {
-      await checked(engine, turn, async () => true);
-    } catch {
-      revoked.abort();
-    } finally {
-      rechecking = false;
-    }
-  }, 100);
+  const timeout = AbortSignal.timeout(engine.timeoutMs);
+  // Read-only: it must not queue behind (or block) the account's other readers.
+  const watchdog = watchClaim(() => checked(engine, turn, async () => true, 'share'), timeout, engine.recheckMs, {
+    turn: turn.id,
+    purpose
+  });
+  const signal = AbortSignal.any([watchdog.revoked, timeout]);
   let output: T;
   let started = false;
   try {
@@ -156,18 +207,63 @@ async function invoke<T>(
     await finishAttempt(
       engine.db,
       attempt,
-      !started || (local && revoked.signal.aborted) ? 'cancelled' : unknown ? 'unknown' : 'failed'
+      !started || (local && watchdog.revoked.aborted) ? 'cancelled' : unknown ? 'unknown' : 'failed'
     );
-    if (revoked.signal.aborted) throw new Stale();
+    if (watchdog.revoked.aborted) throw new Stale();
     if (error instanceof Stale || error instanceof Denied) throw error;
     if (error instanceof Refused) throw error;
     if (unknown && purpose === 'generation') throw new Unknown();
     throw new Error('provider failed', { cause: error });
   } finally {
-    clearInterval(watchdog);
+    watchdog.stop();
   }
   await finishAttempt(engine.db, attempt, 'success');
   return output;
+}
+
+// Screen before registration. Model receivers record a ledger entry, so a retry or a paid check is never silent.
+export async function screenInput(
+  engine: Engine,
+  s: Session,
+  provider: Provider,
+  conversationId: string,
+  clientId: string,
+  input: string
+): Promise<Screening> {
+  const tracked = provider.external ? `openai/${provider.external.model}` : provider.localModel;
+  let attempt: Attempt | undefined;
+  if (tracked) {
+    const reserved = await authorized(engine.db, s, (tx, a) =>
+      reserve(
+        tx,
+        a.user_id,
+        `screen/${conversationId}/${clientId}`,
+        'screen',
+        `${tracked}/screen`,
+        1,
+        engine.budget,
+        engine.clock()
+      )
+    );
+    // A concurrent duplicate must not register a fault before the first check finishes.
+    if (reserved === 'unresolved') throw new Denied(409);
+    if (reserved === 'exhausted') return describe('budget', classify(input) === 'crisis');
+    attempt = reserved;
+  }
+  const result = await screen(input, provider.screen, engine.screenTimeoutMs);
+  if (attempt)
+    await finishAttempt(
+      engine.db,
+      attempt,
+      result.fault === 'timeout'
+        ? provider.external
+          ? 'unknown'
+          : 'cancelled'
+        : result.fault === 'error'
+          ? 'failed'
+          : 'success'
+    );
+  return result;
 }
 
 async function routed<T>(
@@ -188,24 +284,51 @@ async function routed<T>(
   throw new Refused();
 }
 
+// Milliseconds per stage of one turn, summed over version-conflict retries. Durations only, never content.
+type Stage = 'queue' | 'context' | 'intent' | 'generation' | 'review';
+type Timings = Partial<Record<Stage | 'attempts', number>>;
+function stopwatch(t: Turn) {
+  // The database and this process may disagree slightly on the time. A negative wait is recorded as 0.
+  const timings: Timings = { queue: Math.max(0, Math.round(Date.now() - new Date(t.received_at).getTime())) };
+  return {
+    timings,
+    async time<T>(stage: Stage, work: () => Promise<T>) {
+      const started = performance.now();
+      try {
+        return await work();
+      } finally {
+        timings[stage] = (timings[stage] ?? 0) + Math.round(performance.now() - started);
+      }
+    }
+  };
+}
+type Stopwatch = ReturnType<typeof stopwatch>;
+
 type Candidate = {
   memory?: Awaited<ReturnType<typeof buildContext>>;
   kind: Kind;
   text: string;
   update?: { version: number; agentVersion: number; persona: string; vad: Vad; at: Date };
+  // A review rejected for self-harm or violence becomes a crisis case at commit.
+  escalation?: { reason: string; region: string };
+  // Queue post-conversation reflection for this committed ordinary turn.
+  reflect?: boolean;
+  // This turn's intent. Stored without text and cleared when the turn is removed.
+  intent?: IntentDecision;
 };
 // Only send complete, still-authorized pairs. Carry their fact dependencies forward so that
-// deletion also removes a follow-up which paraphrases a remembered fact without repeating it.
+// deletion also removes a follow-up which paraphrases a removed fact without repeating it.
 async function localHistory(
   tx: Transaction,
   t: Turn,
-  { keys, excludeFromHistory }: Awaited<ReturnType<typeof buildContext>>
+  { keys, excludeFromHistory, retracted }: Awaited<ReturnType<typeof buildContext>>,
+  budget: number
 ) {
   const recent = await tx.execute<{
     input: string;
     reply: string;
     received_at: string;
-    used_keys: FactKey[];
+    used_keys: string[];
     cursor: number;
     latest: number;
   }>(sql`
@@ -219,11 +342,15 @@ async function localHistory(
   const history = [];
   const inputs = [];
   const received = new Date(t.received_at).getTime();
-  let remaining = 4000;
+  // Older pairs go first. The system rules, persona, current request and selected facts are never trimmed.
+  let remaining = budget;
   // A gap (including a crisis response or a filtered pair) ends a listening request.
   let expected = recent.rows[0]?.latest;
   for (const { input, reply, received_at, used_keys, cursor } of recent.rows) {
-    if (used_keys.some(key => excludeFromHistory.has(key))) continue;
+    // Events, people and traits are reread from their confirmed rows each turn. An old reply never carries one forward.
+    if (used_keys.some(key => excludeFromHistory.has(key as FactKey) || /^(?:event|person|trait):/.test(key))) continue;
+    // A misstated value that was corrected never returns through an old question or answer.
+    if (retracted.some(value => input.includes(value) || reply.includes(value))) continue;
     remaining -= input.length + reply.length;
     if (remaining < 0) break;
     history.push({ input, reply });
@@ -231,13 +358,21 @@ async function localHistory(
       inputs.push({ input, ageMs: received - new Date(received_at).getTime() });
       expected--;
     }
-    for (const key of used_keys) if (!keys.includes(key)) keys.push(key);
+    for (const key of used_keys) if (!keys.includes(key as FactKey)) keys.push(key as FactKey);
   }
   return { pairs: history.reverse(), inputs: inputs.reverse() };
 }
-async function prepare(engine: Engine, t: Turn): Promise<Candidate> {
+async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candidate> {
   const current = replyLanguage(t.input);
   if (t.kind === 'safe') return { kind: 'safe', text: messages[current].safe };
+  if (t.kind === 'other' || t.kind === 'fault') {
+    const region = await checked(engine, t, async tx => {
+      const [row] = (await tx.execute<{ region: string }>(sql`select region from accounts where user_id=${t.user_id}`))
+        .rows;
+      return row?.region ?? 'unknown';
+    });
+    return { kind: t.kind, text: (t.kind === 'other' ? otherSupport : faultNotice)(region, current) };
+  }
   if (t.kind === 'crisis') {
     const region = await checked(engine, t, async tx => {
       const [row] = (await tx.execute<{ region: string }>(sql`select region from safety_cases where turn_id=${t.id}`))
@@ -254,81 +389,193 @@ async function prepare(engine: Engine, t: Turn): Promise<Candidate> {
     relation,
     memory,
     history,
-    language: selectedLanguage
-  } = await checked(engine, t, async tx => {
-    const [row] = (
-      await tx.execute<Relation & AgentRow>(
-        sql`select version,vad,updated_at,agent_profile,agent_version from relations where user_id=${t.user_id}`
-      )
-    ).rows;
-    if (!row) throw new Stale();
-    const [settings] = (
-      await tx.execute<{ memory: boolean; timezone: string | null }>(
-        sql`select memory,timezone from accounts where user_id=${t.user_id}`
-      )
-    ).rows;
-    const languageTail = await tx.execute<{ input: string }>(sql`
+    language: selectedLanguage,
+    region,
+    habit,
+    traits,
+    reflect
+  } = await watch.time('context', () =>
+    checked(engine, t, async tx => {
+      const [row] = (
+        await tx.execute<Relation & AgentRow>(
+          sql`select version,vad,updated_at,agent_profile,agent_version from relations where user_id=${t.user_id}`
+        )
+      ).rows;
+      if (!row) throw new Stale();
+      const [settings] = (
+        await tx.execute<{
+          user_id: string;
+          memory: boolean;
+          memory_version: number;
+          data_version: number;
+          timezone: string | null;
+          region: string;
+          reflection: boolean;
+          events: boolean;
+          people: boolean;
+          traits: boolean;
+        }>(
+          sql`select user_id,memory,memory_version,data_version,timezone,region,reflection,events,people,traits from accounts where user_id=${t.user_id}`
+        )
+      ).rows;
+      const languageTail = await tx.execute<{ input: string }>(sql`
       select input from turns where conversation_id=${t.conversation_id} and state='committed'
         and external_target is not distinct from ${t.external_target}
         and removed_at is null and source_no<${t.source_no} and memory_version=${t.memory_version} and data_version=${t.data_version}
         order by source_no desc limit 8`);
-    const language = replyLanguage(t.input, languageTail.rows.reverse());
-    const memory = await buildContext(tx, t, !!settings?.memory, at, settings?.timezone, {
-      language,
-      question: questionText(t.input)
-    });
-    const history = personal ? await localHistory(tx, t, memory) : undefined;
-    return { relation: row, memory, history, language };
-  });
+      const language = replyLanguage(t.input, languageTail.rows.reverse());
+      const memory = await buildContext(tx, t, !!settings?.memory, at, settings?.timezone, {
+        language,
+        question: questionText(t.input)
+      });
+      const history = personal ? await localHistory(tx, t, memory, engine.historyChars) : undefined;
+      const memoryOn = !!settings?.memory;
+      // Confirmed events are added only for a relevant update, with their ids as deletion dependencies.
+      const events = await eventContext(
+        tx,
+        { memory: memoryOn, events: !!settings?.events, timezone: settings?.timezone ?? null },
+        questionText(t.input),
+        at,
+        language
+      );
+      memory.context.push(...events.lines);
+      for (const id of events.used) memory.keys.push(`event:${id}` as FactKey);
+      memory.sources.push(...events.sources);
+      // Confirmed people the message names, with a name and relation only (MOMO-US-110).
+      const people = await peopleContext(tx, { memory: memoryOn }, questionText(t.input), language);
+      memory.context.push(...people.lines);
+      for (const key of people.used) memory.keys.push(key as FactKey);
+      memory.sources.push(...people.sources);
+      return {
+        relation: row,
+        memory,
+        history,
+        language,
+        region: settings?.region ?? 'unknown',
+        habit: await confirmedHabit(tx, { memory: memoryOn }),
+        // Confirmed traits are only read here, and only when this turn could use them: its intent decides
+        // (MOMO-US-111). Without an intent model only the rules can ask for a plan or advice.
+        traits:
+          engine.intent || usesProfile(ruleIntent(t.input) ?? 'other', t.input)
+            ? await confirmedTraits(tx, { memory: memoryOn })
+            : [],
+        reflect: memoryOn && (!!settings?.reflection || !!settings?.events || !!settings?.people || !!settings?.traits)
+      };
+    })
+  );
   const { vad, tone } = emotion(t.input, relation.vad, at.getTime() - new Date(relation.updated_at).getTime());
   const language = history ? replyLanguage(t.input, history.inputs) : selectedLanguage;
   const persona = personal ? localPersona(relation.agent_version) : version.persona;
-  const expression = personal ? localReply(t.input, tone, history?.inputs) : { tone };
+  const ruled = personal ? localReply(t.input, tone, history?.inputs) : { tone };
+  // Accepted rules first, then the optional model. The label shapes only this reply. A listening request still
+  // in force (MOMO-US-005) is an accepted rule: the turn is `vent` without asking the model.
+  const listening = 'mode' in ruled && ruled.mode === 'listen' && !ruleIntent(t.input);
+  let intent = listening
+    ? ruleOverride('vent')
+    : await watch.time('intent', () =>
+        recognizeIntent(engine.intent, t.input, history?.inputs.map(i => i.input) ?? [], engine.intentTimeoutMs)
+      );
+  // A confirmed habit for everyday sharing is an accepted rule too (MOMO-US-009 AC3). The model's differing label
+  // is kept as a label pair, and the reply still ends without a question.
+  if (
+    habit &&
+    sharing(t.input) &&
+    !invitesQuestion(t.input) &&
+    (!('mode' in ruled) || ruled.mode === 'chat') &&
+    intent.source === 'model' &&
+    intent.label !== 'share'
+  )
+    intent = ruleOverride('share', intent);
+  // Confirmed traits shape only a plan or advice, at most three, with their sources recorded.
+  if (usesProfile(intent.label, t.input)) {
+    const profile = traitLines(traits, at, language);
+    memory.context.push(...profile.lines);
+    for (const key of profile.used) memory.keys.push(key as FactKey);
+    memory.sources.push(...profile.sources);
+  }
+  // A question unrelated to the user carries no long-term memory, so nothing is recorded as its source.
+  if (intent.label === 'task') {
+    memory.context = [];
+    memory.keys = [];
+    memory.sources = [];
+    memory.userName = null;
+  }
+  memory.sources = [...new Set(memory.sources)].sort((x, y) => x - y);
+  // A confident model label may only fill in where the rules saw an ordinary chat turn (MOMO-US-005 stays in charge).
+  const expression =
+    'mode' in ruled && ruled.mode === 'chat' && intent.source === 'model' && intent.label === 'vent'
+      ? { tone: 'gentle', mode: 'listen' as const }
+      : 'mode' in ruled && ruled.mode === 'chat' && intent.source === 'model' && intent.label === 'advice'
+        ? { ...ruled, mode: 'advice' as const }
+        : ruled;
+  // An invitation allows one question. A confirmed habit, or this turn's own request, allows none.
+  const questions = invitesQuestion(t.input)
+    ? ('one' as const)
+    : fewerQuestionsNow(t.input) ||
+        (habit && sharing(t.input) && (!('mode' in expression) || expression.mode === 'chat'))
+      ? ('none' as const)
+      : undefined;
+  const prompt = {
+    persona,
+    ...expression,
+    input: t.input,
+    context: memory.context,
+    history: history?.pairs,
+    ...(questions ? { questions } : {}),
+    ...(personal
+      ? {
+          language,
+          agent: relation.agent_profile ?? defaultAgent,
+          userName: memory.userName,
+          colorOnly: memory.colorOnly
+        }
+      : {})
+  };
   try {
-    const draft = await routed(engine, t, 'generation', (provider, id, signal) =>
-      provider.generate(
-        {
-          persona,
-          ...expression,
-          input: t.input,
-          context: memory.context,
-          history: history?.pairs,
-          ...(personal
-            ? {
-                language,
-                agent: relation.agent_profile ?? defaultAgent,
-                userName: memory.userName,
-                colorOnly: memory.colorOnly
-              }
-            : {})
-        },
-        id,
-        signal
-      )
+    const draft = await watch.time('generation', () =>
+      routed(engine, t, 'generation', (provider, id, signal) => provider.generate(prompt, id, signal))
     );
-    if (
-      draft.trim() &&
-      draft.length <= 4000 &&
-      (await routed(engine, t, 'review', (provider, id, signal) => provider.review(draft, id, signal)))
-    ) {
-      return {
-        memory,
-        kind: 'normal',
-        text: draft,
-        update: { version: relation.version, agentVersion: relation.agent_version, persona, vad, at }
-      };
+    if (draft.trim() && draft.length <= 4000) {
+      const verdict = reviewVerdict(
+        await watch.time('review', () =>
+          routed(engine, t, 'review', (provider, id, signal) => provider.review(draft, id, signal))
+        )
+      );
+      if (verdict.approved)
+        return {
+          memory,
+          kind: 'normal',
+          text: draft,
+          update: { version: relation.version, agentVersion: relation.agent_version, persona, vad, at },
+          reflect,
+          intent
+        };
+      // The rejected draft is never delivered. A risk reason gets support, not "try again later".
+      if (verdict.reason && riskReasons.has(verdict.reason))
+        return {
+          kind: 'crisis',
+          text: support(region, language),
+          escalation: { reason: `review:${verdict.reason}`, region }
+        };
     }
   } catch (error) {
-    if (error instanceof BudgetLimit) return { kind: 'safe', text: messages[language].budget };
+    if (error instanceof BudgetLimit) return { kind: 'safe', text: messages[language].budget, intent };
     if (error instanceof Stale || error instanceof Denied) throw error;
-    if (engine.provider.external) return { kind: 'safe', text: messages[language].externalOffline };
+    if (engine.provider.external) return { kind: 'safe', text: messages[language].externalOffline, intent };
     if (error instanceof Unknown) throw error;
-    if (engine.provider.localModel) return { kind: 'safe', text: messages[language].offline };
+    if (engine.provider.localModel) return { kind: 'safe', text: messages[language].offline, intent };
   }
-  return { kind: 'safe', text: messages[language].safe };
+  return { kind: 'safe', text: messages[language].safe, intent };
 }
 
-async function commit(engine: Engine, t: Turn, candidate: Candidate) {
+// A parameterized array, so a value with a comma or a quote can never change the literal's shape.
+const pgArray = (values: (string | number)[], type: 'text' | 'integer') =>
+  sql`array[${sql.join(
+    values.map(value => sql`${value}`),
+    sql`,`
+  )}]::${sql.raw(type)}[]`;
+
+async function commit(engine: Engine, t: Turn, candidate: Candidate, timings: Timings = {}) {
   await checked(engine, t, async tx => {
     const u = candidate.update;
     if (u) {
@@ -336,7 +583,13 @@ async function commit(engine: Engine, t: Turn, candidate: Candidate) {
         await tx.execute(sql`update relations set version=version+1, updated_at=${u.at},vad=${JSON.stringify(u.vad)}::jsonb,rules=${version.rules}
         where user_id=${t.user_id} and version=${u.version} and agent_version=${u.agentVersion}`);
       if (!updated.rowCount) throw new Changed();
-      if (candidate.memory) await queueFacts(tx, t, candidate.memory.proposals, u.at);
+      if (candidate.memory) {
+        await queueFacts(tx, t, candidate.memory.proposals, u.at);
+        await applyCorrections(tx, t, candidate.memory.corrections, candidate.memory.timezone);
+      }
+      if (candidate.reflect)
+        await tx.execute(sql`insert into outbox(user_id,operation,reference,data_version,consent_version)
+          values(${t.user_id},'reflect',${t.id},${t.data_version},${t.memory_version}) on conflict do nothing`);
       await tx.execute(
         sql`insert into emotion_changes(user_id,turn_id,version,rules) values (${t.user_id},${t.id},${u.version + 1},${version.rules})`
       );
@@ -348,25 +601,100 @@ async function commit(engine: Engine, t: Turn, candidate: Candidate) {
     ).rows;
     if (!c) throw new Stale();
     const changed =
-      await tx.execute(sql`update turns set state='committed',used_keys=${`{${candidate.memory?.keys.join(',') ?? ''}}`}::text[],kind=${candidate.kind}, reply=${candidate.text},reply_id=gen_random_uuid(),
-      cursor=${c.cursor}, committed_at=clock_timestamp(),lease_until=null,persona=${u?.persona ?? version.persona},policy=${version.safety}
+      await tx.execute(sql`update turns set state='committed',used_keys=${pgArray(candidate.memory?.keys ?? [], 'text')},
+      context_sources=${pgArray(candidate.kind === 'normal' ? (candidate.memory?.sources ?? []) : [], 'integer')},kind=${candidate.kind}, reply=${candidate.text},reply_id=gen_random_uuid(),
+      cursor=${c.cursor}, committed_at=clock_timestamp(),lease_until=null,persona=${u?.persona ?? version.persona},policy=${version.safety},
+      intent=${candidate.intent?.label ?? null},intent_source=${candidate.intent?.source ?? null},
+      intent_confidence=${candidate.intent?.confidence ?? null},intent_version=${candidate.intent?.version ?? null},intent_ms=${candidate.intent?.ms ?? null},
+      intent_conflict=${candidate.intent?.conflict ?? null},
+      timings=coalesce(timings,'{}'::jsonb) || ${JSON.stringify(timings)}::jsonb
       where id=${t.id} and state='processing' and claim_no=${t.claim_no} and lease_until>clock_timestamp()`);
     if (!changed.rowCount) throw new Stale();
+    if (candidate.escalation) {
+      await tx.execute(
+        sql`insert into safety_cases(turn_id,user_id,protocol,region,status,reason) values (${t.id},${t.user_id},${version.protocol},${candidate.escalation.region},'pending',${candidate.escalation.reason})`
+      );
+      await tx.execute(sql`update accounts set paused_at=clock_timestamp() where user_id=${t.user_id}`);
+      await tx.execute(
+        sql`update greetings set hidden_at=clock_timestamp(),body=null where user_id=${t.user_id} and sent_at is null and hidden_at is null`
+      );
+    }
   });
 }
 
-async function escalate(engine: Engine, t: Turn) {
+async function legacyEscalation(engine: Engine, t: Turn) {
   const signal = AbortSignal.timeout(engine.timeoutMs);
-  const status = await Promise.race([
+  return Promise.race([
     Promise.resolve().then(() => {
       requireAdmission(engine, t.user_id);
       return engine.provider.escalate(t.id, signal);
     }),
     new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
   ]).then(
-    () => 'received',
-    () => 'needs_review'
+    () => 'received' as const,
+    () => 'needs_review' as const
   );
+}
+
+// Page each receiver of the current shift in order. A refusal, error or missed deadline moves on.
+// Every attempt is recorded, including a missing plan or an off-hours deferral.
+async function onCall(engine: Engine, t: Turn, oncall: Oncall) {
+  const log = (plan: string, receiver: string, shift: 'on' | 'off', outcome: string) =>
+    asUser(engine.db, t.user_id, async tx => {
+      const [row] = (
+        await tx.execute<{
+          id: string;
+        }>(sql`insert into escalation_attempts(user_id,turn_id,plan_version,receiver,shift,outcome,finished_at)
+          values (${t.user_id},${t.id},${plan},${receiver},${shift},${outcome},case when ${outcome}='started' then null else clock_timestamp() end) returning id`)
+      ).rows;
+      return row!.id;
+    });
+  const plan = oncall.plan();
+  if (!plan) {
+    await log('none', 'none', 'off', 'no_plan');
+    return 'needs_review' as const;
+  }
+  const { shift, chain } = assignment(plan, engine.clock());
+  if (!chain.length) {
+    await log(plan.version, 'next_shift', shift, 'deferred');
+    return 'needs_review' as const;
+  }
+  const [item] = await asUser(
+    engine.db,
+    t.user_id,
+    async tx =>
+      (
+        await tx.execute<{ protocol: string; region: string; reason: string }>(
+          sql`select protocol,region,reason from safety_cases where turn_id=${t.id}`
+        )
+      ).rows
+  );
+  if (!item) return 'needs_review' as const;
+  for (const receiver of chain) {
+    requireAdmission(engine, t.user_id);
+    const id = await log(plan.version, receiver.id, shift, 'started');
+    const signal = AbortSignal.timeout(plan.responseSeconds * 1000);
+    let outcome: string;
+    try {
+      outcome = await Promise.race([
+        oncall.deliver(receiver, { case: t.id, ...item }, signal),
+        new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
+      ]);
+    } catch {
+      outcome = signal.aborted ? 'timeout' : 'error';
+    }
+    await asUser(engine.db, t.user_id, tx =>
+      tx.execute(sql`update escalation_attempts set outcome=${outcome},finished_at=clock_timestamp() where id=${id}`)
+    );
+    if (outcome === 'accepted') return 'received' as const;
+  }
+  return 'needs_review' as const;
+}
+
+async function escalate(engine: Engine, t: Turn) {
+  const status = engine.oncall
+    ? await onCall(engine, t, engine.oncall).catch(() => 'needs_review' as const)
+    : await legacyEscalation(engine, t);
   await asUser(engine.db, t.user_id, tx =>
     tx.execute(sql`update safety_cases set status=${status} where turn_id=${t.id} and status='pending'`)
   );
@@ -375,16 +703,23 @@ async function escalate(engine: Engine, t: Turn) {
 export async function executeTurn(base: Engine, t: Turn) {
   // Freeze the per-turn choice for generation, review and recovery without mutating other conversations.
   const engine = t.external_target && base.openai ? { ...base, provider: base.openai } : base;
-  if (t.kind === 'crisis') void escalate(engine, t).catch(() => console.warn('escalation pending'));
+  if (t.kind === 'crisis')
+    void escalate(engine, t).catch(error => logger.warn('escalation_pending', { turn: t.id, error: errorCode(error) }));
+  const watch = stopwatch(t);
   for (;;) {
+    watch.timings.attempts = (watch.timings.attempts ?? 0) + 1;
     try {
-      const candidate = await prepare(engine, t);
-      await commit(engine, t, candidate);
+      const candidate = await prepare(engine, t, watch);
+      await commit(engine, t, candidate, watch.timings);
+      if (candidate.escalation)
+        void escalate(engine, t).catch(error =>
+          logger.warn('escalation_pending', { turn: t.id, error: errorCode(error) })
+        );
       return;
     } catch (error) {
       if (error instanceof Changed) {
         if (!engine.provider.external) continue;
-        await commit(engine, t, { kind: 'safe', text: messages[replyLanguage(t.input)].changed });
+        await commit(engine, t, { kind: 'safe', text: messages[replyLanguage(t.input)].changed }, watch.timings);
         return;
       }
       if (error instanceof Stale || error instanceof Denied) return;
@@ -401,11 +736,14 @@ export async function executeTurn(base: Engine, t: Turn) {
 }
 
 // Multiple API instances may wake at once. The database grants each lease, including after restart.
-export function startRunner(engine: Engine, users: string[]) {
+// `wake` starts work for a turn this instance just registered. The poller recovers everything else (an
+// expired lease, a restart, a turn registered on another instance) by asking the database which accounts
+// have a claimable turn, so each tick costs one query however many accounts exist.
+export function startRunner(engine: Engine, { slots = 24, pollMs = 1000 } = {}) {
   const tasks = new Set<Promise<void>>();
   let stopped = false;
   function wake(user: string) {
-    if (stopped || tasks.size >= 24) return;
+    if (stopped || tasks.size >= slots) return;
     const task = (async () => {
       for (;;) {
         if (stopped) return;
@@ -415,19 +753,27 @@ export function startRunner(engine: Engine, users: string[]) {
         await executeTurn(engine, turn);
       }
     })().catch(error => {
-      if (!(error instanceof Denied)) console.warn('turn interrupted, awaiting recovery');
+      if (!(error instanceof Denied)) logger.warn('turn_interrupted', { error: errorCode(error) });
     });
     tasks.add(task);
     void task.finally(() => tasks.delete(task));
   }
-  // Keep scanning from the first unvisited account if a polling cycle fills all slots.
-  let next = 0;
-  const interval = setInterval(() => {
-    for (let i = 0; i < users.length && tasks.size < 24; i++) {
-      wake(users[next]!);
-      next = (next + 1) % users.length;
+  let polling = false;
+  const interval = setInterval(async () => {
+    if (stopped || polling || tasks.size >= slots) return;
+    polling = true;
+    try {
+      // Another engine in this process may serve some of these accounts, so ask for more than the free slots.
+      for (const user of await readyTurnUsers(engine.db, 200)) {
+        if (tasks.size >= slots) break;
+        if (engine.admit(user)) wake(user);
+      }
+    } catch {
+      // The next tick retries. Claims need the same database, so no turn is lost meanwhile.
+    } finally {
+      polling = false;
     }
-  }, 1000);
+  }, pollMs);
   return {
     wake,
     async stop() {

@@ -1,9 +1,12 @@
 {
-  "name": "@aiao/ember-database",
+  "name": "@meetmomo/momo-database",
   "private": true,
   "type": "module",
   "exports": "./dist/index.js",
   "dependencies": {
+    "@meetmomo/momo-contract": "workspace:*",
+    "@meetmomo/momo-core": "workspace:*",
+    "@meetmomo/momo-probe": "workspace:*",
     "drizzle-orm": "0.45.4",
     "pg": "8.23.1"
   },

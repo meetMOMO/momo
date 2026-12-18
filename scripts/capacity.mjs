@@ -12,9 +12,9 @@ async function eventually(check, timeout = 15000) {
   throw new Error(`timeout: ${check.toString().slice(0, 90)}`);
 }
 await laboratory(async ({ start, docker, compose, psql }) => {
-  const previous = process.env.EMBER_PREVIOUS_IMAGE ?? 'aiao-ember:rollback-v1';
+  const previous = process.env.MOMO_PREVIOUS_IMAGE ?? 'momo:rollback-v1';
   if (!docker(['image', 'ls', '--quiet', previous]))
-    docker(['build', '--build-arg', 'EMBER_EVENT_FORMAT=1', '-t', previous, '.']);
+    docker(['build', '--build-arg', 'MOMO_EVENT_FORMAT=1', '-t', previous, '.']);
   const old = await start('api', [], 'old-api', previous);
   const api = await start('api');
   const image = id => docker(['inspect', '-f', '{{.Image}}', id]);
@@ -28,7 +28,7 @@ await laboratory(async ({ start, docker, compose, psql }) => {
   async function call(server, path, method = 'GET', payload) {
     return fetch(`${server.url}/api/chat${path}`, {
       method,
-      headers: { cookie, 'Content-Type': 'application/json', 'X-Ember': 'chat' },
+      headers: { cookie, 'Content-Type': 'application/json', 'X-Momo': 'chat' },
       body: payload && JSON.stringify(payload),
       signal: AbortSignal.timeout(8000)
     });
@@ -71,14 +71,14 @@ await laboratory(async ({ start, docker, compose, psql }) => {
   await eventually(() => pending().waiting === 0);
   stats.drainMs = Date.now() - started;
   assert.equal(psql("select count(*) from outbox where state='done' and claim_no=1"), '15');
-  assert.equal(psql("select count(*) from facts where state='confirmed'"), '15');
+  assert.equal(psql("select count(*) from memory_items where kind='fact' and state='confirmed'"), '15');
   const signals = () => queueSignals(w1.id);
   await eventually(() => signals().some(row => row.active.includes('backlog')) && signals().at(-1).active === '');
   stats.alerts = signals();
   await eventually(() => independent()?.active === '');
   const liveAlerts = () => docker(['exec', w2.id, 'node', 'apps/worker/dist/operations.js', 'status']);
   assert.doesNotMatch(liveAlerts(), /backlog/);
-  stats.connectionSample = Number(psql("select count(*) from pg_stat_activity where datname='ember'"));
+  stats.connectionSample = Number(psql("select count(*) from pg_stat_activity where datname='momo'"));
   stats.resources = docker([
     'stats',
     '--no-stream',
@@ -114,7 +114,7 @@ await laboratory(async ({ start, docker, compose, psql }) => {
     ['', 'backlog', '', 'unavailable', '']
   );
   await send(api);
-  await eventually(() => psql("select count(*) from facts where state='confirmed'") === '16');
+  await eventually(() => psql("select count(*) from memory_items where kind='fact' and state='confirmed'") === '16');
   // Hold the receiver while the request is in flight, interrupt and verify no result after release.
   const reader = (await call(api, path + '/events')).body.getReader();
   await reader.read();

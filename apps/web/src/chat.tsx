@@ -4,36 +4,24 @@ import { MemoryPanel, Progress, type Receipt } from './memory-panel';
 import { AgentPanel, type Agent } from './agent-panel';
 import { ModelPicker, useLocalModel, type ModelSelection } from './model-picker';
 import { LanguagePicker, uiText, useUiLanguage, type UiKey, type UiLanguage } from './i18n';
+import { PhraseGuide } from './phrase-guide';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router';
-import { ArrowUp, Brain, CircleStop, LogOut, MessageCircle, Pencil, Plus, Settings2, Trash2 } from 'lucide-react';
+import {
+  ArrowUp,
+  Brain,
+  CircleStop,
+  Lightbulb,
+  LogOut,
+  MessageCircle,
+  Pencil,
+  Plus,
+  Settings2,
+  Trash2
+} from 'lucide-react';
 import './chat.css';
+import type { Conversations as Account, History, Reply } from '@meetmomo/momo-contract';
 
-interface Reply {
-  reply_id: string;
-  client_message_id: string;
-  input: string;
-  reply: string;
-  kind: string;
-}
-interface Pending {
-  client_message_id: string;
-  input: string;
-  state: string;
-}
-interface History {
-  replies: Reply[];
-  pending: Pending[];
-  cursor: number;
-  dataVersion: number;
-  revision: number;
-  more: boolean;
-}
-interface Account {
-  user: string;
-  agent?: Agent;
-  conversations: { id: string; created_at: string }[];
-}
 function Login({ refresh, models, language }: { refresh: () => void; models: ModelSelection; language: UiLanguage }) {
   const [error, setError] = useState<UiKey>();
   const [register, setRegister] = useState(localChat);
@@ -63,7 +51,7 @@ function Login({ refresh, models, language }: { refresh: () => void; models: Mod
   return (
     <form className="login-panel" onSubmit={login}>
       <div className="login-heading">
-        <img src="/ember.svg" alt="" width="40" />
+        <img src="/momo.svg" alt="" width="40" />
         <LanguagePicker language={language} />
         {localChat && <ModelPicker models={models} language={language} />}
       </div>
@@ -136,7 +124,9 @@ function Transcript({
   models,
   agent,
   edit,
-  language
+  language,
+  guide,
+  setGuide
 }: {
   id: string;
   refresh: () => void;
@@ -145,6 +135,8 @@ function Transcript({
   agent?: Agent;
   edit: () => void;
   language: UiLanguage;
+  guide: boolean;
+  setGuide: (open: boolean) => void;
 }) {
   const model = models.selected;
   const speech = useSpeech(audio);
@@ -152,6 +144,17 @@ function Transcript({
   const path = `/conversations/${id}`;
   const [history, setHistory] = useState<History>();
   const [draft, setDraft] = useState('');
+  const input = useRef<HTMLTextAreaElement>(null);
+  // A phrase from the guide only fills the message box. Sending stays the user's decision.
+  function fill(text: string) {
+    setDraft(text);
+    requestAnimationFrame(() => {
+      const box = input.current;
+      if (!box) return;
+      box.focus();
+      box.setSelectionRange(box.value.length, box.value.length);
+    });
+  }
   const [retry, setRetry] = useState<{ client_message_id: string; input: string }>();
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<UiKey>();
@@ -343,103 +346,118 @@ function Transcript({
     load.current();
   }
   return (
-    <div className="thread-body">
-      <div className="thread-title">
-        <img src="/ember.svg" width="25" alt="" />
-        {agent ? (
-          <button
-            className="agent-name"
-            onClick={edit}
-            aria-label={uiText(language, 'editAgent', { name: agent.name })}
-          >
-            <b>{agent.name}</b>
-            <Pencil size={14} />
-          </button>
-        ) : (
-          'Momo'
-        )}
-        {localChat ? <ModelPicker models={models} language={language} /> : <span>{uiText(language, 'simulated')}</span>}
-      </div>
-      {offline && <p role="status">{uiText(language, 'recovering')}</p>}
-      <div className="messages" role="log" aria-live="polite">
-        {!history ? (
-          <p>{uiText(language, 'reading')}</p>
-        ) : (
-          !history.replies.length &&
-          !history.pending.length && (
-            <div className="welcome">
-              <MessageCircle size={36} />
-              <h2>{uiText(language, 'emptyTitle')}</h2>
-              <p>
-                {uiText(
-                  language,
-                  !localChat ? 'syntheticEmpty' : model?.provider === 'ollama' ? 'localEmpty' : 'assistant'
-                )}
-              </p>
-            </div>
-          )
-        )}
-        {history?.replies.map(item => (
-          <article key={item.reply_id} data-reply-id={item.reply_id} data-reply-kind={item.kind}>
-            <p className="mine">{item.input}</p>
-            <p>{item.reply}</p>
-            {audio && item.kind === 'normal' && (
-              <button
-                onClick={() => (speech.playing === item.reply_id ? speech.stop() : void speech.speak(item.reply_id))}
-              >
-                {speech.playing === item.reply_id ? uiText(language, 'stopReading') : uiText(language, 'readReply')}
-              </button>
-            )}
-          </article>
-        ))}
-        {history?.pending.map(item => (
-          <article key={item.client_message_id}>
-            <p className="mine">{item.input}</p>
-            {!localChat && item.state === 'paused' && (
-              <button onClick={() => resume(item.client_message_id)}>{uiText(language, 'retryGenerate')}</button>
-            )}
-            <button onClick={() => cancel(item.client_message_id)}>
-              <CircleStop size={16} />
-              {localChat
-                ? item.state === 'paused'
-                  ? uiText(language, 'paused')
-                  : uiText(language, 'processing')
-                : item.state === 'paused'
-                  ? uiText(language, 'paidPaused')
-                  : uiText(language, 'handling')}{' '}
-              · {uiText(language, 'stop')}
+    <>
+      <div className="thread-body">
+        <div className="thread-title">
+          <img src="/momo.svg" width="25" alt="" />
+          {agent ? (
+            <button
+              className="agent-name"
+              onClick={edit}
+              aria-label={uiText(language, 'editAgent', { name: agent.name })}
+            >
+              <b>{agent.name}</b>
+              <Pencil size={14} />
             </button>
-          </article>
-        ))}
-        <div ref={end} />
-      </div>
-      {error && <p role="alert">{uiText(language, error)}</p>}
-      {speech.failure && <p role="status">{speech.failure}</p>}
-      <form className="composer" onSubmit={send}>
-        <textarea
-          aria-label={uiText(language, 'message')}
-          placeholder={
-            localChat
-              ? uiText(language, 'localPlaceholder', { name: agent?.name ?? 'Momo' })
-              : uiText(language, 'syntheticPlaceholder')
-          }
-          value={draft}
-          maxLength={2000}
-          rows={2}
-          disabled={sending}
-          onChange={e => setDraft(e.target.value)}
-          onKeyDown={e => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              e.currentTarget.form?.requestSubmit();
+          ) : (
+            'Momo'
+          )}
+          {localChat ? (
+            <ModelPicker models={models} language={language} />
+          ) : (
+            <span>{uiText(language, 'simulated')}</span>
+          )}
+        </div>
+        {offline && <p role="status">{uiText(language, 'recovering')}</p>}
+        <div className="messages" role="log" aria-live="polite">
+          {!history ? (
+            <p>{uiText(language, 'reading')}</p>
+          ) : (
+            !history.replies.length &&
+            !history.pending.length && (
+              <div className="welcome">
+                <MessageCircle size={36} />
+                <h2>{uiText(language, 'emptyTitle')}</h2>
+                <p>
+                  {uiText(
+                    language,
+                    !localChat ? 'syntheticEmpty' : model?.provider === 'ollama' ? 'localEmpty' : 'assistant'
+                  )}
+                </p>
+              </div>
+            )
+          )}
+          {history?.replies.map(item => (
+            <article key={item.reply_id} data-reply-id={item.reply_id} data-reply-kind={item.kind}>
+              <p className="mine">{item.input}</p>
+              <p>{item.reply}</p>
+              {audio && item.kind === 'normal' && (
+                <button
+                  onClick={() => (speech.playing === item.reply_id ? speech.stop() : void speech.speak(item.reply_id))}
+                >
+                  {speech.playing === item.reply_id ? uiText(language, 'stopReading') : uiText(language, 'readReply')}
+                </button>
+              )}
+            </article>
+          ))}
+          {history?.pending.map(item => (
+            <article key={item.client_message_id}>
+              <p className="mine">{item.input}</p>
+              {!localChat && item.state === 'paused' && (
+                <button onClick={() => resume(item.client_message_id)}>{uiText(language, 'retryGenerate')}</button>
+              )}
+              <button onClick={() => cancel(item.client_message_id)}>
+                <CircleStop size={16} />
+                {localChat
+                  ? item.state === 'paused'
+                    ? uiText(language, 'paused')
+                    : uiText(language, 'processing')
+                  : item.state === 'paused'
+                    ? uiText(language, 'paidPaused')
+                    : uiText(language, 'handling')}{' '}
+                · {uiText(language, 'stop')}
+              </button>
+            </article>
+          ))}
+          <div ref={end} />
+        </div>
+        {error && <p role="alert">{uiText(language, error)}</p>}
+        {speech.failure && <p role="status">{speech.failure}</p>}
+        {/* Next to the message box, so it stays in view at every width (the sidebar scrolls sideways on phones). */}
+        <div className="composer-tools">
+          <button type="button" className="guide-toggle" aria-expanded={guide} onClick={() => setGuide(!guide)}>
+            <Lightbulb size={15} />
+            {uiText(language, 'phraseGuide')}
+          </button>
+        </div>
+        <form className="composer" onSubmit={send}>
+          <textarea
+            ref={input}
+            aria-label={uiText(language, 'message')}
+            placeholder={
+              localChat
+                ? uiText(language, 'localPlaceholder', { name: agent?.name ?? 'Momo' })
+                : uiText(language, 'syntheticPlaceholder')
             }
-          }}
-        />
-        <button className="btn primary" aria-label={uiText(language, 'send')} disabled={!canSend}>
-          <ArrowUp size={20} />
-        </button>
-      </form>
-    </div>
+            value={draft}
+            maxLength={2000}
+            rows={2}
+            disabled={sending}
+            onChange={e => setDraft(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }
+            }}
+          />
+          <button className="btn primary" aria-label={uiText(language, 'send')} disabled={!canSend}>
+            <ArrowUp size={20} />
+          </button>
+        </form>
+      </div>
+      {guide && <PhraseGuide pick={fill} close={() => setGuide(false)} />}
+    </>
   );
 }
 
@@ -453,6 +471,8 @@ export default function Chat() {
   const [audio, setAudio] = useState(false);
   const [manage, setManage] = useState(false);
   const [editing, setEditing] = useState(false);
+  // Kept here, so the guide stays open across conversations and a visit to the memory page.
+  const [guide, setGuide] = useState(false);
   const { thread } = useParams();
   const navigate = useNavigate();
   const refresh = useRef(() => {
@@ -533,7 +553,7 @@ export default function Chat() {
       ) : !account ? (
         <Login refresh={refresh} models={models} language={language} />
       ) : (
-        <div className="chat-frame">
+        <div className="chat-frame" data-guide={guide && !manage && current ? 'open' : undefined}>
           <aside>
             <LanguagePicker language={language} />
             <button className="btn primary" onClick={create}>
@@ -610,10 +630,12 @@ export default function Chat() {
               agent={account.agent}
               edit={() => setEditing(true)}
               language={language}
+              guide={guide}
+              setGuide={setGuide}
             />
           ) : (
             <div className="welcome">
-              <img src="/ember.svg" alt="" width="52" />
+              <img src="/momo.svg" alt="" width="52" />
               <h2>{uiText(language, 'welcome', { name: account.agent?.name ?? 'Momo' })}</h2>
               {localChat ? (
                 <>

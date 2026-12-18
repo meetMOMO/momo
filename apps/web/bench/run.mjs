@@ -106,7 +106,7 @@ export async function runBrowser(api, mode, scenarios, afterRound) {
       async function open(i) {
         const page = await browser.newPage({ baseURL });
         const req = page.request;
-        const headers = { 'X-Ember': 'chat' };
+        const headers = { 'X-Momo': 'chat' };
         const login = await req.post('/api/chat/login', {
           headers,
           data: { user: `lab-${i}`, password: `lab-only-${i}` }

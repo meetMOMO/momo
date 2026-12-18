@@ -27,7 +27,7 @@ export async function preflight() {
     if (await available(port)) continue;
     const owned = rows.some(
       row =>
-        row.Project === 'aiao-ember' &&
+        row.Project === 'momo' &&
         row.Service === id &&
         row.Publishers?.some(p => p.URL === host && p.PublishedPort === port && p.TargetPort === 3000)
     );

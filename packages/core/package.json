@@ -1,0 +1,11 @@
+{
+  "name": "@meetmomo/momo-core",
+  "private": true,
+  "type": "module",
+  "exports": "./dist/index.js",
+  "dependencies": {
+    "@meetmomo/momo-admission": "workspace:*",
+    "@meetmomo/momo-contract": "workspace:*",
+    "zod": "4.6.6"
+  }
+}

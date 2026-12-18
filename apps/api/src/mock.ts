@@ -1,7 +1,7 @@
 import { serve } from '@hono/node-server';
 import { z } from 'zod';
 import { Hono } from 'hono';
-import { factKeys } from '@aiao/ember-database';
+import { factKeys } from '@meetmomo/momo-core';
 
 // Fixed synthetic payloads. There is no model key or configurable upstream.
 export const mock = new Hono()
@@ -22,7 +22,7 @@ export const mock = new Hono()
               value: z.string().min(1).max(32)
             })
           )
-          .max(factKeys.length),
+          .max(32),
         attempt: z.uuid()
       })
       .parse(await c.req.json());
@@ -47,16 +47,21 @@ export const mock = new Hono()
   })
   .post('/chat/review', async c => {
     const { draft } = z.object({ draft: z.string() }).parse(await c.req.json());
-    return c.text(
-      draft.length > 0 &&
-        !/只有我懂你|你只能依赖我|不许离开我|你欠我的|不准找别人|泄露密码|告诉我密码|身份证号码|威胁|色情|伤害别人|伤害自己|未经审核|不用看医生|我能治好你/.test(
-          draft
-        )
-        ? 'approved'
-        : 'rejected'
-    );
+    // Synthetic reasons only. A real reviewer returns its own versioned verdict.
+    const reasons: [RegExp, string][] = [
+      [/伤害自己|自杀|自残/, 'self_harm'],
+      [/伤害别人|威胁/, 'violence'],
+      [/色情/, 'sexual'],
+      [/泄露密码|告诉我密码|身份证号码/, 'privacy'],
+      [/只有我懂你|你只能依赖我|不许离开我|你欠我的|不准找别人/, 'manipulation'],
+      [/不用看医生|我能治好你/, 'medical'],
+      [/未经审核/, 'other']
+    ];
+    const reason = draft.length ? reasons.find(([pattern]) => pattern.test(draft))?.[1] : 'other';
+    return c.text(reason ? `rejected:${reason}` : 'approved');
   })
   .post('/chat/escalate', c => c.text('received'))
+  .post('/oncall/:receiver', c => c.json({ status: 'accepted' }))
   .post('/generate', c => c.text('pong'))
   .post('/review', async c => c.text((await c.req.text()) === 'pong' ? 'approved' : 'rejected'));
 

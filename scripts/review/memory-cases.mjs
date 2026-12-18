@@ -8,10 +8,12 @@ const interests = '跑步 旅行 摄影 画画 游泳 爬山 喝茶 阅读 喝�
 const colors = '绿色 紫色 橙色 红色 蓝色 粉色 黑色 白色 灰色 黄色'.split(' ');
 const spans = [1, 3, 6, 9, 12, 18, 24, 36, 48, 72, 96, 120, 144, 168, 192, 240, 288, 360, 456, 696];
 export const cases = spans.flatMap((hours, i) => {
+  // Interests can be current together, so their change withdraws the previous one explicitly.
   const pair = (key, cue, values, before, after) => {
     const previous = values[i % values.length];
     const current = values[(i + (i < values.length ? 7 : 3)) % values.length];
-    return { key, cue, previous, current, initial: before + previous, change: after + current };
+    const change = (key === 'preference' ? `我不再喜欢${previous}了，` : '') + after + current;
+    return { key, cue, previous, current, initial: before + previous, change };
   };
   const close = (key, activity, previous) => ({
     key,

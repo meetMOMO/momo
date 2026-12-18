@@ -2,15 +2,15 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readRequirements, renderViews } from './requirements-docs.ts';
 
-const epic = ['epics/EMBER-EPIC-001.md', '---\nid: EMBER-EPIC-001\ntitle: 文本\n---\n'];
+const epic = ['epics/MOMO-EPIC-001.md', '---\nid: MOMO-EPIC-001\ntitle: 文本\n---\n'];
 function story(number = '001', overrides = {}, rows = '| 1 | 已登录 | 发送 | 可见 | ⬜ | — |') {
-  const id = `EMBER-US-${number}`;
+  const id = `MOMO-US-${number}`;
   const meta = {
     id,
     title: '会话恢复',
     status: 'Backlog',
     priority: 'High',
-    epic: 'EMBER-EPIC-001',
+    epic: 'MOMO-EPIC-001',
     created: '2026-12-16',
     updated: '2026-12-16',
     tags: [],
@@ -36,7 +36,7 @@ test('生成顺序稳定，忽略模板和评审材料', () => {
   assert.deepEqual(a.errors, []);
   assert.deepEqual(renderViews(a), renderViews(read(story(), story('002'))));
   assert.match(renderViews(a).get('status-overview.md'), /Backlog 2/);
-  assert.match(renderViews(a).get('capability-matrix.md'), /EMBER-US-001 AC#1/);
+  assert.match(renderViews(a).get('capability-matrix.md'), /MOMO-US-001 AC#1/);
 });
 
 test('非法 YAML、丢失元数据、重号、错名都不能静默跳过', () => {
@@ -51,10 +51,10 @@ test('非法 YAML、丢失元数据、重号、错名都不能静默跳过', () 
 });
 
 test('检查史诗、前置故事和间接循环', () => {
-  assert.match(errors(story('001', { epic: 'EMBER-EPIC-099' })), /缺少史诗/);
-  const a = story('001', { dependsOn: ['EMBER-US-002'] });
+  assert.match(errors(story('001', { epic: 'MOMO-EPIC-099' })), /缺少史诗/);
+  const a = story('001', { dependsOn: ['MOMO-US-002'] });
   assert.match(errors(a), /缺少前置故事/);
-  assert.match(errors(a, story('002', { dependsOn: ['EMBER-US-001'] })), /循环依赖/);
+  assert.match(errors(a, story('002', { dependsOn: ['MOMO-US-001'] })), /循环依赖/);
 });
 
 test('验收表不允许跳号、只有表头、空证据或代码围栏伪造的表格', () => {
@@ -68,7 +68,7 @@ test('验收表不允许跳号、只有表头、空证据或代码围栏伪造�
 
 test('Done 要求通过验收并关闭依赖，In Review 可以等待前置验收', () => {
   const done = { status: 'Done' };
-  const child = { ...done, dependsOn: ['EMBER-US-001'] };
+  const child = { ...done, dependsOn: ['MOMO-US-001'] };
   assert.match(errors(story('001', done)), /Done 需要/);
   assert.match(errors(story(), story('002', child, passed)), /Done 需要/);
   assert.equal(errors(story('001', done, passed), story('002', child, passed)), '');

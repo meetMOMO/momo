@@ -2,12 +2,13 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { fixture } from '../../apps/api/tests/fixture.mjs';
-import { baseline, halfLife, syntheticProvider, version } from '../../apps/api/dist/chat/policy.js';
+import { fixture } from '../../apps/api/tests/fixture.ts';
+import { baseline, halfLife, version } from '../../packages/core/dist/index.js';
+import { syntheticProvider } from '../../packages/llm/dist/index.js';
 import { connect, sql, processJob, takeJob } from '../../packages/database/dist/index.js';
 
-assert.equal(process.env.EMBER_EVALUATION, 'isolated');
-assert.equal(process.env.EMBER_SYNTHETIC, 'true');
+assert.equal(process.env.MOMO_EVALUATION, 'isolated');
+assert.equal(process.env.MOMO_SYNTHETIC, 'true');
 assert.equal(new URL(process.env.DATABASE_URL).hostname, 'postgres');
 assert.equal(new URL(process.env.TEST_WORKER_URL).hostname, 'postgres');
 const { bundle, samples } = JSON.parse(readFileSync('/tmp/replay-samples.json', 'utf8'));

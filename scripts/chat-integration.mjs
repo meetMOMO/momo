@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { root } from './workspace.mjs';
 
 // Fresh database per run. Consumers are driven by the tests to make races reproducible.
-const name = 'ember-tests-' + randomUUID();
+const name = 'momo-tests-' + randomUUID();
 const compose = (...args) => execFileSync('docker', ['compose', '-p', name, ...args], { cwd: root, stdio: 'inherit' });
 try {
   compose('up', '-d', '--wait', 'postgres', 'mock');
@@ -14,12 +14,12 @@ try {
     '--rm',
     '-T',
     '-e',
-    'TEST_WORKER_URL=postgres://ember_worker:local-worker@postgres/ember',
+    'TEST_WORKER_URL=postgres://momo_worker:local-worker@postgres/momo',
     'api',
     'node',
     '--test',
     '--test-timeout=30000',
-    'apps/api/tests/*.integration.mjs'
+    'apps/api/tests/*.integration.ts'
   );
   // Only the offline test process receives operator access. Runtime services never get this connection.
   compose(
@@ -28,14 +28,14 @@ try {
     '--rm',
     '-T',
     '-e',
-    'TEST_OPERATOR_URL=postgres://ember_migrate:local-migrate@postgres/ember',
+    'TEST_OPERATOR_URL=postgres://momo_migrate:local-migrate@postgres/momo',
     '-e',
-    'TEST_WORKER_URL=postgres://ember_worker:local-worker@postgres/ember',
+    'TEST_WORKER_URL=postgres://momo_worker:local-worker@postgres/momo',
     'api',
     'node',
     '--test',
     '--test-timeout=15000',
-    'apps/api/tests/operator.mjs'
+    'apps/api/tests/operator.ts'
   );
 } finally {
   compose('down', '-v');

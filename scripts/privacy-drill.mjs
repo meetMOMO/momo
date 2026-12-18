@@ -6,7 +6,7 @@ import { withBrowser } from '../apps/web/bench/run.mjs';
 
 // Disposable project: exercise the actual UI, both accounts and an actual operator-only archive receipt.
 await laboratory(async ({ start, psql, compose, docker }) => {
-  const api = await start('api', ['-e', 'EMBER_GREETING=off', '-e', 'EMBER_SPEECH=off']);
+  const api = await start('api', ['-e', 'MOMO_GREETING=off', '-e', 'MOMO_SPEECH=off']);
   const worker = await start('worker');
   const markers = [];
   await withBrowser(api, async (browser, baseURL) => {
@@ -14,7 +14,8 @@ await laboratory(async ({ start, psql, compose, docker }) => {
       ['city', 'all'].map(async (key, i) => {
         const suffix = i ? 'b' : 'a';
         const user = `synthetic-${suffix}`;
-        const context = await browser.newContext({ baseURL });
+        // The drill asserts the Chinese UI, which follows the browser language. Pin it like the Playwright suites.
+        const context = await browser.newContext({ baseURL, locale: 'zh-CN' });
         const page = await context.newPage();
         page.setDefaultTimeout(10000);
         const text = name => page.getByText(name, { exact: true });
@@ -41,7 +42,7 @@ await laboratory(async ({ start, psql, compose, docker }) => {
         // Take a real pre-deletion snapshot, which stays confined to the project's private container.
         const archive = `/tmp/${key}.dump`;
         const exec = (...args) => compose('exec', '-T', 'postgres', ...args);
-        exec('pg_dump', '-U', 'postgres', '-Fc', '-d', 'ember', '-f', archive);
+        exec('pg_dump', '-U', 'postgres', '-Fc', '-d', 'momo', '-f', archive);
         await button(i ? '删除全部数据' : '忘记居住地')
           .first()
           .click();

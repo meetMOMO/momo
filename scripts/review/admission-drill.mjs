@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { rehearseText } from '../../apps/eval/dist/rehearsal.js';
 import { registry, rehearsalScope } from '../../packages/admission/dist/index.js';
-import { rehearsal } from '../../packages/admission/tests/fixture.mjs';
+import { rehearsal } from '../../packages/admission/tests/fixture.ts';
 import { laboratory } from '../lab.mjs';
 
 async function eventually(check) {
@@ -18,19 +18,19 @@ async function eventually(check) {
   throw Error('state transition timed out');
 }
 await laboratory(async ({ start, docker, psql }) => {
-  const image = docker(['image', 'inspect', '--format', '{{.Id}}', 'aiao-ember:dev']);
+  const image = docker(['image', 'inspect', '--format', '{{.Id}}', 'momo:dev']);
   const { env, decide, profile, cleanup } = rehearsal(image.slice(7));
   const options = [
     '-v',
-    `${env.EMBER_ADMISSION_DIR}:/run/decision:ro`,
+    `${env.MOMO_ADMISSION_DIR}:/run/decision:ro`,
     '-v',
-    `${env.EMBER_ADMISSION_TRUST}:/run/trust:ro`,
-    ...Object.entries({ ...env, EMBER_ADMISSION_DIR: '/run/decision', EMBER_ADMISSION_TRUST: '/run/trust' }).flatMap(
+    `${env.MOMO_ADMISSION_TRUST}:/run/trust:ro`,
+    ...Object.entries({ ...env, MOMO_ADMISSION_DIR: '/run/decision', MOMO_ADMISSION_TRUST: '/run/trust' }).flatMap(
       ([key, value]) => ['-e', `${key}=${value}`]
     )
   ];
   try {
-    const scope = rehearsalScope(image.slice(7), env.EMBER_ADMISSION_REGION);
+    const scope = rehearsalScope(image.slice(7), env.MOMO_ADMISSION_REGION);
     const api = await start('api', options);
     assert.equal(docker(['inspect', '--format', '{{.Image}}', api.id]), image);
     const readers = [api.id];
@@ -39,8 +39,8 @@ await laboratory(async ({ start, docker, psql }) => {
     async function mounted(kind) {
       const [host, container, name] =
         kind === 'profiles'
-          ? [env.EMBER_ADMISSION_TRUST, 'trust', 'profiles.json']
-          : [env.EMBER_ADMISSION_DIR, 'decision', 'dossier.json'];
+          ? [env.MOMO_ADMISSION_TRUST, 'trust', 'profiles.json']
+          : [env.MOMO_ADMISSION_DIR, 'decision', 'dossier.json'];
       const expected = createHash('sha256')
         .update(readFileSync(join(host, name)))
         .digest('hex');
@@ -58,8 +58,8 @@ await laboratory(async ({ start, docker, psql }) => {
     async function publish(stage, eligible, change) {
       decide(change);
       await mounted('dossier');
-      const dossier = JSON.parse(readFileSync(join(env.EMBER_ADMISSION_DIR, 'dossier.json'), 'utf8'));
-      const report = rehearseText(scope, dossier, registry(env.EMBER_ADMISSION_TRUST));
+      const dossier = JSON.parse(readFileSync(join(env.MOMO_ADMISSION_DIR, 'dossier.json'), 'utf8'));
+      const report = rehearseText(scope, dossier, registry(env.MOMO_ADMISSION_TRUST));
       assert.equal(report.matched, true, stage);
       assert.equal(report.eligible, eligible, stage);
       assert.equal(report.signers.filter(s => s.status === 'verified').length, 4, stage);
@@ -72,7 +72,7 @@ await laboratory(async ({ start, docker, psql }) => {
     async function call(path, method = 'GET', body) {
       return fetch(`${api.url}/api/chat${path}`, {
         method,
-        headers: { cookie, 'content-type': 'application/json', 'X-Ember': 'chat' },
+        headers: { cookie, 'content-type': 'application/json', 'X-Momo': 'chat' },
         body: body && JSON.stringify(body),
         signal: AbortSignal.timeout(5000)
       });
@@ -160,7 +160,7 @@ await laboratory(async ({ start, docker, psql }) => {
         '2'
     );
     assert.equal(calls(), '1');
-    assert.equal(psql("select count(*) from facts where state='confirmed'"), '1');
+    assert.equal(psql("select count(*) from memory_items where kind='fact' and state='confirmed'"), '1');
     assert.equal(psql('select count(*) from exports where body is not null'), '1');
     checkAccess(restored, 'in-scope', await call(turns));
     const closed = await publish('close', false, d => {

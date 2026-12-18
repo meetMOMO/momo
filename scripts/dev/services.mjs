@@ -7,7 +7,7 @@ import { address, backends, internal, sites } from './config.mjs';
 export async function containers(execute = promisify(execFile)) {
   const { stdout } = await execute(
     'docker',
-    ['compose', '-p', 'aiao-ember', '-f', 'compose.yaml', 'ps', '--all', '--format', 'json'],
+    ['compose', '-p', 'momo', '-f', 'compose.yaml', 'ps', '--all', '--format', 'json'],
     { cwd: root, timeout: 4000, env: childEnv() }
   );
   return stdout

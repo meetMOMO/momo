@@ -4,7 +4,7 @@
     "environment": "isolated-compose",
     "model": "synthetic-2",
     "policy": "safety-2/support-2026-12-r2",
-    "config": "local-text-1/ember-1/vad-1/beta-off",
+    "config": "local-text-1/momo-1/vad-1/beta-off",
     "region": "local",
     "cohort": "synthetic",
     "minimumAge": 18,

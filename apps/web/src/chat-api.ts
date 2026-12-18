@@ -2,7 +2,7 @@
 export const localChat = /^\/local(?:\/|$)/.test(window.location.pathname);
 export const chatPath = localChat ? '/local' : '/chat';
 export const chatApi = `/api${chatPath}`;
-export const accountChannel = localChat ? 'ember-local-account' : 'ember-account';
+export const accountChannel = localChat ? 'momo-local-account' : 'momo-account';
 
 export class RequestError extends Error {
   constructor(
@@ -18,7 +18,7 @@ export async function api<T>(path: string, method = 'GET', body?: unknown, signa
     method,
     signal,
     cache: 'no-store',
-    headers: { 'X-Ember': 'chat', 'Content-Type': 'application/json' },
+    headers: { 'X-Momo': 'chat', 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body)
   });
   if (!res.ok) throw new RequestError(res.status, (await res.json().catch(() => null))?.error);

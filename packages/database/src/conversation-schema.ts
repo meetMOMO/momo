@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  type AnyPgColumn,
   boolean,
   check,
   foreignKey,
@@ -8,20 +9,22 @@ import {
   jsonb,
   pgPolicy,
   pgTable,
+  real,
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid
 } from 'drizzle-orm/pg-core';
 
-const instant = (name: string) => timestamp(name, { withTimezone: true });
+const instant = <N extends string>(name: N) => timestamp(name, { withTimezone: true });
 const owned = () =>
   text('user_id')
     .notNull()
     .references(() => accounts.userId);
-const identity = sql`user_id = nullif(current_setting('ember.user_id', true), '')`;
+const identity = sql`user_id = nullif(current_setting('momo.user_id', true), '')`;
 function isolation() {
-  return pgPolicy('account_isolation', { to: ['ember_api', 'ember_worker'], using: identity, withCheck: identity });
+  return pgPolicy('account_isolation', { to: ['momo_api', 'momo_worker'], using: identity, withCheck: identity });
 }
 
 export const accounts = pgTable(
@@ -41,7 +44,13 @@ export const accounts = pgTable(
     pausedAt: instant('paused_at'),
     deletedAt: instant('deleted_at'),
     sourceNo: integer('source_no').notNull().default(0),
-    lastInput: instant('last_input')
+    lastInput: instant('last_input'),
+    // Separately switched, both off by default and both require long-term memory.
+    reflection: boolean().notNull().default(false),
+    events: boolean().notNull().default(false),
+    // People and traits (MOMO-US-110, 111). Separately switched, off by default, and both require long-term memory.
+    people: boolean().notNull().default(false),
+    traits: boolean().notNull().default(false)
   },
   () => [isolation()]
 ).enableRLS();
@@ -54,7 +63,7 @@ export const localCredentials = pgTable(
     salt: text().notNull(),
     verifier: text().notNull()
   },
-  () => [pgPolicy('local_owner', { to: 'ember_api', using: identity, withCheck: identity })]
+  () => [pgPolicy('local_owner', { to: 'momo_api', using: identity, withCheck: identity })]
 ).enableRLS();
 
 export const sessions = pgTable(
@@ -84,7 +93,7 @@ export const relations = pgTable(
   'relations',
   {
     userId: owned().primaryKey(),
-    characterId: text('character_id').notNull().default('ember'),
+    characterId: text('character_id').notNull().default('momo'),
     agentProfile: jsonb('agent_profile'),
     agentVersion: integer('agent_version').notNull().default(0),
     version: integer().notNull().default(0),
@@ -122,7 +131,26 @@ export const turns = pgTable(
       .array()
       .notNull()
       .default(sql`'{}'::text[]`),
-    removedAt: instant('removed_at')
+    removedAt: instant('removed_at'),
+    // Stored sources behind the memory items given to the model for this reply.
+    contextSources: integer('context_sources')
+      .array()
+      .notNull()
+      .default(sql`'{}'::integer[]`),
+    // Input check result without content: a semantic label or `fault:<type>`, plus versions.
+    screen: text(),
+    screenKeyword: boolean('screen_keyword'),
+    screenVersion: text('screen_version'),
+    // This turn's intent (MOMO-US-009): a label, how it was decided and the latency. No text. Cleared on removal.
+    intent: text(),
+    intentSource: text('intent_source'),
+    intentConfidence: real('intent_confidence'),
+    intentVersion: text('intent_version'),
+    intentMs: integer('intent_ms'),
+    // The model's label when an accepted rule overruled it (MOMO-US-009 AC3). A label only, cleared with the others.
+    intentConflict: text('intent_conflict'),
+    // Milliseconds per stage (screen, queue, context, intent, generation, review) and attempts. No content.
+    timings: jsonb()
   },
   t => [
     isolation(),
@@ -132,7 +160,15 @@ export const turns = pgTable(
     unique().on(t.userId, t.id),
     unique().on(t.conversationId, t.cursor),
     check('valid_state', sql`${t.state} in ('queued','processing','paused','cancelled','committed','removed')`),
-    check('valid_kind', sql`${t.kind} in ('normal','crisis','safe')`),
+    check('valid_kind', sql`${t.kind} in ('normal','crisis','safe','other','fault')`),
+    check(
+      'valid_intent',
+      sql`(${t.intent} is null and ${t.intentSource} is null) or (${t.intent} in ('share','vent','advice','recall','plan','correct','task','other') and ${t.intentSource} in ('rule','model','fallback','fault:timeout','fault:error','fault:invalid'))`
+    ),
+    check(
+      'valid_intent_conflict',
+      sql`${t.intentConflict} is null or (${t.intentSource} = 'rule' and ${t.intentConflict} in ('share','vent','advice','recall','plan','correct','task','other'))`
+    ),
     check(
       'committed_only',
       sql`(${t.state} = 'committed' and ${t.reply} is not null and ${t.replyId} is not null and ${t.cursor} is not null and ${t.committedAt} is not null) or (${t.state} <> 'committed' and ${t.reply} is null)`
@@ -167,9 +203,37 @@ export const safetyCases = pgTable(
     protocol: text().notNull(),
     region: text().notNull(),
     status: text().notNull(),
+    // `input` for a screened crisis, `review:<reason>` for a draft rejected for self-harm or violence.
+    reason: text().notNull().default('input'),
     createdAt: instant('created_at').notNull().defaultNow()
   },
   t => [isolation(), foreignKey({ columns: [t.userId, t.turnId], foreignColumns: [turns.userId, turns.id] })]
+).enableRLS();
+
+// Each delivery to an on-call receiver. Receiver ids are opaque; names stay in the operator's plan.
+export const escalationAttempts = pgTable(
+  'escalation_attempts',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: owned(),
+    turnId: uuid('turn_id').notNull(),
+    plan: text('plan_version').notNull(),
+    receiver: text().notNull(),
+    shift: text().notNull(),
+    outcome: text().notNull().default('started'),
+    startedAt: instant('started_at').notNull().defaultNow(),
+    finishedAt: instant('finished_at')
+  },
+  t => [
+    isolation(),
+    foreignKey({ columns: [t.userId, t.turnId], foreignColumns: [turns.userId, turns.id] }),
+    index('escalation_case').on(t.userId, t.turnId),
+    check('escalation_shift', sql`${t.shift} in ('on','off')`),
+    check(
+      'escalation_outcome',
+      sql`${t.outcome} in ('started','accepted','refused','timeout','error','deferred','no_plan')`
+    )
+  ]
 ).enableRLS();
 
 // Aggregates have no input, response, conversation identifiers or raw account identifiers.
@@ -208,28 +272,116 @@ export const attempts = pgTable(
   ]
 ).enableRLS();
 
-export const facts = pgTable(
-  'facts',
+// Every long-term memory item, whatever its kind, in one table: one provenance, one deletion path, one export
+// and one projection. A fact is extracted at commit and confirmed by the worker; an event, habit, person or
+// trait is proposed after the conversation and decided by the user (MOMO-EPIC-005 adds people and traits).
+// Kind-specific columns stay null for other kinds. Only rows the rules below allow take part in replies.
+export const memoryKinds = ['fact', 'event', 'habit', 'person', 'trait'] as const;
+const factStates = sql.raw(`'pending','confirmed','blocked','ended'`);
+const proposalStates = sql.raw(`'proposed','confirmed','rejected','withdrawn','ended','superseded','blocked'`);
+const ownsMemory = sql`user_id = nullif(current_setting('momo.user_id', true), '')`;
+export const memoryItems = pgTable(
+  'memory_items',
   {
     id: uuid().primaryKey().defaultRandom(),
     userId: owned(),
     turnId: uuid('turn_id').notNull(),
     sourceNo: integer('source_no').notNull(),
-    key: text('fact_key').notNull(),
+    kind: text().notNull(),
+    // A fact's key (city, name, …) or a proposal's slot.
+    key: text().notNull(),
+    // Distinguishes facts that are current together, such as two interests from one message.
+    item: text().notNull().default(''),
+    // A fact's value. Proposals keep their structured content in `proposal`.
     value: text(),
-    state: text().notNull().default('pending'),
-    started: instant('valid_from').notNull(),
-    ends: instant('valid_until'),
+    proposal: jsonb(),
+    state: text().notNull(),
+    // A fact's validity interval. A proposal uses valid_until when it ends, is withdrawn or superseded.
+    validFrom: instant('valid_from'),
+    validUntil: instant('valid_until'),
+    // When the worker confirmed a fact, or when the user decided on a proposal.
+    decidedAt: instant('decided_at'),
+    createdAt: instant('created_at').notNull().defaultNow(),
+    // Every user decision names the revision it saw.
+    revision: integer().notNull().default(0),
+    // The reflection rules that proposed it.
+    rules: text(),
+    consent: integer('consent_version').notNull(),
+    data: integer('data_version'),
     retainedBy: uuid('retained_by'),
-    confirmedAt: instant('confirmed_at'),
-    consent: integer('consent_version').notNull()
+    // A later message that moved this interval's boundary or replaced a misstated value. Deleting it deletes the fact.
+    correctedBy: uuid('corrected_by'),
+    // The misstated value, kept only so old replies that repeat it stay out of later prompts.
+    retracted: text(),
+    // The confirmed person a proposed alias or end refers to, or the person a merged one went into.
+    subjectId: uuid('subject_id').references((): AnyPgColumn => memoryItems.id, { onDelete: 'cascade' })
   },
   t => [
-    isolation(),
+    // The API owns every kind. The worker confirms or blocks facts and proposes events and habits, nothing else.
+    pgPolicy('account_isolation', { to: 'momo_api', using: ownsMemory, withCheck: ownsMemory }),
+    pgPolicy('worker_reads', { for: 'select', to: 'momo_worker', using: ownsMemory }),
+    pgPolicy('worker_confirms_facts', {
+      for: 'update',
+      to: 'momo_worker',
+      using: sql`${ownsMemory} and kind = 'fact'`,
+      withCheck: sql`${ownsMemory} and kind = 'fact'`
+    }),
+    pgPolicy('worker_proposes', {
+      for: 'insert',
+      to: 'momo_worker',
+      withCheck: sql`${ownsMemory} and kind <> 'fact' and (state = 'proposed' or (kind = 'trait' and state = 'collecting'))`
+    }),
+    // A trait collects evidence across conversations. The worker may only turn enough evidence into a proposal.
+    pgPolicy('worker_collects_traits', {
+      for: 'update',
+      to: 'momo_worker',
+      using: sql`${ownsMemory} and kind = 'trait' and state = 'collecting'`,
+      withCheck: sql`${ownsMemory} and kind = 'trait' and state in ('collecting','proposed')`
+    }),
     foreignKey({ columns: [t.userId, t.turnId], foreignColumns: [turns.userId, turns.id] }),
-    unique().on(t.userId, t.sourceNo, t.key),
-    index('facts_for_key').on(t.userId, t.key, t.sourceNo),
-    check('fact_state', sql`${t.state} in ('pending','confirmed','blocked','ended')`)
+    // One version per fact key and item per source; a replayed job never proposes the same slot twice.
+    uniqueIndex('memory_fact_version')
+      .on(t.userId, t.sourceNo, t.key, t.item)
+      .where(sql`kind = 'fact'`),
+    uniqueIndex('memory_proposal_source')
+      .on(t.userId, t.turnId, t.kind, t.key)
+      .where(sql`kind <> 'fact'`),
+    index('memory_for_key').on(t.userId, t.kind, t.key, t.sourceNo),
+    // One open trait per category and value: new evidence joins it instead of proposing it again.
+    uniqueIndex('memory_open_trait')
+      .on(t.userId, t.key)
+      .where(sql`kind = 'trait' and state in ('collecting','proposed','confirmed')`),
+    index('memory_subject').on(t.subjectId),
+    check('memory_kind', sql`${t.kind} in ('fact','event','habit','person','trait')`),
+    check(
+      'memory_state',
+      sql`(${t.kind} = 'fact' and ${t.state} in (${factStates}) and ${t.validFrom} is not null) or (${t.kind} <> 'fact' and ${t.state} in (${proposalStates})) or (${t.kind} = 'trait' and ${t.state} = 'collecting')`
+    ),
+    check('memory_subject_kind', sql`${t.subjectId} is null or ${t.kind} = 'person'`)
+  ]
+).enableRLS();
+
+// Every source message a person or a trait rests on (MOMO-US-110, 111). Only source identifiers, never content.
+// A trait gathers evidence from several conversations; a person gains one source per learned alias or change.
+// Deleting a source drops its row; an item with no remaining source is removed with it.
+export const memorySources = pgTable(
+  'memory_sources',
+  {
+    userId: owned(),
+    itemId: uuid('item_id')
+      .notNull()
+      .references(() => memoryItems.id, { onDelete: 'cascade' }),
+    turnId: uuid('turn_id').notNull(),
+    sourceNo: integer('source_no').notNull(),
+    createdAt: instant('created_at').notNull().defaultNow()
+  },
+  t => [
+    pgPolicy('account_isolation', { to: 'momo_api', using: ownsMemory, withCheck: ownsMemory }),
+    pgPolicy('worker_reads_sources', { for: 'select', to: 'momo_worker', using: ownsMemory }),
+    pgPolicy('worker_adds_sources', { for: 'insert', to: 'momo_worker', withCheck: ownsMemory }),
+    foreignKey({ columns: [t.userId, t.turnId], foreignColumns: [turns.userId, turns.id] }),
+    unique('memory_source_once').on(t.itemId, t.turnId),
+    index('memory_source_lookup').on(t.userId, t.sourceNo)
   ]
 ).enableRLS();
 
@@ -277,11 +429,11 @@ export const jobs = pgTable(
   },
   t => [
     isolation(),
-    pgPolicy('background_queue', { to: 'ember_worker', using: sql`true`, withCheck: sql`true` }),
+    pgPolicy('background_queue', { to: 'momo_worker', using: sql`true`, withCheck: sql`true` }),
     unique().on(t.userId, t.operation, t.reference),
     index('outbox_ready').on(t.state, t.due),
     check('job_state', sql`${t.state} in ('queued','processing','cancelled','done','failed')`),
-    check('job_operation', sql`${t.operation} in ('memory','online','external','backup','export')`)
+    check('job_operation', sql`${t.operation} in ('memory','online','external','backup','export','reflect')`)
   ]
 ).enableRLS();
 

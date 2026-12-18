@@ -3,10 +3,10 @@ import { spawnSync } from 'node:child_process';
 
 // Existing handoff runs use one limit for both roles. Override just the
 // worker to compare the two roles without changing the shared services.
-export function cpuQuota({ EMBER_LAB_CPUS: api, EMBER_LAB_WORKER_CPUS: worker = api }) {
+export function cpuQuota({ MOMO_LAB_CPUS: api, MOMO_LAB_WORKER_CPUS: worker = api }) {
   if (api === undefined && worker === undefined) return undefined;
-  assert.ok(['0.5', '1'].includes(api), 'EMBER_LAB_CPUS must be 0.5 or 1');
-  assert.ok(['0.5', '1'].includes(worker), 'EMBER_LAB_WORKER_CPUS must be 0.5 or 1');
+  assert.ok(['0.5', '1'].includes(api), 'MOMO_LAB_CPUS must be 0.5 or 1');
+  assert.ok(['0.5', '1'].includes(worker), 'MOMO_LAB_WORKER_CPUS must be 0.5 or 1');
   return { api: Number(api), worker: Number(worker) };
 }
 

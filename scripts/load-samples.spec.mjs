@@ -5,17 +5,17 @@ import { cpuQuota, quotaSample, resourceSample } from './load-samples.mjs';
 test('204.3 · 同配额默认值不变，允许单独调节后台配额并拒绝未校准的值', () => {
   assert.equal(cpuQuota({}), undefined);
   for (const base of ['0.5', '1']) {
-    const env = { EMBER_LAB_CPUS: base };
+    const env = { MOMO_LAB_CPUS: base };
     assert.deepEqual(cpuQuota(env), { api: Number(base), worker: Number(base) });
     for (const worker of ['0.5', '1'])
-      assert.deepEqual(cpuQuota({ ...env, EMBER_LAB_WORKER_CPUS: worker }), {
+      assert.deepEqual(cpuQuota({ ...env, MOMO_LAB_WORKER_CPUS: worker }), {
         api: Number(base),
         worker: Number(worker)
       });
     for (const invalid of ['', '0', '2', '1.0'])
-      assert.throws(() => cpuQuota({ ...env, EMBER_LAB_WORKER_CPUS: invalid }));
+      assert.throws(() => cpuQuota({ ...env, MOMO_LAB_WORKER_CPUS: invalid }));
   }
-  assert.throws(() => cpuQuota({ EMBER_LAB_WORKER_CPUS: '1' }));
+  assert.throws(() => cpuQuota({ MOMO_LAB_WORKER_CPUS: '1' }));
 });
 
 test('204.3 · 容器顺序变化和单位换算不会混淆 API 与后台资源峰值', () => {

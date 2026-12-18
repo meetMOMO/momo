@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 
 export type UiLanguage = 'zh-CN' | 'en';
-const storageKey = 'ember.ui.language';
-const eventName = 'ember-ui-language';
+const storageKey = 'momo.ui.language';
+const eventName = 'momo-ui-language';
 
 const copy = {
   'zh-CN': {
@@ -71,6 +71,7 @@ const copy = {
     conversations: '会话列表',
     conversation: '会话 {number}',
     agentSettings: '智能体设置',
+    phraseGuide: '说法指南',
     memoryData: '记忆与数据',
     backToChat: '返回对话',
     removeConversation: '移除本会话',
@@ -151,6 +152,7 @@ const copy = {
     conversations: 'Conversations',
     conversation: 'Conversation {number}',
     agentSettings: 'Agent settings',
+    phraseGuide: 'Phrase guide',
     memoryData: 'Memory & data',
     backToChat: 'Back to chat',
     removeConversation: 'Remove conversation',

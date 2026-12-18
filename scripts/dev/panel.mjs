@@ -93,7 +93,7 @@ run.onclick = async () => {
   try {
     const response = await fetch('/probe', {
       method: 'POST',
-      headers: { 'X-Ember-Dev': 'probe' },
+      headers: { 'X-Momo-Dev': 'probe' },
       signal: AbortSignal.timeout(12000)
     });
     if (!response.ok) throw new Error();
@@ -114,7 +114,7 @@ for (const [name, command] of [
   ['检查隔离', 'pnpm dev:check'],
   ['查看队列', 'pnpm queue:status'],
   ['查看日志', 'docker compose logs -f api worker'],
-  ['连接数据库', 'docker compose exec postgres psql -U postgres -d ember'],
+  ['连接数据库', 'docker compose exec postgres psql -U postgres -d momo'],
   ['重建预览', 'pnpm pages:build']
 ]) {
   const button = document.createElement('button');

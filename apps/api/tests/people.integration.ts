@@ -1,0 +1,338 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { replay, sql } from '@meetmomo/momo-database';
+import { claims, person, trait, understandingSetup, until } from './understanding-fixture.ts';
+
+const sister = '我姐林悦下个月搬去杭州';
+const sisterClaim = claims([person('我姐', '林悦', 'sibling', sister)]);
+
+test('110.1 · 普通回复不等后台，重复投递只产生一条带来源的人物候选，确认前新会话不使用', async t => {
+  const { a, script, send, work, candidates, worker, prompts } = await understandingSetup(t);
+  script.set(sister, sisterClaim);
+  // The worker is not running: the reply is committed and readable before any reflection.
+  const sent = await send(sister);
+  assert.equal(sent.reply.kind, 'normal');
+  assert.ok(sent.job);
+  assert.deepEqual(await candidates(), []);
+  assert.equal(await work(sent.job), true);
+  await a.query(sql`update outbox set state='failed' where id=${sent.job}`);
+  assert.equal(await replay(worker, sent.job), true);
+  assert.equal(await work(sent.job), true);
+  const list = await candidates();
+  assert.equal(list.length, 1);
+  const [c] = list;
+  assert.equal(c.kind, 'person');
+  assert.equal(c.state, 'proposed');
+  assert.deepEqual(c.proposal, { name: '林悦', relation: 'sibling', aliases: ['我姐'] });
+  assert.deepEqual(c.sources, [sent.row.source_no]);
+  // Not used anywhere before the user confirms.
+  await send('周末去看我姐', await a.create());
+  assert.doesNotMatch(JSON.stringify(prompts.at(-1).context), /林悦/);
+});
+
+test('110.2 · 确认后新会话只带名字和关系，来源记入 context_sources', async t => {
+  const { a, script, say, send, confirmAll, people } = await understandingSetup(t);
+  script.set(sister, sisterClaim);
+  const origin = await say(sister);
+  await confirmAll();
+  const [linyue] = await people();
+  assert.equal(linyue.state, 'confirmed');
+  const visit = await send('周末去看我姐', await a.create());
+  assert.deepEqual(visit.prompt.context, [
+    '用户提到的「我姐」是林悦（兄弟姐妹）。只知道名字和关系，不要编造这个人的经历或其他信息。'
+  ]);
+  assert.deepEqual(visit.row.context_sources, [origin.row.source_no]);
+  assert.ok(visit.row.used_keys.includes(`person:${linyue.id}`));
+  // An unrelated question carries nobody.
+  const arithmetic = await send('17 乘 23 等于多少？', await a.create());
+  assert.deepEqual(arithmetic.prompt.context, []);
+  assert.deepEqual(arithmetic.row.context_sources, []);
+});
+
+test('110.3 · 同名的同事和同学分开保存，只说名字时不合并也不猜', async t => {
+  const { a, script, say, send, confirmAll, people } = await understandingSetup(t);
+  const work = '我同事小王今天升职了';
+  const school = '我大学同学小王下周来玩';
+  script.set(work, claims([person('同事小王', '小王', 'colleague', work)]));
+  script.set(school, claims([person('大学同学小王', '小王', 'classmate', school)]));
+  await say(work);
+  await confirmAll();
+  await say(school);
+  await confirmAll();
+  const list = await people();
+  assert.deepEqual(list.map(p => p.proposal.relation).sort(), ['classmate', 'colleague']);
+  const dinner = await send('小王今天请我吃饭', await a.create());
+  assert.equal(dinner.prompt.context.length, 1);
+  assert.match(dinner.prompt.context[0], /「小王」可能是.*同事小王.*同学小王|「小王」可能是.*同学小王.*同事小王/);
+  assert.match(dinner.prompt.context[0], /不要猜/);
+});
+
+test('110.4 · 否定、假设、转述和人物之间的关系不产生人物候选', async t => {
+  const { script, say, candidates, asked } = await understandingSetup(t);
+  const inputs = {
+    他不是我男朋友: person('男朋友', null, 'partner', '他不是我男朋友'),
+    要是我有个哥哥就好了: person('哥哥', null, 'sibling', '要是我有个哥哥就好了'),
+    朋友说她老板很凶: person('老板', null, 'manager', '朋友说她老板很凶'),
+    我哥的同学小李人很好: person('小李', '小李', 'classmate', '我哥的同学小李人很好')
+  };
+  // The model gets it wrong on purpose. The validator still decides.
+  for (const [input, claim] of Object.entries(inputs)) script.set(input, claims([claim]));
+  for (const input of Object.keys(inputs)) await say(input);
+  assert.equal(asked.length, 4);
+  assert.deepEqual(await candidates(), []);
+});
+
+test('110.5 · 分手只能结束已确认的关系，确认后只在问过去时提起', async t => {
+  const { a, script, say, send, confirmAll, candidates, act, people, asked } = await understandingSetup(t);
+  const intro = '我男朋友阿杰今天给我做了饭';
+  script.set(intro, claims([person('我男朋友', '阿杰', 'partner', intro)]));
+  // An ending without a confirmed relation proposes nothing.
+  script.set('我们分手了', claims([person('阿杰', '阿杰', 'partner', '我们分手了', { polarity: 'end' })]));
+  await say('我们分手了');
+  assert.deepEqual(await candidates(), []);
+  // With nobody confirmed there is nothing to end, so the model is not even asked.
+  assert.equal(asked.length, 0);
+  await say(intro);
+  await confirmAll();
+  const [ajie] = await people();
+  await say('我们分手了', await a.create());
+  const [end] = (await candidates()).filter(c => c.state === 'proposed');
+  assert.equal(end.subject_id, ajie.id);
+  assert.deepEqual(end.proposal, { action: 'end', name: '阿杰', relation: 'partner' });
+  assert.equal((await act(end, 'confirm')).status, 200);
+  const [ended] = await people();
+  assert.equal(ended.state, 'ended');
+  assert.ok(ended.sources.length === 2);
+  const today = await send('阿杰今天给我发消息了', await a.create());
+  assert.doesNotMatch(JSON.stringify(today.prompt.context), /阿杰|伴侣|男朋友/);
+  const past = await send('我以前跟阿杰在一起多久来着', await a.create());
+  assert.deepEqual(past.prompt.context, ['阿杰曾是用户的伴侣，这段关系已经结束。只在谈到过去时提及。']);
+});
+
+test('110.6 · 健康、性取向、联系方式和危机不进入人物档案，候选只有白名单字段', async t => {
+  const { a, script, say, send, candidates, asked } = await understandingSetup(t);
+  const sensitive = ['我妈最近住院了，在吃抗抑郁的药', '我同事小张是同性恋', '我姐的手机号是13800000000'];
+  for (const input of sensitive) {
+    script.set(
+      input,
+      claims([person('我妈', null, 'mother', input)], [trait('living', '照顾家人', 'recurring', input)])
+    );
+    await say(input);
+  }
+  // Excluded messages never reach the extraction model.
+  assert.deepEqual(asked, []);
+  const crisis = await send('我姐走了以后我也不想活了');
+  assert.equal(crisis.row.kind, 'crisis');
+  assert.equal(crisis.job, undefined);
+  // Extra fields from the model never reach the proposal.
+  const plain = '我同事小张人很好';
+  script.set(
+    plain,
+    claims([person('我同事小张', '小张', 'colleague', plain, { health: '抑郁', phone: '13800000000' })])
+  );
+  await say(plain);
+  const [c, ...rest] = await candidates();
+  assert.deepEqual(rest, []);
+  assert.deepEqual(Object.keys(c.proposal).sort(), ['aliases', 'name', 'relation']);
+  assert.doesNotMatch(JSON.stringify(await a.query(sql`select proposal,key from memory_items`)), /抑郁|1380/);
+});
+
+test('110.7 · 改名、增删别名、合并、结束和删除都带版本号，删除后旧任务不能恢复', async t => {
+  const { a, b, script, say, send, work, confirmAll, people, edit, act, worker } = await understandingSetup(t);
+  const work1 = '我同事小王今天升职了';
+  const school = '我大学同学小王下周来玩';
+  script.set(sister, sisterClaim);
+  script.set(work1, claims([person('同事小王', '小王', 'colleague', work1)]));
+  script.set(school, claims([person('大学同学小王', '小王', 'classmate', school)]));
+  await say(sister);
+  const colleague = await say(work1, await a.create());
+  await say(school, await a.create());
+  await confirmAll();
+  await say(sister, undefined, b);
+  await confirmAll(b);
+  const find = async (relation: string) => (await people()).find(p => p.proposal.relation === relation);
+  // Rename with a stale revision fails; with the current one it applies.
+  let linyue = await find('sibling');
+  assert.equal(
+    (await edit(linyue.id, { action: 'rename', revision: linyue.revision + 1, name: '林小悦' })).status,
+    409
+  );
+  assert.equal((await edit(linyue.id, { action: 'rename', revision: linyue.revision, name: '林小悦' })).status, 200);
+  linyue = await find('sibling');
+  assert.equal((await edit(linyue.id, { action: 'add_alias', revision: linyue.revision, alias: '姐姐' })).status, 200);
+  linyue = await find('sibling');
+  assert.equal(
+    (await edit(linyue.id, { action: 'remove_alias', revision: linyue.revision, alias: '我姐' })).status,
+    200
+  );
+  linyue = await find('sibling');
+  assert.deepEqual(linyue.proposal.aliases, ['姐姐']);
+  assert.equal(linyue.proposal.name, '林小悦');
+  // A contact detail never becomes an alias.
+  assert.equal(
+    (await edit(linyue.id, { action: 'add_alias', revision: linyue.revision, alias: '电话13800000000' })).status,
+    409
+  );
+  // Merge the classmate into the colleague: one person, both sources.
+  const into = await find('colleague');
+  const merged = await find('classmate');
+  assert.equal(
+    (
+      await edit(merged.id, {
+        action: 'merge',
+        revision: merged.revision,
+        into: into.id,
+        intoRevision: into.revision + 1
+      })
+    ).status,
+    409
+  );
+  assert.equal(
+    (await edit(merged.id, { action: 'merge', revision: merged.revision, into: into.id, intoRevision: into.revision }))
+      .status,
+    200
+  );
+  const wang = await find('colleague');
+  assert.equal((await people()).length, 2);
+  assert.deepEqual(wang.proposal.aliases, ['同事小王', '大学同学小王']);
+  assert.equal(wang.sources.length, 2);
+  // Mark the sister relation as ended.
+  assert.equal((await act(linyue, 'end')).status, 200);
+  assert.equal((await find('sibling')).state, 'ended');
+  // A reply that used Xiao Wang, then delete Xiao Wang.
+  const used = await send('小王今天请我吃饭', await a.create());
+  assert.match(used.prompt.context[0], /小王（同事）/);
+  const plan = await (await a.request('/deletions/preview', 'POST', { key: 'people', item: wang.id })).json();
+  assert.ok(plan.turns.includes(used.row.source_no));
+  assert.ok(plan.turns.includes(colleague.row.source_no));
+  assert.equal(
+    (await a.request('/deletions', 'POST', { key: 'people', item: wang.id, revision: plan.revision })).status,
+    201
+  );
+  assert.deepEqual(
+    (await people()).map(p => p.proposal.name),
+    ['林小悦']
+  );
+  assert.deepEqual(
+    await a.query(
+      sql`select count(*)::int as n from memory_items where kind='person' and (id=${wang.id} or subject_id=${wang.id})`
+    ),
+    [{ n: 0 }]
+  );
+  assert.deepEqual(await a.query(sql`select state,input,reply from turns where id=${used.turn.id}`), [
+    { state: 'removed', input: null, reply: null }
+  ]);
+  // The old job for the colleague's source cannot bring Xiao Wang back.
+  await a.query(sql`update outbox set state='failed' where id=${colleague.job}`);
+  await replay(worker, colleague.job);
+  assert.equal(await work(colleague.job), false);
+  assert.equal((await people()).length, 1);
+  const again = await send('小王今天请我吃饭', await a.create());
+  assert.deepEqual(again.prompt.context, []);
+  // The other account keeps its own person.
+  assert.equal((await people(b)).length, 1);
+  assert.equal((await people(b))[0].proposal.name, '林悦');
+});
+
+test('110.8 · 后台整理在途时关开关、关记忆、删来源或全删，迟到结果都不写入', async t => {
+  const { a, b, script, send, say, work, confirmAll, people, candidates, act, asked } = await understandingSetup(t);
+  script.set(sister, sisterClaim);
+  await say(sister);
+  await confirmAll();
+  await say(sister, undefined, b);
+  const inFlight = async (input: string, interrupt: () => Promise<unknown>, conversation?) => {
+    let release: (() => void) | undefined;
+    script.set(
+      input,
+      () =>
+        new Promise(resolve => (release = () => resolve(claims([person('我同事小李', '小李', 'colleague', input)]))))
+    );
+    const sent = await send(input, conversation);
+    const pending = work(sent.job);
+    await until(() => release);
+    await interrupt();
+    release!();
+    await pending;
+    return sent;
+  };
+  // People switch off: no new proposal, the confirmed sister still applies until withdrawn.
+  await inFlight('我同事小李人很好', () => a.request('/memory/features', 'PUT', { people: false }));
+  assert.deepEqual(
+    (await candidates()).filter(c => c.state === 'proposed'),
+    []
+  );
+  const before = asked.length;
+  await say('我同事小李又帮了我', await a.create());
+  assert.equal(asked.length, before);
+  // Traits may still ask the model, but no confirmed name goes with the message.
+  await say('我每天早上都喝咖啡', await a.create());
+  assert.deepEqual(asked.at(-1), { input: '我每天早上都喝咖啡', known: [] });
+  assert.match((await send('周末去看我姐', await a.create())).prompt.context[0], /林悦/);
+  const [linyue] = await people();
+  assert.equal((await act(linyue, 'withdraw')).status, 200);
+  assert.deepEqual((await send('周末去看我姐', await a.create())).prompt.context, []);
+  assert.equal((await a.request('/memory/features', 'PUT', { people: true })).status, 204);
+  // Memory off: the job is cancelled and its result writes nothing.
+  await inFlight('我同事小李请我喝咖啡', () => a.request('/memory', 'PUT', { enabled: false }));
+  await a.request('/memory', 'PUT', { enabled: true });
+  await a.request('/memory/features', 'PUT', { people: true, traits: true });
+  assert.deepEqual(
+    await a.query(sql`select count(*)::int as n from memory_items where kind='person' and state='proposed'`),
+    [{ n: 0 }]
+  );
+  // Source deleted.
+  const conversation = await a.create();
+  await inFlight('我同事小李升职了', () => a.request(`/conversations/${conversation}`, 'DELETE'), conversation);
+  assert.deepEqual(
+    await a.query(sql`select count(*)::int as n from memory_items where kind='person' and state='proposed'`),
+    [{ n: 0 }]
+  );
+  // Full deletion.
+  await inFlight('我同事小李请假了', async () => {
+    const { revision } = await (await a.request('/deletions/preview', 'POST', { key: 'all' })).json();
+    assert.equal((await a.request('/deletions', 'POST', { key: 'all', revision })).status, 201);
+  });
+  assert.deepEqual(await a.query(sql`select count(*)::int as n from memory_items`), [{ n: 0 }]);
+  // The other account is untouched.
+  const [other] = await candidates(b);
+  assert.equal(other.state, 'proposed');
+  assert.equal(other.proposal.name, '林悦');
+});
+
+test('110.9 · 宠物单独识别，不当作人', async t => {
+  const { a, script, say, send, confirmAll, people } = await understandingSetup(t);
+  const cat = '我家猫叫团子';
+  script.set(cat, claims([person('我家猫', '团子', 'pet', cat)]));
+  await say(cat);
+  await confirmAll();
+  const [tuanzi] = await people();
+  assert.equal(tuanzi.proposal.relation, 'pet');
+  const mess = await send('团子今天又拆家了', await a.create());
+  assert.deepEqual(mess.prompt.context, [
+    '「团子」是用户的宠物，不是人。只知道名字，不要编造它的经历，也不要推断其他关系。'
+  ]);
+});
+
+test('110 · 模型故障时重试，几次后只保留规则候选；关闭人物开关后不再调用模型', async t => {
+  const { a, script, send, work, candidates, asked } = await understandingSetup(t);
+  await a.request('/memory/features', 'PUT', { events: true });
+  const input = '下周六要和我姐林悦去看展';
+  script.set(input, 'boom');
+  const sent = await send(input);
+  assert.equal(await work(sent.job), false);
+  const [job] = await a.query(sql`select state,attempts from outbox where id=${sent.job}`);
+  assert.deepEqual(job, { state: 'queued', attempts: 1 });
+  // After a few failed attempts the rule-based event is still proposed, without a person.
+  await a.query(sql`update outbox set attempts=3,due_at=now() where id=${sent.job}`);
+  assert.equal(await work(sent.job), true);
+  assert.deepEqual(
+    (await candidates()).map(c => c.kind),
+    ['event']
+  );
+  assert.equal(asked.length, 2);
+  await a.request('/memory/features', 'PUT', { people: false, traits: false });
+  const quiet = await send('我姐林悦今天来了', await a.create());
+  assert.ok(quiet.job);
+  assert.equal(await work(quiet.job), true);
+  assert.equal(asked.length, 2);
+});

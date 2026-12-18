@@ -8,7 +8,7 @@ const files = new Map([
   ['/panel.css', ['panel.css', 'text/css']],
   ['/panel.mjs', ['panel.mjs', 'text/javascript']],
   ['/config.mjs', ['config.mjs', 'text/javascript']],
-  ['/ember.svg', ['../../apps/web/public/ember.svg', 'image/svg+xml']],
+  ['/momo.svg', ['../../apps/web/public/momo.svg', 'image/svg+xml']],
   ['/docs', ['../README.md', 'text/plain']]
 ]);
 
@@ -50,7 +50,7 @@ export function dashboard({ inspect = status, runProbe = probe } = {}) {
     if (req.headers.host !== authority || (req.headers.origin && !sameOrigin)) return send(403, {});
     try {
       if (req.url === '/probe' && req.method === 'POST') {
-        if (!sameOrigin || req.headers['x-ember-dev'] !== 'probe') return send(403, {});
+        if (!sameOrigin || req.headers['x-momo-dev'] !== 'probe') return send(403, {});
         testing ??= runProbe().finally(() => {
           testing = undefined;
         });

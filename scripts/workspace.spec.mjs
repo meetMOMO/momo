@@ -15,8 +15,8 @@ const member = (name, path, dependencies = {}) => ({
 });
 
 test('workspace 包边只指向存在的内部库', () => {
-  const lib = member('@aiao/ember-lib', 'packages/lib');
-  const app = member('@aiao/ember-web', 'apps/web', { '@aiao/ember-lib': 'workspace:*' });
+  const lib = member('@meetmomo/momo-lib', 'packages/lib');
+  const app = member('@meetmomo/momo-web', 'apps/web', { '@meetmomo/momo-lib': 'workspace:*' });
   assert.deepEqual(checkWorkspace([app, lib]), []);
   assert.match(checkWorkspace([app]).join(), /未找到/);
   lib.manifest.dependencies[app.manifest.name] = 'workspace:*';

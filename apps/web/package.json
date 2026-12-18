@@ -1,9 +1,10 @@
 {
-  "name": "@aiao/ember-web",
+  "name": "@meetmomo/momo-web",
   "private": true,
   "type": "module",
   "dependencies": {
-    "@aiao/ember-probe": "workspace:*",
+    "@meetmomo/momo-contract": "workspace:*",
+    "@meetmomo/momo-probe": "workspace:*",
     "@tanstack/react-query": "5.108.7",
     "hono": "5.0.3",
     "lucide-react": "1.91.0",
@@ -12,6 +13,7 @@
     "react-router": "8.5.4"
   },
   "devDependencies": {
+    "@meetmomo/momo-core": "workspace:*",
     "@playwright/test": "1.66.0",
     "@tailwindcss/vite": "4.3.5",
     "@types/react": "19.3.4",

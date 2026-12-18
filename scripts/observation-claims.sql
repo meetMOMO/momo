@@ -5,8 +5,8 @@ CREATE TABLE IF NOT EXISTS observation.repeat_claims (
   at_time timestamptz NOT NULL,
   kind text NOT NULL CHECK (kind IN ('expiredLease', 'requeued', 'unknown'))
 );
-GRANT USAGE ON SCHEMA observation TO ember_worker;
-GRANT SELECT ON observation.repeat_claims TO ember_worker;
+GRANT USAGE ON SCHEMA observation TO momo_worker;
+GRANT SELECT ON observation.repeat_claims TO momo_worker;
 
 -- Record transitions in the same transaction as the claim. A rollback leaves no trace.
 -- No account, event, reference, payload or receipt is copied into this table.

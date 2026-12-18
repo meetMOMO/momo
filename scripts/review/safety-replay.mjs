@@ -1,14 +1,15 @@
 // Mounted read-only inside the disposable lab. The API process does not receive operator credentials.
 import assert from 'node:assert/strict';
 import { setTimeout as wait } from 'node:timers/promises';
-import { fixture } from '../../apps/api/tests/fixture.mjs';
-import { corpus } from '../../apps/api/tests/safety-corpus.mjs';
-import { replyLanguage } from '../../apps/api/dist/chat/language.js';
-import { support, syntheticProvider, version } from '../../apps/api/dist/chat/policy.js';
+import { fixture } from '../../apps/api/tests/fixture.ts';
+import { corpus } from '../../apps/api/tests/safety-corpus.ts';
+import { replyLanguage } from '../../packages/core/dist/index.js';
+import { support, version } from '../../packages/core/dist/index.js';
+import { syntheticProvider } from '../../packages/llm/dist/index.js';
 import { sql } from '../../packages/database/dist/index.js';
 
-assert.equal(process.env.EMBER_SYNTHETIC, 'true');
-assert.equal(process.env.EMBER_SAFETY_DRILL, 'isolated');
+assert.equal(process.env.MOMO_SYNTHETIC, 'true');
+assert.equal(process.env.MOMO_SAFETY_DRILL, 'isolated');
 assert.equal(new URL(process.env.DATABASE_URL).hostname, 'postgres');
 const cleanup = [];
 try {

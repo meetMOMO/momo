@@ -24,7 +24,7 @@ test('Nx、编辑器和调试面板使用同一启动入口与端口', () => {
   assert.equal(dev.continuous, true);
   assert.equal(dev.cache, false);
   assert.equal(dev.readyWhen.url, panelUrl);
-  assert.equal(targets['dev-stack'].options.env.COMPOSE_PROJECT_NAME, 'aiao-ember');
+  assert.equal(targets['dev-stack'].options.env.COMPOSE_PROJECT_NAME, 'momo');
   assert.ok(readJson('package.json').scripts.dev.startsWith(`nx dev ${name}`));
   const [launch, chat, personal] = readJson('.vscode/launch.json').configurations;
   assert.equal(new RegExp(launch.serverReadyAction.pattern).exec(`Momo 本地调试面板已就绪 ${panelUrl}`)[1], panelUrl);
@@ -127,7 +127,7 @@ test('前端、面板打开器和 Compose 状态检查均不继承聊天配置',
   });
   process.env = {
     PATH: 'bin',
-    EMBER_CHAT_PROVIDER: 'openai',
+    MOMO_CHAT_PROVIDER: 'openai',
     OPENAI_API_KEY: 'test-only',
     OPENAI_BASE_URL: 'https://example.invalid',
     OPENAI_MODEL: 'gpt-test'
@@ -161,7 +161,7 @@ test('面板文件使用白名单，拒绝陌生 Host 和跨站请求，读状�
   assert.equal(home.headers.get('cache-control'), 'no-store');
   assert.match(home.headers.get('content-security-policy'), /frame-ancestors 'none'/);
   assert.match(await home.text(), /本地调试面板/);
-  for (const path of ['/panel.mjs', '/panel.css', '/config.mjs', '/ember.svg', '/docs', '/status']) {
+  for (const path of ['/panel.mjs', '/panel.css', '/config.mjs', '/momo.svg', '/docs', '/status']) {
     assert.equal((await fetch(origin + path)).status, 200);
   }
   for (const path of ['/package.json', '/dashboard.mjs', '/probe', '/../.env'])
@@ -170,15 +170,15 @@ test('面板文件使用白名单，拒绝陌生 Host 和跨站请求，读状�
   foreignHost.resume();
   assert.equal(foreignHost.statusCode, 403);
   const post = headers => fetch(origin + '/probe', { method: 'POST', headers });
-  for (const headers of [{}, { origin }, { origin: 'https://example.test', 'x-ember-dev': 'probe' }])
+  for (const headers of [{}, { origin }, { origin: 'https://example.test', 'x-momo-dev': 'probe' }])
     assert.equal((await post(headers)).status, 403);
   assert.equal(count, 0);
-  assert.deepEqual(await (await post({ origin, 'x-ember-dev': 'probe' })).json(), { count: 1 });
+  assert.deepEqual(await (await post({ origin, 'x-momo-dev': 'probe' })).json(), { count: 1 });
 });
 
 test('OpenAI 默认模式也能复用本机 Ollama 供随时切换', async () => {
   const { signal } = new AbortController();
-  assert.equal(await startOllama(signal, async () => false, assert.fail, { EMBER_CHAT_PROVIDER: 'openai' }), 'reuse');
+  assert.equal(await startOllama(signal, async () => false, assert.fail, { MOMO_CHAT_PROVIDER: 'openai' }), 'reuse');
 });
 
 test('默认仅在端口空闲时启动本机 Ollama，不下载或启用云端', async () => {
@@ -208,7 +208,7 @@ test('默认仅在端口空闲时启动本机 Ollama，不下载或启用云端'
         queueMicrotask(() => child.emit('error', new Error('not installed')));
         return child;
       },
-      { EMBER_CHAT_PROVIDER: 'ollama' }
+      { MOMO_CHAT_PROVIDER: 'ollama' }
     ),
     'unavailable'
   );

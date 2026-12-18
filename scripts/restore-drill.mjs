@@ -3,12 +3,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import { root } from './workspace.mjs';
 const channel = process.argv[2] ?? 'text';
 if (!['text', 'greeting', 'speech'].includes(channel)) throw new Error('invalid channel');
-const project = 'ember-restore-' + randomUUID();
+const project = 'momo-restore-' + randomUUID();
 const run = (args, opts = {}) =>
   execFileSync('docker', ['compose', '-p', project, ...args], { cwd: root, stdio: 'inherit', ...opts });
 const pg = (...args) => run(['exec', '-T', 'postgres', ...args]);
-const target = 'ember_restore_drill';
-const test = (phase, db = 'ember', input) =>
+const target = 'momo_restore_drill';
+const test = (phase, db = 'momo', input) =>
   run(
     [
       'run',
@@ -16,9 +16,9 @@ const test = (phase, db = 'ember', input) =>
       '--rm',
       '-T',
       '-e',
-      `DATABASE_URL=postgres://ember_api:local-api@postgres/${db}`,
+      `DATABASE_URL=postgres://momo_api:local-api@postgres/${db}`,
       '-e',
-      `TEST_WORKER_URL=postgres://ember_worker:local-worker@postgres/${db}`,
+      `TEST_WORKER_URL=postgres://momo_worker:local-worker@postgres/${db}`,
       '-e',
       `DRILL_CHANNEL=${channel}`,
       ...(['close', 'replay'].includes(phase)
@@ -26,14 +26,14 @@ const test = (phase, db = 'ember', input) =>
         : []),
       'api',
       'node',
-      'apps/api/tests/restore-drill.mjs',
+      'apps/api/tests/restore-drill.ts',
       phase
     ],
     { input, stdio: ['pipe', ['seed', 'change'].includes(phase) ? 'pipe' : 'inherit', 'inherit'] }
   );
 const read = statement =>
   JSON.parse(
-    run(['exec', '-T', 'postgres', 'psql', '-XAt', '-U', 'postgres', '-d', 'ember', '-c', statement], {
+    run(['exec', '-T', 'postgres', 'psql', '-XAt', '-U', 'postgres', '-d', 'momo', '-c', statement], {
       stdio: ['ignore', 'pipe', 'inherit'],
       encoding: 'utf8'
     })
@@ -42,13 +42,13 @@ try {
   run(['up', '-d', '--wait', 'postgres', 'mock', ...(channel === 'speech' ? ['speech'] : [])]);
   run(['run', '--no-deps', '--rm', 'migrate']);
   const sessions = JSON.parse(test('seed'));
-  pg('pg_dump', '-U', 'postgres', '-Fc', '-d', 'ember', '-f', '/tmp/before.dump');
+  pg('pg_dump', '-U', 'postgres', '-Fc', '-d', 'momo', '-f', '/tmp/before.dump');
   const receipts = JSON.parse(test('change'));
   // The split inputs are read from the live origin, outside of the restored DB and its archive.
   const head = read("select json_build_object('seq',seq,'digest',digest) from recovery.head");
   const journal = read('select json_agg(j order by seq) from recovery.journal j');
   // Take the origin offline before using the separately captured head and journal.
-  pg('psql', '-U', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c', 'alter database ember allow_connections false');
+  pg('psql', '-U', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c', 'alter database momo allow_connections false');
   pg('createdb', '-U', 'postgres', target);
   pg('psql', '-U', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c', `revoke connect on database ${target} from public`);
   pg('pg_restore', '-U', 'postgres', '--exit-on-error', '--single-transaction', '-d', target, '/tmp/before.dump');
@@ -60,7 +60,7 @@ try {
     '-v',
     'ON_ERROR_STOP=1',
     '-c',
-    `grant connect on database ${target} to ember_api,ember_worker`
+    `grant connect on database ${target} to momo_api,momo_worker`
   );
   test('check', target, JSON.stringify(sessions));
   run([
@@ -69,14 +69,14 @@ try {
     '--rm',
     '-T',
     '-e',
-    `DATABASE_URL=postgres://ember_api:local-api@postgres/${target}`,
+    `DATABASE_URL=postgres://momo_api:local-api@postgres/${target}`,
     '-e',
-    `TEST_WORKER_URL=postgres://ember_worker:local-worker@postgres/${target}`,
+    `TEST_WORKER_URL=postgres://momo_worker:local-worker@postgres/${target}`,
     'api',
     'node',
     '--test',
     '--test-timeout=30000',
-    ...['memory', 'conversation', 'routing', 'beta'].map(group => `apps/api/tests/${group}.integration.mjs`)
+    ...['memory', 'conversation', 'routing', 'beta'].map(group => `apps/api/tests/${group}.integration.ts`)
   ]);
   // Dispose of this project's only archive after the last verification. Other environments require their own evidence.
   const inventory = run(['exec', '-T', 'postgres', 'sha256sum', '/tmp/before.dump'], {

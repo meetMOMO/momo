@@ -1,20 +1,21 @@
-import { TransactionRollbackError, eq, sql } from 'drizzle-orm';
+import { TransactionRollbackError, eq, sql, type InferSelectModel, type Table } from 'drizzle-orm';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
-import { probes } from './schema.js';
+import { probes, type accounts, type turns } from './schema.js';
+import { errorCode, logger } from '@meetmomo/momo-probe/log';
 
 export function connect(connectionString = process.env.DATABASE_URL, max = 4) {
   if (!connectionString) throw new Error('DATABASE_URL is required');
   const pool = new Pool({ connectionString, max, connectionTimeoutMillis: 1500, statement_timeout: 2000 });
   // pg also reports disconnects on idle clients, outside the request promise.
-  pool.on('error', () => console.warn('database connection lost'));
+  pool.on('error', error => logger.warn('database_connection_lost', { error: errorCode(error) }));
   return drizzle(pool);
 }
 
 type Transaction = Parameters<Parameters<NodePgDatabase['transaction']>[0]>[0];
 export function asUser<T>(db: NodePgDatabase, ownerId: string, work: (tx: Transaction) => Promise<T>) {
   return db.transaction(async tx => {
-    await tx.execute(sql`select set_config('ember.user_id', ${ownerId}, true)`);
+    await tx.execute(sql`select set_config('momo.user_id', ${ownerId}, true)`);
     return work(tx);
   });
 }
@@ -51,9 +52,9 @@ export async function checkDatabase(db: NodePgDatabase, role: 'api' | 'worker') 
   try {
     await db.transaction(async tx => {
       const result = await tx.execute(sql`select current_user as role`);
-      if (result.rows[0]?.role !== `ember_${role}`) throw new Error('unexpected database role');
+      if (result.rows[0]?.role !== `momo_${role}`) throw new Error('unexpected database role');
       if (role === 'api') {
-        await tx.execute(sql`select set_config('ember.user_id', 'api-health', true)`);
+        await tx.execute(sql`select set_config('momo.user_id', 'api-health', true)`);
         await insertProbe(tx, 'api-health', crypto.randomUUID());
       } else {
         const updated = await tx
@@ -70,13 +71,36 @@ export async function checkDatabase(db: NodePgDatabase, role: 'api' | 'worker') 
   }
 }
 
+// Accounts with a claimable turn, oldest pending turn first. Only identifiers leave the database. The caller
+// claims under each account's own RLS context, which rechecks the lease, versions and ordering.
+export async function readyTurnUsers(db: NodePgDatabase, max: number) {
+  const { rows } = await db.execute<{ user_id: string }>(
+    sql`select u as user_id from ready_turn_users(${Math.max(0, Math.trunc(max))}) as u`
+  );
+  return rows.map(row => row.user_id);
+}
+
+// The shape `tx.execute` returns for `select *` and `returning *`: database column names, jsonb parsed, and
+// timestamps as the text PostgreSQL sent (drizzle's node-postgres session keeps them unparsed). Derived from
+// the table definitions, so a column added to a table changes the type and a query typed with it cannot
+// silently disagree with the schema.
+type RawValue<V> = V extends Date ? string : V;
+export type Row<T extends Table> = {
+  [K in keyof InferSelectModel<T, { dbColumnNames: true }>]: RawValue<InferSelectModel<T, { dbColumnNames: true }>[K]>;
+};
+export type AccountRow = Row<typeof accounts>;
+export type TurnRow = Row<typeof turns>;
+
 export { sql } from 'drizzle-orm';
 export type { Transaction };
 export type Database = ReturnType<typeof connect>;
 export * from './budget.js';
+export * from './candidates.js';
 export * from './memory.js';
 export * from './outbox.js';
 export * from './privacy.js';
 export * from './processor.js';
+export * from './projection.js';
 export * from './operations.js';
 export * from './recovery.js';
+export * from './understanding.js';

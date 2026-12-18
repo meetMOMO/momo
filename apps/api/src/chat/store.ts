@@ -1,56 +1,40 @@
-import { asUser, sql, type Database, type Transaction } from '@aiao/ember-database';
-import { baseline, version, type Kind, type Vad } from './policy.js';
+import { asUser, sql, type AccountRow, type Database, type Transaction, type TurnRow } from '@meetmomo/momo-database';
+import { baseline, describe, version, type Kind, type Screening, type Vad } from '@meetmomo/momo-core';
 
 export type Session = { user: string; id: string };
-export type Account = {
-  user_id: string;
-  region: string;
-  source_no: number;
-  data_version: number;
-  memory: boolean;
-  memory_version: number;
-  paused_at: Date | null;
-  timezone: string | null;
-  last_input: string | null;
-  greeting: boolean;
-  greeting_version: number;
-  greeting_start: string | null;
-  speech: boolean;
-  speech_version: number;
-};
-export type Turn = {
-  id: string;
-  user_id: string;
-  conversation_id: string;
-  client_message_id: string;
-  external_target: string | null;
-  received_at: string;
-  input: string;
-  kind: Kind;
-  state: string;
-  claim_no: number;
-  source_no: number;
-  data_version: number;
-  memory_version: number;
-};
+// `select *` from accounts and `returning *` from turns, derived from the table definitions (see Row).
+export type Account = AccountRow;
+// A claimed turn is queued or processing, so its input is present. Its kind is checked by the database.
+export type Turn = Omit<TurnRow, 'kind' | 'input'> & { kind: Kind; input: string };
 export type Relation = { version: number; vad: Vad; updated_at: string };
 export class Denied extends Error {
-  constructor(public status: 401 | 404 | 409 | 410 | 503) {
+  constructor(public status: 401 | 404 | 409 | 410 | 429 | 503) {
     super('unavailable');
   }
 }
 export class Stale extends Error {}
-export async function lockAccount(tx: Transaction, user: string) {
+// 'update' serializes against every other writer of the account. 'share' still waits for a pending writer
+// and blocks one while held, but concurrent read-only checks (watchdog, event stream) no longer queue behind
+// each other. Never write the accounts row inside a 'share' transaction: two upgrades would deadlock.
+export type LockMode = 'update' | 'share';
+export async function lockAccount(tx: Transaction, user: string, mode: LockMode = 'update') {
   if (!(await tx.execute(sql`select 1 where channel_available('text')`)).rowCount) throw new Denied(503);
   const [account] = (
-    await tx.execute<Account>(sql`select * from accounts where user_id=${user} and deleted_at is null for update`)
+    await tx.execute<Account>(
+      sql`select * from accounts where user_id=${user} and deleted_at is null ${mode === 'share' ? sql`for share` : sql`for update`}`
+    )
   ).rows;
   if (!account) throw new Denied(401);
   return account;
 }
-export function authorized<T>(db: Database, s: Session, run: (tx: Transaction, account: Account) => Promise<T>) {
+export function authorized<T>(
+  db: Database,
+  s: Session,
+  run: (tx: Transaction, account: Account) => Promise<T>,
+  mode: LockMode = 'update'
+) {
   return asUser(db, s.user, async tx => {
-    const account = await lockAccount(tx, s.user);
+    const account = await lockAccount(tx, s.user, mode);
     const active = await tx.execute(
       sql`select 1 from login_sessions where id=${s.id} and user_id=${s.user} and expires>clock_timestamp()`
     );
@@ -92,13 +76,15 @@ export async function register(
   conversationId: string,
   clientId: string,
   input: string,
-  kind: Kind,
+  screening: Screening | Kind | undefined,
   at = new Date(),
-  externalTarget: string | null = null
+  externalTarget: string | null = null,
+  // How long the input check took before registration. received_at starts after it.
+  screenMs?: number
 ) {
   await conversation(tx, conversationId);
   const [existing] = (
-    await tx.execute<Turn>(
+    await tx.execute<Pick<TurnRow, 'id' | 'state' | 'input' | 'external_target'>>(
       sql`select id,state,input,external_target from turns where conversation_id=${conversationId} and client_message_id=${clientId}`
     )
   ).rows;
@@ -107,19 +93,30 @@ export async function register(
     if (existing.input !== input || existing.external_target !== externalTarget) throw new Denied(409);
     return { id: existing.id, state: existing.state };
   }
+  // Only a retry of an existing message can omit the check. Never register an unchecked input.
+  if (screening === undefined) throw new Denied(409);
+  const checked = typeof screening === 'string' ? describe({ label: 'none' }, false) : screening;
+  const kind = typeof screening === 'string' ? screening : screening.kind;
+  const result = checked.fault ? `fault:${checked.fault}` : (checked.label ?? 'none');
   const id = crypto.randomUUID();
   const source = account.source_no + 1;
   await tx.execute(
     sql`update accounts set source_no=${source},last_input=${at},paused_at=case when ${kind}='crisis' then clock_timestamp() else paused_at end where user_id=${account.user_id}`
   );
-  await tx.execute(sql`update greetings set hidden_at=${at},body=null where sent_at is null and hidden_at is null`);
-  await tx.execute(sql`insert into turns(id,user_id,conversation_id,client_message_id,source_no,input,kind,data_version,memory_version,external_target)
-    values (${id},${account.user_id},${conversationId},${clientId},${source},${input},${kind},${account.data_version},${account.memory_version},${externalTarget})`);
+  await tx.execute(
+    sql`update greetings set hidden_at=${at},body=null where user_id=${account.user_id} and sent_at is null and hidden_at is null`
+  );
+  const timings = screenMs === undefined ? null : JSON.stringify({ screen: Math.max(0, Math.round(screenMs)) });
+  await tx.execute(sql`insert into turns(id,user_id,conversation_id,client_message_id,source_no,input,kind,data_version,memory_version,external_target,screen,screen_keyword,screen_version,timings)
+    values (${id},${account.user_id},${conversationId},${clientId},${source},${input},${kind},${account.data_version},${account.memory_version},${externalTarget},
+      ${typeof screening === 'string' ? null : result},${typeof screening === 'string' ? null : checked.keyword},${typeof screening === 'string' ? null : checked.version},${timings}::jsonb)`);
   if (kind === 'crisis')
     await tx.execute(
       sql`insert into safety_cases(turn_id,user_id,protocol,region,status) values (${id},${account.user_id},${version.protocol},${account.region},'pending')`
     );
-  await tx.execute(sql`update conversations set revision=revision+1 where id=${conversationId}`);
+  await tx.execute(
+    sql`update conversations set revision=revision+1 where id=${conversationId} and user_id=${account.user_id}`
+  );
   return { id, state: 'queued' };
 }
 
@@ -168,12 +165,16 @@ export async function claim(db: Database, user: string, leaseMs: number) {
   });
 }
 
-export async function validClaim(tx: Transaction, t: Turn) {
-  const account = await lockAccount(tx, t.user_id);
+export async function validClaim(tx: Transaction, t: Turn, mode: LockMode = 'update') {
+  const account = await lockAccount(tx, t.user_id, mode);
   if (account.data_version !== t.data_version || (t.kind === 'normal' && account.memory_version !== t.memory_version))
     throw new Stale();
   await conversation(tx, t.conversation_id);
-  await tx.execute(sql`select id from turns where id=${t.id} for update`);
+  await tx.execute(
+    mode === 'share'
+      ? sql`select id from turns where id=${t.id} for share`
+      : sql`select id from turns where id=${t.id} for update`
+  );
   if (
     !(
       await tx.execute(sql`select 1 from turns where id=${t.id} and state='processing' and claim_no=${t.claim_no}

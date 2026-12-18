@@ -1,5 +1,5 @@
 ---
-id: EMBER-EPIC-XXX
+id: MOMO-EPIC-XXX
 title: 史诗标题
 ---
 
@@ -15,4 +15,4 @@ title: 史诗标题
 
 [归属故事与进度](../status-overview.md) · [逐项验收](../capability-matrix.md)
 
-<!-- 建立新史诗后，在上方链接后加 #ember-epic-xxx，替换为对应编号。 -->
+<!-- 建立新史诗后，在上方链接后加 #momo-epic-xxx，替换为对应编号。 -->
