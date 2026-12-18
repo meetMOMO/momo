@@ -7,15 +7,7 @@ const t = (zh: string, en: string): Copy => ({ 'zh-CN': zh, en });
 // What a section needs before its rules can fire. The switches and the time zone come from GET /memory.
 // `personal` is chat with a real model (/local). The two models are set by the operator and cannot be read here.
 export type Need =
-  | 'memory'
-  | 'events'
-  | 'reflection'
-  | 'people'
-  | 'traits'
-  | 'timezone'
-  | 'personal'
-  | 'extractModel'
-  | 'intentModel';
+  'memory' | 'events' | 'reflection' | 'people' | 'traits' | 'timezone' | 'personal' | 'extractModel' | 'intentModel';
 export type RuleId =
   | 'name'
   | 'city'
@@ -452,9 +444,7 @@ export const phraseGuide: Section[] = [
             )
           }
         ],
-        misses: [
-          { text: '我最近失眠很严重', note: t('健康信息不处理', 'Health details are never processed') }
-        ]
+        misses: [{ text: '我最近失眠很严重', note: t('健康信息不处理', 'Health details are never processed') }]
       },
       {
         id: 'traitUse',

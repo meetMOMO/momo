@@ -347,111 +347,115 @@ function Transcript({
   }
   return (
     <>
-    <div className="thread-body">
-      <div className="thread-title">
-        <img src="/momo.svg" width="25" alt="" />
-        {agent ? (
-          <button
-            className="agent-name"
-            onClick={edit}
-            aria-label={uiText(language, 'editAgent', { name: agent.name })}
-          >
-            <b>{agent.name}</b>
-            <Pencil size={14} />
-          </button>
-        ) : (
-          'Momo'
-        )}
-        {localChat ? <ModelPicker models={models} language={language} /> : <span>{uiText(language, 'simulated')}</span>}
-      </div>
-      {offline && <p role="status">{uiText(language, 'recovering')}</p>}
-      <div className="messages" role="log" aria-live="polite">
-        {!history ? (
-          <p>{uiText(language, 'reading')}</p>
-        ) : (
-          !history.replies.length &&
-          !history.pending.length && (
-            <div className="welcome">
-              <MessageCircle size={36} />
-              <h2>{uiText(language, 'emptyTitle')}</h2>
-              <p>
-                {uiText(
-                  language,
-                  !localChat ? 'syntheticEmpty' : model?.provider === 'ollama' ? 'localEmpty' : 'assistant'
+      <div className="thread-body">
+        <div className="thread-title">
+          <img src="/momo.svg" width="25" alt="" />
+          {agent ? (
+            <button
+              className="agent-name"
+              onClick={edit}
+              aria-label={uiText(language, 'editAgent', { name: agent.name })}
+            >
+              <b>{agent.name}</b>
+              <Pencil size={14} />
+            </button>
+          ) : (
+            'Momo'
+          )}
+          {localChat ? (
+            <ModelPicker models={models} language={language} />
+          ) : (
+            <span>{uiText(language, 'simulated')}</span>
+          )}
+        </div>
+        {offline && <p role="status">{uiText(language, 'recovering')}</p>}
+        <div className="messages" role="log" aria-live="polite">
+          {!history ? (
+            <p>{uiText(language, 'reading')}</p>
+          ) : (
+            !history.replies.length &&
+            !history.pending.length && (
+              <div className="welcome">
+                <MessageCircle size={36} />
+                <h2>{uiText(language, 'emptyTitle')}</h2>
+                <p>
+                  {uiText(
+                    language,
+                    !localChat ? 'syntheticEmpty' : model?.provider === 'ollama' ? 'localEmpty' : 'assistant'
+                  )}
+                </p>
+                {!guide && (
+                  <button type="button" className="guide-link" onClick={() => setGuide(true)}>
+                    <Lightbulb size={16} />
+                    {uiText(language, 'guideHint')}
+                  </button>
                 )}
-              </p>
-              {!guide && (
-                <button type="button" className="guide-link" onClick={() => setGuide(true)}>
-                  <Lightbulb size={16} />
-                  {uiText(language, 'guideHint')}
+              </div>
+            )
+          )}
+          {history?.replies.map(item => (
+            <article key={item.reply_id} data-reply-id={item.reply_id} data-reply-kind={item.kind}>
+              <p className="mine">{item.input}</p>
+              <p>{item.reply}</p>
+              {audio && item.kind === 'normal' && (
+                <button
+                  onClick={() => (speech.playing === item.reply_id ? speech.stop() : void speech.speak(item.reply_id))}
+                >
+                  {speech.playing === item.reply_id ? uiText(language, 'stopReading') : uiText(language, 'readReply')}
                 </button>
               )}
-            </div>
-          )
-        )}
-        {history?.replies.map(item => (
-          <article key={item.reply_id} data-reply-id={item.reply_id} data-reply-kind={item.kind}>
-            <p className="mine">{item.input}</p>
-            <p>{item.reply}</p>
-            {audio && item.kind === 'normal' && (
-              <button
-                onClick={() => (speech.playing === item.reply_id ? speech.stop() : void speech.speak(item.reply_id))}
-              >
-                {speech.playing === item.reply_id ? uiText(language, 'stopReading') : uiText(language, 'readReply')}
+            </article>
+          ))}
+          {history?.pending.map(item => (
+            <article key={item.client_message_id}>
+              <p className="mine">{item.input}</p>
+              {!localChat && item.state === 'paused' && (
+                <button onClick={() => resume(item.client_message_id)}>{uiText(language, 'retryGenerate')}</button>
+              )}
+              <button onClick={() => cancel(item.client_message_id)}>
+                <CircleStop size={16} />
+                {localChat
+                  ? item.state === 'paused'
+                    ? uiText(language, 'paused')
+                    : uiText(language, 'processing')
+                  : item.state === 'paused'
+                    ? uiText(language, 'paidPaused')
+                    : uiText(language, 'handling')}{' '}
+                · {uiText(language, 'stop')}
               </button>
-            )}
-          </article>
-        ))}
-        {history?.pending.map(item => (
-          <article key={item.client_message_id}>
-            <p className="mine">{item.input}</p>
-            {!localChat && item.state === 'paused' && (
-              <button onClick={() => resume(item.client_message_id)}>{uiText(language, 'retryGenerate')}</button>
-            )}
-            <button onClick={() => cancel(item.client_message_id)}>
-              <CircleStop size={16} />
-              {localChat
-                ? item.state === 'paused'
-                  ? uiText(language, 'paused')
-                  : uiText(language, 'processing')
-                : item.state === 'paused'
-                  ? uiText(language, 'paidPaused')
-                  : uiText(language, 'handling')}{' '}
-              · {uiText(language, 'stop')}
-            </button>
-          </article>
-        ))}
-        <div ref={end} />
-      </div>
-      {error && <p role="alert">{uiText(language, error)}</p>}
-      {speech.failure && <p role="status">{speech.failure}</p>}
-      <form className="composer" onSubmit={send}>
-        <textarea
-          ref={input}
-          aria-label={uiText(language, 'message')}
-          placeholder={
-            localChat
-              ? uiText(language, 'localPlaceholder', { name: agent?.name ?? 'Momo' })
-              : uiText(language, 'syntheticPlaceholder')
-          }
-          value={draft}
-          maxLength={2000}
-          rows={2}
-          disabled={sending}
-          onChange={e => setDraft(e.target.value)}
-          onKeyDown={e => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              e.currentTarget.form?.requestSubmit();
+            </article>
+          ))}
+          <div ref={end} />
+        </div>
+        {error && <p role="alert">{uiText(language, error)}</p>}
+        {speech.failure && <p role="status">{speech.failure}</p>}
+        <form className="composer" onSubmit={send}>
+          <textarea
+            ref={input}
+            aria-label={uiText(language, 'message')}
+            placeholder={
+              localChat
+                ? uiText(language, 'localPlaceholder', { name: agent?.name ?? 'Momo' })
+                : uiText(language, 'syntheticPlaceholder')
             }
-          }}
-        />
-        <button className="btn primary" aria-label={uiText(language, 'send')} disabled={!canSend}>
-          <ArrowUp size={20} />
-        </button>
-      </form>
-    </div>
-    {guide && <PhraseGuide pick={fill} close={() => setGuide(false)} />}
+            value={draft}
+            maxLength={2000}
+            rows={2}
+            disabled={sending}
+            onChange={e => setDraft(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }
+            }}
+          />
+          <button className="btn primary" aria-label={uiText(language, 'send')} disabled={!canSend}>
+            <ArrowUp size={20} />
+          </button>
+        </form>
+      </div>
+      {guide && <PhraseGuide pick={fill} close={() => setGuide(false)} />}
     </>
   );
 }

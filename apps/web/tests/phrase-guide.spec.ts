@@ -79,8 +79,7 @@ function recalls(text: string) {
   const named = Object.values(cues).some(cue => cue.test(text)) || !!topics.color || !!topics.preference;
   return named && !proposals(text, at).length;
 }
-const fact = (text: string, ...keys: string[]) =>
-  proposals(text, at, color, hobbies).some(p => keys.includes(p.key));
+const fact = (text: string, ...keys: string[]) => proposals(text, at, color, hobbies).some(p => keys.includes(p.key));
 const mode = (text: string) => localReply(text, 'warm').mode;
 
 const checks: Record<RuleId, (text: string) => boolean> = {
@@ -158,6 +157,7 @@ describe('说法指南', () => {
 
   test('人和习惯的反例在调用模型之前就被排除', () => {
     for (const rule of rules.filter(r => ['person', 'personEnd', 'personMention', 'trait'].includes(r.id)))
-      for (const { text } of rule.misses ?? []) expect(extractionSignal(text, known)).toEqual({ people: false, traits: false });
+      for (const { text } of rule.misses ?? [])
+        expect(extractionSignal(text, known)).toEqual({ people: false, traits: false });
   });
 });

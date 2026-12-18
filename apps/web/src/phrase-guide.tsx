@@ -98,7 +98,11 @@ function Needs({ needs, settings, text }: { needs: readonly Need[]; settings?: S
         const current = state(need, settings);
         return (
           <span key={need} className="guide-need" data-need={need} data-state={current}>
-            {current === 'met' ? <Check size={12} aria-hidden /> : current === 'unmet' ? <X size={12} aria-hidden /> : null}
+            {current === 'met' ? (
+              <Check size={12} aria-hidden />
+            ) : current === 'unmet' ? (
+              <X size={12} aria-hidden />
+            ) : null}
             {text.labels[need]}
             <span className="sr-only">
               {text.separator}
@@ -112,12 +116,14 @@ function Needs({ needs, settings, text }: { needs: readonly Need[]; settings?: S
 }
 // What to do about each need that is off or needs setup. Nothing while the switches are still loading.
 function Hints({ needs, settings, text }: { needs: readonly Need[]; settings?: Settings; text: Text }) {
-  const open = needs.filter(need => ['unmet', 'config'].includes(state(need, settings)));
+  const open = needs
+    .map(need => ({ need, current: state(need, settings) }))
+    .filter(({ current }) => current === 'unmet' || current === 'config');
   if (!open.length) return null;
   return (
     <ul className="guide-hints">
-      {open.map(need => (
-        <li key={need} data-need={need}>
+      {open.map(({ need, current }) => (
+        <li key={need} data-need={need} data-state={current}>
           {text.hints[need]}
         </li>
       ))}
