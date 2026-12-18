@@ -40,7 +40,9 @@ export async function understandingSetup(t?, features = { people: true, traits: 
   provider.localModel = 'qwen3:8b';
   const worker = connect(process.env.TEST_WORKER_URL);
   t.after(() => worker.$client.end());
-  const clock = new Date('2026-12-17T02:00:00Z');
+  // The database stamps turns with its own clock, and traits age by those stamps. Start from the same time, so a
+  // test that moves the clock forward measures from the evidence it just wrote, whatever today's date is.
+  const clock = new Date();
   engine.clock = () => new Date(clock);
   const prompts = [];
   provider.generate = async prompt => {

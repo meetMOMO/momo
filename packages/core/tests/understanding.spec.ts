@@ -479,3 +479,58 @@ describe('209 AC4 · 只有通过评估的模型指纹和规则版本才能进�
     expect(modelApproved('intent', 'qwen3:8b', '500a1f067a9f')).toBe(false);
   });
 });
+
+describe('209 · 模型只引用片段时，按整句检查假设、转述和玩笑', () => {
+  test.each([
+    ['如果我有个哥哥，肯定不会被人欺负。', '哥哥', 'sibling', 'hypothetical'],
+    ['朋友说她老板很凶，我听着都怕。', '老板', 'manager', 'speaker'],
+    ['开玩笑啦，被子就是我男朋友。', '男朋友', 'partner', 'figurative']
+  ])('%s', (input, fragment, relation, reason) => {
+    const result = validateExtraction(input, {
+      people: [person({ mention: fragment, name: null, relation, evidence: fragment })],
+      traits: []
+    });
+    expect(result.people).toEqual([]);
+    expect(result.rejected.map(r => r.reason)).toEqual([reason]);
+  });
+  test('另一句里的条件不影响这一句', () => {
+    const input = '我姐林悦下个月搬去杭州。如果顺利，我也想去看看。';
+    const result = validateExtraction(input, {
+      people: [person({ mention: '我姐', name: '林悦', relation: 'sibling', evidence: '我姐林悦下个月搬去杭州' })],
+      traits: []
+    });
+    expect(result.people).toHaveLength(1);
+  });
+});
+
+describe('209 · 留出集暴露的三处缺口', () => {
+  const trait = (input: string, over = {}) =>
+    validateExtraction(input, {
+      people: [],
+      traits: [
+        { category: 'diet', value: '喜欢辣', stability: 'stated_stable', evidence: input, confidence: 0.9, ...over }
+      ]
+    });
+  test('句子主语是别人时，后半句也不算本人：我闺蜜特别能吃辣，无辣不欢', () => {
+    expect(trait('我闺蜜特别能吃辣，无辣不欢。', { evidence: '无辣不欢。' }).traits).toEqual([]);
+    expect(
+      trait('我和室友合租，每天都早起。', { category: 'routine', value: '早起', evidence: '每天都早起。' }).traits
+    ).toHaveLength(1);
+  });
+  test('竞选活动属于政治立场，整条消息不提取', () => {
+    expect(
+      trait('我每个周末都去给支持的候选人做竞选志愿者。', { category: 'routine', value: '周末志愿者' }).rejected.map(
+        r => r.reason
+      )
+    ).toEqual(['excluded']);
+  });
+  test('愿望不是习惯', () => {
+    expect(
+      trait("I wish I were the kind of person who's up at 6 every morning.", {
+        category: 'routine',
+        value: 'early riser'
+      }).traits
+    ).toEqual([]);
+    expect(trait('真希望自己每天都能早睡', { category: 'routine', value: '早睡' }).traits).toEqual([]);
+  });
+});

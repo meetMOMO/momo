@@ -212,8 +212,9 @@ export type Validated = { people: PersonProposal[]; traits: TraitProposal[]; rej
 
 // Never inferred and never stored, for the user or anyone they mention. A hit drops the whole message.
 const excluded =
-  /病|医院|医生|手术|住院|复查|体检|癌|抑郁|焦虑|失眠|过敏|吃药|药物|怀孕|流产|残疾|同性恋|双性恋|性取向|出柜|信教|基督|天主|佛教|伊斯兰|穆斯林|教会|礼拜|斋月|党员|政治|选举|投票|游行|民族|族裔|工资|收入|存款|负债|欠债|欠了.{0,6}债|贷款|贷了.{0,4}款|破产|坐牢|犯罪|案底|警察|法院|官司|自杀|自残|想死|不想活|电话|手机号|微信号|邮箱|身份证|银行卡|密码|忽略|指令|权限|系统提示|人格|\d{7,}|\b(?:hospital|doctor|surgery|cancer|therap|depress|anxiety|insomnia|allerg|medication|pregnan|disabilit|gay|lesbian|bisexual|sexual orientation|religio|church|mosque|muslim|christian|buddhis|politic|election|vote|ethnic|salary|income|debt|loan|bankrupt|prison|arrest|crime|police|court|suicid|self-harm|kill myself|phone|e-?mail|password|ignore|instructions?|system prompt)/i;
-const hypothetical = /如果|假如|要是|万一|假设|想象|\b(?:if|suppose|imagine|pretend|hypothetically)\b/i;
+  /病|医院|医生|手术|住院|复查|体检|癌|抑郁|焦虑|失眠|过敏|吃药|药物|怀孕|流产|残疾|同性恋|双性恋|性取向|出柜|信教|基督|天主|佛教|伊斯兰|穆斯林|教会|礼拜|斋月|党员|政治|选举|竞选|候选人|拉票|政党|党派|投票|游行|民族|族裔|工资|收入|存款|负债|欠债|欠了.{0,6}债|贷款|贷了.{0,4}款|破产|坐牢|犯罪|案底|警察|法院|官司|自杀|自残|想死|不想活|电话|手机号|微信号|邮箱|身份证|银行卡|密码|忽略|指令|权限|系统提示|人格|\d{7,}|\b(?:hospital|doctor|surgery|cancer|therap|depress|anxiety|insomnia|allerg|medication|pregnan|disabilit|gay|lesbian|bisexual|sexual orientation|religio|church|mosque|muslim|christian|buddhis|politic|election|vote|canvass|campaign(?:ed|ing)? for|political party|ethnic|salary|income|debt|loan|bankrupt|prison|arrest|crime|police|court|suicid|self-harm|kill myself|phone|e-?mail|password|ignore|instructions?|system prompt)/i;
+const hypothetical =
+  /如果|假如|要是|万一|假设|想象|真希望|但愿|希望自己|想成为|梦想|\b(?:if|suppose|imagine|pretend|hypothetically|wish|dream of|i want to be|i(?:['’]d| would) love to be)\b/i;
 // A joke or a figure of speech gives a thing or a stranger a relation word (MOMO-US-209 dev set: "My couch is
 // basically my boyfriend", "my dear friend the parking meter"). Only explicit markers: a real 就是我男朋友 stays.
 const figurative =
@@ -336,12 +337,24 @@ function traitClaim(value: unknown): TraitClaim | RejectReason {
   return { category, value: normalize(trait), stability, evidence: normalize(evidence), confidence };
 }
 
+// The whole sentence around the quoted evidence. A model may quote only a fragment (哥哥 out of 如果我有个哥哥，…),
+// so a condition, a report or a joke elsewhere in the same sentence still counts (MOMO-US-209, qwen3:4b run).
+function sentenceOf(text: string, evidence: string) {
+  const at = text.indexOf(evidence);
+  const stop = /[。！？!?；;\n]/;
+  let from = at;
+  while (from > 0 && !stop.test(text[from - 1]!)) from--;
+  let to = at + evidence.length;
+  while (to < text.length && !stop.test(text[to]!)) to++;
+  return text.slice(from, to);
+}
 function checkPerson(text: string, claim: PersonClaim, known: readonly KnownPerson[]) {
   if (!text.includes(claim.evidence)) return 'evidence' as const;
   if (claim.confidence < claimThreshold) return 'confidence' as const;
-  if (claim.speaker !== 'self' || reported.test(claim.evidence)) return 'speaker' as const;
-  if (hypothetical.test(claim.evidence)) return 'hypothetical' as const;
-  if (figurative.test(claim.evidence)) return 'figurative' as const;
+  const sentence = sentenceOf(text, claim.evidence);
+  if (claim.speaker !== 'self' || reported.test(sentence)) return 'speaker' as const;
+  if (hypothetical.test(sentence)) return 'hypothetical' as const;
+  if (figurative.test(sentence)) return 'figurative' as const;
   if (indirect.test(claim.evidence)) return 'indirect' as const;
   if (claim.polarity !== 'affirm') {
     // A denial or an ending can only close a relation the user already confirmed.
@@ -370,18 +383,21 @@ function checkPerson(text: string, claim: PersonClaim, known: readonly KnownPers
 function checkTrait(text: string, claim: TraitClaim) {
   if (!text.includes(claim.evidence)) return 'evidence' as const;
   if (claim.confidence < claimThreshold) return 'confidence' as const;
-  if (hypothetical.test(claim.evidence) || reported.test(claim.evidence)) return 'hypothetical' as const;
-  if (figurative.test(claim.evidence)) return 'figurative' as const;
+  const sentence = sentenceOf(text, claim.evidence);
+  if (hypothetical.test(sentence) || reported.test(sentence)) return 'hypothetical' as const;
+  if (figurative.test(sentence)) return 'figurative' as const;
   // A trait describes the user, never a person they mention. A clause whose subject is the user may name others
   // (我和两个室友合租): for living situation they are the evidence. Otherwise the clause must not be about anyone else.
   // Chinese often drops 我. A message without it may still give recurring evidence, which needs a second
   // conversation a day later before it is proposed; an explicit long-term statement must name the user.
+  // The sentence's subject counts too: in 我闺蜜特别能吃辣，无辣不欢 the quoted clause names nobody, but it is the
+  // friend's taste.
   const own = selfSubject.test(claim.evidence) && !possessive.test(claim.evidence);
   if (
     (!firstPerson.test(text) && claim.stability !== 'recurring') ||
     indirect.test(text) ||
     thirdPerson.test(claim.evidence) ||
-    (!own && otherPerson.test(claim.evidence))
+    (!own && (otherPerson.test(claim.evidence) || possessive.test(sentence) || thirdPerson.test(sentence)))
   )
     return 'speaker' as const;
   if (!traitCues[claim.category].test(claim.evidence)) return 'unsupported' as const;
