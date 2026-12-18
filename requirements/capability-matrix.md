@@ -216,7 +216,7 @@
 | [MOMO-US-111 AC#7](stories/memory/MOMO-US-111-profile.md#验收标准) | 剩一条来源时保持确认。全部删除后画像移除，用过它的回复一并移除。收集中的证据随来源删除 | ✅ |
 | [MOMO-US-111 AC#8](stories/memory/MOMO-US-111-profile.md#验收标准) | 不写入，收集中的证据作废。关开关后已确认画像沿用到撤回为止，关记忆后不再使用。另一账号不受影响 | ✅ |
 | [MOMO-US-209 AC#1](stories/release/MOMO-US-209-understanding-eval.md#验收标准) | 意图每类至少 40 条，人物至少 150 段，画像至少 100 组跨会话序列，中英各半。30% 留出集未用于调提示词，意图标注 κ ≥ 0.8，不含真实对话 | ⚠️ |
-| [MOMO-US-209 AC#2](stories/release/MOMO-US-209-understanding-eval.md#验收标准) | 报告按任务列出各项指标、P95 延迟、内存占用和模型指纹，逐条列出失败样本编号 | ⚠️ |
+| [MOMO-US-209 AC#2](stories/release/MOMO-US-209-understanding-eval.md#验收标准) | 报告按任务列出各项指标、P95 延迟、内存占用和模型指纹，逐条列出失败样本编号 | ✅ |
 | [MOMO-US-209 AC#3](stories/release/MOMO-US-209-understanding-eval.md#验收标准) | 全部丢弃并计为失败，不进入候选表 | ✅ |
 | [MOMO-US-209 AC#4](stories/release/MOMO-US-209-understanding-eval.md#验收标准) | 任一指标低于门槛时评估判为不通过，产品路径保持上一个达标版本或规则 | ✅ |
 | [MOMO-US-209 AC#5](stories/release/MOMO-US-209-understanding-eval.md#验收标准) | 排除项误入候选数为零 | ✅ |

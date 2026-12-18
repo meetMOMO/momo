@@ -2,7 +2,7 @@
 
 > 由 `pnpm audit:requirements:update` 生成。请修改故事或史诗源文件。
 
-共 31 条故事 · Backlog 0 · In Progress 1 · In Review 25 · Blocked 0 · Done 5
+共 31 条故事 · Backlog 0 · In Progress 0 · In Review 26 · Blocked 0 · Done 5
 
 ## MOMO-EPIC-001
 
@@ -68,4 +68,4 @@
 | [MOMO-US-009 听懂这一轮想要什么，回应方式跟着变](stories/conversation/MOMO-US-009-turn-intent.md) | High | In Review | 6/8 | MOMO-US-002、MOMO-US-005、MOMO-US-104、MOMO-US-209 | 2026-12-17 |
 | [MOMO-US-110 记住我提到的人，确认后跨会话认得出](stories/memory/MOMO-US-110-people.md) | High | In Review | 7/9 | MOMO-US-101、MOMO-US-103、MOMO-US-106、MOMO-US-209 | 2026-12-17 |
 | [MOMO-US-111 慢慢了解我的习惯，在「关于我」页可查可改](stories/memory/MOMO-US-111-profile.md) | Medium | In Review | 7/8 | MOMO-US-104、MOMO-US-106、MOMO-US-107、MOMO-US-209 | 2026-12-17 |
-| [MOMO-US-209 意图、人物和画像小模型的离线评估与上线门槛](stories/release/MOMO-US-209-understanding-eval.md) | High | In Progress | 3/5 | — | 2026-12-17 |
+| [MOMO-US-209 意图、人物和画像小模型的离线评估与上线门槛](stories/release/MOMO-US-209-understanding-eval.md) | High | In Review | 4/5 | — | 2026-12-17 |

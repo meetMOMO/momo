@@ -536,6 +536,11 @@ if (import.meta.main) {
     `数据：意图 ${intentCases.length} 条，人物 ${extractionCases.length} 段，画像序列 ${traitSequences.length} 组；留出集占扩充数据的约 30%。门槛以留出集为准。`
   );
   if (!targetHardware) console.log('延迟在开发机上测得，只作参考，不计入门槛（D-08）。');
+  // AC2: every failing hold-out sample by id (`id:label` for intent, `id:+claim` false and `id:-gold` missed).
+  for (const r of results.filter(r => r.split === 'holdout' && r.model !== 'rules')) {
+    const misses = [...r.intent.misses, ...r.extraction.misses, ...(r.sequences?.misses ?? [])];
+    console.log(`${r.model} 留出集失败样本（${misses.length}）：${misses.join(' ') || '无'}`);
+  }
   if (out)
     await writeFile(
       out,

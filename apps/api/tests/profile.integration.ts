@@ -172,6 +172,8 @@ test('111.6 · 180 天没有新证据时标记为不确定，不再主动使用�
   await say('我上夜班三年了');
   await act((await traits(s))[0], 'confirm');
   assert.deepEqual((await send(plan, await a.create())).prompt.context, [nightLine]);
+  // The evidence was written at the test clock's time; 181 days later it is past the limit.
+  await a.query(sql`update turns set received_at=${new Date(clock)}`);
   clock.setTime(clock.getTime() + 181 * day);
   const [stale] = await traits(s);
   assert.equal(stale.uncertain, true);
