@@ -512,6 +512,10 @@
 .chat-frame[data-guide] {
   grid-template-columns: 225px minmax(0, 1fr) minmax(260px, 320px);
 }
+.chat-frame aside button[aria-expanded='true'] {
+  background: var(--surface);
+  color: var(--primary);
+}
 .phrase-guide {
   display: flex;
   flex-direction: column;

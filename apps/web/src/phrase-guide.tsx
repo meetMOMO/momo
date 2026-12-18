@@ -43,8 +43,7 @@ const copy = {
   en: {
     title: 'Phrase guide',
     close: 'Close phrase guide',
-    intro:
-      'Click an example to put it in the message box, then edit or send it. Dashed examples are deliberately not recognized, for testing the edges.',
+    intro: 'Click an example to fill the message box. Dashed ones are deliberately not recognized, to test the edges.',
     misses: 'Not recognized',
     notes: 'Everywhere',
     fill: 'Put in the message box',
