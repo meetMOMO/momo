@@ -512,9 +512,29 @@
 .chat-frame[data-guide] {
   grid-template-columns: 225px minmax(0, 1fr) minmax(260px, 320px);
 }
-.chat-frame aside button[aria-expanded='true'] {
+.composer-tools {
+  display: flex;
+  margin-bottom: -4px;
+}
+.guide-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border: 1px solid color-mix(in srgb, var(--primary) 25%, var(--line));
+  border-radius: 999px;
   background: var(--surface);
   color: var(--primary);
+  font-size: 13px;
+}
+.guide-toggle:hover,
+.guide-toggle[aria-expanded='true'] {
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--line));
+  background: color-mix(in srgb, var(--primary) 8%, var(--surface));
+}
+.guide-toggle:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 .phrase-guide {
   display: flex;
@@ -715,14 +735,6 @@
   font-size: 12.5px;
   line-height: 1.7;
   color: var(--muted);
-}
-.messages .welcome .guide-link {
-  width: auto;
-  color: var(--primary);
-  white-space: normal;
-}
-.messages .welcome .guide-link:hover {
-  text-decoration: underline;
 }
 @media (max-width: 1100px) {
   .chat-frame[data-guide] {

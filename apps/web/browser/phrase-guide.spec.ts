@@ -1,10 +1,11 @@
 import { expect, test } from '@playwright/test';
 
-// The phrase guide with a mocked chat API: it opens from the sidebar, shows which switches are on, fills the
-// message box without sending, survives a visit to the memory page and follows the interface language.
+// The phrase guide with a mocked chat API: it opens from beside the message box, shows which switches are on,
+// fills the message box without sending, survives a visit to the memory page and follows the interface language.
 test.use({ locale: 'zh-CN', timezoneId: 'Asia/Shanghai' });
 
-const account = { user: 'local:demo', conversations: [{ id: 'first', created_at: '2026-12-18T00:00:00.000Z' }] };
+const conversations = (count: number) =>
+  ['first', 'second', 'third', 'fourth'].slice(0, count).map(id => ({ id, created_at: '2026-12-18T00:00:00.000Z' }));
 const ready = { provider: 'ollama', model: 'demo-local', state: 'ready' };
 const history = { replies: [], pending: [], cursor: 0, dataVersion: 1, revision: 0, more: false };
 const memory = {
@@ -20,8 +21,9 @@ const memory = {
   about: { facts: [], events: [], habits: [], people: [], traits: [] }
 };
 
-async function mockApi(page?) {
+async function mockApi(page?, count = 1) {
   const state = { turns: [] as any[], memoryReads: 0 };
+  const account = { user: 'local:demo', conversations: conversations(count) };
   await page.route('**/api/**', route => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -49,7 +51,7 @@ test('说法指南列出可识别的说法和开关状态，点例句只填入�
   await page.goto('/local/first');
   const toggle = page.getByRole('button', { name: '说法指南', exact: true });
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  await page.getByRole('button', { name: '不确定怎么说才会被识别？看看说法指南' }).click();
+  await toggle.click();
   const guide = page.getByRole('region', { name: '说法指南' });
   await expect(guide).toBeVisible();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
@@ -80,11 +82,11 @@ test('说法指南列出可识别的说法和开关状态，点例句只填入�
   await expect.poll(() => state.turns.map(t => t.input)).toEqual(['我叫什么名字？']);
   await expect(guide).toBeVisible();
 
-  // The memory page replaces the conversation; the sidebar button brings both back.
+  // The memory page replaces the conversation. Back in the chat the guide is still open, with the switches reread.
   await page.getByRole('button', { name: '记忆与数据', exact: true }).click();
   await expect(guide).toHaveCount(0);
   const reads = state.memoryReads;
-  await toggle.click();
+  await page.getByRole('button', { name: '返回对话', exact: true }).click();
   await expect(guide).toBeVisible();
   await expect.poll(() => state.memoryReads).toBeGreaterThan(reads);
   await guide.getByRole('button', { name: '关闭说法指南' }).click();
@@ -98,11 +100,16 @@ test('说法指南列出可识别的说法和开关状态，点例句只填入�
   await expect(english.getByRole('list', { name: 'Not recognized' }).first()).toBeVisible();
 });
 
-test('窄屏上说法指南排在对话下方，填入后输入框仍可见', async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 720 });
-  await mockApi(page);
+test('窄屏上入口始终可见，说法指南排在对话下方，填入后输入框仍可见', async ({ page }) => {
+  // Several conversations push the sidebar's buttons out of a narrow window. The entry sits by the message box.
+  await page.setViewportSize({ width: 700, height: 800 });
+  await mockApi(page, 4);
   await page.goto('/local/first');
-  await page.getByRole('button', { name: '说法指南', exact: true }).click();
+  const toggle = page.getByRole('button', { name: '说法指南', exact: true });
+  await expect(toggle).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 360, height: 720 });
+  await expect(toggle).toBeInViewport({ ratio: 1 });
+  await toggle.click();
   const guide = page.getByRole('region', { name: '说法指南' });
   await guide.getByRole('button', { name: '我住在苏州', exact: true }).click();
   await expect(message(page)).toHaveValue('我住在苏州');

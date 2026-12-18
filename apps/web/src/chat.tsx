@@ -384,12 +384,6 @@ function Transcript({
                     !localChat ? 'syntheticEmpty' : model?.provider === 'ollama' ? 'localEmpty' : 'assistant'
                   )}
                 </p>
-                {!guide && (
-                  <button type="button" className="guide-link" onClick={() => setGuide(true)}>
-                    <Lightbulb size={16} />
-                    {uiText(language, 'guideHint')}
-                  </button>
-                )}
               </div>
             )
           )}
@@ -429,6 +423,13 @@ function Transcript({
         </div>
         {error && <p role="alert">{uiText(language, error)}</p>}
         {speech.failure && <p role="status">{speech.failure}</p>}
+        {/* Next to the message box, so it stays in view at every width (the sidebar scrolls sideways on phones). */}
+        <div className="composer-tools">
+          <button type="button" className="guide-toggle" aria-expanded={guide} onClick={() => setGuide(!guide)}>
+            <Lightbulb size={15} />
+            {uiText(language, 'phraseGuide')}
+          </button>
+        </div>
         <form className="composer" onSubmit={send}>
           <textarea
             ref={input}
@@ -579,19 +580,6 @@ export default function Chat() {
               <button onClick={() => setEditing(true)}>
                 <Settings2 size={16} />
                 {uiText(language, 'agentSettings')}
-              </button>
-            )}
-            {current && (
-              <button
-                aria-expanded={guide && !manage}
-                onClick={() => {
-                  // From the memory page it returns to the chat with the guide open.
-                  setGuide(!guide || manage);
-                  setManage(false);
-                }}
-              >
-                <Lightbulb size={16} />
-                {uiText(language, 'phraseGuide')}
               </button>
             )}
             <button onClick={() => setManage(!manage)}>
