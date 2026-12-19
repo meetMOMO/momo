@@ -79,6 +79,7 @@ export interface Engine {
   admit: (user: string) => boolean;
   synthesize?: import('./speech.js').Synthesize;
   localSpeech?: import('./local-voice.js').SpeechModel;
+  commitListeners: Map<string, Set<() => void>>;
   transcribe?: import('./local-voice.js').Transcribe;
   channels: { greeting: boolean; speech: boolean };
   provider: Provider;
@@ -109,6 +110,7 @@ export function createEngine(db: Database, provider: Provider, admit: Engine['ad
     db,
     admit,
     provider,
+    commitListeners: new Map(),
     channels: { greeting: false, speech: false },
     clock: () => new Date(),
     budget: syntheticBudget,
@@ -635,6 +637,8 @@ async function commit(engine: Engine, t: Turn, candidate: Candidate, timings: Ti
       );
     }
   });
+  // Only after the transaction succeeds. Events still read the authorized revision from storage.
+  if (engine.localSpeech) engine.commitListeners.get(`${t.user_id}/${t.conversation_id}`)?.forEach(wake => wake());
 }
 
 async function legacyEscalation(engine: Engine, t: Turn) {

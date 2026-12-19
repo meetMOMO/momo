@@ -54,8 +54,55 @@ async function setup(t: TestContext) {
         body
       })
     );
-  return { request, engine, record, a, query, send, provider, issue, toggle, id };
+  return { request, engine, record, a, query, send, provider, issue, toggle, id, user };
 }
+
+test('305 · 本机提交只唤醒同一会话的窗口，版本和权限仍从数据库读取', async t => {
+  const { request, engine, id, user } = await setup(t);
+  const path = '/conversations/' + id;
+  const open = async () => {
+    const reader = (await request(path + '/events')).body.getReader();
+    t.after(() => reader.cancel());
+    const read = async () => new TextDecoder().decode((await reader.read()).value);
+    assert.match(await read(), /event: change/);
+    return { reader, read };
+  };
+  const polling = await open();
+  assert.equal(engine.commitListeners.size, 0);
+  await polling.reader.cancel();
+  engine.localSpeech = '1.7b';
+  const message = { input: '今天散步', client_message_id: randomUUID() };
+  assert.equal((await request(path + '/turns', 'POST', message)).status, 202);
+  const turn = await claim(engine.db, user, engine.leaseMs);
+  assert.ok(turn);
+  const left = await open(),
+    right = await open();
+  const listeners = engine.commitListeners.get(`${user}/${id}`);
+  assert.equal(listeners.size, 2);
+  // Count the commit signal itself rather than racing the 400 ms fallback.
+  const notified = t.mock.fn();
+  const unrelated = t.mock.fn();
+  listeners.add(notified);
+  engine.commitListeners.set(`${user}/other`, new Set([unrelated]));
+  await executeTurn(engine, { ...turn, claim_no: turn.claim_no + 1 });
+  assert.equal(notified.mock.callCount(), 0);
+  await executeTurn(engine, turn);
+  assert.equal(notified.mock.callCount(), 1);
+  assert.deepEqual(notified.mock.calls[0].arguments, []);
+  assert.equal(unrelated.mock.callCount(), 0);
+  listeners.delete(notified);
+  engine.commitListeners.delete(`${user}/other`);
+  const { revision } = await (await request(path + '/turns')).json();
+  for (const window of [left, right])
+    assert.equal(await window.read(), `event: change\ndata: {"revision":${revision}}\n\n`);
+  await left.reader.cancel();
+  assert.equal(listeners.size, 1);
+  engine.admit = () => false;
+  listeners.forEach(wake => wake());
+  assert.match(await right.read(), /event: unavailable/);
+  assert.ok((await right.reader.read()).done);
+  assert.equal(engine.commitListeners.size, 0);
+});
 
 test('303/304 · scoped, bounded PCM transcription leaves no message, history, job or inference log', async t => {
   const { engine, record, request, a, query } = await setup(t);

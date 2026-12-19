@@ -466,6 +466,22 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     await status();
     const response = streamSSE(c, async stream => {
       let revision = -1;
+      // Subscribe before reading so a commit during status() or writeSSE() also interrupts the wait.
+      const key = `${s.user}/${id}`;
+      const listeners = engine.commitListeners;
+      let change = config.local && engine.localSpeech ? Promise.withResolvers<void>() : undefined;
+      const signal = () => change?.resolve();
+      const unsubscribe = () => {
+        const group = listeners.get(key);
+        if (group?.delete(signal) && !group.size) listeners.delete(key);
+        signal();
+      };
+      if (change) {
+        const group = listeners.get(key) ?? new Set<() => void>();
+        group.add(signal);
+        listeners.set(key, group);
+        stream.onAbort(unsubscribe);
+      }
       try {
         while (!stream.aborted && !stream.closed) {
           const current = await status();
@@ -474,10 +490,17 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
             revision = current.revision;
             await stream.writeSSE({ event: 'change', data: JSON.stringify({ revision }) });
           }
-          await stream.sleep(400);
+          if (change) {
+            const timer = setTimeout(signal, 400);
+            await change.promise;
+            clearTimeout(timer);
+            change = Promise.withResolvers<void>();
+          } else await stream.sleep(400);
         }
       } catch {
         if (!stream.aborted) await stream.writeSSE({ event: 'unavailable', data: '{}' });
+      } finally {
+        if (change) unsubscribe();
       }
     });
     response.headers.set('Cache-Control', 'private, no-store');
