@@ -104,7 +104,8 @@ export async function runBrowser(api, mode, scenarios, afterRound) {
     async (browser, baseURL) => {
       const speech = mode === 'speech';
       async function open(i) {
-        const page = await browser.newPage({ baseURL });
+        // Fresh profiles follow the browser language. This benchmark uses Chinese labels throughout.
+        const page = await browser.newPage({ baseURL, locale: 'zh-CN' });
         const req = page.request;
         const headers = { 'X-Momo': 'chat' };
         const login = await req.post('/api/chat/login', {
