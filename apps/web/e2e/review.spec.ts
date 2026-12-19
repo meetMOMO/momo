@@ -232,6 +232,69 @@ test('206.2 · 安全复核拒绝错批草稿，重新打开后可合并、补�
   expect(requests).toEqual([]);
 });
 
+test('209 · 离线裁决从首个未填题续填，空候选需确认，回件保留原题', async ({ page }) => {
+  const url = new URL('../../../scripts/review/labels.html', import.meta.url).href;
+  const requests = [];
+  page.on('request', req => {
+    if (req.url() !== url) requests.push(req.url());
+  });
+  const [first, second, third] = ['1', '2', '3'].map(digit => digit.repeat(16));
+  const card = {
+    reviewer: 'C',
+    batch: 'a'.repeat(64),
+    questions: [
+      { id: first, task: 'intent', input: '今天出了太阳。' },
+      {
+        id: second,
+        task: 'extraction',
+        input: '我也叫她小夏。',
+        known: [{ name: '夏雨', relation: 'friend' }]
+      },
+      { id: third, task: 'sequence', messages: [{ input: '今天想吃面。', conversation: 1, hours: 0 }] }
+    ],
+    answers: { [first]: null, [second]: null, [third]: null }
+  };
+  const open = (data?) =>
+    page.locator('#file').setInputFiles({
+      name: 'test.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(data))
+    });
+  await page.goto(url);
+  await open({ ...card, answers: {} });
+  await expect(page.locator('#message')).toContainText('无法打开');
+  await open(card);
+  await page.getByLabel('日常分享').check();
+  await page.locator('#save').click();
+  const save = page.locator('#download');
+  const draft = await downloadJson(page, save, 'C.progress.json');
+  expect(draft).toEqual({ ...card, answers: { ...card.answers, [first]: 'share' } });
+  await page.goto('about:blank');
+  await page.goto(url);
+  await open(draft);
+  await expect(page.locator('#known')).toContainText('夏雨');
+  await page.locator('#person').click();
+  await page.getByLabel('操作').selectOption('alias');
+  await page.getByLabel('关系').selectOption('friend');
+  await page.getByLabel('人物姓名').fill('夏雨');
+  await save.click();
+  await expect(page.locator('#message')).toContainText('先确认');
+  await page.locator('#save').click();
+  await page.locator('#save').click();
+  await expect(page.locator('#message')).toContainText('没有候选');
+  await page.getByLabel('没有候选').check();
+  await page.locator('#save').click();
+  expect(await downloadJson(page, save, 'C.json')).toEqual({
+    ...card,
+    answers: {
+      [first]: 'share',
+      [second]: { people: [{ action: 'alias', relation: 'friend', name: '夏雨' }], traits: [] },
+      [third]: []
+    }
+  });
+  expect(requests).toEqual([]);
+});
+
 test('305 · 独立试听只导出同批布尔票，未听完不能下载', async ({ page }) => {
   const folder = mkdtempSync(join(tmpdir(), 'momo-voice-fixture-'));
   try {
