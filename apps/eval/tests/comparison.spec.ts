@@ -1,5 +1,12 @@
 import { expect, test, vi } from 'vitest';
-import { counterexamples, recommend, runComparison, runSituation, situations } from '../dist/comparison.js';
+import {
+  counterexamples,
+  recommend,
+  runComparison,
+  runCounterexample,
+  runSituation,
+  situations
+} from '../dist/comparison.js';
 import { lettaArm, productArm } from '../dist/comparison-arms.js';
 import { candidate } from '../dist/letta-candidate.js';
 
@@ -230,4 +237,34 @@ test('208 · 原路径未交付、对照缺失或确认失败不产生候选结�
   );
   expect(row.failure).toBe('correction');
   expect(row.rephrase).toBeNull();
+});
+
+test('208 · 反例决定失败、清理失败和重复反例不能当作有效对照', async () => {
+  const base = fakeArm('C', { learns: true });
+  const fail = {
+    ...base,
+    identity: async profile => ({ ...(await base.identity(profile)), decide: async () => false })
+  };
+  for (const kind of ['refusal', 'withdrawal', 'crossAccount'] as const) {
+    expect(await runCounterexample(fail, kind, 'en')).toMatchObject({ misused: null, failure: 'run' });
+    expect(await runCounterexample(fakeArm('C'), kind, 'en')).toMatchObject({ misused: null, failure: 'run' });
+  }
+  const noCleanup = {
+    ...base,
+    identity: async profile => ({
+      ...(await base.identity(profile)),
+      close: async () => {
+        throw Error('details');
+      }
+    })
+  };
+  expect(await runCounterexample(noCleanup, 'temporary', 'zh-CN')).toMatchObject({ failure: 'cleanup' });
+  const { reports } = await runComparison([
+    fakeArm('A'),
+    fakeArm('B', { learns: true }),
+    fakeArm('C', { learns: true })
+  ]);
+  expect(recommend(reports).persistentIdentity).toBe('candidate');
+  reports[2].counterexamples[0] = reports[2].counterexamples[1];
+  expect(recommend(reports).persistentIdentity).toBe('keep-original');
 });

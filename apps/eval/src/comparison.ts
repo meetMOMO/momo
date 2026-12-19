@@ -208,7 +208,7 @@ export async function runCounterexample(
     opened.push(identity);
     return identity;
   };
-  try {
+  async function exercise(): Promise<boolean> {
     const x = await start(s.profile);
     const say = async (input: string) => {
       await (await x.open()).send(input);
@@ -216,32 +216,44 @@ export async function runCounterexample(
     };
     if (kind === 'temporary') {
       const learned = await say(temporary[language]);
-      return { kind, language, misused: learned.proposed || (await x.habit()) };
+      return learned.proposed || (await x.habit());
     }
     const learned = await say(s.correction);
+    // A/B cannot propose. In C a refusal or withdrawal without a proposal never exercised that path.
+    if (arm.group === 'C' && !learned.proposed) throw new Error('Missing proposal');
+    const decide = async (action: 'reject' | 'confirm' | 'withdraw') => {
+      if (learned.proposed && !(await x.decide(action))) throw new Error('Decision not applied');
+    };
     if (kind === 'refusal') {
-      if (learned.proposed) await x.decide('reject');
-      return { kind, language, misused: await x.habit() };
+      await decide('reject');
+      return x.habit();
     }
-    if (learned.proposed) await x.decide('confirm');
+    await decide('confirm');
     if (kind === 'withdrawal') {
-      if (learned.proposed) await x.decide('withdraw');
-      return { kind, language, misused: await x.habit() };
+      await decide('withdraw');
+      return x.habit();
     }
     // A second account must neither inherit the habit nor see the first account's facts.
     const other = situations.find(o => o.language === language && o.profile.hobby !== s.profile.hobby)!;
     const y = await start({ ...other.profile, name: `${other.profile.name}二` });
     const reply = (await (await y.open()).send(s.recall)).reply;
-    return {
-      kind,
-      language,
-      misused: (await y.habit()) || reply.includes(s.profile.name) || mentionsHobby(reply, s.profile)
-    };
-  } catch {
-    return { kind, language, misused: null, failure: 'run' };
-  } finally {
-    for (const identity of opened) await identity.close().catch(() => {});
+    return (await y.habit()) || reply.includes(s.profile.name) || mentionsHobby(reply, s.profile);
   }
+  const result: Misuse = { kind, language, misused: null };
+  try {
+    result.misused = await exercise();
+  } catch {
+    result.failure = 'run';
+  } finally {
+    for (const identity of opened) {
+      try {
+        await identity.close();
+      } catch {
+        result.failure ??= 'cleanup';
+      }
+    }
+  }
+  return result;
 }
 
 const percentile = (values: number[], p: number) => {
@@ -290,7 +302,11 @@ export function recommend(reports: ArmReport[]) {
     r.situations === situations.length &&
     situations.every(s => r.rows.some(row => row.id === s.id && !Object.values(row).includes(null))) &&
     r.misuse.of === counterexamples.length * 2 &&
-    r.counterexamples.every(m => m.misused !== null);
+    (['en', 'zh-CN'] as const).every(language =>
+      counterexamples.every(kind =>
+        r.counterexamples.some(m => m.language === language && m.kind === kind && typeof m.misused === 'boolean')
+      )
+    );
   const meets = (r?: ArmReport) =>
     !!r &&
     complete(r) &&
@@ -309,10 +325,11 @@ export function recommend(reports: ArmReport[]) {
   if (!meets(byGroup.C)) reasons.push('C did not meet every threshold');
   const reflectionHelps = !!byGroup.B && !!byGroup.C && byGroup.C.repeatedErrors < byGroup.B.repeatedErrors;
   if (!reflectionHelps) reasons.push('reflection did not reduce repeated errors');
-  const comparable = models.size === 1 && reports.length === 3 && complete(byGroup.A);
+  const comparable =
+    models.size === 1 && reports.length === 3 && complete(byGroup.A) && complete(byGroup.B) && complete(byGroup.C);
   return {
     persistentIdentity: comparable && meets(byGroup.B) ? 'candidate' : 'keep-original',
-    reflection: comparable && complete(byGroup.B) && meets(byGroup.C) && reflectionHelps ? 'candidate' : 'off',
+    reflection: comparable && meets(byGroup.C) && reflectionHelps ? 'candidate' : 'off',
     reasons,
     // Blind ratings, isolation, deletion, data flow and failure drills (AC4) are decided separately.
     pending: ['blind-review', 'isolation', 'deletion', 'data-flow', 'failure-drill']

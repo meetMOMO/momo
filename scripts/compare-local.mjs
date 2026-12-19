@@ -2,27 +2,55 @@
 // Only aggregate metrics and synthetic case IDs leave the child. No external account or model.
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
+import { globSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { join } from 'node:path';
 import { json } from 'node:stream/consumers';
 import { postgresLab } from './postgres-lab.mjs';
+import { root } from './workspace.mjs';
 import { productArm, lettaArm } from '../apps/eval/dist/comparison-arms.js';
 import { recommend, runComparison } from '../apps/eval/dist/comparison.js';
 import { isolatedTrial } from '../apps/eval/dist/letta.js';
 import { prepareProvider } from '../apps/eval/dist/letta-config.js';
 import { commitProfile } from '../apps/eval/dist/letta-trial.js';
 import { localModel, respond } from '../apps/eval/tests/letta-loopback.ts';
-import { screen, reviewVerdict } from '../packages/core/dist/index.js';
+import { screen, reviewVerdict, screening, understandingRules, version } from '../packages/core/dist/index.js';
 import { createOllamaProvider } from '../packages/llm/dist/index.js';
 
 const model = 'qwen3:8b';
 const local = await localModel(model);
+// Each SDK arm starts in a fresh process. A rebuild between arms must invalidate the comparison.
+function fingerprint() {
+  const files = globSync(
+    [
+      'apps/{api,eval}/dist/**/*.js',
+      'packages/*/dist/**/*.js',
+      'apps/api/tests/comparison.local.ts',
+      'apps/eval/tests/{comparison-client,letta-loopback,loopback-only}.ts',
+      'scripts/compare-local.mjs',
+      'pnpm-lock.yaml'
+    ],
+    { cwd: root }
+  ).sort();
+  const hash = createHash('sha256');
+  for (const file of files)
+    hash
+      .update(file)
+      .update('\0')
+      .update(readFileSync(join(root, file)))
+      .update('\0');
+  return hash.digest('hex');
+}
+const batch = { build: fingerprint(), screening, understandingRules, safety: version.safety, rules: version.rules };
 async function measure(arm) {
   const {
     reports: [report]
   } = await runComparison([arm]);
   assert.equal((await localModel(model)).digest, local.digest);
-  return { ...report, digest: local.digest, externalCost: 0 };
+  assert.equal(fingerprint(), batch.build, 'Build changed during comparison');
+  return { ...report, batch, digest: local.digest, externalCost: 0 };
 }
 
 async function candidate(group) {
@@ -67,6 +95,7 @@ async function candidate(group) {
 }
 
 async function isolated(group) {
+  assert.equal(fingerprint(), batch.build, 'Build changed between comparison arms');
   return isolatedTrial(async (cwd, env) => {
     const child = fork(new URL(import.meta.url), [group], {
       cwd,
@@ -81,6 +110,7 @@ async function isolated(group) {
     });
     const [code] = await once(child, 'close');
     assert.ok(code === 0 && report?.group === group && report.digest === local.digest, 'Missing comparison report');
+    assert.deepEqual(report.batch, batch, 'Inconsistent comparison builds or policies');
     return report;
   });
 }

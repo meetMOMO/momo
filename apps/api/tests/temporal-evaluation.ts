@@ -146,14 +146,15 @@ export function score(
   };
 }
 
-export async function evaluateTemporal(t: TestContext, address: string) {
+export async function evaluateTemporal(t: TestContext, address: string, replay?: string) {
   assert.equal(createHash('sha256').update(JSON.stringify(holdout)).digest('hex'), hash);
   assert.equal(new Set(holdout.map(s => s.id)).size, 100);
   await checkModel();
   assert.equal((await candidate.modelStatus!()).state, 'ready');
   console.log(
     JSON.stringify({
-      set: 'temporal-2',
+      set: replay ? 'temporal-2-diagnostic' : 'temporal-2',
+      replay,
       hash,
       model,
       digest,
@@ -166,6 +167,17 @@ export async function evaluateTemporal(t: TestContext, address: string) {
   const outcomes = new Map<string, Outcome>();
   const extracted = new Map<string, boolean>();
   const report = (cases: Scenario[], phase: Phase) => score(cases, phase, outcomes, extracted);
+  if (replay) {
+    const scenario = holdout.find(s => s.id === replay);
+    assert.ok(scenario);
+    await t.test(replay, child => trial(child, address, scenario, outcomes, extracted));
+    await checkModel();
+    const current = report([scenario], 'current');
+    const history = report([scenario], 'history');
+    console.log(JSON.stringify({ set: 'temporal-2-diagnostic', replay, current, history }));
+    assert.deepEqual([...current.failures, ...history.failures], []);
+    return;
+  }
   for (const category of categories) {
     const batch = holdout.filter(s => s.category === category);
     assert.equal(batch.length, 20);
