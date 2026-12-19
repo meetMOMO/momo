@@ -111,6 +111,16 @@ pnpm test:continuity
 
 [脚本](continuity-integration.mjs)启动独立的 PostgreSQL 18 容器，迁移临时库，再用两个进程先后运行产品路由、审核和本机 SDK。只注册临时账号并发送内置合成样本。测试用 `gpt-5.4` 作为回环服务的路由标识，普通生成、审核和停用后的本机回复都使用本机模型。故障轮由回环服务注入。正常结束或断言失败后会清理临时目录、数据库卷和网络。此命令不使用开发库，不改变普通聊天的模型配置，也不随 `pnpm test-all` 运行。
 
+#### 记忆副本删除与恢复
+
+运行 [108 的隔离验证](../requirements/stories/memory/MOMO-US-108-projection.md#删除与快照恢复)需要 Docker Compose、Node 26、Git 和已安装的工作区依赖。无需外部密钥或本机模型。
+
+```bash
+pnpm test:projection
+```
+
+[协调脚本](projection-integration.mjs)创建临时 PostgreSQL 18 项目，使用两个虚构账号和本机 SDK。先制作数据库和 SDK 快照，再分别验证单项遗忘和全删。测试核对旧反思任务、会话文件、MemFS、Git 历史、隔离恢复和重复回执。模型与外部清理使用模拟接收方。脚本不读取开发库，结束后清除试验目录和数据库卷。该演练单独运行，不随 `pnpm test-all` 启动。
+
 ### 运行配置
 
 API 启动时由 [`config.ts`](../apps/api/src/config.ts) 校验全部环境变量，非法值直接拒绝启动，不会静默回退。除已有的 `MOMO_*` 与 `OPENAI_*` 外，可选项如下：

@@ -8,13 +8,13 @@ import { classify } from '@meetmomo/momo-core';
 import type { Provider } from '@meetmomo/momo-llm';
 import type { TestContext } from 'node:test';
 
-type Options = { pool?: number; reviewUser?: string };
+type Options = { url?: string; pool?: number; reviewUser?: string };
 // Tests read response bodies field by field. The web client checks the same shapes against the contract.
 export type TestResponse = Omit<Response, 'json'> & { json(): Promise<any> };
 export const asTest = (response: Response | Promise<Response>) => response as Promise<TestResponse>;
 
 export async function fixture(t: TestContext, options: Options = {}) {
-  const db = connect(process.env.DATABASE_URL, options.pool ?? 4);
+  const db = connect(options.url ?? process.env.DATABASE_URL, options.pool ?? 4);
   t.after(() => db.$client.end());
   const users = new Map(
     ['US', 'unknown'].map((region, i) => [

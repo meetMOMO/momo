@@ -131,6 +131,14 @@ if (action === 'close') {
       assert.equal(a.paused, user === 'paused');
       assert.equal(a.memory, !['disabled', 'all'].includes(user));
       if (user === 'reopened') assert.equal(a.memory_version, 3);
+      if (['disabled', 'reopened', 'control'].includes(user)) {
+        assert.deepEqual(
+          await rows(
+            sql`select state,lease_until is null as released from outbox where user_id=${user} and operation='reflect'`
+          ),
+          [{ state: user === 'control' ? 'queued' : 'cancelled', released: true }]
+        );
+      }
       if (user !== 'control') {
         assert.deepEqual(
           await rows(
@@ -239,6 +247,8 @@ if (action === 'close') {
       if (action === 'seed') {
         await channelConsent(true);
         await memory(true);
+        if (['disabled', 'reopened', 'control'].includes(user))
+          assert.equal((await request('/memory/features', 'PUT', { reflection: true })).status, 204);
         await query(sql`update accounts set timezone='Asia/Shanghai'`);
         await send(user === 'color' ? '我住在苏州，我喜欢蓝色' : '我住在苏州，最近在找房', client);
         assert.deepEqual(await query(sql`select received_timezone from turns where message_at is not null`), [
@@ -247,7 +257,7 @@ if (action === 'close') {
         // The dump predates the key split. Apply the relabel on the origin only after the dump.
         if (user === 'color')
           await query(sql`update memory_items set key='preference' where kind='fact' and key='color'`);
-        const [out] = await query(sql`select id from outbox`);
+        const [out] = await query(sql`select id from outbox where operation='memory'`);
         await takeJob(worker, 1, String(out.id));
         if (channel === 'speech') {
           const [turn] = await query(sql`select reply_id from turns`);

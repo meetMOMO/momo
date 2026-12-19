@@ -111,6 +111,13 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
         }
       }
     }
+    // A reflection may refer to a surviving turn even though the account's
+    // consent or data version changed. Retire stale leases before reopening.
+    await tx.execute(sql`update outbox o set state='cancelled',lease_until=null
+      from accounts a where a.user_id=o.user_id and o.operation='reflect'
+      and o.state in ('queued','processing','failed')
+      and (a.deleted_at is not null or not a.memory
+        or o.data_version<>a.data_version or o.consent_version<>a.memory_version)`);
     await tx.execute(sql`update recovery.head set seq=${trusted.seq},digest=${trusted.digest}`);
     await tx.execute(sql`alter table accounts enable trigger record_access`);
     await tx.execute(sql`alter table conversations enable trigger record_revoke`);
