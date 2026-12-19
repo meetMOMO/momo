@@ -12,6 +12,8 @@ const scenes = [
   ['forget-city', 'past', 'present', 'interest', 'habit'],
   ['login', 'past-rephrased', 'names', 'share']
 ];
+const pageActions = new Set(['confirm-habit', 'forget-city', 'habit', 'login']);
+const isMessage = observation => !pageActions.has(observation.scene);
 const code = z.string().regex(/^[\w.:/-]{1,128}$/);
 const note = z.string().trim().min(1).max(240);
 const config = z.strictObject({
@@ -83,12 +85,14 @@ export function checkCard(input, now = new Date()) {
       scenes[i],
       '场景遗漏或顺序错误'
     );
+    const messages = d.observations.filter(isMessage);
+    assert.equal(new Set(messages.map(s => s.turn)).size, messages.length, '同一会话的不同消息不能复用轮次');
     for (const s of d.observations)
       if (s.result === 'fail') failures.push({ day: i + 1, scene: s.scene, turn: s.turn, owner: s.owner });
   }
   assert.ok(
-    days[willingness.day - 1].observations.some(s => s.turn === willingness.turn),
-    '最影响判断的轮次缺失'
+    days[willingness.day - 1].observations.some(s => isMessage(s) && s.turn === willingness.turn),
+    '最影响判断的轮次须引用当天的聊天消息'
   );
   return {
     days: days.length,

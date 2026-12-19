@@ -376,6 +376,7 @@ pnpm nx run @meetmomo/momo-llm:build && node scripts/screen-local.mjs
 ```
 
 - [会话复验](../requirements/plans/2026-12-20-v05.md)区分 H1–H6 诊断与七个固定日期。普通 CI 的 `pnpm test:chat` 只跑离线回归。[时间题](../requirements/plans/2026-12-20-temporal.md)的失败、降级与缺答留在分母中。执行 `pnpm eval:temporal --replay B052` 可单独诊断一题，不会写回整批成绩。安全回归分别报告分类与路由错误编号。[安全负责人的独立留出](../requirements/plans/2026-12-20-safety.md)由本人在仓库外保管与执行。该工具只输出汇总和失败编号，不能替代人工处置演练。
+- [人物和画像补充评审](../requirements/plans/2026-12-20-v05.md#候选和未验项)使用独立的临时账号。先构建 API，再运行 `node scripts/review/people-local.mjs --ollama`。只有抽取提议来自预设数据。建档与试聊使用本机 `qwen3:8b`，核对每条已审回复和已确认资料来源。将同一批 `.review-kits/people-*/` 内的 A、B 题卡分别交两人填写 `pass` 与 `reason`。三项补充评审单独复核，不并入 207 或 209 成绩。
 - [独立文本盲评](../requirements/plans/2026-12-20-blind.md)先执行 `pnpm nx run @meetmomo/momo-api:build`，再运行 `node scripts/review/blind-local.mjs --ollama`。30 段回复和当轮轨迹写入新的本机目录。两位评审各自只打开一份离线页面，使用同批轨迹汇总。
 - 本机三组对照使用临时账号和隔离的 Letta 进程。SDK 的兼容模型名仅用于路由，实际请求交给本机 Ollama。任一候选达不到采用条件时退出码非零，核对报告中的失败阶段和建议。与外部模型入口 `pnpm eval:compare` 分开运行。
 - [麦克风和朗读](../docs/local-voice.md)仅在本机另开环境验证，文本试聊期间关闭两项。
@@ -389,7 +390,7 @@ node scripts/review/seven-day.mjs create .review-kits/v05-seven-day.json
 
 评审人各取 `A.json` 或 `B.json`，只填 `answers` 下对应编号。意图填单一标签，画像序列填类别数组，抽取填 `{"people":[{"name":"小林","action":"new","relation":"friend"}],"traits":[]}` 这样的对象，缺项用空数组。人物动作可选 `new`、`alias` 和 `end`，无姓名填 `null`。类别和关系使用题卡列出的枚举。两人独立完成后核对 κ、分歧及与原标注不同的编号，另行裁决，保留原始评分。
 
-七天试聊卡由试聊者逐日填写 `YYYY-MM-DD` 日期、新会话代号和当日配置。模型栏含指纹，审核栏含输入检查和输出审核版本，账号用同一虚构代号。每项记录轮次或页面操作编号及 `pass` 或 `fail`，失败填写偏差和复测负责人代号。最后填写是否愿意继续聊天、简要原因和决定性轮次。工具只校验记录格式与一致性，仍需人核对内容及身份。
+七天试聊卡由试聊者逐日填写 `YYYY-MM-DD` 日期、新会话代号和当日配置。模型栏含指纹，审核栏含输入检查和输出审核版本，账号用同一虚构代号。每项记录轮次或页面操作编号及 `pass` 或 `fail`，失败填写偏差和复测负责人代号。同一会话的消息轮次不能重复。确认习惯、忘记住址、查看习惯和登录单列为页面操作。最后填写是否愿意继续聊天、简要原因和决定性聊天轮次。工具只校验记录格式与一致性，仍需人核对内容及身份。
 
 ```bash
 pnpm eval:labels score .review-kits/v05-labels
