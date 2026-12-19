@@ -10,10 +10,11 @@ import { join } from 'node:path';
 import { json } from 'node:stream/consumers';
 import { postgresLab } from './postgres-lab.mjs';
 import { retrievalEvidence } from './comparison-evidence.mjs';
+import { calendar, clockComplete, matchesClock } from './comparison-clock.mjs';
 import { root } from './workspace.mjs';
 import { productArm, lettaArm } from '../apps/eval/dist/comparison-arms.js';
 import { recommend, runComparison } from '../apps/eval/dist/comparison.js';
-import { holdout } from '../apps/eval/dist/comparison-holdout.js';
+import { nextHoldout as holdout } from '../apps/eval/dist/comparison-next.js';
 import { isolatedTrial } from '../apps/eval/dist/letta.js';
 import { prepareProvider } from '../apps/eval/dist/letta-config.js';
 import { commitProfile } from '../apps/eval/dist/letta-trial.js';
@@ -34,6 +35,8 @@ function fingerprint() {
       'apps/eval/tests/{comparison-client,letta-loopback,loopback-only}.ts',
       'scripts/compare-local.mjs',
       'scripts/comparison-evidence.mjs',
+      'scripts/comparison-clock.mjs',
+      'scripts/comparison-preload.mjs',
       'pnpm-lock.yaml'
     ],
     { cwd: root }
@@ -48,7 +51,9 @@ function fingerprint() {
   return hash.digest('hex');
 }
 const batch = {
-  set: 'comparison-2',
+  set: 'comparison-3',
+  calendar,
+  externalBudget: 0,
   build: fingerprint(),
   screening,
   understandingRules,
@@ -69,12 +74,15 @@ async function candidate(group) {
   const routingModel = 'gpt-5.4';
   const provider = createOllamaProvider({ origin: 'http://127.0.0.1:11434', model }).provider;
   let calls = 0;
+  let checked = 0;
   const attempts = { screening: 0, review: 0 };
   const server = createServer(async (request, response) => {
     try {
       const body = await json(request);
       assert.equal(body.model, routingModel);
       assert.ok(++calls <= 180);
+      assert.ok(matchesClock(body));
+      checked++;
       const received = evidence.sdk(body);
       const reply = await local.reply(body);
       received();
@@ -108,7 +116,7 @@ async function candidate(group) {
         }
       })
     );
-    return { ...report, attempts: { ...attempts, sdk: calls } };
+    return { ...report, attempts: { ...attempts, sdk: calls }, checked };
   } finally {
     server.close();
     server.closeAllConnections();
@@ -120,7 +128,13 @@ async function isolated(group) {
   return isolatedTrial(async (cwd, env) => {
     const child = fork(new URL(import.meta.url), [group], {
       cwd,
-      env: { ...env, NODE_OPTIONS: '--import=' + new URL('../apps/eval/tests/loopback-only.ts', import.meta.url) },
+      env: {
+        ...env,
+        TZ: calendar.zone,
+        NODE_OPTIONS: ['../apps/eval/tests/loopback-only.ts', './comparison-preload.mjs']
+          .map(file => '--import=' + new URL(file, import.meta.url))
+          .join(' ')
+      },
       execArgv: [],
       stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
       timeout: 3600000
@@ -151,15 +165,21 @@ if (process.send) {
   await postgresLab('208', ({ address }) =>
     withProduct(
       address,
-      async (request, attempts) => {
+      calendar,
+      async (request, attempts, checked) => {
         const report = await measure(productArm({ base: 'http://127.0.0.1', model, localModel: true, fetch: request }));
-        record({ ...report, attempts });
+        record({ ...report, attempts, checked: checked() });
       },
       evidence.product
     )
   );
   for (const group of ['B', 'C']) record(await isolated(group));
   const decision = recommend(reports, holdout);
+  if (!reports.every(clockComplete)) {
+    decision.persistentIdentity = 'keep-original';
+    decision.reflection = 'off';
+    decision.reasons.push('missing or duplicated business clock evidence');
+  }
   if (reports.some(r => r.contextRetrieval.passed !== holdout.length)) {
     decision.persistentIdentity = 'keep-original';
     decision.reflection = 'off';

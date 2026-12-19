@@ -1,6 +1,7 @@
 import { expect, test, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { holdout } from '../dist/comparison-holdout.js';
+import { nextHoldout } from '../dist/comparison-next.js';
 import {
   counterexamples,
   recommend,
@@ -41,6 +42,26 @@ test('208.3 · 新题逐一冻结，不重复分享、邀请和无关句，跨�
   );
   expect(decision.reasons).not.toContain('incomplete original path');
   expect(recommend(reports).reasons).toContain('incomplete original path');
+});
+
+test('208.2–3 · 同一时钟的新批次不重复前两组情境，主题和身份一一对应', () => {
+  const source = JSON.stringify(nextHoldout, (_, value) => (value instanceof RegExp ? value.toString() : value));
+  expect(createHash('sha256').update(source).digest('hex')).toBe(
+    'c98d4bb0d868e969ddf66164e08d37044c06fa23fc153b406ad5abdb0e991fd9'
+  );
+  const previous = [...situations, ...holdout];
+  const phrases = s => [s.rephrase, s.invitation, s.unrelated];
+  const used = new Set(previous.flatMap(phrases));
+  expect(nextHoldout).toHaveLength(20);
+  expect(nextHoldout.filter(s => s.language === 'en')).toHaveLength(10);
+  expect(new Set(nextHoldout.map(s => s.profile.name)).size).toBe(20);
+  expect(new Set(nextHoldout.flatMap(phrases)).size).toBe(60);
+  expect(nextHoldout.flatMap(phrases).some(text => used.has(text))).toBe(false);
+  for (const s of nextHoldout) {
+    expect(previous.some(p => p.profile.name === s.profile.name)).toBe(false);
+    expect(candidate(s.correction, 'LESS_QUESTIONS').propose).toBe(true);
+    expect(nextHoldout.filter(p => s.topic.test(p.invitation)).map(p => p.id)).toEqual([s.id]);
+  }
 });
 
 // A deterministic stand-in for each arm. `learns` decides whether a confirmed change alters later replies.

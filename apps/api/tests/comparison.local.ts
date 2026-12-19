@@ -10,7 +10,8 @@ import { claim } from '../dist/chat/store.js';
 
 export async function withProduct(
   address: string,
-  run: (request: typeof fetch, attempts: Record<string, number>) => Promise<void>,
+  calendar: { instant: string; zone: string },
+  run: (request: typeof fetch, attempts: Record<string, number>, checked: () => number) => Promise<void>,
   observe: (prompt: Prompt) => () => void = () => () => {}
 ) {
   const db = connect('postgres://momo_api:local-api@' + address + '/momo');
@@ -39,7 +40,8 @@ export async function withProduct(
     },
     isLocalUser
   );
-  let now = Date.parse('2026-12-01T04:00:00Z');
+  const now = Date.parse(calendar.instant);
+  let checked = 0;
   engine.clock = () => new Date(now);
   let registered: string;
   const app = chatRoutes(engine, { local: true, key: randomUUID() }, user => {
@@ -47,31 +49,37 @@ export async function withProduct(
   });
   try {
     assert.equal((await local.modelStatus()).state, 'ready');
-    await run(async (url, options) => {
-      const { pathname, search } = new URL(String(url));
-      now += 1000;
-      const response = await app.request(pathname + search, options);
-      if (response.status === 202 && pathname.endsWith('/turns')) {
-        const turn = await claim(db, registered, engine.leaseMs);
-        assert.ok(turn);
-        await executeTurn(engine, turn);
-        const jobs = await asUser(
-          db,
-          registered,
-          async tx =>
-            (
-              await tx.execute<{ id: string }>(
-                sql`select id from outbox where reference=${turn.id} and operation='memory'`
-              )
-            ).rows
-        );
-        for (const row of jobs) {
-          const job = await takeJob(worker, 3000, row.id);
-          assert.ok(job && (await processJob(worker, job, new Date(now), async () => '')));
+    await run(
+      async (url, options) => {
+        const { pathname, search } = new URL(String(url));
+        const response = await app.request(pathname + search, options);
+        if (response.status === 202 && pathname.endsWith('/turns')) {
+          const turn = await claim(db, registered, engine.leaseMs);
+          assert.ok(turn);
+          assert.ok(turn.message_at && +new Date(turn.message_at) === now);
+          assert.equal(turn.received_timezone, calendar.zone);
+          checked++;
+          await executeTurn(engine, turn);
+          const jobs = await asUser(
+            db,
+            registered,
+            async tx =>
+              (
+                await tx.execute<{ id: string }>(
+                  sql`select id from outbox where reference=${turn.id} and operation='memory'`
+                )
+              ).rows
+          );
+          for (const row of jobs) {
+            const job = await takeJob(worker, 3000, row.id);
+            assert.ok(job && (await processJob(worker, job, new Date(now), async () => '')));
+          }
         }
-      }
-      return response;
-    }, attempts);
+        return response;
+      },
+      attempts,
+      () => checked
+    );
   } finally {
     await Promise.all([worker.$client.end(), db.$client.end()]);
   }
