@@ -17,8 +17,10 @@ async function eventually(check) {
   } while (Date.now() < end);
   throw Error('state transition timed out');
 }
-await laboratory(async ({ start, docker, psql }) => {
-  const image = docker(['image', 'inspect', '--format', '{{.Id}}', 'momo:dev']);
+await laboratory(async ({ start, docker, compose, psql }) => {
+  // Freeze the expected image before launching either process, even for an isolated Compose project.
+  const candidate = JSON.parse(compose('config', '--format', 'json')).services.api.image;
+  const image = docker(['image', 'inspect', '--format', '{{.Id}}', candidate]);
   const { env, decide, profile, cleanup } = rehearsal(image.slice(7));
   const options = [
     '-v',
