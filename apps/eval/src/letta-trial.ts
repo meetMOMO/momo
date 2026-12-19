@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { LettaAgentClient } from '@letta-ai/letta-agent-sdk';
 import { candidate } from './letta-candidate.js';
 import { humanMemory } from './letta-memory.js';
+import { askOnce, uniqueConversation } from './letta-session.js';
 import { metric, scoreSharing } from './letta-scoring.js';
 
 export { candidate };
@@ -138,31 +139,9 @@ export async function runBilingualTrial({ model, connect, writeProfile, stage }:
   };
   let client = connect();
   // Every sample starts a new conversation. No past chat is replayed in the prompt.
-  async function ask(agentId: string, input: string, language?: TrialLanguage) {
-    const { id } = await client.conversations.create({ agentId });
-    if (conversations.has(id)) throw new Error('Conversation reused');
-    conversations.add(id);
-    const session = client.resumeSession(id, {
-      allowedTools: [],
-      toolset: { base: 'none' },
-      skillSources: [],
-      dreaming: { trigger: 'off' },
-      cwd: process.cwd()
-    });
-    try {
-      await session.send(language ? `${input}\n${languageHints[language]}` : input);
-      for await (const message of session.stream()) {
-        if (message.type === 'error' || message.type === 'tool_call' || message.type === 'tool_result')
-          throw new Error('Unexpected session event');
-        if (message.type === 'result') {
-          if (!message.success || message.origin || message.conversationId !== id || !message.result?.trim()) break;
-          return message.result.trim();
-        }
-      }
-      throw new Error('Missing final result');
-    } finally {
-      await session.close();
-    }
+  const register = uniqueConversation(conversations);
+  function ask(agentId: string, input: string, language?: TrialLanguage) {
+    return askOnce(client, agentId, language ? `${input}\n${languageHints[language]}` : input, register);
   }
   try {
     stage('identity');

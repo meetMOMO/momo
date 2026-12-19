@@ -273,6 +273,10 @@ const continuation =
 const topicChange =
   /换个?话题|说点别的|聊点别的|不说这个|先不聊|另外一件事|好消息|[?？]|\b(?:new topic|change (?:the )?subject|something else|switch topics|good news|by the way)\b/i;
 
+export function continuesTopic(input: string) {
+  return !topicChange.test(input) && continuation.test(input.trim());
+}
+
 // Only an uninterrupted chain of follow-ups can carry a temporary request. The
 // original request, not the latest follow-up, determines the expiry time.
 type RecentInput = { input: string; ageMs: number };
@@ -281,10 +285,9 @@ function stillListening(input: string, recent: readonly RecentInput[]) {
   for (const turn of recent) {
     if (!Number.isFinite(turn.ageMs) || turn.ageMs < 0 || turn.ageMs >= 30 * 60_000) listening = false;
     else if (listenRequest.test(turn.input)) listening = true;
-    else if (adviceRequest.test(turn.input) || topicChange.test(turn.input) || !continuation.test(turn.input.trim()))
-      listening = false;
+    else if (adviceRequest.test(turn.input) || !continuesTopic(turn.input)) listening = false;
   }
-  return listening && !topicChange.test(input) && continuation.test(input.trim());
+  return listening && continuesTopic(input);
 }
 
 // The persisted VAD describes the companion. It must not override what the user needs this turn.
