@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test, type TestContext } from 'node:test';
 import { asUser, isLocalUser, sql } from '@meetmomo/momo-database';
+import { captureLog } from '@meetmomo/momo-probe/log';
+import { mlxTranscribe } from '../dist/chat/local-voice.js';
 import { createEngine, executeTurn } from '../dist/chat/engine.js';
 import { chatRoutes } from '../dist/chat/routes.js';
 import { claim } from '../dist/chat/store.js';
@@ -102,6 +104,78 @@ test('303/304 · discard a late transcription when the account signs out', async
   const response = await record();
   assert.equal(response.status, 401);
   assert.deepEqual(await response.json(), { error: 'unavailable' });
+});
+
+test('303/304/305 · local MLX receives only the current audio or approved text and never forwards session metadata', async t => {
+  const { engine, provider, record, send, request, issue, toggle, query } = await setup(t);
+  const logs: string[] = [];
+  t.after(captureLog((_, line) => logs.push(line)));
+  const draft = '私有转写' + randomUUID();
+  const reply = '已审核回复' + randomUUID();
+  const source = '虚构试句' + randomUUID();
+  const pcm = new Uint8Array(new Float32Array([0.125, -0.5, 0.25]).buffer);
+  const requests: { url: string; options: RequestInit }[] = [];
+  const buffers: Uint8Array[] = [];
+  let fail = false;
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    requests.push({ url, options });
+    if (url.endsWith('/transcribe')) {
+      const input = options.body as Uint8Array;
+      buffers.push(input);
+      assert.deepEqual([...input], [...pcm]);
+      if (fail) throw new Error(draft);
+      return Response.json({ text: draft });
+    }
+    if (fail) throw new Error(reply);
+    return new Response(Uint8Array.of(1, 2), { headers: { 'Content-Type': 'audio/wav' } });
+  });
+  engine.transcribe = mlxTranscribe;
+  assert.deepEqual(await (await record(pcm)).json(), { text: draft });
+  fail = true;
+  const unavailable = await record(pcm);
+  assert.equal(unavailable.status, 503);
+  assert.deepEqual(await unavailable.json(), { error: 'unavailable' });
+  assert.equal(buffers.length, 2);
+  for (const buffer of buffers) assert.ok(buffer.every(byte => byte === 0));
+  assert.deepEqual(
+    await query(sql`select 1 from turns union all select 1 from outbox union all select 1 from call_attempts`),
+    []
+  );
+  engine.localSpeech = '1.7b';
+  engine.channels.speech = true;
+  provider.generate = async () => reply;
+  await toggle(true);
+  for (const unavailable of [false, true]) {
+    fail = unavailable;
+    const turn = await send(source);
+    assert.equal(turn.reply, reply);
+    const token = await (await issue(turn.reply_id)).json();
+    const response = await request('/audio/' + token.id);
+    assert.match(response.headers.get('cache-control'), /no-store/);
+    if (fail) {
+      assert.equal(response.status, 503);
+      assert.deepEqual(await response.json(), { error: 'unavailable' });
+    } else assert.equal((await response.arrayBuffer()).byteLength, 2);
+  }
+  assert.equal(requests.length, 4);
+  for (const [i, { url, options }] of requests.entries()) {
+    const asr = i < 2;
+    assert.equal(url, 'http://host.docker.internal:4876/' + (asr ? 'transcribe' : 'synthesize'));
+    assert.equal(options.method, 'POST');
+    assert.equal(options.redirect, 'error');
+    assert.deepEqual(options.headers, {
+      'X-Momo': 'local-voice',
+      'Cache-Control': 'no-store',
+      'Content-Type': asr ? 'application/octet-stream' : 'application/json'
+    });
+    if (!asr) assert.deepEqual(JSON.parse(String(options.body)), { text: reply, tone: 'warm', model: '1.7b' });
+  }
+  const metadata = await query(
+    sql`select to_jsonb(a) from call_attempts a union all select to_jsonb(r) from audio_requests r`
+  );
+  const observations = JSON.stringify([logs, metadata]);
+  for (const value of [draft, reply, source, Buffer.from(pcm).toString('base64')])
+    assert.ok(!observations.includes(value));
 });
 
 test('305 · local synthesis uses the committed expression, requires uninterrupted consent and runs once', async t => {
