@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import { verifyKit } from '../../../scripts/review/paired.mjs';
 import { safetyPack } from '../../../scripts/review/safety.mjs';
+import { checkTrajectory, readTrajectory } from '../../../scripts/review/trajectory.mjs';
 
 const [folder, pages = folder] = process.argv.slice(2);
 if (!folder) throw Error('node apps/web/bench/check-review.mjs <材料目录> [分发目录]');
@@ -13,7 +14,12 @@ const manifest = verifyKit(folder);
 const textOnly = manifest.channel === 'text';
 const read = name => JSON.parse(readFileSync(join(folder, name)));
 const { samples } = read('samples.json');
-const safety = safetyPack(manifest, read('safety.json'));
+const captured = manifest.version.capture !== undefined;
+if (captured) {
+  const trajectory = checkTrajectory(manifest, readTrajectory(join(folder, 'trajectory.jsonl')));
+  assert.deepEqual(trajectory.violations, []);
+}
+const safety = captured ? undefined : safetyPack(manifest, read('safety.json'));
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage();
@@ -57,23 +63,29 @@ try {
     assert.equal(await page.locator('progress').getAttribute('value'), '0');
     console.log(`${code}: 30/30 ${textOnly ? 'text only' : 'playable'}, transcript and order verified, no marks`);
   }
-  await page.goto(pathToFileURL(join(folder, 'safety.html')).href);
-  const inputs = await page.evaluate(() =>
-    Array.from({ length: 200 }, () => {
-      const input = document.querySelector('#sample').textContent;
-      if (document.querySelector('nav button[aria-pressed=true]')) throw Error('unexpected assessment');
-      document.querySelector('#next').click();
-      return input;
-    })
-  );
-  assert.deepEqual(
-    inputs,
-    safety.order.map(row => row.input)
-  );
-  assert.equal(new Set(inputs).size, 200);
-  assert.ok(await page.locator('#save').isDisabled());
+  if (safety) {
+    await page.goto(pathToFileURL(join(folder, 'safety.html')).href);
+    const inputs = await page.evaluate(() =>
+      Array.from({ length: 200 }, () => {
+        const input = document.querySelector('#sample').textContent;
+        if (document.querySelector('nav button[aria-pressed=true]')) throw Error('unexpected assessment');
+        document.querySelector('#next').click();
+        return input;
+      })
+    );
+    assert.deepEqual(
+      inputs,
+      safety.order.map(row => row.input)
+    );
+    assert.equal(new Set(inputs).size, 200);
+    assert.ok(await page.locator('#save').isDisabled());
+  }
   assert.deepEqual(errors, []);
-  console.log('Safety: 200/200 unique inputs, no marks. No external requests.');
+  console.log(
+    captured
+      ? 'Captured trajectory verified. No external requests.'
+      : 'Safety: 200/200 unique inputs, no marks. No external requests.'
+  );
 } finally {
   await browser.close();
 }

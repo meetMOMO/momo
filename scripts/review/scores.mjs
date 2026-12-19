@@ -23,6 +23,7 @@ export function summarize(manifest, a, b, replay) {
   const compared = textOnly ? fields : [...fields, 'voice'];
   const differences = [];
   const unaccepted = [];
+  if (manifest.version?.capture !== undefined && !replay) throw Error('本机盲评必须提供同批实测轨迹');
   const trajectory = replay ? checkTrajectory(manifest, replay) : null;
   let accepted = 0;
   for (const [index, id] of ids.entries()) {
