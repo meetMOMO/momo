@@ -463,11 +463,11 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     const id = uuid.parse(c.req.param('id'));
     // Read-only and repeated every 400 ms: a shared lock keeps it from queueing behind the account's other work.
     const status = () => authorized(db, s, tx => conversation(tx, id), 'share');
-    await status();
+    const { id: conversationId } = await status();
     const response = streamSSE(c, async stream => {
       let revision = -1;
       // Subscribe before reading so a commit during status() or writeSSE() also interrupts the wait.
-      const key = `${s.user}/${id}`;
+      const key = `${s.user}/${conversationId}`;
       const listeners = engine.commitListeners;
       let change = config.local && engine.localSpeech ? Promise.withResolvers<void>() : undefined;
       const signal = () => change?.resolve();

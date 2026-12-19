@@ -60,8 +60,8 @@ async function setup(t: TestContext) {
 test('305 · 本机提交只唤醒同一会话的窗口，版本和权限仍从数据库读取', async t => {
   const { request, engine, id, user } = await setup(t);
   const path = '/conversations/' + id;
-  const open = async () => {
-    const reader = (await request(path + '/events')).body.getReader();
+  const open = async (conversationId = id) => {
+    const reader = (await request('/conversations/' + conversationId + '/events')).body.getReader();
     t.after(() => reader.cancel());
     const read = async () => new TextDecoder().decode((await reader.read()).value);
     assert.match(await read(), /event: change/);
@@ -76,7 +76,7 @@ test('305 · 本机提交只唤醒同一会话的窗口，版本和权限仍从�
   const turn = await claim(engine.db, user, engine.leaseMs);
   assert.ok(turn);
   const left = await open(),
-    right = await open();
+    right = await open(id.toUpperCase());
   const listeners = engine.commitListeners.get(`${user}/${id}`);
   assert.equal(listeners.size, 2);
   // Count the commit signal itself rather than racing the 400 ms fallback.
