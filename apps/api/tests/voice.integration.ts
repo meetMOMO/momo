@@ -16,10 +16,11 @@ async function setup(t: TestContext) {
   engine.recheckMs = 50;
   const app = chatRoutes(engine, { local: true, key: randomUUID() }, () => {});
   let cookie = '';
-  const request = (path: string, method = 'GET', body?: object) =>
+  const request = (path: string, method = 'GET', body?: object, signal?: AbortSignal) =>
     asTest(
       app.request(path, {
         method,
+        signal,
         headers: { cookie, 'X-Momo': 'chat', 'Content-Type': 'application/json' },
         body: body && JSON.stringify(body)
       })
@@ -309,9 +310,65 @@ test('305 · revocation cancels a pending generator before its first bytes arriv
   assert.equal((await request('/audio/' + ticket.id)).status, 404);
 });
 
+for (const phase of ['unread', 'paused', 'waiting'])
+  test(`305 · settle a ${phase} audio stream without another client read`, async t => {
+    const { engine, send, request, issue, toggle, query } = await setup(t);
+    engine.localSpeech = '1.7b';
+    engine.channels.speech = true;
+    await toggle(true);
+    const reply = await send('今天去散步了');
+    const ticket = await (await issue(reply.reply_id)).json();
+    const path = '/audio/' + ticket.id;
+    const client = new AbortController();
+    const waiting = Promise.withResolvers<void>();
+    const cancel = t.mock.fn(() => new Promise<void>(() => {}));
+    let pulls = 0;
+    let calls = 0;
+    engine.synthesize = async () => {
+      calls++;
+      // Deliberately ignore the signal. Only cancelling the reader stops this receiver.
+      const source = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            if (++pulls === 1) controller.enqueue(Uint8Array.of(1, 2));
+            else waiting.resolve();
+          },
+          cancel
+        },
+        { highWaterMark: 0 }
+      );
+      return new Response(source, { headers: { 'Content-Type': 'audio/wav' } });
+    };
+    const response = await request(path, 'GET', undefined, client.signal);
+    assert.equal(response.status, 200);
+    const reader = response.body.getReader();
+    assert.equal(pulls, 0);
+    if (phase !== 'unread') assert.deepEqual((await reader.read()).value, Uint8Array.of(1, 2));
+    const next = phase === 'waiting' ? reader.read() : undefined;
+    if (phase === 'unread') client.abort();
+    else if (phase === 'paused') assert.equal((await request(path, 'DELETE')).status, 204);
+    else {
+      await waiting.promise;
+      await toggle(false);
+    }
+    // Observing closed must not demand any more audio, even when the receiver never acknowledges cancellation.
+    await reader.closed;
+    if (next) assert.equal((await next).done, true);
+    assert.equal(pulls, phase === 'unread' ? 0 : phase === 'paused' ? 1 : 2);
+    assert.equal(cancel.mock.callCount(), 1);
+    assert.deepEqual(await query(sql`select state from audio_requests where id=${ticket.id}`), [{ state: 'finished' }]);
+    assert.deepEqual(await query(sql`select outcome from call_attempts where purpose='speech'`), [
+      { outcome: 'cancelled' }
+    ]);
+    if (phase === 'waiting') await toggle(true);
+    assert.equal((await request(path)).status, 404);
+    assert.equal((await issue(reply.reply_id)).status, 404);
+    assert.equal(calls, 1);
+  });
+
 for (const failure of ['offline', 'timeout', 'interruption'])
   test(`305 · ${failure} keeps the reply and allows further chat without resynthesizing it`, async t => {
-    const { engine, send, request, issue, toggle, id } = await setup(t);
+    const { engine, send, request, issue, toggle, query, id } = await setup(t);
     engine.localSpeech = '1.7b';
     engine.channels.speech = true;
     await toggle(true);
@@ -345,6 +402,9 @@ for (const failure of ['offline', 'timeout', 'interruption'])
       await assert.rejects(reader.read(), /speech interrupted/);
     }
     engine.timeoutMs = originalTimeout;
+    assert.deepEqual(await query(sql`select outcome from call_attempts where purpose='speech'`), [
+      { outcome: failure === 'timeout' ? 'unknown' : 'cancelled' }
+    ]);
     assert.equal((await request(path)).status, 404);
     assert.equal((await issue(reply.reply_id)).status, 404);
     const next = await send('接着聊');

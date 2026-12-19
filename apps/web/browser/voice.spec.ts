@@ -1,3 +1,5 @@
+import { once } from 'node:events';
+import { createServer, type ServerResponse } from 'node:http';
 import { expect, test, type Page } from '@playwright/test';
 
 test.use({ locale: 'zh-CN', viewport: { width: 360, height: 730 } });
@@ -607,6 +609,91 @@ for (const failure of ['503', 'canplay 后断流'])
     await button(page, '发送').click();
     await expect.poll(() => state.posts.map(p => p.input)).toEqual(['申请朗读', '继续打字']);
   });
+
+test('305 · 原生 Audio 停止后清空音源，迟到的 WAV 尾段不会恢复播放', async ({ page }) => {
+  const state = await setup(page, { speech: true });
+  // Keep the detached native element observable and muted. Chromium handles decoding and playback.
+  const probe = await page.evaluateHandle(() => {
+    const playback = { audio: null as HTMLAudioElement, playing: 0 };
+    window.Audio = new Proxy(window.Audio, {
+      construct(Audio, args) {
+        const audio = new Audio(...args);
+        audio.muted = true;
+        audio.addEventListener('playing', () => playback.playing++);
+        playback.audio = audio;
+        return audio;
+      }
+    });
+    return playback;
+  });
+  // Four seconds of silence in the receiver's streaming mono PCM32 format, then a delayed fifth second.
+  const rate = 24_000;
+  const wav = Buffer.alloc(44 + rate * 4 * 4);
+  wav.write('RIFF');
+  wav.writeUInt32LE(0xffffffff, 4);
+  wav.write('WAVEfmt ', 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(rate, 24);
+  wav.writeUInt32LE(rate * 4, 28);
+  wav.writeUInt16LE(4, 32);
+  wav.writeUInt16LE(32, 34);
+  wav.write('data', 36);
+  wav.writeUInt32LE(0xffffffff, 40);
+  let requests = 0;
+  let stream: ServerResponse;
+  const server = createServer((_, response) => {
+    requests++;
+    stream = response;
+    response.writeHead(200, { 'Content-Type': 'audio/wav', 'Cache-Control': 'no-store' });
+    response.write(wav);
+  });
+  server.listen(0, '127.0.0.1');
+  try {
+    await once(server, 'listening');
+    const address = server.address();
+    if (!address || typeof address === 'string') throw Error('Missing audio fixture');
+    const url = 'http://127.0.0.1:' + address.port + '/api/local/audio/sample';
+    await page.route('**/api/local/audio/sample', route =>
+      route.request().method() === 'GET' ? route.continue({ url }) : route.fallback()
+    );
+    await draft(page).fill('试试朗读');
+    await button(page, '发送').click();
+    await expect.poll(() => probe.evaluate(({ audio }) => audio?.currentTime ?? 0)).toBeGreaterThan(0.1);
+    expect(await probe.evaluate(({ audio }) => audio instanceof HTMLAudioElement && !audio.paused)).toBe(true);
+    expect(stream.destroyed).toBe(false);
+    await button(page, '停止朗读').click();
+    await expect.poll(() => state.audioDeletes).toBe(1);
+    const playback = () =>
+      probe.evaluate(({ audio, playing }) => ({
+        paused: audio.paused,
+        src: audio.src,
+        hasSource: audio.hasAttribute('src'),
+        empty: audio.networkState === audio.NETWORK_EMPTY && audio.readyState === audio.HAVE_NOTHING,
+        buffered: audio.buffered.length,
+        time: audio.currentTime,
+        playing
+      }));
+    const stopped = { paused: true, src: '', hasSource: false, empty: true, buffered: 0, time: 0, playing: 1 };
+    await expect.poll(playback).toEqual(stopped);
+    // The browser must abort the open response before the producer finishes the last block.
+    await expect.poll(() => stream.destroyed).toBe(true);
+    stream.end(Buffer.alloc(rate * 4));
+    // Observe for longer than the interval that advanced the native media clock before the click.
+    await page.waitForTimeout(350);
+    expect(await playback()).toEqual(stopped);
+    expect(requests).toBe(1);
+    expect(state.audio).toHaveLength(1);
+    expect(await page.evaluate(() => (window as any).count)).toBe(0);
+    await expect(button(page, '停止朗读')).toHaveCount(0);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(page.getByText('已接收')).toBeVisible();
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+});
 
 test('305 · 其他标签页关闭朗读会停止播放，保留当前草稿和独立的麦克风会话', async ({ page, context }) => {
   const channels = { speech: true };

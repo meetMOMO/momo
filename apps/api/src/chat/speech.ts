@@ -1,4 +1,5 @@
-import { finishAttempt, reserve, sql, type Transaction } from '@meetmomo/momo-database';
+import { asUser, finishAttempt, reserve, sql, type Transaction } from '@meetmomo/momo-database';
+import { errorCode, logger } from '@meetmomo/momo-probe/log';
 import { authorized, Denied, type Session, type Account } from './store.js';
 import type { Engine } from './engine.js';
 import { mlxSpeech } from './local-voice.js';
@@ -106,26 +107,40 @@ export async function streamAudio(engine: Engine, s: Session, id: string, client
     engine.recheckMs
   );
   const signal = AbortSignal.any([until, watch.revoked]);
-  let closed = false;
-  async function end(success: boolean) {
-    if (closed) return;
-    closed = true;
+  const aborted = Promise.withResolvers<null>();
+  let upstream: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  let downstream: ReadableStreamDefaultController<Uint8Array> | undefined;
+  let settlement: Promise<void> | undefined;
+  function end(reason: 'success' | 'cancelled' | 'timeout' | 'interrupted') {
+    if (settlement) return settlement;
     watch.stop();
+    signal.removeEventListener('abort', onAbort);
+    const outcome = reason === 'success' ? 'success' : reason === 'timeout' ? 'unknown' : 'cancelled';
+    settlement = (async () => {
+      await finishAttempt(engine.db, attempt, outcome);
+      // Closing an already claimed ticket must also work after logout. Never read any reply here.
+      await asUser(engine.db, s.user, tx =>
+        tx.execute(sql`update audio_requests set state='finished' where id=${id} and state='streaming'`)
+      );
+      if (engine.localSpeech && (reason === 'timeout' || reason === 'interrupted'))
+        downstream?.error(new Error('speech interrupted'));
+      else downstream?.close();
+    })().catch(error => {
+      logger.warn('speech_settlement_failed', { error: errorCode(error) });
+      downstream?.error(new Error('speech unavailable'));
+    });
     stop.abort();
-    await finishAttempt(engine.db, attempt, success ? 'success' : timeout.aborted ? 'unknown' : 'cancelled');
-    await authorized(engine.db, s, tx =>
-      tx.execute(sql`update audio_requests set state='finished' where id=${id}`)
-    ).catch(() => {});
+    // A stalled receiver's cancellation promise must not hold the ticket or client open.
+    if (reason !== 'success') void upstream?.cancel().catch(() => {});
+    return settlement;
   }
-  const aborted = new Promise<null>(resolve => {
-    const onAbort = () => {
-      // A client can leave without ever reading the response body.
-      watch.stop();
-      resolve(null);
-    };
-    if (signal.aborted) onAbort();
-    else signal.addEventListener('abort', onAbort, { once: true });
-  });
+  function onAbort() {
+    // With backpressure there may never be another pull, even after the first bytes arrived.
+    aborted.resolve(null);
+    void end(timeout.aborted ? 'timeout' : 'cancelled');
+  }
+  if (signal.aborted) onAbort();
+  else signal.addEventListener('abort', onAbort, { once: true });
   try {
     await engine.beforeDispatch?.('speech');
     const { pending } = await authorized(engine.db, s, async tx => {
@@ -136,41 +151,51 @@ export async function streamAudio(engine: Engine, s: Session, id: string, client
         : engine.localSpeech
           ? mlxSpeech(engine.localSpeech, row.reply, row.reply_tone, signal)
           : localVoice(row.reply, signal, row.reply_tone);
-      return { pending: pending.catch(() => null) };
+      return {
+        pending: pending
+          .then(response => {
+            if (
+              signal.aborted ||
+              !response.ok ||
+              !response.body ||
+              response.headers.get('content-type') !== 'audio/wav'
+            ) {
+              void response.body?.cancel().catch(() => {});
+              return null;
+            }
+            upstream = response.body.getReader();
+            return upstream;
+          })
+          .catch(() => null)
+      };
     });
-    const response = await Promise.race([pending, aborted]);
-    if (!response?.ok || !response.body || response.headers.get('content-type') !== 'audio/wav')
-      throw new Error('speech unavailable');
-    const reader = response.body.getReader();
+    const reader = await Promise.race([pending, aborted.promise]);
+    if (!reader) throw new Error('speech unavailable');
     await authorized(engine.db, s, tx => visible(engine, tx, id, 'streaming'));
+    signal.throwIfAborted();
     const stream = new ReadableStream<Uint8Array>(
       {
+        start(controller) {
+          downstream = controller;
+        },
         async pull(controller) {
+          if (settlement) return settlement;
           try {
-            const part = await Promise.race([reader.read(), aborted]);
-            if (!part && timeout.aborted) throw new Error('speech timeout');
-            if (!part || part.done) {
-              await end(!!part);
-              controller.close();
-              return;
-            }
+            const part = await reader.read();
+            if (settlement) return settlement;
+            if (part.done) return end('success');
             await authorized(engine.db, s, async tx => {
               await visible(engine, tx, id, 'streaming');
               signal.throwIfAborted();
               controller.enqueue(part.value);
             });
           } catch (error) {
-            const interrupted =
-              engine.localSpeech && !(error instanceof Denied) && !client.aborted && !watch.revoked.aborted;
-            await reader.cancel().catch(() => {});
-            await end(false);
-            if (interrupted) controller.error(new Error('speech interrupted'));
-            else controller.close();
+            return end(error instanceof Denied ? 'cancelled' : 'interrupted');
           }
         },
-        async cancel() {
-          await end(false);
-          await reader.cancel().catch(() => {});
+        cancel() {
+          downstream = undefined;
+          return end('cancelled');
         }
       },
       { highWaterMark: 0 }
@@ -183,7 +208,7 @@ export async function streamAudio(engine: Engine, s: Session, id: string, client
       }
     });
   } catch (error) {
-    await end(false);
+    await end('cancelled');
     throw error;
   }
 }
