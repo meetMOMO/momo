@@ -8,15 +8,17 @@ const active = (page: Page) => page.evaluate(() => (window as any).track?.readyS
 const signal = (page: Page, name: string) => page.evaluate(name => (window as any).notify(name), name);
 const released = async (page: Page) => expect.poll(() => active(page)).toBe('ended');
 
-async function setup(page: Page) {
+async function setup(page: Page, channels = { speech: false }) {
   const state = {
     asr: [] as number[],
     sentAt: [] as number[],
     posts: [] as any[],
     replies: [] as any[],
     audio: [] as string[],
+    audioDeletes: 0,
+    dataVersion: 1,
+    reload: undefined as Promise<void> | undefined,
     transcribe: async (index: number, data: Buffer) => ({ json: { text: data.length ? '第' + index + '段' : '' } }),
-    speech: false,
     lost: false,
     signedOut: false,
     threads: [{ id: 'first' }, { id: 'second' }],
@@ -81,15 +83,19 @@ async function setup(page: Page) {
     if (path.endsWith('/model')) return route.fulfill({ json: { ...ollama, options: [ollama, openai] } });
     if (path.endsWith('/channels'))
       return route.fulfill({
-        json: { user, available: { input: true, greeting: false, speech: true }, speech: state.speech }
+        json: { user, available: { input: true, greeting: false, speech: true }, speech: channels.speech }
       });
     if (path.endsWith('/speech')) {
-      state.speech = req.postDataJSON().enabled;
+      channels.speech = req.postDataJSON().enabled;
       return route.fulfill({ status: 204 });
     }
     if (path.includes('/speech/')) {
       state.audio.push(path);
       return route.fulfill({ json: { id: 'sample', committedAt: Date.now() - 1, tone: 'warm', config: 'candidate' } });
+    }
+    if (path.endsWith('/audio/sample') && req.method() === 'DELETE') {
+      state.audioDeletes++;
+      return route.fulfill({ status: 204 });
     }
     if (path.endsWith('/logout')) {
       state.signedOut = true;
@@ -102,17 +108,19 @@ async function setup(page: Page) {
     if (path.endsWith('/conversations'))
       return route.fulfill(state.signedOut ? { status: 401 } : { json: { user, conversations: state.threads } });
     if (path.endsWith('/turns')) {
-      if (req.method() === 'GET')
+      if (req.method() === 'GET') {
+        if (new URL(req.url()).searchParams.get('after') === '0') await state.reload;
         return route.fulfill({
           json: {
             replies: state.replies,
             pending: [],
             cursor: state.replies.length,
             revision: state.replies.length,
-            dataVersion: 1,
+            dataVersion: state.dataVersion,
             more: false
           }
         });
+      }
       const body = req.postDataJSON();
       state.sentAt.push(Date.now());
       state.posts.push(body);
@@ -355,24 +363,32 @@ test('304 · ASR 超时或文字超限挂断，仍能打字', async ({ page }) =
   await expect.poll(() => state.posts.map(p => p.input)).toEqual(['保留']);
 });
 
-test('305 · 授权仅朗读新回复，先显示文字并记录可播时刻，无需麦克风', async ({ page }) => {
-  await page.setViewportSize({ width: 1100, height: 820 });
-  const state = await setup(page);
-  await page.evaluate(() => {
+async function fakePlayback(page: Page, replyId = 'r1') {
+  await page.evaluate(id => {
     const browser = window as any;
     browser.samples = [];
+    browser.pauses = 0;
     window.addEventListener('momo-speech-sample', (event: CustomEvent) => browser.samples.push(event.detail));
     browser.Audio = class {
-      pause() {}
+      pause() {
+        browser.pauses++;
+      }
       load() {}
       removeAttribute() {}
       play() {
-        browser.displayed = !!document.querySelector('article[data-reply-id="r2"]');
+        browser.currentAudio = this;
+        browser.displayed = !!document.querySelector('article[data-reply-id="' + id + '"]');
         this['oncanplay']();
         return Promise.resolve();
       }
     };
-  });
+  }, replyId);
+}
+
+test('305 · 授权仅朗读新回复，先显示文字并记录可播时刻，无需麦克风', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 820 });
+  const state = await setup(page);
+  await fakePlayback(page, 'r2');
   await draft(page).fill('早于授权');
   await button(page, '发送').click();
   await expect(page.getByText('已接收')).toHaveCount(1);
@@ -386,6 +402,82 @@ test('305 · 授权仅朗读新回复，先显示文字并记录可播时刻，�
   expect(await page.evaluate(() => (window as any).count)).toBe(0);
   await page.getByLabel('本机自动朗读新回复').click();
   await expect(page.getByLabel('本机自动朗读新回复')).not.toBeChecked();
+});
+
+for (const failure of ['503', 'canplay 后断流'])
+  test(`305 · ${failure} 显示失败，保留回复和编辑中的草稿，不重试`, async ({ page }) => {
+    const state = await setup(page, { speech: true });
+    if (failure === '503') {
+      await page.route('**/api/local/audio/sample', route =>
+        route.request().method() === 'GET'
+          ? route.fulfill({ status: 503, json: { error: 'unavailable' } })
+          : route.fallback()
+      );
+    } else await fakePlayback(page);
+    await draft(page).fill('申请朗读');
+    await button(page, '发送').click();
+    await draft(page).fill('继续打字');
+    if (failure !== '503') {
+      await expect.poll(() => page.evaluate(() => (window as any).samples.length)).toBe(1);
+      await page.evaluate(() => (window as any).currentAudio.onerror());
+    }
+    await expect(page.getByRole('alert')).toContainText('语音暂不可用');
+    await expect(button(page, '停止朗读')).toHaveCount(0);
+    await expect(page.getByText('已接收')).toHaveCount(1);
+    await expect(draft(page)).toHaveValue('继续打字');
+    await expect.poll(() => state.audioDeletes).toBe(1);
+    expect(state.audio).toEqual(['/api/local/speech/r1']);
+    await button(page, '发送').click();
+    await expect.poll(() => state.posts.map(p => p.input)).toEqual(['申请朗读', '继续打字']);
+  });
+
+test('305 · 其他标签页关闭朗读会停止播放，保留当前草稿和独立的麦克风会话', async ({ page, context }) => {
+  const channels = { speech: true };
+  const state = await setup(page, channels);
+  await fakePlayback(page);
+  await draft(page).fill('继续朗读');
+  await button(page, '发送').click();
+  await expect.poll(() => page.evaluate(() => (window as any).samples.length)).toBe(1);
+  await draft(page).fill('跨窗口保留');
+  await button(page, '语音输入').click();
+  await call(page);
+  const other = await context.newPage();
+  await other.setViewportSize({ width: 1100, height: 820 });
+  await setup(other, channels);
+  await other.getByLabel('本机自动朗读新回复').click();
+  await expect(other.getByLabel('本机自动朗读新回复')).not.toBeChecked();
+  await expect.poll(() => state.audioDeletes).toBe(1);
+  await expect(button(page, '停止朗读')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).pauses)).toBe(1);
+  await expect(draft(page)).toHaveValue('跨窗口保留');
+  await expect(button(page, '挂断')).toBeVisible();
+  expect(await active(page)).toBe('live');
+  await button(page, '挂断').click();
+  await released(page);
+});
+
+test('305 · 数据版本失效时立即停止已缓冲音频，不等待历史重载', async ({ page }) => {
+  const state = await setup(page, { speech: true });
+  await fakePlayback(page);
+  await draft(page).fill('待删除');
+  await button(page, '发送').click();
+  await expect.poll(() => page.evaluate(() => (window as any).samples.length)).toBe(1);
+  let release: () => void;
+  state.reload = new Promise(resolve => {
+    release = resolve;
+  });
+  state.replies = [];
+  state.dataVersion++;
+  try {
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect.poll(() => state.audioDeletes).toBe(1);
+    expect(await page.evaluate(() => (window as any).pauses)).toBe(1);
+    await expect(page.getByText('已接收')).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(button(page, '语音输入')).toBeVisible();
+  expect(state.audio).toHaveLength(1);
 });
 
 // Opt-in hardware check. Only synthetic sound enters the browser. Speech detection,

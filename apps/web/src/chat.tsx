@@ -262,6 +262,8 @@ function Transcript({
           const page = await api<History>(`${path}/turns?after=${cursor}`, 'GET', undefined, abort.signal);
           if (abort.signal.aborted) return;
           if (version !== undefined && version !== page.dataVersion) {
+            // Drop buffered audio as soon as the old transcript becomes invalid, even if reloading stalls.
+            speech.stop();
             replies.clear();
             cursor = 0;
             version = page.dataVersion;
@@ -486,7 +488,7 @@ function Transcript({
         </MessageLog>
         {alert && <p role="alert">{uiText(language, alert)}</p>}
         {unknownVoice && <p role="alert">{uiText(language, 'voiceUnknown')}</p>}
-        {speech.failure && <p role="status">{speech.failure}</p>}
+        {speech.failure && <p role="alert">{speech.failure}</p>}
         <form className="composer" onSubmit={send}>
           <textarea
             ref={input}
@@ -559,6 +561,7 @@ export default function Chat() {
   const [error, setError] = useState<UiKey>();
   const [receipt, setReceipt] = useState<Receipt>();
   const [audio, setAudio] = useState(false);
+  const [speechRevision, refreshSpeech] = useState(0);
   const [voiceEnabled, setVoiceEnabled] = useState(false);
   const stopVoice = useRef<StopVoice>(() => {});
   const [manage, setManage] = useState(false);
@@ -632,6 +635,12 @@ export default function Chat() {
     const bus = new BroadcastChannel(accountChannel);
     bus.onmessage = event => {
       if (event.data?.tab === tabId) return;
+      if (event.data?.type === 'speech') {
+        // Stop first, then read the current consent. Drafts and microphone sessions are independent.
+        setAudio(false);
+        refreshSpeech(version => version + 1);
+        return;
+      }
       if (event.data?.type === 'agent') {
         // Reload metadata without unmounting an open thread or discarding its draft.
         bump(i => i + 1);
@@ -756,7 +765,13 @@ export default function Chat() {
                 ))}
               </nav>
               {(!localChat || ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)) && (
-                <ChannelsPanel user={account.user} onAudio={setAudio} onInput={setVoiceEnabled} reset={refresh} />
+                <ChannelsPanel
+                  key={speechRevision}
+                  user={account.user}
+                  onAudio={setAudio}
+                  onInput={setVoiceEnabled}
+                  reset={refresh}
+                />
               )}
               {account.agent && (
                 <button

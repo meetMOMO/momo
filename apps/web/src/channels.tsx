@@ -29,7 +29,7 @@ const copy = {
 } as const;
 
 export const tabId = crypto.randomUUID();
-export function announceChange(type: 'account' | 'agent' = 'account') {
+export function announceChange(type: 'account' | 'agent' | 'speech' = 'account') {
   const bus = new BroadcastChannel(accountChannel);
   bus.postMessage({ tab: tabId, type });
   bus.close();
@@ -88,7 +88,7 @@ export function ChannelsPanel({
     try {
       await api(path, body ? 'PUT' : 'POST', body);
       bump(v => v + 1);
-      announceChange();
+      announceChange(path === '/speech' ? 'speech' : 'account');
     } catch {
       setFailed(true);
     }
@@ -205,7 +205,10 @@ export function useSpeech(allowed: boolean) {
     }
   }
   useLayoutEffect(() => {
-    if (!allowed) stop();
+    if (!allowed) {
+      stop();
+      setFailed(false);
+    }
     return stop;
   }, [allowed]);
   return { playing, failure: failed ? text.speechUnavailable : '', speak, stop };
