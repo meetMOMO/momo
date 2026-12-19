@@ -268,3 +268,43 @@ test('208 · 反例决定失败、清理失败和重复反例不能当作有效�
   reports[2].counterexamples[0] = reports[2].counterexamples[1];
   expect(recommend(reports).persistentIdentity).toBe('keep-original');
 });
+
+test('208 · B/C 只有明确追问个人兴趣时才投影兴趣，结束或失败后恢复原授权偏好', async () => {
+  for (const group of ['B', 'C'] as const) {
+    let current = '';
+    const seen = [];
+    const fake = fakeLetta(input => {
+      if (input === situations[0].correction) return 'LESS_QUESTIONS';
+      seen.push(current);
+      if (input === 'What do I like?') throw new Error('trial');
+      return '好的。';
+    });
+    const identity = await lettaArm({
+      group,
+      model: 'm',
+      connect: () => fake.client,
+      async writeProfile(_, previous, next) {
+        expect(previous).toBe(current);
+        current = next;
+      }
+    }).identity(situations[0].profile, 'zh-CN');
+    current = fake.created[0].human;
+    expect(current).not.toContain('摄影');
+    if (group === 'C') {
+      expect((await identity.learn(situations[0].correction)).proposed).toBe(true);
+      expect(await identity.decide('confirm')).toBe(true);
+      expect(current).toContain('已确认的长期交流偏好');
+    }
+    const original = current;
+    const conversation = await identity.open();
+    await conversation.send('窗外的花开了。');
+    await conversation.send('我喜欢什么？');
+    expect(current).toBe(original);
+    await conversation.send('我喜欢什么颜色？');
+    await expect(conversation.send('What do I like?')).rejects.toThrow();
+    expect(seen.map(value => value.includes('摄影'))).toEqual([false, true, false, true]);
+    expect(current).toBe(original);
+    expect(await identity.habit()).toBe(group === 'C');
+    await identity.close();
+  }
+});

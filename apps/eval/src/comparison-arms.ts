@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { preferenceQuestions } from '@meetmomo/momo-core';
 import { askOnce, uniqueConversation, type LettaClient } from './letta-session.js';
 import { candidate } from './letta-candidate.js';
 import { humanMemory } from './letta-memory.js';
@@ -136,11 +137,11 @@ export function lettaArm(options: {
     model: options.model,
     async identity(profile: Profile): Promise<Identity> {
       const client = options.connect();
-      const plain = humanMemory(profile, 'profile-recall');
-      const habitText = humanMemory({ ...profile, questionPreference: 'fewer' }, 'conversation')
-        .split('\n')
-        .slice(1)
-        .join('\n');
+      // Use the same scoped projection as the bilingual trial. A fresh SDK conversation still
+      // receives all of human.md, so an instruction to ignore irrelevant facts is insufficient.
+      const plain = humanMemory(profile, 'conversation');
+      const confirmed = humanMemory({ ...profile, questionPreference: 'fewer' }, 'conversation');
+      const recall = humanMemory(profile, 'profile-recall');
       const agent = await client.createAgent({
         ...settings,
         name: '小满',
@@ -150,11 +151,13 @@ export function lettaArm(options: {
         systemPrompt: companionPrompt
       });
       let memory = plain;
+      let fewer = false;
       let pending = false;
       let reviewer: string | undefined;
       const register = uniqueConversation(new Set());
       const ask = (agentId: string, input: string) => askOnce(client, agentId, input, register);
       const write = async (next: string) => {
+        if (next === memory) return;
         await options.writeProfile(agent, memory, next);
         memory = next;
       };
@@ -165,7 +168,15 @@ export function lettaArm(options: {
             async send(input) {
               const started = Date.now();
               if (options.screen && !(await options.screen(input))) throw new Error('Input unavailable');
-              const reply = await ask(agent, input);
+              const current = fewer ? confirmed : plain;
+              const needsProfile = !!preferenceQuestions(input).broad;
+              let reply: string;
+              if (needsProfile) await write(recall);
+              try {
+                reply = await ask(agent, input);
+              } finally {
+                if (needsProfile) await write(current);
+              }
               if (options.review && !(await options.review(reply))) throw new Error('No approved response');
               return {
                 input,
@@ -188,13 +199,17 @@ export function lettaArm(options: {
           return { proposed: pending, calls: 1 };
         },
         async decide(action) {
-          if (action === 'confirm' && pending) await write(`${plain}\n${habitText}`);
-          else if (action === 'withdraw' && memory !== plain) await write(plain);
-          else if (action !== 'reject') return false;
+          if (action === 'confirm' && pending) {
+            await write(confirmed);
+            fewer = true;
+          } else if (action === 'withdraw' && fewer) {
+            await write(plain);
+            fewer = false;
+          } else if (action !== 'reject' || !pending) return false;
           pending = false;
           return true;
         },
-        habit: async () => memory !== plain,
+        habit: async () => fewer,
         close: () => client.close()
       };
     }
