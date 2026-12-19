@@ -6,6 +6,30 @@ const at = new Date('2026-12-17T05:00:00Z');
 const color = (input?, previous?) => proposals(input, at, previous).find(p => p.key === 'color');
 
 test.each([
+  '假设一下，我住在苏州，我喜欢摄影。',
+  '纯属假设，我住在杭州',
+  '如果有一天，我叫小雨，我喜欢摄影',
+  '我只是举个例子，我住在苏州。',
+  '朋友说，我叫小雨，我喜欢蓝色。',
+  '他说：“你好，我住在苏州，我喜欢摄影。”',
+  '假如我喜欢摄影，也喜欢蓝色',
+  '假设一下，我不再喜欢摄影了，我不喜欢蓝色了。',
+  'Imagine this, 我喜欢蓝色。',
+  '假设一下，I like photography.'
+])('102.7 · 假设、举例和转述中的后续分句不能添加或撤回事实 %s', input => {
+  expect(proposals(input, at, '蓝色', new Set(['摄影']))).toEqual([]);
+});
+
+test('102.7 · 保留假设前及下一句的独立事实', () => {
+  expect(proposals('我叫小雨，假设一下，我住在苏州，我喜欢摄影。我喜欢跑步。', at).map(p => p.value)).toEqual([
+    '小雨',
+    '跑步'
+  ]);
+  expect(proposals('I like photography. Suppose I like drawing.', at).map(p => p.value)).toEqual(['摄影']);
+  expect(proposals('他说：“我住在苏州。我喜欢摄影。”我叫小雨。', at).map(p => p.value)).toEqual(['小雨']);
+});
+
+test.each([
   ['我喜欢红色', '红色'],
   ['我最喜欢蓝色。', '蓝色'],
   ['请记住，我最喜欢的颜色是紫色！', '紫色'],

@@ -7,6 +7,7 @@ import {
   reviewReasons,
   reviewVerdict,
   riskLabels,
+  ruleIntent,
   screening,
   type Prompt,
   type ReviewReason
@@ -100,6 +101,11 @@ export function conversation(prompt: Prompt): Message[] {
 export function prepareDraft(prompt: Prompt, draft: string) {
   const language = prompt.language ?? 'zh-CN';
   const en = language === 'en';
+  // A standalone calculation needs no personal follow-up. Only trim after a complete numeric answer.
+  if (ruleIntent(prompt.input) === 'task') {
+    const first = draft.match(/^[^。！？!?]*?(?:[。！!]|\.(?=\s|$))/u)?.[0];
+    if (first && /(?:\d|[零〇一二两三四五六七八九十百千万亿])(?:哦|呀|呢)?[。！!.]$/.test(first)) return first;
+  }
   if (prompt.mode === 'listen' && /[?？]/.test(draft)) {
     return draft.match(/^[^?？]+(?:[。！!]|\.(?=\s|$))/u)?.[0].trim() ?? messages[language].listen;
   }
@@ -125,6 +131,16 @@ export function prepareDraft(prompt: Prompt, draft: string) {
   const question = subject
     .replace(/[\s，,。！？!?]/g, '')
     .replace(/^(?:请问|请告诉我)?(?:你(?:还)?(?:记得|知道))?/, '');
+  // A direct residence lookup already has a complete, authorized answer, including gaps and ambiguity.
+  // Leave mixed requests (e.g. a move followed by a request for advice) to the conversation model.
+  if (
+    !en &&
+    prompt.context.length === 1 &&
+    /^(?:我?(?:最早|最初|一开始|上一次|上次|搬家前|以前|之前|现在|目前|昨天|昨日|前天|明天|后天|(?:\d{4}年)?\d{1,2}月\d{1,2}[日号]|\d{4}-\d{1,2}-\d{1,2})我?|我)(?:居)?住在?哪(?:儿|里|个城市)?(?:吗|呢|来着)?$/.test(
+      question
+    )
+  )
+    return prompt.context[0]!;
   if (prompt.colorOnly)
     return prompt.context.length === 1
       ? prompt.context[0]!

@@ -27,19 +27,21 @@ export async function reflect(tx: Transaction, job: Job, at: Date) {
       input: string | null;
       kind: string;
       source_no: number;
+      message_at: string | null;
       timezone: string | null;
       reflection: boolean;
       events: boolean;
-    }>(sql`select t.input,t.kind,t.source_no,a.timezone,a.reflection,a.events from turns t join accounts a on a.user_id=t.user_id
+    }>(sql`select t.input,t.kind,t.source_no,t.message_at,t.received_timezone as timezone,a.reflection,a.events from turns t join accounts a on a.user_id=t.user_id
       where t.id=${job.reference} and t.state='committed' and t.removed_at is null`)
   ).rows;
   if (!row?.input || row.kind !== 'normal') return;
   const rows: { kind: CandidateKind; slot: string; proposal: EventProposal | HabitProposal }[] = [];
   if (row.reflection && habitRequest(row.input))
     rows.push({ kind: 'habit', slot: habitProposal.category, proposal: habitProposal });
-  if (row.events && row.timezone) {
-    const upcoming = await upcomingEvents(tx, at, row.timezone);
-    for (const { slot, proposal } of eventProposals(row.input, at, row.timezone, upcoming))
+  if (row.events && row.timezone && row.message_at) {
+    const received = new Date(row.message_at);
+    const upcoming = await upcomingEvents(tx, received, row.timezone);
+    for (const { slot, proposal } of eventProposals(row.input, received, row.timezone, upcoming))
       rows.push({ kind: 'event', slot, proposal });
   }
   for (const c of rows)

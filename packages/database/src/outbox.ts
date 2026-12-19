@@ -124,8 +124,8 @@ export async function finishJob(db: Database, job: Job, work: (tx: Transaction) 
 }
 
 export async function confirmFacts(tx: Transaction, job: Job, at: Date) {
-  await tx.execute(sql`update memory_items set state=case when valid_from+interval '24 hours'<${at} then 'blocked' else 'confirmed' end,
-    decided_at=case when valid_from+interval '24 hours'<${at} then null else ${at}::timestamptz end
+  await tx.execute(sql`update memory_items set state=case when created_at+interval '24 hours'<${at} then 'blocked' else 'confirmed' end,
+    decided_at=case when created_at+interval '24 hours'<${at} then null else ${at}::timestamptz end
     where kind='fact' and turn_id=${job.reference} and user_id=${job.user_id} and consent_version=${job.consent_version} and state='pending'`);
 }
 

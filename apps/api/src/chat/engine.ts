@@ -408,14 +408,13 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
           memory: boolean;
           memory_version: number;
           data_version: number;
-          timezone: string | null;
           region: string;
           reflection: boolean;
           events: boolean;
           people: boolean;
           traits: boolean;
         }>(
-          sql`select user_id,memory,memory_version,data_version,timezone,region,reflection,events,people,traits from accounts where user_id=${t.user_id}`
+          sql`select user_id,memory,memory_version,data_version,region,reflection,events,people,traits from accounts where user_id=${t.user_id}`
         )
       ).rows;
       const languageTail = await tx.execute<{ input: string }>(sql`
@@ -424,7 +423,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         and removed_at is null and source_no<${t.source_no} and memory_version=${t.memory_version} and data_version=${t.data_version}
         order by source_no desc limit 8`);
       const language = replyLanguage(t.input, languageTail.rows.reverse());
-      const memory = await buildContext(tx, t, !!settings?.memory, at, settings?.timezone, {
+      const memory = await buildContext(tx, t, !!settings?.memory, at, t.received_timezone, {
         language,
         question: questionText(t.input)
       });
@@ -433,9 +432,9 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       // Confirmed events are added only for a relevant update, with their ids as deletion dependencies.
       const events = await eventContext(
         tx,
-        { memory: memoryOn, events: !!settings?.events, timezone: settings?.timezone ?? null },
+        { memory: memoryOn, events: !!settings?.events, timezone: t.received_timezone },
         questionText(t.input),
-        at,
+        t.message_at ? new Date(t.message_at) : at,
         language
       );
       memory.context.push(...events.lines);
@@ -520,7 +519,8 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     ...expression,
     input: t.input,
     context: memory.context,
-    history: history?.pairs,
+    // Previous replies may repeat a personal fact even when this turn has no retrieved context.
+    history: intent.label === 'task' ? [] : history?.pairs,
     ...(questions ? { questions } : {}),
     ...(personal
       ? {
@@ -584,7 +584,7 @@ async function commit(engine: Engine, t: Turn, candidate: Candidate, timings: Ti
         where user_id=${t.user_id} and version=${u.version} and agent_version=${u.agentVersion}`);
       if (!updated.rowCount) throw new Changed();
       if (candidate.memory) {
-        await queueFacts(tx, t, candidate.memory.proposals, u.at);
+        await queueFacts(tx, t, candidate.memory.proposals, engine.clock());
         await applyCorrections(tx, t, candidate.memory.corrections, candidate.memory.timezone);
       }
       if (candidate.reflect)

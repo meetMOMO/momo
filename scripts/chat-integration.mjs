@@ -37,6 +37,19 @@ try {
     '--test-timeout=15000',
     'apps/api/tests/operator.ts'
   );
+  if (process.env.MOMO_TEST_OLLAMA === '1')
+    compose(
+      'run',
+      '--no-deps',
+      '--rm',
+      '-T',
+      '-e',
+      'TEST_WORKER_URL=postgres://momo_worker:local-worker@postgres/momo',
+      'api',
+      'node',
+      '--test',
+      'apps/api/tests/recall.local.ts'
+    );
 } finally {
   compose('down', '-v');
 }

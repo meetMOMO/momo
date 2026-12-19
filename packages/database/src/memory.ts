@@ -1,17 +1,20 @@
 import { sql } from 'drizzle-orm';
 import {
+  cityDate,
   corrections,
   cues,
   descriptions,
   englishLabels,
   englishPreference,
   factKeys,
+  localDate,
   multiple,
   preferenceQuestions,
   proposals,
   type Correction,
   type FactKey,
   type Proposal,
+  valid,
   zonedMidnight
 } from '@meetmomo/momo-core';
 import type { Transaction } from './index.js';
@@ -26,8 +29,10 @@ export type Source = {
   data_version: number;
   memory_version: number;
   received_at?: string;
+  message_at?: string | null;
 };
-export async function applyCorrections(tx: Transaction, t: Source, list: Correction[], timezone?: string | null) {
+type CityCorrection = Exclude<Correction, { kind: 'ordinal' }> | { kind: 'source'; source: number; date: string };
+export async function applyCorrections(tx: Transaction, t: Source, list: CityCorrection[], timezone?: string | null) {
   for (const c of list) {
     if (c.kind === 'value') {
       // Replace a misstated city in every interval that recorded it. The windows and sources stay.
@@ -37,13 +42,14 @@ export async function applyCorrections(tx: Transaction, t: Source, list: Correct
     }
     if (!timezone) continue;
     const start = zonedMidnight(c.date, timezone);
+    const target = c.kind === 'source' ? sql`source_no=${c.source}` : sql`value=${c.value}`;
     const [stint] = (
       await tx.execute<{
         id: string;
         valid_from: string;
         valid_until: string | null;
       }>(sql`select id,valid_from,valid_until from memory_items
-        where user_id=${t.user_id} and kind='fact' and key='city' and value=${c.value} and source_no<${t.source_no} and state in ('pending','confirmed')
+        where user_id=${t.user_id} and kind='fact' and key='city' and ${target} and source_no<${t.source_no} and state in ('pending','confirmed')
         order by source_no desc limit 1`)
     ).rows;
     if (!stint || (stint.valid_until && Date.parse(stint.valid_until) <= start.getTime())) continue;
@@ -63,12 +69,13 @@ export async function queueFacts(tx: Transaction, t: Source, list: Proposal[], a
   if (!list.length) return;
   for (const fact of list) {
     const item = fact.item ?? '';
+    const start = fact.validFrom ?? at;
     // A slower earlier turn may commit last. Bound both sides by the nearest source numbers.
     await tx.execute(
-      sql`update memory_items set valid_until=least(valid_until,${at}) where user_id=${t.user_id} and kind='fact' and key=${fact.key} and item=${item} and source_no<${t.source_no} and (valid_until is null or valid_until>${at})`
+      sql`update memory_items set valid_until=least(valid_until,${start}) where user_id=${t.user_id} and kind='fact' and key=${fact.key} and item=${item} and source_no<${t.source_no} and (valid_until is null or valid_until>${start})`
     );
-    await tx.execute(sql`insert into memory_items(user_id,turn_id,source_no,kind,key,item,value,state,valid_from,valid_until,consent_version)
-      values(${t.user_id},${t.id},${t.source_no},'fact',${fact.key},${item},${fact.value},${fact.value === null ? 'ended' : 'pending'},${at},
+    await tx.execute(sql`insert into memory_items(user_id,turn_id,source_no,kind,key,item,value,state,created_at,valid_from,valid_until,consent_version)
+      values(${t.user_id},${t.id},${t.source_no},'fact',${fact.key},${item},${fact.value},${fact.value === null ? 'ended' : 'pending'},${at},${start},
         least(${fact.ends}::timestamptz,(select min(valid_from) from memory_items where kind='fact' and key=${fact.key} and item=${item} and source_no>${t.source_no})),${t.memory_version})`);
   }
   await tx.execute(
@@ -89,18 +96,20 @@ export type Fact = {
 };
 export async function memoryList(tx: Transaction, at: Date) {
   const facts = (
-    await tx.execute<Fact>(sql`select f.key as fact_key,f.item,f.value,f.source_no,f.turn_id,f.state,f.valid_from,f.valid_until,t.conversation_id
+    await tx.execute<
+      Fact & { created_at: string }
+    >(sql`select f.created_at,f.key as fact_key,f.item,f.value,f.source_no,f.turn_id,f.state,f.valid_from,f.valid_until,t.conversation_id
     from memory_items f join turns t on t.id=f.turn_id join accounts a on a.user_id=t.user_id join conversations c on c.id=t.conversation_id and c.revoked_at is null
     where f.kind='fact' and a.memory and a.deleted_at is null and (t.state='committed' or (t.state='removed' and (t.received_at<=now()-interval '90 days' or exists(select 1 from deletions d where d.id=f.retained_by and f.source_no=any(d.sources) and d.fact_key<>f.key and d.fact_key<>'all')))) and t.kind='normal'
     order by f.source_no desc,f.item desc`)
   ).rows;
   const seen = new Set<string>();
-  return facts.map(f => {
+  return facts.map(({ created_at, ...f }) => {
     const version = `${f.fact_key}/${f.item}`;
     const latest = !seen.has(version);
     seen.add(version);
     const age = at.getTime() - Date.parse(f.valid_from);
-    const overdue = f.state === 'blocked' || (f.state === 'pending' && age > day);
+    const overdue = f.state === 'blocked' || (f.state === 'pending' && at.getTime() - Date.parse(created_at) > day);
     const active =
       latest && !overdue && f.value !== null && (!f.valid_until || Date.parse(f.valid_until) > at.getTime());
     const uncertain = (f.fact_key === 'preference' || f.fact_key === 'color') && age >= 180 * day;
@@ -115,24 +124,17 @@ type VisibleFact = Awaited<ReturnType<typeof memoryList>>[number];
 function cityHistory(input: string, cities: VisibleFact[], at: Date, timezone?: string | null) {
   const first = /最早|最初|一开始/.test(input);
   const previous = /以前|之前|原来|过去|曾经|上一次|上次|搬家前/.test(input);
-  const relative = input.match(/昨天|昨日|前天|明天/);
-  const explicit = input.match(/(\d{4})(?:年|-)(\d{1,2})(?:月|-)(\d{1,2})[日号]?/);
-  if (relative || explicit) {
-    if (!timezone) return '没有可以确认的该日期居住地记录。需要先确认用户时区，不能用现居地推断。';
+  const today = localDate(at, timezone ?? 'UTC');
+  const target = cityDate(input, today);
+  if (target) {
+    if (!timezone) return '我还不能确定你指的是哪一天。你发消息时用的是哪个时区？';
+    if (!valid(target)) return '这个日期无效，能再确认一下吗？';
     const calendar = new Intl.DateTimeFormat('sv-SE', {
       timeZone: timezone,
       year: 'numeric',
       month: '2-digit',
       day: '2-digit'
     });
-    const today = calendar.format(at);
-    // Shift a calendar label, not the instant. A local day may span 23 or 25 hours.
-    const offset = relative?.[0] === '前天' ? -2 : relative?.[0] === '明天' ? 1 : -1;
-    const target = explicit
-      ? `${explicit[1]}-${explicit[2]!.padStart(2, '0')}-${explicit[3]!.padStart(2, '0')}`
-      : new Date(Date.parse(today) + offset * day).toISOString().slice(0, 10);
-    if (explicit && (!Number.isFinite(Date.parse(target)) || new Date(target).toISOString().slice(0, 10) !== target))
-      return '日期无效，请确认具体日期。';
     const values = new Set<string>();
     if (target <= today) {
       for (const city of cities) {
@@ -141,10 +143,8 @@ function cityHistory(input: string, cities: VisibleFact[], at: Date, timezone?: 
         values.add(city.value);
       }
     }
-    if (values.size > 1) return `${target} 有多段居住记录，请先问清具体时段。`;
-    return values.size
-      ? `${target} 有记录的居住地是${[...values][0]}。`
-      : `${target} 没有可以确认的居住地记录。不要猜测。`;
+    if (values.size > 1) return `${target} 有多段居住记录。你想问的具体时段是几点？`;
+    return values.size ? `按你之前的说法，${target} 你住在${[...values][0]}。` : `${target} 没有可以确认的居住地记录。`;
   }
   if (!first && !previous) return;
   const current = cities.find(f => f.active)?.value;
@@ -201,9 +201,32 @@ export async function buildContext(
     : temporaryHobbies;
   const proposed = proposals(t.input, at, knownColor, knownHobbies);
   // Dates are read against the original message, never the time the task runs.
-  const corrected = enabled ? corrections(t.input, t.received_at ? new Date(t.received_at) : at, timezone) : [];
+  const received = new Date(t.message_at ?? t.received_at ?? at);
+  const corrected: CityCorrection[] = [];
+  const move = enabled ? corrections(t.input, received, timezone)[0] : undefined;
+  if (move?.kind === 'ordinal') {
+    // The first known home is the baseline. Count changes, not repeated mentions of the same city.
+    const cities = facts.filter(f => f.fact_key === 'city' && f.source_no < t.source_no).reverse();
+    const changes = cities.filter((f, i) => i > 0 && f.value !== cities[i - 1]!.value);
+    const target = changes[move.move - 1];
+    if (target && cities.every(f => f.value && !f.overdue)) {
+      corrected.push({ kind: 'source', source: target.source_no, date: move.date });
+    } else context.push('没有足够的搬家记录来确定这一次，请确认具体城市。');
+  } else if (move?.kind === 'dated' && move.declaration && timezone) {
+    // A newly reported move can extend the timeline, never insert itself between existing intervals.
+    const cities = facts.filter(f => f.fact_key === 'city');
+    const latest = cities[0];
+    const start = zonedMidnight(move.date, timezone);
+    if (
+      latest?.value !== move.value &&
+      (!latest || (latest.active && latest.source_no < t.source_no && Date.parse(latest.valid_from) < start.getTime()))
+    ) {
+      proposed.push({ key: 'city', value: move.value, ends: null, validFrom: start });
+    } else if (cities.some(f => f.value === move.value)) corrected.push(move);
+    else context.push('搬家日期与已知记录冲突，请确认日期和城市。');
+  } else if (move) corrected.push(move);
   const keys = new Set<FactKey>(proposed.map(p => p.key));
-  if (corrected.length) keys.add('city');
+  if (move) keys.add('city');
   // A previous answer can repeat a superseded value even if retrieval itself is correct.
   const excludeFromHistory = new Set<FactKey>(keys);
   const retracted = enabled
@@ -214,6 +237,10 @@ export async function buildContext(
       ).rows.map(r => r.retracted)
     : [];
   for (const fact of facts) if (fact.latest && (!fact.active || fact.uncertain)) excludeFromHistory.add(fact.fact_key);
+  // Even an indirect follow-up can otherwise bring a superseded address back via a prior reply.
+  const currentCity = facts.find(f => f.fact_key === 'city' && f.active);
+  for (const fact of facts)
+    if (fact.fact_key === 'city' && fact.value && fact.value !== currentCity?.value) retracted.push(fact.value);
   // A historical question about one fact does not change the timeframe of the next question.
   const questions = subject.split(/[。！？!?.；;\n]/);
   const topics = preferenceQuestions(subject);
@@ -222,6 +249,8 @@ export async function buildContext(
     excludeFromHistory.add('preference');
   }
   for (const key of factKeys) {
+    // A correction is applied on commit. Do not answer it as a query against the old timeline.
+    if (key === 'city' && move && !proposed.some(p => p.key === 'city')) continue;
     const question =
       key === 'color'
         ? (topics.color ?? (keys.has(key) ? t.input : en ? undefined : topics.broad))
@@ -289,7 +318,7 @@ export async function buildContext(
       continue;
     }
     if (enabled && key === 'city' && !current) {
-      const answer = cityHistory(question, candidates, at, timezone);
+      const answer = cityHistory(question, candidates, received, timezone);
       if (answer || candidates.length > 1) excludeFromHistory.add(key);
       if (answer) {
         say(answer);

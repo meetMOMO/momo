@@ -5,19 +5,23 @@ import { AgentPanel, type Agent } from './agent-panel';
 import { ModelPicker, useLocalModel, type ModelSelection } from './model-picker';
 import { LanguagePicker, uiText, useUiLanguage, type UiKey, type UiLanguage } from './i18n';
 import { PhraseGuide } from './phrase-guide';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { MessageLog, PendingMessage, ReplyMessage } from './chat-messages';
+import { messageForDraft, reconcileDraft, type Draft } from './chat-draft';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import {
   ArrowUp,
   Brain,
-  CircleStop,
   Lightbulb,
+  LoaderCircle,
   LogOut,
+  Menu,
   MessageCircle,
   Pencil,
   Plus,
   Settings2,
-  Trash2
+  Trash2,
+  X
 } from 'lucide-react';
 import './chat.css';
 import type { Conversations as Account, History, Reply } from '@meetmomo/momo-contract';
@@ -117,8 +121,12 @@ function Login({ refresh, models, language }: { refresh: () => void; models: Mod
   );
 }
 
+const maxLength = 2000;
+
 function Transcript({
   id,
+  saved,
+  saveDraft,
   refresh,
   audio,
   models,
@@ -129,6 +137,8 @@ function Transcript({
   setGuide
 }: {
   id: string;
+  saved?: Draft;
+  saveDraft: (next?: Draft) => void;
   refresh: () => void;
   audio: boolean;
   models: ModelSelection;
@@ -143,11 +153,21 @@ function Transcript({
   const submitted = useRef(new Set<string>());
   const path = `/conversations/${id}`;
   const [history, setHistory] = useState<History>();
-  const [draft, setDraft] = useState('');
+  // Check the conversation's data version before restoring a draft from a previous visit.
+  const restoring = saved?.dataVersion !== undefined && saved.dataVersion !== history?.dataVersion;
+  const draft = restoring ? '' : (saved?.text ?? '');
+  const replaced = restoring ? undefined : saved?.replaced;
   const input = useRef<HTMLTextAreaElement>(null);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<UiKey>();
+  function changeDraft(text: string, replaced?: string) {
+    saveDraft(text ? { text, dataVersion: history?.dataVersion, retry: saved?.retry, replaced } : undefined);
+    setError(undefined);
+  }
   // A phrase from the guide only fills the message box. Sending stays the user's decision.
-  function fill(text: string) {
-    setDraft(text);
+  function fill(text: string, restore = false) {
+    if (sending || restoring) return;
+    changeDraft(text, restore ? undefined : (saved?.replaced ?? draft));
     requestAnimationFrame(() => {
       const box = input.current;
       if (!box) return;
@@ -155,11 +175,7 @@ function Transcript({
       box.setSelectionRange(box.value.length, box.value.length);
     });
   }
-  const [retry, setRetry] = useState<{ client_message_id: string; input: string }>();
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState<UiKey>();
   const [offline, setOffline] = useState(false);
-  const end = useRef<HTMLDivElement>(null);
   const load = useRef<() => void>(() => {});
   const controller = useRef<AbortController | null>(null);
   useEffect(() => {
@@ -221,8 +237,6 @@ function Transcript({
       events.close();
       abort.abort();
       setHistory(undefined);
-      setDraft('');
-      setRetry(undefined);
       refresh();
     }
     async function read() {
@@ -242,8 +256,8 @@ function Transcript({
             cursor = 0;
             version = page.dataVersion;
             setHistory(undefined);
-            setDraft('');
-            setRetry(undefined);
+            setError(undefined);
+            submitted.current.clear();
             queued = true;
             continue;
           }
@@ -293,41 +307,47 @@ function Transcript({
     });
     return () => cancelAnimationFrame(frame);
   }, [history, audio]);
-  useEffect(() => {
-    end.current?.scrollIntoView({ block: 'nearest' });
-  }, [history?.revision]);
+  useLayoutEffect(() => {
+    if (!history || !saved || (sending && !restoring)) return;
+    const next = reconcileDraft(saved, history);
+    if (next !== saved) saveDraft(next);
+  }, [history, saved, sending, restoring, saveDraft]);
   const canSend = !sending && !!draft.trim() && (!localChat || model?.state === 'ready');
   async function send(event: FormEvent) {
     event.preventDefault();
-    if (!canSend) return;
-    const message = retry?.input === draft ? retry : { client_message_id: crypto.randomUUID(), input: draft };
+    if (!canSend || !saved) return;
+    const message = messageForDraft(saved);
     const body = model?.provider === 'openai' ? { ...message, externalModel: model.model } : message;
     submitted.current.add(message.client_message_id);
+    input.current?.focus({ preventScroll: true });
+    saveDraft({ ...saved, retry: message });
     setSending(true);
     setError(undefined);
+    const signal = controller.current?.signal;
     try {
-      await api(`${path}/turns`, 'POST', body, controller.current?.signal);
-      setDraft('');
-      setRetry(undefined);
+      await api(`${path}/turns`, 'POST', body, signal);
+      if (signal?.aborted) return;
+      saveDraft();
       load.current();
     } catch (e) {
+      if (signal?.aborted) return;
       if (e instanceof RequestError && [401, 404, 410, 503].includes(e.status)) {
         refresh();
         return;
       }
       if (localChat && e instanceof RequestError && e.status === 409) {
         submitted.current.delete(message.client_message_id);
-        setRetry(undefined);
+        saveDraft({ ...saved, retry: undefined });
         setError('modelConflict');
         models.recheck();
         return;
       }
-      setRetry(message);
-      setError('submitUnknown');
+      load.current();
     } finally {
       setSending(false);
     }
   }
+  const alert = error ?? (!sending && saved?.retry?.input === draft ? 'submitUnknown' : undefined);
   async function resume(client: string) {
     try {
       await api(`${path}/turns/${client}/resume`, 'POST');
@@ -340,6 +360,7 @@ function Transcript({
   async function cancel(client: string) {
     try {
       await api(`${path}/turns/${client}`, 'DELETE');
+      setError(undefined);
     } catch {
       setError('stopFailed');
     }
@@ -369,7 +390,7 @@ function Transcript({
           )}
         </div>
         {offline && <p role="status">{uiText(language, 'recovering')}</p>}
-        <div className="messages" role="log" aria-live="polite">
+        <MessageLog history={history} sending={sending} language={language}>
           {!history ? (
             <p>{uiText(language, 'reading')}</p>
           ) : (
@@ -388,75 +409,81 @@ function Transcript({
             )
           )}
           {history?.replies.map(item => (
-            <article key={item.reply_id} data-reply-id={item.reply_id} data-reply-kind={item.kind}>
-              <p className="mine">{item.input}</p>
-              <p>{item.reply}</p>
-              {audio && item.kind === 'normal' && (
-                <button
-                  onClick={() => (speech.playing === item.reply_id ? speech.stop() : void speech.speak(item.reply_id))}
-                >
-                  {speech.playing === item.reply_id ? uiText(language, 'stopReading') : uiText(language, 'readReply')}
-                </button>
-              )}
-            </article>
+            <ReplyMessage
+              key={item.reply_id}
+              item={item}
+              language={language}
+              playing={speech.playing === item.reply_id}
+              read={
+                audio && item.kind === 'normal'
+                  ? () => (speech.playing === item.reply_id ? speech.stop() : void speech.speak(item.reply_id))
+                  : undefined
+              }
+            />
           ))}
           {history?.pending.map(item => (
-            <article key={item.client_message_id}>
-              <p className="mine">{item.input}</p>
-              {!localChat && item.state === 'paused' && (
-                <button onClick={() => resume(item.client_message_id)}>{uiText(language, 'retryGenerate')}</button>
-              )}
-              <button onClick={() => cancel(item.client_message_id)}>
-                <CircleStop size={16} />
-                {localChat
-                  ? item.state === 'paused'
-                    ? uiText(language, 'paused')
-                    : uiText(language, 'processing')
-                  : item.state === 'paused'
-                    ? uiText(language, 'paidPaused')
-                    : uiText(language, 'handling')}{' '}
-                · {uiText(language, 'stop')}
-              </button>
-            </article>
+            <PendingMessage
+              key={item.client_message_id}
+              item={item}
+              local={localChat}
+              language={language}
+              resume={resume}
+              cancel={cancel}
+            />
           ))}
-          <div ref={end} />
-        </div>
-        {error && <p role="alert">{uiText(language, error)}</p>}
+        </MessageLog>
+        {alert && <p role="alert">{uiText(language, alert)}</p>}
         {speech.failure && <p role="status">{speech.failure}</p>}
-        {/* Next to the message box, so it stays in view at every width (the sidebar scrolls sideways on phones). */}
-        <div className="composer-tools">
-          <button type="button" className="guide-toggle" aria-expanded={guide} onClick={() => setGuide(!guide)}>
-            <Lightbulb size={15} />
-            {uiText(language, 'phraseGuide')}
-          </button>
-        </div>
         <form className="composer" onSubmit={send}>
           <textarea
             ref={input}
             aria-label={uiText(language, 'message')}
+            aria-describedby="composer-hint"
             placeholder={
               localChat
                 ? uiText(language, 'localPlaceholder', { name: agent?.name ?? 'Momo' })
                 : uiText(language, 'syntheticPlaceholder')
             }
             value={draft}
-            maxLength={2000}
-            rows={2}
-            disabled={sending}
-            onChange={e => setDraft(e.target.value)}
+            maxLength={maxLength}
+            rows={1}
+            readOnly={sending || restoring}
+            onChange={e => changeDraft(e.target.value)}
             onKeyDown={e => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
                 e.preventDefault();
-                e.currentTarget.form?.requestSubmit();
+                if (!e.repeat) e.currentTarget.form?.requestSubmit();
               }
             }}
           />
-          <button className="btn primary" aria-label={uiText(language, 'send')} disabled={!canSend}>
-            <ArrowUp size={20} />
-          </button>
+          <div className="composer-tools">
+            <button type="button" className="guide-toggle" aria-expanded={guide} onClick={() => setGuide(!guide)}>
+              <Lightbulb size={16} />
+              {uiText(language, 'phraseGuide')}
+            </button>
+            {replaced && !sending && (
+              <button type="button" className="restore-draft" onClick={() => fill(replaced, true)}>
+                {uiText(language, 'restoreDraft')}
+              </button>
+            )}
+            <span id="composer-hint" className="composer-hint">
+              {sending ? (
+                <span role="status">{uiText(language, 'sending')}</span>
+              ) : draft.length >= maxLength - 200 ? (
+                <span className="character-count" data-full={draft.length === maxLength}>
+                  {draft.length} / {maxLength}
+                </span>
+              ) : (
+                <span className="keyboard-hint">{uiText(language, 'sendHint')}</span>
+              )}
+            </span>
+            <button type="submit" className="btn primary" aria-label={uiText(language, 'send')} disabled={!canSend}>
+              {sending ? <LoaderCircle size={19} className="chat-spinner" /> : <ArrowUp size={20} />}
+            </button>
+          </div>
         </form>
       </div>
-      {guide && <PhraseGuide pick={fill} close={() => setGuide(false)} />}
+      {guide && <PhraseGuide pick={fill} close={() => setGuide(false)} disabled={sending || restoring} />}
     </>
   );
 }
@@ -471,16 +498,53 @@ export default function Chat() {
   const [audio, setAudio] = useState(false);
   const [manage, setManage] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const sidebar = useRef<HTMLElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+  // Keep unsent text in this tab only. Account changes and data deletion clear it.
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   // Kept here, so the guide stays open across conversations and a visit to the memory page.
   const [guide, setGuide] = useState(false);
   const { thread } = useParams();
   const navigate = useNavigate();
-  const refresh = useRef(() => {
+  useEffect(() => {
+    const previous = document.title;
+    document.title = `${uiText(language, 'chat')} · Momo`;
+    return () => {
+      document.title = previous;
+    };
+  }, [language]);
+  const reloadAccount = useRef(() => {
     setAudio(false);
     setEditing(false);
+    setMenuOpen(false);
     setAccount(undefined);
     bump(i => i + 1);
   }).current;
+  const refresh = useRef(() => {
+    setDrafts({});
+    reloadAccount();
+  }).current;
+  useEffect(() => {
+    if (!menuOpen) return;
+    function closeOutside(event: Event) {
+      if (!sidebar.current?.contains(event.target as Node)) setMenuOpen(false);
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return;
+      setMenuOpen(false);
+      toggle.current?.focus();
+    }
+    document.addEventListener('pointerdown', closeOutside);
+    document.addEventListener('focusin', closeOutside);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside);
+      document.removeEventListener('focusin', closeOutside);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [menuOpen]);
   useEffect(() => {
     const controller = new AbortController();
     api<Account>('/conversations', 'GET', undefined, controller.signal)
@@ -492,6 +556,7 @@ export default function Chat() {
       .catch(e => {
         if (controller.signal.aborted) return;
         setAccount(null);
+        setDrafts({});
         if (!(e instanceof RequestError && e.status === 401)) setError('accountUnavailable');
       });
     return () => controller.abort();
@@ -512,22 +577,38 @@ export default function Chat() {
     return () => bus.close();
   }, [refresh]);
   const current = thread ? account?.conversations.find(c => c.id === thread) : account?.conversations[0];
+  const draftKey = `${account?.user}/${current?.id}`;
+  function saveDraft(next?: Draft) {
+    setDrafts(previous => {
+      const updated = { ...previous };
+      if (next) updated[draftKey] = next;
+      else delete updated[draftKey];
+      return updated;
+    });
+  }
   async function create() {
+    if (creating) return;
+    setCreating(true);
+    setMenuOpen(false);
     try {
       const { id } = await api<{ id: string }>('/conversations', 'POST');
       setManage(false);
       navigate(`${chatPath}/${id}`);
-      refresh();
+      reloadAccount();
     } catch {
       setError('createConversationFailed');
+    } finally {
+      setCreating(false);
     }
   }
   async function remove() {
     if (!current || !confirm(uiText(language, 'removeConfirm'))) return;
+    setMenuOpen(false);
     try {
       await api(`/conversations/${current.id}`, 'DELETE');
+      saveDraft();
       navigate(chatPath);
-      refresh();
+      reloadAccount();
     } catch {
       setError('removeFailed');
     }
@@ -554,48 +635,87 @@ export default function Chat() {
         <Login refresh={refresh} models={models} language={language} />
       ) : (
         <div className="chat-frame" data-guide={guide && !manage && current ? 'open' : undefined}>
-          <aside>
+          <aside ref={sidebar} data-open={menuOpen || undefined}>
             <LanguagePicker language={language} />
-            <button className="btn primary" onClick={create}>
-              <Plus size={18} />
-              {uiText(language, 'newConversation')}
+            <button
+              className="btn primary new-thread"
+              onClick={create}
+              disabled={creating}
+              aria-label={uiText(language, 'newConversation')}
+              title={uiText(language, 'newConversation')}
+            >
+              {creating ? <LoaderCircle size={18} className="chat-spinner" /> : <Plus size={18} />}
+              <span>{uiText(language, 'newConversation')}</span>
             </button>
-            <nav aria-label={uiText(language, 'conversations')}>
-              {account.conversations.map((item, i) => (
+            <button
+              className="menu-toggle"
+              ref={toggle}
+              aria-expanded={menuOpen}
+              aria-controls="chat-menu"
+              aria-label={uiText(language, 'chatMenu')}
+              onClick={() => setMenuOpen(!menuOpen)}
+            >
+              {menuOpen ? <X size={19} /> : <Menu size={19} />}
+              <span>
+                {current && !manage
+                  ? uiText(language, 'shortConversation', {
+                      number: account.conversations.length - account.conversations.indexOf(current)
+                    })
+                  : uiText(language, 'chatMenu')}
+              </span>
+            </button>
+            <div className="chat-menu" id="chat-menu">
+              <nav aria-label={uiText(language, 'conversations')}>
+                {account.conversations.map((item, i) => (
+                  <button
+                    key={item.id}
+                    aria-current={item.id === current?.id}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setManage(false);
+                      navigate(`${chatPath}/${item.id}`);
+                    }}
+                  >
+                    <MessageCircle size={16} />
+                    {uiText(language, 'conversation', { number: account.conversations.length - i })}
+                    {item.id !== current?.id && drafts[`${account.user}/${item.id}`] && (
+                      <small>{uiText(language, 'draft')}</small>
+                    )}
+                  </button>
+                ))}
+              </nav>
+              {!localChat && <ChannelsPanel user={account.user} onAudio={setAudio} reset={refresh} />}
+              {account.agent && (
                 <button
-                  key={item.id}
-                  aria-current={item.id === current?.id}
                   onClick={() => {
-                    setManage(false);
-                    navigate(`${chatPath}/${item.id}`);
+                    setMenuOpen(false);
+                    setEditing(true);
                   }}
                 >
-                  <MessageCircle size={16} />
-                  {uiText(language, 'conversation', { number: account.conversations.length - i })}
+                  <Settings2 size={16} />
+                  {uiText(language, 'agentSettings')}
                 </button>
-              ))}
-            </nav>
-            {!localChat && <ChannelsPanel user={account.user} onAudio={setAudio} reset={refresh} />}
-            {account.agent && (
-              <button onClick={() => setEditing(true)}>
-                <Settings2 size={16} />
-                {uiText(language, 'agentSettings')}
+              )}
+              <button
+                onClick={() => {
+                  setMenuOpen(false);
+                  setManage(!manage);
+                }}
+              >
+                <Brain size={16} />
+                {manage ? uiText(language, 'backToChat') : uiText(language, 'memoryData')}
               </button>
-            )}
-            <button onClick={() => setManage(!manage)}>
-              <Brain size={16} />
-              {manage ? uiText(language, 'backToChat') : uiText(language, 'memoryData')}
-            </button>
-            {current && (
-              <button onClick={remove}>
-                <Trash2 size={16} />
-                {uiText(language, 'removeConversation')}
+              {current && (
+                <button onClick={remove}>
+                  <Trash2 size={16} />
+                  {uiText(language, 'removeConversation')}
+                </button>
+              )}
+              <button className="logout" onClick={logout}>
+                <LogOut size={16} />
+                <span>{uiText(language, 'logout', { user: account.user.replace(/^local:/, '') })}</span>
               </button>
-            )}
-            <button onClick={logout}>
-              <LogOut size={16} />
-              {uiText(language, 'logout', { user: account.user.replace(/^local:/, '') })}
-            </button>
+            </div>
           </aside>
           {editing && account.agent && (
             <AgentPanel
@@ -622,8 +742,10 @@ export default function Chat() {
             />
           ) : current ? (
             <Transcript
-              key={`${account.user}/${current.id}`}
+              key={draftKey}
               id={current.id}
+              saved={drafts[draftKey]}
+              saveDraft={saveDraft}
               refresh={refresh}
               audio={audio}
               models={models}
@@ -645,7 +767,7 @@ export default function Chat() {
               ) : (
                 <p>{uiText(language, 'syntheticAssistant')}</p>
               )}
-              <button className="btn primary" onClick={create}>
+              <button className="btn primary" onClick={create} disabled={creating}>
                 {uiText(language, 'startChat')}
               </button>
             </div>

@@ -170,6 +170,7 @@ pnpm nx run @meetmomo/momo:audit-requirements
 `pnpm dev` 后打开 [模拟聊天](http://127.0.0.1:5173/chat)，使用 `synthetic-a` 与口令 `local-a`，或 `synthetic-b` 与 `local-b`。仅使用合成数据。Cloudflare 测试站没有聊天入口。测试全删使用专用测试项目，避免停用本机常用账号。
 
 - `pnpm test:chat` 新建隔离卷验证 API、Worker、预算、隐私与 PostgreSQL。`pnpm test:restore` 在独立项目中用实际快照验证变更登记重放和缺失保护，两条命令都自动移除临时卷。
+- 本机已运行 Ollama 且有 `qwen3:8b` 时，用 `MOMO_TEST_OLLAMA=1 pnpm test:chat` 追加[虚构账号的记忆试聊](../apps/api/tests/recall.local.ts)，检查推荐后再问算术、跨午夜补述搬家和指定日期的已审回复。
 - `pnpm test:browser` 需要本地 API 和 Worker，自动启动或复用 Vite，使用两个开发账号测试重连、导出与单项遗忘。
 - `pnpm queue:status` 查询失败任务与告警。排除原因后执行 `pnpm queue:replay <任务编号>`，再检查清理回执。未知费用要先对账。备份任务需要独立证明，普通重放无法结案。
 - 本机迁移完成后，运行 `docker compose run --rm --no-deps queue-watch` 可[独立检查队列](queue-watch.mjs)。使用一个只读数据库连接，每秒读取聚合计数，首次及状态改变时输出记录。`backlog` 表示积压，`unavailable` 表示无法取得可信计数，空字符串表示本次检查没有告警。Ctrl+C 只结束监测进程。该服务属于可选的 `monitor` 配置，不随日常服务自动启动。

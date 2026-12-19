@@ -175,7 +175,15 @@ function RuleView({ rule, language, pick }: { rule: Rule; language: UiLanguage; 
 }
 
 // What the current rules recognize, with phrases to try (MOMO-EPIC-005). Picking one only fills the message box.
-export function PhraseGuide({ pick, close }: { pick: (text: string) => void; close: () => void }) {
+export function PhraseGuide({
+  pick,
+  close,
+  disabled
+}: {
+  pick: (text: string) => void;
+  close: () => void;
+  disabled: boolean;
+}) {
   const language = useUiLanguage();
   const text = copy[language];
   const [settings, setSettings] = useState<Settings>();
@@ -208,7 +216,7 @@ export function PhraseGuide({ pick, close }: { pick: (text: string) => void; clo
         </button>
       </div>
       <p className="guide-intro">{text.intro}</p>
-      <div className="guide-body">
+      <fieldset className="guide-body" disabled={disabled}>
         {phraseGuide.map((section, index) => (
           <details key={section.id} open={index === 0} data-section={section.id}>
             <summary>
@@ -231,7 +239,7 @@ export function PhraseGuide({ pick, close }: { pick: (text: string) => void; clo
             ))}
           </ul>
         </div>
-      </div>
+      </fieldset>
     </section>
   );
 }

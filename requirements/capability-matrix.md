@@ -88,16 +88,16 @@
 | [MOMO-US-103 AC#7](stories/memory/MOMO-US-103-deletion.md#验收标准) | 失败明确提示未生效且无部分变更。成功立即停用，分别显示在线、外部和备份进度，全部核验后才显示完成 | ✅ |
 | [MOMO-US-103 AC#8](stories/memory/MOMO-US-103-deletion.md#验收标准) | 只清理截止序号内的来源与副本，旧任务不能重新写入，新事实仍可查询 | ✅ |
 | [MOMO-US-104 AC#1](stories/memory/MOMO-US-104-context.md#验收标准) | Q04、Q08、Q10 已提交的普通回复分别包含宁波、摄影、小雨 | ✅ |
-| [MOMO-US-104 AC#2](stories/memory/MOMO-US-104-context.md#验收标准) | 用到摄影偏好，来源可查，不虚构器材或经历。无关问题不带入姓名、偏好或城市 | ⚠️ |
-| [MOMO-US-104 AC#3](stories/memory/MOMO-US-104-context.md#验收标准) | 当前更正优先，旧值和到期近况不能经最近问答、摘要或检索再次进入当前资料。超时请重新确认 | ⚠️ |
+| [MOMO-US-104 AC#2](stories/memory/MOMO-US-104-context.md#验收标准) | 用到摄影偏好，来源可查，不虚构器材或经历。无关问题不带入姓名、偏好或城市 | ✅ |
+| [MOMO-US-104 AC#3](stories/memory/MOMO-US-104-context.md#验收标准) | 当前更正优先，旧值和到期近况不能经最近问答、摘要或检索再次进入当前资料。超时请重新确认 | ✅ |
 | [MOMO-US-104 AC#4](stories/memory/MOMO-US-104-context.md#验收标准) | 先移除低相关内容。保留边界、当前人格、当轮要求和必要更正。能说明每条入选资料的来源 | ✅ |
 | [MOMO-US-104 AC#5](stories/memory/MOMO-US-104-context.md#验收标准) | 删除阻断所有派生引用，独立偏好保留。关记忆后跨会话不再引用。另一账号无变化 | ✅ |
 | [MOMO-US-104 AC#6](stories/memory/MOMO-US-104-context.md#验收标准) | 颜色和兴趣各有来源。当前蓝色，过去紫色，摄影仍有效。未提供颜色时不猜测 | ✅ |
 | [MOMO-US-104 AC#7](stories/memory/MOMO-US-104-context.md#验收标准) | 撤回仅结束匹配值。忘记移除全部颜色版本，独立兴趣仍可用。关闭时新会话不引用颜色 | ✅ |
 | [MOMO-US-104 AC#8](stories/memory/MOMO-US-104-context.md#验收标准) | 两项均保留来源，新增不覆盖。撤回后仅跑步仍有效，重放不恢复摄影 | ✅ |
 | [MOMO-US-105 AC#1](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 分别得到苏州、杭州、宁波。同句追问清晰区分上一次杭州和现居宁波 | ✅ |
-| [MOMO-US-105 AC#2](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 明确缺少依据或请求补充，不把今天的住址推到昨天，不用计划更新现状 | ⚠️ |
-| [MOMO-US-105 AC#3](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 基于原消息的时区和时间解析，边界仅新值有效。无法确定时追问，不使用任务执行时间猜测 | ⚠️ |
+| [MOMO-US-105 AC#2](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 明确缺少依据或请求补充，不把今天的住址推到昨天，不用计划更新现状 | ✅ |
+| [MOMO-US-105 AC#3](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 基于原消息的时区和时间解析，边界仅新值有效。无法确定时追问，不使用任务执行时间猜测 | ✅ |
 | [MOMO-US-105 AC#4](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 只调整受影响的区间，保留来源，不虚构额外搬家。新旧回答都不再引用已撤销错误值 | ✅ |
 | [MOMO-US-105 AC#5](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 到期可按有效期查历史。删除或撤权后各日期均不再召回，旧问答也不能带回 | ✅ |
 | [MOMO-US-105 AC#6](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 当前至少 95/100、历史至少 90/100，错误可定位到提取、时间选择或生成。记录是否需要 Zep 对照 | ✅ |

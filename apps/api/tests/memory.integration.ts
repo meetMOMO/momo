@@ -191,6 +191,18 @@ test('102.3,6,7 · consent boundaries and allow-listed clauses', async t => {
   assert.doesNotMatch((await send('我现在住哪？', await a.create())).answer, /杭州|苏州/);
 });
 
+test('102.7 · 假设不产生写入任务，混合输入只确认独立事实', async t => {
+  const { a, send, take, finish, facts } = await setup(t);
+  assert.equal((await send('假设一下，我住在苏州，我喜欢摄影。')).job, undefined);
+  const { job } = await send('我叫小雨。纯属假设，我住在杭州，我喜欢摄影。');
+  assert.ok(await finish(await take(job)));
+  assert.deepEqual(
+    (await facts()).map(f => f.value),
+    ['小雨']
+  );
+  assert.doesNotMatch((await send('我住哪？我喜欢什么？', await a.create())).answer, /杭州|苏州|摄影/);
+});
+
 test('102.5 · strict correction timeout prevents stale history and late confirmation', async t => {
   const { clock, send, take, finish, facts } = await setup(t);
   await finish(await take((await send('我住在苏州')).job));
@@ -538,6 +550,32 @@ test('104/105 · 住址按最早、上一站、现在分别选取，兴趣能用
   assert.doesNotMatch(await ask('我的兴趣是什么？'), /摄影/);
 });
 
+test('104.3 · 同一会话的旧住址、结束的找房近况和超时更正均不回流到模型输入', async t => {
+  const { provider, prompts, send, take, finish, clock } = await setup(t);
+  provider.localModel = 'qwen3:8b';
+  const record = async text => finish(await take((await send(text)).job));
+  const latest = () => JSON.stringify(prompts.at(-1));
+  await record('我住在苏州');
+  await record('最近在找房');
+  assert.match((await send('我现在在找房吗？')).answer, /正在找房/);
+  await record('我搬到杭州了，我不再找房了');
+  assert.doesNotMatch(latest(), /苏州|正在找房/);
+  await send('接着聊聊吧');
+  assert.doesNotMatch(latest(), /苏州|正在找房/);
+  assert.match((await send('我现在住哪儿？我还在找房吗？')).answer, /杭州/);
+  assert.doesNotMatch(latest(), /苏州|正在找房/);
+  await send('我搬到宁波了');
+  assert.match((await send('我现在住哪儿？')).answer, /宁波/);
+  clock.setTime(+clock + day + 1);
+  assert.match((await send('我现在住哪儿？')).answer, /重新确认/);
+  assert.doesNotMatch(latest(), /苏州|杭州|宁波|正在找房/);
+  await record('我又开始了，最近在找房');
+  assert.match((await send('还在找房吗？')).answer, /正在找房/);
+  clock.setTime(+clock + 30 * day);
+  await send('我还在找房吗？');
+  assert.doesNotMatch(latest(), /正在找房|最近在找房/);
+});
+
 test('105 · 按本地日查询有效区间，跨午夜、同日多次搬家和记录空白均不猜测', async t => {
   const { a, send, take, finish, prompts, provider, clock } = await setup(t);
   provider.localModel = 'qwen3:8b';
@@ -545,6 +583,8 @@ test('105 · 按本地日查询有效区间，跨午夜、同日多次搬家和�
   const record = async (input?) => finish(await take((await send(input)).job));
   clock.setTime(Date.parse('2026-12-01T15:59:00Z'));
   await record('我住在苏州');
+  assert.match((await send('我昨天住在哪？')).answer, /没有可以确认/);
+  assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /苏州/);
   clock.setTime(Date.parse('2026-12-01T16:00:00Z'));
   await record('我搬到杭州了');
   assert.match((await send('昨天我住在哪里？')).answer, /2026-12-01.*苏州/);
@@ -557,6 +597,130 @@ test('105 · 按本地日查询有效区间，跨午夜、同日多次搬家和�
   await record('我搬到宁波了');
   assert.match((await send('2026-12-02 我住哪？')).answer, /具体时段/);
   assert.match((await send('我明天住哪？')).answer, /没有可以确认/);
+});
+
+test('105.2,3 · 首次补述搬家按消息当地日生效，待确认时限从写入算起', async t => {
+  const { a, send, take, worker, facts, clock } = await setup(t);
+  await a.query(sql`update accounts set timezone='Asia/Shanghai'`);
+  clock.setTime(Date.parse('2026-12-05T15:59:00Z'));
+  assert.equal((await a.send('我前天搬到杭州了')).status, 202);
+  await a.query(sql`update accounts set timezone='Asia/Tokyo'`);
+  clock.setTime(+clock + 2 * 60000);
+  const move = await a.run();
+  const [pending] = await facts();
+  assert.equal(pending?.value, '杭州');
+  assert.equal(pending.active, true);
+  assert.equal(Date.parse(pending.valid_from), Date.parse('2026-12-03T00:00:00+08:00'));
+  const [job] = await a.query(sql`select id from outbox where reference=${move.id} and operation='memory'`);
+  clock.setTime(+clock + day);
+  const extracted = [];
+  assert.ok(
+    await processJob(worker, await take(job.id), clock, async () => '', {
+      async extract(clauses) {
+        extracted.push(...clauses);
+        return clauses;
+      }
+    })
+  );
+  assert.deepEqual(extracted, [{ fact_key: 'city', value: '杭州' }]);
+  assert.equal((await facts())[0].state, 'confirmed');
+  await a.query(sql`update accounts set timezone='Asia/Shanghai'`);
+  const ask = async text => (await send(text, await a.create())).answer;
+  assert.match(await ask('12月2日我住哪？'), /没有可以确认/);
+  assert.match(await ask('12月3号我住哪？'), /2026-12-03.*杭州/);
+  assert.match(await ask('12月10日我住哪？'), /没有可以确认/);
+  assert.match(await ask('2月30日我住哪？'), /日期无效/);
+  assert.equal((await send('我打算明天搬到宁波')).job, undefined);
+  assert.match(await ask('我现在住哪？'), /杭州/);
+  assert.equal((await send('我前天搬到哪了')).job, undefined);
+  assert.equal((await send('我其实是12月2日搬到苏州的')).job, undefined);
+  assert.equal((await facts()).length, 1);
+});
+
+test('105.3,4,5 · 按搬家顺序改日期，保留原来源，忘记后清除消息时间与时区', async t => {
+  const { a, clock, send, take, finish, facts, erase, prompts, provider } = await setup(t);
+  provider.localModel = 'qwen3:8b';
+  await a.query(sql`update accounts set timezone='Asia/Shanghai'`);
+  const record = async text => finish(await take((await send(text)).job));
+  await record('我住在苏州');
+  clock.setTime(Date.parse('2026-12-05T04:00:00Z'));
+  const move = await send('前天搬到了杭州');
+  clock.setTime(+clock + day);
+  assert.ok(await finish(await take(move.job)));
+  assert.match((await send('12月2日我住哪？')).answer, /苏州/);
+  assert.match((await send('12月3日我住哪？')).answer, /杭州/);
+  clock.setTime(Date.parse('2026-12-08T04:00:00Z'));
+  await record('我搬到了宁波');
+  const before = await facts();
+  clock.setTime(+clock + day);
+  const correction = await send('第二次搬家其实是 12 月 7 日');
+  assert.equal(correction.job, undefined);
+  assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /苏州|杭州/);
+  assert.deepEqual(
+    (await facts()).map(f => f.turn_id),
+    before.map(f => f.turn_id)
+  );
+  assert.equal((await a.query(sql`select id from memory_items where corrected_by=${correction.turn.id}`)).length, 2);
+  assert.match((await send('12月6日我住哪？')).answer, /杭州/);
+  assert.match((await send('12月7日我住哪？')).answer, /宁波/);
+  const settled = await facts();
+  await send('第二次搬家其实是12月1日');
+  await send('第三次搬家其实是12月8日');
+  assert.deepEqual(await facts(), settled);
+  await erase('city');
+  assert.deepEqual(await facts(), []);
+  assert.deepEqual(
+    await a.query(
+      sql`select id from turns where state='removed' and (message_at is not null or received_timezone is not null)`
+    ),
+    []
+  );
+  await send('12月7日我住哪？');
+  assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /苏州|杭州|宁波/);
+});
+
+test('105.3 · 收到消息时没有时区，后续登录补上时区也不猜测日期', async t => {
+  const { a, facts, prompts } = await setup(t);
+  await a.send('我前天搬到杭州了');
+  await a.query(sql`update accounts set timezone='Asia/Shanghai'`);
+  await a.run();
+  assert.match(prompts.at(-1).context.join(''), /哪个时区/);
+  assert.deepEqual(await facts(), []);
+  assert.deepEqual(await a.query(sql`select message_at, received_timezone from turns`), [
+    { message_at: null, received_timezone: null }
+  ]);
+});
+
+test('105 · 记忆关闭、取消和审核未通过的消息不保留时区与时间快照', async t => {
+  const { a, provider, toggle, send } = await setup(t);
+  await a.query(sql`update accounts set timezone='Asia/Shanghai'`);
+  await toggle(false);
+  await send('我前天搬到杭州了');
+  await toggle(true);
+  const client = randomUUID();
+  await a.send('我前天搬到宁波了', client);
+  assert.equal((await a.request(`/conversations/${a.id}/turns/${client}`, 'DELETE')).status, 204);
+  provider.review = async () => false;
+  await send('我前天搬到苏州了');
+  assert.deepEqual(
+    await a.query(sql`select id from turns where message_at is not null or received_timezone is not null`),
+    []
+  );
+});
+
+test('105.3 · 已有城市时补述新的搬家，跨午夜处理追问仍以提问时的日期和时区为准', async t => {
+  const { a, send, take, finish, clock } = await setup(t);
+  await a.query(sql`update accounts set timezone='Asia/Shanghai'`);
+  assert.ok(await finish(await take((await send('我住在苏州')).job)));
+  clock.setTime(Date.parse('2026-12-05T15:59:00Z'));
+  assert.ok(await finish(await take((await send('我前天搬到杭州了')).job)));
+  assert.match((await send('12 月 2 日我住哪？')).answer, /2026-12-02.*苏州/);
+  assert.match((await send('12月3日我住哪？')).answer, /2026-12-03.*杭州/);
+  await a.send('昨天我住哪？');
+  await a.query(sql`update accounts set timezone='Asia/Tokyo'`);
+  clock.setTime(+clock + 2 * 60000);
+  await a.run();
+  assert.match((await a.history()).replies.at(-1).reply, /2026-12-04.*杭州/);
 });
 
 test('104 · 颜色与摄影独立跨会话召回、更正和撤回，历史值不进入当前问答', async t => {

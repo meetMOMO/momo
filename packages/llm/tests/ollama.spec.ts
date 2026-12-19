@@ -114,6 +114,28 @@ test('004/005 · 空配置有默认角色，倾听、请求建议和自定义表
   expect(systems[1]).not.toContain('生活小细节');
 });
 
+test('104 · 算术给出数值后不追加对心情的猜测，保留小数和其他任务的完整回复', async () => {
+  const ask = (input: string, text: string) => {
+    vi.stubGlobal('fetch', async () => Response.json(answer(text)));
+    return provider.generate({ ...prompt, input }, 'id', signal);
+  };
+  expect(await ask('帮我算算一加二等于多少', '一加二等于三。你心情不错呀？')).toBe('一加二等于三。');
+  expect(await ask('What is 1 divided by 2?', '0.5. Feeling good?')).toBe('0.5.');
+  expect(await ask('讲讲这两道题', '第一题是三。第二题是四。')).toBe('第一题是三。第二题是四。');
+});
+
+test('105 · 日期直问只提交有依据的住址或澄清，不添加天气和经历', async () => {
+  const invented = '那天天气不错，你去西湖玩过。';
+  vi.stubGlobal('fetch', async () => Response.json(answer(invented)));
+  const ask = (input, line) => provider.generate({ ...prompt, input, context: [line] }, 'id', signal);
+  const fact = '按你之前的说法，2026-12-03 你住在杭州。';
+  const gap = '2026-11-30 没有可以确认的居住地记录。';
+  expect(await ask('12 月 3 日我住哪儿？', fact)).toBe(fact);
+  expect(await ask('我前天住在哪里？', fact)).toBe(fact);
+  expect(await ask('2026-11-30 我住哪？', gap)).toBe(gap);
+  expect(await ask('我现在住哪儿，周末可以去哪玩？', fact)).toBe(invented);
+});
+
 test('104 · 直接追问爱好时不把模型生成的摄影细节当作共同经历', async () => {
   vi.stubGlobal('fetch', async () => Response.json(answer('上次你给我看过拍的照片。')));
   const context = ['你提过自己喜欢摄影。'];

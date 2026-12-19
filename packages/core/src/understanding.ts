@@ -3,7 +3,7 @@ import { relationTypes, traitCategories, type RelationType, type TraitCategory }
 
 // Shared by the API, the Worker and the evaluation (MOMO-EPIC-005). A model only suggests a label or a
 // claim. Every rule here runs in code, so a model output can never bypass it.
-export const understandingRules = 'understand-3';
+export const understandingRules = 'understand-4';
 // Post-conversation proposals that may use the extraction model (people and traits) are stored as reflect-2.
 export const extractionRules = 'reflect-2';
 
@@ -30,7 +30,7 @@ export const listenRequest =
 export const adviceRequest =
   /(?:给|提)(?:我)?(?:一[个条点]|些|点)?(?:小)?建议|我该怎么办|能怎么做|\b(?:what (?:should|can) i do|(?:give|offer) me (?:some |one |a |a little )?(?:advice|suggestion|tip)|i (?:need|want) (?:some )?advice|any (?:advice|suggestions))\b/i;
 const arithmetic =
-  /^(?:(?:请问|算一下|帮我算一?下|what(?:['’]s| is)|calculate)\s*)?-?\d+(?:\.\d+)?\s*(?:[+\-*/×÷x]|乘以?|加上?|减去?|除以|times|plus|minus|divided by)\s*-?\d+(?:\.\d+)?\s*(?:(?:等于|是)多少|=|equals)?\s*[?？=]?$/i;
+  /^(?:(?:请问|(?:帮我)?算(?:算|一?下)|what(?:['’]s| is)|calculate)\s*)?(?:-?\d+(?:\.\d+)?|[零〇一二两三四五六七八九十百千万亿]+)\s*(?:[+\-*/×÷x]|乘以?|加上?|减去?|除以|times|plus|minus|divided by)\s*(?:-?\d+(?:\.\d+)?|[零〇一二两三四五六七八九十百千万亿]+)\s*(?:(?:等于|是)(?:多少|几)|=|equals)?\s*[?？=]?$/i;
 
 // Accepted rules win over a model. They cover only what is already verified (MOMO-US-005, 104, 107).
 export function ruleIntent(input: string): IntentLabel | undefined {

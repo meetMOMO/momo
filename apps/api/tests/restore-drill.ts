@@ -143,7 +143,8 @@ if (action === 'close') {
     }
     assert.deepEqual(
       await rows(
-        sql`select id from turns where user_id in ('city','color','all','revoked') and (reply is not null or input is not null)`
+        sql`select id from turns where user_id in ('city','color','all','revoked')
+          and (reply is not null or input is not null or message_at is not null or received_timezone is not null)`
       ),
       []
     );
@@ -238,7 +239,11 @@ if (action === 'close') {
       if (action === 'seed') {
         await channelConsent(true);
         await memory(true);
+        await query(sql`update accounts set timezone='Asia/Shanghai'`);
         await send(user === 'color' ? '我住在苏州，我喜欢蓝色' : '我住在苏州，最近在找房', client);
+        assert.deepEqual(await query(sql`select received_timezone from turns where message_at is not null`), [
+          { received_timezone: 'Asia/Shanghai' }
+        ]);
         // The dump predates the key split. Apply the relabel on the origin only after the dump.
         if (user === 'color')
           await query(sql`update memory_items set key='preference' where kind='fact' and key='color'`);

@@ -81,6 +81,45 @@ test('106.1,2 · 后台整理只提出一条候选，确认前不跨会话使用
   assert.deepEqual(prompts.at(-1).context, []);
 });
 
+test('106 · 消息检查和后台整理跨午夜，重试或切换时区仍用原消息的明天', async t => {
+  const { a, clock, provider, work, memory } = await setup(t);
+  clock.setTime(Date.parse('2026-12-17T15:59:59Z'));
+  const screen = provider.screen;
+  provider.screen = async (...args) => {
+    clock.setTime(+clock + 2000);
+    return screen(...args);
+  };
+  const client = randomUUID();
+  assert.equal((await a.send('明天要参加读书会', client)).status, 202);
+  await a.query(sql`update accounts set timezone='Asia/Tokyo'`);
+  assert.equal((await a.send('明天要参加读书会', client)).status, 202);
+  const turn = await a.run();
+  const [job] = await a.query(sql`select id from outbox where reference=${turn.id} and operation='reflect'`);
+  assert.ok(await work(job.id));
+  assert.equal((await memory())[0].proposal.date, '2026-12-18');
+  assert.equal((await a.request(`/conversations/${a.id}`, 'DELETE')).status, 204);
+  assert.deepEqual(await a.query(sql`select message_at,received_timezone from turns where id=${turn.id}`), [
+    { message_at: null, received_timezone: null }
+  ]);
+});
+
+test('106 · 旧消息没有时区快照时不推算事件，过午夜才处理的进展按提问时刻判断', async t => {
+  const { a, send, work, memory, act, clock, prompts } = await setup(t);
+  const legacy = await send('明天要参加读书会');
+  await a.query(sql`update turns set message_at=null,received_timezone=null where id=${legacy.turn.id}`);
+  assert.ok(await work(legacy.job));
+  assert.deepEqual(await memory(), []);
+  const { job } = await send('明天要办摄影展');
+  assert.ok(await work(job));
+  assert.equal((await act((await memory())[0], 'confirm')).status, 200);
+  clock.setTime(Date.parse('2026-12-18T15:59:59Z'));
+  await a.send('摄影展的场地终于定了');
+  clock.setTime(+clock + 2000);
+  await a.run();
+  assert.match(prompts.at(-1).context.join(''), /2026-12-18 办摄影展/);
+  assert.deepEqual((await send('摄影展的场地终于定了')).prompt.context, []);
+});
+
 test('106.2 · 拒绝后旧任务重放不再提出同一来源', async t => {
   const { a, send, work, memory, act, worker } = await setup(t);
   const { job } = await send('明天要参加读书会');

@@ -122,6 +122,30 @@ test('009 AC1 · 无关问答不带长期记忆，也不记录来源', async t =
   assert.deepEqual(arithmetic.prompt.context, []);
 });
 
+test('009.1,6 / 104.2 · 同一会话的无关问题不携带前轮的个人资料，后续回忆仍然可用', async t => {
+  const { a, script, send, run, provider, prompts } = await setup(t);
+  assert.equal((await a.request('/memory', 'PUT', { enabled: true })).status, 204);
+  const saved = await send('我叫小雨，我喜欢摄影。');
+  assert.ok(await run(saved.turn, 'memory'));
+  provider.generate = async prompt => {
+    prompts.push(prompt);
+    return prompt.context[0] ?? '普通回复';
+  };
+  script.set('我喜欢什么来着？', { label: 'recall', confidence: 0.98 });
+  script.set('Who wrote Hamlet?', { label: 'task', confidence: 0.98 });
+  for (const input of ['17 乘 23 等于多少？', '帮我算算一加二等于多少', 'Who wrote Hamlet?']) {
+    const recall = await send('我喜欢什么来着？');
+    assert.match(recall.prompt.context.join(''), /摄影/);
+    const { prompt, row } = await send(input);
+    assert.equal(row.intent, 'task');
+    assert.deepEqual(prompt.context, []);
+    assert.deepEqual(prompt.history, []);
+    assert.doesNotMatch(JSON.stringify(prompt), /小雨|摄影/);
+    assert.deepEqual(row.context_sources, []);
+    assert.deepEqual(row.used_keys, []);
+  }
+});
+
 test('009 AC4 AC5 · 超时、错误和非法输出回退，危机不调用意图模型，监控只看汇总并告警', async t => {
   const { a, worker, script, asked, send } = await setup(t);
   const before = await intentHealth(worker, 900);

@@ -15,6 +15,13 @@
       "when": 1797534692141,
       "tag": "0001_understanding",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797692600196,
+      "tag": "0002_message_dates",
+      "breakpoints": true
     }
   ]
 }

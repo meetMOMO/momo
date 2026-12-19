@@ -10,6 +10,7 @@ import {
   ruleIntent,
   ruleOverride,
   traitReady,
+  understandingRules,
   usesProfile,
   traitUncertain,
   validateExtraction,
@@ -45,6 +46,8 @@ describe('009 · 当轮意图', () => {
     ['What should I do about my noisy neighbor?', 'advice'],
     ['以后我分享小事，别每次都用问题结尾。', 'correct'],
     ['17 乘 23 等于多少？', 'task'],
+    ['帮我算算一加二等于多少', 'task'],
+    ['一加二等于几？', 'task'],
     ['What is 17 times 23?', 'task']
   ])('已验收的规则直接判定：%s → %s', (input, label) => {
     expect(ruleIntent(input)).toBe(label);
@@ -320,7 +323,7 @@ describe('009 · 规则覆盖模型时只留标签对', () => {
       label: 'share',
       confidence: 1,
       source: 'rule',
-      version: 'understand-3',
+      version: understandingRules,
       ms: 40,
       conflict: 'advice'
     });
@@ -329,7 +332,7 @@ describe('009 · 规则覆盖模型时只留标签对', () => {
       label: 'vent',
       confidence: 1,
       source: 'rule',
-      version: 'understand-3',
+      version: understandingRules,
       ms: 0
     });
   });

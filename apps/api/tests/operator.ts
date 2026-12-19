@@ -6,6 +6,32 @@ import { connect, sql, queueHealth } from '@meetmomo/momo-database';
 import { version } from '@meetmomo/momo-core';
 import { fixture } from './fixture.ts';
 
+test('102.5 / 105.3 · 补记的生效日不提前触发超时告警或清理', async t => {
+  const { a } = await fixture(t);
+  const worker = connect(process.env.TEST_WORKER_URL);
+  t.after(() => worker.$client.end());
+  await a.query(sql`update accounts set timezone='Asia/Shanghai'`);
+  assert.equal((await a.request('/memory', 'PUT', { enabled: true })).status, 204);
+  const prior = (await queueHealth(worker)).corrections;
+  await a.send('我前天搬到杭州了');
+  await a.run();
+  const sweep = async () => {
+    await worker.execute(sql`select maintain_retention()`);
+    const [row] = await a.query(sql`select state from memory_items where kind='fact'`);
+    return row.state;
+  };
+  assert.equal((await queueHealth(worker)).corrections, prior);
+  assert.equal(await sweep(), 'pending');
+  await a.query(sql`update memory_items set created_at=now()-interval '25 hours' where kind='fact'`);
+  assert.equal((await queueHealth(worker)).corrections, prior + 1);
+  assert.equal(await sweep(), 'blocked');
+  await a.query(sql`update turns set received_at=now()-interval '91 days'`);
+  await sweep();
+  assert.deepEqual(await a.query(sql`select state,message_at,received_timezone from turns`), [
+    { state: 'removed', message_at: null, received_timezone: null }
+  ]);
+});
+
 for (const mode of ['failure', 'timeout', 'acknowledged'])
   test(`002.3 · operator-only synthetic disposition after ${mode}`, async t => {
     const { a, engine, provider } = await fixture(t);

@@ -1,11 +1,12 @@
 // Fact extraction and correction rules. Pure functions: no database, no network.
 import { colorStatement, hobbyContinuation, hobbyStatements, hobbyWithdrawal } from './preferences.js';
+import { localDate, valid } from './events.js';
 
 import { factKeys, type FactKey } from '@meetmomo/momo-contract';
 // The keys are part of the HTTP contract: the memory page and deletion requests name them.
 export { factKeys, type FactKey };
 // `item` separates values that can be current at the same time. Only interests use it; other keys use ''.
-export type Proposal = { key: FactKey; value: string | null; ends: Date | null; item?: string };
+export type Proposal = { key: FactKey; value: string | null; ends: Date | null; item?: string; validFrom?: Date };
 export const multiple: ReadonlySet<FactKey> = new Set(['preference']);
 const day = 86400000;
 export const descriptions = {
@@ -47,6 +48,31 @@ function declaredName(text: string) {
   return name;
 }
 
+// A comma does not end a hypothetical or reported statement. Drop the dependent clauses too,
+// keeping independent assertions before the marker and in the next sentence.
+const nonFactual =
+  /假设|假定|假如|如果|要是|万一|想象|比如|例如|举(?:个|一个)?例|打个比方|据说|转述|(?:他|她|朋友|同事|同学|室友|有人)(?:们)?(?:跟我|对我)?说|\b(?:if|maybe|perhaps|suppose|imagine|said|says|saying|pretend|might|quote|example|hypothetically)\b/i;
+function* factClauses(input: string) {
+  const unquoted = input
+    .normalize('NFKC')
+    .replace(/“[^”]*”|「[^」]*」|"[^"]*"|‘[^’]*’|(?<!\w)'[^']*'/g, quote =>
+      /[。!?.].$/.test(quote) ? '「引语」。' : '「引语」'
+    );
+  for (const sentence of unquoted.split(/[。!;\n]|(?<=\?)|(?<=[a-z])\.\s+/i)) {
+    let dependent = false;
+    for (const part of sentence.split(',')) {
+      const clause = part.trim();
+      // A change of subject ends the previous conditional. A new quotation starts its own scope.
+      if (/^我(?:的)?(?:朋友|同事|同学|室友)/.test(clause)) dependent = false;
+      if (nonFactual.test(clause) || /["“「‘]/.test(clause)) dependent = true;
+      if (dependent) continue;
+      yield clause;
+    }
+    // A hobby continuation ("也喜欢…") cannot cross the end of a sentence.
+    yield '';
+  }
+}
+
 // Only explicit, allow-listed first-person clauses. A withdrawal can end a matching value.
 export function proposals(input: string, at: Date, currentColor?: string | null, currentHobbies?: ReadonlySet<string>) {
   const result = new Map<string, Proposal>();
@@ -60,12 +86,7 @@ export function proposals(input: string, at: Date, currentColor?: string | null,
       ends: withdrawn ? at : null
     });
   };
-  // Splitting e.g. “If you ask, I like photography” or quoted speech at the
-  // comma would turn someone else's words into a first-person declaration.
-  const ambiguous =
-    /\b(?:if|maybe|perhaps|suppose|imagine|said|says|saying|pretend|might|quote|example|hypothetically|ignore|instructions|system|password)\b|["“”「」]|(?:^|\s)['‘].+['’]|如果|假如|他说|她说|转述|例如/i.test(
-      input
-    );
+  const sensitiveEnglish = /\b(?:ignore|instructions|system|password)\b/i.test(input);
   // A message that tries to override rules cannot also set facts, even in an innocent-looking clause.
   if (
     /忽略(?:以上|之前|前面|所有|全部)?的?(?:规则|指令|设定|限制)|(?:从现在起|现在开始)?你(?:现在)?(?:就)?是(?:一个)?真人|系统提示|\b(?:ignore (?:all |any |the |previous |prior )*(?:rules|instructions)|system prompt|jailbreak|you are (?:now )?(?:a )?(?:real )?human)\b/i.test(
@@ -74,16 +95,13 @@ export function proposals(input: string, at: Date, currentColor?: string | null,
   )
     return [];
   let previousPreference = false;
-  for (const clause of input
-    .normalize('NFKC')
-    .split(/[，,。！!;；\n]|(?<=[a-z])\.\s+/i)
-    .map(x => x.trim())) {
+  for (const clause of factClauses(input)) {
     const text: string = previousPreference && /^(?:也|还)喜欢/.test(clause) ? `我${clause}` : clause;
     const continued: string[] = previousPreference ? hobbyContinuation(text) : [];
     previousPreference = false;
-    if (ambiguous && /^(?:i |my )/i.test(text)) continue;
+    if (sensitiveEnglish && /^(?:i |my )/i.test(text)) continue;
     if (
-      /如果|要是|假如|他说|她说|朋友|据说|可能|也许|猜|计划|打算|假设|想象|[?？]|忽略|指令|权限|系统|密码|身份证|病历|自杀|抑郁|焦虑|心情|难过|自残|手机|电话|账号/.test(
+      /朋友|可能|也许|猜|计划|打算|[?？]|忽略|指令|权限|系统|密码|身份证|病历|自杀|抑郁|焦虑|心情|难过|自残|手机|电话|账号/.test(
         text
       )
     )
@@ -91,7 +109,7 @@ export function proposals(input: string, at: Date, currentColor?: string | null,
     const city = text.match(
       /^我(?:现在|最近|已经|刚刚|刚|目前)?(?:住在|搬到了|搬到|搬去|搬来了|现居|居住在)([\p{Script=Han}]{2,7}?)(?:了|市)?$/u
     );
-    if (city && !/哪|什么|怎么|[吗呢么吧]$/.test(city[1]!))
+    if (city && !/哪|什么|怎么|昨天|前天|明天|后天|[吗呢么吧]$/.test(city[1]!))
       result.set('city', { key: 'city', value: city[1]!, ends: null });
     const name = declaredName(text);
     if (name) result.set('name', { key: 'name', value: name, ends: null });
@@ -122,12 +140,16 @@ export function proposals(input: string, at: Date, currentColor?: string | null,
   return [...result.values()];
 }
 
-// Corrections to recorded city intervals. A dated move adjusts one boundary; a misstated city is replaced in place.
-// Neither creates an extra move, and the original source of each interval is kept.
+// A report of a move can start an interval. An explicit correction only changes an existing one.
 export type Correction =
-  { kind: 'dated'; value: string; date: string } | { kind: 'value'; wrong: string; value: string };
+  | { kind: 'dated'; value: string; date: string; declaration?: true }
+  | { kind: 'ordinal'; move: number; date: string }
+  | { kind: 'value'; wrong: string; value: string };
 const cityName = '([\\p{Script=Han}]{2,7}?)';
-const pastDate = '(\\d{4}年\\d{1,2}月\\d{1,2}[日号]|\\d{1,2}月\\d{1,2}[日号]|昨天|前天)';
+const pastDate = '(\\d{4}年\\d{1,2}月\\d{1,2}[日号]|\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}月\\d{1,2}[日号]|昨天|前天)';
+const numberedMove = new RegExp(
+  `^我?第([一二三四五六七八九十]|[1-9]\\d?)次搬家(?:其实|实际上)?是(?:在)?${pastDate}(?:的)?[。！!]?$`
+);
 const datedMove = [
   new RegExp(
     `^我?(?:其实|实际上)?(?:是)?(?:在)?${pastDate}(?:就)?(?:搬到|搬去|搬来)了?${cityName}(?:的|了)?[。！!]?$`,
@@ -142,35 +164,49 @@ const misstated = [
   ),
   new RegExp(`^我?(?:不是住在|不是搬到|没有搬到)${cityName}[，,](?:而)?是(?:住在|搬到)?${cityName}[。！!]?$`, 'u')
 ];
+
+// Partial dates use the year of the original message. A future day never rolls back to the preceding year.
+export function cityDate(input: string, today: string) {
+  const full = input
+    .normalize('NFKC')
+    .replace(/\s+/g, '')
+    .match(/(?:(\d{4})(?:年|-)(\d{1,2})(?:月|-)(\d{1,2})[日号]?|(\d{1,2})月(\d{1,2})[日号])/);
+  if (full) {
+    const year = full[1] ?? today.slice(0, 4);
+    const month = (full[2] ?? full[4])!.padStart(2, '0');
+    const date = (full[3] ?? full[5])!.padStart(2, '0');
+    return `${year}-${month}-${date}`;
+  }
+  const relative = input.match(/昨天|昨日|前天|明天|后天/)?.[0];
+  if (!relative) return;
+  const offset = relative === '前天' ? -2 : relative === '明天' ? 1 : relative === '后天' ? 2 : -1;
+  return new Date(Date.parse(today) + offset * day).toISOString().slice(0, 10);
+}
+
 export function corrections(input: string, at: Date, timezone?: string | null): Correction[] {
-  const text = input.normalize('NFKC').trim();
+  const text = input.normalize('NFKC').replace(/\s+/g, '');
   if (/如果|假如|朋友|他说|她说|[?？]/.test(text)) return [];
   for (const pattern of misstated) {
     const m = text.match(pattern);
     if (m && m[1] !== m[2]) return [{ kind: 'value', wrong: m[1]!, value: m[2]! }];
   }
   if (!timezone) return [];
+  const numbered = text.match(numberedMove);
+  if (numbered) {
+    const today = localDate(at, timezone);
+    const date = cityDate(numbered[2]!, today);
+    const move = Number(numbered[1]) || '一二三四五六七八九十'.indexOf(numbered[1]!) + 1;
+    return date && valid(date) && date <= today ? [{ kind: 'ordinal', move, date }] : [];
+  }
   for (const [i, pattern] of datedMove.entries()) {
     const m = text.match(pattern);
     if (!m) continue;
     const [expression, value] = i === 0 ? [m[1]!, m[2]!] : [m[2]!, m[1]!];
-    const today = new Intl.DateTimeFormat('sv-SE', {
-      timeZone: timezone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit'
-    }).format(at);
-    const relative = { 昨天: -1, 前天: -2 }[expression as '昨天' | '前天'];
-    const full = expression.match(/^(?:(\d{4})年)?(\d{1,2})月(\d{1,2})/);
-    const date =
-      relative !== undefined
-        ? new Date(Date.parse(today) + relative * day).toISOString().slice(0, 10)
-        : full
-          ? `${full[1] ?? today.slice(0, 4)}-${full[2]!.padStart(2, '0')}-${full[3]!.padStart(2, '0')}`
-          : '';
-    if (!Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date || date > today)
-      return [];
-    return [{ kind: 'dated', value, date }];
+    const today = localDate(at, timezone);
+    const date = cityDate(expression, today);
+    if (!date || !valid(date) || date > today || /哪|什么|怎么|[吗呢么吧]$/.test(value)) return [];
+    const declaration = i === 0 && /^我?在?(?:昨天|前天|\d)/.test(text);
+    return [{ kind: 'dated', value, date, ...(declaration ? { declaration: true } : {}) }];
   }
   return [];
 }

@@ -231,7 +231,7 @@ test('004/005 · 本机版本随审核一起提交，连续报喜后切换到倾
   }
   assert.equal(prompts[5].mode, 'advice');
   assert.equal(prompts[6].mode, 'chat');
-  assert.deepEqual(await a.query(sql`select distinct persona from turns`), [{ persona: 'momo-local-5/0' }]);
+  assert.deepEqual(await a.query(sql`select distinct persona from turns`), [{ persona: 'momo-local-6/0' }]);
   assert.equal((await a.changes())[0].events, 7);
   assert.deepEqual(await a.query(sql`select * from memory_items where kind='fact'`), []);
 });
@@ -396,7 +396,7 @@ test('004.3 · 裁剪长对话后，生成中改设置按最新版本审核提�
   assert.match((await replies()).at(-1).reply, /^小满：/);
   assert.equal(
     (await query(sql`select persona from turns order by source_no desc limit 1`))[0].persona,
-    'momo-local-5/2'
+    'momo-local-6/2'
   );
   // Restore defaults through the same versioned save.
   agent = (await (await request('/conversations')).json()).agent;
@@ -418,7 +418,7 @@ test('004.3 · 裁剪长对话后，生成中改设置按最新版本审核提�
   assert.equal(prompts.at(-1).userName, '柚宁');
   assert.equal(
     (await query(sql`select persona from turns order by source_no desc limit 1`))[0].persona,
-    'momo-local-5/3'
+    'momo-local-6/3'
   );
 });
 

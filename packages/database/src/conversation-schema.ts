@@ -115,6 +115,9 @@ export const turns = pgTable(
     sourceNo: integer('source_no').notNull(),
     input: text(),
     receivedAt: instant('received_at').notNull().defaultNow(),
+    // The user's calendar before screening. received_at remains the database clock for scheduling and latency.
+    messageAt: instant('message_at'),
+    receivedTimezone: text('received_timezone'),
     state: text().notNull().default('queued'),
     kind: text().notNull(),
     claimNo: integer('claim_no').notNull().default(0),

@@ -393,14 +393,16 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     // Omitted model always means the existing local or synthetic path, even after a default change.
     const external = config.local && body.externalModel ? engine.openai?.external : undefined;
     if (body.externalModel !== external?.model) throw new Denied(409);
-    // A retry of a registered message never repeats the input check.
-    const registered = await authorized(db, s, async tx => {
+    // Capture the speaker's calendar before screening. A retry keeps the original message and calendar.
+    const messageAt = engine.clock();
+    const { registered, zone } = await authorized(db, s, async (tx, a) => {
       await conversation(tx, id);
-      return (
+      const registered = (
         await tx.execute(
           sql`select 1 from turns where conversation_id=${id} and client_message_id=${body.client_message_id}`
         )
       ).rowCount;
+      return { registered, zone: a.memory ? a.timezone : null };
     });
     requireAdmission(engine, s.user);
     // The receiver chosen for this turn also checks it, so a local outage does not block the external path.
@@ -421,7 +423,8 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
         screening,
         engine.clock(),
         external?.target,
-        screenMs
+        screenMs,
+        { messageAt, zone }
       );
     });
     if (result.state === 'queued' || result.state === 'processing') wake(s.user);

@@ -1,0 +1,181 @@
+import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { ArrowDown, Check, CircleStop, Copy, LoaderCircle, Pause, Volume2, X } from 'lucide-react';
+import type { History, PendingTurn, Reply } from '@meetmomo/momo-contract';
+import { uiText, type UiLanguage } from './i18n';
+
+export function MessageLog({
+  history,
+  sending,
+  language,
+  children
+}: {
+  history?: History;
+  sending: boolean;
+  language: UiLanguage;
+  children: ReactNode;
+}) {
+  const log = useRef<HTMLDivElement>(null);
+  const following = useRef(true);
+  const [jump, setJump] = useState<'latest' | 'newMessages'>();
+
+  function goToLatest() {
+    const el = log.current!;
+    el.scrollTop = el.scrollHeight;
+    following.current = true;
+    setJump(undefined);
+  }
+
+  function trackPosition() {
+    const el = log.current!;
+    following.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 32;
+    if (following.current) setJump(undefined);
+    else setJump(current => current ?? 'latest');
+  }
+
+  // Follow the end when the composer grows or the guide changes the available space.
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(() => {
+      if (following.current) goToLatest();
+      else trackPosition();
+    });
+    observer.observe(log.current!);
+    return () => observer.disconnect();
+  }, []);
+
+  const replies = history?.replies.length ?? 0;
+  const total = replies + (history?.pending.length ?? 0);
+  const previous = useRef({ replies, total });
+  useLayoutEffect(() => {
+    if (sending || history?.dataVersion === undefined) goToLatest();
+  }, [sending, history?.dataVersion]);
+  useLayoutEffect(() => {
+    if (following.current) goToLatest();
+    else if (replies > previous.current.replies || total > previous.current.total) setJump('newMessages');
+    else trackPosition();
+    previous.current = { replies, total };
+  }, [replies, total]);
+
+  return (
+    <div className="message-area">
+      <div
+        ref={log}
+        className="messages"
+        role="log"
+        aria-label={uiText(language, 'chat')}
+        aria-live="polite"
+        tabIndex={0}
+        onScroll={trackPosition}
+      >
+        {children}
+      </div>
+      {jump && (
+        <button type="button" className="jump-latest" onClick={goToLatest}>
+          <ArrowDown size={16} />
+          {uiText(language, jump)}
+        </button>
+      )}
+    </div>
+  );
+}
+
+export const ReplyMessage = memo(function ReplyMessage({
+  item,
+  language,
+  playing,
+  read
+}: {
+  item: Reply;
+  language: UiLanguage;
+  playing: boolean;
+  read?: () => void;
+}) {
+  const [result, setResult] = useState<'copied' | 'copyFailed'>();
+  useEffect(() => {
+    if (!result) return;
+    const timer = setTimeout(() => setResult(undefined), 2200);
+    return () => clearTimeout(timer);
+  }, [result]);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(item.reply);
+      setResult('copied');
+    } catch {
+      setResult('copyFailed');
+    }
+  }
+
+  const label = uiText(language, 'copyReply');
+  return (
+    <article data-reply-id={item.reply_id} data-reply-kind={item.kind}>
+      <p className="mine">{item.input}</p>
+      <div className="reply-row">
+        <p>{item.reply}</p>
+        <button
+          type="button"
+          className="copy-reply"
+          aria-label={label}
+          title={label}
+          onClick={copy}
+          data-result={result}
+        >
+          {result === 'copied' ? <Check size={16} /> : <Copy size={16} />}
+          <span role="status">{result && uiText(language, result)}</span>
+        </button>
+      </div>
+      {read && (
+        <button type="button" onClick={read}>
+          {playing ? <CircleStop size={16} /> : <Volume2 size={16} />}
+          {uiText(language, playing ? 'stopReading' : 'readReply')}
+        </button>
+      )}
+    </article>
+  );
+});
+
+export function PendingMessage({
+  item,
+  language,
+  local,
+  resume,
+  cancel
+}: {
+  item: PendingTurn;
+  language: UiLanguage;
+  local: boolean;
+  resume: (id: string) => Promise<void>;
+  cancel: (id: string) => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const paused = item.state === 'paused';
+  const state = local ? (paused ? 'paused' : 'processing') : paused ? 'paidPaused' : 'handling';
+  async function act(action: typeof cancel) {
+    setBusy(true);
+    try {
+      await action(item.client_message_id);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <article>
+      <p className="mine">{item.input}</p>
+      <div className="turn-progress">
+        <span role="status">
+          {paused ? <Pause size={15} /> : <LoaderCircle size={16} className="chat-spinner" />}
+          {uiText(language, state)}
+        </span>
+        {!local && paused && (
+          <button type="button" disabled={busy} onClick={() => act(resume)}>
+            {uiText(language, 'retryGenerate')}
+          </button>
+        )}
+        <button type="button" disabled={busy} onClick={() => act(cancel)}>
+          <X size={16} />
+          {uiText(language, 'stop')}
+        </button>
+      </div>
+    </article>
+  );
+}
