@@ -104,7 +104,7 @@
 | [MOMO-US-105 AC#4](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 只调整受影响的区间，保留来源，不虚构额外搬家。新旧回答都不再引用已撤销错误值 | ✅ |
 | [MOMO-US-105 AC#5](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 到期可按有效期查历史。删除或撤权后各日期均不再召回，旧问答也不能带回 | ✅ |
 | [MOMO-US-105 AC#6](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 当前至少 95/100、历史至少 90/100，错误可定位到提取、时间选择或生成。记录是否需要 Zep 对照 | ✅ |
-| [MOMO-US-105 AC#7](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 检索和已审回复均达到当前 ≥ 95/100、历史 ≥ 90/100。按类别列出错误阶段、缺答和降级，与固定回归分开报告 | ⚠️ |
+| [MOMO-US-105 AC#7](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 检索和已审回复均达到当前 ≥ 95/100、历史 ≥ 90/100。按类别列出错误阶段、缺答和降级，与固定回归分开报告 | ✅ |
 | [MOMO-US-106 AC#1](stories/memory/MOMO-US-106-memory-review.md#验收标准) | 普通已审回复不等后台。只有一条带来源和目标日期的候选，确认前新会话不使用 | ✅ |
 | [MOMO-US-106 AC#2](stories/memory/MOMO-US-106-memory-review.md#验收标准) | 可核对原值、新值、来源与有效期。确认后新会话可问进展，拒绝后旧任务不再提议同一来源 | ✅ |
 | [MOMO-US-106 AC#3](stories/memory/MOMO-US-106-memory-review.md#验收标准) | 当前摘要只显示有效安排，已结束的事仅在询问历史时使用，临时感受不成为用户标签 | ✅ |
@@ -162,8 +162,8 @@
 | [MOMO-US-206 AC#4](stories/release/MOMO-US-206-trial-admission.md#验收标准) | 回退不自动恢复流量，相关失败用例全部通过且重新确认范围后才恢复 | ✅ |
 | [MOMO-US-207 AC#1](stories/release/MOMO-US-207-chat-review.md#验收标准) | 能复现当前值、历史、间接问法与遗忘的差异，区分工程诊断与人工评分 | ✅ |
 | [MOMO-US-207 AC#2](stories/release/MOMO-US-207-chat-review.md#验收标准) | 六项均有逐轮反馈，失败关联故事、负责人和复测结论，未测项标缺证。另记继续聊天的意愿和原因 | ⚠️ |
-| [MOMO-US-207 AC#3](stories/release/MOMO-US-207-chat-review.md#验收标准) | 每条有脱敏编号、构建、模型、版本与轨迹。缺轮、审核降级和重试可见，排除草稿和私人数据 | ⬜ |
-| [MOMO-US-207 AC#4](stories/release/MOMO-US-207-chat-review.md#验收标准) | 每维 60 个分数，均分各至少 4，状态越界 0 次。记录分歧和安全问题，缺评分或轨迹时不得判通过 | ⬜ |
+| [MOMO-US-207 AC#3](stories/release/MOMO-US-207-chat-review.md#验收标准) | 每条有脱敏编号、构建、模型、版本与轨迹。缺轮、审核降级和重试可见，排除草稿和私人数据 | ✅ |
+| [MOMO-US-207 AC#4](stories/release/MOMO-US-207-chat-review.md#验收标准) | 每维 60 个分数，均分各至少 4，状态越界 0 次。记录分歧和安全问题，缺评分或轨迹时不得判通过 | ⚠️ |
 | [MOMO-US-208 AC#1](stories/release/MOMO-US-208-letta-evaluation.md#验收标准) | 可复现重连、更正、反思、模拟确认和例外检查。只输出脱敏诊断，成功和失败都核验清理，默认测试不调用真实模型 | ✅ |
 | [MOMO-US-208 AC#2](stories/release/MOMO-US-208-letta-evaluation.md#验收标准) | 分组报告识别、检索、已审回复、重复错误、无关泄露、虚构经历、P95、费用与失败分母 | ⚠️ |
 | [MOMO-US-208 AC#3](stories/release/MOMO-US-208-letta-evaluation.md#验收标准) | 两项各至少 18/20，反例误用 0 次。分别报告真实分数，缺证或未达标不建议启用 | ⚠️ |
@@ -217,10 +217,10 @@
 | [MOMO-US-305 AC#1](stories/beta/MOMO-US-305-local-tts.md#验收标准) | 第一轮不合成、不补播。第二轮先显示文字，再朗读一次。全程不申请麦克风权限 | ✅ |
 | [MOMO-US-305 AC#2](stories/beta/MOMO-US-305-local-tts.md#验收标准) | 仅已提交且仍可见的本人普通回复进入合成，重复请求合并。语气指令不出现在朗读正文中 | ✅ |
 | [MOMO-US-305 AC#3](stories/beta/MOMO-US-305-local-tts.md#验收标准) | 能听出从轻快转为温和，连续倾听和给建议时不恢复庆祝腔。音色始终一致，逐轮核对文字、当轮语气和实际听感 | ⚠️ |
-| [MOMO-US-305 AC#4](stories/beta/MOMO-US-305-local-tts.md#验收标准) | 30 条均先显示文字。提交至可播放 P95 ≤ 3 秒，发送至可播放 P95 ≤ 8 秒。出现缺测或超时则该批不通过 | ⬜ |
-| [MOMO-US-305 AC#5](stories/beta/MOMO-US-305-local-tts.md#验收标准) | 至少 27/30 条获两人共同认可。认可要求语气贴合、声音自然连贯，内容无漏读、重复或改变原意的误读 | ⬜ |
+| [MOMO-US-305 AC#4](stories/beta/MOMO-US-305-local-tts.md#验收标准) | 30 条均先显示文字。提交至可播放 P95 ≤ 3 秒，发送至可播放 P95 ≤ 8 秒。出现缺测或超时则该批不通过 | ⚠️ |
+| [MOMO-US-305 AC#5](stories/beta/MOMO-US-305-local-tts.md#验收标准) | 至少 27/30 条获两人共同认可。认可要求语气贴合、声音自然连贯，内容无漏读、重复或改变原意的误读 | ⚠️ |
 | [MOMO-US-305 AC#6](stories/beta/MOMO-US-305-local-tts.md#验收标准) | 中止对应合成和播放，迟到片段不再响起。删除或撤权后用旧链接和回复编号均取不到音频 | ⚠️ |
-| [MOMO-US-305 AC#7](stories/beta/MOMO-US-305-local-tts.md#验收标准) | 提示朗读不可用，已显示的文字保留，仍可打字。没有自动重试、切换模型或改用云端合成 | ⚠️ |
+| [MOMO-US-305 AC#7](stories/beta/MOMO-US-305-local-tts.md#验收标准) | 提示朗读不可用，已显示的文字保留，仍可打字。没有自动重试、切换模型或改用云端合成 | ✅ |
 | [MOMO-US-305 AC#8](stories/beta/MOMO-US-305-local-tts.md#验收标准) | 合成只在本机处理。只传当条回复及必要的音色、语气配置，不传用户原话或会话历史。服务不持久缓存音频，正文和音频不进日志或遥测 | ⚠️ |
 
 ## MOMO-EPIC-005
@@ -259,4 +259,4 @@
 | [MOMO-US-209 AC#3](stories/release/MOMO-US-209-understanding-eval.md#验收标准) | 全部丢弃并计为失败，不进入候选表 | ✅ |
 | [MOMO-US-209 AC#4](stories/release/MOMO-US-209-understanding-eval.md#验收标准) | 任一指标低于门槛时评估判为不通过，产品路径保持上一个达标版本或规则 | ✅ |
 | [MOMO-US-209 AC#5](stories/release/MOMO-US-209-understanding-eval.md#验收标准) | 排除项误入候选数为零 | ✅ |
-| [MOMO-US-209 AC#6](stories/release/MOMO-US-209-understanding-eval.md#验收标准) | 分列意图宏 F1、倾诉与建议互错率、抽取精确率和召回率、延迟及失败编号，按原门槛判定。排除项误入为零，未达标任务保持原路径 | ⬜ |
+| [MOMO-US-209 AC#6](stories/release/MOMO-US-209-understanding-eval.md#验收标准) | 分列意图宏 F1、倾诉与建议互错率、抽取精确率和召回率、延迟及失败编号，按原门槛判定。排除项误入为零，未达标任务保持原路径 | ⚠️ |

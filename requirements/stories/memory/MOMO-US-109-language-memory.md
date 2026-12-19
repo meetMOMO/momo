@@ -5,7 +5,7 @@ status: In Review
 priority: High
 epic: MOMO-EPIC-002
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-20
 tags: [memory, language, privacy]
 dependsOn: [MOMO-US-103, MOMO-US-104]
 ---
@@ -19,6 +19,8 @@ dependsOn: [MOMO-US-103, MOMO-US-104]
 先支持称呼和限定词表内的兴趣、颜色。复用已有事实键、原始来源、有效期、授权版本与删除关系。[104 AC8](MOMO-US-104-context.md) 实现后兴趣可同时有多个当前值，英文更正需要明确撤回旧兴趣（如「I no longer like photography. I like drawing.」），AC1 的回归已按新语义复验。时间推理和多兴趣分别沿用 [105](MOMO-US-105-temporal-recall.md) 和 [104](MOMO-US-104-context.md) 的计划。交流习惯与事实分开，由 [107](MOMO-US-107-interaction.md) 验证确认流程。
 
 AC1–4 记录原产品的事实提取、授权、上下文选择与遗忘回归。Letta 候选的最终回复和副本隔离另按 [208](../release/MOMO-US-208-letta-evaluation.md) 和 [108](MOMO-US-108-projection.md) 验收。[Ollama 历史批次](../../plans/2026-12-17-multilingual.md#ollama-历史结果)的身份与兴趣联合 5/5 未分别统计身份和当前事实。兴趣语言 5/5 只覆盖回忆题，日常分享仍出现英文输入回中文和无关兴趣引用。
+
+[208 本机对照](../../plans/2026-12-20-v05.md)在英文自我介绍中发现中文姓名后的英文句点未能断句。已按 Unicode 字母识别句点边界，复核跨会话姓名和兴趣联合提问、引语和假设排除。见[提取回归](../../../packages/core/tests/preferences.spec.ts)与[集成回归](../../../apps/api/tests/memory.integration.ts)。
 
 ## 验收标准
 
