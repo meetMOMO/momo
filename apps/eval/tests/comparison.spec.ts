@@ -161,7 +161,7 @@ function fakeLetta(replies?) {
         async create({ agentId }) {
           const id = `conv-${++next}`;
           conversations.push({ id, agentId });
-          return { id };
+          return { id, agent_id: agentId };
         }
       },
       resumeSession(id) {

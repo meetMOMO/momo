@@ -86,7 +86,7 @@ pnpm eval:compare
 LETTA_EVAL_SECOND_MODEL='第二个模型名' pnpm eval:continuity
 ```
 
-**此命令会调用配置的模型服务，可能产生费用。** 固定运行一次，正常流程共 13 次合成生成。重启评估进程前后使用同一临时目录，依次检查身份绑定、并发重试、跨账号访问、8 轮窗口、拒审、换模型续说、新会话回忆和停用后的本机倾听模板。只输出检查结果或失败阶段及清理状态。审核使用合成规则，模型名不同仍需核对实际服务端路由。
+**此命令会调用配置的模型服务，可能产生费用。** 固定运行一次，正常流程共 13 次合成生成。重启评估进程前后使用同一临时目录，依次检查身份绑定、并发重试、跨账号访问、8 轮窗口、拒审、换模型续说、新会话回忆、停用后的本机倾听模板和分账号清理。只输出检查结果或失败阶段及清理状态。审核使用合成规则，模型名不同仍需核对实际服务端路由。
 
 如需离线验证自定义地址、失败清理和连续性请求内容，可运行真实本机 SDK 配合模拟服务，无需真实密钥。
 
@@ -94,6 +94,22 @@ LETTA_EVAL_SECOND_MODEL='第二个模型名' pnpm eval:continuity
 pnpm nx run @meetmomo/momo-eval:build
 node --test apps/eval/tests/letta-provider.integration.ts
 ```
+
+[006 本机双模型复验](../requirements/stories/conversation/MOMO-US-006-continuity.md#双模型与中断恢复)沿用上面的构建。开启下列选项后会额外运行 13 次本机生成，按顺序使用已安装的 `qwen3:0.6b` 和 `qwen3:8b`。两者默认都从 `127.0.0.1:11434` 读取，第一台服务的端口可用 `MOMO_CONTINUITY_FIRST_PORT` 指定。测试不会下载模型或使用外部密钥，缺少模型或两者摘要相同会失败。
+
+```bash
+MOMO_CONTINUITY_OLLAMA=1 node --test apps/eval/tests/letta-provider.integration.ts
+```
+
+#### 双账号与本机回退
+
+复验 [006 的账号隔离、审核与回退](../requirements/stories/conversation/MOMO-US-006-continuity.md#临时账号与产品审核)需要 Docker Compose、Node 26 和本机 Ollama。在 `127.0.0.1:11434` 预先安装 `qwen3:8b`，无需配置外部模型密钥。
+
+```bash
+pnpm test:continuity
+```
+
+[脚本](continuity-integration.mjs)启动独立的 PostgreSQL 18 容器，迁移临时库，再用两个进程先后运行产品路由、审核和本机 SDK。只注册临时账号并发送内置合成样本。测试用 `gpt-5.4` 作为回环服务的路由标识，普通生成、审核和停用后的本机回复都使用本机模型。故障轮由回环服务注入。正常结束或断言失败后会清理临时目录、数据库卷和网络。此命令不使用开发库，不改变普通聊天的模型配置，也不随 `pnpm test-all` 运行。
 
 ### 运行配置
 

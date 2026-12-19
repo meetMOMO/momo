@@ -15,7 +15,7 @@
 | [MOMO-US-003 跨会话关系状态的衰减与提交一致性](stories/conversation/MOMO-US-003-emotion.md) | High | In Review | 3/3 | MOMO-US-001、MOMO-US-002 | 2026-12-17 |
 | [MOMO-US-004 新会话中能认出同一个角色](stories/conversation/MOMO-US-004-persona.md) | Critical | In Review | 2/4 | MOMO-US-001、MOMO-US-002 | 2026-12-17 |
 | [MOMO-US-005 跟上情绪转折，尊重倾听和建议的选择](stories/conversation/MOMO-US-005-attunement.md) | Critical | In Review | 4/7 | MOMO-US-003 | 2026-12-17 |
-| [MOMO-US-006 换会话仍认得彼此，临时要求留在原话题](stories/conversation/MOMO-US-006-continuity.md) | High | In Review | 1/4 | MOMO-US-002、MOMO-US-004、MOMO-US-108 | 2026-12-20 |
+| [MOMO-US-006 换会话仍认得彼此，临时要求留在原话题](stories/conversation/MOMO-US-006-continuity.md) | High | In Review | 4/4 | MOMO-US-002、MOMO-US-004、MOMO-US-108 | 2026-12-20 |
 | [MOMO-US-007 换语言仍能接着聊，同一个伙伴继续听](stories/conversation/MOMO-US-007-language.md) | High | In Review | 4/5 | MOMO-US-002、MOMO-US-005 | 2026-12-17 |
 | [MOMO-US-008 在聊天中切换本机与 OpenAI 模型](stories/conversation/MOMO-US-008-model-switch.md) | High | Done | 5/5 | MOMO-US-001 | 2026-12-17 |
 

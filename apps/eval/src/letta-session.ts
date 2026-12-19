@@ -15,7 +15,9 @@ export type LettaSession = {
 
 export type LettaClient = {
   createAgent(options: Record<string, unknown>): Promise<string>;
-  conversations: { create(options: { agentId: string; model?: string }): Promise<{ id: string }> };
+  conversations: {
+    create(options: { agentId: string; model?: string }): Promise<{ id: string; agent_id?: string | null }>;
+  };
   resumeSession(id: string, options: Record<string, unknown>): LettaSession;
   close(): Promise<void>;
 };
@@ -29,7 +31,8 @@ export async function askOnce(
 ) {
   const { signal, model } = options;
   signal?.throwIfAborted();
-  const { id } = await client.conversations.create({ agentId, ...(model && { model }) });
+  const { id, agent_id } = await client.conversations.create({ agentId, ...(model && { model }) });
+  if (!agent_id || agent_id !== agentId) throw new Error('Unexpected conversation owner');
   register(id);
   signal?.throwIfAborted();
   const session = client.resumeSession(id, {

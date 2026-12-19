@@ -5,40 +5,44 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { syncBuiltinESMExports } from 'node:module';
-import { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { json, text } from 'node:stream/consumers';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { localModel, respond } from './letta-loopback.ts';
 
-// Preload only in the evaluator and its Node descendants. A broken provider override
-// must fail before DNS lookup, not send the synthetic prompt to a public endpoint.
-if (import.meta.url.endsWith('#loopback')) {
-  const { connect } = Socket.prototype;
-  Socket.prototype.connect = function (...args) {
-    const options = Array.isArray(args[0]) ? args[0][0] : args[0];
-    const host = typeof options === 'object' ? options.host : args[1];
-    if (typeof host === 'string' && host !== '127.0.0.1' && host !== '::1') throw new Error('Non-loopback connection');
-    return connect.apply(this, args);
-  };
-
-  // The runner clears both execArgv and env on fork. Pass only this guard through
-  // to the isolated trial and the real Letta app-server it spawns.
-  const { fork } = childProcess;
-  childProcess.fork = ((file, args, options) =>
-    fork(file, args, {
-      ...options,
-      env: { ...options.env, NODE_OPTIONS: `--import=${import.meta.url}` }
-    })) as typeof fork;
-  syncBuiltinESMExports();
+const guard = new URL('./loopback-only.ts', import.meta.url);
+if (process.send && process.argv[2] === 'faults') {
+  const { interruptions } = await import('./continuity-faults.ts');
+  await interruptions(respond);
 } else {
   test('208 · Letta 使用自定义 Responses 服务，首次请求失败后不重试、不泄密并清理', { timeout: 90_000 }, t =>
     checkProvider(t)
   );
   test('006 · 首次生成失败时报告阶段并清理，结果不含上游错误', { timeout: 90_000 }, t => checkProvider(t, true));
-  test('006 · 真实本地 SDK 跨进程恢复、压缩和换模型，逐次核对请求边界', { timeout: 120_000 }, checkContinuity);
+  test('006 · 真实本地 SDK 跨进程恢复、压缩和换模型，逐次核对请求边界', { timeout: 120_000 }, t => checkContinuity(t));
+  test('006 · SDK 创建回执丢失、在途取消、停用、角色变更和断开恢复', { timeout: 90000 }, async t => {
+    const { isolatedTrial } = await import('../dist/letta.js');
+    await isolatedTrial(async (cwd, env) => {
+      const child = childProcess.fork(new URL(import.meta.url), ['faults'], {
+        cwd,
+        env: { ...env, NODE_OPTIONS: `--import=${guard}` },
+        execArgv: [],
+        signal: t.signal,
+        stdio: ['ignore', 'ignore', 'ignore', 'ipc']
+      });
+      let phase = 'start';
+      child.on('message', (message: string) => {
+        phase = message;
+      });
+      const [code] = await once(child, 'close');
+      assert.equal(code, 0, phase);
+      assert.equal(phase, 'recovered');
+    });
+  });
+  if (process.env.MOMO_CONTINUITY_OLLAMA === '1')
+    test('006 · 两个本机模型跨进程续说和新会话回忆', { timeout: 360_000 }, t => checkContinuity(t, true));
 }
 
 async function checkProvider(t?, continuity = false) {
@@ -75,7 +79,7 @@ async function checkProvider(t?, continuity = false) {
   const runner = fileURLToPath(
     new URL(continuity ? '../dist/continuity-trial.js' : '../dist/letta.js', import.meta.url)
   );
-  const child = spawn(process.execPath, [`--import=${import.meta.url}#loopback`, runner], {
+  const child = spawn(process.execPath, [`--import=${guard}`, runner], {
     cwd: root,
     stdio: ['ignore', 'pipe', 'pipe'],
     signal: t.signal,
@@ -136,53 +140,36 @@ async function checkProvider(t?, continuity = false) {
   assert.deepEqual(report.reports, []);
 }
 
-// Stream a synthetic Responses result through the actual SDK, without an external model.
-function respond(res: import('node:http').ServerResponse, model: string, reply: string) {
-  const id = 'msg_' + randomUUID();
-  const response = {
-    id: 'resp_' + randomUUID(),
-    object: 'response',
-    model,
-    created_at: Math.floor(Date.now() / 1000),
-    status: 'in_progress',
-    output: []
-  };
-  const part = { type: 'output_text', text: reply, annotations: [] };
-  const item = { id, type: 'message', role: 'assistant', status: 'completed', content: [part] };
-  let sequence = 0;
-  res.writeHead(200, { 'content-type': 'text/event-stream' });
-  function emit(type: string, data: object) {
-    res.write('event: ' + type + '\ndata: ' + JSON.stringify({ type, sequence_number: sequence++, ...data }) + '\n\n');
-  }
-  const ref = { item_id: id, output_index: 0, content_index: 0 };
-  emit('response.created', { response });
-  emit('response.output_item.added', { output_index: 0, item: { ...item, content: [], status: 'in_progress' } });
-  emit('response.content_part.added', { ...ref, part: { ...part, text: '' } });
-  emit('response.output_text.delta', { ...ref, delta: reply });
-  emit('response.output_text.done', { ...ref, text: reply });
-  emit('response.content_part.done', { ...ref, part });
-  emit('response.output_item.done', { output_index: 0, item });
-  emit('response.completed', {
-    response: {
-      ...response,
-      status: 'completed',
-      output: [item],
-      usage: { input_tokens: 20, output_tokens: 5, total_tokens: 25 }
-    }
-  });
-  res.end();
-}
-
-async function checkContinuity(t?) {
+async function checkContinuity(t: import('node:test').TestContext, live = false) {
   const root = await mkdtemp(join(tmpdir(), 'momo-continuity-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const requests = [];
   const model = 'gpt-6.2-sol';
   const switched = 'gpt-5.4';
+  const routes = new Map<string, Awaited<ReturnType<typeof localModel>>>();
+  if (live) {
+    const before = await localModel('qwen3:0.6b', process.env.MOMO_CONTINUITY_FIRST_PORT);
+    const after = await localModel('qwen3:8b');
+    assert.notEqual(before.digest, after.digest);
+    routes.set(model, before);
+    routes.set(switched, after);
+    for (const route of routes.values()) t.diagnostic(route.name + ' ' + route.digest);
+  }
   const server = createServer(async (req, res) => {
     const body: any = await json(req);
     const prompt = JSON.stringify(body.input).replaceAll('\\"', '"');
     requests.push({ model: body.model, prompt });
+    if (live) {
+      try {
+        const route = routes.get(body.model);
+        assert.ok(route);
+        respond(res, body.model, await route.reply(body));
+      } catch {
+        res.writeHead(400, { 'content-type': 'application/json', 'x-should-retry': 'false' });
+        res.end(JSON.stringify({ error: { message: 'Local model failed' } }));
+      }
+      return;
+    }
     const reply = prompt.includes('红色风车')
       ? '被拒绝的草稿'
       : prompt.includes('冬雪')
@@ -202,7 +189,7 @@ async function checkContinuity(t?) {
   });
   const baseURL = `http://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}/v1`;
   const runner = fileURLToPath(new URL('../dist/continuity-trial.js', import.meta.url));
-  const child = spawn(process.execPath, [`--import=${import.meta.url}#loopback`, runner], {
+  const child = spawn(process.execPath, [`--import=${guard}`, runner], {
     cwd: root,
     stdio: ['ignore', 'pipe', 'pipe'],
     signal: t.signal,
@@ -230,6 +217,9 @@ async function checkContinuity(t?) {
       rejected: true,
       identities: true,
       localTemplate: true,
+      scopedRemoval: true,
+      sdkCleanup: true,
+      ledgerCleanup: true,
       continued: true,
       fresh: true
     },

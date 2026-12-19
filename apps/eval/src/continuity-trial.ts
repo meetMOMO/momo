@@ -1,4 +1,6 @@
 import { fork } from 'node:child_process';
+import { readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { LettaAgentClient } from '@letta-ai/letta-agent-sdk';
 import { messages, syntheticScreen } from '@meetmomo/momo-core';
 import { continuity } from './continuity.js';
@@ -14,15 +16,34 @@ const resume = '我接着说，请用一句话复述我还没讲完的事，保�
 type Phase = 'before' | 'after';
 type Checks = Record<string, boolean>;
 
+// Inspect the two scoped stores after each child has exited. A missing or empty
+// store must not pass just because the target strings cannot be found.
+async function markers(cwd: string, backend: string) {
+  const sdk = new Set<string>();
+  const ledger = new Set<string>();
+  async function inspect(path: string, found: Set<string>) {
+    const bytes = await readFile(path);
+    for (const word of ['青石桥', '夏雨', '红色风车', '冬雪']) if (bytes.includes(word)) found.add(word);
+  }
+  await inspect(join(cwd, 'trial.sqlite'), ledger);
+  const transcripts = join(backend, 'conversations');
+  for (const entry of await readdir(transcripts, { recursive: true, withFileTypes: true })) {
+    if (entry.isFile()) await inspect(join(entry.parentPath, entry.name), sdk);
+  }
+  return { sdk, ledger };
+}
+
 // Fixed synthetic accounts only. Review here is a fixture, not the product safety review.
 async function exercise(phase: Phase): Promise<Checks> {
   const model = process.env.OPENAI_MODEL!;
   const switched = process.env.LETTA_EVAL_SECOND_MODEL!;
   const client = new LettaAgentClient({ backend: 'local' });
   let reject = false;
+  let revoked = false;
   const service = continuity('trial.sqlite', {
     client,
     access: ({ account, role }) => {
+      if (account === first.account && revoked) return;
       if (role !== first.role || (account !== first.account && account !== second.account)) return;
       return {
         revision: 1,
@@ -75,10 +96,20 @@ async function exercise(phase: Phase): Promise<Checks> {
     const agents = await client.agents.list({ name: 'Momo' });
     service.setEnabled(false);
     const local = await service.send(first, { conversation, key: 'fallback', model: 'local', input: '请先听我说。' });
+    const localTemplate =
+      local === messages['zh-CN'].listen && !service.reflectionInputs(first, conversation, 'letta').length;
+    revoked = true;
+    await service.purgeRevoked(first);
+    service.setEnabled(true);
+    const remaining = await client.agents.list({ name: 'Momo' });
+    const peerInputs = service.reflectionInputs(second, other, 'letta');
+    revoked = false;
+    const reopened = await service.open(first, 'main');
     return {
       identities: agents.length === 2,
-      localTemplate:
-        local === messages['zh-CN'].listen && !service.reflectionInputs(first, conversation, 'letta').length,
+      localTemplate,
+      scopedRemoval:
+        remaining.length === 1 && peerInputs.length === 1 && peerInputs[0] === recall && reopened !== conversation,
       continued: /青石桥/.test(reply) && /蓝/.test(reply) && !/风车|[？?]/.test(reply),
       fresh: fresh !== conversation && /小满.*夏雨.*摄影/s.test(answer) && !/冬雪|画画|青石桥|风车|给建议/.test(answer)
     };
@@ -132,10 +163,22 @@ if (import.meta.main) {
         const before = await runPhase('before', cwd, configured).catch(() => {
           throw new TrialFailure('identity');
         });
+        const initial = await markers(cwd, env.LETTA_LOCAL_BACKEND_DIR!);
         const after = await runPhase('after', cwd, configured).catch(() => {
           throw new TrialFailure('reconnect');
         });
-        return { ...before, ...after };
+        const final = await markers(cwd, env.LETTA_LOCAL_BACKEND_DIR!);
+        const cleared = (source: 'sdk' | 'ledger') =>
+          initial[source].has('青石桥') &&
+          initial[source].has('冬雪') &&
+          final[source].size === 1 &&
+          final[source].has('冬雪');
+        return {
+          ...before,
+          ...after,
+          sdkCleanup: initial.sdk.has('红色风车') && cleared('sdk'),
+          ledgerCleanup: !initial.ledger.has('红色风车') && cleared('ledger')
+        };
       });
       const ok = Object.values(checks).every(Boolean);
       console.log(JSON.stringify({ ok, checks, cleanup: true }));

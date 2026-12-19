@@ -71,7 +71,7 @@ async function replay({ approved, invitation }) {
         create: async ({ agentId }) => {
           const { human, systemPrompt, persona } = agents.get(agentId);
           turns.push({ phase, human, systemPrompt, persona });
-          return { id: String(turns.length) };
+          return { id: String(turns.length), agent_id: agentId };
         }
       },
       resumeSession: id => ({

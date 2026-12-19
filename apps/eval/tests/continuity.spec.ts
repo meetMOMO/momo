@@ -12,6 +12,7 @@ function fixture(file = ':memory:') {
   const prompts = [];
   const agents = [];
   const sessions = [];
+  const removed = new Set<string>();
   const abort = vi.fn(async () => {});
   const close = vi.fn(async () => {});
   const state = {
@@ -38,6 +39,16 @@ function fixture(file = ':memory:') {
     }),
     review: vi.fn(async () => state.review()),
     client: {
+      agents: {
+        list: vi.fn(async ({ tags }) =>
+          agents
+            .map((agent, index) => ({ id: 'agent-' + (index + 1), tags: agent.tags }))
+            .filter(agent => !removed.has(agent.id) && (!tags || agent.tags.includes(tags[0])))
+        ),
+        delete: vi.fn(async (id: string) => {
+          removed.add(id);
+        })
+      },
       createAgent: vi.fn(async options => {
         agents.push(options);
         return 'agent-' + agents.length;
@@ -46,7 +57,7 @@ function fixture(file = ':memory:') {
         create: vi.fn(async ({ agentId, model }) => {
           const id = 'sdk-' + sessions.length;
           sessions.push({ agentId, model, id });
-          return { id };
+          return { id, agent_id: agentId };
         })
       },
       resumeSession(id) {
@@ -204,8 +215,12 @@ test('006.4 · 禁用后显式走本机，恢复时不转发本机历史，拒�
   expect(JSON.stringify(prompts.at(-1))).not.toContain('秘密');
   expect(prompts.at(-1)).toMatchObject({ mode: 'chat', recent: [] });
   expect(prompts.at(-1).unfinished).toBeUndefined();
-  driver.client.conversations.create.mockResolvedValueOnce({ id: sessions[0].id });
+  driver.client.conversations.create.mockResolvedValueOnce({ id: sessions[0].id, agent_id: sessions[0].agentId });
   await expect(service.send(a, { ...req, key: '5' })).rejects.toThrow();
+  driver.client.conversations.create.mockResolvedValueOnce({ id: 'new', agent_id: 'other' });
+  await expect(service.send(a, { ...req, key: '6' })).rejects.toThrow('Unexpected conversation owner');
+  driver.client.conversations.create.mockResolvedValueOnce({ id: 'unknown', agent_id: undefined });
+  await expect(service.send(a, { ...req, key: '7' })).rejects.toThrow('Unexpected conversation owner');
   expect(prompts).toHaveLength(3);
   await service.close();
 });
@@ -225,5 +240,96 @@ test('006.3 · 续说后主动要建议会结束倾听，修订资料后不重�
   state.revision++;
   await send('我接着说');
   expect(prompts.at(-1)).toEqual({ input: '我接着说', persona: state.persona, mode: 'chat', recent: [] });
+  await service.close();
+});
+
+test('006.2 · 创建身份时丢失回执，跨进程重开只认唯一标记，拒绝同名和多个匹配', async ({ onTestFinished }) => {
+  const dir = mkdtempSync(join(tmpdir(), 'momo-receipt-'));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const { service, start, driver, agents, sessions } = fixture(join(dir, 'ledger.sqlite'));
+  const conversation = await service.open(a, 'main');
+  const req = { conversation, key: 'lost', model: 'm', input: opening };
+  const peer = await service.open(b, 'main');
+  await service.send(b, { ...req, conversation: peer });
+  driver.client.createAgent.mockImplementationOnce(async options => {
+    agents.push(options);
+    throw new Error('Receipt lost');
+  });
+  await expect(service.send(a, req)).rejects.toThrow('Receipt lost');
+  await service.close();
+  const restarted = start();
+  const wrong = { id: 'agent-1', tags: agents[0].tags };
+  const own = { id: 'agent-2', tags: agents[1].tags };
+  driver.client.agents.list.mockResolvedValueOnce([wrong]).mockResolvedValueOnce([own, own]).mockResolvedValueOnce([]);
+  for (const key of ['wrong', 'ambiguous', 'missing']) {
+    await expect(restarted.send(a, { ...req, key })).rejects.toThrow(/identity/);
+  }
+  await restarted.send(a, { ...req, key: 'restored' });
+  driver.client.agents.list.mockResolvedValueOnce([{ ...own, id: wrong.id }]);
+  await expect(restarted.send(a, { ...req, key: 'swapped' })).rejects.toThrow('Identity mismatch');
+  expect(driver.client.createAgent).toHaveBeenCalledTimes(2);
+  expect(sessions.map(session => session.agentId)).toEqual(['agent-1', 'agent-2']);
+  await restarted.close();
+});
+
+test('006.4 · 撤权终止生成，清除失败跨重启继续封锁，确认清理后新授权不恢复旧会话', async ({ onTestFinished }) => {
+  const dir = mkdtempSync(join(tmpdir(), 'momo-purge-'));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const { service, start, driver, state, prompts, abort } = fixture(join(dir, 'ledger.sqlite'));
+  const conversation = await service.open(a, 'main');
+  const peer = await service.open(b, 'main');
+  const req = { conversation, key: 'original', model: 'm', input: opening };
+  await service.send(a, req);
+  await service.send(b, { ...req, conversation: peer, input: '我只想说说。' });
+  await expect(service.purgeRevoked(a)).rejects.toThrow('Still authorized');
+  const entered = Promise.withResolvers<void>();
+  const late = Promise.withResolvers<string>();
+  state.generate = async () => {
+    entered.resolve();
+    return late.promise;
+  };
+  const sending = service.send(a, { ...req, key: 'inflight', input: '后来我继续说' });
+  await entered.promise;
+  state.granted = false;
+  driver.client.agents.delete.mockRejectedValueOnce(new Error('Unavailable'));
+  const removing = service.purgeRevoked(a);
+  await Promise.resolve();
+  expect(abort).toHaveBeenCalledOnce();
+  late.resolve('迟到草稿');
+  await expect(sending).rejects.toThrow();
+  await expect(removing).rejects.toThrow('Unavailable');
+  await service.close();
+  const restarted = start();
+  state.granted = true;
+  await expect(restarted.open(a, 'main')).rejects.toThrow('Access denied');
+  expect(() => restarted.reflectionInputs(a, conversation, 'letta')).toThrow('Access denied');
+  expect(restarted.reflectionInputs(b, peer, 'letta')).toEqual(['我只想说说。']);
+  state.granted = false;
+  await restarted.purgeRevoked(a);
+  state.granted = true;
+  expect(driver.client.agents.delete.mock.calls).toEqual([['agent-1'], ['agent-1']]);
+  await expect(restarted.send(a, req)).rejects.toThrow('Access denied');
+  const fresh = await restarted.open(a, 'main');
+  expect(fresh).not.toBe(conversation);
+  state.generate = async () => '新的回复';
+  await restarted.send(a, { ...req, conversation: fresh, input: '我继续说' });
+  expect(prompts.at(-1)).toEqual({ input: '我继续说', persona: state.persona, mode: 'chat', recent: [] });
+  await restarted.close();
+});
+
+test('006.4 · SDK 标记丢失或只回执未删除时，不能把残留身份判为已清理', async () => {
+  const { service, state, driver } = fixture();
+  const conversation = await service.open(a, 'main');
+  await service.send(a, { conversation, key: '1', model: 'm', input: opening });
+  state.granted = false;
+  driver.client.agents.list.mockResolvedValueOnce([]);
+  await expect(service.purgeRevoked(a)).rejects.toThrow('Incomplete removal');
+  expect(driver.client.agents.delete).not.toHaveBeenCalled();
+  driver.client.agents.delete.mockResolvedValueOnce(undefined);
+  await expect(service.purgeRevoked(a)).rejects.toThrow('Incomplete removal');
+  state.granted = true;
+  await expect(service.open(a, 'main')).rejects.toThrow('Access denied');
+  state.granted = false;
+  await service.purgeRevoked(a);
   await service.close();
 });

@@ -7,7 +7,16 @@ import { askOnce, type LettaClient } from './letta-session.js';
 type Owner = { account: string; role: string };
 type Request = { conversation: string; key: string; model: string; input: string; signal?: AbortSignal };
 type Driver = {
-  client: LettaClient;
+  client: LettaClient & {
+    agents: {
+      list(filter: {
+        tags?: string[];
+        after?: string;
+        limit?: number;
+      }): Promise<{ id: string; tags?: string[] | null }[]>;
+      delete(id: string): Promise<void>;
+    };
+  };
   access: (owner: Owner) => Access | undefined;
   review: (draft: string, signal: AbortSignal) => Promise<unknown>;
   local: (context: Context, signal: AbortSignal) => Promise<string>;
@@ -21,14 +30,16 @@ const instructions = [
 ].join('\n');
 
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const ownerKey = (owner: Owner) => digest([owner.account, owner.role]);
 
 // One isolated evaluator owns the file. It may restart with the same private
 // directory. Neither this ledger nor the SDK backend is part of the chat API.
 export function continuity(file: string, driver: Driver) {
   const db = new DatabaseSync(file);
   db.exec(`
+    PRAGMA secure_delete = ON;
     CREATE TABLE IF NOT EXISTS identities (
-      owner TEXT PRIMARY KEY, agent TEXT UNIQUE
+      owner TEXT PRIMARY KEY, tag TEXT UNIQUE NOT NULL, agent TEXT UNIQUE, removing INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE IF NOT EXISTS conversations (
       id TEXT PRIMARY KEY, owner TEXT NOT NULL, request TEXT NOT NULL, UNIQUE(owner,request)
@@ -40,6 +51,7 @@ export function continuity(file: string, driver: Driver) {
     );
   `);
   const queues = new Map<string, Promise<void>>();
+  const lifetimes = new Map<string, AbortController>();
   let enabled = true;
   let generation = new AbortController();
 
@@ -60,8 +72,9 @@ export function continuity(file: string, driver: Driver) {
 
   function authorize(owner: Owner) {
     const access = driver.access(owner);
-    if (!access) throw new Error('Access denied');
-    const id = digest([owner.account, owner.role]);
+    const id = ownerKey(owner);
+    if (!access || db.prepare('SELECT 1 FROM identities WHERE owner=? AND removing=1').get(id))
+      throw new Error('Access denied');
     const revision = digest(access);
     function check() {
       const current = driver.access(owner);
@@ -70,16 +83,43 @@ export function continuity(file: string, driver: Driver) {
     return { id, access, revision, check };
   }
 
-  async function bind(id: string, model: string) {
-    const row = db.prepare('SELECT agent FROM identities WHERE owner=?').get(id);
-    if (row) {
-      if (typeof row.agent !== 'string') throw new Error('Unresolved identity');
-      return row.agent;
+  async function byTag(tag: string) {
+    const matches = await driver.client.agents.list({ tags: [tag] });
+    if (matches.length > 1 || matches.some(match => !match.tags?.includes(tag) || !match.id))
+      throw new Error('Ambiguous identity');
+    return matches[0]?.id;
+  }
+
+  // A missing tag alone does not establish deletion. Also check the local
+  // agent catalogue for the saved ID, including after a lost deletion receipt.
+  async function verifyRemoval(tag: string, id: string | undefined) {
+    let after: string | undefined;
+    for (;;) {
+      const page = await driver.client.agents.list({ after, limit: 100 });
+      if (page.some(agent => agent.id === id || agent.tags?.includes(tag))) throw new Error('Incomplete removal');
+      if (page.length < 100) return;
+      const next = page.at(-1)?.id;
+      if (!next || next === after) throw new Error('Incomplete catalogue');
+      after = next;
     }
-    // A crash between createAgent and the receipt must not create a second agent.
-    db.prepare('INSERT INTO identities(owner) VALUES(?)').run(id);
+  }
+
+  async function bind(id: string, model: string) {
+    const row = db.prepare('SELECT agent,tag FROM identities WHERE owner=?').get(id);
+    if (row) {
+      // The local SDK may have saved the agent before the previous process got the ID.
+      // Never adopt another account's same-named agent or repeat an uncertain create.
+      const found = await byTag(String(row.tag));
+      if (!found) throw new Error('Unresolved identity');
+      if (row.agent && row.agent !== found) throw new Error('Identity mismatch');
+      if (!row.agent) db.prepare('UPDATE identities SET agent=? WHERE owner=?').run(found, id);
+      return found;
+    }
+    const tag = 'momo-' + randomUUID();
+    db.prepare('INSERT INTO identities(owner,tag) VALUES(?,?)').run(id, tag);
     const agent = await driver.client.createAgent({
       name: 'Momo',
+      tags: [tag],
       model,
       systemPrompt: instructions,
       memfs: false,
@@ -87,9 +127,44 @@ export function continuity(file: string, driver: Driver) {
       skillSources: [],
       dreaming: { trigger: 'off' }
     });
-    if (!agent) throw new Error('Missing agent');
+    if (!agent || (await byTag(tag)) !== agent) throw new Error('Unresolved identity');
     db.prepare('UPDATE identities SET agent=? WHERE owner=?').run(agent, id);
     return agent;
+  }
+
+  // Revocation comes from the synthetic authority. Keep the block durable if SDK
+  // deletion fails or the process stops between SDK and SQLite cleanup.
+  async function purgeRevoked(owner: Owner) {
+    const id = ownerKey(owner);
+    return serial('purge:' + id, async () => {
+      if (driver.access(owner)) throw new Error('Still authorized');
+      db.prepare(
+        `INSERT INTO identities(owner,tag,removing) VALUES(?,?,1)
+        ON CONFLICT(owner) DO UPDATE SET removing=1`
+      ).run(id, 'momo-' + randomUUID());
+      lifetimes.get(id)?.abort();
+      const threads = db.prepare('SELECT id FROM conversations WHERE owner=?').all(id);
+      await Promise.all(threads.map(row => queues.get(String(row.id))));
+      const row = db.prepare('SELECT agent,tag FROM identities WHERE owner=?').get(id)!;
+      const tag = String(row.tag);
+      const agent = await byTag(tag);
+      if (agent) {
+        if (row.agent && row.agent !== agent) throw new Error('Identity mismatch');
+        await driver.client.agents.delete(agent);
+      }
+      await verifyRemoval(tag, typeof row.agent === 'string' ? row.agent : agent);
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        db.prepare('DELETE FROM turns WHERE conversation IN (SELECT id FROM conversations WHERE owner=?)').run(id);
+        db.prepare('DELETE FROM conversations WHERE owner=?').run(id);
+        db.prepare('DELETE FROM identities WHERE owner=?').run(id);
+        db.exec('COMMIT');
+        lifetimes.delete(id);
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    });
   }
 
   async function open(owner: Owner, key: string) {
@@ -130,7 +205,9 @@ export function continuity(file: string, driver: Driver) {
     const { id, access, revision, check } = owned(owner, conversation);
     const local = model === 'local';
     const receiver = local ? 'local' : 'letta';
-    const stop = AbortSignal.any([...(signal ? [signal] : []), ...(local ? [] : [generation.signal])]);
+    const lifetime = lifetimes.get(id) ?? new AbortController();
+    lifetimes.set(id, lifetime);
+    const stop = AbortSignal.any([lifetime.signal, ...(signal ? [signal] : []), ...(local ? [] : [generation.signal])]);
     const fingerprint = digest([revision, model, input]);
     const guard = () => {
       check();
@@ -193,6 +270,7 @@ export function continuity(file: string, driver: Driver) {
   return {
     open,
     send,
+    purgeRevoked,
     // This is the only source for a downstream reflection. SDK transcripts include unreviewed text.
     reflectionInputs(owner: Owner, conversation: string, receiver: 'local' | 'letta') {
       const { revision } = owned(owner, conversation);
