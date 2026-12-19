@@ -381,7 +381,7 @@ pnpm nx run @meetmomo/momo-llm:build && node scripts/screen-local.mjs
 - [本机三组对照](../requirements/plans/2026-12-20-comparison.md)使用临时账号和隔离的 Letta 进程。第三批统一使用上海时区 2026-12-01 12:00，核对产品记录和 SDK 发送的时间。A、B、C 各应有 140、110、138 次时间核对，含建档、对照与分类。缺失、重复或时间不符会阻止采用。按题号核对模型收到的授权资料（`contextRetrieval`）与已审回复中的联合召回（`approvedRecall`）。缺少模型输入或有身份混淆时不建议采用。旧批次未收集输入，不补算。SDK 的兼容模型名仅用于路由，实际请求交给本机 Ollama。任一候选达不到采用条件时退出码非零，核对报告中的失败阶段和建议。与外部模型入口 `pnpm eval:compare` 分开运行。
 - [麦克风和朗读](../docs/local-voice.md)仅在本机另开环境验证，文本试聊期间关闭两项。
 
-[理解层新批次](../requirements/plans/2026-12-20-understanding.md)使用独立目录，执行 `pnpm eval:labels create .review-kits/v05-holdout --batch=v05` 后按说明完成双人标注与裁决。以下命令为原 755 题生成两份独立标注和一份空白[七天试聊卡](../requirements/stories/release/MOMO-US-210-seven-day-trial.md)。材料只写到已忽略的目录，不覆盖同名文件。
+[理解层新批次](../requirements/plans/2026-12-20-understanding.md)使用独立目录，执行 `pnpm eval:labels create .review-kits/v05-holdout --batch=v05` 后按说明完成双人标注与裁决。可用[离线标注页](review/labels.html)分次填写每份题卡。两批回件分目录执行 `score`、按需 `adjudicate` 和最终 `verify`，见[命令与交付说明](../requirements/plans/2026-12-20-understanding.md#标注与裁决)。以下命令为原 755 题生成两份独立标注和一份空白[七天试聊卡](../requirements/stories/release/MOMO-US-210-seven-day-trial.md)。材料只写到已忽略的目录，不覆盖同名文件。
 
 ```bash
 pnpm eval:labels create .review-kits/v05-labels

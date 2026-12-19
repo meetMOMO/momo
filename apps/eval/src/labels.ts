@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { intentLabels, relationTypes, traitCategories, type IntentLabel } from '@meetmomo/momo-core';
 import { extractionCases, intentCases, traitSequences } from './understand-cases.js';
 import { v05Intent } from './understand-data/v05-intent.js';
@@ -27,7 +28,8 @@ function prepare(source: typeof v05, legacy = false) {
       id,
       lang,
       input,
-      known,
+      // Match the issued JSON exactly, which omits absent context.
+      ...(known === undefined ? {} : { known }),
       task: 'extraction',
       gold: { people, traits }
     })),
@@ -102,10 +104,14 @@ export function scorePackets(a: Packet, b: Packet, which: Batch = 'legacy') {
     ['B', b]
   ] as const) {
     const expected = packet(reviewer, which);
+    // Ignore object key order, but keep array order and every question field, including nested context.
     assert.ok(
       submitted.batch === batch &&
         submitted.reviewer === reviewer &&
-        hash(submitted.questions) === hash(expected.questions),
+        hash(submitted.intentLabels) === hash(expected.intentLabels) &&
+        hash(submitted.relationTypes) === hash(expected.relationTypes) &&
+        hash(submitted.traitCategories) === hash(expected.traitCategories) &&
+        isDeepStrictEqual(submitted.questions, expected.questions),
       '请使用同一批未经修改的独立试题'
     );
     assert.equal(Object.keys(submitted.answers).length, samples.length);
@@ -130,11 +136,13 @@ export function scorePackets(a: Packet, b: Packet, which: Batch = 'legacy') {
 type Review = ReturnType<typeof scorePackets>;
 
 // A third reviewer receives only items needing a decision, without either reviewer's answers or the source key.
-export function adjudication(report: Review) {
+export function adjudication(report: Review, which: Batch = report.batch === datasets.legacy.batch ? 'legacy' : 'v05') {
   const pending = new Set([...report.adjudicate, ...report.differsFromSource]);
-  const { batch, questions } = packet('A', 'v05');
+  const { batch, questions } = packet('A', which);
   assert.equal(report.batch, batch);
+  assert.ok(report.intent.meetsThreshold, '意图双人标注 κ 未达到 0.8');
   const disputed = questions.filter(q => pending.has(q.id));
+  assert.equal(disputed.length, pending.size, '裁决题目不属于本批');
   return {
     batch,
     reviewer: 'C',
@@ -150,24 +158,31 @@ async function readReviews(folder: string, which: Batch) {
   return scorePackets(await readPacket(folder, 'A'), await readPacket(folder, 'B'), which);
 }
 
-export async function verifyV05Review(folder: string) {
+export async function verifyReview(folder: string, which: Batch = 'legacy') {
   // Always recompute agreement from the original packets. Never trust a pasted summary or threshold flag.
-  const report = await readReviews(folder, 'v05');
-  assert.ok(report.intent.meetsThreshold, '意图双人标注 κ 未达到 0.8');
-  const expected = adjudication(report);
-  if (expected.questions.length) {
-    const c: ReturnType<typeof adjudication> = JSON.parse(await readFile(join(folder, 'C.json'), 'utf8'));
+  const report = await readReviews(folder, which);
+  const expected = adjudication(report, which);
+  // A prior round's C must not silently count as evidence after A or B is replaced.
+  const submitted = await readFile(join(folder, 'C.json'), 'utf8').catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT' && !expected.questions.length) return null;
+    throw error;
+  });
+  if (submitted !== null) {
+    const c: ReturnType<typeof adjudication> = JSON.parse(submitted);
     assert.ok(
       c.reviewer === 'C' &&
         c.batch === report.batch &&
-        hash(c.questions) === hash(expected.questions) &&
+        isDeepStrictEqual(c.questions, expected.questions) &&
+        c.answers &&
+        typeof c.answers === 'object' &&
+        !Array.isArray(c.answers) &&
         Object.keys(c.answers).length === expected.questions.length,
       '请使用本批两份标注对应的裁决题卡'
     );
+    const key = new Map(datasets[which].samples.map(sample => [sample.id, sample.gold]));
     for (const { id, task } of expected.questions) {
-      const item = datasets.v05.samples.find(sample => sample.id === id)!;
       assert.ok(
-        hash(normalize(c.answers[id], task)) === hash(normalize(item.gold, task)),
+        hash(normalize(c.answers[id], task)) === hash(normalize(key.get(id), task)),
         '裁决与冻结答案不同，请修正题库后重新制卡和复核'
       );
     }
@@ -175,13 +190,17 @@ export async function verifyV05Review(folder: string) {
   return { ...report, adjudicated: expected.questions.length };
 }
 
+export function verifyV05Review(folder: string) {
+  return verifyReview(folder, 'v05');
+}
+
 if (import.meta.main) {
   const args = process.argv.slice(2);
   const which = batchOf(args);
-  const [action, folder] = args.filter(a => !a.startsWith('--batch='));
+  const [action, folder, extra] = args.filter(a => !a.startsWith('--batch='));
   assert.ok(
-    folder && (['create', 'score'].includes(action!) || (action === 'adjudicate' && which === 'v05')),
-    '用法：pnpm eval:labels create|score 目录 [--batch=v05] 或 adjudicate 目录 --batch=v05'
+    folder && extra === undefined && ['create', 'score', 'adjudicate', 'verify'].includes(action!),
+    '用法：pnpm eval:labels create|score|adjudicate|verify 目录 [--batch=v05]'
   );
   const save = async (code: string, value: unknown) =>
     writeFile(join(folder, code + '.json'), JSON.stringify(value, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
@@ -190,8 +209,8 @@ if (import.meta.main) {
     for (const code of ['A', 'B'] as const) await save(code, packet(code, which));
     console.log({ batch: datasets[which].batch, samples: datasets[which].samples.length });
   } else {
-    const report = await readReviews(folder, which);
-    if (action === 'adjudicate') await save('C', adjudication(report));
+    const report = action === 'verify' ? await verifyReview(folder, which) : await readReviews(folder, which);
+    if (action === 'adjudicate') await save('C', adjudication(report, which));
     console.log(JSON.stringify(report, null, 2));
   }
 }

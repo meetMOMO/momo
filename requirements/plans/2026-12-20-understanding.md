@@ -24,20 +24,26 @@
 pnpm eval:labels create /tmp/momo-v05-review --batch=v05
 ```
 
-两位标注者各自只看一份 `A.json` 或 `B.json`，不看题库、模型答案和对方结果。保留题目与编号，仅填写 `answers`。意图填一个英文标签，画像填最终产生候选的类别数组，人物填 `{"people":[{"action":"new","relation":"friend","name":null}],"traits":[]}` 这样的对象。无候选填空数组。人物操作限 `new`、`alias`、`end`，别名与结束关系填目标人物的原名。标注完成后汇总。
+### 标注与裁决
 
-```sh
-pnpm eval:labels score /tmp/momo-v05-review --batch=v05
-```
+每批保留空白原件，另建同批回件目录。只把[离线标注页](../../scripts/review/labels.html)和个人题卡 `A.json` 或 `B.json` 交给各自的标注者。双击打开 HTML，选择自己的题卡。按题确认，未作答的项目仍为空。没有人物或画像时明确勾选「没有候选」。页面只在内存中处理数据，离开前导出进度，下次打开进度文件即可续填。全部确认后下载完整回件，名称为 `A.json` 或 `B.json`。不要把进度文件作为完整回件。
 
-意图 κ 低于 0.8 或不可计算时暂停。若 `adjudicate` 或 `differsFromSource` 非空，再运行下列命令，将仅有待裁决题目的 `C.json` 单独交给第三人。裁决与冻结答案不一致时，先修正题库，重新制卡复核。工具检查原始题卡和答案完整性，评审人员的独立性由组织者核实。
+也可直接编辑 JSON 的 `answers`。意图填单个英文标签。人物填 `{"people":[{"action":"new","relation":"friend","name":null}],"traits":[]}` 这样的对象。操作限 `new`、`alias`、`end`，别名与结束关系填目标人物原名。画像序列填最终形成的候选类别数组，无候选填空数组。不得修改标注者、批次、题目和类别表。
 
-```sh
-pnpm eval:labels adjudicate /tmp/momo-v05-review --batch=v05
-```
+组织者在每批的回件目录收齐两份完整文件。先运行 `score` 汇总。意图 κ 低于 0.8 或不可计算时停止。若 `adjudicate` 或 `differsFromSource` 非空，运行 `adjudicate`，只将 `C.json` 和离线页面交给第三人。另存空白裁决卡，再将第三人的完整回件作为该目录的 `C.json`。无需裁决时跳过制卡。两批分别执行下表命令。
+
+| 步骤         | 旧题 755 道                                              | 新题 570 道                                                       |
+| ------------ | -------------------------------------------------------- | ----------------------------------------------------------------- |
+| 汇总         | `pnpm eval:labels score .review-kits/legacy-return`      | `pnpm eval:labels score .review-kits/v05-return --batch=v05`      |
+| 有分歧时制卡 | `pnpm eval:labels adjudicate .review-kits/legacy-return` | `pnpm eval:labels adjudicate .review-kits/v05-return --batch=v05` |
+| 最终核验     | `pnpm eval:labels verify .review-kits/legacy-return`     | `pnpm eval:labels verify .review-kits/v05-return --batch=v05`     |
+
+`verify` 从原始回件重算一致率，核对争议项、裁决范围与冻结答案。若裁决与题库不符，先修正题库，重新制卡复核。人员独立性由组织者核实。两批通过后，使用新题回件运行候选复验。
+
+2026-12-20，Chromium 分别加载旧题 A 和新题 B 的空白文件，显示 0/755 和 0/570。另用临时三题夹具验证错误文件、进度导出、重新打开、别名、空候选及完整下载。下载文件保留题序和编号。两批[命令行回归](../../apps/eval/tests/labels.spec.ts)使用模拟答案。此处没有人工评分。
 
 复验时程序在任何模型请求前重算双人 κ 和待裁决题目。只比较规则基线与 4B 意图、8B 人物和画像组合，前后核对完整模型指纹。报告保留规则版本、温度、任务指标、P95 和失败编号。仅在目标部署硬件设置 `MOMO_UNDERSTAND_TARGET_HARDWARE=true`。未通过时命令返回非零，任何结果均不自动登记模型。
 
 ```sh
-pnpm eval:understand --batch=v05 --labels=/tmp/momo-v05-review --out=/tmp/momo-v05-run.json
+pnpm eval:understand --batch=v05 --labels=.review-kits/v05-return --out=/tmp/momo-v05-run.json
 ```
