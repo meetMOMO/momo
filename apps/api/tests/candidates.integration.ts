@@ -247,6 +247,23 @@ test('106.6 · 一件相关安排时接上话题，多件时先澄清', async t 
   assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /杭州|宁波/);
 });
 
+test('005、107 · 拒绝提问只约束当轮，中英邀请和转述不生成长期习惯', async t => {
+  const { a, send, work, memory } = await setup(t, { reflection: true });
+  for (const [input, questions] of [
+    ['请别问我问题。', 'none'],
+    ["Please don't ask me a question.", 'none'],
+    ['She said, “Ask me a question.”', undefined],
+    ['这次你可以问我一个关于风铃的问题。', 'one'],
+    ['Please ask me one specific question about the wind chime.', 'one']
+  ]) {
+    const turn = await send(input);
+    assert.equal(turn.prompt.questions, questions);
+    if (turn.job) await work(turn.job);
+  }
+  assert.deepEqual(await memory(), []);
+  assert.equal((await send('I saw a bird in the park.', await a.create())).prompt.questions, undefined);
+});
+
 test('107.2,3 · 当轮尊重纠正，候选确认后才在其他会话少追问，邀请时只问一个', async t => {
   const { a, send, work, memory, act, worker } = await setup(t, { reflection: true });
   const correction = await send('以后我分享生活小事，别每次都用问题结尾。');

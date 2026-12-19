@@ -3,7 +3,7 @@ import { relationTypes, traitCategories, type RelationType, type TraitCategory }
 
 // Shared by the API, the Worker and the evaluation (MOMO-EPIC-005). A model only suggests a label or a
 // claim. Every rule here runs in code, so a model output can never bypass it.
-export const understandingRules = 'understand-5';
+export const understandingRules = 'understand-6';
 // Post-conversation proposals that may use the extraction model (people and traits) are stored as reflect-2.
 export const extractionRules = 'reflect-2';
 

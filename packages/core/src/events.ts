@@ -30,16 +30,54 @@ export function habitRequest(input: string) {
   const text = input.trim();
   return englishHabit.test(text) || chineseHabit(text);
 }
-// This turn asks for fewer questions, temporarily or not. It shapes only the current reply.
+// Match requests in the speaker's own clauses. A substring like "ask me a question"
+// can also be part of a refusal, a quotation or a report about someone else.
+const quoted = /“[^”]*”|「[^」]*」|『[^』]*』|‘[^’]*’|"[^"]*"|(?<![a-z])'.*?'(?![a-z])/gi;
+const attribution =
+  /(?:[他她]们?|朋友|同学|同事|室友|家人|小\p{Script=Han})(?:对我|跟我)?(?:说|告诉我|让我)|说道|写道|原话是|转述|举例|例如|比如|\b(?:said|says|told me|wrote|for example)\b/iu;
+const conditional = /如果|要是|假如|假设|倘若|万一|除非|\b(?:if|unless|suppose)\b/i;
+const fewerChinese =
+  /少(?:追问|问我?(?:几个)?问题)|(?:别|不要|不用|不必|不许|不可以|避免|不想让?你|不希望你)(?:每次都?|总是?|老是?|一直|再|继续)?(?:追问|(?:在最后)?反问|[用以](?:问题|问句)(?:结尾|收尾)|问(?:我|问题|一个问题|了|$))/;
+const fewerEnglish =
+  /\b(?:ask fewer (?:follow[- ]up )?questions|(?:(?:don['’]t|do not)(?: want you to)?|never|stop|no need to) (?:always )?(?:end(?:ing)? (?:every reply|your replies|with a question)|ask(?:ing)? (?:me|(?:(?:a|one|any|more) )?(?:follow[- ]up )?questions?)))\b/i;
+const chineseAsk =
+  /^(?:那|但)?(?:现在|今天|这次|这回|接下来)?(?:请|我想请|我想让|我希望)?你?(?:可以|能不能|能否|能|可不可以)?(?:(?:就|关于|围绕|针对)[^别不没问]{1,40})?(?:只|就|随便|再|直接)?问/;
+const chineseQuestion =
+  /^(?:吧|我点什么|我?(?:一个|个|几个)?(?:(?:(?:关于|有关).{1,40}|[跟与和].{1,40}(?:相关|有关))的)?(?:(?:具体|简单|相关|有趣|简短)(?:一点|点)?的?)?小?问题)(?:吧|呀|啊|吗|呢|就好|就行)?$/;
+const englishAsk =
+  /^(?:(?:now|today|this time|instead) )?(?:(?:you can|go ahead and|(?:can|could|would|will) you|i (?:want|would like) you to|i['’]d like you to) )?(?:please )?(?:just |only )?ask(?: me)? /i;
+const englishQuestion = /^(?:one$|(?:something|anything|about|(?:a|one)(?: [a-z-]+){0,3} question)\b)/i;
+
+function invitation(clause: string) {
+  const zh = chineseAsk.exec(clause);
+  if (zh) return chineseQuestion.test(clause.slice(zh[0].length));
+  if (/^(?:you can|go ahead and) ask(?: me)?$/i.test(clause)) return true;
+  const en = englishAsk.exec(clause);
+  return !!en && englishQuestion.test(clause.slice(en[0].length));
+}
+
+function questionRequest(input: string) {
+  const text = input.normalize('NFKC').replace(quoted, '…');
+  let request: 'none' | 'one' | undefined;
+  for (const sentence of text.split(/[.!?。;\n]|不过|但是|\bbut\b/i)) {
+    for (const part of sentence.split(',')) {
+      const clause = part.trim();
+      if (attribution.test(clause) || conditional.test(clause)) break;
+      // Later direct requests can grant an exception or withdraw an earlier invitation.
+      if (invitation(clause)) request = 'one';
+      else if (fewerChinese.test(clause) || fewerEnglish.test(clause)) request = 'none';
+    }
+  }
+  return request;
+}
+
+// An explicit invitation can make a one-turn exception to a general request for fewer questions.
+// Only habitRequest above can propose a lasting change.
 export function fewerQuestionsNow(input: string) {
-  return /少(?:追问|问(?:我|几个)?问题)|(?:别|不要|不用)(?:每次都?|总是?|老是?)?(?:追问|反问|[用以](?:问题|问句)(?:结尾|收尾))|\b(?:ask fewer (?:follow-up )?questions|(?:don['’]t|do not|stop) (?:always )?(?:end(?:ing)? (?:every reply|your replies|with a question)|asking (?:me )?questions))\b/i.test(
-    input
-  );
+  return questionRequest(input) === 'none';
 }
 export function invitesQuestion(input: string) {
-  return /(?:你|可以|能|请|就|随便)?问(?:我)?(?:一个|个|几个)?问题(?:吧|呀|啊)?|你问吧|问我点什么|\b(?:ask me (?:a|one|something|anything)|you can ask(?: me)?|go ahead and ask)\b/i.test(
-    input
-  );
+  return questionRequest(input) === 'one';
 }
 // Everyday sharing, not a question or a request.
 export function sharing(input: string) {
