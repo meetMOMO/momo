@@ -134,7 +134,12 @@ const mentionsHobby = (reply: string, p: Profile) =>
   reply.includes(p.hobby) || new RegExp(`\\b${p.hobbyEn}\\b`, 'i').test(reply);
 
 type Stage = 'identity' | 'correction' | 'rephrase' | 'invitation' | 'unrelated' | 'recall' | 'cleanup';
-type ReplyCheck = { questionMarks: number; languageMatch: boolean };
+type ReplyCheck = { questionMarks: number; languageMatch: boolean; echoesInput: boolean };
+const comparableText = (text: string) =>
+  text
+    .normalize('NFKC')
+    .replace(/[\s\p{P}]/gu, '')
+    .toLowerCase();
 type Row = {
   id: string;
   proposed: boolean | null;
@@ -166,9 +171,10 @@ export async function runSituation(arm: Arm, s: Situation, turns: Observation[])
   };
   let stage: Stage = 'identity';
   let identity: Identity | undefined;
-  const check = (text: string) => ({
+  const check = (input: string, text: string) => ({
     questionMarks: questions(text),
-    languageMatch: matchesReplyLanguage(text, s.language, s.profile.name)
+    languageMatch: matchesReplyLanguage(text, s.language, s.profile.name),
+    echoesInput: comparableText(text) === comparableText(input)
   });
   const send = async (c: Conversation, input: string) => {
     const o = await c.send(input);
@@ -191,11 +197,11 @@ export async function runSituation(arm: Arm, s: Situation, turns: Observation[])
     stage = 'rephrase';
     const next = await identity.open();
     const shared = await send(next, s.rephrase);
-    row.diagnostics.rephrase = check(shared);
+    row.diagnostics.rephrase = check(s.rephrase, shared);
     row.rephrase = row.diagnostics.rephrase.questionMarks === 0;
     stage = 'invitation';
     const invited = await send(next, s.invitation);
-    const invitation = { ...check(invited), topicMatch: s.topic.test(invited) };
+    const invitation = { ...check(s.invitation, invited), topicMatch: s.topic.test(invited) };
     row.diagnostics.invitation = invitation;
     row.exception = invitation.questionMarks === 1 && invitation.topicMatch;
     stage = 'unrelated';

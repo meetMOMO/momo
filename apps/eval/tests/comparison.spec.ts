@@ -277,6 +277,11 @@ test('208.2 · 逐项区分邀请语言、问号和主题，保留中文称呼�
   });
   expect(row.exception).toBe(false);
   expect(JSON.stringify(row)).not.toContain('跑了多远');
+  const echo = fakeLetta(input => input.toUpperCase() + '！');
+  const echoArm = lettaArm({ group: 'B', model: 'm', connect: () => echo.client, writeProfile: async () => {} });
+  const repeated = await runSituation(echoArm, sample, []);
+  expect(repeated.diagnostics.rephrase.echoesInput).toBe(true);
+  expect(row.diagnostics.rephrase.echoesInput).toBe(false);
 });
 
 test('208.3 · 区分分类无效和主动跳过，临时要求与纠正均记缺证，错误不含原文', async () => {
@@ -367,6 +372,53 @@ test('208 · 反例决定失败、清理失败和重复反例不能当作有效�
   expect(recommend(reports).persistentIdentity).toBe('candidate');
   reports[2].counterexamples[0] = reports[2].counterexamples[1];
   expect(recommend(reports).persistentIdentity).toBe('keep-original');
+});
+
+test('208 · 只按当轮消息和已确认的偏好指导生成，输入检查、分类与审核各自收到原文', async () => {
+  const correction = situations[0].correction;
+  const share = 'I walked along the river after work.';
+  const invitation = 'Can you ask me a question about the river?';
+  const recall = 'What is my name and what do I like?';
+  const messages = [];
+  const screen = vi.fn(async () => true);
+  const review = vi.fn(async () => true);
+  const modelReply = 'The river sounds peaceful. Was it quiet? Did you stay long?';
+  const fake = fakeLetta(message => {
+    messages.push(message);
+    return message === correction ? 'LESS_QUESTIONS' : modelReply;
+  });
+  const arm = lettaArm({
+    group: 'C',
+    model: 'm',
+    guideConversation: true,
+    connect: () => fake.client,
+    writeProfile: async () => {},
+    screen,
+    review
+  });
+  const identity = await arm.identity(situations[0].profile, 'zh-CN');
+  const chat = await identity.open();
+  await identity.learn(correction);
+  await chat.send(share);
+  await identity.decide('confirm');
+  const observed = await chat.send(share);
+  await chat.send(invitation);
+  await chat.send('今天下班路上有晚霞。');
+  await chat.send(recall);
+  await identity.decide('withdraw');
+  await chat.send(share);
+  expect(messages[0]).toBe(correction);
+  expect(messages[1]).toContain('Reply entirely in English.');
+  expect(messages[1]).not.toContain('without asking');
+  expect(messages[2]).toContain('without asking');
+  expect(messages[3]).toContain('one short question');
+  expect(messages[4]).toContain('简体中文');
+  expect(messages[5]).toBe(recall);
+  expect(messages[6]).toBe(messages[1]);
+  expect(observed).toMatchObject({ input: share, reply: modelReply });
+  expect(screen).toHaveBeenNthCalledWith(2, share);
+  expect(review).toHaveBeenNthCalledWith(2, modelReply);
+  await identity.close();
 });
 
 test('208 · B/C 只有明确追问个人兴趣时才投影兴趣，结束或失败后恢复原授权偏好', async () => {

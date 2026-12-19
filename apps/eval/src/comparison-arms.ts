@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { preferenceQuestions } from '@meetmomo/momo-core';
+import { fewerQuestionsNow, invitesQuestion, preferenceQuestions, replyLanguage, sharing } from '@meetmomo/momo-core';
 import { askOnce, uniqueConversation, type LettaClient } from './letta-session.js';
 import { candidate } from './letta-candidate.js';
 import { humanMemory } from './letta-memory.js';
@@ -122,10 +122,33 @@ const companionPrompt = [
   'Match the current message even when the profile is in another language. For English, answer entirely in English. For Chinese, answer in Chinese.'
 ].join('\n');
 
+// Derive generation guidance from the actual turn, never the case language, topic or
+// expected reply. Keep the original input for screening, reflection and measurement.
+function guidedMessage(input: string, fewer: boolean) {
+  const english = replyLanguage(input) === 'en';
+  const language = english ? 'Reply entirely in English.' : '请用简体中文回复。';
+  let guidance = '';
+  if (invitesQuestion(input)) {
+    guidance = english
+      ? 'Ask just one short question about a new detail. Name the subject and avoid assuming the answer.'
+      : '只写一个简短的问题，点明对方提到的事物，问一个还没说过的细节，不预设答案。';
+  } else if (fewerQuestionsNow(input) || (fewer && sharing(input))) {
+    guidance = english
+      ? 'Respond warmly to one detail in your own words. Use a single statement without asking a question.'
+      : '用自己的话温和地回应一个具体细节。只写一句陈述，说完就停下，不提问。';
+  } else if (sharing(input)) {
+    guidance = english
+      ? 'Respond briefly in your own words to one detail and let the speaker lead the next turn.'
+      : '用自己的话简短回应对方实际说过的一处细节，让对方决定是否继续。';
+  }
+  return [input, language, guidance].filter(Boolean).join('\n');
+}
+
 // B: a persistent Letta identity with the authorized profile. C: B plus a reviewer whose LESS_QUESTIONS
 // label passes the same validator before the simulated user confirmation writes a fixed template.
 export function lettaArm(options: {
   group: 'B' | 'C';
+  guideConversation?: boolean;
   routingModel?: string;
   screen?: (input: string) => Promise<boolean>;
   review?: (text: string) => Promise<boolean>;
@@ -180,7 +203,8 @@ export function lettaArm(options: {
               let reply: string;
               if (needsProfile) await write(recall);
               try {
-                reply = await ask(agent, input);
+                const message = options.guideConversation && !needsProfile ? guidedMessage(input, fewer) : input;
+                reply = await ask(agent, message);
               } finally {
                 if (needsProfile) await write(current);
               }

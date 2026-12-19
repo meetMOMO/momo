@@ -14,7 +14,7 @@ import { calendar, clockComplete, matchesClock } from './comparison-clock.mjs';
 import { root } from './workspace.mjs';
 import { productArm, lettaArm } from '../apps/eval/dist/comparison-arms.js';
 import { recommend, runComparison } from '../apps/eval/dist/comparison.js';
-import { nextHoldout as holdout } from '../apps/eval/dist/comparison-next.js';
+import { independentHoldout as holdout } from '../apps/eval/dist/comparison-independent.js';
 import { isolatedTrial } from '../apps/eval/dist/letta.js';
 import { prepareProvider } from '../apps/eval/dist/letta-config.js';
 import { commitProfile } from '../apps/eval/dist/letta-trial.js';
@@ -51,7 +51,8 @@ function fingerprint() {
   return hash.digest('hex');
 }
 const batch = {
-  set: 'comparison-3',
+  set: 'comparison-4',
+  candidateGuidance: 'turn-language-and-questions-1',
   calendar,
   externalBudget: 0,
   build: fingerprint(),
@@ -102,6 +103,7 @@ async function candidate(group) {
     const report = await measure(
       lettaArm({
         group,
+        guideConversation: true,
         model,
         routingModel,
         connect: () => new LettaAgentClient({ backend: 'local' }),
