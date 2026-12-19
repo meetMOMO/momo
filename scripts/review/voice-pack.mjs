@@ -24,7 +24,7 @@ export async function writeVoiceReview(
     const { input, reply, wav } = recordings[i];
     const bytes = await wav;
     assert.ok(bytes && bytes.byteLength > 44, 'Missing audio ' + id);
-    audio.push(offlineAudio(Buffer.from(bytes)));
+    audio.push(offlineAudio(Buffer.from(bytes), 32));
     scenes.push({ id, input, reply, file: id + '.wav' });
   }
   mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -42,6 +42,8 @@ export async function writeVoiceReview(
     batch,
     build,
     device: '',
+    encoding: 'pcm_s32le',
+    sampleRateHz: 24000,
     chat: summary?.chat ?? 'voice-fixture',
     config,
     coldStartMs: null,

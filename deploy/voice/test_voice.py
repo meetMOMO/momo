@@ -1,10 +1,25 @@
 from http.client import HTTPConnection, IncompleteRead
 import json
+from importlib.util import find_spec
+import struct
 import threading
 import unittest
 
 from score import CONFIGS, TONES, score
-from server import Handler, HTTPServer
+from server import Handler, HTTPServer, pcm32
+
+
+class PcmTests(unittest.TestCase):
+    @unittest.skipUnless(find_spec("numpy"), "Requires the local voice runtime")
+    def test_pcm32(self):
+        samples = [-2, -1, -0.5, 0, 2**-31, 0.5, 1, 2]
+        self.assertEqual(struct.unpack("<8i", pcm32(samples)), (
+            -(2**31), -(2**31), -(2**30), 0, 1, 2**30, 2**31 - 1, 2**31 - 1,
+        ))
+        self.assertEqual(pcm32([]), b"")
+        for invalid in (float("nan"), float("inf"), float("-inf")):
+            with self.assertRaises(ValueError):
+                pcm32([0, invalid])
 
 
 class ReceiverTests(unittest.TestCase):
@@ -55,8 +70,13 @@ class ReceiverTests(unittest.TestCase):
         self.assertEqual(run(model="0.6b").status, 400)
         self.assertEqual(run(history=[]).status, 400)
         self.assertEqual(run(tone="invalid").status, 400)
-        audio = run().read()
-        self.assertEqual(audio[:4], b"RIFF")
+        response = run()
+        self.assertEqual(response.getheader("Content-Type"), "audio/wav")
+        audio = response.read()
+        self.assertEqual(struct.unpack("<4sI4s4sIHHIIHH4sI", audio[:44]), (
+            b"RIFF", 0xFFFFFFFF, b"WAVE", b"fmt ", 16, 1, 1,
+            24_000, 96_000, 4, 32, b"data", 0xFFFFFFFF,
+        ))
         self.assertEqual(audio[44:], bytes(20))
         with self.assertRaises(IncompleteRead):
             run(text="interrupt").read()

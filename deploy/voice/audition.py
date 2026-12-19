@@ -19,12 +19,12 @@ def audition():
         rate, first = next(stream)
         elapsed = round((time.perf_counter() - start) * 1000)
         audio = first + b"".join(block for _, block in stream)
-        print(voice, "firstBytesMs", elapsed, "samples", len(audio) // 2, flush=True)
+        print(voice, "firstBytesMs", elapsed, "samples", len(audio) // 4, flush=True)
         if args.listen:
             import numpy as np
             import sounddevice
 
-            sounddevice.play(np.frombuffer(audio, dtype="<i2"), rate, blocking=True)
+            sounddevice.play(np.frombuffer(audio, dtype="<i4"), rate, blocking=True)
 
 
 if __name__ == "__main__":

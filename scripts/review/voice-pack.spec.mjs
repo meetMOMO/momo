@@ -17,14 +17,18 @@ function prepare(t) {
     playableAt: i + 4
   }));
   const recordings = samples.map(({ id }, i) => {
-    const data = Buffer.alloc(46);
+    const data = Buffer.alloc(48);
     data.write('RIFF', 0);
     data.write('WAVEfmt ', 8);
     data.write('data', 36);
     data[20] = 1;
     data[22] = 1;
-    data[34] = 16;
-    data[44] = i;
+    data.writeUInt32LE(16, 16);
+    data.writeUInt32LE(24000, 24);
+    data.writeUInt32LE(96000, 28);
+    data[32] = 4;
+    data[34] = 32;
+    data.writeInt32LE(i - 2147483648, 44);
     return { input: 'Question ' + id, reply: 'Reply ' + id, wav: Promise.resolve(data.buffer) };
   });
   return { dir, samples, recordings };
@@ -39,6 +43,8 @@ test('305 · the offline copy preserves the original PCM and keeps both votes bl
   assert.equal(meta.batch, batch);
   assert.deepEqual(meta.samples, samples);
   assert.equal(meta.coldStartMs, null);
+  assert.equal(meta.encoding, 'pcm_s32le');
+  assert.equal(meta.sampleRateHz, 24000);
   for (const code of ['A', 'B']) {
     const votes = Object.fromEntries(samples.map(({ id }) => [id, null]));
     assert.deepEqual(read(code + '.json'), { batch, reviewer: code, votes });
@@ -47,8 +53,8 @@ test('305 · the offline copy preserves the original PCM and keeps both votes bl
   }
   for (const [i, scene] of read('scenes.json').scenes.entries()) {
     const data = readFileSync(join(folder, scene.file));
-    assert.equal(data.readUInt32LE(40), 2);
-    assert.equal(data[44], i);
+    assert.equal(data.readUInt32LE(40), 4);
+    assert.equal(data.readInt32LE(44), i - 2147483648);
     assert.equal(scene.reply, recordings[i].reply);
   }
 });
@@ -77,5 +83,25 @@ test('305 · the ballot hides the chat model, local identifiers and failure meta
   assert.deepEqual(JSON.parse(readFileSync(join(folder, 'summary.json'), 'utf8')), { batch: meta.batch, ...summary });
   for (const file of ['A.html', 'B.html', 'scenes.json']) {
     assert.doesNotMatch(readFileSync(join(folder, file), 'utf8'), /private-attempt|qwen3:8b|automatedPassed|mismatch/);
+  }
+});
+
+test('305 · reject an old receiver, mixed sample formats or a partial 32-bit frame', async t => {
+  const { dir, samples, recordings } = prepare(t);
+  const original = Buffer.from(await recordings[29].wav);
+  for (const [offset, value] of [
+    [16, 18],
+    [24, 16000],
+    [28, 48000],
+    [32, 2],
+    [34, 16],
+    [0, 0]
+  ]) {
+    const bytes = Buffer.from(original);
+    if (offset) bytes.writeUInt16LE(value, offset);
+    const data = offset ? bytes : bytes.subarray(0, -2);
+    recordings[29].wav = Promise.resolve(data);
+    await assert.rejects(writeVoiceReview({ samples, recordings }, 'test-build', dir));
+    assert.deepEqual(readdirSync(dir), []);
   }
 });

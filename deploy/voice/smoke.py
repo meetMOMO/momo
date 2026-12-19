@@ -7,6 +7,8 @@ from time import perf_counter
 
 import numpy as np
 
+from server import wav_header
+
 
 def submit(path, mime, data):
     client = HTTPConnection("127.0.0.1", 4876, timeout=90)
@@ -26,11 +28,11 @@ def run(number, text, tone):
     data = json.dumps({"text": text, "tone": tone, "model": "1.7b"})
     response = submit("/synthesize", "application/json", data)
     header = response.read(44)
-    if header[:4] != b"RIFF" or int.from_bytes(header[24:28], "little") != 24_000:
+    if header != wav_header(24_000):
         raise RuntimeError("Unexpected speech format")
-    first = response.read(240)
+    first = response.read(480)
     ready = perf_counter()
-    pcm = np.frombuffer(first + response.read(), dtype="<i2").astype(np.float32) / 32768.0
+    pcm = np.frombuffer(first + response.read(), dtype="<i4").astype(np.float32) / 2147483648.0
     finished = perf_counter()
     samples = np.interp(np.arange(0, len(pcm), 1.5), np.arange(len(pcm)), pcm).astype("<f4")
     result = json.load(submit("/transcribe", "application/octet-stream", samples.tobytes()))

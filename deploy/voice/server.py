@@ -60,8 +60,6 @@ class Models:
         return self.asr.generate(samples, verbose=False).text.strip()
 
     def synthesize(self, text, tone, speaker="Serena"):
-        import numpy as np
-
         for part in self.tts.generate_custom_voice(
             text=text,
             speaker=speaker,
@@ -71,17 +69,28 @@ class Models:
             streaming_interval=0.32,
             verbose=False,
         ):
-            samples = np.asarray(part.audio, dtype=np.float32).reshape(-1)
-            if samples.size:
-                yield part.sample_rate, (np.clip(samples, -1, 1) * 32767).astype("<i2").tobytes()
+            block = pcm32(part.audio)
+            if block:
+                yield part.sample_rate, block
+
+
+def pcm32(audio):
+    import numpy as np
+
+    # Float32 rounds INT32_MAX up to 2**31. Saturate in float64 before casting.
+    samples = np.asarray(audio, dtype=np.float32).reshape(-1)
+    if not np.isfinite(samples).all():
+        raise ValueError("Invalid speech samples")
+    scaled = np.rint(samples.astype(np.float64) * 2**31)
+    return np.clip(scaled, -(2**31), 2**31 - 1).astype("<i4").tobytes()
 
 
 def wav_header(rate):
-    # Streaming PCM16, mono. Unknown lengths until the HTTP stream ends.
+    # Streaming PCM32, mono. Unknown lengths until the HTTP stream ends.
     return struct.pack(
         "<4sI4s4sIHHIIHH4sI",
         b"RIFF", 0xFFFFFFFF, b"WAVE", b"fmt ", 16, 1, 1,
-        rate, rate * 2, 2, 16, b"data", 0xFFFFFFFF,
+        rate, rate * 4, 4, 32, b"data", 0xFFFFFFFF,
     )
 
 
