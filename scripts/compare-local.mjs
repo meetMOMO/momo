@@ -9,6 +9,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { json } from 'node:stream/consumers';
 import { postgresLab } from './postgres-lab.mjs';
+import { retrievalEvidence } from './comparison-evidence.mjs';
 import { root } from './workspace.mjs';
 import { productArm, lettaArm } from '../apps/eval/dist/comparison-arms.js';
 import { recommend, runComparison } from '../apps/eval/dist/comparison.js';
@@ -22,6 +23,7 @@ import { createOllamaProvider } from '../packages/llm/dist/index.js';
 
 const model = 'qwen3:8b';
 const local = await localModel(model);
+const evidence = retrievalEvidence(holdout);
 // Each SDK arm starts in a fresh process. A rebuild between arms must invalidate the comparison.
 function fingerprint() {
   const files = globSync(
@@ -31,6 +33,7 @@ function fingerprint() {
       'apps/api/tests/comparison.local.ts',
       'apps/eval/tests/{comparison-client,letta-loopback,loopback-only}.ts',
       'scripts/compare-local.mjs',
+      'scripts/comparison-evidence.mjs',
       'pnpm-lock.yaml'
     ],
     { cwd: root }
@@ -55,10 +58,10 @@ const batch = {
 async function measure(arm) {
   const {
     reports: [report]
-  } = await runComparison([arm], holdout);
+  } = await runComparison([evidence.wrap(arm)], holdout);
   assert.equal((await localModel(model)).digest, local.digest);
   assert.equal(fingerprint(), batch.build, 'Build changed during comparison');
-  return { ...report, batch, digest: local.digest, externalCost: 0 };
+  return { ...evidence.report(report), batch, digest: local.digest, externalCost: 0 };
 }
 
 async function candidate(group) {
@@ -72,7 +75,10 @@ async function candidate(group) {
       const body = await json(request);
       assert.equal(body.model, routingModel);
       assert.ok(++calls <= 180);
-      respond(response, routingModel, await local.reply(body));
+      const received = evidence.sdk(body);
+      const reply = await local.reply(body);
+      received();
+      respond(response, routingModel, reply);
     } catch {
       response.writeHead(400, { 'x-should-retry': 'false' });
       response.end();
@@ -143,13 +149,22 @@ if (process.send) {
     console.log(JSON.stringify(report));
   };
   await postgresLab('208', ({ address }) =>
-    withProduct(address, async (request, attempts) => {
-      const report = await measure(productArm({ base: 'http://127.0.0.1', model, localModel: true, fetch: request }));
-      record({ ...report, attempts });
-    })
+    withProduct(
+      address,
+      async (request, attempts) => {
+        const report = await measure(productArm({ base: 'http://127.0.0.1', model, localModel: true, fetch: request }));
+        record({ ...report, attempts });
+      },
+      evidence.product
+    )
   );
   for (const group of ['B', 'C']) record(await isolated(group));
   const decision = recommend(reports, holdout);
+  if (reports.some(r => r.contextRetrieval.passed !== holdout.length)) {
+    decision.persistentIdentity = 'keep-original';
+    decision.reflection = 'off';
+    decision.reasons.push('missing or mismatched model input for profile recall');
+  }
   console.log(JSON.stringify(decision));
   if (decision.persistentIdentity !== 'candidate' || decision.reflection !== 'candidate') process.exitCode = 1;
 }

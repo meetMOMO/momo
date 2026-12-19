@@ -1,6 +1,7 @@
 // Only used by the opt-in, disposable database trial. The candidate SDK has no access to this process.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import type { Prompt } from '@meetmomo/momo-core';
 import { asUser, connect, isLocalUser, processJob, sql, takeJob } from '@meetmomo/momo-database';
 import { createOllamaProvider } from '@meetmomo/momo-llm';
 import { chatRoutes } from '../dist/chat/routes.js';
@@ -9,7 +10,8 @@ import { claim } from '../dist/chat/store.js';
 
 export async function withProduct(
   address: string,
-  run: (request: typeof fetch, attempts: Record<string, number>) => Promise<void>
+  run: (request: typeof fetch, attempts: Record<string, number>) => Promise<void>,
+  observe: (prompt: Prompt) => () => void = () => () => {}
 ) {
   const db = connect('postgres://momo_api:local-api@' + address + '/momo');
   const worker = connect('postgres://momo_worker:local-worker@' + address + '/momo');
@@ -23,9 +25,12 @@ export async function withProduct(
         attempts.screening++;
         return local.provider.screen(...args);
       },
-      generate(...args) {
+      async generate(...args) {
         attempts.generation++;
-        return local.provider.generate(...args);
+        const received = observe(args[0]);
+        const reply = await local.provider.generate(...args);
+        received();
+        return reply;
       },
       review(...args) {
         attempts.review++;
