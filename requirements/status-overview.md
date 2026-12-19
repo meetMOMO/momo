@@ -44,7 +44,7 @@
 | [MOMO-US-201 固定时钟回放与文本验收报告](stories/release/MOMO-US-201-evaluation.md) | High | In Review | 4/5 | — | 2026-12-17 |
 | [MOMO-US-202 外部调用费用可追踪、可限制](stories/release/MOMO-US-202-budget.md) | High | Done | 5/5 | — | 2026-12-17 |
 | [MOMO-US-203 试用边界与发布回退](stories/release/MOMO-US-203-release-decision.md) | Critical | In Review | 4/4 | MOMO-US-201 | 2026-12-17 |
-| [MOMO-US-204 验证环境、滚动部署与回退](stories/release/MOMO-US-204-deployment.md) | High | In Review | 4/5 | — | 2026-12-17 |
+| [MOMO-US-204 验证环境、滚动部署与回退](stories/release/MOMO-US-204-deployment.md) | High | In Review | 4/5 | — | 2026-12-20 |
 | [MOMO-US-205 外部服务的数据流与隐私验证](stories/release/MOMO-US-205-data-routing.md) | Critical | Done | 5/5 | — | 2026-12-17 |
 | [MOMO-US-206 文本版真实用户准入与紧急停用](stories/release/MOMO-US-206-trial-admission.md) | Critical | In Review | 3/4 | MOMO-US-003、MOMO-US-103、MOMO-US-202、MOMO-US-203、MOMO-US-204、MOMO-US-205、MOMO-US-207 | 2026-12-17 |
 | [MOMO-US-207 真实模型试聊与独立双人盲评](stories/release/MOMO-US-207-chat-review.md) | Critical | In Review | 2/4 | MOMO-US-004、MOMO-US-005、MOMO-US-104、MOMO-US-105 | 2026-12-20 |
