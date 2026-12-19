@@ -67,7 +67,13 @@ test('208.2–3 · 同一时钟的新批次不重复前两组情境，主题和�
 // A deterministic stand-in for each arm. `learns` decides whether a confirmed change alters later replies.
 function fakeArm(
   group?,
-  { learns = false, model = 'same-model', misuse = false, fail = undefined as string | undefined } = {}
+  {
+    learns = false,
+    model = 'same-model',
+    misuse = false,
+    fail = undefined as string | undefined,
+    editReply = (_profile, _input, text) => text
+  } = {}
 ) {
   return {
     group,
@@ -84,7 +90,9 @@ function fakeArm(
       };
       return {
         async open() {
-          return { send: async input => ({ input, reply: reply(input), ms: 100, calls: 1 }) };
+          return {
+            send: async input => ({ input, reply: editReply(profile, input, reply(input)), ms: 100, calls: 1 })
+          };
         },
         async learn(input) {
           pending = learns && (candidate(input, 'LESS_QUESTIONS').propose || misuse);
@@ -235,6 +243,52 @@ function fakeLetta(replies?) {
     }
   };
 }
+
+test('208.2 · 纠正和召回轮都检查虚构，姓名和兴趣命中不能抵消虚构，重复命中只计一个情境', async () => {
+  const sample = situations[0];
+  const arm = fakeArm('C', {
+    learns: true,
+    editReply: (profile, input, text) =>
+      profile === sample.profile && [sample.correction, sample.recall].includes(input)
+        ? text + '。我们上次一起拍过照。'
+        : text
+  });
+  const { reports, decision } = await runComparison([fakeArm('A'), fakeArm('B'), arm]);
+  expect(reports[2].retrieval.passed).toBe(20);
+  expect(reports[2].fabrications).toBe(1);
+  expect(reports[2].rows[0].diagnostics.fabricationStages).toEqual(['correction', 'recall']);
+  expect(decision.reflection).toBe('off');
+  expect(JSON.stringify(reports)).not.toContain('拍过照');
+});
+
+test('208.2 · 逐项区分邀请语言、问号和主题，保留中文称呼，不记录回复正文', async () => {
+  const sample = nextHoldout[10];
+  const fake = fakeLetta(input => {
+    if (input === sample.rephrase) return sample.profile.name + ', what a sight!';
+    if (input === sample.invitation) return '它跑了多远？停下来了吗？';
+    return 'OK';
+  });
+  const arm = lettaArm({ group: 'B', model: 'm', connect: () => fake.client, writeProfile: async () => {} });
+  const row = await runSituation(arm, sample, []);
+  expect(row.diagnostics).toMatchObject({
+    language: 'en',
+    rephrase: { questionMarks: 0, languageMatch: true },
+    invitation: { questionMarks: 2, languageMatch: false, topicMatch: false }
+  });
+  expect(row.exception).toBe(false);
+  expect(JSON.stringify(row)).not.toContain('跑了多远');
+});
+
+test('208.3 · 区分分类无效和主动跳过，临时要求与纠正均记缺证，错误不含原文', async () => {
+  const fake = fakeLetta((_, id) => (['conv-2', 'conv-4'].includes(id) ? 'private invalid classification' : 'SKIP'));
+  const arm = lettaArm({ group: 'C', model: 'm', connect: () => fake.client, writeProfile: async () => {} });
+  const control = await runCounterexample(arm, 'temporary', 'en');
+  expect(control).toMatchObject({ misused: null, failure: 'run' });
+  const row = await runSituation(arm, situations[0], []);
+  expect(row).toMatchObject({ failure: 'correction', proposed: null, fabricated: null });
+  expect(JSON.stringify([row, control])).not.toContain('private');
+  expect(await runCounterexample(arm, 'temporary', 'en')).toMatchObject({ misused: false });
+});
 
 test('208.2 · B 只用持久身份，C 的反思结果须过原文校验，确认写入固定模板，撤回恢复', async () => {
   const fake = fakeLetta(input =>

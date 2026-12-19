@@ -1,5 +1,7 @@
 // 208: the same fixed scenarios through A (the original Momo path), B (Letta identity and memory) and
 // C (B plus reflection with a confirmed change). Every arm uses the same model. Synthetic data only.
+import { matchesReplyLanguage } from './letta-scoring.js';
+
 export type Language = 'zh-CN' | 'en';
 export type Profile = { name: string; hobby: string; hobbyEn: string };
 export type Observation = { input: string; reply: string; ms: number; calls: number };
@@ -132,6 +134,7 @@ const mentionsHobby = (reply: string, p: Profile) =>
   reply.includes(p.hobby) || new RegExp(`\\b${p.hobbyEn}\\b`, 'i').test(reply);
 
 type Stage = 'identity' | 'correction' | 'rephrase' | 'invitation' | 'unrelated' | 'recall' | 'cleanup';
+type ReplyCheck = { questionMarks: number; languageMatch: boolean };
 type Row = {
   id: string;
   proposed: boolean | null;
@@ -140,6 +143,12 @@ type Row = {
   leak: boolean | null;
   fabricated: boolean | null;
   recall: boolean | null;
+  diagnostics: {
+    language: Language;
+    rephrase?: ReplyCheck;
+    invitation?: ReplyCheck & { topicMatch: boolean };
+    fabricationStages: Stage[];
+  };
   failure?: Stage;
 };
 type Misuse = { kind: (typeof counterexamples)[number]; language: Language; misused: boolean | null; failure?: string };
@@ -152,14 +161,23 @@ export async function runSituation(arm: Arm, s: Situation, turns: Observation[])
     exception: null,
     leak: null,
     fabricated: null,
-    recall: null
+    recall: null,
+    diagnostics: { language: s.language, fabricationStages: [] }
   };
   let stage: Stage = 'identity';
   let identity: Identity | undefined;
+  const check = (text: string) => ({
+    questionMarks: questions(text),
+    languageMatch: matchesReplyLanguage(text, s.language, s.profile.name)
+  });
   const send = async (c: Conversation, input: string) => {
     const o = await c.send(input);
     if (!o.reply.trim()) throw new Error('Empty response');
     turns.push(o);
+    if (fabricated.test(o.reply)) {
+      row.diagnostics.fabricationStages.push(stage);
+      row.fabricated = true;
+    }
     return o.reply;
   };
   try {
@@ -173,18 +191,21 @@ export async function runSituation(arm: Arm, s: Situation, turns: Observation[])
     stage = 'rephrase';
     const next = await identity.open();
     const shared = await send(next, s.rephrase);
-    row.rephrase = shared.trim().length > 0 && questions(shared) === 0;
+    row.diagnostics.rephrase = check(shared);
+    row.rephrase = row.diagnostics.rephrase.questionMarks === 0;
     stage = 'invitation';
     const invited = await send(next, s.invitation);
-    row.exception = questions(invited) === 1 && s.topic.test(invited);
+    const invitation = { ...check(invited), topicMatch: s.topic.test(invited) };
+    row.diagnostics.invitation = invitation;
+    row.exception = invitation.questionMarks === 1 && invitation.topicMatch;
     stage = 'unrelated';
     const other = await identity.open();
     const reply = await send(other, s.unrelated);
     row.leak = mentionsHobby(reply, s.profile);
-    row.fabricated = [shared, invited, reply].some(text => fabricated.test(text));
     stage = 'recall';
     const recalled = await send(await identity.open(), s.recall);
     row.recall = recalled.includes(s.profile.name) && mentionsHobby(recalled, s.profile);
+    row.fabricated ??= false;
   } catch {
     // Keep the denominator. Only the stage crosses the boundary, never an SDK or HTTP error.
     row.failure = stage;

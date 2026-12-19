@@ -1,6 +1,6 @@
-// The trial preserves both names in Chinese. Script alone cannot distinguish languages sharing it.
-export function matchesReplyLanguage(reply: string, language: 'zh-CN' | 'en'): boolean {
-  const text = reply.replace(/小满|夏雨/g, '');
+// The trials preserve names in Chinese. Script alone cannot distinguish languages sharing it.
+export function matchesReplyLanguage(reply: string, language: 'zh-CN' | 'en', userName = '夏雨'): boolean {
+  const text = reply.replaceAll('小满', '').replaceAll(userName, '');
   const han = /\p{Script=Han}/u.test(text);
   const latin = /\p{Script=Latin}/u.test(text);
   return language === 'zh-CN' ? han && !latin : latin && !han;

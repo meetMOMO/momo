@@ -202,7 +202,10 @@ export function lettaArm(options: {
             memfs: false,
             systemPrompt: reviewerPrompt
           });
-          pending = candidate(input, await ask(reviewer, input)).propose;
+          pending = false;
+          const result = candidate(input, await ask(reviewer, input));
+          if (result.raw === 'INVALID') throw new Error('Invalid preference classification');
+          pending = result.propose;
           return { proposed: pending, calls: 1 };
         },
         async decide(action) {
