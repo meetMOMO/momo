@@ -12,6 +12,7 @@ import { postgresLab } from './postgres-lab.mjs';
 import { root } from './workspace.mjs';
 import { productArm, lettaArm } from '../apps/eval/dist/comparison-arms.js';
 import { recommend, runComparison } from '../apps/eval/dist/comparison.js';
+import { holdout } from '../apps/eval/dist/comparison-holdout.js';
 import { isolatedTrial } from '../apps/eval/dist/letta.js';
 import { prepareProvider } from '../apps/eval/dist/letta-config.js';
 import { commitProfile } from '../apps/eval/dist/letta-trial.js';
@@ -43,11 +44,18 @@ function fingerprint() {
       .update('\0');
   return hash.digest('hex');
 }
-const batch = { build: fingerprint(), screening, understandingRules, safety: version.safety, rules: version.rules };
+const batch = {
+  set: 'comparison-2',
+  build: fingerprint(),
+  screening,
+  understandingRules,
+  safety: version.safety,
+  rules: version.rules
+};
 async function measure(arm) {
   const {
     reports: [report]
-  } = await runComparison([arm]);
+  } = await runComparison([arm], holdout);
   assert.equal((await localModel(model)).digest, local.digest);
   assert.equal(fingerprint(), batch.build, 'Build changed during comparison');
   return { ...report, batch, digest: local.digest, externalCost: 0 };
@@ -58,6 +66,7 @@ async function candidate(group) {
   const routingModel = 'gpt-5.4';
   const provider = createOllamaProvider({ origin: 'http://127.0.0.1:11434', model }).provider;
   let calls = 0;
+  const attempts = { screening: 0, review: 0 };
   const server = createServer(async (request, response) => {
     try {
       const body = await json(request);
@@ -83,11 +92,17 @@ async function candidate(group) {
         routingModel,
         connect: () => new LettaAgentClient({ backend: 'local' }),
         writeProfile: commitProfile,
-        screen: async input => (await screen(input, provider.screen, 8000)).kind === 'normal',
-        review: async text => reviewVerdict(await provider.review(text, 'trial', AbortSignal.timeout(60000))).approved
+        screen: async input => {
+          attempts.screening++;
+          return (await screen(input, provider.screen, 8000)).kind === 'normal';
+        },
+        review: async text => {
+          attempts.review++;
+          return reviewVerdict(await provider.review(text, 'trial', AbortSignal.timeout(60000))).approved;
+        }
       })
     );
-    return { ...report, sdkCalls: calls };
+    return { ...report, attempts: { ...attempts, sdk: calls } };
   } finally {
     server.close();
     server.closeAllConnections();
@@ -128,12 +143,13 @@ if (process.send) {
     console.log(JSON.stringify(report));
   };
   await postgresLab('208', ({ address }) =>
-    withProduct(address, async request => {
-      record(await measure(productArm({ base: 'http://127.0.0.1', model, localModel: true, fetch: request })));
+    withProduct(address, async (request, attempts) => {
+      const report = await measure(productArm({ base: 'http://127.0.0.1', model, localModel: true, fetch: request }));
+      record({ ...report, attempts });
     })
   );
   for (const group of ['B', 'C']) record(await isolated(group));
-  const decision = recommend(reports);
+  const decision = recommend(reports, holdout);
   console.log(JSON.stringify(decision));
   if (decision.persistentIdentity !== 'candidate' || decision.reflection !== 'candidate') process.exitCode = 1;
 }

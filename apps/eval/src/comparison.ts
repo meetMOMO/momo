@@ -294,13 +294,16 @@ export type ArmReport = ReturnType<typeof armReport>;
 
 // AC3 thresholds. Missing evidence or a failure never counts as a pass. Reflection that does not reduce
 // repeated errors compared with identity alone stays off.
-export function recommend(reports: ArmReport[]) {
+export function recommend(reports: ArmReport[], scenarios = situations) {
   const byGroup = Object.fromEntries(reports.map(r => [r.group, r])) as Partial<Record<'A' | 'B' | 'C', ArmReport>>;
   const complete = (r?: ArmReport) =>
     !!r &&
     r.failures.length === 0 &&
-    r.situations === situations.length &&
-    situations.every(s => r.rows.some(row => row.id === s.id && !Object.values(row).includes(null))) &&
+    r.situations === 20 &&
+    r.rows.length === 20 &&
+    scenarios.length === 20 &&
+    new Set(scenarios.map(s => s.id)).size === 20 &&
+    scenarios.every(s => r.rows.some(row => row.id === s.id && !Object.values(row).includes(null))) &&
     r.misuse.of === counterexamples.length * 2 &&
     (['en', 'zh-CN'] as const).every(language =>
       counterexamples.every(kind =>
@@ -347,5 +350,5 @@ export async function runComparison(arms: Arm[], scenarios = situations) {
       for (const kind of counterexamples) misuse.push(await runCounterexample(arm, kind, language));
     reports.push(armReport(arm, rows, misuse, turns));
   }
-  return { type: 'letta-comparison', scenarios: scenarios.length, reports, decision: recommend(reports) };
+  return { type: 'letta-comparison', scenarios: scenarios.length, reports, decision: recommend(reports, scenarios) };
 }

@@ -7,11 +7,33 @@ import { chatRoutes } from '../dist/chat/routes.js';
 import { createEngine, executeTurn } from '../dist/chat/engine.js';
 import { claim } from '../dist/chat/store.js';
 
-export async function withProduct(address: string, run: (request: typeof fetch) => Promise<void>) {
+export async function withProduct(
+  address: string,
+  run: (request: typeof fetch, attempts: Record<string, number>) => Promise<void>
+) {
   const db = connect('postgres://momo_api:local-api@' + address + '/momo');
   const worker = connect('postgres://momo_worker:local-worker@' + address + '/momo');
   const local = createOllamaProvider({ origin: 'http://127.0.0.1:11434' });
-  const engine = createEngine(db, local.provider, isLocalUser);
+  const attempts = { screening: 0, generation: 0, review: 0 };
+  const engine = createEngine(
+    db,
+    {
+      ...local.provider,
+      screen(...args) {
+        attempts.screening++;
+        return local.provider.screen(...args);
+      },
+      generate(...args) {
+        attempts.generation++;
+        return local.provider.generate(...args);
+      },
+      review(...args) {
+        attempts.review++;
+        return local.provider.review(...args);
+      }
+    },
+    isLocalUser
+  );
   let now = Date.parse('2026-12-01T04:00:00Z');
   engine.clock = () => new Date(now);
   let registered: string;
@@ -44,7 +66,7 @@ export async function withProduct(address: string, run: (request: typeof fetch) 
         }
       }
       return response;
-    });
+    }, attempts);
   } finally {
     await Promise.all([worker.$client.end(), db.$client.end()]);
   }

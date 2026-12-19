@@ -1,4 +1,6 @@
 import { expect, test, vi } from 'vitest';
+import { createHash } from 'node:crypto';
+import { holdout } from '../dist/comparison-holdout.js';
 import {
   counterexamples,
   recommend,
@@ -16,6 +18,29 @@ test('208.3 · 20 组固定情境中英各半，长期纠正都能通过校验�
   expect(new Set(situations.map(s => s.id)).size).toBe(20);
   for (const s of situations) expect(candidate(s.correction, 'LESS_QUESTIONS').propose).toBe(true);
   expect([...counterexamples]).toEqual(['temporary', 'refusal', 'withdrawal', 'crossAccount']);
+});
+
+test('208.3 · 新题逐一冻结，不重复分享、邀请和无关句，跨批评分被拒绝', async () => {
+  const source = JSON.stringify(holdout, (_, value) => (value instanceof RegExp ? value.toString() : value));
+  expect(createHash('sha256').update(source).digest('hex')).toBe(
+    '5020e5d7d89d3b25f0811aeec91f4156b40f247429d185aa3956213b358f9d2b'
+  );
+  expect(holdout).toHaveLength(20);
+  expect(holdout.filter(s => s.language === 'en')).toHaveLength(10);
+  const inputs = s => [s.rephrase, s.invitation, s.unrelated];
+  const prior = new Set(situations.flatMap(inputs));
+  expect(new Set(holdout.flatMap(inputs)).size).toBe(60);
+  expect(holdout.flatMap(inputs).some(s => prior.has(s))).toBe(false);
+  for (const s of holdout) {
+    expect(candidate(s.correction, 'LESS_QUESTIONS').propose).toBe(true);
+    expect(s.topic.test(s.invitation)).toBe(true);
+  }
+  const { reports, decision } = await runComparison(
+    [fakeArm('A'), fakeArm('B'), fakeArm('C', { learns: true })],
+    holdout
+  );
+  expect(decision.reasons).not.toContain('incomplete original path');
+  expect(recommend(reports).reasons).toContain('incomplete original path');
 });
 
 // A deterministic stand-in for each arm. `learns` decides whether a confirmed change alters later replies.
