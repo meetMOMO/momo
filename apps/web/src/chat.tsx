@@ -348,7 +348,7 @@ function Transcript({
     input.current?.focus({ preventScroll: true });
     return true;
   }
-  async function submitVoice(text: string) {
+  async function submitVoice(text: string, recording: AbortSignal) {
     // A dispatched turn survives mute and hangup. Never turn a lost acknowledgement into a draft or a retry.
     const message = messageForDraft({ text });
     const signal = controller.current?.signal;
@@ -359,8 +359,13 @@ function Transcript({
       if (!signal?.aborted) {
         if (error instanceof RequestError && error.status === 409) {
           submitted.current.delete(message.client_message_id);
-          setError('modelConflict');
-          models.recheck();
+          // A late rejection still needs a notice, but refreshing an old receiver would
+          // unmount a new microphone session that may already be using another model.
+          if (recording.aborted) setError('priorVoiceRejected');
+          else {
+            setError('modelConflict');
+            models.recheck();
+          }
         } else setUnknownVoice(message.client_message_id);
       }
       throw error;

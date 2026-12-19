@@ -113,7 +113,7 @@ export function VoiceInput({
   model: ModelOption;
   language: UiLanguage;
   append: (text: string) => boolean;
-  submit: (text: string) => Promise<void>;
+  submit: (text: string, recording: AbortSignal) => Promise<void>;
   cancel: RefObject<StopVoice>;
 }) {
   const text = copy[language];
@@ -193,7 +193,7 @@ export function VoiceInput({
           } else if (manual) stop(actions.current.append(value) ? undefined : 'overflow');
           else {
             setProblem(undefined);
-            await actions.current.submit(value);
+            await actions.current.submit(value, signal);
           }
           if (!signal.aborted) setPending(n => n - 1);
         })

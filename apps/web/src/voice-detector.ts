@@ -4,6 +4,7 @@ export type CaptureProblem = 'permission' | 'unsupported' | 'detector' | 'durati
 export type Activity = 'listening' | 'candidate' | 'speaking';
 
 const maxSamples = 90 * 16000;
+const frameTimeoutMs = 5000;
 
 // The pinned Auricle patch lets us own the permission race and drain an unfinished
 // segment with silence after releasing the mic. Its WASM is bundled by Vite.
@@ -41,7 +42,12 @@ export async function capture(
   let lastEnd = -1;
   let elapsed = 0;
   let drainUntil = 0;
-  let timeout = window.setTimeout(() => fail('detector'), 30000);
+  let timeout: number;
+  function expectProgress(withinMs: number) {
+    clearTimeout(timeout);
+    timeout = window.setTimeout(() => fail('detector'), withinMs);
+  }
+  expectProgress(30000);
   const pieces: Float32Array[] = [];
   let length = 0;
   const stop = () => {
@@ -80,6 +86,9 @@ export async function capture(
     elapsed = tMs;
     if (signal.aborted) return;
     if (!drainUntil) {
+      // Silent audio also produces frames. A stalled worker must not leave a live microphone
+      // waiting forever. The detector runs independently of ASR and submission requests.
+      expectProgress(frameTimeoutMs);
       if (manual ? elapsed > 90000 : confirmed && elapsed - start > 90000) fail('duration');
       return;
     }
@@ -98,14 +107,14 @@ export async function capture(
   try {
     await detector.start();
     if (signal.aborted) return stop();
-    clearTimeout(timeout);
+    expectProgress(frameTimeoutMs);
     // Separate utterances after sustained silence, tolerating short mid-sentence pauses.
     detector.setThresholds(0, 0.5, 0.35, 864, 160);
     activity('listening');
     return () => {
       // finishCapture stops all tracks immediately, then supplies 48 silent 32 ms frames.
       drainUntil = elapsed + 1408;
-      timeout = window.setTimeout(() => fail('detector'), 3000);
+      expectProgress(3000);
       detector.finishCapture();
     };
   } catch (error) {

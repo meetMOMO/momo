@@ -148,6 +148,183 @@ async function call(page: Page) {
   await expect(page.getByText('收音中', { exact: true })).toBeVisible({ timeout: 15000 });
 }
 
+// Both destinations are simulated. The only permitted upload is the exact virtual microphone
+// segment sent to the same-origin ASR route. No test data leaves this browser and its fixture.
+for (const provider of ['ollama', 'openai'])
+  test(`303/304 · ${provider} 转写成功、失败和取消时，未发送内容不落盘或外传`, async ({ page }) => {
+    const marker = 'UNSENTVOICE8257';
+    const pcm = Buffer.from(new Float32Array(8192).fill(0.25).buffer);
+    const leaks: string[] = [];
+    const containsVoice = (value: string | Buffer) =>
+      value.includes(marker) ||
+      value.includes(pcm.toString('base64').slice(0, 64)) ||
+      (Buffer.isBuffer(value) && value.includes(pcm.subarray(0, 64)));
+    page.on('console', message => {
+      if (containsVoice(message.text()) || /Float32Array|ArrayBuffer/.test(message.text())) leaks.push('console');
+    });
+    page.on('pageerror', error => {
+      if (containsVoice(error.message)) leaks.push('exception');
+    });
+    page.on('websocket', socket =>
+      socket.on('framesent', ({ payload }) => {
+        if (containsVoice(payload)) leaks.push('websocket');
+      })
+    );
+    const state = await setup(page);
+    if (provider === 'openai') {
+      await page.getByLabel('聊天模型', { exact: true }).selectOption(provider);
+      await button(page, '语音输入').click();
+    }
+    const origin = new URL(page.url()).origin;
+    await page.route('**/*', async route => {
+      const req = route.request();
+      const url = new URL(req.url());
+      const allowed =
+        url.origin === origin &&
+        !containsVoice(decodeURIComponent(url.href)) &&
+        !containsVoice(JSON.stringify(req.headers())) &&
+        ((req.method() === 'GET' && !req.postDataBuffer()) ||
+          (req.method() === 'POST' &&
+            url.pathname === '/api/local/transcribe' &&
+            !url.search &&
+            req.postDataBuffer()?.equals(pcm)));
+      if (allowed) return route.fallback();
+      leaks.push('unexpected request');
+      return route.abort();
+    });
+    const snapshot = () =>
+      page.evaluate(async () => ({
+        local: { ...localStorage },
+        session: { ...sessionStorage },
+        databases: await indexedDB.databases(),
+        caches: await caches.keys(),
+        cookie: document.cookie
+      }));
+    const before = await snapshot();
+    await page.evaluate(() => {
+      // Also catch write-then-delete attempts between the storage snapshots.
+      const browser = window as any;
+      browser.writes = 0;
+      for (const [target, key] of [
+        [Storage.prototype, 'setItem'],
+        [IDBFactory.prototype, 'open'],
+        [IDBObjectStore.prototype, 'put'],
+        [IDBObjectStore.prototype, 'add'],
+        [Cache.prototype, 'put'],
+        [navigator, 'sendBeacon']
+      ] as const) {
+        const original = target[key];
+        (target as any)[key] = function (...args: unknown[]) {
+          browser.writes++;
+          return Reflect.apply(original, this, args);
+        };
+      }
+    });
+    await draft(page).fill(marker + 'draft');
+    state.transcribe = async () => ({ json: { text: marker + 'text' } });
+    async function record() {
+      await button(page, '点按录音').click();
+      await expect(page.getByText('收音中')).toBeVisible({ timeout: 15000 });
+      await signal(page, 'segment');
+    }
+    await record();
+    await button(page, '完成').click();
+    await released(page);
+    const expected = marker + 'draft ' + marker + 'text';
+    await expect(draft(page)).toHaveValue(expected);
+    await record();
+    await button(page, '取消').click();
+    await released(page);
+    expect(state.asr).toHaveLength(1);
+    state.transcribe = async () => ({ status: 503, json: { text: marker + 'error' } });
+    await record();
+    await button(page, '完成').click();
+    await released(page);
+    await expect(page.getByRole('alert')).toContainText('本机转写失败');
+    const delayed = [];
+    state.transcribe = () => new Promise(resolve => delayed.push(resolve));
+    await record();
+    await button(page, '完成').click();
+    await expect.poll(() => delayed.length).toBe(1);
+    await button(page, '取消').click();
+    delayed[0]({ json: { text: marker + 'cancelled' } });
+    await call(page);
+    await signal(page, 'segment');
+    await expect.poll(() => delayed.length).toBe(2);
+    await button(page, '静音').click();
+    await released(page);
+    delayed[1]({ json: { text: marker + 'muted' } });
+    await button(page, '挂断').click();
+    await expect(draft(page)).toHaveValue(expected);
+    expect(await snapshot()).toEqual(before);
+    expect(await page.evaluate(() => (window as any).writes)).toBe(0);
+    await page.reload();
+    await expect(button(page, '语音输入')).toBeVisible();
+    await expect(draft(page)).toHaveValue('');
+    expect(state.asr).toHaveLength(4);
+    expect(state.posts).toHaveLength(0);
+    expect(leaks).toEqual([]);
+  });
+
+test('303/304 · 静音帧与慢转写不会误停，检测器卡死时关麦并作废迟到转写', async ({ page }) => {
+  test.setTimeout(45000);
+  const state = await setup(page);
+  await draft(page).fill('保留文字');
+  let late;
+  state.transcribe = () =>
+    new Promise(resolve => {
+      late = resolve;
+    });
+  await call(page);
+  await signal(page, 'segment');
+  await expect.poll(() => state.asr.length).toBe(1);
+  // The virtual microphone supplies only silent frames. Wait past the five-second frame deadline.
+  await page.waitForTimeout(5500);
+  expect(await active(page)).toBe('live');
+  await expect(page.getByText(/本机转写中/)).toBeVisible();
+  await page.evaluate(() => (window as any).worker.terminate());
+  await expect(page.getByRole('alert')).toContainText('人声检测器不可用', { timeout: 10000 });
+  await released(page);
+  late({ json: { text: '迟到文字' } });
+  await expect(button(page, '接通')).toBeVisible();
+  await expect(draft(page)).toHaveValue('保留文字');
+  expect(state.posts).toHaveLength(0);
+});
+
+test('304 · 上次接通的 409 迟到时提示失败，保留新模型的录音和发送权限', async ({ page }) => {
+  const state = await setup(page);
+  await page.getByLabel('聊天模型', { exact: true }).selectOption('openai');
+  await button(page, '语音输入').click();
+  await call(page);
+  let rejectPrevious: () => void;
+  const waiting = new Promise<void>(resolve => {
+    rejectPrevious = resolve;
+  });
+  let previous = 0;
+  await page.route('**/conversations/first/turns', async route => {
+    const request = route.request();
+    if (request.method() !== 'POST' || request.postDataJSON().externalModel !== 'cloud-model') return route.fallback();
+    previous++;
+    await waiting;
+    return route.fulfill({ status: 409, json: { error: 'conflict' } });
+  });
+  await signal(page, 'segment');
+  await expect.poll(() => previous).toBe(1);
+  await button(page, '挂断').click();
+  await released(page);
+  await page.getByLabel('聊天模型', { exact: true }).selectOption('ollama');
+  await button(page, '语音输入').click();
+  await call(page);
+  rejectPrevious();
+  await expect(page.getByRole('alert')).toContainText('先前的语音消息未能发送');
+  expect(await active(page)).toBe('live');
+  await signal(page, 'segment');
+  await expect.poll(() => state.posts).toEqual([{ client_message_id: expect.any(String), input: '第2段' }]);
+  await button(page, '挂断').click();
+  await released(page);
+  expect(previous).toBe(1);
+});
+
 test('303 · 真实检测器过滤静音、误触发，松开即关麦，停顿只追加一次', async ({ page }) => {
   const state = await setup(page);
   await expect(page.getByLabel('语音模式')).toHaveValue('manual');
