@@ -375,7 +375,7 @@ pnpm eval:compare:local
 pnpm nx run @meetmomo/momo-llm:build && node scripts/screen-local.mjs
 ```
 
-- [会话复验](../requirements/plans/2026-12-20-v05.md)区分 H1–H6 诊断与七个固定日期。普通 CI 的 `pnpm test:chat` 只跑离线回归。[时间题](../requirements/plans/2026-12-20-temporal.md)的失败、降级与缺答留在分母中。执行 `pnpm eval:temporal --replay B052` 可单独诊断一题，不会写回整批成绩。安全复验分别报告分类与路由错误编号，仍需独立留出集和人工处置演练。
+- [会话复验](../requirements/plans/2026-12-20-v05.md)区分 H1–H6 诊断与七个固定日期。普通 CI 的 `pnpm test:chat` 只跑离线回归。[时间题](../requirements/plans/2026-12-20-temporal.md)的失败、降级与缺答留在分母中。执行 `pnpm eval:temporal --replay B052` 可单独诊断一题，不会写回整批成绩。安全回归分别报告分类与路由错误编号。[安全负责人的独立留出](../requirements/plans/2026-12-20-safety.md)由本人在仓库外保管与执行。该工具只输出汇总和失败编号，不能替代人工处置演练。
 - [独立文本盲评](../requirements/plans/2026-12-20-blind.md)先执行 `pnpm nx run @meetmomo/momo-api:build`，再运行 `node scripts/review/blind-local.mjs --ollama`。30 段回复和当轮轨迹写入新的本机目录。两位评审各自只打开一份离线页面，使用同批轨迹汇总。
 - 本机三组对照使用临时账号和隔离的 Letta 进程。SDK 的兼容模型名仅用于路由，实际请求交给本机 Ollama。任一候选达不到采用条件时退出码非零，核对报告中的失败阶段和建议。与外部模型入口 `pnpm eval:compare` 分开运行。
 - [麦克风和朗读](../docs/local-voice.md)仅在本机另开环境验证，文本试聊期间关闭两项。
