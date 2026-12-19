@@ -1062,3 +1062,16 @@ test('104.5 · H6：两账号同城不同偏好，忘记居住地后重放、刷
   assert.match(JSON.stringify(prompts.at(-1)), /苏州/);
   assert.match(JSON.stringify(prompts.at(-1)), /跑步/);
 });
+
+test('109 · 英文两句自我介绍含汉字姓名，在新会话里同时追问称呼和兴趣', async t => {
+  const { a, provider, send, take, finish, prompts } = await setup(t);
+  provider.localModel = 'qwen3:8b';
+  const { job } = await send('My name is 安宁. I like swimming.', await a.create());
+  await finish(await take(job));
+  await send('What is my name and what do I like?', await a.create());
+  const prompt = prompts.at(-1);
+  assert.equal(prompt.language, 'en');
+  assert.equal(prompt.userName, '安宁');
+  assert.ok(prompt.context.includes('You mentioned that you like swimming.'));
+  assert.deepEqual(prompt.history, []);
+});

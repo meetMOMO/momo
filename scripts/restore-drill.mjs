@@ -75,6 +75,8 @@ try {
     'api',
     'node',
     '--test',
+    // Bound concurrent test files sharing one Postgres. In-test races still run in parallel.
+    '--test-concurrency=2',
     '--test-timeout=30000',
     ...['memory', 'conversation', 'routing', 'beta'].map(group => `apps/api/tests/${group}.integration.ts`)
   ]);

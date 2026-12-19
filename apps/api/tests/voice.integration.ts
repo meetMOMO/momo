@@ -187,3 +187,47 @@ test('305 · revocation cancels a pending generator before its first bytes arriv
   assert.equal(cancelled, true);
   assert.equal((await request('/audio/' + ticket.id)).status, 404);
 });
+
+for (const failure of ['offline', 'timeout', 'interruption'])
+  test(`305 · ${failure} keeps the reply and allows further chat without resynthesizing it`, async t => {
+    const { engine, send, request, issue, toggle, id } = await setup(t);
+    engine.localSpeech = '1.7b';
+    engine.channels.speech = true;
+    await toggle(true);
+    const reply = await send('今天去散步了');
+    const ticket = await (await issue(reply.reply_id)).json();
+    const path = '/audio/' + ticket.id;
+    let attempts = 0;
+    const originalTimeout = engine.timeoutMs;
+    if (failure === 'timeout') engine.timeoutMs = 1000;
+    engine.synthesize = async () => {
+      attempts++;
+      if (failure === 'offline') throw new Error('receiver offline');
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(Uint8Array.of(1, 2));
+        },
+        pull(controller) {
+          if (failure === 'interruption') controller.error(new Error('receiver interrupted'));
+          // The timeout case leaves the HTTP body open without sending further bytes.
+        }
+      });
+      return new Response(body, { headers: { 'Content-Type': 'audio/wav' } });
+    };
+    const response = await request(path);
+    if (failure === 'offline') {
+      assert.equal(response.status, 503);
+      assert.deepEqual(await response.json(), { error: 'unavailable' });
+    } else {
+      const reader = response.body.getReader();
+      assert.deepEqual((await reader.read()).value, Uint8Array.of(1, 2));
+      await assert.rejects(reader.read(), /speech interrupted/);
+    }
+    engine.timeoutMs = originalTimeout;
+    assert.equal((await request(path)).status, 404);
+    assert.equal((await issue(reply.reply_id)).status, 404);
+    const next = await send('接着聊');
+    const history = await (await request('/conversations/' + id + '/turns')).json();
+    assert.deepEqual(history.replies, [reply, next]);
+    assert.equal(attempts, 1);
+  });

@@ -83,6 +83,8 @@ for (const scope of ['conversation', 'extra'])
     await send('我说错了，不是三亚，是海口', middle);
     await send('我说错了，不是海口，是琼海', await a.create());
     assert.match(await send('我现在住哪儿？', recall), /琼海/);
+    await send('接着说。', recall);
+    assert.match(prompt(), /琼海/);
     const [revisionSource] = await a.query(sql`select source_no from turns where conversation_id=${middle}`);
     assert.deepEqual(await a.query(sql`select source_no from memory_sources`), [revisionSource]);
     if (scope === 'conversation') {
@@ -91,8 +93,8 @@ for (const scope of ['conversation', 'extra'])
       const body = { key: 'housing', extras: [revisionSource.source_no] };
       const preview = await (await a.request('/deletions/preview', 'POST', body)).json();
       assert.equal(preview.facts, 2);
-      const [{ source_no }] = await a.query(sql`select source_no from turns where conversation_id=${recall}`);
-      assert.ok(preview.fragments.some(f => f.source === source_no && f.required));
+      const derived = await a.query(sql`select source_no from turns where conversation_id=${recall}`);
+      for (const row of derived) assert.ok(preview.fragments.some(f => f.source === row.source_no && f.required));
       const erased = await a.request('/deletions', 'POST', { ...body, revision: preview.revision });
       assert.equal(erased.status, 201);
       const { id } = await erased.json();

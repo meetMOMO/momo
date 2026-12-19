@@ -205,3 +205,10 @@ test('303/304 · 否定旧址后省略主语，只有当前地址可成为事实
     expect(proposals(text, at)).toEqual([]);
   }
 });
+
+test('109 · 英文句点也能结束含中文名字的介绍，仍排除假设和引语', () => {
+  const values = (text: string) => proposals(text, at).map(p => p.value);
+  expect(values('My name is 夏雨. I like photography.')).toEqual(['夏雨', '摄影']);
+  expect(values('Suppose my name is 夏雨. I enjoy reading.')).toEqual(['阅读']);
+  expect(values('She said “My name is 夏雨. I like photography.”')).toEqual([]);
+});

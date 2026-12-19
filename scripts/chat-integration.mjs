@@ -18,6 +18,8 @@ try {
     'api',
     'node',
     '--test',
+    // Bound concurrent test files sharing one Postgres. In-test races still run in parallel.
+    '--test-concurrency=2',
     '--test-timeout=30000',
     'apps/api/tests/*.integration.ts'
   );

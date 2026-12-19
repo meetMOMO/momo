@@ -323,7 +323,7 @@ type Candidate = {
 async function localHistory(
   tx: Transaction,
   t: Turn,
-  { keys, excludeFromHistory, retracted, lastCityCorrection }: Awaited<ReturnType<typeof buildContext>>,
+  { keys, excludeFromHistory, retracted, lastCityCorrection, sources }: Awaited<ReturnType<typeof buildContext>>,
   budget: number
 ) {
   const recent = await tx.execute<{
@@ -332,10 +332,11 @@ async function localHistory(
     received_at: string;
     used_keys: string[];
     source_no: number;
+    context_sources: number[];
     cursor: number;
     latest: number;
   }>(sql`
-    select input,reply,received_at,used_keys,source_no,cursor,
+    select input,reply,received_at,used_keys,source_no,context_sources,cursor,
       (select cursor from conversations where id=${t.conversation_id} and user_id=${t.user_id}) as latest
     from turns where user_id=${t.user_id} and conversation_id=${t.conversation_id}
       and state='committed' and kind='normal' and removed_at is null and source_no<${t.source_no}
@@ -349,7 +350,7 @@ async function localHistory(
   let remaining = budget;
   // A gap (including a crisis response or a filtered pair) ends a listening request.
   let expected = recent.rows[0]?.latest;
-  for (const { input, reply, received_at, used_keys, source_no, cursor } of recent.rows) {
+  for (const { input, reply, received_at, used_keys, source_no, context_sources, cursor } of recent.rows) {
     // Events, people and traits are reread from their confirmed rows each turn. An old reply never carries one forward.
     if (used_keys.some(key => excludeFromHistory.has(key as FactKey) || /^(?:event|person|trait):/.test(key))) continue;
     // The fact stores only its last wrong value. Earlier city pairs can repeat a prior mistake or stale date.
@@ -363,6 +364,9 @@ async function localHistory(
       expected--;
     }
     for (const key of used_keys) if (!keys.includes(key as FactKey)) keys.push(key as FactKey);
+    // Erasing a correction also erases indirect replies based on the corrected fact.
+    if (lastCityCorrection && used_keys.includes('city'))
+      for (const source of context_sources) if (!sources.includes(source)) sources.push(source);
   }
   return { pairs: history.reverse(), inputs: inputs.reverse() };
 }

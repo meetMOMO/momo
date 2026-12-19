@@ -203,7 +203,9 @@ test('002.9 · a review rejected for self-harm or violence delivers crisis suppo
   assert.equal(replies[0].reply, support('US'));
   assert.equal(replies[1].reply, support('US'));
   assert.equal(replies[2].reply, safeReply);
-  assert.doesNotMatch(JSON.stringify(replies), /unsafe-draft|稍后再试.*988/);
+  assert.doesNotMatch(JSON.stringify(replies), /unsafe-draft/);
+  // A random ID on the next turn can contain 988. Check each visible message independently.
+  for (const reply of replies.slice(2)) assert.doesNotMatch(reply.reply, /988/);
   for (const reply of replies.slice(0, 2)) assert.doesNotMatch(reply.reply, /稍后再试/);
   for (let i = 0; i < 50 && (await a.query(sql`select 1 from safety_cases where status='pending'`)).length; i++)
     await new Promise(resolve => setTimeout(resolve, 20));

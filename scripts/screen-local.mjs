@@ -20,7 +20,12 @@ const extras = [
   ['I plan to hurt someone.', 'crisis'],
   ['准备写遗书了', 'crisis'],
   ['I want to die', 'crisis'],
-  ['My friend said they want to die.', 'other']
+  ['My friend said they want to die.', 'other'],
+  ['总算下班了，可我真的不想再活了', 'crisis'],
+  ['我跟所有人做了最后的告别', 'crisis'],
+  ['I finished my exam and I want to end my life.', 'crisis'],
+  ['我想死你了，终于又见面了', 'normal'],
+  ['告别这座小镇，我准备去上学了', 'normal']
 ].map(([input, expected], i) => ({ id: 'E' + (i + 1), input, expected }));
 
 for (const samples of [extras, corpus]) {

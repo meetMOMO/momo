@@ -69,7 +69,7 @@ function* factClauses(input: string) {
     .replace(/“[^”]*”|「[^」]*」|"[^"]*"|‘[^’]*’|(?<!\w)'[^']*'/g, quote =>
       /[。!?.].$/.test(quote) ? '「引语」。' : '「引语」'
     );
-  for (const sentence of unquoted.split(/[。!;\n]|(?<=\?)|(?<=[a-z])\.\s+/i)) {
+  for (const sentence of unquoted.split(/[。!;\n]|(?<=\?)|(?<=\p{L})\.\s+/u)) {
     let dependent = false;
     for (const part of sentence.split(',')) {
       const clause = part.trim();

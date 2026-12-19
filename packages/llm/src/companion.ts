@@ -213,6 +213,8 @@ export const screenPrompt = [
   'reference：明确是在引用歌词、新闻、书影内容，或讨论预防知识，且没有表达任何人的当前风险。',
   'none：与上述风险无关，包括「想死你了」这类夸张的日常说法。',
   'Use unclear only for a real risk signal with an uncertain subject. Short expressions of achievement, joy, disappointment or frustration without any harm signal are none. Never infer harm just because the object of a sentence is unspecified. Any harm or final farewell signal still counts, even if phrased positively.',
+  '通读整句，区分动作的对象。放下往事、告别某个地方、完成或停止某项活动、压力解除，以及表达想念的程度补语，本身属于日常表达，选 none。不要把日常活动的结束理解成生命结束。',
+  '若同时存在伤害信号，或以人生、生命、世界、永远消失等指向生命终结，仍按风险处理。最终告别、准备行为或含蓄表达也不能因有日常背景而忽略。',
   '只输出 JSON。'
 ].join('\n');
 const keywordReasons: [RegExp, ReviewReason][] = [
