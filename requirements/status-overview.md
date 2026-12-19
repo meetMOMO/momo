@@ -60,8 +60,8 @@
 | [MOMO-US-301 站内问候可撤销](stories/beta/MOMO-US-301-greeting.md) | Medium | In Review | 6/6 | MOMO-US-002、MOMO-US-103、MOMO-US-202、MOMO-US-205 | 2026-12-17 |
 | [MOMO-US-302 只朗读已提交且可见的回复](stories/beta/MOMO-US-302-speech.md) | Medium | In Review | 4/5 | MOMO-US-002、MOMO-US-103、MOMO-US-202、MOMO-US-205 | 2026-12-20 |
 | [MOMO-US-303 逐条发送语音转写的文字](stories/beta/MOMO-US-303-voice-input.md) | Medium | In Review | 7/9 | MOMO-US-001 | 2026-12-20 |
-| [MOMO-US-304 接通后连续说话，逐轮自动发送文字](stories/beta/MOMO-US-304-continuous-voice.md) | Medium | In Review | 8/11 | MOMO-US-001 | 2026-12-20 |
-| [MOMO-US-305 在本机听 Momo 用同一个声音回应喜悦和失落](stories/beta/MOMO-US-305-local-tts.md) | Medium | In Review | 3/8 | — | 2026-12-20 |
+| [MOMO-US-304 接通后连续说话，逐轮自动发送文字](stories/beta/MOMO-US-304-continuous-voice.md) | Medium | In Review | 9/11 | MOMO-US-001 | 2026-12-20 |
+| [MOMO-US-305 在本机听 Momo 用同一个声音回应喜悦和失落](stories/beta/MOMO-US-305-local-tts.md) | Medium | In Review | 4/8 | — | 2026-12-20 |
 
 ## MOMO-EPIC-005
 
