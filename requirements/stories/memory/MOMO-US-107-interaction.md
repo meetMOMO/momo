@@ -5,7 +5,7 @@ status: In Review
 priority: High
 epic: MOMO-EPIC-002
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-20
 tags: [letta, reflection, preferences]
 dependsOn: [MOMO-US-005, MOMO-US-006, MOMO-US-101]
 ---
@@ -19,6 +19,8 @@ dependsOn: [MOMO-US-005, MOMO-US-006, MOMO-US-101]
 第一版只学一条有适用场景的交流习惯。独立反思智能体只能提出预设类别或跳过。由 Momo 校验来源、版本与授权，使用固定模板。模型不能直接把输出写进人格或系统指令。评估中模拟确认，接入记忆页后才验收用户操作。产品路径已接入：反思开关为 `accounts.reflection`，与 [106](MOMO-US-106-memory-review.md) 共用候选表和记忆页的确认、拒绝、撤回流程。校验规则与评估用例一致，只接受本人长期、限定在分享日常小事的请求。确认后，分享小事的回复只保留问题前的陈述，用户邀请时只保留一个问题。当轮的纠正立即生效但不跨会话。关闭反思后不再提出候选，已确认的习惯继续生效直到撤回；关闭记忆期间不使用。[106](MOMO-US-106-memory-review.md) 单独处理有时间的经历。
 
 [Ollama 历史批次](../../plans/2026-12-17-multilingual.md#ollama-历史结果)的 23 个会话中，临时/长期分类 4/4，问句行为 2/4，整体未通过。模拟确认写入的是固定规则。分类命中不能证明用户已确认或回复行为已稳定改变。[Letta + `gpt-6.2-sol` 三个版本](../../plans/2026-12-17-multilingual.md#当前候选方案)分类和问句行为均各 4/4。首轮和 v2 各有一次无关兴趣引用，v3 未检出。v3 确认前后中英文分享各有 0/3 条带问号，未观察到追问减少。
+
+12 月 20 日，[当轮规则](../../../packages/core/src/events.ts)区分直接邀请、拒绝提问、转述和假设。同一轮先邀请再明确撤销时，以最后的直接请求为准。单次请求不写成长期习惯。[中英单测](../../../packages/core/tests/events.spec.ts)覆盖正反顺序，[会话回归](../../../apps/api/tests/candidates.integration.ts)核对后台处理后无新增记忆，开启新会话不沿用临时拒绝。是否形成长期候选仍由原有的来源和授权校验决定。独立的 [208 对照](../release/MOMO-US-208-letta-evaluation.md)不改变产品开关。
 
 ## 验收标准
 

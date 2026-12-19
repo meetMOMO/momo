@@ -31,7 +31,7 @@
 | [MOMO-US-104 换个问法也能用上相关记忆](stories/memory/MOMO-US-104-context.md) | Critical | In Review | 8/8 | MOMO-US-102、MOMO-US-103 | 2026-12-19 |
 | [MOMO-US-105 分清最早、上一次、指定日期和现在](stories/memory/MOMO-US-105-temporal-recall.md) | Critical | In Review | 7/7 | MOMO-US-102、MOMO-US-103 | 2026-12-20 |
 | [MOMO-US-106 对话后整理经历，用户确认记忆变化](stories/memory/MOMO-US-106-memory-review.md) | High | In Review | 6/6 | MOMO-US-101、MOMO-US-103、MOMO-US-104、MOMO-US-105 | 2026-12-19 |
-| [MOMO-US-107 纠正一次，确认后下次换种方式回应](stories/memory/MOMO-US-107-interaction.md) | High | In Review | 5/5 | MOMO-US-005、MOMO-US-006、MOMO-US-101 | 2026-12-17 |
+| [MOMO-US-107 纠正一次，确认后下次换种方式回应](stories/memory/MOMO-US-107-interaction.md) | High | In Review | 5/5 | MOMO-US-005、MOMO-US-006、MOMO-US-101 | 2026-12-20 |
 | [MOMO-US-108 收回授权或遗忘后，伙伴的记忆副本也随之失效](stories/memory/MOMO-US-108-projection.md) | Critical | In Review | 3/4 | MOMO-US-101、MOMO-US-103 | 2026-12-20 |
 | [MOMO-US-109 用另一种语言也能想起、更正和忘记同一件事](stories/memory/MOMO-US-109-language-memory.md) | High | In Review | 5/5 | MOMO-US-103、MOMO-US-104 | 2026-12-20 |
 

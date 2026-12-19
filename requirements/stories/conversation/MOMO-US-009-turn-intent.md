@@ -32,6 +32,8 @@ dependsOn: [MOMO-US-002, MOMO-US-005, MOMO-US-104, MOMO-US-209]
 
 `understand-5` 扩充中英文受邀建议和换题后算术的规则。新任务不带入倾听上下文和用户资料。[集成回归](../../../apps/api/tests/intent.integration.ts)与[理解层候选复验](../release/MOMO-US-209-understanding-eval.md#v05-候选复验)分开记录。
 
+12 月 20 日的 `understand-6` 更新了[中英文提问邀请与拒绝](../memory/MOMO-US-107-interaction.md)的识别。转述不会触发本人邀请，临时拒绝不会变成长期习惯。规则版本参与 [209 模型准入](../release/MOMO-US-209-understanding-eval.md)，旧版本成绩单独保留，新组合须独立复验。本次没有新增获准模型。
+
 ## 验收标准
 
 | #   | 前置条件                                                        | 操作                                                                               | 预期结果                                                                                           | 状态 | 证据                                                                                                                                                                                   |
