@@ -42,10 +42,11 @@ const cases = [
   ['mixed', '我很难过，想念 Amy。', '你很想念 Amy。']
 ] as const;
 
-export async function trial(
+export async function trial<T>(
   address: string,
   model: '1.7b' | '0.6b',
-  run: (url: string, rows: object[]) => Promise<void>
+  run: (url: string, rows: object[]) => Promise<T>,
+  review = false
 ) {
   const db = connect('postgres://momo_api:local-api@' + address + '/momo');
   const engine = createEngine(
@@ -62,15 +63,31 @@ export async function trial(
   );
   engine.channels.speech = true;
   engine.localSpeech = model;
+  const recordings: { input: string; reply: string; wav: Promise<ArrayBuffer | null> }[] = [];
   // The isolated API process runs on the host, unlike Compose.
-  engine.synthesize = (text, signal, tone) =>
-    fetch('http://127.0.0.1:4876/synthesize', {
+  engine.synthesize = async (text, signal, tone) => {
+    const response = await fetch('http://127.0.0.1:4876/synthesize', {
       method: 'POST',
       signal,
       redirect: 'error',
       headers: { 'X-Momo': 'local-voice', 'Content-Type': 'application/json' },
       body: JSON.stringify({ text, tone, model })
     });
+    if (review && response.ok) {
+      const row = cases[recordings.length];
+      if (!row || text !== row[2]) throw Error('Unexpected synthetic reply');
+      // Duplicate the exact stream under review. Never regenerate a more favorable take.
+      recordings.push({
+        input: row[1],
+        reply: row[2],
+        wav: response
+          .clone()
+          .arrayBuffer()
+          .catch(() => null)
+      });
+    }
+    return response;
+  };
   const runner = startRunner(engine);
   const app = new Hono().route('/api/local', chatRoutes(engine, { key: randomUUID(), local: true }, runner.wake));
   const server = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' });
@@ -78,7 +95,7 @@ export async function trial(
     if (!server.listening) await once(server, 'listening');
     const info = server.address();
     if (!info || typeof info === 'string') throw Error('No local API listener');
-    await run(
+    const samples = await run(
       'http://127.0.0.1:' + info.port,
       cases.map(([language, input], i) => ({
         id: String(i + 1).padStart(2, '0'),
@@ -87,6 +104,7 @@ export async function trial(
         tone: i < 10 ? 'warm' : i < 20 ? 'bright' : 'gentle'
       }))
     );
+    return { samples, recordings };
   } finally {
     server.close();
     if ('closeAllConnections' in server) server.closeAllConnections();

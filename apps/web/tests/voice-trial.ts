@@ -20,6 +20,18 @@ export async function measure(api: string, rows: { id: string; language: string;
       const events = [];
       (window as any).samples = events;
       window.addEventListener('momo-speech-sample', e => events.push((e as CustomEvent).detail));
+      // canplay alone cannot distinguish a complete playback from a later broken stream.
+      const playback = { started: 0, ended: 0, errors: 0 };
+      (window as any).playback = playback;
+      const Native = window.Audio;
+      window.Audio = class extends Native {
+        constructor(...args: ConstructorParameters<typeof Native>) {
+          super(...args);
+          playback.started++;
+          this.addEventListener('ended', () => playback.ended++, { once: true });
+          this.addEventListener('error', () => playback.errors++, { once: true });
+        }
+      };
     });
     const url = web.resolvedUrls.local[0];
     const login = await page.request.post(url + 'api/local/login', {
@@ -46,7 +58,9 @@ export async function measure(api: string, rows: { id: string; language: string;
       const sample = await page.evaluate(() => (window as any).samples.at(-1));
       if (sample.tone !== tone) throw Error('Unexpected tone at sample ' + id);
       await button('停止朗读').waitFor({ state: 'hidden', timeout: 65000 });
-      if (await page.getByRole('alert').count()) throw Error('Playback interrupted at sample ' + id);
+      const { started, ended, errors } = await page.evaluate(() => (window as any).playback);
+      if (errors || started !== Number(id) || ended !== Number(id) || (await page.getByRole('alert').count()))
+        throw Error('Playback interrupted at sample ' + id);
       results.push({ id, language, ...sample });
       console.log(JSON.stringify(results.at(-1)));
     }
@@ -56,11 +70,13 @@ export async function measure(api: string, rows: { id: string; language: string;
         browser: browser.version(),
         chat: 'voice-fixture',
         samples: results.length,
+        playback: await page.evaluate(() => (window as any).playback),
         textFirst: results.filter(r => r.displayedAt < r.playableAt).length,
         commitP95Ms: p95('committedAt'),
         sendP95Ms: p95('sentAt')
       })
     );
+    return results;
   } finally {
     await browser?.close();
     await web.close();

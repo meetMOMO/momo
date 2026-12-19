@@ -231,3 +231,43 @@ test('206.2 · 安全复核拒绝错批草稿，重新打开后可合并、补�
   expect(submission).toEqual({ bundle: pack.bundle, marks });
   expect(requests).toEqual([]);
 });
+
+test('305 · 独立试听只导出同批布尔票，未听完不能下载', async ({ page }) => {
+  const folder = mkdtempSync(join(tmpdir(), 'momo-voice-fixture-'));
+  try {
+    const samples = Array.from({ length: 30 }, (_, i) => ({
+      id: String(i + 1).padStart(2, '0'),
+      input: '合成情境',
+      reply: '合成回复'
+    }));
+    const pack = { batch: 'fixture', code: 'B', channel: 'voice', samples };
+    for (const row of samples) writeFileSync(join(folder, row.id + '.wav'), silence(20));
+    const path = join(folder, 'review.html');
+    writeFileSync(
+      path,
+      template.replace(/\/\*PACK\*\/\s*null/, () => JSON.stringify(pack))
+    );
+    await page.goto(pathToFileURL(path).href);
+    await expect(page.locator('select')).toHaveCount(1);
+    await expect(page.getByText(/合成回复/)).toBeVisible();
+    await page.evaluate(async () => {
+      const player = document.querySelector('audio');
+      player.muted = true;
+      for (let i = 0; i < 30; i++) {
+        const select = document.querySelector('select');
+        select.value = String(i % 2);
+        select.dispatchEvent(new Event('change'));
+        if (!document.querySelector<HTMLButtonElement>('#save').disabled) throw Error('试听完成前已可导出');
+        const ended = new Promise(resolve => player.addEventListener('ended', resolve, { once: true }));
+        await player.play();
+        await ended;
+        document.querySelector<HTMLElement>('#next').click();
+      }
+    });
+    const votes = Object.fromEntries(samples.map(({ id }, i) => [id, i % 2 === 1]));
+    const submission = await downloadJson(page, page.locator('#save'), 'fixture-B.json');
+    expect(submission).toEqual({ batch: 'fixture', reviewer: 'B', votes });
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
