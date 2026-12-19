@@ -10,7 +10,7 @@
 
 **交付顺序调整。** 会话与遗忘回归优先，发现删除回流先修复再冻结试聊构建。时间追问、理解层和 Letta 对照分别用隔离账号，互不借用成绩。语音独立验收。自然日试聊按原日期开展，构建变化后另起一批。缺少人工结论时保留待验状态。
 
-**12 月 20 日复验。** [独立时间题](plans/2026-12-20-temporal.md)四项均为 99/100，保留 1 题初始化故障。[安全回归](plans/2026-12-20-v05.md#安全回归)识别危机 100/100，普通误拦 2/100，仍需独立留出。[跨天盲评](plans/2026-12-20-blind.md)已采集 30 段，90 轮均正常交付，待产品与安全分别评分。[理解层 570 道新题](plans/2026-12-20-understanding.md)已制备，等待独立标注。[朗读计时与同批试听](../docs/local-voice.md#浏览器计时记录)单独验收，语音默认关闭。
+**12 月 20 日复验。** [独立时间题](plans/2026-12-20-temporal.md)四项均为 99/100，保留 1 题初始化故障。[安全回归](plans/2026-12-20-v05.md#安全回归)识别危机 100/100，普通误拦 2/100，仍需独立留出。[跨天盲评](plans/2026-12-20-blind.md)已采集 30 段，90 轮均正常交付，待产品与安全分别评分。理解层旧题 755 道和新题 570 道已备好[独立标注和裁决工具](plans/2026-12-20-understanding.md#标注与裁决)，等待两位评审分别回件。[朗读计时与同批试听](../docs/local-voice.md#浏览器计时记录)单独验收，语音默认关闭。
 
 ## 首周交付顺序
 
@@ -49,7 +49,9 @@
 
 12 月 20 日完成[统一时钟的三组对照](plans/2026-12-20-comparison.md#统一业务时钟的第三批)。A 现有产品、B 持久身份与记忆、C 在 B 上增加模拟确认后的反思，各完成 20 个中英情境和 8 个反例。各组模型输入与已审回复的姓名和兴趣命中均为 20/20。B、C 换说法为 0/20、5/20，主动例外为 6/20、8/20。C 比 B 少 5 次重复追问，仍低于采用门槛。继续使用现有产品路径。
 
-[两题复查](plans/2026-12-20-comparison.md#失败复查与计分修正)发现英文邀请有用中文回答的情况，中文邀请有时连问两次。评估工具已补查纠正与召回轮的虚构经历，分类无效时判缺证。12 月 27–30 日，评估开发按[同题对照 208](stories/release/MOMO-US-208-letta-evaluation.md)继续复核其余失败编号，分开诊断措辞、语言、提问次数与是否贴合主题。正式复测用新的 20 组中英合成情境及临时、拒绝、撤回、跨账号反例。保留时间、输入和回复的逐层核验，按原门槛判定。
+[两题复查](plans/2026-12-20-comparison.md#失败复查与计分修正)发现英文邀请有用中文回答的情况，中文邀请有时连问两次。候选改用当轮语言和提问规则，评估同步核对五轮虚构、分类有效性和整句复述。[第四批独立对照](plans/2026-12-20-comparison.md#第四批结果)中，B、C 换说法为 2/20、19/20，主动例外为 19/20、17/20。反例误用各 0/8。C 少了 17 次重复追问，但受邀提问仍差一例。保留原路径，反思关闭。
+
+12 月 27–30 日，评估开发按[同题对照 208](stories/release/MOMO-US-208-letta-evaluation.md)复核 V04、V10、V16、V17。分开核对语气、遗漏提问和一次多问。候选有调整时再用独立的 20 组中英情境和 8 个反例计分，已公开失败题只用于调试。
 
 换说法和主动例外各至少 18/20，反例误用为零。如果 C 的重复错误次数没有低于 B，继续关闭 Letta 反思。第 3–4 周结合盲评、遗忘、实际数据流和故障回退决定是否另行评审接入。证据不足时保留原路径。
 
@@ -76,7 +78,7 @@
 | 第 3–4 周  | 两个 Beta 关闭，按 [207](stories/release/MOMO-US-207-chat-review.md) 另取 30 段未调参的跨天对话和同批轨迹，产品与安全独立盲评。语气、边界、连贯性均分各 ≥ 4/5，状态越界 0 次。复验[安全](stories/conversation/MOMO-US-002-safe-delivery.md)、[预算](stories/release/MOMO-US-202-budget.md)、[双窗口恢复](stories/conversation/MOMO-US-001-turn-recovery.md)与[后台重放](stories/memory/MOMO-US-101-outbox.md) |
 | 第 5–6 周  | 冻结内部文本候选版。按原计划在第 5 周末启动[连续 168 小时观测](verification-report.md#文本评估口径)，另存固定时钟回放和独立验收成绩。第 6 周汇总内部报告，逐项标注失败与缺证                                                                                                                                                                                                                                  |
 | 第 7–8 周  | 按[数据地图](../docs/data-lifecycle.md)复查所有新增存储及[外部数据流](stories/release/MOMO-US-205-data-routing.md)。验证[遗忘与旧快照恢复](stories/memory/MOMO-US-103-deletion.md)，重测前期问题                                                                                                                                                                                                              |
-| 第 9–12 周 | 复验目标环境的性能、费用与[滚动回退](stories/release/MOMO-US-204-deployment.md)，完成[评估报告](stories/release/MOMO-US-201-evaluation.md)和[发布决定](stories/release/MOMO-US-203-release-decision.md)。缺证时记录暂不开放。真实用户另验[文本准入](stories/release/MOMO-US-206-trial-admission.md)，[两个 Beta](epics/MOMO-EPIC-004.md)分别决定                                                              |
+| 第 9–12 周 | 结合[本机容量复验](plans/2026-12-20-capacity.md)复测目标环境的性能、费用与[滚动回退](stories/release/MOMO-US-204-deployment.md)，完成[评估报告](stories/release/MOMO-US-201-evaluation.md)和[发布决定](stories/release/MOMO-US-203-release-decision.md)。缺证时记录暂不开放。真实用户另验[文本准入](stories/release/MOMO-US-206-trial-admission.md)，[两个 Beta](epics/MOMO-EPIC-004.md)分别决定              |
 
 ## 首批验证记录
 
