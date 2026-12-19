@@ -28,7 +28,7 @@ test('a committed turn records its stage durations, and latency_health aggregate
   ]);
 
   const after = await latencyHealth(worker, 900);
-  assert.ok(after.count >= before.count + 1);
+  assert.equal(after.count, before.count + 1);
   assert.ok(after.p95Ms >= 0 && after.p50Ms <= after.p95Ms);
   assert.deepEqual(Object.keys(after.stagesP95).sort(), [
     'context',
@@ -42,6 +42,9 @@ test('a committed turn records its stage durations, and latency_health aggregate
 
 test('a retried registration keeps its first screen time and a removed turn drops out of the aggregate', async t => {
   const { a } = await fixture(t);
+  const worker = connect(process.env.TEST_WORKER_URL);
+  t.after(() => worker.$client.end());
+  const before = await latencyHealth(worker, 900);
   const client = crypto.randomUUID();
   assert.equal((await a.send('重复发送', client)).status, 202);
   const [first] = await a.query(sql`select timings from turns`);
@@ -50,7 +53,9 @@ test('a retried registration keeps its first screen time and a removed turn drop
   assert.deepEqual(again.timings, first.timings);
 
   await a.run();
+  assert.equal((await latencyHealth(worker, 900)).count, before.count + 1);
   assert.equal((await a.request(`/conversations/${a.id}`, 'DELETE')).status, 204);
   const [removed] = await a.query(sql`select state from turns`);
   assert.equal(removed.state, 'removed');
+  assert.equal((await latencyHealth(worker, 900)).count, before.count);
 });
