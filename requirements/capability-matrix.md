@@ -167,7 +167,7 @@
 | [MOMO-US-208 AC#1](stories/release/MOMO-US-208-letta-evaluation.md#验收标准) | 可复现重连、更正、反思、模拟确认和例外检查。只输出脱敏诊断，成功和失败都核验清理，默认测试不调用真实模型 | ✅ |
 | [MOMO-US-208 AC#2](stories/release/MOMO-US-208-letta-evaluation.md#验收标准) | 分组报告识别、检索、已审回复、重复错误、无关泄露、虚构经历、P95、费用与失败分母 | ⚠️ |
 | [MOMO-US-208 AC#3](stories/release/MOMO-US-208-letta-evaluation.md#验收标准) | 两项各至少 18/20，反例误用 0 次。分别报告真实分数，缺证或未达标不建议启用 | ⚠️ |
-| [MOMO-US-208 AC#4](stories/release/MOMO-US-208-letta-evaluation.md#验收标准) | 记录收益、风险和采用决定。任一门槛缺证或未达标时保留原路径，反思没有减少重复错误时保持关闭 | ⬜ |
+| [MOMO-US-208 AC#4](stories/release/MOMO-US-208-letta-evaluation.md#验收标准) | 记录收益、风险和采用决定。任一门槛缺证或未达标时保留原路径，反思没有减少重复错误时保持关闭 | ⚠️ |
 | [MOMO-US-208 AC#5](stories/release/MOMO-US-208-letta-evaluation.md#验收标准) | 分开报告身份、当前事实、兴趣和整句回复语言、临时/长期分类、问句行为及无关兴趣引用 | ✅ |
 | [MOMO-US-210 AC#1](stories/release/MOMO-US-210-seven-day-trial.md#验收标准) | 三项获准资料各有来源，双方称呼分明，不编造共同经历 | ⬜ |
 | [MOMO-US-210 AC#2](stories/release/MOMO-US-210-seven-day-trial.md#验收标准) | 能答出昨天的住址，搬家后区分上一次的苏州和现在的杭州，无需重述旧资料 | ⬜ |
