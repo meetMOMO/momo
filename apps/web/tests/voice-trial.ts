@@ -3,7 +3,12 @@ import { chromium } from '@playwright/test';
 import { createServer } from 'vite';
 import { resolve } from 'node:path';
 
-export async function measure(api: string, rows: { id: string; language: string; input: string; tone: string }[]) {
+export async function measure(
+  api: string,
+  rows: { id: string; language: string; input: string }[],
+  name: string,
+  onSample: (sample: object) => void
+) {
   const root = resolve(import.meta.dirname, '..');
   const web = await createServer({
     root,
@@ -34,10 +39,27 @@ export async function measure(api: string, rows: { id: string; language: string;
       };
     });
     const url = web.resolvedUrls.local[0];
+    const origin = new URL(url).origin;
+    const clients: string[] = [];
+    const tickets: string[] = [];
+    let blocked = false;
+    await page.route('**/*', route => {
+      const req = route.request();
+      const target = new URL(req.url());
+      if (target.origin !== origin) blocked = true;
+      if (req.method() === 'POST' && target.pathname.endsWith('/turns')) {
+        const post = req.postDataJSON();
+        if (post.externalModel || post.input !== rows[clients.length]?.input) blocked = true;
+        clients.push(post.client_message_id);
+      }
+      if (req.method() === 'GET' && target.pathname.startsWith('/api/local/audio/'))
+        tickets.push(target.pathname.split('/').at(-1));
+      return blocked ? route.abort() : route.continue();
+    });
     const login = await page.request.post(url + 'api/local/login', {
       headers: { 'X-Momo': 'chat' },
       data: {
-        user: randomUUID().slice(0, 12),
+        user: name,
         password: randomUUID(),
         register: true
       }
@@ -50,33 +72,50 @@ export async function measure(api: string, rows: { id: string; language: string;
     // The checkbox reflects the server's consent read after the PUT, not the native click state.
     await speech.click();
     await page.waitForFunction(() => document.querySelector<HTMLInputElement>('.channel-panel input')?.checked);
-    const results = [];
-    for (const { id, language, input, tone } of rows) {
+    const transcript = [];
+    const articles = page.locator('article[data-reply-id]');
+    for (const { id, language, input } of rows) {
+      const n = Number(id);
       await page.getByLabel('消息', { exact: true }).fill(input);
       await button('发送').click();
-      await page.waitForFunction(n => (window as any).samples.length === n, Number(id), { timeout: 70000 });
-      const sample = await page.evaluate(() => (window as any).samples.at(-1));
-      if (sample.tone !== tone) throw Error('Unexpected tone at sample ' + id);
+      await page.waitForFunction(
+        expected =>
+          (window as any).samples.length === expected ||
+          !!document.querySelector('[role="alert"], article[data-reply-kind]:not([data-reply-kind="normal"])'),
+        n,
+        { timeout: 70000 }
+      );
+      const sample = await page.evaluate(index => (window as any).samples[index], n - 1);
+      if (!sample || (await articles.count()) !== n) throw Error('Missing normal reply');
       await button('停止朗读').waitFor({ state: 'hidden', timeout: 65000 });
       const { started, ended, errors } = await page.evaluate(() => (window as any).playback);
-      if (errors || started !== Number(id) || ended !== Number(id) || (await page.getByRole('alert').count()))
-        throw Error('Playback interrupted at sample ' + id);
-      results.push({ id, language, ...sample });
-      console.log(JSON.stringify(results.at(-1)));
+      if (
+        blocked ||
+        errors ||
+        started !== n ||
+        ended !== n ||
+        clients.length !== n ||
+        tickets.length !== n ||
+        (await page.getByRole('alert').count())
+      )
+        throw Error('Playback interrupted');
+      const item = articles.nth(n - 1);
+      if (
+        (await item.getAttribute('data-reply-kind')) !== 'normal' ||
+        (await item.locator('.mine').textContent()) !== input
+      )
+        throw Error('Unexpected browser turn');
+      transcript.push({
+        client: clients[n - 1],
+        ticket: tickets[n - 1],
+        id: await item.getAttribute('data-reply-id'),
+        reply: await item.locator('.reply-row p').textContent()
+      });
+      // Keep local identifiers and dialogue out of the timing log and offline ballot.
+      const { sentAt, committedAt, displayedAt, playableAt, config, tone } = sample;
+      onSample({ id, language, sentAt, committedAt, displayedAt, playableAt, config, tone });
     }
-    const p95 = key => results.map(r => r.playableAt - r[key]).sort((a, b) => a - b)[28];
-    console.log(
-      JSON.stringify({
-        browser: browser.version(),
-        chat: 'voice-fixture',
-        samples: results.length,
-        playback: await page.evaluate(() => (window as any).playback),
-        textFirst: results.filter(r => r.displayedAt < r.playableAt).length,
-        commitP95Ms: p95('committedAt'),
-        sendP95Ms: p95('sentAt')
-      })
-    );
-    return results;
+    return { transcript, version: browser.version(), playback: await page.evaluate(() => (window as any).playback) };
   } finally {
     await browser?.close();
     await web.close();

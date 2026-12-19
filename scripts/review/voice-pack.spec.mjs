@@ -66,3 +66,16 @@ test('305 · no pack for a missing recording, mixed configuration or duplicate I
   await assert.rejects(run());
   assert.deepEqual(readdirSync(dir), []);
 });
+
+test('305 · the ballot hides the chat model, local identifiers and failure metadata', async t => {
+  const { dir, samples, recordings } = prepare(t);
+  recordings[0].attempt = 'private-attempt';
+  const summary = { chat: 'qwen3:8b', mismatch: ['07'], automatedPassed: false };
+  const folder = await writeVoiceReview({ samples, recordings, summary }, 'test-build', dir);
+  const meta = JSON.parse(readFileSync(join(folder, 'batch.json'), 'utf8'));
+  assert.equal(meta.chat, summary.chat);
+  assert.deepEqual(JSON.parse(readFileSync(join(folder, 'summary.json'), 'utf8')), { batch: meta.batch, ...summary });
+  for (const file of ['A.html', 'B.html', 'scenes.json']) {
+    assert.doesNotMatch(readFileSync(join(folder, file), 'utf8'), /private-attempt|qwen3:8b|automatedPassed|mismatch/);
+  }
+});

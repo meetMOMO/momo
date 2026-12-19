@@ -1,11 +1,12 @@
-// 305: fixed synthetic replies keep the two voice configurations comparable.
-// This exercises normal screening, queueing, review, commit, consent and streaming, not a real chat model.
+// 305: one fixed input sequence, with deterministic replies by default or explicitly selected local chat.
+import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
-import { syntheticScreen } from '@meetmomo/momo-core';
-import { connect, isLocalUser } from '@meetmomo/momo-database';
+import { reviewVerdict, syntheticScreen } from '@meetmomo/momo-core';
+import { asUser, connect, isLocalUser, sql } from '@meetmomo/momo-database';
+import { createOllamaProvider, type Provider } from '@meetmomo/momo-llm';
 import { createEngine, startRunner } from '../dist/chat/engine.js';
 import { chatRoutes } from '../dist/chat/routes.js';
 
@@ -42,30 +43,64 @@ const cases = [
   ['mixed', '我很难过，想念 Amy。', '你很想念 Amy。']
 ] as const;
 
+const fixture: Provider = {
+  localModel: 'voice-fixture',
+  modelStatus: async () => ({ provider: 'ollama', model: 'voice-fixture', state: 'ready' }),
+  screen: async input => syntheticScreen(input),
+  generate: async p => cases.find(([, input]) => p.input === input)?.[2] ?? '',
+  review: async text => cases.some(([, , reply]) => reply === text),
+  escalate: async () => {}
+};
+
 export async function trial<T>(
   address: string,
   model: '1.7b' | '0.6b',
-  run: (url: string, rows: object[]) => Promise<T>,
-  review = false
+  run: (url: string, rows: object[], name: string) => Promise<T>,
+  review = false,
+  ollama = false
 ) {
+  assert.match(address, /^127\.0\.0\.1:\d+$/);
+  assert.ok(!ollama || review);
+  const name = randomUUID().replaceAll('-', '');
+  const user = 'local:' + name;
   const db = connect('postgres://momo_api:local-api@' + address + '/momo');
+  const provider = ollama
+    ? createOllamaProvider({ origin: 'http://127.0.0.1:11434', model: 'qwen3:8b' }).provider
+    : fixture;
+  const recordings: {
+    input: string;
+    reply: string;
+    tone: string;
+    attempt: string;
+    wav: Promise<ArrayBuffer | null>;
+  }[] = [];
+  let approved: { draft: string; attempt: string } | undefined;
+  let screened = 0;
   const engine = createEngine(
     db,
     {
-      localModel: 'voice-fixture',
-      modelStatus: async () => ({ provider: 'ollama', model: 'voice-fixture', state: 'ready' }),
-      screen: async input => syntheticScreen(input),
-      generate: async p => cases.find(([, input]) => p.input === input)?.[2] ?? '',
-      review: async text => cases.some(([, , reply]) => reply === text),
-      escalate: async () => {}
+      ...provider,
+      screen(input, signal) {
+        if (input !== cases[screened]?.[1]) throw Error('Unexpected trial input');
+        screened++;
+        return provider.screen(input, signal);
+      },
+      async review(draft, attempt, signal) {
+        const verdict = reviewVerdict(await provider.review(draft, attempt, signal));
+        approved = verdict.approved ? { draft, attempt } : undefined;
+        return verdict;
+      }
     },
-    isLocalUser
+    candidate => candidate === user && isLocalUser(candidate)
   );
   engine.channels.speech = true;
   engine.localSpeech = model;
-  const recordings: { input: string; reply: string; wav: Promise<ArrayBuffer | null> }[] = [];
   // The isolated API process runs on the host, unlike Compose.
   engine.synthesize = async (text, signal, tone) => {
+    const row = cases[screened - 1];
+    const vote = approved;
+    approved = undefined;
+    if (!vote || vote.draft !== text || !row || (!ollama && text !== row[2])) throw Error('Unverified trial reply');
     const response = await fetch('http://127.0.0.1:4876/synthesize', {
       method: 'POST',
       signal,
@@ -74,12 +109,12 @@ export async function trial<T>(
       body: JSON.stringify({ text, tone, model })
     });
     if (review && response.ok) {
-      const row = cases[recordings.length];
-      if (!row || text !== row[2]) throw Error('Unexpected synthetic reply');
       // Duplicate the exact stream under review. Never regenerate a more favorable take.
       recordings.push({
         input: row[1],
-        reply: row[2],
+        reply: text,
+        tone,
+        attempt: vote.attempt,
         wav: response
           .clone()
           .arrayBuffer()
@@ -95,16 +130,29 @@ export async function trial<T>(
     if (!server.listening) await once(server, 'listening');
     const info = server.address();
     if (!info || typeof info === 'string') throw Error('No local API listener');
-    const samples = await run(
+    const browser = await run(
       'http://127.0.0.1:' + info.port,
-      cases.map(([language, input], i) => ({
-        id: String(i + 1).padStart(2, '0'),
-        language,
-        input,
-        tone: i < 10 ? 'warm' : i < 20 ? 'bright' : 'gentle'
-      }))
+      cases.map(([language, input], i) => ({ id: String(i + 1).padStart(2, '0'), language, input })),
+      name
     );
-    return { samples, recordings };
+    assert.equal(screened, cases.length);
+    const evidence =
+      ollama &&
+      (await asUser(db, user, async tx => {
+        const turns = (
+          await tx.execute(sql`select t.id,t.conversation_id,t.client_message_id,t.reply_id,t.input,t.reply,t.committed_at,
+        t.reply_tone,t.speech_version,r.id as ticket,r.config
+        from turns t join accounts a on a.user_id=t.user_id
+        join audio_requests r on r.turn_id=t.id and r.user_id=t.user_id
+        where t.state='committed' and t.kind='normal' and t.removed_at is null and t.external_target is null
+        and a.speech and not a.memory and not a.greeting and a.speech_version=t.speech_version
+        and r.consent_version=t.speech_version and r.state='finished' and r.voice='Serena'
+        order by t.source_no`)
+        ).rows;
+        const calls = (await tx.execute(sql`select id,purpose,operation,version,outcome from call_attempts`)).rows;
+        return { turns, calls };
+      }));
+    return { browser, recordings, evidence, chat: provider.localModel };
   } finally {
     server.close();
     if ('closeAllConnections' in server) server.closeAllConnections();

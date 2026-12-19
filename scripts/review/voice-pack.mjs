@@ -6,7 +6,11 @@ import { offlineAudio } from './paired.mjs';
 import { template } from './pages.mjs';
 
 // Only called by the isolated 305 fixture. No access to a development account or microphone.
-export async function writeVoiceReview({ samples, recordings }, build, directory = join(root, '.review-kits')) {
+export async function writeVoiceReview(
+  { samples, recordings, summary },
+  build,
+  directory = join(root, '.review-kits')
+) {
   assert.equal(samples.length, 30);
   assert.equal(recordings.length, 30);
   const config = samples[0].config;
@@ -33,11 +37,12 @@ export async function writeVoiceReview({ samples, recordings }, build, directory
     });
   scenes.forEach(({ file }, i) => save(file, audio[i]));
   save('scenes.json', { batch, scenes });
+  if (summary) save('summary.json', { batch, ...summary });
   save('batch.json', {
     batch,
     build,
     device: '',
-    chat: 'voice-fixture',
+    chat: summary?.chat ?? 'voice-fixture',
     config,
     coldStartMs: null,
     peakMiB: null,
