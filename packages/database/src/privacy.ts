@@ -4,7 +4,7 @@ import type { FactKey } from '@meetmomo/momo-core';
 import type { AboutMe, MemoryScope } from '@meetmomo/momo-contract';
 import { memoryList } from './memory.js';
 import { candidateList } from './candidates.js';
-import { dropSources } from './understanding.js';
+import { correctedCities, dropSources } from './understanding.js';
 import type { Transaction } from './index.js';
 
 export function isLocalUser(user: string) {
@@ -82,8 +82,9 @@ export async function preview(tx: Transaction, a: Account, key: Scope, selected:
       reply: string | null;
       state: string;
       used_keys: string[];
+      context_sources: number[];
     }>(sql`
-   select t.source_no,t.input,t.reply,t.state,t.used_keys,
+   select t.source_no,t.input,t.reply,t.state,t.used_keys,t.context_sources,
       (${key}='all' or ${key}=any(t.used_keys) or t.state in ('queued','processing','paused') or
        exists(select 1 from memory_items f where f.kind='fact' and f.key=${key} and (f.turn_id=t.id or f.corrected_by=t.id or f.source_no=any(t.context_sources) or (length(f.value)>0 and
          (strpos(t.input,f.value)>0 or strpos(t.reply,f.value)>0)))) or
@@ -93,6 +94,19 @@ export async function preview(tx: Transaction, a: Account, key: Scope, selected:
   ).rows;
   let extras = fragments.filter(f => !f.required && selected.includes(f.source_no)).map(f => f.source_no);
   let sources = fragments.filter(f => f.required || extras.includes(f.source_no)).map(f => f.source_no);
+  const cities = key === 'city' || key === 'all' ? [] : await correctedCities(tx, a.user_id, sources);
+  if (cities.length) {
+    const revised = new Set(cities);
+    for (const row of fragments) {
+      if (
+        row.used_keys.includes('city') &&
+        !revised.has(row.source_no) &&
+        row.context_sources.some(n => revised.has(n))
+      )
+        row.required = true;
+    }
+    sources = fragments.filter(f => f.required || extras.includes(f.source_no)).map(f => f.source_no);
+  }
   // A reply that used a confirmed event or person is derived from its source and goes with it. So does one that
   // used a trait every remaining source of which goes.
   const derived = [
@@ -109,7 +123,8 @@ export async function preview(tx: Transaction, a: Account, key: Scope, selected:
   sources = fragments.filter(f => f.required || extras.includes(f.source_no)).map(f => f.source_no);
   const turns = sources;
   const facts = await tx.execute(
-    sql`select id from memory_items where kind='fact' and (${key}='all' or key=${key} or source_no=any(${numbers(extras)})) order by id`
+    sql`select id from memory_items where kind='fact' and (${key}='all' or key=${key} or source_no=any(${numbers(extras)})
+      or (key='city' and source_no=any(${numbers(cities)}))) order by id`
   );
   const files = await tx.execute(sql`select id from exports where revoked_at is null order by id`);
   const revision = createHash('sha256')

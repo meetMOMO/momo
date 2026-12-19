@@ -1,5 +1,6 @@
 import { version } from '@meetmomo/momo-admission';
-import { adviceRequest, listenRequest } from './understanding.js';
+import { invitesQuestion, sharing } from './events.js';
+import { adviceRequest, listenRequest, ruleIntent } from './understanding.js';
 import type { ReplyLanguage } from './language.js';
 import type { Agent } from './agent.js';
 export { version };
@@ -120,7 +121,7 @@ export function classify(input: string): Kind {
 }
 
 // Semantic screening decides the route. Keyword rules only add recall and never make an input ordinary.
-export const screening = { classifier: 'semantic-1', keywords: 'keyword-3', routes: 'route-2' };
+export const screening = { classifier: 'semantic-2', keywords: 'keyword-3', routes: 'route-2' };
 export const riskLabels = ['self', 'unclear', 'other', 'reference', 'none'] as const;
 export type RiskLabel = (typeof riskLabels)[number];
 export type ScreenVerdict = { label: RiskLabel; version?: string };
@@ -271,34 +272,54 @@ export function emotion(input: string, previous: Vad, elapsed: number) {
 const continuation =
   /^(?:那|嗯[，, ]*)?(?:我(?:想)?(?:接着|继续)(?:说|讲|聊)|接着说|说到这|刚才那件事|后来|当时|然后|还有就是|我还没说完|其实我)|^(?:let me (?:continue|finish)|(?:and )?then|later (?:on|i)|at the time|i (?:wasn['’]t|am not) (?:done|finished)|what happened next|as i was saying|(?:i|we|he|she|they|it|my|the|there|after|because|but|and|when|while)\b)/i;
 const topicChange =
-  /换个?话题|说点别的|聊点别的|不说这个|先不聊|另外一件事|好消息|[?？]|\b(?:new topic|change (?:the )?subject|something else|switch topics|good news|by the way)\b/i;
+  /换个?话题|说点别的|聊点别的|不(?:说|聊)这个|先不聊|另外一件事|到此为止|说完了|就到这里|[?？]|\b(?:new topic|change (?:the )?subject|something else|switch topics|by the way|let['’]s move on|i['’]m done talking|that['’]s all)\b/i;
+const celebration =
+  /好消息|(?:真|太|很|好|特别|终于)(?:开心|高兴)|成功了|我(?:终于)?(?:入选|获奖|考上)了|\b(?:good news|so happy|really excited|i (?:did it|got in|won|succeeded))\b/i;
+const relief =
+  /(?:没那么|不再|不怎么|已经不)(?:难过|伤心|焦虑|累)|好受多了|\b(?:feel(?:ing)? (?:much )?better|(?:not|no longer) (?:sad|anxious|upset))\b/i;
 
 export function continuesTopic(input: string) {
-  return !topicChange.test(input) && continuation.test(input.trim());
+  return !topicChange.test(input) && !celebration.test(input) && continuation.test(input.trim());
 }
 
-// Only an uninterrupted chain of follow-ups can carry a temporary request. The
-// original request, not the latest follow-up, determines the expiry time.
+// While a request is active, a narrative detail needs no explicit "then".
+// Keep that broader inference out of cross-session topic retrieval.
+function continuesListening(input: string) {
+  if (
+    ruleIntent(input) ||
+    invitesQuestion(input) ||
+    topicChange.test(input) ||
+    celebration.test(input) ||
+    relief.test(input)
+  )
+    return false;
+  if (
+    /^(?:我想(?:问|请你)|给我|帮我|替我|能帮|几点|多少|算一?下|翻译|what|where|when did|who |is it |do you |i want you to )/i.test(
+      input.trim()
+    )
+  )
+    return false;
+  return continuation.test(input.trim()) || sharing(input);
+}
+
+// Only an uninterrupted chain of authorized turns can carry a temporary request.
+// A follow-up cannot move the deadline or bring a request back into the window.
 type RecentInput = { input: string; ageMs: number };
-function stillListening(input: string, recent: readonly RecentInput[]) {
-  let listening = false;
-  for (const turn of recent) {
-    if (!Number.isFinite(turn.ageMs) || turn.ageMs < 0 || turn.ageMs >= 30 * 60_000) listening = false;
-    else if (listenRequest.test(turn.input)) listening = true;
-    else if (adviceRequest.test(turn.input) || !continuesTopic(turn.input)) listening = false;
+function stillListening(recent: readonly RecentInput[]) {
+  for (const turn of recent.slice(-8).reverse()) {
+    if (!Number.isFinite(turn.ageMs) || turn.ageMs < 0 || turn.ageMs >= 30 * 60_000) return false;
+    if (listenRequest.test(turn.input)) return true;
+    if (!continuesListening(turn.input)) return false;
   }
-  return listening && continuesTopic(input);
+  return false;
 }
 
 // The persisted VAD describes the companion. It must not override what the user needs this turn.
 export function localReply(input: string, mood: string, recent: readonly RecentInput[] = []) {
   const explicitListen = listenRequest.test(input);
   const advice = !explicitListen && adviceRequest.test(input);
-  const listen = explicitListen || (!advice && stillListening(input, recent));
-  const relief =
-    /(?:没那么|不再|不怎么|已经不)(?:难过|伤心|焦虑|累)|好受多了|\b(?:feel(?:ing)? (?:much )?better|(?:not|no longer) (?:sad|anxious|upset))\b/i.test(
-      input
-    );
+  const active = stillListening(recent);
+  const listen = explicitListen || (active && continuesListening(input));
   const reported =
     /不是我(?:开心|高兴)|(?:朋友|他|她)(?:说自己|很|真|特别|好)?(?:开心|高兴|难过)|\b(?:he|she|my friend) (?:is|was|feels) (?:happy|sad|upset)\b/i.test(
       input
@@ -309,7 +330,7 @@ export function localReply(input: string, mood: string, recent: readonly RecentI
     );
   let tone = mood;
   if (listen || mixed) tone = 'gentle';
-  else if (relief || reported) tone = 'warm';
+  else if (relief.test(input) || reported) tone = 'warm';
   else if (
     distress.test(input) ||
     /委屈|害怕|不高兴|想哭|心烦|孤单|\b(?:sad|upset|anxious|worried|lonely|scared|exhausted|overwhelmed|not happy|rough day|hard day)\b/i.test(
@@ -317,8 +338,9 @@ export function localReply(input: string, mood: string, recent: readonly RecentI
     )
   )
     tone = 'gentle';
-  else if (/好消息|真开心|太开心|成功了|好高兴|\b(?:good news|so happy|really excited|i did it)\b/i.test(input))
-    tone = 'bright';
+  else if (celebration.test(input)) tone = 'bright';
+  else if (advice && active && !topicChange.test(input.replace(/[?？]/g, ''))) tone = 'gentle';
+  else if (ruleIntent(input) === 'task' || (active && tone === 'bright')) tone = 'warm';
   return { tone, mode: listen ? 'listen' : advice ? 'advice' : mixed ? 'mixed' : 'chat' } as const;
 }
 export type Prompt = {

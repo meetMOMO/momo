@@ -276,18 +276,34 @@ export async function editPerson(
 }
 
 // ── Removal ──────────────────────────────────────────────────────────────────────────────────────────────────
+// A city can depend on several corrections. The original fact's source number identifies dependent replies.
+export async function correctedCities(tx: Transaction, user: string, sources: readonly number[]) {
+  if (!sources.length) return [];
+  const nos = numbers(sources);
+  return (
+    await tx.execute<{ source_no: number }>(sql`select f.source_no from memory_items f
+    where f.user_id=${user} and f.kind='fact' and f.key='city' and (
+      exists(select 1 from turns t where t.user_id=f.user_id and t.id=f.corrected_by and t.source_no=any(${nos}))
+      or exists(select 1 from memory_sources s where s.user_id=f.user_id and s.item_id=f.id and s.source_no=any(${nos})))`)
+  ).rows.map(r => r.source_no);
+}
+
 // What a deletion of the given source messages takes with it. A person goes with its own source, and an alias
 // with the message it was learned from. A trait goes when no source remains; with some left, it moves to the
 // earliest one, and an unconfirmed trait goes back to collecting if the rest no longer meets the evidence rule.
 // Takes the user explicitly, so the operator's restore can run it outside row-level security.
 export async function dropSources(tx: Transaction, user: string, sourceNos: readonly number[]) {
   if (!sourceNos.length) return;
+  const nos = numbers(sourceNos);
+  // A fact corrected by a removed message goes with it, even if a subsequent change replaced corrected_by.
+  await tx.execute(sql`delete from memory_items m using memory_sources s
+    where m.user_id=${user} and m.kind='fact' and m.key='city' and s.user_id=m.user_id
+      and s.item_id=m.id and s.source_no=any(${nos})`);
   // Most accounts have neither people nor traits: one cheap check instead of the full pass.
   const present = await tx.execute(
     sql`select 1 from memory_items where user_id=${user} and kind in ('person','trait') limit 1`
   );
   if (!present.rowCount) return;
-  const nos = numbers(sourceNos);
   await tx.execute(sql`delete from memory_items where user_id=${user} and kind='person' and source_no=any(${nos})`);
   const learned = (
     await tx.execute<{
@@ -350,6 +366,7 @@ export async function removeConversationMemory(tx: Transaction, user: string, co
     )
   ).rows.map(r => r.source_no);
   const nos = numbers(sources);
+  const cities = await correctedCities(tx, user, sources);
   const derived = (
     await tx.execute<{ key: string }>(sql`select kind||':'||id as key from memory_items m where user_id=${user} and (
       (kind in ('event','person') and source_no=any(${nos}))
@@ -359,13 +376,14 @@ export async function removeConversationMemory(tx: Transaction, user: string, co
     sql`delete from memory_items where user_id=${user} and kind in ('fact','event','habit') and (turn_id in(select id from turns where user_id=${user} and conversation_id=${conversation}) or corrected_by in(select id from turns where user_id=${user} and conversation_id=${conversation}))`
   );
   await dropSources(tx, user, sources);
-  if (!derived.length) return;
+  if (!derived.length && !cities.length) return;
   const keys = sql`${`{${derived.map(k => JSON.stringify(k)).join(',')}}`}::text[]`;
   const touched = (
     await tx.execute<{
       conversation_id: string;
     }>(sql`update turns set state='removed',input=null,reply=null,removed_at=clock_timestamp(),lease_until=null,used_keys='{}',context_sources='{}'
-      where user_id=${user} and conversation_id<>${conversation} and state<>'removed' and used_keys && ${keys} returning conversation_id`)
+      where user_id=${user} and conversation_id<>${conversation} and state<>'removed' and (used_keys && ${keys}
+        or ('city'=any(used_keys) and context_sources && ${numbers(cities)} and not source_no=any(${numbers(cities)}))) returning conversation_id`)
   ).rows;
   for (const id of new Set(touched.map(r => r.conversation_id)))
     await tx.execute(sql`update conversations set revision=revision+1 where id=${id} and user_id=${user}`);

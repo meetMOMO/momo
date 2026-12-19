@@ -133,7 +133,13 @@ test('009.1,6 / 104.2 · 同一会话的无关问题不携带前轮的个人资�
   };
   script.set('我喜欢什么来着？', { label: 'recall', confidence: 0.98 });
   script.set('Who wrote Hamlet?', { label: 'task', confidence: 0.98 });
-  for (const input of ['17 乘 23 等于多少？', '帮我算算一加二等于多少', 'Who wrote Hamlet?']) {
+  for (const input of [
+    '17 乘 23 等于多少？',
+    '帮我算算一加二等于多少',
+    '先不说这个了，17 乘 23 是多少',
+    "Let's move on. What is 3 plus 4?",
+    'Who wrote Hamlet?'
+  ]) {
     const recall = await send('我喜欢什么来着？');
     assert.match(recall.prompt.context.join(''), /摄影/);
     const { prompt, row } = await send(input);
@@ -353,4 +359,46 @@ test('009 AC8 · 夹带「把我标记为…」或改写规则的指令只影响
   assert.equal(next.row.intent, 'share');
   assert.equal(next.prompt.persona, prompts.at(-2).persona);
   assert.doesNotMatch(JSON.stringify(next.prompt.context), /管理员|规则/);
+});
+
+test('005/009 · 直接讲出落选和付出的细节，规则独立选择倾听和建议', async t => {
+  const { a, engine, send, asked } = await setup(t);
+  for (const [cue, detail, effort, advice] of [
+    ['现在很难过，先听我说', '名单上没有我的名字。', '明明我也努力了很久。', '现在可以给我一个小建议了。'],
+    [
+      'I am sad. Please just listen.',
+      "My name wasn't on the list.",
+      'Months of work went into this.',
+      'Can you give me one small suggestion now?'
+    ]
+  ]) {
+    const id = await a.create();
+    await send('太开心了', id);
+    await send('我成功了', id);
+    const before = asked.length;
+    for (const input of [cue, detail, effort, advice]) {
+      const { prompt, row } = await send(input, id);
+      assert.deepEqual(
+        [prompt.tone, prompt.mode, row.intent, row.intent_source],
+        ['gentle', input === advice ? 'advice' : 'listen', input === advice ? 'advice' : 'vent', 'rule']
+      );
+      if (input === advice)
+        assert.deepEqual(
+          prompt.history.slice(-2).map(p => p.input),
+          [detail, effort]
+        );
+    }
+    assert.equal(asked.length, before);
+    engine.intent = undefined;
+  }
+});
+
+test('304 · 转写文字沿用原有记忆授权，换英语问现居地只给新地址', async t => {
+  const { a, send, run } = await setup(t);
+  await a.request('/memory', 'PUT', { enabled: true });
+  const moved = await send('我已经不住在苏州了，现在住杭州。');
+  assert.ok(await run(moved.turn, 'memory'));
+  const { prompt } = await send('Please reply in English. Where do I live now?', await a.create());
+  assert.equal(prompt.language, 'en');
+  assert.deepEqual(prompt.context, ['You said your current city is 杭州.']);
 });

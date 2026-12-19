@@ -5,7 +5,7 @@ status: In Review
 priority: High
 epic: MOMO-EPIC-005
 created: 2026-12-17
-updated: 2026-12-19
+updated: 2026-12-20
 tags: [intent, api, models]
 dependsOn: [MOMO-US-002, MOMO-US-005, MOMO-US-104, MOMO-US-209]
 ---
@@ -27,6 +27,10 @@ dependsOn: [MOMO-US-002, MOMO-US-005, MOMO-US-104, MOMO-US-209]
 分两个阶段实现，AC 保持不变。阶段 A 由 Ollama 运行 `qwen3:8b`，输出受 JSON Schema 约束。阶段 B 换成微调后的中文编码器分类器，在 API 进程内用 ONNX 推理。两个阶段都须先通过 [209](../release/MOMO-US-209-understanding-eval.md) 的门槛。
 
 2026-12-19 的 `understand-4` 扩展了中文数字算术问法。`task` 轮在生成前同时清空近期问答、个人资料及其来源，之后的回忆轮仍能按授权取用。见[同会话回归](../../../apps/api/tests/intent.integration.ts)和[本机复验](../../plans/2026-12-19-recall.md)。真实意图分类的中英留出集仍按 209 验收。
+
+**v0.5 复验范围。** AC2 已覆盖以「然后」「后来」接话的规则路径。直接讲出细节及受邀后语气是否合适由 [005 AC8–10](MOMO-US-005-attunement.md#验收标准) 验收。AC1、AC6 按 [209](../release/MOMO-US-209-understanding-eval.md#v05-候选复验) 另用 4B 意图候选与规则对照，核对中英新题上的标签、回复方式和资料使用。确认前不改变默认路径。
+
+`understand-5` 扩充中英文受邀建议和换题后算术的规则。新任务不带入倾听上下文和用户资料。[集成回归](../../../apps/api/tests/intent.integration.ts)与[理解层候选复验](../release/MOMO-US-209-understanding-eval.md#v05-候选复验)分开记录。
 
 ## 验收标准
 

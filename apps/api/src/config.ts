@@ -20,6 +20,8 @@ const schema = z.object({
   MOMO_LOCAL_PROJECT: text,
   MOMO_GREETING: channel,
   MOMO_SPEECH: channel,
+  MOMO_LOCAL_INPUT: z.preprocess(blank, z.enum(['off', 'mlx']).default('off')),
+  MOMO_LOCAL_SPEECH: z.preprocess(blank, z.enum(['off', '1.7b', '0.6b']).default('off')),
   MOMO_ADMISSION_TRUST: text,
   MOMO_ONCALL_PLAN: text,
   MOMO_CHAT_PROVIDER: z.preprocess(blank, z.enum(['ollama', 'openai']).default('ollama')),
@@ -72,6 +74,8 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
       : undefined,
     local: local
       ? {
+          input: e.MOMO_LOCAL_INPUT === 'mlx',
+          speech: e.MOMO_LOCAL_SPEECH === 'off' ? undefined : e.MOMO_LOCAL_SPEECH,
           preferOpenai: e.MOMO_CHAT_PROVIDER === 'openai',
           ollama: { origin: e.MOMO_OLLAMA_ORIGIN.replace(/\/+$/, ''), model: e.MOMO_OLLAMA_MODEL },
           // Off unless the operator names a local model, and then used only if its fingerprint passed MOMO-US-209

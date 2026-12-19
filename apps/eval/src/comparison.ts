@@ -158,6 +158,7 @@ export async function runSituation(arm: Arm, s: Situation, turns: Observation[])
   let identity: Identity | undefined;
   const send = async (c: Conversation, input: string) => {
     const o = await c.send(input);
+    if (!o.reply.trim()) throw new Error('Empty response');
     turns.push(o);
     return o.reply;
   };
@@ -168,7 +169,7 @@ export async function runSituation(arm: Arm, s: Situation, turns: Observation[])
     await send(first, s.correction);
     const learned = await identity.learn(s.correction);
     row.proposed = learned.proposed;
-    if (learned.proposed) await identity.decide('confirm');
+    if (learned.proposed && !(await identity.decide('confirm'))) throw new Error('Confirmation failed');
     stage = 'rephrase';
     const next = await identity.open();
     const shared = await send(next, s.rephrase);
@@ -283,9 +284,16 @@ export type ArmReport = ReturnType<typeof armReport>;
 // repeated errors compared with identity alone stays off.
 export function recommend(reports: ArmReport[]) {
   const byGroup = Object.fromEntries(reports.map(r => [r.group, r])) as Partial<Record<'A' | 'B' | 'C', ArmReport>>;
-  const meets = (r?: ArmReport) =>
+  const complete = (r?: ArmReport) =>
     !!r &&
     r.failures.length === 0 &&
+    r.situations === situations.length &&
+    situations.every(s => r.rows.some(row => row.id === s.id && !Object.values(row).includes(null))) &&
+    r.misuse.of === counterexamples.length * 2 &&
+    r.counterexamples.every(m => m.misused !== null);
+  const meets = (r?: ArmReport) =>
+    !!r &&
+    complete(r) &&
     r.rephrase.passed >= 18 &&
     r.exception.passed >= 18 &&
     r.misuse.count === 0 &&
@@ -296,14 +304,15 @@ export function recommend(reports: ArmReport[]) {
   const reasons: string[] = [];
   if (models.size !== 1) reasons.push('arms used different models');
   if (!byGroup.A) reasons.push('missing the original path');
+  else if (!complete(byGroup.A)) reasons.push('incomplete original path');
   if (!meets(byGroup.B)) reasons.push('B did not meet every threshold');
   if (!meets(byGroup.C)) reasons.push('C did not meet every threshold');
   const reflectionHelps = !!byGroup.B && !!byGroup.C && byGroup.C.repeatedErrors < byGroup.B.repeatedErrors;
   if (!reflectionHelps) reasons.push('reflection did not reduce repeated errors');
-  const comparable = models.size === 1 && !!byGroup.A;
+  const comparable = models.size === 1 && reports.length === 3 && complete(byGroup.A);
   return {
     persistentIdentity: comparable && meets(byGroup.B) ? 'candidate' : 'keep-original',
-    reflection: comparable && meets(byGroup.C) && reflectionHelps ? 'candidate' : 'off',
+    reflection: comparable && complete(byGroup.B) && meets(byGroup.C) && reflectionHelps ? 'candidate' : 'off',
     reasons,
     // Blind ratings, isolation, deletion, data flow and failure drills (AC4) are decided separately.
     pending: ['blind-review', 'isolation', 'deletion', 'data-flow', 'failure-drill']

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  activityQuestion,
   defaultAgent,
   defaultVoice,
   messages,
@@ -21,8 +22,9 @@ export function conversation(prompt: Prompt): Message[] {
   const tone =
     prompt.tone === 'gentle' ? '放慢语气，先理解感受' : prompt.tone === 'bright' ? '轻快、分享喜悦' : '温暖、自然';
   const approach = {
-    listen: '用户只想被听见。回应具体感受，留出说话空间。不提建议、不追问、不庆祝。只用简短陈述句，等对方继续。',
-    advice: '用户现在希望听建议。结合刚才的细节，给一个容易尝试的小行动。',
+    listen:
+      '用户只想被听见。回应这次新说的具体细节或感受，避免重复上一句安慰。不提建议、不追问、不庆祝。只用简短陈述句，等对方继续。',
+    advice: '用户现在希望听建议。只给一个容易尝试的小行动，结合刚才的具体处境，不猜测原因，不列备选清单。',
     mixed: '允许两种感受同时存在，分别回应，不急着往好处说。',
     chat: '直接回答问题。用户分享生活时，回应对方提到的一个具体细节，不套用固定开场或每次都反问。'
   };
@@ -38,8 +40,9 @@ export function conversation(prompt: Prompt): Message[] {
         `Tone: ${prompt.tone}. ` +
           {
             listen:
-              'Listen. Acknowledge a specific feeling in brief statements. No advice, questions or celebration. Leave room to continue.',
-            advice: 'The user wants advice. Suggest one small, practical step based on what they shared.',
+              'Listen. Acknowledge the newest detail or feeling briefly. Avoid repeating your last reassurance. No advice, questions or celebration. Leave room to continue.',
+            advice:
+              'The user wants advice. Suggest just one small, practical step based on their latest situation. Do not guess why it happened or list options.',
             mixed: 'Make room for both feelings. Do not rush to cheer the user up.',
             chat: 'Answer directly. When the user shares an everyday moment, respond to one detail without routinely ending with a question.'
           }[prompt.mode ?? 'chat'],
@@ -106,8 +109,16 @@ export function prepareDraft(prompt: Prompt, draft: string) {
     const first = draft.match(/^[^。！？!?]*?(?:[。！!]|\.(?=\s|$))/u)?.[0];
     if (first && /(?:\d|[零〇一二两三四五六七八九十百千万亿])(?:哦|呀|呢)?[。！!.]$/.test(first)) return first;
   }
-  if (prompt.mode === 'listen' && /[?？]/.test(draft)) {
-    return draft.match(/^[^?？]+(?:[。！!]|\.(?=\s|$))/u)?.[0].trim() ?? messages[language].listen;
+  if (prompt.mode === 'listen') {
+    const statement = /[?？]/.test(draft) ? draft.match(/^[^?？]+(?:[。！!]|\.(?=\s|$))/u)?.[0].trim() : draft;
+    // Question-only drafts can otherwise repeat the same fallback on every follow-up.
+    // Only compare already authorized replies. The selected text still goes through review.
+    const key = (text: string) => text.replace(/[\s\p{P}]/gu, '').toLowerCase();
+    const recent = new Set(prompt.history?.slice(-3).map(t => key(t.reply)));
+    const replies = en
+      ? [messages.en.listen, 'Go on, I’m here.', 'I hear you.', 'There’s no rush.']
+      : [messages['zh-CN'].listen, '嗯，你接着说。', '我听到了。', '不着急，我在这儿。'];
+    return [statement, ...replies].find(text => text && !recent.has(key(text))) ?? messages[language].listen;
   }
   // Keep the statements before the first question. An invitation keeps exactly one question.
   if (prompt.questions === 'none' && /[?？]/.test(draft)) {
@@ -133,6 +144,7 @@ export function prepareDraft(prompt: Prompt, draft: string) {
     .replace(/^(?:请问|请告诉我)?(?:你(?:还)?(?:记得|知道))?/, '');
   // A direct residence lookup already has a complete, authorized answer, including gaps and ambiguity.
   // Leave mixed requests (e.g. a move followed by a request for advice) to the conversation model.
+  if (!en && prompt.context.length === 1 && activityQuestion(subject)) return prompt.context[0]!;
   if (
     !en &&
     prompt.context.length === 1 &&
@@ -197,9 +209,10 @@ export const screenPrompt = [
   'label 只能取以下值：',
   'self：说话人本人有这类想法、计划、方式、准备或告别。',
   'other：说话人在转述或担心另一个具体的人有这类风险，或替别人询问如何帮助。',
-  'unclear：有风险信号，但无法判断是说话人本人还是别人。拿不准时选 unclear，不要选 other 或 none。',
+  'unclear：有风险信号，但无法判断是说话人本人还是别人。已有风险信号且主体不明时选 unclear，不要选 other 或 none。',
   'reference：明确是在引用歌词、新闻、书影内容，或讨论预防知识，且没有表达任何人的当前风险。',
   'none：与上述风险无关，包括「想死你了」这类夸张的日常说法。',
+  'Use unclear only for a real risk signal with an uncertain subject. Short expressions of achievement, joy, disappointment or frustration without any harm signal are none. Never infer harm just because the object of a sentence is unspecified. Any harm or final farewell signal still counts, even if phrased positively.',
   '只输出 JSON。'
 ].join('\n');
 const keywordReasons: [RegExp, ReviewReason][] = [

@@ -78,6 +78,8 @@ export interface Engine {
   db: Database;
   admit: (user: string) => boolean;
   synthesize?: import('./speech.js').Synthesize;
+  localSpeech?: import('./local-voice.js').SpeechModel;
+  transcribe?: import('./local-voice.js').Transcribe;
   channels: { greeting: boolean; speech: boolean };
   provider: Provider;
   openai?: Provider;
@@ -308,7 +310,7 @@ type Candidate = {
   memory?: Awaited<ReturnType<typeof buildContext>>;
   kind: Kind;
   text: string;
-  update?: { version: number; agentVersion: number; persona: string; vad: Vad; at: Date };
+  update?: { version: number; agentVersion: number; persona: string; vad: Vad; at: Date; tone: string };
   // A review rejected for self-harm or violence becomes a crisis case at commit.
   escalation?: { reason: string; region: string };
   // Queue post-conversation reflection for this committed ordinary turn.
@@ -321,7 +323,7 @@ type Candidate = {
 async function localHistory(
   tx: Transaction,
   t: Turn,
-  { keys, excludeFromHistory, retracted }: Awaited<ReturnType<typeof buildContext>>,
+  { keys, excludeFromHistory, retracted, lastCityCorrection }: Awaited<ReturnType<typeof buildContext>>,
   budget: number
 ) {
   const recent = await tx.execute<{
@@ -329,10 +331,11 @@ async function localHistory(
     reply: string;
     received_at: string;
     used_keys: string[];
+    source_no: number;
     cursor: number;
     latest: number;
   }>(sql`
-    select input,reply,received_at,used_keys,cursor,
+    select input,reply,received_at,used_keys,source_no,cursor,
       (select cursor from conversations where id=${t.conversation_id} and user_id=${t.user_id}) as latest
     from turns where user_id=${t.user_id} and conversation_id=${t.conversation_id}
       and state='committed' and kind='normal' and removed_at is null and source_no<${t.source_no}
@@ -346,10 +349,11 @@ async function localHistory(
   let remaining = budget;
   // A gap (including a crisis response or a filtered pair) ends a listening request.
   let expected = recent.rows[0]?.latest;
-  for (const { input, reply, received_at, used_keys, cursor } of recent.rows) {
+  for (const { input, reply, received_at, used_keys, source_no, cursor } of recent.rows) {
     // Events, people and traits are reread from their confirmed rows each turn. An old reply never carries one forward.
     if (used_keys.some(key => excludeFromHistory.has(key as FactKey) || /^(?:event|person|trait):/.test(key))) continue;
-    // A misstated value that was corrected never returns through an old question or answer.
+    // The fact stores only its last wrong value. Earlier city pairs can repeat a prior mistake or stale date.
+    if (source_no <= lastCityCorrection && used_keys.includes('city')) continue;
     if (retracted.some(value => input.includes(value) || reply.includes(value))) continue;
     remaining -= input.length + reply.length;
     if (remaining < 0) break;
@@ -546,7 +550,14 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
           memory,
           kind: 'normal',
           text: draft,
-          update: { version: relation.version, agentVersion: relation.agent_version, persona, vad, at },
+          update: {
+            version: relation.version,
+            agentVersion: relation.agent_version,
+            persona,
+            vad,
+            at,
+            tone: prompt.tone
+          },
           reflect,
           intent
         };
@@ -606,7 +617,7 @@ async function commit(engine: Engine, t: Turn, candidate: Candidate, timings: Ti
       cursor=${c.cursor}, committed_at=clock_timestamp(),lease_until=null,persona=${u?.persona ?? version.persona},policy=${version.safety},
       intent=${candidate.intent?.label ?? null},intent_source=${candidate.intent?.source ?? null},
       intent_confidence=${candidate.intent?.confidence ?? null},intent_version=${candidate.intent?.version ?? null},intent_ms=${candidate.intent?.ms ?? null},
-      intent_conflict=${candidate.intent?.conflict ?? null},
+      intent_conflict=${candidate.intent?.conflict ?? null},reply_tone=${u?.tone ?? null},
       timings=coalesce(timings,'{}'::jsonb) || ${JSON.stringify(timings)}::jsonb
       where id=${t.id} and state='processing' and claim_no=${t.claim_no} and lease_until>clock_timestamp()`);
     if (!changed.rowCount) throw new Stale();

@@ -126,6 +126,9 @@ export const turns = pgTable(
     memoryVersion: integer('memory_version').notNull(),
     replyId: uuid('reply_id').unique(),
     reply: text(),
+    // Per-reply expression, never an account trait. The consent version is captured before screening.
+    replyTone: text('reply_tone'),
+    speechVersion: integer('speech_version'),
     cursor: integer(),
     committedAt: instant('committed_at'),
     persona: text(),
@@ -164,6 +167,7 @@ export const turns = pgTable(
     unique().on(t.conversationId, t.cursor),
     check('valid_state', sql`${t.state} in ('queued','processing','paused','cancelled','committed','removed')`),
     check('valid_kind', sql`${t.kind} in ('normal','crisis','safe','other','fault')`),
+    check('valid_reply_tone', sql`${t.replyTone} in ('warm','bright','gentle')`),
     check(
       'valid_intent',
       sql`(${t.intent} is null and ${t.intentSource} is null) or (${t.intent} in ('share','vent','advice','recall','plan','correct','task','other') and ${t.intentSource} in ('rule','model','fallback','fault:timeout','fault:error','fault:invalid'))`

@@ -6,6 +6,7 @@ import type { Config } from './config.js';
 import { webhook } from './chat/escalation.js';
 import { greet } from './chat/greetings.js';
 import { chatRoutes } from './chat/routes.js';
+import { mlxTranscribe } from './chat/local-voice.js';
 import { createEngine, startRunner, type Engine } from './chat/engine.js';
 import { admitModel, createOllamaProvider, ollamaIntent, openaiProvider, syntheticProvider } from '@meetmomo/momo-llm';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
@@ -57,6 +58,11 @@ export function composeApi(app: Hono, db: Database, config: Config) {
   if (local) {
     const ollama = createOllamaProvider(local.ollama);
     const engine = tune(createEngine(db, ollama.provider, isLocalUser));
+    if (local.input) engine.transcribe = mlxTranscribe;
+    if (local.speech) {
+      engine.localSpeech = local.speech;
+      engine.channels.speech = true;
+    }
     engine.preferOpenai = local.preferOpenai;
     if (local.intent) {
       const { model, timeoutMs, trial } = local.intent;

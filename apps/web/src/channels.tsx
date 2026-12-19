@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
-import { api, accountChannel, chatApi } from './chat-api';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { api, accountChannel, chatApi, localChat } from './chat-api';
 import { useUiLanguage } from './i18n';
 import type { Channels } from '@meetmomo/momo-contract';
 
 const copy = {
   'zh-CN': {
     panel: '问候与语音',
+    localSpeech: '本机自动朗读新回复',
     speech: '自动朗读新回复 · 合成语音',
     greeting: '允许站内问候',
     resumeGreeting: '主动恢复问候',
@@ -16,6 +17,7 @@ const copy = {
   },
   en: {
     panel: 'Greetings and speech',
+    localSpeech: 'Read new replies aloud on this device',
     speech: 'Read new replies aloud · synthetic speech',
     greeting: 'Allow in-app greetings',
     resumeGreeting: 'Resume greetings',
@@ -35,10 +37,12 @@ export function announceChange(type: 'account' | 'agent' = 'account') {
 export function ChannelsPanel({
   user,
   onAudio,
+  onInput,
   reset
 }: {
   user: string;
   onAudio: (allowed: boolean) => void;
+  onInput: (available: boolean) => void;
   reset: () => void;
 }) {
   const language = useUiLanguage();
@@ -59,10 +63,12 @@ export function ChannelsPanel({
           reset();
           return;
         }
-        onAudio(next.speech);
+        onInput(localChat && next.available.input === true);
+        onAudio(next.available.speech && next.speech);
         setStatus(next);
       } catch {
         if (!guard.signal.aborted) {
+          onInput(false);
           onAudio(false);
           setStatus(undefined);
         }
@@ -76,7 +82,7 @@ export function ChannelsPanel({
       clearInterval(timer);
       guard.abort();
     };
-  }, [version, user, onAudio, reset]);
+  }, [version, user, onAudio, onInput, reset]);
   async function change(path: string, body?: unknown) {
     setFailed(false);
     try {
@@ -100,7 +106,7 @@ export function ChannelsPanel({
               void change('/speech', { enabled: e.target.checked });
             }}
           />{' '}
-          {text.speech}
+          {localChat ? text.localSpeech : text.speech}
         </label>
       )}
       {status.available.greeting && (
@@ -147,13 +153,15 @@ export function useSpeech(allowed: boolean) {
     if (!play) return;
     play.audio.onended = null;
     play.audio.onerror = null;
+    play.audio.oncanplay = null;
     play.audio.pause();
     play.audio.removeAttribute('src');
     play.audio.load();
     if (play.id) void api(`/audio/${play.id}`, 'DELETE').catch(() => {});
   }
-  async function speak(reply: string) {
+  async function speak(reply: string, sentAt?: number) {
     if (!allowed) return;
+    const displayedAt = Date.now();
     stop();
     setFailed(false);
     setPlaying(reply);
@@ -167,12 +175,27 @@ export function useSpeech(allowed: boolean) {
       }
     };
     try {
-      const ticket = await api<{ id: string }>(`/speech/${reply}`, 'POST');
+      const ticket = await api<{ id: string; committedAt?: number; tone?: string; config?: string }>(
+        `/speech/${reply}`,
+        'POST'
+      );
       if (current.current !== play) {
         void api(`/audio/${ticket.id}`, 'DELETE').catch(() => {});
         return;
       }
       play.id = ticket.id;
+      if (localChat && sentAt && ticket.committedAt) {
+        const { committedAt, tone, config } = ticket;
+        audio.oncanplay = () => {
+          audio.oncanplay = null;
+          if (current.current === play)
+            window.dispatchEvent(
+              new CustomEvent('momo-speech-sample', {
+                detail: { sentAt, committedAt, displayedAt, playableAt: Date.now(), tone, config }
+              })
+            );
+        };
+      }
       audio.onended = stop;
       audio.onerror = fail;
       audio.src = `${chatApi}/audio/${ticket.id}`;
@@ -181,7 +204,7 @@ export function useSpeech(allowed: boolean) {
       fail();
     }
   }
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!allowed) stop();
     return stop;
   }, [allowed]);

@@ -1,3 +1,4 @@
+import { VoiceInput, type StopVoice } from './voice-input';
 import { ChannelsPanel, announceChange, useSpeech, tabId } from './channels';
 import { api, RequestError, localChat, chatApi, chatPath, accountChannel } from './chat-api';
 import { MemoryPanel, Progress, type Receipt } from './memory-panel';
@@ -7,7 +8,7 @@ import { LanguagePicker, uiText, useUiLanguage, type UiKey, type UiLanguage } fr
 import { PhraseGuide } from './phrase-guide';
 import { MessageLog, PendingMessage, ReplyMessage } from './chat-messages';
 import { messageForDraft, reconcileDraft, type Draft } from './chat-draft';
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import {
   ArrowUp,
@@ -129,6 +130,8 @@ function Transcript({
   saveDraft,
   refresh,
   audio,
+  voiceEnabled,
+  stopVoice,
   models,
   agent,
   edit,
@@ -141,6 +144,8 @@ function Transcript({
   saveDraft: (next?: Draft) => void;
   refresh: () => void;
   audio: boolean;
+  voiceEnabled: boolean;
+  stopVoice: RefObject<StopVoice>;
   models: ModelSelection;
   agent?: Agent;
   edit: () => void;
@@ -150,7 +155,11 @@ function Transcript({
 }) {
   const model = models.selected;
   const speech = useSpeech(audio);
-  const submitted = useRef(new Set<string>());
+  const submitted = useRef(new Map<string, number>());
+  const [unknownVoice, setUnknownVoice] = useState<string>();
+  useLayoutEffect(() => {
+    if (!audio) submitted.current.clear();
+  }, [audio]);
   const path = `/conversations/${id}`;
   const [history, setHistory] = useState<History>();
   // Check the conversation's data version before restoring a draft from a previous visit.
@@ -214,6 +223,7 @@ function Transcript({
       });
       stream.onerror = () => {
         if (stream !== events || abort.signal.aborted) return;
+        stopVoice.current('offline');
         setOffline(true);
         void read();
       };
@@ -257,6 +267,8 @@ function Transcript({
             version = page.dataVersion;
             setHistory(undefined);
             setError(undefined);
+            stopVoice.current();
+            setUnknownVoice(undefined);
             submitted.current.clear();
             queued = true;
             continue;
@@ -268,14 +280,21 @@ function Transcript({
             queued = true;
             continue;
           }
-          setHistory({ ...page, replies: [...replies.values()] });
+          const next = { ...page, replies: [...replies.values()] };
+          setUnknownVoice(id =>
+            id && [...next.pending, ...next.replies].some(t => t.client_message_id === id) ? undefined : id
+          );
+          setHistory(next);
           checkSubscription(page.revision);
           setOffline(false);
         } while (queued);
       } catch (e) {
         if (abort.signal.aborted) return;
         if (e instanceof RequestError && [401, 404, 410, 503].includes(e.status)) reset();
-        else setOffline(true);
+        else {
+          stopVoice.current('offline');
+          setOffline(true);
+        }
       } finally {
         reading = false;
       }
@@ -293,16 +312,18 @@ function Transcript({
       events.close();
       abort.abort();
     };
-  }, [path, refresh]);
+  }, [path, refresh, stopVoice]);
   useEffect(() => {
     if (!history) return;
     if (speech.playing && !history.replies.some(r => r.reply_id === speech.playing)) speech.stop();
     // Give the committed transcript a paint before requesting speech. Never read historical replies on reconnect.
     let frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => {
-        for (const r of history.replies)
+        for (const r of history.replies) {
+          const sentAt = submitted.current.get(r.client_message_id);
           if (submitted.current.delete(r.client_message_id) && r.kind === 'normal' && audio)
-            void speech.speak(r.reply_id);
+            void speech.speak(r.reply_id, sentAt);
+        }
       });
     });
     return () => cancelAnimationFrame(frame);
@@ -313,19 +334,50 @@ function Transcript({
     if (next !== saved) saveDraft(next);
   }, [history, saved, sending, restoring, saveDraft]);
   const canSend = !sending && !!draft.trim() && (!localChat || model?.state === 'ready');
+  function postTurn(message: ReturnType<typeof messageForDraft>, signal?: AbortSignal) {
+    const body = model?.provider === 'openai' ? { ...message, externalModel: model.model } : message;
+    if (audio) submitted.current.set(message.client_message_id, Date.now());
+    return api(`${path}/turns`, 'POST', body, signal);
+  }
+  function appendVoice(text: string) {
+    const next = draft + (draft && !/\s$/.test(draft) ? ' ' : '') + text;
+    if (next.length > maxLength) return false;
+    changeDraft(next);
+    input.current?.focus({ preventScroll: true });
+    return true;
+  }
+  async function submitVoice(text: string) {
+    // A dispatched turn survives mute and hangup. Never turn a lost acknowledgement into a draft or a retry.
+    const message = messageForDraft({ text });
+    const signal = controller.current?.signal;
+    try {
+      const timeout = AbortSignal.timeout(30000);
+      await postTurn(message, signal ? AbortSignal.any([timeout, signal]) : timeout);
+    } catch (error) {
+      if (!signal?.aborted) {
+        if (error instanceof RequestError && error.status === 409) {
+          submitted.current.delete(message.client_message_id);
+          setError('modelConflict');
+          models.recheck();
+        } else setUnknownVoice(message.client_message_id);
+      }
+      throw error;
+    } finally {
+      if (!signal?.aborted) load.current();
+    }
+  }
   async function send(event: FormEvent) {
     event.preventDefault();
     if (!canSend || !saved) return;
     const message = messageForDraft(saved);
-    const body = model?.provider === 'openai' ? { ...message, externalModel: model.model } : message;
-    submitted.current.add(message.client_message_id);
+    stopVoice.current();
     input.current?.focus({ preventScroll: true });
     saveDraft({ ...saved, retry: message });
     setSending(true);
     setError(undefined);
     const signal = controller.current?.signal;
     try {
-      await api(`${path}/turns`, 'POST', body, signal);
+      await postTurn(message, signal);
       if (signal?.aborted) return;
       saveDraft();
       load.current();
@@ -415,7 +467,7 @@ function Transcript({
               language={language}
               playing={speech.playing === item.reply_id}
               read={
-                audio && item.kind === 'normal'
+                audio && item.kind === 'normal' && (!localChat || speech.playing === item.reply_id)
                   ? () => (speech.playing === item.reply_id ? speech.stop() : void speech.speak(item.reply_id))
                   : undefined
               }
@@ -433,6 +485,7 @@ function Transcript({
           ))}
         </MessageLog>
         {alert && <p role="alert">{uiText(language, alert)}</p>}
+        {unknownVoice && <p role="alert">{uiText(language, 'voiceUnknown')}</p>}
         {speech.failure && <p role="status">{speech.failure}</p>}
         <form className="composer" onSubmit={send}>
           <textarea
@@ -457,6 +510,16 @@ function Transcript({
             }}
           />
           <div className="composer-tools">
+            {voiceEnabled && history && !restoring && !sending && model?.state === 'ready' && (
+              <VoiceInput
+                key={`${model.provider}/${model.model}/${history.dataVersion}`}
+                model={model}
+                language={language}
+                cancel={stopVoice}
+                append={appendVoice}
+                submit={submitVoice}
+              />
+            )}
             <button type="button" className="guide-toggle" aria-expanded={guide} onClick={() => setGuide(!guide)}>
               <Lightbulb size={16} />
               {uiText(language, 'phraseGuide')}
@@ -496,6 +559,8 @@ export default function Chat() {
   const [error, setError] = useState<UiKey>();
   const [receipt, setReceipt] = useState<Receipt>();
   const [audio, setAudio] = useState(false);
+  const [voiceEnabled, setVoiceEnabled] = useState(false);
+  const stopVoice = useRef<StopVoice>(() => {});
   const [manage, setManage] = useState(false);
   const [editing, setEditing] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -516,6 +581,8 @@ export default function Chat() {
     };
   }, [language]);
   const reloadAccount = useRef(() => {
+    stopVoice.current();
+    setVoiceEnabled(false);
     setAudio(false);
     setEditing(false);
     setMenuOpen(false);
@@ -588,6 +655,7 @@ export default function Chat() {
   }
   async function create() {
     if (creating) return;
+    stopVoice.current();
     setCreating(true);
     setMenuOpen(false);
     try {
@@ -603,6 +671,7 @@ export default function Chat() {
   }
   async function remove() {
     if (!current || !confirm(uiText(language, 'removeConfirm'))) return;
+    stopVoice.current();
     setMenuOpen(false);
     try {
       await api(`/conversations/${current.id}`, 'DELETE');
@@ -614,6 +683,7 @@ export default function Chat() {
     }
   }
   async function logout() {
+    stopVoice.current();
     try {
       await api('/logout', 'POST');
       announceChange();
@@ -673,6 +743,7 @@ export default function Chat() {
                     onClick={() => {
                       setMenuOpen(false);
                       setManage(false);
+                      stopVoice.current();
                       navigate(`${chatPath}/${item.id}`);
                     }}
                   >
@@ -684,7 +755,9 @@ export default function Chat() {
                   </button>
                 ))}
               </nav>
-              {!localChat && <ChannelsPanel user={account.user} onAudio={setAudio} reset={refresh} />}
+              {(!localChat || ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)) && (
+                <ChannelsPanel user={account.user} onAudio={setAudio} onInput={setVoiceEnabled} reset={refresh} />
+              )}
               {account.agent && (
                 <button
                   onClick={() => {
@@ -748,6 +821,8 @@ export default function Chat() {
               saveDraft={saveDraft}
               refresh={refresh}
               audio={audio}
+              voiceEnabled={voiceEnabled}
+              stopVoice={stopVoice}
               models={models}
               agent={account.agent}
               edit={() => setEditing(true)}

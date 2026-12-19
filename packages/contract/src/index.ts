@@ -154,7 +154,7 @@ export type History = {
 export type InboxItem = { id: string; body: string; sent_at: string; read_at: string | null };
 export type Channels = {
   user: string;
-  available: { greeting: boolean; speech: boolean };
+  available: { greeting: boolean; speech: boolean; input?: boolean };
   greeting: boolean;
   speech: boolean;
   paused: boolean;

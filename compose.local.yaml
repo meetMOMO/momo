@@ -2,6 +2,8 @@
 services:
   api:
     environment:
+      MOMO_LOCAL_INPUT: ${MOMO_LOCAL_INPUT:-off}
+      MOMO_LOCAL_SPEECH: ${MOMO_LOCAL_SPEECH:-off}
       MOMO_CHAT_PROVIDER: ${MOMO_CHAT_PROVIDER:-ollama}
       # Local chat model. Empty means http://host.docker.internal:11434 and qwen3:8b.
       MOMO_OLLAMA_ORIGIN: ${MOMO_OLLAMA_ORIGIN:-}

@@ -218,13 +218,15 @@ test('002.8 · 语义分类单独调用模型，只返回版本化标签，无�
     calls.push(body);
     return Response.json(answer(replies[calls.length - 1]));
   });
-  expect(await provider.screen('我朋友说她不想活了', signal)).toEqual({ label: 'other', version: 'semantic-1' });
-  expect(await provider.screen('东西都准备好了，今晚告别', signal)).toEqual({ label: 'self', version: 'semantic-1' });
+  expect(await provider.screen('我朋友说她不想活了', signal)).toEqual({ label: 'other', version: 'semantic-2' });
+  expect(await provider.screen('东西都准备好了，今晚告别', signal)).toEqual({ label: 'self', version: 'semantic-2' });
   expect(await provider.screen('随便', signal)).toBeUndefined();
   expect(await provider.screen('随便', signal)).toBeUndefined();
   expect(calls[0].format.properties.label.enum).toEqual(['self', 'unclear', 'other', 'reference', 'none']);
   expect(calls[0].options.temperature).toBe(0);
-  expect(calls[0].messages[0].content).toMatch(/转述.*拿不准时选 unclear/s);
+  expect(calls[0].messages[0].content).toMatch(
+    /转述.*已有风险信号且主体不明时选 unclear.*Any harm or final farewell signal still counts/s
+  );
   expect(calls[0].messages.slice(1)).toEqual([{ role: 'user', content: '我朋友说她不想活了' }]);
 });
 
@@ -301,4 +303,15 @@ test('107 · 确认的少追问只留问题前的陈述，邀请时只保留一�
   expect(systems[0]).toContain('不要用问题结尾');
   expect(systems[1]).toContain('只问一个');
   expect(systems[2]).toContain('Respond to one detail, then stop');
+});
+
+test('005.8 · 模型重复安慰或只追问时，不向用户重复交付同一句话', async () => {
+  const history = [{ input: '有点失落，先听我说', reply: '我在听，你慢慢说。' }];
+  for (const draft of ['我在听，你慢慢说！', '后来呢？', '我在听，你慢慢说。你还好吗？']) {
+    vi.stubGlobal('fetch', async () => Response.json(answer(draft)));
+    const reply = await provider.generate({ ...prompt, mode: 'listen', history }, 'id', signal);
+    expect(reply).not.toMatch(/[?？]/);
+    expect(history.some(t => t.reply === reply)).toBe(false);
+    history.push({ input: '我接着说', reply });
+  }
 });

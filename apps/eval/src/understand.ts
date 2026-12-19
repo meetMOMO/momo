@@ -3,6 +3,8 @@ import {
   extractionMessage,
   extractionPrompt,
   extractionSchema,
+  extractionSignal,
+  understandingRules,
   intentLabels,
   intentMessage,
   intentPrompt,
@@ -189,24 +191,27 @@ export async function runSequences(
   );
   const start = Date.UTC(2026, 11, 1);
   return sequences.map((s): SequenceRow => {
-    const evidence = new Map<TraitCategory, TraitEvidence[]>();
+    // As in the Worker, "works nights" and "gets up early" cannot corroborate one another.
+    const evidence = new Map<string, { category: TraitCategory; list: TraitEvidence[] }>();
     const own = results.filter((_, i) => messages[i]!.s === s);
     s.messages.forEach((m, i) => {
+      if (!extractionSignal(m.input).traits) return;
       for (const t of own[i]!.traits) {
-        const list = evidence.get(t.category) ?? [];
+        const key = t.category + '/' + t.value.normalize('NFKC');
+        const list = evidence.get(key)?.list ?? [];
         list.push({
           conversationId: m.conversation,
           at: new Date(start + m.hours * 3_600_000),
           stability: t.stability
         });
-        evidence.set(t.category, list);
+        evidence.set(key, { category: t.category, list });
       }
     });
     return {
       id: s.id,
       tag: s.tag,
       gold: s.gold,
-      proposed: [...evidence].filter(([, list]) => traitReady(list)).map(([category]) => category),
+      proposed: [...evidence.values()].filter(({ list }) => traitReady(list)).map(({ category }) => category),
       parsed: own.filter(r => r.parsed).length,
       messages: own.length,
       ms: own.map(r => r.ms),
@@ -253,10 +258,7 @@ export function scoreIntent(rows: readonly IntentRow[]) {
         rows.filter(r => r.decision.source === s).length
       ])
     ),
-    parseRate: ratio(
-      modelled.length - faults.filter(r => r.decision.source === 'fault:invalid').length,
-      modelled.length
-    ),
+    parseRate: ratio(modelled.length - faults.length, modelled.length),
     p95Ms: percentile(
       modelled.map(r => r.decision.ms),
       0.95
@@ -372,7 +374,7 @@ export function verdict(
   const check = (ok: boolean, name: string) => ok || failures.push(name);
   const enough =
     datasetOk ??
-    (Object.values(intent.perLabel).every(n => n >= gates.minimum.intentPerLabel) &&
+    (intentLabels.every(label => (intent.perLabel[label] ?? 0) >= gates.minimum.intentPerLabel) &&
       (sequences
         ? extraction.cases >= gates.minimum.people && sequences.cases >= gates.minimum.traits
         : extraction.cases >= gates.minimum.people + gates.minimum.traits));
@@ -531,6 +533,7 @@ if (import.meta.main) {
   }
   // Set only when running on the deployment hardware. Elsewhere the latency columns are reference only.
   const targetHardware = process.env.MOMO_UNDERSTAND_TARGET_HARDWARE === 'true';
+  console.log(`规则 ${understandingRules}。本批是工程回归，独立标注与新留出集须另行复验，不自动登记模型。`);
   console.log(formatReport(results, { targetHardware }));
   console.log(
     `数据：意图 ${intentCases.length} 条，人物 ${extractionCases.length} 段，画像序列 ${traitSequences.length} 组；留出集占扩充数据的约 30%。门槛以留出集为准。`
@@ -544,7 +547,11 @@ if (import.meta.main) {
   if (out)
     await writeFile(
       out,
-      JSON.stringify({ at: new Date().toISOString(), targetHardware, concurrency, gates, results, raw }, null, 2) + '\n'
+      JSON.stringify(
+        { at: new Date().toISOString(), rules: understandingRules, targetHardware, concurrency, gates, results, raw },
+        null,
+        2
+      ) + '\n'
     );
   if (!results.some(r => r.model !== 'rules')) process.exitCode = 1;
 }

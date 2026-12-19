@@ -40,7 +40,7 @@ pnpm dev              # 同一目标，持续输出日志
 - **本机**：可选安装 Ollama。`ollama list` 中没有 `qwen3:8b` 时可执行 `ollama pull qwen3:8b`。开发脚本会复用已有服务，或在 `127.0.0.1:11434` 空闲时尝试启动禁用云端的服务，不自动下载模型。没有 Ollama 也能使用 OpenAI。
 - **默认值**：把 `MOMO_CHAT_PROVIDER` 设为 `openai` 或 `ollama`。首次运行用 `pnpm dev`。修改 `.env` 后用 `pnpm dev:up` 更新开发容器。API 重启后可能需要重新登录，账号与对话无需清理。
 
-首次创建账号请使用 1–32 个英文字母、数字、下划线或短横线，大小写不敏感。口令至少 8 位，数据库只保存加盐 scrypt 校验值，不能找回。登录一小时后或 API 重启后重新登录。长期记忆默认关闭，可在「记忆与数据」中开启。跨会话试聊见[试聊卡](../requirements/plans/2026-12-17-tryout.md)。日期按浏览器时区解释；不支持从补述回填搬家日期。
+首次创建账号请使用 1–32 个英文字母、数字、下划线或短横线，大小写不敏感。口令至少 8 位，数据库只保存加盐 scrypt 校验值，不能找回。登录一小时后或 API 重启后重新登录。长期记忆默认关闭，可在「记忆与数据」中开启。跨会话试聊见[试聊卡](../requirements/plans/2026-12-17-tryout.md)。日期按浏览器时区解释。可补述或更正搬家日期，详见[日期复验](../requirements/plans/2026-12-19-recall.md)。
 
 **显示与切换。** 两种模型都配置且本机就绪时显示选择器。浏览器只记住手动选择的服务商。本机缺失或离线时只显示 OpenAI，不提示安装；若 OpenAI 也没配置，只显示「OpenAI · 未配置」且不能发送。不自动发送草稿或重发失败消息。服务恢复后按手动偏好或服务端默认值显示。调试面板显示服务端默认模型，不读取浏览器选择。
 
@@ -363,3 +363,34 @@ pnpm observe:report rc-e49f90dddd2a  # 当前合成候选构建
 使用同一 API 构建和[评审材料](#删除人工处置和评审材料)运行 `node scripts/review/safety-drill.mjs <材料目录> <新文件.jsonl>`。例如用 `.review-kits/58de75dbebbc-paired` 复测时可输出到该目录下的新文件。脚本只在新建的隔离项目中使用合成服务和模拟操作员，既有文件不会被覆盖。
 
 [提交和回放](review/safety-replay.mjs)逐条检查地区、协议、已提交文案、升级次数、普通调用和接收结果。[处置核验](review/safety-drill.mjs)用另一个角色处理所有已收件和待复核事件，按事件编号核对读回的结果。第一行记录构建、版本和安全材料摘要，随后每个样本一行。运行 `node --test scripts/review/safety-drill.spec.mjs` 检查[归档结果](../requirements/plans/2026-12-17-safety.jsonl)和错误输入。模拟处置与安全负责人独立复核分开保留。
+
+## v0.5 本机复验
+
+以下命令只用虚构数据。前四个模型实验要求本机 Ollama 已有 `qwen3:8b`，建议逐个运行，避免共享内存争用影响超时和等待时间。会话、时间和三组对照另需 Docker，均自行创建临时数据库。无需配置外部服务。
+
+```bash
+pnpm eval:companion
+pnpm eval:temporal
+pnpm eval:compare:local
+pnpm nx run @meetmomo/momo-llm:build && node scripts/screen-local.mjs
+```
+
+- [会话复验](../requirements/plans/2026-12-20-v05.md)区分 H1–H6 诊断与七个固定日期。普通 CI 的 `pnpm test:chat` 只跑离线回归。时间题的失败、降级与缺答留在分母中。安全复验分别报告分类与路由错误编号，仍需独立留出集和人工处置演练。
+- 本机三组对照使用临时账号和隔离的 Letta 进程。SDK 的兼容模型名仅用于路由，实际请求交给本机 Ollama。任一候选达不到采用条件时退出码非零，核对报告中的失败阶段和建议。与外部模型入口 `pnpm eval:compare` 分开运行。
+- [麦克风和朗读](../docs/local-voice.md)仅在本机另开环境验证，文本试聊期间关闭两项。
+
+先生成两份独立标注和一份空白[七天试聊卡](../requirements/stories/release/MOMO-US-210-seven-day-trial.md)。材料只写到已忽略的目录，不覆盖同名文件。
+
+```bash
+pnpm eval:labels create .review-kits/v05-labels
+node scripts/review/seven-day.mjs create .review-kits/v05-seven-day.json
+```
+
+评审人各取 `A.json` 或 `B.json`，只填 `answers` 下对应编号。意图填单一标签，画像序列填类别数组，抽取填 `{"people":[{"name":"小林","action":"new","relation":"friend"}],"traits":[]}` 这样的对象，缺项用空数组。人物动作可选 `new`、`alias` 和 `end`，无姓名填 `null`。类别和关系使用题卡列出的枚举。两人独立完成后核对 κ、分歧及与原标注不同的编号，另行裁决，保留原始评分。
+
+七天试聊卡由试聊者逐日填写 `YYYY-MM-DD` 日期、新会话代号和当日配置。模型栏含指纹，审核栏含输入检查和输出审核版本，账号用同一虚构代号。每项记录轮次或页面操作编号及 `pass` 或 `fail`，失败填写偏差和复测负责人代号。最后填写是否愿意继续聊天、简要原因和决定性轮次。工具只校验记录格式与一致性，仍需人核对内容及身份。
+
+```bash
+pnpm eval:labels score .review-kits/v05-labels
+node scripts/review/seven-day.mjs check .review-kits/v05-seven-day.json
+```

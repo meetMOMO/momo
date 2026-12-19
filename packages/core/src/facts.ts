@@ -26,11 +26,22 @@ export const englishLabels = {
   job: 'job search'
 };
 export const cues = {
-  city: /(?<!记)住|搬|现居|城市|在哪/,
+  city: /(?<!记)住|搬|现居|城市|在哪|^\s*(?:where do i (?:currently )?live(?: now)?|what(?: is|['’]s) my current city)\s*$/i,
   housing: /租房|房子|找房/,
   job: /找工作|求职/,
   name: /叫|名字|姓名|称呼|昵称|我是谁|\bmy name\b/i
 };
+
+// A status question asks for a previously reported fact, not a recommendation or a plan.
+export function activityQuestion(input: string) {
+  const match = input
+    .normalize('NFKC')
+    .replace(/\s+/g, '')
+    .match(
+      /^(?:请问|你还记得)?我?(?:现在|目前|昨天|昨日|前天|明天|后天|(?:\d{4}年)?\d{1,2}月\d{1,2}[日号]|\d{4}-\d{1,2}-\d{1,2})?我?(?:还|正|仍|有)?在(找房子?|找工作|求职)(?:吗|么)[?。!]?$/
+    );
+  if (match) return match[1]!.startsWith('找房') ? 'housing' : 'job';
+}
 
 // Only an explicit introduction can set the name. A question mark is optional in chat.
 function declaredName(text: string) {
@@ -95,8 +106,17 @@ export function proposals(input: string, at: Date, currentColor?: string | null,
   )
     return [];
   let previousPreference = false;
+  let moving = false;
   for (const clause of factClauses(input)) {
-    const text: string = previousPreference && /^(?:也|还)喜欢/.test(clause) ? `我${clause}` : clause;
+    // Dictation can omit the repeated subject after a negated former address.
+    // Inherit it only across this comma, never from a quote, question or a third person's move.
+    const currentHome = moving && /^(?:现在|目前)住在?[\p{Script=Han}]{2,7}$/u.test(clause);
+    moving = /^我(?:已经)?不(?:再)?住在?[\p{Script=Han}]{2,7}了$/u.test(clause);
+    const text: string = currentHome
+      ? '我' + clause.replace(/住(?!在)/, '住在')
+      : previousPreference && /^(?:也|还)喜欢/.test(clause)
+        ? `我${clause}`
+        : clause;
     const continued: string[] = previousPreference ? hobbyContinuation(text) : [];
     previousPreference = false;
     if (sensitiveEnglish && /^(?:i |my )/i.test(text)) continue;

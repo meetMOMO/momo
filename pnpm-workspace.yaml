@@ -9,3 +9,5 @@ allowBuilds:
   '@scarf/scarf': false
   node-pty: false
   protobufjs: false
+patchedDependencies:
+  auricle@0.1.1: patches/auricle@0.1.1.patch

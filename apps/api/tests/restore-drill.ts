@@ -120,6 +120,7 @@ if (action === 'close') {
     await restoreChanges(db, head, journal);
     assert.deepEqual(await rows(sql`select seq::int,digest from recovery.head`), [head]);
     assert.equal((await rows(sql`select * from outbox where operation in ('online','external','backup')`)).length, 9);
+    assert.deepEqual(await rows(sql`select item_id from memory_sources where user_id='city'`), []);
     assert.deepEqual(await rows(sql`select key as fact_key from memory_items where kind='fact' and user_id='color'`), [
       { fact_key: 'city' }
     ]);
@@ -254,6 +255,11 @@ if (action === 'close') {
         assert.deepEqual(await query(sql`select received_timezone from turns where message_at is not null`), [
           { received_timezone: 'Asia/Shanghai' }
         ]);
+        if (user === 'city') {
+          await send('我说错了，不是苏州，是湖州');
+          await send('我说错了，不是湖州，是扬州');
+          assert.deepEqual(await query(sql`select source_no from memory_sources`), [{ source_no: 2 }]);
+        }
         // The dump predates the key split. Apply the relabel on the origin only after the dump.
         if (user === 'color')
           await query(sql`update memory_items set key='preference' where kind='fact' and key='color'`);
@@ -343,9 +349,9 @@ if (action === 'close') {
           );
           await send('过去住在哪里？');
           await send('现在住在哪里？');
-          assert.doesNotMatch(await (await request(`${path}/turns`)).text(), /苏州/);
+          assert.doesNotMatch(await (await request(`${path}/turns`)).text(), /苏州|湖州|扬州/);
           const file = await download();
-          assert.doesNotMatch(file, /苏州/);
+          assert.doesNotMatch(file, /苏州|湖州|扬州/);
           assert.match(file, /正在找房/);
         }
         if (user === 'reopened') {

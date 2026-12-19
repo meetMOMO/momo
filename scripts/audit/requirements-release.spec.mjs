@@ -59,3 +59,14 @@ test('问候和语音分别依赖删除、预算及数据流验证，彼此独�
     assert.ok(!required.has('MOMO-US-301') && !required.has('MOMO-US-302'));
   }
 });
+
+test('七天内部试聊和本机语音实验可以独立运行，不改变文本准入或渠道验收', () => {
+  const admission = prerequisites('MOMO-US-206');
+  for (const story of ['210', '303', '304', '305']) {
+    const id = 'MOMO-US-' + story;
+    assert.ok(!admission.has(id));
+    const required = prerequisites(id);
+    for (const dep of ['206', '301', '302']) assert.ok(!required.has('MOMO-US-' + dep));
+    if (story === '210') assert.ok(!['303', '304', '305'].some(v => required.has('MOMO-US-' + v)));
+  }
+});

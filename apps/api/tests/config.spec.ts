@@ -59,3 +59,19 @@ test.each([
 ])('startup fails on %s', (_name, env) => {
   expect(() => loadConfig(env)).toThrow();
 });
+
+test('local microphone and speech are independently enabled only in the developer stack', () => {
+  expect(loadConfig(developer).local?.input).toBe(false);
+  expect(loadConfig(developer).local?.speech).toBeUndefined();
+  const input = loadConfig({ ...developer, MOMO_LOCAL_INPUT: 'mlx' });
+  expect(input.local?.input).toBe(true);
+  expect(input.local?.speech).toBeUndefined();
+  const output = loadConfig({ ...developer, MOMO_LOCAL_SPEECH: '1.7b' });
+  expect(output.local?.input).toBe(false);
+  expect(output.local?.speech).toBe('1.7b');
+  expect(output.synthetic?.channels.speech).toBe(false);
+  expect(
+    loadConfig({ ...developer, MOMO_LOCAL_INPUT: 'mlx', MOMO_LOCAL_SPEECH: '1.7b', MOMO_EVALUATION: 'review' }).local
+  ).toBeUndefined();
+  expect(() => loadConfig({ ...developer, MOMO_LOCAL_INPUT: 'https://invalid.example' })).toThrow();
+});

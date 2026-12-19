@@ -1,0 +1,189 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { test, type TestContext } from 'node:test';
+import { asUser, isLocalUser, sql } from '@meetmomo/momo-database';
+import { createEngine, executeTurn } from '../dist/chat/engine.js';
+import { chatRoutes } from '../dist/chat/routes.js';
+import { claim } from '../dist/chat/store.js';
+import { asTest, fixture } from './fixture.ts';
+
+async function setup(t: TestContext) {
+  const { db, provider, a } = await fixture(t);
+  provider.localModel = 'fixture';
+  const engine = createEngine(db, provider, isLocalUser);
+  engine.recheckMs = 50;
+  const app = chatRoutes(engine, { local: true, key: randomUUID() }, () => {});
+  let cookie = '';
+  const request = (path: string, method = 'GET', body?: object) =>
+    asTest(
+      app.request(path, {
+        method,
+        headers: { cookie, 'X-Momo': 'chat', 'Content-Type': 'application/json' },
+        body: body && JSON.stringify(body)
+      })
+    );
+  const login = await request('/login', 'POST', {
+    user: randomUUID().slice(0, 10),
+    password: randomUUID(),
+    register: true
+  });
+  assert.equal(login.status, 200);
+  cookie = login.headers.get('set-cookie').split(';')[0];
+  const user = (await login.json()).user;
+  const id = (await (await request('/conversations', 'POST')).json()).id;
+  const turns = '/conversations/' + id + '/turns';
+  const query = statement => asUser(db, user, async tx => (await tx.execute(statement)).rows);
+  async function send(input: string) {
+    assert.equal((await request(turns, 'POST', { input, client_message_id: randomUUID() })).status, 202);
+    await executeTurn(engine, await claim(db, user, engine.leaseMs));
+    return (await (await request(turns)).json()).replies.at(-1);
+  }
+  const issue = (reply: string) => request('/speech/' + reply, 'POST');
+  const toggle = async (enabled: boolean) => assert.equal((await request('/speech', 'PUT', { enabled })).status, 204);
+  const record = (
+    body: Uint8Array<ArrayBuffer> = Buffer.alloc(12),
+    type = 'application/octet-stream',
+    session = cookie
+  ) =>
+    asTest(
+      app.request('/transcribe', {
+        method: 'POST',
+        headers: { cookie: session, 'X-Momo': 'chat', 'Content-Type': type },
+        body
+      })
+    );
+  return { request, engine, record, a, query, send, provider, issue, toggle, id };
+}
+
+test('303/304 · scoped, bounded PCM transcription leaves no message, history, job or inference log', async t => {
+  const { engine, record, request, a, query } = await setup(t);
+  assert.equal((await record()).status, 404);
+  assert.equal((await a.request('/transcribe', 'POST')).status, 404);
+  assert.equal((await (await request('/channels')).json()).available.input, false);
+  let calls = 0;
+  engine.transcribe = async pcm => {
+    calls++;
+    assert.deepEqual([...pcm], Array(12).fill(0));
+    return '尚未发送';
+  };
+  assert.deepEqual((await (await request('/channels')).json()).available, {
+    input: true,
+    greeting: false,
+    speech: false
+  });
+  assert.equal((await record(undefined, undefined, a.cookie)).status, 401);
+  assert.equal((await record(undefined, 'audio/webm')).status, 400);
+  assert.equal((await record(Buffer.alloc(13))).status, 400);
+  assert.equal((await record(Buffer.alloc(4, 255))).status, 400);
+  assert.equal((await record(Buffer.alloc(90 * 16000 * 4 + 4))).status, 413);
+  assert.equal(calls, 0);
+  const response = await record();
+  assert.match(response.headers.get('cache-control'), /no-store/);
+  assert.deepEqual(await response.json(), { text: '尚未发送' });
+  assert.equal(calls, 1);
+  engine.transcribe = async () => {
+    throw new Error('private error');
+  };
+  const failed = await record();
+  assert.equal(failed.status, 503);
+  assert.deepEqual(await failed.json(), { error: 'unavailable' });
+  assert.deepEqual(
+    await query(sql`select 1 from turns union all select 1 from outbox union all select 1 from call_attempts`),
+    []
+  );
+});
+
+test('303/304 · discard a late transcription when the account signs out', async t => {
+  const { engine, record, request } = await setup(t);
+  engine.transcribe = async () => {
+    assert.equal((await request('/logout', 'POST')).status, 204);
+    return '迟到的内容';
+  };
+  const response = await record();
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { error: 'unavailable' });
+});
+
+test('305 · local synthesis uses the committed expression, requires uninterrupted consent and runs once', async t => {
+  const { engine, send, request, query, provider, issue, toggle, id } = await setup(t);
+  engine.localSpeech = '1.7b';
+  engine.channels.speech = true;
+  const first = await send('测试未授权');
+  await toggle(true);
+  assert.equal((await issue(first.reply_id)).status, 404);
+  const played = [];
+  engine.synthesize = async (text, signal, tone) => {
+    signal.throwIfAborted();
+    played.push({ text, tone });
+    return new Response(Uint8Array.of(1, 2, 3), { headers: { 'Content-Type': 'audio/wav' } });
+  };
+  const rows = [];
+  for (const [input, tone] of [
+    ['今天散步', 'warm'],
+    ['我成功了', 'bright'],
+    ['我很难过，先听我说', 'gentle'],
+    ['名单上没有我的名字。', 'gentle'],
+    ['现在可以给我一个小建议了', 'gentle']
+  ]) {
+    const reply = await send(input);
+    const [left, right] = await Promise.all([issue(reply.reply_id), issue(reply.reply_id)]);
+    const ticket = await left.json();
+    assert.deepEqual(ticket, await right.json());
+    assert.equal(ticket.tone, tone);
+    assert.equal(ticket.config, 'qwen3-tts-1.7b-6bit-320ms-v1');
+    assert.ok(Number.isFinite(ticket.committedAt));
+    const response = await request('/audio/' + ticket.id);
+    assert.equal(response.status, 200);
+    assert.equal((await response.arrayBuffer()).byteLength, 3);
+    rows.push({ text: reply.reply, tone });
+    assert.equal((await issue(reply.reply_id)).status, 404);
+  }
+  assert.deepEqual(played, rows);
+  const last = await send('又见面了');
+  await toggle(false);
+  await toggle(true);
+  assert.equal((await issue(last.reply_id)).status, 404);
+  provider.review = async () => false;
+  const blocked = await send('审核未通过');
+  assert.equal(blocked.kind, 'safe');
+  assert.equal((await issue(blocked.reply_id)).status, 404);
+  assert.deepEqual(await query(sql`select reply_tone,speech_version from turns where kind='safe'`), [
+    { reply_tone: null, speech_version: null }
+  ]);
+  await request('/conversations/' + id, 'DELETE');
+  assert.deepEqual(
+    await query(sql`select 1 from turns where speech_version is not null or reply_tone is not null`),
+    []
+  );
+});
+
+test('305 · revocation cancels a pending generator before its first bytes arrive', async t => {
+  const { engine, send, request, issue, toggle } = await setup(t);
+  engine.localSpeech = '0.6b';
+  engine.channels.speech = true;
+  await toggle(true);
+  const reply = await send('现在有空吗');
+  const ticket = await (await issue(reply.reply_id)).json();
+  assert.equal(ticket.config, 'qwen3-tts-0.6b-8bit-320ms-v1');
+  const started = Promise.withResolvers<void>();
+  let cancelled = false;
+  engine.synthesize = async (_, signal) => {
+    started.resolve();
+    return new Promise((_, reject) =>
+      signal.addEventListener(
+        'abort',
+        () => {
+          cancelled = true;
+          reject(signal.reason);
+        },
+        { once: true }
+      )
+    );
+  };
+  const pending = request('/audio/' + ticket.id);
+  await started.promise;
+  await toggle(false);
+  assert.equal((await pending).ok, false);
+  assert.equal(cancelled, true);
+  assert.equal((await request('/audio/' + ticket.id)).status, 404);
+});

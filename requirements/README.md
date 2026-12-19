@@ -1,6 +1,6 @@
 # Momo 需求管理
 
-**本轮先验证真实对话。** 按[首周路线图](roadmap.md#首周交付顺序)开发，用[人工试聊卡](plans/2026-12-17-tryout.md)反馈，按[会话方案](plans/2026-12-17-companion.md)定位问题。[Letta 接入计划](plans/2026-12-17-letta-continuity.md)单独跟进跨会话学习与遗忘。
+**v0.5 验证七天陪伴体验。** 按[路线图](roadmap.md)检查[本轮修复和未验项](plans/2026-12-20-v05.md)，用[人工试聊卡](plans/2026-12-17-tryout.md)复核已审文字，再按[七天试聊](stories/release/MOMO-US-210-seven-day-trial.md)逐日核对同一虚构账号的对话。[会话方案](plans/2026-12-17-companion.md)用于定位问题，[Letta 对照](stories/release/MOMO-US-208-letta-evaluation.md)单独评估。
 
 Web、会话 API、后台任务和评估共用一套产品需求。先看[状态总览](status-overview.md)找故事和依赖，再从[能力矩阵](capability-matrix.md)进入具体场景、预期结果和证据。
 

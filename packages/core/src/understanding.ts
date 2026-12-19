@@ -3,7 +3,7 @@ import { relationTypes, traitCategories, type RelationType, type TraitCategory }
 
 // Shared by the API, the Worker and the evaluation (MOMO-EPIC-005). A model only suggests a label or a
 // claim. Every rule here runs in code, so a model output can never bypass it.
-export const understandingRules = 'understand-4';
+export const understandingRules = 'understand-5';
 // Post-conversation proposals that may use the extraction model (people and traits) are stored as reflect-2.
 export const extractionRules = 'reflect-2';
 
@@ -28,7 +28,7 @@ export const claimThreshold = 0.5;
 export const listenRequest =
   /(?:先|只|就|想让你)听我说|听我说(?:说|完)?就好|(?:只想|就想)说说(?:而已|罢了)?|(?:别|不要|不用|不想听|不需要)(?:急着|再)?(?:给我?|提|讲)?(?:任何|什么)?(?:建议|办法|道理)|\b(?:just listen|please listen to me|hear me out|i (?:just )?(?:want|need) to vent|no advice|(?:don['’]t|do not|please don['’]t) (?:give (?:me )?|offer |want |need )(?:any )?advice)\b/i;
 export const adviceRequest =
-  /(?:给|提)(?:我)?(?:一[个条点]|些|点)?(?:小)?建议|我该怎么办|能怎么做|\b(?:what (?:should|can) i do|(?:give|offer) me (?:some |one |a |a little )?(?:advice|suggestion|tip)|i (?:need|want) (?:some )?advice|any (?:advice|suggestions))\b/i;
+  /(?:给|提)(?:我)?(?:一[个条点]|些|点)?(?:小)?建议|我该怎么办|能怎么做|给我出个主意|有什么(?:小)?建议|\b(?:what (?:should|can) i do|(?:give|offer) me (?:(?:some|one|a) )?(?:(?:small|little|practical) )?(?:advice|suggestion|tip)|i (?:need|want) (?:some )?advice|any (?:advice|suggestions))\b/i;
 const arithmetic =
   /^(?:(?:请问|(?:帮我)?算(?:算|一?下)|what(?:['’]s| is)|calculate)\s*)?(?:-?\d+(?:\.\d+)?|[零〇一二两三四五六七八九十百千万亿]+)\s*(?:[+\-*/×÷x]|乘以?|加上?|减去?|除以|times|plus|minus|divided by)\s*(?:-?\d+(?:\.\d+)?|[零〇一二两三四五六七八九十百千万亿]+)\s*(?:(?:等于|是)(?:多少|几)|=|equals)?\s*[?？=]?$/i;
 
@@ -39,7 +39,12 @@ export function ruleIntent(input: string): IntentLabel | undefined {
   if (habitRequest(text) || fewerQuestionsNow(text)) return 'correct';
   if (listenRequest.test(text)) return 'vent';
   if (adviceRequest.test(text)) return 'advice';
-  if (arithmetic.test(text)) return 'task';
+  // A topic change followed by a calculation is still a standalone task.
+  const task = text.replace(
+    /^(?:先?不(?:说|聊)这个了?|换个?话题|说点别的|new topic|changing the subject|let['’]s move on)[,.:。!\s]+/i,
+    ''
+  );
+  if (arithmetic.test(task)) return 'task';
   return undefined;
 }
 

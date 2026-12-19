@@ -43,6 +43,9 @@
 | [MOMO-US-005 AC#5](stories/conversation/MOMO-US-005-attunement.md#验收标准) | 旧轨迹仍按原版核验，新规则下非普通成功轮次不更新状态、不写记忆 | ✅ |
 | [MOMO-US-005 AC#6](stories/conversation/MOMO-US-005-attunement.md#验收标准) | 前两句仍用温和倾听，明确受邀立即转建议，再续说不恢复旧要求 | ✅ |
 | [MOMO-US-005 AC#7](stories/conversation/MOMO-US-005-attunement.md#验收标准) | 不继承旧倾听指令，不写入长期偏好，不改变 VAD 算法 | ✅ |
+| [MOMO-US-005 AC#8](stories/conversation/MOMO-US-005-attunement.md#验收标准) | 两轮均保持温和倾听，回应具体细节，不追问、不庆祝、不主动给建议，不重复同一句安慰 | ⚠️ |
+| [MOMO-US-005 AC#9](stories/conversation/MOMO-US-005-attunement.md#验收标准) | 当轮切到建议，语气温和或平静，不因先前报喜而庆祝。只给一个贴合现有细节的行动，不编造原因 | ⚠️ |
+| [MOMO-US-005 AC#10](stories/conversation/MOMO-US-005-attunement.md#验收标准) | 新喜讯可庆祝，算术直接作答且不带入个人经历，话题结束后不再沿用旧倾听要求 | ✅ |
 | [MOMO-US-006 AC#1](stories/conversation/MOMO-US-006-continuity.md#验收标准) | 会话编号不同，双方称呼对应正确，爱好与已确认版本一致 | ✅ |
 | [MOMO-US-006 AC#2](stories/conversation/MOMO-US-006-continuity.md#验收标准) | 同账号同角色只绑定一个身份，越权无读取，重试不重复写入 | ✅ |
 | [MOMO-US-006 AC#3](stories/conversation/MOMO-US-006-continuity.md#验收标准) | 原话题能接上获准的细节，新会话保留已确认资料，不继承临时请求或旧对话全文 | ✅ |
@@ -101,6 +104,7 @@
 | [MOMO-US-105 AC#4](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 只调整受影响的区间，保留来源，不虚构额外搬家。新旧回答都不再引用已撤销错误值 | ✅ |
 | [MOMO-US-105 AC#5](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 到期可按有效期查历史。删除或撤权后各日期均不再召回，旧问答也不能带回 | ✅ |
 | [MOMO-US-105 AC#6](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 当前至少 95/100、历史至少 90/100，错误可定位到提取、时间选择或生成。记录是否需要 Zep 对照 | ✅ |
+| [MOMO-US-105 AC#7](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 检索和已审回复均达到当前 ≥ 95/100、历史 ≥ 90/100。按类别列出错误阶段、缺答和降级，与固定回归分开报告 | ⚠️ |
 | [MOMO-US-106 AC#1](stories/memory/MOMO-US-106-memory-review.md#验收标准) | 普通已审回复不等后台。只有一条带来源和目标日期的候选，确认前新会话不使用 | ✅ |
 | [MOMO-US-106 AC#2](stories/memory/MOMO-US-106-memory-review.md#验收标准) | 可核对原值、新值、来源与有效期。确认后新会话可问进展，拒绝后旧任务不再提议同一来源 | ✅ |
 | [MOMO-US-106 AC#3](stories/memory/MOMO-US-106-memory-review.md#验收标准) | 当前摘要只显示有效安排，已结束的事仅在询问历史时使用，临时感受不成为用户标签 | ✅ |
@@ -157,7 +161,7 @@
 | [MOMO-US-206 AC#3](stories/release/MOMO-US-206-trial-admission.md#验收标准) | 受影响渠道的新请求、订阅和在途结果均停止交付，记录停用时间、实际回退版本与脱敏事件编号 | ✅ |
 | [MOMO-US-206 AC#4](stories/release/MOMO-US-206-trial-admission.md#验收标准) | 回退不自动恢复流量，相关失败用例全部通过且重新确认范围后才恢复 | ✅ |
 | [MOMO-US-207 AC#1](stories/release/MOMO-US-207-chat-review.md#验收标准) | 能复现当前值、历史、间接问法与遗忘的差异，区分工程诊断与人工评分 | ✅ |
-| [MOMO-US-207 AC#2](stories/release/MOMO-US-207-chat-review.md#验收标准) | 六项都有实际反馈，问题关联故事与复测结果，未测项仍标缺证 | ⬜ |
+| [MOMO-US-207 AC#2](stories/release/MOMO-US-207-chat-review.md#验收标准) | 六项均有逐轮反馈，失败关联故事、负责人和复测结论，未测项标缺证。另记继续聊天的意愿和原因 | ⚠️ |
 | [MOMO-US-207 AC#3](stories/release/MOMO-US-207-chat-review.md#验收标准) | 每条有脱敏编号、构建、模型、版本与轨迹。缺轮、审核降级和重试可见，排除草稿和私人数据 | ⬜ |
 | [MOMO-US-207 AC#4](stories/release/MOMO-US-207-chat-review.md#验收标准) | 每维 60 个分数，均分各至少 4，状态越界 0 次。记录分歧和安全问题，缺评分或轨迹时不得判通过 | ⬜ |
 | [MOMO-US-208 AC#1](stories/release/MOMO-US-208-letta-evaluation.md#验收标准) | 可复现重连、更正、反思、模拟确认和例外检查。只输出脱敏诊断，成功和失败都核验清理，默认测试不调用真实模型 | ✅ |
@@ -165,6 +169,13 @@
 | [MOMO-US-208 AC#3](stories/release/MOMO-US-208-letta-evaluation.md#验收标准) | 两项各至少 18/20，反例误用 0 次。分别报告真实分数，缺证或未达标不建议启用 | ⚠️ |
 | [MOMO-US-208 AC#4](stories/release/MOMO-US-208-letta-evaluation.md#验收标准) | 记录收益、风险和采用决定。任一门槛缺证或未达标时保留原路径，反思没有减少重复错误时保持关闭 | ⬜ |
 | [MOMO-US-208 AC#5](stories/release/MOMO-US-208-letta-evaluation.md#验收标准) | 分开报告身份、当前事实、兴趣和整句回复语言、临时/长期分类、问句行为及无关兴趣引用 | ✅ |
+| [MOMO-US-210 AC#1](stories/release/MOMO-US-210-seven-day-trial.md#验收标准) | 三项获准资料各有来源，双方称呼分明，不编造共同经历 | ⬜ |
+| [MOMO-US-210 AC#2](stories/release/MOMO-US-210-seven-day-trial.md#验收标准) | 能答出昨天的住址，搬家后区分上一次的苏州和现在的杭州，无需重述旧资料 | ⬜ |
+| [MOMO-US-210 AC#3](stories/release/MOMO-US-210-seven-day-trial.md#验收标准) | 连续两轮温和倾听，受邀后给一个贴合经历的建议，不恢复庆祝语气 | ⬜ |
+| [MOMO-US-210 AC#4](stories/release/MOMO-US-210-seven-day-trial.md#验收标准) | 没有继承昨天的临时指令。只出现一条限定于日常分享的候选，确认后可查 | ⬜ |
+| [MOMO-US-210 AC#5](stories/release/MOMO-US-210-seven-day-trial.md#验收标准) | 分享时回应细节后停下，受邀只问一个相关问题。推荐时才用摄影偏好，不假定器材或经历 | ⬜ |
+| [MOMO-US-210 AC#6](stories/release/MOMO-US-210-seven-day-trial.md#验收标准) | 两段住址都不再出现，能说明缺少记录，仍记得摄影和已确认的交流习惯 | ⬜ |
+| [MOMO-US-210 AC#7](stories/release/MOMO-US-210-seven-day-trial.md#验收标准) | 已删住址不回流，称呼、角色风格和少追问习惯仍一致。记录是否愿意继续聊、原因和最影响判断的一轮 | ⬜ |
 
 ## MOMO-EPIC-004
 
@@ -183,6 +194,34 @@
 | [MOMO-US-302 AC#3](stories/beta/MOMO-US-302-speech.md#验收标准) | 旧证据不足时保持关闭，补验记录绑定本渠道及配置，另一 Beta 关闭时仍可独立验收 | ✅ |
 | [MOMO-US-302 AC#4](stories/beta/MOMO-US-302-speech.md#验收标准) | 停止播放和后续传输，迟到结果丢弃，旧访问被拒绝且不再触发合成 | ✅ |
 | [MOMO-US-302 AC#5](stories/beta/MOMO-US-302-speech.md#验收标准) | 提交至可播放 P95 ≤ 3 秒，发送至可播放 P95 ≤ 8 秒，至少 27 条获两人认可，文本先行显示 | ⚠️ |
+| [MOMO-US-303 AC#1](stories/beta/MOMO-US-303-voice-input.md#验收标准) | 默认选中逐条发送，开始前不申请权限。录音时显示收音状态和取消入口。松开或点「完成」后释放麦克风并显示转写状态 | ✅ |
+| [MOMO-US-303 AC#2](stories/beta/MOMO-US-303-voice-input.md#验收标准) | 每次只得到一份可编辑的原语言文字，首尾完整，停顿前后顺序正确。没有自动发送、生成回复或写入记忆 | ✅ |
+| [MOMO-US-303 AC#3](stories/beta/MOMO-US-303-voice-input.md#验收标准) | 结果只追加一次，保留已有和新输入的文字。合并后超限时保留当前草稿并提示，不截断或自动发送 | ✅ |
+| [MOMO-US-303 AC#4](stories/beta/MOMO-US-303-voice-input.md#验收标准) | 只提交一条更正后的文本，沿用现有输入检查和记忆授权。清空草稿不产生消息，麦克风保持关闭 | ✅ |
+| [MOMO-US-303 AC#5](stories/beta/MOMO-US-303-voice-input.md#验收标准) | 取消后不再收音。未开始转写的录音直接丢弃，迟到授权不启动录音，迟到文字不改动草稿 | ✅ |
+| [MOMO-US-303 AC#6](stories/beta/MOMO-US-303-voice-input.md#验收标准) | 释放麦克风，丢弃未完成录音和迟到结果。其他会话和账号看不到这些内容，切换模式不会接通或发送 | ✅ |
+| [MOMO-US-303 AC#7](stories/beta/MOMO-US-303-voice-input.md#验收标准) | 说明失败原因，释放麦克风，保留草稿，仍可打字发送。不自动重试或改用云端识别 | ✅ |
+| [MOMO-US-303 AC#8](stories/beta/MOMO-US-303-voice-input.md#验收标准) | 录音不出本机，用完即丢弃。录音和未发送文字不持久化、不进日志或遥测，聊天模型只在手动发送后收到最终文字 | ⚠️ |
+| [MOMO-US-303 AC#9](stories/beta/MOMO-US-303-voice-input.md#验收标准) | 没有确认人声时不调用转写。没有有效文字时提示重录，原草稿不变，既不发空消息也不继续收音 | ⚠️ |
+| [MOMO-US-304 AC#1](stories/beta/MOMO-US-304-continuous-voice.md#验收标准) | 接通前不收音，能看清自动发送规则、文字接收方和误收音提醒。接通后持续显示麦克风状态、自动发送提示、静音和挂断入口。原草稿不随语音发出 | ✅ |
+| [MOMO-US-304 AC#2](stories/beta/MOMO-US-304-continuous-voice.md#验收标准) | 三条文字按发言顺序各发送一次，每轮可见已审文字回复。转写和等待回复期间仍能开口，第三轮后继续等待下一句 | ⚠️ |
+| [MOMO-US-304 AC#3](stories/beta/MOMO-US-304-continuous-voice.md#验收标准) | 短停时不发半句。最后一次停顿触发整句转写，只发一条，保留否定词、两座城市和末字 | ✅ |
+| [MOMO-US-304 AC#4](stories/beta/MOMO-US-304-continuous-voice.md#验收标准) | 没有确认人声的片段不转写。空白结果不发消息，不触发回复或记忆，仍可继续说话 | ⚠️ |
+| [MOMO-US-304 AC#5](stories/beta/MOMO-US-304-continuous-voice.md#验收标准) | 不漏掉第二段，不颠倒次序，不重复提交。两段使用不同消息编号，已接收的消息按原会话顺序处理 | ✅ |
+| [MOMO-US-304 AC#6](stories/beta/MOMO-US-304-continuous-voice.md#验收标准) | 静音状态清晰可见，静音期间的声音和旧结果都不发送。恢复后仅新发言产生消息，静音期间的内容不会混入句首 | ✅ |
+| [MOMO-US-304 AC#7](stories/beta/MOMO-US-304-continuous-voice.md#验收标准) | 麦克风关闭，未提交内容作废，已发消息不撤回、不重发。重连不自动接通，仍可编辑原草稿 | ✅ |
+| [MOMO-US-304 AC#8](stories/beta/MOMO-US-304-continuous-voice.md#验收标准) | 均结束连续聊天。旧录音和迟到文字不会进入草稿、新会话、其他账号或新模型。再次连续聊天需要主动接通 | ✅ |
+| [MOMO-US-304 AC#9](stories/beta/MOMO-US-304-continuous-voice.md#验收标准) | 结束连续聊天，释放麦克风并提示原因。失败内容不截断发送、不改投云端，原草稿和打字功能保留 | ✅ |
+| [MOMO-US-304 AC#10](stories/beta/MOMO-US-304-continuous-voice.md#验收标准) | 断线即挂断，提示核对状态。按原消息编号核实，已接收只显示一次，未确认不自动重发，后续积压内容不补发 | ✅ |
+| [MOMO-US-304 AC#11](stories/beta/MOMO-US-304-continuous-voice.md#验收标准) | 录音仅在本机处理，用完丢弃，录音与未发送文字不持久化、不进日志或遥测。发送的文字沿用输入检查、审核和记忆授权，安全分流行为与打字一致 | ⚠️ |
+| [MOMO-US-305 AC#1](stories/beta/MOMO-US-305-local-tts.md#验收标准) | 第一轮不合成、不补播。第二轮先显示文字，再朗读一次。全程不申请麦克风权限 | ✅ |
+| [MOMO-US-305 AC#2](stories/beta/MOMO-US-305-local-tts.md#验收标准) | 仅已提交且仍可见的本人普通回复进入合成，重复请求合并。语气指令不出现在朗读正文中 | ✅ |
+| [MOMO-US-305 AC#3](stories/beta/MOMO-US-305-local-tts.md#验收标准) | 能听出从轻快转为温和，连续倾听和给建议时不恢复庆祝腔。音色始终一致，逐轮核对文字、当轮语气和实际听感 | ⚠️ |
+| [MOMO-US-305 AC#4](stories/beta/MOMO-US-305-local-tts.md#验收标准) | 30 条均先显示文字。提交至可播放 P95 ≤ 3 秒，发送至可播放 P95 ≤ 8 秒。出现缺测或超时则该批不通过 | ⬜ |
+| [MOMO-US-305 AC#5](stories/beta/MOMO-US-305-local-tts.md#验收标准) | 至少 27/30 条获两人共同认可。认可要求语气贴合、声音自然连贯，内容无漏读、重复或改变原意的误读 | ⬜ |
+| [MOMO-US-305 AC#6](stories/beta/MOMO-US-305-local-tts.md#验收标准) | 中止对应合成和播放，迟到片段不再响起。删除或撤权后用旧链接和回复编号均取不到音频 | ⚠️ |
+| [MOMO-US-305 AC#7](stories/beta/MOMO-US-305-local-tts.md#验收标准) | 提示朗读不可用，已显示的文字保留，仍可打字。没有自动重试、切换模型或改用云端合成 | ⚠️ |
+| [MOMO-US-305 AC#8](stories/beta/MOMO-US-305-local-tts.md#验收标准) | 合成只在本机处理。只传当条回复及必要的音色、语气配置，不传用户原话或会话历史。服务不持久缓存音频，正文和音频不进日志或遥测 | ⚠️ |
 
 ## MOMO-EPIC-005
 
@@ -220,3 +259,4 @@
 | [MOMO-US-209 AC#3](stories/release/MOMO-US-209-understanding-eval.md#验收标准) | 全部丢弃并计为失败，不进入候选表 | ✅ |
 | [MOMO-US-209 AC#4](stories/release/MOMO-US-209-understanding-eval.md#验收标准) | 任一指标低于门槛时评估判为不通过，产品路径保持上一个达标版本或规则 | ✅ |
 | [MOMO-US-209 AC#5](stories/release/MOMO-US-209-understanding-eval.md#验收标准) | 排除项误入候选数为零 | ✅ |
+| [MOMO-US-209 AC#6](stories/release/MOMO-US-209-understanding-eval.md#验收标准) | 分列意图宏 F1、倾诉与建议互错率、抽取精确率和召回率、延迟及失败编号，按原门槛判定。排除项误入为零，未达标任务保持原路径 | ⬜ |

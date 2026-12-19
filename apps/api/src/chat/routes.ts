@@ -43,6 +43,7 @@ import {
   type TurnAccepted
 } from '@meetmomo/momo-contract';
 import { ticket, speechConsent, streamAudio } from './speech.js';
+import { transcribe } from './local-voice.js';
 import { inbox, greetingConsent } from './greetings.js';
 import { localLogin } from './local-account.js';
 import { agentInput, readAgent, saveAgent } from './agent.js';
@@ -165,6 +166,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     requireAdmission(engine, session.user);
   });
   if (config.local) {
+    app.post('/transcribe', c => transcribe(engine, c.get('session'), c.req.raw));
     app.put('/agent', async c => {
       const session = c.get('session');
       const profile = agentInput.parse(await c.req.json());
@@ -197,7 +199,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     c.json(
       (await authorized(db, c.get('session'), async (tx, a) => ({
         user: a.user_id,
-        available: engine.channels,
+        available: config.local ? { ...engine.channels, input: !!engine.transcribe } : engine.channels,
         greeting: a.greeting && engine.channels.greeting,
         speech: a.speech && engine.channels.speech,
         paused: !!a.paused_at,
@@ -395,14 +397,18 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     if (body.externalModel !== external?.model) throw new Denied(409);
     // Capture the speaker's calendar before screening. A retry keeps the original message and calendar.
     const messageAt = engine.clock();
-    const { registered, zone } = await authorized(db, s, async (tx, a) => {
+    const { registered, zone, speechVersion } = await authorized(db, s, async (tx, a) => {
       await conversation(tx, id);
       const registered = (
         await tx.execute(
           sql`select 1 from turns where conversation_id=${id} and client_message_id=${body.client_message_id}`
         )
       ).rowCount;
-      return { registered, zone: a.memory ? a.timezone : null };
+      return {
+        registered,
+        zone: a.memory ? a.timezone : null,
+        speechVersion: engine.localSpeech && a.speech ? a.speech_version : undefined
+      };
     });
     requireAdmission(engine, s.user);
     // The receiver chosen for this turn also checks it, so a local outage does not block the external path.
@@ -424,7 +430,8 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
         engine.clock(),
         external?.target,
         screenMs,
-        { messageAt, zone }
+        { messageAt, zone },
+        speechVersion
       );
     });
     if (result.state === 'queued' || result.state === 'processing') wake(s.user);

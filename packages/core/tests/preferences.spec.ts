@@ -192,3 +192,16 @@ test('105.4 · 更正分为补记搬家日期和改正误说的城市，不产�
   expect(zonedMidnight('2026-03-08', 'America/New_York').toISOString()).toBe('2026-03-08T05:00:00.000Z');
   expect(zonedMidnight('2026-11-01', 'America/New_York').toISOString()).toBe('2026-11-01T04:00:00.000Z');
 });
+
+test('303/304 · 否定旧址后省略主语，只有当前地址可成为事实', () => {
+  expect(proposals('我已经不住在苏州了，现在住杭州。', at)).toEqual([{ key: 'city', value: '杭州', ends: null }]);
+  for (const text of [
+    '他不住在苏州了，现在住杭州。',
+    '如果我已经不住在苏州了，现在住杭州。',
+    '我不住在苏州了。现在住杭州。',
+    '我已经不住在苏州了，现在住哪里？',
+    '我已经不住在苏州了，现在住哪儿'
+  ]) {
+    expect(proposals(text, at)).toEqual([]);
+  }
+});

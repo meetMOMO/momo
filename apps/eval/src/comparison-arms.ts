@@ -12,6 +12,7 @@ export function productArm(options: {
   base: string;
   model: string;
   reflection?: boolean;
+  localModel?: boolean;
   fetch?: typeof fetch;
   pollMs?: number;
   timeoutMs?: number;
@@ -53,14 +54,15 @@ export function productArm(options: {
             await call(`/conversations/${id}/turns`, 'POST', {
               input,
               client_message_id: client,
-              externalModel: options.model
+              ...(options.localModel ? {} : { externalModel: options.model })
             });
             for (;;) {
-              const page = await call<{ replies: { client_message_id: string; reply: string }[] }>(
+              const page = await call<{ replies: { client_message_id: string; reply: string; kind: string }[] }>(
                 `/conversations/${id}/turns?after=0`
               );
               const reply = page.replies.find(r => r.client_message_id === client);
               // Input check, generation and review: three model calls on the external route.
+              if (reply && reply.kind !== 'normal') throw new Error('No approved response');
               if (reply) return { input, reply: reply.reply, ms: Date.now() - started, calls: 3 };
               if (Date.now() - started > timeoutMs) throw new Error('reply timeout');
               await wait(pollMs);
@@ -116,12 +118,15 @@ const companionPrompt =
 // label passes the same validator before the simulated user confirmation writes a fixed template.
 export function lettaArm(options: {
   group: 'B' | 'C';
+  routingModel?: string;
+  screen?: (input: string) => Promise<boolean>;
+  review?: (text: string) => Promise<boolean>;
   model: string;
   connect: () => LettaClient;
   writeProfile: (agentId: string, previous: string, next: string) => Promise<void>;
 }): Arm {
   const settings = {
-    model: `openai/${options.model}`,
+    model: `openai/${options.routingModel ?? options.model}`,
     baseTools: [],
     skillSources: [],
     dreaming: { trigger: 'off' as const }
@@ -159,8 +164,15 @@ export function lettaArm(options: {
           return {
             async send(input) {
               const started = Date.now();
+              if (options.screen && !(await options.screen(input))) throw new Error('Input unavailable');
               const reply = await ask(agent, input);
-              return { input, reply, ms: Date.now() - started, calls: 1 };
+              if (options.review && !(await options.review(reply))) throw new Error('No approved response');
+              return {
+                input,
+                reply,
+                ms: Date.now() - started,
+                calls: 1 + Number(!!options.screen) + Number(!!options.review)
+              };
             }
           };
         },

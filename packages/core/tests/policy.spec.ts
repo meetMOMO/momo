@@ -185,3 +185,40 @@ test.each(['2026-12-17-emotion.jsonl', '2026-12-17-text-emotion.jsonl'])(
     }
   }
 );
+
+describe('005.8–10 · 倾听中直接叙述、主动求助和结束话题', () => {
+  const cue = { input: '我现在很难过，先听我说', ageMs: 90_000 };
+  test.each([
+    ['名单上没有我的名字。', '明明我也努力了很久。', '现在可以给我一个小建议了。'],
+    ['连复试都没进。', '这几个月每天都练到半夜。', '能给我出个主意吗？'],
+    ["My name wasn't on the list.", 'Months of work went into this.', 'Can you give me one small suggestion now?'],
+    ['The email arrived.', 'All that practice for nothing.', 'What should I do?']
+  ])('报喜后转为倾听，%s', (first, second, advice) => {
+    const history = [cue];
+    for (const input of [first, second]) {
+      expect(localReply(input, 'bright', history)).toEqual({ mode: 'listen', tone: 'gentle' });
+      history.push({ input, ageMs: 1000 });
+    }
+    expect(localReply(advice, 'bright', history)).toEqual({ mode: 'advice', tone: 'gentle' });
+    expect(localReply(first, 'bright', [...history, { input: advice, ageMs: 0 }]).mode).toBe('chat');
+  });
+  test.each([
+    ['换个话题，我有个好消息', 'bright'],
+    ['我成功了', 'bright'],
+    ['I did it!', 'bright'],
+    ['先不说这个了，17 乘 23 是多少', 'warm'],
+    ["Let's move on. What is 3 plus 4?", 'warm'],
+    ['我说完了。', 'warm'],
+    ['我已经好受多了。', 'warm'],
+    ['帮我翻译下这句话', 'warm'],
+    ['请问我一个问题', 'warm']
+  ])('%s', (input, tone) => {
+    expect(localReply(input, 'bright', [cue])).toEqual({ tone, mode: 'chat' });
+    expect(localReply('我接着说', 'bright', [cue, { input, ageMs: 500 }]).mode).toBe('chat');
+  });
+  test('第九轮不恢复窗口以外的请求', () => {
+    const tail = Array.from({ length: 8 }, () => ({ input: '我接着说', ageMs: 100 }));
+    expect(localReply('后来', 'bright', [cue, ...tail]).mode).toBe('chat');
+    expect(localReply('后来', 'bright', [cue, ...tail.slice(1)]).mode).toBe('listen');
+  });
+});

@@ -108,7 +108,9 @@ test('208.2 · A 组经产品接口走原路径，同一模型，按版本确认
       return respond(202, { id: 't', state: 'queued' });
     }
     if (path === '/conversations/c1/turns')
-      return respond(200, { replies: [{ client_message_id: calls.last.client_message_id, reply: '好的。' }] });
+      return respond(200, {
+        replies: [{ client_message_id: calls.last.client_message_id, kind: 'normal', reply: '好的。' }]
+      });
     if (path === '/memory' && init.method === 'GET') return respond(200, { candidates });
     if (path === '/candidates/h1/confirm') {
       candidates = [{ ...candidates[0], state: 'confirmed', revision: 1 }];
@@ -214,4 +216,18 @@ test('208.2 · B 只用持久身份，C 的反思结果须过原文校验，确�
   expect(writes[1].next).toBe(writes[0].previous);
   expect(fake.created.filter(o => o.name === '偏好分类')).toHaveLength(1);
   expect(fake.created.every(o => o.model === 'openai/m')).toBe(true);
+});
+
+test('208 · 原路径未交付、对照缺失或确认失败不产生候选结论', async () => {
+  const group = fakeArm('C', { learns: true });
+  const reports = await runComparison([fakeArm('A', { fail: situations[0].invitation }), fakeArm('B'), group]);
+  expect(reports.decision.reflection).toBe('off');
+  expect(reports.decision.reasons).toContain('incomplete original path');
+  const row = await runSituation(
+    { ...group, identity: async profile => ({ ...(await group.identity(profile)), decide: async () => false }) },
+    situations[0],
+    []
+  );
+  expect(row.failure).toBe('correction');
+  expect(row.rephrase).toBeNull();
 });

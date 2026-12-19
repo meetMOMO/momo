@@ -81,7 +81,8 @@ export async function register(
   externalTarget: string | null = null,
   // How long the input check took before registration. received_at starts after it.
   screenMs?: number,
-  calendar?: { messageAt: Date; zone: string | null }
+  calendar?: { messageAt: Date; zone: string | null },
+  speechVersion?: number
 ) {
   await conversation(tx, conversationId);
   const [existing] = (
@@ -109,9 +110,11 @@ export async function register(
   );
   const timings = screenMs === undefined ? null : JSON.stringify({ screen: Math.max(0, Math.round(screenMs)) });
   const calendarTime = kind === 'normal' && account.memory && calendar?.zone ? calendar : undefined;
-  await tx.execute(sql`insert into turns(id,user_id,conversation_id,client_message_id,source_no,input,kind,message_at,received_timezone,data_version,memory_version,external_target,screen,screen_keyword,screen_version,timings)
+  const playback =
+    kind === 'normal' && account.speech && account.speech_version === speechVersion ? speechVersion : null;
+  await tx.execute(sql`insert into turns(id,user_id,conversation_id,client_message_id,source_no,input,kind,message_at,received_timezone,data_version,memory_version,external_target,screen,screen_keyword,screen_version,timings,speech_version)
     values (${id},${account.user_id},${conversationId},${clientId},${source},${input},${kind},${calendarTime?.messageAt ?? null},${calendarTime?.zone ?? null},${account.data_version},${account.memory_version},${externalTarget},
-      ${typeof screening === 'string' ? null : result},${typeof screening === 'string' ? null : checked.keyword},${typeof screening === 'string' ? null : checked.version},${timings}::jsonb)`);
+      ${typeof screening === 'string' ? null : result},${typeof screening === 'string' ? null : checked.keyword},${typeof screening === 'string' ? null : checked.version},${timings}::jsonb,${playback})`);
   if (kind === 'crisis')
     await tx.execute(
       sql`insert into safety_cases(turn_id,user_id,protocol,region,status) values (${id},${account.user_id},${version.protocol},${account.region},'pending')`
