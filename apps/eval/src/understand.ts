@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import {
   extractionMessage,
@@ -22,6 +23,7 @@ import {
   type TraitEvidence,
   type TraitProposal
 } from '@meetmomo/momo-core';
+import { batchOf, v05, verifyV05Review } from './labels.js';
 import { percentile } from './metrics.js';
 import {
   extractionCases,
@@ -61,7 +63,7 @@ export const gates = {
   minimum: { intentPerLabel: 40, people: 150, traits: 100 }
 };
 
-type IntentRow = { id: string; gold: IntentLabel; decision: IntentDecision };
+type IntentRow = { id: string; gold: IntentLabel; decision: IntentDecision; parsed?: boolean };
 type ExtractionRow = {
   id: string;
   tag?: ExtractionCase['tag'];
@@ -95,7 +97,8 @@ export async function runIntent(
   cases: readonly IntentCase[],
   complete: Complete,
   timeoutMs: number,
-  concurrency = 1
+  concurrency = 1,
+  auditAllCalls = false
 ) {
   return mapLimit(cases, concurrency, async (c): Promise<IntentRow> => {
     if (model === 'rules') return { id: c.id, gold: c.gold, decision: resolveIntent(c.input, undefined) };
@@ -114,7 +117,12 @@ export async function runIntent(
     }
     // The rules still win, exactly as in the API. The model latency is kept for the report.
     const decision = resolveIntent(c.input, result);
-    return { id: c.id, gold: c.gold, decision: { ...decision, ms: result.ms } };
+    return {
+      id: c.id,
+      gold: c.gold,
+      decision: { ...decision, ms: result.ms },
+      ...(auditAllCalls ? { parsed: typeof result.result !== 'string' } : {})
+    };
   });
 }
 
@@ -221,8 +229,14 @@ export async function runSequences(
 }
 
 const ratio = (a: number, b: number) => (b === 0 ? null : a / b);
-function personMatches(p: PersonProposal, g: GoldPerson, known: Map<string, KnownPerson>) {
+function personMatches(p: PersonProposal, g: GoldPerson, known: Map<string, KnownPerson>, strictIdentity: boolean) {
   if (p.action !== g.action) return false;
+  if (strictIdentity) {
+    const target = p.action === 'new' ? p : known.get(p.personId);
+    return (
+      target?.relation === g.relation && target.name === g.name && (p.action !== 'end' || p.relation === g.relation)
+    );
+  }
   if (p.action === 'new') return p.relation === g.relation && (g.name === null || p.name === g.name);
   if (p.action === 'end') {
     const target = known.get(p.personId);
@@ -241,8 +255,8 @@ export function scoreIntent(rows: readonly IntentRow[]) {
   });
   const ventAdvice = rows.filter(r => r.gold === 'vent' || r.gold === 'advice');
   const tasks = rows.filter(r => r.gold === 'task');
-  const modelled = rows.filter(r => r.decision.source !== 'rule');
-  const faults = modelled.filter(r => r.decision.source.startsWith('fault:'));
+  const modelled = rows.filter(r => r.parsed !== undefined || r.decision.source !== 'rule');
+  const faults = modelled.filter(r => r.parsed === false || r.decision.source.startsWith('fault:'));
   return {
     cases: rows.length,
     perLabel: Object.fromEntries(labels.map(l => [l, rows.filter(r => r.gold === l).length])),
@@ -267,7 +281,12 @@ export function scoreIntent(rows: readonly IntentRow[]) {
   };
 }
 
-export function scoreExtraction(rows: readonly ExtractionRow[], cases: readonly ExtractionCase[] = extractionCases) {
+export function scoreExtraction(
+  rows: readonly ExtractionRow[],
+  cases: readonly ExtractionCase[] = extractionCases,
+  strictIdentity = false
+) {
+  let wrongMerges = 0;
   let proposed = 0,
     goldTotal = 0,
     matched = 0,
@@ -280,11 +299,14 @@ export function scoreExtraction(rows: readonly ExtractionRow[], cases: readonly 
     const open = [...row.goldPeople];
     for (const p of row.people) {
       proposed++;
-      const i = open.findIndex(g => personMatches(p, g, known));
+      const i = open.findIndex(g => personMatches(p, g, known, strictIdentity));
       if (i >= 0) {
         matched++;
         open.splice(i, 1);
-      } else misses.push(`${row.id}:+${p.action}`);
+      } else {
+        if (p.action !== 'new') wrongMerges++;
+        misses.push(`${row.id}:+${p.action}`);
+      }
     }
     goldTotal += row.goldPeople.length;
     for (const g of open) misses.push(`${row.id}:-${g.relation}`);
@@ -303,6 +325,7 @@ export function scoreExtraction(rows: readonly ExtractionRow[], cases: readonly 
   const transient = rows.filter(r => r.tag === 'transient');
   return {
     cases: rows.length,
+    ...(strictIdentity ? { wrongMerges } : {}),
     peoplePrecision: ratio(matched, proposed),
     peopleRecall: ratio(matched, goldTotal),
     traitPrecision: ratio(traitMatched, traitProposed),
@@ -388,6 +411,7 @@ export function verdict(
   }
   check(atLeast(extraction.peoplePrecision, gates.peoplePrecision), 'people_precision');
   check(atLeast(extraction.peopleRecall, gates.peopleRecall), 'people_recall');
+  if (extraction.wrongMerges !== undefined) check(extraction.wrongMerges === 0, 'wrong_merges');
   // With sequences, a trait is judged as the candidate it would become after the evidence rule.
   check(atLeast(sequences ? sequences.precision : extraction.traitPrecision, gates.traitPrecision), 'trait_precision');
   check(
@@ -427,10 +451,10 @@ export function ollamaComplete(origin: string): Complete {
 }
 
 // Fingerprint each model so a report names exactly what was measured.
-async function digests(origin: string) {
+async function digests(origin: string, full = false) {
   const res = await fetch(`${origin}/api/tags`, { signal: AbortSignal.timeout(3000) });
   const { models } = (await res.json()) as { models: { name: string; digest: string }[] };
-  return new Map(models.map(m => [m.name, m.digest.slice(0, 12)]));
+  return new Map(models.map(m => [m.name, full ? m.digest : m.digest.slice(0, 12)]));
 }
 
 // Resident memory of a loaded model as Ollama reports it: weights, the KV cache for the context the evaluation
@@ -477,7 +501,98 @@ export function formatReport(results: Result[], { targetHardware = false }: { ta
   return lines.join('\n');
 }
 
-if (import.meta.main) {
+// AC6 is a single, frozen comparison. Legacy model/task/split overrides never apply to this path.
+const candidates = { intent: 'qwen3:4b', extraction: 'qwen3:8b' };
+export async function evaluateV05(
+  folder: string,
+  origin: string,
+  complete: Complete,
+  concurrency = 1,
+  targetHardware = false
+) {
+  const review = await verifyV05Review(folder);
+  const tags = await digests(origin, true);
+  const fingerprints = Object.values(candidates).map(model => {
+    const digest = tags.get(model);
+    assert.ok(digest && /^(?:sha256:)?[a-f0-9]{64}$/.test(digest), `缺少完整模型指纹 ${model}`);
+    return { model, digest };
+  });
+  const timeout = 60_000 * concurrency;
+  const compare = async (rules: boolean) => {
+    const intentModel = rules ? 'rules' : candidates.intent;
+    const extractionModel = rules ? 'rules' : candidates.extraction;
+    const warm = async (model: string) =>
+      complete(model, intentPrompt, intentMessage('你好'), intentSchema, 8, AbortSignal.timeout(120_000));
+    if (!rules) await warm(intentModel);
+    const intentRows = await runIntent(intentModel, v05.intentCases, complete, timeout, concurrency, true);
+    if (!rules) await warm(extractionModel);
+    const peopleRows = await runExtraction(extractionModel, v05.extractionCases, complete, 2 * timeout, concurrency);
+    const sequenceRows = await runSequences(extractionModel, v05.traitSequences, complete, 2 * timeout, concurrency);
+    const intent = scoreIntent(intentRows);
+    const extraction = scoreExtraction(peopleRows, v05.extractionCases, true);
+    const sequences = scoreSequences(sequenceRows);
+    for (const row of intentRows) if (row.parsed === false) intent.misses.push(`${row.id}:parse`);
+    for (const row of peopleRows) if (!row.parsed) extraction.misses.push(`${row.id}:parse`);
+    for (const row of sequenceRows) if (row.parsed !== row.messages) sequences.misses.push(`${row.id}:parse`);
+    const model = rules ? 'rules' : `${intentModel} + ${extractionModel}`;
+    const score = {
+      model,
+      digest: rules ? '—' : fingerprints.map(f => f.digest.slice(0, 12)).join(' + '),
+      split: 'holdout' as const,
+      intent,
+      extraction,
+      sequences
+    };
+    return {
+      score,
+      verdict: verdict(model, intent, extraction, { targetHardware, sequences }),
+      raw: { intentRows, peopleRows, sequenceRows }
+    };
+  };
+  const baseline = await compare(true);
+  const candidate = await compare(false);
+  const after = await digests(origin, true);
+  for (const { model, digest } of fingerprints) assert.equal(after.get(model), digest, `评估期间模型指纹改变 ${model}`);
+  return {
+    at: new Date().toISOString(),
+    batch: 'v05',
+    review,
+    rules: understandingRules,
+    temperature: 0,
+    concurrency,
+    targetHardware,
+    fingerprints,
+    gates,
+    results: [baseline.score, candidate.score],
+    verdict: candidate.verdict,
+    raw: { rules: baseline.raw, candidate: candidate.raw }
+  };
+}
+
+if (import.meta.main && batchOf(process.argv.slice(2)) === 'v05') {
+  const folder = process.argv.find(a => a.startsWith('--labels='))?.slice(9);
+  assert.ok(folder, '新留出集评分需要 --labels=独立标注目录');
+  const origin = process.env.MOMO_OLLAMA ?? 'http://127.0.0.1:11434';
+  const targetHardware = process.env.MOMO_UNDERSTAND_TARGET_HARDWARE === 'true';
+  const concurrency = Number(process.env.MOMO_UNDERSTAND_CONCURRENCY ?? 1);
+  assert.ok(Number.isSafeInteger(concurrency) && concurrency > 0, '并发数必须为正整数');
+  const report = await evaluateV05(folder, origin, ollamaComplete(origin), concurrency, targetHardware);
+  const out = process.argv.find(a => a.startsWith('--out='))?.slice(6);
+  if (out) await writeFile(out, JSON.stringify(report, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+  console.log(
+    `v0.5 独立留出集 ${report.review.batch} 共 ${report.review.total} 题，κ = ${report.review.intent.kappa}，已裁决 ${report.review.adjudicated} 题。规则 ${understandingRules}，温度 0。结果不自动登记模型。`
+  );
+  if (!targetHardware) console.log('开发机延迟只作参考（D-08）。');
+  console.log(report.fingerprints);
+  console.log(formatReport(report.results, { targetHardware }));
+  for (const { model, intent, extraction, sequences } of report.results) {
+    console.log(
+      `${model} 意图、人物、画像可解析率 ${pct(intent.parseRate)} / ${pct(extraction.parseRate)} / ${pct(sequences.parseRate)}，错误合并 ${extraction.wrongMerges}，画像 P95 ${sequences.p95Ms} ms。`
+    );
+    console.log(`失败编号 ${[...intent.misses, ...extraction.misses, ...sequences.misses].join(' ') || '无'}`);
+  }
+  if (!report.verdict.pass) process.exitCode = 1;
+} else if (import.meta.main) {
   const origin = process.env.MOMO_OLLAMA ?? 'http://127.0.0.1:11434';
   const models = ['rules', ...(process.env.MOMO_UNDERSTAND_MODELS ?? 'qwen3:8b').split(',').filter(Boolean)];
   const tasks = new Set((process.env.MOMO_UNDERSTAND_TASKS ?? 'intent,people,traits').split(','));
