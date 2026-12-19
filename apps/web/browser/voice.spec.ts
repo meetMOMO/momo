@@ -1,4 +1,5 @@
 import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
 import { createServer, type ServerResponse } from 'node:http';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -325,6 +326,85 @@ test('304 · 上次接通的 409 迟到时提示失败，保留新模型的录�
   await button(page, '挂断').click();
   await released(page);
   expect(previous).toBe(1);
+});
+
+test('303/304 · 键盘实录不触发转写，空白结果不发送且保留原草稿', async ({ page }) => {
+  test.setTimeout(60000);
+  const state = await setup(page);
+  const clip = await readFile(new URL('./fixtures/keyboard.ogg', import.meta.url), 'base64');
+  await draft(page).fill('已有草稿');
+  const start = async () => {
+    await button(page, '点按录音').click();
+    await expect(page.getByText('收音中')).toBeVisible({ timeout: 15000 });
+  };
+  const finishEmpty = async () => {
+    await button(page, '完成').click();
+    await released(page);
+    await expect(page.getByText(/没听清/)).toBeVisible();
+    await expect(draft(page)).toHaveValue('已有草稿');
+    expect(state.posts).toHaveLength(0);
+  };
+  const keyboard = async () => {
+    const result = await page.evaluate(async encoded => {
+      const { sink, worker } = window as any;
+      const context: AudioContext = sink.context;
+      const buffer = await context.decodeAudioData(Uint8Array.from(atob(encoded), c => c.charCodeAt(0)).buffer);
+      const source = context.createBufferSource();
+      source.buffer = buffer;
+      const volume = context.createGain();
+      volume.gain.value = 0.25;
+      source.connect(volume).connect(sink);
+      const samples = buffer.getChannelData(0);
+      const power = samples.reduce((sum, x) => sum + x * x, 0) / samples.length;
+      let frames = 0;
+      let confirmed = 0;
+      worker.addEventListener('message', ({ data }) => {
+        if (data.type === 'frame') frames++;
+        if (data.type === 'event' && data.name === 'speech_confirmed') confirmed++;
+      });
+      await new Promise<void>(resolve => {
+        source.onended = () => resolve();
+        source.start();
+      });
+      // Wait for more than the 864 ms end-of-speech window before inspecting the detector.
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      return { frames, confirmed, seconds: buffer.duration, dbfs: 10 * Math.log10(power * volume.gain.value ** 2) };
+    }, clip);
+    expect(result.seconds).toBeCloseTo(3.8, 1);
+    expect(result.dbfs).toBeGreaterThan(-45);
+    expect(result.frames).toBeGreaterThan(140);
+    expect(result.confirmed).toBe(0);
+    expect(await active(page)).toBe('live');
+  };
+  await start();
+  await page.waitForTimeout(1500);
+  await finishEmpty();
+  await start();
+  await keyboard();
+  await finishEmpty();
+  expect(state.asr).toHaveLength(0);
+  state.transcribe = async () => ({ json: { text: '   ' } });
+  await start();
+  await signal(page, 'segment');
+  await finishEmpty();
+  expect(state.asr).toHaveLength(1);
+  await call(page);
+  await keyboard();
+  await signal(page, 'speech_candidate');
+  await signal(page, 'misfire');
+  await expect(page.getByText('收音中', { exact: true })).toBeVisible();
+  expect(state.asr).toHaveLength(1);
+  await signal(page, 'segment');
+  await expect(page.getByText(/没听清/)).toBeVisible();
+  expect(state.asr).toHaveLength(2);
+  expect(state.posts).toHaveLength(0);
+  await expect(draft(page)).toHaveValue('已有草稿');
+  expect(await active(page)).toBe('live');
+  state.transcribe = async () => ({ json: { text: '继续说话' } });
+  await signal(page, 'segment');
+  await expect.poll(() => state.posts.map(p => p.input)).toEqual(['继续说话']);
+  await button(page, '挂断').click();
+  await released(page);
 });
 
 test('303 · 真实检测器过滤静音、误触发，松开即关麦，停顿只追加一次', async ({ page }) => {

@@ -202,11 +202,11 @@
 | [MOMO-US-303 AC#6](stories/beta/MOMO-US-303-voice-input.md#验收标准) | 释放麦克风，丢弃未完成录音和迟到结果。其他会话和账号看不到这些内容，切换模式不会接通或发送 | ✅ |
 | [MOMO-US-303 AC#7](stories/beta/MOMO-US-303-voice-input.md#验收标准) | 说明失败原因，释放麦克风，保留草稿，仍可打字发送。不自动重试或改用云端识别 | ✅ |
 | [MOMO-US-303 AC#8](stories/beta/MOMO-US-303-voice-input.md#验收标准) | 录音不出本机，用完即丢弃。录音和未发送文字不持久化、不进日志或遥测，聊天模型只在手动发送后收到最终文字 | ⚠️ |
-| [MOMO-US-303 AC#9](stories/beta/MOMO-US-303-voice-input.md#验收标准) | 没有确认人声时不调用转写。没有有效文字时提示重录，原草稿不变，既不发空消息也不继续收音 | ⚠️ |
+| [MOMO-US-303 AC#9](stories/beta/MOMO-US-303-voice-input.md#验收标准) | 没有确认人声时不调用转写。没有有效文字时提示重录，原草稿不变，既不发空消息也不继续收音 | ✅ |
 | [MOMO-US-304 AC#1](stories/beta/MOMO-US-304-continuous-voice.md#验收标准) | 接通前不收音，能看清自动发送规则、文字接收方和误收音提醒。接通后持续显示麦克风状态、自动发送提示、静音和挂断入口。原草稿不随语音发出 | ✅ |
 | [MOMO-US-304 AC#2](stories/beta/MOMO-US-304-continuous-voice.md#验收标准) | 三条文字按发言顺序各发送一次，每轮可见已审文字回复。转写和等待回复期间仍能开口，第三轮后继续等待下一句 | ✅ |
 | [MOMO-US-304 AC#3](stories/beta/MOMO-US-304-continuous-voice.md#验收标准) | 短停时不发半句。最后一次停顿触发整句转写，只发一条，保留否定词、两座城市和末字 | ✅ |
-| [MOMO-US-304 AC#4](stories/beta/MOMO-US-304-continuous-voice.md#验收标准) | 没有确认人声的片段不转写。空白结果不发消息，不触发回复或记忆，仍可继续说话 | ⚠️ |
+| [MOMO-US-304 AC#4](stories/beta/MOMO-US-304-continuous-voice.md#验收标准) | 没有确认人声的片段不转写。空白结果不发消息，不触发回复或记忆，仍可继续说话 | ✅ |
 | [MOMO-US-304 AC#5](stories/beta/MOMO-US-304-continuous-voice.md#验收标准) | 不漏掉第二段，不颠倒次序，不重复提交。两段使用不同消息编号，已接收的消息按原会话顺序处理 | ✅ |
 | [MOMO-US-304 AC#6](stories/beta/MOMO-US-304-continuous-voice.md#验收标准) | 静音状态清晰可见，静音期间的声音和旧结果都不发送。恢复后仅新发言产生消息，静音期间的内容不会混入句首 | ✅ |
 | [MOMO-US-304 AC#7](stories/beta/MOMO-US-304-continuous-voice.md#验收标准) | 麦克风关闭，未提交内容作废，已发消息不撤回、不重发。重连不自动接通，仍可编辑原草稿 | ✅ |
