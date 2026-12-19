@@ -40,7 +40,7 @@
 
 - **安全与测试**完成固定样本人工复核，分别验证语义分类和实际提交路径，复盘漏报，核对普通误拦率 ≤ 5%。确认检查超时预算、告警上限、具名接收方、值班时段、响应时限和非值班方案，按 [002 AC3、6、8、10、11](stories/conversation/MOMO-US-002-safe-delivery.md#验收标准) 演练。
 - **记忆开发**复验[单一事件候选的确认、拒绝与撤回 106](stories/memory/MOMO-US-106-memory-review.md)。时间题修复后换新题复测。只有连续两批独立题历史正确率均低于 90%，且仍有同类时间选择错误，才按[选型规则](plans/2026-12-17-companion.md#何时评估-letta-和-zep)评估 Zep。
-- **理解层评估**在 12 月 24–26 日按 [209](stories/release/MOMO-US-209-understanding-eval.md#v05-候选复验)补齐第二位评审的独立标注，核对意图标注 κ ≥ 0.8。用当前规则和新留出集比较规则基线、4B 意图与 8B [人物](stories/memory/MOMO-US-110-people.md)及[画像](stories/memory/MOMO-US-111-profile.md)抽取。未达标或缺证时保持原路径。
+- **理解层评估**在 12 月 24–26 日按 [209](stories/release/MOMO-US-209-understanding-eval.md#v05-候选复验)收齐两位评审的独立标注，核对意图标注 κ ≥ 0.8。使用新留出集比较规则基线、4B 意图与 8B [人物](stories/memory/MOMO-US-110-people.md)及[画像](stories/memory/MOMO-US-111-profile.md)抽取。未达标或缺证时保持原路径。
 - **多语言测试**沿用[中英试聊 L1–L4](plans/2026-12-17-multilingual.md)，检查[换语言续说 007](stories/conversation/MOMO-US-007-language.md)、界面文案与[跨语言更正和遗忘 109](stories/memory/MOMO-US-109-language-memory.md)。有语言提示和无提示分别记录，第 3–4 周分语言做安全回归与盲评。
 
 ## Letta 接入计划

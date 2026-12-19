@@ -323,7 +323,7 @@ rmdir "$keys"
 
 `pnpm test:admission` 在临时 Compose 项目执行[跨进程测试](review/admission-drill.mjs)。本机临时生成四套 Ed25519 密钥，私钥仅在测试进程内存中使用。API 和 Worker 各自读取相同的两个只读目录。一份包含合成决定，另一份包含测试公钥和服务端合成档案。写入新文件后先核对各容器内的摘要，再发起一次业务请求。测试结束自动清理临时目录和数据库卷。
 
-若复用已构建的 `momo:dev`，先编译评估工具，再运行 `node scripts/review/admission-drill.mjs`。检查输出的 `image` 与候选镜像一致。脚本依次对照缺少部署凭证、临时允许、撤销、恢复和再次关闭五份决定。`compared` 列出在临时允许阶段逐一核对过的七种访问，`decisions` 记录每次的载荷摘要和允许范围。见[复验结果](../requirements/plans/2026-12-17-release.md#离线判断与进程行为对照)。
+若复用当前 Compose 配置中已有的 API 镜像（默认 `momo:dev`），先编译评估工具，再运行 `node scripts/review/admission-drill.mjs`。检查输出的 `image` 与候选镜像一致。脚本依次对照缺少部署凭证、临时允许、撤销、恢复和再次关闭五份决定。`compared` 列出在临时允许阶段逐一核对过的七种访问，`decisions` 记录每次的载荷摘要和允许范围。见[复验结果](../requirements/plans/2026-12-17-release.md#离线判断与进程行为对照)。
 
 `MOMO_ADMISSION_BUILD` 取自本次镜像标识，`MOMO_ADMISSION_REGION` 采用合成账号的地区值。`MOMO_ADMISSION_DIR` 和 `MOMO_ADMISSION_TRUST` 分别指向决定与信任材料。四项均未设置时沿用日常联调的合成名单。设置其中任意一项即启用[签名检查](../packages/admission/src/index.ts)，配置不完整、开启任一 Beta、档案不符、签名失效或缺证时拒绝。服务端只识别预置合成账号。演练中的地区值不代表服务部署地点。
 
@@ -378,7 +378,7 @@ pnpm nx run @meetmomo/momo-llm:build && node scripts/screen-local.mjs
 - [会话复验](../requirements/plans/2026-12-20-v05.md)区分 H1–H6 诊断与七个固定日期。普通 CI 的 `pnpm test:chat` 只跑离线回归。[时间题](../requirements/plans/2026-12-20-temporal.md)的失败、降级与缺答留在分母中。执行 `pnpm eval:temporal --replay B052` 可单独诊断一题，不会写回整批成绩。安全回归分别报告分类与路由错误编号。[安全负责人的独立留出](../requirements/plans/2026-12-20-safety.md)由本人在仓库外保管与执行。该工具只输出汇总和失败编号，不能替代人工处置演练。
 - [人物和画像补充评审](../requirements/plans/2026-12-20-v05.md#候选和未验项)使用独立的临时账号。先构建 API，再运行 `node scripts/review/people-local.mjs --ollama`。只有抽取提议来自预设数据。建档与试聊使用本机 `qwen3:8b`，核对每条已审回复和已确认资料来源。将同一批 `.review-kits/people-*/` 内的 A、B 题卡分别交两人填写 `pass` 与 `reason`。三项补充评审单独复核，不并入 207 或 209 成绩。
 - [独立文本盲评](../requirements/plans/2026-12-20-blind.md)先执行 `pnpm nx run @meetmomo/momo-api:build`，再运行 `node scripts/review/blind-local.mjs --ollama`。30 段回复和当轮轨迹写入新的本机目录。两位评审各自只打开一份离线页面，使用同批轨迹汇总。
-- 本机三组对照使用临时账号和隔离的 Letta 进程。SDK 的兼容模型名仅用于路由，实际请求交给本机 Ollama。任一候选达不到采用条件时退出码非零，核对报告中的失败阶段和建议。与外部模型入口 `pnpm eval:compare` 分开运行。
+- 本机三组对照使用临时账号和隔离的 Letta 进程。按题号核对模型收到的授权资料（`contextRetrieval`）与已审回复中的联合召回（`approvedRecall`）。缺少模型输入或有身份混淆时不建议采用。旧批次未收集输入，不补算。SDK 的兼容模型名仅用于路由，实际请求交给本机 Ollama。任一候选达不到采用条件时退出码非零，核对报告中的失败阶段和建议。与外部模型入口 `pnpm eval:compare` 分开运行。
 - [麦克风和朗读](../docs/local-voice.md)仅在本机另开环境验证，文本试聊期间关闭两项。
 
 [理解层新批次](../requirements/plans/2026-12-20-understanding.md)使用独立目录，执行 `pnpm eval:labels create .review-kits/v05-holdout --batch=v05` 后按说明完成双人标注与裁决。以下命令为原 755 题生成两份独立标注和一份空白[七天试聊卡](../requirements/stories/release/MOMO-US-210-seven-day-trial.md)。材料只写到已忽略的目录，不覆盖同名文件。
