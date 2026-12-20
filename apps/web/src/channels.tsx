@@ -137,13 +137,13 @@ export function ChannelsPanel({
 export function useSpeech(allowed: boolean) {
   const language = useUiLanguage();
   const text = copy[language];
-  const [playing, setPlaying] = useState('');
+  const [playing, setPlaying] = useState<{ reply: string; narration?: HTMLAudioElement }>();
   const [failed, setFailed] = useState(false);
   const current = useRef<{ audio: HTMLAudioElement; id?: string } | undefined>(undefined);
   function stop() {
     const play = current.current;
     current.current = undefined;
-    setPlaying('');
+    setPlaying(undefined);
     if (!play) return;
     play.audio.onended = null;
     play.audio.onerror = null;
@@ -158,8 +158,9 @@ export function useSpeech(allowed: boolean) {
     const displayedAt = Date.now();
     stop();
     setFailed(false);
-    setPlaying(reply);
     const audio = new Audio();
+    // Only the first, automatic reading should reveal text. Replays keep the full transcript.
+    setPlaying({ reply, narration: sentAt === undefined ? undefined : audio });
     const play: { audio: HTMLAudioElement; id?: string } = { audio };
     current.current = play;
     const fail = () => {
@@ -205,5 +206,11 @@ export function useSpeech(allowed: boolean) {
     }
     return stop;
   }, [allowed]);
-  return { playing, failure: failed ? text.speechUnavailable : '', speak, stop };
+  return {
+    playing: playing?.reply,
+    narration: playing?.narration,
+    failure: failed ? text.speechUnavailable : '',
+    speak,
+    stop
+  };
 }

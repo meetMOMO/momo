@@ -100,6 +100,35 @@ describe('110 · 人物候选校验', () => {
     });
   });
 
+  test('人物资料只接受原文明确提到的喜欢颜色', () => {
+    const input = '我姐林悦喜欢蓝色。';
+    expect(validateExtraction(input, out([person({ evidence: input.slice(0, -1), favoriteColor: '蓝色' })]))).toEqual({
+      people: [
+        {
+          action: 'new',
+          name: '林悦',
+          alias: '我姐',
+          relation: 'sibling',
+          favoriteColor: '蓝色',
+          evidence: '我姐林悦喜欢蓝色'
+        }
+      ],
+      traits: [],
+      rejected: []
+    });
+  });
+
+  test('已确认人物的喜欢颜色成为资料变更候选', () => {
+    const input = '我姐林悦喜欢蓝色';
+    expect(
+      validateExtraction(
+        input,
+        out([person({ mention: '我姐', name: '林悦', evidence: input, favoriteColor: '蓝色' })]),
+        [{ id: 'person-1', name: '林悦', aliases: ['我姐'], relation: 'sibling' }]
+      ).people
+    ).toEqual([{ action: 'profile', personId: 'person-1', favoriteColor: '蓝色', evidence: input }]);
+  });
+
   test.each([
     ['证据不在原文', '我姐林悦下个月搬去杭州。', person({ evidence: '我姐林悦是医生' }), 'evidence'],
     ['名字不在原文', '我姐下个月搬去杭州。', person({ evidence: '我姐下个月搬去杭州' }), 'evidence'],

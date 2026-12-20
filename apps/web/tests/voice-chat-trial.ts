@@ -11,7 +11,7 @@ const phrases = [
   '现在住杭州',
   '我和 Alex 周五去看展。',
   'Please reply in English. Where do I live now?'
-];
+] as const;
 const normalize = (s: string) => s.toLowerCase().replace(/[\s\p{P}]/gu, '');
 async function synthesize(text: string) {
   const response = await fetch('http://127.0.0.1:4876/synthesize', {
@@ -42,14 +42,15 @@ export async function replayVoiceChat(api: string, name: string) {
   let browser;
   try {
     await web.listen();
-    const url = web.resolvedUrls.local[0];
+    const url = web.resolvedUrls?.local[0];
+    assert.ok(url, 'Trial server unavailable');
     const origin = new URL(url).origin;
     browser = await chromium.launch();
     const page = await browser.newPage({ locale: 'zh-CN' });
     const posts: { client_message_id: string; input: string; externalModel?: string }[] = [];
     const sent: number[] = [];
+    const segments: number[] = [];
     let outside = 0,
-      asr = 0,
       speech = 0;
     await page.route('**/*', route => {
       const req = route.request();
@@ -59,7 +60,7 @@ export async function replayVoiceChat(api: string, name: string) {
         return route.abort();
       }
       if (req.method() === 'POST') {
-        if (target.pathname === '/api/local/transcribe') asr++;
+        if (target.pathname === '/api/local/transcribe') segments.push(Date.now());
         if (target.pathname.startsWith('/api/local/speech/')) speech++;
         if (target.pathname.endsWith('/turns')) {
           posts.push(req.postDataJSON());
@@ -69,6 +70,23 @@ export async function replayVoiceChat(api: string, name: string) {
       return route.continue();
     });
     await page.addInitScript(() => {
+      // Replies may arrive while the next utterance is still playing. Sample after a paint
+      // of the complete text rather than when the driver gets around to reading the transcript.
+      const visibleAt: number[] = [];
+      (window as any).visibleAt = visibleAt;
+      new MutationObserver(() => {
+        const replies = document.querySelectorAll<HTMLElement>('article[data-reply-id] .reply-row p');
+        replies.forEach((reply, i) => {
+          if (visibleAt[i] !== undefined || !reply.textContent || reply.textContent !== reply.ariaLabel) return;
+          visibleAt[i] = 0;
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+              if (reply.offsetHeight && reply.textContent === reply.ariaLabel) visibleAt[i] = Date.now();
+              else delete visibleAt[i];
+            })
+          );
+        });
+      }).observe(document, { subtree: true, childList: true, characterData: true });
       navigator.mediaDevices.getUserMedia = async () => {
         const context = new AudioContext();
         const sink = context.createMediaStreamDestination();
@@ -88,10 +106,10 @@ export async function replayVoiceChat(api: string, name: string) {
     const button = (label: string) => page.getByRole('button', { name: label, exact: true });
     await page.goto(url + 'local');
     await button('开始聊天').click();
-    await button('语音输入').click();
-    await page.getByLabel('语音模式').selectOption('automatic');
-    await button('接通').click();
-    await page.getByText('收音中', { exact: true }).waitFor({ timeout: 30000 });
+    await button('连续对话').click();
+    const calling = page.getByText('通话中', { exact: true });
+    await calling.waitFor({ timeout: 30000 });
+    await page.waitForFunction(() => (window as any).sink?.stream.active);
     const play = (indexes: number[]) =>
       page.evaluate(
         async sounds => {
@@ -121,13 +139,12 @@ export async function replayVoiceChat(api: string, name: string) {
           );
           return Date.now();
         },
-        indexes.map(i => clips[i])
+        indexes.map(i => clips[i]!)
       );
     const replies = page.locator('article[data-reply-id]');
     async function waitForReplies(count: number) {
       await page.waitForFunction(
-        n =>
-          document.querySelectorAll('article[data-reply-id]').length >= n || !!document.querySelector('[role="alert"]'),
+        n => (window as any).visibleAt[n - 1] > 0 || !!document.querySelector('[role="alert"]'),
         count,
         { timeout: 180000 }
       );
@@ -142,40 +159,52 @@ export async function replayVoiceChat(api: string, name: string) {
     ended.push(await play([3]));
     await page.waitForTimeout(1500);
     await waitForReplies(3);
-    await page.getByText('收音中', { exact: true }).waitFor({ timeout: 35000 });
+    await calling.waitFor({ timeout: 35000 });
     assert.ok(await page.evaluate(() => (window as any).sink.stream.active), 'Microphone stopped early');
     await button('挂断').click();
     assert.ok(await page.evaluate(() => !(window as any).sink.stream.active), 'Microphone still active');
     assert.equal(outside, 0);
     assert.equal(speech, 0);
-    assert.equal(asr, 3);
+    // If generated audio splits mid-sentence, report only timing relative to the three stops.
+    const offsets = segments.map(time => ended.map(stop => time - stop));
+    assert.equal(segments.length, 3, 'Unexpected ASR segments, offsets in ms ' + JSON.stringify(offsets));
     assert.equal(posts.length, 3);
     assert.equal(new Set(posts.map(p => p.client_message_id)).size, 3);
     assert.equal(await replies.count(), 3);
     assert.equal(await page.getByRole('alert').count(), 0);
+    const visibleAt = await page.evaluate(() => (window as any).visibleAt as number[]);
+    assert.equal(visibleAt.length, 3);
     const expected = [phrases[0] + phrases[1], phrases[2], phrases[3]];
     const rows = [];
     for (const [i, post] of posts.entries()) {
       assert.ok(
-        !post.externalModel && normalize(post.input) === normalize(expected[i]),
+        !post.externalModel && normalize(post.input) === normalize(expected[i]!),
         'Unexpected transcript at turn ' + (i + 1)
       );
+      assert.ok(ended[i]! <= sent[i]! && sent[i]! <= visibleAt[i]!, 'Invalid timing at turn ' + (i + 1));
       const item = replies.nth(i);
       assert.equal(await item.getAttribute('data-reply-kind'), 'normal', 'Unexpected fallback at turn ' + (i + 1));
-      const input = await item.locator('.mine').textContent();
+      const id = await item.getAttribute('data-reply-id');
+      const transcript = await item.locator('.voice-transcript').textContent();
       const reply = await item.locator('.reply-row p').textContent();
-      assert.ok(reply?.trim() && input === post.input, 'Missing or reordered message at turn ' + (i + 1));
-      rows.push({ client: post.client_message_id, id: await item.getAttribute('data-reply-id'), input, reply });
+      assert.ok(
+        id && reply && reply.trim() && transcript === '识别文字：' + post.input,
+        'Missing or reordered message at turn ' + (i + 1)
+      );
+      rows.push({ client: post.client_message_id, id, input: post.input, reply });
     }
-    assert.ok((rows[2].reply.match(/[a-z]+/gi)?.length ?? 0) >= 3, 'Expected English in reply three');
+    const third = rows[2]!.reply;
+    assert.ok((third.match(/[a-z]+/gi)?.length ?? 0) >= 3, 'Expected English in reply three');
     return {
       rows,
       summary: {
         browser: browser.version(),
         posts: posts.length,
         visible: rows.length,
-        latencyMs: ended.map((t, i) => sent[i] - t),
-        mentionsHangzhou: /hang\s*zhou|杭州/i.test(rows[2].reply),
+        latencyMs: ended.map((t, i) => sent[i]! - t),
+        sentToVisibleMs: sent.map((t, i) => visibleAt[i]! - t),
+        endToVisibleMs: ended.map((t, i) => visibleAt[i]! - t),
+        mentionsHangzhou: /hang\s*zhou|杭州/i.test(third),
         continued: true,
         released: true,
         outside,

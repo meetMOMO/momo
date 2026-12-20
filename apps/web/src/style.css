@@ -79,7 +79,7 @@ header .shell {
   width: 36px;
 }
 .theme:hover,
-summary:hover {
+.results summary:hover {
   background-color: var(--page);
 }
 main {
@@ -209,7 +209,7 @@ h1 {
   box-shadow: 0 5px 15px #213d7205;
 }
 .result-heading,
-summary {
+.results summary {
   padding: 0 32px;
 }
 .result-heading {
@@ -239,10 +239,10 @@ footer {
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
-details + details {
+.results details + details {
   border-top: 1px solid var(--line);
 }
-summary {
+.results summary {
   list-style: none;
   cursor: pointer;
   display: grid;
@@ -251,10 +251,10 @@ summary {
   align-items: center;
   min-height: 80px;
 }
-summary::-webkit-details-marker {
+.results summary::-webkit-details-marker {
   display: none;
 }
-summary:focus-visible {
+.results summary:focus-visible {
   outline-offset: -3px;
 }
 .icon {
@@ -331,7 +331,10 @@ summary:focus-visible {
   background: var(--surface);
   color: var(--ink);
   text-decoration: none;
-  transition: border-color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+  transition:
+    border-color 160ms ease,
+    transform 160ms ease,
+    box-shadow 160ms ease;
 }
 .debug-option:hover {
   border-color: color-mix(in srgb, var(--primary) 40%, var(--line));
@@ -414,7 +417,7 @@ code {
 [open] .chevron {
   transform: rotate(180deg);
 }
-details p {
+.results details p {
   padding: 0 32px 20px 90px;
   color: var(--muted);
   font-size: 14px;
@@ -430,15 +433,15 @@ footer {
   .hero-panel::before {
     background-position: 60% 50%;
   }
-  summary,
+  .results summary,
   .result-heading {
     padding-inline: 24px;
   }
-  summary {
+  .results summary {
     gap: 12px;
     grid-template-columns: 42px 1.2fr 2fr 0.7fr 90px 18px;
   }
-  details p {
+  .results details p {
     padding-left: 78px;
   }
 }
@@ -493,7 +496,7 @@ footer {
     margin-top: 18px;
     border-radius: 17px;
   }
-  summary,
+  .results summary,
   .result-heading {
     padding-inline: 18px;
   }
@@ -513,7 +516,7 @@ footer {
     font-size: 12px;
     gap: 5px;
   }
-  summary {
+  .results summary {
     min-height: 76px;
     grid-template-columns: 36px 1fr auto auto 14px;
     grid-template-rows: 21px 18px;
@@ -558,7 +561,7 @@ footer {
   .outcome svg {
     width: 14px;
   }
-  details p {
+  .results details p {
     padding: 0 18px 18px 64px;
     font-size: 12px;
   }
@@ -606,7 +609,7 @@ footer {
   .summary {
     font-size: 12px;
   }
-  summary,
+  .results summary,
   .result-heading {
     padding-inline: 14px;
   }
@@ -621,7 +624,7 @@ footer {
   .outcome {
     grid-row: 1;
   }
-  details p {
+  .results details p {
     padding-left: 60px;
   }
 }
@@ -632,7 +635,7 @@ footer {
   h2 .badge {
     display: none;
   }
-  summary {
+  .results summary {
     column-gap: 6px;
   }
   .actions {

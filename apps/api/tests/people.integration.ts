@@ -1,10 +1,76 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { replay, sql } from '@meetmomo/momo-database';
+import { localExtractor, processJob, replay, sql, takeJob, type Understander } from '@meetmomo/momo-database';
 import { claims, person, trait, understandingSetup, until } from './understanding-fixture.ts';
 
 const sister = '我姐林悦下个月搬去杭州';
 const sisterClaim = claims([person('我姐', '林悦', 'sibling', sister)]);
+
+test('共享模型先让出新回复后的空闲窗口，输入检查期间中止抽取，空闲后只写入一次', async t => {
+  const { a, worker, clock, send, understand, script, asked, candidates, provider, engine } =
+    await understandingSetup(t);
+  engine.screenTimeoutMs = 5000;
+  const { job: id } = await send(sister);
+  assert.ok(id);
+  const run = async (extract: Understander['extract'] = understand.extract) => {
+    const job = await takeJob(worker, 3000, id);
+    assert.ok(job);
+    return processJob(worker, job, clock, async () => '', {
+      ...localExtractor,
+      understand: { ...understand, yieldToChat: true, extract }
+    });
+  };
+  async function checkDeferred() {
+    const [row] = await a.query(sql`select state,attempts,error_code,lease_until,due_at>now() as deferred
+      from outbox where id=${id}`);
+    assert.deepEqual(row, { state: 'queued', attempts: 0, error_code: null, lease_until: null, deferred: true });
+    assert.equal(await takeJob(worker, 3000, id), undefined);
+    assert.deepEqual(await candidates(), []);
+    await a.query(sql`update outbox set due_at=now() where id=${id}`);
+  }
+  assert.equal(await run(), false);
+  assert.equal(asked.length, 0);
+  await checkDeferred();
+  await a.query(sql`update turns set committed_at=now()-interval '10 seconds'`);
+
+  const started = Promise.withResolvers<void>();
+  const active = run(async (_input, _known, signal) => {
+    started.resolve();
+    await new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+    return '';
+  });
+  await started.promise;
+  const screening = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const screen = provider.screen;
+  provider.screen = async (...args) => {
+    screening.resolve();
+    await release.promise;
+    return screen(...args);
+  };
+  const next = a.send('今天的天气不错');
+  await screening.promise;
+  try {
+    assert.equal(await active, false);
+    assert.equal(
+      (await a.query(sql`select 1 from call_attempts where purpose='screen' and outcome='started'`)).length,
+      1
+    );
+    await checkDeferred();
+  } finally {
+    release.resolve();
+  }
+  assert.equal((await next).status, 202);
+  assert.equal(await run(), false); // Queued turn, between screening and generation.
+  await checkDeferred();
+  // A message stuck behind a paused turn cannot starve background work indefinitely.
+  await a.query(sql`update turns set received_at=now()-interval '1 minute' where state='queued'`);
+  script.set(sister, sisterClaim);
+  assert.equal(await run(), true);
+  assert.equal(asked.length, 1);
+  assert.equal((await candidates()).length, 1);
+  assert.equal(await takeJob(worker, 3000, id), undefined);
+});
 
 test('110.1 · 普通回复不等后台，重复投递只产生一条带来源的人物候选，确认前新会话不使用', async t => {
   const { a, script, send, work, candidates, worker, prompts } = await understandingSetup(t);
@@ -28,6 +94,26 @@ test('110.1 · 普通回复不等后台，重复投递只产生一条带来源�
   // Not used anywhere before the user confirms.
   await send('周末去看我姐', await a.create());
   assert.doesNotMatch(JSON.stringify(prompts.at(-1).context), /林悦/);
+});
+
+test('110.1b · 人物资料候选在确认后保存喜欢的颜色并进入上下文', async t => {
+  const { a, script, say, candidates, confirmAll, people, send } = await understandingSetup(t);
+  const input = '我姐林悦喜欢蓝色';
+  script.set(input, claims([person('我姐', '林悦', 'sibling', input, { favoriteColor: '蓝色' })]));
+  await say(input);
+  const [candidate] = (await candidates()).filter(c => c.state === 'proposed');
+  assert.deepEqual(candidate.proposal, {
+    name: '林悦',
+    relation: 'sibling',
+    aliases: ['我姐'],
+    profile: { favoriteColor: '蓝色' },
+    profileSources: { favoriteColor: candidate.source_no }
+  });
+  await confirmAll();
+  const [linyue] = await people();
+  assert.equal(linyue.proposal.profile.favoriteColor, '蓝色');
+  const visit = await send('周末去看我姐', await a.create());
+  assert.match(visit.prompt.context[0], /喜欢的颜色是蓝色/);
 });
 
 test('110.2 · 确认后新会话只带名字和关系，来源记入 context_sources', async t => {

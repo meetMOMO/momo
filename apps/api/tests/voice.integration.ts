@@ -58,6 +58,23 @@ async function setup(t: TestContext) {
   return { request, engine, record, a, query, send, provider, issue, toggle, id, user };
 }
 
+test('本机纯文字提交立即通知订阅，取消订阅后释放监听', async t => {
+  const { request, engine, id, user, send } = await setup(t);
+  assert.equal(engine.localSpeech, undefined);
+  const reader = (await request('/conversations/' + id + '/events')).body.getReader();
+  t.after(() => reader.cancel());
+  await reader.read();
+  const listeners = engine.commitListeners.get(`${user}/${id}`);
+  assert.equal(listeners.size, 1);
+  const notified = t.mock.fn();
+  listeners.add(notified);
+  await send('今天散步');
+  assert.equal(notified.mock.callCount(), 1);
+  listeners.delete(notified);
+  await reader.cancel();
+  assert.equal(engine.commitListeners.size, 0);
+});
+
 test('305 · 本机提交只唤醒同一会话的窗口，版本和权限仍从数据库读取', async t => {
   const { request, engine, id, user } = await setup(t);
   const path = '/conversations/' + id;
@@ -68,9 +85,6 @@ test('305 · 本机提交只唤醒同一会话的窗口，版本和权限仍从�
     assert.match(await read(), /event: change/);
     return { reader, read };
   };
-  const polling = await open();
-  assert.equal(engine.commitListeners.size, 0);
-  await polling.reader.cancel();
   engine.localSpeech = '1.7b';
   const message = { input: '今天散步', client_message_id: randomUUID() };
   assert.equal((await request(path + '/turns', 'POST', message)).status, 202);

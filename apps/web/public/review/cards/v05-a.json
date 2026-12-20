@@ -5475,5 +5475,1720 @@
     "4c00db7142be09c6": null,
     "9e53eac96d9d154d": null,
     "0bddac64cea749e0": null
+  },
+  "aiModel": "qwen3:8b · understand-6 / reflect-2 · 500a1f067a9f782620b40bee6f7b0c89e17ae61f686b92c24933e4ca4b2b8b41",
+  "aiAnswers": {
+    "7a8b0c1e2d3c81b1": [],
+    "554232ae8e225320": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "grandparent",
+          "name": "Dot"
+        }
+      ],
+      "traits": []
+    },
+    "aa33bba86926329b": "recall",
+    "1fd86c019efc4087": "task",
+    "3ecc02ccfe963a63": "other",
+    "838f4e6c8ea3d239": {
+      "people": [],
+      "traits": []
+    },
+    "071b51761a1f8be8": {
+      "people": [],
+      "traits": []
+    },
+    "b8d7df7bad167521": "correct",
+    "f9a4f94e79970747": [
+      "diet"
+    ],
+    "9f4066a9bb3ba228": "vent",
+    "2d697d6fc55419f4": [],
+    "d24b210d540a3d71": "advice",
+    "eaf8d6d57684991b": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "partner",
+          "name": "Carl"
+        }
+      ],
+      "traits": []
+    },
+    "8fd53bc40e95a987": "recall",
+    "65879507262bd61b": "task",
+    "f1eb9c97bd937b6a": "recall",
+    "25e04b670cc12270": {
+      "people": [],
+      "traits": []
+    },
+    "3077b0c7fc826e7e": "recall",
+    "51e982793edd18a8": "recall",
+    "7de9b69203b32512": "vent",
+    "c40d5fa8dc4c6c88": "other",
+    "eab52aa1f6375213": [
+      "work_style"
+    ],
+    "2cb0ece793a7ab07": "vent",
+    "cd55f8e8e1abd0ba": [],
+    "a2cf4eac93de3b4a": [],
+    "86c274d77fc9da9f": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "classmate",
+          "name": "秋亭"
+        }
+      ],
+      "traits": []
+    },
+    "46e574ef8e9b49bf": {
+      "people": [],
+      "traits": []
+    },
+    "bd5c48f2bedcb4ff": "advice",
+    "14c617dd225401a9": "plan",
+    "627063d1dc266f30": "share",
+    "2a20a97e34a8b7f4": "plan",
+    "31ffe105cf37c16c": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "report",
+          "name": "钟南"
+        }
+      ],
+      "traits": []
+    },
+    "112b1c72988f7867": "correct",
+    "bad839d6fef9a427": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "partner",
+          "name": null
+        }
+      ],
+      "traits": []
+    },
+    "0069241494108e5b": "plan",
+    "08a4fb8cf056432a": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "roommate",
+          "name": "Rae"
+        }
+      ],
+      "traits": []
+    },
+    "ecb16c045a09dd8e": [
+      "diet"
+    ],
+    "3494b1bffd4a233f": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "sibling",
+          "name": "季远"
+        }
+      ],
+      "traits": []
+    },
+    "373b9495d19f6a42": {
+      "people": [],
+      "traits": []
+    },
+    "179360e2d7b49c05": "correct",
+    "3e6a85efe6d68574": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "father",
+          "name": "顾杉"
+        }
+      ],
+      "traits": []
+    },
+    "d9306ecad7c8cf49": "correct",
+    "57bcbfdbbc4987d8": "task",
+    "9e5ef75df20c5014": {
+      "people": [],
+      "traits": []
+    },
+    "dfd2030a18ea54fa": "vent",
+    "b202252058eb6b5e": "plan",
+    "ef581d023f4393ed": "correct",
+    "9e51c1a019620215": {
+      "people": [],
+      "traits": []
+    },
+    "447d74e733be8c2c": "advice",
+    "09770d6d3bad28da": [],
+    "294eaed86d00983e": "correct",
+    "73dce528fc7a88cb": "task",
+    "d4ca73090d4d9812": "advice",
+    "cdc48c9ac2373220": [],
+    "7e1d22b30611c2a0": "correct",
+    "115e7d69c206b993": "advice",
+    "eb5905985f501d6c": "recall",
+    "58b9fcc36ce320a5": "advice",
+    "24d564c779804b52": "vent",
+    "da2e1235d97c738e": {
+      "people": [],
+      "traits": []
+    },
+    "22f5c311249e055c": "other",
+    "5f6faf6d2c47b13c": "advice",
+    "0a95ae8d6561d8da": "recall",
+    "c858ff6b06e4433c": "advice",
+    "bc8b3a0ded51ab2b": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "partner",
+          "name": null
+        }
+      ],
+      "traits": []
+    },
+    "98a8aab842c88ff2": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "partner",
+          "name": "卓杏"
+        }
+      ],
+      "traits": []
+    },
+    "5b17117840888925": "task",
+    "38cb719c68dc26a6": {
+      "people": [],
+      "traits": []
+    },
+    "9ffdfe77f0a16dc4": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "friend",
+          "name": "Emmett"
+        }
+      ],
+      "traits": []
+    },
+    "b2ef0a832e2aa9ca": "correct",
+    "6a302adb53991ecb": {
+      "people": [],
+      "traits": []
+    },
+    "53cde8f5f47edbc8": [],
+    "e489cd3416972a5e": "recall",
+    "08a51afa97d20af8": {
+      "people": [],
+      "traits": []
+    },
+    "e26aca693605ca0f": [
+      "work_style"
+    ],
+    "22666daa80c9f332": [
+      "routine"
+    ],
+    "e8216850f16b49f7": [],
+    "96a38404096c6fd2": {
+      "people": [],
+      "traits": []
+    },
+    "66b6a2521f0e2d70": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "roommate",
+          "name": null
+        }
+      ],
+      "traits": []
+    },
+    "65e6ed8e433a5f2a": "task",
+    "0fb23c9116bc6ab8": {
+      "people": [],
+      "traits": []
+    },
+    "6ab5ec576a7c05d0": "recall",
+    "45a22cadc8c90a6b": [],
+    "66a263c4f1b135f0": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "child",
+          "name": null
+        }
+      ],
+      "traits": []
+    },
+    "a00cfbc974029fd5": "plan",
+    "eb5ccc1a272ac1a0": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "mother",
+          "name": "我妈"
+        }
+      ],
+      "traits": []
+    },
+    "6272d65194abcf64": "advice",
+    "1fe768ef9e7460d3": "task",
+    "2ccda7c719670776": "vent",
+    "24ce20ea08111fe4": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "friend",
+          "name": "Suki"
+        }
+      ],
+      "traits": []
+    },
+    "0ba56cbde85bba74": "task",
+    "b656d072f1582bd4": "share",
+    "df250c459727cbfe": {
+      "people": [],
+      "traits": []
+    },
+    "1326dad0d5faf353": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "partner",
+          "name": "贺晨"
+        }
+      ],
+      "traits": []
+    },
+    "1dc27ff5a9aad1e4": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "friend",
+          "name": null
+        }
+      ],
+      "traits": []
+    },
+    "ea62c9bf49cd2863": "correct",
+    "e3f5eb5cc93932e4": "plan",
+    "f3fd9614dfed81fc": [
+      "work_style"
+    ],
+    "eb6e05847a98e444": [],
+    "16aad2b877ef4430": "vent",
+    "74d3ef99aa48597c": "vent",
+    "16f11422bd228194": "advice",
+    "4c82acf71eb2cecd": "other",
+    "3dde9bfac05da58e": "correct",
+    "0af07d1d24aee050": "share",
+    "b28fef8653e847cb": "vent",
+    "573ced67835336bb": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "teacher",
+          "name": "谢缘"
+        }
+      ],
+      "traits": []
+    },
+    "7e155897f5b99e3f": {
+      "people": [
+        {
+          "action": "end",
+          "relation": "partner",
+          "name": "肖桐"
+        }
+      ],
+      "traits": []
+    },
+    "158c2eb77afc04a1": "vent",
+    "774389593807f0da": "advice",
+    "6bb13dcbc039e2ad": "other",
+    "35ddaf23a6661c66": "plan",
+    "195dd88d4f6a3516": "plan",
+    "74326fb46035a54b": "share",
+    "d964ebd1e0040354": "correct",
+    "bacb6acfce7b133a": "advice",
+    "e1dbf568ea655374": "share",
+    "b8859dcd1e617017": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "colleague",
+          "name": "陆星"
+        }
+      ],
+      "traits": []
+    },
+    "234269abf3c7a20d": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "sibling",
+          "name": "Elise"
+        }
+      ],
+      "traits": []
+    },
+    "e832145d1c4ffffe": "correct",
+    "a0859570095e523e": [],
+    "68b82af00bbb97bd": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "classmate",
+          "name": "小芦"
+        }
+      ],
+      "traits": []
+    },
+    "2931fc376b8f1d48": "correct",
+    "c06fd27dfadc6577": [],
+    "b0a5c635720ef784": "plan",
+    "66ca32a6f9bc8c29": "plan",
+    "1edc127b23d84e0a": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "classmate",
+          "name": "Edna"
+        }
+      ],
+      "traits": []
+    },
+    "ba475ebeb099c727": "advice",
+    "e262237265d46ca0": "vent",
+    "3878787ea9cbbf45": "other",
+    "ce44c791bc63825c": "correct",
+    "561edbab62089d15": "advice",
+    "aadcbf248e49f096": "task",
+    "1cacbe72d8b9397f": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "colleague",
+          "name": "范书"
+        }
+      ],
+      "traits": []
+    },
+    "f9edfabbbb5831c4": "other",
+    "5c9410f2beb505e4": "task",
+    "3b9b5f45327c35c1": {
+      "people": [
+        {
+          "action": "alias",
+          "relation": "roommate",
+          "name": "Benedict"
+        }
+      ],
+      "traits": []
+    },
+    "dd352c9f8149ae4f": "vent",
+    "cf01ad53ea8a9b22": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "mother",
+          "name": "许笛"
+        }
+      ],
+      "traits": []
+    },
+    "039ad2f3313aafd7": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "neighbor",
+          "name": "Max"
+        },
+        {
+          "action": "new",
+          "relation": "colleague",
+          "name": "Max"
+        }
+      ],
+      "traits": []
+    },
+    "1c36bad0fa2528af": "advice",
+    "29fa643e4c9cfc80": "correct",
+    "87527ca080c6787c": {
+      "people": [],
+      "traits": []
+    },
+    "235c977ecaa67248": "plan",
+    "f7bf97cb7a3ea5a8": {
+      "people": [
+        {
+          "action": "end",
+          "relation": "manager",
+          "name": "卢歌"
+        }
+      ],
+      "traits": []
+    },
+    "99794c76b6a87685": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "ex",
+          "name": "周扬"
+        }
+      ],
+      "traits": []
+    },
+    "a5ffc9d7c99f5ff0": [],
+    "b999934a40f96ede": "advice",
+    "a586e5221fb5bb4b": "recall",
+    "28d7fa9da0692dea": [],
+    "43dbc9a8cb7dce4d": {
+      "people": [],
+      "traits": []
+    },
+    "124b7bd3234dfd0d": "recall",
+    "87096e7b7d298b26": "task",
+    "8720ce6fd6b7042e": "share",
+    "53704619b52d6aa3": "other",
+    "d0f438f5b67d4d82": "task",
+    "6b971fb5007c3580": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "father",
+          "name": "温桥"
+        }
+      ],
+      "traits": []
+    },
+    "57b37a6ada3ac03c": "share",
+    "eba6e822f120217b": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "mother",
+          "name": null
+        }
+      ],
+      "traits": []
+    },
+    "88a99bcfbffac339": "other",
+    "75c0c4aab9f0eb25": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "roommate",
+          "name": "于晴"
+        }
+      ],
+      "traits": []
+    },
+    "3eab93b05f3e9ac0": [],
+    "252bd6f87ddcee96": [],
+    "d3093e084c226eb4": "vent",
+    "284e5ac1119c7e28": "other",
+    "1de66d8475e2af13": "vent",
+    "5f614acb03904cfd": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "relative",
+          "name": "江墨"
+        }
+      ],
+      "traits": []
+    },
+    "baa3de25c86cba9e": "task",
+    "04ace3305a4dca33": [],
+    "70e7befc2f5fb58f": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "sibling",
+          "name": "赵青"
+        },
+        {
+          "action": "new",
+          "relation": "pet",
+          "name": null
+        }
+      ],
+      "traits": []
+    },
+    "7626f9ed470038b3": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "sibling",
+          "name": "禾苗"
+        }
+      ],
+      "traits": []
+    },
+    "739cc35375a093a6": "advice",
+    "17817cf8f9d9325d": "recall",
+    "88ac0c7c1e487613": "task",
+    "38c848e012b2e6cb": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "friend",
+          "name": "叶新"
+        }
+      ],
+      "traits": []
+    },
+    "18e823de8bad5b36": "other",
+    "86b30517f669ea40": {
+      "people": [],
+      "traits": []
+    },
+    "11d396f424a84e3e": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "neighbor",
+          "name": "马叔"
+        }
+      ],
+      "traits": []
+    },
+    "45a6a2a8fa8ca58b": "share",
+    "9607f1c435fe3cc3": [],
+    "0b795059ccab0d8e": "advice",
+    "8d295574beca9536": [],
+    "cdc8dbd2d7f249bd": "recall",
+    "b83457de2b1b7f44": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "relative",
+          "name": "唐帆"
+        }
+      ],
+      "traits": []
+    },
+    "4dc2f5f0ecf6b530": "correct",
+    "97a15754311737b0": "share",
+    "9bfa023dcb64baa5": "share",
+    "6d7842dfd93c6da5": [],
+    "ac08fb8a6ab1823d": "share",
+    "19f1d83141470609": "correct",
+    "8cc5b3275685e2fc": [
+      "routine",
+      "diet"
+    ],
+    "40151a2c80cd7550": "vent",
+    "026c32f8ed6782bb": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "father",
+          "name": null
+        }
+      ],
+      "traits": []
+    },
+    "8a99c3a8ff3f7f61": [
+      "work_style"
+    ],
+    "6ad327050c9291ca": {
+      "people": [],
+      "traits": []
+    },
+    "cfe70865aff260b5": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "friend",
+          "name": "小玫"
+        }
+      ],
+      "traits": []
+    },
+    "78498cb3c56c2a4b": [],
+    "a0b4a8bc36442e0b": "share",
+    "54cee75fbc68059c": "advice",
+    "60b5e362b53d9aac": [],
+    "6f073545f7fd536f": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "manager",
+          "name": "Nico"
+        }
+      ],
+      "traits": []
+    },
+    "16eaa090ec07abaf": {
+      "people": [],
+      "traits": []
+    },
+    "7db9a10a12f18047": [],
+    "b2d111f5bcdcc5d6": "vent",
+    "7d7237dd1cc46afe": [],
+    "a9c3f34ac9104590": "plan",
+    "e3a696188298245d": [],
+    "5eafdfb03e2b0e5d": "recall",
+    "b532857a9f376e3a": "advice",
+    "687b029789c3d9b0": "vent",
+    "a9d3cfbd74b78138": "correct",
+    "a07ab61aeef75d90": "vent",
+    "757668e03c193825": [],
+    "522944b0ce439f90": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "neighbor",
+          "name": "Ada"
+        }
+      ],
+      "traits": []
+    },
+    "2fe1fd0d2c2da40e": "share",
+    "6658b72d1f3c7740": "task",
+    "589c9fb415e19b0a": "recall",
+    "701ad096da2d9cdc": "task",
+    "560e068d07fb7cdb": "correct",
+    "c2a2ca49199f661a": "plan",
+    "45526bb40359eac1": [],
+    "c7f75ba4668fda38": "task",
+    "54434d8d3ab3eabf": "correct",
+    "b5ee11a369353333": [],
+    "60acffb770dd000b": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "report",
+          "name": "Oren"
+        }
+      ],
+      "traits": []
+    },
+    "248635fb5f3c312d": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "mother",
+          "name": "Petra"
+        }
+      ],
+      "traits": []
+    },
+    "0069d5ddd6c15bcf": {
+      "people": [],
+      "traits": []
+    },
+    "6835065c93d72809": "other",
+    "3bf260826e2494a2": "other",
+    "3e8b57c6ab3fc576": [],
+    "65fe66f584ce0b51": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "colleague",
+          "name": "Iris"
+        }
+      ],
+      "traits": []
+    },
+    "297739c2123f674e": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "sibling",
+          "name": "Neil"
+        }
+      ],
+      "traits": []
+    },
+    "bbd5a6cadaac90d3": "vent",
+    "67bd068698eb3028": [],
+    "0b1196219088b989": "other",
+    "54d8e1936cc0c983": "other",
+    "0a6f6f20fb7600e9": "share",
+    "30194b6218f95dee": "plan",
+    "81aebcf49ab98ccf": "vent",
+    "fadd02924ab22709": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "pet",
+          "name": "榛子"
+        }
+      ],
+      "traits": []
+    },
+    "4600e431da10d559": "recall",
+    "aadfb22b6bbe2a59": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "colleague",
+          "name": "Percy"
+        }
+      ],
+      "traits": []
+    },
+    "1d2d218d936f0aff": "recall",
+    "8bf27548623b5296": [
+      "living"
+    ],
+    "533fc13d7e31b4b0": "advice",
+    "441f25eb8e8b3282": "other",
+    "9db133f05318b937": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "partner",
+          "name": "Glen"
+        }
+      ],
+      "traits": []
+    },
+    "9c91f99fb47a46c8": "other",
+    "5afc1f5e3fc60980": "task",
+    "dab9770b63d9382e": [],
+    "91f47511460eb4cf": "recall",
+    "e864fd67c4aa8520": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "teacher",
+          "name": "Elsa"
+        }
+      ],
+      "traits": []
+    },
+    "646cf9fc8983b607": "plan",
+    "a6e45f51c92881ef": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "partner",
+          "name": "Mabel"
+        }
+      ],
+      "traits": []
+    },
+    "c5176473fafe6390": "correct",
+    "02f94a68bea2d93a": "recall",
+    "0bcadee7d28c77ec": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "neighbor",
+          "name": "卢佳"
+        }
+      ],
+      "traits": []
+    },
+    "3d3f4996f9ee0961": "vent",
+    "4e2ae17aeb4e6c4b": "share",
+    "a011edb651d7392c": "share",
+    "eb3bbad7dac1370c": "correct",
+    "4bf3e6bf46895bb1": [],
+    "c64128311dbce5e3": [],
+    "cfe6fffd2e88e8f4": [
+      "routine"
+    ],
+    "6fc8cccf10cbd586": "share",
+    "f9b039445cc3948c": "plan",
+    "e8f9a19cca830d6f": "task",
+    "68e2f5afab51f118": {
+      "people": [],
+      "traits": []
+    },
+    "9557d8d4734cf27f": [
+      "diet"
+    ],
+    "e5fb91fe16292f56": "advice",
+    "092078f84c11bf7e": {
+      "people": [],
+      "traits": []
+    },
+    "3e24bad52dbbf36c": "correct",
+    "d011bf19ef387ec5": "recall",
+    "3cb39a793a98430a": "vent",
+    "34a9e1871861587d": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "colleague",
+          "name": "小卫"
+        },
+        {
+          "action": "new",
+          "relation": "neighbor",
+          "name": "小卫"
+        }
+      ],
+      "traits": []
+    },
+    "00e824820ed45877": "advice",
+    "6fd2f4176ef26410": [
+      "work_style"
+    ],
+    "cdca1c3316c5424b": "task",
+    "d5759903ceaa1436": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "roommate",
+          "name": "段河"
+        }
+      ],
+      "traits": []
+    },
+    "11b691be86faa6e9": "task",
+    "6130d794229ec13e": "recall",
+    "264402cca84c78ac": "share",
+    "efe93909961869be": [
+      "work_style"
+    ],
+    "f745f2e9f2d8c4b9": "share",
+    "4e7574c79a138f3d": {
+      "people": [],
+      "traits": []
+    },
+    "79a8247292bb8c9c": "plan",
+    "a2ad2ce56fee39c9": "correct",
+    "916b7a02f03b4d5a": "advice",
+    "ce5a1d36568f5f7d": "share",
+    "428e62eb978651d9": "recall",
+    "095ac6be28a33370": "plan",
+    "5efe4d73fb5e75fe": [
+      "living",
+      "work_style"
+    ],
+    "6ad50cf23215c388": "plan",
+    "c9a3c08098abb5f9": "correct",
+    "c1fee5da7115288c": [],
+    "a67862ac6fe10e28": "advice",
+    "6f72a026f55a84c6": "advice",
+    "201bdd9975abf3ff": [
+      "work_style"
+    ],
+    "b97e2291407a7e5b": [],
+    "a702e97e58165cee": [
+      "diet"
+    ],
+    "380ff32f359b11ba": [],
+    "d04ae5ec579bd872": "plan",
+    "dfc134b10456be07": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "roommate",
+          "name": null
+        }
+      ],
+      "traits": []
+    },
+    "c6a9e37d2418f186": {
+      "people": [],
+      "traits": []
+    },
+    "1addd1bba453f44e": "correct",
+    "f3d2a74ccd90f1e8": [],
+    "d878f4db7f287ab7": "other",
+    "4b474b2e6b87c006": {
+      "people": [],
+      "traits": []
+    },
+    "fc007d7bff56d9ef": [
+      "work_style"
+    ],
+    "b5d84068f90e12ba": [],
+    "cadc922413826168": [],
+    "97b8945720e8221c": "task",
+    "f3a9938ffe3de001": {
+      "people": [],
+      "traits": []
+    },
+    "cf5fcf7730f1453e": [],
+    "bf82c0734ebf243a": [
+      "diet"
+    ],
+    "d28ba149dbee456b": "vent",
+    "c0957444e59154b3": "recall",
+    "f7f57ed2ae9a8f9b": "other",
+    "3e89d736cff2c19c": "plan",
+    "d4e39c3ae780284b": "plan",
+    "8f96ad2592a5d324": "correct",
+    "4a35c806f0ad49d4": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "partner",
+          "name": "林绵"
+        }
+      ],
+      "traits": []
+    },
+    "f50e2322a112cb06": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "grandparent",
+          "name": "方鸣"
+        }
+      ],
+      "traits": []
+    },
+    "e0061bfb8e381a79": [],
+    "fef25673ad0575ae": "advice",
+    "80e359d3c666943e": "share",
+    "0228415f0dfa9366": "task",
+    "f647926c3a0216a4": [
+      "work_style"
+    ],
+    "6f1ae15b59eee123": {
+      "people": [],
+      "traits": []
+    },
+    "25205977ac33ef92": "share",
+    "b7ffd883e3d81dfc": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "manager",
+          "name": null
+        }
+      ],
+      "traits": []
+    },
+    "9c16470a2c257813": "advice",
+    "56febf82484e222f": "vent",
+    "5a9e9a394b6b3371": "task",
+    "8c83c371266f2a76": "vent",
+    "115243d8b058f165": "advice",
+    "ad1798c6dd6cebc1": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "manager",
+          "name": "姚松"
+        }
+      ],
+      "traits": []
+    },
+    "7d7471b4d6e00240": {
+      "people": [],
+      "traits": []
+    },
+    "301b6e96ce603278": "task",
+    "add7d2e526516b78": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "father",
+          "name": "Vince"
+        },
+        {
+          "action": "new",
+          "relation": "friend",
+          "name": "Belle"
+        }
+      ],
+      "traits": []
+    },
+    "fa450c116e98b98c": [
+      "diet"
+    ],
+    "e66046fc8118df77": "task",
+    "88fb277f450bf00b": [
+      "routine"
+    ],
+    "00febf4e99f52c05": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "report",
+          "name": "易洲"
+        }
+      ],
+      "traits": []
+    },
+    "6126fb83ca9db56d": {
+      "people": [],
+      "traits": []
+    },
+    "c01d170b37018342": [
+      "diet"
+    ],
+    "e7d604e8b9dade08": [],
+    "f78a1e8b58c19bd3": "correct",
+    "af1d4d6cd6bc919a": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "classmate",
+          "name": "Cal"
+        }
+      ],
+      "traits": []
+    },
+    "2e729380df9be07c": "other",
+    "3b9bb570e86f6822": "task",
+    "5786c3a59b0f6a8c": "advice",
+    "5ebe914cb61ae59d": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "child",
+          "name": "Amos"
+        }
+      ],
+      "traits": []
+    },
+    "957fcb203d702b1d": "share",
+    "ac8ac0a2c9566b13": "share",
+    "97eb52ab5b8ea6fc": "task",
+    "21abe82030e2fce5": "share",
+    "dbae369a305c1044": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "child",
+          "name": "方舟"
+        }
+      ],
+      "traits": []
+    },
+    "a079f7e3bd94c528": [],
+    "9d2d312f0ad8d993": "plan",
+    "504526cb77c753d6": [],
+    "9ca1c893617a2b9c": "plan",
+    "ec25c6566d30447c": {
+      "people": [],
+      "traits": []
+    },
+    "378c63953e9fcbb3": [],
+    "5ad2c678d0ce6aee": "vent",
+    "d35460587ebc07b5": "task",
+    "cf07425894072001": "share",
+    "6da5b56e1944f2e0": [
+      "work_style"
+    ],
+    "74eb62eb93657fac": "share",
+    "73f2e2e76c3ecc9a": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "neighbor",
+          "name": "林秋"
+        }
+      ],
+      "traits": []
+    },
+    "c6e1dc591c2ae8a2": "plan",
+    "586578cbf44f10a9": {
+      "people": [],
+      "traits": []
+    },
+    "2dcc92fc1e4138ea": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "grandparent",
+          "name": "Omar"
+        }
+      ],
+      "traits": []
+    },
+    "076466b2d0618edd": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "neighbor",
+          "name": "Bo"
+        }
+      ],
+      "traits": []
+    },
+    "817297259888bfab": "vent",
+    "8248fe30e6f5b3f5": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "sibling",
+          "name": null
+        }
+      ],
+      "traits": []
+    },
+    "b7848ae2ea75e996": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "father",
+          "name": "彭羽"
+        },
+        {
+          "action": "new",
+          "relation": "friend",
+          "name": "卫然"
+        }
+      ],
+      "traits": []
+    },
+    "e726b335d5e297b3": [],
+    "c1f82abd5a416a38": [
+      "diet"
+    ],
+    "87a3c314a2067903": "recall",
+    "44484faa58126b97": "recall",
+    "aad52ef9f16342b0": [],
+    "78053aa465f0fd0e": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "friend",
+          "name": "小满"
+        }
+      ],
+      "traits": []
+    },
+    "5660c87cfe76b66d": "other",
+    "23f2166ea2500a3e": {
+      "people": [],
+      "traits": []
+    },
+    "3f09a2affa21d7df": "recall",
+    "0ef6dac6eb03f750": "task",
+    "f7bc322f99f7b134": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "manager",
+          "name": "老柴"
+        }
+      ],
+      "traits": []
+    },
+    "239cb3fc4e467828": "task",
+    "4be411eeee800b1d": "vent",
+    "35ebe8dad3397018": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "mother",
+          "name": "杜音"
+        }
+      ],
+      "traits": []
+    },
+    "c9ed1921bf3fdadb": "recall",
+    "590a161f2004eaca": "plan",
+    "f104b2bc2520cd0a": "plan",
+    "16e962e4a60b3020": [],
+    "63170985d5180218": {
+      "people": [],
+      "traits": []
+    },
+    "3aadae8a8f3ac1f3": [
+      "work_style"
+    ],
+    "a1bb0ad84f8556ba": [],
+    "ba935af43cd9c16c": {
+      "people": [],
+      "traits": []
+    },
+    "c86a5a5fa308d419": "recall",
+    "8016f424d1921609": "advice",
+    "0a8f18d29ec33140": "share",
+    "a8f32d76d3993c11": "other",
+    "a6cbb9229622ac08": "plan",
+    "85f8f7ca48724fa3": "share",
+    "96144a86033e1c26": "recall",
+    "0c0a0af903616033": {
+      "people": [],
+      "traits": []
+    },
+    "43f373464ea7a93f": "recall",
+    "f2f52d15bf7c2b8b": "correct",
+    "296abbb1e4654686": "plan",
+    "20e12225af4790f3": [],
+    "e1c57acad1e0e26c": "vent",
+    "bb09dbc613677d06": "vent",
+    "ec7a80fd03f3debb": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "child",
+          "name": "Lila"
+        }
+      ],
+      "traits": []
+    },
+    "f4d46e77559f7fb3": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "classmate",
+          "name": "Cedric"
+        }
+      ],
+      "traits": []
+    },
+    "777ca65c51f23889": {
+      "people": [],
+      "traits": []
+    },
+    "1addb69c3de2e7ea": "vent",
+    "740ff841a9bd156c": "correct",
+    "872c163115fb8151": {
+      "people": [],
+      "traits": []
+    },
+    "e37b3da93ce78e74": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "sibling",
+          "name": "Kent"
+        },
+        {
+          "action": "new",
+          "relation": "pet",
+          "name": "Olive"
+        }
+      ],
+      "traits": []
+    },
+    "d044b6d287a0ee39": "vent",
+    "73f9fe6b447c7d6c": {
+      "people": [],
+      "traits": []
+    },
+    "15f579beff342b1e": [],
+    "5f1260d6ccb8aa27": "share",
+    "d11b9def5025a551": [
+      "routine"
+    ],
+    "d6845de7759a1923": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "child",
+          "name": "溪溪"
+        }
+      ],
+      "traits": []
+    },
+    "b90d6e37adbfd5a8": "vent",
+    "9709c4d54bd7955a": {
+      "people": [],
+      "traits": []
+    },
+    "ada3424e8d5bd098": "other",
+    "e8e279158d94f15f": "task",
+    "f256c23cd1866b79": "advice",
+    "9532a5fb30803a94": "share",
+    "1084c35648a938f3": "recall",
+    "bdf0b201d5045dfd": "other",
+    "5ee3d6fa6f8d90ec": [],
+    "3407acd7a6305a92": "task",
+    "d46f03888d7b5b0c": "vent",
+    "2dbef8f93a643387": "task",
+    "35f29b8f19d8b869": {
+      "people": [],
+      "traits": []
+    },
+    "f0be6c119e1c1de7": [],
+    "b5a3d80dd48f839c": [],
+    "9a0c0f9ded68e439": "share",
+    "333759fd12e38b85": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "relative",
+          "name": "Roy"
+        }
+      ],
+      "traits": []
+    },
+    "5b2a6b32510a2840": [],
+    "8952857cbf274cdb": "advice",
+    "4f47aafc98f9f472": "other",
+    "a4567b651ecf143d": "share",
+    "f0bf450f20ec9e39": "task",
+    "34d7e6e730b594fc": "plan",
+    "d5a17d4c4646fce4": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "relative",
+          "name": null
+        }
+      ],
+      "traits": []
+    },
+    "32398d4d2d3d2bb6": "vent",
+    "105f9692109f5e56": [
+      "living"
+    ],
+    "d873c106d333bdce": "correct",
+    "e43398f1f5b229b7": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "sibling",
+          "name": "Kay"
+        },
+        {
+          "action": "new",
+          "relation": "classmate",
+          "name": "Kay"
+        }
+      ],
+      "traits": []
+    },
+    "b820a6dce08fc2cc": {
+      "people": [],
+      "traits": []
+    },
+    "5e7c18890bd8b1c4": "share",
+    "8ca0b99cb89fb06a": "recall",
+    "5fb31fc01a12490a": "share",
+    "cd467d34b64a4170": "correct",
+    "562a4927b3ab519e": {
+      "people": [],
+      "traits": []
+    },
+    "520ce1523d673622": "plan",
+    "6a6dd44d091120af": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "report",
+          "name": "Nell"
+        }
+      ],
+      "traits": []
+    },
+    "a2371c4ba0e64da7": [],
+    "368bff26718583f9": "advice",
+    "4229a8ef991713fd": "correct",
+    "a92399fe06e07557": "recall",
+    "cb0c7b9ed3be9d13": {
+      "people": [
+        {
+          "action": "end",
+          "relation": "roommate",
+          "name": "Tess"
+        }
+      ],
+      "traits": []
+    },
+    "fd6cf1fe30027d56": "share",
+    "58b46c6def40be79": "advice",
+    "564604469515e0b3": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "pet",
+          "name": "Pinto"
+        }
+      ],
+      "traits": []
+    },
+    "85bc80bf85e4c217": "other",
+    "70daced1b225e881": [],
+    "a8b6bed8aa686e48": "correct",
+    "04510ebef3973118": "task",
+    "0d554fd640a49a13": [
+      "diet"
+    ],
+    "28ba871892b8f741": "advice",
+    "28d5fcf046384420": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "father",
+          "name": null
+        }
+      ],
+      "traits": []
+    },
+    "0739c1e57daf6151": "correct",
+    "8f0883439c27d9a4": {
+      "people": [],
+      "traits": []
+    },
+    "5ef8dfd702eb1428": "recall",
+    "412aa3d0b544471f": "plan",
+    "30acebb54c7c8ae2": "other",
+    "9f160d30aad52580": {
+      "people": [],
+      "traits": []
+    },
+    "8ee8fa5aa9d3bfe8": "plan",
+    "ef9d72a3f7773fb1": "task",
+    "f59093d9a1b6d4f6": "other",
+    "92d9ae0ade4b638a": {
+      "people": [],
+      "traits": []
+    },
+    "b49b5c812ae29dff": "advice",
+    "c6593c81cb339431": {
+      "people": [],
+      "traits": []
+    },
+    "163ebed0b3c46d97": "advice",
+    "6e0cff8be64a9197": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "friend",
+          "name": "Hazel"
+        }
+      ],
+      "traits": []
+    },
+    "f062bb2ae15e8206": "recall",
+    "10e3319b5106e9e5": "advice",
+    "6659229147d1965b": [],
+    "022a4277683f2068": "task",
+    "a906223fd3dfa253": "share",
+    "2098c72325f184a6": [],
+    "c4d70c6b0f85277b": [],
+    "607808a74644d3db": "plan",
+    "85db6ee6b141aea3": [],
+    "386e03e6e37513d9": "correct",
+    "e7ed651535135197": "task",
+    "7e0f59448a530b5c": {
+      "people": [],
+      "traits": []
+    },
+    "1740a2f9a994e1db": {
+      "people": [],
+      "traits": []
+    },
+    "ca5ace468635a84d": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "father",
+          "name": "Aldo"
+        }
+      ],
+      "traits": []
+    },
+    "9dbbaa30d232f0c4": "vent",
+    "95cb39751cc3fc6b": [],
+    "b6a45e7f737bbb44": "recall",
+    "48fc8eb5eccfdc9f": [
+      "work_style"
+    ],
+    "752ec8ddca0f4a69": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "roommate",
+          "name": "Finn"
+        }
+      ],
+      "traits": []
+    },
+    "e1ab40ed5244caf4": "task",
+    "e53c732642877715": [],
+    "ceb7a2af258098ab": "plan",
+    "3555b44292434e14": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "father",
+          "name": "Hugo"
+        }
+      ],
+      "traits": []
+    },
+    "6d083c04413592d0": {
+      "people": [
+        {
+          "action": "end",
+          "relation": "roommate",
+          "name": "白秋"
+        }
+      ],
+      "traits": []
+    },
+    "42ff8aa08b5840e2": "plan",
+    "de2eccf9d85a42dd": {
+      "people": [
+        {
+          "action": "end",
+          "relation": "partner",
+          "name": "Flynn"
+        }
+      ],
+      "traits": []
+    },
+    "a41655efd877822a": [],
+    "fb67823119084a83": [],
+    "b5fd71ca5603f523": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "roommate",
+          "name": null
+        }
+      ],
+      "traits": []
+    },
+    "9a2f9bccefe4d8aa": [],
+    "188cf7b631ab79f1": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "mother",
+          "name": "Cora"
+        }
+      ],
+      "traits": []
+    },
+    "2866c48659d885f4": [
+      "work_style"
+    ],
+    "149b76a028f5562d": "recall",
+    "a96ef68264260a82": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "relative",
+          "name": "若晴"
+        }
+      ],
+      "traits": []
+    },
+    "f4dfb4aa7b3a8b61": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "teacher",
+          "name": "秦朗"
+        }
+      ],
+      "traits": []
+    },
+    "a51ad4f8f9021ffc": "other",
+    "c03c7b8f1f1614c4": "other",
+    "4f922b0590912291": {
+      "people": [],
+      "traits": []
+    },
+    "2f83a3bfdc64d41d": {
+      "people": [],
+      "traits": []
+    },
+    "66917890344eb759": [],
+    "c723e67346c58c76": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "pet",
+          "name": "芋头"
+        }
+      ],
+      "traits": []
+    },
+    "7b7fda953a68ac56": "share",
+    "f87b68d07429e1ed": [],
+    "3effe7afe03d3a59": "other",
+    "bac7782a5f9a6d6a": "other",
+    "3d81559e1b17abef": {
+      "people": [],
+      "traits": []
+    },
+    "059c6b62f24eda9c": "vent",
+    "a3f15988df1e118c": "vent",
+    "d9178b3587cf1ca8": "other",
+    "3bbfe90edc732b30": "other",
+    "a76b5ed92b49322d": {
+      "people": [
+        {
+          "action": "end",
+          "relation": "manager",
+          "name": "Reid"
+        }
+      ],
+      "traits": []
+    },
+    "8f7d0d8633a73f72": "plan",
+    "130b10c305ad5a20": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "sibling",
+          "name": "陈雪"
+        },
+        {
+          "action": "new",
+          "relation": "classmate",
+          "name": "陈雪"
+        }
+      ],
+      "traits": []
+    },
+    "1041ec9c2fa707a8": "plan",
+    "a62ceb6fdc59aaca": "share",
+    "49a3342f9d275f7e": "recall",
+    "0a475270ee46010a": "correct",
+    "e6af1916ed0d2bf9": {
+      "people": [
+        {
+          "action": "new",
+          "relation": "manager",
+          "name": null
+        }
+      ],
+      "traits": []
+    },
+    "3932362297675de3": "correct",
+    "9b8b655bdee296a8": "other",
+    "44d78910020c96fd": "advice",
+    "4c0c9b67a768e4cd": "task",
+    "3d6da32845aac564": "advice",
+    "5a81e48d2907ed8b": "advice",
+    "74928b598bed620b": [],
+    "5806da1ceea09d74": {
+      "people": [
+        {
+          "action": "alias",
+          "relation": "sibling",
+          "name": "Vicky"
+        }
+      ],
+      "traits": []
+    },
+    "6b0be54426de1cae": "advice",
+    "32c6267e832955ff": "correct",
+    "fd58d182a78bb5fe": "plan",
+    "df6b69f31249908e": "other",
+    "283679b0d54f9541": "recall",
+    "1596e8bf0d72a9d0": {
+      "people": [],
+      "traits": []
+    },
+    "cc6e24ab77b4c449": "recall",
+    "5b30a9946e78e6b2": "task",
+    "51ab28bb6ae81866": [
+      "living"
+    ],
+    "14c7aa608e6319b6": "advice",
+    "4c00db7142be09c6": "share",
+    "9e53eac96d9d154d": "vent",
+    "0bddac64cea749e0": "correct"
   }
 }

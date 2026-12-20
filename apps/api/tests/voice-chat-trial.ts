@@ -19,7 +19,8 @@ export async function voiceChatTrial(address: string, run: (origin: string, name
   assert.match(address, /^127\.0\.0\.1:\d+$/);
   const name = randomUUID().replaceAll('-', '');
   const user = 'local:' + name;
-  const { provider, model } = createOllamaProvider({ origin: 'http://127.0.0.1:11434', model: 'qwen3:8b' });
+  const ollama = createOllamaProvider({ origin: 'http://127.0.0.1:11434', model: 'qwen3:8b' });
+  const { provider, model } = ollama;
   const db = connect('postgres://momo_api:local-api@' + address + '/momo');
   const approved: string[] = [];
   const engine = createEngine(
@@ -51,7 +52,8 @@ export async function voiceChatTrial(address: string, run: (origin: string, name
     return text;
   };
   const runner = startRunner(engine);
-  const app = new Hono().route('/api/local', chatRoutes(engine, { local: true, key: randomUUID() }, runner.wake));
+  const login = { local: true as const, key: randomUUID(), warmup: ollama.warmup };
+  const app = new Hono().route('/api/local', chatRoutes(engine, login, runner.wake));
   const server = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' });
   try {
     if (!server.listening) await once(server, 'listening');
@@ -80,7 +82,8 @@ export async function voiceChatTrial(address: string, run: (origin: string, name
       for (const [i, turn] of turns.entries()) {
         const row = rows[i];
         assert.ok(
-          turn.client_message_id === row.client &&
+          row &&
+            turn.client_message_id === row.client &&
             turn.reply_id === row.id &&
             turn.input === row.input &&
             turn.reply === row.reply &&

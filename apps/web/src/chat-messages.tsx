@@ -15,6 +15,7 @@ export function MessageLog({
   children: ReactNode;
 }) {
   const log = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   const [jump, setJump] = useState<'latest' | 'newMessages'>();
 
@@ -32,13 +33,14 @@ export function MessageLog({
     else setJump(current => current ?? 'latest');
   }
 
-  // Follow the end when the composer grows or the guide changes the available space.
+  // Follow both viewport changes and new lines appearing during narration.
   useLayoutEffect(() => {
     const observer = new ResizeObserver(() => {
       if (following.current) goToLatest();
       else trackPosition();
     });
     observer.observe(log.current!);
+    observer.observe(content.current!);
     return () => observer.disconnect();
   }, []);
 
@@ -66,7 +68,9 @@ export function MessageLog({
         tabIndex={0}
         onScroll={trackPosition}
       >
-        {children}
+        <div ref={content} className={total ? undefined : 'h-full'}>
+          {children}
+        </div>
       </div>
       {jump && (
         <button type="button" className="jump-latest" onClick={goToLatest}>
@@ -82,17 +86,18 @@ export const ReplyMessage = memo(function ReplyMessage({
   item,
   language,
   playing,
+  narration,
   read,
   recordingUrl
 }: {
   item: Reply;
   language: UiLanguage;
   playing: boolean;
+  narration?: HTMLAudioElement | 'pending';
   read?: () => void;
   recordingUrl?: string;
 }) {
   const [result, setResult] = useState<'copied' | 'copyFailed'>();
-  const [recordingDuration, setRecordingDuration] = useState(0);
   useEffect(() => {
     if (!result) return;
     const timer = setTimeout(() => setResult(undefined), 2200);
@@ -113,13 +118,13 @@ export const ReplyMessage = memo(function ReplyMessage({
     <article data-reply-id={item.reply_id} data-reply-kind={item.kind}>
       {recordingUrl ? (
         <div className="mine voice-message">
-          <VoicePlayback src={recordingUrl} transcript={item.input} onDurationChange={setRecordingDuration} />
+          <VoicePlayback src={recordingUrl} transcript={item.input} />
         </div>
       ) : (
         <p className="mine">{item.input}</p>
       )}
       <div className="reply-row">
-        <AnimatedReply text={item.reply} duration={recordingDuration} />
+        <p aria-label={item.reply}>{narration ? <SpokenText text={item.reply} audio={narration} /> : item.reply}</p>
         <button
           type="button"
           className="copy-reply"
@@ -142,41 +147,55 @@ export const ReplyMessage = memo(function ReplyMessage({
   );
 });
 
-function AnimatedReply({ text, duration }: { text: string; duration: number }) {
-  const [visible, setVisible] = useState(text);
+function SpokenText({ text, audio }: { text: string; audio: HTMLAudioElement | 'pending' }) {
+  const [characters] = useState(() => Array.from(new Intl.Segmenter().segment(text), part => part.segment));
+  const [visible, setVisible] = useState(1);
 
   useEffect(() => {
-    const characters = Array.from(text);
-    if (!duration || !Number.isFinite(duration) || !characters.length) {
-      setVisible(text);
-      return;
-    }
+    if (audio === 'pending' || characters.length < 2) return;
+    // Estimate four Chinese or twelve English characters per second until the stream has a duration.
+    const estimate = characters.reduce((seconds, char) => seconds + (/^\p{ASCII}$/u.test(char) ? 1 / 12 : 1 / 4), 0);
+    let estimatedAt = 0;
+    let estimatedCount = 0;
+    let shown = 1;
     let frame = 0;
-    const startedAt = performance.now();
-    const animate = (now: number) => {
-      const progress = Math.min(1, (now - startedAt) / (duration * 1000));
-      const count = Math.floor(progress * characters.length);
-      setVisible(characters.slice(0, count).join(''));
-      if (progress < 1) frame = requestAnimationFrame(animate);
-      else setVisible(text);
+    const update = () => {
+      cancelAnimationFrame(frame);
+      const { currentTime, duration } = audio;
+      // The streaming WAV size field (0xffffffff) can look like hours of audio.
+      let count: number;
+      if (duration > 0 && duration < 3600) {
+        // Spread the remaining text over the remaining audio, without jumping when duration arrives.
+        const remaining = duration - estimatedAt;
+        const progress = remaining > 0 ? (currentTime - estimatedAt) / remaining : 1;
+        count = Math.ceil(estimatedCount + progress * (characters.length - estimatedCount));
+      } else {
+        const ranges = audio.buffered;
+        const length = Math.max(estimate, ranges.length ? ranges.end(ranges.length - 1) : 0);
+        estimatedAt = currentTime;
+        estimatedCount = Math.min(characters.length - 1, (currentTime / length) * characters.length);
+        count = Math.ceil(estimatedCount);
+      }
+      if (count > shown) {
+        shown = count;
+        setVisible(shown);
+      }
+      if (!audio.paused && shown < characters.length) frame = requestAnimationFrame(update);
     };
-    setVisible('');
-    frame = requestAnimationFrame(animate);
-    return () => cancelAnimationFrame(frame);
-  }, [duration, text]);
+    audio.addEventListener('playing', update);
+    audio.addEventListener('timeupdate', update);
+    update();
+    return () => {
+      cancelAnimationFrame(frame);
+      audio.removeEventListener('playing', update);
+      audio.removeEventListener('timeupdate', update);
+    };
+  }, [audio, characters]);
 
-  return <p aria-label={text}>{visible}</p>;
+  return <span aria-hidden="true">{characters.slice(0, visible).join('')}</span>;
 }
 
-function VoicePlayback({
-  src,
-  transcript,
-  onDurationChange
-}: {
-  src: string;
-  transcript: string;
-  onDurationChange: (duration: number) => void;
-}) {
+function VoicePlayback({ src, transcript }: { src: string; transcript: string }) {
   const audio = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
   const [position, setPosition] = useState(0);
@@ -239,9 +258,7 @@ function VoicePlayback({
           src={src}
           onLoadedMetadata={event => {
             const nextDuration = event.currentTarget.duration;
-            const validDuration = Number.isFinite(nextDuration) && nextDuration > 0 ? nextDuration : 0;
-            setDuration(validDuration);
-            onDurationChange(validDuration);
+            setDuration(Number.isFinite(nextDuration) && nextDuration > 0 ? nextDuration : 0);
           }}
           onTimeUpdate={event => setPosition(event.currentTarget.currentTime)}
           onEnded={event => {

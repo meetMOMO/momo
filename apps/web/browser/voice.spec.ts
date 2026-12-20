@@ -16,6 +16,7 @@ async function setup(page: Page, conversations = ['first'], localSpeech = false)
     posts: [] as any[],
     postConversations: [] as string[],
     replies: [] as any[],
+    reply: '已接收',
     transcribe: async (index: number, data: Buffer) => ({ json: { text: data.length ? '第' + index + '段' : '' } }),
     accepted: true
   };
@@ -66,8 +67,10 @@ async function setup(page: Page, conversations = ['first'], localSpeech = false)
       return route.fulfill({
         json: { user, available: { input: true, greeting: false, speech: true, localSpeech }, speech: localSpeech }
       });
-    if (path.endsWith('/conversations'))
-      return route.fulfill({ json: { user, conversations: conversations.map(id => ({ id })) } });
+    if (path.endsWith('/conversations')) {
+      const agent = localSpeech ? { name: 'Momo', description: '', style: '', version: 0 } : undefined;
+      return route.fulfill({ json: { user, agent, conversations: conversations.map(id => ({ id })) } });
+    }
     if (path.endsWith('/turns')) {
       const conversation = path.split('/').at(-2)!;
       if (request.method() === 'GET') {
@@ -84,7 +87,7 @@ async function setup(page: Page, conversations = ['first'], localSpeech = false)
           ...body,
           conversation,
           reply_id: 'r' + state.posts.length,
-          reply: '已接收',
+          reply: state.reply,
           kind: 'normal'
         });
       return route.fulfill({ status: 202, json: { id: 't' + state.posts.length, state: 'queued' } });
@@ -119,17 +122,25 @@ async function setup(page: Page, conversations = ['first'], localSpeech = false)
   return state;
 }
 
-test('303 · 录音图标二次点击直接发送，并在消息中回听和查看识别文字', async ({ page }) => {
+test('303 · 结束长录音后直接发送，立即显示完整回复并可回听录音和查看识别文字', async ({ page }) => {
   const state = await setup(page);
   state.transcribe = async () => ({ json: { text: '录音里的识别文字' } });
   await button(page, '录音').click();
   await expect.poll(() => workerReady(page)).toBe(true);
-  await signal(page, 'segment');
+  // The manual recorder joins sixteen 512 ms segments into a single 8.192 s recording.
+  for (let i = 0; i < 16; i++) await signal(page, 'segment');
   await button(page, '结束录音').click();
   await expect.poll(() => state.posts.map(post => post.input)).toEqual(['录音里的识别文字']);
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(page.getByText('识别文字：录音里的识别文字')).toBeVisible();
-  await expect(page.getByLabel('回听我的录音')).toBeVisible();
+  await expect(page.getByText('0:00 / 0:08')).toBeVisible();
+  // Once metadata arrives, the reply must stay complete even as playback advances.
+  const reply = page.locator('.reply-row p');
+  expect(await reply.textContent()).toBe('已接收');
+  await button(page, '回听我的录音').click();
+  await expect.poll(async () => Number(await page.getByLabel('录音进度').inputValue())).toBeGreaterThan(0);
+  await button(page, '暂停录音').click();
+  expect(await reply.textContent()).toBe('已接收');
   await released(page);
 });
 
@@ -140,21 +151,81 @@ test('开发测试会话使用本机朗读，播放新回复并且不会再次�
     browser.Audio = class extends NativeAudio {
       constructor(...args) {
         super(...args);
+        browser.beforeSpeech = document.querySelector('.reply-row p')?.textContent;
         this.addEventListener('ended', () => (browser.speechEnded = true));
+      }
+      override async play() {
+        await super.play();
+        const pauseHalfway = () => {
+          if (this.currentTime < this.duration / 2) return requestAnimationFrame(pauseHalfway);
+          this.pause();
+          browser.resumeSpeech = () => super.play();
+        };
+        requestAnimationFrame(pauseHalfway);
       }
     };
     window.addEventListener('momo-speech-sample', () => (browser.speechPlayable = true));
   });
   await setup(page, ['first'], true);
   await button(page, '会话与设置').click();
+  await button(page, '智能体设置').click();
   await expect(page.getByRole('checkbox', { name: '本机自动朗读新回复' })).toBeChecked();
-  await button(page, '会话与设置').click();
+  await button(page, '关闭设置').click();
   await page.getByRole('textbox', { name: '消息' }).fill('你好');
   await button(page, '发送').click();
-  await expect(page.getByText('已接收')).toBeVisible();
   await expect.poll(() => page.evaluate(() => (window as any).speechPlayable)).toBe(true);
+  expect(await page.evaluate(() => (window as any).beforeSpeech)).toBe('已');
+  await page.waitForFunction(() => !!(window as any).resumeSpeech, undefined, { timeout: 5000 });
+  await expect(page.locator('.reply-row p')).toHaveText('已接');
+  await page.evaluate(() => (window as any).resumeSpeech());
   await expect.poll(() => page.evaluate(() => (window as any).speechEnded)).toBe(true);
+  await expect(page.locator('.reply-row p')).toHaveText('已接收');
   await expect(button(page, '朗读回复')).toHaveCount(0);
+});
+
+test('朗读跟随 AI 音频进度逐字显示，停止或失败时补全回复', async ({ page }) => {
+  await page.addInitScript(() => {
+    const browser = window as any;
+    browser.Audio = class extends window.Audio {
+      override async play() {
+        // Advance the media clock independently of the time spent waiting for speech.
+        browser.advanceSpeech = (currentTime: number, duration: number) => {
+          Object.defineProperties(this, {
+            currentTime: { configurable: true, value: currentTime },
+            duration: { configurable: true, value: duration }
+          });
+          this.dispatchEvent(new Event('timeupdate'));
+        };
+      }
+    };
+  });
+  const state = await setup(page, ['first'], true);
+  state.reply = '👋🏽今天想聊点什么';
+  const send = async () => {
+    await page.getByRole('textbox', { name: '消息' }).fill('你好');
+    await button(page, '发送').click();
+  };
+  const advance = (time: number, duration: number) =>
+    page.evaluate(([t, d]) => (window as any).advanceSpeech(t, d), [time, duration]);
+  await expect(button(page, '录音')).toBeVisible();
+  await send();
+  await page.waitForFunction(() => !!(window as any).advanceSpeech);
+  const reply = page.locator('.reply-row p').first();
+  await expect(reply).toHaveText('👋🏽');
+  await expect(reply).toHaveAttribute('aria-label', state.reply);
+  await advance(0.5, Infinity);
+  await expect(reply).toHaveText('👋🏽今');
+  // A late duration should change the pace without jumping from two to four characters.
+  await advance(0.5, 1);
+  await expect(reply).toHaveText('👋🏽今');
+  await advance(0.75, 1);
+  await expect(reply).toHaveText('👋🏽今天想聊');
+  await button(page, '停止朗读').click();
+  await expect(reply).toHaveText(state.reply);
+  // The second speech ticket is unavailable.
+  await send();
+  await expect(page.getByRole('alert')).toContainText('语音暂不可用');
+  await expect(page.locator('.reply-row p')).toHaveText([state.reply, state.reply]);
 });
 
 test('304 · 电话图标启动连续对话，多个片段分别直接发送，挂断结束收音', async ({ page }) => {

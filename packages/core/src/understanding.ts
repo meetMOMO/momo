@@ -166,6 +166,7 @@ export type PersonClaim = {
   mention: string;
   name: string | null;
   relation: RelationType;
+  favoriteColor?: string | null;
   polarity: Polarity;
   speaker: Speaker;
   evidence: string;
@@ -184,11 +185,20 @@ export type KnownPerson = {
   name: string | null;
   aliases: readonly string[];
   relation: RelationType;
+  favoriteColor?: string;
   ended?: boolean;
 };
 export type PersonProposal =
-  | { action: 'new'; name: string | null; alias: string; relation: RelationType; evidence: string }
+  | {
+      action: 'new';
+      name: string | null;
+      alias: string;
+      relation: RelationType;
+      favoriteColor?: string;
+      evidence: string;
+    }
   | { action: 'alias'; personId: string; alias: string; evidence: string }
+  | { action: 'profile'; personId: string; favoriteColor: string; evidence: string }
   | { action: 'end'; personId: string; relation: RelationType; evidence: string };
 export type TraitProposal = {
   category: TraitCategory;
@@ -305,10 +315,11 @@ const matches = (person: KnownPerson, mention: string, name: string | null) =>
 
 function personClaim(value: unknown): PersonClaim | RejectReason {
   if (!isRecord(value)) return 'shape';
-  const { mention, name, relation, polarity, speaker, evidence, confidence } = value;
+  const { mention, name, relation, favoriteColor, polarity, speaker, evidence, confidence } = value;
   if (
     !shortText(mention, 20) ||
     !(name === null || shortText(name, 20)) ||
+    !(favoriteColor === undefined || favoriteColor === null || shortText(favoriteColor, 32)) ||
     typeof relation !== 'string' ||
     !oneOf(polarity, ['affirm', 'negate', 'end'] as const) ||
     !oneOf(speaker, ['self', 'quoted', 'hypothetical'] as const) ||
@@ -321,6 +332,7 @@ function personClaim(value: unknown): PersonClaim | RejectReason {
     mention: normalize(mention),
     name: name === null ? null : normalize(name),
     relation,
+    ...(favoriteColor === undefined || favoriteColor === null ? {} : { favoriteColor: normalize(favoriteColor) }),
     polarity,
     speaker,
     evidence: normalize(evidence),
@@ -370,8 +382,19 @@ function checkPerson(text: string, claim: PersonClaim, known: readonly KnownPers
   if (negated.test(claim.evidence)) return 'negation' as const;
   if (!claim.evidence.includes(claim.mention) || (claim.name && !claim.evidence.includes(claim.name)))
     return 'evidence' as const;
+  if (claim.favoriteColor && (!claim.evidence.includes(claim.favoriteColor) || excluded.test(claim.favoriteColor)))
+    return 'evidence' as const;
   const same = known.find(p => p.relation === claim.relation && matches(p, claim.mention, claim.name));
   if (same) {
+    if (claim.favoriteColor) {
+      if (same.favoriteColor === claim.favoriteColor) return 'duplicate' as const;
+      return {
+        action: 'profile',
+        personId: same.id,
+        favoriteColor: claim.favoriteColor,
+        evidence: claim.evidence
+      } as const;
+    }
     if ([same.name, ...same.aliases].includes(claim.mention)) return 'duplicate' as const;
     return { action: 'alias', personId: same.id, alias: claim.mention, evidence: claim.evidence } as const;
   }
@@ -382,6 +405,7 @@ function checkPerson(text: string, claim: PersonClaim, known: readonly KnownPers
     name: claim.name,
     alias: claim.mention,
     relation: claim.relation,
+    ...(claim.favoriteColor ? { favoriteColor: claim.favoriteColor } : {}),
     evidence: claim.evidence
   } as const;
 }
@@ -471,6 +495,7 @@ export const extractionSchema = {
           mention: { type: 'string' },
           name: { type: ['string', 'null'] },
           relation: { type: 'string', enum: [...relationTypes] },
+          favoriteColor: { type: ['string', 'null'] },
           polarity: { type: 'string', enum: ['affirm', 'negate', 'end'] },
           speaker: { type: 'string', enum: ['self', 'quoted', 'hypothetical'] },
           evidence: { type: 'string' },
@@ -505,6 +530,7 @@ export const extractionPrompt = [
   'people：用户本人直接提到的、与用户本人有关系的人或宠物。',
   '- relation 只能是：father mother partner child sibling grandparent relative friend ex colleague manager report classmate teacher roommate neighbor pet。',
   '- mention 是原文中的称呼，name 是原文中的名字，没有名字时为 null。',
+  '- 如果原文明确说这个人喜欢什么颜色，favoriteColor 填原文中的颜色，否则省略。它必须属于该人物，不要把用户自己的偏好填进来。',
   '- speaker：用户自己陈述为 self；转述别人的话为 quoted；假设、玩笑或想象为 hypothetical。',
   '- polarity：肯定为 affirm；否认关系为 negate；关系结束（分手、离职等）为 end。',
   '- 别人的别人（如“我哥的同学”）不要提取。',
@@ -523,6 +549,8 @@ export function extractionMessage(input: string, known: readonly KnownPerson[] =
 // health, money or instructions ever become part of a person.
 export const personLabelAllowed = (label: string) =>
   [...label.trim()].length >= 1 && [...label].length <= 20 && !excluded.test(label);
+export const personProfileAllowed = (value: string) =>
+  [...value.trim()].length >= 1 && [...value].length <= 32 && !excluded.test(value);
 
 // Pre-filter before the extraction model (MOMO-US-110, 111). No model call without a person or trait cue, and none
 // for a message the validator would drop as a whole anyway. A confirmed person's name, or a word that ends a

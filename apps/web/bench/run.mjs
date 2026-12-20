@@ -191,12 +191,6 @@ export async function runBrowser(api, mode, scenarios, afterRound) {
           result.start = start;
           result.elapsed = (await page.evaluate(id => window.displayTimes[id], reply)) - start;
           result.outcome = (await article.getAttribute('data-reply-kind')) === 'normal' ? 'normal' : 'fallback';
-          const text = await article.locator('p').last().innerText();
-          result.length = (text.match(/\p{Script=Han}/gu) ?? []).length;
-          if (scenario) {
-            assert.ok(text.includes(scenario.expected), scenario.id);
-            result.text = text;
-          }
           if (speech) {
             await page.waitForFunction(start => window.canplayTime >= start, start, { timeout: 5000 });
             const ready = await page.evaluate(() => window.canplayTime);
@@ -213,6 +207,13 @@ export async function runBrowser(api, mode, scenarios, afterRound) {
             }
             const stop = article.getByRole('button', { name: '停止朗读' });
             if (await stop.isVisible()) await stop.click();
+          }
+          // The first paint can be a prefix. Verify the complete reply after playback stops.
+          const text = await article.locator('p').last().innerText();
+          result.length = (text.match(/\p{Script=Han}/gu) ?? []).length;
+          if (scenario) {
+            assert.ok(text.includes(scenario.expected), scenario.id);
+            result.text = text;
           }
         } catch (error) {
           if (result.outcome === 'normal' && speech)

@@ -2,7 +2,7 @@
 
 > 由 `pnpm audit:requirements:update` 生成。请修改故事或史诗源文件。
 
-共 35 条故事 · Backlog 0 · In Progress 1 · In Review 29 · Blocked 0 · Done 5
+共 37 条故事 · Backlog 2 · In Progress 1 · In Review 29 · Blocked 0 · Done 5
 
 ## MOMO-EPIC-001
 
@@ -18,6 +18,7 @@
 | [MOMO-US-006 换会话仍认得彼此，临时要求留在原话题](stories/conversation/MOMO-US-006-continuity.md) | High | In Review | 4/4 | MOMO-US-002、MOMO-US-004、MOMO-US-108 | 2026-12-20 |
 | [MOMO-US-007 换语言仍能接着聊，同一个伙伴继续听](stories/conversation/MOMO-US-007-language.md) | High | In Review | 4/5 | MOMO-US-002、MOMO-US-005 | 2026-12-17 |
 | [MOMO-US-008 在聊天中切换本机与 OpenAI 模型](stories/conversation/MOMO-US-008-model-switch.md) | High | Done | 5/5 | MOMO-US-001 | 2026-12-17 |
+| [MOMO-US-010 换个会话再问，Momo 还记得自己喜欢什么](stories/conversation/MOMO-US-010-companion-preferences.md) | Critical | Backlog | 0/10 | MOMO-US-002、MOMO-US-004、MOMO-US-102、MOMO-US-103 | 2026-12-20 |
 
 ## MOMO-EPIC-002
 
@@ -62,6 +63,7 @@
 | [MOMO-US-303 单段录音发送语音转写的文字](stories/beta/MOMO-US-303-voice-input.md) | Medium | In Review | 8/9 | MOMO-US-001 | 2026-12-20 |
 | [MOMO-US-304 接通后连续说话，逐轮自动发送文字](stories/beta/MOMO-US-304-continuous-voice.md) | Medium | In Review | 10/11 | MOMO-US-001 | 2026-12-20 |
 | [MOMO-US-305 在本机听 Momo 用同一个声音回应喜悦和失落](stories/beta/MOMO-US-305-local-tts.md) | Medium | In Review | 4/8 | — | 2026-12-20 |
+| [MOMO-US-306 连续聊天时只听我的声音](stories/beta/MOMO-US-306-speaker-verification.md) | Medium | Backlog | 0/11 | MOMO-US-304 | 2026-12-20 |
 
 ## MOMO-EPIC-005
 

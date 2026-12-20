@@ -54,7 +54,8 @@ import { loginLimiter } from './login-limit.js';
 const claims = { iss: 'momo-local', aud: 'momo-api' };
 
 export type LoginConfig = { key: string } & (
-  { local: true } | { local?: false; users: Map<string, { password: string; region: string }>; editableAgent?: boolean }
+  | { local: true; warmup?: () => Promise<void> }
+  | { local?: false; users: Map<string, { password: string; region: string }>; editableAgent?: boolean }
 );
 export async function authenticate(token: string | undefined, config: LoginConfig): Promise<Session> {
   if (!token) throw new Denied(401);
@@ -78,6 +79,7 @@ export async function authenticate(token: string | undefined, config: LoginConfi
 
 export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: string) => void) {
   const db = engine.db;
+  engine.developerDiagnostics = config.local === true;
   const cookie = config.local ? 'momo_local_session' : 'momo_session';
   const path = config.local ? '/api/local' : '/api/chat';
   const editableAgent = config.local || config.editableAgent === true;
@@ -105,8 +107,9 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
         if (external) return c.json({ ...external, options: [external] } satisfies ModelResponse);
         return c.json({ provider: 'openai', state: 'unconfigured', model: null, options: [] } satisfies ModelResponse);
       }
-      const selected = engine.preferOpenai && external ? external : local;
-      return c.json({ ...selected, options: external ? [local, external] : [local] } satisfies ModelResponse);
+      const option = config.warmup ? { ...local, warmup: true as const } : local;
+      const selected = engine.preferOpenai && external ? external : option;
+      return c.json({ ...selected, options: external ? [option, external] : [option] } satisfies ModelResponse);
     });
   app.post('/login', async c => {
     const body: unknown = await c.req.json();
@@ -166,6 +169,15 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     await next();
     requireAdmission(engine, session.user);
   });
+  if (config.local && config.warmup) {
+    const warmup = config.warmup;
+    app.post('/model/warmup', async c => {
+      // No user content or client-selected model. A warm-up is never a prerequisite for sending.
+      await authorized(db, c.get('session'), async () => {}, 'share');
+      void warmup().catch(() => {});
+      return c.body(null, 204);
+    });
+  }
   if (config.local || engine.transcribe) {
     app.post('/transcribe', c => transcribe(engine, c.get('session'), c.req.raw));
   }
@@ -476,7 +488,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
       // Subscribe before reading so a commit during status() or writeSSE() also interrupts the wait.
       const key = `${s.user}/${conversationId}`;
       const listeners = engine.commitListeners;
-      let change = engine.localSpeech ? Promise.withResolvers<void>() : undefined;
+      let change = config.local || engine.localSpeech ? Promise.withResolvers<void>() : undefined;
       const signal = () => change?.resolve();
       const unsubscribe = () => {
         const group = listeners.get(key);

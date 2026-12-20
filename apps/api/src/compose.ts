@@ -71,7 +71,6 @@ export function composeApi(app: Hono, db: Database, config: Config) {
   if (local) {
     const ollama = createOllamaProvider(local.ollama);
     const engine = tune(createEngine(db, ollama.provider, isLocalUser));
-    engine.developerDiagnostics = true;
     if (local.input) engine.transcribe = mlxTranscribe;
     if (local.speech) {
       engine.localSpeech = local.speech;
@@ -85,7 +84,7 @@ export function composeApi(app: Hono, db: Database, config: Config) {
       // Only a fingerprint that passed MOMO-US-209 (or a declared trial) labels turns. Until the check answers,
       // and whenever it refuses, the accepted rules label every turn.
       void admitModel('intent', ollama.origin, model, { trial }).then(admission => {
-        if (admission.use) engine.intent = ollamaIntent(ollama.origin, model);
+        if (admission.use) engine.intent = ollamaIntent(ollama.origin, model, ollama.model);
         logger[admission.use && admission.reason === 'approved' ? 'info' : 'warn']('intent_model', {
           model,
           reason: admission.reason,
@@ -103,7 +102,8 @@ export function composeApi(app: Hono, db: Database, config: Config) {
     // wait for the account to log in again before its queued turns run.
     const runner = startRunner(engine);
     runners.push(runner);
-    app.route('/api/local', chatRoutes(engine, { local: true, key: randomBytes(32).toString('hex') }, runner.wake));
+    const login = { local: true as const, key: randomBytes(32).toString('hex'), warmup: ollama.warmup };
+    app.route('/api/local', chatRoutes(engine, login, runner.wake));
   }
 
   return {

@@ -9,23 +9,19 @@ const copy = {
   'zh-CN': {
     title: '智能体设置',
     close: '关闭设置',
-    description: '仅对当前账号生效。保存后，所有会话的新回复都会使用这份资料。',
-    syntheticDescription: '仅对当前测试账号生效。模拟聊天使用固定回复，朗读音色使用此设置。',
+    description: '保存后，设定将用于当前账号的所有新回复。',
+    syntheticDescription: '测试回复固定，可为当前账号更换朗读音色。',
     name: '智能体名称',
     role: '角色介绍',
-    rolePlaceholder: '默认是留意生活细节、愿意慢慢聊的 AI 伙伴',
+    rolePlaceholder: '留心日常、耐心倾听的 AI 伙伴',
     style: '说话风格',
-    stylePlaceholder: '默认简短亲切，先倾听，需要时再给建议',
+    stylePlaceholder: '简短亲切，先倾听，按需给建议',
     voice: '朗读音色',
-    voiceHint: '用于本机自动朗读。回复语气会根据对话内容自动变化。',
+    voiceHint: '音色保存后生效，语气随对话内容变化。',
     voices: { Serena: 'Serena', Vivian: 'Vivian' },
-    speechGroup: '回复朗读',
     speechLocal: '本机自动朗读新回复',
     speechSynthetic: '自动朗读新回复',
-    speechHint: '仅在此设备生效。关闭后仍可手动朗读回复。',
-    speechApplied: '更改后立即生效',
-    speechOn: '已开启',
-    speechOff: '已关闭',
+    speechHint: '在此设备上立即生效。关闭后仍可手动朗读。',
     stale: '其他窗口更新了资料。请取消后重新打开设置。',
     errors: {
       invalidName: '名称请以文字或数字开头，可包含空格、点、短横线和下划线。',
@@ -41,25 +37,19 @@ const copy = {
   en: {
     title: 'Agent settings',
     close: 'Close settings',
-    description:
-      'This applies to the current account. After saving, new replies in all conversations will use this profile.',
-    syntheticDescription:
-      'This applies to the current test account. Simulated chat uses fixed replies and the selected reading voice.',
+    description: 'Once saved, this profile applies to new replies in all chats on this account.',
+    syntheticDescription: 'This test account uses fixed replies. You can change the reading voice.',
     name: 'Agent name',
     role: 'Role description',
-    rolePlaceholder: 'A thoughtful AI companion who notices life details and takes time to listen',
+    rolePlaceholder: 'An AI companion who notices the little things and takes time to listen',
     style: 'Speaking style',
-    stylePlaceholder: 'Brief and warm by default, listening first and offering advice when useful',
+    stylePlaceholder: 'Warm and concise. Offer advice when helpful.',
     voice: 'Reading voice',
-    voiceHint: 'Used for local read-aloud. The speaking tone still follows the conversation.',
+    voiceHint: 'Save to apply. Tone adapts to the conversation.',
     voices: { Serena: 'Serena', Vivian: 'Vivian' },
-    speechGroup: 'Reply read-aloud',
     speechLocal: 'Read new replies aloud on this device',
     speechSynthetic: 'Read new replies aloud',
-    speechHint: 'Only applies on this device. You can still read replies manually when it is off.',
-    speechApplied: 'Changes take effect immediately',
-    speechOn: 'On',
-    speechOff: 'Off',
+    speechHint: 'Applies immediately on this device. Manual playback stays available.',
     stale: 'Another window updated the profile. Cancel and reopen settings.',
     errors: {
       invalidName: 'The name must start with a letter or number and may include spaces, dots, hyphens and underscores.',
@@ -67,7 +57,7 @@ const copy = {
       save: 'Could not save. Check the connection and sign-in status, then try again.',
       speech: 'Could not update read-aloud settings. Try again.'
     },
-    reset: 'Restore defaults',
+    reset: 'Reset',
     cancel: 'Cancel',
     saving: 'Saving…',
     save: 'Save settings'
@@ -80,6 +70,8 @@ export type Agent = AgentProfile;
 
 export function AgentPanel({
   agent,
+  speech,
+  speechChanged,
   close,
   saved
 }: {
@@ -97,6 +89,8 @@ export function AgentPanel({
   const [speechBusy, setSpeechBusy] = useState(false);
   const [error, setError] = useState<ErrorCode>();
   const stale = agent.version !== draft.version;
+  const errorMessage = stale ? text.stale : error && text.errors[error];
+  const speechLabel = speech.mode === 'local' ? text.speechLocal : text.speechSynthetic;
   useEffect(() => {
     const element = dialog.current!;
     element.showModal();
@@ -135,8 +129,10 @@ export function AgentPanel({
   return (
     <dialog
       className="agent-panel"
+      lang={language}
       ref={dialog}
       aria-labelledby="agent-title"
+      aria-describedby="agent-intro"
       onCancel={event => {
         event.preventDefault();
         if (!busy) close();
@@ -144,14 +140,14 @@ export function AgentPanel({
     >
       <form onSubmit={save}>
         <div className="agent-heading">
-          <img src="/momo.svg" alt="" width="32" />
+          <img src="/momo.svg" alt="" width="26" />
           <h2 id="agent-title">{text.title}</h2>
           <button type="button" aria-label={text.close} disabled={busy} onClick={close}>
             <X size={19} />
           </button>
         </div>
-        <p className="agent-intro">{localChat ? text.description : text.syntheticDescription}</p>
-        <fieldset disabled={busy}>
+        <fieldset className="agent-body" disabled={busy}>
+          <p id="agent-intro">{localChat ? text.description : text.syntheticDescription}</p>
           <label className="agent-field">
             {text.name}
             <input
@@ -187,52 +183,45 @@ export function AgentPanel({
               onChange={e => setDraft({ ...draft, style: e.target.value })}
             />
           </label>
-          {speech.available && (
-            <div className="agent-speech-section">
-              <span className="agent-section-title">{text.speechGroup}</span>
-              <label className="agent-speech-toggle">
-                <span className="agent-speech-copy">
-                  <span>{speech.mode === 'local' ? text.speechLocal : text.speechSynthetic}</span>
-                  <small>{text.speechHint}</small>
-                </span>
+          <div className="agent-reading">
+            <label className="agent-preference">
+              {text.voice}
+              <small id="agent-voice-hint">{text.voiceHint}</small>
+              <select
+                className="ui-select"
+                aria-label={text.voice}
+                aria-describedby="agent-voice-hint"
+                value={draft.voice ?? 'Serena'}
+                onChange={e => setDraft({ ...draft, voice: e.target.value as Agent['voice'] })}
+              >
+                {agentVoices.map(voice => (
+                  <option key={voice} value={voice}>
+                    {text.voices[voice]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {speech.available && (
+              <label className="agent-preference">
+                {speechLabel}
+                <small id="agent-speech-hint">{text.speechHint}</small>
                 <input
                   type="checkbox"
-                  aria-label={speech.mode === 'local' ? text.speechLocal : text.speechSynthetic}
+                  aria-label={speechLabel}
+                  aria-describedby="agent-speech-hint"
                   checked={speech.enabled}
-                  disabled={busy || speechBusy}
+                  disabled={speechBusy}
                   onChange={event => void changeSpeech(event.target.checked)}
                 />
               </label>
-              <span className="agent-speech-state" aria-live="polite">
-                {speech.enabled ? text.speechOn : text.speechOff} · {text.speechApplied}
-              </span>
-            </div>
-          )}
-          <label className="agent-field">
-            {text.voice}
-            <select
-              className="ui-select"
-              value={draft.voice ?? 'Serena'}
-              onChange={e => setDraft({ ...draft, voice: e.target.value as Agent['voice'] })}
-            >
-              {agentVoices.map(voice => (
-                <option key={voice} value={voice}>
-                  {text.voices[voice]}
-                </option>
-              ))}
-            </select>
-            <span className="agent-help">{text.voiceHint}</span>
-          </label>
-          {stale ? (
+            )}
+          </div>
+        </fieldset>
+        <fieldset className="agent-footer" disabled={busy}>
+          {errorMessage && (
             <p className="agent-alert" role="alert">
-              {text.stale}
+              {errorMessage}
             </p>
-          ) : (
-            error && (
-              <p className="agent-alert" role="alert">
-                {text.errors[error]}
-              </p>
-            )
           )}
           <div className="agent-actions">
             <button

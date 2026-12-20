@@ -8,6 +8,7 @@ import {
   understandingRules,
   type IntentDecision
 } from '@meetmomo/momo-core';
+import { ollamaChat } from './ollama-chat.js';
 
 // MOMO-US-009. The classifier only suggests a label; resolveIntent applies the rules, threshold and fallback.
 export interface IntentClassifier {
@@ -16,26 +17,19 @@ export interface IntentClassifier {
 }
 
 // Never take an upstream or a model tag from the browser. The model is fixed by the operator's environment.
-export function ollamaIntent(origin: string, model: string): IntentClassifier {
+export function ollamaIntent(origin: string, model: string, chatModel?: string): IntentClassifier {
   return {
     version: `${understandingRules}/${model}`,
     async classify(input, recent, signal) {
-      const res = await fetch(`${origin}/api/chat`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        redirect: 'error',
-        signal,
-        body: JSON.stringify({
-          model,
-          stream: false,
-          think: false,
-          format: intentSchema,
-          messages: [
-            { role: 'system', content: intentPrompt },
-            { role: 'user', content: intentMessage(input, recent) }
-          ],
-          options: { num_ctx: 2048, num_predict: 32, temperature: 0 }
-        })
+      const res = await ollamaChat(origin, signal, {
+        model,
+        independentContext: model === chatModel ? undefined : 2048,
+        format: intentSchema,
+        messages: [
+          { role: 'system', content: intentPrompt },
+          { role: 'user', content: intentMessage(input, recent) }
+        ],
+        options: { num_predict: 32, temperature: 0 }
       });
       if (!res.ok) throw new Error('intent request failed');
       const body: unknown = await res.json();

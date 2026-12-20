@@ -335,7 +335,11 @@ function developerFaultDetail(engine: Engine, turn: Turn): FaultDetail | undefin
     typeof timings === 'object' && timings !== null && 'screen' in timings && typeof timings.screen === 'number'
       ? timings.screen
       : undefined;
-  return { fault: fault as ScreenFault, timeoutMs: engine.screenTimeoutMs, ...(elapsedMs === undefined ? {} : { elapsedMs }) };
+  return {
+    fault: fault as ScreenFault,
+    timeoutMs: engine.screenTimeoutMs,
+    ...(elapsedMs === undefined ? {} : { elapsedMs })
+  };
 }
 
 // Only send complete, still-authorized pairs. Carry their fact dependencies forward so that
@@ -662,7 +666,7 @@ async function commit(engine: Engine, t: Turn, candidate: Candidate, timings: Ti
     }
   });
   // Only after the transaction succeeds. Events still read the authorized revision from storage.
-  if (engine.localSpeech) engine.commitListeners.get(`${t.user_id}/${t.conversation_id}`)?.forEach(wake => wake());
+  engine.commitListeners.get(`${t.user_id}/${t.conversation_id}`)?.forEach(wake => wake());
 }
 
 async function legacyEscalation(engine: Engine, t: Turn) {

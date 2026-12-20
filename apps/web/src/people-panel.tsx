@@ -53,15 +53,22 @@ const copy = {
     endKind: '关系变化',
     traitKind: '生活习惯',
     unnamed: '未命名',
-    aliases: '称呼',
+    aliases: '我如何称呼',
+    profile: '人物资料',
+    favoriteColor: '喜欢的颜色',
+    favoriteColorPlaceholder: '例如：深蓝色',
+    noProfile: '未记录',
     ended: '已结束',
     uncertain: '超过半年没提到，暂不使用',
     sources: (list: number[]) => `来源消息 ${list.map(n => `#${n}`).join('、')}`,
+    viewConversation: '查看来源会话',
     people: '身边的人',
     pets: '宠物',
+    graph: '关系图谱',
+    me: '我',
     noPeople: '还没有确认过的人。开启后，它会在你提到家人、朋友或同事时提出候选，由你确认。',
     rename: '改名',
-    addAlias: '添加称呼',
+    addAlias: '添加我对他的称呼',
     removeAlias: (alias: string) => `移除称呼「${alias}」`,
     mergeInto: '合并到…',
     merge: '合并',
@@ -72,7 +79,7 @@ const copy = {
     save: '保存',
     endedChange: '关系已结束',
     about: '关于我',
-    aboutHint: '这里汇总它对你的全部已确认了解，与导出文件一致。待确认的候选和收集中的线索不在这里。',
+    aboutHint: '这里只显示已确认的内容，与导出文件一致。展开可查看来源。',
     aboutFacts: '资料',
     aboutEvents: '安排',
     aboutHabits: '交流习惯',
@@ -80,7 +87,7 @@ const copy = {
     aboutTraits: '生活习惯',
     habitText: '分享日常时不以问题结尾',
     edit: '去修改',
-    nothing: '暂时没有'
+    nothing: '还没有已确认的记忆。'
   },
   en: {
     relations: {
@@ -121,28 +128,34 @@ const copy = {
     endKind: 'Relationship change',
     traitKind: 'Habit',
     unnamed: 'Unnamed',
-    aliases: 'Also called',
+    aliases: 'How I address them',
+    profile: 'Profile',
+    favoriteColor: 'Favorite color',
+    favoriteColorPlaceholder: 'For example, navy blue',
+    noProfile: 'Not recorded',
     ended: 'Ended',
     uncertain: 'Not mentioned for six months, not used for now',
     sources: (list: number[]) => `Source messages ${list.map(n => `#${n}`).join(', ')}`,
+    viewConversation: 'View source',
     people: 'People in my life',
     pets: 'Pets',
+    graph: 'Relationship graph',
+    me: 'Me',
     noPeople:
       'No confirmed people yet. When this is on, it suggests family, friends or colleagues you mention, and you decide.',
     rename: 'Rename',
-    addAlias: 'Add a name',
+    addAlias: 'Add a name I use',
     removeAlias: (alias: string) => `Remove “${alias}”`,
     mergeInto: 'Merge into…',
     merge: 'Merge',
-    end: 'Mark relationship as ended',
+    end: 'End relationship',
     withdraw: 'Stop using',
     forget: 'Delete this person',
     forgetTrait: 'Delete this habit',
     save: 'Save',
     endedChange: 'relationship ended',
     about: 'About me',
-    aboutHint:
-      'Everything it knows about you and you confirmed, the same as in an export. Pending suggestions and clues it is still collecting are not shown.',
+    aboutHint: 'Only confirmed memories appear here and in your export. Expand an item to see its sources.',
     aboutFacts: 'Details',
     aboutEvents: 'Plans',
     aboutHabits: 'Conversation habits',
@@ -150,7 +163,7 @@ const copy = {
     aboutTraits: 'Habits',
     habitText: 'No question at the end when I share everyday moments',
     edit: 'Edit',
-    nothing: 'Nothing yet'
+    nothing: 'No confirmed memories yet.'
   }
 } as const;
 
@@ -169,11 +182,13 @@ export function describeUnderstanding(c: MemoryProposal, text: Text) {
     const who = `${p.name ?? text.unnamed}（${text.relations[p.relation]}）`;
     return p.action === 'alias'
       ? { kind: text.aliasKind, describe: `${who} · ${p.alias}` }
-      : { kind: text.endKind, describe: `${who} · ${text.endedChange}` };
+      : p.action === 'profile'
+        ? { kind: text.profile, describe: `${who} · ${text.favoriteColor}：${p.favoriteColor}` }
+        : { kind: text.endKind, describe: `${who} · ${text.endedChange}` };
   }
   return {
     kind: text.personKind,
-    describe: `${p.name ?? p.aliases[0] ?? text.unnamed}（${text.relations[p.relation]}）${p.aliases.length ? ` · ${text.aliases}：${p.aliases.join('、')}` : ''}`
+    describe: `${p.name ?? p.aliases[0] ?? text.unnamed}（${text.relations[p.relation]}）${p.aliases.length ? ` · ${text.aliases}：${p.aliases.join('、')}` : ''}${p.profile?.favoriteColor ? ` · ${text.favoriteColor}：${p.profile.favoriteColor}` : ''}`
   };
 }
 export const useUnderstandingText = () => copy[useUiLanguage()];
@@ -209,6 +224,20 @@ export function PeopleSection({
     <div className="people" id="memory-people">
       <h3>{text.people}</h3>
       {people.length === 0 && <p>{text.noPeople}</p>}
+      {people.length > 0 && (
+        <div className="relationship-graph" aria-label={text.graph}>
+          <strong>{text.graph}</strong>
+          <div className="relationship-graph-center">{text.me}</div>
+          <div className="relationship-graph-links">
+            {people.map(p => (
+              <a className="relationship-graph-node" key={`graph-${p.id}`} href={`#person-${p.id}`}>
+                <strong>{p.proposal.name ?? p.proposal.aliases[0] ?? text.unnamed}</strong>
+                <span>{text.relations[p.proposal.relation]}</span>
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
       {humans.map(p => (
         <PersonRow key={`${p.id}/${p.revision}`} p={p} others={humans} act={act} edit={edit} forget={forget} />
       ))}
@@ -227,12 +256,16 @@ export function PeopleSection({
               {c.uncertain ? `${text.uncertain} · ` : ''}
               {text.sources(c.sources ?? [c.source_no])}
             </p>
-            <a href={`${chatPath}/${c.conversation_id}`}>{text.sources([c.source_no])}</a>
           </div>
-          <span className="flex gap-2">
-            <button onClick={() => act(c, 'withdraw')}>{text.withdraw}</button>
-            <button onClick={() => forget('traits', c.id)}>{text.forgetTrait}</button>
-          </span>
+          <div className="record-actions">
+            <a href={`${chatPath}/${c.conversation_id}`}>{text.viewConversation}</a>
+            <div>
+              <button onClick={() => act(c, 'withdraw')}>{text.withdraw}</button>
+              <button className="forget" onClick={() => forget('traits', c.id)}>
+                {text.forgetTrait}
+              </button>
+            </div>
+          </div>
         </div>
       ))}
     </div>
@@ -255,19 +288,39 @@ function PersonRow({
   const text = useUnderstandingText();
   const [name, setName] = useState(p.proposal.name ?? '');
   const [alias, setAlias] = useState('');
+  const [favoriteColor, setFavoriteColor] = useState(p.proposal.profile?.favoriteColor ?? '');
   const [into, setInto] = useState('');
   const target = others.find(o => o.id === into);
   const label = (x: Person) =>
     `${x.proposal.name ?? x.proposal.aliases[0] ?? text.unnamed}（${text.relations[x.proposal.relation]}）`;
   return (
-    <div className="fact-row" data-candidate-state={p.state} data-person={p.id}>
+    <div className="fact-row" id={`person-${p.id}`} data-candidate-state={p.state} data-person={p.id}>
       <div>
         <strong>
           {label(p)}
           {p.state === 'ended' ? ` · ${text.ended}` : ''}
         </strong>
         <p>{text.sources(p.sources ?? [p.source_no])}</p>
-        <span className="candidate-edit">
+        <div className="person-profile" aria-label={text.profile}>
+          <strong>{text.profile}</strong>
+          <span>
+            {text.favoriteColor} · {p.proposal.profile?.favoriteColor ?? text.noProfile}
+          </span>
+        </div>
+        {p.proposal.aliases.length > 0 && (
+          <div className="person-aliases" aria-label={text.aliases}>
+            {p.proposal.aliases.map(a => (
+              <button
+                key={a}
+                aria-label={text.removeAlias(a)}
+                onClick={() => edit(p.id, { action: 'remove_alias', revision: p.revision, alias: a })}
+              >
+                {a} ×
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="candidate-edit">
           <label>
             {text.rename} <input value={name} maxLength={20} onChange={e => setName(e.target.value)} />
           </label>
@@ -276,17 +329,8 @@ function PersonRow({
               {text.save}
             </button>
           )}
-        </span>
-        <span className="candidate-edit">
-          {p.proposal.aliases.map(a => (
-            <button
-              key={a}
-              aria-label={text.removeAlias(a)}
-              onClick={() => edit(p.id, { action: 'remove_alias', revision: p.revision, alias: a })}
-            >
-              {a} ×
-            </button>
-          ))}
+        </div>
+        <div className="candidate-edit">
           <label>
             {text.addAlias} <input value={alias} maxLength={20} onChange={e => setAlias(e.target.value)} />
           </label>
@@ -295,10 +339,39 @@ function PersonRow({
               {text.save}
             </button>
           )}
-        </span>
+        </div>
+        <div className="candidate-edit">
+          <label>
+            {text.favoriteColor}{' '}
+            <input
+              value={favoriteColor}
+              maxLength={32}
+              placeholder={text.favoriteColorPlaceholder}
+              onChange={e => setFavoriteColor(e.target.value)}
+            />
+          </label>
+          {favoriteColor.trim() !== (p.proposal.profile?.favoriteColor ?? '') && (
+            <button
+              onClick={() =>
+                edit(p.id, {
+                  action: 'update_profile',
+                  revision: p.revision,
+                  profile: { favoriteColor: favoriteColor.trim() || null }
+                })
+              }
+            >
+              {text.save}
+            </button>
+          )}
+        </div>
         {others.length > 1 && (
-          <span className="candidate-edit">
-            <select className="ui-select" aria-label={text.mergeInto} value={into} onChange={e => setInto(e.target.value)}>
+          <div className="candidate-edit">
+            <select
+              className="ui-select"
+              aria-label={text.mergeInto}
+              value={into}
+              onChange={e => setInto(e.target.value)}
+            >
               <option value="">{text.mergeInto}</option>
               {others
                 .filter(o => o.id !== p.id)
@@ -317,15 +390,19 @@ function PersonRow({
                 {text.merge}
               </button>
             )}
-          </span>
+          </div>
         )}
-        <a href={`${chatPath}/${p.conversation_id}`}>{text.sources([p.source_no])}</a>
       </div>
-      <span className="flex gap-2">
-        {p.state === 'confirmed' && <button onClick={() => act(p, 'end')}>{text.end}</button>}
-        {p.state === 'confirmed' && <button onClick={() => act(p, 'withdraw')}>{text.withdraw}</button>}
-        <button onClick={() => forget('people', p.id)}>{text.forget}</button>
-      </span>
+      <div className="record-actions">
+        <a href={`${chatPath}/${p.conversation_id}`}>{text.viewConversation}</a>
+        <div>
+          {p.state === 'confirmed' && <button onClick={() => act(p, 'end')}>{text.end}</button>}
+          {p.state === 'confirmed' && <button onClick={() => act(p, 'withdraw')}>{text.withdraw}</button>}
+          <button className="forget" onClick={() => forget('people', p.id)}>
+            {text.forget}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -334,16 +411,15 @@ function PersonRow({
 // place where it is changed. It adds no storage and no editing of its own.
 export function AboutMe({ about }: { about: AboutView }) {
   const text = useUnderstandingText();
+  const empty = Object.values(about).every(items => items.length === 0);
   const group = (
     title: string,
     rows: { key: string; label: string; sources: number[]; note?: string }[],
     anchor: string
-  ) => (
-    <div>
-      <h4>{title}</h4>
-      {rows.length === 0 ? (
-        <p>{text.nothing}</p>
-      ) : (
+  ) =>
+    rows.length > 0 && (
+      <div>
+        <h4>{title}</h4>
         <ul>
           {rows.map(r => (
             <li key={r.key}>
@@ -352,18 +428,20 @@ export function AboutMe({ about }: { about: AboutView }) {
                   {r.label}
                   {r.note ? ` · ${r.note}` : ''}
                 </summary>
-                {text.sources(r.sources)} · <a href={anchor}>{text.edit}</a>
+                <div className="about-source">
+                  <span>{text.sources(r.sources)}</span>
+                  <a href={anchor}>{text.edit}</a>
+                </div>
               </details>
             </li>
           ))}
         </ul>
-      )}
-    </div>
-  );
+      </div>
+    );
   return (
     <section className="about-me" aria-label={text.about}>
       <h3>{text.about}</h3>
-      <p>{text.aboutHint}</p>
+      <p>{empty ? text.nothing : text.aboutHint}</p>
       {group(
         text.aboutFacts,
         about.facts.map(f => ({
@@ -391,7 +469,7 @@ export function AboutMe({ about }: { about: AboutView }) {
         text.aboutPeople,
         about.people.map(p => ({
           key: p.id,
-          label: `${p.proposal?.name ?? p.proposal?.aliases[0] ?? text.unnamed}（${p.proposal ? text.relations[p.proposal.relation] : ''}）`,
+          label: `${p.proposal?.name ?? p.proposal?.aliases[0] ?? text.unnamed}（${p.proposal ? text.relations[p.proposal.relation] : ''}）${p.proposal?.profile?.favoriteColor ? ` · ${text.favoriteColor}：${p.proposal.profile.favoriteColor}` : ''}`,
           note: p.state === 'ended' ? text.ended : undefined,
           sources: p.sources
         })),

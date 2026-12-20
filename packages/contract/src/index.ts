@@ -43,17 +43,24 @@ export type TraitCategory = (typeof traitCategories)[number];
 // saved before voice settings existed continue to decode as the Serena default.
 export const agentVoices = ['Serena', 'Vivian'] as const;
 export type AgentVoice = (typeof agentVoices)[number];
-// A confirmed person. `aliasSources` names the message each learned alias came from, so deleting that message
-// drops the alias. The name, the relation and the first alias come from the person's own source.
+// A confirmed person. `aliasSources` and `profileSources` name the message each learned field came from, so
+// deleting that message drops the derived field. Manual edits have no source and survive source cleanup.
+export type PersonProfile = {
+  favoriteColor?: string;
+};
 export type PersonRecord = {
   name: string | null;
   relation: RelationType;
   aliases: string[];
   aliasSources?: Record<string, number>;
+  profile?: PersonProfile;
+  profileSources?: Record<string, number>;
 };
-// A proposed change to a confirmed person: another way the user refers to them, or the end of the relation.
+// A proposed change to a confirmed person: another way the user refers to them, a safe profile field, or the end
+// of the relation.
 export type PersonChange =
   | { action: 'alias'; alias: string; name: string | null; relation: RelationType }
+  | { action: 'profile'; favoriteColor: string; name: string | null; relation: RelationType }
   | { action: 'end'; name: string | null; relation: RelationType };
 export type TraitRecord = { category: TraitCategory; value: string; stability: 'recurring' | 'stated_stable' };
 
@@ -101,10 +108,21 @@ const label = z
   .min(1)
   .max(20)
   .regex(/^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} .·'’_-]*$/u);
+const profileValue = z
+  .string()
+  .trim()
+  .min(1)
+  .max(32)
+  .regex(/^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} .,'’_-]*$/u);
 export const personEdit = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('rename'), revision: z.number().int().nonnegative(), name: label }),
   z.strictObject({ action: z.literal('add_alias'), revision: z.number().int().nonnegative(), alias: label }),
   z.strictObject({ action: z.literal('remove_alias'), revision: z.number().int().nonnegative(), alias: label }),
+  z.strictObject({
+    action: z.literal('update_profile'),
+    revision: z.number().int().nonnegative(),
+    profile: z.strictObject({ favoriteColor: profileValue.nullable().optional() })
+  }),
   z.strictObject({
     action: z.literal('merge'),
     revision: z.number().int().nonnegative(),
@@ -127,7 +145,12 @@ export type DeletionRequest = z.input<typeof deletionRequest>;
 export type AgentInput = z.input<typeof agentInput>;
 
 // ── Responses ─────────────────────────────────────────────────────────────────────────────────────────────
-export type ModelOption = { provider: 'ollama' | 'openai'; model: string; state: 'ready' | 'missing' | 'offline' };
+export type ModelOption = {
+  provider: 'ollama' | 'openai';
+  model: string;
+  state: 'ready' | 'missing' | 'offline';
+  warmup?: true;
+};
 // GET /model (local chat only). Without a usable model, the OpenAI entry reports `unconfigured`.
 export type ModelResponse =
   (ModelOption & { options: ModelOption[] }) | { provider: 'openai'; state: 'unconfigured'; model: null; options: [] };

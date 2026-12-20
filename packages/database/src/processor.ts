@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import type { Database } from './index.js';
+import { asUser, type Database, type Transaction } from './index.js';
 import { buildExport, isLocalUser } from './privacy.js';
 import { guardedJob, finishJob, verifyCleanup, confirmFacts, renew, type Job } from './outbox.js';
 import { reserve, finishAttempt, syntheticBudget } from './budget.js';
@@ -13,6 +13,7 @@ export interface Understander {
   version: string;
   extract: (input: string, known: readonly KnownPerson[], signal: AbortSignal) => Promise<unknown>;
   timeoutMs?: number;
+  yieldToChat?: boolean;
 }
 export interface MemoryReceiver {
   extract: (clauses: Clause[], attempt: string, signal: AbortSignal) => Promise<unknown>;
@@ -95,6 +96,44 @@ async function extraction(db: Database, job: Job, at: Date, receiver: MemoryRece
     return confirmFacts(tx, job, at);
   });
 }
+// RLS scopes both reads to the owner. Screening starts before the turn is registered.
+// Ignore abandoned reservations and bound the post-reply grace period for older jobs.
+async function chatBusy(tx: Transaction, job: Job) {
+  const busy = await tx.execute(sql`select 1 where
+    exists(select 1 from call_attempts where user_id=${job.user_id} and outcome='started'
+      and purpose in ('screen','speech') and reserved_at>now()-interval '60 seconds')
+    or exists(select 1 from turns where user_id=${job.user_id} and external_target is null
+      and ((state='queued' and received_at>now()-interval '30 seconds')
+        or (state='processing' and lease_until>now())))
+    or (exists(select 1 from outbox where id=${job.id} and received_at>now()-interval '30 seconds')
+      and exists(select 1 from turns where user_id=${job.user_id} and committed_at>now()-interval '5 seconds'))`);
+  return !!busy.rowCount;
+}
+
+// Return the claim without consuming a failure attempt or sleeping in the worker loop.
+async function deferExtraction(tx: Transaction, job: Job) {
+  await tx.execute(sql`update outbox set state='queued',lease_until=null,due_at=clock_timestamp()+interval '5 seconds'
+    where id=${job.id} and user_id=${job.user_id} and state='processing' and claim_no=${job.claim_no}
+      and lease_until>clock_timestamp()`);
+}
+
+function watchChat(db: Database, job: Job) {
+  const controller = new AbortController();
+  let checking = false;
+  const timer = setInterval(async () => {
+    if (checking || controller.signal.aborted) return;
+    checking = true;
+    try {
+      if (await asUser(db, job.user_id, tx => chatBusy(tx, job))) controller.abort();
+    } catch {
+      // This is a scheduling hint. The normal lease and consent checks still guard completion.
+    } finally {
+      checking = false;
+    }
+  }, 250);
+  return { signal: controller.signal, stop: () => clearInterval(timer) };
+}
+
 // Rule-based proposals (events, habits) need no model. People and traits ask the local extraction model outside
 // any transaction, then write under the same guard as every memory job: a result that arrives after the switch,
 // consent, source or data version changed writes nothing. A model that keeps failing costs only its own part.
@@ -103,17 +142,33 @@ async function reflection(db: Database, job: Job, at: Date, receiver: MemoryRece
   let raw: unknown;
   const understand = receiver.understand;
   if (understand) {
-    const plan = await guardedJob(db, job, tx => extractionPlan(tx, job));
+    const plan = await guardedJob(db, job, async tx => {
+      const next = await extractionPlan(tx, job);
+      if (next && understand.yieldToChat && (await chatBusy(tx, job))) {
+        await deferExtraction(tx, job);
+        return;
+      }
+      return next;
+    });
     if (plan === undefined) return false;
     if (plan) {
       if (!admitted()) throw new Error('reflection no longer admitted');
       // A local model may take longer than the default lease (D-08): hold the job for the whole call.
       const timeout = understand.timeoutMs ?? 15000;
       if (!(await renew(db, job, timeout + 5000))) return false;
+      const watch = understand.yieldToChat ? watchChat(db, job) : undefined;
+      const deadline = AbortSignal.timeout(timeout);
+      const signal = watch ? AbortSignal.any([deadline, watch.signal]) : deadline;
       try {
-        raw = await understand.extract(plan.input, plan.known, AbortSignal.timeout(timeout));
+        raw = await understand.extract(plan.input, plan.known, signal);
       } catch {
+        if (watch?.signal.aborted && signal.reason === watch.signal.reason) {
+          await guardedJob(db, job, tx => deferExtraction(tx, job));
+          return false;
+        }
         if ((job.attempts ?? 0) < 3) throw new Error('extraction unavailable');
+      } finally {
+        watch?.stop();
       }
     }
   }

@@ -65,14 +65,14 @@ function faultDetailText(detail: FaultDetail, language: ReplyLanguage) {
           ? ` within ${Math.max(0, Math.round(detail.timeoutMs)).toLocaleString('en-US')} ms`
           : '';
       const elapsed = elapsedMs === undefined ? '' : ` (actual duration ${elapsedMs.toLocaleString('en-US')} ms)`;
-      return `Developer diagnostic: the safety check did not return${limit}${elapsed}, so the message could not be classified safely.`;
+      return `Developer diagnostic: safety check timeout (fault:timeout). It did not return${limit}${elapsed}, so the message could not be classified safely.`;
     }
     const reason =
       detail.fault === 'error'
-        ? 'the safety-check service returned an error'
+        ? 'the safety-check service returned an error (fault:error)'
         : detail.fault === 'indeterminate'
-          ? 'the safety check returned an unrecognized result'
-          : 'the safety-check budget was exhausted';
+          ? 'the safety check returned an unrecognized result (fault:indeterminate)'
+          : 'the safety-check budget was exhausted (fault:budget)';
     return `Developer diagnostic: ${reason}, so the message could not be classified safely.`;
   }
   if (detail.fault === 'timeout') {
@@ -81,14 +81,14 @@ function faultDetailText(detail: FaultDetail, language: ReplyLanguage) {
         ? `在 ${Math.max(0, Math.round(detail.timeoutMs)).toLocaleString('zh-CN')} 毫秒内`
         : '';
     const elapsed = elapsedMs === undefined ? '' : `（实际耗时 ${elapsedMs.toLocaleString('zh-CN')} 毫秒）`;
-    return `开发模式诊断：安全检查${limit}没有返回结果${elapsed}，因此无法判断消息是否安全。`;
+    return `开发模式诊断：安全检查超时（fault:timeout）。安全检查${limit}没有返回结果${elapsed}，因此无法判断消息是否安全。`;
   }
   const reason =
     detail.fault === 'error'
-      ? '安全检查服务返回错误'
+      ? '安全检查服务返回错误（fault:error）'
       : detail.fault === 'indeterminate'
-        ? '安全检查返回了无法识别的结果'
-        : '安全检查额度已用完';
+        ? '安全检查返回了无法识别的结果（fault:indeterminate）'
+        : '安全检查额度已用完（fault:budget）';
   return `开发模式诊断：${reason}，因此无法判断消息是否安全。`;
 }
 

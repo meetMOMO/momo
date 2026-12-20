@@ -60,6 +60,16 @@
 | [MOMO-US-008 AC#3](stories/conversation/MOMO-US-008-model-switch.md#验收标准) | 只显示 OpenAI 对应状态，不虚构模型。不能发送，草稿仍在，恢复后等用户手动发送 | ✅ |
 | [MOMO-US-008 AC#4](stories/conversation/MOMO-US-008-model-switch.md#验收标准) | 切换保留草稿，按发送时选择登记。冲突时重查配置，保留输入，不自动重发 | ✅ |
 | [MOMO-US-008 AC#5](stories/conversation/MOMO-US-008-model-switch.md#验收标准) | 已登记目标不变，近期历史仅取同目标。配置变更不改投，外部结果不明时不重复调用，模拟聊天拒绝外部路由 | ✅ |
+| [MOMO-US-010 AC#1](stories/conversation/MOMO-US-010-companion-preferences.md#验收标准) | 首次明确回答一种颜色，第二次颜色相同。仅一条当前记录，来源指向首次已提交的回复 | ⬜ |
+| [MOMO-US-010 AC#2](stories/conversation/MOMO-US-010-companion-preferences.md#验收标准) | 每次都能答出蓝色，无需用户提醒或逐字复述原话 | ⬜ |
+| [MOMO-US-010 AC#3](stories/conversation/MOMO-US-010-companion-preferences.md#验收标准) | 用户是紫色，角色是蓝色，能说明两者不同。朋友的绿色没有写入双方记录，角色偏好不出现在「关于我」 | ⬜ |
+| [MOMO-US-010 AC#4](stories/conversation/MOMO-US-010-companion-preferences.md#验收标准) | 分别答 blue 和蓝色，仍是同一条记录。新接收方没有收到另一方的历史问答 | ⬜ |
+| [MOMO-US-010 AC#5](stories/conversation/MOMO-US-010-companion-preferences.md#验收标准) | 临时选择、转述和猜测都不新增或覆盖角色颜色，也不产生用户偏好 | ⬜ |
+| [MOMO-US-010 AC#6](stories/conversation/MOMO-US-010-companion-preferences.md#验收标准) | 成功交付的普通回答颜色一致，只保存一次。未成功提交的草稿和非普通回复均不写入 | ⬜ |
+| [MOMO-US-010 AC#7](stories/conversation/MOMO-US-010-companion-preferences.md#验收标准) | A 使用橙色并显示手动来源，旧草稿不能覆盖。B 仍是绿色，双方用户事实和授权不变 | ⬜ |
+| [MOMO-US-010 AC#8](stories/conversation/MOMO-US-010-companion-preferences.md#验收标准) | A 先用固定默认色，再用手动值。B 关闭期间只用默认色，自动记录停读停写。重开后沿用原有效记录，不补采关闭期间的回答 | ⬜ |
+| [MOMO-US-010 AC#9](stories/conversation/MOMO-US-010-companion-preferences.md#验收标准) | 只忘记用户颜色不影响角色。清除角色颜色或删除其来源后，旧自动记录和关联引用不可用，独立的用户偏好保留 | ⬜ |
+| [MOMO-US-010 AC#10](stories/conversation/MOMO-US-010-companion-preferences.md#验收标准) | A 的手动设置和自动记录均不可访问，旧回复不能写回。B 的角色偏好保留 | ⬜ |
 
 ## MOMO-EPIC-002
 
@@ -222,6 +232,17 @@
 | [MOMO-US-305 AC#6](stories/beta/MOMO-US-305-local-tts.md#验收标准) | 中止对应合成和播放，迟到片段不再响起。删除或撤权后用旧链接和回复编号均取不到音频 | ⚠️ |
 | [MOMO-US-305 AC#7](stories/beta/MOMO-US-305-local-tts.md#验收标准) | 提示朗读不可用，已显示的文字保留，仍可打字。没有自动重试、切换模型或改用云端合成 | ✅ |
 | [MOMO-US-305 AC#8](stories/beta/MOMO-US-305-local-tts.md#验收标准) | 合成只在本机处理。只传当条回复及必要的音色、语气配置，不传用户原话或会话历史。服务不持久缓存音频，正文和音频不进日志或遥测 | ⚠️ |
+| [MOMO-US-306 AC#1](stories/beta/MOMO-US-306-speaker-verification.md#验收标准) | 默认关闭。两种输入均不登记或比对声纹，原有发送方式不变 | ⬜ |
+| [MOMO-US-306 AC#2](stories/beta/MOMO-US-306-speaker-verification.md#验收标准) | 录入前说明用途、本机处理、清除时间和混说风险。显示录入进度和启用状态，登记语音不转写、不发送、不写入记忆 | ⬜ |
+| [MOMO-US-306 AC#3](stories/beta/MOMO-US-306-speaker-verification.md#验收标准) | 无效片段不计数，提示重录。取消后释放麦克风，清除已录内容，不自动转入普通通话 | ⬜ |
+| [MOMO-US-306 AC#4](stories/beta/MOMO-US-306-speaker-verification.md#验收标准) | 本人三条按序各发一次，沿用原有审核与记忆授权。旁人片段不进入转写，不触发消息、回复或记忆，通话保持接通 | ⬜ |
+| [MOMO-US-306 AC#5](stories/beta/MOMO-US-306-speaker-verification.md#验收标准) | 本段不转写、不自动发送，提示重说。下一段验证通过后只发送新的一条，不拼入旧片段 | ⬜ |
+| [MOMO-US-306 AC#6](stories/beta/MOMO-US-306-speaker-verification.md#验收标准) | 静音丢弃未提交片段，恢复后仍验证。其余操作结束本次通话，释放麦克风并清除声纹，迟到结果不得发送 | ⬜ |
+| [MOMO-US-306 AC#7](stories/beta/MOMO-US-306-speaker-verification.md#验收标准) | 每路只使用对应账号、会话和本次通话的声纹。另一路不受挂断影响，重连需重新选择并登记，旧声纹不可用 | ⬜ |
+| [MOMO-US-306 AC#8](stories/beta/MOMO-US-306-speaker-verification.md#验收标准) | 停止收音并提示原因，清除本次声纹，保留原草稿和打字功能。不得绕过验证发送、自动重试或改投云端 | ⬜ |
+| [MOMO-US-306 AC#9](stories/beta/MOMO-US-306-speaker-verification.md#验收标准) | 登记录音、声纹向量和逐段分数仅在本机内存处理，不持久化、不进日志或遥测。聊天模型只收到正常聊天流程允许发送的文字 | ⬜ |
+| [MOMO-US-306 AC#10](stories/beta/MOMO-US-306-speaker-verification.md#验收标准) | 入选模型两批均须本人放行至少 28/30，旁人单独发言误放行 0/30。短句、交叠和外放另报误发与漏发，标出混入旁人内容的轮次 | ⬜ |
+| [MOMO-US-306 AC#11](stories/beta/MOMO-US-306-speaker-verification.md#验收标准) | 本机声纹验证耗时 P95 ≤ 100 毫秒。另报模型加载、首次验证和停声至发文耗时，超时或缺测不得剔除 | ⬜ |
 
 ## MOMO-EPIC-005
 

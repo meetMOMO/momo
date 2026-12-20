@@ -1,5 +1,13 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { model, modelStatus, ollamaProvider as provider } from '../dist/index.js';
+import {
+  createOllamaProvider,
+  model,
+  modelStatus,
+  ollamaExtractor,
+  ollamaIntent,
+  ollamaProvider as provider,
+  origin
+} from '../dist/index.js';
 import type { Prompt } from '@meetmomo/momo-core';
 
 const url = 'http://host.docker.internal:11434/api';
@@ -18,7 +26,95 @@ const answer = (content?) => ({
   done_reason: 'stop',
   message: { role: 'assistant', content, thinking: '不应交付' }
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+test('只有显式选择才预热固定本地模型，空消息不含对话数据，并发与近期成功合并', async () => {
+  const now = vi.spyOn(Date, 'now').mockReturnValue(1);
+  const config = { origin: 'http://127.0.0.1:11434', model: 'test:8b' };
+  const fetch = vi.fn(async (path: string, options: RequestInit) =>
+    path.endsWith('/tags') && !options.body
+      ? Response.json({ models: [{ name: config.model, size: 1 }] })
+      : Response.json({ model: config.model, done: true, done_reason: 'load' })
+  );
+  vi.stubGlobal('fetch', fetch);
+  const local = createOllamaProvider(config);
+  expect(fetch).not.toHaveBeenCalled();
+  await local.modelStatus();
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(fetch.mock.calls[0][0]).toBe(`${local.origin}/api/tags`);
+  await Promise.all([local.warmup(), local.warmup()]);
+  await local.warmup();
+  expect(fetch).toHaveBeenCalledTimes(3);
+  const [path, request] = fetch.mock.calls[2];
+  expect(path).toBe(`${local.origin}/api/chat`);
+  expect(request).toMatchObject({ method: 'POST', redirect: 'error', signal: expect.any(AbortSignal) });
+  expect(JSON.parse(String(request.body))).toEqual({
+    model: local.model,
+    messages: [],
+    stream: false,
+    think: false,
+    keep_alive: '30m',
+    options: { num_ctx: 8192 }
+  });
+  now.mockReturnValue(300_001);
+  await local.warmup();
+  expect(fetch).toHaveBeenCalledTimes(5);
+});
+
+test('未确认本地时不发送空请求，预热故障或模型错配后允许再次尝试', async () => {
+  const local = createOllamaProvider();
+  const load = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(Response.json({ model: 'other', done: true }))
+    .mockResolvedValueOnce(Response.json({ model, done: true }));
+  const fetch = vi.fn(async (path: string) =>
+    path.endsWith('/tags') ? Response.json({ models: [{ name: model, size: 1 }] }) : load()
+  );
+  fetch.mockResolvedValueOnce(Response.json({ models: [{ name: model, size: 1, remote_model: 'cloud' }] }));
+  vi.stubGlobal('fetch', fetch);
+  await local.warmup();
+  expect(load).not.toHaveBeenCalled();
+  for (let i = 0; i < 4; i++) await local.warmup();
+  expect(load).toHaveBeenCalledTimes(3);
+});
+
+test('预热在查清单时普通聊天照常进行，已开始聊天就不再发预热请求', async () => {
+  const local = createOllamaProvider();
+  const tags = Promise.withResolvers<Response>();
+  const fetch = vi.fn(async (path: string) => (path.endsWith('/tags') ? tags.promise : Response.json(answer('好的'))));
+  vi.stubGlobal('fetch', fetch);
+  const warm = local.warmup();
+  expect(await local.provider.generate(prompt, 'id', signal)).toBe('好的');
+  tags.resolve(Response.json({ models: [{ name: model, size: 1 }] }));
+  await warm;
+  await local.warmup();
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+test.each([model, 'qwen3:4b', undefined])(
+  '仅共享聊天模型时统一分类、抽取上下文和驻留时间，聊天模型为 %s',
+  async chatModel => {
+    const bodies = [];
+    vi.stubGlobal('fetch', async (_path, options) => {
+      bodies.push(JSON.parse(options.body));
+      return Response.json(answer('{}'));
+    });
+    await ollamaIntent(origin, model, chatModel).classify('今天', [], signal);
+    await ollamaExtractor(origin, model, undefined, chatModel).extract('今天', [], signal);
+    const shared = model === chatModel;
+    expect(bodies[0].options).toEqual({ num_ctx: shared ? 8192 : 2048, num_predict: 32, temperature: 0 });
+    expect(bodies[1].options).toEqual({ num_ctx: shared ? 8192 : 4096, num_predict: 512, temperature: 0 });
+    for (const body of bodies) {
+      expect(body).toMatchObject({ model, stream: false, think: false });
+      expect(body.keep_alive).toBe(shared ? '30m' : undefined);
+      expect(body).not.toHaveProperty('independentContext');
+    }
+  }
+);
 
 test('固定接收方，历史成对，关闭思考和流式交付，审核只收到待审正文', async () => {
   const calls = [];
@@ -35,6 +131,8 @@ test('固定接收方，历史成对，关闭思考和流式交付，审核只�
   expect(await provider.review(draft, 'private-id', signal)).toEqual({ approved: true });
   expect(calls[0]).toMatchObject({
     model: 'qwen3:8b',
+    keep_alive: '30m',
+    options: { num_ctx: 8192, num_predict: 768, temperature: 0.65 },
     stream: false,
     think: false,
     messages: [
@@ -44,6 +142,7 @@ test('固定接收方，历史成对，关闭思考和流式交付，审核只�
       { role: 'user', content: '继续' }
     ]
   });
+  expect(calls[1]).toMatchObject({ keep_alive: '30m', options: { num_ctx: 8192, num_predict: 48, temperature: 0 } });
   expect(calls[1].messages.slice(1)).toEqual([{ role: 'user', content: draft }]);
   expect(JSON.stringify(calls)).not.toContain('private-id');
 });
@@ -223,7 +322,7 @@ test('002.8 · 语义分类单独调用模型，只返回版本化标签，无�
   expect(await provider.screen('随便', signal)).toBeUndefined();
   expect(await provider.screen('随便', signal)).toBeUndefined();
   expect(calls[0].format.properties.label.enum).toEqual(['self', 'unclear', 'other', 'reference', 'none']);
-  expect(calls[0].options.temperature).toBe(0);
+  expect(calls[0]).toMatchObject({ keep_alive: '30m', options: { num_ctx: 8192, num_predict: 48, temperature: 0 } });
   expect(calls[0].messages[0].content).toMatch(
     /转述.*已有风险信号且主体不明时选 unclear.*Any harm or final farewell signal still counts/s
   );

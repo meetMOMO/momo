@@ -9,6 +9,53 @@ import { claim } from '../dist/chat/store.js';
 import { ollamaProvider } from '@meetmomo/momo-llm';
 import { baseline, halfLife, version } from '@meetmomo/momo-core';
 
+test('本机预热只接受有效登录，状态轮询不触发加载，预热不等待推理或写入轮次', async t => {
+  const { db, provider, a } = await fixture(t);
+  const local = { provider: 'ollama' as const, model: 'qwen3:8b', state: 'ready' as const };
+  const engine = createEngine(db, { ...provider, modelStatus: async () => local }, isLocalUser);
+  let calls = 0;
+  const pending = Promise.withResolvers<void>();
+  const config = {
+    local: true as const,
+    key: randomUUID(),
+    warmup: () => {
+      calls++;
+      return pending.promise;
+    }
+  };
+  const app = chatRoutes(engine, config, () => {});
+  const post = (path: string, cookie = '', body?: object) =>
+    asTest(
+      app.request(path, {
+        method: 'POST',
+        headers: { cookie, 'X-Momo': 'chat', 'Content-Type': 'application/json' },
+        body: body && JSON.stringify(body)
+      })
+    );
+  const path = '/model/warmup';
+  assert.deepEqual(await (await app.request('/model')).json(), {
+    ...local,
+    warmup: true,
+    options: [{ ...local, warmup: true }]
+  });
+  assert.equal((await post(path)).status, 401);
+  assert.equal((await a.request(path, 'POST')).status, 404);
+  const login = await post('/login', '', { user: randomUUID().slice(0, 12), password: randomUUID(), register: true });
+  const cookie = login.headers.get('set-cookie').split(';')[0];
+  const { user } = await login.json();
+  assert.equal(calls, 0);
+  assert.equal((await post(path, cookie)).status, 204);
+  assert.equal(calls, 1);
+  pending.reject(new Error('local model offline'));
+  await asUser(db, user, async tx => {
+    assert.equal((await tx.execute(sql`select 1 from turns`)).rowCount, 0);
+    assert.equal((await tx.execute(sql`select 1 from call_attempts`)).rowCount, 0);
+  });
+  assert.equal((await post('/logout', cookie)).status, 204);
+  assert.equal((await post(path, cookie)).status, 401);
+  assert.equal(calls, 1);
+});
+
 test('本机账号独立注册、校验与注销，模拟凭据不能跨入口读取记录', async t => {
   const { db, a } = await fixture(t);
   const app = chatRoutes(createEngine(db, ollamaProvider, isLocalUser), { local: true, key: randomUUID() }, () => {});
@@ -381,14 +428,13 @@ async function localAccount(t?) {
 
 test('开发模式在安全检查失败时显示允许的具体原因', async t => {
   const { engine, provider, send, run, replies, query } = await localAccount(t);
-  engine.developerDiagnostics = true;
   engine.screenTimeoutMs = 20;
   provider.screen = async () => new Promise(() => {});
   await send('周末想去爬山');
   await run();
   const [reply] = await replies();
   assert.equal(reply.kind, 'fault');
-  assert.match(reply.reply, /开发模式诊断：安全检查在 20 毫秒内没有返回结果/);
+  assert.match(reply.reply, /开发模式诊断：安全检查超时（fault:timeout）。安全检查在 20 毫秒内没有返回结果/);
   assert.match(reply.reply, /实际耗时 \d+ 毫秒/);
   assert.doesNotMatch(reply.reply, /sensitive|fixture/);
   assert.deepEqual(await query(sql`select screen from turns`), [{ screen: 'fault:timeout' }]);

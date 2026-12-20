@@ -123,7 +123,9 @@ function Login({ refresh, models, language }: { refresh: () => void; models: Mod
             autoComplete="current-password"
           />
           <small className="test-password-hint">
-            {language === 'zh-CN' ? '开发测试口令已自动填入' : 'The development test password is filled in automatically'}
+            {language === 'zh-CN'
+              ? '开发测试口令已自动填入'
+              : 'The development test password is filled in automatically'}
           </small>
         </label>
       )}
@@ -423,7 +425,7 @@ function Transcript({
   useEffect(() => {
     if (!history) return;
     if (speech.playing && !history.replies.some(r => r.reply_id === speech.playing)) speech.stop();
-    // Give the committed transcript a paint before requesting speech. Never read historical replies on reconnect.
+    // Paint the start of each new reply before requesting speech. Never read history on reconnect.
     let frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => {
         for (const r of history.replies) {
@@ -601,20 +603,26 @@ function Transcript({
               </div>
             )
           )}
-          {history?.replies.map(item => (
-            <ReplyMessage
-              key={item.reply_id}
-              item={item}
-              language={language}
-              recordingUrl={recordings.current.get(item.client_message_id)}
-              playing={speech.playing === item.reply_id}
-              read={
-                audible && item.kind === 'normal' && (audio === 'synthetic' || speech.playing === item.reply_id)
-                  ? () => (speech.playing === item.reply_id ? speech.stop() : void speech.speak(item.reply_id))
-                  : undefined
-              }
-            />
-          ))}
+          {history?.replies.map(item => {
+            const playing = speech.playing === item.reply_id;
+            const readable = audible && item.kind === 'normal';
+            const pending = readable && submitted.current.has(item.client_message_id);
+            return (
+              <ReplyMessage
+                key={item.reply_id}
+                item={item}
+                language={language}
+                recordingUrl={recordings.current.get(item.client_message_id)}
+                playing={playing}
+                narration={pending ? 'pending' : playing ? speech.narration : undefined}
+                read={
+                  readable && (audio === 'synthetic' || playing)
+                    ? () => (playing ? speech.stop() : void speech.speak(item.reply_id))
+                    : undefined
+                }
+              />
+            );
+          })}
           {history?.pending.map(item => (
             <PendingMessage
               key={item.client_message_id}
@@ -688,12 +696,7 @@ function Transcript({
         </form>
       </div>
       {visible && guide && (
-        <PhraseGuide
-          pick={fill}
-          close={() => setGuide(false)}
-          disabled={sending || restoring}
-          target={guideTarget}
-        />
+        <PhraseGuide pick={fill} close={() => setGuide(false)} disabled={sending || restoring} target={guideTarget} />
       )}
     </>
   );
@@ -703,6 +706,20 @@ export default function Chat() {
   const language = useUiLanguage();
   const models = useLocalModel();
   const [account, setAccount] = useState<Account | null>();
+  const selected = models.selected;
+  const warmModel =
+    localChat && selected?.provider === 'ollama' && selected.state === 'ready' && selected.warmup
+      ? selected.model
+      : undefined;
+  useEffect(() => {
+    if (!account?.user || !warmModel) return;
+    const warm = () => {
+      if (!document.hidden) void api('/model/warmup', 'POST').catch(() => {});
+    };
+    warm();
+    document.addEventListener('visibilitychange', warm);
+    return () => document.removeEventListener('visibilitychange', warm);
+  }, [account?.user, warmModel]);
   const accountUser = useRef<string | undefined>(undefined);
   const [revision, bump] = useState(0);
   const [historyRevision, invalidateHistory] = useState(0);
@@ -1016,7 +1033,11 @@ export default function Chat() {
             </div>
             <div className="sidebar-settings">
               <LanguagePicker language={language} />
-              {localChat ? <ModelPicker models={models} language={language} /> : <span className="sidebar-mode">{uiText(language, 'simulated')}</span>}
+              {localChat ? (
+                <ModelPicker models={models} language={language} />
+              ) : (
+                <span className="sidebar-mode">{uiText(language, 'simulated')}</span>
+              )}
             </div>
             <button
               className="btn primary new-thread"
@@ -1042,12 +1063,9 @@ export default function Chat() {
                     <MessageCircle size={16} />
                     {uiText(language, 'conversation', { number: account.conversations.length - i })}
                     {callThreads[item.id] && (
-                      <Phone
-                        className="conversation-call"
-                        size={15}
-                        aria-hidden="true"
-                        title={uiText(language, 'callActive')}
-                      />
+                      <span className="conversation-call" aria-hidden="true" title={uiText(language, 'callActive')}>
+                        <Phone size={15} />
+                      </span>
                     )}
                     {item.id !== current?.id && drafts[`${account.user}/${item.id}`] && (
                       <small>{uiText(language, 'draft')}</small>
@@ -1162,9 +1180,7 @@ export default function Chat() {
                 />
               );
             })}
-            {guide && !current && (
-              <PhraseGuide target={guideTarget} close={() => setGuide(false)} disabled />
-            )}
+            {guide && !current && <PhraseGuide target={guideTarget} close={() => setGuide(false)} disabled />}
           </section>
           <aside
             id="memory-inspector"
@@ -1174,11 +1190,19 @@ export default function Chat() {
           >
             <div className="inspector-block design-block">
               <div className="inspector-heading">
-                <div>
-                  <span className="inspector-kicker">{language === 'zh-CN' ? '设计' : 'Design'}</span>
-                  <h2>{language === 'zh-CN' ? '智能体设定' : 'Agent profile'}</h2>
-                </div>
+                <h2>{language === 'zh-CN' ? '智能体设定' : 'Agent profile'}</h2>
                 <GuideHelpButton target={{ section: 'modes' }} openGuide={openGuide} />
+                <button
+                  className="inspector-close"
+                  type="button"
+                  aria-label={language === 'zh-CN' ? '关闭记忆与设计' : 'Close memory and design'}
+                  onClick={() => {
+                    setInspectorOpen(false);
+                    toggle.current?.focus();
+                  }}
+                >
+                  <X size={19} />
+                </button>
               </div>
               {account.agent ? (
                 <button className="design-profile" type="button" onClick={() => setEditing(true)}>
