@@ -279,6 +279,47 @@ test('305 · local synthesis uses the committed expression, requires uninterrupt
   );
 });
 
+test('305 · developer synthetic chat uses the selected local speaker and a local speech timeout', async t => {
+  const { engine, a } = await fixture(t);
+  engine.localSpeech = '1.7b';
+  engine.channels.speech = true;
+  await a.query(
+    sql`update relations set agent_profile=${JSON.stringify({ name: 'Momo', description: '', style: '', voice: 'Vivian' })}::jsonb`
+  );
+  assert.deepEqual((await (await a.request('/channels')).json()).available, {
+    greeting: false,
+    speech: true,
+    localSpeech: true
+  });
+  assert.equal((await a.request('/speech', 'PUT', { enabled: true })).status, 204);
+  assert.equal((await a.send('今天散步')).status, 202);
+  await a.run();
+  const reply = (await a.history()).replies.at(-1);
+  const response = await a.request('/speech/' + reply.reply_id, 'POST');
+  assert.equal(response.status, 200);
+  const ticket = await response.json();
+  assert.equal(ticket.config, 'qwen3-tts-1.7b-6bit-320ms-v1');
+  // Changing the profile cannot replace a ready ticket with a second voice for this reply.
+  await a.query(
+    sql`update relations set agent_profile=${JSON.stringify({ name: 'Momo', description: '', style: '', voice: 'Serena' })}::jsonb`
+  );
+  assert.deepEqual(await (await a.request('/speech/' + reply.reply_id, 'POST')).json(), ticket);
+  engine.timeoutMs = 50;
+  engine.speechTimeoutMs = 3000;
+  let speaker;
+  engine.synthesize = async (_, signal, __, voice) => {
+    await new Promise(resolve => setTimeout(resolve, 100));
+    signal.throwIfAborted();
+    speaker = voice;
+    return new Response(Uint8Array.of(1, 2, 3), { headers: { 'Content-Type': 'audio/wav' } });
+  };
+  const audio = await a.request('/audio/' + ticket.id);
+  assert.equal(audio.status, 200);
+  assert.equal((await audio.arrayBuffer()).byteLength, 3);
+  assert.equal(speaker, 'Vivian');
+  assert.equal((await a.request('/speech/' + reply.reply_id, 'POST')).status, 404);
+});
+
 test('305 · revocation cancels a pending generator before its first bytes arrive', async t => {
   const { engine, send, request, issue, toggle } = await setup(t);
   engine.localSpeech = '0.6b';

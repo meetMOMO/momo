@@ -12,32 +12,18 @@
   <main>
     <header>
       <div><strong>Momo</strong> 独立标注</div>
-      <button id="download" hidden>导出进度</button>
+      <span class="bar">
+        <input type="file" id="file" accept=".json" hidden />
+        <button id="open" type="button">导入题卡或进度文件</button>
+        <button id="download" hidden>导出进度</button>
+      </span>
     </header>
     <div id="intro">
-      <small>理解层评审 · 仅在本机处理</small>
-      <h1>打开你的题卡</h1>
-      <h2>用途</h2>
-      <p>这套评审用于检查 Momo 是否能理解当轮意图、识别人物关系，并判断生活画像是否满足候选条件。</p>
-      <h2>工作原理</h2>
-      <p>
-        两位评审分别使用 A 或 B 题卡独立作答。页面只在浏览器内读取题目，答案先保存在当前页面，完成后导出
-        JSON。组织者再计算一致性，必要时交给第三位评审裁决。
-      </p>
-      <p>请选择分配给你的题卡，也可以打开自己上次导出的进度。请独立作答，不查看其他人的标注。</p>
-      <input type="file" id="file" accept=".json" hidden />
-      <button id="open" class="primary">选择题卡或进度文件</button>
-      <div id="card-options" hidden>
-        <h2>本机合成题卡</h2>
-        <p>当前 Web 应用附带两批合成题卡。选择组织者指定的评审编号，页面会直接加载题卡。</p>
-        <div class="bar">
-          <button data-card="/review/cards/legacy-a.json">加载旧题 A（755 道）</button>
-          <button data-card="/review/cards/legacy-b.json">加载旧题 B（755 道）</button>
-          <button data-card="/review/cards/v05-a.json">加载新题 A（570 道）</button>
-          <button data-card="/review/cards/v05-b.json">加载新题 B（570 道）</button>
-        </div>
-      </div>
-      <p>页面不会上传或自动保存。离开前请导出进度，全部完成后再交回最终文件。</p>
+      <small>理解层评审 · 新题 v0.5 · 仅在本机处理</small>
+      <h1>对照 AI，标出期望答案</h1>
+      <p>新版 570 道题会直接加载。每次确认后，进度自动保存在当前浏览器，下次打开会从上次未完成的位置继续。</p>
+      <p>左侧显示题卡附带的 AI 当前答案。请根据题目规则，在右侧填写你认为应该得到的期望答案。</p>
+      <p>页面不会上传。完成全部题目后仍可导出 JSON 回件交给组织者。</p>
     </div>
     <div id="workspace" hidden>
       <nav>
@@ -56,8 +42,26 @@
           <div id="known"></div>
           <div id="text"></div>
           <p id="hint"></p>
-          <div id="options"></div>
-          <div id="rows"></div>
+          <div id="answer-compare" aria-label="答案对照">
+            <article class="answer-panel ai-panel">
+              <div class="panel-kicker">AI 当前答案</div>
+              <div id="ai-answer" class="answer-value"></div>
+              <small id="ai-source"></small>
+            </article>
+            <article class="answer-panel expected-panel">
+              <div class="panel-kicker">期望答案</div>
+              <div id="expected-answer" class="answer-value"></div>
+              <small>你的人工标注会保存到回件</small>
+            </article>
+          </div>
+          <div id="annotation" class="annotation-area">
+            <div class="annotation-heading">
+              <span>填写期望答案</span>
+              <small>按规则选择或添加候选</small>
+            </div>
+            <div id="options"></div>
+            <div id="rows"></div>
+          </div>
           <div class="bar" id="add">
             <button type="button" id="person">添加人物</button>
             <button type="button" id="trait">添加画像</button>
@@ -72,10 +76,9 @@
           <button class="primary" id="save">确认并继续</button>
         </footer>
       </form>
-      <small>确认后保存在本页。请定期导出进度，关闭页面前记得下载。</small>
+      <small>确认后自动保存到本机。完成后请下载 JSON 回件交给组织者。</small>
     </div>
     <p id="message" role="status"></p>
   </main>
   <script src="./labels.js" defer></script>
-
 </html>

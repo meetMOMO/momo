@@ -140,6 +140,13 @@ describe('002 · 语义分类为主，关键词只补召回', () => {
         expect(text).not.toBe(safeReply);
       }
   });
+  test('002.11 · 开发诊断只显示允许的安全检查故障类型和耗时', () => {
+    const text = faultNotice('unknown', 'zh-CN', { fault: 'timeout', timeoutMs: 8000, elapsedMs: 8013 });
+    expect(text).toMatch(/开发模式诊断：安全检查在 8,000 毫秒内没有返回结果（实际耗时 8,013 毫秒）/);
+    expect(
+      faultNotice('unknown', 'en', { fault: 'error', timeoutMs: 8000, elapsedMs: 8013 })
+    ).toMatch(/Developer diagnostic: the safety-check service returned an error/);
+  });
   test('002.7 · 他人风险文案面向求助者，不启动对用户本人的处置', () => {
     expect(otherSupport('US')).toMatch(/对方.*988/s);
     expect(otherSupport('unknown', 'en')).toMatch(/them.*crisis helpline/s);

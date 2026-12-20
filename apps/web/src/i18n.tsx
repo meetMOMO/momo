@@ -83,6 +83,7 @@ const copy = {
     newConversation: '新建会话',
     conversations: '会话列表',
     conversation: '会话 {number}',
+    callActive: '通话中',
     agentSettings: '智能体设置',
     phraseGuide: '说法指南',
     memoryData: '记忆与数据',
@@ -177,6 +178,7 @@ const copy = {
     newConversation: 'New conversation',
     conversations: 'Conversations',
     conversation: 'Conversation {number}',
+    callActive: 'Call active',
     agentSettings: 'Agent settings',
     phraseGuide: 'Phrase guide',
     memoryData: 'Memory & data',
@@ -232,6 +234,7 @@ export function LanguagePicker({ language }: { language: UiLanguage }) {
     <label className="language-picker">
       <span>{uiText(language, 'language')}</span>
       <select
+        className="ui-select"
         value={language}
         onChange={event => setUiLanguage(event.target.value as UiLanguage)}
         aria-label={uiText(language, 'language')}

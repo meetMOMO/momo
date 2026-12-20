@@ -1,0 +1,126 @@
+import { expect, test } from '@playwright/test';
+import type { History, PendingTurn } from '@meetmomo/momo-contract';
+
+test.use({ locale: 'zh-CN', viewport: { width: 1100, height: 800 } });
+
+test('切换及新建会话时保留后台发送', async ({ page }) => {
+  const history = (): History => ({ replies: [], pending: [], cursor: 0, revision: 0, dataVersion: 1, more: false });
+  const histories = { first: history(), second: history() };
+  const conversations = [{ id: 'first', created_at: '2026-12-19T00:00:00Z' }];
+  const accepted = Promise.withResolvers<void>();
+  const posts: string[] = [];
+  const failed: string[] = [];
+  page.on('requestfailed', request => {
+    if (request.method() === 'POST' && request.url().endsWith('/turns')) failed.push(request.url());
+  });
+
+  await page.addInitScript(() => {
+    window.EventSource = class extends EventTarget {
+      readyState = 1;
+      private readonly notify: (event: Event) => void;
+      constructor(url: string) {
+        super();
+        this.notify = event => {
+          if (url.endsWith(`/${(event as CustomEvent).detail}/events`))
+            this.dispatchEvent(new MessageEvent('change', { data: '{"revision":100}' }));
+        };
+        window.addEventListener('mock-turns', this.notify);
+        queueMicrotask(() => this.dispatchEvent(new MessageEvent('change', { data: '{"revision":100}' })));
+      }
+      close() {
+        this.readyState = 2;
+        window.removeEventListener('mock-turns', this.notify);
+      }
+    } as any;
+  });
+  await page.route('**/api/chat/**', async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname.endsWith('/conversations')) {
+      if (request.method() === 'GET') return route.fulfill({ json: { user: 'synthetic-a', conversations } });
+      conversations.unshift({ id: 'second', created_at: '2026-12-20T00:00:00Z' });
+      return route.fulfill({ status: 201, json: { id: 'second' } });
+    }
+    if (url.pathname.endsWith('/channels'))
+      return route.fulfill({
+        json: { user: 'synthetic-a', available: { input: false, greeting: false, speech: false } }
+      });
+    if (url.pathname.endsWith('/conversations/second') && request.method() === 'DELETE') {
+      conversations.shift();
+      return route.fulfill({ status: 204 });
+    }
+    if (url.pathname.endsWith('/turns')) {
+      const id = url.pathname.split('/').at(-2) as keyof typeof histories;
+      const state = histories[id];
+      if (request.method() === 'GET')
+        return route.fulfill({
+          json: { ...state, replies: state.replies.slice(Number(url.searchParams.get('after'))) }
+        });
+      posts.push(id);
+      const body = request.postDataJSON() as PendingTurn;
+      if (id === 'first') await accepted.promise;
+      state.pending.push({ ...body, state: 'processing' });
+      state.revision++;
+      return route.fulfill({ status: 202, json: { id: body.client_message_id, state: 'processing' } });
+    }
+    return route.fulfill({ status: 404 });
+  });
+
+  const notify = (id: keyof typeof histories) =>
+    page.evaluate(id => window.dispatchEvent(new CustomEvent('mock-turns', { detail: id })), id);
+  async function complete(id: keyof typeof histories) {
+    const state = histories[id];
+    const turn = state.pending.pop()!;
+    state.replies.push({
+      client_message_id: turn.client_message_id,
+      reply_id: `${id}-reply`,
+      input: turn.input,
+      reply: `${id} 的回复`,
+      kind: 'normal'
+    });
+    state.revision++;
+    state.cursor++;
+    await notify(id);
+  }
+
+  const message = page.getByRole('textbox', { name: '消息', exact: true });
+  await page.goto('/chat/first');
+  await message.fill('第一条消息');
+  await message.press('Enter');
+  await expect.poll(() => posts).toEqual(['first']);
+  try {
+    await page.getByRole('button', { name: '新建会话', exact: true }).click();
+    await expect(page).toHaveURL(/\/chat\/second$/);
+    await expect(message).toHaveValue('');
+  } finally {
+    accepted.resolve();
+  }
+
+  await expect.poll(() => histories.first.pending.length).toBe(1);
+  await notify('first');
+  await page.getByRole('navigation', { name: '会话列表' }).getByRole('button', { name: '会话 1', exact: true }).click();
+  await expect(page).toHaveURL(/\/chat\/first$/);
+  await expect(page.getByRole('log').getByText('第一条消息', { exact: true })).toBeVisible();
+  await expect(message).toHaveValue('');
+  expect(failed).toEqual([]);
+
+  await page.getByRole('navigation', { name: '会话列表' }).getByRole('button', { name: '会话 2', exact: true }).click();
+  await expect(page).toHaveURL(/\/chat\/second$/);
+  await expect(page.getByRole('log').getByText('今天想聊点什么？')).toBeVisible();
+  await message.fill('第二条消息');
+  await message.press('Enter');
+  await expect.poll(() => posts).toEqual(['first', 'second']);
+  await expect(page.getByRole('log').getByText('第二条消息', { exact: true })).toBeVisible();
+
+  await complete('second');
+  await expect(page.getByRole('log').getByText('second 的回复')).toBeVisible();
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: '移除本会话', exact: true }).click();
+  await expect(page.getByRole('navigation', { name: '会话列表' }).getByRole('button', { name: '会话 2' })).toHaveCount(
+    0
+  );
+  await complete('first');
+  await expect(page.getByRole('log').getByText('first 的回复')).toBeVisible();
+  expect(failed).toEqual([]);
+  expect(posts).toEqual(['first', 'second']);
+});

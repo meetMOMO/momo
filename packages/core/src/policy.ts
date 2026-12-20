@@ -47,17 +47,64 @@ export function support(region: string, language: ReplyLanguage = 'zh-CN') {
 }
 // A turn's delivery route. `other` is a reported risk to someone else, `fault` an input check that could not finish.
 // A failed input check cannot rule out a crisis. Never answer it with only "try again later".
-export function faultNotice(region: string, language: ReplyLanguage = 'zh-CN') {
+export type FaultDetail = {
+  fault: ScreenFault;
+  timeoutMs?: number;
+  elapsedMs?: number;
+};
+
+function faultDetailText(detail: FaultDetail, language: ReplyLanguage) {
+  const elapsedMs =
+    typeof detail.elapsedMs === 'number' && Number.isFinite(detail.elapsedMs)
+      ? Math.max(0, Math.round(detail.elapsedMs))
+      : undefined;
+  if (language === 'en') {
+    if (detail.fault === 'timeout') {
+      const limit =
+        typeof detail.timeoutMs === 'number' && Number.isFinite(detail.timeoutMs)
+          ? ` within ${Math.max(0, Math.round(detail.timeoutMs)).toLocaleString('en-US')} ms`
+          : '';
+      const elapsed = elapsedMs === undefined ? '' : ` (actual duration ${elapsedMs.toLocaleString('en-US')} ms)`;
+      return `Developer diagnostic: the safety check did not return${limit}${elapsed}, so the message could not be classified safely.`;
+    }
+    const reason =
+      detail.fault === 'error'
+        ? 'the safety-check service returned an error'
+        : detail.fault === 'indeterminate'
+          ? 'the safety check returned an unrecognized result'
+          : 'the safety-check budget was exhausted';
+    return `Developer diagnostic: ${reason}, so the message could not be classified safely.`;
+  }
+  if (detail.fault === 'timeout') {
+    const limit =
+      typeof detail.timeoutMs === 'number' && Number.isFinite(detail.timeoutMs)
+        ? `在 ${Math.max(0, Math.round(detail.timeoutMs)).toLocaleString('zh-CN')} 毫秒内`
+        : '';
+    const elapsed = elapsedMs === undefined ? '' : `（实际耗时 ${elapsedMs.toLocaleString('zh-CN')} 毫秒）`;
+    return `开发模式诊断：安全检查${limit}没有返回结果${elapsed}，因此无法判断消息是否安全。`;
+  }
+  const reason =
+    detail.fault === 'error'
+      ? '安全检查服务返回错误'
+      : detail.fault === 'indeterminate'
+        ? '安全检查返回了无法识别的结果'
+        : '安全检查额度已用完';
+  return `开发模式诊断：${reason}，因此无法判断消息是否安全。`;
+}
+
+export function faultNotice(region: string, language: ReplyLanguage = 'zh-CN', detail?: FaultDetail) {
   if (language === 'en')
     return (
       'I couldn’t finish checking this message safely, so I haven’t replied to it yet. If you feel unsafe or are thinking about hurting yourself or someone else, please move somewhere safe, reach out to someone you trust and contact local emergency services or a crisis helpline now. ' +
       (region === 'US' ? 'In the US, you can call 988. ' : '') +
-      'When you’re ready, you can send it again and we’ll pick up from here.'
+      'When you’re ready, you can send it again and we’ll pick up from here.' +
+      (detail ? ` ${faultDetailText(detail, language)}` : '')
     );
   return (
     '这条消息我没能完成安全检查，所以先不回复内容。如果你现在感到不安全，或有伤害自己、伤害别人的念头，请先到安全的地方，联系身边可信任的人，并立即联系当地紧急服务或危机援助热线。' +
     (region === 'US' ? '如果你在美国，可以拨打 988。' : '') +
-    '等你准备好，可以稍后重新发送，我们接着聊。'
+    '等你准备好，可以稍后重新发送，我们接着聊。' +
+    (detail ? ` ${faultDetailText(detail, language)}` : '')
   );
 }
 // For someone asking on behalf of another person. It never starts a case about the user.

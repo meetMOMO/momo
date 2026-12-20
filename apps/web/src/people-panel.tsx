@@ -298,7 +298,7 @@ function PersonRow({
         </span>
         {others.length > 1 && (
           <span className="candidate-edit">
-            <select aria-label={text.mergeInto} value={into} onChange={e => setInto(e.target.value)}>
+            <select className="ui-select" aria-label={text.mergeInto} value={into} onChange={e => setInto(e.target.value)}>
               <option value="">{text.mergeInto}</option>
               {others
                 .filter(o => o.id !== p.id)

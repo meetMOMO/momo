@@ -5,9 +5,7 @@ import type { Channels } from '@meetmomo/momo-contract';
 
 const copy = {
   'zh-CN': {
-    panel: '问候与语音',
-    localSpeech: '本机自动朗读新回复',
-    speech: '自动朗读新回复 · 合成语音',
+    panel: '问候',
     greeting: '允许站内问候',
     resumeGreeting: '主动恢复问候',
     inboxSummary: (count: number) => `问候 · ${count} 条未读`,
@@ -16,9 +14,7 @@ const copy = {
     speechUnavailable: '语音暂不可用，文字仍可查看。'
   },
   en: {
-    panel: 'Greetings and speech',
-    localSpeech: 'Read new replies aloud on this device',
-    speech: 'Read new replies aloud · synthetic speech',
+    panel: 'Greetings',
     greeting: 'Allow in-app greetings',
     resumeGreeting: 'Resume greetings',
     inboxSummary: (count: number) => `Greetings · ${count} unread`,
@@ -29,7 +25,13 @@ const copy = {
 } as const;
 
 export const tabId = crypto.randomUUID();
-export function announceChange(type: 'account' | 'agent' | 'speech' = 'account') {
+export type SpeechMode = false | 'local' | 'synthetic';
+export type SpeechState = {
+  available: boolean;
+  enabled: boolean;
+  mode: Exclude<SpeechMode, false>;
+};
+export function announceChange(type: 'account' | 'agent' | 'speech' | 'conversation' = 'account') {
   const bus = new BroadcastChannel(accountChannel);
   bus.postMessage({ tab: tabId, type });
   bus.close();
@@ -37,11 +39,13 @@ export function announceChange(type: 'account' | 'agent' | 'speech' = 'account')
 export function ChannelsPanel({
   user,
   onAudio,
+  onSpeech,
   onInput,
   reset
 }: {
   user: string;
-  onAudio: (allowed: boolean) => void;
+  onAudio: (mode: SpeechMode) => void;
+  onSpeech: (state: SpeechState) => void;
   onInput: (available: boolean) => void;
   reset: () => void;
 }) {
@@ -63,12 +67,15 @@ export function ChannelsPanel({
           reset();
           return;
         }
-        onInput(localChat && next.available.input === true);
-        onAudio(next.available.speech && next.speech);
+        onInput(next.available.input === true);
+        const mode = next.available.localSpeech || localChat ? 'local' : 'synthetic';
+        onSpeech({ available: next.available.speech, enabled: next.speech, mode });
+        onAudio(next.available.speech && next.speech ? mode : false);
         setStatus(next);
       } catch {
         if (!guard.signal.aborted) {
           onInput(false);
+          onSpeech({ available: false, enabled: false, mode: localChat ? 'local' : 'synthetic' });
           onAudio(false);
           setStatus(undefined);
         }
@@ -82,7 +89,7 @@ export function ChannelsPanel({
       clearInterval(timer);
       guard.abort();
     };
-  }, [version, user, onAudio, onInput, reset]);
+  }, [version, user, onAudio, onSpeech, onInput, reset]);
   async function change(path: string, body?: unknown) {
     setFailed(false);
     try {
@@ -93,22 +100,9 @@ export function ChannelsPanel({
       setFailed(true);
     }
   }
-  if (!status || (!status.available.speech && !status.available.greeting)) return null;
+  if (!status || !status.available.greeting) return null;
   return (
     <section className="channel-panel" aria-label={text.panel}>
-      {status.available.speech && (
-        <label>
-          <input
-            type="checkbox"
-            checked={status.speech}
-            onChange={e => {
-              if (!e.target.checked) onAudio(false);
-              void change('/speech', { enabled: e.target.checked });
-            }}
-          />{' '}
-          {localChat ? text.localSpeech : text.speech}
-        </label>
-      )}
       {status.available.greeting && (
         <>
           <label>
@@ -184,7 +178,7 @@ export function useSpeech(allowed: boolean) {
         return;
       }
       play.id = ticket.id;
-      if (localChat && sentAt && ticket.committedAt) {
+      if (sentAt && ticket.committedAt) {
         const { committedAt, tone, config } = ticket;
         audio.oncanplay = () => {
           audio.oncanplay = null;

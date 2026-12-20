@@ -10,13 +10,18 @@ import { intentCases, extractionCases, traitSequences } from '../dist/understand
 test('209.1 · 双人标注题目隐藏金标和来源编号，拒绝漏题、同一评审和混批', () => {
   const a = packet('A'),
     b = packet('B');
+  const { aiModel, aiAnswers, ...oldCard } = a;
   expect(a.questions.length).toBeGreaterThan(700);
   expect(a.questions.every(q => /^[a-f0-9]{16}$/.test(q.id) && !('gold' in q) && !('tag' in q))).toBe(true);
+  expect(aiAnswers).toEqual(b.aiAnswers);
+  expect(a.questions.every(q => aiAnswers[q.id] !== undefined && aiAnswers[q.id] !== null)).toBe(true);
+  expect(aiModel).toContain('qwen3:8b');
   expect(() => scorePackets(a, b)).toThrow();
   for (const p of [a, b])
     for (const { id, task } of p.questions)
       p.answers[id] = task === 'intent' ? 'other' : task === 'extraction' ? { people: [], traits: [] } : [];
   const report = scorePackets(a, b);
+  expect(scorePackets(oldCard, b)).toEqual(report);
   expect(report.intent).toMatchObject({ kappa: null, meetsThreshold: false });
   expect(report.adjudicate).toEqual([]);
   expect(report.differsFromSource.length).toBeGreaterThan(0);
@@ -77,7 +82,18 @@ for (const which of ['legacy', 'v05'] as const) {
     cli('create');
     const a: ReturnType<typeof packet> = load('A'),
       b: ReturnType<typeof packet> = load('B');
-    expect([digest(a), digest(b)]).toEqual(issued[which]);
+    for (const [index, card] of [a, b].entries()) {
+      const bundled = new URL(
+        `../../web/public/review/cards/${which}-${card.reviewer.toLowerCase()}.json`,
+        import.meta.url
+      );
+      expect(JSON.parse(readFileSync(bundled, 'utf8'))).toEqual(card);
+      const { aiModel, aiAnswers, ...original } = card;
+      expect(digest(original)).toBe(issued[which][index]);
+      expect(aiModel).toContain('qwen3:8b');
+      expect(Object.keys(aiAnswers).sort()).toEqual(card.questions.map(q => q.id).sort());
+      expect(Object.values(aiAnswers).every(answer => answer !== null && answer !== undefined)).toBe(true);
+    }
     const source = which === 'v05' ? v05 : { intentCases, extractionCases, traitSequences };
     const id = (original: string) => digest([a.batch, original]).slice(0, 16);
     for (const p of [a, b]) {
@@ -106,7 +122,9 @@ for (const which of ['legacy', 'v05'] as const) {
       batch: a.batch,
       reviewer: 'C',
       questions: a.questions.filter(q => [intent, extraction].includes(q.id)),
-      answers: { [intent]: null, [extraction]: null }
+      answers: { [intent]: null, [extraction]: null },
+      aiModel: a.aiModel,
+      aiAnswers: { [intent]: a.aiAnswers[intent], [extraction]: a.aiAnswers[extraction] }
     });
     await expect(verifyReview(dir, which)).rejects.toThrow();
     c.answers[intent] = a.answers[intent];

@@ -8,7 +8,14 @@ import { greet } from './chat/greetings.js';
 import { chatRoutes } from './chat/routes.js';
 import { mlxTranscribe } from './chat/local-voice.js';
 import { createEngine, startRunner, type Engine } from './chat/engine.js';
-import { admitModel, createOllamaProvider, ollamaIntent, openaiProvider, syntheticProvider } from '@meetmomo/momo-llm';
+import {
+  admitModel,
+  createOllamaProvider,
+  ollamaIntent,
+  openaiProvider,
+  personalTiming,
+  syntheticProvider
+} from '@meetmomo/momo-llm';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
 
 // The composition root. Each profile in the configuration mounts its own engine and routes; nothing below
@@ -37,10 +44,16 @@ export function composeApi(app: Hono, db: Database, config: Config) {
         user => users.has(user) && (!admitted || admitted().includes(user))
       )
     );
+    if (config.local?.input) engine.transcribe = mlxTranscribe;
     // The safety lead's plan is reread for every case. The rehearsal mounts it with other trust material.
     const plan = synthetic.oncallPlan;
     if (plan) engine.oncall = { plan: () => loadPlan(plan), deliver: webhook };
     engine.channels = { ...synthetic.channels };
+    if (config.local?.speech && !synthetic.channels.speech) {
+      engine.localSpeech = config.local.speech;
+      engine.channels.speech = true;
+      engine.speechTimeoutMs = personalTiming.timeoutMs;
+    }
     if (engine.channels.greeting)
       timers.push(
         setInterval(() => {
@@ -51,13 +64,14 @@ export function composeApi(app: Hono, db: Database, config: Config) {
     const runner = startRunner(engine);
     runners.push(runner);
     const key = synthetic.sessionKey ?? randomBytes(32).toString('hex');
-    app.route('/api/chat', chatRoutes(engine, { key, users }, runner.wake));
+    app.route('/api/chat', chatRoutes(engine, { key, users, editableAgent: !!config.local }, runner.wake));
   }
 
   const local = config.local;
   if (local) {
     const ollama = createOllamaProvider(local.ollama);
     const engine = tune(createEngine(db, ollama.provider, isLocalUser));
+    engine.developerDiagnostics = true;
     if (local.input) engine.transcribe = mlxTranscribe;
     if (local.speech) {
       engine.localSpeech = local.speech;

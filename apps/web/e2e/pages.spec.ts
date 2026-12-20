@@ -47,12 +47,71 @@ test('窄屏下图标、名称、结果对齐，切换主题不影响检测', as
   }
 });
 
-test('本地评审入口打开独立标注页并保持同源本地处理', async ({ page }) => {
+test('本地评审入口打开独立标注页并保持同源本地处理', async ({ page, baseURL }) => {
+  const external = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.origin !== baseURL || url.pathname.startsWith('/api')) external.push(request.url());
+  });
   await page.goto('/local/review');
-  await expect(page.getByRole('link', { name: '独立标注', exact: true })).toBeVisible();
-  await page.getByRole('link', { name: '打开独立标注工具' }).click();
-  await expect(page.getByText('理解层评审 · 仅在本机处理')).toBeVisible();
-  await expect(page.getByRole('button', { name: '选择题卡或进度文件' })).toBeVisible();
-  await page.getByRole('button', { name: '加载旧题 A（755 道）' }).click();
-  await expect(page.getByText('评审 A · 已确认 0 / 755')).toBeVisible();
+  await page.waitForURL(/\/review\/labels(?:\.html)?$/);
+  await expect(page.locator('#status')).toContainText('评审 A · 已确认 0 / 570');
+  await expect(page.getByRole('button', { name: '导入题卡或进度文件' })).toBeVisible();
+  await expect(page.getByText('AI 当前答案', { exact: true })).toBeVisible();
+  await expect(page.locator('#ai-answer')).toHaveText(/^(?!暂无答案$).+/);
+  await expect(page.locator('#ai-source')).toContainText('题卡随附的当前结果');
+  await expect(page.locator('#expected-answer')).toHaveText('待填写');
+  const missing = await page.evaluate(() => {
+    const missing = [];
+    for (let i = 0; i < 570; i++) {
+      const answer = document.querySelector('#ai-answer').textContent;
+      if (!answer || answer === '暂无答案') missing.push(i + 1);
+      document.querySelector<HTMLButtonElement>('#next').click();
+    }
+    return missing;
+  });
+  expect(missing).toEqual([]);
+  expect(external).toEqual([]);
+});
+
+test('旧进度文件在同批内补齐 AI 答案，人工标注仍可继续', async ({ page }) => {
+  const first = '1'.repeat(16),
+    second = '2'.repeat(16);
+  const card = {
+    reviewer: 'A',
+    batch: 'a'.repeat(64),
+    questions: [
+      { id: first, task: 'intent', input: '今天出了太阳。' },
+      { id: second, task: 'sequence', messages: [{ input: '我每天早起。', conversation: 1, hours: 0 }] }
+    ],
+    answers: { [first]: null, [second]: null },
+    aiModel: 'fixture-model',
+    aiAnswers: { [first]: 'vent', [second]: ['routine'] }
+  };
+  await page.route('**/review/cards/v05-a.json', route => route.fulfill({ json: card }));
+  await page.goto('/review/labels.html');
+  await expect(page.locator('#status')).toContainText('评审 A · 已确认 0 / 2');
+  const older = { ...card, answers: { ...card.answers, [first]: 'share' } };
+  delete older.aiAnswers;
+  delete older.aiModel;
+  const fileChooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: '导入题卡或进度文件' }).click();
+  await (
+    await fileChooser
+  ).setFiles({
+    name: 'A.progress.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(older))
+  });
+  await expect(page.locator('#status')).toContainText('评审 A · 已确认 1 / 2');
+  await expect(page.locator('#ai-answer')).toHaveText('日常作息');
+  await expect(page.locator('#number')).toHaveValue('2');
+  await expect(page.locator('#expected-answer')).toHaveText('待填写');
+  await page.locator('#prev').click();
+  await expect(page.locator('#expected-answer')).toHaveText('日常分享');
+  await expect(page.locator('#ai-answer')).toHaveText('倾诉');
+  await page.reload();
+  await expect(page.locator('#status')).toContainText('评审 A · 已确认 1 / 2');
+  await expect(page.locator('#number')).toHaveValue('2');
+  await expect(page.locator('#ai-answer')).toHaveText('日常作息');
 });

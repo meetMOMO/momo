@@ -54,7 +54,7 @@ import { loginLimiter } from './login-limit.js';
 const claims = { iss: 'momo-local', aud: 'momo-api' };
 
 export type LoginConfig = { key: string } & (
-  { local: true } | { local?: false; users: Map<string, { password: string; region: string }> }
+  { local: true } | { local?: false; users: Map<string, { password: string; region: string }>; editableAgent?: boolean }
 );
 export async function authenticate(token: string | undefined, config: LoginConfig): Promise<Session> {
   if (!token) throw new Denied(401);
@@ -80,6 +80,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   const db = engine.db;
   const cookie = config.local ? 'momo_local_session' : 'momo_session';
   const path = config.local ? '/api/local' : '/api/chat';
+  const editableAgent = config.local || config.editableAgent === true;
   const app = new Hono<{ Variables: { session: Session } }>();
   const attempts = loginLimiter(() => engine.clock().getTime());
   app.onError((error, c) => {
@@ -165,8 +166,10 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     await next();
     requireAdmission(engine, session.user);
   });
-  if (config.local) {
+  if (config.local || engine.transcribe) {
     app.post('/transcribe', c => transcribe(engine, c.get('session'), c.req.raw));
+  }
+  if (editableAgent) {
     app.put('/agent', async c => {
       const session = c.get('session');
       const profile = agentInput.parse(await c.req.json());
@@ -199,7 +202,11 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     c.json(
       (await authorized(db, c.get('session'), async (tx, a) => ({
         user: a.user_id,
-        available: config.local ? { ...engine.channels, input: !!engine.transcribe } : engine.channels,
+        available: {
+          ...engine.channels,
+          ...(config.local || engine.transcribe ? { input: !!engine.transcribe } : {}),
+          ...(engine.localSpeech ? { localSpeech: true } : {})
+        },
         greeting: a.greeting && engine.channels.greeting,
         speech: a.speech && engine.channels.speech,
         paused: !!a.paused_at,
@@ -373,7 +380,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     return c.json(
       (await authorized(db, s, async tx => ({
         user: s.user,
-        ...(config.local ? { agent: await readAgent(tx, s.user) } : {}),
+        ...(editableAgent ? { agent: await readAgent(tx, s.user) } : {}),
         conversations: (
           await tx.execute<{ id: string; created_at: string }>(
             sql`select id,created_at from conversations where revoked_at is null order by created_at desc`
@@ -469,7 +476,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
       // Subscribe before reading so a commit during status() or writeSSE() also interrupts the wait.
       const key = `${s.user}/${conversationId}`;
       const listeners = engine.commitListeners;
-      let change = config.local && engine.localSpeech ? Promise.withResolvers<void>() : undefined;
+      let change = engine.localSpeech ? Promise.withResolvers<void>() : undefined;
       const signal = () => change?.resolve();
       const unsubscribe = () => {
         const group = listeners.get(key);

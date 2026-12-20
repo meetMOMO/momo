@@ -39,6 +39,10 @@ export const relationTypes = [
 export type RelationType = (typeof relationTypes)[number];
 export const traitCategories = ['routine', 'living', 'diet', 'work_style'] as const;
 export type TraitCategory = (typeof traitCategories)[number];
+// Preset voices exposed by the local TTS receiver. The field is optional so profiles
+// saved before voice settings existed continue to decode as the Serena default.
+export const agentVoices = ['Serena', 'Vivian'] as const;
+export type AgentVoice = (typeof agentVoices)[number];
 // A confirmed person. `aliasSources` names the message each learned alias came from, so deleting that message
 // drops the alias. The name, the relation and the first alias come from the person's own source.
 export type PersonRecord = {
@@ -87,6 +91,7 @@ export const agentInput = z.strictObject({
     .regex(/^[\p{L}\p{N}][\p{L}\p{M}\p{N} .·_-]*$/u),
   description: text(300),
   style: text(120),
+  voice: z.enum(agentVoices).optional(),
   version: z.number().int().nonnegative()
 });
 // Edits of a confirmed person on the memory page. Each names the revision the user saw.
@@ -154,7 +159,7 @@ export type History = {
 export type InboxItem = { id: string; body: string; sent_at: string; read_at: string | null };
 export type Channels = {
   user: string;
-  available: { greeting: boolean; speech: boolean; input?: boolean };
+  available: { greeting: boolean; speech: boolean; input?: boolean; localSpeech?: boolean };
   greeting: boolean;
   speech: boolean;
   paused: boolean;

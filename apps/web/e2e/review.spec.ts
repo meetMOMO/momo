@@ -253,6 +253,12 @@ test('209 · 离线裁决从首个未填题续填，空候选需确认，回件�
       },
       { id: third, task: 'sequence', messages: [{ input: '今天想吃面。', conversation: 1, hours: 0 }] }
     ],
+    aiModel: 'fixture-model',
+    aiAnswers: {
+      [first]: 'advice',
+      [second]: { people: [{ action: 'new', relation: 'friend', name: '小夏' }], traits: ['living'] },
+      [third]: []
+    },
     answers: { [first]: null, [second]: null, [third]: null }
   };
   const open = (data?) =>
@@ -265,8 +271,15 @@ test('209 · 离线裁决从首个未填题续填，空候选需确认，回件�
   await open({ ...card, answers: {} });
   await expect(page.locator('#message')).toContainText('无法打开');
   await open(card);
+  await expect(page.locator('#ai-answer')).toHaveText('寻求建议');
+  await expect(page.locator('#ai-source')).toContainText('fixture-model');
+  await expect(page.locator('#expected-answer')).toHaveText('待填写');
   await page.getByLabel('日常分享').check();
+  await expect(page.locator('#expected-answer')).toHaveText('日常分享');
+  await expect(page.locator('#ai-answer')).toHaveText('寻求建议');
   await page.locator('#save').click();
+  await expect(page.locator('#ai-answer')).toHaveText('新增 · 朋友 · 小夏\n生活方式');
+  await expect(page.locator('#expected-answer')).toHaveText('待填写');
   const save = page.locator('#download');
   const draft = await downloadJson(page, save, 'C.progress.json');
   expect(draft).toEqual({ ...card, answers: { ...card.answers, [first]: 'share' } });
@@ -274,6 +287,7 @@ test('209 · 离线裁决从首个未填题续填，空候选需确认，回件�
   await page.goto(url);
   await open(draft);
   await expect(page.locator('#known')).toContainText('夏雨');
+  await expect(page.locator('#ai-answer')).toHaveText('新增 · 朋友 · 小夏\n生活方式');
   await page.locator('#person').click();
   await page.getByLabel('操作').selectOption('alias');
   await page.getByLabel('关系').selectOption('friend');
@@ -281,6 +295,8 @@ test('209 · 离线裁决从首个未填题续填，空候选需确认，回件�
   await save.click();
   await expect(page.locator('#message')).toContainText('先确认');
   await page.locator('#save').click();
+  await expect(page.locator('#ai-answer')).toHaveText('没有候选');
+  await expect(page.locator('#expected-answer')).toHaveText('待填写');
   await page.locator('#save').click();
   await expect(page.locator('#message')).toContainText('没有候选');
   await page.getByLabel('没有候选').check();

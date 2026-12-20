@@ -46,6 +46,15 @@ let data,
   index,
   editing = false,
   unsaved = false;
+const defaultCardUrl = '/review/cards/v05-a.json';
+const hosted = ['http:', 'https:'].includes(location.protocol);
+const loadCard = async url => {
+  const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
+  if (!response.ok) throw Error();
+  return response.json();
+};
+const defaultCard = hosted ? loadCard(defaultCardUrl).catch(() => null) : Promise.resolve(null);
+const progressKey = packet => `momo.review.v05.${packet.batch}.${packet.reviewer}`;
 const node = (tag, text = '') => {
   const el = document.createElement(tag);
   el.textContent = text;
@@ -63,6 +72,52 @@ function valid(q, answer) {
   if (q.task === 'intent') return typeof answer === 'string' && Object.hasOwn(intent, answer);
   if (q.task === 'sequence') return validTraits(answer);
   return Array.isArray(answer?.people) && answer.people.every(validPerson) && validTraits(answer.traits);
+}
+function answerFor(q) {
+  const answer = data.aiAnswers && Object.hasOwn(data.aiAnswers, q.id) ? data.aiAnswers[q.id] : q.aiAnswer;
+  return valid(q, answer) ? answer : undefined;
+}
+async function withBundledAnswers(packet) {
+  if (!hosted || packet?.aiAnswers || !Array.isArray(packet?.questions) || packet.questions.some(q => 'aiAnswer' in q))
+    return packet;
+  let bundled = await defaultCard;
+  if (bundled?.batch !== packet.batch) bundled = await loadCard('/review/cards/legacy-a.json').catch(() => null);
+  if (bundled?.batch !== packet.batch || !bundled.aiAnswers) return packet;
+  return {
+    ...packet,
+    aiModel: bundled.aiModel,
+    aiAnswers: Object.fromEntries(
+      packet.questions.filter(q => Object.hasOwn(bundled.aiAnswers, q.id)).map(q => [q.id, bundled.aiAnswers[q.id]])
+    )
+  };
+}
+function personText(person) {
+  return [action[person.action], relation[person.relation], person.name].filter(Boolean).join(' · ');
+}
+function formatAnswer(q, answer, empty = '暂无答案') {
+  if (answer === null || answer === undefined) return empty;
+  if (q.task === 'intent') return intent[answer] ?? String(answer);
+  const people = q.task === 'sequence' ? [] : (answer.people ?? []).map(personText);
+  const traits = (q.task === 'sequence' ? answer : (answer.traits ?? [])).map(value => trait[value] ?? String(value));
+  const lines = [...people, ...traits];
+  return lines.length ? lines.join('\n') : '没有候选';
+}
+function readDraftAnswer(q) {
+  if (q.task === 'intent') return byId('form').elements.choice?.value || null;
+  const people = [],
+    traits = [];
+  for (const row of byId('rows').children) {
+    const [first, second, name] = row.children;
+    if (row.dataset.type === 'person') {
+      if (!first.value || !second.value) return null;
+      people.push({ action: first.value, relation: second.value, name: name.value.trim() || null });
+    } else if (first.value) traits.push(first.value);
+  }
+  if (!people.length && !traits.length) return byId('none').checked ? [] : null;
+  return q.task === 'sequence' ? traits : { people, traits };
+}
+function renderExpected(q, answer = data.answers[q.id]) {
+  byId('expected-answer').textContent = formatAnswer(q, answer, answer === null ? '待填写' : '没有候选');
 }
 function select(name, choices, value) {
   const el = node('select');
@@ -94,6 +149,7 @@ function addRow(type, item) {
     row.remove();
     syncNone();
     editing = true;
+    if (data && index >= 0) renderExpected(data.questions[index], readDraftAnswer(data.questions[index]));
   };
   row.append(remove);
   byId('rows').append(row);
@@ -111,7 +167,7 @@ function show(at) {
   byId('number').max = total;
   byId('progress').max = total;
   byId('progress').value = count;
-  byId('status').textContent = '评审 ' + data.reviewer + ' · 已确认 ' + count + ' / ' + total;
+  byId('status').textContent = '评审 ' + data.reviewer + ' · 已确认 ' + count + ' / ' + total + ' · 本机已保存';
   byId('meta').textContent = '第 ' + (at + 1) + ' 题 · ' + (answer === null ? '待填写' : '已确认') + ' · ' + q.id;
   byId('title').textContent = titles[q.task];
   byId('prev').disabled = at === 0;
@@ -131,6 +187,16 @@ function show(at) {
       text.append(node('small', '会话 ' + m.conversation + ' · 第 ' + m.hours + ' 小时'), node('blockquote', m.input));
   } else text.append(node('blockquote', q.input));
   byId('hint').textContent = hints[q.task];
+  const aiAnswer = answerFor(q);
+  byId('ai-answer').textContent = formatAnswer(q, aiAnswer);
+  const aiModel = data.aiModel ?? q.aiModel;
+  byId('ai-source').textContent =
+    aiAnswer === null || aiAnswer === undefined
+      ? '这道题卡未附带模型预测'
+      : aiModel
+        ? '题卡随附的当前结果 · ' + aiModel
+        : '题卡随附的当前模型结果';
+  renderExpected(q, answer);
   byId('options').replaceChildren();
   byId('rows').replaceChildren();
   byId('add').hidden = q.task === 'intent';
@@ -170,8 +236,41 @@ function nextBlank() {
   }
   return -1;
 }
-function openPacket(packet) {
-  const { reviewer, batch, questions, answers } = packet;
+function readLocalProgress(packet) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(progressKey(packet)) ?? 'null');
+    if (
+      !saved ||
+      saved.batch !== packet.batch ||
+      saved.reviewer !== packet.reviewer ||
+      !saved.answers ||
+      Object.keys(saved.answers).length !== packet.questions.length ||
+      !packet.questions.every(question => Object.hasOwn(saved.answers, question.id))
+    )
+      return null;
+    return saved;
+  } catch {
+    return null;
+  }
+}
+function persistProgress() {
+  if (!data) return;
+  try {
+    localStorage.setItem(
+      progressKey(data),
+      JSON.stringify({ version: 1, batch: data.batch, reviewer: data.reviewer, index, answers: data.answers })
+    );
+  } catch {
+    message('本机存储不可用，请定期导出进度。');
+  }
+}
+function openPacket(packet, restore = false) {
+  const saved = restore ? readLocalProgress(packet) : null;
+  const candidate = {
+    ...packet,
+    answers: { ...packet.answers, ...(saved?.answers ?? {}) }
+  };
+  const { reviewer, batch, questions, answers } = candidate;
   if (
     !['A', 'B', 'C'].includes(reviewer) ||
     !/^[a-f0-9]{64}$/.test(batch) ||
@@ -191,45 +290,36 @@ function openPacket(packet) {
     )
   )
     throw Error();
-  data = packet;
+  data = candidate;
   index = -1;
   const first = nextBlank();
-  show(first < 0 ? 0 : first);
+  const savedIndex = Number.isInteger(saved?.index) ? Math.max(0, Math.min(saved.index, questions.length - 1)) : null;
+  show(savedIndex ?? (first < 0 ? 0 : first));
+  persistProgress();
   byId('intro').hidden = true;
   byId('workspace').hidden = byId('download').hidden = false;
 }
-byId('open').onclick = () => byId('file').click();
+byId('open').onclick = () => {
+  if (!editing || confirm('本题还有未确认的修改，放弃这些修改并打开其他题卡？')) byId('file').click();
+};
 byId('file').onchange = async event => {
   const file = event.target.files[0];
   if (!file) return;
   try {
-    openPacket(JSON.parse(await file.text()));
+    openPacket(await withBundledAnswers(JSON.parse(await file.text())));
   } catch {
-    message('无法打开。请选择有效的 A、B、C 题卡或进度文件。');
+    message('无法打开。请选择有效的新题 A、B、C 题卡或进度文件。');
   }
   event.target.value = '';
 };
-for (const button of document.querySelectorAll('[data-card]')) {
-  fetch(button.dataset.card, { credentials: 'same-origin' })
-    .then(response => {
-      if (!response.ok) throw Error();
-      return response.json();
-    })
-    .then(packet => {
-      button.hidden = false;
-      byId('card-options').hidden = false;
-      button.onclick = () => {
-        try {
-          openPacket(packet);
-        } catch {
-          message('本机题卡无效，请重新生成题卡。');
-        }
-      };
-    })
-    .catch(() => {
-      button.hidden = true;
-    });
-}
+defaultCard
+  .then(packet => {
+    if (!data && packet) openPacket(packet, true);
+    else if (!data && hosted) throw Error();
+  })
+  .catch(() => {
+    if (!data) message('新题加载失败，请导入有效的新题 A、B、C 题卡或进度文件。');
+  });
 for (const type of ['person', 'trait'])
   byId(type).onclick = () => {
     addRow(type);
@@ -240,6 +330,7 @@ for (const type of ['person', 'trait'])
 byId('form').oninput = () => {
   editing = true;
   message('');
+  renderExpected(data.questions[index], readDraftAnswer(data.questions[index]));
 };
 byId('form').onsubmit = event => {
   event.preventDefault();
@@ -262,6 +353,7 @@ byId('form').onsubmit = event => {
   unsaved = true;
   const at = nextBlank();
   show(at < 0 ? index : at);
+  persistProgress();
   if (at < 0) message('已全部确认，请下载完整回件。');
 };
 byId('prev').onclick = () => go(index - 1);

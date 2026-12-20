@@ -182,6 +182,34 @@ test('智能体仅在本机按账号保存，版本冲突不能静默覆盖', as
   assert.deepEqual(await relations(), []);
 });
 
+test('开发模拟聊天可编辑智能体和音色，各账号的资料保持独立', async t => {
+  const { a, b, engine, config } = await fixture(t);
+  const app = chatRoutes(engine, { ...config, editableAgent: true }, () => {});
+  const request = (cookie: string, path: string, method = 'GET', body?: unknown) =>
+    asTest(
+      app.request(path, {
+        method,
+        headers: { cookie, 'X-Momo': 'chat', 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body)
+      })
+    );
+  const get = async (cookie: string) => (await request(cookie, '/conversations')).json();
+  const { agent } = await get(a.cookie);
+  assert.deepEqual(agent, { name: 'Momo', description: '', style: '', version: 0 });
+  assert.equal((await request('', '/conversations')).status, 401);
+  const simulated = await a.request('/conversations');
+  assert.equal(simulated.status, 200);
+  assert.equal((await simulated.json()).agent, undefined);
+  const edit = { ...agent, name: '松果', description: '旅行搭档', style: '简洁', voice: 'Vivian' };
+  assert.equal((await a.request('/agent', 'PUT', edit)).status, 404);
+  const updated = await request(a.cookie, '/agent', 'PUT', edit);
+  assert.equal(updated.status, 200);
+  assert.deepEqual(await updated.json(), { ...edit, version: 1 });
+  assert.deepEqual((await get(a.cookie)).agent, { ...edit, version: 1 });
+  assert.deepEqual((await get(b.cookie)).agent, agent);
+  assert.equal((await request(a.cookie, '/agent', 'PUT', edit)).status, 409);
+});
+
 test('生成期间编辑智能体，只有重新生成并审核的版本会提交', async t => {
   const { a, provider } = await fixture(t);
   provider.localModel = 'qwen3:8b';
@@ -350,6 +378,21 @@ async function localAccount(t?) {
   const replies = async () => (await (await request(`/conversations/${id}/turns`)).json()).replies;
   return { engine, provider, request, send, run, query, replies };
 }
+
+test('开发模式在安全检查失败时显示允许的具体原因', async t => {
+  const { engine, provider, send, run, replies, query } = await localAccount(t);
+  engine.developerDiagnostics = true;
+  engine.screenTimeoutMs = 20;
+  provider.screen = async () => new Promise(() => {});
+  await send('周末想去爬山');
+  await run();
+  const [reply] = await replies();
+  assert.equal(reply.kind, 'fault');
+  assert.match(reply.reply, /开发模式诊断：安全检查在 20 毫秒内没有返回结果/);
+  assert.match(reply.reply, /实际耗时 \d+ 毫秒/);
+  assert.doesNotMatch(reply.reply, /sensitive|fixture/);
+  assert.deepEqual(await query(sql`select screen from turns`), [{ screen: 'fault:timeout' }]);
+});
 
 test('004.3 · 裁剪长对话后，生成中改设置按最新版本审核提交；恢复默认保留授权、记忆和关系状态', async t => {
   const { provider, request, send, run, query, replies } = await localAccount(t);

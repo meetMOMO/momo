@@ -388,7 +388,14 @@ pnpm eval:labels create .review-kits/v05-labels
 node scripts/review/seven-day.mjs create .review-kits/v05-seven-day.json
 ```
 
-评审人各取 `A.json` 或 `B.json`，只填 `answers` 下对应编号。意图填单一标签，画像序列填类别数组，抽取填 `{"people":[{"name":"小林","action":"new","relation":"friend"}],"traits":[]}` 这样的对象，缺项用空数组。人物动作可选 `new`、`alias` 和 `end`，无姓名填 `null`。类别和关系使用题卡列出的枚举。两人独立完成后核对 κ、分歧及与原标注不同的编号，另行裁决，保留原始评分。
+评审人各取 `A.json` 或 `B.json`，只填 `answers` 下对应编号。每题左侧显示 `aiAnswers` 中的模型预测，`aiModel` 记录模型指纹和规则版本。意图填单一标签，画像序列填类别数组，抽取填 `{"people":[{"name":"小林","action":"new","relation":"friend"}],"traits":[]}` 这样的对象，缺项用空数组。人物动作可选 `new`、`alias` 和 `end`，无姓名填 `null`。类别和关系使用题卡列出的枚举。两人独立完成后核对 κ、分歧及与原标注不同的编号，另行裁决，保留原始评分。
+
+刷新题卡的模型预测时，先构建评估应用，再用本机 `qwen3:8b` 运行两批合成题。该命令支持断点续跑，完整结果生成后将 `review-predictions.ts` 放入 `apps/eval/src/understand-data/`，重新构建并用 `eval:labels create` 导出两批 A/B 题卡，更新 Web 内置题卡。
+
+```bash
+pnpm nx run @meetmomo/momo-eval:build
+node scripts/review/predict-labels.mjs .review-kits/label-predictions
+```
 
 七天试聊卡由试聊者逐日填写 `YYYY-MM-DD` 日期、新会话代号和当日配置。模型栏含指纹，审核栏含输入检查和输出审核版本，账号用同一虚构代号。每项记录轮次或页面操作编号及 `pass` 或 `fail`，失败填写偏差和复测负责人代号。同一会话的消息轮次不能重复。确认习惯、忘记住址、查看习惯和登录单列为页面操作。最后填写是否愿意继续聊天、简要原因和决定性聊天轮次。工具只校验记录格式与一致性，仍需人核对内容及身份。
 

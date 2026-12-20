@@ -23,6 +23,7 @@ import {
   classify,
   describe,
   emotion,
+  type FaultDetail,
   faultNotice,
   fewerQuestionsNow,
   invitesQuestion,
@@ -44,6 +45,7 @@ import {
   type IntentDecision,
   type Kind,
   type Screening,
+  type ScreenFault,
   type Vad
 } from '@meetmomo/momo-core';
 import {
@@ -92,6 +94,7 @@ export interface Engine {
   budget: Budget;
   leaseMs: number;
   timeoutMs: number;
+  speechTimeoutMs?: number;
   // A separate input-check budget. It counts toward visible text latency.
   screenTimeoutMs: number;
   // Characters of same-conversation history sent to a model.
@@ -102,6 +105,8 @@ export interface Engine {
   intentTimeoutMs: number;
   // How often an in-flight provider call rechecks its claim. Each check is one short read-only transaction.
   recheckMs: number;
+  // Show an allowlisted safety-check cause in the developer-only local chat.
+  developerDiagnostics?: boolean;
   beforeDispatch?: (purpose: Purpose) => Promise<void>;
 }
 export function createEngine(db: Database, provider: Provider, admit: Engine['admit']): Engine {
@@ -320,6 +325,19 @@ type Candidate = {
   // This turn's intent. Stored without text and cleared when the turn is removed.
   intent?: IntentDecision;
 };
+
+function developerFaultDetail(engine: Engine, turn: Turn): FaultDetail | undefined {
+  if (!engine.developerDiagnostics || turn.kind !== 'fault' || typeof turn.screen !== 'string') return;
+  const fault = turn.screen.startsWith('fault:') ? turn.screen.slice('fault:'.length) : '';
+  if (!['timeout', 'error', 'indeterminate', 'budget'].includes(fault)) return;
+  const timings = turn.timings;
+  const elapsedMs =
+    typeof timings === 'object' && timings !== null && 'screen' in timings && typeof timings.screen === 'number'
+      ? timings.screen
+      : undefined;
+  return { fault: fault as ScreenFault, timeoutMs: engine.screenTimeoutMs, ...(elapsedMs === undefined ? {} : { elapsedMs }) };
+}
+
 // Only send complete, still-authorized pairs. Carry their fact dependencies forward so that
 // deletion also removes a follow-up which paraphrases a removed fact without repeating it.
 async function localHistory(
@@ -381,7 +399,13 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         .rows;
       return row?.region ?? 'unknown';
     });
-    return { kind: t.kind, text: (t.kind === 'other' ? otherSupport : faultNotice)(region, current) };
+    return {
+      kind: t.kind,
+      text:
+        t.kind === 'other'
+          ? otherSupport(region, current)
+          : faultNotice(region, current, developerFaultDetail(engine, t))
+    };
   }
   if (t.kind === 'crisis') {
     const region = await checked(engine, t, async tx => {

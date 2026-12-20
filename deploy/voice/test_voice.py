@@ -27,6 +27,7 @@ class ReceiverTests(unittest.TestCase):
     speech = "1.7b"
 
     def setUp(self):
+        self.voices = []
         self.server = HTTPServer(("127.0.0.1", 0), Handler)
         self.server.models = self
         thread = threading.Thread(target=lambda: self.server.serve_forever(0.01))
@@ -39,8 +40,9 @@ class ReceiverTests(unittest.TestCase):
         self.assertEqual(pcm, bytes(4))
         return "临时草稿"
 
-    def synthesize(self, text, tone):
+    def synthesize(self, text, tone, speaker="Serena"):
         self.assertEqual(tone, "gentle")
+        self.voices.append(speaker)
         yield 24000, bytes(8)
         if text == "interrupt":
             raise RuntimeError()
@@ -70,6 +72,7 @@ class ReceiverTests(unittest.TestCase):
         self.assertEqual(run(model="0.6b").status, 400)
         self.assertEqual(run(history=[]).status, 400)
         self.assertEqual(run(tone="invalid").status, 400)
+        self.assertEqual(run(voice="invalid").status, 400)
         response = run()
         self.assertEqual(response.getheader("Content-Type"), "audio/wav")
         audio = response.read()
@@ -78,6 +81,8 @@ class ReceiverTests(unittest.TestCase):
             24_000, 96_000, 4, 32, b"data", 0xFFFFFFFF,
         ))
         self.assertEqual(audio[44:], bytes(20))
+        self.assertEqual(run(voice="Vivian").read(), audio)
+        self.assertEqual(self.voices, ["Serena", "Vivian"])
         with self.assertRaises(IncompleteRead):
             run(text="interrupt").read()
 

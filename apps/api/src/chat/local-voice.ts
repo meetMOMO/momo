@@ -26,11 +26,12 @@ export const mlxTranscribe: Transcribe = async (pcm, signal) => {
   return value.text;
 };
 
-export function mlxSpeech(model: SpeechModel, text: string, tone: string, signal: AbortSignal) {
+export function mlxSpeech(model: SpeechModel, text: string, tone: string, signal: AbortSignal, voice?: string) {
+  const body = { text, tone, model, ...(voice && voice !== 'Serena' ? { voice } : {}) };
   return fetch(origin + '/synthesize', {
     method: 'POST',
     headers: { ...headers, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text, tone, model }),
+    body: JSON.stringify(body),
     redirect: 'error',
     signal
   });

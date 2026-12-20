@@ -92,6 +92,7 @@ export const ReplyMessage = memo(function ReplyMessage({
   recordingUrl?: string;
 }) {
   const [result, setResult] = useState<'copied' | 'copyFailed'>();
+  const [recordingDuration, setRecordingDuration] = useState(0);
   useEffect(() => {
     if (!result) return;
     const timer = setTimeout(() => setResult(undefined), 2200);
@@ -112,14 +113,13 @@ export const ReplyMessage = memo(function ReplyMessage({
     <article data-reply-id={item.reply_id} data-reply-kind={item.kind}>
       {recordingUrl ? (
         <div className="mine voice-message">
-          <VoicePlayback src={recordingUrl} />
-          <span className="voice-transcript">识别文字：{item.input}</span>
+          <VoicePlayback src={recordingUrl} transcript={item.input} onDurationChange={setRecordingDuration} />
         </div>
       ) : (
         <p className="mine">{item.input}</p>
       )}
       <div className="reply-row">
-        <p>{item.reply}</p>
+        <AnimatedReply text={item.reply} duration={recordingDuration} />
         <button
           type="button"
           className="copy-reply"
@@ -142,12 +142,47 @@ export const ReplyMessage = memo(function ReplyMessage({
   );
 });
 
-function VoicePlayback({ src }: { src: string }) {
+function AnimatedReply({ text, duration }: { text: string; duration: number }) {
+  const [visible, setVisible] = useState(text);
+
+  useEffect(() => {
+    const characters = Array.from(text);
+    if (!duration || !Number.isFinite(duration) || !characters.length) {
+      setVisible(text);
+      return;
+    }
+    let frame = 0;
+    const startedAt = performance.now();
+    const animate = (now: number) => {
+      const progress = Math.min(1, (now - startedAt) / (duration * 1000));
+      const count = Math.floor(progress * characters.length);
+      setVisible(characters.slice(0, count).join(''));
+      if (progress < 1) frame = requestAnimationFrame(animate);
+      else setVisible(text);
+    };
+    setVisible('');
+    frame = requestAnimationFrame(animate);
+    return () => cancelAnimationFrame(frame);
+  }, [duration, text]);
+
+  return <p aria-label={text}>{visible}</p>;
+}
+
+function VoicePlayback({
+  src,
+  transcript,
+  onDurationChange
+}: {
+  src: string;
+  transcript: string;
+  onDurationChange: (duration: number) => void;
+}) {
   const audio = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
   const [position, setPosition] = useState(0);
   const [duration, setDuration] = useState(0);
   const percent = duration ? Math.min(100, (position / duration) * 100) : 0;
+
   const format = (value: number) => {
     const seconds = Math.floor(value);
     return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
@@ -155,8 +190,13 @@ function VoicePlayback({ src }: { src: string }) {
   async function toggle() {
     if (!audio.current) return;
     if (audio.current.paused) {
-      await audio.current.play();
-      setPlaying(true);
+      setPosition(audio.current.currentTime);
+      try {
+        await audio.current.play();
+        setPlaying(true);
+      } catch {
+        setPlaying(false);
+      }
     } else {
       audio.current.pause();
       setPlaying(false);
@@ -168,42 +208,51 @@ function VoicePlayback({ src }: { src: string }) {
     setPosition(audio.current.currentTime);
   }
   return (
-    <div className="voice-player">
-      <button
-        type="button"
-        className="voice-play"
-        aria-label={playing ? '暂停录音' : '回听我的录音'}
-        onClick={() => void toggle()}
-      >
-        {playing ? <Pause size={16} /> : <Play size={16} />}
-      </button>
-      <div className="voice-player-main">
-        <span>我的录音</span>
-        <input
-          type="range"
-          min="0"
-          max="100"
-          step="0.1"
-          value={percent}
-          aria-label="录音进度"
-          onChange={event => seek(Number(event.target.value))}
+    <>
+      <div className="voice-player">
+        <button
+          type="button"
+          className="voice-play"
+          aria-label={playing ? '暂停录音' : '回听我的录音'}
+          onClick={() => void toggle()}
+        >
+          {playing ? <Pause size={16} /> : <Play size={16} />}
+        </button>
+        <div className="voice-player-main">
+          <span>我的录音</span>
+          <input
+            type="range"
+            min="0"
+            max="100"
+            step="0.1"
+            value={percent}
+            aria-label="录音进度"
+            onChange={event => seek(Number(event.target.value))}
+          />
+        </div>
+        <time>
+          {format(position)} / {format(duration)}
+        </time>
+        <audio
+          ref={audio}
+          preload="metadata"
+          src={src}
+          onLoadedMetadata={event => {
+            const nextDuration = event.currentTarget.duration;
+            const validDuration = Number.isFinite(nextDuration) && nextDuration > 0 ? nextDuration : 0;
+            setDuration(validDuration);
+            onDurationChange(validDuration);
+          }}
+          onTimeUpdate={event => setPosition(event.currentTarget.currentTime)}
+          onEnded={event => {
+            event.currentTarget.currentTime = 0;
+            setPlaying(false);
+            setPosition(0);
+          }}
         />
       </div>
-      <time>
-        {format(position)} / {format(duration)}
-      </time>
-      <audio
-        ref={audio}
-        preload="metadata"
-        src={src}
-        onLoadedMetadata={event => setDuration(event.currentTarget.duration || 0)}
-        onTimeUpdate={event => setPosition(event.currentTarget.currentTime)}
-        onEnded={() => {
-          setPlaying(false);
-          setPosition(0);
-        }}
-      />
-    </div>
+      <span className="voice-transcript">识别文字：{transcript}</span>
+    </>
   );
 }
 

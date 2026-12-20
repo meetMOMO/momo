@@ -110,6 +110,7 @@ export function ModelPicker({ models, language }: { models: ModelSelection; lang
         </span>
       ) : (
         <select
+          className="ui-select"
           aria-label={uiText(language, 'chatModel')}
           title={label(selected)}
           value={selected.provider}

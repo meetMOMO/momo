@@ -16,6 +16,7 @@ const copy = {
     permission: '麦克风不可用',
     unsupported: '浏览器不支持录音',
     detector: '语音检测不可用',
+    unavailable: '本机语音输入未启用',
     duration: '录音超过 90 秒',
     empty: '没有听清',
     failed: '语音识别失败',
@@ -33,6 +34,7 @@ const copy = {
     permission: 'Microphone unavailable',
     unsupported: 'Recording is not supported',
     detector: 'Speech detection unavailable',
+    unavailable: 'Local voice input is not enabled',
     duration: 'Recording is longer than 90 seconds',
     empty: 'No speech detected',
     failed: 'Transcription failed',
@@ -92,25 +94,36 @@ function wav(samples: Float32Array) {
 export function VoiceInput({
   language,
   submit,
-  cancel
+  cancel,
+  onActiveChange,
+  onCallChange,
+  available = true
 }: {
   language: UiLanguage;
   submit: VoiceSubmit;
   cancel: RefObject<StopVoice>;
+  onActiveChange: (active: boolean) => void;
+  onCallChange: (active: boolean) => void;
+  available?: boolean;
 }) {
   const text = copy[language];
   const [mode, setMode] = useState<VoiceMode>();
   const [status, setStatus] = useState<Status>();
   const [problem, setProblem] = useState<Problem>();
-  const current = useRef<{ controller: AbortController; finish?: () => void } | null>(null);
-  const actions = useRef({ submit });
+  const current = useRef<{ controller: AbortController; mode: VoiceMode; finish?: () => void } | null>(null);
+  const actions = useRef({ submit, onActiveChange, onCallChange });
   useLayoutEffect(() => {
-    actions.current = { submit };
+    actions.current = { submit, onActiveChange, onCallChange };
   });
 
   function stop(problem?: Problem) {
-    current.current?.controller.abort();
+    const active = current.current;
     current.current = null;
+    if (active) {
+      active.controller.abort();
+      actions.current.onActiveChange(false);
+      if (active.mode === 'call') actions.current.onCallChange(false);
+    }
     setMode(undefined);
     setStatus(undefined);
     setProblem(problem);
@@ -127,15 +140,22 @@ export function VoiceInput({
       cancel.current = () => {};
       window.removeEventListener('offline', offline);
       window.removeEventListener('pagehide', leave);
-      current.current?.controller.abort();
+      const active = current.current;
       current.current = null;
+      if (active) {
+        active.controller.abort();
+        actions.current.onActiveChange(false);
+        if (active.mode === 'call') actions.current.onCallChange(false);
+      }
     };
   }, [cancel]);
 
   async function start(nextMode: VoiceMode) {
     if (current.current) return;
     const controller = new AbortController();
-    current.current = { controller };
+    current.current = { controller, mode: nextMode };
+    actions.current.onActiveChange(true);
+    if (nextMode === 'call') actions.current.onCallChange(true);
     const { signal } = controller;
     const manual = nextMode === 'record';
     setMode(nextMode);
@@ -208,7 +228,7 @@ export function VoiceInput({
           type="button"
           className="voice-icon"
           aria-label={text.call}
-          title={text.call}
+          title={available ? text.call : text.unavailable}
           onClick={() => void start('call')}
         >
           <Phone size={18} />
@@ -217,7 +237,7 @@ export function VoiceInput({
           type="button"
           className="voice-icon"
           aria-label={text.record}
-          title={text.record}
+          title={available ? text.record : text.unavailable}
           onClick={() => void start('record')}
         >
           <Mic size={18} />

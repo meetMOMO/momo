@@ -162,15 +162,22 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(data)
             if (
                 not isinstance(body, dict)
-                or set(body) != {"text", "tone", "model"}
+                or set(body) not in ({"text", "tone", "model"}, {"text", "tone", "model", "voice"})
                 or body["model"] != models.speech
                 or body["tone"] not in STYLE
+                or body.get("voice", "Serena") not in ("Serena", "Vivian")
                 or not isinstance(body["text"], str)
                 or not body["text"].strip()
                 or len(body["text"]) > 4000
             ):
                 return self.finish_response(400)
-            with contextlib.closing(models.synthesize(body["text"], body["tone"])) as parts:
+            voice = body.get("voice")
+            parts = (
+                models.synthesize(body["text"], body["tone"], voice)
+                if voice
+                else models.synthesize(body["text"], body["tone"])
+            )
+            with contextlib.closing(parts) as parts:
                 self.stream(parts)
         except (BrokenPipeError, ConnectionResetError):
             return

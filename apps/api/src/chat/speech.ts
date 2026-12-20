@@ -5,15 +5,24 @@ import type { Engine } from './engine.js';
 import { mlxSpeech } from './local-voice.js';
 import { watchClaim } from './watchdog.js';
 
-function profile(engine: Engine) {
+type LocalVoice = 'Serena' | 'Vivian';
+
+function selectedVoice(profile: unknown): LocalVoice {
+  return profile && typeof profile === 'object' && (profile as { voice?: unknown }).voice === 'Vivian'
+    ? 'Vivian'
+    : 'Serena';
+}
+
+function profile(engine: Engine, voice: LocalVoice = 'Serena') {
   return engine.localSpeech
     ? {
-        voice: 'Serena',
+        voice,
         config: engine.localSpeech === '1.7b' ? 'qwen3-tts-1.7b-6bit-320ms-v1' : 'qwen3-tts-0.6b-8bit-320ms-v1'
       }
     : { voice: 'cmn', config: 'espeak-cmn-155-v1' };
 }
-export type Synthesize = (text: string, signal: AbortSignal, tone: string) => Promise<Response>;
+
+export type Synthesize = (text: string, signal: AbortSignal, tone: string, voice?: string) => Promise<Response>;
 export const localVoice: Synthesize = (text, signal) =>
   fetch('http://speech:3000/synthesize', { method: 'POST', body: text, redirect: 'error', signal });
 export async function speechConsent(tx: Transaction, a: Account, enabled: boolean) {
@@ -23,10 +32,17 @@ export async function speechConsent(tx: Transaction, a: Account, enabled: boolea
   );
   await tx.execute(sql`update audio_requests set revoked_at=clock_timestamp() where revoked_at is null`);
 }
+function speechAttempted(tx: Transaction, turnId: string, consentVersion: number) {
+  return tx.execute(sql`select 1 from call_attempts where purpose='speech'
+    and operation like ${`${turnId}/%/${consentVersion}`} limit 1`);
+}
 export function ticket(engine: Engine, s: Session, reply: string) {
-  const { voice, config } = profile(engine);
   return authorized(engine.db, s, async (tx, a) => {
     if (!engine.channels.speech || !a.speech) throw new Denied(404);
+    const [relation] = (
+      await tx.execute<{ agent_profile: unknown }>(sql`select agent_profile from relations where user_id=${s.user}`)
+    ).rows;
+    const { voice, config } = profile(engine, selectedVoice(relation?.agent_profile));
     const now = engine.clock();
     const [turn] = (
       await tx.execute<{
@@ -41,7 +57,8 @@ export function ticket(engine: Engine, s: Session, reply: string) {
     const [prior] = (
       await tx.execute<{
         id: string;
-      }>(sql`select id from audio_requests where turn_id=${turn.id} and voice=${voice} and config=${config}
+      }>(sql`select id from audio_requests where turn_id=${turn.id} and config=${config}
+     ${engine.localSpeech ? sql`` : sql`and voice=${voice}`}
      and consent_version=${a.speech_version} and expires_at>${now} and revoked_at is null and state in ('ready','streaming')`)
     ).rows;
     const sample = engine.localSpeech
@@ -49,14 +66,7 @@ export function ticket(engine: Engine, s: Session, reply: string) {
       : {};
     if (prior) return { ...prior, ...sample };
     // Local playback is single-use, even after a failed or expired stream. Never resubmit it for synthesis.
-    if (
-      engine.localSpeech &&
-      (
-        await tx.execute(sql`select 1 from call_attempts where purpose='speech'
-      and operation=${`${turn.id}/${voice}/${config}/${a.speech_version}`}`)
-      ).rowCount
-    )
-      throw new Denied(404);
+    if (engine.localSpeech && (await speechAttempted(tx, turn.id, a.speech_version)).rowCount) throw new Denied(404);
     const id = crypto.randomUUID();
     await tx.execute(sql`insert into audio_requests(id,user_id,turn_id,consent_version,voice,config,created_at,expires_at)
     values(${id},${s.user},${turn.id},${a.speech_version},${voice},${config},${now},${new Date(+now + 60000)})`);
@@ -65,25 +75,29 @@ export function ticket(engine: Engine, s: Session, reply: string) {
 }
 async function visible(engine: Engine, tx: Transaction, id: string, state: string) {
   if (!engine.channels.speech) throw new Denied(404);
-  const { voice, config } = profile(engine);
+  const { config } = profile(engine);
   const [row] = (
     await tx.execute<{
       reply: string;
       reply_tone: string;
       turn_id: string;
       user_id: string;
-    }>(sql`select t.user_id,t.reply,t.reply_tone,r.turn_id from audio_requests r join turns t on t.id=r.turn_id
+      voice: string;
+      config: string;
+    }>(sql`select t.user_id,t.reply,t.reply_tone,r.turn_id,r.voice,r.config from audio_requests r join turns t on t.id=r.turn_id
  join accounts a on a.user_id=t.user_id join conversations c on c.id=t.conversation_id
- where channel_available('speech') and r.id=${id} and a.speech and a.speech_version=r.consent_version and r.config=${config} and r.voice=${voice} and r.state=${state}
+ where channel_available('speech') and r.id=${id} and a.speech and a.speech_version=r.consent_version and r.config=${config} and r.state=${state}
  and r.revoked_at is null and r.expires_at>${engine.clock()} and c.revoked_at is null and t.state='committed' and t.kind='normal' and t.removed_at is null`)
   ).rows;
   if (!row || engine.admit(row.user_id) !== true) throw new Denied(404);
   return row;
 }
 export async function streamAudio(engine: Engine, s: Session, id: string, client: AbortSignal): Promise<Response> {
-  const { voice, config } = profile(engine);
   const attempt = await authorized(engine.db, s, async (tx, a) => {
     const turn = await visible(engine, tx, id, 'ready');
+    const { voice, config } = turn;
+    if (engine.localSpeech && (await speechAttempted(tx, turn.turn_id, a.speech_version)).rowCount)
+      throw new Denied(404);
     const result = await reserve(
       tx,
       s.user,
@@ -96,10 +110,10 @@ export async function streamAudio(engine: Engine, s: Session, id: string, client
     );
     if (typeof result === 'string') throw new Denied(409);
     await tx.execute(sql`update audio_requests set state='streaming' where id=${id}`);
-    return result;
+    return { ...result, voice, config };
   });
   const stop = new AbortController();
-  const timeout = AbortSignal.timeout(engine.timeoutMs);
+  const timeout = AbortSignal.timeout(engine.speechTimeoutMs ?? engine.timeoutMs);
   const until = AbortSignal.any([client, stop.signal, timeout]);
   const watch = watchClaim(
     () => authorized(engine.db, s, tx => visible(engine, tx, id, 'streaming'), 'share'),
@@ -147,9 +161,9 @@ export async function streamAudio(engine: Engine, s: Session, id: string, client
       const row = await visible(engine, tx, id, 'streaming');
       signal.throwIfAborted();
       const pending = engine.synthesize
-        ? engine.synthesize(row.reply, signal, row.reply_tone)
+        ? engine.synthesize(row.reply, signal, row.reply_tone, row.voice)
         : engine.localSpeech
-          ? mlxSpeech(engine.localSpeech, row.reply, row.reply_tone, signal)
+          ? mlxSpeech(engine.localSpeech, row.reply, row.reply_tone, signal, row.voice)
           : localVoice(row.reply, signal, row.reply_tone);
       return {
         pending: pending

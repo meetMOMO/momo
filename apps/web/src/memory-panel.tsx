@@ -11,6 +11,7 @@ import type {
   PersonEdit
 } from '@meetmomo/momo-contract';
 import { AboutMe, PeopleSection, describeUnderstanding, useUnderstandingText } from './people-panel';
+import { GuideHelpButton, type GuideTarget } from './phrase-guide';
 
 const copy = {
   'zh-CN': {
@@ -231,7 +232,15 @@ export function Progress({ receipt, close }: { receipt: Receipt; close: () => vo
   );
 }
 
-export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Receipt) => void }) {
+export function MemoryPanel({
+  user,
+  deleted,
+  openGuide
+}: {
+  user: string;
+  deleted: (r: Receipt) => void;
+  openGuide?: (target?: GuideTarget) => void;
+}) {
   const language = useUiLanguage();
   const text = copy[language];
   const [settings, setSettings] = useState<Settings>();
@@ -343,7 +352,7 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
   }
   return (
     <section className="memory-panel">
-      <h2>
+      <h2 className="memory-title">
         {text.title}{' '}
         <button aria-label={text.refreshMemory} onClick={() => reload(n => n + 1)}>
           <RefreshCw size={16} />
@@ -367,7 +376,8 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
                 });
               }}
             />{' '}
-            {text.allowLongTerm}
+            <span>{text.allowLongTerm}</span>
+            <GuideHelpButton target={{ section: 'facts', need: 'memory' }} openGuide={openGuide} />
           </label>
           {(['events', 'reflection', 'people', 'traits'] as const).map(name => (
             <label key={name}>
@@ -377,14 +387,23 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
                 disabled={!settings.enabled}
                 onChange={e => feature(name, e.target.checked)}
               />{' '}
-              {
+              <span>
                 {
-                  events: text.allowEvents,
-                  reflection: text.allowReflection,
-                  people: text.allowPeople,
-                  traits: text.allowTraits
-                }[name]
-              }
+                  {
+                    events: text.allowEvents,
+                    reflection: text.allowReflection,
+                    people: text.allowPeople,
+                    traits: text.allowTraits
+                  }[name]
+                }
+              </span>
+              <GuideHelpButton
+                target={{
+                  section: { events: 'events', reflection: 'habit', people: 'people', traits: 'traits' }[name],
+                  need: name
+                }}
+                openGuide={openGuide}
+              />
             </label>
           ))}
           <p>{text.featureHint}</p>
@@ -430,6 +449,7 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
                   <a href={`${chatPath}/${f.conversation_id}`}>{text.viewConversation}</a>
                 </div>
                 <button onClick={() => preview(f.fact_key)}>{text.forget(text.names[f.fact_key])}</button>
+                <GuideHelpButton target={{ section: 'facts', need: 'memory' }} openGuide={openGuide} />
               </div>
             ))}
           <p>{text.correctionHint}</p>

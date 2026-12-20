@@ -9,6 +9,7 @@ import { extractionCases, intentCases, traitSequences } from './understand-cases
 import { v05Intent } from './understand-data/v05-intent.js';
 import { v05People } from './understand-data/v05-people.js';
 import { v05Sequences } from './understand-data/v05-sequences.js';
+import { reviewPredictions } from './understand-data/review-predictions.js';
 
 export const v05 = { intentCases: v05Intent, extractionCases: v05People, traitSequences: v05Sequences };
 export type Batch = 'legacy' | 'v05';
@@ -23,29 +24,41 @@ const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(valu
 function prepare(source: typeof v05, legacy = false) {
   const { intentCases, extractionCases, traitSequences } = source;
   const data = [
-    ...intentCases.map(({ id, lang, input, gold }) => ({ id, lang, input, task: 'intent', gold })),
+    ...intentCases.map(({ id, lang, input, gold }) => ({ id, lang, input, task: 'intent' as const, gold })),
     ...extractionCases.map(({ id, lang, input, known, people, traits }) => ({
       id,
       lang,
       input,
       // Match the issued JSON exactly, which omits absent context.
       ...(known === undefined ? {} : { known }),
-      task: 'extraction',
+      task: 'extraction' as const,
       gold: { people, traits }
     })),
-    ...traitSequences.map(({ id, lang, messages, gold }) => ({ id, lang, messages, task: 'sequence', gold }))
+    ...traitSequences.map(({ id, lang, messages, gold }) => ({ id, lang, messages, task: 'sequence' as const, gold }))
   ];
   // Preserve all issued legacy packet IDs. New packets bind the scoring tags and difficulty too.
   const batch = hash(legacy ? data : source);
-  const samples = data.map(({ id, gold, ...question }) => ({ id: hash([batch, id]).slice(0, 16), gold, question }));
+  const samples = data.map(({ id, gold, ...question }) => ({
+    id: hash([batch, id]).slice(0, 16),
+    sourceId: id,
+    gold,
+    question
+  }));
   return { batch, samples };
 }
 const datasets = { legacy: prepare({ intentCases, extractionCases, traitSequences }, true), v05: prepare(v05) };
 export function packet(reviewer: 'A' | 'B', which: Batch = 'legacy') {
   const { batch, samples } = datasets[which];
+  const { aiModel, aiAnswers } = reviewPredictions[which];
   const sorted = samples
-    .map(({ id, question }) => ({ id, question, order: hash([reviewer, id]) }))
+    .map(({ id, sourceId, question }) => ({ id, sourceId, question, order: hash([reviewer, id]) }))
     .sort((a, b) => a.order.localeCompare(b.order));
+  const predictions = sorted.map(({ id, sourceId, question }) => {
+    const answer = aiAnswers[sourceId];
+    assert.ok(answer !== undefined, `缺少 AI 当前答案：${sourceId}`);
+    normalize(answer, question.task);
+    return [id, answer] as const;
+  });
   return {
     batch,
     reviewer,
@@ -53,7 +66,9 @@ export function packet(reviewer: 'A' | 'B', which: Batch = 'legacy') {
     relationTypes,
     traitCategories,
     questions: sorted.map(({ id, question }) => ({ id, ...question })),
-    answers: Object.fromEntries(sorted.map(({ id }) => [id, null])) as Record<string, unknown>
+    answers: Object.fromEntries(sorted.map(({ id }) => [id, null])) as Record<string, unknown>,
+    aiModel,
+    aiAnswers: Object.fromEntries(predictions)
   };
 }
 
@@ -96,7 +111,8 @@ function normalize(value: unknown, task: string) {
   return { people: people.sort(), traits: [...traits].sort() };
 }
 
-type Packet = ReturnType<typeof packet>;
+type IssuedPacket = ReturnType<typeof packet>;
+type Packet = Omit<IssuedPacket, 'aiModel' | 'aiAnswers'> & Partial<Pick<IssuedPacket, 'aiModel' | 'aiAnswers'>>;
 export function scorePackets(a: Packet, b: Packet, which: Batch = 'legacy') {
   const { batch, samples } = datasets[which];
   for (const [reviewer, submitted] of [
@@ -138,7 +154,7 @@ type Review = ReturnType<typeof scorePackets>;
 // A third reviewer receives only items needing a decision, without either reviewer's answers or the source key.
 export function adjudication(report: Review, which: Batch = report.batch === datasets.legacy.batch ? 'legacy' : 'v05') {
   const pending = new Set([...report.adjudicate, ...report.differsFromSource]);
-  const { batch, questions } = packet('A', which);
+  const { batch, questions, aiModel, aiAnswers } = packet('A', which);
   assert.equal(report.batch, batch);
   assert.ok(report.intent.meetsThreshold, '意图双人标注 κ 未达到 0.8');
   const disputed = questions.filter(q => pending.has(q.id));
@@ -147,7 +163,9 @@ export function adjudication(report: Review, which: Batch = report.batch === dat
     batch,
     reviewer: 'C',
     questions: disputed,
-    answers: Object.fromEntries(disputed.map(({ id }) => [id, null])) as Record<string, unknown>
+    answers: Object.fromEntries(disputed.map(({ id }) => [id, null])) as Record<string, unknown>,
+    aiModel,
+    aiAnswers: Object.fromEntries(disputed.map(({ id }) => [id, aiAnswers[id]]))
   };
 }
 
