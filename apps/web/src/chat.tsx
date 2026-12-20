@@ -156,7 +156,16 @@ function Transcript({
   const model = models.selected;
   const speech = useSpeech(audio);
   const submitted = useRef(new Map<string, number>());
+  const recordings = useRef(new Map<string, string>());
+  const [, refreshRecordings] = useState(0);
   const [unknownVoice, setUnknownVoice] = useState<string>();
+  useEffect(
+    () => () => {
+      for (const url of recordings.current.values()) URL.revokeObjectURL(url);
+      recordings.current.clear();
+    },
+    []
+  );
   useLayoutEffect(() => {
     if (!audio) submitted.current.clear();
   }, [audio]);
@@ -341,27 +350,38 @@ function Transcript({
     if (audio) submitted.current.set(message.client_message_id, Date.now());
     return api(`${path}/turns`, 'POST', body, signal);
   }
-  function appendVoice(text: string) {
-    const next = draft + (draft && !/\s$/.test(draft) ? ' ' : '') + text;
-    if (next.length > maxLength) return false;
-    changeDraft(next);
-    input.current?.focus({ preventScroll: true });
-    return true;
+  function rememberRecording(client: string, recording: Blob) {
+    const previous = recordings.current.get(client);
+    if (previous) URL.revokeObjectURL(previous);
+    recordings.current.set(client, URL.createObjectURL(recording));
+    refreshRecordings(value => value + 1);
   }
-  async function submitVoice(text: string, recording: AbortSignal) {
+  function forgetRecording(client: string) {
+    const url = recordings.current.get(client);
+    if (!url) return;
+    URL.revokeObjectURL(url);
+    recordings.current.delete(client);
+    refreshRecordings(value => value + 1);
+  }
+  async function submitVoice(text: string, recording: Blob, recordingSignal: AbortSignal) {
     // A dispatched turn survives mute and hangup. Never turn a lost acknowledgement into a draft or a retry.
     const message = messageForDraft({ text });
+    rememberRecording(message.client_message_id, recording);
     const signal = controller.current?.signal;
     try {
       const timeout = AbortSignal.timeout(30000);
-      await postTurn(message, signal ? AbortSignal.any([timeout, signal]) : timeout);
+      const requestSignal = signal
+        ? AbortSignal.any([timeout, signal, recordingSignal])
+        : AbortSignal.any([timeout, recordingSignal]);
+      await postTurn(message, requestSignal);
     } catch (error) {
+      forgetRecording(message.client_message_id);
       if (!signal?.aborted) {
         if (error instanceof RequestError && error.status === 409) {
           submitted.current.delete(message.client_message_id);
           // A late rejection still needs a notice, but refreshing an old receiver would
           // unmount a new microphone session that may already be using another model.
-          if (recording.aborted) setError('priorVoiceRejected');
+          if (recordingSignal.aborted) setError('priorVoiceRejected');
           else {
             setError('modelConflict');
             models.recheck();
@@ -472,6 +492,7 @@ function Transcript({
               key={item.reply_id}
               item={item}
               language={language}
+              recordingUrl={recordings.current.get(item.client_message_id)}
               playing={speech.playing === item.reply_id}
               read={
                 audio && item.kind === 'normal' && (!localChat || speech.playing === item.reply_id)
@@ -520,10 +541,8 @@ function Transcript({
             {voiceEnabled && history && !restoring && !sending && model?.state === 'ready' && (
               <VoiceInput
                 key={`${model.provider}/${model.model}/${history.dataVersion}`}
-                model={model}
                 language={language}
                 cancel={stopVoice}
-                append={appendVoice}
                 submit={submitVoice}
               />
             )}

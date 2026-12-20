@@ -1,89 +1,51 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { Mic, MicOff, Phone, PhoneOff, X } from 'lucide-react';
+import { LoaderCircle, Mic, Phone, PhoneOff } from 'lucide-react';
 import { chatApi } from './chat-api';
 import type { UiLanguage } from './i18n';
-import type { ModelOption } from '@meetmomo/momo-contract';
 import type { Activity, CaptureProblem } from './voice-detector';
 
 const copy = {
   'zh-CN': {
-    open: '语音输入',
-    close: '关闭语音输入',
-    mode: '语音模式',
-    manual: '逐条发送',
-    automatic: '连续聊天',
-    hold: '按住说话',
-    release: '松开结束',
-    tap: '点按录音',
-    finish: '完成',
-    cancel: '取消',
-    connect: '接通',
+    call: '连续对话',
+    record: '录音',
+    finish: '结束录音',
     hangup: '挂断',
-    mute: '静音',
-    unmute: '取消静音',
-    review: '本机转写后可修改，确认后手动发送。',
-    notice: '持续使用麦克风，说完自动发送文字。可能收录旁人说话，私密内容建议逐条发送。',
-    external: '转写文字会发给外部模型',
-    local: '接收文字的本机模型',
-    auto: '自动发送文字',
-    starting: '正在开启麦克风，请允许访问',
-    listening: '收音中',
-    candidate: '检测到声音',
-    speaking: '正在听你说',
-    working: '本机转写中…',
-    muted: '已静音',
-    empty: '没听清，请再说一次。',
-    offline: '连接中断，语音已停止。请核对会话记录。',
-    permission: '麦克风不可用，请检查设备和权限。',
-    unsupported: '浏览器不支持本机录音。',
-    detector: '人声检测器不可用，请检查浏览器和本机资源。',
-    duration: '每段最多 90 秒，请分段重录。',
-    failed: '本机转写失败，请检查模型和服务。',
-    timeout: '本机转写超时，请重录。',
-    overflow: '超过 2000 个字符，原草稿已保留。'
+    recording: '录音中',
+    calling: '通话中',
+    transcribing: '识别中',
+    permission: '麦克风不可用',
+    unsupported: '浏览器不支持录音',
+    detector: '语音检测不可用',
+    duration: '录音超过 90 秒',
+    empty: '没有听清',
+    failed: '语音识别失败',
+    timeout: '语音识别超时',
+    overflow: '识别文字超过 2000 字'
   },
   en: {
-    open: 'Voice input',
-    close: 'Close voice input',
-    mode: 'Voice mode',
-    manual: 'Review first',
-    automatic: 'Continuous chat',
-    hold: 'Hold to talk',
-    release: 'Release to finish',
-    tap: 'Tap to record',
-    finish: 'Done',
-    cancel: 'Cancel',
-    connect: 'Connect',
+    call: 'Continuous conversation',
+    record: 'Record',
+    finish: 'Finish recording',
     hangup: 'Hang up',
-    mute: 'Mute',
-    unmute: 'Unmute',
-    review: 'Transcribe on this device, edit, then send manually.',
-    notice:
-      'The microphone stays on and sends text automatically after each pause. Others may be heard. Choose Review first for privacy.',
-    external: 'Text will go to the external model',
-    local: 'Local model receiving text',
-    auto: 'Sending text automatically',
-    starting: 'Opening microphone. Allow access to continue.',
-    listening: 'Mic on',
-    candidate: 'Sound detected',
-    speaking: 'Listening',
-    working: 'Transcribing locally…',
-    muted: 'Muted',
-    empty: 'No words detected. Please try again.',
-    offline: 'Connection lost. Voice stopped. Check your chat history.',
-    permission: 'Check your microphone and its permissions.',
-    unsupported: 'This browser does not support recording.',
-    detector: 'Speech detection is unavailable. Check your browser and local assets.',
-    duration: 'Record in sections of up to 90 seconds.',
-    failed: 'Local transcription failed. Check the model and service.',
-    timeout: 'Local transcription timed out. Please try again.',
-    overflow: 'The result exceeds 2,000 characters. Your draft is unchanged.'
+    recording: 'Recording',
+    calling: 'Call active',
+    transcribing: 'Transcribing',
+    permission: 'Microphone unavailable',
+    unsupported: 'Recording is not supported',
+    detector: 'Speech detection unavailable',
+    duration: 'Recording is longer than 90 seconds',
+    empty: 'No speech detected',
+    failed: 'Transcription failed',
+    timeout: 'Transcription timed out',
+    overflow: 'The transcription is longer than 2,000 characters'
   }
 } as const;
 
-type Status = Activity | 'starting' | 'working' | 'muted';
-type Problem = CaptureProblem | 'empty' | 'failed' | 'timeout' | 'overflow' | 'offline';
+type Status = Activity | 'starting' | 'working' | 'calling';
+type Problem = CaptureProblem | 'empty' | 'failed' | 'timeout' | 'overflow';
+type VoiceMode = 'call' | 'record';
 export type StopVoice = (reason?: 'offline') => void;
+export type VoiceSubmit = (text: string, recording: Blob, signal: AbortSignal) => Promise<void>;
 
 async function transcribe(samples: Float32Array, signal: AbortSignal) {
   if (!samples.length) return '';
@@ -103,49 +65,62 @@ async function transcribe(samples: Float32Array, signal: AbortSignal) {
   return text.trim();
 }
 
+function wav(samples: Float32Array) {
+  const buffer = new ArrayBuffer(44 + samples.length * 2);
+  const view = new DataView(buffer);
+  const write = (offset: number, value: string) =>
+    [...value].forEach((char, index) => view.setUint8(offset + index, char.charCodeAt(0)));
+  write(0, 'RIFF');
+  view.setUint32(4, 36 + samples.length * 2, true);
+  write(8, 'WAVEfmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, 16000, true);
+  view.setUint32(28, 32000, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  write(36, 'data');
+  view.setUint32(40, samples.length * 2, true);
+  for (let index = 0; index < samples.length; index++) {
+    const value = Math.max(-1, Math.min(1, samples[index] ?? 0));
+    view.setInt16(44 + index * 2, value < 0 ? value * 0x8000 : value * 0x7fff, true);
+  }
+  return new Blob([buffer], { type: 'audio/wav' });
+}
+
 export function VoiceInput({
-  model,
   language,
-  append,
   submit,
   cancel
 }: {
-  model: ModelOption;
   language: UiLanguage;
-  append: (text: string) => boolean;
-  submit: (text: string, recording: AbortSignal) => Promise<void>;
+  submit: VoiceSubmit;
   cancel: RefObject<StopVoice>;
 }) {
   const text = copy[language];
-  const [mode, setMode] = useState<'manual' | 'automatic'>();
-  const manual = mode === 'manual';
+  const [mode, setMode] = useState<VoiceMode>();
   const [status, setStatus] = useState<Status>();
   const [problem, setProblem] = useState<Problem>();
-  const [pending, setPending] = useState(0);
-  const [holding, setHolding] = useState(false);
-  const held = useRef<number | 'key' | null>(null);
-  const muted = useRef(false);
   const current = useRef<{ controller: AbortController; finish?: () => void } | null>(null);
-  const actions = useRef({ append, submit });
+  const actions = useRef({ submit });
   useLayoutEffect(() => {
-    actions.current = { append, submit };
+    actions.current = { submit };
   });
-  function stop(reason?: Problem, mute = false) {
+
+  function stop(problem?: Problem) {
     current.current?.controller.abort();
     current.current = null;
-    held.current = null;
-    muted.current = mute;
-    setStatus(mute ? 'muted' : undefined);
-    setProblem(reason);
-    setPending(0);
+    setMode(undefined);
+    setStatus(undefined);
+    setProblem(problem);
   }
+
   useLayoutEffect(() => {
-    function cancelActive(reason?: 'offline') {
-      if (current.current || muted.current) stop(reason);
-    }
-    cancel.current = cancelActive;
+    const cancelActive = (reason?: 'offline') => stop(reason === 'offline' ? 'failed' : undefined);
     const offline = () => cancelActive('offline');
     const leave = () => cancelActive();
+    cancel.current = cancelActive;
     window.addEventListener('offline', offline);
     window.addEventListener('pagehide', leave);
     return () => {
@@ -156,24 +131,23 @@ export function VoiceInput({
       current.current = null;
     };
   }, [cancel]);
-  async function start() {
+
+  async function start(nextMode: VoiceMode) {
     if (current.current) return;
-    muted.current = false;
-    setHolding(held.current !== null);
     const controller = new AbortController();
     current.current = { controller };
     const { signal } = controller;
+    const manual = nextMode === 'record';
+    setMode(nextMode);
     setStatus('starting');
     setProblem(undefined);
-    const fail = (problem: Problem) => {
-      if (!signal.aborted) stop(problem);
+    const fail = (nextProblem: Problem) => {
+      if (!signal.aborted) stop(nextProblem);
     };
-    // ASR may finish out of order. Only submissions wait for earlier acknowledgements,
-    // never for generated replies. Aborting this run invalidates every queued callback.
     let queue = Promise.resolve();
     function segment(samples: Float32Array) {
       if (signal.aborted) return;
-      setPending(n => n + 1);
+      setStatus('working');
       const result = transcribe(samples, signal)
         .then(value => {
           if (value.length > 2000) fail('overflow');
@@ -188,16 +162,18 @@ export function VoiceInput({
           const value = await result;
           if (signal.aborted) return;
           if (!value) {
-            if (manual) stop('empty');
-            else setProblem('empty');
-          } else if (manual) stop(actions.current.append(value) ? undefined : 'overflow');
-          else {
-            setProblem(undefined);
-            await actions.current.submit(value, signal);
+            fail('empty');
+            return;
           }
-          if (!signal.aborted) setPending(n => n - 1);
+          try {
+            await actions.current.submit(value, wav(samples), signal);
+            if (manual && !signal.aborted) stop();
+            else if (!signal.aborted) setStatus('calling');
+          } catch {
+            fail('failed');
+          }
         })
-        .catch(() => fail('offline'));
+        .catch(() => fail('failed'));
     }
     try {
       const { capture } = await import('./voice-detector');
@@ -216,144 +192,62 @@ export function VoiceInput({
       fail('detector');
     }
   }
+
   function finish() {
-    held.current = null;
     const done = current.current?.finish;
     if (!done) return stop();
     setStatus('working');
     done();
   }
+
+  const problemText = problem ? text[problem] : undefined;
   if (!mode)
     return (
-      <button
-        type="button"
-        className="guide-toggle"
-        onClick={() => setMode('manual')}
-        aria-label={text.open}
-        title={text.open}
-      >
-        <Mic size={17} />
-      </button>
-    );
-  return (
-    <section className="voice-input" aria-label={text.open}>
-      <div className="voice-actions">
-        <select
-          aria-label={text.mode}
-          value={mode}
-          onChange={e => {
-            stop();
-            setMode(e.target.value === 'manual' ? 'manual' : 'automatic');
-          }}
-        >
-          <option value="manual">{text.manual}</option>
-          <option value="automatic">{text.automatic}</option>
-        </select>
+      <div className="voice-buttons" aria-label={text.record}>
         <button
           type="button"
-          aria-label={text.close}
-          title={text.close}
-          onClick={() => {
-            stop();
-            setMode(undefined);
-          }}
+          className="voice-icon"
+          aria-label={text.call}
+          title={text.call}
+          onClick={() => void start('call')}
         >
-          <X size={17} />
+          <Phone size={18} />
         </button>
+        <button
+          type="button"
+          className="voice-icon"
+          aria-label={text.record}
+          title={text.record}
+          onClick={() => void start('record')}
+        >
+          <Mic size={18} />
+        </button>
+        {problemText && <span role="alert">{problemText}</span>}
       </div>
-      {manual ? (
-        !status && <p>{text.review}</p>
-      ) : (
-        <p>
-          {status ? text.auto : text.notice} · {model.provider === 'openai' ? text.external + ' OpenAI' : text.local} ·{' '}
-          {model.model}
-        </p>
-      )}
-      <div className="voice-actions">
-        {manual ? (
-          <>
-            <button
-              type="button"
-              className="voice-hold"
-              hidden={!!status && (!holding || status === 'working')}
-              onPointerDown={e => {
-                if (!e.isPrimary || e.button !== 0 || status) return;
-                held.current = e.pointerId;
-                e.currentTarget.setPointerCapture(e.pointerId);
-                void start();
-              }}
-              onPointerUp={e => {
-                if (held.current === e.pointerId) finish();
-              }}
-              onLostPointerCapture={e => {
-                if (held.current === e.pointerId) stop();
-              }}
-              onBlur={() => {
-                if (held.current === 'key') stop();
-              }}
-              onContextMenu={e => e.preventDefault()}
-              onKeyDown={e => {
-                if (!status && !e.repeat && (e.key === ' ' || e.key === 'Enter')) {
-                  held.current = 'key';
-                  e.preventDefault();
-                  void start();
-                }
-              }}
-              onKeyUp={e => {
-                if (held.current === 'key' && (e.key === ' ' || e.key === 'Enter')) finish();
-              }}
-            >
-              <Mic size={16} />
-              {status ? text.release : text.hold}
-            </button>
-            {!status && (
-              <button type="button" onClick={start}>
-                {text.tap}
-              </button>
-            )}
-            {status && !holding && status !== 'working' && status !== 'starting' && (
-              <button type="button" onClick={finish}>
-                {text.finish}
-              </button>
-            )}
-            {status && (
-              <button type="button" onClick={() => stop()}>
-                {text.cancel}
-              </button>
-            )}
-          </>
-        ) : !status ? (
-          <button type="button" onClick={start}>
-            <Phone size={16} />
-            {text.connect}
-          </button>
+    );
+
+  return (
+    <div className="voice-input" aria-label={mode === 'call' ? text.call : text.record}>
+      <button
+        type="button"
+        className={`voice-icon ${mode === 'call' ? 'voice-hangup' : ''}`}
+        aria-label={mode === 'call' ? text.hangup : text.finish}
+        title={mode === 'call' ? text.hangup : text.finish}
+        disabled={status === 'working'}
+        onClick={() => (mode === 'call' ? stop() : finish())}
+      >
+        {status === 'working' ? (
+          <LoaderCircle size={18} className="chat-spinner" />
+        ) : mode === 'call' ? (
+          <PhoneOff size={18} />
         ) : (
-          <>
-            {status === 'muted' ? (
-              <button type="button" onClick={start}>
-                <Mic size={16} />
-                {text.unmute}
-              </button>
-            ) : (
-              <button type="button" onClick={() => stop(undefined, true)}>
-                <MicOff size={16} />
-                {text.mute}
-              </button>
-            )}
-            <button className="voice-hangup" type="button" onClick={() => stop()}>
-              <PhoneOff size={16} />
-              {text.hangup}
-            </button>
-          </>
+          <Mic size={18} />
         )}
-      </div>
-      {status && (
-        <p role="status">
-          {text[status]}
-          {!manual && pending > 0 ? ' · ' + text.working : ''}
-        </p>
-      )}
-      {problem && <p role="alert">{text[problem]}</p>}
-    </section>
+      </button>
+      <span role="status">
+        {status === 'working' ? text.transcribing : mode === 'call' ? text.calling : text.recording}
+      </span>
+      {problemText && <span role="alert">{problemText}</span>}
+    </div>
   );
 }

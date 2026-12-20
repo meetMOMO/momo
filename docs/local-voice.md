@@ -32,8 +32,8 @@ MOMO_LOCAL_INPUT=mlx MOMO_LOCAL_SPEECH=1.7b pnpm dev
 
 如果只启动输入服务，用 `MOMO_LOCAL_INPUT=mlx MOMO_LOCAL_SPEECH=off pnpm dev`。只启动朗读服务时用 `MOMO_LOCAL_INPUT=off MOMO_LOCAL_SPEECH=1.7b pnpm dev`，测小模型时改为 `0.6b`。开关应与 Python 服务加载的模型一致，避免沿用 `.env` 中的旧配置。进入聊天页后，先选择状态为就绪的聊天模型，开始或打开会话。开启输入服务时，历史加载完成且没有待发消息，输入框旁才会出现「语音输入」。
 
-- [逐条发送](../requirements/stories/beta/MOMO-US-303-voice-input.md)是默认模式。点击「语音输入」，按住说话或点按录音。松开或点「完成」后检查草稿，再手动发送。取消不改动草稿。
-- [连续聊天](../requirements/stories/beta/MOMO-US-304-continuous-voice.md)需要主动「接通」。确认文字接收方，注意附近其他人也可能被收录。静音、挂断或换模型会丢弃未提交的内容。断线时先核对历史，不自动补发。
+- [单段录音](../requirements/stories/beta/MOMO-US-303-voice-input.md)使用录音图标。点击一次开始，点击第二次结束并直接发送。消息中可回听当前页面里的录音，ASR 文字显示在录音下方。
+- [连续聊天](../requirements/stories/beta/MOMO-US-304-continuous-voice.md)使用电话图标直接接通。每段停顿后的文字自动发送，电话图标再次点击挂断。注意附近其他人也可能被收录，断线时先核对历史，不自动补发。
 - [本机朗读](../requirements/stories/beta/MOMO-US-305-local-tts.md)需在侧栏单独勾选「本机自动朗读新回复」。打字即可试听。使用 Serena。1.7B 按当轮 `warm`、`bright`、`gentle` 选择独立语气指令。0.6B 不支持语气指令。首段目标 0.32 秒音频。停止、切换会话和关闭授权会停止播放。外放时请关闭连续收音，避免回录。
 - 停止试用时关闭页面中的语音功能，退出开发栈，停止 Python 服务。下一次启动开发栈时不传两个环境变量即可恢复默认关闭。若在 `.env` 写过这些变量，改回 `off`。
 

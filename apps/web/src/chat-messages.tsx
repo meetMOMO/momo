@@ -82,12 +82,14 @@ export const ReplyMessage = memo(function ReplyMessage({
   item,
   language,
   playing,
-  read
+  read,
+  recordingUrl
 }: {
   item: Reply;
   language: UiLanguage;
   playing: boolean;
   read?: () => void;
+  recordingUrl?: string;
 }) {
   const [result, setResult] = useState<'copied' | 'copyFailed'>();
   useEffect(() => {
@@ -108,7 +110,14 @@ export const ReplyMessage = memo(function ReplyMessage({
   const label = uiText(language, 'copyReply');
   return (
     <article data-reply-id={item.reply_id} data-reply-kind={item.kind}>
-      <p className="mine">{item.input}</p>
+      {recordingUrl ? (
+        <div className="mine voice-message">
+          <audio controls preload="metadata" src={recordingUrl} aria-label="回听我的录音" />
+          <span className="voice-transcript">识别文字：{item.input}</span>
+        </div>
+      ) : (
+        <p className="mine">{item.input}</p>
+      )}
       <div className="reply-row">
         <p>{item.reply}</p>
         <button
