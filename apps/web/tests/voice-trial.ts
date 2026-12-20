@@ -1,7 +1,27 @@
 import { randomUUID } from 'node:crypto';
-import { chromium } from '@playwright/test';
+import { chromium, expect, type Page } from '@playwright/test';
 import { createServer } from 'vite';
 import { resolve } from 'node:path';
+
+export async function enableTrialSpeech(page: Page) {
+  await page.getByRole('button', { name: '智能体设置', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '智能体设置' });
+  await expect(dialog.getByRole('combobox', { name: '朗读音色' })).toHaveValue('Serena');
+  const speech = dialog.getByRole('checkbox', { name: '本机自动朗读新回复' });
+  if (!(await speech.isChecked())) await speech.click();
+  await expect(speech).toBeEnabled();
+  await expect(speech).toBeChecked();
+  // Confirm persisted consent independently of the dialog before sending the first trial message.
+  const enabled = await page.evaluate(async () => {
+    const response = await fetch('/api/local/channels', { cache: 'no-store' });
+    if (!response.ok) return false;
+    const { available, speech } = await response.json();
+    return available?.localSpeech === true && available.speech === true && speech === true;
+  });
+  if (!enabled) throw Error('Local speech consent not confirmed');
+  await dialog.getByRole('button', { name: '关闭设置' }).click();
+  await expect(dialog).toBeHidden();
+}
 
 export async function measure(
   api: string,
@@ -68,10 +88,7 @@ export async function measure(
     await page.goto(url + 'local');
     const button = (name: string) => page.getByRole('button', { name, exact: true });
     await button('开始聊天').click();
-    const speech = page.getByRole('checkbox', { name: '本机自动朗读新回复' });
-    // The checkbox reflects the server's consent read after the PUT, not the native click state.
-    await speech.click();
-    await page.waitForFunction(() => document.querySelector<HTMLInputElement>('.channel-panel input')?.checked);
+    await enableTrialSpeech(page);
     const transcript = [];
     const articles = page.locator('article[data-reply-id]');
     for (const { id, language, input } of rows) {

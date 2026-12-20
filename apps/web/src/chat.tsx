@@ -208,13 +208,21 @@ function Transcript({
   const recordings = useRef(new Map<string, string>());
   const [, refreshRecordings] = useState(0);
   const [unknownVoice, setUnknownVoice] = useState<string>();
-  useEffect(
-    () => () => {
-      for (const url of recordings.current.values()) URL.revokeObjectURL(url);
-      recordings.current.clear();
-    },
-    []
-  );
+  function clearRecordings() {
+    for (const url of recordings.current.values()) URL.revokeObjectURL(url);
+    recordings.current.clear();
+  }
+  useLayoutEffect(() => {
+    const leave = () => {
+      clearRecordings();
+      refreshRecordings(value => value + 1);
+    };
+    window.addEventListener('pagehide', leave);
+    return () => {
+      window.removeEventListener('pagehide', leave);
+      clearRecordings();
+    };
+  }, []);
   useLayoutEffect(() => {
     if (!audible) submitted.current.clear();
   }, [audible]);
@@ -301,7 +309,12 @@ function Transcript({
       stream.addEventListener('unavailable', () => {
         if (stream !== events || abort.signal.aborted) return;
         // The stream cannot distinguish an expired account from a removed conversation.
-        // Let the authenticated history request determine the scope of recovery.
+        // Stop capture and playback now, even if the authenticated history check takes time.
+        stopVoice.current();
+        speech.stop();
+        clearRecordings();
+        refreshRecordings(value => value + 1);
+        setOffline(true);
         stream.close();
         void read();
       });
@@ -355,6 +368,7 @@ function Transcript({
           if (version !== undefined && version !== page.dataVersion) {
             // Drop buffered audio as soon as the old transcript becomes invalid, even if reloading stalls.
             speech.stop();
+            clearRecordings();
             replies.clear();
             cursor = 0;
             version = page.dataVersion;
@@ -670,7 +684,16 @@ function Transcript({
                 submit={submitVoice}
                 onActiveChange={voiceChanged}
                 onCallChange={callChanged}
-                available={voiceEnabled}
+                available={voiceEnabled && !offline}
+                visible={visible}
+                noticeId={`voice-notice-${id}`}
+                receiver={
+                  model
+                    ? uiText(language, model.provider === 'openai' ? 'openaiModel' : 'localModel', {
+                        model: model.model
+                      })
+                    : uiText(language, 'simulated')
+                }
               />
             )}
             {replaced && !sending && (

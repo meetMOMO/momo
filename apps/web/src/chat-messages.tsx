@@ -118,7 +118,7 @@ export const ReplyMessage = memo(function ReplyMessage({
     <article data-reply-id={item.reply_id} data-reply-kind={item.kind}>
       {recordingUrl ? (
         <div className="mine voice-message">
-          <VoicePlayback src={recordingUrl} transcript={item.input} />
+          <VoicePlayback src={recordingUrl} transcript={item.input} language={language} />
         </div>
       ) : (
         <p className="mine">{item.input}</p>
@@ -195,8 +195,14 @@ function SpokenText({ text, audio }: { text: string; audio: HTMLAudioElement | '
   return <span aria-hidden="true">{characters.slice(0, visible).join('')}</span>;
 }
 
-function VoicePlayback({ src, transcript }: { src: string; transcript: string }) {
+function VoicePlayback({ src, transcript, language }: { src: string; transcript: string; language: UiLanguage }) {
+  const chinese = language === 'zh-CN';
   const audio = useRef<HTMLAudioElement>(null);
+  useLayoutEffect(() => {
+    // Revoking a URL alone does not stop a clip that was already buffered.
+    const player = audio.current;
+    return () => player?.pause();
+  }, [src]);
   const [playing, setPlaying] = useState(false);
   const [position, setPosition] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -232,20 +238,22 @@ function VoicePlayback({ src, transcript }: { src: string; transcript: string })
         <button
           type="button"
           className="voice-play"
-          aria-label={playing ? '暂停录音' : '回听我的录音'}
+          aria-label={
+            playing ? (chinese ? '暂停录音' : 'Pause recording') : chinese ? '回听我的录音' : 'Play my recording'
+          }
           onClick={() => void toggle()}
         >
           {playing ? <Pause size={16} /> : <Play size={16} />}
         </button>
         <div className="voice-player-main">
-          <span>我的录音</span>
+          <span>{chinese ? '我的录音' : 'My recording'}</span>
           <input
             type="range"
             min="0"
             max="100"
             step="0.1"
             value={percent}
-            aria-label="录音进度"
+            aria-label={chinese ? '录音进度' : 'Recording progress'}
             onChange={event => seek(Number(event.target.value))}
           />
         </div>
@@ -268,7 +276,10 @@ function VoicePlayback({ src, transcript }: { src: string; transcript: string })
           }}
         />
       </div>
-      <span className="voice-transcript">识别文字：{transcript}</span>
+      <span className="voice-transcript">
+        {chinese ? '识别文字：' : 'Transcript: '}
+        {transcript}
+      </span>
     </>
   );
 }

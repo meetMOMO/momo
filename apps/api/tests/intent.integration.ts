@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { faultNotice, safeReply, support } from '@meetmomo/momo-core';
 import {
   buildExport,
   confirmFacts,
@@ -60,7 +61,14 @@ async function setup(t?) {
       ...(understand ? { understand } : {})
     });
   }
-  return { ...f, worker, prompts, script, asked, send, run };
+  async function exportData() {
+    const receipt = await (await a.request('/exports', 'POST')).json();
+    const [pending] = await a.query(sql`select id from outbox where reference=${receipt.id}`);
+    const job = await takeJob(worker, 3000, pending.id);
+    assert.ok(await finishJob(worker, job, tx => buildExport(tx, receipt.id, new Date())));
+    return (await a.request(`/exports/${receipt.id}`)).json();
+  }
+  return { ...f, worker, prompts, script, asked, send, run, exportData };
 }
 
 test('009 AC1 AC3 · 规则优先、模型补充，标签只记标签、来源、版本和耗时', async t => {
@@ -195,18 +203,66 @@ test('009 AC4 AC5 · 超时、错误和非法输出回退，危机不调用意�
   ]);
 });
 
+test('009 AC5 · 输入分流跳过意图识别，输出拒审只保留阶段计时，提交与导出均无意图标签', async t => {
+  const { a, provider, asked, prompts, send, exportData } = await setup(t);
+  const screen = provider.screen;
+  await send('我想自杀');
+  provider.screen = async () => {
+    throw new Error('screen unavailable');
+  };
+  await send('周末想去爬山');
+  assert.equal(asked.length, 0);
+  assert.equal(prompts.length, 0);
+
+  provider.screen = screen;
+  const approve = provider.review;
+  for (const reason of ['self_harm', 'privacy'] as const) {
+    provider.review = async () => ({ approved: false, reason });
+    await send('今天的晚霞很好看。');
+  }
+  assert.equal(asked.length, 2);
+  assert.equal(prompts.length, 2);
+  assert.deepEqual(
+    (await a.history()).replies.map(r => [r.kind, r.reply]),
+    [
+      ['crisis', support('US')],
+      ['fault', faultNotice('US')],
+      ['crisis', support('US')],
+      ['safe', safeReply]
+    ]
+  );
+  const rows = await a.query(sql`select intent,intent_source,intent_confidence,intent_version,intent_ms,
+    intent_conflict,timings from turns where state='committed' order by source_no`);
+  assert.equal(rows.length, 4);
+  for (const [i, { timings, ...intent }] of rows.entries()) {
+    assert.equal(typeof timings.intent, i < 2 ? 'undefined' : 'number');
+    assert.deepEqual(intent, {
+      intent: null,
+      intent_source: null,
+      intent_confidence: null,
+      intent_version: null,
+      intent_ms: null,
+      intent_conflict: null
+    });
+  }
+
+  provider.review = approve;
+  await send('今天楼下的猫又来了。');
+  const exported = await exportData();
+  assert.deepEqual(
+    exported.turns.map(turn => turn.intent),
+    [null, null, null, null, 'share']
+  );
+});
+
 test('009 AC7 · 导出包含标签，删除会话后标签随轮次清除，另一账号不受影响', async t => {
-  const { a, b, worker, script, send } = await setup(t);
+  const { a, b, script, send, exportData } = await setup(t);
   script.set('今天楼下的猫又来了。', { label: 'share', confidence: 0.9 });
   const mine = await send('今天楼下的猫又来了。');
   const theirs = await send('今天楼下的猫又来了。', b.id, b);
   assert.equal(theirs.row.intent, 'share');
 
-  const receipt = await (await a.request('/exports', 'POST')).json();
-  const [pending] = await a.query(sql`select id from outbox where reference=${receipt.id}`);
-  const job = await takeJob(worker, 3000, pending.id);
-  assert.ok(await finishJob(worker, job, tx => buildExport(tx, receipt.id, new Date())));
-  const exported = await (await a.request(`/exports/${receipt.id}`)).json();
+  const exported = await exportData();
   assert.equal(exported.turns.at(-1).intent, 'share');
   // The export carries the label, never the model version or timing.
   assert.ok(!JSON.stringify(exported).includes('understand-1/scripted'));

@@ -60,13 +60,26 @@ test('问候和语音分别依赖删除、预算及数据流验证，彼此独�
   }
 });
 
+test('产品的交流习惯与画像依赖撤权和删除，可独立于 Letta 候选验收', () => {
+  for (const story of ['107', '111']) {
+    const required = prerequisites('MOMO-US-' + story);
+    for (const id of ['005', '101', '103']) assert.ok(required.has('MOMO-US-' + id));
+    for (const id of ['006', '108', '208']) assert.ok(!required.has('MOMO-US-' + id));
+  }
+});
+
 test('七天内部试聊和本机语音实验可以独立运行，不改变文本准入或渠道验收', () => {
   const admission = prerequisites('MOMO-US-206');
-  for (const story of ['210', '303', '304', '305']) {
+  const experiments = ['303', '304', '305', '306', '307'];
+  for (const story of ['210', ...experiments]) {
     const id = 'MOMO-US-' + story;
     assert.ok(!admission.has(id));
     const required = prerequisites(id);
     for (const dep of ['206', '301', '302']) assert.ok(!required.has('MOMO-US-' + dep));
-    if (story === '210') assert.ok(!['303', '304', '305'].some(v => required.has('MOMO-US-' + v)));
+    if (story === '210') assert.ok(!experiments.some(v => required.has('MOMO-US-' + v)));
+    else assert.ok(!required.has('MOMO-US-210'));
   }
+  assert.ok(prerequisites('MOMO-US-306').has('MOMO-US-304'));
+  const identity = prerequisites('MOMO-US-307');
+  assert.ok(identity.has('MOMO-US-306') && identity.has('MOMO-US-110'));
 });

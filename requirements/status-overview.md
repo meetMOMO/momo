@@ -2,7 +2,19 @@
 
 > 由 `pnpm audit:requirements:update` 生成。请修改故事或史诗源文件。
 
-共 37 条故事 · Backlog 2 · In Progress 1 · In Review 29 · Blocked 0 · Done 5
+共 38 条故事 · Backlog 3 · In Progress 2 · In Review 28 · Blocked 0 · Done 5
+
+## 未完成需求
+
+共 33 条未完成故事 · ⬜ 未验收 40 项 AC · ⚠️ 待复核 37 项 AC
+
+| 阶段 | 条数 | 故事编号（括号内为尚未完成的直接前置） |
+| --- | --- | --- |
+| 待开发 | 3 | [010](stories/conversation/MOMO-US-010-companion-preferences.md)、[306](stories/beta/MOMO-US-306-speaker-verification.md)、[307](stories/beta/MOMO-US-307-speaker-identity.md) |
+| 开发中 | 2 | [206](stories/release/MOMO-US-206-trial-admission.md)、[210](stories/release/MOMO-US-210-seven-day-trial.md) |
+| 待验收 | 17 | [002](stories/conversation/MOMO-US-002-safe-delivery.md)、[004](stories/conversation/MOMO-US-004-persona.md)、[005](stories/conversation/MOMO-US-005-attunement.md)、[007](stories/conversation/MOMO-US-007-language.md)、[009](stories/conversation/MOMO-US-009-turn-intent.md)、[108](stories/memory/MOMO-US-108-projection.md)、[110](stories/memory/MOMO-US-110-people.md)、[111](stories/memory/MOMO-US-111-profile.md)、[201](stories/release/MOMO-US-201-evaluation.md)、[204](stories/release/MOMO-US-204-deployment.md)、[207](stories/release/MOMO-US-207-chat-review.md)、[208](stories/release/MOMO-US-208-letta-evaluation.md)、[209](stories/release/MOMO-US-209-understanding-eval.md)、[302](stories/beta/MOMO-US-302-speech.md)、[303](stories/beta/MOMO-US-303-voice-input.md)、[304](stories/beta/MOMO-US-304-continuous-voice.md)、[305](stories/beta/MOMO-US-305-local-tts.md) |
+| 仅等前置 | 11 | [003](stories/conversation/MOMO-US-003-emotion.md)（002）、[006](stories/conversation/MOMO-US-006-continuity.md)（002、004、108）、[102](stories/memory/MOMO-US-102-fact-history.md)（002）、[103](stories/memory/MOMO-US-103-deletion.md)（102）、[104](stories/memory/MOMO-US-104-context.md)（102、103）、[105](stories/memory/MOMO-US-105-temporal-recall.md)（102、103）、[106](stories/memory/MOMO-US-106-memory-review.md)（103、104、105）、[107](stories/memory/MOMO-US-107-interaction.md)（005、103）、[109](stories/memory/MOMO-US-109-language-memory.md)（103、104）、[203](stories/release/MOMO-US-203-release-decision.md)（201）、[301](stories/beta/MOMO-US-301-greeting.md)（002、103） |
+| 已阻塞 | 0 | — |
 
 ## MOMO-EPIC-001
 
@@ -32,7 +44,7 @@
 | [MOMO-US-104 换个问法也能用上相关记忆](stories/memory/MOMO-US-104-context.md) | Critical | In Review | 8/8 | MOMO-US-102、MOMO-US-103 | 2026-12-19 |
 | [MOMO-US-105 分清最早、上一次、指定日期和现在](stories/memory/MOMO-US-105-temporal-recall.md) | Critical | In Review | 7/7 | MOMO-US-102、MOMO-US-103 | 2026-12-20 |
 | [MOMO-US-106 对话后整理经历，用户确认记忆变化](stories/memory/MOMO-US-106-memory-review.md) | High | In Review | 6/6 | MOMO-US-101、MOMO-US-103、MOMO-US-104、MOMO-US-105 | 2026-12-19 |
-| [MOMO-US-107 纠正一次，确认后下次换种方式回应](stories/memory/MOMO-US-107-interaction.md) | High | In Review | 5/5 | MOMO-US-005、MOMO-US-006、MOMO-US-101 | 2026-12-20 |
+| [MOMO-US-107 纠正一次，确认后下次换种方式回应](stories/memory/MOMO-US-107-interaction.md) | High | In Review | 5/5 | MOMO-US-005、MOMO-US-101、MOMO-US-103 | 2026-12-20 |
 | [MOMO-US-108 收回授权或遗忘后，伙伴的记忆副本也随之失效](stories/memory/MOMO-US-108-projection.md) | Critical | In Review | 3/4 | MOMO-US-101、MOMO-US-103 | 2026-12-20 |
 | [MOMO-US-109 用另一种语言也能想起、更正和忘记同一件事](stories/memory/MOMO-US-109-language-memory.md) | High | In Review | 5/5 | MOMO-US-103、MOMO-US-104 | 2026-12-20 |
 
@@ -47,7 +59,7 @@
 | [MOMO-US-203 试用边界与发布回退](stories/release/MOMO-US-203-release-decision.md) | Critical | In Review | 4/4 | MOMO-US-201 | 2026-12-17 |
 | [MOMO-US-204 验证环境、滚动部署与回退](stories/release/MOMO-US-204-deployment.md) | High | In Review | 4/5 | — | 2026-12-20 |
 | [MOMO-US-205 外部服务的数据流与隐私验证](stories/release/MOMO-US-205-data-routing.md) | Critical | Done | 5/5 | — | 2026-12-17 |
-| [MOMO-US-206 文本版真实用户准入与紧急停用](stories/release/MOMO-US-206-trial-admission.md) | Critical | In Review | 3/4 | MOMO-US-003、MOMO-US-103、MOMO-US-202、MOMO-US-203、MOMO-US-204、MOMO-US-205、MOMO-US-207 | 2026-12-17 |
+| [MOMO-US-206 文本版真实用户准入与紧急停用](stories/release/MOMO-US-206-trial-admission.md) | Critical | In Progress | 3/4 | MOMO-US-003、MOMO-US-103、MOMO-US-202、MOMO-US-203、MOMO-US-204、MOMO-US-205、MOMO-US-207 | 2026-12-20 |
 | [MOMO-US-207 真实模型试聊与独立双人盲评](stories/release/MOMO-US-207-chat-review.md) | Critical | In Review | 2/4 | MOMO-US-004、MOMO-US-005、MOMO-US-104、MOMO-US-105 | 2026-12-20 |
 | [MOMO-US-208 对照验证 Letta 能否减少重复犯错](stories/release/MOMO-US-208-letta-evaluation.md) | High | In Review | 3/5 | — | 2026-12-20 |
 | [MOMO-US-210 用七天试聊验证 Momo 能接上话、听懂纠正并尊重遗忘](stories/release/MOMO-US-210-seven-day-trial.md) | Critical | In Progress | 0/7 | — | 2026-12-20 |
@@ -60,10 +72,11 @@
 | --- | --- | --- | --- | --- | --- |
 | [MOMO-US-301 站内问候可撤销](stories/beta/MOMO-US-301-greeting.md) | Medium | In Review | 6/6 | MOMO-US-002、MOMO-US-103、MOMO-US-202、MOMO-US-205 | 2026-12-17 |
 | [MOMO-US-302 只朗读已提交且可见的回复](stories/beta/MOMO-US-302-speech.md) | Medium | In Review | 4/5 | MOMO-US-002、MOMO-US-103、MOMO-US-202、MOMO-US-205 | 2026-12-20 |
-| [MOMO-US-303 单段录音发送语音转写的文字](stories/beta/MOMO-US-303-voice-input.md) | Medium | In Review | 8/9 | MOMO-US-001 | 2026-12-20 |
+| [MOMO-US-303 单段录音发送语音转写的文字](stories/beta/MOMO-US-303-voice-input.md) | Medium | In Review | 6/9 | MOMO-US-001 | 2026-12-20 |
 | [MOMO-US-304 接通后连续说话，逐轮自动发送文字](stories/beta/MOMO-US-304-continuous-voice.md) | Medium | In Review | 10/11 | MOMO-US-001 | 2026-12-20 |
 | [MOMO-US-305 在本机听 Momo 用同一个声音回应喜悦和失落](stories/beta/MOMO-US-305-local-tts.md) | Medium | In Review | 4/8 | — | 2026-12-20 |
 | [MOMO-US-306 连续聊天时只听我的声音](stories/beta/MOMO-US-306-speaker-verification.md) | Medium | Backlog | 0/11 | MOMO-US-304 | 2026-12-20 |
+| [MOMO-US-307 记录新声纹，由我确认关系图谱里对应的人](stories/beta/MOMO-US-307-speaker-identity.md) | Medium | Backlog | 0/12 | MOMO-US-306、MOMO-US-110 | 2026-12-20 |
 
 ## MOMO-EPIC-005
 

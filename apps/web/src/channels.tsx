@@ -61,7 +61,9 @@ export function ChannelsPanel({
       if (reading) return;
       reading = true;
       try {
-        const next = await api<Channels>('/channels', 'GET', undefined, guard.signal);
+        // A stalled status check must not keep the previous microphone permission alive indefinitely.
+        const signal = AbortSignal.any([guard.signal, AbortSignal.timeout(5000)]);
+        const next = await api<Channels>('/channels', 'GET', undefined, signal);
         if (guard.signal.aborted) return;
         if (next.user !== user) {
           reset();

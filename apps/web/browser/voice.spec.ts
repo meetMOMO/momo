@@ -1,126 +1,8 @@
-import { expect, test, type Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { expect, test } from '@playwright/test';
+import { active, button, draft, released, setup, signal, start, workerReady } from './voice-fixture.ts';
 
 test.use({ locale: 'zh-CN', viewport: { width: 360, height: 730 } });
-
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
-const active = (page: Page) => page.evaluate(() => (window as any).track?.readyState);
-const workerReady = (page: Page) => page.evaluate(() => typeof (window as any).worker?.onmessage === 'function');
-const signal = (page: Page, name: string) => page.evaluate(value => (window as any).notify(value), name);
-const released = async (page: Page) => expect.poll(() => active(page)).toBe('ended');
-
-async function setup(page: Page, conversations = ['first'], localSpeech = false) {
-  const chat = localSpeech ? '/chat' : '/local';
-  const user = localSpeech ? 'synthetic-a' : 'local:demo';
-  const state = {
-    asr: [] as number[],
-    posts: [] as any[],
-    postConversations: [] as string[],
-    replies: [] as any[],
-    reply: '已接收',
-    transcribe: async (index: number, data: Buffer) => ({ json: { text: data.length ? '第' + index + '段' : '' } }),
-    accepted: true
-  };
-  await page.addInitScript(() => {
-    const browser = window as any;
-    const WorkerClass = window.Worker;
-    browser.Worker = class extends WorkerClass {
-      constructor(url, options) {
-        super(url, options);
-        if (String(url).startsWith('blob:')) browser.worker = this;
-      }
-    };
-    let endMs = 0;
-    browser.notify = (name: string) => {
-      const emit = data => browser.worker.onmessage({ data });
-      if (name === 'segment') {
-        emit({ type: 'event', name: 'speech_confirmed' });
-        endMs += 2048;
-        emit({ type: 'segment', samples: new Float32Array(8192).fill(0.25), startMs: endMs - 512, endMs });
-      } else emit({ type: 'event', name });
-    };
-    navigator.mediaDevices.getUserMedia = async () => {
-      const context = new AudioContext();
-      const sink = context.createMediaStreamDestination();
-      const silence = context.createConstantSource();
-      silence.offset.value = 0;
-      silence.connect(sink);
-      silence.start();
-      browser.track = sink.stream.getAudioTracks()[0];
-      return sink.stream;
-    };
-    browser.EventSource = class extends EventTarget {
-      readyState = 1;
-      constructor() {
-        super();
-        browser.events = this;
-        queueMicrotask(() => this.dispatchEvent(new MessageEvent('change', { data: '{"revision":100}' })));
-      }
-      close() {}
-    };
-  });
-  await page.route(`**/api${chat}/**`, async route => {
-    const request = route.request();
-    const path = new URL(request.url()).pathname;
-    const model = { provider: 'ollama', model: 'qwen3:8b', state: 'ready' };
-    if (path.endsWith('/model')) return route.fulfill({ json: { ...model, options: [model] } });
-    if (path.endsWith('/channels'))
-      return route.fulfill({
-        json: { user, available: { input: true, greeting: false, speech: true, localSpeech }, speech: localSpeech }
-      });
-    if (path.endsWith('/conversations')) {
-      const agent = localSpeech ? { name: 'Momo', description: '', style: '', version: 0 } : undefined;
-      return route.fulfill({ json: { user, agent, conversations: conversations.map(id => ({ id })) } });
-    }
-    if (path.endsWith('/turns')) {
-      const conversation = path.split('/').at(-2)!;
-      if (request.method() === 'GET') {
-        const replies = state.replies.filter(reply => reply.conversation === conversation);
-        return route.fulfill({
-          json: { replies, pending: [], cursor: replies.length, revision: replies.length, dataVersion: 1, more: false }
-        });
-      }
-      const body = request.postDataJSON();
-      state.posts.push(body);
-      state.postConversations.push(conversation);
-      if (state.accepted)
-        state.replies.push({
-          ...body,
-          conversation,
-          reply_id: 'r' + state.posts.length,
-          reply: state.reply,
-          kind: 'normal'
-        });
-      return route.fulfill({ status: 202, json: { id: 't' + state.posts.length, state: 'queued' } });
-    }
-    if (path.endsWith('/transcribe')) {
-      const data = request.postDataBuffer();
-      return route.fulfill(await state.transcribe(state.asr.push(data.byteLength), data));
-    }
-    if (localSpeech && path.endsWith('/speech/r1'))
-      return route.fulfill({ json: { id: 'a1', committedAt: Date.now(), tone: 'warm', config: 'local-tts' } });
-    if (localSpeech && path.endsWith('/audio/a1')) {
-      if (request.method() === 'DELETE') return route.fulfill({ status: 204 });
-      const wav = Buffer.alloc(44 + 24000 * 2);
-      wav.write('RIFF', 0);
-      wav.writeUInt32LE(wav.length - 8, 4);
-      wav.write('WAVEfmt ', 8);
-      wav.writeUInt32LE(16, 16);
-      wav.writeUInt16LE(1, 20);
-      wav.writeUInt16LE(1, 22);
-      wav.writeUInt32LE(24000, 24);
-      wav.writeUInt32LE(48000, 28);
-      wav.writeUInt16LE(2, 32);
-      wav.writeUInt16LE(16, 34);
-      wav.write('data', 36);
-      wav.writeUInt32LE(wav.length - 44, 40);
-      for (let i = 44; i < wav.length; i += 2) wav.writeInt16LE(Math.round(1000 * Math.sin(i / 12)), i);
-      return route.fulfill({ contentType: 'audio/wav', body: wav });
-    }
-    return route.fulfill({ status: 404 });
-  });
-  await page.goto(`${chat}/first`);
-  return state;
-}
 
 test('303 · 结束长录音后直接发送，立即显示完整回复并可回听录音和查看识别文字', async ({ page }) => {
   const state = await setup(page);
@@ -297,4 +179,314 @@ test('连续对话可在后台继续，侧栏标记通话，新通话接管麦�
   await released(page);
   await button(page, '会话与设置').click();
   await expect(page.getByTitle('通话中')).toHaveCount(0);
+});
+
+test('303/304 · 等待渠道状态及关闭时均不申请麦克风，使用中撤权立即停止', async ({ page }) => {
+  const channels = Promise.withResolvers<void>();
+  const state = await setup(page, ['first'], false, { input: false, channelsReady: channels.promise });
+  const disabled = async () => {
+    for (const name of ['录音', '连续对话']) {
+      await expect(button(page, name)).toBeDisabled();
+      await button(page, name).evaluate((el: HTMLButtonElement) => el.click());
+    }
+    expect(await page.evaluate(() => (window as any).count)).toBe(0);
+    expect(state.asr).toHaveLength(0);
+  };
+  await disabled();
+  const loaded = page.waitForEvent('requestfinished', request => request.url().endsWith('/channels'));
+  channels.resolve();
+  await loaded;
+  await disabled();
+
+  state.input = true;
+  await start(page);
+  const late = Promise.withResolvers<void>();
+  state.transcribe = async () => {
+    await late.promise;
+    return { json: { text: '已撤权' } };
+  };
+  await signal(page, 'segment');
+  await expect.poll(() => state.asr.length).toBe(1);
+  state.input = false;
+  await released(page);
+  late.resolve();
+  await expect(button(page, '连续对话')).toBeDisabled();
+  expect(state.posts).toHaveLength(0);
+});
+
+for (const mode of ['录音', '连续对话'] as const) {
+  const manual = mode === '录音';
+  const id = manual ? '303' : '304';
+  test(id + ' · 等待授权时取消，迟到的麦克风授权不能恢复收音', async ({ page }) => {
+    const state = await setup(page);
+    await draft(page).fill('还没发');
+    await page.evaluate(() => ((window as any).deferMic = true));
+    await button(page, mode).click();
+    await page.waitForFunction(() => !!(window as any).grant);
+    await button(page, manual ? '取消录音' : '挂断').click();
+    await page.evaluate(() => (window as any).grant());
+    await released(page);
+    await expect(button(page, mode)).toBeEnabled();
+    await expect(draft(page)).toHaveValue('还没发');
+    expect(state.asr).toHaveLength(0);
+    expect(state.posts).toHaveLength(0);
+  });
+
+  test(id + ' · 拒绝和撤销麦克风权限、设备不支持和检测器故障都保留打字功能', async ({ page }) => {
+    const state = await setup(page);
+    await draft(page).fill('可以打字');
+    await page.evaluate(() => ((window as any).denied = true));
+    await button(page, mode).click();
+    await expect(page.getByText('麦克风不可用')).toBeVisible();
+    await page.evaluate(() => ((window as any).denied = false));
+    await start(page, mode);
+    await page.evaluate(() => (window as any).track.dispatchEvent(new Event('ended')));
+    await released(page);
+    await expect(page.getByText('麦克风不可用')).toBeVisible();
+    await page.evaluate(() => {
+      const browser = window as any;
+      browser.supported = browser.AudioWorkletNode;
+      browser.AudioWorkletNode = undefined;
+    });
+    await button(page, mode).click();
+    await expect(page.getByText('浏览器不支持录音')).toBeVisible();
+    await page.evaluate(() => {
+      const browser = window as any;
+      browser.AudioWorkletNode = browser.supported;
+      browser.Worker = class {
+        constructor() {
+          throw new DOMException('', 'NotSupportedError');
+        }
+      };
+    });
+    await button(page, mode).click();
+    await expect(page.getByText('语音检测不可用')).toBeVisible();
+    expect(await page.evaluate(() => (window as any).count)).toBe(2);
+    expect(state.asr).toHaveLength(0);
+    await expect(draft(page)).toHaveValue('可以打字');
+    await button(page, '发送').click();
+    await expect.poll(() => state.posts.map(p => p.input)).toEqual(['可以打字']);
+  });
+
+  test(id + ' · 转写服务离线、超时和 2001 字转写均关麦，不重试或截断发送', async ({ page }) => {
+    const state = await setup(page);
+    await draft(page).fill('保留');
+    for (const [status, notice] of [
+      [503, '语音识别失败'],
+      [504, '语音识别超时'],
+      [200, '识别文字超过 2000 字']
+    ] as const) {
+      state.transcribe = async () => ({ status, json: { text: '字'.repeat(2001) } });
+      await start(page, mode);
+      await signal(page, 'segment');
+      if (manual) await button(page, '结束录音').click();
+      await expect(page.getByText(notice)).toBeVisible();
+      await released(page);
+      await expect(draft(page)).toHaveValue('保留');
+    }
+    expect(state.asr).toHaveLength(3);
+    expect(state.posts).toHaveLength(0);
+    await button(page, '发送').click();
+    await expect.poll(() => state.posts.map(p => p.input)).toEqual(['保留']);
+  });
+}
+
+test('303 · 收音中取消即丢弃，结束后转写期间也可取消，迟到结果不发送', async ({ page }) => {
+  const state = await setup(page);
+  await draft(page).fill('原有草稿');
+  await start(page, '录音');
+  await signal(page, 'segment');
+  await button(page, '取消录音').click();
+  await released(page);
+  expect(state.asr).toHaveLength(0);
+
+  const late = Promise.withResolvers<void>();
+  state.transcribe = async () => {
+    await late.promise;
+    return { json: { text: '不要发送' } };
+  };
+  await start(page, '录音');
+  await signal(page, 'segment');
+  await button(page, '结束录音').click();
+  await released(page);
+  await expect.poll(() => state.asr.length).toBe(1);
+  await expect(page.getByText('识别中', { exact: true })).toBeVisible();
+  await button(page, '取消录音').click();
+  late.resolve();
+  await expect(button(page, '录音')).toBeEnabled();
+  await expect(draft(page)).toHaveValue('原有草稿');
+  expect(state.posts).toHaveLength(0);
+});
+
+test('303 · 转写中继续编辑草稿，恰好 2000 字的转写原样独立发送', async ({ page }) => {
+  const state = await setup(page);
+  const text = '语'.repeat(2000);
+  const ready = Promise.withResolvers<void>();
+  state.transcribe = async () => {
+    await ready.promise;
+    return { json: { text } };
+  };
+  await draft(page).fill('我的');
+  await start(page, '录音');
+  await signal(page, 'segment');
+  await button(page, '结束录音').click();
+  await expect.poll(() => state.asr.length).toBe(1);
+  await released(page);
+  await draft(page).fill('我的草稿');
+  ready.resolve();
+  await expect.poll(() => state.posts.map(p => p.input)).toEqual([text]);
+  await expect(draft(page)).toHaveValue('我的草稿');
+});
+
+test('304 · 逆序返回时仍按发言顺序发送，重复结束事件不重复转写，首轮回复不阻塞后续发送', async ({ page }) => {
+  const state = await setup(page);
+  state.accepted = false;
+  const first = Promise.withResolvers<void>();
+  state.transcribe = async index => {
+    if (index === 1) await first.promise;
+    return { json: { text: '第' + index + '段' } };
+  };
+  await draft(page).fill('保留');
+  await start(page);
+  await signal(page, 'segment');
+  await expect.poll(() => state.asr.length).toBe(1);
+  const second = page.waitForEvent('requestfinished', request => request.url().endsWith('/transcribe'));
+  await signal(page, 'duplicate');
+  await signal(page, 'segment');
+  await second;
+  expect(state.posts).toHaveLength(0);
+  first.resolve();
+  await expect.poll(() => state.posts.map(p => p.input)).toEqual(['第1段', '第2段']);
+  expect(state.asr).toHaveLength(2);
+  expect(new Set(state.posts.map(post => post.client_message_id)).size).toBe(2);
+  state.replies = state.posts.map((post, i) => ({
+    ...post,
+    conversation: 'first',
+    reply_id: 'r' + i,
+    reply: '回复' + i,
+    kind: 'normal'
+  }));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.locator('.reply-row p')).toHaveText(['回复0', '回复1']);
+  await expect(draft(page)).toHaveValue('保留');
+  await button(page, '挂断').click();
+  await released(page);
+});
+
+for (const action of ['静音', '挂断'] as const) {
+  test('304 · ' + action + '时丢弃队列与迟到的转写，重新收音只发送新片段', async ({ page }) => {
+    const state = await setup(page);
+    const late = Promise.withResolvers<void>();
+    state.transcribe = async index => {
+      if (index === 1) await late.promise;
+      return { json: { text: '第' + index + '段' } };
+    };
+    await draft(page).fill('未发送');
+    await start(page);
+    await signal(page, 'segment');
+    await signal(page, 'segment');
+    await expect.poll(() => state.asr.length).toBe(2);
+    await button(page, action).click();
+    await released(page);
+    if (action === '静音') await expect(page.getByText('已静音', { exact: true })).toBeVisible();
+    await start(page, action === '静音' ? '取消静音' : '连续对话');
+    late.resolve();
+    await signal(page, 'segment');
+    await expect.poll(() => state.posts.map(post => post.input)).toEqual(['第3段']);
+    await expect(draft(page)).toHaveValue('未发送');
+    await button(page, '挂断').click();
+    await released(page);
+  });
+}
+
+test('304 · 提交后待回执时挂断，已派发的消息保留一次，积压内容不补发', async ({ page }) => {
+  const state = await setup(page);
+  const ack = Promise.withResolvers<void>();
+  state.acknowledgement = ack.promise;
+  await start(page);
+  await signal(page, 'segment');
+  await expect.poll(() => state.posts.length).toBe(1);
+  await signal(page, 'segment');
+  await expect.poll(() => state.asr.length).toBe(2);
+  await button(page, '挂断').click();
+  await released(page);
+  ack.resolve();
+  await expect(page.getByText('识别文字：第1段')).toBeVisible();
+  await expect(button(page, '连续对话')).toBeEnabled();
+  expect(state.posts.map(post => post.input)).toEqual(['第1段']);
+});
+
+test('303/304 · 静音、实录键盘声和误触发不转写，空结果不提交，通话可接着说', async ({ page }) => {
+  test.setTimeout(45000);
+  const state = await setup(page);
+  const clip = await readFile(new URL('./fixtures/keyboard.ogg', import.meta.url), 'base64');
+  await draft(page).fill('已有草稿');
+  const keyboard = async () => {
+    const result = await page.evaluate(async encoded => {
+      const { sink, worker } = window as any;
+      const context: AudioContext = sink.context;
+      const buffer = await context.decodeAudioData(Uint8Array.from(atob(encoded), c => c.charCodeAt(0)).buffer);
+      const source = context.createBufferSource();
+      source.buffer = buffer;
+      const volume = context.createGain();
+      volume.gain.value = 0.25;
+      source.connect(volume).connect(sink);
+      const samples = buffer.getChannelData(0);
+      const power = samples.reduce((sum, x) => sum + x * x, 0) / samples.length;
+      let frames = 0;
+      let confirmed = 0;
+      worker.addEventListener('message', ({ data }) => {
+        if (data.type === 'frame') frames++;
+        if (data.type === 'event' && data.name === 'speech_confirmed') confirmed++;
+      });
+      await new Promise<void>(resolve => {
+        source.onended = () => resolve();
+        source.start();
+      });
+      // Wait for more than the 864 ms end-of-speech window before inspecting the detector.
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      return { frames, confirmed, seconds: buffer.duration, dbfs: 10 * Math.log10(power * volume.gain.value ** 2) };
+    }, clip);
+    expect(result.seconds).toBeCloseTo(3.8, 1);
+    expect(result.dbfs).toBeGreaterThan(-45);
+    expect(result.frames).toBeGreaterThan(140);
+    expect(result.confirmed).toBe(0);
+    expect(await active(page)).toBe('live');
+  };
+
+  for (const input of ['静音', '键盘', '误触发', '空白转写']) {
+    await start(page, '录音');
+    if (input === '键盘') await keyboard();
+    if (input === '误触发') {
+      await signal(page, 'speech_candidate');
+      await signal(page, 'misfire');
+    }
+    if (input === '空白转写') {
+      state.transcribe = async () => ({ json: { text: '   ' } });
+      await signal(page, 'segment');
+    }
+    await button(page, '结束录音').click();
+    await released(page);
+    await expect(page.getByText('没有听清，请重新录音')).toBeVisible();
+    expect(state.asr).toHaveLength(input === '空白转写' ? 1 : 0);
+    await expect(draft(page)).toHaveValue('已有草稿');
+    expect(state.posts).toHaveLength(0);
+  }
+
+  await start(page);
+  await keyboard();
+  await signal(page, 'speech_candidate');
+  await signal(page, 'misfire');
+  expect(state.asr).toHaveLength(1);
+  await signal(page, 'segment');
+  await expect.poll(() => state.asr.length).toBe(2);
+  await expect(page.getByText('通话中', { exact: true })).toBeVisible();
+  expect(await active(page)).toBe('live');
+  expect(state.posts).toHaveLength(0);
+  state.transcribe = async () => ({ json: { text: '继续说话' } });
+  await signal(page, 'segment');
+  await expect.poll(() => state.posts.map(p => p.input)).toEqual(['继续说话']);
+  await expect(draft(page)).toHaveValue('已有草稿');
+  await button(page, '挂断').click();
+  await released(page);
 });

@@ -1,6 +1,6 @@
 # 在 Mac 上试用本机语音
 
-仅用于 Apple Silicon 开发机上的虚构账号。浏览器、API、MLX 和数据库都在同一台机器上运行。输入默认开启，朗读仍默认关闭。七天文本试聊请显式关闭输入。不要把此服务转发到局域网或公网。
+仅用于 Apple Silicon 开发机上的虚构账号。浏览器、API、MLX 和数据库都在同一台机器上运行。输入默认开启，朗读仍默认关闭。七天文本试聊请显式关闭输入和朗读。输入关闭或状态未知时，录音和电话按钮均禁用，键盘仍可使用。见[关闭与授权回归](../requirements/plans/2026-12-20-voice-input.md#修复后回归)。不要把此服务转发到局域网或公网。
 
 ## 准备模型
 
@@ -30,13 +30,13 @@ python -B deploy/voice/server.py --input --speech 1.7b
 MOMO_LOCAL_INPUT=mlx MOMO_LOCAL_SPEECH=1.7b pnpm dev
 ```
 
-输入默认使用 `mlx`，朗读默认关闭。只启动输入服务时可用 `MOMO_LOCAL_INPUT=mlx MOMO_LOCAL_SPEECH=off pnpm dev`，只启动朗读服务时用 `MOMO_LOCAL_INPUT=off MOMO_LOCAL_SPEECH=1.7b pnpm dev`，测小模型时改为 `0.6b`。开关应与 Python 服务加载的模型一致，避免沿用 `.env` 中的旧配置。进入聊天页后，先选择状态为就绪的聊天模型，开始或打开会话。历史加载完成且没有待发消息时，输入框旁会出现「语音输入」。
+输入默认使用 `mlx`，朗读默认关闭。只启动输入服务时可用 `MOMO_LOCAL_INPUT=mlx MOMO_LOCAL_SPEECH=off pnpm dev`，只启动朗读服务时用 `MOMO_LOCAL_INPUT=off MOMO_LOCAL_SPEECH=1.7b pnpm dev`，测小模型时改为 `0.6b`。开关应与 Python 服务加载的模型一致，避免沿用 `.env` 中的旧配置。进入聊天页后，先选择状态为就绪的聊天模型，开始或打开会话。历史加载完成且没有待发消息时，输入框旁会出现电话和录音图标。
 
 开发栈的 [模拟聊天页](http://127.0.0.1:5173/chat) 也支持编辑智能体资料、使用本机录音和朗读。模拟服务仍返回固定回复。两个入口分别登录并授权朗读；显式开启 `MOMO_SPEECH=synthetic` 时，模拟聊天页使用原有的合成语音服务。
 
-- [单段录音](../requirements/stories/beta/MOMO-US-303-voice-input.md)使用录音图标。点击一次开始，点击第二次结束并直接发送。消息中可回听当前页面里的录音，ASR 文字显示在录音下方。
-- [连续聊天](../requirements/stories/beta/MOMO-US-304-continuous-voice.md)使用电话图标直接接通。每段停顿后的文字自动发送，电话图标再次点击挂断。注意附近其他人也可能被收录，断线时先核对历史，不自动补发。
-- [本机朗读](../requirements/stories/beta/MOMO-US-305-local-tts.md)需在侧栏单独勾选「本机自动朗读新回复」。打字即可试听，默认使用 Serena，也可在智能体设置中选择 Vivian。1.7B 按当轮 `warm`、`bright`、`gentle` 选择独立语气指令。0.6B 不支持语气指令。首段目标 0.32 秒音频。停止、切换会话和关闭授权会停止播放。外放时请关闭连续收音，避免回录。
+- [单段录音](../requirements/stories/beta/MOMO-US-303-voice-input.md)使用录音图标。点击一次开始，再点录音图标结束并直接发送转写文字。等待授权、录音和转写时可点「取消录音」丢弃。切换会话会取消单段录音。消息中可回听当前页面里的录音，ASR 文字显示在录音下方。
+- [连续聊天](../requirements/stories/beta/MOMO-US-304-continuous-voice.md)使用电话图标直接接通。每段停顿后的文字自动发送，点击挂断结束通话。浏览其他会话时通话仍在原会话进行。等待授权和转写时也能静音或挂断。静音会释放麦克风，恢复后只收新发言。空白转写不发送，通话仍会继续。注意附近其他人也可能被收录，断线时先核对历史，不自动补发。
+- [本机朗读](../requirements/stories/beta/MOMO-US-305-local-tts.md)需在「会话与设置 → 智能体设置」中单独勾选「本机自动朗读新回复」。打字即可试听，默认使用 Serena，也可在智能体设置中选择 Vivian。1.7B 按当轮 `warm`、`bright`、`gentle` 选择独立语气指令。0.6B 不支持语气指令。首段目标 0.32 秒音频。停止、切换会话和关闭授权会停止播放。外放时请关闭连续收音，避免回录。
 - 停止试用时关闭页面中的语音功能，退出开发栈，停止 Python 服务。下一次启动开发栈时将 `MOMO_LOCAL_INPUT=off` 写入 `.env` 或命令行即可关闭默认输入。若在 `.env` 写过这些变量，按需改回 `off`。
 
 ### 数据流和限制
@@ -60,22 +60,25 @@ API 在发送前记录朗读授权版本，普通回复通过审核并提交时�
 
 ## 复测
 
+**当前复测范围。** [浏览器常规回归](../requirements/plans/2026-12-20-voice-input.md#当前交互复核)使用虚拟音轨和模拟返回。以下硬件成绩属于所列历史构建。[朗读计时脚本](../apps/web/tests/voice-trial.ts)从智能体设置核对 Serena，开启本机朗读并回读服务端授权。未生效则停止试验。当前构建的硬件计时与同批试听仍须另测。
+
 ```bash
 # 普通 CI 无需安装 MLX
 python3 -B -m unittest discover -s deploy/voice
 pnpm test:chat
+pnpm --dir apps/web exec playwright test -c playwright.chat.config.ts browser/voice.spec.ts browser/voice-session.spec.ts browser/voice-trial.spec.ts --workers=1
 
 # 在第二个终端激活同一虚拟环境，两种语音服务都运行时
 python -B deploy/voice/smoke.py
-MOMO_TEST_LOCAL_VOICE=1 pnpm --dir apps/web exec playwright test -c playwright.chat.config.ts voice.spec.ts -g '真实 Auricle'
+MOMO_TEST_LOCAL_VOICE=1 pnpm --dir apps/web exec playwright test -c playwright.chat.config.ts browser/voice-mlx.spec.ts --workers=1
 
-# 只需启动朗读。隔离数据库、API 和 Chromium，不读开发栈账号
+# 另起朗读计时批次，使用 1.7B 和 Serena
 pnpm nx run @meetmomo/momo-api:build
 pnpm --dir apps/web exec playwright install chromium --only-shell
 node scripts/voice-trial.mjs 1.7b
 ```
 
-[服务回放](../deploy/voice/smoke.py)把三条合成试句在内存里完成合成、降采样和识别，忽略标点与英文大小写。它只测服务端，不测真实麦克风、远处人声或浏览器播放。浏览器输入复测另见[录音测试](../apps/web/browser/voice.spec.ts)。
+[服务回放](../deploy/voice/smoke.py)把三条合成试句在内存里完成合成、降采样和识别，忽略标点与英文大小写。它只测服务端，不测真实麦克风、远处人声或浏览器播放。[单段录音复测](../apps/web/browser/voice-mlx.spec.ts)通过虚拟麦克风和 Auricle 录入合成语音，使用本机模型转写和模拟聊天接收方。
 
 [API 回归](../apps/api/tests/voice.integration.ts)分别模拟接收端离线、首块之后超时和中途断流。三种情况下都要保留已显示的回复，允许继续打字，且用旧票据或同一回复编号均不能再次触发合成。接收端的[流测试](../deploy/voice/test_voice.py)另行检查中断时不会返回正常结束标记。真实断流时还需核对浏览器提示和扬声器是否停止。
 

@@ -140,9 +140,47 @@ export function readRequirements(documents: Map<string, string>) {
 
 const generated = '> 由 `pnpm audit:requirements:update` 生成。请修改故事或史诗源文件。';
 
+function unfinishedSummary(stories: Story[]) {
+  const open = stories.filter(s => s.status !== 'Done');
+  const openIds = new Set(open.map(s => s.id));
+  const criteria = open.flatMap(s => s.criteria);
+  const untested = criteria.filter(ac => ac.status === '⬜').length;
+  const review = criteria.filter(ac => ac.status === '⚠️').length;
+  const groups = Object.groupBy(open, s =>
+    s.status === 'In Review' && s.criteria.every(ac => ac.status === '✅') ? 'waiting' : s.status
+  );
+  const rows = [
+    ['待开发', 'Backlog'],
+    ['开发中', 'In Progress'],
+    ['待验收', 'In Review'],
+    ['仅等前置', 'waiting'],
+    ['已阻塞', 'Blocked']
+  ] as const;
+  const lines = [
+    '',
+    '## 未完成需求',
+    '',
+    `共 ${open.length} 条未完成故事 · ⬜ 未验收 ${untested} 项 AC · ⚠️ 待复核 ${review} 项 AC`,
+    '',
+    '| 阶段 | 条数 | 故事编号（括号内为尚未完成的直接前置） |',
+    '| --- | --- | --- |'
+  ];
+  for (const [label, key] of rows) {
+    const items = (groups[key] ?? []).map(story => {
+      const link = `[${story.id.slice(-3)}](${story.path})`;
+      if (key !== 'waiting') return link;
+      const deps = story.dependsOn.filter(id => openIds.has(id)).sort();
+      return `${link}（${deps.map(id => id.slice(-3)).join('、')}）`;
+    });
+    lines.push(`| ${label} | ${items.length} | ${items.join('、') || '—'} |`);
+  }
+  return lines;
+}
+
 export function renderViews({ stories, epics }: ReturnType<typeof readRequirements>) {
   const counts = statuses.map(status => `${status} ${stories.filter(s => s.status === status).length}`);
   const overview = ['# 状态总览', '', generated, '', `共 ${stories.length} 条故事 · ${counts.join(' · ')}`];
+  overview.push(...unfinishedSummary(stories));
   const matrix = ['# 能力矩阵', '', generated, '', '⬜ 未验收 · ⚠️ 待复核 · ✅ 有验收证据。点击编号查看用例及证据。'];
   for (const epic of epics) {
     const heading = ['', `## ${epic.id}`, '', `[${epic.title}](${epic.path})`, ''];

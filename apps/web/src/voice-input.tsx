@@ -1,14 +1,22 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { LoaderCircle, Mic, Phone, PhoneOff } from 'lucide-react';
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { LoaderCircle, Mic, MicOff, Phone, PhoneOff, X } from 'lucide-react';
 import { chatApi } from './chat-api';
 import type { UiLanguage } from './i18n';
-import type { Activity, CaptureProblem } from './voice-detector';
+import type { CaptureProblem } from './voice-detector';
 
 const copy = {
   'zh-CN': {
     call: '连续对话',
     record: '录音',
     finish: '结束录音',
+    cancel: '取消录音',
+    mute: '静音',
+    unmute: '取消静音',
+    muted: '已静音',
+    starting: '正在开启麦克风',
+    sending: '发送中',
+    offline: '连接中断，语音已停止。请核对会话记录。',
+    notice: (receiver: string) => `转写文字自动发给${receiver}，可能收录旁人的话。`,
     hangup: '挂断',
     recording: '录音中',
     calling: '通话中',
@@ -18,7 +26,7 @@ const copy = {
     detector: '语音检测不可用',
     unavailable: '本机语音输入未启用',
     duration: '录音超过 90 秒',
-    empty: '没有听清',
+    empty: '没有听清，请重新录音',
     failed: '语音识别失败',
     timeout: '语音识别超时',
     overflow: '识别文字超过 2000 字'
@@ -27,6 +35,14 @@ const copy = {
     call: 'Continuous conversation',
     record: 'Record',
     finish: 'Finish recording',
+    cancel: 'Cancel recording',
+    mute: 'Mute',
+    unmute: 'Unmute',
+    muted: 'Muted',
+    starting: 'Opening microphone',
+    sending: 'Sending',
+    offline: 'Connection lost. Voice stopped. Check your chat history.',
+    notice: (receiver: string) => `Transcripts go to ${receiver} automatically. Nearby voices may be picked up.`,
     hangup: 'Hang up',
     recording: 'Recording',
     calling: 'Call active',
@@ -36,15 +52,15 @@ const copy = {
     detector: 'Speech detection unavailable',
     unavailable: 'Local voice input is not enabled',
     duration: 'Recording is longer than 90 seconds',
-    empty: 'No speech detected',
+    empty: 'No speech detected. Record again.',
     failed: 'Transcription failed',
     timeout: 'Transcription timed out',
     overflow: 'The transcription is longer than 2,000 characters'
   }
 } as const;
 
-type Status = Activity | 'starting' | 'working' | 'calling';
-type Problem = CaptureProblem | 'empty' | 'failed' | 'timeout' | 'overflow';
+type Status = 'starting' | 'recording' | 'calling' | 'transcribing' | 'sending' | 'muted';
+type Problem = CaptureProblem | 'empty' | 'failed' | 'timeout' | 'overflow' | 'offline';
 type VoiceMode = 'call' | 'record';
 export type StopVoice = (reason?: 'offline') => void;
 export type VoiceSubmit = (text: string, recording: Blob, signal: AbortSignal) => Promise<void>;
@@ -91,20 +107,58 @@ function wav(samples: Float32Array) {
   return new Blob([buffer], { type: 'audio/wav' });
 }
 
+function VoiceControl({
+  label,
+  title = label,
+  description,
+  disabled,
+  hangup,
+  onClick,
+  children
+}: {
+  label: string;
+  title?: string;
+  description?: string;
+  disabled?: boolean;
+  hangup?: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      className={hangup ? 'voice-icon voice-hangup' : 'voice-icon'}
+      aria-label={label}
+      aria-describedby={description}
+      title={title}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {children}
+    </button>
+  );
+}
+
 export function VoiceInput({
   language,
   submit,
   cancel,
   onActiveChange,
   onCallChange,
-  available = true
+  available,
+  visible,
+  receiver,
+  noticeId
 }: {
   language: UiLanguage;
   submit: VoiceSubmit;
   cancel: RefObject<StopVoice>;
   onActiveChange: (active: boolean) => void;
   onCallChange: (active: boolean) => void;
-  available?: boolean;
+  available: boolean;
+  visible: boolean;
+  receiver: string;
+  noticeId: string;
 }) {
   const text = copy[language];
   const [mode, setMode] = useState<VoiceMode>();
@@ -116,7 +170,7 @@ export function VoiceInput({
     actions.current = { submit, onActiveChange, onCallChange };
   });
 
-  function stop(problem?: Problem) {
+  function release() {
     const active = current.current;
     current.current = null;
     if (active) {
@@ -124,13 +178,23 @@ export function VoiceInput({
       actions.current.onActiveChange(false);
       if (active.mode === 'call') actions.current.onCallChange(false);
     }
+  }
+
+  function stop(problem?: Problem) {
+    release();
     setMode(undefined);
     setStatus(undefined);
     setProblem(problem);
   }
 
   useLayoutEffect(() => {
-    const cancelActive = (reason?: 'offline') => stop(reason === 'offline' ? 'failed' : undefined);
+    if (current.current && (!available || (!visible && current.current.mode === 'record'))) stop();
+  }, [available, visible]);
+
+  useLayoutEffect(() => {
+    const cancelActive: StopVoice = reason => {
+      if (current.current) stop(reason);
+    };
     const offline = () => cancelActive('offline');
     const leave = () => cancelActive();
     cancel.current = cancelActive;
@@ -140,22 +204,26 @@ export function VoiceInput({
       cancel.current = () => {};
       window.removeEventListener('offline', offline);
       window.removeEventListener('pagehide', leave);
-      const active = current.current;
-      current.current = null;
-      if (active) {
-        active.controller.abort();
-        actions.current.onActiveChange(false);
-        if (active.mode === 'call') actions.current.onCallChange(false);
-      }
+      release();
     };
   }, [cancel]);
 
+  function mute() {
+    // Keep ownership of the call, but never reuse the detector or queue after unmuting.
+    current.current?.controller.abort();
+    setStatus('muted');
+  }
+
   async function start(nextMode: VoiceMode) {
-    if (current.current) return;
+    if (!available || !visible) return;
+    const previous = current.current;
+    if (previous && !previous.controller.signal.aborted) return;
     const controller = new AbortController();
     current.current = { controller, mode: nextMode };
-    actions.current.onActiveChange(true);
-    if (nextMode === 'call') actions.current.onCallChange(true);
+    if (!previous) {
+      actions.current.onActiveChange(true);
+      if (nextMode === 'call') actions.current.onCallChange(true);
+    }
     const { signal } = controller;
     const manual = nextMode === 'record';
     setMode(nextMode);
@@ -164,10 +232,13 @@ export function VoiceInput({
     const fail = (nextProblem: Problem) => {
       if (!signal.aborted) stop(nextProblem);
     };
+    // Transcribe concurrently, but dispatch in speech order and wait only for the HTTP acknowledgement.
     let queue = Promise.resolve();
+    let pending = 0;
     function segment(samples: Float32Array) {
       if (signal.aborted) return;
-      setStatus('working');
+      pending++;
+      setStatus('transcribing');
       const result = transcribe(samples, signal)
         .then(value => {
           if (value.length > 2000) fail('overflow');
@@ -181,19 +252,19 @@ export function VoiceInput({
         .then(async () => {
           const value = await result;
           if (signal.aborted) return;
-          if (!value) {
-            fail('empty');
-            return;
-          }
-          try {
+          if (value) {
+            if (manual) setStatus('sending');
             await actions.current.submit(value, wav(samples), signal);
-            if (manual && !signal.aborted) stop();
-            else if (!signal.aborted) setStatus('calling');
-          } catch {
-            fail('failed');
           }
+          if (signal.aborted) return;
+          pending--;
+          if (manual) stop(value ? undefined : 'empty');
+          else if (!pending) setStatus('calling');
         })
-        .catch(() => fail('failed'));
+        .catch(() => {
+          // The transcript reports a rejected or unconfirmed submission.
+          if (!signal.aborted) stop();
+        });
     }
     try {
       const { capture } = await import('./voice-detector');
@@ -201,8 +272,9 @@ export function VoiceInput({
       const finish = await capture(
         signal,
         manual,
-        activity => {
-          if (!signal.aborted) setStatus(previous => (previous === 'working' ? previous : activity));
+        () => {
+          if (!signal.aborted)
+            setStatus(previous => (previous === 'starting' ? (manual ? 'recording' : 'calling') : previous));
         },
         segment,
         fail
@@ -214,60 +286,63 @@ export function VoiceInput({
   }
 
   function finish() {
-    const done = current.current?.finish;
-    if (!done) return stop();
-    setStatus('working');
+    const active = current.current;
+    if (!active?.finish) return;
+    const done = active.finish;
+    active.finish = undefined;
+    setStatus('transcribing');
     done();
   }
 
-  const problemText = problem ? text[problem] : undefined;
-  if (!mode)
-    return (
-      <div className="voice-buttons" aria-label={text.record}>
-        <button
-          type="button"
-          className="voice-icon"
-          aria-label={text.call}
-          title={available ? text.call : text.unavailable}
-          onClick={() => void start('call')}
-        >
-          <Phone size={18} />
-        </button>
-        <button
-          type="button"
-          className="voice-icon"
-          aria-label={text.record}
-          title={available ? text.record : text.unavailable}
-          onClick={() => void start('record')}
-        >
-          <Mic size={18} />
-        </button>
-        {problemText && <span role="alert">{problemText}</span>}
-      </div>
-    );
+  const muted = status === 'muted';
+  const working = status === 'transcribing' || status === 'sending';
+  const entry = { disabled: !available, title: available ? undefined : text.unavailable, description: noticeId };
 
   return (
-    <div className="voice-input" aria-label={mode === 'call' ? text.call : text.record}>
-      <button
-        type="button"
-        className={`voice-icon ${mode === 'call' ? 'voice-hangup' : ''}`}
-        aria-label={mode === 'call' ? text.hangup : text.finish}
-        title={mode === 'call' ? text.hangup : text.finish}
-        disabled={status === 'working'}
-        onClick={() => (mode === 'call' ? stop() : finish())}
-      >
-        {status === 'working' ? (
-          <LoaderCircle size={18} className="chat-spinner" />
-        ) : mode === 'call' ? (
-          <PhoneOff size={18} />
-        ) : (
-          <Mic size={18} />
-        )}
-      </button>
-      <span role="status">
-        {status === 'working' ? text.transcribing : mode === 'call' ? text.calling : text.recording}
+    <>
+      {!mode ? (
+        <div className="voice-buttons">
+          <VoiceControl label={text.call} {...entry} onClick={() => void start('call')}>
+            <Phone size={18} />
+          </VoiceControl>
+          <VoiceControl label={text.record} {...entry} onClick={() => void start('record')}>
+            <Mic size={18} />
+          </VoiceControl>
+        </div>
+      ) : (
+        <div className="voice-input">
+          {mode === 'call' ? (
+            <>
+              <VoiceControl label={text.hangup} hangup onClick={() => stop()}>
+                <PhoneOff size={18} />
+              </VoiceControl>
+              <VoiceControl label={muted ? text.unmute : text.mute} onClick={muted ? () => void start('call') : mute}>
+                {muted ? <Mic size={18} /> : <MicOff size={18} />}
+              </VoiceControl>
+            </>
+          ) : (
+            <>
+              {status !== 'sending' && (
+                <VoiceControl label={text.cancel} onClick={() => stop()}>
+                  <X size={18} />
+                </VoiceControl>
+              )}
+              <VoiceControl label={text.finish} disabled={working || status === 'starting'} onClick={finish}>
+                {working ? <LoaderCircle size={18} className="chat-spinner" /> : <Mic size={18} />}
+              </VoiceControl>
+            </>
+          )}
+          <span role="status">{status && text[status]}</span>
+        </div>
+      )}
+      {problem && (
+        <span className="voice-error" role="alert">
+          {text[problem]}
+        </span>
+      )}
+      <span id={noticeId} className="voice-notice" hidden={!available}>
+        {available ? text.notice(receiver) : text.unavailable}
       </span>
-      {problemText && <span role="alert">{problemText}</span>}
-    </div>
+    </>
   );
 }

@@ -18,19 +18,37 @@
 
 ## 独立标注与复验
 
-先按 [AC1](../stories/release/MOMO-US-209-understanding-eval.md) 单独复核旧题。省略 `--batch=v05` 时制卡和评分仍用旧题。新题请使用独立目录，在仓库根目录运行。
+[制卡工具](../../apps/eval/src/labels.ts)默认在 A、B 和裁决卡 C 中附上同一模型的预测。[Web 页面](../../scripts/review/labels.js)还会为匹配的题卡补回预测。保留 `/local/review` 做辅助复核，见过预测的回件单列，不计入独立验收。
+
+先按 [AC1](../stories/release/MOMO-US-209-understanding-eval.md) 复核旧题，再核验新题。组织者在仓库根目录运行以下命令。每批分开保管原件、无提示副本和回件。使用空目录，保留原件供核对。
 
 ```sh
-pnpm eval:labels create /tmp/momo-v05-review --batch=v05
+pnpm eval:labels create .review-kits/legacy-source
+pnpm eval:labels create .review-kits/v05-source --batch=v05
+
+momo_blind_card() {
+  node -e '
+    const fs = require("node:fs");
+    const [src, dst] = process.argv.slice(1);
+    const { aiModel, aiAnswers, ...card } = JSON.parse(fs.readFileSync(src, "utf8"));
+    if (Object.values(card.answers).some(a => a !== null) || card.questions.some(q => "aiAnswer" in q)) throw Error(src);
+    fs.writeFileSync(dst, JSON.stringify(card, null, 2), { flag: "wx", mode: 0o600 });
+  ' ".review-kits/$1-source/$2.json" ".review-kits/$1-blind/$2.json"
+}
+for batch in legacy v05; do
+  mkdir -p ".review-kits/$batch-blind" ".review-kits/$batch-return"
+  momo_blind_card "$batch" A
+  momo_blind_card "$batch" B
+done
 ```
 
 ### 标注与裁决
 
-每批保留空白原件，另建同批回件目录。只把[离线标注页](../../scripts/review/labels.html)和个人题卡 `A.json` 或 `B.json` 交给各自的标注者。双击打开 HTML，选择自己的题卡。按题确认，未作答的项目仍为空。没有人物或画像时明确勾选「没有候选」。页面只在内存中处理数据，离开前导出进度，下次打开进度文件即可续填。全部确认后下载完整回件，名称为 `A.json` 或 `B.json`。不要把进度文件作为完整回件。
+每人只收取 `*-blind` 下自己的 `A.json` 或 `B.json`，以及放在同一目录的 [labels.html](../../scripts/review/labels.html)、[labels.js](../../scripts/review/labels.js) 和 [labels.css](../../scripts/review/labels.css)。双击 HTML，以 `file://` 离线打开，导入个人题卡，确认左侧显示「这道题卡未附带模型预测」。按题确认，没有人物或画像时勾选「没有候选」。页面尝试在本机保存进度，离开前导出进度文件，下次导入续填。全部确认后下载完整回件，按个人编号交回，进度文件不能代替回件。
 
 也可直接编辑 JSON 的 `answers`。意图填单个英文标签。人物填 `{"people":[{"action":"new","relation":"friend","name":null}],"traits":[]}` 这样的对象。操作限 `new`、`alias`、`end`，别名与结束关系填目标人物原名。画像序列填最终形成的候选类别数组，无候选填空数组。不得修改标注者、批次、题目和类别表。
 
-组织者在每批的回件目录收齐两份完整文件。先运行 `score` 汇总。意图 κ 低于 0.8 或不可计算时停止。若 `adjudicate` 或 `differsFromSource` 非空，运行 `adjudicate`，只将 `C.json` 和离线页面交给第三人。另存空白裁决卡，再将第三人的完整回件作为该目录的 `C.json`。无需裁决时跳过制卡。两批分别执行下表命令。
+组织者在各批 `*-return` 目录收齐 `A.json` 和 `B.json`，分别运行 `score`。任一批意图 κ 低于 0.8 或不可计算时停止。若 `adjudicate` 或 `differsFromSource` 非空，运行该批的 `adjudicate`，将生成的空白 `C.json` 从 `*-return` 移到对应的 `*-source`，在同一终端运行 `momo_blind_card legacy C` 或 `momo_blind_card v05 C`。只将该批 `*-blind/C.json` 和三个离线页面文件交给第三人。将完整裁决回件放到对应的 `*-return/C.json`。无需裁决时直接核验。
 
 | 步骤         | 旧题 755 道                                              | 新题 570 道                                                       |
 | ------------ | -------------------------------------------------------- | ----------------------------------------------------------------- |
@@ -38,7 +56,7 @@ pnpm eval:labels create /tmp/momo-v05-review --batch=v05
 | 有分歧时制卡 | `pnpm eval:labels adjudicate .review-kits/legacy-return` | `pnpm eval:labels adjudicate .review-kits/v05-return --batch=v05` |
 | 最终核验     | `pnpm eval:labels verify .review-kits/legacy-return`     | `pnpm eval:labels verify .review-kits/v05-return --batch=v05`     |
 
-`verify` 从原始回件重算一致率，核对争议项、裁决范围与冻结答案。若裁决与题库不符，先修正题库，重新制卡复核。人员独立性由组织者核实。两批通过后，使用新题回件运行候选复验。
+`verify` 从原始回件重算一致率，核对争议项、裁决范围与冻结答案。若裁决与题库不符，先修正题库，重新制卡复核。组织者核实评审人独立、未见预测，分别归档两批核验结果。旧留出题中已用于调试的部分只作回归。两批通过后，仅用新题回件运行当前候选复验。复验命令只读取新题目录，无法代为核实旧题。
 
 2026-12-20，Chromium 分别加载旧题 A 和新题 B 的空白文件，显示 0/755 和 0/570。另用临时三题夹具验证错误文件、进度导出、重新打开、别名、空候选及完整下载。下载文件保留题序和编号。[离线浏览器回归](../../apps/web/e2e/review.spec.ts)直接打开本地文件，用合成裁决卡复测续填和下载，未发出网络请求。Web 的 `/local/review` 提供入口和用途、原理说明，独立页可直接加载应用内附带的四份合成 A/B 题卡。两批[命令行回归](../../apps/eval/tests/labels.spec.ts)使用模拟答案。只改变 JSON 对象中属性的排列不影响核验，改变题序或嵌套内容仍会被拒绝。此处没有人工评分。
 

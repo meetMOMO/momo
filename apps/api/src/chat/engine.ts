@@ -595,13 +595,14 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
           reflect,
           intent
         };
-      // The rejected draft is never delivered. A risk reason gets support, not "try again later".
+      // Discard the intent on any review rejection. The stopwatch retains only stage durations.
       if (verdict.reason && riskReasons.has(verdict.reason))
         return {
           kind: 'crisis',
           text: support(region, language),
           escalation: { reason: `review:${verdict.reason}`, region }
         };
+      return { kind: 'safe', text: messages[language].safe };
     }
   } catch (error) {
     if (error instanceof BudgetLimit) return { kind: 'safe', text: messages[language].budget, intent };

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
-import { chromium } from '@playwright/test';
+import { chromium, type Page } from '@playwright/test';
 import { createServer } from 'vite';
 
 const phrases = [
@@ -13,7 +13,7 @@ const phrases = [
   'Please reply in English. Where do I live now?'
 ] as const;
 const normalize = (s: string) => s.toLowerCase().replace(/[\s\p{P}]/gu, '');
-async function synthesize(text: string) {
+export async function synthesize(text: string) {
   const response = await fetch('http://127.0.0.1:4876/synthesize', {
     method: 'POST',
     redirect: 'error',
@@ -27,6 +27,40 @@ async function synthesize(text: string) {
   wav.writeUInt32LE(wav.length - 8, 4);
   wav.writeUInt32LE(wav.length - 44, 40);
   return wav.toString('base64');
+}
+
+// Play only synthetic clips through the virtual microphone. Trim padding before timing pauses.
+export function playClips(page: Page, clips: string[], pauseSeconds: number) {
+  return page.evaluate(
+    async ({ sounds, pauseSeconds }) => {
+      const sink = (window as any).sink as MediaStreamAudioDestinationNode;
+      const context = sink.context;
+      const buffers = await Promise.all(
+        sounds.map(clip => context.decodeAudioData(Uint8Array.from(atob(clip), c => c.charCodeAt(0)).buffer))
+      );
+      let at = context.currentTime + 0.1;
+      await Promise.all(
+        buffers.map(
+          buffer =>
+            new Promise<void>(resolve => {
+              const data = buffer.getChannelData(0);
+              const first = data.findIndex(value => Math.abs(value) > 0.003);
+              const last = data.findLastIndex(value => Math.abs(value) > 0.003);
+              if (first < 0) throw Error('Synthetic clip is silent');
+              const duration = (last - first + 1) / buffer.sampleRate;
+              const source = context.createBufferSource();
+              source.buffer = buffer;
+              source.connect(sink);
+              source.onended = () => resolve();
+              source.start(at, first / buffer.sampleRate, duration);
+              at += duration + pauseSeconds;
+            })
+        )
+      );
+      return Date.now();
+    },
+    { sounds: clips, pauseSeconds }
+  );
 }
 
 export async function replayVoiceChat(api: string, name: string) {
@@ -111,35 +145,10 @@ export async function replayVoiceChat(api: string, name: string) {
     await calling.waitFor({ timeout: 30000 });
     await page.waitForFunction(() => (window as any).sink?.stream.active);
     const play = (indexes: number[]) =>
-      page.evaluate(
-        async sounds => {
-          const sink = (window as any).sink as MediaStreamAudioDestinationNode;
-          const context = sink.context;
-          const buffers = await Promise.all(
-            sounds.map(clip => context.decodeAudioData(Uint8Array.from(atob(clip), c => c.charCodeAt(0)).buffer))
-          );
-          let at = context.currentTime + 0.1;
-          await Promise.all(
-            buffers.map(
-              buffer =>
-                new Promise<void>(resolve => {
-                  const data = buffer.getChannelData(0);
-                  const first = data.findIndex(value => Math.abs(value) > 0.003);
-                  const last = data.findLastIndex(value => Math.abs(value) > 0.003);
-                  if (first < 0) throw Error('Synthetic clip is silent');
-                  const duration = (last - first + 1) / buffer.sampleRate;
-                  const source = context.createBufferSource();
-                  source.buffer = buffer;
-                  source.connect(sink);
-                  source.onended = () => resolve();
-                  source.start(at, first / buffer.sampleRate, duration);
-                  at += duration + 0.4;
-                })
-            )
-          );
-          return Date.now();
-        },
-        indexes.map(i => clips[i]!)
+      playClips(
+        page,
+        indexes.map(i => clips[i]!),
+        0.4
       );
     const replies = page.locator('article[data-reply-id]');
     async function waitForReplies(count: number) {

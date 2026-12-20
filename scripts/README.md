@@ -55,9 +55,9 @@ pnpm dev              # 同一目标，持续输出日志
 `/api/local` 只在 `momo` 开发栈开放。`/chat` 仍使用模拟服务和独立登录信息。签名演练和评估不启用本机账号，Pages 静态构建不含两个聊天入口。`pnpm test:browser` 默认不调用真实模型。以下命令按需运行，使用独立临时账号，结束时请求删除测试账号数据：
 
 ```bash
-MOMO_TEST_OLLAMA=1 pnpm test:browser local.spec.mjs
-MOMO_TEST_OPENAI=1 pnpm test:browser openai-live.spec.mjs
-MOMO_TEST_OPENAI=1 MOMO_TEST_OLLAMA=1 pnpm test:browser openai-live.spec.mjs
+MOMO_TEST_OLLAMA=1 pnpm test:browser local.spec.ts
+MOMO_TEST_OPENAI=1 pnpm test:browser openai-live.spec.ts
+MOMO_TEST_OPENAI=1 MOMO_TEST_OLLAMA=1 pnpm test:browser openai-live.spec.ts
 ```
 
 ### Letta 本机合成试验
@@ -385,14 +385,16 @@ pnpm nx run @meetmomo/momo-llm:build && node scripts/screen-local.mjs
 - [本机三组对照](../requirements/plans/2026-12-20-comparison.md)使用临时账号和隔离的 Letta 进程。[第四批](../requirements/plans/2026-12-20-comparison.md#规则引导的第四批)改用 V01–V20，B 和 C 在生成时按当轮语言、提问请求和确认偏好提示。只将有提示的结果计入该批，核对五轮虚构、语言、问号、邀请主题和整句重复。沿用第三批的上海时区 2026-12-01 12:00，核对产品记录和 SDK 发送的时间。A、B、C 各应有 140、110、138 次时间核对，含建档、对照与分类。缺失、重复或时间不符会阻止采用。按题号核对模型收到的授权资料（`contextRetrieval`）与已审回复中的联合召回（`approvedRecall`）。缺少模型输入或有身份混淆时不建议采用。旧批次未收集输入，不补算。SDK 的兼容模型名仅用于路由，实际请求交给本机 Ollama。任一候选达不到采用条件时退出码非零，核对报告中的失败阶段和建议。与外部模型入口 `pnpm eval:compare` 分开运行。
 - [麦克风和朗读](../docs/local-voice.md)仅在本机另开环境验证，文本试聊期间关闭两项。
 
-[理解层新批次](../requirements/plans/2026-12-20-understanding.md)使用独立目录，执行 `pnpm eval:labels create .review-kits/v05-holdout --batch=v05` 后按说明完成双人标注与裁决。可在本机 Web 的 `/local/review` 进入[独立标注入口](review/labels.html)，页面会加载当前应用附带的合成 A/B 题卡，也可以分次填写外部题卡。两批回件分目录执行 `score`、按需 `adjudicate` 和最终 `verify`，见[命令与交付说明](../requirements/plans/2026-12-20-understanding.md#标注与裁决)。以下命令为原 755 题生成两份独立标注和一份空白[七天试聊卡](../requirements/stories/release/MOMO-US-210-seven-day-trial.md)。材料只写到已忽略的目录，不覆盖同名文件。
+[209 独立验收](../requirements/plans/2026-12-20-understanding.md#独立标注与复验)使用去除模型预测的 A、B、C 副本和 `file://` 离线页。旧题 755 道、新题 570 道分目录执行 `score`、按需 `adjudicate` 和最终 `verify`。两批均通过核验后，仅用新题复验当前候选。
+
+本机 Web 的 `/local/review` 保留[带预测的辅助复核](review/labels.html)，可为导入的题卡补回预测。以下命令生成旧题的辅助复核卡和空白[七天试聊卡](../requirements/stories/release/MOMO-US-210-seven-day-trial.md)。材料只写到已忽略的目录，不覆盖同名文件。
 
 ```bash
 pnpm eval:labels create .review-kits/v05-labels
 node scripts/review/seven-day.mjs create .review-kits/v05-seven-day.json
 ```
 
-评审人各取 `A.json` 或 `B.json`，只填 `answers` 下对应编号。每题左侧显示 `aiAnswers` 中的模型预测，`aiModel` 记录模型指纹和规则版本。意图填单一标签，画像序列填类别数组，抽取填 `{"people":[{"name":"小林","action":"new","relation":"friend"}],"traits":[]}` 这样的对象，缺项用空数组。人物动作可选 `new`、`alias` 和 `end`，无姓名填 `null`。类别和关系使用题卡列出的枚举。两人独立完成后核对 κ、分歧及与原标注不同的编号，另行裁决，保留原始评分。
+评审人各取 `A.json` 或 `B.json`，只填 `answers` 下对应编号。每题左侧显示 `aiAnswers` 中的模型预测，`aiModel` 记录模型指纹和规则版本。意图填单一标签，画像序列填类别数组，抽取填 `{"people":[{"name":"小林","action":"new","relation":"friend"}],"traits":[]}` 这样的对象，缺项用空数组。人物动作可选 `new`、`alias` 和 `end`，无姓名填 `null`。类别和关系使用题卡列出的枚举。带预测的回件与 κ 单独记录，不计入独立验收。
 
 刷新题卡的模型预测时，先构建评估应用，再用本机 `qwen3:8b` 运行两批合成题。该命令支持断点续跑，完整结果生成后将 `review-predictions.ts` 放入 `apps/eval/src/understand-data/`，重新构建并用 `eval:labels create` 导出两批 A/B 题卡，更新 Web 内置题卡。
 

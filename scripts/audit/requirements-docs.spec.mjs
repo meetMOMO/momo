@@ -39,6 +39,40 @@ test('生成顺序稳定，忽略模板和评审材料', () => {
   assert.match(renderViews(a).get('capability-matrix.md'), /MOMO-US-001 AC#1/);
 });
 
+test('未完成需求按工作阶段分组，验收全部通过时只列出未完成的直接前置', () => {
+  const data = read(
+    story('007', { status: 'Done' }, passed),
+    story('006', { status: 'Blocked', blockedBy: '等待环境' }, passed),
+    story('005', { status: 'In Review', dependsOn: ['MOMO-US-001'] }),
+    story('004', { status: 'In Review', dependsOn: ['MOMO-US-003', 'MOMO-US-007', 'MOMO-US-001'] }, passed),
+    story('003', { status: 'In Review' }, passed + '\n| 2 | 已登录 | 发送 | 可见 | ⚠️ | 待核 |'),
+    story('002', { status: 'In Progress' }),
+    story('001', { dependsOn: ['MOMO-US-002'] })
+  );
+  assert.deepEqual(data.errors, []);
+  const view = renderViews(data).get('status-overview.md');
+  const summary = view.split('## 未完成需求\n')[1].split('## MOMO-EPIC-001')[0];
+  assert.match(summary, /共 6 条未完成故事 · ⬜ 未验收 3 项 AC · ⚠️ 待复核 1 项 AC/);
+  const link = id => `[${id}](stories/chat/MOMO-US-${id}-test.md)`;
+  assert.deepEqual(
+    summary.split('\n').filter(line => line.includes('](stories/')),
+    [
+      `| 待开发 | 1 | ${link('001')} |`,
+      `| 开发中 | 1 | ${link('002')} |`,
+      `| 待验收 | 2 | ${link('003')}、${link('005')} |`,
+      `| 仅等前置 | 1 | ${link('004')}（001、003） |`,
+      `| 已阻塞 | 1 | ${link('006')} |`
+    ]
+  );
+});
+
+test('全部完成时显示零条和空分组，保留原有史诗明细', () => {
+  const view = renderViews(read(story('001', { status: 'Done' }, passed))).get('status-overview.md');
+  assert.match(view, /共 0 条未完成故事 · ⬜ 未验收 0 项 AC · ⚠️ 待复核 0 项 AC/);
+  assert.equal(view.match(/\| 0 \| — \|/g).length, 5);
+  assert.match(view, /## MOMO-EPIC-001[\s\S]*MOMO-US-001 会话恢复/);
+});
+
 test('非法 YAML、丢失元数据、重号、错名都不能静默跳过', () => {
   const [path, text] = story();
   assert.match(errors([path, '---\nid: [x\n---\n']), /test.md/);

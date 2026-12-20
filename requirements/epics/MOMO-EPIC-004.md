@@ -9,7 +9,7 @@ title: 可独立关闭的问候和语音
 
 ## 范围边界
 
-文本内测版保持原有范围。语音输入和本机朗读只在独立的本地开发环境用虚构账号试用，默认关闭。不包含站外推送、声音克隆或实时打断朗读。
+文本内测版保持原有范围。语音输入和本机朗读只在独立的本地开发环境用虚构账号试用。文本试聊显式关闭两项。开发栈默认提供本机转写，收音须用户主动发起，朗读默认关闭。不包含站外推送、声音克隆或实时打断朗读。
 
 ## 本机回复朗读
 
@@ -22,7 +22,7 @@ title: 可独立关闭的问候和语音
 | [单段录音 303](../stories/beta/MOMO-US-303-voice-input.md)      | 点一次开始录音，再点一次结束       | 录完转写后直接发送，可在本页回听 | 每条录完或取消即停止       |
 | [连续聊天 304](../stories/beta/MOMO-US-304-continuous-voice.md) | 点一次接通，自然停顿，接着聊下一句 | 每次说完一段，自动发送转写文字   | 静音时暂停收音，挂断后结束 |
 
-两种模式都只发送文字。Momo 仍以文字回复，开启麦克风不会打开[回复朗读](../stories/beta/MOMO-US-302-speech.md)，也不会发出已有草稿。
+两种模式都只发送文字。普通通话中仅浏览其他会话时继续发往原会话，新通话接管时结束旧通话。启用 306 时切换会话即结束通话。Momo 仍以文字回复，开启麦克风不会打开[回复朗读](../stories/beta/MOMO-US-302-speech.md)，也不会发出已有草稿。
 
 **[只听我的声音 306](../stories/beta/MOMO-US-306-speaker-verification.md)。** 连续聊天可选的本机声纹验证，默认关闭。试聊者主动录入声音后，只有匹配的发言才进入转写。旁人单独说话时跳过这一段，判断不清时提示重说。本人的声纹只在本次通话的本机内存中使用，通话结束即清除。两人同时说话仍可能收进旁人的内容。
 
@@ -30,7 +30,7 @@ title: 可独立关闭的问候和语音
 
 **语音检测和转写。** 在浏览器内用 [Auricle](https://github.com/himanshu007-creator/auricle) 做语音活动检测（VAD）。[检测器](https://himanshu007-creator.github.io/auricle/docs.html)提示可能开口时只更新界面，误触发就复原。确认人声后按各模式的规则决定一条消息的边界。一个语音片段结束不一定表示用户说完了。此处的 VAD 与[角色情绪维度](../../README.md#32-让情绪在当轮生效)无关。
 
-**数据去向。** 先用 MLX Audio 和 [Qwen3-ASR-1.7B 8-bit](https://huggingface.co/mlx-community/Qwen3-ASR-1.7B-8bit) 在本机转写，不调用云端识别，不使用 Auricle 的对话后端。录音只在本机内存中短暂处理，用完即丢弃。录音和未发送的转写文字不进入文件、数据库、持久缓存、日志或遥测。只有发送后的文字才进入 Momo 现有的[输入检查和审核](../stories/conversation/MOMO-US-002-safe-delivery.md)、[模型选择](../stories/conversation/MOMO-US-008-model-switch.md)及记忆授权流程。
+**数据去向。** 先用 MLX Audio 和 [Qwen3-ASR-1.7B 8-bit](https://huggingface.co/mlx-community/Qwen3-ASR-1.7B-8bit) 在本机转写，不调用云端识别，不使用 Auricle 的对话后端。未发片段取消即丢弃。已发消息可在当前页面回听，刷新、删除或退出后旧地址应失效。录音和未发送的转写文字不进入文件、数据库、持久缓存、日志或遥测。只有发送后的文字才进入 Momo 现有的[输入检查和审核](../stories/conversation/MOMO-US-002-safe-delivery.md)、[模型选择](../stories/conversation/MOMO-US-008-model-switch.md)及记忆授权流程。
 
 ## 故事
 

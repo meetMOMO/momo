@@ -7,7 +7,7 @@ epic: MOMO-EPIC-002
 created: 2026-12-17
 updated: 2026-12-20
 tags: [letta, reflection, preferences]
-dependsOn: [MOMO-US-005, MOMO-US-006, MOMO-US-101]
+dependsOn: [MOMO-US-005, MOMO-US-101, MOMO-US-103]
 ---
 
 # 纠正一次，确认后下次换种方式回应
@@ -16,7 +16,9 @@ dependsOn: [MOMO-US-005, MOMO-US-006, MOMO-US-101]
 
 ## 范围边界
 
-第一版只学一条有适用场景的交流习惯。独立反思智能体只能提出预设类别或跳过。由 Momo 校验来源、版本与授权，使用固定模板。模型不能直接把输出写进人格或系统指令。评估中模拟确认，接入记忆页后才验收用户操作。产品路径已接入：反思开关为 `accounts.reflection`，与 [106](MOMO-US-106-memory-review.md) 共用候选表和记忆页的确认、拒绝、撤回流程。校验规则与评估用例一致，只接受本人长期、限定在分享日常小事的请求。确认后，分享小事的回复只保留问题前的陈述，用户邀请时只保留一个问题。当轮的纠正立即生效但不跨会话。关闭反思后不再提出候选，已确认的习惯继续生效直到撤回；关闭记忆期间不使用。[106](MOMO-US-106-memory-review.md) 单独处理有时间的经历。
+第一版只学一条有适用场景的交流习惯。按 [D-09](../../decisions.md#d-09-letta-只留在评估应用)，[006](../conversation/MOMO-US-006-continuity.md) 的 Letta 身份与 [108](MOMO-US-108-projection.md) 的副本清理只用于候选评估。AC1 的模拟确认只验分类和候选校验。产品由本机规则提出候选，依赖 [005](../conversation/MOMO-US-005-attunement.md) 的当轮行为、[101](MOMO-US-101-outbox.md) 的后台重试与 [103](MOMO-US-103-deletion.md) 的撤权和删除传播。任何候选都不能直接改写人格或系统指令。
+
+产品开关为 `accounts.reflection`，与 [106](MOMO-US-106-memory-review.md) 共用候选表和记忆页的确认、拒绝、撤回流程。校验规则与评估用例一致，只接受本人长期、限定在分享日常小事的请求。确认后，分享小事的回复只保留问题前的陈述，用户邀请时只保留一个问题。当轮的纠正立即生效但不跨会话。关闭反思后不再提出候选，已确认的习惯继续生效直到撤回；关闭记忆期间不使用。[106](MOMO-US-106-memory-review.md) 单独处理有时间的经历。
 
 [Ollama 历史批次](../../plans/2026-12-17-multilingual.md#ollama-历史结果)的 23 个会话中，临时/长期分类 4/4，问句行为 2/4，整体未通过。模拟确认写入的是固定规则。分类命中不能证明用户已确认或回复行为已稳定改变。[Letta + `gpt-6.2-sol` 三个版本](../../plans/2026-12-17-multilingual.md#当前候选方案)分类和问句行为均各 4/4。首轮和 v2 各有一次无关兴趣引用，v3 未检出。v3 确认前后中英文分享各有 0/3 条带问号，未观察到追问减少。
 

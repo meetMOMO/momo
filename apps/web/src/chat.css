@@ -321,6 +321,7 @@
   color: var(--muted);
 }
 .composer-tools {
+  flex-wrap: wrap;
   gap: 4px;
   color: var(--muted);
   font-size: 13px;
@@ -1678,10 +1679,22 @@
   gap: 6px;
   color: var(--ink);
 }
-.voice-buttons {
-  position: relative;
+.voice-notice,
+.voice-error {
+  order: 1;
+  flex-basis: 100%;
+  padding-inline: 4px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.voice-error {
+  color: var(--danger);
+}
+.voice-input ~ .composer-hint .keyboard-hint {
+  display: none;
 }
 .voice-icon {
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1691,8 +1704,8 @@
   border-radius: 50%;
   background: var(--page);
 }
-.voice-icon:hover,
-.voice-icon:active {
+.voice-icon:enabled:hover,
+.voice-icon:enabled:active {
   color: var(--accent);
   background: color-mix(in srgb, var(--primary) 9%, var(--surface));
 }
@@ -1703,20 +1716,11 @@
   font-size: 13px;
   color: var(--muted);
 }
-.voice-input [role='alert'],
-.voice-buttons [role='alert'] {
-  color: var(--danger);
-}
 .voice-hangup {
   color: var(--danger);
 }
 .voice-input {
   min-width: 0;
-}
-.voice-input button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
 }
 
 /* Debug workspace layout. The left rail keeps navigation and controls together, the
