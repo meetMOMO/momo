@@ -1,5 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowDown, Check, CircleStop, Copy, LoaderCircle, Pause, Volume2, X } from 'lucide-react';
+import { ArrowDown, Check, CircleStop, Copy, LoaderCircle, Pause, Play, Volume2, X } from 'lucide-react';
 import type { History, PendingTurn, Reply } from '@meetmomo/momo-contract';
 import { uiText, type UiLanguage } from './i18n';
 
@@ -112,7 +112,7 @@ export const ReplyMessage = memo(function ReplyMessage({
     <article data-reply-id={item.reply_id} data-reply-kind={item.kind}>
       {recordingUrl ? (
         <div className="mine voice-message">
-          <audio controls preload="metadata" src={recordingUrl} aria-label="回听我的录音" />
+          <VoicePlayback src={recordingUrl} />
           <span className="voice-transcript">识别文字：{item.input}</span>
         </div>
       ) : (
@@ -141,6 +141,71 @@ export const ReplyMessage = memo(function ReplyMessage({
     </article>
   );
 });
+
+function VoicePlayback({ src }: { src: string }) {
+  const audio = useRef<HTMLAudioElement>(null);
+  const [playing, setPlaying] = useState(false);
+  const [position, setPosition] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const percent = duration ? Math.min(100, (position / duration) * 100) : 0;
+  const format = (value: number) => {
+    const seconds = Math.floor(value);
+    return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  };
+  async function toggle() {
+    if (!audio.current) return;
+    if (audio.current.paused) {
+      await audio.current.play();
+      setPlaying(true);
+    } else {
+      audio.current.pause();
+      setPlaying(false);
+    }
+  }
+  function seek(value: number) {
+    if (!audio.current || !duration) return;
+    audio.current.currentTime = (value / 100) * duration;
+    setPosition(audio.current.currentTime);
+  }
+  return (
+    <div className="voice-player">
+      <button
+        type="button"
+        className="voice-play"
+        aria-label={playing ? '暂停录音' : '回听我的录音'}
+        onClick={() => void toggle()}
+      >
+        {playing ? <Pause size={16} /> : <Play size={16} />}
+      </button>
+      <div className="voice-player-main">
+        <span>我的录音</span>
+        <input
+          type="range"
+          min="0"
+          max="100"
+          step="0.1"
+          value={percent}
+          aria-label="录音进度"
+          onChange={event => seek(Number(event.target.value))}
+        />
+      </div>
+      <time>
+        {format(position)} / {format(duration)}
+      </time>
+      <audio
+        ref={audio}
+        preload="metadata"
+        src={src}
+        onLoadedMetadata={event => setDuration(event.currentTarget.duration || 0)}
+        onTimeUpdate={event => setPosition(event.currentTarget.currentTime)}
+        onEnded={() => {
+          setPlaying(false);
+          setPosition(0);
+        }}
+      />
+    </div>
+  );
+}
 
 export function PendingMessage({
   item,
