@@ -48,6 +48,26 @@ class ReceiverTests(unittest.TestCase):
             raise RuntimeError()
         yield 24000, bytes(12)
 
+    def health(self, headers):
+        connection = HTTPConnection(*self.server.server_address, timeout=3)
+        self.addCleanup(connection.close)
+        connection.request("GET", "/health/ready", headers=headers)
+        response = connection.getresponse()
+        self.assertEqual(response.getheader("Cache-Control"), "no-store")
+        return response
+
+    def test_health_reports_loaded_model_configuration(self):
+        headers = {"X-Momo": "local-voice"}
+        self.assertEqual(self.health({}).status, 403)
+        self.assertEqual(self.health({**headers, "Origin": "null"}).status, 403)
+        response = self.health(headers)
+        self.assertEqual(response.status, 200)
+        self.assertEqual(json.load(response), {
+            "service": "momo-local-voice", "input": True, "speech": "1.7b",
+        })
+        self.tts = None
+        self.assertIsNone(json.load(self.health(headers))["speech"])
+
     def post(self, path, body, headers=None):
         connection = HTTPConnection(*self.server.server_address, timeout=3)
         self.addCleanup(connection.close)

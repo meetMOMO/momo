@@ -33,7 +33,8 @@ const copy = {
     timeout: '语音识别超时',
     overflow: '识别文字超过 2000 字',
     speakerRequired: '请先完成 3 段本机声纹录入',
-    speakerRejected: '这段声音未通过本机声纹验证，已丢弃，请重说'
+    speakerRejected: '这段声音未通过本机声纹验证，已丢弃，请重说',
+    speakerAmbiguous: '无法确定是哪位说话者，这段声音已丢弃，请单独重说'
   },
   en: {
     call: 'Continuous conversation',
@@ -63,13 +64,23 @@ const copy = {
     timeout: 'Transcription timed out',
     overflow: 'The transcription is longer than 2,000 characters',
     speakerRequired: 'Record three local voice samples before starting a call',
-    speakerRejected: 'This voice did not pass local speaker verification and was discarded. Please try again'
+    speakerRejected: 'This voice did not pass local speaker verification and was discarded. Please try again',
+    speakerAmbiguous:
+      'The speaker could not be identified, so this segment was discarded. Please speak alone and try again'
   }
 } as const;
 
 type Status = 'starting' | 'recording' | 'calling' | 'transcribing' | 'sending' | 'muted';
 type Problem =
-  CaptureProblem | 'empty' | 'failed' | 'timeout' | 'overflow' | 'offline' | 'speakerRequired' | 'speakerRejected';
+  | CaptureProblem
+  | 'empty'
+  | 'failed'
+  | 'timeout'
+  | 'overflow'
+  | 'offline'
+  | 'speakerRequired'
+  | 'speakerRejected'
+  | 'speakerAmbiguous';
 type VoiceMode = 'call' | 'record';
 export type StopVoice = (reason?: 'offline') => void;
 export type VoiceSubmit = (text: string, recording: Blob, signal: AbortSignal) => Promise<void>;
@@ -277,9 +288,8 @@ export function VoiceInput({
       setStatus('transcribing');
       const decision = manual || !speakerEnabled ? { kind: 'self' as const } : speaker?.identify(samples);
       const accepted = decision?.kind === 'self';
-      if (!accepted) setProblem('speakerRejected');
-      if (!accepted && (decision?.kind === 'unknown' || decision?.kind === 'known'))
-        speakerActions.current.onChanged?.();
+      if (!accepted) setProblem(decision?.kind === 'ambiguous' ? 'speakerAmbiguous' : 'speakerRejected');
+      if (!accepted && decision && decision.kind !== 'invalid') speakerActions.current.onChanged?.();
       const result = accepted ? transcribe(samples, signal) : Promise.resolve('');
       result
         .then(value => {

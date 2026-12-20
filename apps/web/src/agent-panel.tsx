@@ -16,6 +16,11 @@ const copy = {
     rolePlaceholder: '留心日常、耐心倾听的 AI 伙伴',
     style: '说话风格',
     stylePlaceholder: '简短亲切，先倾听，按需给建议',
+    favoriteColor: 'Momo 最喜欢的颜色（手动设置）',
+    favoriteColorPlaceholder: '留空则由对话记忆决定',
+    rememberedFavoriteColor: (color: string) => `对话记忆：${color}`,
+    defaultFavoriteColor: '角色默认：蓝色',
+    clearFavoriteColor: '清除会移除手动颜色和对话记忆颜色，之后使用角色默认颜色。确认继续吗？',
     voice: '朗读音色',
     voiceHint: '音色保存后生效，语气随对话内容变化。',
     voices: { Serena: 'Serena', Vivian: 'Vivian' },
@@ -44,6 +49,12 @@ const copy = {
     rolePlaceholder: 'An AI companion who notices the little things and takes time to listen',
     style: 'Speaking style',
     stylePlaceholder: 'Warm and concise. Offer advice when helpful.',
+    favoriteColor: 'Momo’s favorite color (manual setting)',
+    favoriteColorPlaceholder: 'Leave blank to use conversation memory',
+    rememberedFavoriteColor: (color: string) => `Remembered in conversation: ${color}`,
+    defaultFavoriteColor: 'Role default: blue',
+    clearFavoriteColor:
+      'This clears the manual and conversation-remembered colors. Momo will use its role default. Continue?',
     voice: 'Reading voice',
     voiceHint: 'Save to apply. Tone adapts to the conversation.',
     voices: { Serena: 'Serena', Vivian: 'Vivian' },
@@ -113,10 +124,14 @@ export function AgentPanel({
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || stale) return;
+    const clearingColor = !draft.favoriteColor && (agent.favoriteColor || agent.rememberedFavoriteColor);
+    if (clearingColor && !window.confirm(text.clearFavoriteColor)) return;
     setBusy(true);
     setError(undefined);
     try {
-      const result = await api<Agent>('/agent', 'PUT', draft);
+      const payload = { ...draft };
+      delete payload.rememberedFavoriteColor;
+      const result = await api<Agent>('/agent', 'PUT', payload);
       if (dialog.current) saved(result);
     } catch (e) {
       if (e instanceof RequestError && e.status === 400) setError('invalidName');
@@ -183,6 +198,20 @@ export function AgentPanel({
               onChange={e => setDraft({ ...draft, style: e.target.value })}
             />
           </label>
+          <label className="agent-field">
+            {text.favoriteColor}
+            <input
+              maxLength={32}
+              placeholder={text.favoriteColorPlaceholder}
+              value={draft.favoriteColor ?? ''}
+              onChange={e => setDraft({ ...draft, favoriteColor: e.target.value.trim() || null })}
+            />
+            {!draft.favoriteColor && draft.rememberedFavoriteColor ? (
+              <small>{text.rememberedFavoriteColor(draft.rememberedFavoriteColor)}</small>
+            ) : !draft.favoriteColor ? (
+              <small>{text.defaultFavoriteColor}</small>
+            ) : null}
+          </label>
           <div className="agent-reading">
             <label className="agent-preference">
               {text.voice}
@@ -228,7 +257,14 @@ export function AgentPanel({
               type="button"
               className="reset-agent"
               onClick={() => {
-                setDraft({ name: 'Momo', description: '', style: '', voice: 'Serena', version: draft.version });
+                setDraft({
+                  name: 'Momo',
+                  description: '',
+                  style: '',
+                  voice: 'Serena',
+                  favoriteColor: null,
+                  version: draft.version
+                });
                 setError(undefined);
               }}
             >

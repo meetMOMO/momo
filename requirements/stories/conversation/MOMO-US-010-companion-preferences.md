@@ -1,7 +1,7 @@
 ---
 id: MOMO-US-010
 title: 换个会话再问，Momo 还记得自己喜欢什么
-status: Backlog
+status: In Review
 priority: Critical
 epic: MOMO-EPIC-001
 created: 2026-12-20

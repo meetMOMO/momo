@@ -131,6 +131,7 @@ export class SpeakerVerifier {
   private knownState: KnownEmbedding[] = [];
   private lastKnownState?: string;
   private lastKnownPersonState?: string;
+  private identityCallOpen = false;
 
   get enabled() {
     return this.enabledState;
@@ -164,9 +165,28 @@ export class SpeakerVerifier {
     this.identityConversation = conversationId;
   }
 
+  /** Mark the beginning of a continuous call. New candidates remain pending until hangup. */
+  beginIdentityCall() {
+    if (!this.identityEnabledState) return;
+    this.identityCallOpen = true;
+  }
+
+  /** Start the 24-hour review window when the call that first heard a candidate ends. */
+  endIdentityCall(now = Date.now()) {
+    if (!this.identityCallOpen) return false;
+    this.identityCallOpen = false;
+    let changed = false;
+    for (const candidate of this.pendingState) {
+      if (candidate.expiresAt !== 0) continue;
+      candidate.expiresAt = now + pendingLifetimeMs;
+      changed = true;
+    }
+    return changed;
+  }
+
   get pending(): SpeakerCandidate[] {
     this.purgeExpired();
-    return this.pendingState.map(({ embedding: _embedding, ...candidate }) => ({ ...candidate }));
+    return this.pendingState.map(candidate => this.publicCandidate(candidate));
   }
 
   exportIdentityState(): SpeakerIdentityState {
@@ -182,7 +202,9 @@ export class SpeakerVerifier {
     const validVector = (vector: number[]) =>
       vector.length > 0 && vector.length <= 256 && vector.every(value => Number.isFinite(value));
     this.pendingState = state.pending
-      .filter(candidate => validVector(candidate.embedding) && candidate.expiresAt > Date.now())
+      .filter(
+        candidate => validVector(candidate.embedding) && (candidate.expiresAt === 0 || candidate.expiresAt > Date.now())
+      )
       .map(candidate => ({ ...candidate, embedding: Float32Array.from(candidate.embedding) }));
     this.knownState = state.known
       .filter(item => !!item.personId && !!item.label && validVector(item.embedding))
@@ -202,6 +224,7 @@ export class SpeakerVerifier {
 
   setIdentityEnabled(enabled: boolean) {
     if (!enabled) {
+      this.identityCallOpen = false;
       this.pendingState = [];
       this.knownState = [];
       this.lastKnownState = undefined;
@@ -215,6 +238,7 @@ export class SpeakerVerifier {
     this.pendingState = [];
     this.knownState = [];
     this.identityEnabledState = false;
+    this.identityCallOpen = false;
     this.enabledState = false;
     this.lastKnownPersonState = undefined;
   }
@@ -257,6 +281,7 @@ export class SpeakerVerifier {
     | { kind: 'self' }
     | { kind: 'known'; candidate: SpeakerCandidate }
     | { kind: 'unknown'; candidate?: SpeakerCandidate }
+    | { kind: 'ambiguous'; candidates: SpeakerCandidate[] }
     | { kind: 'invalid' } {
     if (!this.enabledState) return { kind: 'self' };
     if (!this.template) {
@@ -271,23 +296,43 @@ export class SpeakerVerifier {
     const score = cosine(this.template, embedding);
     this.scoreState = score;
     if (score >= matchThreshold) return { kind: 'self' };
-    for (const known of this.knownState) {
-      if (cosine(known.embedding, embedding) >= matchThreshold) {
-        this.lastKnownState = known.label;
-        this.lastKnownPersonState = known.personId;
-        return {
-          kind: 'known',
-          candidate: {
-            id: known.personId,
-            count: 1,
-            firstSeen: Date.now(),
-            lastSeen: Date.now(),
-            expiresAt: Date.now() + pendingLifetimeMs,
-            personId: known.personId,
-            label: known.label
-          }
-        };
-      }
+    const matches = this.knownState
+      .map(known => ({ known, score: cosine(known.embedding, embedding) }))
+      .filter(match => match.score >= matchThreshold)
+      .sort((left, right) => right.score - left.score);
+    if (matches.length > 1) {
+      this.lastKnownState = undefined;
+      this.lastKnownPersonState = undefined;
+      return {
+        kind: 'ambiguous',
+        candidates: matches.map(({ known }) => ({
+          id: known.personId,
+          count: 1,
+          firstSeen: Date.now(),
+          lastSeen: Date.now(),
+          expiresAt: Date.now() + pendingLifetimeMs,
+          personId: known.personId,
+          label: known.label
+        }))
+      };
+    }
+    const match = matches[0];
+    if (match) {
+      const { known } = match;
+      this.lastKnownState = known.label;
+      this.lastKnownPersonState = known.personId;
+      return {
+        kind: 'known',
+        candidate: {
+          id: known.personId,
+          count: 1,
+          firstSeen: Date.now(),
+          lastSeen: Date.now(),
+          expiresAt: Date.now() + pendingLifetimeMs,
+          personId: known.personId,
+          label: known.label
+        }
+      };
     }
     this.lastKnownState = undefined;
     this.lastKnownPersonState = undefined;
@@ -332,6 +377,41 @@ export class SpeakerVerifier {
     return changed;
   }
 
+  get knownBindings() {
+    return this.knownState.map(({ personId, label }) => ({ personId, label }));
+  }
+
+  /** Remove only a voice binding while keeping the relationship-graph person. */
+  removeVoiceBinding(personId: string) {
+    const before = this.knownState.length;
+    this.knownState = this.knownState.filter(item => item.personId !== personId);
+    if (this.knownState.length === before) return false;
+    if (this.lastKnownPersonState === personId) {
+      this.lastKnownState = undefined;
+      this.lastKnownPersonState = undefined;
+    }
+    return true;
+  }
+
+  /** Move a voice binding to another confirmed person after explicit user choice. */
+  rebindVoice(personId: string, nextPersonId: string, label: string) {
+    if (!personId || !nextPersonId || personId === nextPersonId) return false;
+    const current = this.knownState.find(item => item.personId === personId);
+    if (!current) return false;
+    this.knownState = this.knownState.filter(item => item.personId !== personId && item.personId !== nextPersonId);
+    this.knownState.push({
+      personId: nextPersonId,
+      label,
+      embedding: current.embedding,
+      ...(current.conversationId ? { conversationId: current.conversationId } : {})
+    });
+    if (this.lastKnownPersonState === personId) {
+      this.lastKnownPersonState = nextPersonId;
+      this.lastKnownState = label;
+    }
+    return true;
+  }
+
   removeIdentityConversation(conversationId: string) {
     this.pendingState = this.pendingState.filter(candidate => candidate.conversationId !== conversationId);
     const before = this.knownState.length;
@@ -359,7 +439,7 @@ export class SpeakerVerifier {
   }
 
   purgeExpired(now = Date.now()) {
-    this.pendingState = this.pendingState.filter(candidate => candidate.expiresAt > now);
+    this.pendingState = this.pendingState.filter(candidate => candidate.expiresAt === 0 || candidate.expiresAt > now);
   }
 
   private observeUnknownEmbedding(embedding: Float32Array) {
@@ -379,7 +459,7 @@ export class SpeakerVerifier {
       count: 1,
       firstSeen: now,
       lastSeen: now,
-      expiresAt: now + pendingLifetimeMs,
+      expiresAt: this.identityCallOpen ? 0 : now + pendingLifetimeMs,
       ...(this.identityConversation ? { conversationId: this.identityConversation } : {}),
       embedding
     };
@@ -387,7 +467,16 @@ export class SpeakerVerifier {
     return this.publicCandidate(candidate);
   }
 
-  private publicCandidate({ embedding: _embedding, ...candidate }: PendingEmbedding): SpeakerCandidate {
-    return { ...candidate };
+  private publicCandidate(candidate: PendingEmbedding): SpeakerCandidate {
+    return {
+      id: candidate.id,
+      count: candidate.count,
+      firstSeen: candidate.firstSeen,
+      lastSeen: candidate.lastSeen,
+      expiresAt: candidate.expiresAt,
+      ...(candidate.personId ? { personId: candidate.personId } : {}),
+      ...(candidate.label ? { label: candidate.label } : {}),
+      ...(candidate.conversationId ? { conversationId: candidate.conversationId } : {})
+    };
   }
 }

@@ -86,7 +86,7 @@ export async function editManualPerson(
       from manual_people where user_id=${account.user_id} and id=${id} for update`)
   ).rows;
   if (!person || person.revision !== edit.revision) return;
-  let next = person;
+  let next: ManualRow;
   if (edit.action === 'rename') {
     if (!personLabelAllowed(edit.name)) return;
     next = { ...person, name: edit.name, aliases: person.aliases.filter(alias => alias !== edit.name) };

@@ -111,3 +111,52 @@ test('relationship graph renames and deleted conversations update local voice bi
   verifier.removeIdentityConversation('conversation-a');
   expect(verifier.identify(tone(420)).kind).toBe('unknown');
 });
+
+test('speaker identity keeps candidates pending during a call and starts expiry after hangup', () => {
+  const verifier = new SpeakerVerifier();
+  verifier.setEnabled(true);
+  verifier.setIdentityEnabled(true);
+  for (let index = 0; index < 3; index++) verifier.enrollSample(tone(180, index * 0.2));
+  verifier.beginIdentityCall();
+  const result = verifier.identify(tone(420));
+  expect(result.kind).toBe('unknown');
+  const candidate = verifier.pending[0];
+  expect(candidate?.expiresAt).toBe(0);
+  const endedAt = Date.now();
+  expect(verifier.endIdentityCall(endedAt)).toBe(true);
+  expect(verifier.pending[0]?.expiresAt).toBe(endedAt + 24 * 60 * 60 * 1000);
+});
+
+test('ambiguous known voices are rejected without selecting a person', () => {
+  const verifier = new SpeakerVerifier();
+  verifier.setEnabled(true);
+  verifier.setIdentityEnabled(true);
+  for (let index = 0; index < 3; index++) verifier.enrollSample(tone(180, index * 0.2));
+  const unknown = verifier.identify(tone(420));
+  expect(unknown.kind).toBe('unknown');
+  const candidate = verifier.pending[0]!;
+  expect(verifier.confirmPending(candidate.id, 'person-1', '林悦')).toBe(true);
+  const saved = verifier.exportIdentityState();
+  verifier.restoreIdentityState({
+    ...saved,
+    known: [...saved.known, { ...saved.known[0]!, personId: 'person-2', label: '小王' }]
+  });
+  const result = verifier.identify(tone(420));
+  expect(result.kind).toBe('ambiguous');
+  expect(verifier.lastKnownPersonId).toBeUndefined();
+});
+
+test('voice bindings can be removed or explicitly rebound without deleting people', () => {
+  const verifier = new SpeakerVerifier();
+  verifier.setEnabled(true);
+  verifier.setIdentityEnabled(true);
+  for (let index = 0; index < 3; index++) verifier.enrollSample(tone(180, index * 0.2));
+  const unknown = verifier.identify(tone(420));
+  expect(unknown.kind).toBe('unknown');
+  const candidate = verifier.pending[0]!;
+  expect(verifier.confirmPending(candidate.id, 'person-1', '林悦')).toBe(true);
+  expect(verifier.rebindVoice('person-1', 'person-2', '小王')).toBe(true);
+  expect(verifier.knownBindings).toEqual([{ personId: 'person-2', label: '小王' }]);
+  expect(verifier.removeVoiceBinding('person-2')).toBe(true);
+  expect(verifier.knownBindings).toEqual([]);
+});

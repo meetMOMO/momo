@@ -78,7 +78,7 @@ export function checkCard(input, now = new Date()) {
   assert.ok(days[6].date <= today, '不能提交未来记录');
   const failures = [];
   for (const [i, d] of days.entries()) {
-    assert.ok(JSON.stringify(d.config) === JSON.stringify(days[0].config), '配置或账号发生变化，请另起一批');
+    assert.deepEqual(d.config, days[0].config, '配置或账号发生变化，请另起一批');
     assert.equal(Date.parse(d.date) - Date.parse(days[0].date), i * 86400000, '日期须连续');
     assert.deepEqual(
       d.observations.map(s => s.scene),
@@ -97,6 +97,11 @@ export function checkCard(input, now = new Date()) {
   return {
     days: days.length,
     observations: scenes.flat().length,
+    messages: days.reduce((count, day) => count + day.observations.filter(isMessage).length, 0),
+    pageActions: days.reduce(
+      (count, day) => count + day.observations.filter(observation => !isMessage(observation)).length,
+      0
+    ),
     failures,
     tomorrow: willingness.tomorrow,
     allReportedPass: failures.length === 0

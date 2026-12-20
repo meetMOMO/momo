@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { blankDossier, roles, rehearsalScope, signedData } from '../dist/index.js';
 
-export function rehearsal(build?) {
+export function rehearsal(build?, options: { scope?: Record<string, unknown> } = {}) {
   const temp = mkdtempSync(join(tmpdir(), 'momo-rehearsal-'));
   const trust = join(temp, 'trust');
   const directory = join(temp, 'decision');
@@ -20,7 +20,7 @@ export function rehearsal(build?) {
     keys.set(role, privateKey);
     write(join(trust, `${role}.pem`), publicKey.export({ type: 'spki', format: 'pem' }));
   }
-  const scope = rehearsalScope(build, 'US');
+  const scope = rehearsalScope(build, 'US', options.scope);
   function decide(change: (d: any) => unknown = () => {}) {
     const d = blankDossier(scope);
     d.decision = 'eligible';
@@ -70,7 +70,11 @@ export function rehearsal(build?) {
       MOMO_SYNTHETIC: 'true',
       MOCK_ORIGIN: 'http://mock:3000',
       MOMO_GREETING: 'off',
-      MOMO_SPEECH: 'off'
+      MOMO_SPEECH: 'off',
+      ...(options.scope?.cohort ? { MOMO_ADMISSION_COHORT: String(options.scope.cohort) } : {}),
+      ...(options.scope?.invitation ? { MOMO_ADMISSION_INVITATION: String(options.scope.invitation) } : {}),
+      ...(options.scope?.minimumAge ? { MOMO_ADMISSION_MINIMUM_AGE: String(options.scope.minimumAge) } : {}),
+      ...(options.scope?.receivers ? { MOMO_ADMISSION_RECEIVERS: (options.scope.receivers as string[]).join(',') } : {})
     },
     decide,
     profile,

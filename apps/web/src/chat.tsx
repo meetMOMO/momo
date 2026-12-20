@@ -482,6 +482,8 @@ function Transcript({
     else releaseVoice(id);
   }
   function callChanged(active: boolean) {
+    if (active) speaker.beginIdentityCall();
+    else if (speaker.endIdentityCall()) onSpeakerChanged();
     reportCall(id, active);
   }
   function rememberRecording(client: string, recording: Blob) {

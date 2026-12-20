@@ -136,10 +136,26 @@ class Handler(BaseHTTPRequestHandler):
                 return
             write(part[1])
 
+    def allowed(self):
+        return self.headers.get("X-Momo") == "local-voice" and "Origin" not in self.headers
+
+    def do_GET(self):
+        self.close_connection = True
+        if not self.allowed():
+            return self.finish_response(403)
+        if self.path != "/health/ready":
+            return self.finish_response(404)
+        models = self.server.models
+        return self.finish_response(200, json.dumps({
+            "service": "momo-local-voice",
+            "input": models.asr is not None,
+            "speech": models.speech if models.tts is not None else None,
+        }).encode())
+
     def do_POST(self):
         self.close_connection = True
         self.started = False
-        if self.headers.get("X-Momo") != "local-voice" or "Origin" in self.headers:
+        if not self.allowed():
             return self.finish_response(403)
         models = self.server.models
         asr = self.path == "/transcribe" and models.asr is not None

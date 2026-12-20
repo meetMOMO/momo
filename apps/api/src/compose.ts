@@ -30,10 +30,19 @@ export function composeApi(app: Hono, db: Database, config: Config) {
 
   const synthetic = config.synthetic;
   if (synthetic) {
-    const users = new Map([
-      ['synthetic-a', { password: 'local-a', region: syntheticRegions.get('synthetic-a')! }],
-      ['synthetic-b', { password: 'local-b', region: syntheticRegions.get('synthetic-b')! }]
-    ]);
+    const configuredUsers = synthetic.admissionProfiles
+      ? new Map(
+          Object.entries(synthetic.admissionProfiles)
+            .filter(([, profile]) => typeof profile.password === 'string')
+            .map(([user, profile]) => [user, { password: profile.password!, region: profile.region }])
+        )
+      : undefined;
+    const users =
+      configuredUsers ??
+      new Map([
+        ['synthetic-a', { password: 'local-a', region: syntheticRegions.get('synthetic-a')! }],
+        ['synthetic-b', { password: 'local-b', region: syntheticRegions.get('synthetic-b')! }]
+      ]);
     const count = synthetic.evaluation === 'review' ? 30 : synthetic.evaluation === 'isolated' ? 10 : 0;
     for (let i = 0; i < count; i++) users.set(`lab-${i}`, { password: `lab-only-${i}`, region: 'unknown' });
     const { admitted } = synthetic;

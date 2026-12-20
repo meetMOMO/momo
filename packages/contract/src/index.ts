@@ -99,6 +99,15 @@ export const agentInput = z.strictObject({
   description: text(300),
   style: text(120),
   voice: z.enum(agentVoices).optional(),
+  // A manually selected companion preference. Conversation-learned values are kept separately by the API.
+  favoriteColor: z
+    .string()
+    .trim()
+    .min(1)
+    .max(32)
+    .regex(/^[\p{L}\p{M}\p{N} .,'’_-]+$/u)
+    .nullable()
+    .optional(),
   version: z.number().int().nonnegative()
 });
 // Edits of a confirmed person on the memory page. Each names the revision the user saw.
@@ -161,7 +170,11 @@ export type ModelResponse =
 
 export type Agent = Omit<z.infer<typeof agentInput>, 'version'>;
 // GET /conversations (local) and PUT /agent.
-export type AgentProfile = Agent & { version: number };
+export type AgentProfile = Agent & {
+  version: number;
+  rememberedFavoriteColor?: string;
+  rememberedFavoriteColorSource?: number;
+};
 
 // GET /conversations
 export type Conversations = { user: string; agent?: AgentProfile; conversations: { id: string; created_at: string }[] };

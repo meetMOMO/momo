@@ -894,7 +894,8 @@ test('109 · 中英共用一份有来源的姓名、颜色和兴趣，跨语言�
     assert.doesNotMatch(JSON.stringify(await ask(input)), /drawing|photography|画画|摄影/);
   assert.deepEqual((await ask('我喜欢什么颜色？')).context, ['你提过自己喜欢蓝色。']);
   await toggle(false);
-  assert.doesNotMatch(JSON.stringify(await ask('What is my favourite colour?')), /blue|蓝色/);
+  const ownColor = await ask('What is my favourite colour?');
+  assert.doesNotMatch(JSON.stringify(ownColor), /blue|蓝色/);
   assert.equal((await ask('What is my name?')).userName, null);
 });
 

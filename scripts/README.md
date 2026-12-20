@@ -25,8 +25,9 @@ pnpm dev              # 同一目标，持续输出日志
 
 面板只监听 `127.0.0.1`，不打包进 Pages，也不会自动部署。面板里的「常用命令」点击后复制到剪贴板。服务端口见[配置](dev/config.mjs)。已运行的 Vite 或 Wrangler 通过 Momo 页面标记和构建模式检查后会被复用。端口冲突时保留原进程并报错，若面板已启动可直接访问现有地址。
 
-**Ctrl+C** 关闭面板和本次启动的 Vite、Wrangler 和 Ollama。已复用的进程和 Compose 服务继续运行。`pnpm dev:down` 可停止开发容器并保留数据库卷。
+**Ctrl+C** 关闭面板和本次启动的 Vite、Wrangler、Ollama 及本机语音服务。已复用的进程和 Compose 服务继续运行。`pnpm dev:down` 可停止开发容器并保留数据库卷。
 
+- `pnpm dev` 根据开发 API 配置检查并启动[本机语音服务](../docs/local-voice.md)，不自动安装依赖或下载模型。
 - `pnpm dev:up` 构建本地镜像，启动 [Compose 服务](../compose.yaml)并等待就绪。修改 API、Worker、模拟服务或数据库代码后重新执行。`pnpm dev:web` 单独启动支持热更新的 Vite。
 - `pnpm dev:check` 检查 API 和 Worker 的存活和就绪状态，发出固定合成请求，等待 Worker 确认，随后用相同池连接验证两账号与无身份请求的行级隔离。`pnpm dev:recovery` 会**短暂停止并重启当前 Compose 项目的 PostgreSQL**，核对存活与就绪变化，再运行上述检查。
 - API 监听 `127.0.0.1:4870`，Worker 监听 `127.0.0.1:4871`。两者均提供 `/health/live` 和 `/health/ready`。`docker compose ps -a` 中迁移任务应为 `Exited (0)`。启动失败先查 `docker compose logs migrate postgres api worker mock`。
@@ -329,7 +330,7 @@ rmdir "$keys"
 
 若复用当前 Compose 配置中已有的 API 镜像（默认 `momo:dev`），先编译评估工具，再运行 `node scripts/review/admission-drill.mjs`。检查输出的 `image` 与候选镜像一致。脚本依次对照缺少部署凭证、临时允许、撤销、恢复和再次关闭五份决定。`compared` 列出在临时允许阶段逐一核对过的七种访问，`decisions` 记录每次的载荷摘要和允许范围。见[复验结果](../requirements/plans/2026-12-17-release.md#离线判断与进程行为对照)。
 
-`MOMO_ADMISSION_BUILD` 取自本次镜像标识，`MOMO_ADMISSION_REGION` 采用合成账号的地区值。`MOMO_ADMISSION_DIR` 和 `MOMO_ADMISSION_TRUST` 分别指向决定与信任材料。四项均未设置时沿用日常联调的合成名单。设置其中任意一项即启用[签名检查](../packages/admission/src/index.ts)，配置不完整、开启任一 Beta、档案不符、签名失效或缺证时拒绝。服务端只识别预置合成账号。演练中的地区值不代表服务部署地点。
+`MOMO_ADMISSION_BUILD` 取自本次镜像标识，`MOMO_ADMISSION_REGION` 采用合成账号的地区值。`MOMO_ADMISSION_DIR` 和 `MOMO_ADMISSION_TRUST` 分别指向决定与信任材料。四项均未设置时沿用日常联调的合成名单。设置其中任意一项即启用[签名检查](../packages/admission/src/index.ts)，配置不完整、开启任一 Beta、档案不符、签名失效或缺证时拒绝。候选演练可以用 `MOMO_ADMISSION_PROFILE_FILE` 提供账号、年龄、邀请、地区和 cohort，并用 `MOMO_ADMISSION_COHORT`、`MOMO_ADMISSION_INVITATION`、`MOMO_ADMISSION_MINIMUM_AGE` 和 `MOMO_ADMISSION_RECEIVERS` 约束当前范围。候选档案只在 `MOMO_SYNTHETIC=true` 的合成聊天中生效，真实账号系统和真实接收方仍需单独接入。演练中的地区值不代表服务部署地点。
 
 决定改为 `hold` 时，API 拒绝登录和原会话，Worker 暂停领取受限账号的记忆和导出任务，继续处理已确认的在线和外部删除。恢复演练要重新满足全部检查。临时签名没有真实批准效力，正式准入仍需真实证据、身份来源和独立签署。
 

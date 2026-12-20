@@ -1,7 +1,7 @@
 ---
 id: MOMO-US-307
 title: 记录新声纹，由我确认关系图谱里对应的人
-status: In Progress
+status: In Review
 priority: Medium
 epic: MOMO-EPIC-004
 created: 2026-12-20

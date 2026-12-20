@@ -1,6 +1,11 @@
 import { expect, test } from 'vitest';
 import { proposals } from '../dist/index.js';
-import { preferenceQuestions } from '../dist/index.js';
+import {
+  preferenceQuestions,
+  companionFavoriteColorQuestion,
+  companionFavoriteColorAnswer,
+  companionColorIsRelevant
+} from '../dist/index.js';
 
 const at = new Date('2026-12-17T05:00:00Z');
 const color = (input?, previous?) => proposals(input, at, previous).find(p => p.key === 'color');
@@ -223,4 +228,34 @@ test('109 · 英文句点也能结束含中文名字的介绍，仍排除假设�
   expect(values('My name is 夏雨. I like photography.')).toEqual(['夏雨', '摄影']);
   expect(values('Suppose my name is 夏雨. I enjoy reading.')).toEqual(['阅读']);
   expect(values('She said “My name is 夏雨. I like photography.”')).toEqual([]);
+});
+
+test.each([
+  ['你最喜欢的颜色是什么颜色啊？', true],
+  ['你喜欢的颜色是哪种？', true],
+  ['你喜欢什么颜色？', true],
+  ["What's your favorite color?", true],
+  ['What color do you like?', true],
+  ['我最喜欢什么颜色？', false]
+])('010 · distinguishes companion color questions %s', (input, expected) => {
+  expect(companionFavoriteColorQuestion(input)).toBe(expected);
+});
+
+test.each([
+  ['你最喜欢的颜色是什么颜色啊？', '我最喜欢蓝色。', '蓝色'],
+  ["What's your favorite color?", 'Blue, because it feels calm.', '蓝色'],
+  ['你最喜欢的颜色是什么？', '蓝色和绿色都不错。', undefined],
+  ['你最喜欢的颜色是什么？', '我没有身体，也没有真正的偏好。', undefined]
+])('010 · extracts one explicit companion color %s', (question, answer, expected) => {
+  expect(companionFavoriteColorAnswer(question, answer)).toBe(expected);
+});
+
+test.each([
+  ['你最喜欢的颜色是什么颜色啊？', true],
+  ['我们喜欢的颜色一样吗？', true],
+  ['What is my favourite colour?', false],
+  ['What do we like?', false],
+  ['Are our favorite colors the same?', true]
+])('010 · only pass the companion color for relevant questions %s', (input, expected) => {
+  expect(companionColorIsRelevant(input)).toBe(expected);
 });

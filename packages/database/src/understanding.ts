@@ -479,6 +479,9 @@ export async function removeConversationMemory(tx: Transaction, user: string, co
     sql`delete from memory_items where user_id=${user} and kind in ('fact','event','habit') and (turn_id in(select id from turns where user_id=${user} and conversation_id=${conversation}) or corrected_by in(select id from turns where user_id=${user} and conversation_id=${conversation}))`
   );
   await dropSources(tx, user, sources);
+  if (sources.length)
+    await tx.execute(sql`update relations set agent_profile=agent_profile-'companionFavoriteColor'-'companionFavoriteColorSource',agent_version=agent_version+1
+      where user_id=${user} and (agent_profile->>'companionFavoriteColorSource')::int=any(${numbers(sources)})`);
   if (!derived.length && !cities.length) return;
   const keys = sql`${`{${derived.map(k => JSON.stringify(k)).join(',')}}`}::text[]`;
   const touched = (

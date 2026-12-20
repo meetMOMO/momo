@@ -1,7 +1,7 @@
 ---
 id: MOMO-US-206
 title: 文本版真实用户准入与紧急停用
-status: In Progress
+status: In Review
 priority: Critical
 epic: MOMO-EPIC-003
 created: 2026-12-16
@@ -18,7 +18,7 @@ dependsOn: [MOMO-US-003, MOMO-US-103, MOMO-US-202, MOMO-US-203, MOMO-US-204, MOM
 
 承接[评估报告](MOMO-US-201-evaluation.md)原有的情绪、删除前置和[发布决定](MOMO-US-203-release-decision.md)的预算、实际回退核验。两项 Beta 都关闭时验证。通过[207](MOMO-US-207-chat-review.md)核对人格、情绪、长期记忆和时间追问的实际回复。若启用[轮后整理](../memory/MOMO-US-106-memory-review.md)，另附该能力的授权、确认与删除验证。暂不开放可以完成报告和决定，本故事保持未通过。每次扩大范围或变更构建、配置、地区及接收方时重新核对受影响证据。公开发布另行评审。
 
-**当前缺口。** [API 配置](../../../apps/api/src/config.ts)只在合成模式下接入[签名演练](../../../packages/admission/src/index.ts)。两个预置身份、模拟接收方和测试签名只用于验证拒绝与恢复。AC2 还需把候选环境的身份、邀请、年龄、地区和实际接收方接入范围检查，在不开通真实流量的前提下用合成账号验收。沿用 [AC1、3、4 的合成记录](../../plans/2026-12-17-release.md#准入与恢复复测)，在候选配置上复验相应停用与回退路径。
+**当前缺口。** [API 配置](../../../apps/api/src/config.ts)已经支持候选档案、邀请、年龄、地区、cohort 和 receiver scope，并在合成环境中按请求重新检查。`pnpm test:admission` 已覆盖身份变更和撤回。真实用户入口仍需候选环境的实际接收方、四方确认和目标范围签署，当前保持关闭。沿用 [AC1、3、4 的合成记录](../../plans/2026-12-17-release.md#准入与恢复复测)，在候选配置上复验相应停用与回退路径。
 
 ## 验收标准
 

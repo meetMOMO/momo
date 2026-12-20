@@ -6,4 +6,7 @@ export const defaultVoice = {
 };
 export const localPersona = (revision: number) => `momo-local-7/${revision}`;
 export const defaultAgent: Agent = { name: 'Momo', description: '', style: '' };
-export type AgentRow = { agent_profile: Agent | null; agent_version: number };
+// Stable role fallback used whenever long-term memory is disabled or no learned value exists.
+export const defaultCompanionFavoriteColor = '蓝色';
+export type StoredAgent = Agent & { companionFavoriteColor?: string; companionFavoriteColorSource?: number };
+export type AgentRow = { agent_profile: StoredAgent | null; agent_version: number };

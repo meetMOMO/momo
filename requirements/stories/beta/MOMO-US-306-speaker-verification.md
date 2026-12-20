@@ -1,7 +1,7 @@
 ---
 id: MOMO-US-306
 title: 连续聊天时只听我的声音
-status: In Progress
+status: In Review
 priority: Medium
 epic: MOMO-EPIC-004
 created: 2026-12-20

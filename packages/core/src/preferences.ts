@@ -109,6 +109,52 @@ const declaration =
   /^(?:(?:请|帮我)?记住\s*:?\s*)?(?:现在)?我(?:现在|目前|一直|平时|最近)?(?:最|更|很|特别|比较|非常|也|改为|改成)?(?:喜欢|偏爱|爱)(?:的颜色是)?\s*:?\s*(.+?)了?$/;
 const withdrawal = /^我(?:现在|已经)?不(?:再)?喜欢(.+?)了?$/;
 
+export function companionFavoriteColorQuestion(text: string) {
+  const value = text
+    .trim()
+    .replace(/[。！？!?]+$/u, '')
+    .replace(/[啊呀呢嘛]+$/u, '')
+    .trim();
+  return (
+    /^(?:你|您|momo|助手|ai).*?(?:(?:最)?喜欢的颜色(?:是)?(?:什么|哪种|哪个)(?:颜色)?|(?:最)?喜欢(?:什么|哪种|哪个)颜色)$/iu.test(
+      value
+    ) || /^(?:what(?:'s| is)\s+your|what\s+(?:colour|color)\s+do\s+you\s+like)\b.*$/iu.test(value)
+  );
+}
+
+/** Whether the current question can be answered using the companion's own color. */
+export function companionColorIsRelevant(text: string) {
+  const value = text
+    .trim()
+    .replace(/[。！？!?]+$/u, '')
+    .replace(/[啊呀呢嘛]+$/u, '')
+    .trim();
+  return (
+    companionFavoriteColorQuestion(value) ||
+    /^(?:我们|咱们)(?:俩|两个)?(?:最)?喜欢的颜色(?:是)?(?:一样|相同)(?:吗|不)?$/u.test(value) ||
+    /^(?:do we like the same color|are our favorite colors the same|is your favorite color the same as mine)[?]?$/iu.test(
+      value
+    )
+  );
+}
+
+/** Return one explicit palette color from an answer to the companion-color question. */
+export function companionFavoriteColorAnswer(question: string, answer: string) {
+  if (!companionFavoriteColorQuestion(question)) return;
+  const text = answer.trim();
+  const found = new Set<string>();
+  for (const [name, color] of englishColors) {
+    if (new RegExp(`\\b${escapeRegExp(name)}\\b`, 'iu').test(text)) found.add(color);
+  }
+  for (const match of text.match(
+    /[深浅淡亮暗暖冷]?(?:红|橙|黄|绿|青|蓝|紫|粉|黑|白|灰|棕|褐|金|银|米)(?:色)?|粉红色?|橘色?|橘黄色?|天蓝色?|藏蓝色?|墨绿色?|薄荷绿色?|森林绿色?|橄榄绿色?|薰衣草紫色?|卡其色?|珊瑚粉色?/gu
+  ) ?? []) {
+    const value = match.endsWith('色') ? match : `${match}色`;
+    if (palette.test(value)) found.add(value);
+  }
+  return found.size === 1 ? [...found][0] : undefined;
+}
+
 export function colorStatement(text: string) {
   const en = text.match(englishColorStatement);
   if (en) {

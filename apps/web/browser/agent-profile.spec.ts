@@ -54,3 +54,28 @@ test('未开放智能体编辑的模拟入口显示静态资料', async ({ page 
   await expect(inspector.getByRole('button', { name: /Momo/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '智能体设置' })).toHaveCount(0);
 });
+
+test('角色颜色设置区分手动、对话记忆和默认值，并清除旧记忆', async ({ page }) => {
+  const saved = await mockProfileApi(page, {
+    name: 'Momo',
+    description: '',
+    style: '',
+    rememberedFavoriteColor: '蓝色',
+    rememberedFavoriteColorSource: 3,
+    version: 0
+  });
+  await page.goto('/chat');
+  const card = page.getByRole('complementary', { name: '记忆与设计' }).getByRole('button', { name: /Momo/ });
+  await card.click();
+  const dialog = page.getByRole('dialog', { name: '智能体设置' });
+  const color = dialog.getByLabel('Momo 最喜欢的颜色（手动设置）');
+  await expect(color).toHaveValue('');
+  await expect(dialog.getByText('对话记忆：蓝色')).toBeVisible();
+  await color.fill('绿色');
+  page.once('dialog', dialogPrompt => dialogPrompt.accept());
+  await dialog.getByRole('button', { name: '保存设置' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(saved).toHaveLength(1);
+  expect(saved[0]).toMatchObject({ favoriteColor: '绿色' });
+  expect(saved[0]).not.toHaveProperty('rememberedFavoriteColor');
+});

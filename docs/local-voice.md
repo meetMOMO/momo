@@ -15,29 +15,32 @@ hf download mlx-community/Qwen3-ASR-1.7B-8bit \
   --revision a8379a2e2f9e313c9292cdf1af4055ab56d50d55 --local-dir "$models/Qwen3-ASR-1.7B-8bit"
 hf download mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-6bit \
   --revision 1c6c0ff58c43afa8df571facde2efa077efd85e2 --local-dir "$models/Qwen3-TTS-12Hz-1.7B-CustomVoice-6bit"
-python -B deploy/voice/server.py --input --speech 1.7b
 ```
 
-服务只监听 `127.0.0.1:4876`，模型常驻，离线推理。只测输入就省略 `--speech 1.7b`，只测朗读就省略 `--input`，对应的模型也可不下载。启动时打印加载时间，在终端按 Ctrl+C 后分别打印进程峰值常驻内存和 MLX 峰值分配量，两者可能重叠。服务串行处理推理，同机其他模型会影响延迟。模型缺失或配置不符时不切换服务。
+只下载计划启用的模型。服务只监听 `127.0.0.1:4876`，模型常驻，离线、串行推理；同机其他模型会影响延迟。需要单独运行接收端时，用 `python -B deploy/voice/server.py --input --speech 1.7b`，按需省略 `--input` 或 `--speech 1.7b`。
 
 先停止服务，运行 `python -B deploy/voice/audition.py --listen` 可在本机用同一句合成文字依次试听 Serena 和 Vivian。省略 `--listen` 只确认两种音色能合成音频。正式计时重新启动服务，固定使用 Serena。
 
 ## 试聊
 
-另开终端运行开发栈，再打开 [本机聊天页](http://127.0.0.1:5173/local)。默认开发栈启用时请先结束原来的开发会话，避免端口冲突。仅使用虚构资料。
+运行开发栈，看到「本机语音服务已就绪」或复用提示后打开 [本机聊天页](http://127.0.0.1:5173/local)。默认开发栈启用时请先结束原来的开发会话，避免端口冲突。仅使用虚构资料。
 
 ```bash
-MOMO_LOCAL_INPUT=mlx MOMO_LOCAL_SPEECH=1.7b pnpm dev
+MOMO_LOCAL_INPUT=mlx MOMO_LOCAL_SPEECH=1.7b pnpm nx dev momo
 ```
 
-输入默认使用 `mlx`，朗读默认关闭。只启动输入服务时可用 `MOMO_LOCAL_INPUT=mlx MOMO_LOCAL_SPEECH=off pnpm dev`，只启动朗读服务时用 `MOMO_LOCAL_INPUT=off MOMO_LOCAL_SPEECH=1.7b pnpm dev`，测小模型时改为 `0.6b`。开关应与 Python 服务加载的模型一致，避免沿用 `.env` 中的旧配置。进入聊天页后，先选择状态为就绪的聊天模型，开始或打开会话。历史加载完成且没有待发消息时，输入框旁会出现电话和录音图标。
+输入默认使用 `mlx`，朗读默认关闭。只启动输入服务时可用 `MOMO_LOCAL_INPUT=mlx MOMO_LOCAL_SPEECH=off pnpm dev`，只启动朗读服务时用 `MOMO_LOCAL_INPUT=off MOMO_LOCAL_SPEECH=1.7b pnpm dev`，测小模型时改为 `0.6b`。两个开关也可写入 `.env`。
+
+`pnpm nx dev momo`（同 `pnpm dev`）按开发 API 的实际配置检查 `4876`：复用已加载所需模型的语音服务，或在端口空闲时启动本机 Python 并等待模型就绪。检查不调用模型，也不发送音频。Ctrl+C 只停止本次启动的语音进程。如果依赖、模型缺失或端口被其他服务占用，终端会提示，文本开发照常。自动启动不安装依赖、不下载模型。若使用其他安装位置，运行命令前可导出 `MOMO_VOICE_PYTHON`（Python 可执行文件路径）或 `MOMO_VOICE_MODELS`（模型根目录）。
+
+进入聊天页后，先选择状态为就绪的聊天模型，开始或打开会话。历史加载完成且没有待发消息时，输入框旁会出现电话和录音图标。
 
 开发栈的 [模拟聊天页](http://127.0.0.1:5173/chat) 也支持编辑智能体资料、使用本机录音和朗读。模拟服务仍返回固定回复。两个入口分别登录并授权朗读；显式开启 `MOMO_SPEECH=synthetic` 时，模拟聊天页使用原有的合成语音服务。
 
 - [单段录音](../requirements/stories/beta/MOMO-US-303-voice-input.md)使用录音图标。点击一次开始，再点录音图标结束并直接发送转写文字。等待授权、录音和转写时可点「取消录音」丢弃。切换会话会取消单段录音。消息中可回听当前页面里的录音，ASR 文字显示在录音下方。
 - [连续聊天](../requirements/stories/beta/MOMO-US-304-continuous-voice.md)使用电话图标直接接通。每段停顿后的文字自动发送，点击挂断结束通话。浏览其他会话时通话仍在原会话进行。等待授权和转写时也能静音或挂断。静音会释放麦克风，恢复后只收新发言。空白转写不发送，通话仍会继续。注意附近其他人也可能被收录，断线时先核对历史，不自动补发。
 - [本机朗读](../requirements/stories/beta/MOMO-US-305-local-tts.md)需在「会话与设置 → 智能体设置」中单独勾选「本机自动朗读新回复」。打字即可试听，默认使用 Serena，也可在智能体设置中选择 Vivian。1.7B 按当轮 `warm`、`bright`、`gentle` 选择独立语气指令。0.6B 不支持语气指令。首段目标 0.32 秒音频。停止、切换会话和关闭授权会停止播放。外放时请关闭连续收音，避免回录。
-- 停止试用时关闭页面中的语音功能，退出开发栈，停止 Python 服务。下一次启动开发栈时将 `MOMO_LOCAL_INPUT=off` 写入 `.env` 或命令行即可关闭默认输入。若在 `.env` 写过这些变量，按需改回 `off`。
+- 停止试用时关闭页面中的语音功能，退出开发会话；若另行启动过 Python 服务，请手动停止。下一次启动开发栈时将 `MOMO_LOCAL_INPUT=off` 写入 `.env` 或命令行即可关闭默认输入。若在 `.env` 写过这些变量，按需改回 `off`。
 
 ### 数据流和限制
 

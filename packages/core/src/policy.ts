@@ -406,6 +406,8 @@ export type Prompt = {
   agent?: Agent;
   userName?: string | null;
   colorOnly?: boolean;
+  // A remembered companion preference, shown only when long-term memory is enabled.
+  companionFavoriteColor?: string;
   // Only the initial fact lines can be returned verbatim for direct recall. Additional
   // context can contain private guidance about people, plans or habits.
   factCount?: number;

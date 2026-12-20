@@ -35,8 +35,13 @@ const copy = {
     speakerCandidates: '待确认声音',
     speakerCandidate: (count: number) => `陌生声音 · 出现 ${count} 次`,
     speakerExpiry: '有效至',
+    speakerAfterHangup: '挂断后开始计算 24 小时',
     speakerChoose: '选择已确认的人',
     speakerNoPeople: '还没有可绑定的人。你也可以添加新人。',
+    speakerKnownBindings: '已关联的声纹',
+    speakerRebind: '改绑',
+    speakerRemoveBinding: '删除声纹',
+    speakerBindingChoose: '选择新的关联人物',
     speakerAddPerson: '添加新人',
     speakerName: '姓名',
     speakerNamePlaceholder: '例如：小雨',
@@ -82,8 +87,13 @@ const copy = {
     speakerCandidates: 'Sounds to review',
     speakerCandidate: (count: number) => `Unknown voice · heard ${count} time${count === 1 ? '' : 's'}`,
     speakerExpiry: 'expires',
+    speakerAfterHangup: '24 hours after hangup',
     speakerChoose: 'Choose a confirmed person',
     speakerNoPeople: 'There are no confirmed people to bind yet. You can add a new person.',
+    speakerKnownBindings: 'Bound voices',
+    speakerRebind: 'Rebind',
+    speakerRemoveBinding: 'Remove voice',
+    speakerBindingChoose: 'Choose another person',
     speakerAddPerson: 'Add new person',
     speakerName: 'Name',
     speakerNamePlaceholder: 'For example, Alex',
@@ -321,6 +331,7 @@ function SpeakerVerificationPanel({
   const [peopleAllowed, setPeopleAllowed] = useState<boolean>();
   const [participantConsent, setParticipantConsent] = useState(false);
   const [chosen, setChosen] = useState<Record<string, string>>({});
+  const [bindingTarget, setBindingTarget] = useState<Record<string, string>>({});
   const [adding, setAdding] = useState<string>();
   const [newName, setNewName] = useState('');
   const [newRelation, setNewRelation] = useState<RelationType>('friend');
@@ -503,6 +514,28 @@ function SpeakerVerificationPanel({
     onChanged();
   }
 
+  function rebindVoice(personId: string) {
+    const nextId = bindingTarget[personId];
+    const person = people.find(item => item.id === nextId);
+    if (!person || !speaker.rebindVoice(personId, person.id, person.label)) return;
+    setBindingTarget(previous => {
+      const next = { ...previous };
+      delete next[personId];
+      return next;
+    });
+    onChanged();
+  }
+
+  function removeVoiceBinding(personId: string) {
+    if (!speaker.removeVoiceBinding(personId)) return;
+    setBindingTarget(previous => {
+      const next = { ...previous };
+      delete next[personId];
+      return next;
+    });
+    onChanged();
+  }
+
   function rejectCandidate(id: string) {
     if (!speaker.rejectPending(id)) return;
     setChosen(previous => {
@@ -628,8 +661,10 @@ function SpeakerVerificationPanel({
               {speaker.pending.map(candidate => (
                 <div className="speaker-candidate" key={candidate.id}>
                   <span>
-                    {text.speakerCandidate(candidate.count)} · {text.speakerExpiry}{' '}
-                    {new Date(candidate.expiresAt).toLocaleString(language === 'en' ? 'en-US' : 'zh-CN')}
+                    {text.speakerCandidate(candidate.count)} ·{' '}
+                    {candidate.expiresAt === 0
+                      ? text.speakerAfterHangup
+                      : `${text.speakerExpiry} ${new Date(candidate.expiresAt).toLocaleString(language === 'en' ? 'en-US' : 'zh-CN')}`}
                   </span>
                   {people.length > 0 ? (
                     <>
@@ -721,6 +756,46 @@ function SpeakerVerificationPanel({
                   )}
                   <button type="button" onClick={() => rejectCandidate(candidate.id)}>
                     {text.speakerIgnore}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          {speaker.identityEnabled && speaker.knownBindings.length > 0 && (
+            <div className="speaker-candidates" aria-label={text.speakerKnownBindings}>
+              <strong>{text.speakerKnownBindings}</strong>
+              {speaker.knownBindings.map(binding => (
+                <div className="speaker-candidate" key={`bound-${binding.personId}`}>
+                  <span>{binding.label}</span>
+                  {people.length > 1 && (
+                    <>
+                      <select
+                        aria-label={text.speakerBindingChoose}
+                        value={bindingTarget[binding.personId] ?? ''}
+                        onChange={event =>
+                          setBindingTarget(previous => ({ ...previous, [binding.personId]: event.target.value }))
+                        }
+                      >
+                        <option value="">{text.speakerBindingChoose}</option>
+                        {people
+                          .filter(person => person.id !== binding.personId)
+                          .map(person => (
+                            <option key={person.id} value={person.id}>
+                              {person.label}
+                            </option>
+                          ))}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={!bindingTarget[binding.personId]}
+                        onClick={() => rebindVoice(binding.personId)}
+                      >
+                        {text.speakerRebind}
+                      </button>
+                    </>
+                  )}
+                  <button type="button" onClick={() => removeVoiceBinding(binding.personId)}>
+                    {text.speakerRemoveBinding}
                   </button>
                 </div>
               ))}

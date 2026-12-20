@@ -27,7 +27,12 @@ async function setup(t: TestContext) {
     : {
         localModel: 'fixed-clock',
         screen: async input => syntheticScreen(input),
-        generate: async p => p.context.join('') || p.mode,
+        generate: async p =>
+          /(?:最喜欢的颜色|favorite color|what color do you like)/iu.test(p.input)
+            ? p.language === 'en'
+              ? 'Blue.'
+              : '我最喜欢蓝色。'
+            : p.context.join('') || p.mode,
         review: async () => true,
         escalate: async () => {}
       };
@@ -72,6 +77,7 @@ async function setup(t: TestContext) {
   async function fresh(day?: number) {
     if (day) clock.setUTCDate(day);
     id = (await request('/conversations', 'POST')).id;
+    return id;
   }
   async function send(input: string) {
     count++;
@@ -107,7 +113,25 @@ async function setup(t: TestContext) {
     assert.equal(plan.facts, 2);
     await request('/deletions', 'POST', { key: 'city', revision: plan.revision });
   }
-  return { request, login, fresh, send, forget };
+  async function inspectAgentProfile() {
+    return asUser(db, user, async tx => {
+      const [row] = (
+        await tx.execute<{
+          agent_profile: {
+            favoriteColor?: string | null;
+            companionFavoriteColor?: string;
+            companionFavoriteColorSource?: number;
+          } | null;
+        }>(sql`select agent_profile from relations`)
+      ).rows;
+      return row?.agent_profile ?? {};
+    });
+  }
+  async function forgetAll() {
+    const plan = await request('/deletions/preview', 'POST', { key: 'all' });
+    await request('/deletions', 'POST', { key: 'all', revision: plan.revision });
+  }
+  return { request, login, fresh, send, forget, inspectAgentProfile, forgetAll };
 }
 
 test('210 · 七个固定日期的会话、授权、习惯确认、单项遗忘与重新登录', async t => {
@@ -188,6 +212,71 @@ test('210 · 七个固定日期的会话、授权、习惯确认、单项遗忘�
   assert.equal((await send('我叫什么？')).prompt.userName, '小雨');
   assert.equal((await send('你叫什么？')).prompt.agent.name, 'Momo');
   assert.equal((await send('楼下开了家面包店。')).prompt.questions, 'none');
+});
+
+test('010 · 角色颜色只在记忆开启时保存并跨会话复用', async t => {
+  const { request, fresh, send, inspectAgentProfile, forgetAll } = await setup(t);
+  await fresh();
+  const noMemory = await send('你最喜欢的颜色是什么？');
+  assert.equal(noMemory.prompt.companionFavoriteColor, '蓝色');
+  assert.equal((await request('/conversations')).agent.rememberedFavoriteColor, undefined);
+
+  await request('/memory', 'PUT', { enabled: true });
+  const firstConversation = await fresh();
+  const first = await send('你最喜欢的颜色是什么颜色啊？');
+  assert.equal(first.prompt.agent.favoriteColor, undefined);
+  assert.equal((await request('/conversations')).agent.rememberedFavoriteColor, '蓝色');
+  assert.equal(typeof (await request('/conversations')).agent.rememberedFavoriteColorSource, 'number');
+
+  await fresh();
+  const second = await send("What's your favorite color?");
+  assert.equal(second.prompt.agent.favoriteColor, '蓝色');
+  assert.equal(second.prompt.companionFavoriteColor, '蓝色');
+  assert.equal((await request('/conversations')).agent.rememberedFavoriteColor, '蓝色');
+
+  await request(`/conversations/${firstConversation}`, 'DELETE');
+  assert.equal((await request('/conversations')).agent.rememberedFavoriteColor, undefined);
+
+  await request('/agent', 'PUT', {
+    name: 'Momo',
+    description: '',
+    style: '',
+    favoriteColor: '绿色',
+    version: (await request('/conversations')).agent.version
+  });
+  await fresh();
+  const manual = await send('你最喜欢的颜色是什么？');
+  assert.equal(manual.prompt.companionFavoriteColor, '绿色');
+  await request('/agent', 'PUT', {
+    name: 'Momo',
+    description: '',
+    style: '',
+    favoriteColor: null,
+    version: (await request('/conversations')).agent.version
+  });
+  await request('/memory', 'PUT', { enabled: false });
+  await fresh();
+  const disabled = await send('你最喜欢的颜色是什么？');
+  assert.equal(disabled.prompt.agent.favoriteColor, undefined);
+  assert.equal(disabled.prompt.companionFavoriteColor, '蓝色');
+  await request('/memory', 'PUT', { enabled: true });
+  await fresh();
+  const reselected = await send('你最喜欢的颜色是什么？');
+  assert.equal(reselected.prompt.agent.favoriteColor, undefined);
+  assert.equal((await request('/conversations')).agent.rememberedFavoriteColor, '蓝色');
+
+  await request('/agent', 'PUT', {
+    name: 'Momo',
+    description: '',
+    style: '',
+    favoriteColor: '橙色',
+    version: (await request('/conversations')).agent.version
+  });
+  await forgetAll();
+  const profileAfterDelete = await inspectAgentProfile();
+  assert.equal(profileAfterDelete.favoriteColor, undefined);
+  assert.equal(profileAfterDelete.companionFavoriteColor, undefined);
+  assert.equal(profileAfterDelete.companionFavoriteColorSource, undefined);
 });
 
 test('207 · H1–H6 补充检查，固定时钟与已审文字', { skip: !live }, async t => {

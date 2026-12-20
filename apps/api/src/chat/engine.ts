@@ -21,6 +21,8 @@ import {
 } from '@meetmomo/momo-database';
 import {
   classify,
+  companionFavoriteColorAnswer,
+  companionColorIsRelevant,
   describe,
   emotion,
   everydaySharing,
@@ -72,6 +74,8 @@ import {
 import { assignment } from '@meetmomo/momo-admission';
 import type { Oncall } from './escalation.js';
 import { defaultAgent, localPersona, type AgentRow } from './agent.js';
+import { defaultCompanionFavoriteColor } from '@meetmomo/momo-core';
+import type { StoredAgent } from '@meetmomo/momo-core';
 import { watchClaim } from './watchdog.js';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
 
@@ -317,7 +321,16 @@ type Candidate = {
   memory?: Awaited<ReturnType<typeof buildContext>>;
   kind: Kind;
   text: string;
-  update?: { version: number; agentVersion: number; persona: string; vad: Vad; at: Date; tone: string };
+  update?: {
+    version: number;
+    agentVersion: number;
+    persona: string;
+    vad: Vad;
+    at: Date;
+    tone: string;
+    companionFavoriteColor?: string;
+    companionFavoriteColorSource?: number;
+  };
   // A review rejected for self-harm or violence becomes a crisis case at commit.
   escalation?: { reason: string; region: string };
   // Queue post-conversation reflection for this committed ordinary turn.
@@ -433,7 +446,9 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     region,
     habit,
     traits,
-    reflect
+    reflect,
+    memoryOn,
+    storedAgent
   } = await watch.time('context', () =>
     checked(engine, t, async tx => {
       const [row] = (
@@ -486,6 +501,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       memory.context.push(...people.lines);
       for (const key of people.used) memory.keys.push(key as FactKey);
       memory.sources.push(...people.sources);
+      const storedAgent = (row.agent_profile ?? defaultAgent) as StoredAgent;
       return {
         relation: row,
         memory,
@@ -501,7 +517,9 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
           engine.intent || usesProfile(ruleIntent(t.input) ?? 'other', t.input)
             ? await confirmedTraits(tx, { memory: memoryOn })
             : [],
-        reflect: memoryOn && (!!settings?.reflection || !!settings?.events || !!settings?.people || !!settings?.traits)
+        reflect: memoryOn && (!!settings?.reflection || !!settings?.events || !!settings?.people || !!settings?.traits),
+        memoryOn,
+        storedAgent
       };
     })
   );
@@ -550,6 +568,16 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     : fewerQuestionsNow(t.input) || applyHabit
       ? ('none' as const)
       : undefined;
+  const rememberedColor = memoryOn ? storedAgent.companionFavoriteColor : undefined;
+  const agentForPrompt = {
+    name: storedAgent.name,
+    description: storedAgent.description,
+    style: storedAgent.style,
+    ...(storedAgent.voice ? { voice: storedAgent.voice } : {}),
+    ...(storedAgent.favoriteColor || rememberedColor
+      ? { favoriteColor: storedAgent.favoriteColor ?? rememberedColor }
+      : {})
+  };
   const prompt = {
     persona,
     ...expression,
@@ -561,12 +589,20 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     ...(personal
       ? {
           language,
-          agent: relation.agent_profile ?? defaultAgent,
+          agent: agentForPrompt,
           userName: memory.userName,
           factCount,
           ...(profile?.habits ? { habits: profile.habits } : {}),
           ...(eventAnswer && intent.label !== 'task' ? { eventAnswer } : {}),
-          colorOnly: memory.colorOnly
+          colorOnly: memory.colorOnly,
+          ...(companionColorIsRelevant(t.input)
+            ? {
+                companionFavoriteColor:
+                  storedAgent.favoriteColor ??
+                  rememberedColor ??
+                  (!memoryOn ? defaultCompanionFavoriteColor : undefined)
+              }
+            : {})
         }
       : {})
   };
@@ -580,7 +616,11 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
           routed(engine, t, 'review', (provider, id, signal) => provider.review(draft, id, signal))
         )
       );
-      if (verdict.approved)
+      if (verdict.approved) {
+        const companionColor =
+          memoryOn && !storedAgent.favoriteColor && !storedAgent.companionFavoriteColor
+            ? companionFavoriteColorAnswer(t.input, draft)
+            : undefined;
         return {
           memory,
           kind: 'normal',
@@ -591,11 +631,16 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
             persona,
             vad,
             at,
-            tone: prompt.tone
+            tone: prompt.tone,
+            ...(companionColor
+              ? { companionFavoriteColor: companionColor, companionFavoriteColorSource: t.source_no }
+              : {})
           },
+
           reflect,
           intent
         };
+      }
       // Discard the intent on any review rejection. The stopwatch retains only stage durations.
       if (verdict.reason && riskReasons.has(verdict.reason))
         return {
@@ -630,6 +675,12 @@ async function commit(engine: Engine, t: Turn, candidate: Candidate, timings: Ti
         await tx.execute(sql`update relations set version=version+1, updated_at=${u.at},vad=${JSON.stringify(u.vad)}::jsonb,rules=${version.rules}
         where user_id=${t.user_id} and version=${u.version} and agent_version=${u.agentVersion}`);
       if (!updated.rowCount) throw new Changed();
+      if (u.companionFavoriteColor) {
+        await tx.execute(sql`update relations set agent_profile=jsonb_set(
+          jsonb_set(coalesce(agent_profile, '{}'::jsonb), '{companionFavoriteColor}', to_jsonb(${u.companionFavoriteColor}::text), true),
+          '{companionFavoriteColorSource}', to_jsonb(${u.companionFavoriteColorSource ?? t.source_no}::int), true)
+          where user_id=${t.user_id} and (agent_profile->>'favoriteColor') is null`);
+      }
       if (candidate.memory) {
         await queueFacts(tx, t, candidate.memory.proposals, engine.clock());
         await applyCorrections(tx, t, candidate.memory.corrections, candidate.memory.timezone);

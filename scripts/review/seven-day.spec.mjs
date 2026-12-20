@@ -17,6 +17,8 @@ test('210 · 跨闰日的七天试聊要求完整记录，意愿是定性反馈�
   const data = fixture();
   const summary = checkCard(data);
   assert.equal(summary.allReportedPass, true);
+  assert.equal(summary.messages, 24);
+  assert.equal(summary.pageActions, 4);
   assert.equal(summary.tomorrow, false);
   assert.ok(!JSON.stringify(summary).includes(data.willingness.reason));
   const item = data.days[2].observations[2];
@@ -44,6 +46,12 @@ test('210 · 消息按会话区分，意愿不能只引用登录或记忆页操�
   Object.assign(valid.willingness, { day: 4, turn: 'T0' });
   assert.ok(checkCard(valid).allReportedPass);
 });
+test('210 · 同一配置键顺序不影响跨日构建和账号一致性核对', () => {
+  const card = fixture();
+  card.days[1].config = Object.fromEntries(Object.entries(card.days[1].config).reverse());
+  assert.equal(checkCard(card).allReportedPass, true);
+});
+
 test('210 · 拒绝空白、混批、未来、缺天、复用会话、缺场景及不存在的轮次', () => {
   assert.throws(() => checkCard(createCard()));
   assert.throws(() => checkCard(fixture(), new Date('2024-03-02T15:59:59Z')));

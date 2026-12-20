@@ -140,6 +140,8 @@ export async function runBrowser(api, mode, scenarios, afterRound) {
           });
         });
         if (speech) {
+          const enabled = await req.put('/api/chat/speech', { headers, data: { enabled: true } });
+          assert.equal(enabled.status(), 204);
           await page.addInitScript(() => {
             document.addEventListener(
               'canplay',
@@ -161,13 +163,19 @@ export async function runBrowser(api, mode, scenarios, afterRound) {
             };
           });
         }
+        const channelsLoaded = speech
+          ? page.waitForResponse(response => {
+              const url = new URL(response.url());
+              return url.pathname === '/api/chat/channels' && response.status() === 200;
+            })
+          : undefined;
         await page.goto(`/chat/${id}`);
         await page.getByLabel('消息', { exact: true }).waitFor();
-        if (speech) {
-          const check = page.getByLabel(/自动朗读/);
-          await check.click();
-          await check.waitFor();
-          await page.waitForFunction(() => document.querySelector('.channel-panel input')?.checked);
+        if (channelsLoaded) {
+          await channelsLoaded;
+          await page.evaluate(
+            () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          );
         }
         return { page, i, id };
       }
