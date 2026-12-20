@@ -640,6 +640,9 @@
   margin-right: 8px;
   color: var(--ink);
 }
+.person-alias-label {
+  color: var(--muted);
+}
 .relationship-graph {
   display: grid;
   gap: 10px;

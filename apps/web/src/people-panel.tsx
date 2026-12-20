@@ -55,6 +55,7 @@ const copy = {
     unnamed: '未命名',
     aliases: '我如何称呼',
     profile: '人物资料',
+    personName: '姓名',
     favoriteColor: '喜欢的颜色',
     favoriteColorPlaceholder: '例如：深蓝色',
     noProfile: '未记录',
@@ -130,6 +131,7 @@ const copy = {
     unnamed: 'Unnamed',
     aliases: 'How I address them',
     profile: 'Profile',
+    personName: 'Name',
     favoriteColor: 'Favorite color',
     favoriteColorPlaceholder: 'For example, navy blue',
     noProfile: 'Not recorded',
@@ -304,11 +306,15 @@ function PersonRow({
         <div className="person-profile" aria-label={text.profile}>
           <strong>{text.profile}</strong>
           <span>
+            {text.personName} · {p.proposal.name ?? text.noProfile}
+          </span>
+          <span>
             {text.favoriteColor} · {p.proposal.profile?.favoriteColor ?? text.noProfile}
           </span>
         </div>
         {p.proposal.aliases.length > 0 && (
           <div className="person-aliases" aria-label={text.aliases}>
+            <span className="person-alias-label">{text.aliases}</span>
             {p.proposal.aliases.map(a => (
               <button
                 key={a}
