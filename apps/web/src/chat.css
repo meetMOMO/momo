@@ -1723,6 +1723,126 @@
   min-width: 0;
 }
 
+.speaker-panel {
+  display: grid;
+  gap: 6px;
+  padding-top: 8px;
+  margin-top: 8px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.speaker-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ink);
+  font-weight: 600;
+}
+.speaker-description,
+.speaker-enrollment p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.45;
+  white-space: normal;
+}
+.speaker-enrollment {
+  display: grid;
+  gap: 7px;
+  padding: 8px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--page) 75%, var(--surface));
+}
+.speaker-progress {
+  color: var(--accent) !important;
+  font-weight: 600;
+}
+.speaker-known {
+  color: var(--accent) !important;
+  font-weight: 600;
+}
+.speaker-panel button {
+  width: fit-content !important;
+  padding: 6px 8px !important;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink) !important;
+  white-space: normal !important;
+  font-size: 12px !important;
+}
+.speaker-panel button:enabled:hover {
+  border-color: var(--accent);
+}
+.speaker-recording {
+  display: grid;
+  gap: 6px;
+}
+.speaker-recording span {
+  color: var(--accent);
+  line-height: 1.35;
+}
+.speaker-error {
+  color: var(--danger) !important;
+}
+.speaker-candidates {
+  display: grid;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.speaker-candidates > strong {
+  color: var(--ink);
+}
+.speaker-candidates > p,
+.speaker-muted {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.4;
+}
+.speaker-candidate {
+  display: grid;
+  gap: 6px;
+  padding: 7px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.speaker-candidate > span:first-child {
+  color: var(--ink);
+  font-weight: 600;
+}
+.speaker-candidate select {
+  min-width: 0;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--page);
+  color: var(--ink);
+  font-size: 12px;
+}
+.speaker-new-person {
+  display: grid;
+  gap: 6px;
+  padding: 7px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+}
+.speaker-new-person label {
+  display: grid;
+  gap: 3px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.speaker-new-person input,
+.speaker-new-person select {
+  min-width: 0;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--page);
+  color: var(--ink);
+  font-size: 12px;
+}
+
 /* Debug workspace layout. The left rail keeps navigation and controls together, the
    middle rail owns the active transcript, and the inspector stays readable while a
    conversation is in progress. */

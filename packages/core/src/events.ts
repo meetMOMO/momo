@@ -1,6 +1,6 @@
 // Event and habit proposal rules. Pure functions: no database, no network.
 // Post-conversation proposals. The rules only propose preset shapes; the user decides on the memory page.
-export const reflectionRules = 'reflect-1';
+export const reflectionRules = 'reflect-1.1';
 import type { EventProposal, HabitProposal, ProposalKind } from '@meetmomo/momo-contract';
 export type { EventProposal, HabitProposal };
 export type CandidateKind = ProposalKind;
@@ -84,7 +84,7 @@ export function sharing(input: string) {
   const text = input.trim();
   return (
     text.length >= 2 &&
-    !/[?？]/.test(text) &&
+    !/[?？]|(?:怎么样了?|如何了?|什么时候|哪一天|哪天|几号|吗)[。！!]*$/.test(text) &&
     !/^(?:请|帮我|帮忙|告诉我|推荐|你|能不能|能否|可以|怎么|为什么|如何|我该|what|how|why|can you|could you|would you|please|tell me|recommend|help)/i.test(
       text
     )
@@ -143,14 +143,17 @@ export function resolveDate(expression: string, at: Date, zone: string): string 
 
 const dateExpression =
   '(?:大后天|后天|明天|今天|(?:这|本|下下|下)?(?:个)?(?:周|星期|礼拜)[一二三四五六日天]|\\d{4}(?:年|-)\\d{1,2}(?:月|-)\\d{1,2}[日号]?|\\d{1,2}月\\d{1,2}[日号])';
+const dayPrefix = `(?:我们?)?在?(${dateExpression})(?:的时候)?`;
+// A pause after a leading date is part of the plan. Other commas still delimit separate clauses.
+const datePause = new RegExp(`((?:^|[。!;\\n,])\\s*${dayPrefix})\\s*,\\s*`, 'g');
 const leadingDate = new RegExp(
-  `^(?:我们?)?(?:在)?(${dateExpression})(?:的时候)?[，,]?(?:我们?)?(?:就|还|也)?(?:要|准备|打算|计划|会|将要?|得)(?:去)?(.{2,24}?)[了啦呀啊]*$`
+  `^${dayPrefix}(?:我们?)?(?:就|还|也)?(?:要|准备|打算|计划|会|将要?|得)(?:去)?(.{2,24}?)[了啦呀啊]*$`
 );
 const trailingDate = new RegExp(
   `^我们?(?:要|准备|打算|计划|会)(?:在)?(${dateExpression})(?:去)?(.{2,24}?)[了啦呀啊]*$`
 );
 const englishPlan =
-  /^i(?:['’]m| am)? (?:going to|planning to|will|have to|holding|having|attending) (.{2,40}?) (tomorrow|(?:next|this|on) (?:sunday|monday|tuesday|wednesday|thursday|friday|saturday))\.?$/i;
+  /^i(?:['’]m| am)? (?:going to|planning to|will|have to|holding|having|attending) (.{2,40}?) (today|tomorrow|(?:next|this|on) (?:sunday|monday|tuesday|wednesday|thursday|friday|saturday))$/i;
 const reschedule = new RegExp(`^(.{0,12}?)(?:改到|改期到|推迟到|延期到|提前到|挪到)(?:了)?(${dateExpression})(?:了)?$`);
 const hypothetical = /如果|假如|要是|万一|假设|也许|可能|说不定|\b(?:if|maybe|perhaps|might|suppose)\b/i;
 const reported =
@@ -163,18 +166,36 @@ export const cleanTitle = (title: string) =>
     .replace(/^(?:去|一个|个)/, '')
     .replace(/[。！!.,，~～\s]+$/u, '')
     .trim();
-export const overlaps = (a: string, b: string) => {
-  for (let i = 0; i + 2 <= a.length; i++) if (b.includes(a.slice(i, i + 2))) return true;
-  return false;
-};
+// Chinese titles can be shortened (看演唱会 → 演唱会). For English, use whole words instead:
+// “a concert” and “fewer questions” share two letters, but refer to unrelated things.
+const filler = /^(?:an|the|my|our|your|his|her|its|their|first|to|of|on|in|at|with|and|for|go|see)$/;
+export function overlaps(a: string, b: string) {
+  for (const [, pair] of a.matchAll(/(?=(\p{Script=Han}\p{L}|\p{L}\p{Script=Han}))/gu))
+    if (b.includes(pair!)) return true;
+  const words = (text: string) => text.toLowerCase().match(/[a-z0-9]{2,}/g) ?? [];
+  const terms = new Set(words(a).filter(word => !filler.test(word)));
+  return terms.size > 0 && words(b).some(word => terms.has(word));
+}
+
+// Distinguish a third party's plan (同学下周六要…) from an event name (同学聚会).
+const initialDay = new RegExp(`^${dayPrefix}[，,]?\\s*`);
+const otherPlan = new RegExp(`^(?:${dateExpression}|(?:也|就|还)?(?:要|去|想|准备|打算|计划|会|将|说))`);
+export function mayRecallEvent(input: string) {
+  if (hypothetical.test(input)) return false;
+  const text = input.trim().replace(initialDay, '');
+  const other = reported.exec(text);
+  return !other || (!/说|[a-z]/i.test(other[0]) && !otherPlan.test(text.slice(other[0].length)));
+}
 export type Upcoming = { id: string; title: string; date: string };
 // Explicit, first-person, dated plans only. A change of date names an existing confirmed event.
 export function eventProposals(input: string, at: Date, zone: string, upcoming: readonly Upcoming[] = []) {
   const text = input.normalize('NFKC').trim();
   if (hypothetical.test(text) || excluded.test(text)) return [];
   const result = new Map<string, EventProposal>();
-  for (const clause of text.split(/[。！!；;\n，,]|(?<=[a-z])\.\s+/i).map(x => x.trim())) {
-    if (!clause || /[?？]/.test(clause) || reported.test(clause)) continue;
+  const clauses = text.replace(datePause, '$1').split(/[。!;\n,]|(?<=[a-z])\.\s+/i);
+  for (const part of clauses) {
+    const clause = part.trim().replace(/\.$/, '');
+    if (!clause || /\?|[吗么]$/.test(clause) || reported.test(clause)) continue;
     const moved = clause.match(reschedule);
     if (moved) {
       const date = resolveDate(moved[2]!, at, zone);

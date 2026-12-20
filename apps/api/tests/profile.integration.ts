@@ -80,12 +80,33 @@ test('111.3 · 确认后安排周末时考虑作息并记来源，算术不带�
   assert.equal((await traits(s)).find(c => c.proposal.value === '不吃辣').state, 'proposed');
   const weekend = await send(plan, await a.create());
   assert.deepEqual(weekend.prompt.context, [nightLine]);
+  assert.deepEqual(weekend.prompt.habits, { lateSleeper: false });
   assert.deepEqual(weekend.row.context_sources, [one.row.source_no, two.row.source_no]);
   assert.ok(weekend.row.used_keys.includes(`trait:${night1.id}`));
   const arithmetic = await send('17 乘 23 等于多少？', await a.create());
   assert.deepEqual(arithmetic.prompt.context, []);
+  assert.equal(arithmetic.prompt.habits, undefined);
   // Everyday sharing is not a plan: the trait stays out.
   assert.deepEqual((await send('今天下班路上看到了晚霞', await a.create())).prompt.context, []);
+});
+
+test('005/111 · 拒绝建议不引用画像，接着聊继续倾听，明确请求安排时才带上画像', async t => {
+  const { a, script, say, send, confirmAll } = await understandingSetup(t);
+  const input = '我上夜班三年了';
+  script.set(input, night(input, 'stated_stable'));
+  await say(input);
+  await confirmAll();
+  const conversation = await a.create();
+  for (const text of ['先听我说，别给我建议', '我接着说']) {
+    const { prompt, row } = await send(text, conversation);
+    assert.equal(prompt.mode, 'listen');
+    assert.deepEqual(prompt.context, []);
+    assert.deepEqual(row.used_keys, []);
+    assert.deepEqual(row.context_sources, []);
+  }
+  const { prompt } = await send('周末帮我安排点事', conversation);
+  assert.equal(prompt.mode, 'chat');
+  assert.deepEqual(prompt.context, [nightLine]);
 });
 
 test('111.4 · 敏感属性、危机和白名单外的类别不产生候选，校验器计数', async t => {
@@ -177,7 +198,9 @@ test('111.6 · 180 天没有新证据时标记为不确定，不再主动使用�
   clock.setTime(clock.getTime() + 181 * day);
   const [stale] = await traits(s);
   assert.equal(stale.uncertain, true);
-  assert.deepEqual((await send(plan, await a.create())).prompt.context, [
+  const { prompt } = await send(plan, await a.create());
+  assert.equal(prompt.habits, undefined);
+  assert.deepEqual(prompt.context, [
     '用户半年多以前提过「作息：夜班」，之后没有再提。不要直接据此安排；如果相关，可以先问一句现在是否还是这样。'
   ]);
 });
@@ -279,4 +302,29 @@ test('111.8 · 后台整理在途时关开关、关记忆或全删都不写入�
   );
   assert.deepEqual(await a.query(sql`select count(*)::int as n from memory_items`), [{ n: 0 }]);
   assert.deepEqual(await b.query(sql`select state from memory_items where kind='trait'`), [{ state: 'collecting' }]);
+});
+
+test('说法指南 · 只开启生活习惯也能识别长期陈述，日常作息要有两次独立证据', async t => {
+  const s = await understandingSetup(t, { people: false, traits: true });
+  const { a, say, send, asked, confirmAll } = s;
+  for (const text of ['我一直是夜猫子，基本凌晨两点才睡', '我从来不吃辣', '我一直远程办公']) await say(text);
+  const recurring = '我每天早上六点起床跑步';
+  const first = await say(recurring);
+  await say(recurring);
+  assert.deepEqual(
+    (await traits(s)).map(c => c.proposal.value).sort(),
+    ['不吃辣', '夜猫子,基本凌晨两点才睡', '远程办公'].sort()
+  );
+  assert.deepEqual((await send('周末帮我安排点事', await a.create())).prompt.context, []);
+  await confirmAll();
+  const advice = await send('给我点建议吧，周末要见家长', await a.create());
+  assert.deepEqual(advice.prompt.habits, { lateSleeper: true });
+  for (const value of ['夜猫子', '不吃辣', '远程办公']) assert.ok(advice.prompt.context.join('').includes(value));
+  await a.query(sql`update turns set received_at=received_at-interval '25 hours' where id=${first.turn.id}`);
+  await say(recurring, await a.create());
+  const pending = (await traits(s)).filter(c => c.state === 'proposed');
+  assert.equal(pending.length, 1);
+  assert.equal(pending[0].proposal.stability, 'recurring');
+  assert.equal(pending[0].proposal.value, '早上六点起床跑步');
+  assert.deepEqual(asked, []);
 });

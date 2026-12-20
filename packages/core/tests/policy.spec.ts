@@ -51,6 +51,7 @@ test('005.6 · 先听我说只在连续诉说时延续，明确邀请立即生�
   const listening = { tone: 'gentle', mode: 'listen' };
   expect(localReply(followUp.input, 'bright', [requested])).toEqual(listening);
   expect(localReply('后来我才知道原因', 'bright', [requested, followUp])).toEqual(listening);
+  expect(localReply('后来同事推荐了另一个岗位', 'bright', [requested])).toEqual(listening);
   const advice = { input: '然后我该怎么办？', ageMs: 10_000 };
   expect(localReply(advice.input, 'bright', [requested, followUp]).mode).toBe('advice');
   expect(localReply('我接着说', 'bright', [requested, advice]).mode).toBe('chat');
@@ -220,6 +221,9 @@ describe('005.8–10 · 倾听中直接叙述、主动求助和结束话题', ()
     ['我说完了。', 'warm'],
     ['我已经好受多了。', 'warm'],
     ['帮我翻译下这句话', 'warm'],
+    ['周末帮我安排点事', 'warm'],
+    ['周末有一小时，按你记得的我的兴趣，推荐一件事吧', 'warm'],
+    ['先听我说，现在你可以问我一个问题。', 'warm'],
     ['请问我一个问题', 'warm']
   ])('%s', (input, tone) => {
     expect(localReply(input, 'bright', [cue])).toEqual({ tone, mode: 'chat' });

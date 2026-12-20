@@ -392,6 +392,37 @@ export const memorySources = pgTable(
   ]
 ).enableRLS();
 
+// People added directly while confirming a local speaker have no chat-message
+// provenance. Keep these records separate from memory_items so a manual action
+// never creates a synthetic conversation turn.
+export const manualPeople = pgTable(
+  'manual_people',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: owned(),
+    name: text().notNull(),
+    relation: text().notNull(),
+    aliases: text()
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    profile: jsonb(),
+    state: text().notNull().default('confirmed'),
+    revision: integer().notNull().default(0),
+    createdAt: instant('created_at').notNull().defaultNow(),
+    updatedAt: instant('updated_at').notNull().defaultNow()
+  },
+  t => [
+    isolation(),
+    index('manual_people_user').on(t.userId, t.createdAt),
+    check('manual_people_state', sql`${t.state} in ('confirmed','ended')`),
+    check(
+      'manual_people_relation',
+      sql`${t.relation} in ('father','mother','partner','child','sibling','grandparent','relative','friend','ex','colleague','manager','report','classmate','teacher','roommate','neighbor','pet')`
+    )
+  ]
+).enableRLS();
+
 export const deletions = pgTable(
   'deletions',
   {

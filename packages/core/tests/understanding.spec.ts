@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
   approvedModels,
+  extractionMessage,
   extractionSignal,
   modelApproved,
   mentionedPeople,
@@ -45,6 +46,8 @@ describe('009 · 当轮意图', () => {
     ['给我点建议吧，周末要见家长。', 'advice'],
     ['What should I do about my noisy neighbor?', 'advice'],
     ['以后我分享小事，别每次都用问题结尾。', 'correct'],
+    ['你可以问我一个问题', 'correct'],
+    ['Ask me something.', 'correct'],
     ['17 乘 23 等于多少？', 'task'],
     ['帮我算算一加二等于多少', 'task'],
     ['一加二等于几？', 'task'],
@@ -127,6 +130,77 @@ describe('110 · 人物候选校验', () => {
         [{ id: 'person-1', name: '林悦', aliases: ['我姐'], relation: 'sibling' }]
       ).people
     ).toEqual([{ action: 'profile', personId: 'person-1', favoriteColor: '蓝色', evidence: input }]);
+  });
+
+  const dad: KnownPerson = { id: 'dad', name: '张平', aliases: ['我爸'], relation: 'father' };
+  test.each([
+    ['爸爸喜欢的颜色是蓝色。', '爸爸', 'father', '蓝色'],
+    ['我爸喜欢蓝色.', '我爸', 'father', '蓝色'],
+    ['请记住，我爸爸最喜欢深蓝色！', '我爸爸', 'father', '深蓝色'],
+    ['我的父亲最喜欢的颜色是墨绿', '我的父亲', 'father', '墨绿'],
+    ['我喜欢紫色，我妈喜欢绿色', '我妈', 'mother', '绿色']
+  ])('直接陈述父母的颜色无需模型，保留原话 · %s', (input, alias, relation, favoriteColor) => {
+    expect(validateExtraction(input, out()).people).toEqual([
+      { action: 'new', name: null, alias, relation, favoriteColor, evidence: expect.stringContaining(alias) }
+    ]);
+  });
+
+  test('模型漏掉颜色或补入档案姓名时，仍只给已确认的爸爸提出一条变更', () => {
+    const input = '爸爸最喜欢的颜色是蓝色';
+    const incomplete = person({ mention: '爸爸', name: '张平', relation: 'father', evidence: input });
+    for (const raw of [out(), out([incomplete]), out([{ ...incomplete, name: null, favoriteColor: '蓝色' }])]) {
+      expect(validateExtraction(input, raw, [dad]).people).toEqual([
+        { action: 'profile', personId: dad.id, favoriteColor: '蓝色', evidence: input }
+      ]);
+    }
+    expect(validateExtraction(input, out(), [{ ...dad, favoriteColor: '蓝色' }]).people).toEqual([]);
+    expect(validateExtraction(input, out(), [{ ...dad, ended: true }]).people).toEqual([]);
+  });
+
+  test.each([
+    '爸爸喜欢的颜色',
+    '我爸最喜欢什么颜色？',
+    '爸爸喜欢蓝色？',
+    '爸爸不喜欢蓝色',
+    '爸爸喜欢蓝色的衣服',
+    '我朋友的爸爸喜欢蓝色',
+    '爸爸的朋友喜欢蓝色',
+    '假如我有个爸爸，爸爸喜欢蓝色',
+    '他说，爸爸喜欢蓝色',
+    '妈妈说，爸爸喜欢蓝色',
+    '我不确定，爸爸喜欢蓝色',
+    '“爸爸喜欢蓝色”',
+    '爸爸喜欢蓝色，开玩笑的',
+    '爸爸喜欢蓝色，他最近住院了'
+  ])('不把问题、转述或不适用的陈述当作父母偏好 · %s', input => {
+    expect(validateExtraction(input, out()).people).toEqual([]);
+    const wrong = person({
+      mention: input.includes('爸爸') ? '爸爸' : '我爸',
+      name: null,
+      relation: 'father',
+      evidence: input,
+      favoriteColor: input.includes('蓝色') ? '蓝色' : null
+    });
+    expect(validateExtraction(input, out([wrong]), [dad]).people).toEqual([]);
+  });
+
+  test('父母称呼可以互换，不能串到别人的家人或猜测同一关系的多人', () => {
+    for (const text of [
+      '爸爸喜欢的颜色',
+      '我爸爸喜欢什么颜色？',
+      '你还记得我父亲喜欢什么颜色吗？',
+      '我和爸爸喜欢的颜色一样吗？'
+    ])
+      expect(mentionedPeople(text, [dad]).single.map(hit => hit.person.id)).toEqual([dad.id]);
+    const another = { ...dad, id: 'another', aliases: ['爸爸'] };
+    expect(mentionedPeople('朋友的爸爸喜欢什么颜色', [another]).single).toEqual([]);
+    expect(mentionedPeople('爸爸的朋友喜欢什么颜色', [another]).single).toEqual([]);
+    const both = [dad, another];
+    expect(mentionedPeople('爸爸喜欢什么颜色？', both)).toEqual({
+      single: [],
+      ambiguous: [{ label: '爸爸', people: both }]
+    });
+    expect(validateExtraction('我爸喜欢蓝色', out(), both).people).toEqual([]);
   });
 
   test.each([
@@ -418,6 +492,8 @@ describe('111 · 只有安排和建议才带画像', () => {
     ['other', '推荐个晚饭吃什么', true],
     ['plan', '周末想放松一下', true],
     ['advice', '我该怎么办', true],
+    ['vent', '先听我说，别给我建议', false],
+    ['correct', '别给我建议，也别追问', false],
     ['other', '今天下班路上看到了晚霞', false],
     ['task', '帮我安排一下 17 乘 23 的计算', false],
     ['share', '我打算明天去爬山', false]
@@ -564,5 +640,80 @@ describe('209 · 留出集暴露的三处缺口', () => {
       }).traits
     ).toEqual([]);
     expect(trait('真希望自己每天都能早睡', { category: 'routine', value: '早睡' }).traits).toEqual([]);
+  });
+});
+
+describe('说法指南 · 明确的人物关系和生活习惯', () => {
+  test('无关的已确认人物不改变抽取输入，直接提到的人和唯一的现任伴侣仍能定位', () => {
+    const known: KnownPerson[] = [
+      { id: '1', name: '林悦', aliases: ['我姐'], relation: 'sibling' },
+      { id: '2', name: '阿杰', aliases: ['男朋友'], relation: 'partner' }
+    ];
+    for (const text of [
+      '我同事小王今天请我喝奶茶',
+      '我家的猫叫团子',
+      '我一直是夜猫子，基本凌晨两点才睡',
+      '我每天都喝咖啡'
+    ]) {
+      expect(extractionMessage(text, known)).toBe(extractionMessage(text, []));
+    }
+    expect(extractionMessage('周末去看我姐', known)).toBe('已确认的人物：林悦（sibling）\n消息：周末去看我姐');
+    expect(extractionMessage('我们分手了', known)).toBe('已确认的人物：阿杰（partner）\n消息：我们分手了');
+    expect(
+      extractionMessage(
+        '我们分手了',
+        known.map(p => ({ ...p, ended: true }))
+      )
+    ).toBe('消息：我们分手了');
+  });
+
+  test.each(['我的同事小李昨天请我吃饭了', '我家小狗叫可乐。', '我姐姐叫林雪', '我女朋友叫小林'])(
+    '只从明确陈述中取名字，原文有标点也能识别 · %s',
+    input => {
+      const result = validateExtraction(input, out());
+      expect(result.people).toHaveLength(1);
+      expect(result.people[0]).toMatchObject({ action: 'new', name: input.match(/小李|可乐|林雪|小林/)![0] });
+    }
+  );
+
+  test.each([
+    '我家的猫叫什么名字',
+    '我家的猫叫个不停',
+    '我家的猫叫声很大',
+    '我家的猫叫团子吗',
+    '我同事今天请我喝奶茶',
+    '我同事小王没请我喝奶茶',
+    '我朋友的猫叫团子',
+    '他问我家的猫叫团子吗？',
+    '我姐姐叫我吃饭',
+    '“我一直远程办公”',
+    '我姐一直是夜猫子',
+    '如果我一直远程办公',
+    '我从来不吃辣？',
+    '我一直远程办公，工资很高',
+    '我今天早上六点起床跑步',
+    '我妈每天早上六点起床跑步'
+  ])('不把问句、转述、临时状况和敏感消息提为候选 · %s', input => {
+    expect(validateExtraction(input, out())).toMatchObject({ people: [], traits: [] });
+  });
+
+  test('明确结束关系也不能猜测同名伴侣，或结束其他关系', () => {
+    const partner: KnownPerson = { id: 'one', name: '小周', aliases: [], relation: 'partner' };
+    const end = (known: KnownPerson[]) => validateExtraction('我跟小周已经分手了。', out(), known).people;
+    expect(end([partner])).toMatchObject([{ action: 'end', personId: partner.id }]);
+    expect(end([partner, { ...partner, id: 'two' }])).toEqual([]);
+    expect(end([{ ...partner, ended: true }])).toEqual([]);
+    expect(end([{ ...partner, relation: 'colleague' }])).toEqual([]);
+  });
+
+  test('长期作息和重复证据遵守各自的门槛，不会被模型的错误标签覆盖', () => {
+    const input = '我每天早上七点半起床跑步';
+    const wrong = trait({ stability: 'stated_stable', evidence: input });
+    expect(validateExtraction(input, out([], [wrong])).traits).toMatchObject([
+      { category: 'routine', value: '早上七点半起床跑步', stability: 'recurring' }
+    ]);
+    expect(validateExtraction('我向来都是夜猫子。', out()).traits).toMatchObject([
+      { category: 'routine', value: '夜猫子', stability: 'stated_stable' }
+    ]);
   });
 });

@@ -16,6 +16,8 @@ import {
   candidateList,
   decide,
   editPerson,
+  createManualPerson,
+  editManualPerson,
   aboutMe,
   removeConversationMemory,
   isLocalUser
@@ -25,6 +27,7 @@ import {
   deletionScope,
   loginRequest as login,
   memoryFeatures,
+  manualPerson,
   messageRequest as message,
   personEdit,
   uuid,
@@ -322,10 +325,18 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     });
   // Rename, change aliases or merge a confirmed person (MOMO-US-110 AC7). Ending and withdrawing use the candidate
   // actions; deleting one person uses the deletion preview with key `people` and the person's id.
+  app.post('/people', async c => {
+    const { name, relation } = manualPerson.parse(await c.req.json());
+    const result = await authorized(db, c.get('session'), (tx, a) => createManualPerson(tx, a, name, relation));
+    if (!result) throw new Denied(409);
+    return c.json(result, 201);
+  });
   app.post('/people/:id', async c => {
     const id = uuid.parse(c.req.param('id'));
     const edit = personEdit.parse(await c.req.json());
-    const result = await authorized(db, c.get('session'), (tx, a) => editPerson(tx, a, id, edit));
+    const result = await authorized(db, c.get('session'), async (tx, a) => {
+      return (await editPerson(tx, a, id, edit)) ?? (await editManualPerson(tx, a, id, edit));
+    });
     if (!result) throw new Denied(409);
     return c.json(result satisfies Decision);
   });

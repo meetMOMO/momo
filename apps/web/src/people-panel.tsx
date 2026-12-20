@@ -62,6 +62,7 @@ const copy = {
     ended: '已结束',
     uncertain: '超过半年没提到，暂不使用',
     sources: (list: number[]) => `来源消息 ${list.map(n => `#${n}`).join('、')}`,
+    manualSource: '用户手动添加',
     viewConversation: '查看来源会话',
     people: '身边的人',
     pets: '宠物',
@@ -88,7 +89,8 @@ const copy = {
     aboutTraits: '生活习惯',
     habitText: '分享日常时不以问题结尾',
     edit: '去修改',
-    nothing: '还没有已确认的记忆。'
+    nothing: '还没有已确认的记忆。',
+    localVoiceBound: '本机已关联声纹'
   },
   en: {
     relations: {
@@ -138,6 +140,7 @@ const copy = {
     ended: 'Ended',
     uncertain: 'Not mentioned for six months, not used for now',
     sources: (list: number[]) => `Source messages ${list.map(n => `#${n}`).join(', ')}`,
+    manualSource: 'Added by you',
     viewConversation: 'View source',
     people: 'People in my life',
     pets: 'Pets',
@@ -165,7 +168,8 @@ const copy = {
     aboutTraits: 'Habits',
     habitText: 'No question at the end when I share everyday moments',
     edit: 'Edit',
-    nothing: 'No confirmed memories yet.'
+    nothing: 'No confirmed memories yet.',
+    localVoiceBound: 'Local voice bound'
   }
 } as const;
 
@@ -200,12 +204,14 @@ export function PeopleSection({
   candidates,
   act,
   edit,
-  forget
+  forget,
+  speakerBindings = []
 }: {
   candidates: MemoryProposal[];
   act: (c: MemoryProposal, action: CandidateAction) => void;
   edit: (id: string, body: PersonEdit) => void;
   forget: (key: 'people' | 'traits', item: string) => void;
+  speakerBindings?: string[];
 }) {
   const text = useUnderstandingText();
   const people = candidates.filter(
@@ -222,6 +228,7 @@ export function PeopleSection({
   );
   const humans = people.filter(p => p.proposal.relation !== 'pet');
   const pets = people.filter(p => p.proposal.relation === 'pet');
+  const voiceBindings = new Set(speakerBindings);
   return (
     <div className="people" id="memory-people">
       <h3>{text.people}</h3>
@@ -241,11 +248,27 @@ export function PeopleSection({
         </div>
       )}
       {humans.map(p => (
-        <PersonRow key={`${p.id}/${p.revision}`} p={p} others={humans} act={act} edit={edit} forget={forget} />
+        <PersonRow
+          key={`${p.id}/${p.revision}`}
+          p={p}
+          others={humans}
+          act={act}
+          edit={edit}
+          forget={forget}
+          voiceBound={voiceBindings.has(p.id)}
+        />
       ))}
       {pets.length > 0 && <h3>{text.pets}</h3>}
       {pets.map(p => (
-        <PersonRow key={`${p.id}/${p.revision}`} p={p} others={pets} act={act} edit={edit} forget={forget} />
+        <PersonRow
+          key={`${p.id}/${p.revision}`}
+          p={p}
+          others={pets}
+          act={act}
+          edit={edit}
+          forget={forget}
+          voiceBound={voiceBindings.has(p.id)}
+        />
       ))}
       {traits.length > 0 && <h3 id="memory-traits">{text.aboutTraits}</h3>}
       {traits.map(c => (
@@ -279,13 +302,15 @@ function PersonRow({
   others,
   act,
   edit,
-  forget
+  forget,
+  voiceBound
 }: {
   p: Person;
   others: Person[];
   act: (c: MemoryProposal, action: CandidateAction) => void;
   edit: (id: string, body: PersonEdit) => void;
   forget: (key: 'people' | 'traits', item: string) => void;
+  voiceBound: boolean;
 }) {
   const text = useUnderstandingText();
   const [name, setName] = useState(p.proposal.name ?? '');
@@ -301,8 +326,9 @@ function PersonRow({
         <strong>
           {label(p)}
           {p.state === 'ended' ? ` · ${text.ended}` : ''}
+          {voiceBound ? ` · ${text.localVoiceBound}` : ''}
         </strong>
-        <p>{text.sources(p.sources ?? [p.source_no])}</p>
+        <p>{p.sources?.length ? text.sources(p.sources) : text.manualSource}</p>
         <div className="person-profile" aria-label={text.profile}>
           <strong>{text.profile}</strong>
           <span>
@@ -400,7 +426,7 @@ function PersonRow({
         )}
       </div>
       <div className="record-actions">
-        <a href={`${chatPath}/${p.conversation_id}`}>{text.viewConversation}</a>
+        {p.conversation_id && <a href={`${chatPath}/${p.conversation_id}`}>{text.viewConversation}</a>}
         <div>
           {p.state === 'confirmed' && <button onClick={() => act(p, 'end')}>{text.end}</button>}
           {p.state === 'confirmed' && <button onClick={() => act(p, 'withdraw')}>{text.withdraw}</button>}

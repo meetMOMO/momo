@@ -104,6 +104,16 @@ export async function setup(
     }
     if (speechMode === 'trial' && path.endsWith('/memory'))
       return route.fulfill({ json: { enabled: false, facts: [] } });
+    if (path.endsWith('/memory'))
+      return route.fulfill({
+        json: {
+          enabled: true,
+          people: true,
+          facts: [],
+          candidates: [],
+          about: { facts: [], events: [], habits: [], people: [], traits: [] }
+        }
+      });
     if (speechMode === 'trial' && path.endsWith('/speech') && request.method() === 'PUT') {
       speech = request.postDataJSON().enabled;
       return route.fulfill({ status: 204 });

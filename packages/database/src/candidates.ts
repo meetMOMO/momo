@@ -6,6 +6,7 @@ import {
   habitProposal,
   habitRequest,
   localDate,
+  mayRecallEvent,
   overlaps,
   reflectionRules,
   valid,
@@ -18,23 +19,26 @@ import { traitUncertain } from '@meetmomo/momo-core';
 import type { MemoryProposal, PersonChange, PersonRecord, TraitRecord } from '@meetmomo/momo-contract';
 import type { Transaction } from './index.js';
 import type { Job } from './outbox.js';
-import { applyPersonChange } from './understanding.js';
+import { applyPersonChange, recordExtraction } from './understanding.js';
 
 // Runs for one committed, ordinary source under the same lease and consent checks as other memory jobs.
-export async function reflect(tx: Transaction, job: Job, at: Date) {
+export async function reflect(tx: Transaction, job: Job, at: Date, raw?: unknown) {
   const [row] = (
     await tx.execute<{
-      input: string | null;
+      input: string;
       kind: string;
       source_no: number;
       message_at: string | null;
       timezone: string | null;
       reflection: boolean;
       events: boolean;
-    }>(sql`select t.input,t.kind,t.source_no,t.message_at,t.received_timezone as timezone,a.reflection,a.events from turns t join accounts a on a.user_id=t.user_id
+      people: boolean;
+      traits: boolean;
+    }>(sql`select t.input,t.kind,t.source_no,t.message_at,t.received_timezone as timezone,a.reflection,a.events,a.people,a.traits from turns t join accounts a on a.user_id=t.user_id
       where t.id=${job.reference} and t.state='committed' and t.removed_at is null`)
   ).rows;
   if (!row?.input || row.kind !== 'normal') return;
+  if (row.people || row.traits) await recordExtraction(tx, job, row, raw, at);
   const rows: { kind: CandidateKind; slot: string; proposal: EventProposal | HabitProposal }[] = [];
   if (row.reflection && habitRequest(row.input))
     rows.push({ kind: 'habit', slot: habitProposal.category, proposal: habitProposal });
@@ -100,7 +104,7 @@ export async function candidateList(tx: Transaction, a: Account, at: Date): Prom
       order by m.source_no desc,m.created_at desc`)
   ).rows;
   // Each row's kind and proposal were written together by reflect(), the extraction or decide(), so the pairing holds.
-  return rows.map(({ last, ...r }) => {
+  const candidates = rows.map(({ last, ...r }) => {
     const item = {
       ...r,
       expired: r.kind === 'event' && r.state === 'confirmed' && !!today && (r.proposal as EventProposal).date < today
@@ -117,6 +121,41 @@ export async function candidateList(tx: Transaction, a: Account, at: Date): Prom
         : {})
     } as MemoryProposal;
   });
+  const manual = (
+    await tx.execute<{
+      id: string;
+      name: string;
+      relation: PersonRecord['relation'];
+      aliases: string[];
+      profile: PersonRecord['profile'] | null;
+      state: string;
+      revision: number;
+      created_at: string;
+    }>(sql`select id,name,relation,aliases,profile,state,revision,created_at from manual_people
+      where state in ('confirmed','ended') order by created_at,id`)
+  ).rows;
+  return [
+    ...candidates,
+    ...manual.map(row => ({
+      id: row.id,
+      kind: 'person' as const,
+      state: row.state,
+      proposal: {
+        name: row.name,
+        relation: row.relation,
+        aliases: row.aliases,
+        ...(row.profile ? { profile: row.profile } : {})
+      },
+      revision: row.revision,
+      source_no: 0,
+      conversation_id: '',
+      created_at: row.created_at,
+      decided_at: row.created_at,
+      expired: false,
+      sources: [],
+      subject_id: null
+    }))
+  ];
 }
 
 export type Decision = 'confirm' | 'reject' | 'edit' | 'end' | 'withdraw';
@@ -134,6 +173,34 @@ export async function decide(
   edit: Edit = {}
 ) {
   if (!a.memory) return;
+  // Manually added relationship-graph nodes have no source turn. They still
+  // support the same end/withdraw controls as extracted people.
+  if (action === 'end' || action === 'withdraw') {
+    const [manual] = (
+      await tx.execute<{
+        id: string;
+        name: string;
+        relation: PersonRecord['relation'];
+        aliases: string[];
+        profile: PersonRecord['profile'] | null;
+        state: string;
+        revision: number;
+      }>(sql`select id,name,relation,aliases,profile,state,revision from manual_people where id=${id} for update`)
+    ).rows;
+    if (manual) {
+      if (manual.revision !== revision || manual.state !== 'confirmed') return;
+      const proposal: PersonRecord = {
+        name: manual.name,
+        relation: manual.relation,
+        aliases: manual.aliases,
+        ...(manual.profile ? { profile: manual.profile } : {})
+      };
+      await tx.execute(
+        sql`update manual_people set state='ended',revision=revision+1,updated_at=clock_timestamp() where id=${id}`
+      );
+      return { id, state: 'ended', proposal, revision: revision + 1 };
+    }
+  }
   const [c] = (
     await tx.execute<{
       id: string;
@@ -224,6 +291,7 @@ export async function confirmedHabit(tx: Transaction, a: { memory: boolean }) {
 // Strong signals of an update about a plan. Ordinary sentences never pull a private plan into context.
 const progressCue = /终于|定了|搞定|筹备|进展|那件事|场地|彩排|布置|怎么样了|\b(?:finally|progress|venue)\b/i;
 const historyCue = /以前|之前|上次|过去|曾经|办过|去过|结束了|\b(?:before|last time|used to|previous)\b/i;
+const pastPlanCue = /安排|计划|行程|活动|那件事|\b(?:plans?|events?|schedule|appointments?)\b/i;
 // Upcoming confirmed events for a progress update; ended ones only for a question about the past.
 // One relevant event is named. Several are listed with an instruction to ask which one is meant.
 export async function eventContext(
@@ -233,8 +301,8 @@ export async function eventContext(
   at: Date,
   language: 'zh-CN' | 'en'
 ) {
-  const none = { lines: [] as string[], used: [] as string[], sources: [] as number[] };
-  if (!a.memory || !a.events || !a.timezone) return none;
+  const none = { lines: [] as string[], used: [] as string[], sources: [] as number[], answer: undefined };
+  if (!a.memory || !a.events || !a.timezone || !mayRecallEvent(input)) return none;
   const today = localDate(at, a.timezone);
   const rows = (
     await tx.execute<{
@@ -247,13 +315,14 @@ export async function eventContext(
       from memory_items m where m.kind='event' and m.state in ('confirmed','ended','superseded') and m.proposal is not null
       order by m.proposal->>'date',m.created_at`)
   ).rows;
-  const named = rows.filter(r => overlaps(r.title, input) || overlaps(input, r.title));
+  const named = rows.filter(r => overlaps(r.title, input));
   const asksHistory = historyCue.test(input);
+  // “以前” selects the time, not the topic. A question about a former city or color needs no past plans.
+  if (!named.length && !(asksHistory ? pastPlanCue : progressCue).test(input)) return none;
   // A rescheduled row was replaced by its new date. It is neither current nor a separate past event.
   const pool = asksHistory
     ? rows.filter(r => r.state === 'ended' || (r.state === 'confirmed' && r.date < today))
     : rows.filter(r => r.state === 'confirmed' && r.date >= today);
-  if (!asksHistory && !named.length && !progressCue.test(input)) return none;
   const relevant = named.length ? pool.filter(r => named.includes(r)) : pool;
   if (!relevant.length) return none;
   const en = language === 'en';
@@ -261,7 +330,16 @@ export async function eventContext(
   if (relevant.length === 1) {
     const [r] = relevant;
     const past = asksHistory || r!.date < today || r!.state !== 'confirmed';
+    // A direct progress question has a known date, but no confirmed progress. Keep the
+    // answer separate from instructions. Mixed requests and ambiguous names stay conversational.
+    const subject = input.trim().match(/^(.{2,24}?)(?:的)?(?:准备得?|进展)(?:怎么样|如何)了?[？?。]*$/)?.[1];
+    const direct = !past && subject && r!.title.includes(subject);
     return {
+      answer: direct
+        ? en
+          ? `You planned ${r!.title} for ${r!.date}. I don’t know how preparations are going.`
+          : `你确认的安排是 ${r!.date} ${r!.title}。具体准备得怎么样，我还不清楚。`
+        : undefined,
       lines: [
         en
           ? `The user ${past ? 'had' : 'has'} a confirmed plan: ${label(r!)}. Only the plan and date are known; do not invent other details.`
@@ -272,6 +350,7 @@ export async function eventContext(
     };
   }
   return {
+    answer: undefined,
     lines: [
       en
         ? `The user has several confirmed plans: ${relevant.map(label).join('; ')}. If it is unclear which one they mean, ask first.`

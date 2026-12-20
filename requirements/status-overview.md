@@ -2,7 +2,7 @@
 
 > 由 `pnpm audit:requirements:update` 生成。请修改故事或史诗源文件。
 
-共 38 条故事 · Backlog 3 · In Progress 2 · In Review 28 · Blocked 0 · Done 5
+共 38 条故事 · Backlog 1 · In Progress 4 · In Review 28 · Blocked 0 · Done 5
 
 ## 未完成需求
 
@@ -10,8 +10,8 @@
 
 | 阶段 | 条数 | 故事编号（括号内为尚未完成的直接前置） |
 | --- | --- | --- |
-| 待开发 | 3 | [010](stories/conversation/MOMO-US-010-companion-preferences.md)、[306](stories/beta/MOMO-US-306-speaker-verification.md)、[307](stories/beta/MOMO-US-307-speaker-identity.md) |
-| 开发中 | 2 | [206](stories/release/MOMO-US-206-trial-admission.md)、[210](stories/release/MOMO-US-210-seven-day-trial.md) |
+| 待开发 | 1 | [010](stories/conversation/MOMO-US-010-companion-preferences.md) |
+| 开发中 | 4 | [206](stories/release/MOMO-US-206-trial-admission.md)、[210](stories/release/MOMO-US-210-seven-day-trial.md)、[306](stories/beta/MOMO-US-306-speaker-verification.md)、[307](stories/beta/MOMO-US-307-speaker-identity.md) |
 | 待验收 | 17 | [002](stories/conversation/MOMO-US-002-safe-delivery.md)、[004](stories/conversation/MOMO-US-004-persona.md)、[005](stories/conversation/MOMO-US-005-attunement.md)、[007](stories/conversation/MOMO-US-007-language.md)、[009](stories/conversation/MOMO-US-009-turn-intent.md)、[108](stories/memory/MOMO-US-108-projection.md)、[110](stories/memory/MOMO-US-110-people.md)、[111](stories/memory/MOMO-US-111-profile.md)、[201](stories/release/MOMO-US-201-evaluation.md)、[204](stories/release/MOMO-US-204-deployment.md)、[207](stories/release/MOMO-US-207-chat-review.md)、[208](stories/release/MOMO-US-208-letta-evaluation.md)、[209](stories/release/MOMO-US-209-understanding-eval.md)、[302](stories/beta/MOMO-US-302-speech.md)、[303](stories/beta/MOMO-US-303-voice-input.md)、[304](stories/beta/MOMO-US-304-continuous-voice.md)、[305](stories/beta/MOMO-US-305-local-tts.md) |
 | 仅等前置 | 11 | [003](stories/conversation/MOMO-US-003-emotion.md)（002）、[006](stories/conversation/MOMO-US-006-continuity.md)（002、004、108）、[102](stories/memory/MOMO-US-102-fact-history.md)（002）、[103](stories/memory/MOMO-US-103-deletion.md)（102）、[104](stories/memory/MOMO-US-104-context.md)（102、103）、[105](stories/memory/MOMO-US-105-temporal-recall.md)（102、103）、[106](stories/memory/MOMO-US-106-memory-review.md)（103、104、105）、[107](stories/memory/MOMO-US-107-interaction.md)（005、103）、[109](stories/memory/MOMO-US-109-language-memory.md)（103、104）、[203](stories/release/MOMO-US-203-release-decision.md)（201）、[301](stories/beta/MOMO-US-301-greeting.md)（002、103） |
 | 已阻塞 | 0 | — |
@@ -75,8 +75,8 @@
 | [MOMO-US-303 单段录音发送语音转写的文字](stories/beta/MOMO-US-303-voice-input.md) | Medium | In Review | 6/9 | MOMO-US-001 | 2026-12-20 |
 | [MOMO-US-304 接通后连续说话，逐轮自动发送文字](stories/beta/MOMO-US-304-continuous-voice.md) | Medium | In Review | 10/11 | MOMO-US-001 | 2026-12-20 |
 | [MOMO-US-305 在本机听 Momo 用同一个声音回应喜悦和失落](stories/beta/MOMO-US-305-local-tts.md) | Medium | In Review | 4/8 | — | 2026-12-20 |
-| [MOMO-US-306 连续聊天时只听我的声音](stories/beta/MOMO-US-306-speaker-verification.md) | Medium | Backlog | 0/11 | MOMO-US-304 | 2026-12-20 |
-| [MOMO-US-307 记录新声纹，由我确认关系图谱里对应的人](stories/beta/MOMO-US-307-speaker-identity.md) | Medium | Backlog | 0/12 | MOMO-US-306、MOMO-US-110 | 2026-12-20 |
+| [MOMO-US-306 连续聊天时只听我的声音](stories/beta/MOMO-US-306-speaker-verification.md) | Medium | In Progress | 0/11 | MOMO-US-304 | 2026-12-20 |
+| [MOMO-US-307 记录新声纹，由我确认关系图谱里对应的人](stories/beta/MOMO-US-307-speaker-identity.md) | Medium | In Progress | 0/12 | MOMO-US-306、MOMO-US-110 | 2026-12-20 |
 
 ## MOMO-EPIC-005
 

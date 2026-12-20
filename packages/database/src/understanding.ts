@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import {
+  directExtraction,
   extractionRules,
   extractionSignal,
+  isParentTitle,
   mentionedPeople,
   personLabelAllowed,
   personProfileAllowed,
@@ -42,16 +44,40 @@ export async function confirmedPeople(tx: Transaction): Promise<ConfirmedPerson[
       from memory_items m where m.kind='person' and m.subject_id is null and m.state in ('confirmed','ended') and m.proposal is not null
       order by m.source_no`)
   ).rows;
-  return rows.map(r => ({
-    id: r.id,
-    name: r.proposal!.name,
-    aliases: r.proposal!.aliases,
-    relation: r.proposal!.relation,
-    ...(r.proposal!.profile?.favoriteColor ? { favoriteColor: r.proposal!.profile.favoriteColor } : {}),
-    ended: r.state === 'ended',
-    state: r.state,
-    sources: r.sources
-  }));
+  const manual = (
+    await tx.execute<{
+      id: string;
+      name: string;
+      relation: RelationType;
+      aliases: string[];
+      profile: PersonRecord['profile'] | null;
+      state: string;
+    }>(
+      sql`select id,name,relation,aliases,profile,state from manual_people where state in ('confirmed','ended') order by created_at,id`
+    )
+  ).rows;
+  return [
+    ...rows.map(r => ({
+      id: r.id,
+      name: r.proposal!.name,
+      aliases: r.proposal!.aliases,
+      relation: r.proposal!.relation,
+      ...(r.proposal!.profile?.favoriteColor ? { favoriteColor: r.proposal!.profile.favoriteColor } : {}),
+      ended: r.state === 'ended',
+      state: r.state,
+      sources: r.sources
+    })),
+    ...manual.map(r => ({
+      id: r.id,
+      name: r.name,
+      aliases: r.aliases,
+      relation: r.relation,
+      ...(r.profile?.favoriteColor ? { favoriteColor: r.profile.favoriteColor } : {}),
+      ended: r.state === 'ended',
+      state: r.state,
+      sources: []
+    }))
+  ];
 }
 
 // Read under the job's guard. Nothing to extract (switches off, no cue) returns null and costs no model call.
@@ -66,6 +92,7 @@ export async function extractionPlan(tx: Transaction, job: Job) {
       from turns t join accounts a on a.user_id=t.user_id where t.id=${job.reference} and t.state='committed' and t.removed_at is null`)
   ).rows;
   if (!row?.input || row.kind !== 'normal') return null;
+  if (directExtraction(row.input)) return null;
   const known = row.people ? await confirmedPeople(tx) : [];
   const signal = extractionSignal(row.input, known);
   if (!((row.people && signal.people) || (row.traits && signal.traits))) return null;
@@ -74,15 +101,16 @@ export async function extractionPlan(tx: Transaction, job: Job) {
 }
 
 type Source = { input: string; source_no: number; people: boolean; traits: boolean };
-// Runs in the job's final transaction. The switches, the known people and the source are read again here, so a
+// Runs in the job's final transaction. The switches, the known people and the source are read again by reflect, so a
 // result that arrives after a switch, consent or deletion change writes nothing it no longer may.
-export async function recordExtraction(tx: Transaction, job: Job, raw: unknown, at: Date) {
-  const [row] = (
-    await tx.execute<Source>(sql`select t.input,t.source_no,a.people,a.traits from turns t join accounts a on a.user_id=t.user_id
-      where t.id=${job.reference} and t.state='committed' and t.kind='normal' and t.removed_at is null`)
-  ).rows;
-  if (!row?.input || !(row.people || row.traits)) return;
-  const known = await confirmedPeople(tx);
+export async function recordExtraction(tx: Transaction, job: Job, row: Source, raw: unknown, at: Date) {
+  if (raw === undefined) {
+    // Named endings can be recognized only against confirmed people. A traits-only account
+    // must also reach validation even if there is no model or no person cue.
+    if (!directExtraction(row.input) && !(row.people && extractionSignal(row.input).people)) return;
+    raw = { people: [], traits: [] };
+  }
+  const known = row.people ? await confirmedPeople(tx) : [];
   const result = validateExtraction(row.input, raw, known);
   let people = 0;
   let traits = 0;
@@ -106,7 +134,9 @@ async function proposePerson(
   let subject: string | null = null;
   let proposal: PersonRecord | PersonChange;
   if (p.action === 'new') {
-    key = `new:${p.relation}:${digest(p.name ?? p.alias)}`;
+    // Switching between 爸爸 and 我爸 must not repeat a pending or rejected suggestion.
+    const label = p.name ?? (isParentTitle(p.alias, p.relation) ? relationZh[p.relation] : p.alias);
+    key = `new:${p.relation}:${digest(label)}`;
     proposal = {
       name: p.name,
       relation: p.relation,
@@ -122,6 +152,8 @@ async function proposePerson(
       key = `alias:${person.id}:${digest(p.alias)}`;
       proposal = { action: 'alias', alias: p.alias, name: person.name, relation: person.relation };
     } else if (p.action === 'profile') {
+      // A replay of the original introduction must not revert a newer profile.
+      if (person.sources.includes(source.source_no)) return 0;
       key = `profile:${person.id}:favoriteColor:${digest(p.favoriteColor)}`;
       proposal = {
         action: 'profile',
@@ -134,11 +166,13 @@ async function proposePerson(
       proposal = { action: 'end', name: person.name, relation: person.relation };
     }
   }
-  // A person the user already has, is deciding on, or turned down is never proposed a second time.
+  // A previous color can become current again. The validator already compared it with today's
+  // profile. Still honor pending, rejected and withdrawn decisions and deduplicate job replays.
   const inserted =
     await tx.execute(sql`insert into memory_items(user_id,turn_id,source_no,kind,key,proposal,state,rules,consent_version,data_version,created_at,subject_id)
     select ${job.user_id},${job.reference},${source.source_no},'person',${key},${JSON.stringify(proposal)}::jsonb,'proposed',${extractionRules},${job.consent_version},${job.data_version},${at},${subject}
-    where not exists(select 1 from memory_items where kind='person' and key=${key} and (state in ('proposed','confirmed','rejected','withdrawn') or turn_id=${job.reference}))
+    where not exists(select 1 from memory_items where kind='person' and key=${key}
+      and (state in ('proposed','rejected','withdrawn') or (state='confirmed' and ${p.action !== 'profile'}) or turn_id=${job.reference}))
     on conflict do nothing`);
   return inserted.rowCount ?? 0;
 }
@@ -598,5 +632,17 @@ export function traitLines(rows: readonly TraitRow[], at: Date, language: 'zh-CN
         : `用户半年多以前提过「${label(stale)}」，之后没有再提。不要直接据此安排；如果相关，可以先问一句现在是否还是这样。`
     );
   const used = [...fresh, ...(stale && fresh.length < 3 ? [stale] : [])];
-  return { lines, used: used.map(r => `trait:${r.id}`), sources: used.flatMap(r => r.sources) };
+  return {
+    lines,
+    // Use only current, selected evidence to guide scheduling. Stale habits cannot set a time preference.
+    habits: fresh.length
+      ? {
+          lateSleeper: fresh.some(
+            ({ proposal }) => proposal.category === 'routine' && /^(?:夜猫子|晚睡|night owl\b)/i.test(proposal.value)
+          )
+        }
+      : undefined,
+    used: used.map(r => `trait:${r.id}`),
+    sources: used.flatMap(r => r.sources)
+  };
 }

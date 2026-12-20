@@ -23,6 +23,7 @@ import {
   classify,
   describe,
   emotion,
+  everydaySharing,
   type FaultDetail,
   faultNotice,
   fewerQuestionsNow,
@@ -37,7 +38,6 @@ import {
   ruleIntent,
   ruleOverride,
   screen,
-  sharing,
   support,
   usesProfile,
   version,
@@ -426,6 +426,8 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
   const {
     relation,
     memory,
+    factCount,
+    eventAnswer,
     history,
     language: selectedLanguage,
     region,
@@ -465,6 +467,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         language,
         question: questionText(t.input)
       });
+      const factCount = memory.context.length;
       const history = personal ? await localHistory(tx, t, memory, engine.historyChars) : undefined;
       const memoryOn = !!settings?.memory;
       // Confirmed events are added only for a relevant update, with their ids as deletion dependencies.
@@ -486,6 +489,8 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       return {
         relation: row,
         memory,
+        factCount,
+        eventAnswer: events.answer,
         history,
         language,
         region: settings?.region ?? 'unknown',
@@ -514,18 +519,12 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       );
   // A confirmed habit for everyday sharing is an accepted rule too (MOMO-US-009 AC3). The model's differing label
   // is kept as a label pair, and the reply still ends without a question.
-  if (
-    habit &&
-    sharing(t.input) &&
-    !invitesQuestion(t.input) &&
-    (!('mode' in ruled) || ruled.mode === 'chat') &&
-    intent.source === 'model' &&
-    intent.label !== 'share'
-  )
-    intent = ruleOverride('share', intent);
+  const invited = invitesQuestion(t.input);
+  const applyHabit = habit && !invited && (!('mode' in ruled) || ruled.mode === 'chat') && everydaySharing(t.input);
+  if (applyHabit && intent.source === 'model' && intent.label !== 'share') intent = ruleOverride('share', intent);
   // Confirmed traits shape only a plan or advice, at most three, with their sources recorded.
-  if (usesProfile(intent.label, t.input)) {
-    const profile = traitLines(traits, at, language);
+  const profile = usesProfile(intent.label, t.input) ? traitLines(traits, at, language) : undefined;
+  if (profile) {
     memory.context.push(...profile.lines);
     for (const key of profile.used) memory.keys.push(key as FactKey);
     memory.sources.push(...profile.sources);
@@ -546,10 +545,9 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         ? { ...ruled, mode: 'advice' as const }
         : ruled;
   // An invitation allows one question. A confirmed habit, or this turn's own request, allows none.
-  const questions = invitesQuestion(t.input)
+  const questions = invited
     ? ('one' as const)
-    : fewerQuestionsNow(t.input) ||
-        (habit && sharing(t.input) && (!('mode' in expression) || expression.mode === 'chat'))
+    : fewerQuestionsNow(t.input) || applyHabit
       ? ('none' as const)
       : undefined;
   const prompt = {
@@ -565,6 +563,9 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
           language,
           agent: relation.agent_profile ?? defaultAgent,
           userName: memory.userName,
+          factCount,
+          ...(profile?.habits ? { habits: profile.habits } : {}),
+          ...(eventAnswer && intent.label !== 'task' ? { eventAnswer } : {}),
           colorOnly: memory.colorOnly
         }
       : {})

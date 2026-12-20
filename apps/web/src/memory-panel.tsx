@@ -12,6 +12,7 @@ import type {
 } from '@meetmomo/momo-contract';
 import { AboutMe, PeopleSection, describeUnderstanding, useUnderstandingText } from './people-panel';
 import { GuideHelpButton, type GuideTarget } from './phrase-guide';
+import { clearSpeakerIdentityUser, loadSpeakerIdentity, removeSpeakerIdentityPerson } from './speaker-storage';
 
 const copy = {
   'zh-CN': {
@@ -90,7 +91,8 @@ const copy = {
     expired: '已到期',
     endedCandidate: '已结束',
     supersededCandidate: '已改期',
-    withdrawnCandidate: '已撤回'
+    withdrawnCandidate: '已撤回',
+    localVoiceBound: '本机已关联声纹'
   },
   en: {
     names: {
@@ -173,7 +175,8 @@ const copy = {
     expired: 'Past',
     endedCandidate: 'Finished',
     supersededCandidate: 'Rescheduled',
-    withdrawnCandidate: 'Withdrawn'
+    withdrawnCandidate: 'Withdrawn',
+    localVoiceBound: 'Local voice bound'
   }
 } as const;
 
@@ -238,10 +241,12 @@ export function Progress({ receipt, close }: { receipt: Receipt; close: () => vo
 export function MemoryPanel({
   user,
   deleted,
+  speakerPersonRemoved,
   openGuide
 }: {
   user: string;
-  deleted: (r: Receipt) => void;
+  deleted: (r: Receipt, scope: { key: Key; item?: string }) => void;
+  speakerPersonRemoved?: (personId: string) => void;
   openGuide?: (target?: GuideTarget) => void;
 }) {
   const language = useUiLanguage();
@@ -252,6 +257,7 @@ export function MemoryPanel({
   const [busy, setBusy] = useState(false);
   const [revision, reload] = useState(0);
   const [file, setFile] = useState<string>();
+  const [speakerBindings, setSpeakerBindings] = useState<string[]>([]);
   const deletionPreview = useRef<HTMLDivElement>(null);
   useEffect(() => {
     deletionPreview.current?.scrollIntoView({ block: 'nearest' });
@@ -278,6 +284,8 @@ export function MemoryPanel({
             about: { facts: [], events: [], habits: [], people: [], traits: [] },
             ...result
           });
+        const identity = await loadSpeakerIdentity(user, 'account');
+        if (!abort.signal.aborted) setSpeakerBindings(identity?.known.map(item => item.personId) ?? []);
       } catch {
         if (!abort.signal.aborted) {
           setSettings(undefined);
@@ -316,6 +324,10 @@ export function MemoryPanel({
   function candidate(c: Candidate, action: 'confirm' | 'reject' | 'edit' | 'end' | 'withdraw', edit = {}) {
     void act(async () => {
       await api(`/candidates/${c.id}/${action}`, 'POST', { revision: c.revision, ...edit });
+      if (c.kind === 'person' && (action === 'end' || action === 'withdraw')) {
+        await removeSpeakerIdentityPerson(user, c.id);
+        speakerPersonRemoved?.(c.id);
+      }
     });
   }
   function preview(key: Key, extras: number[] = [], item?: string) {
@@ -326,6 +338,10 @@ export function MemoryPanel({
   function editPerson(id: string, body: PersonEdit) {
     void act(async () => {
       await api(`/people/${id}`, 'POST', body);
+      if (body.action === 'merge') {
+        await removeSpeakerIdentityPerson(user, id);
+        speakerPersonRemoved?.(id);
+      }
     });
   }
   function confirm() {
@@ -337,9 +353,13 @@ export function MemoryPanel({
           extras: plan.extras,
           ...(plan.item ? { item: plan.item } : {})
         });
+        // Voice bindings are local-only. Keep them in sync with the memory deletion that removed their person.
+        if (plan.key === 'all') await clearSpeakerIdentityUser(user);
+        else if (plan.key === 'people' && plan.item) await removeSpeakerIdentityPerson(user, plan.item);
         setSettings(undefined);
         setFile(undefined);
-        deleted({ ...result, user });
+        reload(x => x + 1);
+        deleted({ ...result, user }, { key: plan.key, ...(plan.item ? { item: plan.item } : {}) });
       });
   }
   function requestExport() {
@@ -434,6 +454,7 @@ export function MemoryPanel({
                 act={candidate}
                 edit={editPerson}
                 forget={(key, item) => preview(key, [], item)}
+                speakerBindings={speakerBindings}
               />
             )}
           {settings.enabled && <AboutMe about={settings.about} />}

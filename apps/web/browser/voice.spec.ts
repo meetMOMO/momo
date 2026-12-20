@@ -122,6 +122,23 @@ test('304 · 电话图标启动连续对话，多个片段分别直接发送，�
   await released(page);
 });
 
+test('306 · 声纹验证默认关闭，开启后显示本机录入流程', async ({ page }) => {
+  await setup(page);
+  await button(page, '会话与设置').click();
+  const toggle = page.getByRole('checkbox', { name: '只听我的声音' });
+  await expect(toggle).toBeVisible();
+  await expect(toggle).not.toBeChecked();
+  await toggle.check();
+  await expect(page.getByText('请确认你同意录入自己的声音')).toBeVisible();
+  await expect(page.getByText('已完成 0/3 段')).toBeVisible();
+  const identity = page.getByRole('checkbox', { name: '记录新声纹' });
+  await expect(identity).not.toBeChecked();
+  await page.getByRole('checkbox', { name: '我已确认在场参与者同意记录其声音，并理解只保存在本机。' }).check();
+  await identity.check();
+  await expect(page.getByText('旁人声音才会形成待确认候选')).toBeVisible();
+  await expect(button(page, '连续对话')).toBeDisabled();
+});
+
 test('连续对话可在后台继续，侧栏标记通话，新通话接管麦克风', async ({ page }) => {
   const state = await setup(page, ['second', 'first']);
   const openConversation = async (name: '会话 1' | '会话 2') => {

@@ -117,6 +117,12 @@ export function colorStatement(text: string) {
     if (color) return { color, negative: /^(?:no longer|don['’]t|do not|dont)/i.test(en[1] ?? '') };
     return;
   }
+  const change = chineseColorStatement(text);
+  if (change) return { color: change.color, negative: change.negative };
+}
+
+// Person profiles keep the literal spelling as evidence, even when the user's own fact would add 色.
+export function chineseColorStatement(text: string) {
   const negative = text.match(withdrawal);
   const value =
     (negative ?? text.match(declaration))?.[1] ?? text.match(/^我的?(?:最喜欢|最爱|偏好)的?颜色是(.+)$/)?.[1];
@@ -124,14 +130,17 @@ export function colorStatement(text: string) {
   const color = value.endsWith('色') ? value : `${value}色`;
   if (!palette.test(color) || (value !== color && !text.includes('颜色') && (value.length < 2 || value === '咖啡')))
     return;
-  return { color, negative: !!negative };
+  return { color, literal: value, negative: !!negative };
 }
 
 const colorCue = /颜色|配色|色系|什么色|啥色|哪(?:一)?(?:种|个)?色|\bcolou?rs?\b/i;
+const withParent = /我[和跟与](?:我的?)?(?:爸爸?|妈妈?|老爸|老妈|父亲|母亲)(?:最)?(?:喜欢|爱|偏爱)/;
 const owner =
   /我(?:的)?(?:现在|目前|以前|之前|原来|过去|曾经)?(?:的)?(?:最|更)?(?:喜欢|爱|偏爱|偏好|颜色|配色|色系)|\b(?:my (?:favou?rite )?colou?r|colou?r (?:do|did) i (?:like|prefer))\b/i;
+// Only a broad preference question can also bring in a favorite color. A request for
+// interests (including a personalized recommendation) is specific to hobbies.
 const generalPreference =
-  /我(?:现在|目前|以前|之前|最)?喜欢(?:什么|啥)|我的?(?:现在的|以前的|之前的)?(?:偏好|兴趣)|\bwhat (?:do i (?:like|enjoy)|did i (?:use to )?(?:like|enjoy))\b|\bwhat are my (?:hobbies|interests)\b/i;
+  /我(?:现在|目前|以前|之前|最)?喜欢(?:什么|啥)|我的?(?:现在的|以前的|之前的)?偏好|\bwhat (?:do i (?:like|enjoy)|did i (?:use to )?(?:like|enjoy))\b/i;
 
 // Resolve the topic per clause so “喜欢什么颜色” never retrieves an unrelated hobby.
 export function preferenceQuestions(input: string) {
@@ -142,11 +151,10 @@ export function preferenceQuestions(input: string) {
   const other = clauses.filter(q => !colorCue.test(q) && !colorStatement(q));
   const broad = other.find(q => generalPreference.test(q));
   // “口味” can mean food. Use a hobby only for a personalized activity request.
-  const activity = other.find(
-    q =>
-      /(?:按照?|照|根据)我的?口味/.test(q) &&
-      /(?:安排|推荐|选|挑).{0,8}(?:活动|件事|点事|去处|玩法)|(?:做点|玩)什么/.test(q)
-  );
+  const taste = other.find(q => /(?:按照?|照|根据)我的?口味/.test(q));
+  const activity = /(?:安排|推荐|选|挑).{0,8}(?:活动|件事|点事|去处|玩法)|(?:做点|玩)什么/.test(input)
+    ? taste
+    : undefined;
   const personalized =
     /\b(?:based on (?:my (?:interests|hobbies|preferences)|what i (?:like|enjoy))|(?:suits?|fits?) my (?:interests|hobbies|taste))\b/i.test(
       input
@@ -164,10 +172,11 @@ export function preferenceQuestions(input: string) {
   return {
     direct,
     broad,
+    taste,
     preference:
       other.find(
         q =>
-          /喜欢|偏好|爱好|我的?兴趣|兴趣.*推荐|\bmy (?:favou?rite |previous )?(?:hobby|hobbies|interests)\b|\bwhat are my (?:hobbies|interests)\b/i.test(
+          /喜欢|偏好|爱好|我的?(?:现在的|以前的|之前的)?兴趣|兴趣.*推荐|\bmy (?:favou?rite |previous )?(?:hobby|hobbies|interests)\b/i.test(
             q
           ) || hobbyStatement(q)
       ) ??
@@ -175,7 +184,9 @@ export function preferenceQuestions(input: string) {
       activity ??
       (personalized ? input : undefined),
     color: clauses.find(
-      q => colorCue.test(q) && (owner.test(q) || /^(?:which|what) colou?r is my favou?rite[?？.!]*$/i.test(q.trim()))
+      q =>
+        colorCue.test(q) &&
+        (owner.test(q) || withParent.test(q) || /^(?:which|what) colou?r is my favou?rite[?？.!]*$/i.test(q.trim()))
     )
   };
 }

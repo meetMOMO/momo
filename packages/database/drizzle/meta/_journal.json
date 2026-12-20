@@ -29,6 +29,20 @@
       "when": 1797711139010,
       "tag": "0003_reply_voice",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797774968486,
+      "tag": "0004_manual_people",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797775672394,
+      "tag": "0005_manual_people_checks",
+      "breakpoints": true
     }
   ]
 }

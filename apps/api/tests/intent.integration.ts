@@ -327,6 +327,35 @@ test('009 AC3 · 已确认少追问习惯时日常分享以规则为准，冲突
   ]);
 });
 
+test('009/107 · 少追问只影响日常分享，明确邀请先于模型，倾诉和安排仍能切换', async t => {
+  const { a, asked, send, run, script } = await setup(t);
+  await a.request('/memory', 'PUT', { enabled: true });
+  await a.request('/memory/features', 'PUT', { reflection: true });
+  const habit = await send('以后我分享日常小事时，别追问我');
+  assert.ok(await run(habit.turn, 'reflect'));
+  const [candidate] = (await (await a.request('/memory')).json()).candidates;
+  assert.equal(
+    (await a.request(`/candidates/${candidate.id}/confirm`, 'POST', { revision: candidate.revision })).status,
+    200
+  );
+  const conversation = await a.create();
+  for (const text of ['你可以问我一个问题', 'Ask me something.', '先听我说，现在你可以问我一个问题。']) {
+    script.set(text, { label: 'vent', confidence: 0.9 });
+    const { prompt, row } = await send(text, conversation);
+    assert.deepEqual([row.intent_source, prompt.mode, prompt.questions], ['rule', 'chat', 'one']);
+  }
+  assert.deepEqual(asked, []);
+  for (const [text, label, expected, mode, questions] of [
+    ['气死我了，排了两个小时队还没买到', 'vent', 'vent', 'listen', undefined],
+    ['周末有一小时，按你记得的我的兴趣，推荐一件事吧', 'plan', 'plan', 'chat', undefined],
+    ['今天的晚霞很好看', 'vent', 'share', 'chat', 'none']
+  ]) {
+    script.set(text, { label, confidence: 0.9 });
+    const { prompt, row } = await send(text, conversation);
+    assert.deepEqual([row.intent, prompt.mode, prompt.questions], [expected, mode, questions]);
+  }
+});
+
 test('009 AC6 · 英文的五类消息与中文标签一致，回复语言为英文', async t => {
   const { a, script, send } = await setup(t);
   script.set('The cat downstairs came back today.', { label: 'share', confidence: 0.9 });

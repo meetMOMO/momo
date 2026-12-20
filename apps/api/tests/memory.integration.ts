@@ -550,6 +550,47 @@ test('104/105 · 住址按最早、上一站、现在分别选取，兴趣能用
   assert.doesNotMatch(await ask('我的兴趣是什么？'), /摄影/);
 });
 
+test('104 · 说法指南中的兴趣推荐只用爱好，不能用颜色补缺或从近期问答带回颜色', async t => {
+  const { a, send, take, finish, prompts, provider } = await setup(t);
+  provider.localModel = 'test';
+  const remember = async (input: string) => assert.ok(await finish(await take((await send(input)).job)));
+  const request = '周末有一小时，按你记得的我的兴趣，推荐一件事吧';
+  await remember('我最喜欢的颜色是紫色');
+  await send(request);
+  assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /紫色/);
+  await remember('我喜欢摄影');
+  await send('你还记得我喜欢什么颜色吗？');
+  for (const id of [a.id, await a.create()]) {
+    await send(request, id);
+    assert.deepEqual(prompts.at(-1).context, ['你提过自己喜欢摄影。']);
+    assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /紫色/);
+    await send('按我的口味推荐一道菜', id);
+    assert.deepEqual(prompts.at(-1).context, []);
+    assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /摄影|紫色/);
+  }
+  await send('我喜欢什么？', await a.create());
+  assert.match(prompts.at(-1).context.join(''), /摄影.*紫色/);
+});
+
+test('104 · 其他人的陈述和未采纳的说法不能触发本人的资料回忆', async t => {
+  const { a, send, take, finish, prompts, provider } = await setup(t);
+  provider.localModel = 'test';
+  await finish(await take((await send('我叫小雨，我住在苏州，我喜欢摄影，我正在找工作')).job));
+  for (const text of [
+    '我妈喜欢绿色',
+    '我家的猫叫团子',
+    '我妈最近住院了',
+    '我朋友住在苏州',
+    '我打算找工作',
+    '我喜欢打篮球'
+  ]) {
+    assert.equal((await send(text, await a.create())).job, undefined);
+    assert.deepEqual(prompts.at(-1).context, [], text);
+    assert.equal(prompts.at(-1).userName, undefined, text);
+  }
+  assert.match((await send('我妈喜欢绿色，我的爱好是什么？', await a.create())).answer, /摄影/);
+});
+
 test('104.3 · 同一会话的旧住址、结束的找房近况和超时更正均不回流到模型输入', async t => {
   const { provider, prompts, send, take, finish, clock } = await setup(t);
   provider.localModel = 'qwen3:8b';

@@ -55,8 +55,18 @@ async function scoped(tx: Transaction, key: Scope, item?: string) {
     }>(sql`select id,source_no,proposal->>'name' as name,subject_id from memory_items
       where kind=${kind} and (${item ?? null}::uuid is null or id=${item ?? null}::uuid or subject_id=${item ?? null}::uuid)`)
   ).rows;
-  if (item && !rows.some(r => r.id === item && !r.subject_id)) return;
-  const ids = rows.map(r => r.id);
+  const manualRows =
+    key === 'people'
+      ? (
+          await tx.execute<{ id: string; name: string | null }>(
+            sql`select id,name from manual_people where state in ('confirmed','ended')
+              and (${item ?? null}::uuid is null or id=${item ?? null}::uuid)`
+          )
+        ).rows.map(r => ({ id: r.id, source_no: 0, name: r.name, subject_id: null }))
+      : [];
+  const allRows = [...rows, ...manualRows];
+  if (item && !allRows.some(r => r.id === item && !r.subject_id)) return;
+  const ids = allRows.map(r => r.id);
   const sources = (
     await tx.execute<{ source_no: number }>(
       sql`select distinct source_no from memory_sources where item_id=any(${sql`${`{${ids.join(',')}}`}::uuid[]`})`
@@ -65,9 +75,9 @@ async function scoped(tx: Transaction, key: Scope, item?: string) {
   return {
     ids,
     sources: [...new Set([...rows.map(r => r.source_no), ...sources])],
-    keys: rows.filter(r => !r.subject_id).map(r => `${kind}:${r.id}`),
+    keys: allRows.filter(r => !r.subject_id).map(r => `${kind}:${r.id}`),
     // A person's own name in a later message is a trace of them. A shared alias such as 我姐 is not.
-    names: rows.flatMap(r => (r.name && [...r.name].length >= 2 && !r.subject_id ? [r.name] : []))
+    names: allRows.flatMap(r => (r.name && [...r.name].length >= 2 && !r.subject_id ? [r.name] : []))
   };
 }
 export async function preview(tx: Transaction, a: Account, key: Scope, selected: number[] = [], item?: string) {
@@ -192,6 +202,13 @@ export async function erase(
     await tx.execute(
       sql`delete from memory_items where user_id=${a.user_id} and id=any(${sql`${`{${plan.items.join(',')}}`}::uuid[]`})`
     );
+  if (full || key === 'people') {
+    if (full) await tx.execute(sql`delete from manual_people where user_id=${a.user_id}`);
+    else if (plan.items.length)
+      await tx.execute(
+        sql`delete from manual_people where user_id=${a.user_id} and id=any(${sql`${`{${plan.items.join(',')}}`}::uuid[]`})`
+      );
+  }
   await dropSources(tx, a.user_id, plan.turns);
   // Preserve an independently authorized clause with its precise source, never the mixed original.
   await tx.execute(

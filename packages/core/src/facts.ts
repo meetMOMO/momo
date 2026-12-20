@@ -32,6 +32,11 @@ export const cues = {
   name: /叫|名字|姓名|称呼|昵称|我是谁|\bmy name\b/i
 };
 
+// A topic word alone (住 in 住院, 叫 in 猫叫团子) does not ask for the user's records.
+// Questions in chat often omit the question mark. Include indirect requests and short labels.
+export const factRequest =
+  /[?？]|什么|啥|哪|谁|怎么|多少|吗|么|呢|来着|记得|知道|记不记得|告诉我|说说|回忆|重复|列出|按|根据|推荐|建议|安排|帮我|(?:名字|姓名|称呼|昵称|现居地|兴趣|爱好|偏好|颜色)[。！!\s]*$|\b(?:what|which|who|where|how|remember|know|tell|recall|suggest|recommend|based on|suits?|fits?)\b/i;
+
 // A status question asks for a previously reported fact, not a recommendation or a plan.
 export function activityQuestion(input: string) {
   const match = input
@@ -63,7 +68,7 @@ function declaredName(text: string) {
 // keeping independent assertions before the marker and in the next sentence.
 const nonFactual =
   /假设|假定|假如|如果|要是|万一|想象|比如|例如|举(?:个|一个)?例|打个比方|据说|转述|(?:他|她|朋友|同事|同学|室友|有人)(?:们)?(?:跟我|对我)?说|\b(?:if|maybe|perhaps|suppose|imagine|said|says|saying|pretend|might|quote|example|hypothetically)\b/i;
-function* factClauses(input: string) {
+export function* factClauses(input: string) {
   const unquoted = input
     .normalize('NFKC')
     .replace(/“[^”]*”|「[^」]*」|"[^"]*"|‘[^’]*’|(?<!\w)'[^']*'/g, quote =>

@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import {
+  conversation,
   createOllamaProvider,
   model,
   modelStatus,
@@ -206,11 +207,33 @@ test('004/005 · 空配置有默认角色，倾听、请求建议和自定义表
   });
   await provider.generate({ ...prompt, mode: 'listen' }, 'id', signal);
   expect(systems[0]).toMatch(/生活小细节.*不提建议、不追问、不庆祝.*不要虚构共同回忆/s);
-  expect(systems[0]).toMatch(/喜好属于用户.*不要声称自己也有相同的喜好/);
+  expect(systems[0]).toContain('不要声称自己也有相同的喜好');
   const agent = { name: '小满', description: '旅行搭档', style: '用短句' };
   await provider.generate({ ...prompt, agent, mode: 'advice' }, 'id', signal);
   expect(systems[1]).toMatch(/旅行搭档.*用短句.*一个容易尝试的小行动/s);
   expect(systems[1]).not.toContain('生活小细节');
+});
+
+test('110 · 中英文提示保留用户和爸爸各自的颜色，按人物区分喜好', async () => {
+  const systems: string[] = [];
+  vi.stubGlobal('fetch', async (_path, options) => {
+    systems.push(JSON.parse(options.body).messages[0].content);
+    return Response.json(answer('OK'));
+  });
+  const zh = ['你提过自己喜欢紫色。', '用户提到的「爸爸」是林峰（爸爸）。已知喜欢的颜色是蓝色。'];
+  const en = ['You mentioned that you like purple.', '"Dad" is Lin, the user’s father. Their favorite color is blue.'];
+  await provider.generate({ ...prompt, input: '我和爸爸喜欢的颜色一样吗？', context: zh }, 'id', signal);
+  await provider.generate(
+    { ...prompt, input: 'Do Dad and I like the same color?', context: en, language: 'en' },
+    'id',
+    signal
+  );
+  expect(systems[0]).toContain(JSON.stringify(zh));
+  expect(systems[0]).toContain('区分用户和身边人的喜好');
+  expect(systems[0]).not.toContain('上述喜好属于用户');
+  expect(systems[1]).toContain(JSON.stringify(en));
+  expect(systems[1]).toContain('Keep the user’s preferences separate from those of other people');
+  expect(systems[1]).not.toContain('These preferences belong to the user');
 });
 
 test('104 · 算术给出数值后不追加对心情的猜测，保留小数和其他任务的完整回复', async () => {
@@ -240,6 +263,27 @@ test('104 · 直接追问爱好时不把模型生成的摄影细节当作共同�
   const context = ['你提过自己喜欢摄影。'];
   const reply = await provider.generate({ ...prompt, input: '你还记得我的爱好吗？', context }, 'id', signal);
   expect(reply).toBe(context[0]);
+});
+
+test('说法指南 · 给建议时只针对有效的习惯要求说明依据', () => {
+  const plan = { ...prompt, input: '周末帮我安排点事', context: ['用户确认过的生活习惯：作息：夜班。'] };
+  const ordinary = conversation({ ...plan, habits: { lateSleeper: false } })[0].content;
+  expect(ordinary).toContain('已确认生活习惯');
+  expect(ordinary).not.toContain('晚睡作息');
+  expect(conversation({ ...plan, habits: { lateSleeper: true } })[0].content).toContain('晚睡作息');
+  expect(conversation(plan)[0].content).not.toContain('已确认生活习惯');
+});
+
+test('说法指南 · 附带其他上下文不改变直接回忆的答案，也不会把内部提示当成事实交付', async () => {
+  vi.stubGlobal('fetch', async () => Response.json(answer('不记得。')));
+  for (const [input, fact, colorOnly] of [
+    ['我的爱好是什么？', '你提过自己喜欢摄影。', false],
+    ['你还记得我喜欢什么颜色吗？', '你提过自己喜欢蓝色。', true],
+    ['我以前住在哪？', '上一次居住地是苏州。', false]
+  ] as const) {
+    const context = [fact, '用户确认过的近期安排：下周六看演唱会。只知道安排和日期，不要编造其他细节。'];
+    expect(await provider.generate({ ...prompt, input, colorOnly, context, factCount: 1 }, 'id', signal)).toBe(fact);
+  }
 });
 
 test('104 · 颜色直问只交付授权资料，缺记录也不借用角色或虚构的偏好', async () => {

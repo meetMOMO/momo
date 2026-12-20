@@ -8,6 +8,7 @@ import {
   englishLabels,
   englishPreference,
   factKeys,
+  factRequest,
   localDate,
   multiple,
   preferenceQuestions,
@@ -271,7 +272,9 @@ export async function buildContext(
   // A historical question about one fact does not change the timeframe of the next question.
   const questions = subject.split(/[。！？!?.；;\n]/);
   const topics = preferenceQuestions(subject);
-  if (topics.direct) {
+  const requested = factRequest.test(subject);
+  if (topics.direct || (requested && (topics.preference || topics.taste) && !topics.broad && !topics.color)) {
+    // Previous pairs can leak a color into a hobby suggestion or a hobby into a food request.
     excludeFromHistory.add('color');
     excludeFromHistory.add('preference');
   }
@@ -285,6 +288,17 @@ export async function buildContext(
           ? topics.preference
           : questions.find(part => cues[key].test(part));
     if (!question) continue;
+    // A dated move without a time zone still needs clarification, even as a statement.
+    const missingZone =
+      enabled &&
+      !timezone &&
+      key === 'city' &&
+      /搬到|搬去|搬来|搬家/.test(question) &&
+      cityDate(question, localDate(received, 'UTC'));
+    if (!keys.has(key) && !requested && !missingZone) {
+      excludeFromHistory.add(key);
+      continue;
+    }
     // “之前告诉过你我叫什么” asks for the current name, “我之前叫什么” asks for the old one.
     const history =
       key === 'name'

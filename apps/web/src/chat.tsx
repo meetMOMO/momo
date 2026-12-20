@@ -8,6 +8,8 @@ import { LanguagePicker, uiText, useUiLanguage, type UiKey, type UiLanguage } fr
 import { GuideHelpButton, PhraseGuide, type GuideTarget } from './phrase-guide';
 import { MessageLog, PendingMessage, ReplyMessage } from './chat-messages';
 import { messageForDraft, reconcileDraft, type Draft } from './chat-draft';
+import { SpeakerVerifier } from './speaker-verification';
+import { clearSpeakerIdentityUser, removeSpeakerIdentityConversation } from './speaker-storage';
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import {
@@ -170,6 +172,9 @@ function Transcript({
   reportActivity,
   reportCall,
   releaseVoice,
+  speaker,
+  speakerEnabled,
+  onSpeakerChanged,
   models,
   agent,
   edit,
@@ -191,6 +196,9 @@ function Transcript({
   reportActivity: (id: string, busy: boolean) => void;
   reportCall: (id: string, calling: boolean) => void;
   releaseVoice: (id: string) => void;
+  speaker: SpeakerVerifier;
+  speakerEnabled: boolean;
+  onSpeakerChanged: () => void;
   models: ModelSelection;
   agent?: Agent;
   edit: () => void;
@@ -687,6 +695,9 @@ function Transcript({
                 available={voiceEnabled && !offline}
                 visible={visible}
                 noticeId={`voice-notice-${id}`}
+                speaker={speaker}
+                speakerEnabled={speakerEnabled}
+                onSpeakerChanged={onSpeakerChanged}
                 receiver={
                   model
                     ? uiText(language, model.provider === 'openai' ? 'openaiModel' : 'localModel', {
@@ -756,6 +767,18 @@ export default function Chat() {
   });
   const [speechRevision, refreshSpeech] = useState(0);
   const [voiceEnabled, setVoiceEnabled] = useState(false);
+  const speakerStore = useRef(new Map<string, SpeakerVerifier>()).current;
+  const [, refreshSpeaker] = useState(0);
+  function speakerFor(user: string, id: string) {
+    const key = `${user}/${id}`;
+    let speaker = speakerStore.get(key);
+    if (!speaker) {
+      speaker = new SpeakerVerifier();
+      speaker.setIdentityConversation(id === '__new__' ? undefined : id);
+      speakerStore.set(key, speaker);
+    }
+    return speaker;
+  }
   const [callThreads, setCallThreads] = useState<Record<string, boolean>>({});
   const voiceOwner = useRef<{ id: string; stop: StopVoice } | undefined>(undefined);
   const stopVoice = useRef(() => {
@@ -824,6 +847,13 @@ export default function Chat() {
     setActiveThreads({});
     setCallThreads({});
     setVoiceEnabled(false);
+    for (const speaker of speakerStore.values()) {
+      speaker.clear();
+      speaker.setEnabled(false);
+    }
+    speakerStore.clear();
+    if (accountUser.current) void clearSpeakerIdentityUser(accountUser.current);
+    refreshSpeaker(value => value + 1);
     setAudio(false);
     setSpeech({ available: false, enabled: false, mode: localChat ? 'local' : 'synthetic' });
     setEditing(false);
@@ -842,6 +872,16 @@ export default function Chat() {
   const discardConversation = useRef((user: string, id: string) => {
     if (accountUser.current !== user) return;
     if (voiceOwner.current?.id === id) stopVoice();
+    const key = `${user}/${id}`;
+    for (const currentSpeaker of speakerStore.values()) currentSpeaker.removeIdentityConversation(id);
+    const speaker = speakerStore.get(key);
+    speaker?.clear();
+    speaker?.setEnabled(false);
+    speakerStore.delete(key);
+    // Identity candidates and confirmed bindings are account-scoped. Removing one
+    // conversation must only clear that conversation's in-memory enrollment.
+    void removeSpeakerIdentityConversation(user, id);
+    refreshSpeaker(value => value + 1);
     reportCall(id, false);
     setActiveThreads(previous => {
       const updated = { ...previous };
@@ -889,6 +929,13 @@ export default function Chat() {
           stopVoice();
           setAudio(false);
           setVoiceEnabled(false);
+          for (const speaker of speakerStore.values()) {
+            speaker.clear();
+            speaker.setEnabled(false);
+          }
+          speakerStore.clear();
+          void clearSpeakerIdentityUser(accountUser.current);
+          refreshSpeaker(value => value + 1);
           setEditing(false);
           setDrafts({});
           setActiveThreads({});
@@ -942,6 +989,7 @@ export default function Chat() {
     return () => bus.close();
   }, [refresh]);
   const current = thread ? account?.conversations.find(c => c.id === thread) : account?.conversations[0];
+  const activeSpeaker = account ? speakerFor(account.user, current?.id ?? '__new__') : undefined;
   function saveDraft(draftKey: string, next?: Draft) {
     setDrafts(previous => {
       const updated = { ...previous };
@@ -1104,6 +1152,14 @@ export default function Chat() {
                   onSpeech={setSpeech}
                   onInput={setVoiceEnabled}
                   reset={refresh}
+                  speaker={activeSpeaker ?? speakerFor(account.user, '__new__')}
+                  conversationId={current ? 'account' : undefined}
+                  speakerEnabled={activeSpeaker?.enabled ?? false}
+                  onSpeakerEnabled={enabled => {
+                    activeSpeaker?.setEnabled(enabled);
+                    refreshSpeaker(value => value + 1);
+                  }}
+                  onSpeakerChanged={() => refreshSpeaker(value => value + 1)}
                 />
               )}
               {current && (
@@ -1177,6 +1233,7 @@ export default function Chat() {
               const visible = item.id === current?.id;
               if (!visible && !(item.id in activeThreads)) return null;
               const draftKey = `${account.user}/${item.id}`;
+              const threadSpeaker = speakerFor(account.user, item.id);
               return (
                 <Transcript
                   key={draftKey}
@@ -1193,6 +1250,9 @@ export default function Chat() {
                   reportActivity={reportActivity}
                   reportCall={reportCall}
                   releaseVoice={releaseVoice}
+                  speaker={threadSpeaker}
+                  speakerEnabled={threadSpeaker.enabled}
+                  onSpeakerChanged={() => refreshSpeaker(value => value + 1)}
                   models={models}
                   agent={account.agent}
                   edit={() => setEditing(true)}
@@ -1241,10 +1301,21 @@ export default function Chat() {
                 key={account.user}
                 user={account.user}
                 openGuide={openGuide}
-                deleted={receipt => {
+                speakerPersonRemoved={personId => {
+                  for (const speaker of speakerStore.values()) speaker.removeIdentityPerson(personId);
+                  refreshSpeaker(value => value + 1);
+                }}
+                deleted={(receipt, scope) => {
                   announceChange();
                   setReceipt(receipt);
-                  refresh();
+                  if (scope.key === 'all') {
+                    refresh();
+                    return;
+                  }
+                  if (scope.key === 'people' && scope.item) {
+                    for (const speaker of speakerStore.values()) speaker.removeIdentityPerson(scope.item);
+                    refreshSpeaker(value => value + 1);
+                  }
                 }}
               />
             </div>

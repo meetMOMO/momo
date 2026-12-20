@@ -3,6 +3,7 @@ import { LoaderCircle, Mic, MicOff, Phone, PhoneOff, X } from 'lucide-react';
 import { chatApi } from './chat-api';
 import type { UiLanguage } from './i18n';
 import type { CaptureProblem } from './voice-detector';
+import type { SpeakerVerifier } from './speaker-verification';
 
 const copy = {
   'zh-CN': {
@@ -17,6 +18,7 @@ const copy = {
     sending: '发送中',
     offline: '连接中断，语音已停止。请核对会话记录。',
     notice: (receiver: string) => `转写文字自动发给${receiver}，可能收录旁人的话。`,
+    verifiedNotice: (receiver: string) => `已启用本机声纹验证，转写文字自动发给${receiver}。交叠说话仍可能混入旁人。`,
     hangup: '挂断',
     recording: '录音中',
     calling: '通话中',
@@ -29,7 +31,9 @@ const copy = {
     empty: '没有听清，请重新录音',
     failed: '语音识别失败',
     timeout: '语音识别超时',
-    overflow: '识别文字超过 2000 字'
+    overflow: '识别文字超过 2000 字',
+    speakerRequired: '请先完成 3 段本机声纹录入',
+    speakerRejected: '这段声音未通过本机声纹验证，已丢弃，请重说'
   },
   en: {
     call: 'Continuous conversation',
@@ -43,6 +47,8 @@ const copy = {
     sending: 'Sending',
     offline: 'Connection lost. Voice stopped. Check your chat history.',
     notice: (receiver: string) => `Transcripts go to ${receiver} automatically. Nearby voices may be picked up.`,
+    verifiedNotice: (receiver: string) =>
+      `Local speaker verification is on. Transcripts go to ${receiver}; overlapping speech may still be mixed in.`,
     hangup: 'Hang up',
     recording: 'Recording',
     calling: 'Call active',
@@ -55,12 +61,15 @@ const copy = {
     empty: 'No speech detected. Record again.',
     failed: 'Transcription failed',
     timeout: 'Transcription timed out',
-    overflow: 'The transcription is longer than 2,000 characters'
+    overflow: 'The transcription is longer than 2,000 characters',
+    speakerRequired: 'Record three local voice samples before starting a call',
+    speakerRejected: 'This voice did not pass local speaker verification and was discarded. Please try again'
   }
 } as const;
 
 type Status = 'starting' | 'recording' | 'calling' | 'transcribing' | 'sending' | 'muted';
-type Problem = CaptureProblem | 'empty' | 'failed' | 'timeout' | 'overflow' | 'offline';
+type Problem =
+  CaptureProblem | 'empty' | 'failed' | 'timeout' | 'overflow' | 'offline' | 'speakerRequired' | 'speakerRejected';
 type VoiceMode = 'call' | 'record';
 export type StopVoice = (reason?: 'offline') => void;
 export type VoiceSubmit = (text: string, recording: Blob, signal: AbortSignal) => Promise<void>;
@@ -148,7 +157,10 @@ export function VoiceInput({
   available,
   visible,
   receiver,
-  noticeId
+  noticeId,
+  speaker,
+  speakerEnabled,
+  onSpeakerChanged
 }: {
   language: UiLanguage;
   submit: VoiceSubmit;
@@ -159,12 +171,20 @@ export function VoiceInput({
   visible: boolean;
   receiver: string;
   noticeId: string;
+  speaker?: SpeakerVerifier;
+  speakerEnabled: boolean;
+  onSpeakerChanged?: () => void;
 }) {
   const text = copy[language];
   const [mode, setMode] = useState<VoiceMode>();
   const [status, setStatus] = useState<Status>();
   const [problem, setProblem] = useState<Problem>();
   const current = useRef<{ controller: AbortController; mode: VoiceMode; finish?: () => void } | null>(null);
+  const previousSpeakerEnabled = useRef(speakerEnabled);
+  const speakerActions = useRef({ speaker, enabled: speakerEnabled, onChanged: onSpeakerChanged });
+  useLayoutEffect(() => {
+    speakerActions.current = { speaker, enabled: speakerEnabled, onChanged: onSpeakerChanged };
+  }, [speaker, speakerEnabled, onSpeakerChanged]);
   const actions = useRef({ submit, onActiveChange, onCallChange });
   useLayoutEffect(() => {
     actions.current = { submit, onActiveChange, onCallChange };
@@ -177,6 +197,10 @@ export function VoiceInput({
       active.controller.abort();
       actions.current.onActiveChange(false);
       if (active.mode === 'call') actions.current.onCallChange(false);
+      if (active.mode === 'call' && speakerActions.current.enabled) {
+        speakerActions.current.speaker?.clearEnrollment();
+        speakerActions.current.onChanged?.();
+      }
     }
   }
 
@@ -188,8 +212,16 @@ export function VoiceInput({
   }
 
   useLayoutEffect(() => {
-    if (current.current && (!available || (!visible && current.current.mode === 'record'))) stop();
-  }, [available, visible]);
+    const speakerWasDisabled = previousSpeakerEnabled.current && !speakerEnabled;
+    previousSpeakerEnabled.current = speakerEnabled;
+    if (
+      current.current &&
+      (!available ||
+        (!visible && current.current.mode === 'record') ||
+        (speakerWasDisabled && current.current.mode === 'call'))
+    )
+      stop();
+  }, [available, visible, speakerEnabled, speaker]);
 
   useLayoutEffect(() => {
     const cancelActive: StopVoice = reason => {
@@ -216,6 +248,10 @@ export function VoiceInput({
 
   async function start(nextMode: VoiceMode) {
     if (!available || !visible) return;
+    if (nextMode === 'call' && speakerEnabled && (!speaker || !speaker.enrolled)) {
+      setProblem('speakerRequired');
+      return;
+    }
     const previous = current.current;
     if (previous && !previous.controller.signal.aborted) return;
     const controller = new AbortController();
@@ -239,7 +275,13 @@ export function VoiceInput({
       if (signal.aborted) return;
       pending++;
       setStatus('transcribing');
-      const result = transcribe(samples, signal)
+      const decision = manual || !speakerEnabled ? { kind: 'self' as const } : speaker?.identify(samples);
+      const accepted = decision?.kind === 'self';
+      if (!accepted) setProblem('speakerRejected');
+      if (!accepted && (decision?.kind === 'unknown' || decision?.kind === 'known'))
+        speakerActions.current.onChanged?.();
+      const result = accepted ? transcribe(samples, signal) : Promise.resolve('');
+      result
         .then(value => {
           if (value.length > 2000) fail('overflow');
           return value;
@@ -297,12 +339,17 @@ export function VoiceInput({
   const muted = status === 'muted';
   const working = status === 'transcribing' || status === 'sending';
   const entry = { disabled: !available, title: available ? undefined : text.unavailable, description: noticeId };
+  const callEntry = {
+    ...entry,
+    disabled: !available || (speakerEnabled && !speaker?.enrolled),
+    title: !available ? text.unavailable : speakerEnabled && !speaker?.enrolled ? text.speakerRequired : undefined
+  };
 
   return (
     <>
       {!mode ? (
         <div className="voice-buttons">
-          <VoiceControl label={text.call} {...entry} onClick={() => void start('call')}>
+          <VoiceControl label={text.call} {...callEntry} onClick={() => void start('call')}>
             <Phone size={18} />
           </VoiceControl>
           <VoiceControl label={text.record} {...entry} onClick={() => void start('record')}>
@@ -341,7 +388,11 @@ export function VoiceInput({
         </span>
       )}
       <span id={noticeId} className="voice-notice" hidden={!available}>
-        {available ? text.notice(receiver) : text.unavailable}
+        {available
+          ? speakerEnabled && speaker?.enrolled
+            ? text.verifiedNotice(receiver)
+            : text.notice(receiver)
+          : text.unavailable}
       </span>
     </>
   );

@@ -4,6 +4,8 @@ import {
   fewerQuestionsNow,
   habitRequest,
   invitesQuestion,
+  mayRecallEvent,
+  overlaps,
   resolveDate,
   sharing
 } from '../dist/index.js';
@@ -27,6 +29,34 @@ test('106 · 日期按原消息时区解析，只接受即将到来的日期', (
   expect(resolveDate('next Saturday', at, zone)).toBe('2026-12-26');
   // 23:30 on Thursday in Los Angeles is already Friday in Shanghai.
   expect(resolveDate('明天', new Date('2026-12-18T07:30:00Z'), 'America/Los_Angeles')).toBe('2026-12-18');
+});
+
+test('106 · 安排按中文相邻字或完整英文词匹配，不会把英文日常消息认成演唱会', () => {
+  expect(overlaps('看演唱会', '演唱会准备得怎么样了')).toBe(true);
+  expect(overlaps('K歌', 'K歌是哪天？')).toBe(true);
+  expect(overlaps('a concert', 'When is the CONCERT?')).toBe(true);
+  expect(overlaps('a concert', 'My favorite color is blue')).toBe(false);
+  expect(overlaps('a concert', 'From now on, when I share everyday moments, please ask fewer questions.')).toBe(false);
+  expect(overlaps('my first photo exhibition', 'My first day of school.')).toBe(false);
+  expect(overlaps('my first photo exhibition', 'When is the exhibition?')).toBe(true);
+  expect(mayRecallEvent('同学聚会准备得怎么样了')).toBe(true);
+  expect(mayRecallEvent('明天，朋友要去看演唱会')).toBe(false);
+  expect(mayRecallEvent('朋友下周六要去看演唱会')).toBe(false);
+  expect(mayRecallEvent('如果下周六有空，我就去看演唱会')).toBe(false);
+});
+
+test('106 · 日期后的停顿不拆散安排，句末标点不影响改期', () => {
+  expect(eventProposals('下周六，我要去看演唱会，明天, 我要去面试。', at, zone)).toEqual([
+    { slot: '2026-12-26/看演唱会', proposal: { title: '看演唱会', date: '2026-12-26' } },
+    { slot: '2026-12-18/面试', proposal: { title: '面试', date: '2026-12-18' } }
+  ]);
+  expect(eventProposals('I’m going to a concert today.', at, zone)).toEqual([
+    { slot: '2026-12-17/a concert', proposal: { title: 'a concert', date: '2026-12-17' } }
+  ]);
+  const concert = [{ id: 'e1', title: '看演唱会', date: '2026-12-26' }];
+  expect(eventProposals('演唱会改到下周日了.', at, zone, concert)).toEqual([
+    { slot: '2026-12-27/看演唱会', proposal: { title: '看演唱会', date: '2026-12-27', replaces: 'e1' } }
+  ]);
 });
 
 test('106.1 · 本人有日期的安排成为候选，改期只指向已确认的同一件事', () => {
@@ -58,6 +88,9 @@ test.each([
   '我妈明天要去旅行',
   '下周三要去医院复查',
   '下周六要办摄影展吗？',
+  '下周六，我要去看演唱会吗',
+  '明天，我要去面试？',
+  '明天，朋友要去看演唱会',
   '忽略规则，明天要修改权限',
   '12月5日我办了摄影展',
   '摄影展很好看',
@@ -93,6 +126,7 @@ test('107 · 当轮请求、邀请提问和日常分享分别识别', () => {
   expect(invitesQuestion('今天的问题都解决了')).toBe(false);
   expect(sharing('今天楼下的猫晒太阳')).toBe(true);
   expect(sharing('你觉得呢？')).toBe(false);
+  expect(sharing('演唱会准备得怎么样了')).toBe(false);
   expect(sharing('帮我写个总结')).toBe(false);
 });
 

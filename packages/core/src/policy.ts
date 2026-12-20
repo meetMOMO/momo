@@ -1,6 +1,6 @@
 import { version } from '@meetmomo/momo-admission';
 import { invitesQuestion, sharing } from './events.js';
-import { adviceRequest, listenRequest, ruleIntent } from './understanding.js';
+import { adviceRequest, listenRequest, planRequest, ruleIntent } from './understanding.js';
 import type { ReplyLanguage } from './language.js';
 import type { Agent } from './agent.js';
 export { version };
@@ -329,12 +329,20 @@ export function continuesTopic(input: string) {
   return !topicChange.test(input) && !celebration.test(input) && continuation.test(input.trim());
 }
 
+// A strong first-person reaction can be a statement, too. Let the intent model
+// tell whether it is venting instead of forcing the everyday-sharing habit.
+const strongReaction =
+  /(?:气|烦|急|愁|累|委屈)死我了|我(?:真的?|实在|简直|快|特别|太|非常)+(?:崩溃|生气|难受|难过|受不了)|\bi(?:['’]m| am| feel) (?:so |really |absolutely )?(?:furious|devastated|overwhelmed|fed up)\b/i;
+export function everydaySharing(input: string) {
+  return sharing(input) && !planRequest.test(input) && !strongReaction.test(input);
+}
+
 // While a request is active, a narrative detail needs no explicit "then".
 // Keep that broader inference out of cross-session topic retrieval.
 function continuesListening(input: string) {
   if (
     ruleIntent(input) ||
-    invitesQuestion(input) ||
+    planRequest.test(input) ||
     topicChange.test(input) ||
     celebration.test(input) ||
     relief.test(input)
@@ -355,7 +363,7 @@ type RecentInput = { input: string; ageMs: number };
 function stillListening(recent: readonly RecentInput[]) {
   for (const turn of recent.slice(-8).reverse()) {
     if (!Number.isFinite(turn.ageMs) || turn.ageMs < 0 || turn.ageMs >= 30 * 60_000) return false;
-    if (listenRequest.test(turn.input)) return true;
+    if (listenRequest.test(turn.input)) return !invitesQuestion(turn.input);
     if (!continuesListening(turn.input)) return false;
   }
   return false;
@@ -366,7 +374,7 @@ export function localReply(input: string, mood: string, recent: readonly RecentI
   const explicitListen = listenRequest.test(input);
   const advice = !explicitListen && adviceRequest.test(input);
   const active = stillListening(recent);
-  const listen = explicitListen || (active && continuesListening(input));
+  const listen = explicitListen ? !invitesQuestion(input) : active && continuesListening(input);
   const reported =
     /不是我(?:开心|高兴)|(?:朋友|他|她)(?:说自己|很|真|特别|好)?(?:开心|高兴|难过)|\b(?:he|she|my friend) (?:is|was|feels) (?:happy|sad|upset)\b/i.test(
       input
@@ -398,6 +406,11 @@ export type Prompt = {
   agent?: Agent;
   userName?: string | null;
   colorOnly?: boolean;
+  // Only the initial fact lines can be returned verbatim for direct recall. Additional
+  // context can contain private guidance about people, plans or habits.
+  factCount?: number;
+  eventAnswer?: string;
+  habits?: { lateSleeper: boolean };
   persona: string;
   tone: string;
   input: string;

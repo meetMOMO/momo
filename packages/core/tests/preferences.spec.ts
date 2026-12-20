@@ -122,6 +122,18 @@ test.each(['What do I enjoy?', 'What are my hobbies?', 'What are my interests?',
   input => expect(preferenceQuestions(input).preference).toBe(input.replace(/[?]$/, ''))
 );
 
+test.each([
+  '周末有一小时，按你记得的我的兴趣，推荐一件事吧',
+  '我的兴趣是什么？',
+  '我的爱好是什么？',
+  'What are my interests?'
+])('104 · 指定兴趣时不顺带查询颜色 %s', input => {
+  const topics = preferenceQuestions(input);
+  expect(topics.preference).toBeTruthy();
+  expect(topics.color).toBeUndefined();
+  expect(topics.broad).toBeUndefined();
+});
+
 test.each(['What is my favourite colour?', 'Which colour is my favourite?', 'What colour did I prefer?'])(
   '109.5 · 英文颜色查询与兴趣查询隔离 %s',
   input => expect(preferenceQuestions(input).color).toBeTruthy()

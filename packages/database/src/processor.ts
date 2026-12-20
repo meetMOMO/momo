@@ -4,7 +4,7 @@ import { buildExport, isLocalUser } from './privacy.js';
 import { guardedJob, finishJob, verifyCleanup, confirmFacts, renew, type Job } from './outbox.js';
 import { reserve, finishAttempt, syntheticBudget } from './budget.js';
 import { reflect } from './candidates.js';
-import { extractionPlan, recordExtraction } from './understanding.js';
+import { extractionPlan } from './understanding.js';
 import type { KnownPerson } from '@meetmomo/momo-core';
 
 type Clause = { fact_key: string; value: string };
@@ -134,7 +134,7 @@ function watchChat(db: Database, job: Job) {
   return { signal: controller.signal, stop: () => clearInterval(timer) };
 }
 
-// Rule-based proposals (events, habits) need no model. People and traits ask the local extraction model outside
+// Rule-based proposals need no model. Other people and traits ask the local extraction model outside
 // any transaction, then write under the same guard as every memory job: a result that arrives after the switch,
 // consent, source or data version changed writes nothing. A model that keeps failing costs only its own part.
 async function reflection(db: Database, job: Job, at: Date, receiver: MemoryReceiver) {
@@ -174,8 +174,7 @@ async function reflection(db: Database, job: Job, at: Date, receiver: MemoryRece
   }
   return finishJob(db, job, async tx => {
     if (!admitted()) throw new Error('reflection no longer admitted');
-    await reflect(tx, job, at);
-    if (raw !== undefined) await recordExtraction(tx, job, raw, at);
+    await reflect(tx, job, at, raw);
   });
 }
 export async function processJob(

@@ -104,3 +104,4 @@ export * from './projection.js';
 export * from './operations.js';
 export * from './recovery.js';
 export * from './understanding.js';
+export * from './manual-people.js';

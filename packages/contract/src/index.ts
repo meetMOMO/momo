@@ -130,6 +130,9 @@ export const personEdit = z.discriminatedUnion('action', [
     intoRevision: z.number().int().nonnegative()
   })
 ]);
+// A user-created relationship-graph node. It has no chat-turn provenance and is
+// kept separate from extracted memory proposals.
+export const manualPerson = z.strictObject({ name: label, relation: z.enum(relationTypes) });
 export const memoryFeatures = z.strictObject({
   reflection: z.boolean().optional(),
   events: z.boolean().optional(),
@@ -137,6 +140,7 @@ export const memoryFeatures = z.strictObject({
   traits: z.boolean().optional()
 });
 export type PersonEdit = z.input<typeof personEdit>;
+export type ManualPerson = z.input<typeof manualPerson>;
 export type MemoryFeatures = z.input<typeof memoryFeatures>;
 export type LoginRequest = z.input<typeof loginRequest>;
 export type MessageRequest = z.input<typeof messageRequest>;

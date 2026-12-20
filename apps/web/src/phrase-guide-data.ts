@@ -29,6 +29,7 @@ export type RuleId =
   | 'eventMention'
   | 'habit'
   | 'person'
+  | 'personColor'
   | 'personEnd'
   | 'personMention'
   | 'trait'
@@ -373,11 +374,20 @@ export const phraseGuide: Section[] = [
     id: 'people',
     title: t('身边的人', 'People in your life'),
     summary: t(
-      '由 Worker 的本机抽取模型提出候选，代码逐条校验，你确认后才会用到。没配置抽取模型时，怎么说都不会出现候选。转述、假设、玩笑和「别人的朋友」通常会被过滤。',
-      'The Worker’s local extraction model suggests people, code checks each suggestion, and you confirm. Without an extraction model nothing is suggested, whatever you say. Reported speech, hypotheticals, jokes and other people’s acquaintances are usually filtered out.'
+      '用中文直接说出爸爸或妈妈喜欢的颜色，无需配置抽取模型。其他人物关系仍需抽取模型。所有候选都由你确认后才会用到。转述、假设、玩笑和「别人的朋友」通常会被过滤。',
+      'You can state a parent’s favorite color directly in Chinese without an extraction model. Other relationship suggestions still require one. Only confirmed details are used. Reported speech, hypotheticals, jokes and other people’s acquaintances are usually filtered out.'
     ),
     needs: ['memory', 'people', 'extractModel'],
     rules: [
+      {
+        id: 'personColor',
+        title: t('父母喜欢的颜色', 'Parents’ favorite colors'),
+        effect: t(
+          '到「记忆与数据」确认后，颜色会记在对应的人物资料里，与你自己的喜好分开。',
+          'Confirm in Memory & data to save the color to that parent’s profile, separately from your own preferences.'
+        ),
+        hits: [{ text: '爸爸最喜欢的颜色是蓝色' }, { text: '我妈喜欢绿色' }]
+      },
       {
         id: 'person',
         title: t('新的人或宠物', 'A new person or pet'),
@@ -412,7 +422,13 @@ export const phraseGuide: Section[] = [
           '说出已确认的名字或称呼（至少两个字），回复会知道是谁；同一称呼对应几个人时会先问清楚。',
           'A confirmed name or alias (at least two characters) tells the reply who it is. If it fits several people, it asks first.'
         ),
-        hits: [{ text: '林悦周末要来找我', note: t('先确认过姐姐林悦', 'After confirming sister 林悦') }]
+        hits: [
+          { text: '林悦周末要来找我', note: t('先确认过姐姐林悦', 'After confirming sister 林悦') },
+          {
+            text: '我爸喜欢什么颜色？',
+            note: t('确认爸爸的颜色后，可以换个称呼再问', 'After confirming the color, try 我爸 instead of 爸爸.')
+          }
+        ]
       }
     ]
   },
