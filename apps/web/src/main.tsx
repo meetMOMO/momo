@@ -44,6 +44,9 @@ function Header() {
             {uiText(language, 'chat')}
           </a>
         )}
+        <a href="/local/review" className="ml-4 text-sm font-medium text-blue-600">
+          独立标注
+        </a>
         <a
           className="external ml-auto flex items-center gap-2"
           href="https://www.cloudflare.com/"
@@ -77,6 +80,20 @@ function Header() {
 function ChatLoading() {
   const language = useUiLanguage();
   return <main className="shell">{uiText(language, 'connecting')}</main>;
+}
+
+function ReviewPage() {
+  return (
+    <main className="shell review-launcher" aria-labelledby="review-heading">
+      <section className="hero-panel">
+        <h1 id="review-heading">Momo 独立标注</h1>
+        <p>打开评审工具，选择组织者分发给你的题卡。题卡只在本机处理，完成后下载 JSON 回件。</p>
+        <a className="btn primary" href="/review/labels.html">
+          打开独立标注工具
+        </a>
+      </section>
+    </main>
+  );
 }
 
 function Dashboard() {
@@ -186,6 +203,7 @@ createRoot(document.getElementById('root')!).render(
       <Header />
       <Routes>
         <Route path="/" element={<Dashboard />} />
+        <Route path="/local/review" element={<ReviewPage />} />
         {Chat &&
           ['/chat/:thread?', '/local/:thread?'].map(path => (
             <Route

@@ -235,8 +235,9 @@ test('206.2 · 安全复核拒绝错批草稿，重新打开后可合并、补�
 test('209 · 离线裁决从首个未填题续填，空候选需确认，回件保留原题', async ({ page }) => {
   const url = new URL('../../../scripts/review/labels.html', import.meta.url).href;
   const requests = [];
+  const assets = new Set([new URL('./labels.css', url).href, new URL('./labels.js', url).href]);
   page.on('request', req => {
-    if (req.url() !== url) requests.push(req.url());
+    if (req.url() !== url && !assets.has(req.url())) requests.push(req.url());
   });
   const [first, second, third] = ['1', '2', '3'].map(digit => digit.repeat(16));
   const card = {

@@ -280,6 +280,10 @@ summary:focus-visible {
 .local {
   color: #d6588e;
 }
+
+.review-launcher {
+  padding-top: 3rem;
+}
 .dark .icon {
   filter: brightness(1.32);
 }

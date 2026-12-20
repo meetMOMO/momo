@@ -46,3 +46,13 @@ test('窄屏下图标、名称、结果对齐，切换主题不影响检测', as
     expect(await page.locator('html').evaluate(element => element.scrollWidth)).toBe(width);
   }
 });
+
+test('本地评审入口打开独立标注页并保持同源本地处理', async ({ page }) => {
+  await page.goto('/local/review');
+  await expect(page.getByRole('link', { name: '独立标注', exact: true })).toBeVisible();
+  await page.getByRole('link', { name: '打开独立标注工具' }).click();
+  await expect(page.getByText('理解层评审 · 仅在本机处理')).toBeVisible();
+  await expect(page.getByRole('button', { name: '选择题卡或进度文件' })).toBeVisible();
+  await page.getByRole('button', { name: '加载旧题 A（755 道）' }).click();
+  await expect(page.getByText('评审 A · 已确认 0 / 755')).toBeVisible();
+});
