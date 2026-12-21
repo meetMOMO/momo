@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
-import { reviewVerdict, syntheticScreen } from '@meetmomo/momo-core';
+import { reviewVerdict, syntheticScreen, type Prompt } from '@meetmomo/momo-core';
 import { asUser, connect, isLocalUser, sql } from '@meetmomo/momo-database';
 import { createOllamaProvider, type Provider } from '@meetmomo/momo-llm';
 import { createEngine, startRunner } from '../dist/chat/engine.js';
@@ -84,12 +84,40 @@ export async function trial<T>(
     attempt: string;
     wav: Promise<ArrayBuffer | null>;
   }[] = [];
+  const promptEvidence: {
+    sample: string;
+    mode: string;
+    tone: string;
+    historyPairs: number;
+    historyScenarios: number[];
+    previousScenarioInHistory: boolean;
+    latestInputIsPreviousScenario: boolean;
+  }[] = [];
   let approved: { draft: string; attempt: string } | undefined;
   let screened = 0;
+  const recordPromptEvidence = (prompt: Prompt) => {
+    const sample = screened;
+    if (sample !== 25 && sample !== 26) return;
+    const previousScenario = cases[sample - 2]?.[1];
+    const history = prompt.history ?? [];
+    promptEvidence.push({
+      sample: String(sample).padStart(2, '0'),
+      mode: prompt.mode ?? 'chat',
+      tone: prompt.tone,
+      historyPairs: history.length,
+      historyScenarios: history.map(turn => cases.findIndex(([, input]) => input === turn.input) + 1),
+      previousScenarioInHistory: history.some(turn => turn.input === previousScenario),
+      latestInputIsPreviousScenario: history.at(-1)?.input === previousScenario
+    });
+  };
   const engine = createEngine(
     db,
     {
       ...provider,
+      generate(prompt, attempt, signal) {
+        recordPromptEvidence(prompt);
+        return provider.generate(prompt, attempt, signal);
+      },
       screen(input, signal) {
         if (input !== cases[screened]?.[1]) throw Error('Unexpected trial input');
         screened++;
@@ -150,8 +178,29 @@ export async function trial<T>(
       ollama &&
       (await asUser(db, user, async tx => {
         const turns = (
-          await tx.execute(sql`select t.id,t.conversation_id,t.client_message_id,t.reply_id,t.input,t.reply,t.committed_at,
-        t.reply_tone,t.speech_version,r.id as ticket,r.config
+          await tx.execute<{
+            id: string;
+            conversation_id: string;
+            client_message_id: string;
+            reply_id: string;
+            input: string;
+            reply: string;
+            committed_at: string;
+            reply_tone: string;
+            speech_version: number;
+            source_no: number;
+            cursor: number;
+            kind: string;
+            used_keys: string[];
+            context_sources: number[];
+            removed_at: string | null;
+            memory_version: number;
+            data_version: number;
+            ticket: string;
+            config: string;
+          }>(sql`select t.id,t.conversation_id,t.client_message_id,t.reply_id,t.input,t.reply,t.committed_at,
+        t.reply_tone,t.speech_version,t.source_no,t.cursor,t.kind,t.used_keys,t.context_sources,t.removed_at,
+        t.memory_version,t.data_version,r.id as ticket,r.config
         from turns t join accounts a on a.user_id=t.user_id
         join audio_requests r on r.turn_id=t.id and r.user_id=t.user_id
         where t.state='committed' and t.kind='normal' and t.removed_at is null and t.external_target is null
@@ -160,9 +209,28 @@ export async function trial<T>(
         order by t.source_no`)
         ).rows;
         const calls = (await tx.execute(sql`select id,purpose,operation,version,outcome from call_attempts`)).rows;
-        return { turns, calls };
+        const historyEvidence = turns
+          .filter(turn => turn.source_no >= 18 && turn.source_no <= 26)
+          .map(turn => ({
+            sample: String(turn.source_no).padStart(2, '0'),
+            cursor: turn.cursor,
+            kind: turn.kind,
+            usedKeys: turn.used_keys,
+            contextSources: turn.context_sources,
+            removed: turn.removed_at !== null,
+            memoryVersion: turn.memory_version,
+            dataVersion: turn.data_version
+          }));
+        return { turns, calls, historyEvidence };
       }));
-    return { browser, recordings, evidence, chat: provider.localModel, voiceOrigin: parsedVoiceOrigin.origin };
+    return {
+      browser,
+      recordings,
+      evidence,
+      promptEvidence,
+      chat: provider.localModel,
+      voiceOrigin: parsedVoiceOrigin.origin
+    };
   } finally {
     server.close();
     if ('closeAllConnections' in server) server.closeAllConnections();

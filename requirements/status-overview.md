@@ -6,7 +6,7 @@
 
 ## 未完成需求
 
-共 33 条未完成故事 · ⬜ 未验收 26 项 AC · ⚠️ 待复核 35 项 AC
+共 33 条未完成故事 · ⬜ 未验收 26 项 AC · ⚠️ 待复核 34 项 AC
 
 | 阶段 | 条数 | 故事编号（括号内为尚未完成的直接前置） |
 | --- | --- | --- |
@@ -74,7 +74,7 @@
 | [MOMO-US-302 只朗读已提交且可见的回复](stories/beta/MOMO-US-302-speech.md) | Medium | In Review | 4/5 | MOMO-US-002、MOMO-US-103、MOMO-US-202、MOMO-US-205 | 2026-12-20 |
 | [MOMO-US-303 单段录音发送语音转写的文字](stories/beta/MOMO-US-303-voice-input.md) | Medium | In Review | 8/9 | MOMO-US-001 | 2026-12-21 |
 | [MOMO-US-304 接通后连续说话，逐轮自动发送文字](stories/beta/MOMO-US-304-continuous-voice.md) | Medium | In Review | 10/11 | MOMO-US-001 | 2026-12-20 |
-| [MOMO-US-305 在本机听 Momo 用同一个声音回应喜悦和失落](stories/beta/MOMO-US-305-local-tts.md) | Medium | In Review | 3/8 | — | 2026-12-21 |
+| [MOMO-US-305 在本机听 Momo 用同一个声音回应喜悦和失落](stories/beta/MOMO-US-305-local-tts.md) | Medium | In Review | 4/8 | — | 2026-12-21 |
 | [MOMO-US-306 连续聊天时只听我的声音](stories/beta/MOMO-US-306-speaker-verification.md) | Medium | In Review | 0/11 | MOMO-US-304 | 2026-12-21 |
 | [MOMO-US-307 记录新声纹，由我确认关系图谱里对应的人](stories/beta/MOMO-US-307-speaker-identity.md) | Medium | In Review | 6/12 | MOMO-US-306、MOMO-US-110 | 2026-12-21 |
 

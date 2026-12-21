@@ -233,6 +233,31 @@ test('005 · 明确用英文请求倾听后，连续英文诉说使用温和语�
   assert.deepEqual(saved.rows, [{ reply_tone: 'gentle' }]);
 });
 
+test('005 · 隐私过滤不应丢失最近的倾听请求', async t => {
+  const { fresh, send, db, user } = await setup(t);
+  await fresh();
+  const inputs = [
+    '名单上没有我的名字。',
+    '明明我也努力了很久。',
+    '现在可以给我一个小建议了。',
+    'I am sad. Just listen.',
+    "My name wasn't on the list."
+  ];
+  const results = [];
+  for (const input of inputs) results.push(await send(input));
+
+  const [requestTurn, followUp] = results.slice(-2);
+  assert.deepEqual([requestTurn.prompt.mode, requestTurn.prompt.tone], ['listen', 'gentle']);
+  assert.deepEqual([followUp.prompt.mode, followUp.prompt.tone], ['listen', 'gentle']);
+  assert.ok(!followUp.prompt.history?.some(turn => turn.input === inputs[3]));
+  const saved = await asUser(db, user, async tx =>
+    tx.execute<{ source_no: number; used_keys: string[] }>(
+      sql`select source_no,used_keys from turns where user_id=${user} and source_no between 1 and 5 order by source_no`
+    )
+  );
+  assert.ok(saved.rows[3]?.used_keys.includes('name'));
+});
+
 test('210 · 七个固定日期的会话、授权、习惯确认、单项遗忘与重新登录', async t => {
   const { request, login, fresh, send, forget } = await setup(t);
   await fresh(1);

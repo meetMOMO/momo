@@ -56,9 +56,19 @@ try {
   });
   stage = 'verification';
   if (capture.chat !== chat || (ollama && (await candidate()) !== runtime)) throw Error('Candidate changed');
-  const evidence = ollama ? { digest, runtime, ...verifyDelivery(capture, samples) } : {};
+  const evidence = ollama
+    ? { digest, runtime, ...verifyDelivery(capture, samples), historyEvidence: capture.evidence.historyEvidence }
+    : {};
   const { version: browser, playback } = capture.browser;
-  const summary = { browser, chat, voiceOrigin: capture.voiceOrigin, playback, ...voiceSummary(samples), ...evidence };
+  const summary = {
+    browser,
+    chat,
+    voiceOrigin: capture.voiceOrigin,
+    playback,
+    ...voiceSummary(samples),
+    ...evidence,
+    ...(ollama ? { promptEvidence: capture.promptEvidence } : {})
+  };
   console.log(JSON.stringify(summary));
   stage = 'export';
   if (review) console.log('Synthetic review:', await writeVoiceReview({ ...capture, samples, summary }, build));

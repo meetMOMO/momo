@@ -384,17 +384,26 @@ async function localHistory(
       order by source_no desc limit 8`);
   const history = [];
   const inputs = [];
+  const controlInputs = [];
   const received = new Date(t.received_at).getTime();
   // Older pairs go first. The system rules, persona, current request and selected facts are never trimmed.
   let remaining = budget;
-  // A gap (including a crisis response or a filtered pair) ends a listening request.
+  // Keep recent user controls local when their content-dependent pairs are excluded from model history.
+  let controlExpected = recent.rows[0]?.latest;
+  for (const row of recent.rows) {
+    if (row.cursor !== controlExpected) break;
+    controlInputs.push({ input: row.input, ageMs: received - new Date(row.received_at).getTime() });
+    controlExpected--;
+  }
+  // Language and intent only use the contiguous tail of pairs eligible for model history.
   let expected = recent.rows[0]?.latest;
   const previous = recent.rows[0];
   const colorTopic = previous && previous.cursor === expected ? questionText(previous.input) : undefined;
   const companionQuestion = companionColorIsRelevant(questionText(t.input), colorTopic);
   // Read role preferences afresh. A user's previous answer, a friend's color or a cleared
   // role preference must not be used to pick a color or attach the wrong deletion keys.
-  if (companionQuestion) return { pairs: [], inputs: [], companionQuestion, colorTopic };
+  if (companionQuestion)
+    return { pairs: [], inputs: [], controlInputs: controlInputs.reverse(), companionQuestion, colorTopic };
   for (const { input, reply, received_at, used_keys, source_no, context_sources, cursor } of recent.rows) {
     // Events, people and traits are reread from their confirmed rows each turn. An old reply never carries one forward.
     if (
@@ -418,7 +427,13 @@ async function localHistory(
     if (lastCityCorrection && used_keys.includes('city'))
       for (const source of context_sources) if (!sources.includes(source)) sources.push(source);
   }
-  return { pairs: history.reverse(), inputs: inputs.reverse(), companionQuestion, colorTopic };
+  return {
+    pairs: history.reverse(),
+    inputs: inputs.reverse(),
+    controlInputs: controlInputs.reverse(),
+    companionQuestion,
+    colorTopic
+  };
 }
 async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candidate> {
   const current = replyLanguage(t.input);
@@ -539,7 +554,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
   const { vad, tone } = emotion(t.input, relation.vad, at.getTime() - new Date(relation.updated_at).getTime());
   const language = history ? replyLanguage(t.input, history.inputs) : selectedLanguage;
   const persona = personal ? localPersona(relation.agent_version) : version.persona;
-  const ruled = personal ? localReply(t.input, tone, history?.inputs) : { tone };
+  const ruled = personal ? localReply(t.input, tone, history?.controlInputs ?? history?.inputs) : { tone };
   // Accepted rules first, then the optional model. The label shapes only this reply. A listening request still
   // in force (MOMO-US-005) is an accepted rule: the turn is `vent` without asking the model.
   const listening = 'mode' in ruled && ruled.mode === 'listen' && !ruleIntent(t.input);
