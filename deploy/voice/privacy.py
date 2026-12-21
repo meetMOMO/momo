@@ -11,15 +11,15 @@ def check(condition):
         raise ValueError("Unexpected receiver response")
 
 
-def probe():
+def probe(port=4876, text="窗台上的小猫正在晒太阳。"):
     counts = {"noStore": 0, "pcm32": 0, "completed": 0, "cancelled": 0, "rejected": 0, "recovered": 0}
     for action in ("normal", "cancel", "reject", "recover"):
         body = json.dumps({
             "model": "0.6b" if action == "reject" else "1.7b",
             "tone": "warm",
-            "text": "窗台上的小猫正在晒太阳。",
+            "text": text,
         })
-        with closing(HTTPConnection("127.0.0.1", 4876, timeout=90)) as client:
+        with closing(HTTPConnection("127.0.0.1", port, timeout=90)) as client:
             client.request("POST", "/synthesize", body, {
                 "X-Momo": "local-voice", "Content-Type": "application/json",
             })
