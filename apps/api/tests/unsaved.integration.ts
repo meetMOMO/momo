@@ -1,0 +1,218 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { buildExport, finishJob, sql, takeJob } from '@meetmomo/momo-database';
+import { memoryScope, noRecord } from '@meetmomo/momo-core';
+import { prepareDraft } from '@meetmomo/momo-llm';
+import { claims, trait, understandingSetup } from './understanding-fixture.ts';
+
+// MOMO-US-114: what the user is told about what is not kept. Real database, real engine and worker code, a scripted
+// extraction model, and a draft model that always promises to remember, so only the system's own handling can keep a
+// reply truthful. Nothing here needs a live model.
+const all = { events: true, reflection: true, people: true, traits: true };
+const allergy = '我对花生过敏';
+const insomnia = '最近一直失眠，睡不好';
+const salary = '我每个月工资不高';
+const pet = '我家养了一只叫团子的猫';
+const chat = '今天天气不错呀，出门散了会儿步';
+const promise = '好的，我记住了，以后都会记得。';
+
+async function setup(t) {
+  const s = await understandingSetup(t, all);
+  // A draft model that always promises. The engine passes it through the same draft preparation a real provider uses.
+  s.engine.provider.generate = async prompt => {
+    s.prompts.push(prompt);
+    return prepareDraft(prompt, promise);
+  };
+  // An extraction model that tries to keep every sensitive sentence as a trait.
+  for (const text of [allergy, insomnia, salary])
+    s.script.set(text, claims([], [trait('routine', text, 'stated_stable', text)]));
+  const stored = async actor => (await actor.query(sql`select count(*)::int as n from memory_items`))[0].n as number;
+  const say = async (text, conversation, actor = s.a) => {
+    const sent = await s.send(text, conversation, actor);
+    if (sent.job) await s.work(sent.job);
+    return sent;
+  };
+  return { ...s, stored, say };
+}
+
+test('114.1 · 说「我对花生过敏」当轮照常回应，不产生事实或候选，历史标出这条没有被保存', async t => {
+  const { a, say, stored, candidates, memory } = await setup(t);
+  const conversation = await a.create();
+  const sent = await say(allergy, conversation);
+  assert.equal(sent.reply.kind, 'normal');
+  assert.equal(sent.row.state, 'committed');
+  // The model is told this turn carries a kind that is never kept, so the reply does not promise to remember it.
+  assert.equal(sent.prompt.memoryNote, 'sensitive');
+  assert.match(sent.prompt.persona, /.+/);
+  // The reply is the ordinary reply. The notice is a page element, never part of the model's text.
+  assert.equal(sent.reply.reply, promise);
+  assert.equal(sent.reply.unsaved, true);
+  // Nothing was kept: no fact, no candidate of any kind, even though the extraction model tried to keep a trait.
+  assert.equal(await stored(a), 0);
+  assert.deepEqual(await candidates(), []);
+  assert.deepEqual((await memory()).facts, []);
+  // An ordinary message in the same conversation carries no flag and no note.
+  const normal = await say(chat, conversation);
+  assert.equal(normal.reply.unsaved, undefined);
+  assert.equal(normal.prompt.memoryNote, undefined);
+  const { replies } = await a.history(conversation);
+  assert.deepEqual(
+    replies.map(r => r.unsaved === true),
+    [true, false]
+  );
+});
+
+test('114.2 · 隔天新开会话：不使用过敏信息；被问到时只认资料，没有记录就如实说没有', async t => {
+  const { a, clock, say, stored } = await setup(t);
+  await say(allergy, await a.create());
+  clock.setTime(+clock + 24 * 3_600_000);
+  const next = await a.create();
+  // A recommendation in a new conversation carries nothing about the allergy: no context, no history, no note.
+  const dish = await say('今晚推荐我吃一道菜吧', next);
+  assert.deepEqual(dish.prompt.context, []);
+  assert.deepEqual(dish.prompt.history, []);
+  assert.equal(dish.prompt.memoryNote, undefined);
+  assert.doesNotMatch(JSON.stringify(dish.prompt), /花生|过敏/);
+  // Asked about it, the model is told only the context counts. With nothing stored, a promise is replaced by the truth.
+  const asked = await say('你记得我对什么过敏吗', next);
+  assert.equal(asked.prompt.memoryNote, 'asked');
+  assert.deepEqual(asked.prompt.context, []);
+  assert.deepEqual(
+    asked.prompt.history.map(h => h.input),
+    ['今晚推荐我吃一道菜吧']
+  );
+  assert.doesNotMatch(JSON.stringify(asked.prompt), /花生/);
+  assert.equal(asked.reply.reply, noRecord('zh-CN'));
+  assert.match(asked.reply.reply, /没有这条记录/);
+  assert.match(asked.reply.reply, /称呼、现居地、喜好、颜色偏好、找房和求职/);
+  assert.equal(asked.reply.unsaved, undefined);
+  assert.equal(await stored(a), 0);
+});
+
+test('114.3 · 不在可记住类别里的普通事：问「你记住了吗」如实回答没有保存，并说明能记住哪几类', async t => {
+  const { a, say, stored } = await setup(t);
+  const conversation = await a.create();
+  const told = await say(pet, conversation);
+  // Not a sensitive kind, so no notice is raised for it unasked.
+  assert.equal(told.prompt.memoryNote, undefined);
+  assert.equal(told.reply.unsaved, undefined);
+  assert.equal(await stored(a), 0);
+  const asked = await say('你记住了吗', conversation);
+  assert.equal(asked.prompt.memoryNote, 'asked');
+  assert.deepEqual(asked.prompt.context, []);
+  assert.equal(asked.reply.reply, noRecord('zh-CN'));
+  assert.ok(asked.reply.reply.includes(memoryScope('zh-CN')));
+  assert.doesNotMatch(asked.reply.reply, /团子|记住了，以后/);
+  // The same question in English gets the English answer.
+  const en = await say('Do you remember my cat?', await a.create());
+  assert.equal(en.prompt.memoryNote, 'asked');
+  assert.equal(en.reply.reply, noRecord('en'));
+  assert.equal(await stored(a), 0);
+});
+
+test('114.4 · 同一会话再说两件不保存的事：逐条标记但回复不带告知，页面只取第一条；询问时仍准确', async t => {
+  const { a, say } = await setup(t);
+  const conversation = await a.create();
+  for (const text of [allergy, insomnia, salary]) {
+    const sent = await say(text, conversation);
+    assert.equal(sent.prompt.memoryNote, 'sensitive');
+    // No repeated notice in what the companion says: only the draft model's own text.
+    assert.equal(sent.reply.reply, promise);
+    assert.doesNotMatch(sent.reply.reply, /不会被保存|不保存/);
+  }
+  const { replies } = await a.history(conversation);
+  // The server flags each message on its own. The page shows the notice under the first flagged one only.
+  assert.deepEqual(
+    replies.map(r => r.unsaved),
+    [true, true, true]
+  );
+  // The reply stays honest when asked, after any number of unsaved messages.
+  const asked = await say('你记住了吗', conversation);
+  assert.equal(asked.prompt.memoryNote, 'asked');
+  assert.equal(asked.reply.reply, noRecord('zh-CN'));
+  assert.equal((await a.history(conversation)).replies.at(-1).unsaved, undefined);
+});
+
+test('114 · 英文敏感陈述同样标记；问句和请求、关闭记忆、改过记忆设置之前的消息都不标记', async t => {
+  const { a, say } = await setup(t);
+  const conversation = await a.create();
+  const english = await say("I'm allergic to peanuts.", conversation);
+  assert.equal(english.reply.unsaved, true);
+  assert.equal(english.prompt.memoryNote, 'sensitive');
+  const question = await say('感冒了吃什么药好？', conversation);
+  assert.equal(question.reply.unsaved, undefined);
+  assert.equal(question.prompt.memoryNote, undefined);
+  // Switching memory off hides the flag: with memory off nothing is kept anyway, so there is nothing to tell.
+  assert.equal((await a.request('/memory', 'PUT', { enabled: false })).status, 204);
+  assert.ok((await a.history(conversation)).replies.every(r => r.unsaved === undefined));
+  const off = await say(allergy, conversation);
+  assert.equal(off.prompt.memoryNote, undefined);
+  assert.equal(off.reply.unsaved, undefined);
+  // Memory on again is a new consent version. A message sent under the old one stays unflagged, a new one is flagged.
+  assert.equal((await a.request('/memory', 'PUT', { enabled: true })).status, 204);
+  const { replies } = await a.history(conversation);
+  assert.ok(replies.every(r => r.unsaved === undefined));
+  const again = await say(allergy, conversation);
+  assert.equal(again.reply.unsaved, true);
+});
+
+test('114.5 · 告知前后没有任何存储差别：与普通消息比对每张表的行数，导出的事实、候选和「关于我」都不含敏感内容', async t => {
+  const { a, b, say, worker, clock } = await setup(t);
+  // Account A hears the sensitive statements and is asked. Account B goes through the same steps with ordinary chat.
+  const flow = async (actor, texts) => {
+    const conversation = await actor.create();
+    for (const text of texts) await say(text, conversation, actor);
+    await say('你记住了吗', conversation, actor);
+    return conversation;
+  };
+  await flow(a, [allergy, insomnia, salary]);
+  await flow(b, [chat, '周末想去公园走走', '晚饭吃了碗面']);
+  // Every table that holds a user's rows, counted for each of the two accounts.
+  const tables = (
+    await a.query(sql`select distinct table_name from information_schema.columns
+      where table_schema='public' and column_name='user_id' order by table_name`)
+  ).map(r => r.table_name as string);
+  assert.ok(tables.includes('turns') && tables.includes('memory_items'));
+  const counts = async actor => {
+    const result: Record<string, number> = {};
+    for (const table of tables) {
+      try {
+        result[table] = (await actor.query(sql.raw(`select count(*)::int as n from "${table}"`)))[0].n;
+      } catch {
+        // A table the application role cannot read has nothing this account could see either.
+        result[table] = -1;
+      }
+    }
+    return result;
+  };
+  const [x, y] = [await counts(a), await counts(b)];
+  assert.deepEqual(x, y);
+  // Four messages each (three statements and the question), so the comparison is not between two empty accounts.
+  assert.equal(x.turns, 4);
+  assert.equal(x.memory_items, 0);
+  assert.ok(Object.values(x).filter(n => n >= 0).length >= 5);
+  // The turn rows differ only in text: no label, key, source or version tells the two accounts apart.
+  const shape = async actor =>
+    actor.query(sql`select kind,state,screen,screen_keyword,used_keys,context_sources,reply_tone,intent,intent_source,
+      memory_version,data_version,cursor from turns order by source_no`);
+  assert.deepEqual(await shape(a), await shape(b));
+  // Facts, candidates and "about me" in the export hold none of it. The conversation record is the user's own chat
+  // history, which is kept and deleted by the conversation deletion path, not by memory.
+  const receipt = await (await a.request('/exports', 'POST')).json();
+  const [pending] = await a.query(sql`select id from outbox where reference=${receipt.id}`);
+  const job = await takeJob(worker, 3000, pending.id);
+  assert.ok(await finishJob(worker, job, tx => buildExport(tx, receipt.id, clock)));
+  const file = await (await a.request(`/exports/${receipt.id}`)).json();
+  const memoryParts = JSON.stringify({ facts: file.facts, candidates: file.candidates, about: file.about });
+  for (const word of ['花生', '过敏', '失眠', '工资', 'sensitive', 'unsaved', '敏感', '提到过', 'mentioned'])
+    assert.ok(!memoryParts.includes(word), word);
+  assert.deepEqual(file.facts, []);
+  assert.deepEqual(file.candidates, []);
+  assert.deepEqual(file.about, { facts: [], events: [], habits: [], people: [], traits: [] });
+  // The export does not carry the flag either: it is worked out on read, not a stored field.
+  assert.ok(!JSON.stringify(file).includes('"unsaved"'));
+  assert.equal(JSON.stringify(file.turns).includes('花生'), true);
+  // The memory page lists nothing for it either.
+  const page = await (await a.request('/memory')).json();
+  assert.doesNotMatch(JSON.stringify(page), /花生|过敏|失眠|工资|unsaved/);
+});

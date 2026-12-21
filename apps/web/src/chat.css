@@ -240,6 +240,15 @@
   color: white;
   border-radius: 16px 16px 4px 16px;
 }
+/* MOMO-US-114: one quiet line under the message. Not a bubble, no timer, no focus, never repeated in the conversation. */
+.messages .unsaved-notice {
+  margin: -6px 0 10px auto;
+  max-width: 82%;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: right;
+}
 .reply-row {
   display: flex;
   position: relative;

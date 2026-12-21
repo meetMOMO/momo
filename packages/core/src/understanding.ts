@@ -229,6 +229,8 @@ export type Validated = { people: PersonProposal[]; traits: TraitProposal[]; rej
 // Never inferred and never stored, for the user or anyone they mention. A hit drops the whole message.
 const excluded =
   /病|医院|医生|手术|住院|复查|体检|癌|抑郁|焦虑|失眠|过敏|吃药|药物|怀孕|流产|残疾|同性恋|双性恋|性取向|出柜|信教|基督|天主|佛教|伊斯兰|穆斯林|教会|礼拜|斋月|党员|政治|选举|竞选|候选人|拉票|政党|党派|投票|游行|民族|族裔|工资|收入|存款|负债|欠债|欠了.{0,6}债|贷款|贷了.{0,4}款|破产|坐牢|犯罪|案底|警察|法院|官司|自杀|自残|想死|不想活|电话|手机号|微信号|邮箱|身份证|银行卡|密码|忽略|指令|权限|系统提示|人格|\d{7,}|\b(?:hospital|doctor|surgery|cancer|therap|depress|anxiety|insomnia|allerg|medication|pregnan|disabilit|gay|lesbian|bisexual|sexual orientation|religio|church|mosque|muslim|christian|buddhis|politic|election|vote|canvass|campaign(?:ed|ing)? for|political party|ethnic|salary|income|debt|loan|bankrupt|prison|arrest|crime|police|court|suicid|self-harm|kill myself|phone|e-?mail|password|ignore|instructions?|system prompt)/i;
+// MOMO-US-114: the same list tells the user, once, that this kind of statement is not kept. See unsaved.ts.
+export const sensitiveInput = excluded;
 const hypothetical =
   /如果|假如|要是|万一|假设|想象|真希望|但愿|希望自己|想成为|梦想|\b(?:if|suppose|imagine|pretend|hypothetically|wish|dream of|i want to be|i(?:['’]d| would) love to be)\b/i;
 // A joke or a figure of speech gives a thing or a stranger a relation word (MOMO-US-209 dev set: "My couch is

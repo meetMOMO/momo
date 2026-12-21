@@ -241,6 +241,8 @@ function Transcript({
   }, [audible]);
   const path = `/conversations/${id}`;
   const [history, setHistory] = useState<History>();
+  // MOMO-US-114: only the first message of this conversation that holds an unsaved kind of information gets the notice.
+  const firstUnsaved = history?.replies.find(reply => reply.unsaved)?.reply_id;
   // Check the conversation's data version before restoring a draft from a previous visit.
   const restoring = saved?.dataVersion !== undefined && saved.dataVersion !== history?.dataVersion;
   const draft = restoring ? '' : (saved?.text ?? '');
@@ -634,6 +636,7 @@ function Transcript({
           )}
           {history?.replies.map(item => {
             const playing = speech.playing === item.reply_id;
+            const unsavedNotice = item.unsaved && item.reply_id === firstUnsaved;
             const readable = audible && item.kind === 'normal';
             const pending = readable && submitted.current.has(item.client_message_id);
             return (
@@ -642,6 +645,7 @@ function Transcript({
                 item={item}
                 language={language}
                 recordingUrl={recordings.current.get(item.client_message_id)}
+                unsavedNotice={unsavedNotice}
                 playing={playing}
                 narration={pending ? 'pending' : playing ? speech.narration : undefined}
                 read={

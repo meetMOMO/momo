@@ -487,7 +487,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
         c.get('session'),
         async (tx, a) =>
           ({
-            ...(await read(tx, id, after)),
+            ...(await read(tx, id, after, a)),
             dataVersion: a.data_version
           }) satisfies History,
         'share'

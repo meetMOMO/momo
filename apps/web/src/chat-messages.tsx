@@ -88,7 +88,8 @@ export const ReplyMessage = memo(function ReplyMessage({
   playing,
   narration,
   read,
-  recordingUrl
+  recordingUrl,
+  unsavedNotice
 }: {
   item: Reply;
   language: UiLanguage;
@@ -96,6 +97,8 @@ export const ReplyMessage = memo(function ReplyMessage({
   narration?: HTMLAudioElement | 'pending';
   read?: () => void;
   recordingUrl?: string;
+  // MOMO-US-114: the one message in this conversation that says a kind of information is not kept.
+  unsavedNotice?: boolean;
 }) {
   const [result, setResult] = useState<'copied' | 'copyFailed'>();
   useEffect(() => {
@@ -122,6 +125,11 @@ export const ReplyMessage = memo(function ReplyMessage({
         </div>
       ) : (
         <p className="mine">{item.input}</p>
+      )}
+      {unsavedNotice && (
+        <div className="unsaved-notice" data-unsaved-notice lang={language}>
+          {uiText(language, 'unsavedNotice')}
+        </div>
       )}
       <div className="reply-row">
         <p aria-label={item.reply}>{narration ? <SpokenText text={item.reply} audio={narration} /> : item.reply}</p>

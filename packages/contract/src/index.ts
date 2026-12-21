@@ -183,7 +183,16 @@ export type Created = { id: string };
 
 // POST /conversations/:id/turns
 export type TurnAccepted = { id: string; state: string };
-export type Reply = { reply_id: string; client_message_id: string; input: string; reply: string; kind: Kind };
+// `unsaved` (MOMO-US-114): the message holds a kind of information that is never kept and long-term memory was on when
+// it was sent. Computed when the history is read, never stored. The page tells the user once per conversation.
+export type Reply = {
+  reply_id: string;
+  client_message_id: string;
+  input: string;
+  reply: string;
+  kind: Kind;
+  unsaved?: true;
+};
 export type PendingTurn = { client_message_id: string; state: string; input: string };
 // GET /conversations/:id/turns?after=<cursor>
 export type History = {

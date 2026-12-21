@@ -20,6 +20,7 @@ import {
   type Transaction
 } from '@meetmomo/momo-database';
 import {
+  asksIfRemembered,
   classify,
   companionFavoriteColorAnswer,
   companionColorIsRelevant,
@@ -41,6 +42,7 @@ import {
   ruleOverride,
   screen,
   support,
+  unsavedSensitive,
   usesProfile,
   version,
   type FactKey,
@@ -610,6 +612,16 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       ? { favoriteColor: storedAgent.favoriteColor ?? rememberedColor }
       : {})
   };
+  // MOMO-US-114: with memory on, the model is told this turn's own facts about what is kept. Derived from the message
+  // now and never recorded.
+  const memoryNote =
+    memoryOn && personal
+      ? asksIfRemembered(t.input)
+        ? ('asked' as const)
+        : unsavedSensitive(t.input)
+          ? ('sensitive' as const)
+          : undefined
+      : undefined;
   const prompt = {
     persona,
     ...expression,
@@ -624,6 +636,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
           agent: agentForPrompt,
           userName: memory.userName,
           factCount,
+          ...(memoryNote ? { memoryNote } : {}),
           ...(profile?.habits ? { habits: profile.habits } : {}),
           ...(eventAnswer && intent.label !== 'task' ? { eventAnswer } : {}),
           colorOnly: memory.colorOnly,
