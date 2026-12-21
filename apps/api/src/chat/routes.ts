@@ -53,6 +53,7 @@ import { agentInput, readAgent, saveAgent } from './agent.js';
 import { authorized, conversation, Denied, openSession, read, register, type Session } from './store.js';
 import { requireAdmission, screenInput, type Engine } from './engine.js';
 import { loginLimiter } from './login-limit.js';
+import { errorCode, logger } from '@meetmomo/momo-probe/log';
 
 const claims = { iss: 'momo-local', aud: 'momo-api' };
 
@@ -91,6 +92,15 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   app.onError((error, c) => {
     if (error instanceof Denied) return c.json({ error: 'unavailable' }, error.status);
     if (error instanceof z.ZodError || error instanceof SyntaxError) return c.json({ error: 'invalid_request' }, 400);
+    // The client only sees a generic 503. Keep the error class and PostgreSQL or Node code (never the message)
+    // so a database timeout can be told from a closed channel or a logic fault. Voice routes log nothing (306).
+    if (!/\/(transcribe|speaker-embedding|audio\/)/.test(c.req.path))
+      logger.warn('request_failed', {
+        method: c.req.method,
+        path: c.req.path,
+        error: errorCode(error),
+        cause: error instanceof Error && error.cause ? errorCode(error.cause) : null
+      });
     return c.json({ error: 'unavailable' }, 503);
   });
   app.use('*', async (c, next) => {

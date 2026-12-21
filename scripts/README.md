@@ -393,6 +393,7 @@ pnpm eval:compare:local
 pnpm nx run @meetmomo/momo-llm:build && node scripts/screen-local.mjs
 ```
 
+- `node scripts/screen-local.mjs` 末行 `latency` 给出每次输入检查的 P50/P95/P99、最大值、超出预算次数与机器负载，数据记在[待定参数表](../requirements/plans/2026-12-17-parameters.md#决策参考数据输入检查延迟2026-12-21)，只供负责人确认超时预算。
 - `node scripts/companion-trial.mjs --ollama '--only=^(004\.1|005\.[123])'` 只重跑[默认人格与情绪转折计数](../requirements/plans/2026-12-21-attunement.md)，`--only` 是传给 `node --test` 的名称正则。
 - [会话复验](../requirements/plans/2026-12-20-v05.md)区分 H1–H6 诊断与七个固定日期。普通 CI 的 `pnpm test:chat` 只跑离线回归。[时间题](../requirements/plans/2026-12-20-temporal.md)的失败、降级与缺答留在分母中。执行 `pnpm eval:temporal --replay B052` 可单独诊断一题，不会写回整批成绩。安全回归分别报告分类与路由错误编号。[安全负责人的独立留出](../requirements/plans/2026-12-20-safety.md)由本人在仓库外保管与执行。该工具只输出汇总和失败编号，不能替代人工处置演练。
 - [人物和画像补充评审](../requirements/plans/2026-12-20-v05.md#候选和未验项)使用独立的临时账号。先构建 API，再运行 `node scripts/review/people-local.mjs --ollama`。只有抽取提议来自预设数据。建档与试聊使用本机 `qwen3:8b`，核对每条已审回复和已确认资料来源。将同一批 `.review-kits/people-*/` 内的 A、B 题卡分别交两人填写 `pass` 与 `reason`。三项补充评审单独复核，不并入 207 或 209 成绩。

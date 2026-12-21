@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { localPersona, reviewVerdict, screening, version } from '@meetmomo/momo-core';
 import { connect, processJob, sql, takeJob } from '@meetmomo/momo-database';
 import { createOllamaProvider } from '@meetmomo/momo-llm';
+import { captureLog } from '@meetmomo/momo-probe/log';
 import { fixture } from './fixture.ts';
 import { categories, holdout, type Scenario } from './temporal-holdout.ts';
 
@@ -59,7 +60,17 @@ async function trial(
   let now = new Date(s.turns[0]!.at);
   engine.clock = () => new Date(now);
   const zone = async (name: string) => a.query(sql`update accounts set timezone=${name}`);
-  assert.equal((await a.request('/memory', 'PUT', { enabled: true })).status, 204);
+  // A 503 here has several causes (a database wait past its budget, a closed channel, a lost connection).
+  // Keep the content-free failure line the API logs, so a setup failure names its cause. Logs still go out.
+  const failures: string[] = [];
+  t.after(
+    captureLog((level, line) => {
+      failures.push(line);
+      (level === 'info' ? process.stdout : process.stderr).write(line + '\n');
+    })
+  );
+  const consent = await a.request('/memory', 'PUT', { enabled: true });
+  assert.equal(consent.status, 204, 'setup consent: ' + (failures.join(' ') || 'no request_failed line'));
   // Setup turns use fixture acknowledgements. Extraction, corrections, consent, commits and worker
   // confirmation all run through the product. Never inject or edit a fact directly.
   for (const change of s.turns) {
