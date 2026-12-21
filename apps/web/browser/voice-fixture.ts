@@ -65,11 +65,12 @@ export async function setup(
     dataVersion?: number;
     channelsReady?: Promise<void>;
     speakerModel?: 'campplus' | 'eres2netv2';
+    user?: string;
   } = {}
 ) {
   const localSpeech = !!speechMode;
   const chat = speechMode === true ? '/chat' : '/local';
-  const user = chat === '/chat' ? 'synthetic-a' : 'local:demo';
+  const user = options.user ?? (chat === '/chat' ? 'synthetic-a' : 'local:demo');
   let speech = speechMode === true;
   const state = {
     input: options.input ?? true,
@@ -108,13 +109,15 @@ export async function setup(
     let endMs = 0;
     browser.notify = (name: string) => {
       const emit = data => browser.worker.onmessage({ data });
-      if (['enroll', 'speech', 'segment', 'duplicate'].includes(name)) {
-        const length = name === 'enroll' ? 56000 : name === 'speech' ? 32000 : 8192;
+      // 'silence' and 'quiet' are enrolment-length clips without usable power (306 AC3).
+      if (['enroll', 'speech', 'segment', 'duplicate', 'silence', 'quiet'].includes(name)) {
+        const length = ['enroll', 'silence', 'quiet'].includes(name) ? 56000 : name === 'speech' ? 32000 : 8192;
         if (name !== 'duplicate') {
           emit({ type: 'event', name: 'speech_confirmed' });
           endMs += Math.max(2048, length / 16);
         }
-        emit({ type: 'segment', samples: new Float32Array(length).fill(0.25), startMs: endMs - length / 16, endMs });
+        const level = name === 'silence' ? 0 : name === 'quiet' ? 0.002 : 0.25;
+        emit({ type: 'segment', samples: new Float32Array(length).fill(level), startMs: endMs - length / 16, endMs });
       } else emit({ type: 'event', name });
     };
     navigator.mediaDevices.getUserMedia = async () => {

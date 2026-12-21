@@ -32,7 +32,7 @@ const copy = {
     speakerStorageError: '无法核对本机声纹记录，已停止记录。请检查设置后重新授权。',
     speakerToggle: '只听我的声音',
     speakerDescription:
-      '仅用于本机试验。录音交给本机服务比对，重叠说话仍可能混入旁人。挂断、取消或切换会话时清除本人声纹。',
+      '仅用于本机试验。用途是连续对话时只转写你的声音，跳过旁人。录音只交给本机服务比对，重叠说话仍可能混入旁人。挂断、取消、切换会话或模型、退出账号时清除本人声纹。',
     identityToggle: '记录新声纹',
     identityDescription:
       '另行授权后，旁人声音才会形成待确认候选。片段仅供本机比对，不转写。关闭记录会清除候选和已关联声纹，保留人物。',
@@ -92,7 +92,7 @@ const copy = {
       'Local voice records could not be verified. Recording new voices has stopped. Check settings before granting permission again.',
     speakerToggle: 'Only listen to my voice',
     speakerDescription:
-      'Experimental. Audio is compared on this device. Overlapping speech may be included. Hangup, cancel or changing chats clears enrollment.',
+      'Experimental. Used so that continuous conversation transcribes only your voice and skips others. Audio is compared only on this device. Overlapping speech may still be included. Hangup, cancel, changing chats or model, or signing out clears enrollment.',
     identityToggle: 'Record new voices',
     identityDescription:
       'With separate consent, nearby voices can become review candidates. They stay on this device without transcription. Turning off recording removes pending and linked voices, keeping the people.',
