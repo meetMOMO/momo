@@ -275,6 +275,22 @@ def wait_ready(port, process, timeout):
     raise RuntimeError("receiver not ready in time")
 
 
+class Window:
+    """Count needle hits across chunk boundaries without double-counting. Keeps only a short tail."""
+
+    def __init__(self, needles):
+        self.needles = needles
+        self.keep = max((len(needle) for needle in needles), default=1) - 1
+        self.tail = b""
+
+    def feed(self, chunk):
+        data = self.tail + chunk
+        # A match lying wholly inside the old tail was counted when it arrived.
+        hits = count_hits(data, self.needles) - count_hits(self.tail, self.needles)
+        self.tail = data[-self.keep:] if self.keep else b""
+        return hits
+
+
 class Capture:
     """Count output bytes per phase and scan for the canary. Keeps no content."""
 
@@ -284,12 +300,17 @@ class Capture:
         self.bytes = {}
         self.hits = 0
         self.threads = []
+        self.lock = threading.Lock()
 
     def attach(self, stream):
+        window = Window(self.needles)
+
         def pump():
             for chunk in iter(lambda: stream.read1(4096), b""):
-                self.bytes[self.phase] = self.bytes.get(self.phase, 0) + len(chunk)
-                self.hits += count_hits(chunk, self.needles)
+                found = window.feed(chunk)
+                with self.lock:
+                    self.bytes[self.phase] = self.bytes.get(self.phase, 0) + len(chunk)
+                    self.hits += found
 
         thread = threading.Thread(target=pump, daemon=True)
         thread.start()
@@ -529,9 +550,13 @@ def verdict(report):
             problems.append(f"{name}: output")
         if item["tmp"]["canary"] or item["tmp"]["audio"]:
             problems.append(f"{name}: temporary files")
-        if item["connections"]["nonLoopback"] or item["connections"]["wildcardBind"]:
+        connections = item.get("connections") or {}
+        # The receiver's own listening socket must be visible, otherwise the sampler saw nothing.
+        if connections.get("samples", 0) < 1 or connections.get("sockets", 0) < 1:
+            problems.append(f"{name}: connection sampler saw nothing")
+        if connections.get("nonLoopback") or connections.get("wildcardBind"):
             problems.append(f"{name}: connections")
-        if item["connections"]["writeOpenAudio"]:
+        if connections.get("writeOpenAudio"):
             problems.append(f"{name}: audio handle")
         if item["processLog"]["hits_canary"]:
             problems.append(f"{name}: process log")

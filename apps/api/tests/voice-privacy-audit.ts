@@ -39,6 +39,35 @@ async function freePort() {
   return port;
 }
 
+export type Snapshot = { when: string; hits: Record<string, Record<string, number>> };
+const committedLabels = ['direct1', 'direct2', 'direct3', 'callA', 'callB', 'memoryOn', 'crisis'];
+
+// Database verdict for one flow. A committed phrase may appear only in the message columns (and, with consent, in
+// its own memory rows). After the conversation is deleted it may not appear in the message columns at all, and every
+// committed phrase must have been found there beforehand, otherwise a clean scan proves nothing.
+export function dbFailures(flow: string, snapshots: Snapshot[]) {
+  const failures: string[] = [];
+  for (const snapshot of snapshots) {
+    for (const [label, hits] of Object.entries(snapshot.hits)) {
+      const committed = committedLabels.includes(label);
+      // With consent, a committed sentence may also feed its own memory proposals.
+      for (const key of Object.keys(hits))
+        if (!committed || !(messageColumns.has(key) || (label === 'memoryOn' && /^memory_(items|sources)\./.test(key))))
+          failures.push(flow + ': db ' + label + ' in ' + key + ' (' + snapshot.when + ')');
+      // Deletion must clear the removed conversation's message text, not just hide it.
+      if (snapshot.when === 'after-delete')
+        for (const key of ['turns.input', 'turns.reply'])
+          if (hits[key]) failures.push(flow + ': db ' + label + ' survives deletion in ' + key);
+    }
+  }
+  for (const label of new Set(snapshots.flatMap(snapshot => Object.keys(snapshot.hits)))) {
+    if (!committedLabels.includes(label)) continue;
+    if (!snapshots.some(snapshot => snapshot.when !== 'after-delete' && snapshot.hits[label]?.['turns.input']))
+      failures.push(flow + ': db control missing for ' + label);
+  }
+  return failures;
+}
+
 export async function voicePrivacyAudit(
   address: string,
   compose: (...args: string[]) => string,
@@ -194,18 +223,7 @@ export async function voicePrivacyAudit(
         failures.push(flow + ': profile');
       if (report.sockets.nonLoopbackRemotes) failures.push(flow + ': sockets');
       if (report.api.needleHits) failures.push(flow + ': api log');
-      for (const snapshot of report.db as { when: string; hits: Record<string, Record<string, number>> }[]) {
-        for (const [label, hits] of Object.entries(snapshot.hits)) {
-          const committed = ['direct1', 'direct2', 'direct3', 'callA', 'callB', 'memoryOn', 'crisis'].includes(label);
-          // With consent, a committed sentence may also feed its own memory proposals.
-          for (const key of Object.keys(hits))
-            if (
-              !committed ||
-              !(messageColumns.has(key) || (label === 'memoryOn' && /^memory_(items|sources)\./.test(key)))
-            )
-              failures.push(flow + ': db ' + label + ' in ' + key + ' (' + snapshot.when + ')');
-        }
-      }
+      failures.push(...dbFailures(flow, report.db));
     }
     for (const check of result.checks) if (!check.ok) failures.push(check.flow + ': ' + check.what);
 
@@ -213,13 +231,15 @@ export async function voicePrivacyAudit(
     const needles = new Set<string>();
     for (const text of transcripts) {
       const n = text.replace(/[\s\p{P}]/gu, '');
-      if (n.length >= 4) needles.add(n);
+      for (const value of [text.trim(), n]) if (value.length >= 4) needles.add(value);
     }
     for (const value of Object.values(result.phrases as Record<string, { text: string; fragments: string[] }>))
       for (const text of [value.text, ...value.fragments]) needles.add(text);
     const dockerLog = compose('logs', '--no-color', '--no-log-prefix', 'postgres');
     const dockerHits = [...needles].filter(needle => dockerLog.includes(needle)).length;
     if (dockerHits) failures.push('docker: postgres log contains a canary');
+    // A scan of an empty log proves nothing.
+    if (!dockerLog.length) failures.push('docker: postgres log is empty');
     const wholeLog = captured.join('');
     if (!wholeLog.includes('audit-log-control')) failures.push('api: output capture control missing');
     const processHits = [...needles].filter(needle => wholeLog.includes(needle)).length;
@@ -290,6 +310,8 @@ export async function voicePrivacyAudit(
       );
       for (const line of out.split('\n')) if (line) audio.push(line);
     }
+    if (audio.length) failures.push('disk: ' + audio.length + ' new audio file(s) outside the browser profiles');
+    if (lifecycle.byteaColumns.length) failures.push('db: ' + lifecycle.byteaColumns.length + ' binary column(s)');
     return {
       startedAt: started.toISOString(),
       model,

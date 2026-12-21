@@ -33,6 +33,32 @@ class ScannerTests(unittest.TestCase):
         self.assertEqual(audit.count_hits(b"abc123z", needles), 1)
         self.assertEqual(audit.count_hits("abc123z".encode("utf-16-le"), needles), 1)
 
+    def test_capture_finds_a_canary_split_across_chunks_exactly_once(self):
+        _, needles = audit.canary("split42z")
+        text = ("log " + audit.canary("split42z")[0]).encode()
+        for cut in range(1, len(text)):
+            with self.subTest(cut=cut):
+                window = audit.Window(needles)
+                # The plain text matches two needles (token and sentence), as in the whole-buffer count.
+                self.assertEqual(window.feed(text[:cut]) + window.feed(text[cut:]), audit.count_hits(text, needles))
+        window = audit.Window(needles)
+        self.assertEqual(sum(window.feed(bytes([b])) for b in text * 2), 2 * audit.count_hits(text, needles))
+        self.assertEqual(audit.Window(needles).feed(b"nothing"), 0)
+
+    def test_capture_counts_hits_per_phase_over_a_real_pipe(self):
+        _, needles = audit.canary("pipe42z")
+        capture = audit.Capture(needles)
+        reader, writer = os.pipe()
+        with os.fdopen(reader, "rb") as stream:
+            capture.attach(stream)
+            with os.fdopen(writer, "wb", buffering=0) as sink:
+                sink.write(b"x" * 4090 + b"pipe4")
+                time.sleep(0.2)
+                sink.write(b"2z tail")
+            # Join the pump before the reader closes, or it may read from a closed file.
+            capture.done()
+        self.assertEqual(capture.hits, 1)
+
     def test_scan_tree_counts_new_audio_and_canary_only(self):
         _, needles = audit.canary("tok42z")
         with TemporaryDirectory() as root:
@@ -79,7 +105,7 @@ class ScannerTests(unittest.TestCase):
     def test_verdict_flags_leaks(self):
         item = {
             "name": "x", "output": {"canary": 0, "serveBytes": 0}, "tmp": {"canary": 0, "audio": 0, "files": 0},
-            "connections": {"nonLoopback": 0, "wildcardBind": 0, "writeOpenAudio": 0},
+            "connections": {"samples": 5, "sockets": 1, "nonLoopback": 0, "wildcardBind": 0, "writeOpenAudio": 0},
             "processLog": {"hits_canary": 0}, "denials": {"network-outbound.resolver": 1},
         }
         report = {"sandbox": False, "instances": [item], "systemLog": {"hits_canary": 0, "hits_control": 1},
@@ -89,6 +115,9 @@ class ScannerTests(unittest.TestCase):
             lambda: item["output"].update(serveBytes=1),
             lambda: item["tmp"].update(audio=1),
             lambda: item["connections"].update(nonLoopback=1),
+            lambda: item["connections"].update(samples=0),
+            lambda: item["connections"].update(sockets=0),
+            lambda: item.pop("connections"),
             lambda: item["denials"].update({"network-outbound": 1}),
             lambda: item["denials"].update({"file-write-data": 1}),
             lambda: report["systemLog"].update(hits_canary=1),

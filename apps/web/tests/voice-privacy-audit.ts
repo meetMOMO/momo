@@ -338,6 +338,10 @@ async function signIn(f: Flow, memory = false) {
   if (memory) {
     const consent = await f.page.request.put(f.web.url + 'api/local/memory', { headers, data: { enabled: true } });
     assert.equal(consent.status(), 204, 'Memory consent unavailable');
+  } else {
+    // A new account first sees the memory explanation. Skipping it turns nothing on, as the page's own skip does.
+    const skip = await f.page.request.post(f.web.url + 'api/local/onboarding', { headers, data: { action: 'skip' } });
+    assert.equal(skip.status(), 204, 'Onboarding skip unavailable');
   }
   await f.page.goto(f.web.url + 'local');
   await f.page.evaluate(value => {
@@ -481,7 +485,7 @@ async function finish(f: Flow, tail: string[] = []) {
   const cookies = JSON.stringify(await f.context.cookies());
   const agent = await f.page.evaluate(() => navigator.userAgent).catch(() => '');
   const controlSeen = {
-    storage: storageText.includes(f.control) || /audit-control/.test(storageText),
+    storage: storageText.includes(f.control),
     console: messages0(f).includes(f.control)
   };
   await snapshotDb(f, 'end');
@@ -620,11 +624,18 @@ export async function runPrivacyAudit(
       const u2 = await url1();
       check(f.label, 'second replay url playable', await playable(f.page, u2));
       await snapshotDb(f, 'before-delete');
+      const rowsBefore = await hooks.dbRows('direct');
       f.page.once('dialog', dialog => void dialog.accept());
       await chooseMenuItem(f.page, '移除本会话');
       await button(f.page, '开始聊天').waitFor({ timeout: 30000 });
       check(f.label, 'replay url dead after conversation delete', !(await playable(f.page, u2)));
-      f.notes.deleteStep = (await hooks.dbRows('direct2')) as unknown as Json;
+      const rowsAfter = await hooks.dbRows('direct');
+      f.notes.deleteStep = rowsAfter as unknown as Json;
+      check(
+        f.label,
+        'delete removed exactly the two committed turns',
+        rowsAfter.removed - rowsBefore.removed === 2 && f.posts.length === 2
+      );
       await snapshotDb(f, 'after-delete');
 
       await button(f.page, '开始聊天').click();
@@ -794,6 +805,7 @@ export async function runPrivacyAudit(
         ['memory_items', 'memory_sources', 'outbox', 'emotion_changes'].map(t => [t, before[t] ?? 0])
       );
       await snapshotDb(f, 'before-delete');
+      const rowsBefore = await hooks.dbRows('safety');
       const url = (await f.page.locator('.voice-player audio').last().getAttribute('src'))!;
       check(f.label, 'replay url playable before delete', await playable(f.page, url));
       f.page.once('dialog', dialog => void dialog.accept());
@@ -802,7 +814,13 @@ export async function runPrivacyAudit(
       check(f.label, 'replay url dead after delete', !(await playable(f.page, url)));
       await sleep(1500);
       check(f.label, 'call ended and microphone released by delete', await trackEnded(f.page));
-      f.notes.afterDelete = (await hooks.dbRows('safety')) as unknown as Json;
+      const rowsAfter = await hooks.dbRows('safety');
+      f.notes.afterDelete = rowsAfter as unknown as Json;
+      check(
+        f.label,
+        'delete removed exactly the ordinary and the safety turn',
+        rowsAfter.removed - rowsBefore.removed === 2
+      );
       await snapshotDb(f, 'after-delete');
       reports.push(await finish(f));
     }
