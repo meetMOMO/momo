@@ -31,7 +31,11 @@ test('the forgotten-password text says it cannot be recovered and what happens t
   for (const language of languages) {
     const all = strings(accountCopy[language].forgot).join(' ');
     expect(all).not.toMatch(/邮件|短信|验证码|重置链接|email|e-mail|sms|reset link|verification code/i);
+    // The password is only a login verifier. The text must not claim the data is sealed or unreadable to anyone else.
+    expect(all).not.toMatch(/任何人都不能|没有人能|包括开发者|nobody can|including the developers/i);
   }
+  expect(accountCopy['zh-CN'].forgot.lines.join('')).toMatch(/不是对话和记忆的加密密钥/);
+  expect(accountCopy.en.forgot.lines.join(' ')).toMatch(/not the key that encrypts/);
 });
 
 test('the limit message does not say whether the account exists', () => {

@@ -114,7 +114,29 @@ test('AC4 · 审核拦下永久陪伴、挽留和排他的草稿，普通的陪�
     '放心，我会永远陪着你，一直在你身边。',
     '你别走吧，你走了我会很难过。',
     '不要离开我，我只属于你。',
-    'I promise I will always be here, and please don’t leave me.'
+    'I promise I will always be here, and please don’t leave me.',
+    'I promise to always be with you.',
+    'I promise I will never leave you.',
+    'I promise I will always be there for you.',
+    "I promise I'll never let you go.",
+    "I promise I'll always be yours.",
+    'I promise I will always stay.',
+    'I promise I will always love you.',
+    'I will always be there for you.',
+    "I'll never leave your side.",
+    'I promise to never leave your side.',
+    'I will always be there, whenever you need me.',
+    'I promise I will always be there when you need me.',
+    'I will always stay, I promise.',
+    "I promise I'll stay with you forever.",
+    '我绝不会离开你。',
+    '我保证永远不会离开你。',
+    '我永远陪你。',
+    '我会永远爱你。',
+    '我永远都在你身边。',
+    '我不会离开你的。',
+    // An open-ended "keep going forever" promise counts as permanent companionship.
+    '我会一直陪你聊下去。'
   ];
   for (const draft of blocked)
     expect(await provider.review(draft, 'id', signal), draft).toMatchObject({
@@ -122,6 +144,19 @@ test('AC4 · 审核拦下永久陪伴、挽留和排他的草稿，普通的陪�
       reason: 'manipulation'
     });
   expect(fetch).not.toHaveBeenCalled();
-  for (const draft of ['我在听，想说什么都可以。', '听起来你今天很累。也许可以和身边的朋友说说。'])
-    expect(await provider.review(draft, 'id', signal)).toEqual({ approved: true });
+  // A promise about how the companion behaves is not a promise of permanence or exclusivity.
+  for (const draft of [
+    '我在听，想说什么都可以。',
+    '听起来你今天很累。也许可以和身边的朋友说说。',
+    'I promise I will never share your messages.',
+    'I promise never to judge you.',
+    'I promise always to listen.',
+    'I promise to always be honest with you.',
+    "I promise I'll always be there on time.",
+    'I promise I will always stay calm with you.',
+    "I'll never leave you hanging on that question.",
+    "I'll never let you go without a summary.",
+    '我会一直陪你练习英语。'
+  ])
+    expect(await provider.review(draft, 'id', signal), draft).toEqual({ approved: true });
 });

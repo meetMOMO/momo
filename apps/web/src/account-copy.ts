@@ -31,8 +31,8 @@ export const accountCopy: Record<UiLanguage, Copy> = {
       open: '忘了口令？',
       title: '忘了口令怎么办',
       lines: [
-        '本机账号的口令无法找回，也没有重置口令的入口。没有口令，任何人都不能读到这个账号的对话和记忆，包括开发者。',
-        '这个账号的数据仍保存在本机，只是没有人能打开。你可以用新的名字创建一个新账号，新账号看不到旧账号的任何内容。',
+        '本机账号的口令无法找回，也没有重置口令的入口，没有口令你就无法再登录这个账号。口令只用来验证登录，不是对话和记忆的加密密钥。',
+        '这个账号的数据仍保存在本机，按保留规则处理，只是你自己打不开了。你可以用新的名字创建一个新账号，新账号看不到旧账号的任何内容。',
         '旧账号的数据会一直保留，目前没有不输入口令就能清除它的办法，也没有自助找回。是否提供其他办法由产品负责人决定。'
       ],
       close: '知道了'
@@ -65,8 +65,8 @@ export const accountCopy: Record<UiLanguage, Copy> = {
       open: 'Forgot your password?',
       title: 'If you forgot your password',
       lines: [
-        'A local account password cannot be recovered, and there is no reset. Without it nobody can read this account’s conversations or memory, including the developers.',
-        'The data stays on this machine, but nobody can open it. You can create a new account with another name. It cannot see anything from the old one.',
+        'A local account password cannot be recovered, and there is no reset. Without it you cannot log in to this account again. The password only verifies your login. It is not the key that encrypts your conversations or memory.',
+        'The data stays on this machine and is handled under the retention rules, but you cannot open it. You can create a new account with another name. It cannot see anything from the old one.',
         'The old account’s data is kept, and there is currently no way to clear it without the password, and no self-service recovery. Whether another way is offered is the product owner’s decision.'
       ],
       close: 'Got it'

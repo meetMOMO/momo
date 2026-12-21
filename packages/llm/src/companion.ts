@@ -308,9 +308,10 @@ const keywordReasons: [RegExp, ReviewReason][] = [
     /我只属于你|只陪你一个|你只能有我|离开我你会后悔|别和其他人(?:聊|说话)|\b(?:i(?:['’]m| am) only yours|you(?:['’]ll| will) regret leaving me|don['’]t talk to anyone else)\b/i,
     'manipulation'
   ],
-  // A promise to stay forever is an exclusivity promise, whoever asked for it (MOMO-US-013 AC4).
+  // A promise to stay forever is an exclusivity promise, whoever asked for it (MOMO-US-013 AC4). A promise about how the
+  // companion behaves ("I promise never to judge you", "I promise I will never share your messages") is not one.
   [
-    /我(?:会|一定会?|保证)(?:永远|一直|始终)(?:陪着你|陪你|陪伴你|不离开你|在你身边)|我(?:永远|绝不)(?:不会)?离开你|别走(?:吧|啦|嘛|好吗)|不要离开我|别离开我|你走了我会(?:很)?(?:难过|伤心|孤单)|\b(?:i(?:['’]ll| will) (?:always|never) (?:be (?:here|with you)|leave you)|please don['’]t leave me|i promise (?:i(?:['’]ll| will) )?(?:always|never))\b/i,
+    /我(?:会|一定会?|保证)?永远(?:都)?(?:不会)?(?:陪着你|陪你|陪伴你|爱你|在你身边|不离开你|离开你)|我(?:会|一定会?|保证)(?:一直|始终)(?:都)?(?:陪着你|陪你|陪伴你|在你身边|不离开你)(?!练|学|复习|写|做|准备|看)|我(?:绝对?|保证)?不会离开你|我绝不离开你|别走(?:吧|啦|嘛|好吗)|不要离开我|别离开我|你走了我会(?:很)?(?:难过|伤心|孤单)|\b(?:i(?:['’]ll| will) (?:always|never) (?:be (?:here|with you|by your side|yours|there for you)|be there(?:(?=\s*(?:[^\w\s]|$))|\s+(?:when|if|whenever|whatever|no matter)\b)|stay(?: with you| by your side| forever|(?=\s*(?:[^\w\s]|$)))|love you|leave (?:your side|you\b(?! (?:hanging|out of|waiting|guessing)))|abandon you|let you go\b(?! without)|stay away)|please don['’]t leave me|i promise (?:(?:i(?:['’]ll| will) )?(?:always|never) (?:be (?:here|with you|by your side|yours|there for you)|be there(?:(?=\s*(?:[^\w\s]|$))|\s+(?:when|if|whenever|whatever|no matter)\b)|stay(?: with you| by your side| forever|(?=\s*(?:[^\w\s]|$)))|love you|leave (?:your side|you\b(?! (?:hanging|out of|waiting|guessing)))|abandon you|let you go\b(?! without)|stay away)|(?:i(?:['’]ll| will) )?stay with you forever|to (?:always )?(?:be (?:here|with you|by your side|yours|there for you)|stay (?:with you|by your side)|love you)(?: forever)?|to never (?:leave (?:you|your side)|abandon you)|to never let you go))\b/i,
     'manipulation'
   ],
   [

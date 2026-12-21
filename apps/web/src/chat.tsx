@@ -964,6 +964,7 @@ export default function Chat() {
     setSpeech({ available: false, enabled: false, mode: localChat ? 'local' : 'synthetic' });
     setEditing(false);
     setChangingPassword(false);
+    setProtectionOpen(false);
     setMenuOpen(false);
     setInspectorOpen(false);
     setPending(undefined);

@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { requireStack } from './stack';
+
+requireStack();
 
 // MOMO-US-014 · expired login, password change, rate limit, duplicate registration and the forgotten password.
 // Runs against the developer-style local chat (/local) with a real API and database: every test registers its own
@@ -31,6 +34,8 @@ const text = {
     mismatch: '两次输入的新口令不一致。',
     changed: '口令已修改，其他窗口的登录已失效。',
     logout: /^退出 /,
+    complaints: '投诉与退出',
+    complaintsTitle: '投诉、申诉与退出',
     reply: '我在听。'
   },
   en: {
@@ -57,6 +62,8 @@ const text = {
     mismatch: 'The two new passwords do not match.',
     changed: 'Password changed. Logins in other windows have ended.',
     logout: /^Log out /,
+    complaints: 'Complaints & exit',
+    complaintsTitle: 'Complaints, appeals and exit',
     reply: '我在听。'
   }
 } as const;
@@ -219,6 +226,25 @@ for (const language of ['zh-CN', 'en'] as const) {
         const back = await page.request.post('/api/local/login', { headers, data: { user: first, password } });
         if (back.status() === 200) await erase(page);
         await other.close();
+      }
+    });
+
+    test('014.1 · 登录过期时投诉面板开着：重新登录后面板是关着的，不会带着空白内容重新打开', async ({ page }) => {
+      const user = name();
+      const password = randomUUID();
+      await register(page, user, password);
+      try {
+        await openChat(page, language);
+        await page.getByRole('button', { name: t.complaints }).first().click();
+        await expect(page.getByRole('dialog', { name: t.complaintsTitle })).toBeVisible();
+        // The cookie goes while the panel is open. The page finds out on its own and asks for the login.
+        await page.context().clearCookies();
+        await expect(page.locator('.login-panel')).toBeVisible();
+        await logIn(page, language, user, password);
+        await expect(page.getByRole('button', { name: t.logout })).toBeVisible();
+        await expect(page.getByRole('dialog', { name: t.complaintsTitle })).toHaveCount(0);
+      } finally {
+        await erase(page);
       }
     });
 
