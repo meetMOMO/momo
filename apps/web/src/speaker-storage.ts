@@ -137,13 +137,14 @@ async function purge(db: IDBDatabase, id: string) {
 
 // A record is current only when it was sealed under the account's present epoch and is the newest revision written.
 // Anything else is a copy that survived a deletion or an edit (for instance restored from a backup) and is dropped.
-// Records from before epochs existed are kept once, and re-sealed, only while the account has never deleted anything.
+// Records from before epochs existed are kept once, and re-sealed, only while the account has never deleted anything
+// and no head was ever written for them. A head means the record was already migrated, so an old-format copy is stale.
 async function isCurrent(db: IDBDatabase, record: IdentityRecord, epoch: number) {
-  if (record.epoch === undefined) return epoch === 0;
-  if (record.epoch !== epoch) return false;
+  if (record.epoch !== undefined && record.epoch !== epoch) return false;
   const head = await requestResult<string | undefined>(
     db.transaction(epochStore).objectStore(epochStore).get(headKey(record.id))
   );
+  if (record.epoch === undefined) return epoch === 0 && head === undefined;
   return head === record.revision;
 }
 

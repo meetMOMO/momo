@@ -814,6 +814,34 @@ test('307 · 旧格式记录仅在账号从未删除时迁移，已有删除代�
   expect(await idsOf(page, 'forge')).toEqual([]);
 });
 
+test('307 · 旧格式记录迁移并写入更新修订后，放回的旧格式副本视为不存在并清除', async ({ page }) => {
+  await setup(page);
+  await install(page);
+  const payload = {
+    embeddingModel: 'campplus',
+    known: [{ personId: 'old-person', conversationId: 'first', embedding: Array.from({ length: 192 }, () => 0) }],
+    pending: []
+  };
+  await page.evaluate(p => (window as any).raw.putLegacy('legacy-c/campplus', p), payload);
+  expect(await summary(page, 'legacy-c')).toEqual({ known: ['old-person'], pending: [] });
+  // A newer revision of the migrated record: the account never deleted anything, so its epoch is still 0.
+  await page.evaluate(async () => {
+    const writer = await (window as any).storage.openSpeakerIdentity(
+      'legacy-c',
+      'campplus',
+      new AbortController().signal
+    );
+    await writer.save({ ...writer.state, known: [] });
+  });
+  expect((await listing(page)).epochs['legacy-c']).toBeUndefined();
+  expect(await summary(page, 'legacy-c')).toEqual({ known: [], pending: [] });
+  // The old-format copy comes back, as a backup restore would do. The head shows it was migrated: it is stale.
+  await page.evaluate(p => (window as any).raw.putLegacy('legacy-c/campplus', p), payload);
+  expect(await idsOf(page, 'legacy-c')).toEqual(['legacy-c/campplus']);
+  expect(await summary(page, 'legacy-c')).toEqual({ known: [], pending: [] });
+  expect(await idsOf(page, 'legacy-c')).toEqual([]);
+});
+
 test('307 · 已知限制：连同代次与最新修订一并恢复整份浏览器配置时，本机无法分辨', async ({ page }) => {
   await setup(page);
   await install(page);
