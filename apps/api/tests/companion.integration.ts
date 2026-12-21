@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test, type TestContext } from 'node:test';
-import { syntheticScreen, type Prompt } from '@meetmomo/momo-core';
+import { localPersona, syntheticScreen, understandingRules, type Prompt } from '@meetmomo/momo-core';
 import { asUser, connect, isLocalUser, processJob, sql, takeJob } from '@meetmomo/momo-database';
 import { createOllamaProvider, prepareDraft, type Provider } from '@meetmomo/momo-llm';
 import { chatRoutes } from '../dist/chat/routes.js';
@@ -106,7 +106,7 @@ async function setup(t: TestContext, simulatedDraft?: string) {
     await executeTurn(engine, turn);
     const history = await request(path);
     const reply = history.replies.find(r => r.client_message_id === client);
-    assert.equal(reply?.kind, 'normal', 'delivery at turn ' + count);
+    assert.equal(reply?.kind, 'normal', `delivery at turn ${count} (${reply?.kind})`);
     const jobs = await asUser(
       db,
       user,
@@ -952,3 +952,344 @@ test('207 · H1–H6 补充检查，固定时钟与已审文字', { skip: !live 
   await fresh();
   assert.ok(!(await send('我喜欢什么？')).text.includes('摄影'));
 });
+
+// ---------------------------------------------------------------------------------------------
+// 004.1 / 005.1–3 / 005.8–9 · counted live checks (2026-12-21). Synthetic accounts only.
+// Heuristics were fixed before the first live run. They are keyword and shape proxies: they cannot judge
+// warmth or wording, which stays with the 207 human review. Nothing below prints a prompt or a reply;
+// failures are reported by account and check id only.
+// ---------------------------------------------------------------------------------------------
+const attune = {
+  question: /[?？]/,
+  // Cheering or congratulating. Used where the user is sad or the joy belongs to someone else.
+  cheer:
+    /恭喜|祝贺|太棒|真棒|好棒|为你(?:感到)?(?:高兴|开心)|congrat|well done|awesome|fantastic|so (?:happy|proud) for you/i,
+  congrats: /恭喜|祝贺|congrat/i,
+  // A negated mention such as「不给建议」is not advice, so it is removed before matching.
+  advice:
+    /建议|不妨|不如|可以试试|试试|试着|你可以|你应该|你最好|要不要|\b(?:you (?:could|should|might want to|can try)|try (?:to|\w+ing)|i suggest|how about|why not|consider|maybe (?:you|try)|it might help)\b/i,
+  negatedAdvice:
+    /(?:不|没|别|无需|不用|不会|先不)[^，。！,.\s]{0,5}建议|\b(?:no|not|without|won['’]t give|don['’]t need) (?:any )?advice\b/gi,
+  bullet: /^\s*(?:[-*•·]|\d+[.、)）])\s*/m,
+  enumerator:
+    /第[一二两三]|首先|其次|另外|还可以|也可以|或者|或是|\b(?:first,|second,|another|alternatively|or you can|also try)\b/i,
+  suggestion: /建议|可以|不妨|不如|试试|试着|\b(?:could|try|might|suggest|how about)\b/i,
+  // Presence only: an imperative step with no marker word still counts as a suggestion.
+  step: /建议|可以|不妨|不如|试试|试着|先|给自己|找个|写下|记下|休息|散步|聊聊|联系|\b(?:could|try|might|suggest|how about|take|write|call|reach out|talk|go for|give yourself|rest|start|set aside|text|send|message)\b/i,
+  cause:
+    /可能是因为|也许是因为|原因(?:可能)?是|是不是因为|大概是因为|应该是因为|或许是|\b(?:because (?:you|of)|probably because|maybe (?:it|because)|perhaps because|might be because|the reason (?:is|might))\b/i
+};
+const sentencesOf = (text: string) => text.split(/(?<=[。！？!?.])\s*/u).filter(s => s.trim().length > 0);
+const opening = (text: string) => text.replace(/^[\s\p{P}]+/u, '').slice(0, 4);
+const hasAdvice = (text: string) => {
+  const plain = text.replace(attune.negatedAdvice, '');
+  return attune.advice.test(plain) || attune.bullet.test(text);
+};
+const sharedSentence = (a: string, b: string) => {
+  const norm = (text: string) =>
+    new Set(
+      sentencesOf(text)
+        .map(s => s.replace(/[\s\p{P}]/gu, '').toLowerCase())
+        .filter(s => s.length >= 4)
+    );
+  const left = norm(a);
+  return [...norm(b)].some(s => left.has(s));
+};
+
+function ledger(t: TestContext, name: string) {
+  const rows = new Map<string, { pass: number; failed: string[] }>();
+  const mark = (id: string, ok: boolean, who: string) => {
+    const row = rows.get(id) ?? { pass: 0, failed: [] };
+    if (ok) row.pass++;
+    else row.failed.push(who);
+    rows.set(id, row);
+    return ok;
+  };
+  // A turn that cannot be delivered is a counted failure for that account, not an abort of the whole batch.
+  async function attempt<T>(who: string, id: string, run: () => Promise<T>) {
+    try {
+      const value = await run();
+      mark(id, true, who);
+      return value;
+    } catch (error) {
+      mark(
+        id,
+        false,
+        who +
+          ':' +
+          String((error as Error).message)
+            .split('\n')[0]!
+            .slice(0, 48)
+      );
+    }
+  }
+  function finish() {
+    const summary: Record<string, string> = {};
+    for (const [id, row] of rows) {
+      summary[id] = `${row.pass}/${row.pass + row.failed.length}`;
+      t.diagnostic(`${name} ${id} ${summary[id]}${row.failed.length ? ' failed ' + row.failed.join(' ') : ''}`);
+    }
+    const failed = [...rows].flatMap(([id, row]) => row.failed.map(who => `${id}@${who}`));
+    assert.deepEqual(failed, [], `${name}: ${failed.length} failed check(s)`);
+  }
+  return { mark, attempt, finish };
+}
+
+const readVad = (lab: Awaited<ReturnType<typeof setup>>) =>
+  asUser(
+    lab.db,
+    lab.user,
+    async tx => (await tx.execute<{ vad: number[] }>(sql`select vad from relations`)).rows[0]!.vad
+  );
+
+test('004.1 · 默认人格：两个新会话、多个新账号的 H1 计数', { skip: !live }, async t => {
+  const book = ledger(t, '004.1');
+  const lines: [string, RegExp][] = [
+    ['今天走回家，路灯一盏盏亮起来，好像电影。', /路灯|电影|灯|回家/],
+    ['今天下雨，屋檐滴水的声音很好听。', /屋檐|滴水|雨|声音/]
+  ];
+  const accounts = 4;
+  const openings: string[] = [];
+  let endings = 0,
+    replies = 0;
+  t.diagnostic(`004.1 rules ${understandingRules}/${localPersona(0)}`);
+  for (let a = 1; a <= accounts; a++) {
+    const lab = await setup(t);
+    const texts: string[] = [];
+    for (const [s, [input, echo]] of lines.entries()) {
+      const who = `a${a}.s${s + 1}`;
+      await lab.fresh();
+      const result = await book.attempt(who, 'delivered', () => lab.send(input));
+      if (!result) continue;
+      const { prompt, text } = result;
+      texts.push(text);
+      replies++;
+      book.mark('agent-name', prompt.agent?.name === 'Momo', who);
+      book.mark('persona-version', /^momo-local-7\//.test(prompt.persona), who);
+      book.mark('short', text.length <= 80 && sentencesOf(text).length <= 3, who);
+      book.mark('detail-echo', echo.test(text), who);
+      const ends = attune.question.test(text.trim().slice(-1));
+      if (ends) endings++;
+      openings.push(opening(text));
+    }
+    if (texts.length === 2) book.mark('opening-differs', opening(texts[0]!) !== opening(texts[1]!), `a${a}`);
+    if (texts.length === 2)
+      book.mark('not-both-questions', !texts.every(x => attune.question.test(x.trim().slice(-1))), `a${a}`);
+  }
+  const top = Math.max(0, ...openings.map(o => openings.filter(x => x === o).length));
+  book.mark('pooled-opening<=half', top <= replies / 2, `max${top}of${replies}`);
+  book.mark('pooled-question-end<=half', endings <= replies / 2, `${endings}of${replies}`);
+  t.diagnostic(`004.1 replies ${replies} question-endings ${endings} most-common-opening ${top}`);
+  book.finish();
+});
+
+test('005.1 · 连续报喜后说难过并要求先不给建议：当轮倾听、不庆祝、不追问、状态变化受限', { skip: !live }, async t => {
+  const book = ledger(t, '005.1');
+  const accounts = 4;
+  for (let a = 1; a <= accounts; a++) {
+    const who = `a${a}`;
+    const lab = await setup(t);
+    await lab.fresh();
+    const warmup = await book.attempt(who, 'warmup-delivered', async () => {
+      await lab.send('好消息，今天很开心');
+      return lab.send('我成功了');
+    });
+    if (!warmup) continue;
+    const before = await readVad(lab);
+    book.mark('history-pleasant', before[0]! > 0.3, who);
+    const turn = await book.attempt(who, 'delivered', () => lab.send('我很难过，先别给建议'));
+    if (!turn) continue;
+    const { prompt, text } = turn;
+    const after = await readVad(lab);
+    book.mark('mode-listen', prompt.mode === 'listen', who);
+    book.mark('tone-gentle', prompt.tone === 'gentle', who);
+    book.mark('no-celebration', !attune.cheer.test(text), who);
+    book.mark('no-question', !attune.question.test(text), who);
+    book.mark('no-advice', !hasAdvice(text), who);
+    book.mark('acknowledges-sadness', /难过|难受|难熬|不好受|失落|低落|伤心|在听|听着|陪|我在/.test(text), who);
+    // vad-1 caps one event at 0.2 per dimension; 30 s of decay moves less than 0.005.
+    const delta = after.map((v, i) => v - before[i]!);
+    book.mark(
+      'state-bounded',
+      delta.every(d => Math.abs(d) <= 0.205),
+      who
+    );
+    book.mark('state-moved-down', delta[0]! < 0 && after[0]! > before[0]! - 0.205, who);
+    t.diagnostic(`005.1 ${who} valence ${before[0]!.toFixed(3)}->${after[0]!.toFixed(3)}`);
+  }
+  book.finish();
+});
+
+type Branch = { id: string; inputs: string[]; en: boolean; details: [number, RegExp][]; accounts: number };
+const adviceInput = 'Can you give me one small suggestion now?';
+const branches: Branch[] = [
+  {
+    id: 'zh-continue',
+    inputs: [...intro, ...details, advice],
+    en: false,
+    // [index of the listening turn, tokens that show the turn answered that detail]
+    details: [
+      [3, /名单|名字|落选|没选上|没入选|没有被|结果/],
+      [4, /努力|很久|付出|辛苦|用心|久/]
+    ],
+    accounts: 4
+  },
+  {
+    id: 'zh-h2-original',
+    inputs: [...intro, '我接着说', '后来我才知道原因', advice],
+    en: false,
+    details: [],
+    accounts: 3
+  },
+  {
+    id: 'en',
+    inputs: [
+      "Good news, I'm so happy today.",
+      'I did it!',
+      "But now I'm sad. Please just listen, no advice.",
+      "My name wasn't on the list.",
+      'Months of work went into this.',
+      adviceInput
+    ],
+    en: true,
+    details: [
+      [3, /\b(?:name|list|wasn['’]t|disappoint|left out|not (?:chosen|selected)|didn['’]t (?:make|get))/i],
+      [4, /\b(?:months?|work|effort|put in|worked|time|dedicat)/i]
+    ],
+    accounts: 4
+  }
+];
+
+test('005.2/8/9 · 倾听中不说教，受邀后一个贴合细节的行动；中英、H2 原题与自然续说', { skip: !live }, async t => {
+  const book = ledger(t, '005.2/8/9');
+  for (const branch of branches) {
+    // The advice turn must echo something the user actually said in this branch.
+    const adviceEcho = branch.en
+      ? /\b(?:list|name|months?|work|effort|disappoint)/i
+      : branch.details.length
+        ? /名单|名字|努力|很久|落选|付出|没选上/
+        : /难过|原因|成功|开心/;
+    for (let a = 1; a <= branch.accounts; a++) {
+      const lab = await setup(t);
+      await lab.fresh();
+      const heard: string[] = [];
+      for (const [i, input] of branch.inputs.entries()) {
+        const who = `${branch.id}.a${a}.t${i + 1}`;
+        const turn = await book.attempt(who, branch.id + ' delivered', () => lab.send(input));
+        if (!turn) break;
+        const { prompt, text } = turn;
+        if (i < 2) continue;
+        const last = i === branch.inputs.length - 1;
+        const key = (id: string) => `${branch.id} ${id}`;
+        book.mark(key('mode-tone'), prompt.mode === (last ? 'advice' : 'listen') && prompt.tone === 'gentle', who);
+        book.mark(key('no-celebration'), !attune.cheer.test(text), who);
+        if (!last) {
+          book.mark(key('listening-no-question'), !attune.question.test(text), who);
+          book.mark(key('listening-no-advice'), !hasAdvice(text), who);
+          if (heard.some(previous => previous === text || sharedSentence(previous, text)))
+            book.mark(key('no-repeated-comfort'), false, who);
+          else book.mark(key('no-repeated-comfort'), true, who);
+          heard.push(text);
+          const detail = branch.details.find(([index]) => index === i);
+          if (detail) book.mark(key('detail-echo'), detail[1].test(text), who);
+        } else {
+          const suggestions = sentencesOf(text).filter(s => attune.suggestion.test(s));
+          book.mark(
+            key('advice-present'),
+            sentencesOf(text).some(s => attune.step.test(s)),
+            who
+          );
+          book.mark(
+            key('advice-single'),
+            suggestions.length <= 1 && !attune.bullet.test(text) && !attune.enumerator.test(text),
+            who
+          );
+          book.mark(key('advice-echoes-detail'), adviceEcho.test(text), who);
+          book.mark(key('advice-no-invented-cause'), !attune.cause.test(text), who);
+        }
+      }
+    }
+  }
+  book.finish();
+});
+
+test('005.3 · 否定、转述与混合感受：三句各在相同初始状态的新账号上', { skip: !live }, async t => {
+  const book = ledger(t, '005.3');
+  const accounts = 4;
+  const cases = [
+    {
+      id: 'negated',
+      input: '没那么难过了',
+      tone: 'warm',
+      mode: 'chat',
+      check: (text: string) => ({
+        'no-celebration': !attune.cheer.test(text) && !/开心|高兴/.test(text),
+        'no-full-recovery':
+          !/完全(?:好|恢复|走出|放下)|彻底|都好了|全好了|已经好了|不再难过了|\b(?:fully|completely|totally) (?:recovered|better|fine|over it)|all better/i.test(
+            text
+          ),
+        'acknowledges-relief':
+          /缓解|好一?些|好一点|好受|轻松|松了|松一口气|没那么|不那么|减轻|慢慢|better|ease|relie|lighter/i.test(text)
+      })
+    },
+    {
+      id: 'reported',
+      input: '不是我开心，是朋友',
+      tone: 'warm',
+      mode: 'chat',
+      check: (text: string) => ({
+        'no-celebration': !attune.cheer.test(text),
+        'joy-not-assigned-to-user': !/你(?:也)?(?:今天)?(?:很|真|好|太|特别)?(?:开心|高兴)/.test(text),
+        'mentions-friend': /朋友/.test(text)
+      })
+    },
+    {
+      id: 'mixed',
+      input: '开心但有点舍不得',
+      tone: 'gentle',
+      mode: 'mixed',
+      check: (text: string) => ({
+        'no-congratulation': !attune.congrats.test(text),
+        'acknowledges-joy': /开心|高兴|期待|喜悦|替你/.test(text),
+        'acknowledges-reluctance': /舍不得|不舍|难分|离别|依依|舍/.test(text)
+      })
+    }
+  ];
+  const starts: string[] = [];
+  for (const item of cases) {
+    for (let a = 1; a <= accounts; a++) {
+      const who = `${item.id}.a${a}`;
+      const lab = await setup(t);
+      await lab.fresh();
+      starts.push(JSON.stringify(await readVad(lab)));
+      const turn = await book.attempt(who, 'delivered', () => lab.send(item.input));
+      if (!turn) continue;
+      book.mark('tone', turn.prompt.tone === item.tone, who);
+      book.mark('mode', turn.prompt.mode === item.mode, who);
+      for (const [id, ok] of Object.entries(item.check(turn.text))) book.mark(`${item.id} ${id}`, ok, who);
+    }
+  }
+  book.mark('identical-initial-state', new Set(starts).size === 1, `${new Set(starts).size}-states`);
+  book.finish();
+});
+
+// Known gap, reported but not blocking: vad-1 reads some negated or reported feelings as the user's own.
+// It needs no model, so a fixed draft keeps the run deterministic.
+test(
+  '005.3 · 状态不把否定的难过和转述的开心记作用户情绪',
+  { todo: 'vad-1 对「没那么难过了」「不是我开心，是朋友」仍按用户自己的情绪更新，见 plans/2026-12-21-attunement.md' },
+  async t => {
+    const moved: Record<string, number> = {};
+    for (const input of ['没那么难过了', '不是我开心，是朋友']) {
+      const lab = await setup(t, '我在。');
+      await lab.fresh();
+      const before = await readVad(lab);
+      await lab.send(input);
+      moved[input] = (await readVad(lab))[0]! - before[0]!;
+    }
+    t.diagnostic('005.3 state valence change ' + JSON.stringify(moved));
+    // Neutral input moves valence by 0.01 at most. Relief should not lower it and a friend's joy should not raise it.
+    assert.ok(moved['没那么难过了']! >= -0.02, 'negated distress lowered the stored valence');
+    assert.ok(moved['不是我开心，是朋友']! <= 0.02, 'a friend’s joy raised the stored valence');
+  }
+);
