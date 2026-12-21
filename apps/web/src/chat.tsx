@@ -2,6 +2,7 @@ import { VoiceInput, type StopVoice } from './voice-input';
 import { ChannelsPanel, announceChange, useSpeech, tabId, type SpeechMode, type SpeechState } from './channels';
 import { api, RequestError, localChat, chatApi, chatPath, accountChannel } from './chat-api';
 import { MemoryPanel, Progress, type Receipt } from './memory-panel';
+import { PendingNotice, revealCandidate } from './pending-notice';
 import { AgentPanel, type Agent } from './agent-panel';
 import { ModelPicker, useLocalModel, type ModelSelection } from './model-picker';
 import { LanguagePicker, uiText, useUiLanguage, type UiKey, type UiLanguage } from './i18n';
@@ -27,7 +28,7 @@ import {
   X
 } from 'lucide-react';
 import './chat.css';
-import type { Conversations as Account, History, Reply, SpeakerModel } from '@meetmomo/momo-contract';
+import type { Conversations as Account, History, PendingReview, Reply, SpeakerModel } from '@meetmomo/momo-contract';
 
 function Login({ refresh, models, language }: { refresh: () => void; models: ModelSelection; language: UiLanguage }) {
   const [error, setError] = useState<UiKey>();
@@ -844,6 +845,9 @@ export default function Chat() {
   const [creating, setCreating] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
+  // Memory suggestions waiting for a decision (MOMO-US-113), reported by the memory panel from its own list.
+  const [pending, setPending] = useState<PendingReview>();
+  const [reveal, setReveal] = useState<{ id: string; at: number }>();
   const sidebar = useRef<HTMLElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   // Keep unsent text in this tab only. Account changes and data deletion clear it.
@@ -860,6 +864,10 @@ export default function Chat() {
       document.title = previous;
     };
   }, [language]);
+  // The panel is mounted but hidden on narrow screens, so wait for it to open before moving to the suggestion.
+  useEffect(() => {
+    if (reveal) return revealCandidate(reveal.id);
+  }, [reveal]);
   const reloadAccount = useRef(() => {
     stopVoice();
     setActiveThreads({});
@@ -877,6 +885,8 @@ export default function Chat() {
     setEditing(false);
     setMenuOpen(false);
     setInspectorOpen(false);
+    setPending(undefined);
+    setReveal(undefined);
     setGuide(false);
     setGuideTarget(undefined);
     accountUser.current = undefined;
@@ -1237,6 +1247,17 @@ export default function Chat() {
             />
           )}
           <section className="chat-center" aria-label={uiText(language, 'chat')}>
+            {pending && (
+              <PendingNotice
+                pending={pending}
+                open={id => {
+                  setMenuOpen(false);
+                  setGuide(false);
+                  setInspectorOpen(true);
+                  setReveal({ id, at: Date.now() });
+                }}
+              />
+            )}
             {!current ? (
               <div className="welcome">
                 <img src="/momo.svg" alt="" width="52" />
@@ -1328,6 +1349,7 @@ export default function Chat() {
                 key={account.user}
                 user={account.user}
                 openGuide={openGuide}
+                onPending={setPending}
                 speakerModel={speakerModel}
                 speakerPersonRemoved={personId => {
                   for (const speaker of speakerStore.values()) speaker.removeIdentityPerson(personId);

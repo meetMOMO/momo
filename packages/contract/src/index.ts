@@ -252,6 +252,28 @@ export type MemoryProposal = {
   | { kind: 'person'; proposal: PersonRecord | PersonChange | null }
   | { kind: 'trait'; proposal: TraitRecord | null }
 );
+// MOMO-US-113: what waits for the user's decision, by category. Only `proposed` items count, the same ones the memory
+// page lists under "changes to review". `first` is the newest item of the category, where the notice leads to.
+export const reviewKinds = ['event', 'habit', 'person', 'trait'] as const;
+export type ReviewKind = (typeof reviewKinds)[number];
+export type PendingReview = {
+  total: number;
+  kinds: Record<ReviewKind, { count: number; first: string | null }>;
+};
+export function pendingReview(candidates: readonly Pick<MemoryProposal, 'id' | 'kind' | 'state'>[]): PendingReview {
+  const kinds = Object.fromEntries(
+    reviewKinds.map(kind => [kind, { count: 0, first: null }])
+  ) as PendingReview['kinds'];
+  let total = 0;
+  for (const c of candidates) {
+    if (c.state !== 'proposed') continue;
+    const entry = kinds[c.kind];
+    entry.count++;
+    entry.first ??= c.id;
+    total++;
+  }
+  return { total, kinds };
+}
 // “About me” (MOMO-US-111 AC5): every confirmed item by category with its sources. The export carries the same view.
 export type AboutItem<P> = { id: string; state: string; proposal: P | null; sources: number[]; uncertain?: boolean };
 export type AboutMe = {
