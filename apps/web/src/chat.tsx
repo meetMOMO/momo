@@ -9,6 +9,8 @@ import { GuideHelpButton, PhraseGuide, type GuideTarget } from './phrase-guide';
 import { MessageLog, PendingMessage, ReplyMessage } from './chat-messages';
 import { messageForDraft, reconcileDraft, type Draft } from './chat-draft';
 import { Onboarding } from './onboarding';
+import { accountCopy } from './account-copy';
+import { PasswordPanel } from './password-panel';
 import { onboardingText } from './onboarding-copy';
 import { SpeakerVerifier } from './speaker-verification';
 import { removeSpeakerIdentityConversation } from './speaker-storage';
@@ -17,6 +19,7 @@ import { useNavigate, useParams } from 'react-router';
 import {
   ArrowUp,
   Brain,
+  KeyRound,
   LoaderCircle,
   LogOut,
   Menu,
@@ -38,8 +41,19 @@ import type {
   SpeakerModel
 } from '@meetmomo/momo-contract';
 
-function Login({ refresh, models, language }: { refresh: () => void; models: ModelSelection; language: UiLanguage }) {
-  const [error, setError] = useState<UiKey>();
+function Login({
+  refresh,
+  models,
+  language,
+  expired
+}: {
+  refresh: () => void;
+  models: ModelSelection;
+  language: UiLanguage;
+  expired: boolean;
+}) {
+  const [error, setError] = useState<UiKey | 'limited'>();
+  const [forgot, setForgot] = useState(false);
   const [register, setRegister] = useState(localChat);
   const [testUser, setTestUser] = useState<'synthetic-a' | 'synthetic-b'>('synthetic-a');
   const [testPassword, setTestPassword] = useState('local-a');
@@ -58,7 +72,9 @@ function Login({ refresh, models, language }: { refresh: () => void; models: Mod
       announceChange();
       refresh();
     } catch (e) {
-      if (!localChat) setError('loginFailed');
+      // The same wording for a known and an unknown name: the limit never says whether the account exists.
+      if (e instanceof RequestError && e.status === 429) setError('limited');
+      else if (!localChat) setError('loginFailed');
       else if (e instanceof RequestError && e.status === 409) setError('accountUsed');
       else if (e instanceof RequestError && e.status === 400) setError('invalidAccount');
       else setError('serviceUnavailable');
@@ -140,10 +156,27 @@ function Login({ refresh, models, language }: { refresh: () => void; models: Mod
           </small>
         </label>
       )}
-      {error && <p role="alert">{uiText(language, error)}</p>}
+      {expired && !error && <p role="status">{accountCopy[language].expired}</p>}
+      {error && <p role="alert">{error === 'limited' ? accountCopy[language].limited : uiText(language, error)}</p>}
       <button className="btn primary" disabled={busy}>
         {register ? uiText(language, 'createAccount') : uiText(language, 'login')}
       </button>
+      {localChat && !register && (
+        <button type="button" className="login-toggle" aria-expanded={forgot} onClick={() => setForgot(!forgot)}>
+          {accountCopy[language].forgot.open}
+        </button>
+      )}
+      {localChat && !register && forgot && (
+        <section className="forgot-password" aria-label={accountCopy[language].forgot.title}>
+          <h2>{accountCopy[language].forgot.title}</h2>
+          {accountCopy[language].forgot.lines.map(line => (
+            <p key={line}>{line}</p>
+          ))}
+          <button type="button" className="login-toggle" onClick={() => setForgot(false)}>
+            {accountCopy[language].forgot.close}
+          </button>
+        </section>
+      )}
       {localChat ? (
         <button
           type="button"
@@ -199,7 +232,7 @@ function Transcript({
   visible: boolean;
   saved?: Draft;
   saveDraft: (next?: Draft) => void;
-  refresh: () => void;
+  refresh: (status?: number) => void;
   removed: () => void;
   historyRevision: number;
   audio: SpeechMode;
@@ -362,14 +395,15 @@ function Transcript({
       }, 1500);
       notificationCheck = { revision, timer };
     }
-    function reset(missing: boolean) {
+    function reset(status: number) {
+      const missing = status === 404;
       if (abort.signal.aborted) return;
       clearTimeout(notificationCheck?.timer);
       events.close();
       abort.abort();
       setHistory(undefined);
       if (missing) handleRemoved();
-      else refresh();
+      else refresh(status);
     }
     async function read() {
       if (abort.signal.aborted) return;
@@ -422,7 +456,7 @@ function Transcript({
         } while (queued);
       } catch (e) {
         if (abort.signal.aborted) return;
-        if (e instanceof RequestError && [401, 404, 410, 503].includes(e.status)) reset(e.status === 404);
+        if (e instanceof RequestError && [401, 404, 410, 503].includes(e.status)) reset(e.status);
         else {
           stopVoice.current('offline');
           setOffline(true);
@@ -565,7 +599,7 @@ function Transcript({
       if (signal?.aborted) return;
       if (e instanceof RequestError && [401, 404, 410, 503].includes(e.status)) {
         if (e.status === 404) handleRemoved();
-        else refresh();
+        else refresh(e.status);
         return;
       }
       if (localChat && e instanceof RequestError && e.status === 409) {
@@ -855,6 +889,11 @@ export default function Chat() {
     });
   }).current;
   const [editing, setEditing] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
+  // The login ended but the person did not leave: `expiredUser` keeps their unsent text for this tab until a login
+  // as the same account (MOMO-US-014). Another account never sees it, and a logout or reload drops it.
+  const expiredUser = useRef<string | undefined>(undefined);
+  const [expired, setExpired] = useState(false);
   const [creating, setCreating] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
@@ -899,6 +938,7 @@ export default function Chat() {
     setAudio(false);
     setSpeech({ available: false, enabled: false, mode: localChat ? 'local' : 'synthetic' });
     setEditing(false);
+    setChangingPassword(false);
     setMenuOpen(false);
     setInspectorOpen(false);
     setGuide(false);
@@ -910,8 +950,16 @@ export default function Chat() {
     setAccount(undefined);
     bump(i => i + 1);
   }).current;
-  const refresh = useRef(() => {
-    setDrafts({});
+  const refresh = useRef((status?: number) => {
+    const user = accountUser.current ?? expiredUser.current;
+    if (status === 401 && user) {
+      expiredUser.current = user;
+      setExpired(true);
+    } else {
+      expiredUser.current = undefined;
+      setExpired(false);
+      setDrafts({});
+    }
     reloadAccount();
   }).current;
   const discardConversation = useRef(async (user: string, id: string) => {
@@ -987,6 +1035,8 @@ export default function Chat() {
           setCallThreads({});
         }
         accountUser.current = data.user;
+        expiredUser.current = undefined;
+        setExpired(false);
         const ids = new Set(data.conversations.map(item => item.id));
         if (voiceOwner.current && !ids.has(voiceOwner.current.id)) stopVoice();
         setActiveThreads(previous => Object.fromEntries(Object.entries(previous).filter(([id]) => ids.has(id))));
@@ -1003,6 +1053,9 @@ export default function Chat() {
         setCallThreads({});
         accountUser.current = undefined;
         setAccount(null);
+        if (e instanceof RequestError && e.status === 401 && expiredUser.current) return;
+        expiredUser.current = undefined;
+        setExpired(false);
         setDrafts({});
         if (!(e instanceof RequestError && e.status === 401)) setError('accountUnavailable');
       });
@@ -1029,7 +1082,7 @@ export default function Chat() {
         return;
       }
       setReceipt(undefined);
-      refresh();
+      refresh(expiredUser.current ? 401 : undefined);
     };
     return () => bus.close();
   }, [refresh]);
@@ -1086,7 +1139,7 @@ export default function Chat() {
         setOnboardingElsewhere(true);
         reloadMemory(value => value + 1);
         bump(i => i + 1);
-      } else if (e instanceof RequestError && e.status === 401) refresh();
+      } else if (e instanceof RequestError && e.status === 401) refresh(401);
       else setOnboardingFailed(true);
       setOnboardingBusy(false);
       return;
@@ -1157,7 +1210,7 @@ export default function Chat() {
       {account === undefined ? (
         uiText(language, 'connecting')
       ) : !account ? (
-        <Login refresh={refresh} models={models} language={language} />
+        <Login refresh={reloadAccount} models={models} language={language} expired={expired} />
       ) : (
         <div className="chat-frame" data-guide={guide ? 'open' : undefined}>
           <aside ref={sidebar} className="chat-sidebar" data-open={menuOpen || undefined}>
@@ -1284,6 +1337,12 @@ export default function Chat() {
                   <Brain size={16} />
                   <span>{language === 'zh-CN' ? '记忆与设计' : 'Memory & design'}</span>
                 </button>
+                {localChat && (
+                  <button onClick={() => setChangingPassword(true)}>
+                    <KeyRound size={16} />
+                    {accountCopy[language].password.open}
+                  </button>
+                )}
                 <button className="logout" onClick={logout}>
                   <LogOut size={16} />
                   <span>{uiText(language, 'logout', { user: account.user.replace(/^local:/, '') })}</span>
@@ -1306,6 +1365,14 @@ export default function Chat() {
                 setEditing(false);
                 announceChange('agent');
               }}
+            />
+          )}
+          {changingPassword && (
+            <PasswordPanel
+              key={account.user}
+              language={language}
+              expire={() => refresh(401)}
+              close={() => setChangingPassword(false)}
             />
           )}
           <section className="chat-center" aria-label={uiText(language, 'chat')}>

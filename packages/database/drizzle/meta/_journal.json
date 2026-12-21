@@ -57,6 +57,13 @@
       "when": 1797836459080,
       "tag": "0007_onboarding_consent",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797839314201,
+      "tag": "0008_account_credential_version",
+      "breakpoints": true
     }
   ]
 }

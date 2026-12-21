@@ -2357,3 +2357,29 @@ button.design-profile:hover {
     margin-inline: 16px;
   }
 }
+.forgot-password {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--page);
+}
+.forgot-password h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.forgot-password p {
+  margin: 0;
+}
+.login-panel [role='status'] {
+  color: var(--ink);
+  background: var(--page);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+.password-panel [role='status'] {
+  margin: 0 var(--agent-gutter);
+  font-size: 14px;
+}

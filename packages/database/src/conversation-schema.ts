@@ -71,7 +71,9 @@ export const localCredentials = pgTable(
   {
     userId: owned().primaryKey(),
     salt: text().notNull(),
-    verifier: text().notNull()
+    verifier: text().notNull(),
+    // Bumped by every password change. A login that verified an older value cannot open a session (MOMO-US-014).
+    version: integer().notNull().default(0)
   },
   () => [pgPolicy('local_owner', { to: 'momo_api', using: identity, withCheck: identity })]
 ).enableRLS();

@@ -57,7 +57,7 @@ import {
 import { ticket, speechConsent, streamAudio } from './speech.js';
 import { speakerEmbedding, transcribe } from './local-voice.js';
 import { inbox, greetingConsent } from './greetings.js';
-import { localLogin } from './local-account.js';
+import { changePassword, localLogin } from './local-account.js';
 import { agentInput, readAgent, saveAgent } from './agent.js';
 import { authorized, conversation, Denied, openSession, read, register, type Session } from './store.js';
 import { requireAdmission, screenInput, type Engine } from './engine.js';
@@ -133,10 +133,11 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     attempts.check(name);
     let user: string;
     let timezone: string | undefined;
+    let credential: number | undefined;
     let region = 'unknown';
     try {
       if (config.local) {
-        ({ user, timezone } = await localLogin(db, body));
+        ({ user, timezone, credential } = await localLogin(db, body));
       } else {
         const parsed = login.parse(body);
         user = parsed.user;
@@ -158,7 +159,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     requireAdmission(engine, user);
     const id = crypto.randomUUID();
     const exp = Math.floor(Date.now() / 1000) + 3600;
-    await openSession(db, user, id, new Date(exp * 1000), region, timezone);
+    await openSession(db, user, id, new Date(exp * 1000), region, timezone, credential);
     const token = await sign({ ...claims, sub: user, jti: id, exp }, config.key, 'HS256');
     requireAdmission(engine, user);
     setCookie(c, cookie, token, { httpOnly: true, sameSite: 'Strict', path, maxAge: 3600 });
@@ -412,6 +413,22 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     c.header('Content-Disposition', 'attachment; filename="momo.json"');
     return c.json(file.body);
   });
+  // Local accounts only. The failure budget is the login one, so a stolen login cannot guess the password here
+  // without the owner's attempts running out too. Every other login of the account ends with the change.
+  if (config.local)
+    app.post('/password', async c => {
+      const s = c.get('session');
+      const name = s.user.replace(/^local:/, '');
+      attempts.check(name);
+      try {
+        await changePassword(db, s, await c.req.json());
+      } catch (error) {
+        if (error instanceof Denied && error.status === 403) attempts.fail(name);
+        throw error;
+      }
+      attempts.clear(name);
+      return c.body(null, 204);
+    });
   app.post('/logout', async c => {
     const s = c.get('session');
     deleteCookie(c, cookie, { path });
