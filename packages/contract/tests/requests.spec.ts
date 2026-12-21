@@ -12,6 +12,7 @@ import {
   messageRequest,
   onboardingChoice,
   onboardingHint,
+  pendingReview,
   replyFeedbackRequest
 } from '../dist/index.js';
 
@@ -106,4 +107,40 @@ test('012 · feedback names one of four categories, may carry a note of 1 to 500
     { category: 'wrong_tone', conversation_id: id }
   ])
     expect(() => replyFeedbackRequest.parse(bad)).toThrow();
+});
+
+// MOMO-US-113 AC1, AC3: the notice counts only items waiting for a decision, by category, and leads to the newest one.
+test('pending review counts only proposed items per category and names the first one', () => {
+  const item = (id: string, kind: 'event' | 'habit' | 'person' | 'trait', state: string) => ({ id, kind, state });
+  expect(pendingReview([])).toEqual({
+    total: 0,
+    kinds: {
+      event: { count: 0, first: null },
+      habit: { count: 0, first: null },
+      person: { count: 0, first: null },
+      trait: { count: 0, first: null }
+    }
+  });
+  const list = [
+    item('e2', 'event', 'proposed'),
+    item('p1', 'person', 'confirmed'),
+    item('e1', 'event', 'proposed'),
+    item('t1', 'trait', 'proposed'),
+    item('h1', 'habit', 'withdrawn'),
+    item('t0', 'trait', 'collecting'),
+    item('p2', 'person', 'proposed'),
+    item('p3', 'person', 'ended')
+  ];
+  expect(pendingReview(list)).toEqual({
+    total: 4,
+    kinds: {
+      event: { count: 2, first: 'e2' },
+      habit: { count: 0, first: null },
+      person: { count: 1, first: 'p2' },
+      trait: { count: 1, first: 't1' }
+    }
+  });
+  // Handling one category leaves the others as they were.
+  expect(pendingReview(list.filter(c => c.kind !== 'event')).kinds.trait).toEqual({ count: 1, first: 't1' });
+  expect(pendingReview(list.filter(c => c.state !== 'proposed')).total).toBe(0);
 });

@@ -2,17 +2,20 @@ import { useEffect, useRef, useState } from 'react';
 import { Download, RefreshCw, Trash2, X } from 'lucide-react';
 import { api, chatApi, chatPath, RequestError } from './chat-api';
 import { useUiLanguage } from './i18n';
+import { pendingReview } from '@meetmomo/momo-contract';
 import type {
   DeletionPlan,
   DeletionReceipt,
   DeletionStatus,
   MemoryProposal,
   MemoryStatus,
+  PendingReview,
   SpeakerModel,
   PersonEdit
 } from '@meetmomo/momo-contract';
 import { AboutMe, PeopleSection, describeUnderstanding, useUnderstandingText } from './people-panel';
 import { GuideHelpButton, type GuideTarget } from './phrase-guide';
+import { candidateElementId } from './pending-notice';
 import { StoredVoiceReview } from './channels';
 import {
   clearSpeakerIdentityUser,
@@ -250,17 +253,26 @@ export function MemoryPanel({
   deleted,
   speakerPersonRemoved,
   speakerModel,
-  openGuide
+  openGuide,
+  onPending
 }: {
   user: string;
   deleted: (r: Receipt, scope: { key: Key; item?: string }) => void;
   speakerPersonRemoved?: (personId: string) => void;
   speakerModel?: SpeakerModel;
   openGuide?: (target?: GuideTarget) => void;
+  // The chat page's notice (MOMO-US-113) reads the same list this page shows, so the two always agree.
+  onPending?: (pending: PendingReview | undefined) => void;
 }) {
   const language = useUiLanguage();
   const text = copy[language];
   const [settings, setSettings] = useState<Settings>();
+  const pending = settings?.enabled ? pendingReview(settings.candidates) : undefined;
+  const pendingKey = pending && JSON.stringify(pending);
+  useEffect(() => {
+    onPending?.(pendingKey ? (JSON.parse(pendingKey) as PendingReview) : undefined);
+  }, [pendingKey, onPending]);
+  useEffect(() => () => onPending?.(undefined), [onPending]);
   const [plan, setPlan] = useState<Plan>();
   const [error, setError] = useState<ErrorCode>();
   const [busy, setBusy] = useState(false);
@@ -619,7 +631,10 @@ function Candidates({
           : text.withdrawnCandidate;
   return (
     <div className="candidates" id="memory-candidates">
-      <h3>{text.proposals}</h3>
+      <h3>
+        {text.proposals}
+        {pending.length > 0 && <span className="pending-count"> · {pending.length}</span>}
+      </h3>
       {pending.length === 0 && <p>{text.noProposals}</p>}
       {pending.map(c => (
         <PendingCandidate key={`${c.id}/${c.revision}`} c={c} kind={kind(c)} describe={describe(c)} act={act} />
@@ -668,7 +683,7 @@ function PendingCandidate({
   const [date, setDate] = useState(event?.date ?? '');
   const changed = c.kind === 'event' && (title !== event?.title || date !== event?.date);
   return (
-    <div className="fact-row" data-candidate-state="proposed">
+    <div className="fact-row" id={candidateElementId(c.id)} tabIndex={-1} data-candidate-state="proposed">
       <div>
         <strong>
           {kind} · {describe}

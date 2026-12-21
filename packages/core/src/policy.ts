@@ -416,6 +416,10 @@ export type Prompt = {
   factCount?: number;
   eventAnswer?: string;
   habits?: { lateSleeper: boolean };
+  // MOMO-US-114, long-term memory on. `sensitive`: this message has a kind of information that is never kept, so the
+  // reply must not promise to remember it. `asked`: the user asks whether something was remembered, and only the
+  // context counts as saved.
+  memoryNote?: 'sensitive' | 'asked';
   persona: string;
   tone: string;
   input: string;

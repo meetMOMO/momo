@@ -7,7 +7,15 @@ import {
   type Transaction,
   type TurnRow
 } from '@meetmomo/momo-database';
-import { baseline, describe, version, type Kind, type Screening, type Vad } from '@meetmomo/momo-core';
+import {
+  baseline,
+  describe,
+  unsavedSensitive,
+  version,
+  type Kind,
+  type Screening,
+  type Vad
+} from '@meetmomo/momo-core';
 
 export type Session = { user: string; id: string };
 // `select *` from accounts and `returning *` from turns, derived from the table definitions (see Row).
@@ -142,18 +150,36 @@ export async function register(
 }
 
 // A separate delivery cursor lets safety responses overtake an unresolved normal turn without hiding its later result.
-export async function read(tx: Transaction, conversationId: string, after: number) {
+export async function read(
+  tx: Transaction,
+  conversationId: string,
+  after: number,
+  account: Pick<Account, 'memory' | 'memory_version'>
+) {
   const info = await conversation(tx, conversationId);
-  const replies = await tx.execute<{
+  const rows = await tx.execute<{
     reply_id: string;
     client_message_id: string;
     input: string;
     reply: string;
     kind: Kind;
     cursor: number;
+    memory_version: number;
   }>(sql`
-    select reply_id,client_message_id,input,reply,kind,cursor from turns where conversation_id=${conversationId}
+    select reply_id,client_message_id,input,reply,kind,cursor,memory_version from turns where conversation_id=${conversationId}
     and state='committed' and removed_at is null and cursor>${after} order by cursor limit 100`);
+  // MOMO-US-114: a message with a kind of information that is never kept, sent while long-term memory is on, carries
+  // `unsaved` so the page can say so once. Worked out from the message on every read. Nothing about it is stored.
+  const replies = {
+    rows: rows.rows.map(({ memory_version, ...row }) =>
+      account.memory &&
+      memory_version === account.memory_version &&
+      row.kind === 'normal' &&
+      unsavedSensitive(row.input)
+        ? { ...row, unsaved: true as const }
+        : row
+    )
+  };
   const pending = await tx.execute<{
     client_message_id: string;
     state: string;

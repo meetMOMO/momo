@@ -4,10 +4,13 @@ import {
   asksIfHuman,
   humanAnswer,
   canonicalColor,
+  claimsRemembered,
   defaultAgent,
   defaultVoice,
   englishPreference,
+  memoryNoteRule,
   messages,
+  noRecord,
   questionText,
   reviewReasons,
   reviewVerdict,
@@ -135,6 +138,8 @@ export function conversation(prompt: Prompt): Message[] {
           : '时间灵活时，尊重用户已确认的晚睡作息，活动优先安排在下午或傍晚，不建议早起、早睡或调整作息。'
       );
   }
+  // MOMO-US-114: what is and is not kept, stated for this turn only.
+  if (prompt.memoryNote) guidance.push(memoryNoteRule(prompt.memoryNote, english ? 'en' : 'zh-CN'));
   const messages: Message[] = [{ role: 'system', content: guidance.join('\n') }];
   for (const turn of prompt.history ?? [])
     messages.push({ role: 'user', content: turn.input }, { role: 'assistant', content: turn.reply });
@@ -185,6 +190,9 @@ export function prepareDraft(prompt: Prompt, draft: string) {
     ];
   const roleColor = roleColorReply(prompt, draft);
   if (roleColor) return roleColor;
+  // MOMO-US-114: nothing at all is stored for this user, so a draft that says it remembered is not true. Say what is.
+  if (prompt.memoryNote === 'asked' && !prompt.context.length && !prompt.userName && claimsRemembered(draft))
+    return noRecord(language);
   if (prompt.mode === 'listen') {
     const statement = /[?？]/.test(draft) ? draft.match(/^[^?？]+(?:[。！!]|\.(?=\s|$))/u)?.[0].trim() : draft;
     // Question-only drafts can otherwise repeat the same fallback on every follow-up.

@@ -2,6 +2,7 @@ import { VoiceInput, type StopVoice } from './voice-input';
 import { ChannelsPanel, announceChange, useSpeech, tabId, type SpeechMode, type SpeechState } from './channels';
 import { api, RequestError, localChat, chatApi, chatPath, accountChannel } from './chat-api';
 import { MemoryPanel, Progress, type Receipt } from './memory-panel';
+import { PendingNotice, revealCandidate } from './pending-notice';
 import { AgentPanel, type Agent } from './agent-panel';
 import { ModelPicker, useLocalModel, type ModelSelection } from './model-picker';
 import { LanguagePicker, uiText, useUiLanguage, type UiKey, type UiLanguage } from './i18n';
@@ -39,6 +40,7 @@ import type {
   History,
   OnboardingChoice,
   OnboardingHintResult,
+  PendingReview,
   Reply,
   SpeakerModel
 } from '@meetmomo/momo-contract';
@@ -293,6 +295,8 @@ function Transcript({
   }, [audible]);
   const path = `/conversations/${id}`;
   const [history, setHistory] = useState<History>();
+  // MOMO-US-114: only the first message of this conversation that holds an unsaved kind of information gets the notice.
+  const firstUnsaved = history?.replies.find(reply => reply.unsaved)?.reply_id;
   // Check the conversation's data version before restoring a draft from a previous visit.
   const restoring = saved?.dataVersion !== undefined && saved.dataVersion !== history?.dataVersion;
   const draft = restoring ? '' : (saved?.text ?? '');
@@ -690,6 +694,7 @@ function Transcript({
           )}
           {history?.replies.map(item => {
             const playing = speech.playing === item.reply_id;
+            const unsavedNotice = item.unsaved && item.reply_id === firstUnsaved;
             const readable = audible && item.kind === 'normal';
             const pending = readable && submitted.current.has(item.client_message_id);
             return (
@@ -699,6 +704,7 @@ function Transcript({
                 language={language}
                 recordingUrl={recordings.current.get(item.client_message_id)}
                 expire={expireFeedback}
+                unsavedNotice={unsavedNotice}
                 playing={playing}
                 narration={pending ? 'pending' : playing ? speech.narration : undefined}
                 read={
@@ -909,6 +915,9 @@ export default function Chat() {
   const [creating, setCreating] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
+  // Memory suggestions waiting for a decision (MOMO-US-113), reported by the memory panel from its own list.
+  const [pending, setPending] = useState<PendingReview>();
+  const [reveal, setReveal] = useState<{ id: string; at: number }>();
   const sidebar = useRef<HTMLElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   // Keep unsent text in this tab only. Account changes and data deletion clear it.
@@ -935,6 +944,10 @@ export default function Chat() {
       document.title = previous;
     };
   }, [language]);
+  // The panel is mounted but hidden on narrow screens, so wait for it to open before moving to the suggestion.
+  useEffect(() => {
+    if (reveal) return revealCandidate(reveal.id);
+  }, [reveal]);
   const reloadAccount = useRef(() => {
     stopVoice();
     setActiveThreads({});
@@ -953,6 +966,8 @@ export default function Chat() {
     setChangingPassword(false);
     setMenuOpen(false);
     setInspectorOpen(false);
+    setPending(undefined);
+    setReveal(undefined);
     setGuide(false);
     setGuideTarget(undefined);
     setOnboardingFailed(false);
@@ -1405,6 +1420,17 @@ export default function Chat() {
             />
           )}
           <section className="chat-center" aria-label={uiText(language, 'chat')}>
+            {pending && (
+              <PendingNotice
+                pending={pending}
+                open={id => {
+                  setMenuOpen(false);
+                  setGuide(false);
+                  setInspectorOpen(true);
+                  setReveal({ id, at: Date.now() });
+                }}
+              />
+            )}
             {!current ? (
               <div className="welcome">
                 <img src="/momo.svg" alt="" width="52" />
@@ -1534,6 +1560,7 @@ export default function Chat() {
                 key={`${account.user}/${memoryRevision}`}
                 user={account.user}
                 openGuide={openGuide}
+                onPending={setPending}
                 speakerModel={speakerModel}
                 speakerPersonRemoved={personId => {
                   for (const speaker of speakerStore.values()) speaker.removeIdentityPerson(personId);
