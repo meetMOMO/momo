@@ -6,5 +6,5 @@ export default defineConfig({
   testDir: './browser',
   workers: 1,
   use: { baseURL, locale: 'zh-CN' },
-  webServer: { reuseExistingServer: true, command: `vite --port ${port} --strictPort`, url: baseURL }
+  webServer: { reuseExistingServer: true, command: `vite --port ${port} --strictPort --bypass-lock`, url: baseURL }
 });

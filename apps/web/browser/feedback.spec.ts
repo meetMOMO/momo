@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
+import { requireStack } from './stack';
+
+requireStack();
 
 // MOMO-US-012 · one-tap feedback on a delivered reply. Runs against the local chat (/local) of the disposable stack,
 // with a stand-in model (apps/web/browser/fake-model.mjs). Every test registers its own account and erases it.
@@ -184,7 +187,12 @@ for (const language of ['zh-CN', 'en'] as const) {
         await expect(consent).toBeDisabled();
         await note.fill('太冷淡了，我的邮箱 a@b.co');
         await expect(consent).toBeEnabled();
+        // The button is also disabled while the request is in flight, so wait for the save itself before reading back.
+        const saved = page.waitForResponse(
+          response => response.url().endsWith('/feedback') && response.request().method() === 'PUT'
+        );
         await article.getByRole('button', { name: t.saveNote }).click();
+        expect((await saved).ok()).toBe(true);
         await expect(article.getByRole('button', { name: t.saveNote })).toBeDisabled();
         let stored = (await history(page, thread))[0].feedback!;
         expect(stored).toMatchObject({ category: 'wrong_tone', note: '太冷淡了，我的邮箱 a@b.co', improve: false });

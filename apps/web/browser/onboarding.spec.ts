@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
+import { requireStack } from './stack';
+
+requireStack();
 
 // MOMO-US-112 · first-run explanation of what Momo can remember, and the one reminder after skipping it.
 // Runs against the developer-style local chat (/local), where every test registers its own fresh account. Messages

@@ -53,7 +53,7 @@ pnpm dev              # 同一目标，持续输出日志
 
 **发送范围。** 当前消息、角色和相关获准事实用于生成。近期历史只取本会话同一接收方和模型的已审普通问答，最多 8 轮、合计 4000 字符。生成和草稿审核使用同一目标，每次最多等待 60 秒。使用外部服务可能计费，不自动重试或改用其他服务。危机信号另走预设分流。只用虚构资料，勿开放开发端口。开发库保留消息，能管理该库或 Docker 的人员可读取记录。
 
-`/api/local` 只在 `momo` 开发栈开放。`/chat` 仍使用模拟服务和独立登录信息。签名演练和评估不启用本机账号，Pages 静态构建不含两个聊天入口。`pnpm test:browser` 默认不调用真实模型。以下命令按需运行，使用独立临时账号，结束时请求删除测试账号数据：
+`/api/local` 只在 `momo` 开发栈开放。`/chat` 仍使用模拟服务和独立登录信息。签名演练和评估不启用本机账号，Pages 静态构建不含两个聊天入口。`pnpm test:browser` 默认不调用真实模型，并跳过需要替身模型的 account、feedback、onboarding、protection 四个规格。`pnpm test:browser:stack [规格名]` 新建临时项目，用[替身模型](../apps/web/browser/fake-model.mjs)答复，设置 `MOMO_TEST_STACK=1` 跑完整套件，结束后自动清理。端口默认取空闲端口，可用 `MOMO_WEB_PORT`、`MOMO_API_PORT` 指定；已设置的 `COMPOSE_FILE` 决定镜像标签。CI 在 `pnpm test:browser` 之后用它只跑这四个规格。以下命令按需运行，使用独立临时账号，结束时请求删除测试账号数据：
 
 ```bash
 MOMO_TEST_OLLAMA=1 pnpm test:browser local.spec.ts

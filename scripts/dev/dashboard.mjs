@@ -15,7 +15,7 @@ const files = new Map([
 // Only an explicit click sends a synthetic request. Polling status never enqueues work.
 export async function probe() {
   const start = performance.now();
-  const res = await fetch(`${address(web)}/api/probe`, {
+  const res = await fetch(`${address({ port: Number(process.env.MOMO_WEB_PORT ?? web.port) })}/api/probe`, {
     method: 'POST',
     redirect: 'error',
     signal: AbortSignal.timeout(10000),

@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type APIResponse, type Page } from '@playwright/test';
+import { requireStack } from './stack';
+
+requireStack();
 
 // MOMO-US-013 · AI disclosure, the way to complain and leave, and the rest reminder. Runs against the local chat
 // (/local) of the disposable stack, with a stand-in model (apps/web/browser/fake-model.mjs). Every test registers its
@@ -244,6 +247,21 @@ for (const language of ['zh-CN', 'en'] as const) {
       const { thread } = await register(page);
       try {
         await open(page, language, thread);
+        // The page polls the model status and the memory list on timers, so every 10-minute jump fires hundreds of
+        // requests. While the clock jumps, answer each from one real response (the model only once it is ready), so a
+        // loaded stack is not flooded and the final send does not queue behind them. The send itself is real.
+        const polled = ['**/api/local/model', '**/api/local/memory'];
+        const cached = new Map<string, APIResponse>();
+        for (const pattern of polled)
+          await page.route(pattern, async route => {
+            if (route.request().method() !== 'GET') return route.fallback();
+            const hit = cached.get(pattern);
+            if (hit) return route.fulfill({ response: hit });
+            const response = await route.fetch();
+            if (response.ok() && (pattern.endsWith('/memory') || (await response.json()).state === 'ready'))
+              cached.set(pattern, response);
+            return route.fulfill({ response });
+          });
         const input = composer(page, language);
         const reminder = page.locator('.rest-reminder');
         const draft = '这是还没发出的草稿，提醒出现后不能丢';
@@ -292,12 +310,13 @@ for (const language of ['zh-CN', 'en'] as const) {
         await expect(input).toHaveValue(draft + '。');
         // Sending still works with the reminder on screen. The page clock runs on its own again for the reply.
         await page.clock.resume();
-        // The model status check ran hundreds of times during the jumps. Wait for it to settle before sending.
+        for (const pattern of polled) await page.unroute(pattern);
+        // The model status comes from the stack again. Wait for it before sending.
         await expect(page.locator('.chat-center').getByText(t.model, { exact: true }).first()).toBeVisible({
           timeout: 25_000
         });
         await input.press('Enter');
-        await expect(page.getByRole('log')).toContainText('我在听。');
+        await expect(page.getByRole('log')).toContainText('我在听。', { timeout: 30_000 });
       } finally {
         await erase(page);
       }
