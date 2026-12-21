@@ -70,7 +70,7 @@ pnpm eval:understand --batch=v05 --labels=.review-kits/v05-return --out=/tmp/mom
 
 [009 AC1、AC6](../stories/conversation/MOMO-US-009-turn-intent.md#验收标准)的实机诊断，不是验收。`approvedModels` 为空，产品路径的 `share` 和 `recall` 标签不会出现：规则只产出 `vent`、`advice`、`correct`、`task`，模型只有登记后才参与。本节在开发机用 `MOMO_UNDERSTAND_TRIAL=true` 的方式把 `qwen3:8b` 接成意图模型，只看标签、回应方式和个人资料有没有进入模型输入。**没有登记任何模型**，此前人工留出验收（209 AC1、AC6）不受影响，两条 AC 仍为 ⚠️。
 
-**环境。** 2026-12-21 16:07–16:15（Asia/Shanghai），基础提交 `b8bde16` 加未提交的工作区，Node v26.12.0，规则版本 `understand-8`，Ollama `qwen3:8b`（摘要 `500a1f067a9f`）同时担任意图、生成、输入检查和审核。一次性 Postgres，账号全是虚构的临时账号。机器同时跑其他项目的任务，1 分钟平均负载 26–52。运行 `node scripts/live-diagnostic.mjs intent`，代码在[实机诊断](../../apps/api/tests/intent-live.local.ts)。
+**环境。** 2026-12-21 16:07–16:15（Asia/Shanghai），基础提交 `b8bde16` 加未提交的工作区（改动已在 `87a09d3` 提交），Node v26.12.0，规则版本 `understand-8`，Ollama `qwen3:8b`（摘要 `500a1f067a9f`）同时担任意图、生成、输入检查和审核。一次性 Postgres，账号全是虚构的临时账号。机器同时跑其他项目的任务，1 分钟平均负载 26–52。运行 `node scripts/live-diagnostic.mjs intent`，代码在[实机诊断](../../apps/api/tests/intent-live.local.ts)。
 
 **准入核对。** 与 `compose.ts` 相同的准入函数 `admitModel`，同一模型：不带试验标志返回 `use=false`、原因 `unapproved`；带试验标志返回 `use=true`、原因 `trial`。因此默认产品路径不会让模型标注，本节的标签都来自试验接入的意图模型，或来自规则。
 

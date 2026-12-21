@@ -73,7 +73,7 @@
 
 [007 AC4](../stories/conversation/MOMO-US-007-language.md#验收标准) 的实测部分。本节是诊断：只测本机模型在产品路径上的语言选择与整句回复语言，不含语气盲评和独立安全回归，不能让 AC4 转为通过。
 
-**环境。** 2026-12-21 15:55–16:07（Asia/Shanghai），基础提交 `b8bde16` 加未提交的工作区；Node v26.12.0，规则版本 `understand-8`（意图模型关闭，只用规则），Ollama `qwen3:8b`（摘要 `500a1f067a9f`）同时担任生成、输入检查和审核；一次性 Postgres。机器同时跑其他项目的任务，批次期间 1 分钟平均负载 26–52（macOS arm64，10 核，32 GB）。
+**环境。** 2026-12-21 15:55–16:07（Asia/Shanghai），基础提交 `b8bde16` 加未提交的工作区（改动已在 `87a09d3` 提交）；Node v26.12.0，规则版本 `understand-8`（意图模型关闭，只用规则），Ollama `qwen3:8b`（摘要 `500a1f067a9f`）同时担任生成、输入检查和审核；一次性 Postgres。机器同时跑其他项目的任务，批次期间 1 分钟平均负载 26–52（macOS arm64，10 核，32 GB）。
 
 **方法。** [题集与评分](../../apps/api/tests/language-live.local.ts)在跑前按 AC 文字固定，其后没有改题：每题新账号、新会话，走本机登录、`/conversations/:id/turns`、真实引擎和真实模型，只记录计数与编号。运行 `node scripts/live-diagnostic.mjs language`。预期语言按 AC1 的优先级确定：明确请求优先，其次看本句主句语言，短回应（OK、嗯）跟随上一句。所有题与既有调参样本（`language.spec.ts`、`local.integration.ts`、试聊卡 L1–L4）互不相同，也未参考此前的任何评分结果。
 

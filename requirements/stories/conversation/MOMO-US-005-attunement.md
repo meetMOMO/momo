@@ -1,7 +1,7 @@
 ---
 id: MOMO-US-005
 title: 跟上情绪转折，尊重倾听和建议的选择
-status: In Review
+status: In Progress
 priority: Critical
 epic: MOMO-EPIC-001
 created: 2026-12-17

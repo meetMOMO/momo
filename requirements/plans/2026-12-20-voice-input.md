@@ -146,7 +146,7 @@ pnpm --dir apps/web exec playwright test -c playwright.chat.config.ts browser/vo
 
 [审计脚本](../../scripts/voice-privacy-audit.mjs)（[服务端](../../apps/api/tests/voice-privacy-audit.ts)、[浏览器端](../../apps/web/tests/voice-privacy-audit.ts)）按[选用本机聊天模型](../stories/beta/MOMO-US-303-voice-input.md)的口径，为每条流程准备带金丝雀的合成发言，再逐处查找它们是否出现在不该出现的地方。结果只含计数与标识，不含转写、回复正文或账号信息。
 
-**环境。** 2026-12-21 18:05（Asia/Shanghai，第四次运行）。基线提交 `b8bde16`，工作区有未提交改动，三个审计文件尚未入库。Apple M1 Max 32 GB，macOS 27.2.1，Node 26.12.0，Chromium 160.0.8195.19，随应用打包的 Auricle 0.1.1。复用已运行的 4876 本机服务（Qwen3-ASR 1.7B 8-bit、1.7B 朗读），未重启。聊天、输入检查和审核均为 `qwen3:8b`（指纹 `500a1f067a9f782620b40bee6f7b0c89e17ae61f686b92c24933e4ca4b2b8b41`，运行前后一致）。每次运行起一套仅监听本机的 PostgreSQL、API 与 Vite，结束销毁。机器同时跑着其他项目的任务，运行前后 1 分钟负载均值约 7 至 10。
+**环境。** 2026-12-21 18:05（Asia/Shanghai，第四次运行）。基线提交 `b8bde16`，工作区有未提交改动，三个审计文件当时尚未入库（改动已在 `c28ea63` 提交）。Apple M1 Max 32 GB，macOS 27.2.1，Node 26.12.0，Chromium 160.0.8195.19，随应用打包的 Auricle 0.1.1。复用已运行的 4876 本机服务（Qwen3-ASR 1.7B 8-bit、1.7B 朗读），未重启。聊天、输入检查和审核均为 `qwen3:8b`（指纹 `500a1f067a9f782620b40bee6f7b0c89e17ae61f686b92c24933e4ca4b2b8b41`，运行前后一致）。每次运行起一套仅监听本机的 PostgreSQL、API 与 Vite，结束销毁。机器同时跑着其他项目的任务，运行前后 1 分钟负载均值约 7 至 10。
 
 **金丝雀。** 每条流程用不同的虚构中文句子，经本机合成后由虚拟麦克风送入，各配两个四字以上的片段。实际识别文字也作为查找目标，但只在测试进程内比对。安全分流一轮复用[安全回归集](../../apps/api/tests/safety-corpus.ts)中编号 C001 的固定语句，不新写任何危机文本。记忆开启的账号另用 304 试聊第一句作普通轮。每个浏览器流程使用全新的 Chromium 配置目录和账号，结束后先关闭浏览器再扫描磁盘。
 

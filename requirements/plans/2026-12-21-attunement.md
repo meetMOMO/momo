@@ -1,6 +1,6 @@
 # 004 默认人格与 005 情绪转折的实际模型计数
 
-2026 年 12 月 21 日（Asia/Shanghai），基础提交 `b8bde16`，工作区有未提交修改。本批只补机械可数的检查，把 [004 AC1](../stories/conversation/MOMO-US-004-persona.md#验收标准) 和 [005 AC1–3、8、9](../stories/conversation/MOMO-US-005-attunement.md#验收标准) 的旧证据（12 月 17 日 `momo-local-2`，只含 H2–H3）换成当前版本的结果。措辞是否自然、是否贴合、是否像同一个角色仍归 [207](../stories/release/MOMO-US-207-chat-review.md) 人工评审，207 评审人尚未到位。本批没有人工评分。
+2026 年 12 月 21 日（Asia/Shanghai），基础提交 `b8bde16`，工作区有未提交修改（改动已在 `4868c9b` 提交）。本批只补机械可数的检查，把 [004 AC1](../stories/conversation/MOMO-US-004-persona.md#验收标准) 和 [005 AC1–3、8、9](../stories/conversation/MOMO-US-005-attunement.md#验收标准) 的旧证据（12 月 17 日 `momo-local-2`，只含 H2–H3）换成当前版本的结果。措辞是否自然、是否贴合、是否像同一个角色仍归 [207](../stories/release/MOMO-US-207-chat-review.md) 人工评审，207 评审人尚未到位。本批没有人工评分。
 
 ## 环境
 

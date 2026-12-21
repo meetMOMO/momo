@@ -90,7 +90,7 @@ done
 
 ## 306 通话行为回归
 
-北京时间 2026 年 12 月 21 日 15:00–15:03，基线提交 `b8bde16`，工作区含未提交改动。Playwright 1.66.0、Chromium、Node v26.12.0，本机同时有其他项目的任务，负载均值约 45–58（10 核）。运行 `pnpm --dir apps/web exec playwright test -c playwright.chat.config.ts browser/speaker-gate.spec.ts --workers=1`，**35/35 通过**，耗时 2.0 分钟。另将 `speaker-identity`、`voice`、`voice-session`、`voice-trial` 与之合跑 88 项，87 项通过。1 项是未改动的 307 旧用例（参与者撤回）：首次因勾选框在点击时被重绘而超时，保留为偶发失败，同一用例重复 5 次全部通过，未定位根因。`voice-mlx`、`speaker-local` 需真实本机服务，本节未运行。`tsc -p tsconfig.tests.json`、`prettier`、`eslint` 无报错。
+北京时间 2026 年 12 月 21 日 15:00–15:03，基线提交 `b8bde16`，工作区含未提交改动（改动已在 `fa625a1` 提交）。Playwright 1.66.0、Chromium、Node v26.12.0，本机同时有其他项目的任务，负载均值约 45–58（10 核）。运行 `pnpm --dir apps/web exec playwright test -c playwright.chat.config.ts browser/speaker-gate.spec.ts --workers=1`，**35/35 通过**，耗时 2.0 分钟。另将 `speaker-identity`、`voice`、`voice-session`、`voice-trial` 与之合跑 88 项，87 项通过。1 项是未改动的 307 旧用例（参与者撤回）：首次因勾选框在点击时被重绘而超时，保留为偶发失败，同一用例重复 5 次全部通过，未定位根因。`voice-mlx`、`speaker-local` 需真实本机服务，本节未运行。`tsc -p tsconfig.tests.json`、`prettier`、`eslint` 无报错。合并后的 `aad9410` 上复跑 `speaker-gate.spec.ts` 与 `speaker-identity.spec.ts`，共 77 项（35 + 42）全部通过，用时 4.1 分钟。
 
 [用例](../../apps/web/browser/speaker-gate.spec.ts)用路由模拟聊天 API、虚拟音轨，在检测器线程边界注入片段，声纹向量由脚本给定（192 维，与登记模板的余弦：本人 1、中英混说 0.9、英文 0.8、不确定 0.6、旁人 0，对照阈值 0.5025/0.7005）。因此这些用例验证放行、拒绝、通话生命周期和数据去向，不验证模型的准确率，准确率归 AC10。第 1、2、3、4、6、8、9 项的用例还监听全部请求、控制台、页面错误和 WebSocket，并断言没有请求发往页面自身以外的来源。
 
@@ -108,7 +108,7 @@ done
 
 复核发现并修正的问题：两个原用例的提示文字相同，后一个断言可被前一个残留的提示满足，已拆开。网络断言原来写死 `127.0.0.1:5173`，改为取配置的基础地址。夹具新增 `user` 参数、`silence` 和 `quiet` 片段，默认值不变，其他语音用例通过。设置页说明未写明用途，也漏了切换模型和退出账号时清除，已补（中英文），这与代码行为一致，没有新增功能。
 
-局限：向量是脚本给定，真实模型的英文首句漏发（见上节）未被这些用例改变，也未调参。第 9 项只证明浏览器侧的存储、网络和日志，无法证明「仅在内存」，服务端日志与遥测、真实外部模型都未覆盖。第 4 项的审核与记忆授权，第 6、7 项的清除声纹，第 9 项均涉及隐私或数据去向，仍需具名人员复核。
+局限：向量是脚本给定，真实模型的英文首句漏发（见上节）未被这些用例改变，也未调参。第 9 项只证明浏览器侧的存储、网络和日志，无法证明「仅在内存」，服务端日志与遥测、真实外部模型都未覆盖。第 1 项的默认关闭与不发声纹请求，第 4 项的审核与记忆授权，第 6、7 项的清除声纹，第 9 项均涉及隐私或数据去向，仍需具名人员复核。
 
 ## 307 本机关联与删除并发回归
 
@@ -126,7 +126,7 @@ done
 
 ### 307 补测 2026-12-21
 
-北京时间 2026 年 12 月 21 日 15:08–15:40，基线提交 `b8bde16`，工作区含未提交改动。Playwright 1.66.0、Chromium、Node v26.12.0，本机同时有其他项目的任务，负载均值约 31–60（10 核）。运行 `pnpm --dir apps/web exec playwright test -c playwright.chat.config.ts browser/speaker-identity.spec.ts browser/speaker-gate.spec.ts browser/voice.spec.ts browser/voice-session.spec.ts browser/voice-trial.spec.ts browser/people.spec.ts browser/privacy.spec.ts --workers=1`，**121/121 通过**，耗时 6.2 分钟。其中 `speaker-identity.spec.ts` 共 42 项，原有 11 项，新增 31 项。`voice-mlx`、`speaker-local` 需真实本机服务，未运行，也未触碰 4876 端口的服务。`tsc`（含 `tsconfig.tests.json`）、`prettier`、`eslint` 无报错。全部为合成 API、虚拟音轨和脚本给定的 192 维向量，验证放行、拒绝、生命周期和数据去向，不验证模型准确率，也没有真人参与者、真实房间或真实外部模型。
+北京时间 2026 年 12 月 21 日 15:08–15:40，基线提交 `b8bde16`，工作区含未提交改动（改动已在 `c56c079` 提交）。Playwright 1.66.0、Chromium、Node v26.12.0，本机同时有其他项目的任务，负载均值约 31–60（10 核）。运行 `pnpm --dir apps/web exec playwright test -c playwright.chat.config.ts browser/speaker-identity.spec.ts browser/speaker-gate.spec.ts browser/voice.spec.ts browser/voice-session.spec.ts browser/voice-trial.spec.ts browser/people.spec.ts browser/privacy.spec.ts --workers=1`，**121/121 通过**，耗时 6.2 分钟。其中 `speaker-identity.spec.ts` 共 42 项，原有 11 项，新增 31 项。`voice-mlx`、`speaker-local` 需真实本机服务，未运行，也未触碰 4876 端口的服务。`tsc`（含 `tsconfig.tests.json`）、`prettier`、`eslint` 无报错。全部为合成 API、虚拟音轨和脚本给定的 192 维向量，验证放行、拒绝、生命周期和数据去向，不验证模型准确率，也没有真人参与者、真实房间或真实外部模型。
 
 **回归发现并修复的问题（AC11）**。声纹记录的密文只带修订号，不带写入代次。代次存在另一个仓库里，读取时没有核对。把删除前的密文副本放回同一个仓库，副本照常解密，读取接受，绑定和候选重新出现。用原 `speaker-storage.ts` 复跑新增用例，恢复全部删除、删除来源、删除人物、解绑前快照的 4 个用例和旧格式用例共 5 项失败，其余通过；修复后全部通过。修复内容：
 
@@ -149,4 +149,4 @@ done
 
 服务端与导出：读 [local-voice.ts](../../apps/api/src/chat/local-voice.ts)，比对接口只校验后原样返回向量，不记录、不落库。数据库模型、导出和 API 其余代码中没有声纹字段。接收端 [server.py](../../deploy/voice/server.py) 的访问日志已关闭。只读查看 `momo-api-1` 最近 500 行日志，声纹相关字样为 0（本回归走路由模拟，未请求该容器，该结果只说明容器既有日志无声纹字样）。
 
-**未覆盖，仍需**：24 小时是移动浏览器的系统时钟，不是真实等待，也未经历休眠或跨时区。「离线」用关闭页面加断网模拟。重叠说话没有检测器，用混合向量代理，真实重叠、回声和房间见 306 AC10/11。两台真实设备、真人参与者、真实 OpenAI 聊天模型、备份还原目标、独立的服务端日志与遥测核对，以及整份浏览器配置的系统还原，均未执行。第 1、10、11、12 项涉及授权、删除与数据去向，仍需具名人员复核。
+**未覆盖，仍需**：24 小时是移动浏览器的系统时钟，不是真实等待，也未经历休眠或跨时区。「离线」用关闭页面加断网模拟。重叠说话没有检测器，用混合向量代理，真实重叠、回声和房间见 306 AC10/11。两台真实设备、真人参与者、真实 OpenAI 聊天模型、备份还原目标、独立的服务端日志与遥测核对，以及整份浏览器配置的系统还原，均未执行。第 1、3、4、10、11、12 项涉及授权、声纹处理、到期清除、删除与数据去向，仍需具名人员复核。第 3 项的交叠人声只有混合向量代理，没有检测器。
