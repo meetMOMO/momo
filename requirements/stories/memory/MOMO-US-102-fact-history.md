@@ -1,11 +1,11 @@
 ---
 id: MOMO-US-102
 title: 事实来源、更正与记忆开关
-status: In Review
+status: Done
 priority: High
 epic: MOMO-EPIC-002
 created: 2026-12-16
-updated: 2026-12-19
+updated: 2026-12-21
 tags: [memory, web]
 dependsOn: [MOMO-US-002, MOMO-US-101]
 ---

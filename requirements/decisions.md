@@ -55,3 +55,9 @@ API 和 Worker 统一使用 Drizzle ORM 与 `pg` 访问 PostgreSQL。两者共�
 ## D-13 调度、配置与观测
 
 2026-12-17 确定：轮次调度改为每次查询一次 `ready_turn_users`，只返回有可领取轮次的账号标识，不再每秒逐个账号加锁轮询，重启后不必等用户重新登录。在途调用的复查只在确认轮次失效或准入撤销时中止，数据库瞬时错误不再占住租约。API 的全部环境变量由 `config.ts` 校验后装配，非法值直接拒绝启动。每轮记录分阶段耗时（`turns.timings`，不含内容），`latency_health` 汇总 P50 与 P95，超过发布目标时告警。日志统一为结构化 JSON，只含标识、计数、耗时和错误码。
+
+## D-14 安全分流拆成机制与运营就绪
+
+2026-12-21 确定：[002](stories/conversation/MOMO-US-002-safe-delivery.md) 只保留分流、降级和交付的六项机制验收。留出集验收、逐例人工复核、具名值班和故障参数五项移到 [011](stories/conversation/MOMO-US-011-safety-readiness.md)。拆分前有 22 条故事直接或间接依赖 002，功能故事只用到分流机制，却要一起等安全负责人的人工项。拆分后功能故事依赖 002，[准入 206](stories/release/MOMO-US-206-trial-admission.md)、[问候 301](stories/beta/MOMO-US-301-greeting.md) 和[朗读 302](stories/beta/MOMO-US-302-speech.md) 另外依赖 011，`pnpm test-scripts` 检查这组依赖。五项的结果和证据原样移入，未通过的仍未通过，真实用户的门槛没有降低。
+
+随之结项的有 002、003、102、103、104、105、106、109。它们的证据大多来自合成数据和本机模型。Done 只表示验收项有证据，不表示可以向真实用户开放，开放范围仍按[准入清单](verification-report.md#真实用户准入)核对。

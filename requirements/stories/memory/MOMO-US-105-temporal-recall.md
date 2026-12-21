@@ -1,11 +1,11 @@
 ---
 id: MOMO-US-105
 title: 分清最早、上一次、指定日期和现在
-status: In Review
+status: Done
 priority: Critical
 epic: MOMO-EPIC-002
 created: 2026-12-17
-updated: 2026-12-20
+updated: 2026-12-21
 tags: [memory, time, evaluation]
 dependsOn: [MOMO-US-102, MOMO-US-103]
 ---

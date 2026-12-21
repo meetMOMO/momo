@@ -85,7 +85,7 @@ pnpm eval:compare
 
 **此命令同样会调用配置的模型服务。** A 组经开发栈的 `/api/local` 走原产品路径，需先用相同的 `OPENAI_MODEL` 启动开发栈，地址默认 `http://127.0.0.1:4870/api/local`，可用 `MOMO_COMPARE_API` 覆盖。每个合成身份结束后请求全删。B、C 组在独立临时目录运行 Letta。报告的 `decision` 只在 B 或 C 全部达标时给出 `candidate`，盲评、隔离、删除、数据流和故障演练仍需另行核对。
 
-单独复验[跨会话连续性 006](../requirements/stories/conversation/MOMO-US-006-continuity.md#隔离评估记录)时，把下方占位值换成同一服务支持、且不同于 `OPENAI_MODEL` 的第二个模型名。
+单独复验[跨会话连续性 006](../requirements/plans/2026-12-20-continuity.md#隔离评估记录)时，把下方占位值换成同一服务支持、且不同于 `OPENAI_MODEL` 的第二个模型名。
 
 ```bash
 LETTA_EVAL_SECOND_MODEL='第二个模型名' pnpm eval:continuity
@@ -100,7 +100,7 @@ pnpm nx run @meetmomo/momo-eval:build
 node --test apps/eval/tests/letta-provider.integration.ts
 ```
 
-[006 本机双模型复验](../requirements/stories/conversation/MOMO-US-006-continuity.md#双模型与中断恢复)沿用上面的构建。开启下列选项后会额外运行 13 次本机生成，按顺序使用已安装的 `qwen3:0.6b` 和 `qwen3:8b`。两者默认都从 `127.0.0.1:11434` 读取，第一台服务的端口可用 `MOMO_CONTINUITY_FIRST_PORT` 指定。测试不会下载模型或使用外部密钥，缺少模型或两者摘要相同会失败。
+[006 本机双模型复验](../requirements/plans/2026-12-20-continuity.md#双模型与中断恢复)沿用上面的构建。开启下列选项后会额外运行 13 次本机生成，按顺序使用已安装的 `qwen3:0.6b` 和 `qwen3:8b`。两者默认都从 `127.0.0.1:11434` 读取，第一台服务的端口可用 `MOMO_CONTINUITY_FIRST_PORT` 指定。测试不会下载模型或使用外部密钥，缺少模型或两者摘要相同会失败。
 
 ```bash
 MOMO_CONTINUITY_OLLAMA=1 node --test apps/eval/tests/letta-provider.integration.ts
@@ -108,7 +108,7 @@ MOMO_CONTINUITY_OLLAMA=1 node --test apps/eval/tests/letta-provider.integration.
 
 #### 双账号与本机回退
 
-复验 [006 的账号隔离、审核与回退](../requirements/stories/conversation/MOMO-US-006-continuity.md#临时账号与产品审核)需要 Docker Compose、Node 26 和本机 Ollama。在 `127.0.0.1:11434` 预先安装 `qwen3:8b`，无需配置外部模型密钥。
+复验 [006 的账号隔离、审核与回退](../requirements/plans/2026-12-20-continuity.md#临时账号与产品审核)需要 Docker Compose、Node 26 和本机 Ollama。在 `127.0.0.1:11434` 预先安装 `qwen3:8b`，无需配置外部模型密钥。
 
 ```bash
 pnpm test:continuity

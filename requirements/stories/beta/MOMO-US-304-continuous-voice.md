@@ -3,9 +3,9 @@ id: MOMO-US-304
 title: 接通后连续说话，逐轮自动发送文字
 status: In Review
 priority: Medium
-epic: MOMO-EPIC-004
+epic: MOMO-EPIC-006
 created: 2026-12-20
-updated: 2026-12-20
+updated: 2026-12-21
 tags: [beta, asr, vad, web]
 dependsOn: [MOMO-US-001]
 ---
@@ -16,7 +16,7 @@ dependsOn: [MOMO-US-001]
 
 ## 范围边界
 
-遵循[本机语音输入约定](../../epics/MOMO-EPIC-004.md#本机语音输入)。电话图标直接接通连续对话，不再显示模式选择器。接通只对本次会话、当前账号和所示接收方生效。Momo 用文字回复，连续聊天不要求开启朗读。
+遵循[本机语音输入约定](../../epics/MOMO-EPIC-006.md#本机语音输入)。电话图标直接接通连续对话，不再显示模式选择器。接通只对本次会话、当前账号和所示接收方生效。Momo 用文字回复，连续聊天不要求开启朗读。
 
 Auricle 在浏览器内检测人声。短暂停顿后继续说，合并成一次发言。持续安静后，才把本次发言交给本机 ASR 转写。每次发言只发送一条非空的最终文字。用户无需点发送，也无需等 Momo 回复才能再开口。只发一条时可挂断后使用[单段录音 303](MOMO-US-303-voice-input.md)。两种模式都直接发送转写文字，需要发送前校对时使用键盘。
 
@@ -52,4 +52,4 @@ Auricle 在浏览器内检测人声。短暂停顿后继续说，合并成一次
 
 ## 依据
 
-[所属史诗](../../epics/MOMO-EPIC-004.md) · [Auricle 检测器接口](https://github.com/himanshu007-creator/auricle/blob/main/web/src/vad.ts) · [会话归属与去重](../conversation/MOMO-US-001-turn-recovery.md) · [安全分流](../conversation/MOMO-US-002-safe-delivery.md) · [中英切换](../conversation/MOMO-US-007-language.md) · [模型切换](../conversation/MOMO-US-008-model-switch.md)
+[所属史诗](../../epics/MOMO-EPIC-006.md) · [Auricle 检测器接口](https://github.com/himanshu007-creator/auricle/blob/main/web/src/vad.ts) · [会话归属与去重](../conversation/MOMO-US-001-turn-recovery.md) · [安全分流](../conversation/MOMO-US-002-safe-delivery.md) · [中英切换](../conversation/MOMO-US-007-language.md) · [模型切换](../conversation/MOMO-US-008-model-switch.md)

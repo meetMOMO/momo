@@ -3,7 +3,7 @@ id: MOMO-US-303
 title: 单段录音发送语音转写的文字
 status: In Review
 priority: Medium
-epic: MOMO-EPIC-004
+epic: MOMO-EPIC-006
 created: 2026-12-20
 updated: 2026-12-21
 tags: [beta, asr, vad, web]
@@ -16,7 +16,7 @@ dependsOn: [MOMO-US-001]
 
 ## 范围边界
 
-遵循[本机语音输入约定](../../epics/MOMO-EPIC-004.md#本机语音输入)。录音图标是单段录音入口，第一次点击开始，第二次点击结束。ASR 结果直接沿用文字消息提交入口，录音 Blob 只保存在当前页面，用于消息内回听。刷新页面后不保留录音附件。Auricle 在浏览器内检测人声，帮助排除静音和误触发。每次录完后麦克风关闭，下一条需要重新开始。
+遵循[本机语音输入约定](../../epics/MOMO-EPIC-006.md#本机语音输入)。录音图标是单段录音入口，第一次点击开始，第二次点击结束。ASR 结果直接沿用文字消息提交入口，录音 Blob 只保存在当前页面，用于消息内回听。刷新页面后不保留录音附件。Auricle 在浏览器内检测人声，帮助排除静音和误触发。每次录完后麦克风关闭，下一条需要重新开始。
 
 [连续聊天 304](MOMO-US-304-continuous-voice.md) 单独验收电话图标和持续收音。单段录音直接发送，不进入草稿确认流程。
 
@@ -46,4 +46,4 @@ dependsOn: [MOMO-US-001]
 
 ## 依据
 
-[所属史诗](../../epics/MOMO-EPIC-004.md) · [会话归属与去重](../conversation/MOMO-US-001-turn-recovery.md) · [中英试聊](../../plans/2026-12-17-multilingual.md) · [聊天输入框](../../../apps/web/src/chat.tsx)
+[所属史诗](../../epics/MOMO-EPIC-006.md) · [会话归属与去重](../conversation/MOMO-US-001-turn-recovery.md) · [中英试聊](../../plans/2026-12-17-multilingual.md) · [聊天输入框](../../../apps/web/src/chat.tsx)

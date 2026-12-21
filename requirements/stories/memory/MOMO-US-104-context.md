@@ -1,11 +1,11 @@
 ---
 id: MOMO-US-104
 title: 换个问法也能用上相关记忆
-status: In Review
+status: Done
 priority: Critical
 epic: MOMO-EPIC-002
 created: 2026-12-17
-updated: 2026-12-19
+updated: 2026-12-21
 tags: [memory, context, privacy]
 dependsOn: [MOMO-US-102, MOMO-US-103]
 ---

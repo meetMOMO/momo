@@ -1,11 +1,11 @@
 ---
 id: MOMO-US-103
 title: 忘记、导出与删除传播
-status: In Review
+status: Done
 priority: Critical
 epic: MOMO-EPIC-002
 created: 2026-12-16
-updated: 2026-12-17
+updated: 2026-12-21
 tags: [memory, privacy]
 dependsOn: [MOMO-US-102]
 ---

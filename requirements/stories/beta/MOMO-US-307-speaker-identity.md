@@ -3,7 +3,7 @@ id: MOMO-US-307
 title: 记录新声纹，由我确认关系图谱里对应的人
 status: In Review
 priority: Medium
-epic: MOMO-EPIC-004
+epic: MOMO-EPIC-006
 created: 2026-12-20
 updated: 2026-12-21
 tags: [beta, voice, people, privacy]
@@ -56,4 +56,4 @@ dependsOn: [MOMO-US-306, MOMO-US-110]
 
 ## 依据
 
-[所属史诗](../../epics/MOMO-EPIC-004.md) · [本机语音验证计划](../../roadmap.md#本机语音验证) · [人物确认与撤回](../memory/MOMO-US-110-people.md) · [关系图谱入口](../../../apps/web/src/people-panel.tsx) · [数据地图与删除验证](../../../docs/data-lifecycle.md)
+[所属史诗](../../epics/MOMO-EPIC-006.md) · [本机语音验证计划](../../roadmap.md#本机语音验证) · [人物确认与撤回](../memory/MOMO-US-110-people.md) · [关系图谱入口](../../../apps/web/src/people-panel.tsx) · [数据地图与删除验证](../../../docs/data-lifecycle.md)

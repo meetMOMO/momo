@@ -1,11 +1,11 @@
 ---
 id: MOMO-US-109
 title: 用另一种语言也能想起、更正和忘记同一件事
-status: In Review
+status: Done
 priority: High
 epic: MOMO-EPIC-002
 created: 2026-12-17
-updated: 2026-12-20
+updated: 2026-12-21
 tags: [memory, language, privacy]
 dependsOn: [MOMO-US-103, MOMO-US-104]
 ---

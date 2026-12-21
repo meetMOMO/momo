@@ -5,9 +5,9 @@ status: In Review
 priority: Critical
 epic: MOMO-EPIC-003
 created: 2026-12-16
-updated: 2026-12-20
+updated: 2026-12-21
 tags: [release, privacy, safety]
-dependsOn: [MOMO-US-003, MOMO-US-103, MOMO-US-202, MOMO-US-203, MOMO-US-204, MOMO-US-205, MOMO-US-207]
+dependsOn: [MOMO-US-003, MOMO-US-011, MOMO-US-103, MOMO-US-202, MOMO-US-203, MOMO-US-204, MOMO-US-205, MOMO-US-207]
 ---
 
 # 文本版真实用户准入与紧急停用
@@ -17,6 +17,8 @@ dependsOn: [MOMO-US-003, MOMO-US-103, MOMO-US-202, MOMO-US-203, MOMO-US-204, MOM
 ## 范围边界
 
 承接[评估报告](MOMO-US-201-evaluation.md)原有的情绪、删除前置和[发布决定](MOMO-US-203-release-decision.md)的预算、实际回退核验。两项 Beta 都关闭时验证。通过[207](MOMO-US-207-chat-review.md)核对人格、情绪、长期记忆和时间追问的实际回复。若启用[轮后整理](../memory/MOMO-US-106-memory-review.md)，另附该能力的授权、确认与删除验证。暂不开放可以完成报告和决定，本故事保持未通过。每次扩大范围或变更构建、配置、地区及接收方时重新核对受影响证据。公开发布另行评审。
+
+[安全运营就绪 011](../conversation/MOMO-US-011-safety-readiness.md)是直接前置。留出集验收、逐例人工复核、具名值班和故障参数任一项未完成时不放行。
 
 **当前缺口。** [API 配置](../../../apps/api/src/config.ts)已经支持候选档案、邀请、年龄、地区、cohort 和 receiver scope，并在合成环境中按请求重新检查。`pnpm test:admission` 已覆盖身份变更和撤回。真实用户入口仍需候选环境的实际接收方、四方确认和目标范围签署，当前保持关闭。沿用 [AC1、3、4 的合成记录](../../plans/2026-12-17-release.md#准入与恢复复测)，在候选配置上复验相应停用与回退路径。
 

@@ -3,7 +3,7 @@ id: MOMO-US-306
 title: 连续聊天时只听我的声音
 status: In Review
 priority: Medium
-epic: MOMO-EPIC-004
+epic: MOMO-EPIC-006
 created: 2026-12-20
 updated: 2026-12-21
 tags: [beta, voice, speaker-verification, privacy]
@@ -53,4 +53,4 @@ dependsOn: [MOMO-US-304]
 
 ## 依据
 
-[所属史诗](../../epics/MOMO-EPIC-004.md) · [本机语音验证计划](../../roadmap.md#本机语音验证) · [连续试聊](MOMO-US-304-continuous-voice.md#连续试聊) · [数据生命周期](../../../docs/data-lifecycle.md) · [ONNX 模型文件](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models)
+[所属史诗](../../epics/MOMO-EPIC-006.md) · [本机语音验证计划](../../roadmap.md#本机语音验证) · [连续试聊](MOMO-US-304-continuous-voice.md#连续试聊) · [数据生命周期](../../../docs/data-lifecycle.md) · [ONNX 模型文件](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models)

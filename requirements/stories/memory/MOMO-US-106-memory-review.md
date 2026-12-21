@@ -1,11 +1,11 @@
 ---
 id: MOMO-US-106
 title: 对话后整理经历，用户确认记忆变化
-status: In Review
+status: Done
 priority: High
 epic: MOMO-EPIC-002
 created: 2026-12-17
-updated: 2026-12-19
+updated: 2026-12-21
 tags: [memory, worker, web]
 dependsOn: [MOMO-US-101, MOMO-US-103, MOMO-US-104, MOMO-US-105]
 ---

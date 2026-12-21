@@ -9,7 +9,7 @@ title: 文本 MVP 评估与发布
 
 ## 范围边界
 
-v0.5 先用[七天试聊 210](../stories/release/MOMO-US-210-seven-day-trial.md)检查同一虚构账号的跨天体验。每天的试聊记录、后续独立盲评和连续运行观测分别验收。
+v0.5 先用[七天试聊 210](../stories/release/MOMO-US-210-seven-day-trial.md)按脚本检查同一虚构账号的跨天机制，另用[自由试聊 211](../stories/release/MOMO-US-211-free-trial.md)看内部试聊者会不会自己回来。前者通过只说明机制可用。每天的试聊记录、后续独立盲评和连续运行观测分别验收。
 
 在两个 Beta 都关闭时验收文本版。[真实模型试聊和盲评](../stories/release/MOMO-US-207-chat-review.md)与合成测试分别记录。报告和暂不开放的决定可独立于受测功能的通过状态归档。[Letta 对照](../stories/release/MOMO-US-208-letta-evaluation.md)单独记录启用和回退决定。真实用户试用按[准入清单](../verification-report.md#真实用户准入)核验，公开发布另行确认目标地区和适用条件。
 

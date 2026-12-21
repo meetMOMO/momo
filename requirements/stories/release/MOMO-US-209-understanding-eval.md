@@ -5,7 +5,7 @@ status: In Review
 priority: High
 epic: MOMO-EPIC-005
 created: 2026-12-17
-updated: 2026-12-20
+updated: 2026-12-21
 tags: [evaluation, models, understanding]
 dependsOn: []
 ---
@@ -18,7 +18,9 @@ dependsOn: []
 
 只使用合成数据，不使用试聊原话或任何账号资料。现有规则作为基线，与本机 `qwen3` 0.6B、1.7B、4B、8B 同题对比，外部大模型只作合成数据上的参照上限。每次评估固定模型指纹、提示词版本和温度。数据规模、标注方法和门槛按[评估与门槛](../../plans/2026-12-17-understanding.md#评估与门槛)执行。
 
-校验器单测不依赖模型，纳入 `pnpm test`。完整评估在本机或评估环境按版本运行，报告存入 `plans/`。任一任务未达门槛时，产品路径继续使用规则或上一个达标版本。2026-12-17 首版：`pnpm eval:understand` 对比规则和本机模型，报告各项指标、失败样本和模型指纹；门槛判定缺少数据时视为不通过。[评估报告](../../plans/2026-12-17-understanding-run.md)先用种子集对比了规则和 `qwen3` 8B、1.7B、0.6B；2026-12-18 起四个本机候选都在扩充评估集上跑完整评估，`qwen3:4b` 的意图首次在留出集上达到全部准确率门槛，抽取只有 8B 可用。按 [D-08](../../decisions.md#d-08-理解层模型准确率优先)，延迟只在设置 `MOMO_UNDERSTAND_TARGET_HARDWARE=true` 的目标硬件上计入门槛。意图评估另含 8 条留出样本，提示词调整没有参考它们。1.7B 暴露的校验器缺口已修复，三个模型的排除项误入均为零。评估集已扩充到 AC1 的规模（意图 376 条，另有冻结的第二批留出 40 条；抽取 215 条；画像序列 124 组），扩充部分按编号固定划出约 30% 留出集，门槛以留出集为准；数据由单人编写和标注，尚缺第二位人工标注。2026-12-17 补充：通过门槛的版本登记在 `approvedModels`（`packages/core/src/understanding.ts`），按任务、模型、Ollama 指纹和规则版本 `understandingRules` 匹配，附评估报告。API 和 Worker 启动时读本机模型指纹，未登记就不用模型、只用规则，并在日志中写明原因；换模型、重新拉取标签或改提示词和校验器都要重新评估后登记。开发机可用 `MOMO_UNDERSTAND_TRIAL=true` 声明试验，仅限合成数据，日志标为 `trial`。目前登记为空。本故事是 [009](../conversation/MOMO-US-009-turn-intent.md)、[110](../memory/MOMO-US-110-people.md) 和 [111](../memory/MOMO-US-111-profile.md) 接入模型的前提。
+校验器单测不依赖模型，纳入 `pnpm test`。完整评估在本机或评估环境按版本运行，报告存入 `plans/`。任一任务未达门槛时，产品路径继续使用规则或上一个达标版本。
+
+**当前结论。** 通过门槛的版本登记在[意图规则与校验](../../../packages/core/src/understanding.ts)的 `approvedModels`，按任务、模型、Ollama 指纹和规则版本匹配。API 和 Worker 匹配不到登记时只用规则，开发机用合成数据试验须显式设 `MOMO_UNDERSTAND_TRIAL=true`。登记目前为空。已归档的完整评估使用 `understand-3`，规则现为 `understand-8`，当前组合须按 AC6 独立复验后才能登记。按 [D-08](../../decisions.md#d-08-理解层模型准确率优先)，延迟只在目标硬件上计入门槛。本故事是 [009](../conversation/MOMO-US-009-turn-intent.md)、[110](../memory/MOMO-US-110-people.md) 和 [111](../memory/MOMO-US-111-profile.md) 接入模型的前提。首版实现和各批评估的经过见[历史记录](../../plans/2026-12-21-story-history.md#209-理解层评估)。
 
 ### v0.5 候选复验
 

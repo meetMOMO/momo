@@ -5,9 +5,9 @@ status: In Review
 priority: Medium
 epic: MOMO-EPIC-004
 created: 2026-12-16
-updated: 2026-12-20
+updated: 2026-12-21
 tags: [beta, speech]
-dependsOn: [MOMO-US-002, MOMO-US-103, MOMO-US-202, MOMO-US-205]
+dependsOn: [MOMO-US-002, MOMO-US-011, MOMO-US-103, MOMO-US-202, MOMO-US-205]
 ---
 
 # 只朗读已提交且可见的回复

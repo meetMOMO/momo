@@ -3,7 +3,7 @@ id: MOMO-US-305
 title: 在本机听 Momo 用同一个声音回应喜悦和失落
 status: In Review
 priority: Medium
-epic: MOMO-EPIC-004
+epic: MOMO-EPIC-006
 created: 2026-12-20
 updated: 2026-12-21
 tags: [beta, speech, tts, evaluation]
@@ -51,4 +51,4 @@ dependsOn: []
 
 ## 依据
 
-[所属史诗](../../epics/MOMO-EPIC-004.md) · [本机语音验证计划](../../roadmap.md#本机语音验证) · [朗读授权与音频流](../../../apps/api/src/chat/speech.ts) · [同批计时与试听](../../../scripts/README.md#删除人工处置和评审材料)
+[所属史诗](../../epics/MOMO-EPIC-006.md) · [本机语音验证计划](../../roadmap.md#本机语音验证) · [朗读授权与音频流](../../../apps/api/src/chat/speech.ts) · [同批计时与试听](../../../scripts/README.md#删除人工处置和评审材料)

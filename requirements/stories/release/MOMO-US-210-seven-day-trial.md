@@ -5,7 +5,7 @@ status: In Progress
 priority: Critical
 epic: MOMO-EPIC-003
 created: 2026-12-20
-updated: 2026-12-20
+updated: 2026-12-21
 tags: [evaluation, human, continuity, memory]
 dependsOn: []
 ---
@@ -20,7 +20,7 @@ v0.5 使用一个独立虚构账号，在 [`/local`](http://127.0.0.1:5173/local
 
 试聊可在相关故事评审期间开始。每天按下表核对页面可见的已审回复和记忆页，记录日期、场景与轮次编号、结果、偏差和复测负责人。使用虚构细节，不提交原始聊天记录、账号或草稿。缺天、缺轮或更换版本要标明，不能把多批结果拼成一周。每项均通过且证据完整才算通过本故事。
 
-本故事验收跨天对话体验。[207](MOMO-US-207-chat-review.md) 的独立双人盲评、[201](MOMO-US-201-evaluation.md) 的固定时钟回放与连续 168 小时运行观测分别留证。真实用户入口仍按 [206](MOMO-US-206-trial-admission.md) 单独审批。
+本故事验收跨天机制：同一账号隔天能否接上话、听懂纠正并尊重遗忘。它按脚本进行，回答不了有没有人愿意连续聊下去，这由[自由试聊 211](MOMO-US-211-free-trial.md)回答。[207](MOMO-US-207-chat-review.md) 的独立双人盲评、[201](MOMO-US-201-evaluation.md) 的固定时钟回放与连续 168 小时运行观测分别留证。真实用户入口仍按 [206](MOMO-US-206-trial-admission.md) 单独审批。
 
 ### 准备与证据
 

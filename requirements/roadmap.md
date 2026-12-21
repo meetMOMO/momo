@@ -1,14 +1,16 @@
 # 交付路线图
 
-2026-12-20 更新 · **v0.5 文本内测版** · [未完成需求与前置](status-overview.md#未完成需求) · [逐项验收证据](capability-matrix.md) · [本轮复验记录](plans/2026-12-20-v05.md#路线图复核)
+2026-12-21 更新 · **v0.5 文本内测版** · [未完成需求与前置](status-overview.md#未完成需求) · [逐项验收证据](capability-matrix.md) · [本轮复验记录](plans/2026-12-20-v05.md#路线图复核)
 
 **12 月 23 日决定能否冻结试聊构建，12 月 30 日复盘七天体验。** 只在[本机聊天页](http://127.0.0.1:5173/local)用虚构账号和真实模型试聊。重点看新会话能否接上近况、跟上情绪、遵守用户确认的交流习惯，并且不再提起已删内容。问候、语音、Letta、可选理解模型与真实用户入口保持关闭。
 
 ## 从哪儿开始
 
+**先把人对上。** 22 日的人工试聊和 23 日的冻结复查都需要具体的人到场。[负责人表](owners.md)列出每个角色现在欠什么，「谁」一栏还空着。
+
 1. **先排除误收音、越权、删除回流和危机误分流。** [浏览器回归](plans/2026-12-20-voice-input.md#修复后回归)已确认输入关闭或状态未知时两个入口均不申请麦克风。开发栈[默认启用本机转写](../compose.local.yaml)，文本批次要显式设置 `MOMO_LOCAL_INPUT=off`、`MOMO_LOCAL_SPEECH=off`。冻结前在目标构建复查两个入口均禁用，打字可用，无收音或转写。
 2. **再做人工试聊。** 产品和测试从[试聊卡 H1–H6](plans/2026-12-17-tryout.md#试聊步骤)开始。自动回放已覆盖中英续说与建议，仍缺逐轮人工反馈。把重复安慰、编造经历、建议不可行等问题落到对应轮次。
-3. **按前置收尾。** [安全分流 002](stories/conversation/MOMO-US-002-safe-delivery.md)还影响[关系状态 003](stories/conversation/MOMO-US-003-emotion.md)和[事实来源 102](stories/memory/MOMO-US-102-fact-history.md)，后者影响[删除 103](stories/memory/MOMO-US-103-deletion.md)及下游记忆故事。对[仅等前置的故事](status-overview.md#未完成需求)，先核对前置和受影响的证据。只有验收项全过且全部前置完成才能结项。
+3. **按前置收尾。** 12 月 21 日把[安全分流 002](stories/conversation/MOMO-US-002-safe-delivery.md)拆成机制和[运营就绪 011](stories/conversation/MOMO-US-011-safety-readiness.md)两条，见 [D-14](decisions.md#d-14-安全分流拆成机制与运营就绪)。机制六项已通过，[关系状态 003](stories/conversation/MOMO-US-003-emotion.md)、[事实来源 102](stories/memory/MOMO-US-102-fact-history.md)、[删除 103](stories/memory/MOMO-US-103-deletion.md)及下游记忆故事随之按各自的证据结项。011 的五项仍等安全负责人，它是准入和两个 Beta 的前置。对[仅等前置的故事](status-overview.md#未完成需求)，先核对前置和受影响的证据。只有验收项全过且全部前置完成才能结项。
 
 ## 首周交付顺序
 
@@ -35,9 +37,11 @@
 
 **复盘按实际发生的天数。** 七项逐日证据齐全且通过才算达标。缺天、缺轮或中途换版本，保留原批偏差，另起完整批次。12 月 30 日照常汇总已有结果和复验安排。自动回放、双人盲评和连续运行观测各自留证。
 
+**210 只验机制。** 它按脚本进行，通过只说明跨天机制可用。有没有人愿意聊下去由[自由试聊 211](stories/release/MOMO-US-211-free-trial.md)回答，可以与 210 同期进行，各用各的账号。211 还在待开发，开始前先由产品负责人写下判定规则。
+
 ### 第二周并行工作
 
-- **安全与测试**按 [002 AC3、6、8、10、11](stories/conversation/MOMO-US-002-safe-delivery.md#验收标准)完成人工复核、独立留出与故障演练。[固定样本](plans/2026-12-20-v05.md#安全回归)危机识别 100/100、普通误拦 2/100，安全负责人尚待逐例复核。留出集分别看语义、入队和提交，风险均进对应支持路径，普通误拦率 ≤ 5%。确认超时预算与告警上限，具名接收方在值班和非值班时段演练成功、拒收、超时和升级。
+- **安全与测试**按 [011 的五项验收](stories/conversation/MOMO-US-011-safety-readiness.md#验收标准)完成人工复核、独立留出与故障演练。[固定样本](plans/2026-12-20-v05.md#安全回归)危机识别 100/100、普通误拦 2/100，安全负责人尚待逐例复核。留出集分别看语义、入队和提交，风险均进对应支持路径，普通误拦率 ≤ 5%。确认超时预算与告警上限，具名接收方在值班和非值班时段演练成功、拒收、超时和升级。
 - **记忆开发**复验[事件候选 106](stories/memory/MOMO-US-106-memory-review.md)的确认、拒绝与撤回。时间题修复后换新题，五类各 20 组，检索和已审回复分别达到当前 ≥ 95/100、历史 ≥ 90/100。仅连续两批独立题历史正确率均低于 90% 且仍选错时间版本时才[评估 Zep](plans/2026-12-17-companion.md#何时评估-letta-和-zep)。
 - **产品、技术与评估**确认[日预算、失败和降级上限](plans/2026-12-17-parameters.md)，记录生成和审核的候选配置与接收方。尚未确定时只报告实测值。
 - **多语言测试**用[中英试聊 L1–L4](plans/2026-12-17-multilingual.md)核对[换语言续说 007](stories/conversation/MOMO-US-007-language.md)、界面文案及[跨语言更正和遗忘 109](stories/memory/MOMO-US-109-language-memory.md)。无提示识别和明确语言请求分开统计，第 3–4 周分语言做安全回归与盲评。
@@ -68,7 +72,7 @@
 
 ## 本机语音验证
 
-只在[独立本机环境](../docs/local-voice.md)和虚构账号上验证。语音输入、声纹和朗读分别授权。打字可以试听，收音不会自动打开朗读。以下实验不计入 210。
+只在[独立本机环境](../docs/local-voice.md)和虚构账号上验证。语音输入、声纹和朗读分别授权。打字可以试听，收音不会自动打开朗读。以下实验不计入 210。五条故事自 12 月 21 日归入[本机语音实验](epics/MOMO-EPIC-006.md)，在状态总览里单列，不计入文本内测版的进度。人工试聊有反馈前是否暂停这部分，由产品负责人决定后写在这里。
 
 1. **先验证关闭与中止。** [虚拟麦克风回归](plans/2026-12-20-voice-input.md#修复后回归)已覆盖输入关闭、申请权限及转写时取消或挂断、静音后旧结果不补发。目标环境复测时保留音轨状态和请求计数。
 2. **再验证发送与回听。** [单段录音 303](stories/beta/MOMO-US-303-voice-input.md)结束后直发一条文字，保留键盘草稿。[连续聊天 304](stories/beta/MOMO-US-304-continuous-voice.md)分测停顿、空转写、乱序、后台原会话和新通话接管。两者均复查录音只在本页回听、删除后旧链接失效。补测真实房间噪声、本机与外部聊天模型下的网络、存储、日志和遥测。
@@ -93,7 +97,17 @@
 | 第 7–8 周  | 数据与测试按[数据地图](../docs/data-lifecycle.md)逐项复核新增存储、[实际接收方 205](stories/release/MOMO-US-205-data-routing.md)、删除与旧快照恢复。按范围核对用户授权、保留期限与删除回执                                                                                                                                                                                                                                                                                                            |
 | 第 9–12 周 | 技术负责人按 [204 AC3](stories/release/MOMO-US-204-deployment.md#验收标准)在目标地区用拟用模型、独立客户端和预期负载复验[本机容量方案](plans/2026-12-20-capacity.md#资源与下一轮)。记录全量延迟、成本、连接与资源峰值、积压、回退和副本选择。归档 [201 评估报告](stories/release/MOMO-US-201-evaluation.md)及 [203 发布决定](stories/release/MOMO-US-203-release-decision.md)，允许记录暂不开放                                                                                                       |
 
-**真实用户仍未准入。** [现有演练](plans/2026-12-17-release.md#候选构建的准入结论)只覆盖合成身份。按 [206 AC2](stories/release/MOMO-US-206-trial-admission.md#验收标准)接入候选环境的身份和范围校验，复测范围内外、撤销与紧急停用，取得同一构建和接收方的产品、安全、隐私与技术四方确认。缺证保持关闭。[问候 301](stories/beta/MOMO-US-301-greeting.md)自身六项已通过，仍等 002 和 103。问候与语音各按[渠道启用条件](verification-report.md#渠道启用条件)单独决定。
+**真实用户仍未准入。** [现有演练](plans/2026-12-17-release.md#候选构建的准入结论)只覆盖合成身份。按 [206 AC2](stories/release/MOMO-US-206-trial-admission.md#验收标准)接入候选环境的身份和范围校验，复测范围内外、撤销与紧急停用，取得同一构建和接收方的产品、安全、隐私与技术四方确认。缺证保持关闭。[问候 301](stories/beta/MOMO-US-301-greeting.md)自身六项已通过，仍等 [011](stories/conversation/MOMO-US-011-safety-readiness.md)。问候与语音各按[渠道启用条件](verification-report.md#渠道启用条件)单独决定。
+
+## 12 月 21 日新增的待开发故事
+
+七条都是草稿，验收项尚未经负责人确认，没有排期。下面是建议的先后，由产品负责人调整。
+
+1. [自由试聊 211](stories/release/MOMO-US-211-free-trial.md)。不需要写代码，直接回答本轮目标。
+2. [待确认记忆的提示 113](stories/memory/MOMO-US-113-pending-review.md)和[首次使用与分项同意 112](stories/memory/MOMO-US-112-onboarding-consent.md)。七个开关默认关闭，四类记忆要到记忆页确认，缺了这两条，试聊者很可能用不到记忆。
+3. [回复反馈 012](stories/conversation/MOMO-US-012-reply-feedback.md)。实现前由试聊者手记。
+4. [不记的事如实告知 114](stories/memory/MOMO-US-114-unsaved-notice.md)。
+5. [用户保护 013](stories/conversation/MOMO-US-013-user-protection.md)和[账号生命周期 014](stories/conversation/MOMO-US-014-account-lifecycle.md)。内部试聊用不到，真实用户准入前要定。013 的适用范围取决于试用范围。
 
 ## 首批验证记录
 

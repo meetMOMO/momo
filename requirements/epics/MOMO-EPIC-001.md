@@ -11,6 +11,8 @@ title: 安全、可恢复的文本会话
 
 仅覆盖单角色 Web 文本。[状态更新](../stories/conversation/MOMO-US-003-emotion.md)、[人格表现](../stories/conversation/MOMO-US-004-persona.md)和[情绪转折](../stories/conversation/MOMO-US-005-attunement.md)分别验收。后两项要核对用户实际看到的回复。[AI 自身记忆 010](../stories/conversation/MOMO-US-010-companion-preferences.md)从最喜欢的颜色开始，验证普通聊天中角色的喜好能否跨会话保持一致，并与用户的喜好分开。[006](../stories/conversation/MOMO-US-006-continuity.md) 另验 Letta 身份和会话隔离。[008](../stories/conversation/MOMO-US-008-model-switch.md) 验证聊天模型切换、不可用状态和每轮生成与审核的接收方。语音和主动问候单独验收。
 
+安全分两条验收。[002](../stories/conversation/MOMO-US-002-safe-delivery.md) 覆盖分流、降级和交付的机制，[011](../stories/conversation/MOMO-US-011-safety-readiness.md) 覆盖留出集验收、逐例人工复核、具名值班和故障参数。011 通过前不开放真实用户。
+
 ## 故事
 
 [归属故事与进度](../status-overview.md#momo-epic-001) · [逐项验收](../capability-matrix.md#momo-epic-001)

@@ -5,7 +5,7 @@ status: In Review
 priority: High
 epic: MOMO-EPIC-005
 created: 2026-12-17
-updated: 2026-12-20
+updated: 2026-12-21
 tags: [intent, api, models]
 dependsOn: [MOMO-US-002, MOMO-US-005, MOMO-US-104, MOMO-US-209]
 ---
@@ -20,21 +20,11 @@ dependsOn: [MOMO-US-002, MOMO-US-005, MOMO-US-104, MOMO-US-209]
 
 输入检查先于意图识别。输入已分流或检查失败时跳过意图识别。输出审核在生成后执行，此时可能已经识别意图，拒审后不得保存本轮的意图标签及关联字段。标签只作用于本轮。`turns.intent` 只记标签、置信度、判定来源和模型版本，不记原话，也不写入事实、候选或摘要，更不作为用户标签，随所属轮次删除。
 
-2026-12-17 首版实现：规则、阈值和回退在 `understanding.ts`，引擎在生成前调用，结果写入 `turns` 的五列（标签、来源、置信度、版本、耗时）。来源为 `rule`、`model`、`fallback` 或 `fault:timeout|error|invalid`。轮次被移除时由触发器清空。模型只能把规则判为普通聊天的轮次改为倾听或建议；`task` 会清空本轮的长期记忆和来源记录。Worker 的 `queue_health` 和 `pnpm queue:status` 输出 `intent_health` 汇总，故障率超过 5% 或 P95 超过 300 毫秒时告警。按 [D-08](../../decisions.md#d-08-理解层模型准确率优先) 准确率优先，选用 `qwen3:8b`（扩充评估集的留出集上 14B 不比 8B 准），延迟只在目标部署硬件上判定；开发机用 `MOMO_INTENT_TIMEOUT_MS` 和 `MOMO_INTENT_P95_MS` 放宽超时和告警。[扩充评估集](../../plans/2026-12-17-understanding-run.md#扩充评估集)的留出集上宏 F1 90.3%，达到门槛；倾诉/建议互错 8.3%，尚未达标。提示词 [`understand-3`](../../plans/2026-12-17-understanding-run.md#提示词-understand-3-与第二批留出集)把留出集（含新冻结的第二批 40 条）宏 F1 提到 95.0%，互错降到 3.1%，仍略高于 3% 的门槛。评估集达到 209 的规模前，`MOMO_INTENT_MODEL` 默认为空，聊天中只使用规则；即使设置了，模型指纹和规则版本也须登记为通过 209（`approvedModels`），否则仍只用规则，开发机试验须设 `MOMO_UNDERSTAND_TRIAL=true`。
-
-2026-12-17 补充：仍在生效的倾听请求（[005](MOMO-US-005-attunement.md) 的延续规则）直接判为 `vent`，不再调用模型。已确认 107 少追问习惯时的日常分享以规则 `share` 为准，模型给出不同标签时只把它记入 `turns.intent_conflict`，同样随轮次清空，`intent_health` 汇总冲突数。`plan` 和 `advice` 开始参与资料选择：只有这两类或安排、推荐请求才带 [111](../memory/MOMO-US-111-profile.md) 的画像。`recall` 仍沿用 104、105 的问句线索选资料。
+**当前实现。** 规则、阈值和回退在[意图规则与校验](../../../packages/core/src/understanding.ts)，当前规则版本为 `understand-8`。引擎在生成前调用，每轮只记标签、来源、置信度、版本和耗时，规则与模型判定不一致时另记冲突标签对，这些字段随所属轮次删除。输入已分流、检查故障和两类拒审的轮次都不保存意图。`approvedModels` 目前为空，聊天中只使用规则，开发机用合成数据试验须显式设 `MOMO_UNDERSTAND_TRIAL=true`。[209](../release/MOMO-US-209-understanding-eval.md) 归档的完整评估使用 `understand-3`，当前组合须重新评估后才能登记。提交 `fa660a3` 把规则版本从 `understand-6` 直接改到 `understand-8`，需求文档里没有这两版改了什么的说明，待改动者补记。此前各版的调整经过见[历史记录](../../plans/2026-12-21-story-history.md#009-当轮意图)。
 
 分两个阶段实现，AC 保持不变。阶段 A 由 Ollama 运行 `qwen3:8b`，输出受 JSON Schema 约束。阶段 B 换成微调后的中文编码器分类器，在 API 进程内用 ONNX 推理。两个阶段都须先通过 [209](../release/MOMO-US-209-understanding-eval.md) 的门槛。
 
-2026-12-19 的 `understand-4` 扩展了中文数字算术问法。`task` 轮在生成前同时清空近期问答、个人资料及其来源，之后的回忆轮仍能按授权取用。见[同会话回归](../../../apps/api/tests/intent.integration.ts)和[本机复验](../../plans/2026-12-19-recall.md)。真实意图分类的中英留出集仍按 209 验收。
-
 **v0.5 复验范围。** AC2 已覆盖以「然后」「后来」接话的规则路径。直接讲出细节及受邀后语气是否合适由 [005 AC8–10](MOMO-US-005-attunement.md#验收标准) 验收。AC1、AC6 按 [209](../release/MOMO-US-209-understanding-eval.md#v05-候选复验) 另用 4B 意图候选与规则对照，核对中英新题上的标签、回复方式和资料使用。确认前不改变默认路径。
-
-`understand-5` 扩充中英文受邀建议和换题后算术的规则。新任务不带入倾听上下文和用户资料。[集成回归](../../../apps/api/tests/intent.integration.ts)与[理解层候选复验](../release/MOMO-US-209-understanding-eval.md#v05-候选复验)分开记录。
-
-12 月 20 日的 `understand-6` 更新了[中英文提问邀请与拒绝](../memory/MOMO-US-107-interaction.md)的识别。转述不会触发本人邀请，临时拒绝不会变成长期习惯。规则版本参与 [209 模型准入](../release/MOMO-US-209-understanding-eval.md)，旧版本成绩单独保留，新组合须独立复验。本次没有新增获准模型。
-
-**拒审复核。** `6d2bf30` 中非风险拒审仍会保存标签。[会话引擎](../../../apps/api/src/chat/engine.ts)现对两类拒审都丢弃意图，只保留不含内容的阶段计时。[隔离数据库回归](../../../apps/api/tests/intent.integration.ts)核对输入分流、检查故障、风险拒审和隐私拒审，四轮提交与导出均无意图，正常轮次仍按原规则保存。此次变更只影响新提交的轮次。
 
 ## 验收标准
 
