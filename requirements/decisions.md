@@ -60,4 +60,12 @@ API 和 Worker 统一使用 Drizzle ORM 与 `pg` 访问 PostgreSQL。两者共�
 
 2026-12-21 确定：[002](stories/conversation/MOMO-US-002-safe-delivery.md) 只保留分流、降级和交付的六项机制验收。留出集验收、逐例人工复核、具名值班和故障参数五项移到 [011](stories/conversation/MOMO-US-011-safety-readiness.md)。拆分前有 22 条故事直接或间接依赖 002，功能故事只用到分流机制，却要一起等安全负责人的人工项。拆分后功能故事依赖 002，[准入 206](stories/release/MOMO-US-206-trial-admission.md)、[问候 301](stories/beta/MOMO-US-301-greeting.md) 和[朗读 302](stories/beta/MOMO-US-302-speech.md) 另外依赖 011，`pnpm test-scripts` 检查这组依赖。五项的结果和证据原样移入，未通过的仍未通过，真实用户的门槛没有降低。
 
-随之结项的有 002、003、102、103、104、105、106、109。它们的证据大多来自合成数据和本机模型。Done 只表示验收项有证据，不表示可以向真实用户开放，开放范围仍按[准入清单](verification-report.md#真实用户准入)核对。
+随之结项的有 002、003、102、103、104、105、106、109。它们的证据大多来自合成数据和本机模型。Done 只表示验收项有证据，不表示可以向真实用户开放，开放范围仍按[准入清单](verification-report.md#真实用户准入)核对。同日按 [D-15](#d-15-安全与隐私验收须具名签字) 重新打开，等具名签字。
+
+## D-15 安全与隐私验收须具名签字
+
+2026-12-21 确定：按[需求评审 R16](plans/2026-12-17-requirements-review.md#r16-自证闭环)，安全与隐私相关的 AC 写进故事的 `signoff`，证据栏要有「签字：姓名，YYYY-MM-DD」才能标 ✅。自动化流程完成的检查写成「工程预审：」开头并标 ⚠️。范围和格式见[需求约定](CONVENTIONS.md#状态与证据)，`pnpm audit:requirements` 检查。
+
+此前的 ✅ 全部出自同一个自动化流程，没有一项有具名人员签字。逐条核对 46 条故事的 293 项 AC，194 项属于这个范围，其中 127 项原为 ✅，改为 ⚠️，原证据保留在「工程预审：」之后，结果和证据都没有变。另外 67 项本来就未通过。原有 13 条 Done 故事全部改为 In Review：其中 12 条含这类验收，[003](stories/conversation/MOMO-US-003-emotion.md) 没有，但前置 001、002 回到 In Review，它也随之回到 In Review。
+
+这一步不降低也不提高门槛，只把「有工程证据」和「有人签字」分开记。签字人按[负责人表](owners.md)由安全、隐私和数据负责人指定，不宜由写这段代码的人兼任。签字的做法见[需求约定](CONVENTIONS.md#状态与证据)，覆盖不了就保持 ⚠️ 并写明缺什么。

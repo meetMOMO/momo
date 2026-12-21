@@ -8,6 +8,7 @@ created: 2026-12-21
 updated: 2026-12-21
 tags: [web, api, consent, onboarding]
 dependsOn: [MOMO-US-102]
+signoff: [1, 2, 3, 4, 5]
 ---
 
 # 第一次打开就知道 Momo 能记什么，逐项决定开不开

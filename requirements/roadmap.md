@@ -10,7 +10,7 @@
 
 1. **先排除误收音、越权、删除回流和危机误分流。** [浏览器回归](plans/2026-12-20-voice-input.md#修复后回归)已确认输入关闭或状态未知时两个入口均不申请麦克风。开发栈[默认启用本机转写](../compose.local.yaml)，文本批次要显式设置 `MOMO_LOCAL_INPUT=off`、`MOMO_LOCAL_SPEECH=off`。冻结前在目标构建复查两个入口均禁用，打字可用，无收音或转写。
 2. **再做人工试聊。** 产品和测试从[试聊卡 H1–H6](plans/2026-12-17-tryout.md#试聊步骤)开始。自动回放已覆盖中英续说与建议，仍缺逐轮人工反馈。把重复安慰、编造经历、建议不可行等问题落到对应轮次。
-3. **按前置收尾。** 12 月 21 日把[安全分流 002](stories/conversation/MOMO-US-002-safe-delivery.md)拆成机制和[运营就绪 011](stories/conversation/MOMO-US-011-safety-readiness.md)两条，见 [D-14](decisions.md#d-14-安全分流拆成机制与运营就绪)。机制六项已通过，[关系状态 003](stories/conversation/MOMO-US-003-emotion.md)、[事实来源 102](stories/memory/MOMO-US-102-fact-history.md)、[删除 103](stories/memory/MOMO-US-103-deletion.md)及下游记忆故事随之按各自的证据结项。011 的五项仍等安全负责人，它是准入和两个 Beta 的前置。对[仅等前置的故事](status-overview.md#未完成需求)，先核对前置和受影响的证据。只有验收项全过且全部前置完成才能结项。
+3. **按前置收尾。** 12 月 21 日把[安全分流 002](stories/conversation/MOMO-US-002-safe-delivery.md)拆成机制和[运营就绪 011](stories/conversation/MOMO-US-011-safety-readiness.md)两条，见 [D-14](decisions.md#d-14-安全分流拆成机制与运营就绪)。机制六项有工程证据。同日按 [D-15](decisions.md#d-15-安全与隐私验收须具名签字) 把安全与隐私相关的 194 项验收列为须具名签字，原 13 条 Done 故事全部改回 In Review，等签字后再结项。011 的五项仍等安全负责人，它是准入和两个 Beta 的前置。对[仅等前置的故事](status-overview.md#未完成需求)，先核对前置和受影响的证据。只有验收项全过且全部前置完成才能结项。
 
 ## 首周交付顺序
 
@@ -97,7 +97,7 @@
 | 第 7–8 周  | 数据与测试按[数据地图](../docs/data-lifecycle.md)逐项复核新增存储、[实际接收方 205](stories/release/MOMO-US-205-data-routing.md)、删除与旧快照恢复。按范围核对用户授权、保留期限与删除回执                                                                                                                                                                                                                                                                                                            |
 | 第 9–12 周 | 技术负责人按 [204 AC3](stories/release/MOMO-US-204-deployment.md#验收标准)在目标地区用拟用模型、独立客户端和预期负载复验[本机容量方案](plans/2026-12-20-capacity.md#资源与下一轮)。记录全量延迟、成本、连接与资源峰值、积压、回退和副本选择。归档 [201 评估报告](stories/release/MOMO-US-201-evaluation.md)及 [203 发布决定](stories/release/MOMO-US-203-release-decision.md)，允许记录暂不开放                                                                                                       |
 
-**真实用户仍未准入。** [现有演练](plans/2026-12-17-release.md#候选构建的准入结论)只覆盖合成身份。按 [206 AC2](stories/release/MOMO-US-206-trial-admission.md#验收标准)接入候选环境的身份和范围校验，复测范围内外、撤销与紧急停用，取得同一构建和接收方的产品、安全、隐私与技术四方确认。缺证保持关闭。[问候 301](stories/beta/MOMO-US-301-greeting.md)自身六项已通过，仍等 [011](stories/conversation/MOMO-US-011-safety-readiness.md)。问候与语音各按[渠道启用条件](verification-report.md#渠道启用条件)单独决定。
+**真实用户仍未准入。** [现有演练](plans/2026-12-17-release.md#候选构建的准入结论)只覆盖合成身份。按 [206 AC2](stories/release/MOMO-US-206-trial-admission.md#验收标准)接入候选环境的身份和范围校验，复测范围内外、撤销与紧急停用，取得同一构建和接收方的产品、安全、隐私与技术四方确认。缺证保持关闭。[问候 301](stories/beta/MOMO-US-301-greeting.md)自身六项有工程预审，待具名签字，也仍等 [011](stories/conversation/MOMO-US-011-safety-readiness.md)。问候与语音各按[渠道启用条件](verification-report.md#渠道启用条件)单独决定。
 
 ## 12 月 21 日新增的待开发故事
 

@@ -8,6 +8,7 @@ created: 2026-12-21
 updated: 2026-12-21
 tags: [web, feedback, evaluation]
 dependsOn: [MOMO-US-001, MOMO-US-103]
+signoff: [1, 2, 3, 4, 5, 6]
 ---
 
 # 对某条回复点一下，就能说它记错了或不合适

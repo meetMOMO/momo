@@ -8,6 +8,7 @@ created: 2026-12-21
 updated: 2026-12-21
 tags: [evaluation, human, retention]
 dependsOn: []
+signoff: []
 ---
 
 # 不按脚本自由聊七天，看试聊者会不会自己回来

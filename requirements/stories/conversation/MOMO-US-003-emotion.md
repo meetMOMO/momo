@@ -1,13 +1,14 @@
 ---
 id: MOMO-US-003
 title: 跨会话关系状态的衰减与提交一致性
-status: Done
+status: In Review
 priority: High
 epic: MOMO-EPIC-001
 created: 2026-12-16
 updated: 2026-12-21
 tags: [api, replay]
 dependsOn: [MOMO-US-001, MOMO-US-002]
+signoff: []
 ---
 
 # 跨会话关系状态的衰减与提交一致性

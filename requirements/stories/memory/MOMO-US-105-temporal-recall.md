@@ -1,13 +1,14 @@
 ---
 id: MOMO-US-105
 title: 分清最早、上一次、指定日期和现在
-status: Done
+status: In Review
 priority: Critical
 epic: MOMO-EPIC-002
 created: 2026-12-17
 updated: 2026-12-21
 tags: [memory, time, evaluation]
 dependsOn: [MOMO-US-102, MOMO-US-103]
+signoff: [5]
 ---
 
 # 分清最早、上一次、指定日期和现在
@@ -32,7 +33,7 @@ dependsOn: [MOMO-US-102, MOMO-US-103]
 | 2   | 首次记录在今天                   | 询问昨天、无记录日期和未来计划                           | 明确缺少依据或请求补充，不把今天的住址推到昨天，不用计划更新现状                                     | ✅   | [本机复验](../../plans/2026-12-19-recall.md) · [已审回复](../../../apps/api/tests/recall.local.ts)                                                                                                                |
 | 3   | 12 月 5 日说前天搬家，次日才处理 | 询问 12 月 2 日、3 日和变动边界。另测跨午夜、时区未知    | 基于原消息的时区和时间解析，边界仅新值有效。无法确定时追问，不使用任务执行时间猜测                   | ✅   | [跨午夜复验](../../plans/2026-12-19-recall.md) · [时间与时区集成测试](../../../apps/api/tests/memory.integration.ts)                                                                                              |
 | 4   | 已有三段有效期                   | 补记第二次搬家的真实日期、改正误说的城市，逆序重放旧任务 | 只调整受影响的区间，保留来源，不虚构额外搬家。新旧回答都不再引用已撤销错误值                         | ✅   | [时间更正集成回归](../../../apps/api/tests/memory.integration.ts) · [更正解析单测](../../../packages/core/tests/preferences.spec.ts) · [同一住址多次更正](../../../apps/api/tests/temporal-status.integration.ts) |
-| 5   | 有到期近况和多段历史             | 分问过去与现在，再删除、撤权并重试                       | 到期可按有效期查历史。删除或撤权后各日期均不再召回，旧问答也不能带回                                 | ✅   | [时间更正集成回归](../../../apps/api/tests/memory.integration.ts) · [找房和求职时效](../../../apps/api/tests/temporal-status.integration.ts)                                                                      |
+| 5   | 有到期近况和多段历史             | 分问过去与现在，再删除、撤权并重试                       | 到期可按有效期查历史。删除或撤权后各日期均不再召回，旧问答也不能带回                                 | ⚠️   | 工程预审：[时间更正集成回归](../../../apps/api/tests/memory.integration.ts) · [找房和求职时效](../../../apps/api/tests/temporal-status.integration.ts)。涉及删除与保留，待具名人员签字（R16）                     |
 | 6   | 独立场景含当前和历史断言         | 按预先固定的 100 组场景分别核对检索和已审回复            | 当前至少 95/100、历史至少 90/100，错误可定位到提取、时间选择或生成。记录是否需要 Zep 对照            | ✅   | [固定场景回归](../../../apps/api/tests/temporal.integration.ts) · [场景集](../../../apps/api/tests/temporal-cases.ts) · 当前 100/100、历史 100/100                                                                |
 | 7   | 新冻结的五类独立题各 20 组       | 用候选模型逐组问当前与历史，分别核对检索和可见回复       | 检索和已审回复均达到当前 ≥ 95/100、历史 ≥ 90/100。按类别列出错误阶段、缺答和降级，与固定回归分开报告 | ✅   | [独立题与本机运行记录](../../plans/2026-12-20-temporal.md) · 当前与历史的检索、回复均为 99/100。B052 初始化返回 503，各计一次缺答，测试命令报错                                                                   |
 

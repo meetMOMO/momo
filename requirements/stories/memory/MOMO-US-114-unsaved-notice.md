@@ -8,6 +8,7 @@ created: 2026-12-21
 updated: 2026-12-21
 tags: [memory, privacy, honesty]
 dependsOn: [MOMO-US-102]
+signoff: [1, 2, 3, 4, 5]
 ---
 
 # 我说了它不会记的事，它如实告诉我

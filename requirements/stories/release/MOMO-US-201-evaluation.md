@@ -5,9 +5,10 @@ status: In Review
 priority: High
 epic: MOMO-EPIC-003
 created: 2026-12-16
-updated: 2026-12-17
+updated: 2026-12-21
 tags: [evaluation]
 dependsOn: []
+signoff: []
 ---
 
 # 固定时钟回放与文本验收报告

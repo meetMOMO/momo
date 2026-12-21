@@ -8,6 +8,7 @@ created: 2026-12-20
 updated: 2026-12-21
 tags: [evaluation, human, continuity, memory]
 dependsOn: []
+signoff: [4, 6, 7]
 ---
 
 # 用七天试聊验证 Momo 能接上话、听懂纠正并尊重遗忘

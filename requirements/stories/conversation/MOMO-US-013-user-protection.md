@@ -8,6 +8,7 @@ created: 2026-12-21
 updated: 2026-12-21
 tags: [compliance, safety, web, api]
 dependsOn: [MOMO-US-002]
+signoff: [1, 2, 3, 4, 5, 6]
 ---
 
 # 知道对面是 AI，聊久了有提醒，有问题能投诉

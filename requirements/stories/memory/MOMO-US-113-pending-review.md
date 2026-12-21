@@ -8,6 +8,7 @@ created: 2026-12-21
 updated: 2026-12-21
 tags: [web, memory, candidates]
 dependsOn: [MOMO-US-106]
+signoff: [4, 5]
 ---
 
 # 有记忆等我确认时，在聊天页就能知道
@@ -29,7 +30,7 @@ dependsOn: [MOMO-US-106]
 | 1   | 已开启长期记忆和对话后整理，聊天后产生一条待确认候选 | 留在聊天页，不打开记忆页                   | 出现不打断输入的提示，写明有几项等待确认。不显示候选内容，普通回复不等待它 | ✅   | [浏览器回归](../../../apps/web/browser/pending-notice.spec.ts)（只写数量与类别、聊天区无候选内容、焦点与草稿不变、记忆请求挂起时回复照常） · [候选集成回归](../../../apps/api/tests/pending-notice.integration.ts)（回复先于后台，整理后才有候选）                                                                                                                |
 | 2   | 有待确认候选                                         | 点击提示                                   | 直接到达对应候选，核对来源后可确认或拒绝。处理完提示消失，数量与记忆页一致 | ✅   | [浏览器回归](../../../apps/web/browser/pending-notice.spec.ts)（桌面与窄屏直达并聚焦，确认或拒绝后数量递减，标题数字与提示一致） · [共用计数单测](../../../packages/contract/tests/requests.spec.ts)                                                                                                                                                              |
 | 3   | 同时有经历、交流习惯、人物和生活习惯四类候选         | 查看提示并逐类处理                         | 数量按类别分开。处理一类不影响其他类，全部处理完后不再提示                 | ✅   | [浏览器回归](../../../apps/web/browser/pending-notice.spec.ts)（逐类处理，其他类不变，处理完提示消失） · [候选集成回归](../../../apps/api/tests/pending-notice.integration.ts)（真实流程产生四类候选并分别计数）                                                                                                                                                  |
-| 4   | 有候选未处理                                         | 忽略提示继续聊天，隔天新开会话             | 未确认的内容仍不被使用。提示保留但不重复弹出，不用倒计时或反复提醒催促     | ✅   | [候选集成回归](../../../apps/api/tests/pending-notice.integration.ts)（推进一天新开会话，待确认项与数量不变，模型输入不含候选） · [浏览器回归](../../../apps/web/browser/pending-notice.spec.ts)（隔天与刷新后仍在原处，无弹窗、告警、实时播报，不自动展开或聚焦）                                                                                                |
+| 4   | 有候选未处理                                         | 忽略提示继续聊天，隔天新开会话             | 未确认的内容仍不被使用。提示保留但不重复弹出，不用倒计时或反复提醒催促     | ⚠️   | 工程预审：[候选集成回归](../../../apps/api/tests/pending-notice.integration.ts)（推进一天新开会话，待确认项与数量不变，模型输入不含候选） · [浏览器回归](../../../apps/web/browser/pending-notice.spec.ts)（隔天与刷新后仍在原处，无弹窗、告警、实时播报，不自动展开或聚焦）。涉及授权，待具名人员签字（R16）                                                     |
 | 5   | 有候选未处理                                         | 分别关闭对应开关、忘记其来源、删除全部数据 | 候选和提示一起消失，旧页面刷新后不再显示，另一账号不受影响                 | ⚠️   | 工程预审：[候选集成回归](../../../apps/api/tests/pending-notice.integration.ts)覆盖关开关、删来源会话、关记忆、全删后候选与数量消失，另一账号不变；[浏览器回归](../../../apps/web/browser/pending-notice.spec.ts)覆盖页面随之消失、刷新后不再显示。删除与撤权传播待数据负责人按[数据地图](../../../docs/data-lifecycle.md#3-删除验证表)复验，浏览器侧使用模拟接口 |
 
 ## 依据

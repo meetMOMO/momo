@@ -20,4 +20,4 @@ pnpm audit:requirements:update
 pnpm audit:requirements
 ```
 
-检查会验证结构、依赖、证据格式、需求文档中的本地 Markdown 链接和生成结果。真实服务、跨天场景与删除效果需要按 AC 单独验证。
+检查会验证结构、依赖、证据格式、需求文档中的本地 Markdown 链接和生成结果。`signoff` 列出的安全与隐私验收缺少具名签字时不能标 ✅，见[需求约定](CONVENTIONS.md#状态与证据)。真实服务、跨天场景与删除效果需要按 AC 单独验证。

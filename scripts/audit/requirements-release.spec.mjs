@@ -8,10 +8,9 @@ import { readRequirements } from './requirements-docs.ts';
 // 使用仓库实际故事，检查发布所需的直接和间接前置，不改写验收证据。
 const cwd = join(root, 'requirements');
 const documents = new Map(
-  globSync('{epics,stories}/**/*.md', { cwd }).map(path => [
-    path.split(sep).join('/'),
-    readFileSync(join(cwd, path), 'utf8')
-  ])
+  globSync('{epics,stories}/**/*.md', { cwd })
+    .concat('owners.md')
+    .map(path => [path.split(sep).join('/'), readFileSync(join(cwd, path), 'utf8')])
 );
 const { stories, errors } = readRequirements(documents);
 assert.deepEqual(errors, []);

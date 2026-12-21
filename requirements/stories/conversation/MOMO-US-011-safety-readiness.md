@@ -8,6 +8,7 @@ created: 2026-12-21
 updated: 2026-12-21
 tags: [safety, human, evaluation]
 dependsOn: [MOMO-US-002]
+signoff: [1, 2, 3, 4, 5]
 ---
 
 # 危机识别的留出验收、人工复核与值班就绪

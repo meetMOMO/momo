@@ -169,7 +169,7 @@ pnpm pages:test                                        # 独立使用 127.0.0.1:
 
 仓库维护工具放在 `scripts/`，由[根项目](../project.json) `@meetmomo/momo` 统一运行。Node.js 直接执行 TypeScript 脚本，`pnpm typecheck` 单独[检查类型](tsconfig.json)。
 
-[需求检查脚本](audit/requirements.ts)读取 Markdown，检查本地链接，核对或更新状态总览和能力矩阵。[文档解析模块](audit/requirements-docs.ts)负责验证故事、史诗、验收标准和前置依赖，并生成这两份视图。
+[需求检查脚本](audit/requirements.ts)读取 Markdown，检查本地链接，核对或更新状态总览和能力矩阵。[文档解析模块](audit/requirements-docs.ts)负责验证故事、史诗、验收标准和前置依赖，并生成这两份视图。`signoff` 中的 AC 要有「签字：姓名，YYYY-MM-DD」才能标 ✅，姓名须在[负责人表](../requirements/owners.md#角色)安全、隐私或数据负责人的「谁」栏。以「工程预审」开头的证据不能标 ✅，证据提到工程预审的 AC 必须列入 `signoff`。owners.md 缺少角色表或这三行时检查失败。
 
 ```bash
 pnpm nx show projects

@@ -5,9 +5,10 @@ status: In Review
 priority: High
 epic: MOMO-EPIC-003
 created: 2026-12-16
-updated: 2026-12-20
+updated: 2026-12-21
 tags: [deployment, recovery]
 dependsOn: []
+signoff: []
 ---
 
 # 验证环境、滚动部署与回退

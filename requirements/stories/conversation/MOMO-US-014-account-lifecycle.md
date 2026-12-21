@@ -8,6 +8,7 @@ created: 2026-12-21
 updated: 2026-12-21
 tags: [web, api, account]
 dependsOn: [MOMO-US-001]
+signoff: [1, 2, 3, 4, 5, 6]
 ---
 
 # 登录过期、改口令或忘了口令时，对话和记忆还在，且只有我能看
