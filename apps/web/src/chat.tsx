@@ -8,6 +8,8 @@ import { LanguagePicker, uiText, useUiLanguage, type UiKey, type UiLanguage } fr
 import { GuideHelpButton, PhraseGuide, type GuideTarget } from './phrase-guide';
 import { MessageLog, PendingMessage, ReplyMessage } from './chat-messages';
 import { messageForDraft, reconcileDraft, type Draft } from './chat-draft';
+import { Onboarding } from './onboarding';
+import { onboardingText } from './onboarding-copy';
 import { SpeakerVerifier } from './speaker-verification';
 import { removeSpeakerIdentityConversation } from './speaker-storage';
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
@@ -27,7 +29,14 @@ import {
   X
 } from 'lucide-react';
 import './chat.css';
-import type { Conversations as Account, History, Reply, SpeakerModel } from '@meetmomo/momo-contract';
+import type {
+  Conversations as Account,
+  History,
+  OnboardingChoice,
+  OnboardingHintResult,
+  Reply,
+  SpeakerModel
+} from '@meetmomo/momo-contract';
 
 function Login({ refresh, models, language }: { refresh: () => void; models: ModelSelection; language: UiLanguage }) {
   const [error, setError] = useState<UiKey>();
@@ -183,7 +192,8 @@ function Transcript({
   guide,
   setGuide,
   guideTarget,
-  openGuide
+  openGuide,
+  spoke
 }: {
   id: string;
   visible: boolean;
@@ -210,6 +220,8 @@ function Transcript({
   setGuide: (open: boolean) => void;
   guideTarget?: GuideTarget;
   openGuide: (target?: GuideTarget) => void;
+  // A message was accepted. Lets the page offer the one reminder to someone who skipped the explanation.
+  spoke: (client: string) => void;
 }) {
   const model = models.selected;
   const stopVoice = useRef<StopVoice>(() => {});
@@ -513,6 +525,7 @@ function Transcript({
       const timeout = AbortSignal.timeout(30000);
       const requestSignal = signal ? AbortSignal.any([timeout, signal]) : timeout;
       await postTurn(message, requestSignal);
+      spoke(message.client_message_id);
     } catch (error) {
       forgetRecording(message.client_message_id);
       if (!signal?.aborted) {
@@ -545,6 +558,7 @@ function Transcript({
     const signal = controller.current?.signal;
     try {
       await postTurn(message, signal);
+      spoke(message.client_message_id);
       if (signal?.aborted) return;
       saveDraft();
     } catch (e) {
@@ -851,6 +865,16 @@ export default function Chat() {
   // Kept here, so the guide stays open across conversations and a visit to the memory page.
   const [guide, setGuide] = useState(false);
   const [guideTarget, setGuideTarget] = useState<GuideTarget>();
+  // First-run explanation (MOMO-US-112): saving, a failed save, a decision made in another window, and the one
+  // reminder. The memory page is reloaded after a choice so it shows the state the user just selected.
+  const [onboardingBusy, setOnboardingBusy] = useState(false);
+  const [onboardingFailed, setOnboardingFailed] = useState(false);
+  const [onboardingElsewhere, setOnboardingElsewhere] = useState(false);
+  const [memoryHint, setMemoryHint] = useState(false);
+  const [memoryRevision, reloadMemory] = useState(0);
+  const onboardingState = useRef<Account['onboarding'] | undefined>(undefined);
+  onboardingState.current = account?.onboarding;
+  const hinting = useRef(false);
   const { thread } = useParams();
   const navigate = useNavigate();
   useEffect(() => {
@@ -879,6 +903,9 @@ export default function Chat() {
     setInspectorOpen(false);
     setGuide(false);
     setGuideTarget(undefined);
+    setOnboardingFailed(false);
+    setOnboardingElsewhere(false);
+    setMemoryHint(false);
     accountUser.current = undefined;
     setAccount(undefined);
     bump(i => i + 1);
@@ -991,7 +1018,7 @@ export default function Chat() {
         refreshSpeech(version => version + 1);
         return;
       }
-      if (event.data?.type === 'agent') {
+      if (event.data?.type === 'agent' || event.data?.type === 'onboarding') {
         // Reload metadata without unmounting an open thread or discarding its draft.
         bump(i => i + 1);
         return;
@@ -1027,11 +1054,16 @@ export default function Chat() {
     setMenuOpen(false);
     setInspectorOpen(false);
   }
-  async function create() {
+  // Starting a conversation while the explanation is still open counts as skipping it. It changes no switch.
+  async function create(settled = false) {
     if (creating) return;
     setCreating(true);
     setMenuOpen(false);
     try {
+      if (!settled && account?.onboarding === 'pending') {
+        await api('/onboarding', 'POST', { action: 'skip' });
+        announceChange('onboarding');
+      }
       const { id } = await api<{ id: string }>('/conversations', 'POST');
       navigate(`${chatPath}/${id}`);
       bump(i => i + 1);
@@ -1039,6 +1071,46 @@ export default function Chat() {
       setError('createConversationFailed');
     } finally {
       setCreating(false);
+    }
+  }
+  async function start(choice: OnboardingChoice) {
+    if (onboardingBusy || creating) return;
+    setOnboardingBusy(true);
+    setOnboardingFailed(false);
+    try {
+      await api('/onboarding', 'POST', choice);
+      announceChange('onboarding');
+    } catch (e) {
+      if (e instanceof RequestError && e.status === 409) {
+        // Another window decided first. Show what is in force instead of claiming this selection was saved.
+        setOnboardingElsewhere(true);
+        reloadMemory(value => value + 1);
+        bump(i => i + 1);
+      } else if (e instanceof RequestError && e.status === 401) refresh();
+      else setOnboardingFailed(true);
+      setOnboardingBusy(false);
+      return;
+    }
+    setOnboardingBusy(false);
+    setAccount(previous => (previous ? { ...previous, onboarding: 'done' } : previous));
+    reloadMemory(value => value + 1);
+    await create(true);
+  }
+  // The page asks once per accepted message while the reminder is still open. The server decides whether this
+  // message qualifies and claims the reminder atomically, so two windows never both show it.
+  async function spoke(client: string) {
+    if (onboardingState.current !== 'skipped' || hinting.current) return;
+    hinting.current = true;
+    try {
+      const { show } = await api<OnboardingHintResult>('/onboarding/hint', 'POST', { client_message_id: client });
+      if (show) {
+        setMemoryHint(true);
+        setAccount(previous => (previous ? { ...previous, onboarding: 'done' } : previous));
+      }
+    } catch {
+      // The reminder is a convenience. A failed request never interrupts the chat.
+    } finally {
+      hinting.current = false;
     }
   }
   async function remove() {
@@ -1135,7 +1207,7 @@ export default function Chat() {
             </div>
             <button
               className="btn primary new-thread"
-              onClick={create}
+              onClick={() => void create()}
               disabled={creating}
               aria-label={uiText(language, 'newConversation')}
               title={uiText(language, 'newConversation')}
@@ -1249,9 +1321,23 @@ export default function Chat() {
                 ) : (
                   <p>{uiText(language, 'syntheticAssistant')}</p>
                 )}
-                <button className="btn primary" onClick={create} disabled={creating}>
-                  {uiText(language, 'startChat')}
-                </button>
+                {account.onboarding === 'pending' ? (
+                  <Onboarding
+                    language={language}
+                    local={localChat}
+                    busy={onboardingBusy || creating}
+                    failed={onboardingFailed}
+                    start={choice => void start(choice)}
+                    skip={() => void create()}
+                  />
+                ) : (
+                  <>
+                    {onboardingElsewhere && <p role="status">{onboardingText(language, localChat).resolved}</p>}
+                    <button className="btn primary" onClick={() => void create()} disabled={creating}>
+                      {uiText(language, 'startChat')}
+                    </button>
+                  </>
+                )}
               </div>
             ) : null}
             {account.conversations.map(item => {
@@ -1287,10 +1373,31 @@ export default function Chat() {
                   setGuide={setGuide}
                   guideTarget={guideTarget}
                   openGuide={openGuide}
+                  spoke={client => void spoke(client)}
                 />
               );
             })}
             {guide && !current && <PhraseGuide target={guideTarget} close={() => setGuide(false)} disabled />}
+            {memoryHint && (
+              <div className="memory-hint" role="status">
+                <p>{onboardingText(language, localChat).hint.text}</p>
+                <div>
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    onClick={() => {
+                      setMemoryHint(false);
+                      setInspectorOpen(true);
+                    }}
+                  >
+                    {onboardingText(language, localChat).hint.open}
+                  </button>
+                  <button type="button" className="btn secondary" onClick={() => setMemoryHint(false)}>
+                    {onboardingText(language, localChat).hint.dismiss}
+                  </button>
+                </div>
+              </div>
+            )}
           </section>
           <aside
             id="memory-inspector"
@@ -1325,7 +1432,7 @@ export default function Chat() {
             </div>
             <div className="inspector-block memory-block">
               <MemoryPanel
-                key={account.user}
+                key={`${account.user}/${memoryRevision}`}
                 user={account.user}
                 openGuide={openGuide}
                 speakerModel={speakerModel}

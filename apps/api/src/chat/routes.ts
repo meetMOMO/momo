@@ -4,6 +4,7 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { streamSSE } from 'hono/streaming';
 import { sign, verify } from 'hono/jwt';
 import { z } from 'zod';
+import { proposals } from '@meetmomo/momo-core';
 import {
   sql,
   asUser,
@@ -20,7 +21,12 @@ import {
   editManualPerson,
   aboutMe,
   removeConversationMemory,
-  isLocalUser
+  isLocalUser,
+  setFeatures,
+  skipOnboarding,
+  chooseOnboarding,
+  claimMemoryHint,
+  onboardingState
 } from '@meetmomo/momo-database';
 import {
   deletionRequest,
@@ -28,6 +34,8 @@ import {
   loginRequest as login,
   memoryFeatures,
   manualPerson,
+  onboardingChoice,
+  onboardingHint,
   messageRequest as message,
   personEdit,
   uuid,
@@ -43,6 +51,7 @@ import {
   type History,
   type MemoryStatus,
   type ModelResponse,
+  type OnboardingHintResult,
   type TurnAccepted
 } from '@meetmomo/momo-contract';
 import { ticket, speechConsent, streamAudio } from './speech.js';
@@ -285,31 +294,36 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   app.put('/memory/features', async c => {
     const body = memoryFeatures.parse(await c.req.json());
     await authorized(db, c.get('session'), async (tx, a) => {
-      if (!a.memory && (body.reflection || body.events || body.people || body.traits)) throw new Denied(409);
-      for (const [feature, kind] of [
-        ['reflection', 'habit'],
-        ['events', 'event'],
-        ['people', 'person'],
-        ['traits', 'trait']
-      ] as const) {
-        if (body[feature] === undefined || body[feature] === a[feature]) continue;
-        await tx.execute(sql`update accounts set ${sql.raw(feature)}=${body[feature]} where user_id=${a.user_id}`);
-        if (!body[feature])
-          await tx.execute(
-            sql`update memory_items set state='blocked',proposal=null where user_id=${a.user_id} and kind=${kind} and state in ('proposed','collecting')`
-          );
-      }
-      const [after] = (
-        await tx.execute<{ reflection: boolean; events: boolean; people: boolean; traits: boolean }>(
-          sql`select reflection,events,people,traits from accounts where user_id=${a.user_id}`
-        )
-      ).rows;
-      if (!after!.reflection && !after!.events && !after!.people && !after!.traits)
-        await tx.execute(
-          sql`update outbox set state='cancelled',lease_until=null where user_id=${a.user_id} and operation='reflect' and state in ('queued','processing','failed')`
-        );
+      if (!(await setFeatures(tx, a, body))) throw new Denied(409);
     });
     return c.body(null, 204);
+  });
+  // First-run explanation (MOMO-US-112). Choosing applies the selected switches in one transaction. Skipping changes
+  // none. Either way it is decided once: later changes go through the memory page.
+  app.post('/onboarding', async c => {
+    const choice = onboardingChoice.parse(await c.req.json());
+    await authorized(db, c.get('session'), async (tx, a) => {
+      if (choice.action === 'skip') return skipOnboarding(tx, a);
+      if (!(await chooseOnboarding(tx, a, choice))) throw new Denied(409);
+    });
+    return c.body(null, 204);
+  });
+  // The one reminder for someone who skipped, after they said something Momo could remember. The page names the
+  // message it just sent. The same extraction rules that would run with memory on decide whether it qualifies, in
+  // memory only: nothing about the message is stored, and no switch changes. The reminder is claimed once.
+  app.post('/onboarding/hint', async c => {
+    const { client_message_id } = onboardingHint.parse(await c.req.json());
+    const show = await authorized(db, c.get('session'), async (tx, a) => {
+      if (onboardingState(a) !== 'skipped') return false;
+      const [turn] = (
+        await tx.execute<{ input: string | null }>(
+          sql`select input from turns where client_message_id=${client_message_id} and kind='normal' and state<>'removed' and input is not null limit 1`
+        )
+      ).rows;
+      if (!turn?.input || !proposals(turn.input, engine.clock()).length) return false;
+      return claimMemoryHint(tx, a);
+    });
+    return c.json({ show } satisfies OnboardingHintResult);
   });
   const decision = z.strictObject({
     revision: z.number().int().nonnegative(),
@@ -407,9 +421,10 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   app.get('/conversations', async c => {
     const s = c.get('session');
     return c.json(
-      (await authorized(db, s, async tx => ({
+      (await authorized(db, s, async (tx, a) => ({
         user: s.user,
         ...(editableAgent ? { agent: await readAgent(tx, s.user) } : {}),
+        onboarding: onboardingState(a),
         conversations: (
           await tx.execute<{ id: string; created_at: string }>(
             sql`select id,created_at from conversations where revoked_at is null order by created_at desc`

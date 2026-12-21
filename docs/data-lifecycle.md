@@ -30,6 +30,7 @@
 | 当轮朗读语气和授权版本（`turns.reply_tone`、`turns.speech_version`） | 与对应普通回复同期。重新授权不能补播旧轮次 | [迁移 0003](../packages/database/drizzle/0003_reply_voice.sql) 在轮次被移除时清空字段。[授权检查](../apps/api/tests/voice.integration.ts)覆盖撤权、重开和重复请求 |
 | PostgreSQL 会话、已审回复和近期待处理输入 | 近期对话最多 90 天，未审草稿只留在生成进程内 | 不可逆遮盖关联原文和引用。旧会话、按编号重放、重新构建的上下文均不得包含已删片段 |
 | 消息时间与时区（`turns.message_at`、`turns.received_timezone`） | 仅在开启长期记忆且时区已知时，为普通消息保存输入检查前的时间和当时时区，用于解析住址与安排的日期。旧消息不补采 | 取消、转为非普通回复、删除消息或原文满 90 天时一并清空。见[迁移与触发器](../packages/database/drizzle/0002_message_dates.sql)和[保留期测试](../apps/api/tests/operator.ts) |
+| 首次使用说明的处理结果（`accounts.onboarding`、`accounts.onboarding_at`、`accounts.memory_hint_at`），见[故事 112](../requirements/stories/memory/MOMO-US-112-onboarding-consent.md) | 只记说明是已选择、已跳过还是迁移前已有账号，以及处理时间和一次性提示的显示时间，不含任何消息内容、选择明细或开关值（开关仍在原有列）。跳过说明的账号说出可记住的事时，服务端在内存里用与提取相同的规则判断那条消息是否可记，只在命中时写入提示时间，判断结果和消息内容都不保存、不记日志。与账号同期 | 删除全部数据时三列一并清空。导出不含这些列。关闭或开启开关不改它们，已显示过的提示不会因重新跳过而再次出现。[集成回归](../apps/api/tests/onboarding.integration.ts)覆盖状态流转、一次性领取、跨账号隔离和全删清除 |
 | PostgreSQL 事实版本、摘要和临时更正（`memory_items`，`kind='fact'`） | 有效期按事实类型管理。到期可用于历史追问，用户删除优先 | 清除所选键的历史与当前版本，丢弃待确认值，用剩余来源重建摘要。删除不能只设置结束日期 |
 | PostgreSQL 记忆候选、已确认安排与交流习惯（`memory_items`，`kind` 为 `event`、`habit`） | 待确认候选随来源和授权版本失效。拒绝只留无内容的空记录，阻止同一来源再次提出。已确认安排过期后仅用于历史追问 | 删除来源、按键遗忘或全删时一并删除，同时移除用过该安排的回复。关闭记忆或关闭对应开关时作废待确认候选。导出包含自己的决定，不含被拒内容 |
 | 事实更正与回复的资料来源（`memory_items.corrected_by`、`memory_items.retracted`、`memory_sources`、`turns.context_sources`） | 与所属事实或回复同期，再次更正前只保留此前更正的来源编号 | 删除任一更正消息时移除被它修改的事实、关联来源和依赖该事实的回复。恢复快照时重放同一清理规则，旧值不再进入模型输入 |

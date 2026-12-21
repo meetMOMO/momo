@@ -105,3 +105,4 @@ export * from './operations.js';
 export * from './recovery.js';
 export * from './understanding.js';
 export * from './manual-people.js';
+export * from './onboarding.js';

@@ -1,5 +1,14 @@
 import { expect, test } from 'vitest';
-import { agentInput, deletionRequest, deletionScope, factKeys, loginRequest, messageRequest } from '../dist/index.js';
+import {
+  agentInput,
+  deletionRequest,
+  deletionScope,
+  factKeys,
+  loginRequest,
+  messageRequest,
+  onboardingChoice,
+  onboardingHint
+} from '../dist/index.js';
 
 const id = '7d0f6a7e-3b1c-4a57-9d55-2f1f7c8b3a10';
 
@@ -27,4 +36,25 @@ test('login and agent profiles reject oversized or malformed values', () => {
   expect(agentInput.parse({ name: ' Momo ', description: '', style: '', version: 0 }).name).toBe('Momo');
   expect(() => agentInput.parse({ name: '-x', description: '', style: '', version: 0 })).toThrow();
   expect(() => agentInput.parse({ name: 'Momo', description: 'a\0b', style: '', version: 0 })).toThrow();
+});
+
+test('the first-run choice is skip, or one boolean for each of the five items, never greeting or speech', () => {
+  const none = { memory: false, reflection: false, events: false, people: false, traits: false };
+  expect(onboardingChoice.parse({ action: 'skip' })).toEqual({ action: 'skip' });
+  expect(onboardingChoice.parse({ action: 'choose', ...none })).toEqual({ action: 'choose', ...none });
+  expect(onboardingChoice.parse({ action: 'choose', ...none, memory: true, events: true }).action).toBe('choose');
+  // A trial item needs long-term memory, as on the memory page.
+  expect(() => onboardingChoice.parse({ action: 'choose', ...none, events: true })).toThrow();
+  // Nothing is preselected on the user's behalf: every item must be stated.
+  expect(() => onboardingChoice.parse({ action: 'choose', memory: true })).toThrow();
+  expect(() => onboardingChoice.parse({ action: 'choose', ...none, greeting: true })).toThrow();
+  expect(() => onboardingChoice.parse({ action: 'choose', ...none, speech: true })).toThrow();
+  expect(() => onboardingChoice.parse({ action: 'skip', memory: true })).toThrow();
+  expect(() => onboardingChoice.parse({ action: 'later' })).toThrow();
+});
+
+test('the reminder request names one message and nothing else', () => {
+  expect(onboardingHint.parse({ client_message_id: id })).toEqual({ client_message_id: id });
+  expect(() => onboardingHint.parse({})).toThrow();
+  expect(() => onboardingHint.parse({ client_message_id: id, input: '我住在苏州' })).toThrow();
 });

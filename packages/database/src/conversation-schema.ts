@@ -50,9 +50,19 @@ export const accounts = pgTable(
     events: boolean().notNull().default(false),
     // People and traits (MOMO-US-110, 111). Separately switched, off by default, and both require long-term memory.
     people: boolean().notNull().default(false),
-    traits: boolean().notNull().default(false)
+    traits: boolean().notNull().default(false),
+    // First-run explanation of what Momo can remember (MOMO-US-112). Only how it was resolved and when: null while
+    // still to be shown, 'chosen' after the user confirmed, 'skipped' when they went straight to chatting, and
+    // 'existing' for accounts that predate it. `memory_hint_at` is the one-time reminder for 'skipped' accounts.
+    // Neither column holds message content. Neither changes any switch.
+    onboarding: text(),
+    onboardingAt: instant('onboarding_at'),
+    memoryHintAt: instant('memory_hint_at')
   },
-  () => [isolation()]
+  t => [
+    isolation(),
+    check('valid_onboarding', sql`${t.onboarding} is null or ${t.onboarding} in ('chosen','skipped','existing')`)
+  ]
 ).enableRLS();
 
 // Only the local API can read password verifiers. Neither the worker nor exports need them.

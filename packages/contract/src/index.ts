@@ -148,6 +148,27 @@ export const memoryFeatures = z.strictObject({
   people: z.boolean().optional(),
   traits: z.boolean().optional()
 });
+// POST /onboarding. The first-run explanation lists the long-term memory switch and the four trial switches. Greetings
+// and read-aloud are not part of it. A trial switch needs long-term memory, as on the memory page.
+export const onboardingChoice = z.union([
+  z.strictObject({ action: z.literal('skip') }),
+  z
+    .strictObject({
+      action: z.literal('choose'),
+      memory: z.boolean(),
+      reflection: z.boolean(),
+      events: z.boolean(),
+      people: z.boolean(),
+      traits: z.boolean()
+    })
+    .refine(choice => choice.memory || !(choice.reflection || choice.events || choice.people || choice.traits))
+]);
+// POST /onboarding/hint names the message the user just sent. The answer says whether to show the one reminder.
+export const onboardingHint = z.strictObject({ client_message_id: uuid });
+export type OnboardingHintResult = { show: boolean };
+// pending: show the explanation. skipped: no explanation was read and no reminder was given yet. done: neither.
+export type OnboardingState = 'pending' | 'skipped' | 'done';
+export type OnboardingChoice = z.input<typeof onboardingChoice>;
 export type PersonEdit = z.input<typeof personEdit>;
 export type ManualPerson = z.input<typeof manualPerson>;
 export type MemoryFeatures = z.input<typeof memoryFeatures>;
@@ -177,7 +198,12 @@ export type AgentProfile = Agent & {
 };
 
 // GET /conversations
-export type Conversations = { user: string; agent?: AgentProfile; conversations: { id: string; created_at: string }[] };
+export type Conversations = {
+  user: string;
+  agent?: AgentProfile;
+  onboarding: OnboardingState;
+  conversations: { id: string; created_at: string }[];
+};
 // POST /conversations, POST /exports, POST /speech/:reply
 export type Created = { id: string };
 
