@@ -1975,6 +1975,9 @@
 .chat-center {
   position: relative;
   display: flex;
+  /* A notice above the conversation (rest reminder, memory reminder) takes its own row. Beside the thread it would
+     squeeze the thread into a sliver. */
+  flex-direction: column;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -2382,4 +2385,97 @@ button.design-profile:hover {
 .password-panel [role='status'] {
   margin: 0 var(--agent-gutter);
   font-size: 14px;
+}
+
+/* User protection (MOMO-US-013): the standing AI notice, the complaint and exit panel, the rest reminder. */
+.ai-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.ai-notice svg {
+  flex: none;
+  color: var(--accent);
+}
+.chat-frame .ai-notice button:enabled {
+  margin-left: auto;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  cursor: pointer;
+}
+.chat-frame .ai-notice button:enabled:hover {
+  color: var(--primary);
+  border-color: var(--primary);
+}
+.welcome .ai-notice {
+  justify-content: center;
+  text-align: center;
+}
+.protection-panel .agent-field select {
+  font-weight: 400;
+}
+.protection-local {
+  padding: 10px 12px;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+}
+.protection-receipt {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--page);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.protection-receipt b {
+  color: var(--ink);
+}
+.protection-history h3,
+.protection-exit h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+.protection-history ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+.protection-history li {
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+.protection-exit > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.protection-exit .btn {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: none;
+}
+.chat-center > .memory-hint {
+  order: -1;
+  flex: none;
+  margin: 12px 24px 0;
+}
+@media (max-width: 740px) {
+  .chat-center > .memory-hint {
+    margin-inline: 12px;
+  }
 }

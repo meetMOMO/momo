@@ -1,6 +1,8 @@
 import { expect, test } from 'vitest';
 import {
   agentInput,
+  complaintCategories,
+  complaintRequest,
   deletionRequest,
   deletionScope,
   factKeys,
@@ -57,4 +59,24 @@ test('the reminder request names one message and nothing else', () => {
   expect(onboardingHint.parse({ client_message_id: id })).toEqual({ client_message_id: id });
   expect(() => onboardingHint.parse({})).toThrow();
   expect(() => onboardingHint.parse({ client_message_id: id, input: '我住在苏州' })).toThrow();
+});
+
+test('013 · a complaint names a kind, a category and 1 to 2000 characters, and nothing else', () => {
+  expect(complaintRequest.parse({ kind: 'complaint', category: 'content', text: ' 回复让我不舒服 ' })).toEqual({
+    kind: 'complaint',
+    category: 'content',
+    text: '回复让我不舒服'
+  });
+  expect(complaintRequest.parse({ kind: 'appeal', category: 'other', text: 'x'.repeat(2000) }).text).toHaveLength(2000);
+  expect(complaintCategories).toEqual(['content', 'identity', 'privacy', 'account', 'other']);
+  for (const bad of [
+    { kind: 'complaint', category: 'content', text: '   ' },
+    { kind: 'complaint', category: 'content', text: 'x'.repeat(2001) },
+    { kind: 'praise', category: 'content', text: 'x' },
+    { kind: 'complaint', category: 'billing', text: 'x' },
+    { kind: 'complaint', category: 'content', text: 'a\0b' },
+    { kind: 'complaint', category: 'content', text: 'x', conversation_id: id },
+    { kind: 'complaint', category: 'content' }
+  ])
+    expect(() => complaintRequest.parse(bad)).toThrow();
 });

@@ -13,6 +13,8 @@ import {
   erase,
   deletionProgress,
   exportFile,
+  fileComplaint,
+  listComplaints,
   memoryList,
   candidateList,
   decide,
@@ -29,6 +31,7 @@ import {
   onboardingState
 } from '@meetmomo/momo-database';
 import {
+  complaintRequest,
   deletionRequest,
   deletionScope,
   loginRequest as login,
@@ -41,6 +44,8 @@ import {
   uuid,
   type AgentProfile,
   type Channels,
+  type ComplaintReceipt,
+  type ComplaintRecord,
   type Conversations,
   type Created,
   type Decision,
@@ -396,6 +401,26 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     const { id, expires } = await authorized(db, c.get('session'), (tx, a) => exportFile(tx, a, engine.clock()));
     return c.json({ id, expires: expires.toISOString() } satisfies ExportTicket, 202);
   });
+  // Complaints, appeals and exit requests (MOMO-US-013 AC5). Filing returns a number and when an answer is due. The
+  // text is stored for the account alone: it reaches no model, job or log, and a full deletion clears it.
+  app.post('/complaints', async c => {
+    const filing = complaintRequest.parse(await c.req.json());
+    const receipt = await authorized(db, c.get('session'), (tx, a) =>
+      fileComplaint(tx, a, { kind: filing.kind, category: filing.category, text: filing.text }, engine.clock())
+    );
+    if (!receipt) return c.json({ error: 'complaint_limit' }, 429);
+    return c.json(receipt satisfies ComplaintReceipt, 201);
+  });
+  app.get('/complaints', async c =>
+    c.json(
+      (await authorized(
+        db,
+        c.get('session'),
+        tx => listComplaints(tx, c.get('session').user),
+        'share'
+      )) satisfies ComplaintRecord[]
+    )
+  );
   app.get('/exports/:id', async c => {
     const id = uuid.parse(c.req.param('id'));
     const file = await authorized(

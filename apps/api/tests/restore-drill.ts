@@ -185,6 +185,11 @@ if (action === 'close') {
         assert.deepEqual(await rows(sql`select id from exports where user_id=${user} and body is not null`), []);
       }
     }
+    // 013: the receipt of a full deletion survives, the text does not. The control keeps both.
+    assert.deepEqual(await rows(sql`select user_id,body from complaints order by user_id`), [
+      { user_id: 'all', body: null },
+      { user_id: 'control', body: '合成投诉' }
+    ]);
     assert.deepEqual(
       await rows(
         sql`select id from turns where user_id in ('city','color','all','revoked')
@@ -251,6 +256,7 @@ if (action === 'close') {
         assert.deepEqual(await query(sql`select id from greetings where hidden_at is null`), []);
         assert.deepEqual(await query(sql`select id from login_sessions`), []);
         assert.deepEqual(await query(sql`select user_id from relations`), []);
+        assert.deepEqual(await query(sql`select body from complaints`), [{ body: null }]);
         assert.equal((await request(`/exports/${old.id}`)).status, 401);
         continue;
       }
@@ -316,6 +322,12 @@ if (action === 'close') {
                 : { companionFavoriteColor: user === 'control' ? '紫色' : '绿色', companionFavoriteColorSource: 1 };
           await query(sql`update relations set agent_profile=${JSON.stringify(profile)}::jsonb where user_id=${user}`);
         }
+        // 013: the filing text is in the snapshot. A full deletion made afterwards must clear it again on restore.
+        if (['all', 'control'].includes(user))
+          assert.equal(
+            (await request('/complaints', 'POST', { kind: 'complaint', category: 'other', text: '合成投诉' })).status,
+            201
+          );
         // The dump predates the key split. Apply the relabel on the origin only after the dump.
         if (user === 'color')
           await query(sql`update memory_items set key='preference' where kind='fact' and key='color'`);

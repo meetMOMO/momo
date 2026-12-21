@@ -168,6 +168,37 @@ export const onboardingHint = z.strictObject({ client_message_id: uuid });
 export type OnboardingHintResult = { show: boolean };
 // pending: show the explanation. skipped: no explanation was read and no reminder was given yet. done: neither.
 export type OnboardingState = 'pending' | 'skipped' | 'done';
+// ── User protection (MOMO-US-013) ─────────────────────────────────────────────────────────────────────────────
+// Every number is provisional (暂定) until the owners confirm the rules that apply to the trial scope. They are
+// recorded in requirements/plans/2026-12-17-parameters.md and live only here, so a decision changes one file.
+export const protection = {
+  // Reminder to rest after this much continuous use, and again after every further full interval.
+  restIntervalMinutes: 120,
+  // Continuous use ends after this long without any activity from the user. The timer starts over on return.
+  restGapMinutes: 30,
+  // What the receipt promises. No staffed recipient exists yet, so this is a placeholder, not a commitment.
+  complaintResponseDays: 7,
+  // Filings one account may make in a rolling 24 hours, so the form cannot be used to flood the receiver.
+  complaintDailyLimit: 5
+} as const;
+
+// POST /complaints (MOMO-US-013). A complaint, or an appeal against how something was handled, with one category and
+// the user's own words. Nothing else is attached: no message, memory or recording.
+export const complaintKinds = ['complaint', 'appeal'] as const;
+export const complaintCategories = ['content', 'identity', 'privacy', 'account', 'other'] as const;
+export const complaintRequest = z.strictObject({
+  kind: z.enum(complaintKinds),
+  category: z.enum(complaintCategories),
+  text: z
+    .string()
+    .trim()
+    .min(1)
+    .max(2000)
+    .refine(text => !/\0/.test(text))
+});
+export type ComplaintKind = (typeof complaintKinds)[number];
+export type ComplaintCategory = (typeof complaintCategories)[number];
+export type ComplaintRequest = z.input<typeof complaintRequest>;
 export type OnboardingChoice = z.input<typeof onboardingChoice>;
 export type PersonEdit = z.input<typeof personEdit>;
 export type ManualPerson = z.input<typeof manualPerson>;
@@ -331,3 +362,15 @@ export type DeletionStatus = {
 };
 // POST /exports (202)
 export type ExportTicket = { id: string; expires: string };
+// POST /complaints answers with the receipt: the number to quote, when an answer is due and for how many days.
+export type ComplaintReceipt = { id: string; due_at: string; days: number };
+// GET /complaints: the account's own filings, newest first. `text` is null once a full deletion cleared it.
+export type ComplaintRecord = {
+  id: string;
+  kind: ComplaintKind;
+  category: ComplaintCategory;
+  state: 'received' | 'resolved';
+  text: string | null;
+  created_at: string;
+  due_at: string;
+};

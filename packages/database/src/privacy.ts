@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
-import type { FactKey } from '@meetmomo/momo-core';
+import { exportNotice, type FactKey } from '@meetmomo/momo-core';
 import type { AboutMe, MemoryFeatures, MemoryScope } from '@meetmomo/momo-contract';
+import { clearComplaintText, complaintRecord } from './complaints.js';
 import { memoryList } from './memory.js';
 import { candidateList } from './candidates.js';
 import { correctedCities, dropSources } from './understanding.js';
@@ -242,6 +243,7 @@ export async function erase(
       );
   }
   await dropSources(tx, a.user_id, plan.turns);
+  if (full) await clearComplaintText(tx, a.user_id);
   if (full)
     await tx.execute(sql`update relations set agent_profile=agent_profile-'favoriteColor'-'companionFavoriteColor'-'companionFavoriteColorSource',agent_version=agent_version+1
       where user_id=${a.user_id} and agent_profile is not null`);
@@ -324,8 +326,14 @@ export async function buildExport(tx: Transaction, id: string, at: Date) {
       order by m.source_no`)
   ).rows;
   const about = await aboutMe(tx, at);
+  // The user's own filings (MOMO-US-013). The same view the complaints page shows, text included while it is kept.
+  const complaints = (
+    await tx.execute(sql`select id,kind,category,state,body,created_at,due_at from complaints order by created_at,id`)
+  ).rows.map(row => complaintRecord(row as Parameters<typeof complaintRecord>[0]));
+  // Every reply says on its own that an AI wrote it, so a reply copied out of the file keeps the mark (013 AC2).
+  const marked = turns.rows.map(turn => ({ ...turn, reply_ai_generated: true }));
   await tx.execute(
-    sql`update exports set body=${JSON.stringify({ turns: turns.rows, facts, candidates, about })}::jsonb where id=${id} and revoked_at is null and expires_at>${at}`
+    sql`update exports set body=${JSON.stringify({ ai_generated: exportNotice, turns: marked, facts, candidates, about, complaints })}::jsonb where id=${id} and revoked_at is null and expires_at>${at}`
   );
 }
 

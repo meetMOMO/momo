@@ -435,6 +435,31 @@ export const manualPeople = pgTable(
   ]
 ).enableRLS();
 
+// Complaints, appeals and exit requests (MOMO-US-013). The text is whatever the user chose to write; it is never
+// read by a model, a log or a job. `body` is cleared by a full deletion, which keeps only the receipt that proves a
+// complaint was filed. Nothing in a message, memory or recording is copied in.
+export const complaints = pgTable(
+  'complaints',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: owned(),
+    kind: text().notNull(),
+    category: text().notNull(),
+    body: text(),
+    state: text().notNull().default('received'),
+    createdAt: instant('created_at').notNull().defaultNow(),
+    dueAt: instant('due_at').notNull()
+  },
+  t => [
+    isolation(),
+    index('complaints_user').on(t.userId, t.createdAt),
+    check('complaints_kind', sql`${t.kind} in ('complaint','appeal')`),
+    check('complaints_category', sql`${t.category} in ('content','identity','privacy','account','other')`),
+    check('complaints_state', sql`${t.state} in ('received','resolved')`),
+    check('complaints_body', sql`${t.body} is null or char_length(${t.body}) between 1 and 2000`)
+  ]
+).enableRLS();
+
 export const deletions = pgTable(
   'deletions',
   {

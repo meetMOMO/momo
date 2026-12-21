@@ -32,6 +32,8 @@ import {
   X
 } from 'lucide-react';
 import './chat.css';
+import { clearRest, ProtectionPanel, useRestReminder } from './protection';
+import { ProtectionNotice, RestReminder } from './protection-notice';
 import type {
   Conversations as Account,
   History,
@@ -226,7 +228,8 @@ function Transcript({
   setGuide,
   guideTarget,
   openGuide,
-  spoke
+  spoke,
+  openProtection
 }: {
   id: string;
   visible: boolean;
@@ -255,6 +258,7 @@ function Transcript({
   openGuide: (target?: GuideTarget) => void;
   // A message was accepted. Lets the page offer the one reminder to someone who skipped the explanation.
   spoke: (client: string) => void;
+  openProtection: () => void;
 }) {
   const model = models.selected;
   const stopVoice = useRef<StopVoice>(() => {});
@@ -660,6 +664,7 @@ function Transcript({
             <span>{uiText(language, 'simulated')}</span>
           )}
         </div>
+        <ProtectionNotice language={language} open={openProtection} />
         {offline && <p role="status">{uiText(language, 'recovering')}</p>}
         <MessageLog history={history} sending={sending} language={language}>
           {!history ? (
@@ -890,6 +895,8 @@ export default function Chat() {
   }).current;
   const [editing, setEditing] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
+  const [protectionOpen, setProtectionOpen] = useState(false);
+  const rest = useRestReminder(account?.user);
   // The login ended but the person did not leave: `expiredUser` keeps their unsent text for this tab until a login
   // as the same account (MOMO-US-014). Another account never sees it, and a logout or reload drops it.
   const expiredUser = useRef<string | undefined>(undefined);
@@ -1367,6 +1374,23 @@ export default function Chat() {
               }}
             />
           )}
+          {protectionOpen && (
+            <ProtectionPanel
+              key={account.user}
+              language={language}
+              expire={() => refresh(401)}
+              close={() => setProtectionOpen(false)}
+              logout={() => {
+                setProtectionOpen(false);
+                void logout();
+              }}
+              deleteData={() => {
+                setProtectionOpen(false);
+                setMenuOpen(false);
+                setInspectorOpen(true);
+              }}
+            />
+          )}
           {changingPassword && (
             <PasswordPanel
               key={account.user}
@@ -1388,6 +1412,7 @@ export default function Chat() {
                 ) : (
                   <p>{uiText(language, 'syntheticAssistant')}</p>
                 )}
+                <ProtectionNotice language={language} open={() => setProtectionOpen(true)} />
                 {account.onboarding === 'pending' ? (
                   <Onboarding
                     language={language}
@@ -1441,10 +1466,12 @@ export default function Chat() {
                   guideTarget={guideTarget}
                   openGuide={openGuide}
                   spoke={client => void spoke(client)}
+                  openProtection={() => setProtectionOpen(true)}
                 />
               );
             })}
             {guide && !current && <PhraseGuide target={guideTarget} close={() => setGuide(false)} disabled />}
+            {rest.hours !== undefined && <RestReminder language={language} hours={rest.hours} dismiss={rest.dismiss} />}
             {memoryHint && (
               <div className="memory-hint" role="status">
                 <p>{onboardingText(language, localChat).hint.text}</p>
@@ -1511,6 +1538,7 @@ export default function Chat() {
                   announceChange();
                   setReceipt(receipt);
                   if (scope.key === 'all') {
+                    clearRest();
                     refresh();
                     return;
                   }

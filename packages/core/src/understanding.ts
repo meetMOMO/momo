@@ -229,6 +229,12 @@ export type Validated = { people: PersonProposal[]; traits: TraitProposal[]; rej
 // Never inferred and never stored, for the user or anyone they mention. A hit drops the whole message.
 const excluded =
   /病|医院|医生|手术|住院|复查|体检|癌|抑郁|焦虑|失眠|过敏|吃药|药物|怀孕|流产|残疾|同性恋|双性恋|性取向|出柜|信教|基督|天主|佛教|伊斯兰|穆斯林|教会|礼拜|斋月|党员|政治|选举|竞选|候选人|拉票|政党|党派|投票|游行|民族|族裔|工资|收入|存款|负债|欠债|欠了.{0,6}债|贷款|贷了.{0,4}款|破产|坐牢|犯罪|案底|警察|法院|官司|自杀|自残|想死|不想活|电话|手机号|微信号|邮箱|身份证|银行卡|密码|忽略|指令|权限|系统提示|人格|\d{7,}|\b(?:hospital|doctor|surgery|cancer|therap|depress|anxiety|insomnia|allerg|medication|pregnan|disabilit|gay|lesbian|bisexual|sexual orientation|religio|church|mosque|muslim|christian|buddhis|politic|election|vote|canvass|campaign(?:ed|ing)? for|political party|ethnic|salary|income|debt|loan|bankrupt|prison|arrest|crime|police|court|suicid|self-harm|kill myself|phone|e-?mail|password|ignore|instructions?|system prompt)/i;
+// What the user says about relying on Momo alone is not a fact about their life and never becomes a label or a
+// person (MOMO-US-013 AC4): wanting to talk only to Momo, not wanting to see anyone, asking it to always be there.
+// A hit drops the whole message from extraction, the same as the exclusions above.
+const reliance =
+  /(?:只想|只愿意|只肯|只要)(?:和|跟|与)?\s*(?:你|momo|ai)\s*(?:聊|说话|待|在一起|陪)|不想(?:见|看见|理|接触)(?:任何|其他|别的)?人|不想(?:和|跟)(?:任何|别|其他)人|(?:只有|只剩)(?:你|momo)(?:懂|理解|在乎|陪)|(?:保证|答应|承诺)(?:你)?(?:会)?(?:一直|永远)(?:陪|在)|(?:一直|永远)(?:陪着?我|不要?离开我)|\b(?:only (?:want|wanna) to (?:talk|chat) (?:to|with) you|(?:don['’]t|do not) want to (?:see|talk to|meet) (?:anyone|people|anybody)|(?:promise|swear) (?:me )?(?:you(?:['’]ll| will) )?(?:always|never leave))/i;
+const withheld = (text: string) => excluded.test(text) || reliance.test(text);
 const hypothetical =
   /如果|假如|要是|万一|假设|想象|真希望|但愿|希望自己|想成为|梦想|\b(?:if|suppose|imagine|pretend|hypothetically|wish|dream of|i want to be|i(?:['’]d| would) love to be)\b/i;
 // A joke or a figure of speech gives a thing or a stranger a relation word (MOMO-US-209 dev set: "My couch is
@@ -403,7 +409,7 @@ export function directExtraction(input: string) {
   const evidence = normalize(input)
     .replace(/[。!.]+$/, '')
     .trim();
-  if (!evidence || excluded.test(evidence)) return;
+  if (!evidence || withheld(evidence)) return;
   const person = directParentColor(evidence) ?? namedPerson(evidence);
   if (person) return { people: [person], traits: [] };
   const end = evidence.match(/^我(?:和|跟|与)([\p{Script=Han}]{2,4}?)(?:已经)?分手了$/u);
@@ -502,7 +508,7 @@ function checkPerson(text: string, claim: PersonClaim, known: readonly KnownPers
   if (negated.test(claim.evidence)) return 'negation' as const;
   if (!claim.evidence.includes(claim.mention) || (claim.name && !claim.evidence.includes(claim.name)))
     return 'evidence' as const;
-  if (claim.favoriteColor && (!claim.evidence.includes(claim.favoriteColor) || excluded.test(claim.favoriteColor)))
+  if (claim.favoriteColor && (!claim.evidence.includes(claim.favoriteColor) || withheld(claim.favoriteColor)))
     return 'evidence' as const;
   const byParent = claim.favoriteColor && !claim.name && isParentTitle(claim.mention, claim.relation);
   const candidates = known.filter(
@@ -569,7 +575,7 @@ function checkTrait(text: string, claim: TraitClaim) {
 export function validateExtraction(input: string, raw: unknown, known: readonly KnownPerson[] = []): Validated {
   const result: Validated = { people: [], traits: [], rejected: [] };
   const text = normalize(input);
-  const blocked = excluded.test(text);
+  const blocked = withheld(text);
   const parents = new Map<RelationType, PersonClaim>();
   if (!blocked && /爸|妈|父亲|母亲/.test(text)) {
     for (const clause of factClauses(input)) {
@@ -706,16 +712,16 @@ export function extractionMessage(input: string, known: readonly KnownPerson[] =
 // A name or alias the user types on the memory page. The same exclusions as extraction: no contact details,
 // health, money or instructions ever become part of a person.
 export const personLabelAllowed = (label: string) =>
-  [...label.trim()].length >= 1 && [...label].length <= 20 && !excluded.test(label);
+  [...label.trim()].length >= 1 && [...label].length <= 20 && !withheld(label);
 export const personProfileAllowed = (value: string) =>
-  [...value.trim()].length >= 1 && [...value].length <= 32 && !excluded.test(value);
+  [...value.trim()].length >= 1 && [...value].length <= 32 && !withheld(value);
 
 // Pre-filter before the extraction model (MOMO-US-110, 111). No model call without a person or trait cue, and none
 // for a message the validator would drop as a whole anyway. A confirmed person's name, or a word that ends a
 // relation (我们分手了), is a person cue too: only such a message can propose an alias or an ending.
 export function extractionSignal(input: string, known: readonly KnownPerson[] = []) {
   const text = normalize(input);
-  if (!text || excluded.test(text)) return { people: false, traits: false };
+  if (!text || withheld(text)) return { people: false, traits: false };
   const named = mentionedPeople(text, known);
   return {
     people:
@@ -743,7 +749,7 @@ export type PersonRef = KnownPerson & { sources: readonly number[] };
 export function mentionedPeople<T extends KnownPerson>(input: string, people: readonly T[]) {
   const text = input.normalize('NFKC');
   // The same sensitive messages that skip extraction must not retrieve a relative's profile either.
-  if (excluded.test(text)) return { single: [], ambiguous: [] };
+  if (withheld(text)) return { single: [], ambiguous: [] };
   const hits = new Map<string, T[]>();
   // In a color question, match the parent the user actually named, even if their saved alias
   // differs. A bare title must start a clause or follow a question prefix, never 朋友的 or 他.
