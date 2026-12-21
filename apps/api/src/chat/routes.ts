@@ -14,6 +14,8 @@ import {
   deletionProgress,
   exportFile,
   fileComplaint,
+  putFeedback,
+  withdrawFeedback,
   listComplaints,
   memoryList,
   candidateList,
@@ -41,6 +43,7 @@ import {
   onboardingHint,
   messageRequest as message,
   personEdit,
+  replyFeedbackRequest,
   uuid,
   type AgentProfile,
   type Channels,
@@ -57,6 +60,7 @@ import {
   type MemoryStatus,
   type ModelResponse,
   type OnboardingHintResult,
+  type ReplyFeedback,
   type TurnAccepted
 } from '@meetmomo/momo-contract';
 import { ticket, speechConsent, streamAudio } from './speech.js';
@@ -421,6 +425,24 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
       )) satisfies ComplaintRecord[]
     )
   );
+  // Feedback on one delivered reply (MOMO-US-012). It touches the feedback row and nothing else: it does not change
+  // the reply, the turn, the screening or the account, queues no job and wakes no worker, so feedback on a safety
+  // notice is an appeal with a number and can never alter how that turn was handled or add a normal reply.
+  app.put('/replies/:reply/feedback', async c => {
+    const reply = uuid.parse(c.req.param('reply'));
+    const request = replyFeedbackRequest.parse(await c.req.json());
+    const result = await authorized(db, c.get('session'), (tx, a) =>
+      putFeedback(tx, a, reply, request, engine.clock())
+    );
+    if (result === 'missing') throw new Denied(404);
+    if (result === 'invalid') return c.json({ error: 'invalid_request' }, 400);
+    return c.json(result satisfies ReplyFeedback);
+  });
+  app.delete('/replies/:reply/feedback', async c => {
+    const reply = uuid.parse(c.req.param('reply'));
+    if (!(await authorized(db, c.get('session'), (tx, a) => withdrawFeedback(tx, a, reply)))) throw new Denied(404);
+    return c.body(null, 204);
+  });
   app.get('/exports/:id', async c => {
     const id = uuid.parse(c.req.param('id'));
     const file = await authorized(

@@ -51,6 +51,8 @@ services:
       MOMO_GREETING: ${MOMO_GREETING:-off}
       MOMO_SPEECH: ${MOMO_SPEECH:-off}
       MOMO_SESSION_KEY: ${MOMO_SESSION_KEY:-synthetic-dev-session-signing-key-only-for-momo-on-loopback}
+      # Names the build on every reply, so reply feedback can be counted per build (MOMO-US-012). Blank means dev.
+      MOMO_BUILD: ${MOMO_BUILD:-}
       MOCK_ORIGIN: http://mock:3000
     ports: ['127.0.0.1:4870:3000']
     depends_on:

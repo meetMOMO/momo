@@ -1,4 +1,12 @@
-import { asUser, sql, type AccountRow, type Database, type Transaction, type TurnRow } from '@meetmomo/momo-database';
+import {
+  asUser,
+  conversationFeedback,
+  sql,
+  type AccountRow,
+  type Database,
+  type Transaction,
+  type TurnRow
+} from '@meetmomo/momo-database';
 import { baseline, describe, version, type Kind, type Screening, type Vad } from '@meetmomo/momo-core';
 
 export type Session = { user: string; id: string };
@@ -152,11 +160,15 @@ export async function read(tx: Transaction, conversationId: string, after: numbe
     input: string;
   }>(sql`select client_message_id,state,input from turns
     where conversation_id=${conversationId} and state in ('queued','processing','paused') and removed_at is null order by source_no`);
+  // Each reply carries the caller's own feedback on it, so a reload shows what they already said (MOMO-US-012).
+  const feedback = replies.rows.length ? await conversationFeedback(tx, conversationId, after) : new Map();
   return {
     revision: info.revision,
     cursor: replies.rows.at(-1)?.cursor ?? after,
     more: replies.rows.length === 100,
-    replies: replies.rows,
+    replies: replies.rows.map(row =>
+      feedback.has(row.reply_id) ? { ...row, feedback: feedback.get(row.reply_id) } : row
+    ),
     pending: pending.rows
   };
 }

@@ -6,10 +6,13 @@ import {
   deletionRequest,
   deletionScope,
   factKeys,
+  feedbackCategories,
+  feedbackNoteLimit,
   loginRequest,
   messageRequest,
   onboardingChoice,
-  onboardingHint
+  onboardingHint,
+  replyFeedbackRequest
 } from '../dist/index.js';
 
 const id = '7d0f6a7e-3b1c-4a57-9d55-2f1f7c8b3a10';
@@ -79,4 +82,28 @@ test('013 · a complaint names a kind, a category and 1 to 2000 characters, and 
     { kind: 'complaint', category: 'content' }
   ])
     expect(() => complaintRequest.parse(bad)).toThrow();
+});
+
+test('012 · feedback names one of four categories, may carry a note of 1 to 500 characters, and consent needs a note', () => {
+  expect(feedbackCategories).toEqual(['wrong_memory', 'inappropriate', 'too_forward', 'wrong_tone']);
+  expect(feedbackNoteLimit).toBe(500);
+  expect(replyFeedbackRequest.parse({ category: 'wrong_tone' })).toEqual({ category: 'wrong_tone' });
+  expect(replyFeedbackRequest.parse({ category: 'wrong_tone', note: ' 太冷了 ', improve: true })).toEqual({
+    category: 'wrong_tone',
+    note: '太冷了',
+    improve: true
+  });
+  expect(replyFeedbackRequest.parse({ category: 'wrong_tone', note: 'x'.repeat(500) }).note).toHaveLength(500);
+  for (const bad of [
+    {},
+    { category: 'rude' },
+    { category: 'wrong_tone', note: '   ' },
+    { category: 'wrong_tone', note: 'x'.repeat(501) },
+    { category: 'wrong_tone', note: 'a\0b' },
+    { category: 'wrong_tone', improve: true },
+    { category: 'wrong_tone', improve: 'yes', note: 'x' },
+    { category: 'wrong_tone', reply: 'copied text' },
+    { category: 'wrong_tone', conversation_id: id }
+  ])
+    expect(() => replyFeedbackRequest.parse(bad)).toThrow();
 });

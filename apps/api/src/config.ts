@@ -14,6 +14,14 @@ const schema = z.object({
   DATABASE_URL: z.string().min(1),
   DATABASE_POOL_MAX: count(1, 100),
   MOCK_ORIGIN: z.preprocess(blank, z.url().default('http://127.0.0.1:4312')),
+  // Names the deployed build on each reply, for counting feedback per build. Anything short and plain.
+  MOMO_BUILD: z.preprocess(
+    blank,
+    z
+      .string()
+      .regex(/^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,63}$/)
+      .optional()
+  ),
   MOMO_SYNTHETIC: z.preprocess(blank, z.enum(['true', 'false']).default('false')),
   MOMO_EVALUATION: z.preprocess(blank, z.enum(['review', 'isolated']).optional()),
   MOMO_SESSION_KEY: text,
@@ -69,7 +77,7 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
   return {
     database: { url: e.DATABASE_URL, poolMax: e.DATABASE_POOL_MAX ?? 10 },
     mockOrigin: new URL(e.MOCK_ORIGIN),
-    engine: { recheckMs: e.MOMO_RECHECK_MS },
+    engine: { recheckMs: e.MOMO_RECHECK_MS, build: e.MOMO_BUILD },
     // Fixture accounts, mock receivers and synthetic data only (/api/chat).
     synthetic: synthetic
       ? {

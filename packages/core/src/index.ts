@@ -4,6 +4,7 @@
 export * from './agent.js';
 export * from './events.js';
 export * from './facts.js';
+export * from './feedback.js';
 export * from './language.js';
 export * from './policy.js';
 export * from './preferences.js';

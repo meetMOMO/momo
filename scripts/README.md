@@ -130,15 +130,18 @@ pnpm test:projection
 
 API 启动时由 [`config.ts`](../apps/api/src/config.ts) 校验全部环境变量，非法值直接拒绝启动，不会静默回退。除已有的 `MOMO_*` 与 `OPENAI_*` 外，可选项如下：
 
-| 变量                                      | 默认                                            | 作用                                                      |
-| ----------------------------------------- | ----------------------------------------------- | --------------------------------------------------------- |
-| `DATABASE_POOL_MAX`                       | API 10，Worker 4                                | 每个进程的数据库连接数                                    |
-| `MOMO_OLLAMA_ORIGIN`、`MOMO_OLLAMA_MODEL` | `http://host.docker.internal:11434`、`qwen3:8b` | 本机聊天模型的地址和标签                                  |
-| `MOMO_RECHECK_MS`                         | 250                                             | 在途模型调用复查授权的间隔                                |
-| `MOMO_LATENCY_P95_MS`                     | 5000                                            | Worker 监控的单轮 P95 告警线，开发机可放宽                |
-| `MOMO_EXTRACT_MODEL`                      | 空（只用规则候选）                              | Worker 提出人物和画像候选的本机模型                       |
-| `MOMO_UNDERSTAND_TRIAL`                   | false                                           | 允许未通过 209 的意图或抽取模型在开发机试用（仅合成数据） |
-| `MOMO_EXTRACT_TIMEOUT_MS`                 | 15000                                           | 抽取模型超时，开发机上 `qwen3:8b` 需 6–16 秒              |
+| 变量                                      | 默认                                            | 作用                                                                                                    |
+| ----------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `DATABASE_POOL_MAX`                       | API 10，Worker 4                                | 每个进程的数据库连接数                                                                                  |
+| `MOMO_OLLAMA_ORIGIN`、`MOMO_OLLAMA_MODEL` | `http://host.docker.internal:11434`、`qwen3:8b` | 本机聊天模型的地址和标签                                                                                |
+| `MOMO_RECHECK_MS`                         | 250                                             | 在途模型调用复查授权的间隔                                                                              |
+| `MOMO_LATENCY_P95_MS`                     | 5000                                            | Worker 监控的单轮 P95 告警线，开发机可放宽                                                              |
+| `MOMO_EXTRACT_MODEL`                      | 空（只用规则候选）                              | Worker 提出人物和画像候选的本机模型                                                                     |
+| `MOMO_UNDERSTAND_TRIAL`                   | false                                           | 允许未通过 209 的意图或抽取模型在开发机试用（仅合成数据）                                               |
+| `MOMO_EXTRACT_TIMEOUT_MS`                 | 15000                                           | 抽取模型超时，开发机上 `qwen3:8b` 需 6–16 秒                                                            |
+| `MOMO_BUILD`                              | 空（记为 `dev`）                                | 构建名，写入每条回复，回复反馈按它分列计数。例如 `MOMO_BUILD=$(git rev-parse --short HEAD) pnpm dev:up` |
+
+每周的回复反馈汇总（[故事 012](../requirements/stories/conversation/MOMO-US-012-reply-feedback.md)）用 [`feedback-weekly.mjs`](feedback-weekly.mjs)：`DATABASE_URL=<Worker 角色连接串> node scripts/feedback-weekly.mjs [--from YYYY-MM-DD] [--samples]`。输出七天内按类别和构建、模型、人格、规则版本分列的次数与比例，分母是同期已交付的普通回复数，安全提示上的申诉另列，以安全提示数为分母。不含原文、说明和任何账号或回复标识。`--samples` 另列用户同意并已脱敏的说明，每条须经人工阅读后才能进入任何集合。只有 Worker 角色能调用对应的 SQL 函数。
 
 日志是每行一个 JSON 对象，只含标识、计数、耗时和错误码。`pnpm queue:status` 同时输出队列、输入检查、意图和单轮延迟的汇总；每个已提交轮次的分阶段耗时在 `turns.timings`。
 

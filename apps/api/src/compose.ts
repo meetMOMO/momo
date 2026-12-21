@@ -25,6 +25,7 @@ export function composeApi(app: Hono, db: Database, config: Config) {
   const timers: NodeJS.Timeout[] = [];
   const tune = (engine: Engine) => {
     if (config.engine.recheckMs) engine.recheckMs = config.engine.recheckMs;
+    if (config.engine.build) engine.build = config.engine.build;
     return engine;
   };
 

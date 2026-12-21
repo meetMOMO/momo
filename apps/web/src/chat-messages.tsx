@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowDown, Check, CircleStop, Copy, LoaderCircle, Pause, Play, Volume2, X } from 'lucide-react';
 import type { History, PendingTurn, Reply } from '@meetmomo/momo-contract';
+import { FeedbackControl } from './feedback';
 import { uiText, type UiLanguage } from './i18n';
 
 export function MessageLog({
@@ -88,7 +89,8 @@ export const ReplyMessage = memo(function ReplyMessage({
   playing,
   narration,
   read,
-  recordingUrl
+  recordingUrl,
+  expire
 }: {
   item: Reply;
   language: UiLanguage;
@@ -96,6 +98,7 @@ export const ReplyMessage = memo(function ReplyMessage({
   narration?: HTMLAudioElement | 'pending';
   read?: () => void;
   recordingUrl?: string;
+  expire?: () => void;
 }) {
   const [result, setResult] = useState<'copied' | 'copyFailed'>();
   useEffect(() => {
@@ -143,6 +146,13 @@ export const ReplyMessage = memo(function ReplyMessage({
           {uiText(language, playing ? 'stopReading' : 'readReply')}
         </button>
       )}
+      <FeedbackControl
+        replyId={item.reply_id}
+        kind={item.kind}
+        initial={item.feedback}
+        language={language}
+        expire={expire}
+      />
     </article>
   );
 });

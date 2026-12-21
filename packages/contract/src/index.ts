@@ -199,6 +199,26 @@ export const complaintRequest = z.strictObject({
 export type ComplaintKind = (typeof complaintKinds)[number];
 export type ComplaintCategory = (typeof complaintCategories)[number];
 export type ComplaintRequest = z.input<typeof complaintRequest>;
+// PUT /replies/:reply/feedback (MOMO-US-012). One category per reply and an optional note. The note is used for
+// improvement only when `improve` is true, and only after a deterministic redaction. A note needs a normal reply:
+// feedback on a safety notice is an appeal, which takes the one category and nothing else.
+export const feedbackCategories = ['wrong_memory', 'inappropriate', 'too_forward', 'wrong_tone'] as const;
+export const feedbackNoteLimit = 500;
+export const replyFeedbackRequest = z
+  .strictObject({
+    category: z.enum(feedbackCategories),
+    note: z
+      .string()
+      .trim()
+      .min(1)
+      .max(feedbackNoteLimit)
+      .refine(text => !/\0/.test(text))
+      .optional(),
+    improve: z.boolean().optional()
+  })
+  .refine(request => !request.improve || request.note !== undefined);
+export type FeedbackCategory = (typeof feedbackCategories)[number];
+export type ReplyFeedbackRequest = z.input<typeof replyFeedbackRequest>;
 export type OnboardingChoice = z.input<typeof onboardingChoice>;
 export type PersonEdit = z.input<typeof personEdit>;
 export type ManualPerson = z.input<typeof manualPerson>;
@@ -240,7 +260,15 @@ export type Created = { id: string };
 
 // POST /conversations/:id/turns
 export type TurnAccepted = { id: string; state: string };
-export type Reply = { reply_id: string; client_message_id: string; input: string; reply: string; kind: Kind };
+export type Reply = {
+  reply_id: string;
+  client_message_id: string;
+  input: string;
+  reply: string;
+  kind: Kind;
+  // The caller's own feedback on this reply, if any (MOMO-US-012).
+  feedback?: ReplyFeedback;
+};
 export type PendingTurn = { client_message_id: string; state: string; input: string };
 // GET /conversations/:id/turns?after=<cursor>
 export type History = {
@@ -362,6 +390,15 @@ export type DeletionStatus = {
 };
 // POST /exports (202)
 export type ExportTicket = { id: string; expires: string };
+// The state of one reply's feedback. `id` is the number to quote; for an appeal it is the appeal number. `note` is
+// what the user typed, returned only to them.
+export type ReplyFeedback = {
+  id: string;
+  category: FeedbackCategory;
+  appeal: boolean;
+  note: string | null;
+  improve: boolean;
+};
 // POST /complaints answers with the receipt: the number to quote, when an answer is due and for how many days.
 export type ComplaintReceipt = { id: string; due_at: string; days: number };
 // GET /complaints: the account's own filings, newest first. `text` is null once a full deletion cleared it.

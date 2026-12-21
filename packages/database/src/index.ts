@@ -97,6 +97,7 @@ export type Database = ReturnType<typeof connect>;
 export * from './budget.js';
 export * from './candidates.js';
 export * from './complaints.js';
+export * from './feedback.js';
 export * from './memory.js';
 export * from './outbox.js';
 export * from './privacy.js';

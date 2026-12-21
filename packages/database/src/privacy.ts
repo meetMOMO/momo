@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm';
 import { exportNotice, type FactKey } from '@meetmomo/momo-core';
 import type { AboutMe, MemoryFeatures, MemoryScope } from '@meetmomo/momo-contract';
 import { clearComplaintText, complaintRecord } from './complaints.js';
+import { exportFeedback } from './feedback.js';
 import { memoryList } from './memory.js';
 import { candidateList } from './candidates.js';
 import { correctedCities, dropSources } from './understanding.js';
@@ -330,10 +331,12 @@ export async function buildExport(tx: Transaction, id: string, at: Date) {
   const complaints = (
     await tx.execute(sql`select id,kind,category,state,body,created_at,due_at from complaints order by created_at,id`)
   ).rows.map(row => complaintRecord(row as Parameters<typeof complaintRecord>[0]));
+  // The user's own feedback on replies they still have (MOMO-US-012). It names the reply by its id and holds no reply text.
+  const feedback = await exportFeedback(tx);
   // Every reply says on its own that an AI wrote it, so a reply copied out of the file keeps the mark (013 AC2).
   const marked = turns.rows.map(turn => ({ ...turn, reply_ai_generated: true }));
   await tx.execute(
-    sql`update exports set body=${JSON.stringify({ ai_generated: exportNotice, turns: marked, facts, candidates, about, complaints })}::jsonb where id=${id} and revoked_at is null and expires_at>${at}`
+    sql`update exports set body=${JSON.stringify({ ai_generated: exportNotice, turns: marked, facts, candidates, about, complaints, feedback })}::jsonb where id=${id} and revoked_at is null and expires_at>${at}`
   );
 }
 

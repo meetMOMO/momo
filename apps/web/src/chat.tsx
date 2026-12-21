@@ -268,6 +268,10 @@ function Transcript({
   const submitted = useRef(new Map<string, number>());
   const recordings = useRef(new Map<string, string>());
   const [, refreshRecordings] = useState(0);
+  // A stable function, so reply feedback does not break the memoised reply rows. A 401 sends the page to log in.
+  const latestRefresh = useRef(refresh);
+  latestRefresh.current = refresh;
+  const expireFeedback = useRef(() => latestRefresh.current(401)).current;
   const [unknownVoice, setUnknownVoice] = useState<string>();
   function clearRecordings() {
     for (const url of recordings.current.values()) URL.revokeObjectURL(url);
@@ -694,6 +698,7 @@ function Transcript({
                 item={item}
                 language={language}
                 recordingUrl={recordings.current.get(item.client_message_id)}
+                expire={expireFeedback}
                 playing={playing}
                 narration={pending ? 'pending' : playing ? speech.narration : undefined}
                 read={

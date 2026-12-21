@@ -145,6 +145,10 @@ export const turns = pgTable(
     committedAt: instant('committed_at'),
     persona: text(),
     policy: text(),
+    // Which build and which model produced this reply (MOMO-US-012). Labels only, so feedback can be counted per
+    // version. They stay when the text is removed, like persona and policy.
+    build: text(),
+    model: text(),
     usedKeys: text('used_keys')
       .array()
       .notNull()
@@ -457,6 +461,45 @@ export const complaints = pgTable(
     check('complaints_category', sql`${t.category} in ('content','identity','privacy','account','other')`),
     check('complaints_state', sql`${t.state} in ('received','resolved')`),
     check('complaints_body', sql`${t.body} is null or char_length(${t.body}) between 1 and 2000`)
+  ]
+).enableRLS();
+
+// Feedback on one delivered reply (MOMO-US-012). It points at the reply and copies nothing from it: no input, no
+// reply text, no conversation id. `note` is what the user typed. `improvement` is the same note after the
+// deterministic redaction, present only while the user consents to its use for improvement. A trigger on turns
+// deletes the row when the reply is removed, whatever removed it. Withdrawing deletes the row.
+export const replyFeedback = pgTable(
+  'reply_feedback',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: owned(),
+    turnId: uuid('turn_id').notNull(),
+    category: text().notNull(),
+    // Feedback on a safety notice or support text is an appeal against over-blocking, not a quality signal.
+    appeal: boolean().notNull().default(false),
+    note: text(),
+    improvement: text(),
+    redaction: text(),
+    consentAt: instant('consent_at'),
+    build: text(),
+    model: text(),
+    persona: text(),
+    policy: text(),
+    createdAt: instant('created_at').notNull().defaultNow(),
+    updatedAt: instant('updated_at').notNull().defaultNow()
+  },
+  t => [
+    isolation(),
+    foreignKey({ columns: [t.userId, t.turnId], foreignColumns: [turns.userId, turns.id] }),
+    unique().on(t.userId, t.turnId),
+    index('reply_feedback_created').on(t.createdAt),
+    check('feedback_category', sql`${t.category} in ('wrong_memory','inappropriate','too_forward','wrong_tone')`),
+    check('feedback_appeal', sql`not ${t.appeal} or (${t.category} = 'inappropriate' and ${t.note} is null)`),
+    check('feedback_note', sql`${t.note} is null or char_length(${t.note}) between 1 and 500`),
+    check(
+      'feedback_improvement',
+      sql`(${t.improvement} is null and ${t.redaction} is null and ${t.consentAt} is null) or (${t.improvement} is not null and ${t.redaction} is not null and ${t.consentAt} is not null and ${t.note} is not null)`
+    )
   ]
 ).enableRLS();
 

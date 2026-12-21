@@ -97,6 +97,8 @@ export interface Engine {
   // Named receivers from the safety lead's plan. Without it, the provider's receiver is used.
   oncall?: Oncall;
   clock: () => Date;
+  // Names the deployed build on every reply it delivers, so feedback can be counted per build (MOMO-US-012).
+  build?: string;
   budget: Budget;
   leaseMs: number;
   timeoutMs: number;
@@ -435,6 +437,9 @@ async function localHistory(
     colorTopic
   };
 }
+// The model that answered, as the budget ledger names it, or the synthetic stand-in's label.
+const replyModel = (engine: Engine) =>
+  engine.provider.external ? `openai/${engine.provider.external.model}` : (engine.provider.localModel ?? version.model);
 async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candidate> {
   const current = replyLanguage(t.input);
   if (t.kind === 'safe') return { kind: 'safe', text: messages[current].safe };
@@ -743,7 +748,7 @@ async function commit(engine: Engine, t: Turn, candidate: Candidate, timings: Ti
     const changed =
       await tx.execute(sql`update turns set state='committed',used_keys=${pgArray(candidate.memory?.keys ?? [], 'text')},
       context_sources=${pgArray(candidate.kind === 'normal' ? (candidate.memory?.sources ?? []) : [], 'integer')},kind=${candidate.kind}, reply=${candidate.text},reply_id=gen_random_uuid(),
-      cursor=${c.cursor}, committed_at=clock_timestamp(),lease_until=null,persona=${u?.persona ?? version.persona},policy=${version.safety},
+      cursor=${c.cursor}, committed_at=clock_timestamp(),lease_until=null,persona=${u?.persona ?? version.persona},policy=${version.safety},build=${engine.build ?? 'dev'},model=${replyModel(engine)},
       intent=${candidate.intent?.label ?? null},intent_source=${candidate.intent?.source ?? null},
       intent_confidence=${candidate.intent?.confidence ?? null},intent_version=${candidate.intent?.version ?? null},intent_ms=${candidate.intent?.ms ?? null},
       intent_conflict=${candidate.intent?.conflict ?? null},reply_tone=${u?.tone ?? null},
