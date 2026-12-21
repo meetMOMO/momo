@@ -99,7 +99,11 @@ python3 -B -m unittest discover -s deploy/voice
 在 `d951295` 前，客户端一旦停止读取，已经返回的响应可能永远不会触发下一次拉取，朗读票据和调用记录会一直显示进行中。[朗读服务](../apps/api/src/chat/speech.ts)现在直接处理断开、撤权和超时。结束时只结算一次。上游对取消请求一直不回应，也不会妨碍票据结束。超时记为结果未知，不据此推断费用。
 
 - [隔离数据库回归](../apps/api/tests/voice.integration.ts)覆盖三个时机。收到响应还未读时客户端断开，读完首块后停读并取消票据，以及等下一块时关闭授权。三种情况下，上游各收到一次取消，调用均为 `cancelled`，票据均为 `finished`。旧链接和原回复编号均不能再次合成。
-- [原生播放器回归](../apps/web/browser/voice.spec.ts)在 Chromium 播放静音 PCM32 流。先确认播放时间已前进，再点击「停止朗读」。浏览器断开请求，`src`、缓冲区和播放时间清空，媒体进入空闲状态。服务端尝试送出迟到尾段后，播放没有重新开始。只读 `currentSrc` 在本机 Chromium 仍可显示上次的地址，不能单独用它判断是否正在播放。静音测试没有验证物理扬声器的实际听感。
+- [浏览器回归](../apps/web/browser/voice-speech.spec.ts)（2026-12-21，Chromium，`--workers=1`，12/12，机器负载较高）在 Chromium 中以静音原生 `Audio` 播放本机服务的 PCM32 流，响应不带长度，接口其余部分使用[共用夹具](../apps/web/browser/voice-fixture.ts)。夹具只模拟接口，不经过真实 API 和 MLX，下列各项均不替代上一条的服务端回归。
+  - **停止与迟到尾段。** 先确认播放时间已前进，再点击「停止朗读」。浏览器发出一次 `DELETE`，断开下载，`src`、缓冲区和播放时间清空，媒体回到空闲。服务端随后写出迟到尾段，观察 0.5 秒（长于停止前推进时间轴的间隔），播放没有重新开始，也没有新的朗读请求。停止时票据尚未返回的情形，晚到的票据被立即回收，不请求音频。只读 `currentSrc` 在本机 Chromium 仍可显示上次的地址，不能单独用它判断是否正在播放。
+  - **其余停止条件。** 切换会话、在设置中关闭朗读、其他标签页关闭朗读、账号或会话失效通知、数据版本变化、移除正在朗读的会话，均立即回收票据并中止下载，播放回到空闲，之后不再请求同一链接或回复编号。数据版本变化的用例拦住随后的历史重载，确认停止发生在重载完成之前。关闭朗读和切换会话的用例同时确认当前草稿保留。夹具里的旧链接一律返回 404，对应 `voice.integration.ts` 与 `beta.integration.ts` 的服务端结果，页面未再请求。
+  - **失败提示（AC7）。** 本机模型缺失（503）、未出声即断开、播放中途断流，以及票据被拒绝，页面均显示「语音暂不可用」，已显示的回复和编辑中的草稿保留，不再申请新的朗读票据，也没有请求其他来源。同一条回复只有一次票据和一次到达模型的音频请求。Chromium 对中途断开的流会自行重新请求同一链接。调试时若链接仍可再次读取，它在约 6 秒内重试了 6 次，播放器停在「等待」而不报错；单次使用的链接答复 404 后才触发媒体错误，页面据此结束播放。因此「中途断流」的失败提示依赖服务端的单次使用约束，不是浏览器自身的断流检测。
+  - **未覆盖。** 静音测试没有验证物理扬声器的实际听感。夹具里的撤权由测试脚本置位，真实撤权、删除后的 `404` 和上游取消以服务端回归为准。账号登出、浏览器关闭页面和断网期间的回收没有浏览器用例。
 
 ## 复测
 
@@ -109,7 +113,7 @@ python3 -B -m unittest discover -s deploy/voice
 # 普通 CI 无需安装 MLX
 python3 -B -m unittest discover -s deploy/voice
 pnpm test:chat
-pnpm --dir apps/web exec playwright test -c playwright.chat.config.ts browser/voice.spec.ts browser/voice-session.spec.ts browser/voice-trial.spec.ts --workers=1
+pnpm --dir apps/web exec playwright test -c playwright.chat.config.ts browser/voice.spec.ts browser/voice-speech.spec.ts browser/voice-session.spec.ts browser/voice-trial.spec.ts --workers=1
 
 # 在第二个终端激活同一虚拟环境，两种语音服务都运行时
 python -B deploy/voice/smoke.py

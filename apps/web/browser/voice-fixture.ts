@@ -66,12 +66,14 @@ export async function setup(
     channelsReady?: Promise<void>;
     speakerModel?: 'campplus' | 'eres2netv2';
     user?: string;
+    // Share the speech consent between pages of one context so a toggle in one tab reaches the other (305 AC6).
+    consent?: { enabled: boolean };
   } = {}
 ) {
   const localSpeech = !!speechMode;
   const chat = speechMode === true ? '/chat' : '/local';
   const user = options.user ?? (chat === '/chat' ? 'synthetic-a' : 'local:demo');
-  let speech = speechMode === true;
+  const consent = options.consent ?? { enabled: speechMode === true };
   const state = {
     input: options.input ?? true,
     dataVersion: options.dataVersion ?? 1,
@@ -167,7 +169,7 @@ export async function setup(
             localSpeech,
             ...(state.speakerModel ? { speaker: state.speakerModel } : {})
           },
-          speech
+          speech: consent.enabled
         }
       });
     }
@@ -226,8 +228,8 @@ export async function setup(
       item.revision++;
       return route.fulfill({ json: { id, state: item.state, revision: item.revision } });
     }
-    if (speechMode === 'trial' && path.endsWith('/speech') && request.method() === 'PUT') {
-      speech = request.postDataJSON().enabled;
+    if ((speechMode === 'trial' || options.consent) && path.endsWith('/speech') && request.method() === 'PUT') {
+      consent.enabled = request.postDataJSON().enabled;
       return route.fulfill({ status: 204 });
     }
     if (path.endsWith('/conversations')) {
@@ -282,7 +284,7 @@ export async function setup(
       const data = request.postDataBuffer();
       return route.fulfill(await state.transcribe(state.asr.push(data.byteLength), data));
     }
-    if (speech && (speechMode === 'trial' ? path.includes('/speech/') : path.endsWith('/speech/r1')))
+    if (consent.enabled && (speechMode === 'trial' ? path.includes('/speech/') : path.endsWith('/speech/r1')))
       return route.fulfill({ json: { id: 'a1', committedAt: Date.now(), tone: 'warm', config: 'local-tts' } });
     if (localSpeech && path.endsWith('/audio/a1')) {
       if (request.method() === 'DELETE') return route.fulfill({ status: 204 });
