@@ -424,3 +424,21 @@ node scripts/review/predict-labels.mjs .review-kits/label-predictions
 pnpm eval:labels score .review-kits/v05-labels
 node scripts/review/seven-day.mjs check .review-kits/v05-seven-day.json
 ```
+
+## 自由试聊记录
+
+[211](../requirements/stories/release/MOMO-US-211-free-trial.md) 的材料由产品负责人在第一天之前准备。三个文件都写到已忽略的目录，不覆盖同名文件。与 210 的[七天试聊卡](#v05-本机复验)分开，各用各的账号和文件。
+
+```bash
+node scripts/review/free-trial.mjs rules .review-kits/v05-free-trial/rules.json
+node scripts/review/free-trial.mjs record .review-kits/v05-free-trial/P1.json P1
+node scripts/review/free-trial.mjs check .review-kits/v05-free-trial/rules.json .review-kits/v05-free-trial/P*.json
+```
+
+规则表是 AC1 的空白模板，目录不存在时自动创建。写下批次、`registeredOn`（登记日）、`firstDay`（第一天）、每位参与者的代号和是否在项目之外、构建、模型、角色、记忆开关，以及继续、调整、停下三条规则。准入、问候和语音开关固定为关闭，工具拒绝其他取值。登记日须早于第一天。开始后不改规则，要改就另起一批。汇总输出的 `rulesDigest` 是规则表内容的摘要，登记时记下，结论里引用同一值，可证明规则未变。
+
+每人一份记录卡有七行（AC2）。每行填日期、`opened`（`self` 主动打开、`prompted` 被提醒后打开、`no` 没打开）、轮数、`tomorrow`（`yes`、`unsure`、`no`）和不超过 120 字的原因。没打开的那天轮数为 0，原因照写。被提醒后打开的天数单列，不算主动回来。中途放弃的人仍交满七行，把 `withdrewAfterDay` 设为最后参与的一天。聊过的人在 `decisive` 写最影响意愿的一轮：天序号、当天的第几轮、`toward` 或 `away` 和一句原因。卡里没有聊天原文、回复和账号字段，多出的字段会被拒绝。
+
+`check` 逐项拒绝：规则表缺失或登记日不早于第一天、登记的参与者缺记录或出现未登记的人、少于七行或日期不连续、记录早于登记日或在未来、构建模型角色与规则表不一致、最影响的一轮不是当天实际聊过的轮次。通过后输出 JSON。每位登记的参与者都计入分母（人数乘七天），含各人主动回来的天数、被提醒的天数、总轮数、意愿序列与第一天到第七天的变化（`up`、`flat`、`down`）、是否放弃和决定性一轮。唯一的文字是决定性一轮的那句原因，各天的原因不输出。少于三人或没有项目之外的参与者只在 `advice` 标明，不阻止汇总。`conclusion` 恒为空，继续、调整或停下由产品负责人对照规则书写，连同对路线图的改动存入 `plans/`（AC4）。样本很小，只作定性信号。
+
+`node --test scripts/review/free-trial.spec.mjs` 离线验证上述规则，不需要参与者。
