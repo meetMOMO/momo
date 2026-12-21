@@ -40,8 +40,10 @@ export async function putFeedback(
       persona: string | null;
       policy: string | null;
     }>(
+      // Locked until this transaction ends: a removal (retention sweep, deletion) that reaches the turn meanwhile waits
+      // and then sweeps this feedback with it. One that got there first leaves no row here, so the answer is 'missing'.
       sql`select id,kind,build,model,persona,policy from turns
-        where user_id=${a.user_id} and reply_id=${reply} and state='committed' and removed_at is null`
+        where user_id=${a.user_id} and reply_id=${reply} and state='committed' and removed_at is null for share`
     )
   ).rows;
   if (!turn) return 'missing';
@@ -51,6 +53,11 @@ export async function putFeedback(
   const note = request.note ?? null;
   const improve = request.improve === true && note !== null;
   const redacted = improve ? redactNote(note) : undefined;
+  const [before] = (
+    await tx.execute<Row>(
+      sql`select id,category,appeal,note,improvement is not null as improve from reply_feedback where user_id=${a.user_id} and turn_id=${turn.id}`
+    )
+  ).rows;
   const [row] = (
     await tx.execute<Row>(
       sql`insert into reply_feedback(user_id,turn_id,category,appeal,note,improvement,redaction,consent_at,build,model,persona,policy,created_at,updated_at)
@@ -61,11 +68,20 @@ export async function putFeedback(
         returning id,category,appeal,note,improvement is not null as improve`
     )
   ).rows;
+  // What a built export holds is the category, the note and the consent. Changing any of them leaves the old value in a
+  // file built earlier, so those files are withdrawn, as they are when memory is forgotten or consent is revoked.
+  if (before && (before.category !== row!.category || before.note !== row!.note || before.improve !== row!.improve))
+    await revokeExports(tx, a);
   return state(row!);
 }
 
+const revokeExports = (tx: Transaction, a: Account) =>
+  tx.execute(
+    sql`update exports set revoked_at=clock_timestamp(),body=null where user_id=${a.user_id} and revoked_at is null`
+  );
+
 // False when the reply is not one this account can still see. True whether or not feedback existed, so withdrawing
-// twice is harmless.
+// twice is harmless. Exports built before are revoked only when a row was actually removed.
 export async function withdrawFeedback(tx: Transaction, a: Account, reply: string) {
   const [turn] = (
     await tx.execute<{ id: string }>(
@@ -73,7 +89,9 @@ export async function withdrawFeedback(tx: Transaction, a: Account, reply: strin
     )
   ).rows;
   if (!turn) return false;
-  await tx.execute(sql`delete from reply_feedback where user_id=${a.user_id} and turn_id=${turn.id}`);
+  const removed = await tx.execute(sql`delete from reply_feedback where user_id=${a.user_id} and turn_id=${turn.id}`);
+  // A withdrawn note must not stay downloadable from a file built before. Nothing to withdraw, nothing to revoke.
+  if (removed.rowCount) await revokeExports(tx, a);
   return true;
 }
 

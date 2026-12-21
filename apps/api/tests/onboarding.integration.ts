@@ -113,6 +113,39 @@ test('112.1 · 不看完直接聊天：记为已跳过，开关不变，重复�
   assert.deepEqual(await onboarding(), first);
 });
 
+test('112.2 · 待说明时在记忆页开启长期记忆：即记为已选择，随后提交的说明表单得到 409 且不覆盖', async t => {
+  const { a, state, switches, onboarding, choose } = await setup(t);
+  assert.equal(await state(), 'pending');
+  assert.equal((await a.request('/memory', 'PUT', { enabled: true })).status, 204);
+  assert.equal((await a.request('/memory/features', 'PUT', { events: true })).status, 204);
+  assert.deepEqual(await switches(), { ...every, memory: true, events: true });
+  const row = await onboarding();
+  assert.equal(row.onboarding, 'chosen');
+  assert.ok(row.onboarding_at);
+  assert.equal(await state(), 'done');
+  // The first-run form, still open with everything unticked, is stale: it changes nothing.
+  assert.equal((await choose(a, false)).status, 409);
+  assert.deepEqual(await switches(), { ...every, memory: true, events: true });
+  assert.deepEqual(await onboarding(), row);
+});
+
+test('112.2 · 待说明时在记忆页改试验项也算已选择；没有长期记忆时被拒绝的请求不改变状态', async t => {
+  const { a, b, state, switches, choose } = await setup(t);
+  // Refused for lack of memory: the explanation is still pending and nothing changed.
+  assert.equal((await a.request('/memory/features', 'PUT', { events: true })).status, 409);
+  assert.equal(await state(a), 'pending');
+  assert.deepEqual(await switches(a), every);
+  // A switch change that is accepted resolves it, and the form is stale.
+  assert.equal((await a.request('/memory/features', 'PUT', { events: false })).status, 204);
+  assert.equal(await state(a), 'done');
+  assert.equal((await choose(a, true, { events: true })).status, 409);
+  assert.deepEqual(await switches(a), every);
+  // Switching memory off while pending resolves it too. Another account is unaffected.
+  assert.equal((await b.request('/memory', 'PUT', { enabled: false })).status, 204);
+  assert.equal(await state(b), 'done');
+  assert.equal((await choose(b, true)).status, 409);
+});
+
 test('112.1,2 · 请求只接受逐项布尔值：问候和朗读不在其中，试验项需要长期记忆', async t => {
   const { a, skip, switches, state } = await setup(t);
   const post = body => a.request('/onboarding', 'POST', body);
@@ -245,14 +278,34 @@ test('112.3 · 开启长期记忆后不再提示；别人的消息、不存在�
   assert.equal(await hint(theirs.client, a), false);
   assert.equal(await hint(randomUUID(), a), false);
   assert.equal(await state(a), 'skipped');
-  // Memory turned on by the user: no reminder at all, and the time stays empty.
+  // Memory turned on by the user: no reminder at all. The time is closed (set) so the reminder cannot return later.
   assert.equal((await a.request('/memory', 'PUT', { enabled: true })).status, 204);
   assert.equal(await state(a), 'done');
   assert.equal(await hint(mine.client, a), false);
-  assert.equal((await onboarding(a)).memory_hint_at, null);
+  assert.ok((await onboarding(a)).memory_hint_at);
   // The other account is unaffected and still gets its own reminder.
   assert.equal(await state(b), 'skipped');
   assert.equal(await hint(theirs.client, b), true);
+});
+
+test('112.3 · 跳过后开启过长期记忆，之后再关闭也不再提示', async t => {
+  const { a, skip, hint, state, switches, onboarding, send } = await setup(t);
+  assert.equal((await skip()).status, 204);
+  assert.equal(await state(), 'skipped');
+  assert.equal((await a.request('/memory', 'PUT', { enabled: true })).status, 204);
+  assert.equal((await a.request('/memory', 'PUT', { enabled: false })).status, 204);
+  // Memory is off again and nothing was ever claimed, but turning it on once ended the reminder for good.
+  assert.deepEqual(await switches(), every);
+  assert.equal(await state(), 'done');
+  const said = await send('我住在苏州，最近在找房');
+  assert.equal(await hint(said.client), false);
+  assert.equal(await state(), 'done');
+  assert.equal((await onboarding()).onboarding, 'skipped');
+  // Turning it on twice or off and on again changes nothing about the closed reminder.
+  const closed = (await onboarding()).memory_hint_at;
+  assert.ok(closed);
+  assert.equal((await a.request('/memory', 'PUT', { enabled: true })).status, 204);
+  assert.deepEqual((await onboarding()).memory_hint_at, closed);
 });
 
 test('112.3 · 提示只发给跳过的账号：待说明、已选择、存量账号都得不到', async t => {

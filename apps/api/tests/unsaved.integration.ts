@@ -156,6 +156,33 @@ test('114 · 英文敏感陈述同样标记；问句和请求、关闭记忆、�
   assert.equal(again.reply.unsaved, true);
 });
 
+test('114 · 碰巧带有「电话」「phone」「court」「警察」「投票」「药」的日常话不告知，也不让模型收到「敏感」提示', async t => {
+  const { a, say, stored } = await setup(t);
+  const conversation = await a.create();
+  // The last one is saved as a hobby (摄影); the notice is about what is not kept, so it must not be raised for it.
+  for (const text of [
+    'I charged my phone today',
+    'I called my mom on the phone',
+    '我今天给妈妈打了电话',
+    'I play tennis on the court every weekend',
+    '我今天去警察局办了证件',
+    '我今天投票选班长了',
+    '我喜欢吃药膳',
+    '我喜欢摄影，也喜欢打电话'
+  ]) {
+    const sent = await say(text, conversation);
+    assert.equal(sent.prompt.memoryNote, undefined, text);
+    assert.equal(sent.reply.unsaved, undefined, text);
+  }
+  assert.ok((await a.history(conversation)).replies.every(r => r.unsaved === undefined));
+  // A real disclosure in the same conversation is still told.
+  const real = await say(allergy, conversation);
+  assert.equal(real.prompt.memoryNote, 'sensitive');
+  assert.equal(real.reply.unsaved, true);
+  // Only the hobby was kept. The allergy never reaches memory.
+  assert.equal(await stored(a), 1);
+});
+
 test('114.5 · 告知前后没有任何存储差别：与普通消息比对每张表的行数，导出的事实、候选和「关于我」都不含敏感内容', async t => {
   const { a, b, say, worker, clock } = await setup(t);
   // Account A hears the sensitive statements and is asked. Account B goes through the same steps with ordinary chat.

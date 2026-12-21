@@ -22,6 +22,11 @@ export async function consent(tx: Transaction, a: Account, allowed: boolean) {
   await tx.execute(
     sql`update accounts set memory=${allowed},memory_version=memory_version+1 where user_id=${a.user_id}`
   );
+  // Memory on after skipping the first-run explanation ends the one reminder for good, even if it is turned off again.
+  if (allowed)
+    await tx.execute(
+      sql`update accounts set memory_hint_at=coalesce(memory_hint_at,clock_timestamp()) where user_id=${a.user_id} and onboarding='skipped'`
+    );
   await tx.execute(
     sql`update outbox set state='cancelled',lease_until=null where user_id=${a.user_id} and operation in ('memory','reflect') and state in ('queued','processing','failed')`
   );

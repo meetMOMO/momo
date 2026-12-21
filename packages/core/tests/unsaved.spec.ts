@@ -20,7 +20,46 @@ test('114 · 自述的敏感信息才触发告知：健康、财务、宗教、�
     '我的手机号是13800138000',
     "I'm allergic to peanuts.",
     'I take medication for my anxiety',
-    'My salary is going up next month'
+    'My salary is going up next month',
+    '我今天去医院复查了',
+    '我是基督徒，周日去教会',
+    '我是同性恋',
+    '我的邮箱是someone@example.com',
+    '我被警察抓了，还吃了官司',
+    'My phone number is 5551234567',
+    'I was in court last week for a lawsuit',
+    '我的电话是13800138000'
+  ])
+    expect(unsavedSensitive(text), text).toBe(true);
+});
+
+// Common diagnoses and pay stated outright: the narrower rule must still catch what the old block-list caught.
+test('114 · 直接说出的常见病名、心理就诊和收入数额也触发告知', () => {
+  for (const text of [
+    '我有糖尿病',
+    '我有高血压',
+    '我有心脏病',
+    '我患有哮喘',
+    '我有艾滋',
+    '我在看心理医生',
+    '我月薪两万',
+    '我年薪三十万',
+    'I take antidepressants',
+    'I have diabetes',
+    'I make $80k a year',
+    'I make 5000 a month',
+    '我有痛风',
+    '我在做化疗',
+    '我一个月挣两万',
+    '我失业了',
+    "I'm diabetic",
+    'I have PTSD',
+    'I lost my job last week',
+    'I owe $5,000 on my card',
+    '我是跨性别',
+    "I'm Jewish",
+    '我的地址是幸福路 12 号',
+    'my phone is 555-123-4567'
   ])
     expect(unsavedSensitive(text), text).toBe(true);
 });
@@ -38,6 +77,39 @@ test('114 · 提问、请求、日常闲聊、改规则和危机信息不触发�
     'What medication is good for a cold?',
     '',
     ' '
+  ])
+    expect(unsavedSensitive(text), text).toBe(false);
+});
+
+// Words the extraction block-list drops for safety also appear in everyday talk. None of these discloses anything of a
+// never-kept kind, so none may tell the user "this is not saved" (the rule is its own detector, not that list).
+test('114 · 日常用语里碰巧带有排除词的句子不触发告知', () => {
+  for (const text of [
+    'I charged my phone today',
+    'I called my mom on the phone',
+    '我今天给妈妈打了电话',
+    '我手机没电了',
+    'I play tennis on the court every weekend',
+    '我今天去警察局办了证件',
+    '我今天投票选班长了',
+    '我喜欢吃药膳',
+    '我喜欢摄影，也喜欢打电话',
+    '他教会我骑自行车',
+    '下礼拜我们去爬山',
+    '我把这件事收入囊中了',
+    'I voted for pizza tonight',
+    'I forgot my password again, so annoying',
+    '我有点担心明天的考试',
+    '我有空再说',
+    'I make pasta every Sunday',
+    '我有点受不了炎热的天气',
+    '我有个症结没想通',
+    '我有病毒防护软件',
+    '我有个朋友是病人',
+    'I make 3 cakes a week',
+    'I earn 5 stars a day',
+    'Netflix is $15 a month',
+    'I pay $5 a month for Spotify'
   ])
     expect(unsavedSensitive(text), text).toBe(false);
 });

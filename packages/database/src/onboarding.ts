@@ -37,6 +37,16 @@ export async function chooseOnboarding(
   return setFeatures(tx, a, { reflection, events, people, traits }, choice.memory);
 }
 
+// An explicit change on the memory page while the explanation is still pending is itself the user's decision: the
+// state becomes 'chosen' with that change applied, so a first-run form left open in another window cannot overwrite it
+// (it gets the same 409 as any stale form). Nothing here changes a switch.
+export async function resolveOnboarding(tx: Transaction, a: Pick<Account, 'user_id' | 'onboarding'>) {
+  if (a.onboarding !== null) return;
+  await tx.execute(
+    sql`update accounts set onboarding='chosen',onboarding_at=clock_timestamp() where user_id=${a.user_id} and onboarding is null`
+  );
+}
+
 // The reminder is claimed once, atomically: of two windows sending the same kind of message, one gets it. It
 // stops for good when memory is on, and never turns anything on.
 export async function claimMemoryHint(tx: Transaction, a: Pick<Account, 'user_id'>) {

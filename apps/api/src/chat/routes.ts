@@ -29,6 +29,7 @@ import {
   setFeatures,
   skipOnboarding,
   chooseOnboarding,
+  resolveOnboarding,
   claimMemoryHint,
   onboardingState
 } from '@meetmomo/momo-database';
@@ -111,8 +112,9 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     if (error instanceof Denied) return c.json({ error: 'unavailable' }, error.status);
     if (error instanceof z.ZodError || error instanceof SyntaxError) return c.json({ error: 'invalid_request' }, 400);
     // The client only sees a generic 503. Keep the error class and PostgreSQL or Node code (never the message)
-    // so a database timeout can be told from a closed channel or a logic fault. Voice routes log nothing (306).
-    if (!/\/(transcribe|speaker-embedding|audio\/)/.test(c.req.path))
+    // so a database timeout can be told from a closed channel or a logic fault. Voice routes, including the speech
+    // switch and reply audio tickets, log nothing (306).
+    if (!/\/(transcribe|speaker-embedding|audio\/|speech(?:\/|$))/.test(c.req.path))
       logger.warn('request_failed', {
         method: c.req.method,
         path: c.req.path,
@@ -315,6 +317,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     const body = memoryFeatures.parse(await c.req.json());
     await authorized(db, c.get('session'), async (tx, a) => {
       if (!(await setFeatures(tx, a, body))) throw new Denied(409);
+      await resolveOnboarding(tx, a);
     });
     return c.body(null, 204);
   });
@@ -382,7 +385,10 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   });
   app.put('/memory', async c => {
     const { enabled } = z.strictObject({ enabled: z.boolean() }).parse(await c.req.json());
-    await authorized(db, c.get('session'), (tx, a) => consent(tx, a, enabled));
+    await authorized(db, c.get('session'), async (tx, a) => {
+      await consent(tx, a, enabled);
+      await resolveOnboarding(tx, a);
+    });
     return c.body(null, 204);
   });
   app.post('/deletions/preview', async c => {

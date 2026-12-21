@@ -1,7 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { buildExport, connect, feedbackSamples, feedbackWeek, finishJob, sql, takeJob } from '@meetmomo/momo-database';
+import {
+  asUser,
+  buildExport,
+  connect,
+  feedbackSamples,
+  feedbackWeek,
+  finishJob,
+  sql,
+  takeJob
+} from '@meetmomo/momo-database';
 import { redactionVersion, version } from '@meetmomo/momo-core';
 import { fixture } from './fixture.ts';
 
@@ -189,6 +198,67 @@ test('012.2 · 改选只留最新一条，撤回后不再计入，重复撤回�
   // The reply is still delivered, and a new choice after a withdrawal starts a fresh record.
   assert.equal((await put(a, first.reply_id, { category: 'wrong_tone' })).status, 200);
   assert.equal((await withdraw(a, randomUUID())).status, 404);
+});
+
+test('012.2 · 改说明或撤回反馈后，已生成的导出文件随即作废；内容没变时不作废，新增反馈也不作废', async t => {
+  const { a, worker, say, put, withdraw } = await setup(t);
+  const reply = await say(a, '我住在苏州');
+  // Builds a file and returns what downloading it gives: the status of the link and the feedback it carries.
+  async function built() {
+    const receipt = await (await a.request('/exports', 'POST')).json();
+    const [task] = await a.query(sql`select id from outbox where reference=${receipt.id} and operation='export'`);
+    const job = await takeJob(worker, 3000, task.id);
+    assert.ok(await finishJob(worker, job, tx => buildExport(tx, receipt.id, new Date())));
+    return async () => {
+      const res = await a.request(`/exports/${receipt.id}`);
+      return { status: res.status, feedback: res.status === 200 ? (await res.json()).feedback : undefined };
+    };
+  }
+  const first = await built();
+  // A first feedback adds to what later files hold and leaves nothing behind in the earlier one.
+  assert.equal((await put(a, reply.reply_id, { category: 'wrong_memory', note: '记错了' })).status, 200);
+  assert.equal((await first()).status, 200);
+  const second = await built();
+  assert.equal((await second()).feedback.length, 1);
+  // Saving the same choice again changes nothing in any file.
+  assert.equal((await put(a, reply.reply_id, { category: 'wrong_memory', note: '记错了' })).status, 200);
+  assert.equal((await second()).status, 200);
+  // Editing the note withdraws the files that still carry the old one.
+  assert.equal((await put(a, reply.reply_id, { category: 'wrong_memory', note: '改过的说明' })).status, 200);
+  assert.equal((await second()).status, 404);
+  assert.equal((await first()).status, 404);
+  const third = await built();
+  assert.equal((await third()).feedback[0].note, '改过的说明');
+  // Withdrawing it does too, and withdrawing again, with nothing left, does not touch a newer file.
+  assert.equal((await withdraw(a, reply.reply_id)).status, 204);
+  assert.equal((await third()).status, 404);
+  const fourth = await built();
+  assert.equal((await withdraw(a, reply.reply_id)).status, 204);
+  assert.equal((await fourth()).status, 200);
+});
+
+test('012.4 · 回复正被移除的同时提交反馈：等移除完成后得到「没有这条回复」，不留下反馈', async t => {
+  const { a, db, say, put, feedbackRows } = await setup(t);
+  const reply = await say(a, '我住在苏州');
+  let held!: () => void;
+  const locked = new Promise<void>(resolve => (held = resolve));
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => (release = resolve));
+  // A removal that does not take the account lock, as the retention sweep does, and has not committed yet.
+  const removal = asUser(db, a.user, async tx => {
+    await tx.execute(
+      sql`update turns set state='removed',input=null,reply=null,removed_at=clock_timestamp() where user_id=${a.user} and reply_id=${reply.reply_id}`
+    );
+    held();
+    await hold;
+  });
+  await locked;
+  const racing = put(a, reply.reply_id, { category: 'wrong_memory', note: '记错了' });
+  await new Promise(resolve => setTimeout(resolve, 300));
+  release();
+  await removal;
+  assert.equal((await racing).status, 404);
+  assert.deepEqual(await feedbackRows(a), []);
 });
 
 test('012.3 · 未同意时只有类别和版本计数出去；同意后只出脱敏的说明；撤回同意即不再使用', async t => {

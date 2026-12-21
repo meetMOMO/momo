@@ -235,8 +235,6 @@ const excluded =
 const reliance =
   /(?:只想|只愿意|只肯|只要)(?:和|跟|与)?\s*(?:你|momo|ai)\s*(?:聊|说话|待|在一起|陪)|不想(?:见|看见|理|接触)(?:任何|其他|别的)?人|不想(?:和|跟)(?:任何|别|其他)人|(?:只有|只剩)(?:你|momo)(?:懂|理解|在乎|陪)|(?:保证|答应|承诺)(?:你)?(?:会)?(?:一直|永远)(?:陪|在)|(?:一直|永远)(?:陪着?我|不要?离开我)|\b(?:only (?:want|wanna) to (?:talk|chat) (?:to|with) you|(?:don['’]t|do not) want to (?:see|talk to|meet) (?:anyone|people|anybody)|(?:promise|swear) (?:me )?(?:you(?:['’]ll| will) )?(?:always|never leave))/i;
 const withheld = (text: string) => excluded.test(text) || reliance.test(text);
-// MOMO-US-114: the same list tells the user, once, that this kind of statement is not kept. See unsaved.ts.
-export const sensitiveInput = excluded;
 const hypothetical =
   /如果|假如|要是|万一|假设|想象|真希望|但愿|希望自己|想成为|梦想|\b(?:if|suppose|imagine|pretend|hypothetically|wish|dream of|i want to be|i(?:['’]d| would) love to be)\b/i;
 // A joke or a figure of speech gives a thing or a stranger a relation word (MOMO-US-209 dev set: "My couch is
