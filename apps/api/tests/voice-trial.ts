@@ -64,6 +64,16 @@ export async function trial<T>(
   const name = randomUUID().replaceAll('-', '');
   const user = 'local:' + name;
   const db = connect('postgres://momo_api:local-api@' + address + '/momo');
+  const voiceOrigin = process.env.MOMO_VOICE_TRIAL_ORIGIN ?? 'http://127.0.0.1:4876';
+  const parsedVoiceOrigin = new URL(voiceOrigin);
+  assert.equal(parsedVoiceOrigin.protocol, 'http:');
+  assert.equal(parsedVoiceOrigin.hostname, '127.0.0.1');
+  assert.ok(Number(parsedVoiceOrigin.port) >= 1 && Number(parsedVoiceOrigin.port) <= 65535);
+  assert.equal(parsedVoiceOrigin.username, '');
+  assert.equal(parsedVoiceOrigin.password, '');
+  assert.equal(parsedVoiceOrigin.pathname, '/');
+  assert.equal(parsedVoiceOrigin.search, '');
+  assert.equal(parsedVoiceOrigin.hash, '');
   const provider = ollama
     ? createOllamaProvider({ origin: 'http://127.0.0.1:11434', model: 'qwen3:8b' }).provider
     : fixture;
@@ -101,7 +111,7 @@ export async function trial<T>(
     const vote = approved;
     approved = undefined;
     if (!vote || vote.draft !== text || !row || (!ollama && text !== row[2])) throw Error('Unverified trial reply');
-    const response = await fetch('http://127.0.0.1:4876/synthesize', {
+    const response = await fetch(new URL('/synthesize', parsedVoiceOrigin), {
       method: 'POST',
       signal,
       redirect: 'error',
@@ -152,7 +162,7 @@ export async function trial<T>(
         const calls = (await tx.execute(sql`select id,purpose,operation,version,outcome from call_attempts`)).rows;
         return { turns, calls };
       }));
-    return { browser, recordings, evidence, chat: provider.localModel };
+    return { browser, recordings, evidence, chat: provider.localModel, voiceOrigin: parsedVoiceOrigin.origin };
   } finally {
     server.close();
     if ('closeAllConnections' in server) server.closeAllConnections();

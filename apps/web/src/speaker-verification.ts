@@ -1,10 +1,24 @@
-/**
- * Small, local-only speaker gate for the voice call path.
- *
- * This intentionally keeps only a normalized acoustic embedding in memory. It does not
- * write audio, embeddings, scores, or account data to storage. The gate is disabled by
- * default and is only consulted by the continuous-call path when the user enables it.
- */
+import type { SpeakerModel } from '@meetmomo/momo-contract';
+
+// Experimental thresholds only. Independent recordings and room trials are still required for release.
+const thresholds = {
+  campplus: { reject: 0.5025, accept: 0.7005 },
+  eres2netv2: { reject: 0.5629, accept: 0.7337 },
+  'spectral-v1': { reject: 0.8, accept: 0.84 }
+};
+export const speakerDimensions = 192;
+
+// Auricle has already confirmed speech. Reject empty, non-finite and very short fragments before inference.
+export function usableSpeakerAudio(samples: Float32Array, enrollment: boolean) {
+  if (samples.length < sampleRate * (enrollment ? 3 : 0.8) || samples.length > sampleRate * (enrollment ? 5 : 90))
+    return false;
+  let power = 0;
+  for (const sample of samples) {
+    if (!Number.isFinite(sample)) return false;
+    power += sample * sample;
+  }
+  return power / samples.length >= 0.006 ** 2;
+}
 
 const sampleRate = 16_000;
 const frameLength = 400; // 25 ms at 16 kHz
@@ -12,7 +26,6 @@ const hopLength = 160; // 10 ms at 16 kHz
 const spectralBins = 32;
 const minimumVoicedFrames = 4;
 const minimumSamples = Math.round(sampleRate * 0.25);
-const matchThreshold = 0.84;
 const pendingLifetimeMs = 24 * 60 * 60 * 1000;
 
 export type SpeakerCandidate = {
@@ -26,6 +39,7 @@ export type SpeakerCandidate = {
   conversationId?: string;
 };
 export type SpeakerIdentityState = {
+  embeddingModel?: string;
   enabled?: boolean;
   pending: Array<SpeakerCandidate & { embedding: number[] }>;
   known: Array<{ personId: string; label: string; embedding: number[]; conversationId?: string }>;
@@ -38,8 +52,17 @@ function l2Normalize(values: number[]) {
   let magnitude = 0;
   for (const value of values) magnitude += value * value;
   magnitude = Math.sqrt(magnitude);
-  if (!Number.isFinite(magnitude) || magnitude < 1e-9) return;
+  if (!Number.isFinite(magnitude) || magnitude < 1e-9) return false;
   for (let index = 0; index < values.length; index++) values[index] = (values[index] ?? 0) / magnitude;
+  return true;
+}
+
+// sherpa-onnx returns unnormalised values. A raw dot product can saturate at 1 for unrelated speakers.
+function unitVector(values: Float32Array | number[], size: number) {
+  if (values.length !== size) return;
+  const copy = Array.from(values);
+  if (!copy.every(Number.isFinite) || !l2Normalize(copy)) return;
+  return Float32Array.from(copy);
 }
 
 function cosine(left: Float32Array, right: Float32Array) {
@@ -111,13 +134,14 @@ export function speakerEmbedding(samples: Float32Array): Float32Array | undefine
   for (let index = 0; index < dimensions; index++) deviation[index] = Math.sqrt(deviation[index]! / frames.length);
 
   const combined = [...mean, ...deviation];
-  l2Normalize(combined);
-  if (!combined.every(Number.isFinite)) return undefined;
+  if (!l2Normalize(combined)) return undefined;
   return Float32Array.from(combined);
 }
 
 export function speakerSimilarity(left: Float32Array, right: Float32Array) {
-  return cosine(left, right);
+  const a = unitVector(left, left.length),
+    b = unitVector(right, left.length);
+  return a && b ? cosine(a, b) : 0;
 }
 
 export class SpeakerVerifier {
@@ -132,6 +156,31 @@ export class SpeakerVerifier {
   private lastKnownState?: string;
   private lastKnownPersonState?: string;
   private identityCallOpen = false;
+  identityCurrent?: () => Promise<boolean>;
+  onIdentityChange?: (state: SpeakerIdentityState) => Promise<void> | void;
+  private identityWrite = Promise.resolve();
+
+  private changed() {
+    const result = this.onIdentityChange?.(this.exportIdentityState());
+    if (result) this.identityWrite = Promise.resolve(result).catch(() => {});
+  }
+
+  async flushIdentityChanges() {
+    await this.identityWrite;
+  }
+  private embeddingModelState: SpeakerModel | 'spectral-v1' = 'spectral-v1';
+  private authorization = 0;
+
+  get identityRevision() {
+    return this.authorization;
+  }
+
+  private get dimensions() {
+    return this.embeddingModelState === 'spectral-v1' ? 68 : speakerDimensions;
+  }
+  private get cutoff() {
+    return thresholds[this.embeddingModelState];
+  }
 
   get enabled() {
     return this.enabledState;
@@ -165,15 +214,25 @@ export class SpeakerVerifier {
     this.identityConversation = conversationId;
   }
 
+  get embeddingModel() {
+    return this.embeddingModelState;
+  }
+
+  setEmbeddingModel(model: SpeakerModel) {
+    if (!model || model === this.embeddingModelState) return false;
+    this.embeddingModelState = model;
+    this.clearEnrollment();
+    this.setIdentityEnabled(false);
+    return true;
+  }
+
   /** Mark the beginning of a continuous call. New candidates remain pending until hangup. */
   beginIdentityCall() {
-    if (!this.identityEnabledState) return;
     this.identityCallOpen = true;
   }
 
   /** Start the 24-hour review window when the call that first heard a candidate ends. */
   endIdentityCall(now = Date.now()) {
-    if (!this.identityCallOpen) return false;
     this.identityCallOpen = false;
     let changed = false;
     for (const candidate of this.pendingState) {
@@ -181,6 +240,7 @@ export class SpeakerVerifier {
       candidate.expiresAt = now + pendingLifetimeMs;
       changed = true;
     }
+    if (changed) this.changed();
     return changed;
   }
 
@@ -192,6 +252,7 @@ export class SpeakerVerifier {
   exportIdentityState(): SpeakerIdentityState {
     this.purgeExpired();
     return {
+      embeddingModel: this.embeddingModelState,
       enabled: this.identityEnabledState,
       pending: this.pendingState.map(candidate => ({ ...candidate, embedding: Array.from(candidate.embedding) })),
       known: this.knownState.map(item => ({ ...item, embedding: Array.from(item.embedding) }))
@@ -199,32 +260,49 @@ export class SpeakerVerifier {
   }
 
   restoreIdentityState(state: SpeakerIdentityState) {
-    const validVector = (vector: number[]) =>
-      vector.length > 0 && vector.length <= 256 && vector.every(value => Number.isFinite(value));
-    this.pendingState = state.pending
-      .filter(
-        candidate => validVector(candidate.embedding) && (candidate.expiresAt === 0 || candidate.expiresAt > Date.now())
-      )
-      .map(candidate => ({ ...candidate, embedding: Float32Array.from(candidate.embedding) }));
-    this.knownState = state.known
-      .filter(item => !!item.personId && !!item.label && validVector(item.embedding))
-      .map(item => ({ ...item, embedding: Float32Array.from(item.embedding) }));
+    const savedModel = state.embeddingModel ?? 'spectral-v1';
+    if (savedModel !== this.embeddingModelState) {
+      this.clearEnrollment();
+      this.setIdentityEnabled(false);
+      return;
+    }
+    this.authorization++;
+    this.pendingState = state.pending.flatMap(candidate => {
+      const embedding = unitVector(candidate.embedding, this.dimensions);
+      return embedding && (candidate.expiresAt === 0 || candidate.expiresAt > Date.now())
+        ? [{ ...candidate, embedding }]
+        : [];
+    });
+    this.knownState = state.known.flatMap(item => {
+      const embedding = unitVector(item.embedding, this.dimensions);
+      return embedding && item.personId && item.label ? [{ ...item, embedding }] : [];
+    });
     this.identityEnabledState = state.enabled ?? (this.pendingState.length > 0 || this.knownState.length > 0);
     this.purgeExpired();
   }
 
   setEnabled(enabled: boolean) {
     if (!enabled) {
+      // Ending verification also closes the candidate review window on this exact verifier instance.
+      this.endIdentityCall();
       this.clearEnrollment();
-      this.setIdentityEnabled(false);
+      this.suspendIdentity();
     }
     this.enabledState = enabled;
     this.scoreState = undefined;
   }
 
+  // Ending a call does not revoke separately granted storage consent. A later call must opt in again.
+  suspendIdentity() {
+    this.authorization++;
+    this.identityEnabledState = false;
+    this.lastKnownState = undefined;
+    this.lastKnownPersonState = undefined;
+  }
+
   setIdentityEnabled(enabled: boolean) {
+    this.authorization++;
     if (!enabled) {
-      this.identityCallOpen = false;
       this.pendingState = [];
       this.knownState = [];
       this.lastKnownState = undefined;
@@ -234,6 +312,7 @@ export class SpeakerVerifier {
   }
 
   clear() {
+    this.authorization++;
     this.clearEnrollment();
     this.pendingState = [];
     this.knownState = [];
@@ -244,6 +323,8 @@ export class SpeakerVerifier {
   }
 
   clearEnrollment() {
+    this.template?.fill(0);
+    for (const vector of this.embeddings) vector.fill(0);
     this.embeddings = [];
     this.template = undefined;
     this.scoreState = undefined;
@@ -254,17 +335,27 @@ export class SpeakerVerifier {
   /** Add one explicit enrollment utterance. Returns false for silence or too little speech. */
   enrollSample(samples: Float32Array) {
     const embedding = speakerEmbedding(samples);
-    if (!embedding) return false;
+    return embedding ? this.enrollEmbedding(embedding) : false;
+  }
+
+  /** Enroll a model-produced embedding without retaining the source audio. */
+  enrollEmbedding(raw: Float32Array) {
+    if (!this.enabledState || this.enrolled) return false;
+    const embedding = unitVector(raw, this.dimensions);
+    if (!embedding || this.embeddings.some(sample => cosine(sample, embedding) <= this.cutoff.reject)) return false;
     this.embeddings.push(embedding);
-    if (this.embeddings.length >= 3) {
-      const average = new Array<number>(embedding.length).fill(0);
-      for (const item of this.embeddings)
-        for (let index = 0; index < average.length; index++)
-          average[index] = (average[index] ?? 0) + (item[index] ?? 0);
-      for (let index = 0; index < average.length; index++)
-        average[index] = (average[index] ?? 0) / this.embeddings.length;
-      l2Normalize(average);
-      this.template = Float32Array.from(average);
+    if (this.embeddings.length === 3) {
+      const sum = new Array<number>(this.dimensions).fill(0);
+      for (const sample of this.embeddings)
+        sample.forEach((value, i) => {
+          sum[i] = sum[i]! + value;
+        });
+      this.template = unitVector(sum, this.dimensions);
+      if (!this.template) {
+        this.clearEnrollment();
+        return false;
+      }
+      for (const sample of this.embeddings) sample.fill(0);
     }
     return true;
   }
@@ -275,37 +366,44 @@ export class SpeakerVerifier {
   }
 
   /** Classify a segment without ever returning audio or text from this module. */
-  identify(
-    samples: Float32Array
+  identify(samples: Float32Array) {
+    if (!this.enabledState) return { kind: 'self' as const };
+    const embedding = speakerEmbedding(samples);
+    return embedding ? this.identifyEmbedding(embedding) : { kind: 'invalid' as const };
+  }
+
+  identifyEmbedding(
+    raw: Float32Array,
+    allowIdentity = true
   ):
     | { kind: 'self' }
     | { kind: 'known'; candidate: SpeakerCandidate }
     | { kind: 'unknown'; candidate?: SpeakerCandidate }
     | { kind: 'ambiguous'; candidates: SpeakerCandidate[] }
     | { kind: 'invalid' } {
-    if (!this.enabledState) return { kind: 'self' };
-    if (!this.template) {
+    this.lastKnownState = undefined;
+    this.lastKnownPersonState = undefined;
+    const embedding = unitVector(raw, this.dimensions);
+    if (!this.enabledState || !this.template || !embedding) {
       this.scoreState = undefined;
-      return { kind: 'invalid' };
-    }
-    const embedding = speakerEmbedding(samples);
-    if (!embedding) {
-      this.scoreState = 0;
       return { kind: 'invalid' };
     }
     const score = cosine(this.template, embedding);
     this.scoreState = score;
-    if (score >= matchThreshold) return { kind: 'self' };
+    if (score >= this.cutoff.accept) return { kind: 'self' };
+    if (score > this.cutoff.reject) return { kind: 'ambiguous', candidates: [] };
+    if (!allowIdentity || !this.identityEnabledState) return { kind: 'unknown' };
     const matches = this.knownState
       .map(known => ({ known, score: cosine(known.embedding, embedding) }))
-      .filter(match => match.score >= matchThreshold)
+      .filter(match => match.score > this.cutoff.reject)
       .sort((left, right) => right.score - left.score);
-    if (matches.length > 1) {
+    const distinctPeople = [...new Map(matches.map(match => [match.known.personId, match])).values()];
+    if (distinctPeople.length > 1 || (matches[0] && matches[0].score < this.cutoff.accept)) {
       this.lastKnownState = undefined;
       this.lastKnownPersonState = undefined;
       return {
         kind: 'ambiguous',
-        candidates: matches.map(({ known }) => ({
+        candidates: distinctPeople.map(({ known }) => ({
           id: known.personId,
           count: 1,
           firstSeen: Date.now(),
@@ -336,21 +434,17 @@ export class SpeakerVerifier {
     }
     this.lastKnownState = undefined;
     this.lastKnownPersonState = undefined;
-    if (!this.identityEnabledState) return { kind: 'unknown' };
+    this.purgeExpired();
+    const possible = this.pendingState.filter(item => cosine(item.embedding, embedding) > this.cutoff.reject);
+    if (possible.length > 1 || (possible[0] && cosine(possible[0].embedding, embedding) < this.cutoff.accept))
+      return { kind: 'ambiguous', candidates: [] };
     return { kind: 'unknown', candidate: this.observeUnknownEmbedding(embedding) };
-  }
-
-  /** Store a rejected voice as a short-lived in-memory candidate for user confirmation. */
-  observeUnknown(samples: Float32Array) {
-    if (!this.identityEnabledState) return undefined;
-    const embedding = speakerEmbedding(samples);
-    return embedding ? this.observeUnknownEmbedding(embedding) : undefined;
   }
 
   confirmPending(id: string, personId: string, label: string) {
     this.purgeExpired();
     const pending = this.pendingState.find(candidate => candidate.id === id);
-    if (!pending) return false;
+    if (!this.identityEnabledState || !pending || !personId || !label) return false;
     this.knownState = this.knownState.filter(item => item.personId !== personId);
     this.knownState.push({
       personId,
@@ -359,6 +453,7 @@ export class SpeakerVerifier {
       ...(pending.conversationId ? { conversationId: pending.conversationId } : {})
     });
     this.pendingState = this.pendingState.filter(candidate => candidate.id !== id);
+    this.changed();
     return true;
   }
 
@@ -366,19 +461,26 @@ export class SpeakerVerifier {
   updateKnownLabels(people: readonly { personId: string; label: string }[]) {
     const labels = new Map(people.map(person => [person.personId, person.label]));
     let changed = false;
+    let removed = false;
     for (const item of this.knownState) {
       const label = labels.get(item.personId);
-      if (!label || label === item.label) continue;
-      const previous = item.label;
+      if (!label) {
+        this.removeIdentityPerson(item.personId);
+        removed = true;
+        changed = true;
+        continue;
+      }
+      if (label === item.label) continue;
       item.label = label;
       changed = true;
-      if (this.lastKnownState === previous) this.lastKnownState = label;
+      if (this.lastKnownPersonState === item.personId) this.lastKnownState = label;
     }
+    if (removed) this.changed();
     return changed;
   }
 
   get knownBindings() {
-    return this.knownState.map(({ personId, label }) => ({ personId, label }));
+    return [...new Map(this.knownState.map(({ personId, label }) => [personId, { personId, label }])).values()];
   }
 
   /** Remove only a voice binding while keeping the relationship-graph person. */
@@ -390,6 +492,7 @@ export class SpeakerVerifier {
       this.lastKnownState = undefined;
       this.lastKnownPersonState = undefined;
     }
+    this.changed();
     return true;
   }
 
@@ -409,10 +512,12 @@ export class SpeakerVerifier {
       this.lastKnownPersonState = nextPersonId;
       this.lastKnownState = label;
     }
+    this.changed();
     return true;
   }
 
   removeIdentityConversation(conversationId: string) {
+    this.authorization++;
     this.pendingState = this.pendingState.filter(candidate => candidate.conversationId !== conversationId);
     const before = this.knownState.length;
     this.knownState = this.knownState.filter(item => item.conversationId !== conversationId);
@@ -423,6 +528,7 @@ export class SpeakerVerifier {
   }
 
   removeIdentityPerson(personId: string) {
+    this.authorization++;
     this.pendingState = this.pendingState.filter(candidate => candidate.personId !== personId);
     const before = this.knownState.length;
     this.knownState = this.knownState.filter(item => item.personId !== personId);
@@ -435,7 +541,9 @@ export class SpeakerVerifier {
   rejectPending(id: string) {
     const before = this.pendingState.length;
     this.pendingState = this.pendingState.filter(candidate => candidate.id !== id);
-    return this.pendingState.length !== before;
+    if (this.pendingState.length === before) return false;
+    this.changed();
+    return true;
   }
 
   purgeExpired(now = Date.now()) {
@@ -445,10 +553,11 @@ export class SpeakerVerifier {
   private observeUnknownEmbedding(embedding: Float32Array) {
     this.purgeExpired();
     const now = Date.now();
-    const existing = this.pendingState.find(candidate => cosine(candidate.embedding, embedding) >= matchThreshold);
+    const existing = this.pendingState.find(candidate => cosine(candidate.embedding, embedding) >= this.cutoff.accept);
     if (existing) {
       existing.count++;
       existing.lastSeen = now;
+      this.changed();
       return this.publicCandidate(existing);
     }
     const candidate: PendingEmbedding = {
@@ -464,6 +573,7 @@ export class SpeakerVerifier {
       embedding
     };
     this.pendingState.push(candidate);
+    this.changed();
     return this.publicCandidate(candidate);
   }
 

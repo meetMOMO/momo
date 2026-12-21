@@ -1,0 +1,4 @@
+# Optional dependency for MOMO-US-306 local speaker verification.
+# The browser never sends voice to a remote service. The API forwards samples only to the loopback receiver.
+sherpa-onnx==2.0.4
+numpy==2.5.5

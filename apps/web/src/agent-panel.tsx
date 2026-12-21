@@ -20,7 +20,9 @@ const copy = {
     favoriteColorPlaceholder: '留空则由对话记忆决定',
     rememberedFavoriteColor: (color: string) => `对话记忆：${color}`,
     defaultFavoriteColor: '角色默认：蓝色',
-    clearFavoriteColor: '清除会移除手动颜色和对话记忆颜色，之后使用角色默认颜色。确认继续吗？',
+    removeColor: '清除角色颜色',
+    clearFavoriteColor:
+      '保存后会清除手动和对话记住的角色颜色，撤销旧导出链接。账号中的用户偏好和聊天记录会保留。确认继续吗？',
     voice: '朗读音色',
     voiceHint: '音色保存后生效，语气随对话内容变化。',
     voices: { Serena: 'Serena', Vivian: 'Vivian' },
@@ -53,8 +55,9 @@ const copy = {
     favoriteColorPlaceholder: 'Leave blank to use conversation memory',
     rememberedFavoriteColor: (color: string) => `Remembered in conversation: ${color}`,
     defaultFavoriteColor: 'Role default: blue',
+    removeColor: 'Clear role color',
     clearFavoriteColor:
-      'This clears the manual and conversation-remembered colors. Momo will use its role default. Continue?',
+      'Saving clears the manual and remembered role colors and revokes previous export links. Your own preferences and chat history will remain. Continue?',
     voice: 'Reading voice',
     voiceHint: 'Save to apply. Tone adapts to the conversation.',
     voices: { Serena: 'Serena', Vivian: 'Vivian' },
@@ -95,7 +98,16 @@ export function AgentPanel({
   const language = useUiLanguage();
   const text = copy[language];
   const dialog = useRef<HTMLDialogElement>(null);
-  const [draft, setDraft] = useState<Agent>(() => ({ ...agent, voice: agent.voice ?? 'Serena' }));
+  // Read-only memory and source fields never belong in a profile edit. Only an explicit
+  // clear sends null, so changing the voice or display name leaves the role color intact.
+  const [draft, setDraft] = useState<Agent>(() => ({
+    name: agent.name,
+    description: agent.description,
+    style: agent.style,
+    version: agent.version,
+    voice: agent.voice ?? 'Serena',
+    favoriteColor: agent.favoriteColor || undefined
+  }));
   const [busy, setBusy] = useState(false);
   const [speechBusy, setSpeechBusy] = useState(false);
   const [error, setError] = useState<ErrorCode>();
@@ -124,14 +136,12 @@ export function AgentPanel({
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || stale) return;
-    const clearingColor = !draft.favoriteColor && (agent.favoriteColor || agent.rememberedFavoriteColor);
+    const clearingColor = draft.favoriteColor === null && (agent.favoriteColor || agent.rememberedFavoriteColor);
     if (clearingColor && !window.confirm(text.clearFavoriteColor)) return;
     setBusy(true);
     setError(undefined);
     try {
-      const payload = { ...draft };
-      delete payload.rememberedFavoriteColor;
-      const result = await api<Agent>('/agent', 'PUT', payload);
+      const result = await api<Agent>('/agent', 'PUT', draft);
       if (dialog.current) saved(result);
     } catch (e) {
       if (e instanceof RequestError && e.status === 400) setError('invalidName');
@@ -204,14 +214,19 @@ export function AgentPanel({
               maxLength={32}
               placeholder={text.favoriteColorPlaceholder}
               value={draft.favoriteColor ?? ''}
-              onChange={e => setDraft({ ...draft, favoriteColor: e.target.value.trim() || null })}
+              onChange={e => setDraft({ ...draft, favoriteColor: e.target.value || null })}
             />
-            {!draft.favoriteColor && draft.rememberedFavoriteColor ? (
-              <small>{text.rememberedFavoriteColor(draft.rememberedFavoriteColor)}</small>
+            {draft.favoriteColor === undefined && agent.rememberedFavoriteColor ? (
+              <small>{text.rememberedFavoriteColor(agent.rememberedFavoriteColor)}</small>
             ) : !draft.favoriteColor ? (
               <small>{text.defaultFavoriteColor}</small>
             ) : null}
           </label>
+          {draft.favoriteColor === undefined && agent.rememberedFavoriteColor && (
+            <button type="button" className="reset-agent" onClick={() => setDraft({ ...draft, favoriteColor: null })}>
+              {text.removeColor}
+            </button>
+          )}
           <div className="agent-reading">
             <label className="agent-preference">
               {text.voice}

@@ -9,7 +9,7 @@ import { GuideHelpButton, PhraseGuide, type GuideTarget } from './phrase-guide';
 import { MessageLog, PendingMessage, ReplyMessage } from './chat-messages';
 import { messageForDraft, reconcileDraft, type Draft } from './chat-draft';
 import { SpeakerVerifier } from './speaker-verification';
-import { clearSpeakerIdentityUser, removeSpeakerIdentityConversation } from './speaker-storage';
+import { removeSpeakerIdentityConversation } from './speaker-storage';
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import {
@@ -27,7 +27,7 @@ import {
   X
 } from 'lucide-react';
 import './chat.css';
-import type { Conversations as Account, History, Reply } from '@meetmomo/momo-contract';
+import type { Conversations as Account, History, Reply, SpeakerModel } from '@meetmomo/momo-contract';
 
 function Login({ refresh, models, language }: { refresh: () => void; models: ModelSelection; language: UiLanguage }) {
   const [error, setError] = useState<UiKey>();
@@ -175,13 +175,15 @@ function Transcript({
   speaker,
   speakerEnabled,
   onSpeakerChanged,
+  speakerModel,
   models,
   agent,
   edit,
   language,
   guide,
   setGuide,
-  guideTarget
+  guideTarget,
+  openGuide
 }: {
   id: string;
   visible: boolean;
@@ -199,6 +201,7 @@ function Transcript({
   speaker: SpeakerVerifier;
   speakerEnabled: boolean;
   onSpeakerChanged: () => void;
+  speakerModel?: SpeakerModel;
   models: ModelSelection;
   agent?: Agent;
   edit: () => void;
@@ -206,6 +209,7 @@ function Transcript({
   guide: boolean;
   setGuide: (open: boolean) => void;
   guideTarget?: GuideTarget;
+  openGuide: (target?: GuideTarget) => void;
 }) {
   const model = models.selected;
   const stopVoice = useRef<StopVoice>(() => {});
@@ -483,7 +487,7 @@ function Transcript({
   }
   function callChanged(active: boolean) {
     if (active) speaker.beginIdentityCall();
-    else if (speaker.endIdentityCall()) onSpeakerChanged();
+    else speaker.endIdentityCall();
     reportCall(id, active);
   }
   function rememberRecording(client: string, recording: Blob) {
@@ -686,6 +690,15 @@ function Transcript({
             }}
           />
           <div className="composer-tools">
+            <button
+              type="button"
+              className="guide-toggle"
+              aria-label={uiText(language, 'phraseGuide')}
+              aria-expanded={guide}
+              onClick={() => (guide ? setGuide(false) : openGuide())}
+            >
+              {uiText(language, 'phraseGuide')}
+            </button>
             {history && !restoring && !sending && (!localChat || model?.state === 'ready') && (
               <VoiceInput
                 key={`${model?.provider ?? 'synthetic'}/${model?.model ?? 'rules'}/${history.dataVersion}`}
@@ -700,6 +713,8 @@ function Transcript({
                 speaker={speaker}
                 speakerEnabled={speakerEnabled}
                 onSpeakerChanged={onSpeakerChanged}
+                speakerModel={speakerModel}
+                playing={!!speech.playing}
                 receiver={
                   model
                     ? uiText(language, model.provider === 'openai' ? 'openaiModel' : 'localModel', {
@@ -769,6 +784,7 @@ export default function Chat() {
   });
   const [speechRevision, refreshSpeech] = useState(0);
   const [voiceEnabled, setVoiceEnabled] = useState(false);
+  const [speakerModel, setSpeakerModel] = useState<SpeakerModel>();
   const speakerStore = useRef(new Map<string, SpeakerVerifier>()).current;
   const [, refreshSpeaker] = useState(0);
   function speakerFor(user: string, id: string) {
@@ -849,12 +865,12 @@ export default function Chat() {
     setActiveThreads({});
     setCallThreads({});
     setVoiceEnabled(false);
+    setSpeakerModel(undefined);
     for (const speaker of speakerStore.values()) {
       speaker.clear();
       speaker.setEnabled(false);
     }
     speakerStore.clear();
-    if (accountUser.current) void clearSpeakerIdentityUser(accountUser.current);
     refreshSpeaker(value => value + 1);
     setAudio(false);
     setSpeech({ available: false, enabled: false, mode: localChat ? 'local' : 'synthetic' });
@@ -871,7 +887,7 @@ export default function Chat() {
     setDrafts({});
     reloadAccount();
   }).current;
-  const discardConversation = useRef((user: string, id: string) => {
+  const discardConversation = useRef(async (user: string, id: string) => {
     if (accountUser.current !== user) return;
     if (voiceOwner.current?.id === id) stopVoice();
     const key = `${user}/${id}`;
@@ -880,9 +896,9 @@ export default function Chat() {
     speaker?.clear();
     speaker?.setEnabled(false);
     speakerStore.delete(key);
-    // Identity candidates and confirmed bindings are account-scoped. Removing one
-    // conversation must only clear that conversation's in-memory enrollment.
-    void removeSpeakerIdentityConversation(user, id);
+    // Also remove persistent candidates and bindings whose source was deleted.
+    await removeSpeakerIdentityConversation(user, id);
+    if (accountUser.current !== user) return;
     refreshSpeaker(value => value + 1);
     reportCall(id, false);
     setActiveThreads(previous => {
@@ -931,12 +947,12 @@ export default function Chat() {
           stopVoice();
           setAudio(false);
           setVoiceEnabled(false);
+          setSpeakerModel(undefined);
           for (const speaker of speakerStore.values()) {
             speaker.clear();
             speaker.setEnabled(false);
           }
           speakerStore.clear();
-          void clearSpeakerIdentityUser(accountUser.current);
           refreshSpeaker(value => value + 1);
           setEditing(false);
           setDrafts({});
@@ -1000,6 +1016,11 @@ export default function Chat() {
       return updated;
     });
   }
+  // A committed reply or a memory switch can change the role color without a profile edit.
+  function openAgent() {
+    if (localChat) bump(i => i + 1);
+    setEditing(true);
+  }
   function openGuide(target?: GuideTarget) {
     setGuideTarget(target);
     setGuide(true);
@@ -1026,7 +1047,7 @@ export default function Chat() {
     setMenuOpen(false);
     try {
       await api(`/conversations/${current.id}`, 'DELETE');
-      discardConversation(account.user, current.id);
+      await discardConversation(account.user, current.id);
       announceChange('conversation');
       navigate(chatPath);
     } catch {
@@ -1074,7 +1095,7 @@ export default function Chat() {
                 {account.agent ? (
                   <button
                     className="agent-name"
-                    onClick={() => setEditing(true)}
+                    onClick={openAgent}
                     aria-label={uiText(language, 'editAgent', { name: account.agent!.name })}
                   >
                     <b>{account.agent.name}</b>
@@ -1150,18 +1171,20 @@ export default function Chat() {
                 <ChannelsPanel
                   key={speechRevision}
                   user={account.user}
+                  callActive={!!(current?.id && callThreads[current.id])}
                   onAudio={setAudio}
                   onSpeech={setSpeech}
                   onInput={setVoiceEnabled}
                   reset={refresh}
                   speaker={activeSpeaker ?? speakerFor(account.user, '__new__')}
-                  conversationId={current ? 'account' : undefined}
+                  conversationId={current?.id}
                   speakerEnabled={activeSpeaker?.enabled ?? false}
                   onSpeakerEnabled={enabled => {
                     activeSpeaker?.setEnabled(enabled);
                     refreshSpeaker(value => value + 1);
                   }}
                   onSpeakerChanged={() => refreshSpeaker(value => value + 1)}
+                  onSpeakerModel={setSpeakerModel}
                 />
               )}
               {current && (
@@ -1172,7 +1195,7 @@ export default function Chat() {
               )}
               <div className="sidebar-bottom">
                 {account.agent && (
-                  <button onClick={() => setEditing(true)}>
+                  <button onClick={openAgent}>
                     <Settings2 size={16} />
                     {uiText(language, 'agentSettings')}
                   </button>
@@ -1255,13 +1278,15 @@ export default function Chat() {
                   speaker={threadSpeaker}
                   speakerEnabled={threadSpeaker.enabled}
                   onSpeakerChanged={() => refreshSpeaker(value => value + 1)}
+                  speakerModel={speakerModel}
                   models={models}
                   agent={account.agent}
-                  edit={() => setEditing(true)}
+                  edit={openAgent}
                   language={language}
                   guide={guide}
                   setGuide={setGuide}
                   guideTarget={guideTarget}
+                  openGuide={openGuide}
                 />
               );
             })}
@@ -1290,7 +1315,7 @@ export default function Chat() {
                 </button>
               </div>
               {account.agent ? (
-                <button className="design-profile" type="button" onClick={() => setEditing(true)}>
+                <button className="design-profile" type="button" onClick={openAgent}>
                   {profileSummary}
                   <Pencil size={15} />
                 </button>
@@ -1303,6 +1328,7 @@ export default function Chat() {
                 key={account.user}
                 user={account.user}
                 openGuide={openGuide}
+                speakerModel={speakerModel}
                 speakerPersonRemoved={personId => {
                   for (const speaker of speakerStore.values()) speaker.removeIdentityPerson(personId);
                   refreshSpeaker(value => value + 1);

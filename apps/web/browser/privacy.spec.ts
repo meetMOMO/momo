@@ -12,7 +12,9 @@ test('102,103 · cross-window memory, export revocation and deletion', async ({ 
   const toggle = page.getByLabel('允许长期记忆');
   if (!(await toggle.isChecked())) await toggle.click();
   await expect(toggle).toBeChecked();
+  const newConversation = page.waitForURL(/\/chat\/.+/);
   await page.getByRole('button', { name: '新建会话' }).click();
+  await newConversation;
   const message = page.getByLabel('消息', { exact: true });
   await message.fill('我住在苏州，最近在找房');
   await message.press('Enter');

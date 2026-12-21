@@ -46,7 +46,7 @@ import {
   type TurnAccepted
 } from '@meetmomo/momo-contract';
 import { ticket, speechConsent, streamAudio } from './speech.js';
-import { transcribe } from './local-voice.js';
+import { speakerEmbedding, transcribe } from './local-voice.js';
 import { inbox, greetingConsent } from './greetings.js';
 import { localLogin } from './local-account.js';
 import { agentInput, readAgent, saveAgent } from './agent.js';
@@ -184,6 +184,9 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   if (config.local || engine.transcribe) {
     app.post('/transcribe', c => transcribe(engine, c.get('session'), c.req.raw));
   }
+  if (engine.transcribe && engine.speakerModel && engine.speakerEmbedding) {
+    app.post('/speaker-embedding', c => speakerEmbedding(engine, c.get('session'), c.req.raw));
+  }
   if (editableAgent) {
     app.put('/agent', async c => {
       const session = c.get('session');
@@ -220,7 +223,10 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
         available: {
           ...engine.channels,
           ...(config.local || engine.transcribe ? { input: !!engine.transcribe } : {}),
-          ...(engine.localSpeech ? { localSpeech: true } : {})
+          ...(engine.localSpeech ? { localSpeech: true } : {}),
+          ...(engine.transcribe && engine.speakerEmbedding && engine.speakerModel
+            ? { speaker: engine.speakerModel }
+            : {})
         },
         greeting: a.greeting && engine.channels.greeting,
         speech: a.speech && engine.channels.speech,

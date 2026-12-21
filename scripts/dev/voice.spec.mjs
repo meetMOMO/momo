@@ -5,8 +5,9 @@ import { test } from 'node:test';
 import { host } from './config.mjs';
 import { checkVoice, startVoice, voiceSettings } from './voice.mjs';
 
-const inputOnly = { input: true, speech: null };
-const both = { input: true, speech: '1.7b' };
+const inputOnly = { input: true, speech: null, speaker: null };
+const both = { input: true, speech: '1.7b', speaker: null };
+const withSpeaker = { ...inputOnly, speaker: 'campplus' };
 
 test('读取开发 API 实际启用的语音配置', async () => {
   const { signal } = new AbortController();
@@ -15,10 +16,15 @@ test('读取开发 API 实际启用的语音配置', async () => {
       assert.equal(command, 'docker');
       assert.deepEqual(args.slice(0, 8), ['compose', '-p', 'momo', '-f', 'compose.yaml', 'exec', '-T', 'api']);
       assert.equal(options.signal, signal);
-      return { stdout: '["mlx","1.7b"]\n' };
+      return { stdout: '[true,"1.7b",null]\n' };
     }),
     both
   );
+  const read = (input, speaker) =>
+    voiceSettings(signal, async () => ({ stdout: JSON.stringify([input, null, speaker]) }));
+  assert.deepEqual(await read(true, 'campplus'), withSpeaker);
+  assert.deepEqual(await read(false, 'campplus'), { input: false, speech: null, speaker: null });
+  assert.deepEqual(await read(true, null), inputOnly);
 });
 
 test('就绪检查不发送录音，拒绝无关服务、重定向和模型不匹配', async t => {
@@ -37,11 +43,16 @@ test('就绪检查不发送录音，拒绝无关服务、重定向和模型不�
   const { signal } = new AbortController();
   assert.equal(await checkVoice(both, signal, url), true);
   assert.equal(await checkVoice({ ...both, speech: '0.6b' }, signal, url), false);
+  assert.equal(await checkVoice(withSpeaker, signal, url), false);
   state = { ...state, input: false };
   assert.equal(await checkVoice(inputOnly, signal, url), false);
   state = { ready: true };
   assert.equal(await checkVoice(inputOnly, signal, url), false);
-  state = { service: 'momo-local-voice', ...both };
+  state = { service: 'momo-local-voice', ...both, speaker: 'campplus' };
+  assert.equal(await checkVoice(withSpeaker, signal, url), true);
+  assert.equal(await checkVoice({ ...withSpeaker, speaker: 'eres2netv2' }, signal, url), false);
+  state = { ...state, input: false };
+  assert.equal(await checkVoice(withSpeaker, signal, url), false);
   status = 302;
   assert.equal(await checkVoice(both, signal, url), false);
 });
@@ -49,7 +60,10 @@ test('就绪检查不发送录音，拒绝无关服务、重定向和模型不�
 test('语音关闭时跳过探测；匹配时复用；端口冲突时不接管', async () => {
   const { signal } = new AbortController();
   assert.equal(
-    await startVoice(signal, { settings: async () => ({ input: false, speech: null }), check: assert.fail }),
+    await startVoice(signal, {
+      settings: async () => ({ input: false, speech: null, speaker: null }),
+      check: assert.fail
+    }),
     'off'
   );
   const settings = async () => inputOnly;
@@ -63,7 +77,9 @@ test('语音关闭时跳过探测；匹配时复用；端口冲突时不接管',
 for (const [config, expected] of [
   [inputOnly, ['--input']],
   [both, ['--input', '--speech', '1.7b']],
-  [{ input: false, speech: '0.6b' }, ['--speech', '0.6b']]
+  [{ input: false, speech: '0.6b', speaker: null }, ['--speech', '0.6b']],
+  [withSpeaker, ['--input', '--speaker-model', 'campplus']],
+  [{ ...both, speaker: 'eres2netv2' }, ['--input', '--speech', '1.7b', '--speaker-model', 'eres2netv2']]
 ]) {
   test(`只启动请求的模型 ${expected.join(' ')}，退出开发会话时停止子进程`, async () => {
     const controller = new AbortController();

@@ -259,3 +259,53 @@ test.each([
 ])('010 · only pass the companion color for relevant questions %s', (input, expected) => {
   expect(companionColorIsRelevant(input)).toBe(expected);
 });
+
+test.each([
+  ['你最偏爱哪一种颜色？', true],
+  ['What’s your favourite colour?', true],
+  ['What is your name?', false],
+  ['What color do you like for the poster?', false],
+  ['你朋友喜欢什么颜色？', false],
+  ['你猜我喜欢什么颜色？', false],
+  ['你觉得我妈妈最喜欢的颜色是什么？', false],
+  ['你最喜欢粉色吗？', false],
+  ['你说过「我最喜欢绿色」', false]
+])('010 · 只识别对角色本人的直接颜色提问 %s', (input, expected) => {
+  expect(companionFavoriteColorQuestion(input)).toBe(expected);
+});
+
+test('010 · 省略话题时只跟随用户自己的颜色问答', () => {
+  expect(companionFavoriteColorQuestion('你呢？', '我喜欢什么颜色？')).toBe(true);
+  expect(companionFavoriteColorQuestion('你呢？', '我喜欢紫色。')).toBe(true);
+  expect(companionFavoriteColorQuestion('What about you?', 'What is my favourite colour?')).toBe(true);
+  for (const input of ['我喜欢摄影。', '我妈喜欢蓝色。', '我朋友喜欢什么颜色？', ''])
+    expect(companionColorIsRelevant('你呢？', input)).toBe(false);
+});
+
+test.each([
+  ['蓝色？', undefined],
+  ['Blue?', undefined],
+  ['蓝色吧？我也不太确定。', undefined],
+  ['蓝色吧。', undefined],
+  ['蓝色，我也不太确定。', undefined],
+  ["Blue, but I'm not quite sure.", undefined],
+  ['我喜欢蓝色。也喜欢红。', undefined],
+  ['我喜欢蓝色，也喜欢红和紫。', undefined],
+  ['天蓝色。墨绿也不错。', undefined],
+  ['我喜欢蓝色。白天的天空很明亮。', '蓝色'],
+  ['蓝色。你呢？', '蓝色'],
+  ['Blue. And you?', '蓝色'],
+  ['我的最爱是薄荷绿色。', '薄荷绿色'],
+  ['I love sky blue.', '天蓝色'],
+  ['My favourite colour is dark green.', '墨绿色'],
+  ['我最喜欢天蓝色，像晴天一样。', '天蓝色'],
+  ['我最喜欢蓝色，紫色也不错。', undefined],
+  ['我不喜欢蓝色。', undefined],
+  ['你喜欢紫色。', undefined],
+  ['他说「我最喜欢绿色」。', undefined],
+  ['白天我喜欢散步。', undefined],
+  ['I don’t like blue.', undefined],
+  ['Your favourite colour is red.', undefined]
+])('010 · 只从明确的角色回答保存单一颜色 %s', (answer, expected) => {
+  expect(companionFavoriteColorAnswer('你喜欢什么颜色？', answer)).toBe(expected);
+});

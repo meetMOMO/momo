@@ -1,6 +1,16 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { active, button, draft, released, setup, signal, start, workerReady } from './voice-fixture.ts';
+import {
+  active,
+  button,
+  completeEnrollment,
+  draft,
+  released,
+  setup,
+  signal,
+  start,
+  workerReady
+} from './voice-fixture.ts';
 
 test.use({ locale: 'zh-CN', viewport: { width: 360, height: 730 } });
 
@@ -122,8 +132,34 @@ test('304 · 电话图标启动连续对话，多个片段分别直接发送，�
   await released(page);
 });
 
+test('306 · pinned local model embeddings are requested before ASR and rejected speech is never transcribed', async ({
+  page
+}) => {
+  const state = await setup(page, ['first'], false, { speakerModel: 'campplus' });
+  await button(page, '会话与设置').click();
+  await page.getByRole('checkbox', { name: '只听我的声音' }).check();
+  await completeEnrollment(page);
+  expect(state.speakerEmbeddings).toBe(3);
+  await start(page);
+  await expect(page.getByText('通话中')).toBeVisible();
+
+  state.speakerMatch = false;
+  await signal(page, 'speech');
+  await expect.poll(() => state.speakerEmbeddings).toBe(4);
+  await expect(page.getByText('这段声音未通过本机声纹验证，已丢弃，请重说')).toBeVisible();
+  expect(state.asr).toHaveLength(0);
+  expect(state.posts).toHaveLength(0);
+
+  state.speakerMatch = true;
+  await signal(page, 'speech');
+  await expect.poll(() => state.posts.map(post => post.input)).toEqual(['第1段']);
+  expect(state.flow).toEqual(['speaker', 'speaker', 'speaker', 'speaker', 'speaker', 'transcribe']);
+  await button(page, '挂断').click();
+  await released(page);
+});
+
 test('306 · 声纹验证默认关闭，开启后显示本机录入流程', async ({ page }) => {
-  await setup(page);
+  await setup(page, ['first'], false, { speakerModel: 'eres2netv2' });
   await button(page, '会话与设置').click();
   const toggle = page.getByRole('checkbox', { name: '只听我的声音' });
   await expect(toggle).toBeVisible();
@@ -134,7 +170,8 @@ test('306 · 声纹验证默认关闭，开启后显示本机录入流程', asyn
   const identity = page.getByRole('checkbox', { name: '记录新声纹' });
   await expect(identity).not.toBeChecked();
   await page.getByRole('checkbox', { name: '我已确认在场参与者同意记录其声音，并理解只保存在本机。' }).check();
-  await identity.check();
+  await identity.click();
+  await expect(identity).toBeChecked();
   await expect(page.getByText('旁人声音才会形成待确认候选')).toBeVisible();
   await expect(button(page, '连续对话')).toBeDisabled();
 });

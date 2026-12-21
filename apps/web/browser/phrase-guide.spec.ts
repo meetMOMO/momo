@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
-// The phrase guide with a mocked chat API: it opens from beside the message box, shows which switches are on,
-// fills the message box without sending, survives a visit to the memory page and follows the interface language.
+// The phrase guide opens from the composer, reports current memory switches, fills without sending,
+// remains open while the side inspector is refreshed and follows the interface language.
 test.use({ locale: 'zh-CN', timezoneId: 'Asia/Shanghai' });
 
 const conversations = (count: number) =>
@@ -82,13 +82,14 @@ test('说法指南列出可识别的说法和开关状态，点例句只填入�
   await expect.poll(() => state.turns.map(t => t.input)).toEqual(['我叫什么名字？']);
   await expect(guide).toBeVisible();
 
-  // The memory page replaces the conversation. Back in the chat the guide is still open, with the switches reread.
-  await page.getByRole('button', { name: '记忆与数据', exact: true }).click();
-  await expect(guide).toHaveCount(0);
+  // Memory settings now live in a side inspector alongside the conversation.
+  // Refreshing them must keep the phrase guide open and read current switch state again.
+  const inspector = page.getByRole('complementary', { name: '记忆与设计' });
+  await expect(inspector.getByRole('heading', { name: '记忆与数据' })).toBeVisible();
   const reads = state.memoryReads;
-  await page.getByRole('button', { name: '返回对话', exact: true }).click();
-  await expect(guide).toBeVisible();
+  await inspector.getByRole('button', { name: '刷新记忆' }).click();
   await expect.poll(() => state.memoryReads).toBeGreaterThan(reads);
+  await expect(guide).toBeVisible();
   await guide.getByRole('button', { name: '关闭说法指南' }).click();
   await expect(guide).toHaveCount(0);
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
@@ -100,7 +101,7 @@ test('说法指南列出可识别的说法和开关状态，点例句只填入�
   await expect(english.getByRole('list', { name: 'Not recognized' }).first()).toBeVisible();
 });
 
-test('窄屏上入口始终可见，说法指南排在对话下方，填入后输入框仍可见', async ({ page }) => {
+test('窄屏上入口始终可见，说法指南浮层避开输入框，填入后仍可见', async ({ page }) => {
   // Several conversations push the sidebar's buttons out of a narrow window. The entry sits by the message box.
   await page.setViewportSize({ width: 700, height: 800 });
   await mockApi(page, 4);
@@ -116,7 +117,11 @@ test('窄屏上入口始终可见，说法指南排在对话下方，填入后�
   await expect(message(page)).toBeInViewport();
   const box = (await message(page).boundingBox())!;
   const panel = (await guide.boundingBox())!;
-  expect(panel.y).toBeGreaterThan(box.y);
+  const center = (await page.locator('.chat-center').boundingBox())!;
+  expect(panel.x).toBeGreaterThanOrEqual(center.x);
+  expect(panel.x + panel.width).toBeLessThanOrEqual(center.x + center.width);
+  expect(panel.y + panel.height).toBeLessThanOrEqual(box.y);
+  await expect(message(page)).toBeVisible();
   // No horizontal scrolling of the page.
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 });

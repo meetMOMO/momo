@@ -6,7 +6,7 @@ import type { Config } from './config.js';
 import { webhook } from './chat/escalation.js';
 import { greet } from './chat/greetings.js';
 import { chatRoutes } from './chat/routes.js';
-import { mlxTranscribe } from './chat/local-voice.js';
+import { mlxSpeakerEmbedding, mlxTranscribe } from './chat/local-voice.js';
 import { createEngine, startRunner, type Engine } from './chat/engine.js';
 import {
   admitModel,
@@ -27,6 +27,16 @@ export function composeApi(app: Hono, db: Database, config: Config) {
     if (config.engine.recheckMs) engine.recheckMs = config.engine.recheckMs;
     return engine;
   };
+
+  // Only the developer stack can opt its local and simulated chats into microphone processing.
+  function mountVoiceInput(engine: Engine) {
+    if (!config.local?.input) return;
+    engine.transcribe = mlxTranscribe;
+    if (config.local.speakerModel) {
+      engine.speakerModel = config.local.speakerModel;
+      engine.speakerEmbedding = mlxSpeakerEmbedding;
+    }
+  }
 
   const synthetic = config.synthetic;
   if (synthetic) {
@@ -53,7 +63,7 @@ export function composeApi(app: Hono, db: Database, config: Config) {
         user => users.has(user) && (!admitted || admitted().includes(user))
       )
     );
-    if (config.local?.input) engine.transcribe = mlxTranscribe;
+    mountVoiceInput(engine);
     // The safety lead's plan is reread for every case. The rehearsal mounts it with other trust material.
     const plan = synthetic.oncallPlan;
     if (plan) engine.oncall = { plan: () => loadPlan(plan), deliver: webhook };
@@ -80,7 +90,7 @@ export function composeApi(app: Hono, db: Database, config: Config) {
   if (local) {
     const ollama = createOllamaProvider(local.ollama);
     const engine = tune(createEngine(db, ollama.provider, isLocalUser));
-    if (local.input) engine.transcribe = mlxTranscribe;
+    mountVoiceInput(engine);
     if (local.speech) {
       engine.localSpeech = local.speech;
       engine.channels.speech = true;

@@ -45,6 +45,7 @@ export async function writeVoiceReview(
     encoding: 'pcm_s32le',
     sampleRateHz: 24000,
     chat: summary?.chat ?? 'voice-fixture',
+    ...(summary?.voiceOrigin ? { voiceOrigin: summary.voiceOrigin } : {}),
     config,
     coldStartMs: null,
     peakMiB: null,

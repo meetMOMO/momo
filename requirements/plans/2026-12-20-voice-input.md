@@ -117,3 +117,20 @@ MOMO_TEST_LOCAL_VOICE=1 pnpm --dir apps/web exec playwright test -c playwright.c
 pnpm nx run @meetmomo/momo-api:build
 node scripts/voice-chat-trial.mjs --ollama
 ```
+
+## 2026 年 12 月 21 日本机 MLX 单段试句复验
+
+运行 `MOMO_TEST_LOCAL_VOICE=1 pnpm --dir apps/web exec playwright test -c playwright.chat.config.ts browser/voice-mlx.spec.ts --workers=1`，复验扩充到两项后得到 **2/2 通过**，用时 21.9 秒。使用当前本机 4876 接收端、MLX Qwen3-ASR 1.7B 8-bit、Chromium 虚拟音轨和 Auricle。三个合成试句均经过实际浏览器录音检测、PCM 传输和本机模型识别，按实际消息请求检查归一化后的原文逐条相符。中文句的两个片段中间停 2 秒，但只提交一条。英文姓名与摄影、周五和杭州地点也均完整。各轮只提交一次，原键盘草稿保留，录音对象均可回听。
+
+第二项另用模型直接核对 2 秒静音和短促键盘敲击近似音都返回空文本，再经真实 Auricle 录入虚拟音轨中的短敲击脉冲，确认未发起识别请求、没有消息且麦克风释放。浏览器账号、聊天接收端与消息回执由隔离夹具模拟，麦克风为虚拟音轨，语料为合成语音。该结果验证单段输入的本机集成路径，不证明真人口音、真实麦克风、外部聊天模型、真实房间噪声或遥测处理。
+
+## 2026-12-21 实际本机 ASR 空白与误触发复验
+
+沿用 4876 本机接收端和 MLX Qwen3-ASR 1.7B 8-bit，直接通过受限本机接口分别发送 2 秒 Float32 静音和含 5 个 3 毫秒低能量脉冲的键盘敲击近似音。两项均返回 `{"text":""}`。随后的 `voice-mlx.spec.ts` 扩展用例用虚拟麦克风将静音底噪和短脉冲送入实际 Auricle 浏览器检测器，结束录音后显示「没有听清」，ASR HTTP 请求为零，消息提交为零，收音释放。
+
+常规 `voice.spec.ts` 另以当前 Auricle Worker 回放实录键盘声，直接观测到 Worker 帧但没有 `speech_confirmed`；也注入 `speech_candidate` 后 `misfire`，确认没有 ASR 请求；当模拟转写器返回空白文字时，文字入口不提交消息，原草稿保持不变。该组合覆盖实际 Auricle 与本机 ASR 对键盘敲击噪声的处理，以及空白结果的发送守卫，不涵盖所有设备键盘、环境声或真实麦克风噪声。
+
+```bash
+MOMO_TEST_LOCAL_VOICE=1 pnpm --dir apps/web exec playwright test -c playwright.chat.config.ts browser/voice-mlx.spec.ts --workers=1
+pnpm --dir apps/web exec playwright test -c playwright.chat.config.ts browser/voice.spec.ts --grep '静音、实录键盘声和误触发' --workers=1
+```

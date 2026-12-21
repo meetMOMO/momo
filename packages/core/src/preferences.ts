@@ -103,56 +103,90 @@ export function hobbyWithdrawal(text: string): string[] {
 
 // Require a whole color name. Neither “喜欢蓝色的衣服” nor “喜欢看夜色”
 // declares a general preference, and a bare “咖啡” may mean the drink.
-const palette =
-  /^(?:[深浅淡亮暗暖冷]?[红橙黄绿青蓝紫粉黑白灰棕褐金银米]|粉红|橘|橘黄|橘红|玫红|酒红|大红|天蓝|天空蓝|海蓝|湖蓝|藏蓝|宝蓝|湛蓝|靛蓝|蓝绿|青绿|墨绿|草绿|薄荷绿|翠绿|橄榄绿|牛油绿|森林绿|薰衣草紫|香芋紫|紫罗兰|樱花粉|奶白|米白|卡其|咖啡|驼|鹅黄|柠檬黄|珊瑚粉|奶油黄)色$/;
+const colorName =
+  /(?:[深浅淡亮暗暖冷]?[红橙黄绿青蓝紫粉黑白灰棕褐金银米]|粉红|橘|橘黄|橘红|玫红|酒红|大红|天蓝|天空蓝|海蓝|湖蓝|藏蓝|宝蓝|湛蓝|靛蓝|蓝绿|青绿|墨绿|草绿|薄荷绿|翠绿|橄榄绿|牛油绿|森林绿|薰衣草紫|香芋紫|紫罗兰|樱花粉|奶白|米白|卡其|咖啡|驼|鹅黄|柠檬黄|珊瑚粉|奶油黄)/;
+const palette = new RegExp(`^${colorName.source}色$`);
 const declaration =
   /^(?:(?:请|帮我)?记住\s*:?\s*)?(?:现在)?我(?:现在|目前|一直|平时|最近)?(?:最|更|很|特别|比较|非常|也|改为|改成)?(?:喜欢|偏爱|爱)(?:的颜色是)?\s*:?\s*(.+?)了?$/;
 const withdrawal = /^我(?:现在|已经)?不(?:再)?喜欢(.+?)了?$/;
 
-export function companionFavoriteColorQuestion(text: string) {
-  const value = text
+function colorQuestionText(text: string) {
+  return text
     .trim()
-    .replace(/[。！？!?]+$/u, '')
+    .replace(/[。！？!?.]+$/u, '')
     .replace(/[啊呀呢嘛]+$/u, '')
     .trim();
-  return (
-    /^(?:你|您|momo|助手|ai).*?(?:(?:最)?喜欢的颜色(?:是)?(?:什么|哪种|哪个)(?:颜色)?|(?:最)?喜欢(?:什么|哪种|哪个)颜色)$/iu.test(
-      value
-    ) || /^(?:what(?:'s| is)\s+your|what\s+(?:colour|color)\s+do\s+you\s+like)\b.*$/iu.test(value)
-  );
 }
 
-/** Whether the current question can be answered using the companion's own color. */
-export function companionColorIsRelevant(text: string) {
-  const value = text
-    .trim()
-    .replace(/[。！？!?]+$/u, '')
-    .replace(/[啊呀呢嘛]+$/u, '')
-    .trim();
+export function companionFavoriteColorQuestion(text: string, previous?: string) {
+  const value = colorQuestionText(text);
+  // Only the preceding, authorized topic can disambiguate a bare “你呢”.
+  if (/^(?:[你您]呢|(?:what|how) about you|and you)[。！？!?.]*$/iu.test(text.trim()))
+    return (
+      !!previous &&
+      (preferenceQuestions(previous).direct || !!colorStatement(previous.trim().replace(/[。.!！]+$/u, '')))
+    );
   return (
-    companionFavoriteColorQuestion(value) ||
-    /^(?:我们|咱们)(?:俩|两个)?(?:最)?喜欢的颜色(?:是)?(?:一样|相同)(?:吗|不)?$/u.test(value) ||
-    /^(?:do we like the same color|are our favorite colors the same|is your favorite color the same as mine)[?]?$/iu.test(
+    /^(?:请问[，, ]*)?(?:(?:momo|助手|ai)[，, ]*)?(?:你|您|momo|助手|ai)(?:(?:自己|本人)(?:的)?)?(?:最|更)?(?:喜欢|偏爱|爱|钟意)(?:的颜色(?:是)?(?:什么|啥|哪(?:一)?(?:种|个)?)(?:颜色)?|(?:的是)?(?:什么|啥|哪(?:一)?(?:种|个)?)颜色)$/iu.test(
+      value
+    ) ||
+    /^(?:what(?:['’]s| is) your favou?rite colou?r|(?:what|which) colou?r do you (?:like|prefer)(?: (?:best|most|the most))?|which colou?r is your favou?rite)$/iu.test(
       value
     )
   );
 }
 
-/** Return one explicit palette color from an answer to the companion-color question. */
-export function companionFavoriteColorAnswer(question: string, answer: string) {
-  if (!companionFavoriteColorQuestion(question)) return;
+export function companionColorComparison(text: string) {
+  const value = colorQuestionText(text);
+  return (
+    /^(?:我们|咱们)(?:俩|两个)?(?:最)?喜欢的颜色(?:是)?(?:一样|相同)(?:吗|不)?$/u.test(value) ||
+    /^(?:do we like the same colou?r|are our favou?rite colou?rs the same|is your favou?rite colou?r the same as mine)$/iu.test(
+      value
+    )
+  );
+}
+
+/** Whether the current question can be answered using the companion's own color. */
+export function companionColorIsRelevant(text: string, previous?: string) {
+  return companionFavoriteColorQuestion(text, previous) || companionColorComparison(text);
+}
+
+// Match longer shades before their base colors, e.g. “sky blue” is one color.
+// A bare Chinese color can also be an alternative (“也喜欢红。”). Require a boundary so
+// words like 白天 or 银杏 don't count as extra colors in an explanation.
+const colorMention = new RegExp(
+  `\\b(?:${englishColorAlternation})\\b|${colorName.source}(?:色|(?=$|[\\s\\p{P}]|也|都|和|或|还是|还有|更|挺|不错))`,
+  'giu'
+);
+const uncertainColor =
+  /不(?:太|是很|敢|能|大|怎么)?(?:确定|肯定)|说不准|不一定|没想好|也许|可能是|大概是|好像是|猜的|随口说|开玩笑|\b(?:not (?:really |quite )?(?:sure|certain)|unsure|undecided|maybe|perhaps|probably|i guess|just kidding)\b/iu;
+
+/** Return one explicit palette color from the companion's own answer, never a guess or quotation. */
+export function companionFavoriteColorAnswer(question: string, answer: string, previous?: string) {
+  if (!companionFavoriteColorQuestion(question, previous)) return;
+  return statedCompanionColor(answer);
+}
+
+export function statedCompanionColor(answer: string) {
   const text = answer.trim();
-  const found = new Set<string>();
-  for (const [name, color] of englishColors) {
-    if (new RegExp(`\\b${escapeRegExp(name)}\\b`, 'iu').test(text)) found.add(color);
-  }
-  for (const match of text.match(
-    /[深浅淡亮暗暖冷]?(?:红|橙|黄|绿|青|蓝|紫|粉|黑|白|灰|棕|褐|金|银|米)(?:色)?|粉红色?|橘色?|橘黄色?|天蓝色?|藏蓝色?|墨绿色?|薄荷绿色?|森林绿色?|橄榄绿色?|薰衣草紫色?|卡其色?|珊瑚粉色?/gu
-  ) ?? []) {
-    const value = match.endsWith('色') ? match : `${match}色`;
-    if (palette.test(value)) found.add(value);
-  }
-  return found.size === 1 ? [...found][0] : undefined;
+  // A later, independent question (e.g. 'Blue. And you?') does not invalidate a clear choice.
+  if (/^[^，,。！!.；;—\n]*[?？]/u.test(text) || uncertainColor.test(text)) return;
+  const lead = text.split(/[，,。！？!?.；;—\n]/u, 1)[0]!.trim();
+  const value = lead
+    .replace(
+      /^(?:(?:我最喜欢的是|我(?:自己)?(?:最|更|很|比较)?(?:喜欢|偏爱|爱)(?:的颜色是)?|我的最爱是|我会选|我的首选是)\s*|(?:my favou?rite colou?r is|i (?:like|love|prefer)|i['’]d (?:choose|pick))\s+)/iu,
+      ''
+    )
+    .replace(/(?:[呀啊]|\s+(?:best|most|the most))$/iu, '');
+  const color = canonicalColor(value);
+  if (!color) return;
+  const mentioned = text.match(colorMention) ?? [];
+  if (mentioned.every(name => canonicalColor(name) === color)) return color;
+}
+
+export function canonicalColor(value: string) {
+  const color = englishColors.get(value.toLowerCase()) ?? (value.endsWith('色') ? value : `${value}色`);
+  return palette.test(color) ? color : undefined;
 }
 
 export function colorStatement(text: string) {
@@ -190,6 +224,7 @@ const generalPreference =
 
 // Resolve the topic per clause so “喜欢什么颜色” never retrieves an unrelated hobby.
 export function preferenceQuestions(input: string) {
+  const comparison = companionColorComparison(input);
   const clauses = input
     .normalize('NFKC')
     .split(/[，,。！？!?.；;\n]/)
@@ -217,6 +252,7 @@ export function preferenceQuestions(input: string) {
     );
   return {
     direct,
+    comparison,
     broad,
     taste,
     preference:
@@ -229,10 +265,12 @@ export function preferenceQuestions(input: string) {
       broad ??
       activity ??
       (personalized ? input : undefined),
-    color: clauses.find(
-      q =>
-        colorCue.test(q) &&
-        (owner.test(q) || withParent.test(q) || /^(?:which|what) colou?r is my favou?rite[?？.!]*$/i.test(q.trim()))
-    )
+    color: comparison
+      ? input
+      : clauses.find(
+          q =>
+            colorCue.test(q) &&
+            (owner.test(q) || withParent.test(q) || /^(?:which|what) colou?r is my favou?rite[?？.!]*$/i.test(q.trim()))
+        )
   };
 }

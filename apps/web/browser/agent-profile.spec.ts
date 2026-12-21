@@ -78,4 +78,53 @@ test('角色颜色设置区分手动、对话记忆和默认值，并清除旧�
   expect(saved).toHaveLength(1);
   expect(saved[0]).toMatchObject({ favoriteColor: '绿色' });
   expect(saved[0]).not.toHaveProperty('rememberedFavoriteColor');
+  expect(saved[0]).not.toHaveProperty('rememberedFavoriteColorSource');
+});
+
+test('010 · 改名不隐式清除角色颜色，显式清除可以取消或确认', async ({ page }) => {
+  const original = { name: 'Momo', description: '', style: '', version: 0 };
+  const saved: AgentProfile[] = [];
+  let learned = false;
+  await page.route('**/api/local/**', route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/conversations')) {
+      const agent = {
+        ...original,
+        ...(learned ? { rememberedFavoriteColor: '绿色', rememberedFavoriteColorSource: 7 } : {})
+      };
+      return route.fulfill({ json: { user: 'local:test', agent, conversations: [] } });
+    }
+    if (path.endsWith('/agent')) {
+      const edit = route.request().postDataJSON();
+      saved.push(edit);
+      if (edit.favoriteColor === null) learned = false;
+      Object.assign(original, { name: edit.name, version: edit.version + 1 });
+      return route.fulfill({ json: original });
+    }
+    return route.fulfill({ status: 404 });
+  });
+  await page.goto('/local');
+  const settings = page.getByRole('button', { name: '智能体设置' });
+  await expect(settings).toBeVisible();
+  learned = true;
+  await settings.click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('对话记忆：绿色')).toBeVisible();
+  await dialog.getByLabel('智能体名称').fill('小满');
+  const save = dialog.getByRole('button', { name: '保存设置' });
+  await save.click();
+  await expect(dialog).toHaveCount(0);
+  expect(saved).toEqual([{ name: '小满', description: '', style: '', voice: 'Serena', version: 0 }]);
+  await settings.click();
+  await dialog.getByRole('button', { name: '清除角色颜色' }).click();
+  page.once('dialog', prompt => prompt.dismiss());
+  await save.click();
+  await expect(dialog).toBeVisible();
+  expect(saved).toHaveLength(1);
+  page.once('dialog', prompt => prompt.accept());
+  await save.click();
+  await expect(dialog).toHaveCount(0);
+  expect(saved[1]).toMatchObject({ favoriteColor: null, version: 1 });
+  await settings.click();
+  await expect(dialog.getByText('角色默认：蓝色')).toBeVisible();
 });

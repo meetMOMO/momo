@@ -164,8 +164,9 @@ test('110.7, 111.5 · 身边的人可改名、增删称呼、合并、结束和�
 }) => {
   const state = await mock(page);
   await page.goto('/chat');
-  await page.getByRole('button', { name: '记忆与数据', exact: true }).click();
-  const panel = page.locator('section.memory-panel');
+  // The desktop chat now keeps memory in the persistent side inspector.
+  const inspector = page.getByRole('complementary', { name: '记忆与设计' });
+  const panel = inspector.locator('section.memory-panel');
 
   // Both new switches, off and on as the server reports them.
   await expect(panel.getByLabel('记住我提到的家人、朋友和同事（试验）')).toBeChecked();

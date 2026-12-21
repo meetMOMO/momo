@@ -6,7 +6,7 @@
 
 ## 未完成需求
 
-共 33 条未完成故事 · ⬜ 未验收 40 项 AC · ⚠️ 待复核 37 项 AC
+共 33 条未完成故事 · ⬜ 未验收 26 项 AC · ⚠️ 待复核 35 项 AC
 
 | 阶段 | 条数 | 故事编号（括号内为尚未完成的直接前置） |
 | --- | --- | --- |
@@ -25,12 +25,12 @@
 | [MOMO-US-001 会话归属、去重与断线恢复](stories/conversation/MOMO-US-001-turn-recovery.md) | Critical | Done | 8/8 | — | 2026-12-16 |
 | [MOMO-US-002 危机分流与审核后交付](stories/conversation/MOMO-US-002-safe-delivery.md) | Critical | In Review | 6/11 | — | 2026-12-20 |
 | [MOMO-US-003 跨会话关系状态的衰减与提交一致性](stories/conversation/MOMO-US-003-emotion.md) | High | In Review | 3/3 | MOMO-US-001、MOMO-US-002 | 2026-12-17 |
-| [MOMO-US-004 新会话中能认出同一个角色](stories/conversation/MOMO-US-004-persona.md) | Critical | In Review | 2/4 | MOMO-US-001、MOMO-US-002 | 2026-12-17 |
+| [MOMO-US-004 新会话中能认出同一个角色](stories/conversation/MOMO-US-004-persona.md) | Critical | In Review | 3/4 | MOMO-US-001、MOMO-US-002 | 2026-12-21 |
 | [MOMO-US-005 跟上情绪转折，尊重倾听和建议的选择](stories/conversation/MOMO-US-005-attunement.md) | Critical | In Review | 5/10 | MOMO-US-003 | 2026-12-20 |
 | [MOMO-US-006 换会话仍认得彼此，临时要求留在原话题](stories/conversation/MOMO-US-006-continuity.md) | High | In Review | 4/4 | MOMO-US-002、MOMO-US-004、MOMO-US-108 | 2026-12-20 |
 | [MOMO-US-007 换语言仍能接着聊，同一个伙伴继续听](stories/conversation/MOMO-US-007-language.md) | High | In Review | 4/5 | MOMO-US-002、MOMO-US-005 | 2026-12-17 |
 | [MOMO-US-008 在聊天中切换本机与 OpenAI 模型](stories/conversation/MOMO-US-008-model-switch.md) | High | Done | 5/5 | MOMO-US-001 | 2026-12-17 |
-| [MOMO-US-010 换个会话再问，Momo 还记得自己喜欢什么](stories/conversation/MOMO-US-010-companion-preferences.md) | Critical | In Review | 0/10 | MOMO-US-002、MOMO-US-004、MOMO-US-102、MOMO-US-103 | 2026-12-20 |
+| [MOMO-US-010 换个会话再问，Momo 还记得自己喜欢什么](stories/conversation/MOMO-US-010-companion-preferences.md) | Critical | In Review | 8/10 | MOMO-US-002、MOMO-US-004、MOMO-US-102、MOMO-US-103 | 2026-12-21 |
 
 ## MOMO-EPIC-002
 
@@ -61,7 +61,7 @@
 | [MOMO-US-205 外部服务的数据流与隐私验证](stories/release/MOMO-US-205-data-routing.md) | Critical | Done | 5/5 | — | 2026-12-17 |
 | [MOMO-US-206 文本版真实用户准入与紧急停用](stories/release/MOMO-US-206-trial-admission.md) | Critical | In Review | 3/4 | MOMO-US-003、MOMO-US-103、MOMO-US-202、MOMO-US-203、MOMO-US-204、MOMO-US-205、MOMO-US-207 | 2026-12-20 |
 | [MOMO-US-207 真实模型试聊与独立双人盲评](stories/release/MOMO-US-207-chat-review.md) | Critical | In Review | 2/4 | MOMO-US-004、MOMO-US-005、MOMO-US-104、MOMO-US-105 | 2026-12-21 |
-| [MOMO-US-208 对照验证 Letta 能否减少重复犯错](stories/release/MOMO-US-208-letta-evaluation.md) | High | In Review | 3/5 | — | 2026-12-20 |
+| [MOMO-US-208 对照验证 Letta 能否减少重复犯错](stories/release/MOMO-US-208-letta-evaluation.md) | High | In Review | 3/5 | — | 2026-12-21 |
 | [MOMO-US-210 用七天试聊验证 Momo 能接上话、听懂纠正并尊重遗忘](stories/release/MOMO-US-210-seven-day-trial.md) | Critical | In Progress | 0/7 | — | 2026-12-20 |
 
 ## MOMO-EPIC-004
@@ -72,11 +72,11 @@
 | --- | --- | --- | --- | --- | --- |
 | [MOMO-US-301 站内问候可撤销](stories/beta/MOMO-US-301-greeting.md) | Medium | In Review | 6/6 | MOMO-US-002、MOMO-US-103、MOMO-US-202、MOMO-US-205 | 2026-12-17 |
 | [MOMO-US-302 只朗读已提交且可见的回复](stories/beta/MOMO-US-302-speech.md) | Medium | In Review | 4/5 | MOMO-US-002、MOMO-US-103、MOMO-US-202、MOMO-US-205 | 2026-12-20 |
-| [MOMO-US-303 单段录音发送语音转写的文字](stories/beta/MOMO-US-303-voice-input.md) | Medium | In Review | 6/9 | MOMO-US-001 | 2026-12-20 |
+| [MOMO-US-303 单段录音发送语音转写的文字](stories/beta/MOMO-US-303-voice-input.md) | Medium | In Review | 8/9 | MOMO-US-001 | 2026-12-21 |
 | [MOMO-US-304 接通后连续说话，逐轮自动发送文字](stories/beta/MOMO-US-304-continuous-voice.md) | Medium | In Review | 10/11 | MOMO-US-001 | 2026-12-20 |
-| [MOMO-US-305 在本机听 Momo 用同一个声音回应喜悦和失落](stories/beta/MOMO-US-305-local-tts.md) | Medium | In Review | 4/8 | — | 2026-12-20 |
-| [MOMO-US-306 连续聊天时只听我的声音](stories/beta/MOMO-US-306-speaker-verification.md) | Medium | In Review | 0/11 | MOMO-US-304 | 2026-12-20 |
-| [MOMO-US-307 记录新声纹，由我确认关系图谱里对应的人](stories/beta/MOMO-US-307-speaker-identity.md) | Medium | In Review | 0/12 | MOMO-US-306、MOMO-US-110 | 2026-12-20 |
+| [MOMO-US-305 在本机听 Momo 用同一个声音回应喜悦和失落](stories/beta/MOMO-US-305-local-tts.md) | Medium | In Review | 3/8 | — | 2026-12-21 |
+| [MOMO-US-306 连续聊天时只听我的声音](stories/beta/MOMO-US-306-speaker-verification.md) | Medium | In Review | 0/11 | MOMO-US-304 | 2026-12-21 |
+| [MOMO-US-307 记录新声纹，由我确认关系图谱里对应的人](stories/beta/MOMO-US-307-speaker-identity.md) | Medium | In Review | 6/12 | MOMO-US-306、MOMO-US-110 | 2026-12-21 |
 
 ## MOMO-EPIC-005
 

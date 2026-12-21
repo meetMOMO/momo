@@ -1,26 +1,14 @@
-import type { SpeakerIdentityState } from './speaker-verification';
+import type { SpeakerModel } from '@meetmomo/momo-contract';
+import type { SpeakerIdentityState } from './speaker-verification.js';
 
 const databaseName = 'momo-speaker-identities';
-const databaseVersion = 1;
 const keyRecord = 'device-key';
+const epochStore = 'epochs';
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-let memoryKey: CryptoKey | undefined;
-
-type IdentityRecord = { id: string; iv: number[]; data: ArrayBuffer };
-
-function openDatabase() {
-  return new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open(databaseName, databaseVersion);
-    request.onupgradeneeded = () => {
-      const db = request.result;
-      if (!db.objectStoreNames.contains('keys')) db.createObjectStore('keys');
-      if (!db.objectStoreNames.contains('identities')) db.createObjectStore('identities', { keyPath: 'id' });
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error('indexeddb unavailable'));
-  });
-}
+const lifetime = 24 * 60 * 60 * 1000;
+const changeChannel = 'momo-speaker-changes';
+type IdentityRecord = { id: string; revision: string; iv: number[]; data: ArrayBuffer };
 
 function requestResult<T>(request: IDBRequest<T>) {
   return new Promise<T>((resolve, reject) => {
@@ -29,173 +17,219 @@ function requestResult<T>(request: IDBRequest<T>) {
   });
 }
 
-async function encryptionKey(db: IDBDatabase) {
-  if (memoryKey) return memoryKey;
-  const existing = (await requestResult(db.transaction('keys').objectStore('keys').get(keyRecord))) as
-    CryptoKey | undefined;
-  if (existing) {
-    memoryKey = existing;
-    return existing;
-  }
+// Web Crypto is asynchronous and cannot keep an IndexedDB transaction open. Serialize the entire
+// read/modify/write across tabs, including initial device-key creation, and check the reader's revision.
+async function locked<T>(action: (db: IDBDatabase) => Promise<T>): Promise<T> {
+  return navigator.locks.request(databaseName, async () => {
+    const request = indexedDB.open(databaseName, 2);
+    request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains('keys')) request.result.createObjectStore('keys');
+      if (!request.result.objectStoreNames.contains('identities'))
+        request.result.createObjectStore('identities', { keyPath: 'id' });
+      if (!request.result.objectStoreNames.contains(epochStore)) request.result.createObjectStore(epochStore);
+    };
+    const db = await requestResult(request);
+    try {
+      return await action(db);
+    } finally {
+      db.close();
+    }
+  });
+}
+
+function commit(tx: IDBTransaction) {
+  return new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error('IndexedDB write failed'));
+  });
+}
+
+async function deviceKey(db: IDBDatabase) {
+  const key = await requestResult<CryptoKey | undefined>(db.transaction('keys').objectStore('keys').get(keyRecord));
+  if (key) return key;
   const created = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-  await requestResult(db.transaction('keys', 'readwrite').objectStore('keys').put(created, keyRecord));
-  memoryKey = created;
+  const tx = db.transaction('keys', 'readwrite');
+  tx.objectStore('keys').add(created, keyRecord);
+  await commit(tx);
   return created;
 }
 
-function storageId(user: string, conversation: string) {
-  return `${user}/${conversation}`;
+function recordsFor(user: string) {
+  return IDBKeyRange.bound(`${user}/`, `${user}/\uffff`);
 }
 
-export async function loadSpeakerIdentity(user: string, conversation: string) {
-  try {
-    const db = await openDatabase();
-    const record = (await requestResult(
-      db.transaction('identities').objectStore('identities').get(storageId(user, conversation))
-    )) as IdentityRecord | undefined;
-    if (!record) return undefined;
-    const key = await encryptionKey(db);
-    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: Uint8Array.from(record.iv) }, key, record.data);
-    return JSON.parse(decoder.decode(plain)) as SpeakerIdentityState;
-  } catch {
-    return undefined;
-  }
+function readRecord(db: IDBDatabase, id: string) {
+  return requestResult<IdentityRecord | undefined>(db.transaction('identities').objectStore('identities').get(id));
 }
 
-export async function saveSpeakerIdentity(user: string, conversation: string, state: SpeakerIdentityState) {
-  try {
-    const db = await openDatabase();
-    const key = await encryptionKey(db);
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, encoder.encode(JSON.stringify(state)));
-    const record: IdentityRecord = { id: storageId(user, conversation), iv: Array.from(iv), data };
-    await requestResult(db.transaction('identities', 'readwrite').objectStore('identities').put(record));
-  } catch {
-    // Private mode or an older browser may reject IndexedDB. The in-memory path remains usable.
-  }
+async function decode(db: IDBDatabase, record: IdentityRecord) {
+  const key = await deviceKey(db);
+  const bytes = await crypto.subtle.decrypt(
+    {
+      name: 'AES-GCM',
+      iv: Uint8Array.from(record.iv),
+      additionalData: encoder.encode(`${record.id}/${record.revision}`)
+    },
+    key,
+    record.data
+  );
+  const state: SpeakerIdentityState = JSON.parse(decoder.decode(bytes));
+  if (!Array.isArray(state.known) || !Array.isArray(state.pending)) throw new Error('Invalid speaker registry');
+  return state;
 }
 
-export async function clearSpeakerIdentity(user: string, conversation: string) {
-  try {
-    const db = await openDatabase();
-    await requestResult(
-      db.transaction('identities', 'readwrite').objectStore('identities').delete(storageId(user, conversation))
-    );
-  } catch {
-    // There is nothing to clear when IndexedDB is unavailable.
-  }
+// Never serialize a participant's name, the owner's enrollment, audio, scores or an active consent checkbox.
+// A page that dies mid-call cannot write a hangup time. In that case use its last live observation.
+async function write(db: IDBDatabase, id: string, state: SpeakerIdentityState, signal?: AbortSignal) {
+  const key = await deviceKey(db);
+  const revision = crypto.randomUUID();
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const payload = {
+    embeddingModel: state.embeddingModel,
+    known: state.known.map(({ personId, conversationId, embedding }) => ({ personId, conversationId, embedding })),
+    pending: state.pending
+      .map(({ id, count, firstSeen, lastSeen, expiresAt, conversationId, embedding }) => ({
+        id,
+        count,
+        firstSeen,
+        lastSeen,
+        expiresAt: expiresAt || lastSeen + lifetime,
+        conversationId,
+        embedding
+      }))
+      .filter(candidate => candidate.expiresAt > Date.now())
+  };
+  const data = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv, additionalData: encoder.encode(`${id}/${revision}`) },
+    key,
+    encoder.encode(JSON.stringify(payload))
+  );
+  signal?.throwIfAborted();
+  const tx = db.transaction('identities', 'readwrite');
+  tx.objectStore('identities').put({ id, revision, iv: Array.from(iv), data } satisfies IdentityRecord);
+  await commit(tx);
+  return revision;
 }
 
-export async function clearSpeakerIdentityUser(user: string) {
+async function read(db: IDBDatabase, id: string) {
+  const record = await readRecord(db, id);
+  if (!record) return;
+  const state = await decode(db, record);
+  const pending = state.pending.filter(item => item.expiresAt > Date.now());
+  const revision =
+    pending.length === state.pending.length ? record.revision : await write(db, id, { ...state, pending });
+  return { state: { ...state, pending }, revision };
+}
+
+function announce(user: string) {
+  const channel = new BroadcastChannel(changeChannel);
+  channel.postMessage(user);
+  channel.close();
+}
+
+export function watchSpeakerIdentity(user: string, invalidate: () => void) {
+  const channel = new BroadcastChannel(changeChannel);
+  channel.onmessage = event => {
+    if (event.data === user) invalidate();
+  };
+  return () => channel.close();
+}
+
+/** A session is opened only by explicit consent. Revocation or a newer edit invalidates all stale writers. */
+export async function openSpeakerIdentity(user: string, model: SpeakerModel, signal: AbortSignal) {
+  const id = `${user}/${model}`;
+  const { state, revision, epoch } = await locked(async db => {
+    signal.throwIfAborted();
+    const epoch =
+      (await requestResult<number | undefined>(db.transaction(epochStore).objectStore(epochStore).get(user))) ?? 0;
+    const existing = await read(db, id);
+    if (existing) return { ...existing, epoch };
+    signal.throwIfAborted();
+    const state: SpeakerIdentityState = { embeddingModel: model, pending: [], known: [] };
+    return { state, revision: await write(db, id, state, signal), epoch };
+  });
+  signal.throwIfAborted();
+  let current = revision;
+  return {
+    state,
+    current: () =>
+      locked(
+        async db =>
+          !signal.aborted &&
+          ((await requestResult<number | undefined>(db.transaction(epochStore).objectStore(epochStore).get(user))) ??
+            0) === epoch &&
+          (await readRecord(db, id))?.revision === current
+      ),
+    save: async (snapshot: SpeakerIdentityState) => {
+      // Hangup queues one final expiry update before closing the session. No later calls may enqueue work.
+      if (signal.aborted) return false;
+      return locked(async db => {
+        const latestEpoch =
+          (await requestResult<number | undefined>(db.transaction(epochStore).objectStore(epochStore).get(user))) ?? 0;
+        if (
+          latestEpoch !== epoch ||
+          snapshot.embeddingModel !== model ||
+          (await readRecord(db, id))?.revision !== current
+        )
+          return false;
+        current = await write(db, id, snapshot, signal);
+        return true;
+      });
+    }
+  };
+}
+
+// The relationship graph needs only identifiers and anonymous candidate metadata.
+export async function speakerSummary(user: string, model: SpeakerModel) {
+  return locked(async db => {
+    const state = (await read(db, `${user}/${model}`))?.state;
+    return {
+      known: state?.known.map(item => item.personId) ?? [],
+      pending: state?.pending.map(({ id, firstSeen, count, expiresAt }) => ({ id, firstSeen, count, expiresAt })) ?? []
+    };
+  });
+}
+
+async function removeMatching(
+  user: string,
+  remove?: (item: { conversationId?: string; personId?: string }) => boolean
+) {
   try {
-    const db = await openDatabase();
-    const transaction = db.transaction('identities', 'readwrite');
-    const store = transaction.objectStore('identities');
-    await new Promise<void>((resolve, reject) => {
-      const cursor = store.openCursor();
-      cursor.onsuccess = () => {
-        const current = cursor.result;
-        if (!current) return resolve();
-        if (String(current.key).startsWith(`${user}/`)) current.delete();
-        current.continue();
-      };
-      cursor.onerror = () => reject(cursor.error ?? new Error('indexeddb cursor failed'));
+    await locked(async db => {
+      const txEpoch = db.transaction(epochStore, 'readwrite');
+      const store = txEpoch.objectStore(epochStore);
+      const epoch = (await requestResult<number | undefined>(store.get(user))) ?? 0;
+      store.put(epoch + 1, user);
+      await commit(txEpoch);
+      const records = await requestResult<IdentityRecord[]>(
+        db.transaction('identities').objectStore('identities').getAll(recordsFor(user))
+      );
+      for (const record of records) {
+        // Older spectral prototypes are not interoperable with either model. Always include them in cleanup.
+        if (remove && record.revision) {
+          const state = await decode(db, record).catch(() => undefined);
+          if (state) {
+            const pending = state.pending.filter(item => !remove(item));
+            const known = state.known.filter(item => !remove(item));
+            // Rotate the revision even for an empty record. Another tab may have the first matching
+            // observation or confirmation in memory, before its first IndexedDB write.
+            await write(db, record.id, { ...state, pending, known });
+            continue;
+          }
+        }
+        const tx = db.transaction('identities', 'readwrite');
+        tx.objectStore('identities').delete(record.id);
+        await commit(tx);
+      }
     });
-  } catch {
-    // There is nothing to clear when IndexedDB is unavailable.
+  } finally {
+    announce(user);
   }
 }
 
-/** Remove one relationship-graph person from every local voice identity record. */
-export async function removeSpeakerIdentityPerson(user: string, personId: string) {
-  if (!personId) return;
-  try {
-    const db = await openDatabase();
-    const records = (await requestResult(
-      db.transaction('identities').objectStore('identities').getAll()
-    )) as IdentityRecord[];
-    const key = await encryptionKey(db);
-    for (const record of records) {
-      if (!record.id.startsWith(`${user}/`)) continue;
-      let state: SpeakerIdentityState;
-      try {
-        const plain = await crypto.subtle.decrypt(
-          { name: 'AES-GCM', iv: Uint8Array.from(record.iv) },
-          key,
-          record.data
-        );
-        state = JSON.parse(decoder.decode(plain)) as SpeakerIdentityState;
-      } catch {
-        continue;
-      }
-      const pending = (state.pending ?? []).filter(candidate => candidate.personId !== personId);
-      const known = (state.known ?? []).filter(item => item.personId !== personId);
-      if (pending.length === (state.pending ?? []).length && known.length === (state.known ?? []).length) continue;
-      if (pending.length === 0 && known.length === 0 && !state.enabled) {
-        await requestResult(db.transaction('identities', 'readwrite').objectStore('identities').delete(record.id));
-        continue;
-      }
-      const iv = crypto.getRandomValues(new Uint8Array(12));
-      const data = await crypto.subtle.encrypt(
-        { name: 'AES-GCM', iv },
-        key,
-        encoder.encode(JSON.stringify({ ...state, pending, known }))
-      );
-      await requestResult(
-        db
-          .transaction('identities', 'readwrite')
-          .objectStore('identities')
-          .put({ id: record.id, iv: Array.from(iv), data } satisfies IdentityRecord)
-      );
-    }
-  } catch {
-    // Private mode or an older browser may reject IndexedDB. There is no local record to clean up there.
-  }
-}
-
-/** Remove only the candidates and bindings first observed in one deleted conversation. */
-export async function removeSpeakerIdentityConversation(user: string, conversation: string) {
-  if (!conversation) return;
-  try {
-    const db = await openDatabase();
-    const records = (await requestResult(
-      db.transaction('identities').objectStore('identities').getAll()
-    )) as IdentityRecord[];
-    const key = await encryptionKey(db);
-    for (const record of records) {
-      if (!record.id.startsWith(`${user}/`)) continue;
-      let state: SpeakerIdentityState;
-      try {
-        const plain = await crypto.subtle.decrypt(
-          { name: 'AES-GCM', iv: Uint8Array.from(record.iv) },
-          key,
-          record.data
-        );
-        state = JSON.parse(decoder.decode(plain)) as SpeakerIdentityState;
-      } catch {
-        continue;
-      }
-      const pending = (state.pending ?? []).filter(candidate => candidate.conversationId !== conversation);
-      const known = (state.known ?? []).filter(item => item.conversationId !== conversation);
-      if (pending.length === (state.pending ?? []).length && known.length === (state.known ?? []).length) continue;
-      if (pending.length === 0 && known.length === 0 && !state.enabled) {
-        await requestResult(db.transaction('identities', 'readwrite').objectStore('identities').delete(record.id));
-        continue;
-      }
-      const iv = crypto.getRandomValues(new Uint8Array(12));
-      const data = await crypto.subtle.encrypt(
-        { name: 'AES-GCM', iv },
-        key,
-        encoder.encode(JSON.stringify({ ...state, pending, known }))
-      );
-      await requestResult(
-        db
-          .transaction('identities', 'readwrite')
-          .objectStore('identities')
-          .put({ id: record.id, iv: Array.from(iv), data } satisfies IdentityRecord)
-      );
-    }
-  } catch {
-    // Private mode or an older browser may reject IndexedDB. There is no local record to clean up there.
-  }
-}
+export const clearSpeakerIdentityUser = (user: string) => removeMatching(user);
+export const removeSpeakerIdentityPerson = (user: string, id: string) =>
+  removeMatching(user, item => item.personId === id);
+export const removeSpeakerIdentityConversation = (user: string, id: string) =>
+  removeMatching(user, item => item.conversationId === id);
+export const clearPendingSpeakers = (user: string) => removeMatching(user, item => !item.personId);

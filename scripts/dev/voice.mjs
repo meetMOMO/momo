@@ -14,7 +14,7 @@ const port = 4876;
 const health = `http://${host}:${port}/health/ready`;
 const guide = 'docs/local-voice.md';
 
-// Read only the two effective settings from the running API, including Compose defaults and .env overrides.
+// Read the effective local voice settings from the running API, including Compose defaults and .env overrides.
 export async function voiceSettings(signal, execute = promisify(execFile)) {
   const { stdout } = await execute(
     'docker',
@@ -28,16 +28,23 @@ export async function voiceSettings(signal, execute = promisify(execFile)) {
       '-T',
       'api',
       'node',
+      '--input-type=module',
       '-e',
-      'console.log(JSON.stringify([process.env.MOMO_LOCAL_INPUT, process.env.MOMO_LOCAL_SPEECH]))'
+      `import { loadConfig } from './apps/api/dist/config.js';
+       const { local } = loadConfig(process.env);
+       console.log(JSON.stringify([local?.input, local?.speech, local?.speakerModel]));`
     ],
     { cwd: root, env: childEnv(), timeout: 4000, signal }
   );
-  const [input, speech] = JSON.parse(stdout);
-  return { input: input === 'mlx', speech: ['1.7b', '0.6b'].includes(speech) ? speech : null };
+  const [input, speech, speaker] = JSON.parse(stdout);
+  return {
+    input: input === true,
+    speech: ['1.7b', '0.6b'].includes(speech) ? speech : null,
+    speaker: input === true && ['campplus', 'eres2netv2'].includes(speaker) ? speaker : null
+  };
 }
 
-export async function checkVoice({ input, speech }, signal, url = health) {
+export async function checkVoice({ input, speech, speaker }, signal, url = health) {
   try {
     const res = await fetch(url, {
       headers: { 'X-Momo': 'local-voice' },
@@ -49,7 +56,8 @@ export async function checkVoice({ input, speech }, signal, url = health) {
       return (
         state?.service === 'momo-local-voice' &&
         (!input || state.input === true) &&
-        (!speech || state.speech === speech)
+        (!speech || state.speech === speech) &&
+        (!speaker || state.speaker === speaker)
       );
     }
   } catch {
@@ -75,7 +83,7 @@ export async function startVoice(
     signal.throwIfAborted();
     throw new Error('无法从开发 API 读取语音配置，请检查 docker compose ps。');
   });
-  const { input, speech } = config;
+  const { input, speech, speaker } = config;
   if (!input && !speech) return 'off';
   if (await check(config, signal)) return 'reuse';
   signal.throwIfAborted();
@@ -99,7 +107,8 @@ export async function startVoice(
       '--models',
       models,
       ...(input ? ['--input'] : []),
-      ...(speech ? ['--speech', speech] : [])
+      ...(speech ? ['--speech', speech] : []),
+      ...(speaker ? ['--speaker-model', speaker] : [])
     ],
     {
       cwd: root,

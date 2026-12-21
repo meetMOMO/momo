@@ -482,7 +482,8 @@ export async function removeConversationMemory(tx: Transaction, user: string, co
   if (sources.length)
     await tx.execute(sql`update relations set agent_profile=agent_profile-'companionFavoriteColor'-'companionFavoriteColorSource',agent_version=agent_version+1
       where user_id=${user} and (agent_profile->>'companionFavoriteColorSource')::int=any(${numbers(sources)})`);
-  if (!derived.length && !cities.length) return;
+  if (!derived.length && !cities.length && !sources.length) return;
+  for (const source of sources) derived.push(`companion-color:${source}`);
   const keys = sql`${`{${derived.map(k => JSON.stringify(k)).join(',')}}`}::text[]`;
   const touched = (
     await tx.execute<{

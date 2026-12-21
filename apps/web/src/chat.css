@@ -2169,6 +2169,11 @@ button.design-profile:hover {
   .chat-center {
     grid-row: 2;
   }
+  .chat-center > .phrase-guide {
+    inset: 12px 10px 124px;
+    width: auto;
+    max-width: none;
+  }
   .chat-frame > .memory-inspector {
     position: fixed;
     z-index: 20;

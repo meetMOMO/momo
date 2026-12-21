@@ -1,4 +1,9 @@
+from contextlib import redirect_stderr, redirect_stdout
 from http.client import HTTPConnection, IncompleteRead
+from io import StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import Mock, patch
 import json
 from importlib.util import find_spec
 import struct
@@ -6,7 +11,7 @@ import threading
 import unittest
 
 from score import CONFIGS, TONES, score
-from server import Handler, HTTPServer, pcm32
+from server import Handler, HTTPServer, InvalidSpeakerAudio, Models, SPEAKER_MODEL, main, pcm32
 
 
 class PcmTests(unittest.TestCase):
@@ -22,9 +27,55 @@ class PcmTests(unittest.TestCase):
                 pcm32([0, invalid])
 
 
+class SpeakerTests(unittest.TestCase):
+    def test_only_pinned_models_are_loaded(self):
+        with TemporaryDirectory() as root:
+            directory = Path(root)
+            (directory / "speaker").mkdir()
+            with self.assertRaisesRegex(ValueError, "Unexpected speaker model"):
+                Models(directory, False, None, speaker="other")
+            for model, filename in SPEAKER_MODEL.items():
+                with self.assertRaises(FileNotFoundError):
+                    Models(directory, False, None, speaker=model)
+                (directory / "speaker" / filename).write_bytes(b"not the pinned model")
+                with self.assertRaisesRegex(ValueError, "checksum mismatch"):
+                    Models(directory, False, None, speaker=model)
+
+    def test_speaker_only_shutdown_does_not_import_mlx(self):
+        with patch("server.Models") as models, patch("server.HTTPServer") as http, \
+                patch("sys.argv", ["server.py", "--speaker-model", "campplus", "--port", "0"]), \
+                patch.dict("sys.modules", {"mlx": None}), redirect_stdout(StringIO()):
+            models.return_value.asr = models.return_value.tts = None
+            http.return_value.__enter__.return_value.serve_forever.side_effect = KeyboardInterrupt
+            main()
+            http.assert_called_once_with(("127.0.0.1", 0), Handler)
+            http.return_value.__enter__.return_value.serve_forever.assert_called_once()
+
+    @unittest.skipUnless(find_spec("numpy"), "Requires the optional speaker runtime")
+    def test_speaker_input_must_be_valid_speech_pcm(self):
+        models = Models(Path(), False, None)
+        models.speaker = Mock()
+        for pcm in [b"", bytes(3), bytes(32), *[
+            struct.pack("<2f", 0.25, invalid) for invalid in [float("nan"), float("inf"), -1.1, 1.1]
+        ]]:
+            with self.assertRaises(InvalidSpeakerAudio):
+                models.speaker_embedding(pcm)
+        models.speaker.create_stream.assert_not_called()
+        models.speaker.is_ready.return_value = False
+        with self.assertRaises(InvalidSpeakerAudio):
+            models.speaker_embedding(struct.pack("<f", 0.25))
+        models.speaker.compute.assert_not_called()
+        models.speaker.is_ready.return_value = True
+        models.speaker.compute.return_value = [0.0] * 192
+        with self.assertRaisesRegex(ValueError, "Invalid speaker embedding"):
+            models.speaker_embedding(struct.pack("<f", 0.25))
+
+
 class ReceiverTests(unittest.TestCase):
     asr = tts = True
     speech = "1.7b"
+    speaker_model = None
+    speaker = None
 
     def setUp(self):
         self.voices = []
@@ -63,7 +114,7 @@ class ReceiverTests(unittest.TestCase):
         response = self.health(headers)
         self.assertEqual(response.status, 200)
         self.assertEqual(json.load(response), {
-            "service": "momo-local-voice", "input": True, "speech": "1.7b",
+            "service": "momo-local-voice", "input": True, "speech": "1.7b", "speaker": None,
         })
         self.tts = None
         self.assertIsNone(json.load(self.health(headers))["speech"])
@@ -71,7 +122,7 @@ class ReceiverTests(unittest.TestCase):
     def post(self, path, body, headers=None):
         connection = HTTPConnection(*self.server.server_address, timeout=3)
         self.addCleanup(connection.close)
-        mime = "application/octet-stream" if path == "transcribe" else "application/json"
+        mime = "application/octet-stream" if path in ("transcribe", "speaker-embedding") else "application/json"
         connection.request("POST", "/" + path, body, {
             "X-Momo": "local-voice", "Content-Type": mime, **(headers or {})
         })
@@ -83,6 +134,40 @@ class ReceiverTests(unittest.TestCase):
         self.assertEqual(self.post("transcribe", bytes(4), {"Origin": "null"}).status, 403)
         self.assertEqual(self.post("transcribe", bytes(5)).status, 400)
         self.assertEqual(json.loads(self.post("transcribe", bytes(4)).read()), {"text": "临时草稿"})
+
+    def test_speaker_embedding_endpoint_uses_loaded_local_model(self):
+        audio = struct.pack("<2f", 0.25, -0.5)
+        self.assertEqual(self.post("speaker-embedding", audio).status, 404)
+        self.speaker_model = "campplus"
+        self.speaker = object()
+        self.speaker_embedding = Mock(return_value=[0.25] * 192)
+        for headers, expected in [({"Origin": "null"}, 403), ({"X-Momo": "wrong"}, 403),
+                                  ({"Content-Type": "audio/wav"}, 400),
+                                  ({"X-Momo-Speaker-Model": "eres2netv2"}, 409)]:
+            self.assertEqual(self.post("speaker-embedding", audio, headers).status, expected)
+        self.assertEqual(self.post("speaker-embedding", bytes(5)).status, 400)
+        self.speaker_embedding.assert_not_called()
+        response = self.post("speaker-embedding", audio, {"X-Momo-Speaker-Model": "campplus"})
+        self.assertEqual(response.status, 200)
+        self.assertEqual(json.load(response), {"model": "campplus", "embedding": [0.25] * 192})
+        # A subsequent request on this single-threaded receiver runs after the handler's cleanup.
+        self.assertEqual(json.load(self.health({"X-Momo": "local-voice"}))["speaker"], "campplus")
+        self.assertEqual(self.speaker_embedding.call_args.args[0], bytes(len(audio)))
+        self.assertEqual(self.speaker_embedding.return_value, [])
+
+    def test_speaker_failures_do_not_return_or_log_private_values(self):
+        self.speaker_model = "eres2netv2"
+        self.speaker = object()
+        audio = struct.pack("<2f", 0.25, -0.5)
+        with redirect_stderr(StringIO()) as stderr, redirect_stdout(StringIO()) as stdout:
+            for invalid in [[], [1.0], [1.0] * 193, [0.0] * 192, [float("inf")] * 192, [True] * 192,
+                            [float("nan")] * 192, ["0.5"] * 192, RuntimeError("private result"), InvalidSpeakerAudio()]:
+                self.speaker_embedding = Mock(side_effect=[invalid])
+                response = self.post("speaker-embedding", audio)
+                self.assertEqual(response.status, 400 if isinstance(invalid, InvalidSpeakerAudio) else 503)
+                self.assertEqual(response.read(), b"")
+            self.health({"X-Momo": "local-voice"}).read()
+        self.assertEqual(stdout.getvalue() + stderr.getvalue(), "")
 
     def test_stream(self):
         def run(**fields):

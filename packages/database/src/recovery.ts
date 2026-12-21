@@ -36,10 +36,11 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
     await tx.execute(sql`alter table accounts disable trigger record_access`);
     await tx.execute(sql`alter table conversations disable trigger record_revoke`);
     await tx.execute(sql`alter table deletions disable trigger record_erasure`);
+    await tx.execute(sql`alter table relations disable trigger record_agent_color`);
     for (const entry of changes) {
       const { op, data: d } = JSON.parse(entry.record);
       const user = d.user_id;
-      if (!user || !['erase', 'revoke', 'access'].includes(op)) throw Error('unsupported change');
+      if (!user || !['erase', 'revoke', 'access', 'agent-color'].includes(op)) throw Error('unsupported change');
       await tx.execute(sql`insert into recovery.journal values(${entry.seq},${entry.record},${entry.digest})`);
       await tx.execute(sql`insert into accounts(user_id) values(${user}) on conflict do nothing`);
       await tx.execute(sql`update exports set revoked_at=now(),body=null where user_id=${user}`);
@@ -64,6 +65,28 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
         await tx.execute(
           sql`update turns set state='removed',input=null,reply=null,removed_at=now() where user_id=${user} and conversation_id=${d.id}`
         );
+      } else if (op === 'agent-color') {
+        const profile = d.profile;
+        const validProfile =
+          profile &&
+          typeof profile === 'object' &&
+          !Array.isArray(profile) &&
+          Object.keys(profile).every(key =>
+            ['favoriteColor', 'companionFavoriteColor', 'companionFavoriteColorSource'].includes(key)
+          ) &&
+          (profile.favoriteColor === undefined || typeof profile.favoriteColor === 'string') &&
+          (profile.companionFavoriteColor === undefined || typeof profile.companionFavoriteColor === 'string') &&
+          (profile.companionFavoriteColorSource === undefined ||
+            (Number.isSafeInteger(profile.companionFavoriteColorSource) && profile.companionFavoriteColorSource > 0)) &&
+          Number.isSafeInteger(d.agent_version) &&
+          d.agent_version >= 0;
+        if (!validProfile) throw Error('unsupported color recovery record');
+        await tx.execute(sql`update relations set
+          agent_profile=(coalesce(agent_profile,'{}'::jsonb)-'favoriteColor'-'companionFavoriteColor'-'companionFavoriteColorSource')||${JSON.stringify(profile)}::jsonb,
+          agent_version=greatest(agent_version,${d.agent_version}) where user_id=${user}`);
+        await tx.execute(sql`update turns set used_keys=array_append(used_keys,'companion-color:retired')
+          where user_id=${user} and state='committed' and not ('companion-color:retired'=any(used_keys))
+          and exists(select 1 from unnest(used_keys) k where k like 'companion-color:%' and k<>'companion-color:retired')`);
       } else {
         const full = d.fact_key === 'all';
         await tx.execute(
@@ -91,6 +114,9 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
         else if ((kind === 'person' || kind === 'trait') && item)
           await tx.execute(sql`delete from memory_items where user_id=${user} and kind=${kind} and id=${item}::uuid`);
         await dropSources(tx, user, Array.isArray(d.sources) ? d.sources : []);
+        if (!full)
+          await tx.execute(sql`update relations r set agent_profile=agent_profile-'companionFavoriteColor'-'companionFavoriteColorSource',agent_version=agent_version+1
+          from deletions d where r.user_id=${user} and d.id=${d.id} and (r.agent_profile->>'companionFavoriteColorSource')::int=any(d.sources)`);
         await tx.execute(
           sql`update memory_items f set retained_by=${d.id} from deletions d where f.user_id=${user} and f.kind='fact' and d.id=${d.id} and f.source_no=any(d.sources)`
         );
@@ -122,6 +148,7 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
     await tx.execute(sql`alter table accounts enable trigger record_access`);
     await tx.execute(sql`alter table conversations enable trigger record_revoke`);
     await tx.execute(sql`alter table deletions enable trigger record_erasure`);
+    await tx.execute(sql`alter table relations enable trigger record_agent_color`);
     await tx.execute(sql`select maintain_retention()`);
   });
   await db.execute(sql`reindex table memory_items`);

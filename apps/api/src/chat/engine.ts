@@ -85,6 +85,8 @@ export interface Engine {
   admit: (user: string) => boolean;
   synthesize?: import('./speech.js').Synthesize;
   localSpeech?: import('./local-voice.js').SpeechModel;
+  speakerModel?: import('@meetmomo/momo-contract').SpeakerModel;
+  speakerEmbedding?: import('./local-voice.js').SpeakerEmbedding;
   commitListeners: Map<string, Set<() => void>>;
   transcribe?: import('./local-voice.js').Transcribe;
   channels: { greeting: boolean; speech: boolean };
@@ -387,9 +389,20 @@ async function localHistory(
   let remaining = budget;
   // A gap (including a crisis response or a filtered pair) ends a listening request.
   let expected = recent.rows[0]?.latest;
+  const previous = recent.rows[0];
+  const colorTopic = previous && previous.cursor === expected ? questionText(previous.input) : undefined;
+  const companionQuestion = companionColorIsRelevant(questionText(t.input), colorTopic);
+  // Read role preferences afresh. A user's previous answer, a friend's color or a cleared
+  // role preference must not be used to pick a color or attach the wrong deletion keys.
+  if (companionQuestion) return { pairs: [], inputs: [], companionQuestion, colorTopic };
   for (const { input, reply, received_at, used_keys, source_no, context_sources, cursor } of recent.rows) {
     // Events, people and traits are reread from their confirmed rows each turn. An old reply never carries one forward.
-    if (used_keys.some(key => excludeFromHistory.has(key as FactKey) || /^(?:event|person|trait):/.test(key))) continue;
+    if (
+      used_keys.some(
+        key => excludeFromHistory.has(key as FactKey) || /^(?:event|person|trait|companion-color):/.test(key)
+      )
+    )
+      continue;
     // The fact stores only its last wrong value. Earlier city pairs can repeat a prior mistake or stale date.
     if (source_no <= lastCityCorrection && used_keys.includes('city')) continue;
     if (retracted.some(value => input.includes(value) || reply.includes(value))) continue;
@@ -405,7 +418,7 @@ async function localHistory(
     if (lastCityCorrection && used_keys.includes('city'))
       for (const source of context_sources) if (!sources.includes(source)) sources.push(source);
   }
-  return { pairs: history.reverse(), inputs: inputs.reverse() };
+  return { pairs: history.reverse(), inputs: inputs.reverse(), companionQuestion, colorTopic };
 }
 async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candidate> {
   const current = replyLanguage(t.input);
@@ -501,7 +514,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       memory.context.push(...people.lines);
       for (const key of people.used) memory.keys.push(key as FactKey);
       memory.sources.push(...people.sources);
-      const storedAgent = (row.agent_profile ?? defaultAgent) as StoredAgent;
+      const storedAgent: StoredAgent = { ...defaultAgent, ...row.agent_profile };
       return {
         relation: row,
         memory,
@@ -568,13 +581,17 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     : fewerQuestionsNow(t.input) || applyHabit
       ? ('none' as const)
       : undefined;
-  const rememberedColor = memoryOn ? storedAgent.companionFavoriteColor : undefined;
+  const colorRelevant = history?.companionQuestion && intent.label !== 'task';
+  const rememberedColor =
+    memoryOn && storedAgent.companionFavoriteColorSource ? storedAgent.companionFavoriteColor : undefined;
+  const choosingCompanionColor =
+    colorRelevant && memoryOn && !storedAgent.favoriteColor && !rememberedColor && memory.comparisonColor === undefined;
   const agentForPrompt = {
     name: storedAgent.name,
     description: storedAgent.description,
     style: storedAgent.style,
     ...(storedAgent.voice ? { voice: storedAgent.voice } : {}),
-    ...(storedAgent.favoriteColor || rememberedColor
+    ...(colorRelevant && (storedAgent.favoriteColor || rememberedColor)
       ? { favoriteColor: storedAgent.favoriteColor ?? rememberedColor }
       : {})
   };
@@ -595,8 +612,10 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
           ...(profile?.habits ? { habits: profile.habits } : {}),
           ...(eventAnswer && intent.label !== 'task' ? { eventAnswer } : {}),
           colorOnly: memory.colorOnly,
-          ...(companionColorIsRelevant(t.input)
+          ...(colorRelevant
             ? {
+                ...(choosingCompanionColor ? { choosingCompanionColor } : {}),
+                ...(memory.comparisonColor !== undefined ? { comparisonColor: memory.comparisonColor } : {}),
                 companionFavoriteColor:
                   storedAgent.favoriteColor ??
                   rememberedColor ??
@@ -617,10 +636,18 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         )
       );
       if (verdict.approved) {
-        const companionColor =
-          memoryOn && !storedAgent.favoriteColor && !storedAgent.companionFavoriteColor
-            ? companionFavoriteColorAnswer(t.input, draft)
-            : undefined;
+        const companionColor = choosingCompanionColor
+          ? companionFavoriteColorAnswer(questionText(t.input), draft, history?.colorTopic)
+          : undefined;
+        if (colorRelevant) {
+          const source = companionColor
+            ? t.source_no
+            : rememberedColor
+              ? storedAgent.companionFavoriteColorSource
+              : undefined;
+          const key = source ?? (storedAgent.favoriteColor ? 'manual' : 'default');
+          memory.keys.push(`companion-color:${key}` as FactKey);
+        }
         return {
           memory,
           kind: 'normal',
@@ -677,7 +704,7 @@ async function commit(engine: Engine, t: Turn, candidate: Candidate, timings: Ti
       if (!updated.rowCount) throw new Changed();
       if (u.companionFavoriteColor) {
         await tx.execute(sql`update relations set agent_profile=jsonb_set(
-          jsonb_set(coalesce(agent_profile, '{}'::jsonb), '{companionFavoriteColor}', to_jsonb(${u.companionFavoriteColor}::text), true),
+          jsonb_set(coalesce(agent_profile, ${JSON.stringify(defaultAgent)}::jsonb), '{companionFavoriteColor}', to_jsonb(${u.companionFavoriteColor}::text), true),
           '{companionFavoriteColorSource}', to_jsonb(${u.companionFavoriteColorSource ?? t.source_no}::int), true)
           where user_id=${t.user_id} and (agent_profile->>'favoriteColor') is null`);
       }

@@ -43,6 +43,13 @@
       "when": 1797775672394,
       "tag": "0005_manual_people_checks",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797804904467,
+      "tag": "0006_agent_color_recovery",
+      "breakpoints": true
     }
   ]
 }

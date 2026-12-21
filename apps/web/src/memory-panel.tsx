@@ -8,11 +8,18 @@ import type {
   DeletionStatus,
   MemoryProposal,
   MemoryStatus,
+  SpeakerModel,
   PersonEdit
 } from '@meetmomo/momo-contract';
 import { AboutMe, PeopleSection, describeUnderstanding, useUnderstandingText } from './people-panel';
 import { GuideHelpButton, type GuideTarget } from './phrase-guide';
-import { clearSpeakerIdentityUser, loadSpeakerIdentity, removeSpeakerIdentityPerson } from './speaker-storage';
+import { StoredVoiceReview } from './channels';
+import {
+  clearSpeakerIdentityUser,
+  clearPendingSpeakers,
+  speakerSummary,
+  removeSpeakerIdentityPerson
+} from './speaker-storage';
 
 const copy = {
   'zh-CN': {
@@ -242,11 +249,13 @@ export function MemoryPanel({
   user,
   deleted,
   speakerPersonRemoved,
+  speakerModel,
   openGuide
 }: {
   user: string;
   deleted: (r: Receipt, scope: { key: Key; item?: string }) => void;
   speakerPersonRemoved?: (personId: string) => void;
+  speakerModel?: SpeakerModel;
   openGuide?: (target?: GuideTarget) => void;
 }) {
   const language = useUiLanguage();
@@ -257,7 +266,8 @@ export function MemoryPanel({
   const [busy, setBusy] = useState(false);
   const [revision, reload] = useState(0);
   const [file, setFile] = useState<string>();
-  const [speakerBindings, setSpeakerBindings] = useState<string[]>([]);
+  const [voices, setVoices] = useState<Awaited<ReturnType<typeof speakerSummary>>>();
+  const [reviewVoices, setReviewVoices] = useState(false);
   const deletionPreview = useRef<HTMLDivElement>(null);
   useEffect(() => {
     deletionPreview.current?.scrollIntoView({ block: 'nearest' });
@@ -284,8 +294,12 @@ export function MemoryPanel({
             about: { facts: [], events: [], habits: [], people: [], traits: [] },
             ...result
           });
-        const identity = await loadSpeakerIdentity(user, 'account');
-        if (!abort.signal.aborted) setSpeakerBindings(identity?.known.map(item => item.personId) ?? []);
+        if (abort.signal.aborted) return;
+        const summary =
+          result.enabled && result.people && speakerModel
+            ? await speakerSummary(user, speakerModel).catch(() => undefined)
+            : undefined;
+        if (!abort.signal.aborted) setVoices(summary);
       } catch {
         if (!abort.signal.aborted) {
           setSettings(undefined);
@@ -299,7 +313,7 @@ export function MemoryPanel({
       clearInterval(timer);
       abort.abort();
     };
-  }, [revision]);
+  }, [revision, user, speakerModel]);
   async function act(task: () => Promise<void>) {
     setError(undefined);
     setBusy(true);
@@ -319,6 +333,7 @@ export function MemoryPanel({
   function feature(name: 'reflection' | 'events' | 'people' | 'traits', enabled: boolean) {
     void act(async () => {
       await api('/memory/features', 'PUT', { [name]: enabled });
+      if (name === 'people' && !enabled) await clearPendingSpeakers(user);
     });
   }
   function candidate(c: Candidate, action: 'confirm' | 'reject' | 'edit' | 'end' | 'withdraw', edit = {}) {
@@ -398,6 +413,7 @@ export function MemoryPanel({
                   const enabled = e.target.checked;
                   void act(async () => {
                     await api('/memory', 'PUT', { enabled });
+                    if (!enabled) await clearPendingSpeakers(user);
                     setPlan(undefined);
                     setFile(undefined);
                     setSettings(undefined);
@@ -454,8 +470,22 @@ export function MemoryPanel({
                 act={candidate}
                 edit={editPerson}
                 forget={(key, item) => preview(key, [], item)}
-                speakerBindings={speakerBindings}
+                speakerBindings={voices?.known}
               />
+            )}
+          {settings.enabled &&
+            settings.people &&
+            voices &&
+            speakerModel &&
+            !!(voices.pending.length || voices.known.length) && (
+              <div className="voice-review">
+                <button type="button" aria-expanded={reviewVoices} onClick={() => setReviewVoices(value => !value)}>
+                  {language === 'zh-CN'
+                    ? `待确认声音 ${voices.pending.length} · 本机已关联 ${voices.known.length}`
+                    : `Pending voices ${voices.pending.length} · Linked ${voices.known.length}`}
+                </button>
+                {reviewVoices && <StoredVoiceReview key={`${user}/${speakerModel}`} user={user} model={speakerModel} />}
+              </div>
             )}
           {settings.enabled && <AboutMe about={settings.about} />}
           {settings.enabled && <h3 id="memory-facts">{text.recordedFacts}</h3>}

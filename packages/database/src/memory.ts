@@ -32,6 +32,7 @@ export type Source = {
   memory_version: number;
   received_at?: string;
   message_at?: string | null;
+  external_target?: string | null;
 };
 type CityCorrection = Exclude<Correction, { kind: 'ordinal' }> | { kind: 'source'; source: number; date: string };
 export async function applyCorrections(tx: Transaction, t: Source, list: CityCorrection[], timezone?: string | null) {
@@ -205,7 +206,8 @@ export async function buildContext(
     ? []
     : (
         await tx.execute<{ input: string }>(
-          sql`select input from turns where conversation_id=${t.conversation_id} and state='committed' and kind='normal' and removed_at is null and memory_version=${t.memory_version} and data_version=${t.data_version} and source_no<${t.source_no} order by source_no desc limit 8`
+          sql`select input from turns where conversation_id=${t.conversation_id} and state='committed' and kind='normal' and removed_at is null and memory_version=${t.memory_version} and data_version=${t.data_version}
+            and external_target is not distinct from ${t.external_target ?? null} and source_no<${t.source_no} order by source_no desc limit 8`
         )
       ).rows;
   // With memory off, replay only this conversation's authorized short-term window.
@@ -272,7 +274,8 @@ export async function buildContext(
   // A historical question about one fact does not change the timeframe of the next question.
   const questions = subject.split(/[。！？!?.；;\n]/);
   const topics = preferenceQuestions(subject);
-  const requested = factRequest.test(subject);
+  const requested = topics.comparison || factRequest.test(subject);
+  let comparisonColor: string | null | undefined = topics.comparison ? null : undefined;
   if (topics.direct || (requested && (topics.preference || topics.taste) && !topics.broad && !topics.color)) {
     // Previous pairs can leak a color into a hobby suggestion or a hobby into a food request.
     excludeFromHistory.add('color');
@@ -374,6 +377,7 @@ export async function buildContext(
       continue;
     }
     if (key === 'name' && !history) userName = value ?? null;
+    if (key === 'color' && topics.comparison && !uncertain) comparisonColor = value ?? null;
     if (uncertain && !current && !history) say(en ? 'Is that still your preference?' : '这个偏好现在还适用吗？');
     else if (en) {
       if (!value) say(`I don’t know your ${history ? 'previous ' : ''}${englishLabels[key]} yet.`);
@@ -396,6 +400,7 @@ export async function buildContext(
     context,
     userName,
     colorOnly: topics.direct,
+    comparisonColor,
     excludeFromHistory,
     keys: [...keys],
     proposals: enabled ? proposed : [],

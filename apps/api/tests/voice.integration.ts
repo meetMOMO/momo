@@ -3,17 +3,23 @@ import { randomUUID } from 'node:crypto';
 import { test, type TestContext } from 'node:test';
 import { asUser, isLocalUser, sql } from '@meetmomo/momo-database';
 import { captureLog } from '@meetmomo/momo-probe/log';
-import { mlxTranscribe } from '../dist/chat/local-voice.js';
+import type { SpeakerModel } from '@meetmomo/momo-contract';
+import { mlxSpeakerEmbedding, mlxTranscribe } from '../dist/chat/local-voice.js';
 import { createEngine, executeTurn } from '../dist/chat/engine.js';
 import { chatRoutes } from '../dist/chat/routes.js';
 import { claim } from '../dist/chat/store.js';
 import { asTest, fixture } from './fixture.ts';
 
-async function setup(t: TestContext) {
+async function setup(t: TestContext, speakerModel?: SpeakerModel) {
   const { db, provider, a } = await fixture(t);
   provider.localModel = 'fixture';
   const engine = createEngine(db, provider, isLocalUser);
   engine.recheckMs = 50;
+  if (speakerModel) {
+    engine.transcribe = mlxTranscribe;
+    engine.speakerModel = speakerModel;
+    engine.speakerEmbedding = mlxSpeakerEmbedding;
+  }
   const app = chatRoutes(engine, { local: true, key: randomUUID() }, () => {});
   let cookie = '';
   const request = (path: string, method = 'GET', body?: object, signal?: AbortSignal) =>
@@ -55,7 +61,35 @@ async function setup(t: TestContext) {
         body
       })
     );
-  return { request, engine, record, a, query, send, provider, issue, toggle, id, user };
+  const embeddingRequest = (
+    body: Uint8Array<ArrayBuffer>,
+    type = 'application/octet-stream',
+    session = cookie,
+    signal?: AbortSignal
+  ) =>
+    asTest(
+      app.request('/speaker-embedding', {
+        method: 'POST',
+        signal,
+        headers: { cookie: session, 'X-Momo': 'chat', 'Content-Type': type },
+        body
+      })
+    );
+  return {
+    request,
+    engine,
+    record,
+    embeddingRequest,
+    a,
+    query,
+    send,
+    provider,
+    issue,
+    toggle,
+    id,
+    user,
+    session: () => cookie
+  };
 }
 
 test('本机纯文字提交立即通知订阅，取消订阅后释放监听', async t => {
@@ -156,6 +190,157 @@ test('303/304 · scoped, bounded PCM transcription leaves no message, history, j
     []
   );
 });
+
+const voiceSamples = () =>
+  new Uint8Array(Float32Array.from({ length: 16_000 }, (_, i) => 0.25 * Math.sin(i / 10)).buffer);
+const voiceVector = (): number[] => Array.from({ length: 192 }, (_, i) => (i % 2 ? 0.125 : -0.5));
+
+test('306 · disabled by default, requires local ASR, a model and a valid microphone session', async t => {
+  const { engine, embeddingRequest, request, a } = await setup(t);
+  assert.equal((await embeddingRequest(voiceSamples())).status, 404);
+  assert.equal((await a.request('/speaker-embedding', 'POST')).status, 404);
+  assert.equal((await (await request('/channels')).json()).available.speaker, undefined);
+  engine.speakerModel = 'campplus';
+  engine.speakerEmbedding = mlxSpeakerEmbedding;
+  assert.equal((await (await request('/channels')).json()).available.speaker, undefined);
+  assert.equal((await embeddingRequest(voiceSamples())).status, 404);
+});
+
+test('306 · only local PCM crosses the fixed receiver boundary, no cache, transcription, storage, or logs', async t => {
+  const { engine, request, embeddingRequest, query, a } = await setup(t, 'campplus');
+  const logs: string[] = [];
+  t.after(captureLog((_, line) => logs.push(line)));
+  const model = 'campplus';
+  const samples = voiceSamples();
+  const received: Uint8Array[] = [];
+  const responses = [
+    Response.json({ model, embedding: voiceVector(), extra: 'never forward this' }),
+    Response.json({ model: 'eres2netv2', embedding: voiceVector() }),
+    Response.json({ embedding: voiceVector() }),
+    Response.json({ model, embedding: [] }),
+    Response.json({ model, embedding: voiceVector().slice(0, -1) }),
+    Response.json({ model, embedding: [...voiceVector(), 1] }),
+    Response.json({ model, embedding: voiceVector().fill(0) }),
+    Response.json({ model, embedding: voiceVector().fill(Number.MAX_VALUE) }),
+    Response.json({ model, embedding: voiceVector().fill(Number.MIN_VALUE) }),
+    Response.json({ model, embedding: voiceVector().fill(Number.NaN) }),
+    Response.json({ model, embedding: voiceVector().map(String) }),
+    new Response('private speaker error'),
+    new Response(null, { status: 503 })
+  ];
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    const body = options.body as Uint8Array;
+    received.push(body);
+    assert.equal(url, 'http://host.docker.internal:4876/speaker-embedding');
+    assert.equal(options.method, 'POST');
+    assert.equal(options.redirect, 'error');
+    assert.equal(options.cache, 'no-store');
+    assert.deepEqual(options.headers, {
+      'X-Momo': 'local-voice',
+      'Cache-Control': 'no-store',
+      'Content-Type': 'application/octet-stream',
+      'X-Momo-Speaker-Model': model
+    });
+    assert.ok(Buffer.from(body).equals(samples));
+    const response = responses[calls++];
+    if (!response) throw new Error('private speaker failure');
+    return response;
+  });
+  const channels = await request('/channels');
+  assert.equal((await channels.json()).available.speaker, model);
+  assert.equal((await embeddingRequest(samples, undefined, a.cookie)).status, 401);
+  assert.equal((await embeddingRequest(samples, 'application/json')).status, 400);
+  assert.equal((await embeddingRequest(Buffer.alloc(90 * 16000 * 4 + 4))).status, 413);
+  for (const bad of [
+    Buffer.alloc(0),
+    Buffer.alloc(5),
+    Buffer.alloc(samples.byteLength),
+    ...[Number.NaN, Infinity, -Infinity, 1.25, -1.25].map(value => {
+      const pcm = voiceSamples();
+      new Float32Array(pcm.buffer)[0] = value;
+      return pcm;
+    })
+  ])
+    assert.equal((await embeddingRequest(bad)).status, 400);
+  assert.equal(calls, 0);
+  const response = await embeddingRequest(samples);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('cache-control'), /no-store/);
+  assert.deepEqual(await response.json(), { model, embedding: voiceVector() });
+  for (let index = 1; index <= responses.length; index++) {
+    const unavailable = await embeddingRequest(samples);
+    assert.equal(unavailable.status, 503);
+    assert.match(unavailable.headers.get('cache-control'), /no-store/);
+    assert.deepEqual(await unavailable.json(), { error: 'unavailable' });
+  }
+  assert.equal(calls, responses.length + 1);
+  assert.ok(received.every(pcm => pcm.every(byte => byte === 0)));
+  engine.transcribe = undefined;
+  assert.equal((await embeddingRequest(samples)).status, 404);
+  assert.equal((await (await request('/channels')).json()).available.speaker, undefined);
+  assert.deepEqual(
+    await query(sql`select 1 from turns union all select 1 from outbox union all select 1 from call_attempts
+    union all select 1 from audio_requests union all select 1 from memory_items union all select 1 from exports`),
+    []
+  );
+  assert.deepEqual(logs, []);
+});
+
+for (const interrupt of ['client', 'timeout', 'logout', 'late result', 'model change'] as const)
+  test(`306 · ${interrupt} discards the in-flight embedding and clears the audio`, async t => {
+    const { engine, request, embeddingRequest, query } = await setup(t, 'eres2netv2');
+    const started = Promise.withResolvers<void>();
+    const client = new AbortController();
+    const timeout = new AbortController();
+    if (interrupt === 'timeout') {
+      const original = AbortSignal.timeout;
+      t.mock.method(AbortSignal, 'timeout', (duration: number) =>
+        duration === 5_000 ? timeout.signal : original(duration)
+      );
+    }
+    const embedding = voiceVector();
+    let audio: Uint8Array;
+    let cancelled = false;
+    engine.speakerEmbedding = async (pcm, signal, model) => {
+      audio = pcm;
+      started.resolve();
+      if (interrupt === 'late result') {
+        assert.equal((await request('/logout', 'POST')).status, 204);
+      } else if (interrupt === 'model change') {
+        engine.speakerModel = 'campplus';
+      } else {
+        await new Promise<void>(resolve =>
+          signal.addEventListener(
+            'abort',
+            () => {
+              cancelled = true;
+              resolve();
+            },
+            { once: true }
+          )
+        );
+      }
+      return { model, embedding };
+    };
+    const pending = embeddingRequest(voiceSamples(), undefined, undefined, client.signal);
+    await started.promise;
+    if (interrupt === 'client') client.abort();
+    if (interrupt === 'timeout') timeout.abort();
+    if (interrupt === 'logout') assert.equal((await request('/logout', 'POST')).status, 204);
+    const response = await pending;
+    assert.equal(response.ok, false);
+    if (interrupt === 'timeout') assert.equal(response.status, 504);
+    assert.deepEqual(await response.json(), { error: interrupt === 'timeout' ? 'timeout' : 'unavailable' });
+    if (interrupt === 'client' || interrupt === 'logout' || interrupt === 'timeout') assert.equal(cancelled, true);
+    assert.ok(audio.every(byte => byte === 0));
+    assert.ok(embedding.every(value => value === 0));
+    assert.deepEqual(
+      await query(sql`select 1 from turns union all select 1 from outbox union all select 1 from call_attempts`),
+      []
+    );
+    if (interrupt === 'logout') assert.equal((await embeddingRequest(voiceSamples())).status, 401);
+  });
 
 test('303/304 · discard a late transcription when the account signs out', async t => {
   const { engine, record, request } = await setup(t);

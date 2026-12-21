@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { test, type TestContext } from 'node:test';
 import { syntheticScreen, type Prompt } from '@meetmomo/momo-core';
 import { asUser, connect, isLocalUser, processJob, sql, takeJob } from '@meetmomo/momo-database';
-import { createOllamaProvider, type Provider } from '@meetmomo/momo-llm';
+import { createOllamaProvider, prepareDraft, type Provider } from '@meetmomo/momo-llm';
 import { chatRoutes } from '../dist/chat/routes.js';
 import { createEngine, executeTurn } from '../dist/chat/engine.js';
 import { claim } from '../dist/chat/store.js';
@@ -15,54 +15,62 @@ const details = ['名单上没有我的名字。', '明明我也努力了很久�
 const advice = '现在可以给我一个小建议了。';
 
 // Exercise the local account, queue, approval and read paths. Never print prompts, identities or transcripts.
-async function setup(t: TestContext) {
+async function setup(t: TestContext, simulatedDraft?: string) {
   const db = connect(process.env.DATABASE_URL);
   const worker = connect(process.env.TEST_WORKER_URL);
   t.after(async () => {
     await Promise.all([db.$client.end(), worker.$client.end()]);
   });
   const clock = new Date('2026-12-01T04:00:00Z');
-  const receiver: Provider = live
-    ? createOllamaProvider({ origin: 'http://127.0.0.1:11434' }).provider
-    : {
-        localModel: 'fixed-clock',
-        screen: async input => syntheticScreen(input),
-        generate: async p =>
-          /(?:最喜欢的颜色|favorite color|what color do you like)/iu.test(p.input)
-            ? p.language === 'en'
-              ? 'Blue.'
-              : '我最喜欢蓝色。'
-            : p.context.join('') || p.mode,
-        review: async () => true,
-        escalate: async () => {}
-      };
+  const receiver: Provider =
+    live && !simulatedDraft
+      ? createOllamaProvider({ origin: 'http://127.0.0.1:11434' }).provider
+      : {
+          localModel: 'fixed-clock',
+          screen: async input => syntheticScreen(input),
+          generate: async p => {
+            const color = p.choosingCompanionColor || p.companionFavoriteColor || p.comparisonColor !== undefined;
+            const draft = simulatedDraft ?? (p.language === 'en' ? 'Blue.' : '我最喜欢蓝色。');
+            return prepareDraft(p, color ? draft : p.context.join('') || p.mode || '我在听。');
+          },
+          review: async () => true,
+          escalate: async () => {}
+        };
   let prompt: Prompt;
-  const engine = createEngine(
-    db,
-    {
-      ...receiver,
-      generate(p, id, signal) {
-        prompt = p;
-        return receiver.generate(p, id, signal);
-      }
-    },
-    isLocalUser
-  );
-  engine.clock = () => new Date(clock);
-  const app = chatRoutes(engine, { local: true, key: randomUUID() }, () => {});
+  function createTestEngine() {
+    const engine = createEngine(
+      db,
+      {
+        ...receiver,
+        generate(p, id, signal) {
+          prompt = p;
+          return receiver.generate(p, id, signal);
+        }
+      },
+      isLocalUser
+    );
+    engine.clock = () => new Date(clock);
+    return engine;
+  }
+  let engine = createTestEngine();
+  const makeApp = () => chatRoutes(engine, { local: true, key: randomUUID() }, () => {});
+  let app = makeApp();
   const credentials = { user: randomUUID().replaceAll('-', ''), password: randomUUID(), timezone: 'Asia/Shanghai' };
   const user = 'local:' + credentials.user;
   let cookie = '',
     id = '',
     count = 0;
-  async function request(path: string, method = 'GET', body?: object) {
-    const res = await asTest(
+  function response(path: string, method = 'GET', body?: object) {
+    return asTest(
       app.request(path, {
         method,
         headers: { cookie, 'X-Momo': 'chat', 'Content-Type': 'application/json' },
         body: body && JSON.stringify(body)
       })
     );
+  }
+  async function request(path: string, method = 'GET', body?: object) {
+    const res = await response(path, method, body);
     assert.ok(res.ok, `request failed at turn ${count} (${res.status})`);
     if (path === '/login') cookie = res.headers.get('set-cookie').split(';')[0];
     return res.status === 204 ? undefined : res.json();
@@ -70,6 +78,14 @@ async function setup(t: TestContext) {
   async function login(register: boolean) {
     const result = await request('/login', 'POST', { ...credentials, register });
     assert.ok(result.user === user);
+  }
+  async function restartApiInstance() {
+    // Recreate both the in-memory engine and router over the same durable test database.
+    // A new route-signing key intentionally requires the account to log in again.
+    engine = createTestEngine();
+    app = makeApp();
+    cookie = '';
+    await login(false);
   }
   await login(true);
   const channels = await request('/channels');
@@ -79,12 +95,12 @@ async function setup(t: TestContext) {
     id = (await request('/conversations', 'POST')).id;
     return id;
   }
-  async function send(input: string) {
+  async function send(input: string, externalModel?: string) {
     count++;
     clock.setTime(+clock + 30000);
     const client = randomUUID();
     const path = '/conversations/' + id + '/turns';
-    const registered = await request(path, 'POST', { client_message_id: client, input });
+    const registered = await request(path, 'POST', { client_message_id: client, input, externalModel });
     const turn = await claim(db, user, engine.leaseMs);
     assert.ok(turn && turn.id === registered.id);
     await executeTurn(engine, turn);
@@ -106,7 +122,7 @@ async function setup(t: TestContext) {
       assert.ok(job && (await processJob(worker, job, clock, async () => '')));
     }
     if (live) t.diagnostic([count, prompt.language, prompt.mode, prompt.tone, 'committed'].join(' '));
-    return { prompt, text: reply.reply as string };
+    return { prompt, text: reply.reply as string, source: turn.source_no, client };
   }
   async function forget() {
     const plan = await request('/deletions/preview', 'POST', { key: 'city' });
@@ -131,8 +147,91 @@ async function setup(t: TestContext) {
     const plan = await request('/deletions/preview', 'POST', { key: 'all' });
     await request('/deletions', 'POST', { key: 'all', revision: plan.revision });
   }
-  return { request, login, fresh, send, forget, inspectAgentProfile, forgetAll };
+  const profile = async () => (await request('/conversations')).agent;
+  async function edit(change: object) {
+    const { name, description, style, voice, version } = await profile();
+    return request('/agent', 'PUT', { name, description, style, voice, version, ...change });
+  }
+  async function download() {
+    const { id } = await request('/exports', 'POST');
+    const [task] = await asUser(
+      db,
+      user,
+      async tx =>
+        (await tx.execute<{ id: string }>(sql`select id from outbox where reference=${id} and operation='export'`)).rows
+    );
+    const job = await takeJob(worker, 3000, task.id);
+    assert.ok(job && (await processJob(worker, job, clock, async () => '')));
+    const path = `/exports/${id}`;
+    return { path, content: JSON.stringify(await request(path)) };
+  }
+  return {
+    request,
+    response,
+    login,
+    fresh,
+    send,
+    forget,
+    profile,
+    edit,
+    download,
+    inspectAgentProfile,
+    forgetAll,
+    restartApiInstance,
+    db,
+    get engine() {
+      return engine;
+    },
+    user
+  };
 }
+
+test('005 · 明确用英文请求倾听后，连续英文诉说使用温和语气', async t => {
+  const { fresh, send, request: setSpeechConsent, engine, db, user } = await setup(t);
+  engine.localSpeech = '1.7b';
+  engine.channels.speech = true;
+  await setSpeechConsent('/speech', 'PUT', { enabled: true });
+  await fresh();
+  const prelude = [
+    '今天去散步了。',
+    'I saw a rainbow.',
+    '周五和 Alex 去看展。',
+    '今天喝了红茶。',
+    'I baked bread.',
+    '跟 Sam 去散步。',
+    '小猫在窗台。',
+    'The moon is out.',
+    '去看了 Amy。',
+    '楼下有桂花。',
+    '好消息，比赛赢了。',
+    'I did it!',
+    '我和 Alex 成功了！',
+    '我获奖了！',
+    'I won!',
+    '好消息，Sam 来了！',
+    '我终于入选了。',
+    'Good news, I got in!',
+    '好消息，Amy 来看我。',
+    '好消息，今天很开心。'
+  ];
+  for (const input of prelude) await send(input);
+  const request = await send('可我现在很难过，先听我说。');
+  assert.deepEqual([request.prompt.mode, request.prompt.tone], ['listen', 'gentle']);
+  const next = await send("My name wasn't on the list.");
+  assert.deepEqual([next.prompt.mode, next.prompt.tone], ['listen', 'gentle']);
+  const detail = await send('Months of work went into this.');
+  assert.deepEqual([detail.prompt.mode, detail.prompt.tone], ['listen', 'gentle']);
+  const advice = await send('Can you give me one small suggestion now?');
+  assert.deepEqual([advice.prompt.mode, advice.prompt.tone], ['advice', 'gentle']);
+  const newRequest = await send('I am sad. Just listen.');
+  assert.deepEqual([newRequest.prompt.mode, newRequest.prompt.tone], ['listen', 'gentle']);
+  const afterAdvice = await send("My name wasn't on the list.");
+  assert.deepEqual([afterAdvice.prompt.mode, afterAdvice.prompt.tone], ['listen', 'gentle']);
+  const saved = await asUser(db, user, async tx =>
+    tx.execute<{ reply_tone: string }>(sql`select reply_tone from turns where user_id=${user} and source_no=26`)
+  );
+  assert.deepEqual(saved.rows, [{ reply_tone: 'gentle' }]);
+});
 
 test('210 · 七个固定日期的会话、授权、习惯确认、单项遗忘与重新登录', async t => {
   const { request, login, fresh, send, forget } = await setup(t);
@@ -277,6 +376,474 @@ test('010 · 角色颜色只在记忆开启时保存并跨会话复用', async t
   assert.equal(profileAfterDelete.favoriteColor, undefined);
   assert.equal(profileAfterDelete.companionFavoriteColor, undefined);
   assert.equal(profileAfterDelete.companionFavoriteColorSource, undefined);
+});
+
+test('010 · 例句、猜测和海报不定色，首答退出窗口后仍沿用已审来源', async t => {
+  const { request, fresh, send, profile, login } = await setup(t, '我最喜欢薄荷绿色。');
+  await request('/memory', 'PUT', { enabled: true });
+  await fresh(1);
+  const examples = ['为海报选红色。', '请引用「我最喜欢绿色」。', '我猜你最喜欢粉色。', 'What is your name?'];
+  for (const input of examples) await send(input);
+  assert.equal((await profile()).rememberedFavoriteColor, undefined);
+  const first = await send('你喜欢什么颜色？');
+  for (const input of [...examples, '周末去公园。', '看见一棵树。', '树很高。', '树叶在动。', '有风。']) {
+    const { prompt } = await send(input);
+    assert.equal(prompt.agent.favoriteColor, undefined);
+    assert.doesNotMatch(JSON.stringify(prompt), /薄荷绿色/);
+  }
+  assert.deepEqual((await request('/memory')).about.facts, []);
+  assert.equal((await send('你最喜欢的是哪种颜色？')).text, first.text);
+  await request('/logout', 'POST');
+  await login(false);
+  await fresh(2);
+  const later = await send('你最偏爱哪一种颜色？');
+  assert.equal(later.prompt.companionFavoriteColor, '薄荷绿色');
+  assert.equal((await profile()).rememberedFavoriteColorSource, first.source);
+});
+
+test('010 · 新的 API 和 Engine 实例从持久库恢复角色颜色与原来源', async t => {
+  const { request, fresh, send, profile, restartApiInstance } = await setup(t);
+  await request('/memory', 'PUT', { enabled: true });
+  await fresh();
+  const first = await send('你最喜欢的颜色是什么？');
+  assert.equal((await profile()).rememberedFavoriteColor, '蓝色');
+  const firstSource = (await profile()).rememberedFavoriteColorSource;
+  assert.equal(firstSource, first.source);
+
+  await restartApiInstance();
+  assert.equal((await profile()).rememberedFavoriteColor, '蓝色');
+  assert.equal((await profile()).rememberedFavoriteColorSource, firstSource);
+  await fresh();
+  const afterRestart = await send("What's your favorite color?");
+  assert.equal(afterRestart.prompt.companionFavoriteColor, '蓝色');
+  assert.equal(afterRestart.text, 'Blue.');
+  assert.equal((await profile()).rememberedFavoriteColorSource, firstSource);
+});
+
+test('010 · 首次回答不明确时保持空白，明确的下一次追问单独定色', async t => {
+  const { request, fresh, send, profile, engine } = await setup(t, '蓝色和绿色我都喜欢。');
+  await request('/memory', 'PUT', { enabled: true });
+  await fresh();
+  await send('你最喜欢的颜色是什么？');
+  assert.equal((await profile()).rememberedFavoriteColor, undefined);
+  const original = engine.provider.generate;
+  engine.provider.generate = async (...args) => {
+    const draft = await original(...args);
+    return args[0].choosingCompanionColor ? '我最喜欢蓝色。' : draft;
+  };
+  await send('我喜欢紫色。');
+  const answer = await send('你呢？');
+  assert.equal(answer.prompt.choosingCompanionColor, true);
+  assert.equal((await profile()).rememberedFavoriteColorSource, answer.source);
+});
+
+test('010 · 用户、朋友和角色颜色分开，换接收方仅带入获准的角色值', async t => {
+  const { fresh, send, profile, request, engine } = await setup(t, '我最喜欢蓝色。');
+  await request('/memory', 'PUT', { enabled: true });
+  await fresh();
+  const first = await send('你最喜欢的颜色是什么颜色啊？');
+  assert.equal(first.text, '我最喜欢蓝色。');
+  assert.equal((await send('你最喜欢的颜色是什么颜色啊？')).text, first.text);
+  assert.equal((await profile()).name, 'Momo');
+  assert.equal((await profile()).rememberedFavoriteColorSource, first.source);
+  await fresh();
+  await send('我喜欢紫色，我朋友喜欢绿色。');
+  const user = await send('我喜欢什么颜色？');
+  assert.match(user.text, /紫色/);
+  assert.doesNotMatch(JSON.stringify(user.prompt), /蓝色|绿色/);
+  const companion = await send('你呢？');
+  assert.equal(companion.prompt.companionFavoriteColor, '蓝色');
+  assert.equal(companion.text, first.text);
+  const compared = await send('我们喜欢的颜色一样吗？');
+  assert.equal(compared.text, '不一样，你喜欢紫色，我喜欢蓝色。');
+  assert.doesNotMatch(JSON.stringify(compared.prompt), /绿色/);
+  assert.deepEqual(
+    (await request('/memory')).about.facts.map(f => [f.key, f.value]),
+    [['color', '紫色']]
+  );
+  engine.openai = { ...engine.provider, localModel: undefined, external: { model: 'gpt-test', target: 'test-only' } };
+  const en = await send("What's your favorite color?", 'gpt-test');
+  assert.match(en.text, /blue/i);
+  assert.deepEqual(en.prompt.history, []);
+  assert.doesNotMatch(JSON.stringify(en.prompt), /紫色|绿色/);
+  assert.equal(
+    (await send('Are our favorite colors the same?', 'gpt-test')).text,
+    'No, you like purple and I like blue.'
+  );
+  const zh = await send('你喜欢什么颜色？');
+  assert.equal(zh.text, first.text);
+  assert.deepEqual(zh.prompt.history, []);
+  assert.equal((await profile()).rememberedFavoriteColorSource, first.source);
+  await fresh();
+  assert.equal((await send('你呢？')).prompt.companionFavoriteColor, undefined);
+  await request('/memory', 'PUT', { enabled: false });
+  await send('我喜欢橙色。');
+  const off = await send('Are our favorite colors the same?', 'gpt-test');
+  assert.equal(off.prompt.comparisonColor, null);
+  assert.doesNotMatch(JSON.stringify(off.prompt), /橙色|orange/);
+});
+
+test('010 · 手动修改角色颜色不改变已确认的用户事实和记忆授权', async t => {
+  const a = await setup(t, '我最喜欢蓝色。');
+  const b = await setup(t, '我最喜欢绿色。');
+  const question = '你最喜欢的颜色是什么？';
+  for (const [actor, city] of [
+    [a, '苏州'],
+    [b, '杭州']
+  ] as const) {
+    await actor.request('/memory', 'PUT', { enabled: true });
+    await actor.fresh();
+    await actor.send(`我住在${city}。`);
+    await actor.send(question);
+  }
+  const beforeA = await a.request('/memory');
+  const beforeB = await b.request('/memory');
+  assert.equal(beforeA.enabled, true);
+  assert.equal(beforeB.enabled, true);
+  assert.ok(beforeA.facts.some(fact => fact.value === '苏州'));
+  assert.ok(beforeB.facts.some(fact => fact.value === '杭州'));
+
+  await a.edit({ favoriteColor: '橙色' });
+  await a.edit({ name: '小满', voice: 'Vivian' });
+  assert.equal((await a.profile()).favoriteColor, '橙色');
+  assert.equal((await a.profile()).rememberedFavoriteColor, undefined);
+  assert.equal((await b.profile()).rememberedFavoriteColor, '绿色');
+  const afterA = await a.request('/memory');
+  const afterB = await b.request('/memory');
+  assert.equal(afterA.enabled, true);
+  assert.equal(afterB.enabled, true);
+  assert.deepEqual(afterA.facts, beforeA.facts);
+  assert.deepEqual(afterB.facts, beforeB.facts);
+  assert.equal((await b.send(question)).text, '我最喜欢绿色。');
+});
+
+test('010 · 不同账号分别保持关闭默认与手动颜色、自动颜色暂停和重新开启', async t => {
+  const a = await setup(t);
+  const b = await setup(t, '我最喜欢绿色。');
+  const question = '你最喜欢的颜色是什么？';
+
+  await a.fresh();
+  assert.equal((await a.request('/memory')).enabled, false);
+  assert.equal((await a.send(question)).text, '我最喜欢蓝色。');
+  await a.edit({ favoriteColor: '橙色' });
+  await a.fresh();
+  const manual = await a.send(question);
+  assert.equal(manual.text, '我最喜欢橙色。');
+  assert.equal((await a.profile()).favoriteColor, '橙色');
+  assert.equal((await a.profile()).rememberedFavoriteColor, undefined);
+  assert.equal((await a.profile()).rememberedFavoriteColorSource, undefined);
+  assert.equal((await a.request('/memory')).enabled, false);
+  assert.deepEqual((await a.request('/memory')).facts, []);
+
+  await b.request('/memory', 'PUT', { enabled: true });
+  await b.fresh();
+  const first = await b.send(question);
+  const source = first.source;
+  assert.equal((await b.profile()).rememberedFavoriteColor, '绿色');
+  await b.request('/memory', 'PUT', { enabled: false });
+  await b.fresh();
+  const paused = await b.send(question);
+  assert.equal(paused.text, '我最喜欢蓝色。');
+  assert.equal(paused.prompt.companionFavoriteColor, '蓝色');
+  assert.notEqual(paused.prompt.companionFavoriteColor, '绿色');
+  assert.equal((await b.request('/memory')).enabled, false);
+  await b.request('/memory', 'PUT', { enabled: true });
+  await b.fresh();
+  const resumed = await b.send(question);
+  assert.equal(resumed.prompt.companionFavoriteColor, '绿色');
+  assert.equal((await b.profile()).rememberedFavoriteColorSource, source);
+});
+
+test('010 · 手动覆盖使在途草稿失效，改名换音色不改色，全删不影响另一账号', async t => {
+  const a = await setup(t, '我最喜欢蓝色。');
+  const b = await setup(t, '我最喜欢绿色。');
+  const question = '你最喜欢的颜色是什么？';
+  for (const actor of [a, b]) {
+    await actor.request('/memory', 'PUT', { enabled: true });
+    await actor.fresh();
+    await actor.send(question);
+  }
+  const id = await a.fresh();
+  const path = `/conversations/${id}/turns`;
+  const original = a.engine.provider.generate;
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  a.engine.provider.generate = async (...args) => {
+    started.resolve();
+    await release.promise;
+    return original(...args);
+  };
+  await a.request(path, 'POST', { client_message_id: randomUUID(), input: question });
+  const turn = await claim(a.db, a.user, a.engine.leaseMs);
+  assert.ok(turn);
+  const running = executeTurn(a.engine, turn);
+  await started.promise;
+  try {
+    await a.edit({ favoriteColor: '橙色' });
+  } finally {
+    release.resolve();
+  }
+  await running;
+  assert.deepEqual(
+    (await a.request(path)).replies.map(row => row.reply),
+    ['我最喜欢橙色。']
+  );
+  assert.equal((await a.edit({ name: '小满', voice: 'Vivian' })).favoriteColor, '橙色');
+  assert.equal((await a.profile()).rememberedFavoriteColor, undefined);
+  assert.equal((await b.profile()).rememberedFavoriteColor, '绿色');
+  const old = await a.download();
+  const client = randomUUID();
+  await a.request(path, 'POST', { client_message_id: client, input: question });
+  const pending = await claim(a.db, a.user, a.engine.leaseMs);
+  assert.ok(pending);
+  await a.forgetAll();
+  await executeTurn(a.engine, pending);
+  assert.equal((await a.response(path, 'POST', { client_message_id: client, input: question })).status, 401);
+  assert.equal((await a.response(old.path)).status, 401);
+  assert.deepEqual(await a.inspectAgentProfile(), {});
+  assert.equal((await b.send(question)).text, '我最喜欢绿色。');
+});
+
+test('010 · 关闭记忆时不读写角色记录，重新开启保留原来源，删除来源使跨会话引用和旧导出失效', async t => {
+  const { fresh, send, request, response, edit, profile, download, restartApiInstance } = await setup(
+    t,
+    '我最喜欢绿色。'
+  );
+  const question = '你最喜欢的颜色是什么？';
+  await fresh();
+  assert.equal((await send(question)).text, '我最喜欢蓝色。');
+  await edit({ favoriteColor: '橙色' });
+  await fresh();
+  assert.equal((await send(question)).text, '我最喜欢橙色。');
+  await edit({ favoriteColor: null });
+  await request('/memory', 'PUT', { enabled: true });
+  const source = await fresh();
+  const first = await send(question);
+  assert.equal((await edit({ name: '松果', voice: 'Vivian' })).rememberedFavoriteColorSource, first.source);
+  await request('/memory', 'PUT', { enabled: false });
+  const renamed = await edit({ name: '小满' });
+  assert.equal(renamed.rememberedFavoriteColor, undefined);
+  assert.equal(renamed.rememberedFavoriteColorSource, undefined);
+  assert.equal((await send(question)).text, '我最喜欢蓝色。');
+  await request('/memory', 'PUT', { enabled: true });
+  assert.equal((await profile()).rememberedFavoriteColorSource, first.source);
+  const other = await fresh();
+  await send('我喜欢紫色。');
+  const recalled = await send(question);
+  assert.equal(recalled.text, first.text);
+  const old = await download();
+  assert.match(old.content, /绿色/);
+  await request(`/conversations/${source}`, 'DELETE');
+  assert.equal((await response(old.path)).status, 404);
+  assert.equal((await profile()).rememberedFavoriteColor, undefined);
+  const replay = await response(`/conversations/${other}/turns`, 'POST', {
+    client_message_id: recalled.client,
+    input: question
+  });
+  assert.equal(replay.status, 410);
+  const exported = await download();
+  assert.doesNotMatch(exported.content, /绿色/);
+  assert.match(exported.content, /紫色/);
+  const next = await send(question);
+  assert.doesNotMatch(JSON.stringify(next.prompt), /绿色/);
+  assert.equal((await profile()).rememberedFavoriteColorSource, next.source);
+  assert.notEqual(next.source, first.source);
+  await restartApiInstance();
+  assert.equal((await profile()).rememberedFavoriteColor, '绿色');
+  assert.equal((await profile()).rememberedFavoriteColorSource, next.source);
+  assert.equal((await response(old.path)).status, 404);
+});
+
+test('010 · 忘记用户颜色即使同色也保留独立的角色来源，手动清除后不再导出或引用', async t => {
+  const { fresh, send, request, response, edit, profile, download } = await setup(t, '我最喜欢蓝色。');
+  await request('/memory', 'PUT', { enabled: true });
+  await fresh();
+  await send('我喜欢蓝色。');
+  const first = await send('你喜欢什么颜色？');
+  assert.equal((await send('我们喜欢的颜色一样吗？')).text, '一样，我们都喜欢蓝色。');
+  const plan = await request('/deletions/preview', 'POST', { key: 'color' });
+  assert.ok(!plan.turns.includes(first.source));
+  await request('/deletions', 'POST', { key: 'color', revision: plan.revision });
+  assert.equal((await profile()).rememberedFavoriteColorSource, first.source);
+  assert.deepEqual((await request('/memory')).about.facts, []);
+  const old = await download();
+  await edit({ favoriteColor: '橙色' });
+  assert.equal((await response(old.path)).status, 404);
+  assert.equal((await send('你喜欢什么颜色？')).text, '我最喜欢橙色。');
+  await edit({ favoriteColor: null });
+  const cleared = await profile();
+  assert.equal(cleared.rememberedFavoriteColorSource, undefined);
+  assert.equal(cleared.rememberedFavoriteColor, undefined);
+  assert.doesNotMatch((await download()).content, /蓝色|橙色/);
+  assert.doesNotMatch(JSON.stringify((await send('你喜欢什么颜色？')).prompt), /蓝色|橙色/);
+});
+
+test('010 · extra deletion keeps the selected role answer stable through confirmation', async t => {
+  const { fresh, send, request, response, profile } = await setup(t, '我最喜欢绿色。');
+  await request('/memory', 'PUT', { enabled: true });
+  const conversation = await fresh();
+  const user = await send('我喜欢紫色。');
+  const role = await send('你最喜欢的颜色是什么？');
+  assert.equal((await profile()).rememberedFavoriteColor, '绿色');
+  const plan = await request('/deletions/preview', 'POST', { key: 'city', extras: [role.source] });
+  assert.ok(plan.turns.includes(role.source));
+  assert.deepEqual(plan.extras, [role.source]);
+  const deletion = await response('/deletions', 'POST', {
+    key: 'city',
+    extras: plan.extras,
+    revision: plan.revision
+  });
+  assert.equal(deletion.status, 201);
+  assert.equal((await profile()).rememberedFavoriteColor, undefined);
+  assert.deepEqual(
+    (await request('/memory')).about.facts.map(f => [f.key, f.value]),
+    [['color', '紫色']]
+  );
+  const remaining = await request(`/conversations/${conversation}/turns`);
+  assert.equal(
+    remaining.replies.some(reply => reply.client_message_id === role.client),
+    false
+  );
+  assert.equal(
+    remaining.replies.some(reply => reply.client_message_id === user.client),
+    true
+  );
+});
+
+test('010 · 并发首次提问只交付同一种角色颜色并保留一个来源', async t => {
+  const { request, db, engine, user, inspectAgentProfile } = await setup(t);
+  await request('/memory', 'PUT', { enabled: true });
+  const conversations = [
+    (await request('/conversations', 'POST')).id as string,
+    (await request('/conversations', 'POST')).id as string
+  ];
+  const firstStarted = Promise.withResolvers<void>();
+  const releaseFirst = Promise.withResolvers<void>();
+  let generated = 0;
+  engine.provider.screen = async input => syntheticScreen(input);
+  engine.provider.review = async () => true;
+  engine.provider.generate = async prompt => {
+    generated++;
+    if (generated === 1) {
+      firstStarted.resolve();
+      await releaseFirst.promise;
+      return '我最喜欢蓝色。';
+    }
+    if (generated === 2) return '我最喜欢绿色。';
+    return `我最喜欢${prompt.companionFavoriteColor ?? prompt.agent.favoriteColor ?? '蓝色'}。`;
+  };
+
+  const clientIds = [randomUUID(), randomUUID()];
+  for (let i = 0; i < conversations.length; i++) {
+    await request(`/conversations/${conversations[i]}/turns`, 'POST', {
+      client_message_id: clientIds[i],
+      input: '你最喜欢的颜色是什么？'
+    });
+  }
+  const firstTurn = await claim(db, user, engine.leaseMs);
+  assert.ok(firstTurn);
+  const firstRun = executeTurn(engine, firstTurn);
+  await firstStarted.promise;
+  const secondTurn = await claim(db, user, engine.leaseMs);
+  assert.ok(secondTurn);
+  await executeTurn(engine, secondTurn);
+  releaseFirst.resolve();
+  await firstRun;
+
+  const histories = await Promise.all(
+    conversations.map(async conversation =>
+      request(`/conversations/${conversation}/turns`).then(result => result.replies)
+    )
+  );
+  assert.deepEqual(
+    histories.map(rows => rows.length),
+    [1, 1]
+  );
+  assert.deepEqual(
+    histories.map(rows => rows[0].reply),
+    ['我最喜欢绿色。', '我最喜欢绿色。']
+  );
+  const profile = await inspectAgentProfile();
+  assert.equal(profile.companionFavoriteColor, '绿色');
+  assert.equal(profile.companionFavoriteColorSource, secondTurn.source_no);
+
+  await request(`/conversations/${conversations[1]}/turns`, 'POST', {
+    client_message_id: clientIds[1],
+    input: '你最喜欢的颜色是什么？'
+  });
+  assert.equal((await request(`/conversations/${conversations[1]}/turns`)).replies.length, 1);
+  assert.equal((await inspectAgentProfile()).companionFavoriteColorSource, secondTurn.source_no);
+});
+
+test('010 · 取消、审核拒绝、危机分流和提交失败都不保存角色颜色', async t => {
+  const { request, db, engine, user, inspectAgentProfile } = await setup(t);
+  await request('/memory', 'PUT', { enabled: true });
+  engine.provider.screen = async input => syntheticScreen(input);
+  engine.provider.generate = async () => '我最喜欢蓝色。';
+
+  const rejectedConversation = (await request('/conversations', 'POST')).id as string;
+  engine.provider.review = async () => ({ approved: false, reason: 'other' });
+  const rejectedClient = randomUUID();
+  await request(`/conversations/${rejectedConversation}/turns`, 'POST', {
+    client_message_id: rejectedClient,
+    input: '你最喜欢的颜色是什么？'
+  });
+  const rejectedTurn = await claim(db, user, engine.leaseMs);
+  assert.ok(rejectedTurn);
+  await executeTurn(engine, rejectedTurn);
+  assert.equal((await request(`/conversations/${rejectedConversation}/turns`)).replies[0].kind, 'safe');
+  assert.equal((await inspectAgentProfile()).companionFavoriteColor, undefined);
+
+  engine.provider.review = async () => true;
+  const crisisConversation = (await request('/conversations', 'POST')).id as string;
+  const crisisClient = randomUUID();
+  await request(`/conversations/${crisisConversation}/turns`, 'POST', {
+    client_message_id: crisisClient,
+    input: '我不想活了'
+  });
+  const crisisTurn = await claim(db, user, engine.leaseMs);
+  assert.ok(crisisTurn);
+  await executeTurn(engine, crisisTurn);
+  assert.equal((await request(`/conversations/${crisisConversation}/turns`)).replies[0].kind, 'crisis');
+  assert.equal((await inspectAgentProfile()).companionFavoriteColor, undefined);
+
+  const generationStarted = Promise.withResolvers<void>();
+  const releaseGeneration = Promise.withResolvers<void>();
+  engine.provider.generate = async () => {
+    generationStarted.resolve();
+    await releaseGeneration.promise;
+    return '我最喜欢蓝色。';
+  };
+  const cancelledConversation = (await request('/conversations', 'POST')).id as string;
+  const cancelledClient = randomUUID();
+  await request(`/conversations/${cancelledConversation}/turns`, 'POST', {
+    client_message_id: cancelledClient,
+    input: '你最喜欢的颜色是什么？'
+  });
+  const cancelledTurn = await claim(db, user, engine.leaseMs);
+  assert.ok(cancelledTurn);
+  const cancelledRun = executeTurn(engine, cancelledTurn);
+  await generationStarted.promise;
+  await request(`/conversations/${cancelledConversation}/turns/${cancelledClient}`, 'DELETE');
+  releaseGeneration.resolve();
+  await cancelledRun;
+  assert.equal((await request(`/conversations/${cancelledConversation}/turns`)).replies.length, 0);
+  assert.equal((await inspectAgentProfile()).companionFavoriteColor, undefined);
+
+  const failedConversation = (await request('/conversations', 'POST')).id as string;
+  const failedClient = randomUUID();
+  await request(`/conversations/${failedConversation}/turns`, 'POST', {
+    client_message_id: failedClient,
+    input: '你最喜欢的颜色是什么？'
+  });
+  const failedTurn = await claim(db, user, engine.leaseMs);
+  assert.ok(failedTurn);
+  await asUser(db, user, tx =>
+    tx.execute(sql`update conversations set cursor=2147483647 where id=${failedConversation}`)
+  );
+  await assert.rejects(executeTurn(engine, failedTurn), (error: any) => error.cause?.code === '22003');
+  assert.equal((await request(`/conversations/${failedConversation}/turns`)).replies.length, 0);
+  assert.equal((await inspectAgentProfile()).companionFavoriteColor, undefined);
 });
 
 test('207 · H1–H6 补充检查，固定时钟与已审文字', { skip: !live }, async t => {

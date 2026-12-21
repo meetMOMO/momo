@@ -196,10 +196,17 @@ export type History = {
 };
 
 // GET /channels
+export type SpeakerModel = 'campplus' | 'eres2netv2';
 export type InboxItem = { id: string; body: string; sent_at: string; read_at: string | null };
 export type Channels = {
   user: string;
-  available: { greeting: boolean; speech: boolean; input?: boolean; localSpeech?: boolean };
+  available: {
+    greeting: boolean;
+    speech: boolean;
+    input?: boolean;
+    localSpeech?: boolean;
+    speaker?: SpeakerModel;
+  };
   greeting: boolean;
   speech: boolean;
   paused: boolean;

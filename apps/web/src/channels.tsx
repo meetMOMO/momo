@@ -1,9 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, accountChannel, chatApi, localChat } from './chat-api';
 import { useUiLanguage } from './i18n';
-import type { Channels, MemoryStatus, RelationType } from '@meetmomo/momo-contract';
-import { SpeakerVerifier } from './speaker-verification';
-import { clearSpeakerIdentity, loadSpeakerIdentity, saveSpeakerIdentity } from './speaker-storage';
+import { localSpeakerEmbedding } from './voice-input';
+import type { Channels, MemoryStatus, RelationType, SpeakerModel } from '@meetmomo/momo-contract';
+import { usableSpeakerAudio, SpeakerVerifier } from './speaker-verification';
+import {
+  clearPendingSpeakers,
+  clearSpeakerIdentityUser,
+  openSpeakerIdentity,
+  watchSpeakerIdentity
+} from './speaker-storage';
 
 const copy = {
   'zh-CN': {
@@ -15,13 +21,24 @@ const copy = {
     operationFailed: '操作未完成，请重试。',
     speechUnavailable: '语音暂不可用，文字仍可查看。',
     speakerPanel: '本机声纹验证',
+    speakerOff: '未配置本机声纹模型，连续对话可能收录旁人的话。',
+    speakerFailed: '本机声纹录入中断，已清除本次录入。请检查麦克风和模型。',
+    speakerSearch: '搜索姓名或称呼',
+    speakerLater: '稍后处理',
+    speakerNew: '听到一个新声音，是谁？',
+    speakerNow: '现在确认',
+    speakerOpening: '正在检查本机授权',
+    speakerClear: '撤回保存授权并删除本机声纹',
+    speakerStorageError: '无法核对本机声纹记录，已停止记录。请检查设置后重新授权。',
     speakerToggle: '只听我的声音',
-    speakerDescription: '仅在本机内存中比对本次通话的声音。关闭后会立即清除本次录入。',
+    speakerDescription:
+      '仅用于本机试验。录音交给本机服务比对，重叠说话仍可能混入旁人。挂断、取消或切换会话时清除本人声纹。',
     identityToggle: '记录新声纹',
-    identityDescription: '另行授权后，旁人声音才会形成待确认候选。候选不会转写或发送。',
+    identityDescription:
+      '另行授权后，旁人声音才会形成待确认候选。片段仅供本机比对，不转写。关闭记录会清除候选和已关联声纹，保留人物。',
     identityConsent: '我已确认在场参与者同意记录其声音，并理解只保存在本机。',
     identityRequiresPeople: '请先开启长期记忆和「身边的人」，再单独授权记录新声纹。',
-    speakerConsent: '开启前请确认你同意录入自己的声音。录入不会转写、发送或写入记忆，刷新、退出或关闭后会清除。',
+    speakerConsent: '请确认你同意录入自己的声音。请说三句不同的话，每句 3–5 秒。登记语音不会转写或发给聊天模型。',
     speakerRecord: '录入声音',
     speakerRerecord: '重新录入',
     speakerFinish: '结束这一段',
@@ -31,7 +48,7 @@ const copy = {
     speakerProgress: (count: number) => `已完成 ${count}/3 段`,
     speakerReady: '声纹已就绪。连续对话只会转写通过验证的声音。',
     speakerKnown: (label: string) => `已识别为「${label}」，这段声音不会发送。`,
-    speakerRejected: '录入失败，请重试。',
+    speakerRejected: '没有录到 3–5 秒清晰语音，请重录这一段。',
     speakerCandidates: '待确认声音',
     speakerCandidate: (count: number) => `陌生声音 · 出现 ${count} 次`,
     speakerExpiry: '有效至',
@@ -63,17 +80,27 @@ const copy = {
     operationFailed: 'The action did not complete. Try again.',
     speechUnavailable: 'Speech is temporarily unavailable. You can still read the text.',
     speakerPanel: 'Local speaker verification',
+    speakerOff: 'No local speaker model is configured. Calls may pick up nearby voices.',
+    speakerFailed: 'Enrollment interrupted. Samples cleared. Check the microphone and local model.',
+    speakerSearch: 'Search names and aliases',
+    speakerNew: 'Who is this new voice?',
+    speakerLater: 'Review later',
+    speakerNow: 'Review now',
+    speakerOpening: 'Checking local permission',
+    speakerClear: 'Withdraw consent and erase local voices',
+    speakerStorageError:
+      'Local voice records could not be verified. Recording new voices has stopped. Check settings before granting permission again.',
     speakerToggle: 'Only listen to my voice',
     speakerDescription:
-      'Voice matching stays in memory on this device for the current session. Turning it off clears the sample.',
+      'Experimental. Audio is compared on this device. Overlapping speech may be included. Hangup, cancel or changing chats clears enrollment.',
     identityToggle: 'Record new voices',
     identityDescription:
-      'With separate consent, nearby voices can become review candidates. They are never transcribed or sent.',
+      'With separate consent, nearby voices can become review candidates. They stay on this device without transcription. Turning off recording removes pending and linked voices, keeping the people.',
     identityConsent:
       'I confirm that everyone present agrees to voice recording and understands it stays on this device.',
     identityRequiresPeople: 'Turn on long-term memory and People first, then separately authorize new voice recording.',
     speakerConsent:
-      'Confirm that you agree to record your voice. Samples are not transcribed, sent, or added to memory, and are cleared when you refresh, sign out, or turn this off.',
+      'Confirm that you agree to record three different sentences, each 3–5 seconds long. The local service compares samples without transcription or sharing with the chat model.',
     speakerRecord: 'Record voice',
     speakerRerecord: 'Record again',
     speakerFinish: 'Finish this sample',
@@ -83,7 +110,7 @@ const copy = {
     speakerProgress: (count: number) => `${count}/3 samples complete`,
     speakerReady: 'Voice profile ready. Continuous conversation will transcribe only verified speech.',
     speakerKnown: (label: string) => `Recognized as “${label}”. This segment will not be sent.`,
-    speakerRejected: 'Recording failed. Try again.',
+    speakerRejected: 'Record 3–5 seconds of clear speech and try again.',
     speakerCandidates: 'Sounds to review',
     speakerCandidate: (count: number) => `Unknown voice · heard ${count} time${count === 1 ? '' : 's'}`,
     speakerExpiry: 'expires',
@@ -182,6 +209,7 @@ export function announceChange(type: 'account' | 'agent' | 'speech' | 'conversat
 }
 export function ChannelsPanel({
   user,
+  callActive,
   onAudio,
   onSpeech,
   onInput,
@@ -190,9 +218,11 @@ export function ChannelsPanel({
   conversationId,
   speakerEnabled,
   onSpeakerEnabled,
-  onSpeakerChanged
+  onSpeakerChanged,
+  onSpeakerModel
 }: {
   user: string;
+  callActive?: boolean;
   onAudio: (mode: SpeechMode) => void;
   onSpeech: (state: SpeechState) => void;
   onInput: (available: boolean) => void;
@@ -202,6 +232,7 @@ export function ChannelsPanel({
   speakerEnabled: boolean;
   onSpeakerEnabled: (enabled: boolean) => void;
   onSpeakerChanged: () => void;
+  onSpeakerModel?: (model?: SpeakerModel) => void;
 }) {
   const language = useUiLanguage();
   const text = copy[language];
@@ -224,6 +255,11 @@ export function ChannelsPanel({
           return;
         }
         onInput(next.available.input === true);
+        const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+        const model = next.available.speaker;
+        if (!local || !next.available.input || (model !== 'campplus' && model !== 'eres2netv2'))
+          delete next.available.speaker;
+        onSpeakerModel?.(next.available.speaker);
         const mode = next.available.localSpeech || localChat ? 'local' : 'synthetic';
         onSpeech({ available: next.available.speech, enabled: next.speech, mode });
         onAudio(next.available.speech && next.speech ? mode : false);
@@ -231,6 +267,7 @@ export function ChannelsPanel({
       } catch {
         if (!guard.signal.aborted) {
           onInput(false);
+          onSpeakerModel?.(undefined);
           onSpeech({ available: false, enabled: false, mode: localChat ? 'local' : 'synthetic' });
           onAudio(false);
           setStatus(undefined);
@@ -245,7 +282,7 @@ export function ChannelsPanel({
       clearInterval(timer);
       guard.abort();
     };
-  }, [version, user, onAudio, onSpeech, onInput, reset]);
+  }, [version, user, onAudio, onSpeech, onInput, onSpeakerModel, reset]);
   async function change(path: string, body?: unknown) {
     setFailed(false);
     try {
@@ -287,49 +324,83 @@ export function ChannelsPanel({
         </>
       )}
       {failed && <p role="alert">{text.operationFailed}</p>}
-      {status.available.input && (
-        <SpeakerVerificationPanel
-          available={status.available.input === true}
-          language={language}
-          speaker={speaker}
-          storageUser={user}
-          storageConversation={conversationId}
-          enabled={speakerEnabled}
-          onEnabledChange={onSpeakerEnabled}
-          onChanged={onSpeakerChanged}
-        />
-      )}
+      {status.available.input &&
+        (status.available.speaker && conversationId ? (
+          <SpeakerVerificationPanel
+            key={`${user}/${conversationId}/${status.available.speaker}`}
+            language={language}
+            callActive={callActive}
+            speaker={speaker}
+            storageUser={user}
+            enabled={speakerEnabled}
+            onEnabledChange={onSpeakerEnabled}
+            onChanged={onSpeakerChanged}
+            speakerModel={status.available.speaker}
+          />
+        ) : (
+          <div className="speaker-panel">
+            <label className="speaker-toggle">
+              <input type="checkbox" disabled checked={false} readOnly /> {text.speakerToggle}
+            </label>
+            <p className="speaker-description">{text.speakerOff}</p>
+          </div>
+        ))}
     </section>
   );
 }
 
+// Review runs with a separate verifier. It has no microphone, enrollment or link to the active call.
+export function StoredVoiceReview({ user, model }: { user: string; model: SpeakerModel }) {
+  const language = useUiLanguage();
+  const [review] = useState(() => new SpeakerVerifier());
+  const [, refresh] = useState(0);
+  return (
+    <SpeakerVerificationPanel
+      language={language}
+      storageUser={user}
+      speakerModel={model}
+      speaker={review}
+      enabled
+      reviewOnly
+      onChanged={() => refresh(value => value + 1)}
+    />
+  );
+}
+
 function SpeakerVerificationPanel({
-  available,
   language,
+  callActive = false,
   speaker,
   storageUser,
-  storageConversation,
   enabled,
   onEnabledChange,
-  onChanged
+  onChanged,
+  speakerModel,
+  reviewOnly = false
 }: {
-  available: boolean;
   language: 'zh-CN' | 'en';
+  callActive?: boolean;
   speaker: SpeakerVerifier;
   storageUser: string;
-  storageConversation?: string;
   enabled: boolean;
-  onEnabledChange: (enabled: boolean) => void;
+  onEnabledChange?: (enabled: boolean) => void;
+  reviewOnly?: boolean;
   onChanged: () => void;
+  speakerModel: SpeakerModel;
 }) {
   const text = copy[language];
   const active = useRef<{ controller: AbortController; finish?: () => void } | undefined>(undefined);
   const [recording, setRecording] = useState(false);
-  const [error, setError] = useState(false);
-  const [people, setPeople] = useState<{ id: string; label: string }[]>([]);
-  const [memoryAllowed, setMemoryAllowed] = useState<boolean>();
-  const [peopleAllowed, setPeopleAllowed] = useState<boolean>();
+  const [error, setError] = useState<'speakerRejected' | 'speakerFailed' | 'speakerStorageError'>();
+  const [people, setPeople] = useState<{ id: string; label: string; aliases: string[]; revision: number }[]>([]);
+  const [allowed, setAllowed] = useState(false);
   const [participantConsent, setParticipantConsent] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const registry = useRef<AbortController | undefined>(undefined);
+  const closing = useRef(new Set<AbortController>());
+  const [search, setSearch] = useState('');
+  const [later, setLater] = useState<string[]>([]);
+  const [creating, setCreating] = useState(false);
   const [chosen, setChosen] = useState<Record<string, string>>({});
   const [bindingTarget, setBindingTarget] = useState<Record<string, string>>({});
   const [adding, setAdding] = useState<string>();
@@ -337,137 +408,300 @@ function SpeakerVerificationPanel({
   const [newRelation, setNewRelation] = useState<RelationType>('friend');
   const [createError, setCreateError] = useState(false);
   const changed = useRef(onChanged);
+  const previousCall = useRef(false);
   useEffect(() => {
     changed.current = onChanged;
   }, [onChanged]);
+  useEffect(() => {
+    if (callActive && !previousCall.current) speaker.beginIdentityCall();
+    else if (previousCall.current && !callActive) speaker.endIdentityCall();
+    previousCall.current = callActive;
+  }, [callActive, speaker]);
+
+  async function suspend() {
+    const controller = registry.current;
+    if (controller) closing.current.add(controller);
+    speaker.onIdentityChange = undefined;
+    speaker.identityCurrent = undefined;
+    speaker.setIdentityEnabled(false);
+    setParticipantConsent(false);
+    setOpening(false);
+    setAdding(undefined);
+    setChosen({});
+    setBindingTarget({});
+    changed.current();
+    try {
+      await speaker.flushIdentityChanges();
+    } finally {
+      if (registry.current === controller) {
+        controller?.abort();
+        registry.current = undefined;
+      }
+      if (controller) closing.current.delete(controller);
+    }
+  }
+
+  useLayoutEffect(() => {
+    speaker.setEmbeddingModel(speakerModel);
+    const leave = () => {
+      active.current?.controller.abort();
+      active.current = undefined;
+      speaker.endIdentityCall();
+      speaker.clear();
+      registry.current?.abort();
+      speaker.onIdentityChange = undefined;
+      speaker.identityCurrent = undefined;
+    };
+    window.addEventListener('pagehide', leave);
+    return () => {
+      window.removeEventListener('pagehide', leave);
+      leave();
+    };
+  }, [speaker, speakerModel]);
+
+  function confirmedPeople(result: Partial<MemoryStatus>) {
+    if (
+      result.enabled !== true ||
+      result.people !== true ||
+      !Array.isArray(result.about?.people) ||
+      !Array.isArray(result.candidates)
+    )
+      return;
+    const versions = new Map(
+      result.candidates
+        .filter(item => item.kind === 'person' && item.state === 'confirmed' && !item.expired)
+        .map(item => [item.id, item.revision])
+    );
+    return result.about.people.flatMap(person => {
+      const proposal = person.proposal;
+      const revision = versions.get(person.id);
+      if (
+        revision === undefined ||
+        person.state !== 'confirmed' ||
+        !proposal ||
+        'action' in proposal ||
+        proposal.relation === 'pet'
+      )
+        return [];
+      return [
+        {
+          id: person.id,
+          revision,
+          aliases: proposal.aliases,
+          label: `${proposal.name ?? proposal.aliases[0] ?? '未命名'}（${speakerRelationLabels[language][proposal.relation]}）`
+        }
+      ];
+    });
+  }
 
   useEffect(() => {
-    return () => active.current?.controller.abort();
-  }, []);
-  useEffect(() => {
-    if (!enabled) return;
+    if (!enabled) {
+      void suspend();
+      setAllowed(false);
+      return;
+    }
     const abort = new AbortController();
-    const loadPeople = () => {
-      void api<Partial<MemoryStatus>>('/memory', 'GET', undefined, abort.signal)
-        .then(result => {
-          if (abort.signal.aborted) return;
-          setMemoryAllowed(typeof result.enabled === 'boolean' ? result.enabled : undefined);
-          setPeopleAllowed(typeof result.people === 'boolean' ? result.people : undefined);
-          if (result.enabled !== true || result.people !== true) {
-            setParticipantConsent(false);
-            if (speaker.identityEnabled) {
-              speaker.setIdentityEnabled(false);
-              changed.current();
-            }
+    const unsubscribe = watchSpeakerIdentity(storageUser, () => void suspend());
+    let reading = false;
+    const loadPeople = async () => {
+      if (reading) return;
+      reading = true;
+      try {
+        const result = await api<Partial<MemoryStatus>>(
+          '/memory',
+          'GET',
+          undefined,
+          AbortSignal.any([abort.signal, AbortSignal.timeout(5000)])
+        );
+        if (abort.signal.aborted) return;
+        const current = confirmedPeople(result);
+        setAllowed(!!current);
+        setPeople(current ?? []);
+        if (!current) {
+          if (registry.current) {
+            void suspend();
+            if (result.enabled === false || result.people === false) await clearPendingSpeakers(storageUser);
           }
-          const confirmed = result.about?.people ?? [];
-          const availablePeople = confirmed.flatMap(person => {
-            const proposal = person.proposal;
-            if (!proposal || 'action' in proposal || proposal.relation === 'pet') return [];
-            return [
-              {
-                id: person.id,
-                label: `${proposal.name ?? proposal.aliases[0] ?? '未命名'}（${speakerRelationLabels[language][proposal.relation]}）`
-              }
-            ];
-          });
-          setPeople(availablePeople);
-          if (speaker.updateKnownLabels(availablePeople.map(person => ({ personId: person.id, label: person.label }))))
-            changed.current();
-        })
-        .catch(() => {
-          if (!abort.signal.aborted) {
-            setPeople([]);
-            setMemoryAllowed(undefined);
-            setPeopleAllowed(undefined);
-          }
-        });
+          return;
+        }
+        if (
+          speaker.identityEnabled &&
+          speaker.updateKnownLabels(current.map(person => ({ personId: person.id, label: person.label })))
+        )
+          changed.current();
+      } catch {
+        if (!abort.signal.aborted) {
+          setPeople([]);
+          setAllowed(false);
+          void suspend();
+        }
+      } finally {
+        reading = false;
+      }
     };
-    loadPeople();
+    void loadPeople();
     const timer = setInterval(loadPeople, 3000);
     return () => {
+      unsubscribe();
       clearInterval(timer);
       abort.abort();
     };
-  }, [enabled, language, speaker]);
-  useEffect(() => {
-    if (!storageConversation) return;
-    let alive = true;
-    void loadSpeakerIdentity(storageUser, storageConversation).then(state => {
-      if (!alive || !state) return;
-      speaker.restoreIdentityState(state);
-      setParticipantConsent(state.enabled === true);
-      changed.current();
-    });
-    return () => {
-      alive = false;
+  }, [enabled, language, speaker, storageUser]);
+
+  function revoke() {
+    void suspend();
+    void clearSpeakerIdentityUser(storageUser).catch(() => setError('speakerStorageError'));
+  }
+
+  async function authorize() {
+    if (registry.current || !allowed || (!reviewOnly && !participantConsent) || !enabled) return;
+    const controller = new AbortController();
+    registry.current = controller;
+    setOpening(true);
+    const { signal } = controller;
+    const invalid = () => {
+      if (signal.aborted) return;
+      void suspend();
+      setError('speakerStorageError');
     };
-  }, [speaker, storageUser, storageConversation]);
-  const identitySignature = `${speaker.identityEnabled}|${speaker.pending
-    .map(candidate => `${candidate.id}:${candidate.count}`)
-    .join(',')}|${speaker
-    .exportIdentityState()
-    .known.map(item => `${item.personId}:${item.label}`)
-    .join(',')}`;
+    try {
+      const result = await api<Partial<MemoryStatus>>('/memory', 'GET', undefined, signal);
+      const current = confirmedPeople(result);
+      if (!current) return invalid();
+      const account = await openSpeakerIdentity(storageUser, speakerModel, signal);
+      if (
+        signal.aborted ||
+        registry.current !== controller ||
+        closing.current.has(controller) ||
+        (!reviewOnly && !speaker.enabled) ||
+        speaker.embeddingModel !== speakerModel
+      )
+        return;
+      const labels = new Map(current.map(person => [person.id, person.label]));
+      const known = account.state.known.flatMap(item => {
+        const label = labels.get(item.personId);
+        return label ? [{ ...item, label }] : [];
+      });
+      speaker.restoreIdentityState({ ...account.state, known, enabled: true });
+      speaker.identityCurrent = async () => {
+        if (signal.aborted) return false;
+        try {
+          // A participant or a graph node may have been withdrawn since the last panel refresh.
+          const settings = await api<Partial<MemoryStatus>>(
+            '/memory',
+            'GET',
+            undefined,
+            AbortSignal.any([signal, AbortSignal.timeout(5000)])
+          );
+          if (signal.aborted) return false;
+          const graph = confirmedPeople(settings);
+          if (!graph) {
+            void suspend();
+            setAllowed(false);
+            if (settings.enabled === false || settings.people === false) await clearPendingSpeakers(storageUser);
+            return false;
+          }
+          if (speaker.updateKnownLabels(graph.map(person => ({ personId: person.id, label: person.label }))))
+            changed.current();
+          if ((await account.current()) && !signal.aborted) return true;
+        } catch {
+          /* Unavailable storage cannot authorize a stale binding. */
+        }
+        invalid();
+        return false;
+      };
+      speaker.onIdentityChange = state => {
+        if (!signal.aborted) {
+          return account.save(state).then(ok => {
+            if (!ok) invalid();
+          }, invalid);
+        }
+      };
+      if (known.length !== account.state.known.length) speaker.onIdentityChange(speaker.exportIdentityState());
+      setPeople(current);
+      setOpening(false);
+      setError(undefined);
+      changed.current();
+    } catch {
+      invalid();
+    }
+  }
+
   useEffect(() => {
-    if (!storageConversation) return;
-    if (speaker.identityEnabled)
-      void saveSpeakerIdentity(storageUser, storageConversation, speaker.exportIdentityState());
-    else void clearSpeakerIdentity(storageUser, storageConversation);
-  }, [speaker, storageUser, storageConversation, identitySignature]);
-  const previousSpeaker = useRef(speaker);
-  useEffect(() => {
-    if (previousSpeaker.current === speaker) return;
-    active.current?.controller.abort();
-    active.current = undefined;
-    setRecording(false);
-    setError(false);
-    previousSpeaker.current = speaker;
-  }, [speaker]);
+    if (allowed && reviewOnly) void authorize();
+  }, [allowed, reviewOnly]);
+
+  // Recheck the current graph, storage revision and consent before changing a binding.
+  async function reviewPerson(personId?: string) {
+    const signal = registry.current?.signal;
+    if (!signal || !speaker.identityEnabled || !(await speaker.identityCurrent?.())) return;
+    const current = await api<Partial<MemoryStatus>>('/memory', 'GET', undefined, signal)
+      .then(confirmedPeople)
+      .catch(() => undefined);
+    if (signal.aborted || !speaker.identityEnabled || !current) return;
+    const person = current.find(item => item.id === personId);
+    const displayed = people.find(item => item.id === personId);
+    if (personId && (!person || person.label !== displayed?.label || person.revision !== displayed.revision)) {
+      setChosen({});
+      setBindingTarget({});
+      setPeople(current);
+      return;
+    }
+    return { signal, person };
+  }
 
   function cancel() {
     active.current?.controller.abort();
     active.current = undefined;
     setRecording(false);
     speaker.clearEnrollment();
-    speaker.setEnabled(enabled);
     onChanged();
   }
 
   async function record() {
-    if (active.current || !available) return;
+    if (active.current || !speaker.enabled || speaker.embeddingModel !== speakerModel) return;
     const controller = new AbortController();
     active.current = { controller };
-    setError(false);
+    const { signal } = controller;
+    setError(undefined);
     setRecording(true);
+    function complete(problem?: 'speakerRejected' | 'speakerFailed') {
+      if (signal.aborted || active.current?.controller !== controller) return;
+      controller.abort();
+      active.current = undefined;
+      if (problem === 'speakerFailed') speaker.clearEnrollment();
+      setError(problem);
+      setRecording(false);
+      changed.current();
+    }
     try {
       const { capture } = await import('./voice-detector');
-      if (controller.signal.aborted) return;
+      if (signal.aborted) return;
       const finish = await capture(
-        controller.signal,
+        signal,
         true,
         () => {},
-        samples => {
-          if (controller.signal.aborted) return;
-          if (!speaker.enrollSample(samples)) setError(true);
-          onChanged();
-          setRecording(false);
-          active.current = undefined;
+        async samples => {
+          if (signal.aborted) return;
+          if (!usableSpeakerAudio(samples, true)) return complete('speakerRejected');
+          try {
+            const embedding = await localSpeakerEmbedding(samples, speakerModel, signal);
+            if (signal.aborted || active.current?.controller !== controller || speaker.embeddingModel !== speakerModel)
+              return;
+            const accepted = speaker.enrollEmbedding(embedding);
+            embedding.fill(0);
+            complete(accepted ? undefined : 'speakerRejected');
+          } catch {
+            complete('speakerFailed');
+          } finally {
+            samples.fill(0);
+          }
         },
-        () => {
-          if (controller.signal.aborted) return;
-          setError(true);
-          setRecording(false);
-          active.current = undefined;
-        }
+        () => complete('speakerFailed')
       );
-      if (finish && !controller.signal.aborted && active.current) active.current.finish = finish;
+      if (finish && !signal.aborted && active.current?.controller === controller) active.current.finish = finish;
     } catch {
-      if (!controller.signal.aborted) {
-        setError(true);
-        setRecording(false);
-        active.current = undefined;
-      }
+      complete('speakerFailed');
     }
   }
 
@@ -482,29 +716,20 @@ function SpeakerVerificationPanel({
   function toggle(next: boolean) {
     if (!next) {
       cancel();
-      speaker.clear();
-      speaker.setEnabled(false);
-      onChanged();
-      onEnabledChange(false);
-      return;
+      speaker.endIdentityCall();
+      void suspend();
     }
-    speaker.setEnabled(true);
-    onEnabledChange(true);
+    setError(undefined);
+    onEnabledChange?.(next);
   }
-
-  const canRecordNewVoice = participantConsent && memoryAllowed === true && peopleAllowed === true;
 
   function clear() {
     cancel();
-    speaker.clearEnrollment();
-    speaker.setEnabled(enabled);
-    setError(false);
-    onChanged();
+    setError(undefined);
   }
 
-  function confirmCandidate(id: string) {
-    const personId = chosen[id];
-    const person = people.find(item => item.id === personId);
+  async function confirmCandidate(id: string) {
+    const { person } = (await reviewPerson(chosen[id])) ?? {};
     if (!person || !speaker.confirmPending(id, person.id, person.label)) return;
     setChosen(previous => {
       const next = { ...previous };
@@ -514,9 +739,8 @@ function SpeakerVerificationPanel({
     onChanged();
   }
 
-  function rebindVoice(personId: string) {
-    const nextId = bindingTarget[personId];
-    const person = people.find(item => item.id === nextId);
+  async function rebindVoice(personId: string) {
+    const { person } = (await reviewPerson(bindingTarget[personId])) ?? {};
     if (!person || !speaker.rebindVoice(personId, person.id, person.label)) return;
     setBindingTarget(previous => {
       const next = { ...previous };
@@ -553,13 +777,22 @@ function SpeakerVerificationPanel({
 
   async function createPerson(candidateId: string) {
     const name = newName.trim();
-    if (!name || adding !== candidateId) return;
+    if (creating || !name || adding !== candidateId) return;
+    setCreating(true);
     setCreateError(false);
     try {
-      const result = await api<{ id?: string; label?: string; name?: string }>('/people', 'POST', {
-        name,
-        relation: newRelation
-      });
+      const check = await reviewPerson();
+      if (!check || !speaker.pending.some(item => item.id === candidateId)) return;
+      const result = await api<{ id?: string; label?: string; name?: string; revision: number }>(
+        '/people',
+        'POST',
+        {
+          name,
+          relation: newRelation
+        },
+        check.signal
+      );
+      if (check.signal.aborted) return;
       const personId = result.id;
       const label = result.label ?? result.name ?? name;
       const displayLabel = `${label}（${speakerRelationLabels[language][newRelation]}）`;
@@ -568,195 +801,236 @@ function SpeakerVerificationPanel({
       }
       setPeople(previous => [
         ...previous.filter(person => person.id !== personId),
-        { id: personId, label: displayLabel }
+        { id: personId, label: displayLabel, aliases: [], revision: result.revision }
       ]);
       setAdding(undefined);
       setNewName('');
       onChanged();
     } catch {
       setCreateError(true);
+    } finally {
+      setCreating(false);
     }
   }
 
   return (
     <div className="speaker-panel">
-      <label className="speaker-toggle">
-        <input type="checkbox" checked={enabled} onChange={event => toggle(event.target.checked)} />{' '}
-        {text.speakerToggle}
-      </label>
-      <p className="speaker-description">{text.speakerDescription}</p>
+      {!reviewOnly && (
+        <>
+          <label className="speaker-toggle">
+            <input type="checkbox" checked={enabled} onChange={event => toggle(event.target.checked)} />{' '}
+            {text.speakerToggle}
+          </label>
+          <p className="speaker-description">{text.speakerDescription}</p>
+        </>
+      )}
       {enabled && (
         <div className="speaker-enrollment">
-          <p>{text.speakerConsent}</p>
-          <label className="speaker-toggle">
-            <input
-              type="checkbox"
-              checked={speaker.identityEnabled}
-              disabled={!canRecordNewVoice && !speaker.identityEnabled}
-              onChange={event => {
-                if (event.target.checked && !canRecordNewVoice) return;
-                speaker.setIdentityEnabled(event.target.checked);
-                if (!event.target.checked) setParticipantConsent(false);
-                onChanged();
-              }}
-            />{' '}
-            {text.identityToggle}
-          </label>
-          <label className="speaker-toggle">
-            <input
-              type="checkbox"
-              checked={participantConsent}
-              onChange={event => {
-                const next = event.target.checked;
-                setParticipantConsent(next);
-                if (!next && speaker.identityEnabled) {
-                  speaker.setIdentityEnabled(false);
-                  onChanged();
-                }
-              }}
-            />{' '}
-            {text.identityConsent}
-          </label>
-          {!canRecordNewVoice && !speaker.identityEnabled && (
-            <p className="speaker-description">{text.identityRequiresPeople}</p>
-          )}
-          <p className="speaker-description">{text.identityDescription}</p>
-          <p className="speaker-progress">
-            {speaker.enrolled ? text.speakerReady : text.speakerProgress(speaker.sampleCount)}
-          </p>
-          {speaker.lastKnown && (
-            <p className="speaker-known" role="status">
-              {speaker.lastKnownPersonId ? (
-                <a href={`#person-${speaker.lastKnownPersonId}`}>{text.speakerKnown(speaker.lastKnown)}</a>
-              ) : (
-                text.speakerKnown(speaker.lastKnown)
+          {!reviewOnly && (
+            <>
+              <p>{text.speakerConsent}</p>
+              <label className="speaker-toggle">
+                <input
+                  type="checkbox"
+                  checked={speaker.identityEnabled}
+                  disabled={opening || (!speaker.identityEnabled && (!allowed || !participantConsent))}
+                  onChange={event => {
+                    if (event.target.checked) void authorize();
+                    else revoke();
+                  }}
+                />{' '}
+                {text.identityToggle}
+              </label>
+              <label className="speaker-toggle">
+                <input
+                  type="checkbox"
+                  checked={participantConsent}
+                  disabled={!allowed}
+                  onChange={event => {
+                    const next = event.target.checked;
+                    setParticipantConsent(next);
+                    if (!next && registry.current) revoke();
+                  }}
+                />{' '}
+                {text.identityConsent}
+              </label>
+              {opening && <p role="status">{text.speakerOpening}</p>}
+              {!allowed && <p className="speaker-description">{text.identityRequiresPeople}</p>}
+              <p className="speaker-description">{text.identityDescription}</p>
+              <p className="speaker-progress">
+                {speaker.enrolled ? text.speakerReady : text.speakerProgress(speaker.sampleCount)}
+              </p>
+              {speaker.lastKnown && (
+                <p className="speaker-known" role="status">
+                  {speaker.lastKnownPersonId ? (
+                    <a href={`#person-${speaker.lastKnownPersonId}`}>{text.speakerKnown(speaker.lastKnown)}</a>
+                  ) : (
+                    text.speakerKnown(speaker.lastKnown)
+                  )}
+                </p>
               )}
-            </p>
-          )}
-          {!speaker.enrolled && !recording && (
-            <button type="button" onClick={() => void record()} disabled={!available}>
-              {text.speakerRecord}
-            </button>
-          )}
-          {recording && (
-            <div className="speaker-recording">
-              <span role="status">{text.speakerListening}</span>
-              <button type="button" onClick={finish}>
-                {text.speakerFinish}
-              </button>
-              <button type="button" onClick={cancel}>
-                {text.speakerCancel}
-              </button>
-            </div>
-          )}
-          {speaker.enrolled && (
-            <button type="button" onClick={clear}>
-              {text.speakerRerecord}
-            </button>
+              {!speaker.enrolled && !recording && (
+                <button type="button" onClick={() => void record()}>
+                  {text.speakerRecord}
+                </button>
+              )}
+              {recording && (
+                <div className="speaker-recording">
+                  <span role="status">{text.speakerListening}</span>
+                  <button type="button" onClick={finish}>
+                    {text.speakerFinish}
+                  </button>
+                  <button type="button" onClick={cancel}>
+                    {text.speakerCancel}
+                  </button>
+                </div>
+              )}
+              {speaker.enrolled && (
+                <button type="button" onClick={clear}>
+                  {text.speakerRerecord}
+                </button>
+              )}
+            </>
           )}
           {speaker.identityEnabled && speaker.pending.length > 0 && (
             <div className="speaker-candidates" aria-label={text.speakerCandidates}>
               <strong>{text.speakerCandidates}</strong>
               <p>{text.speakerPendingHint}</p>
-              {speaker.pending.map(candidate => (
+              <input
+                type="search"
+                aria-label={text.speakerSearch}
+                placeholder={text.speakerSearch}
+                value={search}
+                onChange={event => {
+                  setSearch(event.target.value);
+                  setChosen({});
+                }}
+              />
+              {speaker.pending.map((candidate, index) => (
                 <div className="speaker-candidate" key={candidate.id}>
                   <span>
+                    #{index + 1} · {new Date(candidate.firstSeen).toLocaleTimeString(language)} ·{' '}
                     {text.speakerCandidate(candidate.count)} ·{' '}
                     {candidate.expiresAt === 0
                       ? text.speakerAfterHangup
                       : `${text.speakerExpiry} ${new Date(candidate.expiresAt).toLocaleString(language === 'en' ? 'en-US' : 'zh-CN')}`}
                   </span>
-                  {people.length > 0 ? (
+                  {!later.includes(candidate.id) && <strong>{text.speakerNew}</strong>}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setLater(previous =>
+                        previous.includes(candidate.id)
+                          ? previous.filter(id => id !== candidate.id)
+                          : [...previous, candidate.id]
+                      )
+                    }
+                  >
+                    {later.includes(candidate.id) ? text.speakerNow : text.speakerLater}
+                  </button>
+                  {!later.includes(candidate.id) && (
                     <>
-                      <select
-                        aria-label={text.speakerChoose}
-                        value={chosen[candidate.id] ?? ''}
-                        onChange={event => setChosen(previous => ({ ...previous, [candidate.id]: event.target.value }))}
-                      >
-                        <option value="">{text.speakerChoose}</option>
-                        {people.map(person => (
-                          <option key={person.id} value={person.id}>
-                            {person.label}
-                          </option>
-                        ))}
-                      </select>
-                      <button
-                        type="button"
-                        disabled={!chosen[candidate.id]}
-                        onClick={() => confirmCandidate(candidate.id)}
-                      >
-                        {text.speakerConfirm}
+                      {people.length > 0 ? (
+                        <>
+                          <select
+                            aria-label={text.speakerChoose}
+                            value={chosen[candidate.id] ?? ''}
+                            onChange={event =>
+                              setChosen(previous => ({ ...previous, [candidate.id]: event.target.value }))
+                            }
+                          >
+                            <option value="">{text.speakerChoose}</option>
+                            {people
+                              .filter(person =>
+                                [person.label, ...person.aliases].some(name =>
+                                  name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
+                                )
+                              )
+                              .map(person => (
+                                <option key={person.id} value={person.id}>
+                                  {person.label}
+                                </option>
+                              ))}
+                          </select>
+                          <button
+                            type="button"
+                            disabled={!chosen[candidate.id]}
+                            onClick={() => confirmCandidate(candidate.id)}
+                          >
+                            {text.speakerConfirm}
+                          </button>
+                        </>
+                      ) : (
+                        <span className="speaker-muted">{text.speakerNoPeople}</span>
+                      )}
+                      {adding === candidate.id ? (
+                        <form
+                          className="speaker-new-person"
+                          onSubmit={event => {
+                            event.preventDefault();
+                            void createPerson(candidate.id);
+                          }}
+                        >
+                          <label>
+                            {text.speakerName}{' '}
+                            <input
+                              autoFocus
+                              value={newName}
+                              maxLength={20}
+                              placeholder={text.speakerNamePlaceholder}
+                              onChange={event => setNewName(event.target.value)}
+                            />
+                          </label>
+                          <label>
+                            {text.speakerRelation}{' '}
+                            <select
+                              value={newRelation}
+                              onChange={event => setNewRelation(event.target.value as RelationType)}
+                            >
+                              {speakerRelations.map(relation => (
+                                <option key={relation} value={relation}>
+                                  {speakerRelationLabels[language][relation]}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <button type="submit" disabled={creating || !newName.trim()}>
+                            {text.speakerCreate}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAdding(undefined);
+                              setNewName('');
+                              setCreateError(false);
+                            }}
+                          >
+                            {text.speakerCancelCreate}
+                          </button>
+                          {createError && (
+                            <span className="speaker-error" role="alert">
+                              {text.speakerCreateFailed}
+                            </span>
+                          )}
+                        </form>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAdding(candidate.id);
+                            setNewName('');
+                            setNewRelation('friend');
+                            setCreateError(false);
+                          }}
+                        >
+                          {text.speakerAddPerson}
+                        </button>
+                      )}
+                      <button type="button" onClick={() => rejectCandidate(candidate.id)}>
+                        {text.speakerIgnore}
                       </button>
                     </>
-                  ) : (
-                    <span className="speaker-muted">{text.speakerNoPeople}</span>
                   )}
-                  {adding === candidate.id ? (
-                    <form
-                      className="speaker-new-person"
-                      onSubmit={event => {
-                        event.preventDefault();
-                        void createPerson(candidate.id);
-                      }}
-                    >
-                      <label>
-                        {text.speakerName}{' '}
-                        <input
-                          autoFocus
-                          value={newName}
-                          maxLength={20}
-                          placeholder={text.speakerNamePlaceholder}
-                          onChange={event => setNewName(event.target.value)}
-                        />
-                      </label>
-                      <label>
-                        {text.speakerRelation}{' '}
-                        <select
-                          value={newRelation}
-                          onChange={event => setNewRelation(event.target.value as RelationType)}
-                        >
-                          {speakerRelations.map(relation => (
-                            <option key={relation} value={relation}>
-                              {speakerRelationLabels[language][relation]}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <button type="submit" disabled={!newName.trim()}>
-                        {text.speakerCreate}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAdding(undefined);
-                          setNewName('');
-                          setCreateError(false);
-                        }}
-                      >
-                        {text.speakerCancelCreate}
-                      </button>
-                      {createError && (
-                        <span className="speaker-error" role="alert">
-                          {text.speakerCreateFailed}
-                        </span>
-                      )}
-                    </form>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAdding(candidate.id);
-                        setNewName('');
-                        setNewRelation('friend');
-                        setCreateError(false);
-                      }}
-                    >
-                      {text.speakerAddPerson}
-                    </button>
-                  )}
-                  <button type="button" onClick={() => rejectCandidate(candidate.id)}>
-                    {text.speakerIgnore}
-                  </button>
                 </div>
               ))}
             </div>
@@ -801,9 +1075,14 @@ function SpeakerVerificationPanel({
               ))}
             </div>
           )}
+          {reviewOnly && speaker.identityEnabled && (
+            <button type="button" onClick={revoke}>
+              {text.speakerClear}
+            </button>
+          )}
           {error && (
             <p className="speaker-error" role="alert">
-              {text.speakerRejected}
+              {text[error]}
             </p>
           )}
         </div>

@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { json } from 'node:stream/consumers';
 import { postgresLab } from './postgres-lab.mjs';
 import { retrievalEvidence } from './comparison-evidence.mjs';
+import { archiveComparison } from './comparison-archive.mjs';
 import { calendar, clockComplete, matchesClock } from './comparison-clock.mjs';
 import { root } from './workspace.mjs';
 import { productArm, lettaArm } from '../apps/eval/dist/comparison-arms.js';
@@ -35,6 +36,7 @@ function fingerprint() {
       'apps/eval/tests/{comparison-client,letta-loopback,loopback-only}.ts',
       'scripts/compare-local.mjs',
       'scripts/comparison-evidence.mjs',
+      'scripts/comparison-archive.mjs',
       'scripts/comparison-clock.mjs',
       'scripts/comparison-preload.mjs',
       'pnpm-lock.yaml'
@@ -152,30 +154,24 @@ async function isolated(group) {
   });
 }
 
-if (process.send) {
-  const group = process.argv[2];
-  assert.ok(['B', 'C'].includes(group));
-  process.send(await candidate(group));
-  process.disconnect();
-} else {
+async function measureProduct() {
   const { withProduct } = await import('../apps/api/tests/comparison.local.ts');
-  const reports = [];
-  const record = report => {
-    reports.push(report);
-    console.log(JSON.stringify(report));
-  };
+  let product;
   await postgresLab('208', ({ address }) =>
     withProduct(
       address,
       calendar,
       async (request, attempts, checked) => {
         const report = await measure(productArm({ base: 'http://127.0.0.1', model, localModel: true, fetch: request }));
-        record({ ...report, attempts, checked: checked() });
+        product = { ...report, attempts, checked: checked() };
       },
       evidence.product
     )
   );
-  for (const group of ['B', 'C']) record(await isolated(group));
+  return product;
+}
+
+function decide(reports) {
   const decision = recommend(reports, holdout);
   if (!reports.every(clockComplete)) {
     decision.persistentIdentity = 'keep-original';
@@ -187,6 +183,19 @@ if (process.send) {
     decision.reflection = 'off';
     decision.reasons.push('missing or mismatched model input for profile recall');
   }
-  console.log(JSON.stringify(decision));
-  if (decision.persistentIdentity !== 'candidate' || decision.reflection !== 'candidate') process.exitCode = 1;
+  return decision;
+}
+
+if (process.send) {
+  const group = process.argv[2];
+  assert.ok(['B', 'C'].includes(group));
+  process.send(await candidate(group));
+  process.disconnect();
+} else {
+  process.exitCode = await archiveComparison(
+    join(root, '.review-kits'),
+    { model, digest: local.digest, batch },
+    group => (group === 'A' ? measureProduct() : isolated(group)),
+    decide
+  );
 }

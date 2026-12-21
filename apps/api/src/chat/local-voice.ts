@@ -1,9 +1,16 @@
+import type { SpeakerModel } from '@meetmomo/momo-contract';
 import type { Engine } from './engine.js';
 import { authorized, Denied, type Session } from './store.js';
 import { watchClaim } from './watchdog.js';
 
 export type SpeechModel = '1.7b' | '0.6b';
 export type Transcribe = (pcm: Uint8Array<ArrayBuffer>, signal: AbortSignal) => Promise<string>;
+type SpeakerResult = { model: SpeakerModel; embedding: number[] };
+export type SpeakerEmbedding = (
+  pcm: Uint8Array<ArrayBuffer>,
+  signal: AbortSignal,
+  model: SpeakerModel
+) => Promise<SpeakerResult>;
 
 // Only the developer stack mounts this receiver. Never accept a client-supplied host, URL or model.
 const origin = 'http://host.docker.internal:4876';
@@ -26,6 +33,25 @@ export const mlxTranscribe: Transcribe = async (pcm, signal) => {
   return value.text;
 };
 
+// The receiver must identify the actual loaded model, even when the embedding dimension is identical.
+export const mlxSpeakerEmbedding: SpeakerEmbedding = async (pcm, signal, model) => {
+  const response = await fetch(origin + '/speaker-embedding', {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': binary, 'X-Momo-Speaker-Model': model },
+    body: pcm,
+    cache: 'no-store',
+    redirect: 'error',
+    signal
+  });
+  if (!response.ok) throw new Denied(503);
+  const value = (await response.json().catch(() => null)) as Partial<SpeakerResult> | null;
+  if (value?.model !== model || !Array.isArray(value.embedding)) {
+    if (Array.isArray(value?.embedding)) value.embedding.fill(0);
+    throw new Denied(503);
+  }
+  return { model, embedding: value.embedding };
+};
+
 export function mlxSpeech(model: SpeechModel, text: string, tone: string, signal: AbortSignal, voice?: string) {
   const body = { text, tone, model, ...(voice && voice !== 'Serena' ? { voice } : {}) };
   return fetch(origin + '/synthesize', {
@@ -37,45 +63,110 @@ export function mlxSpeech(model: SpeechModel, text: string, tone: string, signal
   });
 }
 
+export async function speakerEmbedding(engine: Engine, session: Session, request: Request): Promise<Response> {
+  const embed = engine.speakerEmbedding;
+  const model = engine.speakerModel;
+  if (!engine.transcribe || !model || !embed) throw new Denied(404);
+  return processPcm(
+    engine,
+    session,
+    request,
+    async (pcm, signal) => {
+      const result = await embed(pcm, signal, model);
+      // Validate the wire values as Float32 before allowing the browser to compare vectors.
+      const vector = result?.embedding;
+      if (
+        result?.model !== model ||
+        !Array.isArray(vector) ||
+        vector.length !== 192 ||
+        !vector.every(value => typeof value === 'number' && Number.isFinite(Math.fround(value))) ||
+        !vector.some(value => Math.fround(value) !== 0)
+      ) {
+        if (Array.isArray(vector)) vector.fill(0);
+        throw new Denied(503);
+      }
+      return { model, embedding: vector };
+    },
+    model
+  );
+}
+
 export async function transcribe(engine: Engine, session: Session, request: Request): Promise<Response> {
   const voice = engine.transcribe;
   if (!voice) throw new Denied(404);
+  return processPcm(engine, session, request, async (pcm, signal) => ({ text: await voice(pcm, signal) }));
+}
+
+type PcmProcessor = (pcm: Uint8Array<ArrayBuffer>, signal: AbortSignal) => Promise<{ text: string } | SpeakerResult>;
+
+async function processPcm(
+  engine: Engine,
+  session: Session,
+  request: Request,
+  process: PcmProcessor,
+  model?: SpeakerModel
+): Promise<Response> {
   const check = () => authorized(engine.db, session, async (_, account) => account.data_version, 'share');
   const version = await check();
   const reject = (status: number) => Response.json({ error: 'invalid_audio' }, { status });
   if (request.headers.get('Content-Type') !== binary || !request.body) return reject(400);
-  if (Number(request.headers.get('Content-Length')) > maxBytes) return reject(413);
-  // Enforce the limit while reading, including chunked requests with no Content-Length.
-  const chunks = [];
-  let size = 0;
-  for await (const chunk of request.body) {
-    size += chunk.byteLength;
-    if (size > maxBytes) return reject(413);
-    chunks.push(chunk);
-  }
-  if (!size || size % 4) return reject(400);
+  const length = request.headers.get('Content-Length');
+  if (length !== null && !/^\d+$/.test(length)) return reject(400);
+  if (Number(length) > maxBytes) return reject(413);
   const verify = async () => {
     if (version !== (await check()) || !engine.admit(session.user)) throw new Denied(401);
+    if (model && (!engine.transcribe || !engine.speakerEmbedding || model !== engine.speakerModel))
+      throw new Denied(404);
   };
-  const pcm = Buffer.concat(chunks);
-  chunks.length = 0;
-  const timeout = AbortSignal.timeout(30_000);
+  const timeout = AbortSignal.timeout(model ? 5_000 : 30_000);
   const until = AbortSignal.any([request.signal, timeout]);
   const watch = watchClaim(verify, until, engine.recheckMs);
   const signal = AbortSignal.any([until, watch.revoked]);
+  const reader = request.body.getReader();
+  const cancelRead = () => void reader.cancel().catch(() => {});
+  signal.addEventListener('abort', cancelRead, { once: true });
+  const chunks: Uint8Array[] = [];
+  let pcm: Buffer<ArrayBuffer> | undefined;
+  let result: { text: string } | SpeakerResult | undefined;
   try {
-    for (let i = 0; i < size; i += 4) if (!Number.isFinite(pcm.readFloatLE(i))) return reject(400);
+    signal.throwIfAborted();
+    let size = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      size += value.byteLength;
+      if (size > maxBytes) return reject(413);
+    }
+    signal.throwIfAborted();
+    if (!size || size % 4 || (length !== null && Number(length) !== size)) return reject(400);
+    pcm = Buffer.concat(chunks);
+    for (const chunk of chunks) chunk.fill(0);
+    chunks.length = 0;
+    let nonzero = false;
+    for (let i = 0; i < size; i += 4) {
+      const sample = pcm.readFloatLE(i);
+      if (!Number.isFinite(sample) || (model && Math.abs(sample) > 1)) return reject(400);
+      if (sample !== 0) nonzero = true;
+    }
+    if (model && !nonzero) return reject(400);
     await verify();
     signal.throwIfAborted();
-    const text = await voice(pcm, signal);
+    result = await process(pcm, signal);
     await verify();
     signal.throwIfAborted();
-    return Response.json({ text }, { headers: { 'Cache-Control': 'private, no-store' } });
+    return Response.json(result, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
     if (timeout.aborted) return Response.json({ error: 'timeout' }, { status: 504 });
+    if (watch.revoked.aborted) throw new Denied(401);
     throw error;
   } finally {
     watch.stop();
-    pcm.fill(0);
+    signal.removeEventListener('abort', cancelRead);
+    cancelRead();
+    reader.releaseLock();
+    pcm?.fill(0);
+    for (const chunk of chunks) chunk.fill(0);
+    if (result && 'embedding' in result) result.embedding.fill(0);
   }
 }

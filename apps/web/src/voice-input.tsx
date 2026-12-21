@@ -3,7 +3,8 @@ import { LoaderCircle, Mic, MicOff, Phone, PhoneOff, X } from 'lucide-react';
 import { chatApi } from './chat-api';
 import type { UiLanguage } from './i18n';
 import type { CaptureProblem } from './voice-detector';
-import type { SpeakerVerifier } from './speaker-verification';
+import { speakerDimensions, usableSpeakerAudio, type SpeakerVerifier } from './speaker-verification';
+import type { SpeakerModel } from '@meetmomo/momo-contract';
 
 const copy = {
   'zh-CN': {
@@ -32,6 +33,9 @@ const copy = {
     failed: '语音识别失败',
     timeout: '语音识别超时',
     overflow: '识别文字超过 2000 字',
+    verifying: '验证声音中',
+    speakerFailure: '本机声纹模型不可用，已停止收音。请检查模型后重新录入。',
+    speakerTimeout: '本机声纹验证超时，已停止收音。请重新录入。',
     speakerRequired: '请先完成 3 段本机声纹录入',
     speakerRejected: '这段声音未通过本机声纹验证，已丢弃，请重说',
     speakerAmbiguous: '无法确定是哪位说话者，这段声音已丢弃，请单独重说'
@@ -63,6 +67,9 @@ const copy = {
     failed: 'Transcription failed',
     timeout: 'Transcription timed out',
     overflow: 'The transcription is longer than 2,000 characters',
+    verifying: 'Checking voice',
+    speakerFailure: 'Local speaker verification failed. The microphone is off. Check the model and enroll again.',
+    speakerTimeout: 'Speaker verification timed out. The microphone is off. Enroll again.',
     speakerRequired: 'Record three local voice samples before starting a call',
     speakerRejected: 'This voice did not pass local speaker verification and was discarded. Please try again',
     speakerAmbiguous:
@@ -70,7 +77,7 @@ const copy = {
   }
 } as const;
 
-type Status = 'starting' | 'recording' | 'calling' | 'transcribing' | 'sending' | 'muted';
+type Status = 'verifying' | 'starting' | 'recording' | 'calling' | 'transcribing' | 'sending' | 'muted';
 type Problem =
   | CaptureProblem
   | 'empty'
@@ -78,12 +85,41 @@ type Problem =
   | 'timeout'
   | 'overflow'
   | 'offline'
+  | 'speakerFailure'
+  | 'speakerTimeout'
   | 'speakerRequired'
   | 'speakerRejected'
   | 'speakerAmbiguous';
 type VoiceMode = 'call' | 'record';
 export type StopVoice = (reason?: 'offline') => void;
 export type VoiceSubmit = (text: string, recording: Blob, signal: AbortSignal) => Promise<void>;
+export async function localSpeakerEmbedding(samples: Float32Array, model: SpeakerModel, signal: AbortSignal) {
+  if (!['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname)) throw new Error('Local verification only');
+  signal.throwIfAborted();
+  const result = await fetch(`${chatApi}/speaker-embedding`, {
+    method: 'POST',
+    cache: 'no-store',
+    mode: 'same-origin',
+    redirect: 'error',
+    headers: { 'X-Momo': 'chat', 'Content-Type': 'application/octet-stream' },
+    body: new Float32Array(samples),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(5000)])
+  });
+  if (result.status === 504) throw new DOMException('', 'TimeoutError');
+  if (!result.ok) throw new Error();
+  const { embedding, model: used } = await result.json();
+  signal.throwIfAborted();
+  if (
+    used !== model ||
+    !Array.isArray(embedding) ||
+    embedding.length !== speakerDimensions ||
+    !embedding.every(Number.isFinite)
+  )
+    throw new Error('Invalid speaker response');
+  const vector = Float32Array.from(embedding);
+  if (!vector.every(Number.isFinite) || Math.hypot(...vector) < 1e-9) throw new Error('Invalid speaker vector');
+  return vector;
+}
 
 async function transcribe(samples: Float32Array, signal: AbortSignal) {
   if (!samples.length) return '';
@@ -171,7 +207,9 @@ export function VoiceInput({
   noticeId,
   speaker,
   speakerEnabled,
-  onSpeakerChanged
+  onSpeakerChanged,
+  speakerModel,
+  playing
 }: {
   language: UiLanguage;
   submit: VoiceSubmit;
@@ -185,20 +223,28 @@ export function VoiceInput({
   speaker?: SpeakerVerifier;
   speakerEnabled: boolean;
   onSpeakerChanged?: () => void;
+  speakerModel?: SpeakerModel;
+  playing: boolean;
 }) {
   const text = copy[language];
   const [mode, setMode] = useState<VoiceMode>();
   const [status, setStatus] = useState<Status>();
   const [problem, setProblem] = useState<Problem>();
-  const current = useRef<{ controller: AbortController; mode: VoiceMode; finish?: () => void } | null>(null);
-  const previousSpeakerEnabled = useRef(speakerEnabled);
-  const speakerActions = useRef({ speaker, enabled: speakerEnabled, onChanged: onSpeakerChanged });
+  const current = useRef<{
+    controller: AbortController;
+    mode: VoiceMode;
+    finish?: () => void;
+    verified?: SpeakerVerifier;
+    model?: SpeakerModel;
+  } | null>(null);
+  const playback = useRef({ active: false, lastEnd: -Infinity });
   useLayoutEffect(() => {
-    speakerActions.current = { speaker, enabled: speakerEnabled, onChanged: onSpeakerChanged };
-  }, [speaker, speakerEnabled, onSpeakerChanged]);
-  const actions = useRef({ submit, onActiveChange, onCallChange });
+    if (playback.current.active && !playing) playback.current.lastEnd = performance.now();
+    playback.current.active = playing;
+  }, [playing]);
+  const actions = useRef({ submit, onActiveChange, onCallChange, onSpeakerChanged });
   useLayoutEffect(() => {
-    actions.current = { submit, onActiveChange, onCallChange };
+    actions.current = { submit, onActiveChange, onCallChange, onSpeakerChanged };
   });
 
   function release() {
@@ -207,10 +253,13 @@ export function VoiceInput({
     if (active) {
       active.controller.abort();
       actions.current.onActiveChange(false);
-      if (active.mode === 'call') actions.current.onCallChange(false);
-      if (active.mode === 'call' && speakerActions.current.enabled) {
-        speakerActions.current.speaker?.clearEnrollment();
-        speakerActions.current.onChanged?.();
+      if (active.mode === 'call') {
+        active.verified?.endIdentityCall();
+        actions.current.onCallChange(false);
+      }
+      if (active.verified) {
+        active.verified.setEnabled(false);
+        actions.current.onSpeakerChanged?.();
       }
     }
   }
@@ -223,16 +272,15 @@ export function VoiceInput({
   }
 
   useLayoutEffect(() => {
-    const speakerWasDisabled = previousSpeakerEnabled.current && !speakerEnabled;
-    previousSpeakerEnabled.current = speakerEnabled;
-    if (
-      current.current &&
-      (!available ||
-        (!visible && current.current.mode === 'record') ||
-        (speakerWasDisabled && current.current.mode === 'call'))
-    )
-      stop();
-  }, [available, visible, speakerEnabled, speaker]);
+    const active = current.current;
+    if (!active) return;
+    // Ordinary calls can remain in the background. A verified call belongs to this screen and model.
+    if (!available || (!visible && (active.mode === 'record' || active.verified))) return stop();
+    if (active.mode !== 'call') return;
+    if (active.verified && (active.model !== speakerModel || active.verified !== speaker || !speaker?.enrolled))
+      return stop('speakerFailure');
+    if (!!active.verified !== speakerEnabled) stop();
+  }, [available, visible, speakerEnabled, speaker, speakerModel, speaker?.enrolled]);
 
   useLayoutEffect(() => {
     const cancelActive: StopVoice = reason => {
@@ -259,17 +307,25 @@ export function VoiceInput({
 
   async function start(nextMode: VoiceMode) {
     if (!available || !visible) return;
-    if (nextMode === 'call' && speakerEnabled && (!speaker || !speaker.enrolled)) {
+    if (
+      nextMode === 'call' &&
+      speakerEnabled &&
+      (!speakerModel || !speaker?.enrolled || speaker.embeddingModel !== speakerModel)
+    ) {
       setProblem('speakerRequired');
       return;
     }
     const previous = current.current;
     if (previous && !previous.controller.signal.aborted) return;
     const controller = new AbortController();
-    current.current = { controller, mode: nextMode };
+    const verified = nextMode === 'call' && speakerEnabled ? speaker : undefined;
+    current.current = { controller, mode: nextMode, verified, model: speakerModel };
     if (!previous) {
       actions.current.onActiveChange(true);
-      if (nextMode === 'call') actions.current.onCallChange(true);
+      if (nextMode === 'call') {
+        verified?.beginIdentityCall();
+        actions.current.onCallChange(true);
+      }
     }
     const { signal } = controller;
     const manual = nextMode === 'record';
@@ -285,21 +341,56 @@ export function VoiceInput({
     function segment(samples: Float32Array) {
       if (signal.aborted) return;
       pending++;
-      setStatus('transcribing');
-      const decision = manual || !speakerEnabled ? { kind: 'self' as const } : speaker?.identify(samples);
-      const accepted = decision?.kind === 'self';
-      if (!accepted) setProblem(decision?.kind === 'ambiguous' ? 'speakerAmbiguous' : 'speakerRejected');
-      if (!accepted && decision && decision.kind !== 'invalid') speakerActions.current.onChanged?.();
-      const result = accepted ? transcribe(samples, signal) : Promise.resolve('');
-      result
-        .then(value => {
-          if (value.length > 2000) fail('overflow');
-          return value;
-        })
-        .catch(error => {
-          fail(error?.name === 'TimeoutError' ? 'timeout' : 'failed');
-          return '';
-        });
+      setStatus(verified ? 'verifying' : 'transcribing');
+      const result = (async () => {
+        if (verified) {
+          if (!speakerModel || !verified.enrolled || !verified.enabled || verified.embeddingModel !== speakerModel) {
+            fail('speakerFailure');
+            return '';
+          }
+          const audio = playback.current;
+          // Exclude segments overlapping Momo's own audio, including the detector's end-of-speech delay.
+          if (
+            !usableSpeakerAudio(samples, false) ||
+            audio.active ||
+            performance.now() - audio.lastEnd < samples.length / 16 + 864
+          ) {
+            setProblem('speakerAmbiguous');
+            return '';
+          }
+          const revision = verified.identityRevision;
+          try {
+            const vector = await localSpeakerEmbedding(samples, speakerModel, signal);
+            signal.throwIfAborted();
+            if (!verified.enabled || !verified.enrolled || verified.embeddingModel !== speakerModel) throw new Error();
+            const allowed =
+              verified.identityEnabled &&
+              verified.identityRevision === revision &&
+              (await verified.identityCurrent?.());
+            signal.throwIfAborted();
+            const decision = verified.identifyEmbedding(vector, !!allowed && verified.identityRevision === revision);
+            vector.fill(0);
+            if (decision.kind === 'invalid') throw new Error();
+            actions.current.onSpeakerChanged?.();
+            if (decision.kind !== 'self') {
+              setProblem(decision.kind === 'ambiguous' ? 'speakerAmbiguous' : 'speakerRejected');
+              return '';
+            }
+            setProblem(undefined);
+            setStatus('transcribing');
+          } catch (error) {
+            fail(error instanceof DOMException && error.name === 'TimeoutError' ? 'speakerTimeout' : 'speakerFailure');
+            return '';
+          }
+        }
+        signal.throwIfAborted();
+        const value = await transcribe(samples, signal);
+        if (value.length > 2000) fail('overflow');
+        return value;
+      })().catch(error => {
+        fail(error?.name === 'TimeoutError' ? 'timeout' : 'failed');
+        return '';
+      });
       queue = queue
         .then(async () => {
           const value = await result;
@@ -351,7 +442,7 @@ export function VoiceInput({
   const entry = { disabled: !available, title: available ? undefined : text.unavailable, description: noticeId };
   const callEntry = {
     ...entry,
-    disabled: !available || (speakerEnabled && !speaker?.enrolled),
+    disabled: !available || (speakerEnabled && (!speakerModel || !speaker?.enrolled)),
     title: !available ? text.unavailable : speakerEnabled && !speaker?.enrolled ? text.speakerRequired : undefined
   };
 

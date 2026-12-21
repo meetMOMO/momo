@@ -406,8 +406,11 @@ export type Prompt = {
   agent?: Agent;
   userName?: string | null;
   colorOnly?: boolean;
-  // A remembered companion preference, shown only when long-term memory is enabled.
+  // Set only for questions about the role. Manual, authorized learned or fixed default value.
   companionFavoriteColor?: string;
+  choosingCompanionColor?: boolean;
+  // For a direct comparison, null means the user has no confirmed color.
+  comparisonColor?: string | null;
   // Only the initial fact lines can be returned verbatim for direct recall. Additional
   // context can contain private guidance about people, plans or habits.
   factCount?: number;

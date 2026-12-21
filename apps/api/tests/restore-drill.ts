@@ -18,7 +18,7 @@ import { claim } from '../dist/chat/store.js';
 import { syntheticProvider } from '@meetmomo/momo-llm';
 import { asTest } from './fixture.ts';
 const action = process.argv[2];
-const ids = ['city', 'color', 'all', 'control', 'disabled', 'reopened', 'paused', 'resumed', 'revoked'];
+const ids = ['city', 'color', 'all', 'control', 'disabled', 'reopened', 'paused', 'resumed', 'revoked', 'cleared'];
 const client = 'f851742e-3168-42a7-a3f3-8895696b5fef';
 if (action === 'close') {
   const operator = connect(process.env.TEST_RESTORE_URL);
@@ -95,7 +95,29 @@ if (action === 'close') {
   const rows = async (stmt?) => (await db.execute(stmt)).rows;
   try {
     const before = await rows(sql`select seq from recovery.head`);
+    // 010: the pre-deletion archive must actually contain the manual and learned colors.
+    const colors = () =>
+      rows(sql`select user_id, agent_profile->>'favoriteColor' as manual,
+      agent_profile->>'companionFavoriteColor' as learned, agent_profile->>'companionFavoriteColorSource' as source
+      from relations where agent_profile ?| array['favoriteColor','companionFavoriteColor','companionFavoriteColorSource'] order by user_id`);
+    const otherColor = { user_id: 'control', manual: null, learned: '紫色', source: '1' };
+    assert.deepEqual(await colors(), [
+      { user_id: 'all', manual: '橙色', learned: '绿色', source: '1' },
+      { user_id: 'city', manual: null, learned: '绿色', source: '1' },
+      { user_id: 'cleared', manual: '橙色', learned: '绿色', source: '1' },
+      otherColor,
+      { user_id: 'revoked', manual: null, learned: '绿色', source: '1' }
+    ]);
     const missing = journal.findLastIndex(e => JSON.parse(e.record).data.user_id === 'disabled');
+    const missingColorClear = journal.findLastIndex(e => {
+      const record = JSON.parse(e.record);
+      return (
+        record.op === 'agent-color' &&
+        record.data.user_id === 'cleared' &&
+        Object.keys(record.data.profile).length === 0
+      );
+    });
+    assert.ok(missingColorClear >= 0);
     assert.ok(missing >= 0);
     const erased = journal.findLastIndex(e => JSON.parse(e.record).op === 'erase');
     assert.ok(erased > 0);
@@ -104,6 +126,7 @@ if (action === 'close') {
       [head, null],
       [head, []],
       [head, journal.filter((_, i) => i !== missing)],
+      [head, journal.filter((_, i) => i !== missingColorClear)],
       [head, journal.slice(0, -1)],
       [head, journal.slice(0, erased)],
       [head, journal.filter(e => JSON.parse(e.record).op !== 'erase')],
@@ -119,6 +142,7 @@ if (action === 'close') {
     await restoreChanges(db, head, journal);
     await restoreChanges(db, head, journal);
     assert.deepEqual(await rows(sql`select seq::int,digest from recovery.head`), [head]);
+    assert.deepEqual(await colors(), [otherColor]);
     assert.equal((await rows(sql`select * from outbox where operation in ('online','external','backup')`)).length, 9);
     assert.deepEqual(await rows(sql`select item_id from memory_sources where user_id='city'`), []);
     assert.deepEqual(await rows(sql`select key as fact_key from memory_items where kind='fact' and user_id='color'`), [
@@ -132,6 +156,17 @@ if (action === 'close') {
       assert.equal(a.paused, user === 'paused');
       assert.equal(a.memory, !['disabled', 'all'].includes(user));
       if (user === 'reopened') assert.equal(a.memory_version, 3);
+      if (user === 'cleared') {
+        const [profile] = (
+          await db.execute<{ agent_profile: Record<string, unknown> }>(
+            sql`select agent_profile from relations where user_id=${user}`
+          )
+        ).rows;
+        assert.equal(profile.agent_profile.name, 'Momo');
+        assert.equal(profile.agent_profile.favoriteColor, undefined);
+        assert.equal(profile.agent_profile.companionFavoriteColor, undefined);
+        assert.equal(profile.agent_profile.companionFavoriteColorSource, undefined);
+      }
       if (['disabled', 'reopened', 'control'].includes(user)) {
         assert.deepEqual(
           await rows(
@@ -157,7 +192,9 @@ if (action === 'close') {
       ),
       []
     );
-    console.log('D4 isolated replay verified, including eleven invalid registers and second pass');
+    console.log(
+      'D4 isolated replay verified, including color-clear log replay, twelve invalid registers and second pass'
+    );
   } finally {
     await db.$client.end();
   }
@@ -172,7 +209,8 @@ if (action === 'close') {
   const receipts = [];
   const config = {
     key: sessions.key,
-    users: new Map(ids.map(u => [u, { region: 'unknown', password: randomUUID() }]))
+    users: new Map(ids.map(u => [u, { region: 'unknown', password: randomUUID() }])),
+    editableAgent: true
   };
   const engine = createEngine(db, syntheticProvider(new URL('http://mock:3000')), user => config.users.has(user));
   const channel = process.env.DRILL_CHANNEL;
@@ -260,6 +298,24 @@ if (action === 'close') {
           await send('我说错了，不是湖州，是扬州');
           assert.deepEqual(await query(sql`select source_no from memory_sources`), [{ source_no: 2 }]);
         }
+        // Fixture-only role preferences. Two learned values refer to a source about to be removed
+        // by either a scoped erasure or a conversation revocation. The control must keep its source.
+        if (['all', 'city', 'control', 'revoked', 'cleared'].includes(user)) {
+          const profile =
+            user === 'all'
+              ? { favoriteColor: '橙色', companionFavoriteColor: '绿色', companionFavoriteColorSource: 1 }
+              : user === 'cleared'
+                ? {
+                    name: 'Momo',
+                    description: '',
+                    style: '',
+                    favoriteColor: '橙色',
+                    companionFavoriteColor: '绿色',
+                    companionFavoriteColorSource: 1
+                  }
+                : { companionFavoriteColor: user === 'control' ? '紫色' : '绿色', companionFavoriteColorSource: 1 };
+          await query(sql`update relations set agent_profile=${JSON.stringify(profile)}::jsonb where user_id=${user}`);
+        }
         // The dump predates the key split. Apply the relabel on the origin only after the dump.
         if (user === 'color')
           await query(sql`update memory_items set key='preference' where kind='fact' and key='color'`);
@@ -300,6 +356,27 @@ if (action === 'close') {
           else await query(sql`update accounts set paused_at=null`);
         }
         if (user === 'revoked') assert.equal((await request(path, 'DELETE')).status, 204);
+        if (user === 'cleared') {
+          const current = (await (await request('/conversations')).json()).agent;
+          await request('/agent', 'PUT', {
+            name: current.name,
+            description: current.description,
+            style: current.style,
+            voice: current.voice,
+            favoriteColor: null,
+            version: current.version
+          });
+        }
+        let pendingColorTurn;
+        if (user === 'all') {
+          const pending = await request(`${path}/turns`, 'POST', {
+            input: '你最喜欢的颜色是什么？',
+            client_message_id: randomUUID()
+          });
+          assert.equal(pending.status, 202);
+          pendingColorTurn = await claim(db, user, engine.leaseMs);
+          assert.ok(pendingColorTurn);
+        }
         if (user === 'color')
           await query(sql`update memory_items set key='color' where kind='fact' and key='preference'`);
         if (user === 'city' || user === 'all' || user === 'color') {
@@ -307,6 +384,15 @@ if (action === 'close') {
           const deletion = await request('/deletions', 'POST', { key: user, revision });
           assert.equal(deletion.status, 201);
           receipts.push({ user, ...(await deletion.json()) });
+          if (user === 'all') {
+            await executeTurn(engine, pendingColorTurn);
+            assert.equal(
+              (await request(`${path}/turns`, 'POST', { input: '旧回复不得提交', client_message_id: randomUUID() }))
+                .status,
+              401
+            );
+            assert.deepEqual(await query(sql`select user_id from relations where user_id='all'`), []);
+          }
         }
       } else {
         assert.equal((await request(`/exports/${old.id}`)).status, user === 'control' ? 200 : 404);

@@ -8,16 +8,64 @@ export const signal = (page: Page, name: string) => page.evaluate(value => (wind
 export const released = async (page: Page) => expect.poll(() => active(page)).toBe('ended');
 
 export async function start(page: Page, mode: '录音' | '连续对话' | '取消静音' = '连续对话') {
+  await page.evaluate(() => {
+    const scope = window as any;
+    scope.previousWorker = scope.worker;
+  });
   await button(page, mode).click();
   await expect.poll(() => active(page)).toBe('live');
-  await expect.poll(() => workerReady(page)).toBe(true);
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const scope = window as any;
+        return scope.worker !== scope.previousWorker && typeof scope.worker?.onmessage === 'function';
+      })
+    )
+    .toBe(true);
+}
+
+// A previous detector may have been stopped with its onmessage handler still installed.
+export async function enrollSegment(page: Page, name = 'enroll') {
+  await page.evaluate(() => {
+    const scope = window as any;
+    scope.previousWorker = scope.worker;
+  });
+  await button(page, '录入声音').click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const scope = window as any;
+        return (
+          scope.worker !== scope.previousWorker &&
+          typeof scope.worker?.onmessage === 'function' &&
+          scope.track?.readyState === 'live'
+        );
+      })
+    )
+    .toBe(true);
+  await signal(page, name);
+  await button(page, '结束这一段').click();
+}
+
+export async function completeEnrollment(page: Page) {
+  for (let index = 0; index < 3; index++) {
+    await enrollSegment(page);
+    if (index < 2) await expect(page.getByText(`已完成 ${index + 1}/3 段`)).toBeVisible();
+  }
+  await expect(page.getByText('声纹已就绪。连续对话只会转写通过验证的声音。')).toBeVisible();
 }
 
 export async function setup(
   page: Page,
   conversations = ['first'],
   speechMode: boolean | 'trial' = false,
-  options: { input?: boolean; openai?: boolean; dataVersion?: number; channelsReady?: Promise<void> } = {}
+  options: {
+    input?: boolean;
+    openai?: boolean;
+    dataVersion?: number;
+    channelsReady?: Promise<void>;
+    speakerModel?: 'campplus' | 'eres2netv2';
+  } = {}
 ) {
   const localSpeech = !!speechMode;
   const chat = speechMode === true ? '/chat' : '/local';
@@ -33,7 +81,18 @@ export async function setup(
     reply: '已接收',
     transcribe: async (index: number, data: Buffer) => ({ json: { text: data.length ? '第' + index + '段' : '' } }),
     accepted: true,
-    acknowledgement: undefined as Promise<void> | undefined
+    acknowledgement: undefined as Promise<void> | undefined,
+    speakerModel: options.speakerModel,
+    speakerEmbeddings: 0,
+    speakerMatch: true,
+    speakerVectorIndex: undefined as number | undefined,
+    speakerVector: undefined as number[] | undefined,
+    people: [] as any[],
+    manualPeople: [] as Array<{ id: string; name: string; relation: string }>,
+    featureChanges: [] as Array<{ people?: boolean }>,
+    memory: true,
+    peopleAllowed: true,
+    flow: [] as string[]
   };
   await page.addInitScript(() => {
     const browser = window as any;
@@ -49,12 +108,13 @@ export async function setup(
     let endMs = 0;
     browser.notify = (name: string) => {
       const emit = data => browser.worker.onmessage({ data });
-      if (name === 'segment' || name === 'duplicate') {
-        if (name === 'segment') {
+      if (['enroll', 'speech', 'segment', 'duplicate'].includes(name)) {
+        const length = name === 'enroll' ? 56000 : name === 'speech' ? 32000 : 8192;
+        if (name !== 'duplicate') {
           emit({ type: 'event', name: 'speech_confirmed' });
-          endMs += 2048;
+          endMs += Math.max(2048, length / 16);
         }
-        emit({ type: 'segment', samples: new Float32Array(8192).fill(0.25), startMs: endMs - 512, endMs });
+        emit({ type: 'segment', samples: new Float32Array(length).fill(0.25), startMs: endMs - length / 16, endMs });
       } else emit({ type: 'event', name });
     };
     navigator.mediaDevices.getUserMedia = async () => {
@@ -97,7 +157,13 @@ export async function setup(
       return route.fulfill({
         json: {
           user,
-          available: { input: state.input, greeting: false, speech: true, localSpeech },
+          available: {
+            input: state.input,
+            greeting: false,
+            speech: true,
+            localSpeech,
+            ...(state.speakerModel ? { speaker: state.speakerModel } : {})
+          },
           speech
         }
       });
@@ -107,13 +173,56 @@ export async function setup(
     if (path.endsWith('/memory'))
       return route.fulfill({
         json: {
-          enabled: true,
-          people: true,
+          enabled: state.memory,
+          people: state.peopleAllowed,
           facts: [],
-          candidates: [],
-          about: { facts: [], events: [], habits: [], people: [], traits: [] }
+          candidates: state.people,
+          about: { facts: [], events: [], habits: [], people: state.people, traits: [] }
         }
       });
+    if (path.endsWith('/memory/features') && request.method() === 'PUT') {
+      const features = request.postDataJSON() as { people?: boolean };
+      state.featureChanges.push(features);
+      if (features.people !== undefined) state.peopleAllowed = features.people;
+      return route.fulfill({ status: 204 });
+    }
+    if (path.endsWith('/people') && request.method() === 'POST') {
+      const { name, relation } = request.postDataJSON() as { name: string; relation: string };
+      const id = `manual-person-${state.manualPeople.length + 1}`;
+      state.manualPeople.push({ id, name, relation });
+      state.people.push({
+        id,
+        kind: 'person',
+        state: 'confirmed',
+        revision: 1,
+        sources: [],
+        source_no: 0,
+        subject_id: null,
+        proposal: { name, relation, aliases: [] }
+      });
+      return route.fulfill({ status: 201, json: { id, name, label: name, revision: 1 } });
+    }
+    const personEdit = path.match(/\/people\/([^/]+)$/);
+    if (personEdit && request.method() === 'POST') {
+      const source = state.people.find(candidate => candidate.id === personEdit[1]);
+      const edit = request.postDataJSON() as { action: string; into?: string };
+      const target = state.people.find(candidate => candidate.id === edit.into);
+      if (edit.action !== 'merge' || !source || !target || source === target) return route.fulfill({ status: 409 });
+      target.revision++;
+      state.people = state.people.filter(candidate => candidate !== source);
+      return route.fulfill({
+        json: { id: target.id, state: 'confirmed', proposal: target.proposal, revision: target.revision }
+      });
+    }
+    const candidateAction = path.match(/\/candidates\/([^/]+)\/(end|withdraw)$/);
+    if (candidateAction && request.method() === 'POST') {
+      const [, id, action] = candidateAction;
+      const item = state.people.find(candidate => candidate.id === id);
+      if (!item || (action !== 'end' && action !== 'withdraw')) return route.fulfill({ status: 404 });
+      item.state = 'ended';
+      item.revision++;
+      return route.fulfill({ json: { id, state: item.state, revision: item.revision } });
+    }
     if (speechMode === 'trial' && path.endsWith('/speech') && request.method() === 'PUT') {
       speech = request.postDataJSON().enabled;
       return route.fulfill({ status: 204 });
@@ -151,7 +260,20 @@ export async function setup(
       await state.acknowledgement;
       return route.fulfill({ status: 202, json: { id: 't' + state.posts.length, state: 'queued' } });
     }
+    if (path.endsWith('/speaker-embedding')) {
+      expect(request.headers()['content-type']).toBe('application/octet-stream');
+      expect(request.headers()['x-momo']).toBe('chat');
+      state.flow.push('speaker');
+      state.speakerEmbeddings++;
+      const embedding = state.speakerVector ? [...state.speakerVector] : new Array(192).fill(0);
+      if (!state.speakerVector) {
+        const index = state.speakerVectorIndex ?? (state.speakerMatch ? 0 : 1);
+        embedding[index] = 1;
+      }
+      return route.fulfill({ json: { model: state.speakerModel, embedding } });
+    }
     if (path.endsWith('/transcribe')) {
+      state.flow.push('transcribe');
       expect(request.headers()['content-type']).toBe('application/octet-stream');
       expect(request.headers()['x-momo']).toBe('chat');
       const data = request.postDataBuffer();

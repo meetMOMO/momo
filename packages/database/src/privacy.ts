@@ -97,12 +97,13 @@ export async function preview(tx: Transaction, a: Account, key: Scope, selected:
    select t.source_no,t.input,t.reply,t.state,t.used_keys,t.context_sources,
       (${key}='all' or ${key}=any(t.used_keys) or t.state in ('queued','processing','paused') or
        exists(select 1 from memory_items f where f.kind='fact' and f.key=${key} and (f.turn_id=t.id or f.corrected_by=t.id or f.source_no=any(t.context_sources) or (length(f.value)>0 and
+         not (f.key='color' and exists (select 1 from unnest(t.used_keys) k where k like 'companion-color:%')) and
          (strpos(t.input,f.value)>0 or strpos(t.reply,f.value)>0)))) or
        t.source_no=any(${numbers(target.sources)}) or t.used_keys && ${texts(target.keys)} or
        exists(select 1 from unnest(${texts(target.names)}) n where strpos(t.input,n)>0 or strpos(t.reply,n)>0)) as required
    from turns t where t.state<>'removed' and t.source_no<=${a.source_no} order by t.source_no`)
   ).rows;
-  let extras = fragments.filter(f => !f.required && selected.includes(f.source_no)).map(f => f.source_no);
+  const extras = fragments.filter(f => !f.required && selected.includes(f.source_no)).map(f => f.source_no);
   let sources = fragments.filter(f => f.required || extras.includes(f.source_no)).map(f => f.source_no);
   const cities = key === 'city' || key === 'all' ? [] : await correctedCities(tx, a.user_id, sources);
   if (cities.length) {
@@ -128,8 +129,9 @@ export async function preview(tx: Transaction, a: Account, key: Scope, selected:
     ).rows.map(r => r.key),
     ...target.keys
   ];
-  for (const f of fragments) if (!f.required && f.used_keys.some(k => derived.includes(k))) f.required = true;
-  extras = extras.filter(n => !fragments.find(f => f.source_no === n)!.required);
+  const linked = new Set(sources.map(source => `companion-color:${source}`));
+  for (const f of fragments)
+    if (!f.required && f.used_keys.some(k => derived.includes(k) || linked.has(k))) f.required = true;
   sources = fragments.filter(f => f.required || extras.includes(f.source_no)).map(f => f.source_no);
   const turns = sources;
   const facts = await tx.execute(
@@ -280,7 +282,8 @@ export async function exportFile(tx: Transaction, a: Account, now: Date) {
 export async function buildExport(tx: Transaction, id: string, at: Date) {
   const turns =
     await tx.execute(sql`select t.input,t.reply,t.reply_id,t.committed_at,t.context_sources,t.intent from turns t join conversations c on t.conversation_id=c.id
-    where t.state='committed' and t.removed_at is null and c.revoked_at is null order by t.source_no`);
+    where t.state='committed' and t.removed_at is null and c.revoked_at is null
+    and not ('companion-color:retired'=any(t.used_keys)) order by t.source_no`);
   const facts = await memoryList(tx, at);
   // The user's own decisions and pending event and habit proposals. A rejected or revoked proposal keeps no
   // content. People and traits are exported as the user sees them in “About me”: confirmed items only, never a

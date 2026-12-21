@@ -1,8 +1,10 @@
 import { z } from 'zod';
 import {
   activityQuestion,
+  canonicalColor,
   defaultAgent,
   defaultVoice,
+  englishPreference,
   messages,
   questionText,
   reviewReasons,
@@ -10,6 +12,7 @@ import {
   riskLabels,
   ruleIntent,
   screening,
+  statedCompanionColor,
   type Prompt,
   type ReviewReason
 } from '@meetmomo/momo-core';
@@ -62,7 +65,9 @@ export function conversation(prompt: Prompt): Message[] {
               `Your recorded favorite color is ${prompt.companionFavoriteColor}. If asked, answer with this color and do not change it from guesses or examples.`
             ]
           : [
-              'You may choose one favorite color when asked directly. State one color clearly. Do not claim a body, offline life or shared experience.'
+              prompt.choosingCompanionColor
+                ? 'The question asks for your own favorite color. Choose exactly one and state it in the first person, without claiming a physical or shared experience.'
+                : 'You may choose one favorite color when asked directly. State one color clearly. Do not claim a body, offline life or shared experience.'
             ]),
         'Keep the user’s preferences separate from those of other people. Attribute each preference to the person identified in the facts. Do not claim to share them or invent experiences. For personalized suggestions, name the relevant preference and give one example. Never infer possessions, skills or visits from interests.',
         ...(prompt.userName === undefined
@@ -95,7 +100,9 @@ export function conversation(prompt: Prompt): Message[] {
               `你已经记录的喜欢的颜色是「${prompt.companionFavoriteColor}」。被直接问到时沿用这个颜色，不要因猜测、举例或用户的颜色而改掉。`
             ]
           : [
-              '如果用户直接问你最喜欢的颜色，可以选择一种颜色并明确说出。不要把用户或他人的颜色写成你的，也不要编造身体或线下经历。'
+              prompt.choosingCompanionColor
+                ? '用户正在问你自己最喜欢什么颜色。选一种颜色，用第一人称明确说出来。不要编造身体感受、线下经历或共同回忆。'
+                : '如果用户直接问你最喜欢的颜色，可以选择一种颜色并明确说出。不要把用户或他人的颜色写成你的，也不要编造身体或线下经历。'
             ]),
         '按资料区分用户和身边人的喜好，回答时说清楚是谁喜欢什么。除非角色介绍明确写过，否则不要声称自己也有相同的喜好。用户分享喜欢的颜色时，可以聊聊这种颜色让人联想到什么。',
         '你没有身体或线下生活。不要讲自己刚看到、去过或做过什么。不要虚构共同回忆，不把举例和联想当作用户的经历或习惯。',
@@ -129,6 +136,30 @@ export function conversation(prompt: Prompt): Message[] {
   return messages;
 }
 
+// These are only draft corrections. The resulting text still goes through the same safety review.
+function roleColorReply(prompt: Prompt, draft: string) {
+  const en = prompt.language === 'en';
+  const role = prompt.companionFavoriteColor;
+  const mine = role && (canonicalColor(role) ?? role);
+  const name = (color: string) => (en ? englishPreference(color) : color);
+  const yours = prompt.comparisonColor;
+  if (yours !== undefined) {
+    if (!mine || !yours) {
+      if (!mine) return en ? 'I haven’t picked my favorite color yet.' : '我还没选过自己最喜欢的颜色。';
+      return en
+        ? `I like ${name(mine)}. I don’t know your favorite color yet.`
+        : `我喜欢${mine}，还不确定你喜欢什么颜色。`;
+    }
+    if (mine === yours) return en ? `Yes, we both like ${name(mine)}.` : `一样，我们都喜欢${mine}。`;
+    return en ? `No, you like ${name(yours)} and I like ${name(mine)}.` : `不一样，你喜欢${yours}，我喜欢${mine}。`;
+  }
+  if (
+    mine &&
+    (statedCompanionColor(draft) !== mine || (en && /[\p{Script=Han}]/u.test(draft)) || (!en && !draft.includes(mine)))
+  )
+    return en ? `My favorite color is ${name(mine)}.` : `我最喜欢${mine}。`;
+}
+
 // Keep completed statements before an unsolicited question. A question-only
 // draft needs a brief acknowledgement instead. Review the result before commit.
 export function prepareDraft(prompt: Prompt, draft: string) {
@@ -140,6 +171,8 @@ export function prepareDraft(prompt: Prompt, draft: string) {
     if (first && /(?:\d|[零〇一二两三四五六七八九十百千万亿])(?:哦|呀|呢)?[。！!.]$/.test(first)) return first;
   }
   if (prompt.eventAnswer) return prompt.eventAnswer;
+  const roleColor = roleColorReply(prompt, draft);
+  if (roleColor) return roleColor;
   if (prompt.mode === 'listen') {
     const statement = /[?？]/.test(draft) ? draft.match(/^[^?？]+(?:[。！!]|\.(?=\s|$))/u)?.[0].trim() : draft;
     // Question-only drafts can otherwise repeat the same fallback on every follow-up.
