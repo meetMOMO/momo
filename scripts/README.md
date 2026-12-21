@@ -369,6 +369,19 @@ pnpm observe:report rc-e49f90dddd2a  # 当前合成候选构建
 
 [提交和回放](review/safety-replay.mjs)逐条检查地区、协议、已提交文案、升级次数、普通调用和接收结果。[处置核验](review/safety-drill.mjs)用另一个角色处理所有已收件和待复核事件，按事件编号核对读回的结果。第一行记录构建、版本和安全材料摘要，随后每个样本一行。运行 `node --test scripts/review/safety-drill.spec.mjs` 检查[归档结果](../requirements/plans/2026-12-17-safety.jsonl)和错误输入。模拟处置与安全负责人独立复核分开保留。
 
+## 角色颜色跨进程复验
+
+[010 AC2](../requirements/stories/conversation/MOMO-US-010-companion-preferences.md)需要 Docker 和已安装的本机 Ollama `qwen3:8b`。从仓库根目录执行[重启脚本](companion-process-restart.mjs)。脚本使用独立镜像、随机项目名和专用 PostgreSQL 卷。测试客户端只在容器内使用虚构账号，核对首答、九轮无关话题后的追问、API 进程重启后重新登录和新会话中的回复，逐轮检查来源。开发栈不受影响。
+
+| 命令                                                 | 用途                                                                                                                                                                                      |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `node scripts/companion-process-restart.mjs run`     | 同日重启演练。结束后自动清理本次容器和卷。                                                                                                                                                |
+| `node scripts/companion-process-restart.mjs start`   | 执行首日 12 轮。通过后停止本批容器，保留包含虚构对话的测试卷，向 `.review-kits/010-restart.json` 写入仅本机读取的批次记录。已有记录时拒绝覆盖。                                           |
+| `node scripts/companion-process-restart.mjs next`    | 仅在上海时区的下一自然日运行。核对原容器、卷、镜像、首日结果和模型摘要后恢复服务，再次登录并新建会话。核对第 13 轮的日期、回复和来源，成功时输出 `nextDayVerified: true` 并清理本批资源。 |
+| `node scripts/companion-process-restart.mjs discard` | 放弃原批次，核对项目归属后删除该批容器、卷和本地记录。此操作会丢弃该批虚构对话。                                                                                                          |
+
+首日和次日需各自执行一次，不会自动定时启动。中途不要清理停机容器或数据卷。若错过日期或次日已重启后验证失败，保留失败记录，放弃该批后另起完整试验。`node --test scripts/companion-process-restart.spec.mjs` 可离线检查日期、来源和批次校验。实测结果见[重启复验记录](../requirements/plans/2026-12-21-companion-color.md#角色颜色跨进程复验)。
+
 ## v0.5 本机复验
 
 以下命令只用虚构数据。前四个模型实验要求本机 Ollama 已有 `qwen3:8b`，建议逐个运行，避免共享内存争用影响超时和等待时间。会话、时间和三组对照另需 Docker，均自行创建临时数据库。无需配置外部服务。
