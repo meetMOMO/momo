@@ -84,7 +84,7 @@ export function uniqueConversation(seen: Set<string>) {
 export type ReplyReceipt = { agentId: string; conversationId: string | null; state: 'cleaned' | 'failed' };
 
 export type ReplyClient = LettaClient & {
-  agents: { delete(agentId: string): Promise<void>; list(options: Record<string, never>): Promise<{ id: string }[]> };
+  agents: { delete(agentId: string): Promise<void>; retrieve(agentId: string): Promise<unknown> };
   conversations: { retrieve(conversationId: string): Promise<unknown> };
 };
 
@@ -93,6 +93,26 @@ export class ReplyCleanupError extends Error {
     super('Reply session cleanup failed');
   }
 }
+
+// Only a not-found answer proves that something is gone. A timeout or a dropped connection proves nothing. The local
+// app-server reports a failed lookup as a plain error that carries the server text, the HTTP client as a 404 status.
+function isNotFound(error: unknown) {
+  if (typeof error !== 'object' || error === null) return false;
+  if ((error as { status?: unknown }).status === 404) return true;
+  // "getaddrinfo ENOTFOUND" or "timeout after 404 ms" must not read as not found.
+  return (
+    error instanceof Error && /(?<![A-Za-z])not[ _-]?found\b|\bstatus(?: code)?:? ?404\b|^404\b/i.test(error.message)
+  );
+}
+
+const absent = (lookup: Promise<unknown>) =>
+  lookup.then(
+    () => false,
+    error => {
+      if (isNotFound(error)) return true;
+      throw error;
+    }
+  );
 
 // Delete the agent, then prove that the agent and its conversation no longer resolve.
 export async function discardReply(
@@ -103,17 +123,11 @@ export async function discardReply(
   let state: ReplyReceipt['state'] = 'failed';
   try {
     await client.agents.delete(agentId);
-    const listed = await client.agents.list({});
-    const gone = !listed.some(agent => agent.id === agentId);
-    const closed =
-      conversationId === null ||
-      (await client.conversations.retrieve(conversationId).then(
-        () => false,
-        () => true
-      ));
+    const gone = await absent(client.agents.retrieve(agentId));
+    const closed = conversationId === null || (await absent(client.conversations.retrieve(conversationId)));
     if (gone && closed) state = 'cleaned';
   } catch {
-    // The receipt stays failed. Deleting again is safe.
+    // Not proven gone: the receipt stays failed. Deleting again is safe.
   }
   return { agentId, conversationId, state };
 }

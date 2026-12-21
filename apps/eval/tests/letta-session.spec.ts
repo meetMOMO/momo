@@ -2,7 +2,16 @@ import { expect, test } from 'vitest';
 import { ReplyCleanupError, discardReply, replyOnce, uniqueConversation } from '../dist/letta-session.js';
 
 // In-memory SDK stand-in. Deleting an agent removes its conversations, as the local backend does.
-function fake({ deleteFails = false, keepsAgent = false, keepsConversation = false, result = 'OK' } = {}) {
+const missing = () => Object.assign(new Error('Not Found'), { status: 404 });
+
+function fake({
+  deleteFails = false,
+  keepsAgent = false,
+  keepsConversation = false,
+  result = 'OK',
+  conversationError = undefined as Error | undefined,
+  agentError = undefined as Error | undefined
+} = {}) {
   const agents = new Set<string>();
   const conversations = new Map<string, string>();
   const calls: string[] = [];
@@ -20,7 +29,8 @@ function fake({ deleteFails = false, keepsAgent = false, keepsConversation = fal
         return { id, agent_id: agentId };
       },
       retrieve: async (id: string) => {
-        if (!conversations.has(id)) throw new Error('not found');
+        if (conversationError) throw conversationError;
+        if (!conversations.has(id)) throw missing();
         return { id };
       }
     },
@@ -31,7 +41,11 @@ function fake({ deleteFails = false, keepsAgent = false, keepsConversation = fal
         if (!keepsAgent) agents.delete(id);
         if (!keepsConversation) for (const [conv, owner] of conversations) if (owner === id) conversations.delete(conv);
       },
-      list: async () => [...agents].map(id => ({ id }))
+      retrieve: async (id: string) => {
+        if (agentError) throw agentError;
+        if (!agents.has(id)) throw missing();
+        return { id };
+      }
     },
     resumeSession: (id: string) => ({
       send: async () => {
@@ -93,6 +107,37 @@ test.each([
   expect(error).toBeInstanceOf(ReplyCleanupError);
   expect(error.receipt.state).toBe('failed');
   expect(receipts).toEqual([error.receipt]);
+});
+
+test.each([
+  ['conversation lookup fails with a transient error', { conversationError: new Error('socket hang up') }],
+  ['conversation lookup answers 5xx', { conversationError: Object.assign(new Error('Bad Gateway'), { status: 502 }) }],
+  ['agent lookup times out', { agentError: new Error('timeout') }],
+  ['agent lookup cannot resolve the host', { agentError: new Error('getaddrinfo ENOTFOUND localhost') }],
+  ['conversation lookup times out after 404 ms', { conversationError: new Error('timeout after 404 ms') }]
+])('%s: absence is not proven, the reply is withheld and the receipt is failed', async (_name, options) => {
+  const env = fake(options);
+  const { result, receipts } = run(env);
+  const error = await result.then(
+    () => undefined,
+    e => e
+  );
+  expect(error).toBeInstanceOf(ReplyCleanupError);
+  expect(receipts).toEqual([error.receipt]);
+  expect(error.receipt.state).toBe('failed');
+});
+
+test('a text-only not-found from the local app-server counts as absent', async () => {
+  const env = fake();
+  const plain = (text: string) => async () => {
+    throw new Error(text);
+  };
+  env.client.agents.retrieve = plain('Failed to retrieve agent: agent not found');
+  // The HTTP client's text form of a 404 without a body.
+  env.client.conversations.retrieve = plain('404 status code (no body)');
+  const { reply, receipt } = await run(env).result;
+  expect(reply).toBe('OK');
+  expect(receipt.state).toBe('cleaned');
 });
 
 test('a failed cleanup can be retried and then reports cleaned', async () => {

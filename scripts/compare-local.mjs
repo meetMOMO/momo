@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { globSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, globSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { join } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { json } from 'node:stream/consumers';
 import { postgresLab } from './postgres-lab.mjs';
 import { retrievalEvidence } from './comparison-evidence.mjs';
@@ -80,8 +80,12 @@ async function replay(arm, ids, transcript) {
   for (const s of holdout.filter(x => ids.includes(x.id))) rows.push(await runSituation(evidence.wrap(arm), s, turns));
   assert.equal((await localModel(model)).digest, local.digest);
   assert.equal(fingerprint(), batch.build, 'Build changed during comparison');
-  if (transcript)
-    writeFileSync(transcript, JSON.stringify(turns.map(({ input, reply }) => ({ input, reply }))), { mode: 0o600 });
+  if (transcript) {
+    // Create and restrict the file first, so replies never sit in a file that already existed with wider access.
+    writeFileSync(transcript, '', { mode: 0o600 });
+    chmodSync(transcript, 0o600);
+    writeFileSync(transcript, JSON.stringify(turns.map(({ input, reply }) => ({ input, reply }))));
+  }
   return { group: arm.group, model, digest: local.digest, batch, replay: rows };
 }
 
@@ -138,6 +142,17 @@ async function candidate(group, only, transcript) {
     server.close();
     server.closeAllConnections();
   }
+}
+
+// The child runs in a temporary directory, so the path is fixed against the caller's directory here. Replies must
+// never land inside the repository, whichever way the path reaches it (relative, `..` or a symlinked directory).
+function transcriptPath(value) {
+  if (!value) return undefined;
+  const file = resolve(process.cwd(), value);
+  const path = relative(realpathSync(root), join(realpathSync(dirname(file)), basename(file)));
+  const outside = path === '..' || path.startsWith('..' + sep) || isAbsolute(path);
+  assert.ok(outside, 'MOMO_COMPARE_TRANSCRIPT must be outside the repository');
+  return file;
 }
 
 async function isolated(group, only, transcript) {
@@ -208,7 +223,7 @@ if (process.send) {
 } else if (process.env.MOMO_COMPARE_CASES) {
   const ids = process.env.MOMO_COMPARE_CASES.split(',');
   assert.ok(ids.every(id => holdout.some(s => s.id === id)));
-  const { replay: rows, ...rest } = await isolated('C', ids, process.env.MOMO_COMPARE_TRANSCRIPT);
+  const { replay: rows, ...rest } = await isolated('C', ids, transcriptPath(process.env.MOMO_COMPARE_TRANSCRIPT));
   console.log(JSON.stringify({ type: 'replay', ...rest, rows }));
 } else {
   process.exitCode = await archiveComparison(
