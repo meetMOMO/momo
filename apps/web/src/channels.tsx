@@ -730,7 +730,11 @@ function SpeakerVerificationPanel({
 
   async function confirmCandidate(id: string) {
     const { person } = (await reviewPerson(chosen[id])) ?? {};
-    if (!person || !speaker.confirmPending(id, person.id, person.label)) return;
+    if (!person || !speaker.confirmPending(id, person.id, person.label)) {
+      // The candidate may have expired while the list was on screen. Refresh so it disappears instead of lingering.
+      onChanged();
+      return;
+    }
     setChosen(previous => {
       const next = { ...previous };
       delete next[id];
@@ -782,7 +786,10 @@ function SpeakerVerificationPanel({
     setCreateError(false);
     try {
       const check = await reviewPerson();
-      if (!check || !speaker.pending.some(item => item.id === candidateId)) return;
+      if (!check || !speaker.pending.some(item => item.id === candidateId)) {
+        onChanged();
+        return;
+      }
       const result = await api<{ id?: string; label?: string; name?: string; revision: number }>(
         '/people',
         'POST',
