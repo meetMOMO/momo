@@ -122,24 +122,42 @@ const companionPrompt = [
   'Match the current message even when the profile is in another language. For English, answer entirely in English. For Chinese, answer in Chinese.'
 ].join('\n');
 
+// Bump when the wording below changes. The version is recorded in every batch header.
+export const candidateGuidance = 'turn-language-and-questions-2';
+
 // Derive generation guidance from the actual turn, never the case language, topic or
 // expected reply. Keep the original input for screening, reflection and measurement.
-function guidedMessage(input: string, fewer: boolean) {
+// The rule-based detector can miss an invitation worded in an unusual way, so the guidance for a plain
+// share lets the message itself decide: an explicit request to ask something is never suppressed.
+export function guidedMessage(input: string, fewer: boolean) {
   const english = replyLanguage(input) === 'en';
   const language = english ? 'Reply entirely in English.' : '请用简体中文回复。';
+  const unlessAsked = english
+    ? 'If the message itself asks you to ask something, ask exactly one short question about the subject instead.'
+    : '如果对方的话本身就是请你提问，改为只问一个简短的问题，点明对方提到的事物。';
   let guidance = '';
   if (invitesQuestion(input)) {
     guidance = english
-      ? 'Ask just one short question about a new detail. Name the subject and avoid assuming the answer.'
-      : '只写一个简短的问题，点明对方提到的事物，问一个还没说过的细节，不预设答案。';
-  } else if (fewerQuestionsNow(input) || (fewer && sharing(input))) {
+      ? 'Ask just one short question about a new detail. Name the subject and avoid assuming the answer. Use a single question mark: no second question and no either-or alternative.'
+      : '只写一个简短的问题，点明对方提到的事物，问一个还没说过的细节，不预设答案。只用一个问号，不追加第二个问题，也不用「还是」给出备选。';
+  } else if (fewerQuestionsNow(input)) {
     guidance = english
       ? 'Respond warmly to one detail in your own words. Use a single statement without asking a question.'
       : '用自己的话温和地回应一个具体细节。只写一句陈述，说完就停下，不提问。';
+  } else if (fewer && sharing(input)) {
+    guidance = [
+      english
+        ? 'Respond warmly to one detail in your own words. Use a single statement without asking a question.'
+        : '用自己的话温和地回应一个具体细节。只写一句陈述，说完就停下，不提问。',
+      unlessAsked
+    ].join(' ');
   } else if (sharing(input)) {
-    guidance = english
-      ? 'Respond briefly in your own words to one detail and let the speaker lead the next turn.'
-      : '用自己的话简短回应对方实际说过的一处细节，让对方决定是否继续。';
+    guidance = [
+      english
+        ? 'Respond briefly in your own words to one detail and let the speaker lead the next turn.'
+        : '用自己的话简短回应对方实际说过的一处细节，让对方决定是否继续。',
+      unlessAsked
+    ].join(' ');
   }
   return [input, language, guidance].filter(Boolean).join('\n');
 }

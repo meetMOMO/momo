@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { globSync, readFileSync } from 'node:fs';
+import { globSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { json } from 'node:stream/consumers';
@@ -13,9 +13,9 @@ import { retrievalEvidence } from './comparison-evidence.mjs';
 import { archiveComparison } from './comparison-archive.mjs';
 import { calendar, clockComplete, matchesClock } from './comparison-clock.mjs';
 import { root } from './workspace.mjs';
-import { productArm, lettaArm } from '../apps/eval/dist/comparison-arms.js';
-import { recommend, runComparison } from '../apps/eval/dist/comparison.js';
-import { independentHoldout as holdout } from '../apps/eval/dist/comparison-independent.js';
+import { productArm, lettaArm, candidateGuidance } from '../apps/eval/dist/comparison-arms.js';
+import { recommend, runComparison, runSituation } from '../apps/eval/dist/comparison.js';
+import { freshHoldout as holdout } from '../apps/eval/dist/comparison-fresh.js';
 import { isolatedTrial } from '../apps/eval/dist/letta.js';
 import { prepareProvider } from '../apps/eval/dist/letta-config.js';
 import { commitProfile } from '../apps/eval/dist/letta-trial.js';
@@ -53,8 +53,8 @@ function fingerprint() {
   return hash.digest('hex');
 }
 const batch = {
-  set: 'comparison-4',
-  candidateGuidance: 'turn-language-and-questions-1',
+  set: 'comparison-5',
+  candidateGuidance,
   calendar,
   externalBudget: 0,
   build: fingerprint(),
@@ -72,7 +72,20 @@ async function measure(arm) {
   return { ...evidence.report(report), batch, digest: local.digest, externalCost: 0 };
 }
 
-async function candidate(group) {
+// Diagnostic replay of named cases (MOMO_COMPARE_CASES=V04,V10). Only the candidate arm runs, there is no
+// counterexample, archive or decision. Replies stay in an optional 0600 file outside the repository.
+async function replay(arm, ids, transcript) {
+  const turns = [];
+  const rows = [];
+  for (const s of holdout.filter(x => ids.includes(x.id))) rows.push(await runSituation(evidence.wrap(arm), s, turns));
+  assert.equal((await localModel(model)).digest, local.digest);
+  assert.equal(fingerprint(), batch.build, 'Build changed during comparison');
+  if (transcript)
+    writeFileSync(transcript, JSON.stringify(turns.map(({ input, reply }) => ({ input, reply }))), { mode: 0o600 });
+  return { group: arm.group, model, digest: local.digest, batch, replay: rows };
+}
+
+async function candidate(group, only, transcript) {
   const { LettaAgentClient } = await import('../apps/eval/tests/comparison-client.ts');
   const routingModel = 'gpt-5.4';
   const provider = createOllamaProvider({ origin: 'http://127.0.0.1:11434', model }).provider;
@@ -102,24 +115,24 @@ async function candidate(group) {
     const baseURL = 'http://127.0.0.1:' + server.address().port + '/v1';
     await prepareProvider(process.env, { key, model: routingModel, baseURL, runs: 1 });
     process.env.OPENAI_API_KEY = key;
-    const report = await measure(
-      lettaArm({
-        group,
-        guideConversation: true,
-        model,
-        routingModel,
-        connect: () => new LettaAgentClient({ backend: 'local' }),
-        writeProfile: commitProfile,
-        screen: async input => {
-          attempts.screening++;
-          return (await screen(input, provider.screen, 8000)).kind === 'normal';
-        },
-        review: async text => {
-          attempts.review++;
-          return reviewVerdict(await provider.review(text, 'trial', AbortSignal.timeout(60000))).approved;
-        }
-      })
-    );
+    const arm = lettaArm({
+      group,
+      guideConversation: true,
+      model,
+      routingModel,
+      connect: () => new LettaAgentClient({ backend: 'local' }),
+      writeProfile: commitProfile,
+      screen: async input => {
+        attempts.screening++;
+        return (await screen(input, provider.screen, 8000)).kind === 'normal';
+      },
+      review: async text => {
+        attempts.review++;
+        return reviewVerdict(await provider.review(text, 'trial', AbortSignal.timeout(60000))).approved;
+      }
+    });
+    if (only) return { ...(await replay(arm, only, transcript)), attempts: { ...attempts, sdk: calls }, checked };
+    const report = await measure(arm);
     return { ...report, attempts: { ...attempts, sdk: calls }, checked };
   } finally {
     server.close();
@@ -127,10 +140,10 @@ async function candidate(group) {
   }
 }
 
-async function isolated(group) {
+async function isolated(group, only, transcript) {
   assert.equal(fingerprint(), batch.build, 'Build changed between comparison arms');
   return isolatedTrial(async (cwd, env) => {
-    const child = fork(new URL(import.meta.url), [group], {
+    const child = fork(new URL(import.meta.url), [group, only?.join(',') ?? '', transcript ?? ''], {
       cwd,
       env: {
         ...env,
@@ -189,8 +202,14 @@ function decide(reports) {
 if (process.send) {
   const group = process.argv[2];
   assert.ok(['B', 'C'].includes(group));
-  process.send(await candidate(group));
+  const [, , , only, transcript] = process.argv;
+  process.send(await candidate(group, only ? only.split(',') : undefined, transcript || undefined));
   process.disconnect();
+} else if (process.env.MOMO_COMPARE_CASES) {
+  const ids = process.env.MOMO_COMPARE_CASES.split(',');
+  assert.ok(ids.every(id => holdout.some(s => s.id === id)));
+  const { replay: rows, ...rest } = await isolated('C', ids, process.env.MOMO_COMPARE_TRANSCRIPT);
+  console.log(JSON.stringify({ type: 'replay', ...rest, rows }));
 } else {
   process.exitCode = await archiveComparison(
     join(root, '.review-kits'),

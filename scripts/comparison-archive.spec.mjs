@@ -10,7 +10,7 @@ const meta = {
   model: 'qwen3:8b',
   digest: '1'.repeat(64),
   batch: {
-    set: 'comparison-4',
+    set: 'comparison-5',
     candidateGuidance: 'test-1',
     build: 'a'.repeat(64),
     calendar,

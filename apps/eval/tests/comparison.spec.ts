@@ -1,7 +1,9 @@
 import { expect, test, vi } from 'vitest';
 import { createHash } from 'node:crypto';
+import { invitesQuestion } from '@meetmomo/momo-core';
 import { holdout } from '../dist/comparison-holdout.js';
 import { nextHoldout } from '../dist/comparison-next.js';
+import { independentHoldout } from '../dist/comparison-independent.js';
 import {
   counterexamples,
   recommend,
@@ -10,7 +12,7 @@ import {
   runSituation,
   situations
 } from '../dist/comparison.js';
-import { lettaArm, productArm } from '../dist/comparison-arms.js';
+import { candidateGuidance, guidedMessage, lettaArm, productArm } from '../dist/comparison-arms.js';
 import { candidate } from '../dist/letta-candidate.js';
 
 test('208.3 · 20 组固定情境中英各半，长期纠正都能通过校验，反例覆盖临时、拒绝、撤回和跨账号', () => {
@@ -419,6 +421,32 @@ test('208 · 只按当轮消息和已确认的偏好指导生成，输入检查�
   expect(screen).toHaveBeenNthCalledWith(2, share);
   expect(review).toHaveBeenNthCalledWith(2, modelReply);
   await identity.close();
+});
+
+test('208 · 候选指引 -2 版本号写入批次头，邀请只允许一个问号，规则漏检的邀请不被少追问要求压制', () => {
+  expect(candidateGuidance).toBe('turn-language-and-questions-2');
+  const unrecognized = ['Pick a detail about the river and ask me one question about it.', '挑个细节问我一个问题吧。'];
+  for (const input of unrecognized) {
+    expect(invitesQuestion(input)).toBe(false);
+    for (const fewer of [true, false]) {
+      const message = guidedMessage(input, fewer);
+      expect(message.startsWith(input + '\n')).toBe(true);
+      expect(message).toMatch(/ask exactly one short question|只问一个简短的问题/);
+    }
+  }
+  expect(guidedMessage('Please ask me one question about the river.', true)).toMatch(/single question mark/);
+  expect(guidedMessage('请只问我一个问题，关于那条河。', true)).toContain('只用一个问号');
+  // A general request for no questions now keeps its full force, and so does the fewer-question habit
+  // for a plain share. Only the plain-share wording yields to an explicit request in the message.
+  expect(guidedMessage('Today please do not ask follow-up questions.', false)).not.toMatch(/ask exactly one/);
+  expect(guidedMessage('I walked along the river.', true)).toContain('without asking a question');
+  expect(guidedMessage('I walked along the river.', false)).not.toContain('without asking');
+  // Guidance derives only from the turn: it never contains an id, topic check or expected answer.
+  for (const s of independentHoldout) {
+    const message = guidedMessage(s.invitation, true);
+    expect(message).not.toContain(s.id);
+    expect(message.replace(s.invitation, '')).not.toMatch(s.topic);
+  }
 });
 
 test('208 · B/C 只有明确追问个人兴趣时才投影兴趣，结束或失败后恢复原授权偏好', async () => {
