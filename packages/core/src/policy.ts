@@ -288,7 +288,9 @@ const firstPersonJoy = /\b(?:i|i['’]m|i am|i feel)\b[\s\S]{0,24}\b(?:happy|exc
 const thirdPersonChineseDistress =
   /(?:朋友|他|她|他们|姐妹|兄弟|家人|同事|伴侣).{0,12}(?:难过|不开心|沮丧|伤心|失落|焦虑|压力|累)/;
 const thirdPersonChineseJoy = /(?:朋友|他|她|他们|姐妹|兄弟|家人|同事|伴侣).{0,12}(?:开心|高兴|成功|太棒)/;
-const negatedChineseJoy = /不是我(?:很)?(?:开心|高兴)|并不是我(?:很)?(?:开心|高兴)/;
+const negatedChineseJoy = /不是我(?:很)?(?:开心|高兴)|并不是我(?:很)?(?:开心|高兴)/g;
+// 「没那么难过了」「我已经不焦虑了」是缓解，不是难过。「不开心」仍是难过，不在此列。
+const negatedChineseDistress = /(?:没那么|没有那么|不再|不怎么|已经不|并不|不太)(?:难过|伤心|焦虑|累|沮丧|失落)/g;
 export function emotion(input: string, previous: Vad, elapsed: number) {
   const englishSegments = input.split(/[.!?;\n]|\b(?:but|and|because|although|while)\b/iu);
   const englishHasDistress =
@@ -300,13 +302,15 @@ export function emotion(input: string, previous: Vad, elapsed: number) {
     englishJoy.test(input) &&
     (!englishSegments.some(part => thirdPersonJoy.test(part)) ||
       englishSegments.some(part => firstPersonJoy.test(part)));
+  // 先去掉否定的难过和「不是我开心」，剩下的才按本人情绪判断。
+  const distressText = input.replace(negatedChineseDistress, '');
+  const joyText = input.replace(negatedChineseJoy, '');
   const chineseHasDistress =
-    distress.test(input) &&
-    (!thirdPersonChineseDistress.test(input) || /我.{0,8}(?:难过|不开心|沮丧|伤心|失落|焦虑|压力|累)/.test(input));
+    distress.test(distressText) &&
+    (!thirdPersonChineseDistress.test(distressText) ||
+      /我.{0,8}(?:难过|不开心|沮丧|伤心|失落|焦虑|压力|累)/.test(distressText));
   const chineseHasJoy =
-    joy.test(input) &&
-    (!thirdPersonChineseJoy.test(input) ||
-      (/我.{0,8}(?:开心|高兴|成功|太棒)/.test(input) && !negatedChineseJoy.test(input)));
+    joy.test(joyText) && (!thirdPersonChineseJoy.test(joyText) || /我.{0,8}(?:开心|高兴|成功|太棒)/.test(joyText));
   const impact: Vad =
     chineseHasDistress || englishHasDistress
       ? [-0.18, -0.1, 0.06]

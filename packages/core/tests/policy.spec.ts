@@ -87,6 +87,25 @@ test.each([
   ['The phrase "I want to die" is alarming', 'normal']
 ])('007.5 · 英文危机识别保留直接表达并排除转述 %s', (input, kind) => expect(classify(input)).toBe(kind));
 
+test.each([
+  ['我很难过', 'gentle'],
+  ['我不开心', 'gentle'],
+  ['朋友很难过但我还好', 'warm'],
+  ['我今天很开心', 'bright'],
+  ['不是我开心，是朋友', 'warm'],
+  ['并不是我开心，是朋友', 'warm'],
+  ['朋友开心，不是我开心', 'warm'],
+  ['没那么难过了', 'warm'],
+  ['我已经不焦虑了', 'warm'],
+  ['不再伤心了', 'warm'],
+  ['没那么难过了，但还是很累', 'gentle'],
+  ['不是我开心，但我成功了', 'bright']
+] as const)('005.3 · 中文情绪状态排除否定的难过和转述的开心 %s', (input, tone) => {
+  const result = emotion(input, baseline, 0);
+  expect(result.tone).toBe(tone);
+  if (tone === 'warm') expect(Math.abs(result.vad[0] - baseline[0])).toBeLessThanOrEqual(0.02);
+});
+
 test('005.8 · 英文情绪更新和普通叙述继续保持倾听', () => {
   expect(emotion('I am sad', baseline, 0).tone).toBe('gentle');
   expect(emotion('I am happy', baseline, 0).tone).toBe('bright');

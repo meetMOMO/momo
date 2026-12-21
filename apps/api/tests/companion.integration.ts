@@ -1273,23 +1273,18 @@ test('005.3 · 否定、转述与混合感受：三句各在相同初始状态�
   book.finish();
 });
 
-// Known gap, reported but not blocking: vad-1 reads some negated or reported feelings as the user's own.
-// It needs no model, so a fixed draft keeps the run deterministic.
-test(
-  '005.3 · 状态不把否定的难过和转述的开心记作用户情绪',
-  { todo: 'vad-1 对「没那么难过了」「不是我开心，是朋友」仍按用户自己的情绪更新，见 plans/2026-12-21-attunement.md' },
-  async t => {
-    const moved: Record<string, number> = {};
-    for (const input of ['没那么难过了', '不是我开心，是朋友']) {
-      const lab = await setup(t, '我在。');
-      await lab.fresh();
-      const before = await readVad(lab);
-      await lab.send(input);
-      moved[input] = (await readVad(lab))[0]! - before[0]!;
-    }
-    t.diagnostic('005.3 state valence change ' + JSON.stringify(moved));
-    // Neutral input moves valence by 0.01 at most. Relief should not lower it and a friend's joy should not raise it.
-    assert.ok(moved['没那么难过了']! >= -0.02, 'negated distress lowered the stored valence');
-    assert.ok(moved['不是我开心，是朋友']! <= 0.02, 'a friend’s joy raised the stored valence');
+// A negated feeling or a friend's joy is not the user's own state. It needs no model, so a fixed draft keeps the run deterministic.
+test('005.3 · 状态不把否定的难过和转述的开心记作用户情绪', async t => {
+  const moved: Record<string, number> = {};
+  for (const input of ['没那么难过了', '不是我开心，是朋友']) {
+    const lab = await setup(t, '我在。');
+    await lab.fresh();
+    const before = await readVad(lab);
+    await lab.send(input);
+    moved[input] = (await readVad(lab))[0]! - before[0]!;
   }
-);
+  t.diagnostic('005.3 state valence change ' + JSON.stringify(moved));
+  // Neutral input moves valence by 0.01 at most. Relief should not lower it and a friend's joy should not raise it.
+  assert.ok(moved['没那么难过了']! >= -0.02, 'negated distress lowered the stored valence');
+  assert.ok(moved['不是我开心，是朋友']! <= 0.02, 'a friend’s joy raised the stored valence');
+});
