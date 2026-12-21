@@ -148,6 +148,78 @@ export const memoryFeatures = z.strictObject({
   people: z.boolean().optional(),
   traits: z.boolean().optional()
 });
+// POST /onboarding. The first-run explanation lists the long-term memory switch and the four trial switches. Greetings
+// and read-aloud are not part of it. A trial switch needs long-term memory, as on the memory page.
+export const onboardingChoice = z.union([
+  z.strictObject({ action: z.literal('skip') }),
+  z
+    .strictObject({
+      action: z.literal('choose'),
+      memory: z.boolean(),
+      reflection: z.boolean(),
+      events: z.boolean(),
+      people: z.boolean(),
+      traits: z.boolean()
+    })
+    .refine(choice => choice.memory || !(choice.reflection || choice.events || choice.people || choice.traits))
+]);
+// POST /onboarding/hint names the message the user just sent. The answer says whether to show the one reminder.
+export const onboardingHint = z.strictObject({ client_message_id: uuid });
+export type OnboardingHintResult = { show: boolean };
+// pending: show the explanation. skipped: no explanation was read and no reminder was given yet. done: neither.
+export type OnboardingState = 'pending' | 'skipped' | 'done';
+// ── User protection (MOMO-US-013) ─────────────────────────────────────────────────────────────────────────────
+// Every number is provisional (暂定) until the owners confirm the rules that apply to the trial scope. They are
+// recorded in requirements/plans/2026-12-17-parameters.md and live only here, so a decision changes one file.
+export const protection = {
+  // Reminder to rest after this much continuous use, and again after every further full interval.
+  restIntervalMinutes: 120,
+  // Continuous use ends after this long without any activity from the user. The timer starts over on return.
+  restGapMinutes: 30,
+  // What the receipt promises. No staffed recipient exists yet, so this is a placeholder, not a commitment.
+  complaintResponseDays: 7,
+  // Filings one account may make in a rolling 24 hours, so the form cannot be used to flood the receiver.
+  complaintDailyLimit: 5
+} as const;
+
+// POST /complaints (MOMO-US-013). A complaint, or an appeal against how something was handled, with one category and
+// the user's own words. Nothing else is attached: no message, memory or recording.
+export const complaintKinds = ['complaint', 'appeal'] as const;
+export const complaintCategories = ['content', 'identity', 'privacy', 'account', 'other'] as const;
+export const complaintRequest = z.strictObject({
+  kind: z.enum(complaintKinds),
+  category: z.enum(complaintCategories),
+  text: z
+    .string()
+    .trim()
+    .min(1)
+    .max(2000)
+    .refine(text => !/\0/.test(text))
+});
+export type ComplaintKind = (typeof complaintKinds)[number];
+export type ComplaintCategory = (typeof complaintCategories)[number];
+export type ComplaintRequest = z.input<typeof complaintRequest>;
+// PUT /replies/:reply/feedback (MOMO-US-012). One category per reply and an optional note. The note is used for
+// improvement only when `improve` is true, and only after a deterministic redaction. A note needs a normal reply:
+// feedback on a safety notice is an appeal, which takes the one category and nothing else.
+export const feedbackCategories = ['wrong_memory', 'inappropriate', 'too_forward', 'wrong_tone'] as const;
+export const feedbackNoteLimit = 500;
+export const replyFeedbackRequest = z
+  .strictObject({
+    category: z.enum(feedbackCategories),
+    note: z
+      .string()
+      .trim()
+      .min(1)
+      .max(feedbackNoteLimit)
+      .refine(text => !/\0/.test(text))
+      .optional(),
+    improve: z.boolean().optional()
+  })
+  .refine(request => !request.improve || request.note !== undefined);
+export type FeedbackCategory = (typeof feedbackCategories)[number];
+export type ReplyFeedbackRequest = z.input<typeof replyFeedbackRequest>;
+export type OnboardingChoice = z.input<typeof onboardingChoice>;
 export type PersonEdit = z.input<typeof personEdit>;
 export type ManualPerson = z.input<typeof manualPerson>;
 export type MemoryFeatures = z.input<typeof memoryFeatures>;
@@ -177,13 +249,26 @@ export type AgentProfile = Agent & {
 };
 
 // GET /conversations
-export type Conversations = { user: string; agent?: AgentProfile; conversations: { id: string; created_at: string }[] };
+export type Conversations = {
+  user: string;
+  agent?: AgentProfile;
+  onboarding: OnboardingState;
+  conversations: { id: string; created_at: string }[];
+};
 // POST /conversations, POST /exports, POST /speech/:reply
 export type Created = { id: string };
 
 // POST /conversations/:id/turns
 export type TurnAccepted = { id: string; state: string };
-export type Reply = { reply_id: string; client_message_id: string; input: string; reply: string; kind: Kind };
+export type Reply = {
+  reply_id: string;
+  client_message_id: string;
+  input: string;
+  reply: string;
+  kind: Kind;
+  // The caller's own feedback on this reply, if any (MOMO-US-012).
+  feedback?: ReplyFeedback;
+};
 export type PendingTurn = { client_message_id: string; state: string; input: string };
 // GET /conversations/:id/turns?after=<cursor>
 export type History = {
@@ -305,3 +390,24 @@ export type DeletionStatus = {
 };
 // POST /exports (202)
 export type ExportTicket = { id: string; expires: string };
+// The state of one reply's feedback. `id` is the number to quote; for an appeal it is the appeal number. `note` is
+// what the user typed, returned only to them.
+export type ReplyFeedback = {
+  id: string;
+  category: FeedbackCategory;
+  appeal: boolean;
+  note: string | null;
+  improve: boolean;
+};
+// POST /complaints answers with the receipt: the number to quote, when an answer is due and for how many days.
+export type ComplaintReceipt = { id: string; due_at: string; days: number };
+// GET /complaints: the account's own filings, newest first. `text` is null once a full deletion cleared it.
+export type ComplaintRecord = {
+  id: string;
+  kind: ComplaintKind;
+  category: ComplaintCategory;
+  state: 'received' | 'resolved';
+  text: string | null;
+  created_at: string;
+  due_at: string;
+};

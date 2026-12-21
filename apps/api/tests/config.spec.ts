@@ -31,6 +31,7 @@ test('operator settings are parsed once; blank values mean unset', () => {
     ...developer,
     DATABASE_POOL_MAX: '16',
     MOMO_RECHECK_MS: '500',
+    MOMO_BUILD: 'abc123',
     MOMO_OLLAMA_ORIGIN: 'http://127.0.0.1:11434/',
     MOMO_OLLAMA_MODEL: 'qwen3:14b',
     MOMO_INTENT_MODEL: 'qwen3:14b',
@@ -39,6 +40,9 @@ test('operator settings are parsed once; blank values mean unset', () => {
   });
   expect(config.database.poolMax).toBe(16);
   expect(config.engine.recheckMs).toBe(500);
+  expect(config.engine.build).toBe('abc123');
+  expect(loadConfig({ ...developer, MOMO_BUILD: '' }).engine.build).toBeUndefined();
+  expect(() => loadConfig({ ...developer, MOMO_BUILD: 'has space' })).toThrow();
   expect(config.local?.ollama).toEqual({ origin: 'http://127.0.0.1:11434', model: 'qwen3:14b' });
   expect(config.local?.intent).toEqual({ model: 'qwen3:14b', timeoutMs: undefined, trial: false });
   // A trial of an unevaluated model must be declared (MOMO-US-209 AC4).

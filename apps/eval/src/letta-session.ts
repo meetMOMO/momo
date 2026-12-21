@@ -76,3 +76,77 @@ export function uniqueConversation(seen: Set<string>) {
     seen.add(id);
   };
 }
+
+// Per-reply cleanup for a companion replica. The local SDK has no call that deletes one
+// conversation, only an agent delete that cascades to its conversations. A reply therefore
+// runs on a throwaway agent built from the rendered projection, and that agent is deleted
+// before the reply is released. The receipt carries opaque local ids only.
+export type ReplyReceipt = { agentId: string; conversationId: string | null; state: 'cleaned' | 'failed' };
+
+export type ReplyClient = LettaClient & {
+  agents: { delete(agentId: string): Promise<void>; list(options: Record<string, never>): Promise<{ id: string }[]> };
+  conversations: { retrieve(conversationId: string): Promise<unknown> };
+};
+
+export class ReplyCleanupError extends Error {
+  constructor(readonly receipt: ReplyReceipt) {
+    super('Reply session cleanup failed');
+  }
+}
+
+// Delete the agent, then prove that the agent and its conversation no longer resolve.
+export async function discardReply(
+  client: Pick<ReplyClient, 'agents' | 'conversations'>,
+  agentId: string,
+  conversationId: string | null
+): Promise<ReplyReceipt> {
+  let state: ReplyReceipt['state'] = 'failed';
+  try {
+    await client.agents.delete(agentId);
+    const listed = await client.agents.list({});
+    const gone = !listed.some(agent => agent.id === agentId);
+    const closed =
+      conversationId === null ||
+      (await client.conversations.retrieve(conversationId).then(
+        () => false,
+        () => true
+      ));
+    if (gone && closed) state = 'cleaned';
+  } catch {
+    // The receipt stays failed. Deleting again is safe.
+  }
+  return { agentId, conversationId, state };
+}
+
+export async function replyOnce(
+  client: ReplyClient,
+  agentOptions: Record<string, unknown>,
+  input: string,
+  register: (id: string) => void,
+  options: { signal?: AbortSignal; receipt?: (receipt: ReplyReceipt) => void } = {}
+) {
+  const agentId = await client.createAgent(agentOptions);
+  let conversationId: string | null = null;
+  let reply: string | undefined;
+  let failure: unknown;
+  try {
+    reply = await askOnce(
+      client,
+      agentId,
+      input,
+      id => {
+        conversationId = id;
+        register(id);
+      },
+      { signal: options.signal }
+    );
+  } catch (error) {
+    failure = error;
+  }
+  const receipt = await discardReply(client, agentId, conversationId);
+  options.receipt?.(receipt);
+  // A reply is released only after its session is gone.
+  if (receipt.state !== 'cleaned') throw new ReplyCleanupError(receipt);
+  if (reply === undefined) throw failure;
+  return { reply, receipt };
+}

@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
-import type { FactKey } from '@meetmomo/momo-core';
-import type { AboutMe, MemoryScope } from '@meetmomo/momo-contract';
+import { exportNotice, type FactKey } from '@meetmomo/momo-core';
+import type { AboutMe, MemoryFeatures, MemoryScope } from '@meetmomo/momo-contract';
+import { clearComplaintText, complaintRecord } from './complaints.js';
+import { exportFeedback } from './feedback.js';
 import { memoryList } from './memory.js';
 import { candidateList } from './candidates.js';
 import { correctedCities, dropSources } from './understanding.js';
@@ -36,6 +38,36 @@ export async function consent(tx: Transaction, a: Account, allowed: boolean) {
   );
   await tx.execute(sql`update conversations set revision=revision+1 where user_id=${a.user_id}`);
   await tx.execute(sql`update exports set revoked_at=clock_timestamp(),body=null where user_id=${a.user_id}`);
+}
+type FeatureAccount = Pick<Account, 'user_id' | 'memory'> & Record<keyof Required<MemoryFeatures>, boolean>;
+// Every switch needs long-term memory (`memory` is the value in force, not necessarily the one `a` was read with).
+// Turning one off stops new proposals and drops undecided ones, including evidence a trait was still collecting.
+// What the user already confirmed applies until they withdraw it. False means a switch was asked for without memory.
+export async function setFeatures(tx: Transaction, a: FeatureAccount, body: MemoryFeatures, memory = a.memory) {
+  if (!memory && (body.reflection || body.events || body.people || body.traits)) return false;
+  for (const [feature, kind] of [
+    ['reflection', 'habit'],
+    ['events', 'event'],
+    ['people', 'person'],
+    ['traits', 'trait']
+  ] as const) {
+    if (body[feature] === undefined || body[feature] === a[feature]) continue;
+    await tx.execute(sql`update accounts set ${sql.raw(feature)}=${body[feature]} where user_id=${a.user_id}`);
+    if (!body[feature])
+      await tx.execute(
+        sql`update memory_items set state='blocked',proposal=null where user_id=${a.user_id} and kind=${kind} and state in ('proposed','collecting')`
+      );
+  }
+  const [after] = (
+    await tx.execute<{ reflection: boolean; events: boolean; people: boolean; traits: boolean }>(
+      sql`select reflection,events,people,traits from accounts where user_id=${a.user_id}`
+    )
+  ).rows;
+  if (!after!.reflection && !after!.events && !after!.people && !after!.traits)
+    await tx.execute(
+      sql`update outbox set state='cancelled',lease_until=null where user_id=${a.user_id} and operation='reflect' and state in ('queued','processing','failed')`
+    );
+  return true;
 }
 // Preview and confirmation use exactly the same list under the account lock. The digest binds
 // optional selections and fragment changes, including a reply committed after preview.
@@ -212,6 +244,7 @@ export async function erase(
       );
   }
   await dropSources(tx, a.user_id, plan.turns);
+  if (full) await clearComplaintText(tx, a.user_id);
   if (full)
     await tx.execute(sql`update relations set agent_profile=agent_profile-'favoriteColor'-'companionFavoriteColor'-'companionFavoriteColorSource',agent_version=agent_version+1
       where user_id=${a.user_id} and agent_profile is not null`);
@@ -247,7 +280,7 @@ export async function erase(
     await tx.execute(sql`delete from relations where user_id=${a.user_id}`);
     await tx.execute(sql`delete from emotion_changes where user_id=${a.user_id}`);
     await tx.execute(
-      sql`update accounts set deleted_at=clock_timestamp(),memory=false,reflection=false,events=false,people=false,traits=false,memory_version=memory_version+1,speech=false,speech_version=speech_version+1,greeting=false,greeting_version=greeting_version+1,greeting_start=null,region='unknown',timezone=null,last_input=null,paused_at=null where user_id=${a.user_id}`
+      sql`update accounts set deleted_at=clock_timestamp(),memory=false,reflection=false,events=false,people=false,traits=false,memory_version=memory_version+1,speech=false,speech_version=speech_version+1,greeting=false,greeting_version=greeting_version+1,greeting_start=null,region='unknown',timezone=null,last_input=null,paused_at=null,onboarding=null,onboarding_at=null,memory_hint_at=null where user_id=${a.user_id}`
     );
   }
   return { id, proof };
@@ -294,8 +327,16 @@ export async function buildExport(tx: Transaction, id: string, at: Date) {
       order by m.source_no`)
   ).rows;
   const about = await aboutMe(tx, at);
+  // The user's own filings (MOMO-US-013). The same view the complaints page shows, text included while it is kept.
+  const complaints = (
+    await tx.execute(sql`select id,kind,category,state,body,created_at,due_at from complaints order by created_at,id`)
+  ).rows.map(row => complaintRecord(row as Parameters<typeof complaintRecord>[0]));
+  // The user's own feedback on replies they still have (MOMO-US-012). It names the reply by its id and holds no reply text.
+  const feedback = await exportFeedback(tx);
+  // Every reply says on its own that an AI wrote it, so a reply copied out of the file keeps the mark (013 AC2).
+  const marked = turns.rows.map(turn => ({ ...turn, reply_ai_generated: true }));
   await tx.execute(
-    sql`update exports set body=${JSON.stringify({ turns: turns.rows, facts, candidates, about })}::jsonb where id=${id} and revoked_at is null and expires_at>${at}`
+    sql`update exports set body=${JSON.stringify({ ai_generated: exportNotice, turns: marked, facts, candidates, about, complaints, feedback })}::jsonb where id=${id} and revoked_at is null and expires_at>${at}`
   );
 }
 

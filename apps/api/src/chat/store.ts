@@ -1,4 +1,12 @@
-import { asUser, sql, type AccountRow, type Database, type Transaction, type TurnRow } from '@meetmomo/momo-database';
+import {
+  asUser,
+  conversationFeedback,
+  sql,
+  type AccountRow,
+  type Database,
+  type Transaction,
+  type TurnRow
+} from '@meetmomo/momo-database';
 import { baseline, describe, version, type Kind, type Screening, type Vad } from '@meetmomo/momo-core';
 
 export type Session = { user: string; id: string };
@@ -8,7 +16,7 @@ export type Account = AccountRow;
 export type Turn = Omit<TurnRow, 'kind' | 'input'> & { kind: Kind; input: string };
 export type Relation = { version: number; vad: Vad; updated_at: string };
 export class Denied extends Error {
-  constructor(public status: 401 | 404 | 409 | 410 | 429 | 503) {
+  constructor(public status: 401 | 403 | 404 | 409 | 410 | 429 | 503) {
     super('unavailable');
   }
 }
@@ -48,11 +56,19 @@ export async function openSession(
   id: string,
   expires: Date,
   region: string,
-  timezone?: string
+  timezone?: string,
+  // Local accounts only: the credential version the password was checked against.
+  credential?: number
 ) {
   return asUser(db, user, async tx => {
     await tx.execute(sql`insert into accounts(user_id,region) values (${user},${region}) on conflict do nothing`);
     const account = await lockAccount(tx, user);
+    // A password change holds this same account lock. A login that checked the old password cannot get in after it.
+    if (
+      credential !== undefined &&
+      !(await tx.execute(sql`select 1 from local_credentials where user_id=${user} and version=${credential}`)).rowCount
+    )
+      throw new Denied(401);
     if (timezone && timezone !== account.timezone)
       await tx.execute(sql`update accounts set timezone=${timezone} where user_id=${user}`);
     await tx.execute(
@@ -144,11 +160,15 @@ export async function read(tx: Transaction, conversationId: string, after: numbe
     input: string;
   }>(sql`select client_message_id,state,input from turns
     where conversation_id=${conversationId} and state in ('queued','processing','paused') and removed_at is null order by source_no`);
+  // Each reply carries the caller's own feedback on it, so a reload shows what they already said (MOMO-US-012).
+  const feedback = replies.rows.length ? await conversationFeedback(tx, conversationId, after) : new Map();
   return {
     revision: info.revision,
     cursor: replies.rows.at(-1)?.cursor ?? after,
     more: replies.rows.length === 100,
-    replies: replies.rows,
+    replies: replies.rows.map(row =>
+      feedback.has(row.reply_id) ? { ...row, feedback: feedback.get(row.reply_id) } : row
+    ),
     pending: pending.rows
   };
 }

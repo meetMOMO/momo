@@ -202,7 +202,7 @@ export type SpeechState = {
   enabled: boolean;
   mode: Exclude<SpeechMode, false>;
 };
-export function announceChange(type: 'account' | 'agent' | 'speech' | 'conversation' = 'account') {
+export function announceChange(type: 'account' | 'agent' | 'speech' | 'conversation' | 'onboarding' = 'account') {
   const bus = new BroadcastChannel(accountChannel);
   bus.postMessage({ tab: tabId, type });
   bus.close();

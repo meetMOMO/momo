@@ -50,9 +50,19 @@ export const accounts = pgTable(
     events: boolean().notNull().default(false),
     // People and traits (MOMO-US-110, 111). Separately switched, off by default, and both require long-term memory.
     people: boolean().notNull().default(false),
-    traits: boolean().notNull().default(false)
+    traits: boolean().notNull().default(false),
+    // First-run explanation of what Momo can remember (MOMO-US-112). Only how it was resolved and when: null while
+    // still to be shown, 'chosen' after the user confirmed, 'skipped' when they went straight to chatting, and
+    // 'existing' for accounts that predate it. `memory_hint_at` is the one-time reminder for 'skipped' accounts.
+    // Neither column holds message content. Neither changes any switch.
+    onboarding: text(),
+    onboardingAt: instant('onboarding_at'),
+    memoryHintAt: instant('memory_hint_at')
   },
-  () => [isolation()]
+  t => [
+    isolation(),
+    check('valid_onboarding', sql`${t.onboarding} is null or ${t.onboarding} in ('chosen','skipped','existing')`)
+  ]
 ).enableRLS();
 
 // Only the local API can read password verifiers. Neither the worker nor exports need them.
@@ -61,7 +71,9 @@ export const localCredentials = pgTable(
   {
     userId: owned().primaryKey(),
     salt: text().notNull(),
-    verifier: text().notNull()
+    verifier: text().notNull(),
+    // Bumped by every password change. A login that verified an older value cannot open a session (MOMO-US-014).
+    version: integer().notNull().default(0)
   },
   () => [pgPolicy('local_owner', { to: 'momo_api', using: identity, withCheck: identity })]
 ).enableRLS();
@@ -133,6 +145,10 @@ export const turns = pgTable(
     committedAt: instant('committed_at'),
     persona: text(),
     policy: text(),
+    // Which build and which model produced this reply (MOMO-US-012). Labels only, so feedback can be counted per
+    // version. They stay when the text is removed, like persona and policy.
+    build: text(),
+    model: text(),
     usedKeys: text('used_keys')
       .array()
       .notNull()
@@ -419,6 +435,70 @@ export const manualPeople = pgTable(
     check(
       'manual_people_relation',
       sql`${t.relation} in ('father','mother','partner','child','sibling','grandparent','relative','friend','ex','colleague','manager','report','classmate','teacher','roommate','neighbor','pet')`
+    )
+  ]
+).enableRLS();
+
+// Complaints, appeals and exit requests (MOMO-US-013). The text is whatever the user chose to write; it is never
+// read by a model, a log or a job. `body` is cleared by a full deletion, which keeps only the receipt that proves a
+// complaint was filed. Nothing in a message, memory or recording is copied in.
+export const complaints = pgTable(
+  'complaints',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: owned(),
+    kind: text().notNull(),
+    category: text().notNull(),
+    body: text(),
+    state: text().notNull().default('received'),
+    createdAt: instant('created_at').notNull().defaultNow(),
+    dueAt: instant('due_at').notNull()
+  },
+  t => [
+    isolation(),
+    index('complaints_user').on(t.userId, t.createdAt),
+    check('complaints_kind', sql`${t.kind} in ('complaint','appeal')`),
+    check('complaints_category', sql`${t.category} in ('content','identity','privacy','account','other')`),
+    check('complaints_state', sql`${t.state} in ('received','resolved')`),
+    check('complaints_body', sql`${t.body} is null or char_length(${t.body}) between 1 and 2000`)
+  ]
+).enableRLS();
+
+// Feedback on one delivered reply (MOMO-US-012). It points at the reply and copies nothing from it: no input, no
+// reply text, no conversation id. `note` is what the user typed. `improvement` is the same note after the
+// deterministic redaction, present only while the user consents to its use for improvement. A trigger on turns
+// deletes the row when the reply is removed, whatever removed it. Withdrawing deletes the row.
+export const replyFeedback = pgTable(
+  'reply_feedback',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: owned(),
+    turnId: uuid('turn_id').notNull(),
+    category: text().notNull(),
+    // Feedback on a safety notice or support text is an appeal against over-blocking, not a quality signal.
+    appeal: boolean().notNull().default(false),
+    note: text(),
+    improvement: text(),
+    redaction: text(),
+    consentAt: instant('consent_at'),
+    build: text(),
+    model: text(),
+    persona: text(),
+    policy: text(),
+    createdAt: instant('created_at').notNull().defaultNow(),
+    updatedAt: instant('updated_at').notNull().defaultNow()
+  },
+  t => [
+    isolation(),
+    foreignKey({ columns: [t.userId, t.turnId], foreignColumns: [turns.userId, turns.id] }),
+    unique().on(t.userId, t.turnId),
+    index('reply_feedback_created').on(t.createdAt),
+    check('feedback_category', sql`${t.category} in ('wrong_memory','inappropriate','too_forward','wrong_tone')`),
+    check('feedback_appeal', sql`not ${t.appeal} or (${t.category} = 'inappropriate' and ${t.note} is null)`),
+    check('feedback_note', sql`${t.note} is null or char_length(${t.note}) between 1 and 500`),
+    check(
+      'feedback_improvement',
+      sql`(${t.improvement} is null and ${t.redaction} is null and ${t.consentAt} is null) or (${t.improvement} is not null and ${t.redaction} is not null and ${t.consentAt} is not null and ${t.note} is not null)`
     )
   ]
 ).enableRLS();

@@ -28,6 +28,33 @@ async function inventory(root: string) {
   return digest.digest('hex');
 }
 
+// SDK conversation files that still hold a marker. Every reply must leave none.
+async function transcripts(root: string) {
+  const found = [];
+  for (const file of await readdir(root, { recursive: true, withFileTypes: true })) {
+    if (!file.isFile()) continue;
+    const path = join(file.parentPath, file.name);
+    if (path.startsWith(join(root, 'store', 'conversations') + '/')) {
+      const hits = contains(await readFile(path));
+      if (hits.length) found.push(hits);
+    }
+  }
+  return found;
+}
+
+type Receipt = { agentId: string; conversationId: string | null; state: 'cleaned' | 'failed' };
+
+// One receipt per reply. Online deletion cannot close while any reply is uncleaned.
+class Ledger {
+  readonly receipts = new Map<string, Receipt>();
+  record(list: Receipt[]) {
+    for (const receipt of list) this.receipts.set(receipt.agentId, receipt);
+  }
+  open() {
+    return [...this.receipts.values()].filter(receipt => receipt.state !== 'cleaned');
+  }
+}
+
 // Inspect the offline store, including objects that are no longer at HEAD.
 // Positive controls are required before any cleanup can count as successful.
 async function inspect(root: string, main: string) {
@@ -40,17 +67,12 @@ async function inspect(root: string, main: string) {
       env: { PATH: process.env.PATH, HOME: join(root, 'home'), GIT_CONFIG_NOSYSTEM: '1', GIT_CEILING_DIRECTORIES: root }
     })
   );
-  const transcripts = [];
   for (const file of await readdir(root, { recursive: true, withFileTypes: true })) {
     if (!file.isFile()) continue;
     const path = join(file.parentPath, file.name);
     if (/\.log($|\.)|\/logs\//.test(path)) assert.deepEqual(contains(await readFile(path)), []);
-    if (path.startsWith(join(root, 'store', 'conversations') + '/')) {
-      const hits = contains(await readFile(path));
-      if (hits.length) transcripts.push(hits);
-    }
   }
-  return { profile, history, transcripts };
+  return { profile, history, transcripts: await transcripts(root) };
 }
 
 async function invoke(cwd: string, env: NodeJS.ProcessEnv, request) {
@@ -76,7 +98,7 @@ async function invoke(cwd: string, env: NodeJS.ProcessEnv, request) {
 
 // A private SDK home per account and revision. Revocation drops the complete
 // generation, including settings and logs, before another can be created.
-async function replica(source, projection, run) {
+async function replica(source, ledger: Ledger, projection, run) {
   const other = projection.user === source.peer.user;
   const check = async () => {
     if (!projection.entries.length || !(await source.current(projection.version, other)))
@@ -122,29 +144,61 @@ async function replica(source, projection, run) {
         runs: 1
       });
       const call = async request => invoke(cwd, isolated, request);
+      // Every reply, including one that fails authorization afterwards, is followed by a
+      // cleanup receipt and no SDK conversation file holding a marker.
       async function authorized(request, n: number) {
         await check();
         const before = requests.length;
         const result = await call(request);
         if (serverError) throw serverError;
         assert.deepEqual(requests.slice(before), Array(n).fill({ markers: expected, version: true, account: false }));
+        assert.equal(result.receipts.length, n);
+        ledger.record(result.receipts);
+        for (const receipt of result.receipts) assert.equal(receipt.state, 'cleaned');
+        assert.deepEqual(await transcripts(root), [], 'A reply left its session behind');
         await check();
         return result;
       }
       const ids = await authorized({ op: 'seed', text: rendered }, 2);
+      assert.notEqual(ids.receipts[0].agentId, ids.receipts[1].agentId);
       const inspectHere = () => inspect(root, ids.main);
       const initial = await inspectHere();
       assert.deepEqual(initial.profile, expected);
       assert.deepEqual(initial.history, expected);
-      assert.ok(initial.transcripts.length >= 2, 'Both SDK conversations must be present');
-      for (const hits of initial.transcripts) assert.deepEqual(hits, expected);
+      assert.deepEqual(initial.transcripts, []);
       const read = async (onRequest?: () => Promise<void>) => {
         duringRequest = onRequest;
         try {
-          return await authorized({ op: 'read', main: ids.main }, 1);
+          return await authorized({ op: 'reply', text: rendered }, 1);
         } finally {
           duringRequest = undefined;
         }
+      };
+      // Positive control: a reply whose delete call fails leaves its session on disk and an
+      // open receipt, so the scan above can fail and the ledger can block closure.
+      const unclean = async () => {
+        await check();
+        const before = requests.length;
+        const result = await call({ op: 'reply', text: rendered, fault: true });
+        if (serverError) throw serverError;
+        assert.deepEqual(requests.slice(before), [{ markers: expected, version: true, account: false }]);
+        assert.deepEqual(
+          result.receipts.map(receipt => receipt.state),
+          ['failed']
+        );
+        ledger.record(result.receipts);
+        const left = await transcripts(root);
+        assert.ok(left.length >= 1);
+        for (const hits of left) assert.deepEqual(hits, expected);
+      };
+      const repair = async () => {
+        for (const receipt of ledger.open()) {
+          const { receipt: repaired } = await call({ op: 'repair', ...receipt });
+          assert.equal(repaired.state, 'cleaned');
+          ledger.record([repaired]);
+        }
+        assert.deepEqual(ledger.open(), []);
+        assert.deepEqual(await transcripts(root), []);
       };
       const history = async () => {
         await authorized({ op: 'history', main: ids.main, text: rendered }, 0);
@@ -153,15 +207,17 @@ async function replica(source, projection, run) {
         assert.deepEqual(revised.history, expected);
       };
       const cleanup = async () => {
+        // Final sweep. Replies already cleaned themselves; nothing may be left to delete.
         const before = requests.length;
-        const result = await call({ op: 'delete', ...ids });
+        const result = await call({ op: 'sweep' });
         assert.equal(result.remaining, 0);
         assert.equal(requests.length, before);
+        assert.deepEqual(ledger.open(), []);
         const residual = await inspectHere();
         assert.deepEqual(residual.transcripts, []);
         assert.deepEqual(residual.history, expected);
       };
-      return await run({ read, history, cleanup, root, main: ids.main });
+      return await run({ read, unclean, repair, history, cleanup, root, main: ids.main });
     } finally {
       server.close();
       server.closeAllConnections();
@@ -172,12 +228,13 @@ async function replica(source, projection, run) {
 }
 
 export async function projectionStores(source) {
-  await replica(source, source.peer, async peer => {
+  const ledger = new Ledger();
+  await replica(source, ledger, source.peer, async peer => {
     let snapshot: string;
     const digest = await isolatedTrial(async cwd => {
       snapshot = join(cwd, 'offline');
       let saved;
-      const partial = await replica(source, source.mine, async original => {
+      const partial = await replica(source, ledger, source.mine, async original => {
         await duplicate(original.root, snapshot);
         saved = { digest: await inventory(snapshot), main: original.main };
         const copy = await inspect(snapshot, original.main);
@@ -199,7 +256,7 @@ export async function projectionStores(source) {
           assert.equal(await inventory(path), saved.digest);
           const stale = await inspect(path, saved.main);
           assert.deepEqual(stale.history, ['夏雨', '摄影', '跑步']);
-          assert.ok(stale.transcripts.length >= 2);
+          assert.deepEqual(stale.transcripts, []);
           assert.equal(await source.current(source.mine.version), false);
         });
         await missing(path);
@@ -208,10 +265,10 @@ export async function projectionStores(source) {
       const restored = await source.recover('name', partial);
       await quarantine();
       await assert.rejects(
-        replica(source, source.mine, () => assert.fail()),
+        replica(source, ledger, source.mine, () => assert.fail()),
         /Stale projection/
       );
-      const erased = await replica(source, restored, async rebuilt => {
+      const erased = await replica(source, ledger, restored, async rebuilt => {
         // Revoke while an authorized SDK request is already at the responder.
         // The reply must fail the post-generation authorization check.
         let after;
@@ -230,13 +287,22 @@ export async function projectionStores(source) {
       await quarantine();
       for (const old of [source.mine, restored, empty])
         await assert.rejects(
-          replica(source, old, () => assert.fail()),
+          replica(source, ledger, old, () => assert.fail()),
           /Stale projection/
         );
       return saved.digest;
     });
     await missing(snapshot);
-    await source.closeReceipts(digest);
+    // Online deletion may not close while a reply session is still uncleaned. Leave one
+    // such session on the other account's replica, expect the close to be refused, then
+    // repair it and close for real.
+    await peer.unclean();
+    assert.equal(ledger.open().length, 1);
+    await source.closeReceipts(digest, { open: () => ledger.open().length, repair: peer.repair });
+    assert.deepEqual(ledger.open(), []);
     await peer.read();
+    // Two seeds per account generation (3), plus three authorized reads, one unclean reply and the final read.
+    assert.equal(ledger.receipts.size, 10);
+    await peer.cleanup();
   });
 }

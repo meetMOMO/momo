@@ -50,6 +50,34 @@
       "when": 1797804904467,
       "tag": "0006_agent_color_recovery",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797836459080,
+      "tag": "0007_onboarding_consent",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797839314201,
+      "tag": "0008_account_credential_version",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797843319537,
+      "tag": "0009_user_complaints",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797847495929,
+      "tag": "0010_reply_feedback",
+      "breakpoints": true
     }
   ]
 }

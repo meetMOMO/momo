@@ -108,6 +108,12 @@ if (action === 'close') {
       otherColor,
       { user_id: 'revoked', manual: null, learned: '绿色', source: '1' }
     ]);
+    // 012: the snapshot predates every deletion, so it still holds the feedback of the five accounts that gave it.
+    const feedback = () => rows(sql`select user_id,improvement from reply_feedback order by user_id`);
+    assert.deepEqual(
+      (await feedback()).map(r => r.user_id),
+      ['all', 'city', 'color', 'control', 'revoked']
+    );
     const missing = journal.findLastIndex(e => JSON.parse(e.record).data.user_id === 'disabled');
     const missingColorClear = journal.findLastIndex(e => {
       const record = JSON.parse(e.record);
@@ -185,6 +191,14 @@ if (action === 'close') {
         assert.deepEqual(await rows(sql`select id from exports where user_id=${user} and body is not null`), []);
       }
     }
+    // 012: replaying the deletions removed the replies, and the trigger removed their feedback with them. The control's
+    // reply was never deleted, so its feedback and its consenting note are as they were.
+    assert.deepEqual(await feedback(), [{ user_id: 'control', improvement: '合成说明' }]);
+    // 013: the receipt of a full deletion survives, the text does not. The control keeps both.
+    assert.deepEqual(await rows(sql`select user_id,body from complaints order by user_id`), [
+      { user_id: 'all', body: null },
+      { user_id: 'control', body: '合成投诉' }
+    ]);
     assert.deepEqual(
       await rows(
         sql`select id from turns where user_id in ('city','color','all','revoked')
@@ -251,6 +265,8 @@ if (action === 'close') {
         assert.deepEqual(await query(sql`select id from greetings where hidden_at is null`), []);
         assert.deepEqual(await query(sql`select id from login_sessions`), []);
         assert.deepEqual(await query(sql`select user_id from relations`), []);
+        assert.deepEqual(await query(sql`select body from complaints`), [{ body: null }]);
+        assert.deepEqual(await query(sql`select id from reply_feedback`), []);
         assert.equal((await request(`/exports/${old.id}`)).status, 401);
         continue;
       }
@@ -298,6 +314,21 @@ if (action === 'close') {
           await send('我说错了，不是湖州，是扬州');
           assert.deepEqual(await query(sql`select source_no from memory_sources`), [{ source_no: 2 }]);
         }
+        // 012: feedback with a consenting note is in the snapshot. A later deletion removes the reply, and replaying
+        // that deletion on the restored copy must take the feedback with it. The control keeps its own.
+        if (['all', 'city', 'color', 'revoked', 'control'].includes(user)) {
+          const [turn] = await query(sql`select reply_id from turns where source_no=1`);
+          assert.equal(
+            (
+              await request(`/replies/${turn.reply_id}/feedback`, 'PUT', {
+                category: 'wrong_memory',
+                note: '合成说明',
+                improve: true
+              })
+            ).status,
+            200
+          );
+        }
         // Fixture-only role preferences. Two learned values refer to a source about to be removed
         // by either a scoped erasure or a conversation revocation. The control must keep its source.
         if (['all', 'city', 'control', 'revoked', 'cleared'].includes(user)) {
@@ -316,6 +347,12 @@ if (action === 'close') {
                 : { companionFavoriteColor: user === 'control' ? '紫色' : '绿色', companionFavoriteColorSource: 1 };
           await query(sql`update relations set agent_profile=${JSON.stringify(profile)}::jsonb where user_id=${user}`);
         }
+        // 013: the filing text is in the snapshot. A full deletion made afterwards must clear it again on restore.
+        if (['all', 'control'].includes(user))
+          assert.equal(
+            (await request('/complaints', 'POST', { kind: 'complaint', category: 'other', text: '合成投诉' })).status,
+            201
+          );
         // The dump predates the key split. Apply the relabel on the origin only after the dump.
         if (user === 'color')
           await query(sql`update memory_items set key='preference' where kind='fact' and key='color'`);
@@ -415,6 +452,7 @@ if (action === 'close') {
         const [out] = await query(sql`select id from outbox where operation='memory'`);
         const job = await takeJob(worker, 5000, String(out.id));
         if (user === 'control') {
+          assert.equal((await (await request(`${path}/turns`)).json()).replies[0].feedback.category, 'wrong_memory');
           assert.ok(await processJob(worker, job, new Date(), async () => ''));
           assert.match(await download(), /苏州/);
           continue;

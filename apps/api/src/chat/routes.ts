@@ -4,6 +4,7 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { streamSSE } from 'hono/streaming';
 import { sign, verify } from 'hono/jwt';
 import { z } from 'zod';
+import { proposals } from '@meetmomo/momo-core';
 import {
   sql,
   asUser,
@@ -12,6 +13,10 @@ import {
   erase,
   deletionProgress,
   exportFile,
+  fileComplaint,
+  putFeedback,
+  withdrawFeedback,
+  listComplaints,
   memoryList,
   candidateList,
   decide,
@@ -20,19 +25,30 @@ import {
   editManualPerson,
   aboutMe,
   removeConversationMemory,
-  isLocalUser
+  isLocalUser,
+  setFeatures,
+  skipOnboarding,
+  chooseOnboarding,
+  claimMemoryHint,
+  onboardingState
 } from '@meetmomo/momo-database';
 import {
+  complaintRequest,
   deletionRequest,
   deletionScope,
   loginRequest as login,
   memoryFeatures,
   manualPerson,
+  onboardingChoice,
+  onboardingHint,
   messageRequest as message,
   personEdit,
+  replyFeedbackRequest,
   uuid,
   type AgentProfile,
   type Channels,
+  type ComplaintReceipt,
+  type ComplaintRecord,
   type Conversations,
   type Created,
   type Decision,
@@ -43,12 +59,14 @@ import {
   type History,
   type MemoryStatus,
   type ModelResponse,
+  type OnboardingHintResult,
+  type ReplyFeedback,
   type TurnAccepted
 } from '@meetmomo/momo-contract';
 import { ticket, speechConsent, streamAudio } from './speech.js';
 import { speakerEmbedding, transcribe } from './local-voice.js';
 import { inbox, greetingConsent } from './greetings.js';
-import { localLogin } from './local-account.js';
+import { changePassword, localLogin } from './local-account.js';
 import { agentInput, readAgent, saveAgent } from './agent.js';
 import { authorized, conversation, Denied, openSession, read, register, type Session } from './store.js';
 import { requireAdmission, screenInput, type Engine } from './engine.js';
@@ -134,10 +152,11 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     attempts.check(name);
     let user: string;
     let timezone: string | undefined;
+    let credential: number | undefined;
     let region = 'unknown';
     try {
       if (config.local) {
-        ({ user, timezone } = await localLogin(db, body));
+        ({ user, timezone, credential } = await localLogin(db, body));
       } else {
         const parsed = login.parse(body);
         user = parsed.user;
@@ -159,7 +178,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     requireAdmission(engine, user);
     const id = crypto.randomUUID();
     const exp = Math.floor(Date.now() / 1000) + 3600;
-    await openSession(db, user, id, new Date(exp * 1000), region, timezone);
+    await openSession(db, user, id, new Date(exp * 1000), region, timezone, credential);
     const token = await sign({ ...claims, sub: user, jti: id, exp }, config.key, 'HS256');
     requireAdmission(engine, user);
     setCookie(c, cookie, token, { httpOnly: true, sameSite: 'Strict', path, maxAge: 3600 });
@@ -295,31 +314,36 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   app.put('/memory/features', async c => {
     const body = memoryFeatures.parse(await c.req.json());
     await authorized(db, c.get('session'), async (tx, a) => {
-      if (!a.memory && (body.reflection || body.events || body.people || body.traits)) throw new Denied(409);
-      for (const [feature, kind] of [
-        ['reflection', 'habit'],
-        ['events', 'event'],
-        ['people', 'person'],
-        ['traits', 'trait']
-      ] as const) {
-        if (body[feature] === undefined || body[feature] === a[feature]) continue;
-        await tx.execute(sql`update accounts set ${sql.raw(feature)}=${body[feature]} where user_id=${a.user_id}`);
-        if (!body[feature])
-          await tx.execute(
-            sql`update memory_items set state='blocked',proposal=null where user_id=${a.user_id} and kind=${kind} and state in ('proposed','collecting')`
-          );
-      }
-      const [after] = (
-        await tx.execute<{ reflection: boolean; events: boolean; people: boolean; traits: boolean }>(
-          sql`select reflection,events,people,traits from accounts where user_id=${a.user_id}`
-        )
-      ).rows;
-      if (!after!.reflection && !after!.events && !after!.people && !after!.traits)
-        await tx.execute(
-          sql`update outbox set state='cancelled',lease_until=null where user_id=${a.user_id} and operation='reflect' and state in ('queued','processing','failed')`
-        );
+      if (!(await setFeatures(tx, a, body))) throw new Denied(409);
     });
     return c.body(null, 204);
+  });
+  // First-run explanation (MOMO-US-112). Choosing applies the selected switches in one transaction. Skipping changes
+  // none. Either way it is decided once: later changes go through the memory page.
+  app.post('/onboarding', async c => {
+    const choice = onboardingChoice.parse(await c.req.json());
+    await authorized(db, c.get('session'), async (tx, a) => {
+      if (choice.action === 'skip') return skipOnboarding(tx, a);
+      if (!(await chooseOnboarding(tx, a, choice))) throw new Denied(409);
+    });
+    return c.body(null, 204);
+  });
+  // The one reminder for someone who skipped, after they said something Momo could remember. The page names the
+  // message it just sent. The same extraction rules that would run with memory on decide whether it qualifies, in
+  // memory only: nothing about the message is stored, and no switch changes. The reminder is claimed once.
+  app.post('/onboarding/hint', async c => {
+    const { client_message_id } = onboardingHint.parse(await c.req.json());
+    const show = await authorized(db, c.get('session'), async (tx, a) => {
+      if (onboardingState(a) !== 'skipped') return false;
+      const [turn] = (
+        await tx.execute<{ input: string | null }>(
+          sql`select input from turns where client_message_id=${client_message_id} and kind='normal' and state<>'removed' and input is not null limit 1`
+        )
+      ).rows;
+      if (!turn?.input || !proposals(turn.input, engine.clock()).length) return false;
+      return claimMemoryHint(tx, a);
+    });
+    return c.json({ show } satisfies OnboardingHintResult);
   });
   const decision = z.strictObject({
     revision: z.number().int().nonnegative(),
@@ -391,6 +415,44 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     const { id, expires } = await authorized(db, c.get('session'), (tx, a) => exportFile(tx, a, engine.clock()));
     return c.json({ id, expires: expires.toISOString() } satisfies ExportTicket, 202);
   });
+  // Complaints, appeals and exit requests (MOMO-US-013 AC5). Filing returns a number and when an answer is due. The
+  // text is stored for the account alone: it reaches no model, job or log, and a full deletion clears it.
+  app.post('/complaints', async c => {
+    const filing = complaintRequest.parse(await c.req.json());
+    const receipt = await authorized(db, c.get('session'), (tx, a) =>
+      fileComplaint(tx, a, { kind: filing.kind, category: filing.category, text: filing.text }, engine.clock())
+    );
+    if (!receipt) return c.json({ error: 'complaint_limit' }, 429);
+    return c.json(receipt satisfies ComplaintReceipt, 201);
+  });
+  app.get('/complaints', async c =>
+    c.json(
+      (await authorized(
+        db,
+        c.get('session'),
+        tx => listComplaints(tx, c.get('session').user),
+        'share'
+      )) satisfies ComplaintRecord[]
+    )
+  );
+  // Feedback on one delivered reply (MOMO-US-012). It touches the feedback row and nothing else: it does not change
+  // the reply, the turn, the screening or the account, queues no job and wakes no worker, so feedback on a safety
+  // notice is an appeal with a number and can never alter how that turn was handled or add a normal reply.
+  app.put('/replies/:reply/feedback', async c => {
+    const reply = uuid.parse(c.req.param('reply'));
+    const request = replyFeedbackRequest.parse(await c.req.json());
+    const result = await authorized(db, c.get('session'), (tx, a) =>
+      putFeedback(tx, a, reply, request, engine.clock())
+    );
+    if (result === 'missing') throw new Denied(404);
+    if (result === 'invalid') return c.json({ error: 'invalid_request' }, 400);
+    return c.json(result satisfies ReplyFeedback);
+  });
+  app.delete('/replies/:reply/feedback', async c => {
+    const reply = uuid.parse(c.req.param('reply'));
+    if (!(await authorized(db, c.get('session'), (tx, a) => withdrawFeedback(tx, a, reply)))) throw new Denied(404);
+    return c.body(null, 204);
+  });
   app.get('/exports/:id', async c => {
     const id = uuid.parse(c.req.param('id'));
     const file = await authorized(
@@ -408,6 +470,22 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     c.header('Content-Disposition', 'attachment; filename="momo.json"');
     return c.json(file.body);
   });
+  // Local accounts only. The failure budget is the login one, so a stolen login cannot guess the password here
+  // without the owner's attempts running out too. Every other login of the account ends with the change.
+  if (config.local)
+    app.post('/password', async c => {
+      const s = c.get('session');
+      const name = s.user.replace(/^local:/, '');
+      attempts.check(name);
+      try {
+        await changePassword(db, s, await c.req.json());
+      } catch (error) {
+        if (error instanceof Denied && error.status === 403) attempts.fail(name);
+        throw error;
+      }
+      attempts.clear(name);
+      return c.body(null, 204);
+    });
   app.post('/logout', async c => {
     const s = c.get('session');
     deleteCookie(c, cookie, { path });
@@ -417,9 +495,10 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   app.get('/conversations', async c => {
     const s = c.get('session');
     return c.json(
-      (await authorized(db, s, async tx => ({
+      (await authorized(db, s, async (tx, a) => ({
         user: s.user,
         ...(editableAgent ? { agent: await readAgent(tx, s.user) } : {}),
+        onboarding: onboardingState(a),
         conversations: (
           await tx.execute<{ id: string; created_at: string }>(
             sql`select id,created_at from conversations where revoked_at is null order by created_at desc`

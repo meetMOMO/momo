@@ -1,0 +1,271 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { X } from 'lucide-react';
+import {
+  complaintCategories,
+  complaintKinds,
+  protection,
+  type ComplaintCategory,
+  type ComplaintKind,
+  type ComplaintReceipt,
+  type ComplaintRecord
+} from '@meetmomo/momo-contract';
+import { api, localChat, RequestError } from './chat-api';
+import { fill } from './protection-notice';
+import { protectionCopy } from './protection-copy';
+import { check, touch, type RestRecord } from './rest-reminder';
+import type { UiLanguage } from './i18n';
+
+// User protection (MOMO-US-013): the complaint and exit panel, and the clock behind the rest reminder. The notice and
+// the reminder text are in protection-notice.tsx. None of them blocks the chat, and none reads what was said.
+const date = (iso: string, language: UiLanguage) => new Date(iso).toLocaleDateString(language);
+
+export function ProtectionPanel({
+  language,
+  expire,
+  close,
+  logout,
+  deleteData
+}: {
+  language: UiLanguage;
+  expire: () => void;
+  close: () => void;
+  logout: () => void;
+  deleteData: () => void;
+}) {
+  const text = protectionCopy[language].panel;
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [kind, setKind] = useState<ComplaintKind>('complaint');
+  const [category, setCategory] = useState<ComplaintCategory>('content');
+  const [body, setBody] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<keyof typeof text.errors>();
+  const [receipt, setReceipt] = useState<ComplaintReceipt>();
+  const [filed, setFiled] = useState<ComplaintRecord[]>();
+  useEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    return () => element.close();
+  }, []);
+  async function load() {
+    try {
+      setFiled(await api<ComplaintRecord[]>('/complaints'));
+    } catch (e) {
+      if (e instanceof RequestError && e.status === 401) expire();
+      else setFiled(previous => previous ?? []);
+    }
+  }
+  useEffect(() => {
+    void load();
+  }, []);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError(undefined);
+    setReceipt(undefined);
+    try {
+      const done = await api<ComplaintReceipt>('/complaints', 'POST', { kind, category, text: body });
+      setReceipt(done);
+      setBody('');
+      await load();
+    } catch (e) {
+      if (e instanceof RequestError && e.status === 401) return expire();
+      setError(
+        e instanceof RequestError && e.status === 429
+          ? 'limited'
+          : e instanceof RequestError && e.status === 400
+            ? 'invalid'
+            : 'unavailable'
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <dialog
+      className="agent-panel protection-panel"
+      lang={language}
+      ref={dialog}
+      aria-labelledby="protection-title"
+      aria-describedby="protection-intro"
+      onCancel={event => {
+        event.preventDefault();
+        if (!busy) close();
+      }}
+    >
+      <form onSubmit={submit}>
+        <div className="agent-heading">
+          <img src="/momo.svg" alt="" width="26" />
+          <h2 id="protection-title">{text.title}</h2>
+          <button type="button" aria-label={text.close} disabled={busy} onClick={close}>
+            <X size={19} />
+          </button>
+        </div>
+        <fieldset className="agent-body" disabled={busy}>
+          <p id="protection-intro">{text.intro}</p>
+          {localChat && <p className="protection-local">{text.localNote}</p>}
+          <label className="agent-field">
+            {text.kind}
+            <select
+              className="ui-select"
+              name="kind"
+              value={kind}
+              onChange={e => setKind(e.target.value as ComplaintKind)}
+            >
+              {complaintKinds.map(value => (
+                <option key={value} value={value}>
+                  {text.kinds[value]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="agent-field">
+            {text.category}
+            <select
+              className="ui-select"
+              name="category"
+              value={category}
+              onChange={e => setCategory(e.target.value as ComplaintCategory)}
+            >
+              {complaintCategories.map(value => (
+                <option key={value} value={value}>
+                  {text.categories[value]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="agent-field">
+            {text.text}
+            <textarea
+              name="text"
+              rows={5}
+              maxLength={2000}
+              required
+              value={body}
+              onChange={e => setBody(e.target.value)}
+            />
+            <small>{text.textHint}</small>
+          </label>
+          {receipt && (
+            <div className="protection-receipt" role="status">
+              <b>{fill(text.received, { id: receipt.id })}</b>
+              <span>{fill(text.due, { days: receipt.days, date: date(receipt.due_at, language) })}</span>
+              <span>{text.keep}</span>
+            </div>
+          )}
+          <section aria-label={text.history} className="protection-history">
+            <h3>{text.history}</h3>
+            {filed?.length ? (
+              <ul>
+                {filed.map(item => (
+                  <li key={item.id}>
+                    <code>{item.id}</code>
+                    <span>
+                      {text.kindNames[item.kind]} · {text.categories[item.category]} · {text.states[item.state]} ·{' '}
+                      {date(item.created_at, language)}
+                    </span>
+                    {item.text === null && <small>{text.cleared}</small>}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              filed && <p>{text.historyEmpty}</p>
+            )}
+          </section>
+          <section aria-label={text.exit} className="protection-exit">
+            <h3>{text.exit}</h3>
+            <div>
+              <button type="button" className="btn secondary" onClick={logout}>
+                {text.logout}
+              </button>
+              <button type="button" className="btn secondary" onClick={deleteData}>
+                {text.deleteData}
+              </button>
+            </div>
+          </section>
+        </fieldset>
+        <fieldset className="agent-footer" disabled={busy}>
+          {error && (
+            <p className="agent-alert" role="alert">
+              {fill(text.errors[error], { limit: protection.complaintDailyLimit })}
+            </p>
+          )}
+          <div className="agent-actions">
+            <button type="button" className="btn secondary" onClick={close}>
+              {text.close}
+            </button>
+            <button className="btn primary" disabled={!body.trim()}>
+              {busy ? text.sending : text.submit}
+            </button>
+          </div>
+        </fieldset>
+      </form>
+    </dialog>
+  );
+}
+
+// Continuous use is judged from what the user does in this browser, shared by its tabs through one small record
+// (account name and three timestamps). Reading, typing, clicking and touching all count. Nothing is read from the
+// conversation, and the reminder never changes the page it appears on: the draft, focus and scroll stay as they are.
+const storageKey = 'momo.rest';
+const checkEvery = 15_000;
+const writeEvery = 10_000;
+function load(): RestRecord | undefined {
+  try {
+    const value = JSON.parse(window.localStorage.getItem(storageKey) ?? 'null');
+    if (value && typeof value.user === 'string' && [value.start, value.last, value.next].every(Number.isFinite))
+      return value;
+  } catch {
+    /* private browsing, or a record from another version */
+  }
+}
+function save(record: RestRecord | undefined) {
+  try {
+    if (record) window.localStorage.setItem(storageKey, JSON.stringify(record));
+    else window.localStorage.removeItem(storageKey);
+  } catch {
+    /* the reminder still works for this page without it */
+  }
+}
+// Deleting all data removes it with the rest of what this browser kept about the account.
+export function clearRest() {
+  save(undefined);
+}
+// Hours of continuous use to announce, or undefined. `user` is the logged-in account, undefined before login.
+export function useRestReminder(user: string | undefined) {
+  const [hours, setHours] = useState<number>();
+  const memory = useRef<RestRecord | undefined>(undefined);
+  useEffect(() => {
+    if (!user) return;
+    const read = () => load() ?? (memory.current?.user === user ? memory.current : undefined);
+    const write = (record: RestRecord | undefined) => {
+      memory.current = record;
+      save(record);
+    };
+    const active = () => {
+      const now = Date.now();
+      const before = read();
+      // Typing is frequent. Keep the record fresh without rewriting it on every key.
+      if (before && before.user === user && now >= before.last && now - before.last < writeEvery) return;
+      write(touch(before, user, now));
+    };
+    const look = () => {
+      if (document.visibilityState !== 'visible') return;
+      const before = read();
+      const { record, hours: due } = check(before, user, Date.now());
+      if (record && before && record.next !== before.next) write(record);
+      if (due !== undefined) setHours(due);
+    };
+    active();
+    const events = ['pointerdown', 'keydown', 'touchstart', 'wheel'] as const;
+    for (const name of events) window.addEventListener(name, active, { passive: true, capture: true });
+    document.addEventListener('visibilitychange', look);
+    const timer = window.setInterval(look, checkEvery);
+    return () => {
+      for (const name of events) window.removeEventListener(name, active, { capture: true });
+      document.removeEventListener('visibilitychange', look);
+      window.clearInterval(timer);
+    };
+  }, [user]);
+  return { hours, dismiss: () => setHours(undefined) };
+}

@@ -38,7 +38,8 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 5173,
     strictPort: true,
-    proxy: { '/api': 'http://127.0.0.1:4870' },
+    // A parallel checkout runs its own API stack on another port.
+    proxy: { '/api': `http://127.0.0.1:${process.env.MOMO_API_PORT ?? 4870}` },
     headers: { 'X-Momo-Preview': 'static', 'X-Content-Type-Options': 'nosniff' }
   }
 });

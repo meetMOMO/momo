@@ -130,9 +130,10 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
           await tx.execute(sql`delete from login_sessions where user_id=${user}`);
           await tx.execute(sql`delete from local_credentials where user_id=${user}`);
           await tx.execute(sql`delete from greetings where user_id=${user}`);
+          await tx.execute(sql`update complaints set body=null where user_id=${user}`);
           await tx.execute(sql`update conversations set revoked_at=now() where user_id=${user}`);
           await tx.execute(
-            sql`update accounts set deleted_at=now(),memory=false,reflection=false,events=false,people=false,traits=false,speech=false,greeting=false,memory_version=memory_version+1,speech_version=speech_version+1,greeting_version=greeting_version+1,paused_at=null,last_input=null,timezone=null,region='unknown',greeting_start=null where user_id=${user}`
+            sql`update accounts set deleted_at=now(),memory=false,reflection=false,events=false,people=false,traits=false,speech=false,greeting=false,memory_version=memory_version+1,speech_version=speech_version+1,greeting_version=greeting_version+1,paused_at=null,last_input=null,timezone=null,region='unknown',greeting_start=null,onboarding=null,onboarding_at=null,memory_hint_at=null where user_id=${user}`
           );
         }
       }
