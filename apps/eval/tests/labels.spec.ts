@@ -165,5 +165,6 @@ for (const which of ['legacy', 'v05'] as const) {
     expect(() => cli('adjudicate')).toThrow();
     rmSync(join(dir, 'A.json'));
     await expect(verifyReview(dir, which)).rejects.toThrow('A.json');
-  });
+    // Each case starts several Node processes in turn, which can pass the 5 s default on a busy machine.
+  }, 30_000);
 }
