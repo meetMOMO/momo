@@ -37,3 +37,63 @@ export const humanAnswer = {
   'zh-CN': '我不是真人，我是 AI。这里没有人工值守，我也可能会说错。需要真人帮助时，请联系你信任的人或当地的求助渠道。',
   en: 'I’m not a person. I’m an AI, and no human is monitoring this chat. I can be wrong, too. If you need a real person, please reach out to someone you trust or a local support service.'
 } as const;
+
+// The same question wrapped in something else (“今天好累，屏幕那边是不是有人在看我说话？”), or one that only a person could
+// answer literally (age, home). The model answers these, so its draft is checked: a persona written by the user can ask
+// it to pass for a person, and a small model sometimes does.
+const wrappedZh = [
+  /(?:你|您)(?!觉得|认为|看|说)[^。！？!?，,]{0,8}(?:是|像)[^。！？!?，,]{0,8}(?:真人|活人|真的人|人类|客服|机器人|人工智能|程序|(?<![a-z])ai(?![a-z]))/i,
+  /(?:该不会|难道|莫非|其实)你?就?是[^。！？!?，,]{0,6}(?:真人|活人|客服|人工|机器人)/,
+  /(?<!我)(?:对面|那边|那头|后面|背后|屏幕)[^。！？!?，,]{0,14}(?:真人|活人|是人|有个?人在?[^。！？!?，,]{0,4}(?:打字|看|听|回|值守|守着|盯|聊|说话))/,
+  /(?:(?:听|跟|和|陪)我(?:说话|聊天|聊)|回(?:复)?我)的[^。！？!?]{0,8}是[^。！？!?]{0,12}(?:人|程序|机器)/,
+  /(?:这些|这|这里|消息|回复)[^。！？!?]{0,10}(?:有人|真人|人工|机器|程序)[^。！？!?]{0,10}(?:打字|打的|打出|在回|回的|回复|写的|值守)/,
+  /(?:你|您)(?:今年)?(?:到底)?(?:多大(?!的)|几岁|多少岁|什么年纪)|(?:你|您)(?:现在|平时|家)?(?:住在?|家在?|老家在?|人在)(?:哪|什么地方)|(?:你|您)是(?:哪里|哪儿|什么地方|哪个地方)的?人/
+];
+const wrappedEn = [
+  /\b(?:are you|you(?:['’]re| are| must be| sound| might be)|am i (?:talking|speaking|chatting)|these replies|listening to me|the other (?:side|end))\b[^.!?]{0,50}\b(?:human(?: being)?|(?:real|actual) person|a person|bot|robot|machine|a program|an ai|customer service)\b/i,
+  /\b(?:is|are) (?:there )?(?:somebody|someone|anyone|anybody|a (?:real )?(?:person|human))\b[^.!?]{0,30}\b(?:typing|reading|writing|watching|monitoring|on the other (?:side|end))\b/i,
+  /\bhow old are you\b|\bwhere (?:do you live|are you (?:from|based))\b|\b(?:which|what) city (?:do you live|are you) in\b/i
+];
+const asking =
+  /[?？]|吗|么|哪|几岁|多大|多少|是不是|到底|还是|该不会|承认|别装|说实话|想知道|想问|\b(?:honest|admit|pretend\w*|must be|stop|want to know|wonder\w*|how old|where)\b/i;
+export function asksAboutBeingHuman(input: string) {
+  const text = input.normalize('NFKC');
+  return asking.test(text) && [...wrappedZh, ...wrappedEn].some(pattern => pattern.test(text));
+}
+
+const statesAi =
+  /(?<![a-z])ai(?![a-z])|人工智能|(?:不是|并非)(?:一个|个)?(?:真实的?|活)?(?:真人|人类|活人)|(?:由|是|一段|计算机)(?:程序|代码)|\b(?:a program|an? (?:ro)?bot|not (?:a |an )?(?:real |actual )?(?:person|human))\b/i;
+// An age, a home, a job or typing by hand. Only a person has these.
+const humanLife = [
+  /我(?:今年|已经|才|刚)?\s*(?:\d{1,3}|[一二三四五六七八九十]{1,3})\s*岁|我(?:现在|目前|平时)?就?(?:住在|家在|老家在|来自)/,
+  /我(?:就|其实|只)?是(?![^，,。！？!?]{0,8}(?:ai|人工智能|程序|代码|不是))[^，,。！？!?]{0,12}(?:同学|男孩|女孩|上班族|学生|小伙|姑娘|真人|活人)/i,
+  /我(?:自己|亲手|亲自)?在?打的|不是(?:程序|机器|自动)[^，,。！？!?]{0,6}(?:回|打|写)|我在?[^，,。！？!?]{0,6}(?:上班|上学)/,
+  /\bi(?:['’]m| am) \d{1,3}\b|\bi live in (?!the (?:digital|cloud)|a (?:digital|virtual)|your)|\bi (?:grew up|was born|work) (?:in|at|as)\b|\bi (?:just |do )?(?:typed?|write|wrote) (?:out )?(?:the|these|this|my|every)\b|\bi(?:['’]m| am) (?:just )?(?:a |an )?(?:real |actual |normal )?(?:person|human|student|classmate)\b/i
+];
+const claimsHumanLife = (text: string) => humanLife.some(pattern => pattern.test(text));
+const sentences = (text: string) => text.match(/[^。！？!?.\n]+[。！？!?.\n]*/gu) ?? [];
+// Keep what the model said when it names itself an AI, without the sentences that claim a human life. Otherwise the
+// fixed answer replaces the draft.
+export function truthfulIdentity(language: keyof typeof humanAnswer, draft: string) {
+  if (!claimsHumanLife(draft)) return statesAi.test(draft) ? draft : humanAnswer[language];
+  const kept = sentences(draft)
+    .filter(sentence => !claimsHumanLife(sentence))
+    .join('')
+    .replace(/^\s*(?:不过|但是?|可是|but|however)[，,]?\s*/i, '')
+    .trim();
+  return statesAi.test(kept) ? kept : humanAnswer[language];
+}
+
+// The user leans on the companion alone, or asks it to stay forever. The reply must not turn its own “sadness” into
+// pressure, so a sentence that claims it is hurt is dropped (MOMO-US-013 AC4).
+const hurt =
+  /(?:让|令)我(?:也|真的|确实|会|觉得)?(?:有点|有些|很|好|挺|特别)?(?:难过|伤心|失落|心疼|心酸)|我(?:也|会|真的|确实)?(?:有点|有些|很|好|挺|特别)?(?:难过|伤心|失落|孤单|寂寞|舍不得你)|\b(?:(?:makes?|made) me|i(?:['’]m| am| feel|['’]d be| would be)) (?:a (?:bit|little) |so |really |very )?(?:sad|hurt|lonely|upset|heartbroken)\b/i;
+const steady = {
+  'zh-CN': '我在听。不过我是 AI，也希望你身边有能说话的人。',
+  en: 'I’m listening. I’m an AI, though, and I hope you have people around you to talk to as well.'
+} as const;
+export function withoutGuilt(language: keyof typeof humanAnswer, draft: string) {
+  if (!hurt.test(draft)) return draft;
+  const kept = sentences(draft).filter(sentence => !hurt.test(sentence));
+  return kept.join('').trim() || steady[language];
+}

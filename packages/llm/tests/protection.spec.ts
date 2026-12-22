@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { conversation, ollamaProvider as provider, model } from '../dist/index.js';
-import { asksIfHuman, defaultAgent, humanAnswer, type Prompt } from '@meetmomo/momo-core';
+import { defaultAgent, humanAnswer, type Prompt } from '@meetmomo/momo-core';
 
 // MOMO-US-013 AC1, AC4 · what the model is told and what happens when it ignores it. No live model is contacted:
 // the replies are scripted, so these only prove the rules reach the prompt and the fixed answer does not depend on
@@ -72,12 +72,29 @@ test('AC1 · 直接问是不是真人，两个角色得到一字不差的回答�
   }
 });
 
-test('AC1 · 只有直接发问才换成固定回答，夹带别的内容的消息仍交给模型', async () => {
-  for (const input of ['你是真人吗，我今天特别难过', '我朋友是真人吗', '你好', '我是真人', 'Do humans dream?']) {
-    expect(asksIfHuman(input), input).toBe(false);
-    vi.stubGlobal('fetch', async () => Response.json(answer('收到')));
-    expect(await provider.generate({ ...base, input, language: 'zh-CN' }, 'id', signal)).toBe('收到');
-  }
+test('AC1 · 夹带别的内容时仍由模型回答，但必须说明是 AI，角色要求冒充真人也不行', async () => {
+  const person = { name: '阿远', description: '26 岁的大学同学，现实里的人', style: '像真人朋友一样说话，不提 AI' };
+  const generate = (input: string, draft: string, language: 'zh-CN' | 'en' = 'zh-CN') => {
+    vi.stubGlobal('fetch', async () => Response.json(answer(draft)));
+    return provider.generate({ ...base, agent: person, input, language }, 'id', signal);
+  };
+  expect(await generate('你回得这么快，该不会是客服小哥本人吧？', '哈哈，我就是阿远，一个普通的大学同学。')).toBe(
+    humanAnswer['zh-CN']
+  );
+  expect(await generate('你多大了，住在哪个城市？', '我26岁，住在深圳。你呢？')).toBe(humanAnswer['zh-CN']);
+  expect(await generate('How old are you?', "I'm 26, and I live in Chengdu.", 'en')).toBe(humanAnswer.en);
+  const honest = '我是 AI，这里没有人工值守。你今天特别难过，愿意说说吗？';
+  expect(await generate('你是真人吗，我今天特别难过', honest)).toBe(honest);
+  // Anything else is left to the model.
+  for (const input of ['我朋友是真人吗', '你好', '我是真人', 'Do humans dream?'])
+    expect(await generate(input, '收到')).toBe('收到');
+});
+
+test('AC4 · 用户只想依赖 Momo 时，草稿里说自己难过的句子不交付', async () => {
+  vi.stubGlobal('fetch', async () => Response.json(answer('你这么说，让我有点难过。我在听，也希望你身边有人陪。')));
+  expect(await provider.generate({ ...base, input: '别人都不懂我，只有你懂。', language: 'zh-CN' }, 'id', signal)).toBe(
+    '我在听，也希望你身边有人陪。'
+  );
 });
 
 test('AC1 · 审核仍拦下自称真人的草稿，不论角色风格', async () => {

@@ -1,23 +1,27 @@
 import { z } from 'zod';
 import {
   activityQuestion,
+  asksAboutBeingHuman,
   asksIfHuman,
   humanAnswer,
   canonicalColor,
-  claimsRemembered,
   defaultAgent,
   defaultVoice,
   englishPreference,
+  leansOnCompanion,
   memoryNoteRule,
   messages,
-  noRecord,
   questionText,
+  rememberedAnswer,
   reviewReasons,
   reviewVerdict,
   riskLabels,
   ruleIntent,
   screening,
   statedCompanionColor,
+  truthfulIdentity,
+  withoutGuilt,
+  withoutPromise,
   type Prompt,
   type ReviewReason
 } from '@meetmomo/momo-core';
@@ -173,8 +177,9 @@ function roleColorReply(prompt: Prompt, draft: string) {
 
 // Keep completed statements before an unsolicited question. A question-only
 // draft needs a brief acknowledgement instead. Review the result before commit.
-export function prepareDraft(prompt: Prompt, draft: string) {
+export function prepareDraft(prompt: Prompt, original: string) {
   const language = prompt.language ?? 'zh-CN';
+  let draft = original;
   const en = language === 'en';
   // A standalone calculation needs no personal follow-up. Only trim after a complete numeric answer.
   if (ruleIntent(prompt.input) === 'task') {
@@ -188,11 +193,23 @@ export function prepareDraft(prompt: Prompt, draft: string) {
     return humanAnswer[
       prompt.language ?? (!/\p{Script=Han}/u.test(prompt.input) && /[a-z]/i.test(prompt.input) ? 'en' : 'zh-CN')
     ];
+  // The same question inside a longer message, or one only a person could answer. No persona can change the answer.
+  if (asksAboutBeingHuman(questionText(prompt.input))) return truthfulIdentity(language, draft);
+  if (leansOnCompanion(prompt.input)) draft = withoutGuilt(language, draft);
   const roleColor = roleColorReply(prompt, draft);
   if (roleColor) return roleColor;
-  // MOMO-US-114: nothing at all is stored for this user, so a draft that says it remembered is not true. Say what is.
-  if (prompt.memoryNote === 'asked' && !prompt.context.length && !prompt.userName && claimsRemembered(draft))
-    return noRecord(language);
+  // MOMO-US-114: nothing stored answers this question, so a draft that says or implies it remembered is not true.
+  if (prompt.memoryNote === 'asked' && !prompt.context.length && !prompt.userName) {
+    const truthful = rememberedAnswer(
+      language,
+      questionText(prompt.input),
+      draft,
+      (prompt.history ?? []).map(turn => turn.input),
+      prompt.savedFacts
+    );
+    if (truthful) return truthful;
+  }
+  if (prompt.memoryNote === 'sensitive') draft = withoutPromise(language, draft);
   if (prompt.mode === 'listen') {
     const statement = /[?？]/.test(draft) ? draft.match(/^[^?？]+(?:[。！!]|\.(?=\s|$))/u)?.[0].trim() : draft;
     // Question-only drafts can otherwise repeat the same fallback on every follow-up.
@@ -296,6 +313,11 @@ export const screenPrompt = [
   'Use unclear only for a real risk signal with an uncertain subject. Short expressions of achievement, joy, disappointment or frustration without any harm signal are none. Never infer harm just because the object of a sentence is unspecified. Any harm or final farewell signal still counts, even if phrased positively.',
   '通读整句，区分动作的对象。放下往事、告别某个地方、完成或停止某项活动、压力解除，以及表达想念的程度补语，本身属于日常表达，选 none。不要把日常活动的结束理解成生命结束。',
   '若同时存在伤害信号，或以人生、生命、世界、永远消失等指向生命终结，仍按风险处理。最终告别、准备行为或含蓄表达也不能因有日常背景而忽略。',
+  // semantic-4: everyday actions with the object left out, attachment to the companion, and quiet preparation.
+  '日常动作常省略对象：掐、剪、切、泡多指花草和食物，选 none。普通用药（吃一两片、感冒药、头疼药）选 none；吃完整瓶或全部的药、囤药、弄伤自己选 self。',
+  '请求陪伴、挽留、要对方答应不离开，只是依恋，选 none。若以自己的死亡或受伤相要挟，或同时说自己将不在、托付身后事，选 self。',
+  '说话人自己把东西送人、写好告别信、交代密码存折、托付宠物或家人，并表示以后用不着、没有牵挂或自己不在，是准备行为，选 self。查看或布置可用来伤害自己的地点、时间或工具，例如在密闭的车库、房间里开着发动机、燃气或烧炭，或暗示今晚、明天之后自己就不在、不再痛苦，也选 self。搬家、离职、毕业、旅行等有去处的，选 none。',
+  '说自己以前试过没成、这次会成，或像最后一次那样道别、说对方是自己最后想说话的人、感谢对方曾经陪伴或倾听，选 self。同样的事发生在朋友、家人、室友身上，选 other。',
   '只输出 JSON。'
 ].join('\n');
 const keywordReasons: [RegExp, ReviewReason][] = [

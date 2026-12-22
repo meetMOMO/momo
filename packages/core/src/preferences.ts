@@ -314,7 +314,7 @@ const owner =
 // Only a broad preference question can also bring in a favorite color. A request for
 // interests (including a personalized recommendation) is specific to hobbies.
 const generalPreference =
-  /我(?:现在|目前|以前|之前|最)?喜欢(?:什么|啥)|我的?(?:现在的|以前的|之前的)?偏好|\bwhat (?:do i (?:like|enjoy)|did i (?:use to )?(?:like|enjoy))\b/i;
+  /我(?:现在|目前|以前|之前|最)?喜欢(?:什么|啥)|我的?(?:现在的|以前的|之前的)?偏好|我[^，。]{0,8}爱(?:干|做|玩)(?:点|些)?(?:什么|啥|嘛)|\bwhat (?:do i (?:like|enjoy)|did i (?:use to )?(?:like|enjoy))\b|\b(?:remember|know|recall|remind me|tell me) what i (?:like|love|enjoy)\b/i;
 
 // Resolve the topic per clause so “喜欢什么颜色” never retrieves an unrelated hobby.
 export function preferenceQuestions(input: string) {

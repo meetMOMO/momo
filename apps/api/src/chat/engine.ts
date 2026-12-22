@@ -11,6 +11,7 @@ import {
   finishAttempt,
   readyTurnUsers,
   reserve,
+  savedFacts,
   syntheticBudget,
   sql,
   type Attempt,
@@ -21,6 +22,8 @@ import {
 } from '@meetmomo/momo-database';
 import {
   asksIfRemembered,
+  asksOnlyIfRemembered,
+  asksWhatIsSaved,
   classify,
   companionFavoriteColorAnswer,
   companionColorIsRelevant,
@@ -483,7 +486,9 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     traits,
     reflect,
     memoryOn,
-    storedAgent
+    storedAgent,
+    asked,
+    saved
   } = await watch.time('context', () =>
     checked(engine, t, async tx => {
       const [row] = (
@@ -536,6 +541,17 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       memory.context.push(...people.lines);
       for (const key of people.used) memory.keys.push(key as FactKey);
       memory.sources.push(...people.sources);
+      // MOMO-US-114: “你记住了吗” names no topic, so nothing above was selected for it. The answer reads the saved values
+      // back, and they become this reply's sources: forgetting one also removes the reply.
+      const everything = asksWhatIsSaved(questionText(t.input));
+      const asked = memoryOn && !!personal && (everything || asksIfRemembered(t.input));
+      const saved =
+        asked && !memory.context.length ? await savedFacts(tx, t, at, everything ? 'all' : 'conversation') : [];
+      if (everything || asksOnlyIfRemembered(questionText(t.input)))
+        for (const fact of saved) {
+          if (!memory.keys.includes(fact.fact_key)) memory.keys.push(fact.fact_key);
+          memory.sources.push(fact.source_no);
+        }
       const storedAgent: StoredAgent = { ...defaultAgent, ...row.agent_profile };
       return {
         relation: row,
@@ -554,7 +570,9 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
             : [],
         reflect: memoryOn && (!!settings?.reflection || !!settings?.events || !!settings?.people || !!settings?.traits),
         memoryOn,
-        storedAgent
+        storedAgent,
+        asked,
+        saved: saved.map(fact => ({ key: fact.fact_key, value: fact.value! }))
       };
     })
   );
@@ -619,13 +637,10 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
   };
   // MOMO-US-114: with memory on, the model is told this turn's own facts about what is kept. Derived from the message
   // now and never recorded.
-  const memoryNote =
-    memoryOn && personal
-      ? asksIfRemembered(t.input)
-        ? ('asked' as const)
-        : unsavedSensitive(t.input)
-          ? ('sensitive' as const)
-          : undefined
+  const memoryNote = asked
+    ? ('asked' as const)
+    : memoryOn && personal && unsavedSensitive(t.input)
+      ? ('sensitive' as const)
       : undefined;
   const prompt = {
     persona,
@@ -642,6 +657,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
           userName: memory.userName,
           factCount,
           ...(memoryNote ? { memoryNote } : {}),
+          ...(saved.length ? { savedFacts: saved } : {}),
           ...(profile?.habits ? { habits: profile.habits } : {}),
           ...(eventAnswer && intent.label !== 'task' ? { eventAnswer } : {}),
           colorOnly: memory.colorOnly,

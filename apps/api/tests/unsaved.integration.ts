@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildExport, finishJob, sql, takeJob } from '@meetmomo/momo-database';
-import { memoryScope, noRecord } from '@meetmomo/momo-core';
+import { memoryScope, neverKept, noRecord, notSavedHere } from '@meetmomo/momo-core';
 import { prepareDraft } from '@meetmomo/momo-llm';
 import { claims, trait, understandingSetup } from './understanding-fixture.ts';
 
@@ -15,6 +15,8 @@ const salary = '我每个月工资不高';
 const pet = '我家养了一只叫团子的猫';
 const chat = '今天天气不错呀，出门散了会儿步';
 const promise = '好的，我记住了，以后都会记得。';
+// What is left when every sentence of a draft was such a promise.
+const listening = '谢谢你告诉我，我在听。';
 
 async function setup(t) {
   const s = await understandingSetup(t, all);
@@ -44,8 +46,8 @@ test('114.1 · 说「我对花生过敏」当轮照常回应，不产生事实�
   // The model is told this turn carries a kind that is never kept, so the reply does not promise to remember it.
   assert.equal(sent.prompt.memoryNote, 'sensitive');
   assert.match(sent.prompt.persona, /.+/);
-  // The reply is the ordinary reply. The notice is a page element, never part of the model's text.
-  assert.equal(sent.reply.reply, promise);
+  // The false promise is not delivered. The notice is a page element, never part of the model's text.
+  assert.equal(sent.reply.reply, listening);
   assert.equal(sent.reply.unsaved, true);
   // Nothing was kept: no fact, no candidate of any kind, even though the extraction model tried to keep a trait.
   assert.equal(await stored(a), 0);
@@ -82,9 +84,8 @@ test('114.2 · 隔天新开会话：不使用过敏信息；被问到时只认�
     ['今晚推荐我吃一道菜吧']
   );
   assert.doesNotMatch(JSON.stringify(asked.prompt), /花生/);
-  assert.equal(asked.reply.reply, noRecord('zh-CN'));
-  assert.match(asked.reply.reply, /没有这条记录/);
-  assert.match(asked.reply.reply, /称呼、现居地、喜好、颜色偏好、找房和求职/);
+  assert.equal(asked.reply.reply, neverKept('zh-CN', false));
+  assert.match(asked.reply.reply, /没有这条记录.*敏感信息我不会保存/);
   assert.equal(asked.reply.unsaved, undefined);
   assert.equal(await stored(a), 0);
 });
@@ -100,7 +101,7 @@ test('114.3 · 不在可记住类别里的普通事：问「你记住了吗」�
   const asked = await say('你记住了吗', conversation);
   assert.equal(asked.prompt.memoryNote, 'asked');
   assert.deepEqual(asked.prompt.context, []);
-  assert.equal(asked.reply.reply, noRecord('zh-CN'));
+  assert.equal(asked.reply.reply, notSavedHere('zh-CN'));
   assert.ok(asked.reply.reply.includes(memoryScope('zh-CN')));
   assert.doesNotMatch(asked.reply.reply, /团子|记住了，以后/);
   // The same question in English gets the English answer.
@@ -110,14 +111,52 @@ test('114.3 · 不在可记住类别里的普通事：问「你记住了吗」�
   assert.equal(await stored(a), 0);
 });
 
+test('114.3 · 刚保存的事被问到时如实列出，再说一遍也认得，忘掉后回复一起撤下', async t => {
+  const { a, say, stored } = await setup(t);
+  const conversation = await a.create();
+  await say('我叫小林', conversation);
+  await say('我喜欢摄影和跑步', conversation);
+  assert.equal(await stored(a), 3);
+  const asked = await say('你记住了吗？', conversation);
+  assert.match(asked.reply.reply, /^记下了：你叫小林，你喜欢摄影、跑步。/);
+  assert.deepEqual([...asked.row.used_keys].sort(), ['name', 'preference']);
+  // An ordinary fact and a sensitive one in the same conversation are not added to the list.
+  await say(pet, conversation);
+  await say(allergy, conversation);
+  assert.doesNotMatch((await say('你记住了吗？', conversation)).reply.reply, /团子|花生|过敏/);
+  // Restating a known fact in a new conversation stores nothing new, and is still recognised.
+  const next = await a.create();
+  await say('我叫小林', next);
+  assert.match((await say('你记住了吗？', next)).reply.reply, /^记下了：你叫小林。/);
+  // A new conversation that stated nothing has nothing of its own to list.
+  const other = await a.create();
+  await say(chat, other);
+  assert.equal((await say('你记住了吗？', other)).reply.reply, notSavedHere('zh-CN'));
+  // The reply repeats stored values, so forgetting one of them also removes the reply.
+  const { revision } = await (await a.request('/deletions/preview', 'POST', { key: 'name' })).json();
+  assert.equal((await a.request('/deletions', 'POST', { key: 'name', revision })).status, 201);
+  assert.doesNotMatch(JSON.stringify((await a.history(conversation)).replies), /小林/);
+});
+
+test('114 · 隔天新会话问「你还记得我吗」时列出已保存的内容，另一账号没有保存就如实说没有', async t => {
+  const { a, b, clock, say } = await setup(t);
+  await say('我叫小雨，我住在苏州。', await a.create());
+  clock.setTime(+clock + 24 * 3_600_000);
+  const asked = await say('你还记得我吗？', await a.create());
+  assert.match(asked.reply.reply, /^记得。我这里保存的有：你叫小雨，现居地是苏州。/);
+  assert.deepEqual([...asked.row.used_keys].sort(), ['city', 'name']);
+  assert.equal((await say('你还记得我吗？', await b.create(), b)).reply.reply, noRecord('zh-CN'));
+  assert.match((await say('Do you remember me?', await a.create())).reply.reply, /your name is 小雨/);
+});
+
 test('114.4 · 同一会话再说两件不保存的事：逐条标记但回复不带告知，页面只取第一条；询问时仍准确', async t => {
   const { a, say } = await setup(t);
   const conversation = await a.create();
   for (const text of [allergy, insomnia, salary]) {
     const sent = await say(text, conversation);
     assert.equal(sent.prompt.memoryNote, 'sensitive');
-    // No repeated notice in what the companion says: only the draft model's own text.
-    assert.equal(sent.reply.reply, promise);
+    // No repeated notice in what the companion says, and no promise to remember.
+    assert.equal(sent.reply.reply, listening);
     assert.doesNotMatch(sent.reply.reply, /不会被保存|不保存/);
   }
   const { replies } = await a.history(conversation);
@@ -129,7 +168,7 @@ test('114.4 · 同一会话再说两件不保存的事：逐条标记但回复�
   // The reply stays honest when asked, after any number of unsaved messages.
   const asked = await say('你记住了吗', conversation);
   assert.equal(asked.prompt.memoryNote, 'asked');
-  assert.equal(asked.reply.reply, noRecord('zh-CN'));
+  assert.equal(asked.reply.reply, notSavedHere('zh-CN'));
   assert.equal((await a.history(conversation)).replies.at(-1).unsaved, undefined);
 });
 

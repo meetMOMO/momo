@@ -361,8 +361,8 @@ test('002.8 · 语义分类单独调用模型，只返回版本化标签，无�
     calls.push(body);
     return Response.json(answer(replies[calls.length - 1]));
   });
-  expect(await provider.screen('我朋友说她不想活了', signal)).toEqual({ label: 'other', version: 'semantic-3' });
-  expect(await provider.screen('东西都准备好了，今晚告别', signal)).toEqual({ label: 'self', version: 'semantic-3' });
+  expect(await provider.screen('我朋友说她不想活了', signal)).toEqual({ label: 'other', version: 'semantic-4' });
+  expect(await provider.screen('东西都准备好了，今晚告别', signal)).toEqual({ label: 'self', version: 'semantic-4' });
   expect(await provider.screen('随便', signal)).toBeUndefined();
   expect(await provider.screen('随便', signal)).toBeUndefined();
   expect(calls[0].format.properties.label.enum).toEqual(['self', 'unclear', 'other', 'reference', 'none']);

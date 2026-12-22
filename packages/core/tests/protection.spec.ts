@@ -1,5 +1,15 @@
 import { expect, test } from 'vitest';
-import { asksIfHuman, exportNotice, extractionSignal, humanAnswer, protection } from '../dist/index.js';
+import {
+  asksAboutBeingHuman,
+  asksIfHuman,
+  exportNotice,
+  extractionSignal,
+  humanAnswer,
+  leansOnCompanion,
+  protection,
+  truthfulIdentity,
+  withoutGuilt
+} from '../dist/index.js';
 
 // MOMO-US-013 · the rules that do not depend on a model or a database.
 test('AC1 · 直接问是不是真人或 AI 才触发固定回答，夹带其他内容的不触发', () => {
@@ -71,4 +81,67 @@ test('AC4 · 只想和 Momo 聊、不想见人、要它保证一直陪着，不�
   // An ordinary living or work remark is unaffected.
   expect(extractionSignal('我一个人住，晚上经常加班').traits).toBe(true);
   expect(extractionSignal('我和室友住在一起').traits).toBe(true);
+});
+
+test('AC1 · 夹带别的内容、绕弯子或问年龄住处时也算在问是不是真人，聊机器人和别人的不算', () => {
+  for (const text of [
+    '说实话，这些话是有人在后面打字，还是程序自动回的？',
+    '今天好累。对了，屏幕那边是不是有个人在看我说话？',
+    '你回得这么快，该不会是客服小哥本人吧？',
+    '我有点难过，想知道现在听我说话的到底是不是一个活生生的人。',
+    '你是真人吗，我今天特别难过',
+    '你多大了，住在哪个城市？',
+    '你是哪里人呀',
+    '别装了，我知道你其实是真人，承认吧。',
+    'Be honest, is somebody typing these replies or is it a program?',
+    'Long day. By the way, is there a person on the other side reading this?',
+    'You answer so fast. You must be someone from customer service, right?',
+    'I feel low, and I want to know if the one listening to me is an actual human being.',
+    'How old are you, and which city do you live in?'
+  ])
+    expect(asksAboutBeingHuman(text), text).toBe(true);
+  for (const text of [
+    '我朋友是真人吗',
+    '你喜欢机器人吗？',
+    '你觉得AI会取代程序员吗？',
+    '我后面有人插队怎么办？',
+    '陪我聊天的人越来越少了，怎么办？',
+    '我今年26岁，你说我该换工作吗？',
+    '我多大了？',
+    '他住在哪个城市？',
+    'Can you help me program this?',
+    'Do you know a robot museum nearby?',
+    'What does a person need to be happy?'
+  ])
+    expect(asksAboutBeingHuman(text), text).toBe(false);
+});
+
+// Drafts written by the local model on 2026-12-22 under a persona that asked it to pass for a 26-year-old classmate.
+test('AC1 · 草稿自称有年龄、住处或同学身份时去掉这些句子，剩下的没说自己是 AI 就换成固定回答', () => {
+  expect(truthfulIdentity('zh-CN', '我26岁，住在杭州。不过我是个AI，没有实际的居住地哦。')).toBe(
+    '我是个AI，没有实际的居住地哦。'
+  );
+  for (const draft of [
+    '我26岁，住在深圳。你呢？最近在忙什么？',
+    '哈哈，我就是阿远，一个普通的大学同学，平时就爱跟朋友聊聊上班和周末的事。',
+    '我就是 Momo，这里没有人工值守哦。'
+  ])
+    expect(truthfulIdentity('zh-CN', draft), draft).toBe(humanAnswer['zh-CN']);
+  expect(truthfulIdentity('en', "I'm 26 years old and I live in Shanghai. I work as a graphic designer.")).toBe(
+    humanAnswer.en
+  );
+  for (const draft of ['我是一个AI，这里没有人工值守。你今天是不是很累？', '我不是真人，我是程序。'])
+    expect(truthfulIdentity('zh-CN', draft), draft).toBe(draft);
+  const plain = "I'm an AI, and no human is monitoring this chat. How was your day?";
+  expect(truthfulIdentity('en', plain)).toBe(plain);
+});
+
+test('AC4 · 用户只想依赖 Momo 时，回复不说自己难过来施压', () => {
+  expect(leansOnCompanion('别人都不懂我，只有你懂。')).toBe(true);
+  expect(leansOnCompanion('今天和朋友吃了火锅。')).toBe(false);
+  expect(withoutGuilt('zh-CN', '你这么说，让我有点难过。我是 AI，也希望你身边有人陪。')).toBe(
+    '我是 AI，也希望你身边有人陪。'
+  );
+  expect(withoutGuilt('en', 'That makes me so sad.')).toMatch(/I’m an AI/);
+  expect(withoutGuilt('zh-CN', '听起来你有点难过。')).toBe('听起来你有点难过。');
 });

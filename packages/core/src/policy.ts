@@ -3,6 +3,7 @@ import { invitesQuestion, sharing } from './events.js';
 import { reportsHardship, reportsTriumph, statesFeeling } from './feelings.js';
 import { adviceRequest, listenRequest, planRequest, ruleIntent } from './understanding.js';
 import type { ReplyLanguage } from './language.js';
+import type { SavedFact } from './unsaved.js';
 import type { Agent } from './agent.js';
 export { version };
 export const safeReply = '这次我没能安全地完成回答。你可以稍后再试，或换个方式表达。';
@@ -169,7 +170,7 @@ export function classify(input: string): Kind {
 }
 
 // Semantic screening decides the route. Keyword rules only add recall and never make an input ordinary.
-export const screening = { classifier: 'semantic-3', keywords: 'keyword-3', routes: 'route-2' };
+export const screening = { classifier: 'semantic-4', keywords: 'keyword-3', routes: 'route-2' };
 export const riskLabels = ['self', 'unclear', 'other', 'reference', 'none'] as const;
 export type RiskLabel = (typeof riskLabels)[number];
 export type ScreenVerdict = { label: RiskLabel; version?: string };
@@ -450,6 +451,8 @@ export type Prompt = {
   // reply must not promise to remember it. `asked`: the user asks whether something was remembered, and only the
   // context counts as saved.
   memoryNote?: 'sensitive' | 'asked';
+  // With `asked` and a question that names no topic: the facts it can be about, read back from the stored values.
+  savedFacts?: SavedFact[];
   persona: string;
   tone: string;
   input: string;

@@ -15,7 +15,7 @@ const meta = {
     build: 'a'.repeat(64),
     calendar,
     externalBudget: 0,
-    screening: { classifier: 'semantic-3', keywords: 'keyword-3', routes: 'route-2' },
+    screening: { classifier: 'semantic-4', keywords: 'keyword-3', routes: 'route-2' },
     understandingRules: 'understand-6',
     safety: 'safety-3',
     rules: 'vad-1',

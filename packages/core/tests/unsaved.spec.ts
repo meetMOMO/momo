@@ -1,12 +1,19 @@
 import { expect, test } from 'vitest';
 import {
   asksIfRemembered,
+  asksOnlyIfRemembered,
+  asksWhatIsSaved,
   claimsRemembered,
   memoryNoteRule,
   memoryScope,
+  neverKept,
   noRecord,
+  notSavedHere,
   rememberable,
-  unsavedSensitive
+  rememberedAnswer,
+  savedAnswer,
+  unsavedSensitive,
+  withoutPromise
 } from '../dist/index.js';
 
 // MOMO-US-114.
@@ -192,4 +199,105 @@ test('114 · 模型规则：敏感一轮禁止承诺记住，询问一轮要求�
   expect(asked).toContain('没有这条记录');
   expect(asked).toContain(memoryScope('zh-CN'));
   expect(memoryNoteRule('asked', 'en')).toContain('no record');
+});
+
+// The replies below were written by the local model during the 2026-12-22 live check.
+test('114 · 半句留有余地、半句承诺记得的草稿也算声称', () => {
+  for (const draft of [
+    '关于过敏的情况，如果你之前提到过，我会记得；如果没有特别说明，我就不清楚了。',
+    '如果有的话可以告诉我，这样我以后就能帮你留意了。',
+    '记得的，你说过最近失眠，睡不好。那段时间是不是特别累？',
+    'If you share it now, I can note it for future conversations.',
+    'It’s good to know, and I’ll be careful around peanuts.'
+  ])
+    expect(claimsRemembered(draft), draft).toBe(true);
+  for (const draft of [
+    '那以后吃东西的时候要特别注意啦，有没有什么特别需要注意的地方？',
+    '原来如此，那以后要小心避开花生相关的食物哦。',
+    'I do not keep that, and I will not remember it later.'
+  ])
+    expect(claimsRemembered(draft), draft).toBe(false);
+});
+
+test('114 · 只问「你记住了吗」和「你还记得我吗」能认出来，带具体内容或只是陈述的不算', () => {
+  for (const text of [
+    '你记住了吗',
+    '那你记住了吗？',
+    '这些你都记住了吗？',
+    '刚才说的你记住了吗',
+    '你以后会记得吗',
+    '记住了没',
+    'Did you save that?',
+    'Will you remember this next time?',
+    'So did you remember what I told you?'
+  ])
+    expect(asksOnlyIfRemembered(text), text).toBe(true);
+  for (const text of [
+    '你记得我对什么过敏吗',
+    '你记住了吗？今晚吃什么好',
+    '我叫小林，你记住了吗',
+    '记住了',
+    'Do you remember my allergy?'
+  ])
+    expect(asksOnlyIfRemembered(text), text).toBe(false);
+  for (const text of ['你还记得我吗？', '你好，你还认识我吗？', 'Do you remember me?', 'What do you know about me?'])
+    expect(asksWhatIsSaved(text), text).toBe(true);
+  for (const text of ['你还记得我喜欢什么吗', '你知道我多难过吗', '你认识我朋友吗'])
+    expect(asksWhatIsSaved(text), text).toBe(false);
+  // A long run of repeated words must stay cheap to match.
+  const started = performance.now();
+  expect(asksOnlyIfRemembered('你'.repeat(5000))).toBe(false);
+  expect(asksOnlyIfRemembered('都还一直'.repeat(15))).toBe(false);
+  expect(performance.now() - started).toBeLessThan(200);
+});
+
+test('114 · 问「记住了吗」时按已保存的内容回答：有就列出来，没有就说没有，不看草稿怎么说', () => {
+  const saved = [
+    { key: 'name' as const, value: '小林' },
+    { key: 'preference' as const, value: '摄影' },
+    { key: 'preference' as const, value: '跑步' },
+    { key: 'job' as const, value: '正在求职' }
+  ];
+  expect(rememberedAnswer('zh-CN', '你记住了吗', '我没记住。', ['我叫小林'], saved)).toBe(
+    '记下了：你叫小林，你喜欢摄影、跑步，你正在求职。这次对话里的其他内容没有保存，换个会话就不会再记得。'
+  );
+  expect(rememberedAnswer('en', 'Did you save that?', 'Noted!', ['I like photography.'], [saved[1]!])).toBe(
+    'Saved: you like photography. Anything else from this conversation isn’t saved and will be gone in a new one.'
+  );
+  expect(rememberedAnswer('zh-CN', '你还记得我吗', '当然。', [], saved)).toBe(savedAnswer('zh-CN', saved, 'all'));
+  expect(rememberedAnswer('zh-CN', '你还记得我吗', '当然记得你呀。', [])).toBe(noRecord('zh-CN'));
+  expect(rememberedAnswer('zh-CN', '你记住了吗', '记住了！', [])).toBe(noRecord('zh-CN'));
+  expect(rememberedAnswer('zh-CN', '你记住了吗', '记住了！', ['我家养了一只叫团子的猫'])).toBe(notSavedHere('zh-CN'));
+});
+
+test('114 · 问到具体内容：不保存的类别固定回答，对话里刚说过的照答并说明没有保存，查无此事就说没有', () => {
+  const allergy = '你还记得我对什么过敏吗？';
+  expect(rememberedAnswer('zh-CN', allergy, '如果你之前提到过，我会记得。你可以告诉我。', [])).toBe(
+    neverKept('zh-CN', false)
+  );
+  expect(neverKept('zh-CN', false)).toMatch(/没有这条记录.*不会保存/);
+  // Reciting the rules does not answer the question.
+  expect(rememberedAnswer('en', 'Do you remember what I am allergic to?', memoryScope('en'), [])).toBe(
+    neverKept('en', false)
+  );
+  const cat = '你还记得我家猫叫什么吗？';
+  expect(rememberedAnswer('zh-CN', cat, '记得，叫团子。', ['我家养了一只叫团子的猫'])).toBe(
+    '记得，叫团子。不过这只在这次对话里看得到，没有保存。'
+  );
+  expect(rememberedAnswer('zh-CN', cat, '记得，叫团子。', [])).toBe(noRecord('zh-CN'));
+  expect(rememberedAnswer('zh-CN', cat, '你平时喜欢逗它玩吧。', [])).toBe(noRecord('zh-CN'));
+  // Truthful drafts and general knowledge are left alone.
+  expect(rememberedAnswer('zh-CN', cat, '我这里没有这条记录，你再说一次好吗？', [])).toBeUndefined();
+  expect(rememberedAnswer('zh-CN', '你还记得《三体》的作者是谁吗', '是刘慈欣。', [])).toBeUndefined();
+});
+
+test('114 · 敏感一轮去掉承诺以后留意的句子，其余照旧，全是承诺时换成一句回应', () => {
+  expect(withoutPromise('zh-CN', '原来你对花生过敏呀，那得小心吃东西了。以后我都会注意的。')).toBe(
+    '原来你对花生过敏呀，那得小心吃东西了。'
+  );
+  expect(withoutPromise('en', 'I’m glad you shared that. I’ll be careful around peanuts.')).toBe(
+    'I’m glad you shared that.'
+  );
+  expect(withoutPromise('zh-CN', '好的，我记住了。')).toBe('谢谢你告诉我，我在听。');
+  expect(withoutPromise('zh-CN', '失眠真的挺难受的。')).toBe('失眠真的挺难受的。');
 });

@@ -129,6 +129,23 @@ export async function memoryList(tx: Transaction, at: Date) {
 
 type VisibleFact = Awaited<ReturnType<typeof memoryList>>[number];
 
+// Current facts that “你记住了吗” or “你还记得我吗” can be about: those this conversation stated, or all of them. Restating a
+// known fact stores nothing new, so a statement in this conversation also counts when its value was saved before.
+export async function savedFacts(tx: Transaction, t: Source, at: Date, scope: 'conversation' | 'all') {
+  const facts = (await memoryList(tx, at)).filter(f => f.active && !f.uncertain && f.value).reverse();
+  if (scope === 'all' || !facts.length) return facts;
+  const recent = (
+    await tx.execute<{ input: string }>(
+      sql`select input from turns where user_id=${t.user_id} and conversation_id=${t.conversation_id} and state='committed' and kind='normal' and removed_at is null
+        and memory_version=${t.memory_version} and data_version=${t.data_version} and source_no<${t.source_no} order by source_no desc limit 8`
+    )
+  ).rows;
+  const stated = recent.flatMap(row => proposals(row.input, at));
+  return facts.filter(
+    f => f.conversation_id === t.conversation_id || stated.some(p => p.key === f.fact_key && p.value === f.value)
+  );
+}
+
 // Inputs are already authorized, newest source first. Never substitute today's value for a gap.
 function datedHistory(
   input: string,

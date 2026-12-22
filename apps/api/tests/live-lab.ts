@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { appendFileSync } from 'node:fs';
+import { isAbsolute, relative, resolve } from 'node:path';
 import type { TestContext } from 'node:test';
 import type { Prompt } from '@meetmomo/momo-core';
 import { asUser, confirmFacts, connect, finishJob, isLocalUser, sql, takeJob } from '@meetmomo/momo-database';
@@ -15,7 +17,19 @@ import { asTest } from './fixture.ts';
 export const origin = 'http://127.0.0.1:11434';
 export const model = 'qwen3:8b';
 
-export async function liveLab(t: TestContext, options: { intent?: { timeoutMs: number } } = {}) {
+// Replies to these synthetic messages, for a person to read. Off unless the operator names a file outside the checkout.
+const transcriptFile = process.env.MOMO_TRIAL_TRANSCRIPT;
+if (transcriptFile) {
+  const inside = relative(resolve(import.meta.dirname, '../../..'), resolve(transcriptFile));
+  assert.ok(
+    isAbsolute(transcriptFile) && inside.startsWith('..'),
+    'MOMO_TRIAL_TRANSCRIPT must be outside the repository'
+  );
+}
+export const transcript = (row: object) =>
+  transcriptFile && appendFileSync(transcriptFile, JSON.stringify(row) + '\n', { mode: 0o600 });
+
+export async function liveLab(t: TestContext, options: { intent?: { timeoutMs: number; model?: string } } = {}) {
   const db = connect(process.env.DATABASE_URL);
   const worker = connect(process.env.TEST_WORKER_URL);
   t.after(async () => {
@@ -36,7 +50,7 @@ export async function liveLab(t: TestContext, options: { intent?: { timeoutMs: n
   );
   if (options.intent) {
     engine.intentTimeoutMs = options.intent.timeoutMs;
-    engine.intent = ollamaIntent(origin, model, model);
+    engine.intent = ollamaIntent(origin, options.intent.model ?? model, model);
   }
   const app = chatRoutes(engine, { local: true, key: randomUUID() }, () => {});
   const credentials = { user: randomUUID().replaceAll('-', ''), password: randomUUID(), timezone: 'Asia/Shanghai' };
@@ -74,7 +88,7 @@ export async function liveLab(t: TestContext, options: { intent?: { timeoutMs: n
       async tx =>
         (
           await tx.execute(
-            sql`select intent,intent_source,intent_confidence,intent_version,intent_ms,context_sources,used_keys from turns where id=${turn.id}`
+            sql`select intent,intent_source,intent_confidence,intent_version,intent_ms,intent_conflict,reply_tone,timings,context_sources,used_keys from turns where id=${turn.id}`
           )
         ).rows
     );

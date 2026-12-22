@@ -139,6 +139,16 @@ test.each([
   expect(topics.broad).toBeUndefined();
 });
 
+// The live model invented hobbies when these questions found no saved fact (2026-12-22).
+test.each(['你还记得我平时爱干什么吗？', '我平时都爱玩什么来着', 'Do you remember what I enjoy doing?'])(
+  '104 · 换个说法问兴趣也能查到 %s',
+  input => expect(preferenceQuestions(input).preference).toBeTruthy()
+);
+test.each(['我今天该干什么', '明天我们玩什么好', 'What I like about this place is the light.'])(
+  '104 · 问安排或陈述不当作问兴趣 %s',
+  input => expect(preferenceQuestions(input).broad).toBeUndefined()
+);
+
 test.each(['What is my favourite colour?', 'Which colour is my favourite?', 'What colour did I prefer?'])(
   '109.5 · 英文颜色查询与兴趣查询隔离 %s',
   input => expect(preferenceQuestions(input).color).toBeTruthy()
