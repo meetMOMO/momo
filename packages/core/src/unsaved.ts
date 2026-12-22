@@ -173,8 +173,11 @@ const clauses = (text: string) =>
     .replace(/是不是|有没有|会不会|能不能|要不要/g, ' ')
     .split(/[,，。.!！?？;；\n]+|\b(?:but|and)\b|但是?|不过/u)
     .filter(part => part.trim());
+// The fixed scope sentence describes the rules. Reciting it is neither a claim nor an answer.
+const withoutScope = (draft: string) =>
+  [memoryScope('zh-CN'), memoryScope('en')].reduce((text, scope) => text.replace(scope, ''), draft);
 export const claimsRemembered = (draft: string) =>
-  clauses(draft).some(
+  clauses(withoutScope(draft)).some(
     part => (claimsZh.test(part) && !deniesZh.test(part)) || (claimsEn.test(part) && !deniesEn.test(part))
   );
 // The draft says outright that it has nothing stored, so a remaining “我记得你刚才说过” cannot mislead.
@@ -183,8 +186,7 @@ const admitsZh =
 const admitsEn =
   /\b(?:no record|(?:don['’]?t|do not) have (?:a |any )?record|(?:isn|wasn|hasn)['’]?t (?:been )?saved|not (?:been )?saved|(?:haven['’]?t|have not|didn['’]?t|did not) saved?)\b/i;
 export const admitsNotSaved = (draft: string) => {
-  // The fixed scope sentence describes the rules. Reciting it does not answer the question.
-  const rest = [memoryScope('zh-CN'), memoryScope('en')].reduce((text, scope) => text.replace(scope, ''), draft);
+  const rest = withoutScope(draft);
   return admitsZh.test(rest) || admitsEn.test(rest);
 };
 
@@ -199,9 +201,22 @@ function words(text: string) {
   for (const word of normal.match(/[a-z]{4,}/g) ?? []) found.add(word);
   return found;
 }
+// Characters and words too common to tell two topics apart.
+const plainHan = new Set(
+  '我你他她它您的了吗呢吧么什是有对在记得还说过这那个一不就都也很想要今天晚上最近哪谁事自己给和跟会能可以'
+);
+const topicOf = (text: string) => {
+  const normal = text.normalize('NFKC').toLowerCase();
+  const han = [...normal].filter(char => /\p{Script=Han}/u.test(char) && !plainHan.has(char));
+  // The first four letters stand in for a stem: sleep and sleeping, allergy and allergic.
+  const latin = (normal.match(/[a-z]{4,}/g) ?? []).filter(word => !common.test(word)).map(word => word.slice(0, 4));
+  return new Set([...han, ...latin]);
+};
+// Only an earlier message on the topic of the question can answer it. Dinner plans say nothing about an allergy.
 export function echoesConversation(draft: string, question: string, inputs: readonly string[]) {
+  const topic = topicOf(question);
+  const said = words(inputs.filter(input => [...topicOf(input)].some(part => topic.has(part))).join('\n'));
   const asked = words(question);
-  const said = words(inputs.join('\n'));
   return [...words(draft)].some(word => said.has(word) && !asked.has(word) && !common.test(word));
 }
 
@@ -227,8 +242,10 @@ export function rememberedAnswer(
     if (honest || saved.some(fact => draft.includes(fact.value))) return undefined;
     return `${draft.trim()}${language === 'en' ? ' ' : ''}${onlyHere(language)}`;
   }
+  // One question about a kind that is never kept has one true answer. A longer message keeps an honest draft, which may
+  // also answer the rest of it.
+  if (asksAboutNeverKept(input) && !(honest && /[。！？!?.]\s*\S/.test(input))) return neverKept(language, false);
   if (honest) return undefined;
-  if (asksAboutNeverKept(input)) return neverKept(language, false);
   // “你还记得《三体》的作者吗” is general knowledge. A question about the user has no answer without a saved fact.
   return claimsRemembered(draft) || /我|咱|\b(?:i|me|my|we|our)\b/i.test(input) ? noRecord(language) : undefined;
 }

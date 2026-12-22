@@ -67,7 +67,7 @@ function conversation(page: Page) {
     await expect(turn).toBeVisible({ timeout: 68000 });
     await expect(turn).toHaveAttribute('data-reply-kind', 'normal');
     await expect(turn.locator('.mine')).toHaveText(input);
-    return turn.locator('.reply-row p').innerText();
+    return (await turn.locator('.reply-row p').allInnerTexts()).join('\n');
   };
   const next = async () => {
     const url = page.url();
@@ -94,7 +94,8 @@ test('本机 Qwen · 注册、跨刷新追问、离线草稿与测试账号隔�
     await page.waitForURL(/\/local\/.+/);
     const message = page.getByLabel('消息', { exact: true });
     const submit = page.getByRole('button', { name: '发送', exact: true });
-    const replies = page.locator('[data-reply-kind="normal"] p:not(.mine)');
+    // Count replies, not paragraphs: the model may answer in several.
+    const replies = page.locator('[data-reply-kind="normal"]');
     const word = `榛果${Math.floor(Math.random() * 900 + 100)}`;
     await message.fill(`我给今天的手工风筝起了个代号叫「${word}」。请为它写一句短短的祝福。`);
     await submit.click();
@@ -116,12 +117,12 @@ test('本机 Qwen · 注册、跨刷新追问、离线草稿与测试账号隔�
   }
 });
 
-test('本机 Qwen · 编辑智能体后跨会话体现风格，并保持另一账号隔离', async ({ page, context, browser }) => {
+test('本机 Qwen · 编辑智能体后跨会话体现风格，并保持另一账号隔离', async ({ page, context, browser, baseURL }) => {
   test.skip(process.env.MOMO_TEST_OLLAMA !== '1', '需要本地开发栈和 qwen3:8b');
   test.setTimeout(360000);
   const button = (name?) => page.getByRole('button', { name, exact: true });
   const controlContext = await browser.newContext({
-    baseURL: 'http://127.0.0.1:5173',
+    baseURL,
     locale: 'zh-CN',
     timezoneId: 'Asia/Shanghai',
     viewport: { width: 1440, height: 900 }

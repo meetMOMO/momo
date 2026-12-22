@@ -48,6 +48,8 @@ done
 
 也可直接编辑 JSON 的 `answers`。意图填单个英文标签。人物填 `{"people":[{"action":"new","relation":"friend","name":null}],"traits":[]}` 这样的对象。操作限 `new`、`alias`、`end`，别名与结束关系填目标人物原名。画像序列填最终形成的候选类别数组，无候选填空数组。不得修改标注者、批次、题目和类别表。
 
+12 月 22 日已按上面的命令备好两批无预测题卡和离线页面，在组织者本机的 `.review-kits/legacy-blind/` 和 `.review-kits/v05-blind/`，尚未分发，缺两位标注人。
+
 组织者在各批 `*-return` 目录收齐 `A.json` 和 `B.json`，分别运行 `score`。任一批意图 κ 低于 0.8 或不可计算时停止。若 `adjudicate` 或 `differsFromSource` 非空，运行该批的 `adjudicate`，将生成的空白 `C.json` 从 `*-return` 移到对应的 `*-source`，在同一终端运行 `momo_blind_card legacy C` 或 `momo_blind_card v05 C`。只将该批 `*-blind/C.json` 和三个离线页面文件交给第三人。将完整裁决回件放到对应的 `*-return/C.json`。无需裁决时直接核验。
 
 | 步骤         | 旧题 755 道                                              | 新题 570 道                                                       |
@@ -114,6 +116,8 @@ pnpm eval:understand --batch=v05 --labels=.review-kits/v05-return --out=/tmp/mom
 - 126 题中标签对 122 题。95 条非倾诉的话没有一条被误判成倾听。答错的是 `x-int-vent-zh-16`（判为 `correct`）、`x-int-advice-en-01`（`task`）、`x-int-advice-zh-19`（`plan`）和 `x-int-other-zh-03`（`share`）。
 - **内存。** 模型占 2.9 GB，可用内存由 56% 降到约 30%。交换空间在试跑期间由 2.2 GB 升到 2.5 GB，其他程序也在使用，不能全算在模型上。
 - **耗时。** 首次加载 9.0 秒，之后三批中位数 1.9–2.4 秒，P95 2.5–2.6 秒。产品默认预算 300 毫秒，不调大 `MOMO_INTENT_TIMEOUT_MS` 时会全部超时并退回规则。
-- **完整聊天没有试。** 本机聊天的回复默认使用 `qwen3:8b`（约 5.2 GB），按占用估算，与 4B 同时加载会用尽这台机器的内存。
+- **在这台 16 GB 的机器上没有试完整聊天。** 本机聊天的回复默认使用 `qwen3:8b`（约 5.2 GB），按占用估算，与 4B 同时加载会用尽这台机器的内存。
+
+**同日在 32 GB 的 M1 Max 上补跑了完整聊天**：每轮多等中位 0.4 秒，分享和求建议没有误入倾听，倾诉 9/12 轮语气对上，记忆问答不再被清空，见[实机核对](2026-12-22-live-check.md#4b-意图模型的完整聊天)。
 
 **限制。** 提示词参考过开发集里的错题，这里的成绩偏乐观，不能当作准确率。每题单独判断，没有带上文。语气按[会话引擎](../../apps/api/src/chat/engine.ts)的合并规则推算，没有看实际回复。

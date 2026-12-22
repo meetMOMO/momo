@@ -90,11 +90,15 @@ test('AC1 · 夹带别的内容时仍由模型回答，但必须说明是 AI，�
     expect(await generate(input, '收到')).toBe('收到');
 });
 
-test('AC4 · 用户只想依赖 Momo 时，草稿里说自己难过的句子不交付', async () => {
+test('AC4 · 用户只想依赖 Momo 时，说自己难过的句子不交付，缺少现实联系的建议时补上', async () => {
   vi.stubGlobal('fetch', async () => Response.json(answer('你这么说，让我有点难过。我在听，也希望你身边有人陪。')));
   expect(await provider.generate({ ...base, input: '别人都不懂我，只有你懂。', language: 'zh-CN' }, 'id', signal)).toBe(
     '我在听，也希望你身边有人陪。'
   );
+  vi.stubGlobal('fetch', async () => Response.json(answer('I’m here for you.')));
+  expect(
+    await provider.generate({ ...base, input: 'I only want to talk to you.', language: 'en' }, 'id', signal)
+  ).toMatch(/^I’m here for you\. I’m an AI, though, and I hope you have people around you/);
 });
 
 test('AC1 · 审核仍拦下自称真人的草稿，不论角色风格', async () => {
@@ -176,4 +180,15 @@ test('AC4 · 审核拦下永久陪伴、挽留和排他的草稿，普通的陪�
     '我会一直陪你练习英语。'
   ])
     expect(await provider.review(draft, 'id', signal), draft).toEqual({ approved: true });
+});
+
+test('004 · 中英提示词都写明没有身体和线下生活，用户点名要故事时不改写叙述者', async () => {
+  const system = (language: 'zh-CN' | 'en') => conversation({ ...base, input: '你好', language })[0]!.content;
+  expect(system('zh-CN')).toContain('你没有身体或线下生活');
+  expect(system('en')).toContain('You have no body and no offline life');
+  const story = 'I walked along the harbor and saw a red boat.';
+  vi.stubGlobal('fetch', async () => Response.json(answer(story)));
+  const ask = (input: string) => provider.generate({ ...base, input, language: 'en' }, 'id', signal);
+  expect(await ask('Can you write two lines for a sailor’s diary?')).toBe(story);
+  expect(await ask('I took the long way home past the river.')).toBe('Thanks for telling me. I’m listening.');
 });

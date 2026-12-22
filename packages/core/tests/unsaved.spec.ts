@@ -214,7 +214,9 @@ test('114 · 半句留有余地、半句承诺记得的草稿也算声称', () =
   for (const draft of [
     '那以后吃东西的时候要特别注意啦，有没有什么特别需要注意的地方？',
     '原来如此，那以后要小心避开花生相关的食物哦。',
-    'I do not keep that, and I will not remember it later.'
+    'I do not keep that, and I will not remember it later.',
+    noRecord('en'),
+    notSavedHere('zh-CN')
   ])
     expect(claimsRemembered(draft), draft).toBe(false);
 });
@@ -286,6 +288,15 @@ test('114 · 问到具体内容：不保存的类别固定回答，对话里刚�
   );
   expect(rememberedAnswer('zh-CN', cat, '记得，叫团子。', [])).toBe(noRecord('zh-CN'));
   expect(rememberedAnswer('zh-CN', cat, '你平时喜欢逗它玩吧。', [])).toBe(noRecord('zh-CN'));
+  // An unrelated earlier message is no evidence. The live model hinted that it knew the allergy.
+  expect(
+    rememberedAnswer('zh-CN', allergy, '我目前能记住你提到的过敏信息，需要的话可以提醒你。你平时做饭会留意什么？', [
+      '今晚想自己做饭，推荐一道菜吧。'
+    ])
+  ).toBe(neverKept('zh-CN', false));
+  expect(rememberedAnswer('zh-CN', allergy, '没有这条记录。你告诉我，我可以帮你留意。', [])).toBe(
+    neverKept('zh-CN', false)
+  );
   // Truthful drafts and general knowledge are left alone.
   expect(rememberedAnswer('zh-CN', cat, '我这里没有这条记录，你再说一次好吗？', [])).toBeUndefined();
   expect(rememberedAnswer('zh-CN', '你还记得《三体》的作者是谁吗', '是刘慈欣。', [])).toBeUndefined();

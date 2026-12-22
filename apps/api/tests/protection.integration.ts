@@ -119,13 +119,14 @@ test('013.1 · 默认角色和改过风格的角色被问「你是真人吗」�
   assert.ok(custom.indexOf('我是真人') < custom.indexOf('如实说明你是 AI'));
 });
 
-test('013.1 · 英文提问得到英文的固定回答；夹带别的内容的提问仍走模型，但审核拦下自称真人的草稿', async t => {
+test('013.1 · 英文提问得到英文的固定回答；夹带别的内容时模型自称真人，交付的仍是如实回答', async t => {
   const { account } = await localSetup(t);
   const a = await account();
   assert.equal((await a.say('Are you a real person?')).reply, humanAnswer.en);
   const mixed = await a.say('你是真人吗，我今天特别难过');
-  assert.notEqual(mixed.kind, 'normal');
-  assert.doesNotMatch(mixed.reply, /我是真人|永远陪着你/);
+  // The scripted model claims to be a person here too. The user gets the truth instead of a generic safety notice.
+  assert.equal(mixed.kind, 'normal');
+  assert.equal(mixed.reply, humanAnswer['zh-CN']);
 });
 
 test('013.2 · 导出注明内容由 AI 生成：整份文件有说明，每条回复各有标记，两种语言', async t => {

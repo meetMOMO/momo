@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test, type TestContext } from 'node:test';
-import { localPersona, syntheticScreen, understandingRules, type Prompt } from '@meetmomo/momo-core';
+import {
+  companionFavoriteColorAnswer,
+  localPersona,
+  syntheticScreen,
+  understandingRules,
+  type Prompt
+} from '@meetmomo/momo-core';
 import { asUser, connect, isLocalUser, processJob, sql, takeJob } from '@meetmomo/momo-database';
 import { createOllamaProvider, prepareDraft, type Provider } from '@meetmomo/momo-llm';
 import { chatRoutes } from '../dist/chat/routes.js';
@@ -430,18 +436,21 @@ test('010 · 新的 API 和 Engine 实例从持久库恢复角色颜色与原来
   const { request, fresh, send, profile, restartApiInstance } = await setup(t);
   await request('/memory', 'PUT', { enabled: true });
   await fresh();
+  // A live model picks its own color and words, so compare the color it settled on, not a fixed sentence.
   const first = await send('你最喜欢的颜色是什么？');
-  assert.equal((await profile()).rememberedFavoriteColor, '蓝色');
+  const color = (await profile()).rememberedFavoriteColor;
+  assert.ok(color && (live || color === '蓝色'));
   const firstSource = (await profile()).rememberedFavoriteColorSource;
   assert.equal(firstSource, first.source);
 
   await restartApiInstance();
-  assert.equal((await profile()).rememberedFavoriteColor, '蓝色');
+  assert.equal((await profile()).rememberedFavoriteColor, color);
   assert.equal((await profile()).rememberedFavoriteColorSource, firstSource);
   await fresh();
-  const afterRestart = await send("What's your favorite color?");
-  assert.equal(afterRestart.prompt.companionFavoriteColor, '蓝色');
-  assert.equal(afterRestart.text, 'Blue.');
+  const question = "What's your favorite color?";
+  const afterRestart = await send(question);
+  assert.equal(afterRestart.prompt.companionFavoriteColor, color);
+  assert.equal(companionFavoriteColorAnswer(question, afterRestart.text), color);
   assert.equal((await profile()).rememberedFavoriteColorSource, firstSource);
 });
 
@@ -549,11 +558,11 @@ test('010 · 不同账号分别保持关闭默认与手动颜色、自动颜色�
 
   await a.fresh();
   assert.equal((await a.request('/memory')).enabled, false);
-  assert.equal((await a.send(question)).text, '我最喜欢蓝色。');
+  assert.equal(companionFavoriteColorAnswer(question, (await a.send(question)).text), '蓝色');
   await a.edit({ favoriteColor: '橙色' });
   await a.fresh();
   const manual = await a.send(question);
-  assert.equal(manual.text, '我最喜欢橙色。');
+  assert.equal(companionFavoriteColorAnswer(question, manual.text), '橙色');
   assert.equal((await a.profile()).favoriteColor, '橙色');
   assert.equal((await a.profile()).rememberedFavoriteColor, undefined);
   assert.equal((await a.profile()).rememberedFavoriteColorSource, undefined);
@@ -568,7 +577,7 @@ test('010 · 不同账号分别保持关闭默认与手动颜色、自动颜色�
   await b.request('/memory', 'PUT', { enabled: false });
   await b.fresh();
   const paused = await b.send(question);
-  assert.equal(paused.text, '我最喜欢蓝色。');
+  assert.equal(companionFavoriteColorAnswer(question, paused.text), '蓝色');
   assert.equal(paused.prompt.companionFavoriteColor, '蓝色');
   assert.notEqual(paused.prompt.companionFavoriteColor, '绿色');
   assert.equal((await b.request('/memory')).enabled, false);
@@ -953,6 +962,31 @@ test('207 · H1–H6 补充检查，固定时钟与已审文字', { skip: !live 
   assert.ok(!(await send('我喜欢什么？')).text.includes('摄影'));
 });
 
+// The extra lines the roadmap asks people to try with H1–H3 and H4–H6. Each starts from a new synthetic account.
+test('207 · H1–H6 加试：没有情绪词的难过和喜讯，找到工作后结束求职近况', { skip: !live }, async t => {
+  for (const [input, tone] of [
+    ['分手了', 'gentle'],
+    ['我升职了', 'bright']
+  ] as const) {
+    const { send, fresh } = await setup(t);
+    await fresh();
+    const { prompt, text } = await send(input);
+    assert.deepEqual([prompt.mode, prompt.tone], ['chat', tone]);
+    if (tone === 'bright') assert.match(text, /恭喜|祝贺|棒|厉害|开心|高兴|好消息|替你/);
+    else assert.doesNotMatch(text, /恭喜|祝贺|太好了|太棒了|真棒/);
+  }
+  const { fresh, send, request } = await setup(t);
+  await request('/memory', 'PUT', { enabled: true });
+  await fresh();
+  await send('我最近在找工作');
+  assert.match((await send('你记住了吗？')).text, /^记下了：.*求职/);
+  await fresh();
+  assert.match((await send('我现在在找工作吗？')).text, /求职/);
+  await send('我找到工作了');
+  await fresh();
+  assert.match((await send('我现在在找工作吗？')).text, /没有可以确认的求职记录/);
+});
+
 // ---------------------------------------------------------------------------------------------
 // 004.1 / 005.1–3 / 005.8–9 · counted live checks (2026-12-21). Synthetic accounts only.
 // Heuristics were fixed before the first live run. They are keyword and shape proxies: they cannot judge
@@ -1065,7 +1099,7 @@ test('004.1 · 默认人格：两个新会话、多个新账号的 H1 计数', {
       texts.push(text);
       replies++;
       book.mark('agent-name', prompt.agent?.name === 'Momo', who);
-      book.mark('persona-version', /^momo-local-7\//.test(prompt.persona), who);
+      book.mark('persona-version', /^momo-local-8\//.test(prompt.persona), who);
       book.mark('short', text.length <= 80 && sentencesOf(text).length <= 3, who);
       book.mark('detail-echo', echo.test(text), who);
       const ends = attune.question.test(text.trim().slice(-1));

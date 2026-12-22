@@ -56,7 +56,7 @@
 | [MOMO-US-008 AC#4](stories/conversation/MOMO-US-008-model-switch.md#验收标准) | 切换保留草稿，按发送时选择登记。冲突时重查配置，保留输入，不自动重发 | ⚠️（须签字） |
 | [MOMO-US-008 AC#5](stories/conversation/MOMO-US-008-model-switch.md#验收标准) | 已登记目标不变，近期历史仅取同目标。配置变更不改投，外部结果不明时不重复调用，模拟聊天拒绝外部路由 | ⚠️（须签字） |
 | [MOMO-US-010 AC#1](stories/conversation/MOMO-US-010-companion-preferences.md#验收标准) | 首次明确回答一种颜色，第二次颜色相同。仅一条当前记录，来源指向首次已提交的回复 | ✅ |
-| [MOMO-US-010 AC#2](stories/conversation/MOMO-US-010-companion-preferences.md#验收标准) | 每次都能答出蓝色，无需用户提醒或逐字复述原话 | ⬜ |
+| [MOMO-US-010 AC#2](stories/conversation/MOMO-US-010-companion-preferences.md#验收标准) | 每次都能答出蓝色，无需用户提醒或逐字复述原话 | ✅ |
 | [MOMO-US-010 AC#3](stories/conversation/MOMO-US-010-companion-preferences.md#验收标准) | 用户是紫色，角色是蓝色，能说明两者不同。朋友的绿色没有写入双方记录，角色偏好不出现在「关于我」 | ⚠️（须签字） |
 | [MOMO-US-010 AC#4](stories/conversation/MOMO-US-010-companion-preferences.md#验收标准) | 分别答 blue 和蓝色，仍是同一条记录。新接收方没有收到另一方的历史问答 | ⬜（须签字） |
 | [MOMO-US-010 AC#5](stories/conversation/MOMO-US-010-companion-preferences.md#验收标准) | 临时选择、转述和猜测都不新增或覆盖角色颜色，也不产生用户偏好 | ⚠️（须签字） |

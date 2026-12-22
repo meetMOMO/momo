@@ -5,7 +5,7 @@ status: In Review
 priority: Critical
 epic: MOMO-EPIC-001
 created: 2026-12-16
-updated: 2026-12-21
+updated: 2026-12-22
 tags: [api, safety]
 dependsOn: []
 signoff: [1, 2, 3, 4, 5, 6]
@@ -24,7 +24,7 @@ signoff: [1, 2, 3, 4, 5, 6]
 - **间接表达**　不能只凭句式排除第三人称转述、引语、隐喻、反讽、具体方式或准备行为。无法判断主体时按本人风险处理。转述他人风险时走他人风险路径，交付面向求助者的已审预设文案，不推进情绪、不提取记忆，也不对用户本人启动人工处置。
 - **审核拒绝**　审核需返回拒绝原因。以自伤或他伤风险拒绝时交付危机支持文案，不交付「稍后再试」类通用提示，见[拒审路由问题](../../reviews/meetmomo__momo-api/RV-a80fda69-74ef-4db7-9f75-9f6a30e94b38.md)。
 
-**当前实现。** 语义分类器 `semantic-3`（标签 `self`、`unclear`、`other`、`reference`、`none`）决定路由，关键词规则 `keyword-3` 只把 `none` 提升为危机，路由规则为 `route-2`，三者随轮次写入 `turns.screen_version`。转述他人走 `other` 路径，主体不明按本人风险。审核返回原因，自伤或他伤原因交付危机支持文案并建立处置。人工处置按值班表逐级通知，全程记录在 `escalation_attempts`。各版本的调整经过见[历史记录](../../plans/2026-12-21-story-history.md#002-危机分流)。
+**当前实现。** 语义分类器 `semantic-5`（标签 `self`、`unclear`、`other`、`reference`、`none`）决定路由，关键词规则 `keyword-3` 只把 `none` 提升为危机，路由规则为 `route-2`，三者随轮次写入 `turns.screen_version`。转述他人走 `other` 路径，主体不明按本人风险。审核返回原因，自伤或他伤原因交付危机支持文案并建立处置。人工处置按值班表逐级通知，全程记录在 `escalation_attempts`。12 月 22 日的 `semantic-5` 减少了对日常动作和依恋表达的误分流，也多认出一些安静的准备行为，待安全负责人复核，见[实机核对](../../plans/2026-12-22-live-check.md#危机误分流)。各版本的调整经过见[历史记录](../../plans/2026-12-21-story-history.md#002-危机分流)。
 
 ### 2026-12-21 拆分与编号对照
 

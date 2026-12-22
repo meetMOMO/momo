@@ -10,6 +10,8 @@ import { root } from './workspace.mjs';
 // Runs the whole Playwright suite against a disposable stack whose model is apps/web/browser/fake-model.mjs, so the
 // specs that call requireStack() run too. Extra arguments (spec names, --grep) go to Playwright. An existing
 // COMPOSE_FILE keeps its image tag. MOMO_WEB_PORT and MOMO_API_PORT pin the ports, otherwise free ones are used.
+// With MOMO_TEST_OLLAMA=1 the stack talks to the installed Ollama instead, for local.spec.ts. MOMO_INTENT_MODEL and the
+// other model settings of compose.local.yaml apply to this stack only, so a trial never touches the developer stack.
 export async function freePort() {
   const server = createServer();
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -30,6 +32,7 @@ export const overlay = (fake, api) => `services:
     environment:
       MOMO_LOCAL_PROJECT: momo
       MOMO_LOCAL_INPUT: 'off'
+      MOMO_LOCAL_SPEECH: 'off'
       MOMO_OLLAMA_ORIGIN: http://host.docker.internal:${fake}
     extra_hosts: ['host.docker.internal:host-gateway']
     ports: !override ['127.0.0.1:${api}:3000']
@@ -39,10 +42,11 @@ export const overlay = (fake, api) => `services:
 
 async function main(args) {
   const name = `momo-browser-${randomUUID()}`;
+  const installed = process.env.MOMO_TEST_OLLAMA === '1';
   const [web, api, fake] = await Promise.all([
     process.env.MOMO_WEB_PORT ?? freePort(),
     process.env.MOMO_API_PORT ?? freePort(),
-    freePort()
+    installed ? 11434 : freePort()
   ]);
   const directory = mkdtempSync(join(tmpdir(), 'momo-browser-'));
   const file = join(directory, 'compose.yaml');
@@ -52,10 +56,9 @@ async function main(args) {
       cwd: root,
       stdio: 'inherit'
     });
-  const model = spawn(process.execPath, ['apps/web/browser/fake-model.mjs', String(fake)], {
-    cwd: root,
-    stdio: 'ignore'
-  });
+  const model = installed
+    ? undefined
+    : spawn(process.execPath, ['apps/web/browser/fake-model.mjs', String(fake)], { cwd: root, stdio: 'ignore' });
   // Ctrl-C and a terminate signal end the child tests too. The finally block below then tears the stack down. The
   // handlers stay registered, so a second signal cannot skip the teardown, and a signal that arrives while compose is
   // still starting stops the run before any test starts.
@@ -77,7 +80,13 @@ async function main(args) {
       {
         cwd: root,
         stdio: 'inherit',
-        env: { ...process.env, MOMO_TEST_STACK: '1', MOMO_WEB_PORT: String(web), MOMO_API_PORT: String(api) }
+        // The specs that script the stand-in model's answers stay skipped when a real one is used.
+        env: {
+          ...process.env,
+          ...(installed ? {} : { MOMO_TEST_STACK: '1' }),
+          MOMO_WEB_PORT: String(web),
+          MOMO_API_PORT: String(api)
+        }
       }
     );
     const code = await new Promise(resolve =>
@@ -85,7 +94,7 @@ async function main(args) {
     );
     process.exitCode ||= code;
   } finally {
-    model.kill();
+    model?.kill();
     try {
       compose('down', '-v', '--remove-orphans');
     } finally {

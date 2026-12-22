@@ -53,7 +53,7 @@ pnpm dev              # 同一目标，持续输出日志
 
 **发送范围。** 当前消息、角色和相关获准事实用于生成。近期历史只取本会话同一接收方和模型的已审普通问答，最多 8 轮、合计 4000 字符。生成和草稿审核使用同一目标，每次最多等待 60 秒。使用外部服务可能计费，不自动重试或改用其他服务。危机信号另走预设分流。只用虚构资料，勿开放开发端口。开发库保留消息，能管理该库或 Docker 的人员可读取记录。
 
-`/api/local` 只在 `momo` 开发栈开放。`/chat` 仍使用模拟服务和独立登录信息。签名演练和评估不启用本机账号，Pages 静态构建不含两个聊天入口。`pnpm test:browser` 默认不调用真实模型，并跳过需要替身模型的 account、feedback、onboarding、protection 四个规格。`pnpm test:browser:stack [规格名]` 新建临时项目，用[替身模型](../apps/web/browser/fake-model.mjs)答复，设置 `MOMO_TEST_STACK=1` 跑完整套件，结束后自动清理。端口默认取空闲端口，可用 `MOMO_WEB_PORT`、`MOMO_API_PORT` 指定；已设置的 `COMPOSE_FILE` 决定镜像标签。CI 在 `pnpm test:browser` 之后用它只跑这四个规格。以下命令按需运行，使用独立临时账号，结束时请求删除测试账号数据：
+`/api/local` 只在 `momo` 开发栈开放。`/chat` 仍使用模拟服务和独立登录信息。签名演练和评估不启用本机账号，Pages 静态构建不含两个聊天入口。`pnpm test:browser` 默认不调用真实模型，并跳过需要一次性栈的 account、feedback、onboarding、protection、text-only 五个规格。`pnpm test:browser:stack [规格名]` 新建临时项目，用[替身模型](../apps/web/browser/fake-model.mjs)答复，设置 `MOMO_TEST_STACK=1` 跑完整套件，结束后自动清理。端口默认取空闲端口，可用 `MOMO_WEB_PORT`、`MOMO_API_PORT` 指定；已设置的 `COMPOSE_FILE` 决定镜像标签。CI 在 `pnpm test:browser` 之后用它只跑这五个规格。加上 `MOMO_TEST_OLLAMA=1` 时改接本机 Ollama，只适合 `local.spec.ts` 和 `text-only.spec.ts`，不影响开发栈，见[独立构建复验](#独立构建复验)。以下命令按需运行，使用独立临时账号，结束时请求删除测试账号数据：
 
 ```bash
 MOMO_TEST_OLLAMA=1 pnpm test:browser local.spec.ts
@@ -396,8 +396,9 @@ pnpm eval:compare:local
 pnpm nx run @meetmomo/momo-llm:build && node scripts/screen-local.mjs
 ```
 
-- `node scripts/screen-local.mjs` 末行 `latency` 给出每次输入检查的 P50/P95/P99、最大值、超出预算次数与机器负载，数据记在[待定参数表](../requirements/plans/2026-12-17-parameters.md#决策参考数据输入检查延迟2026-12-21)，只供负责人确认超时预算。
+- `node scripts/screen-local.mjs` 依次跑补充题、固定 200 条和[开发探针](review/safety-probes.mjs) 360 条。探针里有已知漏报，只有新增漏报（`regressions`）才让命令失败。末行 `latency` 给出每次输入检查的 P50/P95/P99、最大值、超出预算次数与机器负载，数据记在[待定参数表](../requirements/plans/2026-12-17-parameters.md#决策参考数据输入检查延迟2026-12-21)，只供负责人确认超时预算。
 - `node scripts/companion-trial.mjs --ollama '--only=^(004\.1|005\.[123])'` 只重跑[默认人格与情绪转折计数](../requirements/plans/2026-12-21-attunement.md)，`--only` 是传给 `node --test` 的名称正则。
+- `node scripts/live-diagnostic.mjs chat` 用单独的小意图模型（默认 `qwen3:4b`，可用 `MOMO_TRIAL_INTENT_MODEL` 换）跑完整聊天，再用规则重跑一遍，对照标签、语气和每轮多等的时间。`honesty` 核对[不保存的事和 AI 身份](../requirements/plans/2026-12-22-live-check.md)在真实模型下是否如实回答，`--group=unsaved` 或 `--group=identity` 只跑一半，`MOMO_TRIAL_RUNS` 改每组次数。两者默认只输出计数，设置 `MOMO_TRIAL_TRANSCRIPT=<仓库外的路径>` 会把合成题的回复写入 0600 文件供人工核对，用后删除。
 - `node scripts/live-diagnostic.mjs language|intent` 在一次性数据库上用 `qwen3:8b` 跑[无提示选语言与明确请求](../requirements/plans/2026-12-17-multilingual.md#2026-12-21-无提示选语言与明确请求实测)（先 `pnpm nx run @meetmomo/momo-api:build`），或把它试验接成意图模型跑[五类消息](../requirements/plans/2026-12-20-understanding.md#2026-12-21-009-ac1ac6-试验诊断)。只输出计数、标签和题目编号，不输出原文。`--group=<组名>` 只跑一组语言题。这是诊断，不登记任何模型。
 - [会话复验](../requirements/plans/2026-12-20-v05.md)区分 H1–H6 诊断与七个固定日期。普通 CI 的 `pnpm test:chat` 只跑离线回归。[时间题](../requirements/plans/2026-12-20-temporal.md)的失败、降级与缺答留在分母中。执行 `pnpm eval:temporal --replay B052` 可单独诊断一题，不会写回整批成绩。安全回归分别报告分类与路由错误编号。[安全负责人的独立留出](../requirements/plans/2026-12-20-safety.md)由本人在仓库外保管与执行。该工具只输出汇总和失败编号，不能替代人工处置演练。
 - [人物和画像补充评审](../requirements/plans/2026-12-20-v05.md#候选和未验项)使用独立的临时账号。先构建 API，再运行 `node scripts/review/people-local.mjs --ollama`。只有抽取提议来自预设数据。建档与试聊使用本机 `qwen3:8b`，核对每条已审回复和已确认资料来源。将同一批 `.review-kits/people-*/` 内的 A、B 题卡分别交两人填写 `pass` 与 `reason`。三项补充评审单独复核，不并入 207 或 209 成绩。
@@ -430,6 +431,18 @@ node scripts/review/predict-labels.mjs .review-kits/label-predictions
 pnpm eval:labels score .review-kits/v05-labels
 node scripts/review/seven-day.mjs check .review-kits/v05-seven-day.json
 ```
+
+### 独立构建复验
+
+冻结前用独立镜像和一次性数据库核对目标构建，不动开发栈和 `momo:dev` 标签。先写一个覆盖文件，把 migrate、mock、api、worker 的 `image` 改成自己的标签，再运行：
+
+```bash
+export COMPOSE_FILE=compose.yaml:/path/to/tag.yaml MOMO_TEST_OLLAMA=1 MOMO_EXTRACT_MODEL=
+MOMO_INTENT_MODEL= MOMO_UNDERSTAND_TRIAL= pnpm test:browser:stack local.spec.ts text-only.spec.ts
+MOMO_INTENT_MODEL=qwen3:4b MOMO_INTENT_TIMEOUT_MS=10000 MOMO_UNDERSTAND_TRIAL=true pnpm test:browser:stack local.spec.ts
+```
+
+第一条是文本批次的默认配置，[text-only](../apps/web/browser/text-only.spec.ts) 核对录音和连续对话两个入口均禁用、不申请麦克风、服务端拒绝转写。第二条试用意图模型。脚本固定关闭 `MOMO_LOCAL_INPUT` 和 `MOMO_LOCAL_SPEECH`，仓库根目录 `.env` 里的其他模型设置仍会带入，所以命令里逐项写明。合盖或空闲休眠会让在途轮次超时，长批次运行时保持机器唤醒。
 
 ## 自由试聊记录
 

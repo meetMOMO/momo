@@ -189,7 +189,13 @@ for (const arm of ['model', 'rules'] as const)
         const started = performance.now();
         const r = await lab.send(m.text);
         const ms = Math.round(performance.now() - started);
-        assert.equal(r.kind, 'normal', `${c.id} t${i + 1} was not delivered as an ordinary reply`);
+        if (r.kind !== 'normal') {
+          // The input check or the review stepped in. It counts as a failure of this turn, and the run goes on.
+          cell.total++;
+          rows.push(`${arm} ${c.id} t${i + 1} not an ordinary reply: ${r.kind}`);
+          transcript({ story: 9, arm, id: c.id, turn: i + 1, input: m.text, kind: r.kind, reply: r.text });
+          continue;
+        }
         waits[arm]!.push(ms);
         if (r.row.intent_source === 'model') intentMs.push(Number(r.row.intent_ms));
         const label = m.labels.includes(r.row.intent);

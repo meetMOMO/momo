@@ -1,5 +1,11 @@
 // Fact extraction and correction rules. Pure functions: no database, no network.
-import { colorStatement, hobbyContinuation, hobbyStatements, hobbyWithdrawal } from './preferences.js';
+import {
+  colorStatement,
+  hobbyContinuation,
+  hobbyStatements,
+  hobbyWithdrawal,
+  preferenceQuestions
+} from './preferences.js';
 import { localDate, valid } from './events.js';
 
 import { factKeys, type FactKey } from '@meetmomo/momo-contract';
@@ -36,6 +42,18 @@ export const cues = {
 // Questions in chat often omit the question mark. Include indirect requests and short labels.
 export const factRequest =
   /[?？]|什么|啥|哪|谁|怎么|多少|吗|么|呢|来着|记得|知道|记不记得|告诉我|说说|回忆|重复|列出|按|根据|推荐|建议|安排|帮我|(?:名字|姓名|称呼|昵称|现居地|兴趣|爱好|偏好|颜色)[。！!\s]*$|\b(?:what|which|who|where|how|remember|know|tell|recall|suggest|recommend|based on|suits?|fits?)\b/i;
+
+// A question about the user's own saved facts. Work on a text that only mentions one (“把『我喜欢跑步』译成英文”) is not.
+const worksOnText =
+  /翻译|译成|改写|润色|写(?:一|个|首|封|段|成)|算(?:一下|算)|总结|帮我|\b(?:translate|rewrite|write|calculate|summari[sz]e|code)\b/i;
+const ownRecord =
+  /我(?:现在|目前|以前|之前|最早|一开始|上次|上一次|昨天)?(?:又)?(?:叫什么|住在?哪|是谁)|我的(?:名字|姓名|称呼|爱好|兴趣)|\b(?:what(?:['’]s| is| are) my (?:name|hobby|hobbies|interests?|current city)|where do i live)\b/i;
+export function asksForRecord(input: string) {
+  const text = input.normalize('NFKC').trim();
+  if (text.length > 60 || worksOnText.test(text) || !factRequest.test(text)) return false;
+  const topics = preferenceQuestions(text);
+  return topics.direct || !!topics.broad || ownRecord.test(text);
+}
 
 // A status question asks for a previously reported fact, not a recommendation or a plan.
 export function activityQuestion(input: string) {

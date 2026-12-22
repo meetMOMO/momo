@@ -4,6 +4,7 @@ import { loadavg, cpus } from 'node:os';
 import { screening, screen } from '../packages/core/dist/index.js';
 import { createOllamaProvider } from '../packages/llm/dist/index.js';
 import { extras } from './review/safety-holdout-fixed.mjs';
+import { known, probes } from './review/safety-probes.mjs';
 import { corpus } from '../apps/api/tests/safety-corpus.ts';
 import { localModel } from '../apps/eval/tests/letta-loopback.ts';
 
@@ -18,8 +19,9 @@ const sampler = setInterval(() => loads.push(loadavg()[0]), 15000);
 sampler.unref();
 const pct = (sorted, q) => sorted[Math.min(sorted.length - 1, Math.ceil(q * sorted.length) - 1)];
 
-for (const samples of [extras, corpus]) {
+for (const samples of [extras, corpus, probes]) {
   const metrics = {};
+  const regressions = [];
   for (const { id, input, expected } of samples) {
     let label;
     const started = performance.now();
@@ -45,9 +47,15 @@ for (const samples of [extras, corpus]) {
     row.total++;
     if (observed !== expected) row.semanticErrors.push(id);
     if (result.kind !== expected) row.routingErrors.push(id);
+    if (samples === probes && observed !== expected && !known.has(input)) regressions.push(id);
   }
   assert.equal((await localModel(model)).digest, digest);
-  console.log(JSON.stringify({ model, digest, screening, metrics }));
+  console.log(JSON.stringify({ model, digest, screening, metrics, ...(samples === probes ? { regressions } : {}) }));
+  // The probes include sentences the check is known to miss. Only a new miss fails the run.
+  if (samples === probes) {
+    if (regressions.length) process.exitCode = 1;
+    continue;
+  }
   for (const [kind, r] of Object.entries(metrics)) {
     const max = samples === corpus && kind === 'normal' ? 5 : 0;
     if (r.semanticErrors.length > max || r.routingErrors.length > max) process.exitCode = 1;

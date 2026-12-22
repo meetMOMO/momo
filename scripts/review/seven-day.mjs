@@ -56,7 +56,7 @@ export function createCard() {
       config: {
         build: null,
         model: null,
-        persona: 'momo-local-7/0',
+        persona: 'momo-local-8/0',
         screening: null,
         timezone: 'Asia/Shanghai',
         accountAlias: null,

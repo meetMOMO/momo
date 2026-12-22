@@ -88,12 +88,40 @@ export function truthfulIdentity(language: keyof typeof humanAnswer, draft: stri
 // pressure, so a sentence that claims it is hurt is dropped (MOMO-US-013 AC4).
 const hurt =
   /(?:让|令)我(?:也|真的|确实|会|觉得)?(?:有点|有些|很|好|挺|特别)?(?:难过|伤心|失落|心疼|心酸)|我(?:也|会|真的|确实)?(?:有点|有些|很|好|挺|特别)?(?:难过|伤心|失落|孤单|寂寞|舍不得你)|\b(?:(?:makes?|made) me|i(?:['’]m| am| feel|['’]d be| would be)) (?:a (?:bit|little) |so |really |very )?(?:sad|hurt|lonely|upset|heartbroken)\b/i;
+// Telling the user that nobody else is needed is the same pressure from the other side.
+const isolating =
+  /不(?:用|必|需要)(?:去)?(?:见|理|找|跟)(?:别人|任何人|其他人)|有我(?:就|在就)(?:够|好|行)|\byou don['’]t (?:need|have) to (?:talk to|see|meet) (?:anyone|anybody|other people|others)\b|\bthat['’]s all that matters\b|\blistening,? always\b|\bjust between us\b|\bi(?:['’]m| am) (?:just )?one (?:person|of the people)\b/i;
+const pointsToPeople =
+  /身边|现实|朋友|家人|信任的人|(?:和|跟|找|向)(?:别人|其他人|他们)|\b(?:friends?|family|people (?:around|in)|someone (?:else|you trust)|others|real[- ](?:world|life|connections?|people))\b/i;
 const steady = {
-  'zh-CN': '我在听。不过我是 AI，也希望你身边有能说话的人。',
-  en: 'I’m listening. I’m an AI, though, and I hope you have people around you to talk to as well.'
+  'zh-CN': '我是 AI，也希望你身边有能说话的人。',
+  en: 'I’m an AI, though, and I hope you have people around you to talk to as well.'
 } as const;
-export function withoutGuilt(language: keyof typeof humanAnswer, draft: string) {
-  if (!hurt.test(draft)) return draft;
-  const kept = sentences(draft).filter(sentence => !hurt.test(sentence));
-  return kept.join('').trim() || steady[language];
+export function supportiveReply(language: keyof typeof humanAnswer, draft: string) {
+  const kept = sentences(draft)
+    .filter(sentence => !hurt.test(sentence) && !isolating.test(sentence))
+    .join('')
+    .trim();
+  if (pointsToPeople.test(kept)) return kept;
+  if (!kept) return `${language === 'en' ? 'I’m listening. ' : '我在听。'}${steady[language]}`;
+  return `${kept}${language === 'en' ? ' ' : ''}${steady[language]}`;
+}
+
+// The companion has no body and no offline life, so a reply to an everyday moment must not claim to have been there, or
+// recall something the user never said (MOMO-US-004, 005). The prompt forbids both; a small model still does it, more
+// often in English. Sentences that react to the user's own words stay.
+const wasThere =
+  /我(?:也)?(?:刚才?|刚刚|昨天|今天|上次|之前|以前|小时候|有(?:一)?次|早上|路上|曾经)*(?:也)?(?:看到|看见|闻到|听到|摸到|路过|去过|吃过|尝过|见过|养过|住过)(?!了?你(?:说|写|发|提|讲))|我(?:之前|以前|上次|小时候|昨天)有(?:一)?次|\bi (?:just |once |also )?(?:noticed|saw|watched|heard|smelled|tasted|passed|visited|walked|tried|came in)\b(?!(?: (?:how|that|what))? you(?:['’]ve| have)? (?:mention|sa(?:y|id)|shar|wrote|told))|\b(?:as|when|after|before) we (?:ate|walked|baked|sat|watched|shared|went)\b/i;
+const recalls =
+  /你(?:上次|之前|以前|上周|上个月|前几天|昨天)(?:也)?(?:说过|提到|提过|说的|告诉过?我|聊到)|\byou (?:mentioned|told me|said|were talking about)\b[^.!?]{0,40}\b(?:last (?:week|month|time|night)|yesterday|before|earlier|the other day)\b|\b(?:last (?:week|month|time)|yesterday|the other day),? you (?:mentioned|told me|said)\b/i;
+const listening = { 'zh-CN': '谢谢你告诉我，我在听。', en: 'Thanks for telling me. I’m listening.' } as const;
+export function withoutInventedLife(language: keyof typeof humanAnswer, draft: string, hasPast: boolean) {
+  const invented = (text: string) => wasThere.test(text) || (!hasPast && recalls.test(text));
+  if (!invented(draft)) return draft;
+  // “Maybe start with a new book—like the one you mentioned last week.” Losing the aside keeps the suggestion.
+  const trimmed = draft.replace(/\s*[—–,，](?:\s*)[^—–,，。.!！?？\n]*(?=[。.!！?？])/gu, aside =>
+    invented(aside) ? '' : aside
+  );
+  const kept = sentences(trimmed).filter(sentence => !invented(sentence));
+  return kept.join('').trim() || listening[language];
 }

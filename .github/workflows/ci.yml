@@ -36,7 +36,7 @@ jobs:
       - run: pnpm test:privacy
       - run: pnpm test:browser
       # The specs that need a stand-in model skip above; this run brings up its own stack for them.
-      - run: pnpm test:browser:stack account.spec.ts feedback.spec.ts onboarding.spec.ts protection.spec.ts
+      - run: pnpm test:browser:stack account.spec.ts feedback.spec.ts onboarding.spec.ts protection.spec.ts text-only.spec.ts
       - if: always()
         run: pnpm dev:down
       - run: pnpm pages:test

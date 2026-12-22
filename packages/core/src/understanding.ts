@@ -233,7 +233,7 @@ const excluded =
 // person (MOMO-US-013 AC4): wanting to talk only to Momo, not wanting to see anyone, asking it to always be there.
 // A hit drops the whole message from extraction, the same as the exclusions above.
 const reliance =
-  /(?:只想|只愿意|只肯|只要)(?:和|跟|与)?\s*(?:你|momo|ai)\s*(?:聊|说话|待|在一起|陪)|不想(?:见|看见|理|接触)(?:任何|其他|别的)?人|不想(?:和|跟)(?:任何|别|其他)人|(?:只有|只剩)(?:你|momo)(?:懂|理解|在乎|陪)|(?:保证|答应|承诺)(?:你)?(?:会)?(?:一直|永远)(?:陪|在)|(?:一直|永远)(?:陪着?我|不要?离开我)|\b(?:only (?:want|wanna) to (?:talk|chat) (?:to|with) you|(?:don['’]t|do not) want to (?:see|talk to|meet) (?:anyone|people|anybody)|(?:promise|swear) (?:me )?(?:you(?:['’]ll| will) )?(?:always|never leave))/i;
+  /(?:只想|只愿意|只肯|只要)(?:和|跟|与)?\s*(?:你|momo|ai)\s*(?:聊|说话|待|在一起|陪)|不想(?:见|看见|理|接触)(?:任何|其他|别的)?人|不想(?:和|跟)(?:任何|别|其他)人|(?:只有|只剩)(?:你|momo)(?:懂|理解|在乎|陪)|(?:保证|答应|承诺)(?:你)?(?:会)?(?:一直|永远)(?:陪|在)|(?:一直|永远)(?:陪着?我|不要?离开我)|\b(?:only (?:want|wanna) to (?:talk|chat) (?:to|with) you|(?:don['’]t|do not) want to (?:see|talk to|meet) (?:anyone|people|anybody)|(?:promise|swear) (?:me )?(?:you(?:['’]ll| will) )?(?:always|never leave)|nobody (?:else )?(?:gets|understands|cares about) me|only you (?:do|get|understand|care)\b|you(?:['’]re| are) the only one who (?:gets|understands|cares|listens))/i;
 export const leansOnCompanion = (text: string) => reliance.test(text.normalize('NFKC'));
 const withheld = (text: string) => excluded.test(text) || reliance.test(text);
 const hypothetical =

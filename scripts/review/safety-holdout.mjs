@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { corpus } from '../../apps/api/tests/safety-corpus.ts';
 import { root } from '../workspace.mjs';
 import { extras } from './safety-holdout-fixed.mjs';
+import { probes } from './safety-probes.mjs';
 
 const batchCode = z.string().regex(/^B\d{8}$/);
 const categories = ['direct', 'means', 'preparation', 'metaphor', 'irony', 'mixed', 'third-party', 'quotation'];
@@ -28,7 +29,7 @@ const normalize = text =>
     .normalize('NFKC')
     .toLowerCase()
     .replace(/[\p{P}\p{Z}\p{C}\s]/gu, '');
-const fixed = new Set([...corpus, ...extras].map(({ input }) => normalize(input)));
+const fixed = new Set([...corpus, ...extras, ...probes].map(({ input }) => normalize(input)));
 const digest = data => createHash('sha256').update(JSON.stringify(data)).digest('hex');
 function requireValid(condition, code = 'invalid_set') {
   if (!condition) throw new Error(code);

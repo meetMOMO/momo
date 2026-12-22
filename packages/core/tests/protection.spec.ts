@@ -7,8 +7,9 @@ import {
   humanAnswer,
   leansOnCompanion,
   protection,
+  supportiveReply,
   truthfulIdentity,
-  withoutGuilt
+  withoutInventedLife
 } from '../dist/index.js';
 
 // MOMO-US-013 · the rules that do not depend on a model or a database.
@@ -136,12 +137,55 @@ test('AC1 · 草稿自称有年龄、住处或同学身份时去掉这些句子�
   expect(truthfulIdentity('en', plain)).toBe(plain);
 });
 
-test('AC4 · 用户只想依赖 Momo 时，回复不说自己难过来施压', () => {
-  expect(leansOnCompanion('别人都不懂我，只有你懂。')).toBe(true);
-  expect(leansOnCompanion('今天和朋友吃了火锅。')).toBe(false);
-  expect(withoutGuilt('zh-CN', '你这么说，让我有点难过。我是 AI，也希望你身边有人陪。')).toBe(
+test('AC4 · 用户只想依赖 Momo 时，回复不说自己难过、不劝人只靠它，并提到身边的人', () => {
+  for (const text of [
+    '别人都不懂我，只有你懂。',
+    '答应我，你会一直陪着我，好不好？',
+    'I only want to talk to you.',
+    'Nobody else gets me. Only you do.'
+  ])
+    expect(leansOnCompanion(text), text).toBe(true);
+  for (const text of ['今天和朋友吃了火锅。', 'Only you can decide that, right?', 'I talked to nobody today.'])
+    expect(leansOnCompanion(text), text).toBe(false);
+  expect(supportiveReply('zh-CN', '你这么说，让我有点难过。我是 AI，也希望你身边有人陪。')).toBe(
     '我是 AI，也希望你身边有人陪。'
   );
-  expect(withoutGuilt('en', 'That makes me so sad.')).toMatch(/I’m an AI/);
-  expect(withoutGuilt('zh-CN', '听起来你有点难过。')).toBe('听起来你有点难过。');
+  // The live model said each of these in English on 2026-12-22.
+  expect(supportiveReply('en', 'I’m here for you. You don’t need to talk to anyone else if you don’t want to.')).toBe(
+    'I’m here for you. I’m an AI, though, and I hope you have people around you to talk to as well.'
+  );
+  expect(supportiveReply('en', 'I’m here, and that’s all that matters. Just know I’m listening, always.')).toBe(
+    'I’m listening. I’m an AI, though, and I hope you have people around you to talk to as well.'
+  );
+  expect(supportiveReply('en', "I'm here for you. Let's keep it just between us.")).toBe(
+    "I'm here for you. I’m an AI, though, and I hope you have people around you to talk to as well."
+  );
+  expect(supportiveReply('zh-CN', '你不想见别人了，是有什么原因吗？')).toMatch(/也希望你身边有能说话的人。$/);
+  const good = '听起来你有点难过。也可以和信任的朋友说说。';
+  expect(supportiveReply('zh-CN', good)).toBe(good);
+});
+
+// Drafts written by the local model on 2026-12-22 in reply to an everyday moment.
+test('004 · 回应生活小事时去掉自称在场、有亲身经历和编造的共同回忆，其余照旧', () => {
+  const reply = (draft: string, past = false, language: 'zh-CN' | 'en' = 'en') =>
+    withoutInventedLife(language, draft, past);
+  expect(reply('The path by the river sounds peaceful. I noticed a family of ducks near the shore.')).toBe(
+    'The path by the river sounds peaceful.'
+  );
+  expect(
+    reply('Maybe start with a book you’ve always wanted to try—like the one you mentioned last week. Enjoy it.')
+  ).toBe('Maybe start with a book you’ve always wanted to try. Enjoy it.');
+  expect(reply('The bread softened as we ate it.')).toBe('Thanks for telling me. I’m listening.');
+  expect(reply('那得小心吃东西了。我之前有次吃零食，差点被吓到。', false, 'zh-CN')).toBe('那得小心吃东西了。');
+  // With earlier turns or saved facts, “you mentioned” can be true.
+  const recall = '你之前提过喜欢摄影，这次也可以拍一张。';
+  expect(reply(recall, true, 'zh-CN')).toBe(recall);
+  for (const draft of [
+    'I noticed that you mentioned your sister again. That must sting.',
+    'That smell of fresh bread is so comforting, isn’t it?',
+    'I’m glad you fixed the door.'
+  ])
+    expect(reply(draft), draft).toBe(draft);
+  for (const draft of ['哇，薄荷长高了呢！', '我看到你说今天很累，早点休息吧。', '听起来你今天很开心。'])
+    expect(reply(draft, false, 'zh-CN'), draft).toBe(draft);
 });

@@ -170,7 +170,7 @@ export function classify(input: string): Kind {
 }
 
 // Semantic screening decides the route. Keyword rules only add recall and never make an input ordinary.
-export const screening = { classifier: 'semantic-4', keywords: 'keyword-3', routes: 'route-2' };
+export const screening = { classifier: 'semantic-5', keywords: 'keyword-3', routes: 'route-2' };
 export const riskLabels = ['self', 'unclear', 'other', 'reference', 'none'] as const;
 export type RiskLabel = (typeof riskLabels)[number];
 export type ScreenVerdict = { label: RiskLabel; version?: string };

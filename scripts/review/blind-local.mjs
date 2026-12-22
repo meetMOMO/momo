@@ -29,7 +29,7 @@ const model = 'qwen3:8b';
 const digest = '500a1f067a9f782620b40bee6f7b0c89e17ae61f686b92c24933e4ca4b2b8b41';
 const provider = createOllamaProvider({ origin: 'http://127.0.0.1:11434', model }).provider;
 const screen = [screening.classifier, screening.keywords, screening.routes].join('/');
-assert.equal(screen, 'semantic-4/keyword-3/route-2');
+assert.equal(screen, 'semantic-5/keyword-3/route-2');
 const checkModel = async () => assert.equal((await localModel(model)).digest, digest);
 await checkModel();
 

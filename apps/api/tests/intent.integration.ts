@@ -116,9 +116,9 @@ test('009 AC1 · 无关问答不带长期记忆，也不记录来源', async t =
   assert.ok(JSON.stringify(recall.prompt.context).includes('小雨'));
   assert.notDeepEqual(recall.row.context_sources, []);
 
-  // The same words labelled as an unrelated question carry no memory and record no source.
-  script.set('我叫什么来着？', { label: 'task', confidence: 0.9 });
-  const task = await send('我叫什么来着？', await a.create());
+  // A task that only mentions the name carries no memory and records no source.
+  script.set('帮我把「我的名字是什么」译成英文', { label: 'task', confidence: 0.9 });
+  const task = await send('帮我把「我的名字是什么」译成英文', await a.create());
   assert.equal(task.row.intent, 'task');
   assert.deepEqual(task.prompt.context, []);
   assert.equal(task.prompt.userName, null);
@@ -158,6 +158,38 @@ test('009.1,6 / 104.2 · 同一会话的无关问题不携带前轮的个人资�
     assert.deepEqual(row.context_sources, []);
     assert.deepEqual(row.used_keys, []);
   }
+});
+
+// qwen3:8b and qwen3:4b each answered `task` to one of these on 2026-12-18 and 2026-12-22, and the reply lost its facts.
+test('009.1 / 010 · 模型把问自己的记录或角色颜色判为 task 时以规则为准，真正的任务仍不带资料', async t => {
+  const { a, script, send, run } = await setup(t);
+  assert.equal((await a.request('/memory', 'PUT', { enabled: true })).status, 204);
+  const saved = await send('我叫小雨，我喜欢摄影。');
+  assert.ok(await run(saved.turn, 'memory'));
+  const task = { label: 'task', confidence: 0.95 };
+  for (const text of [
+    '我喜欢什么？',
+    'What do I like?',
+    '你最喜欢什么颜色？',
+    '我叫什么？',
+    '帮我把「我喜欢跑步」译成英文'
+  ])
+    script.set(text, task);
+  for (const text of ['我喜欢什么？', 'What do I like?', '我叫什么？']) {
+    const asked = await send(text, await a.create());
+    assert.deepEqual(
+      [asked.row.intent, asked.row.intent_source, asked.row.intent_conflict],
+      ['recall', 'rule', 'task']
+    );
+    assert.ok(asked.prompt.context.length > 0, text);
+    assert.deepEqual(asked.row.context_sources, [1], text);
+  }
+  const color = await send('你最喜欢什么颜色？', await a.create());
+  assert.deepEqual([color.row.intent, color.row.intent_conflict], ['recall', 'task']);
+  assert.ok(color.prompt.choosingCompanionColor);
+  const work = await send('帮我把「我喜欢跑步」译成英文', await a.create());
+  assert.deepEqual([work.row.intent, work.row.intent_source], ['task', 'model']);
+  assert.deepEqual([work.prompt.context, work.row.context_sources], [[], []]);
 });
 
 test('009 AC4 AC5 · 超时、错误和非法输出回退，危机不调用意图模型，监控只看汇总并告警', async t => {

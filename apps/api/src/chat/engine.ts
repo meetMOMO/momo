@@ -21,6 +21,7 @@ import {
   type Transaction
 } from '@meetmomo/momo-database';
 import {
+  asksForRecord,
   asksIfRemembered,
   asksOnlyIfRemembered,
   asksWhatIsSaved,
@@ -593,6 +594,14 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
   const invited = invitesQuestion(t.input);
   const applyHabit = habit && !invited && (!('mode' in ruled) || ruled.mode === 'chat') && everydaySharing(t.input);
   if (applyHabit && intent.source === 'model' && intent.label !== 'share') intent = ruleOverride('share', intent);
+  // A `task` label drops everything the user allowed to be remembered. A small model gives it to “我喜欢什么？” and to
+  // “你最喜欢什么颜色？”, which the retrieval rules already recognise, so the rules decide (MOMO-US-009 AC1, 010).
+  if (
+    intent.source === 'model' &&
+    intent.label === 'task' &&
+    (history?.companionQuestion || asksForRecord(questionText(t.input)))
+  )
+    intent = ruleOverride('recall', intent);
   // Confirmed traits shape only a plan or advice, at most three, with their sources recorded.
   const profile = usesProfile(intent.label, t.input) ? traitLines(traits, at, language) : undefined;
   if (profile) {

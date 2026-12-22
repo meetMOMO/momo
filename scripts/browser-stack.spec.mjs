@@ -17,6 +17,7 @@ test('the overlay points the API at the stand-in model and publishes only the AP
   assert.match(text, /ports: !override \['127\.0\.0\.1:4882:3000'\]/);
   assert.match(text, /worker:\n {4}ports: !override \[\]/);
   assert.match(text, /MOMO_LOCAL_INPUT: 'off'/);
+  assert.match(text, /MOMO_LOCAL_SPEECH: 'off'/);
 });
 
 test('free ports are real and differ between calls that overlap', async () => {
