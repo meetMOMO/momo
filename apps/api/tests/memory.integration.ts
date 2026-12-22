@@ -232,6 +232,25 @@ test('102.8 · housing expiration, renewal and early completion', async t => {
   assert.equal((await active()).length, 0);
 });
 
+test('102.8 · 找到工作即结束求职近况，没有记录时不留痕，关闭记忆时只在本会话生效', async t => {
+  const { a, send, take, finish, facts, prompts, provider, toggle } = await setup(t);
+  provider.localModel = 'test';
+  const active = async () => (await facts()).filter(f => f.active).map(f => f.fact_key);
+  assert.equal((await send('我找到工作了')).job, undefined);
+  assert.ok(await finish(await take((await send('我在找新工作，我最近在找房子')).job)));
+  assert.deepEqual((await active()).sort(), ['housing', 'job']);
+  assert.ok(await finish(await take((await send('我找到工作了')).job)));
+  assert.deepEqual(await active(), ['housing']);
+  await send('我还在找工作吗？', await a.create());
+  assert.doesNotMatch(JSON.stringify(prompts.at(-1).context), /正在求职/);
+  await toggle(false);
+  const id = await a.create();
+  await send('我在找工作', id);
+  await send('我找到工作了', id);
+  await send('我还在找工作吗？', id);
+  assert.doesNotMatch(JSON.stringify(prompts.at(-1).context), /正在求职/);
+});
+
 async function deliverExport(ctx?, actor?) {
   const { worker, take, clock } = ctx;
   const receipt = await (await actor.request('/exports', 'POST')).json();

@@ -26,12 +26,13 @@ import { guideHobbies, phraseGuide, type RuleId } from '../src/phrase-guide-data
 
 // The chat's phrase guide may only promise what the rules do. Every hit must fire its rule and every miss must
 // not, using the rule functions the API and the Worker call, in one fixed world: Friday 2026-12-18 in Shanghai,
-// blue as the current color, running as a current hobby, a confirmed concert next Saturday, and three confirmed
+// blue as the current color, running as a current hobby, both searches on record, a confirmed concert next Saturday, and three confirmed
 // people (sister 林悦, partner 阿杰 and dad).
 const at = new Date('2026-12-18T02:00:00Z');
 const zone = 'Asia/Shanghai';
 const color = '蓝色';
 const hobbies = new Set(['跑步']);
+const searches = new Set(['job', 'housing']);
 const upcoming = [{ id: 'event-1', title: '看演唱会', date: resolveDate('下周六', at, zone)! }];
 const known: KnownPerson[] = [
   { id: 'person-1', name: '林悦', aliases: ['我姐'], relation: 'sibling' },
@@ -53,7 +54,8 @@ function recalls(text: string) {
   const named = Object.values(cues).some(cue => cue.test(text)) || !!topics.color || !!topics.preference;
   return named && factRequest.test(text) && !proposals(text, at).length;
 }
-const fact = (text: string, ...keys: string[]) => proposals(text, at, color, hobbies).some(p => keys.includes(p.key));
+const fact = (text: string, ...keys: string[]) =>
+  proposals(text, at, color, hobbies, null, searches).some(p => keys.includes(p.key));
 const mode = (text: string) => localReply(text, 'warm').mode;
 
 const checks: Record<RuleId, (text: string) => boolean> = {

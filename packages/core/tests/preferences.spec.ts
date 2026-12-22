@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { proposals } from '../dist/index.js';
+import { localReply, proposals } from '../dist/index.js';
 import {
   preferenceQuestions,
   companionFavoriteColorQuestion,
@@ -383,3 +383,55 @@ test.each([
   ['我朋友在找新工作', []],
   ['我打算找新工作', []]
 ])('102 · 找房和求职的日常说法 %s', (text, expected) => expect(stored(text)).toEqual(expected));
+
+const ended = (text: string, ...keys: string[]) =>
+  proposals(text, at, null, new Set(), null, new Set(keys)).map(p => `${p.key}:${p.value}`);
+
+test.each([
+  '我找到工作了',
+  '终于找到工作了！',
+  '我找到了一份新工作',
+  '我今天入职了',
+  '我接受了offer',
+  '工作定下来了',
+  '我找到工作了，不过离家很远'
+])('102.8 · 找到工作即结束求职近况 %s', text => {
+  expect(ended(text, 'job', 'housing')).toEqual(['job:null']);
+  // Nothing on record: the news itself is not a fact to keep.
+  expect(ended(text)).toEqual([]);
+});
+
+test.each(['我租到房子了', '房子找好了', '我买房了', '我签了租房合同', '我找到合适的房子了'])(
+  '102.8 · 租到或买到房子即结束找房近况 %s',
+  text => {
+    expect(ended(text, 'job', 'housing')).toEqual(['housing:null']);
+    expect(ended(text, 'job')).toEqual([]);
+  }
+);
+
+test.each([
+  '我拿到offer了',
+  '我还没找到工作',
+  '找到工作就好了',
+  '如果我找到工作了',
+  '我找到工作了吗？',
+  '我朋友找到工作了',
+  '我朋友最近很顺，找到工作了',
+  '我找到工作了，但还在看别的',
+  '我找到工作了，后来又没了',
+  '我找到房子的钥匙了',
+  '他租到房子了'
+])('102.8 · 未完成、他人或仍在找时不结束近况 %s', text => expect(ended(text, 'job', 'housing')).toEqual([]));
+
+test('102.8 · 找到工作但仍在找房时只结束求职', () => {
+  expect(ended('工作找到了，还在找房子', 'job', 'housing')).toEqual(['job:null', 'housing:正在找房']);
+});
+
+test('102 · 超长的重复字不会拖慢事实和情绪规则', () => {
+  for (const text of ['我' + '刚'.repeat(5000), '我' + '真的'.repeat(3000), '我被' + '裁'.repeat(5000)]) {
+    const start = performance.now();
+    proposals(text, at, null, new Set(), null, new Set(['job', 'housing']));
+    localReply(text, 'warm');
+    expect(performance.now() - start).toBeLessThan(1000);
+  }
+});

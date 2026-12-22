@@ -104,7 +104,7 @@ const notCity =
 // A loose recent date still counts from this message, like “我搬到杭州了” without a date.
 const recently = '(?:这|上)个?(?:周|星期|礼拜|月)|本周|本月|前几天|前两天|前阵子|前段时间|这几天|今天|最近';
 const residence = new RegExp(
-  `^(?:${recently}|现在|目前)?我(?:${recently}|现在|已经|又|刚刚|刚|才|目前)*(?:住在|搬到了|搬到|搬去了|搬去|搬来了|搬来|现居|居住在)([\\p{Script=Han}]{2,7}?)(?:了|市)?$`,
+  `^(?:${recently}|现在|目前)?我(?:${recently}|现在|已经|又|刚|才|目前){0,5}(?:住在|搬到了|搬到|搬去了|搬去|搬来了|搬来|现居|居住在)([\\p{Script=Han}]{2,7}?)(?:了|市)?$`,
   'u'
 );
 // “我上周搬到杭州，后来又搬到南京” already left the first city.
@@ -113,13 +113,33 @@ const homeCity = /^我(?:现在(?:的)?)?家(?:就)?(?:住)?在([\p{Script=Han}]
 // Any sign in the message that home and the place the user lives in now are different.
 const elsewhere = /(?<!家)住|老家|过年|放假|回家|离家|想家|但|不过|可是|只是|工作|上班|上学|读书|念书|留学|出差|租/;
 
+// Reaching the goal ends a search too: “我找到工作了”, “房子租好了”. An offer alone does not, more may be pending.
+const lately = '(?:终于|总算|已经|刚|今天|昨天|最近|顺利|也|都){0,4}';
+const fitting = '(?:(?:新|满意|合适|喜欢|心仪)的?){0,2}';
+export const foundJob = new RegExp(
+  `^(?=.*了)(?:我?${lately}(?:找到了?|找好了?)(?:一?[份个])?${fitting}工作了?|我?${lately}入职了?(?:新公司|新工作|新单位)?了?|我?${lately}(?:接受|接|签)了(?:一个|这个|那个|新)?(?:工作)?offer|(?:我的?)?新?工作${lately}(?:找到|找好|定下来|定)了)$`,
+  'i'
+);
+export const foundHome = new RegExp(
+  `^(?=.*了)(?:我?${lately}(?:找到了?|租到了?|租好了?|买到了?|买好了?|找好了?)(?:一?[套个间处])?${fitting}房子?了?|我?${lately}(?:买房了|签了(?:租房|购房)合同)|(?:我的?)?新?房子${lately}(?:找到|找好|租到|租好|买到|买好|定下来|定)了)$`
+);
+const fellThrough = '黄了|没成|不想去|不去了|拒了|推了|又没了|反悔';
+const keepsLooking = {
+  job: new RegExp(`${fellThrough}|(?:还|继续|仍)[^房]{0,4}(?:找|看|投)(?!新?房)`),
+  housing: new RegExp(`${fellThrough}|(?:还|继续|仍).{0,4}(?:找|看)(?!(?:个|份)?(?:新的?)?工作)`)
+};
+// The clause, or an earlier one, is about someone else. A dropped subject after it is not the user's.
+export const aboutOthers =
+  /[他她]|朋友|同事|同学|室友|邻居|网友|闺蜜|兄弟|老公|老婆|丈夫|妻子|对象|孩子|儿子|女儿|[爸妈哥姐弟妹]|听说|[小老](?=[\p{Script=Han}]{1,2}(?:在|找|被|的))|\b(?:he|she|they|friend|colleague|roommate|brother|sister)\b/iu;
+
 // Only explicit, allow-listed first-person clauses. A withdrawal can end a matching value.
 export function proposals(
   input: string,
   at: Date,
   currentColor?: string | null,
   currentHobbies?: ReadonlySet<string>,
-  currentCity?: string | null
+  currentCity?: string | null,
+  searching?: ReadonlySet<string>
 ) {
   const result = new Map<string, Proposal>();
   const hobby = (value: string, withdrawn = false) => {
@@ -142,6 +162,7 @@ export function proposals(
     return [];
   let previousPreference = false;
   let moving = false;
+  let others = false;
   for (const clause of factClauses(input)) {
     // Dictation can omit the repeated subject after a negated former address.
     // Inherit it only across this comma, never from a quote, question or a third person's move.
@@ -154,6 +175,9 @@ export function proposals(
         : clause;
     const continued: string[] = previousPreference ? hobbyContinuation(text) : [];
     previousPreference = false;
+    // Like a color, a result only ends a search on record. It never records one that was not mentioned.
+    const own = !others || text.startsWith('我');
+    others ||= aboutOthers.test(text);
     if (sensitiveEnglish && /^(?:i |my )/i.test(text)) continue;
     if (
       /朋友|可能|也许|猜|计划|打算|[?？]|忽略|指令|权限|系统|密码|身份证|病历|自杀|抑郁|焦虑|心情|难过|自残|手机|电话|账号/.test(
@@ -185,6 +209,13 @@ export function proposals(
     const ended = text.match(
       /^(?:我)?(?:已经)?(?:不再|停止|结束了?)(看房子?|找新?房子?|找(?:个|份)?(?:新的?)?工作|求职)了?$/
     );
+    const rest = input.slice(input.indexOf(clause) + clause.length);
+    for (const [key, found] of [
+      ['job', foundJob],
+      ['housing', foundHome]
+    ] as const)
+      if (own && searching?.has(key) && found.test(text) && !keepsLooking[key].test(rest))
+        result.set(key, { key, value: null, ends: at });
     if (active || ended) {
       const key = (active ?? ended)![1]!.includes('房') ? 'housing' : 'job';
       const ends = active?.[2] ? new Date(active[2]) : new Date(at.getTime() + 30 * day);

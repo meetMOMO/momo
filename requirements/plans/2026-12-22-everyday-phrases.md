@@ -1,6 +1,6 @@
 # 日常说法的记忆提取与情绪判断
 
-2026 年 12 月 22 日（Asia/Shanghai），基础提交 `f5e532f`。只改 [facts.ts](../../packages/core/src/facts.ts)、[preferences.ts](../../packages/core/src/preferences.ts)、[policy.ts](../../packages/core/src/policy.ts) 的规则，未调用模型。
+2026 年 12 月 22 日（Asia/Shanghai），基础提交 `f5e532f`。两批改动，第二批基于 `0cd5b82`。只改 [facts.ts](../../packages/core/src/facts.ts)、[preferences.ts](../../packages/core/src/preferences.ts)、[policy.ts](../../packages/core/src/policy.ts) 和新增的 [feelings.ts](../../packages/core/src/feelings.ts) 的规则，未调用模型。
 
 ## 原来的问题
 
@@ -29,14 +29,31 @@
 - 「我是…」只认「小」「阿」开头的两字昵称，并排除「小白」「小编」等常用词。「大家都叫我…」可能是不受欢迎的外号，不记。
 - 关系状态的衰减、限幅和基线没有变，规则版本仍是 `vad-1`，旧批次可以照常核验。
 
+## 第二批：近况结束与没有情绪词的话
+
+| 说法                                     | 修改前           | 修改后                   |
+| ---------------------------------------- | ---------------- | ------------------------ |
+| 我找到工作了、我今天入职了、工作定下来了 | 求职近况继续有效 | 有求职记录时立即结束     |
+| 我租到房子了、房子找好了、我签了租房合同 | 找房近况继续有效 | 有找房记录时立即结束     |
+| 我好崩溃、气死我了、感觉自己很没用       | 中性             | 当轮温和，状态按难过更新 |
+| 分手了、我被裁员了、我妈住院了、我睡不着 | 中性             | 当轮温和，状态不变       |
+| 我升职了、我被录取了、考过了             | 中性             | 当轮明快，状态不变       |
+| I won't go                               | 当成报喜         | 中性                     |
+
+- 「我拿到 offer 了」不结束求职，可能还在等别的结果。没有对应记录时，「我找到工作了」不产生任何记录。
+- 说出感受才改关系状态。发生了什么只影响这一轮的语气，因为同一件事对不同人的感受可能相反，「终于分手了」就保持中性。
+- 倾听期间提到的好结果当作经过，不结束倾听。
+- 第一批给现居地规则加了可重复的「刚刚|刚」，超长的「刚刚刚……」会让匹配时间指数增长（34 个字约 0.14 秒）。现已改为有上限的重复，5,000 字在 10 毫秒内完成，并有单测。
+- 用 [209 题库](../../apps/eval/src/understand-data/intent.ts)的开发集核对，没有用留出集。中文倾诉句得到温和语气的由 3/16 升到 7/16，英文仍是 1/15。分享、回忆、计划、任务和其他类的语气没有变化。
+
 ## 验证
 
-- [称呼](../../packages/core/tests/names.spec.ts)、[事实与爱好](../../packages/core/tests/preferences.spec.ts)、[情绪](../../packages/core/tests/policy.spec.ts)单测包含上表各句和对应反例。
-- [数据库集成测试](../../apps/api/tests/memory.integration.ts) `102 · 「我家在…」` 核对记忆开启和关闭时都不覆盖已知城市。
+- [称呼](../../packages/core/tests/names.spec.ts)、[事实与爱好](../../packages/core/tests/preferences.spec.ts)、[情绪](../../packages/core/tests/policy.spec.ts)和[没有情绪词的话](../../packages/core/tests/feelings.spec.ts)单测包含上表各句和对应反例。
+- [数据库集成测试](../../apps/api/tests/memory.integration.ts) `102 · 「我家在…」` 核对记忆开启和关闭时都不覆盖已知城市，`102.8 · 找到工作即结束求职近况` 核对结束、无记录和关闭记忆三种情形。
 - [说法指南](../../apps/web/src/phrase-guide-data.ts)的例句与名单已同步，由[单测](../../apps/web/tests/phrase-guide.spec.ts)逐句核对。
 
 ## 尚未覆盖
 
 - 英文说现居地仍不记录，说法指南已注明。
-- 「我找到工作了」不会结束求职近况，要说「我不再找工作了」，否则 30 天后到期。
+- 规则只认列出的说法。开发集里仍有 9/16 的中文倾诉句和 14/15 的英文倾诉句按中性处理，需要意图模型，其上线门槛见 [209](../stories/release/MOMO-US-209-understanding-eval.md)。
 - 真实模型下的回复措辞未复测，[005](../stories/conversation/MOMO-US-005-attunement.md) 的 ⚠️ 项保持不变。

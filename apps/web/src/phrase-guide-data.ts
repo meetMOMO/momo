@@ -215,10 +215,15 @@ export const phraseGuide: Section[] = [
         id: 'search',
         title: t('找房、求职近况', 'Home or job search'),
         effect: t(
-          '默认 30 天后到期；说「不再」「停止」或「结束」会立即结束。',
-          'Expires after 30 days by default; 不再, 停止 or 结束 ends it at once.'
+          '默认 30 天后到期；说「不再」「停止」「结束」，或说找到工作、租到房子，会立即结束。',
+          'Expires after 30 days by default; 不再, 停止, 结束, or news that you found a job or a home ends it at once.'
         ),
-        hits: [{ text: '我最近在找房子' }, { text: '我在找新工作' }, { text: '我已经不再找房了' }],
+        hits: [
+          { text: '我最近在找房子' },
+          { text: '我在找新工作' },
+          { text: '我已经不再找房了' },
+          { text: '我找到工作了', note: t('只结束已有的求职记录', 'Only ends a job search on record') }
+        ],
         misses: [
           { text: '我打算找工作', note: t('计划不算', 'A plan does not count') },
           { text: '我不找房了', note: t('要说「不再」「停止」或「结束」', 'Say 不再, 停止 or 结束') }

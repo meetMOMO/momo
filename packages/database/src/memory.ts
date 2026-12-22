@@ -213,8 +213,17 @@ export async function buildContext(
   // With memory off, replay only this conversation's authorized short-term window.
   const temporary = new Map<FactKey, string | null>();
   const temporaryHobbies = new Set<string>();
+  const searches = ['job', 'housing'] as const;
+  const temporarySearches = () => new Set(searches.filter(key => temporary.get(key)));
   for (const row of recent.reverse()) {
-    for (const p of proposals(row.input, at, temporary.get('color'), temporaryHobbies, temporary.get('city'))) {
+    for (const p of proposals(
+      row.input,
+      at,
+      temporary.get('color'),
+      temporaryHobbies,
+      temporary.get('city'),
+      temporarySearches()
+    )) {
       if (p.key !== 'preference') temporary.set(p.key, p.value);
       else if (p.value) temporaryHobbies.add(p.value);
       else temporaryHobbies.delete(p.item!);
@@ -225,7 +234,10 @@ export async function buildContext(
     ? new Set(facts.filter(f => f.fact_key === 'preference' && f.active).map(f => f.value!))
     : temporaryHobbies;
   const knownCity = enabled ? facts.find(f => f.fact_key === 'city' && f.active)?.value : temporary.get('city');
-  const proposed = proposals(t.input, at, knownColor, knownHobbies, knownCity);
+  const knownSearches = enabled
+    ? new Set(searches.filter(key => facts.some(f => f.fact_key === key && f.active)))
+    : temporarySearches();
+  const proposed = proposals(t.input, at, knownColor, knownHobbies, knownCity, knownSearches);
   // Dates are read against the original message, never the time the task runs.
   const received = new Date(t.message_at ?? t.received_at ?? at);
   const corrected: CityCorrection[] = [];

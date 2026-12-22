@@ -1,5 +1,6 @@
 import { version } from '@meetmomo/momo-admission';
 import { invitesQuestion, sharing } from './events.js';
+import { reportsHardship, reportsTriumph, statesFeeling } from './feelings.js';
 import { adviceRequest, listenRequest, planRequest, ruleIntent } from './understanding.js';
 import type { ReplyLanguage } from './language.js';
 import type { Agent } from './agent.js';
@@ -333,7 +334,7 @@ export function emotion(input: string, previous: Vad, elapsed: number) {
   const chineseHasJoy =
     joy.test(text) && (!thirdPersonChineseJoy.test(text) || /我.{0,8}(?:开心|高兴|成功|太棒|喜欢)/.test(text));
   const impact: Vad =
-    chineseHasDistress || englishHasDistress
+    chineseHasDistress || englishHasDistress || statesFeeling(input)
       ? [-0.18, -0.1, 0.06]
       : chineseHasJoy || englishHasJoy
         ? [0.2, 0.18, 0.08]
@@ -346,7 +347,7 @@ const continuation =
 const topicChange =
   /换个?话题|说点别的|聊点别的|不(?:说|聊)这个|先不聊|另外一件事|到此为止|说完了|就到这里|[?？]|\b(?:new topic|change (?:the )?subject|something else|switch topics|by the way|let['’]s move on|i['’]m done talking|that['’]s all)\b/i;
 const celebration =
-  /好消息|(?:真|太|很|好|特别|终于)(?:开心|高兴)|成功了|我(?:终于)?(?:入选|获奖|考上)了|\b(?:good news|so happy|really excited|i (?:did it|got in|won|succeeded))\b/i;
+  /好消息|(?:真|太|很|好|特别|终于)(?:开心|高兴)|成功了|我(?:终于)?(?:入选|获奖|考上)了|\b(?:good news|so happy|really excited|i (?:did it|got in|won(?!['’]?t)|succeeded))\b/i;
 const relief =
   /(?:没那么|不再|不怎么|已经不)(?:难过|伤心|焦虑|累)|好受多了|\b(?:feel(?:ing)? (?:much )?better|(?:not|no longer) (?:sad|anxious|upset))\b/i;
 
@@ -415,12 +416,14 @@ export function localReply(input: string, mood: string, recent: readonly RecentI
   else if (relief.test(input) || reported) tone = 'warm';
   else if (
     distress.test(text) ||
+    statesFeeling(input) ||
+    reportsHardship(input) ||
     /委屈|害怕|想哭|心烦|孤单|\b(?:sad|upset|anxious|worried|lonely|scared|exhausted|overwhelmed|not happy|rough day|hard day)\b/i.test(
       input
     )
   )
     tone = 'gentle';
-  else if (celebration.test(text)) tone = 'bright';
+  else if (celebration.test(text) || (!active && reportsTriumph(input))) tone = 'bright';
   else if (advice && active && !topicChange.test(input.replace(/[?？]/g, ''))) tone = 'gentle';
   else if (ruleIntent(input) === 'task' || (active && tone === 'bright')) tone = 'warm';
   return { tone, mode: listen ? 'listen' : advice ? 'advice' : mixed ? 'mixed' : 'chat' } as const;
