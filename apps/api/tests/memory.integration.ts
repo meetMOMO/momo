@@ -582,13 +582,30 @@ test('104 · 其他人的陈述和未采纳的说法不能触发本人的资料�
     '我妈最近住院了',
     '我朋友住在苏州',
     '我打算找工作',
-    '我喜欢打篮球'
+    '我喜欢蹦极'
   ]) {
     assert.equal((await send(text, await a.create())).job, undefined);
     assert.deepEqual(prompts.at(-1).context, [], text);
     assert.equal(prompts.at(-1).userName, undefined, text);
   }
   assert.match((await send('我妈喜欢绿色，我的爱好是什么？', await a.create())).answer, /摄影/);
+});
+
+test('102 · 「我家在…」可能是老家，只在没有现居地时记录，记忆开关两侧都不覆盖已知城市', async t => {
+  const { a, send, take, finish, prompts, provider, toggle } = await setup(t);
+  provider.localModel = 'test';
+  assert.ok(await finish(await take((await send('我家在成都')).job)));
+  assert.match((await send('我现在住哪儿？', await a.create())).answer, /成都/);
+  assert.ok(await finish(await take((await send('我上周搬到杭州了')).job)));
+  assert.equal((await send('我家在成都', await a.create())).job, undefined);
+  assert.match((await send('我现在住哪儿？', await a.create())).answer, /杭州/);
+  await toggle(false);
+  const id = await a.create();
+  await send('我住在宁波', id);
+  await send('我家在成都', id);
+  await send('我现在住哪儿？', id);
+  assert.match(prompts.at(-1).context.join(''), /宁波/);
+  assert.doesNotMatch(prompts.at(-1).context.join(''), /成都/);
 });
 
 test('104.3 · 同一会话的旧住址、结束的找房近况和超时更正均不回流到模型输入', async t => {

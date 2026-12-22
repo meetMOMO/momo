@@ -173,7 +173,9 @@ test('104.8 · 一条消息里的多个兴趣分别成为候选，撤回只结�
     hobby('跑步'),
     hobby('阅读')
   ]);
-  expect(proposals('我喜欢摄影和蹦极', at)).toEqual([]);
+  // An unlisted item is not stored, and it no longer takes the listed ones with it.
+  expect(proposals('我喜欢摄影和蹦极', at)).toEqual([hobby('摄影')]);
+  expect(proposals('我喜欢蹦极', at)).toEqual([]);
   const current = new Set(['摄影', '跑步']);
   expect(proposals('我不再喜欢摄影了', at, null, current)).toEqual([ended('摄影')]);
   expect(proposals('I no longer like running.', at, null, current)).toEqual([ended('跑步')]);
@@ -309,3 +311,75 @@ test.each([
 ])('010 · 只从明确的角色回答保存单一颜色 %s', (answer, expected) => {
   expect(companionFavoriteColorAnswer('你喜欢什么颜色？', answer)).toBe(expected);
 });
+
+const stored = (text: string, city?: string) =>
+  proposals(text, at, null, new Set(['篮球', '跑步']), city).map(p => `${p.key}:${p.value}`);
+
+test.each([
+  ['我喜欢跑步和做饭', ['preference:跑步', 'preference:做饭']],
+  ['我平时爱打羽毛球', ['preference:羽毛球']],
+  ['我最喜欢看电影', ['preference:看电影']],
+  ['我的爱好是健身、骑车和拍照', ['preference:健身', 'preference:骑行', 'preference:摄影']],
+  ['我喜欢打篮球，也爱唱歌', ['preference:篮球', 'preference:唱歌']],
+  ['I like cooking and playing basketball.', ['preference:做饭', 'preference:篮球']],
+  ['我不喜欢打篮球了', ['preference:null']],
+  ['我不爱跑步了', ['preference:null']]
+])('104 · 常见爱好的不同说法存为同一个值 %s', (text, expected) => expect(stored(text)).toEqual(expected));
+
+test.each([
+  '我喜欢你',
+  '我喜欢男生',
+  '我喜欢跑步和你',
+  '我喜欢猫和老鼠',
+  '我爱我家的猫',
+  '我喜欢电影里的那个人',
+  '我朋友喜欢打篮球',
+  '你喜欢做饭吗',
+  '如果我喜欢滑雪',
+  '我的爱好是什么'
+])('104 · 不把人、片名、他人或问句记成爱好 %s', text => expect(stored(text)).toEqual([]));
+
+test.each([
+  ['我上周搬到杭州了', '杭州'],
+  ['上个月我搬到杭州了', '杭州'],
+  ['我前阵子刚搬到新加坡', '新加坡'],
+  ['我刚搬来上海', '上海'],
+  ['我又搬到南京了', '南京'],
+  ['现在我住在北京', '北京'],
+  ['我家在成都', '成都'],
+  ['我现在家在太原市', '太原']
+])('102 · 近期搬家和住处的日常说法 %s', (text, city) => expect(stored(text)).toEqual([`city:${city}`]));
+
+test('102 · 「家在」可能是老家，只补空缺，不改已知的现居地', () => {
+  expect(stored('我家在成都', '北京')).toEqual([]);
+  for (const text of ['我家在成都，但我在北京工作', '我家在成都，过年才回去', '我家在成都，现在住北京'])
+    expect(stored(text)).not.toContain('city:成都');
+  expect(stored('我家在成都，现在我住在北京')).toEqual(['city:北京']);
+});
+
+test.each([
+  '我搬到新家了',
+  '我住在公司附近',
+  '我住在朋友家',
+  '我住在医院',
+  '我搬到杭州住了一周',
+  '我住在杭州三年了',
+  '我住在这里',
+  '我家在三楼',
+  '我家在农村',
+  '我上周搬到杭州，后来又搬到南京',
+  '我上周搬到杭州，后来搬回上海了',
+  '我下周搬到杭州',
+  '我打算搬到杭州',
+  '他上周搬到杭州了'
+])('102 · 不把非城市的住处、计划和他人写成现居地 %s', text => expect(stored(text)).toEqual([]));
+
+test.each([
+  ['我在找新工作', ['job:正在求职']],
+  ['我最近在找一份新的工作', []],
+  ['我最近在看房子', ['housing:正在找房']],
+  ['我正在找新房子', ['housing:正在找房']],
+  ['我已经不再找新工作了', ['job:null']],
+  ['我朋友在找新工作', []],
+  ['我打算找新工作', []]
+])('102 · 找房和求职的日常说法 %s', (text, expected) => expect(stored(text)).toEqual(expected));

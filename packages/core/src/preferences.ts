@@ -12,7 +12,83 @@ const hobbies = new Map([
   ['drinking coffee', '喝咖啡'],
   ['listening to music', '听音乐'],
   ['cats', '猫'],
-  ['dogs', '狗']
+  ['dogs', '狗'],
+  ['cooking', '做饭'],
+  ['baking', '烘焙'],
+  ['working out', '健身'],
+  ['yoga', '瑜伽'],
+  ['cycling', '骑行'],
+  ['walking', '散步'],
+  ['camping', '露营'],
+  ['skiing', '滑雪'],
+  ['fishing', '钓鱼'],
+  ['basketball', '篮球'],
+  ['soccer', '足球'],
+  ['badminton', '羽毛球'],
+  ['table tennis', '乒乓球'],
+  ['tennis', '网球'],
+  ['dancing', '跳舞'],
+  ['singing', '唱歌'],
+  ['playing guitar', '弹吉他'],
+  ['playing piano', '弹钢琴'],
+  ['watching movies', '看电影'],
+  ['watching TV shows', '追剧'],
+  ['watching anime', '看动漫'],
+  ['playing video games', '打游戏'],
+  ['board games', '桌游'],
+  ['writing', '写作'],
+  ['calligraphy', '书法'],
+  ['crafts', '手工'],
+  ['gardening', '养花']
+]);
+// Other ways to say a listed hobby. They store the value above, so a later withdrawal in other words still matches.
+const chineseAliases = new Map([
+  ['拍照', '摄影'],
+  ['绘画', '画画'],
+  ['慢跑', '跑步'],
+  ['夜跑', '跑步'],
+  ['旅游', '旅行'],
+  ['登山', '爬山'],
+  ['听歌', '听音乐'],
+  ['猫咪', '猫'],
+  ['狗狗', '狗'],
+  ['烹饪', '做饭'],
+  ['下厨', '做饭'],
+  ['做瑜伽', '瑜伽'],
+  ['练瑜伽', '瑜伽'],
+  ['骑车', '骑行'],
+  ['骑自行车', '骑行'],
+  ['打篮球', '篮球'],
+  ['踢足球', '足球'],
+  ['打羽毛球', '羽毛球'],
+  ['打乒乓球', '乒乓球'],
+  ['打网球', '网球'],
+  ['吉他', '弹吉他'],
+  ['钢琴', '弹钢琴'],
+  ['电影', '看电影'],
+  ['看剧', '追剧'],
+  ['看电视剧', '追剧'],
+  ['动漫', '看动漫'],
+  ['玩游戏', '打游戏'],
+  ['玩桌游', '桌游'],
+  ['练书法', '书法'],
+  ['做手工', '手工'],
+  ['种花', '养花'],
+  ['园艺', '养花']
+]);
+const englishAliases = new Map([
+  ['going to the gym', '健身'],
+  ['playing basketball', '篮球'],
+  ['playing soccer', '足球'],
+  ['playing badminton', '羽毛球'],
+  ['playing table tennis', '乒乓球'],
+  ['playing tennis', '网球'],
+  ['playing the guitar', '弹吉他'],
+  ['playing the piano', '弹钢琴'],
+  ['movies', '看电影'],
+  ['anime', '看动漫'],
+  ['video games', '打游戏'],
+  ['playing board games', '桌游']
 ]);
 const colors = new Map([
   ['blue', '蓝色'],
@@ -55,28 +131,47 @@ english.set('天蓝', 'sky blue');
 export function englishPreference(value: string) {
   return english.get(value) ?? value;
 }
-const chineseHobby = '阅读|跑步|旅行|摄影|画画|游泳|爬山|喝茶|喝咖啡|看书|听音乐|猫|狗';
-const englishHobby = [...hobbies.keys()].sort((a, b) => b.length - a.length).join('|');
-const chineseList = new RegExp(`^(?:${chineseHobby})(?:(?:和|、|与|跟|还有|以及)(?:${chineseHobby}))*$`);
+// Every value stays on an allow-list: an open “我喜欢…” would also store who someone likes.
+const longestFirst = (words: Iterable<string>) => [...words].sort((a, b) => b.length - a.length).join('|');
+const chineseHobbies = new Map([
+  ...[...hobbies.values(), '看书'].map(value => [value, value] as const),
+  ...chineseAliases
+]);
+const englishHobbies = new Map([...hobbies, ...englishAliases].map(([en, zh]) => [en.toLowerCase(), zh]));
+const englishHobby = longestFirst(englishHobbies.keys());
+const chineseSeparator = /和|、|与|跟|还有|以及/;
+// An unlisted item is dropped without losing its listed neighbours, as long as it reads as one more plain item.
+const plainItem = /^(?!.*[你您他她它我谁的])[\p{Script=Han}]{2,5}$/u;
 const englishList = new RegExp(
   `^(?:${englishHobby})(?:(?:,\\s*|\\s+)(?:and\\s+|as well as\\s+)?(?:${englishHobby}))*$`,
   'i'
 );
 // Each allow-listed hobby is a separate current value with its own source and withdrawal.
-function hobbyList(list: string, english: boolean) {
-  const items = english
-    ? (list.toLowerCase().match(new RegExp(englishHobby, 'g')) ?? []).map(item => hobbies.get(item)!)
-    : (list.match(new RegExp(chineseHobby, 'g')) ?? []);
-  return [...new Set(items)];
+function chineseHobbyList(list: string): string[] {
+  const items = list.split(chineseSeparator);
+  const known = items.flatMap(item => chineseHobbies.get(item) ?? []);
+  // “猫和老鼠” is a title. A bare animal only counts when every item is a hobby.
+  if (known.length < items.length)
+    return items.every(item => chineseHobbies.has(item) || plainItem.test(item))
+      ? [...new Set(known.filter(value => value.length > 1))]
+      : [];
+  return [...new Set(known)];
+}
+function englishHobbyList(list: string): string[] {
+  if (!englishList.test(list)) return [];
+  const items = list.toLowerCase().match(new RegExp(englishHobby, 'g')) ?? [];
+  return [...new Set(items.map(item => englishHobbies.get(item)!))];
 }
 export function hobbyStatements(text: string): string[] {
-  const chinese = text.match(/^我(?:一直|平时|也|还)?(?:很|特别|比较)?喜欢(.+)$/)?.[1];
-  if (chinese && chineseList.test(chinese)) return hobbyList(chinese, false);
+  const chinese =
+    text.match(
+      /^我(?:一直|平时|平常|最近|现在|也|还)*(?:最|很|特别|比较|非常|超|超级|挺)?(?:喜欢|喜爱|热爱|爱)(.+)$/
+    )?.[1] ?? text.match(/^我的?(?:兴趣爱好|爱好|兴趣)(?:是|有|包括)(.+)$/)?.[1];
+  if (chinese) return chineseHobbyList(chinese);
   const english = text.match(
     /^(?:i (?:also |really |now |still )?(?:like|love|enjoy)|my (?:favou?rite )?(?:hobby is|hobbies are)) (.+?)\.?$/i
   )?.[1];
-  if (english && englishList.test(english.trim())) return hobbyList(english, true);
-  return [];
+  return english ? englishHobbyList(english.trim()) : [];
 }
 export function hobbyStatement(text: string) {
   return hobbyStatements(text)[0];
@@ -87,18 +182,17 @@ export function hobbyContinuation(text: string): string[] {
     .replace(/^(?:还有|以及|也有|and\s+|as well as\s+)/i, '')
     .replace(/\.$/, '')
     .trim();
-  if (chineseList.test(list)) return hobbyList(list, false);
-  if (englishList.test(list)) return hobbyList(list, true);
-  return [];
+  // Without its own verb the clause may be anything, so every item must be a listed hobby.
+  if (list.split(chineseSeparator).every(item => chineseHobbies.has(item))) return chineseHobbyList(list);
+  return englishHobbyList(list);
 }
 export function hobbyWithdrawal(text: string): string[] {
-  const chinese = text.match(/^我(?:现在|已经|其实)?(?:不再|不|没那么)喜欢(.+?)了?$/)?.[1];
-  if (chinese && chineseList.test(chinese)) return hobbyList(chinese, false);
+  const chinese = text.match(/^我(?:现在|已经|其实)?(?:不再|不|没那么)(?:喜欢|爱)(.+?)了?$/)?.[1];
+  if (chinese) return chineseHobbyList(chinese);
   const english = text.match(
     /^i (?:no longer|don['’]t|do not|dont) (?:like|enjoy|love) (.+?)(?:\s+any\s?more)?\.?$/i
   )?.[1];
-  if (english && englishList.test(english.trim())) return hobbyList(english, true);
-  return [];
+  return english ? englishHobbyList(english.trim()) : [];
 }
 
 // Require a whole color name. Neither “喜欢蓝色的衣服” nor “喜欢看夜色”

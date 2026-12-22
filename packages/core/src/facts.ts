@@ -27,8 +27,8 @@ export const englishLabels = {
 };
 export const cues = {
   city: /(?<!记)住|搬|现居|城市|在哪|^\s*(?:where do i (?:currently )?live(?: now)?|what(?: is|['’]s) my current city)\s*$/i,
-  housing: /租房|房子|找房/,
-  job: /找工作|求职/,
+  housing: /租房|房子|找房|看房|找新房/,
+  job: /找(?:个|份)?(?:新的?)?工作|求职/,
   name: /叫|名字|姓名|称呼|昵称|我是谁|\bmy name\b/i
 };
 
@@ -43,20 +43,29 @@ export function activityQuestion(input: string) {
     .normalize('NFKC')
     .replace(/\s+/g, '')
     .match(
-      /^(?:请问|你还记得)?我?(?:现在|目前|昨天|昨日|前天|明天|后天|(?:\d{4}年)?\d{1,2}月\d{1,2}[日号]|\d{4}-\d{1,2}-\d{1,2})?我?(?:还|正|仍|有)?在(找房子?|找工作|求职)(?:吗|么)[?。!]?$/
+      /^(?:请问|你还记得)?我?(?:现在|目前|昨天|昨日|前天|明天|后天|(?:\d{4}年)?\d{1,2}月\d{1,2}[日号]|\d{4}-\d{1,2}-\d{1,2})?我?(?:还|正|仍|有)?在(看房子?|找新?房子?|找(?:个|份)?(?:新的?)?工作|求职)(?:吗|么)[?。!]?$/
     );
-  if (match) return match[1]!.startsWith('找房') ? 'housing' : 'job';
+  if (match) return match[1]!.includes('房') ? 'housing' : 'job';
 }
 
+// “我是…” introduces a job or a role far more often than a name. Accept only a nickname shape, minus common words.
+const nickname =
+  /^我是([小阿](?![白孩偷三弟妹姐编哥丑贩姨飘伯婆公妈爸爷叔学号组区时里队众厨工兵民受攻])\p{Script=Han})$/u;
+// “叫我小林就行” ends with permission, not with part of the name.
+const permission = /(?:就(?:行|好|可以|成|是)了?|即可|好了|都行|都可以|吧)$/;
+
 // Only an explicit introduction can set the name. A question mark is optional in chat.
-function declaredName(text: string) {
+function declaredName(input: string) {
+  const short = input.match(nickname)?.[1];
+  if (short) return short;
+  const text = /叫我|称呼我/.test(input) ? input.replace(permission, '') : input;
   const match = text.match(
-    /^(?:(?:请|帮我)?记住\s*:?\s*)?(?:我(?:现在|改)?叫|我(?:的)?(?:名字|姓名|昵称)(?:是|叫做?)|(?:以后|现在)?(?:请)?(?:叫我|称呼我)|请以后叫我|my name is\s+)\s*[:]?\s*([\p{Script=Han}a-zA-Z]{1,12}|[a-zA-Z]{1,12}(?:[ '-][a-zA-Z]{1,12}){1,2})\.?$/iu
+    /^(?:(?:请|帮我)?记住\s*:?\s*)?(?:我(?:现在|改)?叫|我(?:的)?(?:名字|姓名|昵称)(?:是|叫做?)|(?:以后|现在|你以后|你们?(?:以后)?(?:可以|就))?(?:就)?(?:请)?(?:叫我|称呼我)|请以后叫我|my name is\s+)\s*[:]?\s*([\p{Script=Han}a-zA-Z]{1,12}|[a-zA-Z]{1,12}(?:[ '-][a-zA-Z]{1,12}){1,2})\.?$/iu
   );
   const name = match?.[1];
   if (!name || name.length > 24) return;
   if (
-    /什么|怎么|怎样|哪个|哪里|为啥|啥|谁|几岁|多少|是不是|对不对|记得|知道|名字|称呼|姓名|^(?:你|他|她|它|我|不|没|别|让|请|要)|(?:吗|嘛|呢|么|吧|啊|呀|对吗|对吧|好不好)$|^(?:what|who|how)\b/i.test(
+    /什么|怎么|怎样|哪个|哪里|为啥|啥|谁|几岁|多少|是不是|对不对|记得|知道|名字|称呼|姓名|或|还是|^(?:你|他|她|它|我|不|没|别|让|请|要|来|去|陪|帮|给|起床|起来|吃饭|睡觉|回家|回去|过去|出去|出门|上班|加班|一声|一下)|(?:吗|嘛|呢|么|吧|啊|呀|对吗|对吧|好不好)$|^(?:what|who|how)\b/i.test(
       name
     )
   )
@@ -89,8 +98,29 @@ export function* factClauses(input: string) {
   }
 }
 
+// Somewhere to stay that is not a city, or a capture that swallowed the words after one (“杭州住了一周”, “杭州三年”).
+const notCity =
+  /哪|什么|怎么|昨天|前天|明天|后天|这|那[里儿边个]|^一|[了过着的住很]|[年月天楼路街家]$|附近|旁边|隔壁|对面|楼[上下]|新家|新房|宿舍|公寓|酒店|宾馆|公司|单位|学校|医院|小区|城里|市[区中]|郊区|乡下|农村|海边|家里|别处|外[地面]|[国海]外|[吗呢么吧]$/;
+// A loose recent date still counts from this message, like “我搬到杭州了” without a date.
+const recently = '(?:这|上)个?(?:周|星期|礼拜|月)|本周|本月|前几天|前两天|前阵子|前段时间|这几天|今天|最近';
+const residence = new RegExp(
+  `^(?:${recently}|现在|目前)?我(?:${recently}|现在|已经|又|刚刚|刚|才|目前)*(?:住在|搬到了|搬到|搬去了|搬去|搬来了|搬来|现居|居住在)([\\p{Script=Han}]{2,7}?)(?:了|市)?$`,
+  'u'
+);
+// “我上周搬到杭州，后来又搬到南京” already left the first city.
+const movedAgain = /(?:又|再|后来|然后|接着).{0,6}(?:搬|住)/;
+const homeCity = /^我(?:现在(?:的)?)?家(?:就)?(?:住)?在([\p{Script=Han}]{2,7}?)市?$/u;
+// Any sign in the message that home and the place the user lives in now are different.
+const elsewhere = /(?<!家)住|老家|过年|放假|回家|离家|想家|但|不过|可是|只是|工作|上班|上学|读书|念书|留学|出差|租/;
+
 // Only explicit, allow-listed first-person clauses. A withdrawal can end a matching value.
-export function proposals(input: string, at: Date, currentColor?: string | null, currentHobbies?: ReadonlySet<string>) {
+export function proposals(
+  input: string,
+  at: Date,
+  currentColor?: string | null,
+  currentHobbies?: ReadonlySet<string>,
+  currentCity?: string | null
+) {
   const result = new Map<string, Proposal>();
   const hobby = (value: string, withdrawn = false) => {
     // Like a color, a withdrawal only ends a value that is current. It never records an unknown dislike.
@@ -119,7 +149,7 @@ export function proposals(input: string, at: Date, currentColor?: string | null,
     moving = /^我(?:已经)?不(?:再)?住在?[\p{Script=Han}]{2,7}了$/u.test(clause);
     const text: string = currentHome
       ? '我' + clause.replace(/住(?!在)/, '住在')
-      : previousPreference && /^(?:也|还)喜欢/.test(clause)
+      : previousPreference && /^(?:也|还)(?:很|特别)?(?:喜欢|喜爱|热爱|爱)/.test(clause)
         ? `我${clause}`
         : clause;
     const continued: string[] = previousPreference ? hobbyContinuation(text) : [];
@@ -131,11 +161,13 @@ export function proposals(input: string, at: Date, currentColor?: string | null,
       )
     )
       continue;
-    const city = text.match(
-      /^我(?:现在|最近|已经|刚刚|刚|目前)?(?:住在|搬到了|搬到|搬去|搬来了|现居|居住在)([\p{Script=Han}]{2,7}?)(?:了|市)?$/u
-    );
-    if (city && !/哪|什么|怎么|昨天|前天|明天|后天|[吗呢么吧]$/.test(city[1]!))
-      result.set('city', { key: 'city', value: city[1]!, ends: null });
+    const city = text.match(residence)?.[1];
+    if (city && !notCity.test(city) && !movedAgain.test(input.slice(input.indexOf(city) + city.length)))
+      result.set('city', { key: 'city', value: city, ends: null });
+    // “我家在成都” can also mean a home town, so it only fills a gap and never ends a known residence.
+    const home = text.match(homeCity)?.[1];
+    if (home && !currentCity && !result.has('city') && !notCity.test(home) && !elsewhere.test(input))
+      result.set('city', { key: 'city', value: home, ends: null });
     const name = declaredName(text);
     if (name) result.set('name', { key: 'name', value: name, ends: null });
     const liked: string[] = [...hobbyStatements(text), ...continued];
@@ -148,11 +180,13 @@ export function proposals(input: string, at: Date, currentColor?: string | null,
       result.set('color', { key: 'color', value: currentColor, ends: change.negative ? at : null });
     }
     const active = text.match(
-      /^(?:我)?(?:最近|现在|目前)?(?:正在|还在|仍在|在|继续)(找房子?|找工作|求职)(?:直到(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?:Z|[+-]\d\d:\d\d)))?$/
+      /^(?:我)?(?:最近|现在|目前)?(?:正在|还在|仍在|在|继续)(看房子?|找新?房子?|找(?:个|份)?(?:新的?)?工作|求职)(?:直到(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?:Z|[+-]\d\d:\d\d)))?$/
     );
-    const ended = text.match(/^(?:我)?(?:已经)?(?:不再|停止|结束了?)(找房子?|找工作|求职)了?$/);
+    const ended = text.match(
+      /^(?:我)?(?:已经)?(?:不再|停止|结束了?)(看房子?|找新?房子?|找(?:个|份)?(?:新的?)?工作|求职)了?$/
+    );
     if (active || ended) {
-      const key = (active ?? ended)![1]!.startsWith('找房') ? 'housing' : 'job';
+      const key = (active ?? ended)![1]!.includes('房') ? 'housing' : 'job';
       const ends = active?.[2] ? new Date(active[2]) : new Date(at.getTime() + 30 * day);
       if (!Number.isNaN(ends.getTime()))
         result.set(key, {

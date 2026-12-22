@@ -5,7 +5,7 @@ status: In Review
 priority: High
 epic: MOMO-EPIC-002
 created: 2026-12-16
-updated: 2026-12-21
+updated: 2026-12-22
 tags: [memory, web]
 dependsOn: [MOMO-US-002, MOMO-US-101]
 signoff: [2, 3, 6, 7]
@@ -20,6 +20,8 @@ signoff: [2, 3, 6, 7]
 按事实键、来源和有效时间保存版本。临时情绪、危机信号、假设与模型猜测不得成为长期事实。现有验收覆盖五类事实与一次更正。新增[间接问法及近期问答过滤](MOMO-US-104-context.md)、[多段历史与指定日期](MOMO-US-105-temporal-recall.md)单独核对模型输入与回复。
 
 2026-12-19 [混合输入回归](../../../packages/core/tests/preferences.spec.ts)覆盖假设、举例及引语中逗号后的分句。补记过去的住址时，24 小时确认期限从事实写入时算起，见[超时和清理复验](../../plans/2026-12-19-recall.md)。
+
+2026-12-22 [放宽日常说法](../../plans/2026-12-22-everyday-phrases.md)：「我上周搬到杭州了」「我在找新工作」「叫我小林就行」等可以提取。「我家在…」可能指老家，只在没有现居地时记录。
 
 ## 验收标准
 

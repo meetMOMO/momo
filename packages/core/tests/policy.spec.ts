@@ -99,14 +99,49 @@ test.each([
   ['我已经不焦虑了', 'warm'],
   ['不再伤心了', 'warm'],
   ['没那么难过了，但还是很累', 'gentle'],
-  ['不是我开心，但我成功了', 'bright']
+  ['不是我开心，但我成功了', 'bright'],
+  ['我不喜欢这份工作', 'warm'],
+  ['我不是很喜欢这里', 'warm'],
+  ['面试没成功', 'warm'],
+  ['今天积累了不少经验', 'warm'],
+  ['我压力不大', 'warm'],
+  ['我一点也不累', 'warm'],
+  ['我没有难过', 'warm'],
+  ['我妈喜欢绿色', 'warm'],
+  ['我喜欢什么颜色？', 'warm'],
+  ['我喜欢你陪我聊天', 'bright'],
+  ['我不高兴', 'gentle'],
+  ['我不太开心', 'gentle'],
+  ['最近高兴不起来', 'gentle'],
+  ['压力不大，就是有点累', 'gentle'],
+  ['说不难过是假的', 'gentle'],
+  ['怎么能不难过', 'gentle']
 ] as const)('005.3 · 中文情绪状态排除否定的难过和转述的开心 %s', (input, tone) => {
   const result = emotion(input, baseline, 0);
   expect(result.tone).toBe(tone);
   if (tone === 'warm') expect(Math.abs(result.vad[0] - baseline[0])).toBeLessThanOrEqual(0.02);
 });
 
+test.each([
+  ['我不喜欢这份工作', 'warm'],
+  ['今天积累了不少经验', 'warm'],
+  ['我压力不大', 'warm'],
+  ['我不是很开心', 'gentle'],
+  ['我不高兴', 'gentle']
+])('005.3 · 当轮语气同样不把否定读反 %s', (input, tone) => {
+  expect(localReply(input, emotion(input, baseline, 0).tone)).toEqual({ tone, mode: 'chat' });
+});
+
+test('005 · 否定的开心不算报喜，不结束倾听，也不当成混合感受', () => {
+  const requested = { input: '先听我说', ageMs: 60_000 };
+  expect(localReply('后来我也不是很开心', 'bright', [requested])).toEqual({ tone: 'gentle', mode: 'listen' });
+  expect(localReply('后来我真的很开心', 'bright', [requested]).mode).toBe('chat');
+  expect(localReply('我不开心，也很担心', 'warm').mode).toBe('chat');
+});
+
 test('005.8 · 英文情绪更新和普通叙述继续保持倾听', () => {
+  expect(emotion('I am not happy', baseline, 0).tone).toBe('warm');
+  expect(emotion("I don't feel very happy today", baseline, 0).tone).toBe('warm');
   expect(emotion('I am sad', baseline, 0).tone).toBe('gentle');
   expect(emotion('I am happy', baseline, 0).tone).toBe('bright');
   expect(emotion('My sister is sad', baseline, 0).tone).toBe('warm');

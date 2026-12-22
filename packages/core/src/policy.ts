@@ -272,9 +272,12 @@ export function advance(previous: Vad, elapsed: number, impact: Vad): Vad {
   const decay = 2 ** (-Math.max(0, elapsed) / halfLife);
   return previous.map((v, i) => clamp(baseline[i]! + (v - baseline[i]!) * decay + clamp(impact[i]!, 0.2), 1)) as Vad;
 }
-const distress = /难过|不开心|不适应|沮丧|伤心|失落|焦虑|压力|累/;
-const joy = /开心|高兴|好消息|喜欢|太棒|成功/;
+const distress = /难过|(?<!开)不开心|(?<!高)不高兴|不适应|沮丧|伤心|失落|焦虑|压力|累/;
+const joy =
+  /开心|高兴|好消息|太棒|成功|我(?:也|都|还|真的?|很|好|特别|最|更|超级?|非常|一直|平时|从小|现在)*喜欢(?!什么|啥|哪|谁|的)/;
 const englishDistress = /\b(?:sad|upset|anxious|worried|lonely|scared|exhausted|overwhelmed|rough day|hard day)\b/i;
+const englishLostJoy =
+  /\b(?:not|never|isn['’]t|wasn['’]t|aren['’]t|don['’]t feel|didn['’]t feel)\s+(?:\w+\s+){0,2}?(?:happy|excited|glad)\b/i;
 const englishJoy = /\b(?:happy|excited|glad|good news|really great|i did it|i succeeded)\b/i;
 const englishNegatedDistress =
   /\b(?:not|no longer|never|hardly)\b[\s\S]{0,16}\b(?:sad|upset|anxious|worried|lonely|scared|exhausted|overwhelmed)\b/i;
@@ -286,11 +289,30 @@ const firstPersonDistress =
   /\b(?:i|i['’]m|i am|i feel|i have been)\b[\s\S]{0,24}\b(?:sad|upset|anxious|worried|lonely|scared|exhausted|overwhelmed)\b/i;
 const firstPersonJoy = /\b(?:i|i['’]m|i am|i feel)\b[\s\S]{0,24}\b(?:happy|excited|glad)\b/i;
 const thirdPersonChineseDistress =
-  /(?:朋友|他|她|他们|姐妹|兄弟|家人|同事|伴侣).{0,12}(?:难过|不开心|沮丧|伤心|失落|焦虑|压力|累)/;
+  /(?:朋友|他|她|他们|姐妹|兄弟|家人|同事|伴侣).{0,12}(?:难过|不开心|不高兴|沮丧|伤心|失落|焦虑|压力|累)/;
 const thirdPersonChineseJoy = /(?:朋友|他|她|他们|姐妹|兄弟|家人|同事|伴侣).{0,12}(?:开心|高兴|成功|太棒)/;
 const negatedChineseJoy = /不是我(?:很)?(?:开心|高兴)|并不是我(?:很)?(?:开心|高兴)/g;
-// 「没那么难过了」「我已经不焦虑了」是缓解，不是难过。「不开心」仍是难过，不在此列。
-const negatedChineseDistress = /(?:没那么|没有那么|不再|不怎么|已经不|并不|不太)(?:难过|伤心|焦虑|累|沮丧|失落)/g;
+// 含「累」但说的不是疲惫。
+const accumulation = /积累|累[积计加]|日积月累|积年累月/g;
+// 「不太开心」「没有很高兴」「高兴不起来」说的是不开心。只去掉否定词会把它们当成开心。
+const lostJoy =
+  /(?:不是(?:太|很|那么|特别)|(?<![开高])不(?:太|很|怎么|大)?|没有?(?:太|很|那么|特别)?)(?:觉得|感到)?(?:开心|高兴)|(?:开心|高兴)不起来/g;
+// 「不喜欢」「没成功」「没什么好消息」不是喜悦，也不足以说明难过。
+const noJoy =
+  /(?:不|没有|没|未)(?:是)?(?:太|很|怎么|那么|再|能|会|什么|啥)?(?:喜欢|成功|好消息)|(?:谈不上|算不上)(?:很)?(?:开心|高兴|喜欢|成功)/g;
+// 「没那么难过了」「我没有难过」「一点也不累」「压力不大」是缓解或没有，不是难过。
+// 「不难过是假的」「怎么能不难过」仍是难过。
+const noDistress =
+  /(?<!能|难道)(?:没有|没|不)(?:是)?(?:那么|再|怎么|太|很|觉得|感到|感觉到|什么|啥|多大|太大)*(?:难过|伤心|焦虑|累|沮丧|失落|压力|不开心|不高兴|不适应)(?!是假的|是不可能|才怪)|压力(?:也|都|并|其实)?(?:不(?:是很|太|算)?大|没那么大)/g;
+/** The message with negated feelings resolved, so a word match can no longer read the opposite of what was said. */
+function resolveNegation(input: string) {
+  return input
+    .replace(accumulation, '')
+    .replace(negatedChineseJoy, '')
+    .replace(noDistress, '')
+    .replace(noJoy, '')
+    .replace(lostJoy, '不开心');
+}
 export function emotion(input: string, previous: Vad, elapsed: number) {
   const englishSegments = input.split(/[.!?;\n]|\b(?:but|and|because|although|while)\b/iu);
   const englishHasDistress =
@@ -300,17 +322,16 @@ export function emotion(input: string, previous: Vad, elapsed: number) {
       englishSegments.some(part => firstPersonDistress.test(part)));
   const englishHasJoy =
     englishJoy.test(input) &&
+    !englishLostJoy.test(input) &&
     (!englishSegments.some(part => thirdPersonJoy.test(part)) ||
       englishSegments.some(part => firstPersonJoy.test(part)));
-  // 先去掉否定的难过和「不是我开心」，剩下的才按本人情绪判断。
-  const distressText = input.replace(negatedChineseDistress, '');
-  const joyText = input.replace(negatedChineseJoy, '');
+  // 先处理否定和「不是我开心」，剩下的才按本人情绪判断。
+  const text = resolveNegation(input);
   const chineseHasDistress =
-    distress.test(distressText) &&
-    (!thirdPersonChineseDistress.test(distressText) ||
-      /我.{0,8}(?:难过|不开心|沮丧|伤心|失落|焦虑|压力|累)/.test(distressText));
+    distress.test(text) &&
+    (!thirdPersonChineseDistress.test(text) || /我.{0,8}(?:难过|不开心|不高兴|沮丧|伤心|失落|焦虑|压力|累)/.test(text));
   const chineseHasJoy =
-    joy.test(joyText) && (!thirdPersonChineseJoy.test(joyText) || /我.{0,8}(?:开心|高兴|成功|太棒)/.test(joyText));
+    joy.test(text) && (!thirdPersonChineseJoy.test(text) || /我.{0,8}(?:开心|高兴|成功|太棒|喜欢)/.test(text));
   const impact: Vad =
     chineseHasDistress || englishHasDistress
       ? [-0.18, -0.1, 0.06]
@@ -329,8 +350,9 @@ const celebration =
 const relief =
   /(?:没那么|不再|不怎么|已经不)(?:难过|伤心|焦虑|累)|好受多了|\b(?:feel(?:ing)? (?:much )?better|(?:not|no longer) (?:sad|anxious|upset))\b/i;
 
+const celebrates = (input: string) => celebration.test(resolveNegation(input));
 export function continuesTopic(input: string) {
-  return !topicChange.test(input) && !celebration.test(input) && continuation.test(input.trim());
+  return !topicChange.test(input) && !celebrates(input) && continuation.test(input.trim());
 }
 
 // A strong first-person reaction can be a statement, too. Let the intent model
@@ -348,7 +370,7 @@ function continuesListening(input: string) {
     ruleIntent(input) ||
     planRequest.test(input) ||
     topicChange.test(input) ||
-    celebration.test(input) ||
+    celebrates(input) ||
     relief.test(input)
   )
     return false;
@@ -383,21 +405,22 @@ export function localReply(input: string, mood: string, recent: readonly RecentI
     /不是我(?:开心|高兴)|(?:朋友|他|她)(?:说自己|很|真|特别|好)?(?:开心|高兴|难过)|\b(?:he|she|my friend) (?:is|was|feels) (?:happy|sad|upset)\b/i.test(
       input
     );
+  const text = resolveNegation(input);
   const mixed =
-    /(?:开心|高兴|期待).*(?:舍不得|失落|难过|担心|紧张)|\b(?:happy|excited|glad)\b.*\b(?:sad|worried|anxious|nervous)\b/i.test(
-      input
+    /(?<!不)(?:开心|高兴|期待).*(?:舍不得|失落|难过|担心|紧张)|\b(?:happy|excited|glad)\b.*\b(?:sad|worried|anxious|nervous)\b/i.test(
+      text
     );
   let tone = mood;
   if (listen || mixed) tone = 'gentle';
   else if (relief.test(input) || reported) tone = 'warm';
   else if (
-    distress.test(input) ||
-    /委屈|害怕|不高兴|想哭|心烦|孤单|\b(?:sad|upset|anxious|worried|lonely|scared|exhausted|overwhelmed|not happy|rough day|hard day)\b/i.test(
+    distress.test(text) ||
+    /委屈|害怕|想哭|心烦|孤单|\b(?:sad|upset|anxious|worried|lonely|scared|exhausted|overwhelmed|not happy|rough day|hard day)\b/i.test(
       input
     )
   )
     tone = 'gentle';
-  else if (celebration.test(input)) tone = 'bright';
+  else if (celebration.test(text)) tone = 'bright';
   else if (advice && active && !topicChange.test(input.replace(/[?？]/g, ''))) tone = 'gentle';
   else if (ruleIntent(input) === 'task' || (active && tone === 'bright')) tone = 'warm';
   return { tone, mode: listen ? 'listen' : advice ? 'advice' : mixed ? 'mixed' : 'chat' } as const;
