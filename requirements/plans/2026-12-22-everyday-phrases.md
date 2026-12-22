@@ -55,5 +55,5 @@
 ## 尚未覆盖
 
 - 英文说现居地仍不记录，说法指南已注明。
-- 规则只认列出的说法。开发集里仍有 9/16 的中文倾诉句和 14/15 的英文倾诉句按中性处理，需要意图模型，其上线门槛见 [209](../stories/release/MOMO-US-209-understanding-eval.md)。
+- 规则只认列出的说法。开发集里仍有 9/16 的中文倾诉句和 14/15 的英文倾诉句按中性处理，需要意图模型，[4B 试跑](2026-12-20-understanding.md#2026-12-22-4b-意图模型开发集试跑)能认出其中大部分，其上线门槛见 [209](../stories/release/MOMO-US-209-understanding-eval.md)。
 - 真实模型下的回复措辞未复测，[005](../stories/conversation/MOMO-US-005-attunement.md) 的 ⚠️ 项保持不变。
