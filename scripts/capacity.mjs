@@ -102,7 +102,7 @@ await laboratory(async ({ start, docker, compose, psql }) => {
     assert.equal(independent().waiting, undefined);
   } finally {
     const since = Date.now();
-    compose('start', '--wait', 'postgres');
+    compose('up', '-d', '--no-recreate', '--wait', 'postgres');
     await eventually(async () => (await health(api, 'ready')) === 200);
     stats.recoveryMs = Date.now() - since;
   }
