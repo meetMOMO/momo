@@ -80,7 +80,8 @@
   gap: 4px;
   overflow-y: auto;
 }
-.chat-frame nav {
+/* The conversation list only. `:where` keeps the narrow menu's own rule above this one. */
+.chat-frame :where(aside) nav {
   flex: 1;
   min-height: 48px;
   overflow-y: auto;
@@ -133,7 +134,7 @@
 .chat-frame aside .menu-toggle {
   display: none;
 }
-.chat-frame nav small {
+.chat-frame :where(aside) nav small {
   margin-left: auto;
   color: var(--accent);
 }

@@ -334,6 +334,8 @@ test('113.2 · 窄屏点击提示会打开记忆面板并直达候选', async ({
   await mock(page);
   await page.goto('/chat/c1');
   await expect(notice(page)).toBeVisible();
+  // One quiet line that may wrap, never a share of the conversation's height.
+  expect((await notice(page).boundingBox())!.height).toBeLessThan(100);
   const inspector = page.getByRole('complementary', { name: '记忆与设计' });
   await expect(inspector).not.toBeVisible();
   await notice(page).getByRole('button', { name: '生活习惯 1 项' }).click();
@@ -341,4 +343,11 @@ test('113.2 · 窄屏点击提示会打开记忆面板并直达候选', async ({
   const target = inspector.locator('#pending-trait-1');
   await expect(target).toBeFocused();
   await expect(target).toBeInViewport();
+});
+
+test('113.2 · 提示只占一行，不挤占对话区', async ({ page }) => {
+  await mock(page);
+  await page.goto('/chat/c1');
+  await expect(notice(page)).toBeVisible();
+  expect((await notice(page).boundingBox())!.height).toBeLessThan(60);
 });
