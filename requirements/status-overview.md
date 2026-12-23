@@ -6,7 +6,7 @@
 
 ## 未完成需求
 
-共 65 条未完成故事 · ⬜ 未验收 131 项 AC · ⚠️ 待复核 217 项 AC · 两者中待具名签字 307 项
+共 65 条未完成故事 · ⬜ 未验收 132 项 AC · ⚠️ 待复核 217 项 AC · 两者中待具名签字 308 项
 
 | 阶段 | 条数 | 故事编号（括号内为尚未完成的直接前置） |
 | --- | --- | --- |
@@ -112,7 +112,7 @@
 | --- | --- | --- | --- | --- | --- |
 | [MOMO-US-401 服务器运行模式，只开真实聊天，缺密钥就不启动](stories/server/MOMO-US-401-server-profile.md) | Critical | In Review | 0/7 | — | 2026-12-23 |
 | [MOMO-US-402 一条命令部署和回退，每天备份，恢复后删掉的内容不回来](stories/server/MOMO-US-402-deploy-backup.md) | Critical | Backlog | 0/8 | MOMO-US-401、MOMO-US-408 | 2026-12-23 |
-| [MOMO-US-403 自托管千问 8B，验证安全检查和意图识别](stories/server/MOMO-US-403-gpu-model.md) | High | In Progress | 0/8 | MOMO-US-402、MOMO-US-408 | 2026-12-23 |
+| [MOMO-US-403 自托管千问 8B，验证安全检查和意图识别](stories/server/MOMO-US-403-gpu-model.md) | High | In Progress | 0/9 | MOMO-US-402、MOMO-US-408 | 2026-12-23 |
 | [MOMO-US-404 拿到邀请码的成年人才能注册，注册前先知道工作人员能看聊天](stories/server/MOMO-US-404-invited-signup.md) | Critical | Backlog | 0/9 | MOMO-US-401、MOMO-US-402 | 2026-12-22 |
 | [MOMO-US-405 服务器版语音输入只使用内网转写服务](stories/server/MOMO-US-405-server-asr.md) | High | In Progress | 0/6 | MOMO-US-401、MOMO-US-402 | 2026-12-23 |
 | [MOMO-US-406 同意后能听 MiniMax 朗读回复，失败时照常看文字](stories/server/MOMO-US-406-minimax-speech.md) | High | Backlog | 0/9 | MOMO-US-402 | 2026-12-22 |

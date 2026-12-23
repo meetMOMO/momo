@@ -161,7 +161,8 @@ async function start(fake) {
     });
     signal.throwIfAborted();
     if (fake) models = await fakeChat(ports.fake);
-    // Nothing here listens beyond this machine. Only the API gets the model settings and the session key.
+    // Nothing here listens beyond this machine. Only the API gets the keys. The worker learns where our own model is.
+    const own = ['MOMO_SAFETY_BASE_URL', 'MOMO_SAFETY_MODEL', 'MOMO_EXTRACT_MODEL', 'MOMO_EXTRACT_TIMEOUT_MS'];
     const base = { PATH: process.env.PATH, MOMO_PROFILE: 'server', LISTEN_HOST: '127.0.0.1' };
     launch('接口', process.execPath, ['apps/api/dist/index.js'], {
       ...chosen,
@@ -170,6 +171,7 @@ async function start(fake) {
       PORT: String(ports.api)
     });
     launch('后台任务', process.execPath, ['apps/worker/dist/index.js'], {
+      ...Object.fromEntries(own.filter(name => chosen[name]).map(name => [name, chosen[name]])),
       ...base,
       DATABASE_URL: await database('worker'),
       PORT: String(ports.worker)

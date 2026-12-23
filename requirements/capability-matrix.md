@@ -368,6 +368,7 @@
 | [MOMO-US-403 AC#6](stories/server/MOMO-US-403-gpu-model.md#验收标准) | 达到脚本现有的通过线。和开发机结果不同的句子逐条列出，交安全负责人看 | ⬜（须签字） |
 | [MOMO-US-403 AC#7](stories/server/MOMO-US-403-gpu-model.md#验收标准) | 从外网访问不通。两台之间只走私有网络或加密通道。部署和回退也覆盖显卡服务器 | ⬜（须签字） |
 | [MOMO-US-403 AC#8](stories/server/MOMO-US-403-gpu-model.md#验收标准) | 两项都达到 409 的要求。拦下和放过的回复逐条列出 | ⬜（须签字） |
+| [MOMO-US-403 AC#9](stories/server/MOMO-US-403-gpu-model.md#验收标准) | 乙的输入检查不因此超时，仍满足第 2 项的耗时。甲的人物候选之后照常出现，只出现一次 | ⬜（须签字） |
 | [MOMO-US-404 AC#1](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 账号建好，可以聊天。记下用的是哪个邀请码、同意的是哪一版说明和时间 | ⬜（须签字） |
 | [MOMO-US-404 AC#2](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 被拒绝，只说邀请码不能用。不建账号，也看不出账号名是否已被占用 | ⬜（须签字） |
 | [MOMO-US-404 AC#3](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 同时提交时只有一个人成功。因为重名失败时，邀请码次数不减少 | ⬜（须签字） |

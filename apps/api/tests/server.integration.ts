@@ -59,7 +59,9 @@ async function freePort() {
 // Self-hosted checks and a Chat Completions reply. The message itself says how the input check answers.
 async function receiver(t: TestContext) {
   const calls: { step: string; input: string; path: string }[] = [];
+  const asked: string[] = [];
   const server = createServer(async (request, response) => {
+    asked.push(request.url!);
     let raw = '';
     for await (const chunk of request) raw += chunk;
     const body = raw ? JSON.parse(raw) : {};
@@ -94,7 +96,7 @@ async function receiver(t: TestContext) {
     server.closeAllConnections();
     server.close();
   });
-  return { origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, calls };
+  return { origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, calls, asked };
 }
 
 // Everything a server start needs, and nothing inherited from the shell that runs the tests.
@@ -335,6 +337,31 @@ test('401.2 · 不部署模拟服务也能就绪，/api/chat 和 /api/probe 不�
     assert.equal(response.headers.get('set-cookie'), null);
   }
   assert.deepEqual(mock.calls, []);
+});
+
+test('403 · 后台任务的人物和习惯识别只连安全检查的千问，指纹没获准时用规则，公网地址不启动', async t => {
+  const own = await receiver(t);
+  const elsewhere = await receiver(t);
+  const env: Env = {
+    MOMO_PROFILE: 'server',
+    DATABASE_URL: process.env.TEST_WORKER_URL!,
+    MOMO_SAFETY_BASE_URL: own.origin,
+    MOMO_SAFETY_MODEL: 'qwen3:8b',
+    MOMO_EXTRACT_MODEL: 'qwen3:8b',
+    MOMO_OLLAMA_ORIGIN: elsewhere.origin
+  };
+  const background = await start(t, env, worker);
+  await background.stop();
+  assert.match(background.output(), /"event":"extraction_model","model":"qwen3:8b","reason":"unapproved","used":false/);
+  assert.deepEqual([own.asked, elsewhere.asked], [['/api/tags'], []]);
+  const outside = await run(t, [worker], {
+    ...env,
+    MOMO_SAFETY_BASE_URL: 'https://models.example.com',
+    PORT: String(await freePort())
+  });
+  assert.equal(outside.code, 1, outside.output);
+  assert.match(outside.stderr, /人物和习惯识别的 MOMO_SAFETY_BASE_URL 只能填本机或内网服务的地址/);
+  assert.ok(!outside.output.includes('models.example.com'), outside.output);
 });
 
 test('405 · 录音只进配置的内网服务，故障时不重试、不跟随跳转，转写文字照常分流', async t => {
