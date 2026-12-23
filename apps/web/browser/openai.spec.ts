@@ -39,14 +39,117 @@ async function mockApi(page?) {
   return state;
 }
 
-const picker = (page?) => page.getByLabel('聊天模型', { exact: true });
+const mainPanel = (page?) => page.locator('.login-panel, .chat-center');
+const picker = (page?) => mainPanel(page).getByLabel('聊天模型', { exact: true });
 const message = (page?) => page.getByLabel('消息', { exact: true });
 const send = (page?) => page.getByRole('button', { name: '发送', exact: true });
 const preference = (page?) => page.evaluate(() => globalThis.localStorage.getItem('momo.chat.provider'));
 
+async function switchToEnglish(page) {
+  // The language picker lives outside the mobile menu, in the wide sidebar.
+  await page.setViewportSize({ width: 1000, height: 720 });
+  await page.locator('.sidebar-settings').getByLabel('界面语言').selectOption('en');
+  await page.setViewportSize({ width: 360, height: 720 });
+}
+
+test('本机预热仅在登录后、回到页面时触发，模型状态轮询不重复请求', async ({ page }) => {
+  const state = await mockApi(page);
+  const local = { ...ollama, warmup: true };
+  state.model = { ...local, options: [local, openai] };
+  state.account = null;
+  let calls = 0;
+  await page.route('**/api/local/model/warmup', route => {
+    calls++;
+    return route.fulfill({ status: 204 });
+  });
+  await page.route('**/api/local/login', route => {
+    state.account = account;
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto('/local/first');
+  await expect(picker(page)).toHaveValue('ollama');
+  await page.getByLabel('本机账号', { exact: true }).fill('demo');
+  await page.getByLabel('本机口令', { exact: true }).fill('sample-password');
+  expect(calls).toBe(0);
+  await page.getByRole('button', { name: '创建本机账号', exact: true }).click();
+  await expect.poll(() => calls).toBe(1);
+
+  // A changed cloud label confirms that the next poll has rendered the same selected local model.
+  state.model = { ...local, options: [local, { ...openai, model: 'updated-cloud' }] };
+  const models = picker(page);
+  await expect(models.locator('option')).toHaveText(['本机 · demo-local', 'OpenAI · updated-cloud'], {
+    timeout: 10000
+  });
+  expect(calls).toBe(1);
+  await page.evaluate(() => {
+    for (const hidden of [true, false]) {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }
+  });
+  await expect.poll(() => calls).toBe(2);
+  await models.selectOption('openai');
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await message(page).fill('cloud');
+  await send(page).click();
+  await expect(message(page)).toHaveValue('');
+  expect(calls).toBe(2);
+});
+
+test('旧服务或本机模型离线时不请求预热', async ({ page }) => {
+  const state = await mockApi(page);
+  let calls = 0;
+  await page.route('**/api/local/model/warmup', route => {
+    calls++;
+    return route.fulfill({ status: 204 });
+  });
+  for (const local of [ollama, { ...ollama, warmup: true, state: 'offline' }]) {
+    state.model = { ...local, options: [local] };
+    await page.goto('/local/first');
+    await expect(page.locator('.thread-title .model-picker')).toHaveAttribute('data-state', local.state);
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await message(page).fill('draft');
+    expect(calls).toBe(0);
+  }
+});
+
+test('切换到本机只发空的预热请求，预热等待或失败均不阻塞聊天', async ({ page }) => {
+  const state = await mockApi(page);
+  state.model = { ...openai, options: [{ ...ollama, warmup: true }, openai] };
+  const pending = Promise.withResolvers<void>();
+  const requests: { method: string; body: string | null }[] = [];
+  await page.route('**/api/local/model/warmup', async route => {
+    const request = route.request();
+    requests.push({ method: request.method(), body: request.postData() });
+    await pending.promise;
+    return route.fulfill({ status: 503 });
+  });
+  const models = picker(page);
+  await page.goto('/local/first');
+  await expect(models).toHaveValue('openai');
+  await message(page).fill('draft');
+  expect(requests).toHaveLength(0);
+  try {
+    await models.selectOption('ollama');
+    await expect.poll(() => requests).toEqual([{ method: 'POST', body: null }]);
+    await send(page).click();
+    await expect(message(page)).toHaveValue('');
+  } finally {
+    pending.resolve();
+  }
+  await message(page).fill('next');
+  await send(page).click();
+  await expect(message(page)).toHaveValue('');
+  expect(state.turns).toEqual([
+    { client_message_id: expect.any(String), input: 'draft' },
+    { client_message_id: expect.any(String), input: 'next' }
+  ]);
+  expect(requests).toHaveLength(1);
+});
+
 async function expectOnlyOpenAI(page?) {
-  await expect(page.getByText('OpenAI · demo-cloud', { exact: true })).toBeVisible({ timeout: 10000 });
-  await expect(picker(page)).toHaveCount(0);
+  await expect(mainPanel(page).getByText('OpenAI · demo-cloud', { exact: true })).toBeVisible({ timeout: 10000 });
+  await expect(page.getByLabel('聊天模型', { exact: true })).toHaveCount(0);
   await expect(page.locator('body')).not.toContainText(/demo-local|Ollama|本机运行|缺少模型|首次加载模型/i);
 }
 
@@ -66,10 +169,10 @@ test('登录和欢迎页跟随服务端默认值，仅记住手动选择的 prov
   expect(await preference(page)).toBeNull();
   await picker(page).selectOption('openai');
   expect(await preference(page)).toBe('openai');
-  await page.getByLabel('界面语言').selectOption('en');
+  await switchToEnglish(page);
   state.model = { ...ollama, options: [ollama, { ...openai, model: 'new-cloud' }] };
   await page.reload();
-  const english = page.getByLabel('Chat model', { exact: true });
+  const english = mainPanel(page).getByLabel('Chat model', { exact: true });
   await expect(english).toHaveValue('openai');
   await expect(english.locator('option')).toHaveText(['Local · demo-local', 'OpenAI · new-cloud']);
 });
@@ -132,7 +235,7 @@ test('旧数据仍含缺失或离线的本机模型时，登录、欢迎、聊�
     state.account = current;
     const local = { ...ollama, state: status };
     state.model = { ...local, options: [local, openai] };
-    await page.goto('/local');
+    await page.goto(current === account ? '/local/first' : '/local');
     await expectOnlyOpenAI(page);
     expect(await preference(page)).toBe('ollama');
   }
@@ -172,11 +275,11 @@ test('OpenAI 未配置时仅显示双语状态，恢复后保留草稿等待发�
   await page.goto('/local/first');
   const status = page.locator('.thread-title .model-picker');
   await expect(status).toHaveText('OpenAI · 未配置');
-  await expect(picker(page)).toHaveCount(0);
+  await expect(page.getByLabel('聊天模型', { exact: true })).toHaveCount(0);
   await message(page).fill('draft');
   await expect(send(page)).toBeDisabled();
   await message(page).press('Enter');
-  await page.getByLabel('界面语言').selectOption('en');
+  await switchToEnglish(page);
   await expect(status).toHaveText('OpenAI · Not configured');
   await expect(page.getByLabel('Chat model')).toHaveCount(0);
   const submit = page.getByRole('button', { name: 'Send', exact: true });
@@ -197,7 +300,7 @@ test('兼容无 options 的 OpenAI 状态，查询失败时不误报本机模型
   await expect(send(page)).toBeDisabled();
   state.model = null;
   await page.reload();
-  await expect(page.getByText(/无法确认模型状态/)).toBeVisible();
+  await expect(mainPanel(page).getByText(/无法确认模型状态/)).toBeVisible();
   await expect(page.locator('body')).not.toContainText(/本机运行|Ollama/i);
 });
 
@@ -206,9 +309,9 @@ for (const mode of ['legacy', 'ollama', 'chat']) {
     const state = await mockApi(page);
     state.model = mode === 'legacy' ? { model: ollama.model, state: 'ready' } : { ...ollama, options: [ollama] };
     await page.goto(mode === 'chat' ? '/chat/first' : '/local/first');
-    if (mode !== 'chat') await expect(page.getByText('demo-local · 本机运行')).toBeVisible();
+    if (mode !== 'chat') await expect(mainPanel(page).getByText('demo-local · 本机运行')).toBeVisible();
     await message(page).fill('sample');
-    await expect(picker(page)).toHaveCount(0);
+    await expect(page.getByLabel('聊天模型', { exact: true })).toHaveCount(0);
     await message(page).press('Enter');
     await expect(message(page)).toHaveValue('');
     expect(state.turns).toEqual([{ client_message_id: expect.any(String), input: 'sample' }]);

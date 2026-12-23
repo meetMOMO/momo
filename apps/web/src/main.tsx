@@ -1,9 +1,8 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Route, Routes } from 'react-router';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import {
-  ArrowUpRight,
   Check,
   ChevronDown,
   CircleCheck,
@@ -25,6 +24,9 @@ import { uiText, useUiLanguage } from './i18n';
 import './style.css';
 
 const Chat = import.meta.env.DEV ? lazy(() => import('./chat')) : null;
+// Only the development server has the chat. A production build (Pages) shows the site checks at every address, because
+// a redirect to a chat route that does not exist there would leave the page blank.
+const home = Chat ? <Navigate to="/local/68534f74-6b2a-40bd-a0d9-5c865f7d7a1d" replace /> : <Dashboard />;
 const icons = { site: Globe, asset: FileJson, route: RouteIcon, headers: ShieldCheck, local: Server };
 const client = new QueryClient();
 
@@ -44,20 +46,8 @@ function Header() {
             {uiText(language, 'chat')}
           </a>
         )}
-        <a
-          className="external ml-auto flex items-center gap-2"
-          href="https://www.cloudflare.com/"
-          target="_blank"
-          rel="noreferrer"
-        >
-          <svg width="28" height="20" viewBox="0 0 38 22" aria-hidden="true">
-            <path
-              fill="#fa7618"
-              d="M1 20a6 6 0 0 1 6-7.4A4.3 4.3 0 0 1 12 7a10.3 10.3 0 0 1 19 3L28 17l-14 1 13 .6-.6 1.4Z"
-            />
-            <path fill="#ffad33" d="M32 10a8 8 0 0 1 5 10h-9l.5-1.5 6-.5-5-.8Z" />
-          </svg>
-          Cloudflare <ArrowUpRight size={16} />
+        <a href="/review/labels.html" className="ml-4 text-sm font-medium text-blue-600">
+          标注
         </a>
         <button
           className="theme btn btn-ghost btn-circle"
@@ -77,6 +67,48 @@ function Header() {
 function ChatLoading() {
   const language = useUiLanguage();
   return <main className="shell">{uiText(language, 'connecting')}</main>;
+}
+
+function ReviewRedirect() {
+  useEffect(() => {
+    window.location.replace('/review/labels.html');
+  }, []);
+  return null;
+}
+
+function AppRoutes() {
+  const location = useLocation();
+  const isChatRoute =
+    Chat &&
+    (location.pathname === '/local' ||
+      (location.pathname.startsWith('/local/') && location.pathname !== '/local/review') ||
+      location.pathname === '/chat' ||
+      location.pathname.startsWith('/chat/'));
+  return (
+    <>
+      {!isChatRoute && <Header />}
+      <Routes>
+        <Route path="/" element={home} />
+        <Route path="/local/review" element={<ReviewRedirect />} />
+        <Route path="/local" element={home} />
+        {Chat &&
+          ['/chat', '/chat/:thread', '/local/:thread'].map(path => (
+            <Route
+              key={path}
+              path={path}
+              element={
+                <Suspense fallback={<ChatLoading />}>
+                  <Chat />
+                </Suspense>
+              }
+            />
+          ))}
+
+        <Route path="/cloudflare/*" element={<Dashboard />} />
+        <Route path="*" element={home} />
+      </Routes>
+    </>
+  );
 }
 
 function Dashboard() {
@@ -183,32 +215,7 @@ function Dashboard() {
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={client}>
     <BrowserRouter>
-      <Header />
-      <Routes>
-        <Route path="/" element={<Dashboard />} />
-        {Chat &&
-          ['/chat/:thread?', '/local/:thread?'].map(path => (
-            <Route
-              key={path}
-              path={path}
-              element={
-                <Suspense fallback={<ChatLoading />}>
-                  <Chat />
-                </Suspense>
-              }
-            />
-          ))}
-
-        <Route path="/cloudflare/*" element={<Dashboard />} />
-        <Route
-          path="*"
-          element={
-            <main className="shell">
-              <a href="/">返回站点检测</a>
-            </main>
-          }
-        />
-      </Routes>
+      <AppRoutes />
     </BrowserRouter>
   </QueryClientProvider>
 );

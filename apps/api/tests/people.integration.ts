@@ -1,10 +1,76 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { replay, sql } from '@meetmomo/momo-database';
+import { localExtractor, processJob, replay, sql, takeJob, type Understander } from '@meetmomo/momo-database';
 import { claims, person, trait, understandingSetup, until } from './understanding-fixture.ts';
 
 const sister = '我姐林悦下个月搬去杭州';
 const sisterClaim = claims([person('我姐', '林悦', 'sibling', sister)]);
+
+test('共享模型先让出新回复后的空闲窗口，输入检查期间中止抽取，空闲后只写入一次', async t => {
+  const { a, worker, clock, send, understand, script, asked, candidates, provider, engine } =
+    await understandingSetup(t);
+  engine.screenTimeoutMs = 5000;
+  const { job: id } = await send(sister);
+  assert.ok(id);
+  const run = async (extract: Understander['extract'] = understand.extract) => {
+    const job = await takeJob(worker, 3000, id);
+    assert.ok(job);
+    return processJob(worker, job, clock, async () => '', {
+      ...localExtractor,
+      understand: { ...understand, yieldToChat: true, extract }
+    });
+  };
+  async function checkDeferred() {
+    const [row] = await a.query(sql`select state,attempts,error_code,lease_until,due_at>now() as deferred
+      from outbox where id=${id}`);
+    assert.deepEqual(row, { state: 'queued', attempts: 0, error_code: null, lease_until: null, deferred: true });
+    assert.equal(await takeJob(worker, 3000, id), undefined);
+    assert.deepEqual(await candidates(), []);
+    await a.query(sql`update outbox set due_at=now() where id=${id}`);
+  }
+  assert.equal(await run(), false);
+  assert.equal(asked.length, 0);
+  await checkDeferred();
+  await a.query(sql`update turns set committed_at=now()-interval '10 seconds'`);
+
+  const started = Promise.withResolvers<void>();
+  const active = run(async (_input, _known, signal) => {
+    started.resolve();
+    await new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+    return '';
+  });
+  await started.promise;
+  const screening = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const screen = provider.screen;
+  provider.screen = async (...args) => {
+    screening.resolve();
+    await release.promise;
+    return screen(...args);
+  };
+  const next = a.send('今天的天气不错');
+  await screening.promise;
+  try {
+    assert.equal(await active, false);
+    assert.equal(
+      (await a.query(sql`select 1 from call_attempts where purpose='screen' and outcome='started'`)).length,
+      1
+    );
+    await checkDeferred();
+  } finally {
+    release.resolve();
+  }
+  assert.equal((await next).status, 202);
+  assert.equal(await run(), false); // Queued turn, between screening and generation.
+  await checkDeferred();
+  // A message stuck behind a paused turn cannot starve background work indefinitely.
+  await a.query(sql`update turns set received_at=now()-interval '1 minute' where state='queued'`);
+  script.set(sister, sisterClaim);
+  assert.equal(await run(), true);
+  assert.equal(asked.length, 1);
+  assert.equal((await candidates()).length, 1);
+  assert.equal(await takeJob(worker, 3000, id), undefined);
+});
 
 test('110.1 · 普通回复不等后台，重复投递只产生一条带来源的人物候选，确认前新会话不使用', async t => {
   const { a, script, send, work, candidates, worker, prompts } = await understandingSetup(t);
@@ -30,6 +96,135 @@ test('110.1 · 普通回复不等后台，重复投递只产生一条带来源�
   assert.doesNotMatch(JSON.stringify(prompts.at(-1).context), /林悦/);
 });
 
+test('110.1b · 人物资料候选在确认后保存喜欢的颜色并进入上下文', async t => {
+  const { a, script, say, candidates, confirmAll, people, send } = await understandingSetup(t);
+  const input = '我姐林悦喜欢蓝色';
+  script.set(input, claims([person('我姐', '林悦', 'sibling', input, { favoriteColor: '蓝色' })]));
+  await say(input);
+  const [candidate] = (await candidates()).filter(c => c.state === 'proposed');
+  assert.deepEqual(candidate.proposal, {
+    name: '林悦',
+    relation: 'sibling',
+    aliases: ['我姐'],
+    profile: { favoriteColor: '蓝色' },
+    profileSources: { favoriteColor: candidate.source_no }
+  });
+  await confirmAll();
+  const [linyue] = await people();
+  assert.equal(linyue.proposal.profile.favoriteColor, '蓝色');
+  const visit = await send('周末去看我姐', await a.create());
+  assert.match(visit.prompt.context[0], /喜欢的颜色是蓝色/);
+});
+
+test('110.1c · 无模型也能提议爸爸的颜色，确认后换称呼跨会话查到，改口只更新同一个人', async t => {
+  const { a, worker, clock, send, say, candidates, confirmAll, people, asked } = await understandingSetup(t);
+  const first = await send('爸爸喜欢的颜色是蓝色。');
+  const job = await takeJob(worker, 3000, first.job);
+  assert.ok(job);
+  assert.equal(await processJob(worker, job, clock, async () => '', localExtractor), true);
+  const [dad] = await candidates();
+  assert.equal(dad.state, 'proposed');
+  assert.deepEqual(dad.proposal, {
+    name: null,
+    relation: 'father',
+    aliases: ['爸爸'],
+    profile: { favoriteColor: '蓝色' },
+    profileSources: { favoriteColor: first.row.source_no }
+  });
+  await say('我爸最喜欢蓝色');
+  assert.equal((await candidates()).length, 1);
+  assert.deepEqual((await send('我爸喜欢什么颜色？', await a.create())).prompt.context, []);
+  await confirmAll();
+  const recall = await send('我爸最喜欢什么颜色？', await a.create());
+  assert.match(recall.prompt.context[0], /我爸.*喜欢的颜色是蓝色/);
+  assert.deepEqual(recall.row.context_sources, [first.row.source_no]);
+  assert.deepEqual(recall.row.used_keys, [`person:${dad.id}`]);
+  assert.deepEqual(await a.query(sql`select 1 from memory_items where kind='fact' and key='color'`), []);
+
+  const update = await say('我父亲现在更喜欢绿色了', await a.create());
+  assert.deepEqual(asked, []);
+  const changes = (await candidates()).filter(c => c.state === 'proposed');
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].subject_id, dad.id);
+  assert.equal(changes[0].proposal.action, 'profile');
+  assert.equal((await people())[0].proposal.profile.favoriteColor, '蓝色');
+  await confirmAll();
+  const [current, ...other] = await people();
+  assert.deepEqual(other, []);
+  assert.equal(current.id, dad.id);
+  assert.equal(current.proposal.profileSources.favoriteColor, update.row.source_no);
+  const again = await send('爸爸喜欢的颜色', await a.create());
+  assert.match(again.prompt.context[0], /喜欢的颜色是绿色/);
+  assert.deepEqual(again.row.context_sources, [first.row.source_no, update.row.source_no]);
+});
+
+test('说法指南 · 父母颜色可以改回去，旧任务重放或重复陈述不再发起确认', async t => {
+  const { a, worker, say, work, send, candidates, confirmAll, people } = await understandingSetup(t);
+  const pending = async () => (await candidates()).filter(c => c.state === 'proposed');
+  const blue = '爸爸最喜欢的颜色是蓝色';
+  const first = await say(blue);
+  await confirmAll();
+  for (const color of ['绿色', '蓝色', '绿色']) {
+    await say(color === '蓝色' ? blue : '我爸喜欢绿色');
+    const [change, ...others] = await pending();
+    assert.deepEqual(others, []);
+    assert.equal(change.proposal.favoriteColor, color);
+    await confirmAll();
+    assert.equal((await people())[0].proposal.profile.favoriteColor, color);
+  }
+  await a.query(sql`update outbox set state='failed' where id=${first.job}`);
+  assert.equal(await replay(worker, first.job), true);
+  assert.equal(await work(first.job), true);
+  assert.deepEqual(await pending(), []);
+  await say(blue);
+  await say(blue);
+  assert.equal((await pending()).length, 1);
+  await confirmAll();
+  await say(blue);
+  assert.deepEqual(await pending(), []);
+  const recall = await send('我爸喜欢什么颜色？', await a.create());
+  assert.match(recall.prompt.context.join(''), /爸爸.*蓝色/);
+});
+
+test('说法指南 · 敏感消息不提取或引用已确认的人物资料', async t => {
+  const { a, say, confirmAll, asked } = await understandingSetup(t);
+  await say('我妈喜欢绿色');
+  await confirmAll();
+  const { prompt, row } = await say('我妈最近住院了', await a.create());
+  assert.deepEqual(prompt.context, []);
+  assert.deepEqual(row.context_sources, []);
+  assert.deepEqual(asked, []);
+});
+
+test('110.1d · 人物开关关闭后，待处理的颜色声明不再提出候选', async t => {
+  const { a, send, work, candidates } = await understandingSetup(t);
+  const sent = await send('爸爸最喜欢蓝色');
+  assert.ok(sent.job);
+  assert.equal((await a.request('/memory/features', 'PUT', { people: false })).status, 204);
+  await work(sent.job);
+  assert.deepEqual(await candidates(), []);
+});
+
+test('110.1e · 同一句话里爸爸和自己的颜色分别保存，单独询问和比较都能区分', async t => {
+  const { a, worker, clock, say, send, confirmAll } = await understandingSetup(t);
+  const sent = await say('我喜欢紫色，爸爸喜欢蓝色。');
+  const [memory] = await a.query(sql`select id from outbox where operation='memory' and reference=${sent.turn.id}`);
+  const job = await takeJob(worker, 3000, memory.id);
+  assert.ok(job);
+  assert.equal(await processJob(worker, job, clock, async () => '', localExtractor), true);
+  await confirmAll();
+  const ask = async (text: string) => (await send(text, await a.create())).prompt.context;
+  const own = await ask('我喜欢什么颜色？');
+  const dad = await ask('我爸喜欢什么颜色？');
+  assert.deepEqual(own, ['你提过自己喜欢紫色。']);
+  assert.equal(dad.length, 1);
+  assert.match(dad[0], /爸爸.*喜欢的颜色是蓝色/);
+  const both = await ask('我和爸爸喜欢的颜色一样吗？');
+  assert.equal(both.length, 2);
+  assert.equal(both[0], own[0]);
+  assert.match(both[1], /爸爸.*喜欢的颜色是蓝色/);
+});
+
 test('110.2 · 确认后新会话只带名字和关系，来源记入 context_sources', async t => {
   const { a, script, say, send, confirmAll, people } = await understandingSetup(t);
   script.set(sister, sisterClaim);
@@ -39,7 +234,7 @@ test('110.2 · 确认后新会话只带名字和关系，来源记入 context_so
   assert.equal(linyue.state, 'confirmed');
   const visit = await send('周末去看我姐', await a.create());
   assert.deepEqual(visit.prompt.context, [
-    '用户提到的「我姐」是林悦（兄弟姐妹）。只知道名字和关系，不要编造这个人的经历或其他信息。'
+    '用户提到的「我姐」是林悦（兄弟姐妹）。只知道已记录的姓名、关系，不要编造这个人的其他经历。'
   ]);
   assert.deepEqual(visit.row.context_sources, [origin.row.source_no]);
   assert.ok(visit.row.used_keys.includes(`person:${linyue.id}`));
@@ -273,7 +468,8 @@ test('110.8 · 后台整理在途时关开关、关记忆、删来源或全删�
   assert.deepEqual((await send('周末去看我姐', await a.create())).prompt.context, []);
   assert.equal((await a.request('/memory/features', 'PUT', { people: true })).status, 204);
   // Memory off: the job is cancelled and its result writes nothing.
-  await inFlight('我同事小李请我喝咖啡', () => a.request('/memory', 'PUT', { enabled: false }));
+  // Use a model-assisted introduction so the test really does revoke consent during extraction.
+  await inFlight('我同事小李给我带了杯咖啡', () => a.request('/memory', 'PUT', { enabled: false }));
   await a.request('/memory', 'PUT', { enabled: true });
   await a.request('/memory/features', 'PUT', { people: true, traits: true });
   assert.deepEqual(
@@ -309,7 +505,7 @@ test('110.9 · 宠物单独识别，不当作人', async t => {
   assert.equal(tuanzi.proposal.relation, 'pet');
   const mess = await send('团子今天又拆家了', await a.create());
   assert.deepEqual(mess.prompt.context, [
-    '「团子」是用户的宠物，不是人。只知道名字，不要编造它的经历，也不要推断其他关系。'
+    '「团子」是用户的宠物，不是人。只知道已记录的名字，不要编造它的经历，也不要推断其他关系。'
   ]);
 });
 
@@ -335,4 +531,41 @@ test('110 · 模型故障时重试，几次后只保留规则候选；关闭人�
   assert.ok(quiet.job);
   assert.equal(await work(quiet.job), true);
   assert.equal(asked.length, 2);
+});
+
+test('说法指南 · 直接介绍同事、宠物和家人，无抽取模型也能确认、追问和结束关系', async t => {
+  const { a, worker, clock, send, say, candidates, confirmAll, asked } = await understandingSetup(t);
+  const introduce = async (text: string) => {
+    const sent = await send(text);
+    const job = await takeJob(worker, 3000, sent.job);
+    assert.ok(job);
+    assert.equal(await processJob(worker, job, clock, async () => '', localExtractor), true);
+  };
+  await introduce('我和阿杰分手了');
+  assert.deepEqual(await candidates(), []);
+  await introduce('我同事小王今天请我喝奶茶');
+  await introduce('我家的猫叫团子');
+  await introduce('我男朋友叫阿杰');
+  await introduce('我姐姐叫林悦');
+  const pending = await candidates();
+  assert.deepEqual(
+    pending.map(c => [c.state, c.proposal.name, c.proposal.relation]),
+    [
+      ['proposed', '林悦', 'sibling'],
+      ['proposed', '阿杰', 'partner'],
+      ['proposed', '团子', 'pet'],
+      ['proposed', '小王', 'colleague']
+    ]
+  );
+  assert.deepEqual((await send('林悦周末要来找我', await a.create())).prompt.context, []);
+  await confirmAll();
+  assert.match((await send('林悦周末要来找我', await a.create())).prompt.context.join(''), /兄弟姐妹/);
+  assert.match((await send('团子今天又拆家了', await a.create())).prompt.context.join(''), /宠物/);
+  await say('我同事小王今天请我喝奶茶');
+  await say('我和阿杰分手了');
+  assert.deepEqual(asked, []);
+  const changes = (await candidates()).filter(c => c.state === 'proposed');
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].subject_id, pending[1].id);
+  assert.equal(changes[0].proposal.action, 'end');
 });

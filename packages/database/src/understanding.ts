@@ -1,10 +1,13 @@
 import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import {
+  directExtraction,
   extractionRules,
   extractionSignal,
+  isParentTitle,
   mentionedPeople,
   personLabelAllowed,
+  personProfileAllowed,
   traitReady,
   traitUncertain,
   validateExtraction,
@@ -41,15 +44,40 @@ export async function confirmedPeople(tx: Transaction): Promise<ConfirmedPerson[
       from memory_items m where m.kind='person' and m.subject_id is null and m.state in ('confirmed','ended') and m.proposal is not null
       order by m.source_no`)
   ).rows;
-  return rows.map(r => ({
-    id: r.id,
-    name: r.proposal!.name,
-    aliases: r.proposal!.aliases,
-    relation: r.proposal!.relation,
-    ended: r.state === 'ended',
-    state: r.state,
-    sources: r.sources
-  }));
+  const manual = (
+    await tx.execute<{
+      id: string;
+      name: string;
+      relation: RelationType;
+      aliases: string[];
+      profile: PersonRecord['profile'] | null;
+      state: string;
+    }>(
+      sql`select id,name,relation,aliases,profile,state from manual_people where state in ('confirmed','ended') order by created_at,id`
+    )
+  ).rows;
+  return [
+    ...rows.map(r => ({
+      id: r.id,
+      name: r.proposal!.name,
+      aliases: r.proposal!.aliases,
+      relation: r.proposal!.relation,
+      ...(r.proposal!.profile?.favoriteColor ? { favoriteColor: r.proposal!.profile.favoriteColor } : {}),
+      ended: r.state === 'ended',
+      state: r.state,
+      sources: r.sources
+    })),
+    ...manual.map(r => ({
+      id: r.id,
+      name: r.name,
+      aliases: r.aliases,
+      relation: r.relation,
+      ...(r.profile?.favoriteColor ? { favoriteColor: r.profile.favoriteColor } : {}),
+      ended: r.state === 'ended',
+      state: r.state,
+      sources: []
+    }))
+  ];
 }
 
 // Read under the job's guard. Nothing to extract (switches off, no cue) returns null and costs no model call.
@@ -64,6 +92,7 @@ export async function extractionPlan(tx: Transaction, job: Job) {
       from turns t join accounts a on a.user_id=t.user_id where t.id=${job.reference} and t.state='committed' and t.removed_at is null`)
   ).rows;
   if (!row?.input || row.kind !== 'normal') return null;
+  if (directExtraction(row.input)) return null;
   const known = row.people ? await confirmedPeople(tx) : [];
   const signal = extractionSignal(row.input, known);
   if (!((row.people && signal.people) || (row.traits && signal.traits))) return null;
@@ -72,15 +101,16 @@ export async function extractionPlan(tx: Transaction, job: Job) {
 }
 
 type Source = { input: string; source_no: number; people: boolean; traits: boolean };
-// Runs in the job's final transaction. The switches, the known people and the source are read again here, so a
+// Runs in the job's final transaction. The switches, the known people and the source are read again by reflect, so a
 // result that arrives after a switch, consent or deletion change writes nothing it no longer may.
-export async function recordExtraction(tx: Transaction, job: Job, raw: unknown, at: Date) {
-  const [row] = (
-    await tx.execute<Source>(sql`select t.input,t.source_no,a.people,a.traits from turns t join accounts a on a.user_id=t.user_id
-      where t.id=${job.reference} and t.state='committed' and t.kind='normal' and t.removed_at is null`)
-  ).rows;
-  if (!row?.input || !(row.people || row.traits)) return;
-  const known = await confirmedPeople(tx);
+export async function recordExtraction(tx: Transaction, job: Job, row: Source, raw: unknown, at: Date) {
+  if (raw === undefined) {
+    // Named endings can be recognized only against confirmed people. A traits-only account
+    // must also reach validation even if there is no model or no person cue.
+    if (!directExtraction(row.input) && !(row.people && extractionSignal(row.input).people)) return;
+    raw = { people: [], traits: [] };
+  }
+  const known = row.people ? await confirmedPeople(tx) : [];
   const result = validateExtraction(row.input, raw, known);
   let people = 0;
   let traits = 0;
@@ -104,24 +134,45 @@ async function proposePerson(
   let subject: string | null = null;
   let proposal: PersonRecord | PersonChange;
   if (p.action === 'new') {
-    key = `new:${p.relation}:${digest(p.name ?? p.alias)}`;
-    proposal = { name: p.name, relation: p.relation, aliases: [p.alias] };
+    // Switching between 爸爸 and 我爸 must not repeat a pending or rejected suggestion.
+    const label = p.name ?? (isParentTitle(p.alias, p.relation) ? relationZh[p.relation] : p.alias);
+    key = `new:${p.relation}:${digest(label)}`;
+    proposal = {
+      name: p.name,
+      relation: p.relation,
+      aliases: [p.alias],
+      ...(p.favoriteColor
+        ? { profile: { favoriteColor: p.favoriteColor }, profileSources: { favoriteColor: source.source_no } }
+        : {})
+    };
   } else {
     const person = known.find(k => k.id === p.personId)!;
     subject = person.id;
     if (p.action === 'alias') {
       key = `alias:${person.id}:${digest(p.alias)}`;
       proposal = { action: 'alias', alias: p.alias, name: person.name, relation: person.relation };
+    } else if (p.action === 'profile') {
+      // A replay of the original introduction must not revert a newer profile.
+      if (person.sources.includes(source.source_no)) return 0;
+      key = `profile:${person.id}:favoriteColor:${digest(p.favoriteColor)}`;
+      proposal = {
+        action: 'profile',
+        favoriteColor: p.favoriteColor,
+        name: person.name,
+        relation: person.relation
+      };
     } else {
       key = `end:${person.id}`;
       proposal = { action: 'end', name: person.name, relation: person.relation };
     }
   }
-  // A person the user already has, is deciding on, or turned down is never proposed a second time.
+  // A previous color can become current again. The validator already compared it with today's
+  // profile. Still honor pending, rejected and withdrawn decisions and deduplicate job replays.
   const inserted =
     await tx.execute(sql`insert into memory_items(user_id,turn_id,source_no,kind,key,proposal,state,rules,consent_version,data_version,created_at,subject_id)
     select ${job.user_id},${job.reference},${source.source_no},'person',${key},${JSON.stringify(proposal)}::jsonb,'proposed',${extractionRules},${job.consent_version},${job.data_version},${at},${subject}
-    where not exists(select 1 from memory_items where kind='person' and key=${key} and (state in ('proposed','confirmed','rejected','withdrawn') or turn_id=${job.reference}))
+    where not exists(select 1 from memory_items where kind='person' and key=${key}
+      and (state in ('proposed','rejected','withdrawn') or (state='confirmed' and ${p.action !== 'profile'}) or turn_id=${job.reference}))
     on conflict do nothing`);
   return inserted.rowCount ?? 0;
 }
@@ -199,6 +250,11 @@ export async function applyPersonChange(tx: Transaction, user: string, c: Locked
     await tx.execute(
       sql`update memory_items set proposal=${JSON.stringify(next)}::jsonb,revision=revision+1 where id=${person.id}`
     );
+  } else if (change.action === 'profile') {
+    const next = withProfile(person.proposal, change.favoriteColor, c.source_no);
+    await tx.execute(
+      sql`update memory_items set proposal=${JSON.stringify(next)}::jsonb,revision=revision+1 where id=${person.id}`
+    );
   } else
     await tx.execute(
       sql`update memory_items set state='ended',valid_until=${at},decided_at=${at},revision=revision+1 where id=${person.id}`
@@ -213,6 +269,17 @@ function withAlias(record: PersonRecord, alias: string, source?: number): Person
     ...record,
     aliases: [...record.aliases, alias],
     ...(source === undefined ? {} : { aliasSources: { ...record.aliasSources, [alias]: source } })
+  };
+}
+function withProfile(record: PersonRecord, favoriteColor: string, source?: number): PersonRecord {
+  const profileSources =
+    source === undefined
+      ? Object.fromEntries(Object.entries(record.profileSources ?? {}).filter(([key]) => key !== 'favoriteColor'))
+      : { ...record.profileSources, favoriteColor: source };
+  return {
+    ...record,
+    profile: { ...record.profile, favoriteColor },
+    ...(Object.keys(profileSources).length ? { profileSources } : { profileSources: undefined })
   };
 }
 
@@ -244,6 +311,25 @@ export async function editPerson(
       Object.entries(record.aliasSources ?? {}).filter(([alias]) => alias !== edit.alias)
     );
     record = { ...record, aliases: record.aliases.filter(x => x !== edit.alias), aliasSources: rest };
+  } else if (edit.action === 'update_profile') {
+    const favoriteColor = edit.profile.favoriteColor;
+    if (favoriteColor === undefined) return { id, state: person.state, proposal: record, revision: person.revision };
+    const nextColor = favoriteColor?.trim();
+    if (nextColor && !personProfileAllowed(nextColor)) return;
+    if (nextColor) record = withProfile(record, nextColor);
+    else {
+      const profile = { ...record.profile };
+      delete profile.favoriteColor;
+      const profileSources = Object.fromEntries(
+        Object.entries(record.profileSources ?? {}).filter(([key]) => key !== 'favoriteColor')
+      );
+      record = {
+        ...record,
+        ...(Object.keys(profile).length ? { profile } : {}),
+        ...(Object.keys(profile).length ? {} : { profile: undefined }),
+        ...(Object.keys(profileSources).length ? { profileSources } : { profileSources: undefined })
+      };
+    }
   } else {
     if (edit.into === id) return;
     const [into] = (await lock(edit.into)).rows;
@@ -252,6 +338,12 @@ export async function editPerson(
     let merged = into.proposal;
     for (const label of [person.proposal.name, ...person.proposal.aliases])
       if (label) merged = withAlias(merged, label, person.proposal.aliasSources?.[label] ?? person.source_no);
+    if (!merged.profile?.favoriteColor && person.proposal.profile?.favoriteColor)
+      merged = withProfile(
+        merged,
+        person.proposal.profile.favoriteColor,
+        person.proposal.profileSources?.favoriteColor ?? person.source_no
+      );
     await tx.execute(
       sql`update memory_items set proposal=${JSON.stringify(merged)}::jsonb,revision=revision+1 where id=${into.id}`
     );
@@ -276,33 +368,60 @@ export async function editPerson(
 }
 
 // ── Removal ──────────────────────────────────────────────────────────────────────────────────────────────────
+// A city can depend on several corrections. The original fact's source number identifies dependent replies.
+export async function correctedCities(tx: Transaction, user: string, sources: readonly number[]) {
+  if (!sources.length) return [];
+  const nos = numbers(sources);
+  return (
+    await tx.execute<{ source_no: number }>(sql`select f.source_no from memory_items f
+    where f.user_id=${user} and f.kind='fact' and f.key='city' and (
+      exists(select 1 from turns t where t.user_id=f.user_id and t.id=f.corrected_by and t.source_no=any(${nos}))
+      or exists(select 1 from memory_sources s where s.user_id=f.user_id and s.item_id=f.id and s.source_no=any(${nos})))`)
+  ).rows.map(r => r.source_no);
+}
+
 // What a deletion of the given source messages takes with it. A person goes with its own source, and an alias
 // with the message it was learned from. A trait goes when no source remains; with some left, it moves to the
 // earliest one, and an unconfirmed trait goes back to collecting if the rest no longer meets the evidence rule.
 // Takes the user explicitly, so the operator's restore can run it outside row-level security.
 export async function dropSources(tx: Transaction, user: string, sourceNos: readonly number[]) {
   if (!sourceNos.length) return;
+  const nos = numbers(sourceNos);
+  // A fact corrected by a removed message goes with it, even if a subsequent change replaced corrected_by.
+  await tx.execute(sql`delete from memory_items m using memory_sources s
+    where m.user_id=${user} and m.kind='fact' and m.key='city' and s.user_id=m.user_id
+      and s.item_id=m.id and s.source_no=any(${nos})`);
   // Most accounts have neither people nor traits: one cheap check instead of the full pass.
   const present = await tx.execute(
     sql`select 1 from memory_items where user_id=${user} and kind in ('person','trait') limit 1`
   );
   if (!present.rowCount) return;
-  const nos = numbers(sourceNos);
   await tx.execute(sql`delete from memory_items where user_id=${user} and kind='person' and source_no=any(${nos})`);
   const learned = (
     await tx.execute<{
       id: string;
       proposal: PersonRecord;
     }>(sql`select id,proposal from memory_items m where user_id=${user} and kind='person'
-      and proposal->'aliasSources' is not null and exists(select 1 from jsonb_each_text(proposal->'aliasSources') e where e.value::int=any(${nos}))`)
+      and (
+        (proposal->'aliasSources' is not null and exists(select 1 from jsonb_each_text(proposal->'aliasSources') e where e.value::int=any(${nos})))
+        or (proposal->'profileSources' is not null and exists(select 1 from jsonb_each_text(proposal->'profileSources') e where e.value::int=any(${nos})))
+      )`)
   ).rows;
   for (const p of learned) {
     const gone = Object.entries(p.proposal.aliasSources ?? {}).filter(([, n]) => sourceNos.includes(n));
     const drop = new Set(gone.map(([alias]) => alias));
+    const profileSources = Object.fromEntries(
+      Object.entries(p.proposal.profileSources ?? {}).filter(([, n]) => !sourceNos.includes(n))
+    );
+    const profile = { ...p.proposal.profile };
+    if (p.proposal.profileSources?.favoriteColor !== undefined && !profileSources.favoriteColor)
+      delete profile.favoriteColor;
     const record: PersonRecord = {
       ...p.proposal,
       aliases: p.proposal.aliases.filter(x => !drop.has(x)),
-      aliasSources: Object.fromEntries(Object.entries(p.proposal.aliasSources ?? {}).filter(([x]) => !drop.has(x)))
+      aliasSources: Object.fromEntries(Object.entries(p.proposal.aliasSources ?? {}).filter(([x]) => !drop.has(x))),
+      ...(Object.keys(profile).length ? { profile } : { profile: undefined }),
+      ...(Object.keys(profileSources).length ? { profileSources } : { profileSources: undefined })
     };
     await tx.execute(
       sql`update memory_items set proposal=${JSON.stringify(record)}::jsonb,revision=revision+1 where id=${p.id}`
@@ -350,6 +469,7 @@ export async function removeConversationMemory(tx: Transaction, user: string, co
     )
   ).rows.map(r => r.source_no);
   const nos = numbers(sources);
+  const cities = await correctedCities(tx, user, sources);
   const derived = (
     await tx.execute<{ key: string }>(sql`select kind||':'||id as key from memory_items m where user_id=${user} and (
       (kind in ('event','person') and source_no=any(${nos}))
@@ -359,13 +479,18 @@ export async function removeConversationMemory(tx: Transaction, user: string, co
     sql`delete from memory_items where user_id=${user} and kind in ('fact','event','habit') and (turn_id in(select id from turns where user_id=${user} and conversation_id=${conversation}) or corrected_by in(select id from turns where user_id=${user} and conversation_id=${conversation}))`
   );
   await dropSources(tx, user, sources);
-  if (!derived.length) return;
+  if (sources.length)
+    await tx.execute(sql`update relations set agent_profile=agent_profile-'companionFavoriteColor'-'companionFavoriteColorSource',agent_version=agent_version+1
+      where user_id=${user} and (agent_profile->>'companionFavoriteColorSource')::int=any(${numbers(sources)})`);
+  if (!derived.length && !cities.length && !sources.length) return;
+  for (const source of sources) derived.push(`companion-color:${source}`);
   const keys = sql`${`{${derived.map(k => JSON.stringify(k)).join(',')}}`}::text[]`;
   const touched = (
     await tx.execute<{
       conversation_id: string;
     }>(sql`update turns set state='removed',input=null,reply=null,removed_at=clock_timestamp(),lease_until=null,used_keys='{}',context_sources='{}'
-      where user_id=${user} and conversation_id<>${conversation} and state<>'removed' and used_keys && ${keys} returning conversation_id`)
+      where user_id=${user} and conversation_id<>${conversation} and state<>'removed' and (used_keys && ${keys}
+        or ('city'=any(used_keys) and context_sources && ${numbers(cities)} and not source_no=any(${numbers(cities)}))) returning conversation_id`)
   ).rows;
   for (const id of new Set(touched.map(r => r.conversation_id)))
     await tx.execute(sql`update conversations set revision=revision+1 where id=${id} and user_id=${user}`);
@@ -435,14 +560,14 @@ export async function peopleContext(tx: Transaction, a: { memory: boolean }, inp
     else if (person.relation === 'pet')
       result.lines.push(
         en
-          ? `"${label}" is the user's pet${person.name && person.name !== label ? `, ${person.name}` : ''}, not a person. Only its name is known; do not invent its story or any other relation.`
-          : `「${label}」是用户的宠物${person.name && person.name !== label ? `${person.name}` : ''}，不是人。只知道名字，不要编造它的经历，也不要推断其他关系。`
+          ? `"${label}" is the user's pet${person.name && person.name !== label ? `, ${person.name}` : ''}, not a person.${person.favoriteColor ? ` Its favorite color is ${person.favoriteColor}.` : ''} Only the recorded name${person.favoriteColor ? ' and favorite color' : ''} are known; do not invent its story or any other relation.`
+          : `「${label}」是用户的宠物${person.name && person.name !== label ? `${person.name}` : ''}，不是人。${person.favoriteColor ? `已知喜欢的颜色是${person.favoriteColor}。` : ''}只知道已记录的名字${person.favoriteColor ? '和喜欢的颜色' : ''}，不要编造它的经历，也不要推断其他关系。`
       );
     else
       result.lines.push(
         en
-          ? `"${label}" is ${who}, the user's ${relation}. Only the name and relation are known; do not invent anything else about them.`
-          : `用户提到的「${label}」是${who}（${relation}）。只知道名字和关系，不要编造这个人的经历或其他信息。`
+          ? `"${label}" is ${who}, the user's ${relation}.${person.favoriteColor ? ` Their favorite color is ${person.favoriteColor}.` : ''} Only the recorded name, relation${person.favoriteColor ? ' and favorite color' : ''} are known; do not invent anything else about them.`
+          : `用户提到的「${label}」是${who}（${relation}）。${person.favoriteColor ? `已知喜欢的颜色是${person.favoriteColor}。` : ''}只知道已记录的姓名、关系${person.favoriteColor ? '和喜欢的颜色' : ''}，不要编造这个人的其他经历。`
       );
     result.used.push(`person:${person.id}`);
     result.sources.push(...person.sources);
@@ -511,5 +636,17 @@ export function traitLines(rows: readonly TraitRow[], at: Date, language: 'zh-CN
         : `用户半年多以前提过「${label(stale)}」，之后没有再提。不要直接据此安排；如果相关，可以先问一句现在是否还是这样。`
     );
   const used = [...fresh, ...(stale && fresh.length < 3 ? [stale] : [])];
-  return { lines, used: used.map(r => `trait:${r.id}`), sources: used.flatMap(r => r.sources) };
+  return {
+    lines,
+    // Use only current, selected evidence to guide scheduling. Stale habits cannot set a time preference.
+    habits: fresh.length
+      ? {
+          lateSleeper: fresh.some(
+            ({ proposal }) => proposal.category === 'routine' && /^(?:夜猫子|晚睡|night owl\b)/i.test(proposal.value)
+          )
+        }
+      : undefined,
+    used: used.map(r => `trait:${r.id}`),
+    sources: used.flatMap(r => r.sources)
+  };
 }

@@ -4,7 +4,8 @@ import { root } from './workspace.mjs';
 
 // Explicit local fault injection. Never run this as part of ordinary unit tests.
 function postgres(action) {
-  const args = action === 'stop' ? ['stop'] : ['start', '--wait'];
+  // `start --wait` needs Compose 5. `up --wait` also works on the older version of the GitHub runner.
+  const args = action === 'stop' ? ['stop'] : ['up', '-d', '--no-recreate', '--wait'];
   execFileSync('docker', ['compose', ...args, 'postgres'], { cwd: root, stdio: 'inherit' });
 }
 

@@ -1,0 +1,3 @@
+# 键盘测试音源
+
+`keyboard.ogg` 仅供 303 和 304 的虚拟麦克风回归使用。原作 [Keyboard typing](https://freesound.org/people/Breviceps/sounds/447909/) 由 Breviceps 于 2018-11-14 发布，采用 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)。取自[公开分发的 Ogg 副本](https://github.com/Barty-Bart/motion-graphics/blob/c309902c177f21da1ec296a9cbb642944c9211c0/skills/sound-effects/sfx/typing/fs-447909-keyboard-typing.ogg)，[来源清单](https://github.com/Barty-Bart/motion-graphics/blob/c309902c177f21da1ec296a9cbb642944c9211c0/skills/sound-effects/LICENSES.md#L48)。单声道 48 kHz，时长约 3.80 秒。仅改文件名，SHA-256 为 `cedc80acbe29b897956cab7e7c98fb237753480acee3933346ed6f997b7627ea`。

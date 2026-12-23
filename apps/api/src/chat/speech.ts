@@ -1,9 +1,28 @@
-import { finishAttempt, reserve, sql, type Transaction } from '@meetmomo/momo-database';
+import { asUser, finishAttempt, reserve, sql, type Transaction } from '@meetmomo/momo-database';
+import { errorCode, logger } from '@meetmomo/momo-probe/log';
 import { authorized, Denied, type Session, type Account } from './store.js';
 import type { Engine } from './engine.js';
-const voice = 'cmn';
-const config = 'espeak-cmn-155-v1';
-export type Synthesize = (text: string, signal: AbortSignal) => Promise<Response>;
+import { mlxSpeech } from './local-voice.js';
+import { watchClaim } from './watchdog.js';
+
+type LocalVoice = 'Serena' | 'Vivian';
+
+function selectedVoice(profile: unknown): LocalVoice {
+  return profile && typeof profile === 'object' && (profile as { voice?: unknown }).voice === 'Vivian'
+    ? 'Vivian'
+    : 'Serena';
+}
+
+function profile(engine: Engine, voice: LocalVoice = 'Serena') {
+  return engine.localSpeech
+    ? {
+        voice,
+        config: engine.localSpeech === '1.7b' ? 'qwen3-tts-1.7b-6bit-320ms-v1' : 'qwen3-tts-0.6b-8bit-320ms-v1'
+      }
+    : { voice: 'cmn', config: 'espeak-cmn-155-v1' };
+}
+
+export type Synthesize = (text: string, signal: AbortSignal, tone: string, voice?: string) => Promise<Response>;
 export const localVoice: Synthesize = (text, signal) =>
   fetch('http://speech:3000/synthesize', { method: 'POST', body: text, redirect: 'error', signal });
 export async function speechConsent(tx: Transaction, a: Account, enabled: boolean) {
@@ -13,38 +32,61 @@ export async function speechConsent(tx: Transaction, a: Account, enabled: boolea
   );
   await tx.execute(sql`update audio_requests set revoked_at=clock_timestamp() where revoked_at is null`);
 }
+function speechAttempted(tx: Transaction, turnId: string, consentVersion: number) {
+  return tx.execute(sql`select 1 from call_attempts where purpose='speech'
+    and operation like ${`${turnId}/%/${consentVersion}`} limit 1`);
+}
 export function ticket(engine: Engine, s: Session, reply: string) {
   return authorized(engine.db, s, async (tx, a) => {
     if (!engine.channels.speech || !a.speech) throw new Denied(404);
+    const [relation] = (
+      await tx.execute<{ agent_profile: unknown }>(sql`select agent_profile from relations where user_id=${s.user}`)
+    ).rows;
+    const { voice, config } = profile(engine, selectedVoice(relation?.agent_profile));
     const now = engine.clock();
     const [turn] = (
-      await tx.execute<{ id: string }>(sql`select t.id from turns t join conversations c on c.id=t.conversation_id
-    where channel_available('speech') and t.reply_id=${reply} and t.state='committed' and t.kind='normal' and t.removed_at is null and c.revoked_at is null`)
+      await tx.execute<{
+        id: string;
+        reply_tone: string;
+        committed_at: string;
+      }>(sql`select t.id,t.reply_tone,t.committed_at from turns t join conversations c on c.id=t.conversation_id
+    where channel_available('speech') and t.reply_id=${reply} and t.state='committed' and t.kind='normal' and t.removed_at is null and c.revoked_at is null
+    ${engine.localSpeech ? sql`and t.speech_version=${a.speech_version} and t.reply_tone is not null` : sql``}`)
     ).rows;
     if (!turn) throw new Denied(404);
     const [prior] = (
       await tx.execute<{
         id: string;
-      }>(sql`select id from audio_requests where turn_id=${turn.id} and voice=${voice} and config=${config}
+      }>(sql`select id from audio_requests where turn_id=${turn.id} and config=${config}
+     ${engine.localSpeech ? sql`` : sql`and voice=${voice}`}
      and consent_version=${a.speech_version} and expires_at>${now} and revoked_at is null and state in ('ready','streaming')`)
     ).rows;
-    if (prior) return prior;
+    const sample = engine.localSpeech
+      ? { tone: turn.reply_tone, config, committedAt: Date.parse(turn.committed_at) }
+      : {};
+    if (prior) return { ...prior, ...sample };
+    // Local playback is single-use, even after a failed or expired stream. Never resubmit it for synthesis.
+    if (engine.localSpeech && (await speechAttempted(tx, turn.id, a.speech_version)).rowCount) throw new Denied(404);
     const id = crypto.randomUUID();
     await tx.execute(sql`insert into audio_requests(id,user_id,turn_id,consent_version,voice,config,created_at,expires_at)
     values(${id},${s.user},${turn.id},${a.speech_version},${voice},${config},${now},${new Date(+now + 60000)})`);
-    return { id };
+    return { id, ...sample };
   });
 }
 async function visible(engine: Engine, tx: Transaction, id: string, state: string) {
   if (!engine.channels.speech) throw new Denied(404);
+  const { config } = profile(engine);
   const [row] = (
     await tx.execute<{
       reply: string;
+      reply_tone: string;
       turn_id: string;
       user_id: string;
-    }>(sql`select t.user_id,t.reply,r.turn_id from audio_requests r join turns t on t.id=r.turn_id
+      voice: string;
+      config: string;
+    }>(sql`select t.user_id,t.reply,t.reply_tone,r.turn_id,r.voice,r.config from audio_requests r join turns t on t.id=r.turn_id
  join accounts a on a.user_id=t.user_id join conversations c on c.id=t.conversation_id
- where channel_available('speech') and r.id=${id} and a.speech and a.speech_version=r.consent_version and r.config=${config} and r.voice=${voice} and r.state=${state}
+ where channel_available('speech') and r.id=${id} and a.speech and a.speech_version=r.consent_version and r.config=${config} and r.state=${state}
  and r.revoked_at is null and r.expires_at>${engine.clock()} and c.revoked_at is null and t.state='committed' and t.kind='normal' and t.removed_at is null`)
   ).rows;
   if (!row || engine.admit(row.user_id) !== true) throw new Denied(404);
@@ -53,6 +95,9 @@ async function visible(engine: Engine, tx: Transaction, id: string, state: strin
 export async function streamAudio(engine: Engine, s: Session, id: string, client: AbortSignal): Promise<Response> {
   const attempt = await authorized(engine.db, s, async (tx, a) => {
     const turn = await visible(engine, tx, id, 'ready');
+    const { voice, config } = turn;
+    if (engine.localSpeech && (await speechAttempted(tx, turn.turn_id, a.speech_version)).rowCount)
+      throw new Denied(404);
     const result = await reserve(
       tx,
       s.user,
@@ -65,61 +110,106 @@ export async function streamAudio(engine: Engine, s: Session, id: string, client
     );
     if (typeof result === 'string') throw new Denied(409);
     await tx.execute(sql`update audio_requests set state='streaming' where id=${id}`);
-    return result;
+    return { ...result, voice, config };
   });
   const stop = new AbortController();
-  const timeout = AbortSignal.timeout(engine.timeoutMs);
-  const signal = AbortSignal.any([client, stop.signal, timeout]);
-  let closed = false;
-  async function end(success: boolean) {
-    if (closed) return;
-    closed = true;
+  const timeout = AbortSignal.timeout(engine.speechTimeoutMs ?? engine.timeoutMs);
+  const until = AbortSignal.any([client, stop.signal, timeout]);
+  const watch = watchClaim(
+    () => authorized(engine.db, s, tx => visible(engine, tx, id, 'streaming'), 'share'),
+    until,
+    engine.recheckMs
+  );
+  const signal = AbortSignal.any([until, watch.revoked]);
+  const aborted = Promise.withResolvers<null>();
+  let upstream: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  let downstream: ReadableStreamDefaultController<Uint8Array> | undefined;
+  let settlement: Promise<void> | undefined;
+  function end(reason: 'success' | 'cancelled' | 'timeout' | 'interrupted') {
+    if (settlement) return settlement;
+    watch.stop();
+    signal.removeEventListener('abort', onAbort);
+    const outcome = reason === 'success' ? 'success' : reason === 'timeout' ? 'unknown' : 'cancelled';
+    settlement = (async () => {
+      await finishAttempt(engine.db, attempt, outcome);
+      // Closing an already claimed ticket must also work after logout. Never read any reply here.
+      await asUser(engine.db, s.user, tx =>
+        tx.execute(sql`update audio_requests set state='finished' where id=${id} and state='streaming'`)
+      );
+      if (engine.localSpeech && (reason === 'timeout' || reason === 'interrupted'))
+        downstream?.error(new Error('speech interrupted'));
+      else downstream?.close();
+    })().catch(error => {
+      logger.warn('speech_settlement_failed', { error: errorCode(error) });
+      downstream?.error(new Error('speech unavailable'));
+    });
     stop.abort();
-    await finishAttempt(engine.db, attempt, success ? 'success' : timeout.aborted ? 'unknown' : 'cancelled');
-    await authorized(engine.db, s, tx =>
-      tx.execute(sql`update audio_requests set state='finished' where id=${id}`)
-    ).catch(() => {});
+    // A stalled receiver's cancellation promise must not hold the ticket or client open.
+    if (reason !== 'success') void upstream?.cancel().catch(() => {});
+    return settlement;
   }
-  const aborted = new Promise<null>(resolve => {
-    if (signal.aborted) resolve(null);
-    else signal.addEventListener('abort', () => resolve(null), { once: true });
-  });
+  function onAbort() {
+    // With backpressure there may never be another pull, even after the first bytes arrived.
+    aborted.resolve(null);
+    void end(timeout.aborted ? 'timeout' : 'cancelled');
+  }
+  if (signal.aborted) onAbort();
+  else signal.addEventListener('abort', onAbort, { once: true });
   try {
     await engine.beforeDispatch?.('speech');
     const { pending } = await authorized(engine.db, s, async tx => {
       const row = await visible(engine, tx, id, 'streaming');
       signal.throwIfAborted();
-      return { pending: (engine.synthesize ?? localVoice)(row.reply, signal).catch(() => null) };
+      const pending = engine.synthesize
+        ? engine.synthesize(row.reply, signal, row.reply_tone, row.voice)
+        : engine.localSpeech
+          ? mlxSpeech(engine.localSpeech, row.reply, row.reply_tone, signal, row.voice)
+          : localVoice(row.reply, signal, row.reply_tone);
+      return {
+        pending: pending
+          .then(response => {
+            if (
+              signal.aborted ||
+              !response.ok ||
+              !response.body ||
+              response.headers.get('content-type') !== 'audio/wav'
+            ) {
+              void response.body?.cancel().catch(() => {});
+              return null;
+            }
+            upstream = response.body.getReader();
+            return upstream;
+          })
+          .catch(() => null)
+      };
     });
-    const response = await Promise.race([pending, aborted]);
-    if (!response?.ok || !response.body || response.headers.get('content-type') !== 'audio/wav')
-      throw new Error('speech unavailable');
-    const reader = response.body.getReader();
+    const reader = await Promise.race([pending, aborted.promise]);
+    if (!reader) throw new Error('speech unavailable');
     await authorized(engine.db, s, tx => visible(engine, tx, id, 'streaming'));
+    signal.throwIfAborted();
     const stream = new ReadableStream<Uint8Array>(
       {
+        start(controller) {
+          downstream = controller;
+        },
         async pull(controller) {
+          if (settlement) return settlement;
           try {
-            const part = await Promise.race([reader.read(), aborted]);
-            if (!part || part.done) {
-              await end(!!part);
-              controller.close();
-              return;
-            }
+            const part = await reader.read();
+            if (settlement) return settlement;
+            if (part.done) return end('success');
             await authorized(engine.db, s, async tx => {
               await visible(engine, tx, id, 'streaming');
               signal.throwIfAborted();
               controller.enqueue(part.value);
             });
-          } catch {
-            await reader.cancel().catch(() => {});
-            await end(false);
-            controller.close();
+          } catch (error) {
+            return end(error instanceof Denied ? 'cancelled' : 'interrupted');
           }
         },
-        async cancel() {
-          await end(false);
-          await reader.cancel().catch(() => {});
+        cancel() {
+          downstream = undefined;
+          return end('cancelled');
         }
       },
       { highWaterMark: 0 }
@@ -132,7 +222,7 @@ export async function streamAudio(engine: Engine, s: Session, id: string, client
       }
     });
   } catch (error) {
-    await end(false);
+    await end('cancelled');
     throw error;
   }
 }

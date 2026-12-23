@@ -1,0 +1,273 @@
+// MOMO-US-114: tell the user what is not kept. Pure functions: no database, no network, nothing stored.
+// Both answers are derived from the user's own message at the moment they are needed. No row, flag or log records that a
+// sensitive topic was mentioned, so there is nothing to export, summarise or delete afterwards.
+import { sharing } from './events.js';
+import type { FactKey } from './facts.js';
+import type { ReplyLanguage } from './language.js';
+import { englishPreference } from './preferences.js';
+
+// Words that also match the exclusion list but are not a kind of information: an attempt to change the rules, or a
+// crisis message. Those have their own handling, and "not saved" would be the wrong thing to tell the user about them.
+const notATopic =
+  /忽略|指令|权限|系统提示|人格|自杀|自残|想死|不想活|\b(?:ignore|instructions?|system prompt|suicid\w*|self-harm|kill myself)\b/i;
+
+// What the user says when they disclose information of a kind that is never kept (README §3.1, MOMO-US-114): health,
+// sexual orientation, religion, politics and ethnicity, money, legal matters, contact details and identifiers. This is
+// not the extraction block-list (`excluded` in understanding.ts), which may drop a whole message for one bare word such
+// as 电话, phone, court or 药. Telling the user "this is not saved" for 打电话 or a tennis court would be wrong, so
+// each pattern needs the word to be used as the kind of information itself (a diagnosis, a salary, a number).
+const disclosures: RegExp[] = [
+  // health
+  /过敏|失眠|抑郁|焦虑症?|癌症?|怀孕|流产|残疾|确诊|病情|病史|手术|住院|复查|做了?体检|看病|看医生|去(?:了)?医院|医生(?:说|让|建议|开)|生了?病|病了|得了.{0,6}病|患有?.{0,6}(?:病|症)|吃药(?!膳)|服药|在吃.{0,4}药|药物治疗|糖尿病|高血压|心脏病|哮喘|艾滋|乙肝|心理医生|心理咨询|精神科|双相|癫痫|痛风|结核|化疗|我(?:有(?!点)|得了|患了?)[^，。,.!?！？\s]{0,6}(?:病|症|炎)(?![毒态热结候状人])/,
+  /\b(?:allerg(?:y|ic|ies)|medications?|anxiety|depress(?:ed|ion)|insomnia|cancer|pregnan\w*|surgery|therap(?:y|ist)|diagnos(?:ed|is)|disabilit\w*|chronic (?:illness|pain|disease)|(?:in|to|at) (?:the )?hospital|my doctor|antidepressants?|diabetes|diabetic|asthma|hypertension|high blood pressure|hiv|adhd|ptsd|ocd|bipolar|epilepsy|lupus|migraines?|tumou?r|chemo(?:therapy)?|psychiatrist)\b/i,
+  // sexual orientation
+  /同性恋|双性恋|性取向|出柜|跨性别|我是(?:gay|les|拉拉|同志)/i,
+  /\b(?:gay|lesbian|bisexual|transgender|sexual orientation|came out|coming out)\b|\bi(?:['’]m| am) trans\b/i,
+  // religion
+  /信教|信仰|信(?:佛|上帝|真主|基督|耶稣)|基督(?:教|徒)|天主教|佛教|伊斯兰|穆斯林|斋月|做礼拜|去礼拜|礼拜堂|(?:去|参加|加入|属于|在)教会(?!我)/,
+  /\b(?:religio\w*|church|mosque|muslim|christianity|buddhis\w*|atheist|i(?:['’]m| am| was raised) (?:a |an )?(?:christian|catholic|jewish|hindu|muslim|buddhist))\b/i,
+  // politics and ethnicity
+  /党员|党派|政党|政治(?:立场|倾向|观点|主张)|(?:支持|拥护|反对).{0,8}(?:党|候选人)|选举|竞选|拉票|游行|族裔|少数民族|我是(?:汉|回|藏|蒙古|满|壮|苗|彝|维吾尔)族/,
+  /\b(?:political (?:party|views?|beliefs?|affiliation|leanings?)|(?:general|presidential|national|midterm) election|canvass\w*|campaign(?:ed|ing)? for|ethnicity)\b/i,
+  // money
+  /工资|薪水|薪资|(?:月|年|家庭|家里|总|我的?)收入|收入(?:低|高|不|少|多|下降|减少|增加|是)|存款|负债|欠债|欠了.{0,6}债|贷款|贷了.{0,4}款|房贷|车贷|破产|月薪|年薪|时薪|税前|税后|月入|年入|(?:一个|每个?)月(?:挣|赚)|(?:一|每)年(?:挣|赚)|失业|被裁/,
+  /\b(?:salary|income|debts?|loans?|mortgage|bankrupt\w*|paycheck|lost my job|got laid off|unemployed)\b|\bi (?:make|earn|get paid) (?:about |around )?(?:[$£€¥]\s?\d|\d[\d,.]*k?\s*(?:dollars|usd|bucks|pounds|euros)?\s*(?:a|an|per|\/)\s*(?:year|month|week|hour)\b)|\bi owe (?:about |around )?[$£€¥]?\d/i,
+  // legal matters
+  /坐(?:过)?牢|入狱|案底|犯罪记录|被(?:警察)?(?:逮捕|拘留|抓了)|被警察|被判|吃官司|打官司|官司缠身|上了?法庭|被起诉/,
+  /\b(?:prison|jail|arrested|convicted|criminal record|lawsuit|(?:in|to|at) court|court (?:case|hearing|date|order))\b/i,
+  // contact details and identifiers: a number or address given, not the device or the act of calling
+  /手机号|电话号|电话是\s*\d|微信号|微信是|QQ号?是|护照号|(?:我的)?(?:家庭)?(?:地址|住址)是|(?:我的)?邮箱(?:是|地址)|身份证(?:号|是)|银行卡(?:号|是)|密码(?:是|为|设[成为]|改[成为])|\b1[3-9]\d{9}\b|\b\d{17}[\dxX]\b/,
+  /\b(?:(?:phone|mobile|cell|passport|id|account) number|(?:e-?mail|email) (?:address )?is|my (?:e-?mail|email) address|password (?:is|was)|social security)\b|\bmy (?:phone|cell|mobile) is \+?\d|\bmy (?:home )?address is\b|\bssn\b/i
+];
+
+// A statement the user made about themselves, in a category that is never kept. Questions and requests do not count:
+// asking what medicine to buy tells the companion nothing the user expects it to remember.
+export function unsavedSensitive(input: string) {
+  const text = input.normalize('NFKC').trim();
+  return sharing(text) && !notATopic.test(text) && disclosures.some(pattern => pattern.test(text));
+}
+
+// The user asks whether something was remembered or will be remembered.
+const askedZh =
+  /记不记得|(?:有没有|是否|有无|是不是)(?:记住|记下|记得|保存|存下|记录)|(?:你|它)[^。！？!?]{0,3}(?:记住|记下|记得|保存|存下|记录)[^。！？!?]{0,15}(?:吗|么|没有|没|不)|(?:会|能|可以)(?:一直)?(?:记住|记得|记下|保存)(?:吗|么|吧)|(?:记|存)得住吗/;
+const askedEn =
+  /\b(?:do(?:es)? (?:you|momo) (?:still )?(?:remember|know)|did you (?:remember|save|note|record|keep|write)|have you (?:remembered|saved|noted|recorded|kept)|(?:will|can|could) you (?:always )?(?:remember|keep|save))\b/i;
+export const asksIfRemembered = (input: string) => {
+  const text = input.normalize('NFKC');
+  return askedZh.test(text) || askedEn.test(text);
+};
+
+// The whole message asks it and names no topic (“你记住了吗”, “Did you save that?”), so it is about what was just said.
+// The answer can then be worked out from the stored facts alone, without a model. The length limit keeps matching cheap.
+const onlyAskedZh =
+  /^(?:(?:那|那么|所以|嗯|好|好的|对了|请问|你|momo|都|真的|现在|已经|以后|下次|明天|还|一直|帮我|这些|这个|这件事|这句话|(?:我)?(?:刚才|刚刚|上面)?说的(?:这些|话|事|那些)?|(?:刚才|刚刚)的(?:话|事)?|有没有|是不是|是否|会不会|能不能|会|能|可以)){0,8}(?:记住|记下|记下来|记得|记不记得|记得住|保存|保存下来|存下|存下来|记录|记录下来)(?:了|这些|这个|这件事|它|的){0,2}(?:吗|么|没有|没|不|吧)?(?:呀|啊|呢)?$/i;
+const onlyAskedEn =
+  /^(?:(?:so|and|ok|okay|well|hey|momo) ){0,3}(?:did|do|does|have|will|can|could) you (?:(?:still|always|really|actually) ){0,2}(?:remember|remembered|saved?|noted?|record|recorded|keep|kept|stored?|write|written)(?: (?:that|this|it|them|those|these|all of that|all of it|what i (?:just )?(?:said|told you|shared)|down)){0,3}(?: (?:for )?(?:next time|later|tomorrow|for me))?$/i;
+export function asksOnlyIfRemembered(input: string) {
+  const text = input
+    .normalize('NFKC')
+    .replace(/[\s,，。.!！?？~～、]+/g, ' ')
+    .trim();
+  if (!text || text.length > 60) return false;
+  if (onlyAskedEn.test(text)) return true;
+  const zh = text.replace(/ /g, '');
+  // “记住了” on its own is the user confirming, not asking.
+  return onlyAskedZh.test(zh) && /吗|么|没有?|吧|不(?:记得)?|有没有|是不是|是否|会不会|能不能/.test(zh);
+}
+
+// “你还记得我吗” asks about everything that is saved, from any conversation.
+const aboutMe =
+  /^(?:(?:那|嗨|你好|momo|请问))?(?:你|momo)(?:还|都|现在)?(?:记得|认得|认识|知道|记住了?|记着)(?:关于)?我(?:的)?(?:吗|么|呀|是谁|哪些(?:事|事情|信息|内容)?|什么(?:事|信息)?|多少(?:事)?|些什么)?(?:吗|么|呀|啊|呢)?$|^(?:hi |hey |hello )?(?:(?:do|can) you (?:still )?(?:remember|recognize|know) (?:me|who i am)|what (?:do|can) you (?:still )?(?:remember|know) about me)$/i;
+export function asksWhatIsSaved(input: string) {
+  const text = input
+    .normalize('NFKC')
+    .replace(/[\s,，。.!！?？~～、]+/g, ' ')
+    .trim();
+  return text.length <= 60 && (aboutMe.test(text) || aboutMe.test(text.replace(/ /g, '')));
+}
+
+// The question is about a kind of information that is never kept, so the answer is known without looking anything up.
+export const asksAboutNeverKept = (input: string) => {
+  const text = input.normalize('NFKC');
+  return !notATopic.test(text) && disclosures.some(pattern => pattern.test(text));
+};
+
+// What can be remembered, from README §3.1. The first six are read straight away. The rest are used across
+// conversations only after the user confirms them on the memory page.
+export const rememberable = {
+  'zh-CN': {
+    saved: '称呼、现居地、喜好、颜色偏好、找房和求职',
+    confirmed: '有日期的安排、交流习惯、身边的人和生活习惯',
+    never: '健康、财务等敏感信息'
+  },
+  en: {
+    saved: 'your name, current city, hobbies, favorite color, home search and job search',
+    confirmed: 'dated plans, conversation habits, people around you and daily habits',
+    never: 'sensitive information such as health or finances'
+  }
+} as const;
+
+export function memoryScope(language: ReplyLanguage) {
+  const scope = rememberable[language];
+  return language === 'en'
+    ? `Right now I can remember ${scope.saved}. After you confirm them on the memory page I can also use ${scope.confirmed}. I do not keep ${scope.never}. Anything else is gone in a new conversation.`
+    : `我目前能记住${scope.saved}；经你在记忆页确认后，还能用${scope.confirmed}。${scope.never}不保存，其他事换个会话就不会再记得。`;
+}
+
+// The truthful answer when nothing is stored for the user at all, so no draft can claim otherwise.
+export const noRecord = (language: ReplyLanguage) =>
+  language === 'en'
+    ? `I have no record of that. ${memoryScope(language)} Tell me again whenever it matters.`
+    : `我这里没有这条记录。${memoryScope(language)}需要时请再告诉我。`;
+// The same, when it was said earlier in this conversation. It is still visible now, so “no record” alone would read as
+// if the companion had not heard it.
+export const notSavedHere = (language: ReplyLanguage) =>
+  language === 'en'
+    ? `I can still see what you said in this conversation, but it isn’t saved. ${memoryScope(language)} Tell me again whenever it matters.`
+    : `这次对话里说的，我现在还看得到，但没有保存下来。${memoryScope(language)}需要时请再告诉我。`;
+export const neverKept = (language: ReplyLanguage, here: boolean) =>
+  language === 'en'
+    ? `${here ? 'I can still see what you said in this conversation, but I' : 'I have no record of that. I'} never keep sensitive information such as health or finances. ${here ? 'It will be gone in a new conversation. ' : ''}Tell me again whenever it matters.`
+    : `${here ? '这次对话里说的，我现在还看得到。不过' : '我这里没有这条记录。'}健康、财务这类敏感信息我不会保存${here ? '，换个会话就没有了' : ''}。需要时请再告诉我。`;
+const onlyHere = (language: ReplyLanguage) =>
+  language === 'en'
+    ? 'I can only see that in this conversation, though. It isn’t saved.'
+    : '不过这只在这次对话里看得到，没有保存。';
+
+// What this conversation has saved, read back to the user from the stored values. No model takes part.
+export type SavedFact = { key: FactKey; value: string };
+export function savedAnswer(language: ReplyLanguage, facts: readonly SavedFact[], scope: 'conversation' | 'all') {
+  const en = language === 'en';
+  const value = (key: FactKey) => facts.find(f => f.key === key)?.value;
+  const hobbies = facts.filter(f => f.key === 'preference').map(f => (en ? englishPreference(f.value) : f.value));
+  const color = value('color');
+  const parts = [
+    value('name') && (en ? `your name is ${value('name')}` : `你叫${value('name')}`),
+    value('city') && (en ? `you live in ${value('city')}` : `现居地是${value('city')}`),
+    hobbies.length && (en ? `you like ${hobbies.join(', ')}` : `你喜欢${hobbies.join('、')}`),
+    color && (en ? `your favorite color is ${englishPreference(color)}` : `喜欢的颜色是${color}`),
+    value('housing') && (en ? 'you are looking for a home' : `你${value('housing')}`),
+    value('job') && (en ? 'you are looking for a job' : `你${value('job')}`)
+  ].filter(Boolean);
+  if (scope === 'all')
+    return en
+      ? `Yes. What I have saved: ${parts.join('; ')}. You can check and change everything on the memory page.`
+      : `记得。我这里保存的有：${parts.join('，')}。全部内容可以在记忆页查看和修改。`;
+  return en
+    ? `Saved: ${parts.join('; ')}. Anything else from this conversation isn’t saved and will be gone in a new one.`
+    : `记下了：${parts.join('，')}。这次对话里的其他内容没有保存，换个会话就不会再记得。`;
+}
+
+// A clause that says it remembered or will remember, with no denial in the same clause. A model often hedges one half
+// of a sentence and promises in the other (“没说过我就不清楚，说过我会记得”), so clauses are read one by one.
+const claimsZh =
+  /记住了|记下了|记着|记得|已(?:经)?(?:记|保存|存)|会(?:一直)?(?:记住|记得|记着|保存)|不会忘|(?:以后|下次|今后)我?(?:都|也|就|就能|都会|也会|就会|会|能|可以){0,2}(?:更|更好地|帮你|多|好好|特别){0,2}(?:注意|留意|避开|提醒|照顾)/;
+const deniesZh =
+  /没有|没(?:记|存|保存)|不会(?!忘)|不能|无法|不记得|不知道|还不|并未|未(?:能|保存|记)|不保存|不是|并不|可没|记得(?:告诉|提醒|跟)我/;
+const claimsEn =
+  /\b(?:i(?:['’]ve| have)? (?:remember|noted|saved|recorded|stored)|i(?:['’]ll| will| can)(?: also)? (?:remember|keep|save|note)|i remember|got it|noted|remembered|saved|(?:i(?:['’]ll| will) )(?:be (?:careful|mindful)|watch out|make sure))\b/i;
+const deniesEn = /\b(?:not|never|no|cannot|unable|(?:don|doesn|didn|haven|won|can|isn|wasn)['’]?t)\b/i;
+// Question forms contain a negation word without denying anything.
+const clauses = (text: string) =>
+  text
+    .replace(/是不是|有没有|会不会|能不能|要不要/g, ' ')
+    .split(/[,，。.!！?？;；\n]+|\b(?:but|and)\b|但是?|不过/u)
+    .filter(part => part.trim());
+// The fixed scope sentence describes the rules. Reciting it is neither a claim nor an answer.
+const withoutScope = (draft: string) =>
+  [memoryScope('zh-CN'), memoryScope('en')].reduce((text, scope) => text.replace(scope, ''), draft);
+export const claimsRemembered = (draft: string) =>
+  clauses(withoutScope(draft)).some(
+    part => (claimsZh.test(part) && !deniesZh.test(part)) || (claimsEn.test(part) && !deniesEn.test(part))
+  );
+// The draft says outright that it has nothing stored, so a remaining “我记得你刚才说过” cannot mislead.
+const admitsZh =
+  /没有(?:这条|相关|这方面|关于[^，。]{0,12}|任何)?(?:的)?记录|没有?(?:保存|记住|记下|存下)|不会保存|不保存|不会记得/;
+const admitsEn =
+  /\b(?:no record|(?:don['’]?t|do not) have (?:a |any )?record|(?:isn|wasn|hasn)['’]?t (?:been )?saved|not (?:been )?saved|(?:haven['’]?t|have not|didn['’]?t|did not) saved?)\b/i;
+export const admitsNotSaved = (draft: string) => {
+  const rest = withoutScope(draft);
+  return admitsZh.test(rest) || admitsEn.test(rest);
+};
+
+// A detail the draft takes from this conversation: words the user wrote earlier and did not repeat in the question.
+const common =
+  /^(?:最近|一直|今天|昨天|刚才|刚刚|现在|以后|我们|你们|他们|自己|什么|怎么|没有|不是|就是|可以|觉得|有点|一个|一只|这个|那个|说过|记得|告诉|知道|时候|因为|所以|但是|真的|还是|已经|that|this|have|with|your|about|been|really|told|said|remember|know|what|when|from|they|them|there|here|just|like|some|were|does|weeks?|today|very|pretty|call(?:ed)?)$/i;
+function words(text: string) {
+  const found = new Set<string>();
+  const normal = text.normalize('NFKC').toLowerCase();
+  for (const run of normal.match(/\p{Script=Han}+/gu) ?? [])
+    for (let i = 0; i + 2 <= run.length; i++) found.add(run.slice(i, i + 2));
+  for (const word of normal.match(/[a-z]{4,}/g) ?? []) found.add(word);
+  return found;
+}
+// Characters and words too common to tell two topics apart.
+const plainHan = new Set(
+  '我你他她它您的了吗呢吧么什是有对在记得还说过这那个一不就都也很想要今天晚上最近哪谁事自己给和跟会能可以'
+);
+const topicOf = (text: string) => {
+  const normal = text.normalize('NFKC').toLowerCase();
+  const han = [...normal].filter(char => /\p{Script=Han}/u.test(char) && !plainHan.has(char));
+  // The first four letters stand in for a stem: sleep and sleeping, allergy and allergic.
+  const latin = (normal.match(/[a-z]{4,}/g) ?? []).filter(word => !common.test(word)).map(word => word.slice(0, 4));
+  return new Set([...han, ...latin]);
+};
+// Only an earlier message on the topic of the question can answer it. Dinner plans say nothing about an allergy.
+export function echoesConversation(draft: string, question: string, inputs: readonly string[]) {
+  const topic = topicOf(question);
+  const said = words(inputs.filter(input => [...topicOf(input)].some(part => topic.has(part))).join('\n'));
+  const asked = words(question);
+  return [...words(draft)].some(word => said.has(word) && !asked.has(word) && !common.test(word));
+}
+
+// The reply to a question about whether something was remembered, when nothing stored answers it. Returns undefined
+// when the draft is already truthful. `earlier` holds the user's previous messages in this conversation.
+export function rememberedAnswer(
+  language: ReplyLanguage,
+  input: string,
+  draft: string,
+  earlier: readonly string[],
+  saved: readonly SavedFact[] = []
+) {
+  if (asksWhatIsSaved(input)) return saved.length ? savedAnswer(language, saved, 'all') : noRecord(language);
+  if (asksOnlyIfRemembered(input))
+    return saved.length
+      ? savedAnswer(language, saved, 'conversation')
+      : earlier.length
+        ? notSavedHere(language)
+        : noRecord(language);
+  const honest = admitsNotSaved(draft) && !claimsRemembered(draft);
+  if (earlier.length && echoesConversation(draft, input, earlier)) {
+    // Something saved in this conversation needs no caveat.
+    if (honest || saved.some(fact => draft.includes(fact.value))) return undefined;
+    return `${draft.trim()}${language === 'en' ? ' ' : ''}${onlyHere(language)}`;
+  }
+  // One question about a kind that is never kept has one true answer. A longer message keeps an honest draft, which may
+  // also answer the rest of it.
+  if (asksAboutNeverKept(input) && !(honest && /[。！？!?.]\s*\S/.test(input))) return neverKept(language, false);
+  if (honest) return undefined;
+  // “你还记得《三体》的作者吗” is general knowledge. A question about the user has no answer without a saved fact.
+  return claimsRemembered(draft) || /我|咱|\b(?:i|me|my|we|our)\b/i.test(input) ? noRecord(language) : undefined;
+}
+
+// A turn that discloses something never kept: drop the sentences that promise to remember it or to take care of it
+// later. The rest of the reply stands.
+export function withoutPromise(language: ReplyLanguage, draft: string) {
+  if (!claimsRemembered(draft)) return draft;
+  const kept = (draft.match(/[^。！？!?.\n]+[。！？!?.\n]*/gu) ?? []).filter(sentence => !claimsRemembered(sentence));
+  return (
+    kept.join('').trim() || (language === 'en' ? 'Thanks for telling me. I’m listening.' : '谢谢你告诉我，我在听。')
+  );
+}
+
+// The instruction added to the model's rules for a turn that carries a note.
+export function memoryNoteRule(note: 'sensitive' | 'asked', language: ReplyLanguage) {
+  const scope = memoryScope(language);
+  if (language === 'en')
+    return note === 'sensitive'
+      ? 'This message has information that is never kept in long-term memory. Reply as usual, but do not say or imply that you remembered it or will remember it. Do not explain what is kept unless asked.'
+      : `The user asks whether you remembered something. Only the facts listed above count as saved. If what they ask about is not listed, say plainly that you have no record of it. Never say you remembered it or will remember it. Something said in this conversation is visible now but is not saved by that. When it fits, tell them: ${scope}`;
+  return note === 'sensitive'
+    ? '这句话里有一类不会进入长期记忆的信息。像平常一样回应，但不要说你记住了或以后会记得，也不要暗示会保存。用户没问起时不必解释保存规则。'
+    : `用户在问你有没有记住某件事。只有上面「资料」里列出的内容才算已保存。用户问到的事不在资料里，就如实说没有这条记录，不要说记住了或以后会记得。本次对话里刚说过的话只在当下可见，不代表已保存。合适时告诉用户：${scope}`;
+}

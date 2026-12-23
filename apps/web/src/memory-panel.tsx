@@ -1,16 +1,28 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Download, RefreshCw, Trash2, X } from 'lucide-react';
 import { api, chatApi, chatPath, RequestError } from './chat-api';
 import { useUiLanguage } from './i18n';
+import { pendingReview } from '@meetmomo/momo-contract';
 import type {
   DeletionPlan,
   DeletionReceipt,
   DeletionStatus,
   MemoryProposal,
   MemoryStatus,
+  PendingReview,
+  SpeakerModel,
   PersonEdit
 } from '@meetmomo/momo-contract';
 import { AboutMe, PeopleSection, describeUnderstanding, useUnderstandingText } from './people-panel';
+import { GuideHelpButton, type GuideTarget } from './phrase-guide';
+import { candidateElementId } from './pending-notice';
+import { StoredVoiceReview } from './channels';
+import {
+  clearSpeakerIdentityUser,
+  clearPendingSpeakers,
+  speakerSummary,
+  removeSpeakerIdentityPerson
+} from './speaker-storage';
 
 const copy = {
   'zh-CN': {
@@ -41,8 +53,7 @@ const copy = {
     },
     title: '记忆与数据',
     refreshMemory: '刷新记忆',
-    description:
-      '近期对话用于当前会话。开启长期记忆后，只有新消息中符合规则的事实才会跨会话使用。关闭后停止提取和引用。',
+    description: '开启后，新消息中符合规则的事实可用于其他会话。关闭后停止提取和引用，仅使用当前会话的近期对话。',
     allowLongTerm: '允许长期记忆',
     noFacts: '还没有已记录的事实。可以在聊天里说「我的名字是小雨」或「我最喜欢的颜色是紫色」。',
     noCurrentValue: '无当前值',
@@ -50,6 +61,8 @@ const copy = {
     historicalFact: '历史记录',
     pendingFact: '待确认',
     currentFact: '当前',
+    recordedFacts: '事实记录',
+    manageData: '数据管理',
     sourceMessage: (number: number) => `来源消息 #${number}`,
     viewConversation: '查看来源会话',
     forget: (name: string) => `忘记${name}`,
@@ -68,7 +81,7 @@ const copy = {
     allowReflection: '学习我确认过的交流习惯',
     allowPeople: '记住我提到的家人、朋友和同事（试验）',
     allowTraits: '慢慢了解我的作息和生活习惯（试验）',
-    featureHint: '只会提出候选，经你确认后才在其他会话使用。需要先开启长期记忆。',
+    featureHint: '以上四项需开启长期记忆，内容经你确认后才跨会话使用。',
     oneItem: '这一项',
     timezoneMissing: '整理安排需要知道你的时区，请重新登录后再试。',
     proposals: '待确认的记忆变化',
@@ -88,7 +101,8 @@ const copy = {
     expired: '已到期',
     endedCandidate: '已结束',
     supersededCandidate: '已改期',
-    withdrawnCandidate: '已撤回'
+    withdrawnCandidate: '已撤回',
+    localVoiceBound: '本机已关联声纹'
   },
   en: {
     names: {
@@ -120,7 +134,7 @@ const copy = {
     title: 'Memory & data',
     refreshMemory: 'Refresh memory',
     description:
-      'Recent conversation turns are used for the current session. When long-term memory is enabled, only facts that meet the rules in new messages are used across sessions. Turning it off stops extraction and recall.',
+      'When enabled, eligible facts from new messages can be used in other chats. Turning memory off stops extraction and recall. Recent messages still inform the current chat.',
     allowLongTerm: 'Allow long-term memory',
     noFacts:
       'There are no recorded facts yet. You can say “My name is Xiaoyu” or “My favorite color is purple” in chat.',
@@ -129,8 +143,10 @@ const copy = {
     historicalFact: 'Historical record',
     pendingFact: 'Pending confirmation',
     currentFact: 'Current',
+    recordedFacts: 'Recorded facts',
+    manageData: 'Manage data',
     sourceMessage: (number: number) => `Source message #${number}`,
-    viewConversation: 'View source conversation',
+    viewConversation: 'View source',
     forget: (name: string) => `Forget ${name}`,
     correctionHint: 'To correct a record, share a new fact in chat, such as “I moved to Hangzhou.”',
     createExport: 'Create export',
@@ -169,7 +185,8 @@ const copy = {
     expired: 'Past',
     endedCandidate: 'Finished',
     supersededCandidate: 'Rescheduled',
-    withdrawnCandidate: 'Withdrawn'
+    withdrawnCandidate: 'Withdrawn',
+    localVoiceBound: 'Local voice bound'
   }
 } as const;
 
@@ -231,15 +248,42 @@ export function Progress({ receipt, close }: { receipt: Receipt; close: () => vo
   );
 }
 
-export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Receipt) => void }) {
+export function MemoryPanel({
+  user,
+  deleted,
+  speakerPersonRemoved,
+  speakerModel,
+  openGuide,
+  onPending
+}: {
+  user: string;
+  deleted: (r: Receipt, scope: { key: Key; item?: string }) => void;
+  speakerPersonRemoved?: (personId: string) => void;
+  speakerModel?: SpeakerModel;
+  openGuide?: (target?: GuideTarget) => void;
+  // The chat page's notice (MOMO-US-113) reads the same list this page shows, so the two always agree.
+  onPending?: (pending: PendingReview | undefined) => void;
+}) {
   const language = useUiLanguage();
   const text = copy[language];
   const [settings, setSettings] = useState<Settings>();
+  const pending = settings?.enabled ? pendingReview(settings.candidates) : undefined;
+  const pendingKey = pending && JSON.stringify(pending);
+  useEffect(() => {
+    onPending?.(pendingKey ? (JSON.parse(pendingKey) as PendingReview) : undefined);
+  }, [pendingKey, onPending]);
+  useEffect(() => () => onPending?.(undefined), [onPending]);
   const [plan, setPlan] = useState<Plan>();
   const [error, setError] = useState<ErrorCode>();
   const [busy, setBusy] = useState(false);
   const [revision, reload] = useState(0);
   const [file, setFile] = useState<string>();
+  const [voices, setVoices] = useState<Awaited<ReturnType<typeof speakerSummary>>>();
+  const [reviewVoices, setReviewVoices] = useState(false);
+  const deletionPreview = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    deletionPreview.current?.scrollIntoView({ block: 'nearest' });
+  }, [plan?.key, plan?.item]);
   useEffect(() => {
     const abort = new AbortController();
     async function load() {
@@ -262,6 +306,12 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
             about: { facts: [], events: [], habits: [], people: [], traits: [] },
             ...result
           });
+        if (abort.signal.aborted) return;
+        const summary =
+          result.enabled && result.people && speakerModel
+            ? await speakerSummary(user, speakerModel).catch(() => undefined)
+            : undefined;
+        if (!abort.signal.aborted) setVoices(summary);
       } catch {
         if (!abort.signal.aborted) {
           setSettings(undefined);
@@ -275,7 +325,7 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
       clearInterval(timer);
       abort.abort();
     };
-  }, [revision]);
+  }, [revision, user, speakerModel]);
   async function act(task: () => Promise<void>) {
     setError(undefined);
     setBusy(true);
@@ -295,11 +345,16 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
   function feature(name: 'reflection' | 'events' | 'people' | 'traits', enabled: boolean) {
     void act(async () => {
       await api('/memory/features', 'PUT', { [name]: enabled });
+      if (name === 'people' && !enabled) await clearPendingSpeakers(user);
     });
   }
   function candidate(c: Candidate, action: 'confirm' | 'reject' | 'edit' | 'end' | 'withdraw', edit = {}) {
     void act(async () => {
       await api(`/candidates/${c.id}/${action}`, 'POST', { revision: c.revision, ...edit });
+      if (c.kind === 'person' && (action === 'end' || action === 'withdraw')) {
+        await removeSpeakerIdentityPerson(user, c.id);
+        speakerPersonRemoved?.(c.id);
+      }
     });
   }
   function preview(key: Key, extras: number[] = [], item?: string) {
@@ -310,6 +365,10 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
   function editPerson(id: string, body: PersonEdit) {
     void act(async () => {
       await api(`/people/${id}`, 'POST', body);
+      if (body.action === 'merge') {
+        await removeSpeakerIdentityPerson(user, id);
+        speakerPersonRemoved?.(id);
+      }
     });
   }
   function confirm() {
@@ -321,9 +380,13 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
           extras: plan.extras,
           ...(plan.item ? { item: plan.item } : {})
         });
+        // Voice bindings are local-only. Keep them in sync with the memory deletion that removed their person.
+        if (plan.key === 'all') await clearSpeakerIdentityUser(user);
+        else if (plan.key === 'people' && plan.item) await removeSpeakerIdentityPerson(user, plan.item);
         setSettings(undefined);
         setFile(undefined);
-        deleted({ ...result, user });
+        reload(x => x + 1);
+        deleted({ ...result, user }, { key: plan.key, ...(plan.item ? { item: plan.item } : {}) });
       });
   }
   function requestExport() {
@@ -342,50 +405,65 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
     });
   }
   return (
-    <section className="memory-panel">
-      <h2>
-        {text.title}{' '}
-        <button aria-label={text.refreshMemory} onClick={() => reload(n => n + 1)}>
+    <section className="memory-panel" lang={language} aria-labelledby="memory-title">
+      <div className="memory-title">
+        <h2 id="memory-title">{text.title}</h2>
+        <button aria-label={text.refreshMemory} title={text.refreshMemory} onClick={() => reload(n => n + 1)}>
           <RefreshCw size={16} />
         </button>
-      </h2>
+      </div>
       <p>{text.description}</p>
       {error && <p role="alert">{text.errors[error]}</p>}
       {settings && (
         <fieldset disabled={busy}>
-          <label>
-            <input
-              type="checkbox"
-              checked={settings.enabled}
-              onChange={e => {
-                const enabled = e.target.checked;
-                void act(async () => {
-                  await api('/memory', 'PUT', { enabled });
-                  setPlan(undefined);
-                  setFile(undefined);
-                  setSettings(undefined);
-                });
-              }}
-            />{' '}
-            {text.allowLongTerm}
-          </label>
-          {(['events', 'reflection', 'people', 'traits'] as const).map(name => (
-            <label key={name}>
+          <div className="memory-option memory-master">
+            <label>
               <input
                 type="checkbox"
-                checked={settings.enabled && settings[name]}
-                disabled={!settings.enabled}
-                onChange={e => feature(name, e.target.checked)}
+                checked={settings.enabled}
+                onChange={e => {
+                  const enabled = e.target.checked;
+                  void act(async () => {
+                    await api('/memory', 'PUT', { enabled });
+                    if (!enabled) await clearPendingSpeakers(user);
+                    setPlan(undefined);
+                    setFile(undefined);
+                    setSettings(undefined);
+                  });
+                }}
               />{' '}
-              {
-                {
-                  events: text.allowEvents,
-                  reflection: text.allowReflection,
-                  people: text.allowPeople,
-                  traits: text.allowTraits
-                }[name]
-              }
+              <span>{text.allowLongTerm}</span>
             </label>
+            <GuideHelpButton target={{ section: 'facts', need: 'memory' }} openGuide={openGuide} />
+          </div>
+          {(['events', 'reflection', 'people', 'traits'] as const).map(name => (
+            <div className="memory-option" key={name}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={settings.enabled && settings[name]}
+                  disabled={!settings.enabled}
+                  onChange={e => feature(name, e.target.checked)}
+                />{' '}
+                <span>
+                  {
+                    {
+                      events: text.allowEvents,
+                      reflection: text.allowReflection,
+                      people: text.allowPeople,
+                      traits: text.allowTraits
+                    }[name]
+                  }
+                </span>
+              </label>
+              <GuideHelpButton
+                target={{
+                  section: { events: 'events', reflection: 'habit', people: 'people', traits: 'traits' }[name],
+                  need: name
+                }}
+                openGuide={openGuide}
+              />
+            </div>
           ))}
           <p>{text.featureHint}</p>
           {settings.enabled && settings.events && !settings.timezone && <p role="note">{text.timezoneMissing}</p>}
@@ -404,11 +482,26 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
                 act={candidate}
                 edit={editPerson}
                 forget={(key, item) => preview(key, [], item)}
+                speakerBindings={voices?.known}
               />
             )}
+          {settings.enabled &&
+            settings.people &&
+            voices &&
+            speakerModel &&
+            !!(voices.pending.length || voices.known.length) && (
+              <div className="voice-review">
+                <button type="button" aria-expanded={reviewVoices} onClick={() => setReviewVoices(value => !value)}>
+                  {language === 'zh-CN'
+                    ? `待确认声音 ${voices.pending.length} · 本机已关联 ${voices.known.length}`
+                    : `Pending voices ${voices.pending.length} · Linked ${voices.known.length}`}
+                </button>
+                {reviewVoices && <StoredVoiceReview key={`${user}/${speakerModel}`} user={user} model={speakerModel} />}
+              </div>
+            )}
           {settings.enabled && <AboutMe about={settings.about} />}
+          {settings.enabled && <h3 id="memory-facts">{text.recordedFacts}</h3>}
           {settings.enabled && settings.facts.length === 0 && <p>{text.noFacts}</p>}
-          <span id="memory-facts" />
           {settings.enabled &&
             settings.facts.map(f => (
               <div className="fact-row" key={`${f.turn_id}/${f.fact_key}/${f.item}`}>
@@ -427,35 +520,43 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
                     · {text.sourceMessage(f.source_no)} ·{' '}
                     {new Date(f.valid_from).toLocaleDateString(language === 'en' ? 'en-US' : 'zh-CN')}
                   </p>
-                  <a href={`${chatPath}/${f.conversation_id}`}>{text.viewConversation}</a>
                 </div>
-                <button onClick={() => preview(f.fact_key)}>{text.forget(text.names[f.fact_key])}</button>
+                <div className="record-actions">
+                  <a href={`${chatPath}/${f.conversation_id}`}>{text.viewConversation}</a>
+                  <div>
+                    <button className="forget" onClick={() => preview(f.fact_key)}>
+                      {text.forget(text.names[f.fact_key])}
+                    </button>
+                    <GuideHelpButton target={{ section: 'facts', need: 'memory' }} openGuide={openGuide} />
+                  </div>
+                </div>
               </div>
             ))}
-          <p>{text.correctionHint}</p>
-          <div className="flex flex-wrap gap-3">
+          {settings.enabled && settings.facts.length > 0 && <p>{text.correctionHint}</p>}
+          <h3>{text.manageData}</h3>
+          <div className="memory-data-actions">
             <button className="btn secondary" onClick={requestExport}>
               <Download size={16} />
               {text.createExport}
             </button>
-            {file && (
-              <a className="btn secondary" href={`${chatApi}/exports/${file}`} download>
-                {text.downloadExport}
-              </a>
-            )}
-            <button className="btn secondary" onClick={() => preview('all')}>
+            <button className="btn secondary forget" onClick={() => preview('all')}>
               <Trash2 size={16} />
               {text.deleteAll}
             </button>
           </div>
+          {file && (
+            <a className="memory-download" href={`${chatApi}/exports/${file}`} download>
+              {text.downloadExport}
+            </a>
+          )}
           {plan && (
-            <div className="privacy-note">
+            <div className="deletion-preview" ref={deletionPreview}>
               <strong>{text.confirmDelete(plan.item ? text.oneItem : text.names[plan.key])}</strong>
               <p>{text.planDescription(plan.facts ?? 0, plan.turns.length, plan.files ?? 0)}</p>
               <details>
                 <summary>{text.reviewSnippets(plan.key !== 'all')}</summary>
                 {plan.fragments.map(f => (
-                  <label key={f.source} className="block break-all">
+                  <label key={f.source}>
                     <input
                       type="checkbox"
                       checked={plan.turns.includes(f.source)}
@@ -463,21 +564,26 @@ export function MemoryPanel({ user, deleted }: { user: string; deleted: (r: Rece
                       onChange={e =>
                         preview(
                           plan.key,
-                          e.target.checked ? [...plan.extras, f.source] : plan.extras.filter(n => n !== f.source)
+                          e.target.checked ? [...plan.extras, f.source] : plan.extras.filter(n => n !== f.source),
+                          plan.item
                         )
                       }
                     />{' '}
-                    #{f.source} {f.snippet}
+                    <span>
+                      #{f.source} {f.snippet}
+                    </span>
                   </label>
                 ))}
               </details>
               {plan.key === 'all' && <p>{text.accountDeletionWarning}</p>}
-              <button className="btn secondary" onClick={() => setPlan(undefined)}>
-                {text.cancel}
-              </button>
-              <button className="btn primary ml-3" onClick={confirm}>
-                {text.confirmDeletion}
-              </button>
+              <div className="memory-data-actions">
+                <button className="btn secondary" onClick={() => setPlan(undefined)}>
+                  {text.cancel}
+                </button>
+                <button className="btn primary" onClick={confirm}>
+                  {text.confirmDeletion}
+                </button>
+              </div>
             </div>
           )}
         </fieldset>
@@ -525,7 +631,10 @@ function Candidates({
           : text.withdrawnCandidate;
   return (
     <div className="candidates" id="memory-candidates">
-      <h3>{text.proposals}</h3>
+      <h3>
+        {text.proposals}
+        {pending.length > 0 && <span className="pending-count"> · {pending.length}</span>}
+      </h3>
       {pending.length === 0 && <p>{text.noProposals}</p>}
       {pending.map(c => (
         <PendingCandidate key={`${c.id}/${c.revision}`} c={c} kind={kind(c)} describe={describe(c)} act={act} />
@@ -540,14 +649,16 @@ function Candidates({
             <p>
               {status(c)} · {text.sourceMessage(c.source_no)}
             </p>
-            <a href={`${chatPath}/${c.conversation_id}`}>{text.viewConversation}</a>
           </div>
-          {c.state === 'confirmed' && (
-            <span className="flex gap-2">
-              {c.kind === 'event' && !c.expired && <button onClick={() => act(c, 'end')}>{text.endCandidate}</button>}
-              <button onClick={() => act(c, 'withdraw')}>{text.withdrawCandidate}</button>
-            </span>
-          )}
+          <div className="record-actions">
+            <a href={`${chatPath}/${c.conversation_id}`}>{text.viewConversation}</a>
+            {c.state === 'confirmed' && (
+              <div>
+                {c.kind === 'event' && !c.expired && <button onClick={() => act(c, 'end')}>{text.endCandidate}</button>}
+                <button onClick={() => act(c, 'withdraw')}>{text.withdrawCandidate}</button>
+              </div>
+            )}
+          </div>
         </div>
       ))}
     </div>
@@ -572,13 +683,13 @@ function PendingCandidate({
   const [date, setDate] = useState(event?.date ?? '');
   const changed = c.kind === 'event' && (title !== event?.title || date !== event?.date);
   return (
-    <div className="fact-row" data-candidate-state="proposed">
+    <div className="fact-row" id={candidateElementId(c.id)} tabIndex={-1} data-candidate-state="proposed">
       <div>
         <strong>
           {kind} · {describe}
         </strong>
         {c.kind === 'event' && (
-          <span className="candidate-edit">
+          <span className="event-edit">
             <label>
               {text.eventTitle} <input value={title} maxLength={24} onChange={e => setTitle(e.target.value)} />
             </label>
@@ -588,20 +699,22 @@ function PendingCandidate({
           </span>
         )}
         <p>{(c.sources ?? [c.source_no]).map(n => text.sourceMessage(n)).join(' · ')}</p>
-        <a href={`${chatPath}/${c.conversation_id}`}>{text.viewConversation}</a>
       </div>
-      <span className="flex gap-2">
-        {changed ? (
-          <button className="confirm" onClick={() => act(c, 'edit', { title, date })}>
-            {text.saveEdit}
-          </button>
-        ) : (
-          <button className="confirm" onClick={() => act(c, 'confirm')}>
-            {text.confirmCandidate}
-          </button>
-        )}
-        <button onClick={() => act(c, 'reject')}>{text.rejectCandidate}</button>
-      </span>
+      <div className="record-actions">
+        <a href={`${chatPath}/${c.conversation_id}`}>{text.viewConversation}</a>
+        <div>
+          {changed ? (
+            <button className="confirm" onClick={() => act(c, 'edit', { title, date })}>
+              {text.saveEdit}
+            </button>
+          ) : (
+            <button className="confirm" onClick={() => act(c, 'confirm')}>
+              {text.confirmCandidate}
+            </button>
+          )}
+          <button onClick={() => act(c, 'reject')}>{text.rejectCandidate}</button>
+        </div>
+      </div>
     </div>
   );
 }

@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
-import type { FactKey } from '@meetmomo/momo-core';
-import type { AboutMe, MemoryScope } from '@meetmomo/momo-contract';
+import { exportNotice, type FactKey } from '@meetmomo/momo-core';
+import type { AboutMe, MemoryFeatures, MemoryScope } from '@meetmomo/momo-contract';
+import { clearComplaintText, complaintRecord } from './complaints.js';
+import { exportFeedback } from './feedback.js';
 import { memoryList } from './memory.js';
 import { candidateList } from './candidates.js';
-import { dropSources } from './understanding.js';
+import { correctedCities, dropSources } from './understanding.js';
 import type { Transaction } from './index.js';
 
 export function isLocalUser(user: string) {
@@ -20,6 +22,11 @@ export async function consent(tx: Transaction, a: Account, allowed: boolean) {
   await tx.execute(
     sql`update accounts set memory=${allowed},memory_version=memory_version+1 where user_id=${a.user_id}`
   );
+  // Memory on after skipping the first-run explanation ends the one reminder for good, even if it is turned off again.
+  if (allowed)
+    await tx.execute(
+      sql`update accounts set memory_hint_at=coalesce(memory_hint_at,clock_timestamp()) where user_id=${a.user_id} and onboarding='skipped'`
+    );
   await tx.execute(
     sql`update outbox set state='cancelled',lease_until=null where user_id=${a.user_id} and operation in ('memory','reflect') and state in ('queued','processing','failed')`
   );
@@ -36,6 +43,36 @@ export async function consent(tx: Transaction, a: Account, allowed: boolean) {
   );
   await tx.execute(sql`update conversations set revision=revision+1 where user_id=${a.user_id}`);
   await tx.execute(sql`update exports set revoked_at=clock_timestamp(),body=null where user_id=${a.user_id}`);
+}
+type FeatureAccount = Pick<Account, 'user_id' | 'memory'> & Record<keyof Required<MemoryFeatures>, boolean>;
+// Every switch needs long-term memory (`memory` is the value in force, not necessarily the one `a` was read with).
+// Turning one off stops new proposals and drops undecided ones, including evidence a trait was still collecting.
+// What the user already confirmed applies until they withdraw it. False means a switch was asked for without memory.
+export async function setFeatures(tx: Transaction, a: FeatureAccount, body: MemoryFeatures, memory = a.memory) {
+  if (!memory && (body.reflection || body.events || body.people || body.traits)) return false;
+  for (const [feature, kind] of [
+    ['reflection', 'habit'],
+    ['events', 'event'],
+    ['people', 'person'],
+    ['traits', 'trait']
+  ] as const) {
+    if (body[feature] === undefined || body[feature] === a[feature]) continue;
+    await tx.execute(sql`update accounts set ${sql.raw(feature)}=${body[feature]} where user_id=${a.user_id}`);
+    if (!body[feature])
+      await tx.execute(
+        sql`update memory_items set state='blocked',proposal=null where user_id=${a.user_id} and kind=${kind} and state in ('proposed','collecting')`
+      );
+  }
+  const [after] = (
+    await tx.execute<{ reflection: boolean; events: boolean; people: boolean; traits: boolean }>(
+      sql`select reflection,events,people,traits from accounts where user_id=${a.user_id}`
+    )
+  ).rows;
+  if (!after!.reflection && !after!.events && !after!.people && !after!.traits)
+    await tx.execute(
+      sql`update outbox set state='cancelled',lease_until=null where user_id=${a.user_id} and operation='reflect' and state in ('queued','processing','failed')`
+    );
+  return true;
 }
 // Preview and confirmation use exactly the same list under the account lock. The digest binds
 // optional selections and fragment changes, including a reply committed after preview.
@@ -55,8 +92,18 @@ async function scoped(tx: Transaction, key: Scope, item?: string) {
     }>(sql`select id,source_no,proposal->>'name' as name,subject_id from memory_items
       where kind=${kind} and (${item ?? null}::uuid is null or id=${item ?? null}::uuid or subject_id=${item ?? null}::uuid)`)
   ).rows;
-  if (item && !rows.some(r => r.id === item && !r.subject_id)) return;
-  const ids = rows.map(r => r.id);
+  const manualRows =
+    key === 'people'
+      ? (
+          await tx.execute<{ id: string; name: string | null }>(
+            sql`select id,name from manual_people where state in ('confirmed','ended')
+              and (${item ?? null}::uuid is null or id=${item ?? null}::uuid)`
+          )
+        ).rows.map(r => ({ id: r.id, source_no: 0, name: r.name, subject_id: null }))
+      : [];
+  const allRows = [...rows, ...manualRows];
+  if (item && !allRows.some(r => r.id === item && !r.subject_id)) return;
+  const ids = allRows.map(r => r.id);
   const sources = (
     await tx.execute<{ source_no: number }>(
       sql`select distinct source_no from memory_sources where item_id=any(${sql`${`{${ids.join(',')}}`}::uuid[]`})`
@@ -65,9 +112,9 @@ async function scoped(tx: Transaction, key: Scope, item?: string) {
   return {
     ids,
     sources: [...new Set([...rows.map(r => r.source_no), ...sources])],
-    keys: rows.filter(r => !r.subject_id).map(r => `${kind}:${r.id}`),
+    keys: allRows.filter(r => !r.subject_id).map(r => `${kind}:${r.id}`),
     // A person's own name in a later message is a trace of them. A shared alias such as 我姐 is not.
-    names: rows.flatMap(r => (r.name && [...r.name].length >= 2 && !r.subject_id ? [r.name] : []))
+    names: allRows.flatMap(r => (r.name && [...r.name].length >= 2 && !r.subject_id ? [r.name] : []))
   };
 }
 export async function preview(tx: Transaction, a: Account, key: Scope, selected: number[] = [], item?: string) {
@@ -82,17 +129,32 @@ export async function preview(tx: Transaction, a: Account, key: Scope, selected:
       reply: string | null;
       state: string;
       used_keys: string[];
+      context_sources: number[];
     }>(sql`
-   select t.source_no,t.input,t.reply,t.state,t.used_keys,
+   select t.source_no,t.input,t.reply,t.state,t.used_keys,t.context_sources,
       (${key}='all' or ${key}=any(t.used_keys) or t.state in ('queued','processing','paused') or
        exists(select 1 from memory_items f where f.kind='fact' and f.key=${key} and (f.turn_id=t.id or f.corrected_by=t.id or f.source_no=any(t.context_sources) or (length(f.value)>0 and
+         not (f.key='color' and exists (select 1 from unnest(t.used_keys) k where k like 'companion-color:%')) and
          (strpos(t.input,f.value)>0 or strpos(t.reply,f.value)>0)))) or
        t.source_no=any(${numbers(target.sources)}) or t.used_keys && ${texts(target.keys)} or
        exists(select 1 from unnest(${texts(target.names)}) n where strpos(t.input,n)>0 or strpos(t.reply,n)>0)) as required
    from turns t where t.state<>'removed' and t.source_no<=${a.source_no} order by t.source_no`)
   ).rows;
-  let extras = fragments.filter(f => !f.required && selected.includes(f.source_no)).map(f => f.source_no);
+  const extras = fragments.filter(f => !f.required && selected.includes(f.source_no)).map(f => f.source_no);
   let sources = fragments.filter(f => f.required || extras.includes(f.source_no)).map(f => f.source_no);
+  const cities = key === 'city' || key === 'all' ? [] : await correctedCities(tx, a.user_id, sources);
+  if (cities.length) {
+    const revised = new Set(cities);
+    for (const row of fragments) {
+      if (
+        row.used_keys.includes('city') &&
+        !revised.has(row.source_no) &&
+        row.context_sources.some(n => revised.has(n))
+      )
+        row.required = true;
+    }
+    sources = fragments.filter(f => f.required || extras.includes(f.source_no)).map(f => f.source_no);
+  }
   // A reply that used a confirmed event or person is derived from its source and goes with it. So does one that
   // used a trait every remaining source of which goes.
   const derived = [
@@ -104,12 +166,14 @@ export async function preview(tx: Transaction, a: Account, key: Scope, selected:
     ).rows.map(r => r.key),
     ...target.keys
   ];
-  for (const f of fragments) if (!f.required && f.used_keys.some(k => derived.includes(k))) f.required = true;
-  extras = extras.filter(n => !fragments.find(f => f.source_no === n)!.required);
+  const linked = new Set(sources.map(source => `companion-color:${source}`));
+  for (const f of fragments)
+    if (!f.required && f.used_keys.some(k => derived.includes(k) || linked.has(k))) f.required = true;
   sources = fragments.filter(f => f.required || extras.includes(f.source_no)).map(f => f.source_no);
   const turns = sources;
   const facts = await tx.execute(
-    sql`select id from memory_items where kind='fact' and (${key}='all' or key=${key} or source_no=any(${numbers(extras)})) order by id`
+    sql`select id from memory_items where kind='fact' and (${key}='all' or key=${key} or source_no=any(${numbers(extras)})
+      or (key='city' and source_no=any(${numbers(cities)}))) order by id`
   );
   const files = await tx.execute(sql`select id from exports where revoked_at is null order by id`);
   const revision = createHash('sha256')
@@ -177,7 +241,21 @@ export async function erase(
     await tx.execute(
       sql`delete from memory_items where user_id=${a.user_id} and id=any(${sql`${`{${plan.items.join(',')}}`}::uuid[]`})`
     );
+  if (full || key === 'people') {
+    if (full) await tx.execute(sql`delete from manual_people where user_id=${a.user_id}`);
+    else if (plan.items.length)
+      await tx.execute(
+        sql`delete from manual_people where user_id=${a.user_id} and id=any(${sql`${`{${plan.items.join(',')}}`}::uuid[]`})`
+      );
+  }
   await dropSources(tx, a.user_id, plan.turns);
+  if (full) await clearComplaintText(tx, a.user_id);
+  if (full)
+    await tx.execute(sql`update relations set agent_profile=agent_profile-'favoriteColor'-'companionFavoriteColor'-'companionFavoriteColorSource',agent_version=agent_version+1
+      where user_id=${a.user_id} and agent_profile is not null`);
+  else if (plan.turns.length)
+    await tx.execute(sql`update relations set agent_profile=agent_profile-'companionFavoriteColor'-'companionFavoriteColorSource',agent_version=agent_version+1
+      where user_id=${a.user_id} and (agent_profile->>'companionFavoriteColorSource')::int=any(${numbers(plan.turns)})`);
   // Preserve an independently authorized clause with its precise source, never the mixed original.
   await tx.execute(
     sql`update memory_items set retained_by=${id} where user_id=${a.user_id} and kind='fact' and source_no=any(${numbers(plan.turns)})`
@@ -207,7 +285,7 @@ export async function erase(
     await tx.execute(sql`delete from relations where user_id=${a.user_id}`);
     await tx.execute(sql`delete from emotion_changes where user_id=${a.user_id}`);
     await tx.execute(
-      sql`update accounts set deleted_at=clock_timestamp(),memory=false,reflection=false,events=false,people=false,traits=false,memory_version=memory_version+1,speech=false,speech_version=speech_version+1,greeting=false,greeting_version=greeting_version+1,greeting_start=null,region='unknown',timezone=null,last_input=null,paused_at=null where user_id=${a.user_id}`
+      sql`update accounts set deleted_at=clock_timestamp(),memory=false,reflection=false,events=false,people=false,traits=false,memory_version=memory_version+1,speech=false,speech_version=speech_version+1,greeting=false,greeting_version=greeting_version+1,greeting_start=null,region='unknown',timezone=null,last_input=null,paused_at=null,onboarding=null,onboarding_at=null,memory_hint_at=null where user_id=${a.user_id}`
     );
   }
   return { id, proof };
@@ -242,7 +320,8 @@ export async function exportFile(tx: Transaction, a: Account, now: Date) {
 export async function buildExport(tx: Transaction, id: string, at: Date) {
   const turns =
     await tx.execute(sql`select t.input,t.reply,t.reply_id,t.committed_at,t.context_sources,t.intent from turns t join conversations c on t.conversation_id=c.id
-    where t.state='committed' and t.removed_at is null and c.revoked_at is null order by t.source_no`);
+    where t.state='committed' and t.removed_at is null and c.revoked_at is null
+    and not ('companion-color:retired'=any(t.used_keys)) order by t.source_no`);
   const facts = await memoryList(tx, at);
   // The user's own decisions and pending event and habit proposals. A rejected or revoked proposal keeps no
   // content. People and traits are exported as the user sees them in “About me”: confirmed items only, never a
@@ -253,8 +332,16 @@ export async function buildExport(tx: Transaction, id: string, at: Date) {
       order by m.source_no`)
   ).rows;
   const about = await aboutMe(tx, at);
+  // The user's own filings (MOMO-US-013). The same view the complaints page shows, text included while it is kept.
+  const complaints = (
+    await tx.execute(sql`select id,kind,category,state,body,created_at,due_at from complaints order by created_at,id`)
+  ).rows.map(row => complaintRecord(row as Parameters<typeof complaintRecord>[0]));
+  // The user's own feedback on replies they still have (MOMO-US-012). It names the reply by its id and holds no reply text.
+  const feedback = await exportFeedback(tx);
+  // Every reply says on its own that an AI wrote it, so a reply copied out of the file keeps the mark (013 AC2).
+  const marked = turns.rows.map(turn => ({ ...turn, reply_ai_generated: true }));
   await tx.execute(
-    sql`update exports set body=${JSON.stringify({ turns: turns.rows, facts, candidates, about })}::jsonb where id=${id} and revoked_at is null and expires_at>${at}`
+    sql`update exports set body=${JSON.stringify({ ai_generated: exportNotice, turns: marked, facts, candidates, about, complaints, feedback })}::jsonb where id=${id} and revoked_at is null and expires_at>${at}`
   );
 }
 

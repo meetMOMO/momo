@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowDown, Check, CircleStop, Copy, LoaderCircle, Pause, Volume2, X } from 'lucide-react';
+import { ArrowDown, Check, CircleStop, Copy, LoaderCircle, Pause, Play, Volume2, X } from 'lucide-react';
 import type { History, PendingTurn, Reply } from '@meetmomo/momo-contract';
+import { FeedbackControl } from './feedback';
 import { uiText, type UiLanguage } from './i18n';
 
 export function MessageLog({
@@ -15,6 +16,7 @@ export function MessageLog({
   children: ReactNode;
 }) {
   const log = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   const [jump, setJump] = useState<'latest' | 'newMessages'>();
 
@@ -32,13 +34,14 @@ export function MessageLog({
     else setJump(current => current ?? 'latest');
   }
 
-  // Follow the end when the composer grows or the guide changes the available space.
+  // Follow both viewport changes and new lines appearing during narration.
   useLayoutEffect(() => {
     const observer = new ResizeObserver(() => {
       if (following.current) goToLatest();
       else trackPosition();
     });
     observer.observe(log.current!);
+    observer.observe(content.current!);
     return () => observer.disconnect();
   }, []);
 
@@ -66,7 +69,9 @@ export function MessageLog({
         tabIndex={0}
         onScroll={trackPosition}
       >
-        {children}
+        <div ref={content} className={total ? undefined : 'h-full'}>
+          {children}
+        </div>
       </div>
       {jump && (
         <button type="button" className="jump-latest" onClick={goToLatest}>
@@ -82,12 +87,21 @@ export const ReplyMessage = memo(function ReplyMessage({
   item,
   language,
   playing,
-  read
+  narration,
+  read,
+  recordingUrl,
+  expire,
+  unsavedNotice
 }: {
   item: Reply;
   language: UiLanguage;
   playing: boolean;
+  narration?: HTMLAudioElement | 'pending';
   read?: () => void;
+  recordingUrl?: string;
+  expire?: () => void;
+  // MOMO-US-114: the one message in this conversation that says a kind of information is not kept.
+  unsavedNotice?: boolean;
 }) {
   const [result, setResult] = useState<'copied' | 'copyFailed'>();
   useEffect(() => {
@@ -108,9 +122,20 @@ export const ReplyMessage = memo(function ReplyMessage({
   const label = uiText(language, 'copyReply');
   return (
     <article data-reply-id={item.reply_id} data-reply-kind={item.kind}>
-      <p className="mine">{item.input}</p>
+      {recordingUrl ? (
+        <div className="mine voice-message">
+          <VoicePlayback src={recordingUrl} transcript={item.input} language={language} />
+        </div>
+      ) : (
+        <p className="mine">{item.input}</p>
+      )}
+      {unsavedNotice && (
+        <div className="unsaved-notice" data-unsaved-notice lang={language}>
+          {uiText(language, 'unsavedNotice')}
+        </div>
+      )}
       <div className="reply-row">
-        <p>{item.reply}</p>
+        <p aria-label={item.reply}>{narration ? <SpokenText text={item.reply} audio={narration} /> : item.reply}</p>
         <button
           type="button"
           className="copy-reply"
@@ -129,9 +154,153 @@ export const ReplyMessage = memo(function ReplyMessage({
           {uiText(language, playing ? 'stopReading' : 'readReply')}
         </button>
       )}
+      <FeedbackControl
+        replyId={item.reply_id}
+        kind={item.kind}
+        initial={item.feedback}
+        language={language}
+        expire={expire}
+      />
     </article>
   );
 });
+
+function SpokenText({ text, audio }: { text: string; audio: HTMLAudioElement | 'pending' }) {
+  const [characters] = useState(() => Array.from(new Intl.Segmenter().segment(text), part => part.segment));
+  const [visible, setVisible] = useState(1);
+
+  useEffect(() => {
+    if (audio === 'pending' || characters.length < 2) return;
+    // Estimate four Chinese or twelve English characters per second until the stream has a duration.
+    const estimate = characters.reduce((seconds, char) => seconds + (/^\p{ASCII}$/u.test(char) ? 1 / 12 : 1 / 4), 0);
+    let estimatedAt = 0;
+    let estimatedCount = 0;
+    let shown = 1;
+    let frame = 0;
+    const update = () => {
+      cancelAnimationFrame(frame);
+      const { currentTime, duration } = audio;
+      // The streaming WAV size field (0xffffffff) can look like hours of audio.
+      let count: number;
+      if (duration > 0 && duration < 3600) {
+        // Spread the remaining text over the remaining audio, without jumping when duration arrives.
+        const remaining = duration - estimatedAt;
+        const progress = remaining > 0 ? (currentTime - estimatedAt) / remaining : 1;
+        count = Math.ceil(estimatedCount + progress * (characters.length - estimatedCount));
+      } else {
+        const ranges = audio.buffered;
+        const length = Math.max(estimate, ranges.length ? ranges.end(ranges.length - 1) : 0);
+        estimatedAt = currentTime;
+        estimatedCount = Math.min(characters.length - 1, (currentTime / length) * characters.length);
+        count = Math.ceil(estimatedCount);
+      }
+      if (count > shown) {
+        shown = count;
+        setVisible(shown);
+      }
+      if (!audio.paused && shown < characters.length) frame = requestAnimationFrame(update);
+    };
+    audio.addEventListener('playing', update);
+    audio.addEventListener('timeupdate', update);
+    update();
+    return () => {
+      cancelAnimationFrame(frame);
+      audio.removeEventListener('playing', update);
+      audio.removeEventListener('timeupdate', update);
+    };
+  }, [audio, characters]);
+
+  return <span aria-hidden="true">{characters.slice(0, visible).join('')}</span>;
+}
+
+function VoicePlayback({ src, transcript, language }: { src: string; transcript: string; language: UiLanguage }) {
+  const chinese = language === 'zh-CN';
+  const audio = useRef<HTMLAudioElement>(null);
+  useLayoutEffect(() => {
+    // Revoking a URL alone does not stop a clip that was already buffered.
+    const player = audio.current;
+    return () => player?.pause();
+  }, [src]);
+  const [playing, setPlaying] = useState(false);
+  const [position, setPosition] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const percent = duration ? Math.min(100, (position / duration) * 100) : 0;
+
+  const format = (value: number) => {
+    const seconds = Math.floor(value);
+    return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  };
+  async function toggle() {
+    if (!audio.current) return;
+    if (audio.current.paused) {
+      setPosition(audio.current.currentTime);
+      try {
+        await audio.current.play();
+        setPlaying(true);
+      } catch {
+        setPlaying(false);
+      }
+    } else {
+      audio.current.pause();
+      setPlaying(false);
+    }
+  }
+  function seek(value: number) {
+    if (!audio.current || !duration) return;
+    audio.current.currentTime = (value / 100) * duration;
+    setPosition(audio.current.currentTime);
+  }
+  return (
+    <>
+      <div className="voice-player">
+        <button
+          type="button"
+          className="voice-play"
+          aria-label={
+            playing ? (chinese ? '暂停录音' : 'Pause recording') : chinese ? '回听我的录音' : 'Play my recording'
+          }
+          onClick={() => void toggle()}
+        >
+          {playing ? <Pause size={16} /> : <Play size={16} />}
+        </button>
+        <div className="voice-player-main">
+          <span>{chinese ? '我的录音' : 'My recording'}</span>
+          <input
+            type="range"
+            min="0"
+            max="100"
+            step="0.1"
+            value={percent}
+            aria-label={chinese ? '录音进度' : 'Recording progress'}
+            onChange={event => seek(Number(event.target.value))}
+          />
+        </div>
+        <time>
+          {format(position)} / {format(duration)}
+        </time>
+        <audio
+          ref={audio}
+          preload="metadata"
+          src={src}
+          onLoadedMetadata={event => {
+            const nextDuration = event.currentTarget.duration;
+            setDuration(Number.isFinite(nextDuration) && nextDuration > 0 ? nextDuration : 0);
+          }}
+          onTimeUpdate={event => setPosition(event.currentTarget.currentTime)}
+          onEnded={event => {
+            event.currentTarget.currentTime = 0;
+            setPlaying(false);
+            setPosition(0);
+          }}
+        />
+      </div>
+      <span className="voice-transcript">
+        {chinese ? '识别文字：' : 'Transcript: '}
+        {transcript}
+      </span>
+    </>
+  );
+}
 
 export function PendingMessage({
   item,

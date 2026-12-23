@@ -1,9 +1,17 @@
-import { useEffect, useState } from 'react';
-import { Check, ChevronDown, Lightbulb, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Check, ChevronDown, HelpCircle, Lightbulb, X } from 'lucide-react';
 import type { MemoryStatus } from '@meetmomo/momo-contract';
 import { api, localChat } from './chat-api';
 import { useUiLanguage, type UiLanguage } from './i18n';
-import { guideNotes, phraseGuide, type Need, type Phrase, type Rule } from './phrase-guide-data';
+import { guideNotes, phraseGuide, type Need, type Phrase, type Rule, type RuleId } from './phrase-guide-data';
+
+/** A location in the phrase guide that can be opened from a memory or design item. */
+export type GuideTarget = {
+  section?: string;
+  rule?: RuleId;
+  need?: Need;
+  label?: string;
+};
 
 const copy = {
   'zh-CN': {
@@ -13,6 +21,7 @@ const copy = {
     misses: '不会触发',
     notes: '通用边界',
     fill: '填入输入框',
+    help: '查看支持的说法',
     separator: '：',
     states: { met: '已满足', unmet: '未满足', config: '需要配置', loading: '正在检查' },
     labels: {
@@ -47,6 +56,7 @@ const copy = {
     misses: 'Not recognized',
     notes: 'Everywhere',
     fill: 'Put in the message box',
+    help: 'See supported ways to say it',
     separator: ': ',
     states: { met: 'ready', unmet: 'off', config: 'needs setup', loading: 'checking' },
     labels: {
@@ -178,15 +188,24 @@ function RuleView({ rule, language, pick }: { rule: Rule; language: UiLanguage; 
 export function PhraseGuide({
   pick,
   close,
-  disabled
+  disabled,
+  target
 }: {
-  pick: (text: string) => void;
+  pick?: (text: string) => void;
   close: () => void;
   disabled: boolean;
+  target?: GuideTarget;
 }) {
   const language = useUiLanguage();
   const text = copy[language];
   const [settings, setSettings] = useState<Settings>();
+  const choose = pick ?? (() => {});
+  const targetSection =
+    target?.section ??
+    (target?.rule ? phraseGuide.find(section => section.rules.some(rule => rule.id === target.rule))?.id : undefined) ??
+    (target?.need ? phraseGuide.find(section => section.needs.includes(target.need!))?.id : undefined);
+  const focusedSection = targetSection ? phraseGuide.find(section => section.id === targetSection) : undefined;
+  const sections = focusedSection ? [focusedSection] : phraseGuide;
   useEffect(() => {
     const abort = new AbortController();
     // Read again when the window regains focus, e.g. after a switch changed in another tab.
@@ -206,6 +225,14 @@ export function PhraseGuide({
       abort.abort();
     };
   }, []);
+  useEffect(() => {
+    if (!target?.rule) return;
+    const frame = requestAnimationFrame(() => {
+      const matches = document.querySelectorAll<HTMLElement>(`.phrase-guide [data-rule="${target.rule}"]`);
+      matches[matches.length - 1]?.scrollIntoView({ block: 'nearest' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [target?.rule]);
   return (
     <section className="phrase-guide" aria-labelledby="phrase-guide-title">
       <div className="guide-heading">
@@ -217,8 +244,12 @@ export function PhraseGuide({
       </div>
       <p className="guide-intro">{text.intro}</p>
       <fieldset className="guide-body" disabled={disabled}>
-        {phraseGuide.map((section, index) => (
-          <details key={section.id} open={index === 0} data-section={section.id}>
+        {sections.map((section, index) => (
+          <details
+            key={section.id}
+            open={targetSection ? targetSection === section.id : index === 0}
+            data-section={section.id}
+          >
             <summary>
               <span className="guide-section">{section.title[language]}</span>
               <ChevronDown className="guide-chevron" size={16} aria-hidden />
@@ -226,20 +257,90 @@ export function PhraseGuide({
             </summary>
             <p>{section.summary[language]}</p>
             <Hints needs={section.needs} settings={settings} text={text} />
-            {section.rules.map(rule => (
-              <RuleView key={rule.id} rule={rule} language={language} pick={pick} />
+            {(target?.rule ? section.rules.filter(rule => rule.id === target.rule) : section.rules).map(rule => (
+              <RuleView key={rule.id} rule={rule} language={language} pick={choose} />
             ))}
           </details>
         ))}
-        <div className="guide-notes">
-          <h3>{text.notes}</h3>
-          <ul>
-            {guideNotes.map(note => (
-              <li key={note.en}>{note[language]}</li>
-            ))}
-          </ul>
-        </div>
+        {!focusedSection && (
+          <div className="guide-notes">
+            <h3>{text.notes}</h3>
+            <ul>
+              {guideNotes.map(note => (
+                <li key={note.en}>{note[language]}</li>
+              ))}
+            </ul>
+          </div>
+        )}
       </fieldset>
     </section>
+  );
+}
+
+/**
+ * Small contextual entry point for the phrase guide. It keeps the full guide in a
+ * dialog so memory and design rows can explain their supported wording without
+ * taking the user away from the current workspace.
+ */
+export function GuideHelpButton({
+  target,
+  pick,
+  disabled = false,
+  openGuide
+}: {
+  target?: GuideTarget;
+  pick?: (text: string) => void;
+  disabled?: boolean;
+  openGuide?: (target?: GuideTarget) => void;
+}) {
+  const language = useUiLanguage();
+  const text = copy[language];
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
+    if (open && !element.open) element.showModal();
+    if (!open && element.open) element.close();
+  }, [open]);
+  useEffect(() => {
+    const element = dialog.current;
+    return () => {
+      if (element?.open) element.close();
+    };
+  }, []);
+  return (
+    <>
+      <button
+        type="button"
+        className="guide-help-button"
+        aria-label={text.help}
+        title={text.help}
+        disabled={disabled}
+        onClick={event => {
+          // Help buttons can sit inside a checkbox label in the memory inspector.
+          // Prevent that click from toggling the setting as the dialog opens.
+          event.preventDefault();
+          event.stopPropagation();
+          if (openGuide) openGuide(target);
+          else setOpen(true);
+        }}
+      >
+        <HelpCircle size={15} aria-hidden />
+      </button>
+      {!openGuide && (
+        <dialog
+          ref={dialog}
+          className="guide-dialog"
+          aria-labelledby="phrase-guide-title"
+          onCancel={event => {
+            event.preventDefault();
+            setOpen(false);
+          }}
+        >
+          <PhraseGuide target={target} pick={pick} close={() => setOpen(false)} disabled={disabled} />
+        </dialog>
+      )}
+    </>
   );
 }

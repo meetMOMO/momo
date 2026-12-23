@@ -7,15 +7,23 @@ import { percentile } from '../../apps/eval/src/metrics.ts';
 const hash = value => createHash('sha256').update(value).digest('hex');
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/;
 
-// eSpeak streams PCM with placeholder chunk lengths. Only finalize those two lengths on the offline copy.
-export function offlineAudio(stream) {
-  assert.ok(Buffer.isBuffer(stream) && stream.length > 44 && stream.length % 2 === 0, '缺少完整 PCM');
+// eSpeak and MLX stream PCM with placeholder sizes. Only finalize the lengths of an offline copy.
+export function offlineAudio(stream, bits = 16) {
+  assert.ok(bits === 16 || bits === 32);
+  assert.ok(Buffer.isBuffer(stream) && stream.length > 44 && (stream.length - 44) % (bits / 8) === 0, '缺少完整 PCM');
   const wav = Buffer.from(stream);
   assert.equal(wav.toString('ascii', 0, 4), 'RIFF');
   assert.equal(wav.toString('ascii', 8, 16), 'WAVEfmt ');
   assert.equal(wav.readUInt16LE(20), 1);
   assert.equal(wav.readUInt16LE(22), 1);
-  assert.equal(wav.readUInt16LE(34), 16);
+  assert.equal(wav.readUInt16LE(34), bits);
+  if (bits === 32) {
+    // MLX streams a single 24 kHz channel. Never label a stale server or corrupted stream as this build.
+    assert.equal(wav.readUInt32LE(16), 16);
+    assert.equal(wav.readUInt32LE(24), 24000);
+    assert.equal(wav.readUInt32LE(28), 96000);
+    assert.equal(wav.readUInt16LE(32), 4);
+  }
   assert.equal(wav.toString('ascii', 36, 40), 'data');
   wav.writeUInt32LE(wav.length - 8, 4);
   wav.writeUInt32LE(wav.length - 44, 40);

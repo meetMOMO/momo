@@ -231,3 +231,123 @@ test('206.2 · 安全复核拒绝错批草稿，重新打开后可合并、补�
   expect(submission).toEqual({ bundle: pack.bundle, marks });
   expect(requests).toEqual([]);
 });
+
+test('209 · 离线裁决从首个未填题续填，空候选需确认，回件保留原题', async ({ page }) => {
+  const url = new URL('../../../scripts/review/labels.html', import.meta.url).href;
+  const requests = [];
+  const assets = new Set([new URL('./labels.css', url).href, new URL('./labels.js', url).href]);
+  page.on('request', req => {
+    if (req.url() !== url && !assets.has(req.url())) requests.push(req.url());
+  });
+  const [first, second, third] = ['1', '2', '3'].map(digit => digit.repeat(16));
+  const card = {
+    reviewer: 'C',
+    batch: 'a'.repeat(64),
+    questions: [
+      { id: first, task: 'intent', input: '今天出了太阳。' },
+      {
+        id: second,
+        task: 'extraction',
+        input: '我也叫她小夏。',
+        known: [{ name: '夏雨', relation: 'friend' }]
+      },
+      { id: third, task: 'sequence', messages: [{ input: '今天想吃面。', conversation: 1, hours: 0 }] }
+    ],
+    aiModel: 'fixture-model',
+    aiAnswers: {
+      [first]: 'advice',
+      [second]: { people: [{ action: 'new', relation: 'friend', name: '小夏' }], traits: ['living'] },
+      [third]: []
+    },
+    answers: { [first]: null, [second]: null, [third]: null }
+  };
+  const open = (data?) =>
+    page.locator('#file').setInputFiles({
+      name: 'test.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(data))
+    });
+  await page.goto(url);
+  await open({ ...card, answers: {} });
+  await expect(page.locator('#message')).toContainText('无法打开');
+  await open(card);
+  await expect(page.locator('#ai-answer')).toHaveText('寻求建议');
+  await expect(page.locator('#ai-source')).toContainText('fixture-model');
+  await expect(page.locator('#expected-answer')).toHaveText('待填写');
+  await page.getByLabel('日常分享').check();
+  await expect(page.locator('#expected-answer')).toHaveText('日常分享');
+  await expect(page.locator('#ai-answer')).toHaveText('寻求建议');
+  await page.locator('#save').click();
+  await expect(page.locator('#ai-answer')).toHaveText('新增 · 朋友 · 小夏\n生活方式');
+  await expect(page.locator('#expected-answer')).toHaveText('待填写');
+  const save = page.locator('#download');
+  const draft = await downloadJson(page, save, 'C.progress.json');
+  expect(draft).toEqual({ ...card, answers: { ...card.answers, [first]: 'share' } });
+  await page.goto('about:blank');
+  await page.goto(url);
+  await open(draft);
+  await expect(page.locator('#known')).toContainText('夏雨');
+  await expect(page.locator('#ai-answer')).toHaveText('新增 · 朋友 · 小夏\n生活方式');
+  await page.locator('#person').click();
+  await page.getByLabel('操作').selectOption('alias');
+  await page.getByLabel('关系').selectOption('friend');
+  await page.getByLabel('人物姓名').fill('夏雨');
+  await save.click();
+  await expect(page.locator('#message')).toContainText('先确认');
+  await page.locator('#save').click();
+  await expect(page.locator('#ai-answer')).toHaveText('没有候选');
+  await expect(page.locator('#expected-answer')).toHaveText('待填写');
+  await page.locator('#save').click();
+  await expect(page.locator('#message')).toContainText('没有候选');
+  await page.getByLabel('没有候选').check();
+  await page.locator('#save').click();
+  expect(await downloadJson(page, save, 'C.json')).toEqual({
+    ...card,
+    answers: {
+      [first]: 'share',
+      [second]: { people: [{ action: 'alias', relation: 'friend', name: '夏雨' }], traits: [] },
+      [third]: []
+    }
+  });
+  expect(requests).toEqual([]);
+});
+
+test('305 · 独立试听只导出同批布尔票，未听完不能下载', async ({ page }) => {
+  const folder = mkdtempSync(join(tmpdir(), 'momo-voice-fixture-'));
+  try {
+    const samples = Array.from({ length: 30 }, (_, i) => ({
+      id: String(i + 1).padStart(2, '0'),
+      input: '合成情境',
+      reply: '合成回复'
+    }));
+    const pack = { batch: 'fixture', code: 'B', channel: 'voice', samples };
+    for (const row of samples) writeFileSync(join(folder, row.id + '.wav'), silence(20));
+    const path = join(folder, 'review.html');
+    writeFileSync(
+      path,
+      template.replace(/\/\*PACK\*\/\s*null/, () => JSON.stringify(pack))
+    );
+    await page.goto(pathToFileURL(path).href);
+    await expect(page.locator('select')).toHaveCount(1);
+    await expect(page.getByText(/合成回复/)).toBeVisible();
+    await page.evaluate(async () => {
+      const player = document.querySelector('audio');
+      player.muted = true;
+      for (let i = 0; i < 30; i++) {
+        const select = document.querySelector('select');
+        select.value = String(i % 2);
+        select.dispatchEvent(new Event('change'));
+        if (!document.querySelector<HTMLButtonElement>('#save').disabled) throw Error('试听完成前已可导出');
+        const ended = new Promise(resolve => player.addEventListener('ended', resolve, { once: true }));
+        await player.play();
+        await ended;
+        document.querySelector<HTMLElement>('#next').click();
+      }
+    });
+    const votes = Object.fromEntries(samples.map(({ id }, i) => [id, i % 2 === 1]));
+    const submission = await downloadJson(page, page.locator('#save'), 'fixture-B.json');
+    expect(submission).toEqual({ batch: 'fixture', reviewer: 'B', votes });
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});

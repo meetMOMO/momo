@@ -5,6 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   buildProjection,
   connect,
+  failJob,
   finishJob,
   processJob,
   renderProjection,
@@ -140,7 +141,14 @@ export async function projectionDrill(t, { address, compose }) {
   }
   // No cleanup receipt until both the active copy and the quarantined
   // snapshots have been independently checked and removed by the caller.
-  async function closeReceipts(sdkInventory: string) {
+  // The companion replica is the external copy here. Its external cleanup job is refused while any
+  // reply session is uncleaned, so the receipt cannot close until the replica repairs that session.
+  async function closeReceipts(
+    sdkInventory: string,
+    replicas: { open: () => number; repair: () => Promise<void> } = { open: () => 0, repair: async () => {} }
+  ) {
+    let refused = 0;
+    const uncleaned = replicas.open();
     const operator = connect('postgres://postgres:local-admin@' + address + '/momo', 1);
     try {
       const head = read("select json_build_object('seq',seq,'digest',digest) from recovery.head");
@@ -163,12 +171,28 @@ export async function projectionDrill(t, { address, compose }) {
         assert.equal((await status()).complete, false);
         assert.equal(await finish(), false);
         const tasks = await a.query(
-          sql`select id from outbox where reference=${id} and operation in ('online','external')`
+          sql`select id,operation from outbox where reference=${id} and operation in ('online','external')`
         );
         assert.equal(tasks.length, 2);
+        const replica = async (ref: string) => {
+          if (replicas.open()) throw new Error('replica_cleanup_incomplete');
+          return 'synthetic/' + ref;
+        };
         for (const task of tasks) {
-          const cleanup = await takeJob(worker, 5000, task.id);
-          assert.ok(await processJob(worker, cleanup, clock, async ref => 'synthetic/' + ref));
+          let cleanup = await takeJob(worker, 5000, task.id);
+          if (task.operation === 'external' && replicas.open()) {
+            // Uncleaned reply session: the job fails, stays pending and the receipt does not close.
+            await assert.rejects(processJob(worker, cleanup, clock, replica), /replica_cleanup_incomplete/);
+            refused += 1;
+            assert.ok(await failJob(worker, cleanup));
+            assert.equal((await status()).complete, false);
+            assert.equal((await status()).stages.find(row => row.operation === 'external').state !== 'done', true);
+            assert.equal(await finish(), false);
+            await replicas.repair();
+            await new Promise(resolve => setTimeout(resolve, 1500));
+            cleanup = await takeJob(worker, 5000, task.id);
+          }
+          assert.ok(await processJob(worker, cleanup, clock, replica));
         }
         assert.deepEqual(
           (await status()).stages.filter(row => row.state !== 'done').map(row => row.operation),
@@ -178,6 +202,8 @@ export async function projectionDrill(t, { address, compose }) {
         assert.equal((await status()).complete, true);
         assert.equal(await finish(), false);
       }
+      // The refusal must really have fired for the uncleaned session, once, before any receipt closed.
+      assert.equal(refused, uncleaned ? 1 : 0);
     } finally {
       await operator.$client.end();
     }

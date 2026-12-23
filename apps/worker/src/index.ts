@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { serve } from '@hono/node-server';
 import { checkDatabase, connect, consume, monitor } from '@meetmomo/momo-database';
 import { health } from '@meetmomo/momo-probe';
-import { admitModel, defaultOrigin, ollamaExtractor } from '@meetmomo/momo-llm';
+import { admitModel, defaultModel, defaultOrigin, ollamaExtractor } from '@meetmomo/momo-llm';
 import { logger } from '@meetmomo/momo-probe/log';
 
 export async function poll(ready: () => Promise<void>, next: () => Promise<boolean>, signal: AbortSignal) {
@@ -31,6 +31,7 @@ if (import.meta.main) {
   // Optional local extraction model for people and traits. Without it, only rule-based proposals are made. The
   // model is fixed by the operator; accuracy first (D-08), so a developer machine may allow a longer timeout.
   const model = process.env.MOMO_EXTRACT_MODEL?.trim();
+  const chatModel = process.env.MOMO_OLLAMA_MODEL?.trim() || defaultModel;
   const timeout = Number(process.env.MOMO_EXTRACT_TIMEOUT_MS);
   const origin = process.env.MOMO_OLLAMA_ORIGIN?.trim() || defaultOrigin;
   // Only a fingerprint that passed MOMO-US-209, or a declared developer trial, proposes people and traits.
@@ -45,11 +46,15 @@ if (import.meta.main) {
     });
   const understand =
     model && admission?.use
-      ? ollamaExtractor(
-          origin,
-          model,
-          Number.isSafeInteger(timeout) && timeout > 0 && timeout <= 120000 ? timeout : undefined
-        )
+      ? {
+          ...ollamaExtractor(
+            origin,
+            model,
+            Number.isSafeInteger(timeout) && timeout > 0 && timeout <= 120000 ? timeout : undefined,
+            chatModel
+          ),
+          yieldToChat: model === chatModel
+        }
       : undefined;
   const inspectQueue = monitor(db);
   const controller = new AbortController();

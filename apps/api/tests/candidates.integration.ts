@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { connect, processJob, replay, sql, takeJob } from '@meetmomo/momo-database';
+import { prepareDraft } from '@meetmomo/momo-llm';
 import { fixture } from './fixture.ts';
 
 // Thursday 2026-12-17, 10:00 in Shanghai. 下周六 is 2026-12-26.
@@ -245,6 +246,72 @@ test('106.6 · 一件相关安排时接上话题，多件时先澄清', async t 
   await send('场地终于定了', await b.create(), b);
   assert.match(prompts.at(-1).context[0], /多件安排.*先问清楚/);
   assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /杭州|宁波/);
+});
+
+test('说法指南 · 多项安排确认后仍能改期和追问，其他例句不带出无关安排', async t => {
+  const { a, send, work, memory, act, provider } = await setup(t);
+  provider.localModel = 'qwen3:8b';
+  for (const [input, title, date] of [
+    ['下周六我要去看演唱会', '看演唱会', '2026-12-26'],
+    ['明天我要去面试', '面试', '2026-12-18'],
+    ['我们准备下周日去爬山', '爬山', '2026-12-27'],
+    ['I’m going to a concert next Saturday.', 'a concert', '2026-12-26']
+  ]) {
+    assert.ok(await work((await send(input)).job));
+    const [item] = await memory();
+    assert.deepEqual(item.proposal, { title, date });
+    assert.equal((await act(item, 'confirm')).status, 200);
+  }
+  const concert = (await memory()).find(item => item.proposal.title === '看演唱会');
+  assert.ok(await work((await send('演唱会改到下周日了')).job));
+  const [change] = await memory();
+  assert.deepEqual(change.proposal, { title: '看演唱会', date: '2026-12-27', replaces: concert.id });
+  assert.equal((await act(change, 'confirm')).status, 200);
+  const ask = async (input: string) => (await send(input, await a.create())).prompt.context.join('');
+  assert.match(await ask('演唱会准备得怎么样了'), /2026-12-27 看演唱会/);
+  assert.match(await ask('When is the concert?'), /a concert on 2026-12-26/);
+  for (const text of ['如果下周六有空，我就去看演唱会', '朋友下周六要去看演唱会', '下周三要去医院复查']) {
+    const { job, prompt } = await send(text);
+    assert.doesNotMatch(prompt.context.join(''), /演唱会/);
+    if (job) await work(job);
+  }
+  assert.equal(
+    (await memory()).some(item => item.state === 'proposed'),
+    false
+  );
+  const habit = await send('From now on, when I share everyday moments, please ask fewer questions.');
+  assert.equal(habit.prompt.questions, 'none');
+  assert.doesNotMatch(habit.prompt.context.join(''), /concert/);
+  assert.ok(await work(habit.job));
+  assert.equal((await memory())[0].kind, 'habit');
+  assert.equal((await act((await memory())[0], 'confirm')).status, 200);
+  const { prompt } = await send('演唱会准备得怎么样了', await a.create());
+  assert.equal(prompt.questions, undefined);
+  const answer = prepareDraft(prompt, '都准备好了吧？');
+  assert.match(answer, /2026-12-27 看演唱会.*不清楚/);
+  assert.doesNotMatch(answer, /12-26|都准备好|不要编造/);
+  assert.equal((await send('演唱会准备得怎么样了，帮我列个清单')).prompt.eventAnswer, undefined);
+  const interview = (await memory()).find(item => item.proposal.title === '面试');
+  assert.equal((await act(interview, 'end')).status, 200);
+  assert.match(await ask('我以前有什么安排？'), /面试/);
+  for (const input of ['我以前住在哪？', '我以前喜欢什么颜色？']) assert.doesNotMatch(await ask(input), /面试/);
+});
+
+test('005、107 · 拒绝提问只约束当轮，中英邀请和转述不生成长期习惯', async t => {
+  const { a, send, work, memory } = await setup(t, { reflection: true });
+  for (const [input, questions] of [
+    ['请别问我问题。', 'none'],
+    ["Please don't ask me a question.", 'none'],
+    ['She said, “Ask me a question.”', undefined],
+    ['这次你可以问我一个关于风铃的问题。', 'one'],
+    ['Please ask me one specific question about the wind chime.', 'one']
+  ]) {
+    const turn = await send(input);
+    assert.equal(turn.prompt.questions, questions);
+    if (turn.job) await work(turn.job);
+  }
+  assert.deepEqual(await memory(), []);
+  assert.equal((await send('I saw a bird in the park.', await a.create())).prompt.questions, undefined);
 });
 
 test('107.2,3 · 当轮尊重纠正，候选确认后才在其他会话少追问，邀请时只问一个', async t => {

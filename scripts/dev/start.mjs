@@ -9,6 +9,7 @@ import { reuseSite } from './ports.mjs';
 import { address, host, panelPort, panelUrl, sites } from './config.mjs';
 import { startOllama } from './ollama.mjs';
 import { status } from './services.mjs';
+import { startVoice } from './voice.mjs';
 
 export async function openDashboard(enabled = process.env.MEETMOMO_DEV_OPEN !== 'false', launch = promisify(execFile)) {
   if (!enabled) return;
@@ -69,6 +70,12 @@ async function start() {
     if (model === 'started') console.info('启动本机 Ollama');
     else if (model === 'reuse') console.info('保留本机 11434 端口的已有服务');
     else if (model === 'unavailable') console.info('未能启动 Ollama，仍可使用已配置的 OpenAI 或模拟联调。');
+    const voice = await startVoice(signal).catch(error => {
+      signal.throwIfAborted();
+      console.warn(`${error.message} 文本聊天仍可使用。`);
+    });
+    if (voice === 'started') console.info('本机语音服务已就绪');
+    else if (voice === 'reuse') console.info('复用已就绪的本机语音服务');
     for (const site of sites) {
       const reuse = await reuseSite(site);
       signal.throwIfAborted();

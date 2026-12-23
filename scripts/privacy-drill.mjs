@@ -25,7 +25,7 @@ await laboratory(async ({ start, psql, compose, docker }) => {
         await page.getByLabel('测试口令').fill(`local-${suffix}`);
         await button('登录').click();
         await text('记忆与数据').click();
-        await page.getByLabel('允许长期记忆').click();
+        await page.getByRole('complementary', { name: '记忆与设计' }).getByLabel('允许长期记忆').click();
         await page.locator('input[type=checkbox]:checked').first().waitFor();
         await button('新建会话').click();
         const marker = randomUUID();

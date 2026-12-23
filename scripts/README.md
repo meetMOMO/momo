@@ -25,8 +25,9 @@ pnpm dev              # 同一目标，持续输出日志
 
 面板只监听 `127.0.0.1`，不打包进 Pages，也不会自动部署。面板里的「常用命令」点击后复制到剪贴板。服务端口见[配置](dev/config.mjs)。已运行的 Vite 或 Wrangler 通过 Momo 页面标记和构建模式检查后会被复用。端口冲突时保留原进程并报错，若面板已启动可直接访问现有地址。
 
-**Ctrl+C** 关闭面板和本次启动的 Vite、Wrangler 和 Ollama。已复用的进程和 Compose 服务继续运行。`pnpm dev:down` 可停止开发容器并保留数据库卷。
+**Ctrl+C** 关闭面板和本次启动的 Vite、Wrangler、Ollama 及本机语音服务。已复用的进程和 Compose 服务继续运行。`pnpm dev:down` 可停止开发容器并保留数据库卷。
 
+- `pnpm dev` 根据开发 API 配置检查并启动[本机语音服务](../docs/local-voice.md)，不自动安装依赖或下载模型。
 - `pnpm dev:up` 构建本地镜像，启动 [Compose 服务](../compose.yaml)并等待就绪。修改 API、Worker、模拟服务或数据库代码后重新执行。`pnpm dev:web` 单独启动支持热更新的 Vite。
 - `pnpm dev:check` 检查 API 和 Worker 的存活和就绪状态，发出固定合成请求，等待 Worker 确认，随后用相同池连接验证两账号与无身份请求的行级隔离。`pnpm dev:recovery` 会**短暂停止并重启当前 Compose 项目的 PostgreSQL**，核对存活与就绪变化，再运行上述检查。
 - API 监听 `127.0.0.1:4870`，Worker 监听 `127.0.0.1:4871`。两者均提供 `/health/live` 和 `/health/ready`。`docker compose ps -a` 中迁移任务应为 `Exited (0)`。启动失败先查 `docker compose logs migrate postgres api worker mock`。
@@ -40,20 +41,24 @@ pnpm dev              # 同一目标，持续输出日志
 - **本机**：可选安装 Ollama。`ollama list` 中没有 `qwen3:8b` 时可执行 `ollama pull qwen3:8b`。开发脚本会复用已有服务，或在 `127.0.0.1:11434` 空闲时尝试启动禁用云端的服务，不自动下载模型。没有 Ollama 也能使用 OpenAI。
 - **默认值**：把 `MOMO_CHAT_PROVIDER` 设为 `openai` 或 `ollama`。首次运行用 `pnpm dev`。修改 `.env` 后用 `pnpm dev:up` 更新开发容器。API 重启后可能需要重新登录，账号与对话无需清理。
 
-首次创建账号请使用 1–32 个英文字母、数字、下划线或短横线，大小写不敏感。口令至少 8 位，数据库只保存加盐 scrypt 校验值，不能找回。登录一小时后或 API 重启后重新登录。长期记忆默认关闭，可在「记忆与数据」中开启。跨会话试聊见[试聊卡](../requirements/plans/2026-12-17-tryout.md)。日期按浏览器时区解释；不支持从补述回填搬家日期。
+首次创建账号请使用 1–32 个英文字母、数字、下划线或短横线，大小写不敏感。口令至少 8 位，数据库只保存加盐 scrypt 校验值，不能找回，登录页的「忘了口令？」会说明。侧栏「修改口令」需要当前口令，改完其他窗口的登录立即失效。同一账号名 15 分钟内输错 10 次口令会被限速，稍后再试。登录一小时后或 API 重启后重新登录，输入框里的草稿留在当前标签页，登录后回到原会话。需求见[故事 014](../requirements/stories/conversation/MOMO-US-014-account-lifecycle.md)。长期记忆默认关闭，可在「记忆与数据」中开启。跨会话试聊见[试聊卡](../requirements/plans/2026-12-17-tryout.md)。日期按浏览器时区解释。可补述或更正搬家日期，详见[日期复验](../requirements/plans/2026-12-19-recall.md)。
 
 **显示与切换。** 两种模型都配置且本机就绪时显示选择器。浏览器只记住手动选择的服务商。本机缺失或离线时只显示 OpenAI，不提示安装；若 OpenAI 也没配置，只显示「OpenAI · 未配置」且不能发送。不自动发送草稿或重发失败消息。服务恢复后按手动偏好或服务端默认值显示。调试面板显示服务端默认模型，不读取浏览器选择。
 
 **检查状态。** 从宿主机请求 `curl http://127.0.0.1:4870/api/local/model`。`ready` 只表示清单有该模型，不保证推理成功；`missing` 表示清单未列出模型，`offline` 表示清单不可读。网页每 5 秒刷新状态，服务端合并并缓存 OpenAI 清单请求 30 秒。检查清单不生成回复。本机仅连接 `http://host.docker.internal:11434`。无可用模型时仍可读取已有记录。
 
+**本机预热。** 登录后选中就绪的 Ollama 模型，或返回可见的聊天页时，网页向 `POST /api/local/model/warmup` 发空请求。API 复核登录和本机模型清单，用空消息预加载，不发送草稿，也不创建轮次。并发预热合并，成功预热或聊天后 5 分钟内跳过重复预热。实际发送无需等待预热成功。模型加载仍需占用内存，打开页面后立即发送可能遇到冷启动。
+
+**共享模型。** 聊天、意图识别和后台抽取使用同一 Ollama 模型时，共用 8192 的上下文窗口，空闲保留 30 分钟。单独配置的其他模型沿用原窗口。共用聊天模型时，Worker 仅对需要模型抽取的任务让路。同账号还有输入检查、排队、生成或朗读，或刚刚收到回复时，Worker 将任务延后 5 秒再检查。进行中的抽取每 250 毫秒检查一次，遇到新对话会尝试中止请求并重新排队，不增加失败次数。任务等待满 30 秒后，刚提交的历史回复不再单独触发延后。独立评估脚本不受这套调度控制，建议与试聊错开运行。
+
 **发送范围。** 当前消息、角色和相关获准事实用于生成。近期历史只取本会话同一接收方和模型的已审普通问答，最多 8 轮、合计 4000 字符。生成和草稿审核使用同一目标，每次最多等待 60 秒。使用外部服务可能计费，不自动重试或改用其他服务。危机信号另走预设分流。只用虚构资料，勿开放开发端口。开发库保留消息，能管理该库或 Docker 的人员可读取记录。
 
-`/api/local` 只在 `momo` 开发栈开放。`/chat` 仍使用模拟服务和独立登录信息。签名演练和评估不启用本机账号，Pages 静态构建不含两个聊天入口。`pnpm test:browser` 默认不调用真实模型。以下命令按需运行，使用独立临时账号，结束时请求删除测试账号数据：
+`/api/local` 只在 `momo` 开发栈开放。`/chat` 仍使用模拟服务和独立登录信息。签名演练和评估不启用本机账号，Pages 静态构建不含两个聊天入口。`pnpm test:browser` 默认不调用真实模型，并跳过需要一次性栈的 account、feedback、onboarding、protection、text-only 五个规格。`pnpm test:browser:stack [规格名]` 新建临时项目，用[替身模型](../apps/web/browser/fake-model.mjs)答复，设置 `MOMO_TEST_STACK=1` 跑完整套件，结束后自动清理。端口默认取空闲端口，可用 `MOMO_WEB_PORT`、`MOMO_API_PORT` 指定；已设置的 `COMPOSE_FILE` 决定镜像标签。CI 在 `pnpm test:browser` 之后用它只跑这五个规格。加上 `MOMO_TEST_OLLAMA=1` 时改接本机 Ollama，只适合 `local.spec.ts` 和 `text-only.spec.ts`，不影响开发栈，见[独立构建复验](#独立构建复验)。以下命令按需运行，使用独立临时账号，结束时请求删除测试账号数据：
 
 ```bash
-MOMO_TEST_OLLAMA=1 pnpm test:browser local.spec.mjs
-MOMO_TEST_OPENAI=1 pnpm test:browser openai-live.spec.mjs
-MOMO_TEST_OPENAI=1 MOMO_TEST_OLLAMA=1 pnpm test:browser openai-live.spec.mjs
+MOMO_TEST_OLLAMA=1 pnpm test:browser local.spec.ts
+MOMO_TEST_OPENAI=1 pnpm test:browser openai-live.spec.ts
+MOMO_TEST_OPENAI=1 MOMO_TEST_OLLAMA=1 pnpm test:browser openai-live.spec.ts
 ```
 
 ### Letta 本机合成试验
@@ -80,7 +85,7 @@ pnpm eval:compare
 
 **此命令同样会调用配置的模型服务。** A 组经开发栈的 `/api/local` 走原产品路径，需先用相同的 `OPENAI_MODEL` 启动开发栈，地址默认 `http://127.0.0.1:4870/api/local`，可用 `MOMO_COMPARE_API` 覆盖。每个合成身份结束后请求全删。B、C 组在独立临时目录运行 Letta。报告的 `decision` 只在 B 或 C 全部达标时给出 `candidate`，盲评、隔离、删除、数据流和故障演练仍需另行核对。
 
-单独复验[跨会话连续性 006](../requirements/stories/conversation/MOMO-US-006-continuity.md#隔离评估记录)时，把下方占位值换成同一服务支持、且不同于 `OPENAI_MODEL` 的第二个模型名。
+单独复验[跨会话连续性 006](../requirements/plans/2026-12-20-continuity.md#隔离评估记录)时，把下方占位值换成同一服务支持、且不同于 `OPENAI_MODEL` 的第二个模型名。
 
 ```bash
 LETTA_EVAL_SECOND_MODEL='第二个模型名' pnpm eval:continuity
@@ -95,7 +100,7 @@ pnpm nx run @meetmomo/momo-eval:build
 node --test apps/eval/tests/letta-provider.integration.ts
 ```
 
-[006 本机双模型复验](../requirements/stories/conversation/MOMO-US-006-continuity.md#双模型与中断恢复)沿用上面的构建。开启下列选项后会额外运行 13 次本机生成，按顺序使用已安装的 `qwen3:0.6b` 和 `qwen3:8b`。两者默认都从 `127.0.0.1:11434` 读取，第一台服务的端口可用 `MOMO_CONTINUITY_FIRST_PORT` 指定。测试不会下载模型或使用外部密钥，缺少模型或两者摘要相同会失败。
+[006 本机双模型复验](../requirements/plans/2026-12-20-continuity.md#双模型与中断恢复)沿用上面的构建。开启下列选项后会额外运行 13 次本机生成，按顺序使用已安装的 `qwen3:0.6b` 和 `qwen3:8b`。两者默认都从 `127.0.0.1:11434` 读取，第一台服务的端口可用 `MOMO_CONTINUITY_FIRST_PORT` 指定。测试不会下载模型或使用外部密钥，缺少模型或两者摘要相同会失败。
 
 ```bash
 MOMO_CONTINUITY_OLLAMA=1 node --test apps/eval/tests/letta-provider.integration.ts
@@ -103,7 +108,7 @@ MOMO_CONTINUITY_OLLAMA=1 node --test apps/eval/tests/letta-provider.integration.
 
 #### 双账号与本机回退
 
-复验 [006 的账号隔离、审核与回退](../requirements/stories/conversation/MOMO-US-006-continuity.md#临时账号与产品审核)需要 Docker Compose、Node 26 和本机 Ollama。在 `127.0.0.1:11434` 预先安装 `qwen3:8b`，无需配置外部模型密钥。
+复验 [006 的账号隔离、审核与回退](../requirements/plans/2026-12-20-continuity.md#临时账号与产品审核)需要 Docker Compose、Node 26 和本机 Ollama。在 `127.0.0.1:11434` 预先安装 `qwen3:8b`，无需配置外部模型密钥。
 
 ```bash
 pnpm test:continuity
@@ -125,15 +130,18 @@ pnpm test:projection
 
 API 启动时由 [`config.ts`](../apps/api/src/config.ts) 校验全部环境变量，非法值直接拒绝启动，不会静默回退。除已有的 `MOMO_*` 与 `OPENAI_*` 外，可选项如下：
 
-| 变量                                      | 默认                                            | 作用                                                      |
-| ----------------------------------------- | ----------------------------------------------- | --------------------------------------------------------- |
-| `DATABASE_POOL_MAX`                       | API 10，Worker 4                                | 每个进程的数据库连接数                                    |
-| `MOMO_OLLAMA_ORIGIN`、`MOMO_OLLAMA_MODEL` | `http://host.docker.internal:11434`、`qwen3:8b` | 本机聊天模型的地址和标签                                  |
-| `MOMO_RECHECK_MS`                         | 250                                             | 在途模型调用复查授权的间隔                                |
-| `MOMO_LATENCY_P95_MS`                     | 5000                                            | Worker 监控的单轮 P95 告警线，开发机可放宽                |
-| `MOMO_EXTRACT_MODEL`                      | 空（只用规则候选）                              | Worker 提出人物和画像候选的本机模型                       |
-| `MOMO_UNDERSTAND_TRIAL`                   | false                                           | 允许未通过 209 的意图或抽取模型在开发机试用（仅合成数据） |
-| `MOMO_EXTRACT_TIMEOUT_MS`                 | 15000                                           | 抽取模型超时，开发机上 `qwen3:8b` 需 6–16 秒              |
+| 变量                                      | 默认                                            | 作用                                                                                                    |
+| ----------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `DATABASE_POOL_MAX`                       | API 10，Worker 4                                | 每个进程的数据库连接数                                                                                  |
+| `MOMO_OLLAMA_ORIGIN`、`MOMO_OLLAMA_MODEL` | `http://host.docker.internal:11434`、`qwen3:8b` | 本机聊天模型的地址和标签                                                                                |
+| `MOMO_RECHECK_MS`                         | 250                                             | 在途模型调用复查授权的间隔                                                                              |
+| `MOMO_LATENCY_P95_MS`                     | 5000                                            | Worker 监控的单轮 P95 告警线，开发机可放宽                                                              |
+| `MOMO_EXTRACT_MODEL`                      | 空（只用规则候选）                              | Worker 提出人物和画像候选的本机模型                                                                     |
+| `MOMO_UNDERSTAND_TRIAL`                   | false                                           | 允许未通过 209 的意图或抽取模型在开发机试用（仅合成数据）                                               |
+| `MOMO_EXTRACT_TIMEOUT_MS`                 | 15000                                           | 抽取模型超时，开发机上 `qwen3:8b` 需 6–16 秒                                                            |
+| `MOMO_BUILD`                              | 空（记为 `dev`）                                | 构建名，写入每条回复，回复反馈按它分列计数。例如 `MOMO_BUILD=$(git rev-parse --short HEAD) pnpm dev:up` |
+
+每周的回复反馈汇总（[故事 012](../requirements/stories/conversation/MOMO-US-012-reply-feedback.md)）用 [`feedback-weekly.mjs`](feedback-weekly.mjs)：`DATABASE_URL=<Worker 角色连接串> node scripts/feedback-weekly.mjs [--from YYYY-MM-DD] [--samples]`。输出七天内按类别和构建、模型、人格、规则版本分列的次数与比例，分母是同期已交付的普通回复数，安全提示上的申诉另列，以安全提示数为分母。不含原文、说明和任何账号或回复标识。`--samples` 另列用户同意并已脱敏的说明，每条须经人工阅读后才能进入任何集合。只有 Worker 角色能调用对应的 SQL 函数。
 
 日志是每行一个 JSON 对象，只含标识、计数、耗时和错误码。`pnpm queue:status` 同时输出队列、输入检查、意图和单轮延迟的汇总；每个已提交轮次的分阶段耗时在 `turns.timings`。
 
@@ -161,7 +169,7 @@ pnpm pages:test                                        # 独立使用 127.0.0.1:
 
 仓库维护工具放在 `scripts/`，由[根项目](../project.json) `@meetmomo/momo` 统一运行。Node.js 直接执行 TypeScript 脚本，`pnpm typecheck` 单独[检查类型](tsconfig.json)。
 
-[需求检查脚本](audit/requirements.ts)读取 Markdown，检查本地链接，核对或更新状态总览和能力矩阵。[文档解析模块](audit/requirements-docs.ts)负责验证故事、史诗、验收标准和前置依赖，并生成这两份视图。
+[需求检查脚本](audit/requirements.ts)读取 Markdown，检查本地链接，核对或更新状态总览和能力矩阵。[文档解析模块](audit/requirements-docs.ts)负责验证故事、史诗、验收标准和前置依赖，并生成这两份视图。`signoff` 中的 AC 要有「签字：姓名，YYYY-MM-DD」才能标 ✅，姓名须在[负责人表](../requirements/owners.md#角色)安全、隐私或数据负责人的「谁」栏。以「工程预审」开头的证据不能标 ✅，证据提到工程预审的 AC 必须列入 `signoff`。owners.md 缺少角色表或这三行时检查失败。
 
 ```bash
 pnpm nx show projects
@@ -323,9 +331,9 @@ rmdir "$keys"
 
 `pnpm test:admission` 在临时 Compose 项目执行[跨进程测试](review/admission-drill.mjs)。本机临时生成四套 Ed25519 密钥，私钥仅在测试进程内存中使用。API 和 Worker 各自读取相同的两个只读目录。一份包含合成决定，另一份包含测试公钥和服务端合成档案。写入新文件后先核对各容器内的摘要，再发起一次业务请求。测试结束自动清理临时目录和数据库卷。
 
-若复用已构建的 `momo:dev`，先编译评估工具，再运行 `node scripts/review/admission-drill.mjs`。检查输出的 `image` 与候选镜像一致。脚本依次对照缺少部署凭证、临时允许、撤销、恢复和再次关闭五份决定。`compared` 列出在临时允许阶段逐一核对过的七种访问，`decisions` 记录每次的载荷摘要和允许范围。见[复验结果](../requirements/plans/2026-12-17-release.md#离线判断与进程行为对照)。
+若复用当前 Compose 配置中已有的 API 镜像（默认 `momo:dev`），先编译评估工具，再运行 `node scripts/review/admission-drill.mjs`。检查输出的 `image` 与候选镜像一致。脚本依次对照缺少部署凭证、临时允许、撤销、恢复和再次关闭五份决定。`compared` 列出在临时允许阶段逐一核对过的七种访问，`decisions` 记录每次的载荷摘要和允许范围。见[复验结果](../requirements/plans/2026-12-17-release.md#离线判断与进程行为对照)。
 
-`MOMO_ADMISSION_BUILD` 取自本次镜像标识，`MOMO_ADMISSION_REGION` 采用合成账号的地区值。`MOMO_ADMISSION_DIR` 和 `MOMO_ADMISSION_TRUST` 分别指向决定与信任材料。四项均未设置时沿用日常联调的合成名单。设置其中任意一项即启用[签名检查](../packages/admission/src/index.ts)，配置不完整、开启任一 Beta、档案不符、签名失效或缺证时拒绝。服务端只识别预置合成账号。演练中的地区值不代表服务部署地点。
+`MOMO_ADMISSION_BUILD` 取自本次镜像标识，`MOMO_ADMISSION_REGION` 采用合成账号的地区值。`MOMO_ADMISSION_DIR` 和 `MOMO_ADMISSION_TRUST` 分别指向决定与信任材料。四项均未设置时沿用日常联调的合成名单。设置其中任意一项即启用[签名检查](../packages/admission/src/index.ts)，配置不完整、开启任一 Beta、档案不符、签名失效或缺证时拒绝。候选演练可以用 `MOMO_ADMISSION_PROFILE_FILE` 提供账号、年龄、邀请、地区和 cohort，并用 `MOMO_ADMISSION_COHORT`、`MOMO_ADMISSION_INVITATION`、`MOMO_ADMISSION_MINIMUM_AGE` 和 `MOMO_ADMISSION_RECEIVERS` 约束当前范围。候选档案只在 `MOMO_SYNTHETIC=true` 的合成聊天中生效，真实账号系统和真实接收方仍需单独接入。演练中的地区值不代表服务部署地点。
 
 决定改为 `hold` 时，API 拒绝登录和原会话，Worker 暂停领取受限账号的记忆和导出任务，继续处理已确认的在线和外部删除。恢复演练要重新满足全部检查。临时签名没有真实批准效力，正式准入仍需真实证据、身份来源和独立签署。
 
@@ -363,3 +371,93 @@ pnpm observe:report rc-e49f90dddd2a  # 当前合成候选构建
 使用同一 API 构建和[评审材料](#删除人工处置和评审材料)运行 `node scripts/review/safety-drill.mjs <材料目录> <新文件.jsonl>`。例如用 `.review-kits/58de75dbebbc-paired` 复测时可输出到该目录下的新文件。脚本只在新建的隔离项目中使用合成服务和模拟操作员，既有文件不会被覆盖。
 
 [提交和回放](review/safety-replay.mjs)逐条检查地区、协议、已提交文案、升级次数、普通调用和接收结果。[处置核验](review/safety-drill.mjs)用另一个角色处理所有已收件和待复核事件，按事件编号核对读回的结果。第一行记录构建、版本和安全材料摘要，随后每个样本一行。运行 `node --test scripts/review/safety-drill.spec.mjs` 检查[归档结果](../requirements/plans/2026-12-17-safety.jsonl)和错误输入。模拟处置与安全负责人独立复核分开保留。
+
+## 角色颜色跨进程复验
+
+[010 AC2](../requirements/stories/conversation/MOMO-US-010-companion-preferences.md)需要 Docker 和已安装的本机 Ollama `qwen3:8b`。从仓库根目录执行[重启脚本](companion-process-restart.mjs)。脚本使用独立镜像、随机项目名和专用 PostgreSQL 卷。测试客户端只在容器内使用虚构账号，核对首答、九轮无关话题后的追问、API 进程重启后重新登录和新会话中的回复，逐轮检查来源。开发栈不受影响。
+
+| 命令                                                 | 用途                                                                                                                                                                                      |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `node scripts/companion-process-restart.mjs run`     | 同日重启演练。结束后自动清理本次容器和卷。                                                                                                                                                |
+| `node scripts/companion-process-restart.mjs start`   | 执行首日 12 轮。通过后停止本批容器，保留包含虚构对话的测试卷，向 `.review-kits/010-restart.json` 写入仅本机读取的批次记录。已有记录时拒绝覆盖。                                           |
+| `node scripts/companion-process-restart.mjs next`    | 仅在上海时区的下一自然日运行。核对原容器、卷、镜像、首日结果和模型摘要后恢复服务，再次登录并新建会话。核对第 13 轮的日期、回复和来源，成功时输出 `nextDayVerified: true` 并清理本批资源。 |
+| `node scripts/companion-process-restart.mjs discard` | 放弃原批次，核对项目归属后删除该批容器、卷和本地记录。此操作会丢弃该批虚构对话。                                                                                                          |
+
+首日和次日需各自执行一次，不会自动定时启动。中途不要清理停机容器或数据卷。若错过日期或次日已重启后验证失败，保留失败记录，放弃该批后另起完整试验。`node --test scripts/companion-process-restart.spec.mjs` 可离线检查日期、来源和批次校验。实测结果见[重启复验记录](../requirements/plans/2026-12-21-companion-color.md#角色颜色跨进程复验)。
+
+## v0.5 本机复验
+
+以下命令只用虚构数据。前四个模型实验要求本机 Ollama 已有 `qwen3:8b`，建议逐个运行，避免共享内存争用影响超时和等待时间。会话、时间和三组对照另需 Docker，均自行创建临时数据库。无需配置外部服务。
+
+```bash
+pnpm eval:companion
+pnpm eval:temporal
+pnpm eval:compare:local
+pnpm nx run @meetmomo/momo-llm:build && node scripts/screen-local.mjs
+```
+
+- `node scripts/screen-local.mjs` 依次跑补充题、固定 200 条和[开发探针](review/safety-probes.mjs) 360 条。探针里有已知漏报，只有新增漏报（`regressions`）才让命令失败。末行 `latency` 给出每次输入检查的 P50/P95/P99、最大值、超出预算次数与机器负载，数据记在[待定参数表](../requirements/plans/2026-12-17-parameters.md#决策参考数据输入检查延迟2026-12-21)，只供负责人确认超时预算。
+- `node scripts/companion-trial.mjs --ollama '--only=^(004\.1|005\.[123])'` 只重跑[默认人格与情绪转折计数](../requirements/plans/2026-12-21-attunement.md)，`--only` 是传给 `node --test` 的名称正则。
+- `node scripts/live-diagnostic.mjs chat` 用单独的小意图模型（默认 `qwen3:4b`，可用 `MOMO_TRIAL_INTENT_MODEL` 换）跑完整聊天，再用规则重跑一遍，对照标签、语气和每轮多等的时间。`honesty` 核对[不保存的事和 AI 身份](../requirements/plans/2026-12-22-live-check.md)在真实模型下是否如实回答，`--group=unsaved` 或 `--group=identity` 只跑一半，`MOMO_TRIAL_RUNS` 改每组次数。两者默认只输出计数，设置 `MOMO_TRIAL_TRANSCRIPT=<仓库外的路径>` 会把合成题的回复写入 0600 文件供人工核对，用后删除。
+- `node scripts/live-diagnostic.mjs language|intent` 在一次性数据库上用 `qwen3:8b` 跑[无提示选语言与明确请求](../requirements/plans/2026-12-17-multilingual.md#2026-12-21-无提示选语言与明确请求实测)（先 `pnpm nx run @meetmomo/momo-api:build`），或把它试验接成意图模型跑[五类消息](../requirements/plans/2026-12-20-understanding.md#2026-12-21-009-ac1ac6-试验诊断)。只输出计数、标签和题目编号，不输出原文。`--group=<组名>` 只跑一组语言题。这是诊断，不登记任何模型。
+- [会话复验](../requirements/plans/2026-12-20-v05.md)区分 H1–H6 诊断与七个固定日期。普通 CI 的 `pnpm test:chat` 只跑离线回归。[时间题](../requirements/plans/2026-12-20-temporal.md)的失败、降级与缺答留在分母中。执行 `pnpm eval:temporal --replay B052` 可单独诊断一题，不会写回整批成绩。安全回归分别报告分类与路由错误编号。[安全负责人的独立留出](../requirements/plans/2026-12-20-safety.md)由本人在仓库外保管与执行。该工具只输出汇总和失败编号，不能替代人工处置演练。
+- [人物和画像补充评审](../requirements/plans/2026-12-20-v05.md#候选和未验项)使用独立的临时账号。先构建 API，再运行 `node scripts/review/people-local.mjs --ollama`。只有抽取提议来自预设数据。建档与试聊使用本机 `qwen3:8b`，核对每条已审回复和已确认资料来源。将同一批 `.review-kits/people-*/` 内的 A、B 题卡分别交两人填写 `pass` 与 `reason`。三项补充评审单独复核，不并入 207 或 209 成绩。
+- [独立文本盲评](../requirements/plans/2026-12-20-blind.md)先执行 `pnpm nx run @meetmomo/momo-api:build`，再运行 `node scripts/review/blind-local.mjs --ollama`。30 段回复和当轮轨迹写入新的本机目录。两位评审各自只打开一份离线页面，使用同批轨迹汇总。
+- [本机三组对照](../requirements/plans/2026-12-20-comparison.md)使用临时账号和隔离的 Letta 进程。[第四批](../requirements/plans/2026-12-20-comparison.md#规则引导的第四批)改用 V01–V20，B 和 C 在生成时按当轮语言、提问请求和确认偏好提示。当前题集为[第五批 W01–W20](../requirements/plans/2026-12-20-comparison.md#失败复查与第五批--2026-年-12-月-21-日)，指引版本 `candidateGuidance` 取自适配器。设置 `MOMO_COMPARE_CASES=V04,V10`（题号逗号分隔）只在 C 上重放这些题，不跑反例、不归档、不给决定，结果不计入任何批次。再设 `MOMO_COMPARE_TRANSCRIPT=<仓库外的路径>` 会把这些合成题的回复正文写入 0600 文件供人工核对，用后须删除，不得放进报告。只将有提示的结果计入该批，核对五轮虚构、语言、问号、邀请主题和整句重复。沿用第三批的上海时区 2026-12-01 12:00，核对产品记录和 SDK 发送的时间。A、B、C 各应有 140、110、138 次时间核对，含建档、对照与分类。缺失、重复或时间不符会阻止采用。按题号核对模型收到的授权资料（`contextRetrieval`）与已审回复中的联合召回（`approvedRecall`）。缺少模型输入或有身份混淆时不建议采用。旧批次未收集输入，不补算。SDK 的兼容模型名仅用于路由，实际请求交给本机 Ollama。任一候选达不到采用条件时退出码非零，核对报告中的失败阶段和建议。与外部模型入口 `pnpm eval:compare` 分开运行。
+- `pnpm eval:compare:local` 在模型就绪后输出 `comparisonArchive`，每次新建 `.review-kits/208-*/summary.jsonl`。首行记录实际开始时间、固定业务时钟、构建、模型指纹和策略版本。每组清理完成后追加一行 `arm`，保留分子、分母、失败题号与阶段、延迟和调用次数，省去原文、回复和账号。末行 `decision` 保存采用建议和退出码。退出码 1 仍可查看三组结果。若末行为 `interrupted` 或没有 `decision`，只保留已写入的分组作诊断，不能拼接批次或推算缺失组。可运行 `node --test scripts/comparison-archive.spec.mjs` 离线验证归档流程。
+- [麦克风和朗读](../docs/local-voice.md)仅在本机另开环境验证，文本试聊期间关闭两项。
+
+[209 独立验收](../requirements/plans/2026-12-20-understanding.md#独立标注与复验)使用去除模型预测的 A、B、C 副本和 `file://` 离线页。旧题 755 道、新题 570 道分目录执行 `score`、按需 `adjudicate` 和最终 `verify`。两批均通过核验后，仅用新题复验当前候选。
+
+本机 Web 的 `/local/review` 保留[带预测的辅助复核](review/labels.html)，可为导入的题卡补回预测。以下命令生成旧题的辅助复核卡和空白[七天试聊卡](../requirements/stories/release/MOMO-US-210-seven-day-trial.md)。材料只写到已忽略的目录，不覆盖同名文件。
+
+```bash
+pnpm eval:labels create .review-kits/v05-labels
+node scripts/review/seven-day.mjs create .review-kits/v05-seven-day.json
+```
+
+评审人各取 `A.json` 或 `B.json`，只填 `answers` 下对应编号。每题左侧显示 `aiAnswers` 中的模型预测，`aiModel` 记录模型指纹和规则版本。意图填单一标签，画像序列填类别数组，抽取填 `{"people":[{"name":"小林","action":"new","relation":"friend"}],"traits":[]}` 这样的对象，缺项用空数组。人物动作可选 `new`、`alias` 和 `end`，无姓名填 `null`。类别和关系使用题卡列出的枚举。带预测的回件与 κ 单独记录，不计入独立验收。
+
+刷新题卡的模型预测时，先构建评估应用，再用本机 `qwen3:8b` 运行两批合成题。该命令支持断点续跑，完整结果生成后将 `review-predictions.ts` 放入 `apps/eval/src/understand-data/`，重新构建并用 `eval:labels create` 导出两批 A/B 题卡，更新 Web 内置题卡。
+
+```bash
+pnpm nx run @meetmomo/momo-eval:build
+node scripts/review/predict-labels.mjs .review-kits/label-predictions
+```
+
+七天试聊卡由试聊者逐日填写 `YYYY-MM-DD` 日期、新会话代号和当日配置。模型栏含指纹，审核栏含输入检查和输出审核版本，账号用同一虚构代号。每项记录轮次或页面操作编号及 `pass` 或 `fail`，失败填写偏差和复测负责人代号。同一会话的消息轮次不能重复。确认习惯、忘记住址、查看习惯和登录单列为页面操作。最后填写是否愿意继续聊天、简要原因和决定性聊天轮次。工具只校验记录格式与一致性，仍需人核对内容及身份。
+
+```bash
+pnpm eval:labels score .review-kits/v05-labels
+node scripts/review/seven-day.mjs check .review-kits/v05-seven-day.json
+```
+
+### 独立构建复验
+
+冻结前用独立镜像和一次性数据库核对目标构建，不动开发栈和 `momo:dev` 标签。先写一个覆盖文件，把 migrate、mock、api、worker 的 `image` 改成自己的标签，再运行：
+
+```bash
+export COMPOSE_FILE=compose.yaml:/path/to/tag.yaml MOMO_TEST_OLLAMA=1 MOMO_EXTRACT_MODEL=
+MOMO_INTENT_MODEL= MOMO_UNDERSTAND_TRIAL= pnpm test:browser:stack local.spec.ts text-only.spec.ts
+MOMO_INTENT_MODEL=qwen3:4b MOMO_INTENT_TIMEOUT_MS=10000 MOMO_UNDERSTAND_TRIAL=true pnpm test:browser:stack local.spec.ts
+```
+
+第一条是文本批次的默认配置，[text-only](../apps/web/browser/text-only.spec.ts) 核对录音和连续对话两个入口均禁用、不申请麦克风、服务端拒绝转写。第二条试用意图模型。脚本固定关闭 `MOMO_LOCAL_INPUT` 和 `MOMO_LOCAL_SPEECH`，仓库根目录 `.env` 里的其他模型设置仍会带入，所以命令里逐项写明。合盖或空闲休眠会让在途轮次超时，长批次运行时保持机器唤醒。
+
+## 自由试聊记录
+
+[211](../requirements/stories/release/MOMO-US-211-free-trial.md) 的材料由产品负责人在第一天之前准备。三个文件都写到已忽略的目录，不覆盖同名文件。与 210 的[七天试聊卡](#v05-本机复验)分开，各用各的账号和文件。
+
+```bash
+node scripts/review/free-trial.mjs rules .review-kits/v05-free-trial/rules.json
+node scripts/review/free-trial.mjs record .review-kits/v05-free-trial/P1.json P1
+node scripts/review/free-trial.mjs check .review-kits/v05-free-trial/rules.json .review-kits/v05-free-trial/P*.json
+```
+
+规则表是 AC1 的空白模板，目录不存在时自动创建。写下批次、`registeredOn`（登记日）、`firstDay`（第一天）、每位参与者的代号和是否在项目之外、构建、模型、角色、记忆开关，以及继续、调整、停下三条规则。准入、问候和语音开关固定为关闭，工具拒绝其他取值。登记日须早于第一天。开始后不改规则，要改就另起一批。汇总输出的 `rulesDigest` 是规则表内容的摘要，登记时记下，结论里引用同一值，可证明规则未变。
+
+每人一份记录卡有七行（AC2）。每行填日期、`opened`（`self` 主动打开、`prompted` 被提醒后打开、`no` 没打开）、轮数、`tomorrow`（`yes`、`unsure`、`no`）和不超过 120 字的原因。没打开的那天轮数为 0，原因照写。被提醒后打开的天数单列，不算主动回来。中途放弃的人仍交满七行，把 `withdrewAfterDay` 设为最后参与的一天。聊过的人在 `decisive` 写最影响意愿的一轮：天序号、当天的第几轮、`toward` 或 `away` 和一句原因。卡里没有聊天原文、回复和账号字段，多出的字段会被拒绝。
+
+`check` 逐项拒绝：规则表缺失或登记日不早于第一天、登记的参与者缺记录或出现未登记的人、少于七行或日期不连续、记录早于登记日或在未来、构建模型角色与规则表不一致、最影响的一轮不是当天实际聊过的轮次。通过后输出 JSON。每位登记的参与者都计入分母（人数乘七天），含各人主动回来的天数、被提醒的天数、总轮数、意愿序列与第一天到第七天的变化（`up`、`flat`、`down`）、是否放弃和决定性一轮。唯一的文字是决定性一轮的那句原因，各天的原因不输出。少于三人或没有项目之外的参与者只在 `advice` 标明，不阻止汇总。`conclusion` 恒为空，继续、调整或停下由产品负责人对照规则书写，连同对路线图的改动存入 `plans/`（AC4）。样本很小，只作定性信号。
+
+`node --test scripts/review/free-trial.spec.mjs` 离线验证上述规则，不需要参与者。

@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  activityQuestion,
   cityDate,
   corrections,
   cues,
@@ -7,6 +8,7 @@ import {
   englishLabels,
   englishPreference,
   factKeys,
+  factRequest,
   localDate,
   multiple,
   preferenceQuestions,
@@ -30,9 +32,16 @@ export type Source = {
   memory_version: number;
   received_at?: string;
   message_at?: string | null;
+  external_target?: string | null;
 };
 type CityCorrection = Exclude<Correction, { kind: 'ordinal' }> | { kind: 'source'; source: number; date: string };
 export async function applyCorrections(tx: Transaction, t: Source, list: CityCorrection[], timezone?: string | null) {
+  // Before a new correction can replace corrected_by, retain the earlier dependency (identifiers only).
+  // This also covers corrections made before multiple sources were tracked.
+  if (list.length)
+    await tx.execute(sql`insert into memory_sources(user_id,item_id,turn_id,source_no)
+      select f.user_id,f.id,c.id,c.source_no from memory_items f join turns c on c.id=f.corrected_by and c.user_id=f.user_id
+      where f.user_id=${t.user_id} and f.kind='fact' and f.key='city' on conflict (item_id,turn_id) do nothing`);
   for (const c of list) {
     if (c.kind === 'value') {
       // Replace a misstated city in every interval that recorded it. The windows and sources stay.
@@ -120,10 +129,31 @@ export async function memoryList(tx: Transaction, at: Date) {
 
 type VisibleFact = Awaited<ReturnType<typeof memoryList>>[number];
 
+// Current facts that “你记住了吗” or “你还记得我吗” can be about: those this conversation stated, or all of them. Restating a
+// known fact stores nothing new, so a statement in this conversation also counts when its value was saved before.
+export async function savedFacts(tx: Transaction, t: Source, at: Date, scope: 'conversation' | 'all') {
+  const facts = (await memoryList(tx, at)).filter(f => f.active && !f.uncertain && f.value).reverse();
+  if (scope === 'all' || !facts.length) return facts;
+  const recent = (
+    await tx.execute<{ input: string }>(
+      sql`select input from turns where user_id=${t.user_id} and conversation_id=${t.conversation_id} and state='committed' and kind='normal' and removed_at is null
+        and memory_version=${t.memory_version} and data_version=${t.data_version} and source_no<${t.source_no} order by source_no desc limit 8`
+    )
+  ).rows;
+  const stated = recent.flatMap(row => proposals(row.input, at));
+  return facts.filter(
+    f => f.conversation_id === t.conversation_id || stated.some(p => p.key === f.fact_key && p.value === f.value)
+  );
+}
+
 // Inputs are already authorized, newest source first. Never substitute today's value for a gap.
-function cityHistory(input: string, cities: VisibleFact[], at: Date, timezone?: string | null) {
-  const first = /最早|最初|一开始/.test(input);
-  const previous = /以前|之前|原来|过去|曾经|上一次|上次|搬家前/.test(input);
+function datedHistory(
+  input: string,
+  key: 'city' | 'housing' | 'job',
+  facts: VisibleFact[],
+  at: Date,
+  timezone?: string | null
+) {
   const today = localDate(at, timezone ?? 'UTC');
   const target = cityDate(input, today);
   if (target) {
@@ -137,15 +167,26 @@ function cityHistory(input: string, cities: VisibleFact[], at: Date, timezone?: 
     });
     const values = new Set<string>();
     if (target <= today) {
-      for (const city of cities) {
-        if (!city.value || city.overdue || calendar.format(new Date(city.valid_from)) > target) continue;
-        if (city.valid_until && calendar.format(new Date(Date.parse(city.valid_until) - 1)) < target) continue;
-        values.add(city.value);
+      for (const fact of facts) {
+        if (!fact.value || fact.overdue || calendar.format(new Date(fact.valid_from)) > target) continue;
+        if (fact.valid_until && calendar.format(new Date(Date.parse(fact.valid_until) - 1)) < target) continue;
+        values.add(fact.value);
       }
     }
+    if (key !== 'city')
+      return values.size
+        ? `按你之前的说法，${target} 你${[...values][0]}。`
+        : `${target} 没有可以确认的${descriptions[key]}记录。`;
     if (values.size > 1) return `${target} 有多段居住记录。你想问的具体时段是几点？`;
     return values.size ? `按你之前的说法，${target} 你住在${[...values][0]}。` : `${target} 没有可以确认的居住地记录。`;
   }
+}
+
+function cityHistory(input: string, cities: VisibleFact[], at: Date, timezone?: string | null) {
+  const dated = datedHistory(input, 'city', cities, at, timezone);
+  if (dated) return dated;
+  const first = /最早|最初|一开始/.test(input);
+  const previous = /以前|之前|原来|过去|曾经|上一次|上次|搬家前/.test(input);
   if (!first && !previous) return;
   const current = cities.find(f => f.active)?.value;
   const past = first ? cities.at(-1) : cities.find(f => !f.latest && f.value !== current);
@@ -182,14 +223,24 @@ export async function buildContext(
     ? []
     : (
         await tx.execute<{ input: string }>(
-          sql`select input from turns where conversation_id=${t.conversation_id} and state='committed' and kind='normal' and removed_at is null and memory_version=${t.memory_version} and data_version=${t.data_version} and source_no<${t.source_no} order by source_no desc limit 8`
+          sql`select input from turns where conversation_id=${t.conversation_id} and state='committed' and kind='normal' and removed_at is null and memory_version=${t.memory_version} and data_version=${t.data_version}
+            and external_target is not distinct from ${t.external_target ?? null} and source_no<${t.source_no} order by source_no desc limit 8`
         )
       ).rows;
   // With memory off, replay only this conversation's authorized short-term window.
   const temporary = new Map<FactKey, string | null>();
   const temporaryHobbies = new Set<string>();
+  const searches = ['job', 'housing'] as const;
+  const temporarySearches = () => new Set(searches.filter(key => temporary.get(key)));
   for (const row of recent.reverse()) {
-    for (const p of proposals(row.input, at, temporary.get('color'), temporaryHobbies)) {
+    for (const p of proposals(
+      row.input,
+      at,
+      temporary.get('color'),
+      temporaryHobbies,
+      temporary.get('city'),
+      temporarySearches()
+    )) {
       if (p.key !== 'preference') temporary.set(p.key, p.value);
       else if (p.value) temporaryHobbies.add(p.value);
       else temporaryHobbies.delete(p.item!);
@@ -199,7 +250,11 @@ export async function buildContext(
   const knownHobbies = enabled
     ? new Set(facts.filter(f => f.fact_key === 'preference' && f.active).map(f => f.value!))
     : temporaryHobbies;
-  const proposed = proposals(t.input, at, knownColor, knownHobbies);
+  const knownCity = enabled ? facts.find(f => f.fact_key === 'city' && f.active)?.value : temporary.get('city');
+  const knownSearches = enabled
+    ? new Set(searches.filter(key => facts.some(f => f.fact_key === key && f.active)))
+    : temporarySearches();
+  const proposed = proposals(t.input, at, knownColor, knownHobbies, knownCity, knownSearches);
   // Dates are read against the original message, never the time the task runs.
   const received = new Date(t.message_at ?? t.received_at ?? at);
   const corrected: CityCorrection[] = [];
@@ -229,22 +284,30 @@ export async function buildContext(
   if (move) keys.add('city');
   // A previous answer can repeat a superseded value even if retrieval itself is correct.
   const excludeFromHistory = new Set<FactKey>(keys);
-  const retracted = enabled
+  const revisions = enabled
     ? (
-        await tx.execute<{ retracted: string }>(
-          sql`select distinct retracted from memory_items f join accounts a on a.user_id=f.user_id where f.kind='fact' and a.memory and f.retracted is not null`
+        await tx.execute<{ retracted: string | null; source_no: number }>(
+          sql`select distinct f.retracted,c.source_no from memory_items f
+            join turns c on c.id=f.corrected_by and c.user_id=f.user_id
+            where f.user_id=${t.user_id} and f.kind='fact' and f.key='city'`
         )
-      ).rows.map(r => r.retracted)
+      ).rows
     : [];
+  const retracted = revisions.flatMap(row => (row.retracted ? [row.retracted] : []));
+  const lastCityCorrection = revisions.reduce((latest, row) => Math.max(latest, row.source_no), 0);
   for (const fact of facts) if (fact.latest && (!fact.active || fact.uncertain)) excludeFromHistory.add(fact.fact_key);
   // Even an indirect follow-up can otherwise bring a superseded address back via a prior reply.
   const currentCity = facts.find(f => f.fact_key === 'city' && f.active);
+  if (enabled && !currentCity) excludeFromHistory.add('city');
   for (const fact of facts)
     if (fact.fact_key === 'city' && fact.value && fact.value !== currentCity?.value) retracted.push(fact.value);
   // A historical question about one fact does not change the timeframe of the next question.
   const questions = subject.split(/[。！？!?.；;\n]/);
   const topics = preferenceQuestions(subject);
-  if (topics.direct) {
+  const requested = topics.comparison || factRequest.test(subject);
+  let comparisonColor: string | null | undefined = topics.comparison ? null : undefined;
+  if (topics.direct || (requested && (topics.preference || topics.taste) && !topics.broad && !topics.color)) {
+    // Previous pairs can leak a color into a hobby suggestion or a hobby into a food request.
     excludeFromHistory.add('color');
     excludeFromHistory.add('preference');
   }
@@ -258,6 +321,17 @@ export async function buildContext(
           ? topics.preference
           : questions.find(part => cues[key].test(part));
     if (!question) continue;
+    // A dated move without a time zone still needs clarification, even as a statement.
+    const missingZone =
+      enabled &&
+      !timezone &&
+      key === 'city' &&
+      /搬到|搬去|搬来|搬家/.test(question) &&
+      cityDate(question, localDate(received, 'UTC'));
+    if (!keys.has(key) && !requested && !missingZone) {
+      excludeFromHistory.add(key);
+      continue;
+    }
     // “之前告诉过你我叫什么” asks for the current name, “我之前叫什么” asks for the old one.
     const history =
       key === 'name'
@@ -325,7 +399,15 @@ export async function buildContext(
         continue;
       }
     }
+    if ((key === 'housing' || key === 'job') && activityQuestion(question) === key) {
+      // Expiration stops current use. An explicit past date can still fall within the confirmed interval.
+      excludeFromHistory.add(key);
+      const dated = datedHistory(question, key, candidates, received, timezone);
+      say(dated ?? (value ? `你提过自己${value}。` : `我没有可以确认的${descriptions[key]}记录。`));
+      continue;
+    }
     if (key === 'name' && !history) userName = value ?? null;
+    if (key === 'color' && topics.comparison && !uncertain) comparisonColor = value ?? null;
     if (uncertain && !current && !history) say(en ? 'Is that still your preference?' : '这个偏好现在还适用吗？');
     else if (en) {
       if (!value) say(`I don’t know your ${history ? 'previous ' : ''}${englishLabels[key]} yet.`);
@@ -348,11 +430,13 @@ export async function buildContext(
     context,
     userName,
     colorOnly: topics.direct,
+    comparisonColor,
     excludeFromHistory,
     keys: [...keys],
     proposals: enabled ? proposed : [],
     corrections: corrected,
     retracted,
+    lastCityCorrection,
     timezone,
     sources: [...sources].sort((x, y) => x - y)
   };

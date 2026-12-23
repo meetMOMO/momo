@@ -4,6 +4,7 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { streamSSE } from 'hono/streaming';
 import { sign, verify } from 'hono/jwt';
 import { z } from 'zod';
+import { proposals } from '@meetmomo/momo-core';
 import {
   sql,
   asUser,
@@ -12,24 +13,43 @@ import {
   erase,
   deletionProgress,
   exportFile,
+  fileComplaint,
+  putFeedback,
+  withdrawFeedback,
+  listComplaints,
   memoryList,
   candidateList,
   decide,
   editPerson,
+  createManualPerson,
+  editManualPerson,
   aboutMe,
   removeConversationMemory,
-  isLocalUser
+  isLocalUser,
+  setFeatures,
+  skipOnboarding,
+  chooseOnboarding,
+  resolveOnboarding,
+  claimMemoryHint,
+  onboardingState
 } from '@meetmomo/momo-database';
 import {
+  complaintRequest,
   deletionRequest,
   deletionScope,
   loginRequest as login,
   memoryFeatures,
+  manualPerson,
+  onboardingChoice,
+  onboardingHint,
   messageRequest as message,
   personEdit,
+  replyFeedbackRequest,
   uuid,
   type AgentProfile,
   type Channels,
+  type ComplaintReceipt,
+  type ComplaintRecord,
   type Conversations,
   type Created,
   type Decision,
@@ -40,20 +60,25 @@ import {
   type History,
   type MemoryStatus,
   type ModelResponse,
+  type OnboardingHintResult,
+  type ReplyFeedback,
   type TurnAccepted
 } from '@meetmomo/momo-contract';
 import { ticket, speechConsent, streamAudio } from './speech.js';
+import { speakerEmbedding, transcribe } from './local-voice.js';
 import { inbox, greetingConsent } from './greetings.js';
-import { localLogin } from './local-account.js';
+import { changePassword, localLogin } from './local-account.js';
 import { agentInput, readAgent, saveAgent } from './agent.js';
 import { authorized, conversation, Denied, openSession, read, register, type Session } from './store.js';
 import { requireAdmission, screenInput, type Engine } from './engine.js';
 import { loginLimiter } from './login-limit.js';
+import { errorCode, logger } from '@meetmomo/momo-probe/log';
 
 const claims = { iss: 'momo-local', aud: 'momo-api' };
 
 export type LoginConfig = { key: string } & (
-  { local: true } | { local?: false; users: Map<string, { password: string; region: string }> }
+  | { local: true; warmup?: () => Promise<void> }
+  | { local?: false; users: Map<string, { password: string; region: string }>; editableAgent?: boolean }
 );
 export async function authenticate(token: string | undefined, config: LoginConfig): Promise<Session> {
   if (!token) throw new Denied(401);
@@ -77,13 +102,25 @@ export async function authenticate(token: string | undefined, config: LoginConfi
 
 export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: string) => void) {
   const db = engine.db;
+  engine.developerDiagnostics = config.local === true;
   const cookie = config.local ? 'momo_local_session' : 'momo_session';
   const path = config.local ? '/api/local' : '/api/chat';
+  const editableAgent = config.local || config.editableAgent === true;
   const app = new Hono<{ Variables: { session: Session } }>();
   const attempts = loginLimiter(() => engine.clock().getTime());
   app.onError((error, c) => {
     if (error instanceof Denied) return c.json({ error: 'unavailable' }, error.status);
     if (error instanceof z.ZodError || error instanceof SyntaxError) return c.json({ error: 'invalid_request' }, 400);
+    // The client only sees a generic 503. Keep the error class and PostgreSQL or Node code (never the message)
+    // so a database timeout can be told from a closed channel or a logic fault. Voice routes, including the speech
+    // switch and reply audio tickets, log nothing (306).
+    if (!/\/(transcribe|speaker-embedding|audio\/|speech(?:\/|$))/.test(c.req.path))
+      logger.warn('request_failed', {
+        method: c.req.method,
+        path: c.req.path,
+        error: errorCode(error),
+        cause: error instanceof Error && error.cause ? errorCode(error.cause) : null
+      });
     return c.json({ error: 'unavailable' }, 503);
   });
   app.use('*', async (c, next) => {
@@ -103,8 +140,9 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
         if (external) return c.json({ ...external, options: [external] } satisfies ModelResponse);
         return c.json({ provider: 'openai', state: 'unconfigured', model: null, options: [] } satisfies ModelResponse);
       }
-      const selected = engine.preferOpenai && external ? external : local;
-      return c.json({ ...selected, options: external ? [local, external] : [local] } satisfies ModelResponse);
+      const option = config.warmup ? { ...local, warmup: true as const } : local;
+      const selected = engine.preferOpenai && external ? external : option;
+      return c.json({ ...selected, options: external ? [option, external] : [option] } satisfies ModelResponse);
     });
   app.post('/login', async c => {
     const body: unknown = await c.req.json();
@@ -116,10 +154,11 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     attempts.check(name);
     let user: string;
     let timezone: string | undefined;
+    let credential: number | undefined;
     let region = 'unknown';
     try {
       if (config.local) {
-        ({ user, timezone } = await localLogin(db, body));
+        ({ user, timezone, credential } = await localLogin(db, body));
       } else {
         const parsed = login.parse(body);
         user = parsed.user;
@@ -141,7 +180,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     requireAdmission(engine, user);
     const id = crypto.randomUUID();
     const exp = Math.floor(Date.now() / 1000) + 3600;
-    await openSession(db, user, id, new Date(exp * 1000), region, timezone);
+    await openSession(db, user, id, new Date(exp * 1000), region, timezone, credential);
     const token = await sign({ ...claims, sub: user, jti: id, exp }, config.key, 'HS256');
     requireAdmission(engine, user);
     setCookie(c, cookie, token, { httpOnly: true, sameSite: 'Strict', path, maxAge: 3600 });
@@ -164,7 +203,22 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     await next();
     requireAdmission(engine, session.user);
   });
-  if (config.local) {
+  if (config.local && config.warmup) {
+    const warmup = config.warmup;
+    app.post('/model/warmup', async c => {
+      // No user content or client-selected model. A warm-up is never a prerequisite for sending.
+      await authorized(db, c.get('session'), async () => {}, 'share');
+      void warmup().catch(() => {});
+      return c.body(null, 204);
+    });
+  }
+  if (config.local || engine.transcribe) {
+    app.post('/transcribe', c => transcribe(engine, c.get('session'), c.req.raw));
+  }
+  if (engine.transcribe && engine.speakerModel && engine.speakerEmbedding) {
+    app.post('/speaker-embedding', c => speakerEmbedding(engine, c.get('session'), c.req.raw));
+  }
+  if (editableAgent) {
     app.put('/agent', async c => {
       const session = c.get('session');
       const profile = agentInput.parse(await c.req.json());
@@ -197,7 +251,14 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     c.json(
       (await authorized(db, c.get('session'), async (tx, a) => ({
         user: a.user_id,
-        available: engine.channels,
+        available: {
+          ...engine.channels,
+          ...(config.local || engine.transcribe ? { input: !!engine.transcribe } : {}),
+          ...(engine.localSpeech ? { localSpeech: true } : {}),
+          ...(engine.transcribe && engine.speakerEmbedding && engine.speakerModel
+            ? { speaker: engine.speakerModel }
+            : {})
+        },
         greeting: a.greeting && engine.channels.greeting,
         speech: a.speech && engine.channels.speech,
         paused: !!a.paused_at,
@@ -255,31 +316,37 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   app.put('/memory/features', async c => {
     const body = memoryFeatures.parse(await c.req.json());
     await authorized(db, c.get('session'), async (tx, a) => {
-      if (!a.memory && (body.reflection || body.events || body.people || body.traits)) throw new Denied(409);
-      for (const [feature, kind] of [
-        ['reflection', 'habit'],
-        ['events', 'event'],
-        ['people', 'person'],
-        ['traits', 'trait']
-      ] as const) {
-        if (body[feature] === undefined || body[feature] === a[feature]) continue;
-        await tx.execute(sql`update accounts set ${sql.raw(feature)}=${body[feature]} where user_id=${a.user_id}`);
-        if (!body[feature])
-          await tx.execute(
-            sql`update memory_items set state='blocked',proposal=null where user_id=${a.user_id} and kind=${kind} and state in ('proposed','collecting')`
-          );
-      }
-      const [after] = (
-        await tx.execute<{ reflection: boolean; events: boolean; people: boolean; traits: boolean }>(
-          sql`select reflection,events,people,traits from accounts where user_id=${a.user_id}`
-        )
-      ).rows;
-      if (!after!.reflection && !after!.events && !after!.people && !after!.traits)
-        await tx.execute(
-          sql`update outbox set state='cancelled',lease_until=null where user_id=${a.user_id} and operation='reflect' and state in ('queued','processing','failed')`
-        );
+      if (!(await setFeatures(tx, a, body))) throw new Denied(409);
+      await resolveOnboarding(tx, a);
     });
     return c.body(null, 204);
+  });
+  // First-run explanation (MOMO-US-112). Choosing applies the selected switches in one transaction. Skipping changes
+  // none. Either way it is decided once: later changes go through the memory page.
+  app.post('/onboarding', async c => {
+    const choice = onboardingChoice.parse(await c.req.json());
+    await authorized(db, c.get('session'), async (tx, a) => {
+      if (choice.action === 'skip') return skipOnboarding(tx, a);
+      if (!(await chooseOnboarding(tx, a, choice))) throw new Denied(409);
+    });
+    return c.body(null, 204);
+  });
+  // The one reminder for someone who skipped, after they said something Momo could remember. The page names the
+  // message it just sent. The same extraction rules that would run with memory on decide whether it qualifies, in
+  // memory only: nothing about the message is stored, and no switch changes. The reminder is claimed once.
+  app.post('/onboarding/hint', async c => {
+    const { client_message_id } = onboardingHint.parse(await c.req.json());
+    const show = await authorized(db, c.get('session'), async (tx, a) => {
+      if (onboardingState(a) !== 'skipped') return false;
+      const [turn] = (
+        await tx.execute<{ input: string | null }>(
+          sql`select input from turns where client_message_id=${client_message_id} and kind='normal' and state<>'removed' and input is not null limit 1`
+        )
+      ).rows;
+      if (!turn?.input || !proposals(turn.input, engine.clock()).length) return false;
+      return claimMemoryHint(tx, a);
+    });
+    return c.json({ show } satisfies OnboardingHintResult);
   });
   const decision = z.strictObject({
     revision: z.number().int().nonnegative(),
@@ -301,16 +368,27 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     });
   // Rename, change aliases or merge a confirmed person (MOMO-US-110 AC7). Ending and withdrawing use the candidate
   // actions; deleting one person uses the deletion preview with key `people` and the person's id.
+  app.post('/people', async c => {
+    const { name, relation } = manualPerson.parse(await c.req.json());
+    const result = await authorized(db, c.get('session'), (tx, a) => createManualPerson(tx, a, name, relation));
+    if (!result) throw new Denied(409);
+    return c.json(result, 201);
+  });
   app.post('/people/:id', async c => {
     const id = uuid.parse(c.req.param('id'));
     const edit = personEdit.parse(await c.req.json());
-    const result = await authorized(db, c.get('session'), (tx, a) => editPerson(tx, a, id, edit));
+    const result = await authorized(db, c.get('session'), async (tx, a) => {
+      return (await editPerson(tx, a, id, edit)) ?? (await editManualPerson(tx, a, id, edit));
+    });
     if (!result) throw new Denied(409);
     return c.json(result satisfies Decision);
   });
   app.put('/memory', async c => {
     const { enabled } = z.strictObject({ enabled: z.boolean() }).parse(await c.req.json());
-    await authorized(db, c.get('session'), (tx, a) => consent(tx, a, enabled));
+    await authorized(db, c.get('session'), async (tx, a) => {
+      await consent(tx, a, enabled);
+      await resolveOnboarding(tx, a);
+    });
     return c.body(null, 204);
   });
   app.post('/deletions/preview', async c => {
@@ -343,6 +421,44 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     const { id, expires } = await authorized(db, c.get('session'), (tx, a) => exportFile(tx, a, engine.clock()));
     return c.json({ id, expires: expires.toISOString() } satisfies ExportTicket, 202);
   });
+  // Complaints, appeals and exit requests (MOMO-US-013 AC5). Filing returns a number and when an answer is due. The
+  // text is stored for the account alone: it reaches no model, job or log, and a full deletion clears it.
+  app.post('/complaints', async c => {
+    const filing = complaintRequest.parse(await c.req.json());
+    const receipt = await authorized(db, c.get('session'), (tx, a) =>
+      fileComplaint(tx, a, { kind: filing.kind, category: filing.category, text: filing.text }, engine.clock())
+    );
+    if (!receipt) return c.json({ error: 'complaint_limit' }, 429);
+    return c.json(receipt satisfies ComplaintReceipt, 201);
+  });
+  app.get('/complaints', async c =>
+    c.json(
+      (await authorized(
+        db,
+        c.get('session'),
+        tx => listComplaints(tx, c.get('session').user),
+        'share'
+      )) satisfies ComplaintRecord[]
+    )
+  );
+  // Feedback on one delivered reply (MOMO-US-012). It touches the feedback row and nothing else: it does not change
+  // the reply, the turn, the screening or the account, queues no job and wakes no worker, so feedback on a safety
+  // notice is an appeal with a number and can never alter how that turn was handled or add a normal reply.
+  app.put('/replies/:reply/feedback', async c => {
+    const reply = uuid.parse(c.req.param('reply'));
+    const request = replyFeedbackRequest.parse(await c.req.json());
+    const result = await authorized(db, c.get('session'), (tx, a) =>
+      putFeedback(tx, a, reply, request, engine.clock())
+    );
+    if (result === 'missing') throw new Denied(404);
+    if (result === 'invalid') return c.json({ error: 'invalid_request' }, 400);
+    return c.json(result satisfies ReplyFeedback);
+  });
+  app.delete('/replies/:reply/feedback', async c => {
+    const reply = uuid.parse(c.req.param('reply'));
+    if (!(await authorized(db, c.get('session'), (tx, a) => withdrawFeedback(tx, a, reply)))) throw new Denied(404);
+    return c.body(null, 204);
+  });
   app.get('/exports/:id', async c => {
     const id = uuid.parse(c.req.param('id'));
     const file = await authorized(
@@ -360,6 +476,22 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     c.header('Content-Disposition', 'attachment; filename="momo.json"');
     return c.json(file.body);
   });
+  // Local accounts only. The failure budget is the login one, so a stolen login cannot guess the password here
+  // without the owner's attempts running out too. Every other login of the account ends with the change.
+  if (config.local)
+    app.post('/password', async c => {
+      const s = c.get('session');
+      const name = s.user.replace(/^local:/, '');
+      attempts.check(name);
+      try {
+        await changePassword(db, s, await c.req.json());
+      } catch (error) {
+        if (error instanceof Denied && error.status === 403) attempts.fail(name);
+        throw error;
+      }
+      attempts.clear(name);
+      return c.body(null, 204);
+    });
   app.post('/logout', async c => {
     const s = c.get('session');
     deleteCookie(c, cookie, { path });
@@ -369,9 +501,10 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   app.get('/conversations', async c => {
     const s = c.get('session');
     return c.json(
-      (await authorized(db, s, async tx => ({
+      (await authorized(db, s, async (tx, a) => ({
         user: s.user,
-        ...(config.local ? { agent: await readAgent(tx, s.user) } : {}),
+        ...(editableAgent ? { agent: await readAgent(tx, s.user) } : {}),
+        onboarding: onboardingState(a),
         conversations: (
           await tx.execute<{ id: string; created_at: string }>(
             sql`select id,created_at from conversations where revoked_at is null order by created_at desc`
@@ -395,14 +528,18 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     if (body.externalModel !== external?.model) throw new Denied(409);
     // Capture the speaker's calendar before screening. A retry keeps the original message and calendar.
     const messageAt = engine.clock();
-    const { registered, zone } = await authorized(db, s, async (tx, a) => {
+    const { registered, zone, speechVersion } = await authorized(db, s, async (tx, a) => {
       await conversation(tx, id);
       const registered = (
         await tx.execute(
           sql`select 1 from turns where conversation_id=${id} and client_message_id=${body.client_message_id}`
         )
       ).rowCount;
-      return { registered, zone: a.memory ? a.timezone : null };
+      return {
+        registered,
+        zone: a.memory ? a.timezone : null,
+        speechVersion: engine.localSpeech && a.speech ? a.speech_version : undefined
+      };
     });
     requireAdmission(engine, s.user);
     // The receiver chosen for this turn also checks it, so a local outage does not block the external path.
@@ -424,7 +561,8 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
         engine.clock(),
         external?.target,
         screenMs,
-        { messageAt, zone }
+        { messageAt, zone },
+        speechVersion
       );
     });
     if (result.state === 'queued' || result.state === 'processing') wake(s.user);
@@ -444,7 +582,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
         c.get('session'),
         async (tx, a) =>
           ({
-            ...(await read(tx, id, after)),
+            ...(await read(tx, id, after, a)),
             dataVersion: a.data_version
           }) satisfies History,
         'share'
@@ -456,9 +594,25 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     const id = uuid.parse(c.req.param('id'));
     // Read-only and repeated every 400 ms: a shared lock keeps it from queueing behind the account's other work.
     const status = () => authorized(db, s, tx => conversation(tx, id), 'share');
-    await status();
+    const { id: conversationId } = await status();
     const response = streamSSE(c, async stream => {
       let revision = -1;
+      // Subscribe before reading so a commit during status() or writeSSE() also interrupts the wait.
+      const key = `${s.user}/${conversationId}`;
+      const listeners = engine.commitListeners;
+      let change = config.local || engine.localSpeech ? Promise.withResolvers<void>() : undefined;
+      const signal = () => change?.resolve();
+      const unsubscribe = () => {
+        const group = listeners.get(key);
+        if (group?.delete(signal) && !group.size) listeners.delete(key);
+        signal();
+      };
+      if (change) {
+        const group = listeners.get(key) ?? new Set<() => void>();
+        group.add(signal);
+        listeners.set(key, group);
+        stream.onAbort(unsubscribe);
+      }
       try {
         while (!stream.aborted && !stream.closed) {
           const current = await status();
@@ -467,10 +621,17 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
             revision = current.revision;
             await stream.writeSSE({ event: 'change', data: JSON.stringify({ revision }) });
           }
-          await stream.sleep(400);
+          if (change) {
+            const timer = setTimeout(signal, 400);
+            await change.promise;
+            clearTimeout(timer);
+            change = Promise.withResolvers<void>();
+          } else await stream.sleep(400);
         }
       } catch {
         if (!stream.aborted) await stream.writeSSE({ event: 'unavailable', data: '{}' });
+      } finally {
+        if (change) unsubscribe();
       }
     });
     response.headers.set('Cache-Control', 'private, no-store');

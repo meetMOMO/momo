@@ -104,7 +104,8 @@ export async function runBrowser(api, mode, scenarios, afterRound) {
     async (browser, baseURL) => {
       const speech = mode === 'speech';
       async function open(i) {
-        const page = await browser.newPage({ baseURL });
+        // Fresh profiles follow the browser language. This benchmark uses Chinese labels throughout.
+        const page = await browser.newPage({ baseURL, locale: 'zh-CN' });
         const req = page.request;
         const headers = { 'X-Momo': 'chat' };
         const login = await req.post('/api/chat/login', {
@@ -139,6 +140,8 @@ export async function runBrowser(api, mode, scenarios, afterRound) {
           });
         });
         if (speech) {
+          const enabled = await req.put('/api/chat/speech', { headers, data: { enabled: true } });
+          assert.equal(enabled.status(), 204);
           await page.addInitScript(() => {
             document.addEventListener(
               'canplay',
@@ -160,13 +163,19 @@ export async function runBrowser(api, mode, scenarios, afterRound) {
             };
           });
         }
+        const channelsLoaded = speech
+          ? page.waitForResponse(response => {
+              const url = new URL(response.url());
+              return url.pathname === '/api/chat/channels' && response.status() === 200;
+            })
+          : undefined;
         await page.goto(`/chat/${id}`);
         await page.getByLabel('消息', { exact: true }).waitFor();
-        if (speech) {
-          const check = page.getByLabel(/自动朗读/);
-          await check.click();
-          await check.waitFor();
-          await page.waitForFunction(() => document.querySelector('.channel-panel input')?.checked);
+        if (channelsLoaded) {
+          await channelsLoaded;
+          await page.evaluate(
+            () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          );
         }
         return { page, i, id };
       }
@@ -190,12 +199,6 @@ export async function runBrowser(api, mode, scenarios, afterRound) {
           result.start = start;
           result.elapsed = (await page.evaluate(id => window.displayTimes[id], reply)) - start;
           result.outcome = (await article.getAttribute('data-reply-kind')) === 'normal' ? 'normal' : 'fallback';
-          const text = await article.locator('p').last().innerText();
-          result.length = (text.match(/\p{Script=Han}/gu) ?? []).length;
-          if (scenario) {
-            assert.ok(text.includes(scenario.expected), scenario.id);
-            result.text = text;
-          }
           if (speech) {
             await page.waitForFunction(start => window.canplayTime >= start, start, { timeout: 5000 });
             const ready = await page.evaluate(() => window.canplayTime);
@@ -212,6 +215,13 @@ export async function runBrowser(api, mode, scenarios, afterRound) {
             }
             const stop = article.getByRole('button', { name: '停止朗读' });
             if (await stop.isVisible()) await stop.click();
+          }
+          // The first paint can be a prefix. Verify the complete reply after playback stops.
+          const text = await article.locator('p').last().innerText();
+          result.length = (text.match(/\p{Script=Han}/gu) ?? []).length;
+          if (scenario) {
+            assert.ok(text.includes(scenario.expected), scenario.id);
+            result.text = text;
           }
         } catch (error) {
           if (result.outcome === 'normal' && speech)

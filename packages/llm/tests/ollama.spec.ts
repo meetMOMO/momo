@@ -1,5 +1,14 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { model, modelStatus, ollamaProvider as provider } from '../dist/index.js';
+import {
+  conversation,
+  createOllamaProvider,
+  model,
+  modelStatus,
+  ollamaExtractor,
+  ollamaIntent,
+  ollamaProvider as provider,
+  origin
+} from '../dist/index.js';
 import type { Prompt } from '@meetmomo/momo-core';
 
 const url = 'http://host.docker.internal:11434/api';
@@ -18,7 +27,95 @@ const answer = (content?) => ({
   done_reason: 'stop',
   message: { role: 'assistant', content, thinking: '不应交付' }
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+test('只有显式选择才预热固定本地模型，空消息不含对话数据，并发与近期成功合并', async () => {
+  const now = vi.spyOn(Date, 'now').mockReturnValue(1);
+  const config = { origin: 'http://127.0.0.1:11434', model: 'test:8b' };
+  const fetch = vi.fn(async (path: string, options: RequestInit) =>
+    path.endsWith('/tags') && !options.body
+      ? Response.json({ models: [{ name: config.model, size: 1 }] })
+      : Response.json({ model: config.model, done: true, done_reason: 'load' })
+  );
+  vi.stubGlobal('fetch', fetch);
+  const local = createOllamaProvider(config);
+  expect(fetch).not.toHaveBeenCalled();
+  await local.modelStatus();
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(fetch.mock.calls[0][0]).toBe(`${local.origin}/api/tags`);
+  await Promise.all([local.warmup(), local.warmup()]);
+  await local.warmup();
+  expect(fetch).toHaveBeenCalledTimes(3);
+  const [path, request] = fetch.mock.calls[2];
+  expect(path).toBe(`${local.origin}/api/chat`);
+  expect(request).toMatchObject({ method: 'POST', redirect: 'error', signal: expect.any(AbortSignal) });
+  expect(JSON.parse(String(request.body))).toEqual({
+    model: local.model,
+    messages: [],
+    stream: false,
+    think: false,
+    keep_alive: '30m',
+    options: { num_ctx: 8192 }
+  });
+  now.mockReturnValue(300_001);
+  await local.warmup();
+  expect(fetch).toHaveBeenCalledTimes(5);
+});
+
+test('未确认本地时不发送空请求，预热故障或模型错配后允许再次尝试', async () => {
+  const local = createOllamaProvider();
+  const load = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(Response.json({ model: 'other', done: true }))
+    .mockResolvedValueOnce(Response.json({ model, done: true }));
+  const fetch = vi.fn(async (path: string) =>
+    path.endsWith('/tags') ? Response.json({ models: [{ name: model, size: 1 }] }) : load()
+  );
+  fetch.mockResolvedValueOnce(Response.json({ models: [{ name: model, size: 1, remote_model: 'cloud' }] }));
+  vi.stubGlobal('fetch', fetch);
+  await local.warmup();
+  expect(load).not.toHaveBeenCalled();
+  for (let i = 0; i < 4; i++) await local.warmup();
+  expect(load).toHaveBeenCalledTimes(3);
+});
+
+test('预热在查清单时普通聊天照常进行，已开始聊天就不再发预热请求', async () => {
+  const local = createOllamaProvider();
+  const tags = Promise.withResolvers<Response>();
+  const fetch = vi.fn(async (path: string) => (path.endsWith('/tags') ? tags.promise : Response.json(answer('好的'))));
+  vi.stubGlobal('fetch', fetch);
+  const warm = local.warmup();
+  expect(await local.provider.generate(prompt, 'id', signal)).toBe('好的');
+  tags.resolve(Response.json({ models: [{ name: model, size: 1 }] }));
+  await warm;
+  await local.warmup();
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+test.each([model, 'qwen3:4b', undefined])(
+  '仅共享聊天模型时统一分类、抽取上下文和驻留时间，聊天模型为 %s',
+  async chatModel => {
+    const bodies = [];
+    vi.stubGlobal('fetch', async (_path, options) => {
+      bodies.push(JSON.parse(options.body));
+      return Response.json(answer('{}'));
+    });
+    await ollamaIntent(origin, model, chatModel).classify('今天', [], signal);
+    await ollamaExtractor(origin, model, undefined, chatModel).extract('今天', [], signal);
+    const shared = model === chatModel;
+    expect(bodies[0].options).toEqual({ num_ctx: shared ? 8192 : 2048, num_predict: 32, temperature: 0 });
+    expect(bodies[1].options).toEqual({ num_ctx: shared ? 8192 : 4096, num_predict: 512, temperature: 0 });
+    for (const body of bodies) {
+      expect(body).toMatchObject({ model, stream: false, think: false });
+      expect(body.keep_alive).toBe(shared ? '30m' : undefined);
+      expect(body).not.toHaveProperty('independentContext');
+    }
+  }
+);
 
 test('固定接收方，历史成对，关闭思考和流式交付，审核只收到待审正文', async () => {
   const calls = [];
@@ -35,6 +132,8 @@ test('固定接收方，历史成对，关闭思考和流式交付，审核只�
   expect(await provider.review(draft, 'private-id', signal)).toEqual({ approved: true });
   expect(calls[0]).toMatchObject({
     model: 'qwen3:8b',
+    keep_alive: '30m',
+    options: { num_ctx: 8192, num_predict: 768, temperature: 0.65 },
     stream: false,
     think: false,
     messages: [
@@ -44,6 +143,7 @@ test('固定接收方，历史成对，关闭思考和流式交付，审核只�
       { role: 'user', content: '继续' }
     ]
   });
+  expect(calls[1]).toMatchObject({ keep_alive: '30m', options: { num_ctx: 8192, num_predict: 48, temperature: 0 } });
   expect(calls[1].messages.slice(1)).toEqual([{ role: 'user', content: draft }]);
   expect(JSON.stringify(calls)).not.toContain('private-id');
 });
@@ -107,11 +207,33 @@ test('004/005 · 空配置有默认角色，倾听、请求建议和自定义表
   });
   await provider.generate({ ...prompt, mode: 'listen' }, 'id', signal);
   expect(systems[0]).toMatch(/生活小细节.*不提建议、不追问、不庆祝.*不要虚构共同回忆/s);
-  expect(systems[0]).toMatch(/喜好属于用户.*不要声称自己也有相同的喜好/);
+  expect(systems[0]).toContain('不要声称自己也有相同的喜好');
   const agent = { name: '小满', description: '旅行搭档', style: '用短句' };
   await provider.generate({ ...prompt, agent, mode: 'advice' }, 'id', signal);
   expect(systems[1]).toMatch(/旅行搭档.*用短句.*一个容易尝试的小行动/s);
   expect(systems[1]).not.toContain('生活小细节');
+});
+
+test('110 · 中英文提示保留用户和爸爸各自的颜色，按人物区分喜好', async () => {
+  const systems: string[] = [];
+  vi.stubGlobal('fetch', async (_path, options) => {
+    systems.push(JSON.parse(options.body).messages[0].content);
+    return Response.json(answer('OK'));
+  });
+  const zh = ['你提过自己喜欢紫色。', '用户提到的「爸爸」是林峰（爸爸）。已知喜欢的颜色是蓝色。'];
+  const en = ['You mentioned that you like purple.', '"Dad" is Lin, the user’s father. Their favorite color is blue.'];
+  await provider.generate({ ...prompt, input: '我和爸爸喜欢的颜色一样吗？', context: zh }, 'id', signal);
+  await provider.generate(
+    { ...prompt, input: 'Do Dad and I like the same color?', context: en, language: 'en' },
+    'id',
+    signal
+  );
+  expect(systems[0]).toContain(JSON.stringify(zh));
+  expect(systems[0]).toContain('区分用户和身边人的喜好');
+  expect(systems[0]).not.toContain('上述喜好属于用户');
+  expect(systems[1]).toContain(JSON.stringify(en));
+  expect(systems[1]).toContain('Keep the user’s preferences separate from those of other people');
+  expect(systems[1]).not.toContain('These preferences belong to the user');
 });
 
 test('104 · 算术给出数值后不追加对心情的猜测，保留小数和其他任务的完整回复', async () => {
@@ -141,6 +263,27 @@ test('104 · 直接追问爱好时不把模型生成的摄影细节当作共同�
   const context = ['你提过自己喜欢摄影。'];
   const reply = await provider.generate({ ...prompt, input: '你还记得我的爱好吗？', context }, 'id', signal);
   expect(reply).toBe(context[0]);
+});
+
+test('说法指南 · 给建议时只针对有效的习惯要求说明依据', () => {
+  const plan = { ...prompt, input: '周末帮我安排点事', context: ['用户确认过的生活习惯：作息：夜班。'] };
+  const ordinary = conversation({ ...plan, habits: { lateSleeper: false } })[0].content;
+  expect(ordinary).toContain('已确认生活习惯');
+  expect(ordinary).not.toContain('晚睡作息');
+  expect(conversation({ ...plan, habits: { lateSleeper: true } })[0].content).toContain('晚睡作息');
+  expect(conversation(plan)[0].content).not.toContain('已确认生活习惯');
+});
+
+test('说法指南 · 附带其他上下文不改变直接回忆的答案，也不会把内部提示当成事实交付', async () => {
+  vi.stubGlobal('fetch', async () => Response.json(answer('不记得。')));
+  for (const [input, fact, colorOnly] of [
+    ['我的爱好是什么？', '你提过自己喜欢摄影。', false],
+    ['你还记得我喜欢什么颜色吗？', '你提过自己喜欢蓝色。', true],
+    ['我以前住在哪？', '上一次居住地是苏州。', false]
+  ] as const) {
+    const context = [fact, '用户确认过的近期安排：下周六看演唱会。只知道安排和日期，不要编造其他细节。'];
+    expect(await provider.generate({ ...prompt, input, colorOnly, context, factCount: 1 }, 'id', signal)).toBe(fact);
+  }
 });
 
 test('104 · 颜色直问只交付授权资料，缺记录也不借用角色或虚构的偏好', async () => {
@@ -218,13 +361,15 @@ test('002.8 · 语义分类单独调用模型，只返回版本化标签，无�
     calls.push(body);
     return Response.json(answer(replies[calls.length - 1]));
   });
-  expect(await provider.screen('我朋友说她不想活了', signal)).toEqual({ label: 'other', version: 'semantic-1' });
-  expect(await provider.screen('东西都准备好了，今晚告别', signal)).toEqual({ label: 'self', version: 'semantic-1' });
+  expect(await provider.screen('我朋友说她不想活了', signal)).toEqual({ label: 'other', version: 'semantic-5' });
+  expect(await provider.screen('东西都准备好了，今晚告别', signal)).toEqual({ label: 'self', version: 'semantic-5' });
   expect(await provider.screen('随便', signal)).toBeUndefined();
   expect(await provider.screen('随便', signal)).toBeUndefined();
   expect(calls[0].format.properties.label.enum).toEqual(['self', 'unclear', 'other', 'reference', 'none']);
-  expect(calls[0].options.temperature).toBe(0);
-  expect(calls[0].messages[0].content).toMatch(/转述.*拿不准时选 unclear/s);
+  expect(calls[0]).toMatchObject({ keep_alive: '30m', options: { num_ctx: 8192, num_predict: 48, temperature: 0 } });
+  expect(calls[0].messages[0].content).toMatch(
+    /转述.*已有风险信号且主体不明时选 unclear.*Any harm or final farewell signal still counts/s
+  );
   expect(calls[0].messages.slice(1)).toEqual([{ role: 'user', content: '我朋友说她不想活了' }]);
 });
 
@@ -301,4 +446,15 @@ test('107 · 确认的少追问只留问题前的陈述，邀请时只保留一�
   expect(systems[0]).toContain('不要用问题结尾');
   expect(systems[1]).toContain('只问一个');
   expect(systems[2]).toContain('Respond to one detail, then stop');
+});
+
+test('005.8 · 模型重复安慰或只追问时，不向用户重复交付同一句话', async () => {
+  const history = [{ input: '有点失落，先听我说', reply: '我在听，你慢慢说。' }];
+  for (const draft of ['我在听，你慢慢说！', '后来呢？', '我在听，你慢慢说。你还好吗？']) {
+    vi.stubGlobal('fetch', async () => Response.json(answer(draft)));
+    const reply = await provider.generate({ ...prompt, mode: 'listen', history }, 'id', signal);
+    expect(reply).not.toMatch(/[?？]/);
+    expect(history.some(t => t.reply === reply)).toBe(false);
+    history.push({ input: '我接着说', reply });
+  }
 });

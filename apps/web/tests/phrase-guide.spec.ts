@@ -4,15 +4,18 @@ import {
   cues,
   eventProposals,
   extractionSignal,
+  factRequest,
   fewerQuestionsNow,
   habitRequest,
   invitesQuestion,
   localReply,
+  mayRecallEvent,
   mentionedPeople,
   overlaps,
   preferenceQuestions,
   proposals,
   questionText,
+  replyLanguage,
   resolveDate,
   ruleIntent,
   usesProfile,
@@ -23,52 +26,24 @@ import { guideHobbies, phraseGuide, type RuleId } from '../src/phrase-guide-data
 
 // The chat's phrase guide may only promise what the rules do. Every hit must fire its rule and every miss must
 // not, using the rule functions the API and the Worker call, in one fixed world: Friday 2026-12-18 in Shanghai,
-// blue as the current color, running as a current hobby, a confirmed concert next Saturday, and two confirmed
-// people (sister 林悦 and partner 阿杰).
+// blue as the current color, running as a current hobby, both searches on record, a confirmed concert next Saturday, and three confirmed
+// people (sister 林悦, partner 阿杰 and dad).
 const at = new Date('2026-12-18T02:00:00Z');
 const zone = 'Asia/Shanghai';
 const color = '蓝色';
 const hobbies = new Set(['跑步']);
+const searches = new Set(['job', 'housing']);
 const upcoming = [{ id: 'event-1', title: '看演唱会', date: resolveDate('下周六', at, zone)! }];
 const known: KnownPerson[] = [
   { id: 'person-1', name: '林悦', aliases: ['我姐'], relation: 'sibling' },
-  { id: 'person-2', name: '阿杰', aliases: ['男朋友'], relation: 'partner' }
+  { id: 'person-2', name: '阿杰', aliases: ['男朋友'], relation: 'partner' },
+  { id: 'person-3', name: null, aliases: ['爸爸'], relation: 'father', favoriteColor: '蓝色' }
 ];
 
-// What a faithful extraction model returns for each people and trait example. The validator in core decides
-// whether it becomes a suggestion, as it does for the real model's output.
-const person = (mention: string, name: string | null, relation: string, evidence: string, polarity = 'affirm') => ({
-  mention,
-  name,
-  relation,
-  polarity,
-  speaker: 'self',
-  evidence,
-  confidence: 0.9
-});
-const trait = (category: string, value: string, stability: string, evidence: string) => ({
-  category,
-  value,
-  stability,
-  evidence,
-  confidence: 0.9
-});
-const claims: Record<string, { people?: object[]; traits?: object[] }> = {
-  我同事小王今天请我喝奶茶: { people: [person('同事小王', '小王', 'colleague', '我同事小王今天请我喝奶茶')] },
-  我家的猫叫团子: { people: [person('我家的猫', '团子', 'pet', '我家的猫叫团子')] },
-  我和阿杰分手了: { people: [person('阿杰', '阿杰', 'partner', '我和阿杰分手了', 'end')] },
-  '我一直是夜猫子，基本凌晨两点才睡': { traits: [trait('routine', '夜猫子', 'stated_stable', '我一直是夜猫子')] },
-  我从来不吃辣: { traits: [trait('diet', '不吃辣', 'stated_stable', '我从来不吃辣')] },
-  我一直远程办公: { traits: [trait('work_style', '远程办公', 'stated_stable', '我一直远程办公')] },
-  我每天早上六点起床跑步: { traits: [trait('routine', '早起跑步', 'recurring', '我每天早上六点起床跑步')] }
-};
-// The Worker asks the model only when the pre-filter finds a person or trait cue.
-function extraction(text: string) {
-  const signal = extractionSignal(text, known);
-  if (!signal.people && !signal.traits) return { people: [], traits: [] };
-  const claim = claims[text];
-  if (!claim) throw new Error(`Add what a faithful extraction model returns for “${text}”`);
-  return validateExtraction(text, JSON.stringify({ people: [], traits: [], ...claim }), known);
+// Exercise the path available without an extraction model. A model omitting the claim
+// must not turn a green guide example into a silent miss in the worker.
+function extraction(text: string, people: KnownPerson[] = []) {
+  return validateExtraction(text, { people: [], traits: [] }, people);
 }
 
 // buildContext's cues: a question that names a recorded detail (not a statement that records one), and the
@@ -77,9 +52,10 @@ const asksPast = /以前|之前|原来|过去|曾经|最早|最初|一开始|昨
 function recalls(text: string) {
   const topics = preferenceQuestions(text);
   const named = Object.values(cues).some(cue => cue.test(text)) || !!topics.color || !!topics.preference;
-  return named && !proposals(text, at).length;
+  return named && factRequest.test(text) && !proposals(text, at).length;
 }
-const fact = (text: string, ...keys: string[]) => proposals(text, at, color, hobbies).some(p => keys.includes(p.key));
+const fact = (text: string, ...keys: string[]) =>
+  proposals(text, at, color, hobbies, null, searches).some(p => keys.includes(p.key));
 const mode = (text: string) => localReply(text, 'warm').mode;
 
 const checks: Record<RuleId, (text: string) => boolean> = {
@@ -98,15 +74,18 @@ const checks: Record<RuleId, (text: string) => boolean> = {
   noQuestion: text => fewerQuestionsNow(text) && !invitesQuestion(text),
   oneQuestion: text => invitesQuestion(text),
   task: text => ruleIntent(text) === 'task',
-  language: text => questionText(text) !== text.trim(),
+  language: text =>
+    questionText(text) !== text.trim() && replyLanguage(text) === (text.includes('英文') ? 'en' : 'zh-CN'),
   event: text => eventProposals(text, at, zone).some(e => !e.proposal.replaces),
   reschedule: text => eventProposals(text, at, zone, upcoming).some(e => !!e.proposal.replaces),
-  eventMention: text => upcoming.some(e => overlaps(e.title, text) || overlaps(text, e.title)),
+  eventMention: text => mayRecallEvent(text) && upcoming.some(e => overlaps(e.title, text)),
   habit: text => habitRequest(text),
-  person: text => extraction(text).people.some(p => p.action === 'new'),
-  personEnd: text => extraction(text).people.some(p => p.action === 'end'),
+  person: text => extraction(text, known).people.some(p => p.action === 'new'),
+  personColor: text =>
+    extraction(text).people.some(p => p.action === 'new' && !!p.favoriteColor) && !fact(text, 'color'),
+  personEnd: text => extraction(text, known).people.some(p => p.action === 'end'),
   personMention: text => mentionedPeople(text, known).single.length > 0,
-  trait: text => extraction(text).traits.length > 0,
+  trait: text => extraction(text, known).traits.length > 0,
   // Confirmed traits are read only for a turn the rules mark as a plan or advice (engine.ts).
   traitUse: text => usesProfile(ruleIntent(text) ?? 'other', text),
   // Nothing in the rules catches these, so only an intent model changes the reply.

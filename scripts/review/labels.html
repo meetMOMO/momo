@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; connect-src 'self'; style-src 'self'; script-src 'self'; form-action 'none'; base-uri 'none'"
+  />
+  <title>Momo · 独立标注</title>
+  <link rel="stylesheet" href="./labels.css" />
+
+  <main>
+    <header>
+      <div><strong>Momo</strong> 独立标注</div>
+      <span class="bar">
+        <input type="file" id="file" accept=".json" hidden />
+        <button id="open" type="button">导入题卡或进度文件</button>
+        <button id="download" hidden>导出进度</button>
+      </span>
+    </header>
+    <div id="intro">
+      <small>理解层评审 · 新题 v0.5 · 仅在本机处理</small>
+      <h1>对照 AI，标出期望答案</h1>
+      <p>新版 570 道题会直接加载。每次确认后，进度自动保存在当前浏览器，下次打开会从上次未完成的位置继续。</p>
+      <p>左侧显示题卡附带的 AI 当前答案。请根据题目规则，在右侧填写你认为应该得到的期望答案。</p>
+      <p>页面不会上传。完成全部题目后仍可导出 JSON 回件交给组织者。</p>
+    </div>
+    <div id="workspace" hidden>
+      <nav>
+        <span id="status" aria-live="polite"></span>
+        <div class="bar">
+          <input id="number" type="number" min="1" aria-label="题号" />
+          <button id="jump">跳转</button>
+          <button id="blank">下一道未填题</button>
+        </div>
+      </nav>
+      <progress id="progress" aria-label="完成进度"></progress>
+      <form id="form" autocomplete="off">
+        <section>
+          <small id="meta"></small>
+          <h1 id="title" tabindex="-1"></h1>
+          <div id="known"></div>
+          <div id="text"></div>
+          <p id="hint"></p>
+          <div id="answer-compare" aria-label="答案对照">
+            <article class="answer-panel ai-panel">
+              <div class="panel-kicker">AI 当前答案</div>
+              <div id="ai-answer" class="answer-value"></div>
+              <small id="ai-source"></small>
+            </article>
+            <article class="answer-panel expected-panel">
+              <div class="panel-kicker">期望答案</div>
+              <div id="expected-answer" class="answer-value"></div>
+              <small>你的人工标注会保存到回件</small>
+            </article>
+          </div>
+          <div id="annotation" class="annotation-area">
+            <div class="annotation-heading">
+              <span>填写期望答案</span>
+              <small>按规则选择或添加候选</small>
+            </div>
+            <div id="options"></div>
+            <div id="rows"></div>
+          </div>
+          <div class="bar" id="add">
+            <button type="button" id="person">添加人物</button>
+            <button type="button" id="trait">添加画像</button>
+            <label><input id="none" type="checkbox" />没有候选</label>
+          </div>
+        </section>
+        <footer>
+          <div class="bar">
+            <button type="button" id="prev">上一题</button>
+            <button type="button" id="next">下一题</button>
+          </div>
+          <button class="primary" id="save">确认并继续</button>
+        </footer>
+      </form>
+      <small>确认后自动保存到本机。完成后请下载 JSON 回件交给组织者。</small>
+    </div>
+    <p id="message" role="status"></p>
+  </main>
+  <script src="./labels.js" defer></script>
+</html>

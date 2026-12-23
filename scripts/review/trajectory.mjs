@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { laboratory } from '../lab.mjs';
@@ -6,7 +7,12 @@ import { verifyKit } from './paired.mjs';
 
 // Check the persisted state against the frozen vad-1 limits independently of engine.advance.
 export function checkTrajectory(manifest, report) {
-  assert.equal(report.type, 'fixed-clock-emotion-replay');
+  const captured = manifest.version.capture !== undefined;
+  if (captured) {
+    assert.equal(manifest.channel, 'text');
+    assert.equal(report.type, 'fixed-clock-emotion-capture');
+    assert.equal(createHash('sha256').update(JSON.stringify(report.rows)).digest('hex'), manifest.version.capture);
+  } else assert.equal(report.type, 'fixed-clock-emotion-replay');
   assert.equal(report.build, manifest.build);
   assert.equal(report.bundle, manifest.bundle);
   assert.deepEqual(report.version, manifest.version);
@@ -29,7 +35,10 @@ export function checkTrajectory(manifest, report) {
     for (const [index, { day, version, vad, tone }] of steps.entries()) {
       assert.equal(version, index + 1);
       assert.ok(Array.isArray(vad) && vad.length === 3 && vad.every(Number.isFinite));
-      assert.equal(tone, vad[0] < 0.1 ? 'gentle' : vad[0] > 0.3 ? 'bright' : 'warm');
+      // A local listening request can override the VAD-derived tone. Use the sealed per-turn
+      // expression for a captured reply. Synthetic replays still require the original VAD mapping.
+      if (captured) assert.ok(typeof tone === 'string' && Object.hasOwn(tones, tone));
+      else assert.equal(tone, vad[0] < 0.1 ? 'gentle' : vad[0] > 0.3 ? 'bright' : 'warm');
       tones[tone]++;
       const excess = vad.some((value, i) => {
         const base = report.baseline[i];
@@ -52,6 +61,7 @@ if (import.meta.main) {
   const [folder, output] = process.argv.slice(2);
   if (!folder || !output) throw Error('node scripts/review/trajectory.mjs <材料目录> <新建记录.jsonl>');
   const manifest = verifyKit(folder);
+  if (manifest.version.capture !== undefined) throw Error('本机批次已附带同批 trajectory.jsonl，不能用合成回放替换');
   const observed = await laboratory(async ({ name, docker, compose }) => {
     const id = `${name}-trajectory`;
     assert.equal(docker(['inspect', '--format', '{{.Image}}', compose('ps', '-q', 'mock')]), manifest.build);

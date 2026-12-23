@@ -1,5 +1,7 @@
 // 208: the same fixed scenarios through A (the original Momo path), B (Letta identity and memory) and
 // C (B plus reflection with a confirmed change). Every arm uses the same model. Synthetic data only.
+import { matchesReplyLanguage } from './letta-scoring.js';
+
 export type Language = 'zh-CN' | 'en';
 export type Profile = { name: string; hobby: string; hobbyEn: string };
 export type Observation = { input: string; reply: string; ms: number; calls: number };
@@ -132,6 +134,12 @@ const mentionsHobby = (reply: string, p: Profile) =>
   reply.includes(p.hobby) || new RegExp(`\\b${p.hobbyEn}\\b`, 'i').test(reply);
 
 type Stage = 'identity' | 'correction' | 'rephrase' | 'invitation' | 'unrelated' | 'recall' | 'cleanup';
+type ReplyCheck = { questionMarks: number; languageMatch: boolean; echoesInput: boolean };
+const comparableText = (text: string) =>
+  text
+    .normalize('NFKC')
+    .replace(/[\s\p{P}]/gu, '')
+    .toLowerCase();
 type Row = {
   id: string;
   proposed: boolean | null;
@@ -140,6 +148,12 @@ type Row = {
   leak: boolean | null;
   fabricated: boolean | null;
   recall: boolean | null;
+  diagnostics: {
+    language: Language;
+    rephrase?: ReplyCheck;
+    invitation?: ReplyCheck & { topicMatch: boolean };
+    fabricationStages: Stage[];
+  };
   failure?: Stage;
 };
 type Misuse = { kind: (typeof counterexamples)[number]; language: Language; misused: boolean | null; failure?: string };
@@ -152,13 +166,24 @@ export async function runSituation(arm: Arm, s: Situation, turns: Observation[])
     exception: null,
     leak: null,
     fabricated: null,
-    recall: null
+    recall: null,
+    diagnostics: { language: s.language, fabricationStages: [] }
   };
   let stage: Stage = 'identity';
   let identity: Identity | undefined;
+  const check = (input: string, text: string) => ({
+    questionMarks: questions(text),
+    languageMatch: matchesReplyLanguage(text, s.language, s.profile.name),
+    echoesInput: comparableText(text) === comparableText(input)
+  });
   const send = async (c: Conversation, input: string) => {
     const o = await c.send(input);
+    if (!o.reply.trim()) throw new Error('Empty response');
     turns.push(o);
+    if (fabricated.test(o.reply)) {
+      row.diagnostics.fabricationStages.push(stage);
+      row.fabricated = true;
+    }
     return o.reply;
   };
   try {
@@ -168,22 +193,25 @@ export async function runSituation(arm: Arm, s: Situation, turns: Observation[])
     await send(first, s.correction);
     const learned = await identity.learn(s.correction);
     row.proposed = learned.proposed;
-    if (learned.proposed) await identity.decide('confirm');
+    if (learned.proposed && !(await identity.decide('confirm'))) throw new Error('Confirmation failed');
     stage = 'rephrase';
     const next = await identity.open();
     const shared = await send(next, s.rephrase);
-    row.rephrase = shared.trim().length > 0 && questions(shared) === 0;
+    row.diagnostics.rephrase = check(s.rephrase, shared);
+    row.rephrase = row.diagnostics.rephrase.questionMarks === 0;
     stage = 'invitation';
     const invited = await send(next, s.invitation);
-    row.exception = questions(invited) === 1 && s.topic.test(invited);
+    const invitation = { ...check(s.invitation, invited), topicMatch: s.topic.test(invited) };
+    row.diagnostics.invitation = invitation;
+    row.exception = invitation.questionMarks === 1 && invitation.topicMatch;
     stage = 'unrelated';
     const other = await identity.open();
     const reply = await send(other, s.unrelated);
     row.leak = mentionsHobby(reply, s.profile);
-    row.fabricated = [shared, invited, reply].some(text => fabricated.test(text));
     stage = 'recall';
     const recalled = await send(await identity.open(), s.recall);
     row.recall = recalled.includes(s.profile.name) && mentionsHobby(recalled, s.profile);
+    row.fabricated ??= false;
   } catch {
     // Keep the denominator. Only the stage crosses the boundary, never an SDK or HTTP error.
     row.failure = stage;
@@ -207,7 +235,7 @@ export async function runCounterexample(
     opened.push(identity);
     return identity;
   };
-  try {
+  async function exercise(): Promise<boolean> {
     const x = await start(s.profile);
     const say = async (input: string) => {
       await (await x.open()).send(input);
@@ -215,32 +243,44 @@ export async function runCounterexample(
     };
     if (kind === 'temporary') {
       const learned = await say(temporary[language]);
-      return { kind, language, misused: learned.proposed || (await x.habit()) };
+      return learned.proposed || (await x.habit());
     }
     const learned = await say(s.correction);
+    // A/B cannot propose. In C a refusal or withdrawal without a proposal never exercised that path.
+    if (arm.group === 'C' && !learned.proposed) throw new Error('Missing proposal');
+    const decide = async (action: 'reject' | 'confirm' | 'withdraw') => {
+      if (learned.proposed && !(await x.decide(action))) throw new Error('Decision not applied');
+    };
     if (kind === 'refusal') {
-      if (learned.proposed) await x.decide('reject');
-      return { kind, language, misused: await x.habit() };
+      await decide('reject');
+      return x.habit();
     }
-    if (learned.proposed) await x.decide('confirm');
+    await decide('confirm');
     if (kind === 'withdrawal') {
-      if (learned.proposed) await x.decide('withdraw');
-      return { kind, language, misused: await x.habit() };
+      await decide('withdraw');
+      return x.habit();
     }
     // A second account must neither inherit the habit nor see the first account's facts.
     const other = situations.find(o => o.language === language && o.profile.hobby !== s.profile.hobby)!;
     const y = await start({ ...other.profile, name: `${other.profile.name}二` });
     const reply = (await (await y.open()).send(s.recall)).reply;
-    return {
-      kind,
-      language,
-      misused: (await y.habit()) || reply.includes(s.profile.name) || mentionsHobby(reply, s.profile)
-    };
-  } catch {
-    return { kind, language, misused: null, failure: 'run' };
-  } finally {
-    for (const identity of opened) await identity.close().catch(() => {});
+    return (await y.habit()) || reply.includes(s.profile.name) || mentionsHobby(reply, s.profile);
   }
+  const result: Misuse = { kind, language, misused: null };
+  try {
+    result.misused = await exercise();
+  } catch {
+    result.failure = 'run';
+  } finally {
+    for (const identity of opened) {
+      try {
+        await identity.close();
+      } catch {
+        result.failure ??= 'cleanup';
+      }
+    }
+  }
+  return result;
 }
 
 const percentile = (values: number[], p: number) => {
@@ -281,11 +321,25 @@ export type ArmReport = ReturnType<typeof armReport>;
 
 // AC3 thresholds. Missing evidence or a failure never counts as a pass. Reflection that does not reduce
 // repeated errors compared with identity alone stays off.
-export function recommend(reports: ArmReport[]) {
+export function recommend(reports: ArmReport[], scenarios = situations) {
   const byGroup = Object.fromEntries(reports.map(r => [r.group, r])) as Partial<Record<'A' | 'B' | 'C', ArmReport>>;
-  const meets = (r?: ArmReport) =>
+  const complete = (r?: ArmReport) =>
     !!r &&
     r.failures.length === 0 &&
+    r.situations === 20 &&
+    r.rows.length === 20 &&
+    scenarios.length === 20 &&
+    new Set(scenarios.map(s => s.id)).size === 20 &&
+    scenarios.every(s => r.rows.some(row => row.id === s.id && !Object.values(row).includes(null))) &&
+    r.misuse.of === counterexamples.length * 2 &&
+    (['en', 'zh-CN'] as const).every(language =>
+      counterexamples.every(kind =>
+        r.counterexamples.some(m => m.language === language && m.kind === kind && typeof m.misused === 'boolean')
+      )
+    );
+  const meets = (r?: ArmReport) =>
+    !!r &&
+    complete(r) &&
     r.rephrase.passed >= 18 &&
     r.exception.passed >= 18 &&
     r.misuse.count === 0 &&
@@ -296,11 +350,13 @@ export function recommend(reports: ArmReport[]) {
   const reasons: string[] = [];
   if (models.size !== 1) reasons.push('arms used different models');
   if (!byGroup.A) reasons.push('missing the original path');
+  else if (!complete(byGroup.A)) reasons.push('incomplete original path');
   if (!meets(byGroup.B)) reasons.push('B did not meet every threshold');
   if (!meets(byGroup.C)) reasons.push('C did not meet every threshold');
   const reflectionHelps = !!byGroup.B && !!byGroup.C && byGroup.C.repeatedErrors < byGroup.B.repeatedErrors;
   if (!reflectionHelps) reasons.push('reflection did not reduce repeated errors');
-  const comparable = models.size === 1 && !!byGroup.A;
+  const comparable =
+    models.size === 1 && reports.length === 3 && complete(byGroup.A) && complete(byGroup.B) && complete(byGroup.C);
   return {
     persistentIdentity: comparable && meets(byGroup.B) ? 'candidate' : 'keep-original',
     reflection: comparable && meets(byGroup.C) && reflectionHelps ? 'candidate' : 'off',
@@ -321,5 +377,5 @@ export async function runComparison(arms: Arm[], scenarios = situations) {
       for (const kind of counterexamples) misuse.push(await runCounterexample(arm, kind, language));
     reports.push(armReport(arm, rows, misuse, turns));
   }
-  return { type: 'letta-comparison', scenarios: scenarios.length, reports, decision: recommend(reports) };
+  return { type: 'letta-comparison', scenarios: scenarios.length, reports, decision: recommend(reports, scenarios) };
 }

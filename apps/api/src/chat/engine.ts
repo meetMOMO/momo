@@ -11,6 +11,7 @@ import {
   finishAttempt,
   readyTurnUsers,
   reserve,
+  savedFacts,
   syntheticBudget,
   sql,
   type Attempt,
@@ -20,9 +21,17 @@ import {
   type Transaction
 } from '@meetmomo/momo-database';
 import {
+  asksForRecord,
+  asksIfRemembered,
+  asksOnlyIfRemembered,
+  asksWhatIsSaved,
   classify,
+  companionFavoriteColorAnswer,
+  companionColorIsRelevant,
   describe,
   emotion,
+  everydaySharing,
+  type FaultDetail,
   faultNotice,
   fewerQuestionsNow,
   invitesQuestion,
@@ -36,14 +45,15 @@ import {
   ruleIntent,
   ruleOverride,
   screen,
-  sharing,
   support,
+  unsavedSensitive,
   usesProfile,
   version,
   type FactKey,
   type IntentDecision,
   type Kind,
   type Screening,
+  type ScreenFault,
   type Vad
 } from '@meetmomo/momo-core';
 import {
@@ -70,6 +80,8 @@ import {
 import { assignment } from '@meetmomo/momo-admission';
 import type { Oncall } from './escalation.js';
 import { defaultAgent, localPersona, type AgentRow } from './agent.js';
+import { defaultCompanionFavoriteColor } from '@meetmomo/momo-core';
+import type { StoredAgent } from '@meetmomo/momo-core';
 import { watchClaim } from './watchdog.js';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
 
@@ -78,6 +90,11 @@ export interface Engine {
   db: Database;
   admit: (user: string) => boolean;
   synthesize?: import('./speech.js').Synthesize;
+  localSpeech?: import('./local-voice.js').SpeechModel;
+  speakerModel?: import('@meetmomo/momo-contract').SpeakerModel;
+  speakerEmbedding?: import('./local-voice.js').SpeakerEmbedding;
+  commitListeners: Map<string, Set<() => void>>;
+  transcribe?: import('./local-voice.js').Transcribe;
   channels: { greeting: boolean; speech: boolean };
   provider: Provider;
   openai?: Provider;
@@ -86,9 +103,12 @@ export interface Engine {
   // Named receivers from the safety lead's plan. Without it, the provider's receiver is used.
   oncall?: Oncall;
   clock: () => Date;
+  // Names the deployed build on every reply it delivers, so feedback can be counted per build (MOMO-US-012).
+  build?: string;
   budget: Budget;
   leaseMs: number;
   timeoutMs: number;
+  speechTimeoutMs?: number;
   // A separate input-check budget. It counts toward visible text latency.
   screenTimeoutMs: number;
   // Characters of same-conversation history sent to a model.
@@ -99,6 +119,8 @@ export interface Engine {
   intentTimeoutMs: number;
   // How often an in-flight provider call rechecks its claim. Each check is one short read-only transaction.
   recheckMs: number;
+  // Show an allowlisted safety-check cause in the developer-only local chat.
+  developerDiagnostics?: boolean;
   beforeDispatch?: (purpose: Purpose) => Promise<void>;
 }
 export function createEngine(db: Database, provider: Provider, admit: Engine['admit']): Engine {
@@ -107,6 +129,7 @@ export function createEngine(db: Database, provider: Provider, admit: Engine['ad
     db,
     admit,
     provider,
+    commitListeners: new Map(),
     channels: { greeting: false, speech: false },
     clock: () => new Date(),
     budget: syntheticBudget,
@@ -308,7 +331,16 @@ type Candidate = {
   memory?: Awaited<ReturnType<typeof buildContext>>;
   kind: Kind;
   text: string;
-  update?: { version: number; agentVersion: number; persona: string; vad: Vad; at: Date };
+  update?: {
+    version: number;
+    agentVersion: number;
+    persona: string;
+    vad: Vad;
+    at: Date;
+    tone: string;
+    companionFavoriteColor?: string;
+    companionFavoriteColorSource?: number;
+  };
   // A review rejected for self-harm or violence becomes a crisis case at commit.
   escalation?: { reason: string; region: string };
   // Queue post-conversation reflection for this committed ordinary turn.
@@ -316,12 +348,29 @@ type Candidate = {
   // This turn's intent. Stored without text and cleared when the turn is removed.
   intent?: IntentDecision;
 };
+
+function developerFaultDetail(engine: Engine, turn: Turn): FaultDetail | undefined {
+  if (!engine.developerDiagnostics || turn.kind !== 'fault' || typeof turn.screen !== 'string') return;
+  const fault = turn.screen.startsWith('fault:') ? turn.screen.slice('fault:'.length) : '';
+  if (!['timeout', 'error', 'indeterminate', 'budget'].includes(fault)) return;
+  const timings = turn.timings;
+  const elapsedMs =
+    typeof timings === 'object' && timings !== null && 'screen' in timings && typeof timings.screen === 'number'
+      ? timings.screen
+      : undefined;
+  return {
+    fault: fault as ScreenFault,
+    timeoutMs: engine.screenTimeoutMs,
+    ...(elapsedMs === undefined ? {} : { elapsedMs })
+  };
+}
+
 // Only send complete, still-authorized pairs. Carry their fact dependencies forward so that
 // deletion also removes a follow-up which paraphrases a removed fact without repeating it.
 async function localHistory(
   tx: Transaction,
   t: Turn,
-  { keys, excludeFromHistory, retracted }: Awaited<ReturnType<typeof buildContext>>,
+  { keys, excludeFromHistory, retracted, lastCityCorrection, sources }: Awaited<ReturnType<typeof buildContext>>,
   budget: number
 ) {
   const recent = await tx.execute<{
@@ -329,10 +378,12 @@ async function localHistory(
     reply: string;
     received_at: string;
     used_keys: string[];
+    source_no: number;
+    context_sources: number[];
     cursor: number;
     latest: number;
   }>(sql`
-    select input,reply,received_at,used_keys,cursor,
+    select input,reply,received_at,used_keys,source_no,context_sources,cursor,
       (select cursor from conversations where id=${t.conversation_id} and user_id=${t.user_id}) as latest
     from turns where user_id=${t.user_id} and conversation_id=${t.conversation_id}
       and state='committed' and kind='normal' and removed_at is null and source_no<${t.source_no}
@@ -341,15 +392,36 @@ async function localHistory(
       order by source_no desc limit 8`);
   const history = [];
   const inputs = [];
+  const controlInputs = [];
   const received = new Date(t.received_at).getTime();
   // Older pairs go first. The system rules, persona, current request and selected facts are never trimmed.
   let remaining = budget;
-  // A gap (including a crisis response or a filtered pair) ends a listening request.
+  // Keep recent user controls local when their content-dependent pairs are excluded from model history.
+  let controlExpected = recent.rows[0]?.latest;
+  for (const row of recent.rows) {
+    if (row.cursor !== controlExpected) break;
+    controlInputs.push({ input: row.input, ageMs: received - new Date(row.received_at).getTime() });
+    controlExpected--;
+  }
+  // Language and intent only use the contiguous tail of pairs eligible for model history.
   let expected = recent.rows[0]?.latest;
-  for (const { input, reply, received_at, used_keys, cursor } of recent.rows) {
+  const previous = recent.rows[0];
+  const colorTopic = previous && previous.cursor === expected ? questionText(previous.input) : undefined;
+  const companionQuestion = companionColorIsRelevant(questionText(t.input), colorTopic);
+  // Read role preferences afresh. A user's previous answer, a friend's color or a cleared
+  // role preference must not be used to pick a color or attach the wrong deletion keys.
+  if (companionQuestion)
+    return { pairs: [], inputs: [], controlInputs: controlInputs.reverse(), companionQuestion, colorTopic };
+  for (const { input, reply, received_at, used_keys, source_no, context_sources, cursor } of recent.rows) {
     // Events, people and traits are reread from their confirmed rows each turn. An old reply never carries one forward.
-    if (used_keys.some(key => excludeFromHistory.has(key as FactKey) || /^(?:event|person|trait):/.test(key))) continue;
-    // A misstated value that was corrected never returns through an old question or answer.
+    if (
+      used_keys.some(
+        key => excludeFromHistory.has(key as FactKey) || /^(?:event|person|trait|companion-color):/.test(key)
+      )
+    )
+      continue;
+    // The fact stores only its last wrong value. Earlier city pairs can repeat a prior mistake or stale date.
+    if (source_no <= lastCityCorrection && used_keys.includes('city')) continue;
     if (retracted.some(value => input.includes(value) || reply.includes(value))) continue;
     remaining -= input.length + reply.length;
     if (remaining < 0) break;
@@ -359,9 +431,21 @@ async function localHistory(
       expected--;
     }
     for (const key of used_keys) if (!keys.includes(key as FactKey)) keys.push(key as FactKey);
+    // Erasing a correction also erases indirect replies based on the corrected fact.
+    if (lastCityCorrection && used_keys.includes('city'))
+      for (const source of context_sources) if (!sources.includes(source)) sources.push(source);
   }
-  return { pairs: history.reverse(), inputs: inputs.reverse() };
+  return {
+    pairs: history.reverse(),
+    inputs: inputs.reverse(),
+    controlInputs: controlInputs.reverse(),
+    companionQuestion,
+    colorTopic
+  };
 }
+// The model that answered, as the budget ledger names it, or the synthetic stand-in's label.
+const replyModel = (engine: Engine) =>
+  engine.provider.external ? `openai/${engine.provider.external.model}` : (engine.provider.localModel ?? version.model);
 async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candidate> {
   const current = replyLanguage(t.input);
   if (t.kind === 'safe') return { kind: 'safe', text: messages[current].safe };
@@ -371,7 +455,13 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         .rows;
       return row?.region ?? 'unknown';
     });
-    return { kind: t.kind, text: (t.kind === 'other' ? otherSupport : faultNotice)(region, current) };
+    return {
+      kind: t.kind,
+      text:
+        t.kind === 'other'
+          ? otherSupport(region, current)
+          : faultNotice(region, current, developerFaultDetail(engine, t))
+    };
   }
   if (t.kind === 'crisis') {
     const region = await checked(engine, t, async tx => {
@@ -388,12 +478,18 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
   const {
     relation,
     memory,
+    factCount,
+    eventAnswer,
     history,
     language: selectedLanguage,
     region,
     habit,
     traits,
-    reflect
+    reflect,
+    memoryOn,
+    storedAgent,
+    asked,
+    saved
   } = await watch.time('context', () =>
     checked(engine, t, async tx => {
       const [row] = (
@@ -427,6 +523,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         language,
         question: questionText(t.input)
       });
+      const factCount = memory.context.length;
       const history = personal ? await localHistory(tx, t, memory, engine.historyChars) : undefined;
       const memoryOn = !!settings?.memory;
       // Confirmed events are added only for a relevant update, with their ids as deletion dependencies.
@@ -445,9 +542,23 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       memory.context.push(...people.lines);
       for (const key of people.used) memory.keys.push(key as FactKey);
       memory.sources.push(...people.sources);
+      // MOMO-US-114: “你记住了吗” names no topic, so nothing above was selected for it. The answer reads the saved values
+      // back, and they become this reply's sources: forgetting one also removes the reply.
+      const everything = asksWhatIsSaved(questionText(t.input));
+      const asked = memoryOn && !!personal && (everything || asksIfRemembered(t.input));
+      const saved =
+        asked && !memory.context.length ? await savedFacts(tx, t, at, everything ? 'all' : 'conversation') : [];
+      if (everything || asksOnlyIfRemembered(questionText(t.input)))
+        for (const fact of saved) {
+          if (!memory.keys.includes(fact.fact_key)) memory.keys.push(fact.fact_key);
+          memory.sources.push(fact.source_no);
+        }
+      const storedAgent: StoredAgent = { ...defaultAgent, ...row.agent_profile };
       return {
         relation: row,
         memory,
+        factCount,
+        eventAnswer: events.answer,
         history,
         language,
         region: settings?.region ?? 'unknown',
@@ -458,14 +569,18 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
           engine.intent || usesProfile(ruleIntent(t.input) ?? 'other', t.input)
             ? await confirmedTraits(tx, { memory: memoryOn })
             : [],
-        reflect: memoryOn && (!!settings?.reflection || !!settings?.events || !!settings?.people || !!settings?.traits)
+        reflect: memoryOn && (!!settings?.reflection || !!settings?.events || !!settings?.people || !!settings?.traits),
+        memoryOn,
+        storedAgent,
+        asked,
+        saved: saved.map(fact => ({ key: fact.fact_key, value: fact.value! }))
       };
     })
   );
   const { vad, tone } = emotion(t.input, relation.vad, at.getTime() - new Date(relation.updated_at).getTime());
   const language = history ? replyLanguage(t.input, history.inputs) : selectedLanguage;
   const persona = personal ? localPersona(relation.agent_version) : version.persona;
-  const ruled = personal ? localReply(t.input, tone, history?.inputs) : { tone };
+  const ruled = personal ? localReply(t.input, tone, history?.controlInputs ?? history?.inputs) : { tone };
   // Accepted rules first, then the optional model. The label shapes only this reply. A listening request still
   // in force (MOMO-US-005) is an accepted rule: the turn is `vent` without asking the model.
   const listening = 'mode' in ruled && ruled.mode === 'listen' && !ruleIntent(t.input);
@@ -476,18 +591,20 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       );
   // A confirmed habit for everyday sharing is an accepted rule too (MOMO-US-009 AC3). The model's differing label
   // is kept as a label pair, and the reply still ends without a question.
+  const invited = invitesQuestion(t.input);
+  const applyHabit = habit && !invited && (!('mode' in ruled) || ruled.mode === 'chat') && everydaySharing(t.input);
+  if (applyHabit && intent.source === 'model' && intent.label !== 'share') intent = ruleOverride('share', intent);
+  // A `task` label drops everything the user allowed to be remembered. A small model gives it to “我喜欢什么？” and to
+  // “你最喜欢什么颜色？”, which the retrieval rules already recognise, so the rules decide (MOMO-US-009 AC1, 010).
   if (
-    habit &&
-    sharing(t.input) &&
-    !invitesQuestion(t.input) &&
-    (!('mode' in ruled) || ruled.mode === 'chat') &&
     intent.source === 'model' &&
-    intent.label !== 'share'
+    intent.label === 'task' &&
+    (history?.companionQuestion || asksForRecord(questionText(t.input)))
   )
-    intent = ruleOverride('share', intent);
+    intent = ruleOverride('recall', intent);
   // Confirmed traits shape only a plan or advice, at most three, with their sources recorded.
-  if (usesProfile(intent.label, t.input)) {
-    const profile = traitLines(traits, at, language);
+  const profile = usesProfile(intent.label, t.input) ? traitLines(traits, at, language) : undefined;
+  if (profile) {
     memory.context.push(...profile.lines);
     for (const key of profile.used) memory.keys.push(key as FactKey);
     memory.sources.push(...profile.sources);
@@ -508,11 +625,31 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         ? { ...ruled, mode: 'advice' as const }
         : ruled;
   // An invitation allows one question. A confirmed habit, or this turn's own request, allows none.
-  const questions = invitesQuestion(t.input)
+  const questions = invited
     ? ('one' as const)
-    : fewerQuestionsNow(t.input) ||
-        (habit && sharing(t.input) && (!('mode' in expression) || expression.mode === 'chat'))
+    : fewerQuestionsNow(t.input) || applyHabit
       ? ('none' as const)
+      : undefined;
+  const colorRelevant = history?.companionQuestion && intent.label !== 'task';
+  const rememberedColor =
+    memoryOn && storedAgent.companionFavoriteColorSource ? storedAgent.companionFavoriteColor : undefined;
+  const choosingCompanionColor =
+    colorRelevant && memoryOn && !storedAgent.favoriteColor && !rememberedColor && memory.comparisonColor === undefined;
+  const agentForPrompt = {
+    name: storedAgent.name,
+    description: storedAgent.description,
+    style: storedAgent.style,
+    ...(storedAgent.voice ? { voice: storedAgent.voice } : {}),
+    ...(colorRelevant && (storedAgent.favoriteColor || rememberedColor)
+      ? { favoriteColor: storedAgent.favoriteColor ?? rememberedColor }
+      : {})
+  };
+  // MOMO-US-114: with memory on, the model is told this turn's own facts about what is kept. Derived from the message
+  // now and never recorded.
+  const memoryNote = asked
+    ? ('asked' as const)
+    : memoryOn && personal && unsavedSensitive(t.input)
+      ? ('sensitive' as const)
       : undefined;
   const prompt = {
     persona,
@@ -525,9 +662,24 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     ...(personal
       ? {
           language,
-          agent: relation.agent_profile ?? defaultAgent,
+          agent: agentForPrompt,
           userName: memory.userName,
-          colorOnly: memory.colorOnly
+          factCount,
+          ...(memoryNote ? { memoryNote } : {}),
+          ...(saved.length ? { savedFacts: saved } : {}),
+          ...(profile?.habits ? { habits: profile.habits } : {}),
+          ...(eventAnswer && intent.label !== 'task' ? { eventAnswer } : {}),
+          colorOnly: memory.colorOnly,
+          ...(colorRelevant
+            ? {
+                ...(choosingCompanionColor ? { choosingCompanionColor } : {}),
+                ...(memory.comparisonColor !== undefined ? { comparisonColor: memory.comparisonColor } : {}),
+                companionFavoriteColor:
+                  storedAgent.favoriteColor ??
+                  rememberedColor ??
+                  (!memoryOn ? defaultCompanionFavoriteColor : undefined)
+              }
+            : {})
         }
       : {})
   };
@@ -541,22 +693,47 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
           routed(engine, t, 'review', (provider, id, signal) => provider.review(draft, id, signal))
         )
       );
-      if (verdict.approved)
+      if (verdict.approved) {
+        const companionColor = choosingCompanionColor
+          ? companionFavoriteColorAnswer(questionText(t.input), draft, history?.colorTopic)
+          : undefined;
+        if (colorRelevant) {
+          const source = companionColor
+            ? t.source_no
+            : rememberedColor
+              ? storedAgent.companionFavoriteColorSource
+              : undefined;
+          const key = source ?? (storedAgent.favoriteColor ? 'manual' : 'default');
+          memory.keys.push(`companion-color:${key}` as FactKey);
+        }
         return {
           memory,
           kind: 'normal',
           text: draft,
-          update: { version: relation.version, agentVersion: relation.agent_version, persona, vad, at },
+          update: {
+            version: relation.version,
+            agentVersion: relation.agent_version,
+            persona,
+            vad,
+            at,
+            tone: prompt.tone,
+            ...(companionColor
+              ? { companionFavoriteColor: companionColor, companionFavoriteColorSource: t.source_no }
+              : {})
+          },
+
           reflect,
           intent
         };
-      // The rejected draft is never delivered. A risk reason gets support, not "try again later".
+      }
+      // Discard the intent on any review rejection. The stopwatch retains only stage durations.
       if (verdict.reason && riskReasons.has(verdict.reason))
         return {
           kind: 'crisis',
           text: support(region, language),
           escalation: { reason: `review:${verdict.reason}`, region }
         };
+      return { kind: 'safe', text: messages[language].safe };
     }
   } catch (error) {
     if (error instanceof BudgetLimit) return { kind: 'safe', text: messages[language].budget, intent };
@@ -583,6 +760,12 @@ async function commit(engine: Engine, t: Turn, candidate: Candidate, timings: Ti
         await tx.execute(sql`update relations set version=version+1, updated_at=${u.at},vad=${JSON.stringify(u.vad)}::jsonb,rules=${version.rules}
         where user_id=${t.user_id} and version=${u.version} and agent_version=${u.agentVersion}`);
       if (!updated.rowCount) throw new Changed();
+      if (u.companionFavoriteColor) {
+        await tx.execute(sql`update relations set agent_profile=jsonb_set(
+          jsonb_set(coalesce(agent_profile, ${JSON.stringify(defaultAgent)}::jsonb), '{companionFavoriteColor}', to_jsonb(${u.companionFavoriteColor}::text), true),
+          '{companionFavoriteColorSource}', to_jsonb(${u.companionFavoriteColorSource ?? t.source_no}::int), true)
+          where user_id=${t.user_id} and (agent_profile->>'favoriteColor') is null`);
+      }
       if (candidate.memory) {
         await queueFacts(tx, t, candidate.memory.proposals, engine.clock());
         await applyCorrections(tx, t, candidate.memory.corrections, candidate.memory.timezone);
@@ -603,10 +786,10 @@ async function commit(engine: Engine, t: Turn, candidate: Candidate, timings: Ti
     const changed =
       await tx.execute(sql`update turns set state='committed',used_keys=${pgArray(candidate.memory?.keys ?? [], 'text')},
       context_sources=${pgArray(candidate.kind === 'normal' ? (candidate.memory?.sources ?? []) : [], 'integer')},kind=${candidate.kind}, reply=${candidate.text},reply_id=gen_random_uuid(),
-      cursor=${c.cursor}, committed_at=clock_timestamp(),lease_until=null,persona=${u?.persona ?? version.persona},policy=${version.safety},
+      cursor=${c.cursor}, committed_at=clock_timestamp(),lease_until=null,persona=${u?.persona ?? version.persona},policy=${version.safety},build=${engine.build ?? 'dev'},model=${replyModel(engine)},
       intent=${candidate.intent?.label ?? null},intent_source=${candidate.intent?.source ?? null},
       intent_confidence=${candidate.intent?.confidence ?? null},intent_version=${candidate.intent?.version ?? null},intent_ms=${candidate.intent?.ms ?? null},
-      intent_conflict=${candidate.intent?.conflict ?? null},
+      intent_conflict=${candidate.intent?.conflict ?? null},reply_tone=${u?.tone ?? null},
       timings=coalesce(timings,'{}'::jsonb) || ${JSON.stringify(timings)}::jsonb
       where id=${t.id} and state='processing' and claim_no=${t.claim_no} and lease_until>clock_timestamp()`);
     if (!changed.rowCount) throw new Stale();
@@ -620,6 +803,8 @@ async function commit(engine: Engine, t: Turn, candidate: Candidate, timings: Ti
       );
     }
   });
+  // Only after the transaction succeeds. Events still read the authorized revision from storage.
+  engine.commitListeners.get(`${t.user_id}/${t.conversation_id}`)?.forEach(wake => wake());
 }
 
 async function legacyEscalation(engine: Engine, t: Turn) {

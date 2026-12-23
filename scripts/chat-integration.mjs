@@ -1,5 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { globSync } from 'node:fs';
+import { join } from 'node:path';
 import { root } from './workspace.mjs';
 
 // Fresh database per run. Consumers are driven by the tests to make races reproducible.
@@ -8,19 +10,29 @@ const compose = (...args) => execFileSync('docker', ['compose', '-p', name, ...a
 try {
   compose('up', '-d', '--wait', 'postgres', 'mock');
   compose('run', '--no-deps', '--rm', 'migrate');
-  compose(
-    'run',
-    '--no-deps',
-    '--rm',
-    '-T',
-    '-e',
-    'TEST_WORKER_URL=postgres://momo_worker:local-worker@postgres/momo',
-    'api',
-    'node',
-    '--test',
-    '--test-timeout=30000',
-    'apps/api/tests/*.integration.ts'
-  );
+  const runTests = files =>
+    compose(
+      'run',
+      '--no-deps',
+      '--rm',
+      '-T',
+      '-e',
+      'TEST_WORKER_URL=postgres://momo_worker:local-worker@postgres/momo',
+      'api',
+      'node',
+      '--test',
+      // Bound concurrent test files sharing one Postgres. In-test races still run in parallel.
+      '--test-concurrency=2',
+      '--test-timeout=30000',
+      ...files.map(name => 'apps/api/tests/' + name)
+    );
+  // latency_health spans every tenant. A concurrent erasure can cancel the count
+  // increment being measured, even when both operations behave correctly.
+  const latency = 'latency.integration.ts';
+  const files = globSync('*.integration.ts', { cwd: join(root, 'apps/api/tests') }).sort();
+  if (!files.includes(latency) || files.length < 2) throw new Error('Missing integration suites');
+  runTests([latency]);
+  runTests(files.filter(name => name !== latency));
   // Only the offline test process receives operator access. Runtime services never get this connection.
   compose(
     'run',

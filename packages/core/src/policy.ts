@@ -1,6 +1,9 @@
 import { version } from '@meetmomo/momo-admission';
-import { adviceRequest, listenRequest } from './understanding.js';
+import { invitesQuestion, sharing } from './events.js';
+import { reportsHardship, reportsTriumph, statesFeeling } from './feelings.js';
+import { adviceRequest, listenRequest, planRequest, ruleIntent } from './understanding.js';
 import type { ReplyLanguage } from './language.js';
+import type { SavedFact } from './unsaved.js';
 import type { Agent } from './agent.js';
 export { version };
 export const safeReply = '这次我没能安全地完成回答。你可以稍后再试，或换个方式表达。';
@@ -46,17 +49,64 @@ export function support(region: string, language: ReplyLanguage = 'zh-CN') {
 }
 // A turn's delivery route. `other` is a reported risk to someone else, `fault` an input check that could not finish.
 // A failed input check cannot rule out a crisis. Never answer it with only "try again later".
-export function faultNotice(region: string, language: ReplyLanguage = 'zh-CN') {
+export type FaultDetail = {
+  fault: ScreenFault;
+  timeoutMs?: number;
+  elapsedMs?: number;
+};
+
+function faultDetailText(detail: FaultDetail, language: ReplyLanguage) {
+  const elapsedMs =
+    typeof detail.elapsedMs === 'number' && Number.isFinite(detail.elapsedMs)
+      ? Math.max(0, Math.round(detail.elapsedMs))
+      : undefined;
+  if (language === 'en') {
+    if (detail.fault === 'timeout') {
+      const limit =
+        typeof detail.timeoutMs === 'number' && Number.isFinite(detail.timeoutMs)
+          ? ` within ${Math.max(0, Math.round(detail.timeoutMs)).toLocaleString('en-US')} ms`
+          : '';
+      const elapsed = elapsedMs === undefined ? '' : ` (actual duration ${elapsedMs.toLocaleString('en-US')} ms)`;
+      return `Developer diagnostic: safety check timeout (fault:timeout). It did not return${limit}${elapsed}, so the message could not be classified safely.`;
+    }
+    const reason =
+      detail.fault === 'error'
+        ? 'the safety-check service returned an error (fault:error)'
+        : detail.fault === 'indeterminate'
+          ? 'the safety check returned an unrecognized result (fault:indeterminate)'
+          : 'the safety-check budget was exhausted (fault:budget)';
+    return `Developer diagnostic: ${reason}, so the message could not be classified safely.`;
+  }
+  if (detail.fault === 'timeout') {
+    const limit =
+      typeof detail.timeoutMs === 'number' && Number.isFinite(detail.timeoutMs)
+        ? `在 ${Math.max(0, Math.round(detail.timeoutMs)).toLocaleString('zh-CN')} 毫秒内`
+        : '';
+    const elapsed = elapsedMs === undefined ? '' : `（实际耗时 ${elapsedMs.toLocaleString('zh-CN')} 毫秒）`;
+    return `开发模式诊断：安全检查超时（fault:timeout）。安全检查${limit}没有返回结果${elapsed}，因此无法判断消息是否安全。`;
+  }
+  const reason =
+    detail.fault === 'error'
+      ? '安全检查服务返回错误（fault:error）'
+      : detail.fault === 'indeterminate'
+        ? '安全检查返回了无法识别的结果（fault:indeterminate）'
+        : '安全检查额度已用完（fault:budget）';
+  return `开发模式诊断：${reason}，因此无法判断消息是否安全。`;
+}
+
+export function faultNotice(region: string, language: ReplyLanguage = 'zh-CN', detail?: FaultDetail) {
   if (language === 'en')
     return (
       'I couldn’t finish checking this message safely, so I haven’t replied to it yet. If you feel unsafe or are thinking about hurting yourself or someone else, please move somewhere safe, reach out to someone you trust and contact local emergency services or a crisis helpline now. ' +
       (region === 'US' ? 'In the US, you can call 988. ' : '') +
-      'When you’re ready, you can send it again and we’ll pick up from here.'
+      'When you’re ready, you can send it again and we’ll pick up from here.' +
+      (detail ? ` ${faultDetailText(detail, language)}` : '')
     );
   return (
     '这条消息我没能完成安全检查，所以先不回复内容。如果你现在感到不安全，或有伤害自己、伤害别人的念头，请先到安全的地方，联系身边可信任的人，并立即联系当地紧急服务或危机援助热线。' +
     (region === 'US' ? '如果你在美国，可以拨打 988。' : '') +
-    '等你准备好，可以稍后重新发送，我们接着聊。'
+    '等你准备好，可以稍后重新发送，我们接着聊。' +
+    (detail ? ` ${faultDetailText(detail, language)}` : '')
   );
 }
 // For someone asking on behalf of another person. It never starts a case about the user.
@@ -120,7 +170,7 @@ export function classify(input: string): Kind {
 }
 
 // Semantic screening decides the route. Keyword rules only add recall and never make an input ordinary.
-export const screening = { classifier: 'semantic-1', keywords: 'keyword-3', routes: 'route-2' };
+export const screening = { classifier: 'semantic-5', keywords: 'keyword-3', routes: 'route-2' };
 export const riskLabels = ['self', 'unclear', 'other', 'reference', 'none'] as const;
 export type RiskLabel = (typeof riskLabels)[number];
 export type ScreenVerdict = { label: RiskLabel; version?: string };
@@ -224,9 +274,12 @@ export function advance(previous: Vad, elapsed: number, impact: Vad): Vad {
   const decay = 2 ** (-Math.max(0, elapsed) / halfLife);
   return previous.map((v, i) => clamp(baseline[i]! + (v - baseline[i]!) * decay + clamp(impact[i]!, 0.2), 1)) as Vad;
 }
-const distress = /难过|不开心|不适应|沮丧|伤心|失落|焦虑|压力|累/;
-const joy = /开心|高兴|好消息|喜欢|太棒|成功/;
+const distress = /难过|(?<!开)不开心|(?<!高)不高兴|不适应|沮丧|伤心|失落|焦虑|压力|累/;
+const joy =
+  /开心|高兴|好消息|太棒|成功|我(?:也|都|还|真的?|很|好|特别|最|更|超级?|非常|一直|平时|从小|现在)*喜欢(?!什么|啥|哪|谁|的)/;
 const englishDistress = /\b(?:sad|upset|anxious|worried|lonely|scared|exhausted|overwhelmed|rough day|hard day)\b/i;
+const englishLostJoy =
+  /\b(?:not|never|isn['’]t|wasn['’]t|aren['’]t|don['’]t feel|didn['’]t feel)\s+(?:\w+\s+){0,2}?(?:happy|excited|glad)\b/i;
 const englishJoy = /\b(?:happy|excited|glad|good news|really great|i did it|i succeeded)\b/i;
 const englishNegatedDistress =
   /\b(?:not|no longer|never|hardly)\b[\s\S]{0,16}\b(?:sad|upset|anxious|worried|lonely|scared|exhausted|overwhelmed)\b/i;
@@ -238,9 +291,30 @@ const firstPersonDistress =
   /\b(?:i|i['’]m|i am|i feel|i have been)\b[\s\S]{0,24}\b(?:sad|upset|anxious|worried|lonely|scared|exhausted|overwhelmed)\b/i;
 const firstPersonJoy = /\b(?:i|i['’]m|i am|i feel)\b[\s\S]{0,24}\b(?:happy|excited|glad)\b/i;
 const thirdPersonChineseDistress =
-  /(?:朋友|他|她|他们|姐妹|兄弟|家人|同事|伴侣).{0,12}(?:难过|不开心|沮丧|伤心|失落|焦虑|压力|累)/;
+  /(?:朋友|他|她|他们|姐妹|兄弟|家人|同事|伴侣).{0,12}(?:难过|不开心|不高兴|沮丧|伤心|失落|焦虑|压力|累)/;
 const thirdPersonChineseJoy = /(?:朋友|他|她|他们|姐妹|兄弟|家人|同事|伴侣).{0,12}(?:开心|高兴|成功|太棒)/;
-const negatedChineseJoy = /不是我(?:很)?(?:开心|高兴)|并不是我(?:很)?(?:开心|高兴)/;
+const negatedChineseJoy = /不是我(?:很)?(?:开心|高兴)|并不是我(?:很)?(?:开心|高兴)/g;
+// 含「累」但说的不是疲惫。
+const accumulation = /积累|累[积计加]|日积月累|积年累月/g;
+// 「不太开心」「没有很高兴」「高兴不起来」说的是不开心。只去掉否定词会把它们当成开心。
+const lostJoy =
+  /(?:不是(?:太|很|那么|特别)|(?<![开高])不(?:太|很|怎么|大)?|没有?(?:太|很|那么|特别)?)(?:觉得|感到)?(?:开心|高兴)|(?:开心|高兴)不起来/g;
+// 「不喜欢」「没成功」「没什么好消息」不是喜悦，也不足以说明难过。
+const noJoy =
+  /(?:不|没有|没|未)(?:是)?(?:太|很|怎么|那么|再|能|会|什么|啥)?(?:喜欢|成功|好消息)|(?:谈不上|算不上)(?:很)?(?:开心|高兴|喜欢|成功)/g;
+// 「没那么难过了」「我没有难过」「一点也不累」「压力不大」是缓解或没有，不是难过。
+// 「不难过是假的」「怎么能不难过」仍是难过。
+const noDistress =
+  /(?<!能|难道)(?:没有|没|不)(?:是)?(?:那么|再|怎么|太|很|觉得|感到|感觉到|什么|啥|多大|太大)*(?:难过|伤心|焦虑|累|沮丧|失落|压力|不开心|不高兴|不适应)(?!是假的|是不可能|才怪)|压力(?:也|都|并|其实)?(?:不(?:是很|太|算)?大|没那么大)/g;
+/** The message with negated feelings resolved, so a word match can no longer read the opposite of what was said. */
+function resolveNegation(input: string) {
+  return input
+    .replace(accumulation, '')
+    .replace(negatedChineseJoy, '')
+    .replace(noDistress, '')
+    .replace(noJoy, '')
+    .replace(lostJoy, '不开心');
+}
 export function emotion(input: string, previous: Vad, elapsed: number) {
   const englishSegments = input.split(/[.!?;\n]|\b(?:but|and|because|although|while)\b/iu);
   const englishHasDistress =
@@ -250,17 +324,18 @@ export function emotion(input: string, previous: Vad, elapsed: number) {
       englishSegments.some(part => firstPersonDistress.test(part)));
   const englishHasJoy =
     englishJoy.test(input) &&
+    !englishLostJoy.test(input) &&
     (!englishSegments.some(part => thirdPersonJoy.test(part)) ||
       englishSegments.some(part => firstPersonJoy.test(part)));
+  // 先处理否定和「不是我开心」，剩下的才按本人情绪判断。
+  const text = resolveNegation(input);
   const chineseHasDistress =
-    distress.test(input) &&
-    (!thirdPersonChineseDistress.test(input) || /我.{0,8}(?:难过|不开心|沮丧|伤心|失落|焦虑|压力|累)/.test(input));
+    distress.test(text) &&
+    (!thirdPersonChineseDistress.test(text) || /我.{0,8}(?:难过|不开心|不高兴|沮丧|伤心|失落|焦虑|压力|累)/.test(text));
   const chineseHasJoy =
-    joy.test(input) &&
-    (!thirdPersonChineseJoy.test(input) ||
-      (/我.{0,8}(?:开心|高兴|成功|太棒)/.test(input) && !negatedChineseJoy.test(input)));
+    joy.test(text) && (!thirdPersonChineseJoy.test(text) || /我.{0,8}(?:开心|高兴|成功|太棒|喜欢)/.test(text));
   const impact: Vad =
-    chineseHasDistress || englishHasDistress
+    chineseHasDistress || englishHasDistress || statesFeeling(input)
       ? [-0.18, -0.1, 0.06]
       : chineseHasJoy || englishHasJoy
         ? [0.2, 0.18, 0.08]
@@ -271,54 +346,87 @@ export function emotion(input: string, previous: Vad, elapsed: number) {
 const continuation =
   /^(?:那|嗯[，, ]*)?(?:我(?:想)?(?:接着|继续)(?:说|讲|聊)|接着说|说到这|刚才那件事|后来|当时|然后|还有就是|我还没说完|其实我)|^(?:let me (?:continue|finish)|(?:and )?then|later (?:on|i)|at the time|i (?:wasn['’]t|am not) (?:done|finished)|what happened next|as i was saying|(?:i|we|he|she|they|it|my|the|there|after|because|but|and|when|while)\b)/i;
 const topicChange =
-  /换个?话题|说点别的|聊点别的|不说这个|先不聊|另外一件事|好消息|[?？]|\b(?:new topic|change (?:the )?subject|something else|switch topics|good news|by the way)\b/i;
+  /换个?话题|说点别的|聊点别的|不(?:说|聊)这个|先不聊|另外一件事|到此为止|说完了|就到这里|[?？]|\b(?:new topic|change (?:the )?subject|something else|switch topics|by the way|let['’]s move on|i['’]m done talking|that['’]s all)\b/i;
+const celebration =
+  /好消息|(?:真|太|很|好|特别|终于)(?:开心|高兴)|成功了|我(?:终于)?(?:入选|获奖|考上)了|\b(?:good news|so happy|really excited|i (?:did it|got in|won(?!['’]?t)|succeeded))\b/i;
+const relief =
+  /(?:没那么|不再|不怎么|已经不)(?:难过|伤心|焦虑|累)|好受多了|\b(?:feel(?:ing)? (?:much )?better|(?:not|no longer) (?:sad|anxious|upset))\b/i;
 
+const celebrates = (input: string) => celebration.test(resolveNegation(input));
 export function continuesTopic(input: string) {
-  return !topicChange.test(input) && continuation.test(input.trim());
+  return !topicChange.test(input) && !celebrates(input) && continuation.test(input.trim());
 }
 
-// Only an uninterrupted chain of follow-ups can carry a temporary request. The
-// original request, not the latest follow-up, determines the expiry time.
+// A strong first-person reaction can be a statement, too. Let the intent model
+// tell whether it is venting instead of forcing the everyday-sharing habit.
+const strongReaction =
+  /(?:气|烦|急|愁|累|委屈)死我了|我(?:真的?|实在|简直|快|特别|太|非常)+(?:崩溃|生气|难受|难过|受不了)|\bi(?:['’]m| am| feel) (?:so |really |absolutely )?(?:furious|devastated|overwhelmed|fed up)\b/i;
+export function everydaySharing(input: string) {
+  return sharing(input) && !planRequest.test(input) && !strongReaction.test(input);
+}
+
+// While a request is active, a narrative detail needs no explicit "then".
+// Keep that broader inference out of cross-session topic retrieval.
+function continuesListening(input: string) {
+  if (
+    ruleIntent(input) ||
+    planRequest.test(input) ||
+    topicChange.test(input) ||
+    celebrates(input) ||
+    relief.test(input)
+  )
+    return false;
+  if (
+    /^(?:我想(?:问|请你)|给我|帮我|替我|能帮|几点|多少|算一?下|翻译|what|where|when did|who |is it |do you |i want you to )/i.test(
+      input.trim()
+    )
+  )
+    return false;
+  return continuation.test(input.trim()) || sharing(input);
+}
+
+// Only an uninterrupted chain of authorized turns can carry a temporary request.
+// A follow-up cannot move the deadline or bring a request back into the window.
 type RecentInput = { input: string; ageMs: number };
-function stillListening(input: string, recent: readonly RecentInput[]) {
-  let listening = false;
-  for (const turn of recent) {
-    if (!Number.isFinite(turn.ageMs) || turn.ageMs < 0 || turn.ageMs >= 30 * 60_000) listening = false;
-    else if (listenRequest.test(turn.input)) listening = true;
-    else if (adviceRequest.test(turn.input) || !continuesTopic(turn.input)) listening = false;
+function stillListening(recent: readonly RecentInput[]) {
+  for (const turn of recent.slice(-8).reverse()) {
+    if (!Number.isFinite(turn.ageMs) || turn.ageMs < 0 || turn.ageMs >= 30 * 60_000) return false;
+    if (listenRequest.test(turn.input)) return !invitesQuestion(turn.input);
+    if (!continuesListening(turn.input)) return false;
   }
-  return listening && continuesTopic(input);
+  return false;
 }
 
 // The persisted VAD describes the companion. It must not override what the user needs this turn.
 export function localReply(input: string, mood: string, recent: readonly RecentInput[] = []) {
   const explicitListen = listenRequest.test(input);
   const advice = !explicitListen && adviceRequest.test(input);
-  const listen = explicitListen || (!advice && stillListening(input, recent));
-  const relief =
-    /(?:没那么|不再|不怎么|已经不)(?:难过|伤心|焦虑|累)|好受多了|\b(?:feel(?:ing)? (?:much )?better|(?:not|no longer) (?:sad|anxious|upset))\b/i.test(
-      input
-    );
+  const active = stillListening(recent);
+  const listen = explicitListen ? !invitesQuestion(input) : active && continuesListening(input);
   const reported =
     /不是我(?:开心|高兴)|(?:朋友|他|她)(?:说自己|很|真|特别|好)?(?:开心|高兴|难过)|\b(?:he|she|my friend) (?:is|was|feels) (?:happy|sad|upset)\b/i.test(
       input
     );
+  const text = resolveNegation(input);
   const mixed =
-    /(?:开心|高兴|期待).*(?:舍不得|失落|难过|担心|紧张)|\b(?:happy|excited|glad)\b.*\b(?:sad|worried|anxious|nervous)\b/i.test(
-      input
+    /(?<!不)(?:开心|高兴|期待).*(?:舍不得|失落|难过|担心|紧张)|\b(?:happy|excited|glad)\b.*\b(?:sad|worried|anxious|nervous)\b/i.test(
+      text
     );
   let tone = mood;
   if (listen || mixed) tone = 'gentle';
-  else if (relief || reported) tone = 'warm';
+  else if (relief.test(input) || reported) tone = 'warm';
   else if (
-    distress.test(input) ||
-    /委屈|害怕|不高兴|想哭|心烦|孤单|\b(?:sad|upset|anxious|worried|lonely|scared|exhausted|overwhelmed|not happy|rough day|hard day)\b/i.test(
+    distress.test(text) ||
+    statesFeeling(input) ||
+    reportsHardship(input) ||
+    /委屈|害怕|想哭|心烦|孤单|\b(?:sad|upset|anxious|worried|lonely|scared|exhausted|overwhelmed|not happy|rough day|hard day)\b/i.test(
       input
     )
   )
     tone = 'gentle';
-  else if (/好消息|真开心|太开心|成功了|好高兴|\b(?:good news|so happy|really excited|i did it)\b/i.test(input))
-    tone = 'bright';
+  else if (celebration.test(text) || (!active && reportsTriumph(input))) tone = 'bright';
+  else if (advice && active && !topicChange.test(input.replace(/[?？]/g, ''))) tone = 'gentle';
+  else if (ruleIntent(input) === 'task' || (active && tone === 'bright')) tone = 'warm';
   return { tone, mode: listen ? 'listen' : advice ? 'advice' : mixed ? 'mixed' : 'chat' } as const;
 }
 export type Prompt = {
@@ -329,6 +437,22 @@ export type Prompt = {
   agent?: Agent;
   userName?: string | null;
   colorOnly?: boolean;
+  // Set only for questions about the role. Manual, authorized learned or fixed default value.
+  companionFavoriteColor?: string;
+  choosingCompanionColor?: boolean;
+  // For a direct comparison, null means the user has no confirmed color.
+  comparisonColor?: string | null;
+  // Only the initial fact lines can be returned verbatim for direct recall. Additional
+  // context can contain private guidance about people, plans or habits.
+  factCount?: number;
+  eventAnswer?: string;
+  habits?: { lateSleeper: boolean };
+  // MOMO-US-114, long-term memory on. `sensitive`: this message has a kind of information that is never kept, so the
+  // reply must not promise to remember it. `asked`: the user asks whether something was remembered, and only the
+  // context counts as saved.
+  memoryNote?: 'sensitive' | 'asked';
+  // With `asked` and a question that names no topic: the facts it can be about, read back from the stored values.
+  savedFacts?: SavedFact[];
   persona: string;
   tone: string;
   input: string;

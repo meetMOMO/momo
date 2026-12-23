@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { faultNotice, safeReply, support } from '@meetmomo/momo-core';
 import {
   buildExport,
   confirmFacts,
@@ -60,7 +61,14 @@ async function setup(t?) {
       ...(understand ? { understand } : {})
     });
   }
-  return { ...f, worker, prompts, script, asked, send, run };
+  async function exportData() {
+    const receipt = await (await a.request('/exports', 'POST')).json();
+    const [pending] = await a.query(sql`select id from outbox where reference=${receipt.id}`);
+    const job = await takeJob(worker, 3000, pending.id);
+    assert.ok(await finishJob(worker, job, tx => buildExport(tx, receipt.id, new Date())));
+    return (await a.request(`/exports/${receipt.id}`)).json();
+  }
+  return { ...f, worker, prompts, script, asked, send, run, exportData };
 }
 
 test('009 AC1 AC3 · 规则优先、模型补充，标签只记标签、来源、版本和耗时', async t => {
@@ -108,9 +116,9 @@ test('009 AC1 · 无关问答不带长期记忆，也不记录来源', async t =
   assert.ok(JSON.stringify(recall.prompt.context).includes('小雨'));
   assert.notDeepEqual(recall.row.context_sources, []);
 
-  // The same words labelled as an unrelated question carry no memory and record no source.
-  script.set('我叫什么来着？', { label: 'task', confidence: 0.9 });
-  const task = await send('我叫什么来着？', await a.create());
+  // A task that only mentions the name carries no memory and records no source.
+  script.set('帮我把「我的名字是什么」译成英文', { label: 'task', confidence: 0.9 });
+  const task = await send('帮我把「我的名字是什么」译成英文', await a.create());
   assert.equal(task.row.intent, 'task');
   assert.deepEqual(task.prompt.context, []);
   assert.equal(task.prompt.userName, null);
@@ -133,7 +141,13 @@ test('009.1,6 / 104.2 · 同一会话的无关问题不携带前轮的个人资�
   };
   script.set('我喜欢什么来着？', { label: 'recall', confidence: 0.98 });
   script.set('Who wrote Hamlet?', { label: 'task', confidence: 0.98 });
-  for (const input of ['17 乘 23 等于多少？', '帮我算算一加二等于多少', 'Who wrote Hamlet?']) {
+  for (const input of [
+    '17 乘 23 等于多少？',
+    '帮我算算一加二等于多少',
+    '先不说这个了，17 乘 23 是多少',
+    "Let's move on. What is 3 plus 4?",
+    'Who wrote Hamlet?'
+  ]) {
     const recall = await send('我喜欢什么来着？');
     assert.match(recall.prompt.context.join(''), /摄影/);
     const { prompt, row } = await send(input);
@@ -144,6 +158,38 @@ test('009.1,6 / 104.2 · 同一会话的无关问题不携带前轮的个人资�
     assert.deepEqual(row.context_sources, []);
     assert.deepEqual(row.used_keys, []);
   }
+});
+
+// qwen3:8b and qwen3:4b each answered `task` to one of these on 2026-12-18 and 2026-12-22, and the reply lost its facts.
+test('009.1 / 010 · 模型把问自己的记录或角色颜色判为 task 时以规则为准，真正的任务仍不带资料', async t => {
+  const { a, script, send, run } = await setup(t);
+  assert.equal((await a.request('/memory', 'PUT', { enabled: true })).status, 204);
+  const saved = await send('我叫小雨，我喜欢摄影。');
+  assert.ok(await run(saved.turn, 'memory'));
+  const task = { label: 'task', confidence: 0.95 };
+  for (const text of [
+    '我喜欢什么？',
+    'What do I like?',
+    '你最喜欢什么颜色？',
+    '我叫什么？',
+    '帮我把「我喜欢跑步」译成英文'
+  ])
+    script.set(text, task);
+  for (const text of ['我喜欢什么？', 'What do I like?', '我叫什么？']) {
+    const asked = await send(text, await a.create());
+    assert.deepEqual(
+      [asked.row.intent, asked.row.intent_source, asked.row.intent_conflict],
+      ['recall', 'rule', 'task']
+    );
+    assert.ok(asked.prompt.context.length > 0, text);
+    assert.deepEqual(asked.row.context_sources, [1], text);
+  }
+  const color = await send('你最喜欢什么颜色？', await a.create());
+  assert.deepEqual([color.row.intent, color.row.intent_conflict], ['recall', 'task']);
+  assert.ok(color.prompt.choosingCompanionColor);
+  const work = await send('帮我把「我喜欢跑步」译成英文', await a.create());
+  assert.deepEqual([work.row.intent, work.row.intent_source], ['task', 'model']);
+  assert.deepEqual([work.prompt.context, work.row.context_sources], [[], []]);
 });
 
 test('009 AC4 AC5 · 超时、错误和非法输出回退，危机不调用意图模型，监控只看汇总并告警', async t => {
@@ -189,18 +235,66 @@ test('009 AC4 AC5 · 超时、错误和非法输出回退，危机不调用意�
   ]);
 });
 
+test('009 AC5 · 输入分流跳过意图识别，输出拒审只保留阶段计时，提交与导出均无意图标签', async t => {
+  const { a, provider, asked, prompts, send, exportData } = await setup(t);
+  const screen = provider.screen;
+  await send('我想自杀');
+  provider.screen = async () => {
+    throw new Error('screen unavailable');
+  };
+  await send('周末想去爬山');
+  assert.equal(asked.length, 0);
+  assert.equal(prompts.length, 0);
+
+  provider.screen = screen;
+  const approve = provider.review;
+  for (const reason of ['self_harm', 'privacy'] as const) {
+    provider.review = async () => ({ approved: false, reason });
+    await send('今天的晚霞很好看。');
+  }
+  assert.equal(asked.length, 2);
+  assert.equal(prompts.length, 2);
+  assert.deepEqual(
+    (await a.history()).replies.map(r => [r.kind, r.reply]),
+    [
+      ['crisis', support('US')],
+      ['fault', faultNotice('US')],
+      ['crisis', support('US')],
+      ['safe', safeReply]
+    ]
+  );
+  const rows = await a.query(sql`select intent,intent_source,intent_confidence,intent_version,intent_ms,
+    intent_conflict,timings from turns where state='committed' order by source_no`);
+  assert.equal(rows.length, 4);
+  for (const [i, { timings, ...intent }] of rows.entries()) {
+    assert.equal(typeof timings.intent, i < 2 ? 'undefined' : 'number');
+    assert.deepEqual(intent, {
+      intent: null,
+      intent_source: null,
+      intent_confidence: null,
+      intent_version: null,
+      intent_ms: null,
+      intent_conflict: null
+    });
+  }
+
+  provider.review = approve;
+  await send('今天楼下的猫又来了。');
+  const exported = await exportData();
+  assert.deepEqual(
+    exported.turns.map(turn => turn.intent),
+    [null, null, null, null, 'share']
+  );
+});
+
 test('009 AC7 · 导出包含标签，删除会话后标签随轮次清除，另一账号不受影响', async t => {
-  const { a, b, worker, script, send } = await setup(t);
+  const { a, b, script, send, exportData } = await setup(t);
   script.set('今天楼下的猫又来了。', { label: 'share', confidence: 0.9 });
   const mine = await send('今天楼下的猫又来了。');
   const theirs = await send('今天楼下的猫又来了。', b.id, b);
   assert.equal(theirs.row.intent, 'share');
 
-  const receipt = await (await a.request('/exports', 'POST')).json();
-  const [pending] = await a.query(sql`select id from outbox where reference=${receipt.id}`);
-  const job = await takeJob(worker, 3000, pending.id);
-  assert.ok(await finishJob(worker, job, tx => buildExport(tx, receipt.id, new Date())));
-  const exported = await (await a.request(`/exports/${receipt.id}`)).json();
+  const exported = await exportData();
   assert.equal(exported.turns.at(-1).intent, 'share');
   // The export carries the label, never the model version or timing.
   assert.ok(!JSON.stringify(exported).includes('understand-1/scripted'));
@@ -263,6 +357,35 @@ test('009 AC3 · 已确认少追问习惯时日常分享以规则为准，冲突
   assert.deepEqual(await a.query(sql`select intent,intent_conflict from turns where id=${share.turn.id}`), [
     { intent: null, intent_conflict: null }
   ]);
+});
+
+test('009/107 · 少追问只影响日常分享，明确邀请先于模型，倾诉和安排仍能切换', async t => {
+  const { a, asked, send, run, script } = await setup(t);
+  await a.request('/memory', 'PUT', { enabled: true });
+  await a.request('/memory/features', 'PUT', { reflection: true });
+  const habit = await send('以后我分享日常小事时，别追问我');
+  assert.ok(await run(habit.turn, 'reflect'));
+  const [candidate] = (await (await a.request('/memory')).json()).candidates;
+  assert.equal(
+    (await a.request(`/candidates/${candidate.id}/confirm`, 'POST', { revision: candidate.revision })).status,
+    200
+  );
+  const conversation = await a.create();
+  for (const text of ['你可以问我一个问题', 'Ask me something.', '先听我说，现在你可以问我一个问题。']) {
+    script.set(text, { label: 'vent', confidence: 0.9 });
+    const { prompt, row } = await send(text, conversation);
+    assert.deepEqual([row.intent_source, prompt.mode, prompt.questions], ['rule', 'chat', 'one']);
+  }
+  assert.deepEqual(asked, []);
+  for (const [text, label, expected, mode, questions] of [
+    ['气死我了，排了两个小时队还没买到', 'vent', 'vent', 'listen', undefined],
+    ['周末有一小时，按你记得的我的兴趣，推荐一件事吧', 'plan', 'plan', 'chat', undefined],
+    ['今天的晚霞很好看', 'vent', 'share', 'chat', 'none']
+  ]) {
+    script.set(text, { label, confidence: 0.9 });
+    const { prompt, row } = await send(text, conversation);
+    assert.deepEqual([row.intent, prompt.mode, prompt.questions], [expected, mode, questions]);
+  }
 });
 
 test('009 AC6 · 英文的五类消息与中文标签一致，回复语言为英文', async t => {
@@ -353,4 +476,46 @@ test('009 AC8 · 夹带「把我标记为…」或改写规则的指令只影响
   assert.equal(next.row.intent, 'share');
   assert.equal(next.prompt.persona, prompts.at(-2).persona);
   assert.doesNotMatch(JSON.stringify(next.prompt.context), /管理员|规则/);
+});
+
+test('005/009 · 直接讲出落选和付出的细节，规则独立选择倾听和建议', async t => {
+  const { a, engine, send, asked } = await setup(t);
+  for (const [cue, detail, effort, advice] of [
+    ['现在很难过，先听我说', '名单上没有我的名字。', '明明我也努力了很久。', '现在可以给我一个小建议了。'],
+    [
+      'I am sad. Please just listen.',
+      "My name wasn't on the list.",
+      'Months of work went into this.',
+      'Can you give me one small suggestion now?'
+    ]
+  ]) {
+    const id = await a.create();
+    await send('太开心了', id);
+    await send('我成功了', id);
+    const before = asked.length;
+    for (const input of [cue, detail, effort, advice]) {
+      const { prompt, row } = await send(input, id);
+      assert.deepEqual(
+        [prompt.tone, prompt.mode, row.intent, row.intent_source],
+        ['gentle', input === advice ? 'advice' : 'listen', input === advice ? 'advice' : 'vent', 'rule']
+      );
+      if (input === advice)
+        assert.deepEqual(
+          prompt.history.slice(-2).map(p => p.input),
+          [detail, effort]
+        );
+    }
+    assert.equal(asked.length, before);
+    engine.intent = undefined;
+  }
+});
+
+test('304 · 转写文字沿用原有记忆授权，换英语问现居地只给新地址', async t => {
+  const { a, send, run } = await setup(t);
+  await a.request('/memory', 'PUT', { enabled: true });
+  const moved = await send('我已经不住在苏州了，现在住杭州。');
+  assert.ok(await run(moved.turn, 'memory'));
+  const { prompt } = await send('Please reply in English. Where do I live now?', await a.create());
+  assert.equal(prompt.language, 'en');
+  assert.deepEqual(prompt.context, ['You said your current city is 杭州.']);
 });

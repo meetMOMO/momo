@@ -29,6 +29,7 @@ export type RuleId =
   | 'eventMention'
   | 'habit'
   | 'person'
+  | 'personColor'
   | 'personEnd'
   | 'personMention'
   | 'trait'
@@ -41,7 +42,48 @@ export type Section = { id: string; title: Copy; summary: Copy; needs: Need[]; r
 
 // The hobbies the fact rules accept, in both languages (packages/core/src/preferences.ts).
 export const guideHobbies = {
-  'zh-CN': ['阅读', '看书', '跑步', '旅行', '摄影', '画画', '游泳', '爬山', '喝茶', '喝咖啡', '听音乐', '猫', '狗'],
+  'zh-CN': [
+    '阅读',
+    '看书',
+    '跑步',
+    '旅行',
+    '摄影',
+    '画画',
+    '游泳',
+    '爬山',
+    '喝茶',
+    '喝咖啡',
+    '听音乐',
+    '猫',
+    '狗',
+    '做饭',
+    '烘焙',
+    '健身',
+    '瑜伽',
+    '骑行',
+    '散步',
+    '露营',
+    '滑雪',
+    '钓鱼',
+    '篮球',
+    '足球',
+    '羽毛球',
+    '乒乓球',
+    '网球',
+    '跳舞',
+    '唱歌',
+    '弹吉他',
+    '弹钢琴',
+    '看电影',
+    '追剧',
+    '看动漫',
+    '打游戏',
+    '桌游',
+    '写作',
+    '书法',
+    '手工',
+    '养花'
+  ],
   en: [
     'reading',
     'running',
@@ -54,7 +96,34 @@ export const guideHobbies = {
     'drinking coffee',
     'listening to music',
     'cats',
-    'dogs'
+    'dogs',
+    'cooking',
+    'baking',
+    'working out',
+    'yoga',
+    'cycling',
+    'walking',
+    'camping',
+    'skiing',
+    'fishing',
+    'basketball',
+    'soccer',
+    'badminton',
+    'table tennis',
+    'tennis',
+    'dancing',
+    'singing',
+    'playing guitar',
+    'playing piano',
+    'watching movies',
+    'watching TV shows',
+    'watching anime',
+    'playing video games',
+    'board games',
+    'writing',
+    'calligraphy',
+    'crafts',
+    'gardening'
   ]
 };
 
@@ -74,7 +143,7 @@ export const phraseGuide: Section[] = [
         id: 'name',
         title: t('称呼', 'Name'),
         effect: t('之后的回复会用这个称呼。', 'Later replies use this name.'),
-        hits: [{ text: '我叫小雨' }, { text: '以后叫我小周' }, { text: 'My name is Alex' }],
+        hits: [{ text: '我叫小雨' }, { text: '以后叫我小周' }, { text: '叫我小林就行' }, { text: 'My name is Alex' }],
         misses: [
           { text: '我叫什么名字？', note: t('问句不会记录', 'A question is not recorded') },
           { text: '如果我叫小雨', note: t('假设不会记录', 'A hypothetical is not recorded') },
@@ -91,7 +160,14 @@ export const phraseGuide: Section[] = [
           '新城市会结束旧的居住记录，以前住过的仍能追问。目前只认中文说法。',
           'A new city ends the previous record; earlier cities can still be asked about. Chinese phrasing only for now.'
         ),
-        hits: [{ text: '我住在苏州' }, { text: '我搬到杭州了' }],
+        hits: [
+          { text: '我住在苏州' },
+          { text: '我上周搬到杭州了' },
+          {
+            text: '我家在成都',
+            note: t('只在还没有现居地时记录，因为也可能是老家', 'Only fills a gap, since it can also mean a home town')
+          }
+        ],
         misses: [
           { text: '我朋友住在苏州', note: someoneElse },
           { text: '我打算搬到杭州', note: t('计划还没发生', 'A plan has not happened yet') }
@@ -124,8 +200,8 @@ export const phraseGuide: Section[] = [
         id: 'hobby',
         title: t('兴趣爱好', 'Hobbies'),
         effect: t(
-          `可以同时记录多个，只认这些：${guideHobbies['zh-CN'].join('、')}。`,
-          `Several can be current. Only these are recognized: ${guideHobbies.en.join(', ')}.`
+          `可以同时记录多个，只认这些和它们的常见说法：${guideHobbies['zh-CN'].join('、')}。`,
+          `Several can be current. Only these, and common ways to say them, are recognized: ${guideHobbies.en.join(', ')}.`
         ),
         hits: [
           { text: '我喜欢摄影' },
@@ -133,16 +209,21 @@ export const phraseGuide: Section[] = [
           { text: '我不再喜欢跑步了', note: t('只结束当前记录的同一项', 'Ends only a hobby that is current') },
           { text: 'I like photography and running.' }
         ],
-        misses: [{ text: '我喜欢打篮球', note: t('不在名单里', 'Not on the list') }]
+        misses: [{ text: '我喜欢蹦极', note: t('不在名单里', 'Not on the list') }]
       },
       {
         id: 'search',
         title: t('找房、求职近况', 'Home or job search'),
         effect: t(
-          '默认 30 天后到期；说「不再」「停止」或「结束」会立即结束。',
-          'Expires after 30 days by default; 不再, 停止 or 结束 ends it at once.'
+          '默认 30 天后到期；说「不再」「停止」「结束」，或说找到工作、租到房子，会立即结束。',
+          'Expires after 30 days by default; 不再, 停止, 结束, or news that you found a job or a home ends it at once.'
         ),
-        hits: [{ text: '我最近在找房子' }, { text: '我正在找工作' }, { text: '我已经不再找房了' }],
+        hits: [
+          { text: '我最近在找房子' },
+          { text: '我在找新工作' },
+          { text: '我已经不再找房了' },
+          { text: '我找到工作了', note: t('只结束已有的求职记录', 'Only ends a job search on record') }
+        ],
         misses: [
           { text: '我打算找工作', note: t('计划不算', 'A plan does not count') },
           { text: '我不找房了', note: t('要说「不再」「停止」或「结束」', 'Say 不再, 停止 or 结束') }
@@ -373,11 +454,20 @@ export const phraseGuide: Section[] = [
     id: 'people',
     title: t('身边的人', 'People in your life'),
     summary: t(
-      '由 Worker 的本机抽取模型提出候选，代码逐条校验，你确认后才会用到。没配置抽取模型时，怎么说都不会出现候选。转述、假设、玩笑和「别人的朋友」通常会被过滤。',
-      'The Worker’s local extraction model suggests people, code checks each suggestion, and you confirm. Without an extraction model nothing is suggested, whatever you say. Reported speech, hypotheticals, jokes and other people’s acquaintances are usually filtered out.'
+      '用中文直接说出爸爸或妈妈喜欢的颜色，无需配置抽取模型。其他人物关系仍需抽取模型。所有候选都由你确认后才会用到。转述、假设、玩笑和「别人的朋友」通常会被过滤。',
+      'You can state a parent’s favorite color directly in Chinese without an extraction model. Other relationship suggestions still require one. Only confirmed details are used. Reported speech, hypotheticals, jokes and other people’s acquaintances are usually filtered out.'
     ),
     needs: ['memory', 'people', 'extractModel'],
     rules: [
+      {
+        id: 'personColor',
+        title: t('父母喜欢的颜色', 'Parents’ favorite colors'),
+        effect: t(
+          '到「记忆与数据」确认后，颜色会记在对应的人物资料里，与你自己的喜好分开。',
+          'Confirm in Memory & data to save the color to that parent’s profile, separately from your own preferences.'
+        ),
+        hits: [{ text: '爸爸最喜欢的颜色是蓝色' }, { text: '我妈喜欢绿色' }]
+      },
       {
         id: 'person',
         title: t('新的人或宠物', 'A new person or pet'),
@@ -412,7 +502,13 @@ export const phraseGuide: Section[] = [
           '说出已确认的名字或称呼（至少两个字），回复会知道是谁；同一称呼对应几个人时会先问清楚。',
           'A confirmed name or alias (at least two characters) tells the reply who it is. If it fits several people, it asks first.'
         ),
-        hits: [{ text: '林悦周末要来找我', note: t('先确认过姐姐林悦', 'After confirming sister 林悦') }]
+        hits: [
+          { text: '林悦周末要来找我', note: t('先确认过姐姐林悦', 'After confirming sister 林悦') },
+          {
+            text: '我爸喜欢什么颜色？',
+            note: t('确认爸爸的颜色后，可以换个称呼再问', 'After confirming the color, try 我爸 instead of 爸爸.')
+          }
+        ]
       }
     ]
   },

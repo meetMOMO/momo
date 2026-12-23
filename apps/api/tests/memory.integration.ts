@@ -232,6 +232,25 @@ test('102.8 · housing expiration, renewal and early completion', async t => {
   assert.equal((await active()).length, 0);
 });
 
+test('102.8 · 找到工作即结束求职近况，没有记录时不留痕，关闭记忆时只在本会话生效', async t => {
+  const { a, send, take, finish, facts, prompts, provider, toggle } = await setup(t);
+  provider.localModel = 'test';
+  const active = async () => (await facts()).filter(f => f.active).map(f => f.fact_key);
+  assert.equal((await send('我找到工作了')).job, undefined);
+  assert.ok(await finish(await take((await send('我在找新工作，我最近在找房子')).job)));
+  assert.deepEqual((await active()).sort(), ['housing', 'job']);
+  assert.ok(await finish(await take((await send('我找到工作了')).job)));
+  assert.deepEqual(await active(), ['housing']);
+  await send('我还在找工作吗？', await a.create());
+  assert.doesNotMatch(JSON.stringify(prompts.at(-1).context), /正在求职/);
+  await toggle(false);
+  const id = await a.create();
+  await send('我在找工作', id);
+  await send('我找到工作了', id);
+  await send('我还在找工作吗？', id);
+  assert.doesNotMatch(JSON.stringify(prompts.at(-1).context), /正在求职/);
+});
+
 async function deliverExport(ctx?, actor?) {
   const { worker, take, clock } = ctx;
   const receipt = await (await actor.request('/exports', 'POST')).json();
@@ -550,6 +569,64 @@ test('104/105 · 住址按最早、上一站、现在分别选取，兴趣能用
   assert.doesNotMatch(await ask('我的兴趣是什么？'), /摄影/);
 });
 
+test('104 · 说法指南中的兴趣推荐只用爱好，不能用颜色补缺或从近期问答带回颜色', async t => {
+  const { a, send, take, finish, prompts, provider } = await setup(t);
+  provider.localModel = 'test';
+  const remember = async (input: string) => assert.ok(await finish(await take((await send(input)).job)));
+  const request = '周末有一小时，按你记得的我的兴趣，推荐一件事吧';
+  await remember('我最喜欢的颜色是紫色');
+  await send(request);
+  assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /紫色/);
+  await remember('我喜欢摄影');
+  await send('你还记得我喜欢什么颜色吗？');
+  for (const id of [a.id, await a.create()]) {
+    await send(request, id);
+    assert.deepEqual(prompts.at(-1).context, ['你提过自己喜欢摄影。']);
+    assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /紫色/);
+    await send('按我的口味推荐一道菜', id);
+    assert.deepEqual(prompts.at(-1).context, []);
+    assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /摄影|紫色/);
+  }
+  await send('我喜欢什么？', await a.create());
+  assert.match(prompts.at(-1).context.join(''), /摄影.*紫色/);
+});
+
+test('104 · 其他人的陈述和未采纳的说法不能触发本人的资料回忆', async t => {
+  const { a, send, take, finish, prompts, provider } = await setup(t);
+  provider.localModel = 'test';
+  await finish(await take((await send('我叫小雨，我住在苏州，我喜欢摄影，我正在找工作')).job));
+  for (const text of [
+    '我妈喜欢绿色',
+    '我家的猫叫团子',
+    '我妈最近住院了',
+    '我朋友住在苏州',
+    '我打算找工作',
+    '我喜欢蹦极'
+  ]) {
+    assert.equal((await send(text, await a.create())).job, undefined);
+    assert.deepEqual(prompts.at(-1).context, [], text);
+    assert.equal(prompts.at(-1).userName, undefined, text);
+  }
+  assert.match((await send('我妈喜欢绿色，我的爱好是什么？', await a.create())).answer, /摄影/);
+});
+
+test('102 · 「我家在…」可能是老家，只在没有现居地时记录，记忆开关两侧都不覆盖已知城市', async t => {
+  const { a, send, take, finish, prompts, provider, toggle } = await setup(t);
+  provider.localModel = 'test';
+  assert.ok(await finish(await take((await send('我家在成都')).job)));
+  assert.match((await send('我现在住哪儿？', await a.create())).answer, /成都/);
+  assert.ok(await finish(await take((await send('我上周搬到杭州了')).job)));
+  assert.equal((await send('我家在成都', await a.create())).job, undefined);
+  assert.match((await send('我现在住哪儿？', await a.create())).answer, /杭州/);
+  await toggle(false);
+  const id = await a.create();
+  await send('我住在宁波', id);
+  await send('我家在成都', id);
+  await send('我现在住哪儿？', id);
+  assert.match(prompts.at(-1).context.join(''), /宁波/);
+  assert.doesNotMatch(prompts.at(-1).context.join(''), /成都/);
+});
+
 test('104.3 · 同一会话的旧住址、结束的找房近况和超时更正均不回流到模型输入', async t => {
   const { provider, prompts, send, take, finish, clock } = await setup(t);
   provider.localModel = 'qwen3:8b';
@@ -853,7 +930,8 @@ test('109 · 中英共用一份有来源的姓名、颜色和兴趣，跨语言�
     assert.doesNotMatch(JSON.stringify(await ask(input)), /drawing|photography|画画|摄影/);
   assert.deepEqual((await ask('我喜欢什么颜色？')).context, ['你提过自己喜欢蓝色。']);
   await toggle(false);
-  assert.doesNotMatch(JSON.stringify(await ask('What is my favourite colour?')), /blue|蓝色/);
+  const ownColor = await ask('What is my favourite colour?');
+  assert.doesNotMatch(JSON.stringify(ownColor), /blue|蓝色/);
   assert.equal((await ask('What is my name?')).userName, null);
 });
 
@@ -1061,4 +1139,17 @@ test('104.5 · H6：两账号同城不同偏好，忘记居住地后重放、刷
   await send('我现在住在哪？我喜欢什么？', await b.create(), b);
   assert.match(JSON.stringify(prompts.at(-1)), /苏州/);
   assert.match(JSON.stringify(prompts.at(-1)), /跑步/);
+});
+
+test('109 · 英文两句自我介绍含汉字姓名，在新会话里同时追问称呼和兴趣', async t => {
+  const { a, provider, send, take, finish, prompts } = await setup(t);
+  provider.localModel = 'qwen3:8b';
+  const { job } = await send('My name is 安宁. I like swimming.', await a.create());
+  await finish(await take(job));
+  await send('What is my name and what do I like?', await a.create());
+  const prompt = prompts.at(-1);
+  assert.equal(prompt.language, 'en');
+  assert.equal(prompt.userName, '安宁');
+  assert.ok(prompt.context.includes('You mentioned that you like swimming.'));
+  assert.deepEqual(prompt.history, []);
 });

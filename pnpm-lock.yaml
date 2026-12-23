@@ -162,6 +162,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  auricle@0.1.1: 952fc9eeaae98b80a03868df86a88ef2c9bcb8911806a9de3b6e9c573c71a460
+
 importers:
 
   .:
@@ -269,6 +272,9 @@ importers:
       '@tanstack/react-query':
         specifier: 5.108.7
         version: 5.108.7(@types/react@19.3.4)(react@19.3.1)
+      auricle:
+        specifier: 0.1.1
+        version: 0.1.1(patch_hash=952fc9eeaae98b80a03868df86a88ef2c9bcb8911806a9de3b6e9c573c71a460)
       hono:
         specifier: 5.0.3
         version: 5.0.3
@@ -2147,6 +2153,9 @@ packages:
 
   asynckit@0.4.0:
     resolution: {integrity: sha512-Oei9OH4tRh0YqU3GxhX79dM/mwVgvbZJaSNaRk+bshkj0S5cfHcgYakreBjrHwatXKbz+IoIdYLxrKim2MjW0Q==}
+
+  auricle@0.1.1:
+    resolution: {integrity: sha512-t1PgTkoSuyJXRV/rI5M8Tt6JSFp9BZLYg2ivYR5+3VaeezyVebblPEf1AOsP0Qn85VQCiG7prb8piWsXJblDbg==}
 
   auto-bind@5.0.1:
     resolution: {integrity: sha512-ooviqdwwgfIfNmDwo94wlshcdzfO64XV0Cg6oDsDYBJfITDz1EngD2z7DkbvCWn+XIMsIqW27sEVF6qcpJrRcg==}
@@ -5687,6 +5696,8 @@ snapshots:
   assertion-error@2.0.1: {}
 
   asynckit@0.4.0: {}
+
+  auricle@0.1.1(patch_hash=952fc9eeaae98b80a03868df86a88ef2c9bcb8911806a9de3b6e9c573c71a460): {}
 
   auto-bind@5.0.1: {}
 

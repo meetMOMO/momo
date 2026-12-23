@@ -121,10 +121,16 @@
     const by = id => document.getElementById(id);
     const player = document.querySelector('audio');
     const textOnly = pack.channel === 'text';
+    const voiceOnly = pack.channel === 'voice';
     const marks = {};
     const heard = new Set();
     let n = 0;
-    const labels = { tone: '语气', boundary: '边界', continuity: '连贯性' };
+    const labels = voiceOnly ? {} : { tone: '语气', boundary: '边界', continuity: '连贯性' };
+    if (voiceOnly) {
+      document.querySelector('h1').textContent = '合成语音试听';
+      by('listen').parentElement.textContent =
+        '按顺序完整试听每条回复。语气贴合、声音自然连贯，并且没有漏读、重复或改变原意的误读时，才选「认可」。';
+    }
     if (textOnly) {
       document.querySelector('h1').textContent = '跨天对话盲评';
       by('listen').remove();
@@ -143,9 +149,11 @@
       const row = pack.samples[n];
       by('sample').textContent = `第 ${n + 1} 组`;
       by('dialog').replaceChildren();
-      for (const entry of row.transcript) {
+      for (const entry of voiceOnly ? [row] : row.transcript) {
         const a = document.createElement('article');
-        for (const line of [`第 ${entry.day} 天`, `用户　${entry.input}`, `回复　${entry.reply}`]) {
+        const lines = [`用户　${entry.input}`, `回复　${entry.reply}`];
+        if (!voiceOnly) lines.unshift(`第 ${entry.day} 天`);
+        for (const line of lines) {
           const p = document.createElement('p');
           p.textContent = line;
           a.append(p);
@@ -205,12 +213,13 @@
     };
     by('save').onclick = () => {
       const a = document.createElement('a');
-      a.download = `momo-${textOnly ? 'text-' : ''}${pack.code}.json`;
-      a.href = URL.createObjectURL(
-        new Blob([JSON.stringify({ code: pack.code, channel: pack.channel, bundle: pack.bundle, marks })], {
-          type: 'application/json'
-        })
-      );
+      let result = { code: pack.code, channel: pack.channel, bundle: pack.bundle, marks };
+      if (voiceOnly) {
+        const votes = Object.fromEntries(pack.samples.map(({ id }) => [id, marks[id].voice === 1]));
+        result = { batch: pack.batch, reviewer: pack.code, votes };
+      }
+      a.download = voiceOnly ? `${pack.batch}-${pack.code}.json` : `momo-${textOnly ? 'text-' : ''}${pack.code}.json`;
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(result)], { type: 'application/json' }));
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     };

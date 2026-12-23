@@ -196,3 +196,32 @@ test('111 · 画像序列：两次对话相隔 24 小时才成为候选，同一
   const score = scoreSequences(rows);
   expect(score).toMatchObject({ precision: 1, recall: 1, excludedLeaks: 0, transientAsStable: 0, parseRate: 1 });
 });
+
+test('209 AC6 · 同类别不同习惯不能合并成跨会话证据', async () => {
+  const messages = [
+    { conversation: 'one', hours: 0, input: '我今天又上夜班' },
+    { conversation: 'two', hours: 36, input: '我今天又六点起床' }
+  ];
+  const [row, same] = await runSequences(
+    'fake',
+    [
+      { id: 'different', lang: 'zh', gold: [], messages },
+      {
+        id: 'same',
+        lang: 'zh',
+        gold: ['routine'],
+        messages: [messages[0], { ...messages[1], input: messages[0].input }]
+      }
+    ],
+    async (_, __, user) => {
+      const evidence = user.split('消息：').at(-1);
+      return JSON.stringify({
+        people: [],
+        traits: [{ category: 'routine', value: evidence.slice(4), stability: 'recurring', evidence, confidence: 0.9 }]
+      });
+    },
+    1000
+  );
+  expect(row.proposed).toEqual([]);
+  expect(same.proposed).toEqual(['routine']);
+});

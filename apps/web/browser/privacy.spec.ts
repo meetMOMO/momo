@@ -9,10 +9,13 @@ test('102,103 · cross-window memory, export revocation and deletion', async ({ 
   await page.getByLabel('测试口令').fill('local-b');
   await page.getByRole('button', { name: '登录' }).click();
   await page.getByText('记忆与数据', { exact: true }).click();
-  const toggle = page.getByLabel('允许长期记忆');
+  // A new account also sees the first-run explanation (MOMO-US-112), which lists the same switch.
+  const toggle = page.getByRole('complementary', { name: '记忆与设计' }).getByLabel('允许长期记忆');
   if (!(await toggle.isChecked())) await toggle.click();
   await expect(toggle).toBeChecked();
+  const newConversation = page.waitForURL(/\/chat\/.+/);
   await page.getByRole('button', { name: '新建会话' }).click();
+  await newConversation;
   const message = page.getByLabel('消息', { exact: true });
   await message.fill('我住在苏州，最近在找房');
   await message.press('Enter');

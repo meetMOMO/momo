@@ -12,7 +12,83 @@ const hobbies = new Map([
   ['drinking coffee', '喝咖啡'],
   ['listening to music', '听音乐'],
   ['cats', '猫'],
-  ['dogs', '狗']
+  ['dogs', '狗'],
+  ['cooking', '做饭'],
+  ['baking', '烘焙'],
+  ['working out', '健身'],
+  ['yoga', '瑜伽'],
+  ['cycling', '骑行'],
+  ['walking', '散步'],
+  ['camping', '露营'],
+  ['skiing', '滑雪'],
+  ['fishing', '钓鱼'],
+  ['basketball', '篮球'],
+  ['soccer', '足球'],
+  ['badminton', '羽毛球'],
+  ['table tennis', '乒乓球'],
+  ['tennis', '网球'],
+  ['dancing', '跳舞'],
+  ['singing', '唱歌'],
+  ['playing guitar', '弹吉他'],
+  ['playing piano', '弹钢琴'],
+  ['watching movies', '看电影'],
+  ['watching TV shows', '追剧'],
+  ['watching anime', '看动漫'],
+  ['playing video games', '打游戏'],
+  ['board games', '桌游'],
+  ['writing', '写作'],
+  ['calligraphy', '书法'],
+  ['crafts', '手工'],
+  ['gardening', '养花']
+]);
+// Other ways to say a listed hobby. They store the value above, so a later withdrawal in other words still matches.
+const chineseAliases = new Map([
+  ['拍照', '摄影'],
+  ['绘画', '画画'],
+  ['慢跑', '跑步'],
+  ['夜跑', '跑步'],
+  ['旅游', '旅行'],
+  ['登山', '爬山'],
+  ['听歌', '听音乐'],
+  ['猫咪', '猫'],
+  ['狗狗', '狗'],
+  ['烹饪', '做饭'],
+  ['下厨', '做饭'],
+  ['做瑜伽', '瑜伽'],
+  ['练瑜伽', '瑜伽'],
+  ['骑车', '骑行'],
+  ['骑自行车', '骑行'],
+  ['打篮球', '篮球'],
+  ['踢足球', '足球'],
+  ['打羽毛球', '羽毛球'],
+  ['打乒乓球', '乒乓球'],
+  ['打网球', '网球'],
+  ['吉他', '弹吉他'],
+  ['钢琴', '弹钢琴'],
+  ['电影', '看电影'],
+  ['看剧', '追剧'],
+  ['看电视剧', '追剧'],
+  ['动漫', '看动漫'],
+  ['玩游戏', '打游戏'],
+  ['玩桌游', '桌游'],
+  ['练书法', '书法'],
+  ['做手工', '手工'],
+  ['种花', '养花'],
+  ['园艺', '养花']
+]);
+const englishAliases = new Map([
+  ['going to the gym', '健身'],
+  ['playing basketball', '篮球'],
+  ['playing soccer', '足球'],
+  ['playing badminton', '羽毛球'],
+  ['playing table tennis', '乒乓球'],
+  ['playing tennis', '网球'],
+  ['playing the guitar', '弹吉他'],
+  ['playing the piano', '弹钢琴'],
+  ['movies', '看电影'],
+  ['anime', '看动漫'],
+  ['video games', '打游戏'],
+  ['playing board games', '桌游']
 ]);
 const colors = new Map([
   ['blue', '蓝色'],
@@ -55,28 +131,47 @@ english.set('天蓝', 'sky blue');
 export function englishPreference(value: string) {
   return english.get(value) ?? value;
 }
-const chineseHobby = '阅读|跑步|旅行|摄影|画画|游泳|爬山|喝茶|喝咖啡|看书|听音乐|猫|狗';
-const englishHobby = [...hobbies.keys()].sort((a, b) => b.length - a.length).join('|');
-const chineseList = new RegExp(`^(?:${chineseHobby})(?:(?:和|、|与|跟|还有|以及)(?:${chineseHobby}))*$`);
+// Every value stays on an allow-list: an open “我喜欢…” would also store who someone likes.
+const longestFirst = (words: Iterable<string>) => [...words].sort((a, b) => b.length - a.length).join('|');
+const chineseHobbies = new Map([
+  ...[...hobbies.values(), '看书'].map(value => [value, value] as const),
+  ...chineseAliases
+]);
+const englishHobbies = new Map([...hobbies, ...englishAliases].map(([en, zh]) => [en.toLowerCase(), zh]));
+const englishHobby = longestFirst(englishHobbies.keys());
+const chineseSeparator = /和|、|与|跟|还有|以及/;
+// An unlisted item is dropped without losing its listed neighbours, as long as it reads as one more plain item.
+const plainItem = /^(?!.*[你您他她它我谁的])[\p{Script=Han}]{2,5}$/u;
 const englishList = new RegExp(
   `^(?:${englishHobby})(?:(?:,\\s*|\\s+)(?:and\\s+|as well as\\s+)?(?:${englishHobby}))*$`,
   'i'
 );
 // Each allow-listed hobby is a separate current value with its own source and withdrawal.
-function hobbyList(list: string, english: boolean) {
-  const items = english
-    ? (list.toLowerCase().match(new RegExp(englishHobby, 'g')) ?? []).map(item => hobbies.get(item)!)
-    : (list.match(new RegExp(chineseHobby, 'g')) ?? []);
-  return [...new Set(items)];
+function chineseHobbyList(list: string): string[] {
+  const items = list.split(chineseSeparator);
+  const known = items.flatMap(item => chineseHobbies.get(item) ?? []);
+  // “猫和老鼠” is a title. A bare animal only counts when every item is a hobby.
+  if (known.length < items.length)
+    return items.every(item => chineseHobbies.has(item) || plainItem.test(item))
+      ? [...new Set(known.filter(value => value.length > 1))]
+      : [];
+  return [...new Set(known)];
+}
+function englishHobbyList(list: string): string[] {
+  if (!englishList.test(list)) return [];
+  const items = list.toLowerCase().match(new RegExp(englishHobby, 'g')) ?? [];
+  return [...new Set(items.map(item => englishHobbies.get(item)!))];
 }
 export function hobbyStatements(text: string): string[] {
-  const chinese = text.match(/^我(?:一直|平时|也|还)?(?:很|特别|比较)?喜欢(.+)$/)?.[1];
-  if (chinese && chineseList.test(chinese)) return hobbyList(chinese, false);
+  const chinese =
+    text.match(
+      /^我(?:一直|平时|平常|最近|现在|也|还)*(?:最|很|特别|比较|非常|超|超级|挺)?(?:喜欢|喜爱|热爱|爱)(.+)$/
+    )?.[1] ?? text.match(/^我的?(?:兴趣爱好|爱好|兴趣)(?:是|有|包括)(.+)$/)?.[1];
+  if (chinese) return chineseHobbyList(chinese);
   const english = text.match(
     /^(?:i (?:also |really |now |still )?(?:like|love|enjoy)|my (?:favou?rite )?(?:hobby is|hobbies are)) (.+?)\.?$/i
   )?.[1];
-  if (english && englishList.test(english.trim())) return hobbyList(english, true);
-  return [];
+  return english ? englishHobbyList(english.trim()) : [];
 }
 export function hobbyStatement(text: string) {
   return hobbyStatements(text)[0];
@@ -87,27 +182,106 @@ export function hobbyContinuation(text: string): string[] {
     .replace(/^(?:还有|以及|也有|and\s+|as well as\s+)/i, '')
     .replace(/\.$/, '')
     .trim();
-  if (chineseList.test(list)) return hobbyList(list, false);
-  if (englishList.test(list)) return hobbyList(list, true);
-  return [];
+  // Without its own verb the clause may be anything, so every item must be a listed hobby.
+  if (list.split(chineseSeparator).every(item => chineseHobbies.has(item))) return chineseHobbyList(list);
+  return englishHobbyList(list);
 }
 export function hobbyWithdrawal(text: string): string[] {
-  const chinese = text.match(/^我(?:现在|已经|其实)?(?:不再|不|没那么)喜欢(.+?)了?$/)?.[1];
-  if (chinese && chineseList.test(chinese)) return hobbyList(chinese, false);
+  const chinese = text.match(/^我(?:现在|已经|其实)?(?:不再|不|没那么)(?:喜欢|爱)(.+?)了?$/)?.[1];
+  if (chinese) return chineseHobbyList(chinese);
   const english = text.match(
     /^i (?:no longer|don['’]t|do not|dont) (?:like|enjoy|love) (.+?)(?:\s+any\s?more)?\.?$/i
   )?.[1];
-  if (english && englishList.test(english.trim())) return hobbyList(english, true);
-  return [];
+  return english ? englishHobbyList(english.trim()) : [];
 }
 
 // Require a whole color name. Neither “喜欢蓝色的衣服” nor “喜欢看夜色”
 // declares a general preference, and a bare “咖啡” may mean the drink.
-const palette =
-  /^(?:[深浅淡亮暗暖冷]?[红橙黄绿青蓝紫粉黑白灰棕褐金银米]|粉红|橘|橘黄|橘红|玫红|酒红|大红|天蓝|天空蓝|海蓝|湖蓝|藏蓝|宝蓝|湛蓝|靛蓝|蓝绿|青绿|墨绿|草绿|薄荷绿|翠绿|橄榄绿|牛油绿|森林绿|薰衣草紫|香芋紫|紫罗兰|樱花粉|奶白|米白|卡其|咖啡|驼|鹅黄|柠檬黄|珊瑚粉|奶油黄)色$/;
+const colorName =
+  /(?:[深浅淡亮暗暖冷]?[红橙黄绿青蓝紫粉黑白灰棕褐金银米]|粉红|橘|橘黄|橘红|玫红|酒红|大红|天蓝|天空蓝|海蓝|湖蓝|藏蓝|宝蓝|湛蓝|靛蓝|蓝绿|青绿|墨绿|草绿|薄荷绿|翠绿|橄榄绿|牛油绿|森林绿|薰衣草紫|香芋紫|紫罗兰|樱花粉|奶白|米白|卡其|咖啡|驼|鹅黄|柠檬黄|珊瑚粉|奶油黄)/;
+const palette = new RegExp(`^${colorName.source}色$`);
 const declaration =
   /^(?:(?:请|帮我)?记住\s*:?\s*)?(?:现在)?我(?:现在|目前|一直|平时|最近)?(?:最|更|很|特别|比较|非常|也|改为|改成)?(?:喜欢|偏爱|爱)(?:的颜色是)?\s*:?\s*(.+?)了?$/;
 const withdrawal = /^我(?:现在|已经)?不(?:再)?喜欢(.+?)了?$/;
+
+function colorQuestionText(text: string) {
+  return text
+    .trim()
+    .replace(/[。！？!?.]+$/u, '')
+    .replace(/[啊呀呢嘛]+$/u, '')
+    .trim();
+}
+
+export function companionFavoriteColorQuestion(text: string, previous?: string) {
+  const value = colorQuestionText(text);
+  // Only the preceding, authorized topic can disambiguate a bare “你呢”.
+  if (/^(?:[你您]呢|(?:what|how) about you|and you)[。！？!?.]*$/iu.test(text.trim()))
+    return (
+      !!previous &&
+      (preferenceQuestions(previous).direct || !!colorStatement(previous.trim().replace(/[。.!！]+$/u, '')))
+    );
+  return (
+    /^(?:请问[，, ]*)?(?:(?:momo|助手|ai)[，, ]*)?(?:你|您|momo|助手|ai)(?:(?:自己|本人)(?:的)?)?(?:最|更)?(?:喜欢|偏爱|爱|钟意)(?:的颜色(?:是)?(?:什么|啥|哪(?:一)?(?:种|个)?)(?:颜色)?|(?:的是)?(?:什么|啥|哪(?:一)?(?:种|个)?)颜色)$/iu.test(
+      value
+    ) ||
+    /^(?:what(?:['’]s| is) your favou?rite colou?r|(?:what|which) colou?r do you (?:like|prefer)(?: (?:best|most|the most))?|which colou?r is your favou?rite)$/iu.test(
+      value
+    )
+  );
+}
+
+export function companionColorComparison(text: string) {
+  const value = colorQuestionText(text);
+  return (
+    /^(?:我们|咱们)(?:俩|两个)?(?:最)?喜欢的颜色(?:是)?(?:一样|相同)(?:吗|不)?$/u.test(value) ||
+    /^(?:do we like the same colou?r|are our favou?rite colou?rs the same|is your favou?rite colou?r the same as mine)$/iu.test(
+      value
+    )
+  );
+}
+
+/** Whether the current question can be answered using the companion's own color. */
+export function companionColorIsRelevant(text: string, previous?: string) {
+  return companionFavoriteColorQuestion(text, previous) || companionColorComparison(text);
+}
+
+// Match longer shades before their base colors, e.g. “sky blue” is one color.
+// A bare Chinese color can also be an alternative (“也喜欢红。”). Require a boundary so
+// words like 白天 or 银杏 don't count as extra colors in an explanation.
+const colorMention = new RegExp(
+  `\\b(?:${englishColorAlternation})\\b|${colorName.source}(?:色|(?=$|[\\s\\p{P}]|也|都|和|或|还是|还有|更|挺|不错))`,
+  'giu'
+);
+const uncertainColor =
+  /不(?:太|是很|敢|能|大|怎么)?(?:确定|肯定)|说不准|不一定|没想好|也许|可能是|大概是|好像是|猜的|随口说|开玩笑|\b(?:not (?:really |quite )?(?:sure|certain)|unsure|undecided|maybe|perhaps|probably|i guess|just kidding)\b/iu;
+
+/** Return one explicit palette color from the companion's own answer, never a guess or quotation. */
+export function companionFavoriteColorAnswer(question: string, answer: string, previous?: string) {
+  if (!companionFavoriteColorQuestion(question, previous)) return;
+  return statedCompanionColor(answer);
+}
+
+export function statedCompanionColor(answer: string) {
+  const text = answer.trim();
+  // A later, independent question (e.g. 'Blue. And you?') does not invalidate a clear choice.
+  if (/^[^，,。！!.；;—\n]*[?？]/u.test(text) || uncertainColor.test(text)) return;
+  const lead = text.split(/[，,。！？!?.；;—\n]/u, 1)[0]!.trim();
+  const value = lead
+    .replace(
+      /^(?:(?:我最喜欢的是|我(?:自己)?(?:最|更|很|比较)?(?:喜欢|偏爱|爱)(?:的颜色是)?|我的最爱是|我会选|我的首选是)\s*|(?:my favou?rite colou?r is|i (?:like|love|prefer)|i['’]d (?:choose|pick))\s+)/iu,
+      ''
+    )
+    .replace(/(?:[呀啊]|\s+(?:best|most|the most))$/iu, '');
+  const color = canonicalColor(value);
+  if (!color) return;
+  const mentioned = text.match(colorMention) ?? [];
+  if (mentioned.every(name => canonicalColor(name) === color)) return color;
+}
+
+export function canonicalColor(value: string) {
+  const color = englishColors.get(value.toLowerCase()) ?? (value.endsWith('色') ? value : `${value}色`);
+  return palette.test(color) ? color : undefined;
+}
 
 export function colorStatement(text: string) {
   const en = text.match(englishColorStatement);
@@ -117,6 +291,12 @@ export function colorStatement(text: string) {
     if (color) return { color, negative: /^(?:no longer|don['’]t|do not|dont)/i.test(en[1] ?? '') };
     return;
   }
+  const change = chineseColorStatement(text);
+  if (change) return { color: change.color, negative: change.negative };
+}
+
+// Person profiles keep the literal spelling as evidence, even when the user's own fact would add 色.
+export function chineseColorStatement(text: string) {
   const negative = text.match(withdrawal);
   const value =
     (negative ?? text.match(declaration))?.[1] ?? text.match(/^我的?(?:最喜欢|最爱|偏好)的?颜色是(.+)$/)?.[1];
@@ -124,17 +304,21 @@ export function colorStatement(text: string) {
   const color = value.endsWith('色') ? value : `${value}色`;
   if (!palette.test(color) || (value !== color && !text.includes('颜色') && (value.length < 2 || value === '咖啡')))
     return;
-  return { color, negative: !!negative };
+  return { color, literal: value, negative: !!negative };
 }
 
 const colorCue = /颜色|配色|色系|什么色|啥色|哪(?:一)?(?:种|个)?色|\bcolou?rs?\b/i;
+const withParent = /我[和跟与](?:我的?)?(?:爸爸?|妈妈?|老爸|老妈|父亲|母亲)(?:最)?(?:喜欢|爱|偏爱)/;
 const owner =
   /我(?:的)?(?:现在|目前|以前|之前|原来|过去|曾经)?(?:的)?(?:最|更)?(?:喜欢|爱|偏爱|偏好|颜色|配色|色系)|\b(?:my (?:favou?rite )?colou?r|colou?r (?:do|did) i (?:like|prefer))\b/i;
+// Only a broad preference question can also bring in a favorite color. A request for
+// interests (including a personalized recommendation) is specific to hobbies.
 const generalPreference =
-  /我(?:现在|目前|以前|之前|最)?喜欢(?:什么|啥)|我的?(?:现在的|以前的|之前的)?(?:偏好|兴趣)|\bwhat (?:do i (?:like|enjoy)|did i (?:use to )?(?:like|enjoy))\b|\bwhat are my (?:hobbies|interests)\b/i;
+  /我(?:现在|目前|以前|之前|最)?喜欢(?:什么|啥)|我的?(?:现在的|以前的|之前的)?偏好|我[^，。]{0,8}爱(?:干|做|玩)(?:点|些)?(?:什么|啥|嘛)|\bwhat (?:do i (?:like|enjoy)|did i (?:use to )?(?:like|enjoy))\b|\b(?:remember|know|recall|remind me|tell me) what i (?:like|love|enjoy)\b/i;
 
 // Resolve the topic per clause so “喜欢什么颜色” never retrieves an unrelated hobby.
 export function preferenceQuestions(input: string) {
+  const comparison = companionColorComparison(input);
   const clauses = input
     .normalize('NFKC')
     .split(/[，,。！？!?.；;\n]/)
@@ -142,11 +326,10 @@ export function preferenceQuestions(input: string) {
   const other = clauses.filter(q => !colorCue.test(q) && !colorStatement(q));
   const broad = other.find(q => generalPreference.test(q));
   // “口味” can mean food. Use a hobby only for a personalized activity request.
-  const activity = other.find(
-    q =>
-      /(?:按照?|照|根据)我的?口味/.test(q) &&
-      /(?:安排|推荐|选|挑).{0,8}(?:活动|件事|点事|去处|玩法)|(?:做点|玩)什么/.test(q)
-  );
+  const taste = other.find(q => /(?:按照?|照|根据)我的?口味/.test(q));
+  const activity = /(?:安排|推荐|选|挑).{0,8}(?:活动|件事|点事|去处|玩法)|(?:做点|玩)什么/.test(input)
+    ? taste
+    : undefined;
   const personalized =
     /\b(?:based on (?:my (?:interests|hobbies|preferences)|what i (?:like|enjoy))|(?:suits?|fits?) my (?:interests|hobbies|taste))\b/i.test(
       input
@@ -163,19 +346,25 @@ export function preferenceQuestions(input: string) {
     );
   return {
     direct,
+    comparison,
     broad,
+    taste,
     preference:
       other.find(
         q =>
-          /喜欢|偏好|爱好|我的?兴趣|兴趣.*推荐|\bmy (?:favou?rite |previous )?(?:hobby|hobbies|interests)\b|\bwhat are my (?:hobbies|interests)\b/i.test(
+          /喜欢|偏好|爱好|我的?(?:现在的|以前的|之前的)?兴趣|兴趣.*推荐|\bmy (?:favou?rite |previous )?(?:hobby|hobbies|interests)\b/i.test(
             q
           ) || hobbyStatement(q)
       ) ??
       broad ??
       activity ??
       (personalized ? input : undefined),
-    color: clauses.find(
-      q => colorCue.test(q) && (owner.test(q) || /^(?:which|what) colou?r is my favou?rite[?？.!]*$/i.test(q.trim()))
-    )
+    color: comparison
+      ? input
+      : clauses.find(
+          q =>
+            colorCue.test(q) &&
+            (owner.test(q) || withParent.test(q) || /^(?:which|what) colou?r is my favou?rite[?？.!]*$/i.test(q.trim()))
+        )
   };
 }

@@ -1,0 +1,24 @@
+# Disposable copy of the local development API for 010. The client runs inside the API container.
+x-companion-runtime: &runtime
+  image: ${MOMO_COLOR_BUILD:?Use scripts/companion-process-restart.mjs}
+  pull_policy: never
+
+services:
+  migrate: *runtime
+  mock: *runtime
+  worker:
+    <<: *runtime
+    ports: !reset []
+  api:
+    <<: *runtime
+    ports: !reset []
+    environment:
+      MOMO_COLOR_TRIAL: '010'
+      MOMO_LOCAL_PROJECT: momo
+      MOMO_CHAT_PROVIDER: ollama
+      MOMO_OLLAMA_MODEL: 'qwen3:8b'
+      MOMO_GREETING: 'off'
+      MOMO_SPEECH: 'off'
+      MOMO_LOCAL_INPUT: 'off'
+      MOMO_LOCAL_SPEECH: 'off'
+      MOMO_SESSION_KEY: ''

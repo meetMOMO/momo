@@ -9,6 +9,53 @@ import { claim } from '../dist/chat/store.js';
 import { ollamaProvider } from '@meetmomo/momo-llm';
 import { baseline, halfLife, version } from '@meetmomo/momo-core';
 
+test('本机预热只接受有效登录，状态轮询不触发加载，预热不等待推理或写入轮次', async t => {
+  const { db, provider, a } = await fixture(t);
+  const local = { provider: 'ollama' as const, model: 'qwen3:8b', state: 'ready' as const };
+  const engine = createEngine(db, { ...provider, modelStatus: async () => local }, isLocalUser);
+  let calls = 0;
+  const pending = Promise.withResolvers<void>();
+  const config = {
+    local: true as const,
+    key: randomUUID(),
+    warmup: () => {
+      calls++;
+      return pending.promise;
+    }
+  };
+  const app = chatRoutes(engine, config, () => {});
+  const post = (path: string, cookie = '', body?: object) =>
+    asTest(
+      app.request(path, {
+        method: 'POST',
+        headers: { cookie, 'X-Momo': 'chat', 'Content-Type': 'application/json' },
+        body: body && JSON.stringify(body)
+      })
+    );
+  const path = '/model/warmup';
+  assert.deepEqual(await (await app.request('/model')).json(), {
+    ...local,
+    warmup: true,
+    options: [{ ...local, warmup: true }]
+  });
+  assert.equal((await post(path)).status, 401);
+  assert.equal((await a.request(path, 'POST')).status, 404);
+  const login = await post('/login', '', { user: randomUUID().slice(0, 12), password: randomUUID(), register: true });
+  const cookie = login.headers.get('set-cookie').split(';')[0];
+  const { user } = await login.json();
+  assert.equal(calls, 0);
+  assert.equal((await post(path, cookie)).status, 204);
+  assert.equal(calls, 1);
+  pending.reject(new Error('local model offline'));
+  await asUser(db, user, async tx => {
+    assert.equal((await tx.execute(sql`select 1 from turns`)).rowCount, 0);
+    assert.equal((await tx.execute(sql`select 1 from call_attempts`)).rowCount, 0);
+  });
+  assert.equal((await post('/logout', cookie)).status, 204);
+  assert.equal((await post(path, cookie)).status, 401);
+  assert.equal(calls, 1);
+});
+
 test('本机账号独立注册、校验与注销，模拟凭据不能跨入口读取记录', async t => {
   const { db, a } = await fixture(t);
   const app = chatRoutes(createEngine(db, ollamaProvider, isLocalUser), { local: true, key: randomUUID() }, () => {});
@@ -182,6 +229,34 @@ test('智能体仅在本机按账号保存，版本冲突不能静默覆盖', as
   assert.deepEqual(await relations(), []);
 });
 
+test('开发模拟聊天可编辑智能体和音色，各账号的资料保持独立', async t => {
+  const { a, b, engine, config } = await fixture(t);
+  const app = chatRoutes(engine, { ...config, editableAgent: true }, () => {});
+  const request = (cookie: string, path: string, method = 'GET', body?: unknown) =>
+    asTest(
+      app.request(path, {
+        method,
+        headers: { cookie, 'X-Momo': 'chat', 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body)
+      })
+    );
+  const get = async (cookie: string) => (await request(cookie, '/conversations')).json();
+  const { agent } = await get(a.cookie);
+  assert.deepEqual(agent, { name: 'Momo', description: '', style: '', version: 0 });
+  assert.equal((await request('', '/conversations')).status, 401);
+  const simulated = await a.request('/conversations');
+  assert.equal(simulated.status, 200);
+  assert.equal((await simulated.json()).agent, undefined);
+  const edit = { ...agent, name: '松果', description: '旅行搭档', style: '简洁', voice: 'Vivian' };
+  assert.equal((await a.request('/agent', 'PUT', edit)).status, 404);
+  const updated = await request(a.cookie, '/agent', 'PUT', edit);
+  assert.equal(updated.status, 200);
+  assert.deepEqual(await updated.json(), { ...edit, version: 1 });
+  assert.deepEqual((await get(a.cookie)).agent, { ...edit, version: 1 });
+  assert.deepEqual((await get(b.cookie)).agent, agent);
+  assert.equal((await request(a.cookie, '/agent', 'PUT', edit)).status, 409);
+});
+
 test('生成期间编辑智能体，只有重新生成并审核的版本会提交', async t => {
   const { a, provider } = await fixture(t);
   provider.localModel = 'qwen3:8b';
@@ -230,8 +305,9 @@ test('004/005 · 本机版本随审核一起提交，连续报喜后切换到倾
     assert.equal(prompt.mode, 'listen');
   }
   assert.equal(prompts[5].mode, 'advice');
+  assert.equal(prompts[5].tone, 'gentle');
   assert.equal(prompts[6].mode, 'chat');
-  assert.deepEqual(await a.query(sql`select distinct persona from turns`), [{ persona: 'momo-local-6/0' }]);
+  assert.deepEqual(await a.query(sql`select distinct persona from turns`), [{ persona: 'momo-local-8/0' }]);
   assert.equal((await a.changes())[0].events, 7);
   assert.deepEqual(await a.query(sql`select * from memory_items where kind='fact'`), []);
 });
@@ -350,6 +426,20 @@ async function localAccount(t?) {
   return { engine, provider, request, send, run, query, replies };
 }
 
+test('开发模式在安全检查失败时显示允许的具体原因', async t => {
+  const { engine, provider, send, run, replies, query } = await localAccount(t);
+  engine.screenTimeoutMs = 20;
+  provider.screen = async () => new Promise(() => {});
+  await send('周末想去爬山');
+  await run();
+  const [reply] = await replies();
+  assert.equal(reply.kind, 'fault');
+  assert.match(reply.reply, /开发模式诊断：安全检查超时（fault:timeout）。安全检查在 20 毫秒内没有返回结果/);
+  assert.match(reply.reply, /实际耗时 \d+ 毫秒/);
+  assert.doesNotMatch(reply.reply, /sensitive|fixture/);
+  assert.deepEqual(await query(sql`select screen from turns`), [{ screen: 'fault:timeout' }]);
+});
+
 test('004.3 · 裁剪长对话后，生成中改设置按最新版本审核提交；恢复默认保留授权、记忆和关系状态', async t => {
   const { provider, request, send, run, query, replies } = await localAccount(t);
   assert.equal((await request('/memory', { enabled: true }, 'PUT')).status, 204);
@@ -396,7 +486,7 @@ test('004.3 · 裁剪长对话后，生成中改设置按最新版本审核提�
   assert.match((await replies()).at(-1).reply, /^小满：/);
   assert.equal(
     (await query(sql`select persona from turns order by source_no desc limit 1`))[0].persona,
-    'momo-local-6/2'
+    'momo-local-8/2'
   );
   // Restore defaults through the same versioned save.
   agent = (await (await request('/conversations')).json()).agent;
@@ -418,7 +508,7 @@ test('004.3 · 裁剪长对话后，生成中改设置按最新版本审核提�
   assert.equal(prompts.at(-1).userName, '柚宁');
   assert.equal(
     (await query(sql`select persona from turns order by source_no desc limit 1`))[0].persona,
-    'momo-local-6/3'
+    'momo-local-8/3'
   );
 });
 

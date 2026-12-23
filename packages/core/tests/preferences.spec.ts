@@ -1,6 +1,11 @@
 import { expect, test } from 'vitest';
-import { proposals } from '../dist/index.js';
-import { preferenceQuestions } from '../dist/index.js';
+import { localReply, proposals } from '../dist/index.js';
+import {
+  preferenceQuestions,
+  companionFavoriteColorQuestion,
+  companionFavoriteColorAnswer,
+  companionColorIsRelevant
+} from '../dist/index.js';
 
 const at = new Date('2026-12-17T05:00:00Z');
 const color = (input?, previous?) => proposals(input, at, previous).find(p => p.key === 'color');
@@ -122,6 +127,28 @@ test.each(['What do I enjoy?', 'What are my hobbies?', 'What are my interests?',
   input => expect(preferenceQuestions(input).preference).toBe(input.replace(/[?]$/, ''))
 );
 
+test.each([
+  '周末有一小时，按你记得的我的兴趣，推荐一件事吧',
+  '我的兴趣是什么？',
+  '我的爱好是什么？',
+  'What are my interests?'
+])('104 · 指定兴趣时不顺带查询颜色 %s', input => {
+  const topics = preferenceQuestions(input);
+  expect(topics.preference).toBeTruthy();
+  expect(topics.color).toBeUndefined();
+  expect(topics.broad).toBeUndefined();
+});
+
+// The live model invented hobbies when these questions found no saved fact (2026-12-22).
+test.each(['你还记得我平时爱干什么吗？', '我平时都爱玩什么来着', 'Do you remember what I enjoy doing?'])(
+  '104 · 换个说法问兴趣也能查到 %s',
+  input => expect(preferenceQuestions(input).preference).toBeTruthy()
+);
+test.each(['我今天该干什么', '明天我们玩什么好', 'What I like about this place is the light.'])(
+  '104 · 问安排或陈述不当作问兴趣 %s',
+  input => expect(preferenceQuestions(input).broad).toBeUndefined()
+);
+
 test.each(['What is my favourite colour?', 'Which colour is my favourite?', 'What colour did I prefer?'])(
   '109.5 · 英文颜色查询与兴趣查询隔离 %s',
   input => expect(preferenceQuestions(input).color).toBeTruthy()
@@ -156,7 +183,9 @@ test('104.8 · 一条消息里的多个兴趣分别成为候选，撤回只结�
     hobby('跑步'),
     hobby('阅读')
   ]);
-  expect(proposals('我喜欢摄影和蹦极', at)).toEqual([]);
+  // An unlisted item is not stored, and it no longer takes the listed ones with it.
+  expect(proposals('我喜欢摄影和蹦极', at)).toEqual([hobby('摄影')]);
+  expect(proposals('我喜欢蹦极', at)).toEqual([]);
   const current = new Set(['摄影', '跑步']);
   expect(proposals('我不再喜欢摄影了', at, null, current)).toEqual([ended('摄影')]);
   expect(proposals('I no longer like running.', at, null, current)).toEqual([ended('跑步')]);
@@ -191,4 +220,228 @@ test('105.4 · 更正分为补记搬家日期和改正误说的城市，不产�
   expect(zonedMidnight('2026-12-03', 'Asia/Shanghai').toISOString()).toBe('2026-12-02T16:00:00.000Z');
   expect(zonedMidnight('2026-03-08', 'America/New_York').toISOString()).toBe('2026-03-08T05:00:00.000Z');
   expect(zonedMidnight('2026-11-01', 'America/New_York').toISOString()).toBe('2026-11-01T04:00:00.000Z');
+});
+
+test('303/304 · 否定旧址后省略主语，只有当前地址可成为事实', () => {
+  expect(proposals('我已经不住在苏州了，现在住杭州。', at)).toEqual([{ key: 'city', value: '杭州', ends: null }]);
+  for (const text of [
+    '他不住在苏州了，现在住杭州。',
+    '如果我已经不住在苏州了，现在住杭州。',
+    '我不住在苏州了。现在住杭州。',
+    '我已经不住在苏州了，现在住哪里？',
+    '我已经不住在苏州了，现在住哪儿'
+  ]) {
+    expect(proposals(text, at)).toEqual([]);
+  }
+});
+
+test('109 · 英文句点也能结束含中文名字的介绍，仍排除假设和引语', () => {
+  const values = (text: string) => proposals(text, at).map(p => p.value);
+  expect(values('My name is 夏雨. I like photography.')).toEqual(['夏雨', '摄影']);
+  expect(values('Suppose my name is 夏雨. I enjoy reading.')).toEqual(['阅读']);
+  expect(values('She said “My name is 夏雨. I like photography.”')).toEqual([]);
+});
+
+test.each([
+  ['你最喜欢的颜色是什么颜色啊？', true],
+  ['你喜欢的颜色是哪种？', true],
+  ['你喜欢什么颜色？', true],
+  ["What's your favorite color?", true],
+  ['What color do you like?', true],
+  ['我最喜欢什么颜色？', false]
+])('010 · distinguishes companion color questions %s', (input, expected) => {
+  expect(companionFavoriteColorQuestion(input)).toBe(expected);
+});
+
+test.each([
+  ['你最喜欢的颜色是什么颜色啊？', '我最喜欢蓝色。', '蓝色'],
+  ["What's your favorite color?", 'Blue, because it feels calm.', '蓝色'],
+  ['你最喜欢的颜色是什么？', '蓝色和绿色都不错。', undefined],
+  ['你最喜欢的颜色是什么？', '我没有身体，也没有真正的偏好。', undefined]
+])('010 · extracts one explicit companion color %s', (question, answer, expected) => {
+  expect(companionFavoriteColorAnswer(question, answer)).toBe(expected);
+});
+
+test.each([
+  ['你最喜欢的颜色是什么颜色啊？', true],
+  ['我们喜欢的颜色一样吗？', true],
+  ['What is my favourite colour?', false],
+  ['What do we like?', false],
+  ['Are our favorite colors the same?', true]
+])('010 · only pass the companion color for relevant questions %s', (input, expected) => {
+  expect(companionColorIsRelevant(input)).toBe(expected);
+});
+
+test.each([
+  ['你最偏爱哪一种颜色？', true],
+  ['What’s your favourite colour?', true],
+  ['What is your name?', false],
+  ['What color do you like for the poster?', false],
+  ['你朋友喜欢什么颜色？', false],
+  ['你猜我喜欢什么颜色？', false],
+  ['你觉得我妈妈最喜欢的颜色是什么？', false],
+  ['你最喜欢粉色吗？', false],
+  ['你说过「我最喜欢绿色」', false]
+])('010 · 只识别对角色本人的直接颜色提问 %s', (input, expected) => {
+  expect(companionFavoriteColorQuestion(input)).toBe(expected);
+});
+
+test('010 · 省略话题时只跟随用户自己的颜色问答', () => {
+  expect(companionFavoriteColorQuestion('你呢？', '我喜欢什么颜色？')).toBe(true);
+  expect(companionFavoriteColorQuestion('你呢？', '我喜欢紫色。')).toBe(true);
+  expect(companionFavoriteColorQuestion('What about you?', 'What is my favourite colour?')).toBe(true);
+  for (const input of ['我喜欢摄影。', '我妈喜欢蓝色。', '我朋友喜欢什么颜色？', ''])
+    expect(companionColorIsRelevant('你呢？', input)).toBe(false);
+});
+
+test.each([
+  ['蓝色？', undefined],
+  ['Blue?', undefined],
+  ['蓝色吧？我也不太确定。', undefined],
+  ['蓝色吧。', undefined],
+  ['蓝色，我也不太确定。', undefined],
+  ["Blue, but I'm not quite sure.", undefined],
+  ['我喜欢蓝色。也喜欢红。', undefined],
+  ['我喜欢蓝色，也喜欢红和紫。', undefined],
+  ['天蓝色。墨绿也不错。', undefined],
+  ['我喜欢蓝色。白天的天空很明亮。', '蓝色'],
+  ['蓝色。你呢？', '蓝色'],
+  ['Blue. And you?', '蓝色'],
+  ['我的最爱是薄荷绿色。', '薄荷绿色'],
+  ['I love sky blue.', '天蓝色'],
+  ['My favourite colour is dark green.', '墨绿色'],
+  ['我最喜欢天蓝色，像晴天一样。', '天蓝色'],
+  ['我最喜欢蓝色，紫色也不错。', undefined],
+  ['我不喜欢蓝色。', undefined],
+  ['你喜欢紫色。', undefined],
+  ['他说「我最喜欢绿色」。', undefined],
+  ['白天我喜欢散步。', undefined],
+  ['I don’t like blue.', undefined],
+  ['Your favourite colour is red.', undefined]
+])('010 · 只从明确的角色回答保存单一颜色 %s', (answer, expected) => {
+  expect(companionFavoriteColorAnswer('你喜欢什么颜色？', answer)).toBe(expected);
+});
+
+const stored = (text: string, city?: string) =>
+  proposals(text, at, null, new Set(['篮球', '跑步']), city).map(p => `${p.key}:${p.value}`);
+
+test.each([
+  ['我喜欢跑步和做饭', ['preference:跑步', 'preference:做饭']],
+  ['我平时爱打羽毛球', ['preference:羽毛球']],
+  ['我最喜欢看电影', ['preference:看电影']],
+  ['我的爱好是健身、骑车和拍照', ['preference:健身', 'preference:骑行', 'preference:摄影']],
+  ['我喜欢打篮球，也爱唱歌', ['preference:篮球', 'preference:唱歌']],
+  ['I like cooking and playing basketball.', ['preference:做饭', 'preference:篮球']],
+  ['我不喜欢打篮球了', ['preference:null']],
+  ['我不爱跑步了', ['preference:null']]
+])('104 · 常见爱好的不同说法存为同一个值 %s', (text, expected) => expect(stored(text)).toEqual(expected));
+
+test.each([
+  '我喜欢你',
+  '我喜欢男生',
+  '我喜欢跑步和你',
+  '我喜欢猫和老鼠',
+  '我爱我家的猫',
+  '我喜欢电影里的那个人',
+  '我朋友喜欢打篮球',
+  '你喜欢做饭吗',
+  '如果我喜欢滑雪',
+  '我的爱好是什么'
+])('104 · 不把人、片名、他人或问句记成爱好 %s', text => expect(stored(text)).toEqual([]));
+
+test.each([
+  ['我上周搬到杭州了', '杭州'],
+  ['上个月我搬到杭州了', '杭州'],
+  ['我前阵子刚搬到新加坡', '新加坡'],
+  ['我刚搬来上海', '上海'],
+  ['我又搬到南京了', '南京'],
+  ['现在我住在北京', '北京'],
+  ['我家在成都', '成都'],
+  ['我现在家在太原市', '太原']
+])('102 · 近期搬家和住处的日常说法 %s', (text, city) => expect(stored(text)).toEqual([`city:${city}`]));
+
+test('102 · 「家在」可能是老家，只补空缺，不改已知的现居地', () => {
+  expect(stored('我家在成都', '北京')).toEqual([]);
+  for (const text of ['我家在成都，但我在北京工作', '我家在成都，过年才回去', '我家在成都，现在住北京'])
+    expect(stored(text)).not.toContain('city:成都');
+  expect(stored('我家在成都，现在我住在北京')).toEqual(['city:北京']);
+});
+
+test.each([
+  '我搬到新家了',
+  '我住在公司附近',
+  '我住在朋友家',
+  '我住在医院',
+  '我搬到杭州住了一周',
+  '我住在杭州三年了',
+  '我住在这里',
+  '我家在三楼',
+  '我家在农村',
+  '我上周搬到杭州，后来又搬到南京',
+  '我上周搬到杭州，后来搬回上海了',
+  '我下周搬到杭州',
+  '我打算搬到杭州',
+  '他上周搬到杭州了'
+])('102 · 不把非城市的住处、计划和他人写成现居地 %s', text => expect(stored(text)).toEqual([]));
+
+test.each([
+  ['我在找新工作', ['job:正在求职']],
+  ['我最近在找一份新的工作', []],
+  ['我最近在看房子', ['housing:正在找房']],
+  ['我正在找新房子', ['housing:正在找房']],
+  ['我已经不再找新工作了', ['job:null']],
+  ['我朋友在找新工作', []],
+  ['我打算找新工作', []]
+])('102 · 找房和求职的日常说法 %s', (text, expected) => expect(stored(text)).toEqual(expected));
+
+const ended = (text: string, ...keys: string[]) =>
+  proposals(text, at, null, new Set(), null, new Set(keys)).map(p => `${p.key}:${p.value}`);
+
+test.each([
+  '我找到工作了',
+  '终于找到工作了！',
+  '我找到了一份新工作',
+  '我今天入职了',
+  '我接受了offer',
+  '工作定下来了',
+  '我找到工作了，不过离家很远'
+])('102.8 · 找到工作即结束求职近况 %s', text => {
+  expect(ended(text, 'job', 'housing')).toEqual(['job:null']);
+  // Nothing on record: the news itself is not a fact to keep.
+  expect(ended(text)).toEqual([]);
+});
+
+test.each(['我租到房子了', '房子找好了', '我买房了', '我签了租房合同', '我找到合适的房子了'])(
+  '102.8 · 租到或买到房子即结束找房近况 %s',
+  text => {
+    expect(ended(text, 'job', 'housing')).toEqual(['housing:null']);
+    expect(ended(text, 'job')).toEqual([]);
+  }
+);
+
+test.each([
+  '我拿到offer了',
+  '我还没找到工作',
+  '找到工作就好了',
+  '如果我找到工作了',
+  '我找到工作了吗？',
+  '我朋友找到工作了',
+  '我朋友最近很顺，找到工作了',
+  '我找到工作了，但还在看别的',
+  '我找到工作了，后来又没了',
+  '我找到房子的钥匙了',
+  '他租到房子了'
+])('102.8 · 未完成、他人或仍在找时不结束近况 %s', text => expect(ended(text, 'job', 'housing')).toEqual([]));
+
+test('102.8 · 找到工作但仍在找房时只结束求职', () => {
+  expect(ended('工作找到了，还在找房子', 'job', 'housing')).toEqual(['job:null', 'housing:正在找房']);
+});
+
+test('102 · 超长的重复字不会拖慢事实和情绪规则', () => {
+  for (const text of ['我' + '刚'.repeat(5000), '我' + '真的'.repeat(3000), '我被' + '裁'.repeat(5000)]) {
+    const start = performance.now();
+    proposals(text, at, null, new Set(), null, new Set(['job', 'housing']));
+    localReply(text, 'warm');
+    expect(performance.now() - start).toBeLessThan(1000);
+  }
 });

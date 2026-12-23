@@ -111,3 +111,34 @@ test('002.10 · 值班时段按计划时区判断，跨午夜班次归属开始�
     parsePlan({ ...plan, receivers: [{ ...plan.receivers[0], endpoint: 'http://pager.invalid' }] })
   ).toBeUndefined();
 });
+
+test('206.2 · operator-provisioned candidate profiles and signed receiver scope are checked on every use', () => {
+  const scoped = rehearsal('a'.repeat(64), {
+    scope: {
+      cohort: 'pilot',
+      invitation: 'named-invite',
+      minimumAge: 21,
+      receivers: ['candidate-api', 'candidate-worker']
+    }
+  });
+  const profileFile = join(scoped.env.MOMO_ADMISSION_TRUST, 'candidate-profiles.json');
+  writeFileSync(
+    profileFile,
+    JSON.stringify({
+      'candidate-a': { password: 'candidate-a-pass', age: 24, invited: true, cohort: 'pilot', region: 'US' },
+      'candidate-b': { password: 'candidate-b-pass', age: 20, invited: true, cohort: 'pilot', region: 'US' },
+      'candidate-c': { password: 'candidate-c-pass', age: 24, invited: false, cohort: 'pilot', region: 'US' }
+    })
+  );
+  const check = signedRehearsal({ ...scoped.env, MOMO_ADMISSION_PROFILE_FILE: profileFile });
+  scoped.decide();
+  expect(check?.()).toEqual(['candidate-a']);
+  writeFileSync(
+    profileFile,
+    JSON.stringify({
+      'candidate-a': { password: 'candidate-a-pass', age: 24, invited: false, cohort: 'pilot', region: 'US' },
+      'candidate-b': { password: 'candidate-b-pass', age: 20, invited: true, cohort: 'pilot', region: 'US' }
+    })
+  );
+  expect(check?.()).toEqual([]);
+});

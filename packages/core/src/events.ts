@@ -1,6 +1,6 @@
 // Event and habit proposal rules. Pure functions: no database, no network.
 // Post-conversation proposals. The rules only propose preset shapes; the user decides on the memory page.
-export const reflectionRules = 'reflect-1';
+export const reflectionRules = 'reflect-1.1';
 import type { EventProposal, HabitProposal, ProposalKind } from '@meetmomo/momo-contract';
 export type { EventProposal, HabitProposal };
 export type CandidateKind = ProposalKind;
@@ -30,23 +30,61 @@ export function habitRequest(input: string) {
   const text = input.trim();
   return englishHabit.test(text) || chineseHabit(text);
 }
-// This turn asks for fewer questions, temporarily or not. It shapes only the current reply.
+// Match requests in the speaker's own clauses. A substring like "ask me a question"
+// can also be part of a refusal, a quotation or a report about someone else.
+const quoted = /“[^”]*”|「[^」]*」|『[^』]*』|‘[^’]*’|"[^"]*"|(?<![a-z])'.*?'(?![a-z])/gi;
+const attribution =
+  /(?:[他她]们?|朋友|同学|同事|室友|家人|小\p{Script=Han})(?:对我|跟我)?(?:说|告诉我|让我)|说道|写道|原话是|转述|举例|例如|比如|\b(?:said|says|told me|wrote|for example)\b/iu;
+const conditional = /如果|要是|假如|假设|倘若|万一|除非|\b(?:if|unless|suppose)\b/i;
+const fewerChinese =
+  /少(?:追问|问我?(?:几个)?问题)|(?:别|不要|不用|不必|不许|不可以|避免|不想让?你|不希望你)(?:每次都?|总是?|老是?|一直|再|继续)?(?:追问|(?:在最后)?反问|[用以](?:问题|问句)(?:结尾|收尾)|问(?:我|问题|一个问题|了|$))/;
+const fewerEnglish =
+  /\b(?:ask fewer (?:follow[- ]up )?questions|(?:(?:don['’]t|do not)(?: want you to)?|never|stop|no need to) (?:always )?(?:end(?:ing)? (?:every reply|your replies|with a question)|ask(?:ing)? (?:me|(?:(?:a|one|any|more) )?(?:follow[- ]up )?questions?)))\b/i;
+const chineseAsk =
+  /^(?:那|但)?(?:现在|今天|这次|这回|接下来)?(?:请|我想请|我想让|我希望)?你?(?:可以|能不能|能否|能|可不可以)?(?:(?:就|关于|围绕|针对)[^别不没问]{1,40})?(?:只|就|随便|再|直接)?问/;
+const chineseQuestion =
+  /^(?:吧|我点什么|我?(?:一个|个|几个)?(?:(?:(?:关于|有关).{1,40}|[跟与和].{1,40}(?:相关|有关))的)?(?:(?:具体|简单|相关|有趣|简短)(?:一点|点)?的?)?小?问题)(?:吧|呀|啊|吗|呢|就好|就行)?$/;
+const englishAsk =
+  /^(?:(?:now|today|this time|instead) )?(?:(?:you can|go ahead and|(?:can|could|would|will) you|i (?:want|would like) you to|i['’]d like you to) )?(?:please )?(?:just |only )?ask(?: me)? /i;
+const englishQuestion = /^(?:one$|(?:something|anything|about|(?:a|one)(?: [a-z-]+){0,3} question)\b)/i;
+
+function invitation(clause: string) {
+  const zh = chineseAsk.exec(clause);
+  if (zh) return chineseQuestion.test(clause.slice(zh[0].length));
+  if (/^(?:you can|go ahead and) ask(?: me)?$/i.test(clause)) return true;
+  const en = englishAsk.exec(clause);
+  return !!en && englishQuestion.test(clause.slice(en[0].length));
+}
+
+function questionRequest(input: string) {
+  const text = input.normalize('NFKC').replace(quoted, '…');
+  let request: 'none' | 'one' | undefined;
+  for (const sentence of text.split(/[.!?。;\n]|不过|但是|\bbut\b/i)) {
+    for (const part of sentence.split(',')) {
+      const clause = part.trim();
+      if (attribution.test(clause) || conditional.test(clause)) break;
+      // Later direct requests can grant an exception or withdraw an earlier invitation.
+      if (invitation(clause)) request = 'one';
+      else if (fewerChinese.test(clause) || fewerEnglish.test(clause)) request = 'none';
+    }
+  }
+  return request;
+}
+
+// An explicit invitation can make a one-turn exception to a general request for fewer questions.
+// Only habitRequest above can propose a lasting change.
 export function fewerQuestionsNow(input: string) {
-  return /少(?:追问|问(?:我|几个)?问题)|(?:别|不要|不用)(?:每次都?|总是?|老是?)?(?:追问|反问|[用以](?:问题|问句)(?:结尾|收尾))|\b(?:ask fewer (?:follow-up )?questions|(?:don['’]t|do not|stop) (?:always )?(?:end(?:ing)? (?:every reply|your replies|with a question)|asking (?:me )?questions))\b/i.test(
-    input
-  );
+  return questionRequest(input) === 'none';
 }
 export function invitesQuestion(input: string) {
-  return /(?:你|可以|能|请|就|随便)?问(?:我)?(?:一个|个|几个)?问题(?:吧|呀|啊)?|你问吧|问我点什么|\b(?:ask me (?:a|one|something|anything)|you can ask(?: me)?|go ahead and ask)\b/i.test(
-    input
-  );
+  return questionRequest(input) === 'one';
 }
 // Everyday sharing, not a question or a request.
 export function sharing(input: string) {
   const text = input.trim();
   return (
     text.length >= 2 &&
-    !/[?？]/.test(text) &&
+    !/[?？]|(?:怎么样了?|如何了?|什么时候|哪一天|哪天|几号|吗)[。！!]*$/.test(text) &&
     !/^(?:请|帮我|帮忙|告诉我|推荐|你|能不能|能否|可以|怎么|为什么|如何|我该|what|how|why|can you|could you|would you|please|tell me|recommend|help)/i.test(
       text
     )
@@ -105,14 +143,17 @@ export function resolveDate(expression: string, at: Date, zone: string): string 
 
 const dateExpression =
   '(?:大后天|后天|明天|今天|(?:这|本|下下|下)?(?:个)?(?:周|星期|礼拜)[一二三四五六日天]|\\d{4}(?:年|-)\\d{1,2}(?:月|-)\\d{1,2}[日号]?|\\d{1,2}月\\d{1,2}[日号])';
+const dayPrefix = `(?:我们?)?在?(${dateExpression})(?:的时候)?`;
+// A pause after a leading date is part of the plan. Other commas still delimit separate clauses.
+const datePause = new RegExp(`((?:^|[。!;\\n,])\\s*${dayPrefix})\\s*,\\s*`, 'g');
 const leadingDate = new RegExp(
-  `^(?:我们?)?(?:在)?(${dateExpression})(?:的时候)?[，,]?(?:我们?)?(?:就|还|也)?(?:要|准备|打算|计划|会|将要?|得)(?:去)?(.{2,24}?)[了啦呀啊]*$`
+  `^${dayPrefix}(?:我们?)?(?:就|还|也)?(?:要|准备|打算|计划|会|将要?|得)(?:去)?(.{2,24}?)[了啦呀啊]*$`
 );
 const trailingDate = new RegExp(
   `^我们?(?:要|准备|打算|计划|会)(?:在)?(${dateExpression})(?:去)?(.{2,24}?)[了啦呀啊]*$`
 );
 const englishPlan =
-  /^i(?:['’]m| am)? (?:going to|planning to|will|have to|holding|having|attending) (.{2,40}?) (tomorrow|(?:next|this|on) (?:sunday|monday|tuesday|wednesday|thursday|friday|saturday))\.?$/i;
+  /^i(?:['’]m| am)? (?:going to|planning to|will|have to|holding|having|attending) (.{2,40}?) (today|tomorrow|(?:next|this|on) (?:sunday|monday|tuesday|wednesday|thursday|friday|saturday))$/i;
 const reschedule = new RegExp(`^(.{0,12}?)(?:改到|改期到|推迟到|延期到|提前到|挪到)(?:了)?(${dateExpression})(?:了)?$`);
 const hypothetical = /如果|假如|要是|万一|假设|也许|可能|说不定|\b(?:if|maybe|perhaps|might|suppose)\b/i;
 const reported =
@@ -125,18 +166,36 @@ export const cleanTitle = (title: string) =>
     .replace(/^(?:去|一个|个)/, '')
     .replace(/[。！!.,，~～\s]+$/u, '')
     .trim();
-export const overlaps = (a: string, b: string) => {
-  for (let i = 0; i + 2 <= a.length; i++) if (b.includes(a.slice(i, i + 2))) return true;
-  return false;
-};
+// Chinese titles can be shortened (看演唱会 → 演唱会). For English, use whole words instead:
+// “a concert” and “fewer questions” share two letters, but refer to unrelated things.
+const filler = /^(?:an|the|my|our|your|his|her|its|their|first|to|of|on|in|at|with|and|for|go|see)$/;
+export function overlaps(a: string, b: string) {
+  for (const [, pair] of a.matchAll(/(?=(\p{Script=Han}\p{L}|\p{L}\p{Script=Han}))/gu))
+    if (b.includes(pair!)) return true;
+  const words = (text: string) => text.toLowerCase().match(/[a-z0-9]{2,}/g) ?? [];
+  const terms = new Set(words(a).filter(word => !filler.test(word)));
+  return terms.size > 0 && words(b).some(word => terms.has(word));
+}
+
+// Distinguish a third party's plan (同学下周六要…) from an event name (同学聚会).
+const initialDay = new RegExp(`^${dayPrefix}[，,]?\\s*`);
+const otherPlan = new RegExp(`^(?:${dateExpression}|(?:也|就|还)?(?:要|去|想|准备|打算|计划|会|将|说))`);
+export function mayRecallEvent(input: string) {
+  if (hypothetical.test(input)) return false;
+  const text = input.trim().replace(initialDay, '');
+  const other = reported.exec(text);
+  return !other || (!/说|[a-z]/i.test(other[0]) && !otherPlan.test(text.slice(other[0].length)));
+}
 export type Upcoming = { id: string; title: string; date: string };
 // Explicit, first-person, dated plans only. A change of date names an existing confirmed event.
 export function eventProposals(input: string, at: Date, zone: string, upcoming: readonly Upcoming[] = []) {
   const text = input.normalize('NFKC').trim();
   if (hypothetical.test(text) || excluded.test(text)) return [];
   const result = new Map<string, EventProposal>();
-  for (const clause of text.split(/[。！!；;\n，,]|(?<=[a-z])\.\s+/i).map(x => x.trim())) {
-    if (!clause || /[?？]/.test(clause) || reported.test(clause)) continue;
+  const clauses = text.replace(datePause, '$1').split(/[。!;\n,]|(?<=[a-z])\.\s+/i);
+  for (const part of clauses) {
+    const clause = part.trim().replace(/\.$/, '');
+    if (!clause || /\?|[吗么]$/.test(clause) || reported.test(clause)) continue;
     const moved = clause.match(reschedule);
     if (moved) {
       const date = resolveDate(moved[2]!, at, zone);

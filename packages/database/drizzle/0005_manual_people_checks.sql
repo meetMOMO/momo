@@ -1,0 +1,2 @@
+ALTER TABLE "manual_people" ADD CONSTRAINT "manual_people_state" CHECK ("manual_people"."state" in ('confirmed','ended'));--> statement-breakpoint
+ALTER TABLE "manual_people" ADD CONSTRAINT "manual_people_relation" CHECK ("manual_people"."relation" in ('father','mother','partner','child','sibling','grandparent','relative','friend','ex','colleague','manager','report','classmate','teacher','roommate','neighbor','pet'));

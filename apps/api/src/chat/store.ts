@@ -1,5 +1,21 @@
-import { asUser, sql, type AccountRow, type Database, type Transaction, type TurnRow } from '@meetmomo/momo-database';
-import { baseline, describe, version, type Kind, type Screening, type Vad } from '@meetmomo/momo-core';
+import {
+  asUser,
+  conversationFeedback,
+  sql,
+  type AccountRow,
+  type Database,
+  type Transaction,
+  type TurnRow
+} from '@meetmomo/momo-database';
+import {
+  baseline,
+  describe,
+  unsavedSensitive,
+  version,
+  type Kind,
+  type Screening,
+  type Vad
+} from '@meetmomo/momo-core';
 
 export type Session = { user: string; id: string };
 // `select *` from accounts and `returning *` from turns, derived from the table definitions (see Row).
@@ -8,7 +24,7 @@ export type Account = AccountRow;
 export type Turn = Omit<TurnRow, 'kind' | 'input'> & { kind: Kind; input: string };
 export type Relation = { version: number; vad: Vad; updated_at: string };
 export class Denied extends Error {
-  constructor(public status: 401 | 404 | 409 | 410 | 429 | 503) {
+  constructor(public status: 401 | 403 | 404 | 409 | 410 | 429 | 503) {
     super('unavailable');
   }
 }
@@ -48,11 +64,19 @@ export async function openSession(
   id: string,
   expires: Date,
   region: string,
-  timezone?: string
+  timezone?: string,
+  // Local accounts only: the credential version the password was checked against.
+  credential?: number
 ) {
   return asUser(db, user, async tx => {
     await tx.execute(sql`insert into accounts(user_id,region) values (${user},${region}) on conflict do nothing`);
     const account = await lockAccount(tx, user);
+    // A password change holds this same account lock. A login that checked the old password cannot get in after it.
+    if (
+      credential !== undefined &&
+      !(await tx.execute(sql`select 1 from local_credentials where user_id=${user} and version=${credential}`)).rowCount
+    )
+      throw new Denied(401);
     if (timezone && timezone !== account.timezone)
       await tx.execute(sql`update accounts set timezone=${timezone} where user_id=${user}`);
     await tx.execute(
@@ -81,7 +105,8 @@ export async function register(
   externalTarget: string | null = null,
   // How long the input check took before registration. received_at starts after it.
   screenMs?: number,
-  calendar?: { messageAt: Date; zone: string | null }
+  calendar?: { messageAt: Date; zone: string | null },
+  speechVersion?: number
 ) {
   await conversation(tx, conversationId);
   const [existing] = (
@@ -109,9 +134,11 @@ export async function register(
   );
   const timings = screenMs === undefined ? null : JSON.stringify({ screen: Math.max(0, Math.round(screenMs)) });
   const calendarTime = kind === 'normal' && account.memory && calendar?.zone ? calendar : undefined;
-  await tx.execute(sql`insert into turns(id,user_id,conversation_id,client_message_id,source_no,input,kind,message_at,received_timezone,data_version,memory_version,external_target,screen,screen_keyword,screen_version,timings)
+  const playback =
+    kind === 'normal' && account.speech && account.speech_version === speechVersion ? speechVersion : null;
+  await tx.execute(sql`insert into turns(id,user_id,conversation_id,client_message_id,source_no,input,kind,message_at,received_timezone,data_version,memory_version,external_target,screen,screen_keyword,screen_version,timings,speech_version)
     values (${id},${account.user_id},${conversationId},${clientId},${source},${input},${kind},${calendarTime?.messageAt ?? null},${calendarTime?.zone ?? null},${account.data_version},${account.memory_version},${externalTarget},
-      ${typeof screening === 'string' ? null : result},${typeof screening === 'string' ? null : checked.keyword},${typeof screening === 'string' ? null : checked.version},${timings}::jsonb)`);
+      ${typeof screening === 'string' ? null : result},${typeof screening === 'string' ? null : checked.keyword},${typeof screening === 'string' ? null : checked.version},${timings}::jsonb,${playback})`);
   if (kind === 'crisis')
     await tx.execute(
       sql`insert into safety_cases(turn_id,user_id,protocol,region,status) values (${id},${account.user_id},${version.protocol},${account.region},'pending')`
@@ -123,29 +150,51 @@ export async function register(
 }
 
 // A separate delivery cursor lets safety responses overtake an unresolved normal turn without hiding its later result.
-export async function read(tx: Transaction, conversationId: string, after: number) {
+export async function read(
+  tx: Transaction,
+  conversationId: string,
+  after: number,
+  account: Pick<Account, 'memory' | 'memory_version'>
+) {
   const info = await conversation(tx, conversationId);
-  const replies = await tx.execute<{
+  const rows = await tx.execute<{
     reply_id: string;
     client_message_id: string;
     input: string;
     reply: string;
     kind: Kind;
     cursor: number;
+    memory_version: number;
   }>(sql`
-    select reply_id,client_message_id,input,reply,kind,cursor from turns where conversation_id=${conversationId}
+    select reply_id,client_message_id,input,reply,kind,cursor,memory_version from turns where conversation_id=${conversationId}
     and state='committed' and removed_at is null and cursor>${after} order by cursor limit 100`);
+  // MOMO-US-114: a message with a kind of information that is never kept, sent while long-term memory is on, carries
+  // `unsaved` so the page can say so once. Worked out from the message on every read. Nothing about it is stored.
+  const replies = {
+    rows: rows.rows.map(({ memory_version, ...row }) =>
+      account.memory &&
+      memory_version === account.memory_version &&
+      row.kind === 'normal' &&
+      unsavedSensitive(row.input)
+        ? { ...row, unsaved: true as const }
+        : row
+    )
+  };
   const pending = await tx.execute<{
     client_message_id: string;
     state: string;
     input: string;
   }>(sql`select client_message_id,state,input from turns
     where conversation_id=${conversationId} and state in ('queued','processing','paused') and removed_at is null order by source_no`);
+  // Each reply carries the caller's own feedback on it, so a reload shows what they already said (MOMO-US-012).
+  const feedback = replies.rows.length ? await conversationFeedback(tx, conversationId, after) : new Map();
   return {
     revision: info.revision,
     cursor: replies.rows.at(-1)?.cursor ?? after,
     more: replies.rows.length === 100,
-    replies: replies.rows,
+    replies: replies.rows.map(row =>
+      feedback.has(row.reply_id) ? { ...row, feedback: feedback.get(row.reply_id) } : row
+    ),
     pending: pending.rows
   };
 }

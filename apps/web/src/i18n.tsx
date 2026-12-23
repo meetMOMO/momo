@@ -45,6 +45,8 @@ const copy = {
     invalidAccount: '请检查账号格式，口令至少 8 位，首尾空格不计入长度。',
     serviceUnavailable: '无法登录，请检查账号、口令和网络连接。',
     accountUnavailable: '账号服务暂不可用，请稍后重试。',
+    voiceUnknown: '语音提交结果待确认。请核对会话记录，消息不会自动重发。',
+    priorVoiceRejected: '先前的语音消息未能发送。请核对会话记录。',
     submitUnknown: '暂未确认提交结果。重发同一条消息会沿用原编号。',
     retryUnknown: '未能确认上次调用免费或仍可重试。请稍后核对，也可以停止这条消息。',
     stopFailed: '无法停止，请查看最新状态。',
@@ -58,6 +60,7 @@ const copy = {
     latest: '回到底部',
     newMessages: '查看新消息',
     copyReply: '复制回复',
+    unsavedNotice: '这类信息不会被保存。以后需要时，请再告诉我一次。',
     copied: '已复制',
     copyFailed: '复制失败，请手动选择文本',
     stopReading: '停止朗读',
@@ -81,6 +84,7 @@ const copy = {
     newConversation: '新建会话',
     conversations: '会话列表',
     conversation: '会话 {number}',
+    callActive: '通话中',
     agentSettings: '智能体设置',
     phraseGuide: '说法指南',
     memoryData: '记忆与数据',
@@ -137,6 +141,8 @@ const copy = {
     invalidAccount: 'Check the account format and use a password of at least 8 characters.',
     serviceUnavailable: 'Could not log in. Check your account, password and connection.',
     accountUnavailable: 'Account service unavailable. Try again later.',
+    voiceUnknown: 'Voice delivery unconfirmed. Check your chat history. Messages will not be resent automatically.',
+    priorVoiceRejected: 'An earlier voice message could not be sent. Check your chat history.',
     submitUnknown: 'The submission result is not confirmed. Resending uses the same message ID.',
     retryUnknown: 'The previous call could not be confirmed as free or retryable. Check again later or stop it.',
     stopFailed: 'Could not stop it. Check the latest status.',
@@ -150,6 +156,7 @@ const copy = {
     latest: 'Jump to latest',
     newMessages: 'View new messages',
     copyReply: 'Copy reply',
+    unsavedNotice: 'This kind of information is not saved. If it matters later, please tell me again.',
     copied: 'Copied',
     copyFailed: 'Copy failed. Select the text manually.',
     stopReading: 'Stop reading',
@@ -173,6 +180,7 @@ const copy = {
     newConversation: 'New conversation',
     conversations: 'Conversations',
     conversation: 'Conversation {number}',
+    callActive: 'Call active',
     agentSettings: 'Agent settings',
     phraseGuide: 'Phrase guide',
     memoryData: 'Memory & data',
@@ -228,6 +236,7 @@ export function LanguagePicker({ language }: { language: UiLanguage }) {
     <label className="language-picker">
       <span>{uiText(language, 'language')}</span>
       <select
+        className="ui-select"
         value={language}
         onChange={event => setUiLanguage(event.target.value as UiLanguage)}
         aria-label={uiText(language, 'language')}

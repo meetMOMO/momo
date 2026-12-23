@@ -1,0 +1,80 @@
+diff --git a/dist/auricle.d.ts b/dist/auricle.d.ts
+index ea8932cafc5d1b78db32546e555e1dfbeb2493ef..8b06d4014d89aa4c8277c7c9d7b6aa8ac7a18d8c 100644
+--- a/dist/auricle.d.ts
++++ b/dist/auricle.d.ts
+@@ -7,6 +7,8 @@ export type AuricleState = 'idle' | 'listening' | 'user_speaking' | 'thinking' |
+ export type CleanupMode = 'verbatim' | 'rules' | 'rules+llm';
+ /** Options for `Auricle.create`. Everything is optional; with no `backend` the instance is a detector only. */
+ export interface AuricleOptions {
++    /** Caller owns pending permission requests and can cancel capture during startup. */
++    openMic?: () => Promise<MediaStream>;
+     /** Speech-to-text, chat and text-to-speech over one OpenAI-compatible base URL. Required for conversation mode. */
+     backend?: OpenAICompat;
+     /** 'vad' never calls the backend; 'conversation' needs one. Defaults from `backend`. */
+@@ -137,6 +139,8 @@ export declare class Auricle extends Emitter<AuricleEvents> {
+     get stats(): SessionStats;
+     /** Asks for the mic, builds the audio graph and starts listening. Call from a user gesture. */
+     start(): Promise<void>;
++    /** Stop the microphone and pad the pending segment with silence for the detector. */
++    finishCapture(): void;
+     /** Stops the agent, closes the audio graph, releases the microphone and ends the worker. `start()` again for a new session. */
+     stop(): void;
+     /** Switches between 'speakers' and 'headphones' while running. */
+diff --git a/dist/chunks/auricle-BFpTiOpQ.js b/dist/chunks/auricle-BFpTiOpQ.js
+index 18ddc8b0aadb1ddab7340d1c5a51ed640ef72fae..273802491c0ddc6113b98e4399d94e2e3472aabb 100644
+--- a/dist/chunks/auricle-BFpTiOpQ.js
++++ b/dist/chunks/auricle-BFpTiOpQ.js
+@@ -17,6 +17,13 @@ class AuricleCapture extends AudioWorkletProcessor {
+     this.running = true;
+     this.port.onmessage = (e) => {
+       if (e.data.type === 'connect') this.brainPort = e.data.port;
++      if (e.data.type === 'finish' && this.running && this.brainPort) {
++        // Flush the partial resampler frame and supply silence for the end-of-speech decision.
++        const silence = [[new Float32Array(128)]];
++        for (let i = 0; i < Math.ceil(sampleRate * 0.064 / 128); i++) this.process(silence);
++        for (let i = 0; i < 48; i++) this.brainPort.postMessage(new Float32Array(this.frameLen));
++        this.running = false;
++      }
+       if (e.data.type === 'stop') this.running = false;
+     };
+   }
+@@ -167,9 +174,10 @@ class c {
+     this.context = A, this.capture = I, this.playback = g, this.keepAlive = n, this.loopback = t, this.micStream = s;
+   }
+   static async create(A) {
+-    const I = await navigator.mediaDevices.getUserMedia({
++    const I = A.openMic ? await A.openMic() : await navigator.mediaDevices.getUserMedia({
+       audio: { echoCancellation: !0, noiseSuppression: !0, autoGainControl: !1, channelCount: 1 }
+     }), g = new AudioContext({ latencyHint: "interactive" });
++    try {
+     await g.resume();
+     const n = await WebAssembly.compile(y(f)), t = (E) => URL.createObjectURL(new Blob([E], { type: "text/javascript" }));
+     await g.audioWorklet.addModule(t(k)), await g.audioWorklet.addModule(t(R));
+@@ -196,6 +204,11 @@ class c {
+         console.warn("loopback failed, playing through the AudioContext instead", E);
+       }
+     return a || i.connect(g.destination), new c(g, s, i, C, a, I);
++    } catch (error) {
++      I.getTracks().forEach(track => track.stop());
++      void g.close();
++      throw error;
++    }
+   }
+   get loopbackActive() {
+     return this.loopback !== null;
+@@ -801,10 +814,14 @@ class d extends G {
+     const I = (await H()).buffer;
+     await new Promise((t) => {
+       A.onmessage = (s) => s.data.type === "ready" && t(), A.postMessage({ type: "init", wasm: I, model: 1 }, [I]);
+-    }), A.onmessage = (t) => this.onWorker(t.data), this.graph = await c.create({ loopback: this.options.loopback });
++    }), A.onmessage = (t) => this.onWorker(t.data), this.graph = await c.create({ loopback: this.options.loopback, openMic: this.options.openMic });
+     const g = new MessageChannel(), n = new MessageChannel();
+     this.graph.capture.port.postMessage({ type: "connect", port: g.port1 }, [g.port1]), this.graph.playback.port.postMessage({ type: "connect", port: n.port1 }, [n.port1]), A.postMessage({ type: "ports", capture: g.port2, playback: n.port2 }, [g.port2, n.port2]), this.graph.playback.port.onmessage = (t) => this.onPlayback(t.data), this.send({ type: "profile", value: this.options.profile }), this.options.backend && (this.options.backend.config.decodeAudio ??= (t) => this.graph.context.decodeAudioData(t), this.options.backend.warmUp()), this.setState("listening");
+   }
++  finishCapture() {
++    this.graph?.micStream.getTracks().forEach(track => track.stop());
++    this.graph?.capture.port.postMessage({ type: "finish" });
++  }
+   /** Stops the agent, closes the audio graph, releases the microphone and ends the worker. `start()` again for a new session. */
+   stop() {
+     this.response?.abort.abort(), this.response = null, this.graph?.close(), this.graph = null, this.worker?.terminate(), this.worker = null, this.setState("idle");

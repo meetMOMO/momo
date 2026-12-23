@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { root } from './workspace.mjs';
 
 // Dedicated to local drills. Neither the API nor the SDK gets the operator connection.
-export async function postgresLab(story, run) {
+export async function postgresLab(story, run, { quiet = false } = {}) {
   const name = 'momo-' + story + '-' + randomUUID();
   // Keep the repository's initialization and health checks. Only publish the
   // temporary database, on a port chosen by Docker on the loopback interface.
@@ -12,7 +12,7 @@ export async function postgresLab(story, run) {
     execFileSync('docker', ['compose', '-p', name, '-f', 'compose.yaml', '-f', '-', ...args], {
       cwd: root,
       encoding: 'utf8',
-      stdio: ['pipe', 'pipe', 'inherit'],
+      stdio: ['pipe', 'pipe', quiet ? 'ignore' : 'inherit'],
       input: JSON.stringify({ services: { postgres: { ports: ['127.0.0.1::5432'] } } })
     });
   try {
@@ -21,7 +21,7 @@ export async function postgresLab(story, run) {
     assert.match(address, /^127\.0\.0\.1:\d+$/);
     execFileSync('pnpm', ['--dir', 'packages/database', 'exec', 'drizzle-kit', 'migrate'], {
       cwd: root,
-      stdio: 'inherit',
+      stdio: quiet ? 'ignore' : 'inherit',
       env: { ...process.env, DATABASE_URL: 'postgres://momo_migrate:local-migrate@' + address + '/momo' }
     });
     return await run({ address, compose });

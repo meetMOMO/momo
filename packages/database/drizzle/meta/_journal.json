@@ -22,6 +22,62 @@
       "when": 1797692600196,
       "tag": "0002_message_dates",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797711139010,
+      "tag": "0003_reply_voice",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797774968486,
+      "tag": "0004_manual_people",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797775672394,
+      "tag": "0005_manual_people_checks",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797804904467,
+      "tag": "0006_agent_color_recovery",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797836459080,
+      "tag": "0007_onboarding_consent",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797839314201,
+      "tag": "0008_account_credential_version",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797843319537,
+      "tag": "0009_user_complaints",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797847495929,
+      "tag": "0010_reply_feedback",
+      "breakpoints": true
     }
   ]
 }

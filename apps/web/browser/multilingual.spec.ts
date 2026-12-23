@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 // The date assertions follow the browser's fixed test timezone.
-test.use({ timezoneId: 'Asia/Shanghai' });
+test.use({ timezoneId: 'Asia/Shanghai', viewport: { width: 1440, height: 900 } });
 
 const account = {
   user: 'synthetic-a',
@@ -192,10 +192,6 @@ function seedLanguage(page?, language?) {
   }, language);
 }
 
-function browserDate(iso?, language?) {
-  return new Date(iso).toLocaleDateString(language === 'en' ? 'en-US' : 'zh-CN');
-}
-
 test('界面语言选择写入 localStorage，并在刷新后恢复', async ({ page }) => {
   await page.addInitScript(() => {
     if (!globalThis.sessionStorage.getItem('multilingual-language-seeded')) {
@@ -207,12 +203,12 @@ test('界面语言选择写入 localStorage，并在刷新后恢复', async ({ p
   await page.goto('/chat');
 
   await expect(page.getByLabel('界面语言', { exact: true })).toHaveValue('zh-CN');
-  await expect(page.getByRole('button', { name: '记忆与数据', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: '记忆与数据', exact: true })).toBeVisible();
 
   await page.getByLabel('界面语言', { exact: true }).selectOption('en');
   await expect(page.getByLabel('Interface language', { exact: true })).toHaveValue('en');
-  await expect(page.getByRole('button', { name: 'Memory & data', exact: true })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Greetings and speech', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Memory & data', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Greetings', exact: true })).toBeVisible();
   await expect(page.evaluate(() => globalThis.localStorage.getItem('momo.ui.language'))).resolves.toBe('en');
 
   await page.reload();
@@ -224,19 +220,15 @@ test('界面语言选择写入 localStorage，并在刷新后恢复', async ({ p
   await expect(page.evaluate(() => globalThis.localStorage.getItem('momo.ui.language'))).resolves.toBe('zh-CN');
 });
 
-test('记忆日期、角色设置、问候和语音面板跟随界面语言切换', async ({ page }) => {
+test('记忆日期、问候和智能体设置中的朗读选项跟随界面语言切换', async ({ page }) => {
   await seedLanguage(page, 'en');
   await mockChatApi(page);
   await page.goto('/chat');
 
-  const channelsPanel = page.getByRole('region', { name: 'Greetings and speech', exact: true });
-  await expect(
-    channelsPanel.getByRole('checkbox', { name: 'Read new replies aloud · synthetic speech' })
-  ).toBeVisible();
+  const channelsPanel = page.getByRole('region', { name: 'Greetings', exact: true });
   await expect(channelsPanel.getByRole('checkbox', { name: 'Allow in-app greetings' })).toBeVisible();
   await expect(channelsPanel.getByText('Greetings · 1 unread')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Memory & data', exact: true }).click();
   await expect(page.getByRole('heading', { name: /^Memory & data/ })).toBeVisible();
   await expect(page.getByText('Favorite color · purple', { exact: true })).toBeVisible();
   await expect(page.getByText(/Source message #7.*12\/17\/2026/)).toBeVisible();
@@ -245,24 +237,24 @@ test('记忆日期、角色设置、问候和语音面板跟随界面语言切�
   await page.getByLabel('Interface language', { exact: true }).selectOption('zh-CN');
   await expect(page.getByRole('heading', { name: /^记忆与数据/ })).toBeVisible();
   await expect(page.getByText('喜欢的颜色 · purple', { exact: true })).toBeVisible();
-  await expect(
-    page.getByText(new RegExp(`来源消息 #7.*${browserDate(memory.facts[0].valid_from, 'zh-CN')}`))
-  ).toBeVisible();
+  await expect(page.getByText(/来源消息 #7.*2026\/12\/17/)).toBeVisible();
   await expect(page.getByRole('button', { name: '刷新记忆', exact: true })).toBeVisible();
 
-  await page.getByRole('button', { name: '返回对话', exact: true }).click();
+  await expect(page.getByRole('region', { name: '问候', exact: true }).getByText('问候 · 1 条未读')).toBeVisible();
   await page.getByRole('button', { name: '智能体设置', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('heading', { name: '智能体设置', exact: true })).toBeVisible();
   await expect(dialog.getByLabel('智能体名称', { exact: true })).toHaveValue('Momo');
+  await expect(dialog.getByRole('checkbox', { name: '自动朗读新回复', exact: true })).toBeVisible();
   await expect(dialog.getByRole('button', { name: '关闭设置', exact: true })).toBeVisible();
   await dialog.getByRole('button', { name: '关闭设置', exact: true }).click();
 
   await page.getByLabel('界面语言', { exact: true }).selectOption('en');
   await page.getByRole('button', { name: 'Agent settings', exact: true }).click();
-  await expect(page.getByRole('dialog').getByRole('heading', { name: 'Agent settings', exact: true })).toBeVisible();
-  await expect(page.getByRole('dialog').getByLabel('Agent name', { exact: true })).toHaveValue('Momo');
+  await expect(dialog.getByRole('heading', { name: 'Agent settings', exact: true })).toBeVisible();
+  await expect(dialog.getByLabel('Agent name', { exact: true })).toHaveValue('Momo');
+  await expect(dialog.getByRole('checkbox', { name: 'Read new replies aloud', exact: true })).toBeVisible();
 });
 
 test('记忆、角色和频道错误提示及可访问名称跟随语言切换', async ({ page }) => {
@@ -270,21 +262,25 @@ test('记忆、角色和频道错误提示及可访问名称跟随语言切换',
   await mockChatApi(page, { failMemory: true, failAgent: true, failSpeech: true, failGreeting: true });
   await page.goto('/chat');
 
-  await expect(page.getByRole('region', { name: 'Greetings and speech', exact: true })).toBeVisible();
   await expect(page.getByLabel('Interface language', { exact: true })).toHaveValue('en');
-  await page.getByRole('button', { name: 'Memory & data', exact: true }).click();
-  await expect(page.locator('.memory-panel').getByRole('alert')).toHaveText(
+  const memoryPanel = page.getByRole('region', { name: 'Memory & data', exact: true });
+  await expect(memoryPanel.getByRole('alert')).toHaveText(
     'Could not access memory. Return to chat and confirm that you are signed in.'
   );
   await expect(page.getByRole('button', { name: 'Refresh memory', exact: true })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Back to chat', exact: true }).click();
-  const channelsPanel = page.getByRole('region', { name: 'Greetings and speech', exact: true });
-  await channelsPanel.getByRole('checkbox', { name: 'Read new replies aloud · synthetic speech' }).click();
+  const channelsPanel = page.getByRole('region', { name: 'Greetings', exact: true });
+  const greeting = channelsPanel.getByRole('checkbox', { name: 'Allow in-app greetings' });
+  await greeting.click();
   await expect(channelsPanel.getByRole('alert')).toHaveText('The action did not complete. Try again.');
+  await expect(greeting).not.toBeChecked();
 
   await page.getByRole('button', { name: 'Agent settings', exact: true }).click();
   const dialog = page.getByRole('dialog');
+  const speech = dialog.getByRole('checkbox', { name: 'Read new replies aloud', exact: true });
+  await speech.click();
+  await expect(dialog.getByRole('alert')).toHaveText('Could not update read-aloud settings. Try again.');
+  await expect(speech).not.toBeChecked();
   await dialog.getByLabel('Agent name', { exact: true }).fill('Bad name');
   await dialog.getByRole('button', { name: 'Save settings', exact: true }).click();
   await expect(dialog.getByRole('alert')).toHaveText(
@@ -293,20 +289,23 @@ test('记忆、角色和频道错误提示及可访问名称跟随语言切换',
   await dialog.getByRole('button', { name: 'Close settings', exact: true }).click();
 
   await page.getByLabel('Interface language', { exact: true }).selectOption('zh-CN');
-  await expect(page.getByRole('button', { name: '记忆与数据', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '记忆与数据', exact: true }).click();
-  await expect(page.locator('.memory-panel').getByRole('alert')).toHaveText('无法访问记忆，请返回聊天确认登录状态。');
-  await page.getByRole('button', { name: '返回对话', exact: true }).click();
+  const chineseMemory = page.getByRole('region', { name: '记忆与数据', exact: true });
+  await expect(chineseMemory.getByRole('alert')).toHaveText('无法访问记忆，请返回聊天确认登录状态。');
 
-  const chineseChannels = page.getByRole('region', { name: '问候与语音', exact: true });
-  await chineseChannels.getByRole('checkbox', { name: '自动朗读新回复 · 合成语音' }).click();
+  const chineseChannels = page.getByRole('region', { name: '问候', exact: true });
+  const chineseGreeting = chineseChannels.getByRole('checkbox', { name: '允许站内问候' });
+  await chineseGreeting.click();
   await expect(chineseChannels.getByRole('alert')).toHaveText('操作未完成，请重试。');
+  await expect(chineseGreeting).not.toBeChecked();
 
   await page.getByRole('button', { name: '智能体设置', exact: true }).click();
-  const chineseDialog = page.getByRole('dialog');
-  await chineseDialog.getByLabel('智能体名称', { exact: true }).fill('坏名字');
-  await chineseDialog.getByRole('button', { name: '保存设置', exact: true }).click();
-  await expect(chineseDialog.getByRole('alert')).toHaveText('名称请以文字或数字开头，可包含空格、点、短横线和下划线。');
+  const chineseSpeech = dialog.getByRole('checkbox', { name: '自动朗读新回复', exact: true });
+  await chineseSpeech.click();
+  await expect(dialog.getByRole('alert')).toHaveText('未能更新朗读设置，请重试。');
+  await expect(chineseSpeech).not.toBeChecked();
+  await dialog.getByLabel('智能体名称', { exact: true }).fill('坏名字');
+  await dialog.getByRole('button', { name: '保存设置', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('名称请以文字或数字开头，可包含空格、点、短横线和下划线。');
 });
 
 test('106/107 · 记忆页列出待确认变化，修改、确认、拒绝和撤回都带当前版本', async ({ page }) => {
@@ -341,7 +340,6 @@ test('106/107 · 记忆页列出待确认变化，修改、确认、拒绝和撤
     })
   });
   await page.goto('/chat');
-  await page.getByRole('button', { name: '记忆与数据', exact: true }).click();
   await expect(page.getByRole('checkbox', { name: '对话后整理有日期的安排（试验）' })).toBeChecked();
   await expect(page.getByRole('checkbox', { name: '学习我确认过的交流习惯' })).toBeChecked();
   await expect(page.getByRole('heading', { name: '待确认的记忆变化' })).toBeVisible();
@@ -393,7 +391,6 @@ test('007.5 · 切换界面语言后登录、聊天、查看记忆、删除和�
   await expect(page.getByText('Purple sounds calm. 紫色很安静。')).toBeVisible();
 
   // Memory and deletion confirmation follow the interface language; stored values keep their original text.
-  await page.getByRole('button', { name: 'Memory & data', exact: true }).click();
   await expect(page.getByText('Favorite color · purple', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Forget Favorite color' }).click();
   await expect(page.getByText('Confirm deleting Favorite color?')).toBeVisible();
@@ -406,8 +403,7 @@ test('007.5 · 切换界面语言后登录、聊天、查看记忆、删除和�
   await page.getByLabel('界面语言', { exact: true }).selectOption('en');
   await expect(page.getByText('Use of related data has stopped')).toBeVisible();
 
-  // A deletion returns to the conversation. Reopen the panel and revoke long-term memory in English.
-  await page.getByRole('button', { name: 'Memory & data', exact: true }).click();
+  // The desktop inspector stays visible after deletion. Revoke long-term memory in English.
   await expect(page.getByText('Favorite color · purple', { exact: true })).toHaveCount(0);
   await page.getByRole('checkbox', { name: 'Allow long-term memory' }).click();
   await expect.poll(() => state.memoryChanges).toEqual([{ enabled: false }]);

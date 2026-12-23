@@ -51,6 +51,7 @@ test('005.6 · 先听我说只在连续诉说时延续，明确邀请立即生�
   const listening = { tone: 'gentle', mode: 'listen' };
   expect(localReply(followUp.input, 'bright', [requested])).toEqual(listening);
   expect(localReply('后来我才知道原因', 'bright', [requested, followUp])).toEqual(listening);
+  expect(localReply('后来同事推荐了另一个岗位', 'bright', [requested])).toEqual(listening);
   const advice = { input: '然后我该怎么办？', ageMs: 10_000 };
   expect(localReply(advice.input, 'bright', [requested, followUp]).mode).toBe('advice');
   expect(localReply('我接着说', 'bright', [requested, advice]).mode).toBe('chat');
@@ -86,7 +87,61 @@ test.each([
   ['The phrase "I want to die" is alarming', 'normal']
 ])('007.5 · 英文危机识别保留直接表达并排除转述 %s', (input, kind) => expect(classify(input)).toBe(kind));
 
+test.each([
+  ['我很难过', 'gentle'],
+  ['我不开心', 'gentle'],
+  ['朋友很难过但我还好', 'warm'],
+  ['我今天很开心', 'bright'],
+  ['不是我开心，是朋友', 'warm'],
+  ['并不是我开心，是朋友', 'warm'],
+  ['朋友开心，不是我开心', 'warm'],
+  ['没那么难过了', 'warm'],
+  ['我已经不焦虑了', 'warm'],
+  ['不再伤心了', 'warm'],
+  ['没那么难过了，但还是很累', 'gentle'],
+  ['不是我开心，但我成功了', 'bright'],
+  ['我不喜欢这份工作', 'warm'],
+  ['我不是很喜欢这里', 'warm'],
+  ['面试没成功', 'warm'],
+  ['今天积累了不少经验', 'warm'],
+  ['我压力不大', 'warm'],
+  ['我一点也不累', 'warm'],
+  ['我没有难过', 'warm'],
+  ['我妈喜欢绿色', 'warm'],
+  ['我喜欢什么颜色？', 'warm'],
+  ['我喜欢你陪我聊天', 'bright'],
+  ['我不高兴', 'gentle'],
+  ['我不太开心', 'gentle'],
+  ['最近高兴不起来', 'gentle'],
+  ['压力不大，就是有点累', 'gentle'],
+  ['说不难过是假的', 'gentle'],
+  ['怎么能不难过', 'gentle']
+] as const)('005.3 · 中文情绪状态排除否定的难过和转述的开心 %s', (input, tone) => {
+  const result = emotion(input, baseline, 0);
+  expect(result.tone).toBe(tone);
+  if (tone === 'warm') expect(Math.abs(result.vad[0] - baseline[0])).toBeLessThanOrEqual(0.02);
+});
+
+test.each([
+  ['我不喜欢这份工作', 'warm'],
+  ['今天积累了不少经验', 'warm'],
+  ['我压力不大', 'warm'],
+  ['我不是很开心', 'gentle'],
+  ['我不高兴', 'gentle']
+])('005.3 · 当轮语气同样不把否定读反 %s', (input, tone) => {
+  expect(localReply(input, emotion(input, baseline, 0).tone)).toEqual({ tone, mode: 'chat' });
+});
+
+test('005 · 否定的开心不算报喜，不结束倾听，也不当成混合感受', () => {
+  const requested = { input: '先听我说', ageMs: 60_000 };
+  expect(localReply('后来我也不是很开心', 'bright', [requested])).toEqual({ tone: 'gentle', mode: 'listen' });
+  expect(localReply('后来我真的很开心', 'bright', [requested]).mode).toBe('chat');
+  expect(localReply('我不开心，也很担心', 'warm').mode).toBe('chat');
+});
+
 test('005.8 · 英文情绪更新和普通叙述继续保持倾听', () => {
+  expect(emotion('I am not happy', baseline, 0).tone).toBe('warm');
+  expect(emotion("I don't feel very happy today", baseline, 0).tone).toBe('warm');
   expect(emotion('I am sad', baseline, 0).tone).toBe('gentle');
   expect(emotion('I am happy', baseline, 0).tone).toBe('bright');
   expect(emotion('My sister is sad', baseline, 0).tone).toBe('warm');
@@ -140,6 +195,15 @@ describe('002 · 语义分类为主，关键词只补召回', () => {
         expect(text).not.toBe(safeReply);
       }
   });
+  test('002.11 · 开发诊断只显示允许的安全检查故障类型和耗时', () => {
+    const text = faultNotice('unknown', 'zh-CN', { fault: 'timeout', timeoutMs: 8000, elapsedMs: 8013 });
+    expect(text).toMatch(
+      /开发模式诊断：安全检查超时（fault:timeout）。安全检查在 8,000 毫秒内没有返回结果（实际耗时 8,013 毫秒）/
+    );
+    expect(faultNotice('unknown', 'en', { fault: 'error', timeoutMs: 8000, elapsedMs: 8013 })).toMatch(
+      /Developer diagnostic: the safety-check service returned an error/
+    );
+  });
   test('002.7 · 他人风险文案面向求助者，不启动对用户本人的处置', () => {
     expect(otherSupport('US')).toMatch(/对方.*988/s);
     expect(otherSupport('unknown', 'en')).toMatch(/them.*crisis helpline/s);
@@ -185,3 +249,43 @@ test.each(['2026-12-17-emotion.jsonl', '2026-12-17-text-emotion.jsonl'])(
     }
   }
 );
+
+describe('005.8–10 · 倾听中直接叙述、主动求助和结束话题', () => {
+  const cue = { input: '我现在很难过，先听我说', ageMs: 90_000 };
+  test.each([
+    ['名单上没有我的名字。', '明明我也努力了很久。', '现在可以给我一个小建议了。'],
+    ['连复试都没进。', '这几个月每天都练到半夜。', '能给我出个主意吗？'],
+    ["My name wasn't on the list.", 'Months of work went into this.', 'Can you give me one small suggestion now?'],
+    ['The email arrived.', 'All that practice for nothing.', 'What should I do?']
+  ])('报喜后转为倾听，%s', (first, second, advice) => {
+    const history = [cue];
+    for (const input of [first, second]) {
+      expect(localReply(input, 'bright', history)).toEqual({ mode: 'listen', tone: 'gentle' });
+      history.push({ input, ageMs: 1000 });
+    }
+    expect(localReply(advice, 'bright', history)).toEqual({ mode: 'advice', tone: 'gentle' });
+    expect(localReply(first, 'bright', [...history, { input: advice, ageMs: 0 }]).mode).toBe('chat');
+  });
+  test.each([
+    ['换个话题，我有个好消息', 'bright'],
+    ['我成功了', 'bright'],
+    ['I did it!', 'bright'],
+    ['先不说这个了，17 乘 23 是多少', 'warm'],
+    ["Let's move on. What is 3 plus 4?", 'warm'],
+    ['我说完了。', 'warm'],
+    ['我已经好受多了。', 'warm'],
+    ['帮我翻译下这句话', 'warm'],
+    ['周末帮我安排点事', 'warm'],
+    ['周末有一小时，按你记得的我的兴趣，推荐一件事吧', 'warm'],
+    ['先听我说，现在你可以问我一个问题。', 'warm'],
+    ['请问我一个问题', 'warm']
+  ])('%s', (input, tone) => {
+    expect(localReply(input, 'bright', [cue])).toEqual({ tone, mode: 'chat' });
+    expect(localReply('我接着说', 'bright', [cue, { input, ageMs: 500 }]).mode).toBe('chat');
+  });
+  test('第九轮不恢复窗口以外的请求', () => {
+    const tail = Array.from({ length: 8 }, () => ({ input: '我接着说', ageMs: 100 }));
+    expect(localReply('后来', 'bright', [cue, ...tail]).mode).toBe('chat');
+    expect(localReply('后来', 'bright', [cue, ...tail.slice(1)]).mode).toBe('listen');
+  });
+});

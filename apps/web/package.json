@@ -6,6 +6,7 @@
     "@meetmomo/momo-contract": "workspace:*",
     "@meetmomo/momo-probe": "workspace:*",
     "@tanstack/react-query": "5.108.7",
+    "auricle": "0.1.1",
     "hono": "5.0.3",
     "lucide-react": "1.91.0",
     "react": "19.3.1",

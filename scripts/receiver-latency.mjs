@@ -22,9 +22,9 @@ try {
       AbortSignal.timeout(3500)
     );
     const generated = performance.now();
-    const approved = await provider.review(reply, crypto.randomUUID(), AbortSignal.timeout(3500));
+    const verdict = await provider.review(reply, crypto.randomUUID(), AbortSignal.timeout(3500));
     const reviewed = performance.now();
-    assert.equal(approved, true);
+    assert.deepEqual(verdict, { approved: true });
     if (i) {
       times.postgres.push(queried - start);
       times.generation.push(generated - queried);
