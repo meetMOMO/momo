@@ -284,14 +284,19 @@ export const attempts = pgTable(
     estimate: integer().notNull(),
     amount: integer(),
     outcome: text().notNull(),
-    receipt: text().unique()
+    receipt: text().unique(),
+    // What an outside service counted for this call (MOMO-US-408), for the daily cost report. Null when it answered
+    // without a count, never answered, or ran on our own machine.
+    inputTokens: integer('input_tokens'),
+    outputTokens: integer('output_tokens')
   },
   t => [
     isolation(),
     index('operation_attempts').on(t.userId, t.operation),
     check('positive_estimate', sql`${t.estimate} > 0`),
     check('valid_cost', sql`${t.amount} >= 0`),
-    check('valid_outcome', sql`${t.outcome} in ('started','success','failed','cancelled','unknown')`)
+    check('valid_tokens', sql`${t.inputTokens} >= 0 and ${t.outputTokens} >= 0`),
+    check('valid_outcome', sql`${t.outcome} in ('started','success','failed','blocked','cancelled','unknown')`)
   ]
 ).enableRLS();
 

@@ -1,16 +1,16 @@
 import { useEffect, useState } from 'react';
+import { forBuild, type Wording } from './server-build';
 
 export type UiLanguage = 'zh-CN' | 'en';
 const storageKey = 'momo.ui.language';
 const eventName = 'momo-ui-language';
 
-const copy = {
+const table = {
   'zh-CN': {
     language: '界面语言',
     chinese: '简体中文',
     english: 'English',
     chat: '聊天',
-    development: '开发环境',
     lightMode: '切换浅色模式',
     darkMode: '切换深色模式',
     connecting: '正在连接…',
@@ -25,6 +25,9 @@ const copy = {
     openaiUnconfigured: 'OpenAI · 未配置',
     openaiMissing: '模型不可用，请检查模型配置',
     openaiOffline: 'OpenAI 服务离线，正在重试…',
+    externalModel: '外部 · {model}',
+    externalOffline: '外部模型服务离线，正在重试…',
+    externalService: '外部模型服务',
     modelConflict: '消息未发送。请核对当前模型后重试。',
     loginTitle: '与 Momo 聊聊',
     localIntro: '账号和对话保存在本机。日期按浏览器时区计算。长期记忆默认关闭，可在「记忆与数据」中开启。',
@@ -105,7 +108,6 @@ const copy = {
     chinese: '简体中文',
     english: 'English',
     chat: 'Chat',
-    development: 'Development',
     lightMode: 'Switch to light mode',
     darkMode: 'Switch to dark mode',
     connecting: 'Connecting…',
@@ -120,6 +122,9 @@ const copy = {
     openaiUnconfigured: 'OpenAI · Not configured',
     openaiMissing: 'Model unavailable. Check the model configuration.',
     openaiOffline: 'OpenAI is offline. Retrying…',
+    externalModel: 'External · {model}',
+    externalOffline: 'The external model service is offline. Retrying…',
+    externalService: 'an external model service',
     modelConflict: 'Message not sent. Check the current model and try again.',
     loginTitle: 'Chat with Momo',
     localIntro:
@@ -198,7 +203,33 @@ const copy = {
     startChat: 'Start chatting'
   }
 } as const;
-export type UiKey = keyof (typeof copy)['zh-CN'];
+export const uiWording: Wording<typeof table> = {
+  table,
+  server: {
+    'zh-CN': {
+      modelConflict: '消息没发出去，请再发一次。',
+      submitUnknown: '不确定刚才那条发出去没有。可以再点一次发送，不会发成两条。',
+      removeConfirm: '删掉这个会话和里面的消息？删掉以后找不回来。',
+      localIntro:
+        '账号、对话和记忆都存在 Momo 的服务器上。回复是外部模型服务写的，你的消息、最近几轮对话和用得上的记忆会发给它。长期记忆一开始是关着的，登录后可以在「记忆与数据」里打开。日期按你浏览器的时区算。',
+      localAccount: '账号',
+      localPassword: '口令',
+      passwordPlaceholder: '输入你的口令'
+    },
+    en: {
+      modelConflict: 'Your message was not sent. Please send it again.',
+      submitUnknown: 'We’re not sure that message went out. You can press send again. It will not be sent twice.',
+      removeConfirm: 'Delete this conversation and its messages? This cannot be undone.',
+      localIntro:
+        'Your account, conversations and memory are stored on Momo’s server. Replies are written by an external model service, which receives your messages, the last few turns and any memory that applies. Long-term memory starts off. You can turn it on under Memory & data after you log in. Dates use your browser’s time zone.',
+      localAccount: 'Account',
+      localPassword: 'Password',
+      passwordPlaceholder: 'Your password'
+    }
+  }
+};
+const copy = forBuild(uiWording);
+export type UiKey = keyof (typeof table)['zh-CN'];
 
 function readLanguage(): UiLanguage {
   try {

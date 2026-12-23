@@ -12,26 +12,29 @@ export type SpeakerEmbedding = (
   model: SpeakerModel
 ) => Promise<SpeakerResult>;
 
-// Only the developer stack mounts this receiver. Never accept a client-supplied host, URL or model.
+// The developer stack uses the Mac service. The server profile supplies its own validated private ASR origin.
 const origin = 'http://host.docker.internal:4876';
 const maxBytes = 90 * 16_000 * 4;
 const binary = 'application/octet-stream';
 const headers = { 'X-Momo': 'local-voice', 'Cache-Control': 'no-store' };
 
-export const mlxTranscribe: Transcribe = async (pcm, signal) => {
-  const response = await fetch(origin + '/transcribe', {
-    method: 'POST',
-    headers: { ...headers, 'Content-Type': binary },
-    body: pcm,
-    redirect: 'error',
-    signal
-  });
-  if (!response.ok) throw new Denied(503);
-  const value = (await response.json()) as { text?: unknown };
-  if (typeof value?.text !== 'string') throw new Denied(503);
-  // Preserve the whole utterance. The client rejects over-limit results before appending or sending.
-  return value.text;
-};
+export function selfHostedTranscribe(asrOrigin: string): Transcribe {
+  return async (pcm, signal) => {
+    const response = await fetch(asrOrigin + '/transcribe', {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': binary },
+      body: pcm,
+      redirect: 'error',
+      signal
+    });
+    if (!response.ok) throw new Denied(503);
+    const value = (await response.json()) as { text?: unknown };
+    if (typeof value?.text !== 'string') throw new Denied(503);
+    // Preserve the whole utterance. The client rejects over-limit results before appending or sending.
+    return value.text;
+  };
+}
+export const mlxTranscribe = selfHostedTranscribe(origin);
 
 // The receiver must identify the actual loaded model, even when the embedding dimension is identical.
 export const mlxSpeakerEmbedding: SpeakerEmbedding = async (pcm, signal, model) => {

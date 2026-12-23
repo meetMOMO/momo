@@ -6,6 +6,7 @@ import { checkDatabase, connect, consume, monitor } from '@meetmomo/momo-databas
 import { health } from '@meetmomo/momo-probe';
 import { admitModel, defaultModel, defaultOrigin, ollamaExtractor } from '@meetmomo/momo-llm';
 import { logger } from '@meetmomo/momo-probe/log';
+import { checkProfile, orExit, StartupError } from '@meetmomo/momo-probe/profile';
 
 export async function poll(ready: () => Promise<void>, next: () => Promise<boolean>, signal: AbortSignal) {
   let connected = false;
@@ -23,6 +24,10 @@ export async function poll(ready: () => Promise<void>, next: () => Promise<boole
 }
 
 if (import.meta.main) {
+  orExit(() => {
+    const { problems } = checkProfile(process.env);
+    if (problems.length) throw new StartupError(problems);
+  });
   const admitted = signedRehearsal(process.env);
   const pool = Number(process.env.DATABASE_POOL_MAX);
   const db = connect(process.env.DATABASE_URL, Number.isSafeInteger(pool) && pool > 0 ? pool : 4);
@@ -58,7 +63,11 @@ if (import.meta.main) {
       : undefined;
   const inspectQueue = monitor(db);
   const controller = new AbortController();
-  const server = serve({ fetch: health(ready).fetch, port: 3000 });
+  const server = serve({
+    fetch: health(ready).fetch,
+    hostname: process.env.LISTEN_HOST?.trim() || undefined,
+    port: Number(process.env.PORT) || 3000
+  });
   for (const signal of ['SIGTERM', 'SIGINT'])
     process.once(signal, () => {
       controller.abort();

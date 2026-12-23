@@ -11,6 +11,13 @@ const tags = (models: { name: string; digest: string }[]) =>
   });
 const installed = [{ name: 'qwen3:8b', digest: '500a1f067a9f782620b40bee' }];
 
+test('意图模型的指纹即便匹配也不使用指向云端的别名', async () => {
+  for (const field of ['remote_host', 'remote_model']) {
+    tags([{ ...installed[0], [field]: 'remote' }]);
+    expect((await admitModel('intent', 'http://ollama:11434', 'qwen3:8b', { approved: () => true })).use).toBe(false);
+  }
+});
+
 test('通过评估的指纹才使用，未登记的版本回到规则', async () => {
   tags(installed);
   const approved = (task: string, model: string, digest?: string) =>

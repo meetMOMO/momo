@@ -1,3 +1,5 @@
+import { forBuild, type Wording } from './server-build';
+
 type UiLanguage = 'zh-CN' | 'en';
 
 // First-run explanation of what Momo can remember (MOMO-US-112). Plain data, so a test can compare both languages
@@ -23,7 +25,7 @@ type Copy = {
   items: Record<OnboardingItem, Item>;
 };
 
-export const onboardingCopy: Record<UiLanguage, Copy> = {
+const table: Record<UiLanguage, Copy> = {
   'zh-CN': {
     title: '先看看 Momo 能记住什么',
     intro: '默认什么都不记。下面每一项由你自己决定开不开，现在不选也可以，之后随时在「记忆与数据」里更改。',
@@ -151,7 +153,25 @@ export const onboardingCopy: Record<UiLanguage, Copy> = {
   }
 };
 
-// One item's text with where it is stored filled in. `local` is the developer's own chat on this device.
+export const onboardingWording: Wording<typeof table> = {
+  table,
+  server: {
+    'zh-CN': {
+      scope:
+        '没开的项，Momo 不会读取、提取或保存。开启后只处理之后发的新消息，不会回头读以前的对话。当前会话的近期对话仍用来接上这次聊天，最长保留 90 天。回复是外部模型服务写的，你的消息、最近几轮对话和用得上的记忆会发给它。',
+      where: { local: 'Momo 服务器的数据库' }
+    },
+    en: {
+      scope:
+        'Items that are off are not read, extracted or saved. Turning one on only covers messages you send afterwards, never earlier conversations. Recent turns of the current conversation still carry this chat, kept for up to 90 days. Replies are written by an external model service, which receives your messages, those recent turns and any memory that applies.',
+      where: { local: 'the database on Momo’s server' }
+    }
+  }
+};
+export const onboardingCopy = forBuild(onboardingWording);
+
+// One item's text with where it is stored filled in. `local` is the real chat: the developer's own on this device, or
+// the one on a server.
 export function onboardingText(language: UiLanguage, local: boolean) {
   const copy = onboardingCopy[language];
   const where = local ? copy.where.local : copy.where.synthetic;

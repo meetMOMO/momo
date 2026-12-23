@@ -1,7 +1,10 @@
-// Switching between personal and synthetic chat always navigates to a new document.
-export const localChat = /^\/local(?:\/|$)/.test(window.location.pathname);
-export const chatPath = localChat ? '/local' : '/chat';
-export const chatApi = `/api${chatPath}`;
+import { serverBuild } from './server-build';
+
+// Switching between personal and synthetic chat always navigates to a new document. The server build has only the
+// personal chat, under its own page path.
+export const localChat = serverBuild || /^\/local(?:\/|$)/.test(window.location.pathname);
+export const chatPath = serverBuild ? '/c' : localChat ? '/local' : '/chat';
+export const chatApi = localChat ? '/api/local' : '/api/chat';
 export const accountChannel = localChat ? 'momo-local-account' : 'momo-account';
 
 export class RequestError extends Error {

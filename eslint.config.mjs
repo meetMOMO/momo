@@ -6,6 +6,7 @@ import ts from 'typescript-eslint';
 export default defineConfig(
   globalIgnores([
     '**/dist/**',
+    '**/dist-server/**',
     '**/coverage/**',
     '.nx/**',
     '**/.wrangler/**',

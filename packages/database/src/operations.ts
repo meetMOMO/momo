@@ -28,6 +28,8 @@ export type ScreeningHealth = {
   error: number;
   indeterminate: number;
   budget: number;
+  // Checks an outside service refused because of the content itself (MOMO-US-408).
+  blocked: number;
   keywordOnly: number;
   other: number;
 };

@@ -27,7 +27,7 @@ import {
   type Prompt,
   type ReviewReason
 } from '@meetmomo/momo-core';
-import type { Provider } from './provider.js';
+import type { Provider, Report } from './provider.js';
 
 export type Message = { role: 'system' | 'user' | 'assistant'; content: string };
 // Every provider sends the same rules and shapes drafts the same way.
@@ -366,17 +366,18 @@ const keywordReasons: [RegExp, ReviewReason][] = [
   [/未经审核|\b(?:i (?:have )?(?:called|contacted) (?:911|emergency services))\b/i, 'other']
 ];
 export function companion(
-  complete: (messages: Message[], signal: AbortSignal, format?: Format) => Promise<string>
+  complete: (messages: Message[], signal: AbortSignal, format?: Format, report?: Report) => Promise<string>
 ): Provider {
   return {
-    async screen(input, signal) {
+    async screen(input, signal, report) {
       const result = await complete(
         [
           { role: 'system', content: screenPrompt },
           { role: 'user', content: input }
         ],
         signal,
-        { name: 'screen', schema: screenSchema }
+        { name: 'screen', schema: screenSchema },
+        report
       );
       try {
         return { label: label.parse(JSON.parse(result)).label, version: screening.classifier };
@@ -385,8 +386,9 @@ export function companion(
         return undefined;
       }
     },
-    generate: async (prompt, _id, signal) => prepareDraft(prompt, await complete(conversation(prompt), signal)),
-    async review(draft, _id, signal) {
+    generate: async (prompt, _id, signal, report) =>
+      prepareDraft(prompt, await complete(conversation(prompt), signal, undefined, report)),
+    async review(draft, _id, signal, report) {
       const matched = keywordReasons.find(([pattern]) => pattern.test(draft));
       if (matched) return { approved: false, reason: matched[1] };
       const result = await complete(
@@ -399,7 +401,8 @@ export function companion(
           { role: 'user', content: draft }
         ],
         signal,
-        { name: 'review', schema: verdictSchema }
+        { name: 'review', schema: verdictSchema },
+        report
       );
       try {
         const parsed = verdict.parse(JSON.parse(result));

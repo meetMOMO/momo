@@ -10,6 +10,17 @@
         "command": "vite build"
       }
     },
+    "build-server": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "vite build --mode server",
+        "cwd": "{projectRoot}"
+      },
+      "cache": true,
+      "dependsOn": ["^build"],
+      "inputs": ["production", "^production"],
+      "outputs": ["{projectRoot}/dist-server"]
+    },
     "test": {},
     "dev": {
       "command": "vite",

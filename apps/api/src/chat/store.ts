@@ -17,7 +17,8 @@ import {
   type Vad
 } from '@meetmomo/momo-core';
 
-export type Session = { user: string; id: string };
+// `until`: a server login ends then, however much it is used (MOMO-US-401).
+export type Session = { user: string; id: string; until?: Date };
 // `select *` from accounts and `returning *` from turns, derived from the table definitions (see Row).
 export type Account = AccountRow;
 // A claimed turn is queued or processing, so its input is present. Its kind is checked by the database.
@@ -85,6 +86,17 @@ export async function openSession(
     await tx.execute(sql`insert into login_sessions(id,user_id,expires) values (${id},${user},${expires})`);
   });
 }
+// Moves the end of a used login to `idleMs` from now. A login that already ended stays ended, and nothing is written
+// more than once per small part of the idle time.
+export function renewSession(db: Database, s: Session, idleMs: number) {
+  const due = Math.min(idleMs / 10, 5 * 60_000);
+  return asUser(db, s.user, tx =>
+    tx.execute(sql`update login_sessions set expires=next.expires
+      from (select least(clock_timestamp()+${idleMs}*interval '1 millisecond',${s.until ?? null}::timestamptz) as expires) next
+      where id=${s.id} and user_id=${s.user} and login_sessions.expires>clock_timestamp()
+        and abs(extract(epoch from next.expires-login_sessions.expires))*1000>${due}`)
+  );
+}
 export async function conversation(tx: Transaction, id: string) {
   const [row] = (
     await tx.execute<{ id: string; cursor: number; revision: number }>(
@@ -106,7 +118,9 @@ export async function register(
   // How long the input check took before registration. received_at starts after it.
   screenMs?: number,
   calendar?: { messageAt: Date; zone: string | null },
-  speechVersion?: number
+  speechVersion?: number,
+  // Whether a resend with the same id may belong to a message accepted for this receiver.
+  accepts = (stored: string | null) => stored === externalTarget
 ) {
   await conversation(tx, conversationId);
   const [existing] = (
@@ -116,7 +130,7 @@ export async function register(
   ).rows;
   if (existing) {
     if (existing.state === 'removed') throw new Denied(410);
-    if (existing.input !== input || existing.external_target !== externalTarget) throw new Denied(409);
+    if (existing.input !== input || !accepts(existing.external_target)) throw new Denied(409);
     return { id: existing.id, state: existing.state };
   }
   // Only a retry of an existing message can omit the check. Never register an unchecked input.

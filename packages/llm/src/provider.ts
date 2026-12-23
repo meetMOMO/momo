@@ -10,28 +10,39 @@ import {
 // What the engine needs from a model service: screening, generation, review and escalation, each
 // cancellable, plus optional model status, preflight and timing. Adapters live next to this file.
 export type { ModelOption as ModelStatus } from '@meetmomo/momo-contract';
-import type { ModelOption as ModelStatus } from '@meetmomo/momo-contract';
+import type { ExternalService, ModelOption as ModelStatus } from '@meetmomo/momo-contract';
 // Lease and timeouts an engine uses with a provider. A personal model (local or hosted on the user's choice of
 // endpoint) is far slower than the synthetic receivers, so its lease outlives a full generation and review.
 export type Timing = { leaseMs: number; timeoutMs: number; screenTimeoutMs: number };
 export const receiverTiming: Timing = { leaseMs: 15000, timeoutMs: 3500, screenTimeoutMs: 800 };
 export const personalTiming: Timing = { leaseMs: 135000, timeoutMs: 60000, screenTimeoutMs: 8000 };
+// Tokens an outside service counted for one request. Reported as soon as it answers and before the answer is judged,
+// because a reply that is thrown away was charged for too (MOMO-US-408).
+export type Usage = { input: number; output: number };
+export type Report = (usage: Usage) => void;
 export type Provider = {
   modelStatus?: () => Promise<ModelStatus>;
   // Declared by real providers. A provider without it gets personalTiming when it names a model.
   timing?: Timing;
-  external?: { model: string; target: string };
+  // `target` identifies the address and model a conversation went to, without revealing either.
+  external?: { model: string; target: string; service?: ExternalService };
   localModel?: string;
   preflight?: (signal: AbortSignal) => Promise<void>;
-  screen: Screener;
-  generate: (prompt: Prompt, attemptId: string, signal: AbortSignal) => Promise<string>;
-  review: (draft: string, attemptId: string, signal: AbortSignal) => Promise<boolean | ReviewVerdict>;
+  screen: (input: string, signal: AbortSignal, report?: Report) => ReturnType<Screener>;
+  generate: (prompt: Prompt, attemptId: string, signal: AbortSignal, report?: Report) => Promise<string>;
+  review: (draft: string, attemptId: string, signal: AbortSignal, report?: Report) => Promise<boolean | ReviewVerdict>;
   escalate: (turnId: string, signal: AbortSignal) => Promise<void>;
 };
+// The model behind a provider, as the budget ledger names it: `<service>/<model>` outside, the plain tag on our own
+// machines. The deletion page reads the service back from it, so the prefix must stay one of the contract's names.
+export const modelLabel = ({ external, localModel }: Provider) =>
+  external ? `${external.service ?? 'openai'}/${external.model}` : localModel;
 
 // Only a receiver that explicitly refused work before admission can be retried.
 export class Refused extends Error {}
 export class Indeterminate extends Error {}
+// Nobody was reached, so the request never left: nothing was charged and nobody keeps a copy.
+export class Unsent extends Error {}
 export function syntheticProvider(origin: URL): Provider {
   if (origin.origin !== 'http://mock:3000' && !['127.0.0.1', 'localhost'].includes(origin.hostname))
     throw new Error('unverified receiver');

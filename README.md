@@ -8,7 +8,7 @@ Momo 要在跨天对话中记得用户的近况，接受更正，也能按要求
 
 ## 工程与需求入口
 
-仓库使用 pnpm workspace 和 Nx 管理 TypeScript 项目。[文本 MVP 技术栈](requirements/plans/tech-stack.md)已确定。开发环境支持本机 Ollama `qwen3:8b` 和 `.env` 配置的 OpenAI 兼容模型。没有本机模型时只显示 OpenAI。另有[合成数据联调](scripts/README.md#本地联调)和 [Cloudflare Pages 测试页](https://dev.momo-test.pages.dev/cloudflare)。聊天功能仅在本地开发环境启用。
+仓库使用 pnpm workspace 和 Nx 管理 TypeScript 项目。[文本 MVP 技术栈](requirements/plans/tech-stack.md)已确定。开发环境支持本机 Ollama `qwen3:8b` 和 `.env` 配置的 OpenAI 兼容模型。没有本机模型时只显示 OpenAI。另有[合成数据联调](scripts/README.md#本地联调)和 [Cloudflare Pages 测试页](https://dev.momo-test.pages.dev/cloudflare)。聊天功能目前只在本机运行，还没有部署到服务器。下一版的[服务器模式](scripts/README.md#服务器模式)已经可以在本机试跑。
 
 ```bash
 # Node.js 26，pnpm 版本见 package.json 的 packageManager

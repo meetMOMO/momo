@@ -6,8 +6,10 @@ import { modelApproved, type UnderstandingTask } from '@meetmomo/momo-core';
 export async function ollamaDigest(origin: string, model: string, signal = AbortSignal.timeout(3000)) {
   const res = await fetch(`${origin}/api/tags`, { signal, redirect: 'error' });
   if (!res.ok) throw new Error('model list unavailable');
-  const body = (await res.json()) as { models?: { name?: unknown; digest?: unknown }[] };
-  const found = body.models?.find(m => m.name === model);
+  const body = (await res.json()) as {
+    models?: { name?: unknown; digest?: unknown; remote_host?: unknown; remote_model?: unknown }[];
+  };
+  const found = body.models?.find(m => m.name === model && !m.remote_host && !m.remote_model);
   return typeof found?.digest === 'string' ? found.digest.slice(0, 12) : undefined;
 }
 export type ModelAdmission = {

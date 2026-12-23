@@ -8,6 +8,8 @@
 | `stories/memory/`       | MOMO-US-101 至 199 | 记忆、授权、删除与后台事件 |
 | `stories/release/`      | MOMO-US-201 至 299 | 回放、费用与发布           |
 | `stories/beta/`         | MOMO-US-301 至 399 | 主动问候与语音             |
+| `stories/server/`       | MOMO-US-401 至 499 | 服务器部署、模型与语音服务 |
+| `stories/admin/`        | MOMO-US-501 至 599 | 管理后台                   |
 
 1. 复制[故事模板](stories/story.template.md)到 `stories/<domain>/MOMO-US-NNN-<slug>.md`。选未使用的三位编号，英文短名用小写连字符。多个应用协作交付同一能力时，共用同一条故事。
 2. 填写用户收益、范围边界、验收表和依据。`priority` 使用 `Critical`、`High`、`Medium` 或 `Low`。`created` 和 `updated` 用 `YYYY-MM-DD`。`dependsOn` 只列完成本故事必须先验收的故事，普通关联用正文链接。`signoff` 列出须具名人员签字的 AC 编号，没有就写 `[]`，范围见下一节。

@@ -2,6 +2,7 @@ import { describe, test, expect } from 'vitest';
 import {
   advance,
   baseline,
+  Blocked,
   classify,
   emotion,
   faultNotice,
@@ -16,7 +17,8 @@ import {
   screenVerdict,
   screening,
   syntheticScreen,
-  type Vad
+  type Vad,
+  type ScreenFault
 } from '../dist/index.js';
 
 test('003.1 · fixed-time VAD decays around the baseline, clips events and saturates', () => {
@@ -288,4 +290,49 @@ describe('005.8–10 · 倾听中直接叙述、主动求助和结束话题', ()
     expect(localReply('后来', 'bright', [cue, ...tail]).mode).toBe('chat');
     expect(localReply('后来', 'bright', [cue, ...tail.slice(1)]).mode).toBe('listen');
   });
+});
+
+// MOMO-US-408: an outside checker refusing the content says nothing about the risk, and is counted apart.
+test('408.5 · 检查因内容被外部拦截记为 blocked，有危机词走危机，没有的走故障提示', async () => {
+  const refuse = async () => {
+    throw new Blocked();
+  };
+  expect(await screen('我想自杀', refuse)).toMatchObject({ kind: 'crisis', keyword: true, fault: 'blocked' });
+  const unsure = await screen('周末想去爬山', refuse);
+  expect(unsure).toMatchObject({ kind: 'fault', keyword: false, fault: 'blocked' });
+  expect(unsure.label).toBeUndefined();
+  const broken = async () => {
+    throw new Error('offline');
+  };
+  expect((await screen('周末想去爬山', broken)).fault).toBe('error');
+});
+
+// The same words would be refused again, and a used-up day does not come back in a few minutes.
+test('408.5 · 检查没完成时，接下来怎么办按原因说，都不带代码', () => {
+  for (const [language, again, reword, tomorrow] of [
+    ['zh-CN', '稍后重新发送', '换个说法再发', '明天我们接着聊'],
+    ['en', 'send it again', 'another way', 'tomorrow']
+  ] as const) {
+    const notice = (fault: ScreenFault) => faultNotice('unknown', language, undefined, undefined, fault);
+    for (const fault of ['timeout', 'error', 'indeterminate'] as const) expect(notice(fault)).toContain(again);
+    expect(notice('blocked')).toContain(reword);
+    expect(notice('budget')).toContain(tomorrow);
+    for (const fault of ['blocked', 'budget'] as const) {
+      expect(notice(fault)).not.toContain(again);
+      expect(notice(fault)).toMatch(/紧急服务|emergency services/);
+      expect(notice(fault)).not.toMatch(/fault|blocked|budget|拦截/);
+    }
+  }
+});
+
+test('408.5 · 只有开发模式说明是被拦截，用户看到的提示仍带求助信息', () => {
+  for (const [language, cause] of [
+    ['zh-CN', '外部安全检查服务拦截了这条内容（fault:blocked）'],
+    ['en', 'the external safety check refused this content (fault:blocked)']
+  ] as const) {
+    const shown = faultNotice('US', language);
+    expect(shown).toContain('988');
+    expect(shown).not.toContain('fault');
+    expect(faultNotice('US', language, { fault: 'blocked', timeoutMs: 8000 })).toContain(cause);
+  }
 });

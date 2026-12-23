@@ -1,5 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { streamSSE } from 'hono/streaming';
 import { sign, verify } from 'hono/jwt';
@@ -69,15 +70,18 @@ import { speakerEmbedding, transcribe } from './local-voice.js';
 import { inbox, greetingConsent } from './greetings.js';
 import { changePassword, localLogin } from './local-account.js';
 import { agentInput, readAgent, saveAgent } from './agent.js';
-import { authorized, conversation, Denied, openSession, read, register, type Session } from './store.js';
+import { authorized, conversation, Denied, openSession, read, register, renewSession, type Session } from './store.js';
 import { requireAdmission, screenInput, type Engine } from './engine.js';
 import { loginLimiter } from './login-limit.js';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
 
 const claims = { iss: 'momo-local', aud: 'momo-api' };
 
+// `server`: how long a login lasts without use and at most (MOMO-US-401). It also closes registration, marks the
+// cookie HTTPS-only and takes away what only a developer may see. Without it a login lasts one hour.
+type ServerLogin = { idleMs: number; maxMs: number };
 export type LoginConfig = { key: string } & (
-  | { local: true; warmup?: () => Promise<void> }
+  | { local: true; warmup?: () => Promise<void>; server?: ServerLogin }
   | { local?: false; users: Map<string, { password: string; region: string }>; editableAgent?: boolean }
 );
 export async function authenticate(token: string | undefined, config: LoginConfig): Promise<Session> {
@@ -94,7 +98,7 @@ export async function authenticate(token: string | undefined, config: LoginConfi
       payload.exp <= Date.now() / 1000
     )
       throw new Denied(401);
-    return { user: payload.sub, id: uuid.parse(payload.jti) };
+    return { user: payload.sub, id: uuid.parse(payload.jti), until: new Date(payload.exp * 1000) };
   } catch {
     throw new Denied(401);
   }
@@ -102,9 +106,11 @@ export async function authenticate(token: string | undefined, config: LoginConfi
 
 export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: string) => void) {
   const db = engine.db;
-  engine.developerDiagnostics = config.local === true;
+  const { server, warmup } = config.local ? config : {};
+  engine.developerDiagnostics = config.local === true && !server;
   const cookie = config.local ? 'momo_local_session' : 'momo_session';
   const path = config.local ? '/api/local' : '/api/chat';
+  const cookieScope = { path, ...(server ? { secure: true } : {}) };
   const editableAgent = config.local || config.editableAgent === true;
   const app = new Hono<{ Variables: { session: Session } }>();
   const attempts = loginLimiter(() => engine.clock().getTime());
@@ -123,6 +129,10 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
       });
     return c.json({ error: 'unavailable' }, 503);
   });
+  // Nothing a page sends here comes near this size, and a request without a login must not fill the memory. Recordings
+  // have their own limit.
+  const small = bodyLimit({ maxSize: 64 * 1024, onError: c => c.json({ error: 'too_large' }, 413) });
+  app.use('*', (c, next) => (/\/(?:transcribe|speaker-embedding)$/.test(c.req.path) ? next() : small(c, next)));
   app.use('*', async (c, next) => {
     c.header('Cache-Control', 'private, no-store');
     if (
@@ -133,14 +143,14 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     await next();
   });
   const modelStatus = engine.provider.modelStatus;
-  if (config.local && modelStatus)
+  if (config.local && !server && modelStatus)
     app.get('/model', async c => {
       const [local, external] = await Promise.all([modelStatus(), engine.openai?.modelStatus?.()]);
       if (local.state !== 'ready') {
         if (external) return c.json({ ...external, options: [external] } satisfies ModelResponse);
         return c.json({ provider: 'openai', state: 'unconfigured', model: null, options: [] } satisfies ModelResponse);
       }
-      const option = config.warmup ? { ...local, warmup: true as const } : local;
+      const option = warmup ? { ...local, warmup: true as const } : local;
       const selected = engine.preferOpenai && external ? external : option;
       return c.json({ ...selected, options: external ? [option, external] : [option] } satisfies ModelResponse);
     });
@@ -151,14 +161,14 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
       typeof (body as { user?: unknown } | null)?.user === 'string'
         ? (body as { user: string }).user.trim().toLowerCase().slice(0, 64)
         : '';
-    attempts.check(name);
+    attempts.take(name);
     let user: string;
     let timezone: string | undefined;
     let credential: number | undefined;
     let region = 'unknown';
     try {
       if (config.local) {
-        ({ user, timezone, credential } = await localLogin(db, body));
+        ({ user, timezone, credential } = await localLogin(db, body, !server));
       } else {
         const parsed = login.parse(body);
         user = parsed.user;
@@ -173,17 +183,22 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
         region = fixture.region;
       }
     } catch (error) {
-      if (error instanceof Denied) attempts.fail(name);
+      // A malformed request, an outage or asking to register where nobody can is not a password guess, and must not lock
+      // the name for its owner.
+      if (!(error instanceof Denied) || error.status === 403) attempts.release(name);
       throw error;
     }
     attempts.clear(name);
     requireAdmission(engine, user);
     const id = crypto.randomUUID();
-    const exp = Math.floor(Date.now() / 1000) + 3600;
-    await openSession(db, user, id, new Date(exp * 1000), region, timezone, credential);
+    const maxAge = server ? Math.floor(server.maxMs / 1000) : 3600;
+    const exp = Math.floor(Date.now() / 1000) + maxAge;
+    // The cookie carries the longest a login can last. The stored row ends an unused one earlier.
+    const expires = server ? Math.min(Date.now() + server.idleMs, exp * 1000) : exp * 1000;
+    await openSession(db, user, id, new Date(expires), region, timezone, credential);
     const token = await sign({ ...claims, sub: user, jti: id, exp }, config.key, 'HS256');
     requireAdmission(engine, user);
-    setCookie(c, cookie, token, { httpOnly: true, sameSite: 'Strict', path, maxAge: 3600 });
+    setCookie(c, cookie, token, { httpOnly: true, sameSite: 'Strict', maxAge, ...cookieScope });
     if (config.local) wake(user);
     return c.json({ user });
   });
@@ -192,7 +207,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     const { user, proof } = z.strictObject({ user: z.string().max(64), proof: uuid }).parse(await c.req.json());
     const id = uuid.parse(c.req.param('id'));
     if (config.local ? !isLocalUser(user) : !config.users.has(user)) throw new Denied(404);
-    const progress = await asUser(db, user, tx => deletionProgress(tx, id, proof));
+    const progress = await asUser(db, user, tx => deletionProgress(tx, user, id, proof));
     if (!progress) throw new Denied(404);
     return c.json(progress satisfies DeletionStatus);
   });
@@ -200,11 +215,17 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     const session = await authenticate(getCookie(c, cookie), config);
     requireAdmission(engine, session.user);
     c.set('session', session);
+    // Opening the page or doing something on it counts as use. An open tab also polls and streams, and that must not
+    // keep a login alive that nobody is using.
+    if (server && (c.req.method !== 'GET' || c.req.path.endsWith('/conversations'))) {
+      // An idle model of our own takes longer to load than the input check waits, so start before the first message.
+      void warmup?.();
+      await renewSession(db, session, server.idleMs);
+    }
     await next();
     requireAdmission(engine, session.user);
   });
-  if (config.local && config.warmup) {
-    const warmup = config.warmup;
+  if (warmup && !server) {
     app.post('/model/warmup', async c => {
       // No user content or client-selected model. A warm-up is never a prerequisite for sending.
       await authorized(db, c.get('session'), async () => {}, 'share');
@@ -414,7 +435,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     );
     if (result === null) return c.json({ error: 'deletion_rolled_back' }, 503);
     if (!result) throw new Denied(409);
-    if (key === 'all') deleteCookie(c, cookie, { path });
+    if (key === 'all') deleteCookie(c, cookie, cookieScope);
     return c.json(result satisfies DeletionReceipt, 201);
   });
   app.post('/exports', async c => {
@@ -482,11 +503,11 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     app.post('/password', async c => {
       const s = c.get('session');
       const name = s.user.replace(/^local:/, '');
-      attempts.check(name);
+      attempts.take(name);
       try {
         await changePassword(db, s, await c.req.json());
       } catch (error) {
-        if (error instanceof Denied && error.status === 403) attempts.fail(name);
+        if (!(error instanceof Denied) || error.status !== 403) attempts.release(name);
         throw error;
       }
       attempts.clear(name);
@@ -494,7 +515,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     });
   app.post('/logout', async c => {
     const s = c.get('session');
-    deleteCookie(c, cookie, { path });
+    deleteCookie(c, cookie, cookieScope);
     await authorized(db, s, tx => tx.execute(sql`delete from login_sessions where id=${s.id}`));
     return c.body(null, 204);
   });
@@ -542,27 +563,36 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
       };
     });
     requireAdmission(engine, s.user);
-    // The receiver chosen for this turn also checks it, so a local outage does not block the external path.
     const receiver = external && engine.openai ? engine.openai : engine.provider;
+    const target = receiver.external?.target;
+    // The page can choose the developer's endpoint, and a resend has to repeat that choice. The configured model may have
+    // changed since the message was accepted, which is no reason to refuse it.
+    const accepts = (stored: string | null) =>
+      stored === (target ?? null) || (!external && stored !== engine.openai?.external?.target);
     const screenStarted = performance.now();
+    // Without a model of its own for the checks, the receiver chosen for this turn also checks it, so a local outage
+    // does not block the external path.
     const screening = registered
       ? undefined
-      : await screenInput(engine, s, receiver, id, body.client_message_id, body.input);
+      : await screenInput(engine, s, engine.safety ?? receiver, id, body.client_message_id, body.input);
     const screenMs = screening ? performance.now() - screenStarted : undefined;
     const result = await authorized(db, s, (tx, a) => {
       requireAdmission(engine, s.user);
       return register(
         tx,
-        a,
+        // A crisis case records the region whose help was shown.
+        engine.support ? { ...a, region: engine.support.region } : a,
         id,
         body.client_message_id,
         body.input,
         screening,
         engine.clock(),
-        external?.target,
+        // Where this conversation goes. A later change of the reply model never gets to read it.
+        target,
         screenMs,
         { messageAt, zone },
-        speechVersion
+        speechVersion,
+        accepts
       );
     });
     if (result.state === 'queued' || result.state === 'processing') wake(s.user);

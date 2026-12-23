@@ -1,12 +1,13 @@
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { LoaderCircle, Mic, MicOff, Phone, PhoneOff, X } from 'lucide-react';
 import { chatApi } from './chat-api';
+import { forBuild, type Wording } from './server-build';
 import type { UiLanguage } from './i18n';
 import type { CaptureProblem } from './voice-detector';
 import { speakerDimensions, usableSpeakerAudio, type SpeakerVerifier } from './speaker-verification';
 import type { SpeakerModel } from '@meetmomo/momo-contract';
 
-const copy = {
+const table = {
   'zh-CN': {
     call: '连续对话',
     record: '录音',
@@ -76,6 +77,22 @@ const copy = {
       'The speaker could not be identified, so this segment was discarded. Please speak alone and try again'
   }
 } as const;
+// The speaker wording stays as it is: the server build never shows voiceprint controls (MOMO-US-407 opens them).
+export const voiceWording: Wording<typeof table> = {
+  table,
+  server: {
+    'zh-CN': {
+      unavailable: '语音输入现在用不了',
+      notice: (receiver: string) => `录音只在 Momo 服务器上转写。转写文字自动发给${receiver}，可能收录旁人的话。`
+    },
+    en: {
+      unavailable: 'Voice input is not available right now',
+      notice: (receiver: string) =>
+        `Only Momo’s servers transcribe the audio. Transcripts go to ${receiver} automatically. Nearby voices may be picked up.`
+    }
+  }
+};
+const copy = forBuild(voiceWording);
 
 type Status = 'verifying' | 'starting' | 'recording' | 'calling' | 'transcribing' | 'sending' | 'muted';
 type Problem =

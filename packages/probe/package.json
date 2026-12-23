@@ -4,7 +4,8 @@
   "type": "module",
   "exports": {
     ".": "./dist/index.js",
-    "./log": "./dist/log.js"
+    "./log": "./dist/log.js",
+    "./profile": "./dist/profile.js"
   },
   "dependencies": {
     "@hono/zod-validator": "0.9.1",

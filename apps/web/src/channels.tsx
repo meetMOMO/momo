@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, accountChannel, chatApi, localChat } from './chat-api';
+import { serverBuild } from './server-build';
 import { useUiLanguage } from './i18n';
 import { localSpeakerEmbedding } from './voice-input';
 import type { Channels, MemoryStatus, RelationType, SpeakerModel } from '@meetmomo/momo-contract';
@@ -134,6 +135,7 @@ const copy = {
     speakerMemoryUnavailable: 'The people list is temporarily unavailable.'
   }
 } as const;
+export { copy as channelsCopy };
 
 const speakerRelations: RelationType[] = [
   'father',
@@ -257,7 +259,8 @@ export function ChannelsPanel({
         onInput(next.available.input === true);
         const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
         const model = next.available.speaker;
-        if (!local || !next.available.input || (model !== 'campplus' && model !== 'eres2netv2'))
+        // Voiceprint is not open on a server yet, whatever it reports (MOMO-US-407).
+        if (serverBuild || !local || !next.available.input || (model !== 'campplus' && model !== 'eres2netv2'))
           delete next.available.speaker;
         onSpeakerModel?.(next.available.speaker);
         const mode = next.available.localSpeech || localChat ? 'local' : 'synthetic';
@@ -293,9 +296,10 @@ export function ChannelsPanel({
       setFailed(true);
     }
   }
-  if (!status || (!status.available.greeting && !status.available.input)) return null;
+  const voiceprint = !serverBuild && status?.available.input;
+  if (!status || (!status.available.greeting && !voiceprint)) return null;
   return (
-    <section className="channel-panel" aria-label={status.available.input ? text.speakerPanel : text.panel}>
+    <section className="channel-panel" aria-label={voiceprint ? text.speakerPanel : text.panel}>
       {status.available.greeting && (
         <>
           <label>
@@ -324,7 +328,7 @@ export function ChannelsPanel({
         </>
       )}
       {failed && <p role="alert">{text.operationFailed}</p>}
-      {status.available.input &&
+      {voiceprint &&
         (status.available.speaker && conversationId ? (
           <SpeakerVerificationPanel
             key={`${user}/${conversationId}/${status.available.speaker}`}

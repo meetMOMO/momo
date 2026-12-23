@@ -39,4 +39,5 @@ jobs:
       - run: pnpm test:browser:stack account.spec.ts feedback.spec.ts onboarding.spec.ts protection.spec.ts text-only.spec.ts
       - if: always()
         run: pnpm dev:down
+      - run: pnpm test:browser:server
       - run: pnpm pages:test

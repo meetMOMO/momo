@@ -1,17 +1,23 @@
 import { useEffect, useState } from 'react';
 import { api, localChat } from './chat-api';
+import { serverBuild } from './server-build';
 import { uiText, type UiLanguage } from './i18n';
 import type { ModelOption, ModelResponse } from '@meetmomo/momo-contract';
 
 type Model = ModelOption;
 type Provider = ModelOption['provider'];
 const storageKey = 'momo.chat.provider';
+// The simulated chat has no model status, and a server chooses the model itself (MOMO-US-408).
+export const hasModelStatus = localChat && !serverBuild;
+const labels = { ollama: 'localModel', openai: 'openaiModel', external: 'externalModel' } as const;
+export const modelLabel = (language: UiLanguage, option: Model) =>
+  uiText(language, labels[option.provider], { model: option.model });
 
 function isProvider(value: unknown): value is Provider {
-  return value === 'ollama' || value === 'openai';
+  return value === 'ollama' || value === 'openai' || value === 'external';
 }
 function readPreference() {
-  if (!localChat) return;
+  if (!hasModelStatus) return;
   try {
     const value = window.localStorage.getItem(storageKey);
     if (isProvider(value)) return value;
@@ -27,15 +33,15 @@ function validModel(option: Model) {
     ['ready', 'missing', 'offline'].includes(option.state)
   );
 }
-function parseModels(response: ModelResponse) {
+export function parseModels(response: ModelResponse) {
   if (response.state === 'unconfigured') return { primary: undefined, options: [] };
   const { provider = 'ollama', model, state, options } = response;
   // Older servers only return the default model, sometimes without a provider.
   const choices = (Array.isArray(options) && options.length ? options : [{ provider, model, state }]).filter(
     validModel
   );
-  const hasOpenAI = choices.some(option => option.provider === 'openai');
-  const visible = choices.filter(option => !hasOpenAI || option.provider !== 'ollama' || option.state === 'ready');
+  const hasRemote = choices.some(option => option.provider !== 'ollama');
+  const visible = choices.filter(option => !hasRemote || option.provider !== 'ollama' || option.state === 'ready');
   const primary = visible.find(option => option.provider === provider) ?? visible[0];
   return primary ? { primary, options: visible } : null;
 }
@@ -45,7 +51,7 @@ export function useLocalModel() {
   const [models, setModels] = useState<ReturnType<typeof parseModels>>();
   const [checkId, bump] = useState(0);
   useEffect(() => {
-    if (!localChat) return;
+    if (!hasModelStatus) return;
     const controller = new AbortController();
     async function check() {
       const status = await api<ModelResponse>(
@@ -94,11 +100,11 @@ export function ModelPicker({ models, language }: { models: ModelSelection; lang
       </span>
     );
   }
-  const label = (option: Model) =>
-    uiText(language, option.provider === 'openai' ? 'openaiModel' : 'localModel', { model: option.model });
+  const label = (option: Model) => modelLabel(language, option);
   const errors = {
     ollama: { missing: 'modelMissing', offline: 'modelOffline' },
-    openai: { missing: 'openaiMissing', offline: 'openaiOffline' }
+    openai: { missing: 'openaiMissing', offline: 'openaiOffline' },
+    external: { missing: 'openaiMissing', offline: 'externalOffline' }
   } as const;
   return (
     <span className="model-picker" data-state={selected.state}>

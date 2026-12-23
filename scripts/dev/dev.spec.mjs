@@ -94,6 +94,8 @@ test('模型状态只转发服务商、模型和状态，旧接口默认 Ollama'
   assert.deepEqual(await inspect(), { provider: 'ollama', ...payload });
   payload = { provider: 'ollama', model: 'qwen3:8b', state: 'missing' };
   assert.deepEqual(await inspect(), payload);
+  payload = { provider: 'external', model: 'qwen-plus-character', state: 'ready' };
+  assert.deepEqual(await inspect(), payload);
   payload.provider = 'unknown';
   assert.deepEqual(await inspect(), { state: 'unavailable' });
 });
@@ -130,7 +132,11 @@ test('前端、面板打开器和 Compose 状态检查均不继承聊天配置',
     MOMO_CHAT_PROVIDER: 'openai',
     OPENAI_API_KEY: 'test-only',
     OPENAI_BASE_URL: 'https://example.invalid',
-    OPENAI_MODEL: 'gpt-test'
+    OPENAI_MODEL: 'gpt-test',
+    MOMO_REPLY_API_KEY: 'test-only',
+    MOMO_SAFETY_API_KEY: 'test-only',
+    MOMO_ASR_BASE_URL: 'http://asr:4876',
+    MOMO_INTENT_MODEL: 'test-only'
   };
   const launch = (_cmd, _args, { env }) => {
     assert.deepEqual(env, { PATH: 'bin' });

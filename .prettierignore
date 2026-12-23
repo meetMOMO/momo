@@ -4,6 +4,7 @@ requirements/capability-matrix.md
 /README.md
 /docs/
 **/dist/**
+**/dist-server/**
 **/.wrangler/**
 **/playwright-report/**
 **/test-results/**

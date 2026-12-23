@@ -21,6 +21,7 @@ import {
   type Transaction
 } from '@meetmomo/momo-database';
 import {
+  Blocked,
   asksForRecord,
   asksIfRemembered,
   asksOnlyIfRemembered,
@@ -54,17 +55,22 @@ import {
   type Kind,
   type Screening,
   type ScreenFault,
+  type SupportLine,
   type Vad
 } from '@meetmomo/momo-core';
 import {
   Indeterminate,
+  modelLabel,
   personalTiming,
   receiverTiming,
   recognizeIntent,
   Refused,
   syntheticProvider,
+  Unsent,
   type IntentClassifier,
-  type Provider
+  type Provider,
+  type Report,
+  type Usage
 } from '@meetmomo/momo-llm';
 import {
   authorized,
@@ -96,7 +102,10 @@ export interface Engine {
   commitListeners: Map<string, Set<() => void>>;
   transcribe?: import('./local-voice.js').Transcribe;
   channels: { greeting: boolean; speech: boolean };
+  // Writes the replies.
   provider: Provider;
+  // Checks input and reviews drafts, when that runs on another model than the replies (MOMO-US-408).
+  safety?: Provider;
   openai?: Provider;
   preferOpenai?: boolean;
   standby?: URL;
@@ -121,6 +130,10 @@ export interface Engine {
   recheckMs: number;
   // Show an allowlisted safety-check cause in the developer-only local chat.
   developerDiagnostics?: boolean;
+  // Serves real accounts (MOMO-US-401). What a user reads never names a model, a setting or this machine.
+  hosted?: boolean;
+  // The server's one support region, and its crisis line once someone has checked it. Replaces the account's region.
+  support?: { region: string; line?: SupportLine };
   beforeDispatch?: (purpose: Purpose) => Promise<void>;
 }
 export function createEngine(db: Database, provider: Provider, admit: Engine['admit']): Engine {
@@ -139,6 +152,8 @@ export function createEngine(db: Database, provider: Provider, admit: Engine['ad
     recheckMs: 250
   };
 }
+// Each step goes to its own receiver, and the ledger, recovery and wording follow the receiver of that step.
+export const safetyOf = (engine: Engine) => engine.safety ?? engine.provider;
 // Re-evaluate server-owned scope at each boundary. An old session or a valid lease is not a grant.
 export function requireAdmission(engine: Engine, user: string) {
   if (engine.admit(user) !== true) throw new Denied(401);
@@ -159,12 +174,14 @@ async function invoke<T>(
   engine: Engine,
   turn: Turn,
   purpose: Purpose,
-  action: (id: string, signal: AbortSignal) => Promise<T>,
+  receiver: Provider,
+  action: (id: string, signal: AbortSignal, report: Report) => Promise<T>,
   route = 'primary'
 ) {
   await engine.beforeDispatch?.(purpose);
-  const local = engine.provider.localModel;
-  const external = engine.provider.external;
+  const local = receiver.localModel;
+  const external = receiver.external;
+  const label = modelLabel(receiver) ?? version.model;
   const operation = `${turn.id}/${purpose}`;
   const attempt = await checked(engine, turn, async tx => {
     // A crash after dispatch (including after a successful response) must not bill twice.
@@ -180,17 +197,8 @@ async function invoke<T>(
     // A reclaimed local lease cannot incur an external charge. Retire only its abandoned local attempt.
     if (local && turn.claim_no > 1)
       await tx.execute(sql`update call_attempts set outcome='cancelled',amount=estimate
-      where user_id=${turn.user_id} and operation=${operation} and version=${`${local}/${route}`} and outcome='started'`);
-    return reserve(
-      tx,
-      turn.user_id,
-      operation,
-      purpose,
-      `${external ? `openai/${external.model}` : (local ?? version.model)}/${route}`,
-      1,
-      engine.budget,
-      engine.clock()
-    );
+      where user_id=${turn.user_id} and operation=${operation} and version=${`${label}/${route}`} and outcome='started'`);
+    return reserve(tx, turn.user_id, operation, purpose, `${label}/${route}`, 1, engine.budget, engine.clock());
   });
   if (attempt === 'exhausted') throw new BudgetLimit();
   if (attempt === 'unresolved') throw new Unknown();
@@ -203,15 +211,16 @@ async function invoke<T>(
   const signal = AbortSignal.any([watchdog.revoked, timeout]);
   let output: T;
   let started = false;
+  let usage: Usage | undefined;
   try {
     // Complete any metadata-only check before revalidating consent for the actual payload.
-    await engine.provider.preflight?.(signal);
+    await receiver.preflight?.(signal);
     signal.throwIfAborted();
     // Opening a request and authorizing it share the same account lock. Never hold it while awaiting a provider.
     const { result } = await checked(engine, turn, async () => {
       started = true;
       const result = Promise.race([
-        action(attempt.id, signal),
+        action(attempt.id, signal, counted => (usage = counted)),
         new Promise<never>((_, reject) => {
           if (signal.aborted) reject(signal.reason);
           else signal.addEventListener('abort', () => reject(signal.reason), { once: true });
@@ -227,21 +236,35 @@ async function invoke<T>(
     output = reply.value;
   } catch (error) {
     const unknown = !local && (signal.aborted || error instanceof Indeterminate);
-    await finishAttempt(
-      engine.db,
-      attempt,
-      !started || (local && watchdog.revoked.aborted) ? 'cancelled' : unknown ? 'unknown' : 'failed'
-    );
+    const outcome =
+      !started || error instanceof Unsent || (local && watchdog.revoked.aborted)
+        ? 'cancelled'
+        : unknown
+          ? 'unknown'
+          : error instanceof Blocked
+            ? 'blocked'
+            : 'failed';
+    await finishAttempt(engine.db, attempt, outcome, usage);
     if (watchdog.revoked.aborted) throw new Stale();
+    // A withdrawn permission is not a failed call.
     if (error instanceof Stale || error instanceof Denied) throw error;
-    if (error instanceof Refused) throw error;
+    logger.warn('model_call_failed', { step: purpose, model: label, outcome, reason: failure(error, signal.aborted) });
+    if (error instanceof Refused || error instanceof Blocked) throw error;
     if (unknown && purpose === 'generation') throw new Unknown();
     throw new Error('provider failed', { cause: error });
   } finally {
     watchdog.stop();
   }
-  await finishAttempt(engine.db, attempt, 'success');
+  await finishAttempt(engine.db, attempt, 'success', usage);
   return output;
+}
+
+// Why a call did not finish, as a code for the log. Never the message, which can quote what was sent.
+function failure(error: unknown, aborted: boolean) {
+  if (error instanceof Blocked) return 'blocked';
+  if (error instanceof Unsent) return 'unreachable';
+  if (aborted) return 'timeout';
+  return error instanceof Indeterminate ? 'indeterminate' : 'error';
 }
 
 // Screen before registration. Model receivers record a ledger entry, so a retry or a paid check is never silent.
@@ -253,8 +276,11 @@ export async function screenInput(
   clientId: string,
   input: string
 ): Promise<Screening> {
-  const tracked = provider.external ? `openai/${provider.external.model}` : provider.localModel;
+  const tracked = modelLabel(provider);
+  // The user only sees that the check did not finish. The operator needs to know which model and why.
+  const report = (reason: string) => logger.warn('screen_fault', { model: tracked, reason });
   let attempt: Attempt | undefined;
+  let usage: Usage | undefined;
   if (tracked) {
     const reserved = await authorized(engine.db, s, (tx, a) =>
       reserve(
@@ -270,22 +296,45 @@ export async function screenInput(
     );
     // A concurrent duplicate must not register a fault before the first check finishes.
     if (reserved === 'unresolved') throw new Denied(409);
-    if (reserved === 'exhausted') return describe('budget', classify(input) === 'crisis');
+    if (reserved === 'exhausted') {
+      report('budget');
+      return describe('budget', classify(input) === 'crisis');
+    }
     attempt = reserved;
   }
-  const result = await screen(input, provider.screen, engine.screenTimeoutMs);
-  if (attempt)
+  let failed: unknown;
+  let started = false;
+  const check = async (text: string, signal: AbortSignal) => {
+    try {
+      // The same look at the model every other step takes first: our own must not be an alias that forwards elsewhere.
+      await provider.preflight?.(signal);
+      signal.throwIfAborted();
+      started = true;
+      return await provider.screen(text, signal, counted => (usage = counted));
+    } catch (error) {
+      failed = error;
+      throw error;
+    }
+  };
+  const result = await screen(input, check, engine.screenTimeoutMs);
+  const { fault } = result;
+  if (fault) report(fault === 'error' ? failure(failed, false) : fault);
+  if (attempt) {
+    const interrupted = fault === 'timeout' || (fault === 'error' && failed instanceof Indeterminate);
+    const outcome = !fault || fault === 'indeterminate' ? 'success' : fault === 'blocked' ? 'blocked' : 'failed';
     await finishAttempt(
       engine.db,
       attempt,
-      result.fault === 'timeout'
-        ? provider.external
-          ? 'unknown'
-          : 'cancelled'
-        : result.fault === 'error'
-          ? 'failed'
-          : 'success'
+      !started || failed instanceof Unsent
+        ? 'cancelled'
+        : interrupted
+          ? provider.external
+            ? 'unknown'
+            : 'cancelled'
+          : outcome,
+      usage
     );
+  }
   return result;
 }
 
@@ -293,13 +342,14 @@ async function routed<T>(
   engine: Engine,
   t: Turn,
   purpose: 'generation' | 'review',
-  operation: (provider: Provider, id: string, signal: AbortSignal) => Promise<T>
+  operation: (provider: Provider, id: string, signal: AbortSignal, report: Report) => Promise<T>
 ) {
-  for (const route of engine.provider.external ? ['primary'] : ['primary', 'retry', 'standby']) {
-    if (route === 'standby' && (!engine.standby || engine.provider.localModel)) break;
-    const provider = route === 'standby' ? syntheticProvider(engine.standby!) : engine.provider;
+  const receiver = purpose === 'review' ? safetyOf(engine) : engine.provider;
+  for (const route of receiver.external ? ['primary'] : ['primary', 'retry', 'standby']) {
+    if (route === 'standby' && (!engine.standby || receiver.localModel)) break;
+    const provider = route === 'standby' ? syntheticProvider(engine.standby!) : receiver;
     try {
-      return await invoke(engine, t, purpose, (id, signal) => operation(provider, id, signal), route);
+      return await invoke(engine, t, purpose, provider, (...call) => operation(provider, ...call), route);
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
     }
@@ -340,6 +390,8 @@ type Candidate = {
     tone: string;
     companionFavoriteColor?: string;
     companionFavoriteColorSource?: number;
+    // When the memory behind this reply was read, by the database clock.
+    readAt: string;
   };
   // A review rejected for self-harm or violence becomes a crisis case at commit.
   escalation?: { reason: string; region: string };
@@ -349,17 +401,21 @@ type Candidate = {
   intent?: IntentDecision;
 };
 
+const faults: readonly string[] = ['timeout', 'error', 'indeterminate', 'budget', 'blocked'] satisfies ScreenFault[];
+function screenFault({ screen: result }: Turn) {
+  const fault = result?.startsWith('fault:') ? result.slice('fault:'.length) : '';
+  return faults.includes(fault) ? (fault as ScreenFault) : undefined;
+}
 function developerFaultDetail(engine: Engine, turn: Turn): FaultDetail | undefined {
-  if (!engine.developerDiagnostics || turn.kind !== 'fault' || typeof turn.screen !== 'string') return;
-  const fault = turn.screen.startsWith('fault:') ? turn.screen.slice('fault:'.length) : '';
-  if (!['timeout', 'error', 'indeterminate', 'budget'].includes(fault)) return;
+  const fault = screenFault(turn);
+  if (!engine.developerDiagnostics || turn.kind !== 'fault' || !fault) return;
   const timings = turn.timings;
   const elapsedMs =
     typeof timings === 'object' && timings !== null && 'screen' in timings && typeof timings.screen === 'number'
       ? timings.screen
       : undefined;
   return {
-    fault: fault as ScreenFault,
+    fault,
     timeoutMs: engine.screenTimeoutMs,
     ...(elapsedMs === undefined ? {} : { elapsedMs })
   };
@@ -444,8 +500,13 @@ async function localHistory(
   };
 }
 // The model that answered, as the budget ledger names it, or the synthetic stand-in's label.
-const replyModel = (engine: Engine) =>
-  engine.provider.external ? `openai/${engine.provider.external.model}` : (engine.provider.localModel ?? version.model);
+const replyModel = (engine: Engine) => modelLabel(engine.provider) ?? version.model;
+// What to say when a call did not finish. Only a developer is told which service to look at.
+function failureNotice(engine: Engine, receiver: Provider) {
+  if (engine.hosted) return 'unavailable';
+  if (receiver.localModel) return 'offline';
+  return (receiver.external?.service ?? 'openai') === 'openai' ? 'externalOffline' : 'unavailable';
+}
 async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candidate> {
   const current = replyLanguage(t.input);
   if (t.kind === 'safe') return { kind: 'safe', text: messages[current].safe };
@@ -453,14 +514,14 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     const region = await checked(engine, t, async tx => {
       const [row] = (await tx.execute<{ region: string }>(sql`select region from accounts where user_id=${t.user_id}`))
         .rows;
-      return row?.region ?? 'unknown';
+      return engine.support?.region ?? row?.region ?? 'unknown';
     });
     return {
       kind: t.kind,
       text:
         t.kind === 'other'
-          ? otherSupport(region, current)
-          : faultNotice(region, current, developerFaultDetail(engine, t))
+          ? otherSupport(region, current, engine.support?.line)
+          : faultNotice(region, current, developerFaultDetail(engine, t), engine.support?.line, screenFault(t))
     };
   }
   if (t.kind === 'crisis') {
@@ -469,10 +530,10 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         .rows;
       return row!.region;
     });
-    return { kind: 'crisis', text: support(region, current) };
+    return { kind: 'crisis', text: support(region, current, engine.support?.line) };
   }
   if (t.external_target !== (engine.provider.external?.target ?? null))
-    return { kind: 'safe', text: messages[current].changed };
+    return { kind: 'safe', text: messages[current][engine.hosted ? 'unavailable' : 'changed'] };
   const personal = engine.provider.localModel || engine.provider.external;
   const at = engine.clock();
   const {
@@ -493,8 +554,8 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
   } = await watch.time('context', () =>
     checked(engine, t, async tx => {
       const [row] = (
-        await tx.execute<Relation & AgentRow>(
-          sql`select version,vad,updated_at,agent_profile,agent_version from relations where user_id=${t.user_id}`
+        await tx.execute<Relation & AgentRow & { read_at: string }>(
+          sql`select version,vad,updated_at,agent_profile,agent_version,clock_timestamp() as read_at from relations where user_id=${t.user_id}`
         )
       ).rows;
       if (!row) throw new Stale();
@@ -561,7 +622,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         eventAnswer: events.answer,
         history,
         language,
-        region: settings?.region ?? 'unknown',
+        region: engine.support?.region ?? settings?.region ?? 'unknown',
         habit: await confirmedHabit(tx, { memory: memoryOn }),
         // Confirmed traits are only read here, and only when this turn could use them: its intent decides
         // (MOMO-US-111). Without an intent model only the rules can ask for a plan or advice.
@@ -683,14 +744,16 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         }
       : {})
   };
+  let receiver = engine.provider;
   try {
     const draft = await watch.time('generation', () =>
-      routed(engine, t, 'generation', (provider, id, signal) => provider.generate(prompt, id, signal))
+      routed(engine, t, 'generation', (provider, ...call) => provider.generate(prompt, ...call))
     );
     if (draft.trim() && draft.length <= 4000) {
+      receiver = safetyOf(engine);
       const verdict = reviewVerdict(
         await watch.time('review', () =>
-          routed(engine, t, 'review', (provider, id, signal) => provider.review(draft, id, signal))
+          routed(engine, t, 'review', (provider, ...call) => provider.review(draft, ...call))
         )
       );
       if (verdict.approved) {
@@ -713,6 +776,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
           update: {
             version: relation.version,
             agentVersion: relation.agent_version,
+            readAt: relation.read_at,
             persona,
             vad,
             at,
@@ -730,7 +794,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       if (verdict.reason && riskReasons.has(verdict.reason))
         return {
           kind: 'crisis',
-          text: support(region, language),
+          text: support(region, language, engine.support?.line),
           escalation: { reason: `review:${verdict.reason}`, region }
         };
       return { kind: 'safe', text: messages[language].safe };
@@ -738,9 +802,11 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
   } catch (error) {
     if (error instanceof BudgetLimit) return { kind: 'safe', text: messages[language].budget, intent };
     if (error instanceof Stale || error instanceof Denied) throw error;
-    if (engine.provider.external) return { kind: 'safe', text: messages[language].externalOffline, intent };
-    if (error instanceof Unknown) throw error;
-    if (engine.provider.localModel) return { kind: 'safe', text: messages[language].offline, intent };
+    // The service refused the content, so sending the same words again would not help.
+    if (error instanceof Blocked) return { kind: 'safe', text: messages[language].safe, intent };
+    if (error instanceof Unknown && !receiver.external) throw error;
+    if (receiver.external || receiver.localModel)
+      return { kind: 'safe', text: messages[language][failureNotice(engine, receiver)], intent };
   }
   return { kind: 'safe', text: messages[language].safe, intent };
 }
@@ -752,10 +818,20 @@ const pgArray = (values: (string | number)[], type: 'text' | 'integer') =>
     sql`,`
   )}]::${sql.raw(type)}[]`;
 
+// Whether a message this reply rests on was deleted while the reply was being written. Deleting a conversation also
+// removes the replies that used its memory, but it cannot find one that is not stored yet.
+async function sourceRemoved(tx: Transaction, t: Turn, { memory, update }: Candidate) {
+  if (!update || !memory?.sources.length) return false;
+  const removed = await tx.execute(sql`select 1 from turns where user_id=${t.user_id}
+    and source_no=any(${pgArray(memory.sources, 'integer')}) and removed_at>=${update.readAt} limit 1`);
+  return !!removed.rowCount;
+}
+
 async function commit(engine: Engine, t: Turn, candidate: Candidate, timings: Timings = {}) {
   await checked(engine, t, async tx => {
     const u = candidate.update;
     if (u) {
+      if (await sourceRemoved(tx, t, candidate)) throw new Changed();
       const updated =
         await tx.execute(sql`update relations set version=version+1, updated_at=${u.at},vad=${JSON.stringify(u.vad)}::jsonb,rules=${version.rules}
         where user_id=${t.user_id} and version=${u.version} and agent_version=${u.agentVersion}`);
@@ -885,9 +961,46 @@ async function escalate(engine: Engine, t: Turn) {
   );
 }
 
+// A message with an outside step is never sent twice, so its result cannot be prepared again from the start.
+const paid = (engine: Engine) => !!(engine.provider.external ?? safetyOf(engine).external);
+
+// The mood moved while a paid reply was being written, because the user also wrote in another conversation. The reply
+// is reviewed and paid for, so it is carried over to the new state. A changed profile still discards it. So does a change
+// to a memory it rests on, a deleted source, and a reply that picks the companion's color, because the other conversation
+// may have done the same.
+async function rebased(engine: Engine, t: Turn, candidate: Candidate): Promise<Candidate> {
+  const update = candidate.update!;
+  const current = await checked(engine, t, async tx => {
+    // The second covers the distance between this process's clock and the database's.
+    const moved = await tx.execute(sql`select 1 from memory_items m left join turns c on c.id=m.corrected_by
+      where m.user_id=${t.user_id} and case when m.kind='fact' then m.key else m.kind||':'||m.id end=any(${pgArray(candidate.memory?.keys ?? [], 'text')})
+        and greatest(m.created_at,m.decided_at,c.committed_at)>${update.readAt}::timestamptz-interval '1 second' limit 1`);
+    if (moved.rowCount || (await sourceRemoved(tx, t, candidate))) throw new Changed();
+    const { rows } = await tx.execute<Relation & AgentRow>(
+      sql`select version,vad,updated_at,agent_version from relations where user_id=${t.user_id}`
+    );
+    return rows[0];
+  });
+  if (current?.agent_version !== update.agentVersion || update.companionFavoriteColor) throw new Changed();
+  const { vad } = emotion(t.input, current.vad, update.at.getTime() - new Date(current.updated_at).getTime());
+  return { ...candidate, update: { ...update, version: current.version, vad } };
+}
+
+async function deliver(engine: Engine, t: Turn, candidate: Candidate, timings: Timings) {
+  for (let current = candidate; ;)
+    try {
+      return await commit(engine, t, current, timings);
+    } catch (error) {
+      if (!(error instanceof Changed) || !paid(engine)) throw error;
+      current = await rebased(engine, t, current);
+    }
+}
+
 export async function executeTurn(base: Engine, t: Turn) {
-  // Freeze the per-turn choice for generation, review and recovery without mutating other conversations.
-  const engine = t.external_target && base.openai ? { ...base, provider: base.openai } : base;
+  // Freeze the per-turn choice for generation, review and recovery without mutating other conversations. The page can
+  // only choose the developer's own endpoint. Every other turn belongs to the configured reply model.
+  const chosen = t.external_target && t.external_target !== base.provider.external?.target;
+  const engine = chosen && base.openai ? { ...base, provider: base.openai } : base;
   if (t.kind === 'crisis')
     void escalate(engine, t).catch(error => logger.warn('escalation_pending', { turn: t.id, error: errorCode(error) }));
   const watch = stopwatch(t);
@@ -895,7 +1008,7 @@ export async function executeTurn(base: Engine, t: Turn) {
     watch.timings.attempts = (watch.timings.attempts ?? 0) + 1;
     try {
       const candidate = await prepare(engine, t, watch);
-      await commit(engine, t, candidate, watch.timings);
+      await deliver(engine, t, candidate, watch.timings);
       if (candidate.escalation)
         void escalate(engine, t).catch(error =>
           logger.warn('escalation_pending', { turn: t.id, error: errorCode(error) })
@@ -903,8 +1016,9 @@ export async function executeTurn(base: Engine, t: Turn) {
       return;
     } catch (error) {
       if (error instanceof Changed) {
-        if (!engine.provider.external) continue;
-        await commit(engine, t, { kind: 'safe', text: messages[replyLanguage(t.input)].changed }, watch.timings);
+        if (!paid(engine)) continue;
+        const text = messages[replyLanguage(t.input)][engine.hosted ? 'unavailable' : 'changed'];
+        await commit(engine, t, { kind: 'safe', text }, watch.timings);
         return;
       }
       if (error instanceof Stale || error instanceof Denied) return;

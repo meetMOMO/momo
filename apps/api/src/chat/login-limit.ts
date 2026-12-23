@@ -1,35 +1,39 @@
 import { Denied } from './store.js';
 
 // Slow down password guessing per account name. A name is blocked for the rest of the window once it has
-// collected `max` failures. A success clears the count. State is process-local: with several API instances
+// collected `max` guesses without a success, which clears the count. State is process-local: with several API instances
 // the effective limit is `max` per instance, so put an edge limiter in front before opening real accounts.
 export function loginLimiter(now: () => number, max = 10, windowMs = 15 * 60_000, capacity = 10_000) {
-  const failures = new Map<string, { count: number; since: number }>();
+  const guesses = new Map<string, { count: number; since: number }>();
   const live = (key: string) => {
-    const entry = failures.get(key);
+    const entry = guesses.get(key);
     if (entry && now() - entry.since >= windowMs) {
-      failures.delete(key);
+      guesses.delete(key);
       return undefined;
     }
     return entry;
   };
   return {
-    // Throws before any credential work, so a blocked name also costs no password hashing.
-    check(key: string) {
-      if ((live(key)?.count ?? 0) >= max) throw new Denied(429);
-    },
-    fail(key: string) {
+    // Counts the guess before any credential work. Guesses sent together would otherwise all pass while none of them
+    // has failed yet, and a blocked name costs no password hashing.
+    take(key: string) {
       const entry = live(key);
+      if ((entry?.count ?? 0) >= max) throw new Denied(429);
       if (entry) entry.count++;
       else {
-        if (failures.size >= capacity) for (const [name] of failures) if (!live(name)) break;
+        if (guesses.size >= capacity) for (const [name] of guesses) if (!live(name)) break;
         // Still full of live entries: drop the oldest so a flood of names cannot grow memory without bound.
-        if (failures.size >= capacity) failures.delete(failures.keys().next().value!);
-        failures.set(key, { count: 1, since: now() });
+        if (guesses.size >= capacity) guesses.delete(guesses.keys().next().value!);
+        guesses.set(key, { count: 1, since: now() });
       }
     },
+    // It was not a guess after all: a malformed request, a closed registration or an outage.
+    release(key: string) {
+      const entry = live(key);
+      if (entry && --entry.count <= 0) guesses.delete(key);
+    },
     clear(key: string) {
-      failures.delete(key);
+      guesses.delete(key);
     }
   };
 }

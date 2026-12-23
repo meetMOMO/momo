@@ -25,6 +25,7 @@ test('a message needs a client id and visible text, at most 2000 characters', ()
   });
   expect(() => messageRequest.parse({ client_message_id: id, input: '   ' })).toThrow();
   expect(() => messageRequest.parse({ client_message_id: id, input: 'x'.repeat(2001) })).toThrow();
+  expect(() => messageRequest.parse({ client_message_id: id, input: '你好\0' })).toThrow();
   expect(() => messageRequest.parse({ client_message_id: 'not-a-uuid', input: 'hi' })).toThrow();
   expect(() => messageRequest.parse({ client_message_id: id, input: 'hi', extra: true })).toThrow();
 });

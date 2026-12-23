@@ -169,11 +169,12 @@ test('本机模型超时不会暂停等待计费，不调用模拟服务，下�
 test('本机模型检查期间撤权，生成请求不得携带正文发出', async t => {
   const { a, provider, calls } = await fixture(t);
   provider.localModel = 'qwen3:8b';
+  await a.send('撤权测试');
+  // From here on, so that the check before the reply sees it and not the one before the input check.
   provider.preflight = async () => {
     const res = await a.request('/memory', 'PUT', { enabled: true });
     assert.equal(res.status, 204);
   };
-  await a.send('撤权测试');
   await a.run();
   assert.deepEqual(calls, []);
   assert.deepEqual((await a.history()).replies, []);

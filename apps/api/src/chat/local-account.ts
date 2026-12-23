@@ -10,12 +10,13 @@ const password = z
   .min(8)
   .max(128)
   .refine(value => value.trim().length >= 8);
+const accountName = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9_-]{1,32}$/);
 const credentials = z.strictObject({
-  user: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .regex(/^[a-z0-9_-]{1,32}$/),
+  user: accountName,
   password,
   register: z.boolean().optional(),
   timezone: z
@@ -33,24 +34,38 @@ const credentials = z.strictObject({
     .optional()
 });
 
-// Never provision on a failed login. Account creation and binding its verifier are atomic.
-export async function localLogin(db: Database, body: unknown) {
+// Creating the account and binding its verifier are atomic. Taken names are refused, including deleted ones.
+export async function createAccount(db: Database, name: string, secret: string, region = 'unknown') {
+  const user = `local:${accountName.parse(name)}`;
+  const salt = randomBytes(16).toString('hex');
+  const key = (await derive(password.parse(secret), salt, 64)) as Buffer;
+  await asUser(db, user, async tx => {
+    const created = await tx.execute(
+      sql`insert into accounts(user_id,region) values (${user},${region}) on conflict do nothing`
+    );
+    if (!created.rowCount) throw new Denied(409);
+    await tx.execute(
+      sql`insert into local_credentials(user_id,salt,verifier) values (${user},${salt},${key.toString('hex')})`
+    );
+  });
+  return user;
+}
+
+// Never provision on a failed login. `open` is whether anyone may register here. A server says no (MOMO-US-401), and
+// says it before looking at the name, so the answer does not reveal which names exist.
+export async function localLogin(db: Database, body: unknown, open = true) {
   const { user: name, password, register, timezone } = credentials.parse(body);
-  const user = `local:${name}`;
-  const stored = register ? undefined : await readCredential(db, user);
-  const salt = stored?.salt ?? randomBytes(16).toString('hex');
-  const key = (await derive(password, salt, 64)) as Buffer;
   if (register) {
-    await asUser(db, user, async tx => {
-      const result = await tx.execute(sql`insert into accounts(user_id) values (${user}) on conflict do nothing`);
-      if (!result.rowCount) throw new Denied(409);
-      await tx.execute(
-        sql`insert into local_credentials(user_id,salt,verifier) values (${user},${salt},${key.toString('hex')})`
-      );
-    });
-  } else if (!stored || !timingSafeEqual(key, Buffer.from(stored.verifier, 'hex'))) throw new Denied(401);
+    if (!open) throw new Denied(403);
+    return { user: await createAccount(db, name, password), timezone, credential: 0 };
+  }
+  const user = `local:${name}`;
+  const stored = await readCredential(db, user);
+  // An unknown name costs the same work as a known one.
+  const key = (await derive(password, stored?.salt ?? randomBytes(16).toString('hex'), 64)) as Buffer;
+  if (!stored || !timingSafeEqual(key, Buffer.from(stored.verifier, 'hex'))) throw new Denied(401);
   // The version the password was checked against. Opening the session re-checks it under the account lock.
-  return { user, timezone, credential: stored?.version ?? 0 };
+  return { user, timezone, credential: stored.version };
 }
 
 type Credential = { salt: string; verifier: string; version: number };

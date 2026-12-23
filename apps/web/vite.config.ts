@@ -32,14 +32,40 @@ function reviewPagePlugin(): Plugin {
   };
 }
 
-export default defineConfig({
-  plugins: [react(), tailwindcss(), reviewPagePlugin()],
-  server: {
-    host: '127.0.0.1',
-    port: 5173,
-    strictPort: true,
-    // A parallel checkout runs its own API stack on another port.
-    proxy: { '/api': `http://127.0.0.1:${process.env.MOMO_API_PORT ?? 4870}` },
-    headers: { 'X-Momo-Preview': 'static', 'X-Content-Type-Options': 'nosniff' }
-  }
+// `--mode server` (MOMO-US-401): its own entry, and of the public files only the icon. The labelling page, its cards,
+// probe.json and the Cloudflare headers stay out of dist-server.
+function serverPagePlugin(): Plugin {
+  return {
+    name: 'momo-server-page',
+    transformIndexHtml: {
+      order: 'pre',
+      handler: html =>
+        html.replace('/src/main.tsx', '/src/server.tsx').replace(/<title>.*<\/title>/, '<title>Momo</title>')
+    },
+    generateBundle() {
+      const source = readFileSync(resolve(import.meta.dirname, 'public/momo.svg'));
+      this.emitFile({ type: 'asset', fileName: 'momo.svg', source });
+    }
+  };
+}
+
+export default defineConfig(({ mode }) => {
+  const serverMode = mode === 'server';
+  // A parallel checkout runs its own API stack on another port.
+  const proxy = { '/api': `http://127.0.0.1:${process.env.MOMO_API_PORT ?? 4870}` };
+  return {
+    plugins: [react(), tailwindcss(), serverMode ? serverPagePlugin() : reviewPagePlugin()],
+    server: {
+      host: '127.0.0.1',
+      port: 5173,
+      strictPort: true,
+      proxy,
+      headers: { 'X-Momo-Preview': 'static', 'X-Content-Type-Options': 'nosniff' }
+    },
+    ...(serverMode && {
+      build: { outDir: 'dist-server', copyPublicDir: false },
+      // For an operator to try the built page on their own machine, against a server-profile API.
+      preview: { proxy, headers: { 'X-Content-Type-Options': 'nosniff' } }
+    })
+  };
 });

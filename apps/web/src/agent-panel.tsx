@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { RotateCcw, X } from 'lucide-react';
 import { api, localChat, RequestError } from './chat-api';
+import { forBuild, serverBuild, type Wording } from './server-build';
 import { announceChange, type SpeechState } from './channels';
 import { useUiLanguage } from './i18n';
 import { agentVoices, type AgentProfile } from '@meetmomo/momo-contract';
 
-const copy = {
+const table = {
   'zh-CN': {
     title: '智能体设置',
     close: '关闭设置',
@@ -77,7 +78,15 @@ const copy = {
     save: 'Save settings'
   }
 } as const;
-type ErrorCode = keyof (typeof copy)['zh-CN']['errors'];
+export const agentWording: Wording<typeof table> = {
+  table,
+  server: {
+    'zh-CN': { speechLocal: '自动朗读新回复', speechHint: '打开或关闭后马上生效。' },
+    en: { speechLocal: 'Read new replies aloud', speechHint: 'Takes effect right away.' }
+  }
+};
+const copy = forBuild(agentWording);
+type ErrorCode = keyof (typeof table)['zh-CN']['errors'];
 
 // The profile the API returns, from the shared HTTP contract.
 export type Agent = AgentProfile;
@@ -227,39 +236,42 @@ export function AgentPanel({
               {text.removeColor}
             </button>
           )}
-          <div className="agent-reading">
-            <label className="agent-preference">
-              {text.voice}
-              <small id="agent-voice-hint">{text.voiceHint}</small>
-              <select
-                className="ui-select"
-                aria-label={text.voice}
-                aria-describedby="agent-voice-hint"
-                value={draft.voice ?? 'Serena'}
-                onChange={e => setDraft({ ...draft, voice: e.target.value as Agent['voice'] })}
-              >
-                {agentVoices.map(voice => (
-                  <option key={voice} value={voice}>
-                    {text.voices[voice]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {speech.available && (
+          {/* A server without a voice offers no reading voice to pick. */}
+          {(!serverBuild || speech.available) && (
+            <div className="agent-reading">
               <label className="agent-preference">
-                {speechLabel}
-                <small id="agent-speech-hint">{text.speechHint}</small>
-                <input
-                  type="checkbox"
-                  aria-label={speechLabel}
-                  aria-describedby="agent-speech-hint"
-                  checked={speech.enabled}
-                  disabled={speechBusy}
-                  onChange={event => void changeSpeech(event.target.checked)}
-                />
+                {text.voice}
+                <small id="agent-voice-hint">{text.voiceHint}</small>
+                <select
+                  className="ui-select"
+                  aria-label={text.voice}
+                  aria-describedby="agent-voice-hint"
+                  value={draft.voice ?? 'Serena'}
+                  onChange={e => setDraft({ ...draft, voice: e.target.value as Agent['voice'] })}
+                >
+                  {agentVoices.map(voice => (
+                    <option key={voice} value={voice}>
+                      {text.voices[voice]}
+                    </option>
+                  ))}
+                </select>
               </label>
-            )}
-          </div>
+              {speech.available && (
+                <label className="agent-preference">
+                  {speechLabel}
+                  <small id="agent-speech-hint">{text.speechHint}</small>
+                  <input
+                    type="checkbox"
+                    aria-label={speechLabel}
+                    aria-describedby="agent-speech-hint"
+                    checked={speech.enabled}
+                    disabled={speechBusy}
+                    onChange={event => void changeSpeech(event.target.checked)}
+                  />
+                </label>
+              )}
+            </div>
+          )}
         </fieldset>
         <fieldset className="agent-footer" disabled={busy}>
           {errorMessage && (

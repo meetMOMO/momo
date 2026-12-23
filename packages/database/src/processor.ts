@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { asUser, type Database, type Transaction } from './index.js';
-import { buildExport, isLocalUser } from './privacy.js';
+import { buildExport, isLocalUser, sentTo } from './privacy.js';
 import { guardedJob, finishJob, verifyCleanup, confirmFacts, renew, type Job } from './outbox.js';
 import { reserve, finishAttempt, syntheticBudget } from './budget.js';
 import { reflect } from './candidates.js';
@@ -96,12 +96,13 @@ async function extraction(db: Database, job: Job, at: Date, receiver: MemoryRece
     return confirmFacts(tx, job, at);
   });
 }
-// RLS scopes both reads to the owner. Screening starts before the turn is registered.
+// RLS scopes both reads to the owner. Screening starts before the turn is registered. A turn whose reply is written
+// outside may still be checked by the local model, so its checks count on their own (MOMO-US-408).
 // Ignore abandoned reservations and bound the post-reply grace period for older jobs.
 async function chatBusy(tx: Transaction, job: Job) {
   const busy = await tx.execute(sql`select 1 where
     exists(select 1 from call_attempts where user_id=${job.user_id} and outcome='started'
-      and purpose in ('screen','speech') and reserved_at>now()-interval '60 seconds')
+      and purpose in ('screen','review','speech') and reserved_at>now()-interval '60 seconds')
     or exists(select 1 from turns where user_id=${job.user_id} and external_target is null
       and ((state='queued' and received_at>now()-interval '30 seconds')
         or (state='processing' and lease_until>now())))
@@ -195,7 +196,12 @@ export async function processJob(
         if (receiver.admit && !receiver.admit(job.user_id)) throw new Error('memory no longer admitted');
         return confirmFacts(tx, job, at);
       });
-    if (job.operation === 'external') return finishJob(db, job, async () => {}, `local-only/${job.reference}`);
+    // There is no deletion request to send. The receipt says whether anything ever left this server, and where to.
+    if (job.operation === 'external') {
+      const services = await asUser(db, job.user_id, tx => sentTo(tx, job.user_id));
+      const receipt = services.length ? `retained-by-${services.join('+')}` : 'local-only';
+      return finishJob(db, job, async () => {}, `${receipt}/${job.reference}`);
+    }
   }
   if (job.operation === 'memory') return extraction(db, job, at, receiver);
   if (job.operation === 'external') {

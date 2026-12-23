@@ -5,7 +5,8 @@ import { asUser, type Database, type Transaction } from './index.js';
 export type Purpose = 'screen' | 'generation' | 'review' | 'memory' | 'greeting' | 'speech';
 export type Budget = { timezone: string; total: number; user: number; features: Record<Purpose, number> };
 export type Attempt = { id: string; user: string; day: string; purpose: Purpose; estimate: number };
-export type Outcome = 'success' | 'failed' | 'cancelled' | 'unknown';
+// `blocked`: an outside service refused the content. `cancelled`: it never left. `unknown`: it may have been charged.
+export type Outcome = 'success' | 'failed' | 'blocked' | 'cancelled' | 'unknown';
 
 export function budgetDay(time: Date, timezone: string) {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -61,9 +62,10 @@ export async function reserve(
   return { id, user, day, purpose, estimate } satisfies Attempt;
 }
 
-export function finishAttempt(db: Database, a: Attempt, outcome: Outcome) {
+export function finishAttempt(db: Database, a: Attempt, outcome: Outcome, tokens?: { input: number; output: number }) {
   return asUser(db, a.user, tx =>
-    tx.execute(sql`update call_attempts set outcome=${outcome}, amount=${outcome === 'unknown' ? null : a.estimate}
+    tx.execute(sql`update call_attempts set outcome=${outcome}, amount=${outcome === 'unknown' ? null : a.estimate},
+    input_tokens=${tokens?.input ?? null},output_tokens=${tokens?.output ?? null}
     where id=${a.id} and outcome='started' and receipt is null`)
   );
 }
@@ -89,6 +91,14 @@ export function settle(db: Database, user: string, id: string, receipt: string, 
   });
 }
 
+// The server profile, provisional (暂定) until the owner sets the limits. A message takes three calls, so an account gets
+// about 500 messages a day and the whole server about 10,000. Steps a server does not run yet get nothing.
+export const serverBudget: Budget = {
+  timezone: 'Asia/Shanghai',
+  user: 1500,
+  total: 30000,
+  features: { screen: 10000, generation: 10000, review: 10000, memory: 0, greeting: 0, speech: 0 }
+};
 // Integer units for the local receiver. Real routes require their own upper bounds and approval.
 export const syntheticBudget: Budget = {
   timezone: 'Asia/Shanghai',

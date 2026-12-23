@@ -37,7 +37,7 @@ function Header() {
           <img src="/momo.svg" alt="" width="30" height="34" />
           Momo
         </a>
-        <span className="environment">{uiText(language, 'development')}</span>
+        <span className="environment">{language === 'en' ? 'Development' : '开发环境'}</span>
         {Chat && (
           <a href="/local" className="ml-4 text-sm font-medium text-blue-600">
             {uiText(language, 'chat')}

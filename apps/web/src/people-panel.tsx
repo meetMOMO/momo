@@ -172,6 +172,7 @@ const copy = {
     localVoiceBound: 'Local voice bound'
   }
 } as const;
+export { copy as peopleCopy };
 
 type Text = (typeof copy)['zh-CN'] | (typeof copy)['en'];
 export type CandidateAction = 'confirm' | 'reject' | 'edit' | 'end' | 'withdraw';

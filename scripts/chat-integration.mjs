@@ -27,12 +27,14 @@ try {
       ...files.map(name => 'apps/api/tests/' + name)
     );
   // latency_health spans every tenant. A concurrent erasure can cancel the count
-  // increment being measured, even when both operations behave correctly.
-  const latency = 'latency.integration.ts';
+  // increment being measured, even when both operations behave correctly. The server suite starts the real API and
+  // worker, which would take the turns and jobs the other suites drive by hand.
+  const alone = ['latency.integration.ts', 'server.integration.ts'];
   const files = globSync('*.integration.ts', { cwd: join(root, 'apps/api/tests') }).sort();
-  if (!files.includes(latency) || files.length < 2) throw new Error('Missing integration suites');
-  runTests([latency]);
-  runTests(files.filter(name => name !== latency));
+  if (!alone.every(name => files.includes(name)) || files.length <= alone.length)
+    throw new Error('Missing integration suites');
+  for (const name of alone) runTests([name]);
+  runTests(files.filter(name => !alone.includes(name)));
   // Only the offline test process receives operator access. Runtime services never get this connection.
   compose(
     'run',

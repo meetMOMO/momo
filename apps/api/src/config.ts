@@ -1,7 +1,8 @@
 import { join } from 'node:path';
 import { z } from 'zod';
 import { readAdmissionProfiles, signedRehearsal } from '@meetmomo/momo-admission';
-import { defaultModel, defaultOrigin } from '@meetmomo/momo-llm';
+import { defaultModel, defaultOrigin, endpointProblem, type ExternalStep } from '@meetmomo/momo-llm';
+import { checkProfile, StartupError } from '@meetmomo/momo-probe/profile';
 
 // Every environment variable the API reads, validated once at startup. The rest of the API receives typed
 // values and never reads process.env, so a profile is decided here and nowhere else.
@@ -10,7 +11,17 @@ const text = z.preprocess(blank, z.string().trim().min(1).optional());
 const count = (min: number, max: number) => z.preprocess(blank, z.coerce.number().int().min(min).max(max).optional());
 const channel = z.preprocess(blank, z.enum(['off', 'synthetic']).default('off'));
 
+const modelTag = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/);
+// Compose passes an unset variable as an empty string, so a default has to sit inside the blank check.
+const hours = (fallback: number) => {
+  const range = '要填 1 到 2160 之间的整数（小时）';
+  return z.preprocess(blank, z.coerce.number(range).int(range).min(1, range).max(2160, range).default(fallback));
+};
+
 const schema = z.object({
+  // Containers keep the defaults. A run without containers needs its own port, and 127.0.0.1 to stay on this machine.
+  LISTEN_HOST: text,
+  PORT: count(1, 65535),
   DATABASE_URL: z.string().min(1),
   DATABASE_POOL_MAX: count(1, 100),
   MOCK_ORIGIN: z.preprocess(blank, z.url().default('http://127.0.0.1:4312')),
@@ -40,33 +51,179 @@ const schema = z.object({
   MOMO_ONCALL_PLAN: text,
   MOMO_CHAT_PROVIDER: z.preprocess(blank, z.enum(['ollama', 'openai']).default('ollama')),
   MOMO_OLLAMA_ORIGIN: z.preprocess(blank, z.url().default(defaultOrigin)),
-  MOMO_OLLAMA_MODEL: z.preprocess(
-    blank,
-    z
-      .string()
-      .regex(/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/)
-      .default(defaultModel)
-  ),
-  MOMO_INTENT_MODEL: z.preprocess(
-    blank,
-    z
-      .string()
-      .regex(/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/)
-      .optional()
-  ),
+  MOMO_OLLAMA_MODEL: z.preprocess(blank, modelTag.default(defaultModel)),
+  MOMO_INTENT_MODEL: z.preprocess(blank, modelTag.optional()),
   MOMO_INTENT_TIMEOUT_MS: count(1, 120000),
   // A developer trial of an intent model that has not passed MOMO-US-209. Synthetic data only.
   MOMO_UNDERSTAND_TRIAL: z.preprocess(blank, z.enum(['true', 'false']).default('false')),
   MOMO_RECHECK_MS: count(50, 10000),
   OPENAI_API_KEY: text,
-  OPENAI_MODEL: text
+  OPENAI_MODEL: text,
+  // Which model writes the replies, and which one checks input and reviews drafts (MOMO-US-408).
+  MOMO_REPLY_BASE_URL: text,
+  MOMO_REPLY_API_KEY: text,
+  MOMO_REPLY_MODEL: text,
+  MOMO_SAFETY_PROVIDER: z.preprocess(blank, z.enum(['local', 'external'], '只能填 local 或 external').optional()),
+  MOMO_SAFETY_BASE_URL: text,
+  MOMO_SAFETY_API_KEY: text,
+  MOMO_SAFETY_MODEL: text,
+  MOMO_ASR_BASE_URL: text,
+  // Server profile only (MOMO-US-401). A login ends after this long without use, and in any case after the maximum.
+  MOMO_SESSION_HOURS: hours(7 * 24),
+  MOMO_SESSION_MAX_HOURS: hours(30 * 24),
+  // One support region for the whole server: where its users are, not where the machine is.
+  MOMO_SUPPORT_REGION: z.preprocess(
+    blank,
+    z
+      .string()
+      .regex(/^[A-Z]{2}$/, '要填两个大写字母的地区代码，例如 CN')
+      .optional()
+  ),
+  MOMO_SUPPORT_PHONE: z.preprocess(
+    blank,
+    z
+      .string()
+      .regex(/^\+?\d[\d -]{1,22}\d$/, '只能有数字、空格和短横线')
+      .optional()
+  ),
+  MOMO_SUPPORT_SOURCE: text,
+  MOMO_SUPPORT_CHECKED: z.preprocess(blank, z.iso.date('要写成 2026-12-22 这样的日期').optional())
 });
+type Env = z.infer<typeof schema>;
+
+// Our own model for the safety steps: an Ollama address and tag. It needs no key.
+export type OwnStep = { origin: string; model: string };
+export type SafetyStep = { external: ExternalStep } | { own: OwnStep };
+
+const labels = { BASE_URL: '地址', API_KEY: '密钥', MODEL: '模型名' } as const;
+type Part = keyof typeof labels;
+// Reads the settings of one step. Every problem names the step and the variable, never the value.
+function readStep(
+  e: Env,
+  step: '生成回复' | '安全检查',
+  prefix: 'MOMO_REPLY' | 'MOMO_SAFETY',
+  own: boolean,
+  problems: string[]
+) {
+  const value = (part: Part) => e[`${prefix}_${part}`];
+  const wrong = (part: Part, reason: string) => problems.push(`${step}的 ${prefix}_${part} ${reason}`);
+  for (const part of own ? (['BASE_URL', 'MODEL'] as const) : (['BASE_URL', 'API_KEY', 'MODEL'] as const))
+    if (!value(part)) problems.push(`${step}缺 ${prefix}_${part}（${labels[part]}）`);
+  const address = value('BASE_URL');
+  const problem = address && endpointProblem(address, own);
+  if (problem === 'invalid') wrong('BASE_URL', '不是可用的地址，也不要在里面写账号、口令或参数');
+  if (problem === 'https') wrong('BASE_URL', '要用 https，只有本机回环地址可以用 http');
+  if (problem === 'public') wrong('BASE_URL', '是公网地址。自己的千问没有密钥，只能放在本机或内部网络');
+  if (problem === 'origin') wrong('BASE_URL', '只填协议、主机和端口，自己的千问不带后面的路径');
+  if (problem === 'endpoint') wrong('BASE_URL', '只填到版本前缀（例如以 /v1 结尾），去掉后面的 /chat/completions');
+  if (value('MODEL') && !(own ? /^[\w.:-]{1,128}$/ : /^[\w./:-]{1,128}$/).test(value('MODEL')!))
+    wrong('MODEL', '里有不能用的字符');
+  if (!own && /\s/.test(value('API_KEY') ?? '')) wrong('API_KEY', '中间有空格');
+  return { baseUrl: address ?? '', apiKey: value('API_KEY') ?? '', model: value('MODEL') ?? '' };
+}
+// A value that could not be read was already listed under its own name. Do not also call it missing.
+const reported = (problems: string[], name: string) => problems.some(problem => problem.startsWith(name));
+const isSet = (e: Env, prefix: 'MOMO_REPLY' | 'MOMO_SAFETY') =>
+  !!(e[`${prefix}_BASE_URL`] || e[`${prefix}_API_KEY`] || e[`${prefix}_MODEL`]);
+
+function ownSafety(e: Env, problems: string[]) {
+  const { baseUrl, model } = readStep(e, '安全检查', 'MOMO_SAFETY', true, problems);
+  return { own: { origin: baseUrl.replace(/\/+$/, ''), model } };
+}
+
+// Only the developer stack can send test inputs to an external safety provider.
+function developerModels(e: Env, problems: string[]) {
+  const reply: ExternalStep | undefined = isSet(e, 'MOMO_REPLY')
+    ? readStep(e, '生成回复', 'MOMO_REPLY', false, problems)
+    : undefined;
+  let safety: SafetyStep | undefined;
+  if (e.MOMO_SAFETY_PROVIDER === 'external')
+    safety = { external: readStep(e, '安全检查', 'MOMO_SAFETY', false, problems) };
+  else if (e.MOMO_SAFETY_PROVIDER === 'local') safety = ownSafety(e, problems);
+  else if (isSet(e, 'MOMO_SAFETY') && !reported(problems, 'MOMO_SAFETY_PROVIDER'))
+    // Never guess: the wrong default would send crisis messages to an outside service.
+    problems.push('安全检查缺 MOMO_SAFETY_PROVIDER（local 用自己的千问，external 用外部接口）');
+  return { reply, safety };
+}
+
+// In compose.yaml for the developer stack, so anyone could sign a login with it.
+export const committedSessionKey = 'synthetic-dev-session-signing-key-only-for-momo-on-loopback';
+function readServer(e: Env, problems: string[]) {
+  const key = e.MOMO_SESSION_KEY ?? '';
+  if (!key) problems.push('缺 MOMO_SESSION_KEY（登录签名密钥，可以用 openssl rand -hex 32 生成）');
+  else if (key === committedSessionKey) problems.push('MOMO_SESSION_KEY 是仓库里公开的开发密钥，请换一个新的');
+  else if (key.length < 32) problems.push('MOMO_SESSION_KEY 太短，至少 32 个字符');
+  if (e.MOMO_SESSION_HOURS > e.MOMO_SESSION_MAX_HOURS)
+    problems.push('MOMO_SESSION_HOURS（多久不用要重新登录）不能大于 MOMO_SESSION_MAX_HOURS（最长多久）');
+  // A number is shown to someone in danger, so it only counts with where it came from and when it was checked.
+  const line = {
+    MOMO_SUPPORT_PHONE: e.MOMO_SUPPORT_PHONE,
+    MOMO_SUPPORT_SOURCE: e.MOMO_SUPPORT_SOURCE,
+    MOMO_SUPPORT_CHECKED: e.MOMO_SUPPORT_CHECKED
+  };
+  const given = Object.values(line).filter(Boolean).length;
+  // The furthest time zone ahead decides, so a check made today is never refused.
+  if (e.MOMO_SUPPORT_CHECKED && Date.parse(e.MOMO_SUPPORT_CHECKED) > Date.now() + 14 * 3_600_000)
+    problems.push('MOMO_SUPPORT_CHECKED 是将来的日期，请填实际核对的那天');
+  if (given && !e.MOMO_SUPPORT_REGION && !reported(problems, 'MOMO_SUPPORT_REGION'))
+    problems.push('配了求助电话，还缺 MOMO_SUPPORT_REGION（用户所在地区）');
+  if (given && given < 3)
+    for (const [name, value] of Object.entries(line))
+      if (!value && !reported(problems, name)) problems.push(`求助电话缺 ${name}，号码、来源和核对日期要一起填`);
+  const reply = readStep(e, '生成回复', 'MOMO_REPLY', false, problems);
+  if (!reported(problems, 'MOMO_SAFETY_PROVIDER') && e.MOMO_SAFETY_PROVIDER !== 'local')
+    problems.push(
+      e.MOMO_SAFETY_PROVIDER
+        ? '服务器模式要求 MOMO_SAFETY_PROVIDER=local，输入检查和回复审核只能用自己的千问'
+        : '安全检查缺 MOMO_SAFETY_PROVIDER，请填 local'
+    );
+  const safety = ownSafety(e, problems);
+  let asrOrigin: string | undefined;
+  if (e.MOMO_ASR_BASE_URL) {
+    if (endpointProblem(e.MOMO_ASR_BASE_URL, true))
+      problems.push('语音识别的 MOMO_ASR_BASE_URL 只能填本机或内网服务的地址，不带路径、账号或参数');
+    else asrOrigin = new URL(e.MOMO_ASR_BASE_URL).origin;
+  }
+  return {
+    models: { reply, safety },
+    intent: e.MOMO_INTENT_MODEL
+      ? { model: e.MOMO_INTENT_MODEL, timeoutMs: e.MOMO_INTENT_TIMEOUT_MS, trial: false }
+      : undefined,
+    asrOrigin,
+    session: { key, idleMs: e.MOMO_SESSION_HOURS * 3_600_000, maxMs: e.MOMO_SESSION_MAX_HOURS * 3_600_000 },
+    support: e.MOMO_SUPPORT_REGION
+      ? {
+          region: e.MOMO_SUPPORT_REGION,
+          line: e.MOMO_SUPPORT_PHONE
+            ? { phone: e.MOMO_SUPPORT_PHONE, source: e.MOMO_SUPPORT_SOURCE!, checked: e.MOMO_SUPPORT_CHECKED! }
+            : undefined
+        }
+      : undefined
+  };
+}
 
 export type Config = ReturnType<typeof loadConfig>;
 
+// Zod describes the rule that failed and leaves the value out, so its message is safe to print. What failed is then
+// read as unset, so that one start lists everything there is to fix.
+const readable = (message: string) => (/\p{Script=Han}/u.test(message) ? message : `填的值不对（${message}）`);
+function readEnv(env: NodeJS.ProcessEnv, problems: string[]): Env {
+  const parsed = schema.safeParse(env);
+  if (parsed.success) return parsed.data;
+  const failed = new Map(parsed.error.issues.map(({ path, message }) => [String(path[0]), message]));
+  for (const [name, message] of failed)
+    if (!problems.some(problem => problem.includes(name))) problems.push(`${name}：${readable(message)}`);
+  const rest = Object.fromEntries([...failed.keys()].map(name => [name, undefined]));
+  return schema.parse({ ...env, ...rest, DATABASE_URL: 'unset' });
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv) {
-  const e = schema.parse(env);
-  const synthetic = e.MOMO_SYNTHETIC === 'true';
+  const profile = checkProfile(env);
+  const problems = [...profile.problems];
+  const e = readEnv(env, problems);
+  const server = profile.server ? readServer(e, problems) : undefined;
+  if (problems.length) throw new StartupError(problems);
+  const synthetic = !server && e.MOMO_SYNTHETIC === 'true';
   // A signed rehearsal limits /api/chat to its invited cohort. Unset when no admission variable is present.
   const admitted = synthetic ? signedRehearsal(env) : undefined;
   const admissionProfiles =
@@ -74,10 +231,15 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
   // The developer's own chat (/api/local) only runs in the developer stack, never in a rehearsal or lab.
   const admissionConfigured = admitted !== undefined || e.MOMO_ADMISSION_PROFILE_FILE !== undefined;
   const local = synthetic && e.MOMO_LOCAL_PROJECT === 'momo' && !admissionConfigured && e.MOMO_EVALUATION === undefined;
+  const models = local ? developerModels(e, problems) : undefined;
+  if (problems.length) throw new StartupError(problems);
   return {
+    listen: { hostname: e.LISTEN_HOST, port: e.PORT ?? 3000 },
     database: { url: e.DATABASE_URL, poolMax: e.DATABASE_POOL_MAX ?? 10 },
     mockOrigin: new URL(e.MOCK_ORIGIN),
     engine: { recheckMs: e.MOMO_RECHECK_MS, build: e.MOMO_BUILD },
+    // Real accounts on /api/local, and nothing else.
+    server,
     // Fixture accounts, mock receivers and synthetic data only (/api/chat).
     synthetic: synthetic
       ? {
@@ -100,6 +262,8 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
           speech: e.MOMO_LOCAL_SPEECH === 'off' ? undefined : e.MOMO_LOCAL_SPEECH,
           preferOpenai: e.MOMO_CHAT_PROVIDER === 'openai',
           ollama: { origin: e.MOMO_OLLAMA_ORIGIN.replace(/\/+$/, ''), model: e.MOMO_OLLAMA_MODEL },
+          // Set to try an outside reply model on a developer machine. Unset, Ollama does every step as before.
+          models: models!,
           // Off unless the operator names a local model, and then used only if its fingerprint passed MOMO-US-209
           // (or a declared trial). Rules still label every turn.
           intent: e.MOMO_INTENT_MODEL

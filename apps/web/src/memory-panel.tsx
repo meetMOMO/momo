@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Download, RefreshCw, Trash2, X } from 'lucide-react';
 import { api, chatApi, chatPath, RequestError } from './chat-api';
-import { useUiLanguage } from './i18n';
+import { useUiLanguage, type UiLanguage } from './i18n';
 import { pendingReview } from '@meetmomo/momo-contract';
 import type {
   DeletionPlan,
@@ -38,6 +38,12 @@ const copy = {
       all: '全部数据'
     },
     stages: { online: '在线清理', external: '外部副本', backup: '备份轮换' },
+    retained: {
+      complete: 'Momo 里存的数据已删除',
+      stage: '对方仍保留',
+      services: { openai: 'OpenAI', aliyun: '阿里云百炼', external: '外部模型服务' },
+      note: (names: string) => `聊天内容发给过${names}。对方会按自己的规则保留，Momo 删不掉那边的内容。`
+    },
     progressLabel: '删除进度',
     closeProgress: '关闭进度',
     deletionComplete: '删除已完成',
@@ -117,6 +123,13 @@ const copy = {
       all: 'All data'
     },
     stages: { online: 'Online cleanup', external: 'External copies', backup: 'Backup rotation' },
+    retained: {
+      complete: 'The data Momo stored has been deleted',
+      stage: 'Still kept there',
+      services: { openai: 'OpenAI', aliyun: 'Alibaba Cloud Model Studio', external: 'an external model service' },
+      note: (names: string) =>
+        `Chat content was sent to ${names}. It is kept there under the service’s own rules, and Momo cannot delete it there.`
+    },
     progressLabel: 'Deletion progress',
     closeProgress: 'Close deletion progress',
     deletionComplete: 'Deletion complete',
@@ -189,6 +202,7 @@ const copy = {
     localVoiceBound: 'Local voice bound'
   }
 } as const;
+export { copy as memoryCopy };
 
 type Key = keyof (typeof copy)['zh-CN']['names'];
 type ErrorCode = keyof (typeof copy)['zh-CN']['errors'];
@@ -236,15 +250,39 @@ export function Progress({ receipt, close }: { receipt: Receipt; close: () => vo
       <button className="float-right" aria-label={text.closeProgress} onClick={close}>
         <X size={18} />
       </button>
-      <strong>{result?.complete ? text.deletionComplete : text.dataStopped}</strong>
+      <DeletionSummary result={result} language={language} />
+      {failed && <span>{text.progressUnavailable}</span>}
+    </section>
+  );
+}
+
+// `complete` covers Momo's own copies only. Content already sent to an outside model service is named, and neither the
+// headline nor the external stage may read as if it had been cleaned up (MOMO-US-408).
+export function DeletionSummary({ result, language }: { result?: Status; language: UiLanguage }) {
+  const text = copy[language];
+  const retained = result?.retained ?? [];
+  const names = new Intl.ListFormat(language).format(
+    retained.map(service => text.retained.services[service] ?? text.retained.services.external)
+  );
+  return (
+    <>
+      <strong>
+        {!result?.complete ? text.dataStopped : retained.length ? text.retained.complete : text.deletionComplete}
+      </strong>
       {result?.stages.map(stage => (
         <span key={stage.operation}>
           {text.stages[stage.operation]} ·{' '}
-          {stage.overdue ? text.overdue : stage.state === 'done' ? text.verified : text.pending}
+          {stage.operation === 'external' && retained.length
+            ? text.retained.stage
+            : stage.overdue
+              ? text.overdue
+              : stage.state === 'done'
+                ? text.verified
+                : text.pending}
         </span>
       ))}
-      {failed && <span>{text.progressUnavailable}</span>}
-    </section>
+      {retained.length > 0 && <p>{text.retained.note(names)}</p>}
+    </>
   );
 }
 

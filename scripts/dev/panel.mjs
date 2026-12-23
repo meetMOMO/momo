@@ -38,7 +38,8 @@ function renderModel(status) {
   }
   // Older dashboard processes dropped the provider even for remote models.
   const ollama = provider === 'ollama' || (provider === undefined && /^qwen/i.test(model));
-  title.textContent = provider === 'openai' ? 'OpenAI 聊天' : ollama ? 'Ollama 聊天' : 'AI 聊天';
+  const names = { openai: 'OpenAI 聊天', external: '外部模型聊天' };
+  title.textContent = names[provider] ?? (ollama ? 'Ollama 聊天' : 'AI 聊天');
   if (state === 'ready') indicator.textContent = `${model} · 已就绪`;
   else if (state === 'missing') indicator.textContent = ollama ? `请安装 ${model}` : `${model} · 未找到模型`;
   else indicator.textContent = `${model} · 离线`;

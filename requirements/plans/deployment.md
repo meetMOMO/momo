@@ -2,6 +2,8 @@
 
 2026-12-16 · [产品计划](../../README.md) · [技术栈](tech-stack.md) · [数据地图](../../docs/data-lifecycle.md)
 
+> 2026-12-22 起，真实服务器的部署以[服务器调试版计划](2026-12-22-server-version.md)为准。本页的 Supabase 和 Cloudflare 候选本版不采用，事件、删除和迁移的规则仍然有效。
+
 ## 首轮部署范围
 
 ```mermaid

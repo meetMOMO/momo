@@ -651,3 +651,18 @@ footer {
     display: none;
   }
 }
+
+/* The server build's only page besides the chat. */
+.not-found {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 72px 20px;
+  text-align: center;
+}
+.not-found h1 {
+  margin: 0;
+  font-size: 24px;
+  letter-spacing: normal;
+}

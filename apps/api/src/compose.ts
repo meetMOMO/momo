@@ -1,22 +1,45 @@
 import { randomBytes } from 'node:crypto';
 import type { Hono } from 'hono';
 import { loadPlan, syntheticRegions } from '@meetmomo/momo-admission';
-import { isLocalUser, type Database } from '@meetmomo/momo-database';
-import type { Config } from './config.js';
+import { isLocalUser, serverBudget, type Database } from '@meetmomo/momo-database';
+import type { Config, OwnStep, SafetyStep } from './config.js';
 import { webhook } from './chat/escalation.js';
 import { greet } from './chat/greetings.js';
 import { chatRoutes } from './chat/routes.js';
-import { mlxSpeakerEmbedding, mlxTranscribe } from './chat/local-voice.js';
+import { mlxSpeakerEmbedding, mlxTranscribe, selfHostedTranscribe } from './chat/local-voice.js';
 import { createEngine, startRunner, type Engine } from './chat/engine.js';
 import {
   admitModel,
+  chatCompletionsProvider,
   createOllamaProvider,
+  modelLabel,
   ollamaIntent,
   openaiProvider,
   personalTiming,
   syntheticProvider
 } from '@meetmomo/momo-llm';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
+
+// The model for the two safety steps. Only our own can be loaded ahead of time.
+function safetyModel(step: SafetyStep) {
+  if ('external' in step) return { provider: chatCompletionsProvider(step.external), warmup: undefined };
+  return createOllamaProvider(step.own);
+}
+
+// Until the fingerprint passes MOMO-US-209, rules still label every turn. Only a developer can opt into a trial.
+function mountIntent(engine: Engine, ollama: OwnStep, intent: NonNullable<Config['local']>['intent']) {
+  if (!intent) return;
+  const { model, timeoutMs, trial } = intent;
+  if (timeoutMs) engine.intentTimeoutMs = timeoutMs;
+  void admitModel('intent', ollama.origin, model, { trial }).then(admission => {
+    if (admission.use) engine.intent = ollamaIntent(ollama.origin, model, ollama.model);
+    logger[admission.use && admission.reason === 'approved' ? 'info' : 'warn']('intent_model', {
+      model,
+      reason: admission.reason,
+      used: admission.use
+    });
+  });
+}
 
 // The composition root. Each profile in the configuration mounts its own engine and routes; nothing below
 // reads the environment. Without a profile the API serves only its health and probe endpoints.
@@ -87,31 +110,56 @@ export function composeApi(app: Hono, db: Database, config: Config) {
     app.route('/api/chat', chatRoutes(engine, { key, users, editableAgent: !!config.local }, runner.wake));
   }
 
+  // Real accounts (MOMO-US-401). No fixture accounts, no simulated receivers and no developer switches.
+  const server = config.server;
+  if (server) {
+    const reply = chatCompletionsProvider(server.models.reply);
+    const safety = createOllamaProvider(server.models.safety.own);
+    const engine = tune(createEngine(db, reply, isLocalUser));
+    engine.safety = safety.provider;
+    engine.hosted = true;
+    engine.budget = serverBudget;
+    mountIntent(engine, safety, server.intent);
+    if (server.asrOrigin) engine.transcribe = selfHostedTranscribe(server.asrOrigin);
+    if (server.support)
+      engine.support = {
+        region: server.support.region,
+        ...(server.support.line ? { line: { region: server.support.region, phone: server.support.line.phone } } : {})
+      };
+    logger.info('server_profile', {
+      reply: modelLabel(reply),
+      safety: modelLabel(safety.provider),
+      region: server.support?.region,
+      // When someone last checked the number that is shown. Without one, only general advice is given.
+      supportChecked: server.support?.line?.checked
+    });
+    const runner = startRunner(engine);
+    runners.push(runner);
+    const { key, idleMs, maxMs } = server.session;
+    const { warmup } = safety;
+    void warmup?.();
+    app.route('/api/local', chatRoutes(engine, { local: true, key, warmup, server: { idleMs, maxMs } }, runner.wake));
+  }
+
   const local = config.local;
   if (local) {
     const ollama = createOllamaProvider(local.ollama);
-    const engine = tune(createEngine(db, ollama.provider, isLocalUser));
+    // An outside reply model leaves the checks on this machine unless they are configured too (MOMO-US-408).
+    const { models } = local;
+    const reply = models.reply ? chatCompletionsProvider(models.reply) : ollama.provider;
+    const safety = models.safety ? safetyModel(models.safety) : ollama;
+    const engine = tune(createEngine(db, reply, isLocalUser));
+    if (models.reply || models.safety) {
+      engine.safety = safety.provider;
+      logger.info('model_steps', { reply: modelLabel(reply), safety: modelLabel(safety.provider) });
+    }
     mountVoiceInput(engine);
     if (local.speech) {
       engine.localSpeech = local.speech;
       engine.channels.speech = true;
     }
     engine.preferOpenai = local.preferOpenai;
-    if (local.intent) {
-      const { model, timeoutMs, trial } = local.intent;
-      // Accuracy first (D-08): a developer machine may need longer than the deployment budget.
-      if (timeoutMs) engine.intentTimeoutMs = timeoutMs;
-      // Only a fingerprint that passed MOMO-US-209 (or a declared trial) labels turns. Until the check answers,
-      // and whenever it refuses, the accepted rules label every turn.
-      void admitModel('intent', ollama.origin, model, { trial }).then(admission => {
-        if (admission.use) engine.intent = ollamaIntent(ollama.origin, model, ollama.model);
-        logger[admission.use && admission.reason === 'approved' ? 'info' : 'warn']('intent_model', {
-          model,
-          reason: admission.reason,
-          used: admission.use
-        });
-      });
-    }
+    mountIntent(engine, ollama, local.intent);
     if (local.openai)
       try {
         engine.openai = openaiProvider(local.openai);
@@ -122,7 +170,10 @@ export function composeApi(app: Hono, db: Database, config: Config) {
     // wait for the account to log in again before its queued turns run.
     const runner = startRunner(engine);
     runners.push(runner);
-    const login = { local: true as const, key: randomBytes(32).toString('hex'), warmup: ollama.warmup };
+    // Every step that runs on Ollama is worth loading early: the input check gives up long before a cold start ends.
+    const own = [...new Set([...(models.reply ? [] : [ollama]), safety])].flatMap(model => model.warmup ?? []);
+    const warmup = own.length ? async () => void (await Promise.all(own.map(load => load()))) : undefined;
+    const login = { local: true as const, key: randomBytes(32).toString('hex'), warmup };
     app.route('/api/local', chatRoutes(engine, login, runner.wake));
   }
 

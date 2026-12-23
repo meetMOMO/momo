@@ -15,6 +15,7 @@
 !packages/probe/
 **/node_modules
 **/dist
+**/dist-server
 **/coverage
 **/.env*
 **/.dev.vars*

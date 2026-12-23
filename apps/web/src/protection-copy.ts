@@ -1,3 +1,5 @@
+import { forBuild, type Wording } from './server-build';
+
 type UiLanguage = 'zh-CN' | 'en';
 
 // Wording for user protection (MOMO-US-013). Plain data, so a test can compare both languages field by field.
@@ -35,7 +37,7 @@ type Copy = {
   };
 };
 
-export const protectionCopy: Record<UiLanguage, Copy> = {
+const table: Record<UiLanguage, Copy> = {
   'zh-CN': {
     notice: '你正在和 AI 聊天，对面不是真人，这里没有人工值守。',
     entry: '投诉与退出',
@@ -127,3 +129,17 @@ export const protectionCopy: Record<UiLanguage, Copy> = {
     }
   }
 };
+
+export const protectionWording: Wording<typeof table> = {
+  table,
+  server: {
+    'zh-CN': { panel: { localNote: '投诉会存在 Momo 的服务器上。现在还没有人专门处理，下面的处理时限只是暂时填的。' } },
+    en: {
+      panel: {
+        localNote:
+          'Complaints are saved on Momo’s server. Nobody is on duty to handle them yet, so the response time below is only a placeholder.'
+      }
+    }
+  }
+};
+export const protectionCopy = forBuild(protectionWording);

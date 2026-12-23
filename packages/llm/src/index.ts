@@ -1,7 +1,9 @@
-// Model adapters behind one Provider interface: synthetic receivers, a local Ollama model and an
-// OpenAI-compatible endpoint, plus the optional local intent classifier.
+// Model adapters behind one Provider interface: synthetic receivers, a local Ollama model, an OpenAI-compatible
+// endpoint and any Chat Completions service, plus the optional local intent classifier.
 export * from './approval.js';
+export * from './chat-completions.js';
 export * from './companion.js';
+export * from './endpoint.js';
 export * from './extract.js';
 export * from './intent.js';
 export * from './ollama.js';

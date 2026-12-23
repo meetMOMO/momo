@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { parseEnv } from 'node:util';
 import { expect, test } from 'vitest';
-import { loadConfig } from '../dist/config.js';
+import { committedSessionKey, loadConfig } from '../dist/config.js';
 
 const base = { DATABASE_URL: 'postgres://momo_api@postgres/momo' };
 const developer = { ...base, MOMO_SYNTHETIC: 'true', MOMO_LOCAL_PROJECT: 'momo' };
@@ -94,4 +96,191 @@ test('local microphone and speech are independently enabled only in the develope
     loadConfig({ ...developer, MOMO_LOCAL_INPUT: 'mlx', MOMO_LOCAL_SPEECH: '1.7b', MOMO_EVALUATION: 'review' }).local
   ).toBeUndefined();
   expect(() => loadConfig({ ...developer, MOMO_LOCAL_INPUT: 'https://invalid.example' })).toThrow();
+});
+
+const hosted = {
+  ...base,
+  MOMO_PROFILE: 'server',
+  MOMO_SESSION_KEY: 'k'.repeat(32),
+  MOMO_REPLY_BASE_URL: 'https://models.example/v1',
+  MOMO_REPLY_API_KEY: 'reply-secret',
+  MOMO_REPLY_MODEL: 'reply-model',
+  MOMO_SAFETY_PROVIDER: 'local',
+  MOMO_SAFETY_BASE_URL: 'http://gpu:11434',
+  MOMO_SAFETY_MODEL: 'qwen3:8b'
+};
+const line = {
+  MOMO_SUPPORT_PHONE: '000-0000-0000',
+  MOMO_SUPPORT_SOURCE: 'test fixture',
+  MOMO_SUPPORT_CHECKED: '2026-12-22'
+};
+function refused(env: NodeJS.ProcessEnv) {
+  try {
+    loadConfig(env);
+  } catch (error) {
+    return error as Error & { problems: string[] };
+  }
+  throw new Error('it started');
+}
+
+test('401.1 · 开发密钥常量和 compose.yaml 里写的一致', () => {
+  const compose = readFileSync(new URL('../../../compose.yaml', import.meta.url), 'utf8');
+  expect(compose).toContain(`MOMO_SESSION_KEY: \${MOMO_SESSION_KEY:-${committedSessionKey}}`);
+});
+
+test.each([
+  ['', '缺 MOMO_SESSION_KEY'],
+  ['k'.repeat(31), '太短'],
+  [committedSessionKey, '开发密钥'],
+  [` ${committedSessionKey} `, '开发密钥']
+])('401.1 · 签名密钥 %j 不能启动', (key, reason) => {
+  const { problems, message } = refused({ ...hosted, MOMO_SESSION_KEY: key });
+  expect(problems).toEqual([expect.stringContaining(reason)]);
+  if (key.trim()) expect(message).not.toContain(key.trim());
+});
+
+test('401.1 · 读不出的值和缺项、冲突一起列出，每项只报一次且不带取值', () => {
+  const secret = 'do-not-print';
+  const { problems, message } = refused({
+    MOMO_PROFILE: 'server',
+    MOMO_SESSION_KEY: secret,
+    MOMO_SESSION_HOURS: secret,
+    MOMO_REPLY_API_KEY: secret,
+    MOMO_SYNTHETIC: 'true',
+    DATABASE_POOL_MAX: secret
+  });
+  for (const name of [
+    'DATABASE_URL',
+    'DATABASE_POOL_MAX',
+    'MOMO_SESSION_KEY',
+    'MOMO_SESSION_HOURS',
+    'MOMO_REPLY_BASE_URL',
+    'MOMO_REPLY_MODEL',
+    'MOMO_SAFETY_PROVIDER',
+    'MOMO_SYNTHETIC'
+  ])
+    expect(
+      problems.filter(problem => problem.includes(name)),
+      name
+    ).toHaveLength(1);
+  expect(message).not.toContain(secret);
+});
+
+test('401.1 · 冲突时只建议去掉开发开关，不会让人关掉服务器模式', () => {
+  const { problems } = refused({ ...hosted, MOMO_SYNTHETIC: 'true' });
+  expect(problems).toEqual([expect.stringContaining('请去掉 MOMO_SYNTHETIC')]);
+});
+
+test('401.1 · 填错的值都有中文说明', () => {
+  const { problems } = refused({ ...hosted, PORT: 'abc', MOMO_BUILD: 'a b', MOMO_CHAT_PROVIDER: 'claude' });
+  expect(problems).toHaveLength(3);
+  for (const problem of problems) expect(problem).toMatch(/^(?:PORT|MOMO_BUILD|MOMO_CHAT_PROVIDER)：填的值不对/);
+});
+
+test('服务器模板给调试和邀请内测使用同一组自托管模型，意图识别按 209 验收', () => {
+  const template = parseEnv(readFileSync(new URL('../../../deploy/server/env.example', import.meta.url), 'utf8'));
+  const { server } = loadConfig({
+    ...base,
+    ...template,
+    MOMO_PROFILE: 'server',
+    MOMO_SESSION_KEY: hosted.MOMO_SESSION_KEY,
+    MOMO_REPLY_BASE_URL: hosted.MOMO_REPLY_BASE_URL,
+    MOMO_REPLY_API_KEY: hosted.MOMO_REPLY_API_KEY
+  });
+  expect(server?.models.reply.model).toBe('qwen-plus-character');
+  expect(server?.models.safety.own).toEqual({ origin: 'http://127.0.0.1:11434', model: 'qwen3:8b' });
+  expect(server?.intent).toEqual({ model: 'qwen3:8b', timeoutMs: 300, trial: false });
+  expect(server?.asrOrigin).toBe('http://127.0.0.1:4876');
+  expect(refused({ ...hosted, MOMO_UNDERSTAND_TRIAL: 'true' }).message).toContain('MOMO_UNDERSTAND_TRIAL');
+  expect(loadConfig(hosted).server?.intent).toBeUndefined();
+  expect(loadConfig(hosted).server?.asrOrigin).toBeUndefined();
+});
+
+test('旧的外部检查设置不能启动服务器，开发栈仍可单独试验', () => {
+  const external = {
+    MOMO_SAFETY_PROVIDER: 'external',
+    MOMO_SAFETY_BASE_URL: 'https://models.example/v1',
+    MOMO_SAFETY_API_KEY: 'safety-secret',
+    MOMO_SAFETY_MODEL: 'safety-model'
+  };
+  expect(refused({ ...hosted, ...external }).message).toContain('MOMO_SAFETY_PROVIDER=local');
+  expect(loadConfig({ ...developer, ...external }).local?.models.safety).toHaveProperty('external');
+});
+
+test('服务器只允许使用内网转写服务，地址不出现在错误里', () => {
+  expect(loadConfig({ ...hosted, MOMO_ASR_BASE_URL: 'http://asr:4876/' }).server?.asrOrigin).toBe('http://asr:4876');
+  for (const address of [
+    'https://asr.example.com',
+    'http://gpu:4876/v1',
+    'http://user:secret@gpu',
+    'http://gpu?key=secret'
+  ]) {
+    const { message } = refused({ ...hosted, MOMO_ASR_BASE_URL: address });
+    expect(message).toContain('MOMO_ASR_BASE_URL');
+    expect(message).not.toContain(address);
+    expect(message).not.toContain('secret');
+  }
+});
+
+test.each(['https://ollama.example.com', 'http://8.8.8.8:11434', 'https://dashscope.aliyuncs.com/compatible-mode/v1'])(
+  '408.2 · 自己的千问填了公网地址 %s 不能启动',
+  address => {
+    const { problems, message } = refused({
+      ...hosted,
+      MOMO_SAFETY_PROVIDER: 'local',
+      MOMO_SAFETY_BASE_URL: address,
+      MOMO_SAFETY_MODEL: 'qwen3:8b'
+    });
+    expect(problems).toEqual([expect.stringMatching(/^安全检查的 MOMO_SAFETY_BASE_URL 是公网地址/)]);
+    expect(message).not.toContain(address);
+  }
+);
+
+test('401.2 · 服务器配置只开真实聊天，开发聊天和合成账号都不挂载', () => {
+  const config = loadConfig({ ...hosted, MOMO_LOCAL_PROJECT: 'momo', MOMO_CHAT_PROVIDER: 'openai' });
+  expect(config.server).toBeDefined();
+  expect(config.synthetic).toBeUndefined();
+  expect(config.local).toBeUndefined();
+  expect(loadConfig(developer).server).toBeUndefined();
+});
+
+test('401.3 · 登录默认闲置 7 天、最长 30 天，可改，闲置不能长过最长', () => {
+  const hour = 3_600_000;
+  expect(loadConfig(hosted).server?.session).toMatchObject({ idleMs: 7 * 24 * hour, maxMs: 30 * 24 * hour });
+  expect(loadConfig({ ...hosted, MOMO_SESSION_HOURS: '2', MOMO_SESSION_MAX_HOURS: '5' }).server?.session).toMatchObject(
+    { idleMs: 2 * hour, maxMs: 5 * hour }
+  );
+  expect(refused({ ...hosted, MOMO_SESSION_HOURS: '6', MOMO_SESSION_MAX_HOURS: '5' }).problems).toEqual([
+    expect.stringContaining('MOMO_SESSION_HOURS')
+  ]);
+  for (const hours of ['0', '1.5', '2161', '-1'])
+    expect(refused({ ...hosted, MOMO_SESSION_HOURS: hours }).message).toContain('MOMO_SESSION_HOURS');
+});
+
+test('401.7 · 号码只在地区、来源和核对日期都填了时生效，去掉后只剩地区', () => {
+  expect(loadConfig(hosted).server?.support).toBeUndefined();
+  expect(loadConfig({ ...hosted, MOMO_SUPPORT_REGION: 'CN' }).server?.support).toEqual({
+    region: 'CN',
+    line: undefined
+  });
+  expect(loadConfig({ ...hosted, ...line, MOMO_SUPPORT_REGION: 'CN' }).server?.support?.line).toEqual({
+    phone: '000-0000-0000',
+    source: 'test fixture',
+    checked: '2026-12-22'
+  });
+});
+
+test.each([
+  ['MOMO_SUPPORT_REGION', ''],
+  ['MOMO_SUPPORT_REGION', 'China'],
+  ['MOMO_SUPPORT_PHONE', ''],
+  ['MOMO_SUPPORT_PHONE', 'call us'],
+  ['MOMO_SUPPORT_SOURCE', ''],
+  ['MOMO_SUPPORT_CHECKED', ''],
+  ['MOMO_SUPPORT_CHECKED', 'last week'],
+  // A typo in the year would present an unchecked number as checked.
+  ['MOMO_SUPPORT_CHECKED', '2099-01-01']
+])('401.7 · 配号码时 %s 为 %j 就不启动', (name, value) => {
+  const { problems } = refused({ ...hosted, ...line, MOMO_SUPPORT_REGION: 'CN', [name]: value });
+  expect(problems).toEqual([expect.stringContaining(name)]);
 });

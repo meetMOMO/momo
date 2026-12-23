@@ -18,6 +18,14 @@ services:
       OPENAI_MODEL: ${OPENAI_MODEL:-}
       OPENAI_BASE_URL: ${OPENAI_BASE_URL-https://api.openai.com/v1}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      # The model for each step (MOMO-US-408). Empty means the Ollama chat model does everything.
+      MOMO_REPLY_BASE_URL: ${MOMO_REPLY_BASE_URL:-}
+      MOMO_REPLY_API_KEY: ${MOMO_REPLY_API_KEY:-}
+      MOMO_REPLY_MODEL: ${MOMO_REPLY_MODEL:-}
+      MOMO_SAFETY_PROVIDER: ${MOMO_SAFETY_PROVIDER:-}
+      MOMO_SAFETY_BASE_URL: ${MOMO_SAFETY_BASE_URL:-}
+      MOMO_SAFETY_API_KEY: ${MOMO_SAFETY_API_KEY:-}
+      MOMO_SAFETY_MODEL: ${MOMO_SAFETY_MODEL:-}
   worker:
     environment:
       # Latency alert for the intent model on this machine (D-08). Empty means the 300 ms deployment limit.

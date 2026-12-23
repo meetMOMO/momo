@@ -74,7 +74,8 @@ export const messageRequest = z.strictObject({
     .string()
     .min(1)
     .max(2000)
-    .refine(text => !!text.trim())
+    // PostgreSQL cannot store a NUL. Refused here, before the input check, or the message would be checked and then lost.
+    .refine(text => !!text.trim() && !text.includes('\0'))
 });
 export const deletionScope = z.strictObject({
   key: z.enum([...factKeys, ...memoryScopes, 'all']),
@@ -230,8 +231,10 @@ export type DeletionRequest = z.input<typeof deletionRequest>;
 export type AgentInput = z.input<typeof agentInput>;
 
 // ── Responses ─────────────────────────────────────────────────────────────────────────────────────────────
+// `external` is the reply model the operator configured with MOMO_REPLY_* (MOMO-US-408). The page only shows it: a
+// message that names no model always goes there.
 export type ModelOption = {
-  provider: 'ollama' | 'openai';
+  provider: 'ollama' | 'openai' | 'external';
   model: string;
   state: 'ready' | 'missing' | 'offline';
   warmup?: true;
@@ -407,11 +410,17 @@ export type DeletionPlan = {
 };
 // POST /deletions (201)
 export type DeletionReceipt = { id: string; proof: string };
+// Outside model services, as the budget ledger names them. `external` is any other compatible endpoint.
+export const externalServices = ['openai', 'aliyun', 'external'] as const;
+export type ExternalService = (typeof externalServices)[number];
 // POST /deletions/:id/status
 export type DeletionStatus = {
   disabled: true;
   stages: { operation: 'online' | 'external' | 'backup'; state: string; overdue: boolean }[];
   complete: boolean;
+  // Services that were sent this account's chat content before the deletion (MOMO-US-408). What they keep follows
+  // their own rules and cannot be erased from here, so `complete` only covers Momo's own copies. Absent when none.
+  retained?: ExternalService[];
 };
 // POST /exports (202)
 export type ExportTicket = { id: string; expires: string };
