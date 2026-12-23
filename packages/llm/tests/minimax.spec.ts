@@ -114,13 +114,12 @@ test('406.5 · 没连上不算花费，中途断开算结果不明', async () =>
   expect(await speak('warm', 'Serena', stopped.signal)).toEqual({ outcome: 'unknown' });
 });
 
-test('406.6 · 一个汉字按 2 个字符算，字母、数字和空格按 1 个', () => {
+test('406.6 · 一个汉字按 2 个字符算，字母、数字、空格和标点按 1 个', () => {
+  // A real reply and what MiniMax billed for it.
+  expect(billedCharacters('晚霞确实很美，能治愈一天的疲惫呢。那片晚霞是什么颜色的呀？')).toBe(55);
   expect(billedCharacters('你好')).toBe(4);
   expect(billedCharacters('Hi 7')).toBe(4);
   expect(billedCharacters('你好 Momo')).toBe(9);
-  // Never less than what may be billed.
-  expect(billedCharacters('。')).toBe(2);
-  expect(billedCharacters('🙂')).toBe(4);
 });
 
 test('对方没有给出计费字数时不猜', async () => {

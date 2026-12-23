@@ -352,11 +352,11 @@
 | [MOMO-US-401 AC#5](stories/server/MOMO-US-401-server-profile.md#验收标准) | 没有录音、电话和朗读的开关，打字正常。页面按服务器提供的能力显示，不看网址是不是 localhost。声纹开关不出现，由 407 放开 | ⚠️（须签字） |
 | [MOMO-US-401 AC#6](stories/server/MOMO-US-401-server-profile.md#验收标准) | 提示里没有错误代码、耗时和「开发模式诊断」字样，仍带求助信息。日志只记模型名和原因代码 | ⚠️（须签字） |
 | [MOMO-US-401 AC#7](stories/server/MOMO-US-401-server-profile.md#验收标准) | 配了号码时按地区显示。没有核对过的国内号码时，不显示号码，仍给出通用求助提示。真实热线由安全负责人在邀请真人前核对，写明来源和日期 | ⚠️（须签字） |
-| [MOMO-US-402 AC#1](stories/server/MOMO-US-402-deploy-backup.md#验收标准) | 建库、迁移和启动一次完成。用 HTTPS 打开网页，命令建的虚构账号能聊天。对外只开网页端口。缺数据库口令、登录签名密钥、生成回复或安全检查的设置时，命令停下并说明。缺朗读或语音识别的设置时照常部署，只是不开这项功能 | ⬜（须签字） |
-| [MOMO-US-402 AC#2](stories/server/MOMO-US-402-deploy-backup.md#验收标准) | 回复不用刷新就显示，代理没有切断或缓存消息通道。代理日志里没有消息内容 | ⬜（须签字） |
-| [MOMO-US-402 AC#3](stories/server/MOMO-US-402-deploy-backup.md#验收标准) | 程序自动起来，健康检查通过，不需要模拟服务 | ⬜ |
-| [MOMO-US-402 AC#4](stories/server/MOMO-US-402-deploy-backup.md#验收标准) | 运行的是上一版的提交号，聊天可用，数据库内容不变。上一版通不过健康检查时，命令报失败 | ⬜ |
-| [MOMO-US-402 AC#5](stories/server/MOMO-US-402-deploy-backup.md#验收标准) | 迁移前已经做好一份备份。命令报失败，程序回到上一版。备份失败时不开始迁移 | ⬜（须签字） |
+| [MOMO-US-402 AC#1](stories/server/MOMO-US-402-deploy-backup.md#验收标准) | 建库、迁移和启动一次完成。用 HTTPS 打开网页，命令建的虚构账号能聊天。对外只开网页端口。缺数据库口令、登录签名密钥、生成回复或安全检查的设置时，命令停下并说明。缺朗读或语音识别的设置时照常部署，只是不开这项功能 | ⚠️（须签字） |
+| [MOMO-US-402 AC#2](stories/server/MOMO-US-402-deploy-backup.md#验收标准) | 回复不用刷新就显示，代理没有切断或缓存消息通道。代理日志里没有消息内容 | ⚠️（须签字） |
+| [MOMO-US-402 AC#3](stories/server/MOMO-US-402-deploy-backup.md#验收标准) | 程序自动起来，健康检查通过，不需要模拟服务 | ⚠️ |
+| [MOMO-US-402 AC#4](stories/server/MOMO-US-402-deploy-backup.md#验收标准) | 运行的是上一版的提交号，聊天可用，数据库内容不变。上一版通不过健康检查时，命令报失败 | ⚠️ |
+| [MOMO-US-402 AC#5](stories/server/MOMO-US-402-deploy-backup.md#验收标准) | 迁移前已经做好一份备份。命令报失败，程序回到上一版。备份失败时不开始迁移 | ⚠️（须签字） |
 | [MOMO-US-402 AC#6](stories/server/MOMO-US-402-deploy-backup.md#验收标准) | 得到一份加密备份，并复制到服务器之外。删除和撤权的登记也加密后复制到服务器之外。过期的备份被删掉。备份或复制失败时，状态命令能看出来 | ⬜（须签字） |
 | [MOMO-US-402 AC#7](stories/server/MOMO-US-402-deploy-backup.md#验收标准) | 删掉的内容不回来，旧登录全部失效。登记缺失或对不上时命令停下，服务不开放 | ⬜（须签字） |
 | [MOMO-US-402 AC#8](stories/server/MOMO-US-402-deploy-backup.md#验收标准) | 删除进度里备份一步显示完成。内容发给过外部服务的账号，外部一步仍写明按对方规则保留。还有旧备份没清掉时，命令拒绝执行 | ⬜（须签字） |
@@ -391,7 +391,7 @@
 | [MOMO-US-406 AC#5](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 文字保留，提示朗读不可用。每次只发 1 个请求，不自动重试。日志只有错误码。打字聊天不受影响 | ⚠️（须签字） |
 | [MOMO-US-406 AC#6](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 超出的请求不发给 MiniMax，页面显示文字并提示。一个汉字按 2 个字符算，同时请求也不超过上限。聊天不受影响，第二天恢复 | ⚠️（须签字） |
 | [MOMO-US-406 AC#7](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 外部清理写明文字曾发给 MiniMax、按对方政策保留，不写成已经清完 | ⚠️（须签字） |
-| [MOMO-US-406 AC#8](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 记下四件事：返回的音频是否自带「AI 生成」的语音提示，对方计费的字数，提交到开始播放和发送到开始播放各多久。计费字数和我们算的不一致时先改算法。负责人看过记录后，决定是否对受邀用户开启 | ⬜ |
+| [MOMO-US-406 AC#8](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 记下四件事：返回的音频是否自带「AI 生成」的语音提示，对方计费的字数，提交到开始播放和发送到开始播放各多久。计费字数和我们算的不一致时先改算法。负责人看过记录后，决定是否对受邀用户开启 | ⚠️ |
 | [MOMO-US-406 AC#9](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 出现朗读开关，能听到回复，安全响应头没有挡掉播放。密钥只交给聊天接口，别的程序拿不到 | ⬜（须签字） |
 | [MOMO-US-407 AC#1](stories/server/MOMO-US-407-server-speaker.md#验收标准) | 默认关闭。开启前写明录音会传到 Momo 的服务器比对、不保存，单独勾选同意后才开始录入。不勾选就不录，也不发送 | ⬜（须签字） |
 | [MOMO-US-407 AC#2](stories/server/MOMO-US-407-server-speaker.md#验收标准) | 本人的话发出，旁人的话不转写也不发送。达到 306 AC10 的放行和误放行标准，记下比对耗时 | ⬜（须签字） |

@@ -162,7 +162,7 @@ API 启动时由 [`config.ts`](../apps/api/src/config.ts) 校验全部环境变�
 
 ### 服务器模式
 
-`MOMO_PROFILE=server` 用来给真人用，见[故事 401](../requirements/stories/server/MOMO-US-401-server-profile.md)。只开 `/api/local`，没有测试账号、模拟聊天和 `/api/probe`，不需要模拟服务，不能自己注册。设置写在不进仓库的文件里，模板是 [`deploy/server/.env.example`](../deploy/server/.env.example)。缺必填项，或者同时开着开发用的开关，程序会退出并逐条说明。部署到服务器由[故事 402](../requirements/stories/server/MOMO-US-402-deploy-backup.md) 交付，现在可以先在本机试：
+`MOMO_PROFILE=server` 用来给真人用，见[故事 401](../requirements/stories/server/MOMO-US-401-server-profile.md)。只开 `/api/local`，没有测试账号、模拟聊天和 `/api/probe`，不需要模拟服务，不能自己注册。设置写在不进仓库的文件里，模板是 [`deploy/server/.env.example`](../deploy/server/.env.example)。缺必填项，或者同时开着开发用的开关，程序会退出并逐条说明。部署见[部署到服务器](#部署到服务器)，本机试跑用：
 
 ```bash
 pnpm server:local --fake           # 演示模型，不需要密钥，也不调用外部服务
@@ -189,6 +189,41 @@ pnpm server:local reset            # 删掉试跑用的数据库
 - **登录**　7 天不用就要重新登录，最长 30 天，用 `MOMO_SESSION_HOURS` 和 `MOMO_SESSION_MAX_HOURS` 调整。页面一直开着但没人操作，不算在用。重启接口不会掉线。
 - **求助电话**　`MOMO_SUPPORT_REGION` 按用户在哪里填。号码、来源和核对日期三项一起填才会显示，没有就只给通用的求助提示。
 - **网页**　`pnpm nx run @meetmomo/momo-web:build-server` 生成服务器版网页，放在 `apps/web/dist-server`，不含标注页、题卡和站点检测。
+
+### 部署到服务器
+
+[故事 402](../requirements/stories/server/MOMO-US-402-deploy-backup.md) 的部署和回退。服务器上只要有 Docker，不需要仓库和 Node。
+
+**1. 在开发机上构建。** 先提交改动，再运行：
+
+```bash
+pnpm server:image     # 按提交号构建两个镜像，存成 dist/momo-server-<版本>.tar.gz，默认给 x86 服务器用
+```
+
+**2. 传到服务器。** 第一次把 [`deploy/server`](../deploy/server/compose.yaml) 整个目录传过去，之后只传镜像文件。开发机上的 `deploy/server/.env` 是本机试跑用的，不要直接拿去用。
+
+**3. 在服务器的那个目录里运行。**
+
+```bash
+cp .env.example .env            # 只在第一次。填好域名、回复服务和千问的内网地址
+./momo.sh secrets               # 补上空着的口令和密钥。把 MOMO_BACKUP_KEY 另存一份
+docker load -i momo-server-<版本>.tar.gz
+./momo.sh deploy <版本>
+./momo.sh account xiaoyu        # 开账号，口令只显示一次
+```
+
+| 命令            | 做什么                                                                                       |
+| --------------- | -------------------------------------------------------------------------------------------- |
+| `deploy <版本>` | 检查设置，加密备份，迁移并核对，启动。起不来就回到原来的版本。同一个版本再跑一次用来更新设置 |
+| `rollback`      | 换回上一个版本，数据库不动                                                                   |
+| `status`        | 版本、程序、迁移、备份和磁盘。没有就绪时退出码不是 0                                         |
+| `backup`        | 马上做一份加密备份，放在 `backups/`                                                          |
+| `logs [服务]`   | 看日志。日志里没有消息内容                                                                   |
+
+- 换版本时聊天会断开几秒，因为只有一个实例。
+- 程序在容器里，`127.0.0.1` 指容器自己。千问装在同一台服务器上时填 `http://host.docker.internal:11434`，并让 Ollama 监听 Docker 能连到的地址，不要对外网开放。
+- 备份现在只留在这台服务器上，不会自动删。定时、异地和恢复命令还没写。
+- `pnpm test:server` 在本机用真实容器把部署、程序被杀后重启、回退和各种失败演练一遍，约 2 分钟，不碰其他项目。
 
 ### 反馈汇总与日志
 

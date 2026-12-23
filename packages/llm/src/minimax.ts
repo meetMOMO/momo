@@ -42,12 +42,10 @@ const maxResponse = 32 * 1024 * 1024;
 const refusals = new Set([1002, 1004, 1008, 1039, 1042, 2013, 2049]);
 const sensitive = new Set([1026, 1027]);
 
-// A Chinese character counts as two. So does everything else outside Latin text, to never reserve too little.
-export function billedCharacters(text: string) {
-  let count = 0;
-  for (let i = 0; i < text.length; i++) count += text.charCodeAt(i) > 0xff ? 2 : 1;
-  return count;
-}
+// A Chinese character counts as two, and punctuation as one, full-width or not: a real bill on 2026-12-23 matched. Kana and
+// Hangul are assumed to count like Chinese. The bill replaces this estimate anyway.
+const wide = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
+export const billedCharacters = (text: string) => text.length + (text.match(wide)?.length ?? 0);
 
 async function limited(response: Response) {
   const parts: Uint8Array[] = [];
