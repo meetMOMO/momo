@@ -1,6 +1,6 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -315,13 +315,16 @@ test('406.6 · 剩余字数不够时不发给 MiniMax，两个人同时朗读也
   const need = billedCharacters(replies[0].reply);
   assert.equal(billedCharacters(replies[1].reply), need);
   const start = await usage();
+  // Only these two accounts. The day's total also counts whatever other test files do meanwhile.
+  const scopes = [a, b].map(({ user }) => `user/${createHash('sha256').update(user).digest('hex')}`);
   const chatCalls = async () =>
     (
       await db.execute(
-        sql`select units from daily_usage where scope='total' and day=${budgetDay(engine.clock(), engine.budget.timezone)}`
+        sql`select sum(units)::int as units from daily_usage where scope in (${scopes[0]},${scopes[1]}) and day=${budgetDay(engine.clock(), engine.budget.timezone)}`
       )
     ).rows[0].units;
   const calls = await chatCalls();
+  assert.ok(Number(calls) > 0);
   // Room for one reply and a half.
   connectTo(service.url, start + need + Math.floor(need / 2));
   const statuses = await Promise.all([a.read(replies[0].reply_id), b.read(replies[1].reply_id)]);

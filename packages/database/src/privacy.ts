@@ -302,7 +302,7 @@ export async function sentTo(tx: Transaction, user: string) {
   const { rows } = await tx.execute<{
     service: ExternalService;
   }>(sql`select distinct split_part(version,'/',1) as service
-    from call_attempts where user_id=${user} and purpose in ('screen','generation','review','speech') and outcome<>'cancelled'
+    from call_attempts where user_id=${user} and purpose in ('screen','generation','review','speech','transcription') and outcome<>'cancelled'
       and split_part(version,'/',1) in (${sql.join(
         externalServices.map(service => sql`${service}`),
         sql`,`

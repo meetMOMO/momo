@@ -175,17 +175,17 @@ pnpm server:local reset            # 删掉试跑用的数据库
 
 调试和邀请内测用同一份模型配置。已有的 `deploy/server/.env` 不会自动覆盖，模板后来新增的设置按模板的默认值算。升级时保留回复服务和登录设置，要检查时将 `MOMO_SAFETY_PROVIDER` 改为 `local`，移除旧的安全检查密钥，并按下表更新地址和模型。模板按同机运行填写，分机部署时用模型服务器的内网地址。
 
-| 用途               | 配置                                                                                                                                  | 失败时                                                                                           |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| 输入检查和回复审核 | `MOMO_SAFETY_BASE_URL=http://127.0.0.1:11434`，`MOMO_SAFETY_MODEL=qwen3:8b`                                                           | 输入检查失败提供求助信息，审核失败不交付草稿                                                     |
-| 意图识别           | `MOMO_INTENT_MODEL=qwen3:8b`，复用安全检查的 Ollama 地址，`MOMO_INTENT_TIMEOUT_MS=300`                                                | 未登记指纹、留空或超时时只用规则。调试时设 `MOMO_UNDERSTAND_TRIAL=true` 可以试用，邀请真人前关掉 |
-| 人物和习惯识别     | `MOMO_EXTRACT_MODEL=qwen3:8b`，后台任务调用，复用安全检查的 Ollama 地址，`MOMO_EXTRACT_TIMEOUT_MS=15000`                              | 同上，只用规则提出候选                                                                           |
-| 语音识别           | `MOMO_ASR_BASE_URL=http://127.0.0.1:4876`，由自托管 Qwen3-ASR 1.7B 服务提供 `/transcribe`。没有服务时留空                             | 识别失败仍可打字，不重试或转给其他服务                                                           |
-| 朗读               | `MINIMAX_BASE_URL`、`MINIMAX_API_KEY`、`MINIMAX_TTS_MODEL`、`MINIMAX_VOICE_1`、`MINIMAX_VOICE_2`、`MINIMAX_DAILY_CHARS`，六项都填才开 | 只显示文字，不重试。当天字数用完也只显示文字                                                     |
+| 用途               | 配置                                                                                                                                    | 失败时                                                                                           |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| 输入检查和回复审核 | `MOMO_SAFETY_BASE_URL=http://127.0.0.1:11434`，`MOMO_SAFETY_MODEL=qwen3:8b`                                                             | 输入检查失败提供求助信息，审核失败不交付草稿                                                     |
+| 意图识别           | `MOMO_INTENT_MODEL=qwen3:8b`，复用安全检查的 Ollama 地址，`MOMO_INTENT_TIMEOUT_MS=300`                                                  | 未登记指纹、留空或超时时只用规则。调试时设 `MOMO_UNDERSTAND_TRIAL=true` 可以试用，邀请真人前关掉 |
+| 人物和习惯识别     | `MOMO_EXTRACT_MODEL=qwen3:8b`，后台任务调用，复用安全检查的 Ollama 地址，`MOMO_EXTRACT_TIMEOUT_MS=15000`                                | 同上，只用规则提出候选                                                                           |
+| 语音识别           | 自己的服务只填 `MOMO_ASR_BASE_URL=http://127.0.0.1:4876`。用百炼时填百炼的地址，再加 `MOMO_ASR_API_KEY` 和 `MOMO_ASR_MODEL`。不用时留空 | 识别失败仍可打字，不重试或转给其他服务                                                           |
+| 朗读               | `MINIMAX_BASE_URL`、`MINIMAX_API_KEY`、`MINIMAX_TTS_MODEL`、`MINIMAX_VOICE_1`、`MINIMAX_VOICE_2`、`MINIMAX_DAILY_CHARS`，六项都填才开   | 只显示文字，不重试。当天字数用完也只显示文字                                                     |
 
-千问和语音识别的地址只填到端口。`MOMO_OLLAMA_DIGEST` 是千问的指纹，用 `ollama list` 查看，对不上时服务不就绪。`MOMO_OLLAMA_KEEP_ALIVE` 在服务器上默认一直保留模型，本机试跑时是 30 分钟。模型服务需要单独启动，本机的语音识别用 `python -B deploy/voice/server.py --input`，见[本机语音](../docs/local-voice.md#准备模型)。录音只进内网转写服务，通过检查的转写文字仍按普通消息交给外部回复模型。
+自己的千问和语音识别，地址只填到端口。`MOMO_OLLAMA_DIGEST` 是千问的指纹，用 `ollama list` 查看，对不上时服务不就绪。`MOMO_OLLAMA_KEEP_ALIVE` 在服务器上默认一直保留模型，本机试跑时是 30 分钟。模型服务需要单独启动，本机的语音识别用 `python -B deploy/voice/server.py --input`，见[本机语音](../docs/local-voice.md#准备模型)。录音只发给这里填的服务，填百炼时录音会离开自己的服务器，[只限虚构账号](../requirements/decisions.md#d-23-调试阶段的语音识别改用百炼)。转写文字仍按普通消息交给外部回复模型。
 
-- **用量**　每个账号每天约 500 条消息，整台服务器约 1 万条，用完后当天不再调用模型。这两个数是暂定的，写在 [`budget.ts`](../packages/database/src/budget.ts) 的 `serverBudget`。
+- **用量**　每个账号每天约 500 条消息，整台服务器约 1 万条，用完后当天不再调用模型。发给外部识别的录音每天最多 5000 段。这几个数是暂定的，写在 [`budget.ts`](../packages/database/src/budget.ts) 的 `serverBudget`。
 - **登录**　7 天不用就要重新登录，最长 30 天，用 `MOMO_SESSION_HOURS` 和 `MOMO_SESSION_MAX_HOURS` 调整。页面一直开着但没人操作，不算在用。重启接口不会掉线。
 - **求助电话**　`MOMO_SUPPORT_REGION` 按用户在哪里填。号码、来源和核对日期三项一起填才会显示，没有就只给通用的求助提示。
 - **网页**　`pnpm nx run @meetmomo/momo-web:build-server` 生成服务器版网页，放在 `apps/web/dist-server`，不含标注页、题卡和站点检测。

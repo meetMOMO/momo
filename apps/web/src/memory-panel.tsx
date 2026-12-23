@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Download, RefreshCw, Trash2, X } from 'lucide-react';
 import { api, chatApi, chatPath, RequestError } from './chat-api';
-import { useUiLanguage, type UiLanguage } from './i18n';
+import { serviceNames, useUiLanguage, type UiLanguage } from './i18n';
 import { pendingReview } from '@meetmomo/momo-contract';
 import type {
   DeletionPlan,
@@ -41,7 +41,7 @@ const copy = {
     retained: {
       complete: 'Momo 里存的数据已删除',
       stage: '对方仍保留',
-      services: { openai: 'OpenAI', aliyun: '阿里云百炼', minimax: 'MiniMax', external: '外部模型服务' },
+      services: serviceNames['zh-CN'],
       note: (names: string) => `聊天内容发给过${names}。对方会按自己的规则保留，Momo 删不掉那边的内容。`
     },
     progressLabel: '删除进度',
@@ -126,12 +126,7 @@ const copy = {
     retained: {
       complete: 'The data Momo stored has been deleted',
       stage: 'Still kept there',
-      services: {
-        openai: 'OpenAI',
-        aliyun: 'Alibaba Cloud Model Studio',
-        minimax: 'MiniMax',
-        external: 'an external model service'
-      },
+      services: serviceNames.en,
       note: (names: string) =>
         `Chat content was sent to ${names}. It is kept there under the service’s own rules, and Momo cannot delete it there.`
     },

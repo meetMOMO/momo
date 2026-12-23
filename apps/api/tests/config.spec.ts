@@ -196,12 +196,13 @@ test('服务器模板给调试和邀请内测使用同一组自托管模型，�
     keepAlive: -1
   });
   expect(server?.intent).toEqual({ model: 'qwen3:8b', timeoutMs: 300, trial: false });
-  expect(server?.asrOrigin).toBe('http://127.0.0.1:4876');
+  // Recordings go nowhere until the operator says where.
+  expect(server?.transcription).toBeUndefined();
   // Declared on purpose, never by default.
   const trial = { ...hosted, MOMO_INTENT_MODEL: 'qwen3:8b', MOMO_UNDERSTAND_TRIAL: 'true' };
   expect(loadConfig(trial).server?.intent?.trial).toBe(true);
   expect(loadConfig(hosted).server?.intent).toBeUndefined();
-  expect(loadConfig(hosted).server?.asrOrigin).toBeUndefined();
+  expect(loadConfig(hosted).server?.transcription).toBeUndefined();
 });
 
 test('旧的外部检查设置不能启动服务器，开发栈仍可单独试验', () => {
@@ -215,18 +216,39 @@ test('旧的外部检查设置不能启动服务器，开发栈仍可单独试�
   expect(loadConfig({ ...developer, ...external }).local?.models.safety).toHaveProperty('external');
 });
 
-test('服务器只允许使用内网转写服务，地址不出现在错误里', () => {
-  expect(loadConfig({ ...hosted, MOMO_ASR_BASE_URL: 'http://asr:4876/' }).server?.asrOrigin).toBe('http://asr:4876');
-  for (const address of [
-    'https://asr.example.com',
-    'http://gpu:4876/v1',
-    'http://user:secret@gpu',
-    'http://gpu?key=secret'
-  ]) {
+test('转写地址在内网就是自己的服务，写错时不启动，地址不出现在错误里', () => {
+  const read = (env: object) => loadConfig({ ...hosted, ...env }).server?.transcription;
+  expect(read({})).toBeUndefined();
+  // The template names a model. That alone opens nothing.
+  expect(read({ MOMO_ASR_MODEL: 'qwen3-asr-flash' })).toBeUndefined();
+  const own = { MOMO_ASR_BASE_URL: 'http://asr:4876/', MOMO_ASR_MODEL: 'qwen3-asr-flash', MOMO_ASR_API_KEY: 'unused' };
+  expect(read(own)).toEqual({ own: 'http://asr:4876' });
+  for (const address of ['http://gpu:4876/v1', 'http://user:secret@gpu', 'http://gpu?key=secret']) {
     const { message } = refused({ ...hosted, MOMO_ASR_BASE_URL: address });
     expect(message).toContain('MOMO_ASR_BASE_URL');
     expect(message).not.toContain(address);
     expect(message).not.toContain('secret');
+  }
+});
+
+test('D-23 · 录音发给外部服务要地址、密钥和模型名都填，缺一项不启动', () => {
+  const outside = {
+    MOMO_ASR_BASE_URL: 'https://space.cn-beijing.maas.aliyuncs.com/compatible-mode/v1',
+    MOMO_ASR_API_KEY: 'recording-secret',
+    MOMO_ASR_MODEL: 'qwen3-asr-flash'
+  };
+  expect(loadConfig({ ...hosted, ...outside }).server?.transcription).toEqual({
+    external: { baseUrl: outside.MOMO_ASR_BASE_URL, apiKey: 'recording-secret', model: 'qwen3-asr-flash' }
+  });
+  for (const name of Object.keys(outside)) {
+    const { problems, message } = refused({ ...hosted, ...outside, [name]: '' });
+    expect(problems).toEqual([expect.stringContaining(`语音识别缺 ${name}`)]);
+    expect(message).not.toContain('recording-secret');
+  }
+  for (const address of ['http://asr.example.com/v1', outside.MOMO_ASR_BASE_URL + '/chat/completions']) {
+    const { problems, message } = refused({ ...hosted, ...outside, MOMO_ASR_BASE_URL: address });
+    expect(problems).toEqual([expect.stringContaining('语音识别的 MOMO_ASR_BASE_URL')]);
+    expect(message).not.toContain(address);
   }
 });
 

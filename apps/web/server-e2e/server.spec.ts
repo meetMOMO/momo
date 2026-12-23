@@ -225,6 +225,11 @@ test('AC5 · voice controls follow what the server reports, without a reload; vo
   await expect(page.locator('.voice-notice')).toHaveText(
     '录音只在 Momo 服务器上转写。转写文字自动发给外部模型服务，可能收录旁人的话。'
   );
+  // Recordings that leave Momo's servers are announced before anyone speaks (D-23).
+  state.available = { ...state.available, inputReceiver: 'aliyun' };
+  await expect(page.locator('.voice-notice')).toHaveText(
+    '录音会发给阿里云百炼转成文字，Momo 不保存录音。转写文字自动发给外部模型服务，可能收录旁人的话。'
+  );
   await expect(page.getByText('只听我的声音')).toHaveCount(0);
   await expect(page.locator('.speaker-panel, .channel-panel')).toHaveCount(0);
   await clean(page, 'voice');

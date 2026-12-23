@@ -233,7 +233,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
       return c.body(null, 204);
     });
   }
-  if (config.local || engine.transcribe) {
+  if (config.local || engine.transcribe || engine.externalTranscription) {
     app.post('/transcribe', c => transcribe(engine, c.get('session'), c.req.raw));
   }
   if (engine.transcribe && engine.speakerModel && engine.speakerEmbedding) {
@@ -276,7 +276,10 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
         user: a.user_id,
         available: {
           ...engine.channels,
-          ...(config.local || engine.transcribe ? { input: !!engine.transcribe } : {}),
+          ...(config.local || engine.transcribe || engine.externalTranscription
+            ? { input: !!(engine.transcribe || engine.externalTranscription) }
+            : {}),
+          ...(engine.externalTranscription ? { inputReceiver: engine.externalTranscription.service } : {}),
           ...(engine.localSpeech ? { localSpeech: true } : {}),
           ...(engine.externalSpeech ? { speechReceiver: engine.externalSpeech.target } : {}),
           ...(engine.transcribe && engine.speakerEmbedding && engine.speakerModel

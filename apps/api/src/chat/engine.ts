@@ -104,6 +104,8 @@ export interface Engine {
   speakerEmbedding?: import('./local-voice.js').SpeakerEmbedding;
   commitListeners: Map<string, Set<() => void>>;
   transcribe?: import('./local-voice.js').Transcribe;
+  // Recordings go to an outside service instead (D-23). Never together with transcribe.
+  externalTranscription?: import('@meetmomo/momo-llm').ExternalTranscription;
   channels: { greeting: boolean; speech: boolean };
   // Writes the replies.
   provider: Provider;

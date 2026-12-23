@@ -378,9 +378,9 @@
 | [MOMO-US-404 AC#7](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 导出里有出生年份、紧急联系人和同意记录。删除后这些清空，恢复后也不回来。恢复前发出的邀请码全部失效 | ⬜（须签字） |
 | [MOMO-US-404 AC#8](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 总开关关着时，有邀请码也不能注册。条件没满足时，命令拒绝打开并说明是哪一条。打开后凭邀请码能注册，关闭后又不能。每次开关都留记录 | ⬜（须签字） |
 | [MOMO-US-404 AC#9](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 本人能登录，输错的那个来源暂时被拒绝 | ⬜（须签字） |
-| [MOMO-US-405 AC#1](stories/server/MOMO-US-405-server-asr.md#验收标准) | 出现录音和电话入口，识别出的文字发出，和打字的消息走同样的检查。长录音没有被代理挡掉。页面写明录音只在 Momo 服务器转写，转写文字用于外部模型生成回复。407 合入前，不显示声纹开关和相关提示 | ⬜（须签字） |
+| [MOMO-US-405 AC#1](stories/server/MOMO-US-405-server-asr.md#验收标准) | 出现录音和电话入口，识别出的文字发出，和打字的消息走同样的检查。长录音没有被代理挡掉。页面在录音前写明录音发给谁：自己的服务写「只在 Momo 服务器上转写」，外部服务写出名字，转写文字用于外部模型生成回复。407 合入前，不显示声纹开关和相关提示 | ⬜（须签字） |
 | [MOMO-US-405 AC#2](stories/server/MOMO-US-405-server-asr.md#验收标准) | 只发出这一段录音和识别所需的参数，没有账号名、历史和草稿。识别地址只认运营者的配置。不转发账号凭据，不跟随重定向 | ⬜（须签字） |
-| [MOMO-US-405 AC#3](stories/server/MOMO-US-405-server-asr.md#验收标准) | 提示识别失败，已打的草稿还在，可以继续打字。不自动重试，不切换到外部识别。空文字不发送 | ⬜（须签字） |
+| [MOMO-US-405 AC#3](stories/server/MOMO-US-405-server-asr.md#验收标准) | 提示识别失败，已打的草稿还在，可以继续打字。不自动重试，不切换到另一个识别服务。空文字不发送 | ⬜（须签字） |
 | [MOMO-US-405 AC#4](stories/server/MOMO-US-405-server-asr.md#验收标准) | 找不到录音，也找不到没有发出去的文字 | ⬜（须签字） |
 | [MOMO-US-405 AC#5](stories/server/MOMO-US-405-server-asr.md#验收标准) | 没有录音和电话入口，打字正常。地址写错时启动报错并指出哪一项 | ⬜（须签字） |
 | [MOMO-US-405 AC#6](stories/server/MOMO-US-405-server-asr.md#验收标准) | 三句试句忽略标点和大小写后一字不差，长录音没有截断。结果不同的按编号列出，记下耗时和资源占用 | ⬜ |

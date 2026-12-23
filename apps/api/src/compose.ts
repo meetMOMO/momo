@@ -11,6 +11,7 @@ import { createEngine, startRunner, type Engine } from './chat/engine.js';
 import {
   admitModel,
   chatCompletionsProvider,
+  chatTranscription,
   createOllamaProvider,
   minimaxSpeech,
   modelLabel,
@@ -138,7 +139,9 @@ export function composeApi(app: Hono, db: Database, config: Config) {
     engine.budget = serverBudget;
     if (own) mountIntent(engine, own, server.intent);
     mountSpeech(engine, server.speech);
-    if (server.asrOrigin) engine.transcribe = selfHostedTranscribe(server.asrOrigin);
+    const { transcription } = server;
+    if (transcription && 'own' in transcription) engine.transcribe = selfHostedTranscribe(transcription.own);
+    else if (transcription) engine.externalTranscription = chatTranscription(transcription.external);
     if (server.support)
       engine.support = {
         region: server.support.region,
@@ -147,6 +150,7 @@ export function composeApi(app: Hono, db: Database, config: Config) {
     logger.info('server_profile', {
       reply: modelLabel(reply),
       safety: safety ? modelLabel(safety.provider) : 'off',
+      transcription: engine.externalTranscription?.config ?? (engine.transcribe ? 'own' : 'off'),
       region: server.support?.region,
       // When someone last checked the number that is shown. Without one, only general advice is given.
       supportChecked: server.support?.line?.checked

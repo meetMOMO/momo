@@ -90,7 +90,10 @@ const schema = z.object({
       .optional()
   ),
   MOMO_OLLAMA_KEEP_ALIVE: text,
+  // Who turns recordings into text: our own service at a private address, or an outside one with a key (D-23).
   MOMO_ASR_BASE_URL: text,
+  MOMO_ASR_API_KEY: text,
+  MOMO_ASR_MODEL: text,
   // Reading replies aloud (MOMO-US-406). Offered only when all six are set. There is no default address.
   MINIMAX_BASE_URL: text,
   MINIMAX_API_KEY: text,
@@ -133,8 +136,8 @@ type Part = keyof typeof labels;
 // Reads the settings of one step. Every problem names the step and the variable, never the value.
 function readStep(
   e: Env,
-  step: '生成回复' | '安全检查',
-  prefix: 'MOMO_REPLY' | 'MOMO_SAFETY',
+  step: '生成回复' | '安全检查' | '语音识别',
+  prefix: 'MOMO_REPLY' | 'MOMO_SAFETY' | 'MOMO_ASR',
   own: boolean,
   problems: string[]
 ) {
@@ -217,6 +220,21 @@ function readSpeech(e: Env, problems: string[]): { step?: SpeechStep; missing: s
   };
 }
 
+// The address decides who hears a recording. One on this machine or its network is our own service, which has no key.
+// Any other is an outside service, and nothing leaves until its key and model are filled in too (D-23).
+function readTranscription(e: Env, problems: string[]): { own: string } | { external: ExternalStep } | undefined {
+  const address = e.MOMO_ASR_BASE_URL;
+  if (!address) {
+    if (e.MOMO_ASR_API_KEY) problems.push('语音识别缺 MOMO_ASR_BASE_URL（地址）');
+    return;
+  }
+  const problem = endpointProblem(address, true);
+  if (problem === 'public') return { external: readStep(e, '语音识别', 'MOMO_ASR', false, problems) };
+  if (problem)
+    problems.push('语音识别的 MOMO_ASR_BASE_URL 不能用。自己的服务只填协议、主机和端口，不带路径、账号或参数');
+  else return { own: new URL(address).origin };
+}
+
 // In compose.yaml for the developer stack, so anyone could sign a login with it.
 export const committedSessionKey = 'synthetic-dev-session-signing-key-only-for-momo-on-loopback';
 function readServer(e: Env, problems: string[]) {
@@ -255,12 +273,6 @@ function readServer(e: Env, problems: string[]) {
   if (keepAlive === undefined)
     problems.push('MOMO_OLLAMA_KEEP_ALIVE 要填 -1（一直保留）、秒数，或者 30m、2h 这样的时长');
   const safety = own && { own: { ...own, digest: e.MOMO_OLLAMA_DIGEST, keepAlive } };
-  let asrOrigin: string | undefined;
-  if (e.MOMO_ASR_BASE_URL) {
-    if (endpointProblem(e.MOMO_ASR_BASE_URL, true))
-      problems.push('语音识别的 MOMO_ASR_BASE_URL 只能填本机或内网服务的地址，不带路径、账号或参数');
-    else asrOrigin = new URL(e.MOMO_ASR_BASE_URL).origin;
-  }
   return {
     models: { reply, safety },
     checks,
@@ -272,7 +284,7 @@ function readServer(e: Env, problems: string[]) {
           trial: e.MOMO_UNDERSTAND_TRIAL === 'true'
         }
       : undefined,
-    asrOrigin,
+    transcription: readTranscription(e, problems),
     session: { key, idleMs: e.MOMO_SESSION_HOURS * 3_600_000, maxMs: e.MOMO_SESSION_MAX_HOURS * 3_600_000 },
     support: e.MOMO_SUPPORT_REGION
       ? {

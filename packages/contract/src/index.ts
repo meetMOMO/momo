@@ -299,6 +299,8 @@ export type Channels = {
     // Reading aloud sends the reply text to this address (MOMO-US-406). Turning it on repeats the address, so nobody
     // agrees to one receiver and gets another.
     speechReceiver?: string;
+    // Recordings go to this outside service to be transcribed (D-23). Absent when Momo's own service does it.
+    inputReceiver?: ExternalService;
     speaker?: SpeakerModel;
   };
   greeting: boolean;

@@ -38,6 +38,7 @@ import { clearRest, ProtectionPanel, useRestReminder } from './protection';
 import { ProtectionNotice, RestReminder } from './protection-notice';
 import type {
   Conversations as Account,
+  ExternalService,
   History,
   OnboardingChoice,
   OnboardingHintResult,
@@ -217,6 +218,7 @@ function Transcript({
   historyRevision,
   audio,
   voiceEnabled,
+  voiceReceiver,
   beginActivity,
   reportActivity,
   reportCall,
@@ -245,6 +247,7 @@ function Transcript({
   historyRevision: number;
   audio: SpeechMode;
   voiceEnabled: boolean;
+  voiceReceiver?: ExternalService;
   beginActivity: (id: string, stopVoice?: StopVoice) => void;
   reportActivity: (id: string, busy: boolean) => void;
   reportCall: (id: string, calling: boolean) => void;
@@ -783,6 +786,7 @@ function Transcript({
                   onActiveChange={voiceChanged}
                   onCallChange={callChanged}
                   available={voiceEnabled && !offline}
+                  transcriber={voiceReceiver}
                   visible={visible}
                   noticeId={`voice-notice-${id}`}
                   speaker={speaker}
@@ -858,6 +862,7 @@ export default function Chat() {
   });
   const [speechRevision, refreshSpeech] = useState(0);
   const [voiceEnabled, setVoiceEnabled] = useState(false);
+  const [voiceReceiver, setVoiceReceiver] = useState<ExternalService>();
   const [speakerModel, setSpeakerModel] = useState<SpeakerModel>();
   const speakerStore = useRef(new Map<string, SpeakerVerifier>()).current;
   const [, refreshSpeaker] = useState(0);
@@ -1341,6 +1346,7 @@ export default function Chat() {
                   onAudio={setAudio}
                   onSpeech={setSpeech}
                   onInput={setVoiceEnabled}
+                  onInputReceiver={setVoiceReceiver}
                   reset={refresh}
                   speaker={activeSpeaker ?? speakerFor(account.user, '__new__')}
                   conversationId={current?.id}
@@ -1494,6 +1500,7 @@ export default function Chat() {
                   historyRevision={historyRevision}
                   audio={audio}
                   voiceEnabled={voiceEnabled}
+                  voiceReceiver={voiceReceiver}
                   beginActivity={beginActivity}
                   reportActivity={reportActivity}
                   reportCall={reportCall}

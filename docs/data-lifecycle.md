@@ -16,7 +16,7 @@
 
 **开发环境 `/local`。** [模型切换](../requirements/stories/conversation/MOMO-US-008-model-switch.md)不迁移账号或数据库。浏览器保存手动选择的服务商；数据库 `turns.external_target` 用服务地址和模型的指纹区分外部接收方，不保存密钥。外部生成可收到本轮消息、角色、相关获准事实和同目标近期问答；审核只附待审草稿及审核指令。旧本机问答不随切换转发。配置变更后不向新接收方补发旧任务。外部请求设置 `store: false` 不等于已有供应商删除证明。此路径仅用于虚构资料的开发试聊，不改变[真实试用的数据流验收](../requirements/stories/release/MOMO-US-205-data-routing.md)。Letta 只使用独立的合成会话和临时文件。
 
-**服务器调试和邀请内测。** 按[故事 408](../requirements/stories/server/MOMO-US-408-model-routing.md)，输入检查、回复审核，以及获准的意图、人物和习惯识别都由自托管千问处理。调试阶段[默认不做输入检查和回复审核](../requirements/decisions.md#d-22-安全检查做成开关调试阶段默认不检查)，这时除关键词命中的消息外，都会发给外部回复模型。人物和习惯识别只收到本条消息，以及已确认人物的称呼和关系。原始录音只发给内网的 [Qwen3-ASR](../requirements/stories/server/MOMO-US-405-server-asr.md)，不交给外部模型。通过输入检查的转写文字和打字走相同路径。外部回复模型收到本轮消息、角色、相关获准事实和同一接收方的近期问答，收不到账号名。判为危机的输入跳过普通生成。用户同意朗读后，已审核的普通回复文字会发给 MiniMax，不带账号名、原话和历史，换接收地址后要重新同意，见[故事 406](../requirements/stories/server/MOMO-US-406-minimax-speech.md)。
+**服务器调试和邀请内测。** 按[故事 408](../requirements/stories/server/MOMO-US-408-model-routing.md)，输入检查、回复审核，以及获准的意图、人物和习惯识别都由自托管千问处理。调试阶段[默认不做输入检查和回复审核](../requirements/decisions.md#d-22-安全检查做成开关调试阶段默认不检查)，这时除关键词命中的消息外，都会发给外部回复模型。人物和习惯识别只收到本条消息，以及已确认人物的称呼和关系。原始录音只发给[运营者指定的识别服务](../requirements/stories/server/MOMO-US-405-server-asr.md)：调试阶段是[阿里云百炼](../requirements/decisions.md#d-23-调试阶段的语音识别改用百炼)，邀请真人前换成内网的 Qwen3-ASR。发给百炼时只带这一段录音，每次记一行 `call_attempts`，不含文字，页面在录音前写明接收方。通过输入检查的转写文字和打字走相同路径。外部回复模型收到本轮消息、角色、相关获准事实和同一接收方的近期问答，收不到账号名。判为危机的输入跳过普通生成。用户同意朗读后，已审核的普通回复文字会发给 MiniMax，不带账号名、原话和历史，换接收地址后要重新同意，见[故事 406](../requirements/stories/server/MOMO-US-406-minimax-speech.md)。
 
 检查、生成和审核的接收方和模型记在 `call_attempts.version`，对方返回的 token 数记在同一行，都不含正文。删除进度写明内容曾发给哪家外部服务、由对方按自己的规则保留，任务回执记为 `retained-by-<服务>`，不记为已清除。
 

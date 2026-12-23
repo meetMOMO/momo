@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { asUser, type Database, type Transaction } from './index.js';
 
-export type Purpose = 'screen' | 'generation' | 'review' | 'memory' | 'greeting' | 'speech';
+export type Purpose = 'screen' | 'generation' | 'review' | 'memory' | 'greeting' | 'speech' | 'transcription';
 export type Budget = { timezone: string; total: number; user: number; features: Record<Purpose, number> };
 export type Attempt = { id: string; user: string; day: string; purpose: Purpose; estimate: number };
 // `blocked`: an outside service refused the content. `cancelled`: it never left. `unknown`: it may have been charged.
@@ -131,17 +131,26 @@ export function settle(db: Database, user: string, id: string, receipt: string, 
 }
 
 // The server profile, provisional (暂定) until the owner sets the limits. A message takes three calls, so an account gets
-// about 500 messages a day and the whole server about 10,000. Steps a server does not run yet get nothing.
+// about 500 messages a day and the whole server about 10,000. A recording transcribed outside takes one
+// more, at most 90 seconds each (D-23). Steps a server does not run yet get nothing.
 export const serverBudget: Budget = {
   timezone: 'Asia/Shanghai',
   user: 1500,
   total: 30000,
-  features: { screen: 10000, generation: 10000, review: 10000, memory: 0, greeting: 0, speech: 0 }
+  features: { screen: 10000, generation: 10000, review: 10000, memory: 0, greeting: 0, speech: 0, transcription: 5000 }
 };
 // Integer units for the local receiver. Real routes require their own upper bounds and approval.
 export const syntheticBudget: Budget = {
   timezone: 'Asia/Shanghai',
   user: 10000,
   total: 100000,
-  features: { screen: 40000, generation: 60000, review: 40000, memory: 20000, greeting: 5000, speech: 5000 }
+  features: {
+    screen: 40000,
+    generation: 60000,
+    review: 40000,
+    memory: 20000,
+    greeting: 5000,
+    speech: 5000,
+    transcription: 0
+  }
 };

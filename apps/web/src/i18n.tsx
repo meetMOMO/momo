@@ -1,7 +1,18 @@
 import { useEffect, useState } from 'react';
+import type { ExternalService } from '@meetmomo/momo-contract';
 import { forBuild, type Wording } from './server-build';
 
 export type UiLanguage = 'zh-CN' | 'en';
+// Who an outside service is, wherever the page says what was or will be sent to it.
+export const serviceNames: Record<UiLanguage, Record<ExternalService, string>> = {
+  'zh-CN': { openai: 'OpenAI', aliyun: '阿里云百炼', minimax: 'MiniMax', external: '外部模型服务' },
+  en: {
+    openai: 'OpenAI',
+    aliyun: 'Alibaba Cloud Model Studio',
+    minimax: 'MiniMax',
+    external: 'an external model service'
+  }
+};
 const storageKey = 'momo.ui.language';
 const eventName = 'momo-ui-language';
 

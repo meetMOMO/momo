@@ -2,10 +2,10 @@ import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } fro
 import { LoaderCircle, Mic, MicOff, Phone, PhoneOff, X } from 'lucide-react';
 import { chatApi } from './chat-api';
 import { forBuild, type Wording } from './server-build';
-import type { UiLanguage } from './i18n';
+import { serviceNames, type UiLanguage } from './i18n';
 import type { CaptureProblem } from './voice-detector';
 import { speakerDimensions, usableSpeakerAudio, type SpeakerVerifier } from './speaker-verification';
-import type { SpeakerModel } from '@meetmomo/momo-contract';
+import type { ExternalService, SpeakerModel } from '@meetmomo/momo-contract';
 
 const table = {
   'zh-CN': {
@@ -20,6 +20,8 @@ const table = {
     sending: '发送中',
     offline: '连接中断，语音已停止。请核对会话记录。',
     notice: (receiver: string) => `转写文字自动发给${receiver}，可能收录旁人的话。`,
+    outsideNotice: (transcriber: string, receiver: string) =>
+      `录音会发给${transcriber}转成文字，Momo 不保存录音。转写文字自动发给${receiver}，可能收录旁人的话。`,
     verifiedNotice: (receiver: string) => `已启用本机声纹验证，转写文字自动发给${receiver}。交叠说话仍可能混入旁人。`,
     hangup: '挂断',
     recording: '录音中',
@@ -53,6 +55,8 @@ const table = {
     sending: 'Sending',
     offline: 'Connection lost. Voice stopped. Check your chat history.',
     notice: (receiver: string) => `Transcripts go to ${receiver} automatically. Nearby voices may be picked up.`,
+    outsideNotice: (transcriber: string, receiver: string) =>
+      `Your recordings go to ${transcriber} to be transcribed. Momo does not keep them. Transcripts go to ${receiver} automatically. Nearby voices may be picked up.`,
     verifiedNotice: (receiver: string) =>
       `Local speaker verification is on. Transcripts go to ${receiver}; overlapping speech may still be mixed in.`,
     hangup: 'Hang up',
@@ -221,6 +225,7 @@ export function VoiceInput({
   available,
   visible,
   receiver,
+  transcriber,
   noticeId,
   speaker,
   speakerEnabled,
@@ -236,6 +241,8 @@ export function VoiceInput({
   available: boolean;
   visible: boolean;
   receiver: string;
+  // The outside service that gets the recordings. Absent when Momo's own service transcribes them.
+  transcriber?: ExternalService;
   noticeId: string;
   speaker?: SpeakerVerifier;
   speakerEnabled: boolean;
@@ -509,7 +516,9 @@ export function VoiceInput({
         {available
           ? speakerEnabled && speaker?.enrolled
             ? text.verifiedNotice(receiver)
-            : text.notice(receiver)
+            : transcriber
+              ? text.outsideNotice(serviceNames[language][transcriber] ?? serviceNames[language].external, receiver)
+              : text.notice(receiver)
           : text.unavailable}
       </span>
     </>
