@@ -138,7 +138,7 @@ API 启动时由 [`config.ts`](../apps/api/src/config.ts) 校验全部环境变�
 | `MOMO_RECHECK_MS`                         | 250                                             | 在途模型调用复查授权的间隔                                                                              |
 | `MOMO_LATENCY_P95_MS`                     | 5000                                            | Worker 监控的单轮 P95 告警线，开发机可放宽                                                              |
 | `MOMO_EXTRACT_MODEL`                      | 空（只用规则候选）                              | Worker 提出人物和画像候选的本机模型                                                                     |
-| `MOMO_UNDERSTAND_TRIAL`                   | false                                           | 允许未通过 209 的意图或抽取模型在开发机试用（仅合成数据）                                               |
+| `MOMO_UNDERSTAND_TRIAL`                   | false                                           | 允许未通过 209 的意图或抽取模型在开发机和调试服务器上试用（仅合成数据）                                 |
 | `MOMO_EXTRACT_TIMEOUT_MS`                 | 15000                                           | 抽取模型超时，开发机上 `qwen3:8b` 需 6–16 秒                                                            |
 | `MOMO_BUILD`                              | 空（记为 `dev`）                                | 构建名，写入每条回复，回复反馈按它分列计数。例如 `MOMO_BUILD=$(git rev-parse --short HEAD) pnpm dev:up` |
 
@@ -162,27 +162,28 @@ API 启动时由 [`config.ts`](../apps/api/src/config.ts) 校验全部环境变�
 
 ### 服务器模式
 
-`MOMO_PROFILE=server` 用来给真人用，见[故事 401](../requirements/stories/server/MOMO-US-401-server-profile.md)。只开 `/api/local`，没有测试账号、模拟聊天和 `/api/probe`，不需要模拟服务，不能自己注册。设置写在不进仓库的文件里，模板是 [`deploy/server/env.example`](../deploy/server/env.example)。缺必填项，或者同时开着开发用的开关，程序会退出并逐条说明。部署到服务器由[故事 402](../requirements/stories/server/MOMO-US-402-deploy-backup.md) 交付，现在可以先在本机试：
+`MOMO_PROFILE=server` 用来给真人用，见[故事 401](../requirements/stories/server/MOMO-US-401-server-profile.md)。只开 `/api/local`，没有测试账号、模拟聊天和 `/api/probe`，不需要模拟服务，不能自己注册。设置写在不进仓库的文件里，模板是 [`deploy/server/.env.example`](../deploy/server/.env.example)。缺必填项，或者同时开着开发用的开关，程序会退出并逐条说明。部署到服务器由[故事 402](../requirements/stories/server/MOMO-US-402-deploy-backup.md) 交付，现在可以先在本机试：
 
 ```bash
 pnpm server:local --fake           # 演示模型，不需要密钥，也不调用外部服务
-pnpm server:local                  # 用 .env.server 里的模型，第一次运行会生成这个文件
+pnpm server:local                  # 用 deploy/server/.env 里的模型，没有时会生成这个文件
 pnpm server:local account xiaoyu   # 在另一个终端开账号，口令只显示一次
 pnpm server:local reset            # 删掉试跑用的数据库
 ```
 
 [脚本](server-local.mjs)用自己的数据库和端口，直接运行编译结果，不构建镜像，也不碰 `momo` 开发栈。需要 Docker 来运行 PostgreSQL，所有端口只在本机能访问。端口是网页 5190、接口 4890、后台任务 4891、演示模型 4892，被占用时可以用 `MOMO_WEB_PORT`、`MOMO_API_PORT`、`MOMO_WORKER_PORT`、`MOMO_FAKE_PORT` 换。接口和后台任务的日志直接显示在这个终端里。
 
-调试和邀请内测用同一份模型配置。已有的 `.env.server` 不会自动覆盖。升级时保留回复服务和登录设置，将 `MOMO_SAFETY_PROVIDER` 改为 `local`，移除旧的安全检查密钥，并按下表更新地址和模型。模板按同机运行填写，分机部署时用模型服务器的内网地址。
+调试和邀请内测用同一份模型配置。已有的 `deploy/server/.env` 不会自动覆盖，模板后来新增的设置按模板的默认值算。升级时保留回复服务和登录设置，将 `MOMO_SAFETY_PROVIDER` 改为 `local`，移除旧的安全检查密钥，并按下表更新地址和模型。模板按同机运行填写，分机部署时用模型服务器的内网地址。
 
-| 用途               | 配置                                                                                                      | 失败时                                         |
-| ------------------ | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| 输入检查和回复审核 | `MOMO_SAFETY_BASE_URL=http://127.0.0.1:11434`，`MOMO_SAFETY_MODEL=qwen3:8b`                               | 输入检查失败提供求助信息，审核失败不交付草稿   |
-| 意图识别           | `MOMO_INTENT_MODEL=qwen3:8b`，复用安全检查的 Ollama 地址，`MOMO_INTENT_TIMEOUT_MS=300`                    | 未登记指纹、留空时只用规则。服务器禁用试验开关 |
-| 人物和习惯识别     | `MOMO_EXTRACT_MODEL=qwen3:8b`，后台任务调用，复用安全检查的 Ollama 地址，`MOMO_EXTRACT_TIMEOUT_MS=15000`  | 同上，只用规则提出候选                         |
-| 语音识别           | `MOMO_ASR_BASE_URL=http://127.0.0.1:4876`，由自托管 Qwen3-ASR 1.7B 服务提供 `/transcribe`。没有服务时留空 | 识别失败仍可打字，不重试或转给其他服务         |
+| 用途               | 配置                                                                                                                                  | 失败时                                                                                           |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| 输入检查和回复审核 | `MOMO_SAFETY_BASE_URL=http://127.0.0.1:11434`，`MOMO_SAFETY_MODEL=qwen3:8b`                                                           | 输入检查失败提供求助信息，审核失败不交付草稿                                                     |
+| 意图识别           | `MOMO_INTENT_MODEL=qwen3:8b`，复用安全检查的 Ollama 地址，`MOMO_INTENT_TIMEOUT_MS=300`                                                | 未登记指纹、留空或超时时只用规则。调试时设 `MOMO_UNDERSTAND_TRIAL=true` 可以试用，邀请真人前关掉 |
+| 人物和习惯识别     | `MOMO_EXTRACT_MODEL=qwen3:8b`，后台任务调用，复用安全检查的 Ollama 地址，`MOMO_EXTRACT_TIMEOUT_MS=15000`                              | 同上，只用规则提出候选                                                                           |
+| 语音识别           | `MOMO_ASR_BASE_URL=http://127.0.0.1:4876`，由自托管 Qwen3-ASR 1.7B 服务提供 `/transcribe`。没有服务时留空                             | 识别失败仍可打字，不重试或转给其他服务                                                           |
+| 朗读               | `MINIMAX_BASE_URL`、`MINIMAX_API_KEY`、`MINIMAX_TTS_MODEL`、`MINIMAX_VOICE_1`、`MINIMAX_VOICE_2`、`MINIMAX_DAILY_CHARS`，六项都填才开 | 只显示文字，不重试。当天字数用完也只显示文字                                                     |
 
-地址只填到端口。模型服务需要单独启动。录音只进内网转写服务，通过检查的转写文字仍按普通消息交给外部回复模型。
+千问和语音识别的地址只填到端口。`MOMO_OLLAMA_DIGEST` 是千问的指纹，用 `ollama list` 查看，对不上时服务不就绪。`MOMO_OLLAMA_KEEP_ALIVE` 在服务器上默认一直保留模型，本机试跑时是 30 分钟。模型服务需要单独启动，本机的语音识别用 `python -B deploy/voice/server.py --input`，见[本机语音](../docs/local-voice.md#准备模型)。录音只进内网转写服务，通过检查的转写文字仍按普通消息交给外部回复模型。
 
 - **用量**　每个账号每天约 500 条消息，整台服务器约 1 万条，用完后当天不再调用模型。这两个数是暂定的，写在 [`budget.ts`](../packages/database/src/budget.ts) 的 `serverBudget`。
 - **登录**　7 天不用就要重新登录，最长 30 天，用 `MOMO_SESSION_HOURS` 和 `MOMO_SESSION_MAX_HOURS` 调整。页面一直开着但没人操作，不算在用。重启接口不会掉线。
@@ -446,6 +447,7 @@ pnpm eval:compare:local
 pnpm nx run @meetmomo/momo-llm:build && node scripts/screen-local.mjs
 ```
 
+- 用 `MOMO_OLLAMA=http://<内网地址>:11434` 指定要测的千问，不填时测本机。
 - `node scripts/screen-local.mjs` 依次跑补充题、固定 200 条和[开发探针](review/safety-probes.mjs) 360 条。探针里有已知漏报，只有新增漏报（`regressions`）才让命令失败。末行 `latency` 给出每次输入检查的 P50/P95/P99、最大值、超出预算次数与机器负载，数据记在[待定参数表](../requirements/plans/2026-12-17-parameters.md#决策参考数据输入检查延迟2026-12-21)，只供负责人确认超时预算。
 - `node scripts/companion-trial.mjs --ollama '--only=^(004\.1|005\.[123])'` 只重跑[默认人格与情绪转折计数](../requirements/plans/2026-12-21-attunement.md)，`--only` 是传给 `node --test` 的名称正则。
 - `node scripts/live-diagnostic.mjs chat` 用单独的小意图模型（默认 `qwen3:4b`，可用 `MOMO_TRIAL_INTENT_MODEL` 换）跑完整聊天，再用规则重跑一遍，对照标签、语气和每轮多等的时间。`honesty` 核对[不保存的事和 AI 身份](../requirements/plans/2026-12-22-live-check.md)在真实模型下是否如实回答，`--group=unsaved` 或 `--group=identity` 只跑一半，`MOMO_TRIAL_RUNS` 改每组次数。两者默认只输出计数，设置 `MOMO_TRIAL_TRANSCRIPT=<仓库外的路径>` 会把合成题的回复写入 0600 文件供人工核对，用后删除。

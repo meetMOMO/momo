@@ -5,7 +5,7 @@ status: In Review
 priority: High
 epic: MOMO-EPIC-005
 created: 2026-12-17
-updated: 2026-12-21
+updated: 2026-12-23
 tags: [evaluation, models, understanding]
 dependsOn: []
 signoff: [5, 6]
@@ -21,7 +21,7 @@ signoff: [5, 6]
 
 校验器单测不依赖模型，纳入 `pnpm test`。完整评估在本机或评估环境按版本运行，报告存入 `plans/`。任一任务未达门槛时，产品路径继续使用规则或上一个达标版本。
 
-**当前结论。** 通过门槛的版本登记在[意图规则与校验](../../../packages/core/src/understanding.ts)的 `approvedModels`，按任务、模型、Ollama 指纹和规则版本匹配。API 和 Worker 匹配不到登记时只用规则，开发机用合成数据试验须显式设 `MOMO_UNDERSTAND_TRIAL=true`。登记目前为空。已归档的完整评估使用 `understand-3`，规则现为 `understand-8`，当前组合须按 AC6 独立复验后才能登记。按 [D-08](../../decisions.md#d-08-理解层模型准确率优先)，延迟只在目标硬件上计入门槛。本故事是 [009](../conversation/MOMO-US-009-turn-intent.md)、[110](../memory/MOMO-US-110-people.md) 和 [111](../memory/MOMO-US-111-profile.md) 接入模型的前提。首版实现和各批评估的经过见[历史记录](../../plans/2026-12-21-story-history.md#209-理解层评估)。
+**当前结论。** 通过门槛的版本登记在[意图规则与校验](../../../packages/core/src/understanding.ts)的 `approvedModels`，按任务、模型、Ollama 指纹和规则版本匹配。API 和 Worker 匹配不到登记时只用规则，开发机和调试中的服务器用合成数据试验须显式设 `MOMO_UNDERSTAND_TRIAL=true`，见[决策 D-20](../../decisions.md#d-20-调试服务器可以试用没通过评估的理解模型)。登记目前为空。已归档的完整评估使用 `understand-3`，规则现为 `understand-8`，当前组合须按 AC6 独立复验后才能登记。按 [D-08](../../decisions.md#d-08-理解层模型准确率优先)，延迟只在目标硬件上计入门槛。本故事是 [009](../conversation/MOMO-US-009-turn-intent.md)、[110](../memory/MOMO-US-110-people.md) 和 [111](../memory/MOMO-US-111-profile.md) 接入模型的前提。首版实现和各批评估的经过见[历史记录](../../plans/2026-12-21-story-history.md#209-理解层评估)。
 
 ### v0.5 候选复验
 

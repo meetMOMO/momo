@@ -12,6 +12,8 @@ export async function mockServer(page: Page) {
     available: { greeting: false, speech: false, input: false } as Channels['available'],
     retained: undefined as string[] | undefined,
     memory: false,
+    speech: false,
+    speechRequests: [] as unknown[],
     requests: [] as string[],
     logins: [] as Record<string, unknown>[],
     turns: [] as Record<string, unknown>[],
@@ -100,12 +102,18 @@ export async function mockServer(page: Page) {
           contentType: 'text/event-stream',
           body: `retry: 600000\nevent: change\ndata: {"revision":${state.replies.length}}\n\n`
         });
+      if (call === 'PUT /speech') {
+        const body = request.postDataJSON();
+        state.speechRequests.push(body);
+        state.speech = body.enabled;
+        return route.fulfill({ status: 204 });
+      }
       if (call === 'GET /channels')
         return json({
           user,
           available: state.available,
           greeting: false,
-          speech: false,
+          speech: state.speech,
           paused: false,
           timezone: 'Asia/Shanghai',
           inbox: []

@@ -20,7 +20,9 @@ export const switches = {
     MOMO_SAFETY_PROVIDER: '',
     MOMO_SAFETY_BASE_URL: '',
     MOMO_SAFETY_API_KEY: '',
-    MOMO_SAFETY_MODEL: ''
+    MOMO_SAFETY_MODEL: '',
+    // One missing setting keeps reading aloud off (MOMO-US-406).
+    MINIMAX_API_KEY: ''
   },
   worker: { MOMO_EXTRACT_MODEL: '', MOMO_UNDERSTAND_TRIAL: '' }
 };

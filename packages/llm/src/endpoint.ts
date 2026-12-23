@@ -44,6 +44,17 @@ export function endpointProblem(raw: string, own = false): EndpointProblem | und
   if (/\/(?:chat\/completions|completions|responses)\/*$/.test(url.pathname)) return 'endpoint';
 }
 
+// fetch keeps the reason in `cause`. A code says enough for the log and holds no address.
+export function networkCode(error: unknown) {
+  const { code } = ((error as Error).cause ?? {}) as { code?: unknown };
+  return typeof code === 'string' ? code : 'network';
+}
+// The connection was never made, or the other side could not prove who it is.
+export const neverSent = (code: string) =>
+  /^(?:ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|UND_ERR_CONNECT_TIMEOUT|ERR_TLS_CERT_ALTNAME_INVALID|(?:CERT|DEPTH_ZERO|SELF_SIGNED|UNABLE_TO)_[A-Z_]+)$/.test(
+    code
+  );
+
 export function serviceAt(address: string): ExternalService {
   const { hostname } = new URL(address);
   if (/(?:^|\.)aliyuncs\.com$/.test(hostname)) return 'aliyun';

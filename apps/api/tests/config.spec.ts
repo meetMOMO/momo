@@ -107,7 +107,8 @@ const hosted = {
   MOMO_REPLY_MODEL: 'reply-model',
   MOMO_SAFETY_PROVIDER: 'local',
   MOMO_SAFETY_BASE_URL: 'http://gpu:11434',
-  MOMO_SAFETY_MODEL: 'qwen3:8b'
+  MOMO_SAFETY_MODEL: 'qwen3:8b',
+  MOMO_OLLAMA_DIGEST: '500a1f067a9f'
 };
 const line = {
   MOMO_SUPPORT_PHONE: '000-0000-0000',
@@ -178,7 +179,7 @@ test('401.1 · 填错的值都有中文说明', () => {
 });
 
 test('服务器模板给调试和邀请内测使用同一组自托管模型，意图识别按 209 验收', () => {
-  const template = parseEnv(readFileSync(new URL('../../../deploy/server/env.example', import.meta.url), 'utf8'));
+  const template = parseEnv(readFileSync(new URL('../../../deploy/server/.env.example', import.meta.url), 'utf8'));
   const { server } = loadConfig({
     ...base,
     ...template,
@@ -188,10 +189,17 @@ test('服务器模板给调试和邀请内测使用同一组自托管模型，�
     MOMO_REPLY_API_KEY: hosted.MOMO_REPLY_API_KEY
   });
   expect(server?.models.reply.model).toBe('qwen-plus-character');
-  expect(server?.models.safety.own).toEqual({ origin: 'http://127.0.0.1:11434', model: 'qwen3:8b' });
+  expect(server?.models.safety.own).toEqual({
+    origin: 'http://127.0.0.1:11434',
+    model: 'qwen3:8b',
+    digest: '500a1f067a9f',
+    keepAlive: -1
+  });
   expect(server?.intent).toEqual({ model: 'qwen3:8b', timeoutMs: 300, trial: false });
   expect(server?.asrOrigin).toBe('http://127.0.0.1:4876');
-  expect(refused({ ...hosted, MOMO_UNDERSTAND_TRIAL: 'true' }).message).toContain('MOMO_UNDERSTAND_TRIAL');
+  // Declared on purpose, never by default.
+  const trial = { ...hosted, MOMO_INTENT_MODEL: 'qwen3:8b', MOMO_UNDERSTAND_TRIAL: 'true' };
+  expect(loadConfig(trial).server?.intent?.trial).toBe(true);
   expect(loadConfig(hosted).server?.intent).toBeUndefined();
   expect(loadConfig(hosted).server?.asrOrigin).toBeUndefined();
 });
@@ -283,4 +291,65 @@ test.each([
 ])('401.7 · 配号码时 %s 为 %j 就不启动', (name, value) => {
   const { problems } = refused({ ...hosted, ...line, MOMO_SUPPORT_REGION: 'CN', [name]: value });
   expect(problems).toEqual([expect.stringContaining(name)]);
+});
+
+const speech = {
+  MINIMAX_BASE_URL: 'https://api.minimax.cn/v1',
+  MINIMAX_API_KEY: 'speech-secret',
+  MINIMAX_TTS_MODEL: 'speech-test-turbo',
+  MINIMAX_VOICE_1: 'Chinese (Mandarin)_Warm_Bestie',
+  MINIMAX_VOICE_2: 'voice-two',
+  MINIMAX_DAILY_CHARS: '20000'
+};
+test('406.1 · 六项齐全才开朗读，缺任一项都照常启动并列出缺的', () => {
+  const step = {
+    baseUrl: speech.MINIMAX_BASE_URL,
+    apiKey: speech.MINIMAX_API_KEY,
+    model: speech.MINIMAX_TTS_MODEL,
+    voices: [speech.MINIMAX_VOICE_1, speech.MINIMAX_VOICE_2],
+    dailyCharacters: 20000
+  };
+  expect(loadConfig({ ...hosted, ...speech }).server?.speech).toEqual({ missing: [], step });
+  expect(loadConfig({ ...developer, ...speech }).local?.externalSpeech).toEqual({ missing: [], step });
+  expect(loadConfig(hosted).server?.speech).toEqual({ missing: [] });
+  for (const name of Object.keys(speech))
+    expect(loadConfig({ ...hosted, ...speech, [name]: ' ' }).server?.speech, name).toEqual({ missing: [name] });
+});
+
+test.each([
+  ['MINIMAX_BASE_URL', 'http://api.minimax.cn/v1', '要用 https'],
+  ['MINIMAX_BASE_URL', 'https://api.minimax.cn', '要写到 /v1 为止'],
+  ['MINIMAX_BASE_URL', 'https://api.minimax.cn/v1/t2a_v2', '要写到 /v1 为止'],
+  ['MINIMAX_BASE_URL', 'https://me:do-not-print@api.minimax.cn/v1', '不是可用的地址'],
+  ['MINIMAX_API_KEY', 'do-not-print 密钥', '里有空格或中文'],
+  ['MINIMAX_TTS_MODEL', 'do-not-print/model', '里有不能用的字符'],
+  ['MINIMAX_DAILY_CHARS', '0', '要填大于 0 的整数'],
+  ['MINIMAX_DAILY_CHARS', 'do-not-print', '要填大于 0 的整数']
+])('406.1 · %s 填成 %j 时启动报错，指出这一项，不回显内容', (name, value, reason) => {
+  const { problems, message } = refused({ ...hosted, ...speech, [name]: value });
+  expect(problems).toHaveLength(1);
+  expect(problems[0]).toContain(name);
+  expect(problems[0]).toContain(reason);
+  expect(message).not.toContain('do-not-print');
+});
+
+test('406 · 本机朗读和 MiniMax 朗读不能同时打开', () => {
+  const both = { ...developer, ...speech, MOMO_LOCAL_SPEECH: '1.7b' };
+  expect(refused(both).problems).toEqual([expect.stringContaining('只能开一个')]);
+  expect(loadConfig({ ...both, MINIMAX_API_KEY: '' }).local?.speech).toBe('1.7b');
+});
+
+test('403.3 · 服务器必须写明千问的指纹，保留时间默认一直保留', () => {
+  expect(refused({ ...hosted, MOMO_OLLAMA_DIGEST: '' }).problems).toEqual([
+    expect.stringContaining('缺 MOMO_OLLAMA_DIGEST')
+  ]);
+  expect(refused({ ...hosted, MOMO_OLLAMA_DIGEST: 'latest' }).problems).toEqual([
+    expect.stringContaining('MOMO_OLLAMA_DIGEST：要填 ollama list')
+  ]);
+  expect(refused({ ...hosted, MOMO_OLLAMA_KEEP_ALIVE: 'forever' }).problems).toEqual([
+    expect.stringContaining('MOMO_OLLAMA_KEEP_ALIVE')
+  ]);
+  const own = (env: NodeJS.ProcessEnv) => loadConfig({ ...hosted, ...env }).server?.models.safety.own;
+  expect(own({})).toMatchObject({ digest: '500a1f067a9f', keepAlive: -1 });
+  expect(own({ MOMO_OLLAMA_KEEP_ALIVE: '30m' })?.keepAlive).toBe('30m');
 });

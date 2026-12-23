@@ -102,6 +102,12 @@ API 和 Worker 统一使用 Drizzle ORM 与 `pg` 访问 PostgreSQL。两者共�
 
 这样分的原因有三个。外部接口会拦截敏感内容，用户说想不开时可能正好被拒绝，所以安全检查不能依赖它。原始录音和声纹最敏感，不交给别人。生成回复是最吃模型能力的一步，外部的大模型不用租显卡也能用上。
 
-**2026-12-23 调整。** 调试阶段起就使用邀请内测的[服务器配置](../deploy/server/env.example)。输入检查和回复审核共用自托管千问 8B，意图识别也连到这台千问，按 [209](stories/release/MOMO-US-209-understanding-eval.md) 核对指纹，未通过时用规则。语音识别只走自托管 Qwen3-ASR。原先调试时用外部检查和转写的方案取消。同日又确定，人物和习惯识别从调试阶段起也用这台千问，准入办法和意图识别相同。
+**2026-12-23 调整。** 调试阶段起就使用邀请内测的[服务器配置](../deploy/server/.env.example)。输入检查和回复审核共用自托管千问 8B，意图识别也连到这台千问，按 [209](stories/release/MOMO-US-209-understanding-eval.md) 核对指纹，未通过时用规则。语音识别只走自托管 Qwen3-ASR。原先调试时用外部检查和转写的方案取消。同日又确定，人物和习惯识别从调试阶段起也用这台千问，准入办法和意图识别相同。
 
 调试仍只用虚构账号。模型分工见 [408](stories/server/MOMO-US-408-model-routing.md)，自托管服务的部署与实测见 [403](stories/server/MOMO-US-403-gpu-model.md) 和 [410](stories/server/MOMO-US-410-self-hosted-asr.md)。邀请注册的总开关仍按 [404](stories/server/MOMO-US-404-invited-signup.md) 核对。`qwen-plus-character` 的回复质量和身份边界须按 [409](stories/server/MOMO-US-409-external-eval.md) 比过，再用于真人。
+
+## D-20 调试服务器可以试用没通过评估的理解模型
+
+2026-12-23 负责人确定：服务器调试阶段，意图、人物和习惯模型在通过 [209](stories/release/MOMO-US-209-understanding-eval.md) 之前也可以试用，只限虚构账号。[D-19](#d-19-聊天回复走外部模型安全检查和声音留在自己的服务器) 里「未通过时用规则」仍是默认做法。
+
+用一个开关 `MOMO_UNDERSTAND_TRIAL` 控制，默认关闭，打开后日志写明是试用。邀请真人前必须关掉：[404 第 8 项](stories/server/MOMO-US-404-invited-signup.md#验收标准)要求试用开着时不能打开邀请注册。试用不算通过评估，209 的门槛不变。

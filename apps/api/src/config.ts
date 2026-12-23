@@ -1,7 +1,15 @@
 import { join } from 'node:path';
 import { z } from 'zod';
 import { readAdmissionProfiles, signedRehearsal } from '@meetmomo/momo-admission';
-import { defaultModel, defaultOrigin, endpointProblem, type ExternalStep } from '@meetmomo/momo-llm';
+import {
+  defaultModel,
+  defaultOrigin,
+  endpointProblem,
+  readKeepAlive,
+  type ExternalStep,
+  type KeepAlive,
+  type SpeechStep
+} from '@meetmomo/momo-llm';
 import { checkProfile, StartupError } from '@meetmomo/momo-probe/profile';
 
 // Every environment variable the API reads, validated once at startup. The rest of the API receives typed
@@ -17,6 +25,8 @@ const hours = (fallback: number) => {
   const range = '要填 1 到 2160 之间的整数（小时）';
   return z.preprocess(blank, z.coerce.number(range).int(range).min(1, range).max(2160, range).default(fallback));
 };
+
+const wholeCharacters = '要填大于 0 的整数（每天的计费字符数）';
 
 const schema = z.object({
   // Containers keep the defaults. A run without containers needs its own port, and 127.0.0.1 to stay on this machine.
@@ -54,7 +64,7 @@ const schema = z.object({
   MOMO_OLLAMA_MODEL: z.preprocess(blank, modelTag.default(defaultModel)),
   MOMO_INTENT_MODEL: z.preprocess(blank, modelTag.optional()),
   MOMO_INTENT_TIMEOUT_MS: count(1, 120000),
-  // A developer trial of an intent model that has not passed MOMO-US-209. Synthetic data only.
+  // A trial of understanding models that have not passed MOMO-US-209. Synthetic data only. Off before anyone is invited.
   MOMO_UNDERSTAND_TRIAL: z.preprocess(blank, z.enum(['true', 'false']).default('false')),
   MOMO_RECHECK_MS: count(50, 10000),
   OPENAI_API_KEY: text,
@@ -67,7 +77,27 @@ const schema = z.object({
   MOMO_SAFETY_BASE_URL: text,
   MOMO_SAFETY_API_KEY: text,
   MOMO_SAFETY_MODEL: text,
+  // Our own Qwen on a server (MOMO-US-403): which build it must be, and how long it stays loaded.
+  MOMO_OLLAMA_DIGEST: z.preprocess(
+    blank,
+    z
+      .string()
+      .trim()
+      .regex(/^[0-9a-f]{12,64}$/, '要填 ollama list 里显示的那串指纹，至少 12 位小写的十六进制数字')
+      .optional()
+  ),
+  MOMO_OLLAMA_KEEP_ALIVE: text,
   MOMO_ASR_BASE_URL: text,
+  // Reading replies aloud (MOMO-US-406). Offered only when all six are set. There is no default address.
+  MINIMAX_BASE_URL: text,
+  MINIMAX_API_KEY: text,
+  MINIMAX_TTS_MODEL: text,
+  MINIMAX_VOICE_1: text,
+  MINIMAX_VOICE_2: text,
+  MINIMAX_DAILY_CHARS: z.preprocess(
+    blank,
+    z.coerce.number(wholeCharacters).int(wholeCharacters).min(1, wholeCharacters).max(1e9, wholeCharacters).optional()
+  ),
   // Server profile only (MOMO-US-401). A login ends after this long without use, and in any case after the maximum.
   MOMO_SESSION_HOURS: hours(7 * 24),
   MOMO_SESSION_MAX_HOURS: hours(30 * 24),
@@ -92,7 +122,7 @@ const schema = z.object({
 type Env = z.infer<typeof schema>;
 
 // Our own model for the safety steps: an Ollama address and tag. It needs no key.
-export type OwnStep = { origin: string; model: string };
+export type OwnStep = { origin: string; model: string; digest?: string; keepAlive?: KeepAlive };
 export type SafetyStep = { external: ExternalStep } | { own: OwnStep };
 
 const labels = { BASE_URL: '地址', API_KEY: '密钥', MODEL: '模型名' } as const;
@@ -146,6 +176,43 @@ function developerModels(e: Env, problems: string[]) {
   return { reply, safety };
 }
 
+// What is missing keeps reading aloud off and chat running. What is wrong stops the start.
+function readSpeech(e: Env, problems: string[]): { step?: SpeechStep; missing: string[] } {
+  const names = [
+    'MINIMAX_BASE_URL',
+    'MINIMAX_API_KEY',
+    'MINIMAX_TTS_MODEL',
+    'MINIMAX_VOICE_1',
+    'MINIMAX_VOICE_2',
+    'MINIMAX_DAILY_CHARS'
+  ] as const;
+  const missing = names.filter(name => !e[name]);
+  if (missing.length === names.length) return { missing: [] };
+  const wrong = (name: (typeof names)[number], reason: string) => problems.push(`朗读的 ${name} ${reason}`);
+  const address = e.MINIMAX_BASE_URL;
+  const problem = address && endpointProblem(address);
+  if (problem === 'https') wrong('MINIMAX_BASE_URL', '要用 https，只有本机回环地址可以用 http');
+  else if (problem === 'invalid') wrong('MINIMAX_BASE_URL', '不是可用的地址，也不要在里面写账号、口令或参数');
+  else if (address && !/\/v1\/?$/.test(new URL(address).pathname))
+    wrong('MINIMAX_BASE_URL', '要写到 /v1 为止，例如 https://api.minimax.cn/v1');
+  if (e.MINIMAX_API_KEY && /[^\x21-\x7e]/.test(e.MINIMAX_API_KEY)) wrong('MINIMAX_API_KEY', '里有空格或中文');
+  if (e.MINIMAX_TTS_MODEL && !/^[\w.-]{1,64}$/.test(e.MINIMAX_TTS_MODEL))
+    wrong('MINIMAX_TTS_MODEL', '里有不能用的字符');
+  for (const name of ['MINIMAX_VOICE_1', 'MINIMAX_VOICE_2'] as const)
+    if (e[name] && (e[name].length > 128 || /\p{Cc}/u.test(e[name]))) wrong(name, '太长，或者有不能用的字符');
+  if (missing.length) return { missing };
+  return {
+    missing,
+    step: {
+      baseUrl: address!,
+      apiKey: e.MINIMAX_API_KEY!,
+      model: e.MINIMAX_TTS_MODEL!,
+      voices: [e.MINIMAX_VOICE_1!, e.MINIMAX_VOICE_2!],
+      dailyCharacters: e.MINIMAX_DAILY_CHARS!
+    }
+  };
+}
+
 // In compose.yaml for the developer stack, so anyone could sign a login with it.
 export const committedSessionKey = 'synthetic-dev-session-signing-key-only-for-momo-on-loopback';
 function readServer(e: Env, problems: string[]) {
@@ -177,7 +244,14 @@ function readServer(e: Env, problems: string[]) {
         ? '服务器模式要求 MOMO_SAFETY_PROVIDER=local，输入检查和回复审核只能用自己的千问'
         : '安全检查缺 MOMO_SAFETY_PROVIDER，请填 local'
     );
-  const safety = ownSafety(e, problems);
+  const { own } = ownSafety(e, problems);
+  if (!e.MOMO_OLLAMA_DIGEST && !reported(problems, 'MOMO_OLLAMA_DIGEST'))
+    problems.push('安全检查缺 MOMO_OLLAMA_DIGEST（千问的指纹，运行 ollama list 可以看到），防止换了模型没人发现');
+  // It stays loaded unless the operator says otherwise: a cold start takes longer than an input check may.
+  const keepAlive = readKeepAlive(e.MOMO_OLLAMA_KEEP_ALIVE ?? '-1');
+  if (keepAlive === undefined)
+    problems.push('MOMO_OLLAMA_KEEP_ALIVE 要填 -1（一直保留）、秒数，或者 30m、2h 这样的时长');
+  const safety = { own: { ...own, digest: e.MOMO_OLLAMA_DIGEST, keepAlive } };
   let asrOrigin: string | undefined;
   if (e.MOMO_ASR_BASE_URL) {
     if (endpointProblem(e.MOMO_ASR_BASE_URL, true))
@@ -186,8 +260,13 @@ function readServer(e: Env, problems: string[]) {
   }
   return {
     models: { reply, safety },
+    speech: readSpeech(e, problems),
     intent: e.MOMO_INTENT_MODEL
-      ? { model: e.MOMO_INTENT_MODEL, timeoutMs: e.MOMO_INTENT_TIMEOUT_MS, trial: false }
+      ? {
+          model: e.MOMO_INTENT_MODEL,
+          timeoutMs: e.MOMO_INTENT_TIMEOUT_MS,
+          trial: e.MOMO_UNDERSTAND_TRIAL === 'true'
+        }
       : undefined,
     asrOrigin,
     session: { key, idleMs: e.MOMO_SESSION_HOURS * 3_600_000, maxMs: e.MOMO_SESSION_MAX_HOURS * 3_600_000 },
@@ -232,6 +311,11 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
   const admissionConfigured = admitted !== undefined || e.MOMO_ADMISSION_PROFILE_FILE !== undefined;
   const local = synthetic && e.MOMO_LOCAL_PROJECT === 'momo' && !admissionConfigured && e.MOMO_EVALUATION === undefined;
   const models = local ? developerModels(e, problems) : undefined;
+  const externalSpeech = local ? readSpeech(e, problems) : undefined;
+  if (externalSpeech?.step && e.MOMO_LOCAL_SPEECH !== 'off')
+    problems.push(
+      '本机朗读 MOMO_LOCAL_SPEECH 和 MiniMax 朗读只能开一个。请把 MOMO_LOCAL_SPEECH 设为 off，或清空 MINIMAX_API_KEY'
+    );
   if (problems.length) throw new StartupError(problems);
   return {
     listen: { hostname: e.LISTEN_HOST, port: e.PORT ?? 3000 },
@@ -260,6 +344,7 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
               ? e.MOMO_LOCAL_SPEAKER_MODEL
               : undefined,
           speech: e.MOMO_LOCAL_SPEECH === 'off' ? undefined : e.MOMO_LOCAL_SPEECH,
+          externalSpeech: externalSpeech!,
           preferOpenai: e.MOMO_CHAT_PROVIDER === 'openai',
           ollama: { origin: e.MOMO_OLLAMA_ORIGIN.replace(/\/+$/, ''), model: e.MOMO_OLLAMA_MODEL },
           // Set to try an outside reply model on a developer machine. Unset, Ollama does every step as before.

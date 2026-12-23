@@ -1,7 +1,8 @@
 import { writeSync } from 'node:fs';
 
 // MOMO_PROFILE=server is the one way to run Momo for real accounts (MOMO-US-401). The API and the worker both start
-// here, so neither can come up on a server with a developer switch still on.
+// here, so neither can come up on a server with a developer switch still on. MOMO_UNDERSTAND_TRIAL is not one of them: while
+// a server is debugged with invented accounts, it may try models that have not passed MOMO-US-209 (D-20).
 const off = new Set(['', 'off', 'false']);
 const development = [
   'MOMO_SYNTHETIC',
@@ -10,8 +11,7 @@ const development = [
   'MOMO_SPEECH',
   'MOMO_LOCAL_INPUT',
   'MOMO_LOCAL_SPEECH',
-  'MOMO_LOCAL_SPEAKER_MODEL',
-  'MOMO_UNDERSTAND_TRIAL'
+  'MOMO_LOCAL_SPEAKER_MODEL'
 ];
 
 export class StartupError extends Error {

@@ -154,7 +154,7 @@ test('MOMO-US-408 AC7 · content sent to an outside service is never reported as
     { operation: 'external', state: 'done', overdue: false }
   ] as const;
   const result = { disabled: true as const, complete: true, stages: [...stages] };
-  const render = (language: 'zh-CN' | 'en', retained?: ('openai' | 'aliyun' | 'external')[]) =>
+  const render = (language: 'zh-CN' | 'en', retained?: ('openai' | 'aliyun' | 'minimax' | 'external')[]) =>
     renderToStaticMarkup(createElement(DeletionSummary, { language, result: { ...result, retained } }));
 
   const plain = render('zh-CN');
@@ -169,6 +169,8 @@ test('MOMO-US-408 AC7 · content sent to an outside service is never reported as
   expect(kept).toContain('外部副本 · 对方仍保留');
   expect(kept).toContain('聊天内容发给过阿里云百炼。对方会按自己的规则保留，Momo 删不掉那边的内容。');
   expect(kept).toContain('在线清理 · 已核验');
+
+  expect(render('zh-CN', ['aliyun', 'minimax'])).toContain('聊天内容发给过阿里云百炼和MiniMax。');
 
   const english = render('en', ['openai', 'external']);
   expect(english).not.toContain('Deletion complete');

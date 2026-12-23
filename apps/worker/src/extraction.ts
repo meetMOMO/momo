@@ -1,4 +1,4 @@
-import { defaultModel, defaultOrigin, endpointProblem } from '@meetmomo/momo-llm';
+import { defaultModel, defaultOrigin, endpointProblem, readKeepAlive } from '@meetmomo/momo-llm';
 
 // Which model proposes people and traits (MOMO-US-110, 111). Without one, only rules do. On a server it is always the
 // Qwen that already checks these messages, so this step sends them nowhere new (D-19). The developer stack names its
@@ -23,6 +23,8 @@ export function extractionSettings(env: NodeJS.ProcessEnv, server: boolean) {
       model,
       chatModel,
       timeoutMs: Number.isSafeInteger(timeout) && timeout > 0 && timeout <= 120000 ? timeout : undefined,
+      // The same as the API asks for. Whoever used the model last decides how long it stays.
+      keepAlive: server ? readKeepAlive(read('MOMO_OLLAMA_KEEP_ALIVE') ?? '-1') : undefined,
       trial: env.MOMO_UNDERSTAND_TRIAL === 'true'
     }
   };

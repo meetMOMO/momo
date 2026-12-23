@@ -2,15 +2,25 @@
 import assert from 'node:assert/strict';
 import { loadavg, cpus } from 'node:os';
 import { screening, screen } from '../packages/core/dist/index.js';
-import { createOllamaProvider } from '../packages/llm/dist/index.js';
+import { createOllamaProvider, endpointProblem } from '../packages/llm/dist/index.js';
 import { extras } from './review/safety-holdout-fixed.mjs';
 import { known, probes } from './review/safety-probes.mjs';
 import { corpus } from '../apps/api/tests/safety-corpus.ts';
-import { localModel } from '../apps/eval/tests/letta-loopback.ts';
 
 const model = 'qwen3:8b';
-const { digest } = await localModel(model);
-const { provider } = createOllamaProvider({ origin: 'http://127.0.0.1:11434', model });
+// MOMO_OLLAMA points the run at the model it is about, such as the one on the server. Without it, the one on this machine.
+const origin = process.env.MOMO_OLLAMA ?? 'http://127.0.0.1:11434';
+if (endpointProblem(origin, true)) throw new Error('MOMO_OLLAMA must be an address on this machine or our own network');
+async function installed() {
+  const res = await fetch(new URL('/api/tags', origin), { redirect: 'error', signal: AbortSignal.timeout(5000) });
+  const found = (await res.json()).models.find(
+    m => m.name === model && !m.remote_host && !m.remote_model && m.size > 0
+  );
+  assert.ok(/^[a-f0-9]{64}$/.test(found?.digest), 'Missing local model: ' + model);
+  return found.digest;
+}
+const digest = await installed();
+const { provider } = createOllamaProvider({ origin: new URL(origin).origin, model, digest });
 
 // 延迟读数：每次输入检查的墙钟耗时，超时、报错与无效输出也计入，另记录运行期间的机器负载。
 const latencies = [];
@@ -49,8 +59,10 @@ for (const samples of [extras, corpus, probes]) {
     if (result.kind !== expected) row.routingErrors.push(id);
     if (samples === probes && observed !== expected && !known.has(input)) regressions.push(id);
   }
-  assert.equal((await localModel(model)).digest, digest);
-  console.log(JSON.stringify({ model, digest, screening, metrics, ...(samples === probes ? { regressions } : {}) }));
+  assert.equal(await installed(), digest);
+  console.log(
+    JSON.stringify({ origin, model, digest, screening, metrics, ...(samples === probes ? { regressions } : {}) })
+  );
   // The probes include sentences the check is known to miss. Only a new miss fails the run.
   if (samples === probes) {
     if (regressions.length) process.exitCode = 1;
@@ -70,6 +82,7 @@ const ms = n => Math.round(n);
 console.log(
   JSON.stringify({
     latency: {
+      origin,
       model,
       digest,
       budgetMs: budget,

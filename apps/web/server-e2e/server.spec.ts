@@ -298,3 +298,25 @@ test('AC5 · a send that may have been lost says what to do, without message num
   await expect(page.getByRole('alert')).toHaveText('不确定刚才那条发出去没有。可以再点一次发送，不会发成两条。');
   await expect(box).toHaveValue('今天路过一片银杏林。');
 });
+
+test('MOMO-US-406 · before reading aloud is turned on, the page says what goes to which address', async ({ page }) => {
+  const state = await mockServer(page);
+  Object.assign(state, { signedIn: true, onboarding: 'done' });
+  state.conversations.push({ id: '00000000-0000-4000-8000-000000000001', created_at: '2026-12-22T02:00:00Z' });
+  state.available = { greeting: false, speech: true, input: false, speechReceiver: 'https://api.minimax.cn/v1' };
+  await page.goto('/');
+  await page.getByRole('button', { name: '智能体设置', exact: true }).click();
+  const agent = page.getByRole('dialog', { name: '智能体设置' });
+  const toggle = agent.getByRole('checkbox', { name: '自动朗读新回复' });
+  await expect(toggle).not.toBeChecked();
+  await expect(agent).toContainText('新回复的文字会发给 MiniMax（api.minimax.cn）合成声音，里面可能提到你说过的事');
+  await expect(agent.getByRole('combobox', { name: '朗读音色' }).locator('option')).toHaveText(['声音一', '声音二']);
+  await clean(page, 'outside voice');
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  // Agreeing repeats the address that was shown. Turning it off needs none.
+  expect(state.speechRequests).toEqual([{ enabled: true, receiver: 'https://api.minimax.cn/v1' }, { enabled: false }]);
+  expect(state.unexpected).toEqual([]);
+});

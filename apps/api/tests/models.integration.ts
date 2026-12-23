@@ -23,6 +23,7 @@ import { claim } from '../dist/chat/store.js';
 
 // MOMO-US-408: which model each step uses. Every receiver is a real HTTP server on this machine.
 const local = 'qwen-test:8b';
+const digest = 'ab'.repeat(32);
 const notices = messages['zh-CN'];
 type Step = 'screen' | 'generation' | 'review';
 type Call = { step: Step; path: string; authorization?: string; raw: string; body: any };
@@ -41,7 +42,7 @@ async function receiver(t: TestContext, name: string) {
   const calls: Call[] = [];
   const faults: Partial<Record<Step, Fault>> = {};
   const answers = { label: 'none', drafts: 0 };
-  const own = { models: [{ name: local, size: 1 }] as object[], warmups: 0 };
+  const own = { models: [{ name: local, size: 1, digest }] as object[], warmups: 0 };
   let held = () => {};
   let reviews: (() => void)[] | undefined;
   let together = 0;
@@ -154,7 +155,8 @@ const serverEnv = (reply: External, safety: Receiver) => ({
   ...external('MOMO_REPLY', reply),
   MOMO_SAFETY_PROVIDER: 'local',
   MOMO_SAFETY_BASE_URL: safety.url,
-  MOMO_SAFETY_MODEL: local
+  MOMO_SAFETY_MODEL: local,
+  MOMO_OLLAMA_DIGEST: digest
 });
 
 function database(t: TestContext) {
@@ -381,7 +383,8 @@ const refused = {
   MOMO_REPLY_MODEL: 'reply-model',
   MOMO_SAFETY_PROVIDER: 'local',
   MOMO_SAFETY_BASE_URL: 'http://gpu:11434',
-  MOMO_SAFETY_MODEL: local
+  MOMO_SAFETY_MODEL: local,
+  MOMO_OLLAMA_DIGEST: digest
 };
 
 test('408.2 · 缺地址、密钥、模型名或地址不安全时启动失败，写明哪一步缺哪一项，不输出密钥', async () => {
@@ -426,7 +429,9 @@ test('408.2 · 缺地址、密钥、模型名或地址不安全时启动失败�
 test('408.2 · 自己的模型不要密钥，在本机和内部网络可以用 http', () => {
   for (const host of ['127.0.0.1', 'localhost', 'gpu', '10.0.0.5', '192.168.1.9', '100.100.0.2', 'gpu.internal']) {
     const config = loadConfig({ ...refused, MOMO_SAFETY_BASE_URL: `http://${host}:11434` });
-    assert.deepEqual(config.server.models.safety, { own: { origin: `http://${host}:11434`, model: local } });
+    assert.deepEqual(config.server.models.safety, {
+      own: { origin: `http://${host}:11434`, model: local, digest, keepAlive: -1 }
+    });
   }
 });
 

@@ -7,17 +7,18 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseEnv } from 'node:util';
 import { childEnv } from './dev/child-env.mjs';
-import { fakeChat } from './fake-chat.mjs';
+import { fakeChat, fakeDigest } from './fake-chat.mjs';
 import { root } from './workspace.mjs';
 
 // Runs the server profile on this machine (MOMO-US-401) beside the developer stack, never in its place: it has its own
 // Compose project, database and ports. The programs run straight from the build, so no image is built or replaced.
-//   pnpm server:local                  with the models in .env.server
+//   pnpm server:local                  with the models in deploy/server/.env
 //   pnpm server:local --fake           with stand-in models, nothing leaves this machine
 //   pnpm server:local account <name>   opens an account while it runs
 //   pnpm server:local reset            deletes its database
 const project = 'momo-server-local';
-const settings = join(root, '.env.server');
+const settings = join(root, 'deploy/server/.env');
+const template = join(root, 'deploy/server/.env.example');
 const port = (name, fallback) => Number(process.env[name] || fallback);
 const ports = {
   web: port('MOMO_WEB_PORT', 5190),
@@ -79,9 +80,11 @@ async function needPorts(names) {
       );
 }
 
+// The same on every start, so that a restart does not log anyone out. It only signs logins on this machine.
+const localKey = () => createHash('sha256').update(`${project}\n${root}`).digest('hex');
 function readSettings() {
+  const example = readFileSync(template, 'utf8');
   if (!existsSync(settings)) {
-    const example = readFileSync(join(root, 'deploy/server/env.example'), 'utf8');
     const key = `MOMO_SESSION_KEY=${randomBytes(32).toString('hex')}`;
     writeFileSync(settings, example.replace(/^MOMO_SESSION_KEY=$/m, key), { mode: 0o600 });
     throw new Problem(
@@ -89,17 +92,28 @@ function readSettings() {
         '想先看看界面，运行 pnpm server:local --fake，不需要密钥。'
     );
   }
-  return parseEnv(readFileSync(settings, 'utf8'));
+  // A setting the template gained later counts with the value it has there.
+  // Except how long the model stays loaded: for good suits a server, not someone's own computer.
+  const chosen = {
+    ...parseEnv(example),
+    MOMO_OLLAMA_KEEP_ALIVE: '30m',
+    ...parseEnv(readFileSync(settings, 'utf8'))
+  };
+  if (!chosen.MOMO_SESSION_KEY.trim()) {
+    console.log('MOMO_SESSION_KEY 还没填，这次先用只在本机有效的密钥。部署到服务器前要填。');
+    chosen.MOMO_SESSION_KEY = localKey();
+  }
+  return chosen;
 }
 const fakeSettings = () => ({
-  // The same on every start, so that a restart does not log anyone out. It only signs logins on this machine.
-  MOMO_SESSION_KEY: createHash('sha256').update(`${project}\n${root}`).digest('hex'),
+  MOMO_SESSION_KEY: localKey(),
   MOMO_REPLY_BASE_URL: `http://127.0.0.1:${ports.fake}/v1`,
   MOMO_REPLY_API_KEY: 'stand-in',
   MOMO_REPLY_MODEL: 'stand-in',
   MOMO_SAFETY_PROVIDER: 'local',
   MOMO_SAFETY_BASE_URL: `http://127.0.0.1:${ports.fake}`,
   MOMO_SAFETY_MODEL: 'stand-in',
+  MOMO_OLLAMA_DIGEST: fakeDigest,
   MOMO_SUPPORT_REGION: 'CN'
 });
 // The API would refuse the same settings later, after the database and the page have been prepared.
@@ -162,7 +176,14 @@ async function start(fake) {
     signal.throwIfAborted();
     if (fake) models = await fakeChat(ports.fake);
     // Nothing here listens beyond this machine. Only the API gets the keys. The worker learns where our own model is.
-    const own = ['MOMO_SAFETY_BASE_URL', 'MOMO_SAFETY_MODEL', 'MOMO_EXTRACT_MODEL', 'MOMO_EXTRACT_TIMEOUT_MS'];
+    const own = [
+      'MOMO_SAFETY_BASE_URL',
+      'MOMO_SAFETY_MODEL',
+      'MOMO_EXTRACT_MODEL',
+      'MOMO_EXTRACT_TIMEOUT_MS',
+      'MOMO_OLLAMA_KEEP_ALIVE',
+      'MOMO_UNDERSTAND_TRIAL'
+    ];
     const base = { PATH: process.env.PATH, MOMO_PROFILE: 'server', LISTEN_HOST: '127.0.0.1' };
     launch('接口', process.execPath, ['apps/api/dist/index.js'], {
       ...chosen,

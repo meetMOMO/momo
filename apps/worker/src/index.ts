@@ -48,7 +48,13 @@ if (import.meta.main) {
   const understand =
     extraction && admission?.use
       ? {
-          ...ollamaExtractor(extraction.origin, extraction.model, extraction.timeoutMs, extraction.chatModel),
+          ...ollamaExtractor(
+            extraction.origin,
+            extraction.model,
+            extraction.timeoutMs,
+            extraction.chatModel,
+            extraction.keepAlive
+          ),
           yieldToChat: extraction.model === extraction.chatModel
         }
       : undefined;

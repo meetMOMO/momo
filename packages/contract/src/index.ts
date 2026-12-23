@@ -296,6 +296,9 @@ export type Channels = {
     speech: boolean;
     input?: boolean;
     localSpeech?: boolean;
+    // Reading aloud sends the reply text to this address (MOMO-US-406). Turning it on repeats the address, so nobody
+    // agrees to one receiver and gets another.
+    speechReceiver?: string;
     speaker?: SpeakerModel;
   };
   greeting: boolean;
@@ -411,7 +414,7 @@ export type DeletionPlan = {
 // POST /deletions (201)
 export type DeletionReceipt = { id: string; proof: string };
 // Outside model services, as the budget ledger names them. `external` is any other compatible endpoint.
-export const externalServices = ['openai', 'aliyun', 'external'] as const;
+export const externalServices = ['openai', 'aliyun', 'minimax', 'external'] as const;
 export type ExternalService = (typeof externalServices)[number];
 // POST /deletions/:id/status
 export type DeletionStatus = {

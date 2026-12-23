@@ -16,9 +16,11 @@ test('403 · 服务器上人物和习惯识别只用安全检查的千问，不�
       model: 'qwen3:8b',
       chatModel: 'qwen3:8b',
       timeoutMs: undefined,
+      keepAlive: -1,
       trial: false
     }
   });
+  expect(extractionSettings({ ...hosted, MOMO_OLLAMA_KEEP_ALIVE: '2h' }, true).settings?.keepAlive).toBe('2h');
 });
 
 test('403 · 没配模型时只用规则，不要求千问的地址', () => {

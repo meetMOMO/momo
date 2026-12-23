@@ -54,7 +54,7 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
       );
       if (op === 'access') {
         await tx.execute(sql`update accounts set memory=${d.memory},memory_version=${d.memory_version},paused_at=${d.paused_at},
-      speech=${d.speech},speech_version=${d.speech_version},greeting=${d.greeting},greeting_version=${d.greeting_version},
+      speech=${d.speech},speech_target=${d.speech_target ?? null},speech_version=${d.speech_version},greeting=${d.greeting},greeting_version=${d.greeting_version},
       greeting_start=now() where user_id=${user} and deleted_at is null`);
         await tx.execute(
           sql`update memory_items set state='blocked',value=null where user_id=${user} and kind='fact' and state='pending' and consent_version<>${d.memory_version}`
@@ -133,7 +133,7 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
           await tx.execute(sql`update complaints set body=null where user_id=${user}`);
           await tx.execute(sql`update conversations set revoked_at=now() where user_id=${user}`);
           await tx.execute(
-            sql`update accounts set deleted_at=now(),memory=false,reflection=false,events=false,people=false,traits=false,speech=false,greeting=false,memory_version=memory_version+1,speech_version=speech_version+1,greeting_version=greeting_version+1,paused_at=null,last_input=null,timezone=null,region='unknown',greeting_start=null,onboarding=null,onboarding_at=null,memory_hint_at=null where user_id=${user}`
+            sql`update accounts set deleted_at=now(),memory=false,reflection=false,events=false,people=false,traits=false,speech=false,speech_target=null,greeting=false,memory_version=memory_version+1,speech_version=speech_version+1,greeting_version=greeting_version+1,paused_at=null,last_input=null,timezone=null,region='unknown',greeting_start=null,onboarding=null,onboarding_at=null,memory_hint_at=null where user_id=${user}`
           );
         }
       }

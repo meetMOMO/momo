@@ -291,7 +291,7 @@ export async function erase(
     await tx.execute(sql`delete from relations where user_id=${a.user_id}`);
     await tx.execute(sql`delete from emotion_changes where user_id=${a.user_id}`);
     await tx.execute(
-      sql`update accounts set deleted_at=clock_timestamp(),memory=false,reflection=false,events=false,people=false,traits=false,memory_version=memory_version+1,speech=false,speech_version=speech_version+1,greeting=false,greeting_version=greeting_version+1,greeting_start=null,region='unknown',timezone=null,last_input=null,paused_at=null,onboarding=null,onboarding_at=null,memory_hint_at=null where user_id=${a.user_id}`
+      sql`update accounts set deleted_at=clock_timestamp(),memory=false,reflection=false,events=false,people=false,traits=false,memory_version=memory_version+1,speech=false,speech_target=null,speech_version=speech_version+1,greeting=false,greeting_version=greeting_version+1,greeting_start=null,region='unknown',timezone=null,last_input=null,paused_at=null,onboarding=null,onboarding_at=null,memory_hint_at=null where user_id=${a.user_id}`
     );
   }
   return { id, proof };
@@ -302,7 +302,7 @@ export async function sentTo(tx: Transaction, user: string) {
   const { rows } = await tx.execute<{
     service: ExternalService;
   }>(sql`select distinct split_part(version,'/',1) as service
-    from call_attempts where user_id=${user} and purpose in ('screen','generation','review') and outcome<>'cancelled'
+    from call_attempts where user_id=${user} and purpose in ('screen','generation','review','speech') and outcome<>'cancelled'
       and split_part(version,'/',1) in (${sql.join(
         externalServices.map(service => sql`${service}`),
         sql`,`

@@ -2,6 +2,7 @@
 // passes every check, answers every message with the same line and keeps nothing.
 import { createServer } from 'node:http';
 
+export const fakeDigest = '0'.repeat(12);
 export const fakeReply = '这是演示回复，没有调用真正的模型。';
 
 export function fakeChat(port, reply = fakeReply) {
@@ -9,7 +10,7 @@ export function fakeChat(port, reply = fakeReply) {
     let raw = '';
     for await (const chunk of request) raw += chunk;
     const json = body => response.setHeader('Content-Type', 'application/json').end(JSON.stringify(body));
-    if (request.url === '/api/tags') return json({ models: [{ name: 'stand-in', size: 1 }] });
+    if (request.url === '/api/tags') return json({ models: [{ name: 'stand-in', size: 1, digest: fakeDigest }] });
     if (request.method !== 'POST') return response.writeHead(404).end();
     if (request.url === '/api/chat') {
       const { model, format } = JSON.parse(raw);

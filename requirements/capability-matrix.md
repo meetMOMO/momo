@@ -362,7 +362,7 @@
 | [MOMO-US-402 AC#8](stories/server/MOMO-US-402-deploy-backup.md#验收标准) | 删除进度里备份一步显示完成。内容发给过外部服务的账号，外部一步仍写明按对方规则保留。还有旧备份没清掉时，命令拒绝执行 | ⬜（须签字） |
 | [MOMO-US-403 AC#1](stories/server/MOMO-US-403-gpu-model.md#验收标准) | 输入检查和回复审核都在自己的服务器上完成。外部只收到普通消息的生成请求，收不到危机消息 | ⬜（须签字） |
 | [MOMO-US-403 AC#2](stories/server/MOMO-US-403-gpu-model.md#验收标准) | 写明最多几个人同时聊还能达标：至少一半的消息在 2.5 秒内、至少 95% 在 5 秒内看到审核过的回复。同时记下每一步的耗时、检查超时次数和显存峰值 | ⬜ |
-| [MOMO-US-403 AC#3](stories/server/MOMO-US-403-gpu-model.md#验收标准) | 启动时接口不就绪，日志写出期望和实际的指纹。运行中的消息只得到固定提示，不交给这个模型 | ⬜（须签字） |
+| [MOMO-US-403 AC#3](stories/server/MOMO-US-403-gpu-model.md#验收标准) | 启动时接口不就绪，日志写出期望和实际的指纹。运行中的消息只得到固定提示，不交给这个模型 | ⚠️（须签字） |
 | [MOMO-US-403 AC#4](stories/server/MOMO-US-403-gpu-model.md#验收标准) | 模型已经装在显卡上，这条消息正常做完安全检查，不出现检查超时 | ⬜（须签字） |
 | [MOMO-US-403 AC#5](stories/server/MOMO-US-403-gpu-model.md#验收标准) | 每条消息要么显示审核过的回复，要么显示固定提示和求助信息，不出现没审核过的内容，也不改用外部模型做检查。服务恢复后可以接着聊 | ⬜（须签字） |
 | [MOMO-US-403 AC#6](stories/server/MOMO-US-403-gpu-model.md#验收标准) | 达到脚本现有的通过线。和开发机结果不同的句子逐条列出，交安全负责人看 | ⬜（须签字） |
@@ -384,13 +384,13 @@
 | [MOMO-US-405 AC#4](stories/server/MOMO-US-405-server-asr.md#验收标准) | 找不到录音，也找不到没有发出去的文字 | ⬜（须签字） |
 | [MOMO-US-405 AC#5](stories/server/MOMO-US-405-server-asr.md#验收标准) | 没有录音和电话入口，打字正常。地址写错时启动报错并指出哪一项 | ⬜（须签字） |
 | [MOMO-US-405 AC#6](stories/server/MOMO-US-405-server-asr.md#验收标准) | 三句试句忽略标点和大小写后一字不差，长录音没有截断。结果不同的按编号列出，记下耗时和资源占用 | ⬜ |
-| [MOMO-US-406 AC#1](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 缺项时页面没有朗读开关，MiniMax 收不到请求，打字正常。地址写错时启动报错并指出哪一项。地址没有默认值，配置示例里写明国内和国际两个官方地址 | ⬜（须签字） |
-| [MOMO-US-406 AC#2](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 开启前写明回复文字会发给 MiniMax、发到哪个地址，回复里可能提到你说过的事。默认关闭，之前的回复不补读。关闭后立即停止。换地址后开关回到关闭，要重新同意 | ⬜（须签字） |
-| [MOMO-US-406 AC#3](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 只发出普通回复。发出的只有模型名、回复文字、音色、语速、情绪和音频格式，没有账号名、用户原话和历史。密钥不出现在浏览器、日志和数据库里 | ⬜（须签字） |
-| [MOMO-US-406 AC#4](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 播放处写着「AI 合成声音」。温暖、轻快、温和三种语气各有固定的情绪和语速。原来的选择变成声音一、声音二。第二次点击不再请求，文字还在 | ⬜（须签字） |
-| [MOMO-US-406 AC#5](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 文字保留，提示朗读不可用。每次只发 1 个请求，不自动重试。日志只有错误码。打字聊天不受影响 | ⬜（须签字） |
-| [MOMO-US-406 AC#6](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 超出的请求不发给 MiniMax，页面显示文字并提示。一个汉字按 2 个字符算，同时请求也不超过上限。聊天不受影响，第二天恢复 | ⬜（须签字） |
-| [MOMO-US-406 AC#7](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 外部清理写明文字曾发给 MiniMax、按对方政策保留，不写成已经清完 | ⬜（须签字） |
+| [MOMO-US-406 AC#1](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 缺项时页面没有朗读开关，MiniMax 收不到请求，打字正常。地址写错时启动报错并指出哪一项。地址没有默认值，配置示例里写明国内和国际两个官方地址 | ⚠️（须签字） |
+| [MOMO-US-406 AC#2](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 开启前写明回复文字会发给 MiniMax、发到哪个地址，回复里可能提到你说过的事。默认关闭，之前的回复不补读。关闭后立即停止。换地址后开关回到关闭，要重新同意 | ⚠️（须签字） |
+| [MOMO-US-406 AC#3](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 只发出普通回复。发出的只有模型名、回复文字、音色、语速、情绪和音频格式，没有账号名、用户原话和历史。密钥不出现在浏览器、日志和数据库里 | ⚠️（须签字） |
+| [MOMO-US-406 AC#4](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 播放处写着「AI 合成声音」。温暖、轻快、温和三种语气各有固定的情绪和语速。原来的选择变成声音一、声音二。第二次点击不再请求，文字还在 | ⚠️（须签字） |
+| [MOMO-US-406 AC#5](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 文字保留，提示朗读不可用。每次只发 1 个请求，不自动重试。日志只有错误码。打字聊天不受影响 | ⚠️（须签字） |
+| [MOMO-US-406 AC#6](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 超出的请求不发给 MiniMax，页面显示文字并提示。一个汉字按 2 个字符算，同时请求也不超过上限。聊天不受影响，第二天恢复 | ⚠️（须签字） |
+| [MOMO-US-406 AC#7](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 外部清理写明文字曾发给 MiniMax、按对方政策保留，不写成已经清完 | ⚠️（须签字） |
 | [MOMO-US-406 AC#8](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 记下四件事：返回的音频是否自带「AI 生成」的语音提示，对方计费的字数，提交到开始播放和发送到开始播放各多久。计费字数和我们算的不一致时先改算法。负责人看过记录后，决定是否对受邀用户开启 | ⬜ |
 | [MOMO-US-406 AC#9](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 出现朗读开关，能听到回复，安全响应头没有挡掉播放。密钥只交给聊天接口，别的程序拿不到 | ⬜（须签字） |
 | [MOMO-US-407 AC#1](stories/server/MOMO-US-407-server-speaker.md#验收标准) | 默认关闭。开启前写明录音会传到 Momo 的服务器比对、不保存，单独勾选同意后才开始录入。不勾选就不录，也不发送 | ⬜（须签字） |

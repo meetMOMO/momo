@@ -12,6 +12,7 @@ import {
   admitModel,
   chatCompletionsProvider,
   createOllamaProvider,
+  minimaxSpeech,
   modelLabel,
   ollamaIntent,
   openaiProvider,
@@ -26,13 +27,13 @@ function safetyModel(step: SafetyStep) {
   return createOllamaProvider(step.own);
 }
 
-// Until the fingerprint passes MOMO-US-209, rules still label every turn. Only a developer can opt into a trial.
+// Until the fingerprint passes MOMO-US-209, rules still label every turn, unless the operator declared a trial.
 function mountIntent(engine: Engine, ollama: OwnStep, intent: NonNullable<Config['local']>['intent']) {
   if (!intent) return;
   const { model, timeoutMs, trial } = intent;
   if (timeoutMs) engine.intentTimeoutMs = timeoutMs;
   void admitModel('intent', ollama.origin, model, { trial }).then(admission => {
-    if (admission.use) engine.intent = ollamaIntent(ollama.origin, model, ollama.model);
+    if (admission.use) engine.intent = ollamaIntent(ollama.origin, model, ollama.model, ollama.keepAlive);
     logger[admission.use && admission.reason === 'approved' ? 'info' : 'warn']('intent_model', {
       model,
       reason: admission.reason,
@@ -41,11 +42,22 @@ function mountIntent(engine: Engine, ollama: OwnStep, intent: NonNullable<Config
   });
 }
 
+// Reading aloud through an outside service (MOMO-US-406). A chat works without it, so a missing setting is only named.
+const speechTimeoutMs = 30_000;
+function mountSpeech(engine: Engine, { step, missing }: NonNullable<Config['server']>['speech']) {
+  if (missing.length) logger.warn('speech_settings_incomplete', { missing: missing.join(' ') });
+  if (!step) return;
+  engine.externalSpeech = minimaxSpeech(step);
+  engine.channels.speech = true;
+  engine.speechTimeoutMs = speechTimeoutMs;
+}
+
 // The composition root. Each profile in the configuration mounts its own engine and routes; nothing below
 // reads the environment. Without a profile the API serves only its health and probe endpoints.
 export function composeApi(app: Hono, db: Database, config: Config) {
   const runners: ReturnType<typeof startRunner>[] = [];
   const timers: NodeJS.Timeout[] = [];
+  const checks: (() => Promise<void>)[] = [];
   const tune = (engine: Engine) => {
     if (config.engine.recheckMs) engine.recheckMs = config.engine.recheckMs;
     if (config.engine.build) engine.build = config.engine.build;
@@ -119,7 +131,8 @@ export function composeApi(app: Hono, db: Database, config: Config) {
     engine.safety = safety.provider;
     engine.hosted = true;
     engine.budget = serverBudget;
-    mountIntent(engine, safety, server.intent);
+    mountIntent(engine, server.models.safety.own, server.intent);
+    mountSpeech(engine, server.speech);
     if (server.asrOrigin) engine.transcribe = selfHostedTranscribe(server.asrOrigin);
     if (server.support)
       engine.support = {
@@ -136,8 +149,13 @@ export function composeApi(app: Hono, db: Database, config: Config) {
     const runner = startRunner(engine);
     runners.push(runner);
     const { key, idleMs, maxMs } = server.session;
-    const { warmup } = safety;
-    void warmup?.();
+    const { warmup, modelStatus, keepLoaded } = safety;
+    void warmup();
+    if (server.models.safety.own.keepAlive === -1) timers.push(setInterval(() => void keepLoaded(), 30_000));
+    // An Ollama that is down leaves the chat with its fixed notices. A different model must not start serving.
+    checks.push(async () => {
+      if ((await modelStatus()).state === 'missing') throw new Error('unexpected safety model');
+    });
     app.route('/api/local', chatRoutes(engine, { local: true, key, warmup, server: { idleMs, maxMs } }, runner.wake));
   }
 
@@ -158,8 +176,9 @@ export function composeApi(app: Hono, db: Database, config: Config) {
       engine.localSpeech = local.speech;
       engine.channels.speech = true;
     }
+    mountSpeech(engine, local.externalSpeech);
     engine.preferOpenai = local.preferOpenai;
-    mountIntent(engine, ollama, local.intent);
+    mountIntent(engine, local.ollama, local.intent);
     if (local.openai)
       try {
         engine.openai = openaiProvider(local.openai);
@@ -178,6 +197,9 @@ export function composeApi(app: Hono, db: Database, config: Config) {
   }
 
   return {
+    async ready() {
+      for (const check of checks) await check();
+    },
     async stop() {
       for (const timer of timers) clearInterval(timer);
       await Promise.all(runners.map(runner => runner.stop()));

@@ -65,7 +65,7 @@ import {
   type ReplyFeedback,
   type TurnAccepted
 } from '@meetmomo/momo-contract';
-import { ticket, speechConsent, streamAudio } from './speech.js';
+import { readsOnce, speechConsent, speechOn, streamAudio, ticket } from './speech.js';
 import { speakerEmbedding, transcribe } from './local-voice.js';
 import { inbox, greetingConsent } from './greetings.js';
 import { changePassword, localLogin } from './local-account.js';
@@ -248,8 +248,10 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   }
   app.put('/speech', async c => {
     if (!engine.channels.speech) throw new Denied(404);
-    const { enabled } = z.strictObject({ enabled: z.boolean() }).parse(await c.req.json());
-    await authorized(db, c.get('session'), (tx, a) => speechConsent(tx, a, enabled));
+    const { enabled, receiver } = z
+      .strictObject({ enabled: z.boolean(), receiver: z.string().max(200).optional() })
+      .parse(await c.req.json());
+    await authorized(db, c.get('session'), (tx, a) => speechConsent(engine, tx, a, enabled, receiver));
     return c.body(null, 204);
   });
   app.post('/speech/:reply', async c =>
@@ -276,12 +278,13 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
           ...engine.channels,
           ...(config.local || engine.transcribe ? { input: !!engine.transcribe } : {}),
           ...(engine.localSpeech ? { localSpeech: true } : {}),
+          ...(engine.externalSpeech ? { speechReceiver: engine.externalSpeech.target } : {}),
           ...(engine.transcribe && engine.speakerEmbedding && engine.speakerModel
             ? { speaker: engine.speakerModel }
             : {})
         },
         greeting: a.greeting && engine.channels.greeting,
-        speech: a.speech && engine.channels.speech,
+        speech: speechOn(engine, a),
         paused: !!a.paused_at,
         timezone: a.timezone,
         inbox: engine.channels.greeting ? await inbox(tx) : []
@@ -559,7 +562,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
       return {
         registered,
         zone: a.memory ? a.timezone : null,
-        speechVersion: engine.localSpeech && a.speech ? a.speech_version : undefined
+        speechVersion: readsOnce(engine) && speechOn(engine, a) ? a.speech_version : undefined
       };
     });
     requireAdmission(engine, s.user);

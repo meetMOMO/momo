@@ -30,6 +30,9 @@ const table = {
     speechLocal: '本机自动朗读新回复',
     speechSynthetic: '自动朗读新回复',
     speechHint: '在此设备上立即生效。关闭后仍可手动朗读。',
+    outsideVoices: { Serena: '声音一', Vivian: '声音二' },
+    outsideHint: (host: string) =>
+      `打开后，新回复的文字会发给 MiniMax（${host}）合成声音，里面可能提到你说过的事。之前的回复不会补读，关闭后马上停止。`,
     stale: '其他窗口更新了资料。请取消后重新打开设置。',
     errors: {
       invalidName: '名称请以文字或数字开头，可包含空格、点、短横线和下划线。',
@@ -65,6 +68,9 @@ const table = {
     speechLocal: 'Read new replies aloud on this device',
     speechSynthetic: 'Read new replies aloud',
     speechHint: 'Applies immediately on this device. Manual playback stays available.',
+    outsideVoices: { Serena: 'Voice 1', Vivian: 'Voice 2' },
+    outsideHint: (host: string) =>
+      `When this is on, the text of new replies goes to MiniMax (${host}) to be turned into speech. It may mention things you told Momo. Earlier replies are not read, and turning it off stops right away.`,
     stale: 'Another window updated the profile. Cancel and reopen settings.',
     errors: {
       invalidName: 'The name must start with a letter or number and may include spaces, dots, hyphens and underscores.',
@@ -122,6 +128,9 @@ export function AgentPanel({
   const [error, setError] = useState<ErrorCode>();
   const stale = agent.version !== draft.version;
   const errorMessage = stale ? text.stale : error && text.errors[error];
+  // An outside voice says where the text goes before anyone turns it on (MOMO-US-406).
+  const outside = speech.mode === 'external' && speech.receiver ? new URL(speech.receiver).host : undefined;
+  const voices = outside ? text.outsideVoices : text.voices;
   const speechLabel = speech.mode === 'local' ? text.speechLocal : text.speechSynthetic;
   useEffect(() => {
     const element = dialog.current!;
@@ -133,7 +142,7 @@ export function AgentPanel({
     setSpeechBusy(true);
     setError(undefined);
     try {
-      await api('/speech', 'PUT', { enabled });
+      await api('/speech', 'PUT', { enabled, ...(enabled && outside ? { receiver: speech.receiver } : {}) });
       speechChanged(enabled);
       announceChange('speech');
     } catch {
@@ -251,7 +260,7 @@ export function AgentPanel({
                 >
                   {agentVoices.map(voice => (
                     <option key={voice} value={voice}>
-                      {text.voices[voice]}
+                      {voices[voice]}
                     </option>
                   ))}
                 </select>
@@ -259,7 +268,7 @@ export function AgentPanel({
               {speech.available && (
                 <label className="agent-preference">
                   {speechLabel}
-                  <small id="agent-speech-hint">{text.speechHint}</small>
+                  <small id="agent-speech-hint">{outside ? text.outsideHint(outside) : text.speechHint}</small>
                   <input
                     type="checkbox"
                     aria-label={speechLabel}

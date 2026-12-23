@@ -33,7 +33,6 @@ test.each([
   'MOMO_LOCAL_INPUT',
   'MOMO_LOCAL_SPEECH',
   'MOMO_LOCAL_SPEAKER_MODEL',
-  'MOMO_UNDERSTAND_TRIAL',
   'MOMO_ADMISSION_TRUST',
   'MOMO_ADMISSION_PROFILE_FILE',
   'MOMO_ADMISSION_COHORT',
@@ -57,4 +56,8 @@ test('401.1 · 只把启动设置问题当作可直接打印的错误，别的�
       throw new TypeError('a bug');
     })
   ).toThrow(TypeError);
+});
+
+test('403 · 调试服务器可以试用未通过评估的理解模型', () => {
+  expect(checkProfile({ ...server, MOMO_UNDERSTAND_TRIAL: 'true' })).toEqual({ server: true, problems: [] });
 });

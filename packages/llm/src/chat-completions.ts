@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { Blocked } from '@meetmomo/momo-core';
 import { companion, type Format, type Message } from './companion.js';
-import { endpointProblem, serviceAt } from './endpoint.js';
+import { endpointProblem, networkCode, neverSent, serviceAt } from './endpoint.js';
 import { Indeterminate, personalTiming, Unsent, type Provider, type Report } from './provider.js';
 import { logger } from '@meetmomo/momo-probe/log';
 
@@ -25,9 +25,6 @@ const failure = z.object({
   error: z.object({ code: z.string().nullish(), type: z.string().nullish() }).nullish()
 });
 const blockedCode = /^data_?inspection_?failed$/i;
-// The connection was never made, or the other side could not prove who it is.
-const unreachable =
-  /^(?:ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|UND_ERR_CONNECT_TIMEOUT|ERR_TLS_CERT_ALTNAME_INVALID|(?:CERT|DEPTH_ZERO|SELF_SIGNED|UNABLE_TO)_[A-Z_]+)$/;
 
 export function chatCompletionsProvider({ baseUrl, apiKey, model }: ExternalStep): Provider {
   if (endpointProblem(baseUrl) || !apiKey || !model) throw new Error('Invalid external model step');
@@ -63,11 +60,9 @@ export function chatCompletionsProvider({ baseUrl, apiKey, model }: ExternalStep
           : { max_tokens: 768 })
       })
     }).catch((error: unknown) => {
-      // fetch keeps the reason in `cause`. A code says enough for the log and holds no address.
-      const { code } = ((error as Error).cause ?? {}) as { code?: unknown };
-      const reason = signal.aborted ? 'aborted' : typeof code === 'string' ? code : 'network';
-      logger.warn('external_request_failed', { step, service, code: reason });
-      throw unreachable.test(reason) ? new Unsent() : new Indeterminate();
+      const code = signal.aborted ? 'aborted' : networkCode(error);
+      logger.warn('external_request_failed', { step, service, code });
+      throw neverSent(code) ? new Unsent() : new Indeterminate();
     });
     const body: unknown = await response.json().catch(() => {
       // Answered, then cut off: it may have been charged.

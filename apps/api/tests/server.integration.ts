@@ -22,6 +22,8 @@ const worker = file('../../worker/dist/index.js');
 const accounts = file('../dist/accounts.js');
 
 type Env = Record<string, string>;
+// The model the receivers claim to serve. It passed no evaluation.
+const digest = 'ab'.repeat(32);
 
 function launch(t: TestContext, args: string[], env: Env, input?: string) {
   const child = spawn(process.execPath, args, { env, stdio: 'pipe' });
@@ -60,6 +62,7 @@ async function freePort() {
 async function receiver(t: TestContext) {
   const calls: { step: string; input: string; path: string }[] = [];
   const asked: string[] = [];
+  const state = { digest };
   const server = createServer(async (request, response) => {
     asked.push(request.url!);
     let raw = '';
@@ -67,7 +70,8 @@ async function receiver(t: TestContext) {
     const body = raw ? JSON.parse(raw) : {};
     const send = (payload: unknown) =>
       response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(payload));
-    if (request.url === '/api/tags') return send({ models: [{ name: 'qwen3:8b', size: 1, digest: 'unapproved' }] });
+    if (request.url === '/api/tags') return send({ models: [{ name: 'qwen3:8b', size: 1, digest: state.digest }] });
+    if (request.url === '/api/ps') return send({ models: [{ name: 'qwen3:8b' }] });
     const own = request.url === '/api/chat';
     if (own && !body.messages.length) return send({ model: body.model, done: true });
     const step = own ? (body.format.properties.label ? 'screen' : 'review') : 'generation';
@@ -96,7 +100,7 @@ async function receiver(t: TestContext) {
     server.closeAllConnections();
     server.close();
   });
-  return { origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, calls, asked };
+  return { origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, calls, asked, state };
 }
 
 // Everything a server start needs, and nothing inherited from the shell that runs the tests.
@@ -111,6 +115,7 @@ function serverEnv(models = 'http://127.0.0.1:9'): Env {
     MOMO_SAFETY_PROVIDER: 'local',
     MOMO_SAFETY_BASE_URL: models,
     MOMO_SAFETY_MODEL: 'qwen3:8b',
+    MOMO_OLLAMA_DIGEST: digest.slice(0, 12),
     MOMO_INTENT_MODEL: 'qwen3:8b'
   };
 }
@@ -253,7 +258,6 @@ test('401.1 · 只错一项也不启动：密钥缺失、太短、是开发密�
         ['MOMO_LOCAL_INPUT', 'mlx'],
         ['MOMO_LOCAL_SPEECH', '1.7b'],
         ['MOMO_LOCAL_SPEAKER_MODEL', 'campplus'],
-        ['MOMO_UNDERSTAND_TRIAL', 'true'],
         ['MOMO_ADMISSION_TRUST', '/nowhere']
       ] as const
     ).map(([name, value]): [Env, RegExp] => [{ [name]: value }, new RegExp(`${name} 和 MOMO_PROFILE=server 冲突`)])
@@ -309,11 +313,11 @@ test('401.1 · 后台任务缺数据库连接或开着合成开关时退出并�
   const conflicting = await run(t, [worker], {
     MOMO_PROFILE: 'server',
     DATABASE_URL: process.env.TEST_WORKER_URL!,
-    MOMO_UNDERSTAND_TRIAL: 'true',
+    MOMO_LOCAL_SPEECH: '1.7b',
     PORT: String(await freePort())
   });
   assert.equal(conflicting.code, 1, conflicting.output);
-  assert.match(conflicting.stderr, /MOMO_UNDERSTAND_TRIAL 和 MOMO_PROFILE=server 冲突/);
+  assert.match(conflicting.stderr, /MOMO_LOCAL_SPEECH 和 MOMO_PROFILE=server 冲突/);
 });
 
 test('401.2 · 不部署模拟服务也能就绪，/api/chat 和 /api/probe 不存在，仓库里的测试账号登不进', async t => {
@@ -362,6 +366,52 @@ test('403 · 后台任务的人物和习惯识别只连安全检查的千问，�
   assert.equal(outside.code, 1, outside.output);
   assert.match(outside.stderr, /人物和习惯识别的 MOMO_SAFETY_BASE_URL 只能填本机或内网服务的地址/);
   assert.ok(!outside.output.includes('models.example.com'), outside.output);
+});
+
+test('403 · 打开试用后，接口和后台任务都用未通过评估的模型，日志写明是试用', async t => {
+  const own = await receiver(t);
+  const env = { ...serverEnv(own.origin), MOMO_EXTRACT_MODEL: 'qwen3:8b', MOMO_UNDERSTAND_TRIAL: 'true' };
+  const server = await start(t, env);
+  const background = await start(t, { ...env, DATABASE_URL: process.env.TEST_WORKER_URL! }, worker);
+  for (const [program, event] of [
+    [server, 'intent_model'],
+    [background, 'extraction_model']
+  ] as const) {
+    const line = new RegExp(`"level":"warn","event":"${event}","model":"qwen3:8b","reason":"trial","used":true`);
+    for (let i = 0; i < 100 && !line.test(program.output()); i++) await delay(20);
+    assert.match(program.output(), line);
+  }
+});
+
+test('403.3 · 千问不是登记的那一份时不就绪；运行中换掉后只给固定提示，不把消息交给它，换回来就恢复', async t => {
+  const own = await receiver(t);
+  const env = serverEnv(own.origin);
+  own.state.digest = 'cd'.repeat(32);
+  const port = await freePort();
+  const waiting = launch(t, [api], { ...env, PORT: String(port) });
+  const readiness = () =>
+    fetch(`http://127.0.0.1:${port}/health/ready`).then(
+      response => response.status,
+      () => 0
+    );
+  for (let i = 0; i < 200 && !(await readiness()); i++) await delay(50);
+  assert.equal(await readiness(), 503);
+  assert.match(waiting.output(), /"event":"model_digest_mismatch".*"expected":"abababababab","found":"cdcdcdcdcdcd"/);
+  own.state.digest = digest;
+  assert.equal(await readiness(), 200);
+  await waiting.stop();
+
+  const owner = await open(t, env);
+  const server = await start(t, env);
+  const cookie = await signIn(server.request, owner.name, owner.password);
+  const id = await conversation(server.request, cookie);
+  assert.equal((await reply(server.request, cookie, id, '今天散步')).kind, 'normal');
+  const before = own.calls.length;
+  own.state.digest = 'cd'.repeat(32);
+  assert.equal((await reply(server.request, cookie, id, '换掉模型以后')).kind, 'fault');
+  assert.equal(own.calls.length, before);
+  own.state.digest = digest;
+  assert.equal((await reply(server.request, cookie, id, '换回来以后')).kind, 'normal');
 });
 
 test('405 · 录音只进配置的内网服务，故障时不重试、不跟随跳转，转写文字照常分流', async t => {

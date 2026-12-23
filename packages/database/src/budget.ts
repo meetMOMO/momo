@@ -70,6 +70,45 @@ export function finishAttempt(db: Database, a: Attempt, outcome: Outcome, tokens
   );
 }
 
+// Reading aloud through an outside service is paid by the character (MOMO-US-406). It has one daily limit for the whole
+// server and takes nothing from the calls a chat needs. The usage row serializes simultaneous requests.
+const characterScope = 'characters/speech';
+export type SpeechAttempt = { id: string; user: string; day: string; characters: number };
+export async function reserveSpeech(
+  tx: Transaction,
+  user: string,
+  operation: string,
+  version: string,
+  characters: number,
+  limit: number,
+  timezone: string,
+  at: Date
+) {
+  const day = budgetDay(at, timezone);
+  if (!Number.isSafeInteger(characters) || characters <= 0) throw new Error('invalid speech estimate');
+  await tx.execute(
+    sql`insert into daily_usage(day,scope) values (${day},${characterScope}) on conflict(day,scope) do nothing`
+  );
+  const taken = await tx.execute(sql`update daily_usage set units=units+${characters}
+    where day=${day} and scope=${characterScope} and units+${characters}<=${limit}`);
+  if (!taken.rowCount) return 'exhausted';
+  const id = crypto.randomUUID();
+  await tx.execute(sql`insert into call_attempts(id,user_id,operation,purpose,version,reserved_at,timezone,day,estimate,outcome)
+    values(${id},${user},${operation},'speech',${version},${at},${timezone},${day},1,'started')`);
+  return { id, user, day, characters } satisfies SpeechAttempt;
+}
+// Once. What the service billed replaces the estimate. An unknown amount leaves the estimate counted.
+export function finishSpeech(db: Database, a: SpeechAttempt, outcome: Outcome, characters?: number) {
+  return asUser(db, a.user, async tx => {
+    const settled =
+      await tx.execute(sql`update call_attempts set outcome=${outcome},amount=${outcome === 'unknown' ? null : 1},
+      characters=${characters ?? null} where id=${a.id} and outcome='started'`);
+    if (settled.rowCount && characters !== undefined)
+      await tx.execute(sql`update daily_usage set units=greatest(units+${characters - a.characters},0)
+        where day=${a.day} and scope=${characterScope}`);
+  });
+}
+
 // Process a verified billing receipt against the original date. No incoming date, scope or rate is trusted.
 export function settle(db: Database, user: string, id: string, receipt: string, amount: number) {
   if (!Number.isSafeInteger(amount) || amount < 0 || !receipt) throw new Error('invalid receipt');

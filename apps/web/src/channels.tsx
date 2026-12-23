@@ -198,11 +198,13 @@ const speakerRelationLabels = {
 } satisfies Record<'zh-CN' | 'en', Record<RelationType, string>>;
 
 export const tabId = crypto.randomUUID();
-export type SpeechMode = false | 'local' | 'synthetic';
+// `external` sends each new reply to an outside voice service (MOMO-US-406), once the user agreed to its address.
+export type SpeechMode = false | 'local' | 'synthetic' | 'external';
 export type SpeechState = {
   available: boolean;
   enabled: boolean;
   mode: Exclude<SpeechMode, false>;
+  receiver?: string;
 };
 export function announceChange(type: 'account' | 'agent' | 'speech' | 'conversation' | 'onboarding' = 'account') {
   const bus = new BroadcastChannel(accountChannel);
@@ -263,8 +265,9 @@ export function ChannelsPanel({
         if (serverBuild || !local || !next.available.input || (model !== 'campplus' && model !== 'eres2netv2'))
           delete next.available.speaker;
         onSpeakerModel?.(next.available.speaker);
-        const mode = next.available.localSpeech || localChat ? 'local' : 'synthetic';
-        onSpeech({ available: next.available.speech, enabled: next.speech, mode });
+        const receiver = next.available.speechReceiver;
+        const mode = receiver ? 'external' : next.available.localSpeech || localChat ? 'local' : 'synthetic';
+        onSpeech({ available: next.available.speech, enabled: next.speech, mode, receiver });
         onAudio(next.available.speech && next.speech ? mode : false);
         setStatus(next);
       } catch {

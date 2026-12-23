@@ -42,7 +42,10 @@ if (import.meta.main) {
   const mock = config.mockOrigin;
   // A server has no simulated receiver to wait for and no synthetic request to run.
   const app = config.server
-    ? health(async () => checkDatabase(db, 'api'))
+    ? health(async () => {
+        await checkDatabase(db, 'api');
+        await composed.ready();
+      })
     : probeApi(
         async () => {
           await checkDatabase(db, 'api');
@@ -51,7 +54,7 @@ if (import.meta.main) {
         },
         () => runProbe(db, mock)
       );
-  const composed = composeApi(app, db, config);
+  const composed: ReturnType<typeof composeApi> = composeApi(app, db, config);
   const server = serve({ fetch: app.fetch, ...config.listen });
   for (const signal of ['SIGTERM', 'SIGINT'])
     process.once(signal, async () => {

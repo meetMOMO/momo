@@ -709,7 +709,10 @@ function Transcript({
                 expire={expireFeedback}
                 unsavedNotice={unsavedNotice}
                 playing={playing}
-                narration={pending ? 'pending' : playing ? speech.narration : undefined}
+                // An outside voice takes seconds to answer, so the text never waits for it.
+                narration={
+                  audio === 'external' ? undefined : pending ? 'pending' : playing ? speech.narration : undefined
+                }
                 read={
                   readable && (audio === 'synthetic' || playing)
                     ? () => (playing ? speech.stop() : void speech.speak(item.reply_id))
