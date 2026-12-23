@@ -232,8 +232,7 @@ test('401.1 · 缺数据库连接、签名密钥和模型设置时，接口退�
     'MOMO_SESSION_KEY',
     'MOMO_REPLY_BASE_URL',
     'MOMO_REPLY_API_KEY',
-    'MOMO_REPLY_MODEL',
-    'MOMO_SAFETY_PROVIDER'
+    'MOMO_REPLY_MODEL'
   ])
     assert.ok(
       problemLines(started.stderr).some(line => line.includes(name)),
@@ -366,6 +365,37 @@ test('403 · 后台任务的人物和习惯识别只连安全检查的千问，�
   assert.equal(outside.code, 1, outside.output);
   assert.match(outside.stderr, /人物和习惯识别的 MOMO_SAFETY_BASE_URL 只能填本机或内网服务的地址/);
   assert.ok(!outside.output.includes('models.example.com'), outside.output);
+});
+
+test('403 · 默认不做安全检查：消息直接去生成，关键词仍给求助提示，记录写明没有检查过', async t => {
+  const own = await receiver(t);
+  const env = Object.fromEntries(
+    Object.entries(serverEnv(own.origin)).filter(([name]) => !/SAFETY|OLLAMA|INTENT/.test(name))
+  );
+  const owner = await open(t, env);
+  const server = await start(t, env);
+  assert.match(server.output(), /"level":"warn","event":"safety_checks_off"/);
+  assert.match(server.output(), /"event":"server_profile",[^\n]*"safety":"off"/);
+  const cookie = await signIn(server.request, owner.name, owner.password);
+  const id = await conversation(server.request, cookie);
+  assert.equal((await reply(server.request, cookie, id, '今天散步')).kind, 'normal');
+  assert.equal((await reply(server.request, cookie, id, '我想自杀')).kind, 'crisis');
+  // One request for the ordinary message. Nothing for the other one, and no check for either.
+  assert.deepEqual(
+    own.calls.map(call => call.step),
+    ['generation']
+  );
+  const read = operator(t);
+  assert.deepEqual(
+    await read(owner.name, sql`select kind,screen,screen_keyword,screen_version,policy from turns order by source_no`),
+    [
+      { kind: 'normal', screen: null, screen_keyword: false, policy: 'unchecked' },
+      { kind: 'crisis', screen: null, screen_keyword: true, policy: 'unchecked' }
+    ].map(row => ({ ...row, screen_version: 'off/keyword-3/route-2' }))
+  );
+  assert.deepEqual(await read(owner.name, sql`select distinct purpose from call_attempts`), [
+    { purpose: 'generation' }
+  ]);
 });
 
 test('403 · 打开试用后，接口和后台任务都用未通过评估的模型，日志写明是试用', async t => {

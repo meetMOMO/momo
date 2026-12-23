@@ -11,6 +11,7 @@ usage='用法：./momo.sh <命令>
   backup             现在做一份加密备份
   status             看版本、程序、数据库和备份的状态
   account <账号名>   开一个账号，口令只显示一次
+  models <版本>      下载自托管的千问，并核对是不是测试过的那一份。只在装千问的服务器上用
   logs [服务]        看日志'
 
 say() { printf '%s\n' "$*"; }
@@ -62,6 +63,53 @@ images() {
   done
 }
 
+# Before the first start: is there room beside whatever else runs here? Linux only, which is where it matters.
+room() {
+  local port left need
+  if command -v ss >/dev/null; then
+    for port in "${MOMO_HTTP_PORT:-80}" "${MOMO_HTTPS_PORT:-443}"; do
+      [ -z "$(ss -ltnH "sport = :$port")" ] || fail "这台服务器的 $port 端口已经被别的程序占用，没有部署，也没有动它。"
+    done
+  fi
+  [ -r /proc/meminfo ] || return 0
+  left=$(awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo)
+  # What the services may take together, and some more for the others.
+  need=3584
+  ! has_models || need=8192
+  [ "$left" -ge "$need" ] || fail "这台服务器只剩 $left MB 内存，至少要有 $need MB，才够 Momo 用又不影响别的程序。没有部署。"
+}
+
+# Is the model on this server too? Docker Compose reads the same line.
+has_models() { [ -n "$(models_service)" ]; }
+models_service() {
+  case ",$(setting COMPOSE_PROFILES)," in
+    *,gpu,*) say ollama ;;
+    *,cpu,*) say ollama-cpu ;;
+  esac
+}
+model_ready() {
+  dc "$1" exec -T "$(models_service)" ollama list </dev/null 2>/dev/null |
+    awk -v name="$(setting MOMO_SAFETY_MODEL)" -v id="$(setting MOMO_OLLAMA_DIGEST)" \
+      '$1 == name && index(id, $2) == 1 { found = 1 } END { exit !found }'
+}
+start_models() {
+  local service
+  service=$(models_service)
+  dc "$1" up -d --wait --wait-timeout 120 "$service" </dev/null >/dev/null 2>&1 && return 0
+  dc "$1" logs --no-log-prefix --tail 5 "$service" 2>&1 | sed 's/^/    /' >&2 || true
+  return 1
+}
+models() {
+  local version=$1 name
+  has_models || fail '这台服务器不装千问。要装的话，在 .env 里填 COMPOSE_PROFILES=gpu（有显卡）或 cpu。'
+  name=$(setting MOMO_SAFETY_MODEL)
+  say "下载 ${name}，约 5 GB…"
+  dc "$version" run --rm --no-deps -T ollama-pull "$name" </dev/null >/dev/null 2>&1 || fail "$name 没有下载成功，再运行一次会接着下。"
+  start_models "$version" || fail '千问没有起来，原因见上面。用显卡时请检查驱动和 nvidia-container-toolkit。'
+  model_ready "$version" || fail "下载到的 $name 和 MOMO_OLLAMA_DIGEST 不是同一份，不能用。"
+  say "$name 已就绪，和测试过的是同一份。"
+}
+
 # Everything there is to fix, in one go. No value is ever printed.
 check() {
   local version=$1 problems='' name value host
@@ -75,7 +123,11 @@ check() {
   done
   [[ $(setting MOMO_BACKUP_KEY) =~ ^[0-9a-f]{64}$ ]] || problems+='- MOMO_BACKUP_KEY 没填，或者不是 64 位十六进制数字'$'\n'
   value=$(setting MOMO_DOMAIN)
-  [[ $value =~ ^[A-Za-z0-9.-]+$ ]] || problems+='- MOMO_DOMAIN 没填，或者不是单独的域名（不带 https:// 和路径）'$'\n'
+  if ! [[ $value =~ ^[A-Za-z0-9.-]+$ ]]; then
+    problems+='- MOMO_DOMAIN 没填，或者不是单独的域名或 IP（不带 https:// 和路径）'$'\n'
+  elif [[ $value =~ ^(0|10|127|169\.254|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\. ]] && ! [[ $value =~ [A-Za-z] ]]; then
+    problems+='- MOMO_DOMAIN 填的是内网 IP，申请不到证书，要填公网 IP'$'\n'
+  fi
   value=$(dc "$version" run --rm --no-deps -T api node --input-type=module -e '
     const { loadConfig } = await import("/momo/apps/api/dist/config.js");
     try { loadConfig(process.env); } catch (error) {
@@ -126,22 +178,32 @@ explain() { dc "$1" logs --no-log-prefix --tail 15 api worker web 2>&1 | sed 's/
 # Neither stops a deployment: both can be put right while the programs run.
 look() {
   local version=$1 domain port
-  dc "$version" exec -T api node --input-type=module -e '
-    const at = process.env.MOMO_SAFETY_BASE_URL.replace(/\/+$/, "") + "/api/tags";
-    await fetch(at, { signal: AbortSignal.timeout(5000) }).then(r => { if (!r.ok) throw 0; });
-    ' </dev/null >/dev/null 2>&1 || say '注意：连不上自己的千问。它恢复以前，每条消息都只会得到固定提示。'
+  case $(setting MOMO_SAFETY_PROVIDER) in
+    local) ;;
+    *) say '注意：安全检查没有打开，只适合虚构账号调试。正式上线前要填 MOMO_SAFETY_PROVIDER=local。' ;;
+  esac
+  if [ -n "$(setting MOMO_SAFETY_BASE_URL)" ]; then
+    dc "$version" exec -T api node --input-type=module -e '
+      const at = process.env.MOMO_SAFETY_BASE_URL.replace(/\/+$/, "") + "/api/tags";
+      await fetch(at, { signal: AbortSignal.timeout(5000) }).then(r => { if (!r.ok) throw 0; });
+      ' </dev/null >/dev/null 2>&1 ||
+      say '注意：连不上自己的千问。打开安全检查时，它恢复以前每条消息都只会得到固定提示；没打开时，只是意图、人物和习惯退回规则。'
+  fi
+  if [ "$(models_service)" = ollama ] && dc "$version" exec -T ollama ollama ps </dev/null 2>/dev/null | grep -q CPU; then
+    say '注意：千问没有全部放进显卡，会很慢。运行 nvidia-smi 看显存是不是被别的程序占了。'
+  fi
   command -v curl >/dev/null || return 0
   domain=$(setting MOMO_DOMAIN)
   port=${MOMO_HTTPS_PORT:-443}
   # The first certificate can take a minute.
   for _ in $(seq 30); do
-    if curl -fsS ${MOMO_CURL_INSECURE:+-k} -o /dev/null --max-time 5 --resolve "$domain:$port:127.0.0.1" "https://$domain:$port/" 2>/dev/null; then
+    if curl -fsS ${MOMO_CURL_INSECURE:+-k} -o /dev/null --max-time 5 --connect-to "$domain:$port:127.0.0.1:$port" "https://$domain:$port/" 2>/dev/null; then
       say "网页：https://$domain"
       return 0
     fi
     sleep 2
   done
-  say "注意：程序已经在运行，但 https://$domain 还打不开。请检查域名有没有解析到这台服务器，80 和 443 端口有没有放行。"
+  say "注意：程序已经在运行，但 https://$domain 还打不开。请检查域名或 IP 是不是这台服务器的，80 和 443 端口有没有放行。"
 }
 
 deploy() {
@@ -151,6 +213,7 @@ deploy() {
   now=$(saved current)
   say '检查设置…'
   check "$next"
+  [ -n "$now" ] || room
   say '启动数据库…'
   dc "$next" up -d --wait --wait-timeout 120 postgres </dev/null || fail '数据库没有起来，程序没有变。用 ./momo.sh logs postgres 看原因。'
   psql "$next" -f - <roles.sql >/dev/null || fail '数据库的角色没有设好，程序没有变。'
@@ -160,6 +223,11 @@ deploy() {
     say '备份…'
     backup "$next" "before-$next" || fail "备份没有成功，所以没有开始迁移。${now:+仍在运行 ${now}。}"
     say "备份在 $made"
+  fi
+  if has_models; then
+    say '启动千问…'
+    start_models "$next" || fail "千问没有起来，没有开始迁移，原因见上面。用显卡时请检查驱动和 nvidia-container-toolkit。${now:+仍在运行 ${now}。}"
+    model_ready "$next" || fail "千问还没有下载，或者不是登记的那一份。先运行 ./momo.sh models ${next}。${now:+仍在运行 ${now}。}"
   fi
   say '迁移数据库…'
   if ! dc "$next" run --rm --no-deps -T migrate </dev/null >state/migrate.log 2>&1 ||
@@ -236,6 +304,10 @@ status() {
   say "版本：${now}（上一个：$(saved previous | grep . || say 无)）"
   dc "$now" ps --format 'table {{.Service}}\t{{.Status}}'
   say "迁移：$(applied "$now" || say 读不出) 条已生效"
+  case $(setting MOMO_SAFETY_PROVIDER) in
+    local) say '安全检查：开' ;;
+    *) say '安全检查：关（只限虚构账号调试）' ;;
+  esac
   last=$(find backups -name '*.momo' 2>/dev/null | sort | tail -n 1)
   say "最近的备份：${last:-没有}"
   say "磁盘剩余：$(df -h . | awk 'NR == 2 { print $4 }')"
@@ -252,15 +324,19 @@ status() {
 command=${1:-}
 [ $# -eq 0 ] || shift
 case $command:$# in
-  secrets:0 | backup:0 | rollback:0 | status:0 | deploy:1 | account:1 | logs:0 | logs:1) need_env ;;
+  secrets:0 | backup:0 | rollback:0 | status:0 | models:1 | deploy:1 | account:1 | logs:0 | logs:1) need_env ;;
   *) fail "$usage" ;;
 esac
 [ "$command" = secrets ] || need_docker
-case $command in secrets | deploy) ;; *) need_version ;; esac
-case $command in secrets | deploy | rollback | backup) lock ;; esac
+case $command in secrets | deploy | models) ;; *) need_version ;; esac
+case $command in secrets | deploy | models | rollback | backup) lock ;; esac
 case $command in
   secrets) secrets ;;
   deploy) deploy "$1" ;;
+  models)
+    images "$1"
+    models "$1"
+    ;;
   rollback) rollback ;;
   backup)
     backup "$(saved current)" manual || fail '备份没有成功。'

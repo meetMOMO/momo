@@ -37,6 +37,8 @@ signoff: [1, 3, 4, 5, 6, 7, 8, 9]
 
 ## 设计要点
 
+- 安全检查由 `MOMO_SAFETY_PROVIDER` 开关，调试阶段默认关闭，见[决策 D-22](../../decisions.md#d-22-安全检查做成开关调试阶段默认不检查)。本故事的验收都在打开时做。
+- 没有显卡时可以用 `COMPOSE_PROFILES=cpu` 跑千问，只用于后台的人物和习惯识别。2026-12-23 在 02 号服务器上，3 个虚拟核每秒写约 3 个 token，一句话约 30 秒，见[实测](../../plans/2026-12-22-server-version.md#部署在-02-号)。
 - [安全检查用的千问](../../../packages/llm/src/ollama.ts)按 `MOMO_OLLAMA_DIGEST` 核对指纹，服务器模式必填，每次检查前都核对。Ollama 连不上时服务仍算就绪，聊天给固定提示。
 - [服务器配置](../../../deploy/server/.env.example)已将 `MOMO_INTENT_MODEL` 设为 `qwen3:8b`，复用安全检查的内网地址。[启动时](../../../apps/api/src/compose.ts)按 [209](../release/MOMO-US-209-understanding-eval.md) 核对意图模型指纹，未获准时用规则，调试时可用 `MOMO_UNDERSTAND_TRIAL=true` 试用，见[决策 D-20](../../decisions.md#d-20-调试服务器可以试用没通过评估的理解模型)。开发机上 8B 判断意图约需 0.5 秒，300 毫秒的上限会全部超时，目标显卡上要重新测。目标显卡上的部署、性能与安全验收待做。
 - 人物和习惯识别由[后台任务](../../../apps/worker/src/extraction.ts)调用，用 `MOMO_EXTRACT_MODEL` 和安全检查的地址，准入办法同上。
@@ -45,6 +47,8 @@ signoff: [1, 3, 4, 5, 6, 7, 8, 9]
 - [每次请求都自带保留时间](../../../packages/llm/src/ollama-chat.ts)，只改 Ollama 的服务端设置不起作用。`MOMO_OLLAMA_KEEP_ALIVE` 默认 -1，一直保留，检查、意图和抽取用同一个值。[接口](../../../apps/api/src/compose.ts)启动时主动装载，之后每 30 秒看一次，被卸掉就装回来。第 4 项仍要在目标机器上验收。
 - Ollama 默认一次只处理一条请求。`OLLAMA_NUM_PARALLEL` 设多少由实测决定，每多一路约多占 1.1 GB 显存。
 - 安全回归脚本用 `MOMO_OLLAMA` 指定模型地址，结果里记下实际地址和指纹。不填时测的是本机。
+- 千问和应用在同一台显卡服务器上，由[同一份编排](../../../deploy/server/compose.yaml)启动。它所在的网络不通外网，也不对外开端口。`./momo.sh models` 下载模型并核对指纹，不是同一份就不能部署。用小模型试过下载、核对和隔离，显卡部分要等机器。
+- 官方仓库里的模型会更新。2026-12-23 `qwen3:8b` 仍是测试过的 `500a1f067a9f`。以后对不上时，从开发机把模型文件拷过去，不要改指纹。
 - 继续用 Ollama 和现在的同一份模型，因为[现有的安全结果](../../plans/2026-12-22-live-check.md#危机误分流)是在它上面跑出来的。换推理程序就要重测。
 
 ## 依据

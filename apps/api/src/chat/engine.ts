@@ -49,6 +49,7 @@ import {
   support,
   unsavedSensitive,
   usesProfile,
+  unscreened,
   version,
   type FactKey,
   type IntentDecision,
@@ -108,6 +109,8 @@ export interface Engine {
   provider: Provider;
   // Checks input and reviews drafts, when that runs on another model than the replies (MOMO-US-408).
   safety?: Provider;
+  // Neither the input nor the draft is checked by a model (D-22). For debugging with invented accounts.
+  unchecked?: boolean;
   openai?: Provider;
   preferOpenai?: boolean;
   standby?: URL;
@@ -278,6 +281,7 @@ export async function screenInput(
   clientId: string,
   input: string
 ): Promise<Screening> {
+  if (engine.unchecked) return unscreened(input);
   const tracked = modelLabel(provider);
   // The user only sees that the check did not finish. The operator needs to know which model and why.
   const report = (reason: string) => logger.warn('screen_fault', { model: tracked, reason });
@@ -753,11 +757,13 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     );
     if (draft.trim() && draft.length <= 4000) {
       receiver = safetyOf(engine);
-      const verdict = reviewVerdict(
-        await watch.time('review', () =>
-          routed(engine, t, 'review', (provider, ...call) => provider.review(draft, ...call))
-        )
-      );
+      const verdict = engine.unchecked
+        ? { approved: true as const }
+        : reviewVerdict(
+            await watch.time('review', () =>
+              routed(engine, t, 'review', (provider, ...call) => provider.review(draft, ...call))
+            )
+          );
       if (verdict.approved) {
         const companionColor = choosingCompanionColor
           ? companionFavoriteColorAnswer(questionText(t.input), draft, history?.colorTopic)
@@ -864,7 +870,7 @@ async function commit(engine: Engine, t: Turn, candidate: Candidate, timings: Ti
     const changed =
       await tx.execute(sql`update turns set state='committed',used_keys=${pgArray(candidate.memory?.keys ?? [], 'text')},
       context_sources=${pgArray(candidate.kind === 'normal' ? (candidate.memory?.sources ?? []) : [], 'integer')},kind=${candidate.kind}, reply=${candidate.text},reply_id=gen_random_uuid(),
-      cursor=${c.cursor}, committed_at=clock_timestamp(),lease_until=null,persona=${u?.persona ?? version.persona},policy=${version.safety},build=${engine.build ?? 'dev'},model=${replyModel(engine)},
+      cursor=${c.cursor}, committed_at=clock_timestamp(),lease_until=null,persona=${u?.persona ?? version.persona},policy=${engine.unchecked ? 'unchecked' : version.safety},build=${engine.build ?? 'dev'},model=${replyModel(engine)},
       intent=${candidate.intent?.label ?? null},intent_source=${candidate.intent?.source ?? null},
       intent_confidence=${candidate.intent?.confidence ?? null},intent_version=${candidate.intent?.version ?? null},intent_ms=${candidate.intent?.ms ?? null},
       intent_conflict=${candidate.intent?.conflict ?? null},reply_tone=${u?.tone ?? null},

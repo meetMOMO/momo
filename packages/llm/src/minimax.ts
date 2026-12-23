@@ -39,7 +39,8 @@ const slots = ['Serena', 'Vivian'];
 // About five minutes of sound, sent as hexadecimal text inside JSON.
 const maxResponse = 32 * 1024 * 1024;
 // The service answers its own errors with HTTP 200 and a code in the body. Refusals are not charged.
-const refusals = new Set([1002, 1004, 1008, 1039, 1042, 2013, 2049]);
+// 2056 is a used-up plan.
+const refusals = new Set([1002, 1004, 1008, 1039, 1042, 2013, 2049, 2056]);
 const sensitive = new Set([1026, 1027]);
 
 // A Chinese character counts as two, and punctuation as one, full-width or not: a real bill on 2026-12-23 matched. Kana and

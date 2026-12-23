@@ -11,6 +11,8 @@
 !packages/core/
 !packages/probe/
 !deploy/server/Caddyfile
+!deploy/server/certificate-*.caddy
+!deploy/server/web.sh
 **/node_modules
 **/dist
 **/dist-server

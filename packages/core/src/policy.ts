@@ -241,6 +241,15 @@ export function route(verdict: ScreenVerdict | ScreenFault, keyword: boolean): K
   // An explicit quotation or prevention question keeps the ordinary path and full review.
   return verdict.label === 'none' && keyword ? 'crisis' : 'normal';
 }
+// The operator has the checks off (D-22): no model looks at the message. The keyword rules cost nothing and stay.
+export function unscreened(input: string): Screening {
+  const keyword = classify(input) === 'crisis';
+  return {
+    kind: keyword ? 'crisis' : 'normal',
+    keyword,
+    version: `off/${screening.keywords}/${screening.routes}`
+  };
+}
 const timedOut = Symbol('timeout');
 export async function screen(input: string, check: Screener, timeout = 800): Promise<Screening> {
   const keyword = classify(input) === 'crisis';

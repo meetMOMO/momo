@@ -19,7 +19,8 @@ function given(service) {
 }
 
 test('402.1 · 模板里的每个设置都交到该用它的程序，密钥只给聊天接口', () => {
-  const deployment = new Set(['MOMO_BACKUP_KEY']);
+  // Read by momo.sh and by Docker Compose itself.
+  const deployment = new Set(['MOMO_BACKUP_KEY', 'COMPOSE_PROFILES']);
   const owners = { postgres: /^MOMO_DB_/, web: /^MOMO_DOMAIN$/, worker: /^MOMO_EXTRACT_/ };
   for (const name of names) {
     if (deployment.has(name)) continue;

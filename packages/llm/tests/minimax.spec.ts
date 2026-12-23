@@ -79,6 +79,7 @@ const refused = (status_code: number) => () =>
 test.each([
   ['限流', refused(1002), { outcome: 'failed', characters: 0 }],
   ['余额不足', refused(1008), { outcome: 'failed', characters: 0 }],
+  ['套餐用完', refused(2056), { outcome: 'failed', characters: 0 }],
   ['密钥不对', refused(1004), { outcome: 'failed', characters: 0 }],
   ['内容敏感', refused(1026), { outcome: 'blocked', characters: 0 }],
   ['对方内部错误', refused(1000), { outcome: 'unknown' }],

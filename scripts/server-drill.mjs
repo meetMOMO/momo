@@ -16,6 +16,7 @@ import {
 } from 'node:fs';
 import { request } from 'node:https';
 import { createServer } from 'node:net';
+import { connect } from 'node:tls';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -46,6 +47,7 @@ const env = {
   COMPOSE_PROJECT_NAME: project,
   MOMO_HTTP_PORT: String(http),
   MOMO_HTTPS_PORT: String(https),
+  MOMO_SUBNET: `192.168.${100 + Math.floor(Math.random() * 100)}`,
   MOMO_CURL_INSECURE: '1'
 };
 function momo(...args) {
@@ -136,6 +138,77 @@ function variant(name, line) {
   docker(['tag', `momo-server-web:${tag('one')}`, `momo-server-web:${tag(name)}`]);
 }
 
+// AC1 with an address instead of a name. Let's Encrypt cannot reach this machine, so its own test server signs: it checks
+// port 80 of the address the same way and gives certificates of the same length.
+const authority = 'ghcr.io/letsencrypt/pebble@sha256:0c81f05db371f436c97fb894bd6d2ab8fc9c8e2ce40f8bef8a8e15941bcd75ef';
+async function byAddress() {
+  const address = '203.0.113.7';
+  const name = part => `${project}-${part}`;
+  const files = join(place, 'authority');
+  const holder = docker(['create', authority]).trim();
+  docker(['cp', `${holder}:/test`, files]);
+  docker(['rm', holder]);
+  const settings = JSON.parse(readFileSync(join(files, 'config/pebble-config.json'), 'utf8'));
+  Object.assign(settings.pebble, { httpPort: 80, tlsPort: 443, retryAfter: { authz: 1, order: 1 } });
+  writeFileSync(join(files, 'config/pebble-config.json'), JSON.stringify(settings));
+  const [plain, secure] = [await freePort(), await freePort()];
+  try {
+    // A public address, on a network only these two containers have.
+    docker(['network', 'create', '--subnet', '203.0.113.0/24', name('address')]);
+    docker(
+      ['run', '-d', '--name', name('authority'), '--network', name('address'), '--network-alias', 'pebble']
+        .concat(['-e', 'PEBBLE_VA_NOSLEEP=1', '-e', 'PEBBLE_WFE_NONCEREJECT=0', '-v', `${files}:/test:ro`])
+        .concat([authority, '-config', '/test/config/pebble-config.json'])
+    );
+    docker(
+      ['run', '-d', '--name', name('page'), '--network', name('address'), '--ip', address]
+        .concat(['-p', `127.0.0.1:${plain}:80`, '-p', `127.0.0.1:${secure}:443`, '-e', `MOMO_DOMAIN=${address}`])
+        .concat(['-e', 'MOMO_ACME_DIRECTORY=https://pebble:14000/dir', '-e', 'SSL_CERT_FILE=/authority.pem'])
+        .concat(['-v', `${join(files, 'certs/pebble.minica.pem')}:/authority.pem:ro`, `momo-server-web:${tag('one')}`])
+    );
+    // As a browser opens an address: it names no server while connecting.
+    const open = () =>
+      new Promise((resolve, reject) => {
+        const socket = connect({ host: '127.0.0.1', port: secure, rejectUnauthorized: false }, () => {
+          const certificate = socket.getPeerCertificate();
+          socket.write(`GET / HTTP/1.1\r\nHost: ${address}\r\nConnection: close\r\n\r\n`);
+          let text = '';
+          socket.on('data', part => (text += part));
+          socket.on('end', () => resolve({ certificate, text }));
+        });
+        socket.on('error', reject);
+      });
+    let seen;
+    await until(
+      async () => (seen = await open()).text.startsWith('HTTP/1.1 200'),
+      40,
+      'no certificate for the address'
+    );
+    assert.equal(seen.certificate.subjectaltname, `IP Address:${address}`);
+    assert.match(seen.certificate.issuer.CN, /Pebble/);
+    const days = (Date.parse(seen.certificate.valid_to) - Date.parse(seen.certificate.valid_from)) / 86_400_000;
+    assert.ok(days > 5 && days < 7, `${days} days`);
+    // The way momo.sh looks at the page.
+    const target = `https://${address}:${secure}/`;
+    const curl = [
+      '-ksS',
+      '-o',
+      '/dev/null',
+      '-w',
+      '%{http_code}',
+      '--connect-to',
+      `${address}:${secure}:127.0.0.1:${secure}`
+    ];
+    assert.equal(execFileSync('curl', [...curl, target], { encoding: 'utf8' }), '200');
+  } catch (error) {
+    console.log(docker(['logs', '--tail', '20', name('page')], { stdio: ['ignore', 'pipe', 'inherit'] }));
+    throw error;
+  } finally {
+    spawnSync('docker', ['rm', '-f', name('page'), name('authority')]);
+    spawnSync('docker', ['network', 'rm', name('address')]);
+  }
+}
+
 const secret = '只有我知道的暗号-' + randomBytes(6).toString('hex');
 let failed = true;
 try {
@@ -158,6 +231,9 @@ try {
     volumes: ['./fake-chat.mjs:/drill/fake-chat.mjs:ro', './stand-in.mjs:/drill/stand-in.mjs:ro']
 `
   );
+
+  step('AC1 · 不用域名，直接用公网 IP，也能拿到证书，约 6 天');
+  await byAddress();
 
   step('AC1 · 缺设置时停下，一次列全，不建任何东西');
   assert.match(momo('deploy', tag('one')).output, /还没有 \.env/);
@@ -189,6 +265,7 @@ MOMO_DOMAIN=${domain}
 MOMO_REPLY_BASE_URL=http://127.0.0.1:4892/v1
 MOMO_REPLY_API_KEY=stand-in-key
 MOMO_REPLY_MODEL=stand-in
+MOMO_SAFETY_PROVIDER=local
 MOMO_SAFETY_BASE_URL=http://127.0.0.1:4892
 MOMO_SAFETY_MODEL=stand-in
 MOMO_OLLAMA_DIGEST=${fakeDigest}
@@ -240,6 +317,25 @@ MOMO_ASR_BASE_URL=
   for (const service of ['postgres', 'worker', 'web'])
     assert.doesNotMatch(compose('exec', '-T', service, 'env'), /stand-in-key|MOMO_SESSION_KEY=./, service);
   assert.doesNotMatch(compose('exec', '-T', 'api', 'env'), /MOMO_DB_ADMIN_PASSWORD|MOMO_BACKUP_KEY/);
+  // Beside other people's programs: a ceiling for every container, first in line when memory runs out, and no addresses
+  // from the range clouds use for their private networks.
+  for (const container of docker(['ps', '-q', '--filter', `label=com.docker.compose.project=${project}`])
+    .trim()
+    .split('\n')) {
+    const [{ Name, HostConfig }] = JSON.parse(docker(['inspect', container]));
+    assert.ok(HostConfig.Memory > 0 && HostConfig.NanoCpus > 0 && HostConfig.PidsLimit > 0, Name);
+    assert.deepEqual([HostConfig.CpuShares, HostConfig.OomScoreAdj], [256, 500], Name);
+  }
+  for (const name of ['data', 'outside']) {
+    const subnet = docker([
+      'network',
+      'inspect',
+      `${project}_${name}`,
+      '--format',
+      '{{(index .IPAM.Config 0).Subnet}}'
+    ]);
+    assert.match(subnet, /^192\.168\./);
+  }
   // 90 seconds of sound get through the proxy to the API, which has no speech service here. More does not.
   const recording = size =>
     call('/api/local/transcribe', {

@@ -137,7 +137,8 @@ export async function register(
   if (screening === undefined) throw new Denied(409);
   const checked = typeof screening === 'string' ? describe({ label: 'none' }, false) : screening;
   const kind = typeof screening === 'string' ? screening : screening.kind;
-  const result = checked.fault ? `fault:${checked.fault}` : (checked.label ?? 'none');
+  // Empty when no model looked at it, so that nobody later reads it as a clean result.
+  const result = checked.fault ? `fault:${checked.fault}` : (checked.label ?? null);
   const id = crypto.randomUUID();
   const source = account.source_no + 1;
   await tx.execute(

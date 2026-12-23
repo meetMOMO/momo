@@ -157,7 +157,6 @@ test('401.1 · 读不出的值和缺项、冲突一起列出，每项只报一�
     'MOMO_SESSION_HOURS',
     'MOMO_REPLY_BASE_URL',
     'MOMO_REPLY_MODEL',
-    'MOMO_SAFETY_PROVIDER',
     'MOMO_SYNTHETIC'
   ])
     expect(
@@ -189,7 +188,8 @@ test('服务器模板给调试和邀请内测使用同一组自托管模型，�
     MOMO_REPLY_API_KEY: hosted.MOMO_REPLY_API_KEY
   });
   expect(server?.models.reply.model).toBe('qwen-plus-character');
-  expect(server?.models.safety.own).toEqual({
+  expect(server?.checks).toBe(false);
+  expect(server?.models.safety?.own).toEqual({
     origin: 'http://127.0.0.1:11434',
     model: 'qwen3:8b',
     digest: '500a1f067a9f',
@@ -211,7 +211,7 @@ test('旧的外部检查设置不能启动服务器，开发栈仍可单独试�
     MOMO_SAFETY_API_KEY: 'safety-secret',
     MOMO_SAFETY_MODEL: 'safety-model'
   };
-  expect(refused({ ...hosted, ...external }).message).toContain('MOMO_SAFETY_PROVIDER=local');
+  expect(refused({ ...hosted, ...external }).message).toContain('只能填 local（用自己的千问检查）或 off');
   expect(loadConfig({ ...developer, ...external }).local?.models.safety).toHaveProperty('external');
 });
 
@@ -349,7 +349,27 @@ test('403.3 · 服务器必须写明千问的指纹，保留时间默认一直�
   expect(refused({ ...hosted, MOMO_OLLAMA_KEEP_ALIVE: 'forever' }).problems).toEqual([
     expect.stringContaining('MOMO_OLLAMA_KEEP_ALIVE')
   ]);
-  const own = (env: NodeJS.ProcessEnv) => loadConfig({ ...hosted, ...env }).server?.models.safety.own;
+  const own = (env: NodeJS.ProcessEnv) => loadConfig({ ...hosted, ...env }).server?.models.safety?.own;
   expect(own({})).toMatchObject({ digest: '500a1f067a9f', keepAlive: -1 });
   expect(own({ MOMO_OLLAMA_KEEP_ALIVE: '30m' })?.keepAlive).toBe('30m');
+});
+
+test('403 · 服务器默认不做安全检查，填 local 才打开；填错时不启动，不会悄悄当成关闭', () => {
+  const bare = Object.fromEntries(Object.entries(hosted).filter(([name]) => !/SAFETY|OLLAMA/.test(name)));
+  expect(loadConfig(hosted).server?.checks).toBe(true);
+  for (const value of [undefined, '', 'off']) {
+    const { server } = loadConfig({ ...bare, MOMO_SAFETY_PROVIDER: value });
+    expect(server?.checks).toBe(false);
+    expect(server?.models.safety).toBeUndefined();
+  }
+  expect(refused({ ...hosted, MOMO_SAFETY_PROVIDER: 'locl' }).problems).toEqual([
+    expect.stringContaining('MOMO_SAFETY_PROVIDER：只能填')
+  ]);
+  // Turned on, it needs all of its settings again.
+  const { problems } = refused({ ...bare, MOMO_SAFETY_PROVIDER: 'local' });
+  for (const name of ['MOMO_SAFETY_BASE_URL', 'MOMO_SAFETY_MODEL', 'MOMO_OLLAMA_DIGEST'])
+    expect(problems.join('\n')).toContain(name);
+  expect(refused({ ...developer, MOMO_SAFETY_PROVIDER: 'off' }).problems).toEqual([
+    expect.stringContaining('只用于服务器模式')
+  ]);
 });

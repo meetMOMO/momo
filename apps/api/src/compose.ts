@@ -126,12 +126,17 @@ export function composeApi(app: Hono, db: Database, config: Config) {
   const server = config.server;
   if (server) {
     const reply = chatCompletionsProvider(server.models.reply);
-    const safety = createOllamaProvider(server.models.safety.own);
+    const own = server.models.safety?.own;
+    const safety = server.checks && own ? createOllamaProvider(own) : undefined;
     const engine = tune(createEngine(db, reply, isLocalUser));
-    engine.safety = safety.provider;
+    if (safety) engine.safety = safety.provider;
+    else {
+      engine.unchecked = true;
+      logger.warn('safety_checks_off', { hint: 'MOMO_SAFETY_PROVIDER=local turns them on' });
+    }
     engine.hosted = true;
     engine.budget = serverBudget;
-    mountIntent(engine, server.models.safety.own, server.intent);
+    if (own) mountIntent(engine, own, server.intent);
     mountSpeech(engine, server.speech);
     if (server.asrOrigin) engine.transcribe = selfHostedTranscribe(server.asrOrigin);
     if (server.support)
@@ -141,7 +146,7 @@ export function composeApi(app: Hono, db: Database, config: Config) {
       };
     logger.info('server_profile', {
       reply: modelLabel(reply),
-      safety: modelLabel(safety.provider),
+      safety: safety ? modelLabel(safety.provider) : 'off',
       region: server.support?.region,
       // When someone last checked the number that is shown. Without one, only general advice is given.
       supportChecked: server.support?.line?.checked
@@ -149,13 +154,16 @@ export function composeApi(app: Hono, db: Database, config: Config) {
     const runner = startRunner(engine);
     runners.push(runner);
     const { key, idleMs, maxMs } = server.session;
-    const { warmup, modelStatus, keepLoaded } = safety;
-    void warmup();
-    if (server.models.safety.own.keepAlive === -1) timers.push(setInterval(() => void keepLoaded(), 30_000));
-    // An Ollama that is down leaves the chat with its fixed notices. A different model must not start serving.
-    checks.push(async () => {
-      if ((await modelStatus()).state === 'missing') throw new Error('unexpected safety model');
-    });
+    if (safety) {
+      const { warmup, modelStatus, keepLoaded } = safety;
+      void warmup();
+      if (own?.keepAlive === -1) timers.push(setInterval(() => void keepLoaded(), 30_000));
+      // An Ollama that is down leaves the chat with its fixed notices. A different model must not start serving.
+      checks.push(async () => {
+        if ((await modelStatus()).state === 'missing') throw new Error('unexpected safety model');
+      });
+    }
+    const warmup = safety?.warmup;
     app.route('/api/local', chatRoutes(engine, { local: true, key, warmup, server: { idleMs, maxMs } }, runner.wake));
   }
 

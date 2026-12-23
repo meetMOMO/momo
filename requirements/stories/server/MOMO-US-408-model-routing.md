@@ -39,7 +39,7 @@ signoff: [1, 2, 3, 4, 5, 6, 7]
 
 ## 设计要点
 
-- 生成回复用 `MOMO_REPLY_BASE_URL`、`MOMO_REPLY_API_KEY`、`MOMO_REPLY_MODEL`。服务器要求 `MOMO_SAFETY_PROVIDER=local`，用 `MOMO_SAFETY_BASE_URL` 和 `MOMO_SAFETY_MODEL` 指定自己的千问。外部检查只供开发栈做对照测试。
+- 生成回复用 `MOMO_REPLY_BASE_URL`、`MOMO_REPLY_API_KEY`、`MOMO_REPLY_MODEL`。安全检查由 `MOMO_SAFETY_PROVIDER` 控制，服务器上默认不检查，填 `local` 打开，用 `MOMO_SAFETY_BASE_URL` 和 `MOMO_SAFETY_MODEL` 指定自己的千问，见[决策 D-22](../../decisions.md#d-22-安全检查做成开关调试阶段默认不检查)。外部检查只供开发栈做对照测试。
 - 另写了一种[接法](../../../packages/llm/src/chat-completions.ts)。[原有的外部接法](../../../packages/llm/src/openai.ts)用 Responses 接口，`qwen-plus-character` 不在[它支持的型号](https://help.aliyun.com/zh/model-studio/compatibility-with-openai-responses-api)里，只能走 Chat Completions。
 - [角色扮演型号](https://help.aliyun.com/zh/model-studio/role-play)每分钟限 120 次请求。百炼会[拦截敏感内容](https://help.aliyun.com/zh/model-studio/error-code)，返回 `data_inspection_failed`。
 - 记账和恢复按每一步判断，不再按「整条消息用外部还是本机」。对方返回的 token 数记在调用记录里，供 [507](../admin/MOMO-US-507-usage-reports.md) 统计。

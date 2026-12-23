@@ -149,7 +149,7 @@ API 启动时由 [`config.ts`](../apps/api/src/config.ts) 校验全部环境变�
 | 变量                                                               | 填什么                                                                                            |
 | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
 | `MOMO_REPLY_BASE_URL`、`MOMO_REPLY_API_KEY`、`MOMO_REPLY_MODEL`    | 生成回复的外部服务，要支持 Chat Completions。三项一起填，地址要用 https                           |
-| `MOMO_SAFETY_PROVIDER`                                             | 服务器模式只允许 `local`，用自己的千问。开发栈可用 `external` 测试外部服务                        |
+| `MOMO_SAFETY_PROVIDER`                                             | 服务器模式留空或 `off` 不检查，`local` 用自己的千问检查。开发栈可用 `external` 测试外部服务       |
 | `MOMO_SAFETY_BASE_URL`、`MOMO_SAFETY_API_KEY`、`MOMO_SAFETY_MODEL` | 安全检查的地址、密钥和模型名。`local` 不用密钥，地址只写到端口，要在本机或内部网络里，可以用 http |
 
 - 只填了生成回复时，安全检查仍在本机，外部只收到生成回复这一次请求。聊天页显示「外部 · 模型名」。
@@ -173,7 +173,7 @@ pnpm server:local reset            # 删掉试跑用的数据库
 
 [脚本](server-local.mjs)用自己的数据库和端口，直接运行编译结果，不构建镜像，也不碰 `momo` 开发栈。需要 Docker 来运行 PostgreSQL，所有端口只在本机能访问。端口是网页 5190、接口 4890、后台任务 4891、演示模型 4892，被占用时可以用 `MOMO_WEB_PORT`、`MOMO_API_PORT`、`MOMO_WORKER_PORT`、`MOMO_FAKE_PORT` 换。接口和后台任务的日志直接显示在这个终端里。
 
-调试和邀请内测用同一份模型配置。已有的 `deploy/server/.env` 不会自动覆盖，模板后来新增的设置按模板的默认值算。升级时保留回复服务和登录设置，将 `MOMO_SAFETY_PROVIDER` 改为 `local`，移除旧的安全检查密钥，并按下表更新地址和模型。模板按同机运行填写，分机部署时用模型服务器的内网地址。
+调试和邀请内测用同一份模型配置。已有的 `deploy/server/.env` 不会自动覆盖，模板后来新增的设置按模板的默认值算。升级时保留回复服务和登录设置，要检查时将 `MOMO_SAFETY_PROVIDER` 改为 `local`，移除旧的安全检查密钥，并按下表更新地址和模型。模板按同机运行填写，分机部署时用模型服务器的内网地址。
 
 | 用途               | 配置                                                                                                                                  | 失败时                                                                                           |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
@@ -198,6 +198,7 @@ pnpm server:local reset            # 删掉试跑用的数据库
 
 ```bash
 pnpm server:image     # 按提交号构建两个镜像，存成 dist/momo-server-<版本>.tar.gz，默认给 x86 服务器用
+                      # 加 --draft 可以带着没提交的改动试用，版本名里会写明
 ```
 
 **2. 传到服务器。** 第一次把 [`deploy/server`](../deploy/server/compose.yaml) 整个目录传过去，之后只传镜像文件。开发机上的 `deploy/server/.env` 是本机试跑用的，不要直接拿去用。
@@ -205,9 +206,10 @@ pnpm server:image     # 按提交号构建两个镜像，存成 dist/momo-server
 **3. 在服务器的那个目录里运行。**
 
 ```bash
-cp .env.example .env            # 只在第一次。填好域名、回复服务和千问的内网地址
+cp .env.example .env            # 只在第一次。填好公网 IP 或域名、回复服务和千问的地址
 ./momo.sh secrets               # 补上空着的口令和密钥。把 MOMO_BACKUP_KEY 另存一份
 docker load -i momo-server-<版本>.tar.gz
+./momo.sh models <版本>          # 千问装在这台服务器上时，第一次下载约 5 GB 并核对
 ./momo.sh deploy <版本>
 ./momo.sh account xiaoyu        # 开账号，口令只显示一次
 ```
@@ -221,7 +223,11 @@ docker load -i momo-server-<版本>.tar.gz
 | `logs [服务]`   | 看日志。日志里没有消息内容                                                                   |
 
 - 换版本时聊天会断开几秒，因为只有一个实例。
-- 程序在容器里，`127.0.0.1` 指容器自己。千问装在同一台服务器上时填 `http://host.docker.internal:11434`，并让 Ollama 监听 Docker 能连到的地址，不要对外网开放。
+- 服务器上还有别的程序时，第一次部署会先看 80、443 端口和剩余内存，不够就停下。Docker 网段和已有网络冲突时，在 `.env` 里加一行 `MOMO_SUBNET=192.168.77`，换成没人用的网段。
+- **安全检查默认关闭**，只留关键词规则，只限虚构账号。打开填 `MOMO_SAFETY_PROVIDER=local`，需要显卡，见[决策 D-22](../requirements/decisions.md#d-22-安全检查做成开关调试阶段默认不检查)。
+- **千问也由这台服务器跑时**，在 `.env` 里填 `COMPOSE_PROFILES=gpu`（没有显卡填 `cpu`）和 `MOMO_SAFETY_BASE_URL=http://ollama:11434`。用显卡要先装好驱动和 `nvidia-container-toolkit`。用 CPU 一句话约 30 秒，只适合后台的人物和习惯识别。千问不对外开端口，自己也连不上外网。
+- **不用域名时**，`MOMO_DOMAIN` 填公网 IP。证书约 6 天到期，自动续期，80 端口要一直开着，IP 要固定。
+- 程序在容器里，`127.0.0.1` 指容器自己，不要用它填千问的地址。
 - 备份现在只留在这台服务器上，不会自动删。定时、异地和恢复命令还没写。
 - `pnpm test:server` 在本机用真实容器把部署、程序被杀后重启、回退和各种失败演练一遍，约 2 分钟，不碰其他项目。
 

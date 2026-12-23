@@ -1,6 +1,8 @@
 # The page, the API and the certificate (MOMO-US-402). There is no access log.
 {
 	admin off
+	# Browsers name nobody when they open an address, so the certificate has to be chosen for them.
+	default_sni {$MOMO_DOMAIN}
 	# Warnings would describe the request: conversation ids, source addresses, browsers. The reason alone is enough.
 	log default {
 		format filter {
@@ -11,6 +13,7 @@
 }
 
 {$MOMO_DOMAIN} {
+	import certificate-{$MOMO_CERTIFICATE}.caddy
 	header {
 		-Server
 		Strict-Transport-Security "max-age=31536000"

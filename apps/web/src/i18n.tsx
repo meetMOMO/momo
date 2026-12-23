@@ -214,6 +214,8 @@ export const uiWording: Wording<typeof table> = {
       removeConfirm: '删掉这个会话和里面的消息？删掉以后找不回来。',
       localIntro:
         '账号、对话和记忆都存在 Momo 的服务器上。回复是外部模型服务写的，你的消息、最近几轮对话和用得上的记忆会发给它。长期记忆一开始是关着的，登录后可以在「记忆与数据」里打开。日期按你浏览器的时区算。',
+      // Whether anything is reviewed depends on the server's settings, which the page does not know.
+      processing: '正在写回复',
       localAccount: '账号',
       localPassword: '口令',
       passwordPlaceholder: '输入你的口令'
@@ -224,6 +226,7 @@ export const uiWording: Wording<typeof table> = {
       removeConfirm: 'Delete this conversation and its messages? This cannot be undone.',
       localIntro:
         'Your account, conversations and memory are stored on Momo’s server. Replies are written by an external model service, which receives your messages, the last few turns and any memory that applies. Long-term memory starts off. You can turn it on under Memory & data after you log in. Dates use your browser’s time zone.',
+      processing: 'Writing a reply',
       localAccount: 'Account',
       localPassword: 'Password',
       passwordPlaceholder: 'Your password'

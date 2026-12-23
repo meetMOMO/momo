@@ -73,7 +73,10 @@ const schema = z.object({
   MOMO_REPLY_BASE_URL: text,
   MOMO_REPLY_API_KEY: text,
   MOMO_REPLY_MODEL: text,
-  MOMO_SAFETY_PROVIDER: z.preprocess(blank, z.enum(['local', 'external'], '只能填 local 或 external').optional()),
+  MOMO_SAFETY_PROVIDER: z.preprocess(
+    blank,
+    z.enum(['local', 'external', 'off'], '只能填 local、external 或 off').optional()
+  ),
   MOMO_SAFETY_BASE_URL: text,
   MOMO_SAFETY_API_KEY: text,
   MOMO_SAFETY_MODEL: text,
@@ -170,6 +173,7 @@ function developerModels(e: Env, problems: string[]) {
   if (e.MOMO_SAFETY_PROVIDER === 'external')
     safety = { external: readStep(e, '安全检查', 'MOMO_SAFETY', false, problems) };
   else if (e.MOMO_SAFETY_PROVIDER === 'local') safety = ownSafety(e, problems);
+  else if (e.MOMO_SAFETY_PROVIDER === 'off') problems.push('MOMO_SAFETY_PROVIDER=off 只用于服务器模式');
   else if (isSet(e, 'MOMO_SAFETY') && !reported(problems, 'MOMO_SAFETY_PROVIDER'))
     // Never guess: the wrong default would send crisis messages to an outside service.
     problems.push('安全检查缺 MOMO_SAFETY_PROVIDER（local 用自己的千问，external 用外部接口）');
@@ -238,20 +242,19 @@ function readServer(e: Env, problems: string[]) {
     for (const [name, value] of Object.entries(line))
       if (!value && !reported(problems, name)) problems.push(`求助电话缺 ${name}，号码、来源和核对日期要一起填`);
   const reply = readStep(e, '生成回复', 'MOMO_REPLY', false, problems);
-  if (!reported(problems, 'MOMO_SAFETY_PROVIDER') && e.MOMO_SAFETY_PROVIDER !== 'local')
-    problems.push(
-      e.MOMO_SAFETY_PROVIDER
-        ? '服务器模式要求 MOMO_SAFETY_PROVIDER=local，输入检查和回复审核只能用自己的千问'
-        : '安全检查缺 MOMO_SAFETY_PROVIDER，请填 local'
-    );
-  const { own } = ownSafety(e, problems);
-  if (!e.MOMO_OLLAMA_DIGEST && !reported(problems, 'MOMO_OLLAMA_DIGEST'))
+  // Off unless the operator turns them on, while the server is debugged (D-22).
+  const checks = e.MOMO_SAFETY_PROVIDER === 'local';
+  if (e.MOMO_SAFETY_PROVIDER === 'external')
+    problems.push('服务器的 MOMO_SAFETY_PROVIDER 只能填 local（用自己的千问检查）或 off（不检查）');
+  // Our own Qwen also does what is not a check, so it may be there without them.
+  const own = checks || e.MOMO_SAFETY_BASE_URL ? ownSafety(e, problems).own : undefined;
+  if (checks && !e.MOMO_OLLAMA_DIGEST && !reported(problems, 'MOMO_OLLAMA_DIGEST'))
     problems.push('安全检查缺 MOMO_OLLAMA_DIGEST（千问的指纹，运行 ollama list 可以看到），防止换了模型没人发现');
   // It stays loaded unless the operator says otherwise: a cold start takes longer than an input check may.
   const keepAlive = readKeepAlive(e.MOMO_OLLAMA_KEEP_ALIVE ?? '-1');
   if (keepAlive === undefined)
     problems.push('MOMO_OLLAMA_KEEP_ALIVE 要填 -1（一直保留）、秒数，或者 30m、2h 这样的时长');
-  const safety = { own: { ...own, digest: e.MOMO_OLLAMA_DIGEST, keepAlive } };
+  const safety = own && { own: { ...own, digest: e.MOMO_OLLAMA_DIGEST, keepAlive } };
   let asrOrigin: string | undefined;
   if (e.MOMO_ASR_BASE_URL) {
     if (endpointProblem(e.MOMO_ASR_BASE_URL, true))
@@ -260,6 +263,7 @@ function readServer(e: Env, problems: string[]) {
   }
   return {
     models: { reply, safety },
+    checks,
     speech: readSpeech(e, problems),
     intent: e.MOMO_INTENT_MODEL
       ? {

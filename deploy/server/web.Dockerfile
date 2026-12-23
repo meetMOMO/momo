@@ -17,5 +17,6 @@ RUN pnpm -r --filter '@meetmomo/momo-web^...' exec tsc -p tsconfig.json \
   && pnpm --dir apps/web exec vite build --mode server
 
 FROM caddy:2.11.9-alpine
-COPY deploy/server/Caddyfile /etc/caddy/Caddyfile
+COPY deploy/server/Caddyfile deploy/server/certificate-*.caddy deploy/server/web.sh /etc/caddy/
 COPY --from=page /momo/apps/web/dist-server /srv
+CMD ["/etc/caddy/web.sh"]

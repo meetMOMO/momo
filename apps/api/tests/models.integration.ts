@@ -391,7 +391,7 @@ test('408.2 · 缺地址、密钥、模型名或地址不安全时启动失败�
   const cases: [NodeJS.ProcessEnv, string[]][] = [
     [
       { MOMO_REPLY_BASE_URL: '', MOMO_SAFETY_PROVIDER: 'external' },
-      ['生成回复缺 MOMO_REPLY_BASE_URL（地址）', 'MOMO_SAFETY_PROVIDER=local']
+      ['生成回复缺 MOMO_REPLY_BASE_URL（地址）', 'MOMO_SAFETY_PROVIDER 只能填 local']
     ],
     [
       { MOMO_REPLY_API_KEY: '', MOMO_REPLY_MODEL: '', MOMO_SAFETY_BASE_URL: '' },
@@ -412,7 +412,8 @@ test('408.2 · 缺地址、密钥、模型名或地址不安全时启动失败�
     ],
     [{ MOMO_SAFETY_BASE_URL: '' }, ['安全检查缺 MOMO_SAFETY_BASE_URL（地址）']],
     [{ MOMO_SAFETY_BASE_URL: 'http://gpu:11434', MOMO_SAFETY_MODEL: '' }, ['安全检查缺 MOMO_SAFETY_MODEL']],
-    [{ MOMO_SAFETY_PROVIDER: '' }, ['安全检查缺 MOMO_SAFETY_PROVIDER']]
+    // A typing mistake is not the same as off.
+    [{ MOMO_SAFETY_PROVIDER: 'locl' }, ['MOMO_SAFETY_PROVIDER：只能填']]
   ];
   await Promise.all(
     cases.map(async ([broken, expected]) => {

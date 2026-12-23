@@ -2,9 +2,15 @@
 # passwords in the repository. Run it through ./momo.sh, which checks the settings and picks the version.
 name: momo-server
 
+# Other people's programs may run on the same machine. Each service has a ceiling, gives way when the processor is busy, and
+# is the first to go if memory runs out.
 x-service: &service
   restart: unless-stopped
   init: true
+  cpus: 1
+  cpu_shares: 256
+  pids_limit: 512
+  oom_score_adj: 500
   logging: { driver: json-file, options: { max-size: 10m, max-file: '3' } }
 
 x-app: &app
@@ -19,6 +25,11 @@ x-app: &app
     retries: 3
     start_period: 60s
     start_interval: 1s
+
+x-ollama: &ollama
+  image: ollama/ollama:0.40.25
+  mem_limit: 12g
+  volumes: ['ollama:/root/.ollama']
 
 services:
   postgres:
@@ -85,7 +96,7 @@ services:
       MOMO_SUPPORT_PHONE: ${MOMO_SUPPORT_PHONE:-}
       MOMO_SUPPORT_SOURCE: ${MOMO_SUPPORT_SOURCE:-}
       MOMO_SUPPORT_CHECKED: ${MOMO_SUPPORT_CHECKED:-}
-    networks: [data, outside]
+    networks: [data, outside, models]
 
   worker:
     <<: *app
@@ -99,7 +110,51 @@ services:
       MOMO_SAFETY_MODEL: ${MOMO_SAFETY_MODEL:-}
       MOMO_OLLAMA_KEEP_ALIVE: ${MOMO_OLLAMA_KEEP_ALIVE:-}
       MOMO_UNDERSTAND_TRIAL: ${MOMO_UNDERSTAND_TRIAL:-}
-    networks: [data, outside]
+    networks: [data, outside, models]
+
+  # Our own Qwen, on a server with a graphics card: COMPOSE_PROFILES=gpu in .env. What people write goes in here, and
+  # nothing can go out: its network leads nowhere.
+  ollama:
+    <<: [*service, *ollama]
+    profiles: [gpu]
+    cpus: 4
+    environment:
+      OLLAMA_NUM_PARALLEL: ${MOMO_OLLAMA_PARALLEL:-4}
+      OLLAMA_MAX_LOADED_MODELS: 1
+    networks: [models]
+    deploy: { resources: { reservations: { devices: [{ driver: nvidia, count: 1, capabilities: [gpu] }] } } }
+    healthcheck: &ollama-ready
+      test: ['CMD', 'ollama', 'list']
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 1s
+  # The same without a card. Far slower, so only for what nobody waits for: people and habits, after the reply is out. It
+  # yields to everything else on the machine and is the first to go when memory runs short.
+  ollama-cpu:
+    <<: [*service, *ollama]
+    profiles: [cpu]
+    cpus: ${MOMO_OLLAMA_CPUS:-3}
+    cpu_shares: 64
+    oom_score_adj: 900
+    mem_limit: 6656m
+    environment:
+      OLLAMA_NUM_PARALLEL: 1
+      OLLAMA_MAX_LOADED_MODELS: 1
+    networks: { models: { aliases: [ollama] } }
+    healthcheck: *ollama-ready
+  # Downloads the model into the same volume, once. The only time it needs the internet.
+  ollama-pull:
+    <<: *ollama
+    profiles: [tools]
+    entrypoint:
+      [
+        'sh',
+        '-c',
+        'ollama serve >/dev/null 2>&1 & until ollama list >/dev/null 2>&1; do sleep 1; done; exec ollama pull "$$0"'
+      ]
+    networks: [outside]
 
   # The page and the proxy. The only service anyone outside can reach.
   web:
@@ -119,12 +174,21 @@ services:
       start_period: 30s
       start_interval: 1s
 
+# Fixed addresses. Left to itself, Docker takes the next free piece of 172.16.0.0/12, which is also what a cloud's private
+# network uses: machines in that piece would become unreachable for everything on this server.
 networks:
   # No way out: the database can neither call anyone nor be called from outside.
-  data: { internal: true }
+  data:
+    internal: true
+    ipam: { config: [{ subnet: '${MOMO_SUBNET:-192.168.213}.0/25' }] }
   outside:
+    ipam: { config: [{ subnet: '${MOMO_SUBNET:-192.168.213}.128/26' }] }
+  models:
+    internal: true
+    ipam: { config: [{ subnet: '${MOMO_SUBNET:-192.168.213}.192/26' }] }
 
 volumes:
   postgres:
+  ollama:
   # Certificates. Losing them means asking for new ones, which is rate limited.
   caddy:
