@@ -2,7 +2,9 @@
 
 2026-12-24 · 读的是 letta-code [`e363cb4`](https://github.com/letta-ai/letta-code/tree/e363cb4dfbb228807af82507e2b468c332956a1e)（0.34.120）和本仓库 `6f13c71` · [上一轮借鉴](2026-12-17-companion.md#借鉴-letta-code-的部分) · [决策 D-09](../decisions.md#d-09-letta-只留在评估应用) · [新需求建议](2026-12-24-requirements-review.md#新需求建议)
 
-只读了源码和文档，没有运行 letta-code。这里都是建议，没有登记故事，也没有改产品代码。
+只读了源码和文档，没有运行 letta-code，也没有改产品代码。
+
+**处理情况（2026-12-24）。** 负责人同意后已登记六条故事：[016 长对话](../stories/conversation/MOMO-US-016-long-chat.md)、[017 产品问题的固定答案](../stories/conversation/MOMO-US-017-product-answers.md)、[018 少追问](../stories/conversation/MOMO-US-018-fewer-follow-ups.md)、[115 帮我记住](../stories/memory/MOMO-US-115-remember-this.md)、[118 换个说法也能想起](../stories/memory/MOMO-US-118-reworded-recall.md)（含每轮最多带 5 条）和 [119 聊天里更正](../stories/memory/MOMO-US-119-spoken-correction.md)。都还没有开工，顺序见[路线图](../roadmap.md#新登记的需求)。
 
 ## 结论
 
