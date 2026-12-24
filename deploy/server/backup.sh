@@ -90,7 +90,7 @@ own_register() {
 }
 # Says what went wrong, or nothing.
 copy_register() {
-  local version=$1 head kept note seq digest place='' told='' now
+  local version=$1 head kept note copy seq digest place='' told='' now
   now=$(clock)
   head=$(psql "$version" -F ' ' -c 'select seq,digest from recovery.head' </dev/null 2>/dev/null) || head=''
   [ -n "$head" ] || { say '读不出数据库里的删除登记' && return; }
@@ -113,8 +113,10 @@ copy_register() {
       return
     }
   fi
-  # The same head is not enough: the file may be damaged, or closed with a key that was changed since.
-  if [ "${note#* }" != "$head" ] || ! away 'cat register.momo' </dev/null | seal "$version" open >/dev/null 2>&1; then
+  # The note alone is not enough: the file may be damaged, closed with a key that was changed since, or older than the note
+  # when the connection went after the note was written and before the new file took its place.
+  if [ "${note#* }" != "$head" ] || ! copy=$(away 'cat register.momo' </dev/null | seal "$version" open 2>/dev/null) ||
+    [[ $copy != "{\"head\":{\"seq\":${head% *},\"digest\":\"${head#* }\"},"* ]]; then
     if ! read_register "$version" | seal "$version" seal >state/register.momo; then
       rm -f state/register.momo
       say '删除登记没有读出来，或者没有加密成功'

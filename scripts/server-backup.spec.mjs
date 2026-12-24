@@ -285,6 +285,18 @@ test('402.7 · 第一次复制登记时断了线，不管断在哪一步，连�
   }
 });
 
+test('402.7 · 核对记录先写好、登记还没换上就断了线，下一次不会拿旧登记充数', t => {
+  const { place, run, key } = server(t);
+  const register = join(place, 'far/register.momo');
+  writeFileSync(register, sealed(key, `{"head":{"seq":2,"digest":"${'e'.repeat(64)}"},"journal":[],"sent":[]}`));
+  writeFileSync(join(place, 'cut'), 'mv -f register.momo.partial');
+  assert.match(run('backup', 'register').stderr, /没有放到服务器外/);
+  rmSync(join(place, 'cut'));
+  const { status, output } = run('backup', 'register');
+  assert.equal(status, 0, output);
+  assert.match(opened(key, register), /^\{"head":\{"seq":3,/);
+});
+
 test('402.7 · 服务器外只有登记、没有核对记录：是自己写的就补上，别的数据库写的不动，并说明怎么办', t => {
   const { place, run, put, list, answer, key } = server(t);
   const [register, note] = ['register.momo', 'register.checked'].map(name => join(place, 'far', name));
