@@ -10,6 +10,7 @@ import type { ExternalSpeech } from '@meetmomo/momo-llm';
 import { createEngine, executeTurn, type Engine } from '../dist/chat/engine.js';
 import { createAccount } from '../dist/chat/local-account.js';
 import { chatRoutes } from '../dist/chat/routes.js';
+import { phoneRoutes } from '../dist/chat/v1.js';
 import { claim } from '../dist/chat/store.js';
 import { callDesk } from '../dist/voice/call.js';
 import { deviceRoom, deviceRoutes } from '../dist/voice/devices.js';
@@ -81,7 +82,13 @@ export async function deviceLab(
   const room = deviceRoom(engine, { key, origin, trial }, shelf, () => Date.now() + clock.offset);
   await room.prepare();
   app.route('/', deviceRoutes(engine, room, desk));
-  app.route('/api/local', chatRoutes(engine, { local: true, key }, run, room));
+  const chat = chatRoutes(engine, { local: true, key }, run, room);
+  app.route('/api/local', chat);
+  const minimum = new Map<string, string>();
+  app.route(
+    '/api/v1',
+    phoneRoutes(chat, async platform => minimum.get(platform))
+  );
   const devices: Device[] = [];
   t.after(async () => {
     desk.stop();
@@ -126,14 +133,32 @@ export async function deviceLab(
       if (introduced) await query(sql`update devices set introduced_at=clock_timestamp() where id=${id}`);
       return { device, id: id as string };
     }
-    return { user, name, request, query, speechOn, bind, linked };
+    // A phone app, through the published interface only (MOMO-US-602).
+    async function phone(clientName = '我的手机') {
+      const call = async (method: string, path: string, body?: object, headers: Record<string, string> = {}) =>
+        asTest(
+          fetch(`${origin}/api/v1${path}`, {
+            method,
+            headers: { ...phone.headers, 'Content-Type': 'application/json', ...headers },
+            body: body && JSON.stringify(body)
+          })
+        );
+      const phone = { call, headers: { 'X-Momo-App': 'android/1.0.0' } as Record<string, string>, refresh: '' };
+      const login = await call('POST', '/login', { user: name, password, clientName });
+      assert.equal(login.status, 200);
+      const tokens = await login.json();
+      phone.headers.Authorization = `Bearer ${tokens.access}`;
+      phone.refresh = tokens.refresh;
+      return phone;
+    }
+    return { user, name, password, request, query, speechOn, bind, linked, phone };
   }
   function plug() {
     const device = new Device(`${origin}/api/device/`);
     devices.push(device);
     return device;
   }
-  return { db, engine, provider, origin, clock, desk, room, heard, texts, spoken, speech, account, plug, key };
+  return { db, engine, provider, origin, clock, desk, room, heard, texts, spoken, speech, account, plug, key, minimum };
 }
 
 // One sentence with the button held, up to the end of its answer. Something said before the answer, such as the

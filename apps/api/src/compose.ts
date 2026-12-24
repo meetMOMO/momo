@@ -1,14 +1,16 @@
 import { randomBytes } from 'node:crypto';
 import type { Hono } from 'hono';
 import { loadPlan, syntheticRegions } from '@meetmomo/momo-admission';
+import { apiBase } from '@meetmomo/momo-contract/api';
 import { isLocalUser, serverBudget, type Database } from '@meetmomo/momo-database';
 import type { Config, OwnStep, SafetyStep } from './config.js';
 import { webhook } from './chat/escalation.js';
 import { greet } from './chat/greetings.js';
 import { callDesk, type CallDesk } from './voice/call.js';
-import { deviceRoom, deviceRoutes } from './voice/devices.js';
+import { deviceRoom, deviceRoutes, type DeviceRoom } from './voice/devices.js';
 import { noticeShelf, noticeTexts } from './voice/notices.js';
-import { chatRoutes } from './chat/routes.js';
+import { chatRoutes, type LoginConfig } from './chat/routes.js';
+import { minimumVersions, phoneRoutes } from './chat/v1.js';
 import { hearsWith, mlxSpeakerEmbedding, mlxTranscribe, selfHostedTranscribe } from './chat/local-voice.js';
 import { createEngine, startRunner, type Engine } from './chat/engine.js';
 import {
@@ -123,6 +125,13 @@ export function composeApi(app: Hono, db: Database, config: Config) {
     return room;
   }
 
+  // The page keeps its own address. Phones come in through /api/v1 and reach the same handlers (MOMO-US-602).
+  function mountChat(engine: Engine, login: LoginConfig, wake: (user: string) => void, devices?: DeviceRoom) {
+    const chat = chatRoutes(engine, login, wake, devices);
+    app.route('/api/local', chat);
+    app.route(apiBase, phoneRoutes(chat, minimumVersions(db)));
+  }
+
   const synthetic = config.synthetic;
   if (synthetic) {
     const configuredUsers = synthetic.admissionProfiles
@@ -217,10 +226,7 @@ export function composeApi(app: Hono, db: Database, config: Config) {
     }
     const warmup = safety?.warmup;
     const devices = mountDevices(engine, key, runner.wake, server.devices);
-    app.route(
-      '/api/local',
-      chatRoutes(engine, { local: true, key, warmup, server: { idleMs, maxMs } }, runner.wake, devices)
-    );
+    mountChat(engine, { local: true, key, warmup, server: { idleMs, maxMs } }, runner.wake, devices);
   }
 
   const local = config.local;
@@ -258,7 +264,7 @@ export function composeApi(app: Hono, db: Database, config: Config) {
     const warmup = own.length ? async () => void (await Promise.all(own.map(load => load()))) : undefined;
     const login = { local: true as const, key: local.sessionKey ?? randomBytes(32).toString('hex'), warmup };
     const devices = mountDevices(engine, login.key, runner.wake, local.devices);
-    app.route('/api/local', chatRoutes(engine, login, runner.wake, devices));
+    mountChat(engine, login, runner.wake, devices);
   }
 
   return {

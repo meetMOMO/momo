@@ -13,3 +13,4 @@ packages/database/drizzle/meta/
 .review-kits/
 apps/web/public/review/cards/
 .agents/
+packages/contract/openapi.json
