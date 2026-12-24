@@ -403,7 +403,8 @@ test('401.2 · 同时发出的猜测共用一份次数：只核对 10 次，其�
       request('/password', 'POST', { current: randomUUID(), next: randomUUID() }, mine).then(res => res.status)
     )
   );
-  assert.deepEqual(changes, [...Array(10).fill(403), ...Array(20).fill(429)]);
+  // Each request reads its session first, so which ten come first is not fixed. That there are ten is.
+  assert.deepEqual(changes.sort(), [...Array(10).fill(403), ...Array(20).fill(429)]);
   // The logins already open are not affected.
   for (const open of [cookie, mine])
     assert.equal((await request('/conversations', 'GET', undefined, open)).status, 200);

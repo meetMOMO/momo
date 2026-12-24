@@ -30,11 +30,13 @@ test('a committed turn records its stage durations, and latency_health aggregate
   const after = await latencyHealth(worker, 900);
   assert.equal(after.count, before.count + 1);
   assert.ok(after.p95Ms >= 0 && after.p50Ms <= after.p95Ms);
+  // Always listed: 0 where nobody was asked, as in this turn (MOMO-US-118).
   assert.deepEqual(Object.keys(after.stagesP95).sort(), [
     'context',
     'generation',
     'intent',
     'queue',
+    'recall',
     'review',
     'screen'
   ]);
