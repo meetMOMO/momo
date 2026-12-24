@@ -14,7 +14,7 @@ import { hearsWith } from '../chat/local-voice.js';
 import { bearer, deviceSession, deviceToken } from '../chat/logins.js';
 import { loginLimiter } from '../chat/login-limit.js';
 import { authorized, Denied, type Session } from '../chat/store.js';
-import type { CallDesk } from './call.js';
+import type { CallDesk, Opening } from './call.js';
 import { deviceControls, order } from './controls.js';
 import type { NoticeShelf } from './notices.js';
 import type { RestTimer } from './rest.js';
@@ -242,18 +242,26 @@ async function open(tx: Transaction, session: Session): Promise<Opened> {
 // What a device says on its own, before an answer: once that it is an AI, and when it is time for a rest (MOMO-US-623).
 function reminders(engine: Engine, shelf: NoticeShelf, rest: RestTimer) {
   const introduced = new Set<string>();
-  return async (session: Session, text: string) => {
+  return async (session: Session, text: string): Promise<Opening | undefined> => {
     const due = await rest(session, text);
-    if (!introduced.has(session.id)) {
-      const first = await authorized(engine.db, session, tx =>
-        tx.execute(
-          sql`update devices set introduced_at=clock_timestamp() where id=${session.id} and user_id=${session.user} and introduced_at is null`
-        )
+    if (introduced.has(session.id)) return due;
+    const mine = sql`id=${session.id} and user_id=${session.user} and introduced_at is null`;
+    const still = await authorized(
+      engine.db,
+      session,
+      tx => tx.execute(sql`select 1 from devices where ${mine}`),
+      'share'
+    );
+    if (!still.rowCount) introduced.add(session.id);
+    const notice = still.rowCount ? await shelf.say('intro', replyLanguage(text)) : undefined;
+    if (!notice) return due;
+    const told = async () => {
+      await authorized(engine.db, session, tx =>
+        tx.execute(sql`update devices set introduced_at=clock_timestamp() where ${mine}`)
       );
       introduced.add(session.id);
-      if (first.rowCount) return shelf.say('intro', replyLanguage(text));
-    }
-    return due;
+    };
+    return { ...notice, told };
   };
 }
 

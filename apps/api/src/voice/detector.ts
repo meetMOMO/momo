@@ -114,8 +114,9 @@ export function speechDetector() {
       } else if (name === 'end' && confirmed) heard.push({ type: 'speech', samples: take() });
     }
     if (length > maxSpeechSamples) {
+      // The detector itself goes on, so that it still hears where this ends. Reset, it would take the rest for a new
+      // sentence.
       forget();
-      brain.brain_reset(self);
       heard.push({ type: 'long' });
     }
     if (!talking && kept.length > leadPieces)

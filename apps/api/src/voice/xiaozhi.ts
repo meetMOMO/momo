@@ -128,15 +128,25 @@ export function xiaozhiLine(
       clearInterval(thinking);
       thinking = undefined;
     };
+    // What is said one after another is one stretch for the device: after each `stop` it listens again.
     const show = (text: string, tone: string | null) => {
       send('llm', { emotion: face(tone) });
-      send('tts', { state: 'start' });
+      if (!talking) send('tts', { state: 'start' });
+      talking = true;
       send('tts', { state: 'sentence_start', text });
+      if (reply?.text === text) reply = undefined;
+    };
+    const stop = () => {
+      // Read on the screen, when nothing could be said.
+      if (reply) show(reply.text, reply.tone);
+      if (talking) send('tts', { state: 'stop' });
+      talking = false;
     };
     const sink: CallSink = {
       state(state) {
-        if (state !== 'thinking') return calm();
-        if (thinking) return;
+        if (state !== 'thinking') calm();
+        if (state === 'listening') stop();
+        if (state !== 'thinking' || thinking) return;
         const wait = () => send('llm', { emotion: 'thinking' });
         wait();
         thinking = setInterval(wait, thinkingMs);
@@ -149,17 +159,12 @@ export function xiaozhiLine(
       },
       speaking(_, text, tone) {
         calm();
-        talking = true;
         show(text, tone);
       },
       sound: frame => line.sound(pack(binary, frame, Math.round(performance.now() - opened))),
-      quiet() {
+      quiet(_, why, more) {
         calm();
-        // Read on the screen, when nothing could be said.
-        if (!talking && reply) show(reply.text, reply.tone);
-        if (talking || reply) send('tts', { state: 'stop' });
-        talking = false;
-        reply = undefined;
+        if (!more) stop();
       },
       problem(code) {
         calm();
@@ -208,13 +213,14 @@ export function xiaozhiLine(
         if (!call) return line.close(4400, 'hello');
         if (message.type === 'listen') {
           // `detect` only reports the wake word. The sound that belongs to it is not a message.
-          if (message.state === 'start')
-            call.listen(
-              (['auto', 'manual', 'realtime'] as unknown[]).includes(message.mode)
-                ? (message.mode as Listening)
-                : 'auto'
-            );
-          else if (message.state === 'stop') call.release();
+          if (message.state === 'start') {
+            const mode = (['auto', 'manual', 'realtime'] as unknown[]).includes(message.mode)
+              ? (message.mode as Listening)
+              : 'auto';
+            // It says so by itself whenever it is ready again, also when the next answer has already begun. Whoever
+            // wants to stop that sends `abort` or presses the button.
+            call.listen(mode, mode !== 'manual');
+          } else if (message.state === 'stop') call.release();
           else if (message.state === 'detect') call.interrupt();
         } else if (message.type === 'abort') call.interrupt();
         else if (message.type === 'mcp') control?.answered(message.payload);

@@ -1,7 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
+import { WebSocket } from 'ws';
 import { sql } from '@meetmomo/momo-database';
+import { speechDetector } from '../dist/voice/detector.js';
 import { deviceLab } from './device-lab.ts';
 import type { Device, Said } from './device.ts';
 import { babble, join, silence } from './voice-sound.ts';
@@ -114,6 +117,58 @@ test('边听边说：一开口就停下朗读，然后回答新的这句', async
     ['第一句', '第二句']
   );
   assert.equal((await query(sql`select distinct conversation_id from turns`)).length, 1);
+});
+
+test('还在说话时不抢着回答，说的话一个字也不丢', async t => {
+  const { account, texts, heard } = await deviceLab(t);
+  const { linked, speechOn, query } = await account();
+  await speechOn();
+  const { device } = await linked();
+  await device.connect();
+  texts.push('第一句', '第二句');
+  device.listen('manual');
+  device.speak(babble(600));
+  device.release();
+  await delay(50);
+  // 马上又按住，说了三秒，这期间第一句的回答早就好了。
+  device.listen('manual');
+  const said = babble(3000);
+  for (let i = 0; i < said.length; i += 960) {
+    device.raw(device.frame(said.subarray(i, i + 960)));
+    await delay(60);
+  }
+  assert.equal((await query(sql`select 1 from turns where state='committed'`)).length, 1);
+  assert.equal(device.sound.length, 0);
+  device.release();
+  const first = await device.until(is('tts', 'stop'));
+  await device.until(is('tts', 'stop'), 20_000, device.said.indexOf(first) + 1);
+  assert.ok(Math.abs(heard[1].length - said.length) <= 960, String(heard[1].length));
+  assert.deepEqual(
+    (await query(sql`select input from turns order by received_at`)).map(({ input }) => input),
+    ['第一句', '第二句']
+  );
+});
+
+test('连着说超过 90 秒只算太长，剩下的不当成新的一句，停下来以后照常听', () => {
+  const detector = speechDetector();
+  const events = detector.push(join(babble(95_000), silence(300), babble(3000), silence(1200)));
+  assert.deepEqual(
+    events.map(({ type }) => type),
+    ['start', 'long']
+  );
+  const [start, speech] = detector.push(join(babble(1500), silence(1200)));
+  assert.deepEqual([start.type, speech.type], ['start', 'speech']);
+});
+
+test('连上以后一直不说自己是谁，十秒后断开', async t => {
+  const { account } = await deviceLab(t);
+  const { linked } = await account();
+  const { device } = await linked();
+  const socket = new WebSocket(device.stored.url!, { headers: { Authorization: `Bearer ${device.stored.token}` } });
+  const from = performance.now();
+  const [code] = await once(socket, 'close');
+  assert.equal(code, 4408);
+  assert.ok(performance.now() - from > 9000);
 });
 
 test('三个版本的声音包都能用，没开朗读时只在屏幕上显示', async t => {

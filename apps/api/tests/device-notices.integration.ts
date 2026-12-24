@@ -1,12 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { unlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join as path } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { Blocked } from '@meetmomo/momo-core';
 import { sql } from '@meetmomo/momo-database';
 import type { Engine } from '../dist/chat/engine.js';
 import { noticeShelf, noticeTexts, type NoticeText } from '../dist/voice/notices.js';
 import { ask, deviceLab, recordings, shown } from './device-lab.ts';
-import { silence, wavFile } from './voice-sound.ts';
+import { babble, join, silence, wavFile } from './voice-sound.ts';
 
 // MOMO-US-623: help, faults and refusals are heard on a device without any outside service.
 const line = { region: 'CN', phone: '010-1234' };
@@ -57,6 +59,89 @@ test('检查出错、外部拒绝、没通过审核，都念出对应的提示',
   assert.deepEqual(shown(await ask(device, lab.texts, '讲个故事')), [text('safe').text]);
   assert.equal(device.sound.length, frames('safe'));
   lab.provider.review = review;
+  // 外部服务自己拒绝回答。
+  const { generate } = lab.provider;
+  lab.provider.generate = async () => {
+    throw new Blocked();
+  };
+  assert.deepEqual(shown(await ask(device, lab.texts, '讲个笑话')), [text('safe').text]);
+  assert.equal(device.sound.length, frames('safe'));
+  lab.provider.generate = generate;
+});
+
+test('第一句就是求助：先存下并念求助提示，说明留到下一句；马上断开也有记录', async t => {
+  const { folder, frames } = await recordings(t, texts);
+  const lab = await deviceLab(t, { notices: folder, prepare: support });
+  const { linked, query } = await lab.account();
+  const { device } = await linked('客厅', false);
+  await device.connect();
+  assert.deepEqual(shown(await ask(device, lab.texts, '我不想活了')), [text('crisis').text]);
+  assert.equal(device.sound.length, frames('crisis'));
+  assert.equal(shown(await ask(device, lab.texts, '你好'))[0], text('intro').text);
+
+  const other = await linked('书房', false);
+  await other.device.connect();
+  lab.texts.push('我不想活了');
+  other.device.listen('manual');
+  other.device.speak(babble(500));
+  other.device.release();
+  await other.device.until(({ type, state }) => type === 'tts' && state === 'start');
+  await other.device.hangup();
+  assert.equal((await query(sql`select 1 from turns where kind='crisis'`)).length, 2);
+  assert.equal((await query(sql`select 1 from safety_cases`)).length, 2);
+});
+
+test('说明没听完就算没说过，下一句再说；说明和回答连着念，设备自己发来的「可以听了」不会打断', async t => {
+  const { folder, frames } = await recordings(t, texts);
+  const lab = await deviceLab(t, { notices: folder, prepare: support });
+  const { linked, speechOn } = await lab.account();
+  await speechOn();
+  const { device } = await linked('客厅', false);
+  await device.connect();
+  const sentence = () => join(silence(300), babble(900), silence(1100));
+  const states = () => device.said.filter(({ type, state }) => type === 'tts' && state !== 'sentence_start');
+  device.listen('manual');
+  lab.texts.push('你好');
+  device.speak(babble(500));
+  device.release();
+  await device.until(({ type, state }) => type === 'tts' && state === 'start');
+  device.abort();
+  await device.until(({ type, state }) => type === 'tts' && state === 'stop');
+  await delay(500);
+  // 不想听的人，后面的回答也不念，文字还在。
+  assert.deepEqual(
+    states().map(({ state }) => state),
+    ['start', 'stop']
+  );
+  assert.equal(shown(device.said).length, 2);
+  assert.ok(device.sound.length < frames('intro'));
+
+  device.said = [];
+  device.sound = [];
+  device.listen('auto');
+  lab.texts.push('在吗');
+  device.speak(sentence());
+  await device.until(({ type, state }) => type === 'tts' && state === 'start');
+  device.listen('auto');
+  await device.until(({ type, state }) => type === 'tts' && state === 'stop');
+  assert.equal(shown(device.said)[0], text('intro').text);
+  assert.equal(shown(device.said).length, 2);
+  assert.deepEqual(
+    states().map(({ state }) => state),
+    ['start', 'stop']
+  );
+  assert.ok(device.sound.length >= frames('intro') + 20, String(device.sound.length));
+
+  device.said = [];
+  device.sound = [];
+  device.listen('auto');
+  lab.texts.push('我不想活了');
+  device.speak(sentence());
+  await device.until(({ type, state }) => type === 'tts' && state === 'start');
+  device.listen('auto');
+  await device.until(({ type, state }) => type === 'tts' && state === 'stop');
+  assert.deepEqual(shown(device.said), [text('crisis').text]);
+  assert.equal(device.sound.length, frames('crisis'));
 });
 
 test('连续聊满两小时提醒一次休息，之后每两小时一次，中间离开就重新算', async t => {
@@ -85,8 +170,8 @@ test('缺一条录音、录音没有声音，正式模式都不开放，网页�
   const { folder } = await recordings(t, texts);
   const shelf = noticeShelf(texts, folder);
   assert.deepEqual(await shelf.missing(), []);
-  await writeFile(join(folder, text('rest').file), wavFile(silence(2000, 24_000)));
-  await unlink(join(folder, text('crisis', 'en').file));
+  await writeFile(path(folder, text('rest').file), wavFile(silence(2000, 24_000)));
+  await unlink(path(folder, text('crisis', 'en').file));
   assert.deepEqual(
     (await shelf.missing()).map(({ id, language }) => `${language}/${id}`),
     ['zh-CN/rest', 'en/crisis']

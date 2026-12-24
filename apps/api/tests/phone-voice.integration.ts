@@ -225,7 +225,108 @@ test('605.3 · 断一下能接上，断开时的声音丢掉；断得太久就�
   assert.equal((await other.start({ resume: mine.call })).error, 'call_ended');
 });
 
-test('605.4 · 每种失败都有自己的代码，写明能不能重试', async t => {
+test('605.3 · 断开时回答好了，接上以后照样看到、听到；求助提示念到一半断了，从头再念', async t => {
+  const texts = noticeTexts('CN', line, false);
+  const { folder } = await recordings(t, texts);
+  const { origin, account, engine } = await deviceLab(t, {
+    notices: folder,
+    resumeMs: 4000,
+    prepare: engine => void (engine.support = { region: 'CN', line })
+  });
+  const { speechOn, phone, query } = await account();
+  await speechOn();
+  const app = new PhoneCall(origin, (await phone()).headers);
+  const { call } = await app.start();
+  // 断线期间转完、答完，再接上。
+  const during = async (text: string) => {
+    const said = Promise.withResolvers<string>();
+    engine.transcribe = () => said.promise;
+    const { message } = await app.until(is('state', { state: 'thinking' }), app.press(babble(400)));
+    app.drop();
+    await delay(200);
+    said.resolve(text);
+    for (let i = 0; i < 50; i++) {
+      const [turn] = await query(sql`select state from turns where client_message_id=${message}`);
+      if (turn?.state === 'committed') break;
+      await delay(50);
+    }
+    const from = app.told.length;
+    assert.equal((await app.start({ resume: call })).resumed, true);
+    return { message, from };
+  };
+  const normal = await during('今天去跑步了');
+  assert.equal((await app.until(is('heard', { message: normal.message }), normal.from)).text, '今天去跑步了');
+  const reply = await app.until(is('reply', { message: normal.message }), normal.from);
+  assert.equal((await app.until(is('speaking'), normal.from)).text, reply.text);
+  await app.until(is('quiet', { why: 'done' }), normal.from);
+
+  const help = await during('我不想活了');
+  assert.equal((await app.until(is('reply', { message: help.message }), help.from)).kind, 'crisis');
+  await app.until(is('speaking'), help.from);
+  await delay(200);
+  app.drop();
+  await delay(300);
+  const [from, played] = [app.told.length, app.sound.length];
+  assert.equal((await app.start({ resume: call })).resumed, true);
+  const crisis = texts.find(({ id, language }) => id === 'crisis' && language === 'zh-CN')!;
+  assert.equal((await app.until(is('speaking'), from)).text, crisis.text);
+  await app.until(is('quiet', { why: 'done' }), from);
+  assert.ok(app.sound.length - played >= 5);
+});
+
+test('605.5 · 等回答时数据库有一会儿没应答，求助提示照样说出来', async t => {
+  let failures = 0;
+  let answered = async () => false;
+  const { origin, account, texts } = await deviceLab(t, {
+    prepare(engine) {
+      engine.support = { region: 'CN', line };
+      const { db } = engine;
+      engine.db = new Proxy(db, {
+        get(target, name) {
+          if (name !== 'transaction') return Reflect.get(target, name);
+          return async (...work: Parameters<typeof db.transaction>) => {
+            // 回复刚存好，接着几次读取都失败。
+            if (failures < 3 && (await answered()) && ++failures) throw new Error('timeout exceeded');
+            return target.transaction(...work);
+          };
+        }
+      });
+    }
+  });
+  const { phone, query } = await account();
+  answered = async () => (await query(sql`select 1 from turns where state='committed'`)).length > 0;
+  const app = new PhoneCall(origin, (await phone()).headers);
+  await app.start();
+  texts.push('我不想活了');
+  const from = app.press(babble(400));
+  assert.equal((await app.until(is('reply'), from)).kind, 'crisis');
+  assert.equal(failures, 3);
+  assert.ok(!app.told.some(is('problem')));
+});
+
+test('605.4 · 运营者停了文字渠道，通话结束，但不说成登录失效', async t => {
+  let stopped = false;
+  const { Denied } = await import('../dist/chat/store.js');
+  const { origin, account } = await deviceLab(t, {
+    prepare(engine) {
+      const { db } = engine;
+      engine.db = new Proxy(db, {
+        get(target, name) {
+          if (name !== 'transaction') return Reflect.get(target, name);
+          return (...work: Parameters<typeof db.transaction>) =>
+            stopped ? Promise.reject(new Denied(503)) : target.transaction(...work);
+        }
+      });
+    }
+  });
+  const { phone } = await account();
+  const app = new PhoneCall(origin, (await phone()).headers);
+  assert.equal((await app.start()).type, 'ready');
+  stopped = true;
+  assert.deepEqual(await app.until(is('end')), { type: 'end', error: 'shutdown', retry: true });
+});
+
+test('605.4 · 每种失败 每种失败都有自己的代码，写明能不能重试', async t => {
   const lab = await deviceLab(t);
   const { origin, account, texts, engine, minimum } = lab;
   const { speechOn, phone, request, query } = await account();
