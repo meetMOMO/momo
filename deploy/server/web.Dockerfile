@@ -10,6 +10,7 @@ COPY packages/admission/package.json packages/admission/
 COPY packages/contract/package.json packages/contract/
 COPY packages/core/package.json packages/core/
 COPY packages/probe/package.json packages/probe/
+COPY packages/wording/package.json packages/wording/
 RUN --mount=type=cache,target=/pnpm/store pnpm install --frozen-lockfile --store-dir=/pnpm/store
 COPY packages/ packages/
 COPY apps/web/ apps/web/

@@ -10,6 +10,7 @@
 !packages/contract/
 !packages/core/
 !packages/probe/
+!packages/wording/
 !deploy/server/Caddyfile
 !deploy/server/certificate-*.caddy
 !deploy/server/web.sh
