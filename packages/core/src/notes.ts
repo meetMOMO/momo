@@ -118,7 +118,7 @@ const about =
 // After a bare “请记住我”: something lasting about the user, or a day with something to do. “我要走了” is a goodbye.
 const lasting =
   /^(?:我|咱|俺)(?:的|们|是|叫|姓|怕|爱|不?喜欢|讨厌|最|不[吃喝能会]|对|住|家|有|会|属|每|从来?|一直|平时|经常|习惯)|(?:周|星期|礼拜|月|号|\d|明[天晚早]|后天|今[天晚]).{0,8}(?:要|得|去|有|考|面试|开会|交|还|取|见)|生日|纪念日/;
-const leaving = /走|离开|不在|最后|累|打扰|再见|消失|永远|撑|坚持/;
+const leaving = /走(?!亲戚|路|访|秀)|离开|不在|最后|累|打扰|再见|消失|永远|撑|坚持/;
 // Learning something by heart, or a remark about remembering. Nothing for Momo to keep.
 const learning =
   /^(?:单词|公式|台词|歌词|课文|密码了|了|的|过|得|不|没|吗|这种|这样的人)|单词|背(?:书|诵|课文)|(?:很|太|好)难|不住|不了/;
@@ -375,7 +375,12 @@ function asked(input: string, withheld = false): NoteRequest | undefined {
   if (alone) {
     if (!later.length || before.length || later.some(c => c.text.includes('你') || !about.test(c.text))) return;
     // A goodbye is left to the reply model, which says that nothing was written down if it was asked outright.
-    if (!withheld && later.some(c => !unsavedKind(c.text) && (!lasting.test(c.text) || leaving.test(c.text)))) return;
+    if (
+      !withheld &&
+      !later.some(c => unsavedKind(c.text)) &&
+      (!later.some(c => lasting.test(c.text)) || later.some(c => leaving.test(c.text)))
+    )
+      return;
     own = undefined;
   }
   // What was said before the asking, or after it. With its own words, whatever follows directly belongs to them.
