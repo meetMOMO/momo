@@ -7,7 +7,7 @@ epic: MOMO-EPIC-001
 created: 2026-12-24
 updated: 2026-12-24
 tags: [api, honesty, privacy]
-dependsOn: [MOMO-US-013, MOMO-US-112]
+dependsOn: [MOMO-US-013]
 signoff: [3, 5, 7]
 ---
 
@@ -22,7 +22,8 @@ signoff: [3, 5, 7]
 - **写 15 到 20 条固定答案**，覆盖记什么、存在哪、发给谁、谁能看到、怎么关、怎么删、怎么导出、怎么改口令、怎么投诉和怎么注销。文字尽量沿用[首次使用说明](../../../packages/wording/src/onboarding.ts)。
 - **只指路，不代办。** 说「帮我删掉全部数据」时说明在哪里操作，不直接执行。
 - **不建知识库，也不联网查。** 固定答案超过 100 条时再考虑。
-- 是否列为[准入 206](../release/MOMO-US-206-trial-admission.md) 的前置，由产品和隐私负责人决定。本条建议在邀请真人前完成，但没有改 206。
+- **是[准入 206](../release/MOMO-US-206-trial-admission.md) 的前置**，2026-12-24 由负责人决定。没有通过就不邀请真人。
+- 只沿用[首次使用说明 112](../memory/MOMO-US-112-onboarding-consent.md) 的文字，不等它验收。112 是否列为准入前置仍未决定。
 
 ## 验收标准
 

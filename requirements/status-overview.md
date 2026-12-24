@@ -37,7 +37,7 @@
 | [MOMO-US-013 知道对面是 AI，聊久了有提醒，有问题能投诉](stories/conversation/MOMO-US-013-user-protection.md) | High | In Progress | 0/6 | MOMO-US-002 | 2026-12-24 |
 | [MOMO-US-014 登录过期、改口令或忘了口令时，对话和记忆还在，且只有我能看](stories/conversation/MOMO-US-014-account-lifecycle.md) | High | In Progress | 0/6 | MOMO-US-001 | 2026-12-24 |
 | [MOMO-US-016 聊久了，它也记得开头说过什么](stories/conversation/MOMO-US-016-long-chat.md) | High | Backlog | 0/7 | MOMO-US-103、MOMO-US-104 | 2026-12-24 |
-| [MOMO-US-017 问它怎么用、数据怎么删，得到准确的答案](stories/conversation/MOMO-US-017-product-answers.md) | High | Backlog | 0/8 | MOMO-US-013、MOMO-US-112 | 2026-12-24 |
+| [MOMO-US-017 问它怎么用、数据怎么删，得到准确的答案](stories/conversation/MOMO-US-017-product-answers.md) | High | Backlog | 0/8 | MOMO-US-013 | 2026-12-24 |
 | [MOMO-US-018 打招呼和道谢时，它不追着问](stories/conversation/MOMO-US-018-fewer-follow-ups.md) | Medium | Backlog | 0/6 | MOMO-US-004 | 2026-12-24 |
 
 ## MOMO-EPIC-002
@@ -74,7 +74,7 @@
 | [MOMO-US-203 试用边界与发布回退](stories/release/MOMO-US-203-release-decision.md) | Critical | In Review | 2/4 | MOMO-US-201 | 2026-12-21 |
 | [MOMO-US-204 验证环境、滚动部署与回退](stories/release/MOMO-US-204-deployment.md) | High | In Review | 4/5 | — | 2026-12-21 |
 | [MOMO-US-205 外部服务的数据流与隐私验证](stories/release/MOMO-US-205-data-routing.md) | Critical | In Review | 0/5 | — | 2026-12-21 |
-| [MOMO-US-206 文本版真实用户准入与紧急停用](stories/release/MOMO-US-206-trial-admission.md) | Critical | In Progress | 0/5 | MOMO-US-003、MOMO-US-011、MOMO-US-013、MOMO-US-014、MOMO-US-103、MOMO-US-202、MOMO-US-203、MOMO-US-204、MOMO-US-205、MOMO-US-207、MOMO-US-402、MOMO-US-403、MOMO-US-404、MOMO-US-408、MOMO-US-409、MOMO-US-501、MOMO-US-502、MOMO-US-503、MOMO-US-504、MOMO-US-505 | 2026-12-24 |
+| [MOMO-US-206 文本版真实用户准入与紧急停用](stories/release/MOMO-US-206-trial-admission.md) | Critical | In Progress | 0/5 | MOMO-US-003、MOMO-US-011、MOMO-US-013、MOMO-US-014、MOMO-US-017、MOMO-US-103、MOMO-US-202、MOMO-US-203、MOMO-US-204、MOMO-US-205、MOMO-US-207、MOMO-US-402、MOMO-US-403、MOMO-US-404、MOMO-US-408、MOMO-US-409、MOMO-US-501、MOMO-US-502、MOMO-US-503、MOMO-US-504、MOMO-US-505 | 2026-12-24 |
 | [MOMO-US-207 真实模型试聊与独立双人盲评](stories/release/MOMO-US-207-chat-review.md) | Critical | In Review | 1/4 | MOMO-US-004、MOMO-US-005、MOMO-US-104、MOMO-US-105 | 2026-12-24 |
 | [MOMO-US-208 对照验证 Letta 能否减少重复犯错](stories/release/MOMO-US-208-letta-evaluation.md) | High | Deferred | 2/5 | 只服务于 Letta，四批对照都没达标。要恢复，先有新的对照结果，再按 D-09 重新评审 | 2026-12-24 |
 | [MOMO-US-210 用七天试聊验证 Momo 能接上话、听懂纠正并尊重遗忘](stories/release/MOMO-US-210-seven-day-trial.md) | Critical | In Progress | 0/7 | — | 2026-12-24 |

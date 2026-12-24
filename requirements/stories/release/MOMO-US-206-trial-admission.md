@@ -13,6 +13,7 @@ dependsOn:
     MOMO-US-011,
     MOMO-US-013,
     MOMO-US-014,
+    MOMO-US-017,
     MOMO-US-103,
     MOMO-US-202,
     MOMO-US-203,
@@ -48,6 +49,8 @@ signoff: [1, 2, 3, 4, 5]
 - 用户保护和账号：[013](../conversation/MOMO-US-013-user-protection.md)、[014](../conversation/MOMO-US-014-account-lifecycle.md)。
 - 部署、模型和注册：[402](../server/MOMO-US-402-deploy-backup.md)、[403](../server/MOMO-US-403-gpu-model.md)、[404](../server/MOMO-US-404-invited-signup.md)、[408](../server/MOMO-US-408-model-routing.md)、[409](../server/MOMO-US-409-external-eval.md)。
 - 管理后台：[501](../admin/MOMO-US-501-operator-login.md) 至 [505](../admin/MOMO-US-505-complaints.md)。
+
+**产品问题的固定答案 [017](../conversation/MOMO-US-017-product-answers.md) 也是前置。** 2026-12-24 负责人决定加上：真人会在聊天里问数据存在哪、怎么删，这些答案不能靠模型编。
 
 开放说话另需 [410](../server/MOMO-US-410-self-hosted-asr.md)，开放朗读另需 [406](../server/MOMO-US-406-minimax-speech.md)，各自按[渠道启用条件](../../verification-report.md#渠道启用条件)决定，不拦文字聊天。
 
