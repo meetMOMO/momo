@@ -189,7 +189,7 @@ export default function Chat() {
             onChangeText={conversation.type}
             editable={!view.sending}
             multiline
-            maxLength={4000}
+            maxLength={2000}
             style={[styles.input, { color: colors.ink, borderColor: colors.line, backgroundColor: colors.page }]}
           />
           <Button

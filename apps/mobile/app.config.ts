@@ -7,7 +7,7 @@ import pack from './package.json';
 // MOMO_APP_SERVER is the only server the app talks to. A build to hand out (MOMO_APP_RELEASE=1) has to name it, and it
 // has to be https. Without one, the app is for a developer's own machine.
 const release = process.env.MOMO_APP_RELEASE === '1';
-const server = (process.env.MOMO_APP_SERVER ?? (release ? '' : 'http://localhost:3000')).replace(/\/+$/, '');
+const server = (process.env.MOMO_APP_SERVER ?? (release ? '' : 'http://localhost:4870')).replace(/\/+$/, '');
 if (!URL.canParse(server) || new URL(server).origin !== server)
   throw new Error('MOMO_APP_SERVER 要写成 https://momo.example.com 这样，后面不带路径');
 if (release && !server.startsWith('https:')) throw new Error('发出去的 App 只能连 https 的服务器');

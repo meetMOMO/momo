@@ -123,7 +123,7 @@ async function freshInstall() {
 }
 
 export async function open() {
-  await freshInstall();
+  await freshInstall().catch(() => {});
   const receipt = await load<Receipt>('receipt');
   if (await client.user()) {
     void tellCrash();

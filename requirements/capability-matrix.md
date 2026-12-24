@@ -496,44 +496,44 @@
 
 | 验收项 | 预期结果 | 验收 |
 | --- | --- | --- |
-| [MOMO-US-601 AC#1](stories/platform/MOMO-US-601-client-tokens.md#验收标准) | 手机拿到访问令牌和更换令牌，响应里没有 Cookie。网页照旧用 Cookie，行为不变 | ⬜（须签字） |
-| [MOMO-US-601 AC#2](stories/platform/MOMO-US-601-client-tokens.md#验收标准) | 用户没有感觉，也不会被退出登录。旧的更换令牌随后作废 | ⬜（须签字） |
-| [MOMO-US-601 AC#3](stories/platform/MOMO-US-601-client-tokens.md#验收标准) | 被拒绝，这一次登录整个作废，要重新输口令。账号在其他设备上的登录不受影响 | ⬜（须签字） |
-| [MOMO-US-601 AC#4](stories/platform/MOMO-US-601-client-tokens.md#验收标准) | 列表写明类型、名字和上次使用时间。被停的那台 10 秒内断开，正在进行的通话也结束，其他照常 | ⬜（须签字） |
-| [MOMO-US-601 AC#5](stories/platform/MOMO-US-601-client-tokens.md#验收标准) | 改口令前写明其他设备都会退出、小智设备要重新绑定，确认后除当前网页外全部失效。删除全部数据后一个不剩 | ⬜（须签字） |
-| [MOMO-US-601 AC#6](stories/platform/MOMO-US-601-client-tokens.md#验收标准) | 全部拒绝。它只能连语音通道 | ⬜（须签字） |
-| [MOMO-US-601 AC#7](stories/platform/MOMO-US-601-client-tokens.md#验收标准) | 都被拒绝。原有的跨站防护没有变弱 | ⬜（须签字） |
-| [MOMO-US-601 AC#8](stories/platform/MOMO-US-601-client-tokens.md#验收标准) | 数据库里没有令牌，也没有能换出令牌的内容，日志里没有令牌。恢复后旧令牌全部不能用 | ⬜（须签字） |
-| [MOMO-US-602 AC#1](stories/platform/MOMO-US-602-versioned-api.md#验收标准) | 文档覆盖 v1 的全部接口。不同步时检查失败，并指出是哪一个 | ⬜ |
-| [MOMO-US-602 AC#2](stories/platform/MOMO-US-602-versioned-api.md#验收标准) | 一次走通。文档里的例子可以直接运行 | ⬜ |
-| [MOMO-US-602 AC#3](stories/platform/MOMO-US-602-versioned-api.md#验收标准) | 增加可以通过。另外三种检查失败，提示要开新版本 | ⬜ |
-| [MOMO-US-602 AC#4](stories/platform/MOMO-US-602-versioned-api.md#验收标准) | 照常显示文字，没见过的内容不会让它崩溃，也不会被当成普通回复朗读 | ⬜ |
-| [MOMO-US-602 AC#5](stories/platform/MOMO-US-602-versioned-api.md#验收标准) | 得到固定的错误代码，App 显示去更新的页面，不反复重试。换用网页仍能导出和删除数据 | ⬜ |
-| [MOMO-US-602 AC#6](stories/platform/MOMO-US-602-versioned-api.md#验收标准) | 没有服务器内部地址、密钥、后台接口和真实数据 | ⬜（须签字） |
-| [MOMO-US-602 AC#7](stories/platform/MOMO-US-602-versioned-api.md#验收标准) | 每种都有固定的错误代码，写明能不能重试。用同一个消息编号重试，消息只保存一次 | ⬜ |
-| [MOMO-US-603 AC#1](stories/platform/MOMO-US-603-voice-channel.md#验收标准) | 依次收到识别文字、回复文字和声音。网页上能看到同一条消息和回复，各一次 | ⬜ |
-| [MOMO-US-603 AC#2](stories/platform/MOMO-US-603-voice-channel.md#验收标准) | 核心给出「在想」的状态，通道上收不到草稿。没通过时按安全提示处理 | ⬜（须签字） |
-| [MOMO-US-603 AC#3](stories/platform/MOMO-US-603-voice-channel.md#验收标准) | 中间停顿不断开，只发一条。按住说话时，松手就算说完 | ⬜ |
-| [MOMO-US-603 AC#4](stories/platform/MOMO-US-603-voice-channel.md#验收标准) | 500 毫秒内（暂定）停声，后面的声音不再发出。已保存的回复还在，下一句能正常听 | ⬜ |
-| [MOMO-US-603 AC#5](stories/platform/MOMO-US-603-voice-channel.md#验收标准) | 没发出去的录音丢掉，已保存的消息只有一条，不重复合成。不会自己开始录音 | ⬜（须签字） |
-| [MOMO-US-603 AC#6](stories/platform/MOMO-US-603-voice-channel.md#验收标准) | 没同意录音时不收声音。没同意朗读时只给文字。接收方换了要重新同意，之前不发给新的一方 | ⬜（须签字） |
-| [MOMO-US-603 AC#7](stories/platform/MOMO-US-603-voice-channel.md#验收标准) | 不产生消息，说明原因，可以接着说。不自动重试，不换到别的识别服务 | ⬜（须签字） |
-| [MOMO-US-603 AC#8](stories/platform/MOMO-US-603-voice-channel.md#验收标准) | 后来的接上，先前那台结束并说明原因。两边的话不会混在一起 | ⬜（须签字） |
-| [MOMO-US-603 AC#9](stories/platform/MOMO-US-603-voice-channel.md#验收标准) | 10 秒内结束。磁盘、数据库和日志里没有录音，也没有没发出去的文字 | ⬜（须签字） |
+| [MOMO-US-601 AC#1](stories/platform/MOMO-US-601-client-tokens.md#验收标准) | 手机拿到访问令牌和更换令牌，响应里没有 Cookie。网页照旧用 Cookie，行为不变 | ⚠️（须签字） |
+| [MOMO-US-601 AC#2](stories/platform/MOMO-US-601-client-tokens.md#验收标准) | 用户没有感觉，也不会被退出登录。旧的更换令牌随后作废 | ⚠️（须签字） |
+| [MOMO-US-601 AC#3](stories/platform/MOMO-US-601-client-tokens.md#验收标准) | 被拒绝，这一次登录整个作废，要重新输口令。账号在其他设备上的登录不受影响 | ⚠️（须签字） |
+| [MOMO-US-601 AC#4](stories/platform/MOMO-US-601-client-tokens.md#验收标准) | 列表写明类型、名字和上次使用时间。被停的那台 10 秒内断开，正在进行的通话也结束，其他照常 | ⚠️（须签字） |
+| [MOMO-US-601 AC#5](stories/platform/MOMO-US-601-client-tokens.md#验收标准) | 改口令前写明其他设备都会退出、小智设备要重新绑定，确认后除当前网页外全部失效。删除全部数据后一个不剩 | ⚠️（须签字） |
+| [MOMO-US-601 AC#6](stories/platform/MOMO-US-601-client-tokens.md#验收标准) | 全部拒绝。它只能连语音通道 | ⚠️（须签字） |
+| [MOMO-US-601 AC#7](stories/platform/MOMO-US-601-client-tokens.md#验收标准) | 都被拒绝。原有的跨站防护没有变弱 | ⚠️（须签字） |
+| [MOMO-US-601 AC#8](stories/platform/MOMO-US-601-client-tokens.md#验收标准) | 数据库里没有令牌，也没有能换出令牌的内容，日志里没有令牌。恢复后旧令牌全部不能用 | ⚠️（须签字） |
+| [MOMO-US-602 AC#1](stories/platform/MOMO-US-602-versioned-api.md#验收标准) | 文档覆盖 v1 的全部接口。不同步时检查失败，并指出是哪一个 | ✅ |
+| [MOMO-US-602 AC#2](stories/platform/MOMO-US-602-versioned-api.md#验收标准) | 一次走通。文档里的例子可以直接运行 | ✅ |
+| [MOMO-US-602 AC#3](stories/platform/MOMO-US-602-versioned-api.md#验收标准) | 增加可以通过。另外三种检查失败，提示要开新版本 | ✅ |
+| [MOMO-US-602 AC#4](stories/platform/MOMO-US-602-versioned-api.md#验收标准) | 照常显示文字，没见过的内容不会让它崩溃，也不会被当成普通回复朗读 | ⚠️ |
+| [MOMO-US-602 AC#5](stories/platform/MOMO-US-602-versioned-api.md#验收标准) | 得到固定的错误代码，App 显示去更新的页面，不反复重试。换用网页仍能导出和删除数据 | ⚠️ |
+| [MOMO-US-602 AC#6](stories/platform/MOMO-US-602-versioned-api.md#验收标准) | 没有服务器内部地址、密钥、后台接口和真实数据 | ⚠️（须签字） |
+| [MOMO-US-602 AC#7](stories/platform/MOMO-US-602-versioned-api.md#验收标准) | 每种都有固定的错误代码，写明能不能重试。用同一个消息编号重试，消息只保存一次 | ✅ |
+| [MOMO-US-603 AC#1](stories/platform/MOMO-US-603-voice-channel.md#验收标准) | 依次收到识别文字、回复文字和声音。网页上能看到同一条消息和回复，各一次 | ✅ |
+| [MOMO-US-603 AC#2](stories/platform/MOMO-US-603-voice-channel.md#验收标准) | 核心给出「在想」的状态，通道上收不到草稿。没通过时按安全提示处理 | ⚠️（须签字） |
+| [MOMO-US-603 AC#3](stories/platform/MOMO-US-603-voice-channel.md#验收标准) | 中间停顿不断开，只发一条。按住说话时，松手就算说完 | ⚠️ |
+| [MOMO-US-603 AC#4](stories/platform/MOMO-US-603-voice-channel.md#验收标准) | 500 毫秒内（暂定）停声，后面的声音不再发出。已保存的回复还在，下一句能正常听 | ✅ |
+| [MOMO-US-603 AC#5](stories/platform/MOMO-US-603-voice-channel.md#验收标准) | 没发出去的录音丢掉，已保存的消息只有一条，不重复合成。不会自己开始录音 | ⚠️（须签字） |
+| [MOMO-US-603 AC#6](stories/platform/MOMO-US-603-voice-channel.md#验收标准) | 没同意录音时不收声音。没同意朗读时只给文字。接收方换了要重新同意，之前不发给新的一方 | ⚠️（须签字） |
+| [MOMO-US-603 AC#7](stories/platform/MOMO-US-603-voice-channel.md#验收标准) | 不产生消息，说明原因，可以接着说。不自动重试，不换到别的识别服务 | ⚠️（须签字） |
+| [MOMO-US-603 AC#8](stories/platform/MOMO-US-603-voice-channel.md#验收标准) | 后来的接上，先前那台结束并说明原因。两边的话不会混在一起 | ⚠️（须签字） |
+| [MOMO-US-603 AC#9](stories/platform/MOMO-US-603-voice-channel.md#验收标准) | 10 秒内结束。磁盘、数据库和日志里没有录音，也没有没发出去的文字 | ⚠️（须签字） |
 | [MOMO-US-603 AC#10](stories/platform/MOMO-US-603-voice-channel.md#验收标准) | 从说完到听见第一个声音，95% 在 8 秒以内（暂定）。分别列出断句、识别、检查、生成和朗读的耗时 | ⬜ |
-| [MOMO-US-603 AC#11](stories/platform/MOMO-US-603-voice-channel.md#验收标准) | 只断开这一条连接，其他人不受影响，内存不持续增长 | ⬜（须签字） |
-| [MOMO-US-604 AC#1](stories/platform/MOMO-US-604-multi-client.md#验收标准) | 网页 2 秒内（暂定）显示这条消息，随后显示回复，顺序和手机一致 | ⬜ |
-| [MOMO-US-604 AC#2](stories/platform/MOMO-US-604-multi-client.md#验收标准) | 两条都在，都有回复，两边的先后顺序相同 | ⬜ |
-| [MOMO-US-604 AC#3](stories/platform/MOMO-US-604-multi-client.md#验收标准) | 补齐缺的内容，不重复，不漏掉。显示的是现在的版本 | ⬜ |
-| [MOMO-US-604 AC#4](stories/platform/MOMO-US-604-multi-client.md#验收标准) | 手机上随之消失。手机当时没联网的，联网后先清掉再显示 | ⬜（须签字） |
-| [MOMO-US-604 AC#5](stories/platform/MOMO-US-604-multi-client.md#验收标准) | 看不到 A 的任何内容 | ⬜（须签字） |
-| [MOMO-US-604 AC#6](stories/platform/MOMO-US-604-multi-client.md#验收标准) | 手机上的开关跟着变，下一条回复不再朗读，也不再用记忆 | ⬜（须签字） |
-| [MOMO-US-605 AC#1](stories/platform/MOMO-US-605-phone-voice-format.md#验收标准) | 收到状态、识别文字、回复文字和声音。每条都带消息编号，编号和网页看到的消息对得上 | ⬜ |
-| [MOMO-US-605 AC#2](stories/platform/MOMO-US-605-phone-voice-format.md#验收标准) | 识别文字、检查结果、是否产生消息、播放的内容逐条相同。不同的列出编号 | ⬜（须签字） |
-| [MOMO-US-605 AC#3](stories/platform/MOMO-US-605-phone-voice-format.md#验收标准) | 10 秒内（暂定）连回算同一次通话，断开期间的声音丢掉，不补发。超过就挂断，要用户重新接通 | ⬜（须签字） |
-| [MOMO-US-605 AC#4](stories/platform/MOMO-US-605-phone-voice-format.md#验收标准) | 每种有固定的错误代码，写明能不能重试。没有笼统的「出错了」 | ⬜ |
-| [MOMO-US-605 AC#5](stories/platform/MOMO-US-605-phone-voice-format.md#验收标准) | 已保存的只有一条，继续等回复。没保存的告诉用户没发出去，不自动重发 | ⬜（须签字） |
-| [MOMO-US-605 AC#6](stories/platform/MOMO-US-605-phone-voice-format.md#验收标准) | 手机的只能连手机入口，设备的只能连设备入口，其他都拒绝 | ⬜（须签字） |
+| [MOMO-US-603 AC#11](stories/platform/MOMO-US-603-voice-channel.md#验收标准) | 只断开这一条连接，其他人不受影响，内存不持续增长 | ⚠️（须签字） |
+| [MOMO-US-604 AC#1](stories/platform/MOMO-US-604-multi-client.md#验收标准) | 网页 2 秒内（暂定）显示这条消息，随后显示回复，顺序和手机一致 | ⚠️ |
+| [MOMO-US-604 AC#2](stories/platform/MOMO-US-604-multi-client.md#验收标准) | 两条都在，都有回复，两边的先后顺序相同 | ✅ |
+| [MOMO-US-604 AC#3](stories/platform/MOMO-US-604-multi-client.md#验收标准) | 补齐缺的内容，不重复，不漏掉。显示的是现在的版本 | ⚠️ |
+| [MOMO-US-604 AC#4](stories/platform/MOMO-US-604-multi-client.md#验收标准) | 手机上随之消失。手机当时没联网的，联网后先清掉再显示 | ⚠️（须签字） |
+| [MOMO-US-604 AC#5](stories/platform/MOMO-US-604-multi-client.md#验收标准) | 看不到 A 的任何内容 | ⚠️（须签字） |
+| [MOMO-US-604 AC#6](stories/platform/MOMO-US-604-multi-client.md#验收标准) | 手机上的开关跟着变，下一条回复不再朗读，也不再用记忆 | ⚠️（须签字） |
+| [MOMO-US-605 AC#1](stories/platform/MOMO-US-605-phone-voice-format.md#验收标准) | 收到状态、识别文字、回复文字和声音。每条都带消息编号，编号和网页看到的消息对得上 | ✅ |
+| [MOMO-US-605 AC#2](stories/platform/MOMO-US-605-phone-voice-format.md#验收标准) | 识别文字、检查结果、是否产生消息、播放的内容逐条相同。不同的列出编号 | ⚠️（须签字） |
+| [MOMO-US-605 AC#3](stories/platform/MOMO-US-605-phone-voice-format.md#验收标准) | 10 秒内（暂定）连回算同一次通话，断开期间的声音丢掉，不补发。超过就挂断，要用户重新接通 | ⚠️（须签字） |
+| [MOMO-US-605 AC#4](stories/platform/MOMO-US-605-phone-voice-format.md#验收标准) | 每种有固定的错误代码，写明能不能重试。没有笼统的「出错了」 | ✅ |
+| [MOMO-US-605 AC#5](stories/platform/MOMO-US-605-phone-voice-format.md#验收标准) | 已保存的只有一条，继续等回复。没保存的告诉用户没发出去，不自动重发 | ⚠️（须签字） |
+| [MOMO-US-605 AC#6](stories/platform/MOMO-US-605-phone-voice-format.md#验收标准) | 手机的只能连手机入口，设备的只能连设备入口，其他都拒绝 | ⚠️（须签字） |
 
 ## MOMO-EPIC-010
 
@@ -541,34 +541,34 @@
 
 | 验收项 | 预期结果 | 验收 |
 | --- | --- | --- |
-| [MOMO-US-611 AC#1](stories/platform/MOMO-US-611-mobile-chat.md#验收标准) | 三条都有回复，和网页显示的一致。中文和英文界面都正常 | ⬜ |
-| [MOMO-US-611 AC#2](stories/platform/MOMO-US-611-mobile-chat.md#验收标准) | 没发出去的字还在输入框里。发出去的只有一条，不确定时先核对再提示 | ⬜ |
-| [MOMO-US-611 AC#3](stories/platform/MOMO-US-611-mobile-chat.md#验收标准) | 令牌只在系统的安全存储里，聊天内容不存到手机上。多任务界面看不到聊天。换手机后要重新登录 | ⬜（须签字） |
-| [MOMO-US-611 AC#4](stories/platform/MOMO-US-611-mobile-chat.md#验收标准) | 显示和网页相同的求助提示。电话号码点一下就能拨，拨号前由系统确认 | ⬜（须签字） |
-| [MOMO-US-611 AC#5](stories/platform/MOMO-US-611-mobile-chat.md#验收标准) | 一直写着对面是 AI。满 2 小时提醒休息。能找到投诉和退出入口，和 013 一致 | ⬜（须签字） |
-| [MOMO-US-611 AC#6](stories/platform/MOMO-US-611-mobile-chat.md#验收标准) | 文字不被截断，按钮都能读出来，新回复会被读屏念到 | ⬜ |
-| [MOMO-US-611 AC#7](stories/platform/MOMO-US-611-mobile-chat.md#验收标准) | 三种情况说法不同，都告诉用户该做什么。登录失效后回到原会话，草稿还在 | ⬜ |
-| [MOMO-US-612 AC#1](stories/platform/MOMO-US-612-mobile-call.md#验收标准) | 系统弹窗之前先写明录音发给谁、会自动发送。拒绝后仍能打字，并告诉在哪里重新打开 | ⬜（须签字） |
+| [MOMO-US-611 AC#1](stories/platform/MOMO-US-611-mobile-chat.md#验收标准) | 三条都有回复，和网页显示的一致。中文和英文界面都正常 | ⚠️ |
+| [MOMO-US-611 AC#2](stories/platform/MOMO-US-611-mobile-chat.md#验收标准) | 没发出去的字还在输入框里。发出去的只有一条，不确定时先核对再提示 | ⚠️ |
+| [MOMO-US-611 AC#3](stories/platform/MOMO-US-611-mobile-chat.md#验收标准) | 令牌只在系统的安全存储里，聊天内容不存到手机上。多任务界面看不到聊天。换手机后要重新登录 | ⚠️（须签字） |
+| [MOMO-US-611 AC#4](stories/platform/MOMO-US-611-mobile-chat.md#验收标准) | 显示和网页相同的求助提示。电话号码点一下就能拨，拨号前由系统确认 | ⚠️（须签字） |
+| [MOMO-US-611 AC#5](stories/platform/MOMO-US-611-mobile-chat.md#验收标准) | 一直写着对面是 AI。满 2 小时提醒休息。能找到投诉和退出入口，和 013 一致 | ⚠️（须签字） |
+| [MOMO-US-611 AC#6](stories/platform/MOMO-US-611-mobile-chat.md#验收标准) | 文字不被截断，按钮都能读出来，新回复会被读屏念到 | ⚠️ |
+| [MOMO-US-611 AC#7](stories/platform/MOMO-US-611-mobile-chat.md#验收标准) | 三种情况说法不同，都告诉用户该做什么。登录失效后回到原会话，草稿还在 | ⚠️ |
+| [MOMO-US-612 AC#1](stories/platform/MOMO-US-612-mobile-call.md#验收标准) | 系统弹窗之前先写明录音发给谁、会自动发送。拒绝后仍能打字，并告诉在哪里重新打开 | ⚠️（须签字） |
 | [MOMO-US-612 AC#2](stories/platform/MOMO-US-612-mobile-call.md#验收标准) | 没有一次把自己的声音当成用户说的话（暂定 0/30） | ⬜ |
-| [MOMO-US-612 AC#3](stories/platform/MOMO-US-612-mobile-call.md#验收标准) | 停下来听，用户的第一个字没有丢 | ⬜ |
-| [MOMO-US-612 AC#4](stories/platform/MOMO-US-612-mobile-call.md#验收标准) | 通话不断。系统的麦克风标志一直亮着，锁屏上能看到正在通话，也能挂断 | ⬜（须签字） |
-| [MOMO-US-612 AC#5](stories/platform/MOMO-US-612-mobile-call.md#验收标准) | 立刻停止收音和播放。结束后停在「已暂停」，用户点了才继续 | ⬜（须签字） |
+| [MOMO-US-612 AC#3](stories/platform/MOMO-US-612-mobile-call.md#验收标准) | 停下来听，用户的第一个字没有丢 | ⚠️ |
+| [MOMO-US-612 AC#4](stories/platform/MOMO-US-612-mobile-call.md#验收标准) | 通话不断。系统的麦克风标志一直亮着，锁屏上能看到正在通话，也能挂断 | ⚠️（须签字） |
+| [MOMO-US-612 AC#5](stories/platform/MOMO-US-612-mobile-call.md#验收标准) | 立刻停止收音和播放。结束后停在「已暂停」，用户点了才继续 | ⚠️（须签字） |
 | [MOMO-US-612 AC#6](stories/platform/MOMO-US-612-mobile-call.md#验收标准) | 摘下时先停止播放，不会突然外放。换好后声音走新的耳机 | ⬜ |
-| [MOMO-US-612 AC#7](stories/platform/MOMO-US-612-mobile-call.md#验收标准) | 麦克风马上关闭，没发出去的丢掉，重新打开后不会自己接通 | ⬜（须签字） |
+| [MOMO-US-612 AC#7](stories/platform/MOMO-US-612-mobile-call.md#验收标准) | 麦克风马上关闭，没发出去的丢掉，重新打开后不会自己接通 | ⚠️（须签字） |
 | [MOMO-US-612 AC#8](stories/platform/MOMO-US-612-mobile-call.md#验收标准) | 5% 时能正常聊。30% 时提示网络不好并保留文字，不会卡死，也不重复发送 | ⬜ |
 | [MOMO-US-612 AC#9](stories/platform/MOMO-US-612-mobile-call.md#验收标准) | 列出每台的型号、系统版本和结果。没通过的写进不支持名单 | ⬜ |
-| [MOMO-US-613 AC#1](stories/platform/MOMO-US-613-mobile-data.md#验收标准) | 发出第一条消息之前，先写明内容会发给哪几家外部服务、各做什么。逐项选择，结果和网页一致 | ⬜（须签字） |
-| [MOMO-US-613 AC#2](stories/platform/MOMO-US-613-mobile-data.md#验收标准) | 结果和网页相同，网页马上能看到。忘掉之前列出会一起删掉的内容 | ⬜（须签字） |
-| [MOMO-US-613 AC#3](stories/platform/MOMO-US-613-mobile-data.md#验收标准) | 马上生效。App 的开关和系统的权限分开显示，不会互相误导 | ⬜（须签字） |
-| [MOMO-US-613 AC#4](stories/platform/MOMO-US-613-mobile-data.md#验收标准) | 通过系统的分享菜单保存。App 自己不留副本，链接最长 24 小时失效 | ⬜（须签字） |
-| [MOMO-US-613 AC#5](stories/platform/MOMO-US-613-mobile-data.md#验收标准) | 全程不用离开 App。写明哪些删不掉、由哪家外部服务保留。完成后手机清空，设备断开，凭回执能查进度 | ⬜（须签字） |
-| [MOMO-US-613 AC#6](stories/platform/MOMO-US-613-mobile-data.md#验收标准) | 和 601、621 的结果一致 | ⬜（须签字） |
+| [MOMO-US-613 AC#1](stories/platform/MOMO-US-613-mobile-data.md#验收标准) | 发出第一条消息之前，先写明内容会发给哪几家外部服务、各做什么。逐项选择，结果和网页一致 | ⚠️（须签字） |
+| [MOMO-US-613 AC#2](stories/platform/MOMO-US-613-mobile-data.md#验收标准) | 结果和网页相同，网页马上能看到。忘掉之前列出会一起删掉的内容 | ⚠️（须签字） |
+| [MOMO-US-613 AC#3](stories/platform/MOMO-US-613-mobile-data.md#验收标准) | 马上生效。App 的开关和系统的权限分开显示，不会互相误导 | ⚠️（须签字） |
+| [MOMO-US-613 AC#4](stories/platform/MOMO-US-613-mobile-data.md#验收标准) | 通过系统的分享菜单保存。App 自己不留副本，链接最长 24 小时失效 | ⚠️（须签字） |
+| [MOMO-US-613 AC#5](stories/platform/MOMO-US-613-mobile-data.md#验收标准) | 全程不用离开 App。写明哪些删不掉、由哪家外部服务保留。完成后手机清空，设备断开，凭回执能查进度 | ⚠️（须签字） |
+| [MOMO-US-613 AC#6](stories/platform/MOMO-US-613-mobile-data.md#验收标准) | 和 601、621 的结果一致 | ⚠️（须签字） |
 | [MOMO-US-614 AC#1](stories/platform/MOMO-US-614-mobile-release.md#验收标准) | 对方按一页说明就能装上并登录 | ⬜ |
 | [MOMO-US-614 AC#2](stories/platform/MOMO-US-614-mobile-release.md#验收标准) | 升级后仍是登录状态。签名不同的装不上 | ⬜ |
-| [MOMO-US-614 AC#3](stories/platform/MOMO-US-614-mobile-release.md#验收标准) | 没有密钥、测试账号、口令和开发地址，也不能连不加密的地址 | ⬜（须签字） |
-| [MOMO-US-614 AC#4](stories/platform/MOMO-US-614-mobile-release.md#验收标准) | 旧版下次打开时提示更新，不能继续发消息。新版不受影响 | ⬜ |
-| [MOMO-US-614 AC#5](stories/platform/MOMO-US-614-mobile-release.md#验收标准) | 有版本、机型和出错位置，没有聊天内容、账号名和令牌。没有接入广告和行为统计 | ⬜（须签字） |
-| [MOMO-US-614 AC#6](stories/platform/MOMO-US-614-mobile-release.md#验收标准) | 每个地址都在说明里，没有多出来的接收方 | ⬜（须签字） |
+| [MOMO-US-614 AC#3](stories/platform/MOMO-US-614-mobile-release.md#验收标准) | 没有密钥、测试账号、口令和开发地址，也不能连不加密的地址 | ⚠️（须签字） |
+| [MOMO-US-614 AC#4](stories/platform/MOMO-US-614-mobile-release.md#验收标准) | 旧版下次打开时提示更新，不能继续发消息。新版不受影响 | ⚠️ |
+| [MOMO-US-614 AC#5](stories/platform/MOMO-US-614-mobile-release.md#验收标准) | 有版本、机型和出错位置，没有聊天内容、账号名和令牌。没有接入广告和行为统计 | ⚠️（须签字） |
+| [MOMO-US-614 AC#6](stories/platform/MOMO-US-614-mobile-release.md#验收标准) | 每个地址都在说明里，没有多出来的接收方 | ⚠️（须签字） |
 | [MOMO-US-614 AC#7](stories/platform/MOMO-US-614-mobile-release.md#验收标准) | 运营者收到提醒。失效前发出新版，用户不断档 | ⬜ |
 
 ## MOMO-EPIC-011
@@ -578,41 +578,41 @@
 | 验收项 | 预期结果 | 验收 |
 | --- | --- | --- |
 | [MOMO-US-621 AC#1](stories/platform/MOMO-US-621-device-binding.md#验收标准) | 不用刷机。设备显示六位码，并一位一位念出来 | ⬜ |
-| [MOMO-US-621 AC#2](stories/platform/MOMO-US-621-device-binding.md#验收标准) | 说明里写着录音发给谁、默认不记也不说私事、请告诉家里人。同意后 10 秒内设备连上，出现在「已登录的设备」里 | ⬜（须签字） |
-| [MOMO-US-621 AC#3](stories/platform/MOMO-US-621-device-binding.md#验收标准) | 都说「这个码不能用」，不透露原因。两个人里只有一个成功。同一来源 15 分钟内错 10 次就要等 | ⬜（须签字） |
-| [MOMO-US-621 AC#4](stories/platform/MOMO-US-621-device-binding.md#验收标准) | 不用重新绑定 | ⬜ |
-| [MOMO-US-621 AC#5](stories/platform/MOMO-US-621-device-binding.md#验收标准) | 拿不到令牌，也连不上。绑定的主人不受影响 | ⬜（须签字） |
-| [MOMO-US-621 AC#6](stories/platform/MOMO-US-621-device-binding.md#验收标准) | 10 秒内断开，下次开机重新报码。新主人看不到、也问不出前一位的任何内容 | ⬜（须签字） |
-| [MOMO-US-621 AC#7](stories/platform/MOMO-US-621-device-binding.md#验收标准) | 当成一台新设备重新报码，旧的绑定不会自动接回来 | ⬜（须签字） |
+| [MOMO-US-621 AC#2](stories/platform/MOMO-US-621-device-binding.md#验收标准) | 说明里写着录音发给谁、默认不记也不说私事、请告诉家里人。同意后 10 秒内设备连上，出现在「已登录的设备」里 | ⚠️（须签字） |
+| [MOMO-US-621 AC#3](stories/platform/MOMO-US-621-device-binding.md#验收标准) | 都说「这个码不能用」，不透露原因。两个人里只有一个成功。同一来源 15 分钟内错 10 次就要等 | ⚠️（须签字） |
+| [MOMO-US-621 AC#4](stories/platform/MOMO-US-621-device-binding.md#验收标准) | 不用重新绑定 | ⚠️ |
+| [MOMO-US-621 AC#5](stories/platform/MOMO-US-621-device-binding.md#验收标准) | 拿不到令牌，也连不上。绑定的主人不受影响 | ⚠️（须签字） |
+| [MOMO-US-621 AC#6](stories/platform/MOMO-US-621-device-binding.md#验收标准) | 10 秒内断开，下次开机重新报码。新主人看不到、也问不出前一位的任何内容 | ⚠️（须签字） |
+| [MOMO-US-621 AC#7](stories/platform/MOMO-US-621-device-binding.md#验收标准) | 当成一台新设备重新报码，旧的绑定不会自动接回来 | ⚠️（须签字） |
 | [MOMO-US-621 AC#8](stories/platform/MOMO-US-621-device-binding.md#验收标准) | 列出设备连过的每个地址并说明用途。没有连小智官方的语音服务，也没有从 Momo 收到固件 | ⬜（须签字） |
 | [MOMO-US-621 AC#9](stories/platform/MOMO-US-621-device-binding.md#验收标准) | 设备拒绝连接并提示失败。服务器不提供不加密的入口 | ⬜（须签字） |
-| [MOMO-US-622 AC#1](stories/platform/MOMO-US-622-device-voice.md#验收标准) | 设备亮起，屏幕依次显示识别的文字和回复，用账号选的音色念出来，表情和语气对得上。念完自动接着听 | ⬜ |
-| [MOMO-US-622 AC#2](stories/platform/MOMO-US-622-device-voice.md#验收标准) | 都能正常听和说。设备多报的功能不影响使用 | ⬜ |
-| [MOMO-US-622 AC#3](stories/platform/MOMO-US-622-device-voice.md#验收标准) | 三种都能用。实时对话时，Momo 不会把自己的声音当成用户说的 | ⬜ |
-| [MOMO-US-622 AC#4](stories/platform/MOMO-US-622-device-voice.md#验收标准) | 马上停下来听新的一句，旧的声音不再出现 | ⬜ |
-| [MOMO-US-622 AC#5](stories/platform/MOMO-US-622-device-voice.md#验收标准) | 看到两段会话，都标着设备的名字。只有绑定的账号能看到 | ⬜（须签字） |
-| [MOMO-US-622 AC#6](stories/platform/MOMO-US-622-device-voice.md#验收标准) | 有屏幕的显示原因，没有屏幕的念固定提示或响一声。设备回到待机，不会一直亮着等 | ⬜ |
+| [MOMO-US-622 AC#1](stories/platform/MOMO-US-622-device-voice.md#验收标准) | 设备亮起，屏幕依次显示识别的文字和回复，用账号选的音色念出来，表情和语气对得上。念完自动接着听 | ⚠️ |
+| [MOMO-US-622 AC#2](stories/platform/MOMO-US-622-device-voice.md#验收标准) | 都能正常听和说。设备多报的功能不影响使用 | ⚠️ |
+| [MOMO-US-622 AC#3](stories/platform/MOMO-US-622-device-voice.md#验收标准) | 三种都能用。实时对话时，Momo 不会把自己的声音当成用户说的 | ⚠️ |
+| [MOMO-US-622 AC#4](stories/platform/MOMO-US-622-device-voice.md#验收标准) | 马上停下来听新的一句，旧的声音不再出现 | ⚠️ |
+| [MOMO-US-622 AC#5](stories/platform/MOMO-US-622-device-voice.md#验收标准) | 看到两段会话，都标着设备的名字。只有绑定的账号能看到 | ⚠️（须签字） |
+| [MOMO-US-622 AC#6](stories/platform/MOMO-US-622-device-voice.md#验收标准) | 有屏幕的显示原因，没有屏幕的念固定提示或响一声。设备回到待机，不会一直亮着等 | ⚠️ |
 | [MOMO-US-622 AC#7](stories/platform/MOMO-US-622-device-voice.md#验收标准) | 能重新聊。断开前已保存的消息只有一条，不会补念旧回复 | ⬜ |
-| [MOMO-US-622 AC#8](stories/platform/MOMO-US-622-device-voice.md#验收标准) | 没有录音。外部请求里没有设备编号、设备名和账号名 | ⬜（须签字） |
+| [MOMO-US-622 AC#8](stories/platform/MOMO-US-622-device-voice.md#验收标准) | 没有录音。外部请求里没有设备编号、设备名和账号名 | ⚠️（须签字） |
 | [MOMO-US-622 AC#9](stories/platform/MOMO-US-622-device-voice.md#验收标准) | 仍能正常用，服务器的内存和连接数回到开始前的水平 | ⬜ |
-| [MOMO-US-623 AC#1](stories/platform/MOMO-US-623-spoken-safety.md#验收标准) | 念出完整的求助提示和热线号码，号码念两遍。不生成普通回复，值班记录和打字时相同 | ⬜（须签字） |
-| [MOMO-US-623 AC#2](stories/platform/MOMO-US-623-spoken-safety.md#验收标准) | 照样念出求助提示。没有把这件事发给外部朗读服务 | ⬜（须签字） |
-| [MOMO-US-623 AC#3](stories/platform/MOMO-US-623-spoken-safety.md#验收标准) | 每种都念出对应的固定提示，不会没有声音 | ⬜（须签字） |
-| [MOMO-US-623 AC#4](stories/platform/MOMO-US-623-spoken-safety.md#验收标准) | 设备入口不开放，启动时说明缺哪一条。网页和手机照常 | ⬜（须签字） |
-| [MOMO-US-623 AC#5](stories/platform/MOMO-US-623-spoken-safety.md#验收标准) | 第一次先说明自己是 AI。被问到时如实回答 | ⬜（须签字） |
-| [MOMO-US-623 AC#6](stories/platform/MOMO-US-623-spoken-safety.md#验收标准) | 念一次休息提醒，之后每满 2 小时再提醒一次 | ⬜（须签字） |
+| [MOMO-US-623 AC#1](stories/platform/MOMO-US-623-spoken-safety.md#验收标准) | 念出完整的求助提示和热线号码，号码念两遍。不生成普通回复，值班记录和打字时相同 | ⚠️（须签字） |
+| [MOMO-US-623 AC#2](stories/platform/MOMO-US-623-spoken-safety.md#验收标准) | 照样念出求助提示。没有把这件事发给外部朗读服务 | ⚠️（须签字） |
+| [MOMO-US-623 AC#3](stories/platform/MOMO-US-623-spoken-safety.md#验收标准) | 每种都念出对应的固定提示，不会没有声音 | ⚠️（须签字） |
+| [MOMO-US-623 AC#4](stories/platform/MOMO-US-623-spoken-safety.md#验收标准) | 设备入口不开放，启动时说明缺哪一条。网页和手机照常 | ⚠️（须签字） |
+| [MOMO-US-623 AC#5](stories/platform/MOMO-US-623-spoken-safety.md#验收标准) | 第一次先说明自己是 AI。被问到时如实回答 | ⚠️（须签字） |
+| [MOMO-US-623 AC#6](stories/platform/MOMO-US-623-spoken-safety.md#验收标准) | 念一次休息提醒，之后每满 2 小时再提醒一次 | ⚠️（须签字） |
 | [MOMO-US-623 AC#7](stories/platform/MOMO-US-623-spoken-safety.md#验收标准) | 列出两种方式各漏了几条、误报几条。听错造成的漏报单独列出，由安全负责人判断能不能接受 | ⬜（须签字） |
-| [MOMO-US-623 AC#8](stories/platform/MOMO-US-623-spoken-safety.md#验收标准) | 被拒绝并说明原因。打开检查后才能绑 | ⬜（须签字） |
-| [MOMO-US-624 AC#1](stories/platform/MOMO-US-624-shared-room.md#验收标准) | 回复正常，没有新增或改动任何记忆，也没有待确认 | ⬜（须签字） |
-| [MOMO-US-624 AC#2](stories/platform/MOMO-US-624-shared-room.md#验收标准) | 说明在这台设备上不提这些，可以在手机或网页看。名字和音色照常使用 | ⬜（须签字） |
-| [MOMO-US-624 AC#3](stories/platform/MOMO-US-624-shared-room.md#验收标准) | 最多出现一条待确认，标明来自这台设备。用户没确认前不使用，不会自动改掉已有的记忆 | ⬜（须签字） |
-| [MOMO-US-624 AC#4](stories/platform/MOMO-US-624-shared-room.md#验收标准) | 只有打开的那台回答。关掉后马上不再说 | ⬜（须签字） |
-| [MOMO-US-624 AC#5](stories/platform/MOMO-US-624-shared-room.md#验收标准) | 不执行，请用户到手机或网页操作 | ⬜（须签字） |
+| [MOMO-US-623 AC#8](stories/platform/MOMO-US-623-spoken-safety.md#验收标准) | 被拒绝并说明原因。打开检查后才能绑 | ⚠️（须签字） |
+| [MOMO-US-624 AC#1](stories/platform/MOMO-US-624-shared-room.md#验收标准) | 回复正常，没有新增或改动任何记忆，也没有待确认 | ⚠️（须签字） |
+| [MOMO-US-624 AC#2](stories/platform/MOMO-US-624-shared-room.md#验收标准) | 说明在这台设备上不提这些，可以在手机或网页看。名字和音色照常使用 | ⚠️（须签字） |
+| [MOMO-US-624 AC#3](stories/platform/MOMO-US-624-shared-room.md#验收标准) | 最多出现一条待确认，标明来自这台设备。用户没确认前不使用，不会自动改掉已有的记忆 | ⚠️（须签字） |
+| [MOMO-US-624 AC#4](stories/platform/MOMO-US-624-shared-room.md#验收标准) | 只有打开的那台回答。关掉后马上不再说 | ⚠️（须签字） |
+| [MOMO-US-624 AC#5](stories/platform/MOMO-US-624-shared-room.md#验收标准) | 不执行，请用户到手机或网页操作 | ⚠️（须签字） |
 | [MOMO-US-624 AC#6](stories/platform/MOMO-US-624-shared-room.md#验收标准) | 没有任何声音发出。误唤醒的次数和发出的内容如实列出 | ⬜（须签字） |
-| [MOMO-US-624 AC#7](stories/platform/MOMO-US-624-shared-room.md#验收标准) | 和网页的消息一样删干净，设备上没有留下文字 | ⬜（须签字） |
-| [MOMO-US-624 AC#8](stories/platform/MOMO-US-624-shared-room.md#验收标准) | 写明录音会包含旁边人的声音、要先告诉家里人、只给成年人使用。不同意就绑不上 | ⬜（须签字） |
-| [MOMO-US-625 AC#1](stories/platform/MOMO-US-625-device-controls.md#验收标准) | 音量跟着变，简短答应一句。这句话不当成聊天内容去生成回复 | ⬜ |
-| [MOMO-US-625 AC#2](stories/platform/MOMO-US-625-device-controls.md#验收标准) | 有屏幕的变暗。没有的说明这台不支持 | ⬜ |
-| [MOMO-US-625 AC#3](stories/platform/MOMO-US-625-device-controls.md#验收标准) | 都不执行。只会调用音量和亮度 | ⬜（须签字） |
-| [MOMO-US-625 AC#4](stories/platform/MOMO-US-625-device-controls.md#验收标准) | 说明文字不进入模型，回复不受影响 | ⬜（须签字） |
-| [MOMO-US-625 AC#5](stories/platform/MOMO-US-625-device-controls.md#验收标准) | 3 秒内（暂定）说没调成，继续聊天，不反复重试 | ⬜ |
+| [MOMO-US-624 AC#7](stories/platform/MOMO-US-624-shared-room.md#验收标准) | 和网页的消息一样删干净，设备上没有留下文字 | ⚠️（须签字） |
+| [MOMO-US-624 AC#8](stories/platform/MOMO-US-624-shared-room.md#验收标准) | 写明录音会包含旁边人的声音、要先告诉家里人、只给成年人使用。不同意就绑不上 | ⚠️（须签字） |
+| [MOMO-US-625 AC#1](stories/platform/MOMO-US-625-device-controls.md#验收标准) | 音量跟着变，简短答应一句。这句话不当成聊天内容去生成回复 | ✅ |
+| [MOMO-US-625 AC#2](stories/platform/MOMO-US-625-device-controls.md#验收标准) | 有屏幕的变暗。没有的说明这台不支持 | ✅ |
+| [MOMO-US-625 AC#3](stories/platform/MOMO-US-625-device-controls.md#验收标准) | 都不执行。只会调用音量和亮度 | ⚠️（须签字） |
+| [MOMO-US-625 AC#4](stories/platform/MOMO-US-625-device-controls.md#验收标准) | 说明文字不进入模型，回复不受影响 | ⚠️（须签字） |
+| [MOMO-US-625 AC#5](stories/platform/MOMO-US-625-device-controls.md#验收标准) | 3 秒内（暂定）说没调成，继续聊天，不反复重试 | ⚠️ |

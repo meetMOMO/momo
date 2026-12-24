@@ -10,6 +10,7 @@ import type { z } from 'zod';
 import { sql } from '@meetmomo/momo-database';
 import { operations } from '@meetmomo/momo-contract/api';
 import { captureLog } from '@meetmomo/momo-probe/log';
+import { Denied } from '../dist/chat/store.js';
 import { minimumVersions } from '../dist/chat/v1.js';
 import { deviceLab } from './device-lab.ts';
 import { babble } from './voice-sound.ts';
@@ -129,6 +130,13 @@ test('602.7 · 每种失败都有固定的代码，写明能不能重试；重�
   assert.deepEqual(await (await record(sound)).json(), { text: '今天天气不错' });
   await failed(record(sound.subarray(0, 5)), 422, 'invalid_audio');
   await failed(record(new Uint8Array(6_000_000)), 413, 'too_long');
+  // 当天的额度用完。
+  const { transcribe } = engine;
+  engine.transcribe = async () => {
+    throw new Denied(429);
+  };
+  await failed(record(sound), 429, 'limit_reached');
+  engine.transcribe = transcribe;
   // 服务器忙的时候没收到回应，用同一个编号再发。
   const client = randomUUID();
   const { transaction } = engine.db;
