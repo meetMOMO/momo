@@ -1412,6 +1412,13 @@ export default function Chat() {
                 setEditing(false);
                 announceChange('agent');
               }}
+              voiceChanged={agent => {
+                setAccount({ ...account, agent });
+                announceChange('agent');
+                // Another service may read from now on. Ask who it is and whether the consent still holds.
+                refreshSpeech(version => version + 1);
+                announceChange('speech');
+              }}
             />
           )}
           {protectionOpen && (

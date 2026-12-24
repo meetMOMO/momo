@@ -10,6 +10,7 @@ import { mlxSpeakerEmbedding, mlxTranscribe, selfHostedTranscribe } from './chat
 import { createEngine, startRunner, type Engine } from './chat/engine.js';
 import {
   admitModel,
+  bailianSpeech,
   chatCompletionsProvider,
   chatTranscription,
   createOllamaProvider,
@@ -43,12 +44,18 @@ function mountIntent(engine: Engine, ollama: OwnStep, intent: NonNullable<Config
   });
 }
 
-// Reading aloud through an outside service (MOMO-US-406). A chat works without it, so a missing setting is only named.
+// Reading aloud through outside services (MOMO-US-406, 411). A chat works without them, so a missing setting is only
+// named. MiniMax comes first: accounts that never picked a voice keep the one they had.
 const speechTimeoutMs = 30_000;
-function mountSpeech(engine: Engine, { step, missing }: NonNullable<Config['server']>['speech']) {
-  if (missing.length) logger.warn('speech_settings_incomplete', { missing: missing.join(' ') });
-  if (!step) return;
-  engine.externalSpeech = minimaxSpeech(step);
+function mountSpeech(engine: Engine, { minimax, aliyun }: NonNullable<Config['server']>['speech']) {
+  for (const { missing } of [minimax, aliyun])
+    if (missing.length) logger.warn('speech_settings_incomplete', { missing: missing.join(' ') });
+  const [first, ...others] = [
+    ...(minimax.step ? [minimaxSpeech(minimax.step)] : []),
+    ...(aliyun.step ? [bailianSpeech(aliyun.step)] : [])
+  ];
+  if (!first) return;
+  engine.externalSpeech = [first, ...others];
   engine.channels.speech = true;
   engine.speechTimeoutMs = speechTimeoutMs;
 }

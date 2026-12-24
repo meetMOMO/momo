@@ -3,7 +3,14 @@ import { api, accountChannel, chatApi, localChat } from './chat-api';
 import { serverBuild } from './server-build';
 import { useUiLanguage } from './i18n';
 import { localSpeakerEmbedding } from './voice-input';
-import type { Channels, ExternalService, MemoryStatus, RelationType, SpeakerModel } from '@meetmomo/momo-contract';
+import type {
+  Channels,
+  ExternalService,
+  MemoryStatus,
+  RelationType,
+  SpeakerModel,
+  VoiceService
+} from '@meetmomo/momo-contract';
 import { usableSpeakerAudio, SpeakerVerifier } from './speaker-verification';
 import {
   clearPendingSpeakers,
@@ -205,6 +212,7 @@ export type SpeechState = {
   enabled: boolean;
   mode: Exclude<SpeechMode, false>;
   receiver?: string;
+  service?: VoiceService;
 };
 export function announceChange(type: 'account' | 'agent' | 'speech' | 'conversation' | 'onboarding' = 'account') {
   const bus = new BroadcastChannel(accountChannel);
@@ -270,7 +278,13 @@ export function ChannelsPanel({
         onSpeakerModel?.(next.available.speaker);
         const receiver = next.available.speechReceiver;
         const mode = receiver ? 'external' : next.available.localSpeech || localChat ? 'local' : 'synthetic';
-        onSpeech({ available: next.available.speech, enabled: next.speech, mode, receiver });
+        onSpeech({
+          available: next.available.speech,
+          enabled: next.speech,
+          mode,
+          receiver,
+          service: next.available.speechService
+        });
         onAudio(next.available.speech && next.speech ? mode : false);
         setStatus(next);
       } catch {

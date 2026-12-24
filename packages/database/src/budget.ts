@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
+import type { VoiceService } from '@meetmomo/momo-contract';
 import { asUser, type Database, type Transaction } from './index.js';
 
 export type Purpose = 'screen' | 'generation' | 'review' | 'memory' | 'greeting' | 'speech' | 'transcription';
@@ -70,13 +71,15 @@ export function finishAttempt(db: Database, a: Attempt, outcome: Outcome, tokens
   );
 }
 
-// Reading aloud through an outside service is paid by the character (MOMO-US-406). It has one daily limit for the whole
-// server and takes nothing from the calls a chat needs. The usage row serializes simultaneous requests.
-const characterScope = 'characters/speech';
-export type SpeechAttempt = { id: string; user: string; day: string; characters: number };
+// Reading aloud through an outside service is paid by the character (MOMO-US-406). Each service has one daily limit for
+// the whole server, and none takes from the calls a chat needs. The usage row serializes simultaneous requests.
+const characterScope = (service: VoiceService) =>
+  service === 'minimax' ? 'characters/speech' : `characters/speech/${service}`;
+export type SpeechAttempt = { id: string; user: string; day: string; service: VoiceService; characters: number };
 export async function reserveSpeech(
   tx: Transaction,
   user: string,
+  service: VoiceService,
   operation: string,
   version: string,
   characters: number,
@@ -85,17 +88,16 @@ export async function reserveSpeech(
   at: Date
 ) {
   const day = budgetDay(at, timezone);
+  const scope = characterScope(service);
   if (!Number.isSafeInteger(characters) || characters <= 0) throw new Error('invalid speech estimate');
-  await tx.execute(
-    sql`insert into daily_usage(day,scope) values (${day},${characterScope}) on conflict(day,scope) do nothing`
-  );
+  await tx.execute(sql`insert into daily_usage(day,scope) values (${day},${scope}) on conflict(day,scope) do nothing`);
   const taken = await tx.execute(sql`update daily_usage set units=units+${characters}
-    where day=${day} and scope=${characterScope} and units+${characters}<=${limit}`);
+    where day=${day} and scope=${scope} and units+${characters}<=${limit}`);
   if (!taken.rowCount) return 'exhausted';
   const id = crypto.randomUUID();
   await tx.execute(sql`insert into call_attempts(id,user_id,operation,purpose,version,reserved_at,timezone,day,estimate,outcome)
     values(${id},${user},${operation},'speech',${version},${at},${timezone},${day},1,'started')`);
-  return { id, user, day, characters } satisfies SpeechAttempt;
+  return { id, user, day, service, characters } satisfies SpeechAttempt;
 }
 // Once. What the service billed replaces the estimate. An unknown amount leaves the estimate counted.
 export function finishSpeech(db: Database, a: SpeechAttempt, outcome: Outcome, characters?: number) {
@@ -105,7 +107,7 @@ export function finishSpeech(db: Database, a: SpeechAttempt, outcome: Outcome, c
       characters=${characters ?? null} where id=${a.id} and outcome='started'`);
     if (settled.rowCount && characters !== undefined)
       await tx.execute(sql`update daily_usage set units=greatest(units+${characters - a.characters},0)
-        where day=${a.day} and scope=${characterScope}`);
+        where day=${a.day} and scope=${characterScope(a.service)}`);
   });
 }
 

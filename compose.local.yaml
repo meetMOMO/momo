@@ -33,6 +33,10 @@ services:
       MINIMAX_VOICE_1: ${MINIMAX_VOICE_1:-}
       MINIMAX_VOICE_2: ${MINIMAX_VOICE_2:-}
       MINIMAX_DAILY_CHARS: ${MINIMAX_DAILY_CHARS:-}
+      # The same through Bailian (MOMO-US-411). Off unless all three are set.
+      BAILIAN_TTS_BASE_URL: ${BAILIAN_TTS_BASE_URL:-}
+      BAILIAN_TTS_API_KEY: ${BAILIAN_TTS_API_KEY:-}
+      BAILIAN_TTS_DAILY_CHARS: ${BAILIAN_TTS_DAILY_CHARS:-}
   worker:
     environment:
       # Latency alert for the intent model on this machine (D-08). Empty means the 300 ms deployment limit.

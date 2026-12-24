@@ -1,5 +1,20 @@
 import type { Page } from '@playwright/test';
-import type { Channels, Reply } from '@meetmomo/momo-contract';
+import type { AgentProfile, Channels, Reply, Voices } from '@meetmomo/momo-contract';
+
+// Two seconds of nothing, long enough to be seen playing.
+const silence = Buffer.alloc(44 + 2 * 48_000);
+silence.write('RIFF', 0, 'latin1');
+silence.writeUInt32LE(silence.length - 8, 4);
+silence.write('WAVEfmt ', 8, 'latin1');
+silence.writeUInt32LE(16, 16);
+silence.writeUInt16LE(1, 20);
+silence.writeUInt16LE(1, 22);
+silence.writeUInt32LE(24_000, 24);
+silence.writeUInt32LE(48_000, 28);
+silence.writeUInt16LE(2, 32);
+silence.writeUInt16LE(16, 34);
+silence.write('data', 36, 'latin1');
+silence.writeUInt32LE(silence.length - 44, 40);
 
 // The part of the server profile's API that the page uses, as page routes. It serves only /api/local, has no model
 // status and takes no registration. Anything else the page asks for is answered 404 and recorded.
@@ -14,6 +29,12 @@ export async function mockServer(page: Page) {
     memory: false,
     speech: false,
     speechRequests: [] as unknown[],
+    agent: { name: 'Momo', description: '', style: '', version: 1 } as AgentProfile,
+    agentEdits: [] as Record<string, unknown>[],
+    voices: undefined as Voices | undefined,
+    // How each voice answers a request for a sample.
+    samples: {} as Record<string, number>,
+    sampled: [] as string[],
     requests: [] as string[],
     logins: [] as Record<string, unknown>[],
     turns: [] as Record<string, unknown>[],
@@ -63,7 +84,7 @@ export async function mockServer(page: Page) {
       if (call === 'GET /conversations')
         return json({
           user,
-          agent: { name: 'Momo', description: '', style: '', version: 1 },
+          agent: state.agent,
           onboarding: state.onboarding,
           conversations: state.conversations
         });
@@ -107,6 +128,25 @@ export async function mockServer(page: Page) {
         state.speechRequests.push(body);
         state.speech = body.enabled;
         return route.fulfill({ status: 204 });
+      }
+      if (call === 'GET /voices' && state.voices) return json(state.voices);
+      if (call === 'POST /voices/sample') {
+        const { voice } = request.postDataJSON();
+        state.sampled.push(voice);
+        const status = state.samples[voice] ?? 200;
+        return status === 200 ? route.fulfill({ contentType: 'audio/wav', body: silence }) : json({}, status);
+      }
+      if (call === 'PUT /agent') {
+        const { speechReceiver, ...profile } = request.postDataJSON();
+        state.agentEdits.push({ ...profile, ...(speechReceiver ? { speechReceiver } : {}) });
+        state.agent = { ...profile, version: profile.version + 1 };
+        const group = state.voices?.groups.find(({ voices }) => voices.some(({ id }) => id === profile.voice));
+        if (state.voices && group) {
+          state.voices.selected = profile.voice;
+          state.speech &&= group.service === state.available.speechService || speechReceiver === group.receiver;
+          state.available = { ...state.available, speechService: group.service, speechReceiver: group.receiver };
+        }
+        return json(state.agent);
       }
       if (call === 'GET /channels')
         return json({

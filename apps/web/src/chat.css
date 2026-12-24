@@ -1360,8 +1360,19 @@
   grid-area: 2 / 1;
   text-wrap: pretty;
 }
-.agent-preference :is(select, input) {
+.agent-preference :is(select, input, button) {
   grid-area: 1 / 2 / 3;
+}
+div.agent-preference {
+  cursor: default;
+}
+.agent-preference .btn {
+  height: 36px;
+  min-width: 72px;
+  padding-inline: 16px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
 }
 .agent-preference select {
   width: 132px;
@@ -1438,13 +1449,13 @@
   font-size: 14px;
   font-weight: 600;
 }
-.agent-actions .btn.secondary {
+:is(.agent-actions, .agent-preference, .voice-picker) .btn.secondary {
   color: var(--ink);
   border: 1px solid var(--line);
   background: var(--surface);
   box-shadow: none;
 }
-.agent-actions .btn.secondary:hover {
+:is(.agent-actions, .agent-preference, .voice-picker) .btn.secondary:hover {
   background: var(--page);
 }
 .agent-actions .btn.primary:hover:not(:disabled) {

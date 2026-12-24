@@ -15,6 +15,7 @@ const { protectionWording } = await import('../src/protection-copy.ts');
 const { onboardingWording } = await import('../src/onboarding-copy.ts');
 const { voiceWording } = await import('../src/voice-input.tsx');
 const { agentWording } = await import('../src/agent-panel.tsx');
+const { voicePickerCopy } = await import('../src/voice-picker.tsx');
 const { guideWording } = await import('../src/phrase-guide.tsx');
 const { guideSections, guideNotes, phraseGuide } = await import('../src/phrase-guide-data.ts');
 const { feedbackCopy } = await import('../src/feedback-copy.ts');
@@ -40,6 +41,7 @@ const tables: Record<string, { wording: Wording<any>; unused?: RegExp }> = {
   onboarding: { wording: onboardingWording, unused: /^where\.synthetic$/ },
   voice: { wording: voiceWording, unused: /^(speaker|verifiedNotice$)/ },
   agent: { wording: agentWording, unused: /^syntheticDescription$/ },
+  voicePicker: { wording: unchanged(voicePickerCopy) },
   guide: { wording: guideWording, unused: /^hints\.personal$/ },
   feedback: { wording: unchanged(feedbackCopy) },
   channels: { wording: unchanged(channelsCopy), unused: /^(speaker|identity)/ },

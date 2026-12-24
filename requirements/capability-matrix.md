@@ -387,7 +387,7 @@
 | [MOMO-US-406 AC#1](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 缺项时页面没有朗读开关，MiniMax 收不到请求，打字正常。地址写错时启动报错并指出哪一项。地址没有默认值，配置示例里写明国内和国际两个官方地址 | ⚠️（须签字） |
 | [MOMO-US-406 AC#2](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 开启前写明回复文字会发给 MiniMax、发到哪个地址，回复里可能提到你说过的事。默认关闭，之前的回复不补读。关闭后立即停止。换地址后开关回到关闭，要重新同意 | ⚠️（须签字） |
 | [MOMO-US-406 AC#3](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 只发出普通回复。发出的只有模型名、回复文字、音色、语速、情绪和音频格式，没有账号名、用户原话和历史。密钥不出现在浏览器、日志和数据库里 | ⚠️（须签字） |
-| [MOMO-US-406 AC#4](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 播放处写着「AI 合成声音」。温暖、轻快、温和三种语气各有固定的情绪和语速。原来的选择变成声音一、声音二。第二次点击不再请求，文字还在 | ⚠️（须签字） |
+| [MOMO-US-406 AC#4](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 播放处写着「AI 合成声音」。温暖、轻快、温和三种语气各有固定的情绪和语速。原来的选择变成运营者填的两个默认音色。第二次点击不再请求，文字还在 | ⚠️（须签字） |
 | [MOMO-US-406 AC#5](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 文字保留，提示朗读不可用。每次只发 1 个请求，不自动重试。日志只有错误码。打字聊天不受影响 | ⚠️（须签字） |
 | [MOMO-US-406 AC#6](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 超出的请求不发给 MiniMax，页面显示文字并提示。一个汉字按 2 个字符算，同时请求也不超过上限。聊天不受影响，第二天恢复 | ⚠️（须签字） |
 | [MOMO-US-406 AC#7](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 外部清理写明文字曾发给 MiniMax、按对方政策保留，不写成已经清完 | ⚠️（须签字） |
@@ -419,6 +419,14 @@
 | [MOMO-US-410 AC#5](stories/server/MOMO-US-410-self-hosted-asr.md#验收标准) | 找不到录音，也找不到没有发出去的文字。语音服务的日志只有启动信息和错误类别 | ⬜（须签字） |
 | [MOMO-US-410 AC#6](stories/server/MOMO-US-410-self-hosted-asr.md#验收标准) | 访问不通 | ⬜（须签字） |
 | [MOMO-US-410 AC#7](stories/server/MOMO-US-410-self-hosted-asr.md#验收标准) | 记下能同时聊几个人和实际显存占用。上限太小时语音服务起不来并说明原因，千问不受影响 | ⬜ |
+| [MOMO-US-411 AC#1](stories/server/MOMO-US-411-voice-picker.md#验收标准) | 缺项时没有百炼的音色，百炼收不到朗读请求，MiniMax 照常。两家都没填时没有朗读开关。地址写错时启动报错并指出哪一项 | ⚠️（须签字） |
+| [MOMO-US-411 AC#2](stories/server/MOMO-US-411-voice-picker.md#验收标准) | 左侧是供应商和音色数，右侧是音色的名字和特点。能按语言筛选，搜索会查这一家的所有语言。正在用的音色有标记。手机上供应商移到音色上方，没有横向滚动。按 Esc 只关弹出框，什么都没改 | ✅ |
+| [MOMO-US-411 AC#3](stories/server/MOMO-US-411-voice-picker.md#验收标准) | 听到固定的一句话。请求里没有聊天内容和账号名，也不算同意朗读，删除数据时不写成发给过对方。同一个音色只合成一次。同时只播一个。出错或字数用完时说明原因，仍可直接选用。试听最多用到当天字数的一半 | ⚠️（须签字） |
+| [MOMO-US-411 AC#4](stories/server/MOMO-US-411-voice-picker.md#验收标准) | 马上生效，朗读不中断，下一条回复就用新音色。没保存的名字还在输入框里 | ✅ |
+| [MOMO-US-411 AC#5](stories/server/MOMO-US-411-voice-picker.md#验收标准) | 换之前写明新回复的文字改发给谁、哪个地址，点「同意并使用」后只发给新的一家，之前的回复不补读。没带地址或地址不对时，音色换掉但朗读关闭，要重新打开。撤掉一家后，选过它的账号回到默认音色，朗读先关着 | ⚠️（须签字） |
+| [MOMO-US-411 AC#6](stories/server/MOMO-US-411-voice-picker.md#验收标准) | 百炼的照常能听能选，MiniMax 一栏说明读不到。恢复后重试能列出来 | ✅ |
+| [MOMO-US-411 AC#7](stories/server/MOMO-US-411-voice-picker.md#验收标准) | 被拒绝，原来的音色不变 | ✅ |
+| [MOMO-US-411 AC#8](stories/server/MOMO-US-411-voice-picker.md#验收标准) | 列表和试听正常，能听到回复。负责人听过后，决定默认用哪个音色 | ⚠️ |
 
 ## MOMO-EPIC-008
 

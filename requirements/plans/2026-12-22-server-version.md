@@ -145,14 +145,14 @@ flowchart LR
   Worker --> LLM
   API --> ASR
   API -->|聊天内容| Bailian[阿里云百炼]
-  API -->|已审回复的文字| TTS[MiniMax]
+  API -->|已审回复的文字| TTS[MiniMax 或百炼朗读]
   Admin -->|个案编号和原因代号| Group[值班群]
 ```
 
 离开服务器的数据：
 
 - **发给百炼的**：通过输入检查的本条消息（含语音转写文字）、角色设定、用得上的已确认记忆，以及同一会话最近几轮对话。原始录音，以及检查、审核、意图、人物和习惯识别的请求均留在自有环境。
-- **发给 MiniMax 的**：已审回复的文字。
+- **发给 MiniMax 或百炼朗读的**：已审回复的文字，发给[用户选的音色](../decisions.md#d-24-朗读加上百炼音色由用户自己选)所属的那一家。
 - **发给值班群的**：个案编号、原因代号、时间和后台链接。
 - **存到异地的**：加密后的数据库备份，以及加密后的删除和撤权登记，登记里有账号名。
 
@@ -173,6 +173,7 @@ flowchart LR
 | 一     | [401 服务器运行模式](../stories/server/MOMO-US-401-server-profile.md)        | 无                                       | 本机就能启动一个不带开发账号的 Momo            |
 | 一     | [408 每一步选模型](../stories/server/MOMO-US-408-model-routing.md)           | 百炼密钥                                 | 在开发机上就能和新模型聊                       |
 | 一     | [406 MiniMax 朗读](../stories/server/MOMO-US-406-minimax-speech.md)          | MiniMax 的六项设置。服务器上的验收等 402 | 先在开发机上听到新声音                         |
+| 一     | [411 选朗读音色](../stories/server/MOMO-US-411-voice-picker.md)              | 406，百炼朗读的三项设置                  | 试听两家的音色，选一个来读回复                 |
 | 二     | [409 换模型后重测](../stories/server/MOMO-US-409-external-eval.md)           | 408                                      | 知道新模型会不会冒充真人、漏危机，是不是更会聊 |
 | 二     | [402 部署、备份、回退](../stories/server/MOMO-US-402-deploy-backup.md)       | 401、408、应用服务器、自托管千问和域名   | 用网址打开，虚构账号能聊                       |
 | 二     | [403 自托管千问 8B](../stories/server/MOMO-US-403-gpu-model.md)              | 402、408 和模型服务器                    | 核验安全检查、意图和抽取模型准入、并发能力     |

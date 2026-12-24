@@ -43,6 +43,14 @@ export type TraitCategory = (typeof traitCategories)[number];
 // saved before voice settings existed continue to decode as the Serena default.
 export const agentVoices = ['Serena', 'Vivian'] as const;
 export type AgentVoice = (typeof agentVoices)[number];
+// A voice of an outside service (MOMO-US-411). Its id starts with the service, so a saved choice also says who is sent
+// the text. The rest is the service's own name for it, which may hold spaces and brackets.
+export const voiceServices = ['minimax', 'aliyun'] as const;
+export type VoiceService = (typeof voiceServices)[number];
+export type OutsideVoice = `${VoiceService}/${string}`;
+export const outsideVoice = z.custom<OutsideVoice>(
+  value => typeof value === 'string' && /^(?:minimax|aliyun)\/[^\p{Cc}]{1,128}$/u.test(value)
+);
 // A confirmed person. `aliasSources` and `profileSources` name the message each learned field came from, so
 // deleting that message drops the derived field. Manual edits have no source and survive source cleanup.
 export type PersonProfile = {
@@ -99,7 +107,7 @@ export const agentInput = z.strictObject({
     .regex(/^[\p{L}\p{N}][\p{L}\p{M}\p{N} .·_-]*$/u),
   description: text(300),
   style: text(120),
-  voice: z.enum(agentVoices).optional(),
+  voice: z.union([z.enum(agentVoices), outsideVoice]).optional(),
   // A manually selected companion preference. Conversation-learned values are kept separately by the API.
   favoriteColor: z
     .string()
@@ -111,6 +119,11 @@ export const agentInput = z.strictObject({
     .optional(),
   version: z.number().int().nonnegative()
 });
+// PUT /agent. A voice of another service sends new replies somewhere else. `speechReceiver` is the address the page
+// showed for it. Without the right one the voice changes and reading aloud is turned off (MOMO-US-411).
+export const agentEdit = agentInput.extend({ speechReceiver: z.string().max(200).optional() });
+// POST /voices/sample
+export const voiceSample = z.strictObject({ voice: outsideVoice });
 // Edits of a confirmed person on the memory page. Each names the revision the user saw.
 const label = z
   .string()
@@ -299,6 +312,8 @@ export type Channels = {
     // Reading aloud sends the reply text to this address (MOMO-US-406). Turning it on repeats the address, so nobody
     // agrees to one receiver and gets another.
     speechReceiver?: string;
+    // Who that is. Both follow the voice the account picked (MOMO-US-411).
+    speechService?: VoiceService;
     // Recordings go to this outside service to be transcribed (D-23). Absent when Momo's own service does it.
     inputReceiver?: ExternalService;
     speaker?: SpeakerModel;
@@ -309,6 +324,24 @@ export type Channels = {
   timezone: string | null;
   inbox: InboxItem[];
 };
+
+// GET /voices (MOMO-US-411)
+export type Voice = {
+  id: OutsideVoice;
+  name: string;
+  description?: string;
+  // BCP 47, such as zh or pt.
+  language: string;
+};
+export type VoiceGroup = {
+  service: VoiceService;
+  // Where a reply goes once one of these voices reads it.
+  receiver: string;
+  voices: Voice[];
+  // The service did not say what it offers. Asking again tries again.
+  unavailable?: true;
+};
+export type Voices = { selected: OutsideVoice; groups: VoiceGroup[] };
 
 // GET /memory
 export type MemoryFact = {

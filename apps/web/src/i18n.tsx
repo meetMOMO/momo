@@ -13,6 +13,8 @@ export const serviceNames: Record<UiLanguage, Record<ExternalService, string>> =
     external: 'an external model service'
   }
 };
+// Chinese text leaves a space before a Latin name.
+export const spaced = (name: string) => (/^[!-~]/.test(name) ? ` ${name}` : name);
 const storageKey = 'momo.ui.language';
 const eventName = 'momo-ui-language';
 

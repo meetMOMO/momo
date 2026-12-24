@@ -37,7 +37,7 @@ function serve(answer: () => Response | Promise<Response>) {
   });
   return sent;
 }
-const speak = (tone = 'warm', voice = 'Serena', signal = new AbortController().signal) =>
+const speak = (tone = 'warm', voice = 'voice-one', signal = new AbortController().signal) =>
   minimaxSpeech(step).synthesize(words, tone, voice, signal);
 
 test('406.3 · 只发模型名、回复文字、音色、语速、情绪和音频格式，不跟随跳转', async () => {
@@ -60,16 +60,16 @@ test('406.3 · 只发模型名、回复文字、音色、语速、情绪和音�
   expect(lines).toEqual([]);
 });
 
-test('406.4 · 三种语气各有固定的情绪和语速，两个音色位置对应两个音色', async () => {
+test('406.4 · 三种语气各有固定的情绪和语速，音色按给的编号', async () => {
   const sent = serve(() => Response.json(made()));
   for (const tone of ['warm', 'bright', 'gentle']) await speak(tone);
-  await speak('warm', 'Vivian');
-  await speak('unheard-of', 'nobody');
+  await speak('warm', 'Chinese (Mandarin)_Warm_Bestie');
+  await speak('unheard-of');
   expect(sent.map(({ body }) => body.voice_setting)).toEqual([
     { voice_id: 'voice-one', emotion: 'calm', speed: 1 },
     { voice_id: 'voice-one', emotion: 'happy', speed: 1.05 },
     { voice_id: 'voice-one', emotion: 'calm', speed: 0.9 },
-    { voice_id: 'voice-two', emotion: 'calm', speed: 1 },
+    { voice_id: 'Chinese (Mandarin)_Warm_Bestie', emotion: 'calm', speed: 1 },
     { voice_id: 'voice-one', emotion: 'calm', speed: 1 }
   ]);
 });
@@ -112,7 +112,7 @@ test('406.5 · 没连上不算花费，中途断开算结果不明', async () =>
     stopped.abort();
     return Promise.reject(stopped.signal.reason);
   });
-  expect(await speak('warm', 'Serena', stopped.signal)).toEqual({ outcome: 'unknown' });
+  expect(await speak('warm', 'voice-one', stopped.signal)).toEqual({ outcome: 'unknown' });
 });
 
 test('406.6 · 一个汉字按 2 个字符算，字母、数字、空格和标点按 1 个', () => {
@@ -126,4 +126,64 @@ test('406.6 · 一个汉字按 2 个字符算，字母、数字、空格和标�
 test('对方没有给出计费字数时不猜', async () => {
   serve(() => Response.json(made({ extra_info: {} })));
   expect(await speak()).toEqual({ outcome: 'success', audio: new Uint8Array(wav) });
+});
+
+test('411.2 · 音色向 MiniMax 要，只要系统音色，有说明的在前，认出语言，只问一次', async () => {
+  const sent = serve(() =>
+    Response.json({
+      system_voice: [
+        { voice_id: 'male-qn-qingse', voice_name: '青涩青年音色', description: [] },
+        {
+          voice_id: 'Chinese (Mandarin)_Warm_Bestie',
+          voice_name: '温暖闺蜜',
+          description: ['一位温暖清脆的青年女性闺蜜声音。'],
+          created_time: '1970-01-01'
+        },
+        { voice_id: 'Cantonese_GentleLady', voice_name: '温柔女声', description: null },
+        { voice_id: 'Arrogant_Miss', voice_name: '嚣张小姐' },
+        { voice_id: 'Sweet_Girl', voice_name: 'Sweet Girl' },
+        { voice_id: 'hindi_female_1_v2', voice_name: 'News Anchor' },
+        { voice_id: 'unnamed', voice_name: '' }
+      ],
+      base_resp: { status_code: 0 }
+    })
+  );
+  const speech = minimaxSpeech(step);
+  const voices = await speech.voices();
+  expect(voices).toEqual([
+    {
+      id: 'Chinese (Mandarin)_Warm_Bestie',
+      name: '温暖闺蜜',
+      description: '一位温暖清脆的青年女性闺蜜声音。',
+      language: 'zh'
+    },
+    { id: 'male-qn-qingse', name: '青涩青年', language: 'zh' },
+    { id: 'Cantonese_GentleLady', name: '温柔女声', language: 'yue' },
+    { id: 'Arrogant_Miss', name: '嚣张小姐', language: 'zh' },
+    { id: 'Sweet_Girl', name: 'Sweet Girl', language: 'en' },
+    { id: 'hindi_female_1_v2', name: 'News Anchor', language: 'hi' },
+    { id: 'unnamed', name: 'unnamed', language: 'en' }
+  ]);
+  expect(await speech.voices()).toBe(voices);
+  // Cloned voices may be a real person's.
+  expect(sent.map(({ url, body }) => [url, body])).toEqual([
+    ['https://api.minimax.cn/v1/get_voice', { voice_type: 'system' }]
+  ]);
+});
+
+test('411.6 · 读不到音色时报错，下次再问，不留着失败的结果', async () => {
+  const speech = minimaxSpeech(step);
+  for (const answer of [
+    refused(1004),
+    () => new Response(words, { status: 502 }),
+    () => Response.json({ system_voice: [], base_resp: { status_code: 0 } }),
+    () => Promise.reject(new TypeError('fetch failed'))
+  ]) {
+    serve(answer);
+    await expect(speech.voices()).rejects.toThrow();
+  }
+  expect(lines).toHaveLength(4);
+  for (const line of lines) for (const secret of [words, step.apiKey]) expect(line).not.toContain(secret);
+  serve(() => Response.json({ system_voice: [{ voice_id: 'a', voice_name: 'A' }], base_resp: { status_code: 0 } }));
+  expect(await speech.voices()).toHaveLength(1);
 });

@@ -331,11 +331,48 @@ test('406.1 · 六项齐全才开朗读，缺任一项都照常启动并列出�
     voices: [speech.MINIMAX_VOICE_1, speech.MINIMAX_VOICE_2],
     dailyCharacters: 20000
   };
-  expect(loadConfig({ ...hosted, ...speech }).server?.speech).toEqual({ missing: [], step });
-  expect(loadConfig({ ...developer, ...speech }).local?.externalSpeech).toEqual({ missing: [], step });
-  expect(loadConfig(hosted).server?.speech).toEqual({ missing: [] });
+  const off = { missing: [] };
+  expect(loadConfig({ ...hosted, ...speech }).server?.speech).toEqual({ minimax: { missing: [], step }, aliyun: off });
+  expect(loadConfig({ ...developer, ...speech }).local?.externalSpeech).toEqual({
+    minimax: { missing: [], step },
+    aliyun: off
+  });
+  expect(loadConfig(hosted).server?.speech).toEqual({ minimax: off, aliyun: off });
   for (const name of Object.keys(speech))
-    expect(loadConfig({ ...hosted, ...speech, [name]: ' ' }).server?.speech, name).toEqual({ missing: [name] });
+    expect(loadConfig({ ...hosted, ...speech, [name]: ' ' }).server?.speech.minimax, name).toEqual({ missing: [name] });
+});
+
+const bailian = {
+  BAILIAN_TTS_BASE_URL: 'https://space.cn-beijing.maas.aliyuncs.com/compatible-mode/v1',
+  BAILIAN_TTS_API_KEY: 'bailian-secret',
+  BAILIAN_TTS_DAILY_CHARS: '30000'
+};
+test('411.1 · 百炼的三项齐全才有它的音色，缺一项照常启动，和 MiniMax 各开各的', () => {
+  const step = {
+    baseUrl: bailian.BAILIAN_TTS_BASE_URL,
+    apiKey: bailian.BAILIAN_TTS_API_KEY,
+    dailyCharacters: 30000
+  };
+  const only = loadConfig({ ...hosted, ...bailian }).server?.speech;
+  expect(only).toEqual({ minimax: { missing: [] }, aliyun: { missing: [], step } });
+  const both = loadConfig({ ...hosted, ...speech, ...bailian }).server?.speech;
+  expect([both?.minimax.step?.model, both?.aliyun.step]).toEqual([speech.MINIMAX_TTS_MODEL, step]);
+  for (const name of Object.keys(bailian)) {
+    const { minimax, aliyun } = loadConfig({ ...hosted, ...speech, ...bailian, [name]: '' }).server!.speech;
+    expect([aliyun, !!minimax.step], name).toEqual([{ missing: [name] }, true]);
+  }
+});
+test.each([
+  ['BAILIAN_TTS_BASE_URL', 'http://space.cn-beijing.maas.aliyuncs.com/api/v1', '要用 https'],
+  ['BAILIAN_TTS_BASE_URL', 'https://do-not-print.example/api/v1', '不是百炼的地址'],
+  ['BAILIAN_TTS_BASE_URL', 'https://me:do-not-print@space.aliyuncs.com', '不是可用的地址'],
+  ['BAILIAN_TTS_API_KEY', 'do-not-print 密钥', '里有空格或中文'],
+  ['BAILIAN_TTS_DAILY_CHARS', '1.5', '要填大于 0 的整数']
+])('411.1 · %s 填成 %j 时启动报错，指出这一项，不回显内容', (name, value, reason) => {
+  const { problems, message } = refused({ ...hosted, ...bailian, [name]: value });
+  expect(problems).toEqual([expect.stringContaining(name)]);
+  expect(problems[0]).toContain(reason);
+  expect(message).not.toContain('do-not-print');
 });
 
 test.each([
@@ -355,9 +392,12 @@ test.each([
   expect(message).not.toContain('do-not-print');
 });
 
-test('406 · 本机朗读和 MiniMax 朗读不能同时打开', () => {
+test('406 · 本机朗读和外部朗读不能同时打开', () => {
   const both = { ...developer, ...speech, MOMO_LOCAL_SPEECH: '1.7b' };
   expect(refused(both).problems).toEqual([expect.stringContaining('只能开一个')]);
+  expect(refused({ ...developer, ...bailian, MOMO_LOCAL_SPEECH: '1.7b' }).problems).toEqual([
+    expect.stringContaining('只能开一个')
+  ]);
   expect(loadConfig({ ...both, MINIMAX_API_KEY: '' }).local?.speech).toBe('1.7b');
 });
 

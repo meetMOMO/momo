@@ -16,7 +16,7 @@ export class RequestError extends Error {
   }
 }
 
-export async function api<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
+async function request(path: string, method: string, body?: unknown, signal?: AbortSignal) {
   const res = await fetch(`${chatApi}${path}`, {
     method,
     signal,
@@ -25,5 +25,12 @@ export async function api<T>(path: string, method = 'GET', body?: unknown, signa
     body: body === undefined ? undefined : JSON.stringify(body)
   });
   if (!res.ok) throw new RequestError(res.status, (await res.json().catch(() => null))?.error);
+  return res;
+}
+export async function api<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
+  const res = await request(path, method, body, signal);
   return res.status === 204 ? (undefined as T) : res.json();
 }
+// A sound file, played from memory.
+export const apiSound = async (path: string, body: unknown, signal?: AbortSignal) =>
+  (await request(path, 'POST', body, signal)).blob();

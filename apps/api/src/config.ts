@@ -6,6 +6,8 @@ import {
   defaultOrigin,
   endpointProblem,
   readKeepAlive,
+  serviceAt,
+  type BailianStep,
   type ExternalStep,
   type KeepAlive,
   type SpeechStep
@@ -27,6 +29,10 @@ const hours = (fallback: number) => {
 };
 
 const wholeCharacters = '要填大于 0 的整数（每天的计费字符数）';
+const dailyCharacters = z.preprocess(
+  blank,
+  z.coerce.number(wholeCharacters).int(wholeCharacters).min(1, wholeCharacters).max(1e9, wholeCharacters).optional()
+);
 
 const schema = z.object({
   // Containers keep the defaults. A run without containers needs its own port, and 127.0.0.1 to stay on this machine.
@@ -100,10 +106,11 @@ const schema = z.object({
   MINIMAX_TTS_MODEL: text,
   MINIMAX_VOICE_1: text,
   MINIMAX_VOICE_2: text,
-  MINIMAX_DAILY_CHARS: z.preprocess(
-    blank,
-    z.coerce.number(wholeCharacters).int(wholeCharacters).min(1, wholeCharacters).max(1e9, wholeCharacters).optional()
-  ),
+  MINIMAX_DAILY_CHARS: dailyCharacters,
+  // Bailian's voices (MOMO-US-411). Offered only when all three are set.
+  BAILIAN_TTS_BASE_URL: text,
+  BAILIAN_TTS_API_KEY: text,
+  BAILIAN_TTS_DAILY_CHARS: dailyCharacters,
   // Server profile only (MOMO-US-401). A login ends after this long without use, and in any case after the maximum.
   MOMO_SESSION_HOURS: hours(7 * 24),
   MOMO_SESSION_MAX_HOURS: hours(30 * 24),
@@ -184,7 +191,7 @@ function developerModels(e: Env, problems: string[]) {
 }
 
 // What is missing keeps reading aloud off and chat running. What is wrong stops the start.
-function readSpeech(e: Env, problems: string[]): { step?: SpeechStep; missing: string[] } {
+function readMinimax(e: Env, problems: string[]): { step?: SpeechStep; missing: string[] } {
   const names = [
     'MINIMAX_BASE_URL',
     'MINIMAX_API_KEY',
@@ -219,6 +226,33 @@ function readSpeech(e: Env, problems: string[]): { step?: SpeechStep; missing: s
     }
   };
 }
+
+// The address and key can be the same as for the replies. Asking for them again keeps a paid service off until someone
+// means to turn it on.
+function readBailian(e: Env, problems: string[]): { step?: BailianStep; missing: string[] } {
+  const names = ['BAILIAN_TTS_BASE_URL', 'BAILIAN_TTS_API_KEY', 'BAILIAN_TTS_DAILY_CHARS'] as const;
+  const missing = names.filter(name => !e[name]);
+  if (missing.length === names.length) return { missing: [] };
+  const wrong = (name: (typeof names)[number], reason: string) => problems.push(`朗读的 ${name} ${reason}`);
+  const address = e.BAILIAN_TTS_BASE_URL;
+  const problem = address && endpointProblem(address);
+  if (problem === 'https') wrong('BAILIAN_TTS_BASE_URL', '要用 https，只有本机回环地址可以用 http');
+  else if (problem === 'invalid') wrong('BAILIAN_TTS_BASE_URL', '不是可用的地址，也不要在里面写账号、口令或参数');
+  // Plain http got this far only on this machine.
+  else if (address?.startsWith('https:') && serviceAt(address) !== 'aliyun')
+    wrong('BAILIAN_TTS_BASE_URL', '不是百炼的地址，百炼的地址以 aliyuncs.com 结尾');
+  if (e.BAILIAN_TTS_API_KEY && /[^\x21-\x7e]/.test(e.BAILIAN_TTS_API_KEY))
+    wrong('BAILIAN_TTS_API_KEY', '里有空格或中文');
+  if (missing.length) return { missing };
+  return {
+    missing,
+    step: { baseUrl: address!, apiKey: e.BAILIAN_TTS_API_KEY!, dailyCharacters: e.BAILIAN_TTS_DAILY_CHARS! }
+  };
+}
+const readSpeech = (e: Env, problems: string[]) => ({
+  minimax: readMinimax(e, problems),
+  aliyun: readBailian(e, problems)
+});
 
 // The address decides who hears a recording. One on this machine or its network is our own service, which has no key.
 // Any other is an outside service, and nothing leaves until its key and model are filled in too (D-23).
@@ -328,9 +362,9 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
   const local = synthetic && e.MOMO_LOCAL_PROJECT === 'momo' && !admissionConfigured && e.MOMO_EVALUATION === undefined;
   const models = local ? developerModels(e, problems) : undefined;
   const externalSpeech = local ? readSpeech(e, problems) : undefined;
-  if (externalSpeech?.step && e.MOMO_LOCAL_SPEECH !== 'off')
+  if ((externalSpeech?.minimax.step || externalSpeech?.aliyun.step) && e.MOMO_LOCAL_SPEECH !== 'off')
     problems.push(
-      '本机朗读 MOMO_LOCAL_SPEECH 和 MiniMax 朗读只能开一个。请把 MOMO_LOCAL_SPEECH 设为 off，或清空 MINIMAX_API_KEY'
+      '本机朗读 MOMO_LOCAL_SPEECH 和外部朗读只能开一个。请把 MOMO_LOCAL_SPEECH 设为 off，或清空 MINIMAX_API_KEY 和 BAILIAN_TTS_API_KEY'
     );
   if (problems.length) throw new StartupError(problems);
   return {

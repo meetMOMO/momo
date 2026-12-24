@@ -21,8 +21,9 @@ export const switches = {
     MOMO_SAFETY_BASE_URL: '',
     MOMO_SAFETY_API_KEY: '',
     MOMO_SAFETY_MODEL: '',
-    // One missing setting keeps reading aloud off (MOMO-US-406).
-    MINIMAX_API_KEY: ''
+    // One missing setting of each service keeps reading aloud off (MOMO-US-406, 411).
+    MINIMAX_API_KEY: '',
+    BAILIAN_TTS_API_KEY: ''
   },
   worker: { MOMO_EXTRACT_MODEL: '', MOMO_UNDERSTAND_TRIAL: '' }
 };

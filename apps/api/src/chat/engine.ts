@@ -68,6 +68,7 @@ import {
   Refused,
   syntheticProvider,
   Unsent,
+  type ExternalSpeech,
   type IntentClassifier,
   type Provider,
   type Report,
@@ -98,8 +99,9 @@ export interface Engine {
   admit: (user: string) => boolean;
   synthesize?: import('./speech.js').Synthesize;
   localSpeech?: import('./local-voice.js').SpeechModel;
-  // Reading aloud through an outside service (MOMO-US-406). Never together with localSpeech.
-  externalSpeech?: import('@meetmomo/momo-llm').ExternalSpeech;
+  // Reading aloud through outside services (MOMO-US-406, 411). Never together with localSpeech. The first one reads
+  // until the account picks a voice.
+  externalSpeech?: readonly [ExternalSpeech, ...ExternalSpeech[]];
   speakerModel?: import('@meetmomo/momo-contract').SpeakerModel;
   speakerEmbedding?: import('./local-voice.js').SpeakerEmbedding;
   commitListeners: Map<string, Set<() => void>>;

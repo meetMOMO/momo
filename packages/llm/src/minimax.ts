@@ -1,31 +1,24 @@
-import { logger } from '@meetmomo/momo-probe/log';
+import { z } from 'zod';
 import { networkCode, neverSent } from './endpoint.js';
+import {
+  billed,
+  billedCharacters,
+  isObject,
+  limited,
+  playable,
+  speechFailure,
+  type ExternalSpeech,
+  type ServiceVoice
+} from './speech.js';
 
-// Reading an approved reply aloud through MiniMax (MOMO-US-406). One request per reply, never repeated, and the whole
-// recording comes back in one answer. The operator sets the address, the model and both voices.
+// MiniMax reads replies aloud (MOMO-US-406).
 export type SpeechStep = {
   baseUrl: string;
   apiKey: string;
   model: string;
+  // Read with these until the account picks a voice.
   voices: readonly [string, string];
-  // Billed characters per day for the whole server.
   dailyCharacters: number;
-};
-// `cancelled`: it never left. `unknown`: it may have been charged. `characters` is what the service billed, 0 when it
-// refused, and absent when nobody knows.
-export type Spoken = {
-  outcome: 'success' | 'failed' | 'blocked' | 'cancelled' | 'unknown';
-  characters?: number;
-  audio?: Uint8Array<ArrayBuffer>;
-};
-export type ExternalSpeech = {
-  // The address the user agreed to. It holds no key.
-  target: string;
-  // Names the service, the model and the sound settings on each request row.
-  config: string;
-  dailyCharacters: number;
-  estimate: (text: string) => number;
-  synthesize: (text: string, tone: string, voice: string, signal: AbortSignal) => Promise<Spoken>;
 };
 
 // Each tone of a reply keeps one emotion and one pace.
@@ -34,71 +27,111 @@ const expressions: Record<string, { emotion: string; speed: number }> = {
   bright: { emotion: 'happy', speed: 1.05 },
   gentle: { emotion: 'calm', speed: 0.9 }
 };
-// The profile keeps the names of the two local voices. Here they are only two places.
-const slots = ['Serena', 'Vivian'];
-// About five minutes of sound, sent as hexadecimal text inside JSON.
-const maxResponse = 32 * 1024 * 1024;
 // The service answers its own errors with HTTP 200 and a code in the body. Refusals are not charged.
 // 2056 is a used-up plan.
 const refusals = new Set([1002, 1004, 1008, 1039, 1042, 2013, 2049, 2056]);
 const sensitive = new Set([1026, 1027]);
 
-// A Chinese character counts as two, and punctuation as one, full-width or not: a real bill on 2026-12-23 matched. Kana and
-// Hangul are assumed to count like Chinese. The bill replaces this estimate anyway.
-const wide = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
-export const billedCharacters = (text: string) => text.length + (text.match(wide)?.length ?? 0);
-
-async function limited(response: Response) {
-  const parts: Uint8Array[] = [];
-  let size = 0;
-  for await (const part of response.body ?? []) {
-    size += part.byteLength;
-    if (size > maxResponse) throw new Error('speech response too large');
-    parts.push(part);
-  }
-  return Buffer.concat(parts).toString('utf8');
-}
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
-
 function decode(value: unknown) {
-  if (typeof value !== 'string' || value.length <= 88 || value.length % 2 || /[^0-9a-f]/i.test(value)) return;
-  const audio = Buffer.from(value, 'hex');
-  if (audio.toString('latin1', 0, 4) === 'RIFF' && audio.toString('latin1', 8, 12) === 'WAVE')
-    return new Uint8Array(audio);
+  if (typeof value !== 'string' || value.length % 2 || /[^0-9a-f]/i.test(value)) return;
+  return playable(Buffer.from(value, 'hex'));
 }
+
+// The list says nothing about languages, but most ids start with one.
+const languages: Record<string, string> = {
+  arabic: 'ar',
+  cantonese: 'yue',
+  czech: 'cs',
+  dutch: 'nl',
+  english: 'en',
+  finnish: 'fi',
+  french: 'fr',
+  german: 'de',
+  greek: 'el',
+  hindi: 'hi',
+  indonesian: 'id',
+  italian: 'it',
+  japanese: 'ja',
+  korean: 'ko',
+  polish: 'pl',
+  portuguese: 'pt',
+  romanian: 'ro',
+  russian: 'ru',
+  spanish: 'es',
+  thai: 'th',
+  turkish: 'tr',
+  ukrainian: 'uk',
+  vietnamese: 'vi'
+};
+const languageOf = (id: string, name: string) =>
+  languages[id.split('_')[0]!.toLowerCase()] ?? (/\p{Script=Han}/u.test(name) ? 'zh' : 'en');
+const offered = z.object({
+  base_resp: z.object({ status_code: z.literal(0) }),
+  system_voice: z
+    .array(
+      z.object({
+        voice_id: z.string(),
+        voice_name: z.string().nullish(),
+        description: z.array(z.string()).nullish()
+      })
+    )
+    .min(1)
+});
 
 export function minimaxSpeech({ baseUrl, apiKey, model, voices, dailyCharacters }: SpeechStep): ExternalSpeech {
   const target = new URL(baseUrl).href.replace(/\/+$/, '');
-  // Only a status or a code reaches the log. The service's own message can quote what was sent to it.
-  const failed = (outcome: Spoken['outcome'], details: Record<string, unknown>, characters?: number): Spoken => {
-    logger.warn('speech_request_failed', { service: 'minimax', ...details });
-    return { outcome, ...(characters === undefined ? {} : { characters }) };
-  };
+  const failed = speechFailure('minimax');
+  const post = (path: string, body: unknown, signal: AbortSignal) =>
+    fetch(target + path, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      redirect: 'error',
+      signal,
+      body: JSON.stringify(body)
+    });
+  // The voices every customer has. Cloned ones may be a real person's and are never asked for.
+  async function list(): Promise<ServiceVoice[]> {
+    const response = await post('/get_voice', { voice_type: 'system' }, AbortSignal.timeout(5000));
+    const { system_voice: found } = offered.parse(JSON.parse((await limited(response)).toString('utf8')));
+    const voices = found.map(({ voice_id: id, voice_name, description }) => {
+      const name = voice_name?.replace('音色', '').trim() || id;
+      return { id, name, ...(description?.[0] ? { description: description[0] } : {}), language: languageOf(id, name) };
+    });
+    // The service starts with its oldest ones, which it does not describe.
+    return [...voices.filter(voice => voice.description), ...voices.filter(voice => !voice.description)];
+  }
+  let listed: Promise<ServiceVoice[]> | undefined;
   return {
+    service: 'minimax',
     target,
-    config: `minimax/${model}/wav-24k-v1`,
+    config: () => `minimax/${model}/wav-24k-v1`,
     dailyCharacters,
     estimate: billedCharacters,
+    defaults: voices,
+    // Asked once per start. A failure is not kept, so the next one who looks asks again.
+    voices() {
+      listed ??= list().catch(error => {
+        listed = undefined;
+        failed('failed', { code: 'voices' });
+        throw error;
+      });
+      return listed;
+    },
     async synthesize(text, tone, voice, signal) {
       let response: Response;
       try {
-        response = await fetch(`${target}/t2a_v2`, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-          redirect: 'error',
-          signal,
-          body: JSON.stringify({
+        response = await post(
+          '/t2a_v2',
+          {
             model,
             text,
             stream: false,
             output_format: 'hex',
-            voice_setting: {
-              voice_id: voices[slots.indexOf(voice)] ?? voices[0],
-              ...(expressions[tone] ?? expressions.warm)
-            },
+            voice_setting: { voice_id: voice, ...(expressions[tone] ?? expressions.warm) },
             audio_setting: { format: 'wav', sample_rate: 24000, channel: 1 }
-          })
-        });
+          },
+          signal
+        );
       } catch (error) {
         const code = signal.aborted ? 'aborted' : networkCode(error);
         return neverSent(code) ? failed('cancelled', { code }, 0) : failed('unknown', { code });
@@ -110,7 +143,7 @@ export function minimaxSpeech({ baseUrl, apiKey, model, voices, dailyCharacters 
       }
       let body: unknown;
       try {
-        body = JSON.parse(await limited(response));
+        body = JSON.parse((await limited(response)).toString('utf8'));
       } catch {
         return failed('unknown', { status, code: signal.aborted ? 'aborted' : 'unreadable' });
       }
@@ -120,8 +153,7 @@ export function minimaxSpeech({ baseUrl, apiKey, model, voices, dailyCharacters 
       if (sensitive.has(code)) return failed('blocked', { status, code }, 0);
       if (refusals.has(code)) return failed('failed', { status, code }, 0);
       if (code !== 0) return failed('unknown', { status, code });
-      const billed = isObject(result.extra_info) ? result.extra_info.usage_characters : undefined;
-      const characters = Number.isSafeInteger(billed) && (billed as number) >= 0 ? (billed as number) : undefined;
+      const characters = billed(isObject(result.extra_info) ? result.extra_info.usage_characters : undefined);
       const audio = decode(isObject(result.data) ? result.data.audio : undefined);
       // It was made and charged, but nobody can play it.
       if (!audio) return failed('failed', { status, code: 'audio' }, characters);

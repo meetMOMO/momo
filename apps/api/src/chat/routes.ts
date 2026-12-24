@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
+import { compress } from 'hono/compress';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { streamSSE } from 'hono/streaming';
 import { sign, verify } from 'hono/jwt';
@@ -35,6 +36,7 @@ import {
   onboardingState
 } from '@meetmomo/momo-database';
 import {
+  agentEdit,
   complaintRequest,
   deletionRequest,
   deletionScope,
@@ -47,6 +49,7 @@ import {
   personEdit,
   replyFeedbackRequest,
   uuid,
+  voiceSample,
   type AgentProfile,
   type Channels,
   type ComplaintReceipt,
@@ -63,13 +66,15 @@ import {
   type ModelResponse,
   type OnboardingHintResult,
   type ReplyFeedback,
-  type TurnAccepted
+  type TurnAccepted,
+  type Voices
 } from '@meetmomo/momo-contract';
-import { readsOnce, speechConsent, speechOn, streamAudio, ticket } from './speech.js';
+import { chosenReader, followVoice, readsOnce, speechConsent, speechOn, streamAudio, ticket } from './speech.js';
+import { voiceRoom } from './voices.js';
 import { speakerEmbedding, transcribe } from './local-voice.js';
 import { inbox, greetingConsent } from './greetings.js';
 import { changePassword, localLogin } from './local-account.js';
-import { agentInput, readAgent, saveAgent } from './agent.js';
+import { readAgent, saveAgent } from './agent.js';
 import { authorized, conversation, Denied, openSession, read, register, renewSession, type Session } from './store.js';
 import { requireAdmission, screenInput, type Engine } from './engine.js';
 import { loginLimiter } from './login-limit.js';
@@ -113,6 +118,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   const cookieScope = { path, ...(server ? { secure: true } : {}) };
   const editableAgent = config.local || config.editableAgent === true;
   const app = new Hono<{ Variables: { session: Session } }>();
+  const voices = voiceRoom(engine);
   const attempts = loginLimiter(() => engine.clock().getTime());
   app.onError((error, c) => {
     if (error instanceof Denied) return c.json({ error: 'unavailable' }, error.status);
@@ -242,10 +248,26 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   if (editableAgent) {
     app.put('/agent', async c => {
       const session = c.get('session');
-      const profile = agentInput.parse(await c.req.json());
-      return c.json((await authorized(db, session, tx => saveAgent(tx, session.user, profile))) satisfies AgentProfile);
+      const { speechReceiver, ...profile } = agentEdit.parse(await c.req.json());
+      // Asked before the account is locked: the list may come from another service.
+      const offered = await voices.offers(profile.voice);
+      const saved = await authorized(db, session, async (tx, a) => {
+        const saved = await saveAgent(tx, session.user, profile, offered);
+        await followVoice(engine, tx, a, speechReceiver);
+        return saved;
+      });
+      return c.json(saved satisfies AgentProfile);
     });
   }
+  // Several hundred voices, over lines that can be slow. Nothing in it is secret or comes from the request.
+  app.get('/voices', compress(), async c => c.json((await voices.list(c.get('session'))) satisfies Voices));
+  app.post('/voices/sample', async c => {
+    const { voice } = voiceSample.parse(await c.req.json());
+    return c.body(await voices.sample(c.get('session'), voice), 200, {
+      'Content-Type': 'audio/wav',
+      'X-Content-Type-Options': 'nosniff'
+    });
+  });
   app.put('/speech', async c => {
     if (!engine.channels.speech) throw new Denied(404);
     const { enabled, receiver } = z
@@ -272,26 +294,29 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   });
   app.get('/channels', async c =>
     c.json(
-      (await authorized(db, c.get('session'), async (tx, a) => ({
-        user: a.user_id,
-        available: {
-          ...engine.channels,
-          ...(config.local || engine.transcribe || engine.externalTranscription
-            ? { input: !!(engine.transcribe || engine.externalTranscription) }
-            : {}),
-          ...(engine.externalTranscription ? { inputReceiver: engine.externalTranscription.service } : {}),
-          ...(engine.localSpeech ? { localSpeech: true } : {}),
-          ...(engine.externalSpeech ? { speechReceiver: engine.externalSpeech.target } : {}),
-          ...(engine.transcribe && engine.speakerEmbedding && engine.speakerModel
-            ? { speaker: engine.speakerModel }
-            : {})
-        },
-        greeting: a.greeting && engine.channels.greeting,
-        speech: speechOn(engine, a),
-        paused: !!a.paused_at,
-        timezone: a.timezone,
-        inbox: engine.channels.greeting ? await inbox(tx) : []
-      }))) satisfies Channels
+      (await authorized(db, c.get('session'), async (tx, a) => {
+        const chosen = await chosenReader(engine, tx, a.user_id);
+        return {
+          user: a.user_id,
+          available: {
+            ...engine.channels,
+            ...(config.local || engine.transcribe || engine.externalTranscription
+              ? { input: !!(engine.transcribe || engine.externalTranscription) }
+              : {}),
+            ...(engine.externalTranscription ? { inputReceiver: engine.externalTranscription.service } : {}),
+            ...(engine.localSpeech ? { localSpeech: true } : {}),
+            ...(chosen.outside ? { speechReceiver: chosen.outside.target, speechService: chosen.outside.service } : {}),
+            ...(engine.transcribe && engine.speakerEmbedding && engine.speakerModel
+              ? { speaker: engine.speakerModel }
+              : {})
+          },
+          greeting: a.greeting && engine.channels.greeting,
+          speech: speechOn(engine, a, chosen),
+          paused: !!a.paused_at,
+          timezone: a.timezone,
+          inbox: engine.channels.greeting ? await inbox(tx) : []
+        };
+      })) satisfies Channels
     )
   );
   app.put('/greeting', async c => {
@@ -565,7 +590,10 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
       return {
         registered,
         zone: a.memory ? a.timezone : null,
-        speechVersion: readsOnce(engine) && speechOn(engine, a) ? a.speech_version : undefined
+        speechVersion:
+          readsOnce(engine) && speechOn(engine, a, await chosenReader(engine, tx, a.user_id))
+            ? a.speech_version
+            : undefined
       };
     });
     requireAdmission(engine, s.user);

@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { forbidden } from './forbidden';
+import type { Voices } from '@meetmomo/momo-contract';
 import { mockServer } from './mock';
 
 // MOMO-US-401 AC4, AC5 and MOMO-US-408 AC7 against the built server page.
@@ -29,6 +30,7 @@ async function noVoice(page: Page) {
   await expect(page.getByText(/只听我的声音|Only listen to my voice/)).toHaveCount(0);
   await expect(page.getByRole('checkbox', { name: /朗读|aloud/ })).toHaveCount(0);
   await expect(page.getByRole('combobox', { name: /朗读音色|Reading voice/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /朗读音色|reading voice/ })).toHaveCount(0);
   await expect(page.locator('.voice-buttons, .voice-input, .voice-notice, .speaker-panel')).toHaveCount(0);
 }
 
@@ -304,18 +306,50 @@ test('AC5 · a send that may have been lost says what to do, without message num
   await expect(box).toHaveValue('今天路过一片银杏林。');
 });
 
+const minimax = { speechReceiver: 'https://api.minimax.cn/v1', speechService: 'minimax' } as const;
+const aliyun = 'https://space.cn-beijing.maas.aliyuncs.com/api/v1';
+const offered = (): Voices => ({
+  selected: 'minimax/warm',
+  groups: [
+    {
+      service: 'minimax',
+      receiver: minimax.speechReceiver,
+      voices: [
+        { id: 'minimax/warm', name: '温暖闺蜜', description: '一位温暖清脆的青年女性闺蜜声音。', language: 'zh' },
+        { id: 'minimax/gentle', name: '温润男声', description: '一位温润磁性的青年男性声音。', language: 'zh' },
+        { id: 'minimax/lady', name: '温柔女声', description: '一位平静温柔的青年女性粤语声音。', language: 'yue' },
+        { id: 'minimax/queen', name: 'Bright Queen', language: 'ru' }
+      ]
+    },
+    {
+      service: 'aliyun',
+      receiver: aliyun,
+      voices: [
+        {
+          id: 'aliyun/longanlingxin_v3.1',
+          name: '龙安灵心',
+          description: '女 · 温柔，会多种方言和外语',
+          language: 'zh'
+        },
+        { id: 'aliyun/Cherry', name: '芊悦', description: '女 · 阳光积极、亲切自然小姐姐', language: 'zh' },
+        { id: 'aliyun/Emily_v3.1', name: 'Emily', description: '女 · 英式英语', language: 'en' }
+      ]
+    }
+  ]
+});
+
 test('MOMO-US-406 · before reading aloud is turned on, the page says what goes to which address', async ({ page }) => {
   const state = await mockServer(page);
   Object.assign(state, { signedIn: true, onboarding: 'done' });
   state.conversations.push({ id: '00000000-0000-4000-8000-000000000001', created_at: '2026-12-22T02:00:00Z' });
-  state.available = { greeting: false, speech: true, input: false, speechReceiver: 'https://api.minimax.cn/v1' };
+  state.available = { greeting: false, speech: true, input: false, ...minimax };
+  state.voices = offered();
   await page.goto('/');
   await page.getByRole('button', { name: '智能体设置', exact: true }).click();
   const agent = page.getByRole('dialog', { name: '智能体设置' });
   const toggle = agent.getByRole('checkbox', { name: '自动朗读新回复' });
   await expect(toggle).not.toBeChecked();
   await expect(agent).toContainText('新回复的文字会发给 MiniMax（api.minimax.cn）合成声音，里面可能提到你说过的事');
-  await expect(agent.getByRole('combobox', { name: '朗读音色' }).locator('option')).toHaveText(['声音一', '声音二']);
   await clean(page, 'outside voice');
   await toggle.click();
   await expect(toggle).toBeChecked();
@@ -324,4 +358,149 @@ test('MOMO-US-406 · before reading aloud is turned on, the page says what goes 
   // Agreeing repeats the address that was shown. Turning it off needs none.
   expect(state.speechRequests).toEqual([{ enabled: true, receiver: 'https://api.minimax.cn/v1' }, { enabled: false }]);
   expect(state.unexpected).toEqual([]);
+});
+
+async function openPicker(page: Page) {
+  const state = await mockServer(page);
+  Object.assign(state, { signedIn: true, onboarding: 'done', voices: offered() });
+  state.conversations.push({ id: '00000000-0000-4000-8000-000000000001', created_at: '2026-12-22T02:00:00Z' });
+  state.available = { greeting: false, speech: true, input: false, ...minimax };
+  await page.goto('/');
+  // On a phone the settings are in the menu.
+  if (page.viewportSize()!.width < 741) await page.getByRole('button', { name: '会话与设置' }).click();
+  await page.getByRole('button', { name: '智能体设置', exact: true }).click();
+  const agent = page.getByRole('dialog', { name: '智能体设置' });
+  const change = agent.getByRole('button', { name: '更换朗读音色' });
+  await expect(change).toHaveAccessibleDescription('温暖闺蜜 · MiniMax');
+  await change.click();
+  return { state, agent, change, picker: page.getByRole('dialog', { name: '选择朗读音色' }) };
+}
+
+test('MOMO-US-411 AC2 · providers on the left, their voices on the right, by language or by search', async ({
+  page
+}) => {
+  const { state, picker, change } = await openPicker(page);
+  const names = picker.getByRole('listitem').locator('b');
+  const services = picker.getByRole('navigation', { name: '供应商' });
+  await expect(services.getByRole('button')).toHaveText(['MiniMax4 个音色', '阿里云百炼3 个音色']);
+  await expect(names).toHaveText(['温暖闺蜜', '温润男声']);
+  await expect(picker.getByRole('radio', { name: /温暖闺蜜/ })).toBeChecked();
+  await expect(picker.getByRole('button', { name: '使用这个音色' })).toBeDisabled();
+  const [left, right] = [await services.boundingBox(), await picker.getByRole('list').boundingBox()];
+  expect(left!.x + left!.width).toBeLessThanOrEqual(right!.x);
+  await picker.getByRole('button', { name: '其他语言' }).click();
+  await expect(picker.getByRole('listitem')).toContainText(['Bright Queen俄语']);
+  // The search looks through every language.
+  await picker.getByRole('searchbox', { name: '搜索音色' }).fill('温柔');
+  await expect(names).toHaveText(['温柔女声']);
+  await services.getByRole('button', { name: /阿里云百炼/ }).click();
+  await expect(names).toHaveText(['龙安灵心']);
+  await picker.getByRole('searchbox').fill('没有这样的');
+  await expect(picker.getByText('没有符合的音色。')).toBeVisible();
+  await picker.getByRole('button', { name: '英语' }).click();
+  await expect(names).toHaveText(['Emily']);
+  await clean(page, 'voice picker');
+  // Escape closes only the picker, and nothing was changed.
+  await page.keyboard.press('Escape');
+  await expect(picker).toHaveCount(0);
+  await expect(change).toBeVisible();
+  expect(state.agentEdits).toEqual([]);
+  expect(state.unexpected).toEqual([]);
+});
+
+test('MOMO-US-411 AC3 · a sample is fetched once, one plays at a time, and a failure says why', async ({ page }) => {
+  const { state, picker } = await openPicker(page);
+  const warm = picker.getByRole('button', { name: '试听 温暖闺蜜' });
+  await warm.click();
+  await expect(picker.getByRole('button', { name: '停止试听 温暖闺蜜' })).toBeVisible();
+  await picker.getByRole('button', { name: '试听 温润男声' }).click();
+  await expect(picker.getByRole('button', { name: '停止试听 温润男声' })).toBeVisible();
+  await expect(warm).toBeVisible();
+  await picker.getByRole('button', { name: '停止试听 温润男声' }).click();
+  await warm.click();
+  // It ends by itself.
+  await expect(picker.getByRole('button', { name: '停止试听 温暖闺蜜' })).toBeVisible();
+  await expect(warm).toBeVisible();
+  expect(state.sampled).toEqual(['minimax/warm', 'minimax/gentle']);
+  // Listening does not choose.
+  await expect(picker.getByRole('radio', { name: /温暖闺蜜/ })).toBeChecked();
+
+  state.samples = { 'aliyun/longanlingxin_v3.1': 409, 'aliyun/Cherry': 503 };
+  await picker.getByRole('button', { name: /阿里云百炼/ }).click();
+  await picker.getByRole('button', { name: '试听 龙安灵心' }).click();
+  await expect(picker.getByRole('alert')).toHaveText('今天的试听额度用完了，明天恢复。不试听也可以直接选用。');
+  await picker.getByRole('button', { name: '试听 芊悦' }).click();
+  await expect(picker.getByRole('alert')).toHaveText('这个音色暂时不能试听，请稍后再试。');
+  expect(state.unexpected).toEqual([]);
+});
+
+test('MOMO-US-411 AC4, AC5 · a voice applies at once and keeps what is being typed; another provider asks first', async ({
+  page
+}) => {
+  const { state, agent, change, picker } = await openPicker(page);
+  await picker.getByRole('radio', { name: /温润男声/ }).check();
+  await expect(picker).toContainText('打开自动朗读后，新回复的文字会发给 MiniMax（api.minimax.cn）合成声音');
+  await picker.getByRole('button', { name: '使用这个音色' }).click();
+  await expect(picker).toHaveCount(0);
+  await expect(change).toHaveAccessibleDescription('温润男声 · MiniMax');
+
+  const toggle = agent.getByRole('checkbox', { name: '自动朗读新回复' });
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  await agent.getByLabel('智能体名称').fill('小满');
+  await change.click();
+  await picker.getByRole('radio', { name: /温暖闺蜜/ }).check();
+  await expect(picker).not.toContainText('合成声音，');
+  await picker.getByRole('button', { name: /阿里云百炼/ }).click();
+  await picker.getByRole('radio', { name: /芊悦/ }).check();
+  await expect(picker).toContainText(
+    '自动朗读开着。换用后，新回复的文字改发给阿里云百炼（space.cn-beijing.maas.aliyuncs.com）合成声音，里面可能提到你说过的事。'
+  );
+  await clean(page, 'another provider');
+  await picker.getByRole('button', { name: '同意并使用' }).click();
+  await expect(change).toHaveAccessibleDescription('芊悦 · 阿里云百炼');
+  await expect(toggle).toBeChecked();
+  await expect(agent).toContainText('新回复的文字会发给阿里云百炼（space.cn-beijing.maas.aliyuncs.com）合成声音');
+  // The voice went out with the saved name, and the new name is still waiting to be saved.
+  await expect(agent.getByLabel('智能体名称')).toHaveValue('小满');
+  await agent.getByRole('button', { name: '保存设置' }).click();
+  await expect(agent).toHaveCount(0);
+  const saved = { name: 'Momo', description: '', style: '' };
+  expect(state.agentEdits).toEqual([
+    { ...saved, version: 1, voice: 'minimax/gentle' },
+    { ...saved, version: 2, voice: 'aliyun/Cherry', speechReceiver: aliyun },
+    { ...saved, name: '小满', version: 3, voice: 'aliyun/Cherry' }
+  ]);
+  expect(state.unexpected).toEqual([]);
+});
+
+test('MOMO-US-411 AC6 · a provider without its list does not take the others along', async ({ page }) => {
+  const { state, picker, change } = await openPicker(page);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: '关闭设置' }).click();
+  const list = offered();
+  state.voices = { ...list, groups: [{ ...list.groups[0]!, voices: [], unavailable: true }, list.groups[1]!] };
+  await page.getByRole('button', { name: '智能体设置', exact: true }).click();
+  await change.click();
+  await expect(picker.getByText('暂时读不到这家的音色。')).toBeVisible();
+  await picker.getByRole('button', { name: /阿里云百炼/ }).click();
+  await expect(picker.getByRole('listitem')).toHaveCount(2);
+  await picker.getByRole('button', { name: /MiniMax/ }).click();
+  state.voices = offered();
+  await picker.getByRole('button', { name: '再试一次' }).click();
+  await expect(picker.getByRole('radio', { name: /温暖闺蜜/ })).toBeChecked();
+  expect(state.unexpected).toEqual([]);
+});
+
+test('MOMO-US-411 AC2 · the picker fits a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  const { picker } = await openPicker(page);
+  const [services, list] = [picker.getByRole('navigation'), picker.getByRole('list')];
+  const [above, below, whole] = [await services.boundingBox(), await list.boundingBox(), await picker.boundingBox()];
+  expect(above!.y + above!.height).toBeLessThanOrEqual(below!.y);
+  expect(below!.height).toBeGreaterThan(110);
+  expect([whole!.x >= 0, whole!.x + whole!.width <= 360, whole!.y + whole!.height <= 640]).toEqual([true, true, true]);
+  for (const part of [picker, services, list])
+    expect(await part.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+  await expect(picker.getByRole('button', { name: '使用这个音色' })).toBeInViewport();
 });

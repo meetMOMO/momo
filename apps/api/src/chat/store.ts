@@ -25,7 +25,7 @@ export type Account = AccountRow;
 export type Turn = Omit<TurnRow, 'kind' | 'input'> & { kind: Kind; input: string };
 export type Relation = { version: number; vad: Vad; updated_at: string };
 export class Denied extends Error {
-  constructor(public status: 401 | 403 | 404 | 409 | 410 | 429 | 503) {
+  constructor(public status: 400 | 401 | 403 | 404 | 409 | 410 | 429 | 503) {
     super('unavailable');
   }
 }
