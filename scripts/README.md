@@ -371,6 +371,7 @@ pnpm nx run @meetmomo/momo:audit-requirements
 - 构建 API 镜像后运行 `node scripts/review/memory-check.mjs`。它先输出[样本](review/memory-cases.mjs)摘要与四项门槛，再在独立数据库运行 100 组跨会话更正、结束和遗忘。输出按类型计数并保留失败编号及阶段。仅对首次未用于调参的结果作独立评估，后续复跑用于回归。见[首轮记录](../requirements/plans/2026-12-17-evaluation.md#新的跨会话记忆样本)。
 - `pnpm observe:start` 从首个真实时间样本起每小时运行一次，满 168 小时结束采样。`pnpm observe:report` 查看记录，`pnpm observe:stop` 停止独立项目并保留卷。主开发库和 Cloudflare 预览不参与采样。
 - 本机调试问候时使用 `MOMO_GREETING=synthetic pnpm dev:up`。单独调试语音时使用 `MOMO_SPEECH=synthetic docker compose --profile speech up -d --build --wait`。再在页面中授权对应渠道。运行 `docker compose --profile speech down`，随后 `pnpm dev:up` 恢复两个渠道默认关闭的环境。切勿向测试服务提交真实用户数据。
+- 换回复模型前后，用 `node scripts/live-diagnostic.mjs recheck` 问同一批题，加 `--models=env` 改用 [408](../requirements/stories/server/MOMO-US-408-model-routing.md) 的设置。付费前会显示条数和费用，填对 `--pay=<条数>` 才开始。命令见[故事 409](../requirements/stories/server/MOMO-US-409-external-eval.md#怎么跑)。
 
 ### 分别调整 API 和 Worker 的 CPU 配额
 

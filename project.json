@@ -18,7 +18,11 @@
     },
     "check-workspace": { "command": "node scripts/check-workspace.mjs", "cache": false },
     "check-format": { "command": "prettier --check .", "cache": false },
-    "test-scripts": { "command": "node --test \"scripts/**/*.spec.mjs\"", "cache": false },
+    "test-scripts": {
+      "command": "node --test \"scripts/**/*.spec.mjs\"",
+      "dependsOn": [{ "projects": ["@meetmomo/momo-api"], "target": "build" }],
+      "cache": false
+    },
     "audit-action-pins": { "command": "node scripts/audit/workflow-action-pins.mjs", "cache": false },
     "audit-requirements": { "command": "node scripts/audit/requirements.ts --check", "cache": false },
     "audit-openapi": {
