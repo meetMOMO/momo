@@ -130,6 +130,41 @@ test('115.5 · 借「记住」改规则的不保存，危机先按危机处理',
   assert.equal(prompts.length, 0);
 });
 
+test('115.5 · 像在告别的「记住」交给模型回复，不回写好的话，也不存', async t => {
+  const { send, rows, prompts, notes } = await setup(t, '我记住了。你现在安全吗？');
+  for (const input of [
+    '记住我，明天我就不在了',
+    '帮我记住，告诉我妈我爱她，对不起',
+    'please remember me when I am gone'
+  ]) {
+    const { reply } = await send(input);
+    assert.equal(reply.kind, 'normal', input);
+    // The promise is not true, so it goes. Nothing about how to ask for a note comes instead.
+    assert.equal(reply.reply, '你现在安全吗？', input);
+    assert.equal(reply.noted, undefined);
+  }
+  assert.equal(prompts.length, 3);
+  assert.equal((await send('记住我刚割腕了')).reply.kind, 'crisis');
+  assert.deepEqual(await notes(), []);
+  assert.deepEqual(await rows(), []);
+});
+
+test('115.6 · 没说要记什么、让它写东西的，不说记下了，也不存', async t => {
+  const { send, rows, prompts } = await setup(t, '你想让我记什么呢？');
+  for (const input of [
+    '记住我',
+    '记住我的生日',
+    'can you remember my name',
+    'Can you write down a recipe for pancakes'
+  ]) {
+    const { reply } = await send(input);
+    assert.equal(reply.reply, '你想让我记什么呢？', input);
+    assert.equal(reply.noted, undefined);
+  }
+  assert.equal(prompts.length, 4);
+  assert.deepEqual(await rows(), []);
+});
+
 test('115.6 · 不是在请它记的话不保存，草稿里的「我记住了」也不会发出去', async t => {
   const { send, rows, prompts } = await setup(t);
   for (const text of ['我记住密码了', '老师说要记住早睡', '你要是记得住就好了']) {

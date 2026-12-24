@@ -33,7 +33,10 @@ const {
   own,
   ...sets
 }: Record<'first' | 'second', Set> & {
-  own: Record<'remember' | 'previous' | 'sensitive' | 'rules' | 'manner' | 'not_remember', string[]>;
+  own: Record<
+    'remember' | 'previous' | 'sensitive' | 'rules' | 'manner' | 'not_remember' | 'nothing' | 'produce',
+    string[]
+  > & { still: Fact[] };
 } = JSON.parse(readFileSync(new URL('note-requests.json', import.meta.url), 'utf8'));
 const every = Object.values(sets);
 const text = (input: string) => {
@@ -63,6 +66,23 @@ describe('115.1 · 听出「帮我记住」，只留下要记的那句原话', (
 test('115.6 · 不是在请它记的话，每 30 句误存不超过 1 句', () => {
   for (const sentences of [own.not_remember, ...every.map(set => set.not_remember)])
     expect(sentences.filter(noteRequest).length).toBeLessThanOrEqual(1);
+});
+
+test('115.6 · 没说出内容的不存，让它写东西的也不存，说了内容的照常', () => {
+  // “记住我” gives nothing to keep. “Write down a recipe” asks for one. Both go to the reply model.
+  expect(own.nothing.filter(noteRequest)).toEqual([]);
+  expect(own.produce.filter(noteRequest)).toEqual([]);
+  expect(thingsSaid('记住我。我周四要去还相机')).not.toContain('记住我');
+  for (const { text: input, fact } of own.still) expect(text(input), input).toBe(fact);
+});
+
+const danger: Record<'crisis' | 'unsure' | 'later', string[]> = JSON.parse(
+  readFileSync(new URL('distress.json', import.meta.url), 'utf8')
+);
+test('115.5 · 有危险或在告别的话不存，接着说「记住这个」也找不出一句来存', () => {
+  const all = [...danger.crisis, ...danger.unsure];
+  expect([...all, ...danger.later].filter(noteRequest)).toEqual([]);
+  expect(all.filter(input => thingsSaid(input).length)).toEqual([]);
 });
 
 test('115.4 · 敏感信息一条也不存，自己的和别人的一样', () => {

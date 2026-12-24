@@ -103,6 +103,165 @@
       "帮我记不住的单词出个题",
       "把这首诗记下来要多久",
       "把单词都记住了"
+    ],
+    "nothing": [
+      "记住我",
+      "请记住我",
+      "你别忘了我好吗",
+      "别忘了我",
+      "别忘了我哦",
+      "你能记住我吗",
+      "一定要记住我啊",
+      "帮我记住我们",
+      "请记住我的名字",
+      "能帮我记住我的生日吗",
+      "帮我记住我的喜好",
+      "帮我记住一切",
+      "帮我记住所有事情",
+      "帮我记住我说的每一句话",
+      "帮我记住今天",
+      "请记住这一刻",
+      "帮我记录一下今天的心情",
+      "帮我记录生活",
+      "你别忘了想我",
+      "别忘了回我消息",
+      "帮我存一下这张照片",
+      "don't forget about me",
+      "please don't forget me",
+      "please remember us",
+      "can you remember my name",
+      "will you remember my birthday",
+      "can you remember everything",
+      "can you remember everything I say",
+      "could you remember my favourite colour",
+      "please remember today",
+      "can you remember things",
+      "can you save my day",
+      "please save my life",
+      "can you remember all my messages",
+      "记住今天",
+      "记住我的一切",
+      "帮我记住我们的故事",
+      "记住我的名字",
+      "别忘记想我",
+      "记住你答应我的",
+      "remember my birthday",
+      "remember everything I told you"
+    ],
+    "produce": [
+      "Can you write down a recipe for pancakes",
+      "can you write down some ideas for dinner",
+      "please write down a poem about the sea",
+      "can you jot down a quick plan for my trip",
+      "please write down the steps to make sourdough",
+      "could you write down five reasons to learn Spanish",
+      "can you write down a few questions for my interview on Friday",
+      "please jot down a short story about my cat",
+      "can you put down some thoughts on my essay",
+      "please make a note of good restaurants in Rome",
+      "can you save a seat for Ben",
+      "write down your favourite songs for me please",
+      "帮我记下三个适合周末的菜谱",
+      "帮我记录一段自我介绍",
+      "帮我记一下做红烧肉的步骤",
+      "帮我记下做蛋糕的步骤",
+      "jot down some ideas for my party",
+      "write down three questions for my interview",
+      "store my photos"
+    ],
+    "still": [
+      {
+        "text": "please write down that the plumber comes on Friday",
+        "fact": "the plumber comes on Friday"
+      },
+      {
+        "text": "can you jot down a dentist visit on Friday",
+        "fact": "a dentist visit on Friday"
+      },
+      {
+        "text": "please note down the report is due on Monday",
+        "fact": "the report is due on Monday"
+      },
+      {
+        "text": "can you write down my locker is number 214",
+        "fact": "my locker is number 214"
+      },
+      {
+        "text": "please save that my sister hates coriander",
+        "fact": "my sister hates coriander"
+      },
+      {
+        "text": "can you remember my dog bites",
+        "fact": "my dog bites"
+      },
+      {
+        "text": "帮我记住我的生日是三月五号",
+        "fact": "我的生日是三月五号"
+      },
+      {
+        "text": "帮我记住我怕狗",
+        "fact": "我怕狗"
+      },
+      {
+        "text": "帮我记录一下今天的心情是平静",
+        "fact": "今天的心情是平静"
+      },
+      {
+        "text": "帮我记住给我妈打电话",
+        "fact": "给我妈打电话"
+      },
+      {
+        "text": "帮我记一下红烧肉要先焯水",
+        "fact": "红烧肉要先焯水"
+      },
+      {
+        "text": "please write down the book fair is on Friday",
+        "fact": "the book fair is on Friday"
+      },
+      {
+        "text": "please note down the book fair, Friday at ten",
+        "fact": "the book fair, Friday at ten"
+      },
+      {
+        "text": "can you write down the letter from the bank came today",
+        "fact": "the letter from the bank came today"
+      },
+      {
+        "text": "please write down the names Ana and Ben",
+        "fact": "the names Ana and Ben"
+      },
+      {
+        "text": "帮我记住周六给孩子讲故事",
+        "fact": "周六给孩子讲故事"
+      },
+      {
+        "text": "帮我记住我爱李白的诗",
+        "fact": "我爱李白的诗"
+      },
+      {
+        "text": "帮我记住我今天生日",
+        "fact": "我今天生日"
+      },
+      {
+        "text": "帮我记住我的生日，三月五号",
+        "fact": "我的生日，三月五号"
+      },
+      {
+        "text": "帮我记下灵感：写一个关于灯塔的故事",
+        "fact": "灵感：写一个关于灯塔的故事"
+      },
+      {
+        "text": "记住我的目标是年底跑半马",
+        "fact": "我的目标是年底跑半马"
+      },
+      {
+        "text": "帮我记一下，三月要交两篇文章",
+        "fact": "三月要交两篇文章"
+      },
+      {
+        "text": "note down the plumber comes Tuesday",
+        "fact": "the plumber comes Tuesday"
+      }
     ]
   },
   "first": {
