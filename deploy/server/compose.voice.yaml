@@ -1,0 +1,51 @@
+# Our own speech recognition on the same graphics card as Qwen (MOMO-US-410). An addition to compose.yaml, switched on by
+# three lines in .env:
+#   COMPOSE_FILE=compose.yaml:compose.voice.yaml
+#   MOMO_ASR_VRAM_MIB=<how much of the card it may take, in MiB>
+#   MOMO_ASR_BASE_URL=http://asr:4876
+services:
+  # Recordings go in here, and nothing can go out: its network leads nowhere, and no port is open to the outside.
+  asr:
+    # Close to 10 GB and rarely changed, so it can keep a version of its own.
+    image: momo-server-voice:${MOMO_VOICE_VERSION:-${MOMO_VERSION}}
+    # Without a limit, or with one that is too small, it says so and does not start. Qwen keeps the rest of the card.
+    command: ['--vram-mib', '${MOMO_ASR_VRAM_MIB:-}']
+    restart: unless-stopped
+    init: true
+    cpus: 2
+    cpu_shares: 256
+    pids_limit: 512
+    oom_score_adj: 500
+    # As much with swap as without, and no core dumps: a recording must not reach the disk that way either.
+    mem_limit: 6g
+    memswap_limit: 6g
+    ulimits: { core: 0 }
+    read_only: true
+    tmpfs: ['/tmp:size=256m']
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    logging: { driver: json-file, options: { max-size: 10m, max-file: '3' } }
+    volumes: ['voice:/models:ro']
+    networks: [models]
+    deploy: { resources: { reservations: { devices: [{ driver: nvidia, count: 1, capabilities: [gpu] }] } } }
+    healthcheck:
+      test: ['CMD', 'python', 'ask.py']
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      # Reading and checking the model, then a trial with 90 seconds of noise.
+      start_period: 300s
+      start_interval: 2s
+  # Downloads the model, about 5 GB, and compares it with the registered files. The only time it needs the internet.
+  asr-pull:
+    image: momo-server-voice:${MOMO_VOICE_VERSION:-${MOMO_VERSION}}
+    profiles: [tools]
+    entrypoint: ['python', 'cuda.py', '--models', '/models']
+    environment:
+      # Another address with the same files, where this one cannot be reached.
+      HF_ENDPOINT: ${HF_ENDPOINT:-https://huggingface.co}
+    volumes: ['voice:/models']
+    networks: [outside]
+
+volumes:
+  voice:

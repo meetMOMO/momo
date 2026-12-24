@@ -1,8 +1,13 @@
-"""Loopback-only MLX and sherpa-onnx receiver for synthetic conversations. No media on disk."""
+"""Speech receiver. No media on disk.
+
+On a Mac: MLX and sherpa-onnx for synthetic conversations, loopback only. On a server with an NVIDIA card: speech
+recognition only, see cuda.py.
+"""
 
 import argparse
 import contextlib
 import hashlib
+import ipaddress
 import json
 import math
 import os
@@ -12,6 +17,8 @@ import struct
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+
+from turns import Dropped
 
 SPEAKER_MODEL = {
     "campplus": "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",
@@ -204,6 +211,9 @@ class Handler(BaseHTTPRequestHandler):
         self.close_connection = True
         if not self.allowed():
             return self.finish_response(403)
+        turns = getattr(self.server, "turns", None)
+        if self.path == "/waits" and turns:
+            return self.finish_response(200, json.dumps(turns.recent()).encode())
         if self.path != "/health/ready":
             return self.finish_response(404)
         models = self.server.models
@@ -214,7 +224,24 @@ class Handler(BaseHTTPRequestHandler):
             "speaker": models.speaker_model,
         }).encode())
 
+    def recognise(self, pcm):
+        turns = getattr(self.server, "turns", None)
+        if turns is None:
+            return self.server.models.transcribe(pcm)
+        return turns.run(lambda check: self.server.models.transcribe(pcm, check), self.arrived, self.disconnected)
+
     def do_POST(self):
+        # The Mac takes one request at a time. The server version takes several, and only so many.
+        turns = getattr(self.server, "turns", None)
+        self.arrived = time.monotonic()
+        try:
+            with turns.admit() if turns else contextlib.nullcontext():
+                self.receive()
+        except Dropped as dropped:
+            self.close_connection = True
+            self.finish_response(dropped.status)
+
+    def receive(self):
         self.close_connection = True
         self.started = False
         if not self.allowed():
@@ -244,7 +271,7 @@ class Handler(BaseHTTPRequestHandler):
                 if self.rfile.readinto(pcm) != size or self.disconnected():
                     return
                 if asr:
-                    result = {"text": models.transcribe(pcm)}
+                    result = {"text": self.recognise(pcm)}
                 else:
                     embedding = models.speaker_embedding(pcm)
                     result = {"model": models.speaker_model, "embedding": checked_embedding(embedding)}
@@ -276,6 +303,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.stream(parts)
         except InvalidSpeakerAudio:
             self.finish_response(400)
+        except Dropped as dropped:
+            if dropped.status:
+                self.finish_response(dropped.status)
         except (BrokenPipeError, ConnectionResetError):
             return
         except Exception:
@@ -289,8 +319,23 @@ class Handler(BaseHTTPRequestHandler):
                 embedding.clear()
 
 
+def listen_address(value):
+    try:
+        address = ipaddress.IPv4Address(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError("监听地址要写成 IPv4 地址，例如 127.0.0.1") from None
+    # 0.0.0.0 counts as private here. It is for a container, whose network decides who can reach it.
+    if not address.is_private:
+        raise argparse.ArgumentTypeError("监听地址只能是本机或内网地址")
+    return value
+
+
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--backend", choices=("mlx", "cuda"), default="mlx")
+    parser.add_argument("--host", type=listen_address, default="127.0.0.1")
+    # Text, so that a setting left empty gets an explanation.
+    parser.add_argument("--vram-mib", default="")
     parser.add_argument("--models", type=Path, default=Path.home() / ".cache/momo-voice")
     parser.add_argument("--port", type=int, default=4876)
     parser.add_argument("--input", action="store_true")
@@ -299,13 +344,21 @@ def main():
     options = parser.parse_args()
     if not options.input and not options.speech and not options.speaker_model:
         parser.error("Enable --input, --speech or --speaker-model")
+    if options.backend == "cuda":
+        if options.speech or options.speaker_model:
+            parser.error("显卡版只做语音识别，只能用 --input")
+        import cuda
+
+        raise SystemExit(cuda.run(options, Handler))
+    if not ipaddress.IPv4Address(options.host).is_loopback:
+        parser.error("Mac 版只在本机监听")
     start = time.perf_counter()
     models = Models(options.models, options.input, options.speech, options.speaker_model)
     print("coldStartMs", round((time.perf_counter() - start) * 1000))
     # Keep a single owner of the MLX stream. Concurrent requests wait in arrival order.
-    with HTTPServer(("127.0.0.1", options.port), Handler) as server:
+    with HTTPServer((options.host, options.port), Handler) as server:
         server.models = models
-        print(f"Momo local voice ready on 127.0.0.1:{server.server_port}", flush=True)
+        print(f"Momo local voice ready on {options.host}:{server.server_port}", flush=True)
         # Suppress library diagnostics during inference, including traces with request data.
         try:
             with open(os.devnull, "w") as sink, contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
