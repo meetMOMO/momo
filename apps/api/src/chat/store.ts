@@ -26,6 +26,8 @@ export type Account = AccountRow;
 // A claimed turn is queued or processing, so its input is present. Its kind is checked by the database.
 export type Turn = Omit<TurnRow, 'kind' | 'input'> & { kind: Kind; input: string };
 export type Relation = { version: number; vad: Vad; updated_at: string };
+// What a message may touch (MOMO-US-624). Without limits it may use and keep what the account allows.
+export type Limits = { recall: boolean; remember: 'auto' | 'ask' | 'no' };
 export class Denied extends Error {
   constructor(public status: 400 | 401 | 403 | 404 | 409 | 410 | 429 | 503) {
     super('unavailable');
@@ -116,6 +118,11 @@ export async function conversation(tx: Transaction, id: string) {
   if (!row) throw new Denied(404);
   return row;
 }
+// It remembers which login started it, so that the list can say where (MOMO-US-604).
+export async function startConversation(tx: Transaction, session: Session, id: string) {
+  await tx.execute(sql`insert into conversations(id,user_id,login_id,client,client_name)
+    select ${id},${session.user},l.id,l.client,l.name from login_sessions l where l.id=${session.id}`);
+}
 export async function register(
   tx: Transaction,
   account: Account,
@@ -130,7 +137,8 @@ export async function register(
   calendar?: { messageAt: Date; zone: string | null },
   speechVersion?: number,
   // Whether a resend with the same id may belong to a message accepted for this receiver.
-  accepts = (stored: string | null) => stored === externalTarget
+  accepts = (stored: string | null) => stored === externalTarget,
+  limits: Limits = { recall: true, remember: 'auto' }
 ) {
   await conversation(tx, conversationId);
   const [existing] = (
@@ -161,9 +169,9 @@ export async function register(
   const calendarTime = kind === 'normal' && account.memory && calendar?.zone ? calendar : undefined;
   const playback =
     kind === 'normal' && account.speech && account.speech_version === speechVersion ? speechVersion : null;
-  await tx.execute(sql`insert into turns(id,user_id,conversation_id,client_message_id,source_no,input,kind,message_at,received_timezone,data_version,memory_version,external_target,screen,screen_keyword,screen_version,timings,speech_version)
+  await tx.execute(sql`insert into turns(id,user_id,conversation_id,client_message_id,source_no,input,kind,message_at,received_timezone,data_version,memory_version,external_target,screen,screen_keyword,screen_version,timings,speech_version,recall,remember)
     values (${id},${account.user_id},${conversationId},${clientId},${source},${input},${kind},${calendarTime?.messageAt ?? null},${calendarTime?.zone ?? null},${account.data_version},${account.memory_version},${externalTarget},
-      ${typeof screening === 'string' ? null : result},${typeof screening === 'string' ? null : checked.keyword},${typeof screening === 'string' ? null : checked.version},${timings}::jsonb,${playback})`);
+      ${typeof screening === 'string' ? null : result},${typeof screening === 'string' ? null : checked.keyword},${typeof screening === 'string' ? null : checked.version},${timings}::jsonb,${playback},${limits.recall},${limits.remember})`);
   if (kind === 'crisis')
     await tx.execute(
       sql`insert into safety_cases(turn_id,user_id,protocol,region,status) values (${id},${account.user_id},${version.protocol},${account.region},'pending')`

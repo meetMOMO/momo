@@ -37,6 +37,17 @@
 		}
 	}
 
+	# Xiaozhi devices (MOMO-US-621, 622). The API answers here only when the operator opened it to devices.
+	@device path /api/device /api/device/*
+	handle @device {
+		request_body {
+			max_size 16KB
+		}
+		reverse_proxy api:3000 {
+			flush_interval -1
+		}
+	}
+
 	handle /assets/* {
 		root * /srv
 		encode zstd gzip

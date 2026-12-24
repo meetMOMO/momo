@@ -5,8 +5,10 @@ import { isLocalUser, serverBudget, type Database } from '@meetmomo/momo-databas
 import type { Config, OwnStep, SafetyStep } from './config.js';
 import { webhook } from './chat/escalation.js';
 import { greet } from './chat/greetings.js';
+import { callDesk, type CallDesk } from './voice/call.js';
+import { deviceRoom, deviceRoutes } from './voice/devices.js';
 import { chatRoutes } from './chat/routes.js';
-import { mlxSpeakerEmbedding, mlxTranscribe, selfHostedTranscribe } from './chat/local-voice.js';
+import { hearsWith, mlxSpeakerEmbedding, mlxTranscribe, selfHostedTranscribe } from './chat/local-voice.js';
 import { createEngine, startRunner, type Engine } from './chat/engine.js';
 import {
   admitModel,
@@ -66,6 +68,7 @@ export function composeApi(app: Hono, db: Database, config: Config) {
   const runners: ReturnType<typeof startRunner>[] = [];
   const timers: NodeJS.Timeout[] = [];
   const checks: (() => Promise<void>)[] = [];
+  const desks: CallDesk[] = [];
   const tune = (engine: Engine) => {
     if (config.engine.recheckMs) engine.recheckMs = config.engine.recheckMs;
     if (config.engine.build) engine.build = config.engine.build;
@@ -81,6 +84,32 @@ export function composeApi(app: Hono, db: Database, config: Config) {
       engine.speakerModel = config.local.speakerModel;
       engine.speakerEmbedding = mlxSpeakerEmbedding;
     }
+  }
+
+  // Xiaozhi devices (MOMO-US-621). A device speaks to people who may not see a screen, so for real accounts the safety
+  // checks have to be on (MOMO-US-623). A trial is for invented accounts and says so wherever a device is linked.
+  function mountDevices(
+    engine: Engine,
+    key: string,
+    wake: (user: string) => void,
+    setup: NonNullable<Config['server']>['devices']
+  ) {
+    if (!setup) return;
+    const trial = setup.mode === 'trial';
+    if (!trial && engine.unchecked) {
+      logger.warn('devices_closed', { reason: 'safety_checks_off' });
+      return;
+    }
+    if (!hearsWith(engine)) {
+      logger.warn('devices_closed', { reason: 'no_transcription' });
+      return;
+    }
+    const desk = callDesk(engine, wake);
+    const room = deviceRoom(engine, { key, origin: setup.origin, trial });
+    desks.push(desk);
+    app.route('/', deviceRoutes(engine, room, desk));
+    logger[trial ? 'warn' : 'info']('devices_open', { mode: setup.mode });
+    return room;
   }
 
   const synthetic = config.synthetic;
@@ -176,7 +205,11 @@ export function composeApi(app: Hono, db: Database, config: Config) {
       });
     }
     const warmup = safety?.warmup;
-    app.route('/api/local', chatRoutes(engine, { local: true, key, warmup, server: { idleMs, maxMs } }, runner.wake));
+    const devices = mountDevices(engine, key, runner.wake, server.devices);
+    app.route(
+      '/api/local',
+      chatRoutes(engine, { local: true, key, warmup, server: { idleMs, maxMs } }, runner.wake, devices)
+    );
   }
 
   const local = config.local;
@@ -213,7 +246,8 @@ export function composeApi(app: Hono, db: Database, config: Config) {
     const own = [...new Set([...(models.reply ? [] : [ollama]), safety])].flatMap(model => model.warmup ?? []);
     const warmup = own.length ? async () => void (await Promise.all(own.map(load => load()))) : undefined;
     const login = { local: true as const, key: local.sessionKey ?? randomBytes(32).toString('hex'), warmup };
-    app.route('/api/local', chatRoutes(engine, login, runner.wake));
+    const devices = mountDevices(engine, login.key, runner.wake, local.devices);
+    app.route('/api/local', chatRoutes(engine, login, runner.wake, devices));
   }
 
   return {
@@ -222,6 +256,7 @@ export function composeApi(app: Hono, db: Database, config: Config) {
     },
     async stop() {
       for (const timer of timers) clearInterval(timer);
+      for (const desk of desks) desk.stop();
       await Promise.all(runners.map(runner => runner.stop()));
     }
   };

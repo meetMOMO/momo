@@ -1,0 +1,88 @@
+import { WebSocketServer, type WebSocket } from 'ws';
+import type { WSContext, WSEvents } from 'hono/ws';
+
+// What every voice connection shares (MOMO-US-603): small messages only, no compression, and a peer that is gone or
+// does not read is dropped, so that nothing piles up here.
+export const voiceSockets = () =>
+  new WebSocketServer({ noServer: true, maxPayload: 16 * 1024, perMessageDeflate: false, clientTracking: true });
+
+const helloMs = 10_000;
+const pingMs = 30_000;
+const maxUnread = 256 * 1024;
+
+export type Line = {
+  send(message: object): void;
+  sound(frame: Uint8Array): void;
+  close(code?: number, reason?: string): void;
+};
+export type Peer = {
+  // JSON messages, already parsed. Anything else that is not binary closes the connection.
+  message(value: Record<string, unknown>): void;
+  sound(frame: Uint8Array): void;
+  closed(): void;
+};
+// `greeted` is called once the peer has introduced itself. Until then the connection only has a few seconds.
+export function connect(open: (line: Line, greeted: () => void) => Peer): WSEvents {
+  let peer: Peer | undefined;
+  let hello: NodeJS.Timeout | undefined;
+  let ping: NodeJS.Timeout | undefined;
+  let alive = true;
+  const stop = () => {
+    clearTimeout(hello);
+    clearInterval(ping);
+    peer?.closed();
+    peer = undefined;
+  };
+  return {
+    onOpen(_, ws: WSContext) {
+      const raw = ws.raw as WebSocket;
+      const write = (data: string | Uint8Array) => {
+        if (raw.readyState !== raw.OPEN) return;
+        if (raw.bufferedAmount > maxUnread) return raw.terminate();
+        raw.send(data);
+      };
+      hello = setTimeout(() => raw.close(4408, 'hello'), helloMs);
+      raw.on('pong', () => (alive = true));
+      ping = setInterval(() => {
+        if (!alive) return raw.terminate();
+        alive = false;
+        raw.ping();
+      }, pingMs);
+      peer = open(
+        {
+          send: message => write(JSON.stringify(message)),
+          sound: write,
+          close: (code = 1000, reason = '') => raw.close(code, reason)
+        },
+        () => clearTimeout(hello)
+      );
+    },
+    onMessage({ data }, ws) {
+      if (typeof data !== 'string') return void (data instanceof ArrayBuffer && peer?.sound(new Uint8Array(data)));
+      let value: unknown;
+      try {
+        value = JSON.parse(data);
+      } catch {
+        return ws.close(4400, 'message');
+      }
+      if (typeof value !== 'object' || value === null || Array.isArray(value)) return ws.close(4400, 'message');
+      peer?.message(value as Record<string, unknown>);
+    },
+    onClose: stop,
+    onError: stop
+  };
+}
+
+// How often one login may connect. A device that fails keeps trying, and must not keep the server busy.
+export function connectionLimiter(now = () => Date.now(), max = 20, windowMs = 60_000) {
+  const seen = new Map<string, number[]>();
+  return (login: string) => {
+    const at = now();
+    const recent = (seen.get(login) ?? []).filter(time => at - time < windowMs);
+    if (recent.length >= max) return false;
+    recent.push(at);
+    seen.set(login, recent);
+    if (seen.size > 10_000) seen.delete(seen.keys().next().value!);
+    return true;
+  };
+}

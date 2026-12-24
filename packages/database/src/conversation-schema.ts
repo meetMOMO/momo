@@ -109,9 +109,39 @@ export const conversations = pgTable(
     createdAt: instant('created_at').notNull().defaultNow(),
     revokedAt: instant('revoked_at'),
     cursor: integer().notNull().default(0),
-    revision: integer().notNull().default(0)
+    revision: integer().notNull().default(0),
+    // Which login started it, what kind it was and what the user called it then (MOMO-US-604). The login may be gone.
+    loginId: uuid('login_id'),
+    client: text(),
+    clientName: text('client_name')
   },
   t => [isolation(), unique().on(t.userId, t.id)]
+).enableRLS();
+
+// Xiaozhi devices (MOMO-US-621, 624). A device lives exactly as long as its login.
+export const devices = pgTable(
+  'devices',
+  {
+    id: uuid()
+      .primaryKey()
+      .references(() => sessions.id, { onDelete: 'cascade' }),
+    userId: owned(),
+    // A keyed digest of the numbers the device reports. The network address itself is never stored.
+    hardware: text().notNull().unique(),
+    board: text(),
+    firmware: text(),
+    boundAt: instant('bound_at').notNull().defaultNow(),
+    // The first time the device used its token. Until then the token may be handed out again for a short while.
+    confirmedAt: instant('confirmed_at'),
+    // Who gets the recordings, as shown when the user agreed. Another receiver needs a new agreement.
+    heardBy: text('heard_by').notNull(),
+    // Several people may be in the room, so both are off until the user turns them on for this device.
+    remember: boolean().notNull().default(false),
+    recall: boolean().notNull().default(false),
+    // When it first said that it is an AI (MOMO-US-623).
+    introducedAt: instant('introduced_at')
+  },
+  () => [isolation()]
 ).enableRLS();
 
 export const relations = pgTable(
@@ -185,7 +215,12 @@ export const turns = pgTable(
     // The model's label when an accepted rule overruled it (MOMO-US-009 AC3). A label only, cleared with the others.
     intentConflict: text('intent_conflict'),
     // Milliseconds per stage (screen, queue, context, intent, generation, review) and attempts. No content.
-    timings: jsonb()
+    timings: jsonb(),
+    // What this message may touch (MOMO-US-624). Someone else may have said it to a device in the living room.
+    // `recall`: the reply may use what Momo knows about the user. `remember`: something new may be kept by itself, only
+    // after the user agrees, or not at all.
+    recall: boolean().notNull().default(true),
+    remember: text().notNull().default('auto')
   },
   t => [
     isolation(),
@@ -196,6 +231,7 @@ export const turns = pgTable(
     unique().on(t.conversationId, t.cursor),
     check('valid_state', sql`${t.state} in ('queued','processing','paused','cancelled','committed','removed')`),
     check('valid_kind', sql`${t.kind} in ('normal','crisis','safe','other','fault')`),
+    check('valid_remember', sql`${t.remember} in ('auto','ask','no')`),
     check('valid_reply_tone', sql`${t.replyTone} in ('warm','bright','gentle')`),
     check(
       'valid_intent',

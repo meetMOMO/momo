@@ -1,0 +1,70 @@
+import { sql } from '@meetmomo/momo-database';
+import { requireAdmission, screenInput, type Engine } from './engine.js';
+import { chosenReader, readsOnce, speechOn } from './speech.js';
+import { authorized, conversation, Denied, register, type Limits, type Session } from './store.js';
+
+// One way in for a message, typed on a page or a phone or said to a device: consent, calendar, input check, then
+// registration under the id the sender chose. The same id again never makes a second message.
+export async function submitTurn(
+  engine: Engine,
+  s: Session,
+  id: string,
+  clientId: string,
+  input: string,
+  options: { externalModel?: string; unknownModel?: boolean; limits?: Limits } = {}
+): Promise<{ id: string; state: string }> {
+  const db = engine.db;
+  // Omitted model always means the existing local or synthetic path, even after a default change.
+  const external = options.externalModel ? engine.openai?.external : undefined;
+  if (options.unknownModel || options.externalModel !== external?.model) throw new Denied(409);
+  // Capture the speaker's calendar before screening. A retry keeps the original message and calendar.
+  const messageAt = engine.clock();
+  const { registered, zone, speechVersion } = await authorized(db, s, async (tx, a) => {
+    await conversation(tx, id);
+    const registered = (
+      await tx.execute(sql`select 1 from turns where conversation_id=${id} and client_message_id=${clientId}`)
+    ).rowCount;
+    return {
+      registered,
+      zone: a.memory ? a.timezone : null,
+      speechVersion:
+        readsOnce(engine) && speechOn(engine, a, await chosenReader(engine, tx, a.user_id))
+          ? a.speech_version
+          : undefined
+    };
+  });
+  requireAdmission(engine, s.user);
+  const receiver = external && engine.openai ? engine.openai : engine.provider;
+  const target = receiver.external?.target;
+  // The page can choose the developer's endpoint, and a resend has to repeat that choice. The configured model may have
+  // changed since the message was accepted, which is no reason to refuse it.
+  const accepts = (stored: string | null) =>
+    stored === (target ?? null) || (!external && stored !== engine.openai?.external?.target);
+  const screenStarted = performance.now();
+  // Without a model of its own for the checks, the receiver chosen for this turn also checks it, so a local outage
+  // does not block the external path.
+  const screening = registered
+    ? undefined
+    : await screenInput(engine, s, engine.safety ?? receiver, id, clientId, input);
+  const screenMs = screening ? performance.now() - screenStarted : undefined;
+  return authorized(db, s, (tx, a) => {
+    requireAdmission(engine, s.user);
+    return register(
+      tx,
+      // A crisis case records the region whose help was shown.
+      engine.support ? { ...a, region: engine.support.region } : a,
+      id,
+      clientId,
+      input,
+      screening,
+      engine.clock(),
+      // Where this conversation goes. A later change of the reply model never gets to read it.
+      target,
+      screenMs,
+      { messageAt, zone },
+      speechVersion,
+      accepts,
+      options.limits
+    );
+  });
+}

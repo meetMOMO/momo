@@ -99,6 +99,13 @@
       "when": 1798089053862,
       "tag": "0013_platform_logins",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798089796305,
+      "tag": "0014_voice_devices",
+      "breakpoints": true
     }
   ]
 }

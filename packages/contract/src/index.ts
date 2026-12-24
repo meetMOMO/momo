@@ -89,6 +89,20 @@ export const clientName = z
 export const appClient = z.strictObject({ type: z.enum(['ios', 'android']), name: clientName.optional() });
 export const refreshRequest = z.strictObject({ refresh: z.string().min(1).max(1024) });
 export const renameRequest = z.strictObject({ name: clientName });
+// POST /devices links a xiaozhi device (MOMO-US-621). `receiver` repeats who the page said would hear it, and
+// `understood` that it may pick up other people, that they should know, and that it is for adults only.
+export const deviceBinding = z.strictObject({
+  code: z.string().regex(/^\d{6}$/),
+  name: clientName,
+  receiver: z.string().min(1).max(64),
+  understood: z.literal(true)
+});
+// PUT /devices/:id. Both switches are off after linking (MOMO-US-624). `receiver` agrees to a new one.
+export const deviceSettings = z.strictObject({
+  recall: z.boolean().optional(),
+  remember: z.boolean().optional(),
+  receiver: z.string().min(1).max(64).optional()
+});
 export const messageRequest = z.strictObject({
   client_message_id: uuid,
   externalModel: z.string().min(1).max(128).optional(),
@@ -258,6 +272,8 @@ export type DeletionRequest = z.input<typeof deletionRequest>;
 export type AgentInput = z.input<typeof agentInput>;
 
 export type AppClient = z.input<typeof appClient>;
+export type DeviceBinding = z.input<typeof deviceBinding>;
+export type DeviceSettings = z.input<typeof deviceSettings>;
 
 // ── Responses ─────────────────────────────────────────────────────────────────────────────────────────────
 // POST /login and POST /login/refresh for a phone. `access` goes into `Authorization: Bearer`. `refresh` buys the next
@@ -277,6 +293,28 @@ export type LoginRecord = {
   created_at: string;
   last_used: string;
   current: boolean;
+};
+// GET /devices. Absent address: this server does not take devices.
+export type DeviceRecord = {
+  id: string;
+  name: string | null;
+  board: string | null;
+  firmware: string | null;
+  bound_at: string;
+  last_used: string;
+  recall: boolean;
+  remember: boolean;
+  // Recordings go to someone else than the user agreed to. The device does not listen until they agree again.
+  outdated: boolean;
+};
+export type Devices = {
+  // What to enter in the device's own settings page.
+  address?: string;
+  // Only for invented accounts, while the safety checks are off or the owners have not accepted them (MOMO-US-623).
+  trial?: true;
+  // Who hears a device: `momo` itself or an outside service.
+  receiver?: string;
+  devices: DeviceRecord[];
 };
 // `external` is the reply model the operator configured with MOMO_REPLY_* (MOMO-US-408). The page only shows it: a
 // message that names no model always goes there.

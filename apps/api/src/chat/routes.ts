@@ -41,6 +41,8 @@ import {
   complaintRequest,
   deletionRequest,
   deletionScope,
+  deviceBinding,
+  deviceSettings,
   loginRequest as login,
   memoryFeatures,
   manualPerson,
@@ -64,6 +66,7 @@ import {
   type DeletionPlan,
   type DeletionReceipt,
   type DeletionStatus,
+  type Devices,
   type ExportTicket,
   type History,
   type LoginRecord,
@@ -74,15 +77,26 @@ import {
   type TurnAccepted,
   type Voices
 } from '@meetmomo/momo-contract';
-import { chosenReader, followVoice, readsOnce, speechConsent, speechOn, streamAudio, ticket } from './speech.js';
+import { chosenReader, followVoice, speechConsent, speechOn, streamAudio, ticket } from './speech.js';
 import { voiceRoom } from './voices.js';
 import { speakerEmbedding, transcribe } from './local-voice.js';
 import { inbox, greetingConsent } from './greetings.js';
 import { changePassword, localLogin } from './local-account.js';
 import { readAgent, saveAgent } from './agent.js';
 import { bearer, exchange, firstTokens, listLogins, phoneSession, renameLogin, stopLogin } from './logins.js';
-import { authorized, conversation, Denied, openSession, read, register, renewSession, type Session } from './store.js';
-import { requireAdmission, screenInput, type Engine } from './engine.js';
+import {
+  authorized,
+  conversation,
+  Denied,
+  openSession,
+  read,
+  renewSession,
+  startConversation,
+  type Session
+} from './store.js';
+import { requireAdmission, type Engine } from './engine.js';
+import type { DeviceRoom } from '../voice/devices.js';
+import { submitTurn } from './submit.js';
 import { loginLimiter } from './login-limit.js';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
 
@@ -118,7 +132,7 @@ export async function authenticate(token: string | undefined, config: LoginConfi
   }
 }
 
-export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: string) => void) {
+export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: string) => void, devices?: DeviceRoom) {
   const db = engine.db;
   const { server, warmup } = config.local ? config : {};
   engine.developerDiagnostics = config.local === true && !server;
@@ -599,6 +613,20 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     if (id === s.id && s.refresh === undefined) deleteCookie(c, cookie, cookieScope);
     return c.body(null, 204);
   });
+  // Xiaozhi devices (MOMO-US-621). One is unlinked by stopping its login.
+  app.get('/devices', async c =>
+    c.json((devices ? await devices.list(c.get('session')) : { devices: [] }) satisfies Devices)
+  );
+  if (devices) {
+    app.post('/devices', async c =>
+      c.json((await devices.bind(c.get('session'), deviceBinding.parse(await c.req.json()))) satisfies Created, 201)
+    );
+    app.put('/devices/:id', async c => {
+      const id = uuid.parse(c.req.param('id'));
+      await devices.change(c.get('session'), id, deviceSettings.parse(await c.req.json()));
+      return c.body(null, 204);
+    });
+  }
   app.get('/conversations', async c => {
     const s = c.get('session');
     return c.json(
@@ -617,66 +645,16 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   app.post('/conversations', async c => {
     const s = c.get('session');
     const id = crypto.randomUUID();
-    await authorized(db, s, tx => tx.execute(sql`insert into conversations(id,user_id) values (${id},${s.user})`));
+    await authorized(db, s, tx => startConversation(tx, s, id));
     return c.json({ id } satisfies Created, 201);
   });
   app.post('/conversations/:id/turns', async c => {
     const s = c.get('session');
     const id = uuid.parse(c.req.param('id'));
-    const body = message.parse(await c.req.json());
-    // Omitted model always means the existing local or synthetic path, even after a default change.
-    const external = config.local && body.externalModel ? engine.openai?.external : undefined;
-    if (body.externalModel !== external?.model) throw new Denied(409);
-    // Capture the speaker's calendar before screening. A retry keeps the original message and calendar.
-    const messageAt = engine.clock();
-    const { registered, zone, speechVersion } = await authorized(db, s, async (tx, a) => {
-      await conversation(tx, id);
-      const registered = (
-        await tx.execute(
-          sql`select 1 from turns where conversation_id=${id} and client_message_id=${body.client_message_id}`
-        )
-      ).rowCount;
-      return {
-        registered,
-        zone: a.memory ? a.timezone : null,
-        speechVersion:
-          readsOnce(engine) && speechOn(engine, a, await chosenReader(engine, tx, a.user_id))
-            ? a.speech_version
-            : undefined
-      };
-    });
-    requireAdmission(engine, s.user);
-    const receiver = external && engine.openai ? engine.openai : engine.provider;
-    const target = receiver.external?.target;
-    // The page can choose the developer's endpoint, and a resend has to repeat that choice. The configured model may have
-    // changed since the message was accepted, which is no reason to refuse it.
-    const accepts = (stored: string | null) =>
-      stored === (target ?? null) || (!external && stored !== engine.openai?.external?.target);
-    const screenStarted = performance.now();
-    // Without a model of its own for the checks, the receiver chosen for this turn also checks it, so a local outage
-    // does not block the external path.
-    const screening = registered
-      ? undefined
-      : await screenInput(engine, s, engine.safety ?? receiver, id, body.client_message_id, body.input);
-    const screenMs = screening ? performance.now() - screenStarted : undefined;
-    const result = await authorized(db, s, (tx, a) => {
-      requireAdmission(engine, s.user);
-      return register(
-        tx,
-        // A crisis case records the region whose help was shown.
-        engine.support ? { ...a, region: engine.support.region } : a,
-        id,
-        body.client_message_id,
-        body.input,
-        screening,
-        engine.clock(),
-        // Where this conversation goes. A later change of the reply model never gets to read it.
-        target,
-        screenMs,
-        { messageAt, zone },
-        speechVersion,
-        accepts
-      );
+    const { client_message_id, input, externalModel } = message.parse(await c.req.json());
+    const result = await submitTurn(engine, s, id, client_message_id, input, {
+      externalModel: config.local ? externalModel : undefined,
+      unknownModel: !config.local && externalModel !== undefined
     });
     if (result.state === 'queued' || result.state === 'processing') wake(s.user);
     return c.json(result satisfies TurnAccepted, 202);
