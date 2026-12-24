@@ -8,6 +8,7 @@ test.use({ locale: 'zh-CN', timezoneId: 'Asia/Shanghai', viewport: { width: 1280
 async function mock(page: Page) {
   const server = {
     notes: [] as any[],
+    candidates: [] as any[],
     refuse: undefined as string | undefined,
     requests: [] as { path: string; body: any }[],
     replies: [] as any[]
@@ -38,7 +39,7 @@ async function mock(page: Page) {
         ...{ reflection: false, events: false, people: false, traits: false },
         timezone: 'Asia/Shanghai',
         facts: [],
-        candidates: [],
+        candidates: server.candidates,
         about: { facts: [], events: [], habits: [], people: [], traits: [] },
         notes: server.notes
       });
@@ -50,6 +51,19 @@ async function mock(page: Page) {
         ...server.notes.slice(1)
       ];
       return json({ id: 'n1', text: body.text, revision: note.revision + 1 });
+    }
+    const decided = path.match(/^\/candidates\/(\w+)\/(confirm|reject)$/);
+    if (decided) {
+      const [, id, action] = decided;
+      const correction = server.candidates.find(item => item.id === id);
+      server.candidates = server.candidates.filter(item => item !== correction);
+      server.notes = server.notes.flatMap(note => {
+        if (correction ? correction.proposal.item !== note.id : note.id !== id) return [note];
+        if (!correction) return action === 'confirm' ? [{ ...note, held: undefined }] : [];
+        const sources = [note.source_no, correction.source_no];
+        return [action === 'confirm' ? { ...note, text: correction.proposal.after, sources } : note];
+      });
+      return json({ id, state: action === 'confirm' ? 'confirmed' : 'rejected', proposal: null, revision: 1 });
     }
     if (path === '/deletions/preview')
       return json({
@@ -147,4 +161,61 @@ test('115.1 · 手机宽度也能从回复打开并看清楚', async ({ page }) 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/notes-phone.png` });
+});
+
+// MOMO-US-119. What a correction may change, and when, is covered by amend.integration.ts.
+const kept = (id: string, text: string, more: object = {}) => ({
+  ...{ id, text, revision: 0, source_no: 1, conversation_id: 'c1' },
+  ...{ created_at: '2026-12-24T08:00:00.000Z', edited_at: null, ...more }
+});
+
+test('119.1 119.2 · 记忆页写明原来的和要改成的，确认后还是那一条', async ({ page }) => {
+  const server = await mock(page);
+  const correction = (id: string, item: string, before: string, after: string, source_no: number) => ({
+    ...{ id, kind: 'correction', state: 'proposed', revision: 0, source_no, conversation_id: 'c1' },
+    ...{ created_at: '2026-12-24T09:00:00.000Z', decided_at: null, expired: false },
+    proposal: { of: 'note', item, label: before, field: 'text', before, after }
+  });
+  server.notes = [kept('n1', '我周末常去河边跑步'), kept('n2', '我养了两盆茉莉')];
+  server.candidates = [
+    correction('k1', 'n1', '我周末常去河边跑步', '我周末常去公园跑步', 5),
+    correction('k2', 'n2', '我养了两盆茉莉', '我养了三盆茉莉', 7)
+  ];
+  await page.goto('/chat/c1');
+  const first = page.locator('#pending-k1');
+  await expect(first).toContainText('更正');
+  await expect(first).toContainText('河边');
+  await expect(first).toContainText('公园');
+  await first.getByRole('button', { name: '确认', exact: true }).click();
+  await expect(first).toHaveCount(0);
+  const note = page.locator('#pending-n1');
+  await expect(note.locator('strong')).toHaveText('我周末常去公园跑步');
+  await expect(note).toContainText('来源消息 #1 · 来源消息 #5');
+  await page.locator('#pending-k2').getByRole('button', { name: '拒绝', exact: true }).click();
+  await expect(page.locator('#pending-k2')).toHaveCount(0);
+  await expect(page.locator('#pending-n2 strong')).toHaveText('我养了两盆茉莉');
+  await expect(page.locator('[data-note]')).toHaveCount(2);
+  expect(server.requests.filter(r => r.path.startsWith('/candidates/')).map(r => [r.path, r.body])).toEqual([
+    ['/candidates/k1/confirm', { revision: 0 }],
+    ['/candidates/k2/reject', { revision: 0 }]
+  ]);
+});
+
+test('119.8 · 停用的那条写明原因，由用户决定继续用还是删掉，手机宽度也放得下', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 740 });
+  const server = await mock(page);
+  server.notes = [kept('n1', '我周末常去河边跑步', { held: true }), kept('n2', '我养了两盆茉莉', { held: true })];
+  await page.goto('/chat/c1');
+  await page.getByRole('button', { name: '会话与设置', exact: true }).click();
+  await page.getByRole('button', { name: '记忆与数据' }).click();
+  const note = page.locator('#pending-n1');
+  await expect(note).toContainText('这条先停用，等你决定');
+  await note.getByRole('button', { name: '继续用这条' }).click();
+  await expect(note).not.toContainText('停用');
+  await expect(note.getByRole('button', { name: '忘记这条' })).toBeVisible();
+  await page.locator('#pending-n2').getByRole('button', { name: '删掉这条' }).click();
+  await expect(page.locator('#pending-n2')).toHaveCount(0);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/held-phone.png` });
 });
