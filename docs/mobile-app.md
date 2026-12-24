@@ -77,7 +77,26 @@ ANDROID_BUILD_TOOLS=$ANDROID_HOME/build-tools/36.0.0 node scripts/check-app.mjs 
 - **iPhone**：在 TestFlight 里加上对方的邮箱。发给团队以外的人，第一个版本要等苹果审核。
 - **安卓**：把安装包放在只有受邀的人能打开的地方，连同它的 SHA-256 一起发。
 
-**TestFlight 的每个版本 90 天失效**，失效后就打不开了。上传当天在日历上记两个提醒：第 76 天和第 85 天。收到第一个提醒就发新版。现在没有自动提醒。
+## TestFlight 到期提醒
+
+TestFlight 的每个版本从上传那天起 90 天失效，失效后已经装上的也打不开。
+
+第一个版本上传后，以及每次对方能装上新版以后，把这个版本写进 [testflight.json](../apps/mobile/testflight.json)，合进 `main`：
+
+```json
+{ "live": { "version": "0.1.0", "build": 1, "uploaded": "2027-01-10" } }
+```
+
+`uploaded` 填上传那天，不是对方装上的那天。新版还在等审核时先不要改，因为大家用的还是旧版。
+
+[每天的检查](../.github/workflows/testflight.yml)在剩 14 天、剩 5 天和到期时，各在 GitHub 上开一个 issue。收到第一个就发新版。关掉一个，后面的照样会来。没有发过版本，或者不再发了，`live` 写 `null`，就不会提醒。随时可以自己看还剩几天：
+
+```bash
+node scripts/testflight.mjs
+```
+
+- **谁能收到**：在 GitHub 上关注（Watch › All Activity）这个仓库、并且打开了邮件通知的人。没人关注，就没人收到。发第一个版本之前先试一次：另开一个分支，把 `uploaded` 写成 80 天前，在 Actions 里对这个分支手动运行 TestFlight，看邮件到没到，再关掉那个 issue。
+- **它不知道什么**：日期是人填的，没有向苹果核对。上传后忘了写，第一个版本就没有提醒，后面的版本会继续提醒旧版。
 
 ## 让旧版停用
 
