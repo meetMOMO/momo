@@ -1,0 +1,12 @@
+{
+  "version": "2026-12-24",
+  "owner": "待定",
+  "timezone": "Asia/Shanghai",
+  "responseSeconds": 600,
+  "receivers": [
+    { "id": "first", "name": "待定", "endpoint": "http://admin:3000/internal/oncall" },
+    { "id": "second", "name": "待定", "endpoint": "http://admin:3000/internal/oncall" }
+  ],
+  "shifts": [{ "days": [0, 1, 2, 3, 4, 5, 6], "start": "09:00", "end": "22:00", "chain": ["first", "second"] }],
+  "offHours": { "mode": "receivers", "chain": ["first", "second"] }
+}

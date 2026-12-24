@@ -83,7 +83,7 @@ export async function deviceLab(
   const clock = { offset: 0 };
   const desk = callDesk(engine, run);
   prepare?.(engine);
-  const fixed = noticeTexts(engine.support?.region ?? 'unknown', engine.support?.line, engine.hosted);
+  const fixed = noticeTexts(engine.support?.region ?? 'unknown', engine.support?.line, !!engine.hosted);
   const shelf = noticeShelf(fixed, notices);
   const room = deviceRoom(engine, { key, origin, trial }, shelf, () => Date.now() + clock.offset);
   await room.prepare();

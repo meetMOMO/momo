@@ -60,7 +60,11 @@ export const accounts = pgTable(
     // Neither column holds message content. Neither changes any switch.
     onboarding: text(),
     onboardingAt: instant('onboarding_at'),
-    memoryHintAt: instant('memory_hint_at')
+    memoryHintAt: instant('memory_hint_at'),
+    // Null for accounts from before 0019 (MOMO-US-502).
+    createdAt: instant('created_at').defaultNow(),
+    // An operator closed it for now. Nothing is deleted, and nobody gets in or gets a reply.
+    disabledAt: instant('disabled_at')
   },
   t => [
     isolation(),
@@ -77,9 +81,45 @@ export const localCredentials = pgTable(
     salt: text().notNull(),
     verifier: text().notNull(),
     // Bumped by every password change. A login that verified an older value cannot open a session (MOMO-US-014).
-    version: integer().notNull().default(0)
+    version: integer().notNull().default(0),
+    // A password an operator handed out (MOMO-US-502): good for one login, which can only set a new one. Null otherwise.
+    temporary: text(),
+    // The code that sets a new password without the old one (MOMO-US-509). Kept like the password, shown once. Null
+    // until the account gets one. The version says which code counts after a restore.
+    recoverySalt: text('recovery_salt'),
+    recoveryVerifier: text('recovery_verifier'),
+    recoveryVersion: integer('recovery_version').notNull().default(0)
   },
-  () => [pgPolicy('local_owner', { to: 'momo_api', using: identity, withCheck: identity })]
+  t => [
+    pgPolicy('local_owner', { to: 'momo_api', using: identity, withCheck: identity }),
+    check('valid_temporary', sql`${t.temporary} is null or ${t.temporary} in ('issued','used')`)
+  ]
+).enableRLS();
+
+// What someone told us to open the account on a server, and which notice they agreed to (MOMO-US-404). The birth date
+// itself is only looked at, never stored. The emergency contact is another person's data. An account opened by command
+// has a row too, without a birth year or a contact.
+export const registrations = pgTable(
+  'registrations',
+  {
+    userId: owned().primaryKey(),
+    origin: text().notNull(),
+    // Which invitation it was. The code itself is not stored anywhere.
+    invitationId: uuid('invitation_id'),
+    birthYear: integer('birth_year'),
+    contactName: text('contact_name'),
+    contactPhone: text('contact_phone'),
+    notice: text('notice_version').notNull(),
+    agreedAt: instant('agreed_at').notNull().defaultNow()
+  },
+  t => [
+    isolation(),
+    check('registration_origin', sql`${t.origin} in ('invited','command')`),
+    check(
+      'registration_complete',
+      sql`${t.origin} <> 'invited' or (${t.invitationId} is not null and ${t.birthYear} is not null and ${t.contactName} is not null and ${t.contactPhone} is not null)`
+    )
+  ]
 ).enableRLS();
 
 export const sessions = pgTable(
@@ -96,7 +136,9 @@ export const sessions = pgTable(
     // How often a phone has exchanged its refresh token, and when the newest pair was first used. An older token works
     // until then, because the answer that carried the new one may never have arrived.
     refreshNo: integer('refresh_no').notNull().default(0),
-    refreshSeen: instant('refresh_seen')
+    refreshSeen: instant('refresh_seen'),
+    // Opened with a temporary password: it may set a new password and nothing else (MOMO-US-502).
+    restricted: boolean().notNull().default(false)
   },
   t => [isolation(), check('valid_client', sql`${t.client} in ('web','ios','android','device')`)]
 ).enableRLS();
@@ -509,7 +551,11 @@ export const complaints = pgTable(
     body: text(),
     state: text().notNull().default('received'),
     createdAt: instant('created_at').notNull().defaultNow(),
-    dueAt: instant('due_at').notNull()
+    dueAt: instant('due_at').notNull(),
+    // One answer closes it (MOMO-US-505). A full deletion clears the text of the answer too.
+    answer: text(),
+    answeredAt: instant('answered_at'),
+    answeredBy: uuid('answered_by')
   },
   t => [
     isolation(),
@@ -517,7 +563,8 @@ export const complaints = pgTable(
     check('complaints_kind', sql`${t.kind} in ('complaint','appeal')`),
     check('complaints_category', sql`${t.category} in ('content','identity','privacy','account','other')`),
     check('complaints_state', sql`${t.state} in ('received','resolved')`),
-    check('complaints_body', sql`${t.body} is null or char_length(${t.body}) between 1 and 2000`)
+    check('complaints_body', sql`${t.body} is null or char_length(${t.body}) between 1 and 2000`),
+    check('complaints_answer', sql`${t.answer} is null or char_length(${t.answer}) between 1 and 2000`)
   ]
 ).enableRLS();
 
@@ -543,10 +590,15 @@ export const replyFeedback = pgTable(
     persona: text(),
     policy: text(),
     createdAt: instant('created_at').notNull().defaultNow(),
-    updatedAt: instant('updated_at').notNull().defaultNow()
+    updatedAt: instant('updated_at').notNull().defaultNow(),
+    // An appeal is answered like a complaint (MOMO-US-505). The row goes with the reply, and the answer with it.
+    answer: text(),
+    answeredAt: instant('answered_at'),
+    answeredBy: uuid('answered_by')
   },
   t => [
     isolation(),
+    check('feedback_answer', sql`${t.answer} is null or (${t.appeal} and char_length(${t.answer}) between 1 and 2000)`),
     foreignKey({ columns: [t.userId, t.turnId], foreignColumns: [turns.userId, turns.id] }),
     unique().on(t.userId, t.turnId),
     index('reply_feedback_created').on(t.createdAt),

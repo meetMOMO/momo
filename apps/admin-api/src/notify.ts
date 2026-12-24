@@ -1,0 +1,42 @@
+import type { Config } from './config.js';
+
+// One message to the group of whoever is on duty (MOMO-US-504). It says that there is a case, whose turn it is, and where
+// to look. Never an account, a contact or anything anyone wrote.
+export const notifyKinds = ['feishu', 'dingtalk', 'wecom'] as const;
+export type NotifyKind = (typeof notifyKinds)[number];
+export type Notice = { case: string; reason: string; at: Date | string; duty?: string };
+export type Notify = (notice: Notice, signal: AbortSignal) => Promise<void>;
+
+const time = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'medium' });
+export function noticeText({ case: id, reason, at, duty }: Notice, origin?: string) {
+  return [
+    'Momo 值班通知：有一条危机个案要处理',
+    ...(duty ? [`值班：${duty}`] : []),
+    `个案：${id}`,
+    `原因：${reason}`,
+    `时间：${time.format(new Date(at))}`,
+    ...(origin ? [`后台：${origin}/cases`] : [])
+  ].join('\n');
+}
+
+const bodies: Record<NotifyKind, (text: string) => object> = {
+  feishu: text => ({ msg_type: 'text', content: { text } }),
+  dingtalk: text => ({ msgtype: 'text', text: { content: text } }),
+  wecom: text => ({ msgtype: 'text', text: { content: text } })
+};
+
+// These services answer 200 to a message they threw away, and say so in the body.
+export function groupNotifier({ kind, url }: NonNullable<Config['oncall']['notify']>, origin?: string): Notify {
+  return async (notice, signal) => {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(bodies[kind](noticeText(notice, origin))),
+      redirect: 'error',
+      signal
+    });
+    const answer = (await response.json().catch(() => undefined)) as Record<string, unknown> | undefined;
+    const code = answer?.errcode ?? answer?.code ?? answer?.StatusCode;
+    if (!response.ok || code !== 0) throw new Error('notice not taken');
+  };
+}

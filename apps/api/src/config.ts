@@ -137,7 +137,9 @@ const schema = z.object({
       .optional()
   ),
   MOMO_SUPPORT_SOURCE: text,
-  MOMO_SUPPORT_CHECKED: z.preprocess(blank, z.iso.date('要写成 2026-12-22 这样的日期').optional())
+  MOMO_SUPPORT_CHECKED: z.preprocess(blank, z.iso.date('要写成 2026-12-22 这样的日期').optional()),
+  // The console on the same server, which passes a crisis on to whoever is on duty (MOMO-US-504).
+  MOMO_ADMIN_ONCALL_KEY: text
 });
 type Env = z.infer<typeof schema>;
 
@@ -334,6 +336,8 @@ function readServer(e: Env, problems: string[]) {
   return {
     models: { reply, safety },
     checks,
+    // A model that passed no evaluation is in use, here or in the worker, which reads the same line.
+    trial: e.MOMO_UNDERSTAND_TRIAL === 'true',
     speech: readSpeech(e, problems),
     intent: e.MOMO_INTENT_MODEL
       ? {
@@ -346,6 +350,8 @@ function readServer(e: Env, problems: string[]) {
     devices: readDevices(e, true, problems),
     // Recordings of the fixed notices, for devices and phones (MOMO-US-623).
     notices: e.MOMO_NOTICES,
+    // Read again for every case. Without a plan the console still sends one notice by itself.
+    oncall: { plan: e.MOMO_ONCALL_PLAN, key: e.MOMO_ADMIN_ONCALL_KEY },
     session: { key, idleMs: e.MOMO_SESSION_HOURS * 3_600_000, maxMs: e.MOMO_SESSION_MAX_HOURS * 3_600_000 },
     support: e.MOMO_SUPPORT_REGION
       ? {

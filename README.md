@@ -6,7 +6,7 @@
 
 Momo 要在跨天对话中记得用户的近况，接受更正，也能按要求忘记。用户应该能认出同一个角色，感受到情绪变化，并随时决定哪些事可以被记住、何时可以收到问候。
 
-**本轮目标是连续七天聊得下去。** 它分成两个问题。跨天机制是否可用，看[七个自然日的脚本试聊](requirements/stories/release/MOMO-US-210-seven-day-trial.md)。有没有人愿意聊下去，看[不按脚本的自由试聊](requirements/stories/release/MOMO-US-211-free-trial.md)，后者还在待开发。前者通过不能代替后者。按[路线图](requirements/roadmap.md)分开记录自动回归、两种试聊、双人盲评和运行观测。从[聊天页](http://127.0.0.1:5173/local)开始，用[六组试聊](requirements/plans/2026-12-17-tryout.md)检查角色风格、情绪转折、跨会话回忆和忘记。第 6 周汇总内部文本候选版，第 12 周交付文本 MVP 评估报告和发布决定。文本试聊关闭问候和语音，分别验收。开发栈默认启用本机转写，试聊前请按[关闭状态检查](requirements/roadmap.md#从哪儿开始)复核。
+**本轮目标是连续七天聊得下去。** 它分成两个问题。跨天机制是否可用，看[七个自然日的脚本试聊](requirements/stories/release/MOMO-US-210-seven-day-trial.md)。有没有人愿意聊下去，看[不按脚本的自由试聊](requirements/stories/release/MOMO-US-211-free-trial.md)，两种试聊都改在[服务器候选版](requirements/roadmap.md#1-候选版试聊)上做，前者通过不能代替后者。按[路线图](requirements/roadmap.md)分开记录自动回归、两种试聊、双人盲评和运行观测。开发时从[聊天页](http://127.0.0.1:5173/local)开始，用[六组试聊](requirements/plans/2026-12-17-tryout.md)检查角色风格、情绪转折、跨会话回忆和忘记。第 6 周汇总内部文本候选版，第 12 周交付文本 MVP 评估报告和发布决定。文本试聊关闭问候和语音，分别验收。开发栈默认启用本机转写，试聊前请按[关闭状态检查](requirements/plans/2026-12-22-roadmap.md#从哪儿开始)复核。
 
 ## 工程与需求入口
 
@@ -27,6 +27,8 @@ pnpm test-all    # 工作区检查、构建和单元测试
 - [开发与脚本索引](scripts/README.md)说明单项目运行、依赖图、增量检查和添加项目的方法。
 - [需求管理](requirements/README.md)提供[故事进度](requirements/status-overview.md)、[逐项验收](requirements/capability-matrix.md)和[交付路线图](requirements/roadmap.md)。改动故事后运行 `pnpm audit:requirements:update`，提交前用 `pnpm audit:requirements` 校验。
 - [部署规划与评审](requirements/plans/deployment.md)列出首轮部署范围、已复现的问题、候选服务和待测参数。
+
+管理后台是单独的项目，网页在 [`apps/admin`](apps/admin/src/main.tsx)，接口在 [`apps/admin-api`](apps/admin-api/src/routes.ts)，用来处理危机个案和投诉、发邀请码、停用服务。本机用 `pnpm server:local` 一起启动，服务器上的设置和命令见[管理后台](scripts/README.md#管理后台)。
 
 ## 1. 先用一段对话验收产品
 
@@ -225,7 +227,7 @@ sequenceDiagram
 
 ## 6. 12 周实施计划
 
-[交付路线图](requirements/roadmap.md)列出时间、责任角色、故事和退出条件。首周提前验证真实回复，后续仍按原计划完成安全、删除、连续运行和发布检查。
+[交付路线图](requirements/roadmap.md)自 2026-12-24 起按六个阶段推进，写明目标、故事和出口条件。下表是原来的 12 周安排，内容仍要完成，日期以路线图为准。
 
 | 周期 | 重点交付 | 怎么验收 |
 | --- | --- | --- |

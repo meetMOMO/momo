@@ -85,6 +85,150 @@ test('AC4 · the home page is the chat and every other address is not found, wit
   await expect(page.locator('.login-panel')).toBeVisible();
 });
 
+test('404 · 有邀请码才注册：先看到说明，码不对时留在表单里，成功后直接进去', async ({ page }) => {
+  const state = await mockServer(page);
+  state.signupOpen = true;
+  state.recoveryCode = 'ABCD-EFGH-JKMN-PQRS';
+  await page.goto('/');
+  await page.getByRole('button', { name: '有邀请码，注册新账号' }).click();
+  const form = page.locator('.signup-form');
+  await expect(form).toContainText('发给阿里云');
+  await expect(form).toContainText('MiniMax 或阿里云');
+  await expect(form).toContainText(
+    '工作人员可以查看你的聊天和记忆，可以查到紧急联系人，也可以重置你的口令。每次都会留下记录'
+  );
+  await clean(page, 'signup');
+  await form.getByLabel('邀请码').fill('BAD-CODE');
+  await form.getByLabel('账号名').fill('xiaoyu');
+  await form.getByLabel('口令').fill('sample-password');
+  await form.getByLabel('出生日期').fill('1990-05-06');
+  await form.getByLabel('姓名或称呼').fill('小林');
+  await form.getByLabel('电话').fill('138 0000 0000');
+  const submit = form.getByRole('button', { name: '注册', exact: true });
+  await submit.click();
+  // The browser itself refuses while the box is not ticked.
+  expect(state.signups).toEqual([]);
+  await form.getByRole('checkbox').check();
+  await submit.click();
+  await expect(form.getByRole('alert')).toHaveText('这个邀请码不能用。');
+  await form.getByLabel('邀请码').fill('GOOD-CODE');
+  await submit.click();
+  // The recovery code is on the screen this once (MOMO-US-509).
+  await expect(page.locator('.recovery-code')).toHaveText('ABCD-EFGH-JKMN-PQRS');
+  await clean(page, 'recovery code');
+  await page.getByRole('checkbox', { name: '我已经保存好了' }).check();
+  await page.getByRole('button', { name: '继续' }).click();
+  await expect(page.locator('.onboarding')).toBeVisible();
+  await expect(page.getByText('ABCD-EFGH-JKMN-PQRS')).toHaveCount(0);
+  expect(state.signups.at(-1)).toMatchObject({ user: 'xiaoyu', birthDate: '1990-05-06', agreed: true });
+});
+
+const signIn = async (page: Page) => {
+  await page.goto('/');
+  await page.getByLabel('账号', { exact: true }).fill('xiaoyu');
+  await page.getByLabel('口令', { exact: true }).fill('sample-password');
+  await page.getByRole('button', { name: '登录', exact: true }).click();
+};
+test('509 · 忘了口令：用恢复码设新口令，换到新的恢复码，再登录', async ({ page }) => {
+  const state = await mockServer(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: '忘了口令？' }).click();
+  await page.getByRole('button', { name: '我有恢复码，设新口令' }).click();
+  const form = page.locator('.signup-form');
+  await form.getByLabel('账号名').fill('xiaoyu');
+  await form.getByLabel('恢复码').fill('BAD-CODE');
+  await form.getByLabel('新口令（至少 8 位）').fill('another-password');
+  await form.getByLabel('再输一次新口令').fill('something-else');
+  const submit = form.getByRole('button', { name: '设新口令' });
+  await submit.click();
+  await expect(form.getByRole('alert')).toHaveText('两次输入的新口令不一致。');
+  await form.getByLabel('再输一次新口令').fill('another-password');
+  await submit.click();
+  await expect(form.getByRole('alert')).toHaveText('账号名或恢复码不对。');
+  await form.getByLabel('恢复码').fill('GOOD-CODE');
+  await submit.click();
+  await expect(page.locator('.recovery-code')).toHaveText('NEXT-CODE');
+  await page.getByRole('checkbox').check();
+  await page.getByRole('button', { name: '继续' }).click();
+  await expect(page.getByRole('status')).toHaveText('新口令已设好，请用它登录。');
+  await clean(page, 'recover');
+  expect(state.unexpected).toEqual([]);
+});
+
+test('502 · 用临时口令登录，先设新口令才进得去，刷新页面也一样', async ({ page }) => {
+  const state = await mockServer(page);
+  state.temporary = true;
+  await signIn(page);
+  await expect(page.getByRole('heading', { name: '请先设一个新口令' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: '请先设一个新口令' })).toBeVisible();
+  await page.getByLabel('新口令（至少 8 位）').fill('another-password');
+  await page.getByLabel('再输一次新口令').fill('another-password');
+  await page.getByRole('button', { name: '修改口令' }).click();
+  await expect(page.locator('.onboarding')).toBeVisible();
+  expect(state.unexpected).toEqual([]);
+});
+
+test('503 · 常驻说明跟着调试开关变；没同意新说明时先确认，自己的数据照样能看', async ({ page }) => {
+  const state = await mockServer(page);
+  state.staff = true;
+  state.agreed = false;
+  state.onboarding = 'done';
+  state.conversations = [{ id: '00000000-0000-4000-8000-000000000001', created_at: '2026-12-22T02:00:00Z' }];
+  await signIn(page);
+  const line = page.getByRole('note');
+  await expect(line).toContainText('调试期间工作人员可以看到聊天内容，但不会实时回复你');
+  await page.getByLabel('消息', { exact: true }).fill('你好');
+  await expect(page.getByRole('button', { name: '发送', exact: true })).toBeDisabled();
+  await expect(page.getByRole('region', { name: '记忆与数据', exact: true })).toBeVisible();
+  const ask = page.locator('.access-panel');
+  await expect(ask).toContainText('工作人员可以查看你的聊天和记忆');
+  await clean(page, 'agree');
+  await ask.getByRole('checkbox').check();
+  await ask.getByRole('button', { name: '同意并继续聊天' }).click();
+  await expect(ask).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '发送', exact: true })).toBeEnabled();
+  state.staff = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(line).toContainText('工作人员看不到聊天内容。出现危机或收到投诉时会有人处理，但这里不是实时人工服务');
+  await expect(line).not.toContainText('没有人工值守');
+  expect(state.unexpected).toEqual([]);
+});
+
+test('505 · 在提交过的地方看到答复', async ({ page }) => {
+  const state = await mockServer(page);
+  state.onboarding = 'done';
+  const filed = { kind: 'complaint', category: 'content', state: 'resolved', created_at: '2026-12-20T02:00:00Z' };
+  state.complaints = [
+    {
+      ...filed,
+      source: 'form',
+      id: 'a',
+      text: '不对',
+      due_at: '2026-12-27T02:00:00Z',
+      answer: '已经改了',
+      answered_at: '2026-12-21T02:00:00Z'
+    },
+    {
+      ...filed,
+      source: 'notice',
+      kind: 'appeal',
+      id: 'b',
+      text: null,
+      due_at: '2026-12-27T02:00:00Z',
+      answer: null,
+      answered_at: null,
+      state: 'received'
+    }
+  ];
+  await signIn(page);
+  await page.getByRole('button', { name: '投诉与退出' }).click();
+  const history = page.getByRole('region', { name: '我提交过的' });
+  await expect(history).toContainText('已经改了');
+  await expect(history).toContainText('对安全提示的申诉');
+  await expect(history).not.toContainText('文字已随数据删除清除');
+});
+
 for (const language of ['zh-CN', 'en'] as const) {
   const zh = language === 'zh-CN';
   const text = (chinese: string, english: string) => (zh ? chinese : english);
@@ -108,7 +252,7 @@ for (const language of ['zh-CN', 'en'] as const) {
       await expect(form.getByRole('link')).toHaveCount(0);
       await expect(form.locator('.model-picker')).toHaveCount(0);
       await form.getByRole('button', { name: text('忘了口令？', 'Forgot your password?') }).click();
-      await expect(form).toContainText(text('开账号的人', 'who opened your account'));
+      await expect(form).toContainText(text('联系邀请你的人', 'contact the person who invited you'));
       await clean(page, 'login');
       await form.getByLabel(text('账号', 'Account'), { exact: true }).fill('xiaoyu');
       await form.getByLabel(text('口令', 'Password'), { exact: true }).fill('sample-password');
@@ -157,7 +301,7 @@ for (const language of ['zh-CN', 'en'] as const) {
       // Complaints.
       await page.getByRole('button', { name: text('投诉与退出', 'Complaints & exit') }).click();
       const complaints = page.getByRole('dialog', { name: text('投诉、申诉与退出', 'Complaints, appeals and exit') });
-      await expect(complaints).toContainText(text('现在还没有人专门处理', 'Nobody is on duty'));
+      await expect(complaints).toContainText(text('处理完会在这里答复你', 'answer you here'));
       await clean(page, 'complaints');
       await complaints
         .getByRole('button', { name: text('关闭', 'Close'), exact: true })

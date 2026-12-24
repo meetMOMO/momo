@@ -49,6 +49,15 @@ test('文本准入必须覆盖核心功能、发布决定、预算、部署及�
   assert.ok(!admission.has('MOMO-US-301') && !admission.has('MOMO-US-302'));
 });
 
+test('文本准入覆盖用户保护、账号、产品问题的固定答案、服务器部署、模型复验和管理后台，不等邀请开始后才能做的重测', () => {
+  const admission = prerequisites('MOMO-US-206');
+  for (const id of ['013', '014', '017', '402', '403', '404', '408', '409', '501', '502', '503', '504', '505']) {
+    assert.ok(admission.has(`MOMO-US-${id}`), `准入缺少邀请真人的前置 MOMO-US-${id}`);
+  }
+  for (const id of ['213', '405', '406', '410']) assert.ok(!admission.has(`MOMO-US-${id}`));
+  assert.ok(prerequisites('MOMO-US-213').has('MOMO-US-206'));
+});
+
 test('问候和语音分别依赖安全运营就绪、删除、预算及数据流验证，彼此独立', () => {
   for (const beta of ['MOMO-US-301', 'MOMO-US-302']) {
     const required = prerequisites(beta);

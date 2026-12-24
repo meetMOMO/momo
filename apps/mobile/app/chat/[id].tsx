@@ -19,7 +19,7 @@ import { openConversation } from '../../src/conversation.ts';
 import type { Marks } from '../../src/events.ts';
 import { Feedback } from '../../src/feedback.tsx';
 import { phoneParts } from '../../src/phones.ts';
-import { failed, onboarding, own, protection, ui } from '../../src/text.ts';
+import { failed, noticeFor, onboarding, own, ui } from '../../src/text.ts';
 import { Button, Page, useColors, useLoaded, Waiting, Words } from '../../src/ui.tsx';
 
 type Item = { key: string; reply?: Reply; pending?: PendingTurn; unsaved?: boolean };
@@ -27,7 +27,7 @@ type Item = { key: string; reply?: Reply; pending?: PendingTurn; unsaved?: boole
 export default function Chat() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const { account } = useApp();
+  const { account, staff } = useApp();
   const colors = useColors();
   const header = useHeaderHeight();
   const { bottom } = useSafeAreaInsets();
@@ -128,7 +128,7 @@ export default function Chat() {
         }}
       />
       <View style={[styles.notice, { borderColor: colors.line, backgroundColor: colors.surface }]}>
-        <Words kind="note">{protection.notice}</Words>
+        <Words kind="note">{noticeFor(staff)}</Words>
         {!view.online && (
           <Words kind="note" accessibilityLiveRegion="polite">
             {own.reconnecting}

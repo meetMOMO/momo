@@ -47,4 +47,4 @@ signoff: [3, 4, 5, 6, 7, 8, 9, 10]
 
 ## 依据
 
-[会话史诗](../../epics/MOMO-EPIC-001.md) · [角色设置 004](MOMO-US-004-persona.md) · [模型切换 008](MOMO-US-008-model-switch.md) · [授权与来源 102](../memory/MOMO-US-102-fact-history.md) · [遗忘与删除 103](../memory/MOMO-US-103-deletion.md) · [用户颜色试聊](../../plans/2026-12-17-tryout.md#h4-补充试聊--喜欢的颜色) · [交付路线图](../../roadmap.md#ai-自身记忆)
+[会话史诗](../../epics/MOMO-EPIC-001.md) · [角色设置 004](MOMO-US-004-persona.md) · [模型切换 008](MOMO-US-008-model-switch.md) · [授权与来源 102](../memory/MOMO-US-102-fact-history.md) · [遗忘与删除 103](../memory/MOMO-US-103-deletion.md) · [用户颜色试聊](../../plans/2026-12-17-tryout.md#h4-补充试聊--喜欢的颜色) · [交付路线图](../../plans/2026-12-22-roadmap.md#ai-自身记忆)

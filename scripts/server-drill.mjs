@@ -1,4 +1,4 @@
-// MOMO-US-402 for real: builds both images, deploys them with deploy/server/momo.sh into a project of its own and breaks
+// MOMO-US-402, 501 and 508 for real: builds both images, deploys them with deploy/server/momo.sh into a project of its own and breaks
 // things. The models are stand-ins inside the API container, so nothing leaves this machine. Needs Docker, takes minutes.
 //   pnpm test:server
 import assert from 'node:assert/strict';
@@ -8,6 +8,7 @@ import {
   appendFileSync,
   cpSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -26,6 +27,7 @@ import { root } from './workspace.mjs';
 const id = randomUUID().slice(0, 8);
 const project = `momo-server-drill-${id}`;
 const domain = 'momo.localhost';
+const consoleDomain = 'admin.momo.localhost';
 const place = mkdtempSync(join(tmpdir(), 'momo-server-drill-'));
 const docker = (args, options = {}) => execFileSync('docker', args, { cwd: root, encoding: 'utf8', ...options });
 const tag = name => `drill-${id}-${name}`;
@@ -51,7 +53,8 @@ const env = {
   MOMO_CURL_INSECURE: '1'
 };
 function momo(...args) {
-  const { status, stdout, stderr } = spawnSync('./momo.sh', args, { cwd: place, env, encoding: 'utf8' });
+  const input = typeof args.at(-1) === 'object' ? args.pop().input : undefined;
+  const { status, stdout, stderr } = spawnSync('./momo.sh', args, { cwd: place, env, input, encoding: 'utf8' });
   return { status, stdout, stderr, output: stdout + stderr };
 }
 function works(...args) {
@@ -71,19 +74,19 @@ const saved = name => readFileSync(join(place, 'state', name), 'utf8').trim();
 const backups = () => readdirSync(join(place, 'backups')).sort();
 
 // Asks this machine for the domain, as a browser would after looking it up. The certificate is Caddy's own.
-function call(path, { method = 'GET', body, cookie = '', headers = {}, onData } = {}) {
+function call(path, { method = 'GET', body, cookie = '', headers = {}, onData, host = domain } = {}) {
   return new Promise((resolve, reject) => {
     const sent = request(
       {
         host: '127.0.0.1',
         port: https,
-        servername: domain,
+        servername: host,
         rejectUnauthorized: false,
         // A connection of its own: a kept one ends whenever the proxy is replaced.
         agent: false,
         method,
         path,
-        headers: { host: domain, cookie, 'X-Momo': 'chat', 'Content-Type': 'application/json', ...headers }
+        headers: { host, cookie, 'X-Momo': 'chat', 'Content-Type': 'application/json', ...headers }
       },
       response => {
         let text = '';
@@ -103,6 +106,8 @@ function call(path, { method = 'GET', body, cookie = '', headers = {}, onData } 
     );
   });
 }
+const desk = (path, options = {}) =>
+  call(path, { ...options, host: consoleDomain, headers: { 'X-Momo': 'console', ...options.headers } });
 async function signIn(name, password) {
   const response = await call('/api/local/login', { method: 'POST', body: { user: name, password } });
   assert.equal(response.status, 200, response.text);
@@ -255,7 +260,7 @@ try {
   step('AC1 · 补上口令，一条命令建库、迁移、启动，用 HTTPS 打开并聊天');
   works('secrets');
   const settings = readFileSync(join(place, '.env'), 'utf8');
-  assert.equal(new Set(settings.match(/^MOMO_\w+=[0-9a-f]{64}$/gm).map(line => line.split('=')[1])).size, 6);
+  assert.equal(new Set(settings.match(/^MOMO_\w+=[0-9a-f]{64}$/gm).map(line => line.split('=')[1])).size, 8);
   assert.equal(momo('secrets').status, 1);
   assert.equal(readFileSync(join(place, '.env'), 'utf8'), settings);
   appendFileSync(
@@ -288,7 +293,12 @@ MOMO_ASR_BASE_URL=
   assert.equal(await say(cookie, conversation, secret), fakeReply);
   // Speech settings are missing: no such feature, and nothing else is different.
   const channels = JSON.parse((await call('/api/local/channels', { cookie })).text);
-  assert.deepEqual(channels.available, { greeting: false, speech: false, input: false });
+  assert.deepEqual(channels.available, {
+    greeting: false,
+    speech: false,
+    input: false,
+    replyService: 'external'
+  });
 
   step('AC1 · 对外只有网页端口，其余地址不存在，密钥只在聊天接口里');
   const published = docker([
@@ -307,6 +317,9 @@ MOMO_ASR_BASE_URL=
   }
   for (const path of [
     '/chat',
+    '/accounts',
+    '/api/cases',
+    '/internal/oncall',
     '/health/ready',
     '/api/probe',
     '/api/chat/conversations',
@@ -314,7 +327,7 @@ MOMO_ASR_BASE_URL=
     '/review/labels.html'
   ])
     assert.equal((await call(path)).status, 404, path);
-  for (const service of ['postgres', 'worker', 'web'])
+  for (const service of ['postgres', 'worker', 'admin', 'web'])
     assert.doesNotMatch(compose('exec', '-T', service, 'env'), /stand-in-key|MOMO_SESSION_KEY=./, service);
   assert.doesNotMatch(compose('exec', '-T', 'api', 'env'), /MOMO_DB_ADMIN_PASSWORD|MOMO_BACKUP_KEY/);
   // Beside other people's programs: a ceiling for every container, first in line when memory runs out, and no addresses
@@ -347,6 +360,105 @@ MOMO_ASR_BASE_URL=
   assert.equal(await recording(90 * 16_000 * 4), 404);
   // Refused while it is still being sent, so the connection may end before the answer is read.
   assert.ok([413, 'ECONNRESET', 'EPIPE'].includes(await recording(7_000_000).catch(error => error.code)));
+
+  step('501 · 后台有了网址才打得开，账号只能用命令开，口令不出现在任何输出里');
+  await assert.rejects(desk('/'), 'the console was open without an address');
+  assert.match(first.stdout, /后台没有网址/);
+  const change = (name, value) =>
+    writeFileSync(
+      join(place, '.env'),
+      readFileSync(join(place, '.env'), 'utf8').replace(new RegExp(`^${name}=.*$`, 'm'), `${name}=${value}`)
+    );
+  change('MOMO_ADMIN_DOMAIN', domain);
+  assert.match(momo('deploy', tag('one')).stderr, /MOMO_ADMIN_DOMAIN 不能和 MOMO_DOMAIN 一样/);
+  change('MOMO_ADMIN_DOMAIN', consoleDomain);
+  mkdirSync(join(place, 'duty'), { recursive: true });
+  const roster = readFileSync(join(place, 'oncall.example.json'), 'utf8');
+  writeFileSync(join(place, 'duty/oncall.json'), roster);
+  assert.match(momo('deploy', tag('one')).stderr, /duty\/oncall\.json 不能用/);
+  let person = 0;
+  writeFileSync(
+    join(place, 'duty/oncall.json'),
+    roster.replaceAll('待定', () => `演练${++person}`),
+    { mode: 0o600 }
+  );
+  const served = works('deploy', tag('one'));
+  assert.match(served.stdout, new RegExp(`后台：https://${consoleDomain}`));
+  assert.match(served.stdout, /没有值班群/);
+  assert.doesNotMatch(served.stdout, /没有值班表/);
+  const front = await desk('/cases');
+  assert.equal(front.status, 200);
+  assert.match(front.text, /Momo 后台/);
+  assert.equal((await desk('/api/me')).status, 401);
+  // Neither the notice address nor the chat is behind the console's name.
+  assert.match((await desk('/internal/oncall')).text, /Momo 后台/);
+  assert.equal((await desk('/internal/oncall', { method: 'POST', body: {} })).status, 405);
+  assert.equal((await desk('/api/local/channels', { cookie })).status, 401);
+  const words2 = `演练口令-${randomBytes(6).toString('hex')}`;
+  assert.match(momo('operator', 'add', 'lin', 'admin', { input: 'short\n' }).output, /12 到 128 位/);
+  const added = works('operator', 'add', 'lin', 'admin', { input: `${words2}\n` });
+  assert.match(momo('operator', 'add', 'lin', 'admin', { input: `${words2}\n` }).stderr, /已经有 lin 了/);
+  const enter = () => desk('/api/login', { method: 'POST', body: { name: 'lin', password: words2 } });
+  const entered = await enter();
+  assert.equal(entered.status, 200, entered.text);
+  assert.match(entered.headers['set-cookie'][0], /^__Host-momo-console=[^;]+;.*Secure/i);
+  const pass = entered.headers['set-cookie'][0].split(';')[0];
+  assert.equal((await desk('/api/audit', { cookie: pass })).status, 200);
+  assert.ok(!(added.output + works('logs').output).includes(words2));
+  works('operator', 'disable', 'lin');
+  assert.equal((await desk('/api/me', { cookie: pass })).status, 401);
+  assert.equal((await enter()).status, 401);
+  works('operator', 'enable', 'lin');
+  assert.match(works('operator', 'list').stdout, /lin {2}管理员 {2}可用/);
+
+  step('508 · 没收紧时上线检查不通过并逐条列出，后台只让指定来源打开');
+  works('debug', 'open');
+  assert.match(works('status').stdout, /调试开关：开/);
+  const loose = momo('launch-check');
+  assert.equal(loose.status, 1);
+  for (const said of [/调试开关还开着/, /后台在哪里都能打开/, /没有值班群/]) assert.match(loose.stderr, said);
+  works('debug', 'close');
+  change('MOMO_ADMIN_ALLOW', '198.51.100.7');
+  change('MOMO_ADMIN_NOTIFY_URL', 'https://duty.invalid/hook');
+  change('MOMO_ADMIN_NOTIFY_KIND', 'feishu');
+  works('deploy', tag('one'));
+  for (const path of ['/', '/cases', '/api/me']) assert.equal((await desk(path, { cookie: pass })).status, 403, path);
+  assert.equal((await call('/')).status, 200);
+  assert.match(works('launch-check').stdout, /^通过/);
+  change('MOMO_ADMIN_ALLOW', '');
+  change('MOMO_ADMIN_NOTIFY_URL', '');
+  change('MOMO_ADMIN_NOTIFY_KIND', '');
+  works('deploy', tag('one'));
+
+  step('501 · 数据库角色填错时，后台不启动，聊天照常');
+  const impostor = spawnSync(
+    'docker',
+    [
+      'compose',
+      'run',
+      '--rm',
+      '--no-deps',
+      '-T',
+      '-e',
+      'DATABASE_URL',
+      'admin',
+      'node',
+      'apps/admin-api/dist/index.js'
+    ],
+    {
+      cwd: place,
+      encoding: 'utf8',
+      timeout: 60_000,
+      env: {
+        ...env,
+        MOMO_VERSION: saved('current'),
+        DATABASE_URL: `postgres://momo_worker:${/^MOMO_DB_WORKER_PASSWORD=(.+)$/m.exec(readFileSync(join(place, '.env'), 'utf8'))[1]}@postgres/momo`
+      }
+    }
+  );
+  assert.equal(impostor.status, 1, impostor.stdout + impostor.stderr);
+  assert.match(impostor.stdout + impostor.stderr, /后台只能用 momo_console/);
+  assert.equal(await say(cookie, conversation, '后台没起来时'), fakeReply);
 
   step('AC2 · 消息通道空闲 70 秒后，新回复仍马上推到，代理日志没有内容');
   let revisions = 0;
@@ -402,6 +514,16 @@ MOMO_ASR_BASE_URL=
   assert.equal(count(), turns);
   assert.match(compose('ps', '--format', '{{.Image}}'), new RegExp(`momo-server:${tag('one')}`));
   assert.equal(await say(cookie, conversation, '回退以后'), fakeReply);
+
+  step('501 · 回到还没有后台的版本，聊天照常，后台停掉。再换回来，后台又能用');
+  variant('two', 'RUN rm -r /momo/apps/admin-api/dist');
+  works('rollback');
+  assert.equal(await say(cookie, conversation, '没有后台的版本'), fakeReply);
+  assert.doesNotMatch(compose('ps', '--services'), /^admin$/m);
+  assert.match(momo('debug', 'status').stderr, /还没有后台/);
+  works('rollback');
+  assert.equal((await desk('/api/me', { cookie: pass })).status, 401);
+  assert.equal((await enter()).status, 200);
 
   step('AC4 · 上一个版本起不来时，回退报失败，现在的版本照常');
   variant('two', "RUN echo 'process.exit(1)' > /momo/apps/api/dist/index.js");

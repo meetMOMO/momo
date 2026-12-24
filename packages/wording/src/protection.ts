@@ -28,6 +28,8 @@ type Copy = {
     historyEmpty: string;
     cleared: string;
     states: { received: string; resolved: string };
+    fromNotice: string;
+    answer: string;
     exit: string;
     logout: string;
     deleteData: string;
@@ -70,6 +72,8 @@ const table: Record<UiLanguage, Copy> = {
       historyEmpty: '还没有提交过。',
       cleared: '文字已随数据删除清除',
       states: { received: '已收到', resolved: '已处理' },
+      fromNotice: '对安全提示的申诉',
+      answer: '答复（{date}）：{text}',
       exit: '退出与数据',
       logout: '退出登录',
       deleteData: '删除我的数据',
@@ -116,6 +120,8 @@ const table: Record<UiLanguage, Copy> = {
       historyEmpty: 'Nothing filed yet.',
       cleared: 'Text cleared with the data deletion',
       states: { received: 'Received', resolved: 'Handled' },
+      fromNotice: 'Appeal against a safety notice',
+      answer: 'Answer ({date}): {text}',
       exit: 'Leaving and your data',
       logout: 'Log out',
       deleteData: 'Delete my data',
@@ -131,11 +137,15 @@ const table: Record<UiLanguage, Copy> = {
 export const protectionWording: Wording<typeof table> = {
   table,
   server: {
-    'zh-CN': { panel: { localNote: '投诉会存在 Momo 的服务器上。现在还没有人专门处理，下面的处理时限只是暂时填的。' } },
+    'zh-CN': {
+      notice: '你正在和 AI 聊天，对面不是真人。这里不是实时人工服务。',
+      panel: { localNote: '工作人员会看投诉和申诉，处理完会在这里答复你。这里不是紧急求助渠道，也不会实时回复。' }
+    },
     en: {
+      notice: 'You’re chatting with an AI, not a person. This is not a live human service.',
       panel: {
         localNote:
-          'Complaints are saved on Momo’s server. Nobody is on duty to handle them yet, so the response time below is only a placeholder.'
+          'Staff read complaints and appeals and answer you here once they have handled them. This is not an emergency channel, and nobody replies in real time.'
       }
     }
   }

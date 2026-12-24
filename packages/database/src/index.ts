@@ -105,6 +105,7 @@ export * from './processor.js';
 export * from './projection.js';
 export * from './operations.js';
 export * from './recovery.js';
+export * from './registration.js';
 export * from './understanding.js';
 export * from './manual-people.js';
 export * from './onboarding.js';

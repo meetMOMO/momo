@@ -5,6 +5,7 @@
 !tsconfig.base.json
 !scripts/preinstall.mjs
 !patches/
+!apps/admin/
 !apps/web/
 !packages/admission/
 !packages/contract/
@@ -13,6 +14,7 @@
 !packages/wording/
 !deploy/server/Caddyfile
 !deploy/server/certificate-*.caddy
+!deploy/server/console-*.caddy
 !deploy/server/web.sh
 **/node_modules
 **/dist

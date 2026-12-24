@@ -1,10 +1,8 @@
-import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
-import { promisify } from 'node:util';
-import { asUser, sql, type Database } from '@meetmomo/momo-database';
+import { asUser, sql, type Database, type Transaction } from '@meetmomo/momo-database';
+import { keep, makeCode, matches, readCode } from '@meetmomo/momo-probe/secret';
 import { z } from 'zod';
-import { authorized, Denied, type Session } from './store.js';
+import { authorized, Denied, lockAccount, type Session } from './store.js';
 
-const derive = promisify(scrypt);
 const password = z
   .string()
   .min(8)
@@ -15,38 +13,48 @@ const accountName = z
   .trim()
   .toLowerCase()
   .regex(/^[a-z0-9_-]{1,32}$/);
+export const knownTimezone = z
+  .string()
+  .min(1)
+  .max(80)
+  .refine(zone => {
+    try {
+      new Intl.DateTimeFormat('en', { timeZone: zone });
+      return true;
+    } catch {
+      return false;
+    }
+  });
 const credentials = z.strictObject({
   user: accountName,
   password,
   register: z.boolean().optional(),
-  timezone: z
-    .string()
-    .min(1)
-    .max(80)
-    .refine(zone => {
-      try {
-        new Intl.DateTimeFormat('en', { timeZone: zone });
-        return true;
-      } catch {
-        return false;
-      }
-    })
-    .optional()
+  timezone: knownTimezone.optional()
 });
 
+// Work that belongs in the transaction that creates the account. If any part fails, none of it happened.
+type Around = {
+  before?: (tx: Transaction) => Promise<void>;
+  after?: (tx: Transaction, user: string) => Promise<void>;
+};
 // Creating the account and binding its verifier are atomic. Taken names are refused, including deleted ones.
-export async function createAccount(db: Database, name: string, secret: string, region = 'unknown') {
+export async function createAccount(
+  db: Database,
+  name: string,
+  secret: string,
+  region = 'unknown',
+  { before, after }: Around = {}
+) {
   const user = `local:${accountName.parse(name)}`;
-  const salt = randomBytes(16).toString('hex');
-  const key = (await derive(password.parse(secret), salt, 64)) as Buffer;
+  const { salt, key } = await keep(password.parse(secret));
   await asUser(db, user, async tx => {
+    await before?.(tx);
     const created = await tx.execute(
       sql`insert into accounts(user_id,region) values (${user},${region}) on conflict do nothing`
     );
     if (!created.rowCount) throw new Denied(409);
-    await tx.execute(
-      sql`insert into local_credentials(user_id,salt,verifier) values (${user},${salt},${key.toString('hex')})`
-    );
+    await tx.execute(sql`insert into local_credentials(user_id,salt,verifier) values (${user},${salt},${key})`);
+    await after?.(tx, user);
   });
   return user;
 }
@@ -62,43 +70,106 @@ export async function localLogin(db: Database, body: unknown, open = true) {
   const user = `local:${name}`;
   const stored = await readCredential(db, user);
   // An unknown name costs the same work as a known one.
-  const key = (await derive(password, stored?.salt ?? randomBytes(16).toString('hex'), 64)) as Buffer;
-  if (!stored || !timingSafeEqual(key, Buffer.from(stored.verifier, 'hex'))) throw new Denied(401);
+  if (!(await matches(password, stored)) || !stored) throw new Denied(401);
   // The version the password was checked against. Opening the session re-checks it under the account lock.
   return { user, timezone, credential: stored.version };
 }
 
-type Credential = { salt: string; verifier: string; version: number };
+type Credential = {
+  salt: string;
+  key: string;
+  version: number;
+  recovery_salt: string | null;
+  recovery_verifier: string | null;
+  recovery_version: number;
+};
 const readCredential = (db: Database, user: string) =>
   asUser(
     db,
     user,
     async tx =>
-      (await tx.execute<Credential>(sql`select salt,verifier,version from local_credentials where user_id=${user}`))
-        .rows[0]
+      (
+        await tx.execute<Credential>(
+          sql`select salt,verifier as key,version,recovery_salt,recovery_verifier,recovery_version
+            from local_credentials where user_id=${user}`
+        )
+      ).rows[0]
   );
 
 const change = z
-  .strictObject({ current: z.string().min(1).max(128), next: password })
+  .strictObject({ current: z.string().min(1).max(128).optional(), next: password })
   .refine(value => value.next !== value.current);
 
 // Changing the password ends every other login of the account in the same transaction. The current login stays.
 // A wrong current password is a 403, not a 401: the page treats 401 as an expired login and would sign the user out.
+// After a login with a temporary password there is no current one to ask for, and the change opens the account again.
 export async function changePassword(db: Database, session: Session, body: unknown) {
   const { current, next } = change.parse(body);
+  const restricted = await authorized(db, session, async (_tx, _a, restricted) => restricted, 'share', true);
   const stored = await readCredential(db, session.user);
   if (!stored) throw new Denied(401);
-  const supplied = (await derive(current, stored.salt, 64)) as Buffer;
-  if (!timingSafeEqual(supplied, Buffer.from(stored.verifier, 'hex'))) throw new Denied(403);
-  const salt = randomBytes(16).toString('hex');
-  const key = (await derive(next, salt, 64)) as Buffer;
-  await authorized(db, session, async tx => {
-    // Another change or a deletion between the check and this write leaves the row at another version.
-    const changed = await tx.execute(
-      sql`update local_credentials set salt=${salt},verifier=${key.toString('hex')},version=version+1
+  if (!restricted && !(await matches(current ?? '', stored))) throw new Denied(403);
+  if (restricted && (await matches(next, stored))) throw new Denied(400);
+  const { salt, key } = await keep(next);
+  await authorized(
+    db,
+    session,
+    async tx => {
+      // Another change or a deletion between the check and this write leaves the row at another version.
+      const changed = await tx.execute(
+        sql`update local_credentials set salt=${salt},verifier=${key},version=version+1,temporary=null
           where user_id=${session.user} and version=${stored.version}`
+      );
+      if (!changed.rowCount) throw new Denied(409);
+      await tx.execute(sql`delete from login_sessions where user_id=${session.user} and id<>${session.id}`);
+      await tx.execute(sql`update login_sessions set restricted=false where id=${session.id} and restricted`);
+    },
+    'update',
+    true
+  );
+}
+
+// The code that sets a new password without the old one (MOMO-US-509). It is handed out once, when the account has none
+// yet, or again to whoever knows the password. What is kept cannot be turned back into it.
+export async function giveRecoveryCode(db: Database, session: Session, secret?: string) {
+  const stored = await readCredential(db, session.user);
+  if (!stored) throw new Denied(401);
+  if (secret !== undefined && !(await matches(secret, stored))) throw new Denied(403);
+  if (secret === undefined && stored.recovery_verifier) throw new Denied(409);
+  const code = makeCode();
+  const { salt, key } = await keep(readCode(code));
+  await authorized(db, session, async tx => {
+    const changed = await tx.execute(
+      sql`update local_credentials set recovery_salt=${salt},recovery_verifier=${key},recovery_version=recovery_version+1
+        where user_id=${session.user} and version=${stored.version} and recovery_version=${stored.recovery_version}`
     );
     if (!changed.rowCount) throw new Denied(409);
-    await tx.execute(sql`delete from login_sessions where user_id=${session.user} and id<>${session.id}`);
   });
+  return code;
+}
+
+const recovery = z.strictObject({ user: accountName, code: z.string().min(1).max(64), next: password });
+// One answer for a wrong code, an unknown name, an account without a code and one that is closed, at the same cost.
+export async function recoverAccount(db: Database, body: unknown) {
+  const { user: name, code, next } = recovery.parse(body);
+  const user = `local:${name}`;
+  const stored = await readCredential(db, user);
+  const kept =
+    stored?.recovery_salt && stored.recovery_verifier
+      ? { salt: stored.recovery_salt, key: stored.recovery_verifier }
+      : undefined;
+  if (!(await matches(readCode(code), kept)) || !stored) throw new Denied(401);
+  const fresh = makeCode();
+  const [password, nextCode] = await Promise.all([keep(next), keep(readCode(fresh))]);
+  await asUser(db, user, async tx => {
+    await lockAccount(tx, user);
+    const changed = await tx.execute(
+      sql`update local_credentials set salt=${password.salt},verifier=${password.key},version=version+1,temporary=null,
+          recovery_salt=${nextCode.salt},recovery_verifier=${nextCode.key},recovery_version=recovery_version+1
+        where user_id=${user} and version=${stored.version} and recovery_version=${stored.recovery_version}`
+    );
+    if (!changed.rowCount) throw new Denied(401);
+    await tx.execute(sql`delete from login_sessions where user_id=${user}`);
+  });
+  return fresh;
 }

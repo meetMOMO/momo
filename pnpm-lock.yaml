@@ -209,6 +209,68 @@ importers:
         specifier: 4.6.6
         version: 4.6.6
 
+  apps/admin:
+    dependencies:
+      '@meetmomo/momo-wording':
+        specifier: workspace:*
+        version: link:../../packages/wording
+      '@tanstack/react-query':
+        specifier: 5.108.7
+        version: 5.108.7(@types/react@19.3.4)(react@19.3.1)
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: 19.3.1
+        version: 19.3.1(react@19.3.1)
+      react-router:
+        specifier: 8.5.4
+        version: 8.5.4(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+    devDependencies:
+      '@meetmomo/momo-core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@playwright/test':
+        specifier: 1.66.0
+        version: 1.66.0
+      '@types/react':
+        specifier: 19.3.4
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: 19.3.0
+        version: 19.3.0(@types/react@19.3.4)
+      '@vitejs/plugin-react':
+        specifier: 6.3.1
+        version: 6.3.1(babel-plugin-react-compiler@1.0.0)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))
+      vite:
+        specifier: 8.4.4
+        version: 8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1)
+
+  apps/admin-api:
+    dependencies:
+      '@hono/node-server':
+        specifier: 2.1.12
+        version: 2.1.12(hono@5.0.3)
+      '@meetmomo/momo-admission':
+        specifier: workspace:*
+        version: link:../../packages/admission
+      '@meetmomo/momo-database':
+        specifier: workspace:*
+        version: link:../../packages/database
+      '@meetmomo/momo-probe':
+        specifier: workspace:*
+        version: link:../../packages/probe
+      hono:
+        specifier: 5.0.3
+        version: 5.0.3
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@meetmomo/momo-contract':
+        specifier: workspace:*
+        version: link:../../packages/contract
+
   apps/api:
     dependencies:
       '@evan/opus':

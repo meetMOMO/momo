@@ -4,15 +4,16 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { AppState, View } from 'react-native';
-import { active, open, platform, rested, useApp } from '../src/app.ts';
-import { fill, own, protection } from '../src/text.ts';
+import { active, askNotice, codeKept, open, platform, rested, useApp } from '../src/app.ts';
+import { access, fill, own, protection } from '../src/text.ts';
+import { CodeCard } from '../src/recovery.tsx';
 import { Button, Card, Page, useColors, Words } from '../src/ui.tsx';
 
 void SplashScreen.preventAutoHideAsync();
 
 // The way in (MOMO-US-611): which pages there are depends on whether someone is logged in.
 export default function Layout() {
-  const { stage, rest } = useApp();
+  const { stage, rest, recoveryCode } = useApp();
   const colors = useColors();
   useEffect(() => {
     void open().finally(() => SplashScreen.hideAsync());
@@ -21,7 +22,12 @@ export default function Layout() {
       platform === 'ios' ? ScreenCapture.enableAppSwitcherProtectionAsync(1) : ScreenCapture.preventScreenCaptureAsync()
     ).catch(() => {});
     const timer = setInterval(() => AppState.currentState === 'active' && void active(), 60_000);
-    return () => clearInterval(timer);
+    // Staff may have been let in or shut out while the app was away (MOMO-US-503).
+    const back = AppState.addEventListener('change', state => state === 'active' && void askNotice());
+    return () => {
+      clearInterval(timer);
+      back.remove();
+    };
   }, []);
   if (stage === 'opening') return null;
   if (stage === 'outdated')
@@ -31,6 +37,8 @@ export default function Layout() {
         <Words>{own.outdated.text}</Words>
       </Page>
     );
+  // Shown this once after a first login, before anything else (MOMO-US-509).
+  if (stage === 'signed_in' && recoveryCode) return <CodeCard code={recoveryCode} done={codeKept} />;
   return (
     <View
       style={{ flex: 1, backgroundColor: colors.page }}
@@ -49,6 +57,7 @@ export default function Layout() {
       >
         <Stack.Protected guard={stage === 'signed_out'}>
           <Stack.Screen name="login" options={{ headerShown: false }} />
+          <Stack.Screen name="recover" options={{ title: access.recover.title }} />
         </Stack.Protected>
         <Stack.Protected guard={stage === 'deleted'}>
           <Stack.Screen name="deleted" options={{ headerShown: false }} />
@@ -62,6 +71,7 @@ export default function Layout() {
           <Stack.Screen name="settings/memory" />
           <Stack.Screen name="settings/devices" />
           <Stack.Screen name="settings/password" />
+          <Stack.Screen name="settings/recovery" />
           <Stack.Screen name="settings/help" />
         </Stack.Protected>
       </Stack>

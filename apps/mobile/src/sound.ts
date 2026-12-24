@@ -1,6 +1,7 @@
 import { voice } from '../modules/voice/index.ts';
 import type { Line, Sound } from './line.ts';
-import { own, protection } from './text.ts';
+import { current } from './app.ts';
+import { noticeFor, own } from './text.ts';
 
 // The microphone and the loudspeaker of this phone, behind what a call needs (MOMO-US-612). Packets cross into the
 // native part as Base64, 60 ms each.
@@ -29,7 +30,7 @@ export function phoneSound(line: () => Line | undefined): Sound {
         voice.addListener('failed', () => line()?.pause())
       ];
       try {
-        await voice.start({ title: own.call.title, text: protection.notice, hangUp: own.call.hangUp });
+        await voice.start({ title: own.call.title, text: noticeFor(current().staff), hangUp: own.call.hangUp });
       } catch (error) {
         leave();
         throw error;

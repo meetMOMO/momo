@@ -22,12 +22,12 @@ test('both languages carry the same fields, none empty, none with an unfilled pl
     }
 });
 
-test('the forgotten-password text says it cannot be recovered and what happens to the data, and offers no reset', () => {
-  expect(accountCopy['zh-CN'].forgot.lines.join('')).toMatch(/无法找回/);
+test('the forgotten-password text names the recovery code, and says what losing that means for the data', () => {
+  expect(accountCopy['zh-CN'].forgot.lines.join('')).toMatch(/恢复码也丢了，这个账号就登录不了了/);
   expect(accountCopy['zh-CN'].forgot.lines.join('')).toMatch(/数据.*保存|保留/);
-  expect(accountCopy.en.forgot.lines.join(' ')).toMatch(/cannot be recovered/);
+  expect(accountCopy.en.forgot.lines.join(' ')).toMatch(/Without the code you cannot log in/);
   expect(accountCopy.en.forgot.lines.join(' ')).toMatch(/data (stays|is kept)/i);
-  // Nothing here may promise a way around the password until the product owner decides one.
+  // The code is the only way around the password (MOMO-US-509).
   for (const language of languages) {
     const all = strings(accountCopy[language].forgot).join(' ');
     expect(all).not.toMatch(/邮件|短信|验证码|重置链接|email|e-mail|sms|reset link|verification code/i);

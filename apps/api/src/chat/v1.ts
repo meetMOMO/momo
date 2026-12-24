@@ -13,6 +13,7 @@ import {
   type AppPlatform,
   type Operation
 } from '@meetmomo/momo-contract/api';
+import { accessErrors } from '@meetmomo/momo-contract';
 import { voicePath } from '@meetmomo/momo-contract/voice';
 import { sql, type Database } from '@meetmomo/momo-database';
 
@@ -107,7 +108,7 @@ async function refuseUpload(request: Request) {
 async function forward(chat: Chat, operation: Operation, platform: AppPlatform, request: Request) {
   // Nothing else of the request counts. A cookie in particular opens nothing here.
   const headers = new Headers({ 'X-Momo': 'chat' });
-  for (const name of ['Authorization', 'Content-Type', 'Content-Length', 'Accept-Encoding']) {
+  for (const name of ['Authorization', 'Content-Type', 'Content-Length', 'Accept-Encoding', 'X-Forwarded-For']) {
     const value = request.headers.get(name);
     if (value !== null) headers.set(name, value);
   }
@@ -139,7 +140,12 @@ async function forward(chat: Chat, operation: Operation, platform: AppPlatform, 
     response.headers.delete('Set-Cookie');
     return response;
   }
-  await response.body?.cancel();
+  // The two reasons an app has to tell apart from everything else that is refused.
+  if (response.status === 403) {
+    const { error } = (await response.json().catch(() => ({}))) as { error?: unknown };
+    const known = accessErrors.find(reason => reason === error);
+    if (known) return fail(known);
+  } else await response.body?.cancel();
   if (response.status === 413) return refuseUpload(request);
   return fail(operation.means?.[response.status] ?? usual[response.status] ?? 'busy');
 }

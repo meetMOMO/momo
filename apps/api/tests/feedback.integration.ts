@@ -311,6 +311,8 @@ test('012.3 · 未同意时只有类别和版本计数出去；同意后只出�
         category: 'wrong_memory',
         appeal: false,
         note,
+        answer: null,
+        answered_at: null,
         improve: true,
         created_at: undefined,
         updated_at: undefined

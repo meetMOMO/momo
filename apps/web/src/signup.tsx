@@ -1,0 +1,122 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { registerErrors, signupNoticeVersion, type SignupState } from '@meetmomo/momo-contract';
+import { signupCopy } from '@meetmomo/momo-wording';
+import { api, RequestError } from './chat-api';
+import { serverBuild } from './server-build';
+import type { UiLanguage } from './i18n';
+
+// Whether the server takes signups with an invitation (MOMO-US-404). A page left open from before the notice changed
+// cannot offer it: it would show the old one.
+export function useSignup() {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!serverBuild) return;
+    const controller = new AbortController();
+    api<SignupState>('/register', 'GET', undefined, controller.signal)
+      .then(state => setOpen(state.open && state.notice === signupNoticeVersion))
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
+  return open;
+}
+
+type Copy = (typeof signupCopy)[UiLanguage];
+function reason(error: unknown): keyof Copy['errors'] {
+  if (!(error instanceof RequestError)) return 'unavailable';
+  const known = registerErrors.find(code => code === error.code);
+  if (known) return known;
+  return error.status === 409
+    ? 'taken'
+    : error.status === 400
+      ? 'invalid'
+      : error.status === 429
+        ? 'limited'
+        : 'unavailable';
+}
+
+export function SignupForm({ language, done, back }: { language: UiLanguage; done: () => void; back: () => void }) {
+  const copy = signupCopy[language];
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<keyof Copy['errors']>();
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const field = (name: string) => String(data.get(name) ?? '');
+    setBusy(true);
+    setError(undefined);
+    try {
+      await api('/register', 'POST', {
+        invitation: field('invitation'),
+        user: field('user'),
+        password: field('password'),
+        birthDate: field('birthDate'),
+        contact: { name: field('contactName'), phone: field('contactPhone') },
+        notice: signupNoticeVersion,
+        agreed: data.get('agreed') === 'on',
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone
+      });
+      done();
+    } catch (failure) {
+      setError(reason(failure));
+      setBusy(false);
+    }
+  }
+  return (
+    <form className="signup-form" onSubmit={submit} aria-labelledby="signup-title">
+      <div>
+        <h1 id="signup-title">{copy.title}</h1>
+        <p>{copy.intro}</p>
+      </div>
+      <label>
+        {copy.invitation}
+        <input name="invitation" required maxLength={64} autoComplete="off" autoCapitalize="characters" />
+      </label>
+      <label>
+        {copy.account}
+        <input name="user" required autoComplete="username" pattern={'[a-zA-Z0-9_\\-]{1,32}'} maxLength={32} />
+        <small>{copy.accountHint}</small>
+      </label>
+      <label>
+        {copy.password}
+        <input type="password" name="password" required minLength={8} maxLength={128} autoComplete="new-password" />
+        <small>{copy.passwordHint}</small>
+      </label>
+      <label>
+        {copy.birthDate}
+        <input type="date" name="birthDate" required min="1900-01-01" autoComplete="bday" />
+        <small>{copy.birthDateHint}</small>
+      </label>
+      <fieldset>
+        <legend>{copy.contact}</legend>
+        <label>
+          {copy.contactName}
+          <input name="contactName" required maxLength={40} autoComplete="off" />
+        </label>
+        <label>
+          {copy.contactPhone}
+          <input type="tel" name="contactPhone" required pattern="\+?[0-9][0-9 \-]{3,22}[0-9]" autoComplete="off" />
+        </label>
+        <small>{copy.contactHint}</small>
+      </fieldset>
+      <section className="signup-notice" aria-labelledby="signup-notice">
+        <h2 id="signup-notice">{copy.notice.title}</h2>
+        <ul>
+          {copy.notice.lines.map(line => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      </section>
+      <label className="signup-agree">
+        <input type="checkbox" name="agreed" required />
+        <span>{copy.notice.agree}</span>
+      </label>
+      {error && <p role="alert">{copy.errors[error]}</p>}
+      <button className="btn primary" disabled={busy}>
+        {busy ? copy.sending : copy.submit}
+      </button>
+      <button type="button" className="login-toggle" disabled={busy} onClick={back}>
+        {copy.back}
+      </button>
+    </form>
+  );
+}

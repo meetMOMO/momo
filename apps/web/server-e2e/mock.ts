@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { signupNoticeVersion } from '@meetmomo/momo-contract';
 import type { AgentProfile, Channels, Reply, Voices } from '@meetmomo/momo-contract';
 
 // Two seconds of nothing, long enough to be seen playing.
@@ -17,10 +18,12 @@ silence.write('data', 36, 'latin1');
 silence.writeUInt32LE(silence.length - 44, 40);
 
 // The part of the server profile's API that the page uses, as page routes. It serves only /api/local, has no model
-// status and takes no registration. Anything else the page asks for is answered 404 and recorded.
+// status and takes signups only with an invitation, when the test opens them. Anything else the page asks for is answered 404 and recorded.
 export async function mockServer(page: Page) {
   const state = {
     signedIn: false,
+    signupOpen: false,
+    signups: [] as Record<string, unknown>[],
     onboarding: 'pending' as 'pending' | 'skipped' | 'done',
     conversations: [] as { id: string; created_at: string }[],
     replies: [] as Reply[],
@@ -37,6 +40,12 @@ export async function mockServer(page: Page) {
     sampled: [] as string[],
     requests: [] as string[],
     logins: [] as Record<string, unknown>[],
+    // Who can read along, whether the current notice was agreed to, and the way in with a temporary password or a code.
+    staff: false,
+    agreed: true,
+    temporary: false,
+    recoveryCode: undefined as string | undefined,
+    complaints: [] as Record<string, unknown>[],
     turns: [] as Record<string, unknown>[],
     unexpected: [] as string[]
   };
@@ -71,7 +80,20 @@ export async function mockServer(page: Page) {
         state.logins.push(body);
         if (body.register) return json({ error: 'unavailable' }, 403);
         state.signedIn = true;
-        return json({ user });
+        return json(state.temporary ? { user, newPassword: true } : { user });
+      }
+      if (call === 'GET /notice') return json({ version: signupNoticeVersion, staff: state.staff });
+      if (call === 'POST /recover') {
+        if (request.postDataJSON().code !== 'GOOD-CODE') return json({ error: 'unavailable' }, 401);
+        return json({ code: 'NEXT-CODE' });
+      }
+      if (call === 'GET /register') return json({ open: state.signupOpen, notice: signupNoticeVersion });
+      if (call === 'POST /register') {
+        const body = request.postDataJSON();
+        state.signups.push(body);
+        if (body.invitation !== 'GOOD-CODE') return json({ error: 'invitation' }, 403);
+        state.signedIn = true;
+        return json({ user }, 201);
       }
       if (/^POST \/deletions\/[^/]+\/status$/.test(call))
         return json({
@@ -81,9 +103,25 @@ export async function mockServer(page: Page) {
           ...(state.retained ? { retained: state.retained } : {})
         });
       if (!state.signedIn) return json({ error: 'unavailable' }, 401);
+      if (state.temporary) {
+        if (call !== 'POST /password') return json({ error: 'new_password_needed' }, 403);
+        state.temporary = false;
+        return route.fulfill({ status: 204 });
+      }
+      // Given out once, right after a login.
+      if (call === 'POST /recovery-code') {
+        const code = state.recoveryCode;
+        state.recoveryCode = undefined;
+        return code ? json({ code }, 201) : json({ error: 'unavailable' }, 409);
+      }
+      if (call === 'POST /notice') {
+        state.agreed = true;
+        return route.fulfill({ status: 204 });
+      }
       if (call === 'GET /conversations')
         return json({
           user,
+          agreed: state.agreed,
           agent: state.agent,
           onboarding: state.onboarding,
           conversations: state.conversations
@@ -171,7 +209,7 @@ export async function mockServer(page: Page) {
           candidates: [],
           about: { facts: [], events: [], habits: [], people: [], traits: [] }
         });
-      if (call === 'GET /complaints') return json([]);
+      if (call === 'GET /complaints') return json(state.complaints);
       if (call === 'POST /deletions/preview')
         return json({
           key: 'all',

@@ -1,14 +1,15 @@
 ---
 id: MOMO-US-407
 title: 服务器版连续聊天也能只听我的声音
-status: Backlog
+status: Deferred
 priority: Low
 epic: MOMO-EPIC-007
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 tags: [voice, speaker-verification, privacy]
 dependsOn: [MOMO-US-306, MOMO-US-410]
 signoff: [1, 2, 3, 4, 5]
+blockedBy: 依赖已暂缓的 306，随它一起恢复
 ---
 
 # 服务器版连续聊天也能只听我的声音
@@ -16,6 +17,8 @@ signoff: [1, 2, 3, 4, 5]
 作为受邀试聊者，我希望在服务器版里让 Momo 只听我的声音，以便旁人的话不被当成我说的。
 
 ## 范围边界
+
+**2026-12-24 起暂缓。** 原因和恢复条件写在文件开头，见[决策 D-29](../../decisions.md#d-29-先让受邀的成年人用网页打字聊天其他暂缓)。代码和已有证据保留，开关保持关闭。
 
 负责人已定声纹优先级低，排在首批邀请之后。只做[本人声纹 306](../beta/MOMO-US-306-speaker-verification.md)，用 306 验收时选定的模型，在服务器的 CPU 上比对。
 

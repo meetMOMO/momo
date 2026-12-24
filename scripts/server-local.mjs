@@ -15,17 +15,22 @@ import { root } from './workspace.mjs';
 //   pnpm server:local                  with the models in deploy/server/.env
 //   pnpm server:local --fake           with stand-in models, nothing leaves this machine
 //   pnpm server:local account <name>   opens an account while it runs
+//   pnpm server:local operator <name>  opens a console account, or gives it a new password. `duty` or `admin` may follow
+//   pnpm server:local debug <open|close>
 //   pnpm server:local reset            deletes its database
 const project = 'momo-server-local';
 const settings = join(root, 'deploy/server/.env');
 const template = join(root, 'deploy/server/.env.example');
 // As on a server: plain sound files that can be copied there.
 const samples = join(root, 'deploy/server/samples');
+const roster = join(root, 'deploy/server/duty/oncall.json');
 const port = (name, fallback) => Number(process.env[name] || fallback);
 const ports = {
   web: port('MOMO_WEB_PORT', 5190),
   api: port('MOMO_API_PORT', 4890),
   worker: port('MOMO_WORKER_PORT', 4891),
+  admin: port('MOMO_ADMIN_WEB_PORT', 5191),
+  admin_api: port('MOMO_ADMIN_API_PORT', 4893),
   fake: port('MOMO_FAKE_PORT', 4892)
 };
 
@@ -58,6 +63,22 @@ const compose = (...args) =>
   run('docker', ['compose', '-p', project, '-f', 'compose.yaml', '-f', '-', ...args], {
     input: JSON.stringify({ services: { postgres: { ports: ['127.0.0.1::5432'] } } })
   });
+const psql = statement =>
+  compose(
+    'exec',
+    '-T',
+    'postgres',
+    'psql',
+    '-XAtq',
+    '-v',
+    'ON_ERROR_STOP=1',
+    '-U',
+    'postgres',
+    '-d',
+    'momo',
+    '-c',
+    statement
+  );
 const needDocker = () =>
   run('docker', ['info']).catch(() => {
     throw new Problem('连不上 Docker。请先打开 Docker Desktop，等它启动好再运行一次。');
@@ -78,7 +99,7 @@ async function needPorts(names) {
     if (!(await free(ports[name])))
       throw new Problem(
         `端口 ${ports[name]} 已经被占用。如果另一个终端里还开着 pnpm server:local，请先在那里按 Ctrl+C。\n` +
-          `不是的话，换一个端口再运行，例如 MOMO_${name.toUpperCase()}_PORT=${ports[name] + 100} pnpm server:local。`
+          `不是的话，换一个端口再运行，例如 ${name === 'admin' ? 'MOMO_ADMIN_WEB' : `MOMO_${name.toUpperCase()}`}_PORT=${ports[name] + 100} pnpm server:local。`
       );
 }
 
@@ -145,7 +166,7 @@ async function ready(url, signal) {
 
 async function start(fake) {
   const chosen = fake ? fakeSettings() : readSettings();
-  await needPorts(['web', 'api', 'worker', ...(fake ? ['fake'] : [])]);
+  await needPorts(['web', 'api', 'worker', 'admin', 'admin_api', ...(fake ? ['fake'] : [])]);
   await needDocker();
   // Aborted by Ctrl+C, or with the Problem that ended the run.
   const stopping = new AbortController();
@@ -164,16 +185,22 @@ async function start(fake) {
   let prepared = false;
   try {
     const nx = (...args) => run('pnpm', ['exec', 'nx', ...args]);
-    await step('正在编译', () => nx('run-many', '-t', 'build', '--projects=@meetmomo/momo-api,@meetmomo/momo-worker'));
+    const programs = ['api', 'worker', 'admin-api'].map(name => `@meetmomo/momo-${name}`);
+    await step('正在编译', () => nx('run-many', '-t', 'build', `--projects=${programs}`));
     await checkSettings(chosen);
-    await step('正在生成网页', () => nx('run', '@meetmomo/momo-web:build-server'));
+    await step('正在生成网页', async () => {
+      await nx('run', '@meetmomo/momo-web:build-server');
+      await nx('run', '@meetmomo/momo-admin:build');
+    });
     signal.throwIfAborted();
     prepared = true;
     await step('正在准备数据库（第一次要下载，可能要几分钟）', async () => {
       await compose('up', '-d', '--wait', 'postgres');
+      await compose('run', '--rm', '--no-deps', '-T', 'roles');
       await run('pnpm', ['--dir', 'packages/database', 'exec', 'drizzle-kit', 'migrate'], {
         env: { ...childEnv(), DATABASE_URL: await database('migrate') }
       });
+      await psql(`select admin.set_service_key('${localKey()}')`);
     });
     signal.throwIfAborted();
     if (fake) models = await fakeChat(ports.fake);
@@ -200,6 +227,23 @@ async function start(fake) {
       DATABASE_URL: await database('worker'),
       PORT: String(ports.worker)
     });
+    // The console starts the notices by itself here: the roster names the console inside a server's own network.
+    const duty = ['MOMO_ADMIN_NOTIFY_URL', 'MOMO_ADMIN_NOTIFY_KIND', 'MOMO_ADMIN_PRICES'];
+    launch('后台接口', process.execPath, ['apps/admin-api/dist/index.js'], {
+      ...Object.fromEntries(duty.filter(name => chosen[name]).map(name => [name, chosen[name]])),
+      ...base,
+      DATABASE_URL: await database('console'),
+      PORT: String(ports.admin_api),
+      MOMO_ADMIN_ORIGIN: `http://127.0.0.1:${ports.admin}`,
+      MOMO_ADMIN_ONCALL_KEY: localKey(),
+      MOMO_ONCALL_PLAN: roster
+    });
+    launch(
+      '后台网页',
+      'pnpm',
+      ['--dir', 'apps/admin', 'exec', 'vite', 'preview', '--port', String(ports.admin), '--strictPort'],
+      { ...childEnv(), MOMO_ADMIN_API_PORT: String(ports.admin_api) }
+    );
     const preview = ['vite', 'preview', '--mode', 'server', '--host', '127.0.0.1', '--port', String(ports.web)];
     launch('网页', 'pnpm', ['--dir', 'apps/web', 'exec', ...preview, '--strictPort', '--bypass-lock'], {
       ...childEnv(),
@@ -207,11 +251,14 @@ async function start(fake) {
     });
     await ready(`http://127.0.0.1:${ports.api}/health/ready`, signal);
     await ready(`http://127.0.0.1:${ports.worker}/health/ready`, signal);
+    await ready(`http://127.0.0.1:${ports.admin_api}/health/ready`, signal);
     await ready(`http://127.0.0.1:${ports.web}/`, signal);
+    await ready(`http://127.0.0.1:${ports.admin}/`, signal);
     console.log(`
 Momo 服务器模式已在本机启动${fake ? '，用的是演示模型，不会调用外部服务' : ''}。只用虚构资料。
   网页    http://127.0.0.1:${ports.web}
-  开账号  在另一个终端运行 pnpm server:local account <账号名>
+  后台    http://127.0.0.1:${ports.admin}
+  开账号  在另一个终端运行 pnpm server:local account <账号名>，后台账号用 pnpm server:local operator <账号名>
   停止    在这里按 Ctrl+C，数据会保留。删掉数据用 pnpm server:local reset
 `);
     // As long as a timer can be.
@@ -251,6 +298,30 @@ async function openAccount(name) {
   [process.exitCode] = await once(child, 'exit');
 }
 
+const running = work =>
+  work().catch(error => {
+    if (error instanceof Problem) throw error;
+    throw new Problem('服务没有在运行。请先在另一个终端运行 pnpm server:local，看到网址以后再来。');
+  });
+// On a server the password is typed (momo.sh). Here it is made up, like that of a chat account.
+async function openOperator(name, role) {
+  if (!/^[a-z0-9_-]{1,32}$/.test(name))
+    throw new Problem('后台账号名只能用小写字母、数字、下划线和短横线，最长 32 位。');
+  await needDocker();
+  const password = randomBytes(12).toString('base64url');
+  await running(async () => {
+    const kept = await run(process.execPath, ['apps/admin-api/dist/operator-key.js'], { input: password });
+    const [salt, key] = kept.trim().split(' ');
+    await psql(`select admin.save_operator('${name}','${role}','${salt}','${key}')`);
+  });
+  console.log(`后台账号 ${name} 可以用了。口令：${password}（只显示这一次）`);
+}
+async function setDebug(on) {
+  await needDocker();
+  await running(() => psql(`select admin.set_switch('debug',${on})`));
+  console.log(on ? '调试开关已打开，后台可以看聊天、重置口令。' : '调试开关已关闭。');
+}
+
 async function reset() {
   await needDocker();
   if (!(await free(ports.api)))
@@ -262,9 +333,15 @@ async function reset() {
 const [command, name, ...rest] = process.argv.slice(2);
 try {
   if (command === 'account' && name && !rest.length) await openAccount(name);
+  else if (command === 'operator' && name && !rest[1] && ['duty', 'admin', undefined].includes(rest[0]))
+    await openOperator(name, rest[0] ?? 'admin');
+  else if (command === 'debug' && ['open', 'close'].includes(name) && !rest.length) await setDebug(name === 'open');
   else if (command === 'reset' && !name) await reset();
   else if (command === undefined || (command === '--fake' && !name)) await start(command === '--fake');
-  else throw new Problem('用法：pnpm server:local [--fake | account <账号名> | reset]');
+  else
+    throw new Problem(
+      '用法：pnpm server:local [--fake | account <账号名> | operator <账号名> [duty|admin] | debug <open|close> | reset]'
+    );
 } catch (error) {
   process.exitCode = 1;
   console.error(error instanceof Problem ? error.message : error);

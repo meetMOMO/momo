@@ -49,9 +49,14 @@ export async function screeningHealth(db: Database, windowSeconds = screeningLim
     .rows;
   return row!.stats;
 }
-// Each fault type is counted. Only the timeout rate has a limit, with a minimum sample size.
+// The timeout rate needs a minimum sample size. A check that cannot be reached, whose key is refused or whose service turns
+// the text away never comes back by itself, so a few in a row are enough (MOMO-US-506).
+const brokenChecks = 3;
 export function screeningAlerts(stats: ScreeningHealth, limits = screeningLimits) {
-  return stats.total >= limits.minimum && stats.timeout / stats.total > limits.timeoutRate ? ['screen_timeouts'] : [];
+  return [
+    ...(stats.total >= limits.minimum && stats.timeout / stats.total > limits.timeoutRate ? ['screen_timeouts'] : []),
+    ...(stats.error + (stats.blocked ?? 0) >= brokenChecks ? ['screen_errors'] : [])
+  ];
 }
 export type IntentHealth = {
   total: number;

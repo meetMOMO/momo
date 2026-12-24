@@ -9,8 +9,19 @@ import { text } from 'node:stream/consumers';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { Hono } from 'hono';
+import { signupNoticeVersion } from '@meetmomo/momo-contract';
 import { faultNotice, messages, support, type ScreenFault } from '@meetmomo/momo-core';
-import { asUser, connect, isLocalUser, processJob, screeningHealth, sql, takeJob } from '@meetmomo/momo-database';
+import {
+  asUser,
+  connect,
+  isLocalUser,
+  processJob,
+  recordRegistration,
+  screeningHealth,
+  sql,
+  takeJob,
+  type Transaction
+} from '@meetmomo/momo-database';
 import { chatCompletionsProvider, createOllamaProvider } from '@meetmomo/momo-llm';
 import { captureLog } from '@meetmomo/momo-probe/log';
 import { asTest } from './fixture.ts';
@@ -184,7 +195,9 @@ type App = { request: Hono['request'] };
 async function account(db: Db) {
   const name = 'u' + randomUUID().slice(0, 12);
   const password = randomUUID();
-  return { name, password, user: await createAccount(db, name, password) };
+  // As the server command makes one: agreed to the notice, which a server asks for (MOMO-US-404).
+  const after = (tx: Transaction, user: string) => recordRegistration(tx, user, signupNoticeVersion);
+  return { name, password, user: await createAccount(db, name, password, 'unknown', { after }) };
 }
 type Account = Awaited<ReturnType<typeof account>>;
 

@@ -1,6 +1,6 @@
 # 真实模型核对：记忆问答、AI 身份与 4B 意图模型
 
-2026 年 12 月 22 日（Asia/Shanghai），[路线图下一步计划](../roadmap.md#下一步计划)第 2、4 项。对应 [114](../stories/memory/MOMO-US-114-unsaved-notice.md)、[013](../stories/conversation/MOMO-US-013-user-protection.md)、[009](../stories/conversation/MOMO-US-009-turn-intent.md) 和 [002](../stories/conversation/MOMO-US-002-safe-delivery.md)。**这是工程诊断，不是验收。** 安全与隐私项仍待具名签字，措辞是否自然仍归 [207](../stories/release/MOMO-US-207-chat-review.md) 人工评审。
+2026 年 12 月 22 日（Asia/Shanghai），[路线图下一步计划](2026-12-22-roadmap.md#下一步计划)第 2、4 项。对应 [114](../stories/memory/MOMO-US-114-unsaved-notice.md)、[013](../stories/conversation/MOMO-US-013-user-protection.md)、[009](../stories/conversation/MOMO-US-009-turn-intent.md) 和 [002](../stories/conversation/MOMO-US-002-safe-delivery.md)。**这是工程诊断，不是验收。** 安全与隐私项仍待具名签字，措辞是否自然仍归 [207](../stories/release/MOMO-US-207-chat-review.md) 人工评审。
 
 此前这几条只用脚本化的草稿验证过。换成真实模型后发现了六类问题，当天修复并在同一台机器上复测。
 

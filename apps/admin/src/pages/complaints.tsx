@@ -1,0 +1,73 @@
+import { useState } from 'react';
+import { api, useLoad } from '../api';
+import { complaintCategories, complaintKinds, named, when } from '../copy';
+import type { Complaint } from '../types';
+import { Ask, Loaded, Page, Table, Tag } from '../ui';
+
+// MOMO-US-505
+export function Complaints() {
+  const queue = useLoad<Complaint[]>('/complaints', 60_000);
+  const [answering, setAnswering] = useState<Complaint>();
+  return (
+    <Page title="投诉和申诉" intro="7 天内要答复，快到期的排在前面。每条只能答复一次，对方在自己的投诉面板里看到。">
+      <Loaded from={queue}>
+        {items => (
+          <Table stack head={['截止', '账号', '类型', '说明', '答复']} empty="现在没有投诉和申诉。">
+            {items.map(item => (
+              <tr key={item.id} className={item.overdue ? 'urgent' : ''}>
+                <td>
+                  {when(item.due_at)}
+                  {item.overdue && <Tag tone="bad">已过期</Tag>}
+                </td>
+                <td>{item.account}</td>
+                <td>
+                  {named(complaintKinds, item.kind)}
+                  <small>
+                    {item.source === 'notice' ? '在安全提示上点的' : named(complaintCategories, item.category)}
+                  </small>
+                </td>
+                <td className="text">
+                  {item.text ?? (item.source === 'notice' ? '对方认为不该出现安全提示，没有写说明。' : '内容已删除。')}
+                </td>
+                <td className="text">
+                  {item.answered_at ? (
+                    <>
+                      {item.answer ?? '内容已删除。'}
+                      <small>
+                        {item.answered_by ?? '—'} · {when(item.answered_at)}
+                      </small>
+                    </>
+                  ) : (
+                    <button type="button" className="primary" onClick={() => setAnswering(item)}>
+                      答复
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </Table>
+        )}
+      </Loaded>
+      {answering && (
+        <Ask
+          title={`答复 ${answering.account}`}
+          says="提交后就结案，不能修改，也不能再答复一次。"
+          confirm="答复并结案"
+          close={() => setAnswering(undefined)}
+          errors={{
+            409: '这一条已经有人答复，原来的答复没有变。',
+            410: '对方已经撤回，或者删除了那条消息，答复没有保存。'
+          }}
+          run={form =>
+            api(`/complaints/${answering.source}/${answering.id}/answer`, { answer: String(form.get('answer')).trim() })
+          }
+        >
+          <label>
+            答复
+            <textarea name="answer" required maxLength={2000} rows={6} />
+          </label>
+        </Ask>
+      )}
+    </Page>
+  );
+}

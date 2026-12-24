@@ -1,14 +1,15 @@
 ---
 id: MOMO-US-305
 title: 在本机听 Momo 用同一个声音回应喜悦和失落
-status: In Review
+status: Deferred
 priority: Medium
 epic: MOMO-EPIC-006
 created: 2026-12-20
-updated: 2026-12-21
+updated: 2026-12-24
 tags: [beta, speech, tts, evaluation]
 dependsOn: []
 signoff: [1, 2, 6, 7, 8]
+blockedBy: 只在开发机上用，服务器已改用 MiniMax 和百炼朗读。需要不出本机的朗读时再恢复
 ---
 
 # 在本机听 Momo 用同一个声音回应喜悦和失落
@@ -16,6 +17,8 @@ signoff: [1, 2, 6, 7, 8]
 作为试聊者，我希望 Momo 能很快读出回复。我分享好消息时，能听出它也替我高兴。等我说「其实我很难过」时，它的声音听起来还是同一个人，语气却能跟着缓下来。
 
 ## 范围边界
+
+**2026-12-24 起暂缓。** 原因和恢复条件写在文件开头，见[决策 D-29](../../decisions.md#d-29-先让受邀的成年人用网页打字聊天其他暂缓)。代码和已有证据保留，开关保持关闭。
 
 只在独立的本机开发环境用虚构账号和合成对话验证。朗读默认关闭，打字即可试听，无需麦克风。沿用[回复朗读 302](MOMO-US-302-speech.md) 的授权、可见性和停止规则。七天文本试聊保持语音关闭，候选通过后仍须单独评审[渠道启用条件](../../verification-report.md#渠道启用条件)。
 
@@ -52,4 +55,4 @@ signoff: [1, 2, 6, 7, 8]
 
 ## 依据
 
-[所属史诗](../../epics/MOMO-EPIC-006.md) · [本机语音验证计划](../../roadmap.md#本机语音验证) · [朗读授权与音频流](../../../apps/api/src/chat/speech.ts) · [同批计时与试听](../../../scripts/README.md#删除人工处置和评审材料)
+[所属史诗](../../epics/MOMO-EPIC-006.md) · [本机语音验证计划](../../plans/2026-12-22-roadmap.md#本机语音验证) · [朗读授权与音频流](../../../apps/api/src/chat/speech.ts) · [同批计时与试听](../../../scripts/README.md#删除人工处置和评审材料)

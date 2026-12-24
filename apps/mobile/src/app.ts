@@ -5,7 +5,7 @@ import { fetch as streamingFetch } from 'expo/fetch';
 import * as SecureStore from 'expo-secure-store';
 import { useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
-import type { AppTokens, Conversations, DeletionReceipt } from '@meetmomo/momo-contract';
+import type { AppTokens, Conversations, DeletionReceipt, NoticeState, RecoveryCode } from '@meetmomo/momo-contract';
 import { check, touch, type Draft, type RestRecord } from '@meetmomo/momo-wording';
 import { apiClient, Failure, type Fetch } from './client.ts';
 import type { DraftBox } from './conversation.ts';
@@ -41,6 +41,10 @@ type State = {
   // The login ended by itself, so the login page says why and the user comes back to where they were.
   expired: boolean;
   account?: Conversations;
+  // Whether staff can read along at the moment (MOMO-US-503). Unknown until the server has said so.
+  staff?: boolean;
+  // Given out after a first login and shown this once (MOMO-US-509). It is never stored here.
+  recoveryCode?: string;
   last?: string;
   receipt?: Receipt;
   // Hours of use without a break, when it is time to say so (MOMO-US-013).
@@ -145,7 +149,17 @@ export function dialed(conversation: string) {
   return yes;
 }
 
+export async function askNotice() {
+  // What was true a while ago may not be now.
+  set({
+    staff: await client.open<NoticeState>('GET', '/notice').then(
+      ({ staff }) => staff,
+      () => undefined
+    )
+  });
+}
 export async function open() {
+  void askNotice();
   await freshInstall().catch(() => {});
   dropExports();
   const receipt = await load<Receipt>('receipt');
@@ -162,12 +176,31 @@ export async function signIn(user: string, password: string, clientName: string)
   await writing.catch(() => {});
   const same = (state.account?.user ?? (await kept()).user) === name;
   if (!same) await save('drafts', undefined);
-  set({ stage: 'signed_in', expired: false, account: undefined, last: same ? state.last : undefined });
+  // Everyone has a code already, except after a first login. Without an answer the next login asks again.
+  const recoveryCode = await client
+    .call<RecoveryCode>('POST', '/recovery-code', {})
+    .then(({ code }) => code)
+    .catch(() => undefined);
+  set({
+    stage: 'signed_in',
+    expired: false,
+    account: undefined,
+    last: same ? state.last : undefined,
+    recoveryCode
+  });
 }
+export const codeKept = () => set({ recoveryCode: undefined });
 export async function signOut() {
   await client.logout();
   await clear();
-  set({ stage: 'signed_out', expired: false, account: undefined, last: undefined, rest: undefined });
+  set({
+    stage: 'signed_out',
+    expired: false,
+    account: undefined,
+    last: undefined,
+    rest: undefined,
+    recoveryCode: undefined
+  });
 }
 async function clear() {
   stretch = undefined;
@@ -175,6 +208,7 @@ async function clear() {
   for (const name of ['drafts', 'agreed', 'rest']) await save(name, undefined);
 }
 export async function reloadAccount() {
+  void askNotice();
   set({ account: await client.call<Conversations>('GET', '/conversations') });
 }
 export const visited = (last: string | undefined) => set({ last });

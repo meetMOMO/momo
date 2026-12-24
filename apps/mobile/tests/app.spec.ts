@@ -57,6 +57,8 @@ const server = (path: string, body?: any) => {
       refreshExpires: later(9999)
     });
   if (path === '/conversations') return Response.json({ user: 'xiaoyu', conversations: [] });
+  // Everyone here has one already.
+  if (path === '/recovery-code') return Response.json({ error: 'not_allowed', retry: false }, { status: 403 });
   return new Response(null, { status: 204 });
 };
 const ended = () => Response.json({ error: 'signed_out', retry: false }, { status: 401 });
@@ -155,4 +157,19 @@ test('612.1 · 只有点了通话按钮才直接接通，链接打开的要再�
   app.dial('conversation');
   expect(app.dialed('conversation')).toBe(true);
   expect(app.dialed('conversation')).toBe(false);
+});
+
+test('509.1 · 第一次登录显示恢复码，手机上不保存；已经有的不再显示', async () => {
+  const app = await start();
+  phone.answer = (path, body) =>
+    path === '/recovery-code' ? Response.json({ code: 'ABCD-EFGH' }, { status: 201 }) : server(path, body);
+  await app.signIn('xiaoyu', 'secret-one', '手机');
+  expect(app.current().recoveryCode).toBe('ABCD-EFGH');
+  expect([...phone.kept.values()].join()).not.toContain('ABCD-EFGH');
+  app.codeKept();
+  expect(app.current().recoveryCode).toBeUndefined();
+  phone.answer = server;
+  await app.signIn('xiaoyu', 'secret-one', '手机');
+  expect(app.current()).toMatchObject({ stage: 'signed_in' });
+  expect(app.current().recoveryCode).toBeUndefined();
 });

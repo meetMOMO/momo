@@ -17,7 +17,7 @@ export default defineConfig(
   { files: ['**/*.{ts,tsx}'], extends: [js.configs.recommended, ts.configs.recommended] },
   // Tests describe loosely typed rows and fakes; they are type-checked for calls into the code under test.
   {
-    files: ['**/tests/**/*.ts', 'apps/web/browser/**/*.ts', 'apps/web/e2e/**/*.ts'],
+    files: ['**/tests/**/*.ts', 'apps/admin/browser/**/*.ts', 'apps/web/browser/**/*.ts', 'apps/web/e2e/**/*.ts'],
     rules: { '@typescript-eslint/no-explicit-any': 'off' }
   }
 );

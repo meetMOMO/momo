@@ -16,7 +16,7 @@ import {
   type Screening,
   type Vad
 } from '@meetmomo/momo-core';
-import type { ClientType } from '@meetmomo/momo-contract';
+import type { AccessError, ClientType, RegisterError } from '@meetmomo/momo-contract';
 
 // `until`: a server login ends then, however much it is used (MOMO-US-401). `refresh`: a phone's login, and which of its
 // token pairs was shown (MOMO-US-601).
@@ -33,6 +33,12 @@ export class Denied extends Error {
     super('unavailable');
   }
 }
+// A refusal the page explains, sent as a 403 with the reason.
+export class Refused extends Error {
+  constructor(public reason: RegisterError | AccessError) {
+    super(reason);
+  }
+}
 export class Stale extends Error {}
 // 'update' serializes against every other writer of the account. 'share' still waits for a pending writer
 // and blocks one while held, but concurrent read-only checks (watchdog, event stream) no longer queue behind
@@ -42,7 +48,8 @@ export async function lockAccount(tx: Transaction, user: string, mode: LockMode 
   if (!(await tx.execute(sql`select 1 where channel_available('text')`)).rowCount) throw new Denied(503);
   const [account] = (
     await tx.execute<Account>(
-      sql`select * from accounts where user_id=${user} and deleted_at is null ${mode === 'share' ? sql`for share` : sql`for update`}`
+      // One an operator disabled is like one that does not exist (MOMO-US-502).
+      sql`select * from accounts where user_id=${user} and deleted_at is null and disabled_at is null ${mode === 'share' ? sql`for share` : sql`for update`}`
     )
   ).rows;
   if (!account) throw new Denied(401);
@@ -51,16 +58,21 @@ export async function lockAccount(tx: Transaction, user: string, mode: LockMode 
 export function authorized<T>(
   db: Database,
   s: Session,
-  run: (tx: Transaction, account: Account) => Promise<T>,
-  mode: LockMode = 'update'
+  run: (tx: Transaction, account: Account, restricted: boolean) => Promise<T>,
+  mode: LockMode = 'update',
+  // Only for setting a new password and logging out: what a login with a temporary password may do (MOMO-US-502).
+  restrictedToo = false
 ) {
   return asUser(db, s.user, async tx => {
     const account = await lockAccount(tx, s.user, mode);
-    const active = await tx.execute(
-      sql`select 1 from login_sessions where id=${s.id} and user_id=${s.user} and expires>clock_timestamp()`
-    );
-    if (!active.rowCount) throw new Denied(401);
-    return run(tx, account);
+    const [active] = (
+      await tx.execute<{ restricted: boolean }>(
+        sql`select restricted from login_sessions where id=${s.id} and user_id=${s.user} and expires>clock_timestamp()`
+      )
+    ).rows;
+    if (!active) throw new Denied(401);
+    if (active.restricted && !restrictedToo) throw new Refused('new_password_needed');
+    return run(tx, account, active.restricted);
   });
 }
 export async function openSession(
@@ -78,19 +90,31 @@ export async function openSession(
     await tx.execute(sql`insert into accounts(user_id,region) values (${user},${region}) on conflict do nothing`);
     const account = await lockAccount(tx, user);
     // A password change holds this same account lock. A login that checked the old password cannot get in after it.
-    if (
-      credential !== undefined &&
-      !(await tx.execute(sql`select 1 from local_credentials where user_id=${user} and version=${credential}`)).rowCount
-    )
-      throw new Denied(401);
+    let restricted = false;
+    if (credential !== undefined) {
+      const [stored] = (
+        await tx.execute<{ temporary: string | null }>(
+          sql`select temporary from local_credentials where user_id=${user} and version=${credential}`
+        )
+      ).rows;
+      // A temporary password is good for one login (MOMO-US-502), on the page, where a new one can be set.
+      if (!stored || stored.temporary === 'used') throw new Denied(401);
+      if (stored.temporary) {
+        if (client.type !== 'web') throw new Refused('new_password_needed');
+        restricted = true;
+        await tx.execute(sql`update local_credentials set temporary='used' where user_id=${user}`);
+      }
+    }
     if (timezone && timezone !== account.timezone)
       await tx.execute(sql`update accounts set timezone=${timezone} where user_id=${user}`);
     await tx.execute(
       sql`insert into relations(user_id,rules,vad,updated_at) values (${user},${version.rules},${JSON.stringify(baseline)}::jsonb,now()) on conflict do nothing`
     );
     await tx.execute(
-      sql`insert into login_sessions(id,user_id,expires,client,name) values (${id},${user},${expires},${client.type},${client.name ?? null})`
+      sql`insert into login_sessions(id,user_id,expires,client,name,restricted)
+        values (${id},${user},${expires},${client.type},${client.name ?? null},${restricted})`
     );
+    return { restricted };
   });
 }
 // Moves the end of a used login to `idleMs` from now, and notes that it was used. A login that already ended stays ended,

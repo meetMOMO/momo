@@ -1,0 +1,112 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { connect, restoreChanges, sql, type Entry } from '@meetmomo/momo-database';
+import { browser, on, operator, rows, setSwitch, site } from './harness.ts';
+
+// The backup is from the time of debugging: the switches are on, the old password and code are in it, and nobody has
+// been shut out yet. Everything that was tightened afterwards has to hold (MOMO-US-404, 501, 502, 505, 508, 509).
+test('404.7、501.8、502.7、505.4、508.4、509.4 · 恢复旧备份后，收紧的东西不会放回来', async t => {
+  const before = site(t);
+  const admin = await before.signIn('admin');
+  await setSwitch('debug', true);
+  await setSwitch('registration', true);
+  const someone = await before.user({ contact: true });
+  const other = await before.user();
+  const shut = await before.user();
+  const oldCode = (await someone.page('/recovery-code', { body: {} })).body.code;
+  const kept = (await other.page('/recovery-code', { body: {} })).body.code;
+  const complaint = (
+    await someone.page('/complaints', { body: { kind: 'complaint', category: 'content', text: '投诉的内容' } })
+  ).body;
+  await admin(`/complaints/complaint/${complaint.id}/answer`, { body: { answer: '答复的内容' } });
+  const temporary = (await admin(`/accounts/${other.name}/password`, { body: { reason: '本人忘了口令' } })).body
+    .password;
+  const gone = await before.user({ contact: true });
+  await gone.page('/complaints', { body: { kind: 'complaint', category: 'content', text: '要删掉的投诉' } });
+  await before.close();
+
+  const copy = `momo_restore_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
+  const [{ name: source }] = await rows(sql`select current_database() as name`);
+  const server = connect(on(process.env.TEST_OPERATOR_URL, 'postgres'), 1);
+  t.after(async () => {
+    await server.execute(sql`drop database if exists ${sql.identifier(copy)} with (force)`);
+    await server.$client.end();
+  });
+  // Copying takes longer than the two seconds a statement usually gets.
+  await server.execute(sql`set statement_timeout=0`);
+  // The operator's own connection counts as well.
+  await operator.$client.end();
+  await server.execute(sql`create database ${sql.identifier(copy)} template ${sql.identifier(source)}`);
+
+  // What happened after the backup.
+  const live = connect(process.env.TEST_OPERATOR_URL, 2);
+  t.after(() => live.$client.end());
+  const after = site(t);
+  const elsewhere = after.page();
+  const recovered = await elsewhere('/recover', {
+    body: { user: someone.name, code: oldCode, next: 'recovered-password' }
+  });
+  assert.equal(recovered.status, 200, recovered.text);
+  await live.execute(sql`update accounts set disabled_at=now() where user_id=${shut.id}`);
+  const leaving = after.page();
+  await leaving('/login', { body: { user: gone.name, password: gone.password } });
+  const { revision } = (await leaving('/deletions/preview', { body: { key: 'all' } })).body;
+  assert.equal((await leaving('/deletions', { body: { key: 'all', revision } })).status, 201);
+  await live.execute(sql`select admin.set_switch('debug',false)`);
+  const head = (await live.execute<any>(sql`select seq::int,digest from recovery.head`)).rows[0];
+  const journal = (await live.execute<Entry>(sql`select seq::int,digest,record from recovery.journal order by seq`))
+    .rows;
+  await after.close();
+
+  const restored = connect(on(process.env.TEST_OPERATOR_URL, copy), 1);
+  t.after(() => restored.$client.end());
+  // The console is one more program that must stay out until everything is in place.
+  await assert.rejects(restoreChanges(restored, head, journal), /isolated/);
+  await server.execute(sql`revoke connect on database ${sql.identifier(copy)} from public`);
+  await server.execute(sql`grant connect on database ${sql.identifier(copy)} to momo_console`);
+  await assert.rejects(restoreChanges(restored, head, journal), /isolated/);
+  await server.execute(sql`revoke connect on database ${sql.identifier(copy)} from momo_console`);
+  await restoreChanges(restored, head, journal);
+  await restoreChanges(restored, head, journal);
+  await server.execute(sql`grant connect on database ${sql.identifier(copy)} to momo_api,momo_worker,momo_console`);
+
+  const found = async (statement: any) => (await restored.execute<any>(statement)).rows;
+  assert.deepEqual(await found(sql`select distinct enabled from admin.switches`), [{ enabled: false }]);
+  assert.deepEqual(await found(sql`select 1 from admin.operators where disabled_at is null`), []);
+  assert.deepEqual(await found(sql`select 1 from admin.invitations where revoked_at is null`), []);
+  assert.deepEqual(
+    await found(
+      sql`select contact_name,contact_phone from registrations where user_id=${gone.id} and contact_name is not null`
+    ),
+    []
+  );
+  assert.deepEqual(await found(sql`select body,answer from complaints where user_id=${gone.id}`), [
+    { body: null, answer: null }
+  ]);
+  const now = site(t, { database: copy });
+  const login = (user: string, password: string) => now.page()('/login', { body: { user, password } });
+  // Neither the password nor the code from before works. The newer ones are in no backup.
+  assert.equal((await login(someone.name, someone.password)).status, 401);
+  assert.equal(
+    (await now.page()('/recover', { body: { user: someone.name, code: oldCode, next: 'one-more-password' } })).status,
+    401
+  );
+  assert.equal((await login(other.name, temporary)).status, 401);
+  assert.equal((await login(shut.name, shut.password)).status, 401);
+  assert.equal((await login(gone.name, gone.password)).status, 401);
+  // A code nobody has used is still good, and the way back in for somebody whose temporary password is gone.
+  const back = await now.page()('/recover', { body: { user: other.name, code: kept, next: 'one-more-password' } });
+  assert.equal(back.status, 200);
+  assert.equal((await login(other.name, 'one-more-password')).status, 200);
+
+  // The operator from the backup is out until a command lets them in, and even then sees no chat.
+  const again = browser(now.app, '/api', 'console');
+  assert.equal((await again('/login', { body: admin.who })).status, 401);
+  await found(sql`select admin.set_operator(${admin.who.name},true)`);
+  assert.equal((await again('/login', { body: admin.who })).status, 200);
+  assert.equal((await again('/chats', { body: { account: other.name, reason: '再试一次' } })).status, 403);
+  assert.equal((await again(`/accounts/${other.name}/password`, { body: { reason: '再试一次' } })).status, 403);
+  const answered = (await again('/complaints')).body.find((row: any) => row.id === complaint.id);
+  assert.equal(answered.answer, '答复的内容');
+});

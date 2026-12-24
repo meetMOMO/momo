@@ -1,14 +1,15 @@
 ---
 id: MOMO-US-108
 title: 收回授权或遗忘后，伙伴的记忆副本也随之失效
-status: In Review
+status: Deferred
 priority: Critical
 epic: MOMO-EPIC-002
 created: 2026-12-17
-updated: 2026-12-21
+updated: 2026-12-24
 tags: [letta, privacy, deletion]
 dependsOn: [MOMO-US-101, MOMO-US-103]
 signoff: [1, 2, 3, 4]
+blockedBy: 只服务于 Letta，四批对照都没达标。要恢复，先有新的对照结果，再按 D-09 重新评审
 ---
 
 # 收回授权或遗忘后，伙伴的记忆副本也随之失效
@@ -16,6 +17,8 @@ signoff: [1, 2, 3, 4]
 作为用户，我希望忘记一件事后，即使伙伴重启、重试或从备份恢复，也不会再次提起它。其他我愿意保留的记忆仍可用。
 
 ## 范围边界
+
+**2026-12-24 起暂缓。** 原因和恢复条件写在文件开头，见[决策 D-29](../../decisions.md#d-29-先让受邀的成年人用网页打字聊天其他暂缓)。代码和已有证据保留，开关保持关闭。
 
 PostgreSQL 决定哪些来源获准使用。Letta 里的会话、摘要、记忆文件和衍生技能均按可重建的副本处理。先用虚构账号验证。删除智能体的回执只覆盖接口操作，完整遗忘另查文件和历史。正式数据流另验 [205](../release/MOMO-US-205-data-routing.md)。
 

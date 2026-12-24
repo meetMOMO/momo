@@ -15,6 +15,7 @@ import {
   savedFacts,
   syntheticBudget,
   sql,
+  staffCanRead,
   type Attempt,
   type Budget,
   type Database,
@@ -760,6 +761,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     context: memory.context,
     // Previous replies may repeat a personal fact even when this turn has no retrieved context.
     history: intent.label === 'task' ? [] : history?.pairs,
+    ...(engine.hosted ? { watch: (await staffCanRead(engine.db)) ? ('staff' as const) : ('cases' as const) } : {}),
     ...(questions ? { questions } : {}),
     ...(personal
       ? {

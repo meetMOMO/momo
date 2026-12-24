@@ -1,5 +1,6 @@
 import { getLocales } from 'expo-localization';
 import {
+  accessCopy,
   accountWording,
   devicesCopy,
   memoryCopy,
@@ -9,7 +10,9 @@ import {
   pendingCopy,
   peopleCopy,
   protectionWording,
+  signupCopy,
   uiWording,
+  watchNotice,
   type UiKey,
   type UiLanguage
 } from '@meetmomo/momo-wording';
@@ -22,6 +25,10 @@ export const language: UiLanguage = getLocales()[0]?.languageCode === 'zh' ? 'zh
 export const own: AppCopy = appCopy[language];
 export const account = onServer(accountWording)[language];
 export const protection = onServer(protectionWording)[language];
+export const access = accessCopy[language];
+export const agreement = signupCopy[language].notice;
+// The line that is always there follows who can read along (MOMO-US-503).
+export const noticeFor = (staff?: boolean) => (staff === undefined ? protection.notice : watchNotice(language, staff));
 export const onboarding = onboardingText(onServer(onboardingWording)[language], true);
 export const memory = memoryCopy[language];
 export const people = peopleCopy[language];

@@ -5,6 +5,7 @@
 !tsconfig.base.json
 !scripts/preinstall.mjs
 !patches/
+!apps/admin-api/
 !apps/api/
 !apps/worker/
 !packages/admission/

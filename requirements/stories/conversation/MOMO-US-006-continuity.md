@@ -1,14 +1,15 @@
 ---
 id: MOMO-US-006
 title: 换会话仍认得彼此，临时要求留在原话题
-status: In Review
+status: Deferred
 priority: High
 epic: MOMO-EPIC-001
 created: 2026-12-17
-updated: 2026-12-21
+updated: 2026-12-24
 tags: [letta, identity, conversation]
 dependsOn: [MOMO-US-002, MOMO-US-004, MOMO-US-108]
 signoff: [2, 3, 4]
+blockedBy: 只服务于 Letta，四批对照都没达标。要恢复，先有新的对照结果，再按 D-09 重新评审
 ---
 
 # 换会话仍认得彼此，临时要求留在原话题
@@ -16,6 +17,8 @@ signoff: [2, 3, 4]
 作为聊天用户，我希望隔天重开会话时，伙伴还知道我们各自叫什么、我确认过哪些兴趣，又不会接着昨天的临时情绪来回应我。
 
 ## 范围边界
+
+**2026-12-24 起暂缓。** 原因和恢复条件写在文件开头，见[决策 D-29](../../decisions.md#d-29-先让受邀的成年人用网页打字聊天其他暂缓)。代码和已有证据保留，开关保持关闭。
 
 先在隔离评估中验证 Letta 身份，再接内部试聊。服务端按账号和角色绑定智能体，每个会话使用独立的对话记录。[004](MOMO-US-004-persona.md) 负责风格，[005](MOMO-US-005-attunement.md) 负责短期倾听，[108](../memory/MOMO-US-108-projection.md) 负责副本的生命周期。仅启用 Letta 的候选版需要本故事。
 

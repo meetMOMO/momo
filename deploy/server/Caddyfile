@@ -1,4 +1,4 @@
-# The page, the API and the certificate (MOMO-US-402). There is no access log.
+# The page, the API and the certificate (MOMO-US-402), and the console beside them (MOMO-US-501). There is no access log.
 {
 	admin off
 	# Browsers name nobody when they open an address, so the certificate has to be chosen for them.
@@ -12,14 +12,20 @@
 	}
 }
 
-{$MOMO_DOMAIN} {
-	import certificate-{$MOMO_CERTIFICATE}.caddy
+(guarded) {
 	header {
 		-Server
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options nosniff
 		X-Frame-Options DENY
 		Referrer-Policy no-referrer
+	}
+}
+
+{$MOMO_DOMAIN} {
+	import certificate-{$MOMO_CERTIFICATE}.caddy
+	import guarded
+	header {
 		Permissions-Policy "microphone=(self), camera=(), geolocation=()"
 		# Voice detection compiles WebAssembly and starts its audio worklet from a blob. Recordings play from one too.
 		Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self' blob: data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
@@ -73,6 +79,8 @@
 		respond "Not found" 404
 	}
 }
+
+import console-{$MOMO_CONSOLE}.caddy
 
 # For the health check inside the container. This port is not published.
 http://:8080 {

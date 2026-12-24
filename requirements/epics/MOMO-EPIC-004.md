@@ -9,7 +9,7 @@ title: 可独立关闭的问候和语音
 
 ## 范围边界
 
-文本内测版保持原有范围，文本试聊显式关闭两项。[站内问候 301](../stories/beta/MOMO-US-301-greeting.md) 和[回复朗读 302](../stories/beta/MOMO-US-302-speech.md) 各按[渠道启用条件](../verification-report.md#渠道启用条件)单独验收和启用。不包含站外推送、声音克隆或实时打断朗读。
+文本内测版保持原有范围，文本试聊显式关闭两项。[站内问候 301](../stories/beta/MOMO-US-301-greeting.md) 和[回复朗读 302](../stories/beta/MOMO-US-302-speech.md) 各按[渠道启用条件](../verification-report.md#渠道启用条件)单独验收和启用。其中 301 自 2026-12-24 起[暂缓](../roadmap.md#暂缓的故事)。不包含站外推送、声音克隆或实时打断朗读。
 
 语音输入、本机朗读试听和声纹（303–307）自 2026-12-21 归入[本机语音实验](MOMO-EPIC-006.md)，不计入本史诗的进度。
 

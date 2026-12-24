@@ -127,6 +127,20 @@
       "when": 1798102753652,
       "tag": "0017_told_waits",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798112328109,
+      "tag": "0018_invited_signup",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798113353851,
+      "tag": "0019_admin_console",
+      "breakpoints": true
     }
   ]
 }

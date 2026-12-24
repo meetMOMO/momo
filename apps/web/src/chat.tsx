@@ -11,11 +11,22 @@ import { GuideHelpButton, PhraseGuide, type GuideTarget } from './phrase-guide';
 import { MessageLog, PendingMessage, ReplyMessage } from './chat-messages';
 import { messageForDraft, reconcileDraft, type Draft } from './chat-draft';
 import { Onboarding } from './onboarding';
+import {
+  AgreeNotice,
+  firstRecoveryCode,
+  NewPasswordForm,
+  RecoverForm,
+  RecoveryCodeCard,
+  RecoveryCodePanel,
+  useNotice
+} from './access';
 import { accountCopy } from './account-copy';
+import { accessCopy, signupCopy } from '@meetmomo/momo-wording';
 import { PasswordPanel } from './password-panel';
 import { DevicesPanel } from './devices-panel';
 import { devicesCopy } from './devices-copy';
 import { onboardingText } from './onboarding-copy';
+import { SignupForm, useSignup } from './signup';
 import { SpeakerVerifier } from './speaker-verification';
 import { removeSpeakerIdentityConversation } from './speaker-storage';
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
@@ -24,6 +35,7 @@ import {
   ArrowUp,
   Brain,
   KeyRound,
+  LifeBuoy,
   MonitorSmartphone,
   LoaderCircle,
   LogOut,
@@ -54,16 +66,36 @@ function Login({
   refresh,
   models,
   language,
-  expired
+  expired,
+  restricted
 }: {
   refresh: () => void;
   models: ModelSelection;
   language: UiLanguage;
   expired: boolean;
+  // Logged in, but with a temporary password (MOMO-US-502).
+  restricted: boolean;
 }) {
   const [error, setError] = useState<UiKey | 'limited'>();
   const [forgot, setForgot] = useState(false);
-  // A server takes no registration (MOMO-US-401).
+  // A server takes registrations only with an invitation, in a form of its own (MOMO-US-404).
+  const invited = useSignup();
+  const [signingUp, setSigningUp] = useState(false);
+  // What stands between a password and the chat: a password of one's own, and a look at the recovery code.
+  const [step, setStep] = useState<'new-password' | 'recover' | { code: string; signedIn: boolean } | undefined>(
+    restricted ? 'new-password' : undefined
+  );
+  const [recovered, setRecovered] = useState(false);
+  function enter() {
+    announceChange();
+    refresh();
+  }
+  // Only a server hands the code out unasked. On a developer's machine it is in the menu.
+  async function welcome() {
+    const code = serverBuild ? await firstRecoveryCode() : undefined;
+    if (code) setStep({ code, signedIn: true });
+    else enter();
+  }
   const [register, setRegister] = useState(localChat && !serverBuild);
   // Testing `serverBuild` here and below keeps the simulated chat's test accounts out of the server bundle.
   const [testUser, setTestUser] = useState(serverBuild ? '' : 'synthetic-a');
@@ -75,13 +107,13 @@ function Login({
     setBusy(true);
     setError(undefined);
     try {
-      await api('/login', 'POST', {
+      const { newPassword } = await api<{ newPassword?: true }>('/login', 'POST', {
         user: data.get('user'),
         password: data.get('password'),
         ...(localChat ? { register, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone } : {})
       });
-      announceChange();
-      refresh();
+      if (newPassword) setStep('new-password');
+      else await welcome();
     } catch (e) {
       // The same wording for a known and an unknown name: the limit never says whether the account exists.
       if (e instanceof RequestError && e.status === 429) setError('limited');
@@ -93,6 +125,38 @@ function Login({
       setBusy(false);
     }
   }
+  if (step || (serverBuild && signingUp))
+    return (
+      <div className="login-panel">
+        <div className="login-heading">
+          <img src="/momo.svg" alt="" width="40" />
+          <LanguagePicker language={language} />
+        </div>
+        {step === 'new-password' ? (
+          <NewPasswordForm language={language} done={() => void welcome()} expire={enter} />
+        ) : step === 'recover' ? (
+          <RecoverForm
+            language={language}
+            done={code => setStep({ code, signedIn: false })}
+            back={() => setStep(undefined)}
+          />
+        ) : step ? (
+          <RecoveryCodeCard
+            language={language}
+            code={step.code}
+            done={() => {
+              setStep(undefined);
+              if (step.signedIn) return enter();
+              setRecovered(true);
+              setForgot(false);
+              setRegister(false);
+            }}
+          />
+        ) : (
+          <SignupForm language={language} done={() => void welcome()} back={() => setSigningUp(false)} />
+        )}
+      </div>
+    );
   return (
     <form className="login-panel" onSubmit={login}>
       <div className="login-heading">
@@ -167,7 +231,8 @@ function Login({
           </small>
         </label>
       )}
-      {expired && !error && <p role="status">{accountCopy[language].expired}</p>}
+      {expired && !error && !recovered && <p role="status">{accountCopy[language].expired}</p>}
+      {recovered && !error && <p role="status">{accessCopy[language].recover.done}</p>}
       {error && <p role="alert">{error === 'limited' ? accountCopy[language].limited : uiText(language, error)}</p>}
       <button className="btn primary" disabled={busy}>
         {register ? uiText(language, 'createAccount') : uiText(language, 'login')}
@@ -183,12 +248,21 @@ function Login({
           {accountCopy[language].forgot.lines.map(line => (
             <p key={line}>{line}</p>
           ))}
+          <button type="button" className="login-toggle" onClick={() => setStep('recover')}>
+            {accessCopy[language].recover.open}
+          </button>
           <button type="button" className="login-toggle" onClick={() => setForgot(false)}>
             {accountCopy[language].forgot.close}
           </button>
         </section>
       )}
-      {serverBuild ? null : localChat ? (
+      {serverBuild ? (
+        invited && (
+          <button type="button" className="login-toggle" disabled={busy} onClick={() => setSigningUp(true)}>
+            {signupCopy[language].open}
+          </button>
+        )
+      ) : localChat ? (
         <button
           type="button"
           className="login-toggle"
@@ -240,6 +314,8 @@ function Transcript({
   openGuide,
   spoke,
   openProtection,
+  notice,
+  agreed,
   changedElsewhere
 }: {
   id: string;
@@ -271,6 +347,9 @@ function Transcript({
   // A message was accepted. Lets the page offer the one reminder to someone who skipped the explanation.
   spoke: (client: string) => void;
   openProtection: () => void;
+  notice: string;
+  // Whether the person has agreed to the current notice. Until then the server takes no message (MOMO-US-503).
+  agreed: boolean;
   // Another phone or page changed the companion or the list of conversations. Must stay the same function.
   changedElsewhere: () => void;
 }) {
@@ -547,7 +626,7 @@ function Transcript({
     const next = reconcileDraft(saved, history);
     if (next !== saved) saveDraft(next);
   }, [history, saved, sending, restoring, saveDraft]);
-  const canSend = !sending && !!draft.trim() && (!hasModelStatus || model?.state === 'ready');
+  const canSend = agreed && !sending && !!draft.trim() && (!hasModelStatus || model?.state === 'ready');
   function postTurn(message: ReturnType<typeof messageForDraft>, signal?: AbortSignal) {
     const body = model?.provider === 'openai' ? { ...message, externalModel: model.model } : message;
     if (audible) submitted.current.set(message.client_message_id, Date.now());
@@ -642,6 +721,13 @@ function Transcript({
         models.recheck();
         return;
       }
+      if (e instanceof RequestError && e.code === 'notice_needed') {
+        // The notice changed while this page was open. Reading the account again brings it up.
+        submitted.current.delete(message.client_message_id);
+        saveDraft({ ...saved, retry: undefined });
+        changedElsewhere();
+        return;
+      }
     } finally {
       if (!signal?.aborted) checkTurn();
       setSending(false);
@@ -693,7 +779,7 @@ function Transcript({
             hasModelStatus && <ModelPicker models={models} language={language} />
           )}
         </div>
-        <ProtectionNotice language={language} open={openProtection} />
+        <ProtectionNotice language={language} text={notice} open={openProtection} />
         {offline && <p role="status">{uiText(language, 'recovering')}</p>}
         <MessageLog history={history} sending={sending} language={language}>
           {!history ? (
@@ -936,6 +1022,9 @@ export default function Chat() {
   }).current;
   const [editing, setEditing] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
+  const [renewingCode, setRenewingCode] = useState(false);
+  const [restricted, setRestricted] = useState(false);
+  const notice = useNotice(language);
   const [devicesOpen, setDevicesOpen] = useState(false);
   const [protectionOpen, setProtectionOpen] = useState(false);
   const rest = useRestReminder(account?.user);
@@ -996,6 +1085,8 @@ export default function Chat() {
     setSpeech({ available: false, enabled: false, mode: localChat ? 'local' : 'synthetic' });
     setEditing(false);
     setChangingPassword(false);
+    setRenewingCode(false);
+    setRestricted(false);
     setProtectionOpen(false);
     setMenuOpen(false);
     setInspectorOpen(false);
@@ -1112,7 +1203,9 @@ export default function Chat() {
         setActiveThreads({});
         setCallThreads({});
         accountUser.current = undefined;
+        setRestricted(e instanceof RequestError && e.code === 'new_password_needed');
         setAccount(null);
+        if (e instanceof RequestError && e.code === 'new_password_needed') return;
         if (e instanceof RequestError && e.status === 401 && expiredUser.current) return;
         expiredUser.current = undefined;
         setExpired(false);
@@ -1270,7 +1363,14 @@ export default function Chat() {
       {account === undefined ? (
         uiText(language, 'connecting')
       ) : !account ? (
-        <Login refresh={reloadAccount} models={models} language={language} expired={expired} />
+        <Login
+          key={String(restricted)}
+          refresh={reloadAccount}
+          models={models}
+          language={language}
+          expired={expired}
+          restricted={restricted}
+        />
       ) : (
         <div className="chat-frame" data-guide={guide ? 'open' : undefined}>
           <aside ref={sidebar} className="chat-sidebar" data-open={menuOpen || undefined}>
@@ -1417,6 +1517,12 @@ export default function Chat() {
                       {accountCopy[language].password.open}
                     </button>
                   )}
+                  {localChat && (
+                    <button onClick={() => setRenewingCode(true)}>
+                      <LifeBuoy size={16} />
+                      {accessCopy[language].code.open}
+                    </button>
+                  )}
                   <button className="logout" onClick={logout}>
                     <LogOut size={16} />
                     <span>{uiText(language, 'logout', { user: account.user.replace(/^local:/, '') })}</span>
@@ -1482,7 +1588,26 @@ export default function Chat() {
               close={() => setChangingPassword(false)}
             />
           )}
+          {renewingCode && (
+            <RecoveryCodePanel
+              key={account.user}
+              language={language}
+              expire={() => refresh(401)}
+              close={() => setRenewingCode(false)}
+            />
+          )}
           <section className="chat-center" aria-label={uiText(language, 'chat')}>
+            {account.agreed === false && (
+              <AgreeNotice
+                key={account.user}
+                language={language}
+                agreed={() => {
+                  setAccount(previous => previous && { ...previous, agreed: true });
+                  announceChange('agent');
+                }}
+                expire={() => refresh(401)}
+              />
+            )}
             {pending && (
               <PendingNotice
                 pending={pending}
@@ -1506,7 +1631,7 @@ export default function Chat() {
                 ) : (
                   <p>{uiText(language, 'syntheticAssistant')}</p>
                 )}
-                <ProtectionNotice language={language} open={() => setProtectionOpen(true)} />
+                <ProtectionNotice language={language} text={notice} open={() => setProtectionOpen(true)} />
                 {account.onboarding === 'pending' ? (
                   <Onboarding
                     language={language}
@@ -1562,6 +1687,8 @@ export default function Chat() {
                   openGuide={openGuide}
                   spoke={client => void spoke(client)}
                   openProtection={() => setProtectionOpen(true)}
+                  notice={notice}
+                  agreed={account.agreed !== false}
                   changedElsewhere={changedElsewhere}
                 />
               );

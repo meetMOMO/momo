@@ -1,0 +1,20 @@
+{
+  "name": "@meetmomo/momo-admin",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@meetmomo/momo-wording": "workspace:*",
+    "@tanstack/react-query": "5.108.7",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-router": "8.5.4"
+  },
+  "devDependencies": {
+    "@meetmomo/momo-core": "workspace:*",
+    "@playwright/test": "1.66.0",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "vite": "8.4.4"
+  }
+}

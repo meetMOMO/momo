@@ -1,14 +1,15 @@
 ---
 id: MOMO-US-306
 title: 连续聊天时只听我的声音
-status: In Review
+status: Deferred
 priority: Medium
 epic: MOMO-EPIC-006
 created: 2026-12-20
-updated: 2026-12-21
+updated: 2026-12-24
 tags: [beta, voice, speaker-verification, privacy]
 dependsOn: [MOMO-US-304]
 signoff: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+blockedBy: 声纹优先级低。第一批真人用上连续聊天，并且旁人误入成为实际问题时再恢复
 ---
 
 # 连续聊天时只听我的声音
@@ -16,6 +17,8 @@ signoff: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
 作为试聊者，我希望通话时能开启「只听我的声音」。比如我说完「我搬到杭州了」，身边的人接着说「我还在苏州」，我希望 Momo 跳过那句话，等我继续说，别把旁人的住址记成我的。
 
 ## 范围边界
+
+**2026-12-24 起暂缓。** 原因和恢复条件写在文件开头，见[决策 D-29](../../decisions.md#d-29-先让受邀的成年人用网页打字聊天其他暂缓)。代码和已有证据保留，开关保持关闭。
 
 仅在本机开发环境用虚构账号验证。每次[连续聊天 304](MOMO-US-304-continuous-voice.md)前可单独选择，默认关闭。开启后先由我主动录入本次通话的声音，登记完成前不自动发送。[单段录音 303](MOMO-US-303-voice-input.md)、打字和[回复朗读 305](MOMO-US-305-local-tts.md)保持原有行为。
 
@@ -54,4 +57,4 @@ signoff: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
 
 ## 依据
 
-[所属史诗](../../epics/MOMO-EPIC-006.md) · [本机语音验证计划](../../roadmap.md#本机语音验证) · [连续试聊](MOMO-US-304-continuous-voice.md#连续试聊) · [数据生命周期](../../../docs/data-lifecycle.md) · [ONNX 模型文件](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models)
+[所属史诗](../../epics/MOMO-EPIC-006.md) · [本机语音验证计划](../../plans/2026-12-22-roadmap.md#本机语音验证) · [连续试聊](MOMO-US-304-continuous-voice.md#连续试聊) · [数据生命周期](../../../docs/data-lifecycle.md) · [ONNX 模型文件](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models)

@@ -3,7 +3,7 @@ import { protection, type ComplaintCategory, type ComplaintKind, type ComplaintR
 import type { Transaction } from './index.js';
 
 // Complaints, appeals and exit requests (MOMO-US-013 AC5). The text is the user's own and is only ever returned to
-// them, in their export, or to an operator reading the table. It is not an input to anything else.
+// them, in their export, or to whoever answers it in the console. It is not an input to anything else.
 type Account = { user_id: string };
 type Row = {
   id: string;
@@ -13,6 +13,9 @@ type Row = {
   body: string | null;
   created_at: Date | string;
   due_at: Date | string;
+  source: ComplaintRecord['source'];
+  answer: string | null;
+  answered_at: Date | string | null;
 };
 const iso = (value: Date | string) => new Date(value).toISOString();
 export const complaintRecord = (r: Row): ComplaintRecord => ({
@@ -22,7 +25,10 @@ export const complaintRecord = (r: Row): ComplaintRecord => ({
   state: r.state,
   text: r.body,
   created_at: iso(r.created_at),
-  due_at: iso(r.due_at)
+  due_at: iso(r.due_at),
+  source: r.source,
+  answer: r.answer,
+  answered_at: r.answered_at === null ? null : iso(r.answered_at)
 });
 
 // The caller holds the account lock, so two windows cannot both pass the daily limit. Undefined means the limit.
@@ -49,16 +55,28 @@ export async function fileComplaint(
   return { id: row!.id, due_at: due.toISOString(), days: protection.complaintResponseDays };
 }
 
+// With the appeals made on a safety notice, which live with the reply they are about and are answered the same way
+// (MOMO-US-505). Newest first.
 export async function listComplaints(tx: Transaction, user: string): Promise<ComplaintRecord[]> {
+  const days = protection.complaintResponseDays;
   const rows = (
     await tx.execute<Row>(
-      sql`select id,kind,category,state,body,created_at,due_at from complaints where user_id=${user} order by created_at desc,id`
+      sql`select 'form' as source,id,kind,category,state,body,created_at,due_at,answer,answered_at
+            from complaints where user_id=${user}
+          union all
+          select 'notice',f.id,'appeal','content',case when f.answered_at is null then 'received' else 'resolved' end,null,
+            f.created_at,f.created_at+${days}*interval '1 day',f.answer,f.answered_at
+            from reply_feedback f join turns t on t.id=f.turn_id
+            where f.user_id=${user} and f.appeal and t.state='committed' and t.removed_at is null
+          order by created_at desc,id`
     )
   ).rows;
   return rows.map(complaintRecord);
 }
 
-// A full deletion removes what the user wrote and keeps the receipt: number, kind, category, state and dates.
+// A full deletion removes what the user wrote and what they were answered, and keeps the receipt: number, kind, category, state and dates.
 export async function clearComplaintText(tx: Transaction, user: string) {
-  await tx.execute(sql`update complaints set body=null where user_id=${user} and body is not null`);
+  await tx.execute(
+    sql`update complaints set body=null,answer=null where user_id=${user} and (body is not null or answer is not null)`
+  );
 }

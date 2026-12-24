@@ -1,9 +1,7 @@
 import type { UiLanguage, Wording } from './language.js';
 
 // Wording for the account lifecycle (MOMO-US-014). Plain data, so a test can compare both languages field by field.
-// The "forgot password" outcome is the product owner's decision and is still pending. Until it is made, the page
-// says a local account cannot be recovered and what that means for its data. Changing the decision means changing
-// `forgot` here and nothing else: there is no recovery request on the server.
+// A local account has a recovery code as well (MOMO-US-509). Without it and the password nobody gets in again.
 type Copy = {
   expired: string;
   limited: string;
@@ -31,9 +29,9 @@ const table: Record<UiLanguage, Copy> = {
       open: '忘了口令？',
       title: '忘了口令怎么办',
       lines: [
-        '本机账号的口令无法找回，也没有重置口令的入口，没有口令你就无法再登录这个账号。口令只用来验证登录，不是对话和记忆的加密密钥。',
-        '这个账号的数据仍保存在本机，按保留规则处理，只是你自己打不开了。你可以用新的名字创建一个新账号，新账号看不到旧账号的任何内容。',
-        '旧账号的数据会一直保留，目前没有不输入口令就能清除它的办法，也没有自助找回。是否提供其他办法由产品负责人决定。'
+        '有恢复码的话，可以用它设新口令，原来的对话和记忆都还在。',
+        '恢复码也丢了，这个账号就登录不了了。它的数据仍保存在本机，按保留规则处理，只是你自己打不开。口令只用来验证登录，不是对话和记忆的加密密钥。',
+        '你可以用新的名字创建一个新账号，新账号看不到旧账号的任何内容。'
       ],
       close: '知道了'
     },
@@ -66,9 +64,9 @@ const table: Record<UiLanguage, Copy> = {
       open: 'Forgot your password?',
       title: 'If you forgot your password',
       lines: [
-        'A local account password cannot be recovered, and there is no reset. Without it you cannot log in to this account again. The password only verifies your login. It is not the key that encrypts your conversations or memory.',
-        'The data stays on this machine and is handled under the retention rules, but you cannot open it. You can create a new account with another name. It cannot see anything from the old one.',
-        'The old account’s data is kept, and there is currently no way to clear it without the password, and no self-service recovery. Whether another way is offered is the product owner’s decision.'
+        'If you have your recovery code, you can set a new password with it. Your conversations and memory stay.',
+        'Without the code you cannot log in to this account again. Its data stays on this machine and is handled under the retention rules, but you cannot open it. The password only verifies your login. It is not the key that encrypts your conversations or memory.',
+        'You can create a new account with another name. It cannot see anything from the old one.'
       ],
       close: 'Got it'
     },
@@ -96,24 +94,24 @@ const table: Record<UiLanguage, Copy> = {
   }
 };
 
-// On a server nobody can recover or reset a password yet: whoever opened the account can only open another one. Story 502
-// adds the reset, and this wording changes with it.
+// Whether staff can still reset a password depends on the debug switch (MOMO-US-502, 508), so this promises only that
+// somebody can be asked.
 export const accountWording: Wording<typeof table> = {
   table,
   server: {
     'zh-CN': {
       forgot: {
         lines: [
-          '现在还不能找回口令，也不能重设。',
-          '可以请帮你开账号的人再开一个新账号。新账号看不到原来的对话和记忆，原来的内容还留在服务器上。'
+          '有恢复码的话，可以用它设新口令，原来的对话和记忆都还在。',
+          '恢复码也丢了，可以联系邀请你的人。口令和恢复码都没有时，账号可能就找不回来了。'
         ]
       }
     },
     en: {
       forgot: {
         lines: [
-          'A password cannot be recovered or reset yet.',
-          'The person who opened your account can open a new one for you. It cannot see your earlier conversations and memory, which stay on the server.'
+          'If you have your recovery code, you can set a new password with it. Your conversations and memory stay.',
+          'If you lost the code too, contact the person who invited you. Without the password and the code, the account may be gone for good.'
         ]
       }
     }

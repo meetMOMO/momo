@@ -28,6 +28,7 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
       rows: [guard]
     } = await tx.execute<{ isolated: boolean }>(sql`select current_database() like 'momo_restore_%'
     and not has_database_privilege('momo_api',current_database(),'connect') and not has_database_privilege('momo_worker',current_database(),'connect')
+    and not exists(select 1 from pg_roles where rolname='momo_console' and has_database_privilege(oid,current_database(),'connect'))
     and not exists(select 1 from pg_stat_activity where datname=current_database() and pid<>pg_backend_pid() and backend_type='client backend') as isolated`);
     if (!guard?.isolated) throw Error('restore must be isolated');
     const base = (await tx.execute<Anchor>(sql`select seq::int,digest from recovery.head for update`)).rows[0];
@@ -37,12 +38,16 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
     await tx.execute(sql`alter table conversations disable trigger record_revoke`);
     await tx.execute(sql`alter table deletions disable trigger record_erasure`);
     await tx.execute(sql`alter table relations disable trigger record_agent_color`);
+    await tx.execute(sql`alter table accounts disable trigger record_disabled`);
+    await tx.execute(sql`alter table local_credentials disable trigger record_credential`);
     for (const entry of changes) {
       const { op, data: d } = JSON.parse(entry.record);
       const user = d.user_id;
-      if (!user || !['erase', 'revoke', 'access', 'agent-color'].includes(op)) throw Error('unsupported change');
+      if (!user || !['erase', 'revoke', 'access', 'agent-color', 'credential', 'disabled'].includes(op))
+        throw Error('unsupported change');
       await tx.execute(sql`insert into recovery.journal values(${entry.seq},${entry.record},${entry.digest})`);
-      await tx.execute(sql`insert into accounts(user_id) values(${user}) on conflict do nothing`);
+      // When it was opened is not in the register, so that stays unknown.
+      await tx.execute(sql`insert into accounts(user_id,created_at) values(${user},null) on conflict do nothing`);
       await tx.execute(sql`update exports set revoked_at=now(),body=null where user_id=${user}`);
       await tx.execute(sql`update audio_requests set revoked_at=now() where user_id=${user}`);
       await tx.execute(sql`update greetings set hidden_at=now(),body=null where user_id=${user} and read_at is null`);
@@ -59,6 +64,15 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
         await tx.execute(
           sql`update memory_items set state='blocked',value=null where user_id=${user} and kind='fact' and state='pending' and consent_version<>${d.memory_version}`
         );
+      } else if (op === 'disabled') {
+        await tx.execute(sql`update accounts set disabled_at=${d.disabled_at} where user_id=${user}`);
+      } else if (op === 'credential') {
+        // The backup may hold an older password or recovery code. The newer one is not in the register, so neither
+        // works any more: the account needs its recovery code or a temporary password (MOMO-US-502, 509).
+        await tx.execute(sql`update local_credentials set version=${d.version},temporary=null,
+          verifier=repeat(md5(gen_random_uuid()::text||gen_random_uuid()::text),4) where user_id=${user} and version<${d.version}`);
+        await tx.execute(sql`update local_credentials set recovery_version=${d.recovery_version},recovery_salt=null,recovery_verifier=null
+          where user_id=${user} and recovery_version<${d.recovery_version}`);
       } else if (op === 'revoke') {
         await tx.execute(
           sql`update conversations set revoked_at=now(),login_id=null,client=null,client_name=null where user_id=${user} and id=${d.id}`
@@ -115,6 +129,11 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
           );
         else if ((kind === 'person' || kind === 'trait') && item)
           await tx.execute(sql`delete from memory_items where user_id=${user} and kind=${kind} and id=${item}::uuid`);
+        // People added by hand rest on no message, so only the choice itself says which ones went.
+        if (kind === 'people')
+          await tx.execute(sql`delete from manual_people where user_id=${user} and created_at<=${d.created_at}`);
+        else if (kind === 'person' && item)
+          await tx.execute(sql`delete from manual_people where user_id=${user} and id=${item}::uuid`);
         await dropSources(tx, user, Array.isArray(d.sources) ? d.sources : []);
         if (!full)
           await tx.execute(sql`update relations r set agent_profile=agent_profile-'companionFavoriteColor'-'companionFavoriteColorSource',agent_version=agent_version+1
@@ -131,8 +150,10 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
           await tx.execute(sql`delete from emotion_changes where user_id=${user}`);
           await tx.execute(sql`delete from login_sessions where user_id=${user}`);
           await tx.execute(sql`delete from local_credentials where user_id=${user}`);
+          await tx.execute(sql`delete from registrations where user_id=${user}`);
+          await tx.execute(sql`delete from manual_people where user_id=${user}`);
           await tx.execute(sql`delete from greetings where user_id=${user}`);
-          await tx.execute(sql`update complaints set body=null where user_id=${user}`);
+          await tx.execute(sql`update complaints set body=null,answer=null where user_id=${user}`);
           await tx.execute(
             sql`update conversations set revoked_at=now(),login_id=null,client=null,client_name=null where user_id=${user}`
           );
@@ -152,11 +173,15 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
     // The register does not say which logins were stopped after the backup. Bringing one back could let a lost phone in
     // again, so everyone logs in once more and devices are bound again (MOMO-US-601).
     await tx.execute(sql`delete from login_sessions`);
+    // The same for what operators handed out or switched on (MOMO-US-404).
+    await tx.execute(sql`select admin.after_restore()`);
     await tx.execute(sql`update recovery.head set seq=${trusted.seq},digest=${trusted.digest}`);
     await tx.execute(sql`alter table accounts enable trigger record_access`);
     await tx.execute(sql`alter table conversations enable trigger record_revoke`);
     await tx.execute(sql`alter table deletions enable trigger record_erasure`);
     await tx.execute(sql`alter table relations enable trigger record_agent_color`);
+    await tx.execute(sql`alter table accounts enable trigger record_disabled`);
+    await tx.execute(sql`alter table local_credentials enable trigger record_credential`);
     await tx.execute(sql`select maintain_retention()`);
   });
   await db.execute(sql`reindex table memory_items`);

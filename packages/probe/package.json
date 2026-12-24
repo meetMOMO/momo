@@ -5,7 +5,8 @@
   "exports": {
     ".": "./dist/index.js",
     "./log": "./dist/log.js",
-    "./profile": "./dist/profile.js"
+    "./profile": "./dist/profile.js",
+    "./secret": "./dist/secret.js"
   },
   "dependencies": {
     "@hono/zod-validator": "0.9.1",

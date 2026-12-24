@@ -13,11 +13,11 @@ title: 本机语音实验
 
 非目标：不向真实用户提供。要作为渠道开放时，按[渠道启用条件](../verification-report.md#渠道启用条件)和[回复朗读 302](../stories/beta/MOMO-US-302-speech.md) 另行验收。
 
-顺序：[需求评审 R13](../plans/2026-12-17-requirements-review.md#r13-首周范围蔓延) 建议人工试聊有反馈前不再新增 Beta 工作。[人工试聊 207](../stories/release/MOMO-US-207-chat-review.md) 至今没有逐轮反馈。是否暂停这五条、何时恢复，由产品负责人决定并写入[路线图](../roadmap.md#本机语音验证)。
+2026-12-24 起，305、306 和 307 [暂缓](../roadmap.md#暂缓的故事)。303 和 304 保留，因为[服务器版语音 405](../stories/server/MOMO-US-405-server-asr.md) 用的是同一套行为。[人工试聊 207](../stories/release/MOMO-US-207-chat-review.md) 有反馈前，不新增这里的工作，见[需求评审 R13](../plans/2026-12-17-requirements-review.md#r13-首周范围蔓延)。
 
 ## 本机回复朗读
 
-[回复朗读 302](../stories/beta/MOMO-US-302-speech.md) 规定哪些回复可以朗读、何时停止和怎样验收。[本机朗读 305](../stories/beta/MOMO-US-305-local-tts.md) 用同一音色验证 Momo 能否跟上用户从报喜到失落的变化，同时测量等待时间。按[本机语音验证计划](../roadmap.md#本机语音验证)单独记录候选结果，打字即可参与试听。
+[回复朗读 302](../stories/beta/MOMO-US-302-speech.md) 规定哪些回复可以朗读、何时停止和怎样验收。[本机朗读 305](../stories/beta/MOMO-US-305-local-tts.md) 用同一音色验证 Momo 能否跟上用户从报喜到失落的变化，同时测量等待时间。按[本机语音验证计划](../plans/2026-12-22-roadmap.md#本机语音验证)单独记录候选结果，打字即可参与试听。
 
 ## 本机语音输入
 
