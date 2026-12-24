@@ -130,7 +130,7 @@ export function composeApi(app: Hono, db: Database, config: Config) {
   function voiceDesk(engine: Engine, wake: (user: string) => void, notices?: string) {
     const desk = callDesk(engine, wake);
     desks.push(desk);
-    const texts = noticeTexts(engine.support?.region ?? 'unknown', engine.support?.line, engine.hosted);
+    const texts = noticeTexts(engine.support?.region ?? 'unknown', engine.support?.line, !!engine.hosted);
     const shelf = noticeShelf(texts, notices);
     return { desk, shelf, rest: restTimer(engine, shelf) };
   }
