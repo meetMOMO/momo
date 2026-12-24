@@ -11,7 +11,10 @@ const server = (process.env.MOMO_APP_SERVER ?? (release ? '' : 'http://localhost
 if (!URL.canParse(server) || new URL(server).origin !== server)
   throw new Error('MOMO_APP_SERVER 要写成 https://momo.example.com 这样，后面不带路径');
 if (release && !server.startsWith('https:')) throw new Error('发出去的 App 只能连 https 的服务器');
-if (release && /^(?:localhost|127\.|10\.|192\.168\.|\[)/.test(new URL(server).hostname))
+if (
+  release &&
+  /^(?:localhost|127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|\[)|\.local$/.test(new URL(server).hostname)
+)
   throw new Error('MOMO_APP_SERVER 是本机或内网地址，别人的手机连不上');
 // Goes up with every build that is handed out. The phone refuses to go back to a lower one.
 const build = Number(process.env.MOMO_APP_BUILD ?? 1);
