@@ -303,12 +303,19 @@ export function withoutNote(language: ReplyLanguage, draft: string) {
 // The message corrects something, and nothing that is stored was changed by it (MOMO-US-119). The reply may not say that it was.
 const claimsChange =
   /(?:改好|改过来|更正(?:好|过来)?|更新(?:好)?|修改(?:好)?|纠正(?:好|过来)?)了|(?:已经?|帮你|给你|这就)(?:把.{1,20})?(?:改成|改为|改到|更新|更正|修正|修改)|\b(?:i(?:['’]ve| have|['’]ll| will)?|it['’]?s been|that['’]?s been) (?:just |now )?(?:updated?|corrected?|changed?|fix(?:ed)?)\b/i;
+// What comes after a colon or on the next line is often a text the user asked for: “帮你改成周日了：……”. Only the claim goes.
+// “18:30” and “3.5” are one thing.
+const pieces = /[^]*?(?:[。！？!?]+[”’」』）)"]*\s*|\.+[”’)"]*(?:\s+|$)|[：:](?!\d)\s*|\n\s*|$)/g;
 export function withoutChange(language: ReplyLanguage, draft: string) {
   if (!claimsChange.test(draft)) return draft;
-  const kept = (draft.match(/[^。！？!?.\n]+[。！？!?.\n]*/gu) ?? []).filter(sentence => !claimsChange.test(sentence));
+  const kept = draft
+    .match(pieces)!
+    .filter(piece => !claimsChange.test(piece))
+    .join('')
+    .trim();
   return language === 'en'
-    ? `${kept.join('').trim() || 'Thanks for telling me.'} Nothing I keep was changed by this. To correct something, name it with the old and the new, such as “the dentist is on the 9th, not the 8th”.`
-    : `${kept.join('').trim() || '谢谢你告诉我。'}这句话没有改动我记着的内容。想改哪一条，就连它一起说，比如「看牙是 9 号，不是 8 号」。`;
+    ? `${kept || 'Thanks for telling me.'} Nothing I keep was changed by this. To correct something, name it with the old and the new, such as “the dentist is on the 9th, not the 8th”.`
+    : `${kept || '谢谢你告诉我。'}这句话没有改动我记着的内容。想改哪一条，就连它一起说，比如「看牙是 9 号，不是 8 号」。`;
 }
 
 // The instruction added to the model's rules for a turn that carries a note.

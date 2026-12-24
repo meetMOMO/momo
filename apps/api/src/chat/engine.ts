@@ -989,8 +989,13 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       : // MOMO-US-115: a way of asking that no rule knows. Nothing is kept then, and the reply may not say so.
         personal && mentionsKeeping(t.input)
         ? ('unkept' as const)
-        : // MOMO-US-119: it corrects something, and nothing that is kept was changed by it.
-          personal && mentionsCorrecting(t.input) && !memory.proposals.length && !memory.corrections.length
+        : // MOMO-US-119: it corrects something, and nothing that is kept was changed by it. What a device heard never does.
+          personal &&
+            mentionsCorrecting(
+              t.input,
+              history?.controlInputs.map(({ input }) => input)
+            ) &&
+            (t.remember !== 'auto' || (!memory.proposals.length && !memory.corrections.length))
           ? ('unchanged' as const)
           : undefined;
   const prompt = {
@@ -1276,6 +1281,8 @@ async function rebased(engine: Engine, t: Turn, candidate: Candidate): Promise<C
     return rows[0];
   });
   if (current?.agent_version !== update.agentVersion || update.companionFavoriteColor) throw new Changed();
+  // The mood is where it was, so something else refused this reply and would refuse the same one again, for ever.
+  if (current.version === update.version) throw new Changed();
   const { vad } = emotion(t.input, current.vad, update.at.getTime() - new Date(current.updated_at).getTime());
   return { ...candidate, update: { ...update, version: current.version, vad } };
 }
@@ -1290,6 +1297,12 @@ async function deliver(engine: Engine, t: Turn, candidate: Candidate, timings: T
     }
 }
 
+const writtenTries = 5;
+// SQLSTATE class 23: a constraint does not allow the row.
+const refused = (error: unknown) => {
+  const code = error instanceof Error ? (error.cause as { code?: unknown } | undefined)?.code : undefined;
+  return typeof code === 'string' && code.startsWith('23');
+};
 export async function executeTurn(base: Engine, t: Turn) {
   // Freeze the per-turn choice for generation, review and recovery without mutating other conversations. The page can
   // only choose the developer's own endpoint. Every other turn belongs to the configured reply model.
@@ -1298,10 +1311,11 @@ export async function executeTurn(base: Engine, t: Turn) {
   if (t.kind === 'crisis')
     void escalate(engine, t).catch(error => logger.warn('escalation_pending', { turn: t.id, error: errorCode(error) }));
   const watch = stopwatch(t);
-  for (;;) {
+  for (let tries = 1; ; tries++) {
     watch.timings.attempts = (watch.timings.attempts ?? 0) + 1;
+    let candidate: Candidate | undefined;
     try {
-      const candidate = await prepare(engine, t, watch);
+      candidate = await prepare(engine, t, watch);
       await deliver(engine, t, candidate, watch.timings);
       if (candidate.escalation)
         void escalate(engine, t).catch(error =>
@@ -1309,9 +1323,13 @@ export async function executeTurn(base: Engine, t: Turn) {
         );
       return;
     } catch (error) {
-      if (error instanceof Changed) {
-        if (!paid(engine)) continue;
-        const text = messages[replyLanguage(t.input)][engine.hosted ? 'unavailable' : 'changed'];
+      // An answer about a correction or a note is written here, and no model was asked. What it rests on has changed, so
+      // it is worked out again from what is saved now, but not for ever. The same when the database refuses to store it:
+      // the turn would fail again after every lease and hold up the conversation.
+      const written = !!(candidate?.amend || candidate?.note);
+      if (error instanceof Changed || (written && refused(error))) {
+        if (written ? tries < writtenTries : !paid(engine)) continue;
+        const text = messages[replyLanguage(t.input)][written || engine.hosted ? 'unavailable' : 'changed'];
         await commit(engine, t, { kind: 'safe', text }, watch.timings);
         return;
       }

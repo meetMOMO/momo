@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { asUser, buildExport, noteList, processJob, recallEntries, sql, takeJob } from '@meetmomo/momo-database';
+import { amendReply } from '@meetmomo/momo-core';
 import { claims, person, understandingSetup } from './understanding-fixture.ts';
 
 // What stays behind after a deletion, an expiry or a change made elsewhere. Real database, engine, worker code and routes,
@@ -177,15 +178,19 @@ const about: [string, (s: Setup) => Promise<unknown>, (s: Setup) => Promise<unkn
     }
   ])
 ];
+// “对” right after the question is told that nothing was changed. On hold, the message before asks nothing any more, and
+// with the person deleted it is gone.
+const unasked = ['停用安排', '身边的人删除'];
 for (const [name, ask, change] of about)
-  test(`119.1 · ${name}，还没回答的更正随之取消，再说「对」也照常接话`, async t => {
+  test(`119.1 · ${name}，还没回答的更正随之取消，再说「对」也照常有答复`, async t => {
     const s = await setup(t);
     await ask(s);
     assert.equal((await s.asked()).length, 1);
     await change(s);
     assert.deepEqual(await s.waiting(), []);
     assert.deepEqual(await s.asked(), []);
-    assert.equal((await s.send('对')).reply.reply, '嗯，听着呢。');
+    const answer = unasked.includes(name) ? '嗯，听着呢。' : amendReply('zh-CN', { kind: 'gone' });
+    assert.equal((await s.send('对')).reply.reply, answer);
   });
 
 test('119.1 · 别的版本改过那条以后，记忆页不再列出已经对不上的更正，随后清掉', async t => {
