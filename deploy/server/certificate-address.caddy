@@ -1,0 +1,8 @@
+# An address instead of a name. Let's Encrypt only gives those a certificate of about six days, which Caddy renews by
+# itself. The check comes in on port 80, so that port has to stay open.
+tls {
+	issuer acme {$MOMO_ACME_DIRECTORY:https://acme-v02.api.letsencrypt.org/directory} {
+		profile shortlived
+		disable_tlsalpn_challenge
+	}
+}

@@ -12,7 +12,18 @@ export const switches = {
     MOMO_LOCAL_INPUT: 'off',
     MOMO_LOCAL_SPEECH: 'off',
     MOMO_INTENT_MODEL: '',
-    MOMO_UNDERSTAND_TRIAL: ''
+    MOMO_UNDERSTAND_TRIAL: '',
+    // The batch is about the model on this machine, for the replies and for the checks (MOMO-US-408).
+    MOMO_REPLY_BASE_URL: '',
+    MOMO_REPLY_API_KEY: '',
+    MOMO_REPLY_MODEL: '',
+    MOMO_SAFETY_PROVIDER: '',
+    MOMO_SAFETY_BASE_URL: '',
+    MOMO_SAFETY_API_KEY: '',
+    MOMO_SAFETY_MODEL: '',
+    // One missing setting of each service keeps reading aloud off (MOMO-US-406, 411).
+    MINIMAX_API_KEY: '',
+    BAILIAN_TTS_API_KEY: ''
   },
   worker: { MOMO_EXTRACT_MODEL: '', MOMO_UNDERSTAND_TRIAL: '' }
 };

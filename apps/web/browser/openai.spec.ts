@@ -304,6 +304,40 @@ test('兼容无 options 的 OpenAI 状态，查询失败时不误报本机模型
   await expect(page.locator('body')).not.toContainText(/本机运行|Ollama/i);
 });
 
+// MOMO-US-408 · the reply model the operator configured is the server's default receiver, so a message names no model.
+test('外部回复模型显示为「外部」，发送不带 externalModel，仍请求预热', async ({ page }) => {
+  const state = await mockApi(page);
+  const external = { provider: 'external', model: 'qwen-plus-character', state: 'ready', warmup: true };
+  state.model = { ...external, options: [external] };
+  let warmups = 0;
+  await page.route('**/api/local/model/warmup', route => {
+    warmups++;
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto('/local/first');
+  // A stored choice for a provider that is not offered falls back to the server default.
+  await page.evaluate(() => globalThis.localStorage.setItem('momo.chat.provider', 'openai'));
+  await page.reload();
+  await expect(mainPanel(page).getByText('外部 · qwen-plus-character', { exact: true })).toBeVisible();
+  await expect.poll(() => warmups).toBeGreaterThan(0);
+  await message(page).fill('sample');
+  await message(page).press('Enter');
+  await expect(message(page)).toHaveValue('');
+  expect(state.turns).toEqual([{ client_message_id: expect.any(String), input: 'sample' }]);
+  expect(await preference(page)).toBe('openai');
+  // Beside another receiver it can be picked, and still names no model.
+  state.model = { ...external, options: [external, openai] };
+  await expect(picker(page).locator('option')).toHaveText(['外部 · qwen-plus-character', 'OpenAI · demo-cloud'], {
+    timeout: 10000
+  });
+  await picker(page).selectOption('external');
+  await message(page).fill('again');
+  await message(page).press('Enter');
+  await expect(message(page)).toHaveValue('');
+  expect(state.turns[1]).toEqual({ client_message_id: expect.any(String), input: 'again' });
+  expect(await preference(page)).toBe('external');
+});
+
 for (const mode of ['legacy', 'ollama', 'chat']) {
   test(`${mode} 无模型下拉框，保持原消息格式`, async ({ page }) => {
     const state = await mockApi(page);

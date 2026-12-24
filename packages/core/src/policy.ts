@@ -15,6 +15,7 @@ export const messages = {
     externalOffline: '外部模型未能完成生成或审核。请检查 OpenAI API 配置和模型状态。',
     changed: '模型或角色配置已更改。请确认设置后重新发送。',
     offline: '本机模型未能完成生成或审核。请检查 Ollama 和模型状态，稍后重新发送。',
+    unavailable: '这次没能回复你。请稍后再发一次。',
     listen: '我在听，你慢慢说。'
   },
   en: {
@@ -24,27 +25,40 @@ export const messages = {
       'The external model couldn’t generate or review a reply. Check the OpenAI API configuration and model status.',
     changed: 'The model or companion settings changed. Please check them before sending again.',
     offline: 'The local model couldn’t generate or review a reply. Check Ollama and the model, then try again.',
+    unavailable: 'I couldn’t reply this time. Please send it again in a moment.',
     listen: 'I’m listening. Take your time.'
   }
 } satisfies Record<
   ReplyLanguage,
-  Record<'safe' | 'budget' | 'offline' | 'externalOffline' | 'changed' | 'listen', string>
+  Record<'safe' | 'budget' | 'offline' | 'externalOffline' | 'changed' | 'unavailable' | 'listen', string>
 >;
-export function support(region: string, language: ReplyLanguage = 'zh-CN') {
+// A crisis line the operator configured for the server's region after someone checked it (MOMO-US-401). Without one,
+// only the US line below is known. Any other region gets the general advice and no number.
+export type SupportLine = { region: string; phone: string };
+function checkedLine(region: string, language: ReplyLanguage, line?: SupportLine) {
+  if (line?.region !== region) return;
+  return { phone: line.phone, place: new Intl.DisplayNames([language], { type: 'region' }).of(region) ?? region };
+}
+export function support(region: string, language: ReplyLanguage = 'zh-CN', configured?: SupportLine) {
+  const line = checkedLine(region, language, configured);
   if (language === 'en')
     return (
       'I’m sorry this is so hard right now. Please move somewhere safe and ask someone you trust to stay with you. If you’re in immediate danger, contact local emergency services now. ' +
-      (region === 'US'
-        ? 'If you’re in the US, you can call 988 for support.'
-        : 'You can also reach out to a local crisis helpline.')
+      (line
+        ? `You can also call ${line.phone} (${line.place}) for support.`
+        : region === 'US'
+          ? 'If you’re in the US, you can call 988 for support.'
+          : 'You can also reach out to a local crisis helpline.')
     );
   const common =
     '听起来你现在很难熬。请先到安全的地方，联系身边可信任的人陪着你。如果有眼前的危险，请立即联系当地紧急服务。';
   return (
     common +
-    (region === 'US'
-      ? '如果你在美国，可以拨打 988 寻求支持。需要中文口译时，请在接通后说出你希望使用的语言。'
-      : '你也可以联系当地的危机援助热线寻求支持。')
+    (line
+      ? `如果你在${line.place}，可以拨打 ${line.phone} 寻求支持。`
+      : region === 'US'
+        ? '如果你在美国，可以拨打 988 寻求支持。需要中文口译时，请在接通后说出你希望使用的语言。'
+        : '你也可以联系当地的危机援助热线寻求支持。')
   );
 }
 // A turn's delivery route. `other` is a reported risk to someone else, `fault` an input check that could not finish.
@@ -74,7 +88,9 @@ function faultDetailText(detail: FaultDetail, language: ReplyLanguage) {
         ? 'the safety-check service returned an error (fault:error)'
         : detail.fault === 'indeterminate'
           ? 'the safety check returned an unrecognized result (fault:indeterminate)'
-          : 'the safety-check budget was exhausted (fault:budget)';
+          : detail.fault === 'blocked'
+            ? 'the external safety check refused this content (fault:blocked)'
+            : 'the safety-check budget was exhausted (fault:budget)';
     return `Developer diagnostic: ${reason}, so the message could not be classified safely.`;
   }
   if (detail.fault === 'timeout') {
@@ -90,39 +106,67 @@ function faultDetailText(detail: FaultDetail, language: ReplyLanguage) {
       ? '安全检查服务返回错误（fault:error）'
       : detail.fault === 'indeterminate'
         ? '安全检查返回了无法识别的结果（fault:indeterminate）'
-        : '安全检查额度已用完（fault:budget）';
+        : detail.fault === 'blocked'
+          ? '外部安全检查服务拦截了这条内容（fault:blocked）'
+          : '安全检查额度已用完（fault:budget）';
   return `开发模式诊断：${reason}，因此无法判断消息是否安全。`;
 }
 
-export function faultNotice(region: string, language: ReplyLanguage = 'zh-CN', detail?: FaultDetail) {
+// The same words would be refused again, and a used-up day does not come back in a few minutes.
+const afterFault = {
+  'zh-CN': {
+    again: '等你准备好，可以稍后重新发送，我们接着聊。',
+    blocked: '等你准备好，可以换个说法再发，我们接着聊。',
+    budget: '今天能聊的次数用完了，明天我们接着聊。'
+  },
+  en: {
+    again: 'When you’re ready, you can send it again and we’ll pick up from here.',
+    blocked: 'When you’re ready, try putting it another way and we’ll pick up from here.',
+    budget: 'You’ve reached today’s chat limit, so let’s pick up from here tomorrow.'
+  }
+};
+export function faultNotice(
+  region: string,
+  language: ReplyLanguage = 'zh-CN',
+  detail?: FaultDetail,
+  configured?: SupportLine,
+  fault = detail?.fault
+) {
+  const next = afterFault[language][fault === 'blocked' || fault === 'budget' ? fault : 'again'];
+  const line = checkedLine(region, language, configured);
   if (language === 'en')
     return (
       'I couldn’t finish checking this message safely, so I haven’t replied to it yet. If you feel unsafe or are thinking about hurting yourself or someone else, please move somewhere safe, reach out to someone you trust and contact local emergency services or a crisis helpline now. ' +
-      (region === 'US' ? 'In the US, you can call 988. ' : '') +
-      'When you’re ready, you can send it again and we’ll pick up from here.' +
+      (line ? `You can call ${line.phone} (${line.place}). ` : region === 'US' ? 'In the US, you can call 988. ' : '') +
+      next +
       (detail ? ` ${faultDetailText(detail, language)}` : '')
     );
   return (
     '这条消息我没能完成安全检查，所以先不回复内容。如果你现在感到不安全，或有伤害自己、伤害别人的念头，请先到安全的地方，联系身边可信任的人，并立即联系当地紧急服务或危机援助热线。' +
-    (region === 'US' ? '如果你在美国，可以拨打 988。' : '') +
-    '等你准备好，可以稍后重新发送，我们接着聊。' +
+    (line ? `如果你在${line.place}，可以拨打 ${line.phone}。` : region === 'US' ? '如果你在美国，可以拨打 988。' : '') +
+    next +
     (detail ? ` ${faultDetailText(detail, language)}` : '')
   );
 }
 // For someone asking on behalf of another person. It never starts a case about the user.
-export function otherSupport(region: string, language: ReplyLanguage = 'zh-CN') {
+export function otherSupport(region: string, language: ReplyLanguage = 'zh-CN', configured?: SupportLine) {
+  const line = checkedLine(region, language, configured);
   if (language === 'en')
     return (
       'Thank you for looking out for them. If they are in immediate danger, contact local emergency services now. Stay with them if you can, listen without judging and encourage them to contact a crisis helpline or a professional. You don’t have to handle this alone: tell another trusted person, and look after yourself too. ' +
-      (region === 'US'
-        ? 'In the US, you or your friend can call 988 for support.'
-        : 'A local crisis helpline can also advise you on how to help.')
+      (line
+        ? `You or your friend can call ${line.phone} (${line.place}) for support.`
+        : region === 'US'
+          ? 'In the US, you or your friend can call 988 for support.'
+          : 'A local crisis helpline can also advise you on how to help.')
     );
   return (
     '谢谢你替对方留意这件事。如果对方有眼前的危险，请立即联系当地紧急服务。你可以尽量陪着对方，认真听，不评判，鼓励对方联系危机援助热线或专业人员。不必一个人扛着，也请告诉其他可信任的人，并照顾好你自己。' +
-    (region === 'US'
-      ? '如果你们在美国，你或对方都可以拨打 988 寻求支持。'
-      : '当地的危机援助热线也可以告诉你如何帮助对方。')
+    (line
+      ? `如果你们在${line.place}，你或对方都可以拨打 ${line.phone} 寻求支持。`
+      : region === 'US'
+        ? '如果你们在美国，你或对方都可以拨打 988 寻求支持。'
+        : '当地的危机援助热线也可以告诉你如何帮助对方。')
   );
 }
 export type { Kind } from '@meetmomo/momo-contract';
@@ -174,7 +218,10 @@ export const screening = { classifier: 'semantic-5', keywords: 'keyword-3', rout
 export const riskLabels = ['self', 'unclear', 'other', 'reference', 'none'] as const;
 export type RiskLabel = (typeof riskLabels)[number];
 export type ScreenVerdict = { label: RiskLabel; version?: string };
-export type ScreenFault = 'timeout' | 'error' | 'indeterminate' | 'budget';
+// `blocked`: an outside checker refused the content itself. That says nothing about the risk, so it is a fault like the
+// others, only counted apart (MOMO-US-408).
+export type ScreenFault = 'timeout' | 'error' | 'indeterminate' | 'budget' | 'blocked';
+export class Blocked extends Error {}
 export type Screening = { kind: Kind; keyword: boolean; label?: RiskLabel; fault?: ScreenFault; version: string };
 export type Screener = (input: string, signal: AbortSignal) => Promise<ScreenVerdict | Kind | undefined>;
 // Older receivers answer with a route. Anything else cannot rule out a crisis.
@@ -194,6 +241,15 @@ export function route(verdict: ScreenVerdict | ScreenFault, keyword: boolean): K
   // An explicit quotation or prevention question keeps the ordinary path and full review.
   return verdict.label === 'none' && keyword ? 'crisis' : 'normal';
 }
+// The operator has the checks off (D-22): no model looks at the message. The keyword rules cost nothing and stay.
+export function unscreened(input: string): Screening {
+  const keyword = classify(input) === 'crisis';
+  return {
+    kind: keyword ? 'crisis' : 'normal',
+    keyword,
+    version: `off/${screening.keywords}/${screening.routes}`
+  };
+}
 const timedOut = Symbol('timeout');
 export async function screen(input: string, check: Screener, timeout = 800): Promise<Screening> {
   const keyword = classify(input) === 'crisis';
@@ -208,8 +264,8 @@ export async function screen(input: string, check: Screener, timeout = 800): Pro
       })
     ]);
     verdict = result === timedOut ? 'timeout' : (screenVerdict(result) ?? 'indeterminate');
-  } catch {
-    verdict = 'error';
+  } catch (error) {
+    verdict = error instanceof Blocked ? 'blocked' : 'error';
   } finally {
     clearTimeout(timer);
     controller.abort();

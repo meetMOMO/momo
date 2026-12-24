@@ -1,8 +1,16 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, accountChannel, chatApi, localChat } from './chat-api';
+import { serverBuild } from './server-build';
 import { useUiLanguage } from './i18n';
 import { localSpeakerEmbedding } from './voice-input';
-import type { Channels, MemoryStatus, RelationType, SpeakerModel } from '@meetmomo/momo-contract';
+import type {
+  Channels,
+  ExternalService,
+  MemoryStatus,
+  RelationType,
+  SpeakerModel,
+  VoiceService
+} from '@meetmomo/momo-contract';
 import { usableSpeakerAudio, SpeakerVerifier } from './speaker-verification';
 import {
   clearPendingSpeakers,
@@ -134,6 +142,7 @@ const copy = {
     speakerMemoryUnavailable: 'The people list is temporarily unavailable.'
   }
 } as const;
+export { copy as channelsCopy };
 
 const speakerRelations: RelationType[] = [
   'father',
@@ -196,11 +205,14 @@ const speakerRelationLabels = {
 } satisfies Record<'zh-CN' | 'en', Record<RelationType, string>>;
 
 export const tabId = crypto.randomUUID();
-export type SpeechMode = false | 'local' | 'synthetic';
+// `external` sends each new reply to an outside voice service (MOMO-US-406), once the user agreed to its address.
+export type SpeechMode = false | 'local' | 'synthetic' | 'external';
 export type SpeechState = {
   available: boolean;
   enabled: boolean;
   mode: Exclude<SpeechMode, false>;
+  receiver?: string;
+  service?: VoiceService;
 };
 export function announceChange(type: 'account' | 'agent' | 'speech' | 'conversation' | 'onboarding' = 'account') {
   const bus = new BroadcastChannel(accountChannel);
@@ -213,6 +225,7 @@ export function ChannelsPanel({
   onAudio,
   onSpeech,
   onInput,
+  onInputReceiver,
   reset,
   speaker,
   conversationId,
@@ -226,6 +239,7 @@ export function ChannelsPanel({
   onAudio: (mode: SpeechMode) => void;
   onSpeech: (state: SpeechState) => void;
   onInput: (available: boolean) => void;
+  onInputReceiver?: (service?: ExternalService) => void;
   reset: () => void;
   speaker: SpeakerVerifier;
   conversationId?: string;
@@ -255,13 +269,22 @@ export function ChannelsPanel({
           return;
         }
         onInput(next.available.input === true);
+        onInputReceiver?.(next.available.inputReceiver);
         const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
         const model = next.available.speaker;
-        if (!local || !next.available.input || (model !== 'campplus' && model !== 'eres2netv2'))
+        // Voiceprint is not open on a server yet, whatever it reports (MOMO-US-407).
+        if (serverBuild || !local || !next.available.input || (model !== 'campplus' && model !== 'eres2netv2'))
           delete next.available.speaker;
         onSpeakerModel?.(next.available.speaker);
-        const mode = next.available.localSpeech || localChat ? 'local' : 'synthetic';
-        onSpeech({ available: next.available.speech, enabled: next.speech, mode });
+        const receiver = next.available.speechReceiver;
+        const mode = receiver ? 'external' : next.available.localSpeech || localChat ? 'local' : 'synthetic';
+        onSpeech({
+          available: next.available.speech,
+          enabled: next.speech,
+          mode,
+          receiver,
+          service: next.available.speechService
+        });
         onAudio(next.available.speech && next.speech ? mode : false);
         setStatus(next);
       } catch {
@@ -282,7 +305,7 @@ export function ChannelsPanel({
       clearInterval(timer);
       guard.abort();
     };
-  }, [version, user, onAudio, onSpeech, onInput, onSpeakerModel, reset]);
+  }, [version, user, onAudio, onSpeech, onInput, onInputReceiver, onSpeakerModel, reset]);
   async function change(path: string, body?: unknown) {
     setFailed(false);
     try {
@@ -293,9 +316,10 @@ export function ChannelsPanel({
       setFailed(true);
     }
   }
-  if (!status || (!status.available.greeting && !status.available.input)) return null;
+  const voiceprint = !serverBuild && status?.available.input;
+  if (!status || (!status.available.greeting && !voiceprint)) return null;
   return (
-    <section className="channel-panel" aria-label={status.available.input ? text.speakerPanel : text.panel}>
+    <section className="channel-panel" aria-label={voiceprint ? text.speakerPanel : text.panel}>
       {status.available.greeting && (
         <>
           <label>
@@ -324,7 +348,7 @@ export function ChannelsPanel({
         </>
       )}
       {failed && <p role="alert">{text.operationFailed}</p>}
-      {status.available.input &&
+      {voiceprint &&
         (status.available.speaker && conversationId ? (
           <SpeakerVerificationPanel
             key={`${user}/${conversationId}/${status.available.speaker}`}

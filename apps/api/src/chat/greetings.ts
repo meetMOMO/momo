@@ -1,7 +1,7 @@
 import type { InboxItem } from '@meetmomo/momo-contract';
 import { asUser, sql, finishAttempt, reserve, type Transaction } from '@meetmomo/momo-database';
 import { lockAccount, Denied, type Account } from './store.js';
-import type { Engine } from './engine.js';
+import { safetyOf, type Engine } from './engine.js';
 
 const hour = 3600000;
 const policy = 'inbox-1';
@@ -92,7 +92,7 @@ export async function greet(engine: Engine, user: string, beforeCommit?: () => P
   const call = await asUser(engine.db, user, async tx => {
     if (!(await current(tx))) return;
     const review = Promise.race([
-      engine.provider.review(message, slot.attempt.id, signal),
+      safetyOf(engine).review(message, slot.attempt.id, signal),
       new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
     ]).catch(() => null);
     return { review };

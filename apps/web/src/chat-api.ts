@@ -1,7 +1,10 @@
-// Switching between personal and synthetic chat always navigates to a new document.
-export const localChat = /^\/local(?:\/|$)/.test(window.location.pathname);
-export const chatPath = localChat ? '/local' : '/chat';
-export const chatApi = `/api${chatPath}`;
+import { serverBuild } from './server-build';
+
+// Switching between personal and synthetic chat always navigates to a new document. The server build has only the
+// personal chat, under its own page path.
+export const localChat = serverBuild || /^\/local(?:\/|$)/.test(window.location.pathname);
+export const chatPath = serverBuild ? '/c' : localChat ? '/local' : '/chat';
+export const chatApi = localChat ? '/api/local' : '/api/chat';
 export const accountChannel = localChat ? 'momo-local-account' : 'momo-account';
 
 export class RequestError extends Error {
@@ -13,7 +16,7 @@ export class RequestError extends Error {
   }
 }
 
-export async function api<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
+async function request(path: string, method: string, body?: unknown, signal?: AbortSignal) {
   const res = await fetch(`${chatApi}${path}`, {
     method,
     signal,
@@ -22,5 +25,12 @@ export async function api<T>(path: string, method = 'GET', body?: unknown, signa
     body: body === undefined ? undefined : JSON.stringify(body)
   });
   if (!res.ok) throw new RequestError(res.status, (await res.json().catch(() => null))?.error);
+  return res;
+}
+export async function api<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
+  const res = await request(path, method, body, signal);
   return res.status === 204 ? (undefined as T) : res.json();
 }
+// A sound file, played from memory.
+export const apiSound = async (path: string, body: unknown, signal?: AbortSignal) =>
+  (await request(path, 'POST', body, signal)).blob();

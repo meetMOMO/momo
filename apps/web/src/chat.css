@@ -289,6 +289,10 @@
     opacity: 0;
   }
 }
+.synthetic-voice {
+  margin-left: 8px;
+  color: var(--muted);
+}
 .reply-feedback {
   margin-top: 2px;
   max-width: 82%;
@@ -1356,8 +1360,19 @@
   grid-area: 2 / 1;
   text-wrap: pretty;
 }
-.agent-preference :is(select, input) {
+.agent-preference :is(select, input, button) {
   grid-area: 1 / 2 / 3;
+}
+div.agent-preference {
+  cursor: default;
+}
+.agent-preference .btn {
+  height: 36px;
+  min-width: 72px;
+  padding-inline: 16px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
 }
 .agent-preference select {
   width: 132px;
@@ -1434,13 +1449,13 @@
   font-size: 14px;
   font-weight: 600;
 }
-.agent-actions .btn.secondary {
+:is(.agent-actions, .agent-preference, .voice-picker) .btn.secondary {
   color: var(--ink);
   border: 1px solid var(--line);
   background: var(--surface);
   box-shadow: none;
 }
-.agent-actions .btn.secondary:hover {
+:is(.agent-actions, .agent-preference, .voice-picker) .btn.secondary:hover {
   background: var(--page);
 }
 .agent-actions .btn.primary:hover:not(:disabled) {
@@ -2047,6 +2062,9 @@
 .sidebar-annotation:hover {
   text-decoration: underline;
 }
+.sidebar-drawer {
+  display: contents;
+}
 .sidebar-settings {
   align-items: stretch;
   flex-direction: column;
@@ -2317,24 +2335,37 @@ button.design-profile:hover {
     width: 40px;
     justify-content: center;
   }
-  .sidebar-settings,
-  .chat-frame > .chat-sidebar > .new-thread {
-    display: none;
-  }
-  .chat-frame > .chat-sidebar .chat-menu {
+  .sidebar-drawer {
     display: none;
     position: absolute;
     z-index: 12;
     inset: 100% 0 auto;
     max-height: calc(100dvh - 140px);
     padding: 12px;
+    flex-direction: column;
+    gap: 12px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     border-block: 1px solid var(--line);
     border-radius: 0 0 14px 14px;
     background: var(--surface);
     box-shadow: 0 15px 30px #15234225;
   }
-  .chat-frame > .chat-sidebar[data-open] .chat-menu {
+  .chat-frame > .chat-sidebar[data-open] .sidebar-drawer {
     display: flex;
+  }
+  .chat-frame > .chat-sidebar .new-thread span {
+    display: inline;
+  }
+  /* A plain part of the drawer here, not a layer of its own. */
+  .chat-frame > .chat-sidebar .chat-menu {
+    position: static;
+    flex: none;
+    max-height: none;
+    padding: 0;
+    overflow: visible;
+    border: 0;
+    box-shadow: none;
   }
   .chat-frame > .chat-sidebar .chat-menu nav {
     min-height: 80px;

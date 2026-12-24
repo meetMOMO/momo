@@ -78,6 +78,20 @@
       "when": 1797847495929,
       "tag": "0010_reply_feedback",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797951716255,
+      "tag": "0011_server_profile",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798004937371,
+      "tag": "0012_minimax_speech",
+      "breakpoints": true
     }
   ]
 }

@@ -3,7 +3,8 @@ import { Check, ChevronDown, HelpCircle, Lightbulb, X } from 'lucide-react';
 import type { MemoryStatus } from '@meetmomo/momo-contract';
 import { api, localChat } from './chat-api';
 import { useUiLanguage, type UiLanguage } from './i18n';
-import { guideNotes, phraseGuide, type Need, type Phrase, type Rule, type RuleId } from './phrase-guide-data';
+import { guideNotes, guideSections, type Need, type Phrase, type Rule, type RuleId } from './phrase-guide-data';
+import { forBuild, serverBuild, type Wording } from './server-build';
 
 /** A location in the phrase guide that can be opened from a memory or design item. */
 export type GuideTarget = {
@@ -13,7 +14,7 @@ export type GuideTarget = {
   label?: string;
 };
 
-const copy = {
+const table = {
   'zh-CN': {
     title: '说法指南',
     close: '关闭说法指南',
@@ -85,7 +86,33 @@ const copy = {
     }
   }
 } as const;
-type Text = (typeof copy)['zh-CN'] | (typeof copy)['en'];
+// Nobody reading a server page can change its setup, so no setup instructions there.
+export const guideWording: Wording<typeof table> = {
+  table,
+  server: {
+    'zh-CN': {
+      intro: '点一个例句，它会填进输入框，改好再发。虚线框里的说法是故意认不出来的。',
+      states: { config: '不一定能用' },
+      labels: { extractModel: '识别模型', intentModel: '理解模型' },
+      hints: {
+        extractModel: '服务器没装识别模型时，这里有些说法记不下来。',
+        intentModel: '服务器没装理解模型时，不是固定说法的话认不出来。'
+      }
+    },
+    en: {
+      intro: 'Tap an example to put it in the message box, then edit and send. The dashed ones are meant to be missed.',
+      states: { config: 'may not work here' },
+      labels: { extractModel: 'Recognition model', intentModel: 'Understanding model' },
+      hints: {
+        extractModel: 'Without a recognition model on the server, some of these are not recorded.',
+        intentModel: 'Without an understanding model on the server, only set phrasings are recognized.'
+      }
+    }
+  }
+};
+const copy = forBuild(guideWording);
+const guide = guideSections(serverBuild);
+type Text = (typeof table)['zh-CN'] | (typeof table)['en'];
 
 // The switches and the time zone, as the memory page reads them. Older servers may omit the switches.
 type Settings = Partial<Pick<MemoryStatus, 'enabled' | 'events' | 'reflection' | 'people' | 'traits' | 'timezone'>>;
@@ -202,10 +229,10 @@ export function PhraseGuide({
   const choose = pick ?? (() => {});
   const targetSection =
     target?.section ??
-    (target?.rule ? phraseGuide.find(section => section.rules.some(rule => rule.id === target.rule))?.id : undefined) ??
-    (target?.need ? phraseGuide.find(section => section.needs.includes(target.need!))?.id : undefined);
-  const focusedSection = targetSection ? phraseGuide.find(section => section.id === targetSection) : undefined;
-  const sections = focusedSection ? [focusedSection] : phraseGuide;
+    (target?.rule ? guide.find(section => section.rules.some(rule => rule.id === target.rule))?.id : undefined) ??
+    (target?.need ? guide.find(section => section.needs.includes(target.need!))?.id : undefined);
+  const focusedSection = targetSection ? guide.find(section => section.id === targetSection) : undefined;
+  const sections = focusedSection ? [focusedSection] : guide;
   useEffect(() => {
     const abort = new AbortController();
     // Read again when the window regains focus, e.g. after a switch changed in another tab.

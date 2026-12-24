@@ -1,11 +1,13 @@
 import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
+import type { VoiceService } from '@meetmomo/momo-contract';
 import { asUser, type Database, type Transaction } from './index.js';
 
-export type Purpose = 'screen' | 'generation' | 'review' | 'memory' | 'greeting' | 'speech';
+export type Purpose = 'screen' | 'generation' | 'review' | 'memory' | 'greeting' | 'speech' | 'transcription';
 export type Budget = { timezone: string; total: number; user: number; features: Record<Purpose, number> };
 export type Attempt = { id: string; user: string; day: string; purpose: Purpose; estimate: number };
-export type Outcome = 'success' | 'failed' | 'cancelled' | 'unknown';
+// `blocked`: an outside service refused the content. `cancelled`: it never left. `unknown`: it may have been charged.
+export type Outcome = 'success' | 'failed' | 'blocked' | 'cancelled' | 'unknown';
 
 export function budgetDay(time: Date, timezone: string) {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -61,11 +63,52 @@ export async function reserve(
   return { id, user, day, purpose, estimate } satisfies Attempt;
 }
 
-export function finishAttempt(db: Database, a: Attempt, outcome: Outcome) {
+export function finishAttempt(db: Database, a: Attempt, outcome: Outcome, tokens?: { input: number; output: number }) {
   return asUser(db, a.user, tx =>
-    tx.execute(sql`update call_attempts set outcome=${outcome}, amount=${outcome === 'unknown' ? null : a.estimate}
+    tx.execute(sql`update call_attempts set outcome=${outcome}, amount=${outcome === 'unknown' ? null : a.estimate},
+    input_tokens=${tokens?.input ?? null},output_tokens=${tokens?.output ?? null}
     where id=${a.id} and outcome='started' and receipt is null`)
   );
+}
+
+// Reading aloud through an outside service is paid by the character (MOMO-US-406). Each service has one daily limit for
+// the whole server, and none takes from the calls a chat needs. The usage row serializes simultaneous requests.
+const characterScope = (service: VoiceService) =>
+  service === 'minimax' ? 'characters/speech' : `characters/speech/${service}`;
+export type SpeechAttempt = { id: string; user: string; day: string; service: VoiceService; characters: number };
+export async function reserveSpeech(
+  tx: Transaction,
+  user: string,
+  service: VoiceService,
+  operation: string,
+  version: string,
+  characters: number,
+  limit: number,
+  timezone: string,
+  at: Date
+) {
+  const day = budgetDay(at, timezone);
+  const scope = characterScope(service);
+  if (!Number.isSafeInteger(characters) || characters <= 0) throw new Error('invalid speech estimate');
+  await tx.execute(sql`insert into daily_usage(day,scope) values (${day},${scope}) on conflict(day,scope) do nothing`);
+  const taken = await tx.execute(sql`update daily_usage set units=units+${characters}
+    where day=${day} and scope=${scope} and units+${characters}<=${limit}`);
+  if (!taken.rowCount) return 'exhausted';
+  const id = crypto.randomUUID();
+  await tx.execute(sql`insert into call_attempts(id,user_id,operation,purpose,version,reserved_at,timezone,day,estimate,outcome)
+    values(${id},${user},${operation},'speech',${version},${at},${timezone},${day},1,'started')`);
+  return { id, user, day, service, characters } satisfies SpeechAttempt;
+}
+// Once. What the service billed replaces the estimate. An unknown amount leaves the estimate counted.
+export function finishSpeech(db: Database, a: SpeechAttempt, outcome: Outcome, characters?: number) {
+  return asUser(db, a.user, async tx => {
+    const settled =
+      await tx.execute(sql`update call_attempts set outcome=${outcome},amount=${outcome === 'unknown' ? null : 1},
+      characters=${characters ?? null} where id=${a.id} and outcome='started'`);
+    if (settled.rowCount && characters !== undefined)
+      await tx.execute(sql`update daily_usage set units=greatest(units+${characters - a.characters},0)
+        where day=${a.day} and scope=${characterScope(a.service)}`);
+  });
 }
 
 // Process a verified billing receipt against the original date. No incoming date, scope or rate is trusted.
@@ -89,10 +132,27 @@ export function settle(db: Database, user: string, id: string, receipt: string, 
   });
 }
 
+// The server profile, provisional (暂定) until the owner sets the limits. A message takes three calls, so an account gets
+// about 500 messages a day and the whole server about 10,000. A recording transcribed outside takes one
+// more, at most 90 seconds each (D-23). Steps a server does not run yet get nothing.
+export const serverBudget: Budget = {
+  timezone: 'Asia/Shanghai',
+  user: 1500,
+  total: 30000,
+  features: { screen: 10000, generation: 10000, review: 10000, memory: 0, greeting: 0, speech: 0, transcription: 5000 }
+};
 // Integer units for the local receiver. Real routes require their own upper bounds and approval.
 export const syntheticBudget: Budget = {
   timezone: 'Asia/Shanghai',
   user: 10000,
   total: 100000,
-  features: { screen: 40000, generation: 60000, review: 40000, memory: 20000, greeting: 5000, speech: 5000 }
+  features: {
+    screen: 40000,
+    generation: 60000,
+    review: 40000,
+    memory: 20000,
+    greeting: 5000,
+    speech: 5000,
+    transcription: 0
+  }
 };

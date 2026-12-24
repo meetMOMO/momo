@@ -1,7 +1,8 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { serve } from '@hono/node-server';
 import { checkDatabase, completed, connect, enqueue } from '@meetmomo/momo-database';
-import { probeApi, type Stage } from '@meetmomo/momo-probe';
+import { health, probeApi, type Stage } from '@meetmomo/momo-probe';
+import { orExit } from '@meetmomo/momo-probe/profile';
 import { composeApi } from './compose.js';
 import { loadConfig } from './config.js';
 
@@ -36,19 +37,25 @@ export async function runProbe(db: Database, mock: URL): Promise<Stage> {
 }
 
 if (import.meta.main) {
-  const config = loadConfig(process.env);
+  const config = orExit(() => loadConfig(process.env));
   const db = connect(config.database.url, config.database.poolMax);
   const mock = config.mockOrigin;
-  const app = probeApi(
-    async () => {
-      await checkDatabase(db, 'api');
-      const status = await fetch(new URL('/health/ready', mock), { signal: AbortSignal.timeout(1000) });
-      if (!status.ok) throw new Error('mock unavailable');
-    },
-    () => runProbe(db, mock)
-  );
-  const composed = composeApi(app, db, config);
-  const server = serve({ fetch: app.fetch, port: 3000 });
+  // A server has no simulated receiver to wait for and no synthetic request to run.
+  const app = config.server
+    ? health(async () => {
+        await checkDatabase(db, 'api');
+        await composed.ready();
+      })
+    : probeApi(
+        async () => {
+          await checkDatabase(db, 'api');
+          const status = await fetch(new URL('/health/ready', mock), { signal: AbortSignal.timeout(1000) });
+          if (!status.ok) throw new Error('mock unavailable');
+        },
+        () => runProbe(db, mock)
+      );
+  const composed: ReturnType<typeof composeApi> = composeApi(app, db, config);
+  const server = serve({ fetch: app.fetch, ...config.listen });
   for (const signal of ['SIGTERM', 'SIGINT'])
     process.once(signal, async () => {
       server.close();

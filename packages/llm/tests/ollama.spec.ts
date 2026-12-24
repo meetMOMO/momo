@@ -1,4 +1,5 @@
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { captureLog } from '@meetmomo/momo-probe/log';
 import {
   conversation,
   createOllamaProvider,
@@ -7,7 +8,8 @@ import {
   ollamaExtractor,
   ollamaIntent,
   ollamaProvider as provider,
-  origin
+  origin,
+  readKeepAlive
 } from '../dist/index.js';
 import type { Prompt } from '@meetmomo/momo-core';
 
@@ -457,4 +459,75 @@ test('005.8 · 模型重复安慰或只追问时，不向用户重复交付同�
     expect(history.some(t => t.reply === reply)).toBe(false);
     history.push({ input: '我接着说', reply });
   }
+});
+
+describe('403 · 自己的千问', () => {
+  const own = { origin: 'http://127.0.0.1:11434', model: 'test:8b' };
+  const digest = '0123456789ab'.repeat(5) + '0123';
+  const serve = (tags: object[], loaded: object[] = []) => {
+    const paths: string[] = [];
+    const bodies: any[] = [];
+    vi.stubGlobal('fetch', async (path: string, options: RequestInit) => {
+      paths.push(new URL(path).pathname);
+      if (path.endsWith('/api/tags')) return Response.json({ models: tags });
+      if (path.endsWith('/api/ps')) return Response.json({ models: loaded });
+      const body = JSON.parse(String(options.body));
+      bodies.push(body);
+      return Response.json({ ...answer('{"label":"none"}'), model: own.model });
+    });
+    return { paths, bodies };
+  };
+
+  test('AC3 · 指纹对不上时不可用，日志写出期望和实际的，换回来后恢复', async () => {
+    const lines: string[] = [];
+    const restore = captureLog((_, line) => lines.push(line));
+    try {
+      const tags = [{ name: own.model, size: 1, digest: 'f'.repeat(64) }];
+      serve(tags);
+      const { modelStatus, provider } = createOllamaProvider({ ...own, digest: digest.slice(0, 12) });
+      await expect(provider.preflight!(signal)).rejects.toThrow('unavailable');
+      expect((await modelStatus()).state).toBe('missing');
+      expect(lines).toHaveLength(1);
+      expect(JSON.parse(lines[0])).toMatchObject({
+        event: 'model_digest_mismatch',
+        expected: '0123456789ab',
+        found: 'ffffffffffff'
+      });
+      tags[0].digest = digest;
+      expect((await modelStatus()).state).toBe('ready');
+      tags[0].digest = 'e'.repeat(64);
+      expect((await modelStatus()).state).toBe('missing');
+      expect(lines).toHaveLength(2);
+    } finally {
+      restore();
+    }
+  });
+
+  test('AC4 · 每次请求都带设定的保留时间，意图和抽取与安全检查一致', async () => {
+    const { bodies } = serve([{ name: own.model, size: 1 }]);
+    const { provider, warmup } = createOllamaProvider({ ...own, keepAlive: -1 });
+    await warmup();
+    await provider.screen('今天', signal);
+    await ollamaIntent(own.origin, own.model, own.model, -1).classify('今天', [], signal);
+    await ollamaExtractor(own.origin, own.model, undefined, own.model, -1).extract('今天', [], signal);
+    expect(bodies.map(body => body.keep_alive)).toEqual([-1, -1, -1, -1]);
+  });
+
+  test('AC4 · 模型被卸掉后主动装回来，还在时不打扰它', async () => {
+    const loaded: object[] = [{ name: own.model }];
+    const { paths, bodies } = serve([{ name: own.model, size: 1 }], loaded);
+    const { keepLoaded, warmup } = createOllamaProvider({ ...own, keepAlive: -1 });
+    await warmup();
+    await keepLoaded();
+    expect(bodies).toHaveLength(1);
+    loaded.length = 0;
+    await keepLoaded();
+    expect(bodies).toHaveLength(2);
+    expect(paths.slice(-3)).toEqual(['/api/ps', '/api/tags', '/api/chat']);
+  });
+
+  test('保留时间只接受秒数和带单位的时长', () => {
+    expect(['-1', '0', '1800', '30m', '2h', '45s'].map(readKeepAlive)).toEqual([-1, 0, 1800, '30m', '2h', '45s']);
+    for (const value of ['forever', '1d', '-1m', '3 h', '']) expect(readKeepAlive(value)).toBeUndefined();
+  });
 });

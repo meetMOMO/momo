@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import {
+  agentEdit,
   agentInput,
   complaintCategories,
   complaintRequest,
@@ -13,7 +14,8 @@ import {
   onboardingChoice,
   onboardingHint,
   pendingReview,
-  replyFeedbackRequest
+  replyFeedbackRequest,
+  voiceSample
 } from '../dist/index.js';
 
 const id = '7d0f6a7e-3b1c-4a57-9d55-2f1f7c8b3a10';
@@ -25,6 +27,7 @@ test('a message needs a client id and visible text, at most 2000 characters', ()
   });
   expect(() => messageRequest.parse({ client_message_id: id, input: '   ' })).toThrow();
   expect(() => messageRequest.parse({ client_message_id: id, input: 'x'.repeat(2001) })).toThrow();
+  expect(() => messageRequest.parse({ client_message_id: id, input: '你好\0' })).toThrow();
   expect(() => messageRequest.parse({ client_message_id: 'not-a-uuid', input: 'hi' })).toThrow();
   expect(() => messageRequest.parse({ client_message_id: id, input: 'hi', extra: true })).toThrow();
 });
@@ -143,4 +146,23 @@ test('pending review counts only proposed items per category and names the first
   // Handling one category leaves the others as they were.
   expect(pendingReview(list.filter(c => c.kind !== 'event')).kinds.trait).toEqual({ count: 1, first: 't1' });
   expect(pendingReview(list.filter(c => c.state !== 'proposed')).total).toBe(0);
+});
+
+test('a voice is one of this machine or names the outside service it belongs to', () => {
+  const profile = { name: 'Momo', description: '', style: '', version: 0 };
+  for (const voice of [
+    'Serena',
+    'aliyun/longanlingxin_v3.1',
+    'aliyun/Eldric Sage',
+    'minimax/Chinese (Mandarin)_Warm_Bestie',
+    'minimax/Cantonese_ProfessionalHost（F)'
+  ])
+    expect(agentInput.parse({ ...profile, voice }).voice).toBe(voice);
+  for (const voice of ['', 'Cherry', 'openai/alloy', 'aliyun/', 'aliyun/a\nb', `aliyun/${'x'.repeat(129)}`, 7])
+    expect(() => agentInput.parse({ ...profile, voice }), String(voice)).toThrow();
+  // The receiver belongs to the request and is never part of the profile.
+  expect(() => agentInput.parse({ ...profile, speechReceiver: 'https://a.example' })).toThrow();
+  expect(agentEdit.parse({ ...profile, speechReceiver: 'https://a.example' }).speechReceiver).toBe('https://a.example');
+  // Voices of this machine have no samples.
+  expect(() => voiceSample.parse({ voice: 'Serena' })).toThrow();
 });

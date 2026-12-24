@@ -1,7 +1,13 @@
 import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { exportNotice, type FactKey } from '@meetmomo/momo-core';
-import type { AboutMe, MemoryFeatures, MemoryScope } from '@meetmomo/momo-contract';
+import {
+  externalServices,
+  type AboutMe,
+  type ExternalService,
+  type MemoryFeatures,
+  type MemoryScope
+} from '@meetmomo/momo-contract';
 import { clearComplaintText, complaintRecord } from './complaints.js';
 import { exportFeedback } from './feedback.js';
 import { memoryList } from './memory.js';
@@ -285,12 +291,25 @@ export async function erase(
     await tx.execute(sql`delete from relations where user_id=${a.user_id}`);
     await tx.execute(sql`delete from emotion_changes where user_id=${a.user_id}`);
     await tx.execute(
-      sql`update accounts set deleted_at=clock_timestamp(),memory=false,reflection=false,events=false,people=false,traits=false,memory_version=memory_version+1,speech=false,speech_version=speech_version+1,greeting=false,greeting_version=greeting_version+1,greeting_start=null,region='unknown',timezone=null,last_input=null,paused_at=null,onboarding=null,onboarding_at=null,memory_hint_at=null where user_id=${a.user_id}`
+      sql`update accounts set deleted_at=clock_timestamp(),memory=false,reflection=false,events=false,people=false,traits=false,memory_version=memory_version+1,speech=false,speech_target=null,speech_version=speech_version+1,greeting=false,greeting_version=greeting_version+1,greeting_start=null,region='unknown',timezone=null,last_input=null,paused_at=null,onboarding=null,onboarding_at=null,memory_hint_at=null where user_id=${a.user_id}`
     );
   }
   return { id, proof };
 }
-export async function deletionProgress(tx: Transaction, id: string, proof: string) {
+// Outside services that were sent this account's chat content, read from the budget ledger, which outlives the text
+// (MOMO-US-408). A cancelled attempt was never sent. Copies there follow the service's own rules.
+export async function sentTo(tx: Transaction, user: string) {
+  const { rows } = await tx.execute<{
+    service: ExternalService;
+  }>(sql`select distinct split_part(version,'/',1) as service
+    from call_attempts where user_id=${user} and purpose in ('screen','generation','review','speech','transcription') and outcome<>'cancelled'
+      and split_part(version,'/',1) in (${sql.join(
+        externalServices.map(service => sql`${service}`),
+        sql`,`
+      )}) order by service`);
+  return rows.map(row => row.service);
+}
+export async function deletionProgress(tx: Transaction, user: string, id: string, proof: string) {
   const hash = createHash('sha256').update(proof).digest('hex');
   const rows = await tx.execute<{
     operation: 'online' | 'external' | 'backup';
@@ -300,10 +319,12 @@ export async function deletionProgress(tx: Transaction, id: string, proof: strin
     (o.operation='online' and o.state<>'done' and d.created_at<clock_timestamp()-interval '24 hours') as overdue from deletions d join outbox o on o.reference=d.id
     where d.id=${id} and d.proof_hash=${hash} and o.operation in ('online','external','backup') order by o.operation`);
   if (!rows.rowCount) return;
+  const retained = await sentTo(tx, user);
   return {
     disabled: true as const,
     stages: rows.rows,
-    complete: rows.rows.length === 3 && rows.rows.every(r => r.state === 'done')
+    complete: rows.rows.length === 3 && rows.rows.every(r => r.state === 'done'),
+    ...(retained.length ? { retained } : {})
   };
 }
 export async function exportFile(tx: Transaction, a: Account, now: Date) {

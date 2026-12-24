@@ -8,7 +8,7 @@ import {
   understandingRules,
   type IntentDecision
 } from '@meetmomo/momo-core';
-import { ollamaChat } from './ollama-chat.js';
+import { ollamaChat, type KeepAlive } from './ollama-chat.js';
 
 // MOMO-US-009. The classifier only suggests a label; resolveIntent applies the rules, threshold and fallback.
 export interface IntentClassifier {
@@ -17,13 +17,19 @@ export interface IntentClassifier {
 }
 
 // Never take an upstream or a model tag from the browser. The model is fixed by the operator's environment.
-export function ollamaIntent(origin: string, model: string, chatModel?: string): IntentClassifier {
+export function ollamaIntent(
+  origin: string,
+  model: string,
+  chatModel?: string,
+  keepAlive?: KeepAlive
+): IntentClassifier {
   return {
     version: `${understandingRules}/${model}`,
     async classify(input, recent, signal) {
       const res = await ollamaChat(origin, signal, {
         model,
         independentContext: model === chatModel ? undefined : 2048,
+        keepAlive,
         format: intentSchema,
         messages: [
           { role: 'system', content: intentPrompt },

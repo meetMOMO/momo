@@ -18,6 +18,28 @@ services:
       OPENAI_MODEL: ${OPENAI_MODEL:-}
       OPENAI_BASE_URL: ${OPENAI_BASE_URL-https://api.openai.com/v1}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      # The model for each step (MOMO-US-408). Empty means the Ollama chat model does everything.
+      MOMO_REPLY_BASE_URL: ${MOMO_REPLY_BASE_URL:-}
+      MOMO_REPLY_API_KEY: ${MOMO_REPLY_API_KEY:-}
+      MOMO_REPLY_MODEL: ${MOMO_REPLY_MODEL:-}
+      MOMO_SAFETY_PROVIDER: ${MOMO_SAFETY_PROVIDER:-}
+      MOMO_SAFETY_BASE_URL: ${MOMO_SAFETY_BASE_URL:-}
+      MOMO_SAFETY_API_KEY: ${MOMO_SAFETY_API_KEY:-}
+      MOMO_SAFETY_MODEL: ${MOMO_SAFETY_MODEL:-}
+      # Reading replies aloud through MiniMax (MOMO-US-406). Off unless all six are set.
+      MINIMAX_BASE_URL: ${MINIMAX_BASE_URL:-}
+      MINIMAX_API_KEY: ${MINIMAX_API_KEY:-}
+      MINIMAX_TTS_MODEL: ${MINIMAX_TTS_MODEL:-}
+      MINIMAX_VOICE_1: ${MINIMAX_VOICE_1:-}
+      MINIMAX_VOICE_2: ${MINIMAX_VOICE_2:-}
+      MINIMAX_DAILY_CHARS: ${MINIMAX_DAILY_CHARS:-}
+      # The same through Bailian (MOMO-US-411). Off unless all three are set.
+      BAILIAN_TTS_BASE_URL: ${BAILIAN_TTS_BASE_URL:-}
+      BAILIAN_TTS_API_KEY: ${BAILIAN_TTS_API_KEY:-}
+      BAILIAN_TTS_DAILY_CHARS: ${BAILIAN_TTS_DAILY_CHARS:-}
+      MOMO_VOICE_SAMPLES: /samples
+    # Shared with `pnpm server:local`, so that no sample is paid for twice.
+    volumes: ['./deploy/server/samples:/samples']
   worker:
     environment:
       # Latency alert for the intent model on this machine (D-08). Empty means the 300 ms deployment limit.

@@ -36,9 +36,25 @@ export type RuleId =
   | 'traitUse'
   | 'modelOnly';
 // A phrase to try. For a miss, the note says why it does not fire.
-export type Phrase = { text: string; note?: Copy };
-export type Rule = { id: RuleId; title: Copy; effect: Copy; hits: Phrase[]; misses?: Phrase[] };
-export type Section = { id: string; title: Copy; summary: Copy; needs: Need[]; rules: Rule[] };
+export type Phrase = { text: string; note?: Copy; server?: { note: Copy } };
+// `server` replaces wording that only fits the developer stack, where the reader can change the setup. It never touches
+// the phrases themselves, so the rule test covers both builds.
+export type Rule = {
+  id: RuleId;
+  title: Copy;
+  effect: Copy;
+  server?: { effect: Copy };
+  hits: Phrase[];
+  misses?: Phrase[];
+};
+export type Section = {
+  id: string;
+  title: Copy;
+  summary: Copy;
+  server?: { title?: Copy; summary?: Copy };
+  needs: Need[];
+  rules: Rule[];
+};
 
 // The hobbies the fact rules accept, in both languages (packages/core/src/preferences.ts).
 export const guideHobbies = {
@@ -307,6 +323,12 @@ export const phraseGuide: Section[] = [
       '只影响这一轮回复（倾听会延续一小段），不需要开启长期记忆。在 /chat 的模拟回复里看不出差别。',
       'Affects only this reply (listening lasts a little longer). Long-term memory is not needed. Simulated replies at /chat show no difference.'
     ),
+    server: {
+      summary: t(
+        '只影响这一轮回复（倾听会延续一小段），不需要开启长期记忆。',
+        'Affects only this reply (listening lasts a little longer). Long-term memory is not needed.'
+      )
+    },
     needs: ['personal'],
     rules: [
       {
@@ -340,7 +362,10 @@ export const phraseGuide: Section[] = [
         misses: [
           {
             text: '你觉得呢？',
-            note: t('规则不认，配置意图模型后可能识别', 'Not a rule match; an intent model may catch it')
+            note: t('规则不认，配置意图模型后可能识别', 'Not a rule match; an intent model may catch it'),
+            server: {
+              note: t('不是固定说法，现在还认不出', 'Not a set phrasing, so it is not recognized yet')
+            }
           }
         ]
       },
@@ -363,6 +388,12 @@ export const phraseGuide: Section[] = [
           '不带任何个人资料。规则只认算术，其他常识问答要靠意图模型。',
           'No personal details are used. Rules only catch arithmetic; other general questions need the intent model.'
         ),
+        server: {
+          effect: t(
+            '不带任何个人资料。现在只认得出算术题。',
+            'No personal details are used. Only arithmetic is recognized for now.'
+          )
+        },
         hits: [{ text: '17 乘 23 等于多少？' }, { text: 'What is 17 times 23?' }]
       },
       {
@@ -457,6 +488,12 @@ export const phraseGuide: Section[] = [
       '用中文直接说出爸爸或妈妈喜欢的颜色，无需配置抽取模型。其他人物关系仍需抽取模型。所有候选都由你确认后才会用到。转述、假设、玩笑和「别人的朋友」通常会被过滤。',
       'You can state a parent’s favorite color directly in Chinese without an extraction model. Other relationship suggestions still require one. Only confirmed details are used. Reported speech, hypotheticals, jokes and other people’s acquaintances are usually filtered out.'
     ),
+    server: {
+      summary: t(
+        '用中文直接说爸爸或妈妈喜欢什么颜色，就能记下来。服务器没装识别模型时，身边人的其他事认得出的会少一些。记下的内容要你确认后才会用。转述、假设、玩笑和「别人的朋友」一般会跳过。',
+        'Say in Chinese what color your mum or dad likes and it is picked up. Without a recognition model on the server, less is noticed about other people. Nothing is used until you confirm it. Reported speech, hypotheticals, jokes and other people’s acquaintances are usually skipped.'
+      )
+    },
     needs: ['memory', 'people', 'extractModel'],
     rules: [
       {
@@ -519,6 +556,12 @@ export const phraseGuide: Section[] = [
       '同样由抽取模型提出。明说是长期的，说一次就会提出；只是经常提到的，要在两个相隔 24 小时以上的会话里都说过。只是今天、这一次的一般不会提出。',
       'Also suggested by the extraction model. A clear long-term statement is enough once; something you mention often must come up in two conversations at least 24 hours apart. One-off remarks are usually skipped.'
     ),
+    server: {
+      summary: t(
+        '明说是长期的，说一次就会提出；只是经常提到的，要在两个相隔 24 小时以上的会话里都说过。只是今天这一次的一般不会提出。服务器没装识别模型时，认得出的会少一些。',
+        'A clear long-term statement is enough once; something you mention often must come up in two conversations at least 24 hours apart. One-off remarks are usually skipped. Without a recognition model on the server, less is noticed.'
+      )
+    },
     needs: ['memory', 'traits', 'extractModel'],
     rules: [
       {
@@ -590,3 +633,23 @@ export const guideNotes: Copy[] = [
     'Saying “forget…” in chat deletes nothing. Use Memory & data instead.'
   )
 ];
+
+const phraseForServer = ({ server, ...phrase }: Phrase): Phrase => ({ ...phrase, ...server });
+// The guide as one build shows it. On a server, chatting with a real model is a given, so that need is not listed. What
+// only an understanding model catches is left out until an intent model passes evaluation (story 209).
+export function guideSections(server: boolean): Section[] {
+  if (!server) return phraseGuide;
+  return phraseGuide
+    .filter(section => !section.needs.includes('intentModel'))
+    .map(({ server: section, needs, rules, ...rest }) => ({
+      ...rest,
+      ...section,
+      needs: needs.filter(need => need !== 'personal'),
+      rules: rules.map(({ server: rule, hits, misses, ...kept }) => ({
+        ...kept,
+        ...rule,
+        hits: hits.map(phraseForServer),
+        ...(misses ? { misses: misses.map(phraseForServer) } : {})
+      }))
+    }));
+}

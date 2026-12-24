@@ -1,3 +1,5 @@
+import { forBuild, type Wording } from './server-build';
+
 type UiLanguage = 'zh-CN' | 'en';
 
 // Wording for the account lifecycle (MOMO-US-014). Plain data, so a test can compare both languages field by field.
@@ -23,7 +25,7 @@ type Copy = {
   };
 };
 
-export const accountCopy: Record<UiLanguage, Copy> = {
+const table: Record<UiLanguage, Copy> = {
   'zh-CN': {
     expired: '登录已过期或已在别处结束。请重新登录，输入框里的内容还在，登录后会回到原来的对话，不会重复发送。',
     limited: '尝试次数过多，请稍后再试。',
@@ -94,3 +96,28 @@ export const accountCopy: Record<UiLanguage, Copy> = {
     }
   }
 };
+
+// On a server nobody can recover or reset a password yet: whoever opened the account can only open another one. Story 502
+// adds the reset, and this wording changes with it.
+export const accountWording: Wording<typeof table> = {
+  table,
+  server: {
+    'zh-CN': {
+      forgot: {
+        lines: [
+          '现在还不能找回口令，也不能重设。',
+          '可以请帮你开账号的人再开一个新账号。新账号看不到原来的对话和记忆，原来的内容还留在服务器上。'
+        ]
+      }
+    },
+    en: {
+      forgot: {
+        lines: [
+          'A password cannot be recovered or reset yet.',
+          'The person who opened your account can open a new one for you. It cannot see your earlier conversations and memory, which stay on the server.'
+        ]
+      }
+    }
+  }
+};
+export const accountCopy = forBuild(accountWording);

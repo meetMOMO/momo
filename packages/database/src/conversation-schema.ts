@@ -41,6 +41,9 @@ export const accounts = pgTable(
     greetingStart: instant('greeting_start'),
     speech: boolean().notNull().default(false),
     speechVersion: integer('speech_version').notNull().default(0),
+    // The outside address this account agreed to send reply text to (MOMO-US-406). Null for a voice on our own machine.
+    // Another address, or none, means the agreement no longer counts.
+    speechTarget: text('speech_target'),
     pausedAt: instant('paused_at'),
     deletedAt: instant('deleted_at'),
     sourceNo: integer('source_no').notNull().default(0),
@@ -61,6 +64,7 @@ export const accounts = pgTable(
   },
   t => [
     isolation(),
+    check('valid_speech_target', sql`${t.speechTarget} is null or ${t.speech}`),
     check('valid_onboarding', sql`${t.onboarding} is null or ${t.onboarding} in ('chosen','skipped','existing')`)
   ]
 ).enableRLS();
@@ -284,14 +288,22 @@ export const attempts = pgTable(
     estimate: integer().notNull(),
     amount: integer(),
     outcome: text().notNull(),
-    receipt: text().unique()
+    receipt: text().unique(),
+    // What an outside service counted for this call (MOMO-US-408), for the daily cost report. Null when it answered
+    // without a count, never answered, or ran on our own machine.
+    inputTokens: integer('input_tokens'),
+    outputTokens: integer('output_tokens'),
+    // Characters the speech service billed (MOMO-US-406). Null while nobody knows.
+    characters: integer()
   },
   t => [
     isolation(),
     index('operation_attempts').on(t.userId, t.operation),
     check('positive_estimate', sql`${t.estimate} > 0`),
     check('valid_cost', sql`${t.amount} >= 0`),
-    check('valid_outcome', sql`${t.outcome} in ('started','success','failed','cancelled','unknown')`)
+    check('valid_characters', sql`${t.characters} >= 0`),
+    check('valid_tokens', sql`${t.inputTokens} >= 0 and ${t.outputTokens} >= 0`),
+    check('valid_outcome', sql`${t.outcome} in ('started','success','failed','blocked','cancelled','unknown')`)
   ]
 ).enableRLS();
 

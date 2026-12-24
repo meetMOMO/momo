@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { companion, type Format, type Message } from './companion.js';
-import { ollamaChat } from './ollama-chat.js';
+import { logger } from '@meetmomo/momo-probe/log';
+import { ollamaChat, type KeepAlive } from './ollama-chat.js';
 import { personalTiming, type Provider, type ModelStatus } from './provider.js';
 
 // Never take an upstream or a model tag from the browser. In particular, never resolve a cloud alias.
@@ -8,24 +9,40 @@ import { personalTiming, type Provider, type ModelStatus } from './provider.js';
 export const defaultOrigin = 'http://host.docker.internal:11434';
 export const defaultModel = 'qwen3:8b';
 const warmupIntervalMs = 5 * 60_000;
+const running = z.object({ models: z.array(z.object({ name: z.string() })) });
 const tags = z.object({
   models: z.array(
     z.object({
       name: z.string(),
       size: z.number(),
+      digest: z.string().optional(),
       remote_host: z.string().optional(),
       remote_model: z.string().optional()
     })
   )
 });
-export function createOllamaProvider({ origin = defaultOrigin, model = defaultModel } = {}) {
+// `digest` is the start of the fingerprint `ollama list` prints. With it, another build of the model under the same name
+// gets nothing (MOMO-US-403).
+type Own = { origin?: string; model?: string; digest?: string; keepAlive?: KeepAlive };
+export function createOllamaProvider({ origin = defaultOrigin, model = defaultModel, digest, keepAlive }: Own = {}) {
+  let reported: string | undefined;
+  function expected(found = 'none') {
+    if (!digest || found.startsWith(digest)) {
+      reported = undefined;
+      return true;
+    }
+    if (reported !== found)
+      logger.error('model_digest_mismatch', { model, expected: digest, found: found.slice(0, 12) });
+    reported = found;
+    return false;
+  }
   async function modelStatus(signal = AbortSignal.timeout(1800)): Promise<ModelStatus> {
     try {
       const res = await fetch(`${origin}/api/tags`, { signal, redirect: 'error' });
       if (!res.ok) throw new Error();
       const { models } = tags.parse(await res.json());
-      const ready = models.some(m => m.name === model && m.size > 0 && !m.remote_host && !m.remote_model);
-      return { provider: 'ollama', model, state: ready ? 'ready' : 'missing' };
+      const found = models.find(m => m.name === model && m.size > 0 && !m.remote_host && !m.remote_model);
+      return { provider: 'ollama', model, state: expected(found?.digest) && found ? 'ready' : 'missing' };
     } catch {
       return { provider: 'ollama', model, state: 'offline' };
     }
@@ -41,7 +58,11 @@ export function createOllamaProvider({ origin = defaultOrigin, model = defaultMo
   const idle = () => !active && Date.now() >= nextWarmup;
   async function preload() {
     if ((await modelStatus()).state !== 'ready' || !idle()) return;
-    const res = await ollamaChat(origin, AbortSignal.timeout(personalTiming.timeoutMs), { model, messages: [] });
+    const res = await ollamaChat(origin, AbortSignal.timeout(personalTiming.timeoutMs), {
+      model,
+      messages: [],
+      keepAlive
+    });
     if (res.ok && loaded.safeParse(await res.json()).success) nextWarmup = Date.now() + warmupIntervalMs;
   }
   // Only an explicit selection should request a preload. Real turns never wait on this promise.
@@ -57,6 +78,17 @@ export function createOllamaProvider({ origin = defaultOrigin, model = defaultMo
       });
     return warming;
   }
+  // Ollama itself may have restarted since. Loads the model again before someone's first message has to wait for it.
+  async function keepLoaded() {
+    try {
+      const res = await fetch(`${origin}/api/ps`, { signal: AbortSignal.timeout(1800), redirect: 'error' });
+      if (!res.ok || running.parse(await res.json()).models.some(m => m.name === model)) return;
+      nextWarmup = 0;
+      await warmup();
+    } catch {
+      // Best effort, like every preload.
+    }
+  }
   const completion = loaded.extend({
     done_reason: z.literal('stop'),
     message: z.object({ role: z.literal('assistant'), content: z.string().trim().min(1).max(4000) })
@@ -67,6 +99,7 @@ export function createOllamaProvider({ origin = defaultOrigin, model = defaultMo
       const res = await ollamaChat(origin, signal, {
         model,
         messages,
+        keepAlive,
         format: format?.schema,
         options: { num_predict: format ? 48 : 768, temperature: format ? 0 : 0.65 }
       });
@@ -90,7 +123,7 @@ export function createOllamaProvider({ origin = defaultOrigin, model = defaultMo
     },
     ...companion(complete)
   };
-  return { origin, model, modelStatus, provider, warmup };
+  return { origin, model, modelStatus, provider, warmup, keepLoaded };
 }
 
 // The default instance, as used before the origin and model became configurable.

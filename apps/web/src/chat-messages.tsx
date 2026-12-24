@@ -154,6 +154,7 @@ export const ReplyMessage = memo(function ReplyMessage({
           {uiText(language, playing ? 'stopReading' : 'readReply')}
         </button>
       )}
+      {playing && <small className="synthetic-voice">{uiText(language, 'syntheticVoice')}</small>}
       <FeedbackControl
         replyId={item.reply_id}
         kind={item.kind}

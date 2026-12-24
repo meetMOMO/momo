@@ -43,6 +43,14 @@ export type TraitCategory = (typeof traitCategories)[number];
 // saved before voice settings existed continue to decode as the Serena default.
 export const agentVoices = ['Serena', 'Vivian'] as const;
 export type AgentVoice = (typeof agentVoices)[number];
+// A voice of an outside service (MOMO-US-411). Its id starts with the service, so a saved choice also says who is sent
+// the text. The rest is the service's own name for it, which may hold spaces and brackets.
+export const voiceServices = ['minimax', 'aliyun'] as const;
+export type VoiceService = (typeof voiceServices)[number];
+export type OutsideVoice = `${VoiceService}/${string}`;
+export const outsideVoice = z.custom<OutsideVoice>(
+  value => typeof value === 'string' && /^(?:minimax|aliyun)\/[^\p{Cc}]{1,128}$/u.test(value)
+);
 // A confirmed person. `aliasSources` and `profileSources` name the message each learned field came from, so
 // deleting that message drops the derived field. Manual edits have no source and survive source cleanup.
 export type PersonProfile = {
@@ -74,7 +82,8 @@ export const messageRequest = z.strictObject({
     .string()
     .min(1)
     .max(2000)
-    .refine(text => !!text.trim())
+    // PostgreSQL cannot store a NUL. Refused here, before the input check, or the message would be checked and then lost.
+    .refine(text => !!text.trim() && !text.includes('\0'))
 });
 export const deletionScope = z.strictObject({
   key: z.enum([...factKeys, ...memoryScopes, 'all']),
@@ -98,7 +107,7 @@ export const agentInput = z.strictObject({
     .regex(/^[\p{L}\p{N}][\p{L}\p{M}\p{N} .·_-]*$/u),
   description: text(300),
   style: text(120),
-  voice: z.enum(agentVoices).optional(),
+  voice: z.union([z.enum(agentVoices), outsideVoice]).optional(),
   // A manually selected companion preference. Conversation-learned values are kept separately by the API.
   favoriteColor: z
     .string()
@@ -110,6 +119,11 @@ export const agentInput = z.strictObject({
     .optional(),
   version: z.number().int().nonnegative()
 });
+// PUT /agent. A voice of another service sends new replies somewhere else. `speechReceiver` is the address the page
+// showed for it. Without the right one the voice changes and reading aloud is turned off (MOMO-US-411).
+export const agentEdit = agentInput.extend({ speechReceiver: z.string().max(200).optional() });
+// POST /voices/sample
+export const voiceSample = z.strictObject({ voice: outsideVoice });
 // Edits of a confirmed person on the memory page. Each names the revision the user saw.
 const label = z
   .string()
@@ -230,8 +244,10 @@ export type DeletionRequest = z.input<typeof deletionRequest>;
 export type AgentInput = z.input<typeof agentInput>;
 
 // ── Responses ─────────────────────────────────────────────────────────────────────────────────────────────
+// `external` is the reply model the operator configured with MOMO_REPLY_* (MOMO-US-408). The page only shows it: a
+// message that names no model always goes there.
 export type ModelOption = {
-  provider: 'ollama' | 'openai';
+  provider: 'ollama' | 'openai' | 'external';
   model: string;
   state: 'ready' | 'missing' | 'offline';
   warmup?: true;
@@ -293,6 +309,13 @@ export type Channels = {
     speech: boolean;
     input?: boolean;
     localSpeech?: boolean;
+    // Reading aloud sends the reply text to this address (MOMO-US-406). Turning it on repeats the address, so nobody
+    // agrees to one receiver and gets another.
+    speechReceiver?: string;
+    // Who that is. Both follow the voice the account picked (MOMO-US-411).
+    speechService?: VoiceService;
+    // Recordings go to this outside service to be transcribed (D-23). Absent when Momo's own service does it.
+    inputReceiver?: ExternalService;
     speaker?: SpeakerModel;
   };
   greeting: boolean;
@@ -301,6 +324,26 @@ export type Channels = {
   timezone: string | null;
   inbox: InboxItem[];
 };
+
+// GET /voices (MOMO-US-411)
+export type Voice = {
+  id: OutsideVoice;
+  name: string;
+  description?: string;
+  // BCP 47, such as zh or pt.
+  language: string;
+  // Who it sounds like. Absent when the service does not tell.
+  speaker?: 'woman' | 'man' | 'child';
+};
+export type VoiceGroup = {
+  service: VoiceService;
+  // Where a reply goes once one of these voices reads it.
+  receiver: string;
+  voices: Voice[];
+  // The service did not say what it offers. Asking again tries again.
+  unavailable?: true;
+};
+export type Voices = { selected: OutsideVoice; groups: VoiceGroup[] };
 
 // GET /memory
 export type MemoryFact = {
@@ -407,11 +450,17 @@ export type DeletionPlan = {
 };
 // POST /deletions (201)
 export type DeletionReceipt = { id: string; proof: string };
+// Outside model services, as the budget ledger names them. `external` is any other compatible endpoint.
+export const externalServices = ['openai', 'aliyun', 'minimax', 'external'] as const;
+export type ExternalService = (typeof externalServices)[number];
 // POST /deletions/:id/status
 export type DeletionStatus = {
   disabled: true;
   stages: { operation: 'online' | 'external' | 'backup'; state: string; overdue: boolean }[];
   complete: boolean;
+  // Services that were sent this account's chat content before the deletion (MOMO-US-408). What they keep follows
+  // their own rules and cannot be erased from here, so `complete` only covers Momo's own copies. Absent when none.
+  retained?: ExternalService[];
 };
 // POST /exports (202)
 export type ExportTicket = { id: string; expires: string };

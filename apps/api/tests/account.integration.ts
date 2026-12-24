@@ -364,3 +364,55 @@ test('没有任何不经身份验证就能读取或重置账号的入口', async
   assert.equal(probe.status, 404);
   assert.equal(probe.headers.get('set-cookie'), null);
 });
+
+// Every request of a burst arrives before the first password has been compared.
+test('401.2 · 同时发出的猜测共用一份次数：只核对 10 次，其余被拒绝，猜对的那次排在后面也进不去', async t => {
+  const { login, session, request, name } = await local(t);
+  const user = name();
+  const password = randomUUID();
+  const cookie = await session(user, password, true);
+  const burst = (last: string) =>
+    Promise.all([...Array.from({ length: 29 }, () => randomUUID()), last].map(guess => login(user, guess)));
+  const statuses = (await burst(password)).map(res => res.status);
+  assert.deepEqual(statuses, [...Array(10).fill(401), ...Array(20).fill(429)]);
+
+  const other = name();
+  const mine = await session(other, password, true);
+  const changes = await Promise.all(
+    Array.from({ length: 30 }, () =>
+      request('/password', 'POST', { current: randomUUID(), next: randomUUID() }, mine).then(res => res.status)
+    )
+  );
+  assert.deepEqual(changes, [...Array(10).fill(403), ...Array(20).fill(429)]);
+  // The logins already open are not affected.
+  for (const open of [cookie, mine])
+    assert.equal((await request('/conversations', 'GET', undefined, open)).status, 200);
+});
+
+test('401.2 · 过大的请求在核对账号之前就被拒绝，不占猜测次数，录音接口不受这个上限影响', async t => {
+  const { app, login, name, request, session } = await local(t);
+  const user = name();
+  const password = randomUUID();
+  const cookie = await session(user, password, true);
+  const huge = JSON.stringify({ user, password: 'x'.repeat(70_000) });
+  const post = (body: string | ReadableStream, headers = {}) =>
+    app.request('/login', { method: 'POST', headers: { 'X-Momo': 'chat', ...headers }, body, duplex: 'half' } as any);
+  for (let i = 0; i < 12; i++) assert.equal((await post(huge, { 'Content-Length': String(huge.length) })).status, 413);
+  // Without a declared length the body is counted as it arrives.
+  assert.equal((await post(new Blob([huge]).stream())).status, 413);
+  assert.equal((await login(user, password)).status, 200);
+  const recording = await app.request('/transcribe', {
+    method: 'POST',
+    headers: { cookie, 'X-Momo': 'chat', 'Content-Type': 'application/octet-stream' },
+    body: new Uint8Array(100_000)
+  });
+  assert.equal(recording.status, 404);
+  const { id } = await (await request('/conversations', 'POST', {}, cookie)).json();
+  const longest = await request(
+    `/conversations/${id}/turns`,
+    'POST',
+    { input: '长'.repeat(2000), client_message_id: randomUUID() },
+    cookie
+  );
+  assert.equal(longest.status, 202);
+});

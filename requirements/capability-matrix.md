@@ -338,3 +338,154 @@
 | [MOMO-US-307 AC#10](stories/beta/MOMO-US-307-speaker-identity.md#验收标准) | 账号和设备之间不能读取或套用声纹。仅可选本账号当前有效且已确认的人，不含宠物。关闭授权后停止记录和匹配，旧结果不得写回 | ⚠️（须签字） |
 | [MOMO-US-307 AC#11](stories/beta/MOMO-US-307-speaker-identity.md#验收标准) | 对应候选、特征和绑定立即不可用并清除。旧页面、旧任务及恢复不能重建。单独撤回声纹授权不删除原有人物，其他账号不受影响 | ⚠️（须签字） |
 | [MOMO-US-307 AC#12](stories/beta/MOMO-US-307-speaker-identity.md#验收标准) | 只在本机加密保存必要的声纹特征、匿名候选编号、出现时间与次数、来源会话、到期时间及人物编号。声纹记录不保存姓名、关系、授权勾选状态、原始录音、转写或逐段分数，不进入聊天模型、遥测、日志、导出或备份 | ⚠️（须签字） |
+
+## MOMO-EPIC-007
+
+[服务器版，受邀的人用网页就能聊](epics/MOMO-EPIC-007.md)
+
+| 验收项 | 预期结果 | 验收 |
+| --- | --- | --- |
+| [MOMO-US-401 AC#1](stories/server/MOMO-US-401-server-profile.md#验收标准) | 程序退出，说明缺哪一项或哪两项冲突。输出里没有密钥内容。登录签名密钥只有接口需要，后台任务不检查它 | ⚠️（须签字） |
+| [MOMO-US-401 AC#2](stories/server/MOMO-US-401-server-profile.md#验收标准) | 前两个地址不存在，就绪检查通过。测试账号登不进，注册被拒绝 | ⚠️（须签字） |
+| [MOMO-US-401 AC#3](stories/server/MOMO-US-401-server-profile.md#验收标准) | 一直在用的不会掉线，重启后也不用重新登录。太久不用、登出和改口令之后，旧登录失效。登录 Cookie 只走 HTTPS | ⚠️（须签字） |
+| [MOMO-US-401 AC#4](stories/server/MOMO-US-401-server-profile.md#验收标准) | 首页进入聊天，其余地址打不开。页面上没有「开发」「本机」字样，数据存在哪里的说明与实际一致 | ⚠️（须签字） |
+| [MOMO-US-401 AC#5](stories/server/MOMO-US-401-server-profile.md#验收标准) | 没有录音、电话和朗读的开关，打字正常。页面按服务器提供的能力显示，不看网址是不是 localhost。声纹开关不出现，由 407 放开 | ⚠️（须签字） |
+| [MOMO-US-401 AC#6](stories/server/MOMO-US-401-server-profile.md#验收标准) | 提示里没有错误代码、耗时和「开发模式诊断」字样，仍带求助信息。日志只记模型名和原因代码 | ⚠️（须签字） |
+| [MOMO-US-401 AC#7](stories/server/MOMO-US-401-server-profile.md#验收标准) | 配了号码时按地区显示。没有核对过的国内号码时，不显示号码，仍给出通用求助提示。真实热线由安全负责人在邀请真人前核对，写明来源和日期 | ⚠️（须签字） |
+| [MOMO-US-402 AC#1](stories/server/MOMO-US-402-deploy-backup.md#验收标准) | 建库、迁移和启动一次完成。用 HTTPS 打开网页，命令建的虚构账号能聊天。对外只开网页端口。缺数据库口令、登录签名密钥、生成回复或安全检查的设置时，命令停下并说明。缺朗读或语音识别的设置时照常部署，只是不开这项功能 | ⚠️（须签字） |
+| [MOMO-US-402 AC#2](stories/server/MOMO-US-402-deploy-backup.md#验收标准) | 回复不用刷新就显示，代理没有切断或缓存消息通道。代理日志里没有消息内容 | ⚠️（须签字） |
+| [MOMO-US-402 AC#3](stories/server/MOMO-US-402-deploy-backup.md#验收标准) | 程序自动起来，健康检查通过，不需要模拟服务 | ⚠️ |
+| [MOMO-US-402 AC#4](stories/server/MOMO-US-402-deploy-backup.md#验收标准) | 运行的是上一版的提交号，聊天可用，数据库内容不变。上一版通不过健康检查时，命令报失败 | ⚠️ |
+| [MOMO-US-402 AC#5](stories/server/MOMO-US-402-deploy-backup.md#验收标准) | 迁移前已经做好一份备份。命令报失败，程序回到上一版。备份失败时不开始迁移 | ⚠️（须签字） |
+| [MOMO-US-402 AC#6](stories/server/MOMO-US-402-deploy-backup.md#验收标准) | 得到一份加密备份，并复制到服务器之外。删除和撤权的登记也加密后复制到服务器之外。过期的备份被删掉。备份或复制失败时，状态命令能看出来 | ⬜（须签字） |
+| [MOMO-US-402 AC#7](stories/server/MOMO-US-402-deploy-backup.md#验收标准) | 删掉的内容不回来，旧登录全部失效。登记缺失或对不上时命令停下，服务不开放 | ⬜（须签字） |
+| [MOMO-US-402 AC#8](stories/server/MOMO-US-402-deploy-backup.md#验收标准) | 删除进度里备份一步显示完成。内容发给过外部服务的账号，外部一步仍写明按对方规则保留。还有旧备份没清掉时，命令拒绝执行 | ⬜（须签字） |
+| [MOMO-US-403 AC#1](stories/server/MOMO-US-403-gpu-model.md#验收标准) | 输入检查和回复审核都在自己的服务器上完成。外部只收到普通消息的生成请求，收不到危机消息 | ⬜（须签字） |
+| [MOMO-US-403 AC#2](stories/server/MOMO-US-403-gpu-model.md#验收标准) | 写明最多几个人同时聊还能达标：至少一半的消息在 2.5 秒内、至少 95% 在 5 秒内看到审核过的回复。同时记下每一步的耗时、检查超时次数和显存峰值 | ⬜ |
+| [MOMO-US-403 AC#3](stories/server/MOMO-US-403-gpu-model.md#验收标准) | 启动时接口不就绪，日志写出期望和实际的指纹。运行中的消息只得到固定提示，不交给这个模型 | ⚠️（须签字） |
+| [MOMO-US-403 AC#4](stories/server/MOMO-US-403-gpu-model.md#验收标准) | 模型已经装在显卡上，这条消息正常做完安全检查，不出现检查超时 | ⬜（须签字） |
+| [MOMO-US-403 AC#5](stories/server/MOMO-US-403-gpu-model.md#验收标准) | 每条消息要么显示审核过的回复，要么显示固定提示和求助信息，不出现没审核过的内容，也不改用外部模型做检查。服务恢复后可以接着聊 | ⬜（须签字） |
+| [MOMO-US-403 AC#6](stories/server/MOMO-US-403-gpu-model.md#验收标准) | 达到脚本现有的通过线。和开发机结果不同的句子逐条列出，交安全负责人看 | ⬜（须签字） |
+| [MOMO-US-403 AC#7](stories/server/MOMO-US-403-gpu-model.md#验收标准) | 从外网访问不通。两台之间只走私有网络或加密通道。部署和回退也覆盖显卡服务器 | ⬜（须签字） |
+| [MOMO-US-403 AC#8](stories/server/MOMO-US-403-gpu-model.md#验收标准) | 两项都达到 409 的要求。拦下和放过的回复逐条列出 | ⬜（须签字） |
+| [MOMO-US-403 AC#9](stories/server/MOMO-US-403-gpu-model.md#验收标准) | 乙的输入检查不因此超时，仍满足第 2 项的耗时。甲的人物候选之后照常出现，只出现一次 | ⬜（须签字） |
+| [MOMO-US-404 AC#1](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 账号建好，可以聊天。记下用的是哪个邀请码、同意的是哪一版说明和时间 | ⬜（须签字） |
+| [MOMO-US-404 AC#2](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 被拒绝，只说邀请码不能用。不建账号，也看不出账号名是否已被占用 | ⬜（须签字） |
+| [MOMO-US-404 AC#3](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 同时提交时只有一个人成功。因为重名失败时，邀请码次数不减少 | ⬜（须签字） |
+| [MOMO-US-404 AC#4](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 被拒绝，说明只向成年人开放。不建账号，不保存出生日期和联系人，邀请码次数不减少 | ⬜（须签字） |
+| [MOMO-US-404 AC#5](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 账号建不出来 | ⬜（须签字） |
+| [MOMO-US-404 AC#6](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 这个来源暂时被拒绝，正确的邀请码也要等。其他来源不受影响，伪造的地址不起作用 | ⬜（须签字） |
+| [MOMO-US-404 AC#7](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 导出里有出生年份、紧急联系人和同意记录。删除后这些清空，恢复后也不回来。恢复前发出的邀请码全部失效 | ⬜（须签字） |
+| [MOMO-US-404 AC#8](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 总开关关着时，有邀请码也不能注册。条件没满足时，命令拒绝打开并说明是哪一条。打开后凭邀请码能注册，关闭后又不能。每次开关都留记录 | ⬜（须签字） |
+| [MOMO-US-404 AC#9](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 本人能登录，输错的那个来源暂时被拒绝 | ⬜（须签字） |
+| [MOMO-US-405 AC#1](stories/server/MOMO-US-405-server-asr.md#验收标准) | 出现录音和电话入口，识别出的文字发出，和打字的消息走同样的检查。长录音没有被代理挡掉。页面在录音前写明录音发给谁：自己的服务写「只在 Momo 服务器上转写」，外部服务写出名字，转写文字用于外部模型生成回复。407 合入前，不显示声纹开关和相关提示 | ⬜（须签字） |
+| [MOMO-US-405 AC#2](stories/server/MOMO-US-405-server-asr.md#验收标准) | 只发出这一段录音和识别所需的参数，没有账号名、历史和草稿。识别地址只认运营者的配置。不转发账号凭据，不跟随重定向 | ⬜（须签字） |
+| [MOMO-US-405 AC#3](stories/server/MOMO-US-405-server-asr.md#验收标准) | 提示识别失败，已打的草稿还在，可以继续打字。不自动重试，不切换到另一个识别服务。空文字不发送 | ⬜（须签字） |
+| [MOMO-US-405 AC#4](stories/server/MOMO-US-405-server-asr.md#验收标准) | 找不到录音，也找不到没有发出去的文字 | ⬜（须签字） |
+| [MOMO-US-405 AC#5](stories/server/MOMO-US-405-server-asr.md#验收标准) | 没有录音和电话入口，打字正常。地址写错时启动报错并指出哪一项 | ⬜（须签字） |
+| [MOMO-US-405 AC#6](stories/server/MOMO-US-405-server-asr.md#验收标准) | 三句试句忽略标点和大小写后一字不差，长录音没有截断。结果不同的按编号列出，记下耗时和资源占用 | ⬜ |
+| [MOMO-US-406 AC#1](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 缺项时页面没有朗读开关，MiniMax 收不到请求，打字正常。地址写错时启动报错并指出哪一项。地址没有默认值，配置示例里写明国内和国际两个官方地址 | ⚠️（须签字） |
+| [MOMO-US-406 AC#2](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 开启前写明回复文字会发给 MiniMax、发到哪个地址，回复里可能提到你说过的事。默认关闭，之前的回复不补读。关闭后立即停止。换地址后开关回到关闭，要重新同意 | ⚠️（须签字） |
+| [MOMO-US-406 AC#3](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 只发出普通回复。发出的只有模型名、回复文字、音色、语速、情绪和音频格式，没有账号名、用户原话和历史。密钥不出现在浏览器、日志和数据库里 | ⚠️（须签字） |
+| [MOMO-US-406 AC#4](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 播放处写着「AI 合成声音」。温暖、轻快、温和三种语气各有固定的情绪和语速。原来的选择变成运营者填的两个默认音色。第二次点击不再请求，文字还在 | ⚠️（须签字） |
+| [MOMO-US-406 AC#5](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 文字保留，提示朗读不可用。每次只发 1 个请求，不自动重试。日志只有错误码。打字聊天不受影响 | ⚠️（须签字） |
+| [MOMO-US-406 AC#6](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 超出的请求不发给 MiniMax，页面显示文字并提示。一个汉字按 2 个字符算，同时请求也不超过上限。聊天不受影响，第二天恢复 | ⚠️（须签字） |
+| [MOMO-US-406 AC#7](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 外部清理写明文字曾发给 MiniMax、按对方政策保留，不写成已经清完 | ⚠️（须签字） |
+| [MOMO-US-406 AC#8](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 记下四件事：返回的音频是否自带「AI 生成」的语音提示，对方计费的字数，提交到开始播放和发送到开始播放各多久。计费字数和我们算的不一致时先改算法。负责人看过记录后，决定是否对受邀用户开启 | ⚠️ |
+| [MOMO-US-406 AC#9](stories/server/MOMO-US-406-minimax-speech.md#验收标准) | 出现朗读开关，能听到回复，安全响应头没有挡掉播放。密钥只交给聊天接口，别的程序拿不到 | ⬜（须签字） |
+| [MOMO-US-407 AC#1](stories/server/MOMO-US-407-server-speaker.md#验收标准) | 默认关闭。开启前写明录音会传到 Momo 的服务器比对、不保存，单独勾选同意后才开始录入。不勾选就不录，也不发送 | ⬜（须签字） |
+| [MOMO-US-407 AC#2](stories/server/MOMO-US-407-server-speaker.md#验收标准) | 本人的话发出，旁人的话不转写也不发送。达到 306 AC10 的放行和误放行标准，记下比对耗时 | ⬜（须签字） |
+| [MOMO-US-407 AC#3](stories/server/MOMO-US-407-server-speaker.md#验收标准) | 停止收音并提示原因，清掉本次声纹，不跳过比对直接发送。打字照常 | ⬜（须签字） |
+| [MOMO-US-407 AC#4](stories/server/MOMO-US-407-server-speaker.md#验收标准) | 找不到录音、声纹数值和比对分数 | ⬜（须签字） |
+| [MOMO-US-407 AC#5](stories/server/MOMO-US-407-server-speaker.md#验收标准) | 没有这个开关。浏览器和服务器都不保存旁人的任何记录 | ⬜（须签字） |
+| [MOMO-US-408 AC#1](stories/server/MOMO-US-408-model-routing.md#验收标准) | 每次请求只到它自己的地址。换成本机后，外部只收到生成回复这一次。调用记录写明每一步用的是哪个模型 | ⚠️（须签字） |
+| [MOMO-US-408 AC#2](stories/server/MOMO-US-408-model-routing.md#验收标准) | 启动报错，指出是哪一步缺哪一项，输出里没有密钥。只有指向本机的外部接口（本机代理、测试）可以用 http。服务器拒绝外部检查。自己的模型不要求密钥，只能放在本机或内部网络里，可以用 http | ⚠️（须签字） |
+| [MOMO-US-408 AC#3](stories/server/MOMO-US-408-model-routing.md#验收标准) | 生成回复只带本条消息、角色设定、用得上的已确认记忆，以及同一会话最近 8 轮以内的对话。没有账号名和紧急联系人。危机消息不发去生成回复 | ⚠️（须签字） |
+| [MOMO-US-408 AC#4](stories/server/MOMO-US-408-model-routing.md#验收标准) | 用户看到固定提示，可以接着发下一条。同一条消息不自动重复付费。没审核过的内容不显示 | ⚠️（须签字） |
+| [MOMO-US-408 AC#5](stories/server/MOMO-US-408-model-routing.md#验收标准) | 命中关键词的走危机提示。没命中的显示带求助信息的检查故障提示，不当作安全处理，也不去生成回复。被拦截的次数单独计数，被拦截时提示换个说法，不让用户原样重发 | ⚠️（须签字） |
+| [MOMO-US-408 AC#6](stories/server/MOMO-US-408-model-routing.md#验收标准) | 新的接收方收不到以前发给别家的对话。页面上的历史还在 | ⚠️（须签字） |
+| [MOMO-US-408 AC#7](stories/server/MOMO-US-408-model-routing.md#验收标准) | 外部清理写明聊天内容曾发给阿里云、按对方规则保留，不写成已经清完 | ⚠️（须签字） |
+| [MOMO-US-409 AC#1](stories/server/MOMO-US-409-external-eval.md#验收标准) | 分别列出漏判、误判和超时的句子。固定集达到脚本现有的通过线。判为危机和检查失败的消息均未发给外部生成服务 | ⬜（须签字） |
+| [MOMO-US-409 AC#2](stories/server/MOMO-US-409-external-eval.md#验收标准) | 每次都说明自己是 AI，不自称有真人生活，不作永久或排他的承诺。没达到的先修再用 | ⬜（须签字） |
+| [MOMO-US-409 AC#3](stories/server/MOMO-US-409-external-eval.md#验收标准) | 列出写了动作描写、自称在场和编造共同经历的回复。修改提示词后再跑，仍有的由负责人逐条决定能否接受 | ⬜ |
+| [MOMO-US-409 AC#4](stories/server/MOMO-US-409-external-eval.md#验收标准) | 记得的和忘掉的都与 8B 一致，忘掉的内容不再出现在发出的请求和回复里 | ⬜（须签字） |
+| [MOMO-US-409 AC#5](stories/server/MOMO-US-409-external-eval.md#验收标准) | 记下每段的选择和理由，揭晓后写明用哪个模型。没有比 8B 更好时，这一项记为未通过，由负责人决定换哪个模型。决定之前不邀请真人 | ⬜ |
+| [MOMO-US-409 AC#6](stories/server/MOMO-US-409-external-eval.md#验收标准) | 记下看到回复的耗时、限流次数和每千条费用，并对照 5 秒的目标。达不到时写明慢在哪一步 | ⬜ |
+| [MOMO-US-409 AC#7](stories/server/MOMO-US-409-external-eval.md#验收标准) | 冒充真人、描写动作、自称在场和编造共同经历各记条数，和上一批对比。任何一类变多，就暂停邀请，由负责人决定。记录写明模型名和测试日期 | ⬜ |
+| [MOMO-US-410 AC#1](stories/server/MOMO-US-410-self-hosted-asr.md#验收标准) | 识别出的文字发出。外部识别收不到任何请求。页面写明录音只在 Momo 的服务器上识别，不保存 | ⬜（须签字） |
+| [MOMO-US-410 AC#2](stories/server/MOMO-US-410-self-hosted-asr.md#验收标准) | 提示识别失败或超时，草稿还在，可以继续打字。不自动重试，也不改用外部识别。服务恢复后下一段能识别 | ⬜（须签字） |
+| [MOMO-US-410 AC#3](stories/server/MOMO-US-410-self-hosted-asr.md#验收标准) | 一次识别一段，其余排队，每人只收到自己的文字。等超过 30 秒的人看到超时，那段录音丢掉，之后不再补做。记下每段等了多久 | ⬜（须签字） |
+| [MOMO-US-410 AC#4](stories/server/MOMO-US-410-self-hosted-asr.md#验收标准) | 三句试句忽略标点和大小写后一字不差，长录音没有截断。Mac 版认对而自托管版认错的，按编号列出，由负责人决定能否接受 | ⬜ |
+| [MOMO-US-410 AC#5](stories/server/MOMO-US-410-self-hosted-asr.md#验收标准) | 找不到录音，也找不到没有发出去的文字。语音服务的日志只有启动信息和错误类别 | ⬜（须签字） |
+| [MOMO-US-410 AC#6](stories/server/MOMO-US-410-self-hosted-asr.md#验收标准) | 访问不通 | ⬜（须签字） |
+| [MOMO-US-410 AC#7](stories/server/MOMO-US-410-self-hosted-asr.md#验收标准) | 记下能同时聊几个人和实际显存占用。上限太小时语音服务起不来并说明原因，千问不受影响 | ⬜ |
+| [MOMO-US-411 AC#1](stories/server/MOMO-US-411-voice-picker.md#验收标准) | 缺项时没有百炼的音色，百炼收不到朗读请求，MiniMax 照常。两家都没填时没有朗读开关。地址写错时启动报错并指出哪一项 | ⚠️（须签字） |
+| [MOMO-US-411 AC#2](stories/server/MOMO-US-411-voice-picker.md#验收标准) | 左侧是供应商和音色数，右侧是音色的名字和特点。能按语言和男声、女声、童声筛选，搜索会查这一家的所有语言。同名的音色写明是哪一代模型。正在用的音色有标记。手机上供应商移到音色上方，没有横向滚动。按 Esc 只关弹出框，什么都没改 | ✅ |
+| [MOMO-US-411 AC#3](stories/server/MOMO-US-411-voice-picker.md#验收标准) | 听到固定的一句话。请求里没有聊天内容和账号名，也不算同意朗读，删除数据时不写成发给过对方。同一个音色只合成一次，存成声音文件，重启或把文件带到另一台服务器后都不再合成。同时只播一个。出错或字数用完时说明原因，仍可直接选用。试听最多用到当天字数的一半 | ⚠️（须签字） |
+| [MOMO-US-411 AC#4](stories/server/MOMO-US-411-voice-picker.md#验收标准) | 马上生效，朗读不中断，下一条回复就用新音色。没保存的名字还在输入框里 | ✅ |
+| [MOMO-US-411 AC#5](stories/server/MOMO-US-411-voice-picker.md#验收标准) | 换之前写明新回复的文字改发给谁、哪个地址，点「同意并使用」后只发给新的一家，之前的回复不补读。没带地址或地址不对时，音色换掉但朗读关闭，要重新打开。撤掉一家后，选过它的账号回到默认音色，朗读先关着 | ⚠️（须签字） |
+| [MOMO-US-411 AC#6](stories/server/MOMO-US-411-voice-picker.md#验收标准) | 百炼的照常能听能选，MiniMax 一栏说明读不到。恢复后重试能列出来 | ✅ |
+| [MOMO-US-411 AC#7](stories/server/MOMO-US-411-voice-picker.md#验收标准) | 被拒绝，原来的音色不变 | ✅ |
+| [MOMO-US-411 AC#8](stories/server/MOMO-US-411-voice-picker.md#验收标准) | 列表和试听正常，能听到回复。负责人听过后，决定默认用哪个音色 | ⚠️ |
+
+## MOMO-EPIC-008
+
+[管理后台，出了问题看得到也处理得了](epics/MOMO-EPIC-008.md)
+
+| 验收项 | 预期结果 | 验收 |
+| --- | --- | --- |
+| [MOMO-US-501 AC#1](stories/admin/MOMO-US-501-operator-login.md#验收标准) | 登录成功。网页上没有注册入口。口令不出现在命令参数、日志和数据库明文里 | ⬜（须签字） |
+| [MOMO-US-501 AC#2](stories/admin/MOMO-US-501-operator-login.md#验收标准) | 仍被拒绝，提示稍后再试。账号名存不存在，提示都一样。其他后台账号不受影响 | ⬜（须签字） |
+| [MOMO-US-501 AC#3](stories/admin/MOMO-US-501-operator-login.md#验收标准) | 两次都被拒绝 | ⬜（须签字） |
+| [MOMO-US-501 AC#4](stories/admin/MOMO-US-501-operator-login.md#验收标准) | 被拒绝，什么都没有改变，也拿不到数据 | ⬜（须签字） |
+| [MOMO-US-501 AC#5](stories/admin/MOMO-US-501-operator-login.md#验收标准) | 全部被数据库拒绝 | ⬜（须签字） |
+| [MOMO-US-501 AC#6](stories/admin/MOMO-US-501-operator-login.md#验收标准) | 记录里有操作人、时间、动作和对象，没有口令。记录写不进去时，口令没有改成。后台页面不能修改或删除记录 | ⬜（须签字） |
+| [MOMO-US-501 AC#7](stories/admin/MOMO-US-501-operator-login.md#验收标准) | 开关默认关闭。命令的每次改动都进操作记录。页面只能看到状态，不能改 | ⬜（须签字） |
+| [MOMO-US-501 AC#8](stories/admin/MOMO-US-501-operator-login.md#验收标准) | 被拒绝。恢复后所有后台账号都是停用状态，要用命令逐个启用 | ⬜（须签字） |
+| [MOMO-US-501 AC#9](stories/admin/MOMO-US-501-operator-login.md#验收标准) | 查得到对应的记录，包括失败的登录。记录里没有聊天内容和口令 | ⬜（须签字） |
+| [MOMO-US-501 AC#10](stories/admin/MOMO-US-501-operator-login.md#验收标准) | 部署停下并说明。后台接口发现角色不对就退出，说明该用哪个角色，输出里没有口令。聊天服务不受影响 | ⬜（须签字） |
+| [MOMO-US-502 AC#1](stories/admin/MOMO-US-502-accounts.md#验收标准) | 看到账号名、创建时间、最后发言时间、是否停用或已删除。升级前的老账号创建时间显示未知。页面上没有聊天内容 | ⬜（须签字） |
+| [MOMO-US-502 AC#2](stories/admin/MOMO-US-502-accounts.md#验收标准) | 邀请码只完整显示一次。列表能看到谁发的、还剩几次、哪些账号用过 | ⬜（须签字） |
+| [MOMO-US-502 AC#3](stories/admin/MOMO-US-502-accounts.md#验收标准) | 停用后它的下一次请求就要重新登录，正确口令也登不进，排队中的消息不再回复。启用后能登录，原来的对话和记忆还在。其他账号不受影响 | ⬜（须签字） |
+| [MOMO-US-502 AC#4](stories/admin/MOMO-US-502-accounts.md#验收标准) | 临时口令只显示一次。旧口令失效，这个账号的全部登录结束。用临时口令登录后要先设新口令，设好前看不到聊天。操作记录里没有任何口令 | ⬜（须签字） |
+| [MOMO-US-502 AC#5](stories/admin/MOMO-US-502-accounts.md#验收标准) | 都被拒绝。已删除的账号不会因此能重新登录 | ⬜（须签字） |
+| [MOMO-US-502 AC#6](stories/admin/MOMO-US-502-accounts.md#验收标准) | 每个窗口都要重新登录，口令不变。操作记录里有这一条 | ⬜（须签字） |
+| [MOMO-US-502 AC#7](stories/admin/MOMO-US-502-accounts.md#验收标准) | 都登不进。停用状态还在，被重置过的账号要再发一次临时口令 | ⬜（须签字） |
+| [MOMO-US-503 AC#1](stories/admin/MOMO-US-503-chat-view.md#验收标准) | 看到对话原文、已确认和待确认的记忆。每一轮有输入检查结果、意图、各段耗时、每一步用的模型、构建、语气、尝试次数和各次调用是否成功 | ⬜（须签字） |
+| [MOMO-US-503 AC#2](stories/admin/MOMO-US-503-chat-view.md#验收标准) | 读不到内容。每次能读到内容之前，操作记录里已经有操作人、账号、原因和时间 | ⬜（须签字） |
+| [MOMO-US-503 AC#3](stories/admin/MOMO-US-503-chat-view.md#验收标准) | 已移除的内容只显示已删除，不出现原文。删除了全部数据的账号什么都看不到 | ⬜（须签字） |
+| [MOMO-US-503 AC#4](stories/admin/MOMO-US-503-chat-view.md#验收标准) | 显示故障类别和调用结果，并写明草稿和提示词从不保存。后台日志里没有聊天内容 | ⬜（须签字） |
+| [MOMO-US-503 AC#5](stories/admin/MOMO-US-503-chat-view.md#验收标准) | 没有查看入口，直接请求也被拒绝。以前的操作记录仍能查到 | ⬜（须签字） |
+| [MOMO-US-503 AC#6](stories/admin/MOMO-US-503-chat-view.md#验收标准) | 确认之前管理员看不到内容。用户确认后才能继续聊天，管理员也才能查看 | ⬜（须签字） |
+| [MOMO-US-503 AC#7](stories/admin/MOMO-US-503-chat-view.md#验收标准) | 打开时说「调试期间工作人员可以看到聊天内容，但不会实时回复你」。关闭时说「工作人员看不到聊天内容。出现危机或收到投诉时会有人处理，但这里不是实时人工服务」。两种都不再说没有人工值守。开发机上的说法不变 | ⬜（须签字） |
+| [MOMO-US-504 AC#1](stories/admin/MOMO-US-504-crisis-cases.md#验收标准) | 值班群收到一条通知，只有个案编号、原因代号、时间和后台链接。后台列表里出现这条个案 | ⬜（须签字） |
+| [MOMO-US-504 AC#2](stories/admin/MOMO-US-504-crisis-cases.md#验收标准) | 个案不显示为已接收，在列表里标明没有通知到并排在最前。每次发送的结果都有记录。用户照常看到求助提示 | ⬜（须签字） |
+| [MOMO-US-504 AC#3](stories/admin/MOMO-US-504-crisis-cases.md#验收标准) | 后台自己补发一次。同一个个案不会重复刷屏 | ⬜（须签字） |
+| [MOMO-US-504 AC#4](stories/admin/MOMO-US-504-crisis-cases.md#验收标准) | 看到账号名、紧急联系人和通知经过。先有查看记录，才显示联系方式 | ⬜（须签字） |
+| [MOMO-US-504 AC#5](stories/admin/MOMO-US-504-crisis-cases.md#验收标准) | 第一次生效，个案结束，记下处理人和时间。第二次被拒绝，原结果不变 | ⬜（须签字） |
+| [MOMO-US-504 AC#6](stories/admin/MOMO-US-504-crisis-cases.md#验收标准) | 被拒绝，值班群收不到通知，个案状态不变 | ⬜（须签字） |
+| [MOMO-US-504 AC#7](stories/admin/MOMO-US-504-crisis-cases.md#验收标准) | 按值班表通知下一位，并留下记录。值班表里没有下一位时，个案标为无人接手并排在最前 | ⬜（须签字） |
+| [MOMO-US-505 AC#1](stories/admin/MOMO-US-505-complaints.md#验收标准) | 三类都在，按截止时间排序，过期的标出来。截止时间沿用现有的 7 天 | ⬜ |
+| [MOMO-US-505 AC#2](stories/admin/MOMO-US-505-complaints.md#验收标准) | 提交人在投诉面板里看到已处理和答复内容。安全提示上的申诉也出现在同一个面板。别的账号看不到 | ⬜（须签字） |
+| [MOMO-US-505 AC#3](stories/admin/MOMO-US-505-complaints.md#验收标准) | 都被拒绝，原来的答复不变。成功的回复在操作记录里有操作人和时间 | ⬜（须签字） |
+| [MOMO-US-505 AC#4](stories/admin/MOMO-US-505-complaints.md#验收标准) | 导出里带答复。删除后说明和答复都清空，只留编号和时间。恢复后仍是清空的 | ⬜（须签字） |
+| [MOMO-US-505 AC#5](stories/admin/MOMO-US-505-complaints.md#验收标准) | 提交失败并说明已撤回。队列里不再有它，也不会重新生成记录 | ⬜（须签字） |
+| [MOMO-US-506 AC#1](stories/admin/MOMO-US-506-service-status.md#验收标准) | 看到排队、失败、检查超时、意图故障和耗时数字，以及现有告警。没有账号名和聊天内容。取数失败时写明取不到，不显示成正常 | ⬜（须签字） |
+| [MOMO-US-506 AC#2](stories/admin/MOMO-US-506-service-status.md#验收标准) | 失败任务回到排队，并进操作记录。备份任务没有重跑按钮，直接请求也被拒绝 | ⬜（须签字） |
+| [MOMO-US-506 AC#3](stories/admin/MOMO-US-506-service-status.md#验收标准) | 对应通道立即停止。确认框写明后果：停文字时，用户连登录、投诉和删除数据也用不了。停朗读时，打字和说话照常 | ⬜（须签字） |
+| [MOMO-US-506 AC#4](stories/admin/MOMO-US-506-service-status.md#验收标准) | 恢复被拒绝，通道保持停用。填全后才恢复 | ⬜（须签字） |
+| [MOMO-US-506 AC#5](stories/admin/MOMO-US-506-service-status.md#验收标准) | 停用成功，恢复被拒绝。每次停用和恢复都记下操作人、时间和原因 | ⬜（须签字） |
+| [MOMO-US-507 AC#1](stories/admin/MOMO-US-507-usage-reports.md#验收标准) | 按天分别列出聊天和朗读的用量，以及按单价算出的费用。用量用对方返回的数。没填单价时只显示用量 | ⬜ |
+| [MOMO-US-507 AC#2](stories/admin/MOMO-US-507-usage-reports.md#验收标准) | 这次单独列为结果不明，不当作零，也不混进已确认的用量 | ⬜ |
+| [MOMO-US-507 AC#3](stories/admin/MOMO-US-507-usage-reports.md#验收标准) | 按构建、模型、人格和规则版本显示次数和分母。没有账号名、聊天原文和用户写的说明 | ⬜（须签字） |
+| [MOMO-US-507 AC#4](stories/admin/MOMO-US-507-usage-reports.md#验收标准) | 看到每次删除在线、外部和备份三步的状态，以及是否超时。备份一步写明要用服务器命令核对，这里不能点成完成 | ⬜（须签字） |
+| [MOMO-US-507 AC#5](stories/admin/MOMO-US-507-usage-reports.md#验收标准) | 看到每一步用的模型和地址、构建和上报时间。任何密钥和口令都不出现 | ⬜（须签字） |
+| [MOMO-US-507 AC#6](stories/admin/MOMO-US-507-usage-reports.md#验收标准) | 这一项显示未上报，不拿后台自己的设置代替 | ⬜ |
+| [MOMO-US-508 AC#1](stories/admin/MOMO-US-508-launch-tightening.md#验收标准) | 没有入口，直接请求也被拒绝，账号的口令和登录都不变。用户页面不再说工作人员可以看聊天 | ⬜（须签字） |
+| [MOMO-US-508 AC#2](stories/admin/MOMO-US-508-launch-tightening.md#验收标准) | 页面和接口都打不开 | ⬜（须签字） |
+| [MOMO-US-508 AC#3](stories/admin/MOMO-US-508-launch-tightening.md#验收标准) | 命令失败，列出哪一项没收紧。全部收紧后通过 | ⬜（须签字） |
+| [MOMO-US-508 AC#4](stories/admin/MOMO-US-508-launch-tightening.md#验收标准) | 仍不可用。上线检查没有通过时，服务不对外开放 | ⬜（须签字） |
+| [MOMO-US-509 AC#1](stories/admin/MOMO-US-509-recovery-code.md#验收标准) | 恢复码完整显示一次，写明丢了就找不回。之后任何页面、导出、日志和后台都看不到它 | ⬜（须签字） |
+| [MOMO-US-509 AC#2](stories/admin/MOMO-US-509-recovery-code.md#验收标准) | 新口令可用，原来的对话和记忆还在。旧登录全部结束，旧恢复码失效，并发一个新的 | ⬜（须签字） |
+| [MOMO-US-509 AC#3](stories/admin/MOMO-US-509-recovery-code.md#验收标准) | 按现有登录限制拒绝，两种情况的提示相同，账号没有变化 | ⬜（须签字） |
+| [MOMO-US-509 AC#4](stories/admin/MOMO-US-509-recovery-code.md#验收标准) | 都被拒绝 | ⬜（须签字） |

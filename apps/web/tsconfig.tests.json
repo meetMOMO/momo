@@ -10,5 +10,5 @@
     "strict": false,
     "types": ["node", "vite/client"]
   },
-  "include": ["browser", "e2e", "tests"]
+  "include": ["browser", "e2e", "server-e2e", "tests"]
 }

@@ -3,7 +3,7 @@ import { sql, type Transaction } from '@meetmomo/momo-database';
 import { agentInput, defaultAgent, type AgentRow, type StoredAgent } from '@meetmomo/momo-core';
 import { Denied } from './store.js';
 
-export { agentInput, defaultAgent, localPersona, type Agent, type AgentRow } from '@meetmomo/momo-core';
+export { defaultAgent, localPersona, type Agent, type AgentRow } from '@meetmomo/momo-core';
 
 export async function readAgent(tx: Transaction, user: string) {
   const [row] = (
@@ -27,7 +27,13 @@ export async function readAgent(tx: Transaction, user: string) {
   };
 }
 
-export async function saveAgent(tx: Transaction, user: string, { version, ...profile }: z.infer<typeof agentInput>) {
+// `offered`: whether a service offers the voice (MOMO-US-411). One that is gone may stay, so the rest can still be edited.
+export async function saveAgent(
+  tx: Transaction,
+  user: string,
+  { version, ...profile }: z.infer<typeof agentInput>,
+  offered = true
+) {
   // A profile edit must invalidate an in-flight generation, without advancing emotional state.
   // Clearing the manual value also clears its conversation-learned fallback, so an old value cannot return.
   const [current] = (
@@ -35,6 +41,7 @@ export async function saveAgent(tx: Transaction, user: string, { version, ...pro
   ).rows;
   if (!current || current.agent_version !== version) throw new Denied(409);
   const previous = (current.agent_profile ?? defaultAgent) as StoredAgent;
+  if (!offered && profile.voice !== previous.voice) throw new Denied(400);
   const next: StoredAgent = { ...profile };
   if (next.favoriteColor === null) delete next.favoriteColor;
   if (profile.favoriteColor === undefined) {

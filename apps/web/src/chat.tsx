@@ -4,7 +4,8 @@ import { api, RequestError, localChat, chatApi, chatPath, accountChannel } from 
 import { MemoryPanel, Progress, type Receipt } from './memory-panel';
 import { PendingNotice, revealCandidate } from './pending-notice';
 import { AgentPanel, type Agent } from './agent-panel';
-import { ModelPicker, useLocalModel, type ModelSelection } from './model-picker';
+import { hasModelStatus, modelLabel, ModelPicker, useLocalModel, type ModelSelection } from './model-picker';
+import { serverBuild } from './server-build';
 import { LanguagePicker, uiText, useUiLanguage, type UiKey, type UiLanguage } from './i18n';
 import { GuideHelpButton, PhraseGuide, type GuideTarget } from './phrase-guide';
 import { MessageLog, PendingMessage, ReplyMessage } from './chat-messages';
@@ -37,6 +38,7 @@ import { clearRest, ProtectionPanel, useRestReminder } from './protection';
 import { ProtectionNotice, RestReminder } from './protection-notice';
 import type {
   Conversations as Account,
+  ExternalService,
   History,
   OnboardingChoice,
   OnboardingHintResult,
@@ -58,9 +60,11 @@ function Login({
 }) {
   const [error, setError] = useState<UiKey | 'limited'>();
   const [forgot, setForgot] = useState(false);
-  const [register, setRegister] = useState(localChat);
-  const [testUser, setTestUser] = useState<'synthetic-a' | 'synthetic-b'>('synthetic-a');
-  const [testPassword, setTestPassword] = useState('local-a');
+  // A server takes no registration (MOMO-US-401).
+  const [register, setRegister] = useState(localChat && !serverBuild);
+  // Testing `serverBuild` here and below keeps the simulated chat's test accounts out of the server bundle.
+  const [testUser, setTestUser] = useState(serverBuild ? '' : 'synthetic-a');
+  const [testPassword, setTestPassword] = useState(serverBuild ? '' : 'local-a');
   const [busy, setBusy] = useState(false);
   async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -91,13 +95,13 @@ function Login({
       <div className="login-heading">
         <img src="/momo.svg" alt="" width="40" />
         <LanguagePicker language={language} />
-        {localChat && <ModelPicker models={models} language={language} />}
+        {hasModelStatus && <ModelPicker models={models} language={language} />}
       </div>
       <div>
         <h1>{uiText(language, 'loginTitle')}</h1>
         <p>{localChat ? uiText(language, 'localIntro') : uiText(language, 'syntheticIntro')}</p>
       </div>
-      {localChat ? (
+      {serverBuild || localChat ? (
         <label>
           {uiText(language, 'localAccount')}
           <input
@@ -117,7 +121,7 @@ function Login({
             name="user"
             value={testUser}
             onChange={event => {
-              const next = event.target.value as 'synthetic-a' | 'synthetic-b';
+              const next = event.target.value;
               setTestUser(next);
               setTestPassword(next === 'synthetic-a' ? 'local-a' : 'local-b');
             }}
@@ -127,7 +131,7 @@ function Login({
           </select>
         </label>
       )}
-      {localChat ? (
+      {serverBuild || localChat ? (
         <label>
           {uiText(language, 'localPassword')}
           <input
@@ -181,7 +185,7 @@ function Login({
           </button>
         </section>
       )}
-      {localChat ? (
+      {serverBuild ? null : localChat ? (
         <button
           type="button"
           className="login-toggle"
@@ -214,6 +218,7 @@ function Transcript({
   historyRevision,
   audio,
   voiceEnabled,
+  voiceReceiver,
   beginActivity,
   reportActivity,
   reportCall,
@@ -242,6 +247,7 @@ function Transcript({
   historyRevision: number;
   audio: SpeechMode;
   voiceEnabled: boolean;
+  voiceReceiver?: ExternalService;
   beginActivity: (id: string, stopVoice?: StopVoice) => void;
   reportActivity: (id: string, busy: boolean) => void;
   reportCall: (id: string, calling: boolean) => void;
@@ -526,7 +532,7 @@ function Transcript({
     const next = reconcileDraft(saved, history);
     if (next !== saved) saveDraft(next);
   }, [history, saved, sending, restoring, saveDraft]);
-  const canSend = !sending && !!draft.trim() && (!localChat || model?.state === 'ready');
+  const canSend = !sending && !!draft.trim() && (!hasModelStatus || model?.state === 'ready');
   function postTurn(message: ReturnType<typeof messageForDraft>, signal?: AbortSignal) {
     const body = model?.provider === 'openai' ? { ...message, externalModel: model.model } : message;
     if (audible) submitted.current.set(message.client_message_id, Date.now());
@@ -666,10 +672,10 @@ function Transcript({
           ) : (
             'Momo'
           )}
-          {localChat ? (
-            <ModelPicker models={models} language={language} />
-          ) : (
+          {!localChat ? (
             <span>{uiText(language, 'simulated')}</span>
+          ) : (
+            hasModelStatus && <ModelPicker models={models} language={language} />
           )}
         </div>
         <ProtectionNotice language={language} open={openProtection} />
@@ -706,7 +712,10 @@ function Transcript({
                 expire={expireFeedback}
                 unsavedNotice={unsavedNotice}
                 playing={playing}
-                narration={pending ? 'pending' : playing ? speech.narration : undefined}
+                // An outside voice takes seconds to answer, so the text never waits for it.
+                narration={
+                  audio === 'external' ? undefined : pending ? 'pending' : playing ? speech.narration : undefined
+                }
                 read={
                   readable && (audio === 'synthetic' || playing)
                     ? () => (playing ? speech.stop() : void speech.speak(item.reply_id))
@@ -763,31 +772,35 @@ function Transcript({
             >
               {uiText(language, 'phraseGuide')}
             </button>
-            {history && !restoring && !sending && (!localChat || model?.state === 'ready') && (
-              <VoiceInput
-                key={`${model?.provider ?? 'synthetic'}/${model?.model ?? 'rules'}/${history.dataVersion}`}
-                language={language}
-                cancel={stopVoice}
-                submit={submitVoice}
-                onActiveChange={voiceChanged}
-                onCallChange={callChanged}
-                available={voiceEnabled && !offline}
-                visible={visible}
-                noticeId={`voice-notice-${id}`}
-                speaker={speaker}
-                speakerEnabled={speakerEnabled}
-                onSpeakerChanged={onSpeakerChanged}
-                speakerModel={speakerModel}
-                playing={!!speech.playing}
-                receiver={
-                  model
-                    ? uiText(language, model.provider === 'openai' ? 'openaiModel' : 'localModel', {
-                        model: model.model
-                      })
-                    : uiText(language, 'simulated')
-                }
-              />
-            )}
+            {/* A server without voice input shows no voice controls, not disabled ones. */}
+            {history &&
+              !restoring &&
+              !sending &&
+              (!hasModelStatus || model?.state === 'ready') &&
+              (!serverBuild || voiceEnabled) && (
+                <VoiceInput
+                  key={`${model?.provider ?? 'synthetic'}/${model?.model ?? 'rules'}/${history.dataVersion}`}
+                  language={language}
+                  cancel={stopVoice}
+                  submit={submitVoice}
+                  onActiveChange={voiceChanged}
+                  onCallChange={callChanged}
+                  available={voiceEnabled && !offline}
+                  transcriber={voiceReceiver}
+                  visible={visible}
+                  noticeId={`voice-notice-${id}`}
+                  speaker={speaker}
+                  speakerEnabled={speakerEnabled}
+                  onSpeakerChanged={onSpeakerChanged}
+                  speakerModel={speakerModel}
+                  playing={!!speech.playing}
+                  receiver={
+                    model
+                      ? modelLabel(language, model)
+                      : uiText(language, serverBuild ? 'externalService' : 'simulated')
+                  }
+                />
+              )}
             {replaced && !sending && (
               <button type="button" className="restore-draft" onClick={() => fill(replaced, true)}>
                 {uiText(language, 'restoreDraft')}
@@ -822,9 +835,10 @@ export default function Chat() {
   const models = useLocalModel();
   const [account, setAccount] = useState<Account | null>();
   const selected = models.selected;
+  // With an external reply model the server may still load a local safety model on this request.
   const warmModel =
-    localChat && selected?.provider === 'ollama' && selected.state === 'ready' && selected.warmup
-      ? selected.model
+    selected && selected.provider !== 'openai' && selected.state === 'ready' && selected.warmup
+      ? `${selected.provider}/${selected.model}`
       : undefined;
   useEffect(() => {
     if (!account?.user || !warmModel) return;
@@ -848,6 +862,7 @@ export default function Chat() {
   });
   const [speechRevision, refreshSpeech] = useState(0);
   const [voiceEnabled, setVoiceEnabled] = useState(false);
+  const [voiceReceiver, setVoiceReceiver] = useState<ExternalService>();
   const [speakerModel, setSpeakerModel] = useState<SpeakerModel>();
   const speakerStore = useRef(new Map<string, SpeakerVerifier>()).current;
   const [, refreshSpeaker] = useState(0);
@@ -1258,69 +1273,72 @@ export default function Chat() {
                   <b>Momo</b>
                 )}
               </div>
-              <a
-                className="sidebar-annotation"
-                href="/review/labels.html"
-                target="_blank"
-                rel="noreferrer"
-                title={language === 'zh-CN' ? '在新标签打开标注' : 'Open annotation in a new tab'}
-              >
-                {language === 'zh-CN' ? '标注' : 'Labels'} ↗
-              </a>
+              {!serverBuild && (
+                <a
+                  className="sidebar-annotation"
+                  href="/review/labels.html"
+                  target="_blank"
+                  rel="noreferrer"
+                  title={language === 'zh-CN' ? '在新标签打开标注' : 'Open annotation in a new tab'}
+                >
+                  {language === 'zh-CN' ? '标注' : 'Labels'} ↗
+                </a>
+              )}
               <button
                 className="menu-toggle"
                 ref={toggle}
                 aria-expanded={menuOpen}
-                aria-controls="chat-menu"
+                aria-controls="chat-drawer"
                 aria-label={uiText(language, 'chatMenu')}
                 onClick={() => setMenuOpen(!menuOpen)}
               >
                 {menuOpen ? <X size={19} /> : <Menu size={19} />}
               </button>
             </div>
-            <div className="sidebar-settings">
-              <LanguagePicker language={language} />
-              {localChat ? (
-                <ModelPicker models={models} language={language} />
-              ) : (
-                <span className="sidebar-mode">{uiText(language, 'simulated')}</span>
-              )}
-            </div>
-            <button
-              className="btn primary new-thread"
-              onClick={() => void create()}
-              disabled={creating}
-              aria-label={uiText(language, 'newConversation')}
-              title={uiText(language, 'newConversation')}
-            >
-              {creating ? <LoaderCircle size={18} className="chat-spinner" /> : <Plus size={18} />}
-              <span>{uiText(language, 'newConversation')}</span>
-            </button>
-            <div className="chat-menu" id="chat-menu">
-              <nav aria-label={uiText(language, 'conversations')}>
-                {account.conversations.map((item, i) => (
-                  <button
-                    key={item.id}
-                    aria-current={item.id === current?.id}
-                    onClick={() => {
-                      setMenuOpen(false);
-                      navigate(`${chatPath}/${item.id}`);
-                    }}
-                  >
-                    <MessageCircle size={16} />
-                    {uiText(language, 'conversation', { number: account.conversations.length - i })}
-                    {callThreads[item.id] && (
-                      <span className="conversation-call" aria-hidden="true" title={uiText(language, 'callActive')}>
-                        <Phone size={15} />
-                      </span>
-                    )}
-                    {item.id !== current?.id && drafts[`${account.user}/${item.id}`] && (
-                      <small>{uiText(language, 'draft')}</small>
-                    )}
-                  </button>
-                ))}
-              </nav>
-              {(!localChat || ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)) && (
+            {/* The menu button opens all of this on a phone. On wider screens the wrapper has no box of its own. */}
+            <div className="sidebar-drawer" id="chat-drawer">
+              <div className="sidebar-settings">
+                <LanguagePicker language={language} />
+                {!localChat ? (
+                  <span className="sidebar-mode">{uiText(language, 'simulated')}</span>
+                ) : (
+                  hasModelStatus && <ModelPicker models={models} language={language} />
+                )}
+              </div>
+              <button
+                className="btn primary new-thread"
+                onClick={() => void create()}
+                disabled={creating}
+                aria-label={uiText(language, 'newConversation')}
+                title={uiText(language, 'newConversation')}
+              >
+                {creating ? <LoaderCircle size={18} className="chat-spinner" /> : <Plus size={18} />}
+                <span>{uiText(language, 'newConversation')}</span>
+              </button>
+              <div className="chat-menu">
+                <nav aria-label={uiText(language, 'conversations')}>
+                  {account.conversations.map((item, i) => (
+                    <button
+                      key={item.id}
+                      aria-current={item.id === current?.id}
+                      onClick={() => {
+                        setMenuOpen(false);
+                        navigate(`${chatPath}/${item.id}`);
+                      }}
+                    >
+                      <MessageCircle size={16} />
+                      {uiText(language, 'conversation', { number: account.conversations.length - i })}
+                      {callThreads[item.id] && (
+                        <span className="conversation-call" aria-hidden="true" title={uiText(language, 'callActive')}>
+                          <Phone size={15} />
+                        </span>
+                      )}
+                      {item.id !== current?.id && drafts[`${account.user}/${item.id}`] && (
+                        <small>{uiText(language, 'draft')}</small>
+                      )}
+                    </button>
+                  ))}
+                </nav>
                 <ChannelsPanel
                   key={speechRevision}
                   user={account.user}
@@ -1328,6 +1346,7 @@ export default function Chat() {
                   onAudio={setAudio}
                   onSpeech={setSpeech}
                   onInput={setVoiceEnabled}
+                  onInputReceiver={setVoiceReceiver}
                   reset={refresh}
                   speaker={activeSpeaker ?? speakerFor(account.user, '__new__')}
                   conversationId={current?.id}
@@ -1339,42 +1358,42 @@ export default function Chat() {
                   onSpeakerChanged={() => refreshSpeaker(value => value + 1)}
                   onSpeakerModel={setSpeakerModel}
                 />
-              )}
-              {current && (
-                <button onClick={remove}>
-                  <Trash2 size={16} />
-                  {uiText(language, 'removeConversation')}
-                </button>
-              )}
-              <div className="sidebar-bottom">
-                {account.agent && (
-                  <button onClick={openAgent}>
-                    <Settings2 size={16} />
-                    {uiText(language, 'agentSettings')}
+                {current && (
+                  <button onClick={remove}>
+                    <Trash2 size={16} />
+                    {uiText(language, 'removeConversation')}
                   </button>
                 )}
-                <button
-                  className="inspector-toggle"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    setInspectorOpen(value => !value);
-                  }}
-                  aria-expanded={inspectorOpen}
-                  aria-controls="memory-inspector"
-                >
-                  <Brain size={16} />
-                  <span>{language === 'zh-CN' ? '记忆与设计' : 'Memory & design'}</span>
-                </button>
-                {localChat && (
-                  <button onClick={() => setChangingPassword(true)}>
-                    <KeyRound size={16} />
-                    {accountCopy[language].password.open}
+                <div className="sidebar-bottom">
+                  {account.agent && (
+                    <button onClick={openAgent}>
+                      <Settings2 size={16} />
+                      {uiText(language, 'agentSettings')}
+                    </button>
+                  )}
+                  <button
+                    className="inspector-toggle"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setInspectorOpen(value => !value);
+                    }}
+                    aria-expanded={inspectorOpen}
+                    aria-controls="memory-inspector"
+                  >
+                    <Brain size={16} />
+                    <span>{language === 'zh-CN' ? '记忆与设计' : 'Memory & design'}</span>
                   </button>
-                )}
-                <button className="logout" onClick={logout}>
-                  <LogOut size={16} />
-                  <span>{uiText(language, 'logout', { user: account.user.replace(/^local:/, '') })}</span>
-                </button>
+                  {localChat && (
+                    <button onClick={() => setChangingPassword(true)}>
+                      <KeyRound size={16} />
+                      {accountCopy[language].password.open}
+                    </button>
+                  )}
+                  <button className="logout" onClick={logout}>
+                    <LogOut size={16} />
+                    <span>{uiText(language, 'logout', { user: account.user.replace(/^local:/, '') })}</span>
+                  </button>
+                </div>
               </div>
             </div>
           </aside>
@@ -1392,6 +1411,13 @@ export default function Chat() {
                 setAccount({ ...account, agent });
                 setEditing(false);
                 announceChange('agent');
+              }}
+              voiceChanged={agent => {
+                setAccount({ ...account, agent });
+                announceChange('agent');
+                // Another service may read from now on. Ask who it is and whether the consent still holds.
+                refreshSpeech(version => version + 1);
+                announceChange('speech');
               }}
             />
           )}
@@ -1438,7 +1464,7 @@ export default function Chat() {
                 <h2>{uiText(language, 'welcome', { name: account.agent?.name ?? 'Momo' })}</h2>
                 {localChat ? (
                   <>
-                    <ModelPicker models={models} language={language} />
+                    {hasModelStatus && <ModelPicker models={models} language={language} />}
                     <p>{uiText(language, 'assistant')}</p>
                   </>
                 ) : (
@@ -1481,6 +1507,7 @@ export default function Chat() {
                   historyRevision={historyRevision}
                   audio={audio}
                   voiceEnabled={voiceEnabled}
+                  voiceReceiver={voiceReceiver}
                   beginActivity={beginActivity}
                   reportActivity={reportActivity}
                   reportCall={reportCall}

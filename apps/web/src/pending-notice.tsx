@@ -19,6 +19,7 @@ const copy = {
     count: (kind: string, n: number) => `${kind} ${n}`
   }
 } as const;
+export { copy as pendingCopy };
 
 export const candidateElementId = (id: string) => `pending-${id}`;
 

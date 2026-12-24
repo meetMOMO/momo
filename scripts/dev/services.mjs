@@ -57,7 +57,7 @@ export async function checkModel(api = backends[0]) {
         return { provider, model: null, state };
       }
       if (
-        ['openai', 'ollama'].includes(provider) &&
+        ['openai', 'ollama', 'external'].includes(provider) &&
         typeof model === 'string' &&
         model.trim() &&
         ['ready', 'missing', 'offline'].includes(state)

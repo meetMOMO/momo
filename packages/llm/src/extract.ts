@@ -5,13 +5,19 @@ import {
   extractionSchema,
   type KnownPerson
 } from '@meetmomo/momo-core';
-import { ollamaChat } from './ollama-chat.js';
+import { ollamaChat, type KeepAlive } from './ollama-chat.js';
 
 // MOMO-US-110, 111. The local model proposes people and traits from one committed message; the validator in core
 // decides what may become a proposal. Never take an upstream or a model tag from a request: the operator's
 // environment fixes both (MOMO_OLLAMA_ORIGIN, MOMO_EXTRACT_MODEL). Only the message and the names and relations of
 // already confirmed people are sent, never other memory.
-export function ollamaExtractor(origin: string, model: string, timeoutMs?: number, chatModel?: string) {
+export function ollamaExtractor(
+  origin: string,
+  model: string,
+  timeoutMs?: number,
+  chatModel?: string,
+  keepAlive?: KeepAlive
+) {
   return {
     version: `${extractionRules}/${model}`,
     ...(timeoutMs ? { timeoutMs } : {}),
@@ -19,6 +25,7 @@ export function ollamaExtractor(origin: string, model: string, timeoutMs?: numbe
       const res = await ollamaChat(origin, signal, {
         model,
         independentContext: model === chatModel ? undefined : 4096,
+        keepAlive,
         format: extractionSchema,
         messages: [
           { role: 'system', content: extractionPrompt },

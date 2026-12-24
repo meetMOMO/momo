@@ -1,5 +1,29 @@
 # Momo · 有长期记忆的情感聊天机器人
 
+```base
+已创建账号：momo
+口令：_miq67RxLWAa0XKW（只显示这一次，请转告本人并让对方登录后修改）
+MOMO_BACKUP_KEY=39348b150d30a39453d43b07e150f5efc0648168d050401adb2e40af79b71d2e
+```
+
+```base
+Momo 调试版测试账号，只填虚构内容。这个文件不进仓库。
+网页：https://47.84.184.182
+
+账号    口令
+test01  UUBDp95THdl-bxVl
+test02  Cc0Wsxw0gE_cm6eE
+test03  jsGXFfAJKuOF0uJI
+test04  9c-OU1IUJJbGPGbZ
+test05  AdYTTq5veuNo_W9c
+test06  yOpoptb-p2PsAZZT
+test07  h0It8uik13x18JcM
+test08  Ll2_tG9tbVsS-8wr
+test09  aWYexbDlzIgOMb-8
+test10  qVIny5xIgRciPm7N
+
+```
+
 **技术计划 v0.5** · 2026 年 12 月 20 日 · 七天陪伴体验 · 12 周文本 MVP
 
 Momo 要在跨天对话中记得用户的近况，接受更正，也能按要求忘记。用户应该能认出同一个角色，感受到情绪变化，并随时决定哪些事可以被记住、何时可以收到问候。
@@ -8,7 +32,7 @@ Momo 要在跨天对话中记得用户的近况，接受更正，也能按要求
 
 ## 工程与需求入口
 
-仓库使用 pnpm workspace 和 Nx 管理 TypeScript 项目。[文本 MVP 技术栈](requirements/plans/tech-stack.md)已确定。开发环境支持本机 Ollama `qwen3:8b` 和 `.env` 配置的 OpenAI 兼容模型。没有本机模型时只显示 OpenAI。另有[合成数据联调](scripts/README.md#本地联调)和 [Cloudflare Pages 测试页](https://dev.momo-test.pages.dev/cloudflare)。聊天功能仅在本地开发环境启用。
+仓库使用 pnpm workspace 和 Nx 管理 TypeScript 项目。[文本 MVP 技术栈](requirements/plans/tech-stack.md)已确定。开发环境支持本机 Ollama `qwen3:8b` 和 `.env` 配置的 OpenAI 兼容模型。没有本机模型时只显示 OpenAI。另有[合成数据联调](scripts/README.md#本地联调)和 [Cloudflare Pages 测试页](https://dev.momo-test.pages.dev/cloudflare)。聊天功能目前只在本机运行，还没有部署到服务器。下一版的[服务器模式](scripts/README.md#服务器模式)已经可以在本机试跑。
 
 ```bash
 # Node.js 26，pnpm 版本见 package.json 的 packageManager

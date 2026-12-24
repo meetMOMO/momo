@@ -1,7 +1,9 @@
 import type { SpeakerModel } from '@meetmomo/momo-contract';
+import { finishAttempt, reserve } from '@meetmomo/momo-database';
 import type { Engine } from './engine.js';
 import { authorized, Denied, type Session } from './store.js';
 import { watchClaim } from './watchdog.js';
+import { logger } from '@meetmomo/momo-probe/log';
 
 export type SpeechModel = '1.7b' | '0.6b';
 export type Transcribe = (pcm: Uint8Array<ArrayBuffer>, signal: AbortSignal) => Promise<string>;
@@ -12,26 +14,30 @@ export type SpeakerEmbedding = (
   model: SpeakerModel
 ) => Promise<SpeakerResult>;
 
-// Only the developer stack mounts this receiver. Never accept a client-supplied host, URL or model.
+// The developer stack uses the Mac service. The server profile supplies its own validated private origin, or hands
+// recordings to an outside service.
 const origin = 'http://host.docker.internal:4876';
 const maxBytes = 90 * 16_000 * 4;
 const binary = 'application/octet-stream';
 const headers = { 'X-Momo': 'local-voice', 'Cache-Control': 'no-store' };
 
-export const mlxTranscribe: Transcribe = async (pcm, signal) => {
-  const response = await fetch(origin + '/transcribe', {
-    method: 'POST',
-    headers: { ...headers, 'Content-Type': binary },
-    body: pcm,
-    redirect: 'error',
-    signal
-  });
-  if (!response.ok) throw new Denied(503);
-  const value = (await response.json()) as { text?: unknown };
-  if (typeof value?.text !== 'string') throw new Denied(503);
-  // Preserve the whole utterance. The client rejects over-limit results before appending or sending.
-  return value.text;
-};
+export function selfHostedTranscribe(asrOrigin: string): Transcribe {
+  return async (pcm, signal) => {
+    const response = await fetch(asrOrigin + '/transcribe', {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': binary },
+      body: pcm,
+      redirect: 'error',
+      signal
+    });
+    if (!response.ok) throw new Denied(503);
+    const value = (await response.json()) as { text?: unknown };
+    if (typeof value?.text !== 'string') throw new Denied(503);
+    // Preserve the whole utterance. The client rejects over-limit results before appending or sending.
+    return value.text;
+  };
+}
+export const mlxTranscribe = selfHostedTranscribe(origin);
 
 // The receiver must identify the actual loaded model, even when the embedding dimension is identical.
 export const mlxSpeakerEmbedding: SpeakerEmbedding = async (pcm, signal, model) => {
@@ -92,9 +98,42 @@ export async function speakerEmbedding(engine: Engine, session: Session, request
 }
 
 export async function transcribe(engine: Engine, session: Session, request: Request): Promise<Response> {
-  const voice = engine.transcribe;
-  if (!voice) throw new Denied(404);
-  return processPcm(engine, session, request, async (pcm, signal) => ({ text: await voice(pcm, signal) }));
+  const own = engine.transcribe;
+  const outside = engine.externalTranscription;
+  if (!own && !outside) throw new Denied(404);
+  return processPcm(engine, session, request, async (pcm, signal) => ({
+    text: own ? await own(pcm, signal) : await transcribeOutside(engine, session, outside!, pcm, signal)
+  }));
+}
+
+// Every recording that leaves is written down first: it counts toward the day's limit, and a deletion names who got it.
+async function transcribeOutside(
+  engine: Engine,
+  session: Session,
+  outside: NonNullable<Engine['externalTranscription']>,
+  pcm: Uint8Array<ArrayBuffer>,
+  signal: AbortSignal
+) {
+  const attempt = await authorized(engine.db, session, (tx, account) =>
+    reserve(
+      tx,
+      account.user_id,
+      `transcription/${crypto.randomUUID()}`,
+      'transcription',
+      outside.config,
+      1,
+      engine.budget,
+      engine.clock()
+    )
+  );
+  if (typeof attempt === 'string') {
+    logger.warn('transcription_refused', { reason: attempt });
+    throw new Denied(429);
+  }
+  const { outcome, text, tokens } = await outside.transcribe(pcm, signal);
+  await finishAttempt(engine.db, attempt, outcome, tokens);
+  if (text === undefined) throw new Denied(503);
+  return text;
 }
 
 type PcmProcessor = (pcm: Uint8Array<ArrayBuffer>, signal: AbortSignal) => Promise<{ text: string } | SpeakerResult>;
