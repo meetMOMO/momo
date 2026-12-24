@@ -1,28 +1,6 @@
 # Momo · 有长期记忆的情感聊天机器人
 
-```base
-已创建账号：momo
-口令：_miq67RxLWAa0XKW（只显示这一次，请转告本人并让对方登录后修改）
-MOMO_BACKUP_KEY=39348b150d30a39453d43b07e150f5efc0648168d050401adb2e40af79b71d2e
-```
-
-```base
-Momo 调试版测试账号，只填虚构内容。这个文件不进仓库。
-网页：https://47.84.184.182
-
-账号    口令
-test01  UUBDp95THdl-bxVl
-test02  Cc0Wsxw0gE_cm6eE
-test03  jsGXFfAJKuOF0uJI
-test04  9c-OU1IUJJbGPGbZ
-test05  AdYTTq5veuNo_W9c
-test06  yOpoptb-p2PsAZZT
-test07  h0It8uik13x18JcM
-test08  Ll2_tG9tbVsS-8wr
-test09  aWYexbDlzIgOMb-8
-test10  qVIny5xIgRciPm7N
-
-```
+账号口令和密钥不写进仓库。测试账号只填虚构内容，口令向项目负责人要。泄露后按[更换步骤](docs/rotate-credentials.md)处理。
 
 **技术计划 v0.5** · 2026 年 12 月 20 日 · 七天陪伴体验 · 12 周文本 MVP
 
