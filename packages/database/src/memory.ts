@@ -172,13 +172,18 @@ export type Fact = {
   valid_until: string | null;
   conversation_id: string;
 };
+// A message that only lost its text after 90 days still supports its facts. One the user removed does not, however long
+// ago: it is in a deletion, or its text went before the 90 days were over, together with another conversation. What a
+// deletion kept on purpose is marked with it.
 export async function memoryList(tx: Transaction, at: Date) {
   const facts = (
     await tx.execute<
       Fact & { created_at: string }
     >(sql`select f.created_at,f.key as fact_key,f.item,f.value,f.source_no,f.turn_id,f.state,f.valid_from,f.valid_until,t.conversation_id
     from memory_items f join turns t on t.id=f.turn_id join accounts a on a.user_id=t.user_id join conversations c on c.id=t.conversation_id and c.revoked_at is null
-    where f.kind='fact' and not (f.value is null and f.retracted is not null) and a.memory and a.deleted_at is null and (t.state='committed' or (t.state='removed' and (t.received_at<=now()-interval '90 days' or exists(select 1 from deletions d where d.id=f.retained_by and f.source_no=any(d.sources) and d.fact_key<>f.key and d.fact_key<>'all')))) and t.kind='normal'
+    where f.kind='fact' and not (f.value is null and f.retracted is not null) and a.memory and a.deleted_at is null and (t.state='committed' or (t.state='removed' and (
+      (t.removed_at>=t.received_at+interval '90 days' and not exists(select 1 from deletions d where d.user_id=t.user_id and t.source_no=any(d.sources)))
+      or exists(select 1 from deletions d where d.id=f.retained_by and f.source_no=any(d.sources) and d.fact_key<>f.key and d.fact_key<>'all')))) and t.kind='normal'
     order by f.source_no desc,f.item desc`)
   ).rows;
   const seen = new Set<string>();

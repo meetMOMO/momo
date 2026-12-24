@@ -1110,6 +1110,31 @@ test('105.4,5 · 补记日期只移动相邻边界，改正误说城市后新旧
   assert.deepEqual(await b.query(sql`select count(*)::int as n from memory_items where kind='fact'`), [{ n: 0 }]);
 });
 
+test('102、103 · 满 90 天只清掉原话的事实还在，跟着会话一起移除的消息，里面的事实不会在 90 天后又出现', async t => {
+  const { a, send, take, finish, facts, provider, worker } = await setup(t);
+  provider.localModel = 'qwen3:8b';
+  const values = async () => (await facts()).map(f => f.value).sort();
+  const aged = () =>
+    a.query(sql`update turns set received_at=received_at-interval '91 days',removed_at=removed_at-interval '91 days'`);
+  const record = async (input: string) => finish(await take((await send(input, await a.create())).job));
+  await record('我住在宁波');
+  const asked = await a.create();
+  await send('帮我记住我周三下午去游泳', asked);
+  // This message rests on what the other conversation holds, so it is removed along with it.
+  await record('我喜欢紫色。你还记得我周三下午去做什么吗？');
+  assert.deepEqual(await values(), ['宁波', '紫色'].sort());
+  assert.equal((await a.request(`/conversations/${asked}`, 'DELETE')).status, 204);
+  assert.deepEqual(await values(), ['宁波']);
+  await aged();
+  await worker.execute(sql`select maintain_retention()`);
+  assert.deepEqual(
+    (await a.query(sql`select state,input from turns order by source_no`)).map(row => [row.state, row.input]),
+    Array(3).fill(['removed', null])
+  );
+  assert.deepEqual(await values(), ['宁波']);
+  assert.match((await send('我现在住在哪里？', await a.create())).answer, /宁波/);
+});
+
 test('104.5 · H6：两账号同城不同偏好，忘记居住地后重放、刷新、导出都不回流，关记忆后不再引用，另一账号不变', async t => {
   const ctx = await setup(t);
   const { a, b, send, take, finish, worker, clock, prompts, toggle, erase } = ctx;
