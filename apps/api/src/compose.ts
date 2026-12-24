@@ -1,10 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import type { Hono } from 'hono';
 import { loadPlan, syntheticRegions } from '@meetmomo/momo-admission';
+import { signupNoticeVersion } from '@meetmomo/momo-contract';
 import { apiBase } from '@meetmomo/momo-contract/api';
-import { isLocalUser, serverBudget, type Database } from '@meetmomo/momo-database';
+import { isLocalUser, reportSettings, serverBudget, type Database } from '@meetmomo/momo-database';
 import type { Config, OwnStep, SafetyStep } from './config.js';
-import { webhook } from './chat/escalation.js';
+import { pageDuty, webhook } from './chat/escalation.js';
 import { greet } from './chat/greetings.js';
 import { callDesk, type CallDesk } from './voice/call.js';
 import { deviceRoom, deviceRoutes } from './voice/devices.js';
@@ -66,6 +67,39 @@ function mountSpeech(engine: Engine, { minimax, aliyun }: NonNullable<Config['se
   engine.externalSpeech = [first, ...others];
   engine.channels.speech = true;
   engine.speechTimeoutMs = speechTimeoutMs;
+}
+
+// What runs, step by step, without a key, a password or anything in an address besides the place it leads to.
+const placeOf = (address: string) => {
+  const { origin, pathname } = new URL(address);
+  return origin + pathname.replace(/\/$/, '');
+};
+export function serverSettings(server: NonNullable<Config['server']>, build?: string) {
+  const { models, checks, intent, transcription, speech, devices, support, oncall, trial } = server;
+  const own = models.safety?.own;
+  const at = (step?: { baseUrl: string; model?: string }) =>
+    step && { ...(step.model ? { model: step.model } : {}), address: placeOf(step.baseUrl) };
+  return {
+    notice: signupNoticeVersion,
+    build: build ?? null,
+    steps: {
+      reply: at(models.reply),
+      safety: checks && own ? { model: own.model, address: placeOf(own.origin) } : null,
+      intent: intent && own ? { model: intent.model, address: placeOf(own.origin) } : null,
+      transcription: !transcription
+        ? null
+        : 'own' in transcription
+          ? { address: placeOf(transcription.own) }
+          : at(transcription.external),
+      speech_minimax: speech.minimax.step ? at(speech.minimax.step) : null,
+      speech_aliyun: speech.aliyun.step ? at(speech.aliyun.step) : null
+    },
+    trial,
+    devices: devices?.mode ?? 'off',
+    region: support?.region ?? null,
+    support_checked: support?.line?.checked ?? null,
+    oncall_plan: !!loadPlan(oncall.plan)
+  };
 }
 
 // The composition root. Each profile in the configuration mounts its own engine and routes; nothing below
@@ -210,6 +244,7 @@ export function composeApi(app: Hono, db: Database, config: Config) {
       logger.warn('safety_checks_off', { hint: 'MOMO_SAFETY_PROVIDER=local turns them on' });
     }
     engine.hosted = true;
+    engine.oncall = { plan: () => loadPlan(server.oncall.plan), deliver: pageDuty(server.oncall.key) };
     engine.budget = serverBudget;
     if (own) mountIntent(engine, own, server.intent);
     mountSpeech(engine, server.speech);
@@ -229,6 +264,16 @@ export function composeApi(app: Hono, db: Database, config: Config) {
       // When someone last checked the number that is shown. Without one, only general advice is given.
       supportChecked: server.support?.line?.checked
     });
+    // For the console, which has no other way to know what this program runs with (MOMO-US-507). Which notice counts as
+    // agreed to comes from here too, so the program is not ready before it has said so once.
+    let reported = false;
+    const report = async () => {
+      if (reported) return;
+      await reportSettings(db, serverSettings(server, config.engine.build));
+      reported = true;
+    };
+    void report().catch(error => logger.warn('settings_not_reported', { error: errorCode(error) }));
+    checks.push(report);
     const runner = startRunner(engine);
     runners.push(runner);
     const { key, idleMs, maxMs } = server.session;

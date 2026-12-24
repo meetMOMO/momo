@@ -33,7 +33,10 @@ import {
   resolveOnboarding,
   claimMemoryHint,
   onboardingState,
-  signupOpen
+  signupOpen,
+  agreedNotice,
+  agreeToNotice,
+  staffCanRead
 } from '@meetmomo/momo-database';
 import {
   agentEdit,
@@ -49,6 +52,8 @@ import {
   onboardingChoice,
   onboardingHint,
   messageRequest as message,
+  noticeAgreement,
+  recoveryCodeRequest,
   personEdit,
   refreshRequest,
   renameRequest,
@@ -74,7 +79,9 @@ import {
   type LoginRecord,
   type MemoryStatus,
   type ModelResponse,
+  type NoticeState,
   type OnboardingHintResult,
+  type RecoveryCode,
   type ReplyFeedback,
   type SignupState,
   type TurnAccepted,
@@ -85,7 +92,7 @@ import { voiceRoom } from './voices.js';
 import { speakerEmbedding, transcribe } from './local-voice.js';
 import { follow } from './events.js';
 import { inbox, greetingConsent } from './greetings.js';
-import { changePassword, localLogin } from './local-account.js';
+import { changePassword, giveRecoveryCode, localLogin, recoverAccount } from './local-account.js';
 import { readAgent, saveAgent } from './agent.js';
 import { bearer, exchange, firstTokens, listLogins, phoneSession, renameLogin, stopLogin } from './logins.js';
 import {
@@ -94,6 +101,7 @@ import {
   Denied,
   openSession,
   read,
+  Refused,
   noticePair,
   renewSession,
   startConversation,
@@ -103,7 +111,7 @@ import { requireAdmission, type Engine } from './engine.js';
 import type { DeviceRoom } from '../voice/devices.js';
 import { submitTurn } from './submit.js';
 import { loginLimiter, sourceOf } from './login-limit.js';
-import { Refused, signUp } from './signup.js';
+import { signUp } from './signup.js';
 import { crashReport } from '@meetmomo/momo-contract/api';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
 
@@ -244,8 +252,9 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
       if (config.local) wake(user);
       return c.json((await firstTokens(config.key, user, id, end)) satisfies AppTokens);
     }
-    await keepPage(c, user, id, region, timezone, credential);
-    return c.json({ user });
+    const { restricted } = await keepPage(c, user, id, region, timezone, credential);
+    // A temporary password opens nothing but the form for a new one (MOMO-US-502).
+    return c.json(restricted ? { user, newPassword: true } : { user });
   });
   async function keepPage(
     c: Context,
@@ -259,12 +268,34 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     const exp = Math.floor(Date.now() / 1000) + maxAge;
     // The cookie carries the longest a login can last. The stored row ends an unused one earlier.
     const expires = server ? Math.min(Date.now() + server.idleMs, exp * 1000) : exp * 1000;
-    await openSession(db, user, id, new Date(expires), region, timezone, credential);
+    const opened = await openSession(db, user, id, new Date(expires), region, timezone, credential);
     const token = await sign({ ...claims, sub: user, jti: id, exp }, config.key, 'HS256');
     requireAdmission(engine, user);
     setCookie(c, cookie, token, { httpOnly: true, sameSite: 'Strict', maxAge, ...cookieScope });
     if (config.local) wake(user);
+    return opened;
   }
+  // Who can read along, for the line that is always on the page, also before a login (MOMO-US-503).
+  app.get('/notice', async c =>
+    c.json({ version: signupNoticeVersion, staff: !!server && (await staffCanRead(db)) } satisfies NoticeState)
+  );
+  // A new password with the recovery code (MOMO-US-509). It shares the budget of the login form, so guessing here is no
+  // second chance, and every refusal reads the same.
+  if (config.local)
+    app.post('/recover', async c => {
+      const body = z.looseObject({}).parse(await c.req.json());
+      const name = `${source(c)} ${typeof body.user === 'string' ? body.user.trim().toLowerCase().slice(0, 64) : ''}`;
+      attempts.take(name);
+      let code: string;
+      try {
+        code = await recoverAccount(db, body);
+      } catch (error) {
+        if (!(error instanceof Denied)) attempts.release(name);
+        throw error;
+      }
+      attempts.clear(name);
+      return c.json({ code } satisfies RecoveryCode);
+    });
   if (server) {
     // Says only whether the page should offer a signup form. With both conditions met it still takes an invitation.
     const ready = server.signup === true;
@@ -612,6 +643,13 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     if (!(await authorized(db, c.get('session'), (tx, a) => withdrawFeedback(tx, a, reply)))) throw new Denied(404);
     return c.body(null, 204);
   });
+  // The notice every account agrees to. Whoever has not seen the current one agrees before going on (MOMO-US-503).
+  app.post('/notice', async c => {
+    const { version } = noticeAgreement.parse(await c.req.json());
+    if (version !== signupNoticeVersion) throw new Denied(409);
+    await authorized(db, c.get('session'), (tx, a) => agreeToNotice(tx, a.user_id, version));
+    return c.body(null, 204);
+  });
   app.get('/exports/:id', async c => {
     const id = uuid.parse(c.req.param('id'));
     const file = await authorized(
@@ -648,10 +686,28 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
       for (const key of keys) attempts.clear(key);
       return c.body(null, 204);
     });
+  // The recovery code, shown this once (MOMO-US-509). An account without one gets it for the asking, right after a login.
+  // Afterwards it takes the password, and the code before stops working.
+  if (config.local)
+    app.post('/recovery-code', async c => {
+      const s = c.get('session');
+      const { password } = recoveryCodeRequest.parse(await c.req.json());
+      const name = s.user.replace(/^local:/, '');
+      const keys = password === undefined ? [] : [`${source(c)} ${name}`, `password ${name}`];
+      for (const key of keys) attempts.take(key);
+      try {
+        const code = await giveRecoveryCode(db, s, password);
+        for (const key of keys) attempts.clear(key);
+        return c.json({ code } satisfies RecoveryCode, 201);
+      } catch (error) {
+        if (!(error instanceof Denied) || error.status !== 403) for (const key of keys) attempts.release(key);
+        throw error;
+      }
+    });
   app.post('/logout', async c => {
     const s = c.get('session');
     if (s.refresh === undefined) deleteCookie(c, cookie, cookieScope);
-    await authorized(db, s, tx => stopLogin(tx, s.user, s.id));
+    await authorized(db, s, tx => stopLogin(tx, s.user, s.id), 'update', true);
     return c.body(null, 204);
   });
   // Everything that is logged in to this account (MOMO-US-601). Whatever is stopped finds out on its next request, and
@@ -688,6 +744,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     return c.json(
       (await authorized(db, s, async (tx, a) => ({
         user: s.user,
+        ...(server ? { agreed: (await agreedNotice(tx, s.user)) === signupNoticeVersion } : {}),
         ...(editableAgent ? { agent: await readAgent(tx, s.user) } : {}),
         onboarding: onboardingState(a),
         // Where it was started, under the name that login has now, or had last.

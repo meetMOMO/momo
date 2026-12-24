@@ -362,7 +362,9 @@ export async function buildExport(tx: Transaction, id: string, at: Date) {
   const about = await aboutMe(tx, at);
   // The user's own filings (MOMO-US-013). The same view the complaints page shows, text included while it is kept.
   const complaints = (
-    await tx.execute(sql`select id,kind,category,state,body,created_at,due_at from complaints order by created_at,id`)
+    await tx.execute(
+      sql`select 'form' as source,id,kind,category,state,body,created_at,due_at,answer,answered_at from complaints order by created_at,id`
+    )
   ).rows.map(row => complaintRecord(row as Parameters<typeof complaintRecord>[0]));
   // The user's own feedback on replies they still have (MOMO-US-012). It names the reply by its id and holds no reply text.
   const feedback = await exportFeedback(tx);

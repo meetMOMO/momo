@@ -11,9 +11,12 @@ import {
   manualPerson,
   memoryFeatures,
   messageRequest,
+  noticeAgreement,
   onboardingChoice,
   onboardingHint,
   personEdit,
+  recoveryCodeRequest,
+  recoveryRequest,
   refreshRequest,
   renameRequest,
   replyFeedbackRequest,
@@ -58,6 +61,16 @@ export const apiErrors = {
   },
   wrong_password: { status: 403, retry: false, meaning: '账号或口令不对' },
   registration_closed: { status: 403, retry: false, meaning: '这台服务器不开放注册，账号由运营者开' },
+  new_password_needed: {
+    status: 403,
+    retry: false,
+    meaning: '这是临时口令。请用户先在浏览器里打开网页版登录，设好新口令再回来'
+  },
+  notice_needed: {
+    status: 403,
+    retry: false,
+    meaning: '说明更新过，用户还没有同意。先请用户看过并同意，再把同一条消息发一次'
+  },
   not_found: { status: 404, retry: false, meaning: '没有这一项，可能已经删除，或者这台服务器没有这个功能' },
   name_taken: { status: 409, retry: false, meaning: '这个账号名已经用过' },
   changed: { status: 409, retry: false, meaning: '别处已经改过，或者现在的状态不允许。重新读取以后再决定' },
@@ -168,7 +181,7 @@ export const operations: readonly Operation[] = [
     open: true,
     body: phoneLogin,
     answers: { 200: answers.appTokens },
-    errors: ['wrong_password', 'registration_closed', 'name_taken', 'too_many'],
+    errors: ['wrong_password', 'registration_closed', 'new_password_needed', 'name_taken', 'too_many'],
     means: { 401: 'wrong_password', 403: 'registration_closed', 409: 'name_taken' }
   },
   {
@@ -182,6 +195,44 @@ export const operations: readonly Operation[] = [
     errors: ['signed_out']
   },
   { id: 'logout', method: 'post', path: '/logout', summary: '退出这台手机的登录', answers: null },
+  {
+    id: 'notice',
+    method: 'get',
+    path: '/notice',
+    summary: '现在的说明是哪一版，工作人员能不能看到聊天。登录前也能读',
+    open: true,
+    answers: { 200: answers.noticeState }
+  },
+  {
+    id: 'agree',
+    method: 'post',
+    path: '/notice',
+    summary: '同意现在的说明。编号对不上就重新读一次再请用户看',
+    body: noticeAgreement,
+    answers: null,
+    errors: ['changed']
+  },
+  {
+    id: 'recovery_code',
+    method: 'post',
+    path: '/recovery-code',
+    summary: '领取恢复码。登录后先不带口令领一次，已经有了会返回 changed。丢了要重领就带上口令，旧的马上失效',
+    body: recoveryCodeRequest,
+    answers: { 201: answers.recoveryCode },
+    errors: ['wrong_password', 'too_many', 'changed'],
+    means: { 403: 'wrong_password' }
+  },
+  {
+    id: 'recover',
+    method: 'post',
+    path: '/recover',
+    summary: '忘了口令时，用账号名和恢复码设新口令。这个账号的登录全部结束，答复里是新的恢复码',
+    open: true,
+    body: recoveryRequest,
+    answers: { 200: answers.recoveryCode },
+    errors: ['wrong_password', 'too_many'],
+    means: { 401: 'wrong_password' }
+  },
   {
     id: 'change_password',
     method: 'post',

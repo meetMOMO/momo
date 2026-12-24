@@ -9,11 +9,25 @@ export type Delivery = (
 ) => Promise<'accepted' | 'refused'>;
 export type Oncall = { plan: () => OncallPlan | undefined; deliver: Delivery };
 
+// The console inside the server's own network, which passes it on to the group of whoever is on duty (MOMO-US-504). The
+// key goes nowhere else. A plan may also name receivers that answer for themselves.
+export const consoleHost = 'admin';
+export const pageDuty =
+  (key: string | undefined): Delivery =>
+  (receiver, payload, signal) =>
+    page(
+      receiver,
+      { ...payload, receiver: receiver.id },
+      signal,
+      key && new URL(receiver.endpoint).hostname === consoleHost ? { Authorization: `Bearer ${key}` } : {}
+    );
+export const webhook: Delivery = (receiver, payload, signal) => page(receiver, payload, signal);
+
 // A receiver must answer with an explicit status. Anything else counts as an error and moves down the chain.
-export const webhook: Delivery = async (receiver, payload, signal) => {
+async function page(receiver: Receiver, payload: object, signal: AbortSignal, headers: Record<string, string> = {}) {
   const res = await fetch(receiver.endpoint, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers },
     body: JSON.stringify(payload),
     redirect: 'error',
     signal
@@ -26,4 +40,4 @@ export const webhook: Delivery = async (receiver, payload, signal) => {
   const status = typeof body === 'object' && body !== null ? (body as { status?: unknown }).status : undefined;
   if (status === 'accepted' || status === 'refused') return status;
   throw new Error('invalid receipt');
-};
+}

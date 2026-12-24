@@ -1,7 +1,8 @@
-import { sql } from '@meetmomo/momo-database';
+import { agreedNotice, sql } from '@meetmomo/momo-database';
+import { signupNoticeVersion } from '@meetmomo/momo-contract';
 import { requireAdmission, screenInput, type Engine } from './engine.js';
 import { chosenReader, readsOnce, speechOn } from './speech.js';
-import { authorized, conversation, Denied, register, type Limits, type Session } from './store.js';
+import { authorized, conversation, Denied, Refused, register, type Limits, type Session } from './store.js';
 
 // One way in for a message, typed on a page or a phone or said to a device: consent, calendar, input check, then
 // registration under the id the sender chose. The same id again never makes a second message.
@@ -21,6 +22,8 @@ export async function submitTurn(
   const messageAt = engine.clock();
   const { registered, zone, speechVersion } = await authorized(db, s, async (tx, a) => {
     await conversation(tx, id);
+    // Nothing new is written down for people who have not been told who may read it (MOMO-US-503).
+    if (engine.hosted && (await agreedNotice(tx, s.user)) !== signupNoticeVersion) throw new Refused('notice_needed');
     const registered = (
       await tx.execute(sql`select 1 from turns where conversation_id=${id} and client_message_id=${clientId}`)
     ).rowCount;

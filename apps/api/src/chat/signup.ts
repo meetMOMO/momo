@@ -1,8 +1,8 @@
 import { recordRegistration, redeemInvitation, signupOpen, type Database } from '@meetmomo/momo-database';
-import { adultAge, registerRequest, signupNoticeVersion, type RegisterError } from '@meetmomo/momo-contract';
+import { adultAge, registerRequest, signupNoticeVersion } from '@meetmomo/momo-contract';
 import { createAccount, knownTimezone } from './local-account.js';
 import type { LoginLimiter } from './login-limit.js';
-import { Denied } from './store.js';
+import { Denied, Refused } from './store.js';
 
 // Signup by invitation on a server (MOMO-US-404).
 
@@ -23,12 +23,6 @@ export function signupBlockers({ checks, trial, transcription, devices }: Signup
     ...(trial ? ['没通过评估的理解模型还在试用。要去掉 MOMO_UNDERSTAND_TRIAL'] : []),
     ...(devices?.mode === 'trial' ? ['小智设备还开着试用。要把 MOMO_DEVICES 换成 on 或 off'] : [])
   ];
-}
-
-export class Refused extends Error {
-  constructor(public reason: RegisterError) {
-    super(reason);
-  }
 }
 
 // Whole years on the calendar of the place the person is in. Without one, the calendar of most of our users.

@@ -52,6 +52,11 @@ const own: Record<ReplyLanguage, Record<'intro' | 'rest' | 'done' | 'failed' | '
   }
 };
 // Heard once, a number is easily missed. It is read twice, digit by digit.
+// On a server somebody does handle a crisis, and may read along while Momo is debugged. This much is always true.
+const hostedIntro: Record<ReplyLanguage, string> = {
+  'zh-CN': '先告诉你一声：我是 AI，不是真人，这里不是实时人工服务。你说的话会转成文字，存进你的聊天记录。',
+  en: 'Before we start: I’m an AI, not a person, and this is not a live human service. What you say is turned into text and kept in your chat history.'
+};
 function twice(text: string, language: ReplyLanguage, phone?: string) {
   if (!phone || !text.includes(phone)) return text;
   const digits = phone.replace(/\D/g, '').split('').join(' ');
@@ -78,7 +83,8 @@ export function noticeTexts(region: string, line?: SupportLine, hosted = true): 
             changed: messages[language].changed,
             externalOffline: messages[language].externalOffline
           }),
-      ...own[language]
+      ...own[language],
+      ...(hosted ? { intro: hostedIntro[language] } : {})
     };
     return Object.entries(texts).map(([id, text]) => {
       const spoken = twice(text, language, phone);

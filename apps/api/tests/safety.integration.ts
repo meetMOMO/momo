@@ -127,17 +127,30 @@ test('002.11 · fault counts by type and the timeout-rate alert use aggregates o
   assert.ok(after.total - before.total >= 5);
   assert.doesNotMatch(JSON.stringify(after), /普通内容|test-/);
   assert.deepEqual(
-    screeningAlerts({ ...after, total: 10, timeout: 1 }, { ...screeningLimits, minimum: 10, timeoutRate: 0.2 }),
+    screeningAlerts(
+      { ...after, error: 0, blocked: 0, total: 10, timeout: 1 },
+      { ...screeningLimits, minimum: 10, timeoutRate: 0.2 }
+    ),
     []
   );
   assert.deepEqual(
-    screeningAlerts({ ...after, total: 10, timeout: 3 }, { ...screeningLimits, minimum: 10, timeoutRate: 0.2 }),
+    screeningAlerts(
+      { ...after, error: 0, blocked: 0, total: 10, timeout: 3 },
+      { ...screeningLimits, minimum: 10, timeoutRate: 0.2 }
+    ),
     ['screen_timeouts']
   );
   assert.deepEqual(
-    screeningAlerts({ ...after, total: 4, timeout: 4 }, { ...screeningLimits, minimum: 10, timeoutRate: 0.2 }),
+    screeningAlerts(
+      { ...after, error: 0, blocked: 0, total: 4, timeout: 4 },
+      { ...screeningLimits, minimum: 10, timeoutRate: 0.2 }
+    ),
     []
   );
+  // A check that keeps failing says so however few people are talking (MOMO-US-506).
+  assert.deepEqual(screeningAlerts({ ...after, error: 2, blocked: 1, total: 3, timeout: 0 }, screeningLimits), [
+    'screen_errors'
+  ]);
 });
 
 test('002.7 · reported, unclear, quoted and educational inputs take separate routes', async t => {

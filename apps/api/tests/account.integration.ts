@@ -341,22 +341,38 @@ test('没有任何不经身份验证就能读取或重置账号的入口', async
   const cookie = await session(name(), randomUUID(), true);
   const { id } = await (await request('/conversations', 'POST', {}, cookie)).json();
   // 未登录即可访问的入口是固定清单：登录、用更换令牌换新的一对、凭一次性回执查删除进度（只返回进度）、
-  // 模型状态（不含用户数据）。
-  const open = new Set(['POST /login', 'POST /login/refresh', 'POST /deletions/:id/status', 'GET /model']);
+  // 模型状态和谁能看到聊天的说明（都不含用户数据）、凭自己保管的恢复码设新口令（MOMO-US-509）。
+  const open = new Set([
+    'POST /login',
+    'POST /login/refresh',
+    'POST /deletions/:id/status',
+    'GET /model',
+    'GET /notice',
+    'POST /recover'
+  ]);
   const params: Record<string, string> = { id, reply: id, client: id };
   const seen = new Set<string>();
   for (const route of app.routes) {
     if (route.method === 'ALL') continue;
     const label = `${route.method} ${route.path}`;
     seen.add(label);
-    assert.doesNotMatch(route.path, /forgot|recover|reset-password|reset_password|password-reset/i);
     if (open.has(label)) continue;
+    if (label !== 'POST /recovery-code')
+      assert.doesNotMatch(route.path, /forgot|recover|reset-password|reset_password|password-reset/i);
     const path = route.path.replace(/:(\w+)/g, (_, key) => params[key] ?? id);
     const res = await request(path, route.method, route.method === 'GET' ? undefined : {});
     assert.equal(res.status, 401, label);
   }
   for (const label of open) assert.ok(seen.has(label), label);
   assert.ok(seen.has('POST /password'));
+  // 没有正确的恢复码，设不了新口令，也得不到恢复码。
+  const guess = await request('/recover', 'POST', {
+    user: 'nobody-here',
+    code: 'AAAA-AAAA-AAAA-AAAA',
+    next: 'another-password'
+  });
+  assert.equal(guess.status, 401);
+  assert.equal((await guess.json()).code, undefined);
   // 换令牌只认签过名的更换令牌：网页登录用的那串也换不到。
   const kept = cookie.split('=')[1];
   for (const refresh of ['x', kept]) assert.equal((await request('/login/refresh', 'POST', { refresh })).status, 401);

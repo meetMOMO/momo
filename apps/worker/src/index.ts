@@ -3,10 +3,10 @@ import { receive } from './queue.js';
 import { signedRehearsal } from '@meetmomo/momo-admission';
 import { setTimeout as delay } from 'node:timers/promises';
 import { serve } from '@hono/node-server';
-import { checkDatabase, connect, consume, monitor } from '@meetmomo/momo-database';
+import { checkDatabase, connect, consume, monitor, reportSettings } from '@meetmomo/momo-database';
 import { health } from '@meetmomo/momo-probe';
 import { admitModel, ollamaExtractor } from '@meetmomo/momo-llm';
-import { logger } from '@meetmomo/momo-probe/log';
+import { errorCode, logger } from '@meetmomo/momo-probe/log';
 import { checkProfile, orExit, StartupError } from '@meetmomo/momo-probe/profile';
 
 export async function poll(ready: () => Promise<void>, next: () => Promise<boolean>, signal: AbortSignal) {
@@ -25,8 +25,10 @@ export async function poll(ready: () => Promise<void>, next: () => Promise<boole
 }
 
 if (import.meta.main) {
+  let hosted = false;
   const extraction = orExit(() => {
     const profile = checkProfile(process.env);
+    hosted = profile.server;
     const { problems, settings } = extractionSettings(process.env, profile.server);
     if (profile.problems.length || problems.length) throw new StartupError([...profile.problems, ...problems]);
     return settings;
@@ -70,9 +72,21 @@ if (import.meta.main) {
       controller.abort();
       server.close();
     });
+  // For the console, once per start (MOMO-US-507). No key gets here, and the address has no path.
+  let reported = !hosted;
+  const report = async () => {
+    if (reported) return;
+    reported = true;
+    await reportSettings(db, {
+      build: process.env.MOMO_BUILD?.trim() || null,
+      steps: { extraction: extraction && understand ? { model: extraction.model, address: extraction.origin } : null },
+      trial: extraction?.trial ?? false
+    }).catch(error => logger.warn('settings_not_reported', { error: errorCode(error) }));
+  };
   await poll(
     ready,
     async () => {
+      await report();
       await inspectQueue();
       const probe = await consume(db);
       return (await receive(db, admitted, cleanup, understand)) || probe;

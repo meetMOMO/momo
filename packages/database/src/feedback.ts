@@ -119,8 +119,11 @@ export async function exportFeedback(tx: Transaction) {
       improve: boolean;
       created_at: string;
       updated_at: string;
+      answer: string | null;
+      answered_at: string | null;
     }>(
-      sql`select t.reply_id,f.id,f.category,f.appeal,f.note,f.improvement is not null as improve,f.created_at,f.updated_at
+      sql`select t.reply_id,f.id,f.category,f.appeal,f.note,f.improvement is not null as improve,f.created_at,f.updated_at,
+          f.answer,f.answered_at
         from reply_feedback f join turns t on t.id=f.turn_id
         where t.state='committed' and t.removed_at is null order by f.created_at,f.id`
     )

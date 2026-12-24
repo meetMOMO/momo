@@ -44,8 +44,10 @@ function validZone(zone: unknown): zone is string {
 function endpoint(value: unknown) {
   const url = typeof value === 'string' ? URL.parse(value) : null;
   if (!url || url.username || url.password || url.hash) return false;
+  // `admin` is the console inside the server's own network (MOMO-US-504).
   return (
-    url.protocol === 'https:' || (url.protocol === 'http:' && ['mock', '127.0.0.1', 'localhost'].includes(url.hostname))
+    url.protocol === 'https:' ||
+    (url.protocol === 'http:' && ['admin', 'mock', '127.0.0.1', 'localhost'].includes(url.hostname))
   );
 }
 

@@ -5,6 +5,7 @@ import { adviceRequest, listenRequest, planRequest, ruleIntent } from './underst
 import type { ReplyLanguage } from './language.js';
 import type { SavedFact } from './unsaved.js';
 import type { Agent } from './agent.js';
+import type { Watch } from './protection.js';
 export { version };
 export const safeReply = '这次我没能安全地完成回答。你可以稍后再试，或换个方式表达。';
 export const budgetReply = '今天的对话额度已用完。你仍可以查看、导出和删除历史数据。';
@@ -509,6 +510,8 @@ export type Prompt = {
   memoryNote?: 'sensitive' | 'asked';
   // With `asked` and a question that names no topic: the facts it can be about, read back from the stored values.
   savedFacts?: SavedFact[];
+  // Who can read this chat along, on a server (MOMO-US-503).
+  watch?: Watch;
   persona: string;
   tone: string;
   input: string;

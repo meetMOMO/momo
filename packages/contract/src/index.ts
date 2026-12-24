@@ -81,6 +81,20 @@ export type RegisterRequest = z.input<typeof registerRequest>;
 // Why nobody was registered, for the page to say. `invitation` does not say what is wrong with the code.
 export const registerErrors = ['closed', 'invitation', 'adults_only', 'notice_changed'] as const;
 export type RegisterError = (typeof registerErrors)[number];
+// Why somebody who is logged in cannot go on: a temporary password has to be replaced (MOMO-US-502), or the current
+// notice has not been agreed to (MOMO-US-503).
+export const accessErrors = ['new_password_needed', 'notice_needed'] as const;
+export type AccessError = (typeof accessErrors)[number];
+// POST /notice
+export const noticeAgreement = z.strictObject({ version: z.string().min(1).max(40) });
+// POST /recover: a new password with the recovery code (MOMO-US-509).
+export const recoveryRequest = z.strictObject({
+  user: z.string().min(1).max(64),
+  code: z.string().min(1).max(64),
+  next: z.string().min(8).max(128)
+});
+// POST /recovery-code. Without a password it only answers an account that has none yet.
+export const recoveryCodeRequest = z.strictObject({ password: z.string().min(1).max(128).optional() });
 // GET /register
 export type SignupState = { open: boolean; notice: string };
 // Where a login lives (MOMO-US-601). The page keeps its cookie. A phone gets tokens. A device is added by binding it.
@@ -327,6 +341,8 @@ export type ExportTicket = Out<'exportTicket'>;
 export type ReplyFeedback = Out<'replyFeedback'>;
 export type ComplaintReceipt = Out<'complaintReceipt'>;
 export type ComplaintRecord = Out<'complaintRecord'>;
+export type NoticeState = Out<'noticeState'>;
+export type RecoveryCode = Out<'recoveryCode'>;
 export type Kind = Reply['kind'];
 export type SpeakerModel = NonNullable<Channels['available']['speaker']>;
 export type ProposalKind = MemoryProposal['kind'];

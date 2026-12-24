@@ -11,6 +11,14 @@ export type Registration = {
 export const signupOpen = async (db: Database) =>
   (await db.execute<{ open: boolean }>(sql`select signup_open() as open`)).rows[0]?.open === true;
 
+// Whether people who work on Momo can read chats at the moment (MOMO-US-503).
+export const staffCanRead = async (db: Database) =>
+  (await db.execute<{ staff: boolean }>(sql`select staff_can_read() as staff`)).rows[0]?.staff === true;
+
+// What a program runs with, for the console to show (MOMO-US-507). The caller leaves out every key and password.
+export const reportSettings = (db: Database, settings: Record<string, unknown>) =>
+  db.execute(sql`select report_settings(${JSON.stringify(settings)}::jsonb)`);
+
 // Takes one use of an invitation, or nothing. It belongs in the transaction that creates the account.
 export const redeemInvitation = async (tx: Transaction, code: string) =>
   (await tx.execute<{ id: string | null }>(sql`select redeem_invitation(${code}) as id`)).rows[0]?.id ?? undefined;

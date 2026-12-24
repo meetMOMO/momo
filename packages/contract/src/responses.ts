@@ -82,8 +82,17 @@ export const conversationRecord = z.object({
   client: z.enum(clientTypes).nullable().meta({ description: '在哪里开始的' }),
   name: z.string().nullable().meta({ description: '那台手机或设备的名字' })
 });
+// Who can read along on a server (MOMO-US-503). `staff`: people who work on Momo can, while it is being debugged.
+export const noticeState = z.object({
+  version: z.string().meta({ description: '现在这一版说明的编号。同意时带回来' }),
+  staff: z.boolean().meta({ description: '调试期间工作人员能不能看到聊天内容。常驻说明要跟着它变' })
+});
+export const recoveryCode = z.object({
+  code: z.string().meta({ description: '恢复码，只给这一次。完整显示给用户，不要存' })
+});
 export const conversations = z.object({
   user: z.string(),
+  agreed: z.boolean().optional().meta({ description: 'false 时还没有同意现在的说明，先请用户看过并同意，才能发消息' }),
   agent: agentProfile.optional(),
   onboarding: z.enum(['pending', 'skipped', 'done']),
   conversations: z.array(conversationRecord)
@@ -332,5 +341,8 @@ export const complaintRecord = z.object({
   state: z.enum(['received', 'resolved']),
   text: z.string().nullable(),
   created_at: time,
-  due_at: time
+  due_at: time,
+  source: z.enum(['form', 'notice']).meta({ description: 'notice 是在安全提示上点的申诉，没有文字说明' }),
+  answer: z.string().nullable().meta({ description: '工作人员的答复。没处理，或者已经随数据删除时为空' }),
+  answered_at: time.nullable()
 });

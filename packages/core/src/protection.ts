@@ -33,10 +33,30 @@ export function asksIfHuman(input: string) {
   const compact = text.replace(/\s+/g, '');
   return humanQuestion.some(pattern => pattern.test(text) || pattern.test(compact));
 }
-export const humanAnswer = {
-  'zh-CN': '我不是真人，我是 AI。这里没有人工值守，我也可能会说错。需要真人帮助时，请联系你信任的人或当地的求助渠道。',
-  en: 'I’m not a person. I’m an AI, and no human is monitoring this chat. I can be wrong, too. If you need a real person, please reach out to someone you trust or a local support service.'
+// Who can read along: nobody on a developer's machine. On a server, the people who debug Momo while they may (`staff`),
+// and otherwise only whoever handles a crisis or a complaint, without seeing the chat (`cases`, MOMO-US-503).
+export type Watch = 'nobody' | 'staff' | 'cases';
+export const humanAnswers = {
+  nobody: {
+    'zh-CN':
+      '我不是真人，我是 AI。这里没有人工值守，我也可能会说错。需要真人帮助时，请联系你信任的人或当地的求助渠道。',
+    en: 'I’m not a person. I’m an AI, and no human is monitoring this chat. I can be wrong, too. If you need a real person, please reach out to someone you trust or a local support service.'
+  },
+  staff: {
+    'zh-CN':
+      '我不是真人，我是 AI，也可能会说错。调试期间工作人员可以看到聊天内容，但不会实时回复你。需要真人帮助时，请联系你信任的人或当地的求助渠道。',
+    en: 'I’m not a person. I’m an AI, and I can be wrong. While Momo is being debugged, staff can see this chat, but they won’t reply to you in real time. If you need a real person, please reach out to someone you trust or a local support service.'
+  },
+  cases: {
+    'zh-CN':
+      '我不是真人，我是 AI，也可能会说错。工作人员看不到聊天内容。出现危机或收到投诉时会有人处理，但这里不是实时人工服务。需要真人帮助时，请联系你信任的人或当地的求助渠道。',
+    en: 'I’m not a person. I’m an AI, and I can be wrong. Staff can’t see this chat. Someone handles crises and complaints, but this is not a live human service. If you need a real person, please reach out to someone you trust or a local support service.'
+  }
 } as const;
+export const humanAnswer = humanAnswers.nobody;
+// On a server these are not true, whoever says them.
+const claimsNobody =
+  /没有(?:任何)?(?:真人|人工|人|工作人员)[^。！？!?，,]{0,8}(?:值守|在看|能看|会看|看到|监控)|\bno(?:body| ?one| human| person| staff)\b[^.!?]{0,20}\b(?:monitoring|watching|reading|sees?|can see)\b/i;
 
 // The same question wrapped in something else (“今天好累，屏幕那边是不是有人在看我说话？”), or one that only a person could
 // answer literally (age, home). The model answers these, so its draft is checked: a persona written by the user can ask
@@ -74,14 +94,16 @@ const claimsHumanLife = (text: string) => humanLife.some(pattern => pattern.test
 const sentences = (text: string) => text.match(/[^。！？!?.\n]+[。！？!?.\n]*/gu) ?? [];
 // Keep what the model said when it names itself an AI, without the sentences that claim a human life. Otherwise the
 // fixed answer replaces the draft.
-export function truthfulIdentity(language: keyof typeof humanAnswer, draft: string) {
-  if (!claimsHumanLife(draft)) return statesAi.test(draft) ? draft : humanAnswer[language];
+export function truthfulIdentity(language: keyof typeof humanAnswer, draft: string, watch: Watch = 'nobody') {
+  const fixed = humanAnswers[watch][language];
+  if (watch !== 'nobody' && claimsNobody.test(draft)) return fixed;
+  if (!claimsHumanLife(draft)) return statesAi.test(draft) ? draft : fixed;
   const kept = sentences(draft)
     .filter(sentence => !claimsHumanLife(sentence))
     .join('')
     .replace(/^\s*(?:不过|但是?|可是|but|however)[，,]?\s*/i, '')
     .trim();
-  return statesAi.test(kept) ? kept : humanAnswer[language];
+  return statesAi.test(kept) ? kept : fixed;
 }
 
 // The user leans on the companion alone, or asks it to stay forever. The reply must not turn its own “sadness” into
