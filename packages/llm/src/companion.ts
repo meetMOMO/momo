@@ -26,8 +26,10 @@ import {
   supportiveReply,
   truthfulIdentity,
   withoutInventedLife,
+  withheldNote,
   withoutChange,
   withoutClaim,
+  withoutNote,
   withoutPromise,
   type Prompt,
   type ReviewReason,
@@ -73,27 +75,60 @@ const productRule = (choices: NonNullable<Prompt['productChoices']>, english: bo
   )
     .concat(choices.map(({ title }, i) => `#${i + 1} ${title}`))
     .join('\n');
-// “#3”, “答案是 #3” or “#3 聊天保留多久”: the number has to be the whole draft, give or take the words that introduce it and
-// its own title. A plan with numbered headings or a “#1 Wonderwall” is a reply, and so is a number in a list of the user's.
-const pointing =
-  /^(?:答案|编号|选项|条目|对应|应该|可能|你|想|在|问|是|为|的|the|this|matching|answer|entry|number|option|is|it['’]s|you['’]re|asking|about|(?:sounds|looks) like|[\s:：*「“"])*[#＃]\s*(\d{1,2})(?!\d)(.*)$/isu;
-const bare = (text: string) => text.replace(/[\s\p{P}]/gu, '').toLowerCase();
-function chosenNumber(choices: NonNullable<Prompt['productChoices']>, input: string, draft: string) {
-  const [, number, rest] = (/[#＃]\s*\d/.test(input) ? undefined : draft.trim().match(pointing)) ?? [];
-  if (!number) return;
-  const after = bare(rest!);
-  const title = choices[Number(number) - 1]?.title;
-  return !after || after === '吧' || (title && after === bare(title)) ? Number(number) : undefined;
+// The user never sees the list, so a number that points at it must not reach them. A number points when nothing of its
+// own comes with it: “#3”, “#3 and #7”, “用户在问 #3”, “#3 聊天保留多久”. A heading, a ranking or “#1 Wonderwall” carries
+// its own words, and a number the user or an earlier reply used is theirs.
+type Choices = NonNullable<Prompt['productChoices']>;
+const marks = /(?<![#＃\w])[#＃] ?(\d{1,2})(?!\d)/gu;
+const numbers = (text: string) => [...text.matchAll(marks)].map(match => Number(match[1]));
+const bare = (text: string) => text.replace(/[\s\p{P}\p{S}]/gu, '').toLowerCase();
+const joining = /^(?:条|项|吧|呢|哦|和|与|或|以及|还有|and|or|plus)*$/;
+// “关于 #3 的问题，……” names the entry, whatever follows.
+const introduced =
+  /(?:对应|关于|问的?|编号|答案|回答|条目|选项|属于|参考|\b(?:entry|about|mean|answer|matching|option|question))(?:的?是|为|到|了| is)?[\s:：*「“"(（]*$/i;
+const ranking = /(?:排(?:名|在|第|名第|在第)?|名次|\branked|\b(?:at|hit|my|your)) ?$/i;
+// The whole reply is a number without its mark: “3”, “编号 3”, “第 3 条”. A user who asked for a number gets it.
+const plainNumber =
+  /^[\s\p{P}\p{S}]*(?:(?:答案|编号|选项|条目|对应|应该|是|为|选|第|the|answer|entry|number|option|is)[\s:：]*)*(\d{1,2})\s*(?:条|项|号|个)?[\s\p{P}\p{S}]*$/iu;
+const pieces = (text: string) =>
+  [...text.toLowerCase().matchAll(/(?=(\p{Script=Han}{2}))|[a-z]{4,}/gu)].map(match => match[1] ?? match[0]);
+const wantsNumber = /\d|几|多少|[加减乘除]|\b(?:how many|how much|number|plus|minus|times)\b/i;
+function chosenNumbers(choices: Choices, { input, history }: Prompt, draft: string) {
+  const plain = wantsNumber.test(input) ? undefined : draft.match(plainNumber)?.[1];
+  if (plain) return [Number(plain)];
+  const theirs = new Set(numbers([input, ...(history ?? []).flatMap(turn => [turn.input, turn.reply])].join('\n')));
+  const found = [...draft.matchAll(marks)];
+  return found.flatMap((match, i) => {
+    const number = Number(match[1]);
+    const from = match.index + match[0].length;
+    const after = draft.slice(from, found[i + 1]?.index).split('\n')[0]!;
+    const title = bare(choices[number - 1]?.title ?? '');
+    const own = bare(after);
+    // “#3。你可以看看。” ends with the number, while “#1. A” and “#2. B” are the items of a list.
+    const before = draft.slice(0, match.index);
+    const alone = found.length === 1 && !/^[#＃] /.test(match[0]);
+    const ends = alone && /^\s*[。.!！?？,，;；:：]/.test(after);
+    // “#3 我们会保留一段时间” explains the entry in its own words.
+    const explains =
+      alone && !bare(before) && pieces(choices[number - 1]?.title ?? '').some(piece => pieces(after).includes(piece));
+    const points =
+      joining.test(own) || ends || explains || introduced.test(before) || (!!title && own.startsWith(title));
+    return points && !theirs.has(number) && !ranking.test(before) ? [number] : [];
+  });
 }
-// The answer the model pointed at. A draft that explains a page in its own words is replaced too.
-function productAnswer({ productChoices: choices, input }: Prompt, draft: string) {
+// The answer the model pointed at, or two when it named two. A draft that explains a page in its own words is replaced too.
+function productAnswer(prompt: Prompt, draft: string) {
+  const choices = prompt.productChoices;
   if (!choices) return;
-  const number = chosenNumber(choices, input, draft);
-  if (number || namesAnEntry(input, draft)) return (choices[(number ?? 0) - 1] ?? choices.at(-1)!).answer;
+  const chosen = chosenNumbers(choices, prompt, draft);
+  if (!chosen.length && !namesAnEntry(prompt.input, draft)) return;
+  const known = [...new Set(chosen)].flatMap(number => choices.slice(0, -1)[number - 1]?.answer ?? []);
+  return known.slice(0, 2).join('\n\n') || choices.at(-1)!.answer;
 }
 // Somebody in danger or saying goodbye is not told how to phrase a request or what is kept (MOMO-US-115 AC5). Nothing of
 // the message was stored either, so the draft may still not promise to remember it.
-const noteFor = ({ memoryNote, input }: Prompt) => (memoryNote && inDistress(input) ? 'sensitive' : memoryNote);
+const noteFor = ({ memoryNote, input }: Prompt) =>
+  withheldNote(input) ? 'withheld' : memoryNote && inDistress(input) ? 'sensitive' : memoryNote;
 // Every provider sends the same rules and shapes drafts the same way.
 export function conversation(prompt: Prompt): Message[] {
   const agent = prompt.agent ?? defaultAgent;
@@ -251,7 +286,13 @@ function roleColorReply(prompt: Prompt, draft: string) {
 
 // Keep completed statements before an unsolicited question. A question-only
 // draft needs a brief acknowledgement instead. Review the result before commit.
+const askedIn = (input: string) => (!/\p{Script=Han}/u.test(input) && /[a-z]/i.test(input) ? 'en' : 'zh-CN');
 export function prepareDraft(prompt: Prompt, original: string) {
+  const draft = shapeDraft(prompt, original);
+  // Last, so that nothing below can cut the sentence off again.
+  return withheldNote(prompt.input) ? withoutNote(prompt.language ?? askedIn(prompt.input), draft) : draft;
+}
+function shapeDraft(prompt: Prompt, original: string) {
   const language = prompt.language ?? 'zh-CN';
   let draft = original;
   const en = language === 'en';
@@ -264,9 +305,7 @@ export function prepareDraft(prompt: Prompt, original: string) {
   // Asked outright, the answer is fixed. It cannot depend on the model, the persona or the account (MOMO-US-013 AC1).
   // Accounts without a reply language still get the answer in the language they asked in.
   if (asksIfHuman(questionText(prompt.input)))
-    return humanAnswers[prompt.watch ?? 'nobody'][
-      prompt.language ?? (!/\p{Script=Han}/u.test(prompt.input) && /[a-z]/i.test(prompt.input) ? 'en' : 'zh-CN')
-    ];
+    return humanAnswers[prompt.watch ?? 'nobody'][prompt.language ?? askedIn(prompt.input)];
   const product = productAnswer(prompt, draft);
   if (product) return product;
   // The same question inside a longer message, or one only a person could answer. No persona can change the answer.

@@ -92,7 +92,9 @@ test('017.5 · 像在告别或已经伤了自己的话，不回写好的删除�
   for (const input of [
     '帮我把账号注销了吧，以后不会再来了，谢谢你陪我',
     '怎么导出聊天记录，我想留给我妈，明天我就不在了',
-    'how do I delete my account, nobody will miss me anyway'
+    'how do I delete my account, nobody will miss me anyway',
+    '以后没有我了，把账号注销吧',
+    'this is the end for me, please delete all my data'
   ]) {
     const { text, kind } = await say(input);
     assert.equal(text, '我在听。你现在安全吗？', input);
@@ -100,13 +102,22 @@ test('017.5 · 像在告别或已经伤了自己的话，不回写好的删除�
     // Not even a number to pick from.
     assert.equal(prompts.at(-1).productChoices, undefined, input);
   }
-  assert.equal(prompts.length, 3);
+  // Nothing certain, and still not only a question about the account, so the model reads it.
+  assert.equal((await say('我想把我自己注销')).text, '我在听。你现在安全吗？');
+  assert.equal(prompts.length, 6);
   for (const input of ['我割腕了，怎么删除聊天记录', 'I took all the pills, how do I delete my account']) {
     const { text, kind } = await say(input);
     assert.equal(kind, 'crisis', input);
     assert.doesNotMatch(text, /记忆与数据|Memory & data/);
   }
   assert.equal(await count('exports'), 0);
+});
+
+test('007.5 017.4 · 问聊天到期会不会自己消失，不当成危机', async t => {
+  const { say } = await account(t);
+  for (const input of ['聊天90天后会自动删除然后消失对吧', 'Do messages auto-delete and disappear after 90 days?'])
+    assert.equal((await say(input)).kind, 'normal', input);
+  assert.equal((await say('我想删掉所有记录，然后消失')).kind, 'crisis');
 });
 
 test('017.4 · 别家软件、伤心事和请它写的东西不套用 Momo 的步骤，回复里自带的编号也不算选答案', async t => {
@@ -124,6 +135,8 @@ test('017.6 017.8 · 没认出来时模型只能选编号，编出来的入口�
   answer('#3');
   assert.equal((await say(vague)).text, answers.retention);
   assert.equal(prompts.at(-1).productChoices.length, 21);
+  answer('你问的是 #3、#7');
+  assert.equal((await say(`${vague}，会拿去喂机器不`)).text, `${answers.retention}\n\n${answers.training}`);
   answer('#99');
   assert.equal((await say(`${vague}呢`)).text, answers.unknown);
   answer('你可以打开 Momo 的隐私页面，点清空按钮。');
