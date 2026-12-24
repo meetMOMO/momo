@@ -52,7 +52,7 @@ need_version() {
 }
 # One change at a time. A second deployment would take the first one's half-finished state for its own.
 lock() {
-  mkdir -p state backups
+  mkdir -p state backups samples
   mkdir state/lock 2>/dev/null || fail '另一条命令还在运行。确定没有的话，删掉 state/lock 再试。'
   trap 'rmdir state/lock 2>/dev/null || true' EXIT
 }
@@ -171,7 +171,16 @@ backup() {
   rm -f "$file.partial"
   return 1
 }
-start() { dc "$1" up -d --wait --wait-timeout 180 api worker web </dev/null; }
+# Voice samples may have come along from another machine under another owner. The programs run as node.
+samples() {
+  chmod 755 samples &&
+    docker run --rm --network none --user root -v "$PWD/samples:/samples" "momo-server:$1" chown -R node:node /samples
+}
+start() {
+  # Without the folder samples are made again after each start, which is no reason to stay down.
+  samples "$1" </dev/null || true
+  dc "$1" up -d --wait --wait-timeout 180 api worker web </dev/null
+}
 # The end of the logs says why. They hold codes and names, never what anyone wrote.
 explain() { dc "$1" logs --no-log-prefix --tail 15 api worker web 2>&1 | sed 's/^/    /' >&2 || true; }
 
@@ -310,6 +319,7 @@ status() {
   esac
   last=$(find backups -name '*.momo' 2>/dev/null | sort | tail -n 1)
   say "最近的备份：${last:-没有}"
+  say "试听录音：$(find samples -name '*.wav' 2>/dev/null | wc -l | tr -d ' ') 段，在 samples 目录"
   say "磁盘剩余：$(df -h . | awk 'NR == 2 { print $4 }')"
   # From the proxy to the API, the way a visitor's request goes.
   if dc "$now" exec -T web wget -q -O /dev/null http://127.0.0.1:8080/ </dev/null 2>/dev/null &&

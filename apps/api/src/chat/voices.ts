@@ -1,15 +1,17 @@
 import { asUser, finishSpeech, reserveSpeech } from '@meetmomo/momo-database';
 import type { VoiceGroup, Voices } from '@meetmomo/momo-contract';
+import type { ServiceVoice } from '@meetmomo/momo-llm';
 import { authorized, Denied, type Session } from './store.js';
 import type { Engine } from './engine.js';
 import { chosenReader, inService, nameIn, reader } from './speech.js';
+import { keepSample, readSample, sampleFile } from './voice-files.js';
 
 // Picking a voice (MOMO-US-411): what the services offer, and one fixed sentence to hear each of them.
 const sentence = (language: string) =>
   language === 'zh' || language === 'yue'
     ? '你好，我是 Momo。今天过得怎么样？'
     : 'Hi, I am Momo. How was your day today?';
-// A sample is about 150 KB. The ones heard longest ago make room.
+// In memory. A sample is about 150 KB, and the ones heard longest ago make room.
 const kept = 100;
 
 export function voiceRoom(engine: Engine) {
@@ -34,8 +36,18 @@ export function voiceRoom(engine: Engine) {
     return found?.find(voice => inService(service!.service, voice.id) === id);
   }
 
-  // Costs a few characters, once per start of the server. Nothing the user said is in it, so the ledger does not count it
-  // as content sent to the service. Listening around never takes more than half of a day's characters from the replies.
+  // From the disk when it was made before, whoever asked for it and on whichever server. Otherwise made now and kept.
+  async function open(session: Session, id: string, voice: ServiceVoice) {
+    const file =
+      engine.sampleFolder && sampleFile(engine.sampleFolder, reader(engine, id).config, voice.name, voice.id);
+    const before = file && (await readSample(file));
+    if (before) return before;
+    const audio = await make(session, id, sentence(voice.language));
+    if (file) await keepSample(file, audio);
+    return audio;
+  }
+  // Costs a few characters. Nothing the user said is in it, so the ledger does not count it as content sent to the
+  // service. Listening around never takes more than half of a day's characters from the replies.
   async function make(session: Session, id: string, text: string) {
     const { voice, config, outside } = reader(engine, id);
     if (voice !== id || !outside) throw new Denied(404);
@@ -80,7 +92,7 @@ export function voiceRoom(engine: Engine) {
       const voice = await find(id);
       if (!voice) throw new Denied(404);
       const key = `${reader(engine, id).config}/${id}`;
-      const made = samples.get(key) ?? make(session, id, sentence(voice.language));
+      const made = samples.get(key) ?? open(session, id, voice);
       samples.delete(key);
       samples.set(key, made);
       if (samples.size > kept) samples.delete(samples.keys().next().value!);

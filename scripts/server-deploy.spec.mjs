@@ -33,6 +33,12 @@ test('402.1 · 模板里的每个设置都交到该用它的程序，密钥只�
   assert.ok(!given('api').has('MOMO_DB_ADMIN_PASSWORD'));
 });
 
+test('411.3 · 试听录音放在部署目录里，不进仓库', () => {
+  assert.match(read('compose.yaml'), /MOMO_VOICE_SAMPLES: \/samples\n/);
+  assert.match(read('compose.yaml'), /volumes: \['\.\/samples:\/samples'\]/);
+  assert.match(read('.gitignore'), /^samples\/$/m);
+});
+
 test('402 · 命令脚本里的变量名不会和后面的中文连在一起', () => {
   // In a UTF-8 locale Bash takes the first bytes of the next character for part of the name.
   assert.deepEqual(read('momo.sh').match(/\$(?:[A-Za-z_]\w*|\d)\P{ASCII}/gu), null);

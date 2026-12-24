@@ -79,7 +79,11 @@ export async function speechLab(t: TestContext, ...services: ExternalSpeech[]) {
     engine.channels.speech = true;
   };
   connect(...services);
-  const app = chatRoutes(engine, { local: true, key: randomUUID() }, () => {});
+  const key = randomUUID();
+  const routes = () => chatRoutes(engine, { local: true, key }, () => {});
+  let app = routes();
+  // What the program keeps in memory is gone afterwards, and logins stay.
+  const restart = () => void (app = routes());
   async function account() {
     let cookie = '';
     const request = (path: string, method = 'GET', body?: object, signal?: AbortSignal, headers?: object) =>
@@ -135,5 +139,5 @@ export async function speechLab(t: TestContext, ...services: ExternalSpeech[]) {
         )
       ).rows[0]?.units ?? 0
     );
-  return { db, engine, provider, connect, account, usage };
+  return { db, engine, provider, connect, restart, account, usage };
 }

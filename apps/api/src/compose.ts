@@ -69,6 +69,7 @@ export function composeApi(app: Hono, db: Database, config: Config) {
   const tune = (engine: Engine) => {
     if (config.engine.recheckMs) engine.recheckMs = config.engine.recheckMs;
     if (config.engine.build) engine.build = config.engine.build;
+    if (config.engine.sampleFolder) engine.sampleFolder = config.engine.sampleFolder;
     return engine;
   };
 

@@ -12,5 +12,5 @@ export { readKeepAlive, type KeepAlive } from './ollama-chat.js';
 export * from './ollama.js';
 export * from './openai.js';
 export * from './provider.js';
-export { billedCharacters, type ExternalSpeech, type ServiceVoice, type Spoken } from './speech.js';
+export { billedCharacters, playable, type ExternalSpeech, type ServiceVoice, type Spoken } from './speech.js';
 export * from './transcription.js';

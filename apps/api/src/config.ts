@@ -111,6 +111,8 @@ const schema = z.object({
   BAILIAN_TTS_BASE_URL: text,
   BAILIAN_TTS_API_KEY: text,
   BAILIAN_TTS_DAILY_CHARS: dailyCharacters,
+  // A folder for the voice samples. Set by whatever starts the program, not by the operator.
+  MOMO_VOICE_SAMPLES: text,
   // Server profile only (MOMO-US-401). A login ends after this long without use, and in any case after the maximum.
   MOMO_SESSION_HOURS: hours(7 * 24),
   MOMO_SESSION_MAX_HOURS: hours(30 * 24),
@@ -371,7 +373,7 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
     listen: { hostname: e.LISTEN_HOST, port: e.PORT ?? 3000 },
     database: { url: e.DATABASE_URL, poolMax: e.DATABASE_POOL_MAX ?? 10 },
     mockOrigin: new URL(e.MOCK_ORIGIN),
-    engine: { recheckMs: e.MOMO_RECHECK_MS, build: e.MOMO_BUILD },
+    engine: { recheckMs: e.MOMO_RECHECK_MS, build: e.MOMO_BUILD, sampleFolder: e.MOMO_VOICE_SAMPLES },
     // Real accounts on /api/local, and nothing else.
     server,
     // Fixture accounts, mock receivers and synthetic data only (/api/chat).

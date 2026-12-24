@@ -19,6 +19,8 @@ import { root } from './workspace.mjs';
 const project = 'momo-server-local';
 const settings = join(root, 'deploy/server/.env');
 const template = join(root, 'deploy/server/.env.example');
+// As on a server: plain sound files that can be copied there.
+const samples = join(root, 'deploy/server/samples');
 const port = (name, fallback) => Number(process.env[name] || fallback);
 const ports = {
   web: port('MOMO_WEB_PORT', 5190),
@@ -189,7 +191,8 @@ async function start(fake) {
       ...chosen,
       ...base,
       DATABASE_URL: await database('api'),
-      PORT: String(ports.api)
+      PORT: String(ports.api),
+      MOMO_VOICE_SAMPLES: samples
     });
     launch('后台任务', process.execPath, ['apps/worker/dist/index.js'], {
       ...Object.fromEntries(own.filter(name => chosen[name]).map(name => [name, chosen[name]])),

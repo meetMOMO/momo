@@ -102,6 +102,8 @@ export interface Engine {
   // Reading aloud through outside services (MOMO-US-406, 411). Never together with localSpeech. The first one reads
   // until the account picks a voice.
   externalSpeech?: readonly [ExternalSpeech, ...ExternalSpeech[]];
+  // Where voice samples are kept (MOMO-US-411). Without it they last until the next start.
+  sampleFolder?: string;
   speakerModel?: import('@meetmomo/momo-contract').SpeakerModel;
   speakerEmbedding?: import('./local-voice.js').SpeakerEmbedding;
   commitListeners: Map<string, Set<() => void>>;

@@ -228,8 +228,19 @@ docker load -i momo-server-<版本>.tar.gz
 - **千问也由这台服务器跑时**，在 `.env` 里填 `COMPOSE_PROFILES=gpu`（没有显卡填 `cpu`）和 `MOMO_SAFETY_BASE_URL=http://ollama:11434`。用显卡要先装好驱动和 `nvidia-container-toolkit`。用 CPU 一句话约 30 秒，只适合后台的人物和习惯识别。千问不对外开端口，自己也连不上外网。
 - **不用域名时**，`MOMO_DOMAIN` 填公网 IP。证书约 6 天到期，自动续期，80 端口要一直开着，IP 要固定。
 - 程序在容器里，`127.0.0.1` 指容器自己，不要用它填千问的地址。
-- 备份现在只留在这台服务器上，不会自动删。定时、异地和恢复命令还没写。
+- 备份现在只留在这台服务器上，不会自动删，也不含试听录音。定时、异地和恢复命令还没写。
 - `pnpm test:server` 在本机用真实容器把部署、程序被杀后重启、回退和各种失败演练一遍，约 2 分钟，不碰其他项目。
+
+#### 试听录音
+
+用户第一次点某个音色时才合成，之后存在部署目录的 `samples` 里，重启、换版本都不再合成。本机的 `pnpm server:local` 和 `pnpm dev` 共用 `deploy/server/samples`。都是普通的 WAV 文件，读的是固定的一句话，不含用户内容。例如 `samples/aliyun/qwen3-tts-flash/wav-24k-v1/芊悦 - Cherry.wav`。
+
+```bash
+rsync -a <服务器>:/opt/momo/samples/ samples/     # 下载，以后再跑一次只取新增的
+rsync -a samples/ <另一台服务器>:/opt/momo/samples/  # 转移，目录结构保持不变
+```
+
+放进去就能用，不用重启。以后还要往里面存新的，所以转移后在那台服务器上再运行一次 `./momo.sh deploy <现在的版本>`，把文件改成程序能写的。删掉一个文件，下次点击会重新合成。`./momo.sh status` 会显示有多少段。每段约 150 KB，全部音色约两百多 MB。
 
 ### 反馈汇总与日志
 

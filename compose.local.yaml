@@ -37,6 +37,9 @@ services:
       BAILIAN_TTS_BASE_URL: ${BAILIAN_TTS_BASE_URL:-}
       BAILIAN_TTS_API_KEY: ${BAILIAN_TTS_API_KEY:-}
       BAILIAN_TTS_DAILY_CHARS: ${BAILIAN_TTS_DAILY_CHARS:-}
+      MOMO_VOICE_SAMPLES: /samples
+    # Shared with `pnpm server:local`, so that no sample is paid for twice.
+    volumes: ['./deploy/server/samples:/samples']
   worker:
     environment:
       # Latency alert for the intent model on this machine (D-08). Empty means the 300 ms deployment limit.

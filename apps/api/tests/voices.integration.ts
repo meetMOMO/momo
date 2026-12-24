@@ -1,5 +1,8 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { chmod, cp, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { sql } from '@meetmomo/momo-database';
 import { billedCharacters } from '@meetmomo/momo-llm';
 import { captureLog } from '@meetmomo/momo-probe/log';
@@ -108,6 +111,69 @@ test('411.3 · 试听失败可以再试，编造的音色不发请求，最多�
   await chat.pick(cherry);
   await chat.toggle(true, second.url);
   assert.equal(await chat.hear((await chat.send('今天散步')).reply_id), 200);
+});
+
+const files = async (folder: string) =>
+  (await readdir(folder, { recursive: true, withFileTypes: true }))
+    .filter(entry => entry.isFile())
+    .map(entry => join(entry.parentPath, entry.name).slice(folder.length + 1))
+    .sort();
+test('411.3 · 试听存成声音文件，重启后和换一台服务器都不再合成', async t => {
+  const { connect, restart, engine, account, first, second, usage } = await setup(t);
+  const place = await mkdtemp(join(tmpdir(), 'momo-samples-'));
+  t.after(() => rm(place, { recursive: true, force: true }));
+  const folder = (engine.sampleFolder = join(place, 'here'));
+  const chat = await account();
+  const listen = async (voice: string) => {
+    const response = await chat.sample(voice);
+    assert.equal(response.status, 200);
+    return Buffer.from(await response.arrayBuffer());
+  };
+  for (const voice of [cherry, 'minimax/three']) assert.deepEqual(await listen(voice), wav);
+  assert.deepEqual(await files(folder), [
+    'aliyun/qwen3-tts-flash/wav-24k-v1/芊悦 - Cherry.wav',
+    'minimax/speech-test/wav-24k-v1/three - three.wav'
+  ]);
+  assert.deepEqual(await readFile(join(folder, 'aliyun/qwen3-tts-flash/wav-24k-v1/芊悦 - Cherry.wav')), wav);
+
+  // Another machine gets the folder. Nothing is asked for or charged, even with the day's characters used up.
+  engine.sampleFolder = join(place, 'there');
+  await cp(folder, engine.sampleFolder, { recursive: true });
+  connect(minimaxAt(first.url, 1), bailianAt(second.url, 1));
+  const spent = await usage('characters/speech/aliyun');
+  restart();
+  for (const voice of [cherry, 'minimax/three']) assert.deepEqual(await listen(voice), wav);
+  assert.deepEqual([first.calls.length, second.calls.length], [1, 1]);
+  assert.equal(await usage('characters/speech/aliyun'), spent);
+  assert.equal((await chat.sample('aliyun/Serena')).status, 409);
+});
+
+test('411.3 · 文件坏了就重新合成，存不进去也照样能听', async t => {
+  const { restart, engine, account, second } = await setup(t);
+  const lines: string[] = [];
+  t.after(captureLog((_, line) => lines.push(line)));
+  const place = await mkdtemp(join(tmpdir(), 'momo-samples-'));
+  t.after(async () => {
+    await chmod(place, 0o700);
+    await rm(place, { recursive: true, force: true });
+  });
+  engine.sampleFolder = place;
+  const chat = await account();
+  const file = join(place, 'aliyun/qwen3-tts-flash/wav-24k-v1/芊悦 - Cherry.wav');
+  assert.equal((await chat.sample(cherry)).status, 200);
+  await writeFile(file, 'not a sound');
+  restart();
+  assert.deepEqual(Buffer.from(await (await chat.sample(cherry)).arrayBuffer()), wav);
+  assert.equal(second.calls.length, 2);
+  assert.deepEqual(await readFile(file), wav);
+
+  await chmod(place, 0o500);
+  engine.sampleFolder = join(place, 'closed');
+  restart();
+  assert.equal((await chat.sample(cherry)).status, 200);
+  assert.equal(second.calls.length, 3);
+  assert.ok(lines.some(line => line.includes('voice_sample_not_kept')));
+  assert.ok(!lines.some(line => line.includes(place)));
 });
 
 test('411.4 · 同一家换音色，朗读不中断，下一条就用新的', async t => {

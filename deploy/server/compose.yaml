@@ -95,12 +95,15 @@ services:
       BAILIAN_TTS_BASE_URL: ${BAILIAN_TTS_BASE_URL:-}
       BAILIAN_TTS_API_KEY: ${BAILIAN_TTS_API_KEY:-}
       BAILIAN_TTS_DAILY_CHARS: ${BAILIAN_TTS_DAILY_CHARS:-}
+      MOMO_VOICE_SAMPLES: /samples
       MOMO_SESSION_HOURS: ${MOMO_SESSION_HOURS:-}
       MOMO_SESSION_MAX_HOURS: ${MOMO_SESSION_MAX_HOURS:-}
       MOMO_SUPPORT_REGION: ${MOMO_SUPPORT_REGION:-}
       MOMO_SUPPORT_PHONE: ${MOMO_SUPPORT_PHONE:-}
       MOMO_SUPPORT_SOURCE: ${MOMO_SUPPORT_SOURCE:-}
       MOMO_SUPPORT_CHECKED: ${MOMO_SUPPORT_CHECKED:-}
+    # Voice samples as plain files in this directory, to copy away or bring along.
+    volumes: ['./samples:/samples']
     networks: [data, outside, models]
 
   worker:

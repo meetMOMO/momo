@@ -218,7 +218,7 @@ try {
   cpSync(join(root, 'deploy/server'), place, {
     recursive: true,
     // Never the real settings of whoever runs this.
-    filter: source => !/\/(?:\.env|state|backups)$/.test(source)
+    filter: source => !/\/(?:\.env|state|backups|samples)$/.test(source)
   });
   assert.equal(existsSync(join(place, '.env')), false);
   cpSync(join(root, 'scripts/fake-chat.mjs'), join(place, 'fake-chat.mjs'));
