@@ -1805,6 +1805,14 @@
                             "description": "这条消息里有不会记住的内容，每个会话提醒用户一次就够",
                             "type": "boolean",
                             "const": true
+                          },
+                          "noted": {
+                            "description": "这条回复按用户的要求记下的事，编号对应 /memory 里的 notes",
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "format": "uuid"
+                            }
                           }
                         },
                         "required": [
@@ -5489,6 +5497,63 @@
                         "people",
                         "traits"
                       ]
+                    },
+                    "notes": {
+                      "description": "用户说「帮我记住」的事，最近的在前",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "revision": {
+                            "type": "integer",
+                            "description": "改动时要带上看到的版本号，对不上就返回 changed"
+                          },
+                          "source_no": {
+                            "type": "integer"
+                          },
+                          "conversation_id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "created_at": {
+                            "type": "string",
+                            "description": "ISO 8601 时间",
+                            "examples": [
+                              "2026-12-24T08:00:00.000Z"
+                            ]
+                          },
+                          "edited_at": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "description": "ISO 8601 时间",
+                                "examples": [
+                                  "2026-12-24T08:00:00.000Z"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "text",
+                          "revision",
+                          "source_no",
+                          "conversation_id",
+                          "created_at",
+                          "edited_at"
+                        ]
+                      }
                     }
                   },
                   "required": [
@@ -9089,6 +9154,162 @@
         }
       }
     },
+    "/notes/{id}": {
+      "post": {
+        "operationId": "edit_note",
+        "summary": "改写一条自己要求记住的事",
+        "parameters": [
+          {
+            "name": "X-Momo-App",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:ios|android)/\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}$",
+              "examples": [
+                "android/1.0.0"
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "revision",
+                  "text"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "revision": {
+                      "type": "integer",
+                      "description": "改动时要带上看到的版本号，对不上就返回 changed"
+                    },
+                    "refused": {
+                      "description": "没有改成的原因，这时 text 还是原来那句。没有这一项就是改好了",
+                      "type": "string",
+                      "enum": [
+                        "sensitive",
+                        "rules",
+                        "manner",
+                        "long",
+                        "known"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "text",
+                    "revision"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`：请求的内容不对，改了再发",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`signed_out`：访问令牌过期，或者这个登录已经停用。先用刷新令牌换一次，还是这样就请用户重新登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`changed`：别处已经改过，或者现在的状态不允许。重新读取以后再决定",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`too_long`：内容超过长度上限。告诉用户缩短，不要截断后自己发",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "`app_outdated`：这个版本的 App 不再支持。显示去更新的页面，不要重试",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`busy`：服务器忙或者正在维护，过几秒用同样的内容再发一次（可以重试）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/deletions/preview": {
       "post": {
         "operationId": "preview_deletion",
@@ -9125,6 +9346,7 @@
                       "job",
                       "people",
                       "traits",
+                      "notes",
                       "all"
                     ]
                   },
@@ -9169,6 +9391,7 @@
                         "job",
                         "people",
                         "traits",
+                        "notes",
                         "all"
                       ]
                     },
@@ -9350,6 +9573,7 @@
                       "job",
                       "people",
                       "traits",
+                      "notes",
                       "all"
                     ]
                   },

@@ -512,7 +512,7 @@ export type Prompt = {
   // MOMO-US-114, long-term memory on. `sensitive`: this message has a kind of information that is never kept, so the
   // reply must not promise to remember it. `asked`: the user asks whether something was remembered, and only the
   // context counts as saved.
-  memoryNote?: 'sensitive' | 'asked';
+  memoryNote?: 'sensitive' | 'asked' | 'unkept';
   // With `asked` and a question that names no topic: the facts it can be about, read back from the stored values.
   savedFacts?: SavedFact[];
   // The message may be a question about Momo that no rule recognised (MOMO-US-017). The model names one of these by its

@@ -10,20 +10,27 @@ import {
   proposeTold,
   queueFacts,
   finishAttempt,
+  keepNotes,
+  noteList,
+  notesFor,
+  planNote,
   readyTurnUsers,
   reserve,
   savedFacts,
   syntheticBudget,
   sql,
   staffCanRead,
+  staleNotes,
   type Attempt,
   type Budget,
   type Database,
+  type NotePlan,
   type Purpose,
   type Transaction
 } from '@meetmomo/momo-database';
 import {
   Blocked,
+  asksAboutMe,
   asksForRecord,
   asksIfHuman,
   asksIfRemembered,
@@ -38,10 +45,14 @@ import {
   type FaultDetail,
   faultNotice,
   fewerQuestionsNow,
+  habitRequest,
   invitesQuestion,
   localReply,
   maybeAboutProduct,
+  mentionsKeeping,
   messages,
+  noteLine,
+  noteReply,
   otherSupport,
   productQuestion,
   questionText,
@@ -425,6 +436,8 @@ type Candidate = {
   escalation?: { reason: string; region: string };
   // Queue post-conversation reflection for this committed ordinary turn.
   reflect?: boolean;
+  // What the user asked to have remembered (MOMO-US-115).
+  note?: NotePlan;
   // This turn's intent. Stored without text and cleared when the turn is removed.
   intent?: IntentDecision;
 };
@@ -474,6 +487,7 @@ async function localHistory(
       and external_target is not distinct from ${t.external_target}
       and memory_version=${t.memory_version} and data_version=${t.data_version}
       order by source_no desc limit ${historyTurns}`);
+  const stale = await staleNotes(tx, t.conversation_id);
   const history = [];
   const inputs = [];
   const controlInputs = [];
@@ -504,6 +518,10 @@ async function localHistory(
       )
     )
       continue;
+    // What the user asked to have remembered is reread too, and carried along only while this message is about it. The
+    // words from before a rewording never are (MOMO-US-115).
+    if (stale.has(source_no) || used_keys.some(key => key.startsWith('note:') && !keys.includes(key as FactKey)))
+      continue;
     // The fact stores only its last wrong value. Earlier city pairs can repeat a prior mistake or stale date.
     if (source_no <= lastCityCorrection && used_keys.includes('city')) continue;
     if (retracted.some(value => input.includes(value) || reply.includes(value))) continue;
@@ -514,7 +532,8 @@ async function localHistory(
       inputs.push({ input, ageMs: received - new Date(received_at).getTime() });
       expected--;
     }
-    for (const key of used_keys) if (!keys.includes(key as FactKey)) keys.push(key as FactKey);
+    for (const key of used_keys)
+      if (!keys.includes(key as FactKey) && !key.startsWith('noted:')) keys.push(key as FactKey);
     // Erasing a correction also erases indirect replies based on the corrected fact.
     if (lastCityCorrection && used_keys.includes('city'))
       for (const source of context_sources) if (!sources.includes(source)) sources.push(source);
@@ -590,7 +609,9 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     storedAgent,
     asked,
     saved,
-    room
+    room,
+    note,
+    aboutNotes
   } = await watch.time('context', () =>
     checked(engine, t, async tx => {
       const [row] = (
@@ -622,11 +643,23 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       const language = replyLanguage(t.input, languageTail.rows.reverse());
       // What a device in a shared room may not say is never read (MOMO-US-624).
       const memoryOn = !!settings?.memory && t.recall;
+      // MOMO-US-115: “帮我记住…” from the user's own page or phone. What a device in a room hears has its own rules.
+      const asking = personal && t.remember === 'auto' ? await planNote(tx, t, memoryOn, at) : undefined;
+      // “以后别老问我问题” is a habit with its own switch and its own confirmation.
+      const note =
+        asking?.outcome.kind === 'manner' && settings?.reflection && habitRequest(t.input) ? undefined : asking;
       const memory = await buildContext(tx, t, memoryOn, at, t.received_timezone, {
         language,
-        question: questionText(t.input)
+        question: questionText(t.input),
+        ...(note?.facts ? { stated: note.facts } : {})
       });
       const factCount = memory.context.length;
+      const notes = memoryOn && personal && !note ? await notesFor(tx, questionText(t.input)) : [];
+      for (const found of notes) {
+        memory.context.push(noteLine(language, found));
+        memory.keys.push(`note:${found.id}` as FactKey);
+        memory.sources.push(found.source);
+      }
       const history = personal ? await localHistory(tx, t, memory, engine) : undefined;
       // Confirmed events are added only for a relevant update, with their ids as deletion dependencies.
       const events = await eventContext(
@@ -655,6 +688,15 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
           if (!memory.keys.includes(fact.fact_key)) memory.keys.push(fact.fact_key);
           memory.sources.push(fact.source_no);
         }
+      // Reading the notes back is the same, so they are this reply's sources too.
+      const savedNotes =
+        asked && (everything || (asksOnlyIfRemembered(questionText(t.input)) && !memory.context.length))
+          ? (await noteList(tx)).filter(n => everything || n.conversation_id === t.conversation_id)
+          : [];
+      for (const { id, source_no } of savedNotes) {
+        memory.keys.push(`note:${id}` as FactKey);
+        memory.sources.push(source_no);
+      }
       const storedAgent: StoredAgent = { ...defaultAgent, ...row.agent_profile };
       return {
         relation: row,
@@ -680,7 +722,12 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         memoryOn,
         storedAgent,
         asked,
-        saved: saved.map(fact => ({ key: fact.fact_key, value: fact.value! }))
+        saved: [
+          ...saved.map(fact => ({ key: fact.fact_key, value: fact.value! })),
+          ...savedNotes.map(({ text }) => ({ key: 'note' as const, value: text }))
+        ],
+        note,
+        aboutNotes: notes.length > 0
       };
     })
   );
@@ -701,6 +748,26 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         tone
       }
     };
+  // MOMO-US-115: whether it was kept is a fact, so the answer is written, not generated. A refusal keeps nothing of the
+  // message anywhere else either.
+  if (note) {
+    const kept = note.outcome.kind === 'kept';
+    return {
+      ...(kept ? { memory: { ...memory, context: [], keys: [], sources: [], userName: null }, note } : {}),
+      kind: 'normal',
+      text: noteReply(language, note.outcome),
+      update: {
+        version: relation.version,
+        agentVersion: relation.agent_version,
+        readAt: relation.read_at,
+        persona,
+        vad,
+        at,
+        tone
+      },
+      reflect: kept && reflect
+    };
+  }
   // MOMO-US-017: a question about Momo itself gets the written answer, and nothing is sent to a model. Whether somebody
   // reads along and what is remembered about the user have their own answers.
   const question = questionText(t.input);
@@ -745,7 +812,9 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
   if (
     intent.source === 'model' &&
     intent.label === 'task' &&
-    (history?.companionQuestion || asksForRecord(questionText(t.input)))
+    (history?.companionQuestion ||
+      asksForRecord(questionText(t.input)) ||
+      (aboutNotes && asksAboutMe(questionText(t.input))))
   )
     intent = ruleOverride('recall', intent);
   // Confirmed traits shape only a plan or advice, at most three, with their sources recorded.
@@ -801,7 +870,10 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     ? ('asked' as const)
     : memoryOn && personal && unsavedSensitive(t.input)
       ? ('sensitive' as const)
-      : undefined;
+      : // MOMO-US-115: a way of asking that no rule knows. Nothing is kept then, and the reply may not say so.
+        personal && mentionsKeeping(t.input)
+        ? ('unkept' as const)
+        : undefined;
   const prompt = {
     persona,
     ...expression,
@@ -935,6 +1007,12 @@ async function commit(engine: Engine, t: Turn, candidate: Candidate, timings: Ti
           jsonb_set(coalesce(agent_profile, ${JSON.stringify(defaultAgent)}::jsonb), '{companionFavoriteColor}', to_jsonb(${u.companionFavoriteColor}::text), true),
           '{companionFavoriteColorSource}', to_jsonb(${u.companionFavoriteColorSource ?? t.source_no}::int), true)
           where user_id=${t.user_id} and (agent_profile->>'favoriteColor') is null`);
+      }
+      if (candidate.note?.keep.length) {
+        const ids = await keepNotes(tx, t, candidate.note.keep, engine.clock());
+        if (!ids) throw new Changed();
+        // This reply repeats the words, so it goes when they are forgotten. `noted` lets the page lead to them.
+        for (const id of ids) candidate.memory!.keys.push(`note:${id}` as FactKey, `noted:${id}` as FactKey);
       }
       if (candidate.memory && t.remember === 'ask') await proposeTold(tx, t, candidate.memory.stated, engine.clock());
       if (candidate.memory && t.remember === 'auto') {

@@ -141,6 +141,13 @@
       "when": 1798113353851,
       "tag": "0019_admin_console",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798125179685,
+      "tag": "0020_asked_to_remember",
+      "breakpoints": true
     }
   ]
 }

@@ -398,7 +398,7 @@ export const attempts = pgTable(
 // and one projection. A fact is extracted at commit and confirmed by the worker; an event, habit, person or
 // trait is proposed after the conversation and decided by the user (MOMO-EPIC-005 adds people and traits).
 // Kind-specific columns stay null for other kinds. Only rows the rules below allow take part in replies.
-export const memoryKinds = ['fact', 'event', 'habit', 'person', 'trait', 'told'] as const;
+export const memoryKinds = ['fact', 'event', 'habit', 'person', 'trait', 'told', 'note'] as const;
 const factStates = sql.raw(`'pending','confirmed','blocked','ended'`);
 const proposalStates = sql.raw(`'proposed','confirmed','rejected','withdrawn','ended','superseded','blocked'`);
 const ownsMemory = sql`user_id = nullif(current_setting('momo.user_id', true), '')`;
@@ -414,7 +414,7 @@ export const memoryItems = pgTable(
     key: text().notNull(),
     // Distinguishes facts that are current together, such as two interests from one message.
     item: text().notNull().default(''),
-    // A fact's value. Proposals keep their structured content in `proposal`.
+    // A fact's value, or the words of a note. Proposals keep their structured content in `proposal`.
     value: text(),
     proposal: jsonb(),
     state: text().notNull(),
@@ -474,11 +474,14 @@ export const memoryItems = pgTable(
       .on(t.userId, t.key)
       .where(sql`kind = 'trait' and state in ('collecting','proposed','confirmed')`),
     index('memory_subject').on(t.subjectId),
-    check('memory_kind', sql`${t.kind} in ('fact','event','habit','person','trait','told')`),
+    check('memory_kind', sql`${t.kind} in ('fact','event','habit','person','trait','told','note')`),
     check(
       'memory_state',
-      sql`(${t.kind} = 'fact' and ${t.state} in (${factStates}) and ${t.validFrom} is not null) or (${t.kind} <> 'fact' and ${t.state} in (${proposalStates})) or (${t.kind} in ('trait','told') and ${t.state} = 'collecting')`
+      sql`(${t.kind} = 'fact' and ${t.state} in (${factStates}) and ${t.validFrom} is not null) or (${t.kind} not in ('fact','note') and ${t.state} in (${proposalStates})) or (${t.kind} in ('trait','told') and ${t.state} = 'collecting') or (${t.kind} = 'note' and ${t.state} = 'kept')`
     ),
+    // What the user asked to have remembered (MOMO-US-115): their words, never empty and never cut. Its state is its own,
+    // so the version before this one, which does not know the kind, never lists it.
+    check('memory_note', sql`${t.kind} <> 'note' or char_length(${t.value}) between 1 and 100`),
     check('memory_subject_kind', sql`${t.subjectId} is null or ${t.kind} = 'person'`)
   ]
 ).enableRLS();

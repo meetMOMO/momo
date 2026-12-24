@@ -459,7 +459,7 @@ export async function dropSources(tx: Transaction, user: string, sourceNos: read
   }
 }
 
-// Removes a conversation's memory: every event, habit and fact from it or corrected by it, and whatever people
+// Removes a conversation's memory: every event, habit, note and fact from it or corrected by it, and whatever people
 // and traits rest on its messages. A reply elsewhere that used an event, person or trait which goes with it is
 // removed too, as a deletion preview would require. The API route and the operator's restore share it.
 export async function removeConversationMemory(tx: Transaction, user: string, conversation: string) {
@@ -472,11 +472,11 @@ export async function removeConversationMemory(tx: Transaction, user: string, co
   const cities = await correctedCities(tx, user, sources);
   const derived = (
     await tx.execute<{ key: string }>(sql`select kind||':'||id as key from memory_items m where user_id=${user} and (
-      (kind in ('event','person') and source_no=any(${nos}))
+      (kind in ('event','person','note') and source_no=any(${nos}))
       or (kind='trait' and not exists(select 1 from memory_sources s where s.item_id=m.id and not s.source_no=any(${nos}))))`)
   ).rows.map(r => r.key);
   await tx.execute(
-    sql`delete from memory_items where user_id=${user} and kind in ('fact','event','habit','told') and (turn_id in(select id from turns where user_id=${user} and conversation_id=${conversation}) or corrected_by in(select id from turns where user_id=${user} and conversation_id=${conversation}))`
+    sql`delete from memory_items where user_id=${user} and kind in ('fact','event','habit','told','note') and (turn_id in(select id from turns where user_id=${user} and conversation_id=${conversation}) or corrected_by in(select id from turns where user_id=${user} and conversation_id=${conversation}))`
   );
   await dropSources(tx, user, sources);
   if (sources.length)

@@ -55,6 +55,17 @@ export function asksForRecord(input: string) {
   return topics.direct || !!topics.broad || ownRecord.test(text);
 }
 
+// A question about the user's own life, for which something they asked to have remembered was found (MOMO-US-115).
+export const asksAboutMe = (input: string) => {
+  const text = input.normalize('NFKC').trim();
+  return (
+    text.length <= 60 &&
+    !worksOnText.test(text) &&
+    factRequest.test(text) &&
+    /我|咱|\b(?:i|i['’]m|my|me|we|our)\b/i.test(text)
+  );
+};
+
 // A status question asks for a previously reported fact, not a recommendation or a plan.
 export function activityQuestion(input: string) {
   const match = input

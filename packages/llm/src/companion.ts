@@ -25,6 +25,7 @@ import {
   supportiveReply,
   truthfulIdentity,
   withoutInventedLife,
+  withoutClaim,
   withoutPromise,
   type Prompt,
   type ReviewReason,
@@ -267,6 +268,7 @@ export function prepareDraft(prompt: Prompt, original: string) {
     if (truthful) return truthful;
   }
   if (prompt.memoryNote === 'sensitive') draft = withoutPromise(language, draft);
+  if (prompt.memoryNote === 'unkept') draft = withoutClaim(language, draft);
   // Only for something the user shared. A story, a letter or a role play they asked for may have a narrator.
   if (sharing(prompt.input) && ruleIntent(prompt.input) !== 'task')
     draft = withoutInventedLife(language, draft, !!prompt.history?.length || !!prompt.context.length);

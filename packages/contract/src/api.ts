@@ -11,6 +11,7 @@ import {
   manualPerson,
   memoryFeatures,
   messageRequest,
+  noteEdit,
   noticeAgreement,
   onboardingChoice,
   onboardingHint,
@@ -523,6 +524,15 @@ export const operations: readonly Operation[] = [
     summary: '改名、改称呼，或者合并两个人',
     body: personEdit,
     answers: { 200: answers.decision },
+    errors: ['changed']
+  },
+  {
+    id: 'edit_note',
+    method: 'post',
+    path: '/notes/:id',
+    summary: '改写一条自己要求记住的事',
+    body: noteEdit,
+    answers: { 200: answers.noteSaved },
     errors: ['changed']
   },
   // ── Deleting, exporting, complaints ──

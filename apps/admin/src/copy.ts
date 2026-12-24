@@ -181,7 +181,8 @@ export const memoryKinds: Record<string, string> = {
   habit: '习惯',
   person: '身边的人',
   trait: '生活习惯',
-  told: '说过的话'
+  told: '说过的话',
+  note: '让它记住的事'
 };
 export const clients: Record<string, string> = {
   web: '网页',

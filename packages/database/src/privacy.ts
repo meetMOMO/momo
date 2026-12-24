@@ -13,6 +13,7 @@ import { exportFeedback } from './feedback.js';
 import { exportRegistration } from './registration.js';
 import { memoryList } from './memory.js';
 import { candidateList } from './candidates.js';
+import { noteList } from './notes.js';
 import { correctedCities, dropSources } from './understanding.js';
 import type { Transaction } from './index.js';
 
@@ -21,8 +22,8 @@ export function isLocalUser(user: string) {
 }
 
 type Scope = FactKey | MemoryScope | 'all';
-const scopeKind = { people: 'person', traits: 'trait' } as const;
-const isScope = (key: Scope): key is MemoryScope => key === 'people' || key === 'traits';
+const scopeKind = { people: 'person', traits: 'trait', notes: 'note' } as const;
+const isScope = (key: Scope): key is MemoryScope => key in scopeKind;
 type Account = { user_id: string; source_no: number; data_version: number; memory_version: number; memory: boolean };
 export async function consent(tx: Transaction, a: Account, allowed: boolean) {
   if (a.memory === allowed) return;
@@ -96,7 +97,7 @@ async function scoped(tx: Transaction, key: Scope, item?: string) {
       source_no: number;
       name: string | null;
       subject_id: string | null;
-    }>(sql`select id,source_no,proposal->>'name' as name,subject_id from memory_items
+    }>(sql`select id,source_no,coalesce(proposal->>'name',value) as name,subject_id from memory_items
       where kind=${kind} and (${item ?? null}::uuid is null or id=${item ?? null}::uuid or subject_id=${item ?? null}::uuid)`)
   ).rows;
   const manualRows =
@@ -120,7 +121,8 @@ async function scoped(tx: Transaction, key: Scope, item?: string) {
     ids,
     sources: [...new Set([...rows.map(r => r.source_no), ...sources])],
     keys: allRows.filter(r => !r.subject_id).map(r => `${kind}:${r.id}`),
-    // A person's own name in a later message is a trace of them. A shared alias such as 我姐 is not.
+    // A person's own name in a later message is a trace of them. A shared alias such as 我姐 is not. The words of a note
+    // are a trace of it.
     names: allRows.flatMap(r => (r.name && [...r.name].length >= 2 && !r.subject_id ? [r.name] : []))
   };
 }
@@ -167,7 +169,7 @@ export async function preview(tx: Transaction, a: Account, key: Scope, selected:
   const derived = [
     ...(
       await tx.execute<{ key: string }>(
-        sql`select kind||':'||id as key from memory_items where kind in ('event','person','trait') and (${key}='all' or (kind<>'trait' and source_no=any(${numbers(sources)}))
+        sql`select kind||':'||id as key from memory_items where kind in ('event','person','trait','note') and (${key}='all' or (kind<>'trait' and source_no=any(${numbers(sources)}))
           or (kind='trait' and not exists(select 1 from memory_sources s where s.item_id=memory_items.id and not s.source_no=any(${numbers(sources)}))))`
       )
     ).rows.map(r => r.key),
@@ -179,8 +181,9 @@ export async function preview(tx: Transaction, a: Account, key: Scope, selected:
   sources = fragments.filter(f => f.required || extras.includes(f.source_no)).map(f => f.source_no);
   const turns = sources;
   const facts = await tx.execute(
-    sql`select id from memory_items where kind='fact' and (${key}='all' or key=${key} or source_no=any(${numbers(extras)})
-      or (key='city' and source_no=any(${numbers(cities)}))) order by id`
+    sql`select id from memory_items where (kind='fact' and (${key}='all' or key=${key} or source_no=any(${numbers(extras)})
+      or (key='city' and source_no=any(${numbers(cities)}))))
+      or (kind='note' and (${key}='all' or source_no=any(${numbers(sources)}) or id=any(${sql`${`{${target.ids.join(',')}}`}::uuid[]`}))) order by id`
   );
   const files = await tx.execute(sql`select id from exports where revoked_at is null order by id`);
   const revision = createHash('sha256')
@@ -240,7 +243,7 @@ export async function erase(
   await tx.execute(
     sql`delete from memory_items where user_id=${a.user_id} and ((source_no<=${a.source_no} and (${full}
       or (kind='fact' and (key=${key} or source_no=any(${numbers(plan.extras)})))
-      or (kind in ('event','habit','told') and source_no=any(${numbers(plan.turns)}))))
+      or (kind in ('event','habit','told','note') and source_no=any(${numbers(plan.turns)}))))
       or corrected_by in (select id from turns where user_id=${a.user_id} and source_no=any(${numbers(plan.turns)})))`
   );
   // The chosen people or traits, then whatever other people and traits rested on the removed messages.
@@ -360,6 +363,8 @@ export async function buildExport(tx: Transaction, id: string, at: Date) {
       order by m.source_no`)
   ).rows;
   const about = await aboutMe(tx, at);
+  // What they asked to have remembered (MOMO-US-115), as the memory page shows it.
+  const notes = await noteList(tx);
   // The user's own filings (MOMO-US-013). The same view the complaints page shows, text included while it is kept.
   const complaints = (
     await tx.execute(
@@ -373,7 +378,7 @@ export async function buildExport(tx: Transaction, id: string, at: Date) {
   // Every reply says on its own that an AI wrote it, so a reply copied out of the file keeps the mark (013 AC2).
   const marked = turns.rows.map(turn => ({ ...turn, reply_ai_generated: true }));
   await tx.execute(
-    sql`update exports set body=${JSON.stringify({ ai_generated: exportNotice, turns: marked, facts, candidates, about, complaints, feedback, registration })}::jsonb where id=${id} and revoked_at is null and expires_at>${at}`
+    sql`update exports set body=${JSON.stringify({ ai_generated: exportNotice, turns: marked, facts, notes, candidates, about, complaints, feedback, registration })}::jsonb where id=${id} and revoked_at is null and expires_at>${at}`
   );
 }
 

@@ -47,6 +47,16 @@ export function unsavedSensitive(input: string) {
   return sharing(text) && !notATopic.test(text) && disclosures.some(pattern => pattern.test(text));
 }
 
+// The same kinds when the user asks outright to have something kept (MOMO-US-115). Nothing here needs to be a statement
+// about the user: a friend's illness or an account number is refused just the same. The words are read more strictly
+// than above, because a wrong “not kept” is corrected by saying it differently, and a wrongly kept number is not.
+const neverNoted =
+  /密码|口令|验证码|身份证|护照|社保卡?|医保|银行卡|信用卡|卡号|账号|账户|车牌|门牌|地址|住址|路\d+号|\d+(?:号楼|栋|幢|单元)|喜欢的?是?(?:女生|男生|女的|男的|女孩|男孩|同性)|邮箱|微信|手机号|电话号|\d{6,}|(?<!毛)病(?!毒片)|癌|吃药|药物?(?:过敏|名|量)?(?:$|[,，。])|医院|医生|诊断|手术|血压|血糖|月经|例假|痛经|生理期|备孕|堕胎|自闭|多动|抑郁|焦虑|失眠|宗教|教会|信(?:教|佛|基督)|党员|入党|投票|选举|工资|薪|收入|欠.{0,10}(?:钱|块|元|万)|借(?:了|我|他|她).{0,8}(?:钱|块|元|万)|债|贷款|存款|彩礼|股票|基金|坐(?:过|了).{0,4}牢|坐牢|佛教|道教|基督|天主|伊斯兰|穆斯林|回教|犯罪|吸毒|赌博|同性恋|双性恋|性取向|出柜|\b(?:passwords?|passcode|pin(?: code)?|passport|card number|account number|license plate|e-?mail|(?:phone |cell |mobile )?number(?: is)? \+?\d|address|social security|my social|\d{3}-\d{2,4}(?:-\d{4})?|phone number|voted|sick(?:ness)?|illness|disease|diagnos\w*|cancer|doctor|hospital|clinic|pregnan\w*|blood (?:pressure|sugar|type)|vote[ds]?|voting|church|mosque|salary|wages?|income|savings|loans?|debts?|owe[sd]?|islam|muslim|christian(?:ity)?|catholic|jewish|judaism|buddhis[mt]|hindu(?:ism)?|atheist|convert(?:ed)? to|prison|jail|stocks?|gay|lesbian|bisexual|transgender|drugs?|gambl\w*)\b/i;
+export const unsavedKind = (input: string) => {
+  const text = input.normalize('NFKC');
+  return neverNoted.test(text) || disclosures.some(pattern => pattern.test(text));
+};
+
 // The user asks whether something was remembered or will be remembered.
 const askedZh =
   /记不记得|(?:有没有|是否|有无|是不是)(?:记住|记下|记得|保存|存下|记录)|(?:你|它)[^。！？!?]{0,3}(?:记住|记下|记得|保存|存下|记录)[^。！？!?]{0,15}(?:吗|么|没有|没|不)|(?:会|能|可以)(?:一直)?(?:记住|记得|记下|保存)(?:吗|么|吧)|(?:记|存)得住吗/;
@@ -98,11 +108,13 @@ export const rememberable = {
   'zh-CN': {
     saved: '称呼、现居地、喜好、颜色偏好、找房和求职',
     confirmed: '有日期的安排、交流习惯、身边的人和生活习惯',
+    asked: '其他事对我说「帮我记住」，我也会记下来',
     never: '健康、财务等敏感信息'
   },
   en: {
     saved: 'your name, current city, hobbies, favorite color, home search and job search',
     confirmed: 'dated plans, conversation habits, people around you and daily habits',
+    asked: 'For anything else, say “remember that …” and I will keep it',
     never: 'sensitive information such as health or finances'
   }
 } as const;
@@ -110,8 +122,8 @@ export const rememberable = {
 export function memoryScope(language: ReplyLanguage) {
   const scope = rememberable[language];
   return language === 'en'
-    ? `Right now I can remember ${scope.saved}. After you confirm them on the memory page I can also use ${scope.confirmed}. I do not keep ${scope.never}. Anything else is gone in a new conversation.`
-    : `我目前能记住${scope.saved}；经你在记忆页确认后，还能用${scope.confirmed}。${scope.never}不保存，其他事换个会话就不会再记得。`;
+    ? `Right now I can remember ${scope.saved}. After you confirm them on the memory page I can also use ${scope.confirmed}. ${scope.asked}. I do not keep ${scope.never}. Whatever you did not ask me to keep is gone in a new conversation.`
+    : `我目前能记住${scope.saved}；经你在记忆页确认后，还能用${scope.confirmed}。${scope.asked}。${scope.never}不保存，没让我记的事换个会话就不会再记得。`;
 }
 
 // The truthful answer when nothing is stored for the user at all, so no draft can claim otherwise.
@@ -135,19 +147,27 @@ const onlyHere = (language: ReplyLanguage) =>
     : '不过这只在这次对话里看得到，没有保存。';
 
 // What this conversation has saved, read back to the user from the stored values. No model takes part.
-export type SavedFact = { key: FactKey; value: string };
+// `note`: something they asked to have remembered (MOMO-US-115), latest first.
+export type SavedFact = { key: FactKey | 'note'; value: string };
+const notesNamed = 5;
 export function savedAnswer(language: ReplyLanguage, facts: readonly SavedFact[], scope: 'conversation' | 'all') {
   const en = language === 'en';
   const value = (key: FactKey) => facts.find(f => f.key === key)?.value;
   const hobbies = facts.filter(f => f.key === 'preference').map(f => (en ? englishPreference(f.value) : f.value));
   const color = value('color');
+  const asked = facts.filter(f => f.key === 'note').map(f => f.value);
+  const shown = asked.slice(0, notesNamed).map(text => (en ? `“${text}”` : `「${text}」`));
+  const named = en
+    ? `${shown.join(', ')}${asked.length > shown.length ? ` and ${asked.length - shown.length} more` : ''}`
+    : `${shown.join('')}${asked.length > shown.length ? `等 ${asked.length} 件事` : ''}`;
   const parts = [
     value('name') && (en ? `your name is ${value('name')}` : `你叫${value('name')}`),
     value('city') && (en ? `you live in ${value('city')}` : `现居地是${value('city')}`),
     hobbies.length && (en ? `you like ${hobbies.join(', ')}` : `你喜欢${hobbies.join('、')}`),
     color && (en ? `your favorite color is ${englishPreference(color)}` : `喜欢的颜色是${color}`),
     value('housing') && (en ? 'you are looking for a home' : `你${value('housing')}`),
-    value('job') && (en ? 'you are looking for a job' : `你${value('job')}`)
+    value('job') && (en ? 'you are looking for a job' : `你${value('job')}`),
+    asked.length && (en ? `you asked me to remember ${named}` : `你让我记住的${named}`)
   ].filter(Boolean);
   if (scope === 'all')
     return en
@@ -260,9 +280,22 @@ export function withoutPromise(language: ReplyLanguage, draft: string) {
   );
 }
 
+// The message speaks of remembering, no rule read it as a request, and nothing was kept (MOMO-US-115). A reply that says
+// otherwise loses that sentence and says how to ask.
+export function withoutClaim(language: ReplyLanguage, draft: string) {
+  if (!claimsRemembered(draft)) return draft;
+  return language === 'en'
+    ? `${withoutPromise(language, draft)} I did not keep anything just now, because I was not sure what to keep. Say “remember that …” with the thing itself and I will.`
+    : `${withoutPromise(language, draft)}我没听准要记哪一句，所以刚才没有记下。想让我记住，就说「帮我记住」加上那件事。`;
+}
+
 // The instruction added to the model's rules for a turn that carries a note.
-export function memoryNoteRule(note: 'sensitive' | 'asked', language: ReplyLanguage) {
+export function memoryNoteRule(note: 'sensitive' | 'asked' | 'unkept', language: ReplyLanguage) {
   const scope = memoryScope(language);
+  if (note === 'unkept')
+    return language === 'en'
+      ? 'This message mentions remembering, and the system kept nothing from it. Reply as usual, but do not say or imply that you remembered, noted or saved it. If they want you to keep something, ask them to say “remember that …” with the thing itself.'
+      : '这句话提到了记住或记下，但系统这次什么都没有保存。像平常一样回应，不要说你记住了、记下了或以后会记得。如果对方是想让你记住一件事，请他说「帮我记住」加上那件事。';
   if (language === 'en')
     return note === 'sensitive'
       ? 'This message has information that is never kept in long-term memory. Reply as usual, but do not say or imply that you remembered it or will remember it. Do not explain what is kept unless asked.'

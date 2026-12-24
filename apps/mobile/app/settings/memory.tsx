@@ -6,8 +6,10 @@ import type {
   DeletionPlan,
   DeletionReceipt,
   ExportTicket,
+  MemoryNote,
   MemoryProposal,
   MemoryStatus,
+  NoteSaved,
   PersonEdit,
   PersonRecord,
   TraitRecord
@@ -50,7 +52,7 @@ const describe = (item: MemoryProposal) =>
 // server's. This page only shows them and asks first.
 export default function Memory() {
   const router = useRouter();
-  const { delete: wanted } = useLocalSearchParams<{ delete?: string }>();
+  const { delete: wanted, note: opened } = useLocalSearchParams<{ delete?: string; note?: string }>();
   const { data, error, reload } = useLoaded<MemoryStatus>('/memory');
   const { busy, error: problem, run } = useWork();
   const [plan, setPlan] = useState<DeletionPlan>();
@@ -75,6 +77,16 @@ export default function Memory() {
   const act: Act = (item, action, edit = {}) =>
     void change(() => client.call('POST', `/candidates/${item.id}/${action}`, { revision: item.revision, ...edit }));
   const editPerson = (id: string, body: PersonEdit) => change(() => client.call('POST', `/people/${id}`, body));
+  const reword = async (note: MemoryNote, words: string) => {
+    let refused: NoteSaved['refused'];
+    await change(async () => {
+      ({ refused } = await client.call<NoteSaved>('POST', `/notes/${note.id}`, {
+        revision: note.revision,
+        text: words
+      }));
+    });
+    return refused;
+  };
   const preview = useCallback<Preview>(
     (key, extras = [], item) =>
       void run(async () =>
@@ -173,6 +185,24 @@ export default function Memory() {
           <Words kind="note">{text.featureHint}</Words>
           {settings.enabled && settings.events && !settings.timezone && <Words>{text.timezoneMissing}</Words>}
         </Card>
+      )}
+      {settings?.enabled && settings.notes && (
+        <>
+          <Words kind="heading">{text.names.notes}</Words>
+          <Words kind="note">{settings.notes.length ? text.notes.hint : text.notes.empty}</Words>
+          {/* The one just kept, opened from the chat, comes first. */}
+          {settings.notes
+            .toSorted((a, b) => Number(b.id === opened) - Number(a.id === opened))
+            .map(note => (
+              <NoteCard
+                key={`${note.id}/${note.revision}`}
+                note={note}
+                busy={busy}
+                reword={reword}
+                forget={() => preview('notes', [], note.id)}
+              />
+            ))}
+        </>
       )}
       {settings?.enabled && (
         <>
@@ -315,6 +345,58 @@ async function exportAll() {
     if (Date.now() > until) throw new Failure('busy', true);
     await new Promise(resolve => setTimeout(resolve, 1000));
   }
+}
+
+function NoteCard({
+  note,
+  busy,
+  reword,
+  forget
+}: {
+  note: MemoryNote;
+  busy: boolean;
+  reword: (note: MemoryNote, words: string) => Promise<NoteSaved['refused']>;
+  forget: () => void;
+}) {
+  const [words, setWords] = useState<string>();
+  const [refused, setRefused] = useState<NoteSaved['refused']>();
+  return (
+    <Card>
+      {words === undefined ? (
+        <Words>{note.text}</Words>
+      ) : (
+        <Field label={text.notes.text} value={words} onChangeText={setWords} multiline />
+      )}
+      {refused && <Words kind="danger">{text.notes.refused[refused]}</Words>}
+      <Words kind="note">
+        {text.sourceMessage(note.source_no)}
+        {note.edited_at ? ` · ${text.notes.reworded}` : ''}
+      </Words>
+      {words === undefined ? (
+        <>
+          <Button kind="plain" label={text.notes.reword} disabled={busy} onPress={() => setWords(note.text)} />
+          <Button kind="danger" label={text.notes.forget} disabled={busy} onPress={forget} />
+        </>
+      ) : (
+        <>
+          <Button
+            label={text.saveEdit}
+            disabled={busy || !words.trim() || words.trim() === note.text}
+            onPress={() => void reword(note, words.trim()).then(setRefused)}
+          />
+          <Button
+            kind="plain"
+            label={text.cancel}
+            disabled={busy}
+            onPress={() => {
+              setWords(undefined);
+              setRefused(undefined);
+            }}
+          />
+        </>
+      )}
+    </Card>
+  );
 }
 
 function Proposal({ item, act, busy }: { item: MemoryProposal; act: Act; busy: boolean }) {

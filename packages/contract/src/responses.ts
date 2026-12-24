@@ -123,7 +123,9 @@ export const reply = z.object({
   feedback: replyFeedback.optional(),
   // MOMO-US-114: the message holds a kind of information that is never kept and long-term memory was on when it was
   // sent. Computed when the history is read, never stored. The page tells the user once per conversation.
-  unsaved: yes.optional().meta({ description: '这条消息里有不会记住的内容，每个会话提醒用户一次就够' })
+  unsaved: yes.optional().meta({ description: '这条消息里有不会记住的内容，每个会话提醒用户一次就够' }),
+  // MOMO-US-115: what this reply says it kept, so the page can lead to it. Gone once that is forgotten.
+  noted: z.array(id).optional().meta({ description: '这条回复按用户的要求记下的事，编号对应 /memory 里的 notes' })
 });
 export const pendingTurn = z.object({ client_message_id: id, state: z.string(), input: z.string() });
 export const history = z.object({
@@ -273,6 +275,26 @@ const aboutItem = <P extends z.ZodType>(proposal: P) =>
     sources: z.array(count),
     uncertain: z.boolean().optional()
   });
+// Something the user asked to have remembered, in their words (MOMO-US-115).
+export const memoryNote = z.object({
+  id,
+  text: z.string(),
+  revision,
+  source_no: count,
+  conversation_id: id,
+  created_at: time,
+  // When the user reworded it, if ever.
+  edited_at: time.nullable()
+});
+export const noteSaved = z.object({
+  id,
+  text: z.string(),
+  revision,
+  refused: z
+    .enum(['sensitive', 'rules', 'manner', 'long', 'known'])
+    .optional()
+    .meta({ description: '没有改成的原因，这时 text 还是原来那句。没有这一项就是改好了' })
+});
 export const aboutMe = z.object({
   facts: z.array(z.object({ key: z.enum(factKeys), value: z.string().nullable(), sources: z.array(count) })),
   events: z.array(aboutItem(eventProposal)),
@@ -290,7 +312,9 @@ export const memoryStatus = z.object({
   timezone: z.string().nullable(),
   facts: z.array(memoryFact),
   candidates: z.array(memoryProposal),
-  about: aboutMe
+  about: aboutMe,
+  // Older servers leave this out.
+  notes: z.array(memoryNote).optional().meta({ description: '用户说「帮我记住」的事，最近的在前' })
 });
 export const decision = z.object({
   id,

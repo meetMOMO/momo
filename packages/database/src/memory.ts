@@ -259,7 +259,8 @@ export async function buildContext(
   enabled: boolean,
   at: Date,
   timezone?: string | null,
-  options?: { language: 'zh-CN' | 'en'; question: string }
+  // `stated`: what the user asked to have remembered, without the asking (MOMO-US-115).
+  options?: { language: 'zh-CN' | 'en'; question: string; stated?: string }
 ) {
   const en = options?.language === 'en';
   const subject = options?.question ?? t.input;
@@ -302,7 +303,7 @@ export async function buildContext(
   const knownSearches = enabled
     ? new Set(searches.filter(key => facts.some(f => f.fact_key === key && f.active)))
     : temporarySearches();
-  const proposed = proposals(t.input, at, knownColor, knownHobbies, knownCity, knownSearches);
+  const proposed = proposals(options?.stated ?? t.input, at, knownColor, knownHobbies, knownCity, knownSearches);
   // Dates are read against the original message, never the time the task runs.
   const received = new Date(t.message_at ?? t.received_at ?? at);
   const corrected: CityCorrection[] = [];

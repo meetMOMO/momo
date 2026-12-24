@@ -94,7 +94,7 @@ function zh(setup: ProductSetup): Answers {
       : `你说话的录音会发给${list([hearing])}转成文字。Momo 不保存录音，对方按自己的规则处理。`;
   const aloud = speech.length ? `打开朗读后，要读的文字会发给${list(speech).trimEnd()}。` : '';
   return {
-    kept: `长期记忆一开始是关着的，关着时什么都不记。打开后，我会记你明确说出的居住地、称呼、喜好、喜欢的颜色、找房和求职近况。有日期的安排、交流习惯、身边的人和生活习惯要再单独打开，而且你确认后我才会用。健康、财务这类敏感信息不保存。记了什么，都能在${page}里看到。`,
+    kept: `长期记忆一开始是关着的，关着时什么都不记。打开后，我会记你明确说出的居住地、称呼、喜好、喜欢的颜色、找房和求职近况，其他事对我说「帮我记住」也会记下来。有日期的安排、交流习惯、身边的人和生活习惯要再单独打开，而且你确认后我才会用。健康、财务这类敏感信息不保存。记了什么，都能在${page}里看到。`,
     stored: `账号、聊天和记忆都存在${hosted ? ' Momo 的服务器上' : '这台电脑的数据库里'}。${replies ? `回复是${replies}写的，你的消息会发给它，它会按自己的规则保留一份。` : '回复也由这台电脑上的模型写，不发到外面。'}`,
     retention: `聊天原文最多保留 90 天，到期自动清掉。已经记下的事会留着，直到你忘记它或删除数据。${hosted ? '服务器的备份会晚一些，等旧备份过期才清掉。' : ''}想早点删，可以在会话里点「${ui.removeConversation}」，或者在${page}里点「${memory.deleteAll}」。`,
     receivers: `${replies ? `你的消息、最近几轮对话和用得上的记忆会发给${replies}，用来写回复。` : '回复由这台电脑上的模型写，聊天内容不发给别人。'}${hearing ? voice : ''}${aloud}${outside.length ? '它们会按自己的规则保留收到的内容，Momo 删不掉那一份。' : ''}`,
@@ -109,7 +109,7 @@ function zh(setup: ProductSetup): Answers {
     training: `Momo 不用你的聊天训练模型。只有你在反馈里勾选了「${feedback.improve}」，那条说明才会用来改进，不带聊天内容。${replies ? `聊天内容会发给${replies}写回复，对方怎么用以它的规则为准，我没法替它保证。` : ''}`,
     memory_on: `打开${page}，勾选「${memory.allowLongTerm}」。只记打开以后的新消息，不会回头读以前的对话。安排、习惯和身边的人要再单独勾选。${onPhone(`从「${phone.settings}」进${page}。`)}`,
     memory_off: `打开${page}，取消勾选「${memory.allowLongTerm}」，马上就不再读取和记录。已经记下的不会自动删掉，想删可以逐类点「${kindOfFact('zh-CN')}」。${onPhone(`从「${phone.settings}」进${page}。`)}`,
-    forget_one: `打开${page}，找到那一项，点「${kindOfFact('zh-CN')}」。安排和习惯点「${memory.withdrawCandidate}」，家人朋友在「${people.people}」里逐个忘记。相关的对话会一起删掉，确认前会列给你看，删了就找不回来。如果是我记错了，直接在聊天里告诉我正确的就行，比如「我搬到杭州了」。`,
+    forget_one: `打开${page}，找到那一项，点「${kindOfFact('zh-CN')}」。让我记住的事点「${memory.notes.forget}」，安排和习惯点「${memory.withdrawCandidate}」，家人朋友在「${people.people}」里逐个忘记。相关的对话会一起删掉，确认前会列给你看，删了就找不回来。如果是我记错了，直接在聊天里告诉我正确的就行，比如「我搬到杭州了」。`,
     erase_chat: `打开要删的会话，在菜单里点「${ui.removeConversation}」再确认。里面的消息，还有从里面记下的事，会一起删掉，找不回来。${onPhone(`在会话列表点「${phone.remove}」。`)}想一次删掉所有东西，在${page}里点「${memory.deleteAll}」。`,
     erase_all: `打开${page}，点「${memory.deleteAll}」，看清楚范围后点「${memory.confirmDeletion}」。聊天、记忆和账号会一起删掉，所有窗口都会退出，删了就找不回来。想留一份，先点「${memory.createExport}」。${onPhone(`这个按钮叫「${phone.deleteAll}」。`)}${outside.length ? `已经发给${list(outside)}的内容按对方的规则保留，Momo 删不掉。` : ''}`,
     export: `打开${page}，点「${memory.createExport}」，准备好以后点「${memory.downloadExport}」。文件里有你的聊天和记忆，请自己保管好。${onPhone(`点「${memory.createExport}」，准备好后选存到哪里。`)}`,
@@ -142,7 +142,7 @@ function en(setup: ProductSetup): Answers {
       : `What you say aloud is sent to ${list([hearing])} to be turned into text. Momo does not save the recording. The service handles it under its own rules.`;
   const aloud = speech.length ? ` If you turn on reading aloud, the text to be read is sent to ${list(speech)}.` : '';
   return {
-    kept: `Long-term memory starts off, and nothing is remembered while it is off. Once it is on, I remember facts you state clearly: your city, name, hobbies, favorite color, and home or job search. Dated plans, conversation habits, people around you and daily habits each need their own switch, and I use them only after you confirm. Sensitive information such as health or finances is not kept. You can see everything under ${page}.`,
+    kept: `Long-term memory starts off, and nothing is remembered while it is off. Once it is on, I remember facts you state clearly: your city, name, hobbies, favorite color, and home or job search. For anything else, say “remember that …”. Dated plans, conversation habits, people around you and daily habits each need their own switch, and I use them only after you confirm. Sensitive information such as health or finances is not kept. You can see everything under ${page}.`,
     stored: `Your account, chats and memory are stored ${hosted ? 'on Momo’s server' : 'in the database on this computer'}. ${replies ? `Replies are written by ${replies}, which receives your messages and keeps a copy under its own rules.` : 'Replies are written by a model on this computer too, so nothing is sent out.'}`,
     retention: `The text of your chats is kept for at most 90 days and then cleared automatically. Things I have remembered stay until you forget them or delete your data.${hosted ? ' Copies in the server’s backups go a little later, when the old backups expire.' : ''} To delete sooner, use “${ui.removeConversation}” in a conversation, or “${memory.deleteAll}” under ${page}.`,
     receivers: `${replies ? `Your messages, the last few turns and any memory that applies are sent to ${replies} to write the replies.` : 'Replies are written by a model on this computer, and your chats are not sent to anyone.'}${hearing ? ` ${voice}` : ''}${aloud}${outside.length ? ' They keep what they receive under their own rules, and Momo cannot delete that copy.' : ''}`,

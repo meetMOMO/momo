@@ -19,6 +19,8 @@ import {
   withdrawFeedback,
   listComplaints,
   memoryList,
+  noteList,
+  rewordNote,
   candidateList,
   decide,
   editPerson,
@@ -54,6 +56,7 @@ import {
   messageRequest as message,
   noticeAgreement,
   recoveryCodeRequest,
+  noteEdit,
   personEdit,
   refreshRequest,
   renameRequest,
@@ -78,6 +81,7 @@ import {
   type History,
   type LoginRecord,
   type MemoryStatus,
+  type NoteSaved,
   type ModelResponse,
   type NoticeState,
   type OnboardingHintResult,
@@ -484,7 +488,8 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
         timezone: a.timezone,
         facts: await memoryList(tx, engine.clock()),
         candidates: await candidateList(tx, a, engine.clock()),
-        about: await aboutMe(tx, engine.clock())
+        about: await aboutMe(tx, engine.clock()),
+        notes: await noteList(tx)
       }))) satisfies MemoryStatus
     )
   );
@@ -559,6 +564,16 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     });
     if (!result) throw new Denied(409);
     return c.json(result satisfies Decision);
+  });
+  // The user's own rewording of something they asked to have remembered (MOMO-US-115). Only the new words are used after.
+  app.post('/notes/:id', async c => {
+    const id = uuid.parse(c.req.param('id'));
+    const { revision, text } = noteEdit.parse(await c.req.json());
+    const result = await authorized(db, c.get('session'), (tx, a) =>
+      rewordNote(tx, a, id, revision, text, engine.clock())
+    );
+    if (!result) throw new Denied(409);
+    return c.json(result satisfies NoteSaved);
   });
   app.put('/memory', async c => {
     const { enabled } = z.strictObject({ enabled: z.boolean() }).parse(await c.req.json());

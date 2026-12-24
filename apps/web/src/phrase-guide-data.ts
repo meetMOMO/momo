@@ -34,6 +34,8 @@ export type RuleId =
   | 'personMention'
   | 'trait'
   | 'traitUse'
+  | 'note'
+  | 'notePrevious'
   | 'modelOnly';
 // A phrase to try. For a miss, the note says why it does not fire.
 export type Phrase = { text: string; note?: Copy; server?: { note: Copy } };
@@ -261,6 +263,47 @@ export const phraseGuide: Section[] = [
           }
         ],
         misses: [{ text: '我朋友不是住在苏州，是住在杭州', note: someoneElse }]
+      }
+    ]
+  },
+  {
+    id: 'notes',
+    title: t('让它记住一件事', 'Asking it to remember something'),
+    summary: t(
+      '说「帮我记住……」，它把你的原话记下来，不用再确认。健康、财务、证件、联系方式这类敏感信息不保存。',
+      'Say “remember that …” and it keeps your own words, with nothing to confirm. Health, finances, identity numbers and contact details are not kept.'
+    ),
+    needs: ['memory'],
+    rules: [
+      {
+        id: 'note',
+        title: t('帮我记住……', 'Remember that …'),
+        effect: t(
+          '回复会写明记下了哪一句，点「查看这条记忆」可以改写或忘记。以后聊到相关的事才会用到。',
+          'The reply says which sentence was kept, and “Open this memory” lets you reword or forget it. It is used when the talk turns to it.'
+        ),
+        hits: [
+          { text: '帮我记住我周末常去河边跑步' },
+          { text: '我把备用钥匙放在鞋柜第二层了，帮我记一下' },
+          { text: 'Remember that I run by the river on weekends' }
+        ],
+        misses: [
+          { text: '我记住密码了', note: t('不是在请它记', 'Not a request to remember') },
+          { text: '你记住了吗', note: t('问句不会记录', 'A question is not recorded') },
+          {
+            text: '帮我记住我的工资是一万二',
+            note: t('敏感信息不保存，会直说', 'Sensitive, so it says it is not kept')
+          }
+        ]
+      },
+      {
+        id: 'notePrevious',
+        title: t('帮我记住这个', 'Remember this'),
+        effect: t(
+          '记下你上一句说的事。上一句说了几件事时，会先问是哪一件。',
+          'Keeps what you said just before. When that held several things, it asks which one.'
+        ),
+        hits: [{ text: '帮我记住这个' }, { text: '把刚才说的记下来' }, { text: 'Please remember this' }]
       }
     ]
   },

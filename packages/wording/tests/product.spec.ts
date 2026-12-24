@@ -39,6 +39,7 @@ const shown: Record<string, [file: string, use: RegExp]> = {
   'memory.deleteAll': ['apps/web/src/memory-panel.tsx', /text\.deleteAll/],
   'memory.confirmDeletion': ['apps/web/src/memory-panel.tsx', /text\.confirmDeletion/],
   'memory.forget': ['apps/web/src/memory-panel.tsx', /text\.forget\(/],
+  'memory.notes.forget': ['apps/web/src/memory-panel.tsx', /text\.notes\.forget/],
   'people.people': ['apps/web/src/people-panel.tsx', /text\.people/],
   'ui.removeConversation': ['apps/web/src/chat.tsx', /'removeConversation'/],
   'ui.agentSettings': ['apps/web/src/chat.tsx', /'agentSettings'/],
@@ -76,7 +77,7 @@ test('017.2 · 答案里的每个入口名都是页面上正在用的那个名�
         )
       );
       // An example of what to say in the chat is quoted too.
-      for (const example of ['我搬到杭州了', 'I moved to Hangzhou']) known.add(example);
+      for (const example of ['我搬到杭州了', 'I moved to Hangzhou', '帮我记住', 'remember that …']) known.add(example);
       for (const text of Object.values(productAnswers(language, setup)))
         for (const name of quoted(text)) expect(known, name).toContain(name);
     }
