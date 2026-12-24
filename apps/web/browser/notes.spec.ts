@@ -146,7 +146,7 @@ test('115.1 115.7 · 从回复打开刚记下的那条，改写，再忘记', as
   await expect(page.locator('#pending-n2')).toContainText('我养了两盆茉莉');
   assertRequest(server.requests.find(r => r.path === '/deletions')!.body, { key: 'notes', item: 'n1' });
 });
-const assertRequest = (body: object, part: object) => expect(body).toMatchObject(part);
+const assertRequest = (body: object, part: Record<string, unknown>) => expect(body).toMatchObject(part);
 
 test('115.1 · 手机宽度也能从回复打开并看清楚', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 740 });

@@ -7,7 +7,7 @@ import {
   recallRules,
   understandingRules,
   type RecallEntry
-} from '../src/index.js';
+} from '../dist/index.js';
 
 const entries: RecallEntry[] = [
   { key: 'event:a', title: '参加面试', date: '2026-12-25' },

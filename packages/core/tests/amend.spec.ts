@@ -13,7 +13,7 @@ import {
   withoutChange,
   type NamedChange,
   type Saved
-} from '../src/index.js';
+} from '../dist/index.js';
 
 // MOMO-US-119. Each set was written by somebody who had not seen the rules. The first was used to write them. The second
 // and the third met them once before the rules learned from them, and only that run is a measurement: 12 of 30 and 22 of

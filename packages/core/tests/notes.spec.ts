@@ -15,7 +15,7 @@ import {
   thingsSaid,
   withoutClaim,
   type NoteOutcome
-} from '../src/index.js';
+} from '../dist/index.js';
 
 // MOMO-US-115. `first` and `second` were each written by somebody who had not seen the rules, and used to improve them
 // afterwards. Only the first run is a measurement. The day the rules met them: 14 of 45 and 28 of 45 requests were read,

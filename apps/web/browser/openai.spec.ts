@@ -64,7 +64,7 @@ test('本机预热仅在登录后、回到页面时触发，模型状态轮询�
   });
   await page.route('**/api/local/login', route => {
     state.account = account;
-    return route.fulfill({ status: 204 });
+    return route.fulfill({ json: {} });
   });
   await page.goto('/local/first');
   await expect(picker(page)).toHaveValue('ollama');

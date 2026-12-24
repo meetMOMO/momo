@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { ollamaPicker, pickMemories, type MemoryPicker } from '../src/index.js';
+import { ollamaPicker, pickMemories, type MemoryPicker } from '../dist/index.js';
 
 // MOMO-US-118 · one short request to the operator's own Ollama, and a fault that carries nothing.
 afterEach(() => vi.unstubAllGlobals());

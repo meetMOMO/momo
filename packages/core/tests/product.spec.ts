@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { classify, maybeAboutProduct, namesAnEntry, productQuestion, productTopics } from '../src/index.js';
+import { classify, maybeAboutProduct, namesAnEntry, productQuestion, productTopics } from '../dist/index.js';
 
 // MOMO-US-017. The sentences were written by somebody who had not seen the rules. `learned` were used to improve them
 // afterwards. `fresh` came last: on the day the rules first met them, 71 of 120 found their answer and 0 of 60 near
