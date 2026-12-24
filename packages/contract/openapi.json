@@ -143,7 +143,7 @@
             }
           },
           "403": {
-            "description": "`wrong_password`：账号或口令不对\n\n`registration_closed`：这台服务器不开放注册，账号由运营者开",
+            "description": "`wrong_password`：账号或口令不对\n\n`registration_closed`：这台服务器不开放注册，账号由运营者开\n\n`new_password_needed`：这是临时口令。请用户先在浏览器里打开网页版登录，设好新口令再回来",
             "content": {
               "application/json": {
                 "schema": {
@@ -387,6 +387,461 @@
           },
           "426": {
             "description": "`app_outdated`：这个版本的 App 不再支持。显示去更新的页面，不要重试",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`busy`：服务器忙或者正在维护，过几秒用同样的内容再发一次（可以重试）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/notice": {
+      "get": {
+        "operationId": "notice",
+        "summary": "现在的说明是哪一版，工作人员能不能看到聊天。登录前也能读",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Momo-App",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:ios|android)/\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}$",
+              "examples": [
+                "android/1.0.0"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "string",
+                      "description": "现在这一版说明的编号。同意时带回来"
+                    },
+                    "staff": {
+                      "type": "boolean",
+                      "description": "调试期间工作人员能不能看到聊天内容。常驻说明要跟着它变"
+                    }
+                  },
+                  "required": [
+                    "version",
+                    "staff"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`：请求的内容不对，改了再发",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "`app_outdated`：这个版本的 App 不再支持。显示去更新的页面，不要重试",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`busy`：服务器忙或者正在维护，过几秒用同样的内容再发一次（可以重试）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "agree",
+        "summary": "同意现在的说明。编号对不上就重新读一次再请用户看",
+        "parameters": [
+          {
+            "name": "X-Momo-App",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:ios|android)/\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}$",
+              "examples": [
+                "android/1.0.0"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 40
+                  }
+                },
+                "required": [
+                  "version"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "完成，没有内容"
+          },
+          "400": {
+            "description": "`invalid_request`：请求的内容不对，改了再发",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`signed_out`：访问令牌过期，或者这个登录已经停用。先用刷新令牌换一次，还是这样就请用户重新登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`changed`：别处已经改过，或者现在的状态不允许。重新读取以后再决定",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`too_long`：内容超过长度上限。告诉用户缩短，不要截断后自己发",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "`app_outdated`：这个版本的 App 不再支持。显示去更新的页面，不要重试",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`busy`：服务器忙或者正在维护，过几秒用同样的内容再发一次（可以重试）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/recovery-code": {
+      "post": {
+        "operationId": "recovery_code",
+        "summary": "领取恢复码。登录后先不带口令领一次，已经有了会返回 changed。丢了要重领就带上口令，旧的马上失效",
+        "parameters": [
+          {
+            "name": "X-Momo-App",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:ios|android)/\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}$",
+              "examples": [
+                "android/1.0.0"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "description": "恢复码，只给这一次。完整显示给用户，不要存"
+                    }
+                  },
+                  "required": [
+                    "code"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`：请求的内容不对，改了再发",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`signed_out`：访问令牌过期，或者这个登录已经停用。先用刷新令牌换一次，还是这样就请用户重新登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`wrong_password`：账号或口令不对",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`changed`：别处已经改过，或者现在的状态不允许。重新读取以后再决定",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`too_long`：内容超过长度上限。告诉用户缩短，不要截断后自己发",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "`app_outdated`：这个版本的 App 不再支持。显示去更新的页面，不要重试",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many`：太频繁了，15 分钟后再试（可以重试）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`busy`：服务器忙或者正在维护，过几秒用同样的内容再发一次（可以重试）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/recover": {
+      "post": {
+        "operationId": "recover",
+        "summary": "忘了口令时，用账号名和恢复码设新口令。这个账号的登录全部结束，答复里是新的恢复码",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Momo-App",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:ios|android)/\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}$",
+              "examples": [
+                "android/1.0.0"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "user": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "code": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "next": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 128
+                  }
+                },
+                "required": [
+                  "user",
+                  "code",
+                  "next"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "description": "恢复码，只给这一次。完整显示给用户，不要存"
+                    }
+                  },
+                  "required": [
+                    "code"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`：请求的内容不对，改了再发",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`wrong_password`：账号或口令不对",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`too_long`：内容超过长度上限。告诉用户缩短，不要截断后自己发",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "`app_outdated`：这个版本的 App 不再支持。显示去更新的页面，不要重试",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many`：太频繁了，15 分钟后再试（可以重试）",
             "content": {
               "application/json": {
                 "schema": {
@@ -887,6 +1342,10 @@
                   "properties": {
                     "user": {
                       "type": "string"
+                    },
+                    "agreed": {
+                      "description": "false 时还没有同意现在的说明，先请用户看过并同意，才能发消息",
+                      "type": "boolean"
                     },
                     "agent": {
                       "type": "object",
@@ -9609,6 +10068,35 @@
                         "examples": [
                           "2026-12-24T08:00:00.000Z"
                         ]
+                      },
+                      "source": {
+                        "type": "string",
+                        "enum": [
+                          "form",
+                          "notice"
+                        ],
+                        "description": "notice 是在安全提示上点的申诉，没有文字说明"
+                      },
+                      "answer": {
+                        "description": "工作人员的答复。没处理，或者已经随数据删除时为空",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "answered_at": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "ISO 8601 时间",
+                            "examples": [
+                              "2026-12-24T08:00:00.000Z"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -9618,7 +10106,10 @@
                       "state",
                       "text",
                       "created_at",
-                      "due_at"
+                      "due_at",
+                      "source",
+                      "answer",
+                      "answered_at"
                     ]
                   }
                 }

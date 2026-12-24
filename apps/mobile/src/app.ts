@@ -177,10 +177,10 @@ export async function signIn(user: string, password: string, clientName: string)
   const same = (state.account?.user ?? (await kept()).user) === name;
   if (!same) await save('drafts', undefined);
   // Everyone has a code already, except after a first login. Without an answer the next login asks again.
-  const recoveryCode = await client.call<RecoveryCode>('POST', '/recovery-code', {}).then(
-    ({ code }) => code,
-    () => undefined
-  );
+  const recoveryCode = await client
+    .call<RecoveryCode>('POST', '/recovery-code', {})
+    .then(({ code }) => code)
+    .catch(() => undefined);
   set({
     stage: 'signed_in',
     expired: false,
