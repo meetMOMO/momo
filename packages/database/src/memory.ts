@@ -35,6 +35,16 @@ export type Source = {
   message_at?: string | null;
   external_target?: string | null;
 };
+// Which cities a misstated one can be. Any two short phrases have the shape of two cities, “不是糖醋鱼，是红烧肉” too, so only one
+// that is on record can have been wrong.
+const misstatedCity = (
+  t: Source,
+  city: string
+) => sql`user_id=${t.user_id} and kind='fact' and key='city' and value=${city}
+  and source_no<${t.source_no} and state in ('pending','confirmed')`;
+export async function knowsCity(tx: Transaction, t: Source, city: string) {
+  return !!(await tx.execute(sql`select 1 from memory_items where ${misstatedCity(t, city)} limit 1`)).rowCount;
+}
 type CityCorrection = Exclude<Correction, { kind: 'ordinal' }> | { kind: 'source'; source: number; date: string };
 export async function applyCorrections(tx: Transaction, t: Source, list: CityCorrection[], timezone?: string | null) {
   // Before a new correction can replace corrected_by, retain the earlier dependency (identifiers only).
@@ -46,8 +56,9 @@ export async function applyCorrections(tx: Transaction, t: Source, list: CityCor
   for (const c of list) {
     if (c.kind === 'value') {
       // Replace a misstated city in every interval that recorded it. The windows and sources stay.
-      await tx.execute(sql`update memory_items set value=${c.value},retracted=${c.wrong},corrected_by=${t.id}
-        where user_id=${t.user_id} and kind='fact' and key='city' and value=${c.wrong} and source_no<${t.source_no} and state in ('pending','confirmed')`);
+      await tx.execute(
+        sql`update memory_items set value=${c.value},retracted=${c.wrong},corrected_by=${t.id} where ${misstatedCity(t, c.wrong)}`
+      );
       continue;
     }
     if (!timezone) continue;
@@ -321,7 +332,14 @@ export async function buildContext(
     (wrong.slipped ||
       wrong.denied.some(value => value === savedName || value === knownColor || knownHobbies.has(value)));
   const said = options?.stated ?? (slipped ? wrong.text : t.input);
-  const proposed = proposals(said, at, knownColor, knownHobbies, knownCity, knownSearches);
+  // Dates are read against the original message, never the time the task runs.
+  const received = new Date(t.message_at ?? t.received_at ?? at);
+  const read = enabled ? corrections(t.input, received, timezone)[0] : undefined;
+  const move = read?.kind === 'value' && !(await knowsCity(tx, t, read.wrong)) ? undefined : read;
+  // “说错了，我住在湖州不是杭州” puts the record right. A second one beside it would make it a move.
+  const proposed = proposals(said, at, knownColor, knownHobbies, knownCity, knownSearches).filter(
+    ({ key }) => key !== 'city' || move?.kind !== 'value'
+  );
   const misstated: Misstated[] = !slipped
     ? []
     : [
@@ -335,10 +353,7 @@ export async function buildContext(
               .map((value): Misstated => ({ key: 'preference', value }))
           : [])
       ];
-  // Dates are read against the original message, never the time the task runs.
-  const received = new Date(t.message_at ?? t.received_at ?? at);
   const corrected: CityCorrection[] = [];
-  const move = enabled ? corrections(t.input, received, timezone)[0] : undefined;
   if (move?.kind === 'ordinal') {
     // The first known home is the baseline. Count changes, not repeated mentions of the same city.
     const cities = facts.filter(f => f.fact_key === 'city' && f.source_no < t.source_no).reverse();

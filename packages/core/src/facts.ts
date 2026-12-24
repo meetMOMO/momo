@@ -311,11 +311,20 @@ const misstated = [
 ];
 // “说错了，是湖州不是杭州” says the right one first.
 const misstatedAfter = new RegExp(
-  `^我?(?:刚才|之前|上次)?(?:说错了|口误了?|更正一下|纠正一下)[，,:：]*(?:我)?(?:其实|应该)?(?:是)?(?:住在|在)?${cityName}[，,]?(?:而|并)?不是(?:住在|在)?${cityName}[。！!]?$`,
+  `^我?(?:刚才|之前|上次)?(?:说错了|口误了?|更正一下|纠正一下)[，,:：]*(?:我)?(?:其实|应该)?(?:是)?(?:(?:现在|目前)?住在?|在)?${cityName}[，,]?(?:而|并)?不是(?:住在?|在)?${cityName}[。！!]?$`,
   'u'
 );
-// “我喜欢的”, “下周去湖州” and the like are not the name of a place.
-const notPlace = /我|喜欢|叫|的|不|^(?:在|去|到|来|回|住)|[去到]/;
+// The new value replaces a residence without asking, so a phrase that has the place in it is not taken for its name:
+// “我妈在湖州”, “出差地点是湖州” and “老家湖州” are about somebody or something else, and “出差” is no place at all.
+const notPlace = new RegExp(
+  [
+    '我|喜欢|叫|的|不|^[来回]|[去到在是住搬]',
+    '^[你他她它]|[你他她它]们|[爸妈姐弟妹]|哥哥|朋友|同事|同学|室友|邻居|老公|老婆|对象|孩子|儿子|女儿',
+    '老家|家乡|祖籍|籍贯|出生|公司|单位|学校|宿舍|酒店|宾馆|现在|目前|以前|之前|原来|暂时|临时',
+    '出差|旅[游行]|路过|经过|借住|租房|上班|上学|工作|读书|念书|留学|实习|开会|会议|面试|考试|比赛|婚礼',
+    '(?:演唱|音乐|家长|聚|年)会'
+  ].join('|')
+);
 
 // Partial dates use the year of the original message. A future day never rolls back to the preceding year.
 export function cityDate(input: string, today: string) {
