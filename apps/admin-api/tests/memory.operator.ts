@@ -34,6 +34,11 @@ test('119.7、119.8 · 恢复旧备份：说错的不带着旧值回来，删掉
   await say('小林是我同学');
   await say('下周六要参加面试');
   await say('下周五要去看牙');
+  await say('下周五要去理发');
+  await say('下周五要去修车');
+  await confirmAll();
+  // One plan has its new date in the backup, the other gets it afterwards.
+  await say('理发改到下周六了');
   await confirmAll();
   for (const text of ['我周末常去河边跑步', '我周三下午去游泳', '我每周二上陶艺课', '我周四晚上练琴'])
     await send(`帮我记住${text}`);
@@ -42,9 +47,10 @@ test('119.7、119.8 · 恢复旧备份：说错的不带着旧值回来，删掉
   // Another account only changed its mind.
   await send('我喜欢紫色，我住在杭州', undefined, b);
   const ids = Object.fromEntries(
-    (await a.query(sql`select id,coalesce(value,proposal->>'title',proposal->>'name') as name from memory_items`)).map(
-      row => [row.name, row.id]
-    )
+    (
+      await a.query(sql`select id,coalesce(value,(proposal->>'title')||case when proposal->>'replaces' is null then '' else '改期' end,
+        proposal->>'name') as name from memory_items`)
+    ).map(row => [row.name, row.id])
   );
 
   const [{ name: source }] = await rows(sql`select current_database() as name`);
@@ -81,6 +87,13 @@ test('119.7、119.8 · 恢复旧备份：说错的不带着旧值回来，删掉
   await send('不是看牙，是看抑郁症');
   const [dentist] = (await memory()).candidates.filter(c => c.state === 'held');
   assert.equal((await act(dentist, 'reject')).status, 200);
+  await say('修车改到下周六了');
+  await confirmAll();
+  for (const title of ['理发', '修车']) {
+    await send(`不是${title}，是看抑郁症`);
+    const [moved] = (await memory()).candidates.filter(c => c.state === 'held');
+    assert.equal((await act(moved, 'reject')).status, 200);
+  }
   assert.equal((await act(await note('练琴'), 'reject')).status, 200);
   await send('不是河边，是抑郁症诊所');
   assert.equal((await note('河边')).held, true);
@@ -100,6 +113,8 @@ test('119.7、119.8 · 恢复旧备份：说错的不带着旧值回来，删掉
   assert.deepEqual([...wrong, '小林', '参加面试', '我每周二上陶艺课'].map(became), Array(7).fill(['gone']));
   assert.deepEqual(became('我周三下午去游泳'), ['held', 'used']);
   assert.deepEqual(became('我周四晚上练琴'), ['held', 'gone']);
+  // A plan with a new date takes the ones before along, since a backup may have only those.
+  for (const name of ['看牙', '理发', '理发改期', '修车']) assert.deepEqual(became(name), ['held', 'gone'], name);
   assert.deepEqual(became('我周末常去河边跑步'), ['held']);
   assert.deepEqual(
     journal.filter(({ record }) => record.includes(b.user) && record.includes('corrected')),
@@ -133,6 +148,9 @@ test('119.7、119.8 · 恢复旧备份：说错的不带着旧值回来，删掉
   );
   for (const [kind, name, text] of [
     ['event', '参加面试', '下周六要参加面试'],
+    ['event', '理发', '下周五要去理发'],
+    ['event', '理发改期', '理发改到下周六了'],
+    ['event', '修车', '下周五要去修车'],
     ['person', '小林', '小林是我同学'],
     ['note', '我每周二上陶艺课', '帮我记住我每周二上陶艺课'],
     ['note', '我周四晚上练琴', '帮我记住我周四晚上练琴']

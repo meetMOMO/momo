@@ -242,6 +242,72 @@ test('119.8 · 选了「删掉这条」，说过它的消息也不再给模型�
   assert.match(JSON.stringify((await a.history()).replies), /行李/);
 });
 
+test('119.8 · 改过期的安排停用后，改期前说过它的消息也不给模型；选「删掉这条」，改期前后的各条一起删', async t => {
+  const { a, engine, plan, say, send, candidates, act, prompts, rows } = await setup(t);
+  // Every message here is within reach, so one that is missing was left out.
+  engine.historyTurns = 20;
+  const [first, other] = ['下周六要去看牙', '下周六要参加面试'];
+  const about = async () => (await candidates()).filter(c => c.proposal?.title.includes('看牙')).map(c => c.state);
+  const decide = async (action: string) =>
+    assert.equal(
+      (
+        await act(
+          (await candidates()).find(c => c.state === 'held'),
+          action
+        )
+      ).status,
+      200
+    );
+  const given = async () => {
+    await send('今天天气不错');
+    return prompts.at(-1).history.map(({ input }) => input) as string[];
+  };
+  await plan(first);
+  await plan(other);
+  // Said twice and confirmed twice, so one of the two only stands beside the other. Nobody answers the last one.
+  await say('看牙改到下周日了');
+  await plan('看牙改到下周日了');
+  await plan('看牙改到下周五了');
+  await say('看牙改到下周四了');
+  const before = ['proposed', 'confirmed', 'superseded', 'superseded', 'superseded'];
+  assert.deepEqual(await about(), before);
+
+  await send('不是看牙，是看抑郁症');
+  assert.deepEqual(await about(), ['proposed', 'held', 'superseded', 'superseded', 'superseded']);
+  assert.deepEqual(await given(), [other]);
+  // The user goes on using it, and nothing about it was lost.
+  await decide('confirm');
+  assert.deepEqual(await about(), before);
+  assert.deepEqual((await given()).slice(0, 2), [first, other]);
+
+  await send('不是看牙，是看抑郁症');
+  await decide('reject');
+  assert.deepEqual(
+    (await rows('event')).map(({ state, proposal }) => [state, proposal?.title]),
+    [['confirmed', '参加面试']]
+  );
+  const left = await given();
+  assert.equal(left[0], other);
+  assert.ok(!left.includes(first));
+  // The user still reads it.
+  assert.ok((await a.history()).replies.some(({ input }) => input === first));
+});
+
+test('119.8 · 停用以后自己又确认了的改期，删掉停用的那条时还在', async t => {
+  const { plan, say, send, candidates, act, rows } = await setup(t);
+  await plan('下周六要去看牙');
+  await say('看牙改到下周日了');
+  await send('不是看牙，是看抑郁症');
+  const [moved] = (await candidates()).filter(c => c.state === 'proposed');
+  assert.equal((await act(moved, 'confirm')).status, 200);
+  const [held] = (await candidates()).filter(c => c.state === 'held');
+  assert.equal((await act(held, 'reject')).status, 200);
+  assert.deepEqual(
+    (await rows('event')).map(({ id, state }) => [id, state]),
+    [[moved.id, 'confirmed']]
+  );
+});
+
 test('118.5、119.8 · 停用的事不进交给自托管模型挑选的清单', async t => {
   const { a, db, send, clock } = await setup(t);
   await send('帮我记住我周三下午去游泳');

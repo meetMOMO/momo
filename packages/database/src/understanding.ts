@@ -404,6 +404,18 @@ export async function leaveHistory(tx: Transaction, user: string, item: string) 
       and (t.id=m.turn_id or t.id in (select c.turn_id from memory_items c where c.kind='correction' and c.subject_id=m.id))`);
 }
 
+// A plan with every date it had, had besides, or is waiting to get: each date is a row of its own and all have the same
+// title. One the user has in use stays a plan of its own. Anything else is only itself.
+export async function allDates(tx: Transaction, user: string, item: string) {
+  return (
+    await tx.execute<{ id: string }>(sql`with recursive dates as (
+      select id,proposal->>'replaces' as replaces from memory_items where user_id=${user} and id=${item}
+      union select m.id,m.proposal->>'replaces' from memory_items m join dates d on m.user_id=${user} and m.kind='event' and m.state<>'confirmed'
+        and (m.id::text=d.replaces or m.proposal->>'replaces'=d.id::text))
+      select id from dates`)
+  ).rows.map(({ id }) => id);
+}
+
 // A city can depend on several corrections. The original fact's source number identifies dependent replies.
 export async function correctedCities(tx: Transaction, user: string, sources: readonly number[]) {
   if (!sources.length) return [];

@@ -29,7 +29,7 @@ import type { Transaction } from './index.js';
 import { confirmCorrection } from './amend.js';
 import { keepTold } from './memory.js';
 import type { Job } from './outbox.js';
-import { applyPersonChange, leaveHistory, recordExtraction } from './understanding.js';
+import { allDates, applyPersonChange, leaveHistory, recordExtraction } from './understanding.js';
 
 // Runs for one committed, ordinary source under the same lease and consent checks as other memory jobs.
 export async function reflect(tx: Transaction, job: Job, at: Date, raw?: unknown) {
@@ -347,7 +347,8 @@ export async function decide(
 }
 
 // Out of use since a correction whose new words are never kept (MOMO-US-119). The user goes on using the old ones, or
-// they go: here, in a restored backup, which a trigger sees to, and in what the model is given.
+// they go: here, with the dates a plan had before, in a restored backup, which a trigger sees to, and in what the model is
+// given.
 async function decideHeld(
   tx: Transaction,
   user: string,
@@ -359,8 +360,12 @@ async function decideHeld(
   if (action === 'confirm')
     await tx.execute(sql`update memory_items set state=${state},revision=revision+1 where id=${c.id}`);
   else {
-    await leaveHistory(tx, user, c.id);
-    await tx.execute(sql`delete from memory_items where id=${c.id}`);
+    const all = await allDates(tx, user, c.id);
+    const ids = sql`${`{${all.join(',')}}`}::uuid[]`;
+    // The register names only what goes while on hold. A backup may have an earlier date still in use, and not this one.
+    await tx.execute(sql`update memory_items set state='held' where id=any(${ids}) and state<>'held'`);
+    for (const id of all) await leaveHistory(tx, user, id);
+    await tx.execute(sql`delete from memory_items where id=any(${ids})`);
   }
   return {
     id: c.id,
