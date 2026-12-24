@@ -1,0 +1,100 @@
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+
+// Looks into an app package before it is handed out (MOMO-US-614): node scripts/check-app.mjs <.ipa 或 .apk> <服务器地址>
+// It finds what must never be in there: keys, test accounts, addresses for development, and an app that would talk to
+// something without encryption. Everything is read from the package itself, not from the settings it was built with.
+const run = (command, args, options = {}) =>
+  execFileSync(command, args, { maxBuffer: 1024 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'], ...options });
+
+const secrets = [
+  [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, '私钥'],
+  [/\bsk-[A-Za-z0-9_-]{20,}/, '模型服务的密钥'],
+  [/\bLTAI[A-Za-z0-9]{12,}/, '阿里云的密钥'],
+  [/\bAKIA[A-Z0-9]{16}\b/, 'AWS 的密钥'],
+  [/\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\./, '登录令牌'],
+  [/momo_migrate|local-migrate|local-api\b|postgres:\/\//, '数据库的账号']
+];
+// Addresses of a developer's machine or a network at home. Names inside React Native and Expo are not used in a
+// release, so only what the app itself was told counts for `localhost`.
+const inside = /\b(?:wss?|https?):\/\/(?:127\.\d|10\.\d|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)[\w.:]*/;
+
+// `files` maps names to bytes. Returns one line for every problem.
+export function problems({ files, server, plist, manifest, certificate }) {
+  const found = [];
+  const configs = Object.keys(files).filter(name => /(?:^|\/)app\.config$/.test(name));
+  if (!configs.length) found.push('没找到 app.config，不知道 App 会连哪里');
+  for (const name of configs) {
+    const { extra, name: title } = JSON.parse(files[name].toString('utf8'));
+    if (extra?.server !== server) found.push(`App 会连 ${extra?.server}，不是 ${server}`);
+    if (/开发/.test(title ?? '')) found.push('这是开发版，构建时要设 MOMO_APP_RELEASE=1');
+  }
+  if (!server.startsWith('https://')) found.push('服务器地址不是 https');
+  for (const [name, bytes] of Object.entries(files)) {
+    const text = bytes.toString('latin1');
+    for (const [pattern, what] of secrets) if (pattern.test(text)) found.push(`${name} 里有${what}`);
+    const address = inside.exec(text)?.[0];
+    if (address) found.push(`${name} 里有内网地址 ${address}`);
+    if (/(?:^|\/)\.env|\.(?:p12|p8|jks|keystore|mobileprovision\.bak)$/.test(name)) found.push(`不该有 ${name}`);
+  }
+  if (plist) {
+    const transport = plist.NSAppTransportSecurity ?? {};
+    if (transport.NSAllowsArbitraryLoads || transport.NSAllowsLocalNetworking || transport.NSExceptionDomains)
+      found.push('iPhone 版允许不加密的连接');
+    const modes = (plist.UIBackgroundModes ?? []).filter(mode => mode !== 'audio');
+    if (modes.length) found.push(`iPhone 版多了后台权限：${modes.join('、')}`);
+    const asks = Object.keys(plist).filter(key => /UsageDescription$/.test(key));
+    for (const key of asks) if (key !== 'NSMicrophoneUsageDescription') found.push(`iPhone 版多了一项系统权限：${key}`);
+  }
+  if (manifest !== undefined) {
+    const no = name => new RegExp(`${name}[^\\n]*=(?:false|\\(type 0x12\\)0x0\\b)`).test(manifest);
+    if (!no('usesCleartextTraffic')) found.push('安卓版允许不加密的连接');
+    if (!no('allowBackup')) found.push('安卓版会把数据放进系统备份');
+    if (/debuggable[^\n]*=(?:true|\(type 0x12\)0xffffffff)/.test(manifest)) found.push('安卓版可以被调试');
+    const allowed =
+      /INTERNET|ACCESS_NETWORK_STATE|RECORD_AUDIO|MODIFY_AUDIO_SETTINGS|FOREGROUND_SERVICE(?:_MICROPHONE)?|POST_NOTIFICATIONS|DETECT_SCREEN_CAPTURE|USE_BIOMETRIC|USE_FINGERPRINT|DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION/;
+    for (const [, permission] of manifest.matchAll(/uses-permission[^E]*E?[^"]*"([\w.]+)"/g))
+      if (!new RegExp(`\\.(?:${allowed.source})$`).test(permission)) found.push(`安卓版多了一项权限：${permission}`);
+  }
+  if (certificate !== undefined && (/CN=Android Debug/i.test(certificate) || !certificate.trim()))
+    found.push('安卓版没有用正式的证书签名');
+  return found;
+}
+
+function read(file) {
+  const names = run('unzip', ['-Z1', file]).toString('utf8').split('\n');
+  const files = {};
+  for (const name of names)
+    // Pictures and fonts hold no text of ours.
+    if (name && !/\/$|\.(?:png|webp|jpg|ttf|otf|car)$/i.test(name))
+      files[name] = run('unzip', ['-p', file, name.replace(/[[\]*?\\]/g, '\\$&')]);
+  return files;
+}
+
+function main([file, server]) {
+  if (!/\.(?:ipa|apk)$/.test(file ?? '') || !server) {
+    console.error('用法：node scripts/check-app.mjs <Momo.ipa 或 momo.apk> <https://服务器地址>');
+    process.exit(2);
+  }
+  const given = { files: read(file), server: server.replace(/\/+$/, '') };
+  if (file.endsWith('.ipa')) {
+    const name = Object.keys(given.files).find(name => /^Payload\/[^/]+\.app\/Info\.plist$/.test(name));
+    if (!name) throw new Error('包里没有 Info.plist');
+    given.plist = JSON.parse(
+      execFileSync('plutil', ['-convert', 'json', '-o', '-', '-'], { input: given.files[name] }).toString('utf8')
+    );
+  } else {
+    // From the Android SDK, which whoever built the package has.
+    const tools = process.env.ANDROID_BUILD_TOOLS;
+    if (!tools) throw new Error('要设 ANDROID_BUILD_TOOLS，例如 $ANDROID_HOME/build-tools/36.0.0');
+    given.manifest = run(`${tools}/aapt2`, ['dump', 'xmltree', file, '--file', 'AndroidManifest.xml']).toString('utf8');
+    given.certificate = run(`${tools}/apksigner`, ['verify', '--print-certs', file]).toString('utf8');
+  }
+  const found = problems(given);
+  for (const problem of found) console.error(`✗ ${problem}`);
+  if (found.length) process.exit(1);
+  const { size } = { size: readFileSync(file).length };
+  console.log(`✓ ${file}（${(size / 1024 / 1024).toFixed(1)} MB）没有发现问题，只会连 ${given.server}`);
+}
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) main(process.argv.slice(2));

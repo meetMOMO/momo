@@ -116,6 +116,17 @@ export const candidateDecision = z.strictObject({
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .optional()
 });
+// POST /crashes (MOMO-US-614). Where in the program it happened and on what kind of phone. An error's message can quote
+// what the user wrote, so there is no field for one, and every field only takes what a place in a program looks like.
+export const crashReport = z.strictObject({
+  app: z.string().regex(/^(?:ios|android)\/\d{1,4}(?:\.\d{1,4}){2}$/),
+  at: z.iso.datetime(),
+  system: z.string().regex(/^[\w .-]{1,40}$/),
+  phone: z.string().regex(/^[\w ,.()-]{1,64}$/),
+  error: z.string().regex(/^[A-Za-z]{1,40}$/),
+  frames: z.array(z.string().regex(/^[\w$.<>-]{1,80} [\w.-]{1,60}:\d{1,9}:\d{1,9}$/)).max(30)
+});
+export type CrashReport = z.output<typeof crashReport>;
 export const deletionProof = z.strictObject({ user: z.string().max(64), proof: uuid });
 export const passwordChange = z.strictObject({
   current: z.string().min(1).max(128),
@@ -523,6 +534,14 @@ export const operations: readonly Operation[] = [
     path: '/complaints',
     summary: '自己提过的投诉和申诉',
     answers: { 200: z.array(answers.complaintRecord) }
+  },
+  {
+    id: 'report_crash',
+    method: 'post',
+    path: '/crashes',
+    summary: 'App 崩溃以后，下次打开时报告出错的位置。不含报错的文字，也不记是谁',
+    body: crashReport,
+    answers: null
   },
   // ── Xiaozhi devices ──
   {

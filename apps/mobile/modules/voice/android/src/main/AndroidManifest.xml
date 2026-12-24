@@ -1,0 +1,16 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.RECORD_AUDIO" />
+  <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+  <!-- The notice that a call is on, with the button to hang up. Nothing else is ever notified. -->
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <application>
+    <!-- Ends together with the app when it is swiped away. -->
+    <service
+      android:name=".CallService"
+      android:exported="false"
+      android:foregroundServiceType="microphone"
+      android:stopWithTask="true" />
+  </application>
+</manifest>

@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { apiClient, Failure, type Fetch } from '../src/client.ts';
+import { crashReport as crashSchema } from '@meetmomo/momo-contract/api';
+import { crashReport } from '../src/crash.ts';
 import { eventReader } from '../src/events.ts';
 
 // MOMO-US-611 AC 2, 7: tokens and failures, without a server.
@@ -109,6 +111,28 @@ test('事件被拆成几段到达也读得对', () => {
   const read = eventReader((event, data) => told.push(`${event} ${data}`));
   for (const piece of ['event: cha', 'nge\ndata: {"revision":1}\n', '\nevent: account\ndata: {}\n\nev']) read(piece);
   expect(told).toEqual(['change {"revision":1}', 'account {}']);
+});
+
+test('崩溃报告里没有报错的文字，只有位置', () => {
+  const error = new TypeError('找不到「我住在成都」\n    at 我住在成都 (secret.js:1:1)');
+  error.stack = `TypeError: ${error.message}
+    at send (address at /var/containers/Bundle/Application/0A/Momo.app/main.jsbundle:1:20481)
+    at anonymous (native)
+    at Object.<anonymous> (address at index.android.bundle:1:7)
+    at address at /data/main.jsbundle:1:99`;
+  const report = crashReport(error, { app: 'ios/1.0.0', system: 'ios 27.1', phone: 'iPhone18,1（小雨的）' });
+  expect(report).toMatchObject({
+    error: 'TypeError',
+    phone: 'iPhone18,1',
+    frames: [
+      'send main.jsbundle:1:20481',
+      'Object.<anonymous> index.android.bundle:1:7',
+      '<anonymous> main.jsbundle:1:99'
+    ]
+  });
+  expect(crashSchema.parse(report)).toEqual(report);
+  expect(JSON.stringify(report)).not.toMatch(/成都|secret|小雨/);
+  expect(crashSchema.parse(crashReport('坏了', { app: 'android/1.0.0', system: '', phone: '' })).frames).toEqual([]);
 });
 
 beforeEach(() => void vi.useRealTimers());

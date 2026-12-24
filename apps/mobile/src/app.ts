@@ -6,8 +6,10 @@ import { useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
 import type { AppTokens, Conversations, DeletionReceipt } from '@meetmomo/momo-contract';
 import { check, touch, type Draft, type RestRecord } from '@meetmomo/momo-wording';
-import { apiClient, type Fetch } from './client.ts';
+import { apiClient, Failure, type Fetch } from './client.ts';
 import type { DraftBox } from './conversation.ts';
+import { crashReport } from './crash.ts';
+import { voice } from '../modules/voice/index.ts';
 
 // What the whole app shares: the login, what is kept on this phone, and which stage it is in (MOMO-US-611).
 if (!globalThis.crypto?.randomUUID)
@@ -55,9 +57,10 @@ const subscribe = (listener: () => void) => {
 };
 export const useApp = () => useSyncExternalStore(subscribe, () => state);
 
+const app = `${platform}/${version}`;
 export const client = apiClient({
   server: extra.server,
-  app: `${platform}/${version}`,
+  app,
   fetch: streamingFetch as unknown as Fetch,
   vault: { read: () => load<AppTokens>('tokens'), write: tokens => save('tokens', tokens) },
   ended: why => set(why === 'app_outdated' ? { stage: 'outdated' } : { stage: 'signed_out', expired: true })
@@ -84,9 +87,38 @@ export const drafts: DraftBox = {
   }
 };
 
+// A crash is written down as it happens and told the next time the app is open and logged in (MOMO-US-614).
+const errors = (globalThis as { ErrorUtils?: { getGlobalHandler(): Handler; setGlobalHandler(next: Handler): void } })
+  .ErrorUtils;
+type Handler = (error: unknown, fatal?: boolean) => void;
+const usual = errors?.getGlobalHandler();
+errors?.setGlobalHandler((error, fatal) => {
+  try {
+    const about = { app, system: `${platform} ${Platform.Version}`, phone: voice.phone };
+    if (fatal) SecureStore.setItem('crash', JSON.stringify(crashReport(error, about)), options);
+  } catch {
+    // Reporting must not get in the way of what comes next.
+  }
+  usual?.(error, fatal);
+});
+async function tellCrash() {
+  const crash = await load<object>('crash');
+  if (!crash) return;
+  try {
+    await client.call('POST', '/crashes', crash);
+  } catch (error) {
+    // Told another time, unless the server will never take it.
+    if (error instanceof Failure && error.retry) return;
+  }
+  await save('crash', undefined);
+}
+
 export async function open() {
   const receipt = await load<Receipt>('receipt');
-  if (await client.user()) return set({ stage: 'signed_in', receipt });
+  if (await client.user()) {
+    void tellCrash();
+    return set({ stage: 'signed_in', receipt });
+  }
   set({ stage: receipt ? 'deleted' : 'signed_out', receipt });
 }
 export async function signIn(user: string, password: string, clientName: string) {

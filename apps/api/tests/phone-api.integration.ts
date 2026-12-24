@@ -9,6 +9,7 @@ import { promisify } from 'node:util';
 import type { z } from 'zod';
 import { sql } from '@meetmomo/momo-database';
 import { operations } from '@meetmomo/momo-contract/api';
+import { captureLog } from '@meetmomo/momo-probe/log';
 import { minimumVersions } from '../dist/chat/v1.js';
 import { deviceLab } from './device-lab.ts';
 import { babble } from './voice-sound.ts';
@@ -148,6 +149,29 @@ test('602.7 · 每种失败都有固定的代码，写明能不能重试；重�
   assert.equal((await call('GET', '/conversations', undefined, { 'X-Momo-App': 'ios/1.0.0' })).status, 200);
   assert.equal((await mine.request('/exports', 'POST')).status, 202);
   assert.equal((await mine.request('/deletions/preview', 'POST', { key: 'all' })).status, 200);
+});
+
+test('614.5 · 崩溃报告只收位置，带文字的不收；日志里没有账号', async t => {
+  const { account } = await deviceLab(t);
+  const { phone, name } = await account();
+  const { call } = await phone();
+  const lines: string[] = [];
+  t.after(captureLog((_, line) => void lines.push(line)));
+  const crash = {
+    app: 'ios/1.0.0',
+    at: '2026-12-24T00:00:00.000Z',
+    system: 'ios 27.1',
+    phone: 'iPhone18,1',
+    error: 'TypeError',
+    frames: ['send main.jsbundle:1:20481']
+  };
+  assert.equal((await call('POST', '/crashes', crash)).status, 204);
+  assert.equal((await call('POST', '/crashes', { ...crash, message: '我住在成都' })).status, 400);
+  assert.equal((await call('POST', '/crashes', { ...crash, frames: ['我住在成都 a.js:1:1'] })).status, 400);
+  const [line, ...others] = lines.filter(line => line.includes('app_crash'));
+  assert.equal(others.length, 0);
+  assert.equal(JSON.parse(line).place, crash.frames[0]);
+  assert.ok(!line.includes(name) && !line.includes('成都'));
 });
 
 test('602.5 · 运营者改了最低版本，几秒内生效，不用重新部署；读不到时不当成没有限制', async t => {

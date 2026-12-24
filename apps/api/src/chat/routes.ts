@@ -99,6 +99,7 @@ import { requireAdmission, type Engine } from './engine.js';
 import type { DeviceRoom } from '../voice/devices.js';
 import { submitTurn } from './submit.js';
 import { loginLimiter } from './login-limit.js';
+import { crashReport } from '@meetmomo/momo-contract/api';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
 
 const claims = { iss: 'momo-local', aud: 'momo-api' };
@@ -534,6 +535,13 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     );
     if (!receipt) return c.json({ error: 'complaint_limit' }, 429);
     return c.json(receipt satisfies ComplaintReceipt, 201);
+  });
+  // A login is needed to report, but whose it was is not written down (MOMO-US-614).
+  app.post('/crashes', async c => {
+    const { frames, ...crash } = crashReport.parse(await c.req.json());
+    await authorized(db, c.get('session'), async () => {});
+    logger.warn('app_crash', { ...crash, place: frames.join(' < ') });
+    return c.body(null, 204);
   });
   app.get('/complaints', async c =>
     c.json(
