@@ -623,7 +623,7 @@ CREATE OR REPLACE FUNCTION queue_health() RETURNS jsonb LANGUAGE sql SECURITY DE
  'failed',count(*) filter(where state='failed'),
  'external',count(*) filter(where operation='external' and state<>'done' and attempts>0),
  'online',count(*) filter(where operation='online' and state<>'done' and received_at<now()-interval '24 hours'),
- 'corrections',(select count(*) from memory_items where kind='fact' and ((state='pending' and valid_from<now()-interval '24 hours') or (state='blocked' and value is not null))),
+ 'corrections',(select count(*) from memory_items where kind='fact' and ((state='pending' and created_at<now()-interval '24 hours') or (state='blocked' and value is not null))),
  'unknown',(select count(*) from call_attempts where outcome in ('started','unknown') and receipt is null and reserved_at<now()-interval '30 seconds'
    and reserved_at>coalesce((select m.at from admin.marks m where m.name='unknown'),'-infinity')),
  'escalations',(select count(*) from safety_cases where status='needs_review' or (status='pending' and created_at<now()-interval '1 minute')))

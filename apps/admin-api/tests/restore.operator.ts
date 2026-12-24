@@ -33,6 +33,8 @@ test('404.7、501.8、502.7、505.4、508.4、509.4 · 恢复旧备份后，收�
     await server.execute(sql`drop database if exists ${sql.identifier(copy)} with (force)`);
     await server.$client.end();
   });
+  // Copying takes longer than the two seconds a statement usually gets.
+  await server.execute(sql`set statement_timeout=0`);
   // The operator's own connection counts as well.
   await operator.$client.end();
   await server.execute(sql`create database ${sql.identifier(copy)} template ${sql.identifier(source)}`);

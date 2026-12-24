@@ -245,17 +245,15 @@ if (action === 'close') {
       if (action === 'check') {
         cookie = sessions.cookies[user];
         const [previous] = await query(sql`select id from conversations`);
-        const access = user === 'all' ? 401 : user === 'revoked' ? 404 : 200;
+        // Every login ends with a restore, also that of an account nothing else happened to (MOMO-US-601).
         const route = `/conversations/${previous.id}`;
-        assert.equal((await request(`${route}/turns`)).status, access);
-        if (access !== 200) {
-          assert.equal((await request(`${route}/events`)).status, access);
-          assert.equal(
-            (await request(`${route}/turns`, 'POST', { input: 'retry', client_message_id: client })).status,
-            access
-          );
-        }
-        if (user === 'all') assert.equal((await request('/exports', 'POST')).status, 401);
+        assert.equal((await request(`${route}/turns`)).status, 401);
+        assert.equal((await request(`${route}/events`)).status, 401);
+        assert.equal(
+          (await request(`${route}/turns`, 'POST', { input: 'retry', client_message_id: client })).status,
+          401
+        );
+        assert.equal((await request('/exports', 'POST')).status, 401);
       }
       const login = await request('/login', 'POST', { user, password: config.users.get(user).password });
       const [old] = await query(sql`select id from exports order by expires_at limit 1`);
@@ -273,6 +271,18 @@ if (action === 'close') {
       assert.equal(login.status, 200);
       cookie = login.headers.get('set-cookie').split(';')[0];
       if (action === 'seed') sessions.cookies[user] = cookie;
+      if (action === 'check') {
+        const [previous] = await query(sql`select id from conversations`);
+        const route = `/conversations/${previous.id}`;
+        assert.equal((await request(`${route}/turns`)).status, user === 'revoked' ? 404 : 200);
+        if (user === 'revoked') {
+          assert.equal((await request(`${route}/events`)).status, 404);
+          assert.equal(
+            (await request(`${route}/turns`, 'POST', { input: 'retry', client_message_id: client })).status,
+            404
+          );
+        }
+      }
       const id =
         action === 'seed'
           ? (await (await request('/conversations', 'POST')).json()).id
