@@ -46,7 +46,8 @@ const words: Record<
   Language,
   {
     status: string;
-    problems: Record<CallProblem, string>;
+    // Nothing is said about an account that does not want to be read to.
+    problems: Record<Exclude<CallProblem, 'speech_off'>, string>;
     ends: Partial<Record<CallEnd, string>>;
     refused: Record<CallRefused['code'], string>;
   }
@@ -62,7 +63,8 @@ const words: Record<
       transcription_limit: '今天能听的次数用完了，请明天再来，或在手机和网页上打字',
       not_sent: '这句话没发出去，请再说一次',
       no_reply: '这次没能回答，可以在手机或网页上看',
-      speech_failed: '声音没有放完，可以在手机或网页上看文字'
+      speech_failed: '声音没有放完，可以在手机或网页上看文字',
+      speech_limit: '今天朗读的额度用完了，请看文字'
     },
     ends: { elsewhere: '已在另一台设备上接通', login_ended: '这台设备已经解绑', shutdown: '服务正在更新，请稍后再试' },
     refused: {
@@ -82,7 +84,8 @@ const words: Record<
       transcription_limit: 'No more listening today. Come back tomorrow, or type on your phone or the page.',
       not_sent: 'That was not sent. Please say it again.',
       no_reply: 'I could not answer this time. Look on your phone or the page.',
-      speech_failed: 'The sound stopped early. The text is on your phone and the page.'
+      speech_failed: 'The sound stopped early. The text is on your phone and the page.',
+      speech_limit: 'No more reading aloud today. Please read the text.'
     },
     ends: {
       elsewhere: 'Connected on another device',
@@ -160,6 +163,7 @@ export function xiaozhiLine(
       },
       problem(code) {
         calm();
+        if (code === 'speech_off') return;
         // A noisy room must not make it beep all the time.
         if (code === 'no_speech') {
           if (performance.now() - lastUnclear < 30_000) return;

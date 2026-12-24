@@ -83,7 +83,8 @@ test('001.2,7 · concurrent registration, retries, delivery cursors and status-o
   assert.deepEqual(calls, ['generate', 'review']);
   const reader = (await a.request(path(a.id, 'events'))).body.getReader();
   const data = new TextDecoder().decode((await reader.read()).value);
-  assert.match(data, /^event: change\ndata: \{"revision":\d+\}\n\n$/);
+  // The number of the version and nothing else. `account` holds digests only (MOMO-US-604).
+  assert.match(data, /^event: change\ndata: \{"revision":\d+\}\n\nevent: account\ndata: \{[\w":,]+\}\n\n$/);
   await reader.cancel();
 });
 

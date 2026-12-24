@@ -61,14 +61,17 @@ export async function follow(engine: Engine, c: Context, s: Session, id?: string
         if (full) checked = performance.now();
         const current = await status(full);
         requireAdmission(engine, s.user);
+        // Both in one piece, so that a client which connects knows at once where it stands.
+        let news = '';
         if (current.revision !== undefined && current.revision !== revision) {
           revision = current.revision;
-          await stream.writeSSE({ event: 'change', data: JSON.stringify({ revision }) });
+          news += `event: change\ndata: ${JSON.stringify({ revision })}\n\n`;
         }
         if (current.account !== undefined && current.account !== account) {
           account = current.account;
-          await stream.writeSSE({ event: 'account', data: account });
+          news += `event: account\ndata: ${account}\n\n`;
         }
+        if (news) await stream.write(news);
         const timer = setTimeout(signal, id === undefined ? accountMs : turnMs);
         await change.promise;
         clearTimeout(timer);

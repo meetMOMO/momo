@@ -3,7 +3,6 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
 import { upgradeWebSocket } from '@hono/node-server';
-import { protection } from '@meetmomo/momo-contract';
 import { replyLanguage } from '@meetmomo/momo-core';
 import { sql, type Transaction } from '@meetmomo/momo-database';
 import type { DeviceBinding, DeviceRecord, Devices, DeviceSettings } from '@meetmomo/momo-contract';
@@ -16,6 +15,7 @@ import { authorized, Denied, type Session } from '../chat/store.js';
 import type { CallDesk } from './call.js';
 import { deviceControls, order } from './controls.js';
 import type { NoticeShelf } from './notices.js';
+import type { RestTimer } from './rest.js';
 import { connectionLimiter } from './socket.js';
 import { xiaozhiLine } from './xiaozhi.js';
 
@@ -218,21 +218,11 @@ async function open(tx: Transaction, session: Session): Promise<Opened> {
 }
 
 // The addresses the firmware knows. They answer to a device and to nobody's login.
-// What a device says on its own, before an answer: once that it is an AI, and after every two hours without a real pause
-// that a rest would be good (MOMO-US-623, with the limits of MOMO-US-013).
-function reminders(engine: Engine, shelf: NoticeShelf) {
+// What a device says on its own, before an answer: once that it is an AI, and when it is time for a rest (MOMO-US-623).
+function reminders(engine: Engine, shelf: NoticeShelf, rest: RestTimer) {
   const introduced = new Set<string>();
-  const stretches = new Map<string, { last: number; next: number }>();
-  const interval = protection.restIntervalMinutes * 60_000;
-  const gap = protection.restGapMinutes * 60_000;
   return async (session: Session, text: string) => {
-    const language = replyLanguage(text);
-    const at = engine.clock().getTime();
-    const stretch = stretches.get(session.user);
-    const going = stretch && at - stretch.last <= gap && at >= stretch.last;
-    const due = going && at >= stretch.next;
-    if (stretches.size > 10_000) for (const [user, { last }] of stretches) if (at - last > gap) stretches.delete(user);
-    stretches.set(session.user, { last: at, next: going ? (due ? at + interval : stretch.next) : at + interval });
+    const due = await rest(session, text);
     if (!introduced.has(session.id)) {
       const first = await authorized(engine.db, session, tx =>
         tx.execute(
@@ -240,17 +230,17 @@ function reminders(engine: Engine, shelf: NoticeShelf) {
         )
       );
       introduced.add(session.id);
-      if (first.rowCount) return shelf.say('intro', language);
+      if (first.rowCount) return shelf.say('intro', replyLanguage(text));
     }
-    if (due) return shelf.say('rest', language);
+    return due;
   };
 }
 
-export function deviceRoutes(engine: Engine, room: DeviceRoom, desk: CallDesk) {
+export function deviceRoutes(engine: Engine, room: DeviceRoom, desk: CallDesk, rest: RestTimer) {
   const app = new Hono<{ Variables: { device: Opened } }>();
   const mayConnect = connectionLimiter();
   const { shelf } = room;
-  const remind = reminders(engine, shelf);
+  const remind = reminders(engine, shelf, rest);
   app.onError((error, c) => {
     if (error instanceof Denied) return c.json({ error: 'unavailable' }, error.status);
     if (error instanceof SyntaxError) return c.json({ error: 'invalid_request' }, 400);

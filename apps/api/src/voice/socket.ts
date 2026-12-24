@@ -7,13 +7,15 @@ export const voiceSockets = () =>
   new WebSocketServer({ noServer: true, maxPayload: 16 * 1024, perMessageDeflate: false, clientTracking: true });
 
 const helloMs = 10_000;
-const pingMs = 30_000;
 const maxUnread = 256 * 1024;
 
 export type Line = {
   send(message: object): void;
   sound(frame: Uint8Array): void;
   close(code?: number, reason?: string): void;
+  // For how long nothing came. A lost network is only noticed by that.
+  readonly silentMs: number;
+  readonly gone: boolean;
 };
 export type Peer = {
   // JSON messages, already parsed. Anything else that is not binary closes the connection.
@@ -22,12 +24,17 @@ export type Peer = {
   closed(): void;
 };
 // `greeted` is called once the peer has introduced itself. Until then the connection only has a few seconds.
-export function connect(open: (line: Line, greeted: () => void) => Peer): WSEvents {
+export function connect(open: (line: Line, greeted: () => void) => Peer, pingMs = 30_000): WSEvents {
   let peer: Peer | undefined;
   let hello: NodeJS.Timeout | undefined;
   let ping: NodeJS.Timeout | undefined;
   let alive = true;
+  let last = performance.now();
+  let gone = false;
   const stop = () => {
+    gone = true;
+    // Closed by the other side, and not given up on here.
+    if (alive) last = performance.now();
     clearTimeout(hello);
     clearInterval(ping);
     peer?.closed();
@@ -42,7 +49,10 @@ export function connect(open: (line: Line, greeted: () => void) => Peer): WSEven
         raw.send(data);
       };
       hello = setTimeout(() => raw.close(4408, 'hello'), helloMs);
-      raw.on('pong', () => (alive = true));
+      raw.on('pong', () => {
+        alive = true;
+        last = performance.now();
+      });
       ping = setInterval(() => {
         if (!alive) return raw.terminate();
         alive = false;
@@ -52,12 +62,19 @@ export function connect(open: (line: Line, greeted: () => void) => Peer): WSEven
         {
           send: message => write(JSON.stringify(message)),
           sound: write,
-          close: (code = 1000, reason = '') => raw.close(code, reason)
+          close: (code = 1000, reason = '') => raw.close(code, reason),
+          get silentMs() {
+            return performance.now() - last;
+          },
+          get gone() {
+            return gone;
+          }
         },
         () => clearTimeout(hello)
       );
     },
     onMessage({ data }, ws) {
+      last = performance.now();
       if (typeof data !== 'string') return void (data instanceof ArrayBuffer && peer?.sound(new Uint8Array(data)));
       let value: unknown;
       try {

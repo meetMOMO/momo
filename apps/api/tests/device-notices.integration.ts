@@ -1,32 +1,23 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, unlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { TestContext } from 'node:test';
 import { sql } from '@meetmomo/momo-database';
 import type { Engine } from '../dist/chat/engine.js';
 import { noticeShelf, noticeTexts, type NoticeText } from '../dist/voice/notices.js';
-import { ask, deviceLab, shown } from './device-lab.ts';
-import { babble, silence, wavFile } from './voice-sound.ts';
+import { ask, deviceLab, recordings, shown } from './device-lab.ts';
+import { silence, wavFile } from './voice-sound.ts';
 
 // MOMO-US-623: help, faults and refusals are heard on a device without any outside service.
 const line = { region: 'CN', phone: '010-1234' };
 const texts = noticeTexts('CN', line, false);
 const text = (id: NoticeText['id'], language = 'zh-CN') =>
   texts.find(entry => entry.id === id && entry.language === language)!;
-async function recordings(t: TestContext) {
-  const folder = await mkdtemp(join(tmpdir(), 'momo-notices-'));
-  t.after(() => rm(folder, { recursive: true, force: true }));
-  // Each lasts differently, so that the test can tell them apart by length.
-  await Promise.all(texts.map(({ file }, i) => writeFile(join(folder, file), wavFile(babble(300 + i * 60, 24_000)))));
-  return { folder, frames: (id: NoticeText['id']) => Math.ceil((300 + texts.indexOf(text(id)) * 60) / 60) };
-}
 const support = (engine: Engine) => {
   engine.support = { region: 'CN', line };
 };
 test('第一次先说明自己是 AI；朗读没开也念出完整的求助提示，不发给外部', async t => {
-  const { folder, frames } = await recordings(t);
+  const { folder, frames } = await recordings(t, texts);
   const lab = await deviceLab(t, { notices: folder, prepare: support });
   const { linked, query } = await lab.account();
   const { device } = await linked('客厅', false);
@@ -48,7 +39,7 @@ test('第一次先说明自己是 AI；朗读没开也念出完整的求助提�
 });
 
 test('检查出错、外部拒绝、没通过审核，都念出对应的提示', async t => {
-  const { folder, frames } = await recordings(t);
+  const { folder, frames } = await recordings(t, texts);
   const lab = await deviceLab(t, { notices: folder, prepare: support });
   const { linked } = await lab.account();
   const { device } = await linked();
@@ -69,7 +60,7 @@ test('检查出错、外部拒绝、没通过审核，都念出对应的提示',
 });
 
 test('连续聊满两小时提醒一次休息，之后每两小时一次，中间离开就重新算', async t => {
-  const { folder } = await recordings(t);
+  const { folder } = await recordings(t, texts);
   let ahead = 0;
   const lab = await deviceLab(t, {
     notices: folder,
@@ -91,7 +82,7 @@ test('连续聊满两小时提醒一次休息，之后每两小时一次，中�
 });
 
 test('缺一条录音、录音没有声音，正式模式都不开放，网页照常', async t => {
-  const { folder } = await recordings(t);
+  const { folder } = await recordings(t, texts);
   const shelf = noticeShelf(texts, folder);
   assert.deepEqual(await shelf.missing(), []);
   await writeFile(join(folder, text('rest').file), wavFile(silence(2000, 24_000)));

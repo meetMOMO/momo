@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import type { z } from 'zod';
 import {
@@ -13,11 +13,12 @@ import {
   type AppPlatform,
   type Operation
 } from '@meetmomo/momo-contract/api';
+import { voicePath } from '@meetmomo/momo-contract/voice';
 import { sql, type Database } from '@meetmomo/momo-database';
 
 // /api/v1 for phones (MOMO-US-602). It serves exactly the published list and leaves the work to the handlers the page
 // uses. What it adds: the app's version, a token as the only way in, and error codes that say whether to try again.
-type Minimum = (platform: AppPlatform) => Promise<string | undefined>;
+export type Minimum = (platform: AppPlatform) => Promise<string | undefined>;
 
 // The operator changes this without a deployment, so it is read again after a few seconds.
 export function minimumVersions(db: Database, maxAgeMs = 10_000): Minimum {
@@ -56,16 +57,24 @@ const usual: Partial<Record<number, ApiError>> = {
 const tooLong = (error: z.ZodError) =>
   error.issues.some(issue => issue.code === 'too_big' && issue.origin === 'string' && issue.path.length > 0);
 
+// Every request and every call names the app. Too old a one is told so before anything else.
+export async function outdated(header: string | undefined, minimum: Minimum) {
+  const caller = parseApp(header);
+  if (!caller) return 'invalid_request';
+  const least = await minimum(caller.platform);
+  return least && older(caller.version, least) ? 'app_outdated' : undefined;
+}
+
 type Chat = { fetch(request: Request): Response | Promise<Response> };
-export function phoneRoutes(chat: Chat, minimum: Minimum) {
+export function phoneRoutes(chat: Chat, minimum: Minimum, voice?: MiddlewareHandler) {
   const app = new Hono<{ Variables: { platform: AppPlatform } }>();
   app.onError(() => fail('busy'));
+  // First, because it says itself why it does not connect. A plain request goes on and finds nothing (MOMO-US-605).
+  if (voice) app.get(voicePath, voice);
   app.use('*', async (c, next) => {
-    const caller = parseApp(c.req.header(appHeader));
-    if (!caller) return fail('invalid_request');
-    const least = await minimum(caller.platform);
-    if (least && older(caller.version, least)) return fail('app_outdated');
-    c.set('platform', caller.platform);
+    const problem = await outdated(c.req.header(appHeader), minimum);
+    if (problem) return fail(problem);
+    c.set('platform', parseApp(c.req.header(appHeader))!.platform);
     return next();
   });
   // A recording has its own limit further in.

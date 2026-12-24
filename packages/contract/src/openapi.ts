@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { apiBase, apiError, apiErrors, appHeader, operations, type ApiError, type Operation } from './api.js';
 import { agentVoices, outsideVoice } from './index.js';
+import { voiceEnds, voicePath, voiceProblems, voiceReceive, voiceSend } from './voice.js';
 
 // The published document, generated from `api.ts` (MOMO-US-602). Nothing in it is written by hand.
 type Schema = {
@@ -22,6 +23,9 @@ type Entry = {
   parameters?: { name: string; in: string; required?: boolean; schema: Schema }[];
   requestBody?: Media;
   responses: Record<string, Media>;
+  // The messages of a WebSocket, which OpenAPI has no words for.
+  'x-send'?: Schema;
+  'x-receive'?: Schema;
   [key: string]: unknown;
 };
 export type ApiDocument = {
@@ -136,6 +140,92 @@ for (;;) {
 await call('POST', '/logout');
 `;
 
+// Also run as it stands, by apps/api/tests/phone-voice.integration.ts.
+export const voiceExample = `import { readFileSync } from 'node:fs';
+const [, , server, user, password, file] = process.argv;
+const app = { 'X-Momo-App': 'android/1.0.0' };
+const login = await fetch(server + '/api/v1/login', {
+  method: 'POST',
+  headers: { ...app, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ user, password })
+});
+const { access } = await login.json();
+
+// 取出 Ogg 文件里的 Opus 包。前两个是文件头。
+function packets(data) {
+  const found = [];
+  let parts = [];
+  for (let at = 0; at < data.length; ) {
+    const sizes = data.subarray(at + 27, at + 27 + data[at + 26]);
+    at += 27 + sizes.length;
+    for (const size of sizes) {
+      parts.push(data.subarray(at, (at += size)));
+      if (size === 255) continue;
+      found.push(Buffer.concat(parts));
+      parts = [];
+    }
+  }
+  return found.slice(2);
+}
+
+const socket = new WebSocket(server.replace(/^http/, 'ws') + '/api/v1/voice', {
+  headers: { ...app, Authorization: 'Bearer ' + access }
+});
+socket.binaryType = 'arraybuffer';
+const send = message => socket.send(JSON.stringify(message));
+let sound = 0;
+socket.onopen = () => send({ type: 'start' });
+socket.onmessage = async ({ data }) => {
+  if (typeof data !== 'string') return void sound++;
+  const message = JSON.parse(data);
+  console.log(JSON.stringify(message));
+  if (message.type === 'ready') {
+    send({ type: 'listen', mode: 'manual' });
+    for (const packet of packets(readFileSync(file))) {
+      socket.send(packet);
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    send({ type: 'release' });
+  }
+  if (message.type === 'quiet') {
+    console.log('收到 ' + sound + ' 段声音');
+    send({ type: 'end' });
+  }
+};
+`;
+const codes = (errors: Record<string, { retry: boolean; meaning: string }>) =>
+  Object.entries(errors)
+    .map(([code, { retry, meaning }]) => `| \`${code}\` | ${retry ? '能' : '不能'} | ${meaning} |`)
+    .join('\n');
+const voiceDescription = `和 Momo 通话。这是一个 WebSocket 连接，请求头和别的接口一样，要带 \`${appHeader}\` 和 \`Authorization\`。
+
+- 文字消息是 JSON，发的见 \`x-send\`，收的见 \`x-receive\`，用 \`type\` 区分。遇到不认识的 \`type\` 请忽略。
+- 二进制消息每条是一个 Opus 包，单声道，不加任何文件头。发送时每包 20 到 60 毫秒，一共不能比说话快 10 秒以上。
+- 先发 \`start\`，收到 \`ready\` 再发 \`listen\` 和声音。接不通时收到 \`end\`，里面有原因。
+- 一个账号同时只有一个通话，后接通的算数。
+- 断线后尽快重连，\`start\` 里带上 \`resume\`。接上以后继续听，断开时的声音不补发，按住说话要重新按。接不上会收到 \`call_ended\`，这时要用户自己重新接通，不要自动开始录音。
+- 断线时刚说完一句，就在重连后用它的编号发 \`check\`，新的通话里也可以问。不要自动再发一遍。
+
+一句话没成时收到 \`problem\`，通话继续。最后一列是给用户看的意思，中间一列说明原样再说一次有没有用：
+
+| 代码 | 再说一次 | 意思 |
+| --- | --- | --- |
+${codes(voiceProblems)}
+
+没接通或者结束时收到 \`end\`，中间一列说明自动再接通一次有没有用：
+
+| 代码 | 再接通 | 意思 |
+| --- | --- | --- |
+${codes(voiceEnds)}
+
+下面的程序登录、接通、放一段 Ogg 录音、收到回答后挂断。存成 voice.mjs，用 Node 22 以上运行：
+
+\`node voice.mjs https://momo.example 账号 口令 录音.ogg\`
+
+\`\`\`js
+${voiceExample}\`\`\`
+`;
+
 const description = `Momo 给手机 App 用的接口。
 
 - 每个请求都要带 \`${appHeader}\`，写明平台和版本，例如 \`android/1.0.0\`。
@@ -159,6 +249,17 @@ export function openapi(): ApiDocument {
     const path = operation.path.replace(/:(\w+)/g, '{$1}');
     (paths[path] ??= {})[operation.method] = entry(operation);
   }
+  paths[voicePath] = {
+    get: {
+      operationId: 'voice',
+      summary: '和 Momo 通话（WebSocket）',
+      description: voiceDescription,
+      parameters: [app],
+      responses: { '101': { description: '已连上。接不接得通，看随后的 ready 或 end' } },
+      'x-send': schema(voiceSend, 'input'),
+      'x-receive': schema(voiceReceive, 'output')
+    }
+  };
   return {
     openapi: '3.1.0',
     info: { title: 'Momo', version: 'v1', description },
@@ -190,6 +291,12 @@ export function breaks(before: ApiDocument, after: ApiDocument): string[] {
         if (parameter.required && !asked!.get(key)?.required) found.push(`${name} 参数 ${key}：变成必填`);
       if (now.requestBody && !old.requestBody) found.push(`${name} 请求：以前不用带内容`);
       compare(json(old.requestBody), json(now.requestBody), 'request', `${name} 请求`, found);
+      compare(old['x-send'], now['x-send'], 'request', `${name} 发送`, found);
+      compare(old['x-receive'], now['x-receive'], 'response', `${name} 接收`, found);
+      // An app waits for these, so none may go away.
+      const kinds = shapes(now['x-receive'] ?? {}).map(tag);
+      for (const shape of shapes(old['x-receive'] ?? {}))
+        if (!kinds.includes(tag(shape))) found.push(`${name} 接收（${tag(shape)}）：没有了`);
       for (const [status, answer] of Object.entries(old.responses)) {
         // Which codes an operation may fail with is for people to read. An app goes by the code's own `retry`.
         if (Number(status) >= 400) continue;

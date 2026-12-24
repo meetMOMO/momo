@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
@@ -14,7 +17,9 @@ import { phoneRoutes } from '../dist/chat/v1.js';
 import { claim } from '../dist/chat/store.js';
 import { callDesk } from '../dist/voice/call.js';
 import { deviceRoom, deviceRoutes } from '../dist/voice/devices.js';
-import { noticeShelf, noticeTexts } from '../dist/voice/notices.js';
+import { noticeShelf, noticeTexts, type NoticeText } from '../dist/voice/notices.js';
+import { phoneVoice } from '../dist/voice/phone.js';
+import { restTimer } from '../dist/voice/rest.js';
 import { voiceSockets } from '../dist/voice/socket.js';
 import { Device, type Said } from './device.ts';
 import { asTest, fixture } from './fixture.ts';
@@ -27,6 +32,7 @@ export async function deviceLab(
   {
     replyMs = 1200,
     trial = true,
+    resumeMs = undefined as number | undefined,
     notices = undefined as string | undefined,
     prepare = undefined as ((engine: Engine) => void) | undefined
   } = {}
@@ -81,14 +87,14 @@ export async function deviceLab(
   const shelf = noticeShelf(fixed, notices);
   const room = deviceRoom(engine, { key, origin, trial }, shelf, () => Date.now() + clock.offset);
   await room.prepare();
-  app.route('/', deviceRoutes(engine, room, desk));
+  const rest = restTimer(engine, shelf);
+  app.route('/', deviceRoutes(engine, room, desk, rest));
   const chat = chatRoutes(engine, { local: true, key }, run, room);
   app.route('/api/local', chat);
   const minimum = new Map<string, string>();
-  app.route(
-    '/api/v1',
-    phoneRoutes(chat, async platform => minimum.get(platform))
-  );
+  const least = async (platform: string) => minimum.get(platform);
+  const calls = phoneVoice(engine, { key, idleMs: 3_600_000, minimum: least }, { desk, shelf, rest }, resumeMs);
+  app.route('/api/v1', phoneRoutes(chat, least, calls));
   const devices: Device[] = [];
   t.after(async () => {
     desk.stop();
@@ -177,3 +183,13 @@ export async function ask(device: Device, texts: string[], said: string) {
 }
 export const shown = (messages: Said[]) =>
   messages.filter(({ type, state }) => type === 'tts' && state === 'sentence_start').map(({ text }) => text!);
+
+// A recording for every fixed notice. Each lasts differently, so that a test can tell them apart by length.
+export async function recordings(t: TestContext, texts: NoticeText[]) {
+  const folder = await mkdtemp(join(tmpdir(), 'momo-notices-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const ms = (i: number) => 300 + i * 60;
+  await Promise.all(texts.map(({ file }, i) => writeFile(join(folder, file), wavFile(babble(ms(i), 24_000)))));
+  const index = (id: NoticeText['id']) => texts.findIndex(text => text.id === id && text.language === 'zh-CN');
+  return { folder, frames: (id: NoticeText['id']) => Math.ceil(ms(index(id)) / 60) };
+}

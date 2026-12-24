@@ -20,7 +20,9 @@ test('602.1 · 文档就是代码现在的样子，覆盖全部接口', () => {
   const saved = readFileSync(new URL('../openapi.json', import.meta.url), 'utf8');
   expect(JSON.parse(saved)).toEqual(JSON.parse(text));
   const listed = Object.entries(now.paths).flatMap(([path, methods]) => Object.keys(methods).map(m => `${m} ${path}`));
-  expect(listed.sort()).toEqual(operations.map(o => `${o.method} ${o.path.replace(/:(\w+)/g, '{$1}')}`).sort());
+  expect(listed.sort()).toEqual(
+    [...operations.map(o => `${o.method} ${o.path.replace(/:(\w+)/g, '{$1}')}`), 'get /voice'].sort()
+  );
   expect(new Set(operations.map(({ id }) => id)).size).toBe(operations.length);
 });
 
@@ -46,6 +48,11 @@ test.each<[string, (document: any) => void, RegExp]>([
       schema.required = ['client_message_id', 'text'];
     },
     /POST .*turns.*input：没有了/
+  ],
+  [
+    '通话少一种消息',
+    document => document.paths['/voice'].get['x-receive'].oneOf.splice(2, 1),
+    /GET \/voice 接收（type=heard）：没有了/
   ],
   ['响应少一个字段', document => delete history(document).properties.cursor, /GET .*turns.*cursor：没有了/],
   [

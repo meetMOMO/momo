@@ -290,7 +290,7 @@ function readDevices(e: Env, encrypted: boolean, problems: string[]) {
   if (!origin)
     problems.push('开了小智设备，还缺 MOMO_PUBLIC_ORIGIN（设备能访问的地址，例如 https://momo.example，不带路径）');
   else if (encrypted && !origin.startsWith('https:')) problems.push('MOMO_PUBLIC_ORIGIN 要用 https');
-  return { mode: e.MOMO_DEVICES, origin: origin ?? '', notices: e.MOMO_NOTICES };
+  return { mode: e.MOMO_DEVICES, origin: origin ?? '' };
 }
 
 // In compose.yaml for the developer stack, so anyone could sign a login with it.
@@ -344,6 +344,8 @@ function readServer(e: Env, problems: string[]) {
       : undefined,
     transcription: readTranscription(e, problems),
     devices: readDevices(e, true, problems),
+    // Recordings of the fixed notices, for devices and phones (MOMO-US-623).
+    notices: e.MOMO_NOTICES,
     session: { key, idleMs: e.MOMO_SESSION_HOURS * 3_600_000, maxMs: e.MOMO_SESSION_MAX_HOURS * 3_600_000 },
     support: e.MOMO_SUPPORT_REGION
       ? {
@@ -424,6 +426,7 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
           speech: e.MOMO_LOCAL_SPEECH === 'off' ? undefined : e.MOMO_LOCAL_SPEECH,
           externalSpeech: externalSpeech!,
           devices,
+          notices: e.MOMO_NOTICES,
           preferOpenai: e.MOMO_CHAT_PROVIDER === 'openai',
           ollama: { origin: e.MOMO_OLLAMA_ORIGIN.replace(/\/+$/, ''), model: e.MOMO_OLLAMA_MODEL },
           // Set to try an outside reply model on a developer machine. Unset, Ollama does every step as before.

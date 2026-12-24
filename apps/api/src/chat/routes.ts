@@ -113,6 +113,8 @@ export type LoginConfig = { key: string } & (
   | { local: true; warmup?: () => Promise<void>; server?: ServerLogin }
   | { local?: false; users: Map<string, { password: string; region: string }>; editableAgent?: boolean }
 );
+// How long the login of a phone lasts without use.
+export const phoneIdleMs = (config: LoginConfig) => ((config.local && config.server) || phoneLogin).idleMs;
 export async function authenticate(token: string | undefined, config: LoginConfig): Promise<Session> {
   if (!token) throw new Denied(401);
   try {

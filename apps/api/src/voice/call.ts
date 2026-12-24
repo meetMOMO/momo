@@ -28,11 +28,15 @@ export type CallProblem =
   | 'transcription_limit'
   | 'not_sent'
   | 'no_reply'
-  | 'speech_failed';
-export type CallEnd = 'hangup' | 'elsewhere' | 'login_ended' | 'idle' | 'flood' | 'shutdown';
+  | 'speech_failed'
+  | 'speech_off'
+  | 'speech_limit';
+export type CallEnd = 'hangup' | 'elsewhere' | 'login_ended' | 'idle' | 'flood' | 'dropped' | 'shutdown';
 export type Quiet = 'done' | 'interrupted' | 'failed' | 'off';
 export type Replied = { id: string; text: string; kind: Kind; tone: string | null };
 export type CallSink = {
+  // `thinking` comes with the number the message is stored under, before anything is stored. Whoever loses the
+  // connection can ask for that number afterwards (MOMO-US-605).
   state(state: CallState, message?: string): void;
   heard(message: string, text: string): void;
   replied(message: string, reply: Replied): void;
@@ -79,7 +83,9 @@ function startCall(
   session: Session,
   options: CallOptions,
   first: CallSink,
-  run: (user: string) => void
+  run: (user: string) => void,
+  // The messages that are being worked on, for whoever asks what became of one.
+  underway: Set<string>
 ) {
   const { db } = engine;
   const ended = new AbortController();
@@ -194,15 +200,18 @@ function startCall(
       return sink?.problem('busy');
     }
     waiting++;
+    const message = crypto.randomUUID();
+    underway.add(message);
     queue = queue
-      .then(() => answer(samples))
+      .then(() => answer(message, samples))
       .catch(error => {
         if (why) return;
         if (error instanceof Denied && error.status === 401) return end('login_ended');
         logger.warn('voice_turn_failed', { error: errorCode(error) });
-        sink?.problem('no_reply');
+        sink?.problem('no_reply', message);
       })
       .finally(() => {
+        underway.delete(message);
         samples.fill(0);
         waiting--;
         lastSpeech = performance.now();
@@ -210,7 +219,7 @@ function startCall(
       });
   }
 
-  async function answer(samples: Float32Array<ArrayBuffer>) {
+  async function answer(message: string, samples: Float32Array<ArrayBuffer>) {
     if (why) return;
     const times: Record<string, number> = { said: Math.round((samples.length / hearRate) * 1000) };
     let since = performance.now();
@@ -219,27 +228,26 @@ function startCall(
       times[name] = Math.round(now - since);
       since = now;
     };
-    sink?.state('thinking');
+    sink?.state('thinking', message);
     let text: string;
     try {
       text = await hear(engine, session, samples, ended.signal);
     } catch (error) {
       if (why || (error instanceof Denied && error.status === 401)) throw error;
       return sink?.problem(
-        error instanceof Denied && error.status === 429 ? 'transcription_limit' : 'transcription_failed'
+        error instanceof Denied && error.status === 429 ? 'transcription_limit' : 'transcription_failed',
+        message
       );
     }
     if (why) return;
     lap('transcribe');
-    if (!/[\p{L}\p{N}]/u.test(text)) return sink?.problem('no_speech');
-    if (text.length > 2000) return sink?.problem('text_too_long');
-    const message = crypto.randomUUID();
+    if (!/[\p{L}\p{N}]/u.test(text)) return sink?.problem('no_speech', message);
+    if (text.length > 2000) return sink?.problem('text_too_long', message);
     const opening = await options.opening?.(text);
     if (opening) await say(message, opening);
     sink?.heard(message, text);
     const handled = await options.command?.(text);
     if (handled) return say(message, handled);
-    sink?.state('thinking', message);
     const turn = await submit(message, text);
     if (!turn) return sink?.problem('not_sent', message);
     const reply = await settled(turn.id, turn.conversation);
@@ -273,16 +281,17 @@ function startCall(
   }
   async function submit(message: string, text: string) {
     for (const last of [false, true]) {
-      const { id, limits } = await place();
-      if (why) return;
       try {
+        const { id, limits } = await place();
+        if (why) return;
         const turn = await submitTurn(engine, session, id, message, text, { limits });
         run(session.user);
         return { id: turn.id, conversation: id };
       } catch (error) {
-        if (!(error instanceof Denied) || error.status === 401) throw error;
-        // The conversation was deleted meanwhile. The next try starts another one.
-        if (error.status !== 404 || last || options.conversation) return;
+        if (error instanceof Denied && error.status === 401) throw error;
+        // The conversation was deleted meanwhile, and the next try starts another one. Or the database failed: the same
+        // number is stored once, however often it is sent.
+        if (last || (error instanceof Denied && (error.status !== 404 || options.conversation))) return;
       }
     }
   }
@@ -332,8 +341,9 @@ function startCall(
     try {
       ({ id } = await ticket(engine, session, reply.id));
     } catch (error) {
-      if (error instanceof Denied && error.status !== 401) return sink?.quiet(message, 'off');
-      throw error;
+      if (!(error instanceof Denied) || error.status === 401) throw error;
+      sink?.quiet(message, 'off');
+      return sink?.problem('speech_off', message);
     }
     await play(
       message,
@@ -349,6 +359,7 @@ function startCall(
     yield* response.body as unknown as AsyncIterable<Uint8Array>;
   }
   async function say(message: string, { text, audio }: Notice) {
+    if (!sink) return;
     if (audio) return play(message, text, null, () => wholeFile(audio));
     // Shown for as long as nothing else is said.
     sink?.speaking(message, text, null);
@@ -362,6 +373,8 @@ function startCall(
     heardFirst?: () => void,
     allowed?: () => Promise<unknown>
   ) {
+    // Nobody is connected right now. Sound is never sent later, and not paid for either.
+    if (!sink) return;
     const stop = new AbortController();
     speaking = stop;
     const until = AbortSignal.any([stop.signal, ended.signal]);
@@ -393,7 +406,7 @@ function startCall(
       if (signal.aborted) return sink?.quiet(message, 'interrupted');
       if (error instanceof Denied && error.status === 401) throw error;
       sink?.quiet(message, 'failed');
-      sink?.problem('speech_failed', message);
+      sink?.problem(error instanceof Denied && error.status === 409 ? 'speech_limit' : 'speech_failed', message);
     } finally {
       watch?.stop();
       speaking = undefined;
@@ -410,16 +423,19 @@ function startCall(
     get why() {
       return why;
     },
-    // Another connection takes over the same call. What was sent in between is lost on purpose.
+    // Another connection takes over the same call, or there is none for a moment. Half a sentence and the rest of an
+    // answer are lost on purpose. A held button does not count as held any more.
     attach(next: CallSink | undefined) {
       if (why) return;
+      sink = undefined;
+      interrupt();
+      detector?.reset();
+      letGo();
+      if (mode === 'manual') mode = undefined;
+      if (!next) return;
       sink = next;
-      if (next) next.state(speaking ? 'speaking' : waiting ? 'thinking' : 'listening');
-      else {
-        interrupt();
-        detector?.reset();
-        letGo();
-      }
+      lastSpeech = performance.now();
+      next.state(waiting ? 'thinking' : 'listening');
     }
   };
 }
@@ -427,7 +443,10 @@ function startCall(
 // Every call of this process. An account has one at a time: whoever calls last is connected.
 export function callDesk(engine: Engine, run: (user: string) => void, capacity = 100) {
   const calls = new Map<string, Call>();
+  const underway = new Set<string>();
   return {
+    // Whether a call, also one that just ended, may still store this message or its answer.
+    working: (message: string) => underway.has(message),
     open(session: Session, options: CallOptions, sink: CallSink): Call {
       const hearer = hearsWith(engine);
       if (!hearer) throw new CallRefused('recording_unavailable');
@@ -435,7 +454,7 @@ export function callDesk(engine: Engine, run: (user: string) => void, capacity =
       const previous = calls.get(session.user);
       if (!previous && calls.size >= capacity) throw new CallRefused('busy');
       previous?.end('elsewhere');
-      const call = startCall(engine, session, options, sink, run);
+      const call = startCall(engine, session, options, sink, run, underway);
       calls.set(session.user, call);
       void call.ended.then(() => {
         if (calls.get(session.user) === call) calls.delete(session.user);
