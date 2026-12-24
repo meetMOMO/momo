@@ -380,6 +380,10 @@ export async function backupDrill({ version }) {
   change('MOMO_ADMIN_NOTIFY_KIND', 'feishu');
   works('deploy', version);
   assert.match(works('launch-check').stdout, /^通过/);
+  assert.ok(there().includes('register.public'));
+  // A server that opened signup before it was upgraded has written neither of the two. Its database knows.
+  unlinkSync(join(place, 'state/public'));
+  unlinkSync(join(far, 'register.public'));
   change('MOMO_ADMIN_ALLOW', '');
   const loose = momo('restore', debugging);
   assert.equal(loose.status, 1);
@@ -415,6 +419,9 @@ export async function backupDrill({ version }) {
   const found = momo('restore', last, 'lost');
   assert.match(found.stdout, /删除登记最后一次复制出来是[\s\S]*都已重放/, found.output);
   assert.match(found.stderr, /没有成功的异地备份/);
+  // This one never let anybody in. The one before it did.
+  assert.match(momo('reopen', 'debug').stderr, /不能再按调试开放/);
+  await closed();
   assert.equal(sql("select count(*) from accounts where user_id='local:gone' and deleted_at is not null"), '1');
   assert.equal(kept(), rest);
   // The missing piece can be made while nobody gets in.

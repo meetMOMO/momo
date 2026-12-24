@@ -485,8 +485,7 @@ signup() {
 ${blockers}
 改好 .env 以后要重新部署一次，再来打开。"
       psql "$version" -c "select admin.set_switch('registration',true)" </dev/null >/dev/null
-      # Real people from now on: a restore may no longer open this server the way it opens one for debugging.
-      save public "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+      now_public
       say '邀请注册已打开。拿到邀请码的人可以注册了。以后少了其中一条，新的注册会自动停下。'
       say '提醒：打开前，负责人要按准入清单确认过。'
       ;;
@@ -618,7 +617,7 @@ launch_check() {
   problems=$(launch_problems "$(saved current)") || fail "$problems"
   [ -z "$problems" ] || fail "没有通过，还差：
 $problems"
-  save public "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  now_public
   say '通过。调试开关、模型和后台的访问来源都已收紧。'
   say '提醒：这条命令只看设置。具名人员的签字、评测和值班演练要另外确认。'
 }

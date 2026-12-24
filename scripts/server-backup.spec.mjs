@@ -463,3 +463,57 @@ test('508.4 · 只调试过的服务器恢复以后可以按调试开放', t => 
   assert.ok(!closed(it) && !existsSync(join(it.place, 'state/public')));
   assert.match(output, /千问没有全部放进显卡/);
 });
+
+test('508.4 · 升级以前打开过邀请注册的服务器，恢复更早的备份以后也不能按调试开放', t => {
+  // What `signup open` of an older version left behind is in the database only.
+  const it = server(t);
+  it.answer('missing', gap);
+  it.answer('public', '\n');
+  assert.match(it.run('restore', early(it)).stderr, /读不出现在的数据库[\s\S]*没有恢复/);
+  it.answer('public', 't\n');
+  it.answer('public-after', 'f\n');
+  assert.match(it.run('restore', early(it)).stderr, /没有对外开放/);
+  assert.equal(readFileSync(join(it.place, 'answers/public'), 'utf8'), 'f\n');
+  const { status, stderr } = it.run('reopen', 'debug');
+  assert.equal(status, 1);
+  assert.match(stderr, /不能再按调试开放/);
+  assert.ok(closed(it));
+});
+
+test('508.4 · 换了一台服务器，用 lost 恢复以后，原来对外开放过的也不能按调试开放', t => {
+  const opened = it => {
+    assert.equal(it.run('backup', 'register').status, 0);
+    assert.equal(it.run('signup', 'open').status, 0);
+  };
+  for (const [name, live] of [
+    ['打开了邀请注册', opened],
+    [
+      '打开时正好连不上',
+      it => {
+        writeFileSync(join(it.place, 'down'), '');
+        assert.equal(it.run('signup', 'open').status, 0);
+        rmSync(join(it.place, 'down'));
+        assert.equal(it.run('backup', 'register').status, 0);
+      }
+    ],
+    [
+      '通过了上线检查',
+      it => assert.match(it.run('launch-check').stdout + it.run('backup', 'register').stdout, /^通过/)
+    ],
+    [
+      '升级以前打开过',
+      it => {
+        it.answer('public', 't\n');
+        assert.equal(it.run('backup', 'register').status, 0);
+      }
+    ]
+  ]) {
+    const old = server(t);
+    live(old);
+    const it = server(t, { MOMO_OFFSITE: `ssh://momo@offsite.invalid${old.place}/far` });
+    it.answer('missing', gap);
+    assert.match(it.run('restore', early(it), 'lost').stderr, /没有对外开放/, name);
+    assert.match(it.run('reopen', 'debug').stderr, /不能再按调试开放/, name);
+    assert.ok(closed(it), name);
+  }
+});

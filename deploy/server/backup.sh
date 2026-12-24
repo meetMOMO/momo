@@ -90,13 +90,15 @@ own_register() {
 }
 # Says what went wrong, or nothing.
 copy_register() {
-  local version=$1 head kept note seq digest place='' now
+  local version=$1 head kept note seq digest place='' told='' now
   now=$(clock)
   head=$(psql "$version" -F ' ' -c 'select seq,digest from recovery.head' </dev/null 2>/dev/null) || head=''
   [ -n "$head" ] || { say '读不出数据库里的删除登记' && return; }
   kept=$(saved register)
   # Nothing new, and confirmed within the hour.
   [ "${kept#* }" != "$head" ] || [ $((now - ${kept%% *})) -ge 3600 ] || return 0
+  # Versions before this one did not write down that they let people in.
+  [ "$(was_public "$version" 2>/dev/null)" != t ] || keep_public
   note=$(register_marker) || { say '连不上服务器外的存放位置，删除登记没有复制。原因在 state/offsite.log' && return; }
   # A new, empty server with the old settings would otherwise put its empty register in place of the only full one.
   if [ "$note" = broken ]; then
@@ -122,11 +124,27 @@ copy_register() {
     rm -f state/register.momo
     place='mv -f register.momo.partial register.momo && '
   fi
+  [ ! -f state/public ] || told=" && $(tell_public)"
   # One command for both files, with the note written before either takes its place. Whenever the connection goes, what is
   # over there can still be told from the register of another database.
-  away "echo '$(stamp "$now") $head' >register.checked.partial && ${place}mv -f register.checked.partial register.checked" </dev/null ||
+  away "echo '$(stamp "$now") $head' >register.checked.partial && ${place}mv -f register.checked.partial register.checked$told" </dev/null ||
     { say '删除登记和它的核对记录没有放到服务器外' && return; }
   save register "$now $head"
+}
+# Real people from now on: a restore may no longer open this server the way it opens one for debugging (MOMO-US-508). The
+# other place is told too, for the server that may have to take over from this one. If it cannot be reached now, the
+# register takes it along next time.
+now_public() {
+  keep_public
+  rm -f state/register
+  [ -n "$(offsite_problems)" ] || away "$(tell_public)" </dev/null || true
+}
+keep_public() { [ -f state/public ] || save public "$(date -u +%Y-%m-%dT%H:%M:%SZ)"; }
+tell_public() { say "echo '$(saved public)' >register.public"; }
+# What the database knows about it: signup was opened at some time, or somebody came in with an invitation.
+was_public() {
+  psql "$1" -c "select exists(select 1 from admin.invitations where used>0) or
+    exists(select 1 from admin.audit where action='switch' and target='registration' and detail->>'to'='true')" </dev/null
 }
 # One at a time, or an older copy could land on a newer one.
 register_turn() {
@@ -297,7 +315,7 @@ on_side() {
     dc "$(saved current)" run --rm --no-deps -T -e DATABASE_URL migrate "$@"
 }
 restore() {
-  local version=$1 name=$2 lost=${3:-} file mark base live copy=null marker=null note='' seq digest problem old
+  local version=$1 name=$2 lost=${3:-} file mark base live copy=null marker=null note='' seq digest problem old public=''
   is_backup "$name" || fail '没有这份备份。用 ./momo.sh backup list 看有哪些，写文件名，不带目录。'
   file=backups/$name
   docker run --rm --network none "momo-server:$version" test -f packages/database/dist/replay.js </dev/null 2>/dev/null ||
@@ -317,6 +335,9 @@ $problem"
       read -r _ seq digest <<<"$note"
       marker="{\"seq\":$seq,\"digest\":\"$digest\"}"
     fi
+    # Real people may have been on the server that this one takes over from.
+    public=$(away 'if [ -e register.public ]; then echo t; fi' </dev/null) || fail '连不上服务器外的存放位置。没有开始，服务照常。'
+    [ "$public" != t ] || keep_public
   fi
   if [ ! -f "$file" ]; then
     [ -n "$(setting MOMO_OFFSITE)" ] || fail '没有这份备份。用 ./momo.sh backup list 看有哪些。'
@@ -364,6 +385,14 @@ $problem"
     problem=$(grep -v '^ *$' state/restore.log | tail -n 1) || problem='程序中途停了，没有写原因'
     halt "删除和撤权的登记用不了：$problem"
   fi
+  # Versions before this one did not write down that they let people in, and the backup may be from before. The database
+  # that is about to go knows.
+  public=$(was_public "$version" 2>/dev/null) || public=''
+  if [ "$public" = t ]; then
+    keep_public
+  elif [ "$public" != f ] && [ -z "$lost" ]; then
+    halt '读不出现在的数据库有没有打开过邀请注册。'
+  fi
   say '换上恢复好的数据库…'
   old=momo_before_$mark
   # Both names change together or not at all.
@@ -393,7 +422,7 @@ SQL
 # Opens the service again after a restore. An old backup brings an old state along, so everything is looked at first
 # (MOMO-US-508). `debug` is for a server nobody real has ever used.
 reopen() {
-  local version problems used
+  local version problems public
   version=$(saved current)
   [ -f state/closed ] || fail '服务没有因为恢复关着。看 ./momo.sh status。'
   say '启动程序，先不对外开放…'
@@ -403,8 +432,8 @@ reopen() {
   }
   if [ "$1" = debug ]; then
     [ ! -f state/public ] || fail '这台服务器打开过邀请注册，或者通过过上线检查，不能再按调试开放。服务仍然关着。'
-    used=$(psql "$version" -c 'select exists(select 1 from admin.invitations where used>0)' </dev/null) || used=t
-    [ "$used" = f ] || fail '有人用邀请码注册过，不能再按调试开放。服务仍然关着。'
+    public=$(was_public "$version") || fail '读不出数据库有没有打开过邀请注册，不能按调试开放。服务仍然关着。'
+    [ "$public" = f ] || fail '这个数据库打开过邀请注册，或者有人用邀请码注册过，不能再按调试开放。服务仍然关着。'
   else
     problems=$(launch_problems "$version") || fail "$problems
 服务仍然关着。"
