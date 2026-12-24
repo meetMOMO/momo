@@ -10,6 +10,7 @@ import {
   factKeys,
   factRequest,
   localDate,
+  misstatement,
   multiple,
   preferenceQuestions,
   proposals,
@@ -92,6 +93,15 @@ export async function queueFacts(tx: Transaction, t: Source, list: Proposal[], a
   );
 }
 
+// “说错了，我喜欢的是蓝色” (MOMO-US-119): the value before was never true, so it is not history. Its row keeps the wrong word
+// only so that old messages with it stay out of later prompts.
+export type Misstated = { key: FactKey; value: string };
+export async function retireMisstated(tx: Transaction, t: Source, list: readonly Misstated[]) {
+  for (const { key, value } of list)
+    await tx.execute(sql`update memory_items set retracted=value,value=null,state='ended',corrected_by=${t.id}
+      where user_id=${t.user_id} and kind='fact' and key=${key} and value=${value} and source_no<${t.source_no} and state in ('pending','confirmed')`);
+}
+
 // What a device heard waits for the user, in one item per message (MOMO-US-624). Nothing here changes a saved fact:
 // neither its value nor its interval, and a withdrawal said to a device is not even proposed.
 // Its state while it waits is `collecting`: the version before this one lists everything `proposed` and its page breaks
@@ -157,7 +167,7 @@ export async function memoryList(tx: Transaction, at: Date) {
       Fact & { created_at: string }
     >(sql`select f.created_at,f.key as fact_key,f.item,f.value,f.source_no,f.turn_id,f.state,f.valid_from,f.valid_until,t.conversation_id
     from memory_items f join turns t on t.id=f.turn_id join accounts a on a.user_id=t.user_id join conversations c on c.id=t.conversation_id and c.revoked_at is null
-    where f.kind='fact' and a.memory and a.deleted_at is null and (t.state='committed' or (t.state='removed' and (t.received_at<=now()-interval '90 days' or exists(select 1 from deletions d where d.id=f.retained_by and f.source_no=any(d.sources) and d.fact_key<>f.key and d.fact_key<>'all')))) and t.kind='normal'
+    where f.kind='fact' and not (f.value is null and f.retracted is not null) and a.memory and a.deleted_at is null and (t.state='committed' or (t.state='removed' and (t.received_at<=now()-interval '90 days' or exists(select 1 from deletions d where d.id=f.retained_by and f.source_no=any(d.sources) and d.fact_key<>f.key and d.fact_key<>'all')))) and t.kind='normal'
     order by f.source_no desc,f.item desc`)
   ).rows;
   const seen = new Set<string>();
@@ -303,7 +313,28 @@ export async function buildContext(
   const knownSearches = enabled
     ? new Set(searches.filter(key => facts.some(f => f.fact_key === key && f.active)))
     : temporarySearches();
-  const proposed = proposals(options?.stated ?? t.input, at, knownColor, knownHobbies, knownCity, knownSearches);
+  // “我喜欢的不是紫色，是蓝色” is a correction when 紫色 is what is saved. Said of anything else it is only a sentence.
+  const wrong = enabled && !options?.stated ? misstatement(t.input) : undefined;
+  const savedName = facts.find(f => f.fact_key === 'name' && f.active)?.value;
+  const slipped =
+    !!wrong &&
+    (wrong.slipped ||
+      wrong.denied.some(value => value === savedName || value === knownColor || knownHobbies.has(value)));
+  const said = options?.stated ?? (slipped ? wrong.text : t.input);
+  const proposed = proposals(said, at, knownColor, knownHobbies, knownCity, knownSearches);
+  const misstated: Misstated[] = !slipped
+    ? []
+    : [
+        ...proposed.flatMap(({ key, value }): Misstated[] => {
+          const before = key === 'color' ? knownColor : key === 'name' ? savedName : undefined;
+          return value && before && before !== value ? [{ key, value: before }] : [];
+        }),
+        ...(proposed.some(({ key, value }) => key === 'preference' && value)
+          ? wrong.denied
+              .filter(value => knownHobbies.has(value))
+              .map((value): Misstated => ({ key: 'preference', value }))
+          : [])
+      ];
   // Dates are read against the original message, never the time the task runs.
   const received = new Date(t.message_at ?? t.received_at ?? at);
   const corrected: CityCorrection[] = [];
@@ -335,15 +366,25 @@ export async function buildContext(
   const excludeFromHistory = new Set<FactKey>(keys);
   const revisions = enabled
     ? (
-        await tx.execute<{ retracted: string | null; source_no: number }>(
-          sql`select distinct f.retracted,c.source_no from memory_items f
+        await tx.execute<{ key: FactKey; retracted: string | null; source_no: number }>(
+          sql`select distinct f.key,f.retracted,c.source_no from memory_items f
             join turns c on c.id=f.corrected_by and c.user_id=f.user_id
-            where f.user_id=${t.user_id} and f.kind='fact' and f.key='city'`
+            where f.user_id=${t.user_id} and f.kind='fact'`
         )
       ).rows
     : [];
-  const retracted = revisions.flatMap(row => (row.retracted ? [row.retracted] : []));
-  const lastCityCorrection = revisions.reduce((latest, row) => Math.max(latest, row.source_no), 0);
+  const retracted = revisions.flatMap(row => (row.key === 'city' && row.retracted ? [row.retracted] : []));
+  // Said again after the correction, such a word means something else: “我买了条紫色的裙子”.
+  const wrongUntil = [
+    ...revisions.flatMap(row =>
+      row.key !== 'city' && row.retracted ? [{ value: row.retracted, source: row.source_no }] : []
+    ),
+    ...misstated.map(({ value }) => ({ value, source: t.source_no }))
+  ];
+  const lastCityCorrection = revisions.reduce(
+    (latest, row) => (row.key === 'city' ? Math.max(latest, row.source_no) : latest),
+    0
+  );
   for (const fact of facts) if (fact.latest && (!fact.active || fact.uncertain)) excludeFromHistory.add(fact.fact_key);
   // Even an indirect follow-up can otherwise bring a superseded address back via a prior reply.
   const currentCity = facts.find(f => f.fact_key === 'city' && f.active);
@@ -416,6 +457,7 @@ export async function buildContext(
         : [...knownHobbies];
       const now = new Set([...fresh, ...mine.flatMap(p => (p.value ? [p.value] : []))]);
       for (const p of mine) if (!p.value) now.delete(p.item!);
+      for (const { value } of misstated) now.delete(value);
       const past = [
         ...new Set(candidates.filter(f => !f.active && f.value && !f.overdue && !now.has(f.value)).map(f => f.value!))
       ].reverse();
@@ -486,7 +528,9 @@ export async function buildContext(
     // For a device that may keep things without being told what is already known (MOMO-US-624).
     stated: proposed,
     corrections: corrected,
+    misstated,
     retracted,
+    wrongUntil,
     lastCityCorrection,
     timezone,
     sources: [...sources].sort((x, y) => x - y)

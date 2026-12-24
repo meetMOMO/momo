@@ -236,6 +236,16 @@ export const traitRecord = z.object({
   stability: z.enum(['recurring', 'stated_stable'])
 });
 export const toldProposal = z.object({ facts: z.array(z.object({ key: z.enum(factKeys), value: z.string() })) });
+// “说错了，是下周日” (MOMO-US-119): one saved thing, its value as it stands and what it would become. `label` is what the
+// thing is called. For a note, `before` and `after` are its whole text.
+export const correctionProposal = z.object({
+  of: z.enum(['event', 'person', 'note']),
+  item: id,
+  label: z.string(),
+  field: z.enum(['date', 'title', 'relation', 'name', 'text']),
+  before: z.string(),
+  after: z.string()
+});
 // A rejected or revoked proposal keeps no content, so `proposal` may be null for any kind.
 // `sources` lists every message an item rests on: a trait collects several, a person gains one per learned alias.
 // `subject_id` ties a proposed person change to the confirmed person it changes. `uncertain` marks a trait with
@@ -264,7 +274,8 @@ export const memoryProposal = z.discriminatedUnion('kind', [
     proposal: toldProposal.nullable(),
     device: z.string().nullable().optional(),
     ...proposed
-  })
+  }),
+  z.object({ kind: z.literal('correction'), proposal: correctionProposal.nullable(), ...proposed })
 ]);
 // “About me” (MOMO-US-111 AC5): every confirmed item by category with its sources. The export carries the same view.
 const aboutItem = <P extends z.ZodType>(proposal: P) =>
@@ -284,7 +295,11 @@ export const memoryNote = z.object({
   conversation_id: id,
   created_at: time,
   // When the user reworded it, if ever.
-  edited_at: time.nullable()
+  edited_at: time.nullable(),
+  // Every message it rests on, once it was corrected in a chat (MOMO-US-119).
+  sources: z.array(count).optional(),
+  // Out of use: what it was to become is never kept. The user goes on using it or deletes it.
+  held: z.boolean().optional()
 });
 export const noteSaved = z.object({
   id,
@@ -319,7 +334,9 @@ export const memoryStatus = z.object({
 export const decision = z.object({
   id,
   state: z.string(),
-  proposal: z.union([eventProposal, habitProposal, personRecord, personChange, traitRecord, toldProposal]).nullable(),
+  proposal: z
+    .union([eventProposal, habitProposal, personRecord, personChange, traitRecord, toldProposal, correctionProposal])
+    .nullable(),
   revision
 });
 export const onboardingHintResult = z.object({ show: z.boolean() });

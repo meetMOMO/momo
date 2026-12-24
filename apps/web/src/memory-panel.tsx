@@ -383,6 +383,9 @@ export function MemoryPanel({
                   key={`${note.id}/${note.revision}`}
                   note={note}
                   reword={reword}
+                  decide={action =>
+                    void act(() => api(`/candidates/${note.id}/${action}`, 'POST', { revision: note.revision }))
+                  }
                   forget={() => preview('notes', [], note.id)}
                 />
               ))}
@@ -539,7 +542,7 @@ function Candidates({
               {kind(c)} · {describe(c)}
             </strong>
             <p>
-              {status(c)} · {text.sourceMessage(c.source_no)}
+              {status(c)} · {(c.sources ?? [c.source_no]).map(text.sourceMessage).join(' · ')}
             </p>
           </div>
           <div className="record-actions">
@@ -560,10 +563,12 @@ function Candidates({
 function Note({
   note,
   reword,
+  decide,
   forget
 }: {
   note: MemoryNote;
   reword: (note: MemoryNote, words: string) => Promise<NoteSaved['refused']>;
+  decide: (action: 'confirm' | 'reject') => void;
   forget: () => void;
 }) {
   const language = useUiLanguage();
@@ -583,8 +588,9 @@ function Note({
           </span>
         )}
         {refused && <p role="alert">{text.notes.refused[refused]}</p>}
+        {note.held && <p>{text.notes.held}</p>}
         <p>
-          {text.sourceMessage(note.source_no)} ·{' '}
+          {(note.sources ?? [note.source_no]).map(text.sourceMessage).join(' · ')} ·{' '}
           {new Date(note.created_at).toLocaleDateString(language === 'en' ? 'en-US' : 'zh-CN')}
           {note.edited_at && ` · ${text.notes.reworded}`}
         </p>
@@ -594,10 +600,19 @@ function Note({
         <div>
           {words === undefined ? (
             <>
+              {note.held && (
+                <button className="confirm" onClick={() => decide('confirm')}>
+                  {text.notes.keep}
+                </button>
+              )}
               <button onClick={() => setWords(note.text)}>{text.notes.reword}</button>
-              <button className="forget" onClick={forget}>
-                {text.notes.forget}
-              </button>
+              {note.held ? (
+                <button onClick={() => decide('reject')}>{text.notes.drop}</button>
+              ) : (
+                <button className="forget" onClick={forget}>
+                  {text.notes.forget}
+                </button>
+              )}
             </>
           ) : (
             <>

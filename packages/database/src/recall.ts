@@ -4,6 +4,8 @@ import {
   mayRecallEvent,
   noteLine,
   recallListLimit,
+  relationEn,
+  relationZh,
   withheld,
   type RecallEntry,
   type ReplyLanguage
@@ -11,7 +13,7 @@ import {
 import type { Transaction } from './index.js';
 import { severalPlans } from './candidates.js';
 import { noteList, storedNotes } from './notes.js';
-import { confirmedPeople, relationEn, relationZh, type ConfirmedPerson } from './understanding.js';
+import { confirmedPeople, type ConfirmedPerson } from './understanding.js';
 
 // MOMO-US-118: what a self-hosted model may choose from, and what a reply gets of the things it chose. Both read the
 // same rows under the same conditions, so a thing that was forgotten, withdrawn, ended or is over in between is gone.

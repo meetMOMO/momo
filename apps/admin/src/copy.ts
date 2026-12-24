@@ -183,6 +183,7 @@ export const memoryKinds: Record<string, string> = {
   person: '身边的人',
   trait: '生活习惯',
   told: '说过的话',
+  correction: '等确认的更正',
   note: '让它记住的事'
 };
 export const clients: Record<string, string> = {

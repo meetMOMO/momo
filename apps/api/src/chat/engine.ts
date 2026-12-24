@@ -10,9 +10,11 @@ import {
   proposeTold,
   queueFacts,
   finishAttempt,
+  applyAmend,
   keepNotes,
   noteList,
   notesFor,
+  planAmend,
   planNote,
   recalled,
   recallEntries,
@@ -22,10 +24,13 @@ import {
   syntheticBudget,
   sql,
   staffCanRead,
+  retireMisstated,
+  staleCorrections,
   staleNotes,
   type Attempt,
   type Budget,
   type Database,
+  type AmendPlan,
   type NotePlan,
   type Purpose,
   type Transaction
@@ -54,6 +59,8 @@ import {
   mentionsKeeping,
   messages,
   noteLine,
+  amendReply,
+  mentionsCorrecting,
   noteReply,
   otherSupport,
   productQuestion,
@@ -448,6 +455,8 @@ type Candidate = {
   reflect?: boolean;
   // What the user asked to have remembered (MOMO-US-115).
   note?: NotePlan;
+  // A saved thing the user says is wrong (MOMO-US-119).
+  amend?: AmendPlan;
   // This turn's intent. Stored without text and cleared when the turn is removed.
   intent?: IntentDecision;
 };
@@ -477,7 +486,14 @@ function developerFaultDetail(engine: Engine, turn: Turn): FaultDetail | undefin
 async function localHistory(
   tx: Transaction,
   t: Turn,
-  { keys, excludeFromHistory, retracted, lastCityCorrection, sources }: Awaited<ReturnType<typeof buildContext>>,
+  {
+    keys,
+    excludeFromHistory,
+    retracted,
+    wrongUntil,
+    lastCityCorrection,
+    sources
+  }: Awaited<ReturnType<typeof buildContext>>,
   { historyTurns, historyChars }: Pick<Engine, 'historyTurns' | 'historyChars'>
 ) {
   const recent = await tx.execute<{
@@ -497,7 +513,10 @@ async function localHistory(
       and external_target is not distinct from ${t.external_target}
       and memory_version=${t.memory_version} and data_version=${t.data_version}
       order by source_no desc limit ${historyTurns}`);
-  const stale = await staleNotes(tx, t.conversation_id);
+  const stale = new Set([
+    ...(await staleNotes(tx, t.conversation_id)),
+    ...(await staleCorrections(tx, t.conversation_id))
+  ]);
   const history = [];
   const inputs = [];
   const controlInputs = [];
@@ -535,6 +554,7 @@ async function localHistory(
     // The fact stores only its last wrong value. Earlier city pairs can repeat a prior mistake or stale date.
     if (source_no <= lastCityCorrection && used_keys.includes('city')) continue;
     if (retracted.some(value => input.includes(value) || reply.includes(value))) continue;
+    if (wrongUntil.some(w => source_no <= w.source && (input.includes(w.value) || reply.includes(w.value)))) continue;
     remaining -= input.length + reply.length;
     if (remaining < 0) break;
     history.push({ input, reply });
@@ -621,6 +641,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     saved,
     room,
     note,
+    amend,
     aboutNotes: namedNotes,
     choices
   } = await watch.time('context', () =>
@@ -656,6 +677,16 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       const memoryOn = !!settings?.memory && t.recall;
       // MOMO-US-115: “帮我记住…” from the user's own page or phone. What a device in a room hears has its own rules.
       const asking = personal && t.remember === 'auto' ? await planNote(tx, t, memoryOn, at) : undefined;
+      // MOMO-US-119: “说错了，是下周日” about something that is saved. Asked about first, and changed once the user agrees.
+      const amend =
+        !asking && personal && memoryOn && t.remember === 'auto'
+          ? await planAmend(
+              tx,
+              t,
+              { events: !!settings?.events, people: !!settings?.people, timezone: t.received_timezone },
+              at
+            )
+          : undefined;
       // “以后别老问我问题” is a habit with its own switch and its own confirmation.
       const note =
         asking?.outcome.kind === 'manner' && settings?.reflection && habitRequest(t.input) ? undefined : asking;
@@ -705,7 +736,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       // Reading the notes back is the same, so they are this reply's sources too.
       const savedNotes =
         asked && (everything || (asksOnlyIfRemembered(questionText(t.input)) && !memory.context.length))
-          ? (await noteList(tx)).filter(n => everything || n.conversation_id === t.conversation_id)
+          ? (await noteList(tx)).filter(n => !n.held && (everything || n.conversation_id === t.conversation_id))
           : [];
       for (const { id, source_no } of savedNotes) {
         memory.keys.push(`note:${id}` as FactKey);
@@ -741,6 +772,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
           ...savedNotes.map(({ text }) => ({ key: 'note' as const, value: text }))
         ],
         note,
+        amend,
         aboutNotes: notes.length > 0,
         // What a model of our own may choose from, when there is one to ask and a place left (MOMO-US-118). A listed thing
         // the rules have already found is dropped from its answer below.
@@ -763,6 +795,33 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     return {
       kind: 'normal',
       text: roomReplies[language][room],
+      update: {
+        version: relation.version,
+        agentVersion: relation.agent_version,
+        readAt: relation.read_at,
+        persona,
+        vad,
+        at,
+        tone
+      }
+    };
+  // Whether something was changed is a fact too (MOMO-US-119).
+  if (amend)
+    return {
+      memory: {
+        ...memory,
+        context: [],
+        keys: amend.keys as FactKey[],
+        sources: amend.sources,
+        userName: null,
+        proposals: [],
+        stated: [],
+        corrections: [],
+        misstated: []
+      },
+      amend,
+      kind: 'normal',
+      text: amendReply(language, amend.outcome),
       update: {
         version: relation.version,
         agentVersion: relation.agent_version,
@@ -915,7 +974,10 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       : // MOMO-US-115: a way of asking that no rule knows. Nothing is kept then, and the reply may not say so.
         personal && mentionsKeeping(t.input)
         ? ('unkept' as const)
-        : undefined;
+        : // MOMO-US-119: it corrects something, and nothing that is kept was changed by it.
+          personal && mentionsCorrecting(t.input) && !memory.proposals.length && !memory.corrections.length
+          ? ('unchanged' as const)
+          : undefined;
   const prompt = {
     persona,
     ...expression,
@@ -1056,9 +1118,11 @@ async function commit(engine: Engine, t: Turn, candidate: Candidate, timings: Ti
         // This reply repeats the words, so it goes when they are forgotten. `noted` lets the page lead to them.
         for (const id of ids) candidate.memory!.keys.push(`note:${id}` as FactKey, `noted:${id}` as FactKey);
       }
+      if (candidate.amend && !(await applyAmend(tx, t, candidate.amend, engine.clock()))) throw new Changed();
       if (candidate.memory && t.remember === 'ask') await proposeTold(tx, t, candidate.memory.stated, engine.clock());
       if (candidate.memory && t.remember === 'auto') {
         await queueFacts(tx, t, candidate.memory.proposals, engine.clock());
+        await retireMisstated(tx, t, candidate.memory.misstated);
         await applyCorrections(tx, t, candidate.memory.corrections, candidate.memory.timezone);
       }
       if (candidate.reflect)

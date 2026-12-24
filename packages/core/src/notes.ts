@@ -300,6 +300,8 @@ export function noteRequest(input: string): NoteRequest | undefined {
   }
   // “能帮我记住我怕狗吗” is a request, and its 吗 belongs to the asking.
   const asked = /^(?:你|您|momo|那|请)*(?:能|可以|可不可以|能不能)/i.test(clauses[at]!.text);
+  // “Remember the sunset we watched?” asks whether Momo does.
+  if (!polite && !asked && /[?？]\s*$/.test(text.slice(from, to))) return;
   const said = tidy(asked ? text.slice(from, to).replace(/[吗么][?？]?$/, '') : text.slice(from, to));
   const plainSaid = said.replaceAll('：', ':');
   if (!said || new RegExp(`^${zh ? pointer : enPointer}$`, 'i').test(plainSaid)) return { kind: 'previous' };
@@ -310,9 +312,12 @@ export function noteRequest(input: string): NoteRequest | undefined {
   return problem ? { kind: problem } : { kind: 'note', text: said };
 }
 // A message that speaks of remembering without a rule having caught it. A reply may then not claim that it was kept.
+// “还记得……吗” asks about something from before and keeps nothing either way.
+const recalling =
+  /(?:还|记不)记得|(?<![能会要]|可以|帮我|请)记得[^。！!?？\n]*(?:吗|么|[?？])|\b(?:do|did|don['’]?t) you (?:still |even )?remember\b|^\s*remember\b[^.!?\n]*\?/gi;
 export const mentionsKeeping = (input: string) =>
   /记(?:住|下|着|得|好|录|上|牢|到|一|个|[\s:：])|寄一下|留个?底|存一下|别忘|\b(?:rem(?:em)?ber|notes?|jot|save|keep|store|write (?:this|that|it) down|do(?:n['’]?t| not) forget)\b/i.test(
-    input
+    input.replace(recalling, ' ')
   );
 
 // ── “帮我记住这个” ─────────────────────────────────────────────────────────────────────────────────────────────

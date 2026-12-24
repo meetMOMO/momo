@@ -309,6 +309,13 @@ const misstated = [
   ),
   new RegExp(`^我?(?:不是住在|不是搬到|没有搬到)${cityName}[，,](?:而)?是(?:住在|搬到)?${cityName}[。！!]?$`, 'u')
 ];
+// “说错了，是湖州不是杭州” says the right one first.
+const misstatedAfter = new RegExp(
+  `^我?(?:刚才|之前|上次)?(?:说错了|口误了?|更正一下|纠正一下)[，,:：]*(?:我)?(?:其实|应该)?(?:是)?(?:住在|在)?${cityName}[，,]?(?:而|并)?不是(?:住在|在)?${cityName}[。！!]?$`,
+  'u'
+);
+// “我喜欢的”, “下周去湖州” and the like are not the name of a place.
+const notPlace = /我|喜欢|叫|的|不|^(?:在|去|到|来|回|住)|[去到]/;
 
 // Partial dates use the year of the original message. A future day never rolls back to the preceding year.
 export function cityDate(input: string, today: string) {
@@ -334,8 +341,18 @@ export function corrections(input: string, at: Date, timezone?: string | null): 
   for (const pattern of misstated) {
     const m = text.match(pattern);
     // Any short phrase fits. Only the new value is checked, so a date stored as a city earlier can still be repaired.
-    if (m && m[1] !== m[2] && !timeWord.test(m[2]!)) return [{ kind: 'value', wrong: m[1]!, value: m[2]! }];
+    if (m && m[1] !== m[2] && !timeWord.test(m[2]!) && !notPlace.test(m[1]!) && !notPlace.test(m[2]!))
+      return [{ kind: 'value', wrong: m[1]!, value: m[2]! }];
   }
+  const after = text.match(misstatedAfter);
+  if (
+    after &&
+    after[1] !== after[2] &&
+    !timeWord.test(after[1]!) &&
+    !notPlace.test(after[1]!) &&
+    !notPlace.test(after[2]!)
+  )
+    return [{ kind: 'value', wrong: after[2]!, value: after[1]! }];
   if (!timezone) return [];
   const numbered = text.match(numberedMove);
   if (numbered) {

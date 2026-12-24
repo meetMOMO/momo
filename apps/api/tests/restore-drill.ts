@@ -162,7 +162,8 @@ if (action === 'close') {
     assert.deepEqual(await rows(sql`select seq::int,digest from recovery.head`), [head]);
     assert.deepEqual(await colors(), [otherColor]);
     assert.equal((await rows(sql`select * from outbox where operation in ('online','external','backup')`)).length, 12);
-    // 115: of the two things this account asked to have remembered, one was forgotten after the snapshot.
+    // 115 and 119: of the three things this account asked to have remembered, one was forgotten after the snapshot and one
+    // was corrected. The register does not have the new value, so the wrong one goes instead of coming back as true.
     assert.deepEqual(await rows(sql`select value from memory_items where kind='note' order by value`), [
       { value: '我周末常去河边跑步' }
     ]);
@@ -341,12 +342,13 @@ if (action === 'close') {
           assert.deepEqual(await query(sql`select source_no from memory_sources`), [{ source_no: 2 }]);
         }
         if (user === 'noted') {
-          // The synthetic chat keeps nothing on request, so the two are written as the personal chat would.
+          // The synthetic chat keeps nothing on request, so the three are written as the personal chat would.
           await send('我周末常去河边跑步');
           await send('我养了两盆茉莉');
+          await send('我每周二上陶艺课');
           await query(sql`insert into memory_items(user_id,turn_id,source_no,kind,key,value,state,consent_version,data_version)
             select t.user_id,t.id,t.source_no,'note','note/0',t.input,'kept',t.memory_version,t.data_version from turns t where t.source_no>1`);
-          assert.equal((await query(sql`select id from memory_items where kind='note'`)).length, 2);
+          assert.equal((await query(sql`select id from memory_items where kind='note'`)).length, 3);
         }
         // 012: feedback with a consenting note is in the snapshot. A later deletion removes the reply, and replaying
         // that deletion on the restored copy must take the feedback with it. The control keeps its own.
@@ -455,6 +457,16 @@ if (action === 'close') {
           const target = { key: 'notes', item: notes.find(note => note.text.includes('茉莉')).id };
           const { revision } = await (await request('/deletions/preview', 'POST', target)).json();
           assert.equal((await request('/deletions', 'POST', { ...target, revision })).status, 201);
+          // 119: another one was wrong and is corrected. The backup still has the old value.
+          await query(sql`insert into memory_items(user_id,turn_id,source_no,kind,key,subject_id,proposal,state,consent_version,data_version)
+            select m.user_id,turn_id,m.source_no,'correction','correction/'||id,id,jsonb_build_object('of','note','item',id,'label',value,
+              'field','text','before',value,'after','我每周四上陶艺课','revision',revision),'collecting',consent_version,a.data_version
+            from memory_items m join accounts a using (user_id) where kind='note' and value like '%陶艺%'`);
+          const { candidates } = await (await request('/memory')).json();
+          const { id, revision: shown } = candidates.find(item => item.kind === 'correction');
+          assert.equal((await request(`/candidates/${id}/confirm`, 'POST', { revision: shown })).status, 200);
+          const corrected = (await (await request('/memory')).json()).notes.map(note => note.text);
+          assert.deepEqual(corrected.toSorted(), ['我周末常去河边跑步', '我每周四上陶艺课'].toSorted());
         }
         if (user === 'city' || user === 'all' || user === 'color') {
           const { revision } = await (await request('/deletions/preview', 'POST', { key: user })).json();
@@ -526,6 +538,7 @@ if (action === 'close') {
           );
           const file = await download();
           assert.doesNotMatch(file, /茉莉/);
+          assert.doesNotMatch(JSON.stringify(JSON.parse(file).notes), /陶艺/);
           assert.match(file, /河边跑步/);
         }
         if (user === 'reopened') {

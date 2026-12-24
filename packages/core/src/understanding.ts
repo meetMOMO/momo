@@ -263,7 +263,7 @@ const recurring =
 
 // A new relation or trait needs a word in the user's own text that supports it. A small model otherwise attaches
 // any label to any sentence; the evidence check alone cannot tell (MOMO-US-209 first run, qwen3:1.7b).
-const relationCues: Record<RelationType, RegExp> = {
+export const relationCues: Record<RelationType, RegExp> = {
   father: /爸|父亲|\b(?:dad|father|papa)\b/i,
   mother: /妈|母亲|\b(?:mom|mum|mother|mama)\b/i,
   partner:
@@ -282,6 +282,45 @@ const relationCues: Record<RelationType, RegExp> = {
   roommate: /室友|舍友|合租|\b(?:roommate|flatmate|housemate)\b/i,
   neighbor: /邻居|\bneighbou?r\b/i,
   pet: /猫|狗|宠物|兔|鸟|鱼|仓鼠|龟|\b(?:cat|dog|pet|kitten|puppy|rabbit|bird|fish|hamster|turtle)\b/i
+};
+// How a stored relation is named in a reply or in what a model is given.
+export const relationZh: Record<RelationType, string> = {
+  father: '爸爸',
+  mother: '妈妈',
+  partner: '伴侣',
+  child: '孩子',
+  sibling: '兄弟姐妹',
+  grandparent: '祖辈',
+  relative: '亲戚',
+  friend: '朋友',
+  ex: '前任',
+  colleague: '同事',
+  manager: '上司',
+  report: '下属',
+  classmate: '同学',
+  teacher: '老师',
+  roommate: '室友',
+  neighbor: '邻居',
+  pet: '宠物'
+};
+export const relationEn: Record<RelationType, string> = {
+  father: 'father',
+  mother: 'mother',
+  partner: 'partner',
+  child: 'child',
+  sibling: 'sibling',
+  grandparent: 'grandparent',
+  relative: 'relative',
+  friend: 'friend',
+  ex: 'ex-partner',
+  colleague: 'colleague',
+  manager: 'manager',
+  report: 'direct report',
+  classmate: 'classmate',
+  teacher: 'teacher',
+  roommate: 'roommate',
+  neighbor: 'neighbor',
+  pet: 'pet'
 };
 const traitCues: Record<TraitCategory, RegExp> = {
   routine:

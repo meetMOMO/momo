@@ -435,7 +435,8 @@ export const memoryItems = pgTable(
     correctedBy: uuid('corrected_by'),
     // The misstated value, kept only so old replies that repeat it stay out of later prompts.
     retracted: text(),
-    // The confirmed person a proposed alias or end refers to, or the person a merged one went into.
+    // The confirmed person a proposed alias or end refers to, or the person a merged one went into. For a correction, the
+    // thing it corrects: once confirmed it holds no content and only says which message that thing also rests on.
     subjectId: uuid('subject_id').references((): AnyPgColumn => memoryItems.id, { onDelete: 'cascade' })
   },
   t => [
@@ -474,15 +475,15 @@ export const memoryItems = pgTable(
       .on(t.userId, t.key)
       .where(sql`kind = 'trait' and state in ('collecting','proposed','confirmed')`),
     index('memory_subject').on(t.subjectId),
-    check('memory_kind', sql`${t.kind} in ('fact','event','habit','person','trait','told','note')`),
+    check('memory_kind', sql`${t.kind} in ('fact','event','habit','person','trait','told','note','correction')`),
     check(
       'memory_state',
-      sql`(${t.kind} = 'fact' and ${t.state} in (${factStates}) and ${t.validFrom} is not null) or (${t.kind} not in ('fact','note') and ${t.state} in (${proposalStates})) or (${t.kind} in ('trait','told') and ${t.state} = 'collecting') or (${t.kind} = 'note' and ${t.state} = 'kept')`
+      sql`(${t.kind} = 'fact' and ${t.state} in (${factStates}) and ${t.validFrom} is not null) or (${t.kind} not in ('fact','note') and ${t.state} in (${proposalStates})) or (${t.kind} in ('trait','told','correction') and ${t.state} = 'collecting') or (${t.kind} = 'note' and ${t.state} in ('kept','held')) or (${t.kind} = 'event' and ${t.state} = 'held')`
     ),
     // What the user asked to have remembered (MOMO-US-115): their words, never empty and never cut. Its state is its own,
     // so the version before this one, which does not know the kind, never lists it.
     check('memory_note', sql`${t.kind} <> 'note' or char_length(${t.value}) between 1 and 100`),
-    check('memory_subject_kind', sql`${t.subjectId} is null or ${t.kind} = 'person'`)
+    check('memory_subject_kind', sql`${t.subjectId} is null or ${t.kind} in ('person','correction')`)
   ]
 ).enableRLS();
 

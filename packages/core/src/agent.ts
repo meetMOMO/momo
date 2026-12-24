@@ -15,7 +15,7 @@ export const defaultManner = {
   ],
   note: '例子只说明分寸。不要照抄例子里的句子，也不要每次用同一个开头。'
 };
-export const localPersona = (revision: number) => `momo-local-9/${revision}`;
+export const localPersona = (revision: number) => `momo-local-10/${revision}`;
 export const defaultAgent: Agent = { name: 'Momo', description: '', style: '' };
 // Stable role fallback used whenever long-term memory is disabled or no learned value exists.
 export const defaultCompanionFavoriteColor = '蓝色';

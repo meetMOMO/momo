@@ -5160,6 +5160,140 @@
                               "decided_at",
                               "expired"
                             ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "correction"
+                              },
+                              "proposal": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "of": {
+                                        "type": "string",
+                                        "enum": [
+                                          "event",
+                                          "person",
+                                          "note"
+                                        ]
+                                      },
+                                      "item": {
+                                        "type": "string",
+                                        "format": "uuid"
+                                      },
+                                      "label": {
+                                        "type": "string"
+                                      },
+                                      "field": {
+                                        "type": "string",
+                                        "enum": [
+                                          "date",
+                                          "title",
+                                          "relation",
+                                          "name",
+                                          "text"
+                                        ]
+                                      },
+                                      "before": {
+                                        "type": "string"
+                                      },
+                                      "after": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "of",
+                                      "item",
+                                      "label",
+                                      "field",
+                                      "before",
+                                      "after"
+                                    ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "state": {
+                                "type": "string"
+                              },
+                              "revision": {
+                                "type": "integer",
+                                "description": "改动时要带上看到的版本号，对不上就返回 changed"
+                              },
+                              "source_no": {
+                                "type": "integer"
+                              },
+                              "conversation_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "created_at": {
+                                "type": "string",
+                                "description": "ISO 8601 时间",
+                                "examples": [
+                                  "2026-12-24T08:00:00.000Z"
+                                ]
+                              },
+                              "decided_at": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "description": "ISO 8601 时间",
+                                    "examples": [
+                                      "2026-12-24T08:00:00.000Z"
+                                    ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "expired": {
+                                "type": "boolean"
+                              },
+                              "sources": {
+                                "type": "array",
+                                "items": {
+                                  "type": "integer"
+                                }
+                              },
+                              "subject_id": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "uncertain": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "proposal",
+                              "id",
+                              "state",
+                              "revision",
+                              "source_no",
+                              "conversation_id",
+                              "created_at",
+                              "decided_at",
+                              "expired"
+                            ]
                           }
                         ]
                       }
@@ -5542,6 +5676,15 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "sources": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer"
+                            }
+                          },
+                          "held": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -6452,6 +6595,50 @@
                               "required": [
                                 "facts"
                               ]
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "of": {
+                                  "type": "string",
+                                  "enum": [
+                                    "event",
+                                    "person",
+                                    "note"
+                                  ]
+                                },
+                                "item": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "label": {
+                                  "type": "string"
+                                },
+                                "field": {
+                                  "type": "string",
+                                  "enum": [
+                                    "date",
+                                    "title",
+                                    "relation",
+                                    "name",
+                                    "text"
+                                  ]
+                                },
+                                "before": {
+                                  "type": "string"
+                                },
+                                "after": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "of",
+                                "item",
+                                "label",
+                                "field",
+                                "before",
+                                "after"
+                              ]
                             }
                           ]
                         },
@@ -6920,6 +7107,50 @@
                               },
                               "required": [
                                 "facts"
+                              ]
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "of": {
+                                  "type": "string",
+                                  "enum": [
+                                    "event",
+                                    "person",
+                                    "note"
+                                  ]
+                                },
+                                "item": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "label": {
+                                  "type": "string"
+                                },
+                                "field": {
+                                  "type": "string",
+                                  "enum": [
+                                    "date",
+                                    "title",
+                                    "relation",
+                                    "name",
+                                    "text"
+                                  ]
+                                },
+                                "before": {
+                                  "type": "string"
+                                },
+                                "after": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "of",
+                                "item",
+                                "label",
+                                "field",
+                                "before",
+                                "after"
                               ]
                             }
                           ]
@@ -7390,6 +7621,50 @@
                               "required": [
                                 "facts"
                               ]
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "of": {
+                                  "type": "string",
+                                  "enum": [
+                                    "event",
+                                    "person",
+                                    "note"
+                                  ]
+                                },
+                                "item": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "label": {
+                                  "type": "string"
+                                },
+                                "field": {
+                                  "type": "string",
+                                  "enum": [
+                                    "date",
+                                    "title",
+                                    "relation",
+                                    "name",
+                                    "text"
+                                  ]
+                                },
+                                "before": {
+                                  "type": "string"
+                                },
+                                "after": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "of",
+                                "item",
+                                "label",
+                                "field",
+                                "before",
+                                "after"
+                              ]
                             }
                           ]
                         },
@@ -7859,6 +8134,50 @@
                               "required": [
                                 "facts"
                               ]
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "of": {
+                                  "type": "string",
+                                  "enum": [
+                                    "event",
+                                    "person",
+                                    "note"
+                                  ]
+                                },
+                                "item": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "label": {
+                                  "type": "string"
+                                },
+                                "field": {
+                                  "type": "string",
+                                  "enum": [
+                                    "date",
+                                    "title",
+                                    "relation",
+                                    "name",
+                                    "text"
+                                  ]
+                                },
+                                "before": {
+                                  "type": "string"
+                                },
+                                "after": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "of",
+                                "item",
+                                "label",
+                                "field",
+                                "before",
+                                "after"
+                              ]
                             }
                           ]
                         },
@@ -8327,6 +8646,50 @@
                               },
                               "required": [
                                 "facts"
+                              ]
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "of": {
+                                  "type": "string",
+                                  "enum": [
+                                    "event",
+                                    "person",
+                                    "note"
+                                  ]
+                                },
+                                "item": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "label": {
+                                  "type": "string"
+                                },
+                                "field": {
+                                  "type": "string",
+                                  "enum": [
+                                    "date",
+                                    "title",
+                                    "relation",
+                                    "name",
+                                    "text"
+                                  ]
+                                },
+                                "before": {
+                                  "type": "string"
+                                },
+                                "after": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "of",
+                                "item",
+                                "label",
+                                "field",
+                                "before",
+                                "after"
                               ]
                             }
                           ]
@@ -9067,6 +9430,50 @@
                               },
                               "required": [
                                 "facts"
+                              ]
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "of": {
+                                  "type": "string",
+                                  "enum": [
+                                    "event",
+                                    "person",
+                                    "note"
+                                  ]
+                                },
+                                "item": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "label": {
+                                  "type": "string"
+                                },
+                                "field": {
+                                  "type": "string",
+                                  "enum": [
+                                    "date",
+                                    "title",
+                                    "relation",
+                                    "name",
+                                    "text"
+                                  ]
+                                },
+                                "before": {
+                                  "type": "string"
+                                },
+                                "after": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "of",
+                                "item",
+                                "label",
+                                "field",
+                                "before",
+                                "after"
                               ]
                             }
                           ]

@@ -335,6 +335,7 @@ export type PersonRecord = Out<'personRecord'>;
 export type PersonChange = Out<'personChange'>;
 export type TraitRecord = Out<'traitRecord'>;
 export type ToldProposal = Out<'toldProposal'>;
+export type CorrectionProposal = Out<'correctionProposal'>;
 export type MemoryProposal = Out<'memoryProposal'>;
 export type AboutMe = Out<'aboutMe'>;
 export type MemoryNote = Out<'memoryNote'>;
@@ -373,7 +374,7 @@ export type ModelResponse =
 
 // MOMO-US-113: what waits for the user's decision, by category. Only `proposed` items count, the same ones the memory
 // page lists under "changes to review". `first` is the newest item of the category, where the notice leads to.
-export const reviewKinds = ['event', 'habit', 'person', 'trait', 'told'] as const;
+export const reviewKinds = ['event', 'habit', 'person', 'trait', 'told', 'correction'] as const;
 export type ReviewKind = (typeof reviewKinds)[number];
 export type PendingReview = {
   total: number;

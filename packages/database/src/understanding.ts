@@ -9,6 +9,8 @@ import {
   recalledPerReply,
   personLabelAllowed,
   personProfileAllowed,
+  relationEn,
+  relationZh,
   traitReady,
   traitUncertain,
   validateExtraction,
@@ -381,6 +383,32 @@ export async function correctedCities(tx: Transaction, user: string, sources: re
   ).rows.map(r => r.source_no);
 }
 
+// Plans, people and notes that go when these messages do: the ones said there, the ones corrected there (MOMO-US-119),
+// and a plan with a new date whose title comes from one of those.
+export async function dependents(tx: Transaction, user: string, sources: readonly number[]) {
+  if (!sources.length) return [];
+  return (
+    await tx.execute<{ id: string; kind: string }>(sql`with recursive gone as (
+      select m.id,m.kind from memory_items m where m.user_id=${user} and m.kind in ('event','person','note') and (m.source_no=any(${numbers(sources)})
+        or exists(select 1 from memory_items c where c.subject_id=m.id and c.kind='correction' and c.state='confirmed' and c.source_no=any(${numbers(sources)})))
+      union select m.id,m.kind from memory_items m join gone g on m.user_id=${user} and m.kind='event' and m.proposal->>'replaces'=g.id::text)
+      select id,kind from gone order by id`)
+  ).rows;
+}
+// Before anything else is deleted, since the link to a correction goes with what it corrected.
+export async function dropDependents(tx: Transaction, user: string, sources: readonly number[]) {
+  const ids = (await dependents(tx, user, sources)).map(({ id }) => id);
+  if (ids.length)
+    await tx.execute(
+      sql`delete from memory_items where user_id=${user} and id=any(${sql`${`{${ids.join(',')}}`}::uuid[]`})`
+    );
+  // What is still waiting for an answer, or was about something that stays.
+  if (sources.length)
+    await tx.execute(
+      sql`delete from memory_items where user_id=${user} and kind='correction' and source_no=any(${numbers(sources)})`
+    );
+}
+
 // What a deletion of the given source messages takes with it. A person goes with its own source, and an alias
 // with the message it was learned from. A trait goes when no source remains; with some left, it moves to the
 // earliest one, and an unconfirmed trait goes back to collecting if the rest no longer meets the evidence rule.
@@ -471,11 +499,14 @@ export async function removeConversationMemory(tx: Transaction, user: string, co
   ).rows.map(r => r.source_no);
   const nos = numbers(sources);
   const cities = await correctedCities(tx, user, sources);
-  const derived = (
-    await tx.execute<{ key: string }>(sql`select kind||':'||id as key from memory_items m where user_id=${user} and (
-      (kind in ('event','person','note') and source_no=any(${nos}))
-      or (kind='trait' and not exists(select 1 from memory_sources s where s.item_id=m.id and not s.source_no=any(${nos}))))`)
-  ).rows.map(r => r.key);
+  const derived = [
+    ...(await dependents(tx, user, sources)).map(({ id, kind }) => `${kind}:${id}`),
+    ...(
+      await tx.execute<{ key: string }>(sql`select kind||':'||id as key from memory_items m where user_id=${user}
+        and kind='trait' and not exists(select 1 from memory_sources s where s.item_id=m.id and not s.source_no=any(${nos}))`)
+    ).rows.map(r => r.key)
+  ];
+  await dropDependents(tx, user, sources);
   await tx.execute(
     sql`delete from memory_items where user_id=${user} and kind in ('fact','event','habit','told','note') and (turn_id in(select id from turns where user_id=${user} and conversation_id=${conversation}) or corrected_by in(select id from turns where user_id=${user} and conversation_id=${conversation}))`
   );
@@ -498,44 +529,6 @@ export async function removeConversationMemory(tx: Transaction, user: string, co
 }
 
 // ── Context ──────────────────────────────────────────────────────────────────────────────────────────────────
-export const relationZh: Record<RelationType, string> = {
-  father: '爸爸',
-  mother: '妈妈',
-  partner: '伴侣',
-  child: '孩子',
-  sibling: '兄弟姐妹',
-  grandparent: '祖辈',
-  relative: '亲戚',
-  friend: '朋友',
-  ex: '前任',
-  colleague: '同事',
-  manager: '上司',
-  report: '下属',
-  classmate: '同学',
-  teacher: '老师',
-  roommate: '室友',
-  neighbor: '邻居',
-  pet: '宠物'
-};
-export const relationEn: Record<RelationType, string> = {
-  father: 'father',
-  mother: 'mother',
-  partner: 'partner',
-  child: 'child',
-  sibling: 'sibling',
-  grandparent: 'grandparent',
-  relative: 'relative',
-  friend: 'friend',
-  ex: 'ex-partner',
-  colleague: 'colleague',
-  manager: 'manager',
-  report: 'direct report',
-  classmate: 'classmate',
-  teacher: 'teacher',
-  roommate: 'roommate',
-  neighbor: 'neighbor',
-  pet: 'pet'
-};
 const historyCue = /以前|之前|上次|过去|曾经|前任|分手|\b(?:before|used to|previous|former|ex)\b/i;
 // The people this message names, with only a name and a relation. One label naming several people adds no
 // identity: the reply asks which one is meant (as with several plans, MOMO-US-106 AC6). An ended relation is

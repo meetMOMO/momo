@@ -55,6 +55,10 @@ export const memoryCopy = {
       text: '内容',
       reworded: '你改写过',
       forget: '忘记这条',
+      // Its new content is of a kind that is never kept (MOMO-US-119).
+      held: '你后来改成的内容属于不保存的那类，没有记下。这条先停用，等你决定。',
+      keep: '继续用这条',
+      drop: '删掉这条',
       refused: {
         sensitive: '没有改。健康、财务、证件、联系方式这类敏感信息不保存。',
         rules: '没有改。我遵守的规则不会因为这里的一句话改变。',
@@ -67,7 +71,7 @@ export const memoryCopy = {
     sourceMessage: (number: number) => `来源消息 #${number}`,
     viewConversation: '查看来源会话',
     forget: (name: string) => `忘记${name}`,
-    correctionHint: '要更正记录，可在对话中提供新事实，例如「我搬到杭州了」。',
+    correctionHint: '要更正记录，可以在聊天里直接说，例如「我搬到杭州了」或「说错了，面试是下周日」。',
     createExport: '创建导出',
     downloadExport: '下载 JSON · 24 小时内有效',
     deleteAll: '删除全部数据',
@@ -162,6 +166,9 @@ export const memoryCopy = {
       text: 'Words',
       reworded: 'reworded by you',
       forget: 'Forget this',
+      held: 'What you changed it to is of a kind I never keep, so it was not saved. This one is out of use until you decide.',
+      keep: 'Keep using it',
+      drop: 'Delete it',
       refused: {
         sensitive:
           'Not changed. Sensitive information such as health, finances, identity numbers or contact details is not kept.',
@@ -175,7 +182,8 @@ export const memoryCopy = {
     sourceMessage: (number: number) => `Source message #${number}`,
     viewConversation: 'View source',
     forget: (name: string) => `Forget ${name}`,
-    correctionHint: 'To correct a record, share a new fact in chat, such as “I moved to Hangzhou.”',
+    correctionHint:
+      'To correct a record, just say so in chat, such as “I moved to Hangzhou” or “I got it wrong, the interview is next Sunday.”',
     createExport: 'Create export',
     downloadExport: 'Download JSON · valid for 24 hours',
     deleteAll: 'Delete all data',

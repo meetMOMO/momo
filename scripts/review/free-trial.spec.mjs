@@ -13,7 +13,7 @@ function rules() {
     { alias: 'P2', outsideDevelopment: false },
     { alias: 'P3', outsideDevelopment: true }
   ];
-  Object.assign(sheet.config, { build: 'a12', model: 'test:1', persona: 'momo-local-9/0' });
+  Object.assign(sheet.config, { build: 'a12', model: 'test:1', persona: 'momo-local-10/0' });
   sheet.config.switches.memory = 'on';
   Object.assign(sheet.rules, { continue: '多数人主动回来', adjust: '只有一两人回来', stop: '无人主动回来' });
   return sheet;
@@ -21,7 +21,7 @@ function rules() {
 function person(alias, plan = ['self', 'self', 'self', 'prompted', 'no', 'self', 'self']) {
   const r = createRecord(alias);
   Object.assign(r, { batch: 'free-1' });
-  Object.assign(r.config, { build: 'a12', model: 'test:1', persona: 'momo-local-9/0' });
+  Object.assign(r.config, { build: 'a12', model: 'test:1', persona: 'momo-local-10/0' });
   r.rows.forEach((d, i) => {
     const opened = plan[i];
     Object.assign(d, {

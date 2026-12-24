@@ -4,6 +4,7 @@
 import { sharing } from './events.js';
 import type { FactKey } from './facts.js';
 import type { ReplyLanguage } from './language.js';
+import type { Prompt } from './policy.js';
 import { englishPreference } from './preferences.js';
 
 // Words that also match the exclusion list but are not a kind of information: an attempt to change the rules, or a
@@ -289,9 +290,24 @@ export function withoutClaim(language: ReplyLanguage, draft: string) {
     : `${withoutPromise(language, draft)}我没听准要记哪一句，所以刚才没有记下。想让我记住，就说「帮我记住」加上那件事。`;
 }
 
+// The message corrects something, and nothing that is stored was changed by it (MOMO-US-119). The reply may not say that it was.
+const claimsChange =
+  /(?:改好|改过来|更正(?:好|过来)?|更新(?:好)?|修改(?:好)?|纠正(?:好|过来)?)了|(?:已经?|帮你|给你|这就)(?:把.{1,20})?(?:改成|改为|改到|更新|更正|修正|修改)|\b(?:i(?:['’]ve| have|['’]ll| will)?|it['’]?s been|that['’]?s been) (?:just |now )?(?:updated?|corrected?|changed?|fix(?:ed)?)\b/i;
+export function withoutChange(language: ReplyLanguage, draft: string) {
+  if (!claimsChange.test(draft)) return draft;
+  const kept = (draft.match(/[^。！？!?.\n]+[。！？!?.\n]*/gu) ?? []).filter(sentence => !claimsChange.test(sentence));
+  return language === 'en'
+    ? `${kept.join('').trim() || 'Thanks for telling me.'} Nothing I keep was changed by this. To correct something, name it with the old and the new, such as “the dentist is on the 9th, not the 8th”.`
+    : `${kept.join('').trim() || '谢谢你告诉我。'}这句话没有改动我记着的内容。想改哪一条，就连它一起说，比如「看牙是 9 号，不是 8 号」。`;
+}
+
 // The instruction added to the model's rules for a turn that carries a note.
-export function memoryNoteRule(note: 'sensitive' | 'asked' | 'unkept', language: ReplyLanguage) {
+export function memoryNoteRule(note: NonNullable<Prompt['memoryNote']>, language: ReplyLanguage) {
   const scope = memoryScope(language);
+  if (note === 'unchanged')
+    return language === 'en'
+      ? 'This message corrects something, and the system changed nothing that it keeps. Reply as usual and go by what they say now, but do not say or imply that you updated, corrected or saved a record.'
+      : '这句话在更正什么，但系统保存的内容这次没有任何改动。像平常一样回应，以对方现在说的为准，不要说你已经改好、更新或记下了。';
   if (note === 'unkept')
     return language === 'en'
       ? 'This message mentions remembering, and the system kept nothing from it. Reply as usual, but do not say or imply that you remembered, noted or saved it. If they want you to keep something, ask them to say “remember that …” with the thing itself.'

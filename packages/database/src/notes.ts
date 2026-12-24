@@ -19,13 +19,23 @@ import type { Source } from './memory.js';
 // in as its source, so forgetting, exporting and restoring go the way of every other kind.
 export async function noteList(tx: Transaction): Promise<MemoryNote[]> {
   return (
-    await tx.execute<MemoryNote>(sql`select m.id,m.value as text,m.revision,m.source_no,t.conversation_id,m.created_at,m.decided_at as edited_at
+    await tx.execute<
+      MemoryNote & { held: boolean; corrected: number[] | null }
+    >(sql`select m.id,m.value as text,m.revision,m.source_no,t.conversation_id,m.created_at,m.decided_at as edited_at,m.state='held' as held,
+      (select array_agg(c.source_no order by c.source_no) from memory_items c where c.subject_id=m.id and c.kind='correction' and c.state='confirmed') as corrected
       from memory_items m join turns t on t.id=m.turn_id join accounts a on a.user_id=m.user_id
       where m.kind='note' and a.memory and a.deleted_at is null order by m.created_at desc,m.source_no desc,m.key`)
-  ).rows;
+  ).rows.map(({ held, corrected, ...note }) => ({
+    ...note,
+    ...(corrected ? { sources: [note.source_no, ...corrected] } : {}),
+    ...(held ? { held } : {})
+  }));
 }
+// What a reply may use. One that is out of use waits for the user on the memory page (MOMO-US-119).
 export const storedNotes = (notes: readonly MemoryNote[]): StoredNote[] =>
-  notes.map(({ id, text, source_no, created_at }) => ({ id, text, source: source_no, at: new Date(created_at) }));
+  notes
+    .filter(({ held }) => !held)
+    .map(({ id, text, source_no, created_at }) => ({ id, text, source: source_no, at: new Date(created_at) }));
 // The notes this message is about, best match first.
 export async function notesFor(tx: Transaction, input: string, limit: number) {
   return matchingNotes(input, storedNotes(await noteList(tx))).slice(0, limit);
@@ -41,10 +51,10 @@ export type NotePlan = {
 };
 
 // The user's last message in this conversation, under the same consent and data versions.
-async function said(tx: Transaction, t: Source, before: number) {
+export async function said(tx: Transaction, t: Source, before: number) {
   return (
-    await tx.execute<{ id: string; input: string; source_no: number }>(
-      sql`select id,input,source_no from turns where user_id=${t.user_id} and conversation_id=${t.conversation_id} and state='committed' and kind='normal'
+    await tx.execute<{ id: string; input: string; source_no: number; received_at: string; message_at: string | null }>(
+      sql`select id,input,source_no,received_at,message_at from turns where user_id=${t.user_id} and conversation_id=${t.conversation_id} and state='committed' and kind='normal'
         and removed_at is null and memory_version=${t.memory_version} and data_version=${t.data_version} and source_no<${before} order by source_no desc limit 1`
     )
   ).rows[0];
@@ -93,7 +103,7 @@ export async function planNote(tx: Transaction, t: Source, enabled: boolean, at:
       return { outcome: { kind: 'kept', texts: words, first: false }, keep: [], facts: words[0]! };
   }
   const notes = await noteList(tx);
-  const fresh = things.filter(({ text }) => !notes.some(note => sameNote(note.text, text)));
+  const fresh = things.filter(({ text }) => !notes.some(note => !note.held && sameNote(note.text, text)));
   if (!fresh.length) return { outcome: { kind: 'known', texts: words }, keep: [] };
   if (notes.length + fresh.length > noteLimit) return none('full');
   return { outcome: { kind: 'kept', texts: fresh.map(({ text }) => text), first: !notes.length }, keep: fresh };
@@ -135,7 +145,7 @@ export async function rewordNote(
   if (refused) return { id, text: note.text, revision, refused };
   const [row] = (
     await tx.execute<{ revision: number }>(
-      sql`update memory_items set value=${text},decided_at=${at},revision=revision+1 where id=${id} and kind='note' and revision=${revision} returning revision`
+      sql`update memory_items set value=${text},state='kept',decided_at=${at},revision=revision+1 where id=${id} and kind='note' and revision=${revision} returning revision`
     )
   ).rows;
   return row && { id, text, revision: row.revision };

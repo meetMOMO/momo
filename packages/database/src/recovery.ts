@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import type { Database } from './index.js';
-import { dropSources, removeConversationMemory } from './understanding.js';
+import { dropDependents, dropSources, removeConversationMemory } from './understanding.js';
 
 export type Anchor = { seq: number; digest: string };
 export type Entry = Anchor & { record: string };
@@ -43,7 +43,7 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
     for (const entry of changes) {
       const { op, data: d } = JSON.parse(entry.record);
       const user = d.user_id;
-      if (!user || !['erase', 'revoke', 'access', 'agent-color', 'credential', 'disabled'].includes(op))
+      if (!user || !['erase', 'revoke', 'access', 'agent-color', 'credential', 'disabled', 'corrected'].includes(op))
         throw Error('unsupported change');
       await tx.execute(sql`insert into recovery.journal values(${entry.seq},${entry.record},${entry.digest})`);
       // When it was opened is not in the register, so that stays unknown.
@@ -63,6 +63,12 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
       greeting_start=now() where user_id=${user} and deleted_at is null`);
         await tx.execute(
           sql`update memory_items set state='blocked',value=null where user_id=${user} and kind='fact' and state='pending' and consent_version<>${d.memory_version}`
+        );
+      } else if (op === 'corrected') {
+        // The backup has the value the user said was wrong. The right one is not in the register, so the old one goes
+        // instead of coming back as true (MOMO-US-119).
+        await tx.execute(
+          sql`delete from memory_items m where m.user_id=${user} and m.id=${d.item} and m.kind in ('event','person','note')`
         );
       } else if (op === 'disabled') {
         await tx.execute(sql`update accounts set disabled_at=${d.disabled_at} where user_id=${user}`);
@@ -111,6 +117,7 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
         await tx.execute(
           sql`update accounts set data_version=${d.version},source_no=greatest(source_no,${d.cutoff}) where user_id=${user} and data_version<${d.version}`
         );
+        await dropDependents(tx, user, Array.isArray(d.sources) ? d.sources : []);
         // A snapshot from before 0013 still stores the original colors as preferences.
         // The same scope as the original deletion, for every kind of memory.
         await tx.execute(

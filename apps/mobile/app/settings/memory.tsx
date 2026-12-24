@@ -199,6 +199,11 @@ export default function Memory() {
                 note={note}
                 busy={busy}
                 reword={reword}
+                decide={action =>
+                  void change(() =>
+                    client.call('POST', `/candidates/${note.id}/${action}`, { revision: note.revision })
+                  )
+                }
                 forget={() => preview('notes', [], note.id)}
               />
             ))}
@@ -230,7 +235,7 @@ export default function Memory() {
                     : item.state === 'superseded'
                       ? text.supersededCandidate
                       : text.withdrawnCandidate}{' '}
-                · {text.sourceMessage(item.source_no)}
+                · {(item.sources ?? [item.source_no]).map(text.sourceMessage).join(' · ')}
               </Words>
               {item.state === 'confirmed' && item.kind === 'event' && !item.expired && (
                 <Button kind="plain" label={text.endCandidate} disabled={busy} onPress={() => act(item, 'end')} />
@@ -351,11 +356,13 @@ function NoteCard({
   note,
   busy,
   reword,
+  decide,
   forget
 }: {
   note: MemoryNote;
   busy: boolean;
   reword: (note: MemoryNote, words: string) => Promise<NoteSaved['refused']>;
+  decide: (action: 'confirm' | 'reject') => void;
   forget: () => void;
 }) {
   const [words, setWords] = useState<string>();
@@ -368,14 +375,21 @@ function NoteCard({
         <Field label={text.notes.text} value={words} onChangeText={setWords} multiline />
       )}
       {refused && <Words kind="danger">{text.notes.refused[refused]}</Words>}
+      {note.held && <Words>{text.notes.held}</Words>}
       <Words kind="note">
-        {text.sourceMessage(note.source_no)}
+        {(note.sources ?? [note.source_no]).map(text.sourceMessage).join(' · ')}
         {note.edited_at ? ` · ${text.notes.reworded}` : ''}
       </Words>
       {words === undefined ? (
         <>
+          {note.held && <Button label={text.notes.keep} disabled={busy} onPress={() => decide('confirm')} />}
           <Button kind="plain" label={text.notes.reword} disabled={busy} onPress={() => setWords(note.text)} />
-          <Button kind="danger" label={text.notes.forget} disabled={busy} onPress={forget} />
+          <Button
+            kind="danger"
+            label={note.held ? text.notes.drop : text.notes.forget}
+            disabled={busy}
+            onPress={() => (note.held ? decide('reject') : forget())}
+          />
         </>
       ) : (
         <>

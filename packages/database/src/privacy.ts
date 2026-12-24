@@ -14,7 +14,7 @@ import { exportRegistration } from './registration.js';
 import { memoryList } from './memory.js';
 import { candidateList } from './candidates.js';
 import { noteList } from './notes.js';
-import { correctedCities, dropSources } from './understanding.js';
+import { correctedCities, dependents, dropDependents, dropSources } from './understanding.js';
 import type { Transaction } from './index.js';
 
 export function isLocalUser(user: string) {
@@ -114,7 +114,8 @@ async function scoped(tx: Transaction, key: Scope, item?: string) {
   const ids = allRows.map(r => r.id);
   const sources = (
     await tx.execute<{ source_no: number }>(
-      sql`select distinct source_no from memory_sources where item_id=any(${sql`${`{${ids.join(',')}}`}::uuid[]`})`
+      sql`select distinct source_no from memory_sources where item_id=any(${sql`${`{${ids.join(',')}}`}::uuid[]`})
+        union select source_no from memory_items where kind='correction' and state='confirmed' and subject_id=any(${sql`${`{${ids.join(',')}}`}::uuid[]`})`
     )
   ).rows.map(r => r.source_no);
   return {
@@ -166,13 +167,15 @@ export async function preview(tx: Transaction, a: Account, key: Scope, selected:
   }
   // A reply that used a confirmed event or person is derived from its source and goes with it. So does one that
   // used a trait every remaining source of which goes.
+  const resting = await dependents(tx, a.user_id, sources);
   const derived = [
     ...(
       await tx.execute<{ key: string }>(
-        sql`select kind||':'||id as key from memory_items where kind in ('event','person','trait','note') and (${key}='all' or (kind<>'trait' and source_no=any(${numbers(sources)}))
+        sql`select kind||':'||id as key from memory_items where kind in ('event','person','trait','note') and (${key}='all'
           or (kind='trait' and not exists(select 1 from memory_sources s where s.item_id=memory_items.id and not s.source_no=any(${numbers(sources)}))))`
       )
     ).rows.map(r => r.key),
+    ...resting.map(({ id, kind }) => `${kind}:${id}`),
     ...target.keys
   ];
   const linked = new Set(sources.map(source => `companion-color:${source}`));
@@ -180,10 +183,13 @@ export async function preview(tx: Transaction, a: Account, key: Scope, selected:
     if (!f.required && f.used_keys.some(k => derived.includes(k) || linked.has(k))) f.required = true;
   sources = fragments.filter(f => f.required || extras.includes(f.source_no)).map(f => f.source_no);
   const turns = sources;
+  const notesResting = (await dependents(tx, a.user_id, sources)).flatMap(({ id, kind }) =>
+    kind === 'note' ? [id] : []
+  );
   const facts = await tx.execute(
     sql`select id from memory_items where (kind='fact' and (${key}='all' or key=${key} or source_no=any(${numbers(extras)})
       or (key='city' and source_no=any(${numbers(cities)}))))
-      or (kind='note' and (${key}='all' or source_no=any(${numbers(sources)}) or id=any(${sql`${`{${target.ids.join(',')}}`}::uuid[]`}))) order by id`
+      or (kind='note' and (${key}='all' or id=any(${sql`${`{${[...target.ids, ...notesResting].join(',')}}`}::uuid[]`}))) order by id`
   );
   const files = await tx.execute(sql`select id from exports where revoked_at is null order by id`);
   const revision = createHash('sha256')
@@ -237,6 +243,7 @@ export async function erase(
     sql`insert into deletions(id,user_id,fact_key,cutoff,version,proof_hash,sources,extras) values(${id},${a.user_id},${recorded},${a.source_no},${a.data_version + 1},${hash},${numbers(plan.turns)},${numbers(plan.extras)})`
   );
   await tx.execute(sql`update accounts set data_version=data_version+1 where user_id=${a.user_id}`);
+  await dropDependents(tx, a.user_id, plan.turns);
   // One deletion for every kind of memory. Facts of the chosen key (or selected extras) go; proposals and
   // confirmed events or habits go with any removed source. A correction is derived from its message, so
   // removing the message removes the fact it corrected.
