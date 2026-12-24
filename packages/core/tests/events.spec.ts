@@ -82,6 +82,57 @@ test('106.1 · 本人有日期的安排成为候选，改期只指向已确认�
   ).toEqual([]);
 });
 
+test('119 · 改期只说周几，按原来那件安排所在的那一周算，不会落在今天之前', () => {
+  // Thursday 2026-12-24.
+  const today = new Date('2026-12-24T04:00:00Z');
+  const moved = (text: string, date = '2027-01-02') =>
+    eventProposals(text, today, zone, [{ id: 'e', title: '看演唱会', date }]).map(({ proposal }) => proposal);
+  const to = (date: string) => [{ title: '看演唱会', date, replaces: 'e' }];
+  for (const [text, date] of [
+    ['演唱会推迟到周日', '2027-01-03'],
+    ['演唱会改到周日了', '2027-01-03'],
+    ['演唱会改到星期天', '2027-01-03'],
+    ['演唱会提前到周五', '2027-01-01'],
+    ['演唱会改到周五了', '2027-01-01'],
+    // Put off means later than it was, and brought forward means earlier.
+    ['演唱会推迟到周五', '2027-01-08'],
+    ['演唱会延期到周六', '2027-01-09'],
+    ['演唱会提前到周日', '2026-12-27'],
+    // These count from today, as anywhere else.
+    ['演唱会改到这周日', '2026-12-27'],
+    ['演唱会改到下周日了', '2027-01-03'],
+    ['演唱会改到明天', '2026-12-25'],
+    // Across New Year.
+    ['演唱会提前到12月30号', '2026-12-30'],
+    ['演唱会改到1月5号', '2027-01-05'],
+    ['演唱会推迟到2027年2月1号', '2027-02-01']
+  ] as const)
+    expect(moved(text), text).toEqual(to(date));
+  // The week of the plan is this one, and Wednesday is over.
+  expect(moved('演唱会改到周三', '2026-12-27')).toEqual(to('2026-12-30'));
+  expect(moved('演唱会推迟到1月2号', '2026-12-31')).toEqual(to('2027-01-02'));
+  for (const [text, date] of [
+    ['演唱会提前到周三', '2026-12-25'],
+    ['演唱会改到周六', '2027-01-02'],
+    ['演唱会改到2月30号', '2027-01-02'],
+    ['演唱会改到这周三', '2027-01-02']
+  ] as const)
+    expect(moved(text, date), text).toEqual([]);
+});
+
+test('106 · 年底说一月的安排是明年的，刚过去的日子仍不算安排', () => {
+  const december = new Date('2026-12-24T04:00:00Z');
+  expect(resolveDate('1月2号', december, zone)).toBe('2027-01-02');
+  expect(resolveDate('12月5日', december, zone)).toBeUndefined();
+  expect(eventProposals('1月2号要去看演唱会', december, zone).map(({ proposal }) => proposal)).toEqual([
+    { title: '看演唱会', date: '2027-01-02' }
+  ]);
+  expect(resolveDate('10月1号', new Date('2026-10-03T04:00:00Z'), zone)).toBeUndefined();
+  // Later this year is this year, however far away.
+  expect(resolveDate('8月1号', new Date('2027-01-15T04:00:00Z'), zone)).toBe('2027-08-01');
+  expect(resolveDate('12月30号', new Date('2027-01-03T04:00:00Z'), zone)).toBe('2027-12-30');
+});
+
 test.each([
   '如果下周六办摄影展，你觉得怎么样',
   '朋友下周六要办摄影展',
