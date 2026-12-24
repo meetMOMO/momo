@@ -222,6 +222,52 @@ test('105.4 · 更正分为补记搬家日期和改正误说的城市，不产�
   expect(zonedMidnight('2026-11-01', 'America/New_York').toISOString()).toBe('2026-11-01T04:00:00.000Z');
 });
 
+test('105.4 · 更正日期和时间不当成更正城市', async () => {
+  const { corrections } = await import('../dist/index.js');
+  for (const input of [
+    '说错了，是下周日不是下周六',
+    '说错了，不是下周六，是下周日',
+    '说错了，应该是下周日',
+    '说错了，时间是星期天',
+    '说错了，不是上午，是下午',
+    '说错了，不是今晚，是明晚',
+    '说错了，不是周末，是周五',
+    '说错了，不是三点，是五点半',
+    '说错了，不是三月，是四月',
+    '说错了，不是月初，是月底',
+    '说错了，不是初七，是初八',
+    '说错了，不是国庆，是中秋节',
+    '说错了，不是五一，是十一',
+    '说错了，不是两周，是三周',
+    '说错了，杭州是年底',
+    '我不是住在杭州，是下周去出差',
+    '我不是搬到杭州，是下个月搬'
+  ])
+    expect(corrections(input, at, 'Asia/Shanghai'), input).toEqual([]);
+  const value = (wrong: string, value: string) => [{ kind: 'value', wrong, value }];
+  for (const [wrong, right] of [
+    ['周口', '日照'],
+    ['贵阳', '毕节'],
+    ['毕节', '奉节'],
+    ['根特', '布鲁日'],
+    ['玄武', '鼓楼'],
+    // Stored by the old rule. The user can still put it right.
+    ['下周六', '杭州']
+  ] as const)
+    expect(corrections(`说错了，不是${wrong}，是${right}`, at)).toEqual(value(wrong, right));
+});
+
+test('103 · 搬家改日子不会把日期存成现居地', () => {
+  for (const time of [
+    ...['下周六', '周日', '明晚', '月底', '年底', '下个月初', '十二月底', '年后', '明年年初', '暑假'],
+    ...['国庆', '春节后', '情人节', '五一', '十一', '初八', '二十号', '二十号以后', '十五日', '三点半']
+  ])
+    expect(proposals(`我搬到${time}了`, at), time).toEqual([]);
+  for (const city of ['周口', '日照', '三亚', '六安', '九江', '五常', '毕节', '奉节', '布鲁日', '十日町', '国庆镇'])
+    expect(proposals(`我搬到${city}了`, at), city).toEqual([{ key: 'city', value: city, ends: null }]);
+  expect(proposals('我住在四日市', at)).toHaveLength(1);
+});
+
 test('303/304 · 否定旧址后省略主语，只有当前地址可成为事实', () => {
   expect(proposals('我已经不住在苏州了，现在住杭州。', at)).toEqual([{ key: 'city', value: '杭州', ends: null }]);
   for (const text of [

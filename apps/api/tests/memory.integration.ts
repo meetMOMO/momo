@@ -1071,6 +1071,16 @@ test('105.4,5 · 补记日期只移动相邻边界，改正误说城市后新旧
   const conversation = a.id;
   await send('我上一次住在哪里', conversation);
   assert.match(prompts.at(-1).context.join(''), /杭州/);
+  // Correcting a date, or putting off a move, is not about a city.
+  const cities = () =>
+    a.query(
+      sql`select value,retracted,valid_until from memory_items where kind='fact' and key='city' order by source_no`
+    );
+  const before = await cities();
+  for (const input of ['说错了，是下周日不是下周六', '我不是住在杭州，是下周去出差', '我搬到下周六了']) {
+    await send(input);
+    assert.deepEqual(await cities(), before);
+  }
   await send('我说错了，不是杭州，是湖州', conversation);
   await send('我上一次住在哪里', conversation);
   assert.match(prompts.at(-1).context.join(''), /湖州/);
