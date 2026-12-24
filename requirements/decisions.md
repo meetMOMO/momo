@@ -201,3 +201,11 @@ API 和 Worker 统一使用 Drizzle ORM 与 `pg` 访问 PostgreSQL。两者共�
 代价是要先有一台显卡服务器才能开始七天试聊，会比原计划晚。已经写好的手机、设备和声纹也要更久才有人用。
 
 **没有一起决定的**：首批用户和市场、七个角色各是谁、是否改成按控制域签字、什么时候准备显卡服务器。
+
+## D-30 能在开发机上写完的需求提前写完，出口条件不变
+
+2026-12-24 负责人要求在这台开发机做得到的范围内，把主分支上的需求全部做完。所以 [016](stories/conversation/MOMO-US-016-long-chat.md)、[017](stories/conversation/MOMO-US-017-product-answers.md)、[018](stories/conversation/MOMO-US-018-fewer-follow-ups.md)、[115](stories/memory/MOMO-US-115-remember-this.md)、[118](stories/memory/MOMO-US-118-reworded-recall.md) 和 [119](stories/memory/MOMO-US-119-spoken-correction.md) 没有等第 0 阶段收口就开工了。这是 [D-29](#d-29-先让受邀的成年人用网页打字聊天其他暂缓)「不开新故事」的一次例外。
+
+**没有改变的**：各阶段的出口条件、暂缓清单和具名签字。代码写完不等于通过，要付费模型、显卡、真机或签字的验收项仍然没有通过。
+
+代价是待签字和待实测的项变多了，第 0 阶段本身没有因此往前走。
