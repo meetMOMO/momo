@@ -114,7 +114,11 @@ test('012 · feedback names one of four categories, may carry a note of 1 to 500
 
 // MOMO-US-113 AC1, AC3: the notice counts only items waiting for a decision, by category, and leads to the newest one.
 test('pending review counts only proposed items per category and names the first one', () => {
-  const item = (id: string, kind: 'event' | 'habit' | 'person' | 'trait', state: string) => ({ id, kind, state });
+  const item = (id: string, kind: 'event' | 'habit' | 'person' | 'trait' | 'correction', state: string) => ({
+    id,
+    kind,
+    state
+  });
   expect(pendingReview([])).toEqual({
     total: 0,
     kinds: {
@@ -122,7 +126,8 @@ test('pending review counts only proposed items per category and names the first
       habit: { count: 0, first: null },
       person: { count: 0, first: null },
       trait: { count: 0, first: null },
-      told: { count: 0, first: null }
+      told: { count: 0, first: null },
+      correction: { count: 0, first: null }
     }
   });
   const list = [
@@ -133,16 +138,18 @@ test('pending review counts only proposed items per category and names the first
     item('h1', 'habit', 'withdrawn'),
     item('t0', 'trait', 'collecting'),
     item('p2', 'person', 'proposed'),
-    item('p3', 'person', 'ended')
+    item('p3', 'person', 'ended'),
+    item('c1', 'correction', 'proposed')
   ];
   expect(pendingReview(list)).toEqual({
-    total: 4,
+    total: 5,
     kinds: {
       event: { count: 2, first: 'e2' },
       habit: { count: 0, first: null },
       person: { count: 1, first: 'p2' },
       trait: { count: 1, first: 't1' },
-      told: { count: 0, first: null }
+      told: { count: 0, first: null },
+      correction: { count: 1, first: 'c1' }
     }
   });
   // Handling one category leaves the others as they were.
