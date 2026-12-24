@@ -449,7 +449,7 @@ test('408.2 · 自己的模型不要密钥，在本机和内部网络可以用 h
   }
 });
 
-test('408.3 · 生成回复只带本条消息、人设、用得上的已确认记忆和同会话最近 8 轮，危机消息不发过去', async t => {
+test('408.3 · 生成回复只带本条消息、人设、用得上的已确认记忆和同会话最近 20 轮，危机消息不发过去', async t => {
   const [replies, checks] = [await receiver(t, '回复端'), await receiver(t, '检查端')];
   const api = service(t, serverEnv(replyStep(replies), checks));
   const chat = await signIn(api.app, api.db, await account(api.db));
@@ -477,7 +477,7 @@ test('408.3 · 生成回复只带本条消息、人设、用得上的已确认�
     { value: '苏州', state: 'confirmed' }
   ]);
   const rounds: { input: string; reply: string }[] = [];
-  for (let i = 1; i <= 9; i++) rounds.push({ input: `第${i}轮随便聊聊`, reply: (await say(`第${i}轮随便聊聊`)).reply });
+  for (let i = 1; i <= 21; i++) rounds.push({ input: `第${i}轮随便聊聊`, reply: (await say(`第${i}轮随便聊聊`)).reply });
   // Nothing about the home city is useful for small talk.
   assert.doesNotMatch(replies.calls.at(-1).body.messages[0].content, /苏州/);
 
@@ -496,7 +496,7 @@ test('408.3 · 生成回复只带本条消息、人设、用得上的已确认�
   assert.equal(system.role, 'system');
   for (const part of ['松果', '喜欢爬山的旅行搭档', '说话简短', '苏州']) assert.ok(system.content.includes(part), part);
   assert.deepEqual(rest, [
-    ...rounds.slice(-8).flatMap(({ input, reply }) => [
+    ...rounds.slice(-20).flatMap(({ input, reply }) => [
       { role: 'user', content: input },
       { role: 'assistant', content: reply }
     ]),
