@@ -111,7 +111,8 @@ export function watchReplies(address, limit = Infinity) {
     const turn = writing.getStore();
     if (!turn && !(address && String(url).startsWith(address))) return send(url, init);
     if (calls.length >= limit) throw new Error('over the agreed number of requests');
-    const call = { input: JSON.parse(init.body).messages.at(-1)?.content };
+    const { messages } = JSON.parse(init.body);
+    const call = { input: messages.at(-1)?.content, messages };
     calls.push(call);
     if (turn) turn.call = call;
     const response = await send(url, init);
@@ -145,7 +146,8 @@ export async function trialLab(address, { reply, checks, people = 1 }) {
   const db = connect(`postgres://momo_api:local-api@${address}/momo`, people + 4);
   const worker = connect(`postgres://momo_worker:local-worker@${address}/momo`);
 
-  async function account() {
+  // `clock` dates the messages and what is remembered from them. The database keeps its own time (understanding-fixture.ts).
+  async function account({ clock = () => new Date() } = {}) {
     let writtenFor;
     const engine = createEngine(
       db,
@@ -159,6 +161,7 @@ export async function trialLab(address, { reply, checks, people = 1 }) {
       isLocalUser
     );
     engine.safety = checks;
+    engine.clock = clock;
     const app = chatRoutes(engine, { key: randomUUID(), local: true }, () => {});
     const name = randomUUID().replaceAll('-', '');
     const user = `local:${name}`;
@@ -176,11 +179,17 @@ export async function trialLab(address, { reply, checks, people = 1 }) {
     }
     const rows = statement => asUser(db, user, async tx => (await tx.execute(statement)).rows);
     const open = async () => (conversation = (await request('/conversations', 'POST')).id);
-    await request('/login', 'POST', { user: name, password: randomUUID(), timezone: 'Asia/Shanghai', register: true });
+    const credentials = { user: name, password: randomUUID(), timezone: 'Asia/Shanghai' };
+    await request('/login', 'POST', { ...credentials, register: true });
     await open();
     return {
       request,
       open,
+      async signInAgain() {
+        await request('/logout', 'POST');
+        await request('/login', 'POST', credentials);
+        await open();
+      },
       // One message, from sending it to reading the finished reply back.
       async send(input) {
         writtenFor = {};
@@ -210,8 +219,8 @@ export async function trialLab(address, { reply, checks, people = 1 }) {
       },
       // What the worker does after a turn, so the next conversation can use what was said.
       async remember({ id }) {
-        const [job] = await rows(sql`select id from outbox where reference=${id} and operation='memory'`);
-        if (job) await processJob(worker, await takeJob(worker, 15000, job.id), new Date(), async () => '');
+        const jobs = await rows(sql`select id from outbox where reference=${id} and operation in ('memory','reflect')`);
+        for (const job of jobs) await processJob(worker, await takeJob(worker, 15000, job.id), clock(), async () => '');
       },
       async forget(key) {
         const { revision } = await request('/deletions/preview', 'POST', { key });

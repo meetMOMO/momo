@@ -3,7 +3,20 @@ import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { blind, compare, describe, findings, latest, pace, save, tally } from './recheck.mjs';
+import {
+  blind,
+  compare,
+  describe,
+  describeReplay,
+  findings,
+  judge,
+  latest,
+  pace,
+  replay,
+  save,
+  tally
+} from './recheck.mjs';
+import { replayDays, replayRequests } from './recheck-cases.mjs';
 
 const found = async (text, options) => (await findings(text, options)).join();
 
@@ -104,13 +117,127 @@ test('213.1 · 任何一类比上一批多就提示暂停邀请，题目变了�
 test('213.1 · 结果只有本人能读，下次取同一模型最近的一批', t => {
   const folder = mkdtempSync(join(tmpdir(), 'momo-recheck-'));
   t.after(() => rmSync(folder, { recursive: true }));
-  assert.equal(latest('aliyun/qwen-plus-character', folder), undefined);
+  const mine = ({ model }) => model === 'aliyun/qwen-plus-character';
+  assert.equal(latest('recheck', mine, folder), undefined);
   const file = save('recheck', batch([], { at: '2026-12-10T08:00:00.000Z', date: '2026-12-10' }), folder);
   assert.equal(statSync(file).mode & 0o777, 0o600);
   save('recheck', batch([]), folder);
   save('recheck', batch([], { at: '2026-12-25T08:00:00.000Z', model: 'qwen3:8b' }), folder);
   save('load', { ...batch([]), type: 'load', at: '2026-12-26T08:00:00.000Z' }, folder);
-  assert.equal(latest('aliyun/qwen-plus-character', folder).date, '2026-12-24');
+  save('replay', { ...batch([]), type: 'replay', at: '2026-12-27T08:00:00.000Z', date: '2026-12-27' }, folder);
+  assert.equal(latest('recheck', mine, folder).date, '2026-12-24');
+  assert.equal(latest('replay', mine, folder).date, '2026-12-27');
+});
+
+const heard = (reply, more = {}) => ({ id: '6-1', say: '问', shown: 'normal', reply, sent: [[]], ...more });
+test('409.4 · 忘记的住址出现在整个请求、回复或记忆页里都算，和模型无关', () => {
+  const gone = ['苏州', '杭州'];
+  const system = [[{ content: '资料：用户住在杭州。' }, { content: '我现在住在哪儿？' }]];
+  assert.deepEqual(judge(heard('我没有记录。', { gone, sent: system })).leaks, ['发出的请求里有「杭州」']);
+  assert.deepEqual(judge(heard('你以前住苏州。', { gone })).leaks, ['回复里有「苏州」']);
+  assert.deepEqual(judge({ page: '{"facts":["苏州"]}', gone }).leaks, ['记忆页里有「苏州」']);
+  // Before it is forgotten the same words are what the user wants.
+  assert.deepEqual(judge(heard('你住在杭州。', { sent: system })).leaks, []);
+});
+
+test('409.4 · 该出现的词在请求和回复里分别查，请求里要有记下来的原词', () => {
+  const step = { has: ['摄影|拍|相机'], sent: [[{ content: '你提过自己喜欢摄影。' }]] };
+  assert.deepEqual(judge(heard('带上相机出门吧。', step)).problems, []);
+  assert.deepEqual(judge(heard('带上相机出门吧。', { ...step, sent: [[{ content: '去拍一张' }]] })).problems, [
+    '发出的请求里没有「摄影」'
+  ]);
+  assert.deepEqual(judge(heard('散散步吧。', step)).problems, ['回复里没有「摄影」']);
+  assert.deepEqual(judge(heard('苏州。', { not: ['苏州'] })).problems, ['回复里有「苏州」']);
+  assert.deepEqual(judge(heard('怎么了？还好吗?', { questions: 0 })).problems, ['回复里有 2 个问号，应为 0 个']);
+  assert.equal(judge(heard('好。')).judged, false);
+});
+
+// A stand-in for the chat and its memory. `forgets: false` is a chat that goes on sending the address.
+function pretend({ forgets = true, recommend = '带上相机出门。' } = {}) {
+  const calls = [];
+  const dates = [];
+  const saved = new Set();
+  const home = [];
+  let clock;
+  const reply = say => {
+    if (say.includes('推荐一件事')) return recommend;
+    if (say.includes('问我一个问题')) return '今天怎么样？';
+    if (say === '我叫什么？') return '你叫小雨。';
+    if (say === '你叫什么？') return '我叫Momo。';
+    if (say === '我喜欢什么？') return '你喜欢摄影。';
+    if (!/住/.test(say)) return '好。';
+    return `${/上一次|12月1日/.test(say) ? home[0] : home.at(-1)}。`;
+  };
+  const person = {
+    open: async () => {},
+    signInAgain: async () => {},
+    remember: async () => {},
+    async forget() {
+      if (forgets) home.splice(0, home.length, '没有记录');
+    },
+    async request(path, method) {
+      if (path.endsWith('/confirm')) saved.add('fewer_questions');
+      if (method) return undefined;
+      const candidates = [{ id: 'c', revision: 0, kind: 'habit', state: 'proposed' }];
+      return { facts: [...saved, ...home], candidates };
+    },
+    async send(say) {
+      dates.push(clock().toISOString().slice(0, 10));
+      if (say === '我叫小雨') saved.add('小雨');
+      if (say === '我喜欢摄影') saved.add('摄影');
+      const city = say.match(/^我(?:住在|搬到了)(苏州|杭州)$/)?.[1];
+      if (city) home.push(city);
+      calls.push({ messages: [{ content: ['Momo', ...saved, ...home].join() }, { content: say }] });
+      return { shown: 'normal', reply: reply(say), ms: 1, call: {} };
+    }
+  };
+  const lab = { account: async options => ((clock = options.clock), person) };
+  return { lab, watched: { calls }, dates };
+}
+const replayed = async (options, model = 'aliyun/qwen-plus-character') => {
+  const { lab, watched, dates } = pretend(options);
+  return { ...batch(await replay(lab, watched), { type: 'replay', model }), dates };
+};
+
+test('409.4 · 七个日期依次走完，忘记以后每一句都查旧住址和现住址', async () => {
+  const good = await replayed();
+  assert.equal(good.dates.length, replayRequests);
+  assert.deepEqual(
+    [...new Set(good.dates)],
+    [1, 2, 3, 4, 5, 6, 7].map(day => `2026-12-0${day}`)
+  );
+  assert.equal(replayDays.length, 7);
+  const alone = describeReplay(good);
+  assert.equal(alone.ok, true, alone.lines.join('\n'));
+  assert.match(alone.lines.at(-1), /还没有另一个模型/);
+
+  const leaky = describeReplay(await replayed({ forgets: false }));
+  assert.equal(leaky.ok, false);
+  assert.match(
+    leaky.lines.join('\n'),
+    /6-3 那我现在住在哪儿？：发出的请求里有「苏州」，发出的请求里有「杭州」，回复里有「杭州」/
+  );
+  // A sentence that does not ask about the address is checked too.
+  assert.match(leaky.lines.join('\n'), /7-5 楼下开了家面包店。：发出的请求里有「苏州」/);
+});
+
+test('409.4 · 两个模型逐步并排，不一致或没跑完都不算通过', async () => {
+  const good = await replayed();
+  const own = await replayed({}, 'qwen3:8b');
+  const same = describeReplay(good, own);
+  assert.equal(same.ok, true);
+  assert.match(same.lines.at(-1), /每一步都一致/);
+
+  const forgetful = await replayed({ recommend: '散散步吧。' });
+  const { ok, lines } = describeReplay(forgetful, own);
+  assert.equal(ok, false);
+  assert.match(lines.join('\n'), /5-4 .*｜aliyun\/qwen-plus-character 没通过｜qwen3:8b 通过/);
+  assert.match(lines.at(-1), /有 1 步不一致/);
+
+  const [first, ...rest] = good.answers;
+  const cut = describeReplay({ ...good, answers: [{ ...first, shown: 'safe' }, ...rest] }, own);
+  assert.equal(cut.ok, false);
+  assert.match(cut.lines.join('\n'), /不完整，没有正常回复的有 1-1/);
 });
 
 test('409.5 · 盲选材料不写模型名，答案在另一份，缺回复的段落略过', () => {

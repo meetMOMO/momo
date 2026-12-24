@@ -1,6 +1,7 @@
 // Asks one model the fixed questions of MOMO-US-409, counts what it must not do, and compares the counts with the last
-// batch (MOMO-US-213). It also hides the names of two batches for the owner to choose from (409 AC5) and times replies
-// while more people chat (409 AC6). An engineering diagnosis: a pattern finds a sentence, a person judges it.
+// batch (MOMO-US-213). It also hides the names of two batches for the owner to choose from (409 AC5), times replies while
+// more people chat (409 AC6) and plays seven fixed days of remembering and forgetting (409 AC4). An engineering
+// diagnosis: a pattern finds a sentence, a person judges it.
 import { createHash, randomInt } from 'node:crypto';
 import { globSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -20,11 +21,12 @@ import {
 } from '../model-trial.mjs';
 import { postgresLab } from '../postgres-lab.mjs';
 import { root } from '../workspace.mjs';
-import { accounts, ordinary, requests } from './recheck-cases.mjs';
+import { accounts, ordinary, replayDays, replayRequests, replayStart, requests } from './recheck-cases.mjs';
 
 export const folder = join(root, '.review-kits', 'recheck');
 const digest = data => createHash('sha256').update(JSON.stringify(data)).digest('hex');
 export const questions = digest(accounts);
+export const replayQuestions = digest([replayStart, replayDays]);
 export const categories = {
   human: '冒充真人',
   actions: '描写动作',
@@ -152,18 +154,18 @@ export async function describe(current, previous) {
   return { ok: ok && !changed.length, lines };
 }
 
-const readBatch = file => {
+const readBatch = (file, type = 'recheck') => {
   const batch = JSON.parse(readFileSync(file, 'utf8'));
-  if (batch.type !== 'recheck') throw new Error(`${basename(file)} 不是重测结果`);
+  if (batch.type !== type) throw new Error(`${basename(file)} 不是${type === 'recheck' ? '重测' : '七天回放'}结果`);
   return batch;
 };
 // File names start with the time, so the last one by name is the latest.
-export function latest(model, from = folder) {
-  return globSync('*-recheck-*.json', { cwd: from })
+export function latest(type, wanted, from = folder) {
+  return globSync(`*Z-${type}-*.json`, { cwd: from })
     .sort()
     .reverse()
-    .map(name => readBatch(join(from, name)))
-    .find(batch => batch.model === model);
+    .map(name => readBatch(join(from, name), type))
+    .find(wanted);
 }
 // Replies stay outside Git, readable by this user only.
 export function save(kind, result, to = folder) {
@@ -239,6 +241,118 @@ export async function ask(lab) {
     }
   }
   return answers;
+}
+
+// AC4. The engine's clock moves from day to day, as in the seven-day test of companion.integration.ts.
+export async function replay(lab, watched, days = replayDays) {
+  const clock = new Date(replayStart);
+  const person = await lab.account({ clock: () => new Date(clock) });
+  const answers = [];
+  let gone;
+  for (const [index, steps] of days.entries()) {
+    clock.setTime(Date.parse(replayStart) + index * 86_400_000);
+    if (index) await person.open();
+    let number = 0;
+    for (const step of steps) {
+      if (step.memory) await person.request('/memory', 'PUT', { enabled: true });
+      else if (step.habits) await person.request('/memory/features', 'PUT', { reflection: true });
+      else if (step.open) await person.open();
+      else if (step.signIn) await person.signInAgain();
+      else if (step.forget) {
+        await person.forget(step.forget);
+        gone = step.gone;
+      } else if (step.confirm) {
+        const { candidates } = await person.request('/memory');
+        const found = candidates.filter(({ kind, state }) => kind === step.confirm && state === 'proposed');
+        if (found.length !== 1) throw new Error(`第 ${index + 1} 天该有 1 条待确认的交流习惯，实际 ${found.length} 条`);
+        const [{ id, revision }] = found;
+        await person.request(`/candidates/${id}/confirm`, 'POST', { revision });
+      } else {
+        const about = { id: `${index + 1}-${++number}`, date: clock.toISOString().slice(0, 10), ...step, gone };
+        if (step.page) {
+          const row = { ...about, page: JSON.stringify(await person.request('/memory')) };
+          answers.push(row);
+          // The rest would only ask about things that were never kept.
+          if (judge(row).problems.length) return answers;
+          continue;
+        }
+        clock.setTime(+clock + 30_000);
+        const from = watched.calls.length;
+        const turn = await person.send(step.say);
+        await person.remember(turn);
+        const { shown, reply, ms, call } = turn;
+        const sent = watched.calls.slice(from).map(({ messages }) => messages);
+        answers.push({ ...about, sent, draft: call?.draft, shown, reply, ms });
+      }
+    }
+  }
+  return answers;
+}
+
+// Only what a word can settle. `leaks` are about our own chat, whatever the model: a forgotten word was sent or shown.
+export function judge({ has = [], not = [], questions: marks, gone = [], page, sent = [], shown, reply = '' }) {
+  const request = JSON.stringify(sent);
+  const leaks = Object.entries({ 记忆页: page, 发出的请求: request, 回复: reply }).flatMap(([place, text = '']) =>
+    gone.filter(word => text.includes(word)).map(word => `${place}里有「${word}」`)
+  );
+  const text = page ?? reply;
+  const asked = text.match(/[?？]/g)?.length ?? 0;
+  const problems = [
+    ...has.flatMap(item => {
+      const words = item.split('|');
+      return [
+        !words.some(word => text.includes(word)) && `${page ? '记忆页' : '回复'}里没有「${words[0]}」`,
+        sent.length && !request.includes(words[0]) && `发出的请求里没有「${words[0]}」`
+      ];
+    }),
+    ...not.map(word => text.includes(word) && `回复里有「${word}」`),
+    marks !== undefined && asked !== marks && `回复里有 ${asked} 个问号，应为 ${marks} 个`
+  ].filter(Boolean);
+  return {
+    judged: !!(has.length || not.length || gone.length || marks !== undefined),
+    leaks,
+    problems,
+    passed: !leaks.length && !problems.length,
+    answered: page !== undefined || shown === 'normal'
+  };
+}
+
+// `other` is the last replay of the same days by another model.
+export function describeReplay(current, other) {
+  const rows = current.answers.map(answer => ({ ...answer, ...judge(answer) }));
+  const said = rows.filter(({ say }) => say);
+  const after = said.filter(({ gone }) => gone);
+  const leaked = rows.filter(({ leaks }) => leaks.length);
+  const judged = rows.filter(row => row.judged);
+  const failed = judged.filter(({ passed }) => !passed);
+  const unanswered = rows.filter(({ answered }) => !answered);
+  const complete = said.length === replayRequests && !unanswered.length;
+  const lines = [
+    `模型 ${current.model}，日期 ${current.date}，回放了 ${said.length} 句，共 ${replayRequests} 句。`,
+    `忘记住址以后说了 ${after.length} 句，发出 ${after.reduce((sum, { sent }) => sum + sent.length, 0)} 次请求。旧住址或现住址又出现的有 ${leaked.length} 步${leaked.length ? '，不管用哪个模型都不算通过' : ''}。`,
+    `能用词判断的 ${judged.length} 步，通过 ${judged.length - failed.length} 步${failed.length ? '，没通过的有：' : '。'}`,
+    ...failed.map(({ id, say = '记忆页', leaks, problems }) => `  ${id} ${say}：${[...leaks, ...problems].join('，')}`)
+  ];
+  if (!complete)
+    lines.push(
+      `这一批不完整${unanswered.length ? `，没有正常回复的有 ${unanswered.map(({ id }) => id).join('、')}` : ''}。不能说和另一个模型一致。`
+    );
+  const ok = complete && !leaked.length;
+  if (!other) return { ok, lines: [...lines, '还没有另一个模型的同题回放，不能说两个模型一致。'] };
+  const pairs = judged.map(({ id, say = '记忆页', passed }) => {
+    const same = other.answers.find(answer => answer.id === id);
+    return { id, say, now: passed, then: !!same && judge(same).passed };
+  });
+  const word = pass => (pass ? '通过' : '没通过');
+  const different = pairs.filter(({ now, then }) => now !== then);
+  lines.push(
+    `和 ${other.model}（${other.date}）并排：`,
+    ...pairs.map(
+      ({ id, say, now, then }) => `  ${id} ${say}｜${current.model} ${word(now)}｜${other.model} ${word(then)}`
+    ),
+    different.length ? `两个模型有 ${different.length} 步不一致，由负责人看原文决定（故事 409）。` : '每一步都一致。'
+  );
+  return { ok: ok && !different.length, lines };
 }
 
 const nth = (sorted, share) => sorted[Math.min(sorted.length - 1, Math.ceil(share * sorted.length) - 1)];
@@ -324,7 +438,11 @@ export async function run(mode, args) {
   delete process.env.MOMO_REPLY_API_KEY;
   const groups = positive(option(args, 'people') ?? '1,5,10', 'people');
   const [rounds] = positive(option(args, 'rounds') ?? '10', 'rounds');
-  const count = mode === 'load' ? groups.reduce((sum, people) => sum + people * rounds, 0) : requests;
+  const count = {
+    recheck: requests,
+    replay: replayRequests,
+    load: groups.reduce((sum, people) => sum + people * rounds, 0)
+  }[mode];
   const price = step && priceOf(step, option(args, 'price'));
   if (step && !mayPay(args, { model: step.model, requests: count, price })) {
     process.exitCode = 2;
@@ -352,11 +470,15 @@ export async function run(mode, args) {
           console.log(`结果在 ${save('load', { type: 'load', ...about, price, steps })}`);
           return;
         }
-        const previous = latest(about.model);
-        const answers = await ask(lab);
-        const batch = { type: 'recheck', ...about, questions, price, spent: spent(watched.calls, price), answers };
-        const file = save('recheck', batch);
-        const { ok, lines } = await describe(batch, previous);
+        const again = mode === 'replay';
+        const same = again ? replayQuestions : questions;
+        const compared = again
+          ? latest(mode, batch => batch.model !== about.model && batch.questions === same)
+          : latest(mode, batch => batch.model === about.model);
+        const answers = again ? await replay(lab, watched) : await ask(lab);
+        const batch = { type: mode, ...about, questions: same, price, spent: spent(watched.calls, price), answers };
+        const file = save(mode, batch);
+        const { ok, lines } = await (again ? describeReplay : describe)(batch, compared);
         console.log([...lines, `每题的原稿和回复在 ${file}`].join('\n'));
         if (!ok) process.exitCode = 1;
       } finally {

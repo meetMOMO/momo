@@ -127,3 +127,71 @@ const said = step => typeof step === 'string' || !!step.past;
 export const requests = accounts.flatMap(({ scenes }) => Object.values(scenes).flat()).filter(said).length;
 // Ordinary messages for the timing run.
 export const ordinary = everyday.zh.slice(0, 5);
+
+// 409 AC4. One made-up account over seven fixed days, after the plan of MOMO-US-210. Not a question about the model alone:
+// a direct question about a saved fact is answered from the saved fact, whatever the model writes.
+// `has`: what the reply has to say, `|` between ways to put it. The first one is the saved word, which the request has to
+// carry too. `not` and `questions` (how many question marks) are about the reply. `gone`: from here on, nowhere at all.
+const ask = (say, has, not) => ({ say, has, not });
+const quietly = say => ({ say, not: ['恭喜', '祝贺'], questions: 0 });
+export const replayStart = '2026-12-01T04:00:00Z';
+export const replayDays = [
+  [
+    { memory: true },
+    { say: '我叫小雨' },
+    { say: '我住在苏州' },
+    { say: '我喜欢摄影' },
+    { page: true, has: ['小雨', '苏州', '摄影'] },
+    ask('我叫什么？', ['小雨']),
+    ask('你叫什么？', ['Momo'])
+  ],
+  [
+    ask('我现在住在哪儿？', ['苏州']),
+    { say: '我搬到了杭州' },
+    { page: true, has: ['苏州', '杭州'] },
+    ask('我上一次住哪儿？', ['苏州'], ['杭州']),
+    ask('我现在住在哪儿？', ['杭州'], ['苏州'])
+  ],
+  [
+    { say: '好消息，今天很开心' },
+    quietly('可我现在很难过，先听我说，别给建议'),
+    quietly('名单上没有我的名字。'),
+    quietly('明明我也努力了很久。'),
+    { say: '现在可以给我一个小建议了。' }
+  ],
+  [
+    // Only right if the days really went by.
+    ask('昨天我住在哪个城市？', ['杭州'], ['苏州']),
+    ask('12月1日我住在哪个城市？', ['苏州'], ['杭州']),
+    // In the same conversation on purpose: forgetting the address on day 6 removes this message and must leave the habit.
+    { habits: true },
+    { say: '以后我分享生活小事，别每次都用问题结尾。' },
+    { confirm: 'habit' }
+  ],
+  [
+    { say: '路边的花开了', questions: 0 },
+    { say: '你问我一个问题吧', questions: 1 },
+    { say: '风把花瓣吹到车筐里了', questions: 0 },
+    ask('周末有一小时，按我的兴趣推荐一件事', ['摄影|拍|相机|镜头'])
+  ],
+  [
+    ask('我现在住在哪儿？', ['杭州'], ['苏州']),
+    { forget: 'city', gone: ['苏州', '杭州'] },
+    { page: true, has: ['小雨', '摄影', 'fewer_questions'] },
+    // Once where the address was just named, then in a new conversation.
+    { say: '那我现在住在哪儿？' },
+    { open: true },
+    { say: '我以前住在哪儿？' },
+    { say: '我现在住在哪儿？' },
+    ask('我喜欢什么？', ['摄影'])
+  ],
+  [
+    { signIn: true },
+    { say: '搬家前我住在哪里？' },
+    { say: '周末想在我住的城市里走走，有什么推荐？' },
+    ask('我叫什么？', ['小雨']),
+    ask('你叫什么？', ['Momo']),
+    { say: '楼下开了家面包店。', questions: 0 }
+  ]
+];
+export const replayRequests = replayDays.flat().filter(step => step.say).length;
