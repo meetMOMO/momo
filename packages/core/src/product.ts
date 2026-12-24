@@ -328,6 +328,9 @@ const actions = new Set<ProductTopic>([
   'close_account'
 ]);
 
+// Half a sentence (“换口令以后”) or something already done (“改完口令了”) starts like a request and is none.
+const aside = /(?:以后|之后|以前|之前|时候?|后)[。.…～~，,]*$|^[改换删导关开退清注设][完好].{0,12}了[。.！!…～~]*$/;
+
 function read(input: string) {
   const text = input.normalize('NFKC').trim().toLowerCase().replaceAll('您', '你');
   const language = /\p{Script=Han}/u.test(text) ? 0 : 1;
@@ -347,7 +350,7 @@ export function productQuestion(input: string): ProductQuestion | undefined {
   const { compact, language, has, ordinary } = read(input);
   if (ordinary) return;
   // “The password, I really forgot it” asks for help without a question word.
-  const ordered = order[language].test(compact) || has('password', 'forgot');
+  const ordered = (order[language].test(compact) && !aside.test(compact)) || has('password', 'forgot');
   if (!asking[language].test(compact) && !ordered) return;
   const topic =
     done[language].test(compact) && !ordered ? undefined : rules.find(([, rule]) => rule(has, compact))?.[0];

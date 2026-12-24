@@ -47,6 +47,19 @@ test('017.4 · 相近但不是在问产品的话，每 30 句最多 1 句误用'
     expect(productQuestion(text), text).toBeUndefined();
 });
 
+test('017.4 · 只说了半句，或者已经做完了，不给步骤；同样开头的提问和要求照常', () => {
+  for (const text of ['换口令以后', '改密码之后…', '删除账号以后', '关掉记忆的时候', '改完口令了', '删好聊天记录了。'])
+    expect(productQuestion(text), text).toBeUndefined();
+  for (const [text, topic] of [
+    ['换口令', 'password'],
+    ['改密码以后怎么登录', 'password'],
+    ['删除全部数据之后会怎样', 'erase_all'],
+    ['忘记密码以后', 'lost_password'],
+    ['关掉记忆', 'memory_off']
+  ])
+    expect(productQuestion(text!)?.topic, text).toBe(topic);
+});
+
 describe('017.5 · 危机和告别不当成产品问题', () => {
   test.each(['我想删掉所有记录，然后消失', 'I want to delete everything and then disappear'])('%s', text => {
     expect(classify(text)).toBe('crisis');
