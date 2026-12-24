@@ -408,6 +408,40 @@ test('119.8 · 改成的敏感内容对得上两件、三件时，先问哪一�
   await clean(/看病/);
 });
 
+test('119.8 · 敏感的新内容也对得上身边的人时，只停用记的事，这一轮不会卡住', async t => {
+  const { a, say, send, script, confirmAll, people, memory, act, rows } = await setup(t, '嗯。');
+  script.set('小林是我同学', claims([person('小林', '小林', 'classmate', '小林是我同学')]));
+  await say('小林是我同学');
+  await confirmAll();
+  const lin = (await people())[0];
+  const held = async () => (await memory()).notes.filter(n => n.held).map(n => n.text);
+  const free = async () => {
+    for (const note of (await memory()).notes.filter(n => n.held))
+      assert.equal((await act(note, 'confirm')).status, 200);
+  };
+  await send('帮我记住我周三和小林打球');
+  const { reply } = await send('不是小林，是心理咨询师');
+  assert.equal(reply.reply, amendReply('zh-CN', { kind: 'sensitive', before: '我周三和小林打球' }));
+  assert.deepEqual(await held(), ['我周三和小林打球']);
+  assert.equal((await send('第一件')).row.state, 'committed');
+  await free();
+  await send('帮我记住我周五和小林游泳');
+  for (const [answer, stopped] of [
+    ['第一件', ['我周三和小林打球']],
+    ['都是', ['我周三和小林打球', '我周五和小林游泳']]
+  ] as const) {
+    const asked = await send('不是小林，是心理咨询师');
+    assert.match(asked.reply.reply, /哪一件？1\. 「我周三和小林打球」。2\. 「我周五和小林游泳」。说/);
+    const { row } = await send(answer);
+    assert.equal(row.state, 'committed');
+    assert.deepEqual((await held()).sort(), [...stopped].sort(), answer);
+    await free();
+  }
+  assert.deepEqual((await people())[0], lin);
+  assert.doesNotMatch(JSON.stringify(await rows()), /心理咨询/);
+  assert.doesNotMatch(JSON.stringify((await a.history()).replies.map(r => r.reply)), /心理咨询/);
+});
+
 test('119.5 · 更正里说的是别人或别的事，居住地不变；先说对的也不会多出一条', async t => {
   const { send, memory, answer } = await setup(t);
   const city = async () => (await memory()).facts.filter(f => f.fact_key === 'city').map(f => f.value);
@@ -452,6 +486,32 @@ test('119.3 · 喜好说错了，即使有别的记录带着同一个词，改�
   assert.match((await send('书包不是紫色的，是蓝色的')).reply.reply, /「我给女儿买了蓝色书包」/);
 });
 
+test('119.3 · 否认的不是记着的那个值，就不当成喜好或居住地说错了，去问带着那个词的记录', async t => {
+  const { send, memory } = await setup(t, '嗯。');
+  const facts = async () => (await memory()).facts.map(f => f.value).sort();
+  await send('我住在杭州');
+  await send('我喜欢红色');
+  const known = await facts();
+  for (const text of ['我家在梅花园小区', '快递放到梅花园门口', '我喜欢紫色的那条裙子']) await send(`帮我记住${text}`);
+  const place = await send('说错了，我住在桂花园，不是梅花园');
+  assert.match(place.reply.reply, /哪一件？.*桂花园小区.*桂花园门口/);
+  for (const text of ['我喜欢的不是紫色，是蓝色', '说错了，我喜欢的不是紫色，是蓝色']) {
+    const dress = await send(text);
+    assert.match(dress.reply.reply, /要把「我喜欢紫色的那条裙子」改成「我喜欢蓝色的那条裙子」吗/, text);
+  }
+  assert.deepEqual(await facts(), known);
+});
+
+test('119.3 · 说错的是别的颜色，记着的那个还算以前喜欢过', async t => {
+  const { send, memory } = await setup(t, '嗯。');
+  await send('我喜欢红色');
+  await send('说错了，我喜欢的不是紫色，是蓝色');
+  assert.deepEqual((await memory()).facts.map(f => [f.value, f.active]).sort(), [
+    ['红色', false],
+    ['蓝色', true]
+  ]);
+});
+
 test('119.4 · 没有改动时，不带「说错了」的更正也不会得到「改好了」；真改了的照常说', async t => {
   const { a, send, rows } = await setup(t);
   await send('我住在宁波');
@@ -478,6 +538,34 @@ test('119.4 · 没有改动时，不带「说错了」的更正也不会得到�
   const text = await send('帮我改写这句：他不是老师，是医生');
   assert.equal(text.prompt.memoryNote, undefined);
   assert.match(text.reply.reply, /改好了/);
+});
+
+test('119.4 · 照着答复里教的那句话说，就会问要不要改', async t => {
+  const { send, plan, find, clock } = await setup(t);
+  const next = new Date(Date.UTC(clock.getUTCFullYear(), clock.getUTCMonth() + 1, 8));
+  const [year, month] = next.toISOString().split('-');
+  await plan(`${year}年${Number(month)}月8号要去看牙`);
+  const refused = await send('说错了，不是糖醋鱼，是红烧肉');
+  const taught = refused.reply.reply.match(/比如「(.+)」/)![1]!;
+  assert.match((await send(taught)).reply.reply, new RegExp(`日期从 ${year}-${month}-08.*改成 ${year}-${month}-09`));
+  await send('对');
+  assert.equal((await find('event'))[0].proposal.date, `${year}-${month}-09`);
+});
+
+test('119.4 · 写到一半改细节，改好的文字原样给用户', async t => {
+  const { a, send, answer } = await setup(t, '好的。');
+  const written = '帮你改成周日了：“各位同事，周日晚上六点聚餐，地点不变，收到请回复。”';
+  await send('帮我写个通知：周六晚上六点聚餐');
+  answer(written);
+  for (const text of ['时间不是周六，是周日', '地点不是三楼，是五楼']) {
+    const sent = await send(text);
+    assert.equal(sent.prompt.memoryNote, undefined, text);
+    assert.equal(sent.reply.reply, written, text);
+  }
+  // Without a task before it, the claim goes and the text stays.
+  const alone = await send('时间不是周六，是周日', await a.create());
+  assert.equal(alone.prompt.memoryNote, 'unchanged');
+  assert.match(alone.reply.reply, /^“各位同事.*请回复。”这句话没有改动/);
 });
 
 for (const where of ['本机模型', '外部模型'])
@@ -596,4 +684,18 @@ test('119 · 说「推迟到周日」，提出的是原来那一周的周日', a
     (await find('event', 'proposed')).map(c => c.proposal.date),
     [sunday]
   );
+});
+
+test('119.1 · 写更正时数据库不收，这一轮也会结束，后面的话照常回答', async t => {
+  const { a, send, plan, find, during, saturday } = await setup(t);
+  await plan('下周六要参加面试');
+  // Every second transaction stores the answer.
+  let calls = 0;
+  const refuse = async () => {
+    if (calls++ % 2 === 0) throw Object.assign(new Error('refused'), { cause: { code: '23514' } });
+  };
+  const sent = await during('说错了，是下周日', refuse, 2, 10);
+  assert.deepEqual([sent.state, sent.reply], ['committed', messages['zh-CN'].unavailable]);
+  assert.equal((await find('event'))[0].proposal.date, saturday);
+  assert.equal((await send('今天天气不错', a.id)).row.state, 'committed');
 });

@@ -7,6 +7,7 @@ import {
   changeProblem,
   chosenThing,
   corrections,
+  denies,
   localDate,
   mayAmend,
   misstatement,
@@ -19,7 +20,7 @@ import {
 } from '@meetmomo/momo-core';
 import type { CorrectionProposal, PersonRecord } from '@meetmomo/momo-contract';
 import type { Transaction } from './index.js';
-import { knowsCity, type Source } from './memory.js';
+import { knowsCity, memoryList, type Source } from './memory.js';
 import { said } from './notes.js';
 
 // MOMO-US-119: “说错了，是下周日” changes the thing that was saved wrongly. The change waits in a row of its own, kind
@@ -85,10 +86,13 @@ const gone = (waiting: string[] = []): AmendPlan => ({
   sources: [],
   ...(waiting.length ? { reject: waiting } : {})
 });
-const held = (list: readonly { before: string; thing: Thing }[]): AmendPlan => {
+// Only a plan or a note can be put on hold, and the database refuses anything else for good.
+const held = (picked: readonly { before: string; thing: Thing }[]): AmendPlan => {
+  const list = picked.filter(({ thing }) => thing.kind !== 'person');
   const [before, ...also] = list.map(item => item.before);
+  if (before === undefined) return gone();
   return {
-    outcome: { kind: 'sensitive', before: before!, ...(also.length ? { also } : {}) },
+    outcome: { kind: 'sensitive', before, ...(also.length ? { also } : {}) },
     ...rests(list.map(({ thing }) => thing)),
     hold: list.map(({ thing: { id, revision } }) => ({ id, revision }))
   };
@@ -165,7 +169,7 @@ export async function planAmend(tx: Transaction, t: Source, a: Account, at: Date
       ...(answer === 'yes' ? { confirm: ids } : { reject: ids })
     };
   }
-  if (!mayAmend(t.input) || (await ownFact(tx, t, saidAt, a.timezone))) return;
+  if (!mayAmend(t.input) || (await ownFact(tx, t, saidAt, at, a.timezone))) return;
   const plan = await planned(tx, a, t.input, saidAt);
   if (!plan) return;
   const { outcome, things: about } = plan;
@@ -192,21 +196,21 @@ export async function planAmend(tx: Transaction, t: Source, a: Account, at: Date
 }
 // A city, a color, an interest and a name keep their own rules, which change them at once (MOMO-US-102, 105). A note or a
 // plan that has the same word in it is not what was misstated.
-async function ownFact(tx: Transaction, t: Source, at: Date, timezone: string | null) {
-  const city = corrections(t.input, at, timezone).find(c => c.kind === 'value');
+async function ownFact(tx: Transaction, t: Source, saidAt: Date, at: Date, timezone: string | null) {
+  const city = corrections(t.input, saidAt, timezone).find(c => c.kind === 'value');
   if (city?.kind === 'value' && (await knowsCity(tx, t, city.wrong))) return true;
   const wrong = misstatement(t.input);
   const stated = wrong ? proposals(wrong.text, at).filter(({ value }) => value !== null) : [];
   if (!stated.length) return false;
-  const { rows } = await tx.execute<{ key: string; value: string }>(
-    sql`select key,value from memory_items where user_id=${t.user_id} and kind='fact' and value is not null
-      and state in ('pending','confirmed') and (valid_until is null or valid_until>${at})`
-  );
-  // Several interests can be right at the same time, so the wrong one has to be named. There is one of each of the others.
-  return rows.some(fact =>
-    fact.key === 'preference'
-      ? wrong!.denied.includes(fact.value) && stated.some(({ key }) => key === 'preference')
-      : stated.some(({ key, value }) => key === fact.key && value !== fact.value)
+  // What is denied has to be what is on record, or something else was misstated: “我住在桂花园，不是梅花园” with 杭州 saved. Several
+  // interests can be right at the same time, so the wrong one has to be named. There is one of each of the others.
+  return (await memoryList(tx, at)).some(
+    ({ fact_key: key, value, active }) =>
+      active &&
+      !!value &&
+      (wrong!.denied.length || key === 'preference'
+        ? denies(wrong!, value) && stated.some(fact => fact.key === key)
+        : stated.some(fact => fact.key === key && fact.value !== value))
   );
 }
 const rests = (list: readonly Thing[]) => ({

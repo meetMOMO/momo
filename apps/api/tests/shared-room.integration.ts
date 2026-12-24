@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { sql } from '@meetmomo/momo-database';
+import { prepareDraft } from '@meetmomo/momo-llm';
 import { ask as say, deviceLab, shown } from './device-lab.ts';
 import type { Device } from './device.ts';
 import { babble } from './voice-sound.ts';
@@ -174,6 +175,26 @@ test('打开「可以记」：别人说的话只变成一条待确认，确认�
   assert.equal((await request(`/candidates/${move.id}/reject`, 'POST', { revision: 0 })).status, 200);
   assert.deepEqual(await facts(), after);
   assert.equal((await query(sql`select 1 from memory_items where kind='told'`)).length, 0);
+});
+
+test('「可以说」「可以记」都打开：说居住地说错了，也只留一条待确认，不说已经改好', async t => {
+  const { linked, ask, facts, memory, request, type, provider } = await room(t);
+  await type('我住在杭州');
+  const before = await facts();
+  const { device, id } = await linked('客厅');
+  assert.equal((await request(`/devices/${id}`, 'PUT', { recall: true, remember: true })).status, 204);
+  await device.connect();
+  provider.generate = async prompt => prepareDraft(prompt, '好的，已经帮你改好了。');
+  assert.match(await ask(device, '说错了，我住在湖州不是杭州'), /没有改动|谢谢你告诉我/);
+  const [waiting, ...more] = (await memory()).candidates;
+  assert.deepEqual(more, []);
+  assert.deepEqual(waiting?.proposal.facts, [{ key: 'city', value: '湖州' }]);
+  assert.deepEqual(await facts(), before);
+  assert.equal((await request(`/candidates/${waiting.id}/confirm`, 'POST', { revision: 0 })).status, 200);
+  assert.deepEqual(
+    (await memory()).facts.filter(f => f.active).map(f => f.value),
+    ['湖州']
+  );
 });
 
 test('打开「可以说」的那台才回答，关掉后马上不说，账号的总开关说了算', async t => {

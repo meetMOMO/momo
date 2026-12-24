@@ -10,6 +10,7 @@ import {
   factKeys,
   factRequest,
   localDate,
+  denies,
   misstatement,
   multiple,
   preferenceQuestions,
@@ -329,28 +330,28 @@ export async function buildContext(
   const knownSearches = enabled
     ? new Set(searches.filter(key => facts.some(f => f.fact_key === key && f.active)))
     : temporarySearches();
-  // “我喜欢的不是紫色，是蓝色” is a correction when 紫色 is what is saved. Said of anything else it is only a sentence.
+  // “我喜欢的不是紫色，是蓝色” is a correction when 紫色 is what is saved. Said of anything else it is only a sentence, and after
+  // “说错了” the color that is saved was still true before.
   const wrong = enabled && !options?.stated ? misstatement(t.input) : undefined;
   const savedName = facts.find(f => f.fact_key === 'name' && f.active)?.value;
-  const slipped =
-    !!wrong &&
-    (wrong.slipped ||
-      wrong.denied.some(value => value === savedName || value === knownColor || knownHobbies.has(value)));
+  const wasWrong = (value: string | null | undefined) => !!value && !!wrong && denies(wrong, value);
+  const slipped = !!wrong && (wrong.slipped || [savedName, knownColor, ...knownHobbies].some(value => wasWrong(value)));
   const said = options?.stated ?? (slipped ? wrong.text : t.input);
   // Dates are read against the original message, never the time the task runs.
   const received = new Date(t.message_at ?? t.received_at ?? at);
-  const read = enabled ? corrections(t.input, received, timezone)[0] : undefined;
-  const move = read?.kind === 'value' && !(await knowsCity(tx, t, read.wrong)) ? undefined : read;
+  const [found] = enabled ? corrections(t.input, received, timezone) : [];
+  const move = found?.kind === 'value' && !(await knowsCity(tx, t, found.wrong)) ? undefined : found;
   // “说错了，我住在湖州不是杭州” puts the record right. A second one beside it would make it a move.
-  const proposed = proposals(said, at, knownColor, knownHobbies, knownCity, knownSearches).filter(
-    ({ key }) => key !== 'city' || move?.kind !== 'value'
-  );
+  const read = proposals(said, at, knownColor, knownHobbies, knownCity, knownSearches);
+  const proposed = read.filter(({ key }) => key !== 'city' || move?.kind !== 'value');
   const misstated: Misstated[] = !slipped
     ? []
     : [
         ...proposed.flatMap(({ key, value }): Misstated[] => {
           const before = key === 'color' ? knownColor : key === 'name' ? savedName : undefined;
-          return value && before && before !== value ? [{ key, value: before }] : [];
+          return value && before && before !== value && (!wrong!.denied.length || wasWrong(before))
+            ? [{ key, value: before }]
+            : [];
         }),
         ...(proposed.some(({ key, value }) => key === 'preference' && value)
           ? wrong.denied
@@ -545,8 +546,9 @@ export async function buildContext(
     excludeFromHistory,
     keys: [...keys],
     proposals: enabled ? proposed : [],
-    // For a device that may keep things without being told what is already known (MOMO-US-624).
-    stated: proposed,
+    // For a device that may keep things without being told what is already known (MOMO-US-624). No correction is applied
+    // for it, so where the user says they live waits for them like the rest.
+    stated: [...read.filter(fact => !proposed.includes(fact)), ...proposed],
     corrections: corrected,
     misstated,
     retracted,
