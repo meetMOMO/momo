@@ -141,7 +141,9 @@ const schema = z.object({
   MOMO_SUPPORT_SOURCE: text,
   MOMO_SUPPORT_CHECKED: z.preprocess(blank, z.iso.date('要写成 2026-12-22 这样的日期').optional()),
   // The console on the same server, which passes a crisis on to whoever is on duty (MOMO-US-504).
-  MOMO_ADMIN_ONCALL_KEY: text
+  MOMO_ADMIN_ONCALL_KEY: text,
+  // The folder with what was proven outside this program: the last backup elsewhere, the evaluation (MOMO-US-206).
+  MOMO_EVIDENCE: text
 });
 type Env = z.infer<typeof schema>;
 
@@ -352,6 +354,7 @@ function readServer(e: Env, problems: string[]) {
     notices: e.MOMO_NOTICES,
     // Read again for every case. Without a plan the console still sends one notice by itself.
     oncall: { plan: e.MOMO_ONCALL_PLAN, key: e.MOMO_ADMIN_ONCALL_KEY },
+    evidence: e.MOMO_EVIDENCE,
     session: { key, idleMs: e.MOMO_SESSION_HOURS * 3_600_000, maxMs: e.MOMO_SESSION_MAX_HOURS * 3_600_000 },
     support: e.MOMO_SUPPORT_REGION
       ? {

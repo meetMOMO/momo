@@ -203,7 +203,7 @@ pnpm server:image     # 按提交号构建两个镜像，存成 dist/momo-server
                       # 加 --draft 可以带着没提交的改动试用，版本名里会写明
 ```
 
-**2. 传到服务器。** 第一次把 [`deploy/server`](../deploy/server/compose.yaml) 整个目录传过去，之后只传镜像文件。这个目录有改动的版本要连目录一起再传一次，服务器上的 `.env`、`state`、`backups`、`samples` 和 `duty` 保留。**加上管理后台的这一版就是**，传完先运行 `./momo.sh secrets` 补上两个新的密钥，再部署。开发机上的 `deploy/server/.env` 是本机试跑用的，不要直接拿去用。
+**2. 传到服务器。** 第一次把 [`deploy/server`](../deploy/server/compose.yaml) 整个目录传过去，之后只传镜像文件。这个目录有改动的版本要连目录一起再传一次，服务器上的 `.env`、`state`、`backups`、`samples`、`duty` 和 `evidence` 保留。`momo.sh` 和 `backup.sh` 要一起换。**加上管理后台的这一版就是**，传完先运行 `./momo.sh secrets` 补上两个新的密钥，再部署。开发机上的 `deploy/server/.env` 是本机试跑用的，不要直接拿去用。
 
 **3. 在服务器的那个目录里运行。**
 
@@ -222,6 +222,13 @@ docker load -i momo-server-<版本>.tar.gz
 | `rollback`                                    | 换回上一个版本，数据库不动                                                                   |
 | `status`                                      | 版本、程序、迁移、备份和磁盘。没有就绪时退出码不是 0                                         |
 | `backup`                                      | 马上做一份加密备份，放在 `backups/`                                                          |
+| `backup daily`                                | 做每天的那一次：加密备份，连同删除登记复制到服务器外，清掉过期的                             |
+| `backup auto <时:分 或 off>`                  | 每天到点自动做，删除登记每 5 分钟核对一次                                                    |
+| `backup list`                                 | 看这台服务器上和服务器外有哪些备份                                                           |
+| `restore <备份> [lost]`                       | 从备份恢复，重放以后的删除和撤权。原来的数据库已经没有了才加 `lost`                          |
+| `reopen [debug]`                              | 恢复以后重新开放。上线检查没通过就不开放，`debug` 只限虚构账号的调试服务器                   |
+| `deletion list`、`deletion finish <编号>`     | 看没完成的删除，结束它的备份步骤。还有旧备份时拒绝                                           |
+| `voice <版本>`                                | 下载自己的语音识别模型并启动。只在有显卡的服务器上用                                         |
 | `logs [服务]`                                 | 看日志。日志里没有消息内容                                                                   |
 | `app <ios 或 android> <最低版本>`             | 停用低于这个版本的手机 App，10 秒内生效                                                      |
 | `signup <open 或 close 或 status>`            | 邀请注册的总开关。条件没满足时不打开，并说明是哪一条                                         |
@@ -237,8 +244,9 @@ docker load -i momo-server-<版本>.tar.gz
 - **千问也由这台服务器跑时**，在 `.env` 里填 `COMPOSE_PROFILES=gpu`（没有显卡填 `cpu`）和 `MOMO_SAFETY_BASE_URL=http://ollama:11434`。用显卡要先装好驱动和 `nvidia-container-toolkit`。用 CPU 一句话约 30 秒，只适合后台的人物和习惯识别。千问不对外开端口，自己也连不上外网。
 - **不用域名时**，`MOMO_DOMAIN` 填公网 IP。证书约 6 天到期，自动续期，80 端口要一直开着，IP 要固定。
 - 程序在容器里，`127.0.0.1` 指容器自己，不要用它填千问的地址。
-- 备份现在只留在这台服务器上，不会自动删，也不含试听录音。定时、异地和恢复命令还没写。
-- `pnpm test:server` 在本机用真实容器把部署、程序被杀后重启、回退和各种失败演练一遍，约 2 分钟，不碰其他项目。
+- **每日备份**要先填 `MOMO_OFFSITE` 和 `MOMO_BACKUP_DAYS`，两项都没有默认值。手动 `ssh` 过去一次核对指纹，再运行 `./momo.sh backup auto 03:30` 和一次 `./momo.sh backup daily`。备份不含试听录音。
+- **打开邀请注册**还要有值班表、核对过的求助热线、36 小时内成功的异地备份，以及 `evidence/409.json`（照 `evaluation.example.json` 填）。少一样，新的注册马上停下。
+- `pnpm test:server` 在本机用真实容器把部署、程序被杀后重启、回退和各种失败演练一遍，不碰其他项目。`node scripts/server-drill-light.mjs` 不构建镜像，只演练备份和恢复，要先 `pnpm build`。
 
 #### 管理后台
 

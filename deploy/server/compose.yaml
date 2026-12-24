@@ -111,8 +111,10 @@ services:
       # Who is on duty, and the key it shows the console when it asks for a notice.
       MOMO_ONCALL_PLAN: /duty/oncall.json
       MOMO_ADMIN_ONCALL_KEY: ${MOMO_ADMIN_ONCALL_KEY:-}
+      # What was proven before anyone is invited: the last backup elsewhere, the evaluation of the models.
+      MOMO_EVIDENCE: /evidence
     # Voice samples as plain files in this directory, to copy away or bring along.
-    volumes: ['./samples:/samples', './duty:/duty:ro']
+    volumes: ['./samples:/samples', './duty:/duty:ro', './evidence:/evidence:ro']
     networks: [data, outside, models]
 
   worker:

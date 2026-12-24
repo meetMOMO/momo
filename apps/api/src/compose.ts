@@ -301,13 +301,9 @@ export function composeApi(app: Hono, db: Database, config: Config) {
       });
     }
     const warmup = safety?.warmup;
-    const blockers = signupBlockers(server);
-    mountChat(
-      engine,
-      { local: true, key, warmup, server: { idleMs, maxMs, signup: !blockers.length } },
-      runner.wake,
-      server
-    );
+    // Asked for every signup: the roster, the backup and the evaluation can go missing while this runs (MOMO-US-206).
+    const signup = () => !signupBlockers(server).length;
+    mountChat(engine, { local: true, key, warmup, server: { idleMs, maxMs, signup } }, runner.wake, server);
   }
 
   const local = config.local;
