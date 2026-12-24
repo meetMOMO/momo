@@ -135,6 +135,11 @@ export const channels = z.object({
     speech: z.boolean(),
     input: z.boolean().optional(),
     localSpeech: z.boolean().optional(),
+    // Who writes the replies, when that is an outside service (MOMO-US-613). The first-run explanation names it.
+    replyService: z
+      .enum(externalServices)
+      .optional()
+      .meta({ description: '回复由哪个外部服务写。消息、最近几轮对话和用得上的记忆会发给它' }),
     // Reading aloud sends the reply text to this address (MOMO-US-406). Turning it on repeats the address, so nobody
     // agrees to one receiver and gets another.
     speechReceiver: z.string().optional().meta({ description: '朗读时文字发到哪里。打开朗读时要原样带回来' }),

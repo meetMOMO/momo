@@ -1,0 +1,148 @@
+import Constants from 'expo-constants';
+import * as Crypto from 'expo-crypto';
+import { fetch as streamingFetch } from 'expo/fetch';
+import * as SecureStore from 'expo-secure-store';
+import { useSyncExternalStore } from 'react';
+import { Platform } from 'react-native';
+import type { AppTokens, Conversations, DeletionReceipt } from '@meetmomo/momo-contract';
+import { check, touch, type Draft, type RestRecord } from '@meetmomo/momo-wording';
+import { apiClient, type Fetch } from './client.ts';
+import type { DraftBox } from './conversation.ts';
+
+// What the whole app shares: the login, what is kept on this phone, and which stage it is in (MOMO-US-611).
+if (!globalThis.crypto?.randomUUID)
+  Object.defineProperty(globalThis, 'crypto', { value: { randomUUID: Crypto.randomUUID }, configurable: true });
+
+const extra = Constants.expoConfig!.extra as { server: string };
+export const version = Constants.expoConfig!.version!;
+const platform = Platform.OS === 'ios' ? 'ios' : 'android';
+export { platform };
+
+// Everything kept here is in the system's safe storage, does not move to another phone and is in no backup. Readable
+// after the first unlock, because a call goes on while the phone is locked.
+const options = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY };
+async function load<T>(name: string): Promise<T | undefined> {
+  const text = await SecureStore.getItemAsync(name, options).catch(() => null);
+  return text ? (JSON.parse(text) as T) : undefined;
+}
+const save = (name: string, value: unknown) =>
+  value === undefined
+    ? SecureStore.deleteItemAsync(name, options)
+    : SecureStore.setItemAsync(name, JSON.stringify(value), options);
+
+// `user` goes along when asking how far the deletion is.
+export type Receipt = DeletionReceipt & { user: string };
+export type Stage = 'opening' | 'signed_out' | 'signed_in' | 'outdated' | 'deleted';
+type State = {
+  stage: Stage;
+  // The login ended by itself, so the login page says why and the user comes back to where they were.
+  expired: boolean;
+  account?: Conversations;
+  last?: string;
+  receipt?: Receipt;
+  // Hours of use without a break, when it is time to say so (MOMO-US-013).
+  rest?: number;
+};
+let state: State = { stage: 'opening', expired: false };
+const listeners = new Set<() => void>();
+const set = (change: Partial<State>) => {
+  state = { ...state, ...change };
+  for (const listener of listeners) listener();
+};
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
+export const useApp = () => useSyncExternalStore(subscribe, () => state);
+
+export const client = apiClient({
+  server: extra.server,
+  app: `${platform}/${version}`,
+  fetch: streamingFetch as unknown as Fetch,
+  vault: { read: () => load<AppTokens>('tokens'), write: tokens => save('tokens', tokens) },
+  ended: why => set(why === 'app_outdated' ? { stage: 'outdated' } : { stage: 'signed_out', expired: true })
+});
+
+// What was typed and not sent, the latest few. The user name says whose they are.
+type Drafts = { user: string; drafts: [id: string, draft: Draft][] };
+let writing = Promise.resolve();
+const kept = async () => (await load<Drafts>('drafts')) ?? { user: '', drafts: [] };
+export const drafts: DraftBox = {
+  async read(id) {
+    await writing;
+    return (await kept()).drafts.find(([key]) => key === id)?.[1];
+  },
+  write(id, draft) {
+    writing = writing
+      .catch(() => {})
+      .then(async () => {
+        const { drafts } = await kept();
+        const others = drafts.filter(([key]) => key !== id).slice(0, 4);
+        await save('drafts', { user: (await client.user()) ?? '', drafts: draft ? [[id, draft], ...others] : others });
+      });
+    return writing;
+  }
+};
+
+export async function open() {
+  const receipt = await load<Receipt>('receipt');
+  if (await client.user()) return set({ stage: 'signed_in', receipt });
+  set({ stage: receipt ? 'deleted' : 'signed_out', receipt });
+}
+export async function signIn(user: string, password: string, clientName: string) {
+  const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+  const name = await client.login({ user, password, clientName, timezone: timeZone });
+  // Someone else's drafts are none of this account's business.
+  const same = (await kept()).user === name;
+  if (!same) await save('drafts', undefined);
+  set({ stage: 'signed_in', expired: false, account: undefined, last: same ? state.last : undefined });
+}
+export async function signOut() {
+  await client.logout();
+  await clear();
+  set({ stage: 'signed_out', expired: false, account: undefined, last: undefined, rest: undefined });
+}
+async function clear() {
+  stretch = undefined;
+  for (const name of ['drafts', 'agreed', 'rest']) await save(name, undefined);
+}
+export async function reloadAccount() {
+  set({ account: await client.call<Conversations>('GET', '/conversations') });
+}
+export const visited = (last: string | undefined) => set({ last });
+
+// Who may turn this account's recordings into text, as the user last agreed on this phone.
+export const agreed = {
+  read: () => load<{ user: string; receiver: string }>('agreed'),
+  write: async (receiver: string) => save('agreed', { user: await client.user(), receiver })
+};
+
+// The whole account is gone, and with it every login. Only the receipt stays, to see how far the deletion is.
+export async function erased(receipt: Receipt) {
+  await save('receipt', receipt);
+  await client.logout();
+  await clear();
+  set({ stage: 'deleted', receipt, account: undefined, last: undefined, expired: false, rest: undefined });
+}
+export async function forgetReceipt() {
+  await save('receipt', undefined);
+  set({ stage: 'signed_out', receipt: undefined });
+}
+
+// Continuous use, judged by touches and calls: an account name and three times, and nothing about what is said.
+let stretch: RestRecord | undefined;
+export async function active() {
+  const user = state.stage === 'signed_in' && state.account?.user;
+  if (!user) return;
+  stretch ??= await load<RestRecord>('rest');
+  const now = Date.now();
+  const same = stretch?.user === user;
+  const { record, hours } = check(stretch, user, now);
+  if (hours) set({ rest: hours });
+  // Touches are frequent. Every ten seconds is enough.
+  if (hours || !same || !stretch || now < stretch.last || now - stretch.last > 10_000) {
+    stretch = touch(record, user, now);
+    await save('rest', stretch);
+  }
+}
+export const rested = () => set({ rest: undefined });

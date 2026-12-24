@@ -100,7 +100,7 @@ export const devicesCopy: Record<UiLanguage, Copy> = {
       code: '数字不对或已经过期。请看设备上现在显示的六位数字。',
       receiver: '接收录音的服务刚刚变了，请重新看一遍说明。',
       limited: '试错次数太多，请 15 分钟后再试。',
-      memory: '长期记忆关着，先到「记忆与设计」里打开。',
+      memory: '长期记忆关着，先到「记忆与数据」里打开。',
       unavailable: '暂时做不了，请检查连接后重试。'
     }
   },
@@ -162,7 +162,7 @@ export const devicesCopy: Record<UiLanguage, Copy> = {
       code: 'These digits are wrong or expired. Use the six digits the device shows now.',
       receiver: 'The service that gets the recordings has just changed. Please read the notes again.',
       limited: 'Too many wrong attempts. Try again in 15 minutes.',
-      memory: 'Long-term memory is off. Turn it on under “Memory & design” first.',
+      memory: 'Long-term memory is off. Turn it on under “Memory & data” first.',
       unavailable: 'That did not work. Check your connection and try again.'
     }
   }

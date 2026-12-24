@@ -2499,6 +2499,16 @@
                         "localSpeech": {
                           "type": "boolean"
                         },
+                        "replyService": {
+                          "description": "回复由哪个外部服务写。消息、最近几轮对话和用得上的记忆会发给它",
+                          "type": "string",
+                          "enum": [
+                            "openai",
+                            "aliyun",
+                            "minimax",
+                            "external"
+                          ]
+                        },
                         "speechReceiver": {
                           "description": "朗读时文字发到哪里。打开朗读时要原样带回来",
                           "type": "string"

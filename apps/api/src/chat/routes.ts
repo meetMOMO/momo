@@ -355,6 +355,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
               ? { input: !!(engine.transcribe || engine.externalTranscription) }
               : {}),
             ...(engine.externalTranscription ? { inputReceiver: engine.externalTranscription.service } : {}),
+            ...(engine.provider.external ? { replyService: engine.provider.external.service } : {}),
             ...(engine.localSpeech ? { localSpeech: true } : {}),
             ...(chosen.outside ? { speechReceiver: chosen.outside.target, speechService: chosen.outside.service } : {}),
             ...(engine.transcribe && engine.speakerEmbedding && engine.speakerModel

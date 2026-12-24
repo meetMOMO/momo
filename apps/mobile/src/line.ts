@@ -18,7 +18,12 @@ export type Sound = {
   play(packet: Uint8Array): void;
   // Silence at once, whatever is still waiting to be played.
   flush(): void;
+  // Nothing is recorded while paused.
+  pause(): Promise<void>;
+  resume(): Promise<void>;
   stop(): Promise<void>;
+  // Waits also while the phone is locked.
+  wait(ms: number): Promise<void>;
 };
 export type Phase = 'connecting' | 'listening' | 'thinking' | 'speaking' | 'reconnecting' | 'paused' | 'ended';
 export type CallView = {
@@ -63,14 +68,15 @@ export function openLine(
   // The sentence that is being worked on.
   let current: string | undefined;
   let lostAt = 0;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  // Counts up whenever a planned attempt to connect is no longer wanted.
+  let attempt = 0;
 
   const send = (message: VoiceSend) => {
     if (socket?.readyState === 1) socket.send(JSON.stringify(message));
   };
   function finish(error: NonNullable<CallView['ended']>['error'], retry: boolean) {
     if (view.phase === 'ended') return;
-    clearTimeout(timer);
+    attempt++;
     open = false;
     const old = socket;
     socket = undefined;
@@ -117,8 +123,10 @@ export function openLine(
     if (view.phase === 'paused') return;
     if (Date.now() - lostAt > resumeMs + 2000) return finish('call_ended', false);
     show({ phase: 'reconnecting' });
-    clearTimeout(timer);
-    timer = setTimeout(() => void connect(), first ? 200 : 1000);
+    const mine = ++attempt;
+    void sound.wait(first ? 200 : 1000).then(() => {
+      if (attempt === mine) return connect();
+    });
   }
   function receive(message: VoiceReceive) {
     switch (message.type) {
@@ -151,7 +159,7 @@ export function openLine(
         if (message.state === 'missing') show({ problem: 'lost' });
         else if (message.state === 'working') {
           const { message: asked } = message;
-          setTimeout(() => send({ type: 'check', message: asked }), 1000);
+          void sound.wait(1000).then(() => send({ type: 'check', message: asked }));
         }
         return;
       case 'problem':
@@ -182,12 +190,19 @@ export function openLine(
     pause() {
       if (view.phase === 'ended' || view.phase === 'paused') return;
       open = false;
-      clearTimeout(timer);
+      attempt++;
       sound.flush();
+      void sound.pause().catch(() => {});
       send({ type: 'interrupt' });
       show({ phase: 'paused' });
     },
     async resume() {
+      if (view.phase !== 'paused') return;
+      try {
+        await sound.resume();
+      } catch {
+        return finish('microphone', false);
+      }
       if (view.phase !== 'paused') return;
       if (socket?.readyState === 1) {
         open = true;

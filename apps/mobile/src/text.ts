@@ -1,0 +1,39 @@
+import { getLocales } from 'expo-localization';
+import {
+  accountWording,
+  devicesCopy,
+  memoryCopy,
+  onboardingText,
+  onboardingWording,
+  onServer,
+  pendingCopy,
+  peopleCopy,
+  protectionWording,
+  uiWording,
+  type UiKey,
+  type UiLanguage
+} from '@meetmomo/momo-wording';
+import { appCopy, type AppCopy } from './copy.ts';
+import type { Failure } from './client.ts';
+
+// The language follows the phone, which has its own setting per app. An app talks to a server, so the wording is the
+// one a server's page has.
+export const language: UiLanguage = getLocales()[0]?.languageCode === 'zh' ? 'zh-CN' : 'en';
+export const own: AppCopy = appCopy[language];
+export const account = onServer(accountWording)[language];
+export const protection = onServer(protectionWording)[language];
+export const onboarding = onboardingText(onServer(onboardingWording)[language], true);
+export const memory = memoryCopy[language];
+export const people = peopleCopy[language];
+export const pending = pendingCopy[language];
+export const devices = devicesCopy[language];
+const table = onServer(uiWording)[language];
+export const fill = (text: string, values: Record<string, string | number>) =>
+  text.replace(/\{(\w+)\}/g, (_, name: string) => String(values[name] ?? `{${name}}`));
+export const ui = (key: UiKey, values: Record<string, string | number> = {}) => fill(table[key], values);
+
+// Every code has its own sentence that says what to do. One this app does not know yet goes by `retry`.
+export const failed = ({ code, retry }: Failure) =>
+  own.failures[code as keyof AppCopy['failures']] ?? (retry ? own.failures.busy : own.failures.refused);
+export const when = (time: string) =>
+  new Date(time).toLocaleString(language, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });

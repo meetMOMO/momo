@@ -1,0 +1,69 @@
+import { Stack, useRouter } from 'expo-router';
+import { useState } from 'react';
+import { client } from '../../src/app.ts';
+import type { Failure } from '../../src/client.ts';
+import { account } from '../../src/text.ts';
+import { Button, Card, Field, Page, useWork, Words } from '../../src/ui.tsx';
+
+const { password: text } = account;
+const explain = ({ code }: Failure) =>
+  code === 'wrong_password'
+    ? text.errors.wrong
+    : code === 'too_many'
+      ? text.errors.limited
+      : code === 'invalid_request'
+        ? text.errors.invalid
+        : text.errors.unavailable;
+
+export default function Password() {
+  const router = useRouter();
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const [again, setAgain] = useState('');
+  const [mismatch, setMismatch] = useState(false);
+  const [done, setDone] = useState(false);
+  const { busy, error, run } = useWork();
+  async function save() {
+    setMismatch(next !== again);
+    if (next !== again) return;
+    if (!(await run(() => client.call('POST', '/password', { current, next })))) return;
+    for (const clear of [setCurrent, setNext, setAgain]) clear('');
+    setDone(true);
+  }
+  const hidden = { secureTextEntry: true, autoCapitalize: 'none', maxLength: 128 } as const;
+  return (
+    <Page>
+      <Stack.Screen options={{ title: text.title }} />
+      <Words>{text.intro}</Words>
+      {done ? (
+        <Card>
+          <Words accessibilityLiveRegion="polite">{text.done}</Words>
+          <Button label={account.forgot.close} onPress={router.back} />
+        </Card>
+      ) : (
+        <Card>
+          <Field
+            label={text.current}
+            value={current}
+            onChangeText={setCurrent}
+            textContentType="password"
+            {...hidden}
+          />
+          <Field label={text.next} value={next} onChangeText={setNext} textContentType="newPassword" {...hidden} />
+          <Field label={text.confirm} value={again} onChangeText={setAgain} textContentType="newPassword" {...hidden} />
+          {mismatch ? (
+            <Words kind="danger">{text.errors.mismatch}</Words>
+          ) : (
+            error && <Words kind="danger">{explain(error)}</Words>
+          )}
+          <Button
+            label={busy ? text.saving : text.submit}
+            busy={busy}
+            disabled={!current || next.trim().length < 8 || !again}
+            onPress={() => void save()}
+          />
+        </Card>
+      )}
+    </Page>
+  );
+}

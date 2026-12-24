@@ -1,0 +1,98 @@
+import type { ExpoConfig } from 'expo/config';
+import pack from './package.json';
+
+// Everything about the two apps that is not code (MOMO-US-611, 612, 614). `expo prebuild` writes the native projects from
+// it, so they are never edited by hand and are not in the repository.
+//
+// MOMO_APP_SERVER is the only server the app talks to. A build to hand out (MOMO_APP_RELEASE=1) has to name it, and it
+// has to be https. Without one, the app is for a developer's own machine.
+const release = process.env.MOMO_APP_RELEASE === '1';
+const server = (process.env.MOMO_APP_SERVER ?? (release ? '' : 'http://localhost:3000')).replace(/\/+$/, '');
+if (!URL.canParse(server) || new URL(server).origin !== server)
+  throw new Error('MOMO_APP_SERVER 要写成 https://momo.example.com 这样，后面不带路径');
+if (release && !server.startsWith('https:')) throw new Error('发出去的 App 只能连 https 的服务器');
+if (release && /^(?:localhost|127\.|10\.|192\.168\.|\[)/.test(new URL(server).hostname))
+  throw new Error('MOMO_APP_SERVER 是本机或内网地址，别人的手机连不上');
+// Goes up with every build that is handed out. The phone refuses to go back to a lower one.
+const build = Number(process.env.MOMO_APP_BUILD ?? 1);
+if (!Number.isSafeInteger(build) || build < 1) throw new Error('MOMO_APP_BUILD 要填从 1 开始的整数');
+
+const microphone = '和 Momo 通话时用麦克风听你说话。只在通话时使用，挂断就停。';
+
+const config: ExpoConfig = {
+  name: release ? 'Momo' : 'Momo 开发版',
+  slug: 'momo',
+  version: pack.version,
+  scheme: 'momo',
+  orientation: 'default',
+  userInterfaceStyle: 'automatic',
+  icon: './assets/icon.png',
+  platforms: ['ios', 'android'],
+  extra: { server },
+  // Updates come as a new version of the app only. Nothing is loaded from anywhere else.
+  updates: { enabled: false },
+  ios: {
+    // Can be changed until the first version is handed out, never after.
+    bundleIdentifier: 'com.meetmomo.momo',
+    buildNumber: String(build),
+    supportsTablet: false,
+    infoPlist: {
+      NSMicrophoneUsageDescription: microphone,
+      UIBackgroundModes: ['audio'],
+      CFBundleAllowMixedLocalizations: true,
+      CFBundleDevelopmentRegion: 'zh-Hans',
+      CFBundleLocalizations: ['zh-Hans', 'en'],
+      // Only what iOS itself brings: https and the keychain.
+      ITSAppUsesNonExemptEncryption: false,
+      NSAppTransportSecurity: { NSAllowsArbitraryLoads: false, NSAllowsLocalNetworking: !release }
+    },
+    privacyManifests: {
+      NSPrivacyTracking: false,
+      NSPrivacyTrackingDomains: [],
+      NSPrivacyCollectedDataTypes: [
+        'NSPrivacyCollectedDataTypeUserID',
+        'NSPrivacyCollectedDataTypeAudioData',
+        'NSPrivacyCollectedDataTypeOtherUserContent'
+      ].map(type => ({
+        NSPrivacyCollectedDataType: type,
+        NSPrivacyCollectedDataTypeLinked: true,
+        NSPrivacyCollectedDataTypeTracking: false,
+        NSPrivacyCollectedDataTypePurposes: ['NSPrivacyCollectedDataTypePurposeAppFunctionality']
+      }))
+    }
+  },
+  locales: { 'zh-Hans': './assets/zh.json', en: './assets/en.json' },
+  android: {
+    package: 'com.meetmomo.momo',
+    versionCode: build,
+    // Tokens and drafts never leave this phone.
+    allowBackup: false,
+    adaptiveIcon: { foregroundImage: './assets/icon-front.png', backgroundColor: '#fff4ec' },
+    permissions: ['android.permission.RECORD_AUDIO'],
+    blockedPermissions: [
+      'android.permission.READ_EXTERNAL_STORAGE',
+      'android.permission.WRITE_EXTERNAL_STORAGE',
+      'android.permission.SYSTEM_ALERT_WINDOW',
+      'android.permission.READ_MEDIA_IMAGES',
+      'android.permission.VIBRATE'
+    ]
+  },
+  plugins: [
+    'expo-router',
+    'expo-localization',
+    ['expo-secure-store', { configureAndroidBackup: true, faceIDPermission: false }],
+    [
+      'expo-splash-screen',
+      { image: './assets/icon-front.png', backgroundColor: '#f6f8fc', dark: { backgroundColor: '#101725' } }
+    ],
+    [
+      'expo-build-properties',
+      {
+        // Android has an Opus encoder of its own since 10.
+        android: { minSdkVersion: 29, usesCleartextTraffic: !release, enableMinifyInReleaseBuilds: true }
+      }
+    ]
+  ],
+  experiments: { typedRoutes: true, reactCompiler: false }
+};
+export default config;

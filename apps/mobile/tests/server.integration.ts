@@ -147,16 +147,20 @@ function speaker() {
   const played: number[] = [];
   let hear: ((packet: Uint8Array) => void) | undefined;
   let flushes = 0;
+  let paused = false;
   return {
     played,
     sound: {
       start: async (packet: (packet: Uint8Array) => void) => void (hear = packet),
       play: (packet: Uint8Array) => void played.push(packet.length),
       flush: () => void flushes++,
+      pause: async () => void (paused = true),
+      resume: async () => void (paused = false),
+      wait: (ms: number) => delay(ms),
       stop: async () => void (hear = undefined)
     },
     say(ms = 1200) {
-      for (const packet of opusPackets(join(silence(300), babble(ms), silence(1100)))) hear?.(packet);
+      for (const packet of opusPackets(join(silence(300), babble(ms), silence(1100)))) if (!paused) hear?.(packet);
     },
     get on() {
       return !!hear;
