@@ -38,7 +38,9 @@ const keep =
 
 export function roomReply(
   input: string,
-  { recall, remember }: { recall: boolean; remember: string }
+  { recall, remember }: { recall: boolean; remember: string },
+  // Without long-term memory there is nothing private to hold back, and nothing would be kept anyway.
+  memory = true
 ): RoomReply | undefined {
   const text = input
     .normalize('NFKC')
@@ -48,6 +50,7 @@ export function roomReply(
   const plain = text.replace(/[,，、\s]/gu, '');
   // English needs its spaces.
   if (manage.some(rule => rule.test(plain) || rule.test(text))) return 'manage';
+  if (!memory) return;
   if (!recall && (asksForRecord(text) || asksWhatIsSaved(text) || personal.some(rule => rule.test(text))))
     return 'private';
   if (remember === 'no' && keep.test(text) && !/吗$|哪|什么|多少|啥|\?$/.test(text)) return 'keep';

@@ -194,12 +194,25 @@ export function deviceRoom(engine: Engine, setup: DeviceSetup, shelf: NoticeShel
     },
     async change(s: Session, id: string, { recall, remember, receiver }: DeviceSettings) {
       if (receiver !== undefined && receiver !== hearsWith(engine)) throw new Denied(409);
-      const changed = await authorized(db, s, (tx, a) => {
+      const changed = await authorized(db, s, async (tx, a) => {
         // The account's own switch comes first (MOMO-US-624).
         if ((recall || remember) && !a.memory) throw new Denied(409);
-        return tx.execute(sql`update devices set recall=coalesce(${recall ?? null}::boolean,recall),
+        const result = await tx.execute(sql`update devices set recall=coalesce(${recall ?? null}::boolean,recall),
           remember=coalesce(${remember ?? null}::boolean,remember),heard_by=coalesce(${receiver ?? null}::text,heard_by)
           where id=${id} and user_id=${s.user}`);
+        if (recall === false && result.rowCount) {
+          // A guest may have come in. What was asked before is not answered either, and nobody hears the rest of it.
+          const asked = sql`select t.id from turns t join conversations c on c.id=t.conversation_id
+            where t.user_id=${s.user} and c.login_id=${id} and t.recall`;
+          await tx.execute(sql`update turns set state='cancelled',lease_until=null
+            where user_id=${s.user} and state in ('queued','processing','paused') and kind='normal' and id in (${asked})`);
+          await tx.execute(sql`update audio_requests set revoked_at=clock_timestamp()
+            where user_id=${s.user} and revoked_at is null and turn_id in (${asked})`);
+          await tx.execute(
+            sql`update conversations set revision=revision+1 where user_id=${s.user} and login_id=${id}`
+          );
+        }
+        return result;
       });
       if (!changed.rowCount) throw new Denied(404);
     }

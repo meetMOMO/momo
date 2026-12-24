@@ -4,12 +4,13 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { sql } from '@meetmomo/momo-database';
 import { ask as say, deviceLab, shown } from './device-lab.ts';
 import type { Device } from './device.ts';
+import { babble } from './voice-sound.ts';
 
 // MOMO-US-624: a device in a room keeps nothing and says nothing private until the user turns that on for this device.
-async function room(t: Parameters<typeof deviceLab>[0]) {
-  const lab = await deviceLab(t);
+async function room(t: Parameters<typeof deviceLab>[0], enabled = true, options: Parameters<typeof deviceLab>[1] = {}) {
+  const lab = await deviceLab(t, options);
   const account = await lab.account();
-  assert.equal((await account.request('/memory', 'PUT', { enabled: true })).ok, true);
+  assert.equal((await account.request('/memory', 'PUT', { enabled })).ok, true);
   const prompts: any[] = [];
   const generate = lab.provider.generate;
   lab.provider.generate = (prompt, ...rest) => {
@@ -59,6 +60,87 @@ test('刚绑定的设备：不记新的事，也不说私事，不替人删除',
   // 固定回答不经过模型。
   assert.equal(prompts.length, 1);
   assert.deepEqual(await facts(), before);
+});
+
+test('没开长期记忆时，删除、念记录、导出也说在设备上做不了', async t => {
+  const { linked, ask, prompts } = await room(t, false);
+  const { device } = await linked();
+  await device.connect();
+  for (const order of ['忘掉我的所有事', '把聊天记录念给我听', '导出数据'])
+    assert.match(await ask(device, order), /设备上做不了/);
+  assert.equal(prompts.length, 0);
+  // 没有可说的私事，也本来就不记，所以照常聊。
+  await ask(device, '记住我喜欢吃辣');
+  assert.equal(prompts.length, 1);
+});
+
+test('设备上听到的只有一条待确认，不变成用户自己的安排、身边的人或习惯；退回上一版也看不到它', async t => {
+  const { linked, ask, request, query, memory } = await room(t);
+  const every = { reflection: true, events: true, people: true, traits: true };
+  assert.equal((await request('/memory/features', 'PUT', every)).status, 204);
+  const { device, id } = await linked('客厅');
+  assert.equal((await request(`/devices/${id}`, 'PUT', { remember: true })).status, 204);
+  await device.connect();
+  await ask(device, '我叫小王，我妈妈叫王芳，明天我要去北京出差，我每天早上六点起床跑步');
+  assert.equal((await query(sql`select 1 from outbox where operation='reflect'`)).length, 0);
+  const { candidates } = await memory();
+  assert.deepEqual(
+    candidates.map(({ kind, state, device }) => ({ kind, state, device })),
+    [{ kind: 'told', state: 'proposed', device: '客厅' }]
+  );
+  // 上一版列出所有 proposed 的，页面遇到不认识的种类会整页空白。
+  const listed = sql`select 1 from memory_items where state in ('proposed','confirmed','ended','superseded','withdrawn')`;
+  assert.equal((await query(listed)).length, 0);
+  // 关掉长期记忆，没确认的作废。
+  assert.equal((await request('/memory', 'PUT', { enabled: false })).ok, true);
+  assert.deepEqual(await query(sql`select state,proposal from memory_items`), [{ state: 'blocked', proposal: null }]);
+});
+
+test('关掉「可以说」：正在想的不再回答，正在念的马上停', async t => {
+  const { linked, request, query, provider, texts, speechOn, type } = await room(t, true, { replyMs: 6000 });
+  await speechOn();
+  await type('我住在苏州');
+  const { device, id } = await linked('卧室');
+  const recall = async (on: boolean) =>
+    assert.equal((await request(`/devices/${id}`, 'PUT', { recall: on })).status, 204);
+  const press = () => {
+    texts.push('我住哪儿');
+    device.listen('manual');
+    device.speak(babble(500));
+    device.release();
+  };
+  await recall(true);
+  await device.connect();
+  press();
+  await device.until(({ type, state }) => type === 'tts' && state === 'start');
+  await delay(300);
+  await recall(false);
+  await device.until(({ type, state }) => type === 'tts' && state === 'stop', 3000);
+  const played = device.sound.length;
+  await delay(500);
+  assert.ok(device.sound.length === played && played < 60, String(played));
+
+  await recall(true);
+  const { generate } = provider;
+  const written = Promise.withResolvers<void>();
+  provider.generate = async (...all) => {
+    await written.promise;
+    return generate(...all);
+  };
+  const from = device.said.length;
+  press();
+  for (let i = 0; i < 100; i++) {
+    if ((await query(sql`select 1 from turns where state='processing'`)).length) break;
+    await delay(50);
+  }
+  await recall(false);
+  written.resolve();
+  assert.match(String((await device.until(({ type }) => type === 'alert', 5000, from)).message), /没能回答/);
+  assert.deepEqual(shown(device.said.slice(from)), []);
+  assert.deepEqual(
+    (await query(sql`select state from turns order by source_no desc limit 1`)).map(({ state }) => state),
+    ['cancelled']
+  );
 });
 
 test('打开「可以记」：别人说的话只变成一条待确认，确认后才生效，拒绝就不留', async t => {

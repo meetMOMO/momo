@@ -94,6 +94,8 @@ export async function queueFacts(tx: Transaction, t: Source, list: Proposal[], a
 
 // What a device heard waits for the user, in one item per message (MOMO-US-624). Nothing here changes a saved fact:
 // neither its value nor its interval, and a withdrawal said to a device is not even proposed.
+// Its state while it waits is `collecting`: the version before this one lists everything `proposed` and its page breaks
+// on a kind it does not know, so the operator could not go back to it.
 type Told = { key: FactKey; item: string; value: string; from: string; until: string | null };
 export async function proposeTold(tx: Transaction, t: Source, list: Proposal[], at: Date) {
   const facts = list.flatMap(({ key, item, value, validFrom, ends }): Told[] =>
@@ -115,7 +117,7 @@ export async function proposeTold(tx: Transaction, t: Source, list: Proposal[], 
   const fresh = facts.filter(fact => !rows.some(({ key, value }) => key === fact.key && value === fact.value));
   if (!fresh.length) return;
   await tx.execute(sql`insert into memory_items(user_id,turn_id,source_no,kind,key,proposal,state,consent_version,data_version,created_at)
-    values (${t.user_id},${t.id},${t.source_no},'told','told',${JSON.stringify({ facts: fresh })}::jsonb,'proposed',${t.memory_version},${t.data_version},${at})
+    values (${t.user_id},${t.id},${t.source_no},'told','told',${JSON.stringify({ facts: fresh })}::jsonb,'collecting',${t.memory_version},${t.data_version},${at})
     on conflict do nothing`);
 }
 // The user confirmed it. It becomes the same rows a typed message leaves, with the same source, so forgetting, exporting

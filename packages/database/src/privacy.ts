@@ -353,7 +353,7 @@ export async function buildExport(tx: Transaction, id: string, at: Date) {
   // content. People and traits are exported as the user sees them in “About me”: confirmed items only, never a
   // pending proposal or evidence still being collected (MOMO-US-111 AC5).
   const candidates = (
-    await tx.execute(sql`select m.kind,m.state,m.proposal,m.source_no,m.created_at,m.decided_at from memory_items m
+    await tx.execute(sql`select m.kind,case when m.kind='told' then 'proposed' else m.state end as state,m.proposal,m.source_no,m.created_at,m.decided_at from memory_items m
       join accounts a on a.user_id=m.user_id where m.kind in ('event','habit','told') and a.memory and m.state not in ('rejected','blocked') and m.data_version=a.data_version
       order by m.source_no`)
   ).rows;

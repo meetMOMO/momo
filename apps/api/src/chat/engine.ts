@@ -649,10 +649,10 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
             : [],
         reflect:
           !!settings?.memory &&
-          t.remember !== 'no' &&
+          // What a device heard may come from anyone, so it becomes one item that says so, and nothing else.
+          t.remember === 'auto' &&
           (!!settings.reflection || !!settings.events || !!settings.people || !!settings.traits),
-        // Without long-term memory there is nothing private to hold back, and nothing would be kept anyway.
-        room: settings?.memory && t.remember !== 'auto' ? roomReply(t.input, t) : undefined,
+        room: t.remember === 'auto' ? undefined : roomReply(t.input, t, !!settings?.memory),
         memoryOn,
         storedAgent,
         asked,

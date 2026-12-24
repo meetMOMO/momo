@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'vitest';
 import { roomReply } from '../src/shared-room.js';
 
+test('没开长期记忆时只拦删除、导出和念记录', () => {
+  expect(roomReply('忘掉我的所有事', { recall: false, remember: 'no' }, false)).toBe('manage');
+  expect(roomReply('我住哪儿', { recall: false, remember: 'no' }, false)).toBeUndefined();
+  expect(roomReply('记住我喜欢吃辣', { recall: false, remember: 'no' }, false)).toBeUndefined();
+});
+
 // MOMO-US-624: what gets a fixed answer on a device that anyone in the room can talk to.
 const quiet = { recall: false, remember: 'no' };
 describe('624.5 · 删除、导出和念记录，请用户到手机或网页', () => {

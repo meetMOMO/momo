@@ -100,7 +100,7 @@ export async function candidateList(tx: Transaction, a: Account, at: Date): Prom
       (select max(st.received_at) from memory_sources s join turns st on st.id=s.turn_id where s.item_id=m.id) as last
       from memory_items m join turns t on t.id=m.turn_id join conversations c on c.id=t.conversation_id and c.revoked_at is null
       where m.kind<>'fact' and (
-        (m.state='proposed' and m.data_version=${a.data_version} and m.consent_version=${a.memory_version} and t.state='committed' and t.removed_at is null)
+        (m.state=case when m.kind='told' then 'collecting' else 'proposed' end and m.data_version=${a.data_version} and m.consent_version=${a.memory_version} and t.state='committed' and t.removed_at is null)
         or (m.state in ('confirmed','ended','superseded','withdrawn') and (m.kind<>'person' or m.subject_id is null)))
       order by m.source_no desc,m.created_at desc`)
   ).rows;
@@ -111,7 +111,7 @@ export async function candidateList(tx: Transaction, a: Account, at: Date): Prom
       return {
         id: r.id,
         kind: r.kind,
-        state: r.state,
+        state: 'proposed',
         proposal: { facts: (r.proposal as ToldProposal).facts.map(({ key, value }) => ({ key, value })) },
         revision: r.revision,
         source_no: r.source_no,
@@ -239,7 +239,7 @@ export async function decide(
   const enabled = c.kind === 'told' || a[switchFor[c.kind]];
   if (action === 'confirm' || action === 'reject' || action === 'edit') {
     if (
-      c.state !== 'proposed' ||
+      c.state !== (c.kind === 'told' ? 'collecting' : 'proposed') ||
       c.consent_version !== a.memory_version ||
       c.data_version !== a.data_version ||
       !c.source

@@ -435,7 +435,7 @@ export const memoryItems = pgTable(
     check('memory_kind', sql`${t.kind} in ('fact','event','habit','person','trait','told')`),
     check(
       'memory_state',
-      sql`(${t.kind} = 'fact' and ${t.state} in (${factStates}) and ${t.validFrom} is not null) or (${t.kind} <> 'fact' and ${t.state} in (${proposalStates})) or (${t.kind} = 'trait' and ${t.state} = 'collecting')`
+      sql`(${t.kind} = 'fact' and ${t.state} in (${factStates}) and ${t.validFrom} is not null) or (${t.kind} <> 'fact' and ${t.state} in (${proposalStates})) or (${t.kind} in ('trait','told') and ${t.state} = 'collecting')`
     ),
     check('memory_subject_kind', sql`${t.subjectId} is null or ${t.kind} = 'person'`)
   ]
