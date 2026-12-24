@@ -72,7 +72,10 @@ async function main(args) {
   process.on('SIGINT', interrupt(2));
   process.on('SIGTERM', interrupt(15));
   try {
-    compose('up', '-d', '--build', '--wait', 'api', 'worker');
+    // Every service runs the same image tag, so build it once. See x-runtime in compose.yaml.
+    compose('build', 'api');
+    if (stopping) return;
+    compose('up', '-d', '--wait', 'api', 'worker');
     if (stopping) return;
     playwright = spawn(
       'pnpm',

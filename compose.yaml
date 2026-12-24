@@ -1,5 +1,7 @@
 name: momo
 
+# One image for every service. Build it once with `docker compose build api`, then `up` without --build: on a machine
+# without the image, `up --build` builds it once per service in parallel and fails with "momo:dev already exists".
 x-runtime: &runtime
   image: momo:dev
   build: .

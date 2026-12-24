@@ -34,7 +34,7 @@
     "checks": "nx run-many -t check-workspace audit-action-pins test-scripts audit-requirements check-format",
     "test-all": "nx run-many -t check-workspace audit-action-pins test-scripts audit-requirements check-format lint typecheck test build --output-style=static",
     "dev": "nx dev @meetmomo/momo --output-style=stream",
-    "dev:up": "docker compose -f compose.yaml -f compose.local.yaml up -d --build --wait",
+    "dev:up": "docker compose -f compose.yaml -f compose.local.yaml build api && docker compose -f compose.yaml -f compose.local.yaml up -d --wait",
     "dev:up:text": "node scripts/text-batch.mjs up",
     "dev:text:check": "node scripts/text-batch.mjs check",
     "dev:down": "docker compose down",

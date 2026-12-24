@@ -24,6 +24,9 @@ import { uiText, useUiLanguage } from './i18n';
 import './style.css';
 
 const Chat = import.meta.env.DEV ? lazy(() => import('./chat')) : null;
+// Only the development server has the chat. A production build (Pages) shows the site checks at every address, because
+// a redirect to a chat route that does not exist there would leave the page blank.
+const home = Chat ? <Navigate to="/local/68534f74-6b2a-40bd-a0d9-5c865f7d7a1d" replace /> : <Dashboard />;
 const icons = { site: Globe, asset: FileJson, route: RouteIcon, headers: ShieldCheck, local: Server };
 const client = new QueryClient();
 
@@ -76,17 +79,18 @@ function ReviewRedirect() {
 function AppRoutes() {
   const location = useLocation();
   const isChatRoute =
-    location.pathname === '/local' ||
-    (location.pathname.startsWith('/local/') && location.pathname !== '/local/review') ||
-    location.pathname === '/chat' ||
-    location.pathname.startsWith('/chat/');
+    Chat &&
+    (location.pathname === '/local' ||
+      (location.pathname.startsWith('/local/') && location.pathname !== '/local/review') ||
+      location.pathname === '/chat' ||
+      location.pathname.startsWith('/chat/'));
   return (
     <>
       {!isChatRoute && <Header />}
       <Routes>
-        <Route path="/" element={<Navigate to="/local/68534f74-6b2a-40bd-a0d9-5c865f7d7a1d" replace />} />
+        <Route path="/" element={home} />
         <Route path="/local/review" element={<ReviewRedirect />} />
-        <Route path="/local" element={<Navigate to="/local/68534f74-6b2a-40bd-a0d9-5c865f7d7a1d" replace />} />
+        <Route path="/local" element={home} />
         {Chat &&
           ['/chat', '/chat/:thread', '/local/:thread'].map(path => (
             <Route
@@ -101,7 +105,7 @@ function AppRoutes() {
           ))}
 
         <Route path="/cloudflare/*" element={<Dashboard />} />
-        <Route path="*" element={<Navigate to="/local/68534f74-6b2a-40bd-a0d9-5c865f7d7a1d" replace />} />
+        <Route path="*" element={home} />
       </Routes>
     </>
   );

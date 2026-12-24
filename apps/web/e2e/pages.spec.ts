@@ -47,6 +47,14 @@ test('Pages 深链接、静态内容、复制报告和重试', async ({ page, co
   await expect(page.getByRole('status')).toHaveText('全部检测通过');
 });
 
+test('没有聊天的正式构建在聊天地址显示检测页，不留空白', async ({ page }) => {
+  for (const path of ['/local', '/chat/any', '/missing']) {
+    await page.goto(path);
+    await expect(page.getByRole('status')).toHaveText('全部检测通过');
+    await expect(page.getByRole('banner')).toBeVisible();
+  }
+});
+
 test('窄屏下图标、名称、结果对齐，切换主题不影响检测', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('status')).toHaveText('全部检测通过');

@@ -57,7 +57,9 @@ function up() {
     execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
   // Empty values still override .env, which Compose reads with a lower priority than the environment.
   const env = { ...process.env, ...switches.api, ...switches.worker, MOMO_BUILD: build };
-  compose(['up', '-d', '--build', '--wait'], { stdio: 'inherit', env });
+  // Every service runs the same image tag, so build it once. See x-runtime in compose.yaml.
+  compose(['build', 'api'], { stdio: 'inherit', env });
+  compose(['up', '-d', '--wait'], { stdio: 'inherit', env });
 }
 
 function check() {
