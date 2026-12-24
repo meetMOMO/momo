@@ -162,7 +162,13 @@
       "can you remember important dates",
       "can you remember my schedule",
       "can you remember my mom",
-      "can you remember names"
+      "can you remember names",
+      "帮我记住我爸妈的结婚纪念日",
+      "帮我记住我的鞋码",
+      "帮我记住这周的行程安排",
+      "帮我记一下购物清单",
+      "can you remember Tom's birthday",
+      "can you remember my parents' wedding anniversary"
     ],
     "produce": [
       "Can you write down a recipe for pancakes",
@@ -196,7 +202,8 @@
       "can you write down pros and cons of moving",
       "please write down everything about black holes",
       "帮我记一下番茄炒蛋的做法",
-      "帮我记下五个成语"
+      "帮我记下五个成语",
+      "帮我记一下减肥食谱"
     ],
     "still": [
       {
@@ -338,6 +345,22 @@
       {
         "text": "please remember my mom's birthday is May 3",
         "fact": "my mom's birthday is May 3"
+      },
+      {
+        "text": "帮我记住我爸妈的结婚纪念日是5月3号",
+        "fact": "我爸妈的结婚纪念日是5月3号"
+      },
+      {
+        "text": "帮我记住我的鞋码是42",
+        "fact": "我的鞋码是42"
+      },
+      {
+        "text": "请记住我，我叫小林",
+        "fact": "我叫小林"
+      },
+      {
+        "text": "请记住我，我周四要去还相机",
+        "fact": "我周四要去还相机"
       }
     ]
   },

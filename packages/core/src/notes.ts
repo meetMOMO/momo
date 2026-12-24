@@ -115,6 +115,10 @@ const aside =
 // What a verb without “帮我” or “请” needs before it counts as asking Momo: the user, a time, or a thing with a place.
 const about =
   /我|咱|俺|今[天晚年]|明[天晚年]|后天|元旦|春节|国庆|中秋|圣诞|除夕|月底|月初|年底|下?下?(?:周|星期|礼拜|个?月)[一二三四五六日天末]?|\d|[一二三四五六七八九十]+[月日号点]|生日|纪念日|[""“「『]|=|以后|\b(?:i|i['’]?m|i['’]ve|my|me|we|our|mine)\b|\b(?:mon|tues|wednes|thurs|fri|satur|sun)days?\b|birthday|anniversary|tomorrow|next/i;
+// After a bare “请记住我”: something lasting about the user, or a day with something to do. “我要走了” is a goodbye.
+const lasting =
+  /^(?:我|咱|俺)(?:的|们|是|叫|姓|怕|爱|不?喜欢|讨厌|最|不[吃喝能会]|对|住|家|有|会|属|每|从来?|一直|平时|经常|习惯)|(?:周|星期|礼拜|月|号|\d|明[天晚早]|后天|今[天晚]).{0,8}(?:要|得|去|有|考|面试|开会|交|还|取|见)|生日|纪念日/;
+const leaving = /走|离开|不在|最后|累|打扰|再见|消失|永远|撑|坚持/;
 // Learning something by heart, or a remark about remembering. Nothing for Momo to keep.
 const learning =
   /^(?:单词|公式|台词|歌词|课文|密码了|了|的|过|得|不|没|吗|这种|这样的人)|单词|背(?:书|诵|课文)|(?:很|太|好)难|不住|不了/;
@@ -137,18 +141,18 @@ const zhWhose = '[我咱俺你他她]们?(?:家|自己|俩)?';
 const zhWhen =
   '(?:今[天晚年]|昨[天晚]|明[天晚年]|现在|此刻|最近|过去|每一?天|这一?(?:天|刻|周|年|个?月|辈子)|这个时刻)';
 const zhThing =
-  '(?:一切|全部|(?:所有|每一?[句件个段]).{0,3}|姓?名字?|生日|年龄|样子|模样|声音|喜好|爱好|口味|习惯|性格|工作|城市|家乡|事情?|东西|内容|话|故事|约定|对话|聊天|感[受觉]|心情|情绪|想法|灵感|收获|日记|生活|日程|安排|计划|待办(?:事项)?|清单|笔记|开销|账单?|天气|存在|秘密|愿望|梦想|目标|纪念日|日子|行程|课表|重点|要点|纪要|体重|身高|尺码|忌口|成长|点点滴滴|爱人|脸|好)';
+  '(?:一切|全部|(?:所有|每一?[句件个段]).{0,3}|姓?名字?|生日|年龄|样子|模样|声音|喜好|爱好|口味|习惯|性格|工作|城市|家乡|事情?|东西|内容|话|故事|约定|对话|聊天|感[受觉]|心情|情绪|想法|灵感|收获|日记|生活|日程|安排|计划|待办(?:事项)?|清单|笔记|开销|账单?|天气|存在|秘密|愿望|梦想|目标|纪念日|日子|行程|课表|课程表|鞋码|重点|要点|纪要|体重|身高|尺码|忌口|成长|点点滴滴|爱人|脸|好)';
 // An owner is a person or a pet, so it holds no verb: “我老公的生日” is a label, “我喜欢下雨的天气” says something.
 const zhNoVerb = '[^是在有要去爱喜讨怕吃买到给做说想交叫住来走看用会学,，。:：\\s\\d]';
 const enWhose =
   "(?:(?:all |all of |every bit of )?(?:my|our|your|his|her|their|the|these|those|this|that) (?:(?:[\\w-]+ )?[\\w-]+(?:['’]s|s['’]) )?)";
 const enThing =
-  '(?:(?:full|real|first|last|old|new|favou?rite|whole|entire|important|special) ){0,2}(?:names?|nickname|faces?|dates?|schedule|dreams?|pain|favou?rites|(?:shoe |ring |dress )?size|time together|(?:best )?friends?|family|mom|mum|dad|wife|husband|kids?|cat|dog|birthday|age|voice|job|preferences?|colou?rs?|food|songs?|movies?|hobb(?:y|ies)|interests|likes|dislikes|days?|life|stor(?:y|ies)|feelings?|mood|secrets?|words?|messages?|chats?|conversations?|things?|stuff|moment|details|habits?|anniversary|birthdays)';
+  '(?:(?:full|real|first|last|old|new|favou?rite|whole|entire|important|special|wedding) ){0,2}(?:names?|nickname|faces?|dates?|schedule|dreams?|pain|favou?rites|(?:shoe |ring |dress )?size|time together|(?:best )?friends?|family|mom|mum|dad|wife|husband|kids?|cat|dog|birthday|age|voice|job|preferences?|colou?rs?|food|songs?|movies?|hobb(?:y|ies)|interests|likes|dislikes|days?|life|stor(?:y|ies)|feelings?|mood|secrets?|words?|messages?|chats?|conversations?|things?|stuff|moment|details|habits?|anniversary|birthdays)';
 const nothing = new RegExp(
   [
     `^(?:关于)?(?:${zhWhose})?(?:${zhWhen})?$`,
     `^(?:关于)?(?:${zhWhose}的?|(?:${zhWhose})?${zhWhen}的|[这那][些种])?${zhThing}$`,
-    `^(?:关于)?(?:${zhNoVerb}{1,6}的){1,2}${zhThing}$`,
+    `^(?:关于)?(?:${zhNoVerb}{1,6}的){0,2}(?:结婚|行程|购物|家庭|聊天|对话)?${zhThing}$`,
     `^(?:(?!.*[今明昨后周月号])${zhNoVerb}{1,5})(?:生日|名字|纪念日|行程|课表|内容|纪要|重点|要点)$`,
     '^(?:今天的?)?(?:开会|会议|上课|课堂)的?(?:内容|纪要|重点|要点|记录)$',
     // What it is about is left open: “我爱吃的东西”, “今天要做的事”.
@@ -157,7 +161,7 @@ const nothing = new RegExp(
     '^[这那][张首份段个本篇](?:照片|图片?|截图|歌|视频|音频|文件|文章|链接|表)$',
     // “别忘了想我” asks something of Momo. It tells nothing about the user.
     '^[要来多常]*(?:想|回|陪|等|理|爱|联系|哄|抱|找|看)我的?(?:消息|信息|电话|微信|话)?$',
-    `^(?:about )?(?:${enWhose}?${enThing}|everything|anything|all|a lot|more than one thing|all this|(?:all of )?(?:this|that|it)|today|tonight|yesterday|now|who i am)(?: (?:about (?:me|us)|for me|(?:that )?(?:i|we)(?:['’]ve| have)? (?:ever )?(?:say|said|tell|told|type|typed|talk|talked|discuss|discussed|like|love|want)(?: (?:to you|you|about))?))*$`
+    `^(?:about )?(?:(?:${enWhose}|[\\w-]+['’]s )?${enThing}|everything|anything|all|a lot|more than one thing|all this|(?:all of )?(?:this|that|it)|today|tonight|yesterday|now|who i am)(?: (?:about (?:me|us)|for me|(?:that )?(?:i|we)(?:['’]ve| have)? (?:ever )?(?:say|said|tell|told|type|typed|talk|talked|discuss|discussed|like|love|want)(?: (?:to you|you|about))?))*$`
   ].join('|'),
   'i'
 );
@@ -203,7 +207,9 @@ const asksToMake = (verb: string, said: string, next?: string) => {
   );
 };
 const zhToMake = new RegExp(
-  '^(?:(?:[一二两三四五六七八九十几\\d]+[个条段首篇份些点种句道]|一些)(?!.*(?:是|在|有|交|买|给|来|到)).{0,12}|做.{1,10}的)?(?:菜谱|食谱|步骤|做法|文案|自我介绍|诗|故事|作文|文章|攻略|建议|点子|主意|理由|例子|笑话|歌词|总结|大纲|稿子?|祝福语?|成语|单词|词语?|句子|例句|知识点|技巧|方法)$|' +
+  '^(?:(?:[一二两三四五六七八九十几\\d]+[个条段首篇份些点种句道]|一些)(?!.*(?:是|在|有|交|买|给|来|到)).{0,12}|做.{1,10}的)?(?:' +
+    zhNoVerb +
+    '{0,4}(?:菜谱|食谱)|步骤|做法|文案|自我介绍|诗|故事|作文|文章|攻略|建议|点子|主意|理由|例子|笑话|歌词|总结|大纲|稿子?|祝福语?|成语|单词|词语?|句子|例句|知识点|技巧|方法)$|' +
     `^${zhNoVerb}{1,12}的(?:做法|步骤|方法|配方|写法|用法|区别|原因|好处|歌词|攻略|流程|技巧|意思)$`
 );
 
@@ -260,8 +266,8 @@ function clausesOf(text: string) {
 // Somebody in danger or saying goodbye is not asking for a note, whatever the words are. Nothing of it is stored.
 export const noteRequest = (input: string) => (inDistress(input) ? undefined : asked(input));
 // They asked outright all the same, so the reply says that it was not written down.
-export const withheldNote = (input: string) => inDistress(input) && !!asked(input);
-function asked(input: string): NoteRequest | undefined {
+export const withheldNote = (input: string) => inDistress(input) && !!asked(input, true);
+function asked(input: string, withheld = false): NoteRequest | undefined {
   const text = input.trim();
   if (!text || text.length > 2000) return;
   const zh = /\p{Script=Han}/u.test(text);
@@ -368,6 +374,8 @@ function asked(input: string): NoteRequest | undefined {
   const alone = !!own && person.test(text.slice(own.start, own.end).replace(/[啊哦呀呢吧啦\s]+$/u, ''));
   if (alone) {
     if (!later.length || before.length || later.some(c => c.text.includes('你') || !about.test(c.text))) return;
+    // A goodbye is left to the reply model, which says that nothing was written down if it was asked outright.
+    if (!withheld && later.some(c => !unsavedKind(c.text) && (!lasting.test(c.text) || leaving.test(c.text)))) return;
     own = undefined;
   }
   // What was said before the asking, or after it. With its own words, whatever follows directly belongs to them.

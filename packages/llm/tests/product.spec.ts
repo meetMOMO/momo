@@ -68,7 +68,14 @@ test('017.6 · 指着清单的编号不会发给用户，前后带着话、一�
     '回答是 #1，希望有帮助',
     'I think you mean #1',
     'You are asking about #1',
-    'That matches entry #1 on the list.'
+    'That matches entry #1 on the list.',
+    '1. 聊天保留多久',
+    '1 聊天保留多久',
+    '第一条',
+    '#1 应该能回答你',
+    '你问的应该是 #1 这一条。',
+    'Looks like #1 to me',
+    '#1 covers that'
   ])
     expect(ask(draft), draft).toBe('最多保留 90 天。');
   for (const draft of ['#1、#2', '#1 #2', '#1 and #2', '#1\n#2', '#1 聊天保留多久，#2 聊天会不会拿去训练模型'])
@@ -77,6 +84,8 @@ test('017.6 · 指着清单的编号不会发给用户，前后带着话、一�
   // The number the user brought is theirs, and so is a number they asked for.
   expect(ask('#2', '我列的 #1 红色和 #2 蓝色，你选哪个')).toBe('#2');
   expect(ask('3', '一周健身几次好')).toBe('3');
+  // A list of the reply's own that happens to be numbered.
+  expect(ask('1. 早睡\n2. 早起')).toBe('1. 早睡\n2. 早起');
 });
 
 test('115.5 017.5 · 有危险或在告别的人，不听「想让我记住就说……」，也不听没有记录的说明', () => {

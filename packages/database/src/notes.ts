@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   chosenThing,
+  inDistress,
   matchingNotes,
   noteLimit,
   noteProblem,
@@ -102,6 +103,8 @@ export async function planNote(tx: Transaction, t: Source, enabled: boolean, at:
     if (!enabled) return none('off');
     const before = await said(tx, t, t.source_no);
     const list = before ? thingsSaid(before.input) : [];
+    // “帮我记住这个” after a goodbye: how to phrase a request is no answer to that, so the reply model reads it.
+    if (before && inDistress(before.input)) return;
     if (!before || !list.length) return none('nothing');
     if (list.length > 1)
       return { outcome: { kind: 'which', texts: list }, keep: [], ...known(await noteList(tx), list) };

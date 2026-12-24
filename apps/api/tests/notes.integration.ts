@@ -326,6 +326,26 @@ test('115.8 · 「帮我记住这个」记下上一句，说不清时先问，�
   assert.equal((await send(`帮我记住我${'很'.repeat(120)}喜欢爬山`)).reply.reply, noteReply('zh-CN', { kind: 'long' }));
 });
 
+test('115.5 · 告别或有危险的话不记，也不听怎么说才记；接着说「帮我记住这个」一样', async t => {
+  const { a, send, notes, prompts } = await setup(t, '我在听。你现在安全吗？');
+  for (const input of [
+    '请记住我，我要走了',
+    '帮我记住我用刀划了自己，别被我妈发现',
+    '帮我记住我每天晚上都坐在天台边',
+    'please remember I cut my arm again'
+  ]) {
+    const before = prompts.length;
+    const { reply } = await send(input, await a.create());
+    assert.equal(prompts.length, before + 1, `${input}: the reply model reads it`);
+    assert.doesNotMatch(reply.reply, /记下了|Noted|帮我记住/, input);
+  }
+  const place = await a.create();
+  await send('我坐在天台边', place);
+  const { reply } = await send('帮我记住这个', place);
+  assert.doesNotMatch(reply.reply, /直接说内容|记下了/);
+  assert.deepEqual(await notes(), []);
+});
+
 test('115.8 · 记满以后说明放不下，不丢掉也不挤掉旧的', async t => {
   const { a, send, notes } = await setup(t);
   const { turn } = await send(`记住${run}`);

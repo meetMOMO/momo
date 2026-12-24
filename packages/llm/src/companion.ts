@@ -85,7 +85,10 @@ const bare = (text: string) => text.replace(/[\s\p{P}\p{S}]/gu, '').toLowerCase(
 const joining = /^(?:条|项|吧|呢|哦|和|与|或|以及|还有|and|or|plus)*$/;
 // “关于 #3 的问题，……” names the entry, whatever follows.
 const introduced =
-  /(?:对应|关于|问的?|编号|答案|回答|条目|选项|属于|参考|\b(?:entry|about|mean|answer|matching|option|question))(?:的?是|为|到|了| is)?[\s:：*「“"(（]*$/i;
+  /(?:对应|关于|问的?|编号|答案|回答|条目|选项|属于|参考|\b(?:entry|about|mean|answer|matching|option|question|looks like))(?:的?(?:应该)?是|为|到|了| is)?[\s:：*「“"(（]*$/i;
+// “#3 应该能回答你”, “#3 covers that”, “#3 这一条”: words about the entry and not of its own.
+const speaksOfIt =
+  /^\s*(?:这一?条|(?:应该|可以|就?能|正好|会)*(?:回答|对应|符合)|(?:should |would |will )?(?:covers?|answers?|fits?|match(?:es)?)\b)/i;
 const ranking = /(?:排(?:名|在|第|名第|在第)?|名次|\branked|\b(?:at|hit|my|your)) ?$/i;
 // The whole reply is a number without its mark: “3”, “编号 3”, “第 3 条”. A user who asked for a number gets it.
 const plainNumber =
@@ -93,9 +96,24 @@ const plainNumber =
 const pieces = (text: string) =>
   [...text.toLowerCase().matchAll(/(?=(\p{Script=Han}{2}))|[a-z]{4,}/gu)].map(match => match[1] ?? match[0]);
 const wantsNumber = /\d|几|多少|[加减乘除]|\b(?:how many|how much|number|plus|minus|times)\b/i;
+// “3. 聊天保留多久”: the entry copied without its mark. “第三条”: its number in words.
+const copied = /^\s*(?:第\s*)?(\d{1,2})\s*[.、)）:：条项]*\s*(.+)$/su;
+const inWords = /^[\s\p{P}]*第?([二三]?十?[一二三四五六七八九]?)[条项][\s\p{P}]*$/u;
+const spelled = (word: string) => {
+  const digit = (text = '') => '一二三四五六七八九'.indexOf(text) + 1;
+  const [tens, ones] = word.includes('十') ? word.split('十') : ['', word];
+  return (word.includes('十') ? (digit(tens) || 1) * 10 : 0) + (ones ? digit(ones) : 0);
+};
 function chosenNumbers(choices: Choices, { input, history }: Prompt, draft: string) {
-  const plain = wantsNumber.test(input) ? undefined : draft.match(plainNumber)?.[1];
-  if (plain) return [Number(plain)];
+  if (!wantsNumber.test(input)) {
+    const plain = draft.match(plainNumber)?.[1];
+    if (plain) return [Number(plain)];
+    const word = draft.match(inWords)?.[1];
+    if (word) return [spelled(word)];
+    const entry = draft.match(copied);
+    const title = bare(choices[Number(entry?.[1]) - 1]?.title ?? '');
+    if (entry && title && bare(entry[2]!).startsWith(title)) return [Number(entry[1])];
+  }
   const theirs = new Set(numbers([input, ...(history ?? []).flatMap(turn => [turn.input, turn.reply])].join('\n')));
   const found = [...draft.matchAll(marks)];
   return found.flatMap((match, i) => {
@@ -112,7 +130,12 @@ function chosenNumbers(choices: Choices, { input, history }: Prompt, draft: stri
     const explains =
       alone && !bare(before) && pieces(choices[number - 1]?.title ?? '').some(piece => pieces(after).includes(piece));
     const points =
-      joining.test(own) || ends || explains || introduced.test(before) || (!!title && own.startsWith(title));
+      joining.test(own) ||
+      ends ||
+      explains ||
+      speaksOfIt.test(after) ||
+      introduced.test(before) ||
+      (!!title && own.startsWith(title));
     return points && !theirs.has(number) && !ranking.test(before) ? [number] : [];
   });
 }
