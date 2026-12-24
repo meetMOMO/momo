@@ -3,7 +3,6 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { compress } from 'hono/compress';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
-import { streamSSE } from 'hono/streaming';
 import { sign, verify } from 'hono/jwt';
 import { z } from 'zod';
 import { proposals } from '@meetmomo/momo-core';
@@ -37,9 +36,12 @@ import {
 } from '@meetmomo/momo-database';
 import {
   agentEdit,
+  appClient,
   complaintRequest,
   deletionRequest,
   deletionScope,
+  deviceBinding,
+  deviceSettings,
   loginRequest as login,
   memoryFeatures,
   manualPerson,
@@ -47,21 +49,27 @@ import {
   onboardingHint,
   messageRequest as message,
   personEdit,
+  refreshRequest,
+  renameRequest,
   replyFeedbackRequest,
   uuid,
   voiceSample,
   type AgentProfile,
+  type AppTokens,
   type Channels,
   type ComplaintReceipt,
   type ComplaintRecord,
+  type ConversationRecord,
   type Conversations,
   type Created,
   type Decision,
   type DeletionPlan,
   type DeletionReceipt,
   type DeletionStatus,
+  type Devices,
   type ExportTicket,
   type History,
+  type LoginRecord,
   type MemoryStatus,
   type ModelResponse,
   type OnboardingHintResult,
@@ -69,26 +77,46 @@ import {
   type TurnAccepted,
   type Voices
 } from '@meetmomo/momo-contract';
-import { chosenReader, followVoice, readsOnce, speechConsent, speechOn, streamAudio, ticket } from './speech.js';
+import { chosenReader, followVoice, speechConsent, speechOn, streamAudio, ticket } from './speech.js';
 import { voiceRoom } from './voices.js';
 import { speakerEmbedding, transcribe } from './local-voice.js';
+import { follow } from './events.js';
 import { inbox, greetingConsent } from './greetings.js';
 import { changePassword, localLogin } from './local-account.js';
 import { readAgent, saveAgent } from './agent.js';
-import { authorized, conversation, Denied, openSession, read, register, renewSession, type Session } from './store.js';
-import { requireAdmission, screenInput, type Engine } from './engine.js';
+import { bearer, exchange, firstTokens, listLogins, phoneSession, renameLogin, stopLogin } from './logins.js';
+import {
+  authorized,
+  conversation,
+  Denied,
+  openSession,
+  read,
+  noticePair,
+  renewSession,
+  startConversation,
+  type Session
+} from './store.js';
+import { requireAdmission, type Engine } from './engine.js';
+import type { DeviceRoom } from '../voice/devices.js';
+import { submitTurn } from './submit.js';
 import { loginLimiter } from './login-limit.js';
+import { crashReport } from '@meetmomo/momo-contract/api';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
 
 const claims = { iss: 'momo-local', aud: 'momo-api' };
 
 // `server`: how long a login lasts without use and at most (MOMO-US-401). It also closes registration, marks the
-// cookie HTTPS-only and takes away what only a developer may see. Without it a login lasts one hour.
+// cookie HTTPS-only and takes away what only a developer may see. Without it a login of the page lasts one hour.
 type ServerLogin = { idleMs: number; maxMs: number };
+const pageHour = 3_600_000;
+// A phone stays logged in like on a server, also on a developer's machine.
+const phoneLogin: ServerLogin = { idleMs: 7 * 24 * pageHour, maxMs: 30 * 24 * pageHour };
 export type LoginConfig = { key: string } & (
   | { local: true; warmup?: () => Promise<void>; server?: ServerLogin }
   | { local?: false; users: Map<string, { password: string; region: string }>; editableAgent?: boolean }
 );
+// How long the login of a phone lasts without use.
+export const phoneIdleMs = (config: LoginConfig) => ((config.local && config.server) || phoneLogin).idleMs;
 export async function authenticate(token: string | undefined, config: LoginConfig): Promise<Session> {
   if (!token) throw new Denied(401);
   try {
@@ -109,7 +137,7 @@ export async function authenticate(token: string | undefined, config: LoginConfi
   }
 }
 
-export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: string) => void) {
+export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: string) => void, devices?: DeviceRoom) {
   const db = engine.db;
   const { server, warmup } = config.local ? config : {};
   engine.developerDiagnostics = config.local === true && !server;
@@ -117,6 +145,8 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   const path = config.local ? '/api/local' : '/api/chat';
   const cookieScope = { path, ...(server ? { secure: true } : {}) };
   const editableAgent = config.local || config.editableAgent === true;
+  const lasting = server ?? phoneLogin;
+  const isAccount = (user: string) => (config.local ? isLocalUser(user) : config.users.has(user));
   const app = new Hono<{ Variables: { session: Session } }>();
   const voices = voiceRoom(engine);
   const attempts = loginLimiter(() => engine.clock().getTime());
@@ -161,12 +191,9 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
       return c.json({ ...selected, options: external ? [option, external] : [option] } satisfies ModelResponse);
     });
   app.post('/login', async c => {
-    const body: unknown = await c.req.json();
+    const { app: phone, ...body } = z.looseObject({ app: appClient.optional() }).parse(await c.req.json());
     // Count by the name the client typed, so guesses against one account share a budget.
-    const name =
-      typeof (body as { user?: unknown } | null)?.user === 'string'
-        ? (body as { user: string }).user.trim().toLowerCase().slice(0, 64)
-        : '';
+    const name = typeof body.user === 'string' ? body.user.trim().toLowerCase().slice(0, 64) : '';
     attempts.take(name);
     let user: string;
     let timezone: string | undefined;
@@ -197,7 +224,16 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     attempts.clear(name);
     requireAdmission(engine, user);
     const id = crypto.randomUUID();
-    const maxAge = server ? Math.floor(server.maxMs / 1000) : 3600;
+    if (phone) {
+      const now = Date.now();
+      const end = new Date(now + lasting.maxMs);
+      const expires = new Date(now + Math.min(lasting.idleMs, lasting.maxMs));
+      await openSession(db, user, id, expires, region, timezone, credential, phone);
+      requireAdmission(engine, user);
+      if (config.local) wake(user);
+      return c.json((await firstTokens(config.key, user, id, end)) satisfies AppTokens);
+    }
+    const maxAge = server ? Math.floor(server.maxMs / 1000) : pageHour / 1000;
     const exp = Math.floor(Date.now() / 1000) + maxAge;
     // The cookie carries the longest a login can last. The stored row ends an unused one earlier.
     const expires = server ? Math.min(Date.now() + server.idleMs, exp * 1000) : exp * 1000;
@@ -208,26 +244,43 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     if (config.local) wake(user);
     return c.json({ user });
   });
+  app.post('/login/refresh', async c => {
+    const { refresh } = refreshRequest.parse(await c.req.json());
+    const next = await exchange(db, config.key, refresh, lasting.idleMs, user => {
+      if (!isAccount(user)) throw new Denied(401);
+      requireAdmission(engine, user);
+    });
+    return c.json(next satisfies AppTokens);
+  });
   // A one-time receipt can check cleanup progress after full deletion, without restoring account access.
   app.post('/deletions/:id/status', async c => {
     const { user, proof } = z.strictObject({ user: z.string().max(64), proof: uuid }).parse(await c.req.json());
     const id = uuid.parse(c.req.param('id'));
-    if (config.local ? !isLocalUser(user) : !config.users.has(user)) throw new Denied(404);
+    if (!isAccount(user)) throw new Denied(404);
     const progress = await asUser(db, user, tx => deletionProgress(tx, user, id, proof));
     if (!progress) throw new Denied(404);
     return c.json(progress satisfies DeletionStatus);
   });
   app.use('*', async (c, next) => {
-    const session = await authenticate(getCookie(c, cookie), config);
+    const authorization = c.req.header('Authorization');
+    const kept = getCookie(c, cookie);
+    // One way in per request. With both, whoever sent it could mean either account.
+    if (authorization !== undefined && kept) throw new Denied(400);
+    // A device's token is not accepted anywhere here: it only opens the voice channel.
+    const session =
+      authorization === undefined
+        ? await authenticate(kept, config)
+        : await phoneSession(config.key, bearer(authorization));
+    if (!isAccount(session.user)) throw new Denied(401);
     requireAdmission(engine, session.user);
     c.set('session', session);
     // Opening the page or doing something on it counts as use. An open tab also polls and streams, and that must not
     // keep a login alive that nobody is using.
-    if (server && (c.req.method !== 'GET' || c.req.path.endsWith('/conversations'))) {
+    if (c.req.method !== 'GET' || c.req.path.endsWith('/conversations')) {
       // An idle model of our own takes longer to load than the input check waits, so start before the first message.
-      void warmup?.();
-      await renewSession(db, session, server.idleMs);
-    }
+      if (server) void warmup?.();
+      if (server || session.refresh !== undefined) await renewSession(db, session, lasting.idleMs);
+    } else await noticePair(db, session);
     await next();
     requireAdmission(engine, session.user);
   });
@@ -304,6 +357,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
               ? { input: !!(engine.transcribe || engine.externalTranscription) }
               : {}),
             ...(engine.externalTranscription ? { inputReceiver: engine.externalTranscription.service } : {}),
+            ...(engine.provider.external ? { replyService: engine.provider.external.service } : {}),
             ...(engine.localSpeech ? { localSpeech: true } : {}),
             ...(chosen.outside ? { speechReceiver: chosen.outside.target, speechService: chosen.outside.service } : {}),
             ...(engine.transcribe && engine.speakerEmbedding && engine.speakerModel
@@ -483,6 +537,13 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     if (!receipt) return c.json({ error: 'complaint_limit' }, 429);
     return c.json(receipt satisfies ComplaintReceipt, 201);
   });
+  // A login is needed to report, but whose it was is not written down (MOMO-US-614).
+  app.post('/crashes', async c => {
+    const { frames, ...crash } = crashReport.parse(await c.req.json());
+    await authorized(db, c.get('session'), async () => {});
+    logger.warn('app_crash', { ...crash, place: frames.join(' < ') });
+    return c.body(null, 204);
+  });
   app.get('/complaints', async c =>
     c.json(
       (await authorized(
@@ -546,10 +607,39 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     });
   app.post('/logout', async c => {
     const s = c.get('session');
-    deleteCookie(c, cookie, cookieScope);
-    await authorized(db, s, tx => tx.execute(sql`delete from login_sessions where id=${s.id}`));
+    if (s.refresh === undefined) deleteCookie(c, cookie, cookieScope);
+    await authorized(db, s, tx => stopLogin(tx, s.user, s.id));
     return c.body(null, 204);
   });
+  // Everything that is logged in to this account (MOMO-US-601). Whatever is stopped finds out on its next request, and
+  // an open stream or call on its next check.
+  app.get('/sessions', async c => c.json((await listLogins(db, c.get('session'))) satisfies LoginRecord[]));
+  app.put('/sessions/:id', async c => {
+    const { name } = renameRequest.parse(await c.req.json());
+    if (!(await renameLogin(db, c.get('session'), uuid.parse(c.req.param('id')), name))) throw new Denied(404);
+    return c.body(null, 204);
+  });
+  app.delete('/sessions/:id', async c => {
+    const s = c.get('session');
+    const id = uuid.parse(c.req.param('id'));
+    if (!(await authorized(db, s, tx => stopLogin(tx, s.user, id)))) throw new Denied(404);
+    if (id === s.id && s.refresh === undefined) deleteCookie(c, cookie, cookieScope);
+    return c.body(null, 204);
+  });
+  // Xiaozhi devices (MOMO-US-621). One is unlinked by stopping its login.
+  app.get('/devices', async c =>
+    c.json((devices ? await devices.list(c.get('session')) : { devices: [] }) satisfies Devices)
+  );
+  if (devices) {
+    app.post('/devices', async c =>
+      c.json((await devices.bind(c.get('session'), deviceBinding.parse(await c.req.json()))) satisfies Created, 201)
+    );
+    app.put('/devices/:id', async c => {
+      const id = uuid.parse(c.req.param('id'));
+      await devices.change(c.get('session'), id, deviceSettings.parse(await c.req.json()));
+      return c.body(null, 204);
+    });
+  }
   app.get('/conversations', async c => {
     const s = c.get('session');
     return c.json(
@@ -557,9 +647,11 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
         user: s.user,
         ...(editableAgent ? { agent: await readAgent(tx, s.user) } : {}),
         onboarding: onboardingState(a),
+        // Where it was started, under the name that login has now, or had last.
         conversations: (
-          await tx.execute<{ id: string; created_at: string }>(
-            sql`select id,created_at from conversations where revoked_at is null order by created_at desc`
+          await tx.execute<ConversationRecord>(
+            sql`select c.id,c.created_at,c.client,coalesce(l.name,c.client_name) as name from conversations c
+              left join login_sessions l on l.id=c.login_id where c.revoked_at is null order by c.created_at desc`
           )
         ).rows
       }))) satisfies Conversations
@@ -568,66 +660,16 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   app.post('/conversations', async c => {
     const s = c.get('session');
     const id = crypto.randomUUID();
-    await authorized(db, s, tx => tx.execute(sql`insert into conversations(id,user_id) values (${id},${s.user})`));
+    await authorized(db, s, tx => startConversation(tx, s, id));
     return c.json({ id } satisfies Created, 201);
   });
   app.post('/conversations/:id/turns', async c => {
     const s = c.get('session');
     const id = uuid.parse(c.req.param('id'));
-    const body = message.parse(await c.req.json());
-    // Omitted model always means the existing local or synthetic path, even after a default change.
-    const external = config.local && body.externalModel ? engine.openai?.external : undefined;
-    if (body.externalModel !== external?.model) throw new Denied(409);
-    // Capture the speaker's calendar before screening. A retry keeps the original message and calendar.
-    const messageAt = engine.clock();
-    const { registered, zone, speechVersion } = await authorized(db, s, async (tx, a) => {
-      await conversation(tx, id);
-      const registered = (
-        await tx.execute(
-          sql`select 1 from turns where conversation_id=${id} and client_message_id=${body.client_message_id}`
-        )
-      ).rowCount;
-      return {
-        registered,
-        zone: a.memory ? a.timezone : null,
-        speechVersion:
-          readsOnce(engine) && speechOn(engine, a, await chosenReader(engine, tx, a.user_id))
-            ? a.speech_version
-            : undefined
-      };
-    });
-    requireAdmission(engine, s.user);
-    const receiver = external && engine.openai ? engine.openai : engine.provider;
-    const target = receiver.external?.target;
-    // The page can choose the developer's endpoint, and a resend has to repeat that choice. The configured model may have
-    // changed since the message was accepted, which is no reason to refuse it.
-    const accepts = (stored: string | null) =>
-      stored === (target ?? null) || (!external && stored !== engine.openai?.external?.target);
-    const screenStarted = performance.now();
-    // Without a model of its own for the checks, the receiver chosen for this turn also checks it, so a local outage
-    // does not block the external path.
-    const screening = registered
-      ? undefined
-      : await screenInput(engine, s, engine.safety ?? receiver, id, body.client_message_id, body.input);
-    const screenMs = screening ? performance.now() - screenStarted : undefined;
-    const result = await authorized(db, s, (tx, a) => {
-      requireAdmission(engine, s.user);
-      return register(
-        tx,
-        // A crisis case records the region whose help was shown.
-        engine.support ? { ...a, region: engine.support.region } : a,
-        id,
-        body.client_message_id,
-        body.input,
-        screening,
-        engine.clock(),
-        // Where this conversation goes. A later change of the reply model never gets to read it.
-        target,
-        screenMs,
-        { messageAt, zone },
-        speechVersion,
-        accepts
-      );
+    const { client_message_id, input, externalModel } = message.parse(await c.req.json());
+    const result = await submitTurn(engine, s, id, client_message_id, input, {
+      externalModel: config.local ? externalModel : undefined,
+      unknownModel: !config.local && externalModel !== undefined
     });
     if (result.state === 'queued' || result.state === 'processing') wake(s.user);
     return c.json(result satisfies TurnAccepted, 202);
@@ -653,54 +695,9 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
       )
     );
   });
-  app.get('/conversations/:id/events', async c => {
-    const s = c.get('session');
-    const id = uuid.parse(c.req.param('id'));
-    // Read-only and repeated every 400 ms: a shared lock keeps it from queueing behind the account's other work.
-    const status = () => authorized(db, s, tx => conversation(tx, id), 'share');
-    const { id: conversationId } = await status();
-    const response = streamSSE(c, async stream => {
-      let revision = -1;
-      // Subscribe before reading so a commit during status() or writeSSE() also interrupts the wait.
-      const key = `${s.user}/${conversationId}`;
-      const listeners = engine.commitListeners;
-      let change = config.local || engine.localSpeech ? Promise.withResolvers<void>() : undefined;
-      const signal = () => change?.resolve();
-      const unsubscribe = () => {
-        const group = listeners.get(key);
-        if (group?.delete(signal) && !group.size) listeners.delete(key);
-        signal();
-      };
-      if (change) {
-        const group = listeners.get(key) ?? new Set<() => void>();
-        group.add(signal);
-        listeners.set(key, group);
-        stream.onAbort(unsubscribe);
-      }
-      try {
-        while (!stream.aborted && !stream.closed) {
-          const current = await status();
-          requireAdmission(engine, s.user);
-          if (current.revision !== revision) {
-            revision = current.revision;
-            await stream.writeSSE({ event: 'change', data: JSON.stringify({ revision }) });
-          }
-          if (change) {
-            const timer = setTimeout(signal, 400);
-            await change.promise;
-            clearTimeout(timer);
-            change = Promise.withResolvers<void>();
-          } else await stream.sleep(400);
-        }
-      } catch {
-        if (!stream.aborted) await stream.writeSSE({ event: 'unavailable', data: '{}' });
-      } finally {
-        if (change) unsubscribe();
-      }
-    });
-    response.headers.set('Cache-Control', 'private, no-store');
-    return response;
-  });
+  app.get('/conversations/:id/events', c => follow(engine, c, c.get('session'), uuid.parse(c.req.param('id'))));
+  // For a client that shows no conversation, such as the list on a phone.
+  app.get('/events', c => follow(engine, c, c.get('session')));
   // A new paid attempt is explicit. A charged, unsettled or deleted request cannot be replayed here.
   app.post('/conversations/:id/turns/:client/resume', async c => {
     const s = c.get('session');
@@ -747,7 +744,9 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
         sql`update outbox set state='cancelled',lease_until=null where user_id=${user} and operation in ('memory','reflect') and reference in(select id from turns where user_id=${user} and conversation_id=${id}) and state<>'done'`
       );
       await tx.execute(sql`update exports set revoked_at=clock_timestamp(),body=null where user_id=${user}`);
-      await tx.execute(sql`update conversations set revoked_at=clock_timestamp() where id=${id} and user_id=${user}`);
+      await tx.execute(
+        sql`update conversations set revoked_at=clock_timestamp(),login_id=null,client=null,client_name=null where id=${id} and user_id=${user}`
+      );
       await tx.execute(
         sql`update turns set state='removed',input=null,reply=null,removed_at=clock_timestamp(),lease_until=null where user_id=${user} and conversation_id=${id}`
       );

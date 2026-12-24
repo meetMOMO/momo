@@ -1,0 +1,42 @@
+import { afterEach, expect, test, vi } from 'vitest';
+
+// MOMO-US-614: what a build that is handed out refuses.
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.resetModules();
+});
+const build = async (env: Record<string, string>) => {
+  vi.resetModules();
+  for (const name of ['MOMO_APP_RELEASE', 'MOMO_APP_SERVER', 'MOMO_APP_BUILD']) vi.stubEnv(name, env[name]);
+  return (await import('../app.config')).default;
+};
+
+test('614 · 发出去的版本只能连写明的 https 服务器', async () => {
+  const server = 'https://momo.example.com';
+  const app = await build({ MOMO_APP_RELEASE: '1', MOMO_APP_SERVER: `${server}/`, MOMO_APP_BUILD: '7' });
+  expect(app).toMatchObject({
+    name: 'Momo',
+    extra: { server },
+    ios: { buildNumber: '7' },
+    android: { versionCode: 7 }
+  });
+  expect(JSON.stringify(app.ios?.infoPlist?.NSAppTransportSecurity)).not.toContain('true');
+  for (const address of [
+    undefined,
+    'http://momo.example.com',
+    'https://localhost:4870',
+    'https://192.168.1.2',
+    'https://172.20.0.3',
+    'https://mac.local',
+    'https://momo.example.com/api'
+  ])
+    await expect(
+      build({ MOMO_APP_RELEASE: '1', ...(address && { MOMO_APP_SERVER: address }) }),
+      String(address)
+    ).rejects.toThrow();
+  await expect(build({ MOMO_APP_BUILD: '0' })).rejects.toThrow('MOMO_APP_BUILD');
+});
+
+test('614 · 开发版看名字就知道，不会和正式版弄混', async () => {
+  expect((await build({})).name).toBe('Momo 开发版');
+});

@@ -1,0 +1,550 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import { sql, type Transaction } from '@meetmomo/momo-database';
+import type { Kind } from '@meetmomo/momo-contract';
+import { errorCode, logger } from '@meetmomo/momo-probe/log';
+import { requireAdmission, type Engine } from '../chat/engine.js';
+import { hear, hearsWith } from '../chat/local-voice.js';
+import { mayGoOn, streamAudio, ticket } from '../chat/speech.js';
+import { authorized, conversation, Denied, startConversation, type Limits, type Session } from '../chat/store.js';
+import { submitTurn } from '../chat/submit.js';
+import { watchClaim } from '../chat/watchdog.js';
+import { maxSpeechSamples, speechDetector } from './detector.js';
+import { frameMs, hearRate, opusReader, opusWriter } from './opus.js';
+import { ahead, frames, wholeFile } from './sound.js';
+
+// One call, whatever it comes in on (MOMO-US-603). It takes Opus packets and “start, finished talking, stop”, and gives
+// back states, texts, sound and reasons. It knows no wire format: a device and a phone each have an adapter that
+// translates, so both hear, check, answer and stop in the same way (D-27).
+// What is heard goes the same way as a typed message. Nothing is kept of the sound, and only an approved, stored reply
+// is ever spoken.
+export type Listening = 'auto' | 'manual' | 'realtime';
+export type CallState = 'listening' | 'thinking' | 'speaking';
+export type CallProblem =
+  | 'no_speech'
+  | 'too_long'
+  | 'text_too_long'
+  | 'busy'
+  | 'transcription_failed'
+  | 'transcription_limit'
+  | 'not_sent'
+  | 'no_reply'
+  | 'speech_failed'
+  | 'speech_off'
+  | 'speech_limit';
+export type CallEnd = 'hangup' | 'elsewhere' | 'login_ended' | 'idle' | 'flood' | 'dropped' | 'shutdown';
+export type Quiet = 'done' | 'interrupted' | 'failed' | 'off';
+export type Replied = { id: string; text: string; kind: Kind; tone: string | null };
+export type CallSink = {
+  // `thinking` comes with the number the message is stored under, before anything is stored. Whoever loses the
+  // connection can ask for that number afterwards (MOMO-US-605).
+  state(state: CallState, message?: string): void;
+  heard(message: string, text: string): void;
+  replied(message: string, reply: Replied): void;
+  // Sound follows until `quiet`. A reply without any sound only gets `quiet`. `more`: the next sentence comes at once.
+  speaking(message: string, text: string, tone: string | null): void;
+  sound(frame: Uint8Array): void;
+  quiet(message: string, why: Quiet, more: boolean): void;
+  problem(code: CallProblem, message?: string): void;
+  end(why: CallEnd): void;
+};
+// A fixed sentence that is not a chat reply. `audio` is a recording from our own disk.
+export type Notice = { text: string; audio?: Uint8Array };
+// Said before an answer. `told` is called once it was heard to its end. Until then it stays due.
+export type Opening = Notice & { told(): Promise<void> | void };
+export type CallOptions = {
+  // The receiver of recordings the user was shown when they agreed.
+  agreed: string | null;
+  // Continue this conversation. Otherwise the call picks the last one this login started, or a new one.
+  conversation?: string;
+  idleMs?: number;
+  // Read for every message, so a switch works from the next sentence on.
+  limits?: (tx: Transaction) => Promise<Limits>;
+  // Takes a sentence that is an instruction for the device and not a message. Returns what to say about it.
+  command?: (text: string) => Promise<Notice | undefined>;
+  // Said before the answer when it is due: that this is an AI, or that it is time for a rest.
+  opening?: (text: string) => Promise<Opening | undefined>;
+  // The recording of a reply that is a fixed notice. Without it such a reply is only shown.
+  notice?: (reply: Replied) => Promise<Notice | undefined>;
+};
+export class CallRefused extends Error {
+  constructor(readonly code: 'recording_unavailable' | 'recording_consent' | 'busy') {
+    super(code);
+  }
+}
+
+const newConversationMs = 30 * 60_000;
+const replyMs = 120_000;
+// The other side holds this much sound at most, so that stopping is heard at once.
+const leadFrames = 5;
+const maxWaiting = 3;
+// No sound for this long means that nobody is talking, whatever was said last.
+const stalledMs = 2000;
+// How long something without a recording stays on the screen before the answer replaces it.
+const readMs = 3000;
+const wake = Symbol('wake');
+
+export type Call = ReturnType<typeof startCall>;
+function startCall(
+  engine: Engine,
+  session: Session,
+  options: CallOptions,
+  first: CallSink,
+  run: (user: string) => void,
+  // The messages that are being worked on, for whoever asks what became of one.
+  underway: Set<string>
+) {
+  const { db } = engine;
+  const ended = new AbortController();
+  const gone = Promise.withResolvers<void>();
+  let sink: CallSink | undefined = first;
+  let why: CallEnd | undefined;
+  let mode: Listening | undefined;
+  let speaking: AbortController | undefined;
+  // Something can be heard right now. Before that, sound is only being fetched.
+  let audible = false;
+  // The detector heard a beginning and no end yet.
+  let begun = false;
+  let lastSound = -Infinity;
+  // Counts the connections this call has had.
+  let connection = 0;
+  let detector: ReturnType<typeof speechDetector> | undefined;
+  let held: Int16Array[] = [];
+  let heldLength = 0;
+  let waiting = 0;
+  let queue = Promise.resolve();
+  const read = opusReader();
+  const write = opusWriter();
+  const started = performance.now();
+  let lastSpeech = started;
+  let soundMs = 0;
+  let broken = 0;
+
+  // The login, the account and the admission are looked at again and again, so a call ends soon after any of them.
+  let refused: unknown;
+  const watch = watchClaim(
+    () =>
+      authorized(db, session, async () => requireAdmission(engine, session.user), 'share').catch((error: unknown) => {
+        refused = error;
+        throw error;
+      }),
+    ended.signal,
+    3000
+  );
+  // A paused channel is no reason to log in again.
+  watch.revoked.addEventListener(
+    'abort',
+    () => end(refused instanceof Denied && refused.status === 503 ? 'shutdown' : 'login_ended'),
+    { once: true }
+  );
+  const idle = setInterval(() => {
+    if (!waiting && !speaking && performance.now() - lastSpeech > (options.idleMs ?? 120_000)) end('idle');
+  }, 5000);
+
+  function end(reason: CallEnd) {
+    if (why) return;
+    why = reason;
+    clearInterval(idle);
+    watch.stop();
+    ended.abort();
+    detector?.reset();
+    letGo();
+    sink?.end(reason);
+    sink = undefined;
+    gone.resolve();
+  }
+  function letGo() {
+    for (const piece of held) piece.fill(0);
+    held = [];
+    heldLength = 0;
+  }
+  function settle() {
+    if (!why && !waiting && !speaking) sink?.state('listening');
+  }
+  function interrupt() {
+    speaking?.abort();
+  }
+  const talking = () => (begun || mode === 'manual') && performance.now() - lastSound < stalledMs;
+  async function until(ready: () => boolean, signal = ended.signal) {
+    while (!signal.aborted && !ready()) await delay(100, undefined, { signal }).catch(() => {});
+  }
+  // Nobody is talked over, and nothing is said to nobody. What was not begun yet waits a moment.
+  const turnToSpeak = (signal?: AbortSignal) => until(() => !!sink && !talking(), signal);
+
+  function sound(packet: Uint8Array) {
+    if (why || !mode) return;
+    const samples = read(packet);
+    if (!samples) {
+      if (++broken > 50) end('flood');
+      return;
+    }
+    // Sound cannot arrive faster than it is spoken. Ten seconds cover what a bad line held back.
+    soundMs += (samples.length / hearRate) * 1000;
+    if (soundMs > performance.now() - started + 10_000) return end('flood');
+    lastSound = performance.now();
+    // Without echo cancellation the microphone mostly hears the reply.
+    if (audible && mode !== 'realtime') return;
+    if (mode === 'manual') {
+      held.push(samples);
+      heldLength += samples.length;
+      if (heldLength > maxSpeechSamples) {
+        letGo();
+        mode = undefined;
+        sink?.problem('too_long');
+      }
+      return;
+    }
+    detector ??= speechDetector();
+    for (const event of detector.push(samples)) {
+      lastSpeech = performance.now();
+      begun = event.type === 'start';
+      if (event.type === 'start') {
+        if (audible) interrupt();
+      } else if (event.type === 'long') sink?.problem('too_long');
+      else if (event.type === 'speech') take(event.samples);
+    }
+    samples.fill(0);
+  }
+  // `goOn`: the other side is only ready to listen again, so what is being said goes on.
+  function listen(next: Listening, goOn = false) {
+    if (why) return;
+    if (!goOn) interrupt();
+    mode = next;
+    lastSpeech = lastSound = performance.now();
+    begun = false;
+    letGo();
+    detector?.reset();
+    settle();
+  }
+  // The button was let go.
+  function release() {
+    if (mode !== 'manual') return;
+    mode = undefined;
+    lastSpeech = performance.now();
+    const samples = new Float32Array(heldLength);
+    let offset = 0;
+    for (const piece of held) for (const sample of piece) samples[offset++] = sample / 32768;
+    letGo();
+    if (samples.length < hearRate / 4) return sink?.problem('no_speech');
+    take(samples);
+  }
+  // One after another, so that answers come in the order of the questions.
+  function take(samples: Float32Array<ArrayBuffer>) {
+    if (waiting >= maxWaiting) {
+      samples.fill(0);
+      return sink?.problem('busy');
+    }
+    waiting++;
+    const message = crypto.randomUUID();
+    underway.add(message);
+    queue = queue
+      .then(() => answer(message, samples))
+      .catch(error => {
+        if (why) return;
+        if (error instanceof Denied && error.status === 401) return end('login_ended');
+        logger.warn('voice_turn_failed', { error: errorCode(error) });
+        sink?.problem('no_reply', message);
+      })
+      .finally(() => {
+        underway.delete(message);
+        samples.fill(0);
+        waiting--;
+        lastSpeech = performance.now();
+        settle();
+      });
+  }
+
+  async function answer(message: string, samples: Float32Array<ArrayBuffer>) {
+    if (why) return;
+    const times: Record<string, number> = { said: Math.round((samples.length / hearRate) * 1000) };
+    let since = performance.now();
+    const lap = (name: string) => {
+      const now = performance.now();
+      times[name] = Math.round(now - since);
+      since = now;
+    };
+    sink?.state('thinking', message);
+    let text: string;
+    try {
+      text = await hear(engine, session, samples, ended.signal);
+    } catch (error) {
+      if (why || (error instanceof Denied && error.status === 401)) throw error;
+      return sink?.problem(
+        error instanceof Denied && error.status === 429 ? 'transcription_limit' : 'transcription_failed',
+        message
+      );
+    }
+    if (why) return;
+    lap('transcribe');
+    if (!/[\p{L}\p{N}]/u.test(text)) return sink?.problem('no_speech', message);
+    if (text.length > 2000) return sink?.problem('text_too_long', message);
+    const shown = sink;
+    sink?.heard(message, text);
+    // The sentence is stored and looked at before anything else is said. It may be a call for help (MOMO-US-623).
+    const handled = await options.command?.(text);
+    const turn = handled ? undefined : await submit(message, text);
+    // The answer does not depend on it.
+    const opening = await options.opening?.(text).catch(() => undefined);
+    if (handled) {
+      if (await open(message, opening)) await say(message, handled);
+      return;
+    }
+    if (!turn) return sink?.problem('not_sent', message);
+    const reply = await settled(turn.id, turn.conversation);
+    if (why) return;
+    lap('reply');
+    if (!reply) return sink?.problem('no_reply', message);
+    // Whoever lost the connection for a moment still gets the answer.
+    await until(() => !!sink);
+    if (!shown) sink?.heard(message, text);
+    sink?.replied(message, reply);
+    // Help comes first. What else was due stays due.
+    if (reply.kind === 'normal' && !(await open(message, opening))) return;
+    await speak(message, reply, () => lap('voice'));
+    // Durations only. Who spoke and what was said stay out of it.
+    logger.info('voice_turn', times);
+  }
+
+  async function place(): Promise<{ id: string; limits?: Limits }> {
+    return authorized(db, session, async tx => {
+      const limits = await options.limits?.(tx);
+      if (options.conversation) return { id: (await conversation(tx, options.conversation)).id, limits };
+      // A conversation in which other rules held would carry its content over, so those are left alone (MOMO-US-624).
+      const [open] = (
+        await tx.execute<{ id: string }>(sql`select c.id from conversations c
+          where c.user_id=${session.user} and c.login_id=${session.id} and c.revoked_at is null
+            and coalesce((select max(t.received_at) from turns t where t.conversation_id=c.id),c.created_at)
+              >clock_timestamp()-${newConversationMs}*interval '1 millisecond'
+            and not exists(select 1 from turns t where t.conversation_id=c.id and t.recall<>${limits?.recall ?? true})
+          order by c.created_at desc limit 1`)
+      ).rows;
+      if (open) return { id: open.id, limits };
+      const id = crypto.randomUUID();
+      await startConversation(tx, session, id);
+      return { id, limits };
+    });
+  }
+  async function submit(message: string, text: string) {
+    for (const last of [false, true]) {
+      try {
+        const { id, limits } = await place();
+        if (why) return;
+        const turn = await submitTurn(engine, session, id, message, text, { limits });
+        run(session.user);
+        return { id: turn.id, conversation: id };
+      } catch (error) {
+        if (error instanceof Denied && error.status === 401) throw error;
+        // The conversation was deleted meanwhile, and the next try starts another one. Or the database failed: the same
+        // number is stored once, however often it is sent.
+        if (last || (error instanceof Denied && (error.status !== 404 || options.conversation))) return;
+      }
+    }
+  }
+  async function settled(id: string, conversationId: string): Promise<Replied | undefined> {
+    const key = `${session.user}/${conversationId}`;
+    let change = Promise.withResolvers<typeof wake>();
+    const signal = () => change.resolve(wake);
+    const group = engine.commitListeners.get(key) ?? new Set<() => void>();
+    group.add(signal);
+    engine.commitListeners.set(key, group);
+    const until = performance.now() + replyMs;
+    try {
+      while (!why && performance.now() < until) {
+        change = Promise.withResolvers();
+        try {
+          const [turn] = await authorized(
+            db,
+            session,
+            async tx =>
+              (
+                await tx.execute<{
+                  state: string;
+                  reply: string;
+                  kind: Kind;
+                  reply_id: string;
+                  reply_tone: string | null;
+                }>(sql`select state,reply,kind,reply_id,reply_tone from turns where id=${id} and removed_at is null`)
+              ).rows,
+            'share'
+          );
+          if (turn?.state === 'committed')
+            return { id: turn.reply_id, text: turn.reply, kind: turn.kind, tone: turn.reply_tone };
+          if (!turn || (turn.state !== 'queued' && turn.state !== 'processing')) return;
+        } catch (error) {
+          // A database that does not answer for a moment says nothing about the reply, which may be a call for help.
+          if (error instanceof Denied) throw error;
+        }
+        await Promise.race([change.promise, delay(500, undefined, { signal: ended.signal }).catch(() => {})]);
+      }
+    } finally {
+      if (group.delete(signal) && !group.size) engine.commitListeners.delete(key);
+    }
+  }
+
+  async function speak(message: string, reply: Replied, heardFirst: () => void) {
+    if (reply.kind !== 'normal' || !reply.tone) {
+      const notice = await options.notice?.(reply);
+      if (!notice) {
+        await turnToSpeak();
+        return sink?.quiet(message, 'off', false);
+      }
+      // From the beginning again, when the connection was lost in the middle of it.
+      for (let before: number | undefined; !why && before !== connection;) {
+        before = connection;
+        await say(message, notice);
+      }
+      return;
+    }
+    let id: string;
+    try {
+      ({ id } = await ticket(engine, session, reply.id));
+    } catch (error) {
+      if (error instanceof Denied && error.status === 401) throw error;
+      await turnToSpeak();
+      const off = error instanceof Denied;
+      sink?.quiet(message, off ? 'off' : 'failed', false);
+      return sink?.problem(off ? 'speech_off' : 'speech_failed', message);
+    }
+    await play(message, reply.text, reply.tone, signal => spoken(id, signal), {
+      heardFirst,
+      allowed: () => mayGoOn(engine, session, id)
+    });
+  }
+  async function* spoken(id: string, signal: AbortSignal) {
+    const response = await streamAudio(engine, session, id, signal);
+    yield* response.body as unknown as AsyncIterable<Uint8Array>;
+  }
+  // Before the answer. Whoever stops it does not want to hear the answer either: false.
+  async function open(message: string, opening?: Opening) {
+    if (!opening) return true;
+    const how = await say(message, opening, true);
+    if (how === 'done' || how === 'off') await opening.told();
+    if (how === 'off') await delay(readMs, undefined, { signal: ended.signal }).catch(() => {});
+    return !why && how !== 'interrupted';
+  }
+  async function say(message: string, { text, audio }: Notice, more = false): Promise<Quiet | undefined> {
+    if (audio) return play(message, text, null, () => wholeFile(audio), { more });
+    await turnToSpeak();
+    if (why) return;
+    // Shown for as long as nothing else is said.
+    sink?.speaking(message, text, null);
+    sink?.quiet(message, 'off', more);
+    return 'off';
+  }
+  async function play(
+    message: string,
+    text: string,
+    tone: string | null,
+    source: (signal: AbortSignal) => AsyncIterable<Uint8Array>,
+    { more = false, heardFirst, allowed }: { more?: boolean; heardFirst?(): void; allowed?(): Promise<unknown> } = {}
+  ): Promise<Quiet | undefined> {
+    // Nothing is fetched, or paid for, that nobody may hear in the end.
+    await turnToSpeak();
+    if (why) return;
+    const stop = new AbortController();
+    speaking = stop;
+    const until = AbortSignal.any([stop.signal, ended.signal]);
+    // Withdrawing the agreement or deleting the reply also stops what was already fetched.
+    const watch = allowed && watchClaim(allowed, until, 1000);
+    const signal = watch ? AbortSignal.any([until, watch.revoked]) : until;
+    const done = (how: Quiet) => {
+      sink?.quiet(message, how, more && how !== 'interrupted');
+      return how;
+    };
+    let start = 0;
+    let sent = 0;
+    try {
+      for await (const frame of ahead(frames(source(signal)))) {
+        signal.throwIfAborted();
+        if (!sent) {
+          // They may have gone on talking while the sound was fetched.
+          await turnToSpeak(signal);
+          signal.throwIfAborted();
+          audible = true;
+          start = performance.now();
+          heardFirst?.();
+          sink?.speaking(message, text, tone);
+          sink?.state('speaking', message);
+        }
+        const early = start + (sent - leadFrames) * frameMs - performance.now();
+        if (early > 0) await delay(early, undefined, { signal });
+        sink?.sound(write(frame));
+        sent++;
+      }
+      const rest = start + sent * frameMs - performance.now();
+      if (rest > 0) await delay(rest, undefined, { signal });
+      signal.throwIfAborted();
+      return done(sent ? 'done' : 'failed');
+    } catch (error) {
+      if (why) return;
+      if (signal.aborted) return done('interrupted');
+      if (error instanceof Denied && error.status === 401) throw error;
+      done('failed');
+      sink?.problem(error instanceof Denied && error.status === 409 ? 'speech_limit' : 'speech_failed', message);
+      return 'failed';
+    } finally {
+      watch?.stop();
+      speaking = undefined;
+      audible = false;
+    }
+  }
+
+  return {
+    sound,
+    listen,
+    release,
+    interrupt,
+    end,
+    ended: gone.promise,
+    get why() {
+      return why;
+    },
+    // Another connection takes over the same call, or there is none for a moment. Half a sentence and the rest of an
+    // answer are lost on purpose, but not an answer that was not begun, and never help. A held button does not count as
+    // held any more.
+    attach(next: CallSink | undefined) {
+      if (why) return;
+      connection++;
+      sink = undefined;
+      begun = false;
+      interrupt();
+      detector?.reset();
+      letGo();
+      if (mode === 'manual') mode = undefined;
+      if (!next) return;
+      sink = next;
+      lastSpeech = performance.now();
+      next.state(waiting ? 'thinking' : 'listening');
+    }
+  };
+}
+
+// Every call of this process. An account has one at a time: whoever calls last is connected.
+export function callDesk(engine: Engine, run: (user: string) => void, capacity = 100) {
+  const calls = new Map<string, Call>();
+  const underway = new Set<string>();
+  return {
+    // Whether a call, also one that just ended, may still store this message or its answer.
+    working: (message: string) => underway.has(message),
+    open(session: Session, options: CallOptions, sink: CallSink): Call {
+      const hearer = hearsWith(engine);
+      if (!hearer) throw new CallRefused('recording_unavailable');
+      if (options.agreed !== hearer) throw new CallRefused('recording_consent');
+      const previous = calls.get(session.user);
+      if (!previous && calls.size >= capacity) throw new CallRefused('busy');
+      previous?.end('elsewhere');
+      const call = startCall(engine, session, options, sink, run, underway);
+      calls.set(session.user, call);
+      void call.ended.then(() => {
+        if (calls.get(session.user) === call) calls.delete(session.user);
+      });
+      return call;
+    },
+    get size() {
+      return calls.size;
+    },
+    stop() {
+      for (const call of [...calls.values()]) call.end('shutdown');
+    }
+  };
+}
+export type CallDesk = ReturnType<typeof callDesk>;

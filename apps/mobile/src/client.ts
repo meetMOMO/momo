@@ -1,0 +1,160 @@
+import { apiBase, appHeader } from '@meetmomo/momo-contract/api';
+import type { AppTokens } from '@meetmomo/momo-contract';
+
+// Talks to /api/v1 (MOMO-US-602). Knows about tokens and error codes, and nothing about screens.
+export type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
+type Init = { method: Method; headers: Record<string, string>; body?: string; signal?: AbortSignal };
+export type Answer = Pick<Response, 'status' | 'ok' | 'json' | 'body' | 'arrayBuffer'>;
+export type Fetch = (url: string, init: Init) => Promise<Answer>;
+export type Vault = { read(): Promise<AppTokens | undefined>; write(tokens: AppTokens | undefined): Promise<void> };
+
+// `code` is one of the published ones, or `offline` when there was no answer at all. What a code this app does not know
+// means is said by `retry`.
+export class Failure extends Error {
+  readonly code: string;
+  readonly retry: boolean;
+  constructor(code: string, retry: boolean) {
+    super(code);
+    this.code = code;
+    this.retry = retry;
+  }
+}
+const offline = () => new Failure('offline', true);
+// A token is exchanged a little before it ends, so that a call or a stream never starts with one that is over.
+const earlyMs = 60_000;
+// A network that is there but passes nothing never says so. Until the answer begins, not until it is complete.
+const answerMs = 20_000;
+
+export type Client = ReturnType<typeof apiClient>;
+export function apiClient({
+  server,
+  app,
+  fetch,
+  vault,
+  now = Date.now,
+  ended
+}: {
+  server: string;
+  // `ios/1.2.0`
+  app: string;
+  fetch: Fetch;
+  vault: Vault;
+  now?: () => number;
+  // The login is over, or this app is too old. Called once for each.
+  ended: (why: 'signed_out' | 'app_outdated') => void;
+}) {
+  let tokens: Promise<AppTokens | undefined> | undefined;
+  let exchange: Promise<AppTokens> | undefined;
+  const current = () => (tokens ??= vault.read());
+
+  async function keep(next: AppTokens | undefined) {
+    // Stored first. Should the app die in between, the pair before is still good, because the new one was never used.
+    await vault.write(next);
+    tokens = Promise.resolve(next);
+  }
+  async function send(method: Method, path: string, access?: string, body?: object, signal?: AbortSignal) {
+    let response: Answer;
+    const limit = new AbortController();
+    const stop = () => limit.abort();
+    const timer = setTimeout(stop, answerMs);
+    if (signal?.aborted) stop();
+    signal?.addEventListener('abort', stop, { once: true });
+    try {
+      response = await fetch(`${server}${apiBase}${path}`, {
+        method,
+        headers: {
+          [appHeader]: app,
+          ...(body && { 'Content-Type': 'application/json' }),
+          ...(access && { Authorization: `Bearer ${access}` })
+        },
+        body: body && JSON.stringify(body),
+        signal: limit.signal
+      });
+    } catch (error) {
+      signal?.removeEventListener('abort', stop);
+      if (signal?.aborted) throw error;
+      throw offline();
+    } finally {
+      clearTimeout(timer);
+    }
+    if (response.ok) return response;
+    // Anything that is not our own answer came from something in between, such as a hotel's login page.
+    const { error, retry } = ((await response.json().catch(() => ({}))) ?? {}) as { error?: unknown; retry?: unknown };
+    if (typeof error !== 'string') throw new Failure('busy', true);
+    if (error === 'app_outdated') ended('app_outdated');
+    throw new Failure(error, retry === true);
+  }
+  // One exchange at a time: a refresh token that is used twice ends the login.
+  function renew(from: AppTokens) {
+    exchange ??= (async () => {
+      try {
+        const next = (await (
+          await send('POST', '/login/refresh', undefined, { refresh: from.refresh })
+        ).json()) as AppTokens;
+        await keep(next);
+        return next;
+      } catch (error) {
+        if (error instanceof Failure && error.code === 'signed_out') {
+          await keep(undefined);
+          ended('signed_out');
+        }
+        throw error;
+      }
+    })().finally(() => (exchange = undefined));
+    return exchange;
+  }
+  async function access() {
+    const held = await current();
+    if (!held) throw new Failure('signed_out', false);
+    return Date.parse(held.accessExpires) - now() < earlyMs ? renew(held) : held;
+  }
+  async function request(method: Method, path: string, body?: object, signal?: AbortSignal) {
+    const used = await access();
+    try {
+      return await send(method, path, used.access, body, signal);
+    } catch (error) {
+      if (!(error instanceof Failure) || error.code !== 'signed_out') throw error;
+      // The phone's clock may be wrong, or another request already has the next pair.
+      const held = await current();
+      if (!held) throw error;
+      const next = held.access === used.access ? await renew(held) : held;
+      try {
+        return await send(method, path, next.access, body, signal);
+      } catch (again) {
+        if (again instanceof Failure && again.code === 'signed_out' && (await current())) {
+          await keep(undefined);
+          ended('signed_out');
+        }
+        throw again;
+      }
+    }
+  }
+  return {
+    server,
+    request,
+    async call<T = void>(method: Method, path: string, body?: object, signal?: AbortSignal): Promise<T> {
+      const response = await request(method, path, body, signal);
+      return (response.status === 204 ? undefined : await response.json()) as T;
+    },
+    // Without a login, such as the receipt of a deletion.
+    async open<T>(method: Method, path: string, body?: object): Promise<T> {
+      return (await (await send(method, path, undefined, body)).json()) as T;
+    },
+    // For a call, which is no request.
+    async headers(): Promise<Record<string, string>> {
+      return { [appHeader]: app, Authorization: `Bearer ${(await access()).access}` };
+    },
+    async login(body: { user: string; password: string; clientName?: string; timezone?: string }) {
+      const next = (await (await send('POST', '/login', undefined, body)).json()) as AppTokens;
+      await keep(next);
+      return next.user;
+    },
+    user: async () => (await current())?.user,
+    async logout() {
+      // Leaving has to work without a connection too. The login itself then ends by itself.
+      const held = await current();
+      if (held) await request('POST', '/logout').catch(() => {});
+      await keep(undefined);
+    }
+  };
+}

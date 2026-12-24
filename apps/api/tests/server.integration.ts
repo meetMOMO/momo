@@ -477,7 +477,8 @@ test('405 · 录音只进配置的内网服务，故障时不重试、不跟随�
   const server = await start(t, env);
   const cookie = await signIn(server.request, owner.name, owner.password);
   const channels = await (await server.request('/api/local/channels', cookie)).json();
-  assert.deepEqual(channels.available, { greeting: false, speech: false, input: true });
+  const available = { greeting: false, speech: false, input: true, replyService: 'external' };
+  assert.deepEqual(channels.available, available);
   const send = () =>
     fetch(server.origin + '/api/local/transcribe?url=' + encodeURIComponent(replies.origin), {
       method: 'POST',

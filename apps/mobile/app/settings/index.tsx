@@ -1,0 +1,79 @@
+import { Stack, useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { AppState, Linking } from 'react-native';
+import type { Channels } from '@meetmomo/momo-contract';
+import { client, signOut, useApp, version } from '../../src/app.ts';
+import { Receivers, serviceName } from '../../src/receivers.tsx';
+import { microphone } from '../../src/sound.ts';
+import { account as wording, devices, memory, own, protection, ui } from '../../src/text.ts';
+import { Button, Card, Page, Problem, Toggle, useLoaded, useWork, Waiting, Words } from '../../src/ui.tsx';
+
+export default function Settings() {
+  const router = useRouter();
+  const { account } = useApp();
+  const { data, error, reload } = useLoaded<Channels>('/channels');
+  const work = useWork();
+  const [permission, setPermission] = useState<Awaited<ReturnType<typeof microphone.state>>>();
+  // Looked at again on the way back from the system's own settings.
+  useFocusEffect(
+    useCallback(() => {
+      const look = () => void microphone.state().then(setPermission);
+      look();
+      const listener = AppState.addEventListener('change', state => state === 'active' && look());
+      return () => listener.remove();
+    }, [])
+  );
+  const available = data?.available;
+  return (
+    <Page>
+      <Stack.Screen options={{ title: own.settings }} />
+      <Card>
+        <Button kind="plain" label={memory.title} onPress={() => router.push('/settings/memory')} />
+        <Button kind="plain" label={devices.title} onPress={() => router.push('/settings/devices')} />
+        <Button kind="plain" label={wording.password.title} onPress={() => router.push('/settings/password')} />
+        <Button kind="plain" label={protection.entry} onPress={() => router.push('/settings/help')} />
+      </Card>
+      <Card>
+        <Problem error={error ?? work.error} retry={error && reload} />
+        {!data && !error && <Waiting />}
+        {available?.speech && (
+          <Toggle
+            label={own.speech.label}
+            hint={own.speech.hint(
+              available.speechService && `${serviceName(available.speechService)} (${available.speechReceiver})`
+            )}
+            value={data!.speech}
+            disabled={work.busy}
+            // The address goes along, so that nobody agrees to one receiver and gets another.
+            onChange={enabled =>
+              void work
+                .run(() =>
+                  client.call('PUT', '/speech', {
+                    enabled,
+                    ...(available.speechReceiver && { receiver: available.speechReceiver })
+                  })
+                )
+                .then(reload)
+            }
+          />
+        )}
+        <Words>{own.microphone.label}</Words>
+        <Words kind="note">
+          {permission === 'granted'
+            ? own.microphone.on
+            : permission === 'denied'
+              ? own.microphone.off
+              : own.microphone.ask}
+        </Words>
+        <Button kind="plain" label={own.systemSettings} onPress={() => void Linking.openSettings()} />
+      </Card>
+      {available && <Receivers {...available} />}
+      <Button
+        kind="danger"
+        label={ui('logout', { user: account?.user.replace(/^local:/, '') ?? '' })}
+        onPress={() => void signOut()}
+      />
+      <Words kind="note">{own.version(version)}</Words>
+    </Page>
+  );
+}

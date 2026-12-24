@@ -25,14 +25,27 @@
 		Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self' blob: data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 	}
 
-	# The real chat only. The source address is replaced with the one Caddy saw, whatever the request claims.
-	handle /api/local/* {
+	# The real chat only, for the page and for phones (MOMO-US-602). The source address is replaced with the one Caddy
+	# saw, whatever the request claims.
+	@chat path /api/local/* /api/v1/*
+	handle @chat {
 		# A recording of 90 seconds is 5.8 MB. The API has its own smaller limits.
 		request_body {
 			max_size 6MB
 		}
 		reverse_proxy api:3000 {
 			# Events have to arrive at once, and a quiet conversation keeps its stream open for hours.
+			flush_interval -1
+		}
+	}
+
+	# Xiaozhi devices (MOMO-US-621, 622). The API answers here only when the operator opened it to devices.
+	@device path /api/device /api/device/*
+	handle @device {
+		request_body {
+			max_size 16KB
+		}
+		reverse_proxy api:3000 {
 			flush_interval -1
 		}
 	}

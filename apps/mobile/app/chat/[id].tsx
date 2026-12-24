@@ -1,0 +1,296 @@
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { useHeaderHeight } from 'expo-router/react-navigation';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  AccessibilityInfo,
+  AppState,
+  FlatList,
+  KeyboardAvoidingView,
+  Linking,
+  Pressable,
+  StyleSheet,
+  TextInput,
+  View
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { Channels, OnboardingHintResult, PendingTurn, Reply } from '@meetmomo/momo-contract';
+import { active, client, dial, drafts, reloadAccount, useApp, visited } from '../../src/app.ts';
+import { openConversation } from '../../src/conversation.ts';
+import type { Marks } from '../../src/events.ts';
+import { Feedback } from '../../src/feedback.tsx';
+import { phoneParts } from '../../src/phones.ts';
+import { failed, onboarding, own, protection, ui } from '../../src/text.ts';
+import { Button, Page, useColors, useLoaded, Waiting, Words } from '../../src/ui.tsx';
+
+type Item = { key: string; reply?: Reply; pending?: PendingTurn; unsaved?: boolean };
+
+export default function Chat() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const router = useRouter();
+  const { account } = useApp();
+  const colors = useColors();
+  const header = useHeaderHeight();
+  const { bottom } = useSafeAreaInsets();
+  const channels = useLoaded<Channels>('/channels');
+  const seen = useRef<Marks>(undefined);
+  const conversation = useMemo(
+    () =>
+      openConversation(client, id, drafts, marks => {
+        const before = seen.current;
+        seen.current = marks;
+        if (before && (before.settings !== marks.settings || before.conversations !== marks.conversations))
+          void reloadAccount().catch(() => {});
+      }),
+    [id]
+  );
+  const view = useSyncExternalStore(conversation.subscribe, conversation.get);
+  const [hint, setHint] = useState(false);
+  useEffect(() => {
+    visited(id);
+    if (AppState.currentState !== 'background') conversation.enter();
+    const listener = AppState.addEventListener('change', state => {
+      if (state === 'active') conversation.enter();
+      else if (state === 'background') conversation.leave();
+    });
+    return () => {
+      listener.remove();
+      conversation.leave();
+    };
+  }, [conversation, id]);
+
+  // A reply that comes while the page is open is read out by the screen reader. The ones from before are not.
+  const spoken = useRef<number>(undefined);
+  const { replies, pending, dataVersion } = view;
+  useEffect(() => {
+    if (dataVersion === undefined) return;
+    if (spoken.current !== undefined)
+      for (const { reply } of replies.slice(spoken.current)) AccessibilityInfo.announceForAccessibility(reply);
+    spoken.current = replies.length;
+  }, [replies, dataVersion]);
+
+  // Stays at the newest message unless the user scrolled up.
+  const list = useRef<FlatList<Item>>(null);
+  const atEnd = useRef(true);
+  const follow = useCallback(() => {
+    if (atEnd.current) list.current?.scrollToEnd({ animated: false });
+  }, []);
+
+  async function send() {
+    void active();
+    atEnd.current = true;
+    const message = await conversation.send();
+    // Skipped the first-run explanation and now said something worth keeping: mentioned once, by the server's choice.
+    if (!message || account?.onboarding !== 'skipped') return;
+    const { show } = await client
+      .call<OnboardingHintResult>('POST', '/onboarding/hint', { client_message_id: message })
+      .catch(() => ({ show: false }));
+    if (!show) return;
+    setHint(true);
+    void reloadAccount().catch(() => {});
+  }
+
+  if (view.removed)
+    return (
+      <Page>
+        <Words>{own.removed}</Words>
+        <Button label={ui('conversations')} onPress={() => router.dismissTo('/')} />
+      </Page>
+    );
+  const firstUnsaved = replies.find(({ unsaved }) => unsaved)?.reply_id;
+  const items: Item[] = [
+    ...replies.map(reply => ({ key: reply.reply_id, reply, unsaved: reply.reply_id === firstUnsaved })),
+    ...pending.map(turn => ({ key: turn.client_message_id, pending: turn }))
+  ];
+  const name = account?.agent?.name ?? 'Momo';
+  return (
+    <KeyboardAvoidingView
+      style={[styles.fill, { backgroundColor: colors.page }]}
+      behavior="padding"
+      keyboardVerticalOffset={header}
+    >
+      <Stack.Screen
+        options={{
+          title: name,
+          headerRight: () =>
+            channels.data?.available.input ? (
+              <Pressable
+                accessibilityRole="button"
+                hitSlop={12}
+                style={styles.header}
+                onPress={() => {
+                  dial(id);
+                  router.push(`/call/${id}`);
+                }}
+              >
+                <Words style={{ color: colors.accent }}>{own.call.start}</Words>
+              </Pressable>
+            ) : null
+        }}
+      />
+      <View style={[styles.notice, { borderColor: colors.line, backgroundColor: colors.surface }]}>
+        <Words kind="note">{protection.notice}</Words>
+        {!view.online && (
+          <Words kind="note" accessibilityLiveRegion="polite">
+            {own.reconnecting}
+          </Words>
+        )}
+      </View>
+      <FlatList
+        ref={list}
+        style={styles.fill}
+        contentContainerStyle={styles.list}
+        data={items}
+        keyExtractor={({ key }) => key}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
+        onContentSizeChange={follow}
+        onLayout={follow}
+        scrollEventThrottle={100}
+        onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
+          atEnd.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 80;
+        }}
+        ListEmptyComponent={
+          dataVersion === undefined && !view.problem ? <Waiting /> : <Words kind="note">{ui('emptyTitle')}</Words>
+        }
+        renderItem={({ item }) =>
+          item.reply ? (
+            <Exchange reply={item.reply} unsaved={!!item.unsaved} name={name} />
+          ) : (
+            <Unanswered
+              turn={item.pending!}
+              cancel={() => void conversation.cancel(item.pending!.client_message_id)}
+              resume={() => void conversation.resume(item.pending!.client_message_id)}
+            />
+          )
+        }
+      />
+      <View
+        style={[
+          styles.composer,
+          { borderColor: colors.line, backgroundColor: colors.surface, paddingBottom: Math.max(bottom, 10) }
+        ]}
+      >
+        {hint && (
+          <View style={styles.block}>
+            <Words kind="note">{onboarding.hint.text}</Words>
+            <Button kind="plain" label={onboarding.hint.open} onPress={() => router.push('/settings/memory')} />
+            <Button kind="plain" label={onboarding.hint.dismiss} onPress={() => setHint(false)} />
+          </View>
+        )}
+        {view.problem && (
+          <Words kind="danger">
+            {failed(view.problem)}
+            {view.draft.retry ? ` ${own.unsent}` : ''}
+          </Words>
+        )}
+        <View style={styles.line}>
+          <TextInput
+            accessibilityLabel={ui('message')}
+            placeholder={ui('localPlaceholder', { name })}
+            placeholderTextColor={colors.muted}
+            value={view.draft.text}
+            onChangeText={conversation.type}
+            editable={!view.sending}
+            multiline
+            maxLength={2000}
+            style={[styles.input, { color: colors.ink, borderColor: colors.line, backgroundColor: colors.page }]}
+          />
+          <Button
+            label={view.sending ? ui('sending') : ui('send')}
+            busy={view.sending}
+            disabled={!view.draft.text.trim() || dataVersion === undefined}
+            onPress={() => void send()}
+          />
+        </View>
+      </View>
+    </KeyboardAvoidingView>
+  );
+}
+
+const Mine = ({ text }: { text: string }) => {
+  const colors = useColors();
+  return (
+    <View style={[styles.bubble, styles.mine, { backgroundColor: colors.primary }]}>
+      <Words selectable style={{ color: colors.onPrimary }}>
+        {text}
+      </Words>
+    </View>
+  );
+};
+function Exchange({ reply, unsaved, name }: { reply: Reply; unsaved: boolean; name: string }) {
+  const colors = useColors();
+  const normal = reply.kind === 'normal';
+  return (
+    <View style={styles.block}>
+      <Mine text={reply.input} />
+      <View
+        accessibilityLabel={`${name}：${reply.reply}`}
+        style={[
+          styles.bubble,
+          { backgroundColor: colors.surface, borderWidth: 1, borderColor: normal ? colors.line : colors.accent }
+        ]}
+      >
+        <Words selectable>
+          {normal
+            ? reply.reply
+            : // A notice may name a number to call. The system asks before it dials.
+              phoneParts(reply.reply).map(({ text, phone }, index) =>
+                phone ? (
+                  <Words
+                    key={index}
+                    accessibilityRole="link"
+                    style={{ color: colors.accent, textDecorationLine: 'underline' }}
+                    onPress={() => void Linking.openURL(`tel:${phone}`).catch(() => {})}
+                  >
+                    {text}
+                  </Words>
+                ) : (
+                  text
+                )
+              )}
+        </Words>
+      </View>
+      {unsaved && <Words kind="note">{ui('unsavedNotice')}</Words>}
+      <Feedback reply={reply} />
+    </View>
+  );
+}
+function Unanswered({ turn, cancel, resume }: { turn: PendingTurn; cancel: () => void; resume: () => void }) {
+  const working = turn.state === 'queued' || turn.state === 'processing';
+  return (
+    <View style={styles.block}>
+      <Mine text={turn.input} />
+      <Words kind="note" accessibilityLiveRegion="polite">
+        {ui(working ? 'processing' : 'paused')}
+      </Words>
+      <View style={styles.line}>
+        {!working && <Button kind="plain" label={ui('retryGenerate')} onPress={resume} />}
+        <Button kind="plain" label={ui('stop')} onPress={cancel} />
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  header: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 4 },
+  notice: { paddingHorizontal: 16, paddingVertical: 8, borderBottomWidth: 1 },
+  list: { padding: 16, gap: 18 },
+  block: { gap: 8 },
+  bubble: { borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10, maxWidth: '88%', alignSelf: 'flex-start' },
+  mine: { alignSelf: 'flex-end' },
+  composer: { borderTopWidth: 1, paddingHorizontal: 12, paddingTop: 10, gap: 8 },
+  line: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, flexWrap: 'wrap' },
+  input: {
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 180,
+    fontSize: 16,
+    minHeight: 48,
+    maxHeight: 160,
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12
+  }
+});

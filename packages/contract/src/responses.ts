@@ -1,0 +1,336 @@
+import { z } from 'zod';
+import {
+  clientTypes,
+  complaintCategories,
+  complaintKinds,
+  externalServices,
+  factKeys,
+  feedbackCategories,
+  memoryScopes,
+  outsideVoice,
+  relationTypes,
+  traitCategories,
+  voiceServices
+} from './index.js';
+
+// What the API answers, as schemas, so that the published document (MOMO-US-602) and the types the code is checked
+// against are the same thing. The page only needs the types: `index.ts` passes them on without loading this file.
+const id = z.uuid();
+const time = z.string().meta({ description: 'ISO 8601 时间', examples: ['2026-12-24T08:00:00.000Z'] });
+const day = z.string().meta({ description: '年-月-日', examples: ['2026-12-24'] });
+const count = z.number().int();
+const yes = z.literal(true);
+const revision = count.meta({ description: '改动时要带上看到的版本号，对不上就返回 changed' });
+
+// ── Logins and devices ────────────────────────────────────────────────────────────────────────────────────
+// POST /login and POST /login/refresh for a phone. `access` goes into `Authorization: Bearer`. `refresh` buys the next
+// pair once.
+export const appTokens = z.object({
+  user: z.string(),
+  access: z.string().meta({ description: '放在 Authorization: Bearer 里，15 分钟有效' }),
+  accessExpires: time,
+  refresh: z.string().meta({ description: '只能换一次。换到新的一对后，旧的不能再用' }),
+  refreshExpires: time
+});
+// GET /sessions: every login of the account that still works.
+export const loginRecord = z.object({
+  id,
+  client: z.enum(clientTypes),
+  name: z.string().nullable(),
+  created_at: time,
+  last_used: time,
+  current: z.boolean()
+});
+// GET /devices
+export const deviceRecord = z.object({
+  id,
+  name: z.string().nullable(),
+  board: z.string().nullable(),
+  firmware: z.string().nullable(),
+  bound_at: time,
+  last_used: time,
+  recall: z.boolean(),
+  remember: z.boolean(),
+  outdated: z.boolean().meta({ description: '录音现在的接收方和用户当时同意的不同。重新同意前设备不会听' })
+});
+export const devices = z.object({
+  address: z.string().optional().meta({ description: '填进设备的 OTA 地址。没有就是这台服务器不接设备' }),
+  // Only for invented accounts, while the safety checks are off or the owners have not accepted them (MOMO-US-623).
+  trial: yes.optional().meta({ description: '试用，只能用虚构账号' }),
+  // Who hears a device: `momo` itself or an outside service.
+  receiver: z.string().optional().meta({ description: '谁把录音转成文字。momo 是自己的服务，其他是外部服务' }),
+  // While it is off, no device may use or keep anything.
+  memory: z.boolean().optional().meta({ description: '长期记忆开着没有。关着时设备的两个开关都打不开' }),
+  devices: z.array(deviceRecord)
+});
+
+// ── Conversations ─────────────────────────────────────────────────────────────────────────────────────────
+export const agentProfile = z.object({
+  name: z.string(),
+  description: z.string(),
+  style: z.string(),
+  voice: z.union([z.enum(['Serena', 'Vivian']), outsideVoice]).optional(),
+  favoriteColor: z.string().nullable().optional(),
+  version: revision,
+  rememberedFavoriteColor: z.string().optional(),
+  rememberedFavoriteColorSource: count.optional()
+});
+export const conversationRecord = z.object({
+  id,
+  created_at: time,
+  // Which kind of login started it, and what the user calls that one (MOMO-US-604). Null for conversations from before.
+  client: z.enum(clientTypes).nullable().meta({ description: '在哪里开始的' }),
+  name: z.string().nullable().meta({ description: '那台手机或设备的名字' })
+});
+export const conversations = z.object({
+  user: z.string(),
+  agent: agentProfile.optional(),
+  onboarding: z.enum(['pending', 'skipped', 'done']),
+  conversations: z.array(conversationRecord)
+});
+export const created = z.object({ id });
+export const turnAccepted = z.object({
+  id,
+  state: z.string().meta({ description: 'queued、processing、committed、paused、cancelled 等' })
+});
+export const replyFeedback = z.object({
+  id: id.meta({ description: '编号，申诉时报这个' }),
+  category: z.enum(feedbackCategories),
+  appeal: z.boolean(),
+  note: z.string().nullable(),
+  improve: z.boolean()
+});
+export const reply = z.object({
+  reply_id: id,
+  client_message_id: id,
+  input: z.string(),
+  reply: z.string(),
+  // More kinds may come. A client shows the text of one it does not know and never reads it aloud.
+  kind: z.enum(['normal', 'safe', 'crisis', 'other', 'fault']).meta({
+    description:
+      'normal 是普通回复，只有它可以朗读。crisis、other、fault 是求助和出错提示，要完整显示。以后会增加新的种类，不认识的照常显示文字，不要朗读'
+  }),
+  // The caller's own feedback on this reply, if any (MOMO-US-012).
+  feedback: replyFeedback.optional(),
+  // MOMO-US-114: the message holds a kind of information that is never kept and long-term memory was on when it was
+  // sent. Computed when the history is read, never stored. The page tells the user once per conversation.
+  unsaved: yes.optional().meta({ description: '这条消息里有不会记住的内容，每个会话提醒用户一次就够' })
+});
+export const pendingTurn = z.object({ client_message_id: id, state: z.string(), input: z.string() });
+export const history = z.object({
+  revision: count.meta({ description: '会话的版本。和事件里的对比，知道有没有落下' }),
+  cursor: count.meta({ description: '下次从这里往后取' }),
+  more: z.boolean().meta({ description: '还有更多，用新的 cursor 接着取' }),
+  replies: z.array(reply),
+  pending: z.array(pendingTurn).meta({ description: '还没有回复的消息' }),
+  dataVersion: count.meta({ description: '变大说明删过内容，手机上存的要先清掉，再从 after=0 重新取' })
+});
+
+// ── Reading aloud, greetings, voices ──────────────────────────────────────────────────────────────────────
+export const inboxItem = z.object({ id, body: z.string(), sent_at: time, read_at: time.nullable() });
+export const channels = z.object({
+  user: z.string(),
+  available: z.object({
+    greeting: z.boolean(),
+    speech: z.boolean(),
+    input: z.boolean().optional(),
+    localSpeech: z.boolean().optional(),
+    // Who writes the replies, when that is an outside service (MOMO-US-613). The first-run explanation names it.
+    replyService: z
+      .enum(externalServices)
+      .optional()
+      .meta({ description: '回复由哪个外部服务写。消息、最近几轮对话和用得上的记忆会发给它' }),
+    // Reading aloud sends the reply text to this address (MOMO-US-406). Turning it on repeats the address, so nobody
+    // agrees to one receiver and gets another.
+    speechReceiver: z.string().optional().meta({ description: '朗读时文字发到哪里。打开朗读时要原样带回来' }),
+    // Who that is. Both follow the voice the account picked (MOMO-US-411).
+    speechService: z.enum(voiceServices).optional(),
+    // Recordings go to this outside service to be transcribed (D-23). Absent when Momo's own service does it.
+    inputReceiver: z.enum(externalServices).optional().meta({ description: '录音发给哪个外部服务转文字' }),
+    speaker: z.enum(['campplus', 'eres2netv2']).optional()
+  }),
+  greeting: z.boolean(),
+  speech: z.boolean(),
+  paused: z.boolean(),
+  timezone: z.string().nullable(),
+  inbox: z.array(inboxItem)
+});
+export const speechTicket = z.object({
+  id: id.meta({ description: '拿它取声音，一分钟内有效，只能取一次' }),
+  tone: z.string().optional(),
+  config: z.string().optional(),
+  committedAt: z.number().optional()
+});
+export const transcript = z.object({ text: z.string() });
+export const voice = z.object({
+  id: outsideVoice,
+  name: z.string(),
+  description: z.string().optional(),
+  language: z.string().meta({ description: 'BCP 47，例如 zh、pt' }),
+  // Who it sounds like. Absent when the service does not tell.
+  speaker: z.enum(['woman', 'man', 'child']).optional()
+});
+export const voiceGroup = z.object({
+  service: z.enum(voiceServices),
+  receiver: z.string().meta({ description: '选了这组里的声音，朗读的文字就发到这里' }),
+  voices: z.array(voice),
+  // The service did not say what it offers. Asking again tries again.
+  unavailable: yes.optional()
+});
+export const voices = z.object({ selected: outsideVoice, groups: z.array(voiceGroup) });
+
+// ── Memory ────────────────────────────────────────────────────────────────────────────────────────────────
+export const memoryFact = z.object({
+  fact_key: z.enum(factKeys),
+  item: z.string(),
+  value: z.string().nullable(),
+  state: z.string(),
+  source_no: count,
+  turn_id: id,
+  valid_from: time,
+  valid_until: time.nullable(),
+  conversation_id: id,
+  overdue: z.boolean(),
+  active: z.boolean(),
+  uncertain: z.boolean(),
+  latest: z.boolean()
+});
+export const eventProposal = z.object({ title: z.string(), date: day, replaces: z.string().optional() });
+export const habitProposal = z.object({
+  category: z.literal('fewer_questions'),
+  scope: z.literal('everyday_sharing')
+});
+// A confirmed person. `aliasSources` and `profileSources` name the message each learned field came from, so
+// deleting that message drops the derived field. Manual edits have no source and survive source cleanup.
+export const personProfile = z.object({ favoriteColor: z.string().optional() });
+export const personRecord = z.object({
+  name: z.string().nullable(),
+  relation: z.enum(relationTypes),
+  aliases: z.array(z.string()),
+  aliasSources: z.record(z.string(), z.number()).optional(),
+  profile: personProfile.optional(),
+  profileSources: z.record(z.string(), z.number()).optional()
+});
+// A proposed change to a confirmed person: another way the user refers to them, a safe profile field, or the end
+// of the relation.
+const who = { name: z.string().nullable(), relation: z.enum(relationTypes) };
+export const personChange = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('alias'), alias: z.string(), ...who }),
+  z.object({ action: z.literal('profile'), favoriteColor: z.string(), ...who }),
+  z.object({ action: z.literal('end'), ...who })
+]);
+export const traitRecord = z.object({
+  category: z.enum(traitCategories),
+  value: z.string(),
+  stability: z.enum(['recurring', 'stated_stable'])
+});
+export const toldProposal = z.object({ facts: z.array(z.object({ key: z.enum(factKeys), value: z.string() })) });
+// A rejected or revoked proposal keeps no content, so `proposal` may be null for any kind.
+// `sources` lists every message an item rests on: a trait collects several, a person gains one per learned alias.
+// `subject_id` ties a proposed person change to the confirmed person it changes. `uncertain` marks a trait with
+// no new evidence for 180 days: it is no longer used until the user mentions it again.
+const proposed = {
+  id,
+  state: z.string(),
+  revision,
+  source_no: count,
+  conversation_id: id,
+  created_at: time,
+  decided_at: time.nullable(),
+  expired: z.boolean(),
+  sources: z.array(count).optional(),
+  subject_id: id.nullable().optional(),
+  uncertain: z.boolean().optional()
+};
+export const memoryProposal = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('event'), proposal: eventProposal.nullable(), ...proposed }),
+  z.object({ kind: z.literal('habit'), proposal: habitProposal.nullable(), ...proposed }),
+  z.object({ kind: z.literal('person'), proposal: z.union([personRecord, personChange]).nullable(), ...proposed }),
+  z.object({ kind: z.literal('trait'), proposal: traitRecord.nullable(), ...proposed }),
+  // Said to a device in a room where anyone may speak (MOMO-US-624). It becomes facts once confirmed.
+  z.object({
+    kind: z.literal('told'),
+    proposal: toldProposal.nullable(),
+    device: z.string().nullable().optional(),
+    ...proposed
+  })
+]);
+// “About me” (MOMO-US-111 AC5): every confirmed item by category with its sources. The export carries the same view.
+const aboutItem = <P extends z.ZodType>(proposal: P) =>
+  z.object({
+    id,
+    state: z.string(),
+    proposal: proposal.nullable(),
+    sources: z.array(count),
+    uncertain: z.boolean().optional()
+  });
+export const aboutMe = z.object({
+  facts: z.array(z.object({ key: z.enum(factKeys), value: z.string().nullable(), sources: z.array(count) })),
+  events: z.array(aboutItem(eventProposal)),
+  habits: z.array(aboutItem(habitProposal)),
+  people: z.array(aboutItem(personRecord)),
+  traits: z.array(aboutItem(traitRecord))
+});
+export const memoryStatus = z.object({
+  enabled: z.boolean(),
+  version: count,
+  reflection: z.boolean(),
+  events: z.boolean(),
+  people: z.boolean(),
+  traits: z.boolean(),
+  timezone: z.string().nullable(),
+  facts: z.array(memoryFact),
+  candidates: z.array(memoryProposal),
+  about: aboutMe
+});
+export const decision = z.object({
+  id,
+  state: z.string(),
+  proposal: z.union([eventProposal, habitProposal, personRecord, personChange, traitRecord, toldProposal]).nullable(),
+  revision
+});
+export const onboardingHintResult = z.object({ show: z.boolean() });
+
+// ── Deleting, exporting, complaints ───────────────────────────────────────────────────────────────────────
+export const deletionPlan = z.object({
+  key: z.enum([...factKeys, ...memoryScopes, 'all']),
+  // One person or trait, and every memory item the deletion removes by choice (the item and its changes).
+  item: id.optional(),
+  items: z.array(id),
+  cutoff: count,
+  revision: z.string().meta({ description: '确认删除时带回来。期间有变化就要重新预览' }),
+  turns: z.array(count),
+  extras: z.array(count),
+  fragments: z.array(z.object({ source: count, required: z.boolean(), snippet: z.string().optional() })),
+  facts: count.nullable(),
+  files: count.nullable()
+});
+export const deletionReceipt = z.object({
+  id,
+  proof: id.meta({ description: '查删除进度用。全部删除后登录就没了，要在手机上存好' })
+});
+export const deletionStatus = z.object({
+  disabled: yes,
+  stages: z.array(
+    z.object({ operation: z.enum(['online', 'external', 'backup']), state: z.string(), overdue: z.boolean() })
+  ),
+  complete: z.boolean(),
+  // Services that were sent this account's chat content before the deletion (MOMO-US-408). What they keep follows
+  // their own rules and cannot be erased from here, so `complete` only covers Momo's own copies. Absent when none.
+  retained: z
+    .array(z.enum(externalServices))
+    .optional()
+    .meta({ description: '收到过聊天内容的外部服务。它们留的部分按它们自己的规则，这里删不掉' })
+});
+export const exportTicket = z.object({ id, expires: time });
+export const exportPending = z.object({ status: z.literal('pending') });
+export const complaintReceipt = z.object({ id, due_at: time, days: count });
+export const complaintRecord = z.object({
+  id,
+  kind: z.enum(complaintKinds),
+  category: z.enum(complaintCategories),
+  state: z.enum(['received', 'resolved']),
+  text: z.string().nullable(),
+  created_at: time,
+  due_at: time
+});

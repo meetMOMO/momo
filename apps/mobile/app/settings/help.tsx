@@ -1,0 +1,101 @@
+import { Stack, useRouter } from 'expo-router';
+import { useState } from 'react';
+import {
+  complaintCategories,
+  complaintKinds,
+  type ComplaintReceipt,
+  type ComplaintRecord
+} from '@meetmomo/momo-contract';
+import { client, signOut } from '../../src/app.ts';
+import { Choices } from '../../src/choices.tsx';
+import type { Failure } from '../../src/client.ts';
+import { fill, language, own, protection } from '../../src/text.ts';
+import { Button, Card, Field, Page, Problem, useLoaded, useWork, Words } from '../../src/ui.tsx';
+
+const { panel: text } = protection;
+const day = (time: string) => new Date(time).toLocaleDateString(language);
+const explain = ({ code }: Failure) =>
+  code === 'limit_reached'
+    ? text.errors.limited
+    : code === 'invalid_request' || code === 'too_long'
+      ? text.errors.invalid
+      : text.errors.unavailable;
+
+// Complaints, appeals and the ways out (MOMO-US-013).
+export default function Help() {
+  const router = useRouter();
+  const [kind, setKind] = useState<ComplaintRecord['kind']>('complaint');
+  const [category, setCategory] = useState<ComplaintRecord['category']>('content');
+  const [details, setDetails] = useState('');
+  const [receipt, setReceipt] = useState<ComplaintReceipt>();
+  const before = useLoaded<ComplaintRecord[]>('/complaints');
+  const { busy, error, run } = useWork();
+  const submit = () =>
+    void run(async () => {
+      setReceipt(await client.call<ComplaintReceipt>('POST', '/complaints', { kind, category, text: details.trim() }));
+      setDetails('');
+      void before.reload();
+    });
+  return (
+    <Page>
+      <Stack.Screen options={{ title: text.title }} />
+      <Words>{text.intro}</Words>
+      <Words kind="note">{text.localNote}</Words>
+      <Card>
+        <Choices
+          label={text.kind}
+          options={complaintKinds.map(kind => [kind, text.kinds[kind]] as const)}
+          value={kind}
+          onChange={setKind}
+          disabled={busy}
+        />
+        <Choices
+          label={text.category}
+          options={complaintCategories.map(category => [category, text.categories[category]] as const)}
+          value={category}
+          onChange={setCategory}
+          disabled={busy}
+        />
+        <Field
+          label={text.text}
+          value={details}
+          onChangeText={setDetails}
+          multiline
+          maxLength={2000}
+          editable={!busy}
+        />
+        <Words kind="note">{text.textHint}</Words>
+        {error && <Words kind="danger">{explain(error)}</Words>}
+        <Button label={busy ? text.sending : text.submit} busy={busy} disabled={!details.trim()} onPress={submit} />
+        {receipt && (
+          <Words selectable accessibilityLiveRegion="polite">
+            {fill(text.received, { id: receipt.id })}{' '}
+            {fill(text.due, { days: receipt.days, date: day(receipt.due_at) })} {text.keep}
+          </Words>
+        )}
+      </Card>
+      <Words kind="heading">{text.history}</Words>
+      <Problem error={before.error} retry={before.reload} />
+      {before.data?.length === 0 && <Words kind="note">{text.historyEmpty}</Words>}
+      {before.data?.map(record => (
+        <Card key={record.id}>
+          <Words>
+            {text.kindNames[record.kind]} · {text.categories[record.category]} · {text.states[record.state]}
+          </Words>
+          <Words kind="note" selectable>
+            {record.id}
+          </Words>
+          <Words>{record.text ?? text.cleared}</Words>
+          <Words kind="note">{day(record.created_at)}</Words>
+        </Card>
+      ))}
+      <Words kind="heading">{text.exit}</Words>
+      <Button kind="plain" label={text.logout} onPress={() => void signOut()} />
+      <Button
+        kind="danger"
+        label={own.deleteAll}
+        onPress={() => router.push({ pathname: '/settings/memory', params: { delete: 'all' } })}
+      />
+    </Page>
+  );
+}

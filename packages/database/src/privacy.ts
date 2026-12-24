@@ -239,7 +239,7 @@ export async function erase(
   await tx.execute(
     sql`delete from memory_items where user_id=${a.user_id} and ((source_no<=${a.source_no} and (${full}
       or (kind='fact' and (key=${key} or source_no=any(${numbers(plan.extras)})))
-      or (kind in ('event','habit') and source_no=any(${numbers(plan.turns)}))))
+      or (kind in ('event','habit','told') and source_no=any(${numbers(plan.turns)}))))
       or corrected_by in (select id from turns where user_id=${a.user_id} and source_no=any(${numbers(plan.turns)})))`
   );
   // The chosen people or traits, then whatever other people and traits rested on the removed messages.
@@ -278,6 +278,11 @@ export async function erase(
   await tx.execute(
     sql`update conversations set revision=revision+1,revoked_at=case when ${full} then clock_timestamp() else revoked_at end where user_id=${a.user_id}`
   );
+  // What the user called the phone or the device is theirs too.
+  if (full)
+    await tx.execute(
+      sql`update conversations set login_id=null,client=null,client_name=null where user_id=${a.user_id}`
+    );
   await tx.execute(sql`update exports set revoked_at=clock_timestamp(),body=null where user_id=${a.user_id}`);
   await tx.execute(
     sql`update outbox set state='cancelled',lease_until=null where user_id=${a.user_id} and operation in ('memory','export','reflect') and state<>'done'`
@@ -348,8 +353,8 @@ export async function buildExport(tx: Transaction, id: string, at: Date) {
   // content. People and traits are exported as the user sees them in “About me”: confirmed items only, never a
   // pending proposal or evidence still being collected (MOMO-US-111 AC5).
   const candidates = (
-    await tx.execute(sql`select m.kind,m.state,m.proposal,m.source_no,m.created_at,m.decided_at from memory_items m
-      join accounts a on a.user_id=m.user_id where m.kind in ('event','habit') and a.memory and m.state not in ('rejected','blocked') and m.data_version=a.data_version
+    await tx.execute(sql`select m.kind,case when m.kind='told' then 'proposed' else m.state end as state,m.proposal,m.source_no,m.created_at,m.decided_at from memory_items m
+      join accounts a on a.user_id=m.user_id where m.kind in ('event','habit','told') and a.memory and m.state not in ('rejected','blocked') and m.data_version=a.data_version
       order by m.source_no`)
   ).rows;
   const about = await aboutMe(tx, at);

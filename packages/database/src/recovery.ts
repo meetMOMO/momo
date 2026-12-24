@@ -60,7 +60,9 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
           sql`update memory_items set state='blocked',value=null where user_id=${user} and kind='fact' and state='pending' and consent_version<>${d.memory_version}`
         );
       } else if (op === 'revoke') {
-        await tx.execute(sql`update conversations set revoked_at=now() where user_id=${user} and id=${d.id}`);
+        await tx.execute(
+          sql`update conversations set revoked_at=now(),login_id=null,client=null,client_name=null where user_id=${user} and id=${d.id}`
+        );
         await removeConversationMemory(tx, user, d.id);
         await tx.execute(
           sql`update turns set state='removed',input=null,reply=null,removed_at=now() where user_id=${user} and conversation_id=${d.id}`
@@ -102,7 +104,7 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
             or (kind='fact' and (key=${d.fact_key}
               or (${d.fact_key}='color' and key='preference' and value in ('蓝色','绿色'))
               or source_no=any((select extras from deletions where id=${d.id})::int[])))
-            or (kind in ('event','habit') and source_no=any((select sources from deletions where id=${d.id})::int[]))))
+            or (kind in ('event','habit','told') and source_no=any((select sources from deletions where id=${d.id})::int[]))))
             or corrected_by in (select t.id from turns t join deletions x on x.id=${d.id} where t.user_id=${user} and t.source_no=any(x.sources)))`
         );
         // People and traits: the chosen kind or item, then whatever rested on the removed messages.
@@ -131,7 +133,9 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
           await tx.execute(sql`delete from local_credentials where user_id=${user}`);
           await tx.execute(sql`delete from greetings where user_id=${user}`);
           await tx.execute(sql`update complaints set body=null where user_id=${user}`);
-          await tx.execute(sql`update conversations set revoked_at=now() where user_id=${user}`);
+          await tx.execute(
+            sql`update conversations set revoked_at=now(),login_id=null,client=null,client_name=null where user_id=${user}`
+          );
           await tx.execute(
             sql`update accounts set deleted_at=now(),memory=false,reflection=false,events=false,people=false,traits=false,speech=false,speech_target=null,greeting=false,memory_version=memory_version+1,speech_version=speech_version+1,greeting_version=greeting_version+1,paused_at=null,last_input=null,timezone=null,region='unknown',greeting_start=null,onboarding=null,onboarding_at=null,memory_hint_at=null where user_id=${user}`
           );
@@ -145,6 +149,9 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
       and o.state in ('queued','processing','failed')
       and (a.deleted_at is not null or not a.memory
         or o.data_version<>a.data_version or o.consent_version<>a.memory_version)`);
+    // The register does not say which logins were stopped after the backup. Bringing one back could let a lost phone in
+    // again, so everyone logs in once more and devices are bound again (MOMO-US-601).
+    await tx.execute(sql`delete from login_sessions`);
     await tx.execute(sql`update recovery.head set seq=${trusted.seq},digest=${trusted.digest}`);
     await tx.execute(sql`alter table accounts enable trigger record_access`);
     await tx.execute(sql`alter table conversations enable trigger record_revoke`);

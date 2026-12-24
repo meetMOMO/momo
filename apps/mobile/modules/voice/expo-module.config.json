@@ -1,0 +1,5 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": { "modules": ["VoiceModule"] },
+  "android": { "modules": ["com.meetmomo.voice.VoiceModule"] }
+}

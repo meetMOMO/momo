@@ -214,13 +214,14 @@ docker load -i momo-server-<版本>.tar.gz
 ./momo.sh account xiaoyu        # 开账号，口令只显示一次
 ```
 
-| 命令            | 做什么                                                                                       |
-| --------------- | -------------------------------------------------------------------------------------------- |
-| `deploy <版本>` | 检查设置，加密备份，迁移并核对，启动。起不来就回到原来的版本。同一个版本再跑一次用来更新设置 |
-| `rollback`      | 换回上一个版本，数据库不动                                                                   |
-| `status`        | 版本、程序、迁移、备份和磁盘。没有就绪时退出码不是 0                                         |
-| `backup`        | 马上做一份加密备份，放在 `backups/`                                                          |
-| `logs [服务]`   | 看日志。日志里没有消息内容                                                                   |
+| 命令                              | 做什么                                                                                       |
+| --------------------------------- | -------------------------------------------------------------------------------------------- |
+| `deploy <版本>`                   | 检查设置，加密备份，迁移并核对，启动。起不来就回到原来的版本。同一个版本再跑一次用来更新设置 |
+| `rollback`                        | 换回上一个版本，数据库不动                                                                   |
+| `status`                          | 版本、程序、迁移、备份和磁盘。没有就绪时退出码不是 0                                         |
+| `backup`                          | 马上做一份加密备份，放在 `backups/`                                                          |
+| `logs [服务]`                     | 看日志。日志里没有消息内容                                                                   |
+| `app <ios 或 android> <最低版本>` | 停用低于这个版本的手机 App，10 秒内生效                                                      |
 
 - 换版本时聊天会断开几秒，因为只有一个实例。
 - 服务器上还有别的程序时，第一次部署会先看 80、443 端口和剩余内存，不够就停下。Docker 网段和已有网络冲突时，在 `.env` 里加一行 `MOMO_SUBNET=192.168.77`，换成没人用的网段。
@@ -241,6 +242,21 @@ rsync -a samples/ <另一台服务器>:/opt/momo/samples/  # 转移，目录结�
 ```
 
 放进去就能用，不用重启。以后还要往里面存新的，所以转移后在那台服务器上再运行一次 `./momo.sh deploy <现在的版本>`，把文件改成程序能写的。删掉一个文件，下次点击会重新合成。`./momo.sh status` 会显示有多少段。每段约 150 KB，全部音色约两百多 MB。
+
+#### 小智设备和手机 App
+
+- **打开设备入口**　在 `.env` 里填 `MOMO_DEVICES`，再 `./momo.sh deploy <现在的版本>`。`trial` 只限虚构账号，页面会写明。`on` 给真人用，安全检查必须打开（`MOMO_SAFETY_PROVIDER=local`），否则不开放。两种都要先配好语音识别。绑定页会写出设备上要填的地址，形式是 `https://<域名>/api/device/`。
+- **固定提示要先录好**　求助提示、听不清、额度用完等固定的话由这台服务器自己放，不经过外部朗读。录音放在 `samples/notices`，缺一条或有一条没有声音，正式模式就不开放设备入口，启动日志会写缺了哪几条，网页和手机照常。提示的文字或求助电话改了，对应的录音要重录。先看缺哪些，再选一种录法：
+
+  ```bash
+  docker compose exec api node apps/api/dist/voice/record.js --list     # 列出缺的文件名和要念的话，可以自己录
+  docker compose exec api node apps/api/dist/voice/record.js --speech   # 用配好的朗读服务合成，按字数收费
+  ```
+
+  录完再部署一次。每一条都要有人听过，尤其是求助提示和电话号码。
+
+- **手机的语音通话**　不需要另外打开。同意了录音和朗读就能用，没有录好的提示只显示文字。
+- **停用旧版 App**　`./momo.sh app <ios|android> <最低版本>`，见[手机 App 的构建和发布](../docs/mobile-app.md#让旧版停用)。
 
 ### 反馈汇总与日志
 
@@ -283,21 +299,24 @@ pnpm nx run @meetmomo/momo:audit-requirements
 
 ## 选择检查范围
 
-| 命令                                                       | 用途                                                                                     |
-| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `pnpm test-all`                                            | CI 与本地全量检查，覆盖下方仓库检查及各项目的 lint、类型检查、测试和构建                 |
-| `pnpm test-affected --base=main`                           | 始终检查仓库脚本、工作区、格式、CI 引用和需求，再对变更项目及其下游跑 Nx 任务            |
-| `pnpm affected:test`、`pnpm affected:build`                | 只跑受影响项目的对应目标，可追加 `--base=<commit>`                                       |
-| `pnpm build`、`pnpm build-packages`                        | 构建所有项目或只构建 `packages/*`                                                        |
-| `pnpm lint`、`pnpm typecheck`、`pnpm test`                 | 分别执行 ESLint、TypeScript 严格检查、项目和脚本测试                                     |
-| `pnpm test-scripts`                                        | 运行 `scripts/**/*.spec.mjs`，新增脚本测试会自动纳入                                     |
-| `pnpm check-format`、`pnpm format`                         | 检查或写入格式。已有技术计划、架构资料和自动生成的文档不交给 Prettier 重排               |
-| `pnpm audit:requirements`                                  | 只读检查[需求](../requirements/README.md)，发现错误或过时的生成文件会退出失败            |
-| `pnpm audit:requirements:update`                           | 验证源文档后重建状态总览和能力矩阵，保留未变的文件                                       |
-| `pnpm check-workspace`                                     | [检查成员](check-workspace.mjs)的命名、项目类型、目标和工作区依赖                        |
-| `pnpm audit:action-pins`                                   | [检查 GitHub Actions](audit/workflow-action-pins.mjs) 中第三方 action 的完整提交 SHA     |
-| `pnpm check-commit --message="docs(memory): 补充删除场景"` | [手动检查提交标题](commit-lint.mjs)，省略参数时检查最近一次提交。未安装本地 Git 钩子     |
-| `pnpm clean`、`pnpm reset`                                 | [清理](clean.mjs)根目录的 dist、coverage 和各成员 dist，或通过 Nx 清理任务缓存与守护进程 |
+| 命令                                                       | 用途                                                                                                 |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `pnpm test-all`                                            | CI 与本地全量检查，覆盖下方仓库检查及各项目的 lint、类型检查、测试和构建                             |
+| `pnpm test-affected --base=main`                           | 始终检查仓库脚本、工作区、格式、CI 引用和需求，再对变更项目及其下游跑 Nx 任务                        |
+| `pnpm affected:test`、`pnpm affected:build`                | 只跑受影响项目的对应目标，可追加 `--base=<commit>`                                                   |
+| `pnpm build`、`pnpm build-packages`                        | 构建所有项目或只构建 `packages/*`                                                                    |
+| `pnpm lint`、`pnpm typecheck`、`pnpm test`                 | 分别执行 ESLint、TypeScript 严格检查、项目和脚本测试                                                 |
+| `pnpm test-scripts`                                        | 运行 `scripts/**/*.spec.mjs`，新增脚本测试会自动纳入                                                 |
+| `pnpm check-format`、`pnpm format`                         | 检查或写入格式。已有技术计划、架构资料和自动生成的文档不交给 Prettier 重排                           |
+| `pnpm audit:requirements`                                  | 只读检查[需求](../requirements/README.md)，发现错误或过时的生成文件会退出失败                        |
+| `pnpm audit:requirements:update`                           | 验证源文档后重建状态总览和能力矩阵，保留未变的文件                                                   |
+| `pnpm audit:openapi`                                       | 检查[手机接口文档](../packages/contract/openapi.json)和代码一致，会让已安装的 App 用不了的改动不通过 |
+| `pnpm audit:openapi:update`                                | 重新生成手机接口文档，不会写入让旧 App 用不了的改动                                                  |
+| `node scripts/check-app.mjs <安装包> <服务器地址>`         | 发出[手机安装包](../docs/mobile-app.md)之前，检查有没有密钥、开发地址、不加密的连接和多出来的权限    |
+| `pnpm check-workspace`                                     | [检查成员](check-workspace.mjs)的命名、项目类型、目标和工作区依赖                                    |
+| `pnpm audit:action-pins`                                   | [检查 GitHub Actions](audit/workflow-action-pins.mjs) 中第三方 action 的完整提交 SHA                 |
+| `pnpm check-commit --message="docs(memory): 补充删除场景"` | [手动检查提交标题](commit-lint.mjs)，省略参数时检查最近一次提交。未安装本地 Git 钩子                 |
+| `pnpm clean`、`pnpm reset`                                 | [清理](clean.mjs)根目录的 dist、coverage 和各成员 dist，或通过 Nx 清理任务缓存与守护进程             |
 
 当本地 `main` 就是当前提交时，增量检查主要覆盖工作区改动。核对上一笔提交可用 `pnpm test-affected --base=HEAD~1`。在浅克隆或缺少比较基线时运行 `pnpm test-all`。
 

@@ -16,14 +16,18 @@ import {
   type Screening,
   type Vad
 } from '@meetmomo/momo-core';
+import type { ClientType } from '@meetmomo/momo-contract';
 
-// `until`: a server login ends then, however much it is used (MOMO-US-401).
-export type Session = { user: string; id: string; until?: Date };
+// `until`: a server login ends then, however much it is used (MOMO-US-401). `refresh`: a phone's login, and which of its
+// token pairs was shown (MOMO-US-601).
+export type Session = { user: string; id: string; until?: Date; refresh?: number };
 // `select *` from accounts and `returning *` from turns, derived from the table definitions (see Row).
 export type Account = AccountRow;
 // A claimed turn is queued or processing, so its input is present. Its kind is checked by the database.
 export type Turn = Omit<TurnRow, 'kind' | 'input'> & { kind: Kind; input: string };
 export type Relation = { version: number; vad: Vad; updated_at: string };
+// What a message may touch (MOMO-US-624). Without limits it may use and keep what the account allows.
+export type Limits = { recall: boolean; remember: 'auto' | 'ask' | 'no' };
 export class Denied extends Error {
   constructor(public status: 400 | 401 | 403 | 404 | 409 | 410 | 429 | 503) {
     super('unavailable');
@@ -67,7 +71,8 @@ export async function openSession(
   region: string,
   timezone?: string,
   // Local accounts only: the credential version the password was checked against.
-  credential?: number
+  credential?: number,
+  client: { type: ClientType; name?: string } = { type: 'web' }
 ) {
   return asUser(db, user, async tx => {
     await tx.execute(sql`insert into accounts(user_id,region) values (${user},${region}) on conflict do nothing`);
@@ -83,18 +88,34 @@ export async function openSession(
     await tx.execute(
       sql`insert into relations(user_id,rules,vad,updated_at) values (${user},${version.rules},${JSON.stringify(baseline)}::jsonb,now()) on conflict do nothing`
     );
-    await tx.execute(sql`insert into login_sessions(id,user_id,expires) values (${id},${user},${expires})`);
+    await tx.execute(
+      sql`insert into login_sessions(id,user_id,expires,client,name) values (${id},${user},${expires},${client.type},${client.name ?? null})`
+    );
   });
 }
-// Moves the end of a used login to `idleMs` from now. A login that already ended stays ended, and nothing is written
-// more than once per small part of the idle time.
+// Moves the end of a used login to `idleMs` from now, and notes that it was used. A login that already ended stays ended,
+// and nothing is written more than once per small part of the idle time. The first use of a phone's new token pair is
+// written at once: from then on the pair before it is worth nothing (MOMO-US-601).
 export function renewSession(db: Database, s: Session, idleMs: number) {
   const due = Math.min(idleMs / 10, 5 * 60_000);
+  const pair = s.refresh ?? null;
   return asUser(db, s.user, tx =>
-    tx.execute(sql`update login_sessions set expires=next.expires
+    tx.execute(sql`update login_sessions set expires=next.expires,last_used=clock_timestamp(),
+        refresh_seen=case when refresh_no=${pair}::int then coalesce(refresh_seen,clock_timestamp()) else refresh_seen end
       from (select least(clock_timestamp()+${idleMs}*interval '1 millisecond',${s.until ?? null}::timestamptz) as expires) next
       where id=${s.id} and user_id=${s.user} and login_sessions.expires>clock_timestamp()
-        and abs(extract(epoch from next.expires-login_sessions.expires))*1000>${due}`)
+        and (abs(extract(epoch from next.expires-login_sessions.expires))*1000>${due}
+          or last_used<clock_timestamp()-${due}*interval '1 millisecond'
+          or (refresh_no=${pair}::int and refresh_seen is null))`)
+  );
+}
+// Only that part of it, for requests that are no sign of a person: they must not keep a login alive, but the pair before
+// this one is worth nothing from here on all the same.
+export function noticePair(db: Database, s: Session) {
+  if (s.refresh === undefined) return;
+  return asUser(db, s.user, tx =>
+    tx.execute(sql`update login_sessions set refresh_seen=clock_timestamp()
+      where id=${s.id} and user_id=${s.user} and refresh_no=${s.refresh} and refresh_seen is null`)
   );
 }
 export async function conversation(tx: Transaction, id: string) {
@@ -105,6 +126,11 @@ export async function conversation(tx: Transaction, id: string) {
   ).rows;
   if (!row) throw new Denied(404);
   return row;
+}
+// It remembers which login started it, so that the list can say where (MOMO-US-604).
+export async function startConversation(tx: Transaction, session: Session, id: string) {
+  await tx.execute(sql`insert into conversations(id,user_id,login_id,client,client_name)
+    select ${id},${session.user},l.id,l.client,l.name from login_sessions l where l.id=${session.id}`);
 }
 export async function register(
   tx: Transaction,
@@ -120,7 +146,8 @@ export async function register(
   calendar?: { messageAt: Date; zone: string | null },
   speechVersion?: number,
   // Whether a resend with the same id may belong to a message accepted for this receiver.
-  accepts = (stored: string | null) => stored === externalTarget
+  accepts = (stored: string | null) => stored === externalTarget,
+  limits: Limits = { recall: true, remember: 'auto' }
 ) {
   await conversation(tx, conversationId);
   const [existing] = (
@@ -151,9 +178,9 @@ export async function register(
   const calendarTime = kind === 'normal' && account.memory && calendar?.zone ? calendar : undefined;
   const playback =
     kind === 'normal' && account.speech && account.speech_version === speechVersion ? speechVersion : null;
-  await tx.execute(sql`insert into turns(id,user_id,conversation_id,client_message_id,source_no,input,kind,message_at,received_timezone,data_version,memory_version,external_target,screen,screen_keyword,screen_version,timings,speech_version)
+  await tx.execute(sql`insert into turns(id,user_id,conversation_id,client_message_id,source_no,input,kind,message_at,received_timezone,data_version,memory_version,external_target,screen,screen_keyword,screen_version,timings,speech_version,recall,remember)
     values (${id},${account.user_id},${conversationId},${clientId},${source},${input},${kind},${calendarTime?.messageAt ?? null},${calendarTime?.zone ?? null},${account.data_version},${account.memory_version},${externalTarget},
-      ${typeof screening === 'string' ? null : result},${typeof screening === 'string' ? null : checked.keyword},${typeof screening === 'string' ? null : checked.version},${timings}::jsonb,${playback})`);
+      ${typeof screening === 'string' ? null : result},${typeof screening === 'string' ? null : checked.keyword},${typeof screening === 'string' ? null : checked.version},${timings}::jsonb,${playback},${limits.recall},${limits.remember})`);
   if (kind === 'crisis')
     await tx.execute(
       sql`insert into safety_cases(turn_id,user_id,protocol,region,status) values (${id},${account.user_id},${version.protocol},${account.region},'pending')`

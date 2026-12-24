@@ -87,9 +87,18 @@ export const sessions = pgTable(
   {
     id: uuid().primaryKey(),
     userId: owned(),
-    expires: instant('expires').notNull()
+    expires: instant('expires').notNull(),
+    // What logged in, and what the user calls it (MOMO-US-601). No address, no place and no token.
+    client: text().notNull().default('web'),
+    name: text(),
+    createdAt: instant('created_at').notNull().defaultNow(),
+    lastUsed: instant('last_used').notNull().defaultNow(),
+    // How often a phone has exchanged its refresh token, and when the newest pair was first used. An older token works
+    // until then, because the answer that carried the new one may never have arrived.
+    refreshNo: integer('refresh_no').notNull().default(0),
+    refreshSeen: instant('refresh_seen')
   },
-  () => [isolation()]
+  t => [isolation(), check('valid_client', sql`${t.client} in ('web','ios','android','device')`)]
 ).enableRLS();
 
 export const conversations = pgTable(
@@ -100,9 +109,39 @@ export const conversations = pgTable(
     createdAt: instant('created_at').notNull().defaultNow(),
     revokedAt: instant('revoked_at'),
     cursor: integer().notNull().default(0),
-    revision: integer().notNull().default(0)
+    revision: integer().notNull().default(0),
+    // Which login started it, what kind it was and what the user called it then (MOMO-US-604). The login may be gone.
+    loginId: uuid('login_id'),
+    client: text(),
+    clientName: text('client_name')
   },
   t => [isolation(), unique().on(t.userId, t.id)]
+).enableRLS();
+
+// Xiaozhi devices (MOMO-US-621, 624). A device lives exactly as long as its login.
+export const devices = pgTable(
+  'devices',
+  {
+    id: uuid()
+      .primaryKey()
+      .references(() => sessions.id, { onDelete: 'cascade' }),
+    userId: owned(),
+    // A keyed digest of the numbers the device reports. The network address itself is never stored.
+    hardware: text().notNull().unique(),
+    board: text(),
+    firmware: text(),
+    boundAt: instant('bound_at').notNull().defaultNow(),
+    // The first time the device used its token. Until then the token may be handed out again for a short while.
+    confirmedAt: instant('confirmed_at'),
+    // Who gets the recordings, as shown when the user agreed. Another receiver needs a new agreement.
+    heardBy: text('heard_by').notNull(),
+    // Several people may be in the room, so both are off until the user turns them on for this device.
+    remember: boolean().notNull().default(false),
+    recall: boolean().notNull().default(false),
+    // When it first said that it is an AI (MOMO-US-623).
+    introducedAt: instant('introduced_at')
+  },
+  () => [isolation()]
 ).enableRLS();
 
 export const relations = pgTable(
@@ -176,7 +215,12 @@ export const turns = pgTable(
     // The model's label when an accepted rule overruled it (MOMO-US-009 AC3). A label only, cleared with the others.
     intentConflict: text('intent_conflict'),
     // Milliseconds per stage (screen, queue, context, intent, generation, review) and attempts. No content.
-    timings: jsonb()
+    timings: jsonb(),
+    // What this message may touch (MOMO-US-624). Someone else may have said it to a device in the living room.
+    // `recall`: the reply may use what Momo knows about the user. `remember`: something new may be kept by itself, only
+    // after the user agrees, or not at all.
+    recall: boolean().notNull().default(true),
+    remember: text().notNull().default('auto')
   },
   t => [
     isolation(),
@@ -187,6 +231,7 @@ export const turns = pgTable(
     unique().on(t.conversationId, t.cursor),
     check('valid_state', sql`${t.state} in ('queued','processing','paused','cancelled','committed','removed')`),
     check('valid_kind', sql`${t.kind} in ('normal','crisis','safe','other','fault')`),
+    check('valid_remember', sql`${t.remember} in ('auto','ask','no')`),
     check('valid_reply_tone', sql`${t.replyTone} in ('warm','bright','gentle')`),
     check(
       'valid_intent',
@@ -311,7 +356,7 @@ export const attempts = pgTable(
 // and one projection. A fact is extracted at commit and confirmed by the worker; an event, habit, person or
 // trait is proposed after the conversation and decided by the user (MOMO-EPIC-005 adds people and traits).
 // Kind-specific columns stay null for other kinds. Only rows the rules below allow take part in replies.
-export const memoryKinds = ['fact', 'event', 'habit', 'person', 'trait'] as const;
+export const memoryKinds = ['fact', 'event', 'habit', 'person', 'trait', 'told'] as const;
 const factStates = sql.raw(`'pending','confirmed','blocked','ended'`);
 const proposalStates = sql.raw(`'proposed','confirmed','rejected','withdrawn','ended','superseded','blocked'`);
 const ownsMemory = sql`user_id = nullif(current_setting('momo.user_id', true), '')`;
@@ -387,10 +432,10 @@ export const memoryItems = pgTable(
       .on(t.userId, t.key)
       .where(sql`kind = 'trait' and state in ('collecting','proposed','confirmed')`),
     index('memory_subject').on(t.subjectId),
-    check('memory_kind', sql`${t.kind} in ('fact','event','habit','person','trait')`),
+    check('memory_kind', sql`${t.kind} in ('fact','event','habit','person','trait','told')`),
     check(
       'memory_state',
-      sql`(${t.kind} = 'fact' and ${t.state} in (${factStates}) and ${t.validFrom} is not null) or (${t.kind} <> 'fact' and ${t.state} in (${proposalStates})) or (${t.kind} = 'trait' and ${t.state} = 'collecting')`
+      sql`(${t.kind} = 'fact' and ${t.state} in (${factStates}) and ${t.validFrom} is not null) or (${t.kind} <> 'fact' and ${t.state} in (${proposalStates})) or (${t.kind} in ('trait','told') and ${t.state} = 'collecting')`
     ),
     check('memory_subject_kind', sql`${t.subjectId} is null or ${t.kind} = 'person'`)
   ]

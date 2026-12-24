@@ -21,6 +21,16 @@
     "test-scripts": { "command": "node --test \"scripts/**/*.spec.mjs\"", "cache": false },
     "audit-action-pins": { "command": "node scripts/audit/workflow-action-pins.mjs", "cache": false },
     "audit-requirements": { "command": "node scripts/audit/requirements.ts --check", "cache": false },
+    "audit-openapi": {
+      "command": "node scripts/audit/openapi.ts --check",
+      "dependsOn": [{ "projects": ["@meetmomo/momo-contract"], "target": "build" }],
+      "cache": false
+    },
+    "update-openapi": {
+      "command": "node scripts/audit/openapi.ts --update",
+      "dependsOn": [{ "projects": ["@meetmomo/momo-contract"], "target": "build" }],
+      "cache": false
+    },
     "update-requirements": { "command": "node scripts/audit/requirements.ts --update", "cache": false },
     "typecheck": { "command": "tsc -p scripts/tsconfig.json" },
     "lint": { "command": "eslint scripts eslint.config.mjs --max-warnings=0" }

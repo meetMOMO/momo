@@ -11,6 +11,8 @@ usage='用法：./momo.sh <命令>
   backup             现在做一份加密备份
   status             看版本、程序、数据库和备份的状态
   account <账号名>   开一个账号，口令只显示一次
+  app <ios|android> <版本>
+                     低于这个版本的手机 App 不能再用，会提示去更新。版本写 0.0.0 就是不限制。马上生效
   models <版本>      下载自托管的千问，并核对是不是测试过的那一份。只在装千问的服务器上用
   logs [服务]        看日志'
 
@@ -334,7 +336,7 @@ status() {
 command=${1:-}
 [ $# -eq 0 ] || shift
 case $command:$# in
-  secrets:0 | backup:0 | rollback:0 | status:0 | models:1 | deploy:1 | account:1 | logs:0 | logs:1) need_env ;;
+  secrets:0 | backup:0 | rollback:0 | status:0 | models:1 | deploy:1 | account:1 | app:2 | logs:0 | logs:1) need_env ;;
   *) fail "$usage" ;;
 esac
 [ "$command" = secrets ] || need_docker
@@ -354,5 +356,11 @@ case $command in
     ;;
   status) status ;;
   account) dc "$(saved current)" exec -T api node apps/api/dist/accounts.js create "$1" </dev/null ;;
+  app)
+    [[ $1 =~ ^(ios|android)$ && $2 =~ ^[0-9]{1,4}(\.[0-9]{1,4}){2}$ ]] || fail "$usage"
+    printf "insert into app_versions(platform,minimum) values ('%s','%s') on conflict (platform) do update set minimum=excluded.minimum,changed_at=now();\n" "$1" "$2" |
+      psql "$(saved current)"
+    say "${1} 的 App 最低版本现在是 ${2}，10 秒内生效。"
+    ;;
   logs) dc "$(saved current)" logs --tail 200 "$@" ;;
 esac

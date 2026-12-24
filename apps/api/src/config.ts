@@ -52,6 +52,11 @@ const schema = z.object({
   MOMO_SYNTHETIC: z.preprocess(blank, z.enum(['true', 'false']).default('false')),
   MOMO_EVALUATION: z.preprocess(blank, z.enum(['review', 'isolated']).optional()),
   MOMO_SESSION_KEY: text,
+  // Xiaozhi devices (MOMO-US-621). `trial` takes them for invented accounts only. `on` also needs the safety checks and
+  // a recording of every fixed notice. The address is what a device can reach, without a path.
+  MOMO_DEVICES: z.preprocess(blank, z.enum(['off', 'trial', 'on'], '只能填 off、trial 或 on').default('off')),
+  MOMO_PUBLIC_ORIGIN: text,
+  MOMO_NOTICES: text,
   MOMO_LOCAL_PROJECT: text,
   MOMO_GREETING: channel,
   MOMO_SPEECH: channel,
@@ -271,6 +276,23 @@ function readTranscription(e: Env, problems: string[]): { own: string } | { exte
   else return { own: new URL(address).origin };
 }
 
+// Devices need an address of their own to come back to. On a server it is encrypted, because the token travels there.
+function readDevices(e: Env, encrypted: boolean, problems: string[]) {
+  if (e.MOMO_DEVICES === 'off' || reported(problems, 'MOMO_DEVICES')) return;
+  let origin: string | undefined;
+  try {
+    const url = new URL(e.MOMO_PUBLIC_ORIGIN ?? '');
+    if (url.origin === (e.MOMO_PUBLIC_ORIGIN ?? '').replace(/\/$/, '') && /^https?:$/.test(url.protocol))
+      origin = url.origin;
+  } catch {
+    // Named below.
+  }
+  if (!origin)
+    problems.push('开了小智设备，还缺 MOMO_PUBLIC_ORIGIN（设备能访问的地址，例如 https://momo.example，不带路径）');
+  else if (encrypted && !origin.startsWith('https:')) problems.push('MOMO_PUBLIC_ORIGIN 要用 https');
+  return { mode: e.MOMO_DEVICES, origin: origin ?? '' };
+}
+
 // In compose.yaml for the developer stack, so anyone could sign a login with it.
 export const committedSessionKey = 'synthetic-dev-session-signing-key-only-for-momo-on-loopback';
 function readServer(e: Env, problems: string[]) {
@@ -321,6 +343,9 @@ function readServer(e: Env, problems: string[]) {
         }
       : undefined,
     transcription: readTranscription(e, problems),
+    devices: readDevices(e, true, problems),
+    // Recordings of the fixed notices, for devices and phones (MOMO-US-623).
+    notices: e.MOMO_NOTICES,
     session: { key, idleMs: e.MOMO_SESSION_HOURS * 3_600_000, maxMs: e.MOMO_SESSION_MAX_HOURS * 3_600_000 },
     support: e.MOMO_SUPPORT_REGION
       ? {
@@ -364,6 +389,7 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
   const local = synthetic && e.MOMO_LOCAL_PROJECT === 'momo' && !admissionConfigured && e.MOMO_EVALUATION === undefined;
   const models = local ? developerModels(e, problems) : undefined;
   const externalSpeech = local ? readSpeech(e, problems) : undefined;
+  const devices = local ? readDevices(e, false, problems) : undefined;
   if ((externalSpeech?.minimax.step || externalSpeech?.aliyun.step) && e.MOMO_LOCAL_SPEECH !== 'off')
     problems.push(
       '本机朗读 MOMO_LOCAL_SPEECH 和外部朗读只能开一个。请把 MOMO_LOCAL_SPEECH 设为 off，或清空 MINIMAX_API_KEY 和 BAILIAN_TTS_API_KEY'
@@ -390,6 +416,8 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
       : undefined,
     local: local
       ? {
+          // Set to keep phones and devices logged in when the program restarts. The key in the repository does not count.
+          sessionKey: e.MOMO_SESSION_KEY === committedSessionKey ? undefined : e.MOMO_SESSION_KEY,
           input: e.MOMO_LOCAL_INPUT === 'mlx',
           speakerModel:
             e.MOMO_LOCAL_INPUT === 'mlx' && e.MOMO_LOCAL_SPEAKER_MODEL !== 'off'
@@ -397,6 +425,8 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
               : undefined,
           speech: e.MOMO_LOCAL_SPEECH === 'off' ? undefined : e.MOMO_LOCAL_SPEECH,
           externalSpeech: externalSpeech!,
+          devices,
+          notices: e.MOMO_NOTICES,
           preferOpenai: e.MOMO_CHAT_PROVIDER === 'openai',
           ollama: { origin: e.MOMO_OLLAMA_ORIGIN.replace(/\/+$/, ''), model: e.MOMO_OLLAMA_MODEL },
           // Set to try an outside reply model on a developer machine. Unset, Ollama does every step as before.

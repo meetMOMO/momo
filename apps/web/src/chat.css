@@ -138,9 +138,21 @@
   margin-left: auto;
   color: var(--accent);
 }
-.chat-frame aside nav button .conversation-call {
+.chat-frame aside nav small.conversation-origin {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.chat-frame aside nav button :is(.conversation-origin, .conversation-call) {
   margin-left: auto;
+}
+.chat-frame aside nav button .conversation-call {
   color: var(--success);
+}
+.chat-frame aside nav button .conversation-origin ~ :is(small, .conversation-call) {
+  margin-left: 4px;
 }
 .chat-frame aside nav button .conversation-call + small {
   margin-left: 4px;
@@ -2587,6 +2599,95 @@ button.design-profile:hover {
 .password-panel [role='status'] {
   margin: 0 var(--agent-gutter);
   font-size: 14px;
+}
+
+/* Logins and xiaozhi devices (MOMO-US-601, 621, 624). */
+.devices-panel[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.devices-panel form {
+  max-height: none;
+}
+.devices-panel h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.devices-panel fieldset {
+  display: grid;
+  gap: 12px;
+  border: 0;
+  padding: 0;
+}
+.devices-panel :is(ol, .device-terms) {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 20px;
+}
+.devices-panel code {
+  display: block;
+  margin-top: 4px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  color: var(--ink);
+  background: var(--page);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.devices-panel [role='status'] {
+  color: var(--ink);
+}
+.login-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.login-list > li {
+  display: grid;
+  gap: 8px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.login-list .agent-alert {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+.login-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.devices-panel .login-actions input {
+  flex: 1 1 140px;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-size: 16px;
+  background: var(--page);
+}
+.device-link {
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.device-switch {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.device-switch input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  accent-color: var(--ink);
+}
+.device-switch small {
+  display: block;
 }
 
 /* User protection (MOMO-US-013): the standing AI notice, the complaint and exit panel, the rest reminder. */

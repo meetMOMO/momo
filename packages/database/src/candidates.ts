@@ -16,8 +16,9 @@ import {
   type Upcoming
 } from '@meetmomo/momo-core';
 import { traitUncertain } from '@meetmomo/momo-core';
-import type { MemoryProposal, PersonChange, PersonRecord, TraitRecord } from '@meetmomo/momo-contract';
+import type { MemoryProposal, PersonChange, PersonRecord, ToldProposal, TraitRecord } from '@meetmomo/momo-contract';
 import type { Transaction } from './index.js';
+import { keepTold } from './memory.js';
 import type { Job } from './outbox.js';
 import { applyPersonChange, recordExtraction } from './understanding.js';
 
@@ -62,7 +63,7 @@ async function upcomingEvents(tx: Transaction, at: Date, zone: string) {
   ).rows;
 }
 
-type Proposal = EventProposal | HabitProposal | PersonRecord | PersonChange | TraitRecord;
+type Proposal = EventProposal | HabitProposal | PersonRecord | PersonChange | TraitRecord | ToldProposal;
 export type Candidate = {
   id: string;
   kind: CandidateKind;
@@ -93,18 +94,33 @@ export async function candidateList(tx: Transaction, a: Account, at: Date): Prom
   const today = a.timezone ? localDate(at, a.timezone) : null;
   const rows = (
     await tx.execute<
-      Omit<Candidate, 'expired'>
-    >(sql`select m.id,m.kind,m.state,m.proposal,m.revision,m.source_no,t.conversation_id,m.created_at,m.decided_at,m.subject_id,
+      Omit<Candidate, 'expired'> & { device: string | null }
+    >(sql`select m.id,m.kind,m.state,m.proposal,m.revision,m.source_no,t.conversation_id,m.created_at,m.decided_at,m.subject_id,c.client_name as device,
       coalesce((select array_agg(s.source_no order by s.source_no) from memory_sources s where s.item_id=m.id),array[m.source_no]) as sources,
       (select max(st.received_at) from memory_sources s join turns st on st.id=s.turn_id where s.item_id=m.id) as last
       from memory_items m join turns t on t.id=m.turn_id join conversations c on c.id=t.conversation_id and c.revoked_at is null
       where m.kind<>'fact' and (
-        (m.state='proposed' and m.data_version=${a.data_version} and m.consent_version=${a.memory_version} and t.state='committed' and t.removed_at is null)
+        (m.state=case when m.kind='told' then 'collecting' else 'proposed' end and m.data_version=${a.data_version} and m.consent_version=${a.memory_version} and t.state='committed' and t.removed_at is null)
         or (m.state in ('confirmed','ended','superseded','withdrawn') and (m.kind<>'person' or m.subject_id is null)))
       order by m.source_no desc,m.created_at desc`)
   ).rows;
   // Each row's kind and proposal were written together by reflect(), the extraction or decide(), so the pairing holds.
-  const candidates = rows.map(({ last, ...r }) => {
+  const candidates = rows.map(({ last, device, ...r }) => {
+    // The page shows what would be kept, not how it is stored.
+    if (r.kind === 'told')
+      return {
+        id: r.id,
+        kind: r.kind,
+        state: 'proposed',
+        proposal: { facts: (r.proposal as ToldProposal).facts.map(({ key, value }) => ({ key, value })) },
+        revision: r.revision,
+        source_no: r.source_no,
+        conversation_id: r.conversation_id,
+        created_at: r.created_at,
+        decided_at: r.decided_at,
+        expired: false,
+        device
+      } satisfies MemoryProposal;
     const item = {
       ...r,
       expired: r.kind === 'event' && r.state === 'confirmed' && !!today && (r.proposal as EventProposal).date < today
@@ -219,10 +235,11 @@ export async function decide(
       from memory_items m where m.id=${id} and m.kind<>'fact' for update`)
   ).rows;
   if (!c || c.revision !== revision) return;
-  const enabled = a[switchFor[c.kind]];
+  // What was told to a device has its own switch there. Long-term memory being on is enough here.
+  const enabled = c.kind === 'told' || a[switchFor[c.kind]];
   if (action === 'confirm' || action === 'reject' || action === 'edit') {
     if (
-      c.state !== 'proposed' ||
+      c.state !== (c.kind === 'told' ? 'collecting' : 'proposed') ||
       c.consent_version !== a.memory_version ||
       c.data_version !== a.data_version ||
       !c.source
@@ -256,6 +273,12 @@ export async function decide(
     return { id, state: 'proposed', proposal, revision: revision + 1 };
   }
   const state = { confirm: 'confirmed', reject: 'rejected', end: 'ended', withdraw: 'withdrawn' }[action];
+  if (c.kind === 'told') {
+    if (action === 'confirm') await keepTold(tx, { ...c, user_id: a.user_id }, proposal, at);
+    // Either it lives on as facts or not at all. No job proposes it again.
+    await tx.execute(sql`delete from memory_items where id=${id}`);
+    return { id, state, proposal: null, revision: revision + 1 };
+  }
   if (action === 'confirm') {
     // One habit per category. A confirmed change of date replaces the event it names.
     if (c.kind === 'habit')

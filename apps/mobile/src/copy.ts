@@ -1,0 +1,322 @@
+import type { VoiceEnd, VoiceProblem } from '@meetmomo/momo-contract/voice';
+import type { UiLanguage } from '@meetmomo/momo-wording';
+
+// What only the app says (MOMO-US-611, 612). Everything the page says too lives in packages/wording.
+export type AppCopy = {
+  failures: Record<
+    | 'offline'
+    | 'busy'
+    | 'refused'
+    | 'signed_out'
+    | 'wrong_password'
+    | 'not_found'
+    | 'changed'
+    | 'removed'
+    | 'too_long'
+    | 'too_many'
+    | 'limit_reached'
+    | 'app_outdated',
+    string
+  >;
+  outdated: { title: string; text: string };
+  unsent: string;
+  retry: string;
+  remove: string;
+  receivers: {
+    title: string;
+    reply: (service: string) => string;
+    input: (service: string) => string;
+    speech: (service: string) => string;
+    more: string;
+  };
+  loginIntro: string;
+  reconnecting: string;
+  removed: string;
+  settings: string;
+  back: string;
+  from: (name: string) => string;
+  version: (version: string) => string;
+  clientName: Record<'ios' | 'android', string>;
+  systemSettings: string;
+  microphone: { label: string; on: string; off: string; ask: string };
+  speech: { label: string; hint: (receiver?: string) => string };
+  deleteAll: string;
+  deleted: { title: string; text: string; again: string };
+  exportWait: string;
+  exportShare: string;
+  confirm: string;
+  call: {
+    start: string;
+    title: string;
+    intro: (receiver?: string) => string[];
+    agree: string;
+    unavailable: string;
+    denied: string;
+    phases: Record<'connecting' | 'listening' | 'thinking' | 'speaking' | 'reconnecting' | 'paused', string>;
+    speakerOff: string;
+    you: string;
+    enough: string;
+    pause: string;
+    resume: string;
+    hangUp: string;
+    again: string;
+    close: string;
+    problems: Record<VoiceProblem | 'lost' | 'unsure', string>;
+    ends: Record<VoiceEnd | 'offline' | 'microphone', string>;
+  };
+};
+
+export const appCopy: Record<UiLanguage, AppCopy> = {
+  'zh-CN': {
+    failures: {
+      offline: '连不上服务器。请检查网络，再试一次。',
+      busy: '服务器正忙，过一会儿再试。',
+      refused: '没有成功。请更新 App，或者在网页上操作。',
+      signed_out: '登录已经失效，请重新登录。',
+      wrong_password: '账号或口令不对。',
+      not_found: '没有找到，可能已经删除了。',
+      changed: '别处刚改过，请核对以后再试。',
+      removed: '这条消息已经删除，不能再发。',
+      too_long: '内容太长了，请缩短一点。',
+      too_many: '太频繁了，过 15 分钟再试。',
+      limit_reached: '今天的次数用完了，请明天再来。',
+      app_outdated: '这个版本太旧了，请更新。'
+    },
+    outdated: {
+      title: '请更新 App',
+      text: '这个版本已经不能用了。请安装新版，你的对话和记忆都在服务器上，不会丢。给你发安装包的人有新版本。'
+    },
+    unsent: '没发出去，字还在下面。再点一次发送，不会发成两条。',
+    retry: '再试一次',
+    remove: '删除',
+    receivers: {
+      title: '你的内容会发给谁',
+      reply: service => `${service}：写回复。你的消息、最近几轮对话和用得上的记忆会发给它。`,
+      input: service => `${service}：把你说的话转成文字。只在你通话时，录音会发给它。`,
+      speech: service => `${service}：把回复念出来。只在你打开朗读以后，回复的文字会发给它。`,
+      more: '它们会按自己的规则保留收到的内容，Momo 删不掉那一份。'
+    },
+    loginIntro: '用已有的账号登录。账号、对话和记忆都存在 Momo 的服务器上，这台手机不保存聊天内容。',
+    reconnecting: '网络断了，正在重连…',
+    removed: '这个会话已经删除。',
+    settings: '设置',
+    back: '返回',
+    from: name => `从${name}开始`,
+    version: version => `版本 ${version}`,
+    clientName: { ios: 'iPhone', android: '安卓手机' },
+    systemSettings: '打开系统设置',
+    microphone: {
+      label: '麦克风（系统权限）',
+      on: '系统已允许。只在通话时使用。',
+      off: '系统没有允许，现在不能通话。要在系统设置里打开。',
+      ask: '还没有问过。第一次通话时系统会问你。'
+    },
+    speech: {
+      label: '把回复念出来',
+      hint: receiver =>
+        receiver ? `打开后，回复的文字会发给 ${receiver} 变成声音。关掉后只显示文字。` : '关掉后只显示文字。'
+    },
+    deleteAll: '删除全部数据和账号',
+    deleted: {
+      title: '正在删除',
+      text: '这台手机上的内容已经清空，其他手机、网页和小智设备也已经断开。下面是删除的进度，凭证存在这台手机里，随时可以回来看。',
+      again: '回到登录'
+    },
+    exportWait: '正在准备，通常要几秒到一分钟…',
+    exportShare: '保存或分享',
+    confirm: '确认',
+    call: {
+      start: '通话',
+      title: '和 Momo 通话',
+      intro: receiver => [
+        receiver
+          ? `你说的话会录下来，发给${receiver}转成文字。录音不保存。`
+          : '你说的话会录下来，由 Momo 自己的服务转成文字。录音不保存。',
+        '说完停一下就会自动发送，不用按按钮。',
+        '接通以后麦克风一直开着，锁屏和切到别的 App 时也是，直到你挂断。',
+        '对面是 AI，不是真人。'
+      ],
+      agree: '同意并接通',
+      unavailable: '这台服务器现在不能通话，请打字聊天。',
+      denied: '系统没有允许使用麦克风，所以不能通话，打字不受影响。想打开，请到系统设置里允许。',
+      phases: {
+        connecting: '正在接通…',
+        listening: '在听',
+        thinking: '在想',
+        speaking: '在说',
+        reconnecting: '网络不好，正在重连…',
+        paused: '已暂停，没有在录音'
+      },
+      speakerOff: '没有打开朗读，回复只显示文字。',
+      you: '你说',
+      enough: '别念了',
+      pause: '暂停',
+      resume: '继续',
+      hangUp: '挂断',
+      again: '重新接通',
+      close: '回到聊天',
+      problems: {
+        no_speech: '没有听清，请再说一次。',
+        too_long: '一口气说太长了，请分开说。',
+        text_too_long: '这段话太长，请分开说。',
+        too_fast: '请等我回答完再说。',
+        transcription_failed: '没能听出来，请再说一次。',
+        transcription_limit: '今天能听的次数用完了，请明天再来，或者打字。',
+        not_sent: '这句没发出去，请再说一次。',
+        no_reply: '这句已经收到，但没能回答。请到聊天里看。',
+        speech_off: '没有打开朗读，请看文字。',
+        speech_limit: '今天朗读的额度用完了，请看文字。',
+        speech_failed: '声音中断了，请看文字。',
+        lost: '断线前那句没发出去，请再说一次。',
+        unsure: '不确定最后一句发出去没有，请到聊天里看。'
+      },
+      ends: {
+        hangup: '已挂断。',
+        elsewhere: '在另一台设备上接通了，这边已经挂断。',
+        idle: '好一会儿没有人说话，已经挂断。',
+        call_ended: '断开太久，通话已经结束。',
+        flood: '声音出了问题，通话已经结束。',
+        shutdown: '服务正在更新，过一会儿再接通。',
+        recording_unavailable: '这台服务器现在不能通话，请打字聊天。',
+        recording_consent: '转文字的服务换了，请重新看说明再接通。',
+        not_found: '这个会话已经删除。',
+        invalid_request: '没能接通。请更新 App 再试。',
+        signed_out: '登录已经失效，请重新登录。',
+        app_outdated: '这个版本太旧了，请更新。',
+        too_many: '接通太频繁，请一分钟后再试。',
+        busy: '现在太忙，过一会儿再接通。',
+        offline: '连不上服务器。请检查网络，再接通一次。',
+        microphone: '麦克风用不了。可能有别的 App 在用，或者系统没有允许。'
+      }
+    }
+  },
+  en: {
+    failures: {
+      offline: 'Cannot reach the server. Check your connection and try again.',
+      busy: 'The server is busy. Try again in a while.',
+      refused: 'That did not work. Update the app, or do it on the page.',
+      signed_out: 'Your login has ended. Please log in again.',
+      wrong_password: 'The account or the password is wrong.',
+      not_found: 'Not found. It may have been deleted.',
+      changed: 'This was just changed somewhere else. Check it and try again.',
+      removed: 'This message was deleted and cannot be sent again.',
+      too_long: 'This is too long. Please shorten it.',
+      too_many: 'Too many attempts. Try again in 15 minutes.',
+      limit_reached: 'That is all for today. Please come back tomorrow.',
+      app_outdated: 'This version is too old. Please update.'
+    },
+    outdated: {
+      title: 'Please update the app',
+      text: 'This version no longer works. Install the new one. Your conversations and memory are on the server and stay there. Whoever sent you the app has the new version.'
+    },
+    unsent: 'Not sent. Your text is still below. Tap Send again, it will not be sent twice.',
+    retry: 'Try again',
+    remove: 'Delete',
+    receivers: {
+      title: 'Who gets what you write and say',
+      reply: service =>
+        `${service} writes the replies. It receives your messages, the last few turns and any memory that applies.`,
+      input: service => `${service} turns what you say into text. It receives recordings, and only during your calls.`,
+      speech: service =>
+        `${service} reads replies aloud. It receives the text of replies, and only once you turn reading aloud on.`,
+      more: 'They keep what they receive under their own rules, and Momo cannot delete that copy.'
+    },
+    loginIntro:
+      'Log in with the account you have. Your account, conversations and memory are on Momo’s server. This phone keeps none of the chat.',
+    reconnecting: 'Connection lost. Reconnecting…',
+    removed: 'This conversation was deleted.',
+    settings: 'Settings',
+    back: 'Back',
+    from: name => `Started on ${name}`,
+    version: version => `Version ${version}`,
+    clientName: { ios: 'iPhone', android: 'Android phone' },
+    systemSettings: 'Open system settings',
+    microphone: {
+      label: 'Microphone (system permission)',
+      on: 'Allowed by the system. Used during calls only.',
+      off: 'Not allowed by the system, so calls do not work. Turn it on in the system settings.',
+      ask: 'Not asked yet. The system asks on your first call.'
+    },
+    speech: {
+      label: 'Read replies aloud',
+      hint: receiver =>
+        receiver
+          ? `When on, the text of replies is sent to ${receiver} to be turned into sound. When off, replies are only shown.`
+          : 'When off, replies are only shown.'
+    },
+    deleteAll: 'Delete all data and the account',
+    deleted: {
+      title: 'Deleting',
+      text: 'This phone has been cleared, and other phones, pages and devices are disconnected. Below is how far the deletion is. The receipt is kept on this phone, so you can come back to it.',
+      again: 'Back to login'
+    },
+    exportWait: 'Preparing. This usually takes between a few seconds and a minute…',
+    exportShare: 'Save or share',
+    confirm: 'Confirm',
+    call: {
+      start: 'Call',
+      title: 'Talk with Momo',
+      intro: receiver => [
+        receiver
+          ? `What you say is recorded and sent to ${receiver} to be turned into text. Recordings are not kept.`
+          : 'What you say is recorded and turned into text by Momo’s own service. Recordings are not kept.',
+        'Pause after a sentence and it is sent by itself. There is no button to press.',
+        'The microphone stays on until you hang up, also while the phone is locked or you use another app.',
+        'You are talking to an AI, not a person.'
+      ],
+      agree: 'Agree and call',
+      unavailable: 'This server cannot take calls now. Please type instead.',
+      denied:
+        'The system does not allow the microphone, so calls do not work. Typing still does. To change this, allow it in the system settings.',
+      phases: {
+        connecting: 'Connecting…',
+        listening: 'Listening',
+        thinking: 'Thinking',
+        speaking: 'Speaking',
+        reconnecting: 'Bad connection. Reconnecting…',
+        paused: 'Paused, not recording'
+      },
+      speakerOff: 'Reading aloud is off, so replies are only shown.',
+      you: 'You said',
+      enough: 'Stop reading',
+      pause: 'Pause',
+      resume: 'Continue',
+      hangUp: 'Hang up',
+      again: 'Call again',
+      close: 'Back to the chat',
+      problems: {
+        no_speech: 'I did not catch that. Please say it again.',
+        too_long: 'That was very long. Please say it in parts.',
+        text_too_long: 'That was too long. Please say it in parts.',
+        too_fast: 'Please wait until I have answered.',
+        transcription_failed: 'I could not make that out. Please say it again.',
+        transcription_limit: 'No more listening today. Come back tomorrow, or type.',
+        not_sent: 'That was not sent. Please say it again.',
+        no_reply: 'I got that but could not answer. See the chat.',
+        speech_off: 'Reading aloud is off. Please read the text.',
+        speech_limit: 'No more reading aloud today. Please read the text.',
+        speech_failed: 'The sound stopped early. Please read the text.',
+        lost: 'What you said before the connection broke was not sent. Please say it again.',
+        unsure: 'It is not certain that your last sentence was sent. See the chat.'
+      },
+      ends: {
+        hangup: 'You hung up.',
+        elsewhere: 'Connected on another device, so this call has ended.',
+        idle: 'Nobody spoke for a while, so the call has ended.',
+        call_ended: 'The connection was gone for too long. The call has ended.',
+        flood: 'Something is wrong with the sound. The call has ended.',
+        shutdown: 'Momo is being updated. Call again in a while.',
+        recording_unavailable: 'This server cannot take calls now. Please type instead.',
+        recording_consent: 'Another service turns speech into text now. Read the notes again before you call.',
+        not_found: 'This conversation was deleted.',
+        invalid_request: 'Could not connect. Update the app and try again.',
+        signed_out: 'Your login has ended. Please log in again.',
+        app_outdated: 'This version is too old. Please update.',
+        too_many: 'Too many calls. Try again in a minute.',
+        busy: 'Too busy right now. Call again in a while.',
+        offline: 'Cannot reach the server. Check your connection and call again.',
+        microphone: 'The microphone does not work. Another app may be using it, or the system does not allow it.'
+      }
+    }
+  }
+};

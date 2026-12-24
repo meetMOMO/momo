@@ -1,0 +1,78 @@
+import { Stack } from 'expo-router';
+import * as ScreenCapture from 'expo-screen-capture';
+import * as SplashScreen from 'expo-splash-screen';
+import { StatusBar } from 'expo-status-bar';
+import { useEffect } from 'react';
+import { AppState, View } from 'react-native';
+import { active, open, platform, rested, useApp } from '../src/app.ts';
+import { fill, own, protection } from '../src/text.ts';
+import { Button, Card, Page, useColors, Words } from '../src/ui.tsx';
+
+void SplashScreen.preventAutoHideAsync();
+
+// The way in (MOMO-US-611): which pages there are depends on whether someone is logged in.
+export default function Layout() {
+  const { stage, rest } = useApp();
+  const colors = useColors();
+  useEffect(() => {
+    void open().finally(() => SplashScreen.hideAsync());
+    // The list of open apps shows no conversation. Android can only do that together with refusing screenshots.
+    void (
+      platform === 'ios' ? ScreenCapture.enableAppSwitcherProtectionAsync(1) : ScreenCapture.preventScreenCaptureAsync()
+    ).catch(() => {});
+    const timer = setInterval(() => AppState.currentState === 'active' && void active(), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  if (stage === 'opening') return null;
+  if (stage === 'outdated')
+    return (
+      <Page>
+        <Words kind="title">{own.outdated.title}</Words>
+        <Words>{own.outdated.text}</Words>
+      </Page>
+    );
+  return (
+    <View
+      style={{ flex: 1, backgroundColor: colors.page }}
+      // Only noticed, never taken: whatever was touched still gets it.
+      onStartShouldSetResponderCapture={() => (void active(), false)}
+    >
+      <StatusBar style="auto" />
+      <Stack
+        screenOptions={{
+          headerStyle: { backgroundColor: colors.surface },
+          headerTintColor: colors.accent,
+          headerTitleStyle: { color: colors.ink },
+          headerBackTitle: own.back,
+          contentStyle: { backgroundColor: colors.page }
+        }}
+      >
+        <Stack.Protected guard={stage === 'signed_out'}>
+          <Stack.Screen name="login" options={{ headerShown: false }} />
+        </Stack.Protected>
+        <Stack.Protected guard={stage === 'deleted'}>
+          <Stack.Screen name="deleted" options={{ headerShown: false }} />
+        </Stack.Protected>
+        <Stack.Protected guard={stage === 'signed_in'}>
+          <Stack.Screen name="index" />
+          <Stack.Screen name="welcome" options={{ headerShown: false, gestureEnabled: false }} />
+          <Stack.Screen name="chat/[id]" />
+          <Stack.Screen name="call/[id]" options={{ presentation: 'fullScreenModal', headerShown: false }} />
+          <Stack.Screen name="settings/index" />
+          <Stack.Screen name="settings/memory" />
+          <Stack.Screen name="settings/devices" />
+          <Stack.Screen name="settings/password" />
+          <Stack.Screen name="settings/help" />
+        </Stack.Protected>
+      </Stack>
+      {rest && stage === 'signed_in' && (
+        <View style={{ position: 'absolute', left: 16, right: 16, bottom: 110 }} accessibilityLiveRegion="polite">
+          <Card>
+            <Words>{fill(protection.rest.text, { hours: rest })}</Words>
+            <Button kind="plain" label={protection.rest.dismiss} onPress={rested} />
+          </Card>
+        </View>
+      )}
+    </View>
+  );
+}

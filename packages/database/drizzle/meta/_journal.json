@@ -92,6 +92,41 @@
       "when": 1798004937371,
       "tag": "0012_minimax_speech",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798089053862,
+      "tag": "0013_platform_logins",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798089796305,
+      "tag": "0014_voice_devices",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1798091226440,
+      "tag": "0015_told_to_device",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1798093580687,
+      "tag": "0016_app_versions",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798102753652,
+      "tag": "0017_told_waits",
+      "breakpoints": true
     }
   ]
 }

@@ -1,9 +1,10 @@
 import { z } from 'zod';
+import type * as answers from './responses.js';
 
 // The HTTP contract of the chat API (/api/chat and /api/local), shared by the API and the web client.
 // Request bodies are zod schemas the API parses. Responses are the JSON shapes the API sends; route handlers
-// check their values against them with `satisfies`. The web client imports types only, so a field renamed on
-// either side fails the build instead of the page. Timestamps are ISO strings, as JSON carries them.
+// check their values against them with `satisfies`. A field renamed on either side fails the build instead of the page.
+// Timestamps are ISO strings, as JSON carries them. Phones use the same shapes under /api/v1 (`api.ts`).
 
 // ── Vocabulary ────────────────────────────────────────────────────────────────────────────────────────────
 export const factKeys = ['city', 'housing', 'name', 'preference', 'color', 'job'] as const;
@@ -12,10 +13,6 @@ export type FactKey = (typeof factKeys)[number];
 export const memoryScopes = ['people', 'traits'] as const;
 export type MemoryScope = (typeof memoryScopes)[number];
 export type DeletionKey = FactKey | MemoryScope | 'all';
-export type Kind = 'normal' | 'safe' | 'crisis' | 'other' | 'fault';
-export type ProposalKind = 'event' | 'habit' | 'person' | 'trait';
-export type EventProposal = { title: string; date: string; replaces?: string };
-export type HabitProposal = { category: 'fewer_questions'; scope: 'everyday_sharing' };
 // Relations to the user only, never between other people. A pet is listed apart and is not a person.
 export const relationTypes = [
   'father',
@@ -51,30 +48,37 @@ export type OutsideVoice = `${VoiceService}/${string}`;
 export const outsideVoice = z.custom<OutsideVoice>(
   value => typeof value === 'string' && /^(?:minimax|aliyun)\/[^\p{Cc}]{1,128}$/u.test(value)
 );
-// A confirmed person. `aliasSources` and `profileSources` name the message each learned field came from, so
-// deleting that message drops the derived field. Manual edits have no source and survive source cleanup.
-export type PersonProfile = {
-  favoriteColor?: string;
-};
-export type PersonRecord = {
-  name: string | null;
-  relation: RelationType;
-  aliases: string[];
-  aliasSources?: Record<string, number>;
-  profile?: PersonProfile;
-  profileSources?: Record<string, number>;
-};
-// A proposed change to a confirmed person: another way the user refers to them, a safe profile field, or the end
-// of the relation.
-export type PersonChange =
-  | { action: 'alias'; alias: string; name: string | null; relation: RelationType }
-  | { action: 'profile'; favoriteColor: string; name: string | null; relation: RelationType }
-  | { action: 'end'; name: string | null; relation: RelationType };
-export type TraitRecord = { category: TraitCategory; value: string; stability: 'recurring' | 'stated_stable' };
-
 // ── Requests ──────────────────────────────────────────────────────────────────────────────────────────────
 export const uuid = z.uuid();
 export const loginRequest = z.strictObject({ user: z.string().min(1).max(64), password: z.string().min(1).max(128) });
+// Where a login lives (MOMO-US-601). The page keeps its cookie. A phone gets tokens. A device is added by binding it.
+export const clientTypes = ['web', 'ios', 'android', 'device'] as const;
+export type ClientType = (typeof clientTypes)[number];
+// What the user calls it. Only the user writes it, so it holds no address, model or place we looked up.
+export const clientName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(40)
+  .regex(/^[^\p{Cc}]+$/u);
+// POST /login with this answers with tokens and sets no cookie.
+export const appClient = z.strictObject({ type: z.enum(['ios', 'android']), name: clientName.optional() });
+export const refreshRequest = z.strictObject({ refresh: z.string().min(1).max(1024) });
+export const renameRequest = z.strictObject({ name: clientName });
+// POST /devices links a xiaozhi device (MOMO-US-621). `receiver` repeats who the page said would hear it, and
+// `understood` that it may pick up other people, that they should know, and that it is for adults only.
+export const deviceBinding = z.strictObject({
+  code: z.string().regex(/^\d{6}$/),
+  name: clientName,
+  receiver: z.string().min(1).max(64),
+  understood: z.literal(true)
+});
+// PUT /devices/:id. Both switches are off after linking (MOMO-US-624). `receiver` agrees to a new one.
+export const deviceSettings = z.strictObject({
+  recall: z.boolean().optional(),
+  remember: z.boolean().optional(),
+  receiver: z.string().min(1).max(64).optional()
+});
 export const messageRequest = z.strictObject({
   client_message_id: uuid,
   externalModel: z.string().min(1).max(128).optional(),
@@ -179,9 +183,6 @@ export const onboardingChoice = z.union([
 ]);
 // POST /onboarding/hint names the message the user just sent. The answer says whether to show the one reminder.
 export const onboardingHint = z.strictObject({ client_message_id: uuid });
-export type OnboardingHintResult = { show: boolean };
-// pending: show the explanation. skipped: no explanation was read and no reminder was given yet. done: neither.
-export type OnboardingState = 'pending' | 'skipped' | 'done';
 // ── User protection (MOMO-US-013) ─────────────────────────────────────────────────────────────────────────────
 // Every number is provisional (暂定) until the owners confirm the rules that apply to the trial scope. They are
 // recorded in requirements/plans/2026-12-17-parameters.md and live only here, so a decision changes one file.
@@ -243,7 +244,65 @@ export type DeletionScope = z.input<typeof deletionScope>;
 export type DeletionRequest = z.input<typeof deletionRequest>;
 export type AgentInput = z.input<typeof agentInput>;
 
+export type AppClient = z.input<typeof appClient>;
+export type DeviceBinding = z.input<typeof deviceBinding>;
+export type DeviceSettings = z.input<typeof deviceSettings>;
+
+// Outside model services, as the budget ledger names them. `external` is any other compatible endpoint.
+export const externalServices = ['openai', 'aliyun', 'minimax', 'external'] as const;
+export type ExternalService = (typeof externalServices)[number];
+
 // ── Responses ─────────────────────────────────────────────────────────────────────────────────────────────
+// The shapes live in `responses.ts` as schemas, for the published document (MOMO-US-602). Only their types pass here, so
+// that the page does not carry them.
+type Out<Name extends keyof typeof answers> = z.output<(typeof answers)[Name]>;
+export type AppTokens = Out<'appTokens'>;
+export type LoginRecord = Out<'loginRecord'>;
+export type DeviceRecord = Out<'deviceRecord'>;
+export type Devices = Out<'devices'>;
+export type AgentProfile = Out<'agentProfile'>;
+export type ConversationRecord = Out<'conversationRecord'>;
+export type Conversations = Out<'conversations'>;
+export type Created = Out<'created'>;
+export type TurnAccepted = Out<'turnAccepted'>;
+export type Reply = Out<'reply'>;
+export type PendingTurn = Out<'pendingTurn'>;
+export type History = Out<'history'>;
+export type InboxItem = Out<'inboxItem'>;
+export type Channels = Out<'channels'>;
+export type SpeechTicket = Out<'speechTicket'>;
+export type Transcript = Out<'transcript'>;
+export type Voice = Out<'voice'>;
+export type VoiceGroup = Out<'voiceGroup'>;
+export type Voices = Out<'voices'>;
+export type MemoryFact = Out<'memoryFact'>;
+export type EventProposal = Out<'eventProposal'>;
+export type HabitProposal = Out<'habitProposal'>;
+export type PersonProfile = Out<'personProfile'>;
+export type PersonRecord = Out<'personRecord'>;
+export type PersonChange = Out<'personChange'>;
+export type TraitRecord = Out<'traitRecord'>;
+export type ToldProposal = Out<'toldProposal'>;
+export type MemoryProposal = Out<'memoryProposal'>;
+export type AboutMe = Out<'aboutMe'>;
+export type MemoryStatus = Out<'memoryStatus'>;
+export type Decision = Out<'decision'>;
+export type OnboardingHintResult = Out<'onboardingHintResult'>;
+export type DeletionPlan = Out<'deletionPlan'>;
+export type DeletionReceipt = Out<'deletionReceipt'>;
+export type DeletionStatus = Out<'deletionStatus'>;
+export type ExportTicket = Out<'exportTicket'>;
+export type ReplyFeedback = Out<'replyFeedback'>;
+export type ComplaintReceipt = Out<'complaintReceipt'>;
+export type ComplaintRecord = Out<'complaintRecord'>;
+export type Kind = Reply['kind'];
+export type SpeakerModel = NonNullable<Channels['available']['speaker']>;
+export type ProposalKind = MemoryProposal['kind'];
+export type AboutItem<P> = Omit<AboutMe['events'][number], 'proposal'> & { proposal: P | null };
+// pending: show the explanation. skipped: no explanation was read and no reminder was given yet. done: neither.
+export type OnboardingState = Conversations['onboarding'];
+export type Agent = Omit<z.infer<typeof agentInput>, 'version'>;
+
 // `external` is the reply model the operator configured with MOMO_REPLY_* (MOMO-US-408). The page only shows it: a
 // message that names no model always goes there.
 export type ModelOption = {
@@ -256,136 +315,9 @@ export type ModelOption = {
 export type ModelResponse =
   (ModelOption & { options: ModelOption[] }) | { provider: 'openai'; state: 'unconfigured'; model: null; options: [] };
 
-export type Agent = Omit<z.infer<typeof agentInput>, 'version'>;
-// GET /conversations (local) and PUT /agent.
-export type AgentProfile = Agent & {
-  version: number;
-  rememberedFavoriteColor?: string;
-  rememberedFavoriteColorSource?: number;
-};
-
-// GET /conversations
-export type Conversations = {
-  user: string;
-  agent?: AgentProfile;
-  onboarding: OnboardingState;
-  conversations: { id: string; created_at: string }[];
-};
-// POST /conversations, POST /exports, POST /speech/:reply
-export type Created = { id: string };
-
-// POST /conversations/:id/turns
-export type TurnAccepted = { id: string; state: string };
-export type Reply = {
-  reply_id: string;
-  client_message_id: string;
-  input: string;
-  reply: string;
-  kind: Kind;
-  // The caller's own feedback on this reply, if any (MOMO-US-012).
-  feedback?: ReplyFeedback;
-  // MOMO-US-114: the message holds a kind of information that is never kept and long-term memory was on when it
-  // was sent. Computed when the history is read, never stored. The page tells the user once per conversation.
-  unsaved?: true;
-};
-export type PendingTurn = { client_message_id: string; state: string; input: string };
-// GET /conversations/:id/turns?after=<cursor>
-export type History = {
-  revision: number;
-  cursor: number;
-  more: boolean;
-  replies: Reply[];
-  pending: PendingTurn[];
-  dataVersion: number;
-};
-
-// GET /channels
-export type SpeakerModel = 'campplus' | 'eres2netv2';
-export type InboxItem = { id: string; body: string; sent_at: string; read_at: string | null };
-export type Channels = {
-  user: string;
-  available: {
-    greeting: boolean;
-    speech: boolean;
-    input?: boolean;
-    localSpeech?: boolean;
-    // Reading aloud sends the reply text to this address (MOMO-US-406). Turning it on repeats the address, so nobody
-    // agrees to one receiver and gets another.
-    speechReceiver?: string;
-    // Who that is. Both follow the voice the account picked (MOMO-US-411).
-    speechService?: VoiceService;
-    // Recordings go to this outside service to be transcribed (D-23). Absent when Momo's own service does it.
-    inputReceiver?: ExternalService;
-    speaker?: SpeakerModel;
-  };
-  greeting: boolean;
-  speech: boolean;
-  paused: boolean;
-  timezone: string | null;
-  inbox: InboxItem[];
-};
-
-// GET /voices (MOMO-US-411)
-export type Voice = {
-  id: OutsideVoice;
-  name: string;
-  description?: string;
-  // BCP 47, such as zh or pt.
-  language: string;
-  // Who it sounds like. Absent when the service does not tell.
-  speaker?: 'woman' | 'man' | 'child';
-};
-export type VoiceGroup = {
-  service: VoiceService;
-  // Where a reply goes once one of these voices reads it.
-  receiver: string;
-  voices: Voice[];
-  // The service did not say what it offers. Asking again tries again.
-  unavailable?: true;
-};
-export type Voices = { selected: OutsideVoice; groups: VoiceGroup[] };
-
-// GET /memory
-export type MemoryFact = {
-  fact_key: FactKey;
-  item: string;
-  value: string | null;
-  state: string;
-  source_no: number;
-  turn_id: string;
-  valid_from: string;
-  valid_until: string | null;
-  conversation_id: string;
-  overdue: boolean;
-  active: boolean;
-  uncertain: boolean;
-  latest: boolean;
-};
-// A rejected or revoked proposal keeps no content, so `proposal` may be null for any kind.
-// `sources` lists every message an item rests on: a trait collects several, a person gains one per learned alias.
-// `subject_id` ties a proposed person change to the confirmed person it changes. `uncertain` marks a trait with
-// no new evidence for 180 days: it is no longer used until the user mentions it again.
-export type MemoryProposal = {
-  id: string;
-  state: string;
-  revision: number;
-  source_no: number;
-  conversation_id: string;
-  created_at: string;
-  decided_at: string | null;
-  expired: boolean;
-  sources?: number[];
-  subject_id?: string | null;
-  uncertain?: boolean;
-} & (
-  | { kind: 'event'; proposal: EventProposal | null }
-  | { kind: 'habit'; proposal: HabitProposal | null }
-  | { kind: 'person'; proposal: PersonRecord | PersonChange | null }
-  | { kind: 'trait'; proposal: TraitRecord | null }
-);
 // MOMO-US-113: what waits for the user's decision, by category. Only `proposed` items count, the same ones the memory
 // page lists under "changes to review". `first` is the newest item of the category, where the notice leads to.
-export const reviewKinds = ['event', 'habit', 'person', 'trait'] as const;
+export const reviewKinds = ['event', 'habit', 'person', 'trait', 'told'] as const;
 export type ReviewKind = (typeof reviewKinds)[number];
 export type PendingReview = {
   total: number;
@@ -405,83 +337,3 @@ export function pendingReview(candidates: readonly Pick<MemoryProposal, 'id' | '
   }
   return { total, kinds };
 }
-// “About me” (MOMO-US-111 AC5): every confirmed item by category with its sources. The export carries the same view.
-export type AboutItem<P> = { id: string; state: string; proposal: P | null; sources: number[]; uncertain?: boolean };
-export type AboutMe = {
-  facts: { key: FactKey; value: string | null; sources: number[] }[];
-  events: AboutItem<EventProposal>[];
-  habits: AboutItem<HabitProposal>[];
-  people: AboutItem<PersonRecord>[];
-  traits: AboutItem<TraitRecord>[];
-};
-export type MemoryStatus = {
-  enabled: boolean;
-  version: number;
-  reflection: boolean;
-  events: boolean;
-  people: boolean;
-  traits: boolean;
-  timezone: string | null;
-  facts: MemoryFact[];
-  candidates: MemoryProposal[];
-  about: AboutMe;
-};
-// PUT /memory/candidates/:id/<action> and POST /people/:id
-export type Decision = {
-  id: string;
-  state: string;
-  proposal: EventProposal | HabitProposal | PersonRecord | PersonChange | TraitRecord | null;
-  revision: number;
-};
-
-// POST /deletions/preview
-export type DeletionPlan = {
-  key: DeletionKey;
-  // One person or trait, and every memory item the deletion removes by choice (the item and its changes).
-  item?: string;
-  items: string[];
-  cutoff: number;
-  revision: string;
-  turns: number[];
-  extras: number[];
-  fragments: { source: number; required: boolean; snippet?: string }[];
-  facts: number | null;
-  files: number | null;
-};
-// POST /deletions (201)
-export type DeletionReceipt = { id: string; proof: string };
-// Outside model services, as the budget ledger names them. `external` is any other compatible endpoint.
-export const externalServices = ['openai', 'aliyun', 'minimax', 'external'] as const;
-export type ExternalService = (typeof externalServices)[number];
-// POST /deletions/:id/status
-export type DeletionStatus = {
-  disabled: true;
-  stages: { operation: 'online' | 'external' | 'backup'; state: string; overdue: boolean }[];
-  complete: boolean;
-  // Services that were sent this account's chat content before the deletion (MOMO-US-408). What they keep follows
-  // their own rules and cannot be erased from here, so `complete` only covers Momo's own copies. Absent when none.
-  retained?: ExternalService[];
-};
-// POST /exports (202)
-export type ExportTicket = { id: string; expires: string };
-// The state of one reply's feedback. `id` is the number to quote; for an appeal it is the appeal number. `note` is
-// what the user typed, returned only to them.
-export type ReplyFeedback = {
-  id: string;
-  category: FeedbackCategory;
-  appeal: boolean;
-  note: string | null;
-  improve: boolean;
-};
-// POST /complaints answers with the receipt: the number to quote, when an answer is due and for how many days.
-export type ComplaintReceipt = { id: string; due_at: string; days: number };
-// GET /complaints: the account's own filings, newest first. `text` is null once a full deletion cleared it.
-export type ComplaintRecord = {
-  id: string;
-  kind: ComplaintKind;
-  category: ComplaintCategory;
-  state: 'received' | 'resolved';
-  text: string | null;
-  created_at: string;
-  due_at: string;
-};

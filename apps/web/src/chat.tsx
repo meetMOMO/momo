@@ -13,6 +13,8 @@ import { messageForDraft, reconcileDraft, type Draft } from './chat-draft';
 import { Onboarding } from './onboarding';
 import { accountCopy } from './account-copy';
 import { PasswordPanel } from './password-panel';
+import { DevicesPanel } from './devices-panel';
+import { devicesCopy } from './devices-copy';
 import { onboardingText } from './onboarding-copy';
 import { SpeakerVerifier } from './speaker-verification';
 import { removeSpeakerIdentityConversation } from './speaker-storage';
@@ -22,6 +24,7 @@ import {
   ArrowUp,
   Brain,
   KeyRound,
+  MonitorSmartphone,
   LoaderCircle,
   LogOut,
   Menu,
@@ -236,7 +239,8 @@ function Transcript({
   guideTarget,
   openGuide,
   spoke,
-  openProtection
+  openProtection,
+  changedElsewhere
 }: {
   id: string;
   visible: boolean;
@@ -267,6 +271,8 @@ function Transcript({
   // A message was accepted. Lets the page offer the one reminder to someone who skipped the explanation.
   spoke: (client: string) => void;
   openProtection: () => void;
+  // Another phone or page changed the companion or the list of conversations. Must stay the same function.
+  changedElsewhere: () => void;
 }) {
   const model = models.selected;
   const stopVoice = useRef<StopVoice>(() => {});
@@ -356,6 +362,7 @@ function Transcript({
     let notificationCheck: { revision: number; timer: number } | undefined;
     let notified = -1;
     let version: number | undefined;
+    let account: string | undefined;
     let cursor = 0,
       reading = false,
       queued = false;
@@ -380,6 +387,14 @@ function Transcript({
           // A damaged notification cannot replace the authenticated history read.
         }
         void read();
+      });
+      stream.addEventListener('account', event => {
+        if (stream !== events || abort.signal.aborted) return;
+        // The switches and the memory panel are read again every few seconds anyway.
+        const { settings, conversations } = JSON.parse((event as MessageEvent<string>).data);
+        const mark = `${settings}/${conversations}`;
+        if (account !== undefined && account !== mark) changedElsewhere();
+        account = mark;
       });
       stream.addEventListener('unavailable', () => {
         if (stream !== events || abort.signal.aborted) return;
@@ -921,6 +936,7 @@ export default function Chat() {
   }).current;
   const [editing, setEditing] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
+  const [devicesOpen, setDevicesOpen] = useState(false);
   const [protectionOpen, setProtectionOpen] = useState(false);
   const rest = useRestReminder(account?.user);
   // The login ended but the person did not leave: `expiredUser` keeps their unsent text for this tab until a login
@@ -947,6 +963,7 @@ export default function Chat() {
   const [onboardingElsewhere, setOnboardingElsewhere] = useState(false);
   const [memoryHint, setMemoryHint] = useState(false);
   const [memoryRevision, reloadMemory] = useState(0);
+  const changedElsewhere = useRef(() => bump(i => i + 1)).current;
   const onboardingState = useRef<Account['onboarding'] | undefined>(undefined);
   onboardingState.current = account?.onboarding;
   const hinting = useRef(false);
@@ -1328,6 +1345,11 @@ export default function Chat() {
                     >
                       <MessageCircle size={16} />
                       {uiText(language, 'conversation', { number: account.conversations.length - i })}
+                      {item.client && item.client !== 'web' && (
+                        <small className="conversation-origin">
+                          {item.name ?? devicesCopy[language].clients[item.client]}
+                        </small>
+                      )}
                       {callThreads[item.id] && (
                         <span className="conversation-call" aria-hidden="true" title={uiText(language, 'callActive')}>
                           <Phone size={15} />
@@ -1384,6 +1406,12 @@ export default function Chat() {
                     <span>{language === 'zh-CN' ? '记忆与设计' : 'Memory & design'}</span>
                   </button>
                   {localChat && (
+                    <button onClick={() => setDevicesOpen(true)}>
+                      <MonitorSmartphone size={16} />
+                      {devicesCopy[language].open}
+                    </button>
+                  )}
+                  {localChat && (
                     <button onClick={() => setChangingPassword(true)}>
                       <KeyRound size={16} />
                       {accountCopy[language].password.open}
@@ -1436,6 +1464,14 @@ export default function Chat() {
                 setMenuOpen(false);
                 setInspectorOpen(true);
               }}
+            />
+          )}
+          {devicesOpen && (
+            <DevicesPanel
+              key={account.user}
+              language={language}
+              expire={() => refresh(401)}
+              close={() => setDevicesOpen(false)}
             />
           )}
           {changingPassword && (
@@ -1526,6 +1562,7 @@ export default function Chat() {
                   openGuide={openGuide}
                   spoke={client => void spoke(client)}
                   openProtection={() => setProtectionOpen(true)}
+                  changedElsewhere={changedElsewhere}
                 />
               );
             })}

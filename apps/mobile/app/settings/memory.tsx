@@ -1,0 +1,518 @@
+import { File, Paths } from 'expo-file-system';
+import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import * as Sharing from 'expo-sharing';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type {
+  DeletionPlan,
+  DeletionReceipt,
+  ExportTicket,
+  MemoryProposal,
+  MemoryStatus,
+  PersonEdit,
+  PersonRecord,
+  TraitRecord
+} from '@meetmomo/momo-contract';
+import { describeUnderstanding } from '@meetmomo/momo-wording';
+import { client, erased, type Receipt } from '../../src/app.ts';
+import { Choices } from '../../src/choices.tsx';
+import { Failure } from '../../src/client.ts';
+import { Progress } from '../../src/progress.tsx';
+import { memory as text, own, people as understanding } from '../../src/text.ts';
+import { Button, Card, Field, Page, Problem, Toggle, useLoaded, useWork, Waiting, Words } from '../../src/ui.tsx';
+
+type Action = 'confirm' | 'reject' | 'edit' | 'end' | 'withdraw';
+type Act = (item: MemoryProposal, action: Action, edit?: object) => void;
+type Key = DeletionPlan['key'];
+type Preview = (key: Key, extras?: number[], item?: string) => void;
+type Person = MemoryProposal & { kind: 'person'; proposal: PersonRecord };
+type Trait = MemoryProposal & { kind: 'trait'; proposal: TraitRecord };
+
+const kindOf = (item: MemoryProposal) =>
+  item.kind === 'habit'
+    ? text.habitKind
+    : item.kind === 'event'
+      ? item.proposal?.replaces
+        ? text.rescheduleKind
+        : text.eventKind
+      : item.kind === 'told'
+        ? text.toldKind(item.device)
+        : (describeUnderstanding(item, understanding)?.kind ?? '');
+const describe = (item: MemoryProposal) =>
+  item.kind === 'habit'
+    ? text.habitText
+    : item.kind === 'event'
+      ? `${item.proposal?.date ?? ''} · ${item.proposal?.title ?? ''}`
+      : item.kind === 'told'
+        ? (item.proposal?.facts ?? []).map(({ key, value }) => `${text.names[key]}：${value}`).join('，')
+        : (describeUnderstanding(item, understanding)?.describe ?? '');
+
+// What Momo may remember, what it does remember, and getting it out or rid of it (MOMO-US-613). The rules are the
+// server's. This page only shows them and asks first.
+export default function Memory() {
+  const router = useRouter();
+  const { delete: wanted } = useLocalSearchParams<{ delete?: string }>();
+  const { data, error, reload } = useLoaded<MemoryStatus>('/memory');
+  const { busy, error: problem, run } = useWork();
+  const [plan, setPlan] = useState<DeletionPlan>();
+  const [receipt, setReceipt] = useState<Receipt>();
+  const [exporting, setExporting] = useState(false);
+  // Proposals come a little after a conversation, so the page looks again while it is open.
+  useFocusEffect(
+    useCallback(() => {
+      const timer = setInterval(() => void reload(), 5000);
+      return () => clearInterval(timer);
+    }, [reload])
+  );
+  // Whatever became of it, what is shown is read again.
+  const change = useCallback(
+    async (work: () => Promise<unknown>) => {
+      const done = await run(work);
+      await reload();
+      return done;
+    },
+    [run, reload]
+  );
+  const act: Act = (item, action, edit = {}) =>
+    void change(() => client.call('POST', `/candidates/${item.id}/${action}`, { revision: item.revision, ...edit }));
+  const editPerson = (id: string, body: PersonEdit) => change(() => client.call('POST', `/people/${id}`, body));
+  const preview = useCallback<Preview>(
+    (key, extras = [], item) =>
+      void run(async () =>
+        setPlan(await client.call<DeletionPlan>('POST', '/deletions/preview', { key, extras, ...(item && { item }) }))
+      ),
+    [run]
+  );
+  // From the page with the ways out.
+  const asked = useRef(wanted);
+  useEffect(() => {
+    if (asked.current !== 'all') return;
+    asked.current = undefined;
+    preview('all');
+  }, [preview]);
+
+  const confirm = ({ key, revision, extras, item }: DeletionPlan) =>
+    void run(async () => {
+      // Afterwards nobody is logged in any more.
+      const user = (await client.user())!;
+      const result = {
+        ...(await client.call<DeletionReceipt>('POST', '/deletions', { key, revision, extras, ...(item && { item }) })),
+        user
+      };
+      if (key === 'all') return erased(result);
+      setPlan(undefined);
+      setReceipt(result);
+      await reload();
+    });
+  const save = () =>
+    void run(async () => {
+      setExporting(true);
+      try {
+        await exportAll();
+      } finally {
+        setExporting(false);
+      }
+    });
+
+  if (plan)
+    return (
+      <Page>
+        <Stack.Screen options={{ title: text.manageData }} />
+        <Deletion plan={plan} busy={busy} preview={preview} cancel={() => setPlan(undefined)} confirm={confirm} />
+        <Problem error={problem} />
+      </Page>
+    );
+  const settings = data;
+  const candidates = settings?.enabled ? settings.candidates : [];
+  const waiting = candidates.filter(({ state }) => state === 'proposed');
+  const decided = candidates.filter(
+    ({ state, kind }) => state !== 'proposed' && (kind === 'event' || kind === 'habit')
+  );
+  const people = candidates.filter(
+    (item): item is Person =>
+      item.kind === 'person' &&
+      !item.subject_id &&
+      (item.state === 'confirmed' || item.state === 'ended') &&
+      !!item.proposal &&
+      !('action' in item.proposal)
+  );
+  const traits = candidates.filter(
+    (item): item is Trait => item.kind === 'trait' && item.state === 'confirmed' && !!item.proposal
+  );
+  return (
+    <Page>
+      <Stack.Screen options={{ title: text.title }} />
+      <Words>{text.description}</Words>
+      <Problem error={error} retry={reload} />
+      <Problem error={problem} />
+      {receipt && <Progress receipt={receipt} />}
+      {!settings && !error && <Waiting />}
+      {settings && (
+        <Card>
+          <Toggle
+            label={text.allowLongTerm}
+            value={settings.enabled}
+            disabled={busy}
+            onChange={enabled => void change(() => client.call('PUT', '/memory', { enabled }))}
+          />
+          {(
+            [
+              ['events', text.allowEvents],
+              ['reflection', text.allowReflection],
+              ['people', text.allowPeople],
+              ['traits', text.allowTraits]
+            ] as const
+          ).map(([name, label]) => (
+            <Toggle
+              key={name}
+              label={label}
+              value={settings.enabled && settings[name]}
+              disabled={busy || !settings.enabled}
+              onChange={on => void change(() => client.call('PUT', '/memory/features', { [name]: on }))}
+            />
+          ))}
+          <Words kind="note">{text.featureHint}</Words>
+          {settings.enabled && settings.events && !settings.timezone && <Words>{text.timezoneMissing}</Words>}
+        </Card>
+      )}
+      {settings?.enabled && (
+        <>
+          <Words kind="heading">
+            {text.proposals}
+            {waiting.length ? ` · ${waiting.length}` : ''}
+          </Words>
+          {!waiting.length && <Words kind="note">{text.noProposals}</Words>}
+          {waiting.map(item => (
+            <Proposal key={`${item.id}/${item.revision}`} item={item} act={act} busy={busy} />
+          ))}
+          {decided.length > 0 && <Words kind="heading">{text.confirmed}</Words>}
+          {decided.map(item => (
+            <Card key={item.id}>
+              <Words>
+                {kindOf(item)} · {describe(item)}
+              </Words>
+              <Words kind="note">
+                {item.state === 'confirmed'
+                  ? item.expired
+                    ? text.expired
+                    : text.currentFact
+                  : item.state === 'ended'
+                    ? text.endedCandidate
+                    : item.state === 'superseded'
+                      ? text.supersededCandidate
+                      : text.withdrawnCandidate}{' '}
+                · {text.sourceMessage(item.source_no)}
+              </Words>
+              {item.state === 'confirmed' && item.kind === 'event' && !item.expired && (
+                <Button kind="plain" label={text.endCandidate} disabled={busy} onPress={() => act(item, 'end')} />
+              )}
+              {item.state === 'confirmed' && (
+                <Button
+                  kind="plain"
+                  label={text.withdrawCandidate}
+                  disabled={busy}
+                  onPress={() => act(item, 'withdraw')}
+                />
+              )}
+            </Card>
+          ))}
+          {(settings.people || people.length > 0) && <Words kind="heading">{understanding.people}</Words>}
+          {settings.people && !people.length && <Words kind="note">{understanding.noPeople}</Words>}
+          {people.map(person => (
+            <PersonCard
+              key={`${person.id}/${person.revision}`}
+              person={person}
+              others={people.filter(
+                ({ id, proposal }) =>
+                  id !== person.id && (proposal.relation === 'pet') === (person.proposal.relation === 'pet')
+              )}
+              busy={busy}
+              act={act}
+              edit={editPerson}
+              preview={preview}
+            />
+          ))}
+          {traits.length > 0 && <Words kind="heading">{understanding.aboutTraits}</Words>}
+          {traits.map(item => (
+            <Card key={item.id}>
+              <Words>
+                {understanding.categories[item.proposal.category]} · {item.proposal.value}
+              </Words>
+              <Words kind="note">
+                {item.uncertain ? `${understanding.uncertain} · ` : ''}
+                {understanding.sources(item.sources ?? [item.source_no])}
+              </Words>
+              <Button
+                kind="plain"
+                label={understanding.withdraw}
+                disabled={busy}
+                onPress={() => act(item, 'withdraw')}
+              />
+              <Button
+                kind="danger"
+                label={understanding.forgetTrait}
+                disabled={busy}
+                onPress={() => preview('traits', [], item.id)}
+              />
+            </Card>
+          ))}
+          <Words kind="heading">{text.recordedFacts}</Words>
+          {!settings.facts.length && <Words kind="note">{text.noFacts}</Words>}
+          {settings.facts.map(fact => (
+            <Card key={`${fact.turn_id}/${fact.fact_key}/${fact.item}`}>
+              <Words>
+                {text.names[fact.fact_key]} · {fact.value ?? (fact.item || text.noCurrentValue)}
+              </Words>
+              <Words kind="note">
+                {fact.overdue
+                  ? text.overdueFact
+                  : !fact.active
+                    ? text.historicalFact
+                    : fact.state === 'pending'
+                      ? text.pendingFact
+                      : text.currentFact}{' '}
+                · {text.sourceMessage(fact.source_no)}
+              </Words>
+              <Button
+                kind="plain"
+                label={text.viewConversation}
+                onPress={() => router.push(`/chat/${fact.conversation_id}`)}
+              />
+              <Button
+                kind="danger"
+                label={text.forget(text.names[fact.fact_key])}
+                disabled={busy}
+                onPress={() => preview(fact.fact_key)}
+              />
+            </Card>
+          ))}
+          {settings.facts.length > 0 && <Words kind="note">{text.correctionHint}</Words>}
+        </>
+      )}
+      <Words kind="heading">{text.manageData}</Words>
+      <Button kind="plain" label={text.createExport} busy={exporting} disabled={busy} onPress={save} />
+      {exporting && <Words kind="note">{own.exportWait}</Words>}
+      <Button kind="danger" label={own.deleteAll} disabled={busy} onPress={() => preview('all')} />
+    </Page>
+  );
+}
+
+// The file exists only while the share sheet is open.
+async function exportAll() {
+  const { id } = await client.call<ExportTicket>('POST', '/exports');
+  for (const until = Date.now() + 90_000; ;) {
+    const response = await client.request('GET', `/exports/${id}`);
+    if (response.status === 200) {
+      const file = new File(Paths.cache, `momo-${new Date().toISOString().slice(0, 10)}.json`);
+      try {
+        file.create({ overwrite: true });
+        file.write(new Uint8Array(await response.arrayBuffer()));
+        await Sharing.shareAsync(file.uri, { mimeType: 'application/json', UTI: 'public.json' });
+      } finally {
+        if (file.exists) file.delete();
+      }
+      return;
+    }
+    if (Date.now() > until) throw new Failure('busy', true);
+    await new Promise(resolve => setTimeout(resolve, 1000));
+  }
+}
+
+function Proposal({ item, act, busy }: { item: MemoryProposal; act: Act; busy: boolean }) {
+  const event = item.kind === 'event' ? item.proposal : null;
+  const [title, setTitle] = useState(event?.title ?? '');
+  const [date, setDate] = useState(event?.date ?? '');
+  const changed = !!event && (title !== event.title || date !== event.date);
+  return (
+    <Card>
+      <Words>
+        {kindOf(item)} · {describe(item)}
+      </Words>
+      <Words kind="note">{(item.sources ?? [item.source_no]).map(text.sourceMessage).join(' · ')}</Words>
+      {event && (
+        <>
+          <Field label={text.eventTitle} value={title} onChangeText={setTitle} maxLength={24} />
+          <Field
+            label={text.eventDate}
+            value={date}
+            onChangeText={setDate}
+            placeholder="2026-12-24"
+            keyboardType="numbers-and-punctuation"
+            maxLength={10}
+          />
+        </>
+      )}
+      <Button
+        label={changed ? text.saveEdit : text.confirmCandidate}
+        disabled={busy || (changed && (!title.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(date)))}
+        onPress={() => (changed ? act(item, 'edit', { title: title.trim(), date }) : act(item, 'confirm'))}
+      />
+      <Button kind="plain" label={text.rejectCandidate} disabled={busy} onPress={() => act(item, 'reject')} />
+    </Card>
+  );
+}
+
+function PersonCard({
+  person,
+  others,
+  busy,
+  act,
+  edit,
+  preview
+}: {
+  person: Person;
+  others: Person[];
+  busy: boolean;
+  act: Act;
+  edit: (id: string, body: PersonEdit) => Promise<boolean>;
+  preview: Preview;
+}) {
+  const { id, revision, proposal, state, sources } = person;
+  const color = proposal.profile?.favoriteColor;
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState(proposal.name ?? '');
+  const [alias, setAlias] = useState('');
+  const [favorite, setFavorite] = useState(color ?? '');
+  const [into, setInto] = useState<string>();
+  const target = others.find(other => other.id === into);
+  const label = ({ proposal: { name, aliases, relation } }: Person) =>
+    `${name ?? aliases[0] ?? understanding.unnamed}（${understanding.relations[relation]}）`;
+  return (
+    <Card>
+      <Words>
+        {label(person)}
+        {state === 'ended' ? ` · ${understanding.ended}` : ''}
+      </Words>
+      <Words kind="note">{sources?.length ? understanding.sources(sources) : understanding.manualSource}</Words>
+      {color && (
+        <Words kind="note">
+          {understanding.favoriteColor} · {color}
+        </Words>
+      )}
+      {proposal.aliases.map(alias => (
+        <Button
+          key={alias}
+          kind="plain"
+          label={understanding.removeAlias(alias)}
+          disabled={busy}
+          onPress={() => void edit(id, { action: 'remove_alias', revision, alias })}
+        />
+      ))}
+      {open ? (
+        <>
+          <Field label={understanding.rename} value={name} onChangeText={setName} maxLength={20} />
+          {!!name.trim() && name.trim() !== proposal.name && (
+            <Button
+              label={understanding.save}
+              disabled={busy}
+              onPress={() => void edit(id, { action: 'rename', revision, name: name.trim() })}
+            />
+          )}
+          <Field label={understanding.addAlias} value={alias} onChangeText={setAlias} maxLength={20} />
+          {!!alias.trim() && (
+            <Button
+              label={understanding.save}
+              disabled={busy}
+              onPress={() => void edit(id, { action: 'add_alias', revision, alias: alias.trim() })}
+            />
+          )}
+          <Field
+            label={understanding.favoriteColor}
+            value={favorite}
+            onChangeText={setFavorite}
+            placeholder={understanding.favoriteColorPlaceholder}
+            maxLength={32}
+          />
+          {favorite.trim() !== (color ?? '') && (
+            <Button
+              label={understanding.save}
+              disabled={busy}
+              onPress={() =>
+                void edit(id, {
+                  action: 'update_profile',
+                  revision,
+                  profile: { favoriteColor: favorite.trim() || null }
+                })
+              }
+            />
+          )}
+          {others.length > 0 && (
+            <Choices
+              label={understanding.mergeInto}
+              options={others.map(other => [other.id, label(other)] as const)}
+              value={into}
+              onChange={setInto}
+              disabled={busy}
+            />
+          )}
+          {target && (
+            <Button
+              label={understanding.merge}
+              disabled={busy}
+              onPress={() =>
+                void edit(id, { action: 'merge', revision, into: target.id, intoRevision: target.revision })
+              }
+            />
+          )}
+          {state === 'confirmed' && (
+            <>
+              <Button kind="plain" label={understanding.end} disabled={busy} onPress={() => act(person, 'end')} />
+              <Button
+                kind="plain"
+                label={understanding.withdraw}
+                disabled={busy}
+                onPress={() => act(person, 'withdraw')}
+              />
+            </>
+          )}
+          <Button
+            kind="danger"
+            label={understanding.forget}
+            disabled={busy}
+            onPress={() => preview('people', [], id)}
+          />
+        </>
+      ) : (
+        <Button kind="plain" label={understanding.edit} onPress={() => setOpen(true)} />
+      )}
+    </Card>
+  );
+}
+
+// What goes with it is listed before anything is deleted.
+function Deletion({
+  plan,
+  busy,
+  preview,
+  cancel,
+  confirm
+}: {
+  plan: DeletionPlan;
+  busy: boolean;
+  preview: Preview;
+  cancel: () => void;
+  confirm: (plan: DeletionPlan) => void;
+}) {
+  const all = plan.key === 'all';
+  return (
+    <>
+      <Words kind="title">{text.confirmDelete(plan.item ? text.oneItem : text.names[plan.key])}</Words>
+      <Words>{text.planDescription(plan.facts ?? 0, plan.turns.length, plan.files ?? 0)}</Words>
+      {all && <Words kind="danger">{text.accountDeletionWarning}</Words>}
+      {all && <Words>{own.receivers.more}</Words>}
+      <Words kind="heading">{text.reviewSnippets(!all)}</Words>
+      {plan.fragments.map(({ source, required, snippet }) => (
+        <Toggle
+          key={source}
+          label={`#${source} ${snippet ?? ''}`}
+          value={plan.turns.includes(source)}
+          disabled={busy || required}
+          onChange={on =>
+            preview(plan.key, on ? [...plan.extras, source] : plan.extras.filter(extra => extra !== source), plan.item)
+          }
+        />
+      ))}
+      <Button kind="plain" label={text.cancel} disabled={busy} onPress={cancel} />
+      <Button kind="danger" label={text.confirmDeletion} busy={busy} onPress={() => confirm(plan)} />
+    </>
+  );
+}

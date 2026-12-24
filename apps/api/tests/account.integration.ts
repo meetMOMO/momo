@@ -340,8 +340,9 @@ test('没有任何不经身份验证就能读取或重置账号的入口', async
   const { app, request, session, name } = await local(t);
   const cookie = await session(name(), randomUUID(), true);
   const { id } = await (await request('/conversations', 'POST', {}, cookie)).json();
-  // 未登录即可访问的入口是固定清单：登录、凭一次性回执查删除进度（只返回进度）、模型状态（不含用户数据）。
-  const open = new Set(['POST /login', 'POST /deletions/:id/status', 'GET /model']);
+  // 未登录即可访问的入口是固定清单：登录、用更换令牌换新的一对、凭一次性回执查删除进度（只返回进度）、
+  // 模型状态（不含用户数据）。
+  const open = new Set(['POST /login', 'POST /login/refresh', 'POST /deletions/:id/status', 'GET /model']);
   const params: Record<string, string> = { id, reply: id, client: id };
   const seen = new Set<string>();
   for (const route of app.routes) {
@@ -356,6 +357,9 @@ test('没有任何不经身份验证就能读取或重置账号的入口', async
   }
   for (const label of open) assert.ok(seen.has(label), label);
   assert.ok(seen.has('POST /password'));
+  // 换令牌只认签过名的更换令牌：网页登录用的那串也换不到。
+  const kept = cookie.split('=')[1];
+  for (const refresh of ['x', kept]) assert.equal((await request('/login/refresh', 'POST', { refresh })).status, 401);
   // 回执接口不返回会话或记忆，也不发会话：凭据不对时与账号不存在的结果相同。
   const probe = await request(`/deletions/${randomUUID()}/status`, 'POST', {
     user: 'local:nobody',

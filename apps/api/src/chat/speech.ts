@@ -134,6 +134,19 @@ async function visible(engine: Engine, tx: Transaction, id: string, state: strin
   if (row.config !== config || row.speech_target !== (outside?.target ?? null)) throw new Denied(404);
   return { ...row, outside };
 }
+// For a call, which fetches the sound faster than it plays it (MOMO-US-603): whether the rest may still be heard.
+export const mayGoOn = (engine: Engine, s: Session, id: string) =>
+  authorized(
+    engine.db,
+    s,
+    async tx => {
+      const { rowCount } = await tx.execute(sql`select 1 from audio_requests r join turns t on t.id=r.turn_id
+        join conversations c on c.id=t.conversation_id
+        where r.id=${id} and r.revoked_at is null and t.removed_at is null and c.revoked_at is null`);
+      if (!rowCount) throw new Denied(404);
+    },
+    'share'
+  );
 // A second or so at a time, so that withdrawing consent also stops the rest of a finished recording.
 const sliceBytes = 64 * 1024;
 function played(audio: Uint8Array<ArrayBuffer>) {

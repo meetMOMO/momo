@@ -1,0 +1,139 @@
+import { Redirect, Stack, useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useEffect, useRef } from 'react';
+import { Alert, AppState, FlatList, Pressable, StyleSheet, View } from 'react-native';
+import type { ConversationRecord } from '@meetmomo/momo-contract';
+import { client, drafts, reloadAccount, useApp, visited } from '../src/app.ts';
+import { follow, type Marks } from '../src/events.ts';
+import { devices, own, protection, ui, when } from '../src/text.ts';
+import { Button, Problem, useColors, useWork, Waiting, Words } from '../src/ui.tsx';
+
+// The conversations, new ones first. What was said in them is not shown here.
+export default function Conversations() {
+  const router = useRouter();
+  const colors = useColors();
+  const { account, last } = useApp();
+  const { busy, error, run } = useWork();
+  const seen = useRef<Marks>(undefined);
+  const load = useCallback(() => void run(reloadAccount), [run]);
+  useFocusEffect(
+    useCallback(() => {
+      let stop: (() => void) | undefined;
+      const watch = () => {
+        stop?.();
+        load();
+        stop = follow(client, '/events', {
+          news(news) {
+            if (news.type !== 'account') return;
+            const before = seen.current;
+            seen.current = news.marks;
+            if (before && JSON.stringify(before) !== JSON.stringify(news.marks)) load();
+          },
+          online() {},
+          failed() {}
+        });
+      };
+      if (AppState.currentState !== 'background') watch();
+      const listener = AppState.addEventListener('change', state => {
+        if (state === 'active') watch();
+        else if (state === 'background') stop?.();
+      });
+      return () => {
+        listener.remove();
+        stop?.();
+      };
+    }, [load])
+  );
+  // After a login that had ended by itself, back to where the user was.
+  const back = useRef(last);
+  useEffect(() => {
+    if (!account || !back.current) return;
+    const id = back.current;
+    back.current = undefined;
+    if (account.conversations.some(conversation => conversation.id === id)) router.push(`/chat/${id}`);
+  }, [account, router]);
+  if (account?.onboarding === 'pending') return <Redirect href="/welcome" />;
+
+  const start = () =>
+    void run(async () => {
+      const { id } = await client.call<{ id: string }>('POST', '/conversations');
+      router.push(`/chat/${id}`);
+    });
+  const remove = ({ id }: ConversationRecord) =>
+    Alert.alert(own.remove, ui('removeConfirm'), [
+      { text: devices.cancel, style: 'cancel' },
+      {
+        text: own.remove,
+        style: 'destructive',
+        onPress: () =>
+          void run(async () => {
+            await client.call('DELETE', `/conversations/${id}`);
+            await drafts.write(id);
+            if (last === id) visited(undefined);
+            await reloadAccount();
+          })
+      }
+    ]);
+  const origin = ({ client, name }: ConversationRecord) => name ?? (client ? devices.clients[client] : undefined);
+  return (
+    <>
+      <Stack.Screen
+        options={{
+          title: account?.agent?.name ?? 'Momo',
+          headerRight: () => (
+            <Pressable
+              accessibilityRole="button"
+              hitSlop={12}
+              style={styles.header}
+              onPress={() => router.push('/settings')}
+            >
+              <Words style={{ color: colors.accent }}>{own.settings}</Words>
+            </Pressable>
+          )
+        }}
+      />
+      <FlatList
+        data={account?.conversations ?? []}
+        keyExtractor={({ id }) => id}
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={styles.list}
+        refreshing={false}
+        onRefresh={load}
+        ListHeaderComponent={
+          <View style={styles.top}>
+            <Words kind="note">{protection.notice}</Words>
+            <Button label={ui('newConversation')} busy={busy && !!account} disabled={!account} onPress={start} />
+            <Problem error={error} retry={load} />
+            {!account && !error && <Waiting />}
+          </View>
+        }
+        renderItem={({ item }) => (
+          <View style={[styles.row, { backgroundColor: colors.surface, borderColor: colors.line }]}>
+            <Pressable accessibilityRole="button" style={styles.open} onPress={() => router.push(`/chat/${item.id}`)}>
+              <Words>{when(item.created_at)}</Words>
+              {origin(item) && <Words kind="note">{own.from(origin(item)!)}</Words>}
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${ui('removeConversation')} · ${when(item.created_at)}`}
+              hitSlop={8}
+              style={styles.remove}
+              onPress={() => remove(item)}
+            >
+              <Words kind="note" style={{ color: colors.danger }}>
+                {own.remove}
+              </Words>
+            </Pressable>
+          </View>
+        )}
+      />
+    </>
+  );
+}
+const styles = StyleSheet.create({
+  header: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 4 },
+  list: { padding: 16, gap: 10 },
+  top: { gap: 14, marginBottom: 6 },
+  row: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 14 },
+  open: { flex: 1, padding: 14, gap: 2, minHeight: 48 },
+  remove: { padding: 14, minHeight: 48, justifyContent: 'center' }
+});

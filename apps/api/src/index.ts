@@ -5,6 +5,7 @@ import { health, probeApi, type Stage } from '@meetmomo/momo-probe';
 import { orExit } from '@meetmomo/momo-probe/profile';
 import { composeApi } from './compose.js';
 import { loadConfig } from './config.js';
+import { withVoice } from './voice/socket.js';
 
 type Database = ReturnType<typeof connect>;
 const account = 'synthetic-a';
@@ -55,7 +56,7 @@ if (import.meta.main) {
         () => runProbe(db, mock)
       );
   const composed: ReturnType<typeof composeApi> = composeApi(app, db, config);
-  const server = serve({ fetch: app.fetch, ...config.listen });
+  const server = serve({ ...withVoice(app), ...config.listen });
   for (const signal of ['SIGTERM', 'SIGINT'])
     process.once(signal, async () => {
       server.close();

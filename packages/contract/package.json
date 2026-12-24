@@ -2,7 +2,13 @@
   "name": "@meetmomo/momo-contract",
   "private": true,
   "type": "module",
-  "exports": "./dist/index.js",
+  "exports": {
+    ".": "./dist/index.js",
+    "./api": "./dist/api.js",
+    "./responses": "./dist/responses.js",
+    "./openapi": "./dist/openapi.js",
+    "./voice": "./dist/voice.js"
+  },
   "dependencies": {
     "zod": "4.6.6"
   }

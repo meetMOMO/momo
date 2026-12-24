@@ -7,6 +7,7 @@ import {
   eventContext,
   peopleContext,
   traitLines,
+  proposeTold,
   queueFacts,
   finishAttempt,
   readyTurnUsers,
@@ -43,6 +44,8 @@ import {
   replyLanguage,
   reviewVerdict,
   riskReasons,
+  roomReplies,
+  roomReply,
   ruleIntent,
   ruleOverride,
   screen,
@@ -562,7 +565,8 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     memoryOn,
     storedAgent,
     asked,
-    saved
+    saved,
+    room
   } = await watch.time('context', () =>
     checked(engine, t, async tx => {
       const [row] = (
@@ -592,13 +596,14 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         and removed_at is null and source_no<${t.source_no} and memory_version=${t.memory_version} and data_version=${t.data_version}
         order by source_no desc limit 8`);
       const language = replyLanguage(t.input, languageTail.rows.reverse());
-      const memory = await buildContext(tx, t, !!settings?.memory, at, t.received_timezone, {
+      // What a device in a shared room may not say is never read (MOMO-US-624).
+      const memoryOn = !!settings?.memory && t.recall;
+      const memory = await buildContext(tx, t, memoryOn, at, t.received_timezone, {
         language,
         question: questionText(t.input)
       });
       const factCount = memory.context.length;
       const history = personal ? await localHistory(tx, t, memory, engine.historyChars) : undefined;
-      const memoryOn = !!settings?.memory;
       // Confirmed events are added only for a relevant update, with their ids as deletion dependencies.
       const events = await eventContext(
         tx,
@@ -642,7 +647,12 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
           engine.intent || usesProfile(ruleIntent(t.input) ?? 'other', t.input)
             ? await confirmedTraits(tx, { memory: memoryOn })
             : [],
-        reflect: memoryOn && (!!settings?.reflection || !!settings?.events || !!settings?.people || !!settings?.traits),
+        reflect:
+          !!settings?.memory &&
+          // What a device heard may come from anyone, so it becomes one item that says so, and nothing else.
+          t.remember === 'auto' &&
+          (!!settings.reflection || !!settings.events || !!settings.people || !!settings.traits),
+        room: t.remember === 'auto' ? undefined : roomReply(t.input, t, !!settings?.memory),
         memoryOn,
         storedAgent,
         asked,
@@ -653,6 +663,20 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
   const { vad, tone } = emotion(t.input, relation.vad, at.getTime() - new Date(relation.updated_at).getTime());
   const language = history ? replyLanguage(t.input, history.inputs) : selectedLanguage;
   const persona = personal ? localPersona(relation.agent_version) : version.persona;
+  if (room)
+    return {
+      kind: 'normal',
+      text: roomReplies[language][room],
+      update: {
+        version: relation.version,
+        agentVersion: relation.agent_version,
+        readAt: relation.read_at,
+        persona,
+        vad,
+        at,
+        tone
+      }
+    };
   const ruled = personal ? localReply(t.input, tone, history?.controlInputs ?? history?.inputs) : { tone };
   // Accepted rules first, then the optional model. The label shapes only this reply. A listening request still
   // in force (MOMO-US-005) is an accepted rule: the turn is `vent` without asking the model.
@@ -707,7 +731,12 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
   const rememberedColor =
     memoryOn && storedAgent.companionFavoriteColorSource ? storedAgent.companionFavoriteColor : undefined;
   const choosingCompanionColor =
-    colorRelevant && memoryOn && !storedAgent.favoriteColor && !rememberedColor && memory.comparisonColor === undefined;
+    colorRelevant &&
+    memoryOn &&
+    t.remember === 'auto' &&
+    !storedAgent.favoriteColor &&
+    !rememberedColor &&
+    memory.comparisonColor === undefined;
   const agentForPrompt = {
     name: storedAgent.name,
     description: storedAgent.description,
@@ -856,7 +885,8 @@ async function commit(engine: Engine, t: Turn, candidate: Candidate, timings: Ti
           '{companionFavoriteColorSource}', to_jsonb(${u.companionFavoriteColorSource ?? t.source_no}::int), true)
           where user_id=${t.user_id} and (agent_profile->>'favoriteColor') is null`);
       }
-      if (candidate.memory) {
+      if (candidate.memory && t.remember === 'ask') await proposeTold(tx, t, candidate.memory.stated, engine.clock());
+      if (candidate.memory && t.remember === 'auto') {
         await queueFacts(tx, t, candidate.memory.proposals, engine.clock());
         await applyCorrections(tx, t, candidate.memory.corrections, candidate.memory.timezone);
       }

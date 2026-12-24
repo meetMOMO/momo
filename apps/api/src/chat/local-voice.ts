@@ -136,6 +136,26 @@ async function transcribeOutside(
   return text;
 }
 
+// Who hears a recording. Whoever records names it first, and an agreement with one is none with another.
+export const hearsWith = (engine: Engine) =>
+  engine.transcribe ? 'momo' : (engine.externalTranscription?.service ?? undefined);
+// One utterance of a call (MOMO-US-603). It goes to the same receiver as a recording from the page and stops with the
+// login. The samples are wiped whatever happens.
+export async function hear(engine: Engine, session: Session, samples: Float32Array<ArrayBuffer>, until: AbortSignal) {
+  const own = engine.transcribe;
+  const outside = engine.externalTranscription;
+  const pcm = new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength);
+  try {
+    if (!own && !outside) throw new Denied(404);
+    const signal = AbortSignal.any([until, AbortSignal.timeout(30_000)]);
+    await authorized(engine.db, session, async () => {}, 'share');
+    signal.throwIfAborted();
+    return (own ? await own(pcm, signal) : await transcribeOutside(engine, session, outside!, pcm, signal)).trim();
+  } finally {
+    samples.fill(0);
+  }
+}
+
 type PcmProcessor = (pcm: Uint8Array<ArrayBuffer>, signal: AbortSignal) => Promise<{ text: string } | SpeakerResult>;
 
 async function processPcm(

@@ -476,7 +476,7 @@ export async function removeConversationMemory(tx: Transaction, user: string, co
       or (kind='trait' and not exists(select 1 from memory_sources s where s.item_id=m.id and not s.source_no=any(${nos}))))`)
   ).rows.map(r => r.key);
   await tx.execute(
-    sql`delete from memory_items where user_id=${user} and kind in ('fact','event','habit') and (turn_id in(select id from turns where user_id=${user} and conversation_id=${conversation}) or corrected_by in(select id from turns where user_id=${user} and conversation_id=${conversation}))`
+    sql`delete from memory_items where user_id=${user} and kind in ('fact','event','habit','told') and (turn_id in(select id from turns where user_id=${user} and conversation_id=${conversation}) or corrected_by in(select id from turns where user_id=${user} and conversation_id=${conversation}))`
   );
   await dropSources(tx, user, sources);
   if (sources.length)
