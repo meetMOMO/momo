@@ -571,7 +571,8 @@ function Transcript({
         } while (queued);
       } catch (e) {
         if (abort.signal.aborted) return;
-        if (e instanceof RequestError && [401, 404, 410, 503].includes(e.status)) reset(e.status);
+        // A server that is busy or restarting says 503. That ends nothing: the next read tries again.
+        if (e instanceof RequestError && [401, 404, 410].includes(e.status)) reset(e.status);
         else {
           stopVoice.current('offline');
           setOffline(true);
@@ -712,7 +713,7 @@ function Transcript({
       saveDraft();
     } catch (e) {
       if (signal?.aborted) return;
-      if (e instanceof RequestError && [401, 404, 410, 503].includes(e.status)) {
+      if (e instanceof RequestError && [401, 404, 410].includes(e.status)) {
         if (e.status === 404) handleRemoved();
         else refresh(e.status);
         return;
@@ -1178,6 +1179,7 @@ export default function Chat() {
   }, [menuOpen]);
   useEffect(() => {
     const controller = new AbortController();
+    let retry: number | undefined;
     api<Account>('/conversations', 'GET', undefined, controller.signal)
       .then(data => {
         if (controller.signal.aborted) return;
@@ -1211,6 +1213,12 @@ export default function Chat() {
       })
       .catch(e => {
         if (controller.signal.aborted) return;
+        // The account on the page is only being read again. A server that is busy or restarting does not end it, and
+        // must not cost the text nobody has sent yet.
+        if (accountUser.current !== undefined && !(e instanceof RequestError && e.status < 500)) {
+          retry = window.setTimeout(() => bump(i => i + 1), 4000);
+          return;
+        }
         stopVoice();
         setActiveThreads({});
         setCallThreads({});
@@ -1224,7 +1232,10 @@ export default function Chat() {
         setDrafts({});
         if (!(e instanceof RequestError && e.status === 401)) setError('accountUnavailable');
       });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      clearTimeout(retry);
+    };
   }, [revision, stopVoice]);
   useEffect(() => {
     const bus = new BroadcastChannel(accountChannel);
