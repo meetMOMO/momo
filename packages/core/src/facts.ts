@@ -119,6 +119,20 @@ export function* factClauses(input: string) {
 // Somewhere to stay that is not a city, or a capture that swallowed the words after one (“杭州住了一周”, “杭州三年”).
 const notCity =
   /哪|什么|怎么|昨天|前天|明天|后天|这|那[里儿边个]|^一|[了过着的住很]|[年月天楼路街家]$|附近|旁边|隔壁|对面|楼[上下]|新家|新房|宿舍|公寓|酒店|宾馆|公司|单位|学校|医院|小区|城里|市[区中]|郊区|乡下|农村|海边|家里|别处|外[地面]|[国海]外|[吗呢么吧]$/;
+// A date, a time of day or a holiday where a city could stand: “我搬到下周六了” puts off a move, and
+// “不是下周六，是下周日” corrects a date. Place names share these characters (周口, 毕节, 四日市, 国庆镇), so match whole words.
+const timeWord = new RegExp(
+  [
+    '(?:周|星期|礼拜)[一二三四五六日天末]',
+    '[上下本这]个?(?:周|星期|礼拜|月)|[一二三四五六两几]个?(?:周|星期|礼拜)$',
+    '[今明昨后前]天|[今明去前后]年|年[初中底末前后]|月[初中底末]|[上中下]旬|[以之]后',
+    '[今明昨当]晚|[今明]早|[早晚]上|[上中下]午|凌晨|清晨|早晨|傍晚|半夜|夜里',
+    '^[正一二三四五六七八九十]+月|^初[一二三四五六七八九十]|十[一二三四五六七八九]?日$',
+    '[一二三四五六七八九十两几][点号](?:$|[半钟整一二三四五六七八九十前])',
+    '[暑寒]假|假期|学期|季度',
+    '^(?:元旦|春节|元宵|除夕|清明|端午|中秋|国庆|圣诞|冬至|夏至|七夕|重阳|平安夜|双?十一|五一|情人|劳动|儿童)节?(?:[前后]|假)?$'
+  ].join('|')
+);
 // A loose recent date still counts from this message, like “我搬到杭州了” without a date.
 const recently = '(?:这|上)个?(?:周|星期|礼拜|月)|本周|本月|前几天|前两天|前阵子|前段时间|这几天|今天|最近';
 const residence = new RegExp(
@@ -204,11 +218,23 @@ export function proposals(
     )
       continue;
     const city = text.match(residence)?.[1];
-    if (city && !notCity.test(city) && !movedAgain.test(input.slice(input.indexOf(city) + city.length)))
+    if (
+      city &&
+      !notCity.test(city) &&
+      !timeWord.test(city) &&
+      !movedAgain.test(input.slice(input.indexOf(city) + city.length))
+    )
       result.set('city', { key: 'city', value: city, ends: null });
     // “我家在成都” can also mean a home town, so it only fills a gap and never ends a known residence.
     const home = text.match(homeCity)?.[1];
-    if (home && !currentCity && !result.has('city') && !notCity.test(home) && !elsewhere.test(input))
+    if (
+      home &&
+      !currentCity &&
+      !result.has('city') &&
+      !notCity.test(home) &&
+      !timeWord.test(home) &&
+      !elsewhere.test(input)
+    )
       result.set('city', { key: 'city', value: home, ends: null });
     const name = declaredName(text);
     if (name) result.set('name', { key: 'name', value: name, ends: null });
@@ -296,7 +322,8 @@ export function corrections(input: string, at: Date, timezone?: string | null): 
   if (/如果|假如|朋友|他说|她说|[?？]/.test(text)) return [];
   for (const pattern of misstated) {
     const m = text.match(pattern);
-    if (m && m[1] !== m[2]) return [{ kind: 'value', wrong: m[1]!, value: m[2]! }];
+    // Any short phrase fits. Only the new value is checked, so a date stored as a city earlier can still be repaired.
+    if (m && m[1] !== m[2] && !timeWord.test(m[2]!)) return [{ kind: 'value', wrong: m[1]!, value: m[2]! }];
   }
   if (!timezone) return [];
   const numbered = text.match(numberedMove);
