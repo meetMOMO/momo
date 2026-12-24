@@ -130,17 +130,19 @@ pnpm test:projection
 
 API 启动时由 [`config.ts`](../apps/api/src/config.ts) 校验全部环境变量，非法值直接拒绝启动，不会静默回退。除已有的 `MOMO_*` 与 `OPENAI_*` 外，可选项如下：
 
-| 变量                                      | 默认                                            | 作用                                                                                                    |
-| ----------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `DATABASE_POOL_MAX`                       | API 10，Worker 4                                | 每个进程的数据库连接数                                                                                  |
-| `PORT`、`LISTEN_HOST`                     | 3000、所有网卡                                  | 监听的端口和地址。容器里不用改，直接在本机运行时设 `LISTEN_HOST=127.0.0.1`                              |
-| `MOMO_OLLAMA_ORIGIN`、`MOMO_OLLAMA_MODEL` | `http://host.docker.internal:11434`、`qwen3:8b` | 本机聊天模型的地址和标签                                                                                |
-| `MOMO_RECHECK_MS`                         | 250                                             | 在途模型调用复查授权的间隔                                                                              |
-| `MOMO_LATENCY_P95_MS`                     | 5000                                            | Worker 监控的单轮 P95 告警线，开发机可放宽                                                              |
-| `MOMO_EXTRACT_MODEL`                      | 空（只用规则候选）                              | Worker 提出人物和画像候选的本机模型                                                                     |
-| `MOMO_UNDERSTAND_TRIAL`                   | false                                           | 允许未通过 209 的意图或抽取模型在开发机和调试服务器上试用（仅合成数据）                                 |
-| `MOMO_EXTRACT_TIMEOUT_MS`                 | 15000                                           | 抽取模型超时，开发机上 `qwen3:8b` 需 6–16 秒                                                            |
-| `MOMO_BUILD`                              | 空（记为 `dev`）                                | 构建名，写入每条回复，回复反馈按它分列计数。例如 `MOMO_BUILD=$(git rev-parse --short HEAD) pnpm dev:up` |
+| 变量                                      | 默认                                            | 作用                                                                                                                                                                |
+| ----------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_POOL_MAX`                       | API 10，Worker 4                                | 每个进程的数据库连接数                                                                                                                                              |
+| `PORT`、`LISTEN_HOST`                     | 3000、所有网卡                                  | 监听的端口和地址。容器里不用改，直接在本机运行时设 `LISTEN_HOST=127.0.0.1`                                                                                          |
+| `MOMO_OLLAMA_ORIGIN`、`MOMO_OLLAMA_MODEL` | `http://host.docker.internal:11434`、`qwen3:8b` | 本机聊天模型的地址和标签                                                                                                                                            |
+| `MOMO_RECHECK_MS`                         | 250                                             | 在途模型调用复查授权的间隔                                                                                                                                          |
+| `MOMO_LATENCY_P95_MS`                     | 5000                                            | Worker 监控的单轮 P95 告警线，开发机可放宽                                                                                                                          |
+| `MOMO_EXTRACT_MODEL`                      | 空（只用规则候选）                              | Worker 提出人物和画像候选的本机模型                                                                                                                                 |
+| `MOMO_UNDERSTAND_TRIAL`                   | false                                           | 允许未通过 209 的意图或抽取模型在开发机和调试服务器上试用（仅合成数据）                                                                                             |
+| `MOMO_EXTRACT_TIMEOUT_MS`                 | 15000                                           | 抽取模型超时，开发机上 `qwen3:8b` 需 6–16 秒                                                                                                                        |
+| `MOMO_RECALL_MODEL`                       | 空（只按相同的词找）                            | 用户换了说法时，从已确认条目的清单里挑出相关几条的本机模型，见[故事 118](../requirements/stories/memory/MOMO-US-118-reworded-recall.md)。没有模型达到要求前不要打开 |
+| `MOMO_RECALL_TIMEOUT_MS`                  | 1000                                            | 上一项的超时，到时间就只用按相同的词找到的结果                                                                                                                      |
+| `MOMO_BUILD`                              | 空（记为 `dev`）                                | 构建名，写入每条回复，回复反馈按它分列计数。例如 `MOMO_BUILD=$(git rev-parse --short HEAD) pnpm dev:up`                                                             |
 
 #### 每一步用哪个模型
 
@@ -371,7 +373,7 @@ pnpm nx run @meetmomo/momo:audit-requirements
 - 构建 API 镜像后运行 `node scripts/review/memory-check.mjs`。它先输出[样本](review/memory-cases.mjs)摘要与四项门槛，再在独立数据库运行 100 组跨会话更正、结束和遗忘。输出按类型计数并保留失败编号及阶段。仅对首次未用于调参的结果作独立评估，后续复跑用于回归。见[首轮记录](../requirements/plans/2026-12-17-evaluation.md#新的跨会话记忆样本)。
 - `pnpm observe:start` 从首个真实时间样本起每小时运行一次，满 168 小时结束采样。`pnpm observe:report` 查看记录，`pnpm observe:stop` 停止独立项目并保留卷。主开发库和 Cloudflare 预览不参与采样。
 - 本机调试问候时使用 `MOMO_GREETING=synthetic pnpm dev:up`。单独调试语音时使用 `MOMO_SPEECH=synthetic docker compose --profile speech up -d --build --wait`。再在页面中授权对应渠道。运行 `docker compose --profile speech down`，随后 `pnpm dev:up` 恢复两个渠道默认关闭的环境。切勿向测试服务提交真实用户数据。
-- 换回复模型前后，用 `node scripts/live-diagnostic.mjs recheck` 问同一批题，加 `--models=env` 改用 [408](../requirements/stories/server/MOMO-US-408-model-routing.md) 的设置。付费前会显示条数和费用，填对 `--pay=<条数>` 才开始。命令见[故事 409](../requirements/stories/server/MOMO-US-409-external-eval.md#怎么跑)。
+- 换回复模型前后，用 `node scripts/live-diagnostic.mjs recheck` 问同一批题，加 `--models=env` 改用 [408](../requirements/stories/server/MOMO-US-408-model-routing.md) 的设置。付费前会显示条数和费用，填对 `--pay=<条数>` 才开始。`replay` 按七个日期回放记忆。命令见[故事 409](../requirements/stories/server/MOMO-US-409-external-eval.md#怎么跑)。
 
 ### 分别调整 API 和 Worker 的 CPU 配额
 

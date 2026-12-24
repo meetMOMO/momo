@@ -157,6 +157,38 @@ test('118.5 · 忘记、撤回、结束、过期和别的账号的内容不进�
   assert.equal(lists.length, count, 'no list is made');
 });
 
+test('118.6 · 住址和称呼换个说法问，开着和关着它的结果一样：现在的只有当前值，问到以前才有以前的', async t => {
+  const { a, say, send, plans, picks, lists, engine } = await setup(t);
+  await plans([['参加面试', 1]]);
+  for (const fact of ['我叫小雨', '我住在苏州', '我搬到杭州了', '以后叫我阿宁']) await say(fact);
+  picks('面试');
+  const picker = engine.recall;
+  const asked = async (input: string) => {
+    const seen = [];
+    for (const recall of [undefined, picker]) {
+      engine.recall = recall;
+      const { reply, prompt } = await send(input, await a.create());
+      const facts = prompt.context.filter(line => !line.includes('面试'));
+      seen.push({ reply: reply.reply, facts, name: prompt.userName });
+    }
+    return seen as [any, any];
+  };
+  for (const input of ['我如今在哪座城市落脚来着', '我现在是哪里人了', '我现在住哪', '你该怎么喊我']) {
+    const [off, on] = await asked(input);
+    assert.deepEqual(on, off, input);
+    assert.doesNotMatch(JSON.stringify(on), /苏州|小雨/, input);
+    if (input === '我现在住哪') assert.match(JSON.stringify(on), /杭州/);
+  }
+  for (const input of ['我以前住哪', '搬家之前我在哪个城市']) {
+    const [off, on] = await asked(input);
+    assert.deepEqual(on, off, input);
+    if (input === '我以前住哪') assert.match(JSON.stringify(on), /苏州/);
+  }
+  // What counts by date is never put to the picker.
+  assert.ok(lists.length);
+  assert.doesNotMatch(JSON.stringify(lists.map(list => list.titles)), /苏州|杭州|小雨|阿宁/);
+});
+
 test('118.7 · 超时、出错或编号不在清单里时回复照常，记录里没有内容', async t => {
   const s = await setup(t);
   const { a, send, plans, logged } = s;
