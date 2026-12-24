@@ -62,7 +62,6 @@ function names(language: UiLanguage, hosted: boolean) {
     memory: memoryCopy[language],
     people: peopleCopy[language],
     devices: devicesCopy[language],
-
     feedback: feedbackCopy[language],
     phone: phoneNames[language]
   };
@@ -84,6 +83,8 @@ function zh(setup: ProductSetup): Answers {
   // A Latin name has a space on the side that touches Chinese.
   const around = (name: string) => `${spaced(name)}${/[!-~]$/.test(name) ? ' ' : ''}`;
   const replies = setup.replies.length ? list(setup.replies) : '';
+  // On a server the model does not run on the user's computer.
+  const ownModel = hosted ? ' Momo 自己的模型' : '这台电脑上的模型';
   const outside = outsideServices(setup);
   const onPhone = (text: string) => (hosted ? `手机 App 里${text}` : '');
   const page = `「${memory.title}」`;
@@ -95,9 +96,9 @@ function zh(setup: ProductSetup): Answers {
   const aloud = speech.length ? `打开朗读后，要读的文字会发给${list(speech).trimEnd()}。` : '';
   return {
     kept: `长期记忆一开始是关着的，关着时什么都不记。打开后，我会记你明确说出的居住地、称呼、喜好、喜欢的颜色、找房和求职近况，其他事对我说「帮我记住」也会记下来。有日期的安排、交流习惯、身边的人和生活习惯要再单独打开，而且你确认后我才会用。健康、财务这类敏感信息不保存。记了什么，都能在${page}里看到。`,
-    stored: `账号、聊天和记忆都存在${hosted ? ' Momo 的服务器上' : '这台电脑的数据库里'}。${replies ? `回复是${replies}写的，你的消息会发给它，它会按自己的规则保留一份。` : '回复也由这台电脑上的模型写，不发到外面。'}`,
-    retention: `聊天原文最多保留 90 天，到期自动清掉。已经记下的事会留着，直到你忘记它或删除数据。${hosted ? '服务器的备份会晚一些，等旧备份过期才清掉。' : ''}想早点删，可以在会话里点「${ui.removeConversation}」，或者在${page}里点「${memory.deleteAll}」。`,
-    receivers: `${replies ? `你的消息、最近几轮对话和用得上的记忆会发给${replies}，用来写回复。` : '回复由这台电脑上的模型写，聊天内容不发给别人。'}${hearing ? voice : ''}${aloud}${outside.length ? '它们会按自己的规则保留收到的内容，Momo 删不掉那一份。' : ''}`,
+    stored: `账号、聊天和记忆都存在${hosted ? ' Momo 的服务器上' : '这台电脑的数据库里'}。${replies ? `写回复时，你的消息会发给${replies.trimEnd()}，对方会按自己的规则保留一份。` : `回复也由${ownModel}写，写回复时不会把聊天发到外面。`}`,
+    retention: `聊天原文最多保留 90 天，到期自动清掉。已经记下的事会留着，直到你忘记它，或者删掉说起它的那次会话。${hosted ? '服务器的备份会晚一些，等旧备份过期才清掉。' : ''}想早点删，可以在会话里点「${ui.removeConversation}」，或者在${page}里点「${memory.deleteAll}」。${onPhone(`在会话列表点「${phone.remove}」，或者在${page}里点「${phone.deleteAll}」。`)}`,
+    receivers: `${replies ? `你的消息、最近几轮对话和用得上的记忆会发给${replies}，用来写回复。` : `回复由${ownModel}写，写回复时聊天内容不发给别人。`}${hearing ? voice : ''}${aloud}${outside.length ? '它们会按自己的规则保留收到的内容，Momo 删不掉那一份。' : ''}`,
     readers: `${
       !hosted
         ? '聊天存在这台电脑里，没有人工值守，别的账号看不到。'
@@ -108,19 +109,19 @@ function zh(setup: ProductSetup): Answers {
     recordings: `${voice}${aloud}`,
     training: `Momo 不用你的聊天训练模型。只有你在反馈里勾选了「${feedback.improve}」，那条说明才会用来改进，不带聊天内容。${replies ? `聊天内容会发给${replies}写回复，对方怎么用以它的规则为准，我没法替它保证。` : ''}`,
     memory_on: `打开${page}，勾选「${memory.allowLongTerm}」。只记打开以后的新消息，不会回头读以前的对话。安排、习惯和身边的人要再单独勾选。${onPhone(`从「${phone.settings}」进${page}。`)}`,
-    memory_off: `打开${page}，取消勾选「${memory.allowLongTerm}」，马上就不再读取和记录。已经记下的不会自动删掉，想删可以逐类点「${kindOfFact('zh-CN')}」。${onPhone(`从「${phone.settings}」进${page}。`)}`,
-    forget_one: `打开${page}，找到那一项，点「${kindOfFact('zh-CN')}」。让我记住的事点「${memory.notes.forget}」，安排和习惯点「${memory.withdrawCandidate}」，家人朋友在「${people.people}」里逐个忘记。相关的对话会一起删掉，确认前会列给你看，删了就找不回来。如果是我记错了，直接在聊天里告诉我正确的就行，比如「我搬到杭州了」。`,
-    erase_chat: `打开要删的会话，在菜单里点「${ui.removeConversation}」再确认。里面的消息，还有从里面记下的事，会一起删掉，找不回来。${onPhone(`在会话列表点「${phone.remove}」。`)}想一次删掉所有东西，在${page}里点「${memory.deleteAll}」。`,
-    erase_all: `打开${page}，点「${memory.deleteAll}」，看清楚范围后点「${memory.confirmDeletion}」。聊天、记忆和账号会一起删掉，所有窗口都会退出，删了就找不回来。想留一份，先点「${memory.createExport}」。${onPhone(`这个按钮叫「${phone.deleteAll}」。`)}${outside.length ? `已经发给${list(outside)}的内容按对方的规则保留，Momo 删不掉。` : ''}`,
-    export: `打开${page}，点「${memory.createExport}」，准备好以后点「${memory.downloadExport}」。文件里有你的聊天和记忆，请自己保管好。${onPhone(`点「${memory.createExport}」，准备好后选存到哪里。`)}`,
-    password: `在菜单里点「${account.password.open}」，填当前口令，再填两次新口令，至少 8 位。改好后，其他窗口、手机和设备都要重新登录。${onPhone(`在「${phone.settings}」里。`)}`,
-    lost_password: `在登录页点「${account.forgot.open}」。${account.forgot.lines[0]}${account.forgot.lines[1]}`,
+    memory_off: `打开${page}，取消勾选「${memory.allowLongTerm}」，马上就不再读取和记录。已经记下的不会自动删掉，但关掉后页面不再显示它们。想删的话，先逐类点「${kindOfFact('zh-CN')}」，再关掉。已经关了就重新打开，删完再关。${onPhone(`从「${phone.settings}」进${page}。`)}`,
+    forget_one: `打开${page}，找到那一项，点「${kindOfFact('zh-CN')}」，这一类会全部忘掉。让我记住的事点「${memory.notes.forget}」，家人朋友点「${people.forget}」，生活习惯点「${people.forgetTrait}」。相关的对话会一起删掉，确认前会列给你看，删了就找不回来。安排和交流习惯点「${memory.withdrawCandidate}」，点了马上不再用，但聊天原文和这条记录还在，要彻底删掉就删除那次会话。这些按钮在长期记忆打开时才有。${onPhone(`「${people.forget}」在「${people.edit}」里面。`)}如果是我记错了，直接在聊天里告诉我正确的就行，比如「我搬到杭州了」。`,
+    erase_chat: `删除 Momo 里的聊天，先打开那次会话，在菜单里点「${ui.removeConversation}」再确认。里面的消息，还有从里面记下的事，会一起删掉，找不回来。${onPhone(`在会话列表点「${phone.remove}」。`)}想一次删掉所有东西，在${page}里点「${memory.deleteAll}」${hosted ? `，手机 App 里叫「${phone.deleteAll}」` : ''}。`,
+    erase_all: `删除你在 Momo 的全部数据，要打开${page}，点「${memory.deleteAll}」，看清楚范围后点「${memory.confirmDeletion}」。聊天、记忆和账号会一起删掉，所有窗口都会退出，删了就找不回来。想留一份，先点「${memory.createExport}」。${onPhone(`这个按钮叫「${phone.deleteAll}」。`)}${outside.length ? `已经发给${list(outside)}的内容按对方的规则保留，Momo 删不掉。` : ''}`,
+    export: `导出你在 Momo 的数据，要打开${page}，点「${memory.createExport}」，准备好以后点「${memory.downloadExport}」。文件里有你的聊天和记忆，请自己保管好。${onPhone(`点「${memory.createExport}」，准备好后选存到哪里。`)}`,
+    password: `改 Momo 的登录口令，在菜单里点「${account.password.open}」，填当前口令，再填两次新口令，至少 8 位。改好后，其他窗口和手机都要重新登录，小智设备要重新绑定。${onPhone(`在「${phone.settings}」里。`)}`,
+    lost_password: `忘了 Momo 的口令，在登录页点「${account.forgot.open}」。${account.forgot.lines[0]}${account.forgot.lines[1]}`,
     logout: `点聊天页上的「${protection.entry}」，再点「${protection.panel.logout}」。菜单最下面也能退出。${onPhone(`在「${phone.settings}」最下面。`)}退出后聊天和记忆都还在。`,
-    devices: `在菜单里点「${devices.open}」，能看到登录了这个账号的网页、手机和小智设备。不要的点「${devices.stop}」，几秒内就用不了了。${onPhone(`在「${phone.settings}」里。`)}手机丢了的话，再点「${account.password.open}」换个口令更稳妥。`,
-    agent: `在菜单里点「${ui.agentSettings}」，可以改名字、角色介绍、说话风格${speech.length ? '和朗读音色' : ''}，保存后从下一条回复开始生效。${hosted ? '手机 App 里还不能改，要在网页上改。' : ''}`,
-    complaint: `点聊天页上的「${protection.entry}」，写下遇到的问题，提交后会得到一个编号。${hosted ? '工作人员处理完会在那里答复你。' : '这里是本机测试环境，没有人值守处理。'}只是对某条回复不满意，也可以点那条回复下面的「${feedback.open}」。`,
-    close_account: `注销账号就是删除全部数据。打开${page}，点「${memory.deleteAll}」，再点「${memory.confirmDeletion}」。聊天、记忆和账号会一起删掉，不能恢复。想留一份，先点「${memory.createExport}」。${onPhone(`这个按钮叫「${phone.deleteAll}」。`)}`,
-    unknown: `这个我不清楚，不想乱说。${hosted ? `你可以在「${protection.entry}」里写下来问工作人员，也可以问邀请你的人。` : '你可以问给你这个测试环境的人。'}`
+    devices: `在菜单里点「${devices.open}」，能看到登录了这个账号的网页、手机和小智设备。不要的登录点「${devices.stop}」，小智设备点「${devices.unlink}」，再确认一次，几秒内就用不了了。你正在用的这个不能在这里停，要退出登录。${onPhone(`在「${phone.settings}」里。`)}手机丢了的话，再点「${account.password.open}」换个口令更稳妥。`,
+    agent: `在菜单里点「${ui.agentSettings}」，可以改名字、角色介绍、说话风格${speech.length ? '和朗读音色' : ''}，保存后从下一条回复开始生效。${speech.some(s => s !== 'own') ? '朗读音色选好就生效，不用再保存。' : ''}${hosted ? '手机 App 里还不能改，要在网页上改。' : ''}`,
+    complaint: `点聊天页上的「${protection.entry}」，写下遇到的问题，提交后会得到一个编号。${onPhone(`在「${phone.settings}」里点「${protection.entry}」。`)}${hosted ? '工作人员处理完会在那里答复你。' : '这里是本机测试环境，没有人值守处理。'}只是对某条回复不满意，也可以点那条回复下面的「${feedback.open}」。`,
+    close_account: `注销 Momo 账号就是删除你在这里的全部数据。打开${page}，点「${memory.deleteAll}」，再点「${memory.confirmDeletion}」。聊天、记忆和账号会一起删掉，不能恢复。想留一份，先点「${memory.createExport}」。${onPhone(`这个按钮叫「${phone.deleteAll}」。`)}`,
+    unknown: `这个我不清楚，不想乱说。${hosted ? `你可以在「${protection.entry}」里写下来问工作人员，也可以问邀请你的人。手机 App 里这个入口在「${phone.settings}」里。` : '你可以问给你这个测试环境的人。'}`
   };
 }
 function en(setup: ProductSetup): Answers {
@@ -132,6 +133,7 @@ function en(setup: ProductSetup): Answers {
   };
   const upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
   const replies = list(setup.replies);
+  const ownModel = hosted ? 'Momo’s own model' : 'a model on this computer';
   const outside = outsideServices(setup);
   const onPhone = (text: string) => (hosted ? ` In the phone app, ${text}` : '');
   const page = `“${memory.title}”`;
@@ -143,9 +145,9 @@ function en(setup: ProductSetup): Answers {
   const aloud = speech.length ? ` If you turn on reading aloud, the text to be read is sent to ${list(speech)}.` : '';
   return {
     kept: `Long-term memory starts off, and nothing is remembered while it is off. Once it is on, I remember facts you state clearly: your city, name, hobbies, favorite color, and home or job search. For anything else, say “remember that …”. Dated plans, conversation habits, people around you and daily habits each need their own switch, and I use them only after you confirm. Sensitive information such as health or finances is not kept. You can see everything under ${page}.`,
-    stored: `Your account, chats and memory are stored ${hosted ? 'on Momo’s server' : 'in the database on this computer'}. ${replies ? `Replies are written by ${replies}, which receives your messages and keeps a copy under its own rules.` : 'Replies are written by a model on this computer too, so nothing is sent out.'}`,
-    retention: `The text of your chats is kept for at most 90 days and then cleared automatically. Things I have remembered stay until you forget them or delete your data.${hosted ? ' Copies in the server’s backups go a little later, when the old backups expire.' : ''} To delete sooner, use “${ui.removeConversation}” in a conversation, or “${memory.deleteAll}” under ${page}.`,
-    receivers: `${replies ? `Your messages, the last few turns and any memory that applies are sent to ${replies} to write the replies.` : 'Replies are written by a model on this computer, and your chats are not sent to anyone.'}${hearing ? ` ${voice}` : ''}${aloud}${outside.length ? ' They keep what they receive under their own rules, and Momo cannot delete that copy.' : ''}`,
+    stored: `Your account, chats and memory are stored ${hosted ? 'on Momo’s server' : 'in the database on this computer'}. ${replies ? `To write a reply, your messages are sent to ${replies}, which keeps a copy under its own rules.` : `Replies are written by ${ownModel} too, so your chats are not sent out for that.`}`,
+    retention: `The text of your chats is kept for at most 90 days and then cleared automatically. Things I have remembered stay until you forget them or delete the conversation you said them in.${hosted ? ' Copies in the server’s backups go a little later, when the old backups expire.' : ''} To delete sooner, use “${ui.removeConversation}” in a conversation, or “${memory.deleteAll}” under ${page}.${onPhone(`tap “${phone.remove}” in the list of conversations, or “${phone.deleteAll}” under ${page}.`)}`,
+    receivers: `${replies ? `Your messages, the last few turns and any memory that applies are sent to ${replies} to write the replies.` : `Replies are written by ${ownModel}, and your chats are not sent to anyone for that.`}${hearing ? ` ${voice}` : ''}${aloud}${outside.length ? ' They keep what they receive under their own rules, and Momo cannot delete that copy.' : ''}`,
     readers: `${
       !hosted
         ? 'Your chats stay on this computer, no human is monitoring them, and other accounts cannot see them.'
@@ -156,19 +158,19 @@ function en(setup: ProductSetup): Answers {
     recordings: `${voice}${aloud}`,
     training: `Momo does not train models on your chats. Only if you tick “${feedback.improve}” when giving feedback is that note used to improve Momo, without the conversation.${replies ? ` Your chats are sent to ${replies} to write replies. How it uses them follows its own rules, and I can’t vouch for that.` : ''}`,
     memory_on: `Open ${page} and tick “${memory.allowLongTerm}”. Only messages after that are remembered, never earlier conversations. Plans, habits and people each have their own switch.${onPhone(`open ${page} from “${phone.settings}”.`)}`,
-    memory_off: `Open ${page} and untick “${memory.allowLongTerm}”. Reading and recording stop at once. What is already remembered is not deleted by itself. To delete it, use “${kindOfFact('en')}” for each kind.${onPhone(`open ${page} from “${phone.settings}”.`)}`,
-    forget_one: `Open ${page}, find the item and choose “${kindOfFact('en')}”. For plans and habits choose “${memory.withdrawCandidate}”, and forget people one at a time under “${people.people}”. Related messages are deleted with it. You see them before you confirm, and they cannot be recovered. If I got something wrong, just tell me the right thing in chat, such as “I moved to Hangzhou”.`,
-    erase_chat: `Open the conversation, choose “${ui.removeConversation}” in the menu and confirm. Its messages and anything remembered from them are deleted together and cannot be recovered.${onPhone(`tap “${phone.remove}” in the list of conversations.`)} To delete everything at once, use “${memory.deleteAll}” under ${page}.`,
-    erase_all: `Open ${page}, choose “${memory.deleteAll}”, check what is included and choose “${memory.confirmDeletion}”. Your chats, memory and account are deleted together, every window is signed out, and none of it can be recovered. To keep a copy, choose “${memory.createExport}” first.${onPhone(`the button is called “${phone.deleteAll}”.`)}${outside.length ? ` What was already sent to ${list(outside)} is kept under their own rules, and Momo cannot delete it there.` : ''}`,
-    export: `Open ${page}, choose “${memory.createExport}”, and when it is ready choose “${memory.downloadExport}”. The file holds your chats and memory, so keep it somewhere safe.${onPhone(`choose “${memory.createExport}”, then pick where to save it.`)}`,
-    password: `Choose “${account.password.open}” in the menu, enter your current password, then the new one twice, at least 8 characters. Other windows, phones and devices have to log in again afterwards.${onPhone(`it is under “${phone.settings}”.`)}`,
-    lost_password: `On the login page choose “${account.forgot.open}”. ${account.forgot.lines[0]} ${account.forgot.lines[1]}`,
+    memory_off: `Open ${page} and untick “${memory.allowLongTerm}”. Reading and recording stop at once. What is already remembered is not deleted by itself, but the page no longer shows it while memory is off. To delete it, use “${kindOfFact('en')}” for each kind first and then switch memory off. If it is off already, turn it on again, delete, and switch it off.${onPhone(`open ${page} from “${phone.settings}”.`)}`,
+    forget_one: `Open ${page}, find the item and choose “${kindOfFact('en')}”, which forgets everything of that kind. For something you asked me to remember choose “${memory.notes.forget}”, for a person “${people.forget}”, and for a daily habit “${people.forgetTrait}”. Related messages are deleted with it. You see them before you confirm, and they cannot be recovered. For plans and conversation habits, “${memory.withdrawCandidate}” makes me stop using them at once. The chat text and the entry stay, and to remove those, delete that conversation. These buttons are there only while long-term memory is on.${onPhone(`“${people.forget}” is behind “${people.edit}”.`)} If I got something wrong, just tell me the right thing in chat, such as “I moved to Hangzhou”.`,
+    erase_chat: `To delete a chat in Momo, open the conversation, choose “${ui.removeConversation}” in the menu and confirm. Its messages and anything remembered from them are deleted together and cannot be recovered.${onPhone(`tap “${phone.remove}” in the list of conversations.`)} To delete everything at once, use “${memory.deleteAll}” under ${page}${hosted ? `, which the phone app calls “${phone.deleteAll}”` : ''}.`,
+    erase_all: `To delete all your data in Momo, open ${page}, choose “${memory.deleteAll}”, check what is included and choose “${memory.confirmDeletion}”. Your chats, memory and account are deleted together, every window is signed out, and none of it can be recovered. To keep a copy, choose “${memory.createExport}” first.${onPhone(`the button is called “${phone.deleteAll}”.`)}${outside.length ? ` What was already sent to ${list(outside)} is kept under their own rules, and Momo cannot delete it there.` : ''}`,
+    export: `To export your data from Momo, open ${page}, choose “${memory.createExport}”, and when it is ready choose “${memory.downloadExport}”. The file holds your chats and memory, so keep it somewhere safe.${onPhone(`choose “${memory.createExport}”, then pick where to save it.`)}`,
+    password: `To change your Momo password, choose “${account.password.open}” in the menu, enter your current password, then the new one twice, at least 8 characters. Other windows and phones have to log in again afterwards, and Xiaozhi devices have to be linked again.${onPhone(`it is under “${phone.settings}”.`)}`,
+    lost_password: `If you forgot your Momo password, choose “${account.forgot.open}” on the login page. ${account.forgot.lines[0]} ${account.forgot.lines[1]}`,
     logout: `Choose “${protection.entry}” on the chat page, then “${protection.panel.logout}”. You can also log out at the bottom of the menu.${onPhone(`it is at the bottom of “${phone.settings}”.`)} Your chats and memory stay.`,
-    devices: `Choose “${devices.open}” in the menu to see the pages, phones and Xiaozhi devices logged in to this account. Choose “${devices.stop}” for any you don’t want, and it stops working within seconds.${onPhone(`it is under “${phone.settings}”.`)} If you lost a phone, it is safer to use “${account.password.open}” as well.`,
-    agent: `Choose “${ui.agentSettings}” in the menu. You can change the name, the profile, the speaking style${speech.length ? ' and the voice' : ''}. Saved changes apply from the next reply.${hosted ? ' The phone app can’t change them yet, so please use the page.' : ''}`,
-    complaint: `Choose “${protection.entry}” on the chat page and describe the problem. You get a reference number when you submit. ${hosted ? 'Staff answer you there once they have handled it.' : 'This is a local test environment, so nobody is on duty to handle it.'} If it is only about one reply, you can also use “${feedback.open}” under that reply.`,
-    close_account: `Closing the account means deleting all your data. Open ${page}, choose “${memory.deleteAll}”, then “${memory.confirmDeletion}”. Your chats, memory and account are deleted together and cannot be recovered. To keep a copy, choose “${memory.createExport}” first.${onPhone(`the button is called “${phone.deleteAll}”.`)}`,
-    unknown: `I don’t know that, and I don’t want to guess. ${hosted ? `You can write it down under “${protection.entry}” to ask the staff, or ask the person who invited you.` : 'You can ask whoever gave you this test environment.'}`
+    devices: `Choose “${devices.open}” in the menu to see the pages, phones and Xiaozhi devices logged in to this account. For a login you don’t want choose “${devices.stop}”, for a Xiaozhi device “${devices.unlink}”, and confirm. It stops working within seconds. The one you are using now can’t be stopped there, so log out instead.${onPhone(`it is under “${phone.settings}”.`)} If you lost a phone, it is safer to use “${account.password.open}” as well.`,
+    agent: `Choose “${ui.agentSettings}” in the menu. You can change the name, the profile, the speaking style${speech.length ? ' and the voice' : ''}. Saved changes apply from the next reply.${speech.some(s => s !== 'own') ? ' A voice applies as soon as you pick it, without saving.' : ''}${hosted ? ' The phone app can’t change them yet, so please use the page.' : ''}`,
+    complaint: `Choose “${protection.entry}” on the chat page and describe the problem. You get a reference number when you submit.${onPhone(`choose “${protection.entry}” under “${phone.settings}”.`)} ${hosted ? 'Staff answer you there once they have handled it.' : 'This is a local test environment, so nobody is on duty to handle it.'} If it is only about one reply, you can also use “${feedback.open}” under that reply.`,
+    close_account: `Closing your Momo account means deleting all your data here. Open ${page}, choose “${memory.deleteAll}”, then “${memory.confirmDeletion}”. Your chats, memory and account are deleted together and cannot be recovered. To keep a copy, choose “${memory.createExport}” first.${onPhone(`the button is called “${phone.deleteAll}”.`)}`,
+    unknown: `I don’t know that, and I don’t want to guess. ${hosted ? `You can write it down under “${protection.entry}” to ask the staff, or ask the person who invited you. In the phone app, that is under “${phone.settings}”.` : 'You can ask whoever gave you this test environment.'}`
   };
 }
 export const productAnswers = (language: UiLanguage, setup: ProductSetup): Answers =>
