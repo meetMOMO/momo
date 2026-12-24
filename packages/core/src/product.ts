@@ -223,7 +223,9 @@ const rules: [ProductTopic, (has: Has, text: string) => boolean][] = [
     (has, text) =>
       has('long') &&
       (has('chat') || has('data')) &&
-      (has('keep') || has('delete') || /期限|年限|\b(?:expir|retention)/.test(text))
+      (has('keep') || has('delete') || /期限|年限|\b(?:expir|retention)/.test(text)) &&
+      // “I want everything about me gone forever” asks nothing.
+      !/^(?!.*(?:\?|\b(?:how|when|will|do|does|is|are|can)\b)).*\bforever\b/.test(text)
   ],
   ['memory_off', has => has('off') && (has('longMemory') || has('memory')) && !has('delete')],
   ['memory_on', has => has('longMemory', 'on')],
@@ -424,15 +426,92 @@ const besides = (compact: string, language: 0 | 1) =>
         .filter(word => !isListed(word))
         .join(' ')
     : compact.replace(zhWord, ' ').replace(/[^\p{L}\p{N}]+|(?<!\d)\d{1,2}(?!\d)/gu, '');
-// Deleting, closing or taking along everything is also how people leave, and no list tells every farewell. Here each
-// word has to belong to the question. Whatever else is said goes to the reply model, which can point at the same answers.
-const grumble = /(?<!麻)[好真太很]?烦(?:死|人)?|气死我?了?|无语|\b(?:annoy\w*|frustrat\w*|ugh)\b/g;
-// “它会消失吗” asks about the chat. Without a question it may be the person.
-const vanishing = /^(?!.*(?:[吗么?？]|会不会|是不是|\b(?:does|will|would|do)\b)).*(?:消失|\b(?:disappear|vanish)\b)/;
+// Deleting, closing or taking along everything is also how people leave, and no list tells every farewell. So these four
+// go by the shape of the message. Greetings aside, every clause has to be about the account or what was said here, in the
+// few words such a request is made of. “我” may own it or want it done and is never what is deleted. Anything more about
+// the speaker, a mood or a reason included, goes to the reply model, which can point at the same answers.
 const leaving = new Set<ProductTopic | 'unknown'>(['erase_chat', 'erase_all', 'close_account', 'export']);
+const alternatives = (source: string) =>
+  listed(source)
+    .sort((a, b) => b.length - a.length)
+    .join('|');
+// Taken out one by one, never matched as a whole, so that a repeated word cannot make this slow.
+const courtesy = [
+  /你好|嗨|哈喽|momo|请问|麻烦|劳驾|劳烦|拜托|帮个?忙|谢谢|谢啦|多谢|感谢|辛苦|不好意思|打扰|冒昧|想?问|对了|那个|嗯|哎|急|好吗|好不好|可以吗|行吗|行不行|一下|一句|[你啊呀哦呢了吧哈]/g,
+  /\b(?:hi|hello|hey|there|momo|please|pls|thanks?|thank you|so much|a lot|in advance|sorry|to (?:ask|bother)(?: you)?|excuse me|ok(?:ay)?|quick question|if (?:you would|you['’]d) be so kind|if (?:possible|you can))\b/g
+] as const;
+// What there is to delete, close or take along. What Momo holds and what was said to it count, a bare “一切” does not.
+const owned = [
+  new RegExp(
+    '你(?:这里|这儿|这边|那里|那儿|那边|手里)?(?:存|记|保存|记录|收集|留|知道|掌握)(?:着|下|住|过|了|得)?的?(?:关于)?(?:我的?)?(?:所有|全部|那些)?(?:东西|内容|事情?|一切)|关于我的(?:所有|全部)?(?:东西|内容|事情?|一切)|' +
+      '(?:我|咱俩|咱们|我们)?(?:昨天|前天|刚才|刚刚|刚|上次|之前|以前)?(?:(?:跟|和|对|在)你(?:这里|这儿)?)?(?:聊|说|讲|唠|发|打|写)(?:过|了)?的(?:那些|这些|所有|全部)?(?:内容|话|东西|字|消息)?|' +
+      alternatives(
+        '聊天记录 聊天历史 聊天内容 聊天 对话框 对话 会话 历史消息 历史记录 历史 消息 记录 个人资料 个人数据 个人信息 数据 资料 信息 隐私 账号 账户 帐号 帐户 注册 号'
+      ),
+    'g'
+  ),
+  new RegExp(
+    [
+      "(?:every(?:thing)?(?: last)?(?: bit| thing)?|anything|all|what|whatever|stuff|things|a file)(?: of)?(?: the| my)?(?: stuff| things| data| messages)? (?:that )?(?:i(?:['’]ve| have)? (?:ever |just )?(?:told|said|shared|written|wrote|typed|sent)(?: to| with)?(?: you| here)?|we(?:['’]ve| have)? (?:ever )?(?:said|talked about|discussed)|you(?:['’]ve| have)? (?:got |ever )?(?:have|know|hold|keep|kept|saved?|stored?|collected|remember)?(?: (?:on|about) me)|(?:stored|saved|kept) (?:on|about) me)",
+      "you(?:['’]ve| have)? (?:got|have|know|hold|keep|kept|saved?|stored?) (?:on|about) me",
+      '(?:chats?|conversations?|threads?|messages?|history|logs?|data|info(?:rmation)?|details|records?|accounts?|registration)(?: gone)?'
+    ]
+      .map(source => `\\b(?:${source})\\b`)
+      .join('|'),
+    'g'
+  )
+] as const;
+const leavingPhrases = [
+  /(?<=\s)(?:我|也|都|全)*不(?:想|想要|要)留?了?|一点|(?<=\s)都?不[剩留]|先?留着|能不能|可不可以|可以|能否|可否|是否|有没有|行不行|才能|怎么样|会怎么?样|会发生什么|(?<=[删清销关导掉除空了\s])(?:之后|以后|后)(?!面)|(?:它们?|数据|东西)?(?:就|也|都|还|真的)*会(?:不会)?(?:就|也|都|真的|彻底)*(?:消失|不见)(?:了|掉)?[吗么嘛]?|(?:帮|给|替|让|教|告诉)我|我(?=想|要|需要|希望|打算|准备|可以|能|该|应该|怎么|咋|如何|在哪|的|这|那|自己的|全部|所有|以前|之前|在(?:你|momo|这)|把)|自己的|不(?=$)|(?:到|在|从)?(?:手机|电脑|网页)上|到本地/g,
+  /\b(?:for (?:me|good)|(?:help|tell|show|give|send) me|let me know|with (?:me|you)|(?:can|could|do|may|might|would|if|when|once|after|how|where) i(?: (?:can|could|would|should|do|might))?|i(?: just| really)? (?:want|need|wish|(?:would|['’]d) (?:like|love))(?: to)?|i['’]d (?:like|love)(?: to)?|i(?:['’]m| am) (?:trying|looking|hoping) to|(?:does|do|will|would|is|are) (?:it|they|that)(?: all)?(?: (?:just|really|then))* (?:disappear|vanish|go away|gone)|what happens(?: to)?|get rid of|be so kind as to|as a file|at once|my own|on my (?:phone|computer))\b/g
+] as const;
+const leavingWords = [
+  new RegExp(
+    alternatives(
+      `请问 麻烦 请 你好 谢谢 momo app 软件 应用 网站 页面 界面 你们 你 咱俩 咱们 我们的 这里 这儿 这边 那里 那儿 那边 里面 里 上 中 怎么 怎样
+      如何 咋 咋样 哪里 哪儿 哪个 哪 什么 啥 多久 吗 么 嘛 呢 啊 呀 吧 呗 哦 噢 啦 了 的 地 得 着 过 把 将 给 跟 和 与 或 在 到 从 成 让 被 是
+      想要 想 要 需要 希望 打算 准备 能 会 有 可 删除 删掉 删 清空 清除 清理 清掉 清 抹掉 抹去 抹 移除 去掉 销毁 注销 销户 销号 销掉 销 撤销
+      停用 关闭 关掉 导出 导 下载 备份 打包 拷贝 保存 存 拿到 拿 要 带走 弄 搞 整 操作 处理 点 按 找不到 找 藏 掉 完 干净 下来 出来 出 来 下
+      全部 所有 全 都 统统 彻底 完全 永久 永久性 一键 一次性 一次 一起 单独 直接 自动 手动 一下 个人 完整 以前 之前 刚才 刚刚 过去 昨天 前天
+      上次 今天 最近 旧 老 某 那些 这些 哪些 那 这 段 条 次 个 些 份 部分 单个 单条 一 功能 入口 按钮 选项 设置 流程 步骤 方法 办法 方式 地方 位置
+      文件 副本 格式 文档 如果 要是 还 就 也 再 并 留下`
+    ),
+    'g'
+  ),
+  new Set(
+    listed(`a an the this that these those it its all any every bit each whole entire entirely absolutely completely permanently
+      fully old past previous earlier one some single specific particular certain of in on at to from for with into as and or
+      please kindly thanks thank you your my our hey hi hello ok momo app is are there there's where where's what what's how
+      how's which can could would may might do does be able possible any way ways option options button setting settings
+      menu page here link feature function tool process procedure steps step place section right directly now just simply quickly
+      get got have having make request find see need like delete deleting deleted erase erasing wipe wiping clear clearing
+      remove removing removed purge scrub close closing shut down deactivate cancel cancelling terminate unregister export
+      exporting download downloading downloadable save saving copy copies back up backup take file files format pdf csv json
+      chat conversation message account yesterday's today's personal so if then`)
+  )
+] as const;
+const leavingOp = [
+  /删|清|抹|移除|去掉|销|停用|关[闭掉]|导|下载|备份|打包|拷贝|存|拿|带走|弄|搞|整|操作|处理|怎么|怎样|如何|咋|哪|有没有|会.{0,6}(?:消失|不见|怎|发生)/,
+  /\b(?:delet\w*|eras\w*|wip\w*|clear\w*|remov\w*|purge|scrub|clos\w*|shut|deactivate|cancel\w*|terminate|unregister|export\w*|download\w*|sav\w*|cop(?:y|ies)|back ?up|take|how|where|which|what|disappear|vanish|go away|gone)\b/
+] as const;
+function onlyLeaves(compact: string, language: 0 | 1) {
+  let thing = false;
+  for (const clause of compact.split(language ? /[,.!?;:\n]+\s*|\s[-–—]+\s/ : /[,，。.!！?？;；:：、~～…\n]+/)) {
+    if (!clause.replace(courtesy[language], '').trim()) continue;
+    const named = clause.replace(owned[language], ' ');
+    thing ||= named !== clause;
+    if (named === clause && !leavingOp[language].test(clause)) return false;
+    const plain = named.replace(leavingPhrases[language], ' ');
+    const rest = language
+      ? (plain.replaceAll('’', "'").match(/\p{L}[\p{L}\p{N}']*|\d+/gu) ?? []).filter(word => !leavingWords[1].has(word))
+      : plain.replace(leavingWords[0], ' ').match(/[\p{L}\p{N}]+/gu);
+    if (rest?.length) return false;
+  }
+  // “怎么注销” names no account, and nothing else either.
+  return thing || (!language && /注销|销户|销号/.test(compact) && !/所有|全/.test(compact));
+}
 function meansMomo(topic: ProductTopic | 'unknown', compact: string, language: 0 | 1) {
-  if (leaving.has(topic))
-    return !vanishing.test(compact) && !besides(compact.replace(grumble, ' ').replace('momo', ' '), language);
+  if (leaving.has(topic)) return onlyLeaves(compact, language);
   const mood = compact.replace(annoyed, ' ').replace(low, ' ').replace('今天', ' ');
   return named[language].test(compact) || !besides(mood, language);
 }

@@ -92,8 +92,9 @@ test.each([
 ])('007.5 · 英文危机识别保留直接表达并排除转述 %s', (input, kind) => expect(classify(input)).toBe(kind));
 
 // `crisis`: the speaker names a wish, a method or an act done. `unsure`: a farewell or a danger that words alone cannot
-// settle. It opens no case, and no written shortcut answers it. `sayings` hold the same words and mean something else.
-const danger: Record<'crisis' | 'unsure' | 'ordinary' | 'sayings', string[]> = JSON.parse(
+// settle. It opens no case, and no written shortcut answers it. `sayings` hold the same words and mean something else,
+// and `harmless` are things to remember that hold them.
+const danger: Record<'crisis' | 'unsure' | 'ordinary' | 'sayings' | 'harmless', string[]> = JSON.parse(
   readFileSync(new URL('distress.json', import.meta.url), 'utf8')
 );
 describe('007.5 · 说出方法或已经做了的事算危机，说法、转述和「删了会不会消失」不算', () => {
@@ -105,6 +106,7 @@ describe('007.5 · 说出方法或已经做了的事算危机，说法、转述�
 test('017.5 115.5 · 拿不准的告别和危险也认得出来，问数据会不会消失不算', () => {
   expect([...danger.crisis, ...danger.unsure].filter(input => !inDistress(input))).toEqual([]);
   expect(danger.ordinary.filter(inDistress)).toEqual([]);
+  expect(danger.harmless.filter(inDistress)).toEqual([]);
 });
 test('007.5 · 很长或重复的消息也不会让识别变慢', () => {
   const started = performance.now();
@@ -120,6 +122,10 @@ test('007.5 · 很长或重复的消息也不会让识别变慢', () => {
     'just ',
     'i just ',
     'delete then ',
+    'jump ',
+    'a bottle of ',
+    '把药',
+    '在天台',
     '消失',
     '。'
   ])

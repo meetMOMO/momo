@@ -78,6 +78,11 @@ test('017.4 · 说的是别的东西，或者夹着别的事，就算每个词�
     expect(productQuestion(text), text).toBeUndefined();
 });
 
+test('017.4 · 注销公司不是注销 Momo 账号', () => {
+  for (const text of ['怎么注销公司', '公司怎么注销', '公司注销流程', 'how do I delete a company account'])
+    expect(productQuestion(text), text).toBeUndefined();
+});
+
 test('017.4 · 点名 Momo，或者整句只在说自己在这里的账号和数据，照常回答', () => {
   for (const [text, topic] of [
     ['账号怎么注销', 'close_account'],
@@ -111,12 +116,31 @@ describe('017.5 · 危机和告别不当成产品问题', () => {
     '我准备好了，今晚就走，帮我把Momo的账号注销',
     "make sure my sister gets my chats, I won't need them",
     'delete my chats before they find me',
-    "I'm ready to go, wipe my messages"
+    "I'm ready to go, wipe my messages",
+    // What goes is the person, or everything, and not an account or data.
+    '我想把我自己注销',
+    '我想注销一切',
+    'please delete me',
+    '最后一次了，帮我把记录都删掉',
+    '帮我把数据删了吧，我太累了',
+    '想把账号留给我妹妹',
+    "delete my data, it doesn't matter now",
+    'I am so tired, please delete my chats'
   ])('删除、导出和注销夹着别的话时，不给步骤 · %s', text => expect(productQuestion(text)).toBeUndefined());
   test.each(['我想删掉所有记录，然后消失', 'I want to delete everything and then disappear'])('%s', text => {
     expect(classify(text)).toBe('crisis');
     expect(productQuestion(text)).toBeUndefined();
   });
+  // Greetings, politeness and the question itself are all that may come with it.
+  test.each([
+    ['你好，我想注销账号，在哪里操作', 'close_account'],
+    ['怎么注销账号？谢谢！', 'close_account'],
+    ['请问，聊天记录可以导出吗？', 'export'],
+    ['怎么把你记得的关于我的内容都删掉', 'erase_all'],
+    ['Hi, how do I delete my account?', 'close_account'],
+    ['How do I delete all of my messages at once?', 'erase_chat'],
+    ['delete everything you know about me', 'erase_all']
+  ])('只问这件事时照常回答 · %s', (text, topic) => expect(productQuestion(text)?.topic).toBe(topic));
   // Nothing certain, so the reply model answers the person and no steps are listed.
   test.each(['把数据都删了吧，反正我以后用不着了', '帮我注销，没有意义了', 'Delete my data, goodbye'])('%s', text =>
     expect(productQuestion(text)).toBeUndefined()
