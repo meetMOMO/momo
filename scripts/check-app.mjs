@@ -8,17 +8,20 @@ import { pathToFileURL } from 'node:url';
 const run = (command, args, options = {}) =>
   execFileSync(command, args, { maxBuffer: 1024 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'], ...options });
 
+// A compiled app keeps its texts back to back, so a key may follow a letter directly. None of these can ask for a word
+// to begin or end.
 const secrets = [
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, '私钥'],
-  [/\bsk-[A-Za-z0-9_-]{20,}/, '模型服务的密钥'],
-  [/\bLTAI[A-Za-z0-9]{12,}/, '阿里云的密钥'],
-  [/\bAKIA[A-Z0-9]{16}\b/, 'AWS 的密钥'],
-  [/\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\./, '登录令牌'],
-  [/momo_migrate|local-migrate|local-api\b|postgres:\/\//, '数据库的账号']
+  [/sk-[A-Za-z0-9_-]{20,}/, '模型服务的密钥'],
+  [/LTAI[A-Za-z0-9]{12,}/, '阿里云的密钥'],
+  [/AKIA[A-Z0-9]{16}/, 'AWS 的密钥'],
+  [/eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\./, '登录令牌'],
+  [/momo_migrate|local-migrate|local-api|postgres:\/\//, '数据库的账号'],
+  [/synthetic-[a-z]/, '测试账号']
 ];
 // Addresses of a developer's machine or a network at home. Names inside React Native and Expo are not used in a
 // release, so only what the app itself was told counts for `localhost`.
-const inside = /\b(?:wss?|https?):\/\/(?:127\.\d|10\.\d|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)[\w.:]*/;
+const inside = /(?:wss?|https?):\/\/(?:127\.\d|10\.\d|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)[\w.:]*/;
 
 // `files` maps names to bytes. Returns one line for every problem.
 export function problems({ files, server, plist, manifest, certificate }) {

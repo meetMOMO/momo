@@ -18,6 +18,8 @@ export function eventReader(tell: (event: string, data: string) => void) {
 }
 
 const waits = [500, 1000, 2000, 5000, 10_000];
+// The server writes at least every 15 seconds.
+const deadMs = 40_000;
 // Stays connected until it is stopped. `online` says whether it is right now.
 export function follow(
   client: Client,
@@ -33,8 +35,12 @@ export function follow(
   let misses = 0;
   void (async () => {
     while (!signal.aborted) {
+      const attempt = new AbortController();
+      const end = () => attempt.abort();
+      signal.addEventListener('abort', end, { once: true });
+      let dead: ReturnType<typeof setTimeout> | undefined;
       try {
-        const { body } = await client.request('GET', path, undefined, signal);
+        const { body } = await client.request('GET', path, undefined, attempt.signal);
         if (!body) throw new Error('no stream');
         const read = eventReader((event, data) => {
           if (signal.aborted) return;
@@ -48,6 +54,8 @@ export function follow(
         const reader = body.getReader();
         const decoder = new TextDecoder();
         for (;;) {
+          clearTimeout(dead);
+          dead = setTimeout(end, deadMs);
           const { done, value } = await reader.read();
           if (done || signal.aborted) break;
           read(decoder.decode(value, { stream: true }));
@@ -56,6 +64,10 @@ export function follow(
         if (signal.aborted) return;
         // Gone for good, unlike a lost connection.
         if (error instanceof Failure && !error.retry) return failed(error);
+      } finally {
+        clearTimeout(dead);
+        signal.removeEventListener('abort', end);
+        end();
       }
       if (signal.aborted) return;
       online(false);

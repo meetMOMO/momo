@@ -18,6 +18,8 @@ export class PhoneCall {
   told: Told[] = [];
   // How many messages had come when each piece of sound arrived.
   sound: number[] = [];
+  // How often the server only said that it is still there.
+  alive = 0;
   closed?: { code: number; reason: string };
   private socket?: WebSocket;
   private origin: string;
@@ -38,7 +40,11 @@ export class PhoneCall {
     socket.on('message', (data: Buffer, binary) => {
       if (this.socket !== socket) return;
       if (binary) this.sound.push(this.told.length);
-      else this.told.push(JSON.parse(String(data)));
+      else {
+        const message = JSON.parse(String(data));
+        if (message.type === 'alive') this.alive++;
+        else this.told.push(message);
+      }
     });
     await new Promise((resolve, reject) => {
       socket.once('open', resolve);

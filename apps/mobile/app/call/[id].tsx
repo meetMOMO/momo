@@ -4,7 +4,7 @@ import { Linking, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Channels, ExternalService } from '@meetmomo/momo-contract';
 import { voiceEnds, voiceProblems } from '@meetmomo/momo-contract/voice';
-import { active, agreed, client, useApp } from '../../src/app.ts';
+import { active, agreed, client, dialed, useApp } from '../../src/app.ts';
 import { openLine, type Dial, type Line } from '../../src/line.ts';
 import { serviceName } from '../../src/receivers.tsx';
 import { microphone, phoneSound } from '../../src/sound.ts';
@@ -23,12 +23,17 @@ const dial = ((url, headers) =>
 export default function Call() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { data: channels, error, reload } = useLoaded<Channels>('/channels');
-  const [asked, setAsked] = useState<'yes' | 'no' | 'denied'>();
+  const [asked, setAsked] = useState<'yes' | 'no' | 'denied' | 'ready'>();
+  // Opened by a link, not by the call button: the microphone waits for a tap here.
+  const [tapped] = useState(() => dialed(id));
   const [line, setLine] = useState<Line>();
   const current = useRef<Line>(undefined);
   const receiver = channels?.available.inputReceiver ?? 'momo';
 
+  const gone = useRef(false);
   function connect() {
+    // Left while it was still being checked whether to start. Nobody would be there to hang up.
+    if (gone.current) return;
     current.current?.end();
     const next = openLine(
       client,
@@ -47,7 +52,13 @@ export default function Call() {
     connect();
   }
   // Leaving the page is hanging up, however it comes about.
-  useEffect(() => () => current.current?.end(), []);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+      current.current?.end();
+    };
+  }, []);
   const available = channels?.available.input;
   const begin = useRef(connect);
   begin.current = connect;
@@ -57,10 +68,11 @@ export default function Call() {
       const [before, permission] = await Promise.all([agreed.read(), microphone.state()]);
       // Agreed before, to the same receiver, and the system still allows it.
       if (before?.receiver !== receiver || permission !== 'granted') return setAsked('no');
+      if (!tapped) return setAsked('ready');
       setAsked('yes');
       begin.current();
     })();
-  }, [available, asked, receiver]);
+  }, [available, asked, receiver, tapped]);
 
   if (line)
     return (
@@ -90,6 +102,7 @@ export default function Call() {
           <Button label={text.agree} onPress={() => void agree()} />
         </>
       )}
+      {asked === 'ready' && <Button label={text.start} onPress={connect} />}
       {asked === 'denied' && (
         <>
           <Words>{text.denied}</Words>

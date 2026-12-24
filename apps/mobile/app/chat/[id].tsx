@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Channels, OnboardingHintResult, PendingTurn, Reply } from '@meetmomo/momo-contract';
-import { active, client, drafts, reloadAccount, useApp, visited } from '../../src/app.ts';
+import { active, client, dial, drafts, reloadAccount, useApp, visited } from '../../src/app.ts';
 import { openConversation } from '../../src/conversation.ts';
 import type { Marks } from '../../src/events.ts';
 import { Feedback } from '../../src/feedback.tsx';
@@ -117,7 +117,10 @@ export default function Chat() {
                 accessibilityRole="button"
                 hitSlop={12}
                 style={styles.header}
-                onPress={() => router.push(`/call/${id}`)}
+                onPress={() => {
+                  dial(id);
+                  router.push(`/call/${id}`);
+                }}
               >
                 <Words style={{ color: colors.accent }}>{own.call.start}</Words>
               </Pressable>

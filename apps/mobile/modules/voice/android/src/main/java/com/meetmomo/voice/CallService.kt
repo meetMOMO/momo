@@ -29,9 +29,19 @@ class CallService : Service() {
       // Android refuses when the app is no longer in front.
       hangUp?.invoke()
       stopSelf()
+      return START_NOT_STICKY
     }
+    // Android ends the whole app when a service that was asked for stops before it got here, so a call that was over
+    // by then is ended here.
+    running = true
+    if (hangUp == null) stopSelf()
     // Never comes back by itself: that would be a microphone nobody turned on.
     return START_NOT_STICKY
+  }
+
+  override fun onDestroy() {
+    running = false
+    super.onDestroy()
   }
 
   // Swiped away from the list of open apps.
@@ -67,6 +77,7 @@ class CallService : Service() {
 
     // Both sides live in the same process.
     @Volatile private var hangUp: (() -> Unit)? = null
+    @Volatile private var running = false
 
     fun start(context: Context, shown: Shown, onHangUp: () -> Unit) {
       hangUp = onHangUp
@@ -81,7 +92,7 @@ class CallService : Service() {
 
     fun stop(context: Context) {
       hangUp = null
-      context.stopService(Intent(context, CallService::class.java))
+      if (running) context.stopService(Intent(context, CallService::class.java))
     }
   }
 }

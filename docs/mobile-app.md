@@ -28,13 +28,20 @@ MOMO_APP_SERVER=http://10.0.2.2:4870 pnpm exec expo run:android
 
 版本号在 `apps/mobile/package.json` 的 `version`，改了接口才能用的功能时要加。应用编号 `com.meetmomo.momo` 在第一次发出去之前还能改，之后改了就成了另一个 App。
 
-```bash
-cd apps/mobile
-export MOMO_APP_RELEASE=1 MOMO_APP_SERVER=https://momo.example.com MOMO_APP_BUILD=1
-pnpm exec expo prebuild --clean
+三个变量写进 `apps/mobile/.env.production.local`，这个文件不进仓库。只在终端里 `export` 不够：Xcode 打包时会重新读一遍设置，看不到终端里的变量，做出来的 App 会去连 `localhost`。
+
+```properties
+MOMO_APP_RELEASE=1
+MOMO_APP_SERVER=https://momo.example.com
+MOMO_APP_BUILD=1
 ```
 
-**iPhone**：用 Xcode 打开 `ios/Momo.xcworkspace`，选开发者账号，再选 Product › Archive，上传到 App Store Connect。
+```bash
+cd apps/mobile
+NODE_ENV=production pnpm exec expo prebuild --clean
+```
+
+**iPhone**：用 Xcode 打开 `ios/Momo.xcworkspace`，选开发者账号，再选 Product › Archive。打包好以后先不上传：在 Organizer 里选 Distribute App › Custom › App Store Connect › Export，得到 `.ipa`，做完下面的检查再用 Transporter 上传。
 
 **安卓**：正式的签名证书只生成一次。丢了它，已经装上的人就再也升级不了，只能卸载重装。
 

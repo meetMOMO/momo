@@ -11,7 +11,15 @@ vi.mock('expo-constants', () => ({
 }));
 vi.mock('expo-crypto', () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock('expo-file-system', () => ({
-  Paths: { document: '/documents' },
+  Paths: {
+    document: '/documents',
+    cache: {
+      list: () =>
+        [...phone.files]
+          .filter(path => path.startsWith('/cache/'))
+          .map(path => ({ name: path.slice('/cache/'.length), delete: () => phone.files.delete(path) }))
+    }
+  },
   File: class {
     path: string;
     constructor(...parts: string[]) {
@@ -113,4 +121,38 @@ test('611.3 · 退出后手机上什么都不剩；重装后从头开始，换�
   await app.drafts.write('conversation', draft);
   await app.signOut();
   expect([...phone.kept.keys()]).toEqual([]);
+});
+
+test('604.5, 612.1 · 换一个人登录，不会沿用前一个人对录音的同意', async () => {
+  const app = await start();
+  await app.signIn('xiaoyu', 'secret-one', '手机');
+  await app.agreed.write('自己的服务');
+  expect(await app.agreed.read()).toMatchObject({ receiver: '自己的服务' });
+  phone.answer = ended;
+  await expect(app.client.call('GET', '/conversations')).rejects.toThrow();
+  phone.answer = server;
+  await app.signIn('laowang', 'secret-two', '手机');
+  expect(await app.agreed.read()).toBeUndefined();
+});
+
+test('613.4 · 分享到一半 App 被关掉，导出的文件下次打开和退出时删掉', async () => {
+  const left = ['/cache/momo-2026-12-24.json', '/cache/other.json'];
+  for (const path of left) phone.files.add(path);
+  const app = await start();
+  expect([...phone.files].filter(path => path.startsWith('/cache/'))).toEqual(['/cache/other.json']);
+  await app.signIn('xiaoyu', 'secret-one', '手机');
+  phone.files.add(left[0]!);
+  await app.signOut();
+  expect(phone.files.has(left[0]!)).toBe(false);
+});
+
+test('612.1 · 只有点了通话按钮才直接接通，链接打开的要再点一下', async () => {
+  const app = await start();
+  expect(app.dialed('conversation')).toBe(false);
+  app.dial('conversation');
+  expect(app.dialed('another')).toBe(false);
+  expect(app.dialed('conversation')).toBe(false);
+  app.dial('conversation');
+  expect(app.dialed('conversation')).toBe(true);
+  expect(app.dialed('conversation')).toBe(false);
 });

@@ -29,6 +29,23 @@ test('614.3 · 正常的包没有问题', () => {
   assert.deepEqual(problems({ files, server, manifest, certificate: 'Signer #1 certificate DN: CN=Momo' }), []);
 });
 
+test('614.3 · 编译后的文字一条挨着一条，前后紧跟别的字母也查得出来', () => {
+  const found = text => problems({ files: { ...files, 'main.jsbundle': Buffer.from(text) }, server, plist });
+  for (const [text, part] of [
+    ['objetokensk-abcdefghijklmnopqrstuvwxisLoading', '模型服务的密钥'],
+    ['drawaLTAIabcdefghijklmnop', '阿里云的密钥'],
+    ['nameAKIAABCDEFGHIJKLMNOPnext', 'AWS 的密钥'],
+    ['tokeneyJhbGciOiJIUzI1.eyJzdWIiOiIxMjM0.x', '登录令牌'],
+    ['isLighttp://192.168.1.2:3000/api', 'http://192.168.1.2:3000'],
+    ['namesynthetic-apassword', '测试账号'],
+    ['passwordlocal-apiHost', '数据库的账号']
+  ])
+    assert.ok(
+      found(text).some(line => line.includes(part)),
+      `没有报出：${part}`
+    );
+});
+
 test('614.3 · 密钥、内网地址、开发版、不加密的连接和多出来的权限都会报出来', () => {
   const bad = problems({
     files: {

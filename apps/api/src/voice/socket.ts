@@ -35,7 +35,9 @@ export type Peer = {
   closed(): void;
 };
 // `greeted` is called once the peer has introduced itself. Until then the connection only has a few seconds.
-export function connect(open: (line: Line, greeted: () => void) => Peer, pingMs = 30_000): WSEvents {
+// With `beat` it also gets that message with every ping. A page or an app never sees a ping, so without one it could not
+// tell a quiet connection from a dead one.
+export function connect(open: (line: Line, greeted: () => void) => Peer, pingMs = 30_000, beat?: object): WSEvents {
   let peer: Peer | undefined;
   let hello: NodeJS.Timeout | undefined;
   let ping: NodeJS.Timeout | undefined;
@@ -68,6 +70,7 @@ export function connect(open: (line: Line, greeted: () => void) => Peer, pingMs 
         if (!alive) return raw.terminate();
         alive = false;
         raw.ping();
+        if (beat) write(JSON.stringify(beat));
       }, pingMs);
       peer = open(
         {

@@ -13,7 +13,7 @@ import type {
   TraitRecord
 } from '@meetmomo/momo-contract';
 import { describeUnderstanding } from '@meetmomo/momo-wording';
-import { client, erased, useApp, type Receipt } from '../../src/app.ts';
+import { client, erased, type Receipt } from '../../src/app.ts';
 import { Choices } from '../../src/choices.tsx';
 import { Failure } from '../../src/client.ts';
 import { Progress } from '../../src/progress.tsx';
@@ -50,7 +50,6 @@ const describe = (item: MemoryProposal) =>
 // server's. This page only shows them and asks first.
 export default function Memory() {
   const router = useRouter();
-  const { account } = useApp();
   const { delete: wanted } = useLocalSearchParams<{ delete?: string }>();
   const { data, error, reload } = useLoaded<MemoryStatus>('/memory');
   const { busy, error: problem, run } = useWork();
@@ -93,9 +92,11 @@ export default function Memory() {
 
   const confirm = ({ key, revision, extras, item }: DeletionPlan) =>
     void run(async () => {
+      // Afterwards nobody is logged in any more.
+      const user = (await client.user())!;
       const result = {
         ...(await client.call<DeletionReceipt>('POST', '/deletions', { key, revision, extras, ...(item && { item }) })),
-        user: account!.user
+        user
       };
       if (key === 'all') return erased(result);
       setPlan(undefined);

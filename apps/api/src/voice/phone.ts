@@ -67,11 +67,15 @@ export function phoneVoice(
 
   return upgradeWebSocket(async c => {
     const admitted = await admit(c).catch(reason);
-    return connect((line, greeted) => {
-      if (typeof admitted !== 'string') return phoneLine(admitted, line, greeted);
-      finish(line, admitted);
-      return { message() {}, sound() {}, closed() {} };
-    }, 5000);
+    return connect(
+      (line, greeted) => {
+        if (typeof admitted !== 'string') return phoneLine(admitted, line, greeted);
+        finish(line, admitted);
+        return { message() {}, sound() {}, closed() {} };
+      },
+      5000,
+      { type: 'alive' } satisfies VoiceReceive
+    );
   });
 
   function finish(line: Line, code: VoiceEnd) {

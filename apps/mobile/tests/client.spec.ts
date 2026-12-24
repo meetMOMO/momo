@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { apiClient, Failure, type Fetch } from '../src/client.ts';
 import { crashReport as crashSchema } from '@meetmomo/momo-contract/api';
 import { crashReport } from '../src/crash.ts';
-import { eventReader } from '../src/events.ts';
+import { eventReader, follow } from '../src/events.ts';
 
 // MOMO-US-611 AC 2, 7: tokens and failures, without a server.
 const at = Date.parse('2026-12-24T00:00:00Z');
@@ -137,3 +137,63 @@ test('崩溃报告里没有报错的文字，只有位置', () => {
 
 beforeEach(() => void vi.useRealTimers());
 afterEach(() => void vi.useRealTimers());
+
+// MOMO-US-611 AC 7: Wi-Fi that is connected and passes nothing.
+const silent: Fetch = (_, { signal }) =>
+  new Promise((_, reject) => signal!.addEventListener('abort', () => reject(new Error('aborted')), { once: true }));
+const stuck = (fetch: Fetch) => {
+  let stored: ReturnType<typeof pair> | undefined = pair(1);
+  const client = apiClient({
+    server: 'https://momo.test',
+    app: 'ios/1.0.0',
+    fetch,
+    vault: { read: async () => stored, write: async tokens => void (stored = tokens as typeof stored) },
+    now: () => at,
+    ended: vi.fn()
+  });
+  return { client, stored: () => stored };
+};
+test('连着网但什么都不通：20 秒后说没有网络，也能退出登录', async () => {
+  vi.useFakeTimers();
+  const { client, stored } = stuck(silent);
+  const sent = failure(client.call('POST', '/a', {}));
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(await sent).toEqual(['offline', true]);
+  const left = client.logout();
+  await vi.advanceTimersByTimeAsync(20_000);
+  await left;
+  expect(stored()).toBeUndefined();
+});
+
+test('更新的连接 40 秒没有动静就重连，平时一直开着', async () => {
+  vi.useFakeTimers();
+  const streams: ReadableStreamDefaultController<Uint8Array>[] = [];
+  const { client } = stuck(async (_, { signal }) => {
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        streams.push(controller);
+        signal!.addEventListener('abort', () => controller.error(new Error('aborted')), { once: true });
+      }
+    });
+    return new Response(body);
+  });
+  const online = vi.fn();
+  const failed = vi.fn();
+  const stop = follow(client, '/events', { news: () => {}, online, failed });
+  await vi.advanceTimersByTimeAsync(0);
+  const write = (text: string) => streams.at(-1)!.enqueue(new TextEncoder().encode(text));
+  write('event: change\ndata: {"revision":1}\n\n');
+  for (let i = 0; i < 6; i++) {
+    await vi.advanceTimersByTimeAsync(15_000);
+    write(': \n\n');
+  }
+  await vi.advanceTimersByTimeAsync(39_000);
+  expect(streams).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(online.mock.calls).toEqual([[true], [false]]);
+  expect(streams).toHaveLength(2);
+  stop();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(streams).toHaveLength(2);
+  expect(failed).not.toHaveBeenCalled();
+});

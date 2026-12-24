@@ -22,6 +22,8 @@ export class Failure extends Error {
 const offline = () => new Failure('offline', true);
 // A token is exchanged a little before it ends, so that a call or a stream never starts with one that is over.
 const earlyMs = 60_000;
+// A network that is there but passes nothing never says so. Until the answer begins, not until it is complete.
+const answerMs = 20_000;
 
 export type Client = ReturnType<typeof apiClient>;
 export function apiClient({
@@ -52,6 +54,11 @@ export function apiClient({
   }
   async function send(method: Method, path: string, access?: string, body?: object, signal?: AbortSignal) {
     let response: Answer;
+    const limit = new AbortController();
+    const stop = () => limit.abort();
+    const timer = setTimeout(stop, answerMs);
+    if (signal?.aborted) stop();
+    signal?.addEventListener('abort', stop, { once: true });
     try {
       response = await fetch(`${server}${apiBase}${path}`, {
         method,
@@ -61,11 +68,14 @@ export function apiClient({
           ...(access && { Authorization: `Bearer ${access}` })
         },
         body: body && JSON.stringify(body),
-        signal
+        signal: limit.signal
       });
     } catch (error) {
+      signal?.removeEventListener('abort', stop);
       if (signal?.aborted) throw error;
       throw offline();
+    } finally {
+      clearTimeout(timer);
     }
     if (response.ok) return response;
     // Anything that is not our own answer came from something in between, such as a hotel's login page.

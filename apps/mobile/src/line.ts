@@ -8,6 +8,7 @@ import {
   type VoiceReceive,
   type VoiceSend
 } from '@meetmomo/momo-contract/voice';
+import type { History } from '@meetmomo/momo-contract';
 import { Failure, type Client } from './client.ts';
 
 // One call from the phone's side (MOMO-US-605, 612): the connection, what is shown, and coming back after the network
@@ -48,6 +49,10 @@ type Socket = {
 };
 export type Dial = (url: string, headers: Record<string, string>) => Socket;
 
+// The server says something every five seconds. This much silence means that the network is gone, although nothing told
+// us so.
+const silentMs = 12_000;
+
 export type Line = ReturnType<typeof openLine>;
 export function openLine(
   client: Client,
@@ -67,7 +72,10 @@ export function openLine(
   let open = false;
   // The sentence that is being worked on.
   let current: string | undefined;
+  // The latest one, also when it is done.
+  let latest: string | undefined;
   let lostAt = 0;
+  let heardAt = 0;
   // Counts up whenever a planned attempt to connect is no longer wanted.
   let attempt = 0;
 
@@ -100,6 +108,7 @@ export function openLine(
     next.onopen = () => send(call ? { type: 'start', resume: call } : { type: 'start', conversation, receiver });
     next.onmessage = ({ data }) => {
       if (socket !== next) return;
+      heardAt = Date.now();
       if (typeof data !== 'string') {
         if (view.phase !== 'paused') sound.play(new Uint8Array(data as ArrayBuffer));
         return;
@@ -109,6 +118,24 @@ export function openLine(
     next.onclose = next.onerror = () => {
       if (socket === next) lost();
     };
+    void listenFor(next);
+  }
+  async function listenFor(mine: Socket) {
+    heardAt = Date.now();
+    while (socket === mine) {
+      const left = heardAt + silentMs - Date.now();
+      if (left <= 0) {
+        lost();
+        return mine.close();
+      }
+      await sound.wait(left);
+    }
+  }
+  // Its answer went to a connection that was already dead. The conversation has it.
+  async function look(asked: string, conversation: string) {
+    const { replies } = await client.call<History>('GET', `/conversations/${conversation}/turns`);
+    const turn = replies.find(({ client_message_id }) => client_message_id === asked);
+    if (turn && latest === asked) show({ heard: turn.input ?? undefined, said: turn.reply });
   }
   // The network is gone, or changed. For a few seconds the call can be taken up again.
   function lost() {
@@ -139,12 +166,14 @@ export function openLine(
         if (!message.resumed) send({ type: 'listen', mode: 'realtime' });
         return show({ phase: 'listening', ended: undefined });
       case 'state':
-        if (message.message) current = message.message;
+        if (message.message) current = latest = message.message;
         if (message.state === 'listening') current = undefined;
         if (view.phase === 'paused') return;
         return show({
           phase: message.state,
-          ...(message.state === 'thinking' && { heard: undefined, said: undefined, problem: undefined })
+          // Without a number it only says how things stand after coming back.
+          ...(message.state === 'thinking' &&
+            message.message && { heard: undefined, said: undefined, problem: undefined })
         });
       case 'heard':
         return show({ heard: message.text });
@@ -157,6 +186,8 @@ export function openLine(
         return;
       case 'checked':
         if (message.state === 'missing') show({ problem: 'lost' });
+        else if (message.state === 'stored' && message.conversation)
+          void look(message.message, message.conversation).catch(() => {});
         else if (message.state === 'working') {
           const { message: asked } = message;
           void sound.wait(1000).then(() => send({ type: 'check', message: asked }));

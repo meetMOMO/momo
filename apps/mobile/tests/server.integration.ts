@@ -232,6 +232,55 @@ test('612 · 接通、说话、插话、断网接回、暂停、挂断', async t
   ]);
 });
 
+test('612 · 网络断了却没人告诉手机：12 秒后自己重连，断开时答好的一句看得到', async t => {
+  const { client, id, mine, texts, engine } = await install(t, { replyMs: 300 });
+  await mine.speechOn();
+  // A lift: the connection stays, and nothing gets through in either direction.
+  let lift = false;
+  const dial: Dial = (url, headers) => {
+    const socket = new WebSocket(url, { headers });
+    const line = {
+      onopen: undefined as (() => void) | undefined,
+      onmessage: undefined as ((event: { data: unknown }) => void) | undefined,
+      onclose: undefined as (() => void) | undefined,
+      onerror: undefined,
+      binaryType: 'arraybuffer',
+      get readyState() {
+        return lift ? 1 : socket.readyState;
+      },
+      send: (data: string | Uint8Array) => void (lift || socket.send(data)),
+      close: () => socket.terminate()
+    };
+    socket.binaryType = 'arraybuffer';
+    socket.onopen = () => line.onopen?.();
+    socket.onmessage = ({ data }: { data: unknown }) => lift || line.onmessage?.({ data });
+    socket.onclose = () => lift || line.onclose?.();
+    return line as unknown as ReturnType<Dial>;
+  };
+  const phone = speaker();
+  const line = openLine(client, dial, phone.sound, { conversation: id });
+  t.after(() => line.end());
+  await line.start();
+  await until(() => line.get().phase === 'listening');
+  const { transcribe } = engine;
+  engine.transcribe = async (...all: Parameters<typeof transcribe>) => {
+    lift = true;
+    return transcribe(...all);
+  };
+  texts.push('我在电梯里');
+  phone.say();
+  await until(() => lift);
+  const from = performance.now();
+  await until(() => line.get().phase === 'reconnecting');
+  const waited = performance.now() - from;
+  assert.ok(waited > 6000 && waited < 14_000, String(waited));
+  lift = false;
+  engine.transcribe = transcribe;
+  await until(() => line.get().phase === 'listening');
+  await until(() => line.get().said);
+  assert.equal(line.get().heard, '我在电梯里');
+});
+
 test('612 · 没同意录音、别处接通、断得太久，都说得清，不会自己重新录音', async t => {
   const { client, engine, mine, start } = await install(t, { resumeMs: 300 });
   await mine.speechOn();

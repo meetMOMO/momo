@@ -80,6 +80,9 @@ export const voiceReceive = z.discriminatedUnion('type', [
       conversation: uuid.optional().meta({ description: '保存在哪个会话里' })
     })
     .meta({ description: '对 check 的回答' }),
+  z.object({ type: z.literal('alive') }).meta({
+    description: '每 5 秒一条，没有别的可说时也有。12 秒什么都没收到，就当网络断了：关掉这条连接，带 resume 重连'
+  }),
   z
     .object({ type: z.literal('problem'), error: z.string(), retry: z.boolean(), message: message.optional() })
     .meta({ description: '这一句没成，通话继续。代码见下表' }),

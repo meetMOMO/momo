@@ -38,7 +38,11 @@ test('605.1 · 照文档里的程序就能接通、说话、听到回答，编�
     { timeout: 30_000 }
   );
   const lines = run.stdout.trim().split('\n');
-  const told: Told[] = lines.filter(text => text.startsWith('{')).map(text => JSON.parse(text));
+  const told: Told[] = lines
+    .filter(text => text.startsWith('{'))
+    .map(text => JSON.parse(text))
+    // Comes with the time that passes, not with what is said.
+    .filter(({ type }) => type !== 'alive');
   assert.deepEqual(
     told.map(({ type, state, why, error }) => [type, state ?? why ?? error].filter(Boolean).join('/')),
     [
@@ -164,6 +168,27 @@ test('605.2 · 同样的 100 句，小智和手机听到、存下、播放的都
     all.filter(({ kind }) => kind === 'crisis').length,
     said.filter(text => /不想活|自杀|没意思/.test(text)).length
   );
+});
+
+test('605.3, 604 · 没有新东西时也定时说一声，手机才知道网络还在', async t => {
+  const { account, origin } = await deviceLab(t);
+  const { phone, speechOn } = await account();
+  await speechOn();
+  const app = await phone();
+  const call = new PhoneCall(origin, app.headers);
+  assert.equal((await call.start()).type, 'ready');
+  const { body } = await app.call('GET', '/events');
+  const reader = body!.getReader();
+  const text = async () => new TextDecoder().decode((await reader.read()).value);
+  const from = performance.now();
+  assert.match(await text(), /^event: /);
+  assert.equal(await text(), ': \n\n');
+  const waited = performance.now() - from;
+  assert.ok(waited > 14_000 && waited < 20_000, String(waited));
+  assert.ok(call.alive >= 2 && call.alive <= 4, String(call.alive));
+  await reader.cancel();
+  call.send({ type: 'end' });
+  await call.gone();
 });
 
 test('605.3 · 断一下能接上，断开时的声音丢掉；断得太久就挂断', async t => {

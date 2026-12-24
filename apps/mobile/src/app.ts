@@ -127,8 +127,27 @@ async function freshInstall() {
   mark.create();
 }
 
+// An export that was being shared when the system closed the app.
+function dropExports() {
+  try {
+    for (const file of Paths.cache.list()) if (/^momo-.*\.json$/.test(file.name)) file.delete();
+  } catch {
+    // Tried again the next time the app opens.
+  }
+}
+// The conversation whose call button was just tapped. A link from elsewhere can open the call page too, and must not
+// turn on the microphone.
+let tapped: string | undefined;
+export const dial = (conversation: string) => void (tapped = conversation);
+export function dialed(conversation: string) {
+  const yes = tapped === conversation;
+  tapped = undefined;
+  return yes;
+}
+
 export async function open() {
   await freshInstall().catch(() => {});
+  dropExports();
   const receipt = await load<Receipt>('receipt');
   if (await client.user()) {
     void tellCrash();
@@ -152,6 +171,7 @@ export async function signOut() {
 }
 async function clear() {
   stretch = undefined;
+  dropExports();
   for (const name of ['drafts', 'agreed', 'rest']) await save(name, undefined);
 }
 export async function reloadAccount() {
@@ -161,7 +181,11 @@ export const visited = (last: string | undefined) => set({ last });
 
 // Who may turn this account's recordings into text, as the user last agreed on this phone.
 export const agreed = {
-  read: () => load<{ user: string; receiver: string }>('agreed'),
+  // Only their own word counts. Another account on this phone has agreed to nothing.
+  async read() {
+    const record = await load<{ user: string; receiver: string }>('agreed');
+    return record && record.user === (await client.user()) ? record : undefined;
+  },
   write: async (receiver: string) => save('agreed', { user: await client.user(), receiver })
 };
 

@@ -8,6 +8,8 @@ import { authorized, conversation, Denied, type Account, type Session } from './
 // login. `change` is about the conversation it shows, `account` about what another phone or page did to the account.
 const turnMs = 400;
 const accountMs = 2000;
+// Nothing else is sent while nothing changes. This keeps the connection open on the way, and shows that it is.
+const beatMs = 15_000;
 
 // Two marks that differ after a change: the switches and the companion, and the list of conversations. Chatting alone
 // changes neither.
@@ -42,6 +44,7 @@ export async function follow(engine: Engine, c: Context, s: Session, id?: string
     let revision = -1;
     let account = '';
     let checked = -Infinity;
+    let wrote = 0;
     // Subscribe before reading so a commit during status() or writeSSE() also interrupts the wait.
     // Under the id as it is stored: the one in the address may be in capitals.
     const key = `${s.user}/${shown?.id}`;
@@ -74,7 +77,10 @@ export async function follow(engine: Engine, c: Context, s: Session, id?: string
           account = current.account;
           news += `event: account\ndata: ${account}\n\n`;
         }
-        if (news) await stream.write(news);
+        if (news || performance.now() - wrote >= beatMs) {
+          await stream.write(news || ': \n\n');
+          wrote = performance.now();
+        }
         const timer = setTimeout(signal, id === undefined ? accountMs : turnMs);
         await change.promise;
         clearTimeout(timer);
