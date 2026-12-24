@@ -125,7 +125,9 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
             or (kind='fact' and (key=${d.fact_key}
               or (${d.fact_key}='color' and key='preference' and value in ('蓝色','绿色'))
               or source_no=any((select extras from deletions where id=${d.id})::int[])))
-            or (kind in ('event','habit','told','note') and source_no=any((select sources from deletions where id=${d.id})::int[]))))
+            or (kind in ('event','told','note') and source_no=any((select sources from deletions where id=${d.id})::int[]))
+            or (kind='habit' and source_no=any((select sources from deletions where id=${d.id})::int[])
+              and (state<>'confirmed' or source_no=any((select extras from deletions where id=${d.id})::int[])))))
             or corrected_by in (select t.id from turns t join deletions x on x.id=${d.id} where t.user_id=${user} and t.source_no=any(x.sources)))`
         );
         // People and traits: the chosen kind or item, then whatever rested on the removed messages.
@@ -146,7 +148,7 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
           await tx.execute(sql`update relations r set agent_profile=agent_profile-'companionFavoriteColor'-'companionFavoriteColorSource',agent_version=agent_version+1
           from deletions d where r.user_id=${user} and d.id=${d.id} and (r.agent_profile->>'companionFavoriteColorSource')::int=any(d.sources)`);
         await tx.execute(
-          sql`update memory_items f set retained_by=${d.id} from deletions d where f.user_id=${user} and f.kind='fact' and d.id=${d.id} and f.source_no=any(d.sources)`
+          sql`update memory_items f set retained_by=${d.id} from deletions d where f.user_id=${user} and f.kind in ('fact','habit') and d.id=${d.id} and f.source_no=any(d.sources)`
         );
         await tx.execute(sql`update turns t set state='removed',used_keys='{}',input=null,reply=null,removed_at=now(),lease_until=null from deletions d
        where t.user_id=${user} and d.id=${d.id} and t.source_no<=d.cutoff and (${full} or t.source_no=any(d.sources) or d.fact_key=any(t.used_keys))`);

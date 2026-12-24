@@ -245,12 +245,14 @@ export async function erase(
   await tx.execute(sql`update accounts set data_version=data_version+1 where user_id=${a.user_id}`);
   await dropDependents(tx, a.user_id, plan.turns);
   // One deletion for every kind of memory. Facts of the chosen key (or selected extras) go; proposals and
-  // confirmed events or habits go with any removed source. A correction is derived from its message, so
+  // confirmed events go with any removed source. A confirmed habit is one fixed sentence without content, so it stays
+  // when its message goes only because the chat had just used what is forgotten here (210). A correction is derived from its message, so
   // removing the message removes the fact it corrected.
   await tx.execute(
     sql`delete from memory_items where user_id=${a.user_id} and ((source_no<=${a.source_no} and (${full}
       or (kind='fact' and (key=${key} or source_no=any(${numbers(plan.extras)})))
-      or (kind in ('event','habit','told','note') and source_no=any(${numbers(plan.turns)}))))
+      or (kind in ('event','told','note') and source_no=any(${numbers(plan.turns)}))
+      or (kind='habit' and source_no=any(${numbers(plan.turns)}) and (state<>'confirmed' or source_no=any(${numbers(plan.extras)})))))
       or corrected_by in (select id from turns where user_id=${a.user_id} and source_no=any(${numbers(plan.turns)})))`
   );
   // The chosen people or traits, then whatever other people and traits rested on the removed messages.
@@ -275,7 +277,7 @@ export async function erase(
       where user_id=${a.user_id} and (agent_profile->>'companionFavoriteColorSource')::int=any(${numbers(plan.turns)})`);
   // Preserve an independently authorized clause with its precise source, never the mixed original.
   await tx.execute(
-    sql`update memory_items set retained_by=${id} where user_id=${a.user_id} and kind='fact' and source_no=any(${numbers(plan.turns)})`
+    sql`update memory_items set retained_by=${id} where user_id=${a.user_id} and kind in ('fact','habit') and source_no=any(${numbers(plan.turns)})`
   );
   await tx.execute(
     sql`update turns set input=null,reply=null,state='removed',lease_until=null,removed_at=clock_timestamp(),used_keys='{}',context_sources='{}' where user_id=${a.user_id} and source_no=any(${numbers(plan.turns)})`
