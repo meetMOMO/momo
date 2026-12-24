@@ -520,7 +520,17 @@ test('507 · 用量、反馈、删除进度和设置', async t => {
   const before = (await admin('/settings')).body;
   assert.equal(before.worker, undefined);
   assert.ok(before.api.at);
-  assert.equal((await admin('/feedback')).body.categories.wrong_memory, 0);
+  assert.doesNotMatch(JSON.stringify(before), /password|api_?key|secret|postgres:\/\//i);
+  const earlier = (await admin('/feedback')).body;
+  await say(someone.page, '说一句普通的话');
+  const reply = (await answered(someone.id)).reply_id;
+  const note = '只有本人写的说明';
+  const put = { method: 'PUT', body: { category: 'wrong_memory', note } };
+  assert.equal((await someone.page(`/replies/${reply}/feedback`, put)).status, 200);
+  const counted = await admin('/feedback');
+  assert.equal(counted.body.categories.wrong_memory, earlier.categories.wrong_memory + 1);
+  assert.equal(counted.body.delivered, earlier.delivered + 1);
+  assert.ok(![note, someone.name, '说一句普通的话'].some(text => counted.text.includes(text)));
   const { revision } = (await someone.page('/deletions/preview', { body: { key: 'all' } })).body;
   await someone.page('/deletions', { body: { key: 'all', revision } });
   const [deletion] = (await admin('/deletions')).body;

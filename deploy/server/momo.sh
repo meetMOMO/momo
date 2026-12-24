@@ -16,6 +16,14 @@ usage='用法：./momo.sh <命令>
   invite <人数> <天数>
                      发一个邀请码，只显示一次。最多 100 人、90 天
   uninvite <编号>    作废一个邀请码
+  operator add <账号名> <duty|admin>
+                     开一个后台账号，口令按提示输入。duty 是值班员，admin 是管理员
+  operator <password|enable|disable> <账号名>
+                     换后台账号的口令，启用，或者停用
+  operator list      看后台账号
+  debug <open|close|status>
+                     调试开关。打开时，管理员可以在后台看聊天、重置用户口令
+  launch-check       公开上线前检查一遍，列出还没收紧的
   app <ios|android> <版本>
                      低于这个版本的手机 App 不能再用，会提示去更新。版本写 0.0.0 就是不限制。马上生效
   models <版本>      下载自托管的千问，并核对是不是测试过的那一份。只在装千问的服务器上用
@@ -37,9 +45,11 @@ save() {
 }
 # Every call names the version it is about. Standard input stays with the caller.
 dc() {
-  local version=$1
+  local version=$1 port=127.0.0.1::8443
   shift
-  MOMO_VERSION=$version docker compose "$@"
+  # A console without a name of its own is reached by this port. In every other case nobody outside gets to it.
+  case $(setting MOMO_ADMIN_DOMAIN) in *:8443) port=8443:8443 ;; esac
+  MOMO_VERSION=$version MOMO_ADMIN_PUBLISH=${MOMO_ADMIN_PUBLISH:-$port} docker compose "$@"
 }
 psql() { dc "$1" exec -T postgres psql -X -q -A -t -v ON_ERROR_STOP=1 -U postgres -d momo "${@:2}"; }
 seal() {
@@ -59,7 +69,7 @@ need_version() {
 }
 # One change at a time. A second deployment would take the first one's half-finished state for its own.
 lock() {
-  mkdir -p state backups samples
+  mkdir -p state backups samples duty
   mkdir state/lock 2>/dev/null || fail '另一条命令还在运行。确定没有的话，删掉 state/lock 再试。'
   trap 'rmdir state/lock 2>/dev/null || true' EXIT
 }
@@ -72,17 +82,19 @@ images() {
 
 # Before the first start: is there room beside whatever else runs here? Linux only, which is where it matters.
 room() {
-  local port left need
+  local port left need ports
+  ports="${MOMO_HTTP_PORT:-80} ${MOMO_HTTPS_PORT:-443}"
+  case $(setting MOMO_ADMIN_DOMAIN) in *:8443) ports+=' 8443' ;; esac
   if command -v ss >/dev/null; then
-    for port in "${MOMO_HTTP_PORT:-80}" "${MOMO_HTTPS_PORT:-443}"; do
+    for port in $ports; do
       [ -z "$(ss -ltnH "sport = :$port")" ] || fail "这台服务器的 $port 端口已经被别的程序占用，没有部署，也没有动它。"
     done
   fi
   [ -r /proc/meminfo ] || return 0
   left=$(awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo)
   # What the services may take together, and some more for the others.
-  need=3584
-  ! has_models || need=8192
+  need=3840
+  ! has_models || need=8448
   [ "$left" -ge "$need" ] || fail "这台服务器只剩 $left MB 内存，至少要有 $need MB，才够 Momo 用又不影响别的程序。没有部署。"
 }
 
@@ -117,10 +129,33 @@ models() {
   say "$name 已就绪，和测试过的是同一份。"
 }
 
+# Versions from before the console have none, and a rollback may lead to one of them.
+has_console() { docker run --rm --network none "momo-server:$1" test -f apps/admin-api/dist/index.js </dev/null 2>/dev/null; }
+programs() { if has_console "$1"; then say api worker admin web; else say api worker web; fi; }
+# What is missing before a crisis case reaches anyone, according to the running console.
+duty_gaps() {
+  dc "$1" exec -T admin node --input-type=module -e '
+    const { loadPlan } = await import("/momo/packages/admission/dist/index.js");
+    if (!loadPlan(process.env.MOMO_ONCALL_PLAN)) console.log("- 没有值班表。把 oncall.example.json 复制成 duty/oncall.json，填好真实的值班人");
+    if (!process.env.MOMO_ADMIN_NOTIFY_URL) console.log("- 没有值班群。填 MOMO_ADMIN_NOTIFY_URL 和 MOMO_ADMIN_NOTIFY_KIND");
+    ' </dev/null 2>/dev/null
+}
+private_address() { [[ $1 =~ ^(0|10|127|169\.254|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\. ]] && ! [[ $1 =~ [A-Za-z] ]]; }
+# What one program says about its own settings.
+own_problems() {
+  dc "$1" run --rm --no-deps -T "$2" node --input-type=module -e '
+    const { loadConfig } = await import(process.argv[1]);
+    try { loadConfig(process.env); } catch (error) {
+      if (!error.problems) throw error;
+      for (const problem of error.problems) console.log("- " + problem);
+    }' "/momo/apps/$3/dist/config.js" 2>/dev/null </dev/null || say '- 读不出程序的设置，请运行 docker compose config 看原因'
+}
+
 # Everything there is to fix, in one go. No value is ever printed.
 check() {
-  local version=$1 problems='' name value host
-  for name in MOMO_DB_ADMIN_PASSWORD MOMO_DB_MIGRATE_PASSWORD MOMO_DB_API_PASSWORD MOMO_DB_WORKER_PASSWORD; do
+  local version=$1 problems='' name value host console=''
+  ! has_console "$version" || console=1
+  for name in MOMO_DB_ADMIN_PASSWORD MOMO_DB_MIGRATE_PASSWORD MOMO_DB_API_PASSWORD MOMO_DB_WORKER_PASSWORD MOMO_DB_CONSOLE_PASSWORD; do
     value=$(setting $name)
     if [ -z "$value" ]; then
       problems+="- 缺 ${name}（数据库口令）"$'\n'
@@ -132,15 +167,33 @@ check() {
   value=$(setting MOMO_DOMAIN)
   if ! [[ $value =~ ^[A-Za-z0-9.-]+$ ]]; then
     problems+='- MOMO_DOMAIN 没填，或者不是单独的域名或 IP（不带 https:// 和路径）'$'\n'
-  elif [[ $value =~ ^(0|10|127|169\.254|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\. ]] && ! [[ $value =~ [A-Za-z] ]]; then
+  elif private_address "$value"; then
     problems+='- MOMO_DOMAIN 填的是内网 IP，申请不到证书，要填公网 IP'$'\n'
   fi
-  value=$(dc "$version" run --rm --no-deps -T api node --input-type=module -e '
-    const { loadConfig } = await import("/momo/apps/api/dist/config.js");
-    try { loadConfig(process.env); } catch (error) {
-      if (!error.problems) throw error;
-      for (const problem of error.problems) console.log("- " + problem);
-    }' 2>/dev/null </dev/null) || problems+='- 读不出程序的设置，请运行 docker compose config 看原因'$'\n'
+  if [ -n "$console" ]; then
+    [[ $(setting MOMO_ADMIN_ONCALL_KEY) =~ ^[A-Za-z0-9_-]{32,128}$ ]] ||
+      problems+='- MOMO_ADMIN_ONCALL_KEY 没填，或者不是 32 位以上的字母、数字、下划线和短横线'$'\n'
+    name=$(setting MOMO_ADMIN_DOMAIN)
+    if [ -n "$name" ] && ! [[ $name =~ ^[A-Za-z0-9.-]+(:8443)?$ ]]; then
+      problems+='- MOMO_ADMIN_DOMAIN 只填域名，或者公网 IP 加 :8443，不带 https:// 和路径'$'\n'
+    elif [ -n "$name" ] && [ "$name" = "$value" ]; then
+      problems+='- MOMO_ADMIN_DOMAIN 不能和 MOMO_DOMAIN 一样。换一个子域名，或者在公网 IP 后面加 :8443'$'\n'
+    elif private_address "$name"; then
+      problems+='- MOMO_ADMIN_DOMAIN 填的是内网 IP，申请不到证书，要填公网 IP 加 :8443'$'\n'
+    fi
+    [[ $(setting MOMO_ADMIN_ALLOW) =~ ^[0-9A-Fa-f.:/\ ]*$ ]] || problems+='- MOMO_ADMIN_ALLOW 只能写 IP 或网段，用空格隔开'$'\n'
+    value=$(own_problems "$version" admin admin-api)
+    [ -z "$value" ] || problems+="$value"$'\n'
+    if [ -f duty/oncall.json ]; then
+      docker run --rm --network none -i "momo-server:$version" node --input-type=module -e '
+        import { text } from "node:stream/consumers";
+        const { parsePlan } = await import("/momo/packages/admission/dist/index.js");
+        process.exit(parsePlan(JSON.parse(await text(process.stdin))) ? 0 : 1);
+        ' <duty/oncall.json >/dev/null 2>&1 ||
+        problems+='- duty/oncall.json 不能用。负责人和值班人要写真名，不能是「待定」，其余写法照 oncall.example.json'$'\n'
+    fi
+  fi
+  value=$(own_problems "$version" api api)
   [ -z "$value" ] || problems+="$value"$'\n'
   [ -z "$problems" ] || fail "没有部署，请先改好 .env：
 ${problems%$'\n'}
@@ -186,14 +239,21 @@ samples() {
 start() {
   # Without the folder samples are made again after each start, which is no reason to stay down.
   samples "$1" </dev/null || true
-  dc "$1" up -d --wait --wait-timeout 180 api worker web </dev/null
+  # The programs run as node and have to be able to read who is on duty.
+  chmod 755 duty
+  [ ! -f duty/oncall.json ] || chmod 644 duty/oncall.json
+  local names
+  names=$(programs "$1")
+  case $names in *admin*) ;; *) dc "$1" rm -sf admin </dev/null >/dev/null 2>&1 || true ;; esac
+  # shellcheck disable=SC2086
+  dc "$1" up -d --wait --wait-timeout 180 $names </dev/null
 }
 # The end of the logs says why. They hold codes and names, never what anyone wrote.
-explain() { dc "$1" logs --no-log-prefix --tail 15 api worker web 2>&1 | sed 's/^/    /' >&2 || true; }
+explain() { dc "$1" logs --no-log-prefix --tail 15 api worker admin web 2>&1 | sed 's/^/    /' >&2 || true; }
 
 # Neither stops a deployment: both can be put right while the programs run.
 look() {
-  local version=$1 domain port
+  local version=$1 domain port gaps
   case $(setting MOMO_SAFETY_PROVIDER) in
     local) ;;
     *) say '注意：安全检查没有打开，只适合虚构账号调试。正式上线前要填 MOMO_SAFETY_PROVIDER=local。' ;;
@@ -207,6 +267,17 @@ look() {
   fi
   if [ "$(models_service)" = ollama ] && dc "$version" exec -T ollama ollama ps </dev/null 2>/dev/null | grep -q CPU; then
     say '注意：千问没有全部放进显卡，会很慢。运行 nvidia-smi 看显存是不是被别的程序占了。'
+  fi
+  if has_console "$version"; then
+    if [ -z "$(setting MOMO_ADMIN_DOMAIN)" ]; then
+      say '注意：后台没有网址，谁都打不开。要用的话填 MOMO_ADMIN_DOMAIN。'
+    else
+      say "后台：https://$(setting MOMO_ADMIN_DOMAIN)"
+      [ -n "$(setting MOMO_ADMIN_ALLOW)" ] || say '注意：后台在哪里都能打开。公开上线前要填 MOMO_ADMIN_ALLOW。'
+    fi
+    gaps=$(duty_gaps "$version") || gaps='- 读不出值班设置'
+    [ -z "$gaps" ] || say "注意：出现危机个案时通知不到人：
+$gaps"
   fi
   command -v curl >/dev/null || return 0
   domain=$(setting MOMO_DOMAIN)
@@ -254,6 +325,11 @@ deploy() {
     fail "迁移没有全部生效，没有换成 ${next}。${now:+仍在运行 ${now}。}${made:+迁移前的备份在 ${made}。}"
   fi
   say "启动 ${next}…"
+  # The chat service and the console know each other by this key. The database keeps its digest.
+  if has_console "$next"; then
+    printf "select admin.set_service_key('%s');\n" "$(setting MOMO_ADMIN_ONCALL_KEY)" | psql "$next" >/dev/null 2>&1 ||
+      fail "后台的密钥没有存进数据库，没有换成 ${next}。${now:+仍在运行 ${now}。}"
+  fi
   if ! start "$next" >/dev/null 2>&1; then
     explain "$next"
     if [ -z "$now" ] || [ "$now" = "$next" ]; then
@@ -295,7 +371,7 @@ rollback() {
 
 secrets() {
   local name filled=''
-  for name in MOMO_SESSION_KEY MOMO_BACKUP_KEY MOMO_DB_ADMIN_PASSWORD MOMO_DB_MIGRATE_PASSWORD MOMO_DB_API_PASSWORD MOMO_DB_WORKER_PASSWORD; do
+  for name in MOMO_SESSION_KEY MOMO_BACKUP_KEY MOMO_DB_ADMIN_PASSWORD MOMO_DB_MIGRATE_PASSWORD MOMO_DB_API_PASSWORD MOMO_DB_WORKER_PASSWORD MOMO_DB_CONSOLE_PASSWORD MOMO_ADMIN_ONCALL_KEY; do
     [ -z "$(setting $name)" ] || continue
     # Written with printf, so the value never becomes an argument other users of this machine could list.
     if grep -q "^$name=" .env; then
@@ -324,6 +400,13 @@ status() {
     local) say '安全检查：开' ;;
     *) say '安全检查：关（只限虚构账号调试）' ;;
   esac
+  if has_console "$now"; then
+    case $(switched "$now" debug) in
+      t) say '调试开关：开（管理员可以看聊天、重置用户口令）' ;;
+      f) say '调试开关：关' ;;
+      *) say '调试开关：读不出' ;;
+    esac
+  fi
   last=$(find backups -name '*.momo' 2>/dev/null | sort | tail -n 1)
   say "最近的备份：${last:-没有}"
   say "试听录音：$(find samples -name '*.wav' 2>/dev/null | wc -l | tr -d ' ') 段，在 samples 目录"
@@ -379,10 +462,103 @@ uninvite() {
   say '邀请码已作废。'
 }
 
+operator() {
+  local version name=${2:-} known words again kept
+  version=$(saved current)
+  has_console "$version" || fail '现在运行的版本还没有后台。'
+  if [ "$1" = list ]; then
+    psql "$version" -F '  ' -c "select name,case role when 'admin' then '管理员' else '值班员' end,case when disabled_at is null then '可用' else '已停用' end
+      from admin.operators order by name" </dev/null
+    return
+  fi
+  known=$(psql "$version" -c "select count(*) from admin.operators where name='$name'" </dev/null) || fail '读不出后台账号，没有改动。'
+  case $1:$known in
+    add:1) fail "已经有 $name 了。换口令用 operator password，启用用 operator enable。" ;;
+    add:0) ;;
+    *:0) fail "没有 $name 这个后台账号。" ;;
+  esac
+  case $1 in
+    enable | disable)
+      known=$(psql "$version" -c "select admin.set_operator('$name',$([ "$1" = enable ] && say true || say false))" </dev/null) || fail '没有改动。'
+      case $known:$1 in
+        t:enable) say "$name 可以登录后台了。" ;;
+        t:disable) say "$name 已停用，正在用的登录也结束了。" ;;
+        *) say "$name 本来就是这样，没有改动。" ;;
+      esac
+      return
+      ;;
+  esac
+  # The password goes from the keyboard to one program that keeps nothing. It is in no argument, no file and no log.
+  if [ -t 0 ]; then
+    IFS= read -rsp '口令（12 到 128 位，输入时不显示）：' words
+    printf '\n再输一次：' >&2
+    IFS= read -rs again
+    printf '\n' >&2
+    [ "$words" = "$again" ] || fail '两次输入的不一样，没有改动。'
+  else
+    IFS= read -r words || true
+  fi
+  kept=$(printf '%s\n' "$words" | docker run --rm -i --network none "momo-server:$version" node apps/admin-api/dist/operator-key.js) ||
+    fail '没有改动。'
+  printf "select admin.save_operator('%s','%s','%s','%s');\n" "$name" "${3:-duty}" "${kept% *}" "${kept#* }" |
+    psql "$version" >/dev/null 2>&1 || fail '没有存进数据库，没有改动。'
+  case $1:${3:-} in
+    add:admin) say "已开后台账号 ${name}，管理员。" ;;
+    add:*) say "已开后台账号 ${name}，值班员。" ;;
+    *) say "$name 的口令已换，原来的登录都结束了。" ;;
+  esac
+}
+
+debug() {
+  local version
+  version=$(saved current)
+  has_console "$version" || fail '现在运行的版本还没有后台。'
+  case $1 in
+    open)
+      psql "$version" -c "select admin.set_switch('debug',true)" </dev/null >/dev/null
+      say '调试开关已打开。管理员可以在后台看聊天、重置用户口令，只限同意过说明的账号。'
+      say '用户看到的说明会改成「工作人员可以看到聊天内容」。公开上线前要关闭。'
+      ;;
+    close)
+      psql "$version" -c "select admin.set_switch('debug',false)" </dev/null >/dev/null
+      say '调试开关已关闭。工作人员看不到聊天，也不能重置口令，没用过的临时口令一起失效。'
+      ;;
+    status)
+      case $(switched "$version" debug) in t) say '调试开关：开' ;; f) say '调试开关：关' ;; *) fail '读不出状态。' ;; esac
+      ;;
+  esac
+}
+
+# Before anyone from the public comes in (MOMO-US-508). It asks the programs that are running, not .env, which may have
+# changed since.
+launch_check() {
+  local version problems address allow
+  version=$(saved current)
+  has_console "$version" || fail '现在运行的版本还没有后台，不能检查。'
+  problems=$(dc "$version" exec -T api node apps/api/dist/signup-check.js </dev/null 2>/dev/null) ||
+    fail '读不出正在运行的设置，没有通过。请看 ./momo.sh status。'
+  case $(switched "$version" debug) in
+    f) ;;
+    t) problems+=$'\n''- 调试开关还开着，工作人员能看聊天、重置口令。运行 ./momo.sh debug close' ;;
+    *) fail '读不出调试开关，没有通过。' ;;
+  esac
+  address=$(dc "$version" exec -T web sh -c 'printf %s "$MOMO_ADMIN_DOMAIN"' </dev/null) || fail '读不出后台的网址，没有通过。'
+  allow=$(dc "$version" exec -T web sh -c 'printf %s "$MOMO_ADMIN_ALLOW"' </dev/null) || fail '读不出后台的来源限制，没有通过。'
+  case " $allow " in
+    '  ' | *'/0 '*) [ -z "$address" ] || problems+=$'\n''- 后台在哪里都能打开。填 MOMO_ADMIN_ALLOW，再部署一次' ;;
+  esac
+  problems+=$'\n'$(duty_gaps "$version") || fail '读不出值班设置，没有通过。'
+  problems=$(printf '%s\n' "$problems" | grep . || true)
+  [ -z "$problems" ] || fail "没有通过，还差：
+$problems"
+  say '通过。调试开关、模型和后台的访问来源都已收紧。'
+  say '提醒：这条命令只看设置。具名人员的签字、评测和值班演练要另外确认。'
+}
+
 command=${1:-}
 [ $# -eq 0 ] || shift
 case $command:$# in
-  secrets:0 | backup:0 | rollback:0 | status:0 | models:1 | deploy:1 | account:1 | app:2 | signup:1 | invite:2 | uninvite:1 | logs:0 | logs:1) need_env ;;
+  secrets:0 | backup:0 | rollback:0 | status:0 | models:1 | deploy:1 | account:1 | app:2 | signup:1 | invite:2 | uninvite:1 | operator:[123] | debug:1 | launch-check:0 | logs:0 | logs:1) need_env ;;
   *) fail "$usage" ;;
 esac
 [ "$command" = secrets ] || need_docker
@@ -420,5 +596,20 @@ case $command in
     [[ $1 =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || fail '编号的格式不对，用 ./momo.sh signup status 可以看到。'
     uninvite "$1"
     ;;
+  operator)
+    case $1:$# in
+      list:1) ;;
+      add:3) [[ $3 =~ ^(duty|admin)$ ]] || fail "$usage" ;;
+      password:2 | enable:2 | disable:2) ;;
+      *) fail "$usage" ;;
+    esac
+    [ $# -eq 1 ] || [[ $2 =~ ^[a-z0-9_-]{1,32}$ ]] || fail '后台账号名只能用小写字母、数字、下划线和短横线，最长 32 位。'
+    operator "$@"
+    ;;
+  debug)
+    [[ $1 =~ ^(open|close|status)$ ]] || fail "$usage"
+    debug "$1"
+    ;;
+  launch-check) launch_check ;;
   logs) dc "$(saved current)" logs --tail 200 "$@" ;;
 esac

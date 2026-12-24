@@ -30,7 +30,7 @@ async function run(t, args, { info = 0, ports = {} } = {}) {
   const docker = join(directory, 'docker');
   writeFileSync(docker, `#!/bin/sh\necho "$@" >> '${asked}'\n[ "$1" = info ] && exit ${info}\nexit 1\n`);
   chmodSync(docker, 0o755);
-  const names = ['MOMO_WEB_PORT', 'MOMO_API_PORT', 'MOMO_WORKER_PORT', 'MOMO_FAKE_PORT'];
+  const names = ['WEB', 'API', 'WORKER', 'FAKE', 'ADMIN_WEB', 'ADMIN_API'].map(name => `MOMO_${name}_PORT`);
   const open = Object.fromEntries(await Promise.all(names.map(async name => [name, String(await freePort())])));
   const child = spawn(process.execPath, [join(import.meta.dirname, 'server-local.mjs'), ...args], {
     env: { ...process.env, ...open, ...ports, PATH: `${directory}${delimiter}${process.env.PATH}` }

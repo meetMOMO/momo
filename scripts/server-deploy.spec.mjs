@@ -21,22 +21,51 @@ function given(service) {
 test('402.1 · 模板里的每个设置都交到该用它的程序，密钥只给聊天接口', () => {
   // Read by momo.sh and by Docker Compose itself.
   const deployment = new Set(['MOMO_BACKUP_KEY', 'COMPOSE_PROFILES']);
-  const owners = { postgres: /^MOMO_DB_/, web: /^MOMO_DOMAIN$/, worker: /^MOMO_EXTRACT_/ };
+  const owners = {
+    postgres: /^MOMO_DB_/,
+    web: /^MOMO_(?:DOMAIN|ADMIN_DOMAIN|ADMIN_ALLOW)$/,
+    admin: /^MOMO_ADMIN_/,
+    worker: /^MOMO_EXTRACT_/
+  };
   for (const name of names) {
     if (deployment.has(name)) continue;
     const [service] = Object.entries(owners).find(([, pattern]) => pattern.test(name)) ?? ['api'];
     assert.ok(given(service).has(name), `${name} → ${service}`);
   }
-  for (const service of ['postgres', 'migrate', 'worker', 'web'])
+  for (const service of ['postgres', 'migrate', 'worker', 'admin', 'web'])
     for (const name of given(service))
       assert.doesNotMatch(name, /API_KEY|SESSION_KEY|BACKUP_KEY/, `${service}: ${name}`);
   assert.ok(!given('api').has('MOMO_DB_ADMIN_PASSWORD'));
+  // Both ends of the notice need the key, and the page's address goes into it (MOMO-US-504).
+  assert.ok(given('api').has('MOMO_ADMIN_ONCALL_KEY') && given('admin').has('MOMO_ADMIN_DOMAIN'));
+  assert.deepEqual(
+    [...given('admin')].filter(name => name.startsWith('MOMO_DB_')),
+    ['MOMO_DB_CONSOLE_PASSWORD']
+  );
 });
 
 test('411.3 · 试听录音放在部署目录里，不进仓库', () => {
   assert.match(read('compose.yaml'), /MOMO_VOICE_SAMPLES: \/samples\n/);
-  assert.match(read('compose.yaml'), /volumes: \['\.\/samples:\/samples'\]/);
+  assert.match(read('compose.yaml'), /volumes: \['\.\/samples:\/samples'[,\]]/);
   assert.match(read('.gitignore'), /^samples\/$/m);
+});
+
+test('504.1 · 值班表模板填好真名才能用，后台代理只放行 /api', async () => {
+  const { parsePlan } = await import('../packages/admission/dist/index.js');
+  const template = read('oncall.example.json');
+  assert.equal(parsePlan(JSON.parse(template)), undefined);
+  let person = 0;
+  assert.ok(parsePlan(JSON.parse(template.replaceAll('待定', () => `真名${++person}`))));
+  assert.match(read('.gitignore'), /^duty\/$/m);
+  const site = read('console-on.caddy');
+  assert.deepEqual([...site.matchAll(/^\thandle (\S+) \{/gm)].map(match => match[1]).sort(), [
+    '/api/*',
+    '/assets/*',
+    '/momo.svg',
+    '@elsewhere'
+  ]);
+  assert.equal(site.match(/reverse_proxy/g).length, 1);
+  assert.doesNotMatch(read('Caddyfile'), /admin:3000/);
 });
 
 test('402 · 命令脚本里的变量名不会和后面的中文连在一起', () => {
@@ -59,13 +88,15 @@ test('402.1 · 生成口令只补空着的，不改已填的，也不打印', t 
   assert.ok(after.includes(kept), after);
   const made = [...after.matchAll(/^(MOMO_\w+)=([0-9a-f]{64})$/gm)];
   assert.deepEqual(made.map(match => match[1]).sort(), [
+    'MOMO_ADMIN_ONCALL_KEY',
     'MOMO_BACKUP_KEY',
     'MOMO_DB_ADMIN_PASSWORD',
+    'MOMO_DB_CONSOLE_PASSWORD',
     'MOMO_DB_MIGRATE_PASSWORD',
     'MOMO_DB_WORKER_PASSWORD',
     'MOMO_SESSION_KEY'
   ]);
-  assert.equal(new Set(made.map(match => match[2])).size, 5);
+  assert.equal(new Set(made.map(match => match[2])).size, 7);
   for (const [, , value] of made) assert.ok(!(stdout + stderr).includes(value));
   assert.match(stdout, /MOMO_BACKUP_KEY 另存一份/);
   assert.equal(statSync(join(place, '.env')).mode & 0o777, 0o600);

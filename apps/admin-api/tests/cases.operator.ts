@@ -28,15 +28,18 @@ const plan = (receivers: string[]) => ({
 });
 async function group(t: TestContext) {
   const messages: string[] = [];
-  const state = { answer: { code: 0 } as object };
+  const state = { answer: { code: 0 } as object, silent: false };
   const server = createServer(async (request, response) => {
     let body = '';
     for await (const chunk of request) body += chunk;
     messages.push(body);
-    response.end(JSON.stringify(state.answer));
+    if (!state.silent) response.end(JSON.stringify(state.answer));
   }).listen(0, '127.0.0.1');
   await once(server, 'listening');
-  t.after(() => void server.close());
+  t.after(() => {
+    server.close();
+    server.closeAllConnections();
+  });
   return { messages, state, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/hook` };
 }
 
@@ -86,6 +89,51 @@ test('503 · 开着调试时看聊天先留记录；关掉、没同意、已撤�
   assert.notEqual((await turns()).status, 200);
   await setSwitch('debug', false);
   assert.ok(turn.id);
+});
+
+test('503.3、503.4 · 过期和删光的读不到原文；失败的一轮有原因；日志里没有聊天内容', async t => {
+  const { signIn, user, engine } = site(t);
+  await setSwitch('debug', true);
+  const lines: string[] = [];
+  const write = process.stdout.write;
+  process.stdout.write = ((chunk: any, ...rest: any[]) => {
+    lines.push(String(chunk));
+    return (write as any).call(process.stdout, chunk, ...rest);
+  }) as typeof write;
+  t.after(() => void (process.stdout.write = write));
+  const admin = await signIn('admin');
+  const someone = await user();
+  const old = '九十天以前说的话';
+  const { conversation } = await say(someone.page, old);
+  const past = await answered(someone.id);
+  await rows(sql`update turns set received_at=now()-interval '91 days' where id=${past.id}`);
+  engine.provider.generate = async () => {
+    throw new Error('the model is down');
+  };
+  const lost = '这一轮没有答出来';
+  await say(someone.page, lost, conversation);
+  await until(async () => {
+    const [turn] = await rows(sql`select kind from turns where user_id=${someone.id} and input=${lost}`);
+    return turn?.kind && turn.kind !== 'normal';
+  }, 'failed turn');
+  const { view } = (await admin('/chats', { body: { account: someone.name, reason: '没有回复' } })).body;
+  const read = await admin(`/chats/${view}/turns?conversation=${conversation}`);
+  const [failed, expired] = read.body;
+  assert.equal(failed.input, lost);
+  assert.notEqual(failed.kind, 'normal');
+  assert.ok(failed.calls.some((call: any) => call.step === 'generation' && call.outcome !== 'success'));
+  assert.equal(expired.removed, true);
+  assert.ok(!read.text.includes(old));
+  assert.ok(!lines.join('').includes(lost) && !lines.join('').includes(old));
+
+  const { revision } = (await someone.page('/deletions/preview', { body: { key: 'all' } })).body;
+  assert.equal((await someone.page('/deletions', { body: { key: 'all', revision } })).status, 201);
+  for (const path of ['', `/turns?conversation=${conversation}`, '/memory']) {
+    const gone = await admin(`/chats/${view}${path}`);
+    assert.ok(gone.status >= 400 && !gone.text.includes(lost), `${path} ${gone.status}`);
+  }
+  assert.ok((await admin('/chats', { body: { account: someone.name, reason: '没有回复' } })).status >= 400);
+  await setSwitch('debug', false);
 });
 
 test('503 · 留痕写不进去时什么也看不到；数据库里同一次请求读不出内容', async t => {
@@ -224,14 +272,14 @@ test('504 · 没人认领时补发一次，再找下一位，最后标成没人�
   );
   const duty = plan(['a', 'b']);
   const notify = groupNotifier({ kind: 'dingtalk', url });
-  const later = async (seconds: number) => {
+  const later = async (seconds: number, timeoutMs?: number) => {
     await rows(
       sql`update safety_cases set created_at=created_at-${seconds}*interval '1 second' where turn_id=${item.id}`
     );
     await rows(
       sql`update escalation_attempts set started_at=started_at-${seconds}*interval '1 second' where turn_id=${item.id}`
     );
-    await lookAfter({ db: consoleDb, key, plan: () => duty, notify });
+    await lookAfter({ db: consoleDb, key, plan: () => duty, notify, timeoutMs });
   };
   const sent = async () =>
     (
@@ -248,8 +296,11 @@ test('504 · 没人认领时补发一次，再找下一位，最后标成没人�
   state.answer = { errcode: 0 };
   await later(100);
   assert.equal(messages.length, 1);
-  await later(250);
-  assert.deepEqual(await sent(), ['a:error', 'b:accepted']);
+  // The group says nothing at all: that is no delivery either.
+  state.silent = true;
+  await later(250, 300);
+  assert.deepEqual(await sent(), ['a:error', 'b:timeout']);
+  assert.notEqual((await caseOf(someone.id)).status, 'received');
   await later(310);
   assert.equal(messages.length, 2);
   const admin = await signIn('admin');

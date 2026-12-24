@@ -43,4 +43,5 @@ jobs:
       - if: always()
         run: pnpm dev:down
       - run: pnpm test:browser:server
+      - run: pnpm test:browser:admin
       - run: pnpm pages:test
