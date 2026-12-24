@@ -48,11 +48,11 @@
 
 **先约 10 人左右，稳定后加到 30 人。** 打开邀请注册前，[准入 206](stories/release/MOMO-US-206-trial-admission.md) 和它的全部前置都要通过。现在离得最远的是这几项：
 
-- **备份和恢复。** [402](stories/server/MOMO-US-402-deploy-backup.md) 的异地备份、恢复命令，以及恢复后已删内容不回来。
+- **备份和恢复。** [402](stories/server/MOMO-US-402-deploy-backup.md) 的异地备份、恢复命令，以及恢复后已删内容不回来，都已写好并在本机演练过。还差负责人定异地存放位置和保留天数，再在真实服务器上打开每日备份。
 - **有人接手。** 值班表、值班群、核对过的求助热线，并按 [011](stories/conversation/MOMO-US-011-safety-readiness.md) 和 [504](stories/admin/MOMO-US-504-crisis-cases.md) 演练。
 - **用户保护和账号。** [013](stories/conversation/MOMO-US-013-user-protection.md) 的未成年人处理，[014](stories/conversation/MOMO-US-014-account-lifecycle.md) 的账号找回。[法规对照](plans/2026-12-24-requirements-review.md#法规对照)里还有几处没有对应的验收项，要先请法务确认。
 - **产品问题的固定答案。** [017](stories/conversation/MOMO-US-017-product-answers.md) 已写好，还要用真实模型测没认出来的问法，照着答案在网页上做一遍，并请具名人员签字。
-- **打开注册时自动核对。** 206 AC5，还没有实现。
+- **打开注册时自动核对。** 206 AC5 已实现。少了值班表、核对过的求助热线、36 小时内的异地备份或 409 的结论，新的注册就停下。
 
 邀请开始后，启动 [201 AC3 的连续 168 小时观测](stories/release/MOMO-US-201-evaluation.md#验收标准)，并按 [213](stories/release/MOMO-US-213-model-recheck.md) 定期重测外部模型。第一批只开放打字。要开放说话或朗读，按[渠道启用条件](verification-report.md#渠道启用条件)单独决定。
 
