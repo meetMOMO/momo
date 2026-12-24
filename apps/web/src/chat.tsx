@@ -13,6 +13,8 @@ import { messageForDraft, reconcileDraft, type Draft } from './chat-draft';
 import { Onboarding } from './onboarding';
 import { accountCopy } from './account-copy';
 import { PasswordPanel } from './password-panel';
+import { DevicesPanel } from './devices-panel';
+import { devicesCopy } from './devices-copy';
 import { onboardingText } from './onboarding-copy';
 import { SpeakerVerifier } from './speaker-verification';
 import { removeSpeakerIdentityConversation } from './speaker-storage';
@@ -22,6 +24,7 @@ import {
   ArrowUp,
   Brain,
   KeyRound,
+  MonitorSmartphone,
   LoaderCircle,
   LogOut,
   Menu,
@@ -921,6 +924,7 @@ export default function Chat() {
   }).current;
   const [editing, setEditing] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
+  const [devicesOpen, setDevicesOpen] = useState(false);
   const [protectionOpen, setProtectionOpen] = useState(false);
   const rest = useRestReminder(account?.user);
   // The login ended but the person did not leave: `expiredUser` keeps their unsent text for this tab until a login
@@ -1384,6 +1388,12 @@ export default function Chat() {
                     <span>{language === 'zh-CN' ? '记忆与设计' : 'Memory & design'}</span>
                   </button>
                   {localChat && (
+                    <button onClick={() => setDevicesOpen(true)}>
+                      <MonitorSmartphone size={16} />
+                      {devicesCopy[language].open}
+                    </button>
+                  )}
+                  {localChat && (
                     <button onClick={() => setChangingPassword(true)}>
                       <KeyRound size={16} />
                       {accountCopy[language].password.open}
@@ -1436,6 +1446,14 @@ export default function Chat() {
                 setMenuOpen(false);
                 setInspectorOpen(true);
               }}
+            />
+          )}
+          {devicesOpen && (
+            <DevicesPanel
+              key={account.user}
+              language={language}
+              expire={() => refresh(401)}
+              close={() => setDevicesOpen(false)}
             />
           )}
           {changingPassword && (
