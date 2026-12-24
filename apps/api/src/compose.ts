@@ -16,7 +16,7 @@ import { chatRoutes, phoneIdleMs, type LoginConfig } from './chat/routes.js';
 import { signupBlockers } from './chat/signup.js';
 import { minimumVersions, phoneRoutes } from './chat/v1.js';
 import { hearsWith, mlxSpeakerEmbedding, mlxTranscribe, selfHostedTranscribe } from './chat/local-voice.js';
-import { createEngine, startRunner, type Engine } from './chat/engine.js';
+import { createEngine, serverReach, startRunner, type Engine } from './chat/engine.js';
 import {
   admitModel,
   bailianSpeech,
@@ -244,6 +244,7 @@ export function composeApi(app: Hono, db: Database, config: Config) {
       logger.warn('safety_checks_off', { hint: 'MOMO_SAFETY_PROVIDER=local turns them on' });
     }
     engine.hosted = true;
+    Object.assign(engine, serverReach);
     engine.oncall = { plan: () => loadPlan(server.oncall.plan), deliver: pageDuty(server.oncall.key) };
     engine.budget = serverBudget;
     if (own) mountIntent(engine, own, server.intent);

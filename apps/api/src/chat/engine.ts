@@ -135,7 +135,8 @@ export interface Engine {
   speechTimeoutMs?: number;
   // A separate input-check budget. It counts toward visible text latency.
   screenTimeoutMs: number;
-  // Characters of same-conversation history sent to a model.
+  // Same-conversation history sent to a model: at most this many pairs and characters, whichever is reached first.
+  historyTurns: number;
   historyChars: number;
   // Optional local intent model (MOMO-US-009). Without it, only the accepted rules label a turn.
   intent?: IntentClassifier;
@@ -151,6 +152,13 @@ export interface Engine {
   support?: { region: string; line?: SupportLine };
   beforeDispatch?: (purpose: Purpose) => Promise<void>;
 }
+// How far back a reply can look in its own conversation (MOMO-US-016). The model on a developer's machine has a context
+// of 8192 tokens. The one a server writes replies with holds more, so a long chat keeps its beginning.
+export const localReach = { historyTurns: 8, historyChars: 4000 };
+export const serverReach = { historyTurns: 20, historyChars: 12000 };
+// The rules and the small models read only the latest messages, however far back the reply can look. An old low mood or
+// an old request must not decide what an ordinary message means now.
+const recentTurns = 8;
 export function createEngine(db: Database, provider: Provider, admit: Engine['admit']): Engine {
   const timing = provider.timing ?? (provider.localModel || provider.external ? personalTiming : receiverTiming);
   return {
@@ -162,7 +170,7 @@ export function createEngine(db: Database, provider: Provider, admit: Engine['ad
     clock: () => new Date(),
     budget: syntheticBudget,
     ...timing,
-    historyChars: 4000,
+    ...localReach,
     intentTimeoutMs: 300,
     recheckMs: 250
   };
@@ -443,7 +451,7 @@ async function localHistory(
   tx: Transaction,
   t: Turn,
   { keys, excludeFromHistory, retracted, lastCityCorrection, sources }: Awaited<ReturnType<typeof buildContext>>,
-  budget: number
+  { historyTurns, historyChars }: Pick<Engine, 'historyTurns' | 'historyChars'>
 ) {
   const recent = await tx.execute<{
     input: string;
@@ -461,16 +469,16 @@ async function localHistory(
       and state='committed' and kind='normal' and removed_at is null and source_no<${t.source_no}
       and external_target is not distinct from ${t.external_target}
       and memory_version=${t.memory_version} and data_version=${t.data_version}
-      order by source_no desc limit 8`);
+      order by source_no desc limit ${historyTurns}`);
   const history = [];
   const inputs = [];
   const controlInputs = [];
   const received = new Date(t.received_at).getTime();
   // Older pairs go first. The system rules, persona, current request and selected facts are never trimmed.
-  let remaining = budget;
+  let remaining = historyChars;
   // Keep recent user controls local when their content-dependent pairs are excluded from model history.
   let controlExpected = recent.rows[0]?.latest;
-  for (const row of recent.rows) {
+  for (const row of recent.rows.slice(0, recentTurns)) {
     if (row.cursor !== controlExpected) break;
     controlInputs.push({ input: row.input, ageMs: received - new Date(row.received_at).getTime() });
     controlExpected--;
@@ -498,7 +506,7 @@ async function localHistory(
     remaining -= input.length + reply.length;
     if (remaining < 0) break;
     history.push({ input, reply });
-    if (cursor === expected) {
+    if (cursor === expected && inputs.length < recentTurns) {
       inputs.push({ input, ageMs: received - new Date(received_at).getTime() });
       expected--;
     }
@@ -604,7 +612,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         question: questionText(t.input)
       });
       const factCount = memory.context.length;
-      const history = personal ? await localHistory(tx, t, memory, engine.historyChars) : undefined;
+      const history = personal ? await localHistory(tx, t, memory, engine) : undefined;
       // Confirmed events are added only for a relevant update, with their ids as deletion dependencies.
       const events = await eventContext(
         tx,

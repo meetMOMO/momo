@@ -1,0 +1,145 @@
+import { test } from 'node:test';
+import type { TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { asUser, isLocalUser, sql } from '@meetmomo/momo-database';
+import type { IntentClassifier } from '@meetmomo/momo-llm';
+import { asTest, fixture } from './fixture.ts';
+import { chatRoutes } from '../dist/chat/routes.js';
+import { createEngine, executeTurn, localReach, serverReach } from '../dist/chat/engine.js';
+import { claim } from '../dist/chat/store.js';
+
+// MOMO-US-016 · what of a long conversation reaches the model. The model is scripted, so these prove what is sent and
+// what is left out. Whether the reply model then answers from it is measured on the server candidate.
+async function account(t: TestContext, reach = serverReach) {
+  const { db, provider } = await fixture(t);
+  provider.localModel = 'qwen3:8b';
+  const prompts: any[] = [];
+  provider.generate = async prompt => {
+    prompts.push(prompt);
+    return '嗯，我听到了。';
+  };
+  const engine = Object.assign(createEngine(db, provider, isLocalUser), reach);
+  const app = chatRoutes(engine, { local: true, key: randomUUID() }, () => {});
+  let cookie = '';
+  const request = (path: string, body?: object, method = body ? 'POST' : 'GET') =>
+    asTest(
+      app.request(path, {
+        method,
+        headers: { cookie, 'X-Momo': 'chat', 'Content-Type': 'application/json' },
+        body: body && JSON.stringify(body)
+      })
+    );
+  const login = await request('/login', { user: randomUUID().slice(0, 12), password: randomUUID(), register: true });
+  const { user } = await login.json();
+  cookie = login.headers.get('set-cookie')!.split(';')[0]!;
+  const create = async (): Promise<string> => (await (await request('/conversations', {})).json()).id;
+  const first = await create();
+  const say = async (input: string, conversation = first) => {
+    const sent = await request(`/conversations/${conversation}/turns`, { input, client_message_id: randomUUID() });
+    assert.equal(sent.status, 202);
+    await executeTurn(engine, (await claim(db, user, engine.leaseMs))!);
+    return prompts.at(-1);
+  };
+  const query = (statement: any): Promise<any[]> =>
+    asUser(db, user, async tx => (await tx.execute(statement)).rows as any[]);
+  return { engine, provider, prompts, request, create, say, query };
+}
+const size = (history: { input: string; reply: string }[]) =>
+  history.reduce((n, pair) => n + pair.input.length + pair.reply.length, 0);
+
+test('016.1 · 服务器版第 18 轮仍把第 1 轮说的细节发给模型，本机版只带最近 8 轮', async t => {
+  const server = await account(t);
+  const local = await account(t, localReach);
+  for (const { say } of [server, local]) {
+    await say('我今天早上在楼下捡到一把蓝色雨伞');
+    for (let i = 2; i < 18; i++) await say(`第 ${i} 件小事，中午吃了面`);
+  }
+  const [far, near] = [await server.say('早上捡到的是什么颜色的伞'), await local.say('早上捡到的是什么颜色的伞')];
+  assert.equal(far.history.length, 17);
+  assert.equal(far.history[0].input, '我今天早上在楼下捡到一把蓝色雨伞');
+  assert.equal(near.history.length, 8);
+  assert.equal(near.history[0].input, '第 10 件小事，中午吃了面');
+});
+
+test('016.2 · 超过上限时从最早的一轮起整轮去掉，角色、本轮消息和选中的记忆都在', async t => {
+  const { request, say } = await account(t);
+  assert.equal((await request('/memory', { enabled: true }, 'PUT')).status, 204);
+  await say('我叫柚宁');
+  const long = '今天路上看到很多有意思的东西'.repeat(60);
+  for (let i = 0; i < 18; i++) await say(`第 ${i} 段：${long}`);
+  const prompt = await say('我叫什么？');
+  assert.ok(size(prompt.history) <= serverReach.historyChars);
+  // Whole pairs only, the latest ones, in order.
+  const kept = prompt.history.map((pair: any) => pair.input);
+  assert.deepEqual(
+    kept,
+    Array.from({ length: kept.length }, (_, i) => `第 ${18 - kept.length + i} 段：${long}`)
+  );
+  assert.ok(kept.length > 8 && kept.length < 18);
+  assert.equal(prompt.input, '我叫什么？');
+  assert.equal(prompt.userName, '柚宁');
+  assert.equal(prompt.agent.name, 'Momo');
+});
+
+test('016.3 · 中途更正住址、忘记一类资料后，发给模型的前文里没有旧住址和已删内容', async t => {
+  const { request, say } = await account(t);
+  assert.equal((await request('/memory', { enabled: true }, 'PUT')).status, 204);
+  await say('我住在宁波');
+  await say('我喜欢摄影');
+  for (let i = 0; i < 9; i++) await say(`第 ${i} 件小事，中午吃了面`);
+  await say('说错了，不是宁波，是杭州');
+  const corrected = await say('我现在住在哪里？');
+  assert.match(corrected.context.join(), /杭州/);
+  assert.doesNotMatch(JSON.stringify([corrected.context, corrected.history]), /宁波/);
+  const { revision } = await (await request('/deletions/preview', { key: 'preference' })).json();
+  assert.equal((await request('/deletions', { key: 'preference', revision })).status, 201);
+  for (let i = 0; i < 3; i++) await say(`又一件小事 ${i}`);
+  const forgotten = await say('我喜欢什么？');
+  assert.doesNotMatch(JSON.stringify([forgotten.context, forgotten.history]), /摄影|宁波/);
+});
+
+test('016.4 · 改变记忆授权之前的前文不再带入，新会话和其他账号也看不到', async t => {
+  const mine = await account(t);
+  const other = await account(t);
+  const { request, say, create } = mine;
+  await say('我捡到一把蓝色雨伞');
+  for (let i = 0; i < 10; i++) await say(`第 ${i} 件小事`);
+  for (const enabled of [true, false]) assert.equal((await request('/memory', { enabled }, 'PUT')).status, 204);
+  await say('刚才说到哪了');
+  const after = await say('那把伞是什么颜色');
+  assert.deepEqual(
+    after.history.map((pair: any) => pair.input),
+    ['刚才说到哪了']
+  );
+  assert.deepEqual((await say('那把伞是什么颜色', await create())).history, []);
+  assert.deepEqual((await other.say('那把伞是什么颜色')).history, []);
+});
+
+test('016.4 · 前文发给另一家服务后切换，更早的内容不发给新的接收方', async t => {
+  const { engine, provider, say, query } = await account(t);
+  for (let i = 0; i < 12; i++) await say(`第 ${i} 件小事`);
+  await query(sql`update turns set external_target='another-receiver'`);
+  engine.provider = provider;
+  assert.deepEqual((await say('最早那件是什么')).history, []);
+});
+
+test('016.5 · 很早以前的低落和临时要求只留在前文里，不影响现在的语气、方式和意图', async t => {
+  const { engine, say } = await account(t);
+  const seen: (readonly string[])[] = [];
+  engine.intent = {
+    version: 'test',
+    classify: async (_input, recent) => {
+      seen.push(recent);
+      return JSON.stringify({ label: 'share', confidence: 0.9 });
+    }
+  } satisfies IntentClassifier;
+  await say('我最近很难过，你先听我说，别给建议');
+  for (let i = 0; i < 14; i++) await say(`第 ${i} 件小事，中午吃了面`);
+  const prompt = await say('路边的桂花开了');
+  assert.equal(prompt.history.length, 15);
+  assert.notEqual(prompt.mode, 'listen');
+  assert.notEqual(prompt.tone, 'gentle');
+  assert.ok(seen.length && seen.every(recent => recent.length <= 8));
+  assert.ok(!seen.at(-1)!.some(input => input.includes('难过')));
+});
