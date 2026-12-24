@@ -140,30 +140,37 @@ const calendarDay = (year: number | string, month: number | string, date: number
   const label = `${year}-${String(month).padStart(2, '0')}-${String(date).padStart(2, '0')}`;
   return valid(label) ? label : undefined;
 };
+// Whole days between two calendar labels.
+const apart = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / day;
 // A month and a day without a year. In December “1月2号” is next year.
 function nearest(month: number, date: number, around: string, years: number[], from = '') {
-  const distance = (label: string) => Math.abs(Date.parse(label) - Date.parse(around));
   return years
     .flatMap(later => calendarDay(Number(around.slice(0, 4)) + later, month, date) ?? [])
     .filter(label => label >= from)
-    .sort((a, b) => distance(a) - distance(b))[0];
+    .sort((a, b) => apart(a, around) - apart(b, around))[0];
 }
 
 // What a date means when it is said about a plan that is known. “周日” is in the plan's own week, “17号” in its own month,
 // and a month without a year is the one nearest to it. None of them is before today: when that day of the week or of the
-// month is over, the next one is meant.
+// month is over, the next one is meant. But a day that was over just before the plan is no day for it at all: “3月5号” about
+// a plan on March 10 is not next year's, and “5号” not April's.
 export type LooseDate = { weekday: number } | { day: number } | { month: number; day: number };
+const almostAYear = 270;
 export function dateOfPlan(said: LooseDate, planned: string, today: string): string | undefined {
   if ('weekday' in said) {
     let date = shift(planned, ((said.weekday + 6) % 7) - ((new Date(planned).getUTCDay() + 6) % 7));
     while (date < today) date = shift(date, 7);
     return date;
   }
-  if ('month' in said) return nearest(said.month, said.day, planned, [-1, 0, 1], today);
+  if ('month' in said) {
+    const date = nearest(said.month, said.day, planned, [-1, 0, 1], today);
+    return date && apart(date, planned) < almostAYear ? date : undefined;
+  }
   const [year, month] = planned.split('-').map(Number) as [number, number];
   const date = calendarDay(year, month, said.day);
   if (!date || date >= today) return date;
-  return month === 12 ? calendarDay(year + 1, 1, said.day) : calendarDay(year, month + 1, said.day);
+  const next = month === 12 ? calendarDay(year + 1, 1, said.day) : calendarDay(year, month + 1, said.day);
+  return next && apart(next, planned) < apart(date, planned) ? next : undefined;
 }
 
 const dateExpression =
@@ -180,20 +187,23 @@ const trailingDate = new RegExp(
 const englishPlan =
   /^i(?:['’]m| am)? (?:going to|planning to|will|have to|holding|having|attending) (.{2,40}?) (today|tomorrow|(?:next|this|on) (?:sunday|monday|tuesday|wednesday|thursday|friday|saturday))$/i;
 const reschedule = new RegExp(`^(.{0,12}?)(改到|改期到|推迟到|延期到|提前到|挪到)(?:了)?(${dateExpression})(?:了)?$`);
-// The new day of a plan. “推迟到周日” counts from the plan and not from today, or it could be earlier than before.
+// The new day of a plan. “推迟到周日” counts from the plan and not from today, or it could be earlier than before. Put off
+// means later than it was and brought forward earlier, or the day was understood wrongly and nothing is proposed.
 function movedDate(verb: string, expression: string, planned: string, at: Date, zone: string) {
   const today = localDate(at, zone);
+  const [later, earlier] = [/推迟|延期/.test(verb), verb === '提前到'];
   const name = expression.match(/^个?(?:周|星期|礼拜)([一二三四五六日天])$/)?.[1];
   if (name) {
     let date = dateOfPlan({ weekday: weekday[name]! }, planned, today)!;
-    if (/推迟|延期/.test(verb)) while (date <= planned) date = shift(date, 7);
-    if (verb === '提前到') while (date >= planned) date = shift(date, -7);
+    if (later) while (date <= planned) date = shift(date, 7);
+    if (earlier) while (date >= planned) date = shift(date, -7);
     return date >= today ? date : undefined;
   }
   const partial = expression.match(/^(\d{1,2})月(\d{1,2})[日号]$/);
-  return partial
+  const date = partial
     ? dateOfPlan({ month: Number(partial[1]), day: Number(partial[2]) }, planned, today)
     : resolveDate(expression, at, zone);
+  return date && !(later && date <= planned) && !(earlier && date >= planned) ? date : undefined;
 }
 const hypothetical = /如果|假如|要是|万一|假设|也许|可能|说不定|\b(?:if|maybe|perhaps|might|suppose)\b/i;
 const reported =

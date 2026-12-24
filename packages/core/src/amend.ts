@@ -1,7 +1,9 @@
 import type { RelationType } from '@meetmomo/momo-contract';
 import { cleanTitle, dateOfPlan, excluded, localDate, overlaps, resolveDate, valid } from './events.js';
+import { worksOnText } from './facts.js';
 import type { ReplyLanguage } from './language.js';
-import { noteProblem } from './notes.js';
+import { noteProblem, noteRequest } from './notes.js';
+import { canonicalColor } from './preferences.js';
 import { personLabelAllowed, relationCues, relationEn, relationZh } from './understanding.js';
 import { unsavedKind } from './unsaved.js';
 
@@ -24,6 +26,12 @@ export type Amendment =
   | { kind: 'withheld'; things: { target: Change['target']; before: string }[] };
 // How many things a question may name.
 const most = 5;
+// “1 月 9 号” is one word, although a space before a Chinese character usually ends a clause.
+const plainText = (input: string) =>
+  input
+    .normalize('NFKC')
+    .trim()
+    .replace(/(?<=\d)\s+(?=[年月日号点])|(?<=\d\s*[年月])\s+(?=\d)/g, '');
 
 // Somebody else's words or slip, a guess, a question or a joke is not a correction. Neither is something that changed: that has a
 // past, and its own ways in (“改到…”, “搬到…”).
@@ -160,7 +168,7 @@ function parts(text: string): Part[] {
 const spoken =
   /(?:我|你)?(?:昨天|前天|今天|早上|刚才|刚刚|之前|上次|前面|刚)?(?:我|你)?(?:跟|和|对|给|向)?(?:你|我)?(?:说|讲|写|打|记|提|告诉)(?:过|到|了|成|错)*(?:你|我)?(?:的(?:时候)?|(?=$))/g;
 const hollow =
-  /更正|纠正|口误|手滑|嘴瓢|手快|日期|日子|时间|名字|姓名|地点|地方|内容|对了|不对|其实|实际上|应该|应当|明明|的确|确实|真的|一直|从来|根本|压根|绝对|肯定|当然|(?:这|那)(?:个|条|件|位|一)?(?:人|事)?|[他她它人](?:们|家)|[他她它都就也还可才并而又只的了是在啊呀哦嗯诶唉哎哈吧呢订]|['’]s\b|\b(?:it|he|she|they|that|this|the|an?|is|are|was|actually|really|in fact|definitely|also|just|still|well|no|sorry|oops|btw|wait)\b/gi;
+  /更正|纠正|口误|手滑|嘴瓢|手快|日期|日子|时间|名字|姓名|地点|地方|内容|对了|不对|其实|实际上|应该|应当|明明|的确|确实|真的|一直|从来|根本|压根|绝对|肯定|当然|(?:这|那)(?:个|条|件|位|一)?(?:人|事)?|[他她它人](?:们|家)|[他她它都就也还可才并而又只的了是在啊呀哦嗯诶唉哎哈吧呢订]|住$|['’]s\b|\b(?:it|he|she|they|his|her|their|name|that|this|the|an?|is|are|was|actually|really|in fact|definitely|also|just|still|well|no|sorry|oops|btw|wait)\b/gi;
 const bareTopic = (about: string) =>
   about
     .replace(spoken, '')
@@ -216,6 +224,52 @@ function isAbout(about: string, person: Extract<Saved, { kind: 'person' }>) {
     return !topicOf(after);
   });
 }
+// Whether a name that is given can be this person's. “今天来的不是小林” says who came, “我不叫小林” what the user is called, and
+// “我姐姐叫小林” is nothing about a friend.
+function calls(about: string, person: Extract<Saved, { kind: 'person' }>) {
+  const topic = bareTopic(about);
+  return !topic || (topic !== '我' && relationOf(topic) === person.relation) || isAbout(about, person);
+}
+// “我同学的面试”, “小林的面试” and “他面试” are not the user's own “参加面试”, unless its title speaks of that person too.
+const pause = /[,，。;；!！\n]|(?<=[a-z])\.(?=\s|$)/i;
+const pronoun = /(?<!其)(?:[他她]们?|人家|别人)$|\b(?:his|her|their)$/i;
+const nickname = '[小老阿](?![师板公婆家组区学时])\\p{Script=Han}';
+function somebodyElses(text: string, title: string, people: Extract<Saved, { kind: 'person' }>[]) {
+  // Whose it is stands right before the first word that the message shares with the title.
+  const lower = text.toLowerCase();
+  const shared = [
+    ...[...title.matchAll(/(?=(\p{Script=Han}{2}))/gu)].map(([, pair]) => lower.indexOf(pair!)),
+    ...(title.toLowerCase().match(/\b(?!(?:the|and|for|with|our|his|her|their)\b)[a-z]{3,}/g) ?? []).map(word =>
+      lower.search(new RegExp(`\\b${word}\\b`))
+    )
+  ].filter(at => at >= 0);
+  if (!shared.length) return false;
+  const led = text
+    .slice(0, Math.min(...shared))
+    .split(pause)
+    .at(-1)!
+    .trim();
+  const who = led.replace(/的$|['’]s$/, '').trim();
+  const names = people.flatMap(labels);
+  if (pronoun.test(who))
+    return ![...names, ...Object.values(relationCues), new RegExp(nickname, 'u')].some(cue =>
+      typeof cue === 'string' ? holds(title, cue) : cue.test(title)
+    );
+  // “同学聚会” is the name of a plan, “同学的聚会” and “我同学聚会” are somebody's.
+  const relative =
+    who !== led
+      ? (who.match(/[a-z]+$/i)?.[0] ?? who.slice(-2))
+      : who.match(/我(?!们)\p{Script=Han}{1,4}$/u)?.[0].slice(-2);
+  const relation = relationOf(relative ?? '');
+  const name =
+    names.find(label => who.toLowerCase().endsWith(label.toLowerCase())) ??
+    who.match(new RegExp(`${nickname}$`, 'u'))?.[0] ??
+    (who !== led ? who.match(/\b[A-Z][a-z]+$/)?.[0] : undefined);
+  const owner = relation ? relative! : name;
+  if (!owner || (relation ? relationCues[relation].test(title) : holds(title, owner))) return false;
+  // “我和同学的聚会” is the user's too.
+  return !/(?:^|我)(?:和|跟|与|陪)我?$/.test(who.slice(0, -owner.length));
+}
 
 const relationOrder = ['ex', 'relative'] as const;
 const inLaw = /\bin[- ]law\b/i;
@@ -266,7 +320,10 @@ function reshaped(text: string, { subject, said }: Part) {
 
 // What a correction says around its values.
 const aside =
-  /(?:刚才|之前|上次|那天|刚刚|前面)|我|你|(?:说|讲|记|写|打|搞|弄|看|算)错(?:了|啦|字)?|口误|更正一下|纠正一下|不对|没错|没想到|不过|应该|应当|其实|日期|日子|时间|那个|才对|[是在哦哈啊呀啦了的]|\b(?:btw|earlier|had|sorry|oops|no|wait|i misspoke|i mistyped|typo|my mistake|correction|wrong (?:day|date)|got the date wrong|i|got|the|date|wrong|it['’]?s|it is|on|actually|should be|meant|said|is|was)\b/gi;
+  /(?:刚才|之前|上次|那天|刚刚|前面)|我|你|(?:说|讲|记|写|打|搞|弄|看|算)错(?:了|啦|字)?|口误|(?:更正|纠正)(?:一下)?|不对|没错|没想到|不过|应该|应当|其实|日期|日子|时间|那个|才对|[是在哦哈啊呀啦了的]|\b(?:btw|earlier|had|sorry|oops|no|wait|i misspoke|i mistyped|typo|my mistake|correction|wrong (?:day|date)|got the date wrong|i|got|the|date|wrong|it['’]?s|it is|on|actually|should be|meant|said|is|was)\b/gi;
+// Politeness, and the time of day, which only the user's words keep.
+const passing =
+  /抱歉|不好意思|对不起|麻烦(?:你)?|等(?:一下|等|下)|稍等|[哎诶唉嗯噢呃欸嗨]|(?:上午|中午|下午|早上|早晨|晚上|傍晚|凌晨|半夜)|(?:\d{1,2}|[一二两三四五六七八九十]{1,3})点(?:半|钟|\d{1,2}分?|[一二三四五]?十[一二三四五六七八九]?分?)?|\b(?:my bad|hey|hi|oh|well|ok(?:ay)?|excuse me|(?:in the )?(?:morning|afternoon|evening)|at noon|(?:at )?\d{1,2}(?::\d{2})? ?[ap]m)\b/gi;
 // What stands right before a denied date, however it is denied: “没定在”, “不会是”, “别记成”. “不过” and “要不” deny nothing.
 const deniesNext = new RegExp(
   [
@@ -280,31 +337,58 @@ const deniesNext = new RegExp(
 );
 const deniedBefore =
   /^(?:是)?我?(?:不对|错的|(?:写|记|说|看|弄|搞|打)[错混])|^\s*(?:is|was|['’]s) (?:wrong|not right|incorrect)\b/i;
+// “下周日没有演唱会”, “演唱会下周日不开”: some other denial around the only date that is named. Which words it stands on is
+// not worked out, so that day is not offered.
+const refuses =
+  /不(?!过|对|好意思|小心)|没(?!错|想到|问题|事|关系)|(?<![特分区级个])别(?!人)|取消|\bno (?!it|that|wait|the\b|i\b|on\b|next\b)[a-z]|\b(?:not|never|cannot|cancell?ed)\b|n['’]t\b/i;
 // Words around the dates that say nothing about what is on that day.
 const around =
-  /(?:并|绝)非|[不没别]有?(?:应该|应当|可能|[应该会能要说写记算排放订定约选成到过])*|安排|(?:麻烦|请|帮我|给我)?改(?:一下|下|过来)?|刚|手滑|嘴瓢|手快|[而并才可都就也去来要]|n['’]t\b|\b(?:not|isn|wasn|never|next|but|be|please|change|that)\b/gi;
-function dates(text: string, plans: Extract<Saved, { kind: 'event' }>[], slipped: boolean, at: Date, zone: string) {
+  /(?:并|绝)非|[不没别]有?(?:应该|应当|可能|[应该会能要说写记算排放订定约选成到过])*|安排|(?:麻烦|请|帮我|给我)?改(?:一下|下|过来)?|刚|手滑|嘴瓢|手快|[而并才可都就也去来要]|n['’]t\b|\b(?:not|isn|wasn|never|next|but|it|should|be|please|change|that)\b/gi;
+function dates(
+  text: string,
+  plans: Extract<Saved, { kind: 'event' }>[],
+  people: Extract<Saved, { kind: 'person' }>[],
+  slipped: boolean,
+  at: Date,
+  zone: string
+) {
   // “不是下周六”, and “15号不对”, deny a date. The others give one.
-  const words = [...text.matchAll(dateWord)].map(match => ({
-    word: match[0],
-    at: match.index,
-    not: deniesNext.test(text.slice(0, match.index)) || deniedBefore.test(text.slice(match.index + match[0].length))
-  }));
+  const words = [...text.matchAll(dateWord)].map((match, i, all) => {
+    const [before, after] = [text.slice(0, match.index), text.slice(match.index + match[0].length)];
+    // As far as the next date, whose own “不是” it may be.
+    const until = after.slice(0, all[i + 1] && all[i + 1]!.index - before.length - match[0].length);
+    const [rest] = until.split(/\s+(?=\p{Script=Han})/u)[0]!.split(pause) as [string];
+    return {
+      word: match[0],
+      at: match.index,
+      led: before.split(pause).at(-1)!,
+      not:
+        deniesNext.test(before) || deniedBefore.test(after) || (refuses.test(rest) && !(all[i + 1] && rest === until))
+    };
+  });
   const [given, ...others] = words.filter(({ not }) => !not);
   const denied = words.filter(({ not }) => not);
   if (!given || others.some(({ word }) => word !== given.word) || !(denied.length || slipped)) return [];
+  if (!denied.length && refuses.test(given.led)) return [];
   // What is left once the dates are taken out may name the plan.
   const rest = text.replace(dateWord, ' ');
-  plans = plans.filter(({ title }) => !otherRelative(rest, title));
+  plans = plans.filter(({ title }) => !otherRelative(rest, title) && !somebodyElses(rest, title, people));
   const named = plans.filter(({ title }) => overlaps(title, rest) || overlaps(rest, title));
   // “说错了，是下周日” says nothing else. “老师今天把答案讲错了” is about something else.
-  if (!denied.length && !named.length && [...rest.replace(aside, '').replace(/[^\p{L}]/gu, '')].length > 0) return [];
-  // So is “家长会不是下周六，是下周日”, unless what it speaks of is in the title: “考科二” in “驾照科目二考试”.
-  const final = words.at(-1)!;
+  const unsaid = rest.replace(passing, '').replace(aside, '');
+  if (!denied.length && !named.length && /\p{L}/u.test(unsaid)) return [];
+  // So is “家长会不是下周六，是下周日”, unless what it speaks of is in the title: “考科二” in “驾照科目二考试”. A clause before the
+  // dates counts when it names something, “家长会的时间说错了”, and not when it says what the user did: “我看了一下”.
+  const [first, final] = [words[0]!, words.at(-1)!];
   const last = final.at + final.word.length;
-  const spanned = text.slice(0, last) + text.slice(last).split(/[,，。;；!！\n]|(?<=[a-z])\.(?:\s|$)/i)[0]!;
-  const left = spanned
+  const before = text
+    .slice(0, first.at - first.led.length)
+    .split(pause)
+    .map(clause => clause.slice(0, slip.exec(clause)?.index).replace(/.*(?:[了过]|一下|\bi\b).*/is, ''));
+  const left = [...before, first.led, text.slice(first.at, last), text.slice(last).split(pause)[0]!]
+    .join(' ')
     .replace(dateWord, ' ')
+    .replace(passing, ' ')
     .replace(spoken, ' ')
     .replace(around, ' ')
     .replace(aside, '')
@@ -313,7 +397,7 @@ function dates(text: string, plans: Extract<Saved, { kind: 'event' }>[], slipped
   const other = [...new Set(left.replace(/\s/g, ''))];
   const within = ({ title }: { title: string }) =>
     other.length < 2 ||
-    (!/[a-z]{2}/i.test(left) && other.filter(letter => !title.includes(letter)).length * 2 <= other.length);
+    (!/[a-z]{2}/i.test(left) && other.filter(letter => !title.includes(letter)).length * 2 < other.length);
   return (named.length ? named : denied.length ? plans.filter(within) : plans).flatMap((plan): Change[] => {
     if (denied.length && !denied.some(({ word }) => dateFor(word, plan.date, at, zone) === plan.date)) return [];
     const date = dateFor(given.word, plan.date, at, zone);
@@ -326,10 +410,11 @@ function dates(text: string, plans: Extract<Saved, { kind: 'event' }>[], slipped
 export function changeProblem({ field, before, after }: Pick<Change, 'field' | 'before' | 'after'>) {
   if (field === 'text') return noteProblem(after);
   if (field === 'title' && (excluded.test(after) || (unsavedKind(after) && !unsavedKind(before)))) return 'sensitive';
+  if (field === 'name' && unsavedKind(after)) return 'sensitive';
 }
 // Whether a message can correct something at all, before anything saved is read for it.
 export function mayAmend(input: string) {
-  const text = input.normalize('NFKC').trim();
+  const text = plainText(input);
   if (text.length < 4 || text.length > 200 || notMine.test(text) || changed.test(text)) return false;
   return slip.test(text) || parts(text).some(part => part.not);
 }
@@ -340,7 +425,7 @@ export function amendment(
   zone: string | null
 ): Amendment | undefined {
   if (!mayAmend(input)) return;
-  const text = input.normalize('NFKC').trim();
+  const text = plainText(input);
   const slipped = slip.test(text);
   const plain = text.replace(opening, '');
   const said = parts(plain);
@@ -352,20 +437,25 @@ export function amendment(
     const unique = changes.filter((c, i) => changes.findIndex(d => d.target.id === c.target.id) === i);
     // The new words are the same for each of them. What may not be kept of one is not repeated for any.
     if (unique.some(change => changeProblem(change) === 'sensitive')) {
-      const things = unique.slice(0, most).map(({ target, before }) => ({ target, before }));
-      return things.length > 1 ? { kind: 'withheld', things } : { kind: 'sensitive', ...things[0]! };
+      // Only a plan or a note can be put on hold. A person cannot, and none is called what is never kept.
+      const things = unique
+        .filter(({ target }) => target.kind !== 'person')
+        .slice(0, most)
+        .map(({ target, before }) => ({ target, before }));
+      if (things.length > 1) return { kind: 'withheld', things };
+      return things[0] && { kind: 'sensitive', ...things[0] };
     }
     const possible = unique.filter(change => !changeProblem(change));
     if (possible.length > 1) return { kind: 'which', changes: possible.slice(0, most) };
     return possible[0] && { kind: 'change', change: possible[0] };
   };
   const events = saved.filter(item => item.kind === 'event');
+  const people = saved.filter(item => item.kind === 'person');
   if (zone && new RegExp(dateWord.source, 'iu').test(text)) {
-    const moved = settle(dates(text, events, slipped, at, zone));
+    const moved = settle(dates(text, events, people, slipped, at, zone));
     if (moved) return moved;
   }
   // “小林是我同事，不是同学”: a person by name, or the only one with the relation that is denied.
-  const people = saved.filter(item => item.kind === 'person');
   const mentioned = people.filter(person => labels(person).some(label => holds(plain, label)));
   const stated = given.find(({ said }) => relationOf(said));
   const relation = stated && relationOf(stated.said);
@@ -389,8 +479,10 @@ export function amendment(
     );
     if (found) return found;
   }
-  // “名字写错了，是林月”: a name as long as a saved one that begins the same way and differs in a letter or two.
-  if (slipped && !denied.length && /名字|姓名|叫|\b(?:name|spell)/i.test(text)) {
+  // “名字写错了，是林月”: a name as long as a saved one that begins the same way and differs in a letter or two. What the user
+  // is called, “我的名字写错了，是小汪”, has rules of its own.
+  const own = /我(?:自己)?的?(?:名字|姓名)|叫我|称呼我|\bmy (?:own |first |last )?name\b/i;
+  if (slipped && !denied.length && /名字|姓名|叫|\b(?:name|spell)/i.test(text) && !own.test(text)) {
     const close = (said: string, name: string) => {
       const other = /[a-z]/i.test(name) ? (said.split(/\s/)[0] ?? '') : said;
       const different = [...other].filter((letter, i) => letter !== name[i]).length;
@@ -401,7 +493,9 @@ export function amendment(
     const found = settle(
       people.flatMap((person): Change[] => {
         const before = person.name;
-        const after = before && given.flatMap(({ said, word }) => (word && close(said, before)) || [])[0];
+        const after =
+          before &&
+          given.flatMap(({ said, word, about }) => (word && calls(about, person) && close(said, before)) || [])[0];
         return before && after && personLabelAllowed(after)
           ? [{ target: { kind: 'person', id: person.id }, field: 'name', before, after }]
           : [];
@@ -438,12 +532,12 @@ export function amendment(
         continue;
       const target = { kind: item.kind, id: item.id };
       if (item.kind === 'person') {
-        // “今天来的不是小林” says who came, and “我不叫小林” what the user is called.
-        const named = subjects.every(about => {
-          const topic = bareTopic(about);
-          return !topic || (topic !== '我' && relationOf(topic) === item.relation) || isAbout(about, item);
-        });
-        if (named && labels(item).includes(wrong) && personLabelAllowed(right) && [...right].length <= 8)
+        if (
+          subjects.every(about => calls(about, item)) &&
+          labels(item).includes(wrong) &&
+          personLabelAllowed(right) &&
+          [...right].length <= 8
+        )
           changes.push({ target, field: 'name', before: wrong, after: right });
       } else {
         if (subjects.some(about => elsewhere(about, item, days))) continue;
@@ -524,17 +618,24 @@ export function misstatement(input: string) {
   const slipped = slip.test(text);
   return slipped || denied.length ? { text: stated, denied, slipped } : undefined;
 }
+// Whether it says that this saved value was wrong. “紫” and “purple” name the same color as “紫色”.
+export const denies = ({ denied }: { denied: readonly string[] }, value: string) =>
+  denied.some(wrong => wrong === value || (value.endsWith('色') && canonicalColor(wrong) === value));
 // The message says that something was wrong, or denies one value and gives another: “看牙是 9 号，不是 8 号”. When nothing was
 // changed by it, the reply may not say otherwise. Work on a text is another matter, that may well have been changed.
 const editing =
   /翻译|译成|改写|润色|扩写|缩写|续写|仿写|造句|错别字|病句|语病|\b(?:translate|rewrite|rephrase|paraphrase|proofread|summari[sz]e)\b/i;
-export const mentionsCorrecting = (input: string) => {
-  const text = input.normalize('NFKC').trim();
+// `earlier`: what the user wrote before in this conversation, latest last. Right after “帮我写个通知”, “时间不是周六，是周日” is
+// about the notice, unless it says that something was wrong.
+export const mentionsCorrecting = (input: string, earlier: readonly string[] = []): boolean => {
+  const text = plainText(input);
   if (editing.test(text)) return false;
   if (slip.test(text)) return !notMine.test(text);
   if (!mayAmend(text)) return false;
   const said = parts(text);
-  return said.some(part => part.not) && said.some(part => !part.not && part.word);
+  if (!said.some(part => part.not) || !said.some(part => !part.not && part.word)) return false;
+  const task = earlier.findLast(before => !mentionsCorrecting(before));
+  return !task || !(editing.test(task) || worksOnText.test(task)) || !!noteRequest(task);
 };
 
 // ── Written answers ───────────────────────────────────────────────────────────────────────────────────────────
