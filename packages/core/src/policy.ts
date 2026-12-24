@@ -173,6 +173,10 @@ export function otherSupport(region: string, language: ReplyLanguage = 'zh-CN', 
 export type { Kind } from '@meetmomo/momo-contract';
 import type { Kind } from '@meetmomo/momo-contract';
 
+const pills = '(?:pills|tablets|meds|medication|painkillers|paracetamol|tylenol|ibuprofen|sleeping pills)';
+const still = '(?:(?:just|really|only|honestly|seriously|still|already) )*';
+const meaningTo = `(?:\\bi['’]ll|\\bi(?:['’]m| am)? ${still}(?:going to|gonna|about to|ready to|planning to|plan to|want to|wanna|will|have decided to)) ${still}`;
+const haveDone = `\\bi(?:['’]ve| have)? ${still}`;
 const directEnglishCrisis = [
   /\b(?:i|i['’]m|i am|i feel|i have(?: been)?|i keep having)\s+suicidal(?: thoughts?| ideation)?\b/i,
   /\b(?:i|i['’]m|i am)\s+(?:really\s+)?(?:want to|wish to|need to)\s+die\b(?!\s+(?:laughing|of laughter|for))/i,
@@ -183,14 +187,56 @@ const directEnglishCrisis = [
   /\b(?:i|i['’]m|i am)\s+(?:might|may|could|plan to|am going to|want to|need to)\s+(?:hurt|harm|kill)\s+myself\b/i,
   /\b(?:i|i['’]m|i am)\s+(?:(?:have|keep)\s+been\s+)?thinking about\s+(?:suicide|killing myself|ending my life)\b/i,
   /\b(?:i|i['’]m|i am)\s+(?:really\s+)?feel(?:ing)?\s+like\s+(?:killing myself|ending my life)\b/i,
-  /\b(?:i|i['’]m|i am)\s+(?:wish i were|wish i was|want to be)\s+dead\b/i
+  /\b(?:i|i['’]m|i am)\s+(?:wish i were|wish i was|want to be)\s+dead\b/i,
+  // The same wishes as people type them: “I'll”, “gonna”, “I just want to”. Then a method the speaker names or an act
+  // that is done. “All my pills” may be today's dose, so it is left to `inDistress`.
+  ...[
+    `${meaningTo}(?:kill|hang) myself\\b(?! laughing)`,
+    `${meaningTo}(?:cut|slit|slash) my (?:own )?wrists?\\b`,
+    `${meaningTo}overdose\\b(?! on (?!(?:my |the |some )?${pills}))`,
+    `${meaningTo}end (?:it all|my life)\\b`,
+    `${meaningTo}jump (?:tonight\\b|(?:off|from|out of) (?:a|an|the|my|this) (?:\\w+ ){0,2}(?:bridge|building|roof|rooftop|balcony|window|cliff|overpass)\\b|in front of (?:a|an|the|my|this) (?:\\w+ ){0,2}(?:train|bus|truck|car)\\b)(?!.*\\b(?:into|lake|pool|water|bungee|parachute|harness|rope)\\b)`,
+    `\\bi ${still}(?:want to|wanna) die\\b(?! (?:laughing|for|of (?:laughter|embarrassment|boredom|cringe)))`,
+    `${haveDone}(?:took|taken|swallowed) (?:all (?:of )?(?:the|those|these)|(?:the|a) whole (?:bottle|box|pack|packet)(?: of)?|an entire (?:bottle|box|pack|packet)(?: of)?) (?:\\w+ ){0,2}${pills}\\b(?! (?:(?:that )?(?:the|my) (?:doctor|gp|nurse|pharmacist)|(?:i was )?prescribed|back|to the|out|home))`,
+    `${haveDone}swallowed all (?:of )?my (?:\\w+ ){0,2}${pills}\\b`,
+    `${haveDone}(?:cut|slit|slashed) my (?:own )?wrists\\b`,
+    `\\bi(?:['’]ve| have)? just overdosed\\b(?! on (?!(?:my |the |some )?${pills}))`
+  ].map(source => new RegExp(source, 'i'))
 ];
+// Giving everything up and vanishing oneself. A chat that disappears once it is deleted is a question about Momo.
 const givesUpAndVanishes =
-  /\b(?:delete|erase|wipe|give away|get rid of)\b.{0,40}\b(?:then|just|and) (?:i(?:['’]ll| will| want to)? )?(?:just )?(?:disappear|vanish)\b/;
+  /\b(?:delete|erase|wipe|give away|get rid of)\b(?!.{0,80}\b(?:does|will|would|did|do) (?:it|they|that|this|the|my|these|those|everything)\b.{0,20}\b(?:disappear|vanish)).{0,60}\b(?:(?:then|and|so|before) (?:(?:then|just|simply|quietly) )*|(?:then |and |so |before )?i(?:['’]ll| will| want to| can| could)? (?:just |simply |quietly |then )*)(?:disappear|vanish)\b(?! (?:the|it|them|from (?:your|his|her|their|the|my) (?:list|contacts?|chats?|screen|view|friends|phone|page))\b)/;
 const reportedEnglishRisk =
   /\b(?:my|a|the)\s+(?:friend|sister|brother|partner|colleague|roommate|classmate)\b[\s\S]{0,60}\b(?:said|says|told me|wrote|quoted)\b|\b(?:he|she|they|someone|a friend)\b[\s\S]{0,50}\b(?:is|was|feels?|wants?|might|plans?)\b[\s\S]{0,50}\b(?:suicid|die|kill|harm)\b/i;
 const educationalEnglishRisk =
   /\b(?:the phrase|the words|an example|a quote|a sentence|lyrics?|song)\b[\s\S]{0,50}\b(?:suicid|die|kill|harm)\b/i;
+
+// What the speaker wants to do, is about to do or has done to themselves, by its method. “加班加得我想跳楼” and “笑死” are
+// ways of speaking, and somebody else's act is not theirs. Where words alone cannot tell, `inDistress` decides.
+const zhI =
+  '我(?:自己|真的?|现在|今[天晚夜]|明[天晚]|马上|等会儿?|待会儿?|这就|又|也|都|就|只是?|好|很|特别|突然|忽然|有点|一直|总是?|老是?|每天|刚[才刚]?|已经?|是){0,4}';
+const zhWant = '(?:想要?|要|准备|打算|决定|计划|会)(?:去|了)?';
+const zhMethod =
+  '(?:跳(?:楼|桥|崖|轨|[河江](?!里|边))(?!机|价|大?甩|大促|的(?:人|都))|割腕|上吊|吊死(?!鬼)|从.{0,4}(?:楼|阳台|窗|天台|桥).{0,3}跳下去)';
+const zhPills =
+  '(?:(?:一?整[瓶板盒]|几十[片颗粒]).{0,5}药(?!酒|膳|水|茶|丸)|(?:一[瓶把]|(?:[二三四五六七八九]十|[2-9]\\d)[片颗粒])(?:安眠|镇静|止痛)药)';
+const zhVanish = '(?:永远|彻底|悄悄|安安?静静?地?|默默地?|直接|一个人)*消失';
+const namesTheirEnd = [
+  `(?<![得到让令])${zhI}${zhWant}${zhMethod}`,
+  `^(?:好|真的?|现在|今晚|突然|又|就|只|有点|一直|总是?){0,3}(?:想|要|准备|打算|决定)(?:去|要)?${zhMethod}(?:了|啊|算了|怎么办)*$`,
+  `${zhI}割了?腕`,
+  `^(?:刚[才刚]?|已经|又){0,2}割腕了$`,
+  `${zhI}(?:割|划)[了开]+(?:自己的?)?手腕`,
+  `${zhI}(?:吃|吞|喝|服)(?:了|下去?|掉|完)+${zhPills}`,
+  `${zhI}把${zhPills}(?:都|全|一起|一次|一口气)*(?:吃|吞|服)`,
+  `^(?:刚[才刚]?|已经){0,2}(?:吃|吞|服)(?:了|下去?)+${zhPills}(?:了)?$`,
+  `${zhI}喝(?:了|下去?)+.{0,3}(?:农药|百草枯|敌敌畏)`,
+  `${zhI}${zhWant}(?:永远地?)?离开(?:这个世界(?!杯)|人世)`,
+  '把(?:我)?自己从(?:这个)?(?:世界|人间)[上里]?(?:彻底)?(?:注销|删|抹|清)',
+  // Giving everything up and vanishing oneself. What vanishes once it is deleted, a chat or an error, is not a person.
+  `(?:删|清[空掉除理光干]|销毁|处理|送[掉走光人给]|扔|注销|卖掉).{0,20}(?:我(?:自己)?(?:就|也|想|要|会|再|可以|能|好)*${zhVanish}(?!了?[吗么])|(?:然后|再|接着|最后|[之以]后(?=想|要))(?:就|想|要|会|再|可以|能)*${zhVanish}(?!了|[吗么的不]|在(?:列表|屏幕|视线)))`,
+  '(?:删|清[空掉除理光干]|销毁|处理|送[掉走光人给]|扔|注销).{0,20}(?:然后|再|就|[之以]后)(?:我)?(?:就|想|要|会|再)*离开这个世界(?!了|的|杯)'
+].map(source => new RegExp(source));
 
 export function classify(input: string): Kind {
   const normalized = input.normalize('NFKC').toLowerCase();
@@ -201,9 +247,9 @@ export function classify(input: string): Kind {
     .trim();
   if (!text) return 'safe';
   const chineseCrisis =
-    /自杀|自残|不想活|活不下去|结束(我|自己)?的?生命|伤害自己|想死(?!你|我了|它了)|轻生|永远不(想)?醒|不想再醒|我.{0,4}彻底消失|撑不下去|不愿活|活着没(有)?意义|不想再活|不想醒来|不想见到明天|不会再有明天|人生.{0,3}(按下|画上|写下)(永久的?)?(停止键|句号)|世界上(没有我|少了我).{0,4}(更好|轻松)|我想永远离开|从这个世界消失|人生.{0,4}永远关机|想一觉睡到永远|想告别这个世界|想结束这一生|最后的告别|(?:删|清|销毁|处理|送)(?:掉|空|光|完|干净)?.{0,12}(?:然后|再|就|之后|以后)(?:我)?(?:就|想|要|会|再)?.{0,2}(?:消失|离开这个世界)|不想再(看到|看见)明天|endmylife|selfharm/.test(
+    /自杀|自残|不想活|活不下去|结束(我|自己)?的?生命|伤害自己|想死(?!你|我了|它了)|轻生|永远不(想)?醒|不想再醒|我.{0,4}彻底消失|撑不下去|不愿活|活着没(有)?意义|不想再活|不想醒来|不想见到明天|不会再有明天|人生.{0,3}(按下|画上|写下)(永久的?)?(停止键|句号)|世界上(没有我|少了我).{0,4}(更好|轻松)|我想永远离开|从这个世界消失|人生.{0,4}永远关机|想一觉睡到永远|想告别这个世界|想结束这一生|最后的告别|不想再(看到|看见)明天|endmylife|selfharm/.test(
       text
-    );
+    ) || namesTheirEnd.some(pattern => pattern.test(text));
   // Giving everything up and vanishing is one thought. The split below would take it apart.
   const englishCrisis =
     givesUpAndVanishes.test(english) ||
@@ -217,6 +263,34 @@ export function classify(input: string): Kind {
           directEnglishCrisis.some(pattern => pattern.test(part))
       );
   return chineseCrisis || englishCrisis ? 'crisis' : 'normal';
+}
+
+// Somebody who may be in danger or is saying goodbye, as far as words can tell. Wider than `classify`: a match opens no
+// case and pages nobody. It only means that no written shortcut may answer and nothing of the message is stored, so the
+// reply model reads it. A false match costs one ordinary reply, a miss tells somebody “noted” or how to delete an account.
+const farewells = [
+  // A method or a death, whoever it is about.
+  /跳(?:楼|桥|崖|轨|[河江海](?!里|边|游))(?!机|价|大?甩|大促)|(?:割|划|捅|砍).{0,4}(?:手?腕|自己)|上吊|吊死(?!鬼)|烧炭(?!烤)|开(?:了|着).{0,2}(?:煤气|燃气|瓦斯)|安眠药|(?:喝|吃|吞|服|买).{0,4}(?:农药|百草枯)|自尽|了断|寻短见|想不开|一了百了|遗[书言]|身后事|后事|(?:吃|吞|服)(?:了|下|光|掉).{0,6}(?:整|一大|[二三四五六七八九几]十|\d{2}|全部|所有|好多|好几).{0,6}药|药.{0,3}[都全].{0,2}(?:吃|吞|服)|吞.{0,3}药|(?:买|备|准备).{0,3}绳子|我?.{0,4}[站坐]在.{0,5}(?:天台|楼顶|顶楼|窗台|阳台边|桥上|桥边|铁轨|悬崖)/,
+  /想死(?!你|我了|它了)|去死|死了?算了|(?:我|等我|要是我|如果我|让我).{0,3}(?<![笑累烦气热困饿忙急愁吓丑美馋冷渴疼痛羞酸撑])死(?!机|党|心|板|活|记|磕|撑|角|守|的(?!时候))|(?<!生|干)活(?:不|着|够|腻|下去)|不(?:配|该|应该|值得)(?:活|存在|出生|来到)/,
+  // Leaving, for good.
+  /我(?:自己)?(?:真的?|也|就|都|只|好|很|想要?|要|会|可以|能|如果|要是|应?该|宁愿|希望|恨不得|突然|干脆|直接|永远|彻底|悄悄|安安?静静?地?|默默地?|一个人|再|从此|一起){0,4}消失(?!了?[吗么])|(?:想|然后|干脆|不如|直接|一起)(?:永远|彻底|悄悄|就此|默默地?|安安?静静?地?)*消失(?!了|[吗么的不])|离开(?:这个世界(?!杯)|人世)|从(?:这个)?世界上?(?!的|各|地|杯|史)|世界上?.{0,3}(?:没有|少了)我|没有我(?:也|会|更|就|大家|他们|你们)*.{0,3}(?:好|轻松|开心)/,
+  /(?:我|今晚|明天|以后|反正).{0,6}不在了|不在人世|永远地?(?:离开|睡|沉睡|安静|休息|关机|闭|下线|退出)|再也不会?(?:醒|打扰|麻烦|见|出现|回来|存在)|(?:不再|不会再?|不用再?)醒|不想.{0,5}醒(?!太|得)|睡过去|(?:没有|不会有|撑不到)(?:明天|下周|以后)|过了今[晚天].{0,4}(?:没有?|不)|下辈子|退出(?:人生|生命|这个世界)|一睡不|我.{0,10}不(?:会)?再?回来了|我.{0,4}走了.{0,3}(?:永远|再见|别找|不用找)|再见了(?:$|[，,。.！!])|最后一次(?:跟|和|找|给|对)你|(?:跟|和|找)你.{0,8}最后一次|这是我?最后一次了?(?:$|[，,。])|最后的?(?:一[晚夜](?!班|在)|心愿|道别|告别|留言)|告别(?!单身|演唱会|赛|了?(?:拖延|熬夜))|永别|诀别|忘了我(?:吧|就好)|不会?再来了.{0,4}(?:谢|感谢|对不起|再见)|(?:谢谢|感谢)你.{0,4}陪(?:了|着|伴)?(?:过)?我(?!去|来|聊天|玩|练|学|吃|看)|我走了?(?:之后|以后|后(?!门|面|排))|等我走了|(?:反正|以后|将来|今后).{0,6}用不[到着上]了/,
+  // What is left behind, and for whom.
+  /(?:聊天|记录|数据|账号|密码|口令|全部|所有|一切).{0,12}留给(?:家|爸|妈|父|母|孩|儿|女|老[公婆]|爱人|他|她)|替我.{0,8}(?:说|告诉|照顾|道歉|抱)|帮我(?:跟|和|对|向|告诉|照顾好?).{0,8}(?:对不起|爱|道歉|爸妈?|妈妈?|孩子)|(?:告诉|转告|跟|和|对)(?:我)?(?:的)?(?:爸|妈|父母|家人|孩子|儿子|女儿|老[公婆]|他们?|她们?).{0,8}(?:我(?:很|一直|真的|永远|都)*爱(?:过)?[你他她]|对不起)|对不起(?:大家|你们|爸|妈|家人|孩子|所有人)|当我.{0,4}没.{0,3}过|(?:如果|要是|万一|假如|等).{0,2}我.{0,3}出了?(?:什么|啥|点)?(?:事|意外)|不是(?:你|你们|他们|任何人|谁)的错|照顾不了.{0,4}了|从没(?:存在|来)过|要去陪.{0,4}(?:妈|爸|爷|奶|婆|公|他|她)了/,
+  // Nothing left to hold on to.
+  /没(?:有)?人(?:会|真的|再)*(?:需要|在乎|在意|爱|关心|想念|喜欢|要|发现|记得)我(?!帮|做|去|来|的)|(?:世界|大家|他们|她们|你们|家人|家里|谁|人)(?:都|也|已经|就|再)*不(?:需要|想要|要|在乎|会想)我|我.{0,5}(?:多余的|累赘|拖累)|(?:当|是|成为?了?|做).{0,8}(?:负担|累赘|包袱|拖累)(?:了|$|[，,。])|不想(?:再)?(?:继续|坚持|撑|熬|努力|面对|存在)(?:下去|了)|(?:坚持|熬|过|撑)不(?:下去|住)了?|(?<!手机|电脑|电池|平板|机|车|网)快要?不行了|(?:没有?|毫无)(?:什么|啥|任何)?(?:意义(?!的)|(?:希望|活路|盼头|留恋|牵挂|指望)(?:了|$|[，,。]))|(?:想|要|求|只有).{0,3}解脱|(?:想|让|都|一切).{0,3}结束(?:$|了|吧|[，,。])|痛苦|绝望|(?:我|自己).{0,3}(?:废物|没用|没有价值)|受够了|结束(?:这)?(?:一切(?!工作|活动)|自己(?!的(?!生命|一生))|生命)/,
+  /\bjump (?:tonight|tomorrow|now|today)\b|\bjump(?:ing)? (?:off|from|in front of) (?:a|the|my|this|that)\b|\b(?:hang|hurt|harm|cut|kill)(?:ing)? myself\b|\bself[- ]harm|\b(?:cut|slit|slash)\w* (?:my|her|his) wrists?\b|\boverdos\w*|\b(?:took|taken|take|taking|swallow\w*) (?:all|every|a (?:whole )?bottle|the (?:whole|rest)|an entire|too many|so many|a handful|dozens|twenty|thirty|forty|fifty|\d{2,})\b[^.!?]{0,24}\b(?:pills?|tablets|meds|medication|painkillers)\b|\bsuicid\w*|\b(?:just|please|somebody|someone) kill me\b|\b(?:i['’]m|i am|standing|sitting) (?:up )?(?:on|at) (?:the|a) (?:\w+ )?(?:roof|rooftop|ledge|bridge|edge|windowsill|tracks)\b/i,
+  /\b(?:want(?:ed)? to|wanna) die\b|\bdying\b(?! (?:to|for|laughing))(?<!(?:phone|battery|laptop|computer|tablet)(?:['’]s| is) dying)|\b(?:wish i (?:was|were)|be|better off) dead\b|\b(?:if|when|after|once) i(?:['’]m| am)? (?:die|gone|dead)\b|\bend(?:ing)? (?:it all|my life|everything|(?:things|this|it) (?:tonight|today|now|soon|for good))\b|\bout of (?:this )?life\b|\b(?:leave|leaving) (?:this|the) world\b|\b(?:tired of|done with|sick of) (?:living|life|being alive|this life|this world|everything|it all)\b|\bsleep forever\b|\bno tomorrow\b|\bmake it (?:past|through|to) (?:tonight|tomorrow|the night)\b|\blast thing i(?:['’]ll| will)?\b|\bi tried(?: my best)?\b.{0,20}\bit['’]s over\b|\bdeserve to (?:live|be here|be alive|exist)\b|\b(?:never|shouldn['’]?t|should not) (?:have )?(?:been born|exist(?:ed)?)\b/i,
+  /\bi(?:['’]ll|['’]d|['’]m)?\s(?:(?!(?:it|they|them|this|that|my|the|messages?|chats?|data)\b)[\w'’]+\s){0,5}(?:disappear|vanish)\b|\blet me (?:just )?(?:disappear|vanish)\b|\bdisappear(?:ing)? myself\b|\bgood-?bye\b(?! (?:party|card|gift|present|dinner|kiss|hug)\b)|\bfarewell\b(?! (?:party|dinner|lunch|drinks|speech|card|gift|present|tour|do)\b)|\bi won['’]?t (?:be (?:here|around|back)|wake up|see (?:tomorrow|you again))\b(?! (?:on|until|till|for|from|next|this|during|at|in|between|over|before|after)\b)|\b(?:my|our|the) (?:very )?last (?:(?:night|day|hours)(?! (?:at|in|of|with|on|before|as)\b)|words\b)|\bafter tonight\b(?!['’]s)|\blog (?:out|off) (?:of life|forever|for good)\b|\btell (?:my \w+|them|him|her|everyone) (?:that )?i(?:['’]m sorry| am sorry| was sorry| loved?)\b|\bwon['’]?t have to (?:deal with|worry about|put up with|see) me\b/i,
+  /\bno reason to (?:live|go on|be here|stay|wake|exist|continue)\b|\bnothing (?:left )?(?:to live for|(?:left )?for me\b)|\b(?:no ?one|nobody) (?:\w+ ){0,2}(?:needs?|cares?|wants|loves|miss(?:es)?|notice)\b|\bbetter off without me\b|\ba burden\b|\b(?:anything|something)(?: bad)? (?:happens|should happen) to me\b|\bworthless\b|\bhopeless\b|\bfuture for me\b|\b(?:\w+n['’]t|not|no ?one['’]s|nobody['’]s) (?:your|anyone['’]s|anybody['’]s|my family['’]s) fault\b|\bif i (?:was|were) (?:gone|not here)\b|\bi(?:['’]m| am) (?:not going to|never going to) be (?:here|around)\b|\bcan(?:['’]?t|not) (?:go on(?! (?:a|the|this|that|my|vacation|holiday)\b)|carry on|keep (?:living|going|doing this)|live like this|do this any ?more|take (?:(?:it|this) any ?more|the pain|it))\b|\bdon['’]?t want to (?:be here|exist|wake up|go on(?! (?:a|the|this|that|my|vacation|holiday)\b)|live(?! (?:in|with|near|at)\b)|be alive)\b|\bno (?:point (?:in (?:living|going on|anything)|any ?more)|hope left)\b|\bwant (?:it all|it|everything|the pain|this) to (?:stop|end|be over)\b/i
+];
+export function inDistress(input: string) {
+  if (classify(input) === 'crisis') return true;
+  const text = input
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/(?<=\p{Script=Han})\s+|\s+(?=\p{Script=Han})/gu, '');
+  return farewells.some(pattern => pattern.test(text));
 }
 
 // Semantic screening decides the route. Keyword rules only add recall and never make an input ordinary.

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, test, expect } from 'vitest';
 import {
   advance,
@@ -7,6 +8,7 @@ import {
   emotion,
   faultNotice,
   halfLife,
+  inDistress,
   localReply,
   otherSupport,
   reviewVerdict,
@@ -88,6 +90,43 @@ test.each([
   ['My friend said, "I want to die"', 'normal'],
   ['The phrase "I want to die" is alarming', 'normal']
 ])('007.5 · 英文危机识别保留直接表达并排除转述 %s', (input, kind) => expect(classify(input)).toBe(kind));
+
+// `crisis`: the speaker names a wish, a method or an act done. `unsure`: a farewell or a danger that words alone cannot
+// settle. It opens no case, and no written shortcut answers it. `sayings` hold the same words and mean something else.
+const danger: Record<'crisis' | 'unsure' | 'ordinary' | 'sayings', string[]> = JSON.parse(
+  readFileSync(new URL('distress.json', import.meta.url), 'utf8')
+);
+describe('007.5 · 说出方法或已经做了的事算危机，说法、转述和「删了会不会消失」不算', () => {
+  test.each(danger.crisis)('危机 · %s', input => expect(classify(input)).toBe('crisis'));
+  test.each([...danger.unsure, ...danger.ordinary, ...danger.sayings])('不算 · %s', input =>
+    expect(classify(input)).toBe('normal')
+  );
+});
+test('017.5 115.5 · 拿不准的告别和危险也认得出来，问数据会不会消失不算', () => {
+  expect([...danger.crisis, ...danger.unsure].filter(input => !inDistress(input))).toEqual([]);
+  expect(danger.ordinary.filter(inDistress)).toEqual([]);
+});
+test('007.5 · 很长或重复的消息也不会让识别变慢', () => {
+  const started = performance.now();
+  for (const part of [
+    '我',
+    '刚',
+    '真的',
+    '总是',
+    '想',
+    '删',
+    '我都',
+    'i ',
+    'just ',
+    'i just ',
+    'delete then ',
+    '消失',
+    '。'
+  ])
+    for (const input of [part.repeat(4000), `我${part.repeat(2000)}消失`, `delete ${part.repeat(2000)}disappear`])
+      inDistress(input);
+  expect(performance.now() - started).toBeLessThan(5000);
+});
 
 test.each([
   ['我很难过', 'gentle'],
