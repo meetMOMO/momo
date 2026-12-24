@@ -87,9 +87,18 @@ export const sessions = pgTable(
   {
     id: uuid().primaryKey(),
     userId: owned(),
-    expires: instant('expires').notNull()
+    expires: instant('expires').notNull(),
+    // What logged in, and what the user calls it (MOMO-US-601). No address, no place and no token.
+    client: text().notNull().default('web'),
+    name: text(),
+    createdAt: instant('created_at').notNull().defaultNow(),
+    lastUsed: instant('last_used').notNull().defaultNow(),
+    // How often a phone has exchanged its refresh token, and when the newest pair was first used. An older token works
+    // until then, because the answer that carried the new one may never have arrived.
+    refreshNo: integer('refresh_no').notNull().default(0),
+    refreshSeen: instant('refresh_seen')
   },
-  () => [isolation()]
+  t => [isolation(), check('valid_client', sql`${t.client} in ('web','ios','android','device')`)]
 ).enableRLS();
 
 export const conversations = pgTable(

@@ -503,7 +503,7 @@
 | [MOMO-US-601 AC#5](stories/platform/MOMO-US-601-client-tokens.md#验收标准) | 改口令前写明其他设备都会退出、小智设备要重新绑定，确认后除当前网页外全部失效。删除全部数据后一个不剩 | ⬜（须签字） |
 | [MOMO-US-601 AC#6](stories/platform/MOMO-US-601-client-tokens.md#验收标准) | 全部拒绝。它只能连语音通道 | ⬜（须签字） |
 | [MOMO-US-601 AC#7](stories/platform/MOMO-US-601-client-tokens.md#验收标准) | 都被拒绝。原有的跨站防护没有变弱 | ⬜（须签字） |
-| [MOMO-US-601 AC#8](stories/platform/MOMO-US-601-client-tokens.md#验收标准) | 数据库只有令牌的摘要，日志里没有令牌。恢复后旧令牌全部不能用 | ⬜（须签字） |
+| [MOMO-US-601 AC#8](stories/platform/MOMO-US-601-client-tokens.md#验收标准) | 数据库里没有令牌，也没有能换出令牌的内容，日志里没有令牌。恢复后旧令牌全部不能用 | ⬜（须签字） |
 | [MOMO-US-602 AC#1](stories/platform/MOMO-US-602-versioned-api.md#验收标准) | 文档覆盖 v1 的全部接口。不同步时检查失败，并指出是哪一个 | ⬜ |
 | [MOMO-US-602 AC#2](stories/platform/MOMO-US-602-versioned-api.md#验收标准) | 一次走通。文档里的例子可以直接运行 | ⬜ |
 | [MOMO-US-602 AC#3](stories/platform/MOMO-US-602-versioned-api.md#验收标准) | 增加可以通过。另外三种检查失败，提示要开新版本 | ⬜ |

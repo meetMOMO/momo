@@ -145,6 +145,9 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
       and o.state in ('queued','processing','failed')
       and (a.deleted_at is not null or not a.memory
         or o.data_version<>a.data_version or o.consent_version<>a.memory_version)`);
+    // The register does not say which logins were stopped after the backup. Bringing one back could let a lost phone in
+    // again, so everyone logs in once more and devices are bound again (MOMO-US-601).
+    await tx.execute(sql`delete from login_sessions`);
     await tx.execute(sql`update recovery.head set seq=${trusted.seq},digest=${trusted.digest}`);
     await tx.execute(sql`alter table accounts enable trigger record_access`);
     await tx.execute(sql`alter table conversations enable trigger record_revoke`);

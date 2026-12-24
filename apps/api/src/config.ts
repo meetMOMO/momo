@@ -390,6 +390,8 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
       : undefined,
     local: local
       ? {
+          // Set to keep phones and devices logged in when the program restarts. The key in the repository does not count.
+          sessionKey: e.MOMO_SESSION_KEY === committedSessionKey ? undefined : e.MOMO_SESSION_KEY,
           input: e.MOMO_LOCAL_INPUT === 'mlx',
           speakerModel:
             e.MOMO_LOCAL_INPUT === 'mlx' && e.MOMO_LOCAL_SPEAKER_MODEL !== 'off'

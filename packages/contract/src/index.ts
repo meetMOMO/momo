@@ -75,6 +75,20 @@ export type TraitRecord = { category: TraitCategory; value: string; stability: '
 // ── Requests ──────────────────────────────────────────────────────────────────────────────────────────────
 export const uuid = z.uuid();
 export const loginRequest = z.strictObject({ user: z.string().min(1).max(64), password: z.string().min(1).max(128) });
+// Where a login lives (MOMO-US-601). The page keeps its cookie. A phone gets tokens. A device is added by binding it.
+export const clientTypes = ['web', 'ios', 'android', 'device'] as const;
+export type ClientType = (typeof clientTypes)[number];
+// What the user calls it. Only the user writes it, so it holds no address, model or place we looked up.
+export const clientName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(40)
+  .regex(/^[^\p{Cc}]+$/u);
+// POST /login with this answers with tokens and sets no cookie.
+export const appClient = z.strictObject({ type: z.enum(['ios', 'android']), name: clientName.optional() });
+export const refreshRequest = z.strictObject({ refresh: z.string().min(1).max(1024) });
+export const renameRequest = z.strictObject({ name: clientName });
 export const messageRequest = z.strictObject({
   client_message_id: uuid,
   externalModel: z.string().min(1).max(128).optional(),
@@ -243,7 +257,27 @@ export type DeletionScope = z.input<typeof deletionScope>;
 export type DeletionRequest = z.input<typeof deletionRequest>;
 export type AgentInput = z.input<typeof agentInput>;
 
+export type AppClient = z.input<typeof appClient>;
+
 // ── Responses ─────────────────────────────────────────────────────────────────────────────────────────────
+// POST /login and POST /login/refresh for a phone. `access` goes into `Authorization: Bearer`. `refresh` buys the next
+// pair once. Both ends are ISO times.
+export type AppTokens = {
+  user: string;
+  access: string;
+  accessExpires: string;
+  refresh: string;
+  refreshExpires: string;
+};
+// GET /sessions: every login of the account that still works.
+export type LoginRecord = {
+  id: string;
+  client: ClientType;
+  name: string | null;
+  created_at: string;
+  last_used: string;
+  current: boolean;
+};
 // `external` is the reply model the operator configured with MOMO_REPLY_* (MOMO-US-408). The page only shows it: a
 // message that names no model always goes there.
 export type ModelOption = {

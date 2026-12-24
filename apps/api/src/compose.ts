@@ -212,7 +212,7 @@ export function composeApi(app: Hono, db: Database, config: Config) {
     // Every step that runs on Ollama is worth loading early: the input check gives up long before a cold start ends.
     const own = [...new Set([...(models.reply ? [] : [ollama]), safety])].flatMap(model => model.warmup ?? []);
     const warmup = own.length ? async () => void (await Promise.all(own.map(load => load()))) : undefined;
-    const login = { local: true as const, key: randomBytes(32).toString('hex'), warmup };
+    const login = { local: true as const, key: local.sessionKey ?? randomBytes(32).toString('hex'), warmup };
     app.route('/api/local', chatRoutes(engine, login, runner.wake));
   }
 

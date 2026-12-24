@@ -37,6 +37,7 @@ import {
 } from '@meetmomo/momo-database';
 import {
   agentEdit,
+  appClient,
   complaintRequest,
   deletionRequest,
   deletionScope,
@@ -47,10 +48,13 @@ import {
   onboardingHint,
   messageRequest as message,
   personEdit,
+  refreshRequest,
+  renameRequest,
   replyFeedbackRequest,
   uuid,
   voiceSample,
   type AgentProfile,
+  type AppTokens,
   type Channels,
   type ComplaintReceipt,
   type ComplaintRecord,
@@ -62,6 +66,7 @@ import {
   type DeletionStatus,
   type ExportTicket,
   type History,
+  type LoginRecord,
   type MemoryStatus,
   type ModelResponse,
   type OnboardingHintResult,
@@ -75,6 +80,7 @@ import { speakerEmbedding, transcribe } from './local-voice.js';
 import { inbox, greetingConsent } from './greetings.js';
 import { changePassword, localLogin } from './local-account.js';
 import { readAgent, saveAgent } from './agent.js';
+import { bearer, exchange, firstTokens, listLogins, phoneSession, renameLogin, stopLogin } from './logins.js';
 import { authorized, conversation, Denied, openSession, read, register, renewSession, type Session } from './store.js';
 import { requireAdmission, screenInput, type Engine } from './engine.js';
 import { loginLimiter } from './login-limit.js';
@@ -83,8 +89,11 @@ import { errorCode, logger } from '@meetmomo/momo-probe/log';
 const claims = { iss: 'momo-local', aud: 'momo-api' };
 
 // `server`: how long a login lasts without use and at most (MOMO-US-401). It also closes registration, marks the
-// cookie HTTPS-only and takes away what only a developer may see. Without it a login lasts one hour.
+// cookie HTTPS-only and takes away what only a developer may see. Without it a login of the page lasts one hour.
 type ServerLogin = { idleMs: number; maxMs: number };
+const pageHour = 3_600_000;
+// A phone stays logged in like on a server, also on a developer's machine.
+const phoneLogin: ServerLogin = { idleMs: 7 * 24 * pageHour, maxMs: 30 * 24 * pageHour };
 export type LoginConfig = { key: string } & (
   | { local: true; warmup?: () => Promise<void>; server?: ServerLogin }
   | { local?: false; users: Map<string, { password: string; region: string }>; editableAgent?: boolean }
@@ -117,6 +126,8 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   const path = config.local ? '/api/local' : '/api/chat';
   const cookieScope = { path, ...(server ? { secure: true } : {}) };
   const editableAgent = config.local || config.editableAgent === true;
+  const lasting = server ?? phoneLogin;
+  const isAccount = (user: string) => (config.local ? isLocalUser(user) : config.users.has(user));
   const app = new Hono<{ Variables: { session: Session } }>();
   const voices = voiceRoom(engine);
   const attempts = loginLimiter(() => engine.clock().getTime());
@@ -161,12 +172,9 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
       return c.json({ ...selected, options: external ? [option, external] : [option] } satisfies ModelResponse);
     });
   app.post('/login', async c => {
-    const body: unknown = await c.req.json();
+    const { app: phone, ...body } = z.looseObject({ app: appClient.optional() }).parse(await c.req.json());
     // Count by the name the client typed, so guesses against one account share a budget.
-    const name =
-      typeof (body as { user?: unknown } | null)?.user === 'string'
-        ? (body as { user: string }).user.trim().toLowerCase().slice(0, 64)
-        : '';
+    const name = typeof body.user === 'string' ? body.user.trim().toLowerCase().slice(0, 64) : '';
     attempts.take(name);
     let user: string;
     let timezone: string | undefined;
@@ -197,7 +205,16 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     attempts.clear(name);
     requireAdmission(engine, user);
     const id = crypto.randomUUID();
-    const maxAge = server ? Math.floor(server.maxMs / 1000) : 3600;
+    if (phone) {
+      const now = Date.now();
+      const end = new Date(now + lasting.maxMs);
+      const expires = new Date(now + Math.min(lasting.idleMs, lasting.maxMs));
+      await openSession(db, user, id, expires, region, timezone, credential, phone);
+      requireAdmission(engine, user);
+      if (config.local) wake(user);
+      return c.json((await firstTokens(config.key, user, id, end)) satisfies AppTokens);
+    }
+    const maxAge = server ? Math.floor(server.maxMs / 1000) : pageHour / 1000;
     const exp = Math.floor(Date.now() / 1000) + maxAge;
     // The cookie carries the longest a login can last. The stored row ends an unused one earlier.
     const expires = server ? Math.min(Date.now() + server.idleMs, exp * 1000) : exp * 1000;
@@ -208,25 +225,42 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     if (config.local) wake(user);
     return c.json({ user });
   });
+  app.post('/login/refresh', async c => {
+    const { refresh } = refreshRequest.parse(await c.req.json());
+    const next = await exchange(db, config.key, refresh, lasting.idleMs, user => {
+      if (!isAccount(user)) throw new Denied(401);
+      requireAdmission(engine, user);
+    });
+    return c.json(next satisfies AppTokens);
+  });
   // A one-time receipt can check cleanup progress after full deletion, without restoring account access.
   app.post('/deletions/:id/status', async c => {
     const { user, proof } = z.strictObject({ user: z.string().max(64), proof: uuid }).parse(await c.req.json());
     const id = uuid.parse(c.req.param('id'));
-    if (config.local ? !isLocalUser(user) : !config.users.has(user)) throw new Denied(404);
+    if (!isAccount(user)) throw new Denied(404);
     const progress = await asUser(db, user, tx => deletionProgress(tx, user, id, proof));
     if (!progress) throw new Denied(404);
     return c.json(progress satisfies DeletionStatus);
   });
   app.use('*', async (c, next) => {
-    const session = await authenticate(getCookie(c, cookie), config);
+    const authorization = c.req.header('Authorization');
+    const kept = getCookie(c, cookie);
+    // One way in per request. With both, whoever sent it could mean either account.
+    if (authorization !== undefined && kept) throw new Denied(400);
+    // A device's token is not accepted anywhere here: it only opens the voice channel.
+    const session =
+      authorization === undefined
+        ? await authenticate(kept, config)
+        : await phoneSession(config.key, bearer(authorization));
+    if (!isAccount(session.user)) throw new Denied(401);
     requireAdmission(engine, session.user);
     c.set('session', session);
     // Opening the page or doing something on it counts as use. An open tab also polls and streams, and that must not
     // keep a login alive that nobody is using.
-    if (server && (c.req.method !== 'GET' || c.req.path.endsWith('/conversations'))) {
+    if (c.req.method !== 'GET' || c.req.path.endsWith('/conversations')) {
       // An idle model of our own takes longer to load than the input check waits, so start before the first message.
-      void warmup?.();
-      await renewSession(db, session, server.idleMs);
+      if (server) void warmup?.();
+      if (server || session.refresh !== undefined) await renewSession(db, session, lasting.idleMs);
     }
     await next();
     requireAdmission(engine, session.user);
@@ -546,8 +580,23 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     });
   app.post('/logout', async c => {
     const s = c.get('session');
-    deleteCookie(c, cookie, cookieScope);
-    await authorized(db, s, tx => tx.execute(sql`delete from login_sessions where id=${s.id}`));
+    if (s.refresh === undefined) deleteCookie(c, cookie, cookieScope);
+    await authorized(db, s, tx => stopLogin(tx, s.user, s.id));
+    return c.body(null, 204);
+  });
+  // Everything that is logged in to this account (MOMO-US-601). Whatever is stopped finds out on its next request, and
+  // an open stream or call on its next check.
+  app.get('/sessions', async c => c.json((await listLogins(db, c.get('session'))) satisfies LoginRecord[]));
+  app.put('/sessions/:id', async c => {
+    const { name } = renameRequest.parse(await c.req.json());
+    if (!(await renameLogin(db, c.get('session'), uuid.parse(c.req.param('id')), name))) throw new Denied(404);
+    return c.body(null, 204);
+  });
+  app.delete('/sessions/:id', async c => {
+    const s = c.get('session');
+    const id = uuid.parse(c.req.param('id'));
+    if (!(await authorized(db, s, tx => stopLogin(tx, s.user, id)))) throw new Denied(404);
+    if (id === s.id && s.refresh === undefined) deleteCookie(c, cookie, cookieScope);
     return c.body(null, 204);
   });
   app.get('/conversations', async c => {

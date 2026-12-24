@@ -42,7 +42,8 @@ const table: Record<UiLanguage, Copy> = {
     password: {
       open: '修改口令',
       title: '修改口令',
-      intro: '修改后，这个账号在其他窗口和设备上的登录会立即失效，旧口令不能再用。当前窗口保持登录。',
+      intro:
+        '修改后，这个账号在其他窗口、手机和设备上的登录会立即失效，旧口令不能再用，小智设备要重新绑定。当前窗口保持登录。',
       current: '当前口令',
       next: '新口令（至少 8 位）',
       confirm: '再输一次新口令',
@@ -77,7 +78,7 @@ const table: Record<UiLanguage, Copy> = {
       open: 'Change password',
       title: 'Change password',
       intro:
-        'After the change, logins of this account in other windows and devices end at once and the old password stops working. This window stays logged in.',
+        'After the change, logins of this account in other windows, phones and devices end at once and the old password stops working. A Xiaozhi device has to be linked again. This window stays logged in.',
       current: 'Current password',
       next: 'New password (at least 8 characters)',
       confirm: 'New password again',

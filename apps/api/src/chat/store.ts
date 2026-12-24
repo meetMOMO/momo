@@ -16,9 +16,11 @@ import {
   type Screening,
   type Vad
 } from '@meetmomo/momo-core';
+import type { ClientType } from '@meetmomo/momo-contract';
 
-// `until`: a server login ends then, however much it is used (MOMO-US-401).
-export type Session = { user: string; id: string; until?: Date };
+// `until`: a server login ends then, however much it is used (MOMO-US-401). `refresh`: a phone's login, and which of its
+// token pairs was shown (MOMO-US-601).
+export type Session = { user: string; id: string; until?: Date; refresh?: number };
 // `select *` from accounts and `returning *` from turns, derived from the table definitions (see Row).
 export type Account = AccountRow;
 // A claimed turn is queued or processing, so its input is present. Its kind is checked by the database.
@@ -67,7 +69,8 @@ export async function openSession(
   region: string,
   timezone?: string,
   // Local accounts only: the credential version the password was checked against.
-  credential?: number
+  credential?: number,
+  client: { type: ClientType; name?: string } = { type: 'web' }
 ) {
   return asUser(db, user, async tx => {
     await tx.execute(sql`insert into accounts(user_id,region) values (${user},${region}) on conflict do nothing`);
@@ -83,18 +86,25 @@ export async function openSession(
     await tx.execute(
       sql`insert into relations(user_id,rules,vad,updated_at) values (${user},${version.rules},${JSON.stringify(baseline)}::jsonb,now()) on conflict do nothing`
     );
-    await tx.execute(sql`insert into login_sessions(id,user_id,expires) values (${id},${user},${expires})`);
+    await tx.execute(
+      sql`insert into login_sessions(id,user_id,expires,client,name) values (${id},${user},${expires},${client.type},${client.name ?? null})`
+    );
   });
 }
-// Moves the end of a used login to `idleMs` from now. A login that already ended stays ended, and nothing is written
-// more than once per small part of the idle time.
+// Moves the end of a used login to `idleMs` from now, and notes that it was used. A login that already ended stays ended,
+// and nothing is written more than once per small part of the idle time. The first use of a phone's new token pair is
+// written at once: from then on the pair before it is worth nothing (MOMO-US-601).
 export function renewSession(db: Database, s: Session, idleMs: number) {
   const due = Math.min(idleMs / 10, 5 * 60_000);
+  const pair = s.refresh ?? null;
   return asUser(db, s.user, tx =>
-    tx.execute(sql`update login_sessions set expires=next.expires
+    tx.execute(sql`update login_sessions set expires=next.expires,last_used=clock_timestamp(),
+        refresh_seen=case when refresh_no=${pair}::int then coalesce(refresh_seen,clock_timestamp()) else refresh_seen end
       from (select least(clock_timestamp()+${idleMs}*interval '1 millisecond',${s.until ?? null}::timestamptz) as expires) next
       where id=${s.id} and user_id=${s.user} and login_sessions.expires>clock_timestamp()
-        and abs(extract(epoch from next.expires-login_sessions.expires))*1000>${due}`)
+        and (abs(extract(epoch from next.expires-login_sessions.expires))*1000>${due}
+          or last_used<clock_timestamp()-${due}*interval '1 millisecond'
+          or (refresh_no=${pair}::int and refresh_seen is null))`)
   );
 }
 export async function conversation(tx: Transaction, id: string) {
