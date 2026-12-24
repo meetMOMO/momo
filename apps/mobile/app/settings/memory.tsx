@@ -225,18 +225,16 @@ export default function Memory() {
               <Words>
                 {kindOf(item)} · {describe(item)}
               </Words>
+              {item.state === 'held' && <Words>{text.notes.held}</Words>}
               <Words kind="note">
-                {item.state === 'confirmed'
-                  ? item.expired
-                    ? text.expired
-                    : text.currentFact
-                  : item.state === 'ended'
-                    ? text.endedCandidate
-                    : item.state === 'superseded'
-                      ? text.supersededCandidate
-                      : text.withdrawnCandidate}{' '}
-                · {(item.sources ?? [item.source_no]).map(text.sourceMessage).join(' · ')}
+                {[...statusOf(item), ...(item.sources ?? [item.source_no]).map(text.sourceMessage)].join(' · ')}
               </Words>
+              {item.state === 'held' && (
+                <>
+                  <Button label={text.notes.keep} disabled={busy} onPress={() => act(item, 'confirm')} />
+                  <Button kind="danger" label={text.notes.drop} disabled={busy} onPress={() => act(item, 'reject')} />
+                </>
+              )}
               {item.state === 'confirmed' && item.kind === 'event' && !item.expired && (
                 <Button kind="plain" label={text.endCandidate} disabled={busy} onPress={() => act(item, 'end')} />
               )}
@@ -351,6 +349,14 @@ async function exportAll() {
     await new Promise(resolve => setTimeout(resolve, 1000));
   }
 }
+
+// One on hold says why instead.
+const statusOf = ({ state, expired }: MemoryProposal) => {
+  if (state === 'held') return [];
+  if (state === 'confirmed') return [expired ? text.expired : text.currentFact];
+  if (state === 'ended') return [text.endedCandidate];
+  return [state === 'superseded' ? text.supersededCandidate : text.withdrawnCandidate];
+};
 
 function NoteCard({
   note,

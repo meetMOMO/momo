@@ -29,7 +29,7 @@ import type { Transaction } from './index.js';
 import { confirmCorrection } from './amend.js';
 import { keepTold } from './memory.js';
 import type { Job } from './outbox.js';
-import { applyPersonChange, recordExtraction } from './understanding.js';
+import { allDates, applyPersonChange, leaveHistory, recordExtraction } from './understanding.js';
 
 // Runs for one committed, ordinary source under the same lease and consent checks as other memory jobs.
 export async function reflect(tx: Transaction, job: Job, at: Date, raw?: unknown) {
@@ -98,7 +98,8 @@ type Account = {
 };
 // Proposals of the current consent and data versions, plus decided rows the user may still act on or review.
 // A decided row stays listed after an unrelated deletion: its own deletion removes it. Evidence still being
-// collected for a trait, and changes already applied to a person, are never listed.
+// collected for a trait, and changes already applied to a person, are never listed. Neither is a correction of something
+// that has changed since: it can only fail.
 export async function candidateList(tx: Transaction, a: Account, at: Date): Promise<MemoryProposal[]> {
   if (!a.memory) return [];
   const today = a.timezone ? localDate(at, a.timezone) : null;
@@ -111,7 +112,8 @@ export async function candidateList(tx: Transaction, a: Account, at: Date): Prom
       (select max(st.received_at) from memory_sources s join turns st on st.id=s.turn_id where s.item_id=m.id) as last
       from memory_items m join turns t on t.id=m.turn_id join conversations c on c.id=t.conversation_id and c.revoked_at is null
       where m.kind not in ('fact','note') and (
-        (m.state=case when m.kind in ('told','correction') then 'collecting' else 'proposed' end and m.data_version=${a.data_version} and m.consent_version=${a.memory_version} and t.state='committed' and t.removed_at is null)
+        (m.state=case when m.kind in ('told','correction') then 'collecting' else 'proposed' end and m.data_version=${a.data_version} and m.consent_version=${a.memory_version} and t.state='committed' and t.removed_at is null
+          and (m.kind<>'correction' or exists(select 1 from memory_items i where i.id=m.subject_id and i.state in ('confirmed','kept') and i.revision=(m.proposal->>'revision')::int)))
         or (m.state in ('confirmed','ended','superseded','withdrawn','held') and m.subject_id is null))
       order by m.source_no desc,m.created_at desc`)
   ).rows;
@@ -264,7 +266,7 @@ export async function decide(
   ).rows;
   if (!c || c.revision !== revision) return;
   // What was told to a device has its own switch there. Long-term memory being on is enough here.
-  if (c.state === 'held') return decideHeld(tx, c, action);
+  if (c.state === 'held') return decideHeld(tx, a.user_id, c, action);
   if (c.kind === 'note') return;
   const waits = c.kind === 'told' || c.kind === 'correction';
   const enabled = c.kind === 'told' || c.kind === 'correction' || a[switchFor[c.kind]];
@@ -345,13 +347,26 @@ export async function decide(
 }
 
 // Out of use since a correction whose new words are never kept (MOMO-US-119). The user goes on using the old ones, or
-// they go.
-async function decideHeld(tx: Transaction, c: { id: string; kind: string; revision: number }, action: Decision) {
+// they go: here, with the dates a plan had before, in a restored backup, which a trigger sees to, and in what the model is
+// given.
+async function decideHeld(
+  tx: Transaction,
+  user: string,
+  c: { id: string; kind: string; revision: number },
+  action: Decision
+) {
   if (action !== 'confirm' && action !== 'reject') return;
   const state = c.kind === 'note' ? 'kept' : 'confirmed';
   if (action === 'confirm')
     await tx.execute(sql`update memory_items set state=${state},revision=revision+1 where id=${c.id}`);
-  else await tx.execute(sql`delete from memory_items where id=${c.id}`);
+  else {
+    const all = await allDates(tx, user, c.id);
+    const ids = sql`${`{${all.join(',')}}`}::uuid[]`;
+    // The register names only what goes while on hold. A backup may have an earlier date still in use, and not this one.
+    await tx.execute(sql`update memory_items set state='held' where id=any(${ids}) and state<>'held'`);
+    for (const id of all) await leaveHistory(tx, user, id);
+    await tx.execute(sql`delete from memory_items where id=any(${ids})`);
+  }
   return {
     id: c.id,
     state: action === 'confirm' ? 'confirmed' : 'rejected',
