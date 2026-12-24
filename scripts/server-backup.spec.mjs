@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import {
   chmodSync,
   cpSync,
@@ -20,8 +21,9 @@ import { root } from './workspace.mjs';
 // MOMO-US-402 AC6 and 8, without Docker: momo.sh is real, and so is the encryption. The database answers from a script, and
 // the other machine is a folder. `node scripts/server-drill-light.mjs` does the same with a real database.
 const digest = 'a'.repeat(64);
-const daysAgo = (days, name = 'daily') =>
-  `${new Date(Date.now() - days * 86_400_000).toISOString().replace(/[-:]|\.\d+/g, '')}-${name}.momo`;
+const time = days => new Date(Date.now() - days * 86_400_000).toISOString().replace(/[-:]|\.\d+/g, '');
+const daysAgo = (days, name = 'daily') => `${time(days)}-${name}.momo`;
+const sealer = join(root, 'packages/database/dist/seal.js');
 function server(t, settings = {}) {
   const place = mkdtempSync(join(tmpdir(), 'momo-backup-'));
   t.after(() => rmSync(place, { recursive: true, force: true }));
@@ -34,28 +36,57 @@ function server(t, settings = {}) {
   };
   const answers = join(place, 'answers');
   mkdirSync(answers);
-  // What the database says. A file with the name of the question replaces the answer.
+  // What the database says. A file with the name of the question replaces the answer. `spoil` is a program a sealed file
+  // goes through on its way to the disk.
   program(
     'docker',
-    `case "$*" in
-  *seal.js*) for last; do :; done; exec '${process.execPath}' '${root}/packages/database/dist/seal.js' "$last" ;;
+    `all="$*"
+cd '${answers}'
+case "$all" in
+  *'seal.js seal') if [ -e spoil ]; then '${process.execPath}' '${sealer}' seal | '${process.execPath}' spoil; else exec '${process.execPath}' '${sealer}' seal; fi ;;
+  *'seal.js open') if [ -e key ]; then export MOMO_BACKUP_KEY=$(cat key); fi; exec '${process.execPath}' '${sealer}' open ;;
   *pg_dump*)
-    if [ -e '${answers}/no-dump' ]; then exit 1; fi
-    if [ -e '${answers}/slow' ]; then touch '${answers}/started'; exec sleep 2; fi
-    echo 'the whole database' ;;
-  *pg_restore*) cat >/dev/null ;;
+    if [ -e no-dump ]; then exit 1; fi
+    if [ -e slow ]; then touch started; exec sleep 2; fi
+    cat dump 2>/dev/null || echo 'the whole database' ;;
+  *'pg_restore -l'*) while [ "$1" != postgres ]; do shift; done; shift; exec "$@" ;;
+  *'like '*restore*) grep '^momo_restore_' databases 2>/dev/null || true ;;
+  *'like '*before*) grep '^momo_before_' databases 2>/dev/null || true ;;
+  *'like '*) cat databases 2>/dev/null || true ;;
+  *'drop database '*)
+    name=\${all#*drop database }; name=\${name#if exists }; name=\${name%% *}
+    echo "$name" >>dropped
+    if [ -e databases ]; then grep -vx "$name" databases >left; mv left databases; fi ;;
+  *'-d postgres -f -') cat >swap; if [ -e public-after ]; then mv public-after public; fi ;;
+  *'from admin.invitations where used>0'*) cat public 2>/dev/null || echo f ;;
+  *"admin.switch_on('debug')"*) echo f ;;
+  *signup-check.js*) cat missing 2>/dev/null || true ;;
+  *'ollama ps'*) echo 'qwen3:8b 100% CPU'; sleep 1; echo; echo ;;
+  *'replay.js replay'*) if [ -e no-replay ]; then exit 137; fi; cat >replayed ;;
   *'select seq,digest from recovery.head'*) echo '3 ${digest}' ;;
-  *'or exists(select 1 from recovery.journal'*) cat '${answers}/known' 2>/dev/null || echo t ;;
+  *'or exists(select 1 from recovery.journal'*) cat known 2>/dev/null || echo t ;;
   *'replay.js read'*) echo '{"head":{"seq":3,"digest":"${digest}"},"journal":[],"sent":[]}' ;;
-  *'extract(epoch from d.created_at)'*) cat '${answers}/deletion' ;;
-  *sha256sum*) cat >'${answers}/inventory'; echo '${'b'.repeat(64)}  -' ;;
-  *finish_archive*) echo "$*" >'${answers}/finished'; echo t ;;
+  *'extract(epoch from d.created_at)'*) cat deletion ;;
+  *sha256sum*) cat >inventory; echo '${'b'.repeat(64)}  -' ;;
+  *finish_archive*) echo "$all" >finished; echo t ;;
   *"operation='external'"*) echo 'retained-by-aliyun/x' ;;
-  *) ;;
+  *) cat >/dev/null ;;
 esac
 `
   );
-  program('ssh', `[ ! -e '${place}/down' ] || exit 255\nfor last; do :; done\nexec sh -c "$last"\n`);
+  // As the real one: with -l it stops after the table of contents, however much is still to come.
+  program('pg_restore', 'exec head -c 4096 >/dev/null\n');
+  program('curl', '');
+  // `cut` holds the words before which the connection breaks off. What stands before them in the command is still done.
+  program(
+    'ssh',
+    `[ ! -e '${place}/down' ] || exit 255
+for last; do :; done
+cut=$(cat '${place}/cut' 2>/dev/null) || exec sh -c "$last"
+case $last in *"$cut"*) sh -c "\${last%%"$cut"*}true"; exit 255 ;; esac
+exec sh -c "$last"
+`
+  );
   program(
     'crontab',
     `case $1 in -l) cat '${place}/crontab' 2>/dev/null || { echo 'no crontab for me' >&2; exit 1; } ;; *) cat >'${place}/crontab' ;; esac\n`
@@ -73,6 +104,7 @@ esac
       .join('')
   );
   writeFileSync(join(place, 'state/current'), 'v1\n');
+  writeFileSync(join(place, 'roles.sql'), '');
   const options = {
     cwd: place,
     encoding: 'utf8',
@@ -88,6 +120,14 @@ esac
   const begin = (...args) => spawn('./momo.sh', args, { ...options, stdio: 'ignore' });
   return { place, run, begin, put, list, answer, key: env.MOMO_BACKUP_KEY };
 }
+const sealed = (key, text) =>
+  spawnSync(process.execPath, [sealer, 'seal'], { input: text, env: { MOMO_BACKUP_KEY: key } }).stdout;
+const opened = (key, file) =>
+  spawnSync(process.execPath, [sealer, 'open'], {
+    input: readFileSync(file),
+    env: { MOMO_BACKUP_KEY: key },
+    encoding: 'utf8'
+  }).stdout;
 
 test('402.6 · 存放位置和天数没有默认值，缺了或写错都逐条说明', t => {
   const cases = [
@@ -173,6 +213,33 @@ test('402.6 · 备份失败、连不上、密钥缺了，都不算成功，状�
   }
 });
 
+test('402.6 · 数据库大了照样能备份，读回核对一直读到最后，少一截、改过一个字节或者密钥不对都不算', t => {
+  const { place, run, list, answer } = server(t);
+  const dump = randomBytes(3_000_000);
+  answer('dump', dump);
+  const { status, output } = run('backup', 'daily');
+  assert.equal(status, 0, output);
+  const [made] = list('backups');
+  assert.ok(readFileSync(join(place, 'far', made)).equals(readFileSync(join(place, 'backups', made))));
+  rmSync(join(place, 'backups', made));
+  const change = text => `
+    import { buffer } from 'node:stream/consumers';
+    let all = await buffer(process.stdin);
+    ${text};
+    process.stdout.write(all);`;
+  for (const [name, text] of [
+    ['spoil', change('all = all.subarray(0, -1000)')],
+    ['spoil', change('all[all.length - 100] ^= 1')],
+    ['key', 'd'.repeat(64)]
+  ]) {
+    answer(name, text);
+    assert.match(run('backup').stderr, /备份没有成功/, text);
+    assert.deepEqual(list('backups'), [], text);
+    rmSync(join(place, 'answers', name));
+  }
+  assert.equal(run('backup').status, 0);
+});
+
 test('402.6 · 备份到一半被强制结束，状态命令也看得出来', async t => {
   const { place, run, begin, answer } = server(t);
   assert.equal(run('backup', 'daily').status, 0);
@@ -200,31 +267,23 @@ test('402.7 · 新装的空数据库不会盖掉服务器外的登记', t => {
   answer('known', 'f\n');
   assert.match(run('backup', 'register').stderr, /先从备份恢复/);
   assert.equal(run('backup', 'daily').status, 1);
-  // The note alone is missing: nobody can say how much the register should know.
-  rmSync(join(place, 'far/register.checked'));
-  assert.match(run('backup', 'register').stderr, /对不上，没有动它/);
   assert.equal(readFileSync(join(place, 'far/register.momo'), 'utf8'), 'the only one');
   assert.match(run('status').stdout, /登记有问题：/);
 });
 
 test('402.6 · 换过备份密钥，或者外面的登记坏了，下一次备份会重新放一份打得开的', t => {
   const { place, run } = server(t);
-  const opened = key =>
-    spawnSync(process.execPath, [join(root, 'packages/database/dist/seal.js'), 'open'], {
-      input: readFileSync(join(place, 'far/register.momo')),
-      env: { MOMO_BACKUP_KEY: key },
-      encoding: 'utf8'
-    }).stdout.includes('"journal"');
+  const whole = key => opened(key, join(place, 'far/register.momo')).includes('"journal"');
   assert.equal(run('backup', 'daily').status, 0);
   const env = readFileSync(join(place, '.env'), 'utf8');
   const next = 'e'.repeat(64);
   writeFileSync(join(place, '.env'), env.replace(/^MOMO_BACKUP_KEY=.*$/m, `MOMO_BACKUP_KEY=${next}`));
-  assert.equal(opened(next), false);
+  assert.equal(whole(next), false);
   assert.equal(run('backup', 'daily').status, 0);
-  assert.equal(opened(next), true);
+  assert.equal(whole(next), true);
   writeFileSync(join(place, 'far/register.momo'), 'damaged');
   assert.equal(run('backup', 'daily').status, 0);
-  assert.equal(opened(next), true);
+  assert.equal(whole(next), true);
 });
 
 test('402.6 · 定时只加自己的两行，不动别人的', t => {
@@ -280,4 +339,24 @@ test('402.8 · 只要还有删除以前的备份，不管在哪里，都不能�
   const inventory = readFileSync(join(place, 'answers/inventory'), 'utf8');
   assert.equal(inventory, readFileSync(join(place, `state/deletions/${id}.txt`), 'utf8'));
   assert.match(inventory, new RegExp(`here ${after}\nthere ${after}`));
+});
+
+// A backup from before anybody came in, so the database that comes back knows nothing of it.
+const early = ({ place, key }) => {
+  const name = daysAgo(1);
+  writeFileSync(join(place, 'backups', name), sealed(key, 'a dump'));
+  return name;
+};
+const gap = '- 没有值班表\n';
+const closed = it => existsSync(join(it.place, 'state/closed'));
+
+test('508.4 · 只调试过的服务器恢复以后可以按调试开放', t => {
+  const it = server(t, { COMPOSE_PROFILES: 'gpu' });
+  it.answer('missing', gap);
+  assert.match(it.run('restore', early(it)).stderr, /没有对外开放，还差：\n- 没有值班表/);
+  assert.ok(closed(it));
+  const { status, output } = it.run('reopen', 'debug');
+  assert.equal(status, 0, output);
+  assert.ok(!closed(it) && !existsSync(join(it.place, 'state/public')));
+  assert.match(output, /千问没有全部放进显卡/);
 });

@@ -150,6 +150,11 @@ export async function backupDrill({ version }) {
     assert.match(refused.stderr, said);
   assert.equal(sql("select admin.switch_on('registration')"), 'f');
 
+  // As big as a database gets after some time. A small one fits into the pipes between the programs, and nobody notices
+  // when one of them stops reading early.
+  sql(`create schema drill; create table drill.ballast as
+    select string_agg(md5(random()::text||n),'') as body from generate_series(1,160000) n group by n%1000`);
+
   step('402.6 · 没定存放位置和天数时不备份到外面，说明缺哪一项，状态命令看得出来');
   const unset = momo('backup', 'daily');
   assert.equal(unset.status, 1);
