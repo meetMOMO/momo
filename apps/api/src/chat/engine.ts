@@ -833,11 +833,26 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       }
     };
   // MOMO-US-115: whether it was kept is a fact, so the answer is written, not generated. A refusal keeps nothing of the
-  // message anywhere else either.
+  // message anywhere else either. Neither does a reply that only names what is kept already, but it goes with that.
   if (note) {
     const kept = note.outcome.kind === 'kept';
+    const own = { ...memory, context: [], keys: [], sources: [], userName: null };
     return {
-      ...(kept ? { memory: { ...memory, context: [], keys: [], sources: [], userName: null }, note } : {}),
+      ...(kept
+        ? { memory: own, note }
+        : note.rests
+          ? {
+              memory: {
+                ...own,
+                keys: note.rests.keys as FactKey[],
+                sources: note.rests.sources,
+                proposals: [],
+                stated: [],
+                corrections: [],
+                misstated: []
+              }
+            }
+          : {}),
       kind: 'normal',
       text: noteReply(language, note.outcome),
       update: {

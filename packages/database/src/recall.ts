@@ -53,7 +53,7 @@ export async function recallEntries(
         ...person.aliases.filter(alias => alias !== named(person))
       ].join(language === 'en' ? ', ' : '，')
     })),
-    ...(await noteList(tx)).map(({ id, text }) => ({ key: `note:${id}` as const, title: text }))
+    ...storedNotes(await noteList(tx)).map(({ id, text }) => ({ key: `note:${id}` as const, title: text }))
   ].slice(0, recallListLimit);
 }
 

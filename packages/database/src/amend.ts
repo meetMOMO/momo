@@ -306,13 +306,17 @@ export async function confirmCorrection(tx: Transaction, id: string, at: Date) {
 }
 
 // Messages that still say a corrected thing the wrong way: where it was said and where it was corrected. They stay in the
-// conversation for the user to read and out of what the model is given.
+// conversation for the user to read and out of what the model is given. For a plan on hold, that goes for its other dates
+// too, the same ones that go with it (`allDates`).
 export async function staleCorrections(tx: Transaction, conversation: string) {
   return (
     await tx.execute<{
       source_no: number;
-    }>(sql`select distinct t.source_no from turns t join memory_items m on m.user_id=t.user_id
-      where t.conversation_id=${conversation} and ((m.state='held' and m.turn_id=t.id) or exists(select 1 from memory_items c
+    }>(sql`with recursive held as (select id,proposal->>'replaces' as replaces from memory_items where state='held'
+      union select m.id,m.proposal->>'replaces' from memory_items m join held h on m.kind='event' and m.state<>'confirmed'
+        and (m.id::text=h.replaces or m.proposal->>'replaces'=h.id::text))
+      select distinct t.source_no from turns t join memory_items m on m.user_id=t.user_id
+      where t.conversation_id=${conversation} and ((m.turn_id=t.id and m.id in (select id from held)) or exists(select 1 from memory_items c
         where c.kind='correction' and c.state='confirmed' and c.subject_id=m.id and t.id in (c.turn_id,m.turn_id)))`)
   ).rows.map(row => row.source_no);
 }
