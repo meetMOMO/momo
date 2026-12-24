@@ -32,7 +32,22 @@ services:
   # Roles belong to the database server, so a migration cannot add one to a database made earlier (MOMO-US-501).
   roles:
     image: postgres:18-alpine
-    command: ['psql', '-X', '-q', '-v', 'ON_ERROR_STOP=1', '-h', 'postgres', '-U', 'postgres', '-d', 'momo', '-f', '/roles.sql']
+    command:
+      [
+        'psql',
+        '-X',
+        '-q',
+        '-v',
+        'ON_ERROR_STOP=1',
+        '-h',
+        'postgres',
+        '-U',
+        'postgres',
+        '-d',
+        'momo',
+        '-f',
+        '/roles.sql'
+      ]
     environment:
       PGPASSWORD: local-admin
     volumes: ['./deploy/local/init.sql:/roles.sql:ro']
