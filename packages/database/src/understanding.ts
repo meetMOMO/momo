@@ -262,6 +262,7 @@ export async function applyPersonChange(tx: Transaction, user: string, c: Locked
     await tx.execute(
       sql`update memory_items set state='ended',valid_until=${at},decided_at=${at},revision=revision+1 where id=${person.id}`
     );
+  await dropWaiting(tx, [person.id]);
   await tx.execute(sql`insert into memory_sources(user_id,item_id,turn_id,source_no) values (${user},${person.id},${c.turn_id},${c.source_no})
     on conflict do nothing`);
   return true;
@@ -337,6 +338,8 @@ export async function editPerson(
     if (edit.into === id) return;
     const [into] = (await lock(edit.into)).rows;
     if (!into || into.revision !== edit.intoRevision) return;
+    // Before what refers to the merged person is moved over: a change to the one is no change to the other.
+    await dropWaiting(tx, [id, into.id]);
     // Every label of the merged person becomes an alias, tied to the source it came from.
     let merged = into.proposal;
     for (const label of [person.proposal.name, ...person.proposal.aliases])
@@ -367,10 +370,40 @@ export async function editPerson(
   await tx.execute(
     sql`update memory_items set proposal=${JSON.stringify(record)}::jsonb,revision=revision+1 where id=${id}`
   );
+  await dropWaiting(tx, [id]);
   return { id, state: person.state, proposal: record, revision: person.revision + 1 };
 }
 
+// A correction that waits for an answer says how these things were and how they would be. Once one was changed in another
+// way, it can only fail (MOMO-US-119). Those that go out of use altogether are left to a trigger, which works under every
+// version of the program.
+export async function dropWaiting(tx: Transaction, items: readonly string[]) {
+  await tx.execute(
+    sql`delete from memory_items where kind='correction' and state='collecting' and subject_id=any(${sql`${`{${items.join(',')}}`}::uuid[]`})`
+  );
+}
+
 // ── Removal ──────────────────────────────────────────────────────────────────────────────────────────────────
+// A deletion raises the data version, and what was proposed under the one before can neither be seen nor decided any
+// more. So it keeps no words, and a trait goes back to its evidence. `maintain_retention` does the same after a version
+// that does not.
+export async function dropUndecided(tx: Transaction, user: string) {
+  await tx.execute(sql`delete from memory_items where user_id=${user} and kind='correction' and state='collecting'`);
+  await tx.execute(
+    sql`update memory_items set state=case kind when 'trait' then 'collecting' else 'blocked' end,proposal=null
+      where user_id=${user} and kind<>'fact' and (state='proposed' or (kind='told' and state='collecting'))`
+  );
+}
+
+// Before a thing that was saved wrongly goes: the messages it was said and corrected in carry its key, as replies that
+// used it do. They stay in the conversation for the user to read and out of what the model is given.
+export async function leaveHistory(tx: Transaction, user: string, item: string) {
+  await tx.execute(sql`update turns t set used_keys=array_append(t.used_keys,m.kind||':'||m.id) from memory_items m
+    where m.user_id=${user} and m.id=${item} and m.kind in ('event','person','note') and t.user_id=m.user_id and t.state='committed'
+      and not (m.kind||':'||m.id)=any(t.used_keys)
+      and (t.id=m.turn_id or t.id in (select c.turn_id from memory_items c where c.kind='correction' and c.subject_id=m.id))`);
+}
+
 // A city can depend on several corrections. The original fact's source number identifies dependent replies.
 export async function correctedCities(tx: Transaction, user: string, sources: readonly number[]) {
   if (!sources.length) return [];
@@ -456,6 +489,10 @@ export async function dropSources(tx: Transaction, user: string, sourceNos: read
       sql`update memory_items set proposal=${JSON.stringify(record)}::jsonb,revision=revision+1 where id=${p.id}`
     );
   }
+  await dropWaiting(
+    tx,
+    learned.map(({ id }) => id)
+  );
   const reopened = (
     await tx.execute<{
       id: string;

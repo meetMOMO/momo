@@ -1,0 +1,351 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { asUser, buildExport, noteList, processJob, recallEntries, sql, takeJob } from '@meetmomo/momo-database';
+import { claims, person, understandingSetup } from './understanding-fixture.ts';
+
+// What stays behind after a deletion, an expiry or a change made elsewhere. Real database, engine, worker code and routes,
+// a scripted model. What a restored backup does with the same things is in apps/admin-api/tests/memory.operator.ts.
+const all = { events: true, reflection: true, people: true, traits: true };
+const waits = '说错了，是下周日';
+
+async function setup(t) {
+  const s = await understandingSetup(t, all);
+  s.engine.provider.generate = async prompt => {
+    s.prompts.push(prompt);
+    return '嗯，听着呢。';
+  };
+  const plan = async (text: string) => {
+    const sent = await s.say(text);
+    await s.confirmAll();
+    return sent;
+  };
+  const waiting = () =>
+    s.a.query(sql`select kind,state,proposal from memory_items where kind='correction' and state='collecting'`);
+  const asked = async () => (await s.candidates()).filter(c => c.kind === 'correction');
+  const rows = (kind: string) =>
+    s.a.query(sql`select id,state,value,proposal,source_no from memory_items where kind=${kind} order by source_no`);
+  const retain = () => s.worker.execute(sql`select maintain_retention()`);
+  const notes = async () => (await s.memory()).notes as any[];
+  const forget = async (body: { key: string; item?: string; extras?: number[] }) => {
+    const target = { extras: [], ...body };
+    const { revision, turns } = await (await s.a.request('/deletions/preview', 'POST', target)).json();
+    const done = await s.a.request('/deletions', 'POST', { ...target, revision });
+    assert.equal(done.status, 201);
+    return { id: (await done.json()).id as string, turns: turns as number[] };
+  };
+  const expire = (source: number) =>
+    s.a.query(sql`update turns set received_at=now()-interval '91 days' where source_no=${source}`);
+  return { ...s, plan, waiting, asked, rows, retain, notes, forget, expire };
+}
+type Setup = Awaited<ReturnType<typeof setup>>;
+
+test('119.7 · 没回答的更正和它的消息一起到期，不留新旧内容；确认过的那条还在', async t => {
+  const { send, plan, waiting, retain, expire, rows } = await setup(t);
+  const first = await plan('下周六要参加面试');
+  const { row } = await send(waits);
+  assert.equal((await waiting()).length, 1);
+  await expire(first.row.source_no);
+  await expire(row.source_no);
+  await retain();
+  assert.deepEqual(await waiting(), []);
+  assert.deepEqual(
+    (await rows('event')).map(e => e.state),
+    ['confirmed']
+  );
+});
+
+test('119.7 · 忘记别的资料后，再也决定不了的更正和候选都不留内容', async t => {
+  const { a, send, say, plan, waiting, forget, candidates, rows } = await setup(t);
+  await plan('下周六要参加面试');
+  await say('下周五要去看牙');
+  await send('我喜欢紫色');
+  await send(waits);
+  assert.equal((await waiting()).length, 1);
+  await forget({ key: 'color' });
+  assert.deepEqual(await waiting(), []);
+  assert.deepEqual(
+    (await candidates()).map(c => [c.kind, c.state]),
+    [['event', 'confirmed']]
+  );
+  const left = JSON.stringify(await a.query(sql`select proposal from memory_items where state<>'confirmed'`));
+  assert.doesNotMatch(left, /牙/);
+  assert.equal((await rows('event')).length, 2, 'the job of that message cannot propose it again');
+});
+
+// Whatever changes the thing, the open question about it is over: the page lists none that can only fail.
+const about: [string, (s: Setup) => Promise<unknown>, (s: Setup) => Promise<unknown>][] = [
+  [
+    '改写让我记住的事',
+    async s => {
+      await s.send('帮我记住我周三下午去游泳');
+      await s.send('不是周三，是周四下午');
+    },
+    async s => {
+      const [note] = await s.notes();
+      const done = await s.a.request(`/notes/${note.id}`, 'POST', {
+        revision: note.revision,
+        text: '我周五下午去游泳'
+      });
+      assert.equal(done.status, 200);
+    }
+  ],
+  ...(['end', 'withdraw'] as const).map((action): (typeof about)[number] => [
+    action === 'end' ? '结束安排' : '撤回安排',
+    async s => {
+      await s.plan('下周六要参加面试');
+      await s.send(waits);
+    },
+    async s => {
+      const [event] = (await s.candidates()).filter(c => c.kind === 'event');
+      assert.equal((await s.act(event, action)).status, 200);
+    }
+  ]),
+  [
+    '停用安排',
+    async s => {
+      await s.plan('下周六要去看牙');
+      await s.send(waits);
+    },
+    async s => {
+      await s.send('不是看牙，是看抑郁症');
+      assert.deepEqual(
+        (await s.rows('event')).map(e => e.state),
+        ['held']
+      );
+    }
+  ],
+  [
+    '改期的安排确认后',
+    async s => {
+      await s.plan('下周六要参加面试');
+      await s.say('面试改到下周五了');
+      await s.send(waits);
+    },
+    async s => {
+      const [moved] = (await s.candidates()).filter(c => c.kind === 'event' && c.state === 'proposed');
+      assert.equal((await s.act(moved, 'confirm')).status, 200);
+    }
+  ],
+  ...(
+    [
+      ['改名', (s, lin) => s.edit(lin.id, { action: 'rename', revision: lin.revision, name: '小琳' })],
+      ['加称呼', (s, lin) => s.edit(lin.id, { action: 'add_alias', revision: lin.revision, alias: '林子' })],
+      [
+        '改资料',
+        (s, lin) =>
+          s.edit(lin.id, { action: 'update_profile', revision: lin.revision, profile: { favoriteColor: '蓝色' } })
+      ],
+      ['结束关系', (s, lin) => s.act(lin, 'end')],
+      ['撤回', (s, lin) => s.act(lin, 'withdraw')],
+      [
+        '并入别人',
+        (s, lin, other) =>
+          s.edit(lin.id, {
+            action: 'merge',
+            revision: lin.revision,
+            into: other.id,
+            intoRevision: other.revision
+          })
+      ],
+      [
+        '并入别人后的那一位',
+        (s, lin, other) =>
+          s.edit(other.id, {
+            action: 'merge',
+            revision: other.revision,
+            into: lin.id,
+            intoRevision: lin.revision
+          })
+      ],
+      ['删除', async (s, lin) => (await s.forget({ key: 'people', item: lin.id })) && { status: 200 }]
+    ] as [string, (s: Setup, lin: any, other: any) => Promise<{ status: number }>][]
+  ).map(([name, change]): (typeof about)[number] => [
+    `身边的人${name}`,
+    async s => {
+      s.script.set('小林是我同学', claims([person('小林', '小林', 'classmate', '小林是我同学')]));
+      s.script.set('阿杰是我同学', claims([person('阿杰', '阿杰', 'classmate', '阿杰是我同学')]));
+      await s.say('小林是我同学');
+      await s.say('阿杰是我同学');
+      await s.confirmAll();
+      await s.send('小林是我同事，不是同学');
+    },
+    async s => {
+      const people = await s.people();
+      const named = (name: string) => people.find(p => p.proposal.name === name);
+      assert.equal((await change(s, named('小林'), named('阿杰'))).status, 200);
+    }
+  ])
+];
+for (const [name, ask, change] of about)
+  test(`119.1 · ${name}，还没回答的更正随之取消，再说「对」也照常接话`, async t => {
+    const s = await setup(t);
+    await ask(s);
+    assert.equal((await s.asked()).length, 1);
+    await change(s);
+    assert.deepEqual(await s.waiting(), []);
+    assert.deepEqual(await s.asked(), []);
+    assert.equal((await s.send('对')).reply.reply, '嗯，听着呢。');
+  });
+
+test('119.1 · 别的版本改过那条以后，记忆页不再列出已经对不上的更正，随后清掉', async t => {
+  const { a, plan, send, asked, waiting, retain } = await setup(t);
+  await plan('下周六要参加面试');
+  await send(waits);
+  await a.query(sql`update memory_items set revision=revision+1 where kind='event'`);
+  assert.deepEqual(await asked(), []);
+  await retain();
+  assert.deepEqual(await waiting(), []);
+});
+
+test('107、210 · 忘记住址后撤回留下的交流习惯，这次删除照样完成', async t => {
+  const question = '以后我分享生活小事，别每次都用问题结尾。';
+  for (const later of ['withdraw', 'replace']) {
+    const { a, say, send, confirmAll, candidates, act, forget, worker, clock } = await setup(t);
+    await send('我住在苏州');
+    // The reply before it used the city, so the message with the habit goes too. The habit itself stays.
+    await send('我住在哪里？');
+    await say(question);
+    await confirmAll();
+    await a.query(sql`update turns set used_keys='{city}' where source_no=3`);
+    const { id, turns } = await forget({ key: 'city' });
+    assert.ok(turns.includes(3));
+    const [habit] = (await candidates()).filter(c => c.kind === 'habit');
+    assert.equal(habit.state, 'confirmed');
+    if (later === 'withdraw') assert.equal((await act(habit, 'withdraw')).status, 200);
+    else {
+      await say(question);
+      await confirmAll();
+    }
+    const [online] = await a.query(sql`select id from outbox where reference=${id} and operation='online'`);
+    const job = await takeJob(worker, 3000, online.id);
+    assert.ok(await processJob(worker, job!, clock, async () => ''), later);
+    assert.deepEqual(await a.query(sql`select state from outbox where id=${online.id}`), [{ state: 'done' }]);
+  }
+});
+
+test('119.8 · 选了「删掉这条」，说过它的消息也不再给模型：安排、记下的事和「帮我记住这个」都一样', async t => {
+  const { a, plan, send, notes, candidates, act, prompts } = await setup(t);
+  await plan('下周六要去看牙');
+  await send('不是看牙，是看抑郁症');
+  await send('我把行李寄存在表哥家了');
+  await send('帮我记住这个');
+  await send('不是行李，是抑郁症的药');
+  const [event] = (await candidates()).filter(c => c.kind === 'event');
+  const [note] = await notes();
+  assert.deepEqual([event.state, note.held], ['held', true]);
+  for (const item of [event, note]) assert.equal((await act(item, 'reject')).status, 200);
+  assert.deepEqual(await a.query(sql`select id from memory_items where kind<>'person'`), []);
+  await send('今天天气不错');
+  assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /牙|行李/);
+  // The user still reads them.
+  assert.match(JSON.stringify((await a.history()).replies), /行李/);
+});
+
+test('118.5、119.8 · 停用的事不进交给自托管模型挑选的清单', async t => {
+  const { a, db, send, clock } = await setup(t);
+  await send('帮我记住我周三下午去游泳');
+  await send('帮我记住我养了两盆茉莉');
+  await send('不是游泳，是去看抑郁症');
+  const list = await asUser(db, a.user, tx =>
+    recallEntries(tx, { memory: true, events: true, timezone: 'Asia/Shanghai' }, '花怎么养', clock, 'zh-CN')
+  );
+  assert.deepEqual(
+    list.map(({ title }) => title),
+    ['我养了两盆茉莉']
+  );
+});
+
+// The version before this one runs on the same database after a rollback. It knows neither notes nor corrections, so
+// what it deletes leaves them behind. These are its statements.
+const before = {
+  conversation: async ({ a }: Setup, id: string) => {
+    await a.query(
+      sql`delete from memory_items where kind in ('fact','event','habit','told') and turn_id in (select id from turns where conversation_id=${id})`
+    );
+    await a.query(sql`update conversations set revoked_at=clock_timestamp() where id=${id}`);
+    await a.query(
+      sql`update turns set state='removed',input=null,reply=null,removed_at=clock_timestamp() where conversation_id=${id}`
+    );
+  },
+  message: async ({ a }: Setup, source: number) => {
+    await a.query(sql`insert into deletions(id,user_id,fact_key,cutoff,version,proof_hash,sources,extras)
+      select ${randomUUID()},user_id,'job',source_no,data_version+1,'x',array[${source}::int],array[${source}::int] from accounts`);
+    await a.query(sql`update accounts set data_version=data_version+1`);
+    await a.query(sql`delete from memory_items where source_no=${source} and kind in ('fact','event','habit','told')`);
+    await a.query(
+      sql`update turns set state='removed',input=null,reply=null,removed_at=clock_timestamp() where source_no=${source}`
+    );
+  }
+};
+
+test('115.7 · 回退期间旧版本删掉的消息和会话，记下的事不再出现；只是到期清掉原文的还在', async t => {
+  const s = await setup(t);
+  const { a, db, send, notes, retain, expire, prompts, memory, clock } = s;
+  const thread = await a.create();
+  await send('帮我记住我养了两盆茉莉', thread);
+  const spoken = await send('帮我记住我每周四练吉他');
+  const old = await send('帮我记住我周末常去河边跑步');
+  const other = await a.create();
+  const quoted = await send('我养了几盆茉莉来着？', other);
+  assert.match(quoted.row.used_keys.join(), /note:/);
+  await before.conversation(s, thread);
+  await before.message(s, spoken.row.source_no);
+  await expire(old.row.source_no);
+
+  // At once, before anything was cleaned up, on the page, in the export and in replies.
+  assert.deepEqual(
+    (await notes()).map(note => note.text),
+    ['我周末常去河边跑步']
+  );
+  assert.deepEqual(
+    (await asUser(db, a.user, tx => noteList(tx))).map(note => note.text),
+    ['我周末常去河边跑步']
+  );
+  const { id } = await (await a.request('/exports', 'POST')).json();
+  await asUser(db, a.user, tx => buildExport(tx, id, clock));
+  const file = await (await a.request(`/exports/${id}`)).json();
+  assert.deepEqual(
+    file.notes.map(note => note.text),
+    ['我周末常去河边跑步']
+  );
+  await send('我养了几盆茉莉，周四练什么来着？', await a.create());
+  assert.deepEqual(prompts.at(-1).context, []);
+
+  await retain();
+  await retain();
+  assert.deepEqual(await a.query(sql`select value from memory_items where kind='note'`), [
+    { value: '我周末常去河边跑步' }
+  ]);
+  assert.deepEqual(await a.query(sql`select state from turns where source_no=${quoted.row.source_no}`), [
+    { state: 'removed' }
+  ]);
+  assert.equal((await memory()).notes.length, 1);
+});
+
+test('119.7 · 回退期间旧版本删掉了说更正的消息，被它改过的那条也删掉；只是到期的还在', async t => {
+  const s = await setup(t);
+  const { a, plan, send, rows, retain, notes, expire } = s;
+  await plan('下周六要参加面试');
+  await send('帮我记住我周末常去河边跑步');
+  await send('帮我记住我养了两盆茉莉');
+  const thread = await a.create();
+  await send(waits, thread);
+  await send('对', thread);
+  const [river, jasmine] = [await send('不是河边，是公园'), (await send('对'), await send('不是两盆，是三盆'))];
+  await send('对');
+  await before.conversation(s, thread);
+  await before.message(s, river.row.source_no);
+  await expire(jasmine.row.source_no);
+  assert.deepEqual(
+    (await notes()).map(note => note.text),
+    ['我养了三盆茉莉']
+  );
+  await retain();
+  assert.deepEqual(await rows('event'), []);
+  assert.deepEqual(
+    (await rows('note')).map(note => note.value),
+    ['我养了三盆茉莉']
+  );
+  assert.equal((await rows('correction')).length, 1);
+});

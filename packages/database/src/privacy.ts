@@ -14,7 +14,7 @@ import { exportRegistration } from './registration.js';
 import { memoryList } from './memory.js';
 import { candidateList } from './candidates.js';
 import { noteList } from './notes.js';
-import { correctedCities, dependents, dropDependents, dropSources } from './understanding.js';
+import { correctedCities, dependents, dropDependents, dropSources, dropUndecided } from './understanding.js';
 import type { Transaction } from './index.js';
 
 export function isLocalUser(user: string) {
@@ -268,6 +268,7 @@ export async function erase(
       );
   }
   await dropSources(tx, a.user_id, plan.turns);
+  await dropUndecided(tx, a.user_id);
   if (full) await clearComplaintText(tx, a.user_id);
   if (full)
     await tx.execute(sql`update relations set agent_profile=agent_profile-'favoriteColor'-'companionFavoriteColor'-'companionFavoriteColorSource',agent_version=agent_version+1

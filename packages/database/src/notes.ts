@@ -14,9 +14,11 @@ import {
 import type { MemoryNote, NoteSaved } from '@meetmomo/momo-contract';
 import type { Transaction } from './index.js';
 import type { Source } from './memory.js';
+import { dropWaiting } from './understanding.js';
 
 // MOMO-US-115: what the user asked to have remembered. One row of memory_items per thing, with the message it was said
-// in as its source, so forgetting, exporting and restoring go the way of every other kind.
+// in as its source, so forgetting, exporting and restoring go the way of every other kind. One whose message was deleted
+// while a version ran that does not know notes is left out until the sweep takes it (`memory_left_over`).
 export async function noteList(tx: Transaction): Promise<MemoryNote[]> {
   return (
     await tx.execute<
@@ -24,7 +26,8 @@ export async function noteList(tx: Transaction): Promise<MemoryNote[]> {
     >(sql`select m.id,m.value as text,m.revision,m.source_no,t.conversation_id,m.created_at,m.decided_at as edited_at,m.state='held' as held,
       (select array_agg(c.source_no order by c.source_no) from memory_items c where c.subject_id=m.id and c.kind='correction' and c.state='confirmed') as corrected
       from memory_items m join turns t on t.id=m.turn_id join accounts a on a.user_id=m.user_id
-      where m.kind='note' and a.memory and a.deleted_at is null order by m.created_at desc,m.source_no desc,m.key`)
+      where m.kind='note' and a.memory and a.deleted_at is null and m.id not in (select id from memory_left_over)
+      order by m.created_at desc,m.source_no desc,m.key`)
   ).rows.map(({ held, corrected, ...note }) => ({
     ...note,
     ...(corrected ? { sources: [note.source_no, ...corrected] } : {}),
@@ -148,7 +151,9 @@ export async function rewordNote(
       sql`update memory_items set value=${text},state='kept',decided_at=${at},revision=revision+1 where id=${id} and kind='note' and revision=${revision} returning revision`
     )
   ).rows;
-  return row && { id, text, revision: row.revision };
+  if (!row) return;
+  await dropWaiting(tx, [id]);
+  return { id, text, revision: row.revision };
 }
 // Messages that still carry the words from before a rewording: where it was said, and replies that used it until then.
 // They stay in the conversation for the user to read and out of what the model is given.
