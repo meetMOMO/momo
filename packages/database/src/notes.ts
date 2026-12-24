@@ -44,11 +44,14 @@ export async function notesFor(tx: Transaction, input: string, limit: number) {
   return matchingNotes(input, storedNotes(await noteList(tx))).slice(0, limit);
 }
 
-// A thing to keep and the message it was said in.
-export type NewNote = { text: string; turn: string; source: number };
+// A thing to keep and the message it was said in. `asked`: the one whose reply asked which of several to keep.
+export type NewNote = { text: string; turn: string; source: number; asked?: string };
 export type NotePlan = {
   outcome: NoteOutcome;
   keep: NewNote[];
+  // Notes the reply repeats although it keeps nothing new. It goes when they are forgotten, and its words leave the
+  // history when they are reworded.
+  rests?: { keys: string[]; sources: number[] };
   // Everything asked for has a place of its own already, such as a name. These words are read by those rules.
   facts?: string;
 };
@@ -78,8 +81,20 @@ export async function planNote(tx: Transaction, t: Source, enabled: boolean, at:
     const before = await said(tx, t, asked.source_no);
     const list = before ? thingsSaid(before.input) : [];
     return list.length > 1
-      ? chosenThing(t.input, list.length)?.map(i => ({ text: list[i]!, turn: before!.id, source: before!.source_no }))
+      ? chosenThing(t.input, list.length)?.map(i => ({
+          text: list[i]!,
+          turn: before!.id,
+          source: before!.source_no,
+          asked: asked.id
+        }))
       : undefined;
+  };
+  // Those of these words that are kept already.
+  const known = (notes: readonly MemoryNote[], texts: readonly string[]) => {
+    const same = storedNotes(notes).filter(note => texts.some(text => sameNote(note.text, text)));
+    return same.length
+      ? { rests: { keys: same.map(({ id }) => `note:${id}`), sources: same.map(({ source }) => source) } }
+      : {};
   };
   let things = await chosen();
   if (!things && request?.kind === 'note') things = [{ text: request.text, turn: t.id, source: t.source_no }];
@@ -88,7 +103,8 @@ export async function planNote(tx: Transaction, t: Source, enabled: boolean, at:
     const before = await said(tx, t, t.source_no);
     const list = before ? thingsSaid(before.input) : [];
     if (!before || !list.length) return none('nothing');
-    if (list.length > 1) return { outcome: { kind: 'which', texts: list }, keep: [] };
+    if (list.length > 1)
+      return { outcome: { kind: 'which', texts: list }, keep: [], ...known(await noteList(tx), list) };
     things = [{ text: list[0]!, turn: before.id, source: before.source_no }];
   }
   if (!things)
@@ -107,14 +123,14 @@ export async function planNote(tx: Transaction, t: Source, enabled: boolean, at:
   }
   const notes = await noteList(tx);
   const fresh = things.filter(({ text }) => !notes.some(note => !note.held && sameNote(note.text, text)));
-  if (!fresh.length) return { outcome: { kind: 'known', texts: words }, keep: [] };
+  if (!fresh.length) return { outcome: { kind: 'known', texts: words }, keep: [], ...known(notes, words) };
   if (notes.length + fresh.length > noteLimit) return none('full');
   return { outcome: { kind: 'kept', texts: fresh.map(({ text }) => text), first: !notes.length }, keep: fresh };
 }
 // The ids of what was kept. `undefined` when something else took the last places meanwhile.
 export async function keepNotes(tx: Transaction, t: Source, keep: readonly NewNote[], at: Date) {
   const ids: string[] = [];
-  for (const { text, turn, source } of keep) {
+  for (const { text, turn, source, asked } of keep) {
     // One message can hold several things, asked for one at a time.
     const [row] = (
       await tx.execute<{
@@ -127,6 +143,11 @@ export async function keepNotes(tx: Transaction, t: Source, keep: readonly NewNo
     ).rows;
     if (!row) return;
     ids.push(row.id);
+    // The question before it named the thing too.
+    if (asked)
+      await tx.execute(
+        sql`update turns set used_keys=array_append(used_keys,${`note:${row.id}`}) where id=${asked} and user_id=${t.user_id} and state='committed'`
+      );
   }
   return ids;
 }
@@ -155,15 +176,16 @@ export async function rewordNote(
   await dropWaiting(tx, [id]);
   return { id, text, revision: row.revision };
 }
-// Messages that still carry the words from before a rewording: where it was said, and replies that used it until then.
-// They stay in the conversation for the user to read and out of what the model is given.
+// Messages that still carry the words from before a rewording: where it was said, and replies that used it until then,
+// also one that was being written at that moment. They stay in the conversation for the user to read and out of what the
+// model is given.
 export async function staleNotes(tx: Transaction, conversation: string) {
   return new Set(
     (
       await tx.execute<{
         source_no: number;
       }>(sql`select t.source_no from turns t join memory_items m on m.user_id=t.user_id and m.kind='note' and m.revision>0
-        where t.conversation_id=${conversation} and (t.id=m.turn_id or (('note:'||m.id)=any(t.used_keys) and t.committed_at<=m.decided_at))`)
+        where t.conversation_id=${conversation} and (t.id=m.turn_id or (('note:'||m.id)=any(t.used_keys) and t.received_at<=m.decided_at))`)
     ).rows.map(row => row.source_no)
   );
 }
