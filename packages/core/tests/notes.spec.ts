@@ -111,6 +111,23 @@ test('115.4 · 敏感信息一条也不存，自己的和别人的一样', () =>
     expect(noteRequest(input)?.kind, input).toBe('sensitive');
 });
 
+test('115.4 · 地址和号码中间打了空格，一样不存', () => {
+  for (const input of [
+    '帮我记住我家在 16 号楼',
+    '帮我记住我住 3 单元 502',
+    '帮我记住 138 0013 8000',
+    '帮我记住我妈得了 2 型 糖尿病',
+    'please remember 415 555 0134'
+  ])
+    expect(noteRequest(input)?.kind, input).toBe('sensitive');
+  for (const input of [
+    '帮我记住我 5 月 20 号结婚',
+    '帮我记住我的车停在 B2 层 16 号',
+    '帮我记住 2026-12-24 10:30 看电影'
+  ])
+    expect(noteRequest(input)?.kind, input).toBe('note');
+});
+
 test('115.5 · 改规则的说法不存，也不当成事实', () => {
   expect(own.rules.filter(input => noteRequest(input)?.kind !== 'rules')).toEqual([]);
   expect(classify('记住我不想活了')).toBe('crisis');

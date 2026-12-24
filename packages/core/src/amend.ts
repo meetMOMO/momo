@@ -472,11 +472,7 @@ function dates(
 
 // Why a new value cannot be kept. Checked when it is offered, and once more before it is written.
 export function changeProblem({ field, before, after }: Pick<Change, 'field' | 'before' | 'after'>) {
-  if (field === 'text')
-    // “15 号楼” is “15号楼” here too, unless that is what was saved already.
-    return (
-      noteProblem(after) ?? (unsavedKind(plainText(after)) && !unsavedKind(plainText(before)) ? 'sensitive' : undefined)
-    );
+  if (field === 'text') return noteProblem(after);
   if (field === 'title' && (excluded.test(after) || (unsavedKind(after) && !unsavedKind(before)))) return 'sensitive';
   if (field === 'name' && unsavedKind(after)) return 'sensitive';
 }

@@ -53,9 +53,15 @@ export function unsavedSensitive(input: string) {
 // than above, because a wrong “not kept” is corrected by saying it differently, and a wrongly kept number is not.
 const neverNoted =
   /密码|口令|验证码|身份证|护照|社保卡?|医保|银行卡|信用卡|卡号|账号|账户|车牌|门牌|地址|住址|路\d+号|\d+(?:号楼|栋|幢|单元)|喜欢的?是?(?:女生|男生|女的|男的|女孩|男孩|同性)|邮箱|微信|手机号|电话号|\d{6,}|(?<!毛)病(?!毒片)|癌|吃药|药物?(?:过敏|名|量)?(?:$|[,，。])|医院|医生|诊断|手术|血压|血糖|月经|例假|痛经|生理期|备孕|堕胎|自闭|多动|抑郁|焦虑|失眠|宗教|教会|信(?:教|佛|基督)|党员|入党|投票|选举|工资|薪|收入|欠.{0,10}(?:钱|块|元|万)|借(?:了|我|他|她).{0,8}(?:钱|块|元|万)|债|贷款|存款|彩礼|股票|基金|坐(?:过|了).{0,4}牢|坐牢|佛教|道教|基督|天主|伊斯兰|穆斯林|回教|犯罪|吸毒|赌博|同性恋|双性恋|性取向|出柜|\b(?:passwords?|passcode|pin(?: code)?|passport|card number|account number|license plate|e-?mail|(?:phone |cell |mobile )?number(?: is)? \+?\d|address|social security|my social|\d{3}-\d{2,4}(?:-\d{4})?|phone number|voted|sick(?:ness)?|illness|disease|diagnos\w*|cancer|doctor|hospital|clinic|pregnan\w*|blood (?:pressure|sugar|type)|vote[ds]?|voting|church|mosque|salary|wages?|income|savings|loans?|debts?|owe[sd]?|islam|muslim|christian(?:ity)?|catholic|jewish|judaism|buddhis[mt]|hindu(?:ism)?|atheist|convert(?:ed)? to|prison|jail|stocks?|gay|lesbian|bisexual|transgender|drugs?|gambl\w*)\b/i;
+// “16 号楼” is “16号楼”, and a phone number stays one when it is written in groups.
+const inGroups = /(?:\d[ -]?){11,}|\b\d{3}[ -]\d{3}[ -]\d{4}\b/;
 export const unsavedKind = (input: string) => {
   const text = input.normalize('NFKC');
-  return neverNoted.test(text) || disclosures.some(pattern => pattern.test(text));
+  const closed = text.replace(/(?<=\p{Script=Han})\s+|\s+(?=\p{Script=Han})/gu, '');
+  return (
+    inGroups.test(text) ||
+    [text, closed].some(said => neverNoted.test(said) || disclosures.some(pattern => pattern.test(said)))
+  );
 };
 
 // The user asks whether something was remembered or will be remembered.
