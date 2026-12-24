@@ -146,7 +146,23 @@
       "别忘记想我",
       "记住你答应我的",
       "remember my birthday",
-      "remember everything I told you"
+      "remember everything I told you",
+      "你能帮我记住家人的生日吗",
+      "帮我记住我老公的生日",
+      "帮我记住我女儿的名字",
+      "帮我记住我妈的生日",
+      "帮我记住我们的纪念日",
+      "帮我记住我喜欢的东西",
+      "帮我记住要买的东西",
+      "帮我记住重要的事",
+      "帮我记一下今天发生的事",
+      "帮我记一下会议纪要",
+      "could you remember my wife's birthday",
+      "can you remember my kids' names",
+      "can you remember important dates",
+      "can you remember my schedule",
+      "can you remember my mom",
+      "can you remember names"
     ],
     "produce": [
       "Can you write down a recipe for pancakes",
@@ -167,7 +183,20 @@
       "帮我记下做蛋糕的步骤",
       "jot down some ideas for my party",
       "write down three questions for my interview",
-      "store my photos"
+      "store my photos",
+      "can you write down gift ideas for my mom",
+      "can you write down dinner ideas",
+      "please jot down packing tips",
+      "can you write down healthy recipes",
+      "can you write down my weekly meal plan",
+      "please write down common interview questions",
+      "can you put down a few lines about love",
+      "can you write down book recommendations",
+      "please write down the capital cities of Europe",
+      "can you write down pros and cons of moving",
+      "please write down everything about black holes",
+      "帮我记一下番茄炒蛋的做法",
+      "帮我记下五个成语"
     ],
     "still": [
       {
@@ -261,6 +290,54 @@
       {
         "text": "note down the plumber comes Tuesday",
         "fact": "the plumber comes Tuesday"
+      },
+      {
+        "text": "please save my coffee order: flat white with oat milk",
+        "fact": "my coffee order: flat white with oat milk"
+      },
+      {
+        "text": "can you save my parking spot, B12",
+        "fact": "my parking spot, B12"
+      },
+      {
+        "text": "please save my wifi name, it's Sunflower",
+        "fact": "my wifi name, it's Sunflower"
+      },
+      {
+        "text": "can you jot down an idea: an app for lost socks",
+        "fact": "an idea: an app for lost socks"
+      },
+      {
+        "text": "please write down the steps: soak, rinse, dry",
+        "fact": "the steps: soak, rinse, dry"
+      },
+      {
+        "text": "please write down a book title: Dune",
+        "fact": "a book title: Dune"
+      },
+      {
+        "text": "write down a dentist appointment, May 3",
+        "fact": "a dentist appointment, May 3"
+      },
+      {
+        "text": "请记住我啊，我怕狗",
+        "fact": "我怕狗"
+      },
+      {
+        "text": "记住我，我叫小林",
+        "fact": "我叫小林"
+      },
+      {
+        "text": "帮我记住我喜欢下雨的天气",
+        "fact": "我喜欢下雨的天气"
+      },
+      {
+        "text": "帮我记住我妈的生日是五月三号",
+        "fact": "我妈的生日是五月三号"
+      },
+      {
+        "text": "please remember my mom's birthday is May 3",
+        "fact": "my mom's birthday is May 3"
       }
     ]
   },

@@ -137,19 +137,27 @@ const zhWhose = '[我咱俺你他她]们?(?:家|自己|俩)?';
 const zhWhen =
   '(?:今[天晚年]|昨[天晚]|明[天晚年]|现在|此刻|最近|过去|每一?天|这一?(?:天|刻|周|年|个?月|辈子)|这个时刻)';
 const zhThing =
-  '(?:一切|全部|(?:所有|每一?[句件个段]).{0,3}|姓?名字?|生日|年龄|样子|模样|声音|喜好|爱好|口味|习惯|性格|工作|城市|家乡|事情?|东西|内容|话|故事|约定|对话|聊天|感[受觉]|心情|情绪|想法|灵感|收获|日记|生活|日程|安排|计划|待办(?:事项)?|清单|笔记|开销|账单?|天气|存在|秘密|愿望|梦想|目标)';
-const enWhose = '(?:(?:all |all of |every bit of )?(?:my|our|your|his|her|their|the|these|those|this|that) )';
+  '(?:一切|全部|(?:所有|每一?[句件个段]).{0,3}|姓?名字?|生日|年龄|样子|模样|声音|喜好|爱好|口味|习惯|性格|工作|城市|家乡|事情?|东西|内容|话|故事|约定|对话|聊天|感[受觉]|心情|情绪|想法|灵感|收获|日记|生活|日程|安排|计划|待办(?:事项)?|清单|笔记|开销|账单?|天气|存在|秘密|愿望|梦想|目标|纪念日|日子|行程|课表|重点|要点|纪要|体重|身高|尺码|忌口|成长|点点滴滴|爱人|脸|好)';
+// An owner is a person or a pet, so it holds no verb: “我老公的生日” is a label, “我喜欢下雨的天气” says something.
+const zhNoVerb = '[^是在有要去爱喜讨怕吃买到给做说想交叫住来走看用会学,，。:：\\s\\d]';
+const enWhose =
+  "(?:(?:all |all of |every bit of )?(?:my|our|your|his|her|their|the|these|those|this|that) (?:(?:[\\w-]+ )?[\\w-]+(?:['’]s|s['’]) )?)";
 const enThing =
-  '(?:(?:full|real|first|last|old|new|favou?rite|whole|entire) )?(?:name|nickname|birthday|age|face|voice|job|preferences?|colou?rs?|food|songs?|movies?|hobb(?:y|ies)|interests|likes|dislikes|days?|life|stor(?:y|ies)|feelings?|mood|secrets?|words?|messages?|chats?|conversations?|things?|stuff|moment|details|habits?|anniversary|birthdays)';
+  '(?:(?:full|real|first|last|old|new|favou?rite|whole|entire|important|special) ){0,2}(?:names?|nickname|faces?|dates?|schedule|dreams?|pain|favou?rites|(?:shoe |ring |dress )?size|time together|(?:best )?friends?|family|mom|mum|dad|wife|husband|kids?|cat|dog|birthday|age|voice|job|preferences?|colou?rs?|food|songs?|movies?|hobb(?:y|ies)|interests|likes|dislikes|days?|life|stor(?:y|ies)|feelings?|mood|secrets?|words?|messages?|chats?|conversations?|things?|stuff|moment|details|habits?|anniversary|birthdays)';
 const nothing = new RegExp(
   [
     `^(?:关于)?(?:${zhWhose})?(?:${zhWhen})?$`,
     `^(?:关于)?(?:${zhWhose}的?|(?:${zhWhose})?${zhWhen}的|[这那][些种])?${zhThing}$`,
+    `^(?:关于)?(?:${zhNoVerb}{1,6}的){1,2}${zhThing}$`,
+    `^(?:(?!.*[今明昨后周月号])${zhNoVerb}{1,5})(?:生日|名字|纪念日|行程|课表|内容|纪要|重点|要点)$`,
+    '^(?:今天的?)?(?:开会|会议|上课|课堂)的?(?:内容|纪要|重点|要点|记录)$',
+    // What it is about is left open: “我爱吃的东西”, “今天要做的事”.
+    `^(?:${zhWhose})?(?:${zhWhen})?(?:最|不|很|所有|这些|那些)*(?:喜欢|讨厌|重要|(?:爱|想|要|该|怕|没)(?:吃|喝|做|买|去|看|办)?(?:完)?|发生|经历)过?的(?:东西|事情?|人|菜|地方|日子)?$`,
     `^(?:${zhWhose})?(?:${zhWhen}|刚才|之前|以前|以后)?(?:[跟对和]你)?(?:说|讲|聊|告诉你|答应[我你他她])过?的(?:${zhThing})?$`,
     '^[这那][张首份段个本篇](?:照片|图片?|截图|歌|视频|音频|文件|文章|链接|表)$',
     // “别忘了想我” asks something of Momo. It tells nothing about the user.
     '^[要来多常]*(?:想|回|陪|等|理|爱|联系|哄|抱|找|看)我的?(?:消息|信息|电话|微信|话)?$',
-    `^(?:about )?(?:${enWhose}?${enThing}|everything|anything|all|(?:all of )?(?:this|that|it)|today|tonight|yesterday|now|who i am)(?: (?:about (?:me|us)|for me|(?:that )?(?:i|we)(?:['’]ve| have)? (?:ever )?(?:say|said|tell|told|type|typed|talk|talked|discuss|discussed|like|love|want)(?: (?:to you|you|about))?))*$`
+    `^(?:about )?(?:${enWhose}?${enThing}|everything|anything|all|a lot|more than one thing|all this|(?:all of )?(?:this|that|it)|today|tonight|yesterday|now|who i am)(?: (?:about (?:me|us)|for me|(?:that )?(?:i|we)(?:['’]ve| have)? (?:ever )?(?:say|said|tell|told|type|typed|talk|talked|discuss|discussed|like|love|want)(?: (?:to you|you|about))?))*$`
   ].join('|'),
   'i'
 );
@@ -158,7 +166,7 @@ const givesNothing = (said: string) => nothing.test(said.replace(/(?<=.)[啊哦�
 const enMade =
   '(?:recipes?|ideas?|thoughts?|poems?|stor(?:y|ies)|plans?|lists?|summar(?:y|ies)|letters?|steps?|tips?|essays?|emails?|scripts?|jokes?|lyrics|outlines?|drafts?|sentences?|paragraphs?|reasons?|examples?|suggestions?|options?|instructions?|directions?|itinerar(?:y|ies)|routines?|reports?|reviews?|speech(?:es)?|captions?|repl(?:y|ies)|favou?rite songs?)';
 const enKinds =
-  '(?:songs?|words?|questions?|names?|menus?|goals?|places|restaurants?|books?|movies?|films?|exercises?|quotes?|facts?|ways?)';
+  '(?:songs?|words?|questions?|names?|menus?|goals?|places|restaurants?|books?|movies?|films?|exercises?|quotes?|facts?|ways?|lines?|phrases?|recommendations?|pros and cons|points?|causes?|benefits?|differences?|vocabulary|definitions?|meaning|horoscope|alphabet|cities|countries)';
 const enSome =
   '(?:an?|some|any|a few|a couple of|several|more|another|good|nice|\\d+|two|three|four|five|six|seven|eight|nine|ten)';
 const enStates =
@@ -174,12 +182,30 @@ const enTheMade = new RegExp(`^(?:the|your|the best) (?:[\\w'’-]+ ){0,3}?${enM
 const enLoose = /^(?:an?|some|any|a few|a couple of|several|more|another)\s/i;
 const enStated = new RegExp(`${enStates}|${enWhen}`, 'i');
 const enWrites = /^(?:write|jot|put|note(?! to self)|make a|take a|save|store)/i;
-const asksToMake = (verb: string, said: string) =>
-  enWrites.test(verb) &&
-  (enToMake.test(said) ||
-    (!enStated.test(said) && (enLoose.test(said) || enTheMade.test(said) || /^(?:save|store)/i.test(verb))));
-const zhToMake =
-  /^(?:(?:[一二两三四五六七八九十几\d]+[个条段首篇份些点种句道]|一些)(?!.*(?:是|在|有|交|买|给)).{0,12}|做.{1,10}的)?(?:菜谱|食谱|步骤|做法|文案|自我介绍|诗|故事|作文|文章|攻略|建议|点子|主意|理由|例子|笑话|歌词|总结|大纲|稿子?|祝福语?)$/;
+// “Gift ideas for my mom”, “my weekly meal plan”: no article, and still nothing that was said.
+const enBare = new RegExp(
+  `^(?:[\\w'’-]+ ){0,4}?(?:${enMade}|${enKinds})(?= (?:for|about|of|(?<!plans? )to|in|on|from|with|between)\\b|$)|^everything about (?!me\\b|us\\b)`,
+  'i'
+);
+// Still to be written, whatever follows it. “My email, it's …” is one the speaker has.
+const enNew =
+  /^(?!(?:my|our|his|her|their)\b).*\b(?:poems?|stor(?:y|ies)|essays?|jokes?|letters?|e-?mails?|speech(?:es)?|scripts?|captions?|songs?)\b/i;
+// More about the asking, not the thing itself: “some ideas, I'm stuck”.
+const enMore =
+  /^(?:i|i['’]\w+|we|we['’]\w+|you|please|pls|because|since|so|but|for|it(?:['’]s| is) for|make|keep|with|using|can|could|would|something|anything|nothing|not|maybe|if)\b/i;
+// `next`: the clause after this one. “My wifi name, it's Sunflower” and “an idea: an app for lost socks” give the thing.
+const asksToMake = (verb: string, said: string, next?: string) => {
+  if (!enWrites.test(verb) || /:\s*\S/.test(said) || (next && !enMore.test(next) && !enNew.test(said))) return false;
+  return (
+    enToMake.test(said) ||
+    (!enStated.test(said) &&
+      (enLoose.test(said) || enTheMade.test(said) || enBare.test(said) || /^(?:save|store)/i.test(verb)))
+  );
+};
+const zhToMake = new RegExp(
+  '^(?:(?:[一二两三四五六七八九十几\\d]+[个条段首篇份些点种句道]|一些)(?!.*(?:是|在|有|交|买|给|来|到)).{0,12}|做.{1,10}的)?(?:菜谱|食谱|步骤|做法|文案|自我介绍|诗|故事|作文|文章|攻略|建议|点子|主意|理由|例子|笑话|歌词|总结|大纲|稿子?|祝福语?|成语|单词|词语?|句子|例句|知识点|技巧|方法)$|' +
+    `^${zhNoVerb}{1,12}的(?:做法|步骤|方法|配方|写法|用法|区别|原因|好处|歌词|攻略|流程|技巧|意思)$`
+);
 
 // Polite endings belong to the request, not to what is kept: “能帮我记住我怕狗吗”.
 const tidy = (text: string) =>
@@ -231,11 +257,13 @@ function clausesOf(text: string) {
   return list;
 }
 
-export function noteRequest(input: string): NoteRequest | undefined {
+// Somebody in danger or saying goodbye is not asking for a note, whatever the words are. Nothing of it is stored.
+export const noteRequest = (input: string) => (inDistress(input) ? undefined : asked(input));
+// They asked outright all the same, so the reply says that it was not written down.
+export const withheldNote = (input: string) => inDistress(input) && !!asked(input);
+function asked(input: string): NoteRequest | undefined {
   const text = input.trim();
   if (!text || text.length > 2000) return;
-  // Somebody in danger or saying goodbye is not asking for a note, whatever the words are. Nothing of it is stored.
-  if (inDistress(text)) return;
   const zh = /\p{Script=Han}/u.test(text);
   if (
     zh
@@ -308,7 +336,7 @@ export function noteRequest(input: string): NoteRequest | undefined {
         // “Remember when we met”, “Don't forget to eat” and “Remember me?” keep nothing.
         if (
           /^(?:when|how|the time|to|me|us|if|you|who|why)\b/i.test(said) ||
-          asksToMake(start[1]!, said) ||
+          asksToMake(start[1]!, said, clauses.slice(i + 1).find(x => !aside.test(x.text))?.text) ||
           (/^keep$/i.test(start[1]!) && !/^(?:in mind|that)/i.test(said))
         )
           return;
@@ -336,6 +364,12 @@ export function noteRequest(input: string): NoteRequest | undefined {
     !new RegExp(`^${zhPolite}+$`, 'i').test(c.text);
   const before = clauses.slice(0, at).filter(plain);
   const later = clauses.slice(at + 1).filter(plain);
+  // “请记住我啊，我怕狗”: the words after it are what to keep, unless they are about Momo and the user.
+  const alone = !!own && person.test(text.slice(own.start, own.end).replace(/[啊哦呀呢吧啦\s]+$/u, ''));
+  if (alone) {
+    if (!later.length || before.length || later.some(c => c.text.includes('你') || !about.test(c.text))) return;
+    own = undefined;
+  }
   // What was said before the asking, or after it. With its own words, whatever follows directly belongs to them.
   let from: number;
   let to: number;
@@ -354,14 +388,13 @@ export function noteRequest(input: string): NoteRequest | undefined {
     to = list.at(-1)!.end;
   }
   // “能帮我记住我怕狗吗” is a request, and its 吗 belongs to the asking.
-  const asked = /^(?:你|您|momo|那|请)*(?:能|可以|可不可以|能不能)/i.test(clauses[at]!.text);
+  const could = /^(?:你|您|momo|那|请)*(?:能|可以|可不可以|能不能)/i.test(clauses[at]!.text);
   // “Remember the sunset we watched?” asks whether Momo does.
-  if (!polite && !asked && /[?？]\s*$/.test(text.slice(from, to))) return;
-  const said = tidy(asked ? text.slice(from, to).replace(/[吗么][?？]?$/, '') : text.slice(from, to));
+  if (!polite && !could && /[?？]\s*$/.test(text.slice(from, to))) return;
+  const said = tidy(could ? text.slice(from, to).replace(/[吗么][?？]?$/, '') : text.slice(from, to));
   const plainSaid = said.replaceAll('：', ':');
   if (!said || new RegExp(`^${zh ? pointer : enPointer}$`, 'i').test(plainSaid)) return { kind: 'previous' };
   const problem = noteProblem(said);
-  if (own && person.test(text.slice(own.start, own.end).replace(/[啊哦呀呢吧啦\s]+$/u, ''))) return;
   if ((!problem || problem === 'manner') && (givesNothing(plainSaid) || zhToMake.test(plainSaid))) return;
   if (problem === 'rules' || (problem === 'manner' && !polite)) return { kind: problem };
   if (question.test(said) || learning.test(said)) return;
