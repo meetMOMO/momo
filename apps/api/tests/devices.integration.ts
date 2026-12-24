@@ -65,6 +65,43 @@ test('码只能用一次，过期、猜错都是同一个回答，猜十次就�
   assert.equal((await mine.bind(renewed)).status, 201);
 });
 
+test('猜错的次数一直算着，绑上自己的一台不会清零', async t => {
+  const { account, plug } = await deviceLab(t);
+  const [mine, theirs] = [await account(), await account()];
+  const waiting = (await plug().check()).activation!.code;
+  const statuses: number[] = [];
+  for (let round = 0; round < 3; round++) {
+    const own = (await plug().check()).activation!.code;
+    const wrong = [...Array(10).keys()].map(i => `00000${i}`).find(code => code !== waiting && code !== own)!;
+    for (let i = 0; i < 4; i++) statuses.push((await theirs.bind(wrong)).status);
+    if (round < 2) assert.equal((await theirs.bind(own)).status, 201);
+  }
+  assert.deepEqual(statuses, [...Array(10).fill(404), 429, 429]);
+  assert.equal((await mine.bind(waiting)).status, 201);
+});
+
+test('一个网络地址占不满等待绑定的位置，别处的新设备照样有码', async t => {
+  const { origin } = await deviceLab(t);
+  const ask = async (from: string, i: number) => {
+    const response = await fetch(`${origin}/api/device/`, {
+      headers: {
+        'Device-Id': `02:00:00:00:00:${i.toString(16).padStart(2, '0')}`,
+        'Client-Id': `client-${from.length}-${i}`,
+        'X-Forwarded-For': from
+      }
+    });
+    await response.body?.cancel();
+    return response.status;
+  };
+  const many: number[] = [];
+  for (let i = 0; i < 22; i++) many.push(await ask('2001:db8:1:2::' + i.toString(16), i));
+  assert.deepEqual(many, [...Array(20).fill(200), 429, 429]);
+  // 已经拿到码的照旧，别的地址也照旧。
+  assert.equal(await ask('2001:db8:1:2::1', 1), 200);
+  assert.equal(await ask('2001:db8:1:3::1', 30), 200);
+  assert.equal(await ask('192.0.2.7', 31), 200);
+});
+
 test('写错接收方、没勾确认都绑不上，码还能用', async t => {
   const { account, plug } = await deviceLab(t);
   const { bind, request } = await account();

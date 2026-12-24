@@ -78,7 +78,7 @@ export function phoneRoutes(chat: Chat, minimum: Minimum, voice?: MiddlewareHand
     return next();
   });
   // A recording has its own limit further in.
-  app.use('*', (c, next) => (c.req.path.endsWith('/transcribe') ? next() : small(c, next)));
+  app.use('*', (c, next) => (c.req.path === `${apiBase}/transcribe` ? next() : small(c, next)));
   for (const operation of operations)
     app.on(operation.method.toUpperCase(), operation.path, c => forward(chat, operation, c.get('platform'), c.req.raw));
   app.all('*', () => fail('not_found'));

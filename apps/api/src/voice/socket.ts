@@ -6,6 +6,17 @@ import type { WSContext, WSEvents } from 'hono/ws';
 export const voiceSockets = () =>
   new WebSocketServer({ noServer: true, maxPayload: 16 * 1024, perMessageDeflate: false, clientTracking: true });
 
+// The program as `serve` takes it, with voice. An upgrade that is answered with anything else, such as an event stream,
+// never has its body read, so it is ended here. A real voice connection has no body.
+export const withVoice = (app: { fetch: (request: Request, env?: unknown) => Response | Promise<Response> }) => ({
+  async fetch(request: Request, env?: unknown) {
+    const response = await app.fetch(request, env);
+    if (request.headers.has('upgrade')) await response.body?.cancel();
+    return response;
+  },
+  websocket: { server: voiceSockets() }
+});
+
 const helloMs = 10_000;
 const maxUnread = 256 * 1024;
 

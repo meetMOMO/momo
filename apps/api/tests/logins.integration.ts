@@ -79,6 +79,20 @@ test('两个请求同时换令牌都成功，用过新的之后旧的作废，�
   assert.equal((await request('/conversations', 'GET', undefined, web)).status, 200);
 });
 
+test('新令牌第一次用在哪个地址都算用过，旧的随后就作废，但只是查看不会延长登录', async t => {
+  const { request, phone, as, refresh, query } = await setup(t);
+  const tokens = await phone();
+  const { id } = await (await request('/conversations', 'POST', {}, as(tokens.access))).json();
+  const next = await (await refresh(tokens.refresh)).json();
+  const [before] = await query(sql`select expires from login_sessions`);
+  assert.equal((await request(`/conversations/${id}/turns`, 'GET', undefined, as(next.access))).status, 200);
+  const [after] = await query(sql`select expires,refresh_seen from login_sessions`);
+  assert.ok(after.refresh_seen);
+  assert.equal(String(after.expires), String(before.expires));
+  await query(sql`update login_sessions set refresh_seen=refresh_seen-interval '1 minute'`);
+  assert.equal((await refresh(tokens.refresh)).status, 401);
+});
+
 test('列出已登录的设备，改名，停掉其中一台', async t => {
   const { request, phone, page, as } = await setup(t);
   const [ios, android, web] = [await phone(), await phone('android', '备用机'), await page()];

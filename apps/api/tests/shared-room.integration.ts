@@ -127,7 +127,26 @@ test('网页删除设备上的会话和全部数据，和打字的一样删干�
   assert.equal((await request(`/conversations/${conversation}`, 'DELETE')).ok, true);
   assert.equal((await query(sql`select 1 from memory_items`)).length, 0);
   assert.equal((await query(sql`select 1 from turns where input is not null or reply is not null`)).length, 0);
+  // 用户给这台设备起的名字也不留。
+  const named = () => query(sql`select 1 from conversations where client_name is not null or login_id is not null`);
+  assert.equal((await named()).length, 0);
   // 删掉的会话不再接着用。
   await ask(device, '你好');
   assert.equal((await query(sql`select 1 from conversations where revoked_at is null`)).length >= 1, true);
+  assert.equal((await named()).length >= 1, true);
+
+  const { revision } = await (await request('/deletions/preview', 'POST', { key: 'all' })).json();
+  assert.equal((await request('/deletions', 'POST', { key: 'all', revision })).status, 201);
+  for (const rest of [
+    sql`select 1 from login_sessions`,
+    sql`select 1 from devices`,
+    sql`select 1 from memory_items`,
+    sql`select 1 from turns where input is not null or reply is not null`,
+    sql`select 1 from conversations where client is not null or client_name is not null or login_id is not null`
+  ])
+    assert.equal((await query(rest)).length, 0);
+  // 设备上的通话跟着断开，再连也连不上。
+  for (let i = 0; i < 80 && !device.closed; i++) await delay(100);
+  assert.ok(device.closed);
+  await assert.rejects(device.connect());
 });

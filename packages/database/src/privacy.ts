@@ -278,6 +278,11 @@ export async function erase(
   await tx.execute(
     sql`update conversations set revision=revision+1,revoked_at=case when ${full} then clock_timestamp() else revoked_at end where user_id=${a.user_id}`
   );
+  // What the user called the phone or the device is theirs too.
+  if (full)
+    await tx.execute(
+      sql`update conversations set login_id=null,client=null,client_name=null where user_id=${a.user_id}`
+    );
   await tx.execute(sql`update exports set revoked_at=clock_timestamp(),body=null where user_id=${a.user_id}`);
   await tx.execute(
     sql`update outbox set state='cancelled',lease_until=null where user_id=${a.user_id} and operation in ('memory','export','reflect') and state<>'done'`

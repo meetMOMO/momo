@@ -20,7 +20,7 @@ import { deviceRoom, deviceRoutes } from '../dist/voice/devices.js';
 import { noticeShelf, noticeTexts, type NoticeText } from '../dist/voice/notices.js';
 import { phoneVoice } from '../dist/voice/phone.js';
 import { restTimer } from '../dist/voice/rest.js';
-import { voiceSockets } from '../dist/voice/socket.js';
+import { withVoice } from '../dist/voice/socket.js';
 import { Device, type Said } from './device.ts';
 import { asTest, fixture } from './fixture.ts';
 import { babble, wavFile } from './voice-sound.ts';
@@ -77,7 +77,7 @@ export async function deviceLab(
   };
   const key = randomUUID();
   const app = new Hono();
-  const server = serve({ fetch: app.fetch, websocket: { server: voiceSockets() }, port: 0, hostname: '127.0.0.1' });
+  const server = serve({ ...withVoice(app), port: 0, hostname: '127.0.0.1' });
   await once(server, 'listening');
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const clock = { offset: 0 };

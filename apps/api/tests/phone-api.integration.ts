@@ -2,9 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { request as httpRequest } from 'node:http';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import type { z } from 'zod';
 import { sql } from '@meetmomo/momo-database';
@@ -107,6 +109,13 @@ test('602.7 · 每种失败都有固定的代码，写明能不能重试；重�
   const say = (input: string, client = randomUUID()) =>
     call('POST', `/conversations/${id}/turns`, { client_message_id: client, input });
   await failed(say('字'.repeat(2001)), 413, 'too_long');
+  // 只有录音那个地址能收大的，名字像也不行。
+  for (const [method, path] of [
+    ['PUT', '/sessions/transcribe'],
+    ['PUT', '/devices/transcribe'],
+    ['POST', '/people/transcribe']
+  ])
+    await failed(call(method, path, { note: '字'.repeat(70_000) }), 413, 'too_long');
   await failed(say('   '), 400, 'invalid_request');
   await failed(
     call('POST', `/conversations/${id}/turns`, { client_message_id: 'x', input: '你好' }),
@@ -157,6 +166,33 @@ test('602.7 · 每种失败都有固定的代码，写明能不能重试；重�
   assert.equal((await call('GET', '/conversations', undefined, { 'X-Momo-App': 'ios/1.0.0' })).status, 200);
   assert.equal((await mine.request('/exports', 'POST')).status, 202);
   assert.equal((await mine.request('/deletions/preview', 'POST', { key: 'all' })).status, 200);
+});
+
+test('604 · 客户端走了，等通知的那条就停下，不管它是怎么要的', async t => {
+  let watching = 0;
+  const { origin, account, engine } = await deviceLab(t);
+  const { phone } = await account();
+  const { call, headers } = await phone();
+  const { id } = await (await call('POST', '/conversations')).json();
+  // 每条等通知的连接登记一个监听，走了就要撤掉。
+  const listening = () => [...engine.commitListeners.values()].reduce((sum, group) => sum + group.size, 0);
+  const path = `/api/v1/conversations/${id}/events`;
+  for (const [method, extra] of [
+    ['GET', {}],
+    ['GET', { Connection: 'Upgrade', Upgrade: 'websocket' }],
+    ['HEAD', {}]
+  ] as const) {
+    const { hostname, port } = new URL(origin);
+    const asked = httpRequest({ hostname, port, path, method, headers: { ...headers, ...extra } });
+    asked.on('error', () => {});
+    asked.end();
+    await delay(300);
+    watching = Math.max(watching, listening());
+    asked.destroy();
+    for (let i = 0; i < 20 && listening(); i++) await delay(100);
+    assert.equal(listening(), 0, `${method} ${JSON.stringify(extra)}`);
+  }
+  assert.equal(watching, 1);
 });
 
 test('614.5 · 崩溃报告只收位置，带文字的不收；日志里没有账号', async t => {

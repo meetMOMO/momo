@@ -109,6 +109,15 @@ export function renewSession(db: Database, s: Session, idleMs: number) {
           or (refresh_no=${pair}::int and refresh_seen is null))`)
   );
 }
+// Only that part of it, for requests that are no sign of a person: they must not keep a login alive, but the pair before
+// this one is worth nothing from here on all the same.
+export function noticePair(db: Database, s: Session) {
+  if (s.refresh === undefined) return;
+  return asUser(db, s.user, tx =>
+    tx.execute(sql`update login_sessions set refresh_seen=clock_timestamp()
+      where id=${s.id} and user_id=${s.user} and refresh_no=${s.refresh} and refresh_seen is null`)
+  );
+}
 export async function conversation(tx: Transaction, id: string) {
   const [row] = (
     await tx.execute<{ id: string; cursor: number; revision: number }>(

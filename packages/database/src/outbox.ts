@@ -140,6 +140,7 @@ export async function verifyCleanup(tx: Transaction, job: Job) {
         or not exists(select 1 from memory_sources s where s.item_id=m.id and not s.source_no=any(d.sources)))))) or
     exists(select 1 from memory_sources s where s.source_no=any(d.sources)) or
     exists(select 1 from turns t where t.source_no<=d.cutoff and (d.fact_key='all' or t.source_no=any(d.sources) or d.fact_key=any(t.used_keys)) and (t.input is not null or t.reply is not null)) or
+    exists(select 1 from conversations c where d.fact_key='all' and (c.client_name is not null or c.login_id is not null)) or
     exists(select 1 from exports e where e.data_version<d.version and e.body is not null))`);
   if (remains.rowCount) throw new Error('cleanup_incomplete');
 }

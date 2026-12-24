@@ -60,7 +60,9 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
           sql`update memory_items set state='blocked',value=null where user_id=${user} and kind='fact' and state='pending' and consent_version<>${d.memory_version}`
         );
       } else if (op === 'revoke') {
-        await tx.execute(sql`update conversations set revoked_at=now() where user_id=${user} and id=${d.id}`);
+        await tx.execute(
+          sql`update conversations set revoked_at=now(),login_id=null,client=null,client_name=null where user_id=${user} and id=${d.id}`
+        );
         await removeConversationMemory(tx, user, d.id);
         await tx.execute(
           sql`update turns set state='removed',input=null,reply=null,removed_at=now() where user_id=${user} and conversation_id=${d.id}`
@@ -131,7 +133,9 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
           await tx.execute(sql`delete from local_credentials where user_id=${user}`);
           await tx.execute(sql`delete from greetings where user_id=${user}`);
           await tx.execute(sql`update complaints set body=null where user_id=${user}`);
-          await tx.execute(sql`update conversations set revoked_at=now() where user_id=${user}`);
+          await tx.execute(
+            sql`update conversations set revoked_at=now(),login_id=null,client=null,client_name=null where user_id=${user}`
+          );
           await tx.execute(
             sql`update accounts set deleted_at=now(),memory=false,reflection=false,events=false,people=false,traits=false,speech=false,speech_target=null,greeting=false,memory_version=memory_version+1,speech_version=speech_version+1,greeting_version=greeting_version+1,paused_at=null,last_input=null,timezone=null,region='unknown',greeting_start=null,onboarding=null,onboarding_at=null,memory_hint_at=null where user_id=${user}`
           );

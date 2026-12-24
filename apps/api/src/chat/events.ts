@@ -2,7 +2,7 @@ import type { Context } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import { sql, type Transaction } from '@meetmomo/momo-database';
 import { requireAdmission, type Engine } from './engine.js';
-import { authorized, conversation, type Account, type Session } from './store.js';
+import { authorized, conversation, Denied, type Account, type Session } from './store.js';
 
 // What tells an open client that something changed, never what (MOMO-US-001, 604). It then reads again with its own
 // login. `change` is about the conversation it shows, `account` about what another phone or page did to the account.
@@ -23,6 +23,8 @@ async function marks(tx: Transaction, a: Account) {
 }
 
 export async function follow(engine: Engine, c: Context, s: Session, id?: string) {
+  // For HEAD the body is thrown away unread, and nothing would ever tell the loop below to stop.
+  if (c.req.method !== 'GET') throw new Denied(404);
   const { db, commitListeners: listeners } = engine;
   // Read-only and repeated: a shared lock keeps it from queueing behind the account's other work.
   const status = (full: boolean) =>

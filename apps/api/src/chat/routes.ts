@@ -91,6 +91,7 @@ import {
   Denied,
   openSession,
   read,
+  noticePair,
   renewSession,
   startConversation,
   type Session
@@ -279,7 +280,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
       // An idle model of our own takes longer to load than the input check waits, so start before the first message.
       if (server) void warmup?.();
       if (server || session.refresh !== undefined) await renewSession(db, session, lasting.idleMs);
-    }
+    } else await noticePair(db, session);
     await next();
     requireAdmission(engine, session.user);
   });
@@ -743,7 +744,9 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
         sql`update outbox set state='cancelled',lease_until=null where user_id=${user} and operation in ('memory','reflect') and reference in(select id from turns where user_id=${user} and conversation_id=${id}) and state<>'done'`
       );
       await tx.execute(sql`update exports set revoked_at=clock_timestamp(),body=null where user_id=${user}`);
-      await tx.execute(sql`update conversations set revoked_at=clock_timestamp() where id=${id} and user_id=${user}`);
+      await tx.execute(
+        sql`update conversations set revoked_at=clock_timestamp(),login_id=null,client=null,client_name=null where id=${id} and user_id=${user}`
+      );
       await tx.execute(
         sql`update turns set state='removed',input=null,reply=null,removed_at=clock_timestamp(),lease_until=null where user_id=${user} and conversation_id=${id}`
       );

@@ -1,8 +1,10 @@
 import { createHmac, randomInt } from 'node:crypto';
-import { Hono } from 'hono';
+import { isIP } from 'node:net';
+import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
 import { upgradeWebSocket } from '@hono/node-server';
+import { getConnInfo } from '@hono/node-server/conninfo';
 import { replyLanguage } from '@meetmomo/momo-core';
 import { sql, type Transaction } from '@meetmomo/momo-database';
 import type { DeviceBinding, DeviceRecord, Devices, DeviceSettings } from '@meetmomo/momo-contract';
@@ -27,6 +29,8 @@ const codeMs = 10 * 60_000;
 // The answer with the token can get lost, so it is repeated for a while, but never after the device has used it.
 const tokenSeconds = 10 * 60;
 const capacity = 2000;
+// A code costs nothing to ask for, so one place cannot take them all.
+const perSource = 20;
 const forever = new Date('9999-12-31T00:00:00Z');
 
 export type DeviceSetup = {
@@ -36,7 +40,7 @@ export type DeviceSetup = {
   // Invented accounts only: the safety checks are off, or a notice cannot be spoken yet (MOMO-US-623).
   trial: boolean;
 };
-type Waiting = { code: string; until: number; board: string | null; firmware: string | null };
+type Waiting = { code: string; until: number; from?: string; board: string | null; firmware: string | null };
 
 const plain = (pattern: RegExp) => z.string().regex(pattern).nullable().catch(null);
 const report = z.object({
@@ -65,11 +69,16 @@ export function deviceRoom(engine: Engine, setup: DeviceSetup, shelf: NoticeShel
     waiting.delete(hardware);
     return entry;
   };
-  function code(hardware: string, about: Pick<Waiting, 'board' | 'firmware'>) {
+  function code(hardware: string, about: Pick<Waiting, 'board' | 'firmware' | 'from'>) {
     const at = now();
     const known = waiting.get(hardware);
     if (known && known.until > at) return known.code;
     drop(hardware);
+    if (about.from) {
+      let held = 0;
+      for (const { from, until } of waiting.values()) if (from === about.from && until > at) held++;
+      if (held >= perSource) throw new Denied(429);
+    }
     if (waiting.size >= capacity) for (const [other, { until }] of waiting) if (until <= at) drop(other);
     if (waiting.size >= capacity) throw new Denied(503);
     let next: string;
@@ -101,10 +110,10 @@ export function deviceRoom(engine: Engine, setup: DeviceSetup, shelf: NoticeShel
       return missing;
     },
     // GET or POST <address>: the settings of one device.
-    async settings(address: string | undefined, client: string | undefined, body: unknown) {
+    async settings(address: string | undefined, client: string | undefined, body: unknown, from?: string) {
       const hardware = identity(address, client);
       const { application, board } = report.parse(body ?? {});
-      const about = { firmware: application.version, board: board.type };
+      const about = { firmware: application.version, board: board.type, from };
       const device = await bound(hardware);
       const answer = {
         // Momo never sends firmware. The device's own version means that there is nothing newer.
@@ -155,7 +164,8 @@ export function deviceRoom(engine: Engine, setup: DeviceSetup, shelf: NoticeShel
         logger.warn('device_binding_failed', { error: errorCode(error) });
         throw error instanceof Denied ? error : new Denied(404);
       }
-      guesses.clear(s.user);
+      // Only this one was no guess. Clearing the count would let a device of one's own buy ten more, again and again.
+      guesses.release(s.user);
       return { id };
     },
     async list(s: Session): Promise<Devices> {
@@ -203,6 +213,17 @@ function offsetMinutes(timeZone: string, at: Date) {
   const [, sign, hours, minutes] =
     /GMT([+-])(\d{2}):(\d{2})/.exec(parts.find(part => part.type === 'timeZoneName')?.value ?? '') ?? [];
   return sign ? (sign === '-' ? -1 : 1) * (Number(hours) * 60 + Number(minutes)) : 0;
+}
+
+// Where a request comes from, only to count waiting codes, and only in memory. Caddy replaces whatever the request
+// claims. One household has a whole range of IPv6 addresses, so those count by their first half.
+function source(c: Context) {
+  const address = c.req.header('X-Forwarded-For') ?? getConnInfo(c).remote.address ?? '';
+  if (isIP(address) !== 6) return address;
+  const [head = '', tail] = address.split('::');
+  const [first, last] = [head, tail].map(half => (half ? half.split(':') : [])) as [string[], string[]];
+  const gap = tail === undefined ? [] : Array<string>(Math.max(0, 8 - first.length - last.length)).fill('0');
+  return [...first, ...gap, ...last].slice(0, 4).join(':');
 }
 
 type Opened = { session: Session; heardBy: string };
@@ -258,7 +279,12 @@ export function deviceRoutes(engine: Engine, room: DeviceRoom, desk: CallDesk, r
   app.on(['GET', 'POST'], ['/api/device', '/api/device/'], async c => {
     const text = c.req.method === 'POST' ? await c.req.text() : '';
     return c.json(
-      await room.settings(c.req.header('Device-Id'), c.req.header('Client-Id'), text ? JSON.parse(text) : undefined)
+      await room.settings(
+        c.req.header('Device-Id'),
+        c.req.header('Client-Id'),
+        text ? JSON.parse(text) : undefined,
+        source(c)
+      )
     );
   });
   app.post('/api/device/activate', async c =>
