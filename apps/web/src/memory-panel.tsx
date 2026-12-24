@@ -483,7 +483,7 @@ export function MemoryPanel({
   );
 }
 
-function Candidates({
+export function Candidates({
   settings,
   act
 }: {
@@ -541,8 +541,12 @@ function Candidates({
             <strong>
               {kind(c)} · {describe(c)}
             </strong>
+            {c.state === 'held' && <p>{text.notes.held}</p>}
             <p>
-              {status(c)} · {(c.sources ?? [c.source_no]).map(text.sourceMessage).join(' · ')}
+              {[
+                ...(c.state === 'held' ? [] : [status(c)]),
+                ...(c.sources ?? [c.source_no]).map(text.sourceMessage)
+              ].join(' · ')}
             </p>
           </div>
           <div className="record-actions">
@@ -551,6 +555,14 @@ function Candidates({
               <div>
                 {c.kind === 'event' && !c.expired && <button onClick={() => act(c, 'end')}>{text.endCandidate}</button>}
                 <button onClick={() => act(c, 'withdraw')}>{text.withdrawCandidate}</button>
+              </div>
+            )}
+            {c.state === 'held' && (
+              <div>
+                <button className="confirm" onClick={() => act(c, 'confirm')}>
+                  {text.notes.keep}
+                </button>
+                <button onClick={() => act(c, 'reject')}>{text.notes.drop}</button>
               </div>
             )}
           </div>

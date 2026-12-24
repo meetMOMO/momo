@@ -55,6 +55,13 @@ async function mock(page: Page) {
     const decided = path.match(/^\/candidates\/(\w+)\/(confirm|reject)$/);
     if (decided) {
       const [, id, action] = decided;
+      const plan = server.candidates.find(item => item.id === id && item.state === 'held');
+      if (plan) {
+        server.candidates = server.candidates.flatMap(item =>
+          item !== plan ? [item] : action === 'confirm' ? [{ ...plan, state: 'confirmed', revision: 3 }] : []
+        );
+        return json({ id, state: action === 'confirm' ? 'confirmed' : 'rejected', proposal: null, revision: 3 });
+      }
       const correction = server.candidates.find(item => item.id === id);
       server.candidates = server.candidates.filter(item => item !== correction);
       server.notes = server.notes.flatMap(note => {
@@ -205,6 +212,11 @@ test('119.8 · 停用的那条写明原因，由用户决定继续用还是删�
   await page.setViewportSize({ width: 375, height: 740 });
   const server = await mock(page);
   server.notes = [kept('n1', '我周末常去河边跑步', { held: true }), kept('n2', '我养了两盆茉莉', { held: true })];
+  const plan = (id: string, title: string) => ({
+    ...{ id, kind: 'event', state: 'held', proposal: { title, date: '2027-01-02' }, revision: 2, source_no: 3 },
+    ...{ conversation_id: 'c1', created_at: '2026-12-21T00:00:00Z', decided_at: null, expired: false }
+  });
+  server.candidates = [plan('e1', '看牙'), plan('e2', '参加面试')];
   await page.goto('/chat/c1');
   await page.getByRole('button', { name: '会话与设置', exact: true }).click();
   await page.getByRole('button', { name: '记忆与数据' }).click();
@@ -215,7 +227,16 @@ test('119.8 · 停用的那条写明原因，由用户决定继续用还是删�
   await expect(note.getByRole('button', { name: '忘记这条' })).toBeVisible();
   await page.locator('#pending-n2').getByRole('button', { name: '删掉这条' }).click();
   await expect(page.locator('#pending-n2')).toHaveCount(0);
+  // A plan on hold says the same and offers the same.
+  const dentist = page.locator('.fact-row', { hasText: '看牙' });
+  await expect(dentist).toContainText('这条先停用，等你决定');
+  await expect(dentist).not.toContainText('已撤回');
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/held-phone.png` });
+  await dentist.getByRole('button', { name: '继续用这条' }).click();
+  await expect(dentist).not.toContainText('停用');
+  await expect(dentist.getByRole('button', { name: '撤回' })).toBeVisible();
+  await page.locator('.fact-row', { hasText: '参加面试' }).getByRole('button', { name: '删掉这条' }).click();
+  await expect(page.locator('.fact-row', { hasText: '参加面试' })).toHaveCount(0);
 });
