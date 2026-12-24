@@ -76,6 +76,8 @@ pnpm test-all    # 工作区检查、构建和单元测试
 
 Web 端使用 React、Vite 和 React Router，样式由 Tailwind CSS 与 daisyUI 提供。TanStack Query 管理服务端数据，`@meetmomo/momo-contract` 共享接口类型，Zod 校验输入。领域规则在 `@meetmomo/momo-core`，模型适配在 `@meetmomo/momo-llm`。API 与 Worker 使用 Drizzle ORM 和 `pg` 访问 PostgreSQL，Drizzle Kit 管理迁移。详见[技术栈与应用分工](requirements/plans/tech-stack.md)。
 
+手机 App 用 Expo 写，一套代码做出 iPhone 和安卓版，构建和发布见[手机 App 说明](docs/mobile-app.md)。
+
 | 决策 | 首版方案 | 什么时候调整 |
 | --- | --- | --- |
 | 会话运行时 | Node.js 上的 Hono API 通过 `handleTurn` 负责鉴权、生成、审核、提交和交付。重连只从业务库读取 | 更换运行时前须用合成数据证明提交失败时客户端收不到正文、恢复时不会读到已删数据、遥测无明文 |

@@ -296,6 +296,7 @@ pnpm nx run @meetmomo/momo:audit-requirements
 | `pnpm audit:requirements:update`                           | 验证源文档后重建状态总览和能力矩阵，保留未变的文件                                                   |
 | `pnpm audit:openapi`                                       | 检查[手机接口文档](../packages/contract/openapi.json)和代码一致，会让已安装的 App 用不了的改动不通过 |
 | `pnpm audit:openapi:update`                                | 重新生成手机接口文档，不会写入让旧 App 用不了的改动                                                  |
+| `node scripts/check-app.mjs <安装包> <服务器地址>`         | 发出[手机安装包](../docs/mobile-app.md)之前，检查有没有密钥、开发地址、不加密的连接和多出来的权限    |
 | `pnpm check-workspace`                                     | [检查成员](check-workspace.mjs)的命名、项目类型、目标和工作区依赖                                    |
 | `pnpm audit:action-pins`                                   | [检查 GitHub Actions](audit/workflow-action-pins.mjs) 中第三方 action 的完整提交 SHA                 |
 | `pnpm check-commit --message="docs(memory): 补充删除场景"` | [手动检查提交标题](commit-lint.mjs)，省略参数时检查最近一次提交。未安装本地 Git 钩子                 |

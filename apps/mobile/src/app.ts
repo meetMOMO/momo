@@ -1,5 +1,6 @@
 import Constants from 'expo-constants';
 import * as Crypto from 'expo-crypto';
+import { File, Paths } from 'expo-file-system';
 import { fetch as streamingFetch } from 'expo/fetch';
 import * as SecureStore from 'expo-secure-store';
 import { useSyncExternalStore } from 'react';
@@ -113,7 +114,16 @@ async function tellCrash() {
   await save('crash', undefined);
 }
 
+// iOS keeps the keychain when an app is removed. Installed again, perhaps by someone else, it starts from nothing.
+async function freshInstall() {
+  const mark = new File(Paths.document, 'installed');
+  if (mark.exists) return;
+  for (const name of ['tokens', 'drafts', 'agreed', 'rest', 'crash', 'receipt']) await save(name, undefined);
+  mark.create();
+}
+
 export async function open() {
+  await freshInstall();
   const receipt = await load<Receipt>('receipt');
   if (await client.user()) {
     void tellCrash();
