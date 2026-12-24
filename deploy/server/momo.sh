@@ -252,12 +252,13 @@ applied() {
     *) return 1 ;;
   esac
 }
-# Written under another name, read back, and only then a backup.
+# Written under another name, read back, and only then a backup. `pg_restore -l` stops after the table of contents. The rest
+# is read as well: whether the file is whole shows only at its end, and `seal` must not lose its reader before that.
 backup() {
   local version=$1 file
   file="backups/$(date -u +%Y%m%dT%H%M%SZ)-$2.momo"
   if dc "$version" exec -T postgres pg_dump -U postgres -d momo -Fc </dev/null | seal "$version" seal >"$file.partial" &&
-    seal "$version" open <"$file.partial" | dc "$version" exec -T postgres pg_restore -l >/dev/null; then
+    seal "$version" open <"$file.partial" | dc "$version" exec -T postgres sh -c 'pg_restore -l >/dev/null && cat >/dev/null'; then
     mv "$file.partial" "$file"
     made=$file
     return 0
@@ -307,7 +308,9 @@ look() {
       ' </dev/null >/dev/null 2>&1 ||
       say '注意：连不上自己的千问。打开安全检查时，它恢复以前每条消息都只会得到固定提示；没打开时，只是意图、人物和习惯退回规则。'
   fi
-  if [ "$(models_service)" = ollama ] && dc "$version" exec -T ollama ollama ps </dev/null 2>/dev/null | grep -q CPU; then
+  # Not `grep -q`: it leaves at the first match, and with pipefail whoever is still writing then counts as a failure.
+  if [ "$(models_service)" = ollama ] && dc "$version" exec -T ollama ollama ps </dev/null 2>/dev/null |
+    awk '/CPU/ { found = 1 } END { exit !found }'; then
     say '注意：千问没有全部放进显卡，会很慢。运行 nvidia-smi 看显存是不是被别的程序占了。'
   fi
   if has_voice; then
@@ -482,8 +485,7 @@ signup() {
 ${blockers}
 改好 .env 以后要重新部署一次，再来打开。"
       psql "$version" -c "select admin.set_switch('registration',true)" </dev/null >/dev/null
-      # Real people from now on: a restore may no longer open this server the way it opens one for debugging.
-      save public "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+      now_public
       say '邀请注册已打开。拿到邀请码的人可以注册了。以后少了其中一条，新的注册会自动停下。'
       say '提醒：打开前，负责人要按准入清单确认过。'
       ;;
@@ -615,7 +617,7 @@ launch_check() {
   problems=$(launch_problems "$(saved current)") || fail "$problems"
   [ -z "$problems" ] || fail "没有通过，还差：
 $problems"
-  save public "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  now_public
   say '通过。调试开关、模型和后台的访问来源都已收紧。'
   say '提醒：这条命令只看设置。具名人员的签字、评测和值班演练要另外确认。'
 }
