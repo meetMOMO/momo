@@ -477,7 +477,8 @@ test('408.3 · 生成回复只带本条消息、人设、用得上的已确认�
     { value: '苏州', state: 'confirmed' }
   ]);
   const rounds: { input: string; reply: string }[] = [];
-  for (let i = 1; i <= 21; i++) rounds.push({ input: `第${i}轮随便聊聊`, reply: (await say(`第${i}轮随便聊聊`)).reply });
+  for (let i = 1; i <= 21; i++)
+    rounds.push({ input: `第${i}轮随便聊聊`, reply: (await say(`第${i}轮随便聊聊`)).reply });
   // Nothing about the home city is useful for small talk.
   assert.doesNotMatch(replies.calls.at(-1).body.messages[0].content, /苏州/);
 
