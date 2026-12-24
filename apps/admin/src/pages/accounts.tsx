@@ -1,0 +1,232 @@
+import { useState, type FormEvent } from 'react';
+import { Link } from 'react-router';
+import { api, useLoad } from '../api';
+import { count, when } from '../copy';
+import type { Accounts as List, Invitation, Me } from '../types';
+import { Ask, Loaded, Once, Page, Reason, reasonIn, Table, Tag } from '../ui';
+
+type Step = 'disable' | 'enable' | 'logout' | 'password';
+const steps: Record<Step, { title: string; says: string; confirm: string }> = {
+  disable: {
+    title: '停用',
+    says: '马上退出全部登录，口令对也登不进，排队中的消息不再回复。对话和记忆都留着。停用期间，对方也不能自己导出或删除数据，需要时要线下受理。',
+    confirm: '停用'
+  },
+  enable: { title: '启用', says: '对方可以重新登录，原来的对话和记忆都还在。', confirm: '启用' },
+  logout: { title: '结束全部登录：', says: '每个窗口、手机和设备都要重新登录，口令不变。', confirm: '结束全部登录' },
+  password: {
+    title: '重置口令：',
+    says: '旧口令马上失效，全部登录结束。会生成一个临时口令，只显示一次，也只能用一次，对方登录后要先设新口令。请先确认来找你的人就是账号本人。',
+    confirm: '重置口令'
+  }
+};
+const page = 50;
+
+// MOMO-US-502
+export function Accounts({ me }: { me: Me }) {
+  const [search, setSearch] = useState('');
+  const [skip, setSkip] = useState(0);
+  const list = useLoad<List>(`/accounts?${new URLSearchParams({ search, skip: String(skip) })}`);
+  const [asking, setAsking] = useState<{ step: Step; account: string }>();
+  const [temporary, setTemporary] = useState<{ account: string; password: string }>();
+  const close = () => setAsking(undefined);
+  function find(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSkip(0);
+    setSearch(String(new FormData(event.currentTarget).get('search') ?? '').trim());
+  }
+  return (
+    <Page title="账号" intro="这里没有聊天内容。删除数据要由用户自己做，这里不能代办。">
+      <form className="filter" onSubmit={find}>
+        <label>
+          账号名里有
+          <input name="search" maxLength={64} autoComplete="off" />
+        </label>
+        <button>查找</button>
+      </form>
+      <Loaded from={list}>
+        {({ total, accounts }) => (
+          <>
+            <Table head={['账号', '创建', '最后发言', '状态', '登录', '']} empty="没有符合的账号。">
+              {accounts.map(item => (
+                <tr key={item.account}>
+                  <td>{item.account}</td>
+                  <td>{item.created_at ? when(item.created_at) : '未知'}</td>
+                  <td>{when(item.last_input)}</td>
+                  <td>
+                    {item.deleted ? (
+                      <Tag>已删除</Tag>
+                    ) : item.disabled ? (
+                      <Tag tone="bad">已停用</Tag>
+                    ) : (
+                      <Tag tone="good">正常</Tag>
+                    )}
+                    {!item.deleted && !item.agreed && <small>还没同意现在的说明</small>}
+                  </td>
+                  <td>{item.deleted ? '—' : count(item.logins)}</td>
+                  <td className="steps">
+                    {!item.deleted && (
+                      <>
+                        {me.debug && item.agreed && (
+                          <Link to={`/chats?${new URLSearchParams({ account: item.account })}`}>查看聊天</Link>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAsking({ step: item.disabled ? 'enable' : 'disable', account: item.account })
+                          }
+                        >
+                          {item.disabled ? '启用' : '停用'}
+                        </button>
+                        <button type="button" onClick={() => setAsking({ step: 'logout', account: item.account })}>
+                          结束登录
+                        </button>
+                        {me.debug && item.agreed && (
+                          <button type="button" onClick={() => setAsking({ step: 'password', account: item.account })}>
+                            重置口令
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </Table>
+            <div className="buttons">
+              <span>共 {count(total)} 个</span>
+              <button type="button" disabled={!skip} onClick={() => setSkip(skip - page)}>
+                上一页
+              </button>
+              <button type="button" disabled={skip + page >= total} onClick={() => setSkip(skip + page)}>
+                下一页
+              </button>
+            </div>
+          </>
+        )}
+      </Loaded>
+      <p className="intro">
+        {me.debug
+          ? '重置口令和查看聊天只在调试开关打开时有，而且对方要同意过现在的说明。'
+          : '调试开关已关闭，不能重置口令，也不能查看聊天。忘了口令的用户可以用自己的恢复码找回。'}
+      </p>
+      {asking && (
+        <Ask
+          title={`${steps[asking.step].title}${asking.step === 'disable' || asking.step === 'enable' ? ' ' : ''}${asking.account}`}
+          says={steps[asking.step].says}
+          confirm={steps[asking.step].confirm}
+          danger={asking.step !== 'enable'}
+          close={close}
+          errors={asking.step === 'password' ? { 409: '对方还没有同意现在的说明，不能重置。' } : {}}
+          run={form =>
+            api<{ password: string } | undefined>(`/accounts/${encodeURIComponent(asking.account)}/${asking.step}`, {
+              reason: reasonIn(form)
+            })
+          }
+          done={result => {
+            if (result) setTemporary({ account: asking.account, password: result.password });
+            close();
+          }}
+        >
+          <Reason />
+        </Ask>
+      )}
+      {temporary && (
+        <Once
+          title={`${temporary.account} 的临时口令`}
+          value={temporary.password}
+          says="关闭以后再也看不到。请用可靠的办法告诉账号本人，不要发在群里。"
+          close={() => setTemporary(undefined)}
+        />
+      )}
+    </Page>
+  );
+}
+
+const states = { open: '可用', revoked: '已作废', expired: '已过期', spent: '已用完' };
+export function Invitations({ me }: { me: Me }) {
+  const list = useLoad<Invitation[]>('/invitations');
+  const [making, setMaking] = useState(false);
+  const [code, setCode] = useState('');
+  const [ending, setEnding] = useState<Invitation>();
+  return (
+    <Page
+      title="邀请"
+      intro={
+        me.registration
+          ? '邀请注册已打开，拿到邀请码的人可以注册。'
+          : '邀请注册还没打开，发出的邀请码暂时不能用。打开要在服务器上运行 ./momo.sh signup open。'
+      }
+    >
+      <button type="button" className="primary" onClick={() => setMaking(true)}>
+        发一个邀请码
+      </button>
+      <Loaded from={list}>
+        {items => (
+          <Table head={['编号', '谁发的', '到期', '用了', '状态', '用过的账号', '']} empty="还没有发过邀请码。">
+            {items.map(item => (
+              <tr key={item.id}>
+                <td>
+                  <code title={item.id}>{item.id.slice(0, 8)}</code>
+                </td>
+                <td>{item.issuer}</td>
+                <td>{when(item.expires_at)}</td>
+                <td>
+                  {item.used} / {item.uses}
+                </td>
+                <td>
+                  <Tag tone={item.state === 'open' ? 'good' : undefined}>{states[item.state]}</Tag>
+                </td>
+                <td className="text">{item.accounts.join('、') || '—'}</td>
+                <td className="steps">
+                  {item.state === 'open' && (
+                    <button type="button" onClick={() => setEnding(item)}>
+                      作废
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </Table>
+        )}
+      </Loaded>
+      {making && (
+        <Ask
+          title="发一个邀请码"
+          says="邀请码只完整显示一次。只发给已经满 18 岁、答应来内测的人。"
+          confirm="生成"
+          close={() => setMaking(false)}
+          run={form =>
+            api<{ code: string }>('/invitations', { uses: Number(form.get('uses')), days: Number(form.get('days')) })
+          }
+          done={result => {
+            setCode(result.code);
+            setMaking(false);
+          }}
+        >
+          <label>
+            几个人可以用
+            <input name="uses" type="number" required min={1} max={100} defaultValue={1} />
+          </label>
+          <label>
+            几天后过期
+            <input name="days" type="number" required min={1} max={90} defaultValue={7} />
+          </label>
+        </Ask>
+      )}
+      {code && (
+        <Once title="邀请码" value={code} says="关闭以后再也看不到，忘了只能作废重发。" close={() => setCode('')} />
+      )}
+      {ending && (
+        <Ask
+          title="作废邀请码"
+          says="作废后不能再用它注册，已经注册的账号不受影响。"
+          confirm="作废"
+          danger
+          close={() => setEnding(undefined)}
+          errors={{ 409: '它已经作废了。' }}
+          run={() => api(`/invitations/${ending.id}/revoke`, {})}
+        />
+      )}
+    </Page>
+  );
+}

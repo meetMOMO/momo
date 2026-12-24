@@ -1,0 +1,205 @@
+import { useState, type FormEvent } from 'react';
+import { createRoot } from 'react-dom/client';
+import { QueryClientProvider, useQueryClient } from '@tanstack/react-query';
+import { BrowserRouter, Navigate, NavLink, Route, Routes } from 'react-router';
+import { api, failure, queries, signedOut, useLoad } from './api';
+import { roles } from './copy';
+import { Ask, Page } from './ui';
+import type { Case, Me } from './types';
+import { Accounts, Invitations } from './pages/accounts';
+import { Audit } from './pages/audit';
+import { Cases } from './pages/cases';
+import { Chats } from './pages/chats';
+import { Complaints } from './pages/complaints';
+import { Deletions, FeedbackCounts, SettingsPage, UsagePage } from './pages/reports';
+import { StatusPage } from './pages/status';
+import './style.css';
+
+function Login() {
+  const client = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const form = new FormData(event.currentTarget);
+    setBusy(true);
+    setError('');
+    try {
+      await api('/login', { name: form.get('name'), password: form.get('password') });
+      await client.refetchQueries({ queryKey: ['/me'] });
+    } catch (reason) {
+      setError(
+        failure(reason, { 0: '连不上后台，请稍后再试。', 401: '账号或口令不对。', 503: '连不上后台，请稍后再试。' })
+      );
+      setBusy(false);
+    }
+  }
+  return (
+    <main className="login">
+      <h1>Momo 后台</h1>
+      <form onSubmit={submit}>
+        <label>
+          账号
+          <input name="name" required maxLength={64} autoComplete="username" autoCapitalize="none" autoFocus />
+        </label>
+        <label>
+          口令
+          <input name="password" type="password" required maxLength={128} autoComplete="current-password" />
+        </label>
+        {error && (
+          <p className="alert" role="alert">
+            {error}
+          </p>
+        )}
+        <button className="primary" disabled={busy}>
+          {busy ? '正在登录…' : '登录'}
+        </button>
+      </form>
+      <p className="intro">后台账号由服务器管理员用命令开通，这里不能注册，也不能用聊天账号登录。</p>
+    </main>
+  );
+}
+
+function OwnPassword({ close }: { close: () => void }) {
+  const [done, setDone] = useState(false);
+  if (done)
+    return (
+      <Ask
+        title="口令已经改好"
+        confirm="知道了"
+        run={async () => {}}
+        close={close}
+        says="其他地方的登录已经结束，这里不用重新登录。"
+      />
+    );
+  return (
+    <Ask
+      title="改自己的口令"
+      confirm="改口令"
+      close={close}
+      done={() => setDone(true)}
+      errors={{ 400: '新口令要 12 到 128 位，不能和现在的一样。', 403: '现在的口令不对。' }}
+      run={form => api('/password', { current: form.get('current'), next: form.get('next') })}
+    >
+      <label>
+        现在的口令
+        <input name="current" type="password" required maxLength={128} autoComplete="current-password" />
+      </label>
+      <label>
+        新口令
+        <input name="next" type="password" required minLength={12} maxLength={128} autoComplete="new-password" />
+        <small>至少 12 位</small>
+      </label>
+    </Ask>
+  );
+}
+
+function Shell({ me }: { me: Me }) {
+  const [changing, setChanging] = useState(false);
+  const cases = useLoad<Case[]>('/cases', 15_000);
+  const open = cases.data?.filter(item => !item.closed).length ?? 0;
+  const admin = me.role === 'admin';
+  const links: [string, string, boolean][] = [
+    ['/cases', '危机个案', true],
+    ['/complaints', '投诉和申诉', true],
+    ['/status', '服务状态', true],
+    ['/accounts', '账号', admin],
+    ['/invitations', '邀请', admin],
+    ['/chats', '查看聊天', admin && me.debug],
+    ['/usage', '用量和费用', admin],
+    ['/feedback', '回复反馈', admin],
+    ['/deletions', '删除进度', admin],
+    ['/settings', '当前设置', admin],
+    ['/audit', '操作记录', admin]
+  ];
+  async function leave() {
+    await api('/logout', {}).catch(() => undefined);
+    // A fresh page keeps nothing of what was open.
+    window.location.assign('/');
+  }
+  return (
+    <div className="shell">
+      <nav aria-label="后台">
+        <strong>Momo 后台</strong>
+        {links
+          .filter(([, , shown]) => shown)
+          .map(([to, name]) => (
+            <NavLink key={to} to={to}>
+              {name}
+              {to === '/cases' && open > 0 && <span className="badge">{open}</span>}
+            </NavLink>
+          ))}
+        <div className="who">
+          <span>
+            {me.name} · {roles[me.role]}
+          </span>
+          <span>调试开关：{me.debug ? '开' : '关'}</span>
+          <button type="button" onClick={() => setChanging(true)}>
+            改口令
+          </button>
+          <button type="button" onClick={() => void leave()}>
+            退出
+          </button>
+        </div>
+      </nav>
+      <Routes>
+        <Route path="/" element={<Navigate to="/cases" replace />} />
+        <Route path="/cases" element={<Cases from={cases} me={me} />} />
+        <Route path="/complaints" element={<Complaints />} />
+        <Route path="/status" element={<StatusPage me={me} />} />
+        {admin && (
+          <>
+            <Route path="/accounts" element={<Accounts me={me} />} />
+            <Route path="/invitations" element={<Invitations me={me} />} />
+            {me.debug && <Route path="/chats" element={<Chats />} />}
+            <Route path="/usage" element={<UsagePage />} />
+            <Route path="/feedback" element={<FeedbackCounts />} />
+            <Route path="/deletions" element={<Deletions />} />
+            <Route path="/settings" element={<SettingsPage me={me} />} />
+            <Route path="/audit" element={<Audit />} />
+          </>
+        )}
+        <Route
+          path="*"
+          element={
+            <Page title="没有这一页">
+              <p>地址不对，或者这个账号不能看。</p>
+            </Page>
+          }
+        />
+      </Routes>
+      {changing && <OwnPassword close={() => setChanging(false)} />}
+    </div>
+  );
+}
+
+function App() {
+  // Asked again now and then, so a login that ended or a switch that was turned off shows by itself.
+  const me = useLoad<Me>('/me', 60_000);
+  if (signedOut(me.error)) return <Login />;
+  if (me.data) return <Shell me={me.data} />;
+  return (
+    <main className="login">
+      <h1>Momo 后台</h1>
+      {me.error ? (
+        <p className="alert" role="alert">
+          连不上后台。
+          <button type="button" className="link" onClick={() => void me.refetch()}>
+            再试一次
+          </button>
+        </p>
+      ) : (
+        <p role="status">正在连接…</p>
+      )}
+    </main>
+  );
+}
+
+createRoot(document.getElementById('root')!).render(
+  <QueryClientProvider client={queries}>
+    <BrowserRouter>
+      <App />
+    </BrowserRouter>
+  </QueryClientProvider>
+);

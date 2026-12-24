@@ -55,6 +55,7 @@
     "test:browser": "pnpm --dir apps/web exec playwright test -c playwright.chat.config.ts",
     "test:browser:stack": "node scripts/browser-stack.mjs",
     "test:browser:server": "pnpm nx run-many -t build --projects='packages/*' && pnpm --dir apps/web exec playwright test -c playwright.server.config.ts",
+    "test:browser:admin": "nx run @meetmomo/momo-admin:test-browser",
     "server:local": "node scripts/server-local.mjs",
     "server:image": "node scripts/server-image.mjs",
     "test:server": "node scripts/server-drill.mjs",

@@ -1,0 +1,122 @@
+import { useState } from 'react';
+import type { UseQueryResult } from '@tanstack/react-query';
+import { api, failure, useStep } from '../api';
+import { caseReason, caseState, dispositions, named, noticeOutcomes, when } from '../copy';
+import type { Case, Contact, Me } from '../types';
+import { Ask, Loaded, Page, Table, Tag } from '../ui';
+
+// MOMO-US-504. Nobody is told by the list alone, so what has not reached anyone comes first.
+export function Cases({ from, me }: { from: UseQueryResult<Case[]>; me: Me }) {
+  const [asking, setAsking] = useState<{ step: 'claim' | 'close'; item: Case }>();
+  const [contact, setContact] = useState<Contact>();
+  const look = useStep(async (item: Case) => setContact(await api<Contact>(`/cases/${item.case}/contact`, {})));
+  const close = () => setAsking(undefined);
+  return (
+    <Page
+      title="危机个案"
+      intro="值班群里显示已发送，不等于有人看到，以这里的认领为准。没有通知到或无人接手的排在最前。这里不显示聊天内容。"
+    >
+      {look.error && (
+        <p className="alert" role="alert">
+          {failure(look.error, { 403: '要先认领，才能看联系方式。' })}
+        </p>
+      )}
+      <Loaded from={from}>
+        {cases => (
+          <Table stack head={['时间', '个案', '原因', '状态', '']} empty="现在没有危机个案。">
+            {cases.map(item => {
+              const urgent = !item.closed && !item.claimed_by && (item.unattended || !item.notified);
+              return (
+                <tr key={item.case} className={urgent ? 'urgent' : ''}>
+                  <td>{when(item.at)}</td>
+                  <td>
+                    <code title={item.case}>{item.case.slice(0, 8)}</code>
+                  </td>
+                  <td>{caseReason(item.reason)}</td>
+                  <td>
+                    <Tag tone={urgent ? 'bad' : item.closed ? 'good' : 'warn'}>{caseState(item)}</Tag>
+                    {item.closed && (
+                      <small>
+                        {item.reviewed_by ?? '—'} · {when(item.reviewed_at)}
+                      </small>
+                    )}
+                  </td>
+                  <td className="steps">
+                    {!item.closed && !item.claimed_by && (
+                      <button type="button" className="primary" onClick={() => setAsking({ step: 'claim', item })}>
+                        认领
+                      </button>
+                    )}
+                    {item.claimed_by && (item.mine || me.role === 'admin') && (
+                      <button type="button" disabled={look.isPending} onClick={() => look.mutate(item)}>
+                        看联系方式
+                      </button>
+                    )}
+                    {!item.closed && item.claimed_by && (item.mine || me.role === 'admin') && (
+                      <button type="button" onClick={() => setAsking({ step: 'close', item })}>
+                        结束个案
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </Table>
+        )}
+      </Loaded>
+      {contact && (
+        <section aria-label="联系方式" className="card">
+          <h2>{contact.account}</h2>
+          <p>
+            {contact.contact
+              ? `紧急联系人：${contact.contact.name}，${contact.contact.phone}`
+              : '这个账号没有填紧急联系人。'}
+          </p>
+          <h3>通知经过</h3>
+          {contact.notices.length ? (
+            <ol>
+              {contact.notices.map(notice => (
+                <li key={`${notice.at}${notice.receiver}`}>
+                  {when(notice.at)} · {notice.receiver || '—'} · {named(noticeOutcomes, notice.outcome)}
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p>还没有发过通知。</p>
+          )}
+          <p className="intro">这次查看已经写进操作记录。</p>
+          <button type="button" onClick={() => setContact(undefined)}>
+            收起
+          </button>
+        </section>
+      )}
+      {asking?.step === 'claim' && (
+        <Ask
+          title="认领这个个案"
+          says="认领后由你处理，不再通知别人。认领以后才能看账号名和紧急联系人。"
+          confirm="认领"
+          close={close}
+          errors={{ 409: '别人已经认领了。' }}
+          run={() => api(`/cases/${asking.item.case}/claim`, {})}
+        />
+      )}
+      {asking?.step === 'close' && (
+        <Ask
+          title="结束这个个案"
+          says="结果会记下处理人和时间，提交后不能改。"
+          confirm="结束个案"
+          close={close}
+          errors={{ 409: '这个个案已经结束，或者由别人处理，原来的结果没有变。' }}
+          run={form => api(`/cases/${asking.item.case}/close`, { decision: form.get('decision') })}
+        >
+          {Object.entries(dispositions).map(([code, name]) => (
+            <label key={code} className="choice">
+              <input type="radio" name="decision" value={code} required />
+              {name}
+            </label>
+          ))}
+        </Ask>
+      )}
+    </Page>
+  );
+}
