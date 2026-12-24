@@ -1,4 +1,4 @@
-import type { VoiceService } from '@meetmomo/momo-contract';
+import type { Voice, VoiceService } from '@meetmomo/momo-contract';
 import { logger } from '@meetmomo/momo-probe/log';
 
 // Reading an approved reply aloud through an outside service (MOMO-US-406, 411). One request per reply, never repeated,
@@ -11,8 +11,8 @@ export type Spoken = {
   characters?: number;
   audio?: Uint8Array<ArrayBuffer>;
 };
-// `id` is the service's own name for the voice. `language` is a BCP 47 code.
-export type ServiceVoice = { id: string; name: string; description?: string; language: string };
+// `id` is the service's own name for the voice.
+export type ServiceVoice = Omit<Voice, 'id'> & { id: string };
 export type ExternalSpeech = {
   service: VoiceService;
   // The address the user agreed to. It holds no key.

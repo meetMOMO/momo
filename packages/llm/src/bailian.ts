@@ -1,4 +1,4 @@
-import { qwen3Voices, qwenAudioVoices } from './bailian-voices.js';
+import { bailianFamilies } from './bailian-voices.js';
 import { networkCode, neverSent, serviceAt } from './endpoint.js';
 import {
   billed,
@@ -14,29 +14,42 @@ import {
 // Alibaba Cloud's Bailian reads replies aloud (MOMO-US-411).
 export type BailianStep = { baseUrl: string; apiKey: string; dailyCharacters: number };
 
-// Each tone of a reply keeps one instruction and one pace. Qwen3-TTS takes neither.
+// Each tone of a reply keeps one instruction and one pace. Some models take only the pace, Qwen3-TTS takes neither.
 const expressions: Record<string, { instruction: string; rate: number }> = {
   warm: { instruction: '用亲切自然的语气，像朋友聊天一样说。', rate: 1 },
   bright: { instruction: '用轻快开心的语气说。', rate: 1.05 },
   gentle: { instruction: '用轻柔安慰的语气，慢慢地说。', rate: 0.9 }
 };
 
-const voices: readonly ServiceVoice[] = [...qwenAudioVoices, ...qwen3Voices].map(
-  ([id, name, description, language = 'zh']) => ({ id, name, description, language })
+const speakers: Record<string, ServiceVoice['speaker']> = { 女: 'woman', 男: 'man', 童声: 'child' };
+const voices: readonly ServiceVoice[] = bailianFamilies.flatMap(({ family, prefix = '', voices }) =>
+  voices.map(([id, name, description, language = 'zh']) => {
+    const speaker = speakers[description.split(' · ')[0]!];
+    return {
+      id: prefix + id,
+      name,
+      description: `${description} · ${family}`,
+      language,
+      ...(speaker ? { speaker } : {})
+    };
+  })
 );
-const qwen3 = new Set(qwen3Voices.map(([id]) => id));
-const modelOf = (voice: string) => (qwen3.has(voice) ? 'qwen3-tts-flash' : 'qwen-audio-3.1-tts-flash');
+const families = new Map(
+  bailianFamilies.flatMap(family => family.voices.map(([id]) => [(family.prefix ?? '') + id, family] as const))
+);
+const familyOf = (voice: string) => families.get(voice) ?? bailianFamilies[0]!;
 function request(text: string, tone: string, voice: string) {
-  const model = modelOf(voice);
-  return qwen3.has(voice)
-    ? { path: '/services/aigc/multimodal-generation/generation', body: { model, input: { text, voice } } }
-    : {
-        path: '/services/audio/tts/SpeechSynthesizer',
-        body: {
-          model,
-          input: { text, voice, format: 'wav', sample_rate: 24000, ...(expressions[tone] ?? expressions.warm) }
-        }
-      };
+  const { model, takes } = familyOf(voice);
+  if (takes === 'nothing')
+    return { path: '/services/aigc/multimodal-generation/generation', body: { model, input: { text, voice } } };
+  const { instruction, rate } = expressions[tone] ?? expressions.warm!;
+  return {
+    path: '/services/audio/tts/SpeechSynthesizer',
+    body: {
+      model,
+      input: { text, voice, format: 'wav', sample_rate: 24000, rate, ...(takes === 'pace' ? {} : { instruction }) }
+    }
+  };
 }
 
 // The answer names a signed address in Aliyun's storage, written as plain http. Nothing is fetched from anywhere else.
@@ -55,7 +68,7 @@ export function bailianSpeech({ baseUrl, apiKey, dailyCharacters }: BailianStep)
   return {
     service: 'aliyun',
     target,
-    config: voice => `aliyun/${modelOf(voice)}/wav-24k-v1`,
+    config: voice => `aliyun/${familyOf(voice).model}/wav-24k-v1`,
     dailyCharacters,
     estimate: billedCharacters,
     defaults: ['longanlingxin_v3.1', 'longze_v3.1'],

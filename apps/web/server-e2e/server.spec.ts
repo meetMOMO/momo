@@ -315,9 +315,27 @@ const offered = (): Voices => ({
       service: 'minimax',
       receiver: minimax.speechReceiver,
       voices: [
-        { id: 'minimax/warm', name: '温暖闺蜜', description: '一位温暖清脆的青年女性闺蜜声音。', language: 'zh' },
-        { id: 'minimax/gentle', name: '温润男声', description: '一位温润磁性的青年男性声音。', language: 'zh' },
-        { id: 'minimax/lady', name: '温柔女声', description: '一位平静温柔的青年女性粤语声音。', language: 'yue' },
+        {
+          id: 'minimax/warm',
+          name: '温暖闺蜜',
+          description: '一位温暖清脆的青年女性闺蜜声音。',
+          language: 'zh',
+          speaker: 'woman'
+        },
+        {
+          id: 'minimax/gentle',
+          name: '温润男声',
+          description: '一位温润磁性的青年男性声音。',
+          language: 'zh',
+          speaker: 'man'
+        },
+        {
+          id: 'minimax/lady',
+          name: '温柔女声',
+          description: '一位平静温柔的青年女性粤语声音。',
+          language: 'yue',
+          speaker: 'woman'
+        },
         { id: 'minimax/queen', name: 'Bright Queen', language: 'ru' }
       ]
     },
@@ -329,10 +347,17 @@ const offered = (): Voices => ({
           id: 'aliyun/longanlingxin_v3.1',
           name: '龙安灵心',
           description: '女 · 温柔，会多种方言和外语',
-          language: 'zh'
+          language: 'zh',
+          speaker: 'woman'
         },
-        { id: 'aliyun/Cherry', name: '芊悦', description: '女 · 阳光积极、亲切自然小姐姐', language: 'zh' },
-        { id: 'aliyun/Emily_v3.1', name: 'Emily', description: '女 · 英式英语', language: 'en' }
+        {
+          id: 'aliyun/Cherry',
+          name: '芊悦',
+          description: '女 · 阳光积极、亲切自然小姐姐',
+          language: 'zh',
+          speaker: 'woman'
+        },
+        { id: 'aliyun/Emily_v3.1', name: 'Emily', description: '女 · 英式英语', language: 'en', speaker: 'woman' }
       ]
     }
   ]
@@ -388,11 +413,23 @@ test('MOMO-US-411 AC2 · providers on the left, their voices on the right, by la
   await expect(picker.getByRole('button', { name: '使用这个音色' })).toBeDisabled();
   const [left, right] = [await services.boundingBox(), await picker.getByRole('list').boundingBox()];
   expect(left!.x + left!.width).toBeLessThanOrEqual(right!.x);
+  // Women, men or children, together with a language or a search.
+  const speaker = picker.getByRole('group', { name: '声音' });
+  await expect(speaker.getByRole('button', { name: '全部' })).toHaveAttribute('aria-pressed', 'true');
+  await speaker.getByRole('button', { name: '男声' }).click();
+  await expect(names).toHaveText(['温润男声']);
+  await picker.getByRole('searchbox').fill('温柔');
+  await expect(picker.getByText('没有符合的音色。')).toBeVisible();
+  await picker.getByRole('searchbox').fill('');
+  await speaker.getByRole('button', { name: '全部' }).click();
   await picker.getByRole('button', { name: '其他语言' }).click();
   await expect(picker.getByRole('listitem')).toContainText(['Bright Queen俄语']);
   // The search looks through every language.
   await picker.getByRole('searchbox', { name: '搜索音色' }).fill('温柔');
   await expect(names).toHaveText(['温柔女声']);
+  await picker.getByRole('searchbox').fill('俄语');
+  await expect(names).toHaveText(['Bright Queen']);
+  await picker.getByRole('searchbox').fill('温柔');
   await services.getByRole('button', { name: /阿里云百炼/ }).click();
   await expect(names).toHaveText(['龙安灵心']);
   await picker.getByRole('searchbox').fill('没有这样的');

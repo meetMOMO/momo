@@ -332,6 +332,8 @@ export type Voice = {
   description?: string;
   // BCP 47, such as zh or pt.
   language: string;
+  // Who it sounds like. Absent when the service does not tell.
+  speaker?: 'woman' | 'man' | 'child';
 };
 export type VoiceGroup = {
   service: VoiceService;

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { minimaxUnlisted } from './minimax-voices.js';
 import { networkCode, neverSent } from './endpoint.js';
 import {
   billed,
@@ -28,8 +29,8 @@ const expressions: Record<string, { emotion: string; speed: number }> = {
   gentle: { emotion: 'calm', speed: 0.9 }
 };
 // The service answers its own errors with HTTP 200 and a code in the body. Refusals are not charged.
-// 2056 is a used-up plan.
-const refusals = new Set([1002, 1004, 1008, 1039, 1042, 2013, 2049, 2056]);
+// 2054 is a voice that does not exist, 2056 a used-up plan.
+const refusals = new Set([1002, 1004, 1008, 1039, 1042, 2013, 2049, 2054, 2056]);
 const sensitive = new Set([1026, 1027]);
 
 function decode(value: unknown) {
@@ -65,6 +66,18 @@ const languages: Record<string, string> = {
 };
 const languageOf = (id: string, name: string) =>
   languages[id.split('_')[0]!.toLowerCase()] ?? (/\p{Script=Han}/u.test(name) ? 'zh' : 'en');
+// Who it sounds like is in the name or the description, in Chinese or English.
+const speakers = [
+  ['child', /男童|女童/],
+  ['woman', /女|姐|妹|奶奶|大婶|甜心|female|wom[ae]n|girl|lady|queen|princess|sister/i],
+  ['man', /男|弟|少爷|青年|学长|大爷|male|man\b|boy|guy|santa/i]
+] as const;
+function described(id: string, name: string, description?: string, language = languageOf(id, name)): ServiceVoice {
+  const told = `${id} ${name} ${description ?? ''}`;
+  const speaker = speakers.find(([, words]) => words.test(told))?.[0];
+  return { id, name, ...(description ? { description } : {}), language, ...(speaker ? { speaker } : {}) };
+}
+const unlisted = minimaxUnlisted.map(([id, name, language, description]) => described(id, name, description, language));
 const offered = z.object({
   base_resp: z.object({ status_code: z.literal(0) }),
   system_voice: z
@@ -93,12 +106,16 @@ export function minimaxSpeech({ baseUrl, apiKey, model, voices, dailyCharacters 
   async function list(): Promise<ServiceVoice[]> {
     const response = await post('/get_voice', { voice_type: 'system' }, AbortSignal.timeout(5000));
     const { system_voice: found } = offered.parse(JSON.parse((await limited(response)).toString('utf8')));
-    const voices = found.map(({ voice_id: id, voice_name, description }) => {
-      const name = voice_name?.replace('音色', '').trim() || id;
-      return { id, name, ...(description?.[0] ? { description: description[0] } : {}), language: languageOf(id, name) };
-    });
+    const voices = found.map(({ voice_id: id, voice_name, description }) =>
+      described(id, voice_name?.replace('音色', '').trim() || id, description?.[0])
+    );
+    const listed = new Set(voices.map(({ id }) => id));
     // The service starts with its oldest ones, which it does not describe.
-    return [...voices.filter(voice => voice.description), ...voices.filter(voice => !voice.description)];
+    return [
+      ...voices.filter(voice => voice.description),
+      ...voices.filter(voice => !voice.description),
+      ...unlisted.filter(({ id }) => !listed.has(id))
+    ];
   }
   let listed: Promise<ServiceVoice[]> | undefined;
   return {

@@ -187,7 +187,7 @@ test('411.6 · 一家读不到音色时另一家照常能挑，再打开时重�
   assert.equal((await chat.pick(cherry)).status, 200);
   first.state.list = undefined;
   const again = await (await chat.voices()).json();
-  assert.deepEqual([again.groups[0].unavailable, again.groups[0].voices.length], [undefined, 3]);
+  assert.deepEqual([again.groups[0].unavailable, again.groups[0].voices[0].id], [undefined, 'minimax/one']);
 });
 
 test('411.7 · 不存在的音色存不进去，原来的不变', async t => {

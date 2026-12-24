@@ -78,6 +78,7 @@ const refused = (status_code: number) => () =>
   Response.json({ base_resp: { status_code, status_msg: `对方的说明 ${words}` } });
 test.each([
   ['限流', refused(1002), { outcome: 'failed', characters: 0 }],
+  ['没有这个音色', refused(2054), { outcome: 'failed', characters: 0 }],
   ['余额不足', refused(1008), { outcome: 'failed', characters: 0 }],
   ['套餐用完', refused(2056), { outcome: 'failed', characters: 0 }],
   ['密钥不对', refused(1004), { outcome: 'failed', characters: 0 }],
@@ -143,27 +144,42 @@ test('411.2 · 音色向 MiniMax 要，只要系统音色，有说明的在前�
         { voice_id: 'Arrogant_Miss', voice_name: '嚣张小姐' },
         { voice_id: 'Sweet_Girl', voice_name: 'Sweet Girl' },
         { voice_id: 'hindi_female_1_v2', voice_name: 'News Anchor' },
-        { voice_id: 'unnamed', voice_name: '' }
+        { voice_id: 'cute_boy', voice_name: '可爱男童' },
+        { voice_id: 'unnamed', voice_name: '' },
+        { voice_id: 'presenter_male', voice_name: '新名字' }
       ],
       base_resp: { status_code: 0 }
     })
   );
   const speech = minimaxSpeech(step);
   const voices = await speech.voices();
-  expect(voices).toEqual([
+  expect(voices.slice(0, 9)).toEqual([
     {
       id: 'Chinese (Mandarin)_Warm_Bestie',
       name: '温暖闺蜜',
       description: '一位温暖清脆的青年女性闺蜜声音。',
-      language: 'zh'
+      language: 'zh',
+      speaker: 'woman'
     },
-    { id: 'male-qn-qingse', name: '青涩青年', language: 'zh' },
-    { id: 'Cantonese_GentleLady', name: '温柔女声', language: 'yue' },
-    { id: 'Arrogant_Miss', name: '嚣张小姐', language: 'zh' },
-    { id: 'Sweet_Girl', name: 'Sweet Girl', language: 'en' },
-    { id: 'hindi_female_1_v2', name: 'News Anchor', language: 'hi' },
-    { id: 'unnamed', name: 'unnamed', language: 'en' }
+    { id: 'male-qn-qingse', name: '青涩青年', language: 'zh', speaker: 'man' },
+    { id: 'Cantonese_GentleLady', name: '温柔女声', language: 'yue', speaker: 'woman' },
+    { id: 'Arrogant_Miss', name: '嚣张小姐', language: 'zh', speaker: 'woman' },
+    { id: 'Sweet_Girl', name: 'Sweet Girl', language: 'en', speaker: 'woman' },
+    { id: 'hindi_female_1_v2', name: 'News Anchor', language: 'hi', speaker: 'woman' },
+    { id: 'cute_boy', name: '可爱男童', language: 'zh', speaker: 'child' },
+    { id: 'unnamed', name: 'unnamed', language: 'en' },
+    { id: 'presenter_male', name: '新名字', language: 'zh', speaker: 'man' }
   ]);
+  // Voices that work but are not in the list come last, and never twice.
+  const ids = voices.map(({ id }) => id);
+  expect(new Set(ids).size).toBe(ids.length);
+  expect(voices.slice(9)).toContainEqual({
+    id: 'Chinese (Mandarin)_BashfulGirl',
+    name: '害羞女孩',
+    language: 'zh',
+    speaker: 'woman'
+  });
+  expect(voices.find(({ name }) => name === 'Trustworthy Man')?.speaker).toBe('man');
   expect(await speech.voices()).toBe(voices);
   // Cloned voices may be a real person's.
   expect(sent.map(({ url, body }) => [url, body])).toEqual([
@@ -185,5 +201,5 @@ test('411.6 · 读不到音色时报错，下次再问，不留着失败的结�
   expect(lines).toHaveLength(4);
   for (const line of lines) for (const secret of [words, step.apiKey]) expect(line).not.toContain(secret);
   serve(() => Response.json({ system_voice: [{ voice_id: 'a', voice_name: 'A' }], base_resp: { status_code: 0 } }));
-  expect(await speech.voices()).toHaveLength(1);
+  expect((await speech.voices())[0]).toEqual({ id: 'a', name: 'A', language: 'en' });
 });

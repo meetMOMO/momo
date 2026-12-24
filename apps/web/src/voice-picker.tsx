@@ -16,6 +16,8 @@ export const voicePickerCopy = {
     searchHint: '搜名字或特点，例如「温柔」',
     language: '语言',
     languages: { zh: '中文', yue: '粤语', en: '英语', other: '其他语言' },
+    speaker: '声音',
+    speakers: { all: '全部', woman: '女声', man: '男声', child: '童声' },
     sample: (name: string) => `试听 ${name}`,
     stop: (name: string) => `停止试听 ${name}`,
     current: '使用中',
@@ -50,6 +52,8 @@ export const voicePickerCopy = {
     searchHint: 'Search by name or style',
     language: 'Language',
     languages: { zh: 'Chinese', yue: 'Cantonese', en: 'English', other: 'Other languages' },
+    speaker: 'Speaker',
+    speakers: { all: 'All', woman: 'Women', man: 'Men', child: 'Children' },
     sample: (name: string) => `Play a sample of ${name}`,
     stop: (name: string) => `Stop the sample of ${name}`,
     current: 'In use',
@@ -126,6 +130,7 @@ function useSamples(failed: (reason?: Failure) => void) {
 
 const kinds = ['zh', 'yue', 'en', 'other'] as const;
 type Kind = (typeof kinds)[number];
+const speakers = ['woman', 'man', 'child'] as const;
 const kindOf = ({ language }: Voice): Kind => kinds.find(kind => kind === language) ?? 'other';
 const holds = ({ voices }: VoiceGroup, id?: string) => voices.some(voice => voice.id === id);
 
@@ -152,6 +157,7 @@ export function VoicePicker({
   const rows = useRef<HTMLUListElement>(null);
   const [service, setService] = useState<VoiceGroup['service']>();
   const [kind, setKind] = useState<Kind>();
+  const [speaker, setSpeaker] = useState<Voice['speaker']>();
   const [search, setSearch] = useState('');
   const [chosen, setChosen] = useState<OutsideVoice>();
   const [busy, setBusy] = useState(false);
@@ -176,20 +182,23 @@ export function VoicePicker({
   const start = own ? kindOf(own) : language === 'en' ? 'en' : 'zh';
   const shownKind = [kind, start].find(wanted => wanted && present.includes(wanted)) ?? present[0];
   const wanted = search.trim().toLowerCase();
-  // A search looks through every language, so nobody has to guess where a voice is filed.
-  const shown = (group?.voices ?? []).filter(voice =>
-    wanted
-      ? `${voice.name} ${voice.description ?? ''} ${voice.id}`.toLowerCase().includes(wanted)
-      : kindOf(voice) === shownKind
-  );
   const languageName = new Intl.DisplayNames([language], { type: 'language' });
   const details = (voice: Voice) =>
     [kindOf(voice) === 'other' ? languageName.of(voice.language) : undefined, voice.description]
       .filter(Boolean)
       .join(' · ');
-  const position = `${group?.service}/${shownKind}/${!!list}`;
+  // A search looks through every language, so nobody has to guess where a voice is filed.
+  const shown = (group?.voices ?? []).filter(
+    voice =>
+      (!speaker || voice.speaker === speaker) &&
+      (wanted
+        ? `${voice.name} ${details(voice)} ${voice.id}`.toLowerCase().includes(wanted)
+        : kindOf(voice) === shownKind)
+  );
+  const position = `${group?.service}/${shownKind}/${speaker}/${wanted}/${!!list}`;
   useEffect(() => {
-    const row = rows.current?.querySelector(':checked')?.closest('li');
+    // The results of a search are read from the top.
+    const row = wanted ? null : rows.current?.querySelector(':checked')?.closest('li');
     if (row) row.scrollIntoView({ block: 'center' });
     else rows.current?.scrollTo({ top: 0 });
   }, [position]);
@@ -277,23 +286,37 @@ export function VoicePicker({
                       onChange={event => setSearch(event.target.value)}
                     />
                   </label>
-                  {present.length > 1 && (
-                    <div className="voice-languages" role="group" aria-label={text.language}>
-                      {present.map(kind => (
+                  <div className="voice-filters">
+                    {present.length > 1 && (
+                      <div role="group" aria-label={text.language}>
+                        {present.map(kind => (
+                          <button
+                            type="button"
+                            key={kind}
+                            aria-pressed={!wanted && kind === shownKind}
+                            onClick={() => {
+                              setSearch('');
+                              setKind(kind);
+                            }}
+                          >
+                            {text.languages[kind]}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <div role="group" aria-label={text.speaker}>
+                      {[undefined, ...speakers].map(who => (
                         <button
                           type="button"
-                          key={kind}
-                          aria-pressed={!wanted && kind === shownKind}
-                          onClick={() => {
-                            setSearch('');
-                            setKind(kind);
-                          }}
+                          key={who ?? 'all'}
+                          aria-pressed={who === speaker}
+                          onClick={() => setSpeaker(who)}
                         >
-                          {text.languages[kind]}
+                          {text.speakers[who ?? 'all']}
                         </button>
                       ))}
                     </div>
-                  )}
+                  </div>
                 </div>
                 {shown.length ? (
                   <ul ref={rows}>

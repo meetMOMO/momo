@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { captureLog } from '@meetmomo/momo-probe/log';
+import { outsideVoice } from '@meetmomo/momo-contract';
 import { bailianSpeech } from '../dist/index.js';
 
 // MOMO-US-411: Bailian reads one reply. One request makes it, a second one fetches the recording.
@@ -84,16 +85,32 @@ test('文件头写成真实的长度，播放器不会显示几个小时', async
   expect(audio!.subarray(44)).toEqual(new Uint8Array(wav.subarray(44)));
 });
 
-test('每个音色用自己的模型，千问 TTS 没有语气和语速', async () => {
+test('每个音色用自己的模型，CosyVoice 只有语速，千问 TTS 没有语气和语速', async () => {
   const sent = serve(() => Response.json(made()));
   await speak('Cherry', 'gentle');
   await speak('longze_v3.1', 'gentle');
-  const [qwen, , audio] = sent;
+  const base = 'qwen-audio-3.0-tts-flash-longlanghongmo';
+  const japanese = 'qwen-audio-3.1-tts-flash-nagi_ja';
+  for (const voice of [base, japanese, 'longanlufeng', 'longjiaxin_v3', 'longgaoseng']) await speak(voice, 'gentle');
+  const [qwen, , audio, , ...others] = sent;
+  const gentle = { rate: 0.9, instruction: '用轻柔安慰的语气，慢慢地说。' };
+  expect(others.filter(({ body }) => body).map(({ body }) => body)).toEqual(
+    [
+      ['qwen-audio-3.0-tts-flash', base, gentle],
+      ['qwen-audio-3.1-tts-flash', japanese, gentle],
+      ['qwen-audio-3.0-tts-plus', 'longanlufeng', gentle],
+      ['cosyvoice-v3-flash', 'longjiaxin_v3', { rate: 0.9 }],
+      ['cosyvoice-v2', 'longgaoseng', { rate: 0.9 }]
+    ].map(([model, voice, tone]) => ({
+      model,
+      input: { text: words, voice, format: 'wav', sample_rate: 24000, ...(tone as object) }
+    }))
+  );
   expect([qwen!.url, qwen!.body]).toEqual([
     'https://space.cn-beijing.maas.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation',
     { model: 'qwen3-tts-flash', input: { text: words, voice: 'Cherry' } }
   ]);
-  expect(audio!.body.input).toMatchObject({ rate: 0.9, instruction: '用轻柔安慰的语气，慢慢地说。' });
+  expect(audio!.body.input).toMatchObject(gentle);
   const { config } = bailianSpeech(step);
   expect([config('Cherry'), config('longze_v3.1')]).toEqual([
     'aliyun/qwen3-tts-flash/wav-24k-v1',
@@ -149,12 +166,32 @@ test('没连上不算花费，中途断开算结果不明', async () => {
   expect(await speak('Cherry', 'warm', stopped.signal)).toEqual({ outcome: 'unknown' });
 });
 
-test('411.2 · 音色编号不重复，默认的两个都在列表里', async () => {
-  const { voices, defaults } = bailianSpeech(step);
-  const list = await voices();
-  const ids = list.map(({ id }) => id);
+test('411.2 · 编号不重复、都能保存，同名的靠型号分得开', async () => {
+  const { defaults, voices: list } = bailianSpeech(step);
+  const voices = await list();
+  const ids = voices.map(({ id }) => id);
   expect(new Set(ids).size).toBe(ids.length);
-  expect(ids).toEqual(expect.arrayContaining([...defaults, 'Cherry', 'Kiki']));
-  for (const voice of list) expect(voice.name && voice.description, voice.id).toBeTruthy();
-  expect(new Set(list.map(({ language }) => language))).toEqual(new Set(['zh', 'yue', 'en']));
+  expect(ids).toEqual(expect.arrayContaining([...defaults]));
+  for (const id of ids) expect(outsideVoice.safeParse(`aliyun/${id}`).success, id).toBe(true);
+  const told = voices.map(({ name, description }) => `${name} ${description}`);
+  const twice = told.filter((line, index) => told.indexOf(line) < index);
+  expect(twice).toEqual([]);
+  expect(voices.filter(({ name }) => name === '龙安洋')).toEqual([
+    {
+      id: 'longanyang_v3.1',
+      name: '龙安洋',
+      description: '男 · 阳光大男孩 · 千问 3.1',
+      language: 'zh',
+      speaker: 'man'
+    },
+    { id: 'longanyang', name: '龙安洋', description: '男 · 阳光大男孩 · CosyVoice 3', language: 'zh', speaker: 'man' }
+  ]);
+  expect(voices.find(({ name }) => name === '顽屁小孩')?.speaker).toBe('child');
+  // The page writes out each language.
+  for (const page of ['zh-CN', 'en']) {
+    const names = new Intl.DisplayNames([page], { type: 'language' });
+    for (const { language } of voices) expect(names.of(language)).not.toBe(language);
+  }
+  // Only the robot sounds like nobody.
+  expect(new Set(voices.filter(({ speaker }) => !speaker).map(({ name }) => name))).toEqual(new Set(['龙机器']));
 });
