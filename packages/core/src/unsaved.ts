@@ -290,6 +290,16 @@ export function withoutClaim(language: ReplyLanguage, draft: string) {
     : `${withoutPromise(language, draft)}我没听准要记哪一句，所以刚才没有记下。想让我记住，就说「帮我记住」加上那件事。`;
 }
 
+// The user asked outright to have it remembered, and it was left out because they may be in danger (MOMO-US-115). They
+// hear that, in one sentence, and neither why nor how to ask again. A question to them stays the last thing said.
+export const notWritten = { 'zh-CN': '这句话我没有记下来。', en: 'I have not written this down.' } as const;
+export function withoutNote(language: ReplyLanguage, draft: string) {
+  const kept = withoutPromise(language, draft.replaceAll(notWritten[language], '')).trim();
+  const last = kept.search(/[^。！？!?.…\n]*[?？][”"’」』）)\s]*$/u);
+  const [said, asked] = last < 0 ? [kept, ''] : [kept.slice(0, last).trim(), kept.slice(last).trim()];
+  return [said, notWritten[language], asked].filter(Boolean).join(language === 'en' ? ' ' : '');
+}
+
 // The message corrects something, and nothing that is stored was changed by it (MOMO-US-119). The reply may not say that it was.
 const claimsChange =
   /(?:改好|改过来|更正(?:好|过来)?|更新(?:好)?|修改(?:好)?|纠正(?:好|过来)?)了|(?:已经?|帮你|给你|这就)(?:把.{1,20})?(?:改成|改为|改到|更新|更正|修正|修改)|\b(?:i(?:['’]ve| have|['’]ll| will)?|it['’]?s been|that['’]?s been) (?:just |now )?(?:updated?|corrected?|changed?|fix(?:ed)?)\b/i;
@@ -302,8 +312,12 @@ export function withoutChange(language: ReplyLanguage, draft: string) {
 }
 
 // The instruction added to the model's rules for a turn that carries a note.
-export function memoryNoteRule(note: NonNullable<Prompt['memoryNote']>, language: ReplyLanguage) {
+export function memoryNoteRule(note: NonNullable<Prompt['memoryNote']> | 'withheld', language: ReplyLanguage) {
   const scope = memoryScope(language);
+  if (note === 'withheld')
+    return language === 'en'
+      ? `The user asked you to remember something, and the system kept nothing. Respond to how they are and what they say. Do not say or imply that you remembered, noted or saved it, and do not explain why not or how to ask. The system adds one sentence, “${notWritten.en}”, so do not write it yourself.`
+      : `对方请你记住一件事，系统这次没有保存。先回应对方现在的状态和说的话。不要说你记住了、记下了或以后会记得，也不要解释为什么没有保存、怎样才能保存。系统会补上一句「${notWritten['zh-CN']}」，你不用写。`;
   if (note === 'unchanged')
     return language === 'en'
       ? 'This message corrects something, and the system changed nothing that it keeps. Reply as usual and go by what they say now, but do not say or imply that you updated, corrected or saved a record.'

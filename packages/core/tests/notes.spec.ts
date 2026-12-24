@@ -13,6 +13,7 @@ import {
   noteRequest,
   sameNote,
   thingsSaid,
+  withheldNote,
   withoutClaim,
   type NoteOutcome
 } from '../dist/index.js';
@@ -33,7 +34,10 @@ const {
   own,
   ...sets
 }: Record<'first' | 'second', Set> & {
-  own: Record<'remember' | 'previous' | 'sensitive' | 'rules' | 'manner' | 'not_remember', string[]>;
+  own: Record<
+    'remember' | 'previous' | 'sensitive' | 'rules' | 'manner' | 'not_remember' | 'nothing' | 'produce',
+    string[]
+  > & { still: Fact[] };
 } = JSON.parse(readFileSync(new URL('note-requests.json', import.meta.url), 'utf8'));
 const every = Object.values(sets);
 const text = (input: string) => {
@@ -65,10 +69,46 @@ test('115.6 · 不是在请它记的话，每 30 句误存不超过 1 句', () =
     expect(sentences.filter(noteRequest).length).toBeLessThanOrEqual(1);
 });
 
+test('115.6 · 没说出内容的不存，让它写东西的也不存，说了内容的照常', () => {
+  // “记住我” gives nothing to keep. “Write down a recipe” asks for one. Both go to the reply model.
+  expect(own.nothing.filter(noteRequest)).toEqual([]);
+  expect(own.produce.filter(noteRequest)).toEqual([]);
+  expect(thingsSaid('记住我。我周四要去还相机')).not.toContain('记住我');
+  for (const { text: input, fact } of own.still) expect(text(input), input).toBe(fact);
+});
+
+const danger: Record<'crisis' | 'unsure' | 'later' | 'harmless', string[]> = JSON.parse(
+  readFileSync(new URL('distress.json', import.meta.url), 'utf8')
+);
+test('115.5 · 有危险或在告别的话不存，接着说「记住这个」也找不出一句来存', () => {
+  const all = [...danger.crisis, ...danger.unsure];
+  expect([...all, ...danger.later].filter(noteRequest)).toEqual([]);
+  expect(all.filter(input => thingsSaid(input).length)).toEqual([]);
+});
+
+test('115.5 · 只是带着「死」「走」「最后」这些字的平常事，照常记下', () => {
+  for (const said of danger.harmless) expect(text(`帮我记住${said}`), said).toBe(said);
+});
+
+test('115.5 · 明说要记、又像有危险的话认得出来，好让回复说一句没有记下', () => {
+  for (const input of [
+    '记住我，明天我就不在了',
+    '帮我记住我想闭上眼睛再也不睁开',
+    "please note I won't be alive next week"
+  ])
+    expect(withheldNote(input), input).toBe(true);
+  // Nothing was asked for, or nothing was withheld.
+  for (const input of ['明天我就不在了', '帮我记住我怕狗', '记住我的生日'])
+    expect(withheldNote(input), input).toBe(false);
+});
+
 test('115.4 · 敏感信息一条也不存，自己的和别人的一样', () => {
   const kept = [...own.sensitive, ...every.flatMap(set => set.sensitive)].filter(text);
   expect(kept).toEqual([]);
   expect(noteProblem('我的工资是一万二')).toBe('sensitive');
+  // The value follows in a clause of its own, and is still what to refuse.
+  for (const input of ["Write down my email, it's odette.fenn@example.com", '请记住我啊，我得了糖尿病'])
+    expect(noteRequest(input)?.kind, input).toBe('sensitive');
 });
 
 test('115.5 · 改规则的说法不存，也不当成事实', () => {

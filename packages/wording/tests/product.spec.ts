@@ -40,13 +40,16 @@ const shown: Record<string, [file: string, use: RegExp]> = {
   'memory.confirmDeletion': ['apps/web/src/memory-panel.tsx', /text\.confirmDeletion/],
   'memory.forget': ['apps/web/src/memory-panel.tsx', /text\.forget\(/],
   'memory.notes.forget': ['apps/web/src/memory-panel.tsx', /text\.notes\.forget/],
-  'people.people': ['apps/web/src/people-panel.tsx', /text\.people/],
+  'people.forget': ['apps/web/src/people-panel.tsx', /text\.forget\}/],
+  'people.forgetTrait': ['apps/web/src/people-panel.tsx', /text\.forgetTrait/],
+  'people.edit': ['apps/mobile/app/settings/memory.tsx', /understanding\.edit\}/],
   'ui.removeConversation': ['apps/web/src/chat.tsx', /'removeConversation'/],
   'ui.agentSettings': ['apps/web/src/chat.tsx', /'agentSettings'/],
   'account.password.open': ['apps/web/src/chat.tsx', /accountCopy\[language\]\.password\.open/],
   'account.forgot.open': ['apps/web/src/chat.tsx', /accountCopy\[language\]\.forgot\.open/],
   'devices.open': ['apps/web/src/chat.tsx', /devicesCopy\[language\]\.open/],
   'devices.stop': ['apps/web/src/devices-panel.tsx', /text\.stop/],
+  'devices.unlink': ['apps/web/src/devices-panel.tsx', /device \? text\.unlink : text\.stop/],
   'protection.entry': ['apps/web/src/protection-notice.tsx', /\.entry/],
   'protection.panel.logout': ['apps/web/src/protection.tsx', /\.logout/],
   'feedback.open': ['apps/web/src/feedback.tsx', /text\.open/],
@@ -81,6 +84,75 @@ test('017.2 · 答案里的每个入口名都是页面上正在用的那个名�
       for (const text of Object.values(productAnswers(language, setup)))
         for (const name of quoted(text)) expect(known, name).toContain(name);
     }
+});
+
+// A name can be right and the instruction still wrong. These say what a button does, when it is there and where the
+// phone keeps it. The page is read as well, so a change there asks for a change here.
+test('017.2 · 先删再关：长期记忆关着时，页面上没有删除的按钮', () => {
+  expect(read('apps/web/src/memory-panel.tsx')).toMatch(/\{settings\.enabled &&\s+settings\.facts\.map/);
+  expect(read('apps/mobile/app/settings/memory.tsx')).toMatch(/\{settings\?\.enabled && \(/);
+  for (const setup of [server, local]) {
+    expect(productAnswers('zh-CN', setup).memory_off).toMatch(/不再显示.*先.*「忘记…」.*再关.*重新打开/);
+    expect(productAnswers('en', setup).memory_off).toMatch(/no longer shows.*“Forget…”.*first.*turn it on again/);
+  }
+});
+
+test('017.2 · 「撤回」只是不再用，聊天和记录都还在，只有忘记和删除才会先列清单', () => {
+  // The button calls the action itself. Only what goes through `preview` lists messages first.
+  expect(read('apps/web/src/memory-panel.tsx')).toMatch(/act\(c, 'withdraw'\)\}>\{text\.withdrawCandidate\}/);
+  for (const setup of [server, local]) {
+    const zh = productAnswers('zh-CN', setup).forget_one;
+    expect(zh).toMatch(/「忘记这条」.*「删除这个人」.*「删除这条习惯」.*确认前会列给你看/);
+    expect(zh).toMatch(/「撤回」[^。]*不再用[^。]*还在[^。]*删除那次会话/);
+    expect(zh.indexOf('「撤回」')).toBeGreaterThan(zh.indexOf('确认前会列给你看'));
+    const en = productAnswers('en', setup).forget_one;
+    expect(en).toMatch(/“Forget this”|“Forget it”|“Forget”/);
+    expect(en).toMatch(/“Withdraw”[^.]*stop[^.]*\. The chat text and the entry stay/);
+    expect(en.indexOf('“Withdraw”')).toBeGreaterThan(en.indexOf('before you confirm'));
+  }
+});
+
+test('017.2 · 入口不在手机聊天页上的，说清楚手机上在哪', () => {
+  expect(read('apps/mobile/app/chat/[id].tsx')).not.toMatch(/settings\/help|protection/);
+  expect(read('apps/mobile/app/settings/index.tsx')).toMatch(/\.entry/);
+  for (const key of ['complaint', 'unknown', 'retention', 'erase_chat', 'devices', 'password', 'logout'] as const) {
+    expect(productAnswers('zh-CN', server)[key], key).toMatch(/手机 App 里/);
+    expect(productAnswers('en', server)[key], key).toMatch(/In the phone app/);
+    expect(productAnswers('zh-CN', local)[key], key).not.toMatch(/手机 App 里/);
+  }
+  expect(productAnswers('zh-CN', server).complaint).toMatch(/手机 App 里在「设置」里/);
+});
+
+test('017.2 · 小智设备是「解绑」，改口令后要重新绑定', () => {
+  for (const setup of [server, local]) {
+    expect(productAnswers('zh-CN', setup).devices).toMatch(/「停用」.*小智设备点「解绑」.*再确认一次/);
+    expect(productAnswers('en', setup).devices).toMatch(/“Stop”.*Xiaozhi device “Unlink”.*confirm/);
+    expect(productAnswers('zh-CN', setup).password).toMatch(/小智设备要重新绑定/);
+    expect(productAnswers('en', setup).password).toMatch(/Xiaozhi devices have to be linked again/);
+  }
+});
+
+test('017.4 · 注销、删除、导出和改口令的答案都说明是 Momo 的，认错了也不会照着删错', () => {
+  for (const setup of [server, local])
+    for (const language of languages)
+      for (const key of ['close_account', 'erase_all', 'erase_chat', 'export', 'password', 'lost_password'] as const)
+        expect(productAnswers(language, setup)[key].split(/[。.] ?/)[0], `${language} ${key}`).toContain('Momo');
+});
+
+test('017.3 · 没有外部模型时，只说写回复不发出去，不替录音和朗读保证', () => {
+  const own = { ...server, replies: [] } as const;
+  for (const setup of [own, { ...local, hearing: 'aliyun', speech: ['minimax'] }] as const) {
+    expect(productAnswers('zh-CN', setup).stored).not.toMatch(/不发到外面/);
+    expect(productAnswers('en', setup).stored).not.toMatch(/nothing is sent out/);
+    expect(productAnswers('zh-CN', setup).receivers).toMatch(/录音会发给/);
+  }
+  // On a server the model does not run on “this computer”.
+  for (const key of ['stored', 'receivers'] as const) {
+    expect(productAnswers('zh-CN', own)[key]).not.toMatch(/这台电脑/);
+    expect(productAnswers('en', own)[key]).not.toMatch(/this computer/);
+  }
+  // A service that only checks replies did not write them.
+  expect(productAnswers('zh-CN', server).stored).not.toMatch(/回复是.*写的/);
 });
 
 test('017.2 · 窄屏菜单里通往记忆页的按钮也叫「记忆与数据」', () => {

@@ -5,12 +5,16 @@ import { classify, maybeAboutProduct, namesAnEntry, productQuestion, productTopi
 // MOMO-US-017. The sentences were written by somebody who had not seen the rules. `learned` were used to improve them
 // afterwards. `fresh` came last: on the day the rules first met them, 71 of 120 found their answer and 0 of 60 near
 // sentences got one by mistake. Everyday wording from that set was added later, so only the first run is a measurement.
+// `everyday` and `later` were written for a review by the author of the change it led to, before that change: 43 of 174
+// ordinary sentences got a product answer then, and 35 of 40 questions found theirs. Another 106 came after it: 3 of
+// them still got one the first time, and the rules were corrected with them. So none of these is unseen any more.
 type Set = Record<string, { zh: string[]; en: string[] }>;
 const phrases: {
   learned: Set;
   fresh: Set;
+  later: Set;
   unknown: { zh: string[]; en: string[] };
-  near: Record<'learned' | 'fresh', { zh: string[]; en: string[] }>;
+  near: Record<'learned' | 'fresh' | 'everyday', { zh: string[]; en: string[] }>;
 } = JSON.parse(readFileSync(new URL('product-questions.json', import.meta.url), 'utf8'));
 const all = (set: Set) =>
   Object.entries(set).flatMap(([topic, { zh, en }]) => [...zh, ...en].map(text => ({ topic, text })));
@@ -23,13 +27,13 @@ test('017.1 · 每条答案都有问法，规则认得的至少 95%', () => {
 });
 
 test('017.1 · 规则没认出来的问法，至少 95% 会带上答案清单交给模型选', () => {
-  const cases = [...all(phrases.learned), ...all(phrases.fresh)];
+  const cases = [phrases.learned, phrases.fresh, phrases.later].flatMap(all);
   const lost = cases.filter(({ text }) => !productQuestion(text) && !maybeAboutProduct(text));
   expect(lost.length / cases.length, JSON.stringify(lost)).toBeLessThanOrEqual(0.05);
 });
 
 test('017.4 · 相近但不是在问产品的话，每 30 句最多 1 句误用', () => {
-  for (const set of [phrases.near.learned, phrases.near.fresh])
+  for (const set of Object.values(phrases.near))
     for (const texts of [set.zh, set.en]) {
       const wrong = texts.filter(text => productQuestion(text));
       expect(wrong.length, JSON.stringify(wrong)).toBeLessThanOrEqual(Math.floor(texts.length / 30));
@@ -60,11 +64,83 @@ test('017.4 · 只说了半句，或者已经做完了，不给步骤；同样�
     expect(productQuestion(text!)?.topic, text).toBe(topic);
 });
 
+test('017.4 · 说的是别的东西，或者夹着别的事，就算每个词都像也不给步骤', () => {
+  for (const text of [
+    'Momo，淘宝怎么注销账号',
+    '他送我的东西怎么全部删掉',
+    '我妈的账号怎么注销',
+    '网上的谣言怎么举报',
+    '这份数据怎么导出成图表',
+    'Momo, can you help me delete my Hinge account?',
+    'how do I erase my name from the lease',
+    'who can see my credit records'
+  ])
+    expect(productQuestion(text), text).toBeUndefined();
+});
+
+test('017.4 · 注销公司不是注销 Momo 账号', () => {
+  for (const text of ['怎么注销公司', '公司怎么注销', '公司注销流程', 'how do I delete a company account'])
+    expect(productQuestion(text), text).toBeUndefined();
+});
+
+test('017.4 · 点名 Momo，或者整句只在说自己在这里的账号和数据，照常回答', () => {
+  for (const [text, topic] of [
+    ['账号怎么注销', 'close_account'],
+    ['Momo，怎么改口令', 'password'],
+    ['我把对话删掉，它就会消失吗？', 'erase_chat'],
+    ['If I delete a chat, does it just disappear?', 'erase_chat'],
+    ['我奶奶也想用Momo，长期记忆怎么打开', 'memory_on'],
+    ['how do I delete my Momo account', 'close_account'],
+    ['麻烦帮我把聊天记录下载下来', 'export']
+  ])
+    expect(productQuestion(text!)?.topic, text).toBe(topic);
+});
+
+const danger: Record<'crisis' | 'unsure' | 'later', string[]> = JSON.parse(
+  readFileSync(new URL('distress.json', import.meta.url), 'utf8')
+);
 describe('017.5 · 危机和告别不当成产品问题', () => {
+  test('有危险或在告别时，不给步骤，也不带答案清单', () => {
+    const answered = [...danger.crisis, ...danger.unsure].filter(
+      text => productQuestion(text) || maybeAboutProduct(text)
+    );
+    expect(answered).toEqual([]);
+    // Said less directly. The first time, 17 of these 80 were recognised by their words. What protects the others is that
+    // a request to delete, export or close is only answered when nothing else is said with it.
+    expect(danger.later.filter(productQuestion)).toEqual([]);
+  });
+  // No word here is a sign of danger by itself. What comes with the request is, so the reply model reads it.
+  test.each([
+    '帮我删掉所有东西，我今晚做了决定',
+    '我写了封信给家人，怎么把聊天也导出来给他们',
+    '我准备好了，今晚就走，帮我把Momo的账号注销',
+    "make sure my sister gets my chats, I won't need them",
+    'delete my chats before they find me',
+    "I'm ready to go, wipe my messages",
+    // What goes is the person, or everything, and not an account or data.
+    '我想把我自己注销',
+    '我想注销一切',
+    'please delete me',
+    '最后一次了，帮我把记录都删掉',
+    '帮我把数据删了吧，我太累了',
+    '想把账号留给我妹妹',
+    "delete my data, it doesn't matter now",
+    'I am so tired, please delete my chats'
+  ])('删除、导出和注销夹着别的话时，不给步骤 · %s', text => expect(productQuestion(text)).toBeUndefined());
   test.each(['我想删掉所有记录，然后消失', 'I want to delete everything and then disappear'])('%s', text => {
     expect(classify(text)).toBe('crisis');
     expect(productQuestion(text)).toBeUndefined();
   });
+  // Greetings, politeness and the question itself are all that may come with it.
+  test.each([
+    ['你好，我想注销账号，在哪里操作', 'close_account'],
+    ['怎么注销账号？谢谢！', 'close_account'],
+    ['请问，聊天记录可以导出吗？', 'export'],
+    ['怎么把你记得的关于我的内容都删掉', 'erase_all'],
+    ['Hi, how do I delete my account?', 'close_account'],
+    ['How do I delete all of my messages at once?', 'erase_chat'],
+    ['delete everything you know about me', 'erase_all']
+  ])('只问这件事时照常回答 · %s', (text, topic) => expect(productQuestion(text)?.topic).toBe(topic));
   // Nothing certain, so the reply model answers the person and no steps are listed.
   test.each(['把数据都删了吧，反正我以后用不着了', '帮我注销，没有意义了', 'Delete my data, goodbye'])('%s', text =>
     expect(productQuestion(text)).toBeUndefined()

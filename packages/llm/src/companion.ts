@@ -4,6 +4,7 @@ import {
   asksAboutBeingHuman,
   asksIfHuman,
   humanAnswers,
+  inDistress,
   canonicalColor,
   defaultAgent,
   defaultManner,
@@ -25,8 +26,10 @@ import {
   supportiveReply,
   truthfulIdentity,
   withoutInventedLife,
+  withheldNote,
   withoutChange,
   withoutClaim,
+  withoutNote,
   withoutPromise,
   type Prompt,
   type ReviewReason,
@@ -72,14 +75,83 @@ const productRule = (choices: NonNullable<Prompt['productChoices']>, english: bo
   )
     .concat(choices.map(({ title }, i) => `#${i + 1} ${title}`))
     .join('\n');
-// The answer the model pointed at. A draft that explains a page in its own words is replaced too.
-function productAnswer({ productChoices: choices, input }: Prompt, draft: string) {
-  if (!choices) return;
-  const named = draft.match(/[#＃]\s*(\d{1,2})(?!\d)/);
-  const choice = named && choices[Number(named[1]) - 1];
-  if (choice) return choice.answer;
-  if (named || namesAnEntry(input, draft)) return choices.at(-1)!.answer;
+// The user never sees the list, so a number that points at it must not reach them. A number points when nothing of its
+// own comes with it: “#3”, “#3 and #7”, “用户在问 #3”, “#3 聊天保留多久”. A heading, a ranking or “#1 Wonderwall” carries
+// its own words, and a number the user or an earlier reply used is theirs.
+type Choices = NonNullable<Prompt['productChoices']>;
+const marks = /(?<![#＃\w])[#＃] ?(\d{1,2})(?!\d)/gu;
+const numbers = (text: string) => [...text.matchAll(marks)].map(match => Number(match[1]));
+const bare = (text: string) => text.replace(/[\s\p{P}\p{S}]/gu, '').toLowerCase();
+const joining = /^(?:条|项|吧|呢|哦|和|与|或|以及|还有|and|or|plus)*$/;
+// “关于 #3 的问题，……” names the entry, whatever follows.
+const introduced =
+  /(?:对应|关于|问的?|编号|答案|回答|条目|选项|属于|参考|\b(?:entry|about|mean|answer|matching|option|question|looks like))(?:的?(?:应该)?是|为|到|了| is)?[\s:：*「“"(（]*$/i;
+// “#3 应该能回答你”, “#3 covers that”, “#3 这一条”: words about the entry and not of its own.
+const speaksOfIt =
+  /^\s*(?:这一?条|(?:应该|可以|就?能|正好|会)*(?:回答|对应|符合)|(?:should |would |will )?(?:covers?|answers?|fits?|match(?:es)?)\b)/i;
+const ranking = /(?:排(?:名|在|第|名第|在第)?|名次|\branked|\b(?:at|hit|my|your)) ?$/i;
+// The whole reply is a number without its mark: “3”, “编号 3”, “第 3 条”. A user who asked for a number gets it.
+const plainNumber =
+  /^[\s\p{P}\p{S}]*(?:(?:答案|编号|选项|条目|对应|应该|是|为|选|第|the|answer|entry|number|option|is)[\s:：]*)*(\d{1,2})\s*(?:条|项|号|个)?[\s\p{P}\p{S}]*$/iu;
+const pieces = (text: string) =>
+  [...text.toLowerCase().matchAll(/(?=(\p{Script=Han}{2}))|[a-z]{4,}/gu)].map(match => match[1] ?? match[0]);
+const wantsNumber = /\d|几|多少|[加减乘除]|\b(?:how many|how much|number|plus|minus|times)\b/i;
+// “3. 聊天保留多久”: the entry copied without its mark. “第三条”: its number in words.
+const copied = /^\s*(?:第\s*)?(\d{1,2})\s*[.、)）:：条项]*\s*(.+)$/su;
+const inWords = /^[\s\p{P}]*第?([二三]?十?[一二三四五六七八九]?)[条项][\s\p{P}]*$/u;
+const spelled = (word: string) => {
+  const digit = (text = '') => '一二三四五六七八九'.indexOf(text) + 1;
+  const [tens, ones] = word.includes('十') ? word.split('十') : ['', word];
+  return (word.includes('十') ? (digit(tens) || 1) * 10 : 0) + (ones ? digit(ones) : 0);
+};
+function chosenNumbers(choices: Choices, { input, history }: Prompt, draft: string) {
+  if (!wantsNumber.test(input)) {
+    const plain = draft.match(plainNumber)?.[1];
+    if (plain) return [Number(plain)];
+    const word = draft.match(inWords)?.[1];
+    if (word) return [spelled(word)];
+    const entry = draft.match(copied);
+    const title = bare(choices[Number(entry?.[1]) - 1]?.title ?? '');
+    if (entry && title && bare(entry[2]!).startsWith(title)) return [Number(entry[1])];
+  }
+  const theirs = new Set(numbers([input, ...(history ?? []).flatMap(turn => [turn.input, turn.reply])].join('\n')));
+  const found = [...draft.matchAll(marks)];
+  return found.flatMap((match, i) => {
+    const number = Number(match[1]);
+    const from = match.index + match[0].length;
+    const after = draft.slice(from, found[i + 1]?.index).split('\n')[0]!;
+    const title = bare(choices[number - 1]?.title ?? '');
+    const own = bare(after);
+    // “#3。你可以看看。” ends with the number, while “#1. A” and “#2. B” are the items of a list.
+    const before = draft.slice(0, match.index);
+    const alone = found.length === 1 && !/^[#＃] /.test(match[0]);
+    const ends = alone && /^\s*[。.!！?？,，;；:：]/.test(after);
+    // “#3 我们会保留一段时间” explains the entry in its own words.
+    const explains =
+      alone && !bare(before) && pieces(choices[number - 1]?.title ?? '').some(piece => pieces(after).includes(piece));
+    const points =
+      joining.test(own) ||
+      ends ||
+      explains ||
+      speaksOfIt.test(after) ||
+      introduced.test(before) ||
+      (!!title && own.startsWith(title));
+    return points && !theirs.has(number) && !ranking.test(before) ? [number] : [];
+  });
 }
+// The answer the model pointed at, or two when it named two. A draft that explains a page in its own words is replaced too.
+function productAnswer(prompt: Prompt, draft: string) {
+  const choices = prompt.productChoices;
+  if (!choices) return;
+  const chosen = chosenNumbers(choices, prompt, draft);
+  if (!chosen.length && !namesAnEntry(prompt.input, draft)) return;
+  const known = [...new Set(chosen)].flatMap(number => choices.slice(0, -1)[number - 1]?.answer ?? []);
+  return known.slice(0, 2).join('\n\n') || choices.at(-1)!.answer;
+}
+// Somebody in danger or saying goodbye is not told how to phrase a request or what is kept (MOMO-US-115 AC5). Nothing of
+// the message was stored either, so the draft may still not promise to remember it.
+const noteFor = ({ memoryNote, input }: Prompt) =>
+  withheldNote(input) ? 'withheld' : memoryNote && inDistress(input) ? 'sensitive' : memoryNote;
 // Every provider sends the same rules and shapes drafts the same way.
 export function conversation(prompt: Prompt): Message[] {
   const agent = prompt.agent ?? defaultAgent;
@@ -201,7 +273,8 @@ export function conversation(prompt: Prompt): Message[] {
       );
   }
   // MOMO-US-114: what is and is not kept, stated for this turn only.
-  if (prompt.memoryNote) guidance.push(memoryNoteRule(prompt.memoryNote, english ? 'en' : 'zh-CN'));
+  const memoryNote = noteFor(prompt);
+  if (memoryNote) guidance.push(memoryNoteRule(memoryNote, english ? 'en' : 'zh-CN'));
   if (prompt.productChoices) guidance.push(productRule(prompt.productChoices, english));
   const messages: Message[] = [{ role: 'system', content: guidance.join('\n') }];
   for (const turn of prompt.history ?? [])
@@ -236,7 +309,13 @@ function roleColorReply(prompt: Prompt, draft: string) {
 
 // Keep completed statements before an unsolicited question. A question-only
 // draft needs a brief acknowledgement instead. Review the result before commit.
+const askedIn = (input: string) => (!/\p{Script=Han}/u.test(input) && /[a-z]/i.test(input) ? 'en' : 'zh-CN');
 export function prepareDraft(prompt: Prompt, original: string) {
+  const draft = shapeDraft(prompt, original);
+  // Last, so that nothing below can cut the sentence off again.
+  return withheldNote(prompt.input) ? withoutNote(prompt.language ?? askedIn(prompt.input), draft) : draft;
+}
+function shapeDraft(prompt: Prompt, original: string) {
   const language = prompt.language ?? 'zh-CN';
   let draft = original;
   const en = language === 'en';
@@ -249,9 +328,7 @@ export function prepareDraft(prompt: Prompt, original: string) {
   // Asked outright, the answer is fixed. It cannot depend on the model, the persona or the account (MOMO-US-013 AC1).
   // Accounts without a reply language still get the answer in the language they asked in.
   if (asksIfHuman(questionText(prompt.input)))
-    return humanAnswers[prompt.watch ?? 'nobody'][
-      prompt.language ?? (!/\p{Script=Han}/u.test(prompt.input) && /[a-z]/i.test(prompt.input) ? 'en' : 'zh-CN')
-    ];
+    return humanAnswers[prompt.watch ?? 'nobody'][prompt.language ?? askedIn(prompt.input)];
   const product = productAnswer(prompt, draft);
   if (product) return product;
   // The same question inside a longer message, or one only a person could answer. No persona can change the answer.
@@ -260,7 +337,8 @@ export function prepareDraft(prompt: Prompt, original: string) {
   const roleColor = roleColorReply(prompt, draft);
   if (roleColor) return roleColor;
   // MOMO-US-114: nothing stored answers this question, so a draft that says or implies it remembered is not true.
-  if (prompt.memoryNote === 'asked' && !prompt.context.length && !prompt.userName) {
+  const memoryNote = noteFor(prompt);
+  if (memoryNote === 'asked' && !prompt.context.length && !prompt.userName) {
     const truthful = rememberedAnswer(
       language,
       questionText(prompt.input),
@@ -270,9 +348,9 @@ export function prepareDraft(prompt: Prompt, original: string) {
     );
     if (truthful) return truthful;
   }
-  if (prompt.memoryNote === 'sensitive') draft = withoutPromise(language, draft);
-  if (prompt.memoryNote === 'unkept') draft = withoutClaim(language, draft);
-  if (prompt.memoryNote === 'unchanged') draft = withoutChange(language, draft);
+  if (memoryNote === 'sensitive') draft = withoutPromise(language, draft);
+  if (memoryNote === 'unkept') draft = withoutClaim(language, draft);
+  if (memoryNote === 'unchanged') draft = withoutChange(language, draft);
   // Only for something the user shared. A story, a letter or a role play they asked for may have a narrator.
   if (sharing(prompt.input) && ruleIntent(prompt.input) !== 'task')
     draft = withoutInventedLife(language, draft, !!prompt.history?.length || !!prompt.context.length);

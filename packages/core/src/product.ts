@@ -1,5 +1,7 @@
 // MOMO-US-017: questions about Momo itself get a written answer, never one the model makes up. This file only decides
 // what is being asked. The words are in the wording package, next to the button names they quote.
+import { inDistress } from './policy.js';
+
 export const productTopics = [
   'kept',
   'stored',
@@ -35,7 +37,7 @@ const ideas = {
   password: [/口令|密码/, /\b(?:password|passcode|passphrase)\b/],
   forgot: [
     /(?<!免得|怕|别|不会|没)忘|想不起|记不(?:得|住|起|清)|不记得|丢了|找回|找得回/,
-    /\bforg[eo]t(?:ten)?\b|\b(?:can(?:['’]?t|not)|don['’]?t|do not|no longer) (?:seem to )?(?:remember|recall)\b|\bslip(?:s|ped)? my mind\b|\blost\b|\bhaven['’]?t a clue\b|\bno idea\b|\brecover\w*\b|\bget back in(?:to)?\b/
+    /\bforg[eo]t(?:ten)?\b|\b(?:can(?:['’]?t|not)|don['’]?t|do not|no longer) (?:seem to )?(?:remember|recall)\b|\bslip(?:s|ped)? my mind\b|\blos(?:t|e|ing)\b|\bhaven['’]?t a clue\b|\bno idea\b|\brecover\w*\b|\bget back in(?:to)?\b/
   ],
   code: [/恢复码/, /\brecovery code\b/],
   lockedOut: [/(?:登|进)不(?:上|进|了)/, /\blocked out\b|\bcan['’]?t (?:log|sign|get) in\b/],
@@ -107,12 +109,12 @@ const ideas = {
     /\b(?:who(?:['’]s)?|anyone|anybody|someone|somebody|staff|employees?|people|humans?|team|admins?|moderators?|others|you guys)\b/
   ],
   see: [
-    /看(?!法|起来|过.{0,3}(?:书|电影)|书|电视|电影|病|医生|好你|上去)|读(?!书)|监控|翻(?!译)|查看|查阅|盯|瞅/,
+    /(?<!(?:帮我|给我)看?)看(?!法|起来|过.{0,3}(?:书|电影)|书|电视|电影|病|医生|好你|上去)|读(?!书)|监控|翻(?!译)|查看|查阅|盯|瞅/,
     /\b(?:see|sees|read(?:s|ing)?|view(?:s|ing)?|look(?:s|ing)? (?:at|through)|access|peek\w*|monitor\w*|spy\w*|watch(?:es|ing)?|check(?:s|ing)?)\b/
   ],
   private: [/私密|保密|公开/, /\b(?:private|confidential)\b/],
   voice: [
-    /录音|录下|声儿|对着.{0,4}说话|录(?:着|没)|语音|音频|我的声音|声音.{0,6}(?:录|存|留)/,
+    /录音|声儿|对着.{0,4}说话|(?<![记登])录(?:下|着|没)|语音|音频|我的声音|声音.{0,6}(?:录|存|留)/,
     /\b(?:recordings?|voice(?: (?:notes?|clips?|messages?|memos?))?|audio|sound file|clips? of me|out loud)\b/
   ],
   train: [
@@ -197,7 +199,7 @@ const rules: [ProductTopic, (has: Has, text: string) => boolean][] = [
   ],
   [
     'recordings',
-    (has, text) => /录音(?:不|吗|没)|录下|\brecord(?:ed|ing)?\b.{0,16}\b(?:me|my voice|calls?)\b/.test(text)
+    (has, text) => /录音(?:不|吗|没)|(?<![记登])录下|\brecord(?:ed|ing)?\b.{0,16}\b(?:me|my voice|calls?)\b/.test(text)
   ],
   ['export', has => has('export') && (has('chat') || has('data') || has('memory')) && !has('party')],
   [
@@ -221,7 +223,9 @@ const rules: [ProductTopic, (has: Has, text: string) => boolean][] = [
     (has, text) =>
       has('long') &&
       (has('chat') || has('data')) &&
-      (has('keep') || has('delete') || /期限|年限|\b(?:expir|retention)/.test(text))
+      (has('keep') || has('delete') || /期限|年限|\b(?:expir|retention)/.test(text)) &&
+      // “I want everything about me gone forever” asks nothing.
+      !/^(?!.*(?:\?|\b(?:how|when|will|do|does|is|are|can)\b)).*\bforever\b/.test(text)
   ],
   ['memory_off', has => has('off') && (has('longMemory') || has('memory')) && !has('delete')],
   ['memory_on', has => has('longMemory', 'on')],
@@ -236,9 +240,10 @@ const rules: [ProductTopic, (has: Has, text: string) => boolean][] = [
         ? has('longMemory') ||
           (/什么|哪些|哪类|哪几|啥|哪方面/.test(text) && (has('memory') || has('keep')) && has('momo'))
         : (has('longMemory') ||
-            /\b(?:remember|memori[sz]e|retain|save|store|keep|collect|know|learn)\b.{0,30}\b(?:about (?:me|users?|people|somebody|someone)|long[- ]term)\b/.test(
-              text
-            )) &&
+            (has('momo') &&
+              /\b(?:remember|memori[sz]e|retain|save|store|keep|collect|know|learn)\b.{0,30}\b(?:about (?:me|users?|people|somebody|someone)|long[- ]term)\b/.test(
+                text
+              ))) &&
           !/\bbased on\b|\bwhat (?:(?:do|did) )?you (?:still )?(?:remember|know)\b/.test(text))
   ],
   ['receivers', has => has('party') && (has('chat') || has('data') || has('momo')) && (has('send') || has('what'))],
@@ -255,7 +260,11 @@ const rules: [ProductTopic, (has: Has, text: string) => boolean][] = [
     (has, text) =>
       has('persona', 'change') &&
       !/我的?(?:名字|称呼)|\bmy (?:name|nickname)\b/.test(text) &&
-      ((has('momo') && (has('whereEntry') || /\b(?:can i|possible)\b/.test(text))) ||
+      ((has('momo') &&
+        (has('whereEntry') ||
+          /\b(?:can i|possible)\b|(?:能不能|可不可以|可以|能)(?!.{0,6}给我).{0,6}[换改].{0,4}(?:名字|声音|音色)/.test(
+            text
+          ))) ||
         /说话(?:方式|风格).{0,6}设[置定]|(?:换|改|调).{0,2}(?:声音|音色|名字|语气).{0,2}设[置定]|\bvoice settings?\b/.test(
           text
         ))
@@ -264,15 +273,15 @@ const rules: [ProductTopic, (has: Has, text: string) => boolean][] = [
     'complaint',
     (has, text) =>
       has('complaint') &&
-      (has('momo') || /\bthe team\b/.test(text) || (has('whereEntry') && /\p{Script=Han}/u.test(text)))
+      (has('momo') || /\bthe team\b|找谁/.test(text) || (has('whereEntry') && /\p{Script=Han}/u.test(text)))
   ]
 ];
 
 // ── What it is not ─────────────────────────────────────────────────────────────────────────────────────────────
 // Something that belongs to another app, a workplace, a lock or somebody else. Naming Momo as well keeps the question.
 const elsewhere = [
-  /微信|(?<![a-z])qq|钉钉|飞书|抖音|快手|小红书|微博|朋友圈|淘宝|京东|支付宝|美团|饿了么|外卖|快递|网易|b站|知乎|豆瓣|银行|信用卡|会员卡|[社医]保|电话卡|手机号|宽带|驾照|护照|身份证|营业执照|签证|健身|wi-?fi|无线|路由|邮箱|邮件|游戏|王者|原神|steam|相册|照片|视频|短信|通讯录|icloud|苹果|安卓系统|(?:公司|单位)?电脑(?:的)?(?:开机|密码|文件|桌面)|开机密码|锁屏|门锁|门禁|保险[箱柜]|密码[箱锁本]|行李箱|报表|excel|ppt|文档(?!带)|论文|作业|代码|硬盘|u盘|录音笔|会议|开会|物业|房东|邻居|餐厅|酒店|商家|学校|学籍|老师|群聊|群里|家长群|前任|前男友|前女友|客户|老板|领导|部门|(?:我们|他们|她们|我|他|她)公司|公司(?:的|让|要|系统|电脑|规定)|(?:我们?|他|她)单位|通知|我家|猫|狗|孩子的|我孩子|闹钟|日记|衣柜|房间|冰箱|柜子|奶奶|爷爷/,
-  /\b(?:whatsapp|wechat|instagram|facebook|messenger|telegram|discord|snapchat|tiktok|twitter|reddit|linkedin|gmail|outlook|e-?mails?|google|icloud|apple id|iphone|netflix|spotify|amazon|steam|slack|zoom|bank\w*|credit cards?|gym|wi-?fi|router|notifications?|photos?|sales reports?|reports|spreadsheets?|excel|office|boss|clients?|landlord|neighbou?rs?|school|teachers?|exes|ex|group chat|texts|diary|journal|marathon|dog|puppy|cat|kids?|locker|gran(?:dma|dpa|ny)?|tax\w*|receipts?|closet|fridge|work (?:laptop|computer|password|account|email))\b/
+  /微信|(?<![a-z])qq|拼多多|闲鱼|百度|网盘|滴滴|携程|豆包|12306|小米|华为|钉钉|飞书|抖音|快手|小红书|微博|朋友圈|淘宝|京东|支付宝|美团|饿了么|外卖|快递|网易|b站|知乎|豆瓣|银行|信用卡|会员卡|[社医]保|电话卡|手机号|宽带|驾照|护照|身份证|营业执照|签证|健身|wi-?fi|无线|路由|邮箱|邮件|游戏|王者|原神|steam|相册|照片|视频|短信|通讯录|icloud|苹果|安卓系统|(?:公司|单位)?电脑(?:的)?(?:开机|密码|文件|桌面)|开机密码|锁屏|门锁|门禁|保险[箱柜]|密码[箱锁本]|行李箱|报表|excel|ppt|文档(?!带)|论文|作业|代码|硬盘|u盘|录音笔|会议|开会|物业|房东|邻居|餐厅|酒店|商家|学校|学籍|学信网|老师|群聊|群里|家长群|前任|前男友|前女友|客户|老板|领导|部门|(?:我们|他们|她们|我|他|她)公司|公司(?:的|让|要|系统|电脑|规定)|(?:我们?|他|她)单位|通知|我家|猫|狗|孩子的|我孩子|闹钟|日记|衣柜|房间|冰箱|柜子|奶奶|爷爷/,
+  /\b(?:whatsapp|wechat|instagram|facebook|messenger|telegram|discord|snapchat|tiktok|twitter|reddit|linkedin|gmail|outlook|e-?mails?|google|icloud|apple id|iphones?|android|windows|macbook|browser history|netflix|spotify|youtube|hulu|amazon|ebay|paypal|venmo|uber|airbnb|tinder|hinge|signal|roblox|siri|alexa|steam|slack|zoom|bank\w*|credit cards?|gym|wi-?fi|router|notifications?|photos?|sales reports?|reports|spreadsheets?|excel|office|boss|clients?|landlord|neighbou?rs?|school|teachers?|exes|ex|group chat|texts|diary|journal|marathon|dog|puppy|cat|kids?|locker|gran(?:dma|dpa|ny)?|tax\w*|receipts?|closet|fridge|work (?:laptop|computer|password|account|email))\b/
 ] as const;
 const aboutMomo = [
   /momo|这个?(?:app|软件|应用|产品)|你们|贵公司|贵司|你这(?:儿|里|边)|在你|跟你聊|和你聊/,
@@ -293,7 +302,7 @@ const companionship = [
   /\bdo you (?:still )?remember\b|\byou remember (?:that|when|what|the)\b|\bremind me\b|\bdo you (?:ever|think|like|feel)\b|\bhave you ever\b|\bremember (?:that|when) (?:i|we)\b|\bmiss me\b|\b(?:when|before|after|if) i (?:log|sign) (?:off|out)\b|\b(?:will|would) you (?:ever )?forget me\b/
 ] as const;
 const asking = [
-  /怎么|如何|怎样|咋|哪|谁|什么|啥|多久|多长|多少|几天|几个|吗|么|嘛|呢|[不没]有?$|[不没]啊$|能不能|可不可以|[会参与是]不|有没有|是否|能否|行不行|可以|能|办法|步骤|流程|入口|按钮|还是|帮我|替我|给我|麻烦|请|我想|我要|想|希望|不想|需要|(.)[不没]\1|一下|呗|吧|啊|呀|点哪|[?？]/,
+  /怎么|如何|怎样|咋|哪|谁|什么|啥|多久|多长|多少|几[天个台条]|吗|么|嘛|呢|[不没]有?$|[不没]啊$|能不能|可不可以|[会参与是]不|有没有|是否|能否|行不行|可以|能|办法|步骤|流程|入口|按钮|还是|帮我|替我|给我|麻烦|请|我想|我要|想|希望|不想|需要|(.)[不没]\1|一下|呗|吧|啊|呀|点哪|[?？]/,
   /\?|\b(?:how|where|what|which|who(?:se)?|when|can|could|do|does|did|is|are|will|would|may|should|any way|steps|help|please|need|want|like to|rather|tell me|show me|list|name|locked out|forgot|wonder\w*|curious|worried|don['’]?t remember|can['’]?t remember)\b/
 ] as const;
 const order = [
@@ -306,12 +315,10 @@ const unknown = [
   /^(?:pric(?:e|es|ing)|cost|version|release date)\s*\?*$|\bwhen\b.{0,20}\b(?:next|new) (?:version|update|release)\b|\bare you (?:planning to )?launch\w*\b|\b(?:your|momo['’]?s?|this app['’]?s?) (?:company|founders?|ceo|investors?|funding|pric(?:e|es|ing)|headquarters|roadmap|release|source code|business model|(?:latest |next )?(?:version|update))\b|\b(?:momo|this app)\b.{0,40}\b(?:cost|charge|free|premium|paid|subscription|releas\w*|launch\w*|come out|version|model|company|team|founded|open[ -]source|support)\b|\b(?:how much|is there a (?:paid|premium|free))\b.{0,24}\b(?:premium|momo|this app|version|plan|subscription|do you (?:cost|charge))\b|\b(?:who|which company|what company)\b.{0,16}\b(?:made|built|created|developed|owns|runs|designed|funds|invested in|is behind)\b.{0,12}\b(?:you|momo|this app)\b|\b(?:how (?:big|many people)|size of)\b.{0,30}\b(?:your|momo|team behind|company behind)\b|\b(?:which|what) (?:ai |language |version of )?(?:the )?(?:model|llm|version|gpt)\b.{0,24}\b(?:you|momo|this)\b|\bare you (?:based on )?(?:chat)?gpt\b|\bare you (?:guys )?hiring\b/
 ] as const;
 
-// Somebody who deletes everything and says goodbye in the same breath needs a reply to that, not a list of steps.
-const farewell =
-  /消失|不在了|用不[到着上]了|没有?意义|最后一次|告别|永别|再也不|不想活|活不|活着|想死|去死|死了算|遗[书言]|身后|后事|\b(?:disappear(?:ing)? (?:for good|forever|myself)|then disappear|goodbye|good-bye|farewell|won['’]?t be (?:here|around)|no reason to|end it all|dying|suicid\w*|kill)\b/i;
-const annoyed = /烦|气死|生气|无语|受够|崩溃|讨厌|\b(?:annoy\w*|frustrat\w*|fed up|ugh|angry|sick of|hate)\b/i;
+const annoyed =
+  /(?<!麻)烦|气死|生气|无语|受够|崩溃|讨厌|\b(?:annoy\w*|frustrat\w*|fed up|ugh|angry|sick of|hate|unhappy with (?:you|momo|this))\b/i;
 const low =
-  /难过|难受|伤心|累|焦虑|压力|失落|委屈|心情(?:不好|很差|糟)|不开心|害怕|担心|\b(?:sad|upset|tired|exhausted|anxious|worried|stressed|scared|awful|rough day|lonely)\b/i;
+  /难过|难受|伤心|(?<!积)累(?!积|计)|焦虑|压力|失落|委屈|心情(?:不好|很差|糟)|不开心|害怕|担心|\b(?:sad|upset|tired|exhausted|anxious|worried|stressed|scared|awful|rough day|lonely)\b/i;
 const forMe =
   /帮我|替我|给我(?!一份)|帮忙(?!指)|麻烦你?|(?:^|[，,])(?:把|删|清|导出|注销|退出)|(?:删|清|注销|导|退)(?:一下|了?吧|了?呗)|\b(?:for me|please (?:delete|erase|wipe|clear|export|close|remove|log|sign)|(?:can|could|would) you (?:please )?(?:delete|erase|wipe|clear|export|close|remove|log|sign|shut))\b/i;
 const actions = new Set<ProductTopic>([
@@ -328,11 +335,195 @@ const actions = new Set<ProductTopic>([
   'close_account'
 ]);
 
+// ── Whether Momo is meant ─────────────────────────────────────────────────────────────────────────────────────
+// The rules read loose words, and “留着”, “记得” or “退出” belong to any life. So an answer needs one of two signs: Momo,
+// or what was said to it, is named; or the whole message is made of the words such a question is made of. A person, a
+// place or a name outside the lists (他, 户口, 拼多多) then keeps the written answer away without anybody foreseeing it.
+const named = [
+  /momo|这个?(?:app|软件|应用|产品)|你们|贵公司|贵司|你[这那](?:儿|里|边)|(?:跟|和|对)你.{0,4}(?:聊|说|讲|唠|拉|吐槽|打|写)(?:过)?的|(?:跟|和)你的(?:聊天|对话|消息)|你(?:长期)?(?:记|存)(?:的|着|住的|下来的|错|岔|反)|(?:让|叫|教|不想|想让|想要)你.{0,6}记|(?:换|改|调).{0,3}你的|你的?(?:说话|声音|音色|语气|名字|称呼|人设|性格|长期记忆|记忆)|(?:记|存)(?:到|在|进)长期记忆|登着你|(?:做|开发|研发|造|设计|发明)(?:了|出|的)?你(?!的)/,
+  /\bmomo\b|\bthis app\b|\byour (?:company|servers?|staff|team|employees|(?:long[- ]term )?memory|voice|name)\b|\byou guys\b|\b(?:stuff|things|what|everything|messages?|text) i(?:['’]ve| have)? (?:just |ever |been )?(?:told|tell|telling|sa(?:id|y)|type|sen[dt]|share) (?:to |with )?you\b|\b(?:chat\w*|talk\w*|conversations?|speak\w*) (?:to|with) you\b|\byou(?:['’]ve| have)? (?:got )?(?:know|ha(?:ve|d)|(?:remember|sav|stor)\w*|keep|kept|hold) (?:\w+ ){0,2}(?:on|about) me\b|\babout me\b.{0,30}\byou\b|\byou (?:remembered|saved|noted)\b|\b(?:made|built|created|developed|designed|owns|runs) you\b|\bare you (?:based on )?(?:chat)?gpt\b/
+] as const;
+const zhWords = `
+  请问 想问 想了解 麻烦 劳烦 帮忙 告诉 怎么 怎么样 怎样 咋 咋样 如何 哪 哪里 哪儿 哪些 哪类 哪种 哪边 哪家 什么
+  什么时候 啥 啥时候 谁 多久 多长 多少 几 能 能不能 能否 可以 可不可以 能够 会 会不会 是 是不是 是否 有 有没有 没
+  没有 不 吗 么 嘛 呢 呀 啊 吧 呗 哦 噢 哈 啦 喽 了 的 地 得 着 过 把 被 给 让 叫 对 跟 和 与 或 或者 还是 以及 在
+  到 从 向 往 用 拿 去 来 想 要 希望 需要 打算 准备 请 帮 替 一下 下 一 个 条 段 次 件 项 点 步 样 些 台 部 这 那 此
+  其他 其它 其中 另 另外 别 别的 所有 全部 全 一切 都 也 还 再 就 才 只 先 后 以后 之后 以前 之前 然后 现在 当前
+  目前 已经 刚 刚才 刚刚 一直 永久 永远 彻底 完全 单独 整个 统统 一键 自动 手动 直接 安全 具体 一般 平时 到底 究竟
+  真的 旧 新 老 原来 本来 某 每 又 很 太 好 大 我 我们 咱 咱们 咱俩 你 你们 它 自己 本人 关于 东西 内容 事 事情 app
+  软件 应用 产品 网站 网页 页面 界面 用户 账号 账户 帐号 帐户 号 密码 口令 恢复码 登 登录 登陆 登出 登入 登上 退
+  退出 下线 注销 注销掉 销户 销号 销毁 销掉 撤销 注册 绑定 解绑 设备 手机上 远程 踢 另一个手机 借朋友手机 朋友手机
+  别的手机 其他手机 旧手机 老手机 那台手机 这台手机 哪些手机 另一台电脑 别的电脑 其他电脑 旧电脑 那台电脑 这台电脑
+  哪台电脑 设 设置 设定 入口 按钮 按 菜单 选项 开关 功能 列表 步骤 流程 方法 方式 办法 渠道 地方 位置 操作 弄 搞 整
+  办 找 找回 找到 找不到 看 看到 看得到 看不到 看见 查 查看 读 翻 聊 聊天 对话 会话 消息 历史 记录 数据 资料 信息
+  隐私 个人 文件 文档 备份 副本 拷贝 份 导 导出 下载 打包 存 保存 保留 保管 存储 储存 留 搁 放 删 删除 清 清空 清除
+  清掉 清理 抹 干净 去掉 移除 消失 不见 记 记忆 长期 长期记忆 记住 记得 记着 记错 记下来 忘 忘掉 忘记 想不起
+  想不起来 改 更改 更新 更换 更正 修改 修正 换 重置 重设 重新 编辑 调 调整 选 纠正 错 有误 过时 开 打开 开启 启用
+  激活 关 关闭 关掉 停 停用 停止 禁用 禁止 取消 语音 录 录音 音频 声音 音色 嗓音 说 说话 讲 话 发 发送 打字 字 输入
+  写 传 分享 卖 公司 第三方 外部 服务 服务商 服务器 厂商 接收 接收方 接口 云 云端 本地 本机 数据库 工作人员 员工
+  管理员 后台 人工 真人 别人 有人 其他人 团队 官方 客服 训练 模型 ai 语料 改进 优化 名字 名称 称呼 昵称 语气 性格
+  人设 风格 自定义 投诉 举报 反馈 意见 建议 反映 问题 联系 期限 年限 时间 过期 到期 天 月 年 掉 里 上 下来 出来 进来
+  中 内 于 并 儿 多 可 性 谢谢 不好意思 冒昧 应该 要是 如果 当 走什么流程 国家 机房 落 最后 处理 交给 转给 经过 单位
+  喜好 生日 权限 悄悄话 偷看 后台的人 开发 背后 按住 说完 藏 指个路 简单 定期 死活 好几次 真 公用 用完 切换 状态
+  管理 一件 一条 这种 一股脑 留下 唠 拉 参与 参不参与 调教 数据集 问 继续 剩 原声 算法 好像 范围 输 单条 哪个键
+  对话框 电脑上 手里 手上 带走 存成 岔 记岔 进 登进 登不进来 一干二净 哎呀 记不起来 记不起 这边 那边 哪几家 谁家
+  打的 长点记性 记性 失效 丢 找谁 几台 只有 除了 吐槽 不爽 旁人 收费 免费 价格 多少钱 钱 花钱 付费 用的 哪家公司 做
+  会员 学生优惠 版本 发布 上线 下次`;
+const enWords = `
+  a an the this that these those it its i i'm i'd i've i'll me my mine we our us you you're you've you'd your yours
+  one any anything all every everything each some something single individual specific particular certain other
+  another else both of in on at to from for with without about into off out over up down back again by as if when
+  once while after before than then so and or but not no don't doesn't didn't can can't cannot could couldn't would
+  will won't shall may might must do does did done is isn't are aren't was were be been being am has have had having
+  get got getting want wanted need like let make take put give use go please pls thank thanks kindly hey hi hello ok
+  okay there here where what who whose which how how's what's where's who's there's it's possible able way option
+  setting menu page screen button switch toggle flip link section place somewhere anywhere find show see look check
+  tell know wonder just only still currently now today already later ever never always actually really exactly fully
+  completely entirely absolutely permanently properly safely forever good new old previous past earlier current
+  latest same different first period policy step process momo app account password passcode passphrase recovery code
+  log login logout sign signin signout session device remote remotely kick registration chat chatting conversation
+  message history thread text type say said write wrote told send sent talk word stuff thing data info information
+  detail record content personal private privacy file copy format export download downloadable save store storage
+  storing keep kept hold retain retention expire expiry delete deletion deleting erase erasing wipe wiping clear
+  remove removing purge rid gone disappear vanish close closing deactivate cancel shut terminate unregister memory
+  memories memorize memorized remember forget forgetting forgot forgotten fact wrong incorrect incorrectly mistake
+  outdated fix correct edit change changing update updating set reset pick choose turn enable disable activate stop
+  stopping pause feature voice audio recording recorded clip note sound name rename call style tone personality
+  company companies vendor provider service server cloud locally local staff employee team anyone anybody someone
+  somebody people person human read reading access view train training model ai complaint complain feedback report
+  suggestion contact support long term long-term auto week month year time lose lost location list besides receive
+  share sharing third party parties price pricing cost premium plan version release date days sort kind category
+  categories pass through outside forward forwarded peek speech turned speaking start seem rather memorizing opt tap
+  press bit rest losing logged logging recover locked because slip mind whole official channel cancelling cancelled
+  end customize feed dataset smart smarter fine tune tuning pardon ask firm business businesses handed whether
+  member load loads guide amend sorry terribly own bot running run big behind much investor founder hiring right
+  live between switched many around instead hang dear honestly think teach learn happen machine easy most more
+  nobody lots based gpt llm language made owned free charge`;
+const listed = (text: string) => text.trim().split(/\s+/);
+// Longest first, so that 设备 is not read as 设 and something unknown.
+const zhWord = new RegExp(
+  listed(zhWords)
+    .sort((a, b) => b.length - a.length)
+    .join('|'),
+  'g'
+);
+const enWord = new Set(listed(enWords));
+// The bare word may be anybody's phone. “My other phone” is where Momo is still logged in.
+const enOther =
+  /\b(?:other|old|lost|another|which|what|second) (?:phone|device|tablet|laptop|computer)s?\b|\bon my (?:phone|tablet|computer)\b|\bwhat should i do\b/g;
+const isListed = (word: string) =>
+  enWord.has(word) ||
+  ["'s", 's', 'es', 'd', 'ed', 'ing'].some(end => word.endsWith(end) && enWord.has(word.slice(0, -end.length)));
+// What is said besides the question.
+const besides = (compact: string, language: 0 | 1) =>
+  language
+    ? (
+        compact
+          .replace(enOther, ' ')
+          .replaceAll('’', "'")
+          .match(/\p{L}[\p{L}\p{N}']*|\d{3,}/gu) ?? []
+      )
+        .filter(word => !isListed(word))
+        .join(' ')
+    : compact.replace(zhWord, ' ').replace(/[^\p{L}\p{N}]+|(?<!\d)\d{1,2}(?!\d)/gu, '');
+// Deleting, closing or taking along everything is also how people leave, and no list tells every farewell. So these four
+// go by the shape of the message. Greetings aside, every clause has to be about the account or what was said here, in the
+// few words such a request is made of. “我” may own it or want it done and is never what is deleted. Anything more about
+// the speaker, a mood or a reason included, goes to the reply model, which can point at the same answers.
+const leaving = new Set<ProductTopic | 'unknown'>(['erase_chat', 'erase_all', 'close_account', 'export']);
+const alternatives = (source: string) =>
+  listed(source)
+    .sort((a, b) => b.length - a.length)
+    .join('|');
+// Taken out one by one, never matched as a whole, so that a repeated word cannot make this slow.
+const courtesy = [
+  /你好|嗨|哈喽|momo|请问|麻烦|劳驾|劳烦|拜托|帮个?忙|谢谢|谢啦|多谢|感谢|辛苦|不好意思|打扰|冒昧|想?问|对了|那个|嗯|哎|急|好吗|好不好|可以吗|行吗|行不行|一下|一句|[你啊呀哦呢了吧哈]/g,
+  /\b(?:hi|hello|hey|there|momo|please|pls|thanks?|thank you|so much|a lot|in advance|sorry|to (?:ask|bother)(?: you)?|excuse me|ok(?:ay)?|quick question|if (?:you would|you['’]d) be so kind|if (?:possible|you can))\b/g
+] as const;
+// What there is to delete, close or take along. What Momo holds and what was said to it count, a bare “一切” does not.
+const owned = [
+  new RegExp(
+    '你(?:这里|这儿|这边|那里|那儿|那边|手里)?(?:存|记|保存|记录|收集|留|知道|掌握)(?:着|下|住|过|了|得)?的?(?:关于)?(?:我的?)?(?:所有|全部|那些)?(?:东西|内容|事情?|一切)|关于我的(?:所有|全部)?(?:东西|内容|事情?|一切)|' +
+      '(?:我|咱俩|咱们|我们)?(?:昨天|前天|刚才|刚刚|刚|上次|之前|以前)?(?:(?:跟|和|对|在)你(?:这里|这儿)?)?(?:聊|说|讲|唠|发|打|写)(?:过|了)?的(?:那些|这些|所有|全部)?(?:内容|话|东西|字|消息)?|' +
+      alternatives(
+        '聊天记录 聊天历史 聊天内容 聊天 对话框 对话 会话 历史消息 历史记录 历史 消息 记录 个人资料 个人数据 个人信息 数据 资料 信息 隐私 账号 账户 帐号 帐户 注册 号'
+      ),
+    'g'
+  ),
+  new RegExp(
+    [
+      "(?:every(?:thing)?(?: last)?(?: bit| thing)?|anything|all|what|whatever|stuff|things|a file)(?: of)?(?: the| my)?(?: stuff| things| data| messages)? (?:that )?(?:i(?:['’]ve| have)? (?:ever |just )?(?:told|said|shared|written|wrote|typed|sent)(?: to| with)?(?: you| here)?|we(?:['’]ve| have)? (?:ever )?(?:said|talked about|discussed)|you(?:['’]ve| have)? (?:got |ever )?(?:have|know|hold|keep|kept|saved?|stored?|collected|remember)?(?: (?:on|about) me)|(?:stored|saved|kept) (?:on|about) me)",
+      "you(?:['’]ve| have)? (?:got|have|know|hold|keep|kept|saved?|stored?) (?:on|about) me",
+      '(?:chats?|conversations?|threads?|messages?|history|logs?|data|info(?:rmation)?|details|records?|accounts?|registration)(?: gone)?'
+    ]
+      .map(source => `\\b(?:${source})\\b`)
+      .join('|'),
+    'g'
+  )
+] as const;
+const leavingPhrases = [
+  /(?<=\s)(?:我|也|都|全)*不(?:想|想要|要)留?了?|一点|(?<=\s)都?不[剩留]|先?留着|能不能|可不可以|可以|能否|可否|是否|有没有|行不行|才能|怎么样|会怎么?样|会发生什么|(?<=[删清销关导掉除空了\s])(?:之后|以后|后)(?!面)|(?:它们?|数据|东西)?(?:就|也|都|还|真的)*会(?:不会)?(?:就|也|都|真的|彻底)*(?:消失|不见)(?:了|掉)?[吗么嘛]?|(?:帮|给|替|让|教|告诉)我|我(?=想|要|需要|希望|打算|准备|可以|能|该|应该|怎么|咋|如何|在哪|的|这|那|自己的|全部|所有|以前|之前|在(?:你|momo|这)|把)|自己的|不(?=$)|(?:到|在|从)?(?:手机|电脑|网页)上|到本地/g,
+  /\b(?:for (?:me|good)|(?:help|tell|show|give|send) me|let me know|with (?:me|you)|(?:can|could|do|may|might|would|if|when|once|after|how|where) i(?: (?:can|could|would|should|do|might))?|i(?: just| really)? (?:want|need|wish|(?:would|['’]d) (?:like|love))(?: to)?|i['’]d (?:like|love)(?: to)?|i(?:['’]m| am) (?:trying|looking|hoping) to|(?:does|do|will|would|is|are) (?:it|they|that)(?: all)?(?: (?:just|really|then))* (?:disappear|vanish|go away|gone)|what happens(?: to)?|get rid of|be so kind as to|as a file|at once|my own|on my (?:phone|computer))\b/g
+] as const;
+const leavingWords = [
+  new RegExp(
+    alternatives(
+      `请问 麻烦 请 你好 谢谢 momo app 软件 应用 网站 页面 界面 你们 你 咱俩 咱们 我们的 这里 这儿 这边 那里 那儿 那边 里面 里 上 中 怎么 怎样
+      如何 咋 咋样 哪里 哪儿 哪个 哪 什么 啥 多久 吗 么 嘛 呢 啊 呀 吧 呗 哦 噢 啦 了 的 地 得 着 过 把 将 给 跟 和 与 或 在 到 从 成 让 被 是
+      想要 想 要 需要 希望 打算 准备 能 会 有 可 删除 删掉 删 清空 清除 清理 清掉 清 抹掉 抹去 抹 移除 去掉 销毁 注销 销户 销号 销掉 销 撤销
+      停用 关闭 关掉 导出 导 下载 备份 打包 拷贝 保存 存 拿到 拿 要 带走 弄 搞 整 操作 处理 点 按 找不到 找 藏 掉 完 干净 下来 出来 出 来 下
+      全部 所有 全 都 统统 彻底 完全 永久 永久性 一键 一次性 一次 一起 单独 直接 自动 手动 一下 个人 完整 以前 之前 刚才 刚刚 过去 昨天 前天
+      上次 今天 最近 旧 老 某 那些 这些 哪些 那 这 段 条 次 个 些 份 部分 单个 单条 一 功能 入口 按钮 选项 设置 流程 步骤 方法 办法 方式 地方 位置
+      文件 副本 格式 文档 如果 要是 还 就 也 再 并 留下`
+    ),
+    'g'
+  ),
+  new Set(
+    listed(`a an the this that these those it its all any every bit each whole entire entirely absolutely completely permanently
+      fully old past previous earlier one some single specific particular certain of in on at to from for with into as and or
+      please kindly thanks thank you your my our hey hi hello ok momo app is are there there's where where's what what's how
+      how's which can could would may might do does be able possible any way ways option options button setting settings
+      menu page here link feature function tool process procedure steps step place section right directly now just simply quickly
+      get got have having make request find see need like delete deleting deleted erase erasing wipe wiping clear clearing
+      remove removing removed purge scrub close closing shut down deactivate cancel cancelling terminate unregister export
+      exporting download downloading downloadable save saving copy copies back up backup take file files format pdf csv json
+      chat conversation message account yesterday's today's personal so if then`)
+  )
+] as const;
+const leavingOp = [
+  /删|清|抹|移除|去掉|销|停用|关[闭掉]|导|下载|备份|打包|拷贝|存|拿|带走|弄|搞|整|操作|处理|怎么|怎样|如何|咋|哪|有没有|会.{0,6}(?:消失|不见|怎|发生)/,
+  /\b(?:delet\w*|eras\w*|wip\w*|clear\w*|remov\w*|purge|scrub|clos\w*|shut|deactivate|cancel\w*|terminate|unregister|export\w*|download\w*|sav\w*|cop(?:y|ies)|back ?up|take|how|where|which|what|disappear|vanish|go away|gone)\b/
+] as const;
+function onlyLeaves(compact: string, language: 0 | 1) {
+  let thing = false;
+  for (const clause of compact.split(language ? /[,.!?;:\n]+\s*|\s[-–—]+\s/ : /[,，。.!！?？;；:：、~～…\n]+/)) {
+    if (!clause.replace(courtesy[language], '').trim()) continue;
+    const named = clause.replace(owned[language], ' ');
+    thing ||= named !== clause;
+    if (named === clause && !leavingOp[language].test(clause)) return false;
+    const plain = named.replace(leavingPhrases[language], ' ');
+    const rest = language
+      ? (plain.replaceAll('’', "'").match(/\p{L}[\p{L}\p{N}']*|\d+/gu) ?? []).filter(word => !leavingWords[1].has(word))
+      : plain.replace(leavingWords[0], ' ').match(/[\p{L}\p{N}]+/gu);
+    if (rest?.length) return false;
+  }
+  // “怎么注销” names no account, and nothing else either.
+  return thing || (!language && /注销|销户|销号/.test(compact) && !/所有|全/.test(compact));
+}
+function meansMomo(topic: ProductTopic | 'unknown', compact: string, language: 0 | 1) {
+  if (leaving.has(topic)) return onlyLeaves(compact, language);
+  const mood = compact.replace(annoyed, ' ').replace(low, ' ').replace('今天', ' ');
+  return named[language].test(compact) || !besides(mood, language);
+}
+
+// “Momo, how do I …” calls it by name, which says nothing about what is asked.
+const calling =
+  /^(?:(?:hey|hi|hello|ok|嗨|你好|喂)[\s,，]*)?momo(?:\s*[,，.!！~～:：]+\s*|(?=你))|[,，]\s*momo(?=[?？.。!！~～\s]*$)/i;
 // Half a sentence (“换口令以后”) or something already done (“改完口令了”) starts like a request and is none.
 const aside = /(?:以后|之后|以前|之前|时候?|后)[。.…～~，,]*$|^[改换删导关开退清注设][完好].{0,12}了[。.！!…～~]*$/;
 
 function read(input: string) {
-  const text = input.normalize('NFKC').trim().toLowerCase().replaceAll('您', '你');
+  const text = input.normalize('NFKC').trim().toLowerCase().replaceAll('您', '你').replace(calling, '').trim();
   const language = /\p{Script=Han}/u.test(text) ? 0 : 1;
   const compact = language ? text : text.replace(/\s+/g, '');
   const has: Has = (...wanted) => wanted.every(idea => ideas[idea][language].test(compact));
@@ -340,10 +531,12 @@ function read(input: string) {
   const ordinary =
     !text ||
     text.length > 160 ||
-    farewell.test(text) ||
+    // Somebody in danger or saying goodbye needs a reply to that, not a list of steps.
+    inDistress(input) ||
     others[language].test(compact) ||
     companionship[language].test(compact) ||
-    (elsewhere[language].test(compact) && !aboutMomo[language].test(compact));
+    // “Telegram 怎么注销账号” is Chinese and the name in it is not.
+    ((elsewhere[language].test(compact) || elsewhere[1].test(text)) && !aboutMomo[language].test(compact));
   return { compact, language, has, ordinary } as const;
 }
 export function productQuestion(input: string): ProductQuestion | undefined {
@@ -355,6 +548,7 @@ export function productQuestion(input: string): ProductQuestion | undefined {
   const topic =
     done[language].test(compact) && !ordered ? undefined : rules.find(([, rule]) => rule(has, compact))?.[0];
   if (!topic && !unknown[language].test(compact)) return;
+  if (!meansMomo(topic ?? 'unknown', compact, language)) return;
   const feeling = annoyed.test(compact) ? 'annoyed' : low.test(compact) ? 'low' : undefined;
   return {
     topic: topic ?? 'unknown',
@@ -367,8 +561,8 @@ export function productQuestion(input: string): ProductQuestion | undefined {
 // model is then given the list of written answers and may name one by its number (see the companion prompt). Wide on
 // purpose: people have more ways to ask than rules can hold, and a wrong guess here only costs a few lines of prompt.
 const near = [
-  /记|忘|存|留|搁|保管|数据|资料|信息|隐私|聊天记录|对话|会话|删|清空|抹|销|导|备份|文件|退|登|账|帐|号|密码|口令|录|声|语音|训练|模型|机器|投诉|意见|反馈|告状|客服|公司|单位|第三方|服务器|软件|功能|设置|开关|按钮|哪个键|权限|后台|旁人|外人|瞅|偷看|momo|你们/,
-  /\b(?:remember\w*|memor\w*|forget|hold on|hang on|sto(?:re|red|ring)|sav(?:e|ed|ing)|kept|keep|sit(?:ting)?|still be|data|privacy|private|info\w*|record\w*|chats?|conversations?|messages?|history|type|typed|delet\w*|eras\w*|clear|wipe\w*|export|download|copy|file|log\w*|sign\w*|account|password|passcode|voice|sound\w*|name|style|train\w*|learn|model|complain\w*|gripes?|feedback|support|compan(?:y|ies)|business(?:es)?|firms?|third part(?:y|ies)|servers?|app|feature|settings?|screen|button|switch|staff|people|peek|see|momo|get into)\b/
+  /记|忘|存|留|搁|保管|数据|资料|信息|隐私|聊天记录|对话|会话|删|清空|抹|销|导|备份|文件|退|登|账|帐|号|密码|口令|录|声|语音|训练|模型|机器|投诉|意见|反馈|告状|客服|公司|单位|第三方|服务器|软件|功能|设置|开关|按钮|哪个键|权限|后台|旁人|外人|瞅|偷看|接口|管理员|的聊天|打的字|跟你.{0,4}的|momo|你们/,
+  /\b(?:remember\w*|memor\w*|forget|hold on|hang on|sto(?:re|red|ring)|sav(?:e|ed|ing)|kept|keep|sit(?:ting)?|still be|data|privacy|private|info\w*|record\w*|chats?|conversations?|messages?|history|type|typed|delet\w*|eras\w*|clear|wipe\w*|export|download|copy|file|log\w*|sign\w*|account|password|passcode|voice|sound\w*|name|style|train\w*|learn|model|complain\w*|unhappy with|gripes?|feedback|support|compan(?:y|ies)|business(?:es)?|firms?|third part(?:y|ies)|servers?|app|feature|settings?|screen|button|switch|staff|people|peek|see|momo|get into)\b/
 ] as const;
 export function maybeAboutProduct(input: string) {
   const { compact, language, ordinary } = read(input);
@@ -381,7 +575,9 @@ const entry =
   /(?:点击?|打开|进入|前往|找到|选择|访问|去)[^。！？!?\n]{0,16}(?:设置|菜单|选项|按钮|页面|个人中心|隐私中心|帮助中心|官网|网站|应用商店)|(?:设置|菜单|个人中心|隐私中心|帮助中心)(?:里|中|页|界面)|(?:联系|咨询|拨打|致电|发邮件给?)[^。！？!?\n]{0,8}(?:客服|支持|团队|热线|邮箱|电话)|[\w.+-]+@[\w-]+\.\w+|https?:\/\/|\b(?:go to|open|tap|click|visit|find|under|in)\b[^.!?\n]{0,30}\b(?:settings?|menu|options?|button|page|profile|help cent(?:er|re)|website|privacy (?:tab|section))\b|\b(?:contact|email|call|reach out to)\b[^.!?\n]{0,20}\b(?:support|customer service|team|us)\b/i;
 const own: Idea[] = ['chat', 'strongData', 'memory', 'account', 'password', 'voice', 'complaint', 'persona'];
 export function namesAnEntry(input: string, draft: string) {
-  const { compact, language, has } = read(input);
-  const about = aboutMomo[language].test(compact) || (has('momo') && own.some(idea => has(idea)));
+  const { language, has } = read(input);
+  // Calling Momo by name counts here: an invented page is worse than one more “I am not sure”.
+  const about =
+    aboutMomo[language].test(input.normalize('NFKC').toLowerCase()) || (has('momo') && own.some(idea => has(idea)));
   return about && entry.test(draft);
 }
