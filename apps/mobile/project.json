@@ -1,0 +1,15 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "@meetmomo/momo-mobile",
+  "projectType": "application",
+  "targets": {
+    "lint": {},
+    "typecheck": { "dependsOn": ["^build"] },
+    "build": {
+      "options": {
+        "command": "expo export --platform ios --platform android --output-dir dist"
+      }
+    },
+    "test": { "dependsOn": ["^build"] }
+  }
+}

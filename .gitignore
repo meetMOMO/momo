@@ -17,3 +17,8 @@ test-results/
 
 .review-kits/
 __pycache__/
+# Expo writes these from app.config.ts
+apps/mobile/ios/
+apps/mobile/android/
+apps/mobile/.expo/
+apps/mobile/expo-env.d.ts
