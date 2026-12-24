@@ -13,7 +13,9 @@ export const memoryScopes = ['people', 'traits'] as const;
 export type MemoryScope = (typeof memoryScopes)[number];
 export type DeletionKey = FactKey | MemoryScope | 'all';
 export type Kind = 'normal' | 'safe' | 'crisis' | 'other' | 'fault';
-export type ProposalKind = 'event' | 'habit' | 'person' | 'trait';
+// `told` was said to a device in a room where anyone may speak (MOMO-US-624). It becomes facts once confirmed.
+export type ProposalKind = 'event' | 'habit' | 'person' | 'trait' | 'told';
+export type ToldProposal = { facts: { key: FactKey; value: string }[] };
 export type EventProposal = { title: string; date: string; replaces?: string };
 export type HabitProposal = { category: 'fewer_questions'; scope: 'everyday_sharing' };
 // Relations to the user only, never between other people. A pet is listed apart and is not a person.
@@ -314,6 +316,8 @@ export type Devices = {
   trial?: true;
   // Who hears a device: `momo` itself or an outside service.
   receiver?: string;
+  // Long-term memory of the account. While it is off, no device may use or keep anything.
+  memory?: boolean;
   devices: DeviceRecord[];
 };
 // `external` is the reply model the operator configured with MOMO_REPLY_* (MOMO-US-408). The page only shows it: a
@@ -454,10 +458,11 @@ export type MemoryProposal = {
   | { kind: 'habit'; proposal: HabitProposal | null }
   | { kind: 'person'; proposal: PersonRecord | PersonChange | null }
   | { kind: 'trait'; proposal: TraitRecord | null }
+  | { kind: 'told'; proposal: ToldProposal | null; device?: string | null }
 );
 // MOMO-US-113: what waits for the user's decision, by category. Only `proposed` items count, the same ones the memory
 // page lists under "changes to review". `first` is the newest item of the category, where the notice leads to.
-export const reviewKinds = ['event', 'habit', 'person', 'trait'] as const;
+export const reviewKinds = ['event', 'habit', 'person', 'trait', 'told'] as const;
 export type ReviewKind = (typeof reviewKinds)[number];
 export type PendingReview = {
   total: number;
@@ -502,7 +507,7 @@ export type MemoryStatus = {
 export type Decision = {
   id: string;
   state: string;
-  proposal: EventProposal | HabitProposal | PersonRecord | PersonChange | TraitRecord | null;
+  proposal: EventProposal | HabitProposal | PersonRecord | PersonChange | TraitRecord | ToldProposal | null;
   revision: number;
 };
 

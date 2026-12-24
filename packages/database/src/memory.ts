@@ -92,6 +92,52 @@ export async function queueFacts(tx: Transaction, t: Source, list: Proposal[], a
   );
 }
 
+// What a device heard waits for the user, in one item per message (MOMO-US-624). Nothing here changes a saved fact:
+// neither its value nor its interval, and a withdrawal said to a device is not even proposed.
+type Told = { key: FactKey; item: string; value: string; from: string; until: string | null };
+export async function proposeTold(tx: Transaction, t: Source, list: Proposal[], at: Date) {
+  const facts = list.flatMap(({ key, item, value, validFrom, ends }): Told[] =>
+    value === null
+      ? []
+      : [
+          {
+            key,
+            item: item ?? '',
+            value,
+            from: (validFrom ?? at).toISOString(),
+            until: ends ? new Date(ends).toISOString() : null
+          }
+        ]
+  );
+  // What is saved already needs no decision.
+  const { rows } = await tx.execute<{ key: string; value: string }>(sql`select key,value from memory_items
+    where user_id=${t.user_id} and kind='fact' and state in ('pending','confirmed') and (valid_until is null or valid_until>${at})`);
+  const fresh = facts.filter(fact => !rows.some(({ key, value }) => key === fact.key && value === fact.value));
+  if (!fresh.length) return;
+  await tx.execute(sql`insert into memory_items(user_id,turn_id,source_no,kind,key,proposal,state,consent_version,data_version,created_at)
+    values (${t.user_id},${t.id},${t.source_no},'told','told',${JSON.stringify({ facts: fresh })}::jsonb,'proposed',${t.memory_version},${t.data_version},${at})
+    on conflict do nothing`);
+}
+// The user confirmed it. It becomes the same rows a typed message leaves, with the same source, so forgetting, exporting
+// and answering need no second path.
+export async function keepTold(
+  tx: Transaction,
+  t: { user_id: string; turn_id: string; source_no: number; consent_version: number },
+  proposal: unknown,
+  at: Date
+) {
+  for (const { key, item, value, from, until } of (proposal as { facts: Told[] }).facts) {
+    const later = sql`select min(valid_from) from memory_items where user_id=${t.user_id} and kind='fact' and key=${key} and item=${item} and source_no>${t.source_no}`;
+    await tx.execute(
+      sql`update memory_items set valid_until=least(valid_until,${from}::timestamptz) where user_id=${t.user_id} and kind='fact' and key=${key} and item=${item}
+        and source_no<${t.source_no} and (valid_until is null or valid_until>${from}::timestamptz)`
+    );
+    await tx.execute(sql`insert into memory_items(user_id,turn_id,source_no,kind,key,item,value,state,created_at,decided_at,valid_from,valid_until,consent_version)
+      values(${t.user_id},${t.turn_id},${t.source_no},'fact',${key},${item},${value},'confirmed',${at},${at},${from}::timestamptz,
+        least(${until}::timestamptz,(${later})),${t.consent_version}) on conflict do nothing`);
+  }
+}
+
 export type Fact = {
   fact_key: FactKey;
   item: string;
@@ -434,6 +480,8 @@ export async function buildContext(
     excludeFromHistory,
     keys: [...keys],
     proposals: enabled ? proposed : [],
+    // For a device that may keep things without being told what is already known (MOMO-US-624).
+    stated: proposed,
     corrections: corrected,
     retracted,
     lastCityCorrection,

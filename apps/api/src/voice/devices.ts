@@ -3,6 +3,8 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
 import { upgradeWebSocket } from '@hono/node-server';
+import { protection } from '@meetmomo/momo-contract';
+import { replyLanguage } from '@meetmomo/momo-core';
 import { sql, type Transaction } from '@meetmomo/momo-database';
 import type { DeviceBinding, DeviceRecord, Devices, DeviceSettings } from '@meetmomo/momo-contract';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
@@ -12,6 +14,8 @@ import { bearer, deviceSession, deviceToken } from '../chat/logins.js';
 import { loginLimiter } from '../chat/login-limit.js';
 import { authorized, Denied, type Session } from '../chat/store.js';
 import type { CallDesk } from './call.js';
+import { deviceControls, order } from './controls.js';
+import type { NoticeShelf } from './notices.js';
 import { connectionLimiter } from './socket.js';
 import { xiaozhiLine } from './xiaozhi.js';
 
@@ -40,8 +44,10 @@ const report = z.object({
   board: z.object({ type: plain(/^[\w.+-]{1,64}$/) }).catch({ type: null })
 });
 
-export function deviceRoom(engine: Engine, setup: DeviceSetup, now = () => Date.now()) {
+export function deviceRoom(engine: Engine, setup: DeviceSetup, shelf: NoticeShelf, now = () => Date.now()) {
   const { db } = engine;
+  // For real accounts nothing opens before every fixed notice was found on the disk (MOMO-US-623).
+  let open = setup.trial;
   const { key, origin } = setup;
   const waiting = new Map<string, Waiting>();
   const codes = new Map<string, string>();
@@ -85,6 +91,15 @@ export function deviceRoom(engine: Engine, setup: DeviceSetup, now = () => Date.
 
   return {
     setup,
+    shelf,
+    get open() {
+      return open;
+    },
+    async prepare() {
+      const missing = await shelf.missing();
+      open = setup.trial || !missing.length;
+      return missing;
+    },
     // GET or POST <address>: the settings of one device.
     async settings(address: string | undefined, client: string | undefined, body: unknown) {
       const hardware = identity(address, client);
@@ -121,6 +136,7 @@ export function deviceRoom(engine: Engine, setup: DeviceSetup, now = () => Date.
 
     // POST /devices. Every reason a code cannot be used gives the same answer.
     async bind(s: Session, { code, name, receiver }: DeviceBinding): Promise<{ id: string }> {
+      if (!open) throw new Denied(503);
       if (receiver !== hearsWith(engine)) throw new Denied(409);
       guesses.take(s.user);
       const hardware = codes.get(code);
@@ -144,21 +160,25 @@ export function deviceRoom(engine: Engine, setup: DeviceSetup, now = () => Date.
     },
     async list(s: Session): Promise<Devices> {
       const receiver = hearsWith(engine);
-      const devices = await authorized(
+      const { memory, devices } = await authorized(
         db,
         s,
-        async tx =>
-          (
+        async (tx, a) => ({
+          memory: a.memory,
+          devices: (
             await tx.execute<DeviceRecord>(sql`select d.id,l.name,d.board,d.firmware,d.bound_at,l.last_used,d.recall,d.remember,
               d.heard_by is distinct from ${receiver ?? null} as outdated
               from devices d join login_sessions l on l.id=d.id where d.user_id=${s.user} order by d.bound_at,d.id`)
-          ).rows,
+          ).rows
+        }),
         'share'
       );
       return {
-        address: `${origin}/api/device/`,
+        // Without it nothing can be linked. What was linked can still be renamed and unlinked.
+        ...(open ? { address: `${origin}/api/device/` } : {}),
         ...(setup.trial ? { trial: true as const } : {}),
         ...(receiver ? { receiver } : {}),
+        memory,
         devices
       };
     },
@@ -198,9 +218,39 @@ async function open(tx: Transaction, session: Session): Promise<Opened> {
 }
 
 // The addresses the firmware knows. They answer to a device and to nobody's login.
+// What a device says on its own, before an answer: once that it is an AI, and after every two hours without a real pause
+// that a rest would be good (MOMO-US-623, with the limits of MOMO-US-013).
+function reminders(engine: Engine, shelf: NoticeShelf) {
+  const introduced = new Set<string>();
+  const stretches = new Map<string, { last: number; next: number }>();
+  const interval = protection.restIntervalMinutes * 60_000;
+  const gap = protection.restGapMinutes * 60_000;
+  return async (session: Session, text: string) => {
+    const language = replyLanguage(text);
+    const at = engine.clock().getTime();
+    const stretch = stretches.get(session.user);
+    const going = stretch && at - stretch.last <= gap && at >= stretch.last;
+    const due = going && at >= stretch.next;
+    if (stretches.size > 10_000) for (const [user, { last }] of stretches) if (at - last > gap) stretches.delete(user);
+    stretches.set(session.user, { last: at, next: going ? (due ? at + interval : stretch.next) : at + interval });
+    if (!introduced.has(session.id)) {
+      const first = await authorized(engine.db, session, tx =>
+        tx.execute(
+          sql`update devices set introduced_at=clock_timestamp() where id=${session.id} and user_id=${session.user} and introduced_at is null`
+        )
+      );
+      introduced.add(session.id);
+      if (first.rowCount) return shelf.say('intro', language);
+    }
+    if (due) return shelf.say('rest', language);
+  };
+}
+
 export function deviceRoutes(engine: Engine, room: DeviceRoom, desk: CallDesk) {
   const app = new Hono<{ Variables: { device: Opened } }>();
   const mayConnect = connectionLimiter();
+  const { shelf } = room;
+  const remind = reminders(engine, shelf);
   app.onError((error, c) => {
     if (error instanceof Denied) return c.json({ error: 'unavailable' }, error.status);
     if (error instanceof SyntaxError) return c.json({ error: 'invalid_request' }, 400);
@@ -208,8 +258,10 @@ export function deviceRoutes(engine: Engine, room: DeviceRoom, desk: CallDesk) {
     logger.warn('device_request_failed', { error: errorCode(error) });
     return c.json({ error: 'unavailable' }, 503);
   });
-  app.use('*', bodyLimit({ maxSize: 16 * 1024, onError: c => c.json({ error: 'too_large' }, 413) }));
-  app.use('*', async (c, next) => {
+  app.use('/api/device/*', bodyLimit({ maxSize: 16 * 1024, onError: c => c.json({ error: 'too_large' }, 413) }));
+  // Only these addresses: the program that mounts this answers others too.
+  app.use('/api/device/*', async (c, next) => {
+    if (!room.open) throw new Denied(503);
     c.header('Cache-Control', 'no-store');
     await next();
   });
@@ -236,7 +288,22 @@ export function deviceRoutes(engine: Engine, room: DeviceRoom, desk: CallDesk) {
     upgradeWebSocket(c => {
       const { session, heardBy } = c.get('device') as Opened;
       const version = Number(c.req.header('Protocol-Version') ?? 1);
-      return xiaozhiLine(desk, session, { agreed: heardBy, limits: deviceLimits(session) }, { version });
+      const control = deviceControls();
+      return xiaozhiLine(
+        desk,
+        session,
+        {
+          agreed: heardBy,
+          limits: deviceLimits(session),
+          opening: text => remind(session, text),
+          async command(text) {
+            const wanted = order(text);
+            return wanted && shelf.say(await control.obey(wanted), replyLanguage(text));
+          },
+          notice: reply => shelf.forReply(reply)
+        },
+        { version, control }
+      );
     })
   );
   return app;

@@ -102,7 +102,7 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
             or (kind='fact' and (key=${d.fact_key}
               or (${d.fact_key}='color' and key='preference' and value in ('蓝色','绿色'))
               or source_no=any((select extras from deletions where id=${d.id})::int[])))
-            or (kind in ('event','habit') and source_no=any((select sources from deletions where id=${d.id})::int[]))))
+            or (kind in ('event','habit','told') and source_no=any((select sources from deletions where id=${d.id})::int[]))))
             or corrected_by in (select t.id from turns t join deletions x on x.id=${d.id} where t.user_id=${user} and t.source_no=any(x.sources)))`
         );
         // People and traits: the chosen kind or item, then whatever rested on the removed messages.

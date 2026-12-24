@@ -55,8 +55,8 @@ export type CallOptions = {
   limits?: (tx: Transaction) => Promise<Limits>;
   // Takes a sentence that is an instruction for the device and not a message. Returns what to say about it.
   command?: (text: string) => Promise<Notice | undefined>;
-  // Said before the first reply, for instance that this is an AI.
-  opening?: () => Promise<Notice | undefined>;
+  // Said before the answer when it is due: that this is an AI, or that it is time for a rest.
+  opening?: (text: string) => Promise<Notice | undefined>;
   // The recording of a reply that is a fixed notice. Without it such a reply is only shown.
   notice?: (reply: Replied) => Promise<Notice | undefined>;
 };
@@ -93,7 +93,6 @@ function startCall(
   let heldLength = 0;
   let waiting = 0;
   let queue = Promise.resolve();
-  let opened = false;
   const read = opusReader();
   const write = opusWriter();
   const started = performance.now();
@@ -235,8 +234,7 @@ function startCall(
     if (!/[\p{L}\p{N}]/u.test(text)) return sink?.problem('no_speech');
     if (text.length > 2000) return sink?.problem('text_too_long');
     const message = crypto.randomUUID();
-    const opening = opened ? undefined : await options.opening?.();
-    opened = true;
+    const opening = await options.opening?.(text);
     if (opening) await say(message, opening);
     sink?.heard(message, text);
     const handled = await options.command?.(text);

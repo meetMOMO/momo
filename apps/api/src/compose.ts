@@ -7,6 +7,7 @@ import { webhook } from './chat/escalation.js';
 import { greet } from './chat/greetings.js';
 import { callDesk, type CallDesk } from './voice/call.js';
 import { deviceRoom, deviceRoutes } from './voice/devices.js';
+import { noticeShelf, noticeTexts } from './voice/notices.js';
 import { chatRoutes } from './chat/routes.js';
 import { hearsWith, mlxSpeakerEmbedding, mlxTranscribe, selfHostedTranscribe } from './chat/local-voice.js';
 import { createEngine, startRunner, type Engine } from './chat/engine.js';
@@ -105,10 +106,20 @@ export function composeApi(app: Hono, db: Database, config: Config) {
       return;
     }
     const desk = callDesk(engine, wake);
-    const room = deviceRoom(engine, { key, origin: setup.origin, trial });
+    const texts = noticeTexts(engine.support?.region ?? 'unknown', engine.support?.line, engine.hosted);
+    const room = deviceRoom(engine, { key, origin: setup.origin, trial }, noticeShelf(texts, setup.notices));
     desks.push(desk);
     app.route('/', deviceRoutes(engine, room, desk));
-    logger[trial ? 'warn' : 'info']('devices_open', { mode: setup.mode });
+    void room.prepare().then(missing => {
+      if (missing.length)
+        logger.warn('device_notices_missing', {
+          missing: missing.map(({ language, id }) => `${language}/${id}`).join(' '),
+          hint: 'node apps/api/dist/voice/record.js --list'
+        });
+      logger[room.open && !trial ? 'info' : 'warn'](room.open ? 'devices_open' : 'devices_closed', {
+        mode: setup.mode
+      });
+    });
     return room;
   }
 

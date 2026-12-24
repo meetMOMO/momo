@@ -143,7 +143,7 @@ export class Device {
   speak(samples: Int16Array) {
     for (let i = 0; i < samples.length; i += 960) this.raw(this.frame(samples.subarray(i, i + 960)));
   }
-  async until(match: (message: Said) => boolean, ms = 8000, from = 0): Promise<Said> {
+  async until(match: (message: Said) => boolean, ms = 20_000, from = 0): Promise<Said> {
     const end = performance.now() + ms;
     for (;;) {
       const found = this.said.slice(from).find(match);

@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import type { TestContext } from 'node:test';
 import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
-import { asUser, isLocalUser } from '@meetmomo/momo-database';
+import { asUser, isLocalUser, sql } from '@meetmomo/momo-database';
 import type { ExternalSpeech } from '@meetmomo/momo-llm';
 import { createEngine, executeTurn, type Engine } from '../dist/chat/engine.js';
 import { createAccount } from '../dist/chat/local-account.js';
@@ -13,14 +13,23 @@ import { chatRoutes } from '../dist/chat/routes.js';
 import { claim } from '../dist/chat/store.js';
 import { callDesk } from '../dist/voice/call.js';
 import { deviceRoom, deviceRoutes } from '../dist/voice/devices.js';
+import { noticeShelf, noticeTexts } from '../dist/voice/notices.js';
 import { voiceSockets } from '../dist/voice/socket.js';
-import { Device } from './device.ts';
+import { Device, type Said } from './device.ts';
 import { asTest, fixture } from './fixture.ts';
 import { babble, wavFile } from './voice-sound.ts';
 
 // A whole server on this machine: the page's routes, the device's addresses, a listening service that returns what the
 // test tells it, and a reading service that hums.
-export async function deviceLab(t: TestContext, { replyMs = 1200, trial = true } = {}) {
+export async function deviceLab(
+  t: TestContext,
+  {
+    replyMs = 1200,
+    trial = true,
+    notices = undefined as string | undefined,
+    prepare = undefined as ((engine: Engine) => void) | undefined
+  } = {}
+) {
   const { db, provider } = await fixture(t);
   provider.localModel = 'fixture';
   const engine: Engine = createEngine(db, provider, isLocalUser);
@@ -66,7 +75,11 @@ export async function deviceLab(t: TestContext, { replyMs = 1200, trial = true }
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const clock = { offset: 0 };
   const desk = callDesk(engine, run);
-  const room = deviceRoom(engine, { key, origin, trial }, () => Date.now() + clock.offset);
+  prepare?.(engine);
+  const fixed = noticeTexts(engine.support?.region ?? 'unknown', engine.support?.line, engine.hosted);
+  const shelf = noticeShelf(fixed, notices);
+  const room = deviceRoom(engine, { key, origin, trial }, shelf, () => Date.now() + clock.offset);
+  await room.prepare();
   app.route('/', deviceRoutes(engine, room, desk));
   app.route('/api/local', chatRoutes(engine, { local: true, key }, run, room));
   const devices: Device[] = [];
@@ -102,13 +115,16 @@ export async function deviceLab(t: TestContext, { replyMs = 1200, trial = true }
     const bind = (code: string, name = '客厅', receiver = 'momo') =>
       request('/devices', 'POST', { code, name, receiver, understood: true });
     // A device on the table, linked and connected once.
-    async function linked(name = '客厅') {
+    async function linked(name = '客厅', introduced = true) {
       const device = plug();
       const { activation } = await device.check();
       const bound = await bind(activation!.code, name);
       assert.equal(bound.status, 201);
       await device.check();
-      return { device, id: (await bound.json()).id as string };
+      const { id } = await bound.json();
+      // Heard the introduction already (MOMO-US-623), unless the test is about that.
+      if (introduced) await query(sql`update devices set introduced_at=clock_timestamp() where id=${id}`);
+      return { device, id: id as string };
     }
     return { user, name, request, query, speechOn, bind, linked };
   }
@@ -119,3 +135,20 @@ export async function deviceLab(t: TestContext, { replyMs = 1200, trial = true }
   }
   return { db, engine, provider, origin, clock, desk, room, heard, texts, spoken, speech, account, plug, key };
 }
+
+// One sentence with the button held, up to the end of its answer. Something said before the answer, such as the
+// introduction, comes earlier than the words that were heard.
+export async function ask(device: Device, texts: string[], said: string) {
+  const from = device.said.length;
+  device.sound = [];
+  texts.push(said);
+  device.listen('manual');
+  device.speak(babble(500));
+  device.release();
+  await device.until(({ type }) => type === 'stt', 20_000, from);
+  const heard = device.said.findIndex(({ type }, i) => i >= from && type === 'stt');
+  await device.until(({ type, state }) => type === 'tts' && state === 'stop', 20_000, heard);
+  return device.said.slice(from);
+}
+export const shown = (messages: Said[]) =>
+  messages.filter(({ type, state }) => type === 'tts' && state === 'sentence_start').map(({ text }) => text!);

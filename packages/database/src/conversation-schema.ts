@@ -356,7 +356,7 @@ export const attempts = pgTable(
 // and one projection. A fact is extracted at commit and confirmed by the worker; an event, habit, person or
 // trait is proposed after the conversation and decided by the user (MOMO-EPIC-005 adds people and traits).
 // Kind-specific columns stay null for other kinds. Only rows the rules below allow take part in replies.
-export const memoryKinds = ['fact', 'event', 'habit', 'person', 'trait'] as const;
+export const memoryKinds = ['fact', 'event', 'habit', 'person', 'trait', 'told'] as const;
 const factStates = sql.raw(`'pending','confirmed','blocked','ended'`);
 const proposalStates = sql.raw(`'proposed','confirmed','rejected','withdrawn','ended','superseded','blocked'`);
 const ownsMemory = sql`user_id = nullif(current_setting('momo.user_id', true), '')`;
@@ -432,7 +432,7 @@ export const memoryItems = pgTable(
       .on(t.userId, t.key)
       .where(sql`kind = 'trait' and state in ('collecting','proposed','confirmed')`),
     index('memory_subject').on(t.subjectId),
-    check('memory_kind', sql`${t.kind} in ('fact','event','habit','person','trait')`),
+    check('memory_kind', sql`${t.kind} in ('fact','event','habit','person','trait','told')`),
     check(
       'memory_state',
       sql`(${t.kind} = 'fact' and ${t.state} in (${factStates}) and ${t.validFrom} is not null) or (${t.kind} <> 'fact' and ${t.state} in (${proposalStates})) or (${t.kind} = 'trait' and ${t.state} = 'collecting')`

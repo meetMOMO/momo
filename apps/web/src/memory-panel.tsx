@@ -96,6 +96,7 @@ const copy = {
     eventKind: '安排',
     rescheduleKind: '改期',
     habitKind: '交流习惯',
+    toldKind: (device?: string | null) => `${device ? `「${device}」` : '小智设备'}听到的，说话的人不一定是你`,
     habitText: '我分享日常小事时，回应一个细节后停下，不用问题结尾；我主动邀请时只问一个问题。',
     eventTitle: '内容',
     eventDate: '日期',
@@ -186,6 +187,7 @@ const copy = {
     eventKind: 'Plan',
     rescheduleKind: 'New date',
     habitKind: 'Conversation habit',
+    toldKind: (device?: string | null) => `Heard by ${device ? `“${device}”` : 'a device'}, maybe not from you`,
     habitText:
       'When I share everyday moments, respond to one detail and stop without a question. Ask one question only when I invite it.',
     eventTitle: 'What',
@@ -648,7 +650,9 @@ function Candidates({
       ? text.habitText
       : c.kind === 'event'
         ? `${c.proposal?.date ?? ''} · ${c.proposal?.title ?? ''}`
-        : (describeUnderstanding(c, understanding)?.describe ?? '');
+        : c.kind === 'told'
+          ? (c.proposal?.facts ?? []).map(({ key, value }) => `${text.names[key]}：${value}`).join('，')
+          : (describeUnderstanding(c, understanding)?.describe ?? '');
   const kind = (c: Candidate) =>
     c.kind === 'habit'
       ? text.habitKind
@@ -656,7 +660,9 @@ function Candidates({
         ? c.proposal?.replaces
           ? text.rescheduleKind
           : text.eventKind
-        : (describeUnderstanding(c, understanding)?.kind ?? '');
+        : c.kind === 'told'
+          ? text.toldKind(c.device)
+          : (describeUnderstanding(c, understanding)?.kind ?? '');
   const status = (c: Candidate) =>
     c.state === 'confirmed'
       ? c.expired

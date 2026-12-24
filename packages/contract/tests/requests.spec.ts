@@ -121,7 +121,8 @@ test('pending review counts only proposed items per category and names the first
       event: { count: 0, first: null },
       habit: { count: 0, first: null },
       person: { count: 0, first: null },
-      trait: { count: 0, first: null }
+      trait: { count: 0, first: null },
+      told: { count: 0, first: null }
     }
   });
   const list = [
@@ -140,7 +141,8 @@ test('pending review counts only proposed items per category and names the first
       event: { count: 2, first: 'e2' },
       habit: { count: 0, first: null },
       person: { count: 1, first: 'p2' },
-      trait: { count: 1, first: 't1' }
+      trait: { count: 1, first: 't1' },
+      told: { count: 0, first: null }
     }
   });
   // Handling one category leaves the others as they were.

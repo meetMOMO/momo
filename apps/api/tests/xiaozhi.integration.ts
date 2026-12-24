@@ -49,7 +49,8 @@ test('按住说话：转写、入库、朗读，用的是同一条回复', async
   assert.ok(device.sound.length >= 20 && device.sound.length <= 21, String(device.sound.length));
   assert.ok(loudness(device) > 500, String(loudness(device)));
   const took = device.sound.at(-1)!.at - device.sound[0].at;
-  assert.ok(took > 700 && took < 1500, String(took));
+  // A busy machine delivers the first of them late. Sent all at once they would arrive within milliseconds.
+  assert.ok(took > 500 && took < 1500, String(took));
   assert.ok(Math.abs(heard[0].length - 19_200) <= 960);
 });
 

@@ -1,0 +1,2 @@
+ALTER TABLE "memory_items" DROP CONSTRAINT "memory_kind";--> statement-breakpoint
+ALTER TABLE "memory_items" ADD CONSTRAINT "memory_kind" CHECK ("memory_items"."kind" in ('fact','event','habit','person','trait','told'));
