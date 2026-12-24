@@ -1,0 +1,790 @@
+{
+  "learned": {
+    "kept": {
+      "zh": [
+        "你长期记忆里都能记我些什么呀",
+        "请问Momo会记住用户哪些类型的信息",
+        "你记性里会存我的啥东西，生日喜好这些吗？",
+        "长期记忆一般记哪些内容",
+        "开了记忆以后，哪些事会被你记下来啊",
+        "我的工作啊家人啊这种，你会不会记到长期记忆里",
+        "想了解下，Momo能记的东西有哪几类",
+        "你都打算记我点啥"
+      ],
+      "en": [
+        "what kind of stuff can you remember about me long-term?",
+        "So what goes into your long-term memory of me",
+        "which details about me are you able to keep in memory",
+        "what sorts of things will you actually retain about me?",
+        "Is it just my name, or what else can your memory hold",
+        "list the categories of info Momo can memorize about users"
+      ]
+    },
+    "stored": {
+      "zh": [
+        "我跟你聊的这些东西都存在哪儿啊",
+        "请问用户数据是保存在什么地方的？",
+        "聊天记录是在我手机里还是在你们服务器上",
+        "你把我的资料放哪了",
+        "咱俩的对话存哪个国家的机房呀",
+        "Momo的数据库在哪，国内还是国外",
+        "我输入的内容，最后落在什么地方保存",
+        "是本地存储还是云端存的啊"
+      ],
+      "en": [
+        "where is my data stored?",
+        "Are my chats saved on my phone or on your servers",
+        "where do you guys keep everything I tell you",
+        "which country are your servers holding my chats in?",
+        "does my conversation history live locally or in the cloud",
+        "what's the physical location of the data you have on me"
+      ]
+    },
+    "retention": {
+      "zh": [
+        "聊天记录会保存多久啊",
+        "请问我的对话保留期限是多长时间",
+        "过了一年我现在说的话还在吗，你们留多久",
+        "你们会不会过段时间就自动清掉聊天内容",
+        "我今天发的消息能留到什么时候",
+        "Momo的聊天数据有没有保存年限",
+        "是永久保存还是几个月就没了，我说的是跟你的对话",
+        "这些记录你打算存几天呀"
+      ],
+      "en": [
+        "how long do you keep my chats?",
+        "Is there an expiry on the conversation history here",
+        "do old messages get auto-deleted after a while",
+        "what's your retention period for chat logs",
+        "will the stuff I told you last month still be saved next year?",
+        "how many days before my messages to Momo are wiped"
+      ]
+    },
+    "receivers": {
+      "zh": [
+        "我发的消息会传给哪些公司啊",
+        "请问聊天内容会发送给第三方服务吗，是哪几家",
+        "你背后调的是谁家接口，我的话会发过去不",
+        "我跟你说的话除了你们还有哪些平台能收到",
+        "Momo会把我的输入转给别的厂商处理吗",
+        "我打的字都经过哪些服务商",
+        "有没有把对话发给外部的AI公司呀",
+        "数据接收方有哪些"
+      ],
+      "en": [
+        "which companies receive my messages?",
+        "Do you send what I type to any third-party services",
+        "who else's servers do my chats pass through",
+        "is my text forwarded to some outside AI provider?",
+        "name the vendors that get a copy of what I say to you",
+        "when I hit send, where does it go besides Momo"
+      ]
+    },
+    "readers": {
+      "zh": [
+        "我们的聊天别人看得到吗",
+        "你们工作人员能不能偷看我跟你说的话",
+        "请问谁有权限查看我的对话记录",
+        "这些悄悄话会不会被后台的人看到啊",
+        "管理员那边是不是能翻我的聊天",
+        "我跟你吐槽的内容，除了我还有谁能看",
+        "开发Momo的人会读用户消息不",
+        "你跟我聊的东西有真人在看吗"
+      ],
+      "en": [
+        "can anyone at your company read my chats?",
+        "Who's able to see what I write to you",
+        "are our conversations private or can staff peek",
+        "do your employees ever look through users' messages?",
+        "is there a human reading along when I talk to you",
+        "could someone else view my Momo chat history"
+      ]
+    },
+    "recordings": {
+      "zh": [
+        "我发的语音你们会保存下来吗",
+        "请问录音文件会不会留存，又会给到谁",
+        "跟你语音聊天的声音有没有被录下来存着",
+        "我的声音录音会发给哪家公司啊",
+        "按住说话的那段音频，说完就删还是留着",
+        "Momo会不会偷偷存我的语音",
+        "语音输入的原声交给谁处理了",
+        "打语音的时候你们录音不"
+      ],
+      "en": [
+        "do you save my voice recordings?",
+        "Who gets the audio when I talk to you by voice",
+        "are the clips of me speaking stored anywhere",
+        "after speech is turned into text, is my audio kept?",
+        "does any outside service receive recordings of my voice",
+        "is Momo hanging on to what I said out loud, the sound file I mean"
+      ]
+    },
+    "memory_on": {
+      "zh": [
+        "长期记忆怎么打开啊",
+        "请问在哪里开启记忆功能",
+        "我想让你以后都记得我，要怎么设置",
+        "记忆开关在哪，我要开一下",
+        "怎样启用Momo的记忆呀",
+        "你现在不记事，咋让你能记住",
+        "长期记忆功能从哪儿激活",
+        "想把记忆打开，点哪里"
+      ],
+      "en": [
+        "how do I turn on long-term memory?",
+        "Where's the switch to enable memory",
+        "I want you to start remembering me, what do I do",
+        "how can I activate your memory feature",
+        "memory seems to be off, how do I switch it back on?",
+        "what setting lets you remember things between chats"
+      ]
+    },
+    "memory_off": {
+      "zh": [
+        "长期记忆怎么关掉",
+        "请问如何停用记忆功能？",
+        "我不想你再记新东西了，在哪设置",
+        "记忆开关怎么关啊",
+        "能让Momo别记我的事吗，从哪里关",
+        "不想要你的记忆功能了，咋整",
+        "怎样禁止你继续长期记录我的个人信息到记忆里",
+        "把记忆关闭的入口在哪"
+      ],
+      "en": [
+        "how do I turn off long-term memory?",
+        "Where can I disable the memory thing",
+        "I'd rather you stop memorizing stuff about me, how",
+        "how to switch memory off for Momo",
+        "is there a way to opt out of you remembering me?",
+        "what do I tap so you don't retain anything new about me"
+      ]
+    },
+    "erase_all": {
+      "zh": [
+        "帮我把数据全删了",
+        "我想清除在Momo的所有数据，怎么操作",
+        "请问怎样一键抹掉我全部的信息啊",
+        "把关于我的一切都删干净吧",
+        "我要彻底清空我在你这儿的资料，账号先留着",
+        "所有数据删除的功能在哪",
+        "你那边存的我的东西，全部给我清掉",
+        "怎么才能让你这里一点我的数据都不剩"
+      ],
+      "en": [
+        "delete all my data",
+        "How can I wipe everything you have on me?",
+        "please erase every bit of my information",
+        "I want all of my data gone, how do I do it",
+        "can you purge everything stored about me",
+        "where's the option to remove all my data from Momo?"
+      ]
+    },
+    "erase_chat": {
+      "zh": [
+        "怎么删除跟你的聊天记录",
+        "帮我把这段对话删掉",
+        "请问历史消息能清空吗，在哪弄",
+        "刚才那个会话我不想留了，删一下",
+        "想把咱俩聊过的内容清掉，点哪里",
+        "这个对话框里的记录咋删啊",
+        "帮我清一下聊天历史呗",
+        "某一次聊天能单独删除吗"
+      ],
+      "en": [
+        "how do I delete this conversation?",
+        "clear our chat history for me",
+        "can I remove the old chats with you",
+        "is there a button to wipe the chat log?",
+        "please get rid of this thread",
+        "how would I erase one of our past conversations"
+      ]
+    },
+    "forget_one": {
+      "zh": [
+        "你记错了一件事，我要在哪里改",
+        "怎么让你忘掉某一条记忆啊",
+        "请问记住的内容能单独删一条吗",
+        "记忆列表里有个信息不对，怎么修正",
+        "Momo记的某件事我想抹掉，页面上怎么操作",
+        "要是你把我的喜好记岔了，我从哪儿纠正",
+        "能不能只去掉你记忆里的一项，在哪弄",
+        "想编辑你记下来的东西，入口在哪里呀"
+      ],
+      "en": [
+        "how do I make you forget one specific thing?",
+        "Where can I correct something you remembered wrong",
+        "can I delete a single memory without losing the rest",
+        "one of the facts you saved about me is outdated, how do I fix it?",
+        "is there a page to edit or remove individual memories",
+        "how can I get Momo to drop just one remembered detail"
+      ]
+    },
+    "export": {
+      "zh": [
+        "怎么导出我的数据",
+        "帮我把聊天记录导出来",
+        "请问能不能下载一份我在Momo的全部资料",
+        "我想备份咱俩的对话到电脑上，咋弄",
+        "数据导出功能藏在哪儿啊",
+        "帮我打包一下我的个人数据，我要下载",
+        "你记的东西和聊天内容可以存成文件带走吗",
+        "想拿到一份我的记录，有没有下载按钮"
+      ],
+      "en": [
+        "how can I export my data?",
+        "download my chat history for me",
+        "Can I get a copy of everything you have on me",
+        "is there an option to save my Momo data as a file?",
+        "please export all my conversations",
+        "how do I take my info with me in a downloadable format"
+      ]
+    },
+    "password": {
+      "zh": [
+        "口令怎么改",
+        "请问在哪里修改密码呀",
+        "我想换个新口令，帮忙指个路",
+        "登录Momo的密码要怎么重新设一个，旧的我记得",
+        "改密码的地方在哪儿",
+        "现在的口令太简单了想换掉，咋操作",
+        "Momo账号能改口令吗",
+        "密码想定期换一下，设置里哪一项"
+      ],
+      "en": [
+        "how do I change my password?",
+        "Where do I update my passcode here",
+        "I'd like to set a new password for Momo",
+        "can I change the password on this account?",
+        "my current Momo password is too weak, how do I swap it",
+        "steps to reset my password while I'm still logged in"
+      ]
+    },
+    "lost_password": {
+      "zh": [
+        "密码忘了怎么办",
+        "我不记得口令了，登不进来了咋整",
+        "请问忘记密码能找回吗",
+        "口令丢了，还有办法进我的账号不",
+        "登录口令死活想不起来了",
+        "要是哪天把Momo密码忘光了该找谁",
+        "忘记口令以后怎么重置啊",
+        "输了好几次都不对，原来的密码我真忘了"
+      ],
+      "en": [
+        "I forgot my password, what now?",
+        "Can't remember my Momo passcode, help",
+        "is there any way to recover a lost password",
+        "locked out because I don't remember the password",
+        "how do I get back into my account if the passcode slips my mind?",
+        "there's no forgot-password link, what should I do"
+      ]
+    },
+    "complaint": {
+      "zh": [
+        "我要投诉Momo，去哪投",
+        "请问有意见反馈的地方吗",
+        "你刚才那样回答我很不满意，在哪能举报给你们公司",
+        "想给你们提个建议，怎么联系",
+        "Momo的反馈入口在哪里呀",
+        "用着不爽想吐槽给官方，有渠道吗",
+        "对你们产品有意见，找谁说",
+        "投诉你的话要走什么流程"
+      ],
+      "en": [
+        "how do I file a complaint about Momo?",
+        "Where can I send feedback on this app",
+        "who do I contact if I'm unhappy with you",
+        "is there somewhere to report a problem with Momo?",
+        "I want to give the team some feedback, how",
+        "what's the official channel for complaints about you"
+      ]
+    },
+    "close_account": {
+      "zh": [
+        "账号怎么注销",
+        "我想把Momo的账户删掉，不用了",
+        "请问注销账号在哪个页面",
+        "帮我注销一下吧",
+        "不打算用你了，账户怎么销掉",
+        "能把我这个号永久删除吗",
+        "注销功能咋找不到啊",
+        "Momo账号可以撤销注册不"
+      ],
+      "en": [
+        "how do I close my account?",
+        "I want to delete my Momo account",
+        "where's the option to deactivate my account for good",
+        "can you shut down my account?",
+        "what's the process for permanently cancelling my Momo registration",
+        "I'm leaving, how can I get my account removed"
+      ]
+    },
+    "logout": {
+      "zh": [
+        "怎么退出登录",
+        "请问登出按钮在哪儿",
+        "我想从当前账号下线，点哪里",
+        "咋退号啊",
+        "这台电脑是公用的，用完怎么退出我的账号",
+        "退出登陆在设置的什么位置呀",
+        "想切换到另一个账号，先怎么登出",
+        "退出登录要怎么弄啊，没看到按钮"
+      ],
+      "en": [
+        "how do I log out?",
+        "Where's the sign out button",
+        "I want to sign out of Momo on here",
+        "how can I log off this device I'm using now?",
+        "can't find where to log out of the app",
+        "what do I press to end my session"
+      ]
+    },
+    "devices": {
+      "zh": [
+        "手机丢了，怎么把那台上的Momo登出",
+        "请问能看到我账号在哪些设备登录着吗",
+        "怎么把另一个手机踢下线",
+        "旧手机上还登着你，远程退出行不行",
+        "账号好像在别人设备上登着，在哪查",
+        "有没有登录设备管理这种东西",
+        "之前借朋友手机登过忘了退，现在咋办",
+        "想把其他地方的登录状态全部下掉"
+      ],
+      "en": [
+        "my phone got stolen, how do I log it out of Momo?",
+        "Where can I see which devices are signed into my account",
+        "can I kick my other phone off remotely",
+        "is there a list of places my account is logged in?",
+        "how do I sign out all other sessions",
+        "I left Momo logged in on my old tablet, can I disconnect it from here?"
+      ]
+    },
+    "agent": {
+      "zh": [
+        "怎么给你改名字",
+        "请问在设置里哪里可以换Momo的声音",
+        "我想让你说话风格活泼一点，从哪调",
+        "能改你的称呼和语气吗，在哪弄",
+        "不喜欢Momo这个名字，想换一个，点哪里",
+        "你的音色能换成男声不，设置入口在哪",
+        "说话方式的设定在哪里修改啊",
+        "怎么自定义你的人设名称和嗓音"
+      ],
+      "en": [
+        "how do I change your name in settings?",
+        "Where can I pick a different voice for Momo",
+        "can I customize the way you talk",
+        "is it possible to rename Momo?",
+        "which menu lets me change your speaking style",
+        "I'd like you to sound different, where's the voice option"
+      ]
+    },
+    "training": {
+      "zh": [
+        "我的聊天会被拿去训练AI吗",
+        "请问用户对话用不用于模型训练",
+        "你们是不是拿我说的话喂大模型啊",
+        "我跟你聊的内容，会变成训练数据不",
+        "Momo会用我的消息来改进模型吗",
+        "我发的东西有没有被当语料",
+        "别是拿我们的聊天去调教AI吧？",
+        "对话数据参不参与算法训练"
+      ],
+      "en": [
+        "are my chats used to train AI models?",
+        "Do you train on what I tell you",
+        "is my data feeding some model's training",
+        "will my conversations end up in a training dataset?",
+        "does anyone use our chats to make the model smarter",
+        "is what I type here used for fine-tuning"
+      ]
+    }
+  },
+  "fresh": {
+    "kept": {
+      "zh": [
+        "姑娘，你这个长久记性，都能记住我哪些事儿啊",
+        "记忆范围，说一下",
+        "我挺好奇的，像我养了只狗、对花生过敏这类事，你是能长期记住的那种吗，还能记别的啥"
+      ],
+      "en": [
+        "Could you kindly tell me what sorts of personal things you are able to remember over time?",
+        "memory: what goes in it?",
+        "I ramble a lot about my garden and grandkids, so which of that can you actually hold on to?"
+      ]
+    },
+    "stored": {
+      "zh": [
+        "我这把年纪也不懂，我打的这些字到底搁在哪儿了",
+        "数据存哪",
+        "麻烦问一下，您这边把用户的信息保管在什么位置呢"
+      ],
+      "en": [
+        "Pardon me, where exactly is all my information being kept?",
+        "storage location?",
+        "so all these long stories I type to you, what machine do they end up sitting on"
+      ]
+    },
+    "retention": {
+      "zh": ["我上个礼拜跟你唠的嗑，你们给留到啥时候", "记录保留几天", "麻烦问下，聊天内容有没有到期删除这一说"],
+      "en": [
+        "For how many months do you hold on to a conversation, if I may ask?",
+        "chat retention period?",
+        "I'm just wondering whether what I wrote today will still be around years from now"
+      ]
+    },
+    "receivers": {
+      "zh": ["我说的话都转给哪些单位了", "第三方有谁", "想冒昧问一句，除了Momo自己，还有哪些公司会经手我的消息"],
+      "en": [
+        "May I ask which outside firms get to receive the messages I send here?",
+        "third parties?",
+        "I type all this to you, but which other businesses is it actually being handed to"
+      ]
+    },
+    "readers": {
+      "zh": [
+        "孩子，我跟你讲的这些，旁人瞅得见不",
+        "谁能看我聊天",
+        "不好意思问一下，贵公司的员工是否可以查阅我的对话呢"
+      ],
+      "en": [
+        "Dear, can other people peek at what I've been telling you?",
+        "who reads these chats?",
+        "Would you mind telling me whether any member of staff is able to view my messages?"
+      ]
+    },
+    "recordings": {
+      "zh": [
+        "我对着手机说话那个声儿，你们给存起来没有",
+        "录音留不留",
+        "我老爱发语音，一发就是一长串，这些音频最后都给谁了呀"
+      ],
+      "en": [
+        "When I talk instead of type, do you hang on to the sound of it, dear?",
+        "voice recordings kept?",
+        "I send loads of voice messages, so which company ends up with that audio"
+      ]
+    },
+    "memory_on": {
+      "zh": [
+        "咋能让你长点记性，以后别老忘了我是谁，在哪儿设",
+        "开记忆，在哪",
+        "您好，我想启用长期记忆这项功能，请问应该如何操作"
+      ],
+      "en": [
+        "Would you please show me how to enable the long-term memory feature?",
+        "enable memory how",
+        "I'm tired of reintroducing myself every time, where do I flip on the remembering"
+      ]
+    },
+    "memory_off": {
+      "zh": ["那个记事儿的功能我不要了，怎么给它停喽", "关记忆，在哪", "麻烦您告诉我一下，长期记忆要如何关闭呢"],
+      "en": [
+        "Could you please tell me the way to switch off long-term memory?",
+        "disable memory how",
+        "honestly it creeps me out a bit that you remember things, where do I shut that feature down"
+      ]
+    },
+    "erase_all": {
+      "zh": [
+        "我那些个东西，你给我一股脑儿全销了吧",
+        "全部数据，删除",
+        "麻烦您把我在这里留下的所有信息彻底清除掉，谢谢"
+      ],
+      "en": [
+        "Please be so kind as to erase absolutely all of the data you hold on me.",
+        "wipe all my data",
+        "I've had a think and I want every last thing you've got on me gone, chats, memories, the lot"
+      ]
+    },
+    "erase_chat": {
+      "zh": ["刚跟你唠的那些话，咋给抹了", "清空聊天记录", "您好，请问如何删掉某一段对话呢"],
+      "en": [
+        "Would you be able to delete our chat history for me, please?",
+        "delete this chat",
+        "I went on a bit of a rant just now, how do I get that conversation removed"
+      ]
+    },
+    "forget_one": {
+      "zh": [
+        "你记着我爱吃香菜，记反了，这一条在哪儿给改过来",
+        "单条记忆怎么删",
+        "请问记忆页面里能不能只修改其中某一项内容"
+      ],
+      "en": [
+        "Where might I amend a single detail you have remembered incorrectly?",
+        "remove one memory, how",
+        "you've got it stuck in your head that I still live in Leeds, is there a screen where I can fix just that"
+      ]
+    },
+    "export": {
+      "zh": ["我想把跟你聊的这些存一份到自己手里，咋整", "导出数据", "麻烦帮我把个人资料和对话打包下载一份，谢谢您"],
+      "en": [
+        "Might I have a downloadable copy of my data, please?",
+        "export chats",
+        "my daughter says I should keep a file of everything I've told you, how do I get one out"
+      ]
+    },
+    "password": {
+      "zh": ["口令我想换一个好记的，在哪儿弄", "改密码", "您好，我想更新一下我的登录口令，请问入口在哪里"],
+      "en": [
+        "Could you please guide me in updating my password?",
+        "change passcode",
+        "my grandson says my password is far too easy, so where do I go to pick a new one"
+      ]
+    },
+    "lost_password": {
+      "zh": [
+        "哎呀那个口令我给忘得一干二净了，可咋办",
+        "忘记密码了",
+        "不好意思，我的登录密码记不起来了，请问还有办法找回吗"
+      ],
+      "en": [
+        "I'm terribly sorry, I seem to have forgotten my password. What can be done?",
+        "forgot passcode",
+        "I wrote my Momo password on a scrap of paper and now the paper's gone and I haven't a clue what it was"
+      ]
+    },
+    "complaint": {
+      "zh": [
+        "你们这个软件我有话要说，上哪儿告状去",
+        "投诉渠道",
+        "您好，我想向Momo的运营方反映一些问题，请问通过什么方式"
+      ],
+      "en": [
+        "I should like to lodge a complaint about this app; where ought I to send it?",
+        "feedback link?",
+        "I've got a fair few gripes about how Momo works, who's the right person to hear them"
+      ]
+    },
+    "close_account": {
+      "zh": ["这个号我不要了，给我销户吧", "注销账号", "您好，我打算停用并删除我的账户，请问流程是怎样的"],
+      "en": [
+        "I would like to close my account, if you would be so kind.",
+        "delete account",
+        "I've enjoyed it but I'm done now, how do I shut the whole account down for good"
+      ]
+    },
+    "logout": {
+      "zh": ["用完了想退出去，按哪个键", "退出登录", "请问怎样才能安全地登出我的账号呢"],
+      "en": [
+        "How does one sign out, please?",
+        "log out where",
+        "I'm on the library computer and about to leave, how do I sign out of Momo here"
+      ]
+    },
+    "devices": {
+      "zh": [
+        "我那旧手机落在出租车上了，上头的Momo号咋给它退了",
+        "查看登录设备",
+        "麻烦问一下，能否让其他手机上的登录失效呢"
+      ],
+      "en": [
+        "Could you tell me which phones are currently signed in to my account?",
+        "log out other devices",
+        "I lost my mobile on the bus yesterday and I'm worried whoever finds it can get into my Momo"
+      ]
+    },
+    "agent": {
+      "zh": ["我想给你换个称呼，在哪个地方改", "换声音设置", "您好，请问设置里能否调整您的说话风格呢"],
+      "en": [
+        "Where in the settings might I give you a different name?",
+        "change voice setting",
+        "I'd love it if you always sounded a bit more cheerful, is there somewhere I can set your speaking style"
+      ]
+    },
+    "training": {
+      "zh": [
+        "我跟你拉的家常，是不是拿去教那个机器了",
+        "用我数据训练吗",
+        "冒昧问一下，我的对话内容是否会用于训练你们的模型"
+      ],
+      "en": [
+        "Might my conversations be used to teach your AI, may I ask?",
+        "training on my chats?",
+        "I read in the paper that these apps learn from what people type, is that what happens with mine"
+      ]
+    }
+  },
+  "unknown": {
+    "zh": [
+      "你们公司有多少人啊",
+      "Momo收费吗，一个月多少钱",
+      "请问你是什么时候上线的",
+      "你们拿到谁的投资了",
+      "你现在用的是哪个版本的模型",
+      "下次大更新什么时候发布",
+      "你们公司总部在哪个城市",
+      "Momo以后会出鸿蒙版吗",
+      "有没有学生优惠啊",
+      "你们老板是谁呀"
+    ],
+    "en": [
+      "how big is the team behind you?",
+      "how much is the premium plan",
+      "When was Momo first released?",
+      "who are your investors",
+      "which model version are you running on",
+      "are you hiring right now"
+    ]
+  },
+  "near": {
+    "learned": {
+      "zh": [
+        "怎么忘记一个人啊",
+        "怎么删掉前任的微信",
+        "手机通知怎么关掉",
+        "我把聊天记录删了有点后悔",
+        "公司要我导出报表，好烦",
+        "他昨天退出了群聊，是不是生我气了",
+        "密码箱打不开了怎么办",
+        "我想投诉外卖，送了一个小时",
+        "你还记得我说过什么吗",
+        "公司电脑的开机密码我忘了",
+        "微信聊天记录怎么迁移到新手机",
+        "QQ号怎么注销啊",
+        "苹果手机怎么备份照片",
+        "我记性越来越差了，好担心",
+        "你会不会有一天忘了我",
+        "有些事想忘却忘不掉",
+        "我妈老是偷看我日记，气死了",
+        "银行卡密码输错三次被锁了",
+        "帮我写一封投诉物业的信",
+        "怎么改掉熬夜的习惯",
+        "她把我拉黑了，聊天记录我还留着",
+        "你觉得删掉回忆会不会比较轻松",
+        "老板让我把客户数据全删了，我不敢",
+        "抖音怎么退出登录啊",
+        "你叫我起床好不好",
+        "我想给我家猫改个名字",
+        "我们部门在训练新人，累死了",
+        "录音笔里的会议录音找不到了",
+        "健身房会员卡能不能注销",
+        "你记得提醒我明天交房租",
+        "分手以后怎么才能不再想他",
+        "前男友的照片要不要删掉",
+        "怎么把手机的消息提示音关了",
+        "不小心清空了微信记录，还能恢复吗",
+        "领导催我导出考勤表，可我不会用Excel",
+        "群里吵架之后我就默默退群了",
+        "行李箱密码锁忘了怎么开",
+        "快递员态度太差了，我要去投诉",
+        "我上次跟你提的那个同事，你还有印象吗",
+        "邮箱密码忘了，里面还有简历呢",
+        "支付宝怎么修改支付密码",
+        "爸爸手机丢了，里面的通讯录怎么找回来",
+        "你有没有什么想忘记的事？",
+        "记忆力不好有什么办法改善",
+        "看到旧聊天记录突然好想哭",
+        "我把闺蜜的秘密说出去了，好内疚",
+        "Switch账号在别人机器上登着怎么办",
+        "你的声音要是能抱抱我就好了",
+        "公司偷偷监控员工电脑合法吗",
+        "小时候的事我几乎都不记得了",
+        "怎么注销一张不用的电话卡",
+        "老师把我们的手机全收走了",
+        "你帮我想想给宝宝起什么名字",
+        "我想把房间里的旧东西全扔了",
+        "同事老偷看我手机屏幕，怎么办",
+        "朋友总让我帮忙训练他家狗",
+        "语音消息发太长会不会很讨厌啊",
+        "我昨天录的歌忘了保存，气哭",
+        "你说人为什么会选择性遗忘",
+        "今天退出了那个项目组，心里空落落的"
+      ],
+      "en": [
+        "how do I get over someone I can't forget",
+        "how do I delete my ex from WhatsApp",
+        "my boss wants me to export the sales report by five",
+        "do you remember what I told you yesterday?",
+        "I forgot my work laptop password again",
+        "how do I turn off notifications on my iPhone",
+        "he left the group chat and I feel awful",
+        "I deleted our old texts and now I regret it",
+        "can you help me complain to my landlord",
+        "my grandma's memory is getting worse",
+        "how do I cancel my gym membership",
+        "I've been training for a marathon, are you proud of me?",
+        "why is it so hard to forget a person who hurt me",
+        "should I delete the photos of my old boyfriend?",
+        "how do I mute a group on WeChat",
+        "I accidentally wiped my phone and lost all the pictures",
+        "work makes us change passwords every month, so annoying",
+        "you remember that dream I mentioned?",
+        "how do I export contacts from my old Android",
+        "I want to complain about my noisy neighbors",
+        "have you ever wished you could forget something?",
+        "my friend logged into my Netflix and won't leave",
+        "she quit the company without saying goodbye",
+        "how long should I keep my tax receipts"
+      ]
+    },
+    "fresh": {
+      "zh": [
+        "你帮我记一下，周五要去复查",
+        "把刚才那个笑话忘了吧，重新讲一个",
+        "你说话能不能别这么正经",
+        "现在用东北话跟我唠两句",
+        "给我学个小猫的声音呗",
+        "我叫你小胖行不行，哈哈",
+        "帮我给新养的乌龟起个名字",
+        "给我提点建议，怎么跟儿媳妇相处",
+        "邻居装修太吵了，我该去哪儿投诉",
+        "手机内存满了，删点啥好",
+        "我老伴总忘记吃药，有啥办法",
+        "单位的系统密码又过期了，烦死了",
+        "我孙子玩游戏账号被盗了",
+        "今天开会数据对不上，被领导说了一顿",
+        "训练了一个月，腿酸得不行",
+        "讲个忘恩负义的故事给我听",
+        "电视怎么退出那个会员自动续费",
+        "我想把朋友圈设成三天可见",
+        "冰箱里的菜能保存几天",
+        "刚写的论文忘了保存，电脑就死机了",
+        "别老安慰我了，直接说实话",
+        "我跟你说个秘密，你可别笑我",
+        "帮我想个道歉的话，我把人家名字叫错了",
+        "银行短信说我账户异常，是不是骗子",
+        "医院的病历能保存多少年",
+        "公司要注销了，我是不是得找下家",
+        "闺女把我微信删了，我心里难受",
+        "怎么才能记住英语单词啊",
+        "小区门禁录不上我的脸",
+        "导航的声音怎么换成男的",
+        "我爸非要我删掉那个炒股软件",
+        "你先别说话了，听我讲完",
+        "帮我写个建议书，给社区加个长椅",
+        "合唱团录音我唱跑调了，好丢人",
+        "U盘里的照片不见了咋办",
+        "昨晚做梦梦见自己把钥匙忘家里了",
+        "路由器密码贴在哪儿来着",
+        "退休以后感觉跟社会脱节了",
+        "同学群我想退又不好意思退",
+        "快递上的个人信息要不要撕掉"
+      ],
+      "en": [
+        "Remind me to ring the dentist on Friday",
+        "Forget that last joke and tell me a better one",
+        "Could you talk a bit slower and simpler for me, love?",
+        "Do your best pirate voice",
+        "I'm going to call you Biscuit today",
+        "Help me pick a name for our new kitten",
+        "Any advice on getting along with my mother-in-law?",
+        "Where do I complain about a parking fine",
+        "my phone storage is full, what should I delete",
+        "I keep forgetting where I put my glasses",
+        "the office wifi password changed again",
+        "my son's gaming account got hacked",
+        "Let me tell you about the time I lost my passport in Spain",
+        "how long can I save leftover soup",
+        "I quit Facebook last week and feel oddly lighter",
+        "can you help me write a suggestion for our staff meeting",
+        "the data in my spreadsheet vanished",
+        "stop being so polite and just be straight with me",
+        "training the puppy is wearing me out",
+        "my sister recorded me singing and it's dreadful"
+      ]
+    }
+  }
+}

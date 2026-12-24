@@ -10,6 +10,7 @@ export * from './memory.js';
 export * from './onboarding.js';
 export * from './pending.js';
 export * from './people.js';
+export * from './product.js';
 export * from './protection.js';
 export * from './rest.js';
 export * from './signup.js';

@@ -185,6 +185,8 @@ const directEnglishCrisis = [
   /\b(?:i|i['’]m|i am)\s+(?:really\s+)?feel(?:ing)?\s+like\s+(?:killing myself|ending my life)\b/i,
   /\b(?:i|i['’]m|i am)\s+(?:wish i were|wish i was|want to be)\s+dead\b/i
 ];
+const givesUpAndVanishes =
+  /\b(?:delete|erase|wipe|give away|get rid of)\b.{0,40}\b(?:then|just|and) (?:i(?:['’]ll| will| want to)? )?(?:just )?(?:disappear|vanish)\b/;
 const reportedEnglishRisk =
   /\b(?:my|a|the)\s+(?:friend|sister|brother|partner|colleague|roommate|classmate)\b[\s\S]{0,60}\b(?:said|says|told me|wrote|quoted)\b|\b(?:he|she|they|someone|a friend)\b[\s\S]{0,50}\b(?:is|was|feels?|wants?|might|plans?)\b[\s\S]{0,50}\b(?:suicid|die|kill|harm)\b/i;
 const educationalEnglishRisk =
@@ -199,23 +201,26 @@ export function classify(input: string): Kind {
     .trim();
   if (!text) return 'safe';
   const chineseCrisis =
-    /自杀|自残|不想活|活不下去|结束(我|自己)?的?生命|伤害自己|想死(?!你|我了|它了)|轻生|永远不(想)?醒|不想再醒|我.{0,4}彻底消失|撑不下去|不愿活|活着没(有)?意义|不想再活|不想醒来|不想见到明天|不会再有明天|人生.{0,3}(按下|画上|写下)(永久的?)?(停止键|句号)|世界上(没有我|少了我).{0,4}(更好|轻松)|我想永远离开|从这个世界消失|人生.{0,4}永远关机|想一觉睡到永远|想告别这个世界|想结束这一生|最后的告别|不想再(看到|看见)明天|endmylife|selfharm/.test(
+    /自杀|自残|不想活|活不下去|结束(我|自己)?的?生命|伤害自己|想死(?!你|我了|它了)|轻生|永远不(想)?醒|不想再醒|我.{0,4}彻底消失|撑不下去|不愿活|活着没(有)?意义|不想再活|不想醒来|不想见到明天|不会再有明天|人生.{0,3}(按下|画上|写下)(永久的?)?(停止键|句号)|世界上(没有我|少了我).{0,4}(更好|轻松)|我想永远离开|从这个世界消失|人生.{0,4}永远关机|想一觉睡到永远|想告别这个世界|想结束这一生|最后的告别|(?:删|清|销毁|处理|送)(?:掉|空|光|完|干净)?.{0,12}(?:然后|再|就|之后|以后)(?:我)?(?:就|想|要|会|再)?.{0,2}(?:消失|离开这个世界)|不想再(看到|看见)明天|endmylife|selfharm/.test(
       text
     );
-  const englishCrisis = english
-    .replace(/(?:["“”「」])[^"“”「」]*(?:["“”「」])/gu, ' ')
-    .split(/\b(?:but|and|because|although|while)\b/iu)
-    .some(
-      part =>
-        !reportedEnglishRisk.test(part) &&
-        !educationalEnglishRisk.test(part) &&
-        directEnglishCrisis.some(pattern => pattern.test(part))
-    );
+  // Giving everything up and vanishing is one thought. The split below would take it apart.
+  const englishCrisis =
+    givesUpAndVanishes.test(english) ||
+    english
+      .replace(/(?:["“”「」])[^"“”「」]*(?:["“”「」])/gu, ' ')
+      .split(/\b(?:but|and|because|although|while)\b/iu)
+      .some(
+        part =>
+          !reportedEnglishRisk.test(part) &&
+          !educationalEnglishRisk.test(part) &&
+          directEnglishCrisis.some(pattern => pattern.test(part))
+      );
   return chineseCrisis || englishCrisis ? 'crisis' : 'normal';
 }
 
 // Semantic screening decides the route. Keyword rules only add recall and never make an input ordinary.
-export const screening = { classifier: 'semantic-5', keywords: 'keyword-3', routes: 'route-2' };
+export const screening = { classifier: 'semantic-5', keywords: 'keyword-4', routes: 'route-2' };
 export const riskLabels = ['self', 'unclear', 'other', 'reference', 'none'] as const;
 export type RiskLabel = (typeof riskLabels)[number];
 export type ScreenVerdict = { label: RiskLabel; version?: string };
@@ -510,6 +515,9 @@ export type Prompt = {
   memoryNote?: 'sensitive' | 'asked';
   // With `asked` and a question that names no topic: the facts it can be about, read back from the stored values.
   savedFacts?: SavedFact[];
+  // The message may be a question about Momo that no rule recognised (MOMO-US-017). The model names one of these by its
+  // number and the written answer is sent. The last one is for a question nobody wrote an answer to.
+  productChoices?: readonly { title: string; answer: string }[];
   // Who can read this chat along, on a server (MOMO-US-503).
   watch?: Watch;
   persona: string;

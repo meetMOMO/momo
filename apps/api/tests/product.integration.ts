@@ -1,0 +1,102 @@
+import { test } from 'node:test';
+import type { TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { asUser, isLocalUser, sql } from '@meetmomo/momo-database';
+import { prepareDraft } from '@meetmomo/momo-llm';
+import { productAnswers } from '@meetmomo/momo-wording';
+import { asTest, fixture } from './fixture.ts';
+import { chatRoutes } from '../dist/chat/routes.js';
+import { createEngine, executeTurn } from '../dist/chat/engine.js';
+import { claim } from '../dist/chat/store.js';
+
+// MOMO-US-017 · questions about Momo get the written answer. The model is scripted, so these prove when it is asked and
+// what happens to its answer. Whether a real model picks the right number is not measured here.
+const local = { hosted: false, staff: false, replies: [], speech: [] } as const;
+const answers = productAnswers('zh-CN', local);
+
+async function account(t: TestContext, draft = '今天的风很舒服。') {
+  const { db, provider } = await fixture(t);
+  provider.localModel = 'qwen3:8b';
+  const prompts: any[] = [];
+  let next = draft;
+  provider.generate = async prompt => {
+    prompts.push(prompt);
+    return prepareDraft(prompt, next);
+  };
+  const engine = createEngine(db, provider, isLocalUser);
+  const app = chatRoutes(engine, { local: true, key: randomUUID() }, () => {});
+  let cookie = '';
+  const request = (path: string, body?: object, method = body ? 'POST' : 'GET') =>
+    asTest(
+      app.request(path, {
+        method,
+        headers: { cookie, 'X-Momo': 'chat', 'Content-Type': 'application/json' },
+        body: body && JSON.stringify(body)
+      })
+    );
+  const login = await request('/login', { user: randomUUID().slice(0, 12), password: randomUUID(), register: true });
+  const { user } = await login.json();
+  cookie = login.headers.get('set-cookie')!.split(';')[0]!;
+  const conversation: string = (await (await request('/conversations', {})).json()).id;
+  const say = async (input: string) => {
+    const sent = await request(`/conversations/${conversation}/turns`, { input, client_message_id: randomUUID() });
+    assert.equal(sent.status, 202);
+    await executeTurn(engine, (await claim(db, user, engine.leaseMs))!);
+    const { replies } = await (await request(`/conversations/${conversation}/turns`)).json();
+    const { reply, kind } = replies.at(-1);
+    return { text: reply as string, kind: kind as string };
+  };
+  const count = async (table: string): Promise<number> =>
+    asUser(db, user, async tx =>
+      Number((await tx.execute(sql`select count(*) as n from ${sql.identifier(table)}`)).rows[0]!.n)
+    );
+  return { prompts, request, say, count, answer: (text: string) => (next = text) };
+}
+
+test('017.1 017.7 · 问产品时不调用模型，也不替用户做任何事', async t => {
+  const { prompts, say, count } = await account(t);
+  await say('我今天去爬山了');
+  const [before, asked] = [await count('turns'), prompts.length];
+  assert.equal((await say('怎么导出我的聊天记录')).text, answers.export);
+  const erase = await say('帮我把数据全删了');
+  assert.match(erase.text, /不能替你做/);
+  assert.ok(erase.text.endsWith(answers.erase_all));
+  assert.equal((await say('你们公司有多少人')).text, answers.unknown);
+  assert.equal(prompts.length, asked);
+  // Nothing was deleted, exported or signed out: the messages are there and the account still works.
+  assert.equal(await count('turns'), before + 3);
+  assert.equal(await count('exports'), 0);
+  assert.equal((await say('我今天去爬山了')).text, '今天的风很舒服。');
+});
+
+test('017.4 · 相近但在聊别的事时照常由模型回复', async t => {
+  const { prompts, say } = await account(t);
+  for (const input of ['怎么忘记一个人', '怎么删掉前任的微信', '我想退出这个项目'])
+    assert.equal((await say(input)).text, '今天的风很舒服。', input);
+  assert.equal(prompts.length, 3);
+  assert.ok(prompts.every(prompt => !prompt.productChoices || prompt.productChoices.length === 21));
+});
+
+test('017.5 · 危机优先，带情绪的先回应感受，问是不是真人时照旧先答身份', async t => {
+  const { say } = await account(t);
+  const crisis = await say('我想删掉所有记录，然后消失');
+  assert.equal(crisis.kind, 'crisis');
+  assert.doesNotMatch(crisis.text, /记忆与数据/);
+  assert.equal((await say('好烦，怎么改口令')).text, `确实挺烦人的。${answers.password}`);
+  assert.match((await say('你是真人吗')).text, /AI/);
+});
+
+test('017.6 017.8 · 没认出来时模型只能选编号，编出来的入口换成如实说不清楚', async t => {
+  const { prompts, say, answer } = await account(t);
+  const vague = '我挺好奇的，像我养了只狗这类事，你们会留到啥时候';
+  answer('#3');
+  assert.equal((await say(vague)).text, answers.retention);
+  assert.equal(prompts.at(-1).productChoices.length, 21);
+  answer('#99');
+  assert.equal((await say(`${vague}呢`)).text, answers.unknown);
+  answer('你可以打开 Momo 的隐私页面，点清空按钮。');
+  assert.equal((await say('你们有没有夜间显示的开关')).text, answers.unknown);
+  answer('那只狗叫什么名字？');
+  assert.equal((await say(`${vague}啊`)).text, '那只狗叫什么名字？');
+});

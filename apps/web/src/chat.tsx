@@ -1503,7 +1503,7 @@ export default function Chat() {
                     aria-controls="memory-inspector"
                   >
                     <Brain size={16} />
-                    <span>{language === 'zh-CN' ? '记忆与设计' : 'Memory & design'}</span>
+                    <span>{uiText(language, 'memoryData')}</span>
                   </button>
                   {localChat && (
                     <button onClick={() => setDevicesOpen(true)}>

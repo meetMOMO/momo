@@ -297,6 +297,9 @@ importers:
       '@meetmomo/momo-probe':
         specifier: workspace:*
         version: link:../../packages/probe
+      '@meetmomo/momo-wording':
+        specifier: workspace:*
+        version: link:../../packages/wording
       auricle:
         specifier: 0.1.1
         version: 0.1.1(patch_hash=952fc9eeaae98b80a03868df86a88ef2c9bcb8911806a9de3b6e9c573c71a460)

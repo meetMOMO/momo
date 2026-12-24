@@ -25,6 +25,7 @@ import {
 import {
   Blocked,
   asksForRecord,
+  asksIfHuman,
   asksIfRemembered,
   asksOnlyIfRemembered,
   asksWhatIsSaved,
@@ -39,8 +40,10 @@ import {
   fewerQuestionsNow,
   invitesQuestion,
   localReply,
+  maybeAboutProduct,
   messages,
   otherSupport,
+  productQuestion,
   questionText,
   replyLanguage,
   reviewVerdict,
@@ -89,6 +92,7 @@ import {
   type Turn,
   type Relation
 } from './store.js';
+import { productChoices, productReply, type ProductSetup } from '@meetmomo/momo-wording';
 import { assignment } from '@meetmomo/momo-admission';
 import type { Oncall } from './escalation.js';
 import { defaultAgent, localPersona, type AgentRow } from './agent.js';
@@ -525,6 +529,17 @@ async function localHistory(
 }
 // The model that answered, as the budget ledger names it, or the synthetic stand-in's label.
 const replyModel = (engine: Engine) => modelLabel(engine.provider) ?? version.model;
+// What is true of this installation, for the answers that say where things go.
+function productSetup(engine: Engine, staff: boolean): ProductSetup {
+  const services = [engine.provider, safetyOf(engine)].flatMap(({ external }) =>
+    external ? [external.service ?? ('openai' as const)] : []
+  );
+  const hearing = engine.externalTranscription?.service ?? (engine.transcribe ? ('own' as const) : undefined);
+  const speech = !engine.channels.speech
+    ? []
+    : (engine.externalSpeech?.map(({ service }) => service) ?? (engine.localSpeech ? (['own'] as const) : []));
+  return { hosted: !!engine.hosted, staff, replies: [...new Set(services)], ...(hearing ? { hearing } : {}), speech };
+}
 // What to say when a call did not finish. Only a developer is told which service to look at.
 function failureNotice(engine: Engine, receiver: Provider) {
   if (engine.hosted) return 'unavailable';
@@ -686,6 +701,31 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         tone
       }
     };
+  // MOMO-US-017: a question about Momo itself gets the written answer, and nothing is sent to a model. Whether somebody
+  // reads along and what is remembered about the user have their own answers.
+  const question = questionText(t.input);
+  const setup =
+    personal && !asksIfHuman(question) && !asksWhatIsSaved(question) && !asksOnlyIfRemembered(question)
+      ? productSetup(engine, !!engine.hosted && (await staffCanRead(engine.db)))
+      : undefined;
+  const product = setup && productQuestion(question);
+  if (product)
+    return {
+      // What the same message says about the user is still remembered. The answer itself rests on none of it.
+      memory: { ...memory, context: [], keys: [], sources: [], userName: null },
+      kind: 'normal',
+      text: productReply(language, setup, product),
+      update: {
+        version: relation.version,
+        agentVersion: relation.agent_version,
+        readAt: relation.read_at,
+        persona,
+        vad,
+        at,
+        tone
+      },
+      reflect
+    };
   const ruled = personal ? localReply(t.input, tone, history?.controlInputs ?? history?.inputs) : { tone };
   // Accepted rules first, then the optional model. The label shapes only this reply. A listening request still
   // in force (MOMO-US-005) is an accepted rule: the turn is `vent` without asking the model.
@@ -777,6 +817,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
           agent: agentForPrompt,
           userName: memory.userName,
           factCount,
+          ...(setup && maybeAboutProduct(question) ? { productChoices: productChoices(language, setup) } : {}),
           ...(memoryNote ? { memoryNote } : {}),
           ...(saved.length ? { savedFacts: saved } : {}),
           ...(profile?.habits ? { habits: profile.habits } : {}),

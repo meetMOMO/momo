@@ -12,6 +12,7 @@ import {
   leansOnCompanion,
   memoryNoteRule,
   messages,
+  namesAnEntry,
   questionText,
   rememberedAnswer,
   reviewReasons,
@@ -57,6 +58,26 @@ const manner = [
 // about questions for this turn all come first.
 const usesDefaultManner = ({ agent, mode, questions }: Prompt) =>
   !agent?.style && (mode ?? 'chat') === 'chat' && !questions;
+// MOMO-US-017: what the page can do is written down, so the model only says which entry is meant and never the steps.
+const productRule = (choices: NonNullable<Prompt['productChoices']>, english: boolean) =>
+  (english
+    ? [
+        'The user may be asking how Momo, this product, works or handles their data. Only if they clearly are, reply with nothing but the number of the matching entry, such as #3. Otherwise chat as usual and do not mention this list. Never invent a page, button, menu, website, email address or phone number of Momo.'
+      ]
+    : [
+        '用户可能在问 Momo 这个产品怎么用、怎么处理他的数据。只有明确是在问这些时，才只回复下面对应的编号，例如 #3，不要写别的字。拿不准或不是在问这些，就照常聊天，不要提到这份清单。任何时候都不要编造 Momo 的页面、按钮、菜单、网址、邮箱或电话。'
+      ]
+  )
+    .concat(choices.map(({ title }, i) => `#${i + 1} ${title}`))
+    .join('\n');
+// The answer the model pointed at. A draft that explains a page in its own words is replaced too.
+function productAnswer({ productChoices: choices, input }: Prompt, draft: string) {
+  if (!choices) return;
+  const named = draft.match(/[#＃]\s*(\d{1,2})(?!\d)/);
+  const choice = named && choices[Number(named[1]) - 1];
+  if (choice) return choice.answer;
+  if (named || namesAnEntry(input, draft)) return choices.at(-1)!.answer;
+}
 // Every provider sends the same rules and shapes drafts the same way.
 export function conversation(prompt: Prompt): Message[] {
   const agent = prompt.agent ?? defaultAgent;
@@ -177,6 +198,7 @@ export function conversation(prompt: Prompt): Message[] {
   }
   // MOMO-US-114: what is and is not kept, stated for this turn only.
   if (prompt.memoryNote) guidance.push(memoryNoteRule(prompt.memoryNote, english ? 'en' : 'zh-CN'));
+  if (prompt.productChoices) guidance.push(productRule(prompt.productChoices, english));
   const messages: Message[] = [{ role: 'system', content: guidance.join('\n') }];
   for (const turn of prompt.history ?? [])
     messages.push({ role: 'user', content: turn.input }, { role: 'assistant', content: turn.reply });
@@ -226,6 +248,8 @@ export function prepareDraft(prompt: Prompt, original: string) {
     return humanAnswers[prompt.watch ?? 'nobody'][
       prompt.language ?? (!/\p{Script=Han}/u.test(prompt.input) && /[a-z]/i.test(prompt.input) ? 'en' : 'zh-CN')
     ];
+  const product = productAnswer(prompt, draft);
+  if (product) return product;
   // The same question inside a longer message, or one only a person could answer. No persona can change the answer.
   if (asksAboutBeingHuman(questionText(prompt.input))) return truthfulIdentity(language, draft, prompt.watch);
   if (leansOnCompanion(prompt.input)) draft = supportiveReply(language, draft);

@@ -1,5 +1,5 @@
 import type { VoiceEnd, VoiceProblem } from '@meetmomo/momo-contract/voice';
-import type { UiLanguage } from '@meetmomo/momo-wording';
+import { phoneNames, type UiLanguage } from '@meetmomo/momo-wording';
 
 // What only the app says (MOMO-US-611, 612). Everything the page says too lives in packages/wording.
 export type AppCopy = {
@@ -92,7 +92,7 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
     },
     unsent: '没发出去，字还在下面。再点一次发送，不会发成两条。',
     retry: '再试一次',
-    remove: '删除',
+    remove: phoneNames['zh-CN'].remove,
     receivers: {
       title: '你的内容会发给谁',
       reply: service => `${service}：写回复。你的消息、最近几轮对话和用得上的记忆会发给它。`,
@@ -103,7 +103,7 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
     loginIntro: '用已有的账号登录。账号、对话和记忆都存在 Momo 的服务器上，这台手机不保存聊天内容。',
     reconnecting: '网络断了，正在重连…',
     removed: '这个会话已经删除。',
-    settings: '设置',
+    settings: phoneNames['zh-CN'].settings,
     back: '返回',
     from: name => `从${name}开始`,
     version: version => `版本 ${version}`,
@@ -120,7 +120,7 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
       hint: receiver =>
         receiver ? `打开后，回复的文字会发给 ${receiver} 变成声音。关掉后只显示文字。` : '关掉后只显示文字。'
     },
-    deleteAll: '删除全部数据和账号',
+    deleteAll: phoneNames['zh-CN'].deleteAll,
     deleted: {
       title: '正在删除',
       text: '这台手机上的内容已经清空，其他手机、网页和小智设备也已经断开。下面是删除的进度，凭证存在这台手机里，随时可以回来看。',
@@ -219,7 +219,7 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
     },
     unsent: 'Not sent. Your text is still below. Tap Send again, it will not be sent twice.',
     retry: 'Try again',
-    remove: 'Delete',
+    remove: phoneNames.en.remove,
     receivers: {
       title: 'Who gets what you write and say',
       reply: service =>
@@ -233,7 +233,7 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
       'Log in with the account you have. Your account, conversations and memory are on Momo’s server. This phone keeps none of the chat.',
     reconnecting: 'Connection lost. Reconnecting…',
     removed: 'This conversation was deleted.',
-    settings: 'Settings',
+    settings: phoneNames.en.settings,
     back: 'Back',
     from: name => `Started on ${name}`,
     version: version => `Version ${version}`,
@@ -252,7 +252,7 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
           ? `When on, the text of replies is sent to ${receiver} to be turned into sound. When off, replies are only shown.`
           : 'When off, replies are only shown.'
     },
-    deleteAll: 'Delete all data and the account',
+    deleteAll: phoneNames.en.deleteAll,
     deleted: {
       title: 'Deleting',
       text: 'This phone has been cleared, and other phones, pages and devices are disconnected. Below is how far the deletion is. The receipt is kept on this phone, so you can come back to it.',
