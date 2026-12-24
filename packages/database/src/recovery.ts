@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
-import type { Database } from './index.js';
-import { dropDependents, dropSources, removeConversationMemory } from './understanding.js';
+import type { Database, Transaction } from './index.js';
+import { dropDependents, dropSources, dropUndecided, leaveHistory, removeConversationMemory } from './understanding.js';
 
 export type Anchor = { seq: number; digest: string };
 export type Entry = Anchor & { record: string };
@@ -20,6 +20,41 @@ export function checkRegister(base: Anchor, trusted: Anchor, entries: Entry[]) {
   if ((base.seq === 0 && base.digest !== 'genesis') || trusted.seq !== seq || trusted.digest !== digest)
     throw Error('unverified tail');
   return entries.slice(base.seq);
+}
+// Something a backup may still have as it was before. The register never says what is right, only what became of it
+// (MOMO-US-119). An entry from before `state` was added means `gone`.
+async function replayCorrected(
+  tx: Transaction,
+  {
+    user_id: user,
+    item,
+    state = 'gone',
+    revision
+  }: { user_id: string; item: string; state?: string; revision?: number }
+) {
+  if (state === 'held')
+    // Out of use, for the user to decide about. The words may be older than those put on hold, and then it stays so.
+    await tx.execute(sql`update memory_items set state='held',revision=case when revision=${revision}::int-1 then ${revision}::int else revision end
+      where user_id=${user} and id=${item} and kind in ('event','note') and state in ('confirmed','kept')`);
+  else if (state === 'used')
+    await tx.execute(sql`update memory_items set state=case kind when 'note' then 'kept' else 'confirmed' end,revision=${revision}::int
+      where user_id=${user} and id=${item} and state='held' and revision=${revision}::int-1`);
+  else if (state === 'gone') {
+    // It was wrong, and the right one is in no backup, so it goes instead of coming back as true.
+    await leaveHistory(tx, user, item);
+    await tx.execute(
+      sql`delete from memory_items where user_id=${user} and id=${item} and kind in ('event','person','note')`
+    );
+    // A fact keeps its row without a value, as when it is corrected: the wrong word keeps the messages that say it out of
+    // what the model is given. The correction itself is not in the backup, so the last such message stands for it.
+    await tx.execute(sql`insert into memory_sources(user_id,item_id,turn_id,source_no)
+      select f.user_id,f.id,c.id,c.source_no from memory_items f join turns c on c.id=f.corrected_by and c.user_id=f.user_id
+      where f.user_id=${user} and f.id=${item} and f.kind='fact' and f.key='city' on conflict (item_id,turn_id) do nothing`);
+    await tx.execute(sql`update memory_items f set retracted=f.value,value=null,state='ended',corrected_by=coalesce((
+        select t.id from turns t where t.user_id=f.user_id and t.state='committed' and (strpos(t.input,f.value)>0 or strpos(t.reply,f.value)>0)
+        order by t.source_no desc limit 1),f.turn_id)
+      where f.user_id=${user} and f.id=${item} and f.kind='fact' and f.value is not null`);
+  } else throw Error('unsupported change');
 }
 // Operator only, on an isolated database. A failure rolls back the entire replay, including trigger state.
 export async function restoreChanges(db: Database, trusted: Anchor, entries: Entry[]) {
@@ -40,6 +75,8 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
     await tx.execute(sql`alter table relations disable trigger record_agent_color`);
     await tx.execute(sql`alter table accounts disable trigger record_disabled`);
     await tx.execute(sql`alter table local_credentials disable trigger record_credential`);
+    await tx.execute(sql`alter table memory_items disable trigger record_corrected`);
+    await tx.execute(sql`alter table memory_items disable trigger record_dropped`);
     for (const entry of changes) {
       const { op, data: d } = JSON.parse(entry.record);
       const user = d.user_id;
@@ -65,11 +102,7 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
           sql`update memory_items set state='blocked',value=null where user_id=${user} and kind='fact' and state='pending' and consent_version<>${d.memory_version}`
         );
       } else if (op === 'corrected') {
-        // The backup has the value the user said was wrong. The right one is not in the register, so the old one goes
-        // instead of coming back as true (MOMO-US-119).
-        await tx.execute(
-          sql`delete from memory_items m where m.user_id=${user} and m.id=${d.item} and m.kind in ('event','person','note')`
-        );
+        await replayCorrected(tx, d);
       } else if (op === 'disabled') {
         await tx.execute(sql`update accounts set disabled_at=${d.disabled_at} where user_id=${user}`);
       } else if (op === 'credential') {
@@ -144,6 +177,7 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
         else if (kind === 'person' && item)
           await tx.execute(sql`delete from manual_people where user_id=${user} and id=${item}::uuid`);
         await dropSources(tx, user, Array.isArray(d.sources) ? d.sources : []);
+        await dropUndecided(tx, user);
         if (!full)
           await tx.execute(sql`update relations r set agent_profile=agent_profile-'companionFavoriteColor'-'companionFavoriteColorSource',agent_version=agent_version+1
           from deletions d where r.user_id=${user} and d.id=${d.id} and (r.agent_profile->>'companionFavoriteColorSource')::int=any(d.sources)`);
@@ -191,7 +225,10 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
     await tx.execute(sql`alter table relations enable trigger record_agent_color`);
     await tx.execute(sql`alter table accounts enable trigger record_disabled`);
     await tx.execute(sql`alter table local_credentials enable trigger record_credential`);
+    // What this finds left over belongs to the changes above, so the register ends where they do.
     await tx.execute(sql`select maintain_retention()`);
+    await tx.execute(sql`alter table memory_items enable trigger record_corrected`);
+    await tx.execute(sql`alter table memory_items enable trigger record_dropped`);
   });
   await db.execute(sql`reindex table memory_items`);
   await db.execute(sql`reindex table turns`);

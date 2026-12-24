@@ -75,6 +75,12 @@ test('402 · 命令脚本里的变量名不会和后面的中文连在一起', (
     assert.deepEqual(read(name).match(/\$(?:[A-Za-z_]\w*|\d)\P{ASCII}/gu), null, name);
 });
 
+test('402.6 · 命令脚本里，管道后面的程序都把输入读到最后', () => {
+  // With pipefail one that leaves early makes the program before it fail, as soon as there is more than a pipe holds.
+  const early = /(?<!\|)\|\s*(?:head\b|grep -\w*[qm]|(?:dc|docker) [^|]*pg_restore -l(?!.*\bcat\b))/g;
+  for (const name of ['momo.sh', 'backup.sh']) assert.deepEqual(read(name).match(early), null, name);
+});
+
 test('402.1 · 生成口令只补空着的，不改已填的，也不打印', t => {
   const place = mkdtempSync(join(tmpdir(), 'momo-secrets-'));
   t.after(() => rmSync(place, { recursive: true, force: true }));

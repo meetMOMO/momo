@@ -150,6 +150,11 @@ export async function backupDrill({ version }) {
     assert.match(refused.stderr, said);
   assert.equal(sql("select admin.switch_on('registration')"), 'f');
 
+  // As big as a database gets after some time. A small one fits into the pipes between the programs, and nobody notices
+  // when one of them stops reading early.
+  sql(`create schema drill; create table drill.ballast as
+    select string_agg(md5(random()::text||n),'') as body from generate_series(1,160000) n group by n%1000`);
+
   step('402.6 · 没定存放位置和天数时不备份到外面，说明缺哪一项，状态命令看得出来');
   const unset = momo('backup', 'daily');
   assert.equal(unset.status, 1);
@@ -211,6 +216,13 @@ export async function backupDrill({ version }) {
   const lateAll = await erase(late, 'all');
   await Promise.all([all, lateAll].map(cleaned));
   works('debug', 'close');
+  works('backup', 'register');
+  assert.match(listed('register.checked'), new RegExp(` ${head()}\n$`));
+
+  step('402.7 · 核对记录不见了：恢复不开始，服务照常；登记是这个数据库写的，核对时补上');
+  unlinkSync(join(far, 'register.checked'));
+  assert.match(momo('restore', first).stderr, /没有开始，服务照常/);
+  assert.equal((await call('/')).status, 200);
   works('backup', 'register');
   assert.match(listed('register.checked'), new RegExp(` ${head()}\n$`));
 
@@ -311,7 +323,11 @@ export async function backupDrill({ version }) {
     `select to_char((max(created_at)+interval '1 minute') at time zone 'utc','YYYYMMDD"T"HH24MISS"Z"') from deletions`
   );
   age(name => name.endsWith('.momo') && name !== 'register.momo' && name.split('-')[0] <= line, '20261201T000000Z');
+  // Killed halfway, a restore leaves this behind. Its name is newer than the deletion, the backup in it is not.
+  sql('create database momo_restore_20991231t000000z');
+  assert.match(momo('deletion', 'finish', all.id).stderr, /momo_restore_20991231t000000z（没做完的恢复留下的/);
   works('backup', 'daily');
+  assert.equal(sql("select count(*) from pg_database where datname like 'momo\\_restore\\_%'"), '0');
   for (const names of [backups(), there()]) assert.ok(!names.some(name => name.startsWith('20261201')), names.join());
   assert.match(momo('deletion', 'finish', all.id).stderr, /认不出的文件[\s\S]*copied-by-hand\.dump/);
   unlinkSync(join(far, 'copied-by-hand.dump'));
@@ -364,6 +380,10 @@ export async function backupDrill({ version }) {
   change('MOMO_ADMIN_NOTIFY_KIND', 'feishu');
   works('deploy', version);
   assert.match(works('launch-check').stdout, /^通过/);
+  assert.ok(there().includes('register.public'));
+  // A server that opened signup before it was upgraded has written neither of the two. Its database knows.
+  unlinkSync(join(place, 'state/public'));
+  unlinkSync(join(far, 'register.public'));
   change('MOMO_ADMIN_ALLOW', '');
   const loose = momo('restore', debugging);
   assert.equal(loose.status, 1);
@@ -399,6 +419,9 @@ export async function backupDrill({ version }) {
   const found = momo('restore', last, 'lost');
   assert.match(found.stdout, /删除登记最后一次复制出来是[\s\S]*都已重放/, found.output);
   assert.match(found.stderr, /没有成功的异地备份/);
+  // This one never let anybody in. The one before it did.
+  assert.match(momo('reopen', 'debug').stderr, /不能再按调试开放/);
+  await closed();
   assert.equal(sql("select count(*) from accounts where user_id='local:gone' and deleted_at is not null"), '1');
   assert.equal(kept(), rest);
   // The missing piece can be made while nobody gets in.

@@ -242,6 +242,53 @@ test('115.7 · 改写后只用新内容，忘记、关闭和删除全部后都�
   );
 });
 
+test('115.7 · 「已经记着了」的回复也算用过它：改写后旧话不再给模型，忘记时一起删，换了写法也一样', async t => {
+  const { a, send, notes, reword, forget, prompts, clock } = await setup(t, '嗯，挺好的。');
+  const first = await send('帮我记住我车停在 B2 层 37 号');
+  const again = await send('帮我记住我车停在B2层37号');
+  assert.equal(again.reply.reply, noteReply('zh-CN', { kind: 'known', texts: ['我车停在B2层37号'] }));
+  const [note] = await notes();
+  assert.ok(again.row.used_keys.includes(`note:${note.id}`));
+  assert.deepEqual(again.row.context_sources, [first.row.source_no]);
+  // Nothing new was kept: neither here nor by the job that runs later.
+  assert.equal(again.reply.noted, undefined);
+  assert.equal(again.job, undefined);
+
+  clock.setTime(Date.now() + 1000);
+  assert.equal((await reword(note, '我车停在 B3 层 12 号')).status, 200);
+  await send('我车停在哪一层来着？');
+  assert.match(JSON.stringify(prompts.at(-1)), /B3/);
+  assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /B2/);
+
+  const { turns } = await forget('notes', note.id);
+  assert.ok(turns.includes(again.row.source_no));
+  assert.doesNotMatch(JSON.stringify(await a.query(sql`select input,reply from turns`)), /B2/);
+});
+
+test('115.7 · 「你想让我记哪一件」的回复也一样，已经记着的和后来选的都算', async t => {
+  const { a, send, notes, reword, forget, prompts, clock } = await setup(t, '嗯，挺好的。');
+  await send('帮我记住周四要去还相机');
+  const said = await send('我买了一把新吉他。周四要去还相机。我养了两盆茉莉');
+  const asked = await send('帮我记住这个');
+  assert.match(asked.reply.reply, /^前面说了不止一件事/);
+  const find = async (part: string) => (await notes()).find(n => n.text.includes(part));
+  assert.deepEqual(asked.row.used_keys, [`note:${(await find('相机')).id}`]);
+  await send('第一件');
+  const guitar = await find('吉他');
+  const keys = async (source: number) =>
+    (await a.query(sql`select used_keys from turns where source_no=${source}`))[0].used_keys;
+  assert.deepEqual(await keys(asked.row.source_no), [`note:${(await find('相机')).id}`, `note:${guitar.id}`]);
+
+  clock.setTime(Date.now() + 1000);
+  assert.equal((await reword(guitar, '我买了一把二手的琴')).status, 200);
+  await send('我买了一把什么琴来着？');
+  assert.match(JSON.stringify(prompts.at(-1)), /二手的琴/);
+  assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /吉他/);
+  const { turns } = await forget('notes', guitar.id);
+  assert.ok([said, asked].every(({ row }) => turns.includes(row.source_no)));
+  assert.doesNotMatch(JSON.stringify(await a.query(sql`select input,reply from turns`)), /吉他/);
+});
+
 test('115.7 · 移除说过它的会话，记下的事一起删掉', async t => {
   const { a, send, notes } = await setup(t);
   const thread = await a.create();
