@@ -8,7 +8,7 @@ import { active, agreed, client, dialed, useApp } from '../../src/app.ts';
 import { openLine, type Dial, type Line } from '../../src/line.ts';
 import { serviceName } from '../../src/receivers.tsx';
 import { microphone, phoneSound } from '../../src/sound.ts';
-import { own, protection } from '../../src/text.ts';
+import { noticeFor, own } from '../../src/text.ts';
 import { Button, Problem, useColors, useLoaded, Waiting, Words } from '../../src/ui.tsx';
 
 const text = own.call;
@@ -116,7 +116,7 @@ export default function Call() {
 
 function Running({ line, speech, again }: { line: Line; speech: boolean; again: () => void }) {
   const { phase, heard, said, problem, ended } = useSyncExternalStore(line.subscribe, line.get);
-  const { account } = useApp();
+  const { account, staff } = useApp();
   // Talking is use too, although nobody touches the screen.
   useEffect(() => void active(), [phase]);
   const explained =
@@ -130,7 +130,7 @@ function Running({ line, speech, again }: { line: Line; speech: boolean; again: 
       : own.failures[ended.retry ? 'busy' : 'refused']);
   return (
     <Sheet>
-      <Words kind="note">{protection.notice}</Words>
+      <Words kind="note">{noticeFor(staff)}</Words>
       <Words kind="title">{account?.agent?.name ?? 'Momo'}</Words>
       <Words kind="heading" accessibilityLiveRegion="polite">
         {ended ? why : text.phases[phase as keyof typeof text.phases]}

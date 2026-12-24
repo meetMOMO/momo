@@ -1,17 +1,17 @@
 import { Redirect, Stack, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef } from 'react';
 import { Alert, AppState, FlatList, Pressable, StyleSheet, View } from 'react-native';
-import type { ConversationRecord } from '@meetmomo/momo-contract';
+import { signupNoticeVersion, type ConversationRecord } from '@meetmomo/momo-contract';
 import { client, drafts, reloadAccount, useApp, visited } from '../src/app.ts';
 import { follow, type Marks } from '../src/events.ts';
-import { devices, own, protection, ui, when } from '../src/text.ts';
-import { Button, Problem, useColors, useWork, Waiting, Words } from '../src/ui.tsx';
+import { access, agreement, devices, noticeFor, own, ui, when } from '../src/text.ts';
+import { Button, Card, Problem, useColors, useWork, Waiting, Words } from '../src/ui.tsx';
 
 // The conversations, new ones first. What was said in them is not shown here.
 export default function Conversations() {
   const router = useRouter();
   const colors = useColors();
-  const { account, last } = useApp();
+  const { account, last, staff } = useApp();
   const { busy, error, run } = useWork();
   const seen = useRef<Marks>(undefined);
   const load = useCallback(() => void run(reloadAccount), [run]);
@@ -100,8 +100,34 @@ export default function Conversations() {
         onRefresh={load}
         ListHeaderComponent={
           <View style={styles.top}>
-            <Words kind="note">{protection.notice}</Words>
-            <Button label={ui('newConversation')} busy={busy && !!account} disabled={!account} onPress={start} />
+            <Words kind="note">{noticeFor(staff)}</Words>
+            {account?.agreed === false && (
+              // Nothing new is sent before this. What is already there can still be read, exported and deleted.
+              <Card>
+                <Words kind="heading">{access.agree.title}</Words>
+                <Words>{access.agree.intro}</Words>
+                {agreement.lines.map(line => (
+                  <Words key={line}>{line}</Words>
+                ))}
+                <Words kind="note">{agreement.agree}</Words>
+                <Button
+                  label={access.agree.submit}
+                  busy={busy}
+                  onPress={() =>
+                    void run(async () => {
+                      await client.call('POST', '/notice', { version: signupNoticeVersion });
+                      await reloadAccount();
+                    })
+                  }
+                />
+              </Card>
+            )}
+            <Button
+              label={ui('newConversation')}
+              busy={busy && !!account}
+              disabled={!account || account.agreed === false}
+              onPress={start}
+            />
             <Problem error={error} retry={load} />
             {!account && !error && <Waiting />}
           </View>

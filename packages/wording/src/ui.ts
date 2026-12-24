@@ -227,7 +227,8 @@ export const uiWording: Wording<typeof table> = {
       processing: '正在写回复',
       localAccount: '账号',
       localPassword: '口令',
-      passwordPlaceholder: '输入你的口令'
+      passwordPlaceholder: '输入你的口令',
+      assistant: '我是 AI 助手，可能会说错。'
     },
     en: {
       modelConflict: 'Your message was not sent. Please send it again.',
@@ -238,7 +239,8 @@ export const uiWording: Wording<typeof table> = {
       processing: 'Writing a reply',
       localAccount: 'Account',
       localPassword: 'Password',
-      passwordPlaceholder: 'Your password'
+      passwordPlaceholder: 'Your password',
+      assistant: 'I’m an AI assistant and may be wrong.'
     }
   }
 };

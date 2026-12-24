@@ -80,12 +80,16 @@ export default function Help() {
       {before.data?.map(record => (
         <Card key={record.id}>
           <Words>
-            {text.kindNames[record.kind]} · {text.categories[record.category]} · {text.states[record.state]}
+            {record.source === 'notice' ? text.fromNotice : text.kindNames[record.kind]} ·{' '}
+            {text.categories[record.category]} · {text.states[record.state]}
           </Words>
           <Words kind="note" selectable>
             {record.id}
           </Words>
-          <Words>{record.text ?? text.cleared}</Words>
+          {record.source === 'form' && <Words>{record.text ?? text.cleared}</Words>}
+          {record.answer && record.answered_at && (
+            <Words selectable>{fill(text.answer, { date: day(record.answered_at), text: record.answer })}</Words>
+          )}
           <Words kind="note">{day(record.created_at)}</Words>
         </Card>
       ))}

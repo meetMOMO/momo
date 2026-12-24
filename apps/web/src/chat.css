@@ -2825,3 +2825,44 @@ button.design-profile:hover {
     margin-inline: 12px;
   }
 }
+.access-panel {
+  max-height: 60%;
+  flex: none;
+  overflow-y: auto;
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.access-panel :is(h2, p) {
+  margin: 0;
+}
+.access-panel h2 {
+  font-size: 17px;
+}
+.signup-agree {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+}
+.recovery-code {
+  padding: 16px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  background: var(--page);
+  font-family: ui-monospace, monospace;
+  font-size: clamp(16px, 5vw, 21px);
+  letter-spacing: 0.04em;
+  text-align: center;
+  user-select: all;
+}
+.recovery-lines {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 18px;
+}
+.protection-answer {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

@@ -33,7 +33,9 @@ test('AC1 · the standing notice says AI, not a person, no human on duty, and ha
   expect(protectionCopy.en.notice).toMatch(/not a person/);
   expect(protectionCopy.en.notice).toMatch(/No human is monitoring/);
   for (const language of languages) {
-    const html = renderToStaticMarkup(createElement(ProtectionNotice, { language, open: () => {} }));
+    const html = renderToStaticMarkup(
+      createElement(ProtectionNotice, { language, text: protectionCopy[language].notice, open: () => {} })
+    );
     expect(html).toContain(protectionCopy[language].notice);
     expect(html).toContain(protectionCopy[language].entry.replace('&', '&amp;'));
     expect((html.match(/<button/g) ?? []).length).toBe(1);

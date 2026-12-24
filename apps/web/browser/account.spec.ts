@@ -25,7 +25,8 @@ const text = {
     failed: '无法登录，请检查账号、口令和网络连接。',
     forgot: '忘了口令？',
     forgotTitle: '忘了口令怎么办',
-    forgotText: /无法找回，也没有重置口令的入口/,
+    forgotText: /恢复码也丢了，这个账号就登录不了了/,
+    recover: '我有恢复码，设新口令',
     change: '修改口令',
     current: '当前口令',
     next: '新口令（至少 8 位）',
@@ -53,7 +54,8 @@ const text = {
     failed: 'Could not log in. Check your account, password and connection.',
     forgot: 'Forgot your password?',
     forgotTitle: 'If you forgot your password',
-    forgotText: /cannot be recovered, and there is no reset/,
+    forgotText: /Without the code you cannot log in to this account again/,
+    recover: 'I have a recovery code',
     change: 'Change password',
     current: 'Current password',
     next: 'New password (at least 8 characters)',
@@ -395,7 +397,7 @@ for (const language of ['zh-CN', 'en'] as const) {
       await erase(page);
     });
 
-    test('014.3 · 忘了口令：明确告知无法找回和数据会怎样，没有重置入口，不发出任何请求', async ({ page }) => {
+    test('014.3 · 忘了口令：说明用恢复码，恢复码也丢了会怎样，看说明时不发出任何请求', async ({ page }) => {
       await page.goto('/local');
       await page.getByRole('button', { name: t.existing }).click();
       const requests: string[] = [];
@@ -407,9 +409,10 @@ for (const language of ['zh-CN', 'en'] as const) {
       await expect(notice).toBeVisible();
       await expect(notice).toContainText(t.forgotText);
       expect((await notice.locator('p').allInnerTexts()).length).toBe(3);
-      // Nothing to submit besides the ordinary login form, and no link or button that starts a reset.
+      // Nothing to submit besides the ordinary login form. The only way on is the recovery code (MOMO-US-509).
       await expect(notice.getByRole('link')).toHaveCount(0);
       await expect(notice.locator('input')).toHaveCount(0);
+      await expect(notice.getByRole('button', { name: t.recover })).toBeVisible();
       expect(requests).toEqual([]);
       expect((await page.request.get('/api/local/conversations')).status()).toBe(401);
     });

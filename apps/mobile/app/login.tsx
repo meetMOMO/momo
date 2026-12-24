@@ -1,10 +1,12 @@
+import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { platform, signIn, useApp, version } from '../src/app.ts';
-import { account, own, protection, ui } from '../src/text.ts';
+import { access, account, noticeFor, own, ui } from '../src/text.ts';
 import { Button, Card, Field, Page, Problem, useWork, Words } from '../src/ui.tsx';
 
 export default function Login() {
-  const { expired } = useApp();
+  const router = useRouter();
+  const { expired, staff } = useApp();
   const [user, setUser] = useState('');
   const [password, setPassword] = useState('');
   const [forgot, setForgot] = useState(false);
@@ -13,7 +15,7 @@ export default function Login() {
   return (
     <Page>
       <Words kind="title">{ui('loginTitle')}</Words>
-      <Words kind="note">{protection.notice}</Words>
+      <Words kind="note">{noticeFor(staff)}</Words>
       {expired && <Words kind="danger">{account.expired}</Words>}
       <Words>{own.loginIntro}</Words>
       <Card>
@@ -49,6 +51,7 @@ export default function Login() {
           {account.forgot.lines.map(line => (
             <Words key={line}>{line}</Words>
           ))}
+          <Button kind="plain" label={access.recover.open} onPress={() => router.push('/recover')} />
           <Button kind="plain" label={account.forgot.close} onPress={() => setForgot(false)} />
         </Card>
       ) : (

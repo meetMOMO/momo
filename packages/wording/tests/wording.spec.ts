@@ -20,6 +20,7 @@ const shape = (value: unknown): unknown =>
 
 test('每张文案表两种语言的内容项相同', () => {
   expect(tables.map(([name]) => name).sort()).toEqual([
+    'accessCopy',
     'accountWording',
     'devicesCopy',
     'feedbackCopy',
@@ -29,7 +30,8 @@ test('每张文案表两种语言的内容项相同', () => {
     'peopleCopy',
     'protectionWording',
     'signupCopy',
-    'uiWording'
+    'uiWording',
+    'watchCopy'
   ]);
   for (const [name, table] of tables) expect(shape(table['en']), name).toEqual(shape(table['zh-CN']));
 });
@@ -39,6 +41,17 @@ test('服务器上的说法只换掉列出来的那几项', () => {
   const changed = onServer(uiWording);
   expect(changed['zh-CN'].localAccount).toBe('账号');
   expect(changed['zh-CN'].send).toBe(uiWording.table['zh-CN'].send);
+});
+
+// MOMO-US-503: on a server somebody can read along or handles crises, so nothing there may say that nobody does.
+test('服务器上的任何文案都不说没有人工值守', () => {
+  const said = Object.entries(wording).flatMap(([name, value]) =>
+    name.endsWith('Copy') || name.endsWith('Wording')
+      ? [JSON.stringify('table' in value ? wording.onServer(value as wording.Wording<unknown>) : value)]
+      : []
+  );
+  for (const text of said)
+    expect(text).not.toMatch(/没有人(?:工)?值守|没有人专门处理|[Nn]obody is on duty|No human is monitoring/);
 });
 
 // MOMO-US-404, 503: everyone who agreed to an older notice is asked again, so the text and its version change together.

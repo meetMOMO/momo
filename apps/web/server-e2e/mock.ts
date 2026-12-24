@@ -40,6 +40,12 @@ export async function mockServer(page: Page) {
     sampled: [] as string[],
     requests: [] as string[],
     logins: [] as Record<string, unknown>[],
+    // Who can read along, whether the current notice was agreed to, and the way in with a temporary password or a code.
+    staff: false,
+    agreed: true,
+    temporary: false,
+    recoveryCode: undefined as string | undefined,
+    complaints: [] as Record<string, unknown>[],
     turns: [] as Record<string, unknown>[],
     unexpected: [] as string[]
   };
@@ -74,7 +80,12 @@ export async function mockServer(page: Page) {
         state.logins.push(body);
         if (body.register) return json({ error: 'unavailable' }, 403);
         state.signedIn = true;
-        return json({ user });
+        return json(state.temporary ? { user, newPassword: true } : { user });
+      }
+      if (call === 'GET /notice') return json({ version: signupNoticeVersion, staff: state.staff });
+      if (call === 'POST /recover') {
+        if (request.postDataJSON().code !== 'GOOD-CODE') return json({ error: 'unavailable' }, 401);
+        return json({ code: 'NEXT-CODE' });
       }
       if (call === 'GET /register') return json({ open: state.signupOpen, notice: signupNoticeVersion });
       if (call === 'POST /register') {
@@ -92,9 +103,25 @@ export async function mockServer(page: Page) {
           ...(state.retained ? { retained: state.retained } : {})
         });
       if (!state.signedIn) return json({ error: 'unavailable' }, 401);
+      if (state.temporary) {
+        if (call !== 'POST /password') return json({ error: 'new_password_needed' }, 403);
+        state.temporary = false;
+        return route.fulfill({ status: 204 });
+      }
+      // Given out once, right after a login.
+      if (call === 'POST /recovery-code') {
+        const code = state.recoveryCode;
+        state.recoveryCode = undefined;
+        return code ? json({ code }, 201) : json({ error: 'unavailable' }, 409);
+      }
+      if (call === 'POST /notice') {
+        state.agreed = true;
+        return route.fulfill({ status: 204 });
+      }
       if (call === 'GET /conversations')
         return json({
           user,
+          agreed: state.agreed,
           agent: state.agent,
           onboarding: state.onboarding,
           conversations: state.conversations
@@ -182,7 +209,7 @@ export async function mockServer(page: Page) {
           candidates: [],
           about: { facts: [], events: [], habits: [], people: [], traits: [] }
         });
-      if (call === 'GET /complaints') return json([]);
+      if (call === 'GET /complaints') return json(state.complaints);
       if (call === 'POST /deletions/preview')
         return json({
           key: 'all',

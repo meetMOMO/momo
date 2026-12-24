@@ -2,10 +2,10 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import type { Channels } from '@meetmomo/momo-contract';
 import { onboardingFacets, onboardingItems, type OnboardingItem } from '@meetmomo/momo-wording';
-import { client, reloadAccount } from '../src/app.ts';
+import { client, reloadAccount, useApp } from '../src/app.ts';
 import { Failure } from '../src/client.ts';
 import { Receivers } from '../src/receivers.tsx';
-import { onboarding, protection } from '../src/text.ts';
+import { noticeFor, onboarding } from '../src/text.ts';
 import { Button, Card, Page, Problem, Toggle, useLoaded, useWork, Words } from '../src/ui.tsx';
 
 type Selected = Record<OnboardingItem, boolean>;
@@ -15,6 +15,7 @@ const none: Selected = { memory: false, events: false, reflection: false, people
 // until the user says so.
 export default function Welcome() {
   const router = useRouter();
+  const { staff } = useApp();
   const channels = useLoaded<Channels>('/channels');
   const [selected, setSelected] = useState(none);
   const [elsewhere, setElsewhere] = useState(false);
@@ -42,7 +43,7 @@ export default function Welcome() {
   return (
     <Page>
       <Words kind="title">{onboarding.title}</Words>
-      <Words kind="note">{protection.notice}</Words>
+      <Words kind="note">{noticeFor(staff)}</Words>
       <Problem error={channels.error} retry={channels.reload} />
       {channels.data && <Receivers {...channels.data.available} />}
       <Words>{onboarding.intro}</Words>

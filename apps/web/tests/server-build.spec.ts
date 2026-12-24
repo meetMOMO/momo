@@ -117,12 +117,12 @@ test('a server is described as storing the data itself and as sending messages t
   // The login page cannot know which service is configured.
   for (const language of languages) expect(ui[language].localIntro).not.toMatch(/阿里|百炼|OpenAI|Alibaba/);
   const forgot = onServer(accountWording);
-  // Whoever opened the account cannot reset it either, so the page only promises what they can do.
-  expect(forgot['zh-CN'].forgot.lines.join('')).toMatch(/不能找回口令.*开账号的人.*新账号.*看不到原来的/);
-  expect(forgot.en.forgot.lines.join(' ')).toMatch(/cannot be recovered.*opened your account.*new one.*cannot see/);
+  // The recovery code first (MOMO-US-509). Whether staff can still help depends on the debug switch, so no promise.
+  expect(forgot['zh-CN'].forgot.lines.join('')).toMatch(/恢复码.*设新口令.*联系邀请你的人.*可能就找不回来/);
+  expect(forgot.en.forgot.lines.join(' ')).toMatch(/recovery code.*new password.*invited you.*may be gone/);
   const complaints = onServer(protectionWording);
-  expect(complaints['zh-CN'].panel.localNote).toMatch(/服务器.*没有人.*暂时/);
-  expect(complaints.en.panel.localNote).toMatch(/server.*nobody is on duty.*placeholder/i);
+  expect(complaints['zh-CN'].panel.localNote).toMatch(/会看投诉和申诉.*在这里答复你.*不会实时回复/);
+  expect(complaints.en.panel.localNote).toMatch(/read complaints.*answer you here.*nobody replies in real time/i);
   const onboarding = onServer(onboardingWording);
   expect(onboarding['zh-CN'].where.local).toBe('Momo 服务器的数据库');
   expect(onboarding['zh-CN'].scope).toMatch(/外部模型服务/);

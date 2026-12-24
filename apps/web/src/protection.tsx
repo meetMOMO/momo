@@ -161,10 +161,15 @@ export function ProtectionPanel({
                   <li key={item.id}>
                     <code>{item.id}</code>
                     <span>
-                      {text.kindNames[item.kind]} · {text.categories[item.category]} · {text.states[item.state]} ·{' '}
-                      {date(item.created_at, language)}
+                      {item.source === 'notice' ? text.fromNotice : text.kindNames[item.kind]} ·{' '}
+                      {text.categories[item.category]} · {text.states[item.state]} · {date(item.created_at, language)}
                     </span>
-                    {item.text === null && <small>{text.cleared}</small>}
+                    {item.source === 'form' && item.text === null && <small>{text.cleared}</small>}
+                    {item.answer && item.answered_at && (
+                      <p className="protection-answer">
+                        {fill(text.answer, { date: date(item.answered_at, language), text: item.answer })}
+                      </p>
+                    )}
                   </li>
                 ))}
               </ul>

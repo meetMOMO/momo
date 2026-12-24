@@ -1,5 +1,6 @@
 // What the page and the phone app say in the same words, and the small rules both follow (MOMO-US-611). No React, no
 // browser and no storage in here.
+export * from './access.js';
 export * from './account.js';
 export * from './devices.js';
 export * from './draft.js';

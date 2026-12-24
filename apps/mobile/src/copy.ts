@@ -15,7 +15,9 @@ export type AppCopy = {
     | 'too_long'
     | 'too_many'
     | 'limit_reached'
-    | 'app_outdated',
+    | 'app_outdated'
+    | 'new_password_needed'
+    | 'notice_needed',
     string
   >;
   outdated: { title: string; text: string };
@@ -80,7 +82,9 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
       too_long: '内容太长了，请缩短一点。',
       too_many: '太频繁了，过 15 分钟再试。',
       limit_reached: '今天的次数用完了，请明天再来。',
-      app_outdated: '这个版本太旧了，请更新。'
+      app_outdated: '这个版本太旧了，请更新。',
+      new_password_needed: '这是临时口令。请先用浏览器打开 Momo 的网页登录，设好新口令，再回来登录。',
+      notice_needed: '说明更新了。请回到会话列表，看过新的说明并同意，再继续聊天。'
     },
     outdated: {
       title: '请更新 App',
@@ -203,7 +207,11 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
       too_long: 'This is too long. Please shorten it.',
       too_many: 'Too many attempts. Try again in 15 minutes.',
       limit_reached: 'That is all for today. Please come back tomorrow.',
-      app_outdated: 'This version is too old. Please update.'
+      app_outdated: 'This version is too old. Please update.',
+      new_password_needed:
+        'This is a temporary password. Open Momo in a browser, log in there and choose a new password, then come back.',
+      notice_needed:
+        'The notice has changed. Go back to the conversations, read the new one and agree to it before you go on.'
     },
     outdated: {
       title: 'Please update the app',
