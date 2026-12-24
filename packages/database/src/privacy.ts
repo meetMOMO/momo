@@ -10,6 +10,7 @@ import {
 } from '@meetmomo/momo-contract';
 import { clearComplaintText, complaintRecord } from './complaints.js';
 import { exportFeedback } from './feedback.js';
+import { exportRegistration } from './registration.js';
 import { memoryList } from './memory.js';
 import { candidateList } from './candidates.js';
 import { correctedCities, dropSources } from './understanding.js';
@@ -293,6 +294,7 @@ export async function erase(
   if (full) {
     await tx.execute(sql`delete from login_sessions where user_id=${a.user_id}`);
     await tx.execute(sql`delete from local_credentials where user_id=${a.user_id}`);
+    await tx.execute(sql`delete from registrations where user_id=${a.user_id}`);
     await tx.execute(sql`delete from relations where user_id=${a.user_id}`);
     await tx.execute(sql`delete from emotion_changes where user_id=${a.user_id}`);
     await tx.execute(
@@ -364,10 +366,12 @@ export async function buildExport(tx: Transaction, id: string, at: Date) {
   ).rows.map(row => complaintRecord(row as Parameters<typeof complaintRecord>[0]));
   // The user's own feedback on replies they still have (MOMO-US-012). It names the reply by its id and holds no reply text.
   const feedback = await exportFeedback(tx);
+  // What they told us to open the account, and what they agreed to (MOMO-US-404).
+  const registration = await exportRegistration(tx);
   // Every reply says on its own that an AI wrote it, so a reply copied out of the file keeps the mark (013 AC2).
   const marked = turns.rows.map(turn => ({ ...turn, reply_ai_generated: true }));
   await tx.execute(
-    sql`update exports set body=${JSON.stringify({ ai_generated: exportNotice, turns: marked, facts, candidates, about, complaints, feedback })}::jsonb where id=${id} and revoked_at is null and expires_at>${at}`
+    sql`update exports set body=${JSON.stringify({ ai_generated: exportNotice, turns: marked, facts, candidates, about, complaints, feedback, registration })}::jsonb where id=${id} and revoked_at is null and expires_at>${at}`
   );
 }
 

@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { compress } from 'hono/compress';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
@@ -32,7 +32,8 @@ import {
   chooseOnboarding,
   resolveOnboarding,
   claimMemoryHint,
-  onboardingState
+  onboardingState,
+  signupOpen
 } from '@meetmomo/momo-database';
 import {
   agentEdit,
@@ -52,6 +53,7 @@ import {
   refreshRequest,
   renameRequest,
   replyFeedbackRequest,
+  signupNoticeVersion,
   uuid,
   voiceSample,
   type AgentProfile,
@@ -74,6 +76,7 @@ import {
   type ModelResponse,
   type OnboardingHintResult,
   type ReplyFeedback,
+  type SignupState,
   type TurnAccepted,
   type Voices
 } from '@meetmomo/momo-contract';
@@ -99,15 +102,17 @@ import {
 import { requireAdmission, type Engine } from './engine.js';
 import type { DeviceRoom } from '../voice/devices.js';
 import { submitTurn } from './submit.js';
-import { loginLimiter } from './login-limit.js';
+import { loginLimiter, sourceOf } from './login-limit.js';
+import { Refused, signUp } from './signup.js';
 import { crashReport } from '@meetmomo/momo-contract/api';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
 
 const claims = { iss: 'momo-local', aud: 'momo-api' };
 
-// `server`: how long a login lasts without use and at most (MOMO-US-401). It also closes registration, marks the
-// cookie HTTPS-only and takes away what only a developer may see. Without it a login of the page lasts one hour.
-type ServerLogin = { idleMs: number; maxMs: number };
+// `server`: how long a login lasts without use and at most (MOMO-US-401). It also closes registration without an
+// invitation, marks the cookie HTTPS-only and takes away what only a developer may see. Without it a login of the page
+// lasts one hour. `signup`: whether the settings allow anyone real to sign up with an invitation (MOMO-US-404).
+type ServerLogin = { idleMs: number; maxMs: number; signup?: boolean };
 const pageHour = 3_600_000;
 // A phone stays logged in like on a server, also on a developer's machine.
 const phoneLogin: ServerLogin = { idleMs: 7 * 24 * pageHour, maxMs: 30 * 24 * pageHour };
@@ -150,8 +155,12 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   const app = new Hono<{ Variables: { session: Session } }>();
   const voices = voiceRoom(engine);
   const attempts = loginLimiter(() => engine.clock().getTime());
+  const wrongCodes = loginLimiter(() => engine.clock().getTime());
+  // Only a server has a proxy in front that replaces the header. Elsewhere anyone could write it.
+  const source = (c: Context) => (server ? sourceOf(c.req.header('X-Forwarded-For')) : 'local');
   app.onError((error, c) => {
     if (error instanceof Denied) return c.json({ error: 'unavailable' }, error.status);
+    if (error instanceof Refused) return c.json({ error: error.reason }, 403);
     if (error instanceof z.ZodError || error instanceof SyntaxError) return c.json({ error: 'invalid_request' }, 400);
     // The client only sees a generic 503. Keep the error class and PostgreSQL or Node code (never the message)
     // so a database timeout can be told from a closed channel or a logic fault. Voice routes, including the speech
@@ -192,8 +201,10 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     });
   app.post('/login', async c => {
     const { app: phone, ...body } = z.looseObject({ app: appClient.optional() }).parse(await c.req.json());
-    // Count by the name the client typed, so guesses against one account share a budget.
-    const name = typeof body.user === 'string' ? body.user.trim().toLowerCase().slice(0, 64) : '';
+    // Count by the name the client typed and where it came from, so guesses against one account share a budget and
+    // nobody can lock the owner out from somewhere else (MOMO-US-404).
+    const typed = typeof body.user === 'string' ? body.user.trim().toLowerCase().slice(0, 64) : '';
+    const name = `${source(c)} ${typed}`;
     attempts.take(name);
     let user: string;
     let timezone: string | undefined;
@@ -233,6 +244,17 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
       if (config.local) wake(user);
       return c.json((await firstTokens(config.key, user, id, end)) satisfies AppTokens);
     }
+    await keepPage(c, user, id, region, timezone, credential);
+    return c.json({ user });
+  });
+  async function keepPage(
+    c: Context,
+    user: string,
+    id: string,
+    region: string,
+    timezone: string | undefined,
+    credential: number | undefined
+  ) {
     const maxAge = server ? Math.floor(server.maxMs / 1000) : pageHour / 1000;
     const exp = Math.floor(Date.now() / 1000) + maxAge;
     // The cookie carries the longest a login can last. The stored row ends an unused one earlier.
@@ -242,8 +264,26 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     requireAdmission(engine, user);
     setCookie(c, cookie, token, { httpOnly: true, sameSite: 'Strict', maxAge, ...cookieScope });
     if (config.local) wake(user);
-    return c.json({ user });
-  });
+  }
+  if (server) {
+    // Says only whether the page should offer a signup form. With both conditions met it still takes an invitation.
+    const ready = server.signup === true;
+    app.get('/register', async c =>
+      c.json({ open: ready && (await signupOpen(db)), notice: signupNoticeVersion } satisfies SignupState)
+    );
+    app.post('/register', async c => {
+      const region = engine.support?.region ?? 'unknown';
+      const { user, timezone } = await signUp(db, await c.req.json(), {
+        source: source(c),
+        wrongCodes,
+        ready,
+        now: engine.clock(),
+        region
+      });
+      await keepPage(c, user, crypto.randomUUID(), region, timezone, 0);
+      return c.json({ user }, 201);
+    });
+  }
   app.post('/login/refresh', async c => {
     const { refresh } = refreshRequest.parse(await c.req.json());
     const next = await exchange(db, config.key, refresh, lasting.idleMs, user => {
@@ -595,14 +635,17 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     app.post('/password', async c => {
       const s = c.get('session');
       const name = s.user.replace(/^local:/, '');
-      attempts.take(name);
+      // Shared with the login form of the same source, and once more for the account: a stolen login could otherwise go
+      // on guessing from one address after another.
+      const keys = [`${source(c)} ${name}`, `password ${name}`];
+      for (const key of keys) attempts.take(key);
       try {
         await changePassword(db, s, await c.req.json());
       } catch (error) {
-        if (!(error instanceof Denied) || error.status !== 403) attempts.release(name);
+        if (!(error instanceof Denied) || error.status !== 403) for (const key of keys) attempts.release(key);
         throw error;
       }
-      attempts.clear(name);
+      for (const key of keys) attempts.clear(key);
       return c.body(null, 204);
     });
   app.post('/logout', async c => {

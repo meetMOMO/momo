@@ -13,6 +13,7 @@ const { uiWording } = await import('../src/i18n.tsx');
 const { accountWording } = await import('../src/account-copy.ts');
 const { protectionWording } = await import('../src/protection-copy.ts');
 const { onboardingWording } = await import('../src/onboarding-copy.ts');
+const { signupCopy } = await import('@meetmomo/momo-wording');
 const { voiceWording } = await import('../src/voice-input.tsx');
 const { agentWording } = await import('../src/agent-panel.tsx');
 const { voicePickerCopy } = await import('../src/voice-picker.tsx');
@@ -37,6 +38,7 @@ const tables: Record<string, { wording: Wording<any>; unused?: RegExp }> = {
       /^(testAccount|testPassword|syntheticIntro|syntheticEmpty|syntheticPlaceholder|syntheticAssistant|simulated|loginFailed|createAccount|firstUse|existingAccount|accountUsed|realModel|localModel|localModelRunning|modelMissing|modelOffline)$/
   },
   account: { wording: accountWording },
+  signup: { wording: unchanged(signupCopy) },
   protection: { wording: protectionWording },
   onboarding: { wording: onboardingWording, unused: /^where\.synthetic$/ },
   voice: { wording: voiceWording, unused: /^(speaker|verifiedNotice$)/ },

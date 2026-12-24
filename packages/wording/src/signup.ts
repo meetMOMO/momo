@@ -1,0 +1,108 @@
+import type { RegisterError } from '@meetmomo/momo-contract';
+import type { UiLanguage } from './language.js';
+
+// Signup by invitation on a server (MOMO-US-404) and the notice every account agrees to. Whoever changes `notice` also
+// changes `signupNoticeVersion` in the contract package, so that everyone is asked again (MOMO-US-503).
+type Copy = {
+  open: string;
+  title: string;
+  intro: string;
+  back: string;
+  invitation: string;
+  account: string;
+  accountHint: string;
+  password: string;
+  passwordHint: string;
+  birthDate: string;
+  birthDateHint: string;
+  contact: string;
+  contactName: string;
+  contactPhone: string;
+  contactHint: string;
+  notice: { title: string; lines: string[]; agree: string };
+  submit: string;
+  sending: string;
+  errors: Record<RegisterError | 'taken' | 'invalid' | 'limited' | 'unavailable', string>;
+};
+
+export const signupCopy: Record<UiLanguage, Copy> = {
+  'zh-CN': {
+    open: '有邀请码，注册新账号',
+    title: '用邀请码注册',
+    intro: 'Momo 只向收到邀请的成年人开放。',
+    back: '已有账号，去登录',
+    invitation: '邀请码',
+    account: '账号名',
+    accountHint: '字母、数字、下划线或短横线，最多 32 个',
+    password: '口令',
+    passwordHint: '至少 8 位，请妥善保存',
+    birthDate: '出生日期',
+    birthDateHint: '只用来确认你满 18 周岁。我们只留下年份。',
+    contact: '紧急联系人',
+    contactName: '姓名或称呼',
+    contactPhone: '电话',
+    contactHint: '你有危险时，工作人员可能会联系这个人。请先告诉对方，并征得同意。',
+    notice: {
+      title: '注册前请先知道',
+      lines: [
+        '和你聊天的是 AI，不是真人。',
+        '你的聊天内容会发给阿里云，用来生成回复。打开朗读后，要读的文字会发给 MiniMax 或阿里云。',
+        '现在是调试期间。工作人员可以查看你的聊天和记忆，可以查到紧急联系人，也可以重置你的口令。每次都会留下记录。',
+        '你可以随时导出或删除自己的数据。'
+      ],
+      agree: '我已满 18 周岁，看过并同意上面的说明'
+    },
+    submit: '注册',
+    sending: '正在注册…',
+    errors: {
+      closed: '现在没有开放注册。',
+      invitation: '这个邀请码不能用。',
+      adults_only: 'Momo 只向年满 18 周岁的成年人开放。你填的内容没有保存。',
+      notice_changed: '说明刚刚更新过。请刷新页面，看过新的说明再注册。',
+      taken: '这个账号名已经用过了，请换一个。邀请码还能用。',
+      invalid: '请检查填写的内容：账号名格式、口令至少 8 位、出生日期和联系电话。',
+      limited: '尝试次数过多，请过一会儿再试。',
+      unavailable: '暂时无法注册，请检查连接后重试。'
+    }
+  },
+  en: {
+    open: 'I have an invitation code',
+    title: 'Sign up with an invitation',
+    intro: 'Momo is open only to adults who were invited.',
+    back: 'I already have an account',
+    invitation: 'Invitation code',
+    account: 'Account name',
+    accountHint: 'Letters, numbers, underscores or hyphens, up to 32',
+    password: 'Password',
+    passwordHint: 'At least 8 characters. Keep it safe.',
+    birthDate: 'Date of birth',
+    birthDateHint: 'Only used to check that you are 18 or older. We keep just the year.',
+    contact: 'Emergency contact',
+    contactName: 'Name',
+    contactPhone: 'Phone number',
+    contactHint: 'If you are in danger, staff may contact this person. Please tell them first and get their consent.',
+    notice: {
+      title: 'Before you sign up',
+      lines: [
+        'You will be chatting with an AI, not a person.',
+        'What you write is sent to Alibaba Cloud to generate replies. If you turn on reading aloud, the text to be read is sent to MiniMax or Alibaba Cloud.',
+        'Momo is still being debugged. Staff can view your conversations and memory, look up your emergency contact and reset your password. Each time is recorded.',
+        'You can export or delete your data at any time.'
+      ],
+      agree: 'I am 18 or older, and I have read and agree to the above'
+    },
+    submit: 'Sign up',
+    sending: 'Signing up…',
+    errors: {
+      closed: 'Signup is not open right now.',
+      invitation: 'This invitation code cannot be used.',
+      adults_only: 'Momo is only open to adults aged 18 or older. Nothing you entered was saved.',
+      notice_changed: 'The notice has just been updated. Reload the page and read the new one before signing up.',
+      taken: 'That account name has been used. Choose another. Your invitation code still works.',
+      invalid:
+        'Check what you entered: the account name format, a password of at least 8 characters, the date of birth and the phone number.',
+      limited: 'Too many attempts. Try again later.',
+      unavailable: 'Could not sign up. Check the connection and try again.'
+    }
+  }
+};

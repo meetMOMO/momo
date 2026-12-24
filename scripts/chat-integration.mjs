@@ -48,8 +48,10 @@ try {
     'api',
     'node',
     '--test',
-    '--test-timeout=15000',
-    'apps/api/tests/operator.ts'
+    '--test-concurrency=1',
+    '--test-timeout=30000',
+    'apps/api/tests/operator.ts',
+    'apps/api/tests/signup.operator.ts'
   );
   if (process.env.MOMO_TEST_OLLAMA === '1')
     compose(

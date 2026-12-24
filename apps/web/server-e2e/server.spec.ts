@@ -85,6 +85,37 @@ test('AC4 · the home page is the chat and every other address is not found, wit
   await expect(page.locator('.login-panel')).toBeVisible();
 });
 
+test('404 · 有邀请码才注册：先看到说明，码不对时留在表单里，成功后直接进去', async ({ page }) => {
+  const state = await mockServer(page);
+  state.signupOpen = true;
+  await page.goto('/');
+  await page.getByRole('button', { name: '有邀请码，注册新账号' }).click();
+  const form = page.locator('.signup-form');
+  await expect(form).toContainText('发给阿里云');
+  await expect(form).toContainText('MiniMax 或阿里云');
+  await expect(form).toContainText(
+    '工作人员可以查看你的聊天和记忆，可以查到紧急联系人，也可以重置你的口令。每次都会留下记录'
+  );
+  await clean(page, 'signup');
+  await form.getByLabel('邀请码').fill('BAD-CODE');
+  await form.getByLabel('账号名').fill('xiaoyu');
+  await form.getByLabel('口令').fill('sample-password');
+  await form.getByLabel('出生日期').fill('1990-05-06');
+  await form.getByLabel('姓名或称呼').fill('小林');
+  await form.getByLabel('电话').fill('138 0000 0000');
+  const submit = form.getByRole('button', { name: '注册', exact: true });
+  await submit.click();
+  // The browser itself refuses while the box is not ticked.
+  expect(state.signups).toEqual([]);
+  await form.getByRole('checkbox').check();
+  await submit.click();
+  await expect(form.getByRole('alert')).toHaveText('这个邀请码不能用。');
+  await form.getByLabel('邀请码').fill('GOOD-CODE');
+  await submit.click();
+  await expect(page.locator('.onboarding')).toBeVisible();
+  expect(state.signups.at(-1)).toMatchObject({ user: 'xiaoyu', birthDate: '1990-05-06', agreed: true });
+});
+
 for (const language of ['zh-CN', 'en'] as const) {
   const zh = language === 'zh-CN';
   const text = (chinese: string, english: string) => (zh ? chinese : english);

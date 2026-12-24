@@ -45,6 +45,49 @@
   font-size: 14px;
   color: var(--muted);
 }
+.signup-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+}
+.signup-form :is(small, li) {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.6;
+}
+.signup-form fieldset {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.signup-form legend {
+  padding: 0 6px;
+  font-size: 14px;
+}
+.signup-notice {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--page);
+}
+.signup-notice h2 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+.signup-notice ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 18px;
+}
+.login-panel .signup-agree {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+}
 .chat-frame {
   display: grid;
   grid-template-columns: 225px minmax(0, 1fr);

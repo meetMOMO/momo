@@ -115,6 +115,11 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
           );
         else if ((kind === 'person' || kind === 'trait') && item)
           await tx.execute(sql`delete from memory_items where user_id=${user} and kind=${kind} and id=${item}::uuid`);
+        // People added by hand rest on no message, so only the choice itself says which ones went.
+        if (kind === 'people')
+          await tx.execute(sql`delete from manual_people where user_id=${user} and created_at<=${d.created_at}`);
+        else if (kind === 'person' && item)
+          await tx.execute(sql`delete from manual_people where user_id=${user} and id=${item}::uuid`);
         await dropSources(tx, user, Array.isArray(d.sources) ? d.sources : []);
         if (!full)
           await tx.execute(sql`update relations r set agent_profile=agent_profile-'companionFavoriteColor'-'companionFavoriteColorSource',agent_version=agent_version+1
@@ -131,6 +136,8 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
           await tx.execute(sql`delete from emotion_changes where user_id=${user}`);
           await tx.execute(sql`delete from login_sessions where user_id=${user}`);
           await tx.execute(sql`delete from local_credentials where user_id=${user}`);
+          await tx.execute(sql`delete from registrations where user_id=${user}`);
+          await tx.execute(sql`delete from manual_people where user_id=${user}`);
           await tx.execute(sql`delete from greetings where user_id=${user}`);
           await tx.execute(sql`update complaints set body=null where user_id=${user}`);
           await tx.execute(
@@ -152,6 +159,8 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
     // The register does not say which logins were stopped after the backup. Bringing one back could let a lost phone in
     // again, so everyone logs in once more and devices are bound again (MOMO-US-601).
     await tx.execute(sql`delete from login_sessions`);
+    // The same for what operators handed out or switched on (MOMO-US-404).
+    await tx.execute(sql`select admin.after_restore()`);
     await tx.execute(sql`update recovery.head set seq=${trusted.seq},digest=${trusted.digest}`);
     await tx.execute(sql`alter table accounts enable trigger record_access`);
     await tx.execute(sql`alter table conversations enable trigger record_revoke`);

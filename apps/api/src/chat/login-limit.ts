@@ -1,7 +1,9 @@
+import { isIPv4, isIPv6 } from 'node:net';
 import { Denied } from './store.js';
 
-// Slow down password guessing per account name. A name is blocked for the rest of the window once it has
-// collected `max` guesses without a success, which clears the count. State is process-local: with several API instances
+// Slow down guessing. A key is blocked for the rest of the window once it has collected `max` guesses without a success,
+// which clears the count. For passwords the key is the account name with the source, so that somebody else's guesses
+// never lock the owner out (MOMO-US-404). State is process-local: with several API instances
 // the effective limit is `max` per instance, so put an edge limiter in front before opening real accounts.
 export function loginLimiter(now: () => number, max = 10, windowMs = 15 * 60_000, capacity = 10_000) {
   const guesses = new Map<string, { count: number; since: number }>();
@@ -38,3 +40,22 @@ export function loginLimiter(now: () => number, max = 10, windowMs = 15 * 60_000
   };
 }
 export type LoginLimiter = ReturnType<typeof loginLimiter>;
+
+// Who sent a request, as the proxy in front of a server saw it. The proxy replaces whatever the request claims, so the
+// last entry is its own. A home or a phone gets a whole block of IPv6 addresses, and counts as one source.
+export function sourceOf(forwarded: string | undefined) {
+  const address = forwarded?.split(',').at(-1)?.trim().toLowerCase() ?? '';
+  if (isIPv4(address)) return address;
+  if (!isIPv6(address)) return 'unknown';
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(address)?.[1];
+  if (mapped) return mapped;
+  const [head = '', tail] = address.split('%')[0]!.split('::');
+  const left = head.split(':').filter(Boolean);
+  const right = tail?.split(':').filter(Boolean) ?? [];
+  const groups =
+    tail === undefined ? left : [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right];
+  return groups
+    .slice(0, 4)
+    .map(group => parseInt(group, 16).toString(16))
+    .join(':');
+}

@@ -82,6 +82,32 @@ export const localCredentials = pgTable(
   () => [pgPolicy('local_owner', { to: 'momo_api', using: identity, withCheck: identity })]
 ).enableRLS();
 
+// What someone told us to open the account on a server, and which notice they agreed to (MOMO-US-404). The birth date
+// itself is only looked at, never stored. The emergency contact is another person's data. An account opened by command
+// has a row too, without a birth year or a contact.
+export const registrations = pgTable(
+  'registrations',
+  {
+    userId: owned().primaryKey(),
+    origin: text().notNull(),
+    // Which invitation it was. The code itself is not stored anywhere.
+    invitationId: uuid('invitation_id'),
+    birthYear: integer('birth_year'),
+    contactName: text('contact_name'),
+    contactPhone: text('contact_phone'),
+    notice: text('notice_version').notNull(),
+    agreedAt: instant('agreed_at').notNull().defaultNow()
+  },
+  t => [
+    isolation(),
+    check('registration_origin', sql`${t.origin} in ('invited','command')`),
+    check(
+      'registration_complete',
+      sql`${t.origin} <> 'invited' or (${t.invitationId} is not null and ${t.birthYear} is not null and ${t.contactName} is not null and ${t.contactPhone} is not null)`
+    )
+  ]
+).enableRLS();
+
 export const sessions = pgTable(
   'login_sessions',
   {

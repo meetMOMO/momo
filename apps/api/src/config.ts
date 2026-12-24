@@ -334,6 +334,8 @@ function readServer(e: Env, problems: string[]) {
   return {
     models: { reply, safety },
     checks,
+    // A model that passed no evaluation is in use, here or in the worker, which reads the same line.
+    trial: e.MOMO_UNDERSTAND_TRIAL === 'true',
     speech: readSpeech(e, problems),
     intent: e.MOMO_INTENT_MODEL
       ? {

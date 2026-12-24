@@ -12,6 +12,7 @@ import { noticeShelf, noticeTexts } from './voice/notices.js';
 import { phoneVoice } from './voice/phone.js';
 import { restTimer } from './voice/rest.js';
 import { chatRoutes, phoneIdleMs, type LoginConfig } from './chat/routes.js';
+import { signupBlockers } from './chat/signup.js';
 import { minimumVersions, phoneRoutes } from './chat/v1.js';
 import { hearsWith, mlxSpeakerEmbedding, mlxTranscribe, selfHostedTranscribe } from './chat/local-voice.js';
 import { createEngine, startRunner, type Engine } from './chat/engine.js';
@@ -241,7 +242,13 @@ export function composeApi(app: Hono, db: Database, config: Config) {
       });
     }
     const warmup = safety?.warmup;
-    mountChat(engine, { local: true, key, warmup, server: { idleMs, maxMs } }, runner.wake, server);
+    const blockers = signupBlockers(server);
+    mountChat(
+      engine,
+      { local: true, key, warmup, server: { idleMs, maxMs, signup: !blockers.length } },
+      runner.wake,
+      server
+    );
   }
 
   const local = config.local;

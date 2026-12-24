@@ -11,6 +11,11 @@ usage='用法：./momo.sh <命令>
   backup             现在做一份加密备份
   status             看版本、程序、数据库和备份的状态
   account <账号名>   开一个账号，口令只显示一次
+  signup <open|close|status>
+                     打开或关闭邀请注册。条件没满足时不会打开，并说明是哪一条
+  invite <人数> <天数>
+                     发一个邀请码，只显示一次。最多 100 人、90 天
+  uninvite <编号>    作废一个邀请码
   app <ios|android> <版本>
                      低于这个版本的手机 App 不能再用，会提示去更新。版本写 0.0.0 就是不限制。马上生效
   models <版本>      下载自托管的千问，并核对是不是测试过的那一份。只在装千问的服务器上用
@@ -333,10 +338,51 @@ status() {
   fi
 }
 
+switched() { psql "$1" -c "select admin.switch_on('$2')" </dev/null; }
+signup() {
+  local version open blockers
+  version=$(saved current)
+  case $1 in
+    open)
+      # The settings of the programs that are running, not the ones .env may have got since.
+      blockers=$(dc "$version" exec -T api node apps/api/dist/signup-check.js </dev/null 2>/dev/null) ||
+        fail '读不出正在运行的设置，没有打开。请看 ./momo.sh status。'
+      [ -z "$blockers" ] || fail "没有打开邀请注册，还差：
+${blockers}
+改好 .env 以后要重新部署一次，再来打开。"
+      psql "$version" -c "select admin.set_switch('registration',true)" </dev/null >/dev/null
+      say '邀请注册已打开。拿到邀请码的人可以注册了。'
+      say '提醒：打开前，负责人要按准入清单确认过，外部模型的评测也要通过。'
+      ;;
+    close)
+      psql "$version" -c "select admin.set_switch('registration',false)" </dev/null >/dev/null
+      say '邀请注册已关闭。已经发出的邀请码现在不能用。'
+      ;;
+    status)
+      open=$(switched "$version" registration) || fail '读不出状态。'
+      case $open in t) say '邀请注册：开' ;; *) say '邀请注册：关' ;; esac
+      psql "$version" -F '  ' -c "select id,used||'/'||uses||' 人',to_char(expires_at at time zone 'Asia/Shanghai','YYYY-MM-DD HH24:MI')||' 到期',
+        case when revoked_at is not null then '已作废' when expires_at<=now() then '已过期' when used>=uses then '已用完' else '可用' end
+        from admin.invitations order by created_at desc limit 20" </dev/null
+      ;;
+  esac
+}
+invite() {
+  local made
+  made=$(psql "$(saved current)" -F ' ' -c "select code,id from admin.issue_invitation(null,'服务器命令',$1,$2)" </dev/null) || fail '没有发出邀请码。'
+  say "邀请码：${made% *}（只显示这一次，$1 人可用，$2 天后过期）"
+  say "编号：${made#* }，作废时用 ./momo.sh uninvite"
+}
+uninvite() {
+  [ "$(psql "$(saved current)" -c "select admin.revoke_invitation(null,'服务器命令','$1')" </dev/null)" = t ] ||
+    fail '没有这个编号，或者它已经作废了。'
+  say '邀请码已作废。'
+}
+
 command=${1:-}
 [ $# -eq 0 ] || shift
 case $command:$# in
-  secrets:0 | backup:0 | rollback:0 | status:0 | models:1 | deploy:1 | account:1 | app:2 | logs:0 | logs:1) need_env ;;
+  secrets:0 | backup:0 | rollback:0 | status:0 | models:1 | deploy:1 | account:1 | app:2 | signup:1 | invite:2 | uninvite:1 | logs:0 | logs:1) need_env ;;
   *) fail "$usage" ;;
 esac
 [ "$command" = secrets ] || need_docker
@@ -361,6 +407,18 @@ case $command in
     printf "insert into app_versions(platform,minimum) values ('%s','%s') on conflict (platform) do update set minimum=excluded.minimum,changed_at=now();\n" "$1" "$2" |
       psql "$(saved current)"
     say "${1} 的 App 最低版本现在是 ${2}，10 秒内生效。"
+    ;;
+  signup)
+    [[ $1 =~ ^(open|close|status)$ ]] || fail "$usage"
+    signup "$1"
+    ;;
+  invite)
+    [[ $1 =~ ^[1-9][0-9]?$|^100$ && $2 =~ ^[1-9]$|^[1-8][0-9]$|^90$ ]] || fail '人数填 1 到 100，天数填 1 到 90。'
+    invite "$1" "$2"
+    ;;
+  uninvite)
+    [[ $1 =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || fail '编号的格式不对，用 ./momo.sh signup status 可以看到。'
+    uninvite "$1"
     ;;
   logs) dc "$(saved current)" logs --tail 200 "$@" ;;
 esac

@@ -12,10 +12,12 @@ import { MessageLog, PendingMessage, ReplyMessage } from './chat-messages';
 import { messageForDraft, reconcileDraft, type Draft } from './chat-draft';
 import { Onboarding } from './onboarding';
 import { accountCopy } from './account-copy';
+import { signupCopy } from '@meetmomo/momo-wording';
 import { PasswordPanel } from './password-panel';
 import { DevicesPanel } from './devices-panel';
 import { devicesCopy } from './devices-copy';
 import { onboardingText } from './onboarding-copy';
+import { SignupForm, useSignup } from './signup';
 import { SpeakerVerifier } from './speaker-verification';
 import { removeSpeakerIdentityConversation } from './speaker-storage';
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
@@ -63,7 +65,9 @@ function Login({
 }) {
   const [error, setError] = useState<UiKey | 'limited'>();
   const [forgot, setForgot] = useState(false);
-  // A server takes no registration (MOMO-US-401).
+  // A server takes registrations only with an invitation, in a form of its own (MOMO-US-404).
+  const invited = useSignup();
+  const [signingUp, setSigningUp] = useState(false);
   const [register, setRegister] = useState(localChat && !serverBuild);
   // Testing `serverBuild` here and below keeps the simulated chat's test accounts out of the server bundle.
   const [testUser, setTestUser] = useState(serverBuild ? '' : 'synthetic-a');
@@ -93,6 +97,23 @@ function Login({
       setBusy(false);
     }
   }
+  if (serverBuild && signingUp)
+    return (
+      <div className="login-panel">
+        <div className="login-heading">
+          <img src="/momo.svg" alt="" width="40" />
+          <LanguagePicker language={language} />
+        </div>
+        <SignupForm
+          language={language}
+          done={() => {
+            announceChange();
+            refresh();
+          }}
+          back={() => setSigningUp(false)}
+        />
+      </div>
+    );
   return (
     <form className="login-panel" onSubmit={login}>
       <div className="login-heading">
@@ -188,7 +209,13 @@ function Login({
           </button>
         </section>
       )}
-      {serverBuild ? null : localChat ? (
+      {serverBuild ? (
+        invited && (
+          <button type="button" className="login-toggle" disabled={busy} onClick={() => setSigningUp(true)}>
+            {signupCopy[language].open}
+          </button>
+        )
+      ) : localChat ? (
         <button
           type="button"
           className="login-toggle"

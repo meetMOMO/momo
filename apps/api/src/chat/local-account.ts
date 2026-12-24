@@ -1,6 +1,6 @@
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
-import { asUser, sql, type Database } from '@meetmomo/momo-database';
+import { asUser, sql, type Database, type Transaction } from '@meetmomo/momo-database';
 import { z } from 'zod';
 import { authorized, Denied, type Session } from './store.js';
 
@@ -15,31 +15,43 @@ const accountName = z
   .trim()
   .toLowerCase()
   .regex(/^[a-z0-9_-]{1,32}$/);
+export const knownTimezone = z
+  .string()
+  .min(1)
+  .max(80)
+  .refine(zone => {
+    try {
+      new Intl.DateTimeFormat('en', { timeZone: zone });
+      return true;
+    } catch {
+      return false;
+    }
+  });
 const credentials = z.strictObject({
   user: accountName,
   password,
   register: z.boolean().optional(),
-  timezone: z
-    .string()
-    .min(1)
-    .max(80)
-    .refine(zone => {
-      try {
-        new Intl.DateTimeFormat('en', { timeZone: zone });
-        return true;
-      } catch {
-        return false;
-      }
-    })
-    .optional()
+  timezone: knownTimezone.optional()
 });
 
+// Work that belongs in the transaction that creates the account. If any part fails, none of it happened.
+type Around = {
+  before?: (tx: Transaction) => Promise<void>;
+  after?: (tx: Transaction, user: string) => Promise<void>;
+};
 // Creating the account and binding its verifier are atomic. Taken names are refused, including deleted ones.
-export async function createAccount(db: Database, name: string, secret: string, region = 'unknown') {
+export async function createAccount(
+  db: Database,
+  name: string,
+  secret: string,
+  region = 'unknown',
+  { before, after }: Around = {}
+) {
   const user = `local:${accountName.parse(name)}`;
   const salt = randomBytes(16).toString('hex');
   const key = (await derive(password.parse(secret), salt, 64)) as Buffer;
   await asUser(db, user, async tx => {
+    await before?.(tx);
     const created = await tx.execute(
       sql`insert into accounts(user_id,region) values (${user},${region}) on conflict do nothing`
     );
@@ -47,6 +59,7 @@ export async function createAccount(db: Database, name: string, secret: string, 
     await tx.execute(
       sql`insert into local_credentials(user_id,salt,verifier) values (${user},${salt},${key.toString('hex')})`
     );
+    await after?.(tx, user);
   });
   return user;
 }

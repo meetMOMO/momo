@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { signupNoticeVersion } from '@meetmomo/momo-contract';
 import { expect, test } from 'vitest';
 import * as wording from '../src/index.ts';
 
@@ -26,6 +28,7 @@ test('每张文案表两种语言的内容项相同', () => {
     'pendingCopy',
     'peopleCopy',
     'protectionWording',
+    'signupCopy',
     'uiWording'
   ]);
   for (const [name, table] of tables) expect(shape(table['en']), name).toEqual(shape(table['zh-CN']));
@@ -36,4 +39,14 @@ test('服务器上的说法只换掉列出来的那几项', () => {
   const changed = onServer(uiWording);
   expect(changed['zh-CN'].localAccount).toBe('账号');
   expect(changed['zh-CN'].send).toBe(uiWording.table['zh-CN'].send);
+});
+
+// MOMO-US-404, 503: everyone who agreed to an older notice is asked again, so the text and its version change together.
+test('注册说明的文字变了，版本号也要跟着变', () => {
+  const { signupCopy } = wording;
+  const text = JSON.stringify([signupCopy['zh-CN'].notice, signupCopy.en.notice]);
+  expect({ version: signupNoticeVersion, text: createHash('sha256').update(text).digest('hex') }).toEqual({
+    version: '2026-12-24',
+    text: '003e8d2ec65beb9e05804007288f20830c9982aaed3d3251470de4d722c346f4'
+  });
 });

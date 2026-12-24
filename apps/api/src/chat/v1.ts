@@ -107,7 +107,7 @@ async function refuseUpload(request: Request) {
 async function forward(chat: Chat, operation: Operation, platform: AppPlatform, request: Request) {
   // Nothing else of the request counts. A cookie in particular opens nothing here.
   const headers = new Headers({ 'X-Momo': 'chat' });
-  for (const name of ['Authorization', 'Content-Type', 'Content-Length', 'Accept-Encoding']) {
+  for (const name of ['Authorization', 'Content-Type', 'Content-Length', 'Accept-Encoding', 'X-Forwarded-For']) {
     const value = request.headers.get(name);
     if (value !== null) headers.set(name, value);
   }

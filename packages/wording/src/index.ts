@@ -11,4 +11,5 @@ export * from './pending.js';
 export * from './people.js';
 export * from './protection.js';
 export * from './rest.js';
+export * from './signup.js';
 export * from './ui.js';

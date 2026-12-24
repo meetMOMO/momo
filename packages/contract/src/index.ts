@@ -51,6 +51,38 @@ export const outsideVoice = z.custom<OutsideVoice>(
 // ── Requests ──────────────────────────────────────────────────────────────────────────────────────────────
 export const uuid = z.uuid();
 export const loginRequest = z.strictObject({ user: z.string().min(1).max(64), password: z.string().min(1).max(128) });
+// POST /register on a server (MOMO-US-404). The invitation is typed by hand, so its shape is judged with the code itself.
+// `notice` repeats which notice the page showed. The birth date is only used to work out the age.
+// Another version asks every account to agree again (MOMO-US-503). It changes with the text in the wording package.
+export const signupNoticeVersion = '2026-12-24';
+export const adultAge = 18;
+export const registerRequest = z.strictObject({
+  invitation: z.string().trim().min(1).max(64),
+  user: z.string().min(1).max(64),
+  password: z.string().min(1).max(128),
+  birthDate: z.iso.date(),
+  contact: z.strictObject({
+    name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(40)
+      .regex(/^[^\p{Cc}]+$/u),
+    phone: z
+      .string()
+      .trim()
+      .regex(/^\+?\d[\d -]{3,22}\d$/)
+  }),
+  notice: z.string().max(32),
+  agreed: z.literal(true),
+  timezone: z.string().min(1).max(80).optional()
+});
+export type RegisterRequest = z.input<typeof registerRequest>;
+// Why nobody was registered, for the page to say. `invitation` does not say what is wrong with the code.
+export const registerErrors = ['closed', 'invitation', 'adults_only', 'notice_changed'] as const;
+export type RegisterError = (typeof registerErrors)[number];
+// GET /register
+export type SignupState = { open: boolean; notice: string };
 // Where a login lives (MOMO-US-601). The page keeps its cookie. A phone gets tokens. A device is added by binding it.
 export const clientTypes = ['web', 'ios', 'android', 'device'] as const;
 export type ClientType = (typeof clientTypes)[number];

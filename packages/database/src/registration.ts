@@ -1,0 +1,58 @@
+import { sql } from 'drizzle-orm';
+import type { Database, Transaction } from './index.js';
+
+// What an account was opened with on a server (MOMO-US-404).
+export type Registration = {
+  invitation: string;
+  birthYear: number;
+  contact: { name: string; phone: string };
+};
+
+export const signupOpen = async (db: Database) =>
+  (await db.execute<{ open: boolean }>(sql`select signup_open() as open`)).rows[0]?.open === true;
+
+// Takes one use of an invitation, or nothing. It belongs in the transaction that creates the account.
+export const redeemInvitation = async (tx: Transaction, code: string) =>
+  (await tx.execute<{ id: string | null }>(sql`select redeem_invitation(${code}) as id`)).rows[0]?.id ?? undefined;
+
+// Without `invited` the account was opened by command.
+export async function recordRegistration(tx: Transaction, user: string, notice: string, invited?: Registration) {
+  await tx.execute(sql`insert into registrations(user_id,origin,invitation_id,birth_year,contact_name,contact_phone,notice_version)
+    values (${user},${invited ? 'invited' : 'command'},${invited?.invitation ?? null},${invited?.birthYear ?? null},
+      ${invited?.contact.name ?? null},${invited?.contact.phone ?? null},${notice})`);
+}
+
+// Which notice the account agreed to last. Accounts from before 0018 have no row and agreed to none.
+export const agreedNotice = async (tx: Transaction, user: string) =>
+  (await tx.execute<{ notice: string }>(sql`select notice_version as notice from registrations where user_id=${user}`))
+    .rows[0]?.notice;
+
+export async function agreeToNotice(tx: Transaction, user: string, notice: string) {
+  await tx.execute(sql`insert into registrations(user_id,origin,notice_version) values (${user},'command',${notice})
+    on conflict (user_id) do update set notice_version=excluded.notice_version,agreed_at=clock_timestamp()`);
+}
+
+export async function exportRegistration(tx: Transaction) {
+  const [row] = (
+    await tx.execute<{
+      origin: string;
+      invitation_id: string | null;
+      birth_year: number | null;
+      contact_name: string | null;
+      contact_phone: string | null;
+      notice_version: string;
+      agreed_at: string;
+    }>(
+      sql`select origin,invitation_id,birth_year,contact_name,contact_phone,notice_version,agreed_at from registrations limit 1`
+    )
+  ).rows;
+  if (!row) return null;
+  return {
+    origin: row.origin,
+    invitation: row.invitation_id,
+    birth_year: row.birth_year,
+    emergency_contact: row.contact_name === null ? null : { name: row.contact_name, phone: row.contact_phone },
+    notice_version: row.notice_version,
+    agreed_at: new Date(row.agreed_at).toISOString()
+  };
+}
