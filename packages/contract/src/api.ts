@@ -135,7 +135,7 @@ const wav = { type: 'audio/wav', description: '一段声音' };
 const events = {
   type: 'text/event-stream',
   description:
-    '会话有变化时发 change 事件，数据是 {"revision": 数字}，不含内容。收到后去取一次历史。unavailable 事件表示要重新连。断开后重连会马上收到现在的版本'
+    '只通知有变化，不含内容。change：会话变了，去取一次历史。account：别的手机或网页改了开关（settings）、会话列表（conversations）或删过内容（data），和上次不同的那一项要重新读。unavailable：要重新连。连上后会马上各收到一次现在的状态'
 };
 const candidate = (action: string, summary: string): Operation => ({
   id: `candidate_${action}`,
@@ -267,9 +267,16 @@ export const operations: readonly Operation[] = [
     id: 'events',
     method: 'get',
     path: '/conversations/:id/events',
-    summary: '等会话的变化。App 在前台时连着，退到后台就断开',
+    summary: '等一个会话和账号的变化。App 在前台时连着，退到后台就断开',
     answers: { 200: events },
     errors: ['not_found']
+  },
+  {
+    id: 'account_events',
+    method: 'get',
+    path: '/events',
+    summary: '没有打开会话时，等账号的变化。只有 account 和 unavailable 两种事件',
+    answers: { 200: events }
   },
   {
     id: 'feedback',

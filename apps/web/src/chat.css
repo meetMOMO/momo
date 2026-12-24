@@ -138,9 +138,21 @@
   margin-left: auto;
   color: var(--accent);
 }
-.chat-frame aside nav button .conversation-call {
+.chat-frame aside nav small.conversation-origin {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.chat-frame aside nav button :is(.conversation-origin, .conversation-call) {
   margin-left: auto;
+}
+.chat-frame aside nav button .conversation-call {
   color: var(--success);
+}
+.chat-frame aside nav button .conversation-origin ~ :is(small, .conversation-call) {
+  margin-left: 4px;
 }
 .chat-frame aside nav button .conversation-call + small {
   margin-left: 4px;

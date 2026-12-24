@@ -3,7 +3,6 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { compress } from 'hono/compress';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
-import { streamSSE } from 'hono/streaming';
 import { sign, verify } from 'hono/jwt';
 import { z } from 'zod';
 import { proposals } from '@meetmomo/momo-core';
@@ -60,6 +59,7 @@ import {
   type Channels,
   type ComplaintReceipt,
   type ComplaintRecord,
+  type ConversationRecord,
   type Conversations,
   type Created,
   type Decision,
@@ -80,6 +80,7 @@ import {
 import { chosenReader, followVoice, speechConsent, speechOn, streamAudio, ticket } from './speech.js';
 import { voiceRoom } from './voices.js';
 import { speakerEmbedding, transcribe } from './local-voice.js';
+import { follow } from './events.js';
 import { inbox, greetingConsent } from './greetings.js';
 import { changePassword, localLogin } from './local-account.js';
 import { readAgent, saveAgent } from './agent.js';
@@ -634,9 +635,11 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
         user: s.user,
         ...(editableAgent ? { agent: await readAgent(tx, s.user) } : {}),
         onboarding: onboardingState(a),
+        // Where it was started, under the name that login has now, or had last.
         conversations: (
-          await tx.execute<{ id: string; created_at: string }>(
-            sql`select id,created_at from conversations where revoked_at is null order by created_at desc`
+          await tx.execute<ConversationRecord>(
+            sql`select c.id,c.created_at,c.client,coalesce(l.name,c.client_name) as name from conversations c
+              left join login_sessions l on l.id=c.login_id where c.revoked_at is null order by c.created_at desc`
           )
         ).rows
       }))) satisfies Conversations
@@ -680,54 +683,9 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
       )
     );
   });
-  app.get('/conversations/:id/events', async c => {
-    const s = c.get('session');
-    const id = uuid.parse(c.req.param('id'));
-    // Read-only and repeated every 400 ms: a shared lock keeps it from queueing behind the account's other work.
-    const status = () => authorized(db, s, tx => conversation(tx, id), 'share');
-    const { id: conversationId } = await status();
-    const response = streamSSE(c, async stream => {
-      let revision = -1;
-      // Subscribe before reading so a commit during status() or writeSSE() also interrupts the wait.
-      const key = `${s.user}/${conversationId}`;
-      const listeners = engine.commitListeners;
-      let change = config.local || engine.localSpeech ? Promise.withResolvers<void>() : undefined;
-      const signal = () => change?.resolve();
-      const unsubscribe = () => {
-        const group = listeners.get(key);
-        if (group?.delete(signal) && !group.size) listeners.delete(key);
-        signal();
-      };
-      if (change) {
-        const group = listeners.get(key) ?? new Set<() => void>();
-        group.add(signal);
-        listeners.set(key, group);
-        stream.onAbort(unsubscribe);
-      }
-      try {
-        while (!stream.aborted && !stream.closed) {
-          const current = await status();
-          requireAdmission(engine, s.user);
-          if (current.revision !== revision) {
-            revision = current.revision;
-            await stream.writeSSE({ event: 'change', data: JSON.stringify({ revision }) });
-          }
-          if (change) {
-            const timer = setTimeout(signal, 400);
-            await change.promise;
-            clearTimeout(timer);
-            change = Promise.withResolvers<void>();
-          } else await stream.sleep(400);
-        }
-      } catch {
-        if (!stream.aborted) await stream.writeSSE({ event: 'unavailable', data: '{}' });
-      } finally {
-        if (change) unsubscribe();
-      }
-    });
-    response.headers.set('Cache-Control', 'private, no-store');
-    return response;
-  });
+  app.get('/conversations/:id/events', c => follow(engine, c, c.get('session'), uuid.parse(c.req.param('id'))));
+  // For a client that shows no conversation, such as the list on a phone.
+  app.get('/events', c => follow(engine, c, c.get('session')));
   // A new paid attempt is explicit. A charged, unsettled or deleted request cannot be replayed here.
   app.post('/conversations/:id/turns/:client/resume', async c => {
     const s = c.get('session');

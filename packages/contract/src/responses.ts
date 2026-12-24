@@ -75,7 +75,13 @@ export const agentProfile = z.object({
   rememberedFavoriteColor: z.string().optional(),
   rememberedFavoriteColorSource: count.optional()
 });
-export const conversationRecord = z.object({ id, created_at: time });
+export const conversationRecord = z.object({
+  id,
+  created_at: time,
+  // Which kind of login started it, and what the user calls that one (MOMO-US-604). Null for conversations from before.
+  client: z.enum(clientTypes).nullable().meta({ description: '在哪里开始的' }),
+  name: z.string().nullable().meta({ description: '那台手机或设备的名字' })
+});
 export const conversations = z.object({
   user: z.string(),
   agent: agentProfile.optional(),
