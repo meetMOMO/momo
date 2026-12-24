@@ -335,6 +335,59 @@ test('119.7 · 改期：删掉最早说起的消息，改期后的那条也删�
   assert.deepEqual(await find('event', 'superseded'), []);
 });
 
+test('119.7 · 改过期的安排名称说错了，改期前的各条一起改，说过它的消息不再给模型；只改日期时它们不变', async t => {
+  const { a, clock, send, say, plan, find, prompts, erase, exported, sunday, saturday } = await setup(t, '嗯。');
+  const [first, moved, other] = ['下周六要去看牙', '看牙改到下周日了', '下周六要参加面试'] as const;
+  const history = async () => {
+    await send('今天天气不错');
+    return prompts.at(-1).history.map(({ input }) => input) as string[];
+  };
+  const events = async () =>
+    (
+      await a.query(sql`select state,proposal->>'title' as title,proposal->>'date' as date from memory_items where kind='event'
+      order by source_no`)
+    ).map(e => [e.state, e.title, e.date]);
+  await plan(first);
+  await plan(other);
+  await plan(moved);
+  // Nobody has answered this one yet.
+  await say('看牙改到下周五了');
+  const friday = resolveDate('下周五', clock, zone)!;
+
+  // Only the date was wrong: the day before the plan was moved is still what it was.
+  await send('看牙说错了，是下周四');
+  await send('对');
+  const thursday = (await find('event')).find(c => c.proposal.title === '看牙')!.proposal.date;
+  assert.deepEqual(await events(), [
+    ['superseded', '看牙', saturday],
+    ['confirmed', '参加面试', saturday],
+    ['confirmed', '看牙', thursday],
+    ['proposed', '看牙', friday]
+  ]);
+  assert.ok(thursday !== sunday && (await history()).includes(first));
+
+  const corrected = await send('不是看牙，是洗牙');
+  assert.match((await send('对')).reply.reply, /^改好了，「洗牙」/);
+  assert.deepEqual(await events(), [
+    ['superseded', '洗牙', saturday],
+    ['confirmed', '参加面试', saturday],
+    ['confirmed', '洗牙', thursday],
+    ['proposed', '洗牙', friday]
+  ]);
+  const left = await history();
+  assert.ok(left.includes(other));
+  assert.deepEqual(
+    left.filter(input => input.includes('看牙')),
+    []
+  );
+  assert.ok((await a.history()).replies.some(({ input }) => input === first));
+  const file = await exported();
+  assert.doesNotMatch(JSON.stringify([file.about, file.candidates]), /看牙/);
+  // The new title comes from the message that corrected it, at every date.
+  await erase([corrected.row.source_no]);
+  assert.deepEqual(await events(), [['confirmed', '参加面试', saturday]]);
+});
+
 test('119.8 · 改成的内容属于不保存的，原来那条停用，由用户决定留还是删', async t => {
   const { a, send, memory, act, prompts } = await setup(t, '嗯。');
   await send('帮我记住我周三下午去游泳');

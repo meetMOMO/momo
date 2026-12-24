@@ -22,6 +22,7 @@ import type { CorrectionProposal, PersonRecord } from '@meetmomo/momo-contract';
 import type { Transaction } from './index.js';
 import { knowsCity, memoryList, type Source } from './memory.js';
 import { said } from './notes.js';
+import { allDates } from './understanding.js';
 
 // MOMO-US-119: “说错了，是下周日” changes the thing that was saved wrongly. The change waits in a row of its own, kind
 // `correction`, tied to the thing by `subject_id`. Confirmed, it holds no content and only says that the thing also rests
@@ -276,12 +277,12 @@ export async function applyAmend(tx: Transaction, t: Source, plan: AmendPlan, at
 // “以前” either.
 export async function confirmCorrection(tx: Transaction, id: string, at: Date) {
   const [row] = (
-    await tx.execute<{ proposal: Stored; subject_id: string }>(
-      sql`select proposal,subject_id from memory_items where id=${id} and kind='correction' and state='collecting' for update`
+    await tx.execute<{ proposal: Stored; subject_id: string; user_id: string }>(
+      sql`select proposal,subject_id,user_id from memory_items where id=${id} and kind='correction' and state='collecting' for update`
     )
   ).rows;
   if (!row) return;
-  const { field, after, revision } = row.proposal;
+  const { field, before, after, revision } = row.proposal;
   const [thing] = (
     await tx.execute<{ kind: string; proposal: (Event & PersonRecord) | null }>(
       sql`select kind,proposal from memory_items where id=${row.subject_id} and revision=${revision} and state in ('confirmed','kept') for update`
@@ -298,6 +299,19 @@ export async function confirmCorrection(tx: Transaction, id: string, at: Date) {
     await tx.execute(
       sql`update memory_items set proposal=${JSON.stringify(changed)}::jsonb,revision=revision+1 where id=${row.subject_id}`
     );
+  }
+  // A plan has the same title at every date it had or waits to get, so there it was just as wrong. Each of these rows gets
+  // a correction of its own, which keeps the message it comes from out of what the model is given. A date was wrong in one
+  // row only, and the others stay as they are.
+  if (field === 'title') {
+    const dates = await allDates(tx, row.user_id, row.subject_id);
+    await tx.execute(sql`with others as (update memory_items set proposal=proposal||jsonb_build_object('title',${after}::text),revision=revision+1
+        where id=any(${sql`${`{${dates.join(',')}}`}::uuid[]`}) and id<>${row.subject_id} and proposal->>'title'=${before} returning id)
+      insert into memory_items(user_id,turn_id,source_no,kind,key,state,subject_id,consent_version,data_version,created_at)
+      select c.user_id,c.turn_id,c.source_no,'correction','correction/'||o.id::text,'collecting',o.id,c.consent_version,c.data_version,c.created_at
+      from others o cross join memory_items c where c.id=${id} on conflict do nothing`);
+    await tx.execute(sql`update memory_items c set state='confirmed',decided_at=${at},revision=c.revision+1 from memory_items own
+      where own.id=${id} and c.id<>own.id and c.kind='correction' and c.state='collecting' and c.turn_id=own.turn_id and c.proposal is null`);
   }
   await tx.execute(
     sql`update memory_items set state='confirmed',proposal=null,decided_at=${at},revision=revision+1 where id=${id}`
