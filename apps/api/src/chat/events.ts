@@ -30,18 +30,19 @@ export async function follow(engine: Engine, c: Context, s: Session, id?: string
       db,
       s,
       async (tx, a) => ({
-        revision: id === undefined ? undefined : (await conversation(tx, id)).revision,
+        shown: id === undefined ? undefined : await conversation(tx, id),
         account: full ? JSON.stringify(await marks(tx, a)) : undefined
       }),
       'share'
     );
-  await status(false);
+  const { shown } = await status(false);
   const response = streamSSE(c, async stream => {
     let revision = -1;
     let account = '';
     let checked = -Infinity;
     // Subscribe before reading so a commit during status() or writeSSE() also interrupts the wait.
-    const key = `${s.user}/${id}`;
+    // Under the id as it is stored: the one in the address may be in capitals.
+    const key = `${s.user}/${shown?.id}`;
     let change = Promise.withResolvers<void>();
     const signal = () => change.resolve();
     const unsubscribe = () => {
@@ -63,8 +64,8 @@ export async function follow(engine: Engine, c: Context, s: Session, id?: string
         requireAdmission(engine, s.user);
         // Both in one piece, so that a client which connects knows at once where it stands.
         let news = '';
-        if (current.revision !== undefined && current.revision !== revision) {
-          revision = current.revision;
+        if (current.shown && current.shown.revision !== revision) {
+          revision = current.shown.revision;
           news += `event: change\ndata: ${JSON.stringify({ revision })}\n\n`;
         }
         if (current.account !== undefined && current.account !== account) {
