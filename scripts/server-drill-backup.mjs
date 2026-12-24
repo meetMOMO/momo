@@ -219,6 +219,13 @@ export async function backupDrill({ version }) {
   works('backup', 'register');
   assert.match(listed('register.checked'), new RegExp(` ${head()}\n$`));
 
+  step('402.7 · 核对记录不见了：恢复不开始，服务照常；登记是这个数据库写的，核对时补上');
+  unlinkSync(join(far, 'register.checked'));
+  assert.match(momo('restore', first).stderr, /没有开始，服务照常/);
+  assert.equal((await call('/')).status, 200);
+  works('backup', 'register');
+  assert.match(listed('register.checked'), new RegExp(` ${head()}\n$`));
+
   step('402.6 · 连不上那台机器时命令失败，状态命令写明原因，好了以后自己恢复');
   writeFileSync(down, '');
   const alone = momo('backup', 'daily');
@@ -316,7 +323,11 @@ export async function backupDrill({ version }) {
     `select to_char((max(created_at)+interval '1 minute') at time zone 'utc','YYYYMMDD"T"HH24MISS"Z"') from deletions`
   );
   age(name => name.endsWith('.momo') && name !== 'register.momo' && name.split('-')[0] <= line, '20261201T000000Z');
+  // Killed halfway, a restore leaves this behind. Its name is newer than the deletion, the backup in it is not.
+  sql('create database momo_restore_20991231t000000z');
+  assert.match(momo('deletion', 'finish', all.id).stderr, /momo_restore_20991231t000000z（没做完的恢复留下的/);
   works('backup', 'daily');
+  assert.equal(sql("select count(*) from pg_database where datname like 'momo\\_restore\\_%'"), '0');
   for (const names of [backups(), there()]) assert.ok(!names.some(name => name.startsWith('20261201')), names.join());
   assert.match(momo('deletion', 'finish', all.id).stderr, /认不出的文件[\s\S]*copied-by-hand\.dump/);
   unlinkSync(join(far, 'copied-by-hand.dump'));

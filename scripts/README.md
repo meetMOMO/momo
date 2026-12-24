@@ -245,6 +245,7 @@ docker load -i momo-server-<版本>.tar.gz
 - **不用域名时**，`MOMO_DOMAIN` 填公网 IP。证书约 6 天到期，自动续期，80 端口要一直开着，IP 要固定。
 - 程序在容器里，`127.0.0.1` 指容器自己，不要用它填千问的地址。
 - **每日备份**要先填 `MOMO_OFFSITE` 和 `MOMO_BACKUP_DAYS`，两项都没有默认值。手动 `ssh` 过去一次核对指纹，再运行 `./momo.sh backup auto 03:30` 和一次 `./momo.sh backup daily`。备份不含试听录音。
+- **存放备份的目录里**，`register.momo` 是删除登记，`register.checked` 是它的核对记录，不要手动删。核对记录丢了，每日备份时会补上。认不出是不是这个数据库写的，就不覆盖，并说明怎么办。
 - **打开邀请注册**还要有值班表、核对过的求助热线、36 小时内成功的异地备份，以及 `evidence/409.json`（照 `evaluation.example.json` 填）。少一样，新的注册马上停下。
 - `pnpm test:server` 在本机用真实容器把部署、程序被杀后重启、回退和各种失败演练一遍，不碰其他项目。`node scripts/server-drill-light.mjs` 不构建镜像，只演练备份和恢复，要先 `pnpm build`。
 

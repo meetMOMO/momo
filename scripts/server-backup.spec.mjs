@@ -9,6 +9,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync
 } from 'node:fs';
@@ -271,6 +272,87 @@ test('402.7 · 新装的空数据库不会盖掉服务器外的登记', t => {
   assert.match(run('status').stdout, /登记有问题：/);
 });
 
+test('402.7 · 第一次复制登记时断了线，不管断在哪一步，连上以后自己接着放好', t => {
+  for (const cut of ["echo '", 'mv -f register.checked.partial']) {
+    const { place, run, list } = server(t);
+    writeFileSync(join(place, 'cut'), cut);
+    assert.match(run('backup', 'register').stderr, /没有放到服务器外|没有写到服务器外/, cut);
+    assert.ok(!list('far').includes('register.checked'), cut);
+    rmSync(join(place, 'cut'));
+    const { status, output } = run('backup', 'daily');
+    assert.equal(status, 0, `${cut}\n${output}`);
+    assert.deepEqual(list('far').slice(1), ['register.checked', 'register.momo'], cut);
+  }
+});
+
+test('402.7 · 服务器外只有登记、没有核对记录：是自己写的就补上，别的数据库写的不动，并说明怎么办', t => {
+  const { place, run, put, list, answer, key } = server(t);
+  const [register, note] = ['register.momo', 'register.checked'].map(name => join(place, 'far', name));
+  const backup = daysAgo(1);
+  put('backups', backup);
+  const alone = text => {
+    writeFileSync(register, text);
+    rmSync(note, { force: true });
+    rmSync(join(place, 'state/register'), { force: true });
+  };
+  const refused = () => {
+    const before = readFileSync(register);
+    const { status, stderr } = run('backup', 'register');
+    assert.equal(status, 1);
+    assert.match(stderr, /认不出是不是这个数据库写的，没有动它[\s\S]*先从备份恢复[\s\S]*加上 \.old/);
+    assert.ok(readFileSync(register).equals(before));
+  };
+  const written = (seq, sent = []) =>
+    sealed(key, JSON.stringify({ head: { seq, digest: seq ? digest : 'genesis' }, journal: [], sent }));
+  // A restore is told before the service is stopped, not after.
+  alone(written(2));
+  assert.match(run('restore', backup).stderr, /没有开始，服务照常[\s\S]*backup register/);
+  assert.match(run('restore', backup, 'lost').stderr, /不知道它全不全/);
+  assert.ok(!existsSync(join(place, 'state/closed')));
+
+  answer('known', 'f\n');
+  refused();
+  const theirs = opened(key, register);
+  // An empty note says no more than none, and an empty register may still say who has been sent where.
+  writeFileSync(note, '');
+  refused();
+  // Its own note was about to be put beside it, and that one is not ours either.
+  writeFileSync(`${note}.partial`, `20261224T000000Z 9 ${'d'.repeat(64)}\n`);
+  assert.match(run('backup', 'register').stderr, /或者对不上，没有动它/);
+  assert.equal(opened(key, register), theirs);
+  rmSync(`${note}.partial`);
+  answer('known', 't\n');
+  for (const text of ['damaged', sealed('d'.repeat(64), 'x'), written(0, [{ user: 'local:a', service: 'aliyun' }])]) {
+    alone(text);
+    refused();
+  }
+  // The way out in the message: nothing is overwritten.
+  renameSync(register, `${register}.old`);
+  assert.equal(run('backup', 'register').status, 0);
+  assert.deepEqual(list('far'), ['register.checked', 'register.momo', 'register.momo.old']);
+
+  for (const own of [written(2), written(0)]) {
+    alone(own);
+    const { status, stderr } = run('backup', 'register');
+    assert.equal(status, 0, stderr);
+    assert.match(readFileSync(note, 'utf8'), new RegExp(` 3 ${digest}\\n$`));
+    assert.match(opened(key, register), /"seq":3/);
+  }
+  // Confirmed only just now, which is no reason to do nothing when a restore has sent for it.
+  rmSync(note);
+  assert.match(run('restore', backup).stderr, /没有开始，服务照常/);
+  assert.equal(run('backup', 'register').status, 0);
+  assert.ok(existsSync(note));
+});
+
+test('402.7 · 重放的程序中途没了，也说清楚没有恢复', t => {
+  const { run, answer, place, key } = server(t);
+  const backup = daysAgo(1);
+  writeFileSync(join(place, 'backups', backup), sealed(key, 'a dump'));
+  answer('no-replay', '');
+  assert.match(run('restore', backup).stderr, /程序中途停了[\s\S]*没有恢复，原来的数据库没有动/);
+});
+
 test('402.6 · 换过备份密钥，或者外面的登记坏了，下一次备份会重新放一份打得开的', t => {
   const { place, run } = server(t);
   const whole = key => opened(key, join(place, 'far/register.momo')).includes('"journal"');
@@ -339,6 +421,27 @@ test('402.8 · 只要还有删除以前的备份，不管在哪里，都不能�
   const inventory = readFileSync(join(place, 'answers/inventory'), 'utf8');
   assert.equal(inventory, readFileSync(join(place, `state/deletions/${id}.txt`), 'utf8'));
   assert.match(inventory, new RegExp(`here ${after}\nthere ${after}`));
+});
+
+test('402.8 · 恢复到一半被强制结束，留下的数据库下一次每日备份就清掉，没清掉时不能结束删除', t => {
+  const { run, list, answer, place } = server(t);
+  const id = '00000000-0000-4000-8000-000000000001';
+  // The name says when the restore was, which is after the deletion. The backup in it is from before.
+  const [left, before, expired] = [`momo_restore_${time(3)}`, `momo_before_${time(3)}`, `momo_before_${time(9)}`].map(
+    name => name.toLowerCase()
+  );
+  answer('databases', [left, before, expired].map(name => `${name}\n`).join(''));
+  answer('deletion', `${Math.floor(Date.now() / 1000) - 5 * 86_400} online-done,external-done,backup-queued\n`);
+  const early = run('deletion', 'finish', id);
+  assert.equal(early.status, 1);
+  assert.match(early.stderr, new RegExp(`${left}（没做完的恢复留下的，下一次每日备份就会清掉）`));
+  assert.ok(!early.stderr.includes(before) && !list('answers').includes('finished'));
+  const { status, output } = run('backup', 'daily');
+  assert.equal(status, 0, output);
+  assert.deepEqual(readFileSync(join(place, 'answers/dropped'), 'utf8').trim().split('\n'), [left, expired]);
+  const done = run('deletion', 'finish', id);
+  assert.equal(done.status, 0, done.stderr);
+  assert.match(readFileSync(join(place, `state/deletions/${id}.txt`), 'utf8'), new RegExp(`database ${before}\\n`));
 });
 
 // A backup from before anybody came in, so the database that comes back knows nothing of it.

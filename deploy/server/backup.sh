@@ -58,24 +58,39 @@ away() {
   fi
 }
 there() { away 'ls -1A' </dev/null; }
-# Under another name first, read back whole, and only then a copy.
-put() {
-  away "cat >$2.partial" <"$1" && away "cat $2.partial" </dev/null | cmp -s - "$1" && away "mv -f $2.partial $2" </dev/null
-}
+# Under another name first, and read back whole. Only then may it take its place.
+bring() { away "cat >$2.partial" <"$1" && away "cat $2.partial" </dev/null | cmp -s - "$1"; }
+put() { bring "$1" "$2" && away "mv -f $2.partial $2" </dev/null; }
 
 # ---------- The register of deletions and revocations ----------
 # It has to know more than any backup, so it is copied on its own, minutes after a change. Beside it is a note with the
 # time and the head that was confirmed. The two together show a register that was cut short or put back from earlier.
+# If the first copy was cut off between the two, the note is still waiting under its other name.
 register_marker() {
   local note
-  note=$(away 'if [ -e register.checked ]; then cat register.checked; elif [ -e register.momo ]; then echo lost; fi' </dev/null) || return 1
+  note=$(away 'if [ -s register.checked ]; then cat register.checked
+    elif [ ! -e register.momo ]; then :
+    elif [ -s register.checked.partial ]; then cat register.checked.partial
+    else echo lost; fi' </dev/null) || return 1
   [ -z "$note" ] || [[ $note =~ ^[0-9]{8}T[0-9]{6}Z\ [0-9]+\ ([0-9a-f]{64}|genesis)$ ]] || note=broken
   say "$note"
 }
 read_register() { dc "$1" run --rm --no-deps -T migrate node dist/replay.js read </dev/null 2>/dev/null; }
+# Is this place in a register ours? Every digest stands on all before it, so then everything up to there is ours too.
+knows() {
+  [ "$(psql "$1" -c "select $2=0 and '$3'='genesis' or exists(select 1 from recovery.journal where seq=$2 and digest='$3')" </dev/null 2>/dev/null)" = t ]
+}
+# Without a readable note the register over there speaks for itself, once it has been opened to its end. One without entries
+# could be anybody's. It counts only when it says nothing at all, so that nothing can be lost with it.
+own_register() {
+  local copy shape='^\{"head":\{"seq":([1-9][0-9]*),"digest":"([0-9a-f]{64})"\},'
+  copy=$(away 'cat register.momo' </dev/null | seal "$1" open 2>/dev/null) || return 1
+  [ "$copy" != '{"head":{"seq":0,"digest":"genesis"},"journal":[],"sent":[]}' ] || return 0
+  [[ ${copy:0:200} =~ $shape ]] && knows "$1" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+}
 # Says what went wrong, or nothing.
 copy_register() {
-  local version=$1 head kept note seq digest known='' now
+  local version=$1 head kept note seq digest place='' now
   now=$(clock)
   head=$(psql "$version" -F ' ' -c 'select seq,digest from recovery.head' </dev/null 2>/dev/null) || head=''
   [ -n "$head" ] || { say '读不出数据库里的删除登记' && return; }
@@ -83,12 +98,15 @@ copy_register() {
   # Nothing new, and confirmed within the hour.
   [ "${kept#* }" != "$head" ] || [ $((now - ${kept%% *})) -ge 3600 ] || return 0
   note=$(register_marker) || { say '连不上服务器外的存放位置，删除登记没有复制。原因在 state/offsite.log' && return; }
-  if [ -n "$note" ]; then
+  # A new, empty server with the old settings would otherwise put its empty register in place of the only full one.
+  if [ "$note" = broken ]; then
+    own_register "$version" || {
+      say '服务器外的删除登记缺了核对记录，也认不出是不是这个数据库写的，没有动它。这是新装的服务器的话，先从备份恢复。确定就是这台服务器写的，到存放的地方给 register.momo 和 register.checked（有的话）的名字后面加上 .old，下一次会重新放一份'
+      return
+    }
+  elif [ -n "$note" ]; then
     read -r _ seq digest <<<"$note"
-    [ "$note" = broken ] ||
-      known=$(psql "$version" -c "select $seq=0 and '$digest'='genesis' or exists(select 1 from recovery.journal where seq=$seq and digest='$digest')" </dev/null 2>/dev/null) || known=''
-    # A new, empty server with the old settings would otherwise put its empty register in place of the only full one.
-    [ "$known" = t ] || {
+    knows "$version" "$seq" "$digest" || {
       say '服务器外的删除登记比这个数据库新，或者对不上，没有动它。这是新装的服务器的话，先从备份恢复'
       return
     }
@@ -100,11 +118,14 @@ copy_register() {
       say '删除登记没有读出来，或者没有加密成功'
       return
     fi
-    put state/register.momo register.momo || { say '删除登记没有复制到服务器外' && return; }
+    bring state/register.momo register.momo || { say '删除登记没有复制到服务器外' && return; }
     rm -f state/register.momo
+    place='mv -f register.momo.partial register.momo && '
   fi
-  away "echo '$(stamp "$now") $head' >register.checked.partial && mv -f register.checked.partial register.checked" </dev/null ||
-    { say '删除登记的核对记录没有写到服务器外' && return; }
+  # One command for both files, with the note written before either takes its place. Whenever the connection goes, what is
+  # over there can still be told from the register of another database.
+  away "echo '$(stamp "$now") $head' >register.checked.partial && ${place}mv -f register.checked.partial register.checked" </dev/null ||
+    { say '删除登记和它的核对记录没有放到服务器外' && return; }
   save register "$now $head"
 }
 # One at a time, or an older copy could land on a newer one.
@@ -148,12 +169,20 @@ expire() {
   done
   [ -z "$gone" ] || away "rm -f$gone" </dev/null || return 1
   # A database a restore had to leave behind is an old backup too.
+  drop_unfinished || return 1
   databases=$(old_databases before) || return 1
   for name in $databases; do
     [[ $(tr 'a-z' 'A-Z' <<<"${name##*_}") > $limit ]] || root -c "drop database $name with (force)" </dev/null || return 1
   done
 }
 old_databases() { root -c "select datname from pg_database where datname like 'momo\_$1\_%'" </dev/null; }
+# Left behind by a restore that was killed. It holds an old backup, and its name does not say how old. Only one command at
+# a time gets this far, so nobody is still working on it.
+drop_unfinished() {
+  local name names
+  names=$(old_databases restore) || return 1
+  for name in $names; do root -c "drop database $name with (force)" </dev/null || return 1; done
+}
 # A deployment may be running. It ends within minutes, unless it was killed and left its lock behind.
 wait_turn() {
   for _ in $(seq 60); do
@@ -279,8 +308,15 @@ restore() {
 $problem"
     note=$(register_marker) || fail '连不上服务器外的存放位置，核对不了删除登记。没有开始，服务照常。'
     # A note that cannot be read must not pass for "nothing was ever copied".
-    read -r _ seq digest <<<"$note"
-    if [ "$note" = broken ]; then marker='"broken"'; elif [ -n "$note" ]; then marker="{\"seq\":$seq,\"digest\":\"$digest\"}"; fi
+    if [ "$note" = broken ]; then
+      [ -z "$lost" ] || fail '服务器外的删除登记缺了核对记录，不知道它全不全，不能用来恢复。没有开始。'
+      # Or `backup register` would find nothing new for the rest of the hour.
+      rm -f state/register
+      fail '服务器外的删除登记缺了核对记录。没有开始，服务照常。先运行 ./momo.sh backup register，它会补上，或者说明怎么办。'
+    elif [ -n "$note" ]; then
+      read -r _ seq digest <<<"$note"
+      marker="{\"seq\":$seq,\"digest\":\"$digest\"}"
+    fi
   fi
   if [ ! -f "$file" ]; then
     [ -n "$(setting MOMO_OFFSITE)" ] || fail '没有这份备份。用 ./momo.sh backup list 看有哪些。'
@@ -293,8 +329,7 @@ $problem"
   mark=$(stamp "$(clock)" | tr 'A-Z' 'a-z')
   side=momo_restore_$mark
   say '打开备份，放进单独的数据库…'
-  # Left behind by a restore that was killed.
-  for old in $(old_databases restore); do root -c "drop database $old with (force)" </dev/null; done
+  drop_unfinished || fail '上一次没做完的恢复留下的数据库删不掉。没有开始，服务照常。'
   root -c "create database $side" </dev/null
   if ! root -c "revoke connect on database $side from public" -c "grant connect,create on database $side to momo_migrate" </dev/null ||
     ! seal "$version" open <"$file" | dc "$version" exec -T postgres pg_restore -U postgres --exit-on-error --single-transaction -d "$side" >/dev/null 2>&1 ||
@@ -326,7 +361,7 @@ $problem"
   # shellcheck disable=SC2086
   if ! printf '{"live":%s,"copy":%s,"marker":%s,"lost":%s}' "${live:-null}" "${copy:-null}" "$marker" "$([ -n "$lost" ] && say true || say false)" |
     on_side node dist/replay.js replay $base >state/restore.log 2>&1; then
-    problem=$(grep -v '^ *$' state/restore.log | tail -n 1)
+    problem=$(grep -v '^ *$' state/restore.log | tail -n 1) || problem='程序中途停了，没有写原因'
     halt "删除和撤权的登记用不了：$problem"
   fi
   say '换上恢复好的数据库…'
@@ -421,11 +456,13 @@ $name"
     printf '%s\n' "$names" | sed -n 's/^\(.\)/there \1/p'
     printf '%s\n' "$databases" | sed -n 's/^\(.\)/database \1/p'
   )
-  # A backup shows the moment it was started. One minute more covers a deletion that was being written just then.
+  # A backup shows the moment it was started. One minute more covers a deletion that was being written just then. What a
+  # restore left unfinished is named after the restore, and the backup in it may be from any time before.
   limit=$(stamp $((at + 60)))
   while read -r _ name; do
     case $name in
       '' | register.*) ;;
+      momo_restore_*) old+=$'\n'"- ${name}（没做完的恢复留下的，下一次每日备份就会清掉）" ;;
       momo_*) [[ $(tr 'a-z' 'A-Z' <<<"${name##*_}") > $limit ]] || old+=$'\n'"- $name" ;;
       *) if ! is_backup "$name"; then strange+=$'\n'"- $name"; elif ! [[ ${name%%-*} > $limit ]]; then old+=$'\n'"- $name"; fi ;;
     esac
