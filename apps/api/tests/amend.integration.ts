@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildExport, finishJob, sql, takeJob } from '@meetmomo/momo-database';
-import { amendReply, resolveDate } from '@meetmomo/momo-core';
+import { amendReply, messages, resolveDate } from '@meetmomo/momo-core';
 import { prepareDraft } from '@meetmomo/momo-llm';
 import { claims, person, understandingSetup } from './understanding-fixture.ts';
 
@@ -35,13 +35,56 @@ async function setup(t, draft = claim) {
     assert.ok(await finishJob(s.worker, job, tx => buildExport(tx, id, s.clock)));
     return await (await s.a.request(`/exports/${id}`)).json();
   };
+  // Replies come from an outside service, so a message that needed it is never sent twice.
+  const outside = () => {
+    s.engine.provider.localModel = undefined;
+    s.engine.provider.external = { model: 'gpt-test', target: 'test-only' };
+    s.engine.leaseMs = 4000;
+  };
+  // Answers one message while something else changes right before its transactions `from` to `to`. The first of them reads
+  // what is saved, and the second stores the answer.
+  const during = async (text: string, change: () => Promise<unknown>, from = 2, to = from) => {
+    assert.equal((await s.a.send(text)).status, 202);
+    const { engine } = s;
+    const { db } = engine;
+    let count = 0;
+    engine.db = new Proxy(db, {
+      get(target, name) {
+        if (name !== 'transaction') return Reflect.get(target, name);
+        return async (...work: Parameters<typeof db.transaction>) => {
+          count++;
+          if (count >= from && count <= to) await change();
+          return target.transaction(...work);
+        };
+      }
+    });
+    try {
+      const turn = await s.a.run();
+      const [row] = await s.a.query(sql`select state,reply from turns where id=${turn.id}`);
+      return { ...row, transactions: count } as { state: string; reply: string; transactions: number };
+    } finally {
+      engine.db = db;
+    }
+  };
   const erase = async (extras: number[]) => {
     const plan = await (await s.a.request('/deletions/preview', 'POST', { key: 'job', extras })).json();
     const done = await s.a.request('/deletions', 'POST', { key: 'job', revision: plan.revision, extras });
     assert.equal(done.status, 201);
     return plan;
   };
-  return { ...s, saturday, sunday, rows, find, plan, exported, erase, answer: (text: string) => (next = text) };
+  return {
+    ...s,
+    saturday,
+    sunday,
+    rows,
+    find,
+    plan,
+    exported,
+    erase,
+    outside,
+    during,
+    answer: (text: string) => (next = text)
+  };
 }
 
 test('119.1 · 日期说错了：先看原日期和新日期，确认前不变，确认后仍是一条，两条来源都在', async t => {
@@ -297,4 +340,260 @@ test('119.8 · 改成的内容属于不保存的，原来那条停用，由用�
   await send('不是游泳，是去看抑郁症');
   assert.equal((await act((await memory()).notes[0], 'reject')).status, 200);
   assert.deepEqual((await memory()).notes, []);
+});
+
+test('119.8 · 改成的敏感内容对得上两件、三件时，先问哪一件，任何一处都不出现新内容', async t => {
+  const { a, send, memory, exported, act, find, plan, rows } = await setup(t, '嗯。');
+  const logged: string[] = [];
+  const write = process.stdout.write.bind(process.stdout);
+  process.stdout.write = ((chunk, ...rest) => {
+    logged.push(String(chunk));
+    return write(chunk, ...rest);
+  }) as typeof write;
+  t.after(() => (process.stdout.write = write));
+  const clean = async (secret: RegExp) => {
+    const { replies } = await a.history();
+    assert.doesNotMatch(JSON.stringify(replies.map(r => r.reply)), secret);
+    assert.doesNotMatch(
+      JSON.stringify(
+        await a.query(sql`select to_jsonb(m) as row from memory_items m union all select to_jsonb(o) from outbox o`)
+      ),
+      secret
+    );
+    const file = await exported();
+    assert.doesNotMatch(JSON.stringify([file.about, file.candidates, file.facts, file.notes]), secret);
+    assert.doesNotMatch(logged.join(''), secret);
+  };
+  await send('帮我记住我周三下午去游泳');
+  await send('帮我记住我周五晚上也去游泳');
+  const before = await rows();
+  const { reply } = await send('不是游泳，是去看抑郁症');
+  assert.match(
+    reply.reply,
+    /敏感信息我都不保存.*哪一件？1\. 「我周五晚上也去游泳」。2\. 「我周三下午去游泳」|1\. 「我周三下午去游泳」。2\. 「我周五晚上也去游泳」/
+  );
+  assert.deepEqual(await rows(), before, 'nothing changes before the user says which');
+  await clean(/抑郁/);
+  const picked = await send('第一件');
+  assert.match(picked.reply.reply, /「我周三下午去游泳」已经停用/);
+  assert.deepEqual((await memory()).notes.map(n => [n.text, !!n.held]).sort(), [
+    ['我周三下午去游泳', true],
+    ['我周五晚上也去游泳', false]
+  ]);
+  await clean(/抑郁/);
+  const held = (await memory()).notes.find(n => n.held);
+  assert.equal((await act(held, 'confirm')).status, 200);
+
+  await send('帮我记住我周日陪女儿游泳');
+  await send('不是游泳，是去做化疗');
+  await send('都是');
+  assert.deepEqual(
+    (await memory()).notes.map(n => !!n.held),
+    [true, true, true]
+  );
+  await clean(/化疗/);
+
+  await plan('下周六要参加面试');
+  await plan('下周日要准备面试');
+  await send('说错了，不是面试，是看病');
+  assert.match((await send('第二件')).reply.reply, /「准备面试」已经停用/);
+  assert.deepEqual(
+    (await find('event')).map(c => c.proposal.title),
+    ['参加面试']
+  );
+  assert.deepEqual(
+    (await find('event', 'held')).map(c => c.proposal.title),
+    ['准备面试']
+  );
+  await clean(/看病/);
+});
+
+test('119.5 · 更正里说的是别人或别的事，居住地不变；先说对的也不会多出一条', async t => {
+  const { send, memory, answer } = await setup(t);
+  const city = async () => (await memory()).facts.filter(f => f.fact_key === 'city').map(f => f.value);
+  await send('我住在杭州');
+  answer('嗯。');
+  for (const text of [
+    '说错了，我妈在湖州不是杭州',
+    '说错了，公司在湖州不是杭州',
+    '说错了，演唱会在湖州，不是杭州',
+    '说错了，出差地点是湖州不是杭州',
+    '说错了，不是杭州，是公司在湖州',
+    '我不是住在杭州，是出差'
+  ]) {
+    await send(text);
+    assert.deepEqual(await city(), ['杭州'], text);
+  }
+  await send('说错了，我现在住在湖州不是杭州');
+  assert.deepEqual(await city(), ['湖州']);
+});
+
+test('119.3 · 喜好说错了，即使有别的记录带着同一个词，改的也是喜好，不去问那条记录', async t => {
+  const { send, memory, find } = await setup(t, '嗯。');
+  const facts = async () => (await memory()).facts.map(f => f.value).sort();
+  await send('我喜欢紫色');
+  await send('我喜欢跑步');
+  for (const text of ['我给女儿买了紫色书包', '我周末常去河边跑步', '我喜欢紫色的那条裙子', '我喜欢的季节是秋天'])
+    await send(`帮我记住${text}`);
+  const notes = (await memory()).notes.map(n => n.text);
+  assert.equal(notes.length, 4);
+  await send('说错了，我喜欢的不是紫色，是蓝色');
+  assert.deepEqual(await facts(), ['蓝色', '跑步'].sort());
+  await send('说错了，我喜欢的不是跑步，是游泳');
+  assert.deepEqual(await facts(), ['蓝色', '游泳'].sort());
+  await send('说错了，我喜欢的是绿色');
+  assert.deepEqual(await facts(), ['绿色', '游泳'].sort());
+  assert.deepEqual(
+    (await memory()).notes.map(n => n.text),
+    notes
+  );
+  assert.deepEqual(await find('correction', 'proposed'), []);
+  // Said of the thing itself, it is still that thing.
+  assert.match((await send('书包不是紫色的，是蓝色的')).reply.reply, /「我给女儿买了蓝色书包」/);
+});
+
+test('119.4 · 没有改动时，不带「说错了」的更正也不会得到「改好了」；真改了的照常说', async t => {
+  const { a, send, rows } = await setup(t);
+  await send('我住在宁波');
+  const before = await rows();
+  for (const text of [
+    '说错了，不是糖醋鱼，是红烧肉',
+    '说错了，不是小王，是小张',
+    '看牙是 9 号，不是 8 号',
+    '小芹不是我前同事，是我前房东',
+    'Marcus is my brother in law lol not my cousin'
+  ]) {
+    const sent = await send(text, await a.create());
+    assert.equal(sent.prompt.memoryNote, 'unchanged', text);
+    assert.doesNotMatch(sent.reply.reply, /改好了/, text);
+    assert.match(sent.reply.reply, /没有改动|Nothing I keep was changed/, text);
+    // Nothing about where the user lives was used, so forgetting that later leaves this reply alone.
+    assert.ok(!sent.row.used_keys.includes('city'), text);
+  }
+  assert.deepEqual(await rows(), before);
+  const city = await send('说错了，不是宁波，是杭州');
+  assert.equal(city.prompt.memoryNote, undefined);
+  assert.match(city.reply.reply, /改好了/);
+  // A text that was worked on may well be “改好了”.
+  const text = await send('帮我改写这句：他不是老师，是医生');
+  assert.equal(text.prompt.memoryNote, undefined);
+  assert.match(text.reply.reply, /改好了/);
+});
+
+for (const where of ['本机模型', '外部模型'])
+  test(`119.1 · 问过以后那条在记忆页改了、停用了、撤回了或没有了，再回「对」照常有答复，什么都不改（${where}）`, async t => {
+    const s = await setup(t);
+    const { a, send, find, plan, memory, act, edit, script, say, confirmAll, people, rows, outside, saturday } = s;
+    script.set('小林是我同学', claims([person('小林', '小林', 'classmate', '小林是我同学')]));
+    await say('小林是我同学');
+    await confirmAll();
+    await plan('下周六要参加面试');
+    await send('帮我记住我周三下午去游泳');
+    if (where === '外部模型') outside();
+    const gone = amendReply('zh-CN', { kind: 'gone' });
+    // Whatever happened to it, the answer is a plain one, the outdated question goes, and the chat goes on.
+    const answered = async (text = '对') => {
+      const before = (await rows()).filter(r => r.kind !== 'correction');
+      const { row, reply } = await send(text);
+      assert.deepEqual([row.state, reply.reply], ['committed', gone]);
+      assert.deepEqual(
+        (await rows()).filter(r => r.kind !== 'correction'),
+        before
+      );
+      assert.deepEqual(await find('correction', 'proposed'), []);
+      assert.equal((await send('今天天气不错')).row.state, 'committed');
+    };
+
+    await send('不是周三，是周四下午');
+    const [note] = (await memory()).notes;
+    const reworded = await a.request(`/notes/${note.id}`, 'POST', {
+      revision: note.revision,
+      text: '我周三上午去游泳'
+    });
+    assert.equal(reworded.status, 200);
+    await answered();
+    assert.equal((await memory()).notes[0].text, '我周三上午去游泳');
+
+    await send('小林是我同事，不是同学');
+    const [lin] = await people();
+    assert.equal((await edit(lin.id, { action: 'rename', revision: lin.revision, name: '小琳' })).status, 200);
+    await answered();
+    assert.equal((await people())[0].proposal.relation, 'classmate');
+
+    await send('面试不是下周六，是下周日');
+    await a.query(sql`update memory_items set state='held',revision=revision+1 where kind='event'`);
+    await answered('是的');
+    await a.query(sql`update memory_items set state='confirmed',revision=revision+1 where kind='event'`);
+
+    await send('面试不是下周六，是下周日');
+    const [event] = await find('event');
+    assert.equal((await act(event, 'withdraw')).status, 200);
+    await answered('好的');
+    assert.equal((await find('event', 'withdrawn'))[0].proposal.date, saturday);
+
+    // Turned down on the memory page, or gone together with its thing.
+    await send('不是上午，是下午');
+    assert.equal((await act((await find('correction', 'proposed'))[0], 'reject')).status, 200);
+    await answered();
+    await send('不是上午，是下午');
+    await a.query(sql`delete from memory_items where kind='note'`);
+    await answered();
+
+    // “不用了” to an outdated question leaves everything as it is too.
+    await send('帮我记住我周三下午去游泳');
+    await send('不是周三，是周四下午');
+    await a.query(sql`update memory_items set revision=revision+1 where kind='note'`);
+    assert.equal((await send('不用了')).reply.reply, amendReply('zh-CN', { kind: 'kept' }));
+    assert.deepEqual(await find('correction', 'proposed'), []);
+  });
+
+test('119.4 · 问过是哪一件以后，列出的条目变了，「第一件」不会改到别的条目', async t => {
+  const { a, send, plan, find, act, saturday } = await setup(t);
+  for (const text of ['下周六要参加面试', '下周六要去看牙', '下周六要看演唱会']) await plan(text);
+  assert.match((await send('说错了，是下周日')).reply.reply, /哪一件？1\. .*2\. .*3\. /);
+  const [first] = (await a.query(
+    sql`select id from memory_items where kind='event' order by proposal->>'date',source_no`
+  )) as any[];
+  const listed = (await find('event')).find(c => c.id === first.id);
+  assert.equal((await act(listed, 'withdraw')).status, 200);
+  const { reply } = await send('第一件');
+  assert.equal(reply.reply, amendReply('zh-CN', { kind: 'gone' }));
+  assert.deepEqual(
+    (await find('event')).map(c => c.proposal.date),
+    [saturday, saturday]
+  );
+});
+
+for (const where of ['本机模型', '外部模型'])
+  test(`119.1 · 提交前那一刻条目变了，重新看一遍再答，不会一直重试（${where}）`, async t => {
+    const { a, send, plan, find, during, outside, saturday, sunday } = await setup(t);
+    await plan('下周六要参加面试');
+    if (where === '外部模型') outside();
+    const bump = () => a.query(sql`update memory_items set revision=revision+1 where kind='event'`);
+    // Changed once: the question is about what is there now.
+    const asked = await during('说错了，是下周日', bump);
+    assert.equal(asked.state, 'committed');
+    assert.match(asked.reply, new RegExp(`${saturday}.*${sunday}`));
+    // Changed between reading and storing “对”: nothing is overwritten.
+    const agreed = await during('对', bump);
+    assert.deepEqual([agreed.state, agreed.reply], ['committed', amendReply('zh-CN', { kind: 'gone' })]);
+    assert.equal((await find('event'))[0].proposal.date, saturday);
+    // It never stops changing. The turn still ends, and does not claim anything.
+    const never = await during('说错了，是下周日', bump, 2, Infinity);
+    assert.deepEqual([never.state, never.reply], ['committed', messages['zh-CN'].unavailable]);
+    assert.ok(never.transactions < 40, `${never.transactions}`);
+    assert.equal((await send('今天天气不错')).row.state, 'committed');
+    await send('说错了，是下周日');
+    await send('对');
+    assert.equal((await find('event'))[0].proposal.date, sunday);
+  });
+
+test('119 · 说「推迟到周日」，提出的是原来那一周的周日', async t => {
+  const { say, plan, find, sunday } = await setup(t);
+  await plan('下周六要看演唱会');
+  await say('演唱会推迟到周日');
+  assert.deepEqual(
+    (await find('event', 'proposed')).map(c => c.proposal.date),
+    [sunday]
+  );
 });

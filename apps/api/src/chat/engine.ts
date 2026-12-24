@@ -1261,6 +1261,8 @@ async function rebased(engine: Engine, t: Turn, candidate: Candidate): Promise<C
     return rows[0];
   });
   if (current?.agent_version !== update.agentVersion || update.companionFavoriteColor) throw new Changed();
+  // The mood is where it was, so something else refused this reply and would refuse the same one again, for ever.
+  if (current.version === update.version) throw new Changed();
   const { vad } = emotion(t.input, current.vad, update.at.getTime() - new Date(current.updated_at).getTime());
   return { ...candidate, update: { ...update, version: current.version, vad } };
 }
@@ -1275,6 +1277,7 @@ async function deliver(engine: Engine, t: Turn, candidate: Candidate, timings: T
     }
 }
 
+const writtenTries = 5;
 export async function executeTurn(base: Engine, t: Turn) {
   // Freeze the per-turn choice for generation, review and recovery without mutating other conversations. The page can
   // only choose the developer's own endpoint. Every other turn belongs to the configured reply model.
@@ -1283,10 +1286,11 @@ export async function executeTurn(base: Engine, t: Turn) {
   if (t.kind === 'crisis')
     void escalate(engine, t).catch(error => logger.warn('escalation_pending', { turn: t.id, error: errorCode(error) }));
   const watch = stopwatch(t);
-  for (;;) {
+  for (let tries = 1; ; tries++) {
     watch.timings.attempts = (watch.timings.attempts ?? 0) + 1;
+    let candidate: Candidate | undefined;
     try {
-      const candidate = await prepare(engine, t, watch);
+      candidate = await prepare(engine, t, watch);
       await deliver(engine, t, candidate, watch.timings);
       if (candidate.escalation)
         void escalate(engine, t).catch(error =>
@@ -1295,8 +1299,11 @@ export async function executeTurn(base: Engine, t: Turn) {
       return;
     } catch (error) {
       if (error instanceof Changed) {
-        if (!paid(engine)) continue;
-        const text = messages[replyLanguage(t.input)][engine.hosted ? 'unavailable' : 'changed'];
+        // An answer about a correction or a note is written here, and no model was asked. What it rests on has changed, so
+        // it is worked out again from what is saved now, but not for ever.
+        const written = !!(candidate?.amend || candidate?.note);
+        if (written ? tries < writtenTries : !paid(engine)) continue;
+        const text = messages[replyLanguage(t.input)][written || engine.hosted ? 'unavailable' : 'changed'];
         await commit(engine, t, { kind: 'safe', text }, watch.timings);
         return;
       }
