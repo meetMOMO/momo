@@ -156,6 +156,8 @@ function nearest(month: number, date: number, around: string, years: number[], f
 // a plan on March 10 is not next year's, and “5号” not April's.
 export type LooseDate = { weekday: number } | { day: number } | { month: number; day: number };
 const almostAYear = 270;
+// Said outright, “推迟到12月10号” about March is the December after it. Beyond that it is rather the day just before the plan.
+const longestDelay = 300;
 export function dateOfPlan(said: LooseDate, planned: string, today: string): string | undefined {
   if ('weekday' in said) {
     let date = shift(planned, ((said.weekday + 6) % 7) - ((new Date(planned).getUTCDay() + 6) % 7));
@@ -200,6 +202,10 @@ function movedDate(verb: string, expression: string, planned: string, at: Date, 
     return date >= today ? date : undefined;
   }
   const partial = expression.match(/^(\d{1,2})月(\d{1,2})[日号]$/);
+  if (partial && later) {
+    const date = nearest(Number(partial[1]), Number(partial[2]), planned, [0, 1], shift(planned, 1));
+    return date && apart(date, planned) <= longestDelay ? date : undefined;
+  }
   const date = partial
     ? dateOfPlan({ month: Number(partial[1]), day: Number(partial[2]) }, planned, today)
     : resolveDate(expression, at, zone);

@@ -165,6 +165,18 @@ test('119.2 · 身边的人和自己要求记的事，各改各的，别的不�
   );
 });
 
+test('119.2 · 记的时候数字旁边有空格，改完是完整的新日期', async t => {
+  const { send, memory } = await setup(t);
+  await send('帮我记住我妈的生日是 11 月 20 号');
+  await send('帮我记住我每天 10 点睡觉');
+  const birthday = await send('说错了，我妈的生日是 11 月 21 号');
+  assert.match(birthday.reply.reply, /「我妈的生日是 11 月 20 号」改成「我妈的生日是 11 月 21 号」/);
+  await send('对');
+  await send('不是10点，是11点');
+  await send('对');
+  assert.deepEqual((await memory()).notes.map(n => n.text).sort(), ['我妈的生日是 11 月 21 号', '我每天 11 点睡觉']);
+});
+
 test('119.3 · 喜好说错了，旧的不算以前的喜好', async t => {
   const { a, send, memory, prompts, answer } = await setup(t, '嗯。');
   await send('我喜欢紫色');
@@ -538,6 +550,19 @@ test('119.4 · 没有改动时，不带「说错了」的更正也不会得到�
   const text = await send('帮我改写这句：他不是老师，是医生');
   assert.equal(text.prompt.memoryNote, undefined);
   assert.match(text.reply.reply, /改好了/);
+});
+
+test('119.4 · 前面只是让它帮个别的忙，也不会得到「改好了」', async t => {
+  const { a, send, rows } = await setup(t);
+  for (const before of ['你帮我记住了吗', '帮我看看今天穿什么', '帮我提醒一下下周六面试']) {
+    const thread = await a.create();
+    await send(before, thread);
+    const sent = await send('面试是下周日，不是下周六', thread);
+    assert.equal(sent.prompt.memoryNote, 'unchanged', before);
+    assert.doesNotMatch(sent.reply.reply, /改好了/, before);
+    assert.match(sent.reply.reply, /没有改动/, before);
+  }
+  assert.deepEqual(await rows(), []);
 });
 
 test('119.4 · 照着答复里教的那句话说，就会问要不要改', async t => {

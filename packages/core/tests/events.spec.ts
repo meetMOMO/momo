@@ -130,8 +130,24 @@ test('119 · 改期只说周几，按原来那件安排所在的那一周算，�
 
 test('119 · 改到刚过去的一天，不会变成一年以后', () => {
   const march = new Date('2027-03-08T04:00:00Z');
-  for (const text of ['面试提前到3月5号', '面试改到3月5号'])
+  for (const text of ['面试提前到3月5号', '面试改到3月5号', '面试推迟到3月5号'])
     expect(eventProposals(text, march, zone, [{ id: 'e', title: '参加面试', date: '2027-03-10' }]), text).toEqual([]);
+});
+
+test('119 · 明说推迟的，推到大半年以后也认得出', () => {
+  const wedding = { id: 'e', title: '参加婚礼', date: '2027-03-10' };
+  for (const [now, text, date] of [
+    ['2026-12-24T04:00:00Z', '婚礼推迟到12月10号', '2027-12-10'],
+    ['2026-12-24T04:00:00Z', '婚礼延期到12月10号', '2027-12-10'],
+    ['2026-12-24T04:00:00Z', '婚礼推迟到12月1号', '2027-12-01'],
+    // That day is still to come this year too, but it is before the plan.
+    ['2026-12-01T04:00:00Z', '婚礼推迟到12月10号', '2027-12-10'],
+    ['2027-03-08T04:00:00Z', '婚礼推迟到12月25号', '2027-12-25']
+  ] as const)
+    expect(
+      eventProposals(text, new Date(now), zone, [wedding]).map(({ proposal }) => proposal.date),
+      text
+    ).toEqual([date]);
 });
 
 test('106 · 年底说一月的安排是明年的，刚过去的日子仍不算安排', () => {

@@ -1,6 +1,5 @@
 import type { RelationType } from '@meetmomo/momo-contract';
 import { cleanTitle, dateOfPlan, excluded, localDate, overlaps, resolveDate, valid } from './events.js';
-import { worksOnText } from './facts.js';
 import type { ReplyLanguage } from './language.js';
 import { noteProblem, noteRequest } from './notes.js';
 import { canonicalColor } from './preferences.js';
@@ -26,12 +25,13 @@ export type Amendment =
   | { kind: 'withheld'; things: { target: Change['target']; before: string }[] };
 // How many things a question may name.
 const most = 5;
-// “1 月 9 号” is one word, although a space before a Chinese character usually ends a clause.
+// “1 月 9 号” is one word, although a space before a Chinese character usually ends a clause. “哦不对，” is “不对，”.
 const plainText = (input: string) =>
   input
     .normalize('NFKC')
     .trim()
-    .replace(/(?<=\d)\s+(?=[年月日号点])|(?<=\d\s*[年月])\s+(?=\d)/g, '');
+    .replace(/^(?:(?:哦|噢|喔|啊|呀|呃|额|诶|欸|哎|唉|嗯|等等|等一下)[,\s]*)+(?=不对)/, '')
+    .replace(/(?<=\d)\s+(?=[年月日号点岁楼层班次个排座室])|(?<=\d\s*[年月])\s+(?=\d)/g, '');
 
 // Somebody else's words or slip, a guess, a question or a joke is not a correction. Neither is something that changed: that has a
 // past, and its own ways in (“改到…”, “搬到…”).
@@ -233,8 +233,12 @@ function calls(about: string, person: Extract<Saved, { kind: 'person' }>) {
 // “我同学的面试”, “小林的面试” and “他面试” are not the user's own “参加面试”, unless its title speaks of that person too.
 const pause = /[,，。;；!！\n]|(?<=[a-z])\.(?=\s|$)/i;
 const pronoun = /(?<!其)(?:[他她]们?|人家|别人)$|\b(?:his|her|their)$/i;
+// What one goes to because of somebody else. “我表哥的婚礼” is the user's own “参加婚礼”.
+const attended =
+  /婚礼|喜酒|喜宴|生日|满月|聚会|聚餐|派对|典礼|仪式|家长会|演唱会|音乐会|演出|展(?!示|开)|讲座|比赛|\b(?:wedding|birthday|party|graduation|ceremony|lecture)\b/i;
 const nickname = '[小老阿](?![师板公婆家组区学时])\\p{Script=Han}';
 function somebodyElses(text: string, title: string, people: Extract<Saved, { kind: 'person' }>[]) {
+  if (attended.test(title)) return false;
   // Whose it is stands right before the first word that the message shares with the title.
   const lower = text.toLowerCase();
   const shared = [
@@ -285,19 +289,67 @@ function relationOf(phrase: string): RelationType | undefined {
 const labels = (person: Extract<Saved, { kind: 'person' }>) =>
   [person.name, ...person.aliases].filter((label): label is string => !!label && [...label].length >= 2);
 const savedText = (item: Exclude<Saved, { kind: 'person' }>) => (item.kind === 'note' ? item.text : item.title);
-const amounts = /(?:[上下中]午|早上|晚上)?(?:\d+|[零一二两三四五六七八九十百]+)(?<unit>[岁楼层点个位只年周天块元斤])/;
-const holds = (text: string, words: string) => text.toLowerCase().includes(words.toLowerCase());
+const amounts =
+  /(?:[上下中]午|早上|晚上)?(?<!周|星期|礼拜)(?:\d+|[零一二两三四五六七八九十百]+)(?<unit>[岁楼层点个位只年周天块元斤])/;
+// Where the words stand in what was saved. The space between a number and a Chinese character counts for nothing, since
+// “10 点” is “10点”, and part of a number is not that number: there is no “1号” in “21号”.
+const numeral = '零〇一二两三四五六七八九十百千';
+const loose = (words: string) =>
+  words
+    .replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')
+    .replace(/(?<=\d)\s*(?=\p{Script=Han})|(?<=\p{Script=Han})\s*(?=\d)/gu, '\\s*');
+const runsOn = (left: string, right: string) =>
+  (/\d\.?$/.test(left) && /^\d/.test(right)) ||
+  (/\d$/.test(left) && /^\.\d/.test(right)) ||
+  (new RegExp(`(?<!周|星期|礼拜)[${numeral}]$`).test(left) && new RegExp(`^[${numeral}]`).test(right));
+function place(text: string, words: string): [number, number] | undefined {
+  for (const match of text.matchAll(new RegExp(loose(words), 'gi'))) {
+    const [from, to] = [match.index, match.index + match[0].length];
+    if (!runsOn(text.slice(0, from), match[0]) && !runsOn(match[0], text.slice(to))) return [from, to];
+  }
+}
+const holds = (text: string, words: string) => !!place(text, words);
+// “11 月 12月21号”, “周三周四”: each part of a date comes once, and the larger ones first.
+const weekName = '(?:周|星期|礼拜)[一二三四五六日天]';
+const some = `\\s*(?:\\d+|[${numeral}]+)\\s*`;
+const partOfDay = '\\s*(?:[上中下]午|早上|早晨|晚上|傍晚|凌晨)?\\s*';
+const twice = new RegExp(
+  `${weekName}${partOfDay}${weekName}|${some}(?:年(?=${some}年)|月份?(?=${some}[年月])|[日号](?=${some}[年月日号])|点${partOfDay}(?=${some}[年月日号点]))`
+);
+// “2018年2月11号” has more in it than a year.
+const furtherNumber = new RegExp(`\\d|${weekName}|[${numeral}][年月日号点岁楼层]`);
+// The last step to every new text: only what stands at `from` to `to` is another, and everything around it is as it was.
+// Nothing is offered when a number would run into the next one or half of an old date would be left beside the new one.
+function put(text: string, [from, to]: readonly [number, number], given: string) {
+  const [before, old, after] = [text.slice(0, from), text.slice(from, to), text.slice(to)];
+  // Written with spaces before, it still is.
+  const words = /\d\s+\p{Script=Han}/u.test(old)
+    ? given.replace(/(?<=\d)(?=\p{Script=Han})|(?<=\p{Script=Han})(?=\d)/gu, ' ')
+    : given;
+  const next = before + words + after;
+  // Two numbers with a space between them are fine where there were two before: “B1 15号”.
+  const beside = (a: string, b: string) => /\d\s+$/.test(a) && /^\d/.test(b);
+  if (runsOn(before, words) || runsOn(words, after) || (twice.test(next) && !twice.test(text))) return;
+  if (beside(before, words) && !beside(before, old)) return;
+  return next;
+}
 // Puts the new words where the wrong ones stood. “是小三岁不是五岁” repeats the 小 before them, and “almond milk” for “oat”
 // the milk after them, so what stands there already is not said twice.
 const swap = (text: string, from: string, to: string) => {
-  const at = text.toLowerCase().indexOf(from.toLowerCase());
-  const [before, after] = [text.slice(0, at), text.slice(at + from.length)];
+  const at = place(text, from)!;
+  const [before, after] = [text.slice(0, at[0]), text.slice(at[1])];
   let [start, end] = [0, to.length];
-  for (let n = Math.min(to.length - 1, before.length); n > 0 && !start; n--)
-    if (before.endsWith(to.slice(0, n))) start = n;
-  for (let n = Math.min(end - start - 1, after.length); n > 0 && end === to.length; n--)
-    if (after.toLowerCase().startsWith(to.slice(-n).toLowerCase())) end -= n;
-  return before + to.slice(start, end) + after;
+  // Whole numbers only: “1月2号” does not begin with what stands there in “11月”.
+  const whole = (left: string, words: string, right: string) => !runsOn(left, words) && !runsOn(words, right);
+  for (let n = to.length - 1; n > 0 && !start; n--) {
+    const begins = before.search(new RegExp(`${loose(to.slice(0, n))}\\s*$`));
+    if (begins >= 0 && whole(before.slice(0, begins), to.slice(0, n), to.slice(n))) start = n;
+  }
+  for (let n = end - start - 1; n > 0 && end === to.length; n--) {
+    const [same] = after.match(new RegExp(`^\\s*${loose(to.slice(-n))}`, 'i')) ?? [];
+    if (same && whole(to.slice(0, -n), to.slice(-n), after.slice(same.length))) end -= n;
+  }
+  return put(text, at, to.slice(start, end));
 };
 // “打错字了，老家是嘉兴” denies nothing. It has the shape of what was saved, “我老家在绍兴”, with another end.
 const link = '(?:是|在读|在|叫|读|上|喝|吃| is | are | at | in )';
@@ -309,21 +361,32 @@ function reshaped(text: string, { subject, said }: Part) {
   if ([...about].length < 2 || !holds(text, about)) return;
   const [now] = said.match(week) ?? [];
   const then = text.match(week) ?? [];
-  if (now) return then.length === 1 && then[0] !== now ? text.replace(then[0], now) : undefined;
-  const from = text.toLowerCase().indexOf(about.toLowerCase()) + about.length;
-  const end = text.slice(from).match(new RegExp(`^(${between}${link})([^,，。;；]{1,20})$`, 'i'));
+  // “周三下午3点” is more than another day, unless the rest of it is what stands there already.
+  const more = now && said.replace(now, '').trim();
+  if (now && (!more || holds(text, more)))
+    return then.length === 1 && then[0] !== now ? text.replace(then[0], now) : undefined;
+  const [, from] = place(text, about)!;
+  const end = text.slice(from).match(new RegExp(`^(${between}${link}\\s*)([^,，。;；]{1,20})$`, 'i'));
   if (!end || holds(end[2]!, said)) return;
-  // “地下二层B区” and “C区”: only the last part is another one.
-  const kept = end[2]!.at(-1) === said.at(-1) ? end[2]!.slice(0, -said.length) : '';
-  return text.slice(0, from) + end[1]! + kept + said;
+  // “地下二层B区” and “C区”, “11月20号” and “21号”: only the last part is another one. It has to be the same thing with
+  // another number or letter, or a piece of the old value would be left standing.
+  const same = loose(said)
+    .replace(/[日号]/g, '[日号]')
+    .replace(new RegExp(`\\d+|[${numeral}]+`, 'g'), `(?:\\d+|[${numeral}]+)`)
+    .replace(/(?<![a-z\\])[a-z](?![a-z])/gi, '[a-z]');
+  const last = end[2]!.match(new RegExp(`(?<![\\da-z${numeral}])${same}$`, 'i'));
+  return put(text, [from + end[1]!.length + (last?.index ?? 0), text.length], said);
 }
 
 // What a correction says around its values.
 const aside =
-  /(?:刚才|之前|上次|那天|刚刚|前面)|我|你|(?:说|讲|记|写|打|搞|弄|看|算)错(?:了|啦|字)?|口误|(?:更正|纠正)(?:一下)?|不对|没错|没想到|不过|应该|应当|其实|日期|日子|时间|那个|才对|[是在哦哈啊呀啦了的]|\b(?:btw|earlier|had|sorry|oops|no|wait|i misspoke|i mistyped|typo|my mistake|correction|wrong (?:day|date)|got the date wrong|i|got|the|date|wrong|it['’]?s|it is|on|actually|should be|meant|said|is|was)\b/gi;
+  /(?:刚才|之前|上次|那天|刚刚|前面)|[约订定][的在]|我|你|(?:说|讲|记|写|打|搞|弄|看|算)错(?:了|啦|字)?|口误|(?:更正|纠正)(?:一下)?|不对|没错|没想到|不过|应该|应当|其实|日期|日子|时间|那个|才对|[是在哦哈啊呀啦了的]|\b(?:btw|earlier|had|sorry|oops|no|wait|i misspoke|i mistyped|typo|my mistake|correction|wrong (?:day|date)|got the date wrong|i|got|the|date|wrong|it['’]?s|it is|on|actually|should be|meant|said|is|was)\b/gi;
 // Politeness, and the time of day, which only the user's words keep.
 const passing =
   /抱歉|不好意思|对不起|麻烦(?:你)?|等(?:一下|等|下)|稍等|[哎诶唉嗯噢呃欸嗨]|(?:上午|中午|下午|早上|早晨|晚上|傍晚|凌晨|半夜)|(?:\d{1,2}|[一二两三四五六七八九十]{1,3})点(?:半|钟|\d{1,2}分?|[一二三四五]?十[一二三四五六七八九]?分?)?|\b(?:my bad|hey|hi|oh|well|ok(?:ay)?|excuse me|(?:in the )?(?:morning|afternoon|evening)|at noon|(?:at )?\d{1,2}(?::\d{2})? ?[ap]m)\b/gi;
+// “我看了一下”, “刚翻了短信”, “问过老师了”: that the user has looked or asked names nothing.
+const checked =
+  /^(?:我|刚才|刚|又|再|重新|去|跟|和)*(?:他们?|她们?|老师|对方|主办方)?(?:看|查|问|翻|想|对|核对|核实|确认|打听|打扰|麻烦)(?:了|过|到|一下|一遍|一眼|你|起来)*\s*(?:他们?|她们?|老师|同事|同学|朋友|对方|主办方|HR|聊天记录|短信|邮件|消息|通知|日历|日程|记录|群|手机|票)?了?$|^(?:i )?(?:have |just )*(?:checked|looked|asked|confirmed|forgot|messed up|was confused)(?: (?:it|up|again|them|him|her|HR|(?:at )?(?:my|the) calendar))*$/i;
 // What stands right before a denied date, however it is denied: “没定在”, “不会是”, “别记成”. “不过” and “要不” deny nothing.
 const deniesNext = new RegExp(
   [
@@ -378,13 +441,14 @@ function dates(
   const unsaid = rest.replace(passing, '').replace(aside, '');
   if (!denied.length && !named.length && /\p{L}/u.test(unsaid)) return [];
   // So is “家长会不是下周六，是下周日”, unless what it speaks of is in the title: “考科二” in “驾照科目二考试”. A clause before the
-  // dates counts when it names something, “家长会的时间说错了”, and not when it says what the user did: “我看了一下”.
+  // dates counts when it names something, “家长会的时间说错了”, and not when it only says that the user has checked.
   const [first, final] = [words[0]!, words.at(-1)!];
   const last = final.at + final.word.length;
   const before = text
     .slice(0, first.at - first.led.length)
     .split(pause)
-    .map(clause => clause.slice(0, slip.exec(clause)?.index).replace(/.*(?:[了过]|一下|\bi\b).*/is, ''));
+    .map(clause => clause.slice(0, slip.exec(clause)?.index).replace(spoken, '').replace(passing, '').trim())
+    .map(clause => (checked.test(clause) ? '' : clause.replace(/[了过]|一下|\bi\b/gi, '')));
   const left = [...before, first.led, text.slice(first.at, last), text.slice(last).split(pause)[0]!]
     .join(' ')
     .replace(dateWord, ' ')
@@ -408,7 +472,11 @@ function dates(
 
 // Why a new value cannot be kept. Checked when it is offered, and once more before it is written.
 export function changeProblem({ field, before, after }: Pick<Change, 'field' | 'before' | 'after'>) {
-  if (field === 'text') return noteProblem(after);
+  if (field === 'text')
+    // “15 号楼” is “15号楼” here too, unless that is what was saved already.
+    return (
+      noteProblem(after) ?? (unsavedKind(plainText(after)) && !unsavedKind(plainText(before)) ? 'sensitive' : undefined)
+    );
   if (field === 'title' && (excluded.test(after) || (unsavedKind(after) && !unsavedKind(before)))) return 'sensitive';
   if (field === 'name' && unsavedKind(after)) return 'sensitive';
 }
@@ -481,7 +549,7 @@ export function amendment(
   }
   // “名字写错了，是林月”: a name as long as a saved one that begins the same way and differs in a letter or two. What the user
   // is called, “我的名字写错了，是小汪”, has rules of its own.
-  const own = /我(?:自己)?的?(?:名字|姓名)|叫我|称呼我|\bmy (?:own |first |last )?name\b/i;
+  const own = /我(?:自己)?的?(?:名字|姓名)|我姓|叫我|称呼我|\bmy (?:own |first |last )?name\b/i;
   if (slipped && !denied.length && /名字|姓名|叫|\b(?:name|spell)/i.test(text) && !own.test(text)) {
     const close = (said: string, name: string) => {
       const other = /[a-z]/i.test(name) ? (said.split(/\s/)[0] ?? '') : said;
@@ -516,7 +584,7 @@ export function amendment(
       right &&
       amount &&
       right.match(new RegExp(`${amounts.source.replace(/\(\?<unit>.*$/, '')}${amount.groups!.unit}`));
-    if (amount && other) [from, right] = [amount[0], other[0]];
+    if (amount && other && !furtherNumber.test(right!.replace(other[0], ''))) [from, right] = [amount[0], other[0]];
     // “我爸穿43的，42是我记错了”, “81号柜子，不是18”.
     const [only, ...more] = right?.match(/\d+/g) ?? [];
     if (/^\d+$/.test(wrong) && only && !more.length) right = only;
@@ -535,6 +603,7 @@ export function amendment(
         if (
           subjects.every(about => calls(about, item)) &&
           labels(item).includes(wrong) &&
+          !own.test(text) &&
           personLabelAllowed(right) &&
           [...right].length <= 8
         )
@@ -544,6 +613,7 @@ export function amendment(
         const before = savedText(item);
         if (!holds(before, from) || holds(before, right)) continue;
         const after = swap(before, from, right);
+        if (!after) continue;
         if (item.kind === 'note') changes.push({ target, field: 'text', before, after });
         else if ([...cleanTitle(after)].length <= 24)
           changes.push({ target, field: 'title', before, after: cleanTitle(after) });
@@ -625,6 +695,15 @@ export const denies = ({ denied }: { denied: readonly string[] }, value: string)
 // changed by it, the reply may not say otherwise. Work on a text is another matter, that may well have been changed.
 const editing =
   /翻译|译成|改写|润色|扩写|缩写|续写|仿写|造句|错别字|病句|语病|\b(?:translate|rewrite|rephrase|paraphrase|proofread|summari[sz]e)\b/i;
+// A text that Momo was asked to write. “帮我” alone asks for anything, and “我还要写作文” is the user's own work.
+const writing =
+  /(?:写|(?<!模)拟|起草|编)(?![了过完着])[^,，。;；!！?？\n]{0,12}?(?:通知|公告|启事|邀请|请柬|请假条|便条|邮件|信|短信|消息|文案|文章|作文|稿|诗|词|歌|故事|小说|剧本|段子|笑话|祝福|致辞|发言|演讲|介绍|简历|评论|评价|报告|总结|周报|日报|计划|方案|申请|检讨|日记|标题|代码|脚本|程序|函数|句|段|篇)|\b(?:write|draft|compose)\b(?! (?:(?:it|this|that) )?down)/i;
+const ownWork = /(?<![帮给替])我(?!.*你)|\bi\b(?!.*\byou\b)/i;
+const asksForText = (text: string) =>
+  text.split(pause).some(clause => {
+    const found = writing.exec(clause);
+    return !!found && !ownWork.test(clause.slice(0, found.index));
+  });
 // `earlier`: what the user wrote before in this conversation, latest last. Right after “帮我写个通知”, “时间不是周六，是周日” is
 // about the notice, unless it says that something was wrong.
 export const mentionsCorrecting = (input: string, earlier: readonly string[] = []): boolean => {
@@ -635,7 +714,7 @@ export const mentionsCorrecting = (input: string, earlier: readonly string[] = [
   const said = parts(text);
   if (!said.some(part => part.not) || !said.some(part => !part.not && part.word)) return false;
   const task = earlier.findLast(before => !mentionsCorrecting(before));
-  return !task || !(editing.test(task) || worksOnText.test(task)) || !!noteRequest(task);
+  return !task || !(editing.test(task) || asksForText(task)) || !!noteRequest(task);
 };
 
 // ── Written answers ───────────────────────────────────────────────────────────────────────────────────────────

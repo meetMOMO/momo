@@ -119,6 +119,56 @@ test('119.1 · 改成刚过去的一天，不会当成下个月或明年的同�
   });
 });
 
+test('119.2 · 记着的话里数字旁边有空格，也改得对，不会留下半个旧日期', () => {
+  const birthday = '我妈的生日是 11 月 20 号';
+  for (const [text, said, after] of [
+    [birthday, '说错了，我妈的生日是 11 月 21 号', '我妈的生日是 11 月 21 号'],
+    [birthday, '说错了，我妈的生日是11月21号', '我妈的生日是 11 月 21 号'],
+    [birthday, '说错了，我妈的生日是 21 号', '我妈的生日是 11 月 21 号'],
+    [birthday, '不是 20 号，是 21 号', '我妈的生日是 11 月 21 号'],
+    [birthday, '不是 20 号，是 11 月 21 号', '我妈的生日是 11 月 21 号'],
+    ['我妈的生日是11月20号', '说错了，我妈的生日是 11 月 21 号', '我妈的生日是11月21号'],
+    ['我妈的生日是 1965 年 11 月 20 日', '说错了，我妈的生日是 11 月 21 号', '我妈的生日是 1965 年 11 月 21 号'],
+    ['我和对象的纪念日是 5 月 20 日', '说错了，我和对象的纪念日是 5 月 21 日', '我和对象的纪念日是 5 月 21 日'],
+    ['我每天 10 点睡觉', '不是 10 点，是 11 点', '我每天 11 点睡觉'],
+    ['我每天 10 点睡觉', '不是10点，是11点', '我每天 11 点睡觉'],
+    ['我的车位是 21 号', '我的车位不是 21 号，是 22 号', '我的车位是 22 号'],
+    ['我家在 15 号楼', '不是 15 号楼，是 16 号楼', '我家在 16 号楼'],
+    ['我 2019 年毕业', '不是 2019 年，是 2018 年', '我 2018 年毕业'],
+    // The same without a space, where the new words are shorter or longer than the old ones.
+    ['我妈的生日是十一月二十一号', '说错了，我妈的生日是十一月二十号', '我妈的生日是十一月二十号'],
+    ['我妈的生日是11月21号', '说错了，我妈的生日是12月1号', '我妈的生日是12月1号'],
+    ['我的工位在3排2座', '说错了，我的工位在12座', '我的工位在3排12座'],
+    ['我每天跑 10.5 公里', '不是 10.5 公里，是 12 公里', '我每天跑 12 公里'],
+    ['我的停车位是 B2 层 15 号', '说错了，我的停车位是 B3 层 15 号', '我的停车位是 B3 层 15 号'],
+    // More than the year, the month or the day of the week is another.
+    ['我妈的生日是11月20号', '不是20号，是1月2号', undefined],
+    ['我妈的生日是11月20号', '不是11月20号，是1月2号', '我妈的生日是1月2号'],
+    ['我妈的生日是1960年11月20号', '不是1960年11月20号，是1961年2月11号', '我妈的生日是1961年2月11号'],
+    ['我的瑜伽课是周一下午1点', '说错了，我的瑜伽课是周三下午3点', '我的瑜伽课是周三下午3点'],
+    ['我的瑜伽课是周一下午1点', '说错了，我的瑜伽课是周三', '我的瑜伽课是周三下午1点'],
+    ['我每周一下午1点上瑜伽课', '说错了，我的瑜伽课是周三下午3点', undefined],
+    ['我每周一下午1点上瑜伽课', '不是周一，是下午3点', undefined],
+    ['我女儿的学校是 Lincoln School', '说错了，我女儿的学校是 Oak School', '我女儿的学校是 Oak School'],
+    ['我的车停在公司地下车库', '说错了，我的车停在小区车库', '我的车停在小区车库']
+  ] as const)
+    expect(change(said, [{ kind: 'note', id: 'n', text }])?.after, `${text} / ${said}`).toBe(after);
+  const yoga: Saved = { kind: 'event', id: 'y', title: '10 点的瑜伽课', date: '2027-01-02' };
+  expect(change('不是 10 点，是 11 点', [yoga])).toMatchObject({ field: 'title', after: '11 点的瑜伽课' });
+  // Part of a number is not that number, the new value is there already, or half of the old date would be left.
+  for (const [text, said] of [
+    ['我的车位是 21 号', '不是 1 号楼，是 2 号楼'],
+    ['我的车位是21号', '不是1号，是2号'],
+    ['我女儿今年十五岁', '不是五岁，是六岁'],
+    ['我每天跑 10.5 公里', '不是 10，是 12'],
+    ['我 10 点或 11 点睡觉', '不是 10 点，是 11 点'],
+    ['我妈的生日是11月20号', '不是20号，是12月21号'],
+    ['我妈的生日是 11 月 20 号', '不是 20 号，是 12 月 21 号'],
+    ['我妈的生日是 2019 年 11 月 20 号', '不是 20 号，是 2018 年 11 月 20 号']
+  ] as const)
+    expect(change(said, [{ kind: 'note', id: 'n', text }]), `${text} / ${said}`).toBeUndefined();
+});
+
 test('119.6 · 只说不是哪天，不管怎么说，都不会把否认的那天当成新日期', () => {
   const concert: Saved = { kind: 'event', id: 'c', title: '看演唱会', date: '2027-01-02' };
   for (const said of [
@@ -270,6 +320,50 @@ test('119.6 · 「不是X，是Y」说的是另一件事、另一个人时，不
     expect(amendment(said, [run, bag, season, hotpot], at, zone), said).toBeUndefined();
 });
 
+test('119.6 · 别人的婚礼、生日和演出，说是谁的也认得出是哪件安排', () => {
+  for (const [title, ...lines] of [
+    ['参加婚礼', '我表哥的婚礼不是下周六，是下周日', '他的婚礼不是下周六，是下周日', '说错了，我同学的婚礼是下周日'],
+    ['参加生日聚会', '我妈的生日聚会不是下周六，是下周日'],
+    ['参加毕业典礼', '我女儿的毕业典礼不是下周六，是下周日'],
+    ['看演唱会', '他的演唱会不是下周六，是下周日'],
+    ['听讲座', '老师的讲座不是下周六，是下周日'],
+    ['a wedding', "Emma's wedding is next Sunday, not next Saturday"]
+  ] as const)
+    for (const said of lines)
+      expect(change(said, [{ kind: 'event', id: 'e', title, date: '2027-01-02' }]), said).toMatchObject({
+        ...{ field: 'date', before: '2027-01-02', after: '2027-01-03' }
+      });
+  // What the user does alone is not the friend's, and one relative's party not another's.
+  for (const [title, said] of [
+    ['考试', '我同学的考试不是下周六，是下周日'],
+    ['看牙', '我女儿的看牙不是下周六，是下周日'],
+    ['参加爸爸的生日聚会', '我妈的生日聚会不是下周六，是下周日']
+  ] as const)
+    expect(change(said, [{ kind: 'event', id: 'e', title, date: '2027-01-02' }]), said).toBeUndefined();
+});
+
+test('119.6 · 前半句说的是另一件事时不问，只是说看过、问过的照样认得出', () => {
+  for (const said of [
+    '我和小林约了吃饭，不是下周六，是下周日',
+    '我订了餐厅，不是下周六，是下周日',
+    '家长会改了时间，不是下周六，是下周日',
+    'I booked the restaurant, it is next Sunday, not next Saturday'
+  ])
+    expect(amendment(said, [interview], at, zone), said).toBeUndefined();
+  for (const said of [
+    '我看了一下，不是下周六，是下周日',
+    '我又看了一遍通知，不是下周六，是下周日',
+    '问过老师了，不是下周六，是下周日',
+    '我跟他们确认过了，不是下周六，是下周日',
+    '不好意思打扰一下，不是下周六，是下周日',
+    '我跟你说过了，不是下周六，是下周日',
+    '对了，不是下周六，是下周日',
+    '我问了一下 HR，不是下周六，是下周日',
+    'I looked it up, it is next Sunday, not next Saturday'
+  ])
+    expect(change(said, [interview])?.after, said).toBe('2027-01-03');
+});
+
 test('119.6 · 说的是另一位家人时不问，同一位换个叫法照样认得出', () => {
   const at = new Date('2026-12-24T04:00:00Z');
   const family: Saved[] = [
@@ -320,7 +414,13 @@ test('119.6 · 没有点名但说的就是那一件，照样认得出', () => {
     '不是下周六上午，是下周日上午',
     '不是下周六上午十点，是下周日下午3点半',
     '说错了，是下周日上午',
-    '不是1月2号下午，是1月3号下午'
+    '不是1月2号下午，是1月3号下午',
+    // After a word of surprise, or with the arrangement itself as the subject.
+    '哦不对，是下周日',
+    '啊不对，是下周日',
+    '等一下，不对，是下周日',
+    '说错了，约的是下周日',
+    '说错了，定的是下周日'
   ])
     expect(change(said, [interview])?.after, said).toBe('2027-01-03');
   const visit: Saved = { kind: 'event', id: 'v', title: 'a dentist appointment', date: '2027-01-08' };
@@ -363,6 +463,9 @@ test('119.6 · 说的是自己的名字，不会去改身边的人', () => {
     '我名字写错了，应该是小汪',
     '说错了，我叫小汪，不叫小王',
     '说错了，叫我小汪',
+    '说错了，我姓汪，叫小汪',
+    '说错了，我姓汪，不叫小王，叫小汪',
+    '我的名字写错了，不是小王，是小汪',
     '说错了，我姐姐叫小汪',
     'I misspoke, my name is Jan',
     'I spelled my name wrong, it is Jan'
@@ -421,6 +524,10 @@ test('119.8 · 改成敏感内容时不给出新内容', () => {
   const note: Saved = { kind: 'note', id: 'n', text: '我周三下午去游泳' };
   const found = amendment('不是游泳，是去看抑郁症', [note], at, zone);
   expect(found).toEqual({ kind: 'sensitive', target: { kind: 'note', id: 'n' }, before: note.text });
+  // A space beside the number does not make an address anything else.
+  const floor: Saved = { kind: 'note', id: 'f', text: '我家在 3 楼' };
+  expect(amendment('不是 3 楼，是 16 号楼', [floor], at, zone)).toMatchObject({ kind: 'sensitive' });
+  expect(change('不是 3 楼，是 5 楼', [floor])?.after).toBe('我家在 5 楼');
 });
 
 test('119.8 · 敏感内容对得上几条都不给出来，也不写进要保存的改动', () => {
@@ -495,6 +602,7 @@ test('119.4 · 答复写明原值和新值，没有改动时不会说改好了',
   // What the reply teaches, and corrections without “说错了”.
   for (const said of [
     '看牙是 9 号，不是 8 号',
+    '哦不对，是下周日',
     'the dentist is on the 9th, not the 8th',
     '说错了，不是糖醋鱼，是红烧肉',
     '说错了，不是小王，是小张',
@@ -556,6 +664,21 @@ test('119.4 · 正在写的东西改了细节，写好的内容不会被删掉',
   expect(mentionsCorrecting('时间不是周六，是周日', [notice, '今天好累'])).toBe(true);
   expect(mentionsCorrecting('不是周三，是周四', ['帮我记住我周三下午去游泳'])).toBe(true);
   expect(mentionsCorrecting('说错了，看牙是周日', [notice])).toBe(true);
+  // Only a text to write is such a task. The user's own writing and any other request are not.
+  for (const before of [
+    '你帮我记住了吗',
+    '帮我看看今天穿什么',
+    '帮我提醒一下下周六面试',
+    '帮我查一下下周六天气',
+    '请帮我把看牙加到日程',
+    '我帮我妈买了菜',
+    '我今天还要写作文',
+    '通知写好了',
+    'I have to write a report today'
+  ])
+    expect(mentionsCorrecting('面试是下周日，不是下周六', [before]), before).toBe(true);
+  for (const before of ['帮我拟一份邀请函', '写首诗吧，写秋天', '我想让你写封邮件', 'Can you draft a short email?'])
+    expect(mentionsCorrecting('面试是下周日，不是下周六', [before]), before).toBe(false);
   // Even then only the claim goes, and what was written stays.
   const written = '“各位同事，周日 18:30 聚餐，地点不变，收到请回复。”';
   for (const draft of [
