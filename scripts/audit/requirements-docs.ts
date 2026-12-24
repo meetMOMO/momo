@@ -2,7 +2,7 @@ import { marked, type Token, type Tokens } from 'marked';
 import { parse } from 'yaml';
 import { z } from 'zod';
 
-const statuses = ['Backlog', 'In Progress', 'In Review', 'Blocked', 'Done'] as const;
+const statuses = ['Backlog', 'In Progress', 'In Review', 'Blocked', 'Deferred', 'Done'] as const;
 const storyId = z.string().regex(/^MOMO-US-\d{3}$/);
 const epicId = z.string().regex(/^MOMO-EPIC-\d{3}$/);
 const title = z
@@ -193,7 +193,8 @@ function parseEntry(path: string, text: string, signers: Set<string>): Story | E
     throw new Error(`路径应为 stories/<domain>/${story.id}-<slug>.md`);
   }
   if (story.created > story.updated) throw new Error('updated 早于 created');
-  if ((story.status === 'Blocked') !== Boolean(story.blockedBy)) throw new Error('仅 Blocked 状态应填写 blockedBy');
+  if (['Blocked', 'Deferred'].includes(story.status) !== Boolean(story.blockedBy))
+    throw new Error('Blocked 和 Deferred 状态要填写 blockedBy，其他状态不填');
   if (new Set(story.dependsOn).size !== story.dependsOn.length) throw new Error('dependsOn 重复');
   if (story.signoff.some((n, i) => i > 0 && n <= story.signoff[i - 1]!))
     throw new Error('signoff 应为递增且不重复的 AC 编号');
@@ -215,6 +216,8 @@ function checkDependencies(stories: Map<string, Story>, errors: string[]) {
       const dep = stories.get(id);
       if (!dep) errors.push(`${story.path} 缺少前置故事 ${id}`);
       else visit(dep, [...chain, story.id]);
+      if (dep?.status === 'Deferred' && story.status !== 'Deferred')
+        errors.push(`${story.path} 的前置故事 ${id} 已暂缓，请去掉这个前置或一起暂缓`);
     }
     const passed = story.criteria.every(ac => ac.status === '✅');
     const ready = story.dependsOn.every(id => stories.get(id)?.status === 'Done');
@@ -256,7 +259,8 @@ export function readRequirements(documents: Map<string, string>) {
 const generated = '> 由 `pnpm audit:requirements:update` 生成。请修改故事或史诗源文件。';
 
 function unfinishedSummary(stories: Story[]) {
-  const open = stories.filter(s => s.status !== 'Done');
+  const deferred = stories.filter(s => s.status === 'Deferred');
+  const open = stories.filter(s => s.status !== 'Done' && s.status !== 'Deferred');
   const openIds = new Set(open.map(s => s.id));
   const criteria = open.flatMap(s => s.criteria);
   const untested = criteria.filter(ac => ac.status === '⬜').length;
@@ -290,6 +294,11 @@ function unfinishedSummary(stories: Story[]) {
     });
     lines.push(`| ${label} | ${items.length} | ${items.join('、') || '—'} |`);
   }
+  if (deferred.length)
+    lines.push(
+      '',
+      `另有 ${deferred.length} 条已暂缓，不计入上面的数字：${deferred.map(s => `[${s.id.slice(-3)}](${s.path})`).join('、')}`
+    );
   return lines;
 }
 

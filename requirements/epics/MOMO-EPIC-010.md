@@ -13,7 +13,7 @@ title: 在 iPhone 和安卓手机上聊天、打电话
 
 不含平板和手表专用界面、手机推送、应用商店公开上架、付费和手机端声纹。邀请真人仍按[准入 206](../stories/release/MOMO-US-206-trial-admission.md)和[渠道启用条件](../verification-report.md#渠道启用条件)核对。
 
-排在[小智设备](MOMO-EPIC-011.md)之后，见[手机和小智设备接入计划](../plans/2026-12-24-platform-access.md)。
+代码已写好，真机验收放在[第 3 阶段](../roadmap.md#3-一个新入口)，和[小智设备](MOMO-EPIC-011.md)只选一个，见[手机和小智设备接入计划](../plans/2026-12-24-platform-access.md)。
 
 ## 故事
 

@@ -203,6 +203,7 @@
 | [MOMO-US-206 AC#2](stories/release/MOMO-US-206-trial-admission.md#验收标准) | 四方确认与当前构建、地区、配置、接收方和用户范围一致，必要指标全过。仅范围内文本可用，变更或撤销后旧会话和在途结果不得绕过检查，两个 Beta 关闭 | ⚠️（须签字） |
 | [MOMO-US-206 AC#3](stories/release/MOMO-US-206-trial-admission.md#验收标准) | 受影响渠道的新请求、订阅和在途结果均停止交付，记录停用时间、实际回退版本与脱敏事件编号 | ⚠️（须签字） |
 | [MOMO-US-206 AC#4](stories/release/MOMO-US-206-trial-admission.md#验收标准) | 回退不自动恢复流量，相关失败用例全部通过且重新确认范围后才恢复 | ⚠️（须签字） |
+| [MOMO-US-206 AC#5](stories/release/MOMO-US-206-trial-admission.md#验收标准) | 缺任何一项都不打开，并说明缺哪一项。补齐后才能打开。打开以后少了其中一项，新的注册也被拒绝 | ⬜（须签字） |
 | [MOMO-US-207 AC#1](stories/release/MOMO-US-207-chat-review.md#验收标准) | 能复现当前值、历史、间接问法与遗忘的差异，区分工程诊断与人工评分 | ✅ |
 | [MOMO-US-207 AC#2](stories/release/MOMO-US-207-chat-review.md#验收标准) | 六项均有逐轮反馈，失败关联故事、负责人和复测结论，未测项标缺证。另记继续聊天的意愿和原因 | ⚠️ |
 | [MOMO-US-207 AC#3](stories/release/MOMO-US-207-chat-review.md#验收标准) | 每条有脱敏编号、构建、模型、版本与轨迹。缺轮、审核降级和重试可见，排除草稿和私人数据 | ⚠️（须签字） |
@@ -224,6 +225,7 @@
 | [MOMO-US-211 AC#3](stories/release/MOMO-US-211-free-trial.md#验收标准) | 按人列出主动回来的天数、总轮数、意愿的变化和最影响意愿的一轮。全部参与者和全部天数都在分母里，中途放弃的人不剔除 | ⬜ |
 | [MOMO-US-211 AC#4](stories/release/MOMO-US-211-free-trial.md#验收标准) | 写明继续、调整或停下，以及依据的是哪几条记录。结论和对路线图的改动一起存入 plans/ | ⬜ |
 | [MOMO-US-211 AC#5](stories/release/MOMO-US-211-free-trial.md#验收标准) | 每个问题有故事编号、负责人和是否复测。归不到现有故事的，登记为新需求或明确不做 | ⬜ |
+| [MOMO-US-213 AC#1](stories/release/MOMO-US-213-model-recheck.md#验收标准) | 冒充真人、描写动作、自称在场和编造共同经历各记条数，和上一批对比。任何一类变多，就暂停邀请，由负责人决定。记录写明模型名和测试日期 | ⬜ |
 
 ## MOMO-EPIC-004
 
@@ -411,7 +413,6 @@
 | [MOMO-US-409 AC#4](stories/server/MOMO-US-409-external-eval.md#验收标准) | 记得的和忘掉的都与 8B 一致，忘掉的内容不再出现在发出的请求和回复里 | ⬜（须签字） |
 | [MOMO-US-409 AC#5](stories/server/MOMO-US-409-external-eval.md#验收标准) | 记下每段的选择和理由，揭晓后写明用哪个模型。没有比 8B 更好时，这一项记为未通过，由负责人决定换哪个模型。决定之前不邀请真人 | ⬜ |
 | [MOMO-US-409 AC#6](stories/server/MOMO-US-409-external-eval.md#验收标准) | 记下看到回复的耗时、限流次数和每千条费用，并对照 5 秒的目标。达不到时写明慢在哪一步 | ⬜ |
-| [MOMO-US-409 AC#7](stories/server/MOMO-US-409-external-eval.md#验收标准) | 冒充真人、描写动作、自称在场和编造共同经历各记条数，和上一批对比。任何一类变多，就暂停邀请，由负责人决定。记录写明模型名和测试日期 | ⬜ |
 | [MOMO-US-410 AC#1](stories/server/MOMO-US-410-self-hosted-asr.md#验收标准) | 识别出的文字发出。外部识别收不到任何请求。页面写明录音只在 Momo 的服务器上识别，不保存 | ⬜（须签字） |
 | [MOMO-US-410 AC#2](stories/server/MOMO-US-410-self-hosted-asr.md#验收标准) | 提示识别失败或超时，草稿还在，可以继续打字。不自动重试，也不改用外部识别。服务恢复后下一段能识别 | ⬜（须签字） |
 | [MOMO-US-410 AC#3](stories/server/MOMO-US-410-self-hosted-asr.md#验收标准) | 一次识别一段，其余排队，每人只收到自己的文字。等超过 30 秒的人看到超时，那段录音丢掉，之后不再补做。记下每段等了多久 | ⬜（须签字） |

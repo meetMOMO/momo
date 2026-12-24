@@ -187,7 +187,7 @@ flowchart LR
 | 三     | [505 投诉和申诉](../stories/admin/MOMO-US-505-complaints.md)                 | 501                                      | 用户能看到答复                                 |
 | 三     | [506 状态和紧急停用](../stories/admin/MOMO-US-506-service-status.md)         | 406、501                                 | 不登服务器也能重跑任务、停用文字和朗读         |
 | 之后   | [507 费用、反馈和设置](../stories/admin/MOMO-US-507-usage-reports.md)        | 406、408、501                            | 看到每天的聊天和朗读费用                       |
-| 之后   | [407 服务器版声纹](../stories/server/MOMO-US-407-server-speaker.md)          | 306、410                                 | 连续聊天可以只听我的声音                       |
+| 暂缓   | [407 服务器版声纹](../stories/server/MOMO-US-407-server-speaker.md)          | 306、410                                 | 2026-12-24 起[暂缓](../roadmap.md#暂缓的故事)  |
 | 上线前 | [509 恢复码](../stories/admin/MOMO-US-509-recovery-code.md)                  | 404                                      | 用户自己找回口令                               |
 | 上线前 | [508 收紧后台](../stories/admin/MOMO-US-508-launch-tightening.md)            | 501、502、503、509                       | 工作人员看不到聊天，也改不了口令               |
 
@@ -216,7 +216,7 @@ flowchart LR
 - 安全、隐私和数据负责人的名字。[负责人表](../owners.md)还空着，需签字的验收在此之前都只能停在待复核。
 - 一个线下办法，让账号被停用的人也能导出或删除自己的数据。
 
-还有几个数要定：登录多久过期（暂定 7 天不用就过期，最长 30 天）、每人每天最多聊多少条（暂定 500 条，整台服务器 1 万条）、备份留几天、MiniMax 每天的字数上限、邀请码的有效期和次数、外部模型隔多久重测一次（暂定两周）。
+还有几个数要定：登录多久过期（暂定 7 天不用就过期，最长 30 天）、每人每天最多聊多少条（暂定 500 条，整台服务器 1 万条）、备份留几天、MiniMax 每天的字数上限、邀请码的有效期和次数、外部模型隔多久[重测](../stories/release/MOMO-US-213-model-recheck.md)一次（暂定两周）。
 
 ## 费用估算
 

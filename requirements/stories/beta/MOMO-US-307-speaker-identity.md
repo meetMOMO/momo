@@ -1,14 +1,15 @@
 ---
 id: MOMO-US-307
 title: 记录新声纹，由我确认关系图谱里对应的人
-status: In Review
+status: Deferred
 priority: Medium
 epic: MOMO-EPIC-006
 created: 2026-12-20
-updated: 2026-12-21
+updated: 2026-12-24
 tags: [beta, voice, people, privacy]
 dependsOn: [MOMO-US-306, MOMO-US-110]
 signoff: [1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+blockedBy: 不做。记录旁人的声纹隐私风险最高。要恢复，须先由隐私负责人重新评审
 ---
 
 # 记录新声纹，由我确认关系图谱里对应的人
@@ -16,6 +17,8 @@ signoff: [1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
 作为试聊者，我希望 Momo 听到新声音时先记下来，让我确认是谁。比如姐姐在旁边说了两次话，我可以挂断后再选「林悦（姐姐）」。下次听到她的声音，Momo 能直接指给我看图谱中的林悦。如果认错了，我也能改。
 
 ## 范围边界
+
+**2026-12-24 起不再做。** 原因写在文件开头，见[决策 D-29](../../decisions.md#d-29-先让受邀的成年人用网页打字聊天其他暂缓)。代码和已有证据保留，开关保持关闭。
 
 在本机开发环境用虚构账号验证。[只听我的声音 306](MOMO-US-306-speaker-verification.md)继续决定哪段话能发送。本故事只处理明确判定为旁人的清晰单人语音。本人登记的声纹仍在挂断时清除。旁人无论是否已确认，都不能以本人身份发消息或写入本人的近况。
 
@@ -57,4 +60,4 @@ signoff: [1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
 
 ## 依据
 
-[所属史诗](../../epics/MOMO-EPIC-006.md) · [本机语音验证计划](../../roadmap.md#本机语音验证) · [人物确认与撤回](../memory/MOMO-US-110-people.md) · [关系图谱入口](../../../apps/web/src/people-panel.tsx) · [数据地图与删除验证](../../../docs/data-lifecycle.md)
+[所属史诗](../../epics/MOMO-EPIC-006.md) · [本机语音验证计划](../../plans/2026-12-22-roadmap.md#本机语音验证) · [人物确认与撤回](../memory/MOMO-US-110-people.md) · [关系图谱入口](../../../apps/web/src/people-panel.tsx) · [数据地图与删除验证](../../../docs/data-lifecycle.md)

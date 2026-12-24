@@ -1,14 +1,15 @@
 ---
 id: MOMO-US-208
 title: 对照验证 Letta 能否减少重复犯错
-status: In Review
+status: Deferred
 priority: High
 epic: MOMO-EPIC-003
 created: 2026-12-17
-updated: 2026-12-21
+updated: 2026-12-24
 tags: [letta, evaluation, rollback]
 dependsOn: []
 signoff: [1, 3, 4]
+blockedBy: 只服务于 Letta，四批对照都没达标。要恢复，先有新的对照结果，再按 D-09 重新评审
 ---
 
 # 对照验证 Letta 能否减少重复犯错
@@ -16,6 +17,8 @@ signoff: [1, 3, 4]
 作为产品和安全评审人，我希望看清哪些改善来自持续身份，哪些来自反思学习，以及用户要付出多少等待时间和隐私成本，便于决定是否启用。
 
 ## 范围边界
+
+**2026-12-24 起暂缓。** 原因和恢复条件写在文件开头，见[决策 D-29](../../decisions.md#d-29-先让受邀的成年人用网页打字聊天其他暂缓)。代码和已有证据保留，开关保持关闭。
 
 Letta 使用本地存储，模型请求经 OpenAI API 发出。`OPENAI_BASE_URL` 可配置，实际模型由 `OPENAI_MODEL` 指定，默认示例为 `gpt-6.2-sol`。首轮、v2、v3 各完成 23 个合成会话，未检出无关兴趣的回复依次为 13/14、13/14、14/14。仅 v3 通过自动检查。产品 `/local` 已支持[模型切换](../conversation/MOMO-US-008-model-switch.md)，尚未接入 Letta。
 

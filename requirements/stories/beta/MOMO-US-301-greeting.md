@@ -1,14 +1,15 @@
 ---
 id: MOMO-US-301
 title: 站内问候可撤销
-status: In Review
+status: Deferred
 priority: Medium
 epic: MOMO-EPIC-004
 created: 2026-12-16
-updated: 2026-12-21
+updated: 2026-12-24
 tags: [beta, greeting]
 dependsOn: [MOMO-US-002, MOMO-US-011, MOMO-US-103, MOMO-US-202, MOMO-US-205]
 signoff: [1, 2, 3, 4, 5, 6]
+blockedBy: 现在是固定的一句问候，价值有限。等改成关心用户确认过的安排，再决定是否恢复
 ---
 
 # 站内问候可撤销
@@ -16,6 +17,8 @@ signoff: [1, 2, 3, 4, 5, 6]
 作为用户，我希望只在同意且适合的时候收到站内问候，关闭时能取消尚未收到的问候。
 
 ## 范围边界
+
+**2026-12-24 起暂缓。** 原因和恢复条件写在文件开头，见[决策 D-29](../../decisions.md#d-29-先让受邀的成年人用网页打字聊天其他暂缓)。代码和已有证据保留，开关保持关闭。
 
 独立 Beta，默认关闭。按[渠道启用条件](../../verification-report.md#渠道启用条件)核验。仅覆盖站内问候，候选草稿不计入收件箱或未读数。
 

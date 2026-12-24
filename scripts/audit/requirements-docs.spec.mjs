@@ -83,6 +83,8 @@ test('非法 YAML、丢失元数据、重号、错名都不能静默跳过', () 
   assert.match(errors(story('001', { status: 'Finished' })), /status/);
   assert.match(errors(story('001', { updated: '2026-02-30' })), /updated/);
   assert.match(errors(story('001', { status: 'Blocked' })), /blockedBy/);
+  assert.match(errors(story('001', { status: 'Deferred' })), /blockedBy/);
+  assert.match(errors(story('001', { blockedBy: '等待环境' })), /blockedBy/);
 });
 
 test('检查史诗、前置故事和间接循环', () => {
@@ -266,4 +268,15 @@ test('能力矩阵中的预期结果保留可读文字，不复制相对路径',
   const matrix = renderViews(data).get('capability-matrix.md');
   assert.match(matrix, /可见/);
   assert.doesNotMatch(matrix, /decisions.md/);
+});
+
+test('暂缓的故事单独列出，不计入未完成数量，也不能当其他故事的前置', () => {
+  const parked = { status: 'Deferred', blockedBy: '先做网页文字聊天' };
+  const data = read(story('001'), story('002', parked), story('003', { ...parked, dependsOn: ['MOMO-US-002'] }));
+  assert.deepEqual(data.errors, []);
+  const view = renderViews(data).get('status-overview.md');
+  assert.match(view, /共 3 条故事 · .*Deferred 2/);
+  assert.match(view, /共 1 条未完成故事 · ⬜ 未验收 1 项 AC/);
+  assert.match(view, /另有 2 条已暂缓，不计入上面的数字：\[002\]\(.+\)、\[003\]\(.+\)/);
+  assert.match(errors(story('002', parked), story('001', { dependsOn: ['MOMO-US-002'] })), /MOMO-US-002 已暂缓/);
 });
