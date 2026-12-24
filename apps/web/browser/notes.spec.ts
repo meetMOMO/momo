@@ -1,0 +1,150 @@
+import { expect, test, type Page } from '@playwright/test';
+
+// MOMO-US-115 in the browser, with a mocked chat API: from the reply that says what was kept to that entry on the memory
+// page, rewording it, being told why a rewording was refused, and forgetting it. What the server keeps and gives to the
+// model is covered by notes.integration.ts.
+test.use({ locale: 'zh-CN', timezoneId: 'Asia/Shanghai', viewport: { width: 1280, height: 800 } });
+
+async function mock(page: Page) {
+  const server = {
+    notes: [] as any[],
+    refuse: undefined as string | undefined,
+    requests: [] as { path: string; body: any }[],
+    replies: [] as any[]
+  };
+  await page.addInitScript(() => {
+    window.EventSource = class extends EventTarget {
+      readyState = 1;
+      close() {
+        this.readyState = 2;
+      }
+    } as any;
+  });
+  await page.route('**/api/chat/**', async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.replace('/api/chat', '') || '/';
+    const method = request.method();
+    const body = method === 'GET' ? undefined : request.postDataJSON();
+    const json = (value: unknown, status = 200) => route.fulfill({ status, json: value as object });
+    if (body) server.requests.push({ path, body });
+    if (path === '/conversations')
+      return json({ user: 'synthetic-a', conversations: [{ id: 'c1', created_at: '2026-12-21T00:00:00Z' }] });
+    if (path === '/channels')
+      return json({ user: 'synthetic-a', available: { input: false, greeting: false, speech: false } });
+    if (path === '/memory')
+      return json({
+        enabled: true,
+        version: 1,
+        ...{ reflection: false, events: false, people: false, traits: false },
+        timezone: 'Asia/Shanghai',
+        facts: [],
+        candidates: [],
+        about: { facts: [], events: [], habits: [], people: [], traits: [] },
+        notes: server.notes
+      });
+    if (path === '/notes/n1') {
+      const [note] = server.notes;
+      if (server.refuse) return json({ id: 'n1', text: note.text, revision: note.revision, refused: server.refuse });
+      server.notes = [
+        { ...note, text: body.text, revision: note.revision + 1, edited_at: '2026-12-24T09:00:00.000Z' },
+        ...server.notes.slice(1)
+      ];
+      return json({ id: 'n1', text: body.text, revision: note.revision + 1 });
+    }
+    if (path === '/deletions/preview')
+      return json({
+        ...{ key: body.key, item: body.item, items: [], revision: 'a'.repeat(64), cutoff: 20 },
+        ...{ turns: [1], extras: [], facts: 1, files: 0 },
+        fragments: [{ source: 1, required: true, snippet: '记住我周末常去河边跑步' }]
+      });
+    if (path === '/deletions') {
+      server.notes = server.notes.filter(note => note.id !== body.item);
+      return json({ id: 'receipt-1', proof: 'p'.repeat(32) }, 201);
+    }
+    if (path === '/conversations/c1/turns' && method === 'POST') {
+      const text = body.input.replace('记住', '');
+      const id = `n${server.replies.length + 1}`;
+      server.notes = [
+        ...server.notes,
+        {
+          ...{ id, text, revision: 0, source_no: 1, conversation_id: 'c1' },
+          ...{ created_at: '2026-12-24T08:00:00.000Z', edited_at: null }
+        }
+      ];
+      server.replies.push({
+        ...{ client_message_id: body.client_message_id, reply_id: `r${id}`, input: body.input },
+        ...{ reply: `记下了：「${text}」。`, kind: 'normal', noted: [id] }
+      });
+      return json({ id: body.client_message_id, state: 'committed' }, 202);
+    }
+    if (path === '/conversations/c1/turns')
+      return json({
+        ...{ replies: server.replies, pending: [], more: false },
+        ...{ cursor: server.replies.length, revision: server.replies.length, dataVersion: 1 }
+      });
+    return route.fulfill({ status: 404, json: { error: `unmocked ${method} ${path}` } });
+  });
+  return server;
+}
+const panel = (page: Page) => page.locator('section.memory-panel');
+const say = async (page: Page, text: string) => {
+  const message = page.getByRole('textbox', { name: '消息', exact: true });
+  await message.fill(text);
+  await message.press('Enter');
+};
+
+test('115.1 115.7 · 从回复打开刚记下的那条，改写，再忘记', async ({ page }) => {
+  const server = await mock(page);
+  await page.goto('/chat/c1');
+  await expect(panel(page).getByText('还没有。在聊天里说「帮我记住……」')).toBeVisible();
+  await say(page, '记住我周末常去河边跑步');
+  await say(page, '记住我养了两盆茉莉');
+  const reply = page.locator('[data-reply-id="rn1"]');
+  await expect(reply).toContainText('记下了：「我周末常去河边跑步」');
+  await reply.getByRole('button', { name: '查看这条记忆' }).click();
+  const note = page.locator('#pending-n1');
+  await expect(note).toBeFocused();
+  await expect(note).toContainText('我周末常去河边跑步');
+  await expect(note).toContainText('来源消息 #1');
+
+  // Refused: the reason is shown, and what was typed is still there to fix.
+  await note.getByRole('button', { name: '改写' }).click();
+  const words = note.getByRole('textbox', { name: '内容' });
+  await words.fill('我的工资是一万二');
+  server.refuse = 'sensitive';
+  await note.getByRole('button', { name: '保存修改' }).click();
+  await expect(note.getByRole('alert')).toContainText('没有改。健康、财务');
+  await expect(words).toHaveValue('我的工资是一万二');
+  server.refuse = undefined;
+  await words.fill('我周末常去公园散步');
+  await note.getByRole('button', { name: '保存修改' }).click();
+  await expect(note.locator('strong')).toHaveText('我周末常去公园散步');
+  await expect(note).toContainText('你改写过');
+  assertRequest(server.requests.findLast(r => r.path === '/notes/n1')!.body, {
+    revision: 0,
+    text: '我周末常去公园散步'
+  });
+
+  await note.getByRole('button', { name: '忘记这条' }).click();
+  await expect(panel(page).getByText('确认删除这一项？')).toBeVisible();
+  await panel(page).getByRole('button', { name: '确认删除' }).click();
+  await expect(note).toHaveCount(0);
+  await expect(page.locator('#pending-n2')).toContainText('我养了两盆茉莉');
+  assertRequest(server.requests.find(r => r.path === '/deletions')!.body, { key: 'notes', item: 'n1' });
+});
+const assertRequest = (body: object, part: object) => expect(body).toMatchObject(part);
+
+test('115.1 · 手机宽度也能从回复打开并看清楚', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 740 });
+  await mock(page);
+  await page.goto('/chat/c1');
+  await say(page, '记住我周末常去河边跑步');
+  await page.getByRole('button', { name: '查看这条记忆' }).click();
+  const note = page.locator('#pending-n1');
+  await expect(note).toBeInViewport();
+  await note.getByRole('button', { name: '改写' }).click();
+  await expect(note.getByRole('textbox', { name: '内容' })).toBeInViewport();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/notes-phone.png` });
+});

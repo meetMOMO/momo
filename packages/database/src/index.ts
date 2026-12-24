@@ -100,6 +100,7 @@ export * from './complaints.js';
 export * from './feedback.js';
 export * from './memory.js';
 export * from './notes.js';
+export * from './recall.js';
 export * from './outbox.js';
 export * from './privacy.js';
 export * from './processor.js';

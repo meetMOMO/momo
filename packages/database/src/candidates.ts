@@ -8,6 +8,7 @@ import {
   localDate,
   mayRecallEvent,
   overlaps,
+  recalledPerReply,
   reflectionRules,
   valid,
   type CandidateKind,
@@ -315,8 +316,15 @@ export async function confirmedHabit(tx: Transaction, a: { memory: boolean }) {
 const progressCue = /终于|定了|搞定|筹备|进展|那件事|场地|彩排|布置|怎么样了|\b(?:finally|progress|venue)\b/i;
 const historyCue = /以前|之前|上次|过去|曾经|办过|去过|结束了|\b(?:before|last time|used to|previous)\b/i;
 const pastPlanCue = /安排|计划|行程|活动|那件事|\b(?:plans?|events?|schedule|appointments?)\b/i;
+type Plan = { id: string; title: string; date: string; state: string; source_no: number };
+// Plans that may be the one meant, with an instruction to ask which. What did not fit is counted, not named.
+export function severalPlans(plans: readonly Pick<Plan, 'title' | 'date'>[], language: 'zh-CN' | 'en', more = 0) {
+  if (language === 'en')
+    return `The user has several confirmed plans: ${plans.map(p => `${p.title} on ${p.date}`).join('; ')}.${more ? ` ${more} more, further from today, are not listed.` : ''} If it is unclear which one they mean, ask first.`;
+  return `用户确认过多件安排：${plans.map(p => `${p.date} ${p.title}`).join('；')}。${more ? `另有 ${more} 件离今天更远的没有列出。` : ''}不确定指哪件时先问清楚，不要猜。`;
+}
 // Upcoming confirmed events for a progress update; ended ones only for a question about the past.
-// One relevant event is named. Several are listed with an instruction to ask which one is meant.
+// One relevant event is named. Several are listed, the ones nearest to today, at most as many as one reply may carry.
 export async function eventContext(
   tx: Transaction,
   a: { memory: boolean; events: boolean; timezone: string | null },
@@ -328,13 +336,7 @@ export async function eventContext(
   if (!a.memory || !a.events || !a.timezone || !mayRecallEvent(input)) return none;
   const today = localDate(at, a.timezone);
   const rows = (
-    await tx.execute<{
-      id: string;
-      title: string;
-      date: string;
-      state: string;
-      source_no: number;
-    }>(sql`select m.id,m.proposal->>'title' as title,m.proposal->>'date' as date,m.state,m.source_no
+    await tx.execute<Plan>(sql`select m.id,m.proposal->>'title' as title,m.proposal->>'date' as date,m.state,m.source_no
       from memory_items m where m.kind='event' and m.state in ('confirmed','ended','superseded') and m.proposal is not null
       order by m.proposal->>'date',m.created_at`)
   ).rows;
@@ -372,14 +374,12 @@ export async function eventContext(
       sources: [r!.source_no]
     };
   }
+  // In order of date, so the nearest are the first of what is coming and the last of what is over.
+  const nearest = asksHistory ? relevant.slice(-recalledPerReply) : relevant.slice(0, recalledPerReply);
   return {
     answer: undefined,
-    lines: [
-      en
-        ? `The user has several confirmed plans: ${relevant.map(label).join('; ')}. If it is unclear which one they mean, ask first.`
-        : `用户确认过多件安排：${relevant.map(label).join('；')}。不确定指哪件时先问清楚，不要猜。`
-    ],
-    used: relevant.map(r => r.id),
-    sources: relevant.map(r => r.source_no)
+    lines: [severalPlans(nearest, language, relevant.length - nearest.length)],
+    used: nearest.map(r => r.id),
+    sources: nearest.map(r => r.source_no)
   };
 }

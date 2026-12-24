@@ -123,6 +123,7 @@ export const steps: Record<string, string> = {
   screen: '输入检查',
   queue: '排队',
   context: '准备上下文',
+  recall: '换说法找记忆',
   intent: '意图',
   generation: '生成回复',
   review: '审核回复',

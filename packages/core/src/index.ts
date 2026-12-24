@@ -13,4 +13,5 @@ export * from './product.js';
 export * from './protection.js';
 export * from './shared-room.js';
 export * from './understanding.js';
+export * from './recall.js';
 export * from './unsaved.js';

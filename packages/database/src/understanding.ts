@@ -6,6 +6,7 @@ import {
   extractionSignal,
   isParentTitle,
   mentionedPeople,
+  recalledPerReply,
   personLabelAllowed,
   personProfileAllowed,
   traitReady,
@@ -497,7 +498,7 @@ export async function removeConversationMemory(tx: Transaction, user: string, co
 }
 
 // ── Context ──────────────────────────────────────────────────────────────────────────────────────────────────
-const relationZh: Record<RelationType, string> = {
+export const relationZh: Record<RelationType, string> = {
   father: '爸爸',
   mother: '妈妈',
   partner: '伴侣',
@@ -516,7 +517,7 @@ const relationZh: Record<RelationType, string> = {
   neighbor: '邻居',
   pet: '宠物'
 };
-const relationEn: Record<RelationType, string> = {
+export const relationEn: Record<RelationType, string> = {
   father: 'father',
   mother: 'mother',
   partner: 'partner',
@@ -539,7 +540,13 @@ const historyCue = /以前|之前|上次|过去|曾经|前任|分手|\b(?:before
 // The people this message names, with only a name and a relation. One label naming several people adds no
 // identity: the reply asks which one is meant (as with several plans, MOMO-US-106 AC6). An ended relation is
 // used only when the user asks about the past.
-export async function peopleContext(tx: Transaction, a: { memory: boolean }, input: string, language: 'zh-CN' | 'en') {
+export async function peopleContext(
+  tx: Transaction,
+  a: { memory: boolean },
+  input: string,
+  language: 'zh-CN' | 'en',
+  limit = recalledPerReply
+) {
   const none = { lines: [] as string[], used: [] as string[], sources: [] as number[] };
   if (!a.memory) return none;
   const asksHistory = historyCue.test(input);
@@ -548,7 +555,7 @@ export async function peopleContext(tx: Transaction, a: { memory: boolean }, inp
   const { single, ambiguous } = mentionedPeople(input, people);
   const en = language === 'en';
   const result = { ...none, lines: [] as string[] };
-  for (const { label, person } of single) {
+  for (const { label, person } of single.slice(0, limit)) {
     const who = person.name ?? label;
     const relation = (en ? relationEn : relationZh)[person.relation];
     if (person.ended)
@@ -573,6 +580,7 @@ export async function peopleContext(tx: Transaction, a: { memory: boolean }, inp
     result.sources.push(...person.sources);
   }
   for (const { label, people: list } of ambiguous) {
+    if (result.used.length + list.length > limit) break;
     const options = list.map(p =>
       en ? `${p.name ?? label} (${relationEn[p.relation]})` : `${relationZh[p.relation]}${p.name ?? label}`
     );

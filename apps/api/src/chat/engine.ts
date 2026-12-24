@@ -14,6 +14,8 @@ import {
   noteList,
   notesFor,
   planNote,
+  recalled,
+  recallEntries,
   readyTurnUsers,
   reserve,
   savedFacts,
@@ -57,6 +59,7 @@ import {
   productQuestion,
   questionText,
   replyLanguage,
+  recalledPerReply,
   reviewVerdict,
   riskReasons,
   roomReplies,
@@ -82,12 +85,14 @@ import {
   modelLabel,
   personalTiming,
   receiverTiming,
+  pickMemories,
   recognizeIntent,
   Refused,
   syntheticProvider,
   Unsent,
   type ExternalSpeech,
   type IntentClassifier,
+  type MemoryPicker,
   type Provider,
   type Report,
   type Usage
@@ -157,6 +162,10 @@ export interface Engine {
   intent?: IntentClassifier;
   // Extra wait allowed for the intent model before generation. A timeout falls back to `other`.
   intentTimeoutMs: number;
+  // Optional self-hosted model that finds a confirmed thing said in other words (MOMO-US-118). Without it, or when it is
+  // late, only shared words find one.
+  recall?: MemoryPicker;
+  recallTimeoutMs: number;
   // How often an in-flight provider call rechecks its claim. Each check is one short read-only transaction.
   recheckMs: number;
   // Show an allowlisted safety-check cause in the developer-only local chat.
@@ -187,6 +196,7 @@ export function createEngine(db: Database, provider: Provider, admit: Engine['ad
     ...timing,
     ...localReach,
     intentTimeoutMs: 300,
+    recallTimeoutMs: 1000,
     recheckMs: 250
   };
 }
@@ -397,7 +407,7 @@ async function routed<T>(
 }
 
 // Milliseconds per stage of one turn, summed over version-conflict retries. Durations only, never content.
-type Stage = 'queue' | 'context' | 'intent' | 'generation' | 'review';
+type Stage = 'queue' | 'context' | 'recall' | 'intent' | 'generation' | 'review';
 type Timings = Partial<Record<Stage | 'attempts', number>>;
 function stopwatch(t: Turn) {
   // The database and this process may disagree slightly on the time. A negative wait is recorded as 0.
@@ -611,7 +621,8 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     saved,
     room,
     note,
-    aboutNotes
+    aboutNotes: namedNotes,
+    choices
   } = await watch.time('context', () =>
     checked(engine, t, async tx => {
       const [row] = (
@@ -654,26 +665,29 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         ...(note?.facts ? { stated: note.facts } : {})
       });
       const factCount = memory.context.length;
-      const notes = memoryOn && personal && !note ? await notesFor(tx, questionText(t.input)) : [];
+      // Confirmed events are added only for a relevant update, with their ids as deletion dependencies.
+      const account = { memory: memoryOn, events: !!settings?.events, timezone: t.received_timezone };
+      const saidAt = t.message_at ? new Date(t.message_at) : at;
+      const events = await eventContext(tx, account, questionText(t.input), saidAt, language);
+      // Confirmed people the message names, with a name and relation only (MOMO-US-110).
+      const people = await peopleContext(
+        tx,
+        { memory: memoryOn },
+        questionText(t.input),
+        language,
+        recalledPerReply - events.used.length
+      );
+      const places = recalledPerReply - events.used.length - people.used.length;
+      const notes = memoryOn && personal && !note ? await notesFor(tx, questionText(t.input), places) : [];
       for (const found of notes) {
         memory.context.push(noteLine(language, found));
         memory.keys.push(`note:${found.id}` as FactKey);
         memory.sources.push(found.source);
       }
       const history = personal ? await localHistory(tx, t, memory, engine) : undefined;
-      // Confirmed events are added only for a relevant update, with their ids as deletion dependencies.
-      const events = await eventContext(
-        tx,
-        { memory: memoryOn, events: !!settings?.events, timezone: t.received_timezone },
-        questionText(t.input),
-        t.message_at ? new Date(t.message_at) : at,
-        language
-      );
       memory.context.push(...events.lines);
       for (const id of events.used) memory.keys.push(`event:${id}` as FactKey);
       memory.sources.push(...events.sources);
-      // Confirmed people the message names, with a name and relation only (MOMO-US-110).
-      const people = await peopleContext(tx, { memory: memoryOn }, questionText(t.input), language);
       memory.context.push(...people.lines);
       for (const key of people.used) memory.keys.push(key as FactKey);
       memory.sources.push(...people.sources);
@@ -727,7 +741,18 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
           ...savedNotes.map(({ text }) => ({ key: 'note' as const, value: text }))
         ],
         note,
-        aboutNotes: notes.length > 0
+        aboutNotes: notes.length > 0,
+        // What a model of our own may choose from, when there is one to ask and a place left (MOMO-US-118). A listed thing
+        // the rules have already found is dropped from its answer below.
+        choices:
+          engine.recall && personal && !note && places > notes.length && !everything
+            ? {
+                entries: await recallEntries(tx, account, questionText(t.input), saidAt, language),
+                places: places - notes.length,
+                account,
+                saidAt
+              }
+            : undefined
       };
     })
   );
@@ -793,6 +818,23 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       },
       reflect
     };
+  // Nothing of the user's belongs in an answer to a plain question, so nobody is asked about one.
+  const picked =
+    choices && ruleIntent(t.input) !== 'task'
+      ? await watch.time('recall', () => pickMemories(engine.recall, question, choices.entries, engine.recallTimeoutMs))
+      : undefined;
+  if (picked?.fault)
+    logger.warn('recall_fault', { turn: t.id, reason: picked.fault, ms: picked.ms, model: engine.recall?.version });
+  const more = picked?.keys.filter(key => !memory.keys.includes(key as FactKey)) ?? [];
+  if (choices && more.length) {
+    const found = await checked(engine, t, tx =>
+      recalled(tx, choices.account, more, choices.saidAt, selectedLanguage, choices.places)
+    );
+    memory.context.push(...found.lines);
+    memory.keys.push(...(found.used as FactKey[]));
+    memory.sources.push(...found.sources);
+  }
+  const aboutNotes = namedNotes || memory.keys.some(key => key.startsWith('note:'));
   const ruled = personal ? localReply(t.input, tone, history?.controlInputs ?? history?.inputs) : { tone };
   // Accepted rules first, then the optional model. The label shapes only this reply. A listening request still
   // in force (MOMO-US-005) is an accepted rule: the turn is `vent` without asking the model.

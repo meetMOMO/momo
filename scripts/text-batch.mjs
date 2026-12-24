@@ -12,6 +12,7 @@ export const switches = {
     MOMO_LOCAL_INPUT: 'off',
     MOMO_LOCAL_SPEECH: 'off',
     MOMO_INTENT_MODEL: '',
+    MOMO_RECALL_MODEL: '',
     MOMO_UNDERSTAND_TRIAL: '',
     // The batch is about the model on this machine, for the replies and for the checks (MOMO-US-408).
     MOMO_REPLY_BASE_URL: '',

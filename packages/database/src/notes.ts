@@ -24,11 +24,11 @@ export async function noteList(tx: Transaction): Promise<MemoryNote[]> {
       where m.kind='note' and a.memory and a.deleted_at is null order by m.created_at desc,m.source_no desc,m.key`)
   ).rows;
 }
-const stored = (notes: readonly MemoryNote[]): StoredNote[] =>
+export const storedNotes = (notes: readonly MemoryNote[]): StoredNote[] =>
   notes.map(({ id, text, source_no, created_at }) => ({ id, text, source: source_no, at: new Date(created_at) }));
 // The notes this message is about, best match first.
-export async function notesFor(tx: Transaction, input: string) {
-  return matchingNotes(input, stored(await noteList(tx)));
+export async function notesFor(tx: Transaction, input: string, limit: number) {
+  return matchingNotes(input, storedNotes(await noteList(tx))).slice(0, limit);
 }
 
 // A thing to keep and the message it was said in.

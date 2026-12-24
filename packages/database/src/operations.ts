@@ -94,7 +94,7 @@ export type LatencyHealth = {
   count: number;
   p50Ms: number;
   p95Ms: number;
-  stagesP95: { screen: number; queue: number; context: number; intent: number; generation: number; review: number };
+  stagesP95: Record<'screen' | 'queue' | 'context' | 'recall' | 'intent' | 'generation' | 'review', number>;
 };
 // The release target (README §7): input check to complete reviewed text, P95 at most 5 s. Commit is the
 // server-side end; delivery adds the SSE notice and the GET. A developer machine sets its own limit.
