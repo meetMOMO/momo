@@ -203,6 +203,36 @@ test('119.6 · 「不是X，是Y」说的是另一件事、另一个人时，不
     expect(amendment(said, [run, bag, season, hotpot], at, zone), said).toBeUndefined();
 });
 
+test('119.6 · 说的是另一位家人时不问，同一位换个叫法照样认得出', () => {
+  const at = new Date('2026-12-24T04:00:00Z');
+  const family: Saved[] = [
+    { kind: 'note', id: 'son', text: '我儿子在一小读书' },
+    { kind: 'note', id: 'school', text: 'My son goes to Lincoln School' },
+    { kind: 'note', id: 'tea', text: '我妈妈喜欢喝龙井' },
+    { kind: 'event', id: 'check', title: '陪妈妈体检', date: '2027-01-02' }
+  ];
+  const read = (text: string) => amendment(text, family, at, 'Asia/Shanghai');
+  for (const text of [
+    '我女儿不在一小，在二小',
+    '我闺女读的不是一小，是二小',
+    'My daughter goes to Oak School, not Lincoln School',
+    '我爸喜欢的不是龙井，是普洱',
+    '爸爸体检不是下周六，是下周日',
+    '说错了，我爸体检是下周日'
+  ])
+    expect.soft(read(text), text).toBeUndefined();
+  for (const [text, id, after] of [
+    ['我儿子不在一小，在二小', 'son', '我儿子在二小读书'],
+    ['不在一小，在二小', 'son', '我儿子在二小读书'],
+    ['My son goes to Oak School, not Lincoln School', 'school', 'My son goes to Oak School'],
+    ['母亲喜欢的不是龙井，是普洱', 'tea', '我妈妈喜欢喝普洱'],
+    ['我妈体检不是下周六，是下周日', 'check', '2027-01-03'],
+    ['说错了，体检是下周日', 'check', '2027-01-03']
+  ] as const) {
+    expect.soft(read(text), text).toMatchObject({ kind: 'change', change: { target: { id }, after } });
+  }
+});
+
 test('119.6 · 没有点名但说的就是那一件，照样认得出', () => {
   for (const said of [
     '不是下周六，是下周日',

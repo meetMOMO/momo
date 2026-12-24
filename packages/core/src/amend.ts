@@ -173,6 +173,25 @@ const topicOf = (about: string) =>
     .trim();
 const oneDay =
   /今天|昨天|前天|明天|后天|今晚|昨晚|明晚|今早|昨夜|刚才|刚刚|\b(?:today|yesterday|tonight|tomorrow|last night|this morning)\b/i;
+// “我女儿” is not “我儿子”, although both are the user's children. The words for one of them count as the same.
+const family = [
+  /女儿|闺女|\bdaughter/i,
+  /儿子|\bsons?\b/i,
+  /爸|父亲|\b(?:dad|father)\b/i,
+  /(?<![姑姨舅干大])妈|母亲|\b(?:mom|mum|mother)\b/i,
+  /哥|\bbrother/i,
+  /弟|\bbrother/i,
+  /(?<!小)姐|\bsister/i,
+  /妹|\bsister/i,
+  /爷爷|外公|姥爷|\bgrand(?:pa|father)\b/i,
+  /奶奶|外婆|姥姥|\bgrand(?:ma|mother)\b/i,
+  /老公|丈夫|\bhusband\b/i,
+  /老婆|媳妇|妻子|太太|\bwife\b/i
+];
+function otherRelative(said: string, saved: string) {
+  const [named, known] = [said, saved].map(text => family.filter(words => words.test(text))) as [RegExp[], RegExp[]];
+  return named.length > 0 && known.length > 0 && !named.some(words => known.includes(words));
+}
 // “今天约会的地方不是河边” says nothing about a kept “我周末常去河边跑步”. A subject has to share something with the thing.
 function elsewhere(about: string, item: Exclude<Saved, { kind: 'person' }>, days: (word: string) => boolean) {
   const topic = topicOf(about);
@@ -180,6 +199,7 @@ function elsewhere(about: string, item: Exclude<Saved, { kind: 'person' }>, days
   const [once] = topic.match(oneDay) ?? [];
   const text = savedText(item);
   if (once && !holds(text, once) && !(item.kind === 'event' && days(once))) return true;
+  if (otherRelative(topic, text)) return true;
   // “我妈喜欢的” is not about what “我对象” likes.
   const who = relationOf(topic);
   if (who && !relationCues[who].test(text)) return true;
@@ -275,6 +295,7 @@ function dates(text: string, plans: Extract<Saved, { kind: 'event' }>[], slipped
   if (!given || others.some(({ word }) => word !== given.word) || !(denied.length || slipped)) return [];
   // What is left once the dates are taken out may name the plan.
   const rest = text.replace(dateWord, ' ');
+  plans = plans.filter(({ title }) => !otherRelative(rest, title));
   const named = plans.filter(({ title }) => overlaps(title, rest) || overlaps(rest, title));
   // “说错了，是下周日” says nothing else. “老师今天把答案讲错了” is about something else.
   if (!denied.length && !named.length && [...rest.replace(aside, '').replace(/[^\p{L}]/gu, '')].length > 0) return [];
