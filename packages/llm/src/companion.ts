@@ -6,6 +6,7 @@ import {
   humanAnswers,
   canonicalColor,
   defaultAgent,
+  defaultManner,
   defaultVoice,
   englishPreference,
   leansOnCompanion,
@@ -45,6 +46,17 @@ const watching: Record<'zh-CN' | 'en', Record<Watch, string>> = {
       'staff cannot see this chat, and somebody handles crises and complaints, but this is not a live human service'
   }
 };
+const manner = [
+  defaultManner.rule,
+  ...defaultManner.examples.map(
+    ({ said, avoid, better }) => `用户说「${said}」，不要答「${avoid}」，可以答「${better}」`
+  ),
+  defaultManner.note
+].join('\n');
+// Only the default companion in an ordinary turn. A style the user wrote, a request to listen or for advice, and a rule
+// about questions for this turn all come first.
+const usesDefaultManner = ({ agent, mode, questions }: Prompt) =>
+  !agent?.style && (mode ?? 'chat') === 'chat' && !questions;
 // Every provider sends the same rules and shapes drafts the same way.
 export function conversation(prompt: Prompt): Message[] {
   const agent = prompt.agent ?? defaultAgent;
@@ -117,6 +129,7 @@ export function conversation(prompt: Prompt): Message[] {
           说话风格: agent.style || defaultVoice.style
         }),
         `本轮语气：${tone}。${approach[prompt.mode ?? 'chat']}通常用一到三句话。遵循用户对篇幅和格式的要求。`,
+        ...(usesDefaultManner(prompt) ? [manner] : []),
         '以前临时要求的倾听或建议，仅在本轮回应方式明确延续时适用。以当轮明确表达为准，留意否定、转折和转述，不把别人的感受当成用户的。没有请求时不主动列解决方案。',
         ...(prompt.questions === 'none'
           ? ['用户希望分享日常小事时你不要用问题结尾。回应一个具体细节后自然停下。']
