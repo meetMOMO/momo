@@ -1,0 +1,116 @@
+import { beforeEach, expect, test, vi } from 'vitest';
+
+// MOMO-US-611 AC 5, 7 and 604 AC 5: whose things stay on the phone. The phone's own storage and network are stand-ins.
+const phone = vi.hoisted(() => ({
+  kept: new Map<string, string>(),
+  files: new Set<string>(),
+  answer: (() => Response.json({})) as (path: string, body?: any) => Response
+}));
+vi.mock('expo-constants', () => ({
+  default: { expoConfig: { version: '1.0.0', extra: { server: 'https://momo.test' } } }
+}));
+vi.mock('expo-crypto', () => ({ randomUUID: () => crypto.randomUUID() }));
+vi.mock('expo-file-system', () => ({
+  Paths: { document: '/documents' },
+  File: class {
+    path: string;
+    constructor(...parts: string[]) {
+      this.path = parts.join('/');
+    }
+    get exists() {
+      return phone.files.has(this.path);
+    }
+    create() {
+      phone.files.add(this.path);
+    }
+  }
+}));
+vi.mock('expo-secure-store', () => ({
+  AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 1,
+  getItemAsync: async (name: string) => phone.kept.get(name) ?? null,
+  setItemAsync: async (name: string, value: string) => void phone.kept.set(name, value),
+  deleteItemAsync: async (name: string) => void phone.kept.delete(name)
+}));
+vi.mock('expo/fetch', () => ({
+  fetch: async (url: string, { body }: RequestInit) =>
+    phone.answer(url.replace('https://momo.test/api/v1', ''), body && JSON.parse(String(body)))
+}));
+vi.mock('react-native', () => ({ Platform: { OS: 'ios', Version: '27.1' } }));
+vi.mock('../modules/voice/index.ts', () => ({ voice: { phone: 'iPhone18,1' } }));
+
+const later = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+const server = (path: string, body?: any) => {
+  if (path === '/login')
+    return Response.json({
+      user: body.user,
+      access: 'access',
+      accessExpires: later(15),
+      refresh: 'refresh',
+      refreshExpires: later(9999)
+    });
+  if (path === '/conversations') return Response.json({ user: 'xiaoyu', conversations: [] });
+  return new Response(null, { status: 204 });
+};
+const ended = () => Response.json({ error: 'signed_out', retry: false }, { status: 401 });
+
+beforeEach(() => {
+  phone.kept.clear();
+  phone.files.clear();
+  phone.answer = server;
+  vi.resetModules();
+});
+const start = async () => {
+  const app = await import('../src/app.ts');
+  await app.open();
+  return app;
+};
+const draft = { text: '还没发出去的话' };
+
+test('611.7 · 发送时登录失效：同一个人重新登录，字还在，回到原来的会话', async () => {
+  const app = await start();
+  await app.signIn('xiaoyu', 'secret-one', '手机');
+  await app.reloadAccount();
+  app.visited('conversation');
+  phone.answer = ended;
+  await expect(app.client.call('GET', '/conversations')).rejects.toThrow();
+  expect(app.current()).toMatchObject({ stage: 'signed_out', expired: true });
+  await app.drafts.write('conversation', draft);
+  phone.answer = server;
+  await app.signIn('xiaoyu', 'secret-one', '手机');
+  expect(await app.drafts.read('conversation')).toEqual(draft);
+  expect(app.current()).toMatchObject({ stage: 'signed_in', expired: false, last: 'conversation' });
+});
+
+test('604.5 · 登录失效后换一个人登录：看不到前一个人的字和会话', async () => {
+  const app = await start();
+  await app.signIn('xiaoyu', 'secret-one', '手机');
+  await app.reloadAccount();
+  app.visited('conversation');
+  await app.drafts.write('conversation', draft);
+  phone.answer = ended;
+  await expect(app.client.call('GET', '/conversations')).rejects.toThrow();
+  phone.answer = server;
+  await app.signIn('laowang', 'secret-two', '手机');
+  expect(await app.drafts.read('conversation')).toBeUndefined();
+  expect(app.current().last).toBeUndefined();
+  expect(app.current().account).toBeUndefined();
+});
+
+test('611.3 · 退出后手机上什么都不剩；重装后从头开始，换版本照旧登录着', async () => {
+  let app = await start();
+  await app.signIn('xiaoyu', 'secret-one', '手机');
+  await app.agreed.write('自己的服务');
+  await app.drafts.write('conversation', draft);
+  vi.resetModules();
+  app = await start();
+  expect(app.current().stage).toBe('signed_in');
+  phone.files.clear();
+  vi.resetModules();
+  app = await start();
+  expect(app.current().stage).toBe('signed_out');
+  expect([...phone.kept.keys()]).toEqual([]);
+  await app.signIn('xiaoyu', 'secret-one', '手机');
+  await app.drafts.write('conversation', draft);
+  await app.signOut();
+  expect([...phone.kept.keys()]).toEqual([]);
+});

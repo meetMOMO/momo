@@ -56,7 +56,8 @@ const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => void listeners.delete(listener);
 };
-export const useApp = () => useSyncExternalStore(subscribe, () => state);
+export const current = () => state;
+export const useApp = () => useSyncExternalStore(subscribe, current);
 
 const app = `${platform}/${version}`;
 export const client = apiClient({
@@ -80,9 +81,13 @@ export const drafts: DraftBox = {
     writing = writing
       .catch(() => {})
       .then(async () => {
-        const { drafts } = await kept();
+        const { user, drafts } = await kept();
         const others = drafts.filter(([key]) => key !== id).slice(0, 4);
-        await save('drafts', { user: (await client.user()) ?? '', drafts: draft ? [[id, draft], ...others] : others });
+        // The login may have ended while it was being sent. It is still the same person's.
+        await save('drafts', {
+          user: (await client.user()) ?? user,
+          drafts: draft ? [[id, draft], ...others] : others
+        });
       });
     return writing;
   }
@@ -135,7 +140,8 @@ export async function signIn(user: string, password: string, clientName: string)
   const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
   const name = await client.login({ user, password, clientName, timezone: timeZone });
   // Someone else's drafts are none of this account's business.
-  const same = (await kept()).user === name;
+  await writing.catch(() => {});
+  const same = (state.account?.user ?? (await kept()).user) === name;
   if (!same) await save('drafts', undefined);
   set({ stage: 'signed_in', expired: false, account: undefined, last: same ? state.last : undefined });
 }

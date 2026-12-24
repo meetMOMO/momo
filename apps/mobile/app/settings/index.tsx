@@ -68,7 +68,11 @@ export default function Settings() {
         <Button kind="plain" label={own.systemSettings} onPress={() => void Linking.openSettings()} />
       </Card>
       {available && <Receivers {...available} />}
-      <Button kind="danger" label={ui('logout', { user: account?.user ?? '' })} onPress={() => void signOut()} />
+      <Button
+        kind="danger"
+        label={ui('logout', { user: account?.user.replace(/^local:/, '') ?? '' })}
+        onPress={() => void signOut()}
+      />
       <Words kind="note">{own.version(version)}</Words>
     </Page>
   );
