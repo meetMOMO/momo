@@ -4,6 +4,7 @@ COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 RUN npm install -g "$(node -p 'require("./package.json").packageManager')"
 COPY scripts/preinstall.mjs scripts/
 COPY patches/ patches/
+COPY apps/admin-api/package.json apps/admin-api/
 COPY apps/api/package.json apps/api/
 COPY apps/worker/package.json apps/worker/
 COPY packages/admission/package.json packages/admission/

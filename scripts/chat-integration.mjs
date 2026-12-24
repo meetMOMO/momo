@@ -53,6 +53,25 @@ try {
     'apps/api/tests/operator.ts',
     'apps/api/tests/signup.operator.ts'
   );
+  // The console next to the chat service. Copying the database for a restore takes the superuser.
+  compose(
+    'run',
+    '--no-deps',
+    '--rm',
+    '-T',
+    '-e',
+    'TEST_OPERATOR_URL=postgres://postgres:local-admin@postgres/momo',
+    '-e',
+    'TEST_CONSOLE_URL=postgres://momo_console:local-console@postgres/momo',
+    '-e',
+    'TEST_WORKER_URL=postgres://momo_worker:local-worker@postgres/momo',
+    'api',
+    'node',
+    '--test',
+    '--test-concurrency=1',
+    '--test-timeout=60000',
+    ...['console', 'cases', 'restore'].map(name => `apps/admin-api/tests/${name}.operator.ts`)
+  );
   if (process.env.MOMO_TEST_OLLAMA === '1')
     compose(
       'run',

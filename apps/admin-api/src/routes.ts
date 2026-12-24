@@ -1,0 +1,313 @@
+import { randomBytes } from 'node:crypto';
+import { Hono, type Context } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
+import { z } from 'zod';
+import type { OncallPlan } from '@meetmomo/momo-admission';
+import {
+  alerts,
+  intentAlerts,
+  intentLimitsFrom,
+  latencyAlerts,
+  latencyLimitsFrom,
+  limitsFrom,
+  screeningAlerts,
+  type Database,
+  type IntentHealth,
+  type LatencyHealth,
+  type QueueHealth,
+  type ScreeningHealth
+} from '@meetmomo/momo-database';
+import { errorCode, logger } from '@meetmomo/momo-probe/log';
+import { deriveKey, keep, same } from '@meetmomo/momo-probe/secret';
+import type { Price } from './config.js';
+import { call, Refusal } from './database.js';
+import type { Notify } from './notify.js';
+
+const uuid = z.uuid();
+const password = z.string().min(12).max(128);
+const reason = z.string().trim().min(2).max(200);
+const account = z.string().trim().min(1).max(64);
+const instant = z.iso.datetime({ offset: true }).optional();
+const days = z.coerce.number().int().min(1).max(92);
+
+export type Console = {
+  db: Database;
+  origin?: string;
+  prices: Map<string, Price>;
+  // The key only the chat service on this server has, the plan it follows and the group it leads to.
+  oncall: { key?: string; plan: () => OncallPlan | undefined; notify?: Notify };
+};
+
+const sessionHours = 12;
+export function consoleRoutes({ db, origin, prices, oncall }: Console) {
+  const app = new Hono();
+  const secure = !origin?.startsWith('http:');
+  const cookie = secure ? '__Host-momo-console' : 'momo-console';
+  const scope = { path: '/', secure, httpOnly: true, sameSite: 'Strict' } as const;
+
+  app.onError((error, c) => {
+    if (error instanceof Refusal) return c.json({ error: 'refused' }, error.status);
+    if (error instanceof z.ZodError || error instanceof SyntaxError) return c.json({ error: 'invalid' }, 400);
+    // The place and a code, never a message: a database error can quote what it refused.
+    logger.warn('console_failed', {
+      method: c.req.method,
+      route: c.req.path.replace(/[0-9a-f-]{36}/g, ':id').replace(/^(\/api\/accounts\/).*(\/\w+)$/, '$1:name$2'),
+      error: errorCode(error instanceof Error && error.cause ? error.cause : error)
+    });
+    return c.json({ error: 'unavailable' }, 503);
+  });
+  app.use('*', bodyLimit({ maxSize: 32 * 1024, onError: c => c.json({ error: 'invalid' }, 413) }));
+  app.use('*', async (c, next) => {
+    c.header('Cache-Control', 'private, no-store');
+    await next();
+  });
+
+  // The chat service asks for a notice (MOMO-US-504). The proxy does not lead here. The key has to be right and the case
+  // has to exist, so nobody can make the group ring.
+  app.post('/internal/oncall', async c => {
+    const token = /^Bearer (\S+)$/.exec(c.req.header('Authorization') ?? '')?.[1];
+    if (!oncall.key || !token || !same(token, oncall.key)) throw new Refusal(401);
+    const body = z.looseObject({ case: uuid, receiver: z.string().max(32) }).parse(await c.req.json());
+    const item = await call<{ case: string; reason: string; at: string } | null>(
+      db,
+      'case_known',
+      oncall.key,
+      body.case
+    );
+    if (!item) throw new Refusal(404);
+    if (!oncall.notify) return c.json({ status: 'refused' });
+    const duty = oncall.plan()?.receivers.find(({ id }) => id === body.receiver)?.name;
+    try {
+      await oncall.notify({ ...item, duty }, AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(10_000)]));
+    } catch {
+      return c.json({ error: 'not_delivered' }, 502);
+    }
+    return c.json({ status: 'accepted' });
+  });
+
+  const api = new Hono<{ Variables: { token: string } }>();
+  api.use('*', async (c, next) => {
+    // Another site can neither send this header nor read an answer.
+    if (
+      c.req.method !== 'GET' &&
+      (c.req.header('X-Momo') !== 'console' || c.req.header('Sec-Fetch-Site') === 'cross-site')
+    )
+      return c.json({ error: 'forbidden' }, 403);
+    await next();
+  });
+
+  // The name decides which salt to use, whether or not anyone has it. The database counts, compares and records.
+  api.post('/login', async c => {
+    const { name, password } = z
+      .strictObject({ name: z.string().min(1).max(64), password: z.string().min(1).max(128) })
+      .parse(await c.req.json());
+    const salt = await call<string>(db, 'login_salt', name);
+    const token = randomBytes(32).toString('base64url');
+    const result = await call<'ok' | 'wrong' | 'limited'>(db, 'login', name, await deriveKey(password, salt), token);
+    if (result !== 'ok') return c.json({ error: result }, result === 'limited' ? 429 : 401);
+    setCookie(c, cookie, token, { ...scope, maxAge: sessionHours * 3600 });
+    return c.json(await call(db, 'me', token));
+  });
+  api.use('*', async (c, next) => {
+    const token = getCookie(c, cookie);
+    if (!token) throw new Refusal(401);
+    c.set('token', token);
+    await next();
+  });
+  const ask = <T>(
+    c: Context<{ Variables: { token: string } }>,
+    name: string,
+    ...values: Parameters<typeof call>[2][]
+  ) => call<T>(db, name, c.get('token'), ...values);
+  const because = async (c: Context) => z.strictObject({ reason }).parse(await c.req.json()).reason;
+
+  api.get('/me', async c => c.json(await ask(c, 'me')));
+  api.post('/logout', async c => {
+    await ask(c, 'logout');
+    deleteCookie(c, cookie, scope);
+    return c.body(null, 204);
+  });
+  api.post('/password', async c => {
+    const { current, next } = z
+      .strictObject({ current: z.string().min(1).max(128), next: password })
+      .refine(value => value.current !== value.next)
+      .parse(await c.req.json());
+    const salt = await ask<string>(c, 'own_salt');
+    const fresh = await keep(next);
+    const result = await ask<'ok' | 'wrong' | 'limited'>(
+      c,
+      'change_password',
+      await deriveKey(current, salt),
+      fresh.salt,
+      fresh.key
+    );
+    // 403, because the page takes a 401 for a login that ended.
+    if (result !== 'ok') return c.json({ error: result }, result === 'limited' ? 429 : 403);
+    return c.body(null, 204);
+  });
+
+  api.get('/audit', async c => {
+    const query = z
+      .object({
+        since: instant,
+        until: instant,
+        before: instant,
+        operator: z.string().max(64).optional(),
+        account: z.string().max(64).optional()
+      })
+      .parse(c.req.query());
+    return c.json(await ask(c, 'audit_log', query.since, query.until, query.operator, query.account, query.before));
+  });
+
+  // ── Accounts and invitations (MOMO-US-502) ──
+  api.get('/accounts', async c => {
+    const { search, skip } = z
+      .object({ search: z.string().max(64).optional(), skip: z.coerce.number().int().min(0).max(1e6).default(0) })
+      .parse(c.req.query());
+    return c.json(await ask(c, 'accounts', search, skip));
+  });
+  const steps = { disable: 'disable_account', enable: 'enable_account', logout: 'end_logins' } as const;
+  for (const [path, name] of Object.entries(steps))
+    api.post(`/accounts/:name/${path}`, async c => {
+      await ask(c, name, account.parse(c.req.param('name')), await because(c));
+      return c.body(null, 204);
+    });
+  // It leaves here once and is kept nowhere. The database refuses while the debug switch is off.
+  api.post('/accounts/:name/password', async c => {
+    const why = await because(c);
+    const temporary = randomBytes(12).toString('base64url');
+    const { salt, key } = await keep(temporary);
+    await ask(c, 'reset_password', account.parse(c.req.param('name')), salt, key, why);
+    return c.json({ password: temporary }, 201);
+  });
+  api.get('/invitations', async c => c.json(await ask(c, 'invitation_list')));
+  api.post('/invitations', async c => {
+    const body = z
+      .strictObject({ uses: z.number().int().min(1).max(100), days: z.number().int().min(1).max(90) })
+      .parse(await c.req.json());
+    return c.json(await ask(c, 'invite', body.uses, body.days), 201);
+  });
+  api.post('/invitations/:id/revoke', async c => {
+    await ask(c, 'uninvite', uuid.parse(c.req.param('id')));
+    return c.body(null, 204);
+  });
+
+  // ── Chats (MOMO-US-503) ── Every request is its own transaction, so the record is in before anything can be read.
+  api.post('/chats', async c => {
+    const body = z.strictObject({ account, reason }).parse(await c.req.json());
+    return c.json({ view: await ask<string>(c, 'open_chat', body.account, body.reason) }, 201);
+  });
+  api.get('/chats/:view', async c => c.json(await ask(c, 'chat_conversations', uuid.parse(c.req.param('view')))));
+  api.get('/chats/:view/memory', async c => c.json(await ask(c, 'chat_memory', uuid.parse(c.req.param('view')))));
+  api.get('/chats/:view/turns', async c => {
+    const query = z
+      .object({ conversation: uuid, before: z.coerce.number().int().min(1).optional() })
+      .parse(c.req.query());
+    return c.json(await ask(c, 'chat_turns', uuid.parse(c.req.param('view')), query.conversation, query.before));
+  });
+
+  // ── Crisis cases (MOMO-US-504) ──
+  api.get('/cases', async c => c.json(await ask(c, 'cases')));
+  api.post('/cases/:id/claim', async c => {
+    await ask(c, 'claim_case', uuid.parse(c.req.param('id')));
+    return c.body(null, 204);
+  });
+  api.post('/cases/:id/contact', async c => {
+    const view = await ask<string>(c, 'open_case', uuid.parse(c.req.param('id')));
+    return c.json(await ask(c, 'read_case', view));
+  });
+  api.post('/cases/:id/close', async c => {
+    const { decision } = z
+      .strictObject({ decision: z.enum(['handoff_confirmed', 'reviewed_no_contact', 'false_positive']) })
+      .parse(await c.req.json());
+    await ask(c, 'close_case', uuid.parse(c.req.param('id')), decision);
+    return c.body(null, 204);
+  });
+
+  // ── Complaints and appeals (MOMO-US-505) ──
+  api.get('/complaints', async c => c.json(await ask(c, 'complaint_queue')));
+  api.post('/complaints/:source/:id/answer', async c => {
+    const { answer } = z.strictObject({ answer: z.string().trim().min(1).max(2000) }).parse(await c.req.json());
+    const source = z.enum(['complaint', 'notice']).parse(c.req.param('source'));
+    await ask(c, 'answer_complaint', source, uuid.parse(c.req.param('id')), answer);
+    return c.body(null, 204);
+  });
+
+  // ── State of the service (MOMO-US-506) ── The same numbers and the same limits as the worker's own alerts.
+  api.get('/status', async c => {
+    const screening = limitsFrom();
+    const latency = latencyLimitsFrom();
+    const intent = intentLimitsFrom();
+    const state = await ask<{
+      queue: QueueHealth;
+      screening: ScreeningHealth;
+      intent: IntentHealth;
+      latency: LatencyHealth;
+    }>(c, 'health', screening.windowSeconds, intent.windowSeconds, latency.windowSeconds);
+    return c.json({
+      ...state,
+      alerts: [
+        ...alerts(state.queue),
+        ...screeningAlerts(state.screening, screening),
+        ...intentAlerts(state.intent, intent),
+        ...latencyAlerts(state.latency, latency)
+      ]
+    });
+  });
+  api.post('/status/unknown', async c => {
+    await ask(c, 'seen_unknown');
+    return c.body(null, 204);
+  });
+  api.post('/jobs/:id/replay', async c => {
+    await ask(c, 'replay_job', uuid.parse(c.req.param('id')));
+    return c.body(null, 204);
+  });
+  const fault = z.string().regex(/^[a-z_]{2,32}$/);
+  api.post('/channels/:channel/stop', async c => {
+    const body = z.strictObject({ faults: z.array(fault).min(1).max(10), reason }).parse(await c.req.json());
+    const channel = z.enum(['text', 'speech']).parse(c.req.param('channel'));
+    return c.json({ id: await ask<string>(c, 'stop_channel', channel, body.faults, body.reason) }, 201);
+  });
+  api.post('/incidents/:id/resume', async c => {
+    const body = z
+      .strictObject({ build: z.string().trim().min(1).max(64), passed: z.array(fault).max(10), reason })
+      .parse(await c.req.json());
+    await ask(c, 'resume_channel', uuid.parse(c.req.param('id')), body.build, body.passed, body.reason);
+    return c.body(null, 204);
+  });
+
+  // ── Reports (MOMO-US-507) ──
+  api.get('/usage', async c => {
+    const rows = await ask<Usage[]>(c, 'usage', days.default(30).parse(c.req.query('days')));
+    return c.json({ priced: prices.size > 0, rows: rows.map(row => ({ ...row, cost: costOf(row, prices) })) });
+  });
+  api.get('/feedback', async c => c.json(await ask(c, 'feedback', days.default(7).parse(c.req.query('days')))));
+  api.get('/deletions', async c => c.json(await ask(c, 'deletion_list')));
+  api.get('/settings', async c => c.json(await ask(c, 'settings')));
+  api.all('*', () => {
+    throw new Refusal(404);
+  });
+  app.route('/api', api);
+  return app;
+}
+
+export type Usage = {
+  day: string;
+  model: string;
+  speech: boolean;
+  calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  characters: number;
+  uncounted: number;
+  unknown: number;
+};
+// In the ledger a model is written as service/model/route. Only what the service itself counted has a cost.
+export function costOf(row: Usage, prices: Map<string, Price>) {
+  const price = prices.get(row.model.split('/')[1] ?? '');
+  if (!price) return null;
+  return row.speech
+    ? (row.characters * price.input) / 10_000
+    : (row.input_tokens * price.input + row.output_tokens * price.output) / 1_000_000;
+}

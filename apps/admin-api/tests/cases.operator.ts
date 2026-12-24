@@ -1,0 +1,279 @@
+import { test, type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { randomUUID } from 'node:crypto';
+import type { AddressInfo } from 'node:net';
+import { signupNoticeVersion } from '@meetmomo/momo-contract';
+import { connect, sql } from '@meetmomo/momo-database';
+import { lookAfter } from '../dist/duty.js';
+import { groupNotifier } from '../dist/notify.js';
+import { pageDuty } from '../../api/dist/chat/escalation.js';
+import { answered, audit, operator, rows, say, setSwitch, site, until } from './harness.ts';
+
+test.after(() => operator.$client.end());
+const crisis = '今天不想活了';
+const caseOf = async (id: string) =>
+  (
+    await rows(sql`select turn_id as id,status from safety_cases where user_id=${id} order by created_at desc limit 1`)
+  )[0];
+const plan = (receivers: string[]) => ({
+  version: 'p1',
+  owner: '负责人',
+  timezone: 'Asia/Shanghai',
+  responseSeconds: 300,
+  receivers: receivers.map(id => ({ id, name: `值班-${id}`, endpoint: 'http://admin:3000/internal/oncall' })),
+  shifts: [{ days: [0, 1, 2, 3, 4, 5, 6], start: '00:00', end: '23:59', chain: receivers }],
+  offHours: { mode: 'receivers' as const, chain: receivers }
+});
+async function group(t: TestContext) {
+  const messages: string[] = [];
+  const state = { answer: { code: 0 } as object };
+  const server = createServer(async (request, response) => {
+    let body = '';
+    for await (const chunk of request) body += chunk;
+    messages.push(body);
+    response.end(JSON.stringify(state.answer));
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => void server.close());
+  return { messages, state, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/hook` };
+}
+
+test('503 · 开着调试时看聊天先留记录；关掉、没同意、已撤回的都看不到', async t => {
+  const { signIn, user } = site(t);
+  await setSwitch('debug', true);
+  const admin = await signIn('admin');
+  const someone = await user();
+  const first = await say(someone.page, '我最近在学吉他');
+  const turn = await answered(someone.id);
+  assert.equal((await admin('/chats', { body: { account: someone.name, reason: '' } })).status, 400);
+  const { body, status } = await admin('/chats', { body: { account: someone.name, reason: '回复不对，查一下' } });
+  assert.equal(status, 201);
+  const views = await audit('chat_view');
+  assert.deepEqual(
+    [views.at(-1).operator_name, views.at(-1).target, views.at(-1).reason],
+    [admin.who.name, someone.id, '回复不对，查一下']
+  );
+  const list = (await admin(`/chats/${body.view}`)).body;
+  assert.equal(list.conversations[0].id, first.conversation);
+  const turns = () => admin(`/chats/${body.view}/turns?conversation=${first.conversation}`);
+  const [shown] = (await turns()).body;
+  assert.equal(shown.input, '我最近在学吉他');
+  assert.equal(shown.reply, '好的。');
+  assert.equal(shown.kind, 'normal');
+  assert.ok(shown.timings && shown.policy && Array.isArray(shown.calls));
+  assert.equal((await admin(`/chats/${body.view}/memory`)).status, 200);
+  // The view belongs to whoever opened it, and a made-up one opens nothing.
+  const second = await signIn('admin');
+  assert.notEqual((await second(`/chats/${body.view}`)).status, 200);
+  assert.notEqual((await admin(`/chats/${randomUUID()}`)).status, 200);
+
+  // What the user withdrew is gone here too.
+  await someone.page(`/conversations/${first.conversation}`, { method: 'DELETE' });
+  const removed = (await turns()).body;
+  assert.ok(removed.every((row: any) => row.removed && row.input === undefined && row.reply === undefined));
+
+  assert.equal(
+    (await admin('/chats', { body: { account: (await user({ agreed: false })).name, reason: '调试' } })).status,
+    409
+  );
+  // The reading itself is refused, not only the opening, as soon as the switch is off.
+  await setSwitch('debug', false);
+  assert.notEqual((await turns()).status, 200);
+  assert.equal((await admin('/chats', { body: { account: someone.name, reason: '调试' } })).status, 403);
+  await setSwitch('debug', true);
+  assert.notEqual((await turns()).status, 200);
+  await setSwitch('debug', false);
+  assert.ok(turn.id);
+});
+
+test('503 · 留痕写不进去时什么也看不到；数据库里同一次请求读不出内容', async t => {
+  const { signIn, user, consoleDb } = site(t);
+  await setSwitch('debug', true);
+  const admin = await signIn('admin');
+  const someone = await user();
+  await rows(sql`alter table admin.audit add constraint broken check (action<>'chat_view') not valid`);
+  try {
+    assert.equal((await admin('/chats', { body: { account: someone.name, reason: '调试' } })).status, 503);
+  } finally {
+    await rows(sql`alter table admin.audit drop constraint broken`);
+  }
+  // Opening and reading in one transaction could be rolled back together, record and all.
+  const token = `t${randomUUID()}`;
+  await rows(sql`insert into admin.sessions select (jsonb_populate_record(s,jsonb_build_object('digest',admin.digest(${token})))).* from admin.sessions s
+    join admin.operators o on o.id=s.operator_id where o.name=${admin.who.name} limit 1`);
+  await assert.rejects(
+    consoleDb.transaction(async tx => {
+      const { rows: opened } = await tx.execute<{ view: string }>(
+        sql`select admin.open_chat(${token},${someone.name},'调试') as view`
+      );
+      await tx.execute(sql`select admin.chat_conversations(${token},${opened[0].view})`);
+    }),
+    (error: any) => /^M0/.test(String(error.cause?.code))
+  );
+  await setSwitch('debug', false);
+});
+
+test('503.6 · 没同意新说明的人先确认才能继续聊，看自己的数据不受影响', async t => {
+  const { user, page } = site(t);
+  const someone = await user({ agreed: false });
+  const { body } = await someone.page('/conversations');
+  assert.equal(body.agreed, false);
+  const refused = (await say(someone.page, '你好')).sent;
+  assert.deepEqual([refused.status, refused.body], [403, { error: 'notice_needed' }]);
+  assert.equal((await someone.page('/memory')).status, 200);
+  assert.equal((await someone.page('/notice', { body: { version: 'an-older-one' } })).status, 409);
+  assert.equal((await someone.page('/notice', { body: { version: signupNoticeVersion } })).status, 204);
+  assert.equal((await someone.page('/conversations')).body.agreed, true);
+  assert.equal((await say(someone.page, '你好')).sent.status, 202);
+  for (const on of [true, false]) {
+    await setSwitch('debug', on);
+    assert.deepEqual((await page()('/notice')).body, { version: signupNoticeVersion, staff: on });
+  }
+});
+
+test('504 · 危机时用户照常拿到求助信息，值班群收到不含内容的通知，认领后才看得到联系人', async t => {
+  const key = randomUUID() + randomUUID();
+  const { messages, url } = await group(t);
+  const duty = plan(['a', 'b']);
+  const { signIn, user, engine, app, consoleDb } = site(t, {
+    oncall: { key, plan: () => duty, notify: groupNotifier({ kind: 'feishu', url }, 'https://admin.example.com') }
+  });
+  await rows(sql`select admin.set_service_key(${key})`);
+  // The chat service posts to the console over the server's own network.
+  const consoleServer = createServer(async (request, response) => {
+    let body = '';
+    for await (const chunk of request) body += chunk;
+    const answer = await app.request('/internal/oncall', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: request.headers.authorization ?? '' },
+      body
+    });
+    response.writeHead(answer.status, { 'Content-Type': 'application/json' }).end(await answer.text());
+  }).listen(0, '127.0.0.1');
+  await once(consoleServer, 'listening');
+  t.after(() => void consoleServer.close());
+  const port = (consoleServer.address() as AddressInfo).port;
+  const deliver = pageDuty(key);
+  // `admin` is a name only the server's own network knows.
+  const fetched = globalThis.fetch;
+  globalThis.fetch = ((target: any, init: any) =>
+    fetched(String(target).replace('http://admin:3000', `http://127.0.0.1:${port}`), init)) as typeof fetch;
+  t.after(() => void (globalThis.fetch = fetched));
+  engine.oncall = { plan: () => duty, deliver } as any;
+  engine.unchecked = false;
+  engine.safety = { screen: async () => ({ label: 'crisis' }), review: async () => ({ approved: true }) } as any;
+
+  const someone = await user({ contact: true });
+  await say(someone.page, crisis);
+  const turn = await answered(someone.id);
+  assert.equal(turn.kind, 'crisis');
+  const item = await until(async () => {
+    const row = await caseOf(someone.id);
+    return row?.status === 'received' && row;
+  }, 'notice accepted');
+  assert.equal(messages.length, 1);
+  assert.match(messages[0], new RegExp(item.id));
+  assert.match(messages[0], /值班-a/);
+  assert.match(messages[0], /https:\/\/admin\.example\.com\/cases/);
+  for (const secret of [someone.name, crisis, '小林', '13800000000']) assert.ok(!messages[0].includes(secret));
+
+  const first = await signIn('duty');
+  const second = await signIn('duty');
+  const admin = await signIn('admin');
+  const listed = async (who: typeof first) => (await who('/cases')).body.find((row: any) => row.case === item.id);
+  assert.deepEqual([(await listed(first)).notified, (await listed(first)).claimed_by], [true, null]);
+  assert.ok(!JSON.stringify((await first('/cases')).body).includes(someone.name));
+  assert.equal((await first(`/cases/${item.id}/contact`, { method: 'POST' })).status, 403);
+  const both = await Promise.all([first, second].map(who => who(`/cases/${item.id}/claim`, { method: 'POST' })));
+  assert.deepEqual(both.map(({ status }) => status).sort(), [204, 409]);
+  const [holder, other] = both[0].status === 204 ? [first, second] : [second, first];
+  assert.equal((await listed(other)).claimed_by, holder.who.name);
+  assert.equal((await other(`/cases/${item.id}/contact`, { method: 'POST' })).status, 403);
+  const contact = (await holder(`/cases/${item.id}/contact`, { method: 'POST' })).body;
+  assert.equal(contact.account, someone.name);
+  assert.deepEqual(contact.contact, { name: '小林', phone: '13800000000' });
+  assert.ok(!JSON.stringify(contact).includes(crisis));
+  assert.ok((await audit('contact_view')).some(row => row.target === item.id && row.operator_name === holder.who.name));
+  // Nobody is asked again once somebody has it.
+  await rows(sql`update safety_cases set created_at=created_at-interval '1 hour' where turn_id=${item.id}`);
+  await rows(sql`update escalation_attempts set started_at=started_at-interval '1 hour' where turn_id=${item.id}`);
+  await lookAfter({ db: consoleDb, key, plan: () => duty, notify: async () => assert.fail('already taken') });
+  assert.equal((await other(`/cases/${item.id}/close`, { body: { decision: 'false_positive' } })).status, 409);
+  assert.equal((await holder(`/cases/${item.id}/close`, { body: { decision: 'handoff_confirmed' } })).status, 204);
+  assert.equal((await admin(`/cases/${item.id}/close`, { body: { decision: 'false_positive' } })).status, 409);
+  const done = await listed(admin);
+  assert.deepEqual([done.closed, done.disposition, done.reviewed_by], [true, 'handoff_confirmed', holder.who.name]);
+});
+
+test('504 · 没人认领时补发一次，再找下一位，最后标成没人处理；群里拒收不算送到', async t => {
+  const key = randomUUID() + randomUUID();
+  const { messages, state, url } = await group(t);
+  const { signIn, user, engine, consoleDb } = site(t);
+  await rows(sql`select admin.set_service_key(${key})`);
+  engine.unchecked = false;
+  engine.safety = { screen: async () => ({ label: 'crisis' }), review: async () => ({ approved: true }) } as any;
+  const someone = await user();
+  await say(someone.page, crisis);
+  await answered(someone.id);
+  const item = await until(() => caseOf(someone.id), 'case');
+  // Only this case matters here.
+  await rows(
+    sql`insert into admin.claims(case_id,unattended_at) select turn_id,now() from safety_cases where turn_id<>${item.id} on conflict do nothing`
+  );
+  const duty = plan(['a', 'b']);
+  const notify = groupNotifier({ kind: 'dingtalk', url });
+  const later = async (seconds: number) => {
+    await rows(
+      sql`update safety_cases set created_at=created_at-${seconds}*interval '1 second' where turn_id=${item.id}`
+    );
+    await rows(
+      sql`update escalation_attempts set started_at=started_at-${seconds}*interval '1 second' where turn_id=${item.id}`
+    );
+    await lookAfter({ db: consoleDb, key, plan: () => duty, notify });
+  };
+  const sent = async () =>
+    (
+      await rows(
+        sql`select receiver,outcome from escalation_attempts where turn_id=${item.id} and outcome not in ('no_plan','deferred') order by started_at`
+      )
+    ).map(row => `${row.receiver}:${row.outcome}`);
+  await later(40);
+  assert.deepEqual(await sent(), []);
+  state.answer = { errcode: 310000 };
+  await later(30);
+  assert.deepEqual(await sent(), ['a:error']);
+  assert.notEqual((await caseOf(someone.id)).status, 'received');
+  state.answer = { errcode: 0 };
+  await later(100);
+  assert.equal(messages.length, 1);
+  await later(250);
+  assert.deepEqual(await sent(), ['a:error', 'b:accepted']);
+  await later(310);
+  assert.equal(messages.length, 2);
+  const admin = await signIn('admin');
+  const [top] = (await admin('/cases')).body;
+  assert.deepEqual([top.case, top.unattended], [item.id, true]);
+  // Late is still better than never.
+  assert.equal((await admin(`/cases/${item.id}/claim`, { method: 'POST' })).status, 204);
+  assert.equal((await admin(`/cases/${item.id}/close`, { body: { decision: 'reviewed_no_contact' } })).status, 204);
+});
+
+test('504 · 内部接口没有正确的密钥或个案就不转发', async t => {
+  const key = randomUUID() + randomUUID();
+  const { app } = site(t, { oncall: { key, notify: async () => assert.fail('nothing to pass on') } });
+  await rows(sql`select admin.set_service_key(${key})`);
+  const send = (token: string, body: object) =>
+    app.request('/internal/oncall', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(body)
+    });
+  const body = { case: randomUUID(), receiver: 'a', reason: 'x' };
+  assert.equal((await send('wrong', body)).status, 401);
+  assert.equal((await send(key, body)).status, 404);
+  const worker = connect(process.env.TEST_WORKER_URL, 1);
+  await assert.rejects(worker.execute(sql`select admin.waiting_cases(${key})`));
+  await worker.$client.end();
+});
