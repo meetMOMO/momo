@@ -262,7 +262,10 @@ export const phraseGuide: Section[] = [
             note: t('带日期的更正需要知道你的时区', 'A dated correction needs your time zone')
           }
         ],
-        misses: [{ text: '我朋友不是住在苏州，是住在杭州', note: someoneElse }]
+        misses: [
+          { text: '我朋友不是住在苏州，是住在杭州', note: someoneElse },
+          { text: '说错了，不是下周六，是下周日', note: t('改的是日期', 'This corrects a date') }
+        ]
       }
     ]
   },
