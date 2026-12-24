@@ -207,7 +207,7 @@
 | [MOMO-US-119 AC#5](stories/memory/MOMO-US-119-spoken-correction.md#验收标准) | 第一句不被当成城市，也不影响居住地。第二句仍按 105 改对居住地 | ✅ |
 | [MOMO-US-119 AC#6](stories/memory/MOMO-US-119-spoken-correction.md#验收标准) | 记忆没有任何改动，也不弹出确认 | ✅ |
 | [MOMO-US-119 AC#7](stories/memory/MOMO-US-119-spoken-correction.md#验收标准) | 错误的旧值不再被当成事实说出，旧任务不能改回去。删除更正消息后，依赖它的内容按 102 的规则一起处理 | ⚠️（须签字） |
-| [MOMO-US-119 AC#8](stories/memory/MOMO-US-119-spoken-correction.md#验收标准) | 不保存新内容，并说明原因。原来那条停止使用，由用户决定删掉还是保留 | ⚠️（须签字） |
+| [MOMO-US-119 AC#8](stories/memory/MOMO-US-119-spoken-correction.md#验收标准) | 不保存新内容，并说明原因。只对得上一条时，那条停止使用，由用户决定删掉还是保留。对得上几条时，只列出原来的内容，问是哪一条，回答之前都不动 | ⚠️（须签字） |
 
 ## MOMO-EPIC-003
 
