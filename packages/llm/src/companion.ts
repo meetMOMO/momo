@@ -4,6 +4,7 @@ import {
   asksAboutBeingHuman,
   asksIfHuman,
   humanAnswers,
+  inDistress,
   canonicalColor,
   defaultAgent,
   defaultManner,
@@ -72,14 +73,27 @@ const productRule = (choices: NonNullable<Prompt['productChoices']>, english: bo
   )
     .concat(choices.map(({ title }, i) => `#${i + 1} ${title}`))
     .join('\n');
+// “#3”, “答案是 #3” or “#3 聊天保留多久”: the number has to be the whole draft, give or take the words that introduce it and
+// its own title. A plan with numbered headings or a “#1 Wonderwall” is a reply, and so is a number in a list of the user's.
+const pointing =
+  /^(?:答案|编号|选项|条目|对应|应该|可能|你|想|在|问|是|为|的|the|this|matching|answer|entry|number|option|is|it['’]s|you['’]re|asking|about|(?:sounds|looks) like|[\s:：*「“"])*[#＃]\s*(\d{1,2})(?!\d)(.*)$/isu;
+const bare = (text: string) => text.replace(/[\s\p{P}]/gu, '').toLowerCase();
+function chosenNumber(choices: NonNullable<Prompt['productChoices']>, input: string, draft: string) {
+  const [, number, rest] = (/[#＃]\s*\d/.test(input) ? undefined : draft.trim().match(pointing)) ?? [];
+  if (!number) return;
+  const after = bare(rest!);
+  const title = choices[Number(number) - 1]?.title;
+  return !after || after === '吧' || (title && after === bare(title)) ? Number(number) : undefined;
+}
 // The answer the model pointed at. A draft that explains a page in its own words is replaced too.
 function productAnswer({ productChoices: choices, input }: Prompt, draft: string) {
   if (!choices) return;
-  const named = draft.match(/[#＃]\s*(\d{1,2})(?!\d)/);
-  const choice = named && choices[Number(named[1]) - 1];
-  if (choice) return choice.answer;
-  if (named || namesAnEntry(input, draft)) return choices.at(-1)!.answer;
+  const number = chosenNumber(choices, input, draft);
+  if (number || namesAnEntry(input, draft)) return (choices[(number ?? 0) - 1] ?? choices.at(-1)!).answer;
 }
+// Somebody in danger or saying goodbye is not told how to phrase a request or what is kept (MOMO-US-115 AC5). Nothing of
+// the message was stored either, so the draft may still not promise to remember it.
+const noteFor = ({ memoryNote, input }: Prompt) => (memoryNote && inDistress(input) ? 'sensitive' : memoryNote);
 // Every provider sends the same rules and shapes drafts the same way.
 export function conversation(prompt: Prompt): Message[] {
   const agent = prompt.agent ?? defaultAgent;
@@ -201,7 +215,8 @@ export function conversation(prompt: Prompt): Message[] {
       );
   }
   // MOMO-US-114: what is and is not kept, stated for this turn only.
-  if (prompt.memoryNote) guidance.push(memoryNoteRule(prompt.memoryNote, english ? 'en' : 'zh-CN'));
+  const memoryNote = noteFor(prompt);
+  if (memoryNote) guidance.push(memoryNoteRule(memoryNote, english ? 'en' : 'zh-CN'));
   if (prompt.productChoices) guidance.push(productRule(prompt.productChoices, english));
   const messages: Message[] = [{ role: 'system', content: guidance.join('\n') }];
   for (const turn of prompt.history ?? [])
@@ -260,7 +275,8 @@ export function prepareDraft(prompt: Prompt, original: string) {
   const roleColor = roleColorReply(prompt, draft);
   if (roleColor) return roleColor;
   // MOMO-US-114: nothing stored answers this question, so a draft that says or implies it remembered is not true.
-  if (prompt.memoryNote === 'asked' && !prompt.context.length && !prompt.userName) {
+  const memoryNote = noteFor(prompt);
+  if (memoryNote === 'asked' && !prompt.context.length && !prompt.userName) {
     const truthful = rememberedAnswer(
       language,
       questionText(prompt.input),
@@ -270,9 +286,9 @@ export function prepareDraft(prompt: Prompt, original: string) {
     );
     if (truthful) return truthful;
   }
-  if (prompt.memoryNote === 'sensitive') draft = withoutPromise(language, draft);
-  if (prompt.memoryNote === 'unkept') draft = withoutClaim(language, draft);
-  if (prompt.memoryNote === 'unchanged') draft = withoutChange(language, draft);
+  if (memoryNote === 'sensitive') draft = withoutPromise(language, draft);
+  if (memoryNote === 'unkept') draft = withoutClaim(language, draft);
+  if (memoryNote === 'unchanged') draft = withoutChange(language, draft);
   // Only for something the user shared. A story, a letter or a role play they asked for may have a narrator.
   if (sharing(prompt.input) && ruleIntent(prompt.input) !== 'task')
     draft = withoutInventedLife(language, draft, !!prompt.history?.length || !!prompt.context.length);
