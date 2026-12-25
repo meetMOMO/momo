@@ -191,8 +191,8 @@ export default function Memory() {
           <Words kind="heading">{text.names.notes}</Words>
           <Words kind="note">{settings.notes.length ? text.notes.hint : text.notes.empty}</Words>
           {/* The one just kept, opened from the chat, comes first. */}
-          {settings.notes
-            .toSorted((a, b) => Number(b.id === opened) - Number(a.id === opened))
+          {[...settings.notes]
+            .sort((a, b) => Number(b.id === opened) - Number(a.id === opened))
             .map(note => (
               <NoteCard
                 key={`${note.id}/${note.revision}`}
