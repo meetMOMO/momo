@@ -217,7 +217,7 @@ export async function runBrowser(api, mode, scenarios, afterRound) {
             if (await stop.isVisible()) await stop.click();
           }
           // The first paint can be a prefix. Verify the complete reply after playback stops.
-          const text = await article.locator('p').last().innerText();
+          const text = await article.locator('.reply-row p').innerText();
           result.length = (text.match(/\p{Script=Han}/gu) ?? []).length;
           if (scenario) {
             assert.ok(text.includes(scenario.expected), scenario.id);
