@@ -1,3 +1,4 @@
+import { useIsFocused } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
 import {
   ActivityIndicator,
@@ -194,6 +195,12 @@ export function useWork() {
     }
   }, []);
   return { busy, error, run };
+}
+// What a page does while it is the one in front. `effect` has to stay the same between renders. The router's own
+// useFocusEffect waits for an event that never comes to the first page after a login, which then loads forever.
+export function useInFront(effect: () => void | (() => void)) {
+  const inFront = useIsFocused();
+  useEffect(() => (inFront ? effect() : undefined), [inFront, effect]);
 }
 // What a page shows, read when it opens and again on request. Nothing of it is kept.
 export function useLoaded<T>(path: string) {

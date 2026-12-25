@@ -1,5 +1,5 @@
 import { File, Paths } from 'expo-file-system';
-import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
@@ -20,7 +20,19 @@ import { Choices } from '../../src/choices.tsx';
 import { Failure } from '../../src/client.ts';
 import { Progress } from '../../src/progress.tsx';
 import { memory as text, own, people as understanding } from '../../src/text.ts';
-import { Button, Card, Field, Page, Problem, Toggle, useLoaded, useWork, Waiting, Words } from '../../src/ui.tsx';
+import {
+  Button,
+  Card,
+  Field,
+  Page,
+  Problem,
+  Toggle,
+  useInFront,
+  useLoaded,
+  useWork,
+  Waiting,
+  Words
+} from '../../src/ui.tsx';
 
 type Action = 'confirm' | 'reject' | 'edit' | 'end' | 'withdraw';
 type Act = (item: MemoryProposal, action: Action, edit?: object) => void;
@@ -59,7 +71,7 @@ export default function Memory() {
   const [receipt, setReceipt] = useState<Receipt>();
   const [exporting, setExporting] = useState(false);
   // Proposals come a little after a conversation, so the page looks again while it is open.
-  useFocusEffect(
+  useInFront(
     useCallback(() => {
       const timer = setInterval(() => void reload(), 5000);
       return () => clearInterval(timer);

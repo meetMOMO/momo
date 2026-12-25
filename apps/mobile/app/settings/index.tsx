@@ -1,4 +1,4 @@
-import { Stack, useFocusEffect, useRouter } from 'expo-router';
+import { Stack, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { AppState, Linking } from 'react-native';
 import type { Channels } from '@meetmomo/momo-contract';
@@ -6,7 +6,7 @@ import { client, signOut, useApp, version } from '../../src/app.ts';
 import { Receivers, serviceName } from '../../src/receivers.tsx';
 import { microphone } from '../../src/sound.ts';
 import { access, account as wording, devices, memory, own, protection, ui } from '../../src/text.ts';
-import { Button, Card, Page, Problem, Toggle, useLoaded, useWork, Waiting, Words } from '../../src/ui.tsx';
+import { Button, Card, Page, Problem, Toggle, useInFront, useLoaded, useWork, Waiting, Words } from '../../src/ui.tsx';
 
 export default function Settings() {
   const router = useRouter();
@@ -15,7 +15,7 @@ export default function Settings() {
   const work = useWork();
   const [permission, setPermission] = useState<Awaited<ReturnType<typeof microphone.state>>>();
   // Looked at again on the way back from the system's own settings.
-  useFocusEffect(
+  useInFront(
     useCallback(() => {
       const look = () => void microphone.state().then(setPermission);
       look();

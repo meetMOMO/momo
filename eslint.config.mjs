@@ -31,7 +31,19 @@ export default defineConfig(
           .concat(['ListFormat', 'PluralRules', 'RelativeTimeFormat', 'DisplayNames', 'Segmenter', 'DurationFormat'])
           .map(property => ({ property, message: '手机的 JS 引擎（Hermes）没有它，运行到这里 App 会崩溃。' }))
       ],
-      'no-restricted-globals': ['error', { name: 'structuredClone', message: '手机的 JS 引擎（Hermes）没有它。' }]
+      'no-restricted-globals': ['error', { name: 'structuredClone', message: '手机的 JS 引擎（Hermes）没有它。' }],
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'expo-router',
+              importNames: ['useFocusEffect'],
+              message: '登录后的第一页收不到它等的事件，会一直转圈。用 src/ui.tsx 的 useInFront。'
+            }
+          ]
+        }
+      ]
     }
   }
 );
