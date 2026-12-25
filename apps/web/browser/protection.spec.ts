@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type APIResponse, type Page } from '@playwright/test';
 import { requireStack } from './stack';
+import { toast } from './overlays.ts';
 
 requireStack();
 
@@ -264,7 +265,7 @@ for (const language of ['zh-CN', 'en'] as const) {
             return route.fulfill({ response });
           });
         const input = composer(page, language);
-        const reminder = page.locator('.rest-reminder');
+        const reminder = toast(page);
         const draft = '这是还没发出的草稿，提醒出现后不能丢';
         await input.fill(draft);
         // Active every 10 minutes: a key press counts as use.

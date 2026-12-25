@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { unsavedSensitive } from '@meetmomo/momo-core';
+import { alert, toast } from './overlays.ts';
 
 // MOMO-US-114 in the browser, with a mocked chat API. The mock flags a message the way the server does (the same
 // `unsavedSensitive` rule from core, only while memory is on). The API integration suite (unsaved.integration.ts)
@@ -110,7 +111,9 @@ test('114.1 · 说出不保存的事：当轮照常回复，消息下方出现�
   await expect(article.locator('.reply-row p')).toHaveText('我在听。');
   // A quiet line: no button, no dialog, nothing announced as a status or alert, focus stays in the composer.
   await expect(notices(page).locator('button, a, input')).toHaveCount(0);
-  await expect(page.locator('[role="dialog"], [role="alert"], [role="alertdialog"]')).toHaveCount(0);
+  await expect(page.locator('[role="dialog"], [role="alertdialog"]')).toHaveCount(0);
+  await expect(alert(page)).toHaveCount(0);
+  await expect(toast(page)).toHaveCount(0);
   await expect(notices(page).locator('[role]')).toHaveCount(0);
   await expect(message(page)).toBeFocused();
   await message(page).fill('还没发出的草稿');

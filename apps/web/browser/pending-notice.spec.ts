@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { pendingReview } from '@meetmomo/momo-contract';
+import { problems } from './overlays.ts';
 
 // MOMO-US-113 in the browser, with a mocked chat API that behaves like the server for candidates: confirming or
 // rejecting removes the item from the proposed list, a switch that goes off blocks that kind's undecided items, and
@@ -283,7 +284,7 @@ test('113.4 · 忽略提示，刷新或隔天重新打开仍在原处，不弹�
   await expect(notice(page)).toHaveText(before);
   await expect(page.locator('.pending-notice')).toHaveCount(1);
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(problems(page)).toHaveCount(0);
   // Nothing was opened or focused on the user's behalf, and the unconfirmed items are still undecided.
   await expect(page.locator('#pending-event-1')).not.toBeFocused();
   expect(dialogs).toEqual([]);

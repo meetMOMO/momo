@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { chromium, expect, type Page } from '@playwright/test';
 import { createServer } from 'vite';
 import { resolve } from 'node:path';
+import { failure, problems } from '../browser/overlays.ts';
 
 export async function enableTrialSpeech(page: Page) {
   await page.getByRole('button', { name: '智能体设置', exact: true }).click();
@@ -96,10 +97,8 @@ export async function measure(
       await page.getByLabel('消息', { exact: true }).fill(input);
       await button('发送').click();
       await page.waitForFunction(
-        expected =>
-          (window as any).samples.length === expected ||
-          !!document.querySelector('[role="alert"], article[data-reply-kind]:not([data-reply-kind="normal"])'),
-        n,
+        ([expected, stop]) => (window as any).samples.length === expected || !!document.querySelector(stop),
+        [n, `${failure}, article[data-reply-kind]:not([data-reply-kind="normal"])`] as const,
         { timeout: 70000 }
       );
       const sample = await page.evaluate(index => (window as any).samples[index], n - 1);
@@ -113,7 +112,7 @@ export async function measure(
         ended !== n ||
         clients.length !== n ||
         tickets.length !== n ||
-        (await page.getByRole('alert').count())
+        (await problems(page).count())
       )
         throw Error('Playback interrupted');
       const item = articles.nth(n - 1);

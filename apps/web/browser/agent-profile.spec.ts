@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { AgentProfile } from '@meetmomo/momo-contract';
+import { answer, toast } from './overlays.ts';
 
 test.use({ locale: 'zh-CN', viewport: { width: 1440, height: 900 } });
 
@@ -72,9 +73,9 @@ test('角色颜色设置区分手动、对话记忆和默认值，并清除旧�
   await expect(color).toHaveValue('');
   await expect(dialog.getByText('对话记忆：蓝色')).toBeVisible();
   await color.fill('绿色');
-  page.once('dialog', dialogPrompt => dialogPrompt.accept());
   await dialog.getByRole('button', { name: '保存设置' }).click();
   await expect(dialog).toHaveCount(0);
+  await expect(toast(page, '设置已保存。')).toBeVisible();
   expect(saved).toHaveLength(1);
   expect(saved[0]).toMatchObject({ favoriteColor: '绿色' });
   expect(saved[0]).not.toHaveProperty('rememberedFavoriteColor');
@@ -117,12 +118,12 @@ test('010 · 改名不隐式清除角色颜色，显式清除可以取消或确�
   expect(saved).toEqual([{ name: '小满', description: '', style: '', voice: 'Serena', version: 0 }]);
   await settings.click();
   await dialog.getByRole('button', { name: '清除角色颜色' }).click();
-  page.once('dialog', prompt => prompt.dismiss());
   await save.click();
+  await answer(page, '取消');
   await expect(dialog).toBeVisible();
   expect(saved).toHaveLength(1);
-  page.once('dialog', prompt => prompt.accept());
   await save.click();
+  await answer(page, '清除并保存');
   await expect(dialog).toHaveCount(0);
   expect(saved[1]).toMatchObject({ favoriteColor: null, version: 1 });
   await settings.click();

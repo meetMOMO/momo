@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { toast } from './overlays.ts';
 
 // The date assertions follow the browser's fixed test timezone.
 test.use({ timezoneId: 'Asia/Shanghai', viewport: { width: 1440, height: 900 } });
@@ -272,14 +273,14 @@ test('记忆、角色和频道错误提示及可访问名称跟随语言切换',
   const channelsPanel = page.getByRole('region', { name: 'Greetings', exact: true });
   const greeting = channelsPanel.getByRole('checkbox', { name: 'Allow in-app greetings' });
   await greeting.click();
-  await expect(channelsPanel.getByRole('alert')).toHaveText('The action did not complete. Try again.');
+  await expect(toast(page, 'The action did not complete. Try again.')).toBeVisible();
   await expect(greeting).not.toBeChecked();
 
   await page.getByRole('button', { name: 'Agent settings', exact: true }).click();
   const dialog = page.getByRole('dialog');
   const speech = dialog.getByRole('checkbox', { name: 'Read new replies aloud', exact: true });
   await speech.click();
-  await expect(dialog.getByRole('alert')).toHaveText('Could not update read-aloud settings. Try again.');
+  await expect(toast(page, 'Could not update read-aloud settings. Try again.')).toBeVisible();
   await expect(speech).not.toBeChecked();
   await dialog.getByLabel('Agent name', { exact: true }).fill('Bad name');
   await dialog.getByRole('button', { name: 'Save settings', exact: true }).click();
@@ -295,13 +296,13 @@ test('记忆、角色和频道错误提示及可访问名称跟随语言切换',
   const chineseChannels = page.getByRole('region', { name: '问候', exact: true });
   const chineseGreeting = chineseChannels.getByRole('checkbox', { name: '允许站内问候' });
   await chineseGreeting.click();
-  await expect(chineseChannels.getByRole('alert')).toHaveText('操作未完成，请重试。');
+  await expect(toast(page, '操作未完成，请重试。')).toBeVisible();
   await expect(chineseGreeting).not.toBeChecked();
 
   await page.getByRole('button', { name: '智能体设置', exact: true }).click();
   const chineseSpeech = dialog.getByRole('checkbox', { name: '自动朗读新回复', exact: true });
   await chineseSpeech.click();
-  await expect(dialog.getByRole('alert')).toHaveText('未能更新朗读设置，请重试。');
+  await expect(toast(page, '未能更新朗读设置，请重试。')).toBeVisible();
   await expect(chineseSpeech).not.toBeChecked();
   await dialog.getByLabel('智能体名称', { exact: true }).fill('坏名字');
   await dialog.getByRole('button', { name: '保存设置', exact: true }).click();
@@ -393,15 +394,17 @@ test('007.5 · 切换界面语言后登录、聊天、查看记忆、删除和�
   // Memory and deletion confirmation follow the interface language; stored values keep their original text.
   await expect(page.getByText('Favorite color · purple', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Forget Favorite color' }).click();
-  await expect(page.getByText('Confirm deleting Favorite color?')).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Confirm deleting Favorite color?' })).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
   await page.getByLabel('Interface language', { exact: true }).selectOption('zh-CN');
-  await expect(page.getByText('确认删除喜欢的颜色？')).toBeVisible();
+  await page.getByRole('button', { name: '忘记喜欢的颜色' }).click();
+  await expect(page.getByRole('dialog', { name: '确认删除喜欢的颜色？' })).toBeVisible();
   await expect(page.getByText(/将清除 1 条事实、1 轮相关对话/)).toBeVisible();
   await page.getByRole('button', { name: '确认删除' }).click();
   await expect.poll(() => state.deletions).toEqual([{ key: 'color', revision: 'a'.repeat(64), extras: [] }]);
-  await expect(page.getByText('已停止使用相关数据')).toBeVisible();
+  await expect(toast(page, '已停止使用相关数据')).toBeVisible();
   await page.getByLabel('界面语言', { exact: true }).selectOption('en');
-  await expect(page.getByText('Use of related data has stopped')).toBeVisible();
+  await expect(toast(page, 'Use of related data has stopped')).toBeVisible();
 
   // The desktop inspector stays visible after deletion. Revoke long-term memory in English.
   await expect(page.getByText('Favorite color · purple', { exact: true })).toHaveCount(0);

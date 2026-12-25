@@ -11,6 +11,7 @@ import {
   start,
   workerReady
 } from './voice-fixture.ts';
+import { problems, toast } from './overlays.ts';
 
 test.use({ locale: 'zh-CN', viewport: { width: 360, height: 730 } });
 
@@ -116,7 +117,7 @@ test('朗读跟随 AI 音频进度逐字显示，停止或失败时补全回复'
   await expect(reply).toHaveText(state.reply);
   // The second speech ticket is unavailable.
   await send();
-  await expect(page.getByRole('alert')).toContainText('语音暂不可用');
+  await expect(toast(page, '语音暂不可用')).toBeVisible();
   await expect(page.locator('.reply-row p')).toHaveText([state.reply, state.reply]);
 });
 
@@ -143,7 +144,7 @@ test('015.4 · 连续对话里说「不聊了」，收到告别后自己停止�
   await signal(page, 'segment');
   await released(page);
   await expect(button(page, '连续对话')).toBeVisible();
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(problems(page)).toHaveCount(0);
   // 之前的告别不影响再打一次。
   state.leaving = false;
   await start(page);

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { answer } from './overlays.ts';
 
 // These scenarios assert the Chinese UI. Keep locale and dates deterministic.
 test.use({ locale: 'zh-CN', timezoneId: 'Asia/Shanghai' });
@@ -40,8 +41,8 @@ test('001.7 · concurrent windows retry a committed request without duplicating 
     data: { ...sent.postDataJSON(), input: 'different' }
   });
   expect(mismatch.status()).toBe(409);
-  page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: '移除本会话' }).click();
+  await answer(page, '移除');
   for (const tab of [page, second]) await expect(tab.getByText(sample, { exact: true })).toHaveCount(0);
 });
 
@@ -95,7 +96,7 @@ test('001,204 · replace a silent notification stream without repeating a send o
   await expect(replies).toHaveCount(2);
   await expect(replies.first()).toHaveAttribute('data-reply-id', first);
   expect(sends).toBe(2);
-  page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: '移除本会话' }).click();
+  await answer(page, '移除');
   await expect.poll(states).toEqual([2, 2]);
 });

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { active, button, draft, released, setup, signal, start } from './voice-fixture.ts';
+import { answer } from './overlays.ts';
 
 test.use({ locale: 'zh-CN', viewport: { width: 360, height: 730 } });
 
@@ -183,8 +184,8 @@ for (const mode of ['录音', '连续对话'] as const) {
           conversations.length = 0;
           return route.fulfill({ status: 204 });
         });
-        page.once('dialog', dialog => dialog.accept());
         await chooseMenuItem(page, '移除本会话');
+        await answer(page, '移除');
         await expect(button(page, '开始聊天')).toBeVisible();
       } else if (action === '退出账号') {
         await page.route('**/api/local/logout', route => route.fulfill({ status: 204 }));
