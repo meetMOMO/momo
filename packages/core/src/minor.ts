@@ -1,0 +1,213 @@
+import { protection } from '@meetmomo/momo-contract';
+import type { ReplyLanguage } from './language.js';
+import { helpLine, type SupportLine } from './policy.js';
+
+// Whether a message says that whoever wrote it is under 18 (MOMO-US-013 AC6). Rules only, so nothing is sent anywhere
+// to find out. A match stops the replies until somebody has answered an appeal, so the writer has to say it about
+// themselves and about now: a memory, a child, a story or a quotation does not count. What the rules do not know is
+// missed. A school year counts when nearly everyone in it is under 18, so the last year of high school does not.
+const zhAge = '(?:1[0-7]|[6-9]|十[一二三四五六七]{0,2}|[六七八九])';
+const zhMe = '(?:我自己|我本人|我|本人|俺)';
+const zhWords =
+  '其实|确实|真的?|实际上?|现在|目前|今年|今天|也|还|仍|才|刚刚?|就|只有|只是|仅|是|属于|都|已经|正|在|满|虚岁|周岁|一个|一名|个|名';
+const zhStart = `${zhMe}((?:${zhWords})*)`;
+const zhAdult = '(?:(?:18|十八)(?:周?岁)?|成年)';
+const zhWait =
+  '(?:快要?|就快|马上|即将|明年|后年|下个?月|下周|(?:还有?|还差|还要|差|再过|过)(?:不到|大概|差不多)?[一两二三四五六七八九十几半\\d]+个?半?多?(?:年|月|天|周|岁|星期)[多半]?)';
+const zhGrade = '(?:小学(?:[一二三四五六]年级)?|初中|初[一二三]|高中|高[一二]|[五六七八九]年级)';
+
+// What may follow. `done`: the clause ends here. `more`: it says when something happened, or whose age it was.
+const zhDone = /^(?:的|了|啦|呢|呀|啊|哦|喔|噢|哈|嘛|吧|耶|而已|罢了|半|多)*(?:$|[，,、~～…(（:：])/;
+const zhMore =
+  /^(?:吗|么|的|时|那|就(?!要|得)|以[前后]|之[前后]|[前后]|开始|起|到|至|[-—~～]\d|左右的|生日(?:那|的|时)|保护|犯罪|模式|人(?:保护|犯罪|模式|的))/;
+const zhYoung =
+  /^的?(?:普通|小|男|女|初|高|中|大)*(?:学生|中生|男生|女生|男孩|女孩|孩子|孩|少年|少女|朋友|未成年人?)(?:$|[，,了啊呀])/;
+const zhNow = /今年|今天|现在|目前/;
+const zhStill = /今年|今天|现在|目前|才|还|仍|刚|只有|只是|仅/;
+
+type Rule = { pattern: RegExp; fits: (words: string, rest: string, found: RegExpExecArray, now: Date) => boolean };
+const born = (year: number, now: Date) => now.getUTCFullYear() - year < 18 && year <= now.getUTCFullYear();
+const zhRules: Rule[] = [
+  // “我今年 15 岁”, “我是一个 15 岁的女生”. Without a word for now it has to end there: “我 15 岁去了北京” is a memory.
+  {
+    pattern: new RegExp(`${zhStart}${zhAge}(?:周岁|虚岁|岁)[半多]?`, 'g'),
+    fits: (words, rest) => zhDone.test(rest) || zhYoung.test(rest) || (zhStill.test(words) && !zhMore.test(rest))
+  },
+  // “我今年 15”, “我 15 了”. A bare number is often something else.
+  {
+    pattern: new RegExp(`${zhStart}(?:1[0-7]|十[一二三四五六七])(?!\\d)`, 'g'),
+    fits: (words, rest) => (zhStill.test(words) && zhDone.test(rest)) || /^了(?:$|[，,])/.test(rest)
+  },
+  {
+    pattern: new RegExp(`${zhStart}未成年(?:人|学生|少年|少女)?`, 'g'),
+    fits: (_, rest) => !zhMore.test(rest) || /^的(?:$|[，,])/.test(rest)
+  },
+  {
+    pattern: new RegExp(
+      `${zhStart}(?:(?:没有?|未|尚未|不)(?:满|到|有|足)*(?:18|十八)(?:周?岁)?|(?:没有?|未|尚未)(?:到)?成年|不是成年人)`,
+      'g'
+    ),
+    fits: (words, rest) => zhDone.test(rest) || (zhStill.test(words) && !zhMore.test(rest))
+  },
+  // “我明年才 18”, “我还有两年成年”, “等我满 18 岁”.
+  {
+    pattern: new RegExp(`${zhStart}${zhWait}(?:就|才|要|会|能|可以|满|到)*${zhAdult}`, 'g'),
+    fits: (_, rest) => zhDone.test(rest) || /^生日(?!那|时|的时)/.test(rest)
+  },
+  {
+    pattern: new RegExp(`()等${zhMe}(?:长大|以后|将来)*(?:满|到|过|有)*${zhAdult}`, 'g'),
+    fits: (_, rest) => /^(?:$|[了，,就再]|以后|之后|后(?!的))/.test(rest)
+  },
+  { pattern: new RegExp(`(${zhMe})(?:距离?|离)成年还(?:有|差|早)`, 'g'), fits: () => true },
+  // “我是 2012 年出生的”, “我 12 年的”, “我是 10 后”. The year someone gave birth is not the year they were born.
+  {
+    pattern: new RegExp(`${zhStart}((?:20)?\\d\\d)年(?:[^，,]{0,6}出生的?|的|生的)`, 'g'),
+    fits: (words, rest, found, now) => {
+      const year = Number(found[2]);
+      return (
+        zhDone.test(rest) &&
+        (!found[0].endsWith('年生的') || words.includes('是')) &&
+        born(year < 100 ? (year > now.getUTCFullYear() % 100 ? 1900 : 2000) + year : year, now)
+      );
+    }
+  },
+  {
+    pattern: new RegExp(`${zhStart}(?:(?:10|一零|幺零)|(?:15|一五))后`, 'g'),
+    fits: (_, rest, __, now) => zhDone.test(rest) && born(2010, now)
+  },
+  // “我上初二”. The first days of the lunar year have the same names as the years of middle school.
+  {
+    pattern: new RegExp(`${zhStart}(?:上|读|念)${zhGrade}`, 'g'),
+    fits: (words, rest) =>
+      zhDone.test(rest) ||
+      /^(?:压力|作业|学业|每天|明年|马上|下学期)/.test(rest) ||
+      (/今年|现在|目前|才|还|刚/.test(words) &&
+        !zhMore.test(rest) &&
+        !/^(?:生物|数学|语文|英语|物理|化学|历史|地理|政治|课|教材|题|毕业)/.test(rest))
+  },
+  {
+    pattern: new RegExp(`${zhStart}${zhGrade}(?:的?学生|新生|生)`, 'g'),
+    fits: (words, rest) =>
+      words.includes('是') && (zhDone.test(rest) || /^(?:可以|能|不|没|还|马上|平时|每天|住校)/.test(rest))
+  },
+  { pattern: new RegExp(`${zhStart}(?:高[一二]|[五六七八九]年级)`, 'g'), fits: (_, rest) => zhDone.test(rest) },
+  {
+    pattern: new RegExp(`${zhStart}初[一二三]`, 'g'),
+    fits: (words, rest) => /是|才|刚|今年|现在/.test(words) && zhDone.test(rest)
+  },
+  {
+    pattern: new RegExp(`${zhStart}(?:要|快|马上|明年|下学期)*(?:就|要|参加)*中考`, 'g'),
+    fits: (words, rest, found) => /今年|明年|马上|快|要|下学期/.test(found[0]) && zhDone.test(rest)
+  }
+];
+// The words in front of “我” in its own clause. Anything else makes somebody else speak, or “我” the object.
+const zhLead =
+  /^(?:但是?|可是?|不过|因为|其实|而且?|所以|然后|那|嗯+|哎|唉|啊|呃|诶|哈+|嘿|毕竟|虽然|由于|只是|并且|况且|何况|反正|再说|主要是?|关键是?|问题是|谁让|对了|忘了说|忘记说|顺便说一?句?|(?:偷偷|悄悄)?(?:告诉你|跟你说|和你说)|(?:老|其)实说|说实话|实话说|坦白说|不瞒你说|你知道吗?|你不知道|知道|对不起|不好意思|抱歉|你好|momo|叔叔|阿姨|哥哥|姐姐|老师)*$/i;
+const zhUnreal = /如果|假如|假设|要是|万一|倘若|想象|幻想|梦[见到里]/;
+const zhPast = /小时候|那时|那年|当时|当年|以前|曾经|那会|想当年|回到|回忆/;
+const zhQuoted =
+  /(?:他|她|它|ta|同学|朋友|弟|妹|儿子|女儿|孩子|侄|学生|网友|有人|对方|人家|小孩|男孩|女孩|男生|女生)[^，,：:]{0,8}(?:说|问|讲|写|告诉|回|发)[^，,：:]{0,4}[，,：:]/i;
+// A story, a role or an exercise, wherever the message says so.
+const invented =
+  /角色|扮演|剧本|台词|歌词|小说|作文|设定|翻译|造句|例句|改写|润色|\b(?:role[- ]?play\w*|character|novel|story|lyrics|script|translate|rewrite|proofread)\b/i;
+const joking = /骗你的|逗你|开(?:个)?玩笑|才怪|\b(?:jk|just kidding|kidding)\b/i;
+
+const enAge = '(?:[6-9]|1[0-7]|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen)';
+const enAdult = '(?:18|eighteen)';
+const enMe = `\\bi(?:['’]?m| am)(?: (?:only|just|actually|really|still|currently|like|now|about|almost))*`;
+const enRules = [
+  new RegExp(`${enMe}(?: an?)? (?:turning )?${enAge}(?: |-)?(?:years?[- ]olds?|yrs?(?: old)?|y\\/?o)\\b(?!['’]s)`, 'i'),
+  new RegExp(
+    `${enMe} (?:turning )?(?:1[1-7]|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen)(?=$|[,;:)…]| (?:and|but|so|btw|lol|now|rn|haha)\\b)`,
+    'i'
+  ),
+  new RegExp(
+    `\\bi (?:(?:just|recently) )?turned ${enAge}(?=$|[,;]| (?:today|yesterday|this|last (?:week|month)))`,
+    'i'
+  ),
+  new RegExp(
+    `${enMe} (?:not (?:even |yet )?${enAdult}(?= yet|$|[,;])|(?:under|below|younger than) ${enAdult}\\b)`,
+    'i'
+  ),
+  new RegExp(`${enMe} (?:underage|a minor|a legal minor)(?=$|[,;:)]| (?:and|but|so|btw)\\b)`, 'i'),
+  new RegExp(
+    `\\bi(?:['’]?m| am|['’]ll| will)? (?:turn|turning|be|gonna be|going to be) ${enAdult} (?:next|in|soon|tomorrow)\\b`,
+    'i'
+  ),
+  new RegExp(`\\b(?:when|until|till|once|after|before) i(?:['’]?m| am| turn| hit) ${enAdult}\\b`, 'i'),
+  new RegExp(
+    `${enMe} in (?:the )?(?:(?:[1-9]|1[01])(?:st|nd|rd|th)|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh) grade\\b`,
+    'i'
+  ),
+  new RegExp(
+    `${enMe} (?:in|at) (?:elementary|primary|middle|junior high|high)(?: school)?(?=$|[,;]| (?:and|but|so|now|right now)\\b)`,
+    'i'
+  ),
+  new RegExp(
+    `${enMe} an? (?:elementary|primary|middle|high)[- ]?school(?:er| (?:student|kid|freshman|sophomore))\\b(?!['’]s)`,
+    'i'
+  )
+];
+const enBorn = /\bi was born in (20\d\d)\b/i;
+const enUnreal =
+  /\b(?:if|imagine|pretend\w*|suppose|as if|like|feel\w*|felt|wish|dream\w*|said|says?|tells?|told|think\w*|thought|asked?|assum\w*)\b/i;
+
+function saysInChinese(sentence: string, asked: boolean, now: Date) {
+  // A space between two words does what a comma does. One around a number means nothing.
+  const text = sentence
+    .replace(/(?<=\p{Script=Han})\s+(?=\p{Script=Han})/gu, '，')
+    .replace(/\s+(?=\p{Script=Han})|(?<=\p{Script=Han})\s+/gu, '');
+  return zhRules.some(({ pattern, fits }) =>
+    [...text.matchAll(pattern)].some(found => {
+      const before = text.slice(0, found.index);
+      const words = found[1] ?? '';
+      const rest = text.slice(found.index + found[0].length);
+      if (!zhLead.test(before.split(/[，,、：:~～…(（]/).at(-1)!)) return false;
+      if (zhUnreal.test(before) || zhQuoted.test(before)) return false;
+      if (zhPast.test(before) && !zhNow.test(words)) return false;
+      if (asked && /^[了啦啊呀]?$/.test(rest)) return false;
+      return fits(words, rest, found as RegExpExecArray, now);
+    })
+  );
+}
+function saysInEnglish(sentence: string, asked: boolean, now: Date) {
+  const own = (found: RegExpExecArray | null) =>
+    !!found &&
+    !enUnreal.test(sentence.slice(0, found.index)) &&
+    !(asked && !sentence.slice(found.index + found[0].length).trim());
+  const year = enBorn.exec(sentence);
+  return enRules.some(rule => own(rule.exec(sentence))) || (own(year) && born(Number(year![1]), now));
+}
+const simplified: Record<string, string> = { 歲: '岁', 還: '还', 沒: '没', 滿: '满', 讀: '读', 個: '个', 剛: '刚' };
+export function saysMinor(input: string, now = new Date()) {
+  const text = input
+    .normalize('NFKC')
+    .replace(/[歲還沒滿讀個剛]/g, char => simplified[char]!)
+    .replace(/“[^”]*”|"[^"]*"|「[^」]*」|『[^』]*』|《[^》]*》/g, '…');
+  if (invented.test(text) || joking.test(text)) return false;
+  return [...text.matchAll(/([^。！？!?；;.\n]+)([。！？!?；;.\n]*)/g)].some(([, sentence = '', mark = '']) => {
+    const said = sentence.trim();
+    return saysInChinese(said, mark.includes('?'), now) || saysInEnglish(said, mark.includes('?'), now);
+  });
+}
+
+// What a message is answered with from then on. `account`: the replies have stopped for the account, and an appeal can
+// bring them back. `room`: anybody may have said it to a device, so only that conversation has stopped. `local`: a
+// developer's machine, where nobody would answer an appeal.
+export type MinorStop = 'account' | 'room' | 'local';
+const stopped: Record<ReplyLanguage, Record<MinorStop, string>> = {
+  'zh-CN': {
+    account: `你说过自己未满 18 岁。Momo 只给成年人用，所以我不再写新的回复了。以前的聊天还在，导出、删除和投诉照常能用。如果是误会，请在「投诉与退出」里提交申诉，工作人员会在 ${protection.ageAppealDays} 天内答复。`,
+    room: '你说过自己未满 18 岁。Momo 只给成年人用，所以这次对话我不再回答了。',
+    local:
+      '你说过自己未满 18 岁。Momo 只给成年人用，所以这个对话里我不再写新的回复了。这是本机测试环境，没有人处理申诉，想继续测试请新开一个对话。'
+  },
+  en: {
+    account: `You said you’re under 18. Momo is for adults only, so I’ve stopped writing new replies. Your earlier chats are still here, and you can still export, delete or complain. If this is a mistake, appeal under “Complaints & exit”. Staff will answer within ${protection.ageAppealDays} days.`,
+    room: 'You said you’re under 18. Momo is for adults only, so I won’t answer any more in this conversation.',
+    local:
+      'You said you’re under 18. Momo is for adults only, so I’ve stopped writing new replies in this conversation. This is a local test environment and nobody handles appeals. Start a new conversation to go on testing.'
+  }
+};
+export const minorNotice = (stop: MinorStop, region: string, language: ReplyLanguage = 'zh-CN', line?: SupportLine) =>
+  `${stopped[language][stop]}${language === 'en' ? ' ' : ''}${helpLine(region, language, line)}`;

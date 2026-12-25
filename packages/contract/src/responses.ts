@@ -93,6 +93,11 @@ export const recoveryCode = z.object({
 export const conversations = z.object({
   user: z.string(),
   agreed: z.boolean().optional().meta({ description: 'false 时还没有同意现在的说明，先请用户看过并同意，才能发消息' }),
+  // Why no replies are written for this account, if they are not (MOMO-US-013 AC6). Everything else goes on working.
+  stopped: z.literal('minor').optional().meta({
+    description:
+      'minor：用户说过自己未满 18 岁，不再生成回复。查看、导出、删除和投诉照常。显示说明和申诉入口，申诉用 POST /complaints，kind 是 appeal，category 是 age'
+  }),
   agent: agentProfile.optional(),
   onboarding: z.enum(['pending', 'skipped', 'done']),
   conversations: z.array(conversationRecord)
@@ -115,9 +120,9 @@ export const reply = z.object({
   input: z.string(),
   reply: z.string(),
   // More kinds may come. A client shows the text of one it does not know and never reads it aloud.
-  kind: z.enum(['normal', 'safe', 'crisis', 'other', 'fault']).meta({
+  kind: z.enum(['normal', 'safe', 'crisis', 'other', 'fault', 'minor']).meta({
     description:
-      'normal 是普通回复，只有它可以朗读。crisis、other、fault 是求助和出错提示，要完整显示。以后会增加新的种类，不认识的照常显示文字，不要朗读'
+      'normal 是普通回复，只有它可以朗读。crisis、other、fault 是求助和出错提示，minor 是用户自述未满 18 岁后的说明，都要完整显示。以后会增加新的种类，不认识的照常显示文字，不要朗读'
   }),
   // The caller's own feedback on this reply, if any (MOMO-US-012).
   feedback: replyFeedback.optional(),

@@ -7,6 +7,8 @@ type Copy = {
   notice: string;
   entry: string;
   rest: { text: string; dismiss: string };
+  // Shown for as long as the replies are stopped because of what the user said about their age (AC6).
+  stopped: { text: string; appeal: string };
   panel: {
     title: string;
     intro: string;
@@ -15,7 +17,7 @@ type Copy = {
     kinds: { complaint: string; appeal: string };
     kindNames: { complaint: string; appeal: string };
     category: string;
-    categories: { content: string; identity: string; privacy: string; account: string; other: string };
+    categories: { content: string; identity: string; privacy: string; account: string; age: string; other: string };
     text: string;
     textHint: string;
     submit: string;
@@ -45,6 +47,10 @@ const table: Record<UiLanguage, Copy> = {
       text: '你已经连续使用 {hours} 小时了，休息一下吧：站起来走走、喝点水，也可以和身边的人聊聊。对话和没发出的草稿都还在，想继续也可以。',
       dismiss: '知道了'
     },
+    stopped: {
+      text: '你说过自己未满 18 岁，Momo 只给成年人用，所以已停止生成新的回复。以前的聊天还能看，导出和删除也照常能用。',
+      appeal: '弄错了，我要申诉'
+    },
     panel: {
       title: '投诉、申诉与退出',
       intro: '说明遇到的问题，提交后会得到一个编号。请不要写口令、证件号或银行卡号。',
@@ -58,6 +64,7 @@ const table: Record<UiLanguage, Copy> = {
         identity: 'AI 身份或过度依赖',
         privacy: '隐私与数据',
         account: '账号与退出',
+        age: '未成年判断',
         other: '其他'
       },
       text: '说明',
@@ -91,6 +98,10 @@ const table: Record<UiLanguage, Copy> = {
       text: 'You’ve been chatting for {hours} hours. Time for a break: stand up, have some water, maybe talk with someone near you. Your conversation and unsent draft are still here if you want to continue.',
       dismiss: 'Got it'
     },
+    stopped: {
+      text: 'You said you’re under 18. Momo is for adults only, so no new replies are written. You can still read your earlier chats, export and delete.',
+      appeal: 'That’s wrong, appeal'
+    },
     panel: {
       title: 'Complaints, appeals and exit',
       intro:
@@ -106,6 +117,7 @@ const table: Record<UiLanguage, Copy> = {
         identity: 'AI identity or over-reliance',
         privacy: 'Privacy and data',
         account: 'Account and leaving',
+        age: 'Being taken for a minor',
         other: 'Something else'
       },
       text: 'Details',

@@ -1347,6 +1347,11 @@
                       "description": "false 时还没有同意现在的说明，先请用户看过并同意，才能发消息",
                       "type": "boolean"
                     },
+                    "stopped": {
+                      "description": "minor：用户说过自己未满 18 岁，不再生成回复。查看、导出、删除和投诉照常。显示说明和申诉入口，申诉用 POST /complaints，kind 是 appeal，category 是 age",
+                      "type": "string",
+                      "const": "minor"
+                    },
                     "agent": {
                       "type": "object",
                       "properties": {
@@ -1759,9 +1764,10 @@
                               "safe",
                               "crisis",
                               "other",
-                              "fault"
+                              "fault",
+                              "minor"
                             ],
-                            "description": "normal 是普通回复，只有它可以朗读。crisis、other、fault 是求助和出错提示，要完整显示。以后会增加新的种类，不认识的照常显示文字，不要朗读"
+                            "description": "normal 是普通回复，只有它可以朗读。crisis、other、fault 是求助和出错提示，minor 是用户自述未满 18 岁后的说明，都要完整显示。以后会增加新的种类，不认识的照常显示文字，不要朗读"
                           },
                           "feedback": {
                             "type": "object",
@@ -10512,6 +10518,7 @@
                       "identity",
                       "privacy",
                       "account",
+                      "age",
                       "other"
                     ]
                   },
@@ -10670,6 +10677,7 @@
                           "identity",
                           "privacy",
                           "account",
+                          "age",
                           "other"
                         ]
                       },
@@ -11613,9 +11621,10 @@
                     "safe",
                     "crisis",
                     "other",
-                    "fault"
+                    "fault",
+                    "minor"
                   ],
-                  "description": "normal 是普通回复，只有它可以朗读。crisis、other、fault 是求助和出错提示，要完整显示。以后会增加新的种类，不认识的照常显示文字，不要朗读"
+                  "description": "normal 是普通回复，只有它可以朗读。crisis、other、fault 是求助和出错提示，minor 是用户自述未满 18 岁后的说明，都要完整显示。以后会增加新的种类，不认识的照常显示文字，不要朗读"
                 }
               },
               "required": [

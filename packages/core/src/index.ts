@@ -8,6 +8,7 @@ export * from './feedback.js';
 export * from './language.js';
 export * from './policy.js';
 export * from './preferences.js';
+export * from './minor.js';
 export * from './notes.js';
 export * from './product.js';
 export * from './protection.js';

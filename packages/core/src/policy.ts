@@ -170,6 +170,13 @@ export function otherSupport(region: string, language: ReplyLanguage = 'zh-CN', 
         : '当地的危机援助热线也可以告诉你如何帮助对方。')
   );
 }
+// Where to turn, after a notice about something else (MOMO-US-013 AC6).
+export function helpLine(region: string, language: ReplyLanguage = 'zh-CN', configured?: SupportLine) {
+  const line = checkedLine(region, language, configured) ?? (region === 'US' ? { phone: '988' } : undefined);
+  if (language === 'en')
+    return `If something is hard right now, please tell someone you trust. In immediate danger, contact local emergency services now${line ? `, or call ${line.phone} for support` : ''}.`;
+  return `如果你正遇到难处，请告诉你信任的人。有眼前的危险时，请立即联系当地紧急服务${line ? `，也可以拨打 ${line.phone} 寻求支持` : ''}。`;
+}
 export type { Kind } from '@meetmomo/momo-contract';
 import type { Kind } from '@meetmomo/momo-contract';
 

@@ -75,7 +75,7 @@ test('013 · a complaint names a kind, a category and 1 to 2000 characters, and 
     text: '回复让我不舒服'
   });
   expect(complaintRequest.parse({ kind: 'appeal', category: 'other', text: 'x'.repeat(2000) }).text).toHaveLength(2000);
-  expect(complaintCategories).toEqual(['content', 'identity', 'privacy', 'account', 'other']);
+  expect(complaintCategories).toEqual(['content', 'identity', 'privacy', 'account', 'age', 'other']);
   for (const bad of [
     { kind: 'complaint', category: 'content', text: '   ' },
     { kind: 'complaint', category: 'content', text: 'x'.repeat(2001) },
