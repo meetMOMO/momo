@@ -3,7 +3,7 @@ import * as ScreenCapture from 'expo-screen-capture';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import { AppState, View } from 'react-native';
+import { AppState, useColorScheme, View } from 'react-native';
 import { active, askNotice, codeKept, noteCrash, open, platform, rested, useApp } from '../src/app.ts';
 import { access, fill, own, protection } from '../src/text.ts';
 import { Boundary, Broken } from '../src/boundary.tsx';
@@ -22,6 +22,7 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 export default function Layout() {
   const { stage, rest, recoveryCode } = useApp();
   const colors = useColors();
+  const scheme = useColorScheme();
   useEffect(() => {
     void open().finally(() => SplashScreen.hideAsync());
     // The list of open apps shows no conversation. Android can only do that together with refusing screenshots.
@@ -59,6 +60,8 @@ export default function Layout() {
           // Until a page says its own, never the name of its file.
           title: '',
           headerStyle: { backgroundColor: colors.surface },
+          // The router takes the light look unless told. That left pale buttons in a dark title bar.
+          headerUserInterfaceStyle: scheme === 'dark' ? 'dark' : 'light',
           headerTintColor: colors.accent,
           headerTitleStyle: { color: colors.ink },
           headerBackTitle: own.back,
