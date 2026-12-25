@@ -42,6 +42,7 @@ vi.mock('expo-secure-store', () => ({
     if (phone.refuses) throw new Error('A required entitlement is not present.');
     phone.kept.set(name, value);
   },
+  setItem: (name: string, value: string) => void phone.kept.set(name, value),
   deleteItemAsync: async (name: string) => void phone.kept.delete(name)
 }));
 vi.mock('expo/fetch', () => ({
@@ -107,6 +108,20 @@ test('611.7 · 手机的安全存储拒绝保存：不算登录成功，说得�
   expect(app.current().stage).toBe('signed_out');
   phone.refuses = false;
   await app.signIn('xiaoyu', 'secret-one', '手机');
+  expect(app.current().stage).toBe('signed_in');
+});
+
+test('614.5 · 一页画不出来也记下来，下次打开时报告一次，不带出错的文字', async () => {
+  let app = await start();
+  await app.signIn('xiaoyu', 'secret-one', '手机');
+  app.noteCrash(new TypeError('小雨说：今天很难过'));
+  vi.resetModules();
+  const told: unknown[] = [];
+  phone.answer = (path, body) => (path === '/crashes' && told.push(body), server(path, body));
+  app = await start();
+  await vi.waitFor(() => expect(phone.kept.has('crash')).toBe(false));
+  expect(told).toMatchObject([{ app: 'ios/1.0.0', error: 'TypeError' }]);
+  expect(JSON.stringify(told)).not.toContain('小雨');
   expect(app.current().stage).toBe('signed_in');
 });
 

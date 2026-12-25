@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -91,7 +91,8 @@ export function Button({
     </Pressable>
   );
 }
-export function Field({ label, ...rest }: TextInputProps & { label: string }) {
+export type Typed = ComponentRef<typeof TextInput>;
+export function Field({ label, ...rest }: TextInputProps & { label: string; ref?: Ref<Typed> }) {
   const colors = useColors();
   return (
     <View style={styles.field}>
@@ -138,18 +139,21 @@ export function Card({ children }: { children: ReactNode }) {
   const colors = useColors();
   return <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.line }]}>{children}</View>;
 }
-export function Page({ children }: { children: ReactNode }) {
+// A page without a title bar is `bare` and keeps clear of the status bar itself. Left to the system, the page would stay
+// moved up under it once the keyboard has been open.
+export function Page({ children, bare }: { children: ReactNode; bare?: boolean }) {
   const colors = useColors();
-  const { bottom, left, right } = useSafeAreaInsets();
+  const { top, bottom, left, right } = useSafeAreaInsets();
   return (
     <ScrollView
       style={{ backgroundColor: colors.page }}
-      contentInsetAdjustmentBehavior="automatic"
+      contentInsetAdjustmentBehavior={bare ? 'never' : 'automatic'}
       automaticallyAdjustKeyboardInsets
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={[
         styles.page,
-        { paddingBottom: 24 + bottom, paddingLeft: 16 + left, paddingRight: 16 + right }
+        { paddingBottom: 24 + bottom, paddingLeft: 16 + left, paddingRight: 16 + right },
+        bare && { paddingTop: 16 + top }
       ]}
     >
       {children}
@@ -181,11 +185,11 @@ export function useWork() {
       await work();
       return true;
     } catch (error) {
+      if (shown.current) setError(told(error));
+      // A fault of this app's own is said too, and still reaches the developer.
       if (!(error instanceof Failure)) throw error;
       return false;
     } finally {
-      if (shown.current) setError(told(error));
-      // A fault of this app's own is said too, and still reaches the developer.
       if (shown.current) setBusy(false);
     }
   }, []);
@@ -203,10 +207,10 @@ export function useLoaded<T>(path: string) {
           setError(undefined);
         },
         (reason: unknown) => {
+          setError(told(reason));
           if (!(reason instanceof Failure)) throw reason;
         }
       ),
-          setError(told(reason));
     [path]
   );
   useEffect(() => void reload(), [reload]);

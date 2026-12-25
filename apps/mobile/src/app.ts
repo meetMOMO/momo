@@ -102,13 +102,16 @@ const errors = (globalThis as { ErrorUtils?: { getGlobalHandler(): Handler; setG
   .ErrorUtils;
 type Handler = (error: unknown, fatal?: boolean) => void;
 const usual = errors?.getGlobalHandler();
-errors?.setGlobalHandler((error, fatal) => {
+export function noteCrash(error: unknown) {
   try {
     const about = { app, system: `${platform} ${Platform.Version}`, phone: voice.phone };
-    if (fatal) SecureStore.setItem('crash', JSON.stringify(crashReport(error, about)), options);
+    SecureStore.setItem('crash', JSON.stringify(crashReport(error, about)), options);
   } catch {
     // Reporting must not get in the way of what comes next.
   }
+}
+errors?.setGlobalHandler((error, fatal) => {
+  if (fatal) noteCrash(error);
   usual?.(error, fatal);
 });
 async function tellCrash() {

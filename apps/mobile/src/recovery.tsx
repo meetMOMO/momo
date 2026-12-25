@@ -2,10 +2,10 @@ import { access } from './text.ts';
 import { Button, Card, Page, Words } from './ui.tsx';
 
 // The one time a recovery code is on the screen (MOMO-US-509). The app keeps it nowhere.
-export function CodeCard({ code, done }: { code: string; done: () => void }) {
+export function CodeCard({ code, done, bare }: { code: string; done: () => void; bare?: boolean }) {
   const { code: text } = access;
   return (
-    <Page>
+    <Page bare={bare}>
       <Words kind="title">{text.title}</Words>
       <Card>
         <Words kind="note">{text.label}</Words>

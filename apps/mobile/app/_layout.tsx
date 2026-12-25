@@ -1,15 +1,22 @@
-import { Stack } from 'expo-router';
+import { Stack, type ErrorBoundaryProps } from 'expo-router';
 import * as ScreenCapture from 'expo-screen-capture';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { AppState, View } from 'react-native';
-import { active, askNotice, codeKept, open, platform, rested, useApp } from '../src/app.ts';
+import { active, askNotice, codeKept, noteCrash, open, platform, rested, useApp } from '../src/app.ts';
 import { access, fill, own, protection } from '../src/text.ts';
+import { Boundary, Broken } from '../src/boundary.tsx';
 import { CodeCard } from '../src/recovery.tsx';
 import { Button, Card, Page, useColors, Words } from '../src/ui.tsx';
 
 void SplashScreen.preventAutoHideAsync();
+
+// For what is around the pages. Each page has one of its own below.
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  useEffect(() => noteCrash(error), [error]);
+  return <Broken bare retry={() => void retry()} />;
+}
 
 // The way in (MOMO-US-611): which pages there are depends on whether someone is logged in.
 export default function Layout() {
@@ -32,13 +39,13 @@ export default function Layout() {
   if (stage === 'opening') return null;
   if (stage === 'outdated')
     return (
-      <Page>
+      <Page bare>
         <Words kind="title">{own.outdated.title}</Words>
         <Words>{own.outdated.text}</Words>
       </Page>
     );
   // Shown this once after a first login, before anything else (MOMO-US-509).
-  if (stage === 'signed_in' && recoveryCode) return <CodeCard code={recoveryCode} done={codeKept} />;
+  if (stage === 'signed_in' && recoveryCode) return <CodeCard bare code={recoveryCode} done={codeKept} />;
   return (
     <View
       style={{ flex: 1, backgroundColor: colors.page }}
@@ -47,7 +54,10 @@ export default function Layout() {
     >
       <StatusBar style="auto" />
       <Stack
+        screenLayout={({ children, options }) => <Boundary bare={options.headerShown === false}>{children}</Boundary>}
         screenOptions={{
+          // Until a page says its own, never the name of its file.
+          title: '',
           headerStyle: { backgroundColor: colors.surface },
           headerTintColor: colors.accent,
           headerTitleStyle: { color: colors.ink },

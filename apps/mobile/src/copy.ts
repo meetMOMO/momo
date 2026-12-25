@@ -22,6 +22,7 @@ export type AppCopy = {
     string
   >;
   outdated: { title: string; text: string };
+  broken: { title: string; text: string };
   unsent: string;
   retry: string;
   remove: string;
@@ -91,6 +92,10 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
     outdated: {
       title: '请更新 App',
       text: '这个版本已经不能用了。请安装新版，你的对话和记忆都在服务器上，不会丢。给你发安装包的人有新版本。'
+    },
+    broken: {
+      title: '这一页出了点问题',
+      text: '你的对话和记忆都在服务器上，不会丢。请再试一次，还不行就关掉 App 重新打开。'
     },
     unsent: '没发出去，字还在下面。再点一次发送，不会发成两条。',
     retry: '再试一次',
@@ -219,6 +224,10 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
     outdated: {
       title: 'Please update the app',
       text: 'This version no longer works. Install the new one. Your conversations and memory are on the server and stay there. Whoever sent you the app has the new version.'
+    },
+    broken: {
+      title: 'Something went wrong on this page',
+      text: 'Your conversations and memory are safe on the server. Try again. If it happens again, close the app and open it once more.'
     },
     unsent: 'Not sent. Your text is still below. Tap Send again, it will not be sent twice.',
     retry: 'Try again',
