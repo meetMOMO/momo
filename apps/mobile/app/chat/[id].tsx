@@ -1,6 +1,6 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef } from 'react';
 import {
   AccessibilityInfo,
   AppState,
@@ -10,7 +10,10 @@ import {
   Pressable,
   StyleSheet,
   TextInput,
-  View
+  View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  type ScrollView
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Channels, OnboardingHintResult, PendingTurn, Reply } from '@meetmomo/momo-contract';
@@ -30,7 +33,7 @@ export default function Chat() {
   const { account, staff } = useApp();
   const colors = useColors();
   const header = useHeaderHeight();
-  const { bottom } = useSafeAreaInsets();
+  const below = Math.max(useSafeAreaInsets().bottom, 10);
   const channels = useLoaded<Channels>('/channels');
   const seen = useRef<Marks>(undefined);
   const conversation = useMemo(
@@ -68,16 +71,25 @@ export default function Chat() {
     spoken.current = replies.length;
   }, [replies, dataVersion]);
 
-  // Stays at the newest message unless the user scrolled up.
+  // Stays at the newest message unless the user scrolled up. Only the user's own hand counts: when a long reply comes, the
+  // list grows before it moves, which looks the same as having scrolled up.
   const list = useRef<FlatList<Item>>(null);
   const atEnd = useRef(true);
+  const held = useRef(false);
+  const look = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
+    if (held.current) atEnd.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 80;
+  };
   const follow = useCallback(() => {
-    if (atEnd.current) list.current?.scrollToEnd({ animated: false });
+    // To where the content really ends. The list itself only estimates that, and leaves out the space around.
+    const scroll = list.current?.getNativeScrollRef() as ComponentRef<typeof ScrollView> | null | undefined;
+    if (atEnd.current) scroll?.scrollToEnd({ animated: false });
   }, []);
 
   async function send() {
     void active();
     atEnd.current = true;
+    held.current = false;
     const message = await conversation.send();
     // Skipped the first-run explanation and now said something worth keeping: mentioned once, by the server's choice.
     if (!message || account?.onboarding !== 'skipped') return;
@@ -106,7 +118,8 @@ export default function Chat() {
     <KeyboardAvoidingView
       style={[styles.fill, { backgroundColor: colors.page }]}
       behavior="padding"
-      keyboardVerticalOffset={header}
+      // The room below the composer is for the bar at the bottom of the screen, which the keyboard covers.
+      keyboardVerticalOffset={header - below + 10}
     >
       <Stack.Screen
         options={{
@@ -146,8 +159,13 @@ export default function Chat() {
         onContentSizeChange={follow}
         onLayout={follow}
         scrollEventThrottle={100}
-        onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
-          atEnd.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 80;
+        onScrollBeginDrag={() => {
+          held.current = true;
+        }}
+        onScroll={look}
+        onMomentumScrollEnd={event => {
+          look(event);
+          held.current = false;
         }}
         ListEmptyComponent={
           dataVersion === undefined && !view.problem ? <Waiting /> : <Words kind="note">{ui('emptyTitle')}</Words>
@@ -165,10 +183,7 @@ export default function Chat() {
         }
       />
       <View
-        style={[
-          styles.composer,
-          { borderColor: colors.line, backgroundColor: colors.surface, paddingBottom: Math.max(bottom, 10) }
-        ]}
+        style={[styles.composer, { borderColor: colors.line, backgroundColor: colors.surface, paddingBottom: below }]}
       >
         {account?.stopped === 'minor' && (
           <View style={styles.block}>
@@ -198,7 +213,6 @@ export default function Chat() {
             placeholderTextColor={colors.muted}
             value={view.draft.text}
             onChangeText={conversation.type}
-            editable={!view.sending}
             multiline
             maxLength={2000}
             style={[styles.input, { color: colors.ink, borderColor: colors.line, backgroundColor: colors.page }]}
