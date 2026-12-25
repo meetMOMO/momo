@@ -143,6 +143,48 @@ test('505.5 · 申诉已经撤回时，说明答复没有保存', async ({ page 
   await expect(page.getByRole('alert')).toContainText('已经撤回，或者删除了那条消息，答复没有保存');
 });
 
+test('013.6 · 答复对未成年判断的申诉时，要先选恢复还是继续停止', async ({ page }) => {
+  const id = '00000000-0000-4000-8000-000000000003';
+  const { sent } = await open(
+    page,
+    '/complaints',
+    { role: 'duty' },
+    {
+      'GET /complaints': {
+        body: [
+          {
+            source: 'complaint',
+            id,
+            account: 'chen',
+            kind: 'appeal',
+            category: 'age',
+            text: '说的是我弟弟',
+            created_at: '2026-12-24T10:00:00Z',
+            due_at: '2026-12-27T10:00:00Z',
+            answer: null,
+            answered_at: null,
+            answered_by: null,
+            overdue: false,
+            stopped: true
+          }
+        ]
+      },
+      [`POST /complaints/complaint/${id}/answer`]: { status: 204 }
+    }
+  );
+  await expect(page.getByText('未成年判断', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '答复' }).click();
+  await page.getByRole('textbox', { name: '答复' }).fill('是误会，已经恢复。');
+  await page.getByRole('button', { name: '答复并结案' }).click();
+  expect(sent).toEqual([]);
+  await page.getByRole('combobox', { name: '处理结果' }).selectOption({ label: '是误会，恢复回复' });
+  await page.getByRole('button', { name: '答复并结案' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(sent).toEqual([
+    { path: `POST /complaints/complaint/${id}/answer`, body: { answer: '是误会，已经恢复。', resume: true } }
+  ]);
+});
+
 test('506 · 取不到时不显示旧数字，停用前写明后果，备份任务没有重跑', async ({ page }) => {
   const { sent, table } = await open(
     page,

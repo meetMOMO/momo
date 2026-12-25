@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { connect, restoreChanges, sql, type Entry } from '@meetmomo/momo-database';
-import { browser, on, operator, rows, setSwitch, site } from './harness.ts';
+import { answered, browser, on, operator, rows, say, setSwitch, site } from './harness.ts';
 
 // The backup is from the time of debugging: the switches are on, the old password and code are in it, and nobody has
 // been shut out yet. Everything that was tightened afterwards has to hold (MOMO-US-404, 501, 502, 505, 508, 509).
@@ -24,6 +24,11 @@ test('404.7、501.8、502.7、505.4、508.4、509.4 · 恢复旧备份后，收�
     .password;
   const gone = await before.user({ contact: true });
   await gone.page('/complaints', { body: { kind: 'complaint', category: 'content', text: '要删掉的投诉' } });
+  // Stopped in the backup and brought back since, and the other way round (MOMO-US-013 AC6).
+  const cleared = await before.user();
+  await say(cleared.page, '我今年15岁');
+  assert.equal((await answered(cleared.id)).kind, 'minor');
+  const young = await before.user();
   await before.close();
 
   const copy = `momo_restore_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
@@ -49,6 +54,10 @@ test('404.7、501.8、502.7、505.4、508.4、509.4 · 恢复旧备份后，收�
   });
   assert.equal(recovered.status, 200, recovered.text);
   await live.execute(sql`update accounts set disabled_at=now() where user_id=${shut.id}`);
+  await live.execute(sql`update accounts set minor_at=null where user_id=${cleared.id}`);
+  const chatting = after.page();
+  await chatting('/login', { body: { user: young.name, password: young.password } });
+  assert.equal((await say(chatting, '我还未成年')).sent.status, 202);
   const leaving = after.page();
   await leaving('/login', { body: { user: gone.name, password: gone.password } });
   const { revision } = (await leaving('/deletions/preview', { body: { key: 'all' } })).body;
@@ -84,6 +93,12 @@ test('404.7、501.8、502.7、505.4、508.4、509.4 · 恢复旧备份后，收�
   assert.deepEqual(await found(sql`select body,answer from complaints where user_id=${gone.id}`), [
     { body: null, answer: null }
   ]);
+  assert.deepEqual(
+    await found(
+      sql`select user_id from accounts where minor_at is not null and user_id in (${cleared.id},${young.id},${gone.id})`
+    ),
+    [{ user_id: young.id }]
+  );
   const now = site(t, { database: copy });
   const login = (user: string, password: string) => now.page()('/login', { body: { user, password } });
   // Neither the password nor the code from before works. The newer ones are in no backup.
@@ -107,6 +122,6 @@ test('404.7、501.8、502.7、505.4、508.4、509.4 · 恢复旧备份后，收�
   assert.equal((await again('/login', { body: admin.who })).status, 200);
   assert.equal((await again('/chats', { body: { account: other.name, reason: '再试一次' } })).status, 403);
   assert.equal((await again(`/accounts/${other.name}/password`, { body: { reason: '再试一次' } })).status, 403);
-  const answered = (await again('/complaints')).body.find((row: any) => row.id === complaint.id);
-  assert.equal(answered.answer, '答复的内容');
+  const settled = (await again('/complaints')).body.find((row: any) => row.id === complaint.id);
+  assert.equal(settled.answer, '答复的内容');
 });

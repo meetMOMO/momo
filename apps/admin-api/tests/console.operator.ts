@@ -1,7 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, sql } from '@meetmomo/momo-database';
-import { addOperator, answered, audit, browser, newName, operator, rows, say, setSwitch, site } from './harness.ts';
+import {
+  addOperator,
+  answered,
+  audit,
+  browser,
+  newName,
+  operator,
+  rows,
+  say,
+  setSwitch,
+  site,
+  until
+} from './harness.ts';
 
 test.after(() => operator.$client.end());
 const denied = (work: Promise<unknown>, code: RegExp) =>
@@ -423,6 +435,62 @@ test('505 · 三种投诉在一个队列里，答复一次，本人看得到，�
   assert.deepEqual(await rows(sql`select distinct body,answer from complaints where user_id=${someone.id}`), [
     { body: null, answer: null }
   ]);
+});
+
+test('013.6、505 · 自述未成年后申诉：排在前面，要先决定才能答复，只有判断是误会才恢复回复', async t => {
+  const { signIn, user } = site(t);
+  const duty = await signIn('duty');
+  const admin = await signIn('admin');
+  const someone = await user();
+  const other = await user();
+  const appeal = async (person: typeof someone, text: string) =>
+    (await person.page('/complaints', { body: { kind: 'appeal', category: 'age', text } })).body;
+  const queued = async (id: string) => (await duty('/complaints')).body.find((row: any) => row.id === id);
+  const answer = (id: string, body: object) => duty(`/complaints/complaint/${id}/answer`, { body });
+  const state = async () => (await someone.page('/conversations')).body.stopped;
+  const listed = async () => (await admin(`/accounts?search=${someone.name}`)).body.accounts[0].minor;
+
+  // Nothing to decide for an account that was never stopped.
+  const idle = await appeal(other, '没有被停过');
+  assert.equal((await queued(idle.id)).stopped, false);
+  assert.equal((await answer(idle.id, { answer: '你的账号没有停' })).status, 204);
+
+  const { conversation } = await say(someone.page, '我今年15岁');
+  assert.equal((await answered(someone.id)).kind, 'minor');
+  assert.equal(await state(), 'minor');
+  assert.equal(await listed(), true);
+  const first = await appeal(someone, '我开玩笑的');
+  assert.equal(first.days, 3);
+  assert.equal((await queued(first.id)).stopped, true);
+  assert.equal((await answer(first.id, { answer: '看过了' })).status, 400);
+  assert.equal((await answer(first.id, { answer: '看过了，先不恢复', resume: false })).status, 204);
+  assert.equal((await answer(first.id, { answer: '改主意了', resume: true })).status, 409);
+  assert.equal(await state(), 'minor');
+
+  const second = await appeal(someone, '那句说的是我弟弟');
+  assert.equal((await answer(second.id, { answer: '是误会，已经恢复', resume: true })).status, 204);
+  assert.equal(await state(), undefined);
+  assert.equal(await listed(), false);
+  const mine = (await someone.page('/complaints')).body;
+  assert.equal(mine.find((row: any) => row.id === second.id).answer, '是误会，已经恢复');
+  const { client } = await say(someone.page, '今天天气不错', conversation);
+  await until(
+    async () => (await rows(sql`select 1 from turns where client_message_id=${client} and state='committed'`)).length,
+    'reply after the stop'
+  );
+  assert.equal((await answered(someone.id)).kind, 'normal');
+  const decisions = (await audit('complaint_answer')).filter(row => [first.id, second.id].includes(row.target));
+  assert.deepEqual(
+    decisions.map(row => row.detail.replies),
+    ['stopped', 'resumed']
+  );
+  // An appeal that was open before the replies stopped decides nothing about the new stop.
+  const stale = await appeal(someone, '停止之前提交的');
+  await say(someone.page, '我其实未满18岁', conversation);
+  await until(async () => (await state()) === 'minor', 'second stop');
+  assert.equal((await queued(stale.id)).stopped, false);
+  assert.equal((await answer(stale.id, { answer: '请重新申诉', resume: true })).status, 204);
+  assert.equal(await state(), 'minor');
 });
 
 test('506 · 状态、重跑、停用和恢复', async t => {
