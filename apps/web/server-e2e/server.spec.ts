@@ -53,14 +53,7 @@ test('AC4 · the home page is the chat and every other address is not found, wit
   page
 }) => {
   const state = await mockServer(page);
-  await page.goto('/');
-  await expect(page.locator('.login-panel')).toBeVisible();
-  await expect(page).toHaveURL(/\/$/);
-  for (const path of ['/c', '/c/00000000-0000-4000-8000-000000000001']) {
-    await page.goto(path);
-    await expect(page.locator('.login-panel')).toBeVisible();
-  }
-  const before = state.requests.length;
+  // These come first. The chat may still be asking for something when its login shows, and that must not count here.
   const closed = [
     '/chat',
     '/chat/abc',
@@ -79,10 +72,15 @@ test('AC4 · the home page is the chat and every other address is not found, wit
     await page.goto(path);
     await expect(page.getByRole('heading', { name: '找不到这个页面' }), path).toBeVisible();
   }
-  expect(state.requests.length).toBe(before);
+  expect(state.requests).toEqual([]);
   await clean(page, 'not found');
   await page.getByRole('link', { name: '回到首页' }).click();
   await expect(page.locator('.login-panel')).toBeVisible();
+  await expect(page).toHaveURL(/\/$/);
+  for (const path of ['/', '/c', '/c/00000000-0000-4000-8000-000000000001']) {
+    await page.goto(path);
+    await expect(page.locator('.login-panel')).toBeVisible();
+  }
 });
 
 test('404 · 有邀请码才注册：先看到说明，码不对时留在表单里，成功后直接进去', async ({ page }) => {
