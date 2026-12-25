@@ -16,7 +16,7 @@ async function expectAiAnswers(page: Page, count: number) {
   await expect(page.locator('#number')).toHaveValue(String(count));
 }
 
-test('Pages 深链接、静态内容、复制报告和重试', async ({ page, context, baseURL }) => {
+test('Pages 深链接、静态内容、复制报告和重试', async ({ page, context, baseURL, browserName }) => {
   const problems = [];
   page.on('console', msg => {
     if (msg.type() === 'error') problems.push(msg.text());
@@ -26,14 +26,17 @@ test('Pages 深链接、静态内容、复制报告和重试', async ({ page, co
     const url = new URL(req.url());
     if (url.origin !== baseURL || url.pathname.startsWith('/api')) problems.push(url.pathname);
   });
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  // Playwright can only hand the clipboard to a page in Chromium.
+  const readable = browserName === 'chromium';
+  if (readable) await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto('/cloudflare/verify');
   await expect(page.getByRole('status')).toHaveText('全部检测通过');
   await expect(page.getByText('通过', { exact: true })).toHaveCount(4);
   await page.getByText('响应头配置').click();
   await expect(page.getByText(/X-Momo-Preview: static/)).toBeVisible();
   await page.getByRole('button', { name: '复制报告' }).click();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('GET /cloudflare/verify · 通过');
+  if (readable)
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('GET /cloudflare/verify · 通过');
   expect(problems).toEqual([]);
   await page.route('**/probe.json', route =>
     route.request().method() === 'GET' ? route.fulfill({ status: 503 }) : route.continue()

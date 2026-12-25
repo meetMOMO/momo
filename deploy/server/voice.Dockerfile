@@ -12,7 +12,7 @@ RUN pip install --no-cache-dir --no-deps --require-hashes --only-binary :all: \
     --extra-index-url https://download.pytorch.org/whl/cu128 -r cuda-requirements.txt \
   && python -c 'import qwen_asr' \
   && rm -rf /tmp/* \
-  && useradd --uid 1000 --no-create-home voice \
+  && useradd --uid 1000 --no-create-home --gid voice voice \
   && install -d -o voice -g voice /models
 COPY deploy/voice/ask.py deploy/voice/cuda.py deploy/voice/server.py deploy/voice/turns.py ./
 USER voice

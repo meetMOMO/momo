@@ -1,0 +1,88 @@
+name: Mobile
+# Builds both apps as they would be handed out and looks into the packages (MOMO-US-614). `pnpm test-all` only bundles the
+# JavaScript: the Swift and Kotlin of apps/mobile/modules/voice are compiled here and nowhere else. The server is a
+# made-up one and the certificate is thrown away with the machine, so nothing from here can be handed out.
+on:
+  pull_request:
+    paths:
+      - apps/mobile/**
+      - packages/contract/**
+      - packages/wording/**
+      - scripts/check-app.mjs
+      - package.json
+      - pnpm-lock.yaml
+      - .github/actions/**
+      - .github/workflows/mobile.yml
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  NX_DAEMON: 'false'
+  NX_NO_CLOUD: 'true'
+  SERVER: https://momo.example.com
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm build-packages
+      # Gradle and Xcode read the settings from this file. `expo prebuild` does not, see docs/mobile-app.md.
+      - run: printf 'MOMO_APP_RELEASE=1\nMOMO_APP_SERVER=%s\nMOMO_APP_BUILD=1\n' "$SERVER" > apps/mobile/.env.production.local
+      - run: |
+          set -a
+          . apps/mobile/.env.production.local
+          pnpm --dir apps/mobile exec expo prebuild --clean --platform android
+      - name: Build with a certificate made for this run
+        working-directory: apps/mobile/android
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          password=$(openssl rand -hex 16)
+          "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$RUNNER_TEMP/ci.jks" -alias ci -keyalg RSA -keysize 2048 \
+            -validity 2 -storepass "$password" -keypass "$password" -dname 'CN=Momo CI'
+          ./gradlew assembleRelease --no-daemon \
+            "-Pandroid.injected.signing.store.file=$RUNNER_TEMP/ci.jks" \
+            "-Pandroid.injected.signing.store.password=$password" \
+            -Pandroid.injected.signing.key.alias=ci \
+            "-Pandroid.injected.signing.key.password=$password"
+      - run: >-
+          ANDROID_BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          node scripts/check-app.mjs apps/mobile/android/app/build/outputs/apk/release/app-release.apk "$SERVER"
+
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm build-packages
+      - run: printf 'MOMO_APP_RELEASE=1\nMOMO_APP_SERVER=%s\nMOMO_APP_BUILD=1\n' "$SERVER" > apps/mobile/.env.production.local
+      - run: |
+          set -a
+          . apps/mobile/.env.production.local
+          pnpm --dir apps/mobile exec expo prebuild --clean --platform ios
+      - name: Build for a real phone, without a signature
+        working-directory: apps/mobile/ios
+        run: >-
+          xcodebuild -workspace Momo.xcworkspace -scheme Momo -configuration Release -destination generic/platform=iOS
+          -derivedDataPath "$RUNNER_TEMP/build" -quiet CODE_SIGNING_ALLOWED=NO build
+      # An .ipa is a zip with the app in a folder called Payload.
+      - run: |
+          mkdir "$RUNNER_TEMP/Payload"
+          cp -R "$RUNNER_TEMP/build/Build/Products/Release-iphoneos/Momo.app" "$RUNNER_TEMP/Payload/"
+          (cd "$RUNNER_TEMP" && zip -qry Momo.ipa Payload)
+          node scripts/check-app.mjs "$RUNNER_TEMP/Momo.ipa" "$SERVER"

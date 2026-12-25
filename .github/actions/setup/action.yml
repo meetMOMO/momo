@@ -1,0 +1,26 @@
+name: Set up
+description: Node, pnpm and the installed workspace, plus browsers where a job needs them
+inputs:
+  browsers:
+    description: What `playwright install` gets, such as "chromium --only-shell". Blank installs none
+    default: ''
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version-file: .nvmrc
+        cache: pnpm
+    - run: pnpm install --frozen-lockfile
+      shell: bash
+    - if: inputs.browsers != ''
+      run: pnpm --dir apps/web exec playwright install --with-deps $BROWSERS
+      shell: bash
+      env:
+        BROWSERS: ${{ inputs.browsers }}
+    # Linux gives each new container interface an IPv6 address a second or two late. Chromium treats that as a network
+    # change and aborts every request (ERR_NETWORK_CHANGED), which leaves a blank page in the browser steps.
+    - if: runner.os == 'Linux'
+      run: sudo sysctl -w net.ipv6.conf.default.disable_ipv6=1
+      shell: bash
