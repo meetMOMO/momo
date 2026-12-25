@@ -20,7 +20,7 @@ await laboratory(async ({ start, psql, compose, docker }) => {
         page.setDefaultTimeout(10000);
         const text = name => page.getByText(name, { exact: true });
         const button = name => page.getByRole('button', { name, exact: true });
-        // The menu of a narrow window has the same words, so only the heading of the section is meant.
+        // The drawer has a link of the same name.
         const memory = page.getByRole('heading', { name: '记忆与数据', exact: true });
         await page.goto('/chat');
         await page.getByLabel('测试账号').selectOption(user);

@@ -1,47 +1,137 @@
 name: CI
+# Every job starts from a clean machine and none waits for another, so one failure hides nothing. Standard runners are
+# free for a public repository. No job gets a secret, so a pull request from a fork runs all of it too.
 on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+# A new push to a pull request replaces the run of the one before. Every commit on main keeps its own.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 env:
   NX_DAEMON: 'false'
   NX_NO_CLOUD: 'true'
 
 jobs:
-  verify:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm test-all
+
+  # With NumPy, which the speaker tests skip without.
+  voice:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12' # as in deploy/server/voice.Dockerfile
+      - run: python -m pip install "$(grep '^numpy==' deploy/voice/speaker-requirements.txt)"
+      - run: python -B -m unittest discover -s deploy/voice
+
+  # The same where the sandbox of the privacy audit runs. `passed` does not wait for it: GitHub runs out of macOS machines
+  # at times, and the job is given up after a quarter of an hour.
+  voice-macos:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12' # as in deploy/server/voice.Dockerfile
+      - run: python -m pip install "$(grep '^numpy==' deploy/voice/speaker-requirements.txt)"
+      # They take twenty seconds on a Mac. If they are not done after five minutes, say which line they are stuck at.
+      - run: >-
+          python -B -c "import faulthandler, unittest; faulthandler.dump_traceback_later(300, exit=True);
+          unittest.main(module=None, argv=['unittest', 'discover', '-v', '-s', 'deploy/voice'])"
+
+  # Real PostgreSQL, API and worker in containers. The models are stand-ins.
+  stack:
+    name: stack (${{ matrix.suite }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { suite: recovery, run: 'pnpm dev:up && pnpm dev:recovery' }
+          - { suite: chat, run: 'pnpm test:chat' }
+          - { suite: admission, run: 'pnpm test:admission' }
+          - { suite: mobile, run: 'pnpm test:mobile' }
+          - { suite: restore, run: 'pnpm test:restore' }
+          - { suite: privacy, run: 'pnpm test:privacy', browsers: 'chromium --only-shell' }
+          # Both server images, deployed with momo.sh, then broken, backed up and restored.
+          - { suite: server, run: 'pnpm test:server' }
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: ./.github/actions/setup
         with:
-          node-version-file: .nvmrc
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm test-all
-      - run: python3 -B -m unittest discover -s deploy/voice
-      - run: pnpm --dir apps/web exec playwright install --with-deps chromium --only-shell
-      # Linux gives each new container interface an IPv6 address a second or two late. Chromium treats that as a network
-      # change and aborts every request (ERR_NETWORK_CHANGED), which leaves a blank page in the browser steps.
-      - run: sudo sysctl -w net.ipv6.conf.default.disable_ipv6=1
-      - run: pnpm dev:up
-      - run: pnpm dev:recovery
-      - run: pnpm test:chat
-      - run: pnpm test:admission
-      - run: pnpm test:restore
-      - run: pnpm test:privacy
-      - run: pnpm test:browser
-      # The specs that need a stand-in model skip above; this run brings up its own stack for them.
-      - run: pnpm test:browser:stack account.spec.ts feedback.spec.ts onboarding.spec.ts protection.spec.ts text-only.spec.ts
-      - if: always()
-        run: pnpm dev:down
-      - run: pnpm test:browser:server
-      - run: pnpm test:browser:admin
-      - run: pnpm pages:test
+          browsers: ${{ matrix.browsers }}
+      - run: ${{ matrix.run }}
+      - if: failure() && matrix.suite == 'recovery'
+        run: docker compose logs --no-color --tail 300
+
+  browser:
+    name: browser (${{ matrix.suite }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { suite: chat, run: 'pnpm build-packages && pnpm dev:up && pnpm test:browser' }
+          # The specs that need a stand-in model skip in the suite above; this one brings up its own stack for them.
+          - suite: stack
+            run: >-
+              pnpm build-packages && pnpm test:browser:stack
+              account.spec.ts feedback.spec.ts onboarding.spec.ts protection.spec.ts text-only.spec.ts
+          - { suite: server, run: 'pnpm test:browser:server' }
+          - { suite: admin, run: 'pnpm test:browser:admin' }
+          - { suite: pages, run: 'pnpm pages:test' }
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          browsers: chromium --only-shell
+      - run: ${{ matrix.run }}
+      - if: failure() && matrix.suite == 'chat'
+        run: docker compose logs --no-color --tail 300
+      # Open a trace with `pnpm --dir apps/web exec playwright show-trace <file>`. Only made-up accounts are in there.
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-${{ matrix.suite }}
+          path: apps/*/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # The one check to require before merging, whatever the jobs above are called.
+  passed:
+    if: always()
+    needs: [checks, voice, stack, browser]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+        run: exit 1
