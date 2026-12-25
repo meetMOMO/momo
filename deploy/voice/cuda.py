@@ -10,6 +10,7 @@ import sys
 import time
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from socketserver import TCPServer
 
 from turns import Dropped, Turns
 
@@ -226,6 +227,11 @@ class Server(ThreadingHTTPServer):
     # One thread for each request, so the health check never stands in line.
     daemon_threads = True
     request_queue_size = 64
+
+    def server_bind(self):
+        # HTTPServer also looks up a name for the address. Nothing uses it, and on some machines it takes many seconds.
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address
 
     def handle_error(self, request, client_address):
         # Someone hanging up is no error. The rest is named without details.
