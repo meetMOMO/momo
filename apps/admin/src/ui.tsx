@@ -1,5 +1,7 @@
-import { useEffect, useRef, type FormEvent, type ReactNode } from 'react';
+import { useEffect, type FormEvent, type ReactNode } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
+import { Dialog, DialogContent, DialogTitle } from '@ui-sdk/react/dialog';
+import { Toast, ToastClose, ToastRegion, ToastTitle, toast } from '@ui-sdk/react/toast';
 import { failure, useStep } from './api';
 
 export function Page({ title, intro, children }: { title: string; intro?: ReactNode; children: ReactNode }) {
@@ -65,13 +67,60 @@ export function Tag({ tone, children }: { tone?: 'bad' | 'good' | 'warn'; childr
   return <span className={`tag ${tone ?? ''}`}>{children}</span>;
 }
 
+// How something went, for a moment, over whatever is open. What a form has to say stays in the form.
+export const notify = {
+  done: (text: string) => void toast.success(text, { id: text }),
+  failed: (text: string) => void toast.error(text, { id: text, duration: 8000 })
+};
+export const Notices = () => (
+  <ToastRegion side="top" align="center" aria-label="通知" pendingAnnouncement="正在处理">
+    {() => (
+      <Toast>
+        <ToastTitle />
+        <ToastClose aria-label="关闭通知">×</ToastClose>
+      </Toast>
+    )}
+  </ToastRegion>
+);
+
+// Open for as long as it is mounted. A press beside it closes nothing: most of these hold something half written.
+function Window({
+  title,
+  locked,
+  close,
+  children
+}: {
+  title: string;
+  locked: boolean;
+  close: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Dialog
+      open
+      dismissible={!locked}
+      closeOnOutsidePress={false}
+      onOpenChange={open => {
+        if (!open) close();
+      }}
+    >
+      <DialogContent className="window">
+        <DialogTitle>{title}</DialogTitle>
+        {children}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 // Every step that changes something goes through here: what it does is said first, and why is asked where it is kept.
+// `said` is what the page says once it is done.
 export function Ask<T>({
   title,
   says,
   confirm,
   danger,
   run,
+  said,
   done,
   close,
   errors,
@@ -82,37 +131,25 @@ export function Ask<T>({
   confirm: string;
   danger?: boolean;
   run: (form: FormData) => Promise<T>;
+  said?: string;
   done?: (result: T) => void;
   close: () => void;
   errors?: Record<number, string>;
   children?: ReactNode;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const step = useStep(async (form: FormData) => {
     const result = await run(form);
+    if (said) notify.done(said);
     if (done) done(result);
     else close();
   });
-  useEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    return () => element.close();
-  }, []);
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!step.isPending) step.mutate(new FormData(event.currentTarget));
   }
   return (
-    <dialog
-      ref={dialog}
-      aria-labelledby="ask-title"
-      onCancel={event => {
-        event.preventDefault();
-        if (!step.isPending) close();
-      }}
-    >
+    <Window title={title} locked={step.isPending} close={close}>
       <form onSubmit={submit}>
-        <h2 id="ask-title">{title}</h2>
         {says && <div className="says">{says}</div>}
         <fieldset disabled={step.isPending}>{children}</fieldset>
         {step.error && (
@@ -129,7 +166,7 @@ export function Ask<T>({
           </button>
         </div>
       </form>
-    </dialog>
+    </Window>
   );
 }
 
@@ -154,25 +191,26 @@ export function Once({
   says: ReactNode;
   close: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    return () => element.close();
-  }, []);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(value);
+      notify.done('已复制。');
+    } catch {
+      notify.failed('没能复制，请自己选中再复制。');
+    }
+  }
   return (
-    <dialog ref={dialog} aria-labelledby="once-title" onCancel={event => event.preventDefault()}>
-      <h2 id="once-title">{title}</h2>
+    <Window title={title} locked close={close}>
       <output className="secret">{value}</output>
       <div className="says">{says}</div>
       <div className="buttons">
-        <button type="button" onClick={() => void navigator.clipboard?.writeText(value)}>
+        <button type="button" onClick={() => void copy()}>
           复制
         </button>
         <button type="button" className="primary" onClick={close}>
           已经记下，关闭
         </button>
       </div>
-    </dialog>
+    </Window>
   );
 }

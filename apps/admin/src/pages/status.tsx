@@ -143,6 +143,7 @@ export function StatusPage({ me }: { me: Me }) {
           title={`停用${channels[asking.channel]}`}
           says={stopping[asking.channel]}
           confirm={`停用${channels[asking.channel]}`}
+          said={`${channels[asking.channel]}已停用。`}
           danger
           close={close}
           errors={{ 400: '至少选一项出了什么问题。', 409: '它已经停用了。' }}
@@ -160,6 +161,7 @@ export function StatusPage({ me }: { me: Me }) {
           title={`恢复${channels[asking.incident.channel]}`}
           says="恢复后用户马上可以继续用。每一项都重新测过、没有问题，才能恢复。"
           confirm="恢复"
+          said={`${channels[asking.incident.channel]}已恢复。`}
           close={close}
           errors={{ 400: '构建号没填对，或者还有故障项没有确认测过，仍然停用。', 409: '它已经恢复了。' }}
           run={form =>
@@ -185,6 +187,7 @@ export function StatusPage({ me }: { me: Me }) {
           title={`重跑：${named(jobNames, asking.job.operation)}`}
           says="任务会回到排队，从头再试。原因没有解决的话，还会失败。"
           confirm="重跑"
+          said="任务已回到排队。"
           close={close}
           errors={{ 409: '它已经不是失败状态了，没有重跑。' }}
           run={() => api(`/jobs/${asking.job.id}/replay`, {})}
@@ -195,6 +198,7 @@ export function StatusPage({ me }: { me: Me }) {
           title="把结果不明的调用标为已处理"
           says="先到对方的控制台核对过账单再标。告警会消失，以后新出现的还会再报。费用页仍然单独列着它们。"
           confirm="标为已处理"
+          said="已标为处理过。"
           close={close}
           run={() => api('/status/unknown', {})}
         />

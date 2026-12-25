@@ -1,3 +1,5 @@
+@import '@ui-sdk/core/layer.css';
+
 :root {
   font-family:
     'Inter',
@@ -322,7 +324,12 @@ dd ol {
   margin-bottom: 0.4rem;
   text-align: left;
 }
-dialog {
+.window {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  height: fit-content;
+  outline: none;
   width: min(32rem, calc(100vw - 2rem));
   max-height: calc(100vh - 2rem);
   overflow-y: auto;
@@ -332,15 +339,83 @@ dialog {
   background: var(--surface);
   color: inherit;
 }
-dialog::backdrop {
+.window::backdrop {
   background: rgb(10 16 30 / 45%);
 }
-dialog h2 {
+.window h2 {
   margin-top: 0;
 }
-dialog .buttons {
+.window .buttons {
   justify-content: flex-end;
   margin-bottom: 0;
+}
+[data-slot='toast-region'] {
+  width: min(26rem, calc(100vw - 2rem));
+  height: var(--toast-front-height);
+  margin: 0.8rem 0 0;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  background: none;
+}
+[data-slot='toast-region'][data-expanded] {
+  height: calc(var(--toast-stack-height) + (var(--toast-count) - 1) * 0.6rem);
+}
+[data-slot='toast-region'] ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+[data-slot='toast'] {
+  --y: calc(var(--toast-index) * 0.6rem);
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  z-index: calc(100 - var(--toast-index));
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  height: var(--toast-height);
+  overflow: hidden;
+  padding: 0.7rem 1rem;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--good);
+  border-radius: 0.7rem;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 0.6rem 2rem rgb(10 16 30 / 18%);
+  translate: var(--toast-swipe-x, 0) calc(var(--y) + var(--toast-swipe-y, 0px));
+  transition: 200ms ease;
+  transition-property: translate, opacity, height;
+  user-select: none;
+}
+[data-slot='toast'][data-type='error'] {
+  border-left-color: var(--bad);
+}
+[data-slot='toast']:not([data-front], [data-expanded]) {
+  height: var(--toast-front-height);
+}
+[data-slot='toast'][data-expanded] {
+  --y: calc(var(--toast-offset) + var(--toast-index) * 0.6rem);
+}
+[data-slot='toast']:is([data-starting-style], [data-ending-style]) {
+  opacity: 0;
+}
+[data-slot='toast']:is([data-starting-style], [data-swiping]) {
+  transition: none;
+}
+[data-slot='toast'] button {
+  flex: none;
+  padding: 0 0.4rem;
+  border: 0;
+  background: none;
+  color: var(--muted);
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-slot='toast'] {
+    transition-property: opacity;
+  }
 }
 .says {
   margin-bottom: 1rem;
