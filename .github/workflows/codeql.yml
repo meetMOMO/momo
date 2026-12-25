@@ -1,6 +1,6 @@
 name: CodeQL
-# Reads the code for security holes. Free for a public repository. What it finds is under Security › Code scanning, which
-# only people who can write to the repository see.
+# Reads the code for security holes. Free for a public repository. What it finds on main is under Security › Code scanning,
+# for people who can write to the repository. What it finds in a pull request is shown there, where anyone can read it.
 on:
   pull_request:
   push:
@@ -24,8 +24,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Swift is left out: it has to be built under observation on macOS, for three files.
-        language: [javascript-typescript, python, java-kotlin, actions]
+        # Swift and Kotlin are left out: both have to be built under observation, for the eight files of the voice module.
+        language: [javascript-typescript, python, actions]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

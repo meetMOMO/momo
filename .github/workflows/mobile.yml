@@ -39,11 +39,12 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: pnpm build-packages
-      # Gradle reads the settings from this file, see docs/mobile-app.md.
+      # Gradle and Xcode read the settings from this file. `expo prebuild` does not, see docs/mobile-app.md.
       - run: printf 'MOMO_APP_RELEASE=1\nMOMO_APP_SERVER=%s\nMOMO_APP_BUILD=1\n' "$SERVER" > apps/mobile/.env.production.local
-      - run: pnpm --dir apps/mobile exec expo prebuild --clean --platform android
-        env:
-          NODE_ENV: production
+      - run: |
+          set -a
+          . apps/mobile/.env.production.local
+          pnpm --dir apps/mobile exec expo prebuild --clean --platform android
       - name: Build with a certificate made for this run
         working-directory: apps/mobile/android
         run: |
@@ -70,9 +71,10 @@ jobs:
       - uses: ./.github/actions/setup
       - run: pnpm build-packages
       - run: printf 'MOMO_APP_RELEASE=1\nMOMO_APP_SERVER=%s\nMOMO_APP_BUILD=1\n' "$SERVER" > apps/mobile/.env.production.local
-      - run: pnpm --dir apps/mobile exec expo prebuild --clean --platform ios
-        env:
-          NODE_ENV: production
+      - run: |
+          set -a
+          . apps/mobile/.env.production.local
+          pnpm --dir apps/mobile exec expo prebuild --clean --platform ios
       - name: Build for a real phone, without a signature
         working-directory: apps/mobile/ios
         run: >-

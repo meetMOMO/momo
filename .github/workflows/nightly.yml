@@ -33,7 +33,15 @@ jobs:
           - { suite: load, run: 'pnpm test:load' }
           - { suite: speech, run: 'pnpm test:speech' }
           - { suite: projection, run: 'pnpm test:projection' }
-          - { suite: continuity, run: 'pnpm test:continuity' }
+          - { suite: observation, run: 'docker compose build api && node scripts/observation-drill.mjs' }
+          - { suite: memory, run: 'docker compose build api && node scripts/review/memory-check.mjs' }
+          # `pnpm test:restore` covers the text channel on every pull request.
+          - { suite: restore greeting, run: 'docker compose build api && node scripts/restore-drill.mjs greeting' }
+          - suite: restore speech
+            run: docker compose --profile speech build api speech && node scripts/restore-drill.mjs speech
+          # The real SDK against a stand-in model. `pnpm test:continuity` is not here, it needs qwen3:8b in Ollama.
+          - suite: continuity
+            run: pnpm nx run @meetmomo/momo-eval:build && node --test apps/eval/tests/letta-provider.integration.ts
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -65,11 +73,16 @@ jobs:
         with:
           browsers: ${{ matrix.browser }}
       - run: pnpm build-packages
-      - run: pnpm --dir apps/web exec playwright test -c playwright.server.config.ts --browser="$ENGINE" server.spec.ts
+      # Each run empties the folder it writes to, so the two in apps/web get one each.
+      - run: >-
+          pnpm --dir apps/web exec playwright test -c playwright.server.config.ts --browser="$ENGINE"
+          --output=test-results/server server.spec.ts
       - if: ${{ !cancelled() }}
         run: pnpm --dir apps/admin exec playwright test --browser="$ENGINE"
       - if: ${{ !cancelled() }}
-        run: pnpm pages:build && pnpm --dir apps/web exec playwright test --browser="$ENGINE"
+        run: >-
+          pnpm pages:build &&
+          pnpm --dir apps/web exec playwright test --browser="$ENGINE" --output=test-results/pages
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -78,7 +91,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # Every package in it is pinned by hash, so this fails when one of them is gone (MOMO-US-410).
+  # Shows that the image can still be built (MOMO-US-410). Every package in it is pinned by hash and may disappear.
   voice-image:
     runs-on: ubuntu-latest
     timeout-minutes: 60
