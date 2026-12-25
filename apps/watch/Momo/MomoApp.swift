@@ -64,7 +64,7 @@ final class Work {
     guard !busy else { return }
     (busy, problem) = (true, nil)
     Task {
-      do { try await work() } catch let failure as Failure { problem = words.failed(failure) } catch {}
+      do { try await work() } catch { problem = Failure.told(error).map { words.failed($0) } }
       busy = false
     }
   }

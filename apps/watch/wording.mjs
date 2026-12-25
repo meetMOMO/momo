@@ -29,7 +29,8 @@ const own = {
     resume: '重新生成',
     speak: '念出来',
     quiet: '别念了',
-    logout: '退出登录'
+    logout: '退出登录',
+    device: '手表上出了点问题，没有成功。请关掉 App 重新打开，再试一次。'
   },
   en: {
     account: 'Account',
@@ -46,22 +47,24 @@ const own = {
     resume: 'Generate again',
     speak: 'Read aloud',
     quiet: 'Stop reading',
-    logout: 'Log out'
+    logout: 'Log out',
+    device: 'Something went wrong on the watch. Close the app, open it again and try once more.'
   }
 };
 
 export function watchWording() {
   const languages = Object.keys(own).map(language => {
+    const { device, ...words } = own[language];
     const [phone, ui] = [appCopy[language], onServer(uiWording)[language]];
     const protection = onServer(protectionWording)[language];
     const { more, reply, speech, title } = phone.receivers;
     return [
       language,
       {
-        ...own[language],
+        ...words,
         // The line that is always there, by whether staff can read along. Until the server has said so, the first one.
         notice: { unknown: protection.notice, staff: watchNotice(language, true), cases: watchNotice(language, false) },
-        failures: phone.failures,
+        failures: { ...phone.failures, device },
         outdated: phone.outdated,
         expired: onServer(accountWording)[language].expired,
         receivers: { title, reply: reply('{service}'), speech: speech('{service}'), more },

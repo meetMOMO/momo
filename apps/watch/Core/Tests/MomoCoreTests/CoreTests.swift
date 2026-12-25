@@ -37,6 +37,19 @@ private let origin = URL(string: "https://momo.example.com")!
     }
   }
 
+  @Test func `手表的安全存储拒绝保存：不算登录成功，说的是手表，不怪服务器`() async throws {
+    let (server, box) = (Server(), Box())
+    let session = Session(server: origin, version: "0.1.0", vault: box) { try await server.handle($0) }
+    box.refuses = true
+    do {
+      try await session.signIn(user: "xiaoyu", password: "right")
+      Issue.record("signed in")
+    } catch { #expect(Failure.told(error) == Failure("device", retry: true)) }
+    #expect(session.stage == .signedOut)
+    #expect(Failure.told(CancellationError()) == nil)
+    #expect(Wording.load("zh-CN").failed(Failure("device", retry: true)).contains("手表"))
+  }
+
   @Test func `断网时字还在；应答丢了只留一条，不提示失败`() async throws {
     let (server, box, session) = try await signedIn()
     let first = chat(session, box)

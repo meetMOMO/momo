@@ -6,6 +6,7 @@ export type AppCopy = {
   failures: Record<
     | 'offline'
     | 'busy'
+    | 'device'
     | 'refused'
     | 'signed_out'
     | 'wrong_password'
@@ -73,6 +74,7 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
     failures: {
       offline: '连不上服务器。请检查网络，再试一次。',
       busy: '服务器正忙，过一会儿再试。',
+      device: '这台手机上出了点问题，没有成功。请关掉 App 重新打开，再试一次。',
       refused: '没有成功。请更新 App，或者在网页上操作。',
       signed_out: '登录已经失效，请重新登录。',
       wrong_password: '账号或口令不对。',
@@ -198,6 +200,7 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
     failures: {
       offline: 'Cannot reach the server. Check your connection and try again.',
       busy: 'The server is busy. Try again in a while.',
+      device: 'Something went wrong on this phone. Close the app, open it again and try once more.',
       refused: 'That did not work. Update the app, or do it on the page.',
       signed_out: 'Your login has ended. Please log in again.',
       wrong_password: 'The account or the password is wrong.',

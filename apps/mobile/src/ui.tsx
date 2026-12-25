@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { client } from './app.ts';
-import { Failure } from './client.ts';
+import { Failure, told } from './client.ts';
 import { failed, own } from './text.ts';
 
 // The few pieces every screen is made of (MOMO-US-611). Text follows the system's size and nothing has a fixed height,
@@ -182,9 +182,10 @@ export function useWork() {
       return true;
     } catch (error) {
       if (!(error instanceof Failure)) throw error;
-      if (shown.current) setError(error);
       return false;
     } finally {
+      if (shown.current) setError(told(error));
+      // A fault of this app's own is said too, and still reaches the developer.
       if (shown.current) setBusy(false);
     }
   }, []);
@@ -203,9 +204,9 @@ export function useLoaded<T>(path: string) {
         },
         (reason: unknown) => {
           if (!(reason instanceof Failure)) throw reason;
-          setError(reason);
         }
       ),
+          setError(told(reason));
     [path]
   );
   useEffect(() => void reload(), [reload]);

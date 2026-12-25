@@ -1,9 +1,11 @@
 import { beforeEach, expect, test, vi } from 'vitest';
+import { appCopy } from '../src/copy.ts';
 
 // MOMO-US-611 AC 5, 7 and 604 AC 5: whose things stay on the phone. The phone's own storage and network are stand-ins.
 const phone = vi.hoisted(() => ({
   kept: new Map<string, string>(),
   files: new Set<string>(),
+  refuses: false,
   answer: (() => Response.json({})) as (path: string, body?: any) => Response
 }));
 vi.mock('expo-constants', () => ({
@@ -36,7 +38,10 @@ vi.mock('expo-file-system', () => ({
 vi.mock('expo-secure-store', () => ({
   AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 1,
   getItemAsync: async (name: string) => phone.kept.get(name) ?? null,
-  setItemAsync: async (name: string, value: string) => void phone.kept.set(name, value),
+  setItemAsync: async (name: string, value: string) => {
+    if (phone.refuses) throw new Error('A required entitlement is not present.');
+    phone.kept.set(name, value);
+  },
   deleteItemAsync: async (name: string) => void phone.kept.delete(name)
 }));
 vi.mock('expo/fetch', () => ({
@@ -66,6 +71,7 @@ const ended = () => Response.json({ error: 'signed_out', retry: false }, { statu
 beforeEach(() => {
   phone.kept.clear();
   phone.files.clear();
+  phone.refuses = false;
   phone.answer = server;
   vi.resetModules();
 });
@@ -89,6 +95,19 @@ test('611.7 · 发送时登录失效：同一个人重新登录，字还在，�
   await app.signIn('xiaoyu', 'secret-one', '手机');
   expect(await app.drafts.read('conversation')).toEqual(draft);
   expect(app.current()).toMatchObject({ stage: 'signed_in', expired: false, last: 'conversation' });
+});
+
+test('611.7 · 手机的安全存储拒绝保存：不算登录成功，说得出原因，好了以后能再登录', async () => {
+  const app = await start();
+  const { told } = await import('../src/client.ts');
+  phone.refuses = true;
+  const error = await app.signIn('xiaoyu', 'secret-one', '手机').catch(told);
+  expect(error).toMatchObject({ code: 'device', retry: true });
+  expect(appCopy['zh-CN'].failures.device).toContain('这台手机');
+  expect(app.current().stage).toBe('signed_out');
+  phone.refuses = false;
+  await app.signIn('xiaoyu', 'secret-one', '手机');
+  expect(app.current().stage).toBe('signed_in');
 });
 
 test('604.5 · 登录失效后换一个人登录：看不到前一个人的字和会话', async () => {

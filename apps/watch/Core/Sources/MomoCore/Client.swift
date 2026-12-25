@@ -11,6 +11,11 @@ public struct Failure: Error, Equatable, Sendable {
   }
   static let offline = Failure("offline", retry: true)
   static let busy = Failure("busy", retry: true)
+  /// What to say about any error. One that is neither the server's nor the network's is the watch's own, such as a safe
+  /// storage that refuses, and a button that then does nothing looks broken. Stopped on purpose is nothing to say.
+  public static func told(_ error: any Error) -> Failure? {
+    error is CancellationError ? nil : error as? Failure ?? Failure("device", retry: true)
+  }
 }
 
 public struct Tokens: Codable, Equatable, Sendable {

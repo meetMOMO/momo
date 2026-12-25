@@ -5,8 +5,14 @@ import Foundation
 final class Box: Vault, @unchecked Sendable {
   private let lock = NSLock()
   private var kept: [String: Data] = [:]
+  struct Refused: Error {}
+  /// The system's safe storage can say no.
+  var refuses = false
   func read(_ name: String) -> Data? { lock.withLock { kept[name] } }
-  func write(_ name: String, _ data: Data?) { lock.withLock { kept[name] = data } }
+  func write(_ name: String, _ data: Data?) throws {
+    if refuses { throw Refused() }
+    lock.withLock { kept[name] = data }
+  }
 }
 
 /// A server that keeps one conversation, and a network that can lose a request or only its answer.

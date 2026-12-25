@@ -159,7 +159,7 @@ final class Speaker: NSObject, AVAudioPlayerDelegate {
         // Stopped, perhaps because another one is being read already.
         if Task.isCancelled { return }
         reading = nil
-        failed = (reply.id, words.failed(error as? Failure ?? Failure("busy", retry: true)))
+        if let failure = Failure.told(error) { failed = (reply.id, words.failed(failure)) }
       }
     }
   }

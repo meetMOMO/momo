@@ -114,7 +114,7 @@ public final class Conversation {
     if draft.dataVersion != page.dataVersion { keep { $0.dataVersion = page.dataVersion } }
   }
   private func failed(_ error: any Error) {
-    guard let failure = error as? Failure else { return }
+    guard let failure = Failure.told(error) else { return }
     switch failure.code {
     case "not_found":
       (replies, pending, removed) = ([], [], true)
@@ -141,7 +141,7 @@ public final class Conversation {
     } catch {
       failed(error)
       // Nobody knows whether it arrived. The history does.
-      guard let failure = error as? Failure, !removed else { return }
+      guard let failure = Failure.told(error), !removed else { return }
       guard failure.retry else { return keep { $0.retry = nil } }
       await read()
       if !draft.text.isEmpty { problem = failure }
