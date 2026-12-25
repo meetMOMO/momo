@@ -81,7 +81,6 @@
 | [MOMO-US-014 AC#3](stories/conversation/MOMO-US-014-account-lifecycle.md#验收标准) | 有明确的找回办法，或明确告知无法找回以及数据会怎样处理。任何路径都不能在未验证身份时读到原账号的对话或记忆 | ⚠️（须签字） |
 | [MOMO-US-014 AC#4](stories/conversation/MOMO-US-014-account-lifecycle.md#验收标准) | 限速并提示稍后再试，提示不透露账号是否存在。其他账号不受影响 | ⚠️（须签字） |
 | [MOMO-US-014 AC#5](stories/conversation/MOMO-US-014-account-lifecycle.md#验收标准) | 不覆盖、不合并原账号，读不到它的任何内容 | ⚠️（须签字） |
-| [MOMO-US-014 AC#6](stories/conversation/MOMO-US-014-account-lifecycle.md#验收标准) | 对话、记忆、授权和删除记录跟随同一用户。迁移前已删除的内容不恢复，旧登录方式失效 | ⬜（须签字） |
 | [MOMO-US-016 AC#1](stories/conversation/MOMO-US-016-long-chat.md#验收标准) | 至少 18 组答对，答不出时如实说不知道，不编造 | ⬜ |
 | [MOMO-US-016 AC#2](stories/conversation/MOMO-US-016-long-chat.md#验收标准) | 从最早的一轮开始整轮去掉。系统规则、角色、本轮消息和选中的记忆都不会被去掉 | ✅ |
 | [MOMO-US-016 AC#3](stories/conversation/MOMO-US-016-long-chat.md#验收标准) | 只答新住址，不提已忘记的安排。发给模型的前文里也没有旧住址和已删内容 | ⚠️（须签字） |
@@ -103,6 +102,7 @@
 | [MOMO-US-018 AC#4](stories/conversation/MOMO-US-018-fewer-follow-ups.md#验收标准) | 没有照抄例子的回复，开头也不千篇一律 | ⬜ |
 | [MOMO-US-018 AC#5](stories/conversation/MOMO-US-018-fewer-follow-ups.md#验收标准) | 新版被选中的次数不少于旧版，没有一致认为新版更冷淡 | ⬜ |
 | [MOMO-US-018 AC#6](stories/conversation/MOMO-US-018-fewer-follow-ups.md#验收标准) | 结果不低于改动前。危机时该问的仍然会问，用户道别时不挽留 | ⬜（须签字） |
+| [MOMO-US-019 AC#1](stories/conversation/MOMO-US-019-identity-migration.md#验收标准) | 对话、记忆、授权和删除记录跟随同一用户。迁移前已删除的内容不恢复，旧登录方式失效 | ⬜（须签字） |
 
 ## MOMO-EPIC-002
 

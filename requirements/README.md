@@ -1,6 +1,6 @@
 # Momo 需求管理
 
-**下一个目标是让第一批受邀的成年人用网页打字聊天。** 按[路线图](roadmap.md)的六个阶段推进，现在在第 0 阶段：先更换泄露的凭据，定下负责人和首批用户。之后用准备上线的模型做[七天试聊](stories/release/MOMO-US-210-seven-day-trial.md)和[自由试聊](stories/release/MOMO-US-211-free-trial.md)，见[决策 D-29](decisions.md#d-29-先让受邀的成年人用网页打字聊天其他暂缓)。
+**下一个目标是让第一批受邀的成年人用网页打字聊天。** 按[路线图](roadmap.md)的六个阶段推进，现在在第 0 阶段：先更换泄露的凭据，定下负责人。首批用户已定为住在中国大陆的成年熟人，见[决策 D-31](decisions.md#d-31-第一批只邀请住在中国大陆的熟人)。之后用准备上线的模型做[七天试聊](stories/release/MOMO-US-210-seven-day-trial.md)和[自由试聊](stories/release/MOMO-US-211-free-trial.md)，见[决策 D-29](decisions.md#d-29-先让受邀的成年人用网页打字聊天其他暂缓)。
 
 **服务器版和管理后台**的代码已写好，等验收，见[服务器调试版计划](plans/2026-12-22-server-version.md)。**手机 App 和小智 ESP32 设备**的代码也已写好，停在现状，第 3 阶段再选一个做真机验收，见[接入计划](plans/2026-12-24-platform-access.md)。
 

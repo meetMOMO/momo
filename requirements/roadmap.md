@@ -1,8 +1,8 @@
 # 交付路线图
 
-2026-12-24 更新 · [未完成需求与前置](status-overview.md#未完成需求) · [逐项验收证据](capability-matrix.md) · [负责人与待交付](owners.md) · [需求评审](plans/2026-12-24-requirements-review.md) · [决策 D-29](decisions.md#d-29-先让受邀的成年人用网页打字聊天其他暂缓)
+2026-12-25 更新 · [未完成需求与前置](status-overview.md#未完成需求) · [逐项验收证据](capability-matrix.md) · [负责人与待交付](owners.md) · [需求评审](plans/2026-12-24-requirements-review.md) · [决策 D-29](decisions.md#d-29-先让受邀的成年人用网页打字聊天其他暂缓)
 
-**下一个目标只有一个：让第一批受邀的成年人用网页打字聊天。** 现在在第 0 阶段。先把凭据、负责人和首批用户定下来，再用准备上线的模型试聊七天，然后才邀请真人。
+**下一个目标只有一个：让第一批受邀的成年人用网页打字聊天。** 现在在第 0 阶段。首批用户已经定下，是[住在中国大陆的成年熟人](decisions.md#d-31-第一批只邀请住在中国大陆的熟人)。接下来换掉泄露的凭据、定下负责人，再用准备上线的模型试聊七天，然后才邀请真人。
 
 ## 六个阶段
 
@@ -21,34 +21,37 @@
 
 ## 0 收口
 
-| 工作                                                                                 | 谁来做     | 现状                                                                                                                        |
-| ------------------------------------------------------------------------------------ | ---------- | --------------------------------------------------------------------------------------------------------------------------- |
-| 更换线上的账号口令和备份密钥                                                         | 负责人     | README 里的旧值已删，[更换步骤](../docs/rotate-credentials.md)已写好。线上还没换，要赶在部署管理后台之前                    |
-| 填[负责人表](owners.md)，至少先定安全和隐私                                          | 负责人     | 七个角色都待填。签字人不能是写这段代码的人                                                                                  |
-| 定下首批用户：地区、语言、年龄、人数和邀请方式                                       | 产品负责人 | 未定，填在[待定参数表](plans/2026-12-17-parameters.md)。它决定服务器放哪里、用哪个求助热线、要办哪些备案                    |
-| 决定签字按每项验收，还是[按控制域](plans/2026-12-24-requirements-review.md#签字改法) | 负责人     | 未定。决定前仍按[现有约定](CONVENTIONS.md#状态与证据)逐项签                                                                 |
-| 恢复托管 CI                                                                          | 负责人     | 至今没有一次成功，最近几次因账单问题没有启动                                                                                |
-| 管理后台收尾                                                                         | 会话开发   | [404](stories/server/MOMO-US-404-invited-signup.md)、[501 至 507 和 509](epics/MOMO-EPIC-008.md) 的代码已写好，等合入和验收 |
+| 工作                                                                                     | 谁来做   | 现状                                                                                                                                                     |
+| ---------------------------------------------------------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 更换线上的账号口令和备份密钥                                                             | 负责人   | README 里的旧值已删，[更换步骤](../docs/rotate-credentials.md)已写好。线上还没换，要赶在部署管理后台之前                                                 |
+| 填[负责人表](owners.md)，至少先定安全和隐私                                              | 负责人   | [分工办法](decisions.md#d-32-四个人分担七个角色安全和隐私不由写代码的人担任)已定，四个人分担七个角色。姓名都还没有填。安全和隐私两位不能写过本项目的代码 |
+| 定下首批用户                                                                             | 负责人   | 已定，见 [D-31](decisions.md#d-31-第一批只邀请住在中国大陆的熟人)                                                                                        |
+| 定下用谁的名义备案，并[问法务](plans/2026-12-25-stage-0-decisions.md#要问法务的)五个问题 | 负责人   | 未定。最要紧的一问是小范围邀请算不算向公众提供，它决定安全评估要不要提前                                                                                 |
+| 决定签字方式                                                                             | 负责人   | 已定，按控制域签，见 [D-33](decisions.md#d-33-安全与隐私验收按控制域签字)。检查脚本还没有改                                                              |
+| 恢复托管 CI                                                                              | 负责人   | 至今没有一次成功，最近几次因账单问题没有启动                                                                                                             |
+| 管理后台收尾                                                                             | 会话开发 | [404](stories/server/MOMO-US-404-invited-signup.md)、[501 至 507 和 509](epics/MOMO-EPIC-008.md) 的代码已合入 `main`，等验收。换掉线上口令以后才能部署   |
 
 ## 1 候选版试聊
 
 **试聊用准备上线的模型和配置。** 现有的安全、记忆和语气证据来自本机 `qwen3:8b`，服务器上生成回复的是 `qwen-plus-character`，结果不能沿用。本机的结果留作回归。
 
-1. **准备一台显卡服务器。** 规格见[邀请真人前要换的机器](plans/2026-12-22-server-version.md#邀请真人前要换的机器)。要花钱，由负责人决定。
+1. **在境内准备一台显卡服务器。** 规格见[邀请真人前要换的机器](plans/2026-12-22-server-version.md#邀请真人前要换的机器)。要花钱，由负责人决定。
 2. **选定模型。** 做完[换模型后重测 409](stories/server/MOMO-US-409-external-eval.md) 和[自托管千问 403](stories/server/MOMO-US-403-gpu-model.md)。安全检查单独选型，至少比较一个更大的自托管模型，因为现在的 8B 在新写的 136 句里[漏了 10 句](plans/2026-12-22-live-check.md#危机误分流)。
 3. **打开安全检查，在服务器候选版上试聊。** 只用虚构账号，关闭问候和语音，构建和配置固定不变：
    - [人工试聊和盲评 207](stories/release/MOMO-US-207-chat-review.md) AC2 至 AC4。
    - [七天脚本试聊 210](stories/release/MOMO-US-210-seven-day-trial.md)，只验跨天机制。
    - [自由试聊 211](stories/release/MOMO-US-211-free-trial.md)，看有没有人愿意聊下去。产品负责人要在第一天之前写下判定规则。
-4. **同时收齐不依赖服务器的验收。** [安全运营就绪 011](stories/conversation/MOMO-US-011-safety-readiness.md) 的独立留出集、[时间追问 105](stories/memory/MOMO-US-105-temporal-recall.md)、[Momo 自己的喜好 010](stories/conversation/MOMO-US-010-companion-preferences.md)、[首次使用 112](stories/memory/MOMO-US-112-onboarding-consent.md)、[待确认提示 113](stories/memory/MOMO-US-113-pending-review.md)、[不保存告知 114](stories/memory/MOMO-US-114-unsaved-notice.md)、[回复反馈 012](stories/conversation/MOMO-US-012-reply-feedback.md)，以及[换语言 007](stories/conversation/MOMO-US-007-language.md) 和[跨语言记忆 109](stories/memory/MOMO-US-109-language-memory.md)。
+4. **同时收齐不依赖服务器的验收。** [安全运营就绪 011](stories/conversation/MOMO-US-011-safety-readiness.md) 的独立留出集、[时间追问 105](stories/memory/MOMO-US-105-temporal-recall.md)、[Momo 自己的喜好 010](stories/conversation/MOMO-US-010-companion-preferences.md)、[首次使用 112](stories/memory/MOMO-US-112-onboarding-consent.md)、[待确认提示 113](stories/memory/MOMO-US-113-pending-review.md)、[不保存告知 114](stories/memory/MOMO-US-114-unsaved-notice.md) 和[回复反馈 012](stories/conversation/MOMO-US-012-reply-feedback.md)。第一批只用中文，[换语言 007](stories/conversation/MOMO-US-007-language.md) 和[跨语言记忆 109](stories/memory/MOMO-US-109-language-memory.md) 移到以后。
 
 [理解层评估 209](stories/release/MOMO-US-209-understanding-eval.md) 不拦这一阶段。两位标注人到位前，意图、人物和习惯识别沿用规则。
 
 ## 2 邀请内测
 
-**先约 10 人左右，稳定后加到 30 人。** 打开邀请注册前，[准入 206](stories/release/MOMO-US-206-trial-admission.md) 和它的全部前置都要通过。现在离得最远的是这几项：
+**先请 10 人，连续 168 小时观测合格后加到 30 人。** 打开邀请注册前，[准入 206](stories/release/MOMO-US-206-trial-admission.md) 和它的全部前置都要通过。现在离得最远的是这几项：
 
 - **备份和恢复。** [402](stories/server/MOMO-US-402-deploy-backup.md) 的异地备份、恢复命令，以及恢复后已删内容不回来，都已写好并在本机演练过。还差负责人定异地存放位置和保留天数，再在真实服务器上打开每日备份。
+- **备案。** 境内的服务器只用 IP 访问也要备案，合计最长约 22 个工作日。如果法务认为小范围邀请也算向公众提供，安全评估和算法备案要从第 4 阶段提前到这里。
+- **签字。** 按 [D-33](decisions.md#d-33-安全与隐私验收按控制域签字) 分 14 个控制域签，要等第 1 阶段固定版本。需求检查脚本要在那之前改好。
 - **有人接手。** 值班表、值班群、核对过的求助热线，并按 [011](stories/conversation/MOMO-US-011-safety-readiness.md) 和 [504](stories/admin/MOMO-US-504-crisis-cases.md) 演练。
 - **用户保护和账号。** [013](stories/conversation/MOMO-US-013-user-protection.md) 的未成年人处理，[014](stories/conversation/MOMO-US-014-account-lifecycle.md) 的账号找回。[法规对照](plans/2026-12-24-requirements-review.md#法规对照)里还有几处没有对应的验收项，要先请法务确认。
 - **产品问题的固定答案。** [017](stories/conversation/MOMO-US-017-product-answers.md) 已写好，还要用真实模型测没认出来的问法，照着答案在网页上做一遍，并请具名人员签字。
@@ -70,15 +73,16 @@
 
 ## 暂缓的故事
 
-下面 8 条不服务于第一批真人，状态改为 `Deferred`。代码、验收项和证据都保留，开关保持关闭。原因和恢复条件写在各自文件的开头。
+下面 9 条不服务于第一批真人，状态是 `Deferred`。代码、验收项和证据都保留，开关保持关闭。原因和恢复条件写在各自文件的开头。
 
-| 故事                                                                                                                                                           | 是什么             | 什么时候再看                                                                 |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | ---------------------------------------------------------------------------- |
-| [006](stories/conversation/MOMO-US-006-continuity.md)、[108](stories/memory/MOMO-US-108-projection.md)、[208](stories/release/MOMO-US-208-letta-evaluation.md) | Letta 的身份和记忆 | 有新的对照结果时，按 [D-09](decisions.md#d-09-letta-只留在评估应用) 重新评审 |
-| [301](stories/beta/MOMO-US-301-greeting.md)                                                                                                                    | 固定的一句站内问候 | 改成关心用户确认过的安排时                                                   |
-| [305](stories/beta/MOMO-US-305-local-tts.md)                                                                                                                   | 开发机上的本机朗读 | 需要不出本机的朗读时                                                         |
-| [306](stories/beta/MOMO-US-306-speaker-verification.md)、[407](stories/server/MOMO-US-407-server-speaker.md)                                                   | 只听我的声音       | 真人用上连续聊天，旁人误入成为实际问题时                                     |
-| [307](stories/beta/MOMO-US-307-speaker-identity.md)                                                                                                            | 记录旁人的声纹     | 不做。要恢复须先由隐私负责人重新评审                                         |
+| 故事                                                                                                                                                           | 是什么             | 什么时候再看                                                                        |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | ----------------------------------------------------------------------------------- |
+| [006](stories/conversation/MOMO-US-006-continuity.md)、[108](stories/memory/MOMO-US-108-projection.md)、[208](stories/release/MOMO-US-208-letta-evaluation.md) | Letta 的身份和记忆 | 有新的对照结果时，按 [D-09](decisions.md#d-09-letta-只留在评估应用) 重新评审        |
+| [301](stories/beta/MOMO-US-301-greeting.md)                                                                                                                    | 固定的一句站内问候 | 改成关心用户确认过的安排时                                                          |
+| [305](stories/beta/MOMO-US-305-local-tts.md)                                                                                                                   | 开发机上的本机朗读 | 需要不出本机的朗读时                                                                |
+| [306](stories/beta/MOMO-US-306-speaker-verification.md)、[407](stories/server/MOMO-US-407-server-speaker.md)                                                   | 只听我的声音       | 真人用上连续聊天，旁人误入成为实际问题时                                            |
+| [307](stories/beta/MOMO-US-307-speaker-identity.md)                                                                                                            | 记录旁人的声纹     | 不做。要恢复须先由隐私负责人重新评审                                                |
+| [019](stories/conversation/MOMO-US-019-identity-migration.md)                                                                                                  | 迁移到外部登录服务 | 决定换登录服务时，见 [D-34](decisions.md#d-34-迁移到外部登录服务单独成一条故事暂缓) |
 
 [单段录音 303](stories/beta/MOMO-US-303-voice-input.md) 和[连续聊天 304](stories/beta/MOMO-US-304-continuous-voice.md) 没有暂缓，因为[服务器版语音 405](stories/server/MOMO-US-405-server-asr.md) 用的是同一套行为。它们不拦第 1、2 阶段。
 
