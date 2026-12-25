@@ -6,7 +6,7 @@ import Testing
 
 private let env = ProcessInfo.processInfo.environment
 
-/// The app's own code against a real server. `apps/watch/tests/server.integration.ts` starts one and says where it is.
+/// The app's own code against a real server. `apps/mobile/tests/watch.integration.ts` starts one and says where it is.
 @MainActor @Suite("606 · 连真服务器", .enabled(if: env["MOMO_WATCH_SERVER"] != nil)) struct LiveTests {
   @Test func `登录、新建会话、发三条、收到三条回复，朗读能播放`() async throws {
     let box = Box()
@@ -31,7 +31,8 @@ private let env = ProcessInfo.processInfo.environment
     }
     for _ in 0..<200 where chat.replies.count < 3 { try await Task.sleep(for: .milliseconds(100)) }
     #expect(chat.replies.map(\.input) == ["你好", "今天下雨了", "晚上吃什么"])
-    if session.channels?.speech == true {
+    if env["MOMO_WATCH_SPEECH"] != nil {
+      #expect(session.channels?.speech == true)
       let sound = try await session.sound(of: chat.replies[0])
       #expect(try AVAudioPlayer(data: sound).duration > 0.5)
     }
