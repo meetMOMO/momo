@@ -147,6 +147,7 @@
 | [MOMO-US-104 AC#6](stories/memory/MOMO-US-104-context.md#验收标准) | 颜色和兴趣各有来源。当前蓝色，过去紫色，摄影仍有效。未提供颜色时不猜测 | ✅ |
 | [MOMO-US-104 AC#7](stories/memory/MOMO-US-104-context.md#验收标准) | 撤回仅结束匹配值。忘记移除全部颜色版本，独立兴趣仍可用。关闭时新会话不引用颜色 | ⚠️（须签字） |
 | [MOMO-US-104 AC#8](stories/memory/MOMO-US-104-context.md#验收标准) | 两项均保留来源，新增不覆盖。撤回后仅跑步仍有效，重放不恢复摄影 | ⚠️（须签字） |
+| [MOMO-US-104 AC#9](stories/memory/MOMO-US-104-context.md#验收标准) | 用到找房近况，来源可查。结束、到期或忘记后不再提。关闭记忆时只看本次会话 | ✅ |
 | [MOMO-US-105 AC#1](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 分别得到苏州、杭州、宁波。同句追问清晰区分上一次杭州和现居宁波 | ✅ |
 | [MOMO-US-105 AC#2](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 明确缺少依据或请求补充，不把今天的住址推到昨天，不用计划更新现状 | ✅ |
 | [MOMO-US-105 AC#3](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 基于原消息的时区和时间解析，边界仅新值有效。无法确定时追问，不使用任务执行时间猜测 | ✅ |

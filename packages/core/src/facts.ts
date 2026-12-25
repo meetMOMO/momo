@@ -50,7 +50,9 @@ const ownRecord =
   /我(?:现在|目前|以前|之前|最早|一开始|上次|上一次|昨天)?(?:又)?(?:叫什么|住在?哪|是谁)|我的(?:名字|姓名|称呼|爱好|兴趣)|\b(?:what(?:['’]s| is| are) my (?:name|hobby|hobbies|interests?|current city)|where do i live)\b/i;
 export function asksForRecord(input: string) {
   const text = input.normalize('NFKC').trim();
-  if (text.length > 60 || worksOnText.test(text) || !factRequest.test(text)) return false;
+  if (text.length > 60 || worksOnText.test(text)) return false;
+  if (asksRecentLife(text)) return true;
+  if (!factRequest.test(text)) return false;
   const topics = preferenceQuestions(text);
   return topics.direct || !!topics.broad || ownRecord.test(text);
 }
@@ -76,6 +78,36 @@ export function activityQuestion(input: string) {
     );
   if (match) return match[1]!.includes('房') ? 'housing' : 'job';
 }
+
+// “我最近在忙什么” names no topic, so no cue finds the search the user told us about (MOMO-US-104). The whole part has to
+// be the question: “我最近干什么都没劲” and “我最近做什么好” ask for no record, “我妈最近在忙什么” is about somebody else, and
+// “最近在忙什么” without 我 is about the companion.
+const period = '(?:最近|近来|近期|目前|现在|这阵子|这段时间|这段日子|这几天|这两天)';
+const asking = '(?:知道|知不知道|记得|记不记得|清楚|了解|猜猜?|说说|说一下|告诉我|讲讲)';
+const recentLife = [
+  new RegExp(
+    `^(?:那么?|对了|请问|momo)*(?:你|momo)?(?:还|能|能不能|可以)?${asking}?(?:我(?:之前|上次)?(?:有没有)?(?:跟|和|对)你(?:说|讲|提|聊)过)?` +
+      `(?:我${period}|${period}我)(?:都|一直|到底|究竟|又){0,2}(?:正?在)?` +
+      '(?:干吗|(?:干|忙|做|搞|弄)了?(?:些|点)?(?:什么|啥|嘛|哪些)(?:事情?)?)(?:来着|吗|么|呢|呀|啊|没有?|不)*$',
+    'i'
+  ),
+  new RegExp(
+    `^(?:那么?|请问|momo)*(?:你|momo)?还?${asking}?我(?:最近)?的?近况(?:是什么|是啥|怎么样|如何)?(?:来着|吗|么|呢|呀|啊)*$`,
+    'i'
+  )
+];
+const recentLifeEnglish =
+  /^(?:(?:so|and|hey|hi|momo|(?:do|can) you (?:still )?(?:know|remember|recall|guess|tell me)|tell me|remind me) )*what (?:(?:have i|i(?:['’]ve| have)) been (?:up to|doing|busy with|working on)(?: lately| recently| these days)?|(?:am i|i(?:['’]m| am)) (?:up to|doing|busy with|working on) (?:lately|recently|these days|at the moment|nowadays))$/i;
+export const asksRecentLife = (input: string) =>
+  input
+    .normalize('NFKC')
+    .split(/[。!?;,~\n]|\.+(?=\s|$)/)
+    .map(part => part.trim())
+    .some(
+      part =>
+        part.length <= 60 &&
+        (recentLifeEnglish.test(part) || recentLife.some(rule => rule.test(part.replace(/\s+/g, ''))))
+    );
 
 // “我是…” introduces a job or a role far more often than a name. Accept only a nickname shape, minus common words.
 const nickname =

@@ -251,6 +251,44 @@ test('102.8 · 找到工作即结束求职近况，没有记录时不留痕，�
   assert.doesNotMatch(JSON.stringify(prompts.at(-1).context), /正在求职/);
 });
 
+test('104.9 · 不点名话题问自己最近在忙什么，用上仍有效的找房和求职近况', async t => {
+  const { a, send, take, finish, prompts, provider, toggle, clock, erase } = await setup(t);
+  provider.localModel = 'test';
+  const record = async (text: string) => finish(await take((await send(text)).job));
+  const ask = async (text = '你知道我最近在干什么吗？', id?: string) => {
+    const { turn } = await send(text, id ?? (await a.create()));
+    const [row] = await a.query(sql`select context_sources,used_keys from turns where id=${turn.id}`);
+    return { context: prompts.at(-1).context, sources: row.context_sources, keys: row.used_keys };
+  };
+  // Nothing on record: the reply is left to the model, without a line about searches nobody mentioned.
+  assert.deepEqual(await ask(), { context: [], sources: [], keys: [] });
+  await record('我住在苏州');
+  await record('我最近在找房');
+  const [{ source_no }] = await a.query(sql`select source_no from memory_items where key='housing'`);
+  assert.deepEqual(await ask(), { context: ['你提过自己正在找房。'], sources: [source_no], keys: ['housing'] });
+  assert.deepEqual((await ask('What have I been up to lately?')).context, ['You said you are looking for a home.']);
+  assert.deepEqual((await ask('你最近在忙什么？')).context, []);
+  await record('我在找新工作');
+  assert.deepEqual((await ask()).context, ['你提过自己正在找房。', '你提过自己正在求职。']);
+  await record('我找到工作了');
+  assert.deepEqual((await ask()).context, ['你提过自己正在找房。']);
+  // Forgetting the search also removes the replies that used it.
+  const id = await a.create();
+  await ask(undefined, id);
+  await erase('housing');
+  assert.equal((await a.history(id)).replies.length, 0);
+  assert.deepEqual((await ask()).context, []);
+  await record('我最近在找房');
+  clock.setTime(+clock + 30 * day);
+  assert.deepEqual((await ask()).context, []);
+  // With memory off only this conversation counts.
+  await toggle(false);
+  const here = await a.create();
+  await send('我在找工作', here);
+  assert.deepEqual((await ask(undefined, here)).context, ['你提过自己正在求职。']);
+  assert.deepEqual((await ask()).context, []);
+});
+
 async function deliverExport(ctx?, actor?) {
   const { worker, take, clock } = ctx;
   const receipt = await (await actor.request('/exports', 'POST')).json();

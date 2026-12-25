@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { localReply, proposals } from '../dist/index.js';
+import { asksForRecord, asksRecentLife, localReply, proposals } from '../dist/index.js';
 import {
   preferenceQuestions,
   companionFavoriteColorQuestion,
@@ -529,3 +529,40 @@ test('102 · 超长的重复字不会拖慢事实和情绪规则', () => {
     expect(performance.now() - start).toBeLessThan(1000);
   }
 });
+
+test.each([
+  '我最近在干什么',
+  '你知道我最近在干什么吗？',
+  '你还记得我最近在忙什么吗',
+  '我最近在干嘛',
+  '我最近在干吗？',
+  '最近我都在忙些什么呀',
+  '那我这阵子到底在忙啥～',
+  '猜猜我现在在忙什么',
+  '我有没有跟你说过我最近在做什么',
+  '你知道我的近况吗',
+  '嗨，你知道我最近在忙什么事情吗？',
+  'What have I been up to lately?',
+  'Do you remember what I’ve been busy with?',
+  'what am I working on these days'
+])('104.9 · 没点名话题也认得出在问自己的近况 %s', text => {
+  expect(asksRecentLife(text)).toBe(true);
+  // A small model may label it a task, which drops every memory. The rules decide.
+  expect(asksForRecord(text)).toBe(true);
+});
+
+test.each([
+  '你最近在忙什么？',
+  '最近在干什么',
+  '我妈最近在忙什么',
+  '你知道我朋友最近在干什么吗',
+  '同事问我最近在忙什么',
+  '我都不知道我最近在忙什么',
+  '我最近干什么都没劲',
+  '我最近做什么好',
+  '我最近该做点什么',
+  '我到底在干什么啊',
+  '我最近在忙工作',
+  'What am I doing with my life?',
+  'What have you been up to?'
+])('104.9 · 问助手、问别人、求建议和感叹都不算 %s', text => expect(asksRecentLife(text)).toBe(false));

@@ -51,7 +51,7 @@
 | [MOMO-US-101 后台事件可重试且库内结果只生效一次](stories/memory/MOMO-US-101-outbox.md) | Critical | In Review | 4/7 | MOMO-US-001 | 2026-12-21 |
 | [MOMO-US-102 事实来源、更正与记忆开关](stories/memory/MOMO-US-102-fact-history.md) | High | In Review | 4/8 | MOMO-US-002、MOMO-US-101 | 2026-12-22 |
 | [MOMO-US-103 忘记、导出与删除传播](stories/memory/MOMO-US-103-deletion.md) | Critical | In Review | 0/8 | MOMO-US-102 | 2026-12-21 |
-| [MOMO-US-104 换个问法也能用上相关记忆](stories/memory/MOMO-US-104-context.md) | Critical | In Review | 3/8 | MOMO-US-102、MOMO-US-103 | 2026-12-22 |
+| [MOMO-US-104 换个问法也能用上相关记忆](stories/memory/MOMO-US-104-context.md) | Critical | In Review | 4/9 | MOMO-US-102、MOMO-US-103 | 2026-12-25 |
 | [MOMO-US-105 分清最早、上一次、指定日期和现在](stories/memory/MOMO-US-105-temporal-recall.md) | Critical | In Review | 6/7 | MOMO-US-102、MOMO-US-103 | 2026-12-22 |
 | [MOMO-US-106 对话后整理经历，用户确认记忆变化](stories/memory/MOMO-US-106-memory-review.md) | High | In Review | 1/6 | MOMO-US-101、MOMO-US-103、MOMO-US-104、MOMO-US-105 | 2026-12-21 |
 | [MOMO-US-107 纠正一次，确认后下次换种方式回应](stories/memory/MOMO-US-107-interaction.md) | High | In Review | 1/5 | MOMO-US-005、MOMO-US-101、MOMO-US-103 | 2026-12-21 |

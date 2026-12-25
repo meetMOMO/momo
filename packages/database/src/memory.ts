@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   activityQuestion,
+  asksRecentLife,
   cityDate,
   corrections,
   cues,
@@ -427,6 +428,8 @@ export async function buildContext(
   const questions = subject.split(/[。！？!?.；;\n]/);
   const topics = preferenceQuestions(subject);
   const requested = topics.comparison || factRequest.test(subject);
+  // “我最近在忙什么” is answered from what the user is in the middle of. It names no search of its own.
+  const recentLife = asksRecentLife(subject);
   let comparisonColor: string | null | undefined = topics.comparison ? null : undefined;
   if (topics.direct || (requested && (topics.preference || topics.taste) && !topics.broad && !topics.color)) {
     // Previous pairs can leak a color into a hobby suggestion or a hobby into a food request.
@@ -442,6 +445,18 @@ export async function buildContext(
         : key === 'preference'
           ? topics.preference
           : questions.find(part => cues[key].test(part));
+    if (!question && recentLife && (key === 'housing' || key === 'job')) {
+      const fact = facts.find(f => f.fact_key === key && f.active);
+      // Only a search that is still on. The user did not ask about the ones that ended or were never mentioned.
+      const value = enabled ? fact?.value : temporary.get(key);
+      if (!value) continue;
+      keys.add(key);
+      if (fact) sources.add(fact.source_no);
+      context.push(
+        en ? `You said you are looking for a ${key === 'housing' ? 'home' : 'job'}.` : `你提过自己${value}。`
+      );
+      continue;
+    }
     if (!question) continue;
     // A dated move without a time zone still needs clarification, even as a statement.
     const missingZone =
