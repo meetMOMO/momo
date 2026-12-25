@@ -20,6 +20,12 @@ import { babble } from './voice-sound.ts';
 // MOMO-US-602: the interface phones use, from the outside.
 const same = (id: string, status: 200 | 201 | 202, answer: unknown) => {
   const operation = operations.find(entry => entry.id === id)!;
+  // The document promises ISO 8601. The database's own spelling has a space in it, and not every client reads that.
+  JSON.stringify(answer, (key, value) => {
+    if (typeof value === 'string' && /^\d{4}-\d\d-\d\d.\d\d:/.test(value))
+      assert.equal(new Date(value).toISOString(), value, `${id} · ${key}`);
+    return value;
+  });
   return (operation.answers![status] as z.ZodType).parse(answer);
 };
 
@@ -67,8 +73,10 @@ test('602.1 · 实际的响应和文档写的一样', async t => {
   const audio = await call('GET', `/audio/${ticket.id}`);
   assert.equal(audio.headers.get('Content-Type'), 'audio/wav');
   assert.ok((await audio.arrayBuffer()).byteLength > 10_000);
-  const { facts } = await get('memory', '/memory');
+  assert.equal((await call('POST', '/people', { name: '小周', relation: 'friend' })).status, 201);
+  const { facts, candidates } = await get('memory', '/memory');
   assert.equal(facts[0].value, '成都');
+  assert.ok(candidates.some((item: any) => item.kind === 'person'));
   for (const [name, path] of [
     ['logins', '/sessions'],
     ['conversations', '/conversations'],

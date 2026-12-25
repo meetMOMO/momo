@@ -19,5 +19,31 @@ export default defineConfig(
   {
     files: ['**/tests/**/*.ts', 'apps/admin/browser/**/*.ts', 'apps/web/browser/**/*.ts', 'apps/web/e2e/**/*.ts'],
     rules: { '@typescript-eslint/no-explicit-any': 'off' }
+  },
+  // The phone app runs in Hermes, which has no such functions. They pass the types and the tests, which run in Node, and
+  // then close the app.
+  {
+    files: ['apps/mobile/{app,src,modules}/**/*.{ts,tsx}', 'packages/{contract,wording}/src/**/*.ts'],
+    rules: {
+      'no-restricted-properties': [
+        'error',
+        ...['toSorted', 'fromAsync', 'getOrInsert', 'getOrInsertComputed', 'toBase64', 'fromBase64', 'toHex', 'fromHex']
+          .concat(['ListFormat', 'PluralRules', 'RelativeTimeFormat', 'DisplayNames', 'Segmenter', 'DurationFormat'])
+          .map(property => ({ property, message: '手机的 JS 引擎（Hermes）没有它，运行到这里 App 会崩溃。' }))
+      ],
+      'no-restricted-globals': ['error', { name: 'structuredClone', message: '手机的 JS 引擎（Hermes）没有它。' }],
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'expo-router',
+              importNames: ['useFocusEffect'],
+              message: '登录后的第一页收不到它等的事件，会一直转圈。用 src/ui.tsx 的 useInFront。'
+            }
+          ]
+        }
+      ]
+    }
   }
 );

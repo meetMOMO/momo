@@ -11,7 +11,7 @@ import time
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-from turns import Dropped, Turns
+from turns import Dropped, Nameless, Turns
 
 MODEL = "Qwen3-ASR-1.7B"
 REPOSITORY = "Qwen/" + MODEL
@@ -222,7 +222,7 @@ def load(directory, limit_text):
     return models, f"显存上限 {limit} MiB，试识别后占用 {used} MiB，另给驱动留了 {DRIVER_MIB} MiB。"
 
 
-class Server(ThreadingHTTPServer):
+class Server(Nameless, ThreadingHTTPServer):
     # One thread for each request, so the health check never stands in line.
     daemon_threads = True
     request_queue_size = 64

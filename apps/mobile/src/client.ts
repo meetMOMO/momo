@@ -20,6 +20,9 @@ export class Failure extends Error {
   }
 }
 const offline = () => new Failure('offline', true);
+// What a page says about anything that went wrong. Without an answer of the server's it was this phone, such as a safe
+// storage that refuses, and a button that then does nothing looks broken.
+export const told = (error: unknown) => (error instanceof Failure ? error : new Failure('device', true));
 // A token is exchanged a little before it ends, so that a call or a stream never starts with one that is over.
 const earlyMs = 60_000;
 // A network that is there but passes nothing never says so. Until the answer begins, not until it is complete.

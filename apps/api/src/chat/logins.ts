@@ -1,5 +1,5 @@
 import { sign, verify } from 'hono/jwt';
-import { asUser, sql, type Database, type Transaction } from '@meetmomo/momo-database';
+import { asUser, iso, sql, type Database, type Transaction } from '@meetmomo/momo-database';
 import { uuid, type AppTokens, type LoginRecord } from '@meetmomo/momo-contract';
 import { authorized, Denied, lockAccount, type Session } from './store.js';
 
@@ -106,7 +106,7 @@ export const listLogins = (db: Database, s: Session) =>
           sql`select id,client,name,created_at,last_used,id=${s.id} as current from login_sessions
             where user_id=${s.user} and expires>clock_timestamp() order by id=${s.id} desc,last_used desc,id`
         )
-      ).rows,
+      ).rows.map(row => ({ ...row, created_at: iso(row.created_at), last_used: iso(row.last_used) })),
     'share'
   );
 export const renameLogin = (db: Database, s: Session, id: string, name: string) =>

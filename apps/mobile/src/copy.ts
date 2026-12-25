@@ -6,6 +6,7 @@ export type AppCopy = {
   failures: Record<
     | 'offline'
     | 'busy'
+    | 'device'
     | 'refused'
     | 'signed_out'
     | 'wrong_password'
@@ -21,6 +22,7 @@ export type AppCopy = {
     string
   >;
   outdated: { title: string; text: string };
+  broken: { title: string; text: string };
   unsent: string;
   retry: string;
   remove: string;
@@ -73,6 +75,7 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
     failures: {
       offline: '连不上服务器。请检查网络，再试一次。',
       busy: '服务器正忙，过一会儿再试。',
+      device: '这台手机上出了点问题，没有成功。请关掉 App 重新打开，再试一次。',
       refused: '没有成功。请更新 App，或者在网页上操作。',
       signed_out: '登录已经失效，请重新登录。',
       wrong_password: '账号或口令不对。',
@@ -90,6 +93,10 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
       title: '请更新 App',
       text: '这个版本已经不能用了。请安装新版，你的对话和记忆都在服务器上，不会丢。给你发安装包的人有新版本。'
     },
+    broken: {
+      title: '这一页出了点问题',
+      text: '你的对话和记忆都在服务器上，不会丢。请再试一次，还不行就关掉 App 重新打开。'
+    },
     unsent: '没发出去，字还在下面。再点一次发送，不会发成两条。',
     retry: '再试一次',
     remove: phoneNames['zh-CN'].remove,
@@ -98,7 +105,7 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
       reply: service => `${service}：写回复。你的消息、最近几轮对话和用得上的记忆会发给它。`,
       input: service => `${service}：把你说的话转成文字。只在你通话时，录音会发给它。`,
       speech: service => `${service}：把回复念出来。只在你打开朗读以后，回复的文字会发给它。`,
-      more: '它们会按自己的规则保留收到的内容，Momo 删不掉那一份。'
+      more: '外部服务会按自己的规则保留收到的内容，Momo 删不掉那一份。'
     },
     loginIntro: '用已有的账号登录。账号、对话和记忆都存在 Momo 的服务器上，这台手机不保存聊天内容。',
     reconnecting: '网络断了，正在重连…',
@@ -198,6 +205,7 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
     failures: {
       offline: 'Cannot reach the server. Check your connection and try again.',
       busy: 'The server is busy. Try again in a while.',
+      device: 'Something went wrong on this phone. Close the app, open it again and try once more.',
       refused: 'That did not work. Update the app, or do it on the page.',
       signed_out: 'Your login has ended. Please log in again.',
       wrong_password: 'The account or the password is wrong.',
@@ -217,6 +225,10 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
       title: 'Please update the app',
       text: 'This version no longer works. Install the new one. Your conversations and memory are on the server and stay there. Whoever sent you the app has the new version.'
     },
+    broken: {
+      title: 'Something went wrong on this page',
+      text: 'Your conversations and memory are safe on the server. Try again. If it happens again, close the app and open it once more.'
+    },
     unsent: 'Not sent. Your text is still below. Tap Send again, it will not be sent twice.',
     retry: 'Try again',
     remove: phoneNames.en.remove,
@@ -227,7 +239,7 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
       input: service => `${service} turns what you say into text. It receives recordings, and only during your calls.`,
       speech: service =>
         `${service} reads replies aloud. It receives the text of replies, and only once you turn reading aloud on.`,
-      more: 'They keep what they receive under their own rules, and Momo cannot delete that copy.'
+      more: 'Outside services keep what they receive under their own rules, and Momo cannot delete that copy.'
     },
     loginIntro:
       'Log in with the account you have. Your account, conversations and memory are on Momo’s server. This phone keeps none of the chat.',

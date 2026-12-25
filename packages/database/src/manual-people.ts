@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import { personLabelAllowed, personProfileAllowed } from '@meetmomo/momo-core';
 import type { PersonEdit, PersonRecord, RelationType } from '@meetmomo/momo-contract';
 import type { Transaction } from './index.js';
+import { iso } from './time.js';
 
 type ManualRow = {
   id: string;
@@ -42,7 +43,7 @@ export async function manualPeople(tx: Transaction, user: string): Promise<Manua
     state: row.state,
     proposal: record(row),
     revision: row.revision,
-    created_at: row.created_at
+    created_at: iso(row.created_at)
   }));
 }
 

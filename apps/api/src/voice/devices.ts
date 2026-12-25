@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { upgradeWebSocket } from '@hono/node-server';
 import { getConnInfo } from '@hono/node-server/conninfo';
 import { replyLanguage } from '@meetmomo/momo-core';
-import { sql, type Transaction } from '@meetmomo/momo-database';
+import { iso, sql, type Transaction } from '@meetmomo/momo-database';
 import type { DeviceBinding, DeviceRecord, Devices, DeviceSettings } from '@meetmomo/momo-contract';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
 import { requireAdmission, type Engine } from '../chat/engine.js';
@@ -179,7 +179,7 @@ export function deviceRoom(engine: Engine, setup: DeviceSetup, shelf: NoticeShel
             await tx.execute<DeviceRecord>(sql`select d.id,l.name,d.board,d.firmware,d.bound_at,l.last_used,d.recall,d.remember,
               d.heard_by is distinct from ${receiver ?? null} as outdated
               from devices d join login_sessions l on l.id=d.id where d.user_id=${s.user} order by d.bound_at,d.id`)
-          ).rows
+          ).rows.map(row => ({ ...row, bound_at: iso(row.bound_at), last_used: iso(row.last_used) }))
         }),
         'share'
       );

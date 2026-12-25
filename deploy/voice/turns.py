@@ -4,10 +4,21 @@ import contextlib
 import threading
 import time
 from collections import deque
+from socketserver import TCPServer
 
 LIMIT_SECONDS = 30
 # Each one holds up to 90 seconds of samples, close to 6 MB, while it waits.
 ROOM = 32
+
+
+class Nameless:
+    """Goes in front of a server from http.server, which looks up a name for its address when it starts.
+
+    Nothing uses the name, and on a Mac at GitHub the lookup takes 35 seconds."""
+
+    def server_bind(self):
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address
 
 
 class Dropped(Exception):

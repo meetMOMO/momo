@@ -1,6 +1,6 @@
 import type { History, Reply } from '@meetmomo/momo-contract';
 import { messageForDraft, reconcileDraft, type Draft } from '@meetmomo/momo-wording';
-import { Failure, type Client } from './client.ts';
+import { Failure, told, type Client } from './client.ts';
 import { follow, type Marks } from './events.ts';
 
 // One conversation as it is shown (MOMO-US-611). What was said lives in memory only and is read again from the server.
@@ -85,7 +85,10 @@ export function openConversation(client: Client, id: string, box: DraftBox, acco
     return reading;
   }
   function failed(error: unknown) {
-    if (!(error instanceof Failure)) throw error;
+    if (!(error instanceof Failure)) {
+      show({ problem: told(error) });
+      throw error;
+    }
     if (error.code === 'not_found') {
       void box.write(id).catch(() => {});
       show({ removed: true, replies: [], pending: [], draft: empty });

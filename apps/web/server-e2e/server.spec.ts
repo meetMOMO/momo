@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { devices, expect, test, type Page } from '@playwright/test';
 import { forbidden } from './forbidden';
 import type { Voices } from '@meetmomo/momo-contract';
 import { mockServer } from './mock';
@@ -47,6 +47,36 @@ test('AC4 · dist-server holds the chat page and its icon, and none of the devel
   for (const text of ['Cloudflare Pages', '/review/', '开发环境', 'probe.json', 'synthetic-a'])
     expect(code, text).not.toContain(text);
   expect(code).toContain('<title>Momo</title>');
+});
+
+test('607 · 电脑浏览器能把它装成一个独立窗口的 App，部署配置放行了它要的每个文件', async ({ page }) => {
+  await mockServer(page);
+  await page.goto('/');
+  await expect(page.locator('.login-panel')).toBeVisible();
+  const devtools = await page.context().newCDPSession(page);
+  const { url, errors } = await devtools.send('Page.getAppManifest');
+  expect(new URL(url).pathname).toBe('/manifest.webmanifest');
+  expect(errors).toEqual([]);
+  // The browser itself says what keeps it from offering to install the page.
+  expect((await devtools.send('Page.getInstallabilityErrors')).installabilityErrors).toEqual([]);
+  const manifest = JSON.parse(readFileSync(new URL('manifest.webmanifest', dist), 'utf8')) as {
+    display: string;
+    description: string;
+    icons: { src: string; sizes: string }[];
+  };
+  expect(manifest.display).toBe('standalone');
+  expect(manifest.description).toContain('AI');
+  const site = readFileSync(new URL('../../../deploy/server/Caddyfile', import.meta.url), 'utf8');
+  expect(site).toContain("manifest-src 'self'");
+  const served = /^\t@icon path (.+)$/m.exec(site)?.[1]?.split(' ') ?? [];
+  const needed = [...new Set(manifest.icons.map(icon => icon.src))];
+  expect(served.toSorted()).toEqual(['/momo.svg', '/manifest.webmanifest', ...needed].toSorted());
+  for (const path of served) expect(existsSync(new URL(`.${path}`, dist)), path).toBe(true);
+  // Each picture is as large as the manifest says.
+  for (const icon of manifest.icons) {
+    const picture = readFileSync(new URL(`.${icon.src}`, dist));
+    expect(`${picture.readUInt32BE(16)}x${picture.readUInt32BE(20)}`, icon.src).toBe(icon.sizes);
+  }
 });
 
 test('AC4 · the home page is the chat and every other address is not found, without calling the API', async ({
@@ -502,6 +532,32 @@ test('AC4 · the screens fit a phone', async ({ page }) => {
   await expect(page).toHaveURL(/\/c\/.+/);
   await expect(page.getByRole('button', { name: 'New conversation' })).toBeHidden();
   expect(state.conversations).toHaveLength(2);
+});
+
+test('607 · 在手机上点进输入框，页面不会被放大', async ({ browser }) => {
+  // Safari zooms into a field with text under 16px. Playwright's own engine does not, so this checks the sizes.
+  const context = await browser.newContext({ ...devices['iPhone 15'], locale: 'zh-CN' });
+  const page = await context.newPage();
+  const state = await mockServer(page);
+  const small = async () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('input, select, textarea')]
+        .filter(field => !(field instanceof HTMLInputElement && /checkbox|radio|range/.test(field.type)))
+        .filter(field => parseFloat(getComputedStyle(field).fontSize) < 16)
+        .map(field => field.outerHTML.slice(0, 80))
+    );
+  await page.goto('/');
+  await expect(page.getByLabel('口令')).toBeVisible();
+  expect(await small()).toEqual([]);
+  Object.assign(state, { signedIn: true, onboarding: 'done' });
+  await page.goto('/');
+  await page.getByRole('button', { name: '会话与设置' }).click();
+  await expect(page.getByLabel('界面语言')).toBeVisible();
+  expect(await small()).toEqual([]);
+  await page.getByRole('button', { name: '新建会话' }).click();
+  await expect(page.locator('.composer textarea')).toBeVisible();
+  expect(await small()).toEqual([]);
+  await context.close();
 });
 
 test('AC5 · a send that may have been lost says what to do, without message numbers', async ({ page }) => {

@@ -35,13 +35,13 @@ export default function Welcome() {
     });
   if (elsewhere)
     return (
-      <Page>
+      <Page bare>
         <Words>{onboarding.resolved}</Words>
         <Button label={onboarding.hint.dismiss} onPress={() => router.replace('/')} />
       </Page>
     );
   return (
-    <Page>
+    <Page bare>
       <Words kind="title">{onboarding.title}</Words>
       <Words kind="note">{noticeFor(staff)}</Words>
       <Problem error={channels.error} retry={channels.reload} />

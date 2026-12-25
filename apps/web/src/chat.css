@@ -2874,3 +2874,10 @@ button.design-profile:hover {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+
+/* Installed on a phone the page reaches the bottom edge, where the bar for going home is. */
+@media (display-mode: standalone) and (hover: none) {
+  .chat-center > .thread-body {
+    padding-bottom: 26px;
+  }
+}

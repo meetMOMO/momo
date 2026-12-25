@@ -1,4 +1,4 @@
-from contextlib import closing, redirect_stderr
+from contextlib import ExitStack, closing, redirect_stderr
 from http.client import HTTPConnection
 from io import StringIO
 from pathlib import Path
@@ -199,9 +199,11 @@ sys.exit(cuda.run(options, Handler, lambda *_: (Chatty(), "替身。")))
 class LogTests(unittest.TestCase):
     def test_only_the_start_and_kinds_of_errors_are_logged_and_nothing_is_written(self):
         with TemporaryDirectory() as folder:
+            # Leaving `Popen` waits for the program to end, so it is killed first when something here goes wrong.
             with Popen([sys.executable, "-B", "-c", CHATTY, "0.0.0.0"], cwd=folder, stdout=PIPE, stderr=PIPE,
-                       env={"PYTHONPATH": str(HERE), "PYTHONUTF8": "1", "TMPDIR": folder}) as process:
-                self.addCleanup(process.kill)
+                       env={"PYTHONPATH": str(HERE), "PYTHONUTF8": "1", "TMPDIR": folder}) as process, \
+                    ExitStack() as cleanup:
+                cleanup.callback(process.kill)
                 started = process.stdout.readline().decode()
                 self.assertRegex(started, r"^语音识别已启动：0\.0\.0\.0:\d+，用了 0 秒。替身。\n$")
                 port = int(started.split("：")[1].split("，")[0].split(":")[1])

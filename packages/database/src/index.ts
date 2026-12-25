@@ -113,3 +113,4 @@ export * from './registration.js';
 export * from './understanding.js';
 export * from './manual-people.js';
 export * from './onboarding.js';
+export * from './time.js';

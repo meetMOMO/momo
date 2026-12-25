@@ -1,8 +1,9 @@
 import { File, Paths } from 'expo-file-system';
-import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
+  Channels,
   DeletionPlan,
   DeletionReceipt,
   ExportTicket,
@@ -19,8 +20,21 @@ import { client, erased, type Receipt } from '../../src/app.ts';
 import { Choices } from '../../src/choices.tsx';
 import { Failure } from '../../src/client.ts';
 import { Progress } from '../../src/progress.tsx';
+import { Receivers } from '../../src/receivers.tsx';
 import { memory as text, own, people as understanding } from '../../src/text.ts';
-import { Button, Card, Field, Page, Problem, Toggle, useLoaded, useWork, Waiting, Words } from '../../src/ui.tsx';
+import {
+  Button,
+  Card,
+  Field,
+  Page,
+  Problem,
+  Toggle,
+  useInFront,
+  useLoaded,
+  useWork,
+  Waiting,
+  Words
+} from '../../src/ui.tsx';
 
 type Action = 'confirm' | 'reject' | 'edit' | 'end' | 'withdraw';
 type Act = (item: MemoryProposal, action: Action, edit?: object) => void;
@@ -59,7 +73,7 @@ export default function Memory() {
   const [receipt, setReceipt] = useState<Receipt>();
   const [exporting, setExporting] = useState(false);
   // Proposals come a little after a conversation, so the page looks again while it is open.
-  useFocusEffect(
+  useInFront(
     useCallback(() => {
       const timer = setInterval(() => void reload(), 5000);
       return () => clearInterval(timer);
@@ -191,8 +205,8 @@ export default function Memory() {
           <Words kind="heading">{text.names.notes}</Words>
           <Words kind="note">{settings.notes.length ? text.notes.hint : text.notes.empty}</Words>
           {/* The one just kept, opened from the chat, comes first. */}
-          {settings.notes
-            .toSorted((a, b) => Number(b.id === opened) - Number(a.id === opened))
+          {[...settings.notes]
+            .sort((a, b) => Number(b.id === opened) - Number(a.id === opened))
             .map(note => (
               <NoteCard
                 key={`${note.id}/${note.revision}`}
@@ -580,6 +594,11 @@ function PersonCard({
   );
 }
 
+// Who else has a copy that is not deleted along with it (MOMO-US-613).
+function Outside() {
+  const { data } = useLoaded<Channels>('/channels');
+  return data ? <Receivers {...data.available} /> : <Words>{own.receivers.more}</Words>;
+}
 // What goes with it is listed before anything is deleted.
 function Deletion({
   plan,
@@ -600,7 +619,7 @@ function Deletion({
       <Words kind="title">{text.confirmDelete(plan.item ? text.oneItem : text.names[plan.key])}</Words>
       <Words>{text.planDescription(plan.facts ?? 0, plan.turns.length, plan.files ?? 0)}</Words>
       {all && <Words kind="danger">{text.accountDeletionWarning}</Words>}
-      {all && <Words>{own.receivers.more}</Words>}
+      {all && <Outside />}
       <Words kind="heading">{text.reviewSnippets(!all)}</Words>
       {plan.fragments.map(({ source, required, snippet }) => (
         <Toggle

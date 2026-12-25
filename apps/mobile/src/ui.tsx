@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useIsFocused } from 'expo-router';
+import { useCallback, useEffect, useRef, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -14,7 +15,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { client } from './app.ts';
-import { Failure } from './client.ts';
+import { Failure, told } from './client.ts';
 import { failed, own } from './text.ts';
 
 // The few pieces every screen is made of (MOMO-US-611). Text follows the system's size and nothing has a fixed height,
@@ -43,6 +44,9 @@ const dark: typeof light = {
 };
 export const useColors = () => (useColorScheme() === 'dark' ? dark : light);
 
+// What stays in place while the rest of the page scrolls. At the largest sizes of the system it would leave no room for
+// what it belongs to, so it grows up to here. Everything that scrolls has no limit.
+export const inPlace = { maxFontSizeMultiplier: 1.5 };
 type Kind = 'body' | 'title' | 'heading' | 'note' | 'danger';
 export function Words({ kind = 'body', style, ...rest }: TextProps & { kind?: Kind }) {
   const colors = useColors();
@@ -63,13 +67,15 @@ export function Button({
   onPress,
   kind = 'primary',
   disabled,
-  busy
+  busy,
+  maxFontSizeMultiplier
 }: {
   label: string;
   onPress: () => void;
   kind?: 'primary' | 'plain' | 'danger';
   disabled?: boolean;
   busy?: boolean;
+  maxFontSizeMultiplier?: number;
 }) {
   const colors = useColors();
   const filled = kind === 'primary';
@@ -87,11 +93,14 @@ export function Button({
         { opacity: disabled || busy ? 0.5 : pressed ? 0.8 : 1 }
       ]}
     >
-      <Text style={[styles.buttonText, { color }]}>{label}</Text>
+      <Text maxFontSizeMultiplier={maxFontSizeMultiplier} style={[styles.buttonText, { color }]}>
+        {label}
+      </Text>
     </Pressable>
   );
 }
-export function Field({ label, ...rest }: TextInputProps & { label: string }) {
+export type Typed = ComponentRef<typeof TextInput>;
+export function Field({ label, ...rest }: TextInputProps & { label: string; ref?: Ref<Typed> }) {
   const colors = useColors();
   return (
     <View style={styles.field}>
@@ -127,6 +136,8 @@ export function Toggle({
       <Switch
         accessibilityLabel={label}
         accessibilityHint={hint}
+        // React Native puts it at the top of the row unless told.
+        style={styles.middle}
         value={value}
         disabled={disabled}
         onValueChange={onChange}
@@ -138,18 +149,21 @@ export function Card({ children }: { children: ReactNode }) {
   const colors = useColors();
   return <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.line }]}>{children}</View>;
 }
-export function Page({ children }: { children: ReactNode }) {
+// A page without a title bar is `bare` and keeps clear of the status bar itself. Left to the system, the page would stay
+// moved up under it once the keyboard has been open.
+export function Page({ children, bare }: { children: ReactNode; bare?: boolean }) {
   const colors = useColors();
-  const { bottom, left, right } = useSafeAreaInsets();
+  const { top, bottom, left, right } = useSafeAreaInsets();
   return (
     <ScrollView
       style={{ backgroundColor: colors.page }}
-      contentInsetAdjustmentBehavior="automatic"
+      contentInsetAdjustmentBehavior={bare ? 'never' : 'automatic'}
       automaticallyAdjustKeyboardInsets
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={[
         styles.page,
-        { paddingBottom: 24 + bottom, paddingLeft: 16 + left, paddingRight: 16 + right }
+        { paddingBottom: 24 + bottom, paddingLeft: 16 + left, paddingRight: 16 + right },
+        bare && { paddingTop: 16 + top }
       ]}
     >
       {children}
@@ -181,14 +195,21 @@ export function useWork() {
       await work();
       return true;
     } catch (error) {
+      if (shown.current) setError(told(error));
+      // A fault of this app's own is said too, and still reaches the developer.
       if (!(error instanceof Failure)) throw error;
-      if (shown.current) setError(error);
       return false;
     } finally {
       if (shown.current) setBusy(false);
     }
   }, []);
   return { busy, error, run };
+}
+// What a page does while it is the one in front. `effect` has to stay the same between renders. The router's own
+// useFocusEffect waits for an event that never comes to the first page after a login, which then loads forever.
+export function useInFront(effect: () => void | (() => void)) {
+  const inFront = useIsFocused();
+  useEffect(() => (inFront ? effect() : undefined), [inFront, effect]);
 }
 // What a page shows, read when it opens and again on request. Nothing of it is kept.
 export function useLoaded<T>(path: string) {
@@ -202,8 +223,8 @@ export function useLoaded<T>(path: string) {
           setError(undefined);
         },
         (reason: unknown) => {
+          setError(told(reason));
           if (!(reason instanceof Failure)) throw reason;
-          setError(reason);
         }
       ),
     [path]
@@ -231,6 +252,7 @@ const styles = StyleSheet.create({
   input: { fontSize: 16, minHeight: 48, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10 },
   toggle: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 48 },
   grow: { flex: 1, gap: 2 },
+  middle: { alignSelf: 'center' },
   card: { borderWidth: 1, borderRadius: 16, padding: 16, gap: 12 },
   page: { padding: 16, gap: 16 },
   waiting: { padding: 24 }

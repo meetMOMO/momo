@@ -22,7 +22,7 @@ test('求助提示里的电话能点，年份和日期不能', () => {
   const phones = (text: string) => phoneParts(text).flatMap(({ phone }) => phone ?? []);
   expect(phones('请拨打 12356，或者 400-161-9995。')).toEqual(['12356', '4001619995']);
   expect(phones('Call 988 now. From abroad: +86 10 8295 1332')).toEqual(['988', '+861082951332']);
-  expect(phones('2026-12-24 核对过，2026年，24 小时，12/24/2026')).toEqual([]);
+  expect(phones('2026-12-24 核对过，2026年，2026 年 12 月，24 小时，12/24/2026')).toEqual([]);
   const text = '拨打 110。';
   expect(
     phoneParts(text)

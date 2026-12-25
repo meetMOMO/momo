@@ -6,7 +6,7 @@ import { Button, Page, Words } from '../src/ui.tsx';
 export default function Deleted() {
   const { receipt } = useApp();
   return (
-    <Page>
+    <Page bare>
       <Words kind="title">{own.deleted.title}</Words>
       <Words>{own.deleted.text}</Words>
       {receipt && <Progress receipt={receipt} />}

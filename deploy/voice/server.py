@@ -18,7 +18,7 @@ import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-from turns import Dropped
+from turns import Dropped, Nameless
 
 SPEAKER_MODEL = {
     "campplus": "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",
@@ -160,6 +160,10 @@ def wav_header(rate):
         b"RIFF", 0xFFFFFFFF, b"WAVE", b"fmt ", 16, 1, 1,
         rate, rate * 4, 4, 32, b"data", 0xFFFFFFFF,
     )
+
+
+class LocalServer(Nameless, HTTPServer):
+    pass
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -356,7 +360,7 @@ def main():
     models = Models(options.models, options.input, options.speech, options.speaker_model)
     print("coldStartMs", round((time.perf_counter() - start) * 1000))
     # Keep a single owner of the MLX stream. Concurrent requests wait in arrival order.
-    with HTTPServer((options.host, options.port), Handler) as server:
+    with LocalServer((options.host, options.port), Handler) as server:
         server.models = models
         print(f"Momo local voice ready on {options.host}:{server.server_port}", flush=True)
         # Suppress library diagnostics during inference, including traces with request data.
