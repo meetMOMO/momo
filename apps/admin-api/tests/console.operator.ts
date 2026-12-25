@@ -563,8 +563,7 @@ test('506 · 状态、重跑、停用和恢复', async t => {
 test('507 · 用量、反馈、删除进度和设置', async t => {
   const prices = new Map([
     ['qwen-test', { input: 2, output: 4 }],
-    // Not a name the chat tests use. Their calls are in the same database.
-    ['speech-priced', { input: 3, output: 3 }]
+    ['speech-test', { input: 3, output: 3 }]
   ]);
   const { signIn, user } = site(t, { prices });
   const admin = await signIn('admin');
@@ -574,7 +573,7 @@ test('507 · 用量、反馈、删除进度和设置', async t => {
       values (gen_random_uuid(),${someone.id},${crypto.randomUUID()},${purpose},${version},${outcome},${input},${output},${characters},'Asia/Shanghai','2026-12-24',1,now())`);
   await add('generation', 'aliyun/qwen-test/primary', 'success', 1000, 500, null);
   await add('generation', 'aliyun/qwen-test/primary', 'unknown', null, null, null);
-  await add('speech', 'minimax/speech-priced/x', 'success', null, null, 200);
+  await add('speech', 'minimax/speech-test/x', 'success', null, null, 200);
   await add('speech', 'minimax/other-test/x', 'success', null, null, 200);
   const { rows: usage, priced } = (await admin('/usage')).body;
   const of = (model: string) => usage.find((row: any) => row.model.includes(model));
@@ -583,7 +582,7 @@ test('507 · 用量、反馈、删除进度和设置', async t => {
     [of('qwen-test').calls, of('qwen-test').unknown, of('qwen-test').input_tokens, of('qwen-test').cost],
     [1, 1, 1000, 0.004]
   );
-  assert.equal(of('speech-priced').cost, 0.06);
+  assert.equal(of('speech-test').cost, 0.06);
   assert.equal(of('other-test').cost, null);
 
   const before = (await admin('/settings')).body;

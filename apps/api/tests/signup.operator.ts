@@ -25,11 +25,7 @@ const used = async (id: string) => (await rows(sql`select used from admin.invita
 const newName = () => `u${randomUUID().slice(0, 12)}`;
 const today = new Date('2026-12-24T04:00:00Z');
 
-test.after(async () => {
-  // The console tests come next, in the same database.
-  await setSwitch('registration', false);
-  await operator.$client.end();
-});
+test.after(() => operator.$client.end());
 
 function site(t: TestContext, { signup = true, pool = 4 }: { signup?: boolean | (() => boolean); pool?: number } = {}) {
   const db = connect(process.env.DATABASE_URL, pool);
