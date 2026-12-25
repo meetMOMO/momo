@@ -10,9 +10,8 @@ import sys
 import time
 from http.server import ThreadingHTTPServer
 from pathlib import Path
-from socketserver import TCPServer
 
-from turns import Dropped, Turns
+from turns import Dropped, Nameless, Turns
 
 MODEL = "Qwen3-ASR-1.7B"
 REPOSITORY = "Qwen/" + MODEL
@@ -223,15 +222,10 @@ def load(directory, limit_text):
     return models, f"显存上限 {limit} MiB，试识别后占用 {used} MiB，另给驱动留了 {DRIVER_MIB} MiB。"
 
 
-class Server(ThreadingHTTPServer):
+class Server(Nameless, ThreadingHTTPServer):
     # One thread for each request, so the health check never stands in line.
     daemon_threads = True
     request_queue_size = 64
-
-    def server_bind(self):
-        # HTTPServer also looks up a name for the address. Nothing uses it, and on some machines it takes many seconds.
-        TCPServer.server_bind(self)
-        self.server_name, self.server_port = self.server_address
 
     def handle_error(self, request, client_address):
         # Someone hanging up is no error. The rest is named without details.

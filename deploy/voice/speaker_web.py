@@ -10,7 +10,7 @@ import sys
 import wave
 from pathlib import Path
 
-from server import Handler, HTTPServer, Models, SPEAKER_MODEL
+from server import Handler, LocalServer, Models, SPEAKER_MODEL
 from speaker_trial import ENROLL, RATE, SELF, synthesize
 
 # The three enrollment prompts never appear in the call. All five call probes are new to this trial.
@@ -38,7 +38,7 @@ def main():
     if len(sys.argv) != 2 or sys.argv[1] not in SPEAKER_MODEL or os.environ.get("MOMO_TEST_SPEAKER_WEB") != sys.argv[1]:
         raise SystemExit("Start from the opted-in browser spec")
     root = Path(os.getenv("MOMO_VOICE_MODELS", Path.home() / ".cache/momo-voice"))
-    with HTTPServer(("127.0.0.1", 0), Handler) as http:
+    with LocalServer(("127.0.0.1", 0), Handler) as http:
         http.models = Models(root, True, None, speaker=sys.argv[1])
         prompts = [(SELF, text) for text in ENROLL] + list(CALL)
         with os.fdopen(3, "w") as pipe:

@@ -11,7 +11,7 @@ import threading
 import unittest
 
 from score import CONFIGS, TONES, score
-from server import Handler, HTTPServer, InvalidSpeakerAudio, Models, SPEAKER_MODEL, main, pcm32
+from server import Handler, InvalidSpeakerAudio, LocalServer, Models, SPEAKER_MODEL, main, pcm32
 
 
 class PcmTests(unittest.TestCase):
@@ -42,7 +42,7 @@ class SpeakerTests(unittest.TestCase):
                     Models(directory, False, None, speaker=model)
 
     def test_speaker_only_shutdown_does_not_import_mlx(self):
-        with patch("server.Models") as models, patch("server.HTTPServer") as http, \
+        with patch("server.Models") as models, patch("server.LocalServer") as http, \
                 patch("sys.argv", ["server.py", "--speaker-model", "campplus", "--port", "0"]), \
                 patch.dict("sys.modules", {"mlx": None}), redirect_stdout(StringIO()):
             models.return_value.asr = models.return_value.tts = None
@@ -79,7 +79,7 @@ class ReceiverTests(unittest.TestCase):
 
     def setUp(self):
         self.voices = []
-        self.server = HTTPServer(("127.0.0.1", 0), Handler)
+        self.server = LocalServer(("127.0.0.1", 0), Handler)
         self.server.models = self
         thread = threading.Thread(target=lambda: self.server.serve_forever(0.01))
         thread.start()
