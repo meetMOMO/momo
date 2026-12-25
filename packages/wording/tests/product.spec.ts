@@ -113,11 +113,11 @@ test('017.2 · 「撤回」只是不再用，聊天和记录都还在，只有�
 });
 
 test('017.2 · 入口不在手机聊天页上的，说清楚手机上在哪', () => {
-  // Only while the replies are stopped does the chat link there itself (MOMO-US-013 AC6). Then no answer is written.
+  // Only while the replies are stopped does the chat link there itself (MOMO-US-013 AC6, 510). Then no answer is written.
   const chat = read('apps/mobile/app/chat/[id].tsx');
-  const stopped = /\{account\?\.stopped === 'minor' && \([\s\S]*?\n {8}\)\}/;
+  const stopped = /\{account\?\.stopped && \([\s\S]*?\n {8}\)\}/;
   expect(chat).toMatch(stopped);
-  expect(chat.replace(stopped, '').replace(/^import .*$/gm, '')).not.toMatch(/settings\/help|protection/);
+  expect(chat.replace(stopped, '').replace(/^import [\s\S]*?;$/gm, '')).not.toMatch(/settings\/help|protection/);
   expect(read('apps/mobile/app/settings/index.tsx')).toMatch(/\.entry/);
   for (const key of ['complaint', 'unknown', 'retention', 'erase_chat', 'devices', 'password', 'logout'] as const) {
     expect(productAnswers('zh-CN', server)[key], key).toMatch(/手机 App 里/);

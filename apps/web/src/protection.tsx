@@ -4,10 +4,12 @@ import {
   complaintCategories,
   complaintKinds,
   protection,
+  stopAppeals,
   type ComplaintCategory,
   type ComplaintKind,
   type ComplaintReceipt,
-  type ComplaintRecord
+  type ComplaintRecord,
+  type StopReason
 } from '@meetmomo/momo-contract';
 import { api, localChat, RequestError } from './chat-api';
 import { fill } from './protection-notice';
@@ -28,8 +30,8 @@ export function ProtectionPanel({
   deleteData
 }: {
   language: UiLanguage;
-  // The replies are stopped, so an appeal against that is what the panel starts with (AC6).
-  stopped: boolean;
+  // Why the replies are stopped. An appeal against that is what the panel starts with (AC6).
+  stopped?: StopReason;
   expire: () => void;
   close: () => void;
   logout: () => void;
@@ -37,8 +39,9 @@ export function ProtectionPanel({
 }) {
   const text = protectionCopy[language].panel;
   const dialog = useRef<HTMLDialogElement>(null);
-  const [kind, setKind] = useState<ComplaintKind>(stopped ? 'appeal' : 'complaint');
-  const [category, setCategory] = useState<ComplaintCategory>(stopped ? 'age' : 'content');
+  const about = stopped && stopAppeals[stopped];
+  const [kind, setKind] = useState<ComplaintKind>(about ? 'appeal' : 'complaint');
+  const [category, setCategory] = useState<ComplaintCategory>(about ?? 'content');
   const [body, setBody] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<keyof typeof text.errors>();
@@ -131,7 +134,7 @@ export function ProtectionPanel({
               onChange={e => setCategory(e.target.value as ComplaintCategory)}
             >
               {complaintCategories
-                .filter(value => value !== 'age' || stopped)
+                .filter(value => value !== 'age' || about === 'age')
                 .map(value => (
                   <option key={value} value={value}>
                     {text.categories[value]}

@@ -72,7 +72,7 @@ export type Status = {
   }[];
   incidents: Incident[];
 };
-export type Incident = { id: string; channel: 'text' | 'speech'; cases: string[]; at: string };
+export type Incident = { id: string; channel: 'replies' | 'text' | 'speech'; cases: string[]; at: string };
 export type Accounts = {
   total: number;
   accounts: {
@@ -81,6 +81,7 @@ export type Accounts = {
     last_input: string | null;
     disabled: boolean;
     minor: boolean;
+    suspended: boolean;
     deleted: boolean;
     agreed: boolean;
     logins: number;

@@ -236,7 +236,7 @@ test('013.6 · 停止回复后说明一直在，聊天、输入和其他入口�
 }) => {
   const state = await mockServer(page);
   state.onboarding = 'done';
-  state.stopped = true;
+  state.stopped = 'minor';
   state.conversations.push({ id: '00000000-0000-4000-8000-000000000001', created_at: '2026-12-22T02:00:00Z' });
   await signIn(page);
   const notice = page.getByRole('status').filter({ hasText: '你说过自己未满 18 岁' });
@@ -263,6 +263,40 @@ test('013.6 · 停止回复后说明一直在，聊天、输入和其他入口�
   await expect(panel.getByRole('combobox', { name: '涉及' })).toHaveValue('content');
   await expect(panel.locator('option[value="age"]')).toHaveCount(0);
 });
+
+for (const reason of ['suspended', 'paused'] as const)
+  test(`510.5 · ${reason === 'paused' ? '服务暂停回复' : '账号停用'}时，页面写明还能做什么，历史、投诉和删除入口都在`, async ({
+    page
+  }) => {
+    const state = await mockServer(page);
+    state.onboarding = 'done';
+    state.stopped = reason;
+    state.conversations.push({ id: '00000000-0000-4000-8000-000000000001', created_at: '2026-12-22T02:00:00Z' });
+    state.replies.push({
+      reply_id: '10000000-0000-4000-8000-000000000009',
+      client_message_id: '20000000-0000-4000-8000-000000000009',
+      input: '停用前的话',
+      reply: '停用前的回复',
+      kind: 'normal'
+    });
+    await signIn(page);
+    const notice = page.locator('.stopped-notice');
+    await expect(notice).toContainText(reason === 'paused' ? '暂时停止回复' : '这个账号已停用');
+    await expect(notice).toContainText(/导出、删除和(?:投诉|申诉)照常能用/);
+    await expect(page.getByText('停用前的回复')).toBeVisible();
+    await page.getByLabel('消息', { exact: true }).fill('在吗');
+    await page.getByRole('button', { name: '发送', exact: true }).click();
+    await expect(page.getByText('现在不回复。')).toBeVisible();
+    const appeal = notice.getByRole('button', { name: '弄错了，我要申诉' });
+    await expect(appeal).toHaveCount(reason === 'paused' ? 0 : 1);
+    await (reason === 'paused' ? page.getByRole('button', { name: '投诉与退出' }) : appeal).click();
+    const panel = page.getByRole('dialog', { name: '投诉、申诉与退出' });
+    await expect(panel.getByRole('combobox', { name: '涉及' })).toHaveValue(
+      reason === 'paused' ? 'content' : 'account'
+    );
+    await expect(panel.locator('option[value="age"]')).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: '删除我的数据' })).toBeVisible();
+  });
 
 for (const language of ['zh-CN', 'en'] as const) {
   const zh = language === 'zh-CN';

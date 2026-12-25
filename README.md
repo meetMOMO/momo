@@ -208,7 +208,7 @@ sequenceDiagram
 - [ ] 验证年龄识别与未成年人保护、依赖风险干预、连续使用每超过 2 小时的提醒，以及特定极端情境的联络流程。
 - [ ] 复核个人信息处理与单独同意要求、第三方提供、数据出境、上线安全评估和报告、算法备案等事项。记录适用依据、负责人、办理期限和证据。
 
-前两项里用户看得见的部分已起草为[故事 013](requirements/stories/conversation/MOMO-US-013-user-protection.md)。小范围邀请时哪几项适用要问法务。故事 013 已按暂定参数实现常驻 AI 说明、导出标识、2 小时休息提醒、投诉与退出入口，聊天中自述未成年的处理方案已定但未开发，各项待负责人确认，真实用户入口保持关闭。
+前两项里用户看得见的部分已起草为[故事 013](requirements/stories/conversation/MOMO-US-013-user-protection.md)。小范围邀请时哪几项适用要问法务。故事 013 已按暂定参数实现常驻 AI 说明、导出标识、2 小时休息提醒、投诉与退出入口，聊天中自述未成年后会停止回复并可以申诉。[说「不聊了」就停下](requirements/stories/conversation/MOMO-US-015-leave-freely.md)和[停用时保留登录、导出、删除和投诉](requirements/stories/admin/MOMO-US-510-keep-rights.md)也已写好，各项待负责人确认，真实用户入口保持关闭。
 
 ## 5. 独立 Beta
 

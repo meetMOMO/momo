@@ -9,11 +9,14 @@ import {
   type TurnRow
 } from '@meetmomo/momo-database';
 import {
+  asksToStop,
   baseline,
   describe,
+  endsCall,
   saysMinor,
   unsavedSensitive,
   version,
+  type Halt,
   type Kind,
   type Screening,
   type Vad
@@ -56,6 +59,11 @@ export async function lockAccount(tx: Transaction, user: string, mode: LockMode 
   ).rows;
   if (!account) throw new Denied(401);
   return account;
+}
+// Why no answers are written now, if they are not (MOMO-US-510). A minor's messages have a kind of their own.
+export async function haltedBy(tx: Transaction, account: Pick<Account, 'suspended_at'>): Promise<Halt | undefined> {
+  if (account.suspended_at) return 'suspended';
+  return (await tx.execute(sql`select 1 where channel_available('replies')`)).rowCount ? undefined : 'paused';
 }
 export function authorized<T>(
   db: Database,
@@ -217,6 +225,9 @@ export async function register(
   await tx.execute(
     sql`update greetings set hidden_at=${at},body=null where user_id=${account.user_id} and sent_at is null and hidden_at is null`
   );
+  // MOMO-US-015: whoever says “不聊了” does not get the answers that were still being written. Help is never dropped.
+  if (kind !== 'crisis' && kind !== 'other' && asksToStop(input))
+    await cancelTurns(tx, account.user_id, conversationId);
   const timings = screenMs === undefined ? null : JSON.stringify({ screen: Math.max(0, Math.round(screenMs)) });
   const calendarTime = kind === 'normal' && account.memory && calendar?.zone ? calendar : undefined;
   const playback =
@@ -232,6 +243,18 @@ export async function register(
     sql`update conversations set revision=revision+1 where id=${conversationId} and user_id=${account.user_id}`
   );
   return { id, state: 'queued' };
+}
+
+// What was not answered yet: one message, or every ordinary one of a conversation. Whoever writes an answer to it finds
+// the claim gone and drops the draft.
+export async function cancelTurns(tx: Transaction, user: string, conversationId: string, client?: string) {
+  const changed = await tx.execute(
+    sql`update turns set state='cancelled',lease_until=null where user_id=${user} and conversation_id=${conversationId}
+      and state in ('queued','processing','paused') and ${client === undefined ? sql`kind='normal'` : sql`client_message_id=${client}`}`
+  );
+  if (changed.rowCount)
+    await tx.execute(sql`update conversations set revision=revision+1 where id=${conversationId} and user_id=${user}`);
+  return !!changed.rowCount;
 }
 
 // A separate delivery cursor lets safety responses overtake an unresolved normal turn without hiding its later result.
@@ -268,7 +291,9 @@ export async function read(
           ? { unsaved: true as const }
           : {}),
         // MOMO-US-115: what this reply kept, so the page can lead to it.
-        ...(account.memory && noted.length ? { noted } : {})
+        ...(account.memory && noted.length ? { noted } : {}),
+        // MOMO-US-015: a page that is listening stops after this one.
+        ...(row.kind !== 'crisis' && row.kind !== 'other' && endsCall(row.input) ? { leaving: true as const } : {})
       };
     })
   };

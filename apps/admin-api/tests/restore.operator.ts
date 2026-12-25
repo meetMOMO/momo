@@ -6,7 +6,7 @@ import { answered, browser, on, operator, rows, say, setSwitch, site } from './h
 
 // The backup is from the time of debugging: the switches are on, the old password and code are in it, and nobody has
 // been shut out yet. Everything that was tightened afterwards has to hold (MOMO-US-404, 501, 502, 505, 508, 509).
-test('404.7、501.8、502.7、505.4、508.4、509.4 · 恢复旧备份后，收紧的东西不会放回来', async t => {
+test('404.7、501.8、502.7、505.4、508.4、509.4、510.4 · 恢复旧备份后，收紧的东西不会放回来', async t => {
   const before = site(t);
   const admin = await before.signIn('admin');
   await setSwitch('debug', true);
@@ -29,6 +29,9 @@ test('404.7、501.8、502.7、505.4、508.4、509.4 · 恢复旧备份后，收�
   await say(cleared.page, '我今年15岁');
   assert.equal((await answered(cleared.id)).kind, 'minor');
   const young = await before.user();
+  // The same for an operator's stop (MOMO-US-510).
+  const [freed, halted] = [await before.user(), await before.user()];
+  await rows(sql`update accounts set suspended_at=now() where user_id=${freed.id}`);
   await before.close();
 
   const copy = `momo_restore_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
@@ -55,6 +58,8 @@ test('404.7、501.8、502.7、505.4、508.4、509.4 · 恢复旧备份后，收�
   assert.equal(recovered.status, 200, recovered.text);
   await live.execute(sql`update accounts set disabled_at=now() where user_id=${shut.id}`);
   await live.execute(sql`update accounts set minor_at=null where user_id=${cleared.id}`);
+  await live.execute(sql`update accounts set suspended_at=null where user_id=${freed.id}`);
+  await live.execute(sql`update accounts set suspended_at=now() where user_id=${halted.id}`);
   const chatting = after.page();
   await chatting('/login', { body: { user: young.name, password: young.password } });
   assert.equal((await say(chatting, '我还未成年')).sent.status, 202);
@@ -98,6 +103,12 @@ test('404.7、501.8、502.7、505.4、508.4、509.4 · 恢复旧备份后，收�
       sql`select user_id from accounts where minor_at is not null and user_id in (${cleared.id},${young.id},${gone.id})`
     ),
     [{ user_id: young.id }]
+  );
+  assert.deepEqual(
+    await found(
+      sql`select user_id from accounts where suspended_at is not null and user_id in (${freed.id},${halted.id})`
+    ),
+    [{ user_id: halted.id }]
   );
   const now = site(t, { database: copy });
   const login = (user: string, password: string) => now.page()('/login', { body: { user, password } });

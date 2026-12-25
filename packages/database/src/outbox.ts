@@ -26,7 +26,7 @@ export async function takeJob(db: Database, ttl = 20000, only?: string, admitted
   const [job] = (
     await db.execute<Job>(sql`
     update outbox set state='processing',claim_no=claim_no+1,lease_until=clock_timestamp()+${ttl}*interval '1 millisecond'
-    where id=(select id from outbox where operation<>'backup' and (operation in ('online','external') or (channel_available('text') and ${permitted})) and schema_version in (1,2) and ${only ? sql`id=${only}` : sql`true`} and
+    where id=(select id from outbox where operation<>'backup' and (operation in ('online','external') or (channel_available(case when operation='reflect' then 'replies' else 'text' end) and ${permitted})) and schema_version in (1,2) and ${only ? sql`id=${only}` : sql`true`} and
       ((state='queued' and due_at<=clock_timestamp()) or (state='processing' and lease_until<=clock_timestamp()))
       order by due_at,id limit 1 for update skip locked) returning *`)
   ).rows;
@@ -87,7 +87,8 @@ export function guardedJob<T>(db: Database, job: Job, work: (tx: Transaction) =>
       if (
         a.deleted_at ||
         a.data_version !== job.data_version ||
-        !(await tx.execute(sql`select 1 where channel_available('text')`)).rowCount
+        !(await tx.execute(sql`select 1 where channel_available(${job.operation === 'reflect' ? 'replies' : 'text'})`))
+          .rowCount
       )
         return;
       if (job.operation === 'memory' || job.operation === 'reflect') {
