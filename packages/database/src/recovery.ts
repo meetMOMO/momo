@@ -74,13 +74,17 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
     await tx.execute(sql`alter table deletions disable trigger record_erasure`);
     await tx.execute(sql`alter table relations disable trigger record_agent_color`);
     await tx.execute(sql`alter table accounts disable trigger record_disabled`);
+    await tx.execute(sql`alter table accounts disable trigger record_minor`);
     await tx.execute(sql`alter table local_credentials disable trigger record_credential`);
     await tx.execute(sql`alter table memory_items disable trigger record_corrected`);
     await tx.execute(sql`alter table memory_items disable trigger record_dropped`);
     for (const entry of changes) {
       const { op, data: d } = JSON.parse(entry.record);
       const user = d.user_id;
-      if (!user || !['erase', 'revoke', 'access', 'agent-color', 'credential', 'disabled', 'corrected'].includes(op))
+      if (
+        !user ||
+        !['erase', 'revoke', 'access', 'agent-color', 'credential', 'disabled', 'minor', 'corrected'].includes(op)
+      )
         throw Error('unsupported change');
       await tx.execute(sql`insert into recovery.journal values(${entry.seq},${entry.record},${entry.digest})`);
       // When it was opened is not in the register, so that stays unknown.
@@ -105,6 +109,8 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
         await replayCorrected(tx, d);
       } else if (op === 'disabled') {
         await tx.execute(sql`update accounts set disabled_at=${d.disabled_at} where user_id=${user}`);
+      } else if (op === 'minor') {
+        await tx.execute(sql`update accounts set minor_at=${d.minor_at} where user_id=${user} and deleted_at is null`);
       } else if (op === 'credential') {
         // The backup may hold an older password or recovery code. The newer one is not in the register, so neither
         // works any more: the account needs its recovery code or a temporary password (MOMO-US-502, 509).
@@ -201,7 +207,7 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
             sql`update conversations set revoked_at=now(),login_id=null,client=null,client_name=null where user_id=${user}`
           );
           await tx.execute(
-            sql`update accounts set deleted_at=now(),memory=false,reflection=false,events=false,people=false,traits=false,speech=false,speech_target=null,greeting=false,memory_version=memory_version+1,speech_version=speech_version+1,greeting_version=greeting_version+1,paused_at=null,last_input=null,timezone=null,region='unknown',greeting_start=null,onboarding=null,onboarding_at=null,memory_hint_at=null where user_id=${user}`
+            sql`update accounts set deleted_at=now(),memory=false,reflection=false,events=false,people=false,traits=false,speech=false,speech_target=null,greeting=false,memory_version=memory_version+1,speech_version=speech_version+1,greeting_version=greeting_version+1,paused_at=null,minor_at=null,last_input=null,timezone=null,region='unknown',greeting_start=null,onboarding=null,onboarding_at=null,memory_hint_at=null where user_id=${user}`
           );
         }
       }
@@ -224,6 +230,7 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
     await tx.execute(sql`alter table deletions enable trigger record_erasure`);
     await tx.execute(sql`alter table relations enable trigger record_agent_color`);
     await tx.execute(sql`alter table accounts enable trigger record_disabled`);
+    await tx.execute(sql`alter table accounts enable trigger record_minor`);
     await tx.execute(sql`alter table local_credentials enable trigger record_credential`);
     // What this finds left over belongs to the changes above, so the register ends where they do.
     await tx.execute(sql`select maintain_retention()`);

@@ -47,6 +47,8 @@ export async function putFeedback(
     )
   ).rows;
   if (!turn) return 'missing';
+  // That appeal is a complaint of its own, because its answer decides whether the replies start again (MOMO-US-013 AC6).
+  if (turn.kind === 'minor') return 'invalid';
   const appeal = turn.kind !== 'normal';
   if (appeal && (request.category !== 'inappropriate' || request.note !== undefined || request.improve))
     return 'invalid';

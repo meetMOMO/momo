@@ -169,6 +169,13 @@
       "when": 1798138490825,
       "tag": "0023_memory_lifecycle",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798173381306,
+      "tag": "0024_minor_stop",
+      "breakpoints": true
     }
   ]
 }
