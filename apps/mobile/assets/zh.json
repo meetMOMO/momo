@@ -1,1 +1,1 @@
-{ "NSMicrophoneUsageDescription": "和 Momo 通话时用麦克风听你说话。只在通话时使用，挂断就停。" }
+{ "ios": { "NSMicrophoneUsageDescription": "和 Momo 通话时用麦克风听你说话。只在通话时使用，挂断就停。" } }

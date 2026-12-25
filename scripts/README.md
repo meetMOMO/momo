@@ -53,7 +53,7 @@ pnpm dev              # 同一目标，持续输出日志
 
 **发送范围。** 当前消息、角色和相关获准事实用于生成。近期历史只取本会话同一接收方和模型的已审普通问答，最多 8 轮、合计 4000 字符，服务器版最多 20 轮、合计 12000 字符。生成和草稿审核使用同一目标，每次最多等待 60 秒。使用外部服务可能计费，不自动重试或改用其他服务。危机信号另走预设分流。只用虚构资料，勿开放开发端口。开发库保留消息，能管理该库或 Docker 的人员可读取记录。
 
-`/api/local` 只在 `momo` 开发栈和[服务器模式](#服务器模式)开放。`/chat` 仍使用模拟服务和独立登录信息。签名演练和评估不启用本机账号，Pages 静态构建不含两个聊天入口。`pnpm test:browser` 默认不调用真实模型，并跳过需要一次性栈的 account、feedback、onboarding、protection、text-only 五个规格。`pnpm test:browser:stack [规格名]` 新建临时项目，用[替身模型](../apps/web/browser/fake-model.mjs)答复，设置 `MOMO_TEST_STACK=1` 跑完整套件，结束后自动清理。端口默认取空闲端口，可用 `MOMO_WEB_PORT`、`MOMO_API_PORT` 指定；已设置的 `COMPOSE_FILE` 决定镜像标签。CI 在 `pnpm test:browser` 之后用它只跑这五个规格。加上 `MOMO_TEST_OLLAMA=1` 时改接本机 Ollama，只适合 `local.spec.ts` 和 `text-only.spec.ts`，不影响开发栈，见[独立构建复验](#独立构建复验)。以下命令按需运行，使用独立临时账号，结束时请求删除测试账号数据：
+`/api/local` 只在 `momo` 开发栈和[服务器模式](#服务器模式)开放。`/chat` 仍使用模拟服务和独立登录信息。签名演练和评估不启用本机账号，Pages 静态构建不含两个聊天入口。`pnpm test:browser` 默认不调用真实模型，并跳过需要一次性栈的 account、feedback、onboarding、protection、text-only 五个规格。`pnpm test:browser:stack [规格名]` 新建临时项目，用[替身模型](../apps/web/browser/fake-model.mjs)答复，设置 `MOMO_TEST_STACK=1` 跑完整套件，结束后自动清理。端口默认取空闲端口，可用 `MOMO_WEB_PORT`、`MOMO_API_PORT` 指定；已设置的 `COMPOSE_FILE` 决定镜像标签。CI 的 `browser (stack)` 任务用它只跑这五个规格。加上 `MOMO_TEST_OLLAMA=1` 时改接本机 Ollama，只适合 `local.spec.ts` 和 `text-only.spec.ts`，不影响开发栈，见[独立构建复验](#独立构建复验)。以下命令按需运行，使用独立临时账号，结束时请求删除测试账号数据：
 
 ```bash
 MOMO_TEST_OLLAMA=1 pnpm test:browser local.spec.ts
@@ -355,6 +355,24 @@ pnpm nx run @meetmomo/momo:audit-requirements
 | `pnpm clean`、`pnpm reset`                                 | [清理](clean.mjs)根目录的 dist、coverage 和各成员 dist，或通过 Nx 清理任务缓存与守护进程             |
 
 当本地 `main` 就是当前提交时，增量检查主要覆盖工作区改动。核对上一笔提交可用 `pnpm test-affected --base=HEAD~1`。在浅克隆或缺少比较基线时运行 `pnpm test-all`。
+
+## 托管 CI
+
+仓库公开后，GitHub 的标准机器不收费。每个任务各用一台干净的机器，同时开始，一项失败不影响看到其他项的结果。所有任务都不用密钥，从 fork 来的 PR 也能全部跑完。
+
+| 工作流                                            | 什么时候跑                          | 跑什么                                                                                                                                                                                                                                           |
+| ------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [CI](../.github/workflows/ci.yml)                 | 每个 PR、每次合入 `main`            | `pnpm test-all`，语音单元测试（Linux 和 macOS），容器里的数据库恢复、聊天、准入、备份恢复、隐私和[部署演练](server-drill.mjs)，手机 App 的代码对真实服务的[收发和通话](mobile-integration.mjs)，五组浏览器测试                                   |
+| [Mobile](../.github/workflows/mobile.yml)         | 改到手机 App 的 PR、每次合入 `main` | 用正式发布的步骤编译 iPhone 和安卓安装包，再用 [check-app](check-app.mjs) 检查。服务器地址是假的，证书用完就丢，做出来的包不能发                                                                                                                 |
+| [Nightly](../.github/workflows/nightly.yml)       | 每天 02:23（北京时间）              | 容量、200 轮评估、双 Worker 负载、合成语音、观测任务的重试和接管、100 组跨会话更正和遗忘、问候和语音的备份恢复、记忆投影、替身模型上的跨进程续聊，网页在 Safari 和 Firefox 内核上的表现，显卡语音镜像能不能构建。耗时长或受机器快慢影响，不拦 PR |
+| [CodeQL](../.github/workflows/codeql.yml)         | 每个 PR、每次合入 `main`、每周一    | 扫描 JavaScript、Python 和工作流里的安全漏洞。`main` 上的结果在 GitHub 的 Security › Code scanning，PR 里的结果谁都能看到                                                                                                                        |
+| [TestFlight](../.github/workflows/testflight.yml) | 每天 09:17（北京时间）              | [到期提醒](../docs/mobile-app.md#testflight-到期提醒)                                                                                                                                                                                            |
+
+- 合并前要求的检查只需选 `passed` 一项。CI 里除了 macOS 语音测试，都通过了它才通过。GitHub 的 macOS 机器有时排不上，所以不等那一项。
+- 公开仓库 60 天没有动静，GitHub 会停掉定时任务，要在 Actions 页面重新打开。
+- 浏览器测试失败时，在那次运行的页面底部下载 trace，用 `pnpm --dir apps/web exec playwright show-trace <文件>` 打开。
+- 真实模型、显卡、麦克风和真机不在这里测。需要 Ollama、MLX 或付费接口的用例会跳过，仍在本机运行。
+- 公开仓库的日志和附件谁都能看。测试只用虚构账号，不要在工作流里打印真实数据。
 
 ## 添加项目
 

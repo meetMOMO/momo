@@ -60,6 +60,8 @@ test('AC4 · the home page is the chat and every other address is not found, wit
     await page.goto(path);
     await expect(page.locator('.login-panel')).toBeVisible();
   }
+  // The panel can be there before the last request of the page is on its way.
+  await page.waitForLoadState('networkidle');
   const before = state.requests.length;
   const closed = [
     '/chat',

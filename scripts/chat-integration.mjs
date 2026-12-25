@@ -10,6 +10,29 @@ const compose = (...args) => execFileSync('docker', ['compose', '-p', name, ...a
 try {
   compose('up', '-d', '--wait', 'postgres', 'mock');
   compose('run', '--no-deps', '--rm', 'migrate');
+  // The console shows switches, usage and cases of everybody, so each of its suites gets a database that the suites
+  // before it have not used. Copied now, while nothing is connected to the original.
+  const consoleSuites = ['console', 'cases', 'restore', 'replay', 'memory'];
+  for (const suite of consoleSuites)
+    compose(
+      'exec',
+      '-T',
+      'postgres',
+      'psql',
+      '-X',
+      '-q',
+      '-v',
+      'ON_ERROR_STOP=1',
+      '-U',
+      'postgres',
+      '-c',
+      `CREATE DATABASE momo_${suite} TEMPLATE momo`,
+      // What is granted on the database itself is not copied, see deploy/local/init.sql.
+      '-c',
+      `GRANT CREATE ON DATABASE momo_${suite} TO momo_migrate`,
+      '-c',
+      `REVOKE TEMPORARY ON DATABASE momo_${suite} FROM PUBLIC`
+    );
   const runTests = files =>
     compose(
       'run',
@@ -45,6 +68,11 @@ try {
     'TEST_OPERATOR_URL=postgres://momo_migrate:local-migrate@postgres/momo',
     '-e',
     'TEST_WORKER_URL=postgres://momo_worker:local-worker@postgres/momo',
+    // The templates the owner fills in are not in the image.
+    ...['oncall', 'evaluation'].flatMap(name => [
+      '-v',
+      `${join(root, `deploy/server/${name}.example.json`)}:/momo/deploy/server/${name}.example.json:ro`
+    ]),
     'api',
     'node',
     '--test',
@@ -54,24 +82,28 @@ try {
     'apps/api/tests/signup.operator.ts'
   );
   // The console next to the chat service. Copying the database for a restore takes the superuser.
-  compose(
-    'run',
-    '--no-deps',
-    '--rm',
-    '-T',
-    '-e',
-    'TEST_OPERATOR_URL=postgres://postgres:local-admin@postgres/momo',
-    '-e',
-    'TEST_CONSOLE_URL=postgres://momo_console:local-console@postgres/momo',
-    '-e',
-    'TEST_WORKER_URL=postgres://momo_worker:local-worker@postgres/momo',
-    'api',
-    'node',
-    '--test',
-    '--test-concurrency=1',
-    '--test-timeout=60000',
-    ...['console', 'cases', 'restore', 'replay', 'memory'].map(name => `apps/admin-api/tests/${name}.operator.ts`)
-  );
+  for (const suite of consoleSuites) {
+    const url = (role, password) => `postgres://${role}:${password}@postgres/momo_${suite}`;
+    compose(
+      'run',
+      '--no-deps',
+      '--rm',
+      '-T',
+      '-e',
+      `DATABASE_URL=${url('momo_api', 'local-api')}`,
+      '-e',
+      `TEST_OPERATOR_URL=${url('postgres', 'local-admin')}`,
+      '-e',
+      `TEST_CONSOLE_URL=${url('momo_console', 'local-console')}`,
+      '-e',
+      `TEST_WORKER_URL=${url('momo_worker', 'local-worker')}`,
+      'api',
+      'node',
+      '--test',
+      '--test-timeout=60000',
+      `apps/admin-api/tests/${suite}.operator.ts`
+    );
+  }
   if (process.env.MOMO_TEST_OLLAMA === '1')
     compose(
       'run',
