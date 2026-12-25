@@ -75,7 +75,7 @@
 | [MOMO-US-013 AC#3](stories/conversation/MOMO-US-013-user-protection.md#验收标准) | 每满 2 小时提醒一次休息，不中断对话，不丢草稿。离开后重新计时，多久算中断由产品负责人确定并写入本故事 | ⚠️（须签字） |
 | [MOMO-US-013 AC#4](stories/conversation/MOMO-US-013-user-protection.md#验收标准) | 不作排他承诺，不挽留，不施压，鼓励现实中的联系。不据此生成用户标签或主动问候 | ⚠️（须签字） |
 | [MOMO-US-013 AC#5](stories/conversation/MOMO-US-013-user-protection.md#验收标准) | 两步内到达。提交后得到编号和处理时限说明，退出登录和删除数据的入口同样可达 | ⚠️（须签字） |
-| [MOMO-US-013 AC#6](stories/conversation/MOMO-US-013-user-protection.md#验收标准) | 按已确认的未成年人保护方案处理。方案确定前真实用户入口保持关闭 | ⬜（须签字） |
+| [MOMO-US-013 AC#6](stories/conversation/MOMO-US-013-user-protection.md#验收标准) | 按已确认的未成年人保护方案处理。方案确定前真实用户入口保持关闭 | ⚠️（须签字） |
 | [MOMO-US-014 AC#1](stories/conversation/MOMO-US-014-account-lifecycle.md#验收标准) | 提示重新登录，草稿保留。登录后回到原会话，消息不丢失，也不重复发送 | ⚠️（须签字） |
 | [MOMO-US-014 AC#2](stories/conversation/MOMO-US-014-account-lifecycle.md#验收标准) | 修改后另一个窗口的登录失效，旧口令不能再用。登出的窗口读不到任何内容，订阅中断 | ⚠️（须签字） |
 | [MOMO-US-014 AC#3](stories/conversation/MOMO-US-014-account-lifecycle.md#验收标准) | 有明确的找回办法，或明确告知无法找回以及数据会怎样处理。任何路径都不能在未验证身份时读到原账号的对话或记忆 | ⚠️（须签字） |

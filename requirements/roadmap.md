@@ -53,7 +53,7 @@
 - **备案。** 境内的服务器只用 IP 访问也要备案，合计最长约 22 个工作日。如果法务认为小范围邀请也算向公众提供，安全评估和算法备案要从第 4 阶段提前到这里。
 - **签字。** 按 [D-33](decisions.md#d-33-安全与隐私验收按控制域签字) 分 14 个控制域签，要等第 1 阶段固定版本。需求检查脚本要在那之前改好。
 - **有人接手。** 值班表、值班群、核对过的求助热线，并按 [011](stories/conversation/MOMO-US-011-safety-readiness.md) 和 [504](stories/admin/MOMO-US-504-crisis-cases.md) 演练。
-- **用户保护和账号。** [013](stories/conversation/MOMO-US-013-user-protection.md) 的未成年人处理，[014](stories/conversation/MOMO-US-014-account-lifecycle.md) 的账号找回。[法规对照](plans/2026-12-24-requirements-review.md#法规对照)里还有几处没有对应的验收项，要先请法务确认。
+- **用户保护和账号。** [013](stories/conversation/MOMO-US-013-user-protection.md) 的未成年人处理已经写完，还差具名人员复核。[014](stories/conversation/MOMO-US-014-account-lifecycle.md) 还差账号找回。[法规对照](plans/2026-12-24-requirements-review.md#法规对照)里还有几处没有对应的验收项，要先请法务确认。
 - **产品问题的固定答案。** [017](stories/conversation/MOMO-US-017-product-answers.md) 已写好，还要用真实模型测没认出来的问法，照着答案在网页上做一遍，并请具名人员签字。
 - **打开注册时自动核对。** 206 AC5 已实现。少了值班表、核对过的求助热线、36 小时内的异地备份或 409 的结论，新的注册就停下。
 
