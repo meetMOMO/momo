@@ -167,7 +167,14 @@ export function consoleRoutes({ db, origin, prices, oncall }: Console) {
       .parse(c.req.query());
     return c.json(await ask(c, 'accounts', search, skip));
   });
-  const steps = { disable: 'disable_account', enable: 'enable_account', logout: 'end_logins' } as const;
+  // `suspend` stops the replies and nothing else (MOMO-US-510). `disable` lets nobody in, for a password that got out.
+  const steps = {
+    suspend: 'suspend_account',
+    unsuspend: 'unsuspend_account',
+    disable: 'disable_account',
+    enable: 'enable_account',
+    logout: 'end_logins'
+  } as const;
   for (const [path, name] of Object.entries(steps))
     api.post(`/accounts/:name/${path}`, async c => {
       await ask(c, name, account.parse(c.req.param('name')), await because(c));
@@ -269,7 +276,7 @@ export function consoleRoutes({ db, origin, prices, oncall }: Console) {
   const fault = z.string().regex(/^[a-z_]{2,32}$/);
   api.post('/channels/:channel/stop', async c => {
     const body = z.strictObject({ faults: z.array(fault).min(1).max(10), reason }).parse(await c.req.json());
-    const channel = z.enum(['text', 'speech']).parse(c.req.param('channel'));
+    const channel = z.enum(['replies', 'text', 'speech']).parse(c.req.param('channel'));
     return c.json({ id: await ask<string>(c, 'stop_channel', channel, body.faults, body.reason) }, 201);
   });
   api.post('/incidents/:id/resume', async c => {

@@ -42,6 +42,7 @@ import {
   asksIfHuman,
   asksIfRemembered,
   asksOnlyIfRemembered,
+  asksToStop,
   asksWhatIsSaved,
   classify,
   companionFavoriteColorAnswer,
@@ -51,9 +52,11 @@ import {
   everydaySharing,
   type FaultDetail,
   faultNotice,
+  haltNotice,
   fewerQuestionsNow,
   habitRequest,
   invitesQuestion,
+  leaveReply,
   localReply,
   maybeAboutProduct,
   mentionsKeeping,
@@ -109,6 +112,7 @@ import {
   authorized,
   claim,
   Denied,
+  haltedBy,
   Stale,
   validClaim,
   type LockMode,
@@ -215,6 +219,9 @@ export function requireAdmission(engine: Engine, user: string) {
   if (engine.admit(user) !== true) throw new Denied(401);
 }
 class Changed extends Error {}
+// No answers are written now, or they were stopped while this one was (MOMO-US-510). Holds the notice that goes out
+// instead.
+class Halted extends Error {}
 class BudgetLimit extends Error {}
 class Unknown extends Error {}
 
@@ -596,6 +603,24 @@ function failureNotice(engine: Engine, receiver: Provider) {
   if (receiver.localModel) return 'offline';
   return (receiver.external?.service ?? 'openai') === 'openai' ? 'externalOffline' : 'unavailable';
 }
+// What to say when no answers are written now.
+async function haltText(engine: Engine, tx: Transaction, t: Turn) {
+  const [account] = (
+    await tx.execute<{ region: string; suspended_at: string | null }>(
+      sql`select region,suspended_at from accounts where user_id=${t.user_id}`
+    )
+  ).rows;
+  const halt = await haltedBy(tx, account!);
+  const region = engine.support?.region ?? account!.region;
+  return halt && haltNotice(halt, region, replyLanguage(t.input), engine.support?.line);
+}
+// Whether help was shown in this conversation within a day, so that a goodbye repeats where to find it.
+async function wasTroubled(tx: Transaction, t: Turn) {
+  return !!(
+    await tx.execute(sql`select 1 from turns where conversation_id=${t.conversation_id} and source_no<${t.source_no}
+      and kind='crisis' and removed_at is null and received_at>clock_timestamp()-interval '1 day' limit 1`)
+  ).rowCount;
+}
 async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candidate> {
   const current = replyLanguage(t.input);
   if (t.kind === 'safe') return { kind: 'safe', text: messages[current].safe };
@@ -625,8 +650,15 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     });
     return { kind: 'crisis', text: support(region, current, engine.support?.line) };
   }
-  if (t.external_target !== (engine.provider.external?.target ?? null))
+  // The message was looked at like any other, so whoever needs help has got it above.
+  const halted = async (tx: Transaction) => {
+    const text = await haltText(engine, tx, t);
+    if (text) throw new Halted(text);
+  };
+  if (t.external_target !== (engine.provider.external?.target ?? null)) {
+    await checked(engine, t, halted);
     return { kind: 'safe', text: messages[current][engine.hosted ? 'unavailable' : 'changed'] };
+  }
   const personal = engine.provider.localModel || engine.provider.external;
   const at = engine.clock();
   const {
@@ -644,6 +676,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     storedAgent,
     asked,
     saved,
+    leaving,
     room,
     note,
     amend,
@@ -651,6 +684,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     choices
   } = await watch.time('context', () =>
     checked(engine, t, async tx => {
+      await halted(tx);
       const [row] = (
         await tx.execute<Relation & AgentRow & { read_at: string }>(
           sql`select version,vad,updated_at,agent_profile,agent_version,clock_timestamp() as read_at from relations where user_id=${t.user_id}`
@@ -678,6 +712,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         and removed_at is null and source_no<${t.source_no} and memory_version=${t.memory_version} and data_version=${t.data_version}
         order by source_no desc limit 8`);
       const language = replyLanguage(t.input, languageTail.rows.reverse());
+      const leaving = asksToStop(t.input) ? { troubled: await wasTroubled(tx, t) } : undefined;
       // What a device in a shared room may not say is never read (MOMO-US-624).
       const memoryOn = !!settings?.memory && t.recall;
       // MOMO-US-115: “帮我记住…” from the user's own page or phone. What a device in a room hears has its own rules.
@@ -768,6 +803,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
           // What a device heard may come from anyone, so it becomes one item that says so, and nothing else.
           t.remember === 'auto' &&
           (!!settings.reflection || !!settings.events || !!settings.people || !!settings.traits),
+        leaving,
         room: t.remember === 'auto' ? undefined : roomReply(t.input, t, !!settings?.memory),
         memoryOn,
         storedAgent,
@@ -796,6 +832,22 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
   const { vad, tone } = emotion(t.input, relation.vad, at.getTime() - new Date(relation.updated_at).getTime());
   const language = history ? replyLanguage(t.input, history.inputs) : selectedLanguage;
   const persona = personal ? localPersona(relation.agent_version) : version.persona;
+  // MOMO-US-015: whoever wants to stop gets a short written goodbye. No model is asked, so nothing can hold them back,
+  // and nothing of the message is kept.
+  if (leaving)
+    return {
+      kind: 'normal',
+      text: leaveReply(language, leaving.troubled ? { region, line: engine.support?.line } : undefined),
+      update: {
+        version: relation.version,
+        agentVersion: relation.agent_version,
+        readAt: relation.read_at,
+        persona,
+        vad,
+        at,
+        tone
+      }
+    };
   if (room)
     return {
       kind: 'normal',
@@ -1124,6 +1176,8 @@ async function sourceRemoved(tx: Transaction, t: Turn, { memory, update }: Candi
 
 async function commit(engine: Engine, t: Turn, candidate: Candidate, timings: Timings = {}) {
   await checked(engine, t, async tx => {
+    const halt = candidate.kind === 'normal' && (await haltText(engine, tx, t));
+    if (halt) throw new Halted(halt);
     const u = candidate.update;
     if (u) {
       if (await sourceRemoved(tx, t, candidate)) throw new Changed();
@@ -1328,6 +1382,8 @@ export async function executeTurn(base: Engine, t: Turn) {
         );
       return;
     } catch (error) {
+      if (error instanceof Halted)
+        return void (await commit(engine, t, { kind: 'safe', text: error.message }, watch.timings));
       // An answer about a correction or a note is written here, and no model was asked. What it rests on has changed, so
       // it is worked out again from what is saved now, but not for ever. The same when the database refuses to store it:
       // the turn would fail again after every lease and hold up the conversation.

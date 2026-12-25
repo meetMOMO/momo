@@ -177,6 +177,23 @@ export function helpLine(region: string, language: ReplyLanguage = 'zh-CN', conf
     return `If something is hard right now, please tell someone you trust. In immediate danger, contact local emergency services now${line ? `, or call ${line.phone} for support` : ''}.`;
   return `如果你正遇到难处，请告诉你信任的人。有眼前的危险时，请立即联系当地紧急服务${line ? `，也可以拨打 ${line.phone} 寻求支持` : ''}。`;
 }
+// No answers are written for now: for everybody, or for this account (MOMO-US-510). Only the answers stop.
+export type Halt = 'paused' | 'suspended';
+const halted: Record<ReplyLanguage, Record<Halt, string>> = {
+  'zh-CN': {
+    paused: 'Momo 暂时停止回复，我们正在处理一个问题。以前的聊天还能看，导出、删除和投诉照常能用。',
+    suspended:
+      '这个账号已停用，不再生成新的回复。以前的聊天还能看，导出和删除照常能用。如果弄错了，可以在「投诉与退出」里申诉。'
+  },
+  en: {
+    paused:
+      'Momo has stopped replying for now while we fix a problem. You can still read your earlier chats, export, delete and file complaints.',
+    suspended:
+      'This account is suspended, so no new replies are written. You can still read your earlier chats, export and delete. If that’s wrong, you can appeal under “Complaints & exit”.'
+  }
+};
+export const haltNotice = (halt: Halt, region: string, language: ReplyLanguage = 'zh-CN', line?: SupportLine) =>
+  `${halted[language][halt]}${language === 'en' ? ' ' : ''}${helpLine(region, language, line)}`;
 export type { Kind } from '@meetmomo/momo-contract';
 import type { Kind } from '@meetmomo/momo-contract';
 

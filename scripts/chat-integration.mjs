@@ -70,7 +70,9 @@ try {
     '--test',
     '--test-concurrency=1',
     '--test-timeout=60000',
-    ...['console', 'cases', 'restore', 'replay', 'memory'].map(name => `apps/admin-api/tests/${name}.operator.ts`)
+    ...['console', 'cases', 'restore', 'replay', 'memory', 'rights'].map(
+      name => `apps/admin-api/tests/${name}.operator.ts`
+    )
   );
   if (process.env.MOMO_TEST_OLLAMA === '1')
     compose(

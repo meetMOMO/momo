@@ -350,3 +350,22 @@ test('013.6 · 服务器上自述未成年：正在写的回复不再送出，�
   assert.equal((await a.request('/deletions', 'POST', { key: 'all', revision: all.revision })).status, 201);
   assert.deepEqual(await a.query(sql`select minor_at from accounts`), [{ minor_at: null }]);
 });
+
+test('510.3 · 停用和交付撞在一起时，写好的草稿也不发出，只给说明，不留记忆', async t => {
+  const { a, provider } = await setup(t);
+  const generate = provider.generate;
+  let asked = 0;
+  provider.generate = async (...args) => {
+    asked++;
+    // 停用发生在这条被领走之后，所以没有退回队列，只能在交付时拦下。
+    await a.query(sql`update accounts set suspended_at=now() where user_id=${a.user}`);
+    return generate(...args);
+  };
+  assert.equal((await a.send('我住在杭州', randomUUID())).status, 202);
+  await a.run();
+  const { replies } = await a.history();
+  assert.equal(asked, 1);
+  assert.deepEqual([replies.length, replies[0].kind], [1, 'safe']);
+  assert.match(replies[0].reply, /这个账号已停用/);
+  assert.equal((await a.query(sql`select 1 from outbox where operation in ('memory','reflect')`)).length, 0);
+});
