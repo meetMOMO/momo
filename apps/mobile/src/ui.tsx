@@ -136,6 +136,8 @@ export function Toggle({
       <Switch
         accessibilityLabel={label}
         accessibilityHint={hint}
+        // React Native puts it at the top of the row unless told.
+        style={styles.middle}
         value={value}
         disabled={disabled}
         onValueChange={onChange}
@@ -250,6 +252,7 @@ const styles = StyleSheet.create({
   input: { fontSize: 16, minHeight: 48, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10 },
   toggle: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 48 },
   grow: { flex: 1, gap: 2 },
+  middle: { alignSelf: 'center' },
   card: { borderWidth: 1, borderRadius: 16, padding: 16, gap: 12 },
   page: { padding: 16, gap: 16 },
   waiting: { padding: 24 }

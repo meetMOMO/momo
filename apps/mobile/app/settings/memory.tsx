@@ -3,6 +3,7 @@ import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
+  Channels,
   DeletionPlan,
   DeletionReceipt,
   ExportTicket,
@@ -19,6 +20,7 @@ import { client, erased, type Receipt } from '../../src/app.ts';
 import { Choices } from '../../src/choices.tsx';
 import { Failure } from '../../src/client.ts';
 import { Progress } from '../../src/progress.tsx';
+import { Receivers } from '../../src/receivers.tsx';
 import { memory as text, own, people as understanding } from '../../src/text.ts';
 import {
   Button,
@@ -592,6 +594,11 @@ function PersonCard({
   );
 }
 
+// Who else has a copy that is not deleted along with it (MOMO-US-613).
+function Outside() {
+  const { data } = useLoaded<Channels>('/channels');
+  return data ? <Receivers {...data.available} /> : <Words>{own.receivers.more}</Words>;
+}
 // What goes with it is listed before anything is deleted.
 function Deletion({
   plan,
@@ -612,7 +619,7 @@ function Deletion({
       <Words kind="title">{text.confirmDelete(plan.item ? text.oneItem : text.names[plan.key])}</Words>
       <Words>{text.planDescription(plan.facts ?? 0, plan.turns.length, plan.files ?? 0)}</Words>
       {all && <Words kind="danger">{text.accountDeletionWarning}</Words>}
-      {all && <Words>{own.receivers.more}</Words>}
+      {all && <Outside />}
       <Words kind="heading">{text.reviewSnippets(!all)}</Words>
       {plan.fragments.map(({ source, required, snippet }) => (
         <Toggle

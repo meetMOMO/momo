@@ -105,7 +105,7 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
       reply: service => `${service}：写回复。你的消息、最近几轮对话和用得上的记忆会发给它。`,
       input: service => `${service}：把你说的话转成文字。只在你通话时，录音会发给它。`,
       speech: service => `${service}：把回复念出来。只在你打开朗读以后，回复的文字会发给它。`,
-      more: '它们会按自己的规则保留收到的内容，Momo 删不掉那一份。'
+      more: '外部服务会按自己的规则保留收到的内容，Momo 删不掉那一份。'
     },
     loginIntro: '用已有的账号登录。账号、对话和记忆都存在 Momo 的服务器上，这台手机不保存聊天内容。',
     reconnecting: '网络断了，正在重连…',
@@ -239,7 +239,7 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
       input: service => `${service} turns what you say into text. It receives recordings, and only during your calls.`,
       speech: service =>
         `${service} reads replies aloud. It receives the text of replies, and only once you turn reading aloud on.`,
-      more: 'They keep what they receive under their own rules, and Momo cannot delete that copy.'
+      more: 'Outside services keep what they receive under their own rules, and Momo cannot delete that copy.'
     },
     loginIntro:
       'Log in with the account you have. Your account, conversations and memory are on Momo’s server. This phone keeps none of the chat.',
