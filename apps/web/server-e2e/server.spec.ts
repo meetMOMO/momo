@@ -3,6 +3,7 @@ import { devices, expect, test, type Page } from '@playwright/test';
 import { forbidden } from './forbidden';
 import type { Voices } from '@meetmomo/momo-contract';
 import { mockServer } from './mock';
+import { alert, status, toast } from '../browser/overlays.ts';
 
 // MOMO-US-401 AC4, AC5 and MOMO-US-408 AC7 against the built server page.
 const dist = new URL('../dist-server/', import.meta.url);
@@ -182,7 +183,7 @@ test('509 · 忘了口令：用恢复码设新口令，换到新的恢复码，�
   await expect(page.locator('.recovery-code')).toHaveText('NEXT-CODE');
   await page.getByRole('checkbox').check();
   await page.getByRole('button', { name: '继续' }).click();
-  await expect(page.getByRole('status')).toHaveText('新口令已设好，请用它登录。');
+  await expect(status(page)).toHaveText('新口令已设好，请用它登录。');
   await clean(page, 'recover');
   expect(state.unexpected).toEqual([]);
 });
@@ -351,8 +352,11 @@ for (const language of ['zh-CN', 'en'] as const) {
       await expect(form.getByRole('link')).toHaveCount(0);
       await expect(form.locator('.model-picker')).toHaveCount(0);
       await form.getByRole('button', { name: text('忘了口令？', 'Forgot your password?') }).click();
-      await expect(form).toContainText(text('联系邀请你的人', 'contact the person who invited you'));
+      const forgotten = page.getByRole('dialog', { name: text('忘了口令怎么办', 'If you forgot your password') });
+      await expect(forgotten).toContainText(text('联系邀请你的人', 'contact the person who invited you'));
       await clean(page, 'login');
+      await page.keyboard.press('Escape');
+      await expect(forgotten).toHaveCount(0);
       await form.getByLabel(text('账号', 'Account'), { exact: true }).fill('xiaoyu');
       await form.getByLabel(text('口令', 'Password'), { exact: true }).fill('sample-password');
       await form.getByRole('button', { name: text('登录', 'Log in'), exact: true }).click();
@@ -431,7 +435,7 @@ for (const language of ['zh-CN', 'en'] as const) {
       await memory.getByRole('button', { name: text('删除全部数据', 'Delete all data') }).click();
       await clean(page, 'deletion preview');
       await memory.getByRole('button', { name: text('确认删除', 'Confirm deletion') }).click();
-      const progress = page.getByRole('region', { name: text('删除进度', 'Deletion progress') });
+      const progress = toast(page);
       await expect(progress).toContainText(text('Momo 里存的数据已删除', 'The data Momo stored has been deleted'));
       await expect(progress).toContainText(text('阿里云百炼', 'Alibaba Cloud Model Studio'));
       await expect(progress).toContainText(text('对方仍保留', 'Still kept there'));
@@ -497,7 +501,7 @@ test('AC5 · a refused send keeps the text and does not ask the user to check a 
   const box = page.getByLabel('消息', { exact: true });
   await box.fill('今天路过一片银杏林。');
   await page.getByRole('button', { name: '发送', exact: true }).click();
-  await expect(page.getByRole('alert')).toHaveText('消息没发出去，请再发一次。');
+  await expect(alert(page)).toHaveText('消息没发出去，请再发一次。');
   await expect(box).toHaveValue('今天路过一片银杏林。');
 });
 
@@ -571,7 +575,7 @@ test('AC5 · a send that may have been lost says what to do, without message num
   const box = page.getByLabel('消息', { exact: true });
   await box.fill('今天路过一片银杏林。');
   await page.getByRole('button', { name: '发送', exact: true }).click();
-  await expect(page.getByRole('alert')).toHaveText('不确定刚才那条发出去没有。可以再点一次发送，不会发成两条。');
+  await expect(alert(page)).toHaveText('不确定刚才那条发出去没有。可以再点一次发送，不会发成两条。');
   await expect(box).toHaveValue('今天路过一片银杏林。');
 });
 

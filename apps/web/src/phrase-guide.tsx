@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Check, ChevronDown, HelpCircle, Lightbulb, X } from 'lucide-react';
 import type { MemoryStatus } from '@meetmomo/momo-contract';
 import { api, localChat } from './chat-api';
 import { useUiLanguage, type UiLanguage } from './i18n';
+import { Modal } from './overlays';
 import { guideNotes, guideSections, type Need, type Phrase, type Rule, type RuleId } from './phrase-guide-data';
 import { forBuild, serverBuild, type Wording } from './server-build';
 
@@ -322,20 +323,7 @@ export function GuideHelpButton({
 }) {
   const language = useUiLanguage();
   const text = copy[language];
-  const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
-  useEffect(() => {
-    const element = dialog.current;
-    if (!element) return;
-    if (open && !element.open) element.showModal();
-    if (!open && element.open) element.close();
-  }, [open]);
-  useEffect(() => {
-    const element = dialog.current;
-    return () => {
-      if (element?.open) element.close();
-    };
-  }, []);
   return (
     <>
       <button
@@ -355,18 +343,10 @@ export function GuideHelpButton({
       >
         <HelpCircle size={15} aria-hidden />
       </button>
-      {!openGuide && (
-        <dialog
-          ref={dialog}
-          className="guide-dialog"
-          aria-labelledby="phrase-guide-title"
-          onCancel={event => {
-            event.preventDefault();
-            setOpen(false);
-          }}
-        >
+      {open && (
+        <Modal className="guide-dialog" aria-labelledby="phrase-guide-title" light close={() => setOpen(false)}>
           <PhraseGuide target={target} pick={pick} close={() => setOpen(false)} disabled={disabled} />
-        </dialog>
+        </Modal>
       )}
     </>
   );

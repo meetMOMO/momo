@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, accountChannel, chatApi, localChat } from './chat-api';
 import { serverBuild } from './server-build';
 import { useUiLanguage } from './i18n';
+import { notify } from './overlays';
 import { localSpeakerEmbedding } from './voice-input';
 import type {
   Channels,
@@ -251,7 +252,6 @@ export function ChannelsPanel({
   const language = useUiLanguage();
   const text = copy[language];
   const [status, setStatus] = useState<Channels>();
-  const [failed, setFailed] = useState(false);
   const [version, bump] = useState(0);
   useEffect(() => {
     const guard = new AbortController();
@@ -307,13 +307,12 @@ export function ChannelsPanel({
     };
   }, [version, user, onAudio, onSpeech, onInput, onInputReceiver, onSpeakerModel, reset]);
   async function change(path: string, body?: unknown) {
-    setFailed(false);
     try {
       await api(path, body ? 'PUT' : 'POST', body);
       bump(v => v + 1);
       announceChange(path === '/speech' ? 'speech' : 'account');
     } catch {
-      setFailed(true);
+      notify.failed(text.operationFailed);
     }
   }
   const voiceprint = !serverBuild && status?.available.input;
@@ -347,7 +346,6 @@ export function ChannelsPanel({
           </details>
         </>
       )}
-      {failed && <p role="alert">{text.operationFailed}</p>}
       {voiceprint &&
         (status.available.speaker && conversationId ? (
           <SpeakerVerificationPanel
@@ -1125,7 +1123,6 @@ export function useSpeech(allowed: boolean) {
   const language = useUiLanguage();
   const text = copy[language];
   const [playing, setPlaying] = useState<{ reply: string; narration?: HTMLAudioElement }>();
-  const [failed, setFailed] = useState(false);
   const current = useRef<{ audio: HTMLAudioElement; id?: string } | undefined>(undefined);
   function stop() {
     const play = current.current;
@@ -1144,7 +1141,6 @@ export function useSpeech(allowed: boolean) {
     if (!allowed) return;
     const displayedAt = Date.now();
     stop();
-    setFailed(false);
     const audio = new Audio();
     // Only the first, automatic reading should reveal text. Replays keep the full transcript.
     setPlaying({ reply, narration: sentAt === undefined ? undefined : audio });
@@ -1153,7 +1149,7 @@ export function useSpeech(allowed: boolean) {
     const fail = () => {
       if (current.current === play) {
         stop();
-        setFailed(true);
+        notify.failed(text.speechUnavailable);
       }
     };
     try {
@@ -1187,16 +1183,12 @@ export function useSpeech(allowed: boolean) {
     }
   }
   useLayoutEffect(() => {
-    if (!allowed) {
-      stop();
-      setFailed(false);
-    }
+    if (!allowed) stop();
     return stop;
   }, [allowed]);
   return {
     playing: playing?.reply,
     narration: playing?.narration,
-    failure: failed ? text.speechUnavailable : '',
     speak,
     stop
   };

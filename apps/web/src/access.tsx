@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { signupNoticeVersion, type NoticeState, type RecoveryCode } from '@meetmomo/momo-contract';
 import { accessCopy, signupCopy, watchNotice } from '@meetmomo/momo-wording';
 import { accountCopy } from './account-copy';
 import { api, RequestError } from './chat-api';
+import { Modal } from './overlays';
 import { protectionCopy } from './protection-copy';
 import { serverBuild } from './server-build';
 import type { UiLanguage } from './i18n';
@@ -258,15 +259,9 @@ export function RecoveryCodePanel({
 }) {
   const text = accessCopy[language].code;
   const { cancel } = accountCopy[language].password;
-  const dialog = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<keyof typeof text.errors>();
   const [code, setCode] = useState<string>();
-  useEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    return () => element.close();
-  }, []);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const password = String(new FormData(event.currentTarget).get('current') ?? '');
@@ -283,16 +278,12 @@ export function RecoveryCodePanel({
     }
   }
   return (
-    <dialog
+    <Modal
       className="agent-panel password-panel"
-      lang={language}
-      ref={dialog}
       aria-label={text.again.title}
-      onCancel={event => {
-        event.preventDefault();
-        // Once shown, the code is gone when this closes. That takes a press on the button.
-        if (!busy && !code) close();
-      }}
+      // Once shown, the code is gone when this closes. That takes a press on the button.
+      busy={busy || !!code}
+      close={close}
     >
       {code ? (
         <div className="agent-body">
@@ -326,6 +317,6 @@ export function RecoveryCodePanel({
           </fieldset>
         </form>
       )}
-    </dialog>
+    </Modal>
   );
 }

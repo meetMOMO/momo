@@ -60,6 +60,7 @@ export function Complaints() {
               : '提交后就结案，不能修改，也不能再答复一次。'
           }
           confirm="答复并结案"
+          said="答复已保存，这一条结案了。"
           close={() => setAnswering(undefined)}
           errors={{
             409: '这一条已经有人答复，原来的答复没有变。',

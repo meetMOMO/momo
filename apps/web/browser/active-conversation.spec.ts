@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { History, PendingTurn } from '@meetmomo/momo-contract';
+import { answer } from './overlays.ts';
 
 test.use({ locale: 'zh-CN', viewport: { width: 1100, height: 800 } });
 
@@ -114,8 +115,8 @@ test('切换及新建会话时保留后台发送', async ({ page }) => {
 
   await complete('second');
   await expect(page.getByRole('log').getByText('second 的回复')).toBeVisible();
-  page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: '移除本会话', exact: true }).click();
+  await answer(page, '移除');
   await expect(page.getByRole('navigation', { name: '会话列表' }).getByRole('button', { name: '会话 2' })).toHaveCount(
     0
   );

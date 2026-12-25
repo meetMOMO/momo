@@ -6,20 +6,38 @@ import type { Accounts as List, Invitation, Me } from '../types';
 import { Ask, Loaded, Once, Page, Reason, reasonIn, Table, Tag } from '../ui';
 
 type Step = 'suspend' | 'unsuspend' | 'disable' | 'enable' | 'logout' | 'password';
-const steps: Record<Step, { title: string; says: string; confirm: string }> = {
+// A new password shows a window of its own, so that step says nothing more.
+const steps: Record<Step, { title: string; says: string; confirm: string; said?: string }> = {
   suspend: {
     title: '停用 ',
     says: '马上停止回复和主动问候。对方照常能登录、看以前的聊天、导出、删除和申诉，说到危机时照样给求助信息。',
-    confirm: '停用'
+    confirm: '停用',
+    said: '已停用，不再回复。'
   },
-  unsuspend: { title: '启用 ', says: '恢复回复，原来的对话和记忆都还在。', confirm: '启用' },
+  unsuspend: {
+    title: '启用 ',
+    says: '恢复回复，原来的对话和记忆都还在。',
+    confirm: '启用',
+    said: '已启用，恢复回复。'
+  },
   disable: {
     title: '锁定 ',
     says: '只在账号可能被别人登录时用。马上退出全部登录，口令对也登不进，排队中的消息不再回复。对话和记忆都留着。锁定期间，本人也不能导出、删除或申诉，核实身份后请尽快解除。只想让 Momo 别回复，请改用「停用」。',
-    confirm: '锁定'
+    confirm: '锁定',
+    said: '已锁定，全部登录已经结束。'
   },
-  enable: { title: '解除锁定 ', says: '对方可以重新登录，原来的对话和记忆都还在。', confirm: '解除锁定' },
-  logout: { title: '结束全部登录：', says: '每个窗口、手机和设备都要重新登录，口令不变。', confirm: '结束全部登录' },
+  enable: {
+    title: '解除锁定 ',
+    says: '对方可以重新登录，原来的对话和记忆都还在。',
+    confirm: '解除锁定',
+    said: '已解除锁定。'
+  },
+  logout: {
+    title: '结束全部登录：',
+    says: '每个窗口、手机和设备都要重新登录，口令不变。',
+    confirm: '结束全部登录',
+    said: '全部登录已经结束。'
+  },
   password: {
     title: '重置口令：',
     says: '旧口令马上失效，全部登录结束。会生成一个临时口令，只显示一次，也只能用一次，对方登录后要先设新口令。请先确认来找你的人就是账号本人。',
@@ -132,6 +150,7 @@ export function Accounts({ me }: { me: Me }) {
           title={`${steps[asking.step].title}${asking.account}`}
           says={steps[asking.step].says}
           confirm={steps[asking.step].confirm}
+          said={steps[asking.step].said}
           danger={asking.step !== 'enable' && asking.step !== 'unsuspend'}
           close={close}
           errors={asking.step === 'password' ? { 409: '对方还没有同意现在的说明，不能重置。' } : {}}
@@ -239,6 +258,7 @@ export function Invitations({ me }: { me: Me }) {
           title="作废邀请码"
           says="作废后不能再用它注册，已经注册的账号不受影响。"
           confirm="作废"
+          said="邀请码已作废。"
           danger
           close={() => setEnding(undefined)}
           errors={{ 409: '它已经作废了。' }}

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { requireStack } from './stack';
+import { toast } from './overlays.ts';
 
 requireStack();
 
@@ -216,12 +217,12 @@ for (const language of ['zh-CN', 'en'] as const) {
         await message.fill(language === 'en' ? 'Nice weather today' : '今天天气不错');
         await send.click();
         await expect(page.locator('article')).toHaveCount(1);
-        await expect(page.getByText(t.hint)).toHaveCount(0);
+        await expect(toast(page, t.hint)).toHaveCount(0);
         expect((await account(page)).onboarding).toBe('skipped');
         // A city: the reminder appears once, nothing is switched on, and the chat stays usable.
         await message.fill('我住在苏州，最近在找房');
         await send.click();
-        const hint = page.getByRole('status').filter({ hasText: t.hint });
+        const hint = toast(page, t.hint);
         await expect(hint).toBeVisible();
         await expect(page.locator('article')).toHaveCount(2);
         // The reply arrives as usual.
@@ -235,12 +236,12 @@ for (const language of ['zh-CN', 'en'] as const) {
         await message.fill('我喜欢紫色');
         await send.click();
         await expect(page.locator('article')).toHaveCount(3);
-        await expect(page.getByText(t.hint)).toHaveCount(0);
+        await expect(toast(page, t.hint)).toHaveCount(0);
         await page.reload();
         await message.fill('我叫小雨');
         await send.click();
         await expect(page.locator('article')).toHaveCount(4);
-        await expect(page.getByText(t.hint)).toHaveCount(0);
+        await expect(toast(page, t.hint)).toHaveCount(0);
         expect(await switches(page)).toMatchObject(off);
       } finally {
         await erase(page);
@@ -255,7 +256,7 @@ for (const language of ['zh-CN', 'en'] as const) {
         await page.waitForURL(/\/local\/.+/);
         await page.getByLabel(language === 'en' ? 'Message' : '消息', { exact: true }).fill('我住在苏州，最近在找房');
         await page.getByRole('button', { name: language === 'en' ? 'Send' : '发送', exact: true }).click();
-        const hint = page.getByRole('status').filter({ hasText: t.hint });
+        const hint = toast(page, t.hint);
         await expect(hint).toBeVisible();
         await hint.getByRole('button', { name: t.hintOpen }).click();
         await expect(hint).toHaveCount(0);
@@ -359,7 +360,7 @@ test('112 · 另一个窗口已完成选择而本窗口没收到通知：本窗�
     });
     expect(elsewhere.status()).toBe(204);
     await explanation(page, 'zh-CN').getByRole('button', { name: t.start }).click();
-    await expect(page.getByRole('status').filter({ hasText: t.elsewhere })).toBeVisible();
+    await expect(toast(page, t.elsewhere)).toBeVisible();
     await expect(explanation(page, 'zh-CN')).toHaveCount(0);
     // What is in force is what was decided first. The selection of this window was not applied.
     expect(await switches(page)).toMatchObject(off);

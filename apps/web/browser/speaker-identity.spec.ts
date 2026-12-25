@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { active, button, completeEnrollment, enrollSegment, released, setup, signal, start } from './voice-fixture.ts';
+import { answer } from './overlays.ts';
 
 test.use({ locale: 'zh-CN', timezoneId: 'Asia/Shanghai' });
 const speakerData = /speaker|embedding|voiceprint|声纹|score|分数|相似/i;
@@ -97,8 +98,8 @@ test('307 · 确认同名人物后新会话需重新授权，按图谱更新称�
     conversations.shift();
     return route.fulfill({ status: 204 });
   });
-  page.once('dialog', dialog => dialog.accept());
   await button(page, '移除本会话').click();
+  await answer(page, '移除');
   await expect.poll(() => summary(page)).toEqual({ known: [], pending: [] });
   await page.goto('/local/second');
   await authorize(page);
@@ -926,8 +927,8 @@ for (const [name, interrupt] of [
     '删除来源会话',
     async (page: Page) => {
       await page.route('**/api/local/conversations/first', route => route.fulfill({ status: 204 }));
-      page.once('dialog', dialog => dialog.accept());
       await button(page, '移除本会话').click();
+      await answer(page, '移除');
     }
   ],
   ['删除全部数据', async (page: Page, state: Awaited<ReturnType<typeof setup>>) => deleteEverything(page, state)]

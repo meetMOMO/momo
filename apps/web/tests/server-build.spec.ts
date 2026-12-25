@@ -1,5 +1,3 @@
-import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
 import { forbidden } from '../server-e2e/forbidden.ts';
 import type { Wording } from '../src/server-build.ts';
@@ -21,7 +19,7 @@ const { guideWording } = await import('../src/phrase-guide.tsx');
 const { guideSections, guideNotes, phraseGuide } = await import('../src/phrase-guide-data.ts');
 const { feedbackCopy } = await import('../src/feedback-copy.ts');
 const { channelsCopy } = await import('../src/channels.tsx');
-const { memoryCopy, DeletionSummary } = await import('../src/memory-panel.tsx');
+const { memoryCopy, deletionSummary } = await import('../src/memory-panel.tsx');
 const { peopleCopy } = await import('../src/people-panel.tsx');
 const { pendingCopy } = await import('../src/pending-notice.tsx');
 const { notFoundCopy } = await import('../src/not-found.tsx');
@@ -159,7 +157,7 @@ test('MOMO-US-408 AC7 · content sent to an outside service is never reported as
   ] as const;
   const result = { disabled: true as const, complete: true, stages: [...stages] };
   const render = (language: 'zh-CN' | 'en', retained?: ('openai' | 'aliyun' | 'minimax' | 'external')[]) =>
-    renderToStaticMarkup(createElement(DeletionSummary, { language, result: { ...result, retained } }));
+    deletionSummary({ ...result, retained }, language).join('\n');
 
   const plain = render('zh-CN');
   expect(plain).toContain('删除已完成');

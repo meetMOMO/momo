@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { DeviceRecord, Devices, LoginRecord } from '@meetmomo/momo-contract';
+import { answer, toast } from './overlays.ts';
 
 // MOMO-US-601, 621, 624 in the browser, with a simulated chat API. The API integration suites cover the server side
 // (logins, devices and shared-room); here the page has to show what the server reports and send what the user chose.
@@ -89,7 +90,12 @@ test('601 · 看得到每个登录，能改名，停用要再点一次，当前�
   await expect(dialog.getByText('妈妈的手机')).toBeVisible();
   await dialog.getByRole('button', { name: '停用 · 妈妈的手机' }).click();
   expect(server.requests).toEqual([['PUT /sessions/phone', { name: '妈妈的手机' }]]);
-  await dialog.getByRole('button', { name: '确认停用' }).click();
+  // Saying no changes nothing, and leaves the list open.
+  await answer(page, '取消');
+  await expect(dialog.getByText('妈妈的手机')).toBeVisible();
+  await dialog.getByRole('button', { name: '停用 · 妈妈的手机' }).click();
+  await expect(page.getByRole('alertdialog', { name: '停用「妈妈的手机」？' })).toContainText('要重新登录');
+  await answer(page, '确认停用');
   await expect(dialog.getByText('妈妈的手机')).toHaveCount(0);
   expect(server.requests.at(-1)![0]).toBe('DELETE /sessions/phone');
 });
@@ -109,7 +115,7 @@ test('621 · 绑定前写明录音发给谁，没勾选不能绑定，数字不�
   await expect(dialog.getByLabel('六位数字')).toHaveValue('123456');
   server.fail = 0;
   await dialog.getByRole('button', { name: '绑定', exact: true }).click();
-  await expect(dialog.getByRole('status')).toContainText('绑定好了');
+  await expect(toast(page, '绑定好了')).toBeVisible();
   await expect(dialog.getByText('卧室')).toBeVisible();
   expect(server.requests.at(-1)).toEqual([
     'POST /devices',

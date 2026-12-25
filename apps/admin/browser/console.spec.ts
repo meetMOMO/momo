@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 
 // The page alone (MOMO-US-501 to 507). What the database and the API allow is tested in apps/admin-api.
@@ -20,6 +21,9 @@ async function open(page: Page, path: string, me: object, answers: Record<string
   await page.goto(path);
   return { sent, table };
 }
+// What the page itself says. ui-sdk keeps an empty one of its own for screen readers.
+const alert = (page: Page) => page.locator('[role="alert"]:not([data-ui-sdk-announcer])');
+const notice = (page: Page) => page.getByRole('region', { name: '通知' });
 const item = {
   case: '00000000-0000-4000-8000-000000000001',
   at: '2026-12-24T10:00:00Z',
@@ -70,11 +74,11 @@ test('501.1 · 没登录时只有登录框，没有注册入口', async ({ page 
   await page.getByLabel('账号').fill('lin');
   await page.getByLabel('口令').fill('not-the-password');
   await page.getByRole('button', { name: '登录' }).click();
-  await expect(page.getByRole('alert')).toHaveText('账号或口令不对。');
+  await expect(alert(page)).toHaveText('账号或口令不对。');
   await expect(page.getByRole('link')).toHaveCount(0);
   table['POST /login'] = { status: 429 };
   await page.getByRole('button', { name: '登录' }).click();
-  await expect(page.getByRole('alert')).toContainText('15 分钟后再试');
+  await expect(alert(page)).toContainText('15 分钟后再试');
 });
 
 test('501.4, 503.5 · 值班员看不到管理员的页面，调试开关关着时谁都没有查看聊天', async ({ page }) => {
@@ -104,7 +108,7 @@ test('504.2 · 手机上打开通知里的链接，不用横着滚动就能认�
   await expect(page.getByRole('button', { name: '认领' })).toBeInViewport({ ratio: 1 });
   await page.getByRole('button', { name: '认领' }).click();
   await page.getByRole('dialog').getByRole('button', { name: '认领' }).click();
-  await expect(page.getByRole('alert')).toHaveText('别人已经认领了。');
+  await expect(alert(page)).toHaveText('别人已经认领了。');
   expect(sent.map(({ path }) => path)).toEqual([`POST /cases/${item.case}/claim`]);
 });
 
@@ -140,7 +144,7 @@ test('505.5 · 申诉已经撤回时，说明答复没有保存', async ({ page 
   await page.getByRole('button', { name: '答复' }).click();
   await page.getByRole('textbox', { name: '答复' }).fill('核对过了。');
   await page.getByRole('button', { name: '答复并结案' }).click();
-  await expect(page.getByRole('alert')).toContainText('已经撤回，或者删除了那条消息，答复没有保存');
+  await expect(alert(page)).toContainText('已经撤回，或者删除了那条消息，答复没有保存');
 });
 
 test('013.6 · 答复对未成年判断的申诉时，要先选恢复还是继续停止', async ({ page }) => {
@@ -203,9 +207,55 @@ test('510.5 · 停用回复写明用户还能做什么，全部停用写明只�
   await dialog.getByLabel('原因').fill('核对中');
   await dialog.getByRole('button', { name: '停用回复' }).click();
   await expect(dialog).toHaveCount(0);
+  await expect(notice(page)).toContainText('回复已停用。');
   expect(sent).toEqual([
     { path: 'POST /channels/replies/stop', body: { faults: ['missed_crisis'], reason: '核对中' } }
   ]);
+});
+
+test('501 · 按上线时的安全头打开，弹出框和提示都正常', async ({ page }) => {
+  const site = readFileSync(new URL('../../../deploy/server/console-on.caddy', import.meta.url), 'utf8');
+  const policy = /Content-Security-Policy "([^"]+)"/.exec(site)![1]!;
+  expect(policy).not.toContain('unsafe-inline');
+  const refused: string[] = [];
+  page.on('console', message => {
+    if (message.text().includes('Content Security Policy')) refused.push(message.text());
+  });
+  await page.route('**/cases', async route => {
+    if (route.request().resourceType() !== 'document') return route.fallback();
+    const response = await route.fetch();
+    await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': policy } });
+  });
+  await open(
+    page,
+    '/cases',
+    { role: 'duty' },
+    {
+      'GET /cases': { body: [{ ...item, claimed_by: 'lin', mine: true }] },
+      [`POST /cases/${item.case}/contact`]: { status: 403, body: { error: 'refused' } },
+      'POST /password': { status: 204 }
+    }
+  );
+  await page.getByRole('button', { name: '看联系方式' }).click();
+  await expect(notice(page)).toContainText('要先认领，才能看联系方式。');
+  // In the middle of the page, over everything else.
+  const box = (await page.locator('[data-slot="toast"]').boundingBox())!;
+  expect(Math.abs(box.x + box.width / 2 - page.viewportSize()!.width / 2)).toBeLessThan(2);
+  await page.getByRole('button', { name: '改口令' }).click();
+  const dialog = page.getByRole('dialog', { name: '改自己的口令' });
+  await dialog.getByLabel('现在的口令').fill('sample-password-old');
+  await dialog.getByLabel('新口令').fill('sample-password-new');
+  // A press beside it must not throw away what is typed. Escape closes it.
+  await page.mouse.click(5, 5);
+  await expect(dialog.getByLabel('新口令')).toHaveValue('sample-password-new');
+  await dialog.getByRole('button', { name: '改口令' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(notice(page)).toContainText('口令改好了。其他地方的登录已经结束');
+  await page.getByRole('button', { name: '改口令' }).click();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '改口令' })).toBeFocused();
+  expect(refused).toEqual([]);
 });
 
 test('510.5 · 账号的停用和锁定分开，各写明对方还能不能登录', async ({ page }) => {
@@ -270,7 +320,7 @@ test('506 · 取不到时不显示旧数字，停用前写明后果，备份任�
   expect(sent).toEqual([
     { path: 'POST /channels/text/stop', body: { faults: ['missed_crisis', 'cost'], reason: '核对中' } }
   ]);
-  await expect(page.getByRole('alert')).toContainText('取不到数据');
+  await expect(alert(page)).toContainText('取不到数据');
   await expect(page.getByText('现在没有告警')).toHaveCount(0);
   await expect(page.getByText('开放', { exact: true })).toHaveCount(0);
 });

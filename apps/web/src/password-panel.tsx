@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
 import { api, RequestError } from './chat-api';
 import { accountCopy } from './account-copy';
+import { Modal, notify } from './overlays';
 import type { UiLanguage } from './i18n';
 
 // Password change for local accounts (MOMO-US-014). A 401 is the shared "login ended" signal and is handed to the
@@ -16,29 +17,20 @@ export function PasswordPanel({
   close: () => void;
 }) {
   const text = accountCopy[language].password;
-  const dialog = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<keyof typeof text.errors>();
-  const [done, setDone] = useState(false);
-  useEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    return () => element.close();
-  }, []);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
-    const form = event.currentTarget;
-    const data = new FormData(form);
+    const data = new FormData(event.currentTarget);
     const [current, next, again] = ['current', 'next', 'again'].map(name => String(data.get(name) ?? ''));
-    setDone(false);
     if (next !== again) return setError('mismatch');
     setBusy(true);
     setError(undefined);
     try {
       await api('/password', 'POST', { current, next });
-      form.reset();
-      setDone(true);
+      close();
+      notify.done(text.done);
     } catch (e) {
       if (e instanceof RequestError && e.status === 401) return expire();
       if (e instanceof RequestError && e.status === 403) setError('wrong');
@@ -50,16 +42,12 @@ export function PasswordPanel({
     }
   }
   return (
-    <dialog
+    <Modal
       className="agent-panel password-panel"
-      lang={language}
-      ref={dialog}
       aria-labelledby="password-title"
       aria-describedby="password-intro"
-      onCancel={event => {
-        event.preventDefault();
-        if (!busy) close();
-      }}
+      busy={busy}
+      close={close}
     >
       <form onSubmit={submit}>
         <div className="agent-heading">
@@ -90,7 +78,6 @@ export function PasswordPanel({
               {text.errors[error]}
             </p>
           )}
-          {done && <p role="status">{text.done}</p>}
           <div className="agent-actions">
             <button type="button" className="btn secondary" onClick={close}>
               {text.cancel}
@@ -99,6 +86,6 @@ export function PasswordPanel({
           </div>
         </fieldset>
       </form>
-    </dialog>
+    </Modal>
   );
 }

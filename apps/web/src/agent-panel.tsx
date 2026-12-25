@@ -4,6 +4,7 @@ import { api, localChat, RequestError } from './chat-api';
 import { forBuild, serverBuild, type Wording } from './server-build';
 import { announceChange, type SpeechState } from './channels';
 import { serviceNames, spaced, useUiLanguage } from './i18n';
+import { Modal, notify, useAsk } from './overlays';
 import { VoicePicker } from './voice-picker';
 import { agentVoices, type AgentProfile, type OutsideVoice, type Voices } from '@meetmomo/momo-contract';
 
@@ -23,8 +24,9 @@ const table = {
     rememberedFavoriteColor: (color: string) => `对话记忆：${color}`,
     defaultFavoriteColor: '角色默认：蓝色',
     removeColor: '清除角色颜色',
-    clearFavoriteColor:
-      '保存后会清除手动和对话记住的角色颜色，撤销旧导出链接。账号中的用户偏好和聊天记录会保留。确认继续吗？',
+    clearColorTitle: '清除角色颜色？',
+    clearColorConfirm: '清除并保存',
+    clearFavoriteColor: '保存后会清除手动和对话记住的角色颜色，撤销旧导出链接。账号中的用户偏好和聊天记录会保留。',
     voice: '朗读音色',
     voiceHint: '音色保存后生效，语气随对话内容变化。',
     voices: { Serena: 'Serena', Vivian: 'Vivian' },
@@ -46,7 +48,8 @@ const table = {
     reset: '恢复默认',
     cancel: '取消',
     saving: '保存中…',
-    save: '保存设置'
+    save: '保存设置',
+    saved: '设置已保存。'
   },
   en: {
     title: 'Agent settings',
@@ -63,8 +66,10 @@ const table = {
     rememberedFavoriteColor: (color: string) => `Remembered in conversation: ${color}`,
     defaultFavoriteColor: 'Role default: blue',
     removeColor: 'Clear role color',
+    clearColorTitle: 'Clear the role color?',
+    clearColorConfirm: 'Clear and save',
     clearFavoriteColor:
-      'Saving clears the manual and remembered role colors and revokes previous export links. Your own preferences and chat history will remain. Continue?',
+      'Saving clears the manual and remembered role colors and revokes previous export links. Your own preferences and chat history will remain.',
     voice: 'Reading voice',
     voiceHint: 'Save to apply. Tone adapts to the conversation.',
     voices: { Serena: 'Serena', Vivian: 'Vivian' },
@@ -86,7 +91,8 @@ const table = {
     reset: 'Reset',
     cancel: 'Cancel',
     saving: 'Saving…',
-    save: 'Save settings'
+    save: 'Save settings',
+    saved: 'Settings saved.'
   }
 } as const;
 export const agentWording: Wording<typeof table> = {
@@ -141,7 +147,8 @@ export function AgentPanel({
 }) {
   const language = useUiLanguage();
   const text = copy[language];
-  const dialog = useRef<HTMLDialogElement>(null);
+  const ask = useAsk();
+  const shown = useRef(false);
   // Read-only memory and source fields never belong in a profile edit. Only an explicit
   // clear sends null, so changing the voice or display name leaves the role color intact.
   const [draft, setDraft] = useState<Agent>(() => ({
@@ -169,20 +176,20 @@ export function AgentPanel({
   const readerName = reader?.name ?? voices.list?.selected.replace(/^[^/]*\//, '');
   const speechLabel = speech.mode === 'local' ? text.speechLocal : text.speechSynthetic;
   useEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    return () => element.close();
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
   }, []);
   async function changeSpeech(enabled: boolean) {
     if (busy || speechBusy || !speech.available) return;
     setSpeechBusy(true);
-    setError(undefined);
     try {
       await api('/speech', 'PUT', { enabled, ...(enabled && outside ? { receiver: speech.receiver } : {}) });
       speechChanged(enabled);
       announceChange('speech');
     } catch {
-      setError('speech');
+      notify.failed(text.errors.speech);
     } finally {
       setSpeechBusy(false);
     }
@@ -198,7 +205,7 @@ export function AgentPanel({
       voice,
       ...(speech.enabled ? { speechReceiver: receiver } : {})
     });
-    if (!dialog.current) return;
+    if (!shown.current) return;
     setDraft(draft => ({ ...draft, voice: result.voice, version: result.version }));
     voices.setList(list => list && { ...list, selected: voice });
     voiceChanged(result);
@@ -208,12 +215,23 @@ export function AgentPanel({
     event.preventDefault();
     if (busy || stale) return;
     const clearingColor = draft.favoriteColor === null && (agent.favoriteColor || agent.rememberedFavoriteColor);
-    if (clearingColor && !window.confirm(text.clearFavoriteColor)) return;
+    if (
+      clearingColor &&
+      !(await ask({
+        title: text.clearColorTitle,
+        text: text.clearFavoriteColor,
+        confirm: text.clearColorConfirm,
+        cancel: text.cancel,
+        danger: true
+      }))
+    )
+      return;
     setBusy(true);
     setError(undefined);
     try {
       const result = await api<Agent>('/agent', 'PUT', draft);
-      if (dialog.current) saved(result);
+      if (shown.current) saved(result);
+      notify.done(text.saved);
     } catch (e) {
       if (e instanceof RequestError && e.status === 400) setError('invalidName');
       else if (e instanceof RequestError && e.status === 409) setError('stale');
@@ -224,16 +242,12 @@ export function AgentPanel({
   }
   return (
     <>
-      <dialog
+      <Modal
         className="agent-panel"
-        lang={language}
-        ref={dialog}
         aria-labelledby="agent-title"
         aria-describedby="agent-intro"
-        onCancel={event => {
-          event.preventDefault();
-          if (!busy) close();
-        }}
+        busy={busy}
+        close={close}
       >
         <form onSubmit={save}>
           <div className="agent-heading">
@@ -396,7 +410,7 @@ export function AgentPanel({
             </div>
           </fieldset>
         </form>
-      </dialog>
+      </Modal>
       {picking && (
         <VoicePicker
           list={voices.list}

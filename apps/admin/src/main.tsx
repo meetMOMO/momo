@@ -4,7 +4,7 @@ import { QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { BrowserRouter, Navigate, NavLink, Route, Routes } from 'react-router';
 import { api, failure, queries, signedOut, useLoad } from './api';
 import { roles } from './copy';
-import { Ask, Page } from './ui';
+import { Ask, Notices, Page } from './ui';
 import type { Case, Me } from './types';
 import { Accounts, Invitations } from './pages/accounts';
 import { Audit } from './pages/audit';
@@ -62,23 +62,12 @@ function Login() {
 }
 
 function OwnPassword({ close }: { close: () => void }) {
-  const [done, setDone] = useState(false);
-  if (done)
-    return (
-      <Ask
-        title="口令已经改好"
-        confirm="知道了"
-        run={async () => {}}
-        close={close}
-        says="其他地方的登录已经结束，这里不用重新登录。"
-      />
-    );
   return (
     <Ask
       title="改自己的口令"
       confirm="改口令"
       close={close}
-      done={() => setDone(true)}
+      said="口令改好了。其他地方的登录已经结束，这里不用重新登录。"
       errors={{ 400: '新口令要 12 到 128 位，不能和现在的一样。', 403: '现在的口令不对。' }}
       run={form => api('/password', { current: form.get('current'), next: form.get('next') })}
     >
@@ -201,5 +190,6 @@ createRoot(document.getElementById('root')!).render(
     <BrowserRouter>
       <App />
     </BrowserRouter>
+    <Notices />
   </QueryClientProvider>
 );

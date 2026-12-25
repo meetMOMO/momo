@@ -2,6 +2,7 @@ import { once } from 'node:events';
 import { createServer, type ServerResponse } from 'node:http';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { button, draft, setup } from './voice-fixture.ts';
+import { answer, problems, toast } from './overlays.ts';
 
 // 305 AC6/AC7 in the real chat page: native Audio is muted and fed by a local streaming server,
 // while the API is the shared voice fixture. The API side lives in voice.integration.ts and beta.integration.ts.
@@ -9,7 +10,6 @@ test.use({ locale: 'zh-CN', viewport: { width: 360, height: 730 } });
 test.setTimeout(90_000);
 
 const toggle = '本机自动朗读新回复';
-const alert = (page: Page) => page.getByRole('alert');
 
 async function openSettings(page: Page) {
   await button(page, '会话与设置').click();
@@ -166,7 +166,7 @@ test('305.6 · 停止朗读清空 src 与播放时间并中止下载，迟到的
     expect(r.media.tickets).toEqual(['r1']);
     expect(r.media.stale).toEqual([]);
     await expect(button(page, '停止朗读')).toHaveCount(0);
-    await expect(alert(page)).toHaveCount(0);
+    await expect(problems(page)).toHaveCount(0);
     await expect(page.getByText('已接收')).toBeVisible();
     await expect(draft(page)).toHaveValue('停止后仍可编辑');
     expect(await page.evaluate(() => (window as any).count)).toBe(0);
@@ -190,7 +190,7 @@ test('305.6 · 停止时票据还未返回：迟到的票据被回收，旧回�
     expect(r.media.requests).toBe(0);
     expect(r.media.tickets).toEqual(['r1']);
     expect(await r.player()).toMatchObject({ paused: true, hasSource: false, time: 0 });
-    await expect(alert(page)).toHaveCount(0);
+    await expect(problems(page)).toHaveCount(0);
     await expect(page.getByText('已接收')).toBeVisible();
   } finally {
     gate.resolve();
@@ -245,7 +245,7 @@ test('305.6 · 在设置里关闭朗读立即停止，保留草稿，之后的�
     await page.waitForTimeout(500);
     expect(r.media.tickets).toEqual(['r1']);
     expect(r.media.requests).toBe(1);
-    await expect(alert(page)).toHaveCount(0);
+    await expect(problems(page)).toHaveCount(0);
   } finally {
     await r.close();
   }
@@ -279,7 +279,7 @@ test('305.6 · 其他标签页关闭朗读会停止本页播放，保留草稿',
     await page.waitForTimeout(500);
     expect(r.media.tickets).toEqual(['r1']);
     expect(r.media.requests).toBe(1);
-    await expect(alert(page)).toHaveCount(0);
+    await expect(problems(page)).toHaveCount(0);
   } finally {
     await r.close();
   }
@@ -334,7 +334,7 @@ test('305.6 · 数据版本变化（删除或撤权后）立即停止已缓冲�
     expect(r.media.requests).toBe(1);
     expect(r.media.stale).toEqual([]);
     await expect(page.getByText('已接收')).toHaveCount(0);
-    await expect(alert(page)).toHaveCount(0);
+    await expect(problems(page)).toHaveCount(0);
   } finally {
     reload.resolve();
     await r.close();
@@ -349,12 +349,12 @@ test('305.6 · 删除正在朗读的会话立即停止播放，旧链接与回�
     removed.push('first');
     return route.fulfill({ status: 204 });
   });
-  page.on('dialog', dialog => void dialog.accept());
   try {
     await r.send();
     await r.playingNow();
     await button(page, '会话与设置').click();
     await button(page, '移除本会话').click();
+    await answer(page, '移除');
     await expect.poll(() => removed).toEqual(['first']);
     await expect.poll(() => r.media.deletes).toEqual(['a1']);
     await expect.poll(r.player).toEqual(r.stopped);
@@ -383,7 +383,7 @@ for (const [label, mode] of failures)
     try {
       await r.send('申请朗读');
       await draft(page).fill('继续打字');
-      await expect(alert(page)).toContainText('语音暂不可用');
+      await expect(toast(page, '语音暂不可用')).toBeVisible();
       await expect(button(page, '停止朗读')).toHaveCount(0);
       await expect(page.getByText('已接收')).toHaveCount(1);
       await expect(draft(page)).toHaveValue('继续打字');
@@ -413,7 +413,7 @@ test('305.7 · 朗读票据被拒绝（授权已撤回或回复已删）显示�
     r.media.refuse = true;
     await r.send('申请朗读');
     await draft(page).fill('继续打字');
-    await expect(alert(page)).toContainText('语音暂不可用');
+    await expect(toast(page, '语音暂不可用')).toBeVisible();
     await expect(page.getByText('已接收')).toHaveCount(1);
     await expect(draft(page)).toHaveValue('继续打字');
     await page.waitForTimeout(500);

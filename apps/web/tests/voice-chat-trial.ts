@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { chromium, type Page } from '@playwright/test';
 import { createServer } from 'vite';
+import { failure, problems } from '../browser/overlays.ts';
 
 const phrases = [
   '我已经不住在苏州了',
@@ -153,11 +154,11 @@ export async function replayVoiceChat(api: string, name: string) {
     const replies = page.locator('article[data-reply-id]');
     async function waitForReplies(count: number) {
       await page.waitForFunction(
-        n => (window as any).visibleAt[n - 1] > 0 || !!document.querySelector('[role="alert"]'),
-        count,
+        ([n, wrong]) => (window as any).visibleAt[n - 1] > 0 || !!document.querySelector(wrong),
+        [count, failure] as const,
         { timeout: 180000 }
       );
-      assert.equal(await page.getByRole('alert').count(), 0, 'Voice session interrupted');
+      assert.equal(await problems(page).count(), 0, 'Voice session interrupted');
     }
     const ended = [await play([0, 1])];
     await page.waitForTimeout(1500);
@@ -180,7 +181,7 @@ export async function replayVoiceChat(api: string, name: string) {
     assert.equal(posts.length, 3);
     assert.equal(new Set(posts.map(p => p.client_message_id)).size, 3);
     assert.equal(await replies.count(), 3);
-    assert.equal(await page.getByRole('alert').count(), 0);
+    assert.equal(await problems(page).count(), 0);
     const visibleAt = await page.evaluate(() => (window as any).visibleAt as number[]);
     assert.equal(visibleAt.length, 3);
     const expected = [phrases[0] + phrases[1], phrases[2], phrases[3]];

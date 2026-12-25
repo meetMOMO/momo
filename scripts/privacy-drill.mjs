@@ -19,6 +19,8 @@ await laboratory(async ({ start, psql, compose, docker }) => {
         const page = await context.newPage();
         page.setDefaultTimeout(10000);
         const text = name => page.getByText(name, { exact: true });
+        // What the page says in passing, and how the deletion is going.
+        const notice = name => page.locator('[data-slot="toast"]').getByText(name, { exact: true });
         const button = name => page.getByRole('button', { name, exact: true });
         // The drawer has a link of the same name.
         const memory = page.getByRole('heading', { name: '记忆与数据', exact: true });
@@ -51,22 +53,22 @@ await laboratory(async ({ start, psql, compose, docker }) => {
         await button('确认删除').waitFor();
         psql(`update conversations set revision=2147483647 where user_id='${user}'`);
         await button('确认删除').click();
-        await text('删除未生效，原数据保持不变。请稍后重试。').waitFor({ timeout: 6000 });
+        await notice('删除未生效，原数据保持不变。请稍后重试。').waitFor({ timeout: 6000 });
         assert.equal(psql(`select count(*) from deletions where user_id='${user}'`), '0');
         assert.equal(psql(`select count(*) from turns where user_id='${user}' and state='committed'`), '1');
         psql(`update conversations set revision=10 where user_id='${user}'`);
         await button('确认删除').click();
-        await text('已停止使用相关数据').waitFor();
+        await notice('已停止使用相关数据').waitFor();
         await other.locator('article').waitFor({ state: 'detached' });
         if (i) await other.getByLabel('测试账号').waitFor();
-        await text('在线清理 · 已核验').waitFor({ timeout: 15000 });
-        await text('外部副本 · 已核验').waitFor();
-        await text('备份轮换 · 待处理').waitFor();
-        assert.equal(await text('删除已完成').count(), 0);
+        await notice('在线清理 · 已核验').waitFor({ timeout: 15000 });
+        await notice('外部副本 · 已核验').waitFor();
+        await notice('备份轮换 · 待处理').waitFor();
+        assert.equal(await notice('删除已完成').count(), 0);
         const hash = createHash('sha256').update(exec('sha256sum', archive)).digest('hex');
         exec('rm', archive);
         exec('test', '!', '-e', archive);
-        return { page, user, text, hash, key };
+        return { page, user, notice, hash, key };
       })
     ).then(async rows => {
       // No receipt may close before *both* snapshots are gone. Both may contain either account.
@@ -74,15 +76,15 @@ await laboratory(async ({ start, psql, compose, docker }) => {
         .update(rows.map(row => row.hash).join(','))
         .digest('hex');
       await Promise.all(
-        rows.map(async ({ text, user, key }) => {
+        rows.map(async ({ notice, user, key }) => {
           assert.equal(
             psql(
               `select recovery.finish_archive(d.id,h.seq,h.digest,'${inventory}') from deletions d cross join recovery.head h where d.user_id='${user}'`
             ),
             't'
           );
-          await text('备份轮换 · 已核验').waitFor({ timeout: 10000 });
-          await text('删除已完成').waitFor();
+          await notice('备份轮换 · 已核验').waitFor({ timeout: 10000 });
+          await notice('删除已完成').waitFor();
           console.log(`103.7 ${key} · rollback, two-window revocation and three verified stages passed`);
         })
       );

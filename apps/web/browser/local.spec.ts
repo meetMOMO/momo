@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
+import { toast } from './overlays.ts';
 
 test.use({ locale: 'zh-CN', timezoneId: 'Asia/Shanghai', viewport: { width: 1440, height: 900 } });
 const headers = { 'X-Momo': 'chat' };
@@ -177,7 +178,7 @@ test('本机 Qwen · 编辑智能体后跨会话体现风格，并保持另一�
       await expect(button('忘记称呼')).toHaveCount(2);
       await button('忘记称呼').first().click();
       await button('确认删除').click();
-      await expect(page.getByLabel('删除进度')).toBeVisible();
+      await expect(toast(page, '已停止使用相关数据')).toBeVisible();
       await next();
       const unknown = await ask('我叫什么');
       expect(unknown).not.toMatch(/柚宁|Jimmy|松果/);
@@ -262,7 +263,7 @@ test('本机 Qwen · 颜色与摄影分别记忆、更正及单独忘记', async
     await memory(page).getByRole('button', { name: '刷新记忆' }).click();
     await button('忘记喜欢的颜色').first().click();
     await button('确认删除').click();
-    await expect(page.getByLabel('删除进度')).toBeVisible();
+    await expect(toast(page, '已停止使用相关数据')).toBeVisible();
     const unknown = await fresh('我喜欢什么颜色？');
     expect(unknown).toMatch(/不确定|不知道|没有/);
     expect(unknown).not.toMatch(/蓝色|紫色|摄影/);

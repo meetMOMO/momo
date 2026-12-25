@@ -11,6 +11,7 @@ import { promisify } from 'node:util';
 import { chromium, type Page } from '@playwright/test';
 import { createServer } from 'vite';
 import { playClips, synthesize } from './voice-chat-trial.ts';
+import { answer, failure, problems } from '../browser/overlays.ts';
 
 const run = promisify(execFile);
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -310,7 +311,7 @@ async function openFlow(api: string, web: { url: string; origin: string }, label
 }
 
 const button = (page: Page, label: string) => page.getByRole('button', { name: label, exact: true });
-const alerts = (page: Page) => page.getByRole('alert');
+const alerts = (page: Page) => problems(page);
 const playable = (page: Page, url: string) =>
   page.evaluate(
     (value: string) =>
@@ -357,10 +358,10 @@ async function waitActive(f: Flow) {
 
 async function waitReplies(f: Flow, count: number) {
   await f.page.waitForFunction(
-    n =>
+    ([n, wrong]) =>
       [...document.querySelectorAll<HTMLElement>('article[data-reply-id] .reply-row p')].filter(p => p.textContent)
-        .length >= n || !!document.querySelector('[role="alert"]'),
-    count,
+        .length >= n || !!document.querySelector(wrong),
+    [count, failure] as const,
     { timeout: 240000 }
   );
   assert.equal(await alerts(f.page).count(), 0, f.label + ': voice session interrupted');
@@ -625,8 +626,8 @@ export async function runPrivacyAudit(
       check(f.label, 'second replay url playable', await playable(f.page, u2));
       await snapshotDb(f, 'before-delete');
       const rowsBefore = await hooks.dbRows('direct');
-      f.page.once('dialog', dialog => void dialog.accept());
       await chooseMenuItem(f.page, '移除本会话');
+      await answer(f.page, '移除');
       await button(f.page, '开始聊天').waitFor({ timeout: 30000 });
       check(f.label, 'replay url dead after conversation delete', !(await playable(f.page, u2)));
       const rowsAfter = await hooks.dbRows('direct');
@@ -683,7 +684,7 @@ export async function runPrivacyAudit(
         await waitActive(f);
         await speak(f, phrases.failure);
         await button(f.page, '结束录音').click();
-        await f.page.getByRole('alert').first().waitFor({ timeout: 60000 });
+        await alerts(f.page).first().waitFor({ timeout: 60000 });
       } finally {
         hooks.asr('live');
       }
@@ -808,8 +809,8 @@ export async function runPrivacyAudit(
       const rowsBefore = await hooks.dbRows('safety');
       const url = (await f.page.locator('.voice-player audio').last().getAttribute('src'))!;
       check(f.label, 'replay url playable before delete', await playable(f.page, url));
-      f.page.once('dialog', dialog => void dialog.accept());
       await chooseMenuItem(f.page, '移除本会话');
+      await answer(f.page, '移除');
       await button(f.page, '开始聊天').waitFor({ timeout: 30000 });
       check(f.label, 'replay url dead after delete', !(await playable(f.page, url)));
       await sleep(1500);

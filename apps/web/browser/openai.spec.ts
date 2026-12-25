@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { alert } from './overlays.ts';
 
 test.use({ locale: 'zh-CN', viewport: { width: 360, height: 720 } });
 
@@ -253,7 +254,7 @@ test('409 重新检查模型并保留输入，手动重发使用新编号和最�
   await picker(page).selectOption('ollama');
   await message(page).fill('draft');
   await message(page).press('Enter');
-  await expect(page.getByRole('alert')).toContainText('核对当前模型');
+  await expect(alert(page)).toContainText('核对当前模型');
   await expectOnlyOpenAI(page);
   await expect(message(page)).toHaveValue('draft');
   expect(state.modelChecks).toBeGreaterThan(1);

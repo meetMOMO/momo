@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { toast } from './overlays.ts';
 
 // These scenarios assert the Chinese UI. Keep locale and dates deterministic.
 test.use({ locale: 'zh-CN', timezoneId: 'Asia/Shanghai' });
@@ -37,10 +38,10 @@ test('102,103 · cross-window memory, export revocation and deletion', async ({ 
   expect((await page.request.get(url)).status()).toBe(404);
   // The sender must retain its receipt after the account refresh reaches the
   // other window. A transient banner before processing the broadcast is insufficient.
-  const receipt = page.getByRole('region', { name: '删除进度' });
-  await expect(receipt.getByText('已停止使用相关数据')).toBeVisible();
-  await expect(receipt.getByText('备份轮换 · 待处理')).toBeVisible();
-  await expect(other.getByRole('region', { name: '删除进度' })).toHaveCount(0);
+  const receipt = toast(page, '已停止使用相关数据');
+  await expect(receipt).toBeVisible();
+  await expect(receipt).toContainText('备份轮换 · 待处理');
+  await expect(toast(other)).toHaveCount(0);
   await page.getByRole('heading', { name: '记忆与数据', exact: true }).click();
   await expect(page.getByText('找房近况 · 正在找房').first()).toBeVisible();
   await expect(page.getByText('居住地 · 苏州')).toHaveCount(0);

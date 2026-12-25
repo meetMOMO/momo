@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { requireStack } from './stack';
+import { alert, status, toast } from './overlays.ts';
 
 requireStack();
 
@@ -164,7 +165,7 @@ for (const language of ['zh-CN', 'en'] as const) {
         await expireOnSend(page);
         await sendButton(page, language).click();
         await expect(page.locator('.login-panel')).toBeVisible();
-        await expect(page.getByRole('status').filter({ hasText: t.expired })).toBeVisible();
+        await expect(status(page).filter({ hasText: t.expired })).toBeVisible();
         expect(page.url()).toBe(conversation);
         expect(attempts.map(item => item.status)).toEqual([401]);
         await logIn(page, language, user, password);
@@ -189,7 +190,7 @@ for (const language of ['zh-CN', 'en'] as const) {
         await box(page, language).fill('不该留下的草稿');
         await page.getByRole('button', { name: t.logout }).click();
         await expect(page.locator('.login-panel')).toBeVisible();
-        await expect(page.getByRole('status').filter({ hasText: t.expired })).toHaveCount(0);
+        await expect(status(page).filter({ hasText: t.expired })).toHaveCount(0);
         await logIn(page, language, user, password);
         await expect(page.getByRole('button', { name: t.logout })).toBeVisible();
         await page.locator('.chat-sidebar nav button').first().click();
@@ -328,23 +329,21 @@ for (const language of ['zh-CN', 'en'] as const) {
         await expect(dialog.getByRole('alert')).toHaveText(t.mismatch);
         await dialog.getByLabel(t.again).fill(newPassword);
         await dialog.getByRole('button', { name: t.change, exact: true }).click();
-        await expect(dialog.getByRole('status')).toHaveText(t.changed);
+        // It closes by itself, and says so in passing.
+        await expect(dialog).toHaveCount(0);
+        await expect(toast(page, t.changed)).toBeVisible();
 
         // The other window loses its login without being touched: the open subscription ends and it asks again.
         await expect(second.locator('.login-panel')).toBeVisible({ timeout: 15_000 });
-        await expect(second.getByRole('status').filter({ hasText: t.expired })).toBeVisible();
+        await expect(status(second).filter({ hasText: t.expired })).toBeVisible();
         expect(second.url()).toBe(conversation);
         // The old password no longer logs in, the new one does, and the draft is still there.
         await logIn(second, language, user, oldPassword);
-        await expect(second.getByRole('alert')).toHaveText(t.failed);
+        await expect(alert(second)).toHaveText(t.failed);
         await logIn(second, language, user, newPassword);
         await expect(box(second, language)).toHaveValue(draft);
         expect(second.url()).toBe(conversation);
         // The window that changed it is still logged in.
-        await dialog
-          .getByRole('button', { name: /取消|Cancel/ })
-          .last()
-          .click();
         expect((await page.request.get('/api/local/conversations')).status()).toBe(200);
       } finally {
         await erase(page);
@@ -409,8 +408,8 @@ for (const language of ['zh-CN', 'en'] as const) {
         [ghost, randomUUID()]
       ]) {
         await logIn(page, language, typed, pass);
-        await expect(page.getByRole('alert')).toHaveText(t.limited);
-        message.push(await page.getByRole('alert').innerText());
+        await expect(alert(page)).toHaveText(t.limited);
+        message.push(await alert(page).innerText());
       }
       expect(message[0]).toBe(message[1]);
       expect((await page.request.get('/api/local/conversations')).status()).toBe(401);
@@ -429,7 +428,7 @@ for (const language of ['zh-CN', 'en'] as const) {
       await page.locator('input[name="user"]').fill(user);
       await page.locator('input[name="password"]').fill(randomUUID());
       await page.getByRole('button', { name: t.create, exact: true }).click();
-      await expect(page.getByRole('alert')).toHaveText(t.used);
+      await expect(alert(page)).toHaveText(t.used);
       expect((await page.request.get('/api/local/conversations')).status()).toBe(401);
       await logIn(page, language, user, password);
       await expect(page.getByRole('button', { name: t.logout })).toBeVisible();
@@ -446,7 +445,7 @@ for (const language of ['zh-CN', 'en'] as const) {
         if (request.method() !== 'GET') requests.push(`${request.method()} ${new URL(request.url()).pathname}`);
       });
       await page.getByRole('button', { name: t.forgot }).click();
-      const notice = page.getByRole('region', { name: t.forgotTitle });
+      const notice = page.getByRole('dialog', { name: t.forgotTitle });
       await expect(notice).toBeVisible();
       await expect(notice).toContainText(t.forgotText);
       expect((await notice.locator('p').allInnerTexts()).length).toBe(3);

@@ -315,32 +315,12 @@
   position: relative;
   flex: none;
 }
-.messages .copy-reply[data-result='copyFailed'] {
-  position: static;
-}
 .messages .copy-reply:hover {
   color: var(--accent);
   background: var(--page);
 }
-.copy-reply span:not(:empty) {
-  position: absolute;
-  pointer-events: none;
-  right: 0;
-  bottom: 100%;
-  width: max-content;
-  max-width: 180px;
-  padding: 4px 8px;
-  border-radius: 8px;
-  color: var(--surface);
-  background: var(--ink);
-  font-size: 12px;
-}
-.copy-reply[data-result='copyFailed'] span {
-  left: 0;
-  max-width: 100%;
-}
 @media (hover: hover) and (pointer: fine) {
-  .reply-row:not(:hover) .copy-reply:not(:focus-visible):has(span:empty) {
+  .reply-row:not(:hover) .copy-reply:not(:focus-visible, [data-copied]) {
     opacity: 0;
   }
 }
@@ -1045,25 +1025,15 @@
   margin-top: 12px;
   text-align: center;
 }
-.deletion-preview {
-  margin-top: 16px;
-  padding: 14px;
-  background: var(--surface);
-  border: 1px solid color-mix(in srgb, var(--danger) 30%, var(--line));
-  border-radius: 12px;
-  scroll-margin-block: 20px;
+.deletion-preview details {
+  margin-top: 12px;
 }
-.deletion-preview strong {
-  color: var(--danger);
+.deletion-preview .memory-data-actions {
+  margin-top: 18px;
 }
 .deletion-preview label {
   align-items: baseline;
   font-size: 13px;
-}
-.deletion-preview .primary {
-  border-color: var(--danger);
-  background: var(--danger);
-  color: var(--surface);
 }
 @media (max-width: 400px) {
   .about-me > div:lang(en) {
@@ -1080,19 +1050,6 @@
   .memory-data-actions .btn {
     padding-inline: 8px;
   }
-}
-.privacy-note {
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  margin: 16px 0;
-  padding: 16px;
-  background: var(--surface);
-}
-.privacy-note span {
-  display: inline-block;
-  font-size: 14px;
-  color: var(--muted);
-  margin: 6px 12px;
 }
 .channel-panel {
   font-size: 13px;
@@ -1302,10 +1259,6 @@
   color: var(--ink);
   background: var(--surface);
   box-shadow: 0 24px 80px #15234230;
-}
-.agent-panel::backdrop {
-  background: #0d193366;
-  backdrop-filter: blur(3px);
 }
 .agent-panel form {
   display: grid;
@@ -1829,10 +1782,6 @@ div.agent-preference {
   background: var(--surface);
   color: var(--ink);
   box-shadow: 0 24px 80px #15234235;
-}
-.guide-dialog::backdrop {
-  background: #1523424d;
-  backdrop-filter: blur(2px);
 }
 .guide-dialog > .phrase-guide {
   height: 100%;
@@ -2599,19 +2548,18 @@ button.design-profile:hover {
 .onboarding-note {
   font-size: 13px;
 }
-.memory-hint {
-  margin: 0 24px 12px;
+.stopped-notice {
   border: 1px solid var(--line);
   border-radius: 14px;
   padding: 12px 14px;
   background: var(--surface);
 }
-.memory-hint p {
+.stopped-notice p {
   margin: 0 0 10px;
   font-size: 14px;
   line-height: 1.6;
 }
-.memory-hint div {
+.stopped-notice div {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -2621,24 +2569,6 @@ button.design-profile:hover {
     grid-template-columns: minmax(0, 1fr);
     gap: 2px;
   }
-  .memory-hint {
-    margin-inline: 16px;
-  }
-}
-.forgot-password {
-  display: grid;
-  gap: 8px;
-  padding: 14px 16px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--page);
-}
-.forgot-password h2 {
-  margin: 0;
-  font-size: 16px;
-}
-.forgot-password p {
-  margin: 0;
 }
 .login-panel [role='status'] {
   color: var(--ink);
@@ -2647,13 +2577,9 @@ button.design-profile:hover {
   border-radius: 12px;
   padding: 10px 12px;
 }
-.password-panel [role='status'] {
-  margin: 0 var(--agent-gutter);
-  font-size: 14px;
-}
 
 /* Logins and xiaozhi devices (MOMO-US-601, 621, 624). */
-.devices-panel[open] {
+.devices-panel {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
 }
@@ -2685,9 +2611,6 @@ button.design-profile:hover {
   background: var(--page);
   overflow-wrap: anywhere;
   user-select: all;
-}
-.devices-panel [role='status'] {
-  color: var(--ink);
 }
 .login-list {
   display: grid;
@@ -2823,13 +2746,13 @@ button.design-profile:hover {
   color: var(--ink);
   box-shadow: none;
 }
-.chat-center > .memory-hint {
+.chat-center > .stopped-notice {
   order: -1;
   flex: none;
   margin: 12px 24px 0;
 }
 @media (max-width: 740px) {
-  .chat-center > .memory-hint {
+  .chat-center > .stopped-notice {
     margin-inline: 12px;
   }
 }

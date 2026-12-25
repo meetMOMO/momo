@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
 import type { DeviceRecord, Devices, DeviceSettings, ExternalService, LoginRecord } from '@meetmomo/momo-contract';
 import { api, RequestError } from './chat-api';
 import { devicesCopy } from './devices-copy';
+import { Modal, notify, useAsk } from './overlays';
 import { serviceNames, spaced, type UiLanguage } from './i18n';
 
 type Failure = keyof (typeof devicesCopy)['zh-CN']['errors'];
@@ -20,23 +21,16 @@ export function DevicesPanel({
   close: () => void;
 }) {
   const text = devicesCopy[language];
-  const dialog = useRef<HTMLDialogElement>(null);
   const [state, setState] = useState<State>();
   const [error, setError] = useState<Failure>();
+  // Why the last device could not be linked.
+  const [unlinked, setUnlinked] = useState<Failure>();
   const [busy, setBusy] = useState(false);
-  const [linked, setLinked] = useState(false);
-  useEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    return () => element.close();
-  }, []);
-  const failed = useCallback(
-    (e: unknown, otherwise: Failure) => {
-      if (e instanceof RequestError && e.status === 401) return expire();
-      setError(otherwise);
-    },
-    [expire]
-  );
+  // The form says for itself what is wrong with it. What a switch or a button could not do is said in passing.
+  function failed(e: unknown, otherwise: Failure, report: (error: Failure) => void = setError) {
+    if (e instanceof RequestError && e.status === 401) return expire();
+    report(otherwise);
+  }
   const load = useCallback(async () => {
     const [logins, devices] = await Promise.all([api<LoginRecord[]>('/sessions'), api<Devices>('/devices')]);
     setState({ logins, devices });
@@ -57,17 +51,21 @@ export function DevicesPanel({
       : undefined;
   const receiver = service(state?.devices.receiver);
 
-  async function act(work: () => Promise<unknown>, reason: (status?: number) => Failure = () => 'unavailable') {
+  async function act(
+    work: () => Promise<unknown>,
+    reason: (status?: number) => Failure = () => 'unavailable',
+    report: (error: Failure) => void = error => notify.failed(text.errors[error])
+  ) {
     if (busy) return false;
     setBusy(true);
     setError(undefined);
-    setLinked(false);
+    setUnlinked(undefined);
     try {
       await work();
       await load();
       return true;
     } catch (e) {
-      failed(e, reason(e instanceof RequestError ? e.status : undefined));
+      failed(e, reason(e instanceof RequestError ? e.status : undefined), report);
       // What is shown may be out of date.
       await load().catch(() => {});
       return false;
@@ -92,23 +90,20 @@ export function DevicesPanel({
     };
     const done = await act(
       () => api('/devices', 'POST', body),
-      status => (status === 409 ? 'receiver' : status === 429 ? 'limited' : status === 404 ? 'code' : 'unavailable')
+      status => (status === 409 ? 'receiver' : status === 429 ? 'limited' : status === 404 ? 'code' : 'unavailable'),
+      setUnlinked
     );
     if (!done) return;
     form.reset();
-    setLinked(true);
+    notify.done(text.link.done);
   }
   return (
-    <dialog
+    <Modal
       className="agent-panel devices-panel"
-      lang={language}
-      ref={dialog}
       aria-labelledby="devices-title"
       aria-describedby="devices-intro"
-      onCancel={event => {
-        event.preventDefault();
-        if (!busy) close();
-      }}
+      busy={busy}
+      close={close}
     >
       <div className="agent-heading">
         <img src="/momo.svg" alt="" width="26" />
@@ -124,7 +119,6 @@ export function DevicesPanel({
             {text.errors[error]}
           </p>
         )}
-        {linked && <p role="status">{text.link.done}</p>}
         {!state && !error && <p>{text.loading}</p>}
         <ul className="login-list">
           {state?.logins.map(login => (
@@ -177,13 +171,18 @@ export function DevicesPanel({
                   <input type="checkbox" required />
                   <span>{text.link.agree}</span>
                 </label>
+                {unlinked && (
+                  <p className="agent-alert" role="alert">
+                    {text.errors[unlinked]}
+                  </p>
+                )}
                 <button className="btn primary">{busy ? text.link.linking : text.link.submit}</button>
               </fieldset>
             )}
           </form>
         )}
       </div>
-    </dialog>
+    </Modal>
   );
 }
 
@@ -211,14 +210,25 @@ function Login({
   agree: () => void;
 }) {
   const text = devicesCopy[language];
-  const [mode, setMode] = useState<'name' | 'stop'>();
+  const [naming, setNaming] = useState(false);
+  const ask = useAsk();
   const label = login.name ?? text.clients[login.client];
   const time = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' }).format(
     new Date(login.last_used)
   );
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (await rename(String(new FormData(event.currentTarget).get('name')))) setMode(undefined);
+    if (await rename(String(new FormData(event.currentTarget).get('name')))) setNaming(false);
+  }
+  async function end() {
+    const sure = await ask({
+      title: device ? text.unlinkTitle(label) : text.stopTitle(label),
+      text: device ? text.unlinkText : text.stopText,
+      confirm: device ? text.confirmUnlink : text.confirmStop,
+      cancel: text.cancel,
+      danger: true
+    });
+    if (sure) stop();
   }
   return (
     <li data-client={login.client}>
@@ -253,13 +263,13 @@ function Login({
           {!memory && <small>{text.memoryOff}</small>}
         </fieldset>
       )}
-      {mode === 'name' ? (
+      {naming ? (
         <form className="login-actions" onSubmit={save}>
           <input name="name" aria-label={text.name} required maxLength={40} defaultValue={login.name ?? ''} />
           <button className="btn primary" disabled={busy}>
             {text.save}
           </button>
-          <button type="button" className="btn secondary" onClick={() => setMode(undefined)}>
+          <button type="button" className="btn secondary" onClick={() => setNaming(false)}>
             {text.cancel}
           </button>
         </form>
@@ -270,31 +280,21 @@ function Login({
             className="btn secondary"
             aria-label={`${text.rename} · ${label}`}
             disabled={busy}
-            onClick={() => setMode('name')}
+            onClick={() => setNaming(true)}
           >
             {text.rename}
           </button>
-          {!login.current &&
-            (mode === 'stop' ? (
-              <>
-                <button type="button" className="btn primary" disabled={busy} onClick={stop}>
-                  {device ? text.confirmUnlink : text.confirmStop}
-                </button>
-                <button type="button" className="btn secondary" onClick={() => setMode(undefined)}>
-                  {text.cancel}
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                className="btn secondary"
-                aria-label={`${device ? text.unlink : text.stop} · ${label}`}
-                disabled={busy}
-                onClick={() => setMode('stop')}
-              >
-                {device ? text.unlink : text.stop}
-              </button>
-            ))}
+          {!login.current && (
+            <button
+              type="button"
+              className="btn secondary"
+              aria-label={`${device ? text.unlink : text.stop} · ${label}`}
+              disabled={busy}
+              onClick={() => void end()}
+            >
+              {device ? text.unlink : text.stop}
+            </button>
+          )}
         </div>
       )}
     </li>
