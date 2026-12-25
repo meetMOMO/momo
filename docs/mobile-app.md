@@ -38,8 +38,10 @@ MOMO_APP_BUILD=1
 
 ```bash
 cd apps/mobile
-NODE_ENV=production pnpm exec expo prebuild --clean
+(set -a; . ./.env.production.local; pnpm exec expo prebuild --clean)
 ```
+
+`expo prebuild` 自己不读这个文件，所以要像上面这样从终端传进去，否则生成的是开发版的工程。Xcode 和 Gradle 打包时会读这个文件。
 
 **iPhone**：用 Xcode 打开 `ios/Momo.xcworkspace`，选开发者账号，再选 Product › Archive。打包好以后先不上传：在 Organizer 里选 Distribute App › Custom › App Store Connect › Export，得到 `.ipa`，做完下面的检查再用 Transporter 上传。
 
@@ -70,7 +72,7 @@ ANDROID_BUILD_TOOLS=$ANDROID_HOME/build-tools/36.0.0 node scripts/check-app.mjs 
 
 它解开安装包，查有没有密钥、测试账号、开发地址、不加密的连接、多出来的系统权限和调试证书。有一项不对就不要发。
 
-改到 App 的 PR 会在 GitHub 上[按同样的设置编译两个安装包](../.github/workflows/mobile.yml)并做这项检查，用的是假地址和临时证书。它能提前发现编译不过和多出来的权限，不能代替对正式安装包的检查。
+改到 App 的 PR 会在 GitHub 上[用同样的步骤编译两个安装包](../.github/workflows/mobile.yml)并做这项检查，用的是假地址和临时证书。它能提前发现编译不过和多出来的权限，不能代替对正式安装包的检查。
 
 ## 发给受邀的人
 
@@ -98,6 +100,7 @@ node scripts/testflight.mjs
 ```
 
 - **谁能收到**：在 GitHub 上关注（Watch › All Activity）这个仓库、并且打开了邮件通知的人。没人关注，就没人收到。发第一个版本之前先试一次：另开一个分支，把 `uploaded` 写成 80 天前，在 Actions 里对这个分支手动运行 TestFlight，看邮件到没到，再关掉那个 issue。
+- **会自己停**：公开仓库 60 天没有动静，GitHub 会停掉所有定时任务，也就不再提醒。上传后把失效日期也记进日历，停了就用 `gh workflow enable testflight.yml` 打开。
 - **它不知道什么**：日期是人填的，没有向苹果核对。上传后忘了写，第一个版本就没有提醒，后面的版本会继续提醒旧版。
 
 ## 让旧版停用
