@@ -18,7 +18,20 @@ import { claim } from '../dist/chat/store.js';
 import { syntheticProvider } from '@meetmomo/momo-llm';
 import { asTest } from './fixture.ts';
 const action = process.argv[2];
-const ids = ['city', 'color', 'all', 'control', 'disabled', 'reopened', 'paused', 'resumed', 'revoked', 'cleared'];
+const ids = [
+  'city',
+  'color',
+  'all',
+  'control',
+  'disabled',
+  'reopened',
+  'paused',
+  'resumed',
+  'revoked',
+  'cleared',
+  'noted',
+  'mistaken'
+];
 const client = 'f851742e-3168-42a7-a3f3-8895696b5fef';
 if (action === 'close') {
   const operator = connect(process.env.TEST_RESTORE_URL);
@@ -149,7 +162,23 @@ if (action === 'close') {
     await restoreChanges(db, head, journal);
     assert.deepEqual(await rows(sql`select seq::int,digest from recovery.head`), [head]);
     assert.deepEqual(await colors(), [otherColor]);
-    assert.equal((await rows(sql`select * from outbox where operation in ('online','external','backup')`)).length, 9);
+    assert.equal((await rows(sql`select * from outbox where operation in ('online','external','backup')`)).length, 12);
+    // 115 and 119: of the four things this account asked to have remembered, one was forgotten after the snapshot, one was
+    // corrected and one was put on hold and dropped. The register does not have the new value, so the wrong one goes
+    // instead of coming back as true. The last was put on hold too, and the user went on using it.
+    assert.deepEqual(await rows(sql`select value,state from memory_items where kind='note' order by value`), [
+      { value: '我周末常去河边跑步', state: 'kept' }
+    ]);
+    // The same for a fact. A move is no mistake: the control's city is the one of the snapshot.
+    const city = (user: string) =>
+      rows(
+        sql`select value,state<>'ended' as valid from memory_items where kind='fact' and key='city' and user_id=${user}`
+      );
+    assert.deepEqual(await city('mistaken'), [{ value: null, valid: false }]);
+    assert.deepEqual(await city('control'), [{ value: '苏州', valid: true }]);
+    // Which things were changed is in the register, and nothing they say.
+    for (const { record } of journal)
+      if (JSON.parse(record).op === 'corrected') assert.doesNotMatch(record, /[^\x20-\x7e]/);
     assert.deepEqual(await rows(sql`select item_id from memory_sources where user_id='city'`), []);
     assert.deepEqual(await rows(sql`select key as fact_key from memory_items where kind='fact' and user_id='color'`), [
       { fact_key: 'city' }
@@ -324,6 +353,16 @@ if (action === 'close') {
           await send('我说错了，不是湖州，是扬州');
           assert.deepEqual(await query(sql`select source_no from memory_sources`), [{ source_no: 2 }]);
         }
+        if (user === 'noted') {
+          // The synthetic chat keeps nothing on request, so the four are written as the personal chat would.
+          await send('我周末常去河边跑步');
+          await send('我养了两盆茉莉');
+          await send('我每周二上陶艺课');
+          await send('我周三下午去游泳');
+          await query(sql`insert into memory_items(user_id,turn_id,source_no,kind,key,value,state,consent_version,data_version)
+            select t.user_id,t.id,t.source_no,'note','note/0',t.input,'kept',t.memory_version,t.data_version from turns t where t.source_no>1`);
+          assert.equal((await query(sql`select id from memory_items where kind='note'`)).length, 4);
+        }
         // 012: feedback with a consenting note is in the snapshot. A later deletion removes the reply, and replaying
         // that deletion on the restored copy must take the feedback with it. The control keeps its own.
         if (['all', 'city', 'color', 'revoked', 'control'].includes(user)) {
@@ -403,6 +442,14 @@ if (action === 'close') {
           else await query(sql`update accounts set paused_at=null`);
         }
         if (user === 'revoked') assert.equal((await request(path, 'DELETE')).status, 204);
+        // 119: a city that was wrong from the start, and one that changed.
+        if (user === 'mistaken') await send('我说错了，不是苏州，是湖州');
+        if (user === 'control') await send('我搬到湖州了');
+        if (user === 'mistaken' || user === 'control')
+          assert.equal(
+            (await (await request('/memory')).json()).facts.find(fact => fact.fact_key === 'city' && fact.active).value,
+            '湖州'
+          );
         if (user === 'cleared') {
           const current = (await (await request('/conversations')).json()).agent;
           await request('/agent', 'PUT', {
@@ -426,6 +473,35 @@ if (action === 'close') {
         }
         if (user === 'color')
           await query(sql`update memory_items set key='color' where kind='fact' and key='preference'`);
+        if (user === 'noted') {
+          const { notes } = await (await request('/memory')).json();
+          const target = { key: 'notes', item: notes.find(note => note.text.includes('茉莉')).id };
+          const { revision } = await (await request('/deletions/preview', 'POST', target)).json();
+          assert.equal((await request('/deletions', 'POST', { ...target, revision })).status, 201);
+          // 119: another one was wrong and is corrected. The backup still has the old value.
+          await query(sql`insert into memory_items(user_id,turn_id,source_no,kind,key,subject_id,proposal,state,consent_version,data_version)
+            select m.user_id,turn_id,m.source_no,'correction','correction/'||id,id,jsonb_build_object('of','note','item',id,'label',value,
+              'field','text','before',value,'after','我每周四上陶艺课','revision',revision),'collecting',consent_version,a.data_version
+            from memory_items m join accounts a using (user_id) where kind='note' and value like '%陶艺%'`);
+          const { candidates } = await (await request('/memory')).json();
+          const { id, revision: shown } = candidates.find(item => item.kind === 'correction');
+          assert.equal((await request(`/candidates/${id}/confirm`, 'POST', { revision: shown })).status, 200);
+          // Both were to become something that is never kept, so they are out of use until the user decides.
+          await query(
+            sql`update memory_items set state='held',revision=revision+1 where kind='note' and (value like '%游泳%' or value like '%跑步%')`
+          );
+          for (const note of (await (await request('/memory')).json()).notes.filter(note => note.held))
+            assert.equal(
+              (
+                await request(`/candidates/${note.id}/${note.text.includes('游泳') ? 'reject' : 'confirm'}`, 'POST', {
+                  revision: note.revision
+                })
+              ).status,
+              200
+            );
+          const corrected = (await (await request('/memory')).json()).notes.map(note => note.text);
+          assert.deepEqual(corrected.toSorted(), ['我周末常去河边跑步', '我每周四上陶艺课'].toSorted());
+        }
         if (user === 'city' || user === 'all' || user === 'color') {
           const { revision } = await (await request('/deletions/preview', 'POST', { key: user })).json();
           const deletion = await request('/deletions', 'POST', { key: user, revision });
@@ -487,6 +563,25 @@ if (action === 'close') {
           const file = await download();
           assert.doesNotMatch(file, /苏州|湖州|扬州/);
           assert.match(file, /正在找房/);
+        }
+        if (user === 'noted') {
+          const { notes } = await (await request('/memory')).json();
+          assert.deepEqual(
+            notes.map(note => note.text),
+            ['我周末常去河边跑步']
+          );
+          const file = await download();
+          assert.doesNotMatch(file, /茉莉/);
+          assert.doesNotMatch(JSON.stringify(JSON.parse(file).notes), /陶艺/);
+          assert.match(file, /河边跑步/);
+        }
+        if (user === 'mistaken') {
+          await send('现在住在哪里？');
+          const { replies } = await (await request(`${path}/turns`)).json();
+          assert.doesNotMatch(replies.at(-1).reply, /苏州|湖州/);
+          const { facts, about } = JSON.parse(await download());
+          assert.doesNotMatch(JSON.stringify([facts, about]), /苏州|湖州/);
+          assert.match(JSON.stringify(facts), /正在找房/);
         }
         if (user === 'reopened') {
           await send('我住在杭州');

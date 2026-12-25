@@ -13,6 +13,7 @@ COPY packages/core/package.json packages/core/
 COPY packages/database/package.json packages/database/
 COPY packages/llm/package.json packages/llm/
 COPY packages/probe/package.json packages/probe/
+COPY packages/wording/package.json packages/wording/
 RUN --mount=type=cache,target=/pnpm/store pnpm install --frozen-lockfile --store-dir=/pnpm/store
 COPY tsconfig.base.json ./
 COPY packages/ packages/

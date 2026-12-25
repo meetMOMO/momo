@@ -1,0 +1,7 @@
+# What the graphics card version needs (MOMO-US-410). cuda-requirements.txt is made from this file with uv, as things were
+# shortly after qwen-asr 0.0.6 came out, and torch as in the official image of that version. Run it in this directory:
+#   uv pip compile --python-platform x86_64-manylinux_2_28 --python-version 3.12 --torch-backend cu128 \
+#     --only-binary :all: --exclude-newer 2026-02-15 --generate-hashes --no-annotate \
+#     --override cuda-overrides.txt -o cuda-requirements.txt cuda-requirements.in
+qwen-asr==0.0.6
+torch==2.9.1

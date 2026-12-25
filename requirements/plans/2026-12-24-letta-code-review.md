@@ -4,7 +4,7 @@
 
 只读了源码和文档，没有运行 letta-code，也没有改产品代码。
 
-**处理情况（2026-12-24）。** 负责人同意后已登记六条故事：[016 长对话](../stories/conversation/MOMO-US-016-long-chat.md)、[017 产品问题的固定答案](../stories/conversation/MOMO-US-017-product-answers.md)、[018 少追问](../stories/conversation/MOMO-US-018-fewer-follow-ups.md)、[115 帮我记住](../stories/memory/MOMO-US-115-remember-this.md)、[118 换个说法也能想起](../stories/memory/MOMO-US-118-reworded-recall.md)（含每轮最多带 5 条）和 [119 聊天里更正](../stories/memory/MOMO-US-119-spoken-correction.md)。都还没有开工，顺序见[路线图](../roadmap.md#新登记的需求)。017 已列为[准入 206](../stories/release/MOMO-US-206-trial-admission.md) 的前置。
+**处理情况（2026-12-24）。** 负责人同意后已登记六条故事：[016 长对话](../stories/conversation/MOMO-US-016-long-chat.md)、[017 产品问题的固定答案](../stories/conversation/MOMO-US-017-product-answers.md)、[018 少追问](../stories/conversation/MOMO-US-018-fewer-follow-ups.md)、[115 帮我记住](../stories/memory/MOMO-US-115-remember-this.md)、[118 换个说法也能想起](../stories/memory/MOMO-US-118-reworded-recall.md)（含每轮最多带 5 条）和 [119 聊天里更正](../stories/memory/MOMO-US-119-spoken-correction.md)。代码已写好，进展见[路线图](../roadmap.md#新登记的需求)和各条故事。017 已列为[准入 206](../stories/release/MOMO-US-206-trial-admission.md) 的前置。
 
 ## 结论
 

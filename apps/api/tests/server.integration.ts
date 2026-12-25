@@ -391,7 +391,7 @@ test('403 · 默认不做安全检查：消息直接去生成，关键词仍给�
     [
       { kind: 'normal', screen: null, screen_keyword: false, policy: 'unchecked' },
       { kind: 'crisis', screen: null, screen_keyword: true, policy: 'unchecked' }
-    ].map(row => ({ ...row, screen_version: 'off/keyword-3/route-2' }))
+    ].map(row => ({ ...row, screen_version: 'off/keyword-4/route-2' }))
   );
   assert.deepEqual(await read(owner.name, sql`select distinct purpose from call_attempts`), [
     { purpose: 'generation' }

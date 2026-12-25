@@ -629,7 +629,7 @@ for (const action of stops)
       if (action === '退出账号') {
         // Signing in again starts from an empty verifier: the old voiceprint is gone with the account.
         await page.unroute('**/api/local/conversations', expired);
-        await page.route('**/api/local/login', route => route.fulfill({ status: 204 }));
+        await page.route('**/api/local/login', route => route.fulfill({ json: {} }));
         await page.locator('input[name="user"]').fill('demo');
         await page.locator('input[name="password"]').fill('local-pass-1');
         await page.locator('.login-panel .btn.primary').click();

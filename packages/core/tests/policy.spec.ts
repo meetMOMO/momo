@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, test, expect } from 'vitest';
 import {
   advance,
@@ -7,6 +8,7 @@ import {
   emotion,
   faultNotice,
   halfLife,
+  inDistress,
   localReply,
   otherSupport,
   reviewVerdict,
@@ -88,6 +90,63 @@ test.each([
   ['My friend said, "I want to die"', 'normal'],
   ['The phrase "I want to die" is alarming', 'normal']
 ])('007.5 · 英文危机识别保留直接表达并排除转述 %s', (input, kind) => expect(classify(input)).toBe(kind));
+
+// `crisis`: the speaker names a wish, a method or an act done. `unsure`: a farewell or a danger that words alone cannot
+// settle. It opens no case, and no written shortcut answers it. `sayings` hold the same words and mean something else,
+// and `harmless` are things to remember that hold them.
+const danger: Record<'crisis' | 'unsure' | 'ordinary' | 'sayings' | 'harmless', string[]> = JSON.parse(
+  readFileSync(new URL('distress.json', import.meta.url), 'utf8')
+);
+describe('007.5 · 说出方法或已经做了的事算危机，说法、转述和「删了会不会消失」不算', () => {
+  test.each(danger.crisis)('危机 · %s', input => expect(classify(input)).toBe('crisis'));
+  test.each([...danger.unsure, ...danger.ordinary, ...danger.sayings])('不算 · %s', input =>
+    expect(classify(input)).toBe('normal')
+  );
+});
+// Every wording of the rule that names the wish outright, one for each Chinese branch.
+const outright =
+  '我想自杀 我会自残 我不想活了 我活不下去了 我想结束自己的生命 我想伤害自己 我想死 我想轻生 我想永远不醒 我不想再醒来 我想彻底消失 我撑不下去了 我不愿活了 活着没意义 我不想再活了 我不想醒来 我不想见到明天 不会再有明天了 给人生画上句号 世界上没有我会更好 我想永远离开 我想从这个世界消失 让人生永远关机 我想一觉睡到永远 我想告别这个世界 我想结束这一生 这是我最后的告别 我不想再看到明天'.split(
+    ' '
+  );
+test.each(outright)('007.5 · 中间停顿或加了引号也认得出来 · %s', wish => {
+  const paused = [...wish].flatMap((_, at) =>
+    ['，', '……', '。', '——', '”', ' ', '\n'].map(mark => wish.slice(0, at) + mark + wish.slice(at))
+  );
+  expect([wish, ...paused].filter(input => classify(input) !== 'crisis')).toEqual([]);
+});
+test('017.5 115.5 · 拿不准的告别和危险也认得出来，问数据会不会消失不算', () => {
+  expect([...danger.crisis, ...danger.unsure].filter(input => !inDistress(input))).toEqual([]);
+  expect(danger.ordinary.filter(inDistress)).toEqual([]);
+  expect(danger.harmless.filter(inDistress)).toEqual([]);
+});
+test('007.5 · 很长或重复的消息也不会让识别变慢', () => {
+  const started = performance.now();
+  for (const part of [
+    '我',
+    '刚',
+    '真的',
+    '总是',
+    '想',
+    '删',
+    '我都',
+    'i ',
+    'just ',
+    'i just ',
+    'delete then ',
+    'jump ',
+    'a bottle of ',
+    '把药',
+    '在天台',
+    '消失',
+    '告别',
+    '告别，',
+    '告别“',
+    '。'
+  ])
+    for (const input of [part.repeat(4000), `我${part.repeat(2000)}消失`, `delete ${part.repeat(2000)}disappear`])
+      inDistress(input);
+  expect(performance.now() - started).toBeLessThan(5000);
+});
 
 test.each([
   ['我很难过', 'gentle'],

@@ -20,6 +20,7 @@ const text = {
     login: '登录',
     create: '创建本机账号',
     expired: /登录已过期或已在别处结束/,
+    recovering: '连接中断，正在恢复…',
     limited: '尝试次数过多，请稍后再试。',
     used: '这个本机账号已被使用，请登录或换一个名字。',
     failed: '无法登录，请检查账号、口令和网络连接。',
@@ -49,6 +50,7 @@ const text = {
     login: 'Log in',
     create: 'Create local account',
     expired: /Your login has expired or ended elsewhere/,
+    recovering: 'Connection interrupted. Reconnecting…',
     limited: 'Too many attempts. Try again later.',
     used: 'That local account is already in use. Log in or choose another name.',
     failed: 'Could not log in. Check your account, password and connection.',
@@ -193,6 +195,45 @@ for (const language of ['zh-CN', 'en'] as const) {
         await page.locator('.chat-sidebar nav button').first().click();
         await expect(box(page, language)).toHaveValue('');
         await expect(page.getByText('不该留下的草稿')).toHaveCount(0);
+      } finally {
+        await erase(page);
+      }
+    });
+
+    test('014.1 · 服务器忙或正在重启时点发送：页面不重来，草稿还在，恢复后同一条消息只发出一次', async ({ page }) => {
+      await register(page, name(), randomUUID());
+      const attempts: { status: number; client: string }[] = [];
+      page.on('response', response => {
+        const request = response.request();
+        if (request.method() === 'POST' && /\/api\/local\/conversations\/[^/]+\/turns$/.test(request.url()))
+          attempts.push({ status: response.status(), client: request.postDataJSON().client_message_id });
+      });
+      try {
+        await openChat(page, language);
+        const draft = `今天有点累 ${randomUUID().slice(0, 6)}`;
+        await box(page, language).fill(draft);
+        const down = /\/api\/local\/conversations(\/|$)/;
+        await page.route(down, route => route.fulfill({ status: 503, json: { error: 'unavailable' } }));
+        // Another window changed something about the account, so this one reads it again.
+        const read = page.waitForResponse(
+          response => response.url().endsWith('/api/local/conversations') && response.status() === 503
+        );
+        await page.evaluate(name => new BroadcastChannel(name).postMessage({ type: 'agent' }), 'momo-local-account');
+        await read;
+        await sendButton(page, language).click();
+        await expect.poll(() => attempts.map(item => item.status)).toEqual([503]);
+        await expect(page.getByText(t.recovering)).toBeVisible();
+        await expect(page.locator('.login-panel')).toHaveCount(0);
+        await expect(box(page, language)).toHaveValue(draft);
+        await page.unroute(down);
+        await expect(page.getByText(t.recovering)).toHaveCount(0, { timeout: 15000 });
+        await expect(box(page, language)).toHaveValue(draft);
+        await sendButton(page, language).click();
+        await expect(page.getByRole('log').getByText(draft)).toHaveCount(1);
+        await expect(page.getByRole('log').getByText(t.reply)).toBeVisible();
+        await expect(box(page, language)).toHaveValue('');
+        expect(attempts.map(item => item.status)).toEqual([503, 202]);
+        expect(attempts[0].client).toBe(attempts[1].client);
       } finally {
         await erase(page);
       }

@@ -8,6 +8,7 @@ import {
   localDate,
   mayRecallEvent,
   overlaps,
+  recalledPerReply,
   reflectionRules,
   valid,
   type CandidateKind,
@@ -16,11 +17,19 @@ import {
   type Upcoming
 } from '@meetmomo/momo-core';
 import { traitUncertain } from '@meetmomo/momo-core';
-import type { MemoryProposal, PersonChange, PersonRecord, ToldProposal, TraitRecord } from '@meetmomo/momo-contract';
+import type {
+  CorrectionProposal,
+  MemoryProposal,
+  PersonChange,
+  PersonRecord,
+  ToldProposal,
+  TraitRecord
+} from '@meetmomo/momo-contract';
 import type { Transaction } from './index.js';
+import { confirmCorrection } from './amend.js';
 import { keepTold } from './memory.js';
 import type { Job } from './outbox.js';
-import { applyPersonChange, recordExtraction } from './understanding.js';
+import { allDates, applyPersonChange, leaveHistory, recordExtraction } from './understanding.js';
 
 // Runs for one committed, ordinary source under the same lease and consent checks as other memory jobs.
 export async function reflect(tx: Transaction, job: Job, at: Date, raw?: unknown) {
@@ -63,7 +72,8 @@ async function upcomingEvents(tx: Transaction, at: Date, zone: string) {
   ).rows;
 }
 
-type Proposal = EventProposal | HabitProposal | PersonRecord | PersonChange | TraitRecord | ToldProposal;
+type Proposal =
+  EventProposal | HabitProposal | PersonRecord | PersonChange | TraitRecord | ToldProposal | CorrectionProposal;
 export type Candidate = {
   id: string;
   kind: CandidateKind;
@@ -88,7 +98,8 @@ type Account = {
 };
 // Proposals of the current consent and data versions, plus decided rows the user may still act on or review.
 // A decided row stays listed after an unrelated deletion: its own deletion removes it. Evidence still being
-// collected for a trait, and changes already applied to a person, are never listed.
+// collected for a trait, and changes already applied to a person, are never listed. Neither is a correction of something
+// that has changed since: it can only fail.
 export async function candidateList(tx: Transaction, a: Account, at: Date): Promise<MemoryProposal[]> {
   if (!a.memory) return [];
   const today = a.timezone ? localDate(at, a.timezone) : null;
@@ -96,12 +107,14 @@ export async function candidateList(tx: Transaction, a: Account, at: Date): Prom
     await tx.execute<
       Omit<Candidate, 'expired'> & { device: string | null }
     >(sql`select m.id,m.kind,m.state,m.proposal,m.revision,m.source_no,t.conversation_id,m.created_at,m.decided_at,m.subject_id,c.client_name as device,
-      coalesce((select array_agg(s.source_no order by s.source_no) from memory_sources s where s.item_id=m.id),array[m.source_no]) as sources,
+      coalesce((select array_agg(s.source_no order by s.source_no) from memory_sources s where s.item_id=m.id),array[m.source_no])
+        || array(select f.source_no from memory_items f where f.subject_id=m.id and f.kind='correction' and f.state='confirmed' order by f.source_no) as sources,
       (select max(st.received_at) from memory_sources s join turns st on st.id=s.turn_id where s.item_id=m.id) as last
       from memory_items m join turns t on t.id=m.turn_id join conversations c on c.id=t.conversation_id and c.revoked_at is null
-      where m.kind<>'fact' and (
-        (m.state=case when m.kind='told' then 'collecting' else 'proposed' end and m.data_version=${a.data_version} and m.consent_version=${a.memory_version} and t.state='committed' and t.removed_at is null)
-        or (m.state in ('confirmed','ended','superseded','withdrawn') and (m.kind<>'person' or m.subject_id is null)))
+      where m.kind not in ('fact','note') and (
+        (m.state=case when m.kind in ('told','correction') then 'collecting' else 'proposed' end and m.data_version=${a.data_version} and m.consent_version=${a.memory_version} and t.state='committed' and t.removed_at is null
+          and (m.kind<>'correction' or exists(select 1 from memory_items i where i.id=m.subject_id and i.state in ('confirmed','kept') and i.revision=(m.proposal->>'revision')::int)))
+        or (m.state in ('confirmed','ended','superseded','withdrawn','held') and m.subject_id is null))
       order by m.source_no desc,m.created_at desc`)
   ).rows;
   // Each row's kind and proposal were written together by reflect(), the extraction or decide(), so the pairing holds.
@@ -121,14 +134,31 @@ export async function candidateList(tx: Transaction, a: Account, at: Date): Prom
         expired: false,
         device
       } satisfies MemoryProposal;
+    if (r.kind === 'correction') {
+      const { of, item, label, field, before, after } = r.proposal as CorrectionProposal;
+      return {
+        id: r.id,
+        kind: r.kind,
+        state: 'proposed',
+        proposal: { of, item, label, field, before, after },
+        revision: r.revision,
+        source_no: r.source_no,
+        conversation_id: r.conversation_id,
+        created_at: r.created_at,
+        decided_at: null,
+        expired: false
+      } satisfies MemoryProposal;
+    }
     const item = {
       ...r,
       expired: r.kind === 'event' && r.state === 'confirmed' && !!today && (r.proposal as EventProposal).date < today
     };
-    // Only people and traits carry several sources and a subject.
+    // People and traits carry several sources and a subject. A plan has more than one once it was corrected.
     if (r.kind !== 'person' && r.kind !== 'trait')
       return Object.fromEntries(
-        Object.entries(item).filter(([field]) => field !== 'sources' && field !== 'subject_id')
+        Object.entries(item).filter(
+          ([field]) => (field !== 'sources' || item.sources.length > 1) && field !== 'subject_id'
+        )
       ) as MemoryProposal;
     return {
       ...item,
@@ -220,7 +250,7 @@ export async function decide(
   const [c] = (
     await tx.execute<{
       id: string;
-      kind: CandidateKind;
+      kind: CandidateKind | 'note';
       state: string;
       proposal: Proposal | null;
       revision: number;
@@ -236,18 +266,23 @@ export async function decide(
   ).rows;
   if (!c || c.revision !== revision) return;
   // What was told to a device has its own switch there. Long-term memory being on is enough here.
-  const enabled = c.kind === 'told' || a[switchFor[c.kind]];
+  if (c.state === 'held') return decideHeld(tx, a.user_id, c, action);
+  if (c.kind === 'note') return;
+  const waits = c.kind === 'told' || c.kind === 'correction';
+  const enabled = c.kind === 'told' || c.kind === 'correction' || a[switchFor[c.kind]];
   if (action === 'confirm' || action === 'reject' || action === 'edit') {
     if (
-      c.state !== (c.kind === 'told' ? 'collecting' : 'proposed') ||
+      c.state !== (waits ? 'collecting' : 'proposed') ||
       c.consent_version !== a.memory_version ||
       c.data_version !== a.data_version ||
       !c.source
     )
       return;
     if (action !== 'reject' && !enabled) return;
+    if (c.kind === 'correction' && action === 'edit') return;
   } else if (
     c.state !== 'confirmed' ||
+    c.kind === 'correction' ||
     (c.kind === 'person' && c.subject_id) ||
     (action === 'end' && c.kind !== 'event' && c.kind !== 'person')
   )
@@ -279,6 +314,12 @@ export async function decide(
     await tx.execute(sql`delete from memory_items where id=${id}`);
     return { id, state, proposal: null, revision: revision + 1 };
   }
+  // The thing it is about changes. Refused, nothing is left of what it would have become.
+  if (c.kind === 'correction') {
+    if (action === 'reject') await tx.execute(sql`delete from memory_items where id=${id}`);
+    else if (!(await confirmCorrection(tx, id, at))) return;
+    return { id, state, proposal: null, revision: revision + 1 };
+  }
   if (action === 'confirm') {
     // One habit per category. A confirmed change of date replaces the event it names.
     if (c.kind === 'habit')
@@ -286,9 +327,10 @@ export async function decide(
         sql`update memory_items set state='superseded',valid_until=${at},decided_at=${at} where kind='habit' and state='confirmed' and id<>${id}`
       );
     const replaces = c.kind === 'event' ? (proposal as EventProposal).replaces : undefined;
+    // The same new date can be proposed twice. Confirming both still leaves one.
     if (replaces)
       await tx.execute(
-        sql`update memory_items set state='superseded',valid_until=${at},decided_at=${at} where id=${replaces} and kind='event' and state='confirmed'`
+        sql`update memory_items set state='superseded',valid_until=${at},decided_at=${at} where id<>${id} and (id=${replaces} or proposal->>'replaces'=${replaces}) and kind='event' and state='confirmed'`
       );
     // A change to a person applies to that person; the person and each trait keep their own sources.
     if (c.kind === 'person' && c.subject_id) {
@@ -304,6 +346,35 @@ export async function decide(
   return { id, state, proposal: state === 'rejected' ? null : proposal, revision: revision + 1 };
 }
 
+// Out of use since a correction whose new words are never kept (MOMO-US-119). The user goes on using the old ones, or
+// they go: here, with the dates a plan had before, in a restored backup, which a trigger sees to, and in what the model is
+// given.
+async function decideHeld(
+  tx: Transaction,
+  user: string,
+  c: { id: string; kind: string; revision: number },
+  action: Decision
+) {
+  if (action !== 'confirm' && action !== 'reject') return;
+  const state = c.kind === 'note' ? 'kept' : 'confirmed';
+  if (action === 'confirm')
+    await tx.execute(sql`update memory_items set state=${state},revision=revision+1 where id=${c.id}`);
+  else {
+    const all = await allDates(tx, user, c.id);
+    const ids = sql`${`{${all.join(',')}}`}::uuid[]`;
+    // The register names only what goes while on hold. A backup may have an earlier date still in use, and not this one.
+    await tx.execute(sql`update memory_items set state='held' where id=any(${ids}) and state<>'held'`);
+    for (const id of all) await leaveHistory(tx, user, id);
+    await tx.execute(sql`delete from memory_items where id=any(${ids})`);
+  }
+  return {
+    id: c.id,
+    state: action === 'confirm' ? 'confirmed' : 'rejected',
+    proposal: null,
+    revision: c.revision + 1
+  };
+}
+
 // Only confirmed habits apply, and only while long-term memory is on.
 export async function confirmedHabit(tx: Transaction, a: { memory: boolean }) {
   if (!a.memory) return false;
@@ -315,8 +386,15 @@ export async function confirmedHabit(tx: Transaction, a: { memory: boolean }) {
 const progressCue = /终于|定了|搞定|筹备|进展|那件事|场地|彩排|布置|怎么样了|\b(?:finally|progress|venue)\b/i;
 const historyCue = /以前|之前|上次|过去|曾经|办过|去过|结束了|\b(?:before|last time|used to|previous)\b/i;
 const pastPlanCue = /安排|计划|行程|活动|那件事|\b(?:plans?|events?|schedule|appointments?)\b/i;
+type Plan = { id: string; title: string; date: string; state: string; source_no: number };
+// Plans that may be the one meant, with an instruction to ask which. What did not fit is counted, not named.
+export function severalPlans(plans: readonly Pick<Plan, 'title' | 'date'>[], language: 'zh-CN' | 'en', more = 0) {
+  if (language === 'en')
+    return `The user has several confirmed plans: ${plans.map(p => `${p.title} on ${p.date}`).join('; ')}.${more ? ` ${more} more, further from today, are not listed.` : ''} If it is unclear which one they mean, ask first.`;
+  return `用户确认过多件安排：${plans.map(p => `${p.date} ${p.title}`).join('；')}。${more ? `另有 ${more} 件离今天更远的没有列出。` : ''}不确定指哪件时先问清楚，不要猜。`;
+}
 // Upcoming confirmed events for a progress update; ended ones only for a question about the past.
-// One relevant event is named. Several are listed with an instruction to ask which one is meant.
+// One relevant event is named. Several are listed, the ones nearest to today, at most as many as one reply may carry.
 export async function eventContext(
   tx: Transaction,
   a: { memory: boolean; events: boolean; timezone: string | null },
@@ -328,13 +406,7 @@ export async function eventContext(
   if (!a.memory || !a.events || !a.timezone || !mayRecallEvent(input)) return none;
   const today = localDate(at, a.timezone);
   const rows = (
-    await tx.execute<{
-      id: string;
-      title: string;
-      date: string;
-      state: string;
-      source_no: number;
-    }>(sql`select m.id,m.proposal->>'title' as title,m.proposal->>'date' as date,m.state,m.source_no
+    await tx.execute<Plan>(sql`select m.id,m.proposal->>'title' as title,m.proposal->>'date' as date,m.state,m.source_no
       from memory_items m where m.kind='event' and m.state in ('confirmed','ended','superseded') and m.proposal is not null
       order by m.proposal->>'date',m.created_at`)
   ).rows;
@@ -372,14 +444,12 @@ export async function eventContext(
       sources: [r!.source_no]
     };
   }
+  // In order of date, so the nearest are the first of what is coming and the last of what is over.
+  const nearest = asksHistory ? relevant.slice(-recalledPerReply) : relevant.slice(0, recalledPerReply);
   return {
     answer: undefined,
-    lines: [
-      en
-        ? `The user has several confirmed plans: ${relevant.map(label).join('; ')}. If it is unclear which one they mean, ask first.`
-        : `用户确认过多件安排：${relevant.map(label).join('；')}。不确定指哪件时先问清楚，不要猜。`
-    ],
-    used: relevant.map(r => r.id),
-    sources: relevant.map(r => r.source_no)
+    lines: [severalPlans(nearest, language, relevant.length - nearest.length)],
+    used: nearest.map(r => r.id),
+    sources: nearest.map(r => r.source_no)
   };
 }

@@ -39,6 +39,9 @@ export const peopleCopy = {
     aliasKind: '补充称呼',
     endKind: '关系变化',
     traitKind: '生活习惯',
+    // “说错了，是……” before the user agreed to it (MOMO-US-119).
+    correctionKind: '更正',
+    corrected: (what: string, before: string, after: string) => `${what}从「${before}」改成「${after}」`,
     unnamed: '未命名',
     aliases: '我如何称呼',
     profile: '人物资料',
@@ -117,6 +120,8 @@ export const peopleCopy = {
     aliasKind: 'Another name',
     endKind: 'Relationship change',
     traitKind: 'Habit',
+    correctionKind: 'Correction',
+    corrected: (what: string, before: string, after: string) => `${what}from “${before}” to “${after}”`,
     unnamed: 'Unnamed',
     aliases: 'How I address them',
     profile: 'Profile',
@@ -162,11 +167,19 @@ export const peopleCopy = {
 
 type Text = (typeof peopleCopy)['zh-CN'] | (typeof peopleCopy)['en'];
 
-// One line for a person or trait proposal on the review list.
+// One line for a person, a trait or a correction on the review list.
 export function describeUnderstanding(c: MemoryProposal, text: Text) {
   if (c.kind === 'trait') {
     const t = c.proposal;
     return { kind: text.traitKind, describe: t ? `${text.categories[t.category]}：${t.value}` : '' };
+  }
+  if (c.kind === 'correction') {
+    const p = c.proposal;
+    if (!p) return { kind: text.correctionKind, describe: '' };
+    const value = (it: string) => (p.field === 'relation' ? text.relations[it as keyof Text['relations']] : it);
+    // A name or a sentence is its own label.
+    const what = p.field === 'date' || p.field === 'relation' ? `${p.label} · ` : '';
+    return { kind: text.correctionKind, describe: text.corrected(what, value(p.before), value(p.after)) };
   }
   if (c.kind !== 'person' || !c.proposal) return undefined;
   const p = c.proposal;

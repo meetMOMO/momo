@@ -8,7 +8,7 @@ test('102,103 · cross-window memory, export revocation and deletion', async ({ 
   await page.getByLabel('测试账号').selectOption('synthetic-b');
   await page.getByLabel('测试口令').fill('local-b');
   await page.getByRole('button', { name: '登录' }).click();
-  await page.getByText('记忆与数据', { exact: true }).click();
+  await page.getByRole('heading', { name: '记忆与数据', exact: true }).click();
   // A new account also sees the first-run explanation (MOMO-US-112), which lists the same switch.
   const toggle = page.getByRole('complementary', { name: '记忆与设计' }).getByLabel('允许长期记忆');
   if (!(await toggle.isChecked())) await toggle.click();
@@ -24,7 +24,7 @@ test('102,103 · cross-window memory, export revocation and deletion', async ({ 
   const other = await context.newPage();
   await other.goto(page.url());
   await expect(other.locator('article[data-reply-id]')).toHaveCount(1);
-  await page.getByText('记忆与数据', { exact: true }).click();
+  await page.getByRole('heading', { name: '记忆与数据', exact: true }).click();
   await expect(page.getByText('居住地 · 苏州').first()).toBeVisible();
   await page.getByRole('button', { name: '创建导出' }).click();
   const link = page.getByRole('link', { name: /下载 JSON/ });
@@ -41,7 +41,7 @@ test('102,103 · cross-window memory, export revocation and deletion', async ({ 
   await expect(receipt.getByText('已停止使用相关数据')).toBeVisible();
   await expect(receipt.getByText('备份轮换 · 待处理')).toBeVisible();
   await expect(other.getByRole('region', { name: '删除进度' })).toHaveCount(0);
-  await page.getByText('记忆与数据', { exact: true }).click();
+  await page.getByRole('heading', { name: '记忆与数据', exact: true }).click();
   await expect(page.getByText('找房近况 · 正在找房').first()).toBeVisible();
   await expect(page.getByText('居住地 · 苏州')).toHaveCount(0);
   await toggle.click();

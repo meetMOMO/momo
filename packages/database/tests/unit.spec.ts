@@ -24,7 +24,7 @@ test('turn latency alerts only with enough committed turns over the limit', asyn
     count: 20,
     p50Ms: 1800,
     p95Ms: 5200,
-    stagesP95: { screen: 0, queue: 0, context: 0, intent: 0, generation: 0, review: 0 }
+    stagesP95: { screen: 0, queue: 0, context: 0, recall: 0, intent: 0, generation: 0, review: 0 }
   };
   expect(latencyAlerts(stats)).toEqual(['turn_latency']);
   expect(latencyAlerts({ ...stats, count: 19 })).toEqual([]);

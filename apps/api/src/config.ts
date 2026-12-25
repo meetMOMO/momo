@@ -75,6 +75,8 @@ const schema = z.object({
   MOMO_OLLAMA_MODEL: z.preprocess(blank, modelTag.default(defaultModel)),
   MOMO_INTENT_MODEL: z.preprocess(blank, modelTag.optional()),
   MOMO_INTENT_TIMEOUT_MS: count(1, 120000),
+  MOMO_RECALL_MODEL: z.preprocess(blank, modelTag.optional()),
+  MOMO_RECALL_TIMEOUT_MS: count(1, 120000),
   // A trial of understanding models that have not passed MOMO-US-209. Synthetic data only. Off before anyone is invited.
   MOMO_UNDERSTAND_TRIAL: z.preprocess(blank, z.enum(['true', 'false']).default('false')),
   MOMO_RECHECK_MS: count(50, 10000),
@@ -139,7 +141,9 @@ const schema = z.object({
   MOMO_SUPPORT_SOURCE: text,
   MOMO_SUPPORT_CHECKED: z.preprocess(blank, z.iso.date('要写成 2026-12-22 这样的日期').optional()),
   // The console on the same server, which passes a crisis on to whoever is on duty (MOMO-US-504).
-  MOMO_ADMIN_ONCALL_KEY: text
+  MOMO_ADMIN_ONCALL_KEY: text,
+  // The folder with what was proven outside this program: the last backup elsewhere, the evaluation (MOMO-US-206).
+  MOMO_EVIDENCE: text
 });
 type Env = z.infer<typeof schema>;
 
@@ -150,6 +154,9 @@ export type SafetyStep = { external: ExternalStep } | { own: OwnStep };
 const labels = { BASE_URL: '地址', API_KEY: '密钥', MODEL: '模型名' } as const;
 type Part = keyof typeof labels;
 // Reads the settings of one step. Every problem names the step and the variable, never the value.
+// One of our own small models, named by the operator and used once its fingerprint has passed or a trial is declared.
+const ownModel = (e: Env, model: string | undefined, timeoutMs: number | undefined) =>
+  model ? { model, timeoutMs, trial: e.MOMO_UNDERSTAND_TRIAL === 'true' } : undefined;
 function readStep(
   e: Env,
   step: '生成回复' | '安全检查' | '语音识别',
@@ -339,19 +346,15 @@ function readServer(e: Env, problems: string[]) {
     // A model that passed no evaluation is in use, here or in the worker, which reads the same line.
     trial: e.MOMO_UNDERSTAND_TRIAL === 'true',
     speech: readSpeech(e, problems),
-    intent: e.MOMO_INTENT_MODEL
-      ? {
-          model: e.MOMO_INTENT_MODEL,
-          timeoutMs: e.MOMO_INTENT_TIMEOUT_MS,
-          trial: e.MOMO_UNDERSTAND_TRIAL === 'true'
-        }
-      : undefined,
+    intent: ownModel(e, e.MOMO_INTENT_MODEL, e.MOMO_INTENT_TIMEOUT_MS),
+    recall: ownModel(e, e.MOMO_RECALL_MODEL, e.MOMO_RECALL_TIMEOUT_MS),
     transcription: readTranscription(e, problems),
     devices: readDevices(e, true, problems),
     // Recordings of the fixed notices, for devices and phones (MOMO-US-623).
     notices: e.MOMO_NOTICES,
     // Read again for every case. Without a plan the console still sends one notice by itself.
     oncall: { plan: e.MOMO_ONCALL_PLAN, key: e.MOMO_ADMIN_ONCALL_KEY },
+    evidence: e.MOMO_EVIDENCE,
     session: { key, idleMs: e.MOMO_SESSION_HOURS * 3_600_000, maxMs: e.MOMO_SESSION_MAX_HOURS * 3_600_000 },
     support: e.MOMO_SUPPORT_REGION
       ? {
@@ -439,13 +442,8 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
           models: models!,
           // Off unless the operator names a local model, and then used only if its fingerprint passed MOMO-US-209
           // (or a declared trial). Rules still label every turn.
-          intent: e.MOMO_INTENT_MODEL
-            ? {
-                model: e.MOMO_INTENT_MODEL,
-                timeoutMs: e.MOMO_INTENT_TIMEOUT_MS,
-                trial: e.MOMO_UNDERSTAND_TRIAL === 'true'
-              }
-            : undefined,
+          intent: ownModel(e, e.MOMO_INTENT_MODEL, e.MOMO_INTENT_TIMEOUT_MS),
+          recall: ownModel(e, e.MOMO_RECALL_MODEL, e.MOMO_RECALL_TIMEOUT_MS),
           // openaiProvider validates the key, model and base URL itself and reads them from the environment.
           openai: e.MOMO_CHAT_PROVIDER === 'openai' || (e.OPENAI_API_KEY && e.OPENAI_MODEL) ? env : undefined
         }

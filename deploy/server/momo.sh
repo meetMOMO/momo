@@ -8,7 +8,17 @@ usage='用法：./momo.sh <命令>
   secrets            把 .env 里留空的口令和密钥补上随机值
   deploy <版本>      部署一个版本。先备份，再迁移，起不来就回到原来的版本
   rollback           回到上一个版本，不动数据库
-  backup             现在做一份加密备份
+  backup             现在做一份加密备份，留在这台服务器上
+  backup daily       做每天的那一次：备份，连同删除登记复制到服务器外，清掉过期的
+  backup auto <时:分|off>
+                     每天到点自动做，删除登记每 5 分钟核对一次。off 是停掉
+  backup list        看这台服务器上和服务器外有哪些备份
+  restore <备份> [lost]
+                     从一份备份恢复，并重放以后的删除和撤权。原来的数据库已经没有了，才加 lost
+  reopen [debug]     恢复以后重新对外开放。上线检查没通过就不开放。debug 只限虚构账号的调试服务器
+  deletion list      看还没有全部完成的删除
+  deletion finish <编号>
+                     结束一次删除的备份步骤。还有删除以前的备份时不执行
   status             看版本、程序、数据库和备份的状态
   account <账号名>   开一个账号，口令只显示一次
   signup <open|close|status>
@@ -27,6 +37,7 @@ usage='用法：./momo.sh <命令>
   app <ios|android> <版本>
                      低于这个版本的手机 App 不能再用，会提示去更新。版本写 0.0.0 就是不限制。马上生效
   models <版本>      下载自托管的千问，并核对是不是测试过的那一份。只在装千问的服务器上用
+  voice <版本>       下载自托管的语音识别模型并启动它。只在有显卡的服务器上用
   logs [服务]        看日志'
 
 say() { printf '%s\n' "$*"; }
@@ -43,6 +54,8 @@ save() {
   printf '%s\n' "$2" >"state/$1.partial"
   mv "state/$1.partial" "state/$1"
 }
+# shellcheck source=backup.sh
+. ./backup.sh
 # Every call names the version it is about. Standard input stays with the caller.
 dc() {
   local version=$1 port=127.0.0.1::8443
@@ -69,7 +82,7 @@ need_version() {
 }
 # One change at a time. A second deployment would take the first one's half-finished state for its own.
 lock() {
-  mkdir -p state backups samples duty
+  mkdir -p state backups samples duty evidence
   mkdir state/lock 2>/dev/null || fail '另一条命令还在运行。确定没有的话，删掉 state/lock 再试。'
   trap 'rmdir state/lock 2>/dev/null || true' EXIT
 }
@@ -95,6 +108,7 @@ room() {
   # What the services may take together, and some more for the others.
   need=3840
   ! has_models || need=8448
+  ! has_voice || need=$((need + 6144))
   [ "$left" -ge "$need" ] || fail "这台服务器只剩 $left MB 内存，至少要有 $need MB，才够 Momo 用又不影响别的程序。没有部署。"
 }
 
@@ -127,6 +141,21 @@ models() {
   start_models "$version" || fail '千问没有起来，原因见上面。用显卡时请检查驱动和 nvidia-container-toolkit。'
   model_ready "$version" || fail "下载到的 $name 和 MOMO_OLLAMA_DIGEST 不是同一份，不能用。"
   say "$name 已就绪，和测试过的是同一份。"
+}
+
+# Our own speech recognition on this server too (MOMO-US-410)? Docker Compose reads the same line.
+has_voice() { case ":$(setting COMPOSE_FILE):" in *:compose.voice.yaml:*) ;; *) return 1 ;; esac; }
+start_voice() {
+  dc "$1" up -d --wait --wait-timeout 420 asr </dev/null >/dev/null 2>&1 && return 0
+  dc "$1" logs --no-log-prefix --tail 3 asr 2>&1 | sed 's/^/    /' >&2 || true
+  return 1
+}
+voice() {
+  has_voice || fail '这台服务器不装语音识别。要装的话，在 .env 里填 COMPOSE_FILE=compose.yaml:compose.voice.yaml。'
+  say '下载语音识别的模型，约 5 GB…'
+  dc "$1" run --rm --no-deps -T asr-pull </dev/null >/dev/null 2>&1 || fail '模型没有下载成功，或者不是登记的那一份。再运行一次会接着下。'
+  start_voice "$1" || fail '语音识别没有起来，原因见上面。聊天和千问不受影响。'
+  say '语音识别已就绪。'
 }
 
 # Versions from before the console have none, and a rollback may lead to one of them.
@@ -193,6 +222,11 @@ check() {
         problems+='- duty/oncall.json 不能用。负责人和值班人要写真名，不能是「待定」，其余写法照 oncall.example.json'$'\n'
     fi
   fi
+  # Neither of the two is needed to run. One without the other is a mistake.
+  if [ -n "$(setting MOMO_OFFSITE)$(setting MOMO_BACKUP_DAYS)" ]; then
+    value=$(offsite_problems)
+    [ -z "$value" ] || problems+="$value"$'\n'
+  fi
   value=$(own_problems "$version" api api)
   [ -z "$value" ] || problems+="$value"$'\n'
   [ -z "$problems" ] || fail "没有部署，请先改好 .env：
@@ -218,12 +252,13 @@ applied() {
     *) return 1 ;;
   esac
 }
-# Written under another name, read back, and only then a backup.
+# Written under another name, read back, and only then a backup. `pg_restore -l` stops after the table of contents. The rest
+# is read as well: whether the file is whole shows only at its end, and `seal` must not lose its reader before that.
 backup() {
   local version=$1 file
   file="backups/$(date -u +%Y%m%dT%H%M%SZ)-$2.momo"
   if dc "$version" exec -T postgres pg_dump -U postgres -d momo -Fc </dev/null | seal "$version" seal >"$file.partial" &&
-    seal "$version" open <"$file.partial" | dc "$version" exec -T postgres pg_restore -l >/dev/null; then
+    seal "$version" open <"$file.partial" | dc "$version" exec -T postgres sh -c 'pg_restore -l >/dev/null && cat >/dev/null'; then
     mv "$file.partial" "$file"
     made=$file
     return 0
@@ -237,13 +272,17 @@ samples() {
     docker run --rm --network none --user root -v "$PWD/samples:/samples" "momo-server:$1" chown -R node:node /samples
 }
 start() {
+  local names name
   # Without the folder samples are made again after each start, which is no reason to stay down.
   samples "$1" </dev/null || true
-  # The programs run as node and have to be able to read who is on duty.
-  chmod 755 duty
-  [ ! -f duty/oncall.json ] || chmod 644 duty/oncall.json
-  local names
+  # The programs run as node and have to be able to read who is on duty, and what was proven (MOMO-US-206).
+  mkdir -p evidence
+  chmod 755 duty evidence
+  [ -n "$(setting MOMO_OFFSITE)" ] || rm -f evidence/offsite.json
+  for name in duty/oncall.json evidence/409.json evidence/offsite.json; do [ ! -f $name ] || chmod 644 $name; done
   names=$(programs "$1")
+  # After a restore the page waits for `reopen`.
+  [ ! -f state/closed ] || names=${names% web}
   case $names in *admin*) ;; *) dc "$1" rm -sf admin </dev/null >/dev/null 2>&1 || true ;; esac
   # shellcheck disable=SC2086
   dc "$1" up -d --wait --wait-timeout 180 $names </dev/null
@@ -254,6 +293,10 @@ explain() { dc "$1" logs --no-log-prefix --tail 15 api worker admin web 2>&1 | s
 # Neither stops a deployment: both can be put right while the programs run.
 look() {
   local version=$1 domain port gaps
+  if [ -f state/closed ]; then
+    say '注意：恢复以后服务还关着，外面打不开。运行 ./momo.sh reopen 重新开放。'
+    return 0
+  fi
   case $(setting MOMO_SAFETY_PROVIDER) in
     local) ;;
     *) say '注意：安全检查没有打开，只适合虚构账号调试。正式上线前要填 MOMO_SAFETY_PROVIDER=local。' ;;
@@ -265,8 +308,13 @@ look() {
       ' </dev/null >/dev/null 2>&1 ||
       say '注意：连不上自己的千问。打开安全检查时，它恢复以前每条消息都只会得到固定提示；没打开时，只是意图、人物和习惯退回规则。'
   fi
-  if [ "$(models_service)" = ollama ] && dc "$version" exec -T ollama ollama ps </dev/null 2>/dev/null | grep -q CPU; then
+  # Not `grep -q`: it leaves at the first match, and with pipefail whoever is still writing then counts as a failure.
+  if [ "$(models_service)" = ollama ] && dc "$version" exec -T ollama ollama ps </dev/null 2>/dev/null |
+    awk '/CPU/ { found = 1 } END { exit !found }'; then
     say '注意：千问没有全部放进显卡，会很慢。运行 nvidia-smi 看显存是不是被别的程序占了。'
+  fi
+  if has_voice; then
+    start_voice "$version" || say '注意：自己的语音识别没有起来，原因见上面。打字聊天不受影响。'
   fi
   if has_console "$version"; then
     if [ -z "$(setting MOMO_ADMIN_DOMAIN)" ]; then
@@ -279,6 +327,7 @@ look() {
     [ -z "$gaps" ] || say "注意：出现危机个案时通知不到人：
 $gaps"
   fi
+  [ -n "$(timer_time)" ] || say '注意：每日备份没有打开。填 MOMO_OFFSITE 和 MOMO_BACKUP_DAYS，再运行 ./momo.sh backup auto <时:分>。'
   command -v curl >/dev/null || return 0
   domain=$(setting MOMO_DOMAIN)
   port=${MOMO_HTTPS_PORT:-443}
@@ -293,6 +342,11 @@ $gaps"
   say "注意：程序已经在运行，但 https://$domain 还打不开。请检查域名或 IP 是不是这台服务器的，80 和 443 端口有没有放行。"
 }
 
+# The chat service and the console know each other by this key. The database keeps its digest.
+service_key() {
+  ! has_console "$1" ||
+    printf "select admin.set_service_key('%s');\n" "$(setting MOMO_ADMIN_ONCALL_KEY)" | psql "$1" >/dev/null 2>&1
+}
 deploy() {
   local next=$1 now count
   [[ $next =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] || fail '版本名只能用字母、数字、点、下划线和短横线。'
@@ -325,11 +379,7 @@ deploy() {
     fail "迁移没有全部生效，没有换成 ${next}。${now:+仍在运行 ${now}。}${made:+迁移前的备份在 ${made}。}"
   fi
   say "启动 ${next}…"
-  # The chat service and the console know each other by this key. The database keeps its digest.
-  if has_console "$next"; then
-    printf "select admin.set_service_key('%s');\n" "$(setting MOMO_ADMIN_ONCALL_KEY)" | psql "$next" >/dev/null 2>&1 ||
-      fail "后台的密钥没有存进数据库，没有换成 ${next}。${now:+仍在运行 ${now}。}"
-  fi
+  service_key "$next" || fail "后台的密钥没有存进数据库，没有换成 ${next}。${now:+仍在运行 ${now}。}"
   if ! start "$next" >/dev/null 2>&1; then
     explain "$next"
     if [ -z "$now" ] || [ "$now" = "$next" ]; then
@@ -393,6 +443,7 @@ random() { od -An -v -N 32 -t x1 /dev/urandom | tr -d ' \n'; }
 status() {
   local now last
   now=$(saved current)
+  [ ! -f state/closed ] || say "服务关着，外面打不开（$(saved closed)）。运行 ./momo.sh reopen 重新开放。"
   say "版本：${now}（上一个：$(saved previous | grep . || say 无)）"
   dc "$now" ps --format 'table {{.Service}}\t{{.Status}}'
   say "迁移：$(applied "$now" || say 读不出) 条已生效"
@@ -409,6 +460,7 @@ status() {
   fi
   last=$(find backups -name '*.momo' 2>/dev/null | sort | tail -n 1)
   say "最近的备份：${last:-没有}"
+  backup_status
   say "试听录音：$(find samples -name '*.wav' 2>/dev/null | wc -l | tr -d ' ') 段，在 samples 目录"
   say "磁盘剩余：$(df -h . | awk 'NR == 2 { print $4 }')"
   # From the proxy to the API, the way a visitor's request goes.
@@ -425,17 +477,17 @@ switched() { psql "$1" -c "select admin.switch_on('$2')" </dev/null; }
 signup() {
   local version open blockers
   version=$(saved current)
+  # The settings of the programs that are running, not the ones .env may have got since.
+  blockers=$(dc "$version" exec -T api node apps/api/dist/signup-check.js </dev/null 2>/dev/null) || blockers='- 读不出正在运行的设置，看 ./momo.sh status'
   case $1 in
     open)
-      # The settings of the programs that are running, not the ones .env may have got since.
-      blockers=$(dc "$version" exec -T api node apps/api/dist/signup-check.js </dev/null 2>/dev/null) ||
-        fail '读不出正在运行的设置，没有打开。请看 ./momo.sh status。'
       [ -z "$blockers" ] || fail "没有打开邀请注册，还差：
 ${blockers}
 改好 .env 以后要重新部署一次，再来打开。"
       psql "$version" -c "select admin.set_switch('registration',true)" </dev/null >/dev/null
-      say '邀请注册已打开。拿到邀请码的人可以注册了。'
-      say '提醒：打开前，负责人要按准入清单确认过，外部模型的评测也要通过。'
+      now_public
+      say '邀请注册已打开。拿到邀请码的人可以注册了。以后少了其中一条，新的注册会自动停下。'
+      say '提醒：打开前，负责人要按准入清单确认过。'
       ;;
     close)
       psql "$version" -c "select admin.set_switch('registration',false)" </dev/null >/dev/null
@@ -444,6 +496,8 @@ ${blockers}
     status)
       open=$(switched "$version" registration) || fail '读不出状态。'
       case $open in t) say '邀请注册：开' ;; *) say '邀请注册：关' ;; esac
+      [ "$open" != t ] || [ -z "$blockers" ] || say "现在不接受新的注册，因为：
+${blockers}"
       psql "$version" -F '  ' -c "select id,used||'/'||uses||' 人',to_char(expires_at at time zone 'Asia/Shanghai','YYYY-MM-DD HH24:MI')||' 到期',
         case when revoked_at is not null then '已作废' when expires_at<=now() then '已过期' when used>=uses then '已用完' else '可用' end
         from admin.invitations order by created_at desc limit 20" </dev/null
@@ -529,28 +583,41 @@ debug() {
   esac
 }
 
+# What the page starts with. After a restore it is not running yet.
+page_setting() {
+  if [ -f state/closed ]; then
+    dc "$1" run --rm --no-deps -T web sh -c "printf %s \"\$$2\"" </dev/null 2>/dev/null
+  else
+    dc "$1" exec -T web sh -c "printf %s \"\$$2\"" </dev/null
+  fi
+}
 # Before anyone from the public comes in (MOMO-US-508). It asks the programs that are running, not .env, which may have
-# changed since.
-launch_check() {
-  local version problems address allow
-  version=$(saved current)
-  has_console "$version" || fail '现在运行的版本还没有后台，不能检查。'
+# changed since. Prints what is missing. Without an answer it prints why and fails.
+launch_problems() {
+  local version=$1 problems address allow gaps
+  has_console "$version" || { say '现在运行的版本还没有后台，不能检查。' && return 1; }
   problems=$(dc "$version" exec -T api node apps/api/dist/signup-check.js </dev/null 2>/dev/null) ||
-    fail '读不出正在运行的设置，没有通过。请看 ./momo.sh status。'
+    { say '读不出正在运行的设置，没有通过。请看 ./momo.sh status。' && return 1; }
   case $(switched "$version" debug) in
     f) ;;
     t) problems+=$'\n''- 调试开关还开着，工作人员能看聊天、重置口令。运行 ./momo.sh debug close' ;;
-    *) fail '读不出调试开关，没有通过。' ;;
+    *) say '读不出调试开关，没有通过。' && return 1 ;;
   esac
-  address=$(dc "$version" exec -T web sh -c 'printf %s "$MOMO_ADMIN_DOMAIN"' </dev/null) || fail '读不出后台的网址，没有通过。'
-  allow=$(dc "$version" exec -T web sh -c 'printf %s "$MOMO_ADMIN_ALLOW"' </dev/null) || fail '读不出后台的来源限制，没有通过。'
+  address=$(page_setting "$version" MOMO_ADMIN_DOMAIN) || { say '读不出后台的网址，没有通过。' && return 1; }
+  allow=$(page_setting "$version" MOMO_ADMIN_ALLOW) || { say '读不出后台的来源限制，没有通过。' && return 1; }
   case " $allow " in
     '  ' | *'/0 '*) [ -z "$address" ] || problems+=$'\n''- 后台在哪里都能打开。填 MOMO_ADMIN_ALLOW，再部署一次' ;;
   esac
-  problems+=$'\n'$(duty_gaps "$version") || fail '读不出值班设置，没有通过。'
-  problems=$(printf '%s\n' "$problems" | grep . || true)
+  gaps=$(duty_gaps "$version") || { say '读不出值班设置，没有通过。' && return 1; }
+  # The chat service and the console may both miss the roster.
+  printf '%s\n' "$problems" "$gaps" | awk 'NF && !seen[$0]++'
+}
+launch_check() {
+  local problems
+  problems=$(launch_problems "$(saved current)") || fail "$problems"
   [ -z "$problems" ] || fail "没有通过，还差：
 $problems"
+  now_public
   say '通过。调试开关、模型和后台的访问来源都已收紧。'
   say '提醒：这条命令只看设置。具名人员的签字、评测和值班演练要另外确认。'
 }
@@ -558,12 +625,20 @@ $problems"
 command=${1:-}
 [ $# -eq 0 ] || shift
 case $command:$# in
-  secrets:0 | backup:0 | rollback:0 | status:0 | models:1 | deploy:1 | account:1 | app:2 | signup:1 | invite:2 | uninvite:1 | operator:[123] | debug:1 | launch-check:0 | logs:0 | logs:1) need_env ;;
+  secrets:0 | backup:[012] | restore:[12] | reopen:[01] | deletion:[12] | rollback:0 | status:0 | models:1 | voice:1 | deploy:1 | account:1 | app:2 | signup:1 | invite:2 | uninvite:1 | operator:[123] | debug:1 | launch-check:0 | logs:0 | logs:1) need_env ;;
   *) fail "$usage" ;;
 esac
 [ "$command" = secrets ] || need_docker
-case $command in secrets | deploy | models) ;; *) need_version ;; esac
-case $command in secrets | deploy | models | rollback | backup) lock ;; esac
+case $command in secrets | deploy | models | voice) ;; *) need_version ;; esac
+case $command:${1:-} in
+  backup:register | backup:list | deletion:list) mkdir -p state backups ;;
+  backup:daily)
+    mkdir -p state
+    wait_turn
+    lock
+    ;;
+  secrets:* | deploy:* | models:* | voice:* | rollback:* | backup:* | restore:* | reopen:* | deletion:*) lock ;;
+esac
 case $command in
   secrets) secrets ;;
   deploy) deploy "$1" ;;
@@ -571,10 +646,42 @@ case $command in
     images "$1"
     models "$1"
     ;;
+  voice) voice "$1" ;;
   rollback) rollback ;;
   backup)
-    backup "$(saved current)" manual || fail '备份没有成功。'
-    say "备份在 $made"
+    case ${1:-}:$# in
+      :0)
+        backup "$(saved current)" manual || fail '备份没有成功。'
+        say "备份在 $made"
+        ;;
+      daily:1) daily ;;
+      auto:2)
+        [[ $2 =~ ^(off|([01][0-9]|2[0-3]):[0-5][0-9])$ ]] || fail '时间写成 03:30 这样，停掉写 off。'
+        auto "$2"
+        ;;
+      list:1) backup_list ;;
+      # For the timer.
+      register:1) register ;;
+      *) fail "$usage" ;;
+    esac
+    ;;
+  restore)
+    [[ ${2:-lost} = lost ]] || fail "$usage"
+    restore "$(saved current)" "$1" "${2:-}"
+    ;;
+  reopen)
+    [[ ${1:-debug} = debug ]] || fail "$usage"
+    reopen "${1:-}"
+    ;;
+  deletion)
+    case $1:$# in
+      list:1) deletion_list "$(saved current)" ;;
+      finish:2)
+        [[ $2 =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || fail '编号的格式不对，用 ./momo.sh deletion list 可以看到。'
+        deletion_finish "$(saved current)" "$2"
+        ;;
+      *) fail "$usage" ;;
+    esac
     ;;
   status) status ;;
   account) dc "$(saved current)" exec -T api node apps/api/dist/accounts.js create "$1" </dev/null ;;

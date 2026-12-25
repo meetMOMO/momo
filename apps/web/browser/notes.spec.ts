@@ -1,0 +1,242 @@
+import { expect, test, type Page } from '@playwright/test';
+
+// MOMO-US-115 in the browser, with a mocked chat API: from the reply that says what was kept to that entry on the memory
+// page, rewording it, being told why a rewording was refused, and forgetting it. What the server keeps and gives to the
+// model is covered by notes.integration.ts.
+test.use({ locale: 'zh-CN', timezoneId: 'Asia/Shanghai', viewport: { width: 1280, height: 800 } });
+
+async function mock(page: Page) {
+  const server = {
+    notes: [] as any[],
+    candidates: [] as any[],
+    refuse: undefined as string | undefined,
+    requests: [] as { path: string; body: any }[],
+    replies: [] as any[]
+  };
+  await page.addInitScript(() => {
+    window.EventSource = class extends EventTarget {
+      readyState = 1;
+      close() {
+        this.readyState = 2;
+      }
+    } as any;
+  });
+  await page.route('**/api/chat/**', async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.replace('/api/chat', '') || '/';
+    const method = request.method();
+    const body = method === 'GET' ? undefined : request.postDataJSON();
+    const json = (value: unknown, status = 200) => route.fulfill({ status, json: value as object });
+    if (body) server.requests.push({ path, body });
+    if (path === '/conversations')
+      return json({ user: 'synthetic-a', conversations: [{ id: 'c1', created_at: '2026-12-21T00:00:00Z' }] });
+    if (path === '/channels')
+      return json({ user: 'synthetic-a', available: { input: false, greeting: false, speech: false } });
+    if (path === '/memory')
+      return json({
+        enabled: true,
+        version: 1,
+        ...{ reflection: false, events: false, people: false, traits: false },
+        timezone: 'Asia/Shanghai',
+        facts: [],
+        candidates: server.candidates,
+        about: { facts: [], events: [], habits: [], people: [], traits: [] },
+        notes: server.notes
+      });
+    if (path === '/notes/n1') {
+      const [note] = server.notes;
+      if (server.refuse) return json({ id: 'n1', text: note.text, revision: note.revision, refused: server.refuse });
+      server.notes = [
+        { ...note, text: body.text, revision: note.revision + 1, edited_at: '2026-12-24T09:00:00.000Z' },
+        ...server.notes.slice(1)
+      ];
+      return json({ id: 'n1', text: body.text, revision: note.revision + 1 });
+    }
+    const decided = path.match(/^\/candidates\/(\w+)\/(confirm|reject)$/);
+    if (decided) {
+      const [, id, action] = decided;
+      const plan = server.candidates.find(item => item.id === id && item.state === 'held');
+      if (plan) {
+        server.candidates = server.candidates.flatMap(item =>
+          item !== plan ? [item] : action === 'confirm' ? [{ ...plan, state: 'confirmed', revision: 3 }] : []
+        );
+        return json({ id, state: action === 'confirm' ? 'confirmed' : 'rejected', proposal: null, revision: 3 });
+      }
+      const correction = server.candidates.find(item => item.id === id);
+      server.candidates = server.candidates.filter(item => item !== correction);
+      server.notes = server.notes.flatMap(note => {
+        if (correction ? correction.proposal.item !== note.id : note.id !== id) return [note];
+        if (!correction) return action === 'confirm' ? [{ ...note, held: undefined }] : [];
+        const sources = [note.source_no, correction.source_no];
+        return [action === 'confirm' ? { ...note, text: correction.proposal.after, sources } : note];
+      });
+      return json({ id, state: action === 'confirm' ? 'confirmed' : 'rejected', proposal: null, revision: 1 });
+    }
+    if (path === '/deletions/preview')
+      return json({
+        ...{ key: body.key, item: body.item, items: [], revision: 'a'.repeat(64), cutoff: 20 },
+        ...{ turns: [1], extras: [], facts: 1, files: 0 },
+        fragments: [{ source: 1, required: true, snippet: '记住我周末常去河边跑步' }]
+      });
+    if (path === '/deletions') {
+      server.notes = server.notes.filter(note => note.id !== body.item);
+      return json({ id: 'receipt-1', proof: 'p'.repeat(32) }, 201);
+    }
+    if (path === '/conversations/c1/turns' && method === 'POST') {
+      const text = body.input.replace('记住', '');
+      const id = `n${server.replies.length + 1}`;
+      server.notes = [
+        ...server.notes,
+        {
+          ...{ id, text, revision: 0, source_no: 1, conversation_id: 'c1' },
+          ...{ created_at: '2026-12-24T08:00:00.000Z', edited_at: null }
+        }
+      ];
+      server.replies.push({
+        ...{ client_message_id: body.client_message_id, reply_id: `r${id}`, input: body.input },
+        ...{ reply: `记下了：「${text}」。`, kind: 'normal', noted: [id] }
+      });
+      return json({ id: body.client_message_id, state: 'committed' }, 202);
+    }
+    if (path === '/conversations/c1/turns')
+      return json({
+        ...{ replies: server.replies, pending: [], more: false },
+        ...{ cursor: server.replies.length, revision: server.replies.length, dataVersion: 1 }
+      });
+    return route.fulfill({ status: 404, json: { error: `unmocked ${method} ${path}` } });
+  });
+  return server;
+}
+const panel = (page: Page) => page.locator('section.memory-panel');
+const say = async (page: Page, text: string) => {
+  const message = page.getByRole('textbox', { name: '消息', exact: true });
+  await message.fill(text);
+  await message.press('Enter');
+};
+
+test('115.1 115.7 · 从回复打开刚记下的那条，改写，再忘记', async ({ page }) => {
+  const server = await mock(page);
+  await page.goto('/chat/c1');
+  await expect(panel(page).getByText('还没有。在聊天里说「帮我记住……」')).toBeVisible();
+  await say(page, '记住我周末常去河边跑步');
+  await say(page, '记住我养了两盆茉莉');
+  const reply = page.locator('[data-reply-id="rn1"]');
+  await expect(reply).toContainText('记下了：「我周末常去河边跑步」');
+  await reply.getByRole('button', { name: '查看这条记忆' }).click();
+  const note = page.locator('#pending-n1');
+  await expect(note).toBeFocused();
+  await expect(note).toContainText('我周末常去河边跑步');
+  await expect(note).toContainText('来源消息 #1');
+
+  // Refused: the reason is shown, and what was typed is still there to fix.
+  await note.getByRole('button', { name: '改写' }).click();
+  const words = note.getByRole('textbox', { name: '内容' });
+  await words.fill('我的工资是一万二');
+  server.refuse = 'sensitive';
+  await note.getByRole('button', { name: '保存修改' }).click();
+  await expect(note.getByRole('alert')).toContainText('没有改。健康、财务');
+  await expect(words).toHaveValue('我的工资是一万二');
+  server.refuse = undefined;
+  await words.fill('我周末常去公园散步');
+  await note.getByRole('button', { name: '保存修改' }).click();
+  await expect(note.locator('strong')).toHaveText('我周末常去公园散步');
+  await expect(note).toContainText('你改写过');
+  assertRequest(server.requests.findLast(r => r.path === '/notes/n1')!.body, {
+    revision: 0,
+    text: '我周末常去公园散步'
+  });
+
+  await note.getByRole('button', { name: '忘记这条' }).click();
+  await expect(panel(page).getByText('确认删除这一项？')).toBeVisible();
+  await panel(page).getByRole('button', { name: '确认删除' }).click();
+  await expect(note).toHaveCount(0);
+  await expect(page.locator('#pending-n2')).toContainText('我养了两盆茉莉');
+  assertRequest(server.requests.find(r => r.path === '/deletions')!.body, { key: 'notes', item: 'n1' });
+});
+const assertRequest = (body: object, part: Record<string, unknown>) => expect(body).toMatchObject(part);
+
+test('115.1 · 手机宽度也能从回复打开并看清楚', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 740 });
+  await mock(page);
+  await page.goto('/chat/c1');
+  await say(page, '记住我周末常去河边跑步');
+  await page.getByRole('button', { name: '查看这条记忆' }).click();
+  const note = page.locator('#pending-n1');
+  await expect(note).toBeInViewport();
+  await note.getByRole('button', { name: '改写' }).click();
+  await expect(note.getByRole('textbox', { name: '内容' })).toBeInViewport();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/notes-phone.png` });
+});
+
+// MOMO-US-119. What a correction may change, and when, is covered by amend.integration.ts.
+const kept = (id: string, text: string, more: object = {}) => ({
+  ...{ id, text, revision: 0, source_no: 1, conversation_id: 'c1' },
+  ...{ created_at: '2026-12-24T08:00:00.000Z', edited_at: null, ...more }
+});
+
+test('119.1 119.2 · 记忆页写明原来的和要改成的，确认后还是那一条', async ({ page }) => {
+  const server = await mock(page);
+  const correction = (id: string, item: string, before: string, after: string, source_no: number) => ({
+    ...{ id, kind: 'correction', state: 'proposed', revision: 0, source_no, conversation_id: 'c1' },
+    ...{ created_at: '2026-12-24T09:00:00.000Z', decided_at: null, expired: false },
+    proposal: { of: 'note', item, label: before, field: 'text', before, after }
+  });
+  server.notes = [kept('n1', '我周末常去河边跑步'), kept('n2', '我养了两盆茉莉')];
+  server.candidates = [
+    correction('k1', 'n1', '我周末常去河边跑步', '我周末常去公园跑步', 5),
+    correction('k2', 'n2', '我养了两盆茉莉', '我养了三盆茉莉', 7)
+  ];
+  await page.goto('/chat/c1');
+  const first = page.locator('#pending-k1');
+  await expect(first).toContainText('更正');
+  await expect(first).toContainText('河边');
+  await expect(first).toContainText('公园');
+  await first.getByRole('button', { name: '确认', exact: true }).click();
+  await expect(first).toHaveCount(0);
+  const note = page.locator('#pending-n1');
+  await expect(note.locator('strong')).toHaveText('我周末常去公园跑步');
+  await expect(note).toContainText('来源消息 #1 · 来源消息 #5');
+  await page.locator('#pending-k2').getByRole('button', { name: '拒绝', exact: true }).click();
+  await expect(page.locator('#pending-k2')).toHaveCount(0);
+  await expect(page.locator('#pending-n2 strong')).toHaveText('我养了两盆茉莉');
+  await expect(page.locator('[data-note]')).toHaveCount(2);
+  expect(server.requests.filter(r => r.path.startsWith('/candidates/')).map(r => [r.path, r.body])).toEqual([
+    ['/candidates/k1/confirm', { revision: 0 }],
+    ['/candidates/k2/reject', { revision: 0 }]
+  ]);
+});
+
+test('119.8 · 停用的那条写明原因，由用户决定继续用还是删掉，手机宽度也放得下', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 740 });
+  const server = await mock(page);
+  server.notes = [kept('n1', '我周末常去河边跑步', { held: true }), kept('n2', '我养了两盆茉莉', { held: true })];
+  const plan = (id: string, title: string) => ({
+    ...{ id, kind: 'event', state: 'held', proposal: { title, date: '2027-01-02' }, revision: 2, source_no: 3 },
+    ...{ conversation_id: 'c1', created_at: '2026-12-21T00:00:00Z', decided_at: null, expired: false }
+  });
+  server.candidates = [plan('e1', '看牙'), plan('e2', '参加面试')];
+  await page.goto('/chat/c1');
+  await page.getByRole('button', { name: '会话与设置', exact: true }).click();
+  await page.getByRole('button', { name: '记忆与数据' }).click();
+  const note = page.locator('#pending-n1');
+  await expect(note).toContainText('这条先停用，等你决定');
+  await note.getByRole('button', { name: '继续用这条' }).click();
+  await expect(note).not.toContainText('停用');
+  await expect(note.getByRole('button', { name: '忘记这条' })).toBeVisible();
+  await page.locator('#pending-n2').getByRole('button', { name: '删掉这条' }).click();
+  await expect(page.locator('#pending-n2')).toHaveCount(0);
+  // A plan on hold says the same and offers the same.
+  const dentist = page.locator('.fact-row', { hasText: '看牙' });
+  await expect(dentist).toContainText('这条先停用，等你决定');
+  await expect(dentist).not.toContainText('已撤回');
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/held-phone.png` });
+  await dentist.getByRole('button', { name: '继续用这条' }).click();
+  await expect(dentist).not.toContainText('停用');
+  await expect(dentist.getByRole('button', { name: '撤回' })).toBeVisible();
+  await page.locator('.fact-row', { hasText: '参加面试' }).getByRole('button', { name: '删掉这条' }).click();
+  await expect(page.locator('.fact-row', { hasText: '参加面试' })).toHaveCount(0);
+});

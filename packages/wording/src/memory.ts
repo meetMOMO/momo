@@ -11,6 +11,7 @@ export const memoryCopy = {
       job: '求职近况',
       people: '身边的人',
       traits: '生活习惯',
+      notes: '让我记住的事',
       all: '全部数据'
     },
     stages: { online: '在线清理', external: '外部副本', backup: '备份轮换' },
@@ -35,7 +36,8 @@ export const memoryCopy = {
     },
     title: '记忆与数据',
     refreshMemory: '刷新记忆',
-    description: '开启后，新消息中符合规则的事实可用于其他会话。关闭后停止提取和引用，仅使用当前会话的近期对话。',
+    description:
+      '开启后，新消息中符合规则的事实，以及你说「帮我记住」的事，可用于其他会话。健康、财务等敏感信息不保存。关闭后停止提取和引用，仅使用当前会话的近期对话。',
     allowLongTerm: '允许长期记忆',
     noFacts: '还没有已记录的事实。可以在聊天里说「我的名字是小雨」或「我最喜欢的颜色是紫色」。',
     noCurrentValue: '无当前值',
@@ -44,11 +46,32 @@ export const memoryCopy = {
     pendingFact: '待确认',
     currentFact: '当前',
     recordedFacts: '事实记录',
+    // What the user asked to have remembered (MOMO-US-115).
+    notes: {
+      empty: '还没有。在聊天里说「帮我记住……」，我就把那句话原样记下来。',
+      hint: '都是你的原话，聊到相关的事才会用到。改写后只用新的内容。',
+      open: '查看这条记忆',
+      reword: '改写',
+      text: '内容',
+      reworded: '你改写过',
+      forget: '忘记这条',
+      // Its new content is of a kind that is never kept (MOMO-US-119).
+      held: '你后来改成的内容属于不保存的那类，没有记下。这条先停用，等你决定。',
+      keep: '继续用这条',
+      drop: '删掉这条',
+      refused: {
+        sensitive: '没有改。健康、财务、证件、联系方式这类敏感信息不保存。',
+        rules: '没有改。我遵守的规则不会因为这里的一句话改变。',
+        manner: '没有改。想让我怎么说话，请在「智能体设置」里写进说话风格。',
+        long: '没有改。一条最多 100 个字，请写短一点。',
+        known: '没有改。已经有同样的一条了。'
+      }
+    },
     manageData: '数据管理',
     sourceMessage: (number: number) => `来源消息 #${number}`,
     viewConversation: '查看来源会话',
     forget: (name: string) => `忘记${name}`,
-    correctionHint: '要更正记录，可在对话中提供新事实，例如「我搬到杭州了」。',
+    correctionHint: '要更正记录，可以在聊天里直接说，例如「我搬到杭州了」或「说错了，面试是下周日」。',
     createExport: '创建导出',
     downloadExport: '下载 JSON · 24 小时内有效',
     deleteAll: '删除全部数据',
@@ -97,6 +120,7 @@ export const memoryCopy = {
       job: 'Job search',
       people: 'People in my life',
       traits: 'Habits',
+      notes: 'Things you asked me to remember',
       all: 'All data'
     },
     stages: { online: 'Online cleanup', external: 'External copies', backup: 'Backup rotation' },
@@ -124,7 +148,7 @@ export const memoryCopy = {
     title: 'Memory & data',
     refreshMemory: 'Refresh memory',
     description:
-      'When enabled, eligible facts from new messages can be used in other chats. Turning memory off stops extraction and recall. Recent messages still inform the current chat.',
+      'When enabled, eligible facts from new messages, and anything you say “remember that …” about, can be used in other chats. Sensitive information such as health or finances is not kept. Turning memory off stops extraction and recall. Recent messages still inform the current chat.',
     allowLongTerm: 'Allow long-term memory',
     noFacts:
       'There are no recorded facts yet. You can say “My name is Xiaoyu” or “My favorite color is purple” in chat.',
@@ -134,11 +158,32 @@ export const memoryCopy = {
     pendingFact: 'Pending confirmation',
     currentFact: 'Current',
     recordedFacts: 'Recorded facts',
+    notes: {
+      empty: 'Nothing yet. Say “remember that …” in chat, and I keep that sentence as you said it.',
+      hint: 'These are your own words, used only when the talk turns to them. After a rewording only the new words are used.',
+      open: 'Open this memory',
+      reword: 'Reword',
+      text: 'Words',
+      reworded: 'reworded by you',
+      forget: 'Forget this',
+      held: 'What you changed it to is of a kind I never keep, so it was not saved. This one is out of use until you decide.',
+      keep: 'Keep using it',
+      drop: 'Delete it',
+      refused: {
+        sensitive:
+          'Not changed. Sensitive information such as health, finances, identity numbers or contact details is not kept.',
+        rules: 'Not changed. My rules are not something a sentence here can change.',
+        manner: 'Not changed. How I talk is set under “Agent settings”.',
+        long: 'Not changed. One entry holds up to 100 characters, so please shorten it.',
+        known: 'Not changed. The same entry is already there.'
+      }
+    },
     manageData: 'Manage data',
     sourceMessage: (number: number) => `Source message #${number}`,
     viewConversation: 'View source',
     forget: (name: string) => `Forget ${name}`,
-    correctionHint: 'To correct a record, share a new fact in chat, such as “I moved to Hangzhou.”',
+    correctionHint:
+      'To correct a record, just say so in chat, such as “I moved to Hangzhou” or “I got it wrong, the interview is next Sunday.”',
     createExport: 'Create export',
     downloadExport: 'Download JSON · valid for 24 hours',
     deleteAll: 'Delete all data',

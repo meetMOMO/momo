@@ -123,6 +123,7 @@ export const steps: Record<string, string> = {
   screen: '输入检查',
   queue: '排队',
   context: '准备上下文',
+  recall: '换说法找记忆',
   intent: '意图',
   generation: '生成回复',
   review: '审核回复',
@@ -181,7 +182,9 @@ export const memoryKinds: Record<string, string> = {
   habit: '习惯',
   person: '身边的人',
   trait: '生活习惯',
-  told: '说过的话'
+  told: '说过的话',
+  correction: '等确认的更正',
+  note: '让它记住的事'
 };
 export const clients: Record<string, string> = {
   web: '网页',

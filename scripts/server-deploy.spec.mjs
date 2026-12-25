@@ -20,7 +20,7 @@ function given(service) {
 
 test('402.1 · 模板里的每个设置都交到该用它的程序，密钥只给聊天接口', () => {
   // Read by momo.sh and by Docker Compose itself.
-  const deployment = new Set(['MOMO_BACKUP_KEY', 'COMPOSE_PROFILES']);
+  const deployment = new Set(['MOMO_BACKUP_KEY', 'MOMO_OFFSITE', 'MOMO_BACKUP_DAYS', 'COMPOSE_PROFILES']);
   const owners = {
     postgres: /^MOMO_DB_/,
     web: /^MOMO_(?:DOMAIN|ADMIN_DOMAIN|ADMIN_ALLOW)$/,
@@ -57,6 +57,7 @@ test('504.1 · 值班表模板填好真名才能用，后台代理只放行 /api
   let person = 0;
   assert.ok(parsePlan(JSON.parse(template.replaceAll('待定', () => `真名${++person}`))));
   assert.match(read('.gitignore'), /^duty\/$/m);
+  assert.match(read('.gitignore'), /^evidence\/$/m);
   const site = read('console-on.caddy');
   assert.deepEqual([...site.matchAll(/^\thandle (\S+) \{/gm)].map(match => match[1]).sort(), [
     '/api/*',
@@ -70,13 +71,20 @@ test('504.1 · 值班表模板填好真名才能用，后台代理只放行 /api
 
 test('402 · 命令脚本里的变量名不会和后面的中文连在一起', () => {
   // In a UTF-8 locale Bash takes the first bytes of the next character for part of the name.
-  assert.deepEqual(read('momo.sh').match(/\$(?:[A-Za-z_]\w*|\d)\P{ASCII}/gu), null);
+  for (const name of ['momo.sh', 'backup.sh'])
+    assert.deepEqual(read(name).match(/\$(?:[A-Za-z_]\w*|\d)\P{ASCII}/gu), null, name);
+});
+
+test('402.6 · 命令脚本里，管道后面的程序都把输入读到最后', () => {
+  // With pipefail one that leaves early makes the program before it fail, as soon as there is more than a pipe holds.
+  const early = /(?<!\|)\|\s*(?:head\b|grep -\w*[qm]|(?:dc|docker) [^|]*pg_restore -l(?!.*\bcat\b))/g;
+  for (const name of ['momo.sh', 'backup.sh']) assert.deepEqual(read(name).match(early), null, name);
 });
 
 test('402.1 · 生成口令只补空着的，不改已填的，也不打印', t => {
   const place = mkdtempSync(join(tmpdir(), 'momo-secrets-'));
   t.after(() => rmSync(place, { recursive: true, force: true }));
-  cpSync(join(folder, 'momo.sh'), join(place, 'momo.sh'));
+  for (const name of ['momo.sh', 'backup.sh']) cpSync(join(folder, name), join(place, name));
   const run = () => spawnSync('./momo.sh', ['secrets'], { cwd: place, encoding: 'utf8' });
   assert.match(run().stderr, /还没有 \.env/);
   const kept =

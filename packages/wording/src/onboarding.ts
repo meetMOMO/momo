@@ -45,7 +45,8 @@ const table: Record<UiLanguage, Copy> = {
     items: {
       memory: {
         label: '允许长期记忆',
-        stores: '你明确说出的事实：居住地、称呼、喜好、喜欢的颜色、找房和求职近况，并附来源消息编号。',
+        stores:
+          '你明确说出的事实：居住地、称呼、喜好、喜欢的颜色、找房和求职近况，还有你说「帮我记住」的其他事，并附来源消息编号。健康、财务等敏感信息不保存。',
         where: '{where}里你的账号下。来源消息原文最长保留 90 天。',
         off: '在「记忆与数据」取消「允许长期记忆」。立即停止读取、提取和写入，下面四项也随之停用。',
         remove: '在「记忆与数据」逐类选择「忘记…」，或点「删除全部数据」。也可以先创建导出。'
@@ -107,7 +108,7 @@ const table: Record<UiLanguage, Copy> = {
       memory: {
         label: 'Allow long-term memory',
         stores:
-          'Facts you state clearly: city, name, hobbies, favorite color, and home or job search status, each with its source message number.',
+          'Facts you state clearly: city, name, hobbies, favorite color, and home or job search status, plus anything else you say “remember that …” about, each with its source message number. Sensitive information such as health or finances is not kept.',
         where: 'In {where}, under your account. The source message text is kept for up to 90 days.',
         off: 'Untick “Allow long-term memory” under Memory & data. Reading, extraction and writing stop at once, and the four items below stop with it.',
         remove:

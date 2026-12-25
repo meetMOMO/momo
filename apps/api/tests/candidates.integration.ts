@@ -429,3 +429,57 @@ test('107.3, 109.5 · 确认后隔天中英分享只回应细节，受邀只问�
   assert.equal((await share('今天楼下的猫在晒太阳', await a.create())).questions, undefined);
   assert.equal((await share('The light in the park was lovely today.', await a.create())).questions, undefined);
 });
+
+test('107、210 · 忘记住址时，同一段聊天里确认过的交流习惯还在；自己选了那条消息才一起删', async t => {
+  const { a, send, work, act, memory, clock, worker, provider } = await setup(t);
+  // Only the personal chat takes the messages before into account.
+  provider.localModel = 'qwen3:8b';
+  const forget = async (extras: number[] = []) => {
+    const { revision, turns } = await (await a.request('/deletions/preview', 'POST', { key: 'city', extras })).json();
+    assert.equal((await a.request('/deletions', 'POST', { key: 'city', extras, revision })).status, 201);
+    return turns;
+  };
+  const cleaned = async () => {
+    const [{ id }] = await a.query(
+      sql`select o.id from outbox o join deletions d on d.id=o.reference where o.operation='online' order by d.created_at desc limit 1`
+    );
+    assert.ok(await processJob(worker, (await takeJob(worker, 3000, id))!, clock, async () => ''));
+  };
+  const facts = async (job?) => assert.ok(await work(job));
+  const lives = await send('我住在苏州');
+  const [memoryJob] = await a.query(sql`select id from outbox where reference=${lives.turn.id} and operation='memory'`);
+  if (memoryJob) await facts(memoryJob.id);
+  await send('我现在住在哪里？');
+  const asked = await send('以后我分享生活小事，别每次都用问题结尾。');
+  await work(asked.job);
+  const [habit] = (await memory()).filter(c => c.kind === 'habit');
+  assert.equal((await act(habit, 'confirm')).status, 200);
+  const [{ source_no }] = await a.query(sql`select source_no from turns where id=${asked.turn.id}`);
+
+  // The reply to it had the city in front of it, so the message goes. The habit says nothing about a city.
+  assert.ok((await forget()).includes(source_no));
+  const kept = (await memory()).filter(c => c.kind === 'habit');
+  assert.deepEqual(
+    kept.map(c => [c.id, c.state]),
+    [[habit.id, 'confirmed']]
+  );
+  await cleaned();
+  const share = await send('今天买了一束小雏菊', await a.create());
+  assert.equal(share.prompt.questions, 'none');
+
+  // Chosen by the user, it goes too.
+  await send('我住在苏州');
+  const again = await send('以后我分享生活小事，别每次都用问题结尾。', await a.create());
+  await work(again.job);
+  const [next] = (await memory()).filter(c => c.kind === 'habit' && c.state === 'proposed');
+  if (next) assert.equal((await act(next, 'confirm')).status, 200);
+  const [row] = await a.query(sql`select source_no from memory_items where kind='habit' and state='confirmed'`);
+  await forget([row.source_no]);
+  assert.deepEqual(
+    await a.query(
+      sql`select id from memory_items where kind='habit' and state='confirmed' and source_no=${row.source_no}`
+    ),
+    []
+  );
+  await cleaned();
+});

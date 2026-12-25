@@ -10,7 +10,8 @@ import type * as answers from './responses.js';
 export const factKeys = ['city', 'housing', 'name', 'preference', 'color', 'job'] as const;
 export type FactKey = (typeof factKeys)[number];
 // People and traits (MOMO-EPIC-005) are forgotten as a whole kind, or one item at a time.
-export const memoryScopes = ['people', 'traits'] as const;
+// What the user asked to have remembered (MOMO-US-115) is forgotten the same way.
+export const memoryScopes = ['people', 'traits', 'notes'] as const;
 export type MemoryScope = (typeof memoryScopes)[number];
 export type DeletionKey = FactKey | MemoryScope | 'all';
 // Relations to the user only, never between other people. A pet is listed apart and is not a person.
@@ -203,6 +204,11 @@ export const personEdit = z.discriminatedUnion('action', [
     intoRevision: z.number().int().nonnegative()
   })
 ]);
+// POST /notes/:id. The user's own rewording of something they asked to have remembered.
+export const noteEdit = z.strictObject({
+  revision: z.number().int().nonnegative(),
+  text: z.string().trim().min(1).max(500)
+});
 // A user-created relationship-graph node. It has no chat-turn provenance and is
 // kept separate from extracted memory proposals.
 export const manualPerson = z.strictObject({ name: label, relation: z.enum(relationTypes) });
@@ -329,8 +335,11 @@ export type PersonRecord = Out<'personRecord'>;
 export type PersonChange = Out<'personChange'>;
 export type TraitRecord = Out<'traitRecord'>;
 export type ToldProposal = Out<'toldProposal'>;
+export type CorrectionProposal = Out<'correctionProposal'>;
 export type MemoryProposal = Out<'memoryProposal'>;
 export type AboutMe = Out<'aboutMe'>;
+export type MemoryNote = Out<'memoryNote'>;
+export type NoteSaved = Out<'noteSaved'>;
 export type MemoryStatus = Out<'memoryStatus'>;
 export type Decision = Out<'decision'>;
 export type OnboardingHintResult = Out<'onboardingHintResult'>;
@@ -365,7 +374,7 @@ export type ModelResponse =
 
 // MOMO-US-113: what waits for the user's decision, by category. Only `proposed` items count, the same ones the memory
 // page lists under "changes to review". `first` is the newest item of the category, where the notice leads to.
-export const reviewKinds = ['event', 'habit', 'person', 'trait', 'told'] as const;
+export const reviewKinds = ['event', 'habit', 'person', 'trait', 'told', 'correction'] as const;
 export type ReviewKind = (typeof reviewKinds)[number];
 export type PendingReview = {
   total: number;

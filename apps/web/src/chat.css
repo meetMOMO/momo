@@ -912,6 +912,14 @@
   gap: 10px;
   margin-block: 10px;
 }
+.note-edit {
+  display: grid;
+  gap: 4px;
+}
+.note-edit textarea {
+  width: 100%;
+  resize: vertical;
+}
 .candidate-edit,
 .person-aliases {
   margin-top: 8px;
@@ -940,7 +948,7 @@
 .candidate-edit label:lang(en) {
   grid-template-columns: 6em minmax(0, 1fr);
 }
-.fact-row :is(input, select) {
+.fact-row :is(input, select, textarea) {
   min-width: 0;
   width: 100%;
   min-height: 38px;
@@ -951,7 +959,7 @@
   background: var(--surface);
   font-size: 14px;
 }
-.fact-row input:focus-visible {
+.fact-row :is(input, textarea):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -1px;
 }

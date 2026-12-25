@@ -1,0 +1,6 @@
+**
+!deploy/voice/ask.py
+!deploy/voice/cuda-requirements.txt
+!deploy/voice/cuda.py
+!deploy/voice/server.py
+!deploy/voice/turns.py

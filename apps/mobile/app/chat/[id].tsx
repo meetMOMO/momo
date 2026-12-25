@@ -19,7 +19,7 @@ import { openConversation } from '../../src/conversation.ts';
 import type { Marks } from '../../src/events.ts';
 import { Feedback } from '../../src/feedback.tsx';
 import { phoneParts } from '../../src/phones.ts';
-import { failed, noticeFor, onboarding, own, ui } from '../../src/text.ts';
+import { failed, memory, noticeFor, onboarding, own, ui } from '../../src/text.ts';
 import { Button, Page, useColors, useLoaded, Waiting, Words } from '../../src/ui.tsx';
 
 type Item = { key: string; reply?: Reply; pending?: PendingTurn; unsaved?: boolean };
@@ -219,6 +219,7 @@ const Mine = ({ text }: { text: string }) => {
 };
 function Exchange({ reply, unsaved, name }: { reply: Reply; unsaved: boolean; name: string }) {
   const colors = useColors();
+  const router = useRouter();
   const normal = reply.kind === 'normal';
   return (
     <View style={styles.block}>
@@ -250,6 +251,13 @@ function Exchange({ reply, unsaved, name }: { reply: Reply; unsaved: boolean; na
               )}
         </Words>
       </View>
+      {!!reply.noted?.length && (
+        <Button
+          kind="plain"
+          label={memory.notes.open}
+          onPress={() => router.push({ pathname: '/settings/memory', params: { note: reply.noted![0] } })}
+        />
+      )}
       {unsaved && <Words kind="note">{ui('unsavedNotice')}</Words>}
       <Feedback reply={reply} />
     </View>

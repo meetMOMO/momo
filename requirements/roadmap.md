@@ -48,11 +48,11 @@
 
 **先约 10 人左右，稳定后加到 30 人。** 打开邀请注册前，[准入 206](stories/release/MOMO-US-206-trial-admission.md) 和它的全部前置都要通过。现在离得最远的是这几项：
 
-- **备份和恢复。** [402](stories/server/MOMO-US-402-deploy-backup.md) 的异地备份、恢复命令，以及恢复后已删内容不回来。
+- **备份和恢复。** [402](stories/server/MOMO-US-402-deploy-backup.md) 的异地备份、恢复命令，以及恢复后已删内容不回来，都已写好并在本机演练过。还差负责人定异地存放位置和保留天数，再在真实服务器上打开每日备份。
 - **有人接手。** 值班表、值班群、核对过的求助热线，并按 [011](stories/conversation/MOMO-US-011-safety-readiness.md) 和 [504](stories/admin/MOMO-US-504-crisis-cases.md) 演练。
 - **用户保护和账号。** [013](stories/conversation/MOMO-US-013-user-protection.md) 的未成年人处理，[014](stories/conversation/MOMO-US-014-account-lifecycle.md) 的账号找回。[法规对照](plans/2026-12-24-requirements-review.md#法规对照)里还有几处没有对应的验收项，要先请法务确认。
-- **产品问题的固定答案。** [017](stories/conversation/MOMO-US-017-product-answers.md) 还没有开工。用户问数据存在哪、怎么删时，要得到准确的答案。
-- **打开注册时自动核对。** 206 AC5，还没有实现。
+- **产品问题的固定答案。** [017](stories/conversation/MOMO-US-017-product-answers.md) 已写好，还要用真实模型测没认出来的问法，照着答案在网页上做一遍，并请具名人员签字。
+- **打开注册时自动核对。** 206 AC5 已实现。少了值班表、核对过的求助热线、36 小时内的异地备份或 409 的结论，新的注册就停下。
 
 邀请开始后，启动 [201 AC3 的连续 168 小时观测](stories/release/MOMO-US-201-evaluation.md#验收标准)，并按 [213](stories/release/MOMO-US-213-model-recheck.md) 定期重测外部模型。第一批只开放打字。要开放说话或朗读，按[渠道启用条件](verification-report.md#渠道启用条件)单独决定。
 
@@ -84,7 +84,7 @@
 
 ## 新登记的需求
 
-来自 [letta-code 第二轮对照](plans/2026-12-24-letta-code-review.md)，2026-12-24 登记，状态都是 `Backlog`。**第 0 阶段收口后才开工。** 其中 017 是[准入 206](stories/release/MOMO-US-206-trial-admission.md) 的前置，其余五条不拦邀请。六条都没有加进第 1 阶段的出口条件。
+来自 [letta-code 第二轮对照](plans/2026-12-24-letta-code-review.md)，2026-12-24 登记。原定第 0 阶段收口后才开工，负责人当天要求完成全部需求，所以提前做了。代码都已写好，剩下真实模型实测和具名签字。**这几条都会改变回复，要在七天试聊固定构建之前合并，否则等试聊结束。** 其中 017 是[准入 206](stories/release/MOMO-US-206-trial-admission.md) 的前置，其余五条不拦邀请。六条都没有加进第 1 阶段的出口条件。
 
 | 顺序 | 故事                                                                               | 什么时候做完                                                                |
 | ---- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
@@ -92,8 +92,8 @@
 | 2    | [聊久了也记得开头 016](stories/conversation/MOMO-US-016-long-chat.md)              | 七天试聊固定构建之前                                                        |
 | 3    | [产品问题的固定答案 017](stories/conversation/MOMO-US-017-product-answers.md)      | **邀请真人前必须通过。** 最好也赶在七天试聊固定构建之前，免得试聊后再改回复 |
 | 4    | [「帮我记住」 115](stories/memory/MOMO-US-115-remember-this.md)                    | 第 1 阶段。赶不上固定构建就等试聊结束，不在试聊中途改                       |
-| 5    | [换个说法也能想起 118](stories/memory/MOMO-US-118-reworded-recall.md)              | 跟在 115 后面，先比较三种做法                                               |
-| 6    | [聊天里更正 119](stories/memory/MOMO-US-119-spoken-correction.md)                  | 跟在 115 后面，可以放到第 2 阶段                                            |
+| 5    | [换个说法也能想起 118](stories/memory/MOMO-US-118-reworded-recall.md)              | 默认不开。先在服务器上用 8B 测，达到要求再开                                |
+| 6    | [聊天里更正 119](stories/memory/MOMO-US-119-spoken-correction.md)                  | 随固定构建一起试聊                                                          |
 
 ## 还没登记的新需求
 

@@ -13,7 +13,8 @@ import { exportFeedback } from './feedback.js';
 import { exportRegistration } from './registration.js';
 import { memoryList } from './memory.js';
 import { candidateList } from './candidates.js';
-import { correctedCities, dropSources } from './understanding.js';
+import { noteList } from './notes.js';
+import { correctedCities, dependents, dropDependents, dropSources, dropUndecided } from './understanding.js';
 import type { Transaction } from './index.js';
 
 export function isLocalUser(user: string) {
@@ -21,8 +22,8 @@ export function isLocalUser(user: string) {
 }
 
 type Scope = FactKey | MemoryScope | 'all';
-const scopeKind = { people: 'person', traits: 'trait' } as const;
-const isScope = (key: Scope): key is MemoryScope => key === 'people' || key === 'traits';
+const scopeKind = { people: 'person', traits: 'trait', notes: 'note' } as const;
+const isScope = (key: Scope): key is MemoryScope => key in scopeKind;
 type Account = { user_id: string; source_no: number; data_version: number; memory_version: number; memory: boolean };
 export async function consent(tx: Transaction, a: Account, allowed: boolean) {
   if (a.memory === allowed) return;
@@ -96,7 +97,7 @@ async function scoped(tx: Transaction, key: Scope, item?: string) {
       source_no: number;
       name: string | null;
       subject_id: string | null;
-    }>(sql`select id,source_no,proposal->>'name' as name,subject_id from memory_items
+    }>(sql`select id,source_no,coalesce(proposal->>'name',value) as name,subject_id from memory_items
       where kind=${kind} and (${item ?? null}::uuid is null or id=${item ?? null}::uuid or subject_id=${item ?? null}::uuid)`)
   ).rows;
   const manualRows =
@@ -113,14 +114,16 @@ async function scoped(tx: Transaction, key: Scope, item?: string) {
   const ids = allRows.map(r => r.id);
   const sources = (
     await tx.execute<{ source_no: number }>(
-      sql`select distinct source_no from memory_sources where item_id=any(${sql`${`{${ids.join(',')}}`}::uuid[]`})`
+      sql`select distinct source_no from memory_sources where item_id=any(${sql`${`{${ids.join(',')}}`}::uuid[]`})
+        union select source_no from memory_items where kind='correction' and state='confirmed' and subject_id=any(${sql`${`{${ids.join(',')}}`}::uuid[]`})`
     )
   ).rows.map(r => r.source_no);
   return {
     ids,
     sources: [...new Set([...rows.map(r => r.source_no), ...sources])],
     keys: allRows.filter(r => !r.subject_id).map(r => `${kind}:${r.id}`),
-    // A person's own name in a later message is a trace of them. A shared alias such as 我姐 is not.
+    // A person's own name in a later message is a trace of them. A shared alias such as 我姐 is not. The words of a note
+    // are a trace of it.
     names: allRows.flatMap(r => (r.name && [...r.name].length >= 2 && !r.subject_id ? [r.name] : []))
   };
 }
@@ -164,13 +167,15 @@ export async function preview(tx: Transaction, a: Account, key: Scope, selected:
   }
   // A reply that used a confirmed event or person is derived from its source and goes with it. So does one that
   // used a trait every remaining source of which goes.
+  const resting = await dependents(tx, a.user_id, sources);
   const derived = [
     ...(
       await tx.execute<{ key: string }>(
-        sql`select kind||':'||id as key from memory_items where kind in ('event','person','trait') and (${key}='all' or (kind<>'trait' and source_no=any(${numbers(sources)}))
+        sql`select kind||':'||id as key from memory_items where kind in ('event','person','trait','note') and (${key}='all'
           or (kind='trait' and not exists(select 1 from memory_sources s where s.item_id=memory_items.id and not s.source_no=any(${numbers(sources)}))))`
       )
     ).rows.map(r => r.key),
+    ...resting.map(({ id, kind }) => `${kind}:${id}`),
     ...target.keys
   ];
   const linked = new Set(sources.map(source => `companion-color:${source}`));
@@ -178,9 +183,13 @@ export async function preview(tx: Transaction, a: Account, key: Scope, selected:
     if (!f.required && f.used_keys.some(k => derived.includes(k) || linked.has(k))) f.required = true;
   sources = fragments.filter(f => f.required || extras.includes(f.source_no)).map(f => f.source_no);
   const turns = sources;
+  const notesResting = (await dependents(tx, a.user_id, sources)).flatMap(({ id, kind }) =>
+    kind === 'note' ? [id] : []
+  );
   const facts = await tx.execute(
-    sql`select id from memory_items where kind='fact' and (${key}='all' or key=${key} or source_no=any(${numbers(extras)})
-      or (key='city' and source_no=any(${numbers(cities)}))) order by id`
+    sql`select id from memory_items where (kind='fact' and (${key}='all' or key=${key} or source_no=any(${numbers(extras)})
+      or (key='city' and source_no=any(${numbers(cities)}))))
+      or (kind='note' and (${key}='all' or id=any(${sql`${`{${[...target.ids, ...notesResting].join(',')}}`}::uuid[]`}))) order by id`
   );
   const files = await tx.execute(sql`select id from exports where revoked_at is null order by id`);
   const revision = createHash('sha256')
@@ -234,13 +243,16 @@ export async function erase(
     sql`insert into deletions(id,user_id,fact_key,cutoff,version,proof_hash,sources,extras) values(${id},${a.user_id},${recorded},${a.source_no},${a.data_version + 1},${hash},${numbers(plan.turns)},${numbers(plan.extras)})`
   );
   await tx.execute(sql`update accounts set data_version=data_version+1 where user_id=${a.user_id}`);
+  await dropDependents(tx, a.user_id, plan.turns);
   // One deletion for every kind of memory. Facts of the chosen key (or selected extras) go; proposals and
-  // confirmed events or habits go with any removed source. A correction is derived from its message, so
+  // confirmed events go with any removed source. A confirmed habit is one fixed sentence without content, so it stays
+  // when its message goes only because the chat had just used what is forgotten here (210). A correction is derived from its message, so
   // removing the message removes the fact it corrected.
   await tx.execute(
     sql`delete from memory_items where user_id=${a.user_id} and ((source_no<=${a.source_no} and (${full}
       or (kind='fact' and (key=${key} or source_no=any(${numbers(plan.extras)})))
-      or (kind in ('event','habit','told') and source_no=any(${numbers(plan.turns)}))))
+      or (kind in ('event','told','note') and source_no=any(${numbers(plan.turns)}))
+      or (kind='habit' and source_no=any(${numbers(plan.turns)}) and (state<>'confirmed' or source_no=any(${numbers(plan.extras)})))))
       or corrected_by in (select id from turns where user_id=${a.user_id} and source_no=any(${numbers(plan.turns)})))`
   );
   // The chosen people or traits, then whatever other people and traits rested on the removed messages.
@@ -256,6 +268,7 @@ export async function erase(
       );
   }
   await dropSources(tx, a.user_id, plan.turns);
+  await dropUndecided(tx, a.user_id);
   if (full) await clearComplaintText(tx, a.user_id);
   if (full)
     await tx.execute(sql`update relations set agent_profile=agent_profile-'favoriteColor'-'companionFavoriteColor'-'companionFavoriteColorSource',agent_version=agent_version+1
@@ -265,7 +278,7 @@ export async function erase(
       where user_id=${a.user_id} and (agent_profile->>'companionFavoriteColorSource')::int=any(${numbers(plan.turns)})`);
   // Preserve an independently authorized clause with its precise source, never the mixed original.
   await tx.execute(
-    sql`update memory_items set retained_by=${id} where user_id=${a.user_id} and kind='fact' and source_no=any(${numbers(plan.turns)})`
+    sql`update memory_items set retained_by=${id} where user_id=${a.user_id} and kind in ('fact','habit') and source_no=any(${numbers(plan.turns)})`
   );
   await tx.execute(
     sql`update turns set input=null,reply=null,state='removed',lease_until=null,removed_at=clock_timestamp(),used_keys='{}',context_sources='{}' where user_id=${a.user_id} and source_no=any(${numbers(plan.turns)})`
@@ -360,6 +373,8 @@ export async function buildExport(tx: Transaction, id: string, at: Date) {
       order by m.source_no`)
   ).rows;
   const about = await aboutMe(tx, at);
+  // What they asked to have remembered (MOMO-US-115), as the memory page shows it.
+  const notes = await noteList(tx);
   // The user's own filings (MOMO-US-013). The same view the complaints page shows, text included while it is kept.
   const complaints = (
     await tx.execute(
@@ -373,7 +388,7 @@ export async function buildExport(tx: Transaction, id: string, at: Date) {
   // Every reply says on its own that an AI wrote it, so a reply copied out of the file keeps the mark (013 AC2).
   const marked = turns.rows.map(turn => ({ ...turn, reply_ai_generated: true }));
   await tx.execute(
-    sql`update exports set body=${JSON.stringify({ ai_generated: exportNotice, turns: marked, facts, candidates, about, complaints, feedback, registration })}::jsonb where id=${id} and revoked_at is null and expires_at>${at}`
+    sql`update exports set body=${JSON.stringify({ ai_generated: exportNotice, turns: marked, facts, notes, candidates, about, complaints, feedback, registration })}::jsonb where id=${id} and revoked_at is null and expires_at>${at}`
   );
 }
 

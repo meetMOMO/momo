@@ -6,8 +6,11 @@ import {
   extractionSignal,
   isParentTitle,
   mentionedPeople,
+  recalledPerReply,
   personLabelAllowed,
   personProfileAllowed,
+  relationEn,
+  relationZh,
   traitReady,
   traitUncertain,
   validateExtraction,
@@ -259,6 +262,7 @@ export async function applyPersonChange(tx: Transaction, user: string, c: Locked
     await tx.execute(
       sql`update memory_items set state='ended',valid_until=${at},decided_at=${at},revision=revision+1 where id=${person.id}`
     );
+  await dropWaiting(tx, [person.id]);
   await tx.execute(sql`insert into memory_sources(user_id,item_id,turn_id,source_no) values (${user},${person.id},${c.turn_id},${c.source_no})
     on conflict do nothing`);
   return true;
@@ -334,6 +338,8 @@ export async function editPerson(
     if (edit.into === id) return;
     const [into] = (await lock(edit.into)).rows;
     if (!into || into.revision !== edit.intoRevision) return;
+    // Before what refers to the merged person is moved over: a change to the one is no change to the other.
+    await dropWaiting(tx, [id, into.id]);
     // Every label of the merged person becomes an alias, tied to the source it came from.
     let merged = into.proposal;
     for (const label of [person.proposal.name, ...person.proposal.aliases])
@@ -364,10 +370,52 @@ export async function editPerson(
   await tx.execute(
     sql`update memory_items set proposal=${JSON.stringify(record)}::jsonb,revision=revision+1 where id=${id}`
   );
+  await dropWaiting(tx, [id]);
   return { id, state: person.state, proposal: record, revision: person.revision + 1 };
 }
 
+// A correction that waits for an answer says how these things were and how they would be. Once one was changed in another
+// way, it can only fail (MOMO-US-119). Those that go out of use altogether are left to a trigger, which works under every
+// version of the program.
+export async function dropWaiting(tx: Transaction, items: readonly string[]) {
+  await tx.execute(
+    sql`delete from memory_items where kind='correction' and state='collecting' and subject_id=any(${sql`${`{${items.join(',')}}`}::uuid[]`})`
+  );
+}
+
 // ── Removal ──────────────────────────────────────────────────────────────────────────────────────────────────
+// A deletion raises the data version, and what was proposed under the one before can neither be seen nor decided any
+// more. So it keeps no words, and a trait goes back to its evidence. `maintain_retention` does the same after a version
+// that does not.
+export async function dropUndecided(tx: Transaction, user: string) {
+  await tx.execute(sql`delete from memory_items where user_id=${user} and kind='correction' and state='collecting'`);
+  await tx.execute(
+    sql`update memory_items set state=case kind when 'trait' then 'collecting' else 'blocked' end,proposal=null
+      where user_id=${user} and kind<>'fact' and (state='proposed' or (kind='told' and state='collecting'))`
+  );
+}
+
+// Before a thing that was saved wrongly goes: the messages it was said and corrected in carry its key, as replies that
+// used it do. They stay in the conversation for the user to read and out of what the model is given.
+export async function leaveHistory(tx: Transaction, user: string, item: string) {
+  await tx.execute(sql`update turns t set used_keys=array_append(t.used_keys,m.kind||':'||m.id) from memory_items m
+    where m.user_id=${user} and m.id=${item} and m.kind in ('event','person','note') and t.user_id=m.user_id and t.state='committed'
+      and not (m.kind||':'||m.id)=any(t.used_keys)
+      and (t.id=m.turn_id or t.id in (select c.turn_id from memory_items c where c.kind='correction' and c.subject_id=m.id))`);
+}
+
+// A plan with every date it had, had besides, or is waiting to get: each date is a row of its own and all have the same
+// title. One the user has in use stays a plan of its own. Anything else is only itself.
+export async function allDates(tx: Transaction, user: string, item: string) {
+  return (
+    await tx.execute<{ id: string }>(sql`with recursive dates as (
+      select id,proposal->>'replaces' as replaces from memory_items where user_id=${user} and id=${item}
+      union select m.id,m.proposal->>'replaces' from memory_items m join dates d on m.user_id=${user} and m.kind='event' and m.state<>'confirmed'
+        and (m.id::text=d.replaces or m.proposal->>'replaces'=d.id::text))
+      select id from dates`)
+  ).rows.map(({ id }) => id);
+}
+
 // A city can depend on several corrections. The original fact's source number identifies dependent replies.
 export async function correctedCities(tx: Transaction, user: string, sources: readonly number[]) {
   if (!sources.length) return [];
@@ -378,6 +426,32 @@ export async function correctedCities(tx: Transaction, user: string, sources: re
       exists(select 1 from turns t where t.user_id=f.user_id and t.id=f.corrected_by and t.source_no=any(${nos}))
       or exists(select 1 from memory_sources s where s.user_id=f.user_id and s.item_id=f.id and s.source_no=any(${nos})))`)
   ).rows.map(r => r.source_no);
+}
+
+// Plans, people and notes that go when these messages do: the ones said there, the ones corrected there (MOMO-US-119),
+// and a plan with a new date whose title comes from one of those.
+export async function dependents(tx: Transaction, user: string, sources: readonly number[]) {
+  if (!sources.length) return [];
+  return (
+    await tx.execute<{ id: string; kind: string }>(sql`with recursive gone as (
+      select m.id,m.kind from memory_items m where m.user_id=${user} and m.kind in ('event','person','note') and (m.source_no=any(${numbers(sources)})
+        or exists(select 1 from memory_items c where c.subject_id=m.id and c.kind='correction' and c.state='confirmed' and c.source_no=any(${numbers(sources)})))
+      union select m.id,m.kind from memory_items m join gone g on m.user_id=${user} and m.kind='event' and m.proposal->>'replaces'=g.id::text)
+      select id,kind from gone order by id`)
+  ).rows;
+}
+// Before anything else is deleted, since the link to a correction goes with what it corrected.
+export async function dropDependents(tx: Transaction, user: string, sources: readonly number[]) {
+  const ids = (await dependents(tx, user, sources)).map(({ id }) => id);
+  if (ids.length)
+    await tx.execute(
+      sql`delete from memory_items where user_id=${user} and id=any(${sql`${`{${ids.join(',')}}`}::uuid[]`})`
+    );
+  // What is still waiting for an answer, or was about something that stays.
+  if (sources.length)
+    await tx.execute(
+      sql`delete from memory_items where user_id=${user} and kind='correction' and source_no=any(${numbers(sources)})`
+    );
 }
 
 // What a deletion of the given source messages takes with it. A person goes with its own source, and an alias
@@ -427,6 +501,10 @@ export async function dropSources(tx: Transaction, user: string, sourceNos: read
       sql`update memory_items set proposal=${JSON.stringify(record)}::jsonb,revision=revision+1 where id=${p.id}`
     );
   }
+  await dropWaiting(
+    tx,
+    learned.map(({ id }) => id)
+  );
   const reopened = (
     await tx.execute<{
       id: string;
@@ -459,7 +537,7 @@ export async function dropSources(tx: Transaction, user: string, sourceNos: read
   }
 }
 
-// Removes a conversation's memory: every event, habit and fact from it or corrected by it, and whatever people
+// Removes a conversation's memory: every event, habit, note and fact from it or corrected by it, and whatever people
 // and traits rest on its messages. A reply elsewhere that used an event, person or trait which goes with it is
 // removed too, as a deletion preview would require. The API route and the operator's restore share it.
 export async function removeConversationMemory(tx: Transaction, user: string, conversation: string) {
@@ -470,13 +548,16 @@ export async function removeConversationMemory(tx: Transaction, user: string, co
   ).rows.map(r => r.source_no);
   const nos = numbers(sources);
   const cities = await correctedCities(tx, user, sources);
-  const derived = (
-    await tx.execute<{ key: string }>(sql`select kind||':'||id as key from memory_items m where user_id=${user} and (
-      (kind in ('event','person') and source_no=any(${nos}))
-      or (kind='trait' and not exists(select 1 from memory_sources s where s.item_id=m.id and not s.source_no=any(${nos}))))`)
-  ).rows.map(r => r.key);
+  const derived = [
+    ...(await dependents(tx, user, sources)).map(({ id, kind }) => `${kind}:${id}`),
+    ...(
+      await tx.execute<{ key: string }>(sql`select kind||':'||id as key from memory_items m where user_id=${user}
+        and kind='trait' and not exists(select 1 from memory_sources s where s.item_id=m.id and not s.source_no=any(${nos}))`)
+    ).rows.map(r => r.key)
+  ];
+  await dropDependents(tx, user, sources);
   await tx.execute(
-    sql`delete from memory_items where user_id=${user} and kind in ('fact','event','habit','told') and (turn_id in(select id from turns where user_id=${user} and conversation_id=${conversation}) or corrected_by in(select id from turns where user_id=${user} and conversation_id=${conversation}))`
+    sql`delete from memory_items where user_id=${user} and kind in ('fact','event','habit','told','note') and (turn_id in(select id from turns where user_id=${user} and conversation_id=${conversation}) or corrected_by in(select id from turns where user_id=${user} and conversation_id=${conversation}))`
   );
   await dropSources(tx, user, sources);
   if (sources.length)
@@ -497,49 +578,17 @@ export async function removeConversationMemory(tx: Transaction, user: string, co
 }
 
 // ── Context ──────────────────────────────────────────────────────────────────────────────────────────────────
-const relationZh: Record<RelationType, string> = {
-  father: '爸爸',
-  mother: '妈妈',
-  partner: '伴侣',
-  child: '孩子',
-  sibling: '兄弟姐妹',
-  grandparent: '祖辈',
-  relative: '亲戚',
-  friend: '朋友',
-  ex: '前任',
-  colleague: '同事',
-  manager: '上司',
-  report: '下属',
-  classmate: '同学',
-  teacher: '老师',
-  roommate: '室友',
-  neighbor: '邻居',
-  pet: '宠物'
-};
-const relationEn: Record<RelationType, string> = {
-  father: 'father',
-  mother: 'mother',
-  partner: 'partner',
-  child: 'child',
-  sibling: 'sibling',
-  grandparent: 'grandparent',
-  relative: 'relative',
-  friend: 'friend',
-  ex: 'ex-partner',
-  colleague: 'colleague',
-  manager: 'manager',
-  report: 'direct report',
-  classmate: 'classmate',
-  teacher: 'teacher',
-  roommate: 'roommate',
-  neighbor: 'neighbor',
-  pet: 'pet'
-};
 const historyCue = /以前|之前|上次|过去|曾经|前任|分手|\b(?:before|used to|previous|former|ex)\b/i;
 // The people this message names, with only a name and a relation. One label naming several people adds no
 // identity: the reply asks which one is meant (as with several plans, MOMO-US-106 AC6). An ended relation is
 // used only when the user asks about the past.
-export async function peopleContext(tx: Transaction, a: { memory: boolean }, input: string, language: 'zh-CN' | 'en') {
+export async function peopleContext(
+  tx: Transaction,
+  a: { memory: boolean },
+  input: string,
+  language: 'zh-CN' | 'en',
+  limit = recalledPerReply
+) {
   const none = { lines: [] as string[], used: [] as string[], sources: [] as number[] };
   if (!a.memory) return none;
   const asksHistory = historyCue.test(input);
@@ -548,7 +597,7 @@ export async function peopleContext(tx: Transaction, a: { memory: boolean }, inp
   const { single, ambiguous } = mentionedPeople(input, people);
   const en = language === 'en';
   const result = { ...none, lines: [] as string[] };
-  for (const { label, person } of single) {
+  for (const { label, person } of single.slice(0, limit)) {
     const who = person.name ?? label;
     const relation = (en ? relationEn : relationZh)[person.relation];
     if (person.ended)
@@ -573,6 +622,7 @@ export async function peopleContext(tx: Transaction, a: { memory: boolean }, inp
     result.sources.push(...person.sources);
   }
   for (const { label, people: list } of ambiguous) {
+    if (result.used.length + list.length > limit) break;
     const options = list.map(p =>
       en ? `${p.name ?? label} (${relationEn[p.relation]})` : `${relationZh[p.relation]}${p.name ?? label}`
     );

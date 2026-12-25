@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { roomReply } from '../src/shared-room.js';
+import { roomReply } from '../dist/index.js';
 
 test('没开长期记忆时只拦删除、导出和念记录', () => {
   expect(roomReply('忘掉我的所有事', { recall: false, remember: 'no' }, false)).toBe('manage');

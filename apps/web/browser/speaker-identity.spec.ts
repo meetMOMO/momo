@@ -201,7 +201,7 @@ test('307 · 忽略并删除立即清除候选，下一次同声只建立新候�
 
 test('307 · 关闭身边的人后清除候选并停止后续人物匹配', async ({ page }) => {
   const { state } = await candidate(page);
-  await page.getByText('记忆与数据', { exact: true }).click();
+  await page.getByRole('heading', { name: '记忆与数据', exact: true }).click();
   const memory = page.getByRole('region', { name: '记忆与数据' });
   const people = memory.getByRole('checkbox', { name: '记住我提到的家人、朋友和同事（试验）' });
   await expect(people).toBeChecked();
@@ -235,7 +235,7 @@ test('307 · 关系结束会清除人物声纹绑定，保留已结束的人物�
   await button(page, '挂断').click();
   await released(page);
 
-  await page.getByText('记忆与数据', { exact: true }).click();
+  await page.getByRole('heading', { name: '记忆与数据', exact: true }).click();
   const memory = page.getByRole('region', { name: '记忆与数据' });
   const row = memory.locator('#memory-people').locator('[data-person="friend"]');
   await expect(row).toBeVisible();
@@ -483,7 +483,7 @@ test('307 · 合并人物后旧声纹不自动转移，需重新确认归属', a
   await button(page, '挂断').click();
   await released(page);
 
-  await page.getByText('记忆与数据', { exact: true }).click();
+  await page.getByRole('heading', { name: '记忆与数据', exact: true }).click();
   const memory = page.getByRole('region', { name: '记忆与数据' });
   const sourceRow = memory.locator('#memory-people').locator(`[data-person="${source.id}"]`);
   await sourceRow.getByLabel('合并到…').selectOption(target.id);
@@ -936,7 +936,7 @@ for (const [name, interrupt] of [
     const { state } = await candidate(page);
     await install(page);
     await seedStore(page, 'synthetic-a');
-    if (name === '删除全部数据') await page.getByText('记忆与数据', { exact: true }).click();
+    if (name === '删除全部数据') await page.getByRole('heading', { name: '记忆与数据', exact: true }).click();
     const people = structuredClone(state.people);
     const panel = page.locator('.channel-panel');
     await panel.getByLabel('选择已确认的人').selectOption('classmate');
@@ -1004,7 +1004,7 @@ test('307 · 单独撤回声纹授权只清除本机声纹，保留图谱人物�
   expect(state.featureChanges).toEqual([]);
   // Only the local comparisons of the call itself: no people, memory, candidate or message write.
   expect(writes.filter(item => !item.endsWith('/speaker-embedding'))).toEqual([]);
-  await page.getByText('记忆与数据', { exact: true }).click();
+  await page.getByRole('heading', { name: '记忆与数据', exact: true }).click();
   const row = page
     .getByRole('region', { name: '记忆与数据' })
     .locator('#memory-people')
@@ -1390,7 +1390,7 @@ async function hungUp(page: Page) {
   return { state, id: pending!.id, expiresAt: pending!.expiresAt };
 }
 async function openReview(page: Page) {
-  await page.getByText('记忆与数据', { exact: true }).click();
+  await page.getByRole('heading', { name: '记忆与数据', exact: true }).click();
   const graph = graphPanel(page);
   await graph.getByRole('button', { name: /待确认声音 1/ }).click();
   const row = graph.locator('.speaker-candidate');
@@ -1432,7 +1432,7 @@ test('307 · 24 小时整点击确认被拒绝：候选从界面消失，不建�
 
 test('307 · 到期后不再可见：界面和图谱入口在下一次刷新时一并消失', async ({ page }) => {
   const { expiresAt } = await hungUp(page);
-  await page.getByText('记忆与数据', { exact: true }).click();
+  await page.getByRole('heading', { name: '记忆与数据', exact: true }).click();
   const graph = graphPanel(page);
   await expect(graph.getByRole('button', { name: /待确认声音 1/ })).toBeVisible();
   await page.clock.setSystemTime(new Date(expiresAt));
@@ -1621,7 +1621,7 @@ for (const [name, turnOff] of [
   [
     '关闭身边的人',
     async (page: Page) => {
-      await page.getByText('记忆与数据', { exact: true }).click();
+      await page.getByRole('heading', { name: '记忆与数据', exact: true }).click();
       const memory = page.getByRole('region', { name: '记忆与数据' });
       await memory.getByRole('checkbox', { name: '记住我提到的家人、朋友和同事（试验）' }).click();
     }

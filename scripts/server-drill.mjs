@@ -1,140 +1,43 @@
 // MOMO-US-402, 501 and 508 for real: builds both images, deploys them with deploy/server/momo.sh into a project of its own and breaks
 // things. The models are stand-ins inside the API container, so nothing leaves this machine. Needs Docker, takes minutes.
 //   pnpm test:server
+// `node scripts/server-drill-light.mjs` runs only the part about backups and restoring, without building anything.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { randomBytes, randomUUID } from 'node:crypto';
-import {
-  appendFileSync,
-  cpSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync
-} from 'node:fs';
-import { request } from 'node:https';
-import { createServer } from 'node:net';
+import { randomBytes } from 'node:crypto';
+import { appendFileSync, cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:tls';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fakeDigest, fakeReply } from './fake-chat.mjs';
+import { backupDrill, standIns } from './server-drill-backup.mjs';
+import {
+  backups,
+  call,
+  change,
+  cleanUp,
+  compose,
+  consoleDomain,
+  desk,
+  docker,
+  domain,
+  env,
+  freePort,
+  layOut,
+  momo,
+  place,
+  project,
+  saved,
+  say,
+  signIn,
+  sql,
+  step,
+  tag,
+  until,
+  works
+} from './server-drill-tools.mjs';
 import { root } from './workspace.mjs';
 
-const id = randomUUID().slice(0, 8);
-const project = `momo-server-drill-${id}`;
-const domain = 'momo.localhost';
-const consoleDomain = 'admin.momo.localhost';
-const place = mkdtempSync(join(tmpdir(), 'momo-server-drill-'));
-const docker = (args, options = {}) => execFileSync('docker', args, { cwd: root, encoding: 'utf8', ...options });
-const tag = name => `drill-${id}-${name}`;
-const freePort = () =>
-  new Promise(resolve => {
-    const server = createServer().listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close(() => resolve(port));
-    });
-  });
-const [http, https] = [await freePort(), await freePort()];
-
-const env = {
-  PATH: process.env.PATH,
-  HOME: process.env.HOME,
-  // Bash reads a name differently here than in a plain locale, and servers have either.
-  LANG: process.env.MOMO_DRILL_LANG ?? 'en_US.UTF-8',
-  COMPOSE_FILE: 'compose.yaml:drill.yaml',
-  COMPOSE_PROJECT_NAME: project,
-  MOMO_HTTP_PORT: String(http),
-  MOMO_HTTPS_PORT: String(https),
-  MOMO_SUBNET: `192.168.${100 + Math.floor(Math.random() * 100)}`,
-  MOMO_CURL_INSECURE: '1'
-};
-function momo(...args) {
-  const input = typeof args.at(-1) === 'object' ? args.pop().input : undefined;
-  const { status, stdout, stderr } = spawnSync('./momo.sh', args, { cwd: place, env, input, encoding: 'utf8' });
-  return { status, stdout, stderr, output: stdout + stderr };
-}
-function works(...args) {
-  const result = momo(...args);
-  assert.equal(result.status, 0, result.output);
-  return result;
-}
-const compose = (...args) =>
-  execFileSync('docker', ['compose', ...args], {
-    cwd: place,
-    env: { ...env, MOMO_VERSION: readFileSync(join(place, 'state/current'), 'utf8').trim() },
-    encoding: 'utf8'
-  });
-const sql = statement =>
-  compose('exec', '-T', 'postgres', 'psql', '-XAt', '-U', 'postgres', '-d', 'momo', '-c', statement).trim();
-const saved = name => readFileSync(join(place, 'state', name), 'utf8').trim();
-const backups = () => readdirSync(join(place, 'backups')).sort();
-
-// Asks this machine for the domain, as a browser would after looking it up. The certificate is Caddy's own.
-function call(path, { method = 'GET', body, cookie = '', headers = {}, onData, host = domain } = {}) {
-  return new Promise((resolve, reject) => {
-    const sent = request(
-      {
-        host: '127.0.0.1',
-        port: https,
-        servername: host,
-        rejectUnauthorized: false,
-        // A connection of its own: a kept one ends whenever the proxy is replaced.
-        agent: false,
-        method,
-        path,
-        headers: { host, cookie, 'X-Momo': 'chat', 'Content-Type': 'application/json', ...headers }
-      },
-      response => {
-        let text = '';
-        response.setEncoding('utf8');
-        response.on('data', part => {
-          text += part;
-          onData?.(text, sent);
-        });
-        const done = () => resolve({ status: response.statusCode, headers: response.headers, text });
-        response.on('end', done);
-        response.on('close', done);
-      }
-    );
-    sent.on('error', reject);
-    sent.end(
-      body === undefined ? undefined : typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body)
-    );
-  });
-}
-const desk = (path, options = {}) =>
-  call(path, { ...options, host: consoleDomain, headers: { 'X-Momo': 'console', ...options.headers } });
-async function signIn(name, password) {
-  const response = await call('/api/local/login', { method: 'POST', body: { user: name, password } });
-  assert.equal(response.status, 200, response.text);
-  const [cookie] = response.headers['set-cookie'];
-  assert.match(cookie, /; Secure/i);
-  return cookie.split(';')[0];
-}
-async function say(cookie, conversation, input) {
-  const client = randomUUID();
-  const path = `/api/local/conversations/${conversation}/turns`;
-  assert.equal((await call(path, { method: 'POST', cookie, body: { input, client_message_id: client } })).status, 202);
-  for (let i = 0; i < 100; i++) {
-    const { replies } = JSON.parse((await call(`${path}?after=0`, { cookie })).text);
-    const found = replies.find(reply => reply.client_message_id === client);
-    if (found) return found.reply;
-    await delay(200);
-  }
-  assert.fail('no reply');
-}
-async function until(check, seconds, what) {
-  for (let i = 0; i < seconds * 2; i++) {
-    if (await Promise.resolve(check()).catch(() => false)) return;
-    await delay(500);
-  }
-  assert.fail(what);
-}
-const step = text => console.log(`· ${text}`);
 // Another version, made from a good one by a line of Docker.
 function variant(name, line) {
   docker(['build', '-q', '-t', `momo-server:${tag(name)}`, '-'], {
@@ -220,12 +123,8 @@ try {
   step('构建镜像');
   docker(['build', '-q', '-t', `momo-server:${tag('one')}`, '.']);
   docker(['build', '-q', '-t', `momo-server-web:${tag('one')}`, '-f', 'deploy/server/web.Dockerfile', '.']);
-  cpSync(join(root, 'deploy/server'), place, {
-    recursive: true,
-    // Never the real settings of whoever runs this.
-    filter: source => !/\/(?:\.env|state|backups|samples)$/.test(source)
-  });
-  assert.equal(existsSync(join(place, '.env')), false);
+  layOut();
+  standIns();
   cpSync(join(root, 'scripts/fake-chat.mjs'), join(place, 'fake-chat.mjs'));
   writeFileSync(join(place, 'stand-in.mjs'), "import { fakeChat } from './fake-chat.mjs';\nawait fakeChat(4892);\n");
   writeFileSync(
@@ -275,6 +174,7 @@ MOMO_SAFETY_BASE_URL=http://127.0.0.1:4892
 MOMO_SAFETY_MODEL=stand-in
 MOMO_OLLAMA_DIGEST=${fakeDigest}
 MOMO_INTENT_MODEL=
+MOMO_RECALL_MODEL=
 MOMO_EXTRACT_MODEL=
 MOMO_ASR_BASE_URL=
 `
@@ -364,11 +264,6 @@ MOMO_ASR_BASE_URL=
   step('501 · 后台有了网址才打得开，账号只能用命令开，口令不出现在任何输出里');
   await assert.rejects(desk('/'), 'the console was open without an address');
   assert.match(first.stdout, /后台没有网址/);
-  const change = (name, value) =>
-    writeFileSync(
-      join(place, '.env'),
-      readFileSync(join(place, '.env'), 'utf8').replace(new RegExp(`^${name}=.*$`, 'm'), `${name}=${value}`)
-    );
   change('MOMO_ADMIN_DOMAIN', domain);
   assert.match(momo('deploy', tag('one')).stderr, /MOMO_ADMIN_DOMAIN 不能和 MOMO_DOMAIN 一样/);
   change('MOMO_ADMIN_DOMAIN', consoleDomain);
@@ -424,7 +319,6 @@ MOMO_ASR_BASE_URL=
   works('deploy', tag('one'));
   for (const path of ['/', '/cases', '/api/me']) assert.equal((await desk(path, { cookie: pass })).status, 403, path);
   assert.equal((await call('/')).status, 200);
-  assert.match(works('launch-check').stdout, /^通过/);
   change('MOMO_ADMIN_ALLOW', '');
   change('MOMO_ADMIN_NOTIFY_URL', '');
   change('MOMO_ADMIN_NOTIFY_KIND', '');
@@ -605,20 +499,10 @@ MOMO_ASR_BASE_URL=
   assert.deepEqual([saved('current'), saved('previous')], [tag('one'), tag('two')]);
   cookie = await signIn('xiaoyu', words);
   assert.equal(await say(cookie, conversation, '换口令以后'), fakeReply);
+
+  await backupDrill({ version: tag('one') });
   failed = false;
   console.log('通过');
 } finally {
-  if (failed && existsSync(join(place, 'state/current'))) console.log(momo('logs').output.slice(-6000));
-  if (process.env.MOMO_DRILL_KEEP !== '1') {
-    spawnSync('docker', ['compose', '-p', project, 'down', '-v', '--remove-orphans'], {
-      cwd: place,
-      env: { ...env, MOMO_VERSION: 'x' }
-    });
-    for (const name of ['momo-server', 'momo-server-web']) {
-      const images = docker(['images', '--format', '{{.Repository}}:{{.Tag}}', name]).split('\n');
-      const own = images.filter(image => image.includes(`:drill-${id}-`));
-      if (own.length) spawnSync('docker', ['rmi', '-f', ...own]);
-    }
-    rmSync(place, { recursive: true, force: true });
-  } else console.log(`${place} · ${project}`);
+  cleanUp(failed);
 }

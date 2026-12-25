@@ -29,7 +29,7 @@ import { onboardingText } from './onboarding-copy';
 import { SignupForm, useSignup } from './signup';
 import { SpeakerVerifier } from './speaker-verification';
 import { removeSpeakerIdentityConversation } from './speaker-storage';
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import {
   ArrowUp,
@@ -314,6 +314,7 @@ function Transcript({
   openGuide,
   spoke,
   openProtection,
+  openNote,
   notice,
   agreed,
   changedElsewhere
@@ -347,6 +348,8 @@ function Transcript({
   // A message was accepted. Lets the page offer the one reminder to someone who skipped the explanation.
   spoke: (client: string) => void;
   openProtection: () => void;
+  // Must stay the same function, for the memoised reply rows.
+  openNote: (id: string) => void;
   notice: string;
   // Whether the person has agreed to the current notice. Until then the server takes no message (MOMO-US-503).
   agreed: boolean;
@@ -568,7 +571,8 @@ function Transcript({
         } while (queued);
       } catch (e) {
         if (abort.signal.aborted) return;
-        if (e instanceof RequestError && [401, 404, 410, 503].includes(e.status)) reset(e.status);
+        // A server that is busy or restarting says 503. That ends nothing: the next read tries again.
+        if (e instanceof RequestError && [401, 404, 410].includes(e.status)) reset(e.status);
         else {
           stopVoice.current('offline');
           setOffline(true);
@@ -709,7 +713,7 @@ function Transcript({
       saveDraft();
     } catch (e) {
       if (signal?.aborted) return;
-      if (e instanceof RequestError && [401, 404, 410, 503].includes(e.status)) {
+      if (e instanceof RequestError && [401, 404, 410].includes(e.status)) {
         if (e.status === 404) handleRemoved();
         else refresh(e.status);
         return;
@@ -812,6 +816,7 @@ function Transcript({
                 recordingUrl={recordings.current.get(item.client_message_id)}
                 expire={expireFeedback}
                 unsavedNotice={unsavedNotice}
+                openNote={openNote}
                 playing={playing}
                 // An outside voice takes seconds to answer, so the text never waits for it.
                 narration={
@@ -1038,6 +1043,13 @@ export default function Chat() {
   // Memory suggestions waiting for a decision (MOMO-US-113), reported by the memory panel from its own list.
   const [pending, setPending] = useState<PendingReview>();
   const [reveal, setReveal] = useState<{ id: string; at: number }>();
+  // To one entry of the memory panel: a suggestion that waits, or what a reply says it kept (MOMO-US-115).
+  const openMemory = useCallback((id: string) => {
+    setMenuOpen(false);
+    setGuide(false);
+    setInspectorOpen(true);
+    setReveal({ id, at: Date.now() });
+  }, []);
   const sidebar = useRef<HTMLElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   // Keep unsent text in this tab only. Account changes and data deletion clear it.
@@ -1067,7 +1079,8 @@ export default function Chat() {
   }, [language]);
   // The panel is mounted but hidden on narrow screens, so wait for it to open before moving to the suggestion.
   useEffect(() => {
-    if (reveal) return revealCandidate(reveal.id);
+    // What was kept a moment ago shows once the panel reads its list again, a few seconds at most.
+    if (reveal) return revealCandidate(reveal.id, 240);
   }, [reveal]);
   const reloadAccount = useRef(() => {
     stopVoice();
@@ -1166,6 +1179,7 @@ export default function Chat() {
   }, [menuOpen]);
   useEffect(() => {
     const controller = new AbortController();
+    let retry: number | undefined;
     api<Account>('/conversations', 'GET', undefined, controller.signal)
       .then(data => {
         if (controller.signal.aborted) return;
@@ -1199,6 +1213,12 @@ export default function Chat() {
       })
       .catch(e => {
         if (controller.signal.aborted) return;
+        // The account on the page is only being read again. A server that is busy or restarting does not end it, and
+        // must not cost the text nobody has sent yet.
+        if (accountUser.current !== undefined && !(e instanceof RequestError && e.status < 500)) {
+          retry = window.setTimeout(() => bump(i => i + 1), 4000);
+          return;
+        }
         stopVoice();
         setActiveThreads({});
         setCallThreads({});
@@ -1212,7 +1232,10 @@ export default function Chat() {
         setDrafts({});
         if (!(e instanceof RequestError && e.status === 401)) setError('accountUnavailable');
       });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      clearTimeout(retry);
+    };
   }, [revision, stopVoice]);
   useEffect(() => {
     const bus = new BroadcastChannel(accountChannel);
@@ -1503,7 +1526,7 @@ export default function Chat() {
                     aria-controls="memory-inspector"
                   >
                     <Brain size={16} />
-                    <span>{language === 'zh-CN' ? '记忆与设计' : 'Memory & design'}</span>
+                    <span>{uiText(language, 'memoryData')}</span>
                   </button>
                   {localChat && (
                     <button onClick={() => setDevicesOpen(true)}>
@@ -1608,17 +1631,7 @@ export default function Chat() {
                 expire={() => refresh(401)}
               />
             )}
-            {pending && (
-              <PendingNotice
-                pending={pending}
-                open={id => {
-                  setMenuOpen(false);
-                  setGuide(false);
-                  setInspectorOpen(true);
-                  setReveal({ id, at: Date.now() });
-                }}
-              />
-            )}
+            {pending && <PendingNotice pending={pending} open={openMemory} />}
             {!current ? (
               <div className="welcome">
                 <img src="/momo.svg" alt="" width="52" />
@@ -1687,6 +1700,7 @@ export default function Chat() {
                   openGuide={openGuide}
                   spoke={client => void spoke(client)}
                   openProtection={() => setProtectionOpen(true)}
+                  openNote={openMemory}
                   notice={notice}
                   agreed={account.agreed !== false}
                   changedElsewhere={changedElsewhere}

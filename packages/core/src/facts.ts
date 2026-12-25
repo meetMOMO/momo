@@ -44,7 +44,7 @@ export const factRequest =
   /[?？]|什么|啥|哪|谁|怎么|多少|吗|么|呢|来着|记得|知道|记不记得|告诉我|说说|回忆|重复|列出|按|根据|推荐|建议|安排|帮我|(?:名字|姓名|称呼|昵称|现居地|兴趣|爱好|偏好|颜色)[。！!\s]*$|\b(?:what|which|who|where|how|remember|know|tell|recall|suggest|recommend|based on|suits?|fits?)\b/i;
 
 // A question about the user's own saved facts. Work on a text that only mentions one (“把『我喜欢跑步』译成英文”) is not.
-const worksOnText =
+export const worksOnText =
   /翻译|译成|改写|润色|写(?:一|个|首|封|段|成)|算(?:一下|算)|总结|帮我|\b(?:translate|rewrite|write|calculate|summari[sz]e|code)\b/i;
 const ownRecord =
   /我(?:现在|目前|以前|之前|最早|一开始|上次|上一次|昨天)?(?:又)?(?:叫什么|住在?哪|是谁)|我的(?:名字|姓名|称呼|爱好|兴趣)|\b(?:what(?:['’]s| is| are) my (?:name|hobby|hobbies|interests?|current city)|where do i live)\b/i;
@@ -54,6 +54,17 @@ export function asksForRecord(input: string) {
   const topics = preferenceQuestions(text);
   return topics.direct || !!topics.broad || ownRecord.test(text);
 }
+
+// A question about the user's own life, for which something they asked to have remembered was found (MOMO-US-115).
+export const asksAboutMe = (input: string) => {
+  const text = input.normalize('NFKC').trim();
+  return (
+    text.length <= 60 &&
+    !worksOnText.test(text) &&
+    factRequest.test(text) &&
+    /我|咱|\b(?:i|i['’]m|my|me|we|our)\b/i.test(text)
+  );
+};
 
 // A status question asks for a previously reported fact, not a recommendation or a plan.
 export function activityQuestion(input: string) {
@@ -298,6 +309,22 @@ const misstated = [
   ),
   new RegExp(`^我?(?:不是住在|不是搬到|没有搬到)${cityName}[，,](?:而)?是(?:住在|搬到)?${cityName}[。！!]?$`, 'u')
 ];
+// “说错了，是湖州不是杭州” says the right one first.
+const misstatedAfter = new RegExp(
+  `^我?(?:刚才|之前|上次)?(?:说错了|口误了?|更正一下|纠正一下)[，,:：]*(?:我)?(?:其实|应该)?(?:是)?(?:(?:现在|目前)?住在?|在)?${cityName}[，,]?(?:而|并)?不是(?:住在?|在)?${cityName}[。！!]?$`,
+  'u'
+);
+// The new value replaces a residence without asking, so a phrase that has the place in it is not taken for its name:
+// “我妈在湖州”, “出差地点是湖州” and “老家湖州” are about somebody or something else, and “出差” is no place at all.
+const notPlace = new RegExp(
+  [
+    '我|喜欢|叫|的|不|^[来回]|[去到在是住搬]',
+    '^[你他她它]|[你他她它]们|[爸妈姐弟妹]|哥哥|朋友|同事|同学|室友|邻居|老公|老婆|对象|孩子|儿子|女儿',
+    '老家|家乡|祖籍|籍贯|出生|公司|单位|学校|宿舍|酒店|宾馆|现在|目前|以前|之前|原来|暂时|临时',
+    '出差|旅[游行]|路过|经过|借住|租房|上班|上学|工作|读书|念书|留学|实习|开会|会议|面试|考试|比赛|婚礼',
+    '(?:演唱|音乐|家长|聚|年)会'
+  ].join('|')
+);
 
 // Partial dates use the year of the original message. A future day never rolls back to the preceding year.
 export function cityDate(input: string, today: string) {
@@ -323,8 +350,18 @@ export function corrections(input: string, at: Date, timezone?: string | null): 
   for (const pattern of misstated) {
     const m = text.match(pattern);
     // Any short phrase fits. Only the new value is checked, so a date stored as a city earlier can still be repaired.
-    if (m && m[1] !== m[2] && !timeWord.test(m[2]!)) return [{ kind: 'value', wrong: m[1]!, value: m[2]! }];
+    if (m && m[1] !== m[2] && !timeWord.test(m[2]!) && !notPlace.test(m[1]!) && !notPlace.test(m[2]!))
+      return [{ kind: 'value', wrong: m[1]!, value: m[2]! }];
   }
+  const after = text.match(misstatedAfter);
+  if (
+    after &&
+    after[1] !== after[2] &&
+    !timeWord.test(after[1]!) &&
+    !notPlace.test(after[1]!) &&
+    !notPlace.test(after[2]!)
+  )
+    return [{ kind: 'value', wrong: after[2]!, value: after[1]! }];
   if (!timezone) return [];
   const numbered = text.match(numberedMove);
   if (numbered) {

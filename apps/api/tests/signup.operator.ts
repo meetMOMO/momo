@@ -1,6 +1,9 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { signupNoticeVersion } from '@meetmomo/momo-contract';
 import { buildExport, connect, asUser, sql } from '@meetmomo/momo-database';
 import { asTest } from './fixture.ts';
@@ -24,7 +27,7 @@ const today = new Date('2026-12-24T04:00:00Z');
 
 test.after(() => operator.$client.end());
 
-function site(t: TestContext, { signup = true, pool = 4 } = {}) {
+function site(t: TestContext, { signup = true, pool = 4 }: { signup?: boolean | (() => boolean); pool?: number } = {}) {
   const db = connect(process.env.DATABASE_URL, pool);
   t.after(() => db.$client.end());
   const engine = createEngine(db, { generate: async () => '好' } as any, () => true);
@@ -90,14 +93,108 @@ test('404.8 · 总开关默认关着；条件不满足时开着也不行；开�
   await setSwitch('registration', true);
 });
 
-test('404.8 · 命令说出是哪一条没满足', () => {
-  const ready = { checks: true, trial: false, transcription: { own: 'http://asr' }, devices: { mode: 'on' } };
-  assert.deepEqual(signupBlockers(ready), []);
-  assert.match(signupBlockers({ ...ready, checks: false })[0], /安全检查没有打开/);
-  assert.match(signupBlockers({ ...ready, trial: true })[0], /还在试用/);
-  assert.match(signupBlockers({ ...ready, transcription: { external: {} } })[0], /语音识别还在用外部接口/);
-  assert.match(signupBlockers({ ...ready, devices: { mode: 'trial' } })[0], /小智设备还开着试用/);
-  assert.equal(signupBlockers({ checks: false, trial: true, transcription: { external: {} } }).length, 3);
+// A server that has everything signup asks for. `write` changes one of its files, or takes it away.
+function prepared(t: TestContext) {
+  const folder = mkdtempSync(join(tmpdir(), 'momo-evidence-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const template = (name: string) => readFileSync(new URL(`../../../deploy/server/${name}`, import.meta.url), 'utf8');
+  const write = (name: string, value?: unknown) =>
+    value === undefined
+      ? rmSync(join(folder, name), { force: true })
+      : writeFileSync(join(folder, name), typeof value === 'string' ? value : JSON.stringify(value));
+  let person = 0;
+  const files = {
+    'oncall.json': template('oncall.example.json').replaceAll('待定', () => `真名${++person}`),
+    'offsite.json': { at: new Date(today.getTime() - 3_600_000).toISOString() },
+    '409.json': {
+      ...JSON.parse(template('evaluation.example.json')),
+      passed: true,
+      date: '2026-12-23',
+      decidedBy: '林某',
+      report: '评测记录第 3 版',
+      reply: { model: 'reply-1' },
+      safety: { model: 'guard-1', digest: '0123456789abcdef' }
+    }
+  };
+  for (const [name, value] of Object.entries(files)) write(name, value);
+  const settings = {
+    checks: true,
+    trial: false,
+    transcription: { own: 'http://asr' },
+    devices: { mode: 'on' },
+    oncall: { plan: join(folder, 'oncall.json') },
+    support: { line: { checked: '2026-12-01' } },
+    models: { reply: { model: 'reply-1' }, safety: { own: { model: 'guard-1', digest: '0123456789ab' } } },
+    evidence: folder
+  };
+  return { settings, files, write, template };
+}
+
+test('404.8 · 命令说出是哪一条没满足', t => {
+  const ready = prepared(t).settings;
+  const blockers = (change: object) => signupBlockers({ ...ready, ...change }, today);
+  assert.deepEqual(blockers({}), []);
+  assert.match(blockers({ checks: false })[0], /安全检查没有打开/);
+  assert.match(blockers({ trial: true })[0], /还在试用/);
+  assert.match(blockers({ transcription: { external: {} } })[0], /语音识别还在用外部接口/);
+  assert.match(blockers({ devices: { mode: 'trial' } })[0], /小智设备还开着试用/);
+  assert.equal(blockers({ checks: false, trial: true, transcription: { external: {} } }).length, 3);
+});
+
+test('206.5 · 缺值班表、热线、异地备份或 409 结论，只说缺的那一项；模板原样放上去不算', t => {
+  const { settings, files, write, template } = prepared(t);
+  const only = (said: RegExp, change: object = {}) => {
+    const found = signupBlockers({ ...settings, ...change }, today);
+    assert.equal(found.length, 1, `${said} ${found.join()}`);
+    assert.match(found[0]!, said);
+  };
+  only(/没有核对过的求助热线/, { support: {} });
+  const hours = (count: number) => ({ at: new Date(today.getTime() - count * 3_600_000).toISOString() });
+  const conclusion = (change: object) => ({ ...files['409.json'], ...change });
+  const cases: [keyof typeof files, unknown, RegExp][] = [
+    ['oncall.json', undefined, /没有值班表/],
+    ['oncall.json', template('oncall.example.json'), /没有值班表/],
+    ['offsite.json', undefined, /没有成功的异地备份/],
+    ['offsite.json', '{', /没有成功的异地备份/],
+    ['offsite.json', { at: '昨天' }, /没有成功的异地备份/],
+    ['offsite.json', hours(37), /没有成功的异地备份/],
+    // Written by a clock that is wrong, so nobody knows how old it is.
+    ['offsite.json', hours(-48), /没有成功的异地备份/],
+    ['409.json', undefined, /没有外部模型评测（409）的结论/],
+    ['409.json', template('evaluation.example.json'), /不是通过/],
+    ['409.json', conclusion({ passed: 'true' }), /不是通过/],
+    ['409.json', conclusion({ decidedBy: '待定' }), /没填完整/],
+    ['409.json', conclusion({ report: '' }), /没填完整/],
+    ['409.json', conclusion({ date: '2027-01-01' }), /没填完整/],
+    ['409.json', conclusion({ reply: { model: 'reply-2' } }), /测的不是现在用的模型/],
+    ['409.json', conclusion({ safety: { model: 'guard-1', digest: 'fedcba987654' } }), /测的不是现在用的模型/],
+    ['409.json', conclusion({ safety: { model: 'guard-1', digest: '0' } }), /测的不是现在用的模型/]
+  ];
+  for (const [name, value, said] of cases) {
+    write(name, value);
+    only(said);
+    write(name, files[name]);
+  }
+  only(/测的不是现在用的模型/, { models: { reply: { model: 'reply-1' } } });
+  assert.equal(signupBlockers({ ...settings, oncall: undefined, support: undefined, evidence: undefined }).length, 4);
+});
+
+test('206.5 · 开放以后少一项，新的注册马上被拒绝，不用重启；补上以后又可以', async t => {
+  const { settings, files, write } = prepared(t);
+  const { request, form } = site(t, { signup: () => !signupBlockers(settings, today).length });
+  const { code, id } = await issue(5);
+  await setSwitch('registration', true);
+  const attempt = async () => (await request('/register', form(code))).status;
+  const open = async () => (await (await request('/register')).json()).open;
+  assert.deepEqual([await open(), await attempt()], [true, 201]);
+  for (const name of Object.keys(files) as (keyof typeof files)[]) {
+    write(name);
+    assert.deepEqual([await open(), await attempt()], [false, 403], name);
+    write(name, files[name]);
+    assert.equal(await open(), true, name);
+  }
+  assert.equal(await used(id), 1);
+  assert.equal(await attempt(), 201);
 });
 
 test('404.1 · 注册成功后直接能用，记下邀请、说明版本和时间，不留完整生日，也不存邀请码', async t => {

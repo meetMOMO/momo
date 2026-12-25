@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { checkWorkspace } from './check-workspace.mjs';
 import { validTitle } from './commit-lint.mjs';
 import { unpinnedActions } from './audit/workflow-action-pins.mjs';
+import { members, readJson, root } from './workspace.mjs';
 
 const member = (name, path, dependencies = {}) => ({
   path,
@@ -26,6 +29,22 @@ test('workspace 包边只指向存在的内部库', () => {
   assert.match(errors, /不允许依赖/);
   assert.match(errors, /workspace:/);
   assert.match(errors, /build/);
+});
+
+// The image takes only what both files name. A new dependency in one of them alone breaks every build of it.
+test('服务器镜像带上接口、后台任务和后台用到的每个内部库', () => {
+  const manifests = members.map(path => ({ path, ...readJson(`${path}/package.json`) }));
+  const paths = new Set(['apps/admin-api', 'apps/api', 'apps/worker']);
+  for (const path of paths) {
+    const { dependencies } = manifests.find(member => member.path === path);
+    for (const { name, path } of manifests) if (dependencies?.[name]) paths.add(path);
+  }
+  const [copied, allowed] = ['Dockerfile', '.dockerignore'].map(file => readFileSync(join(root, file), 'utf8'));
+  for (const path of paths) {
+    assert.ok(copied.includes(`COPY ${path}/package.json ${path}/\n`), `Dockerfile 缺 ${path}`);
+    assert.ok(allowed.includes(`!${path}/\n`), `.dockerignore 缺 ${path}`);
+  }
+  assert.ok(paths.size > 8);
 });
 
 test('提交标题支持中文和可选作用域', () => {

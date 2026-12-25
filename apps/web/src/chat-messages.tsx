@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowDown, Check, CircleStop, Copy, LoaderCircle, Pause, Play, Volume2, X } from 'lucide-react';
+import { ArrowDown, BookmarkCheck, Check, CircleStop, Copy, LoaderCircle, Pause, Play, Volume2, X } from 'lucide-react';
 import type { History, PendingTurn, Reply } from '@meetmomo/momo-contract';
+import { memoryCopy } from '@meetmomo/momo-wording';
 import { FeedbackControl } from './feedback';
 import { uiText, type UiLanguage } from './i18n';
 
@@ -91,7 +92,8 @@ export const ReplyMessage = memo(function ReplyMessage({
   read,
   recordingUrl,
   expire,
-  unsavedNotice
+  unsavedNotice,
+  openNote
 }: {
   item: Reply;
   language: UiLanguage;
@@ -102,6 +104,8 @@ export const ReplyMessage = memo(function ReplyMessage({
   expire?: () => void;
   // MOMO-US-114: the one message in this conversation that says a kind of information is not kept.
   unsavedNotice?: boolean;
+  // MOMO-US-115: leads to what this reply says it kept.
+  openNote?: (id: string) => void;
 }) {
   const [result, setResult] = useState<'copied' | 'copyFailed'>();
   useEffect(() => {
@@ -148,6 +152,12 @@ export const ReplyMessage = memo(function ReplyMessage({
           <span role="status">{result && uiText(language, result)}</span>
         </button>
       </div>
+      {openNote && item.noted?.[0] && (
+        <button type="button" data-open-note onClick={() => openNote(item.noted![0]!)}>
+          <BookmarkCheck size={16} />
+          {memoryCopy[language].notes.open}
+        </button>
+      )}
       {read && (
         <button type="button" onClick={read}>
           {playing ? <CircleStop size={16} /> : <Volume2 size={16} />}

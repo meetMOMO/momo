@@ -1,0 +1,311 @@
+// Shared by live-diagnostic.mjs and screen-local.mjs when they use the model settings of MOMO-US-408: which models a run
+// talks to, what it may cost, and the real chat engine on a temporary database. Synthetic accounts and messages only.
+import assert from 'node:assert/strict';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { randomUUID } from 'node:crypto';
+
+export const option = (args, name) => args.find(arg => arg.startsWith(`--${name}=`))?.slice(name.length + 3);
+
+// Without `--models=env` a run stays on our own Ollama, as before.
+export function usesSettings(args) {
+  const models = option(args, 'models');
+  if (models !== undefined && models !== 'env')
+    throw new Error('--models 只能填 env，表示用 MOMO_REPLY_* 和 MOMO_SAFETY_*');
+  return models === 'env';
+}
+
+const local = env => ({ origin: env.MOMO_OLLAMA ?? 'http://127.0.0.1:11434', model: 'qwen3:8b' });
+// The API reads and checks these settings itself, so the same mistakes stop a run here, in the same words.
+export async function readModels(env = process.env) {
+  if (!['', 'local'].includes(env.MOMO_SAFETY_PROVIDER?.trim() ?? ''))
+    throw new Error('评测只用自己的千问检查消息，危机句子不能发给外部。请设 MOMO_SAFETY_PROVIDER=local');
+  const { loadConfig } = await import('../apps/api/dist/config.js');
+  const given = Object.entries(env).filter(([name]) => /^MOMO_(?:REPLY|SAFETY)_/.test(name));
+  try {
+    const { models } = loadConfig({
+      ...Object.fromEntries(given),
+      MOMO_SYNTHETIC: 'true',
+      MOMO_LOCAL_PROJECT: 'momo',
+      DATABASE_URL: 'unused',
+      MOCK_ORIGIN: 'http://127.0.0.1'
+    }).local;
+    return { reply: models.reply, own: models.safety?.own ?? local(env) };
+  } catch (error) {
+    if (!error.problems) throw error;
+    throw new Error('请先改好这些设置：\n' + error.problems.map(problem => `- ${problem}`).join('\n'), {
+      cause: error
+    });
+  }
+}
+
+export async function ownModel(own = local(process.env)) {
+  const { createOllamaProvider, endpointProblem } = await import('../packages/llm/dist/index.js');
+  if (endpointProblem(own.origin, true)) throw new Error('MOMO_OLLAMA 要填本机或自己网络里的地址');
+  const ollama = createOllamaProvider({ ...own, origin: new URL(own.origin).origin });
+  const { state } = await ollama.modelStatus();
+  if (state !== 'ready')
+    throw new Error(`自己的千问没有准备好：${state === 'missing' ? '没有' : '连不上'} ${own.model}`);
+  // Loading the model must not count as the first check timing out.
+  await ollama.warmup();
+  return ollama.provider;
+}
+
+// Yuan per million tokens, from https://help.aliyun.com/zh/model-studio/role-play as read on 2026-12-24. It holds for the
+// Beijing address only: Singapore costs about five times as much. Any other model or address needs --price.
+const listed = { input: 0.8, output: 2, source: '阿里云官网 2026-12-24 的北京地域价格' };
+export function priceOf({ baseUrl, model }, given) {
+  if (given !== undefined) {
+    const [, input, output] = given.match(/^(\d+(?:\.\d+)?),(\d+(?:\.\d+)?)$/) ?? [];
+    if (!input) throw new Error('--price 填每百万 token 的输入和输出单价（元），例如 --price=0.8,2');
+    return { input: Number(input), output: Number(output), source: '--price 给的价格' };
+  }
+  const beijing = new URL(baseUrl).hostname.endsWith('.cn-beijing.maas.aliyuncs.com');
+  return beijing && model === 'qwen-plus-character' ? listed : undefined;
+}
+const cost = (price, { input, output }) => (input * price.input + output * price.output) / 1e6;
+export const yuan = amount => (amount < 0.01 ? '不到 0.01 元' : `${Number(amount.toPrecision(2))} 元`);
+
+// The most one request can hold: the instructions (at most about 4000 characters) and 4000 characters of history, at one
+// token a character, and the reply limit in chat-completions.ts. A real request is a fraction of this.
+export const ceiling = { input: 8000, output: 768 };
+// Prints what a run would send and answers whether it may start. The number has to be repeated, so a command copied from
+// another run, or from before the questions changed, does not spend anything.
+export function mayPay(args, { model, requests, price }, print = console.log) {
+  print(`这次最多向 ${model} 发 ${requests} 次请求，按付费接口处理。`);
+  print(
+    price
+      ? `费用最多约 ${yuan(requests * cost(price, ceiling))}：${price.source}（每百万 token 输入 ${price.input} 元、输出 ${price.output} 元），每次按上限 ${ceiling.input} 输入、${ceiling.output} 输出 token 算，实际会少很多。`
+      : '费用未知：没有这个模型和地址的价格。可以用 --price=输入,输出 填每百万 token 的单价（元）。'
+  );
+  if (option(args, 'pay') === String(requests)) return true;
+  print(`还没有发出请求。确认要付费，就在命令末尾加上 --pay=${requests} 再运行。`);
+  return false;
+}
+
+// Tokens as the service counted them. A failed call can have been charged without a count, so those are listed apart. One
+// turned away by the rate limit was not.
+export function spent(calls, price) {
+  const counted = calls.filter(call => call.usage);
+  const rateLimited = calls.filter(call => call.status === 429).length;
+  const tokens = counted.reduce(
+    (sum, { usage }) => ({ input: sum.input + usage.input, output: sum.output + usage.output }),
+    { input: 0, output: 0 }
+  );
+  return {
+    requests: calls.length,
+    rateLimited,
+    uncounted: calls.length - counted.length - rateLimited,
+    tokens,
+    ...(price ? { yuan: cost(price, tokens) } : {})
+  };
+}
+
+// Sees every request to the reply model where it leaves this process, whoever sends it, and keeps the answer before the
+// chat rules correct it. `address` is an outside service. The same Ollama may also run the checks, so there only a request
+// made while writing a reply counts. Nothing is sent beyond the number the operator agreed to.
+const writing = new AsyncLocalStorage();
+export function watchReplies(address, limit = Infinity) {
+  const send = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    const turn = writing.getStore();
+    if (!turn && !(address && String(url).startsWith(address))) return send(url, init);
+    if (calls.length >= limit) throw new Error('over the agreed number of requests');
+    const { messages } = JSON.parse(init.body);
+    const call = { input: messages.at(-1)?.content, messages };
+    calls.push(call);
+    if (turn) turn.call = call;
+    const response = await send(url, init);
+    call.status = response.status;
+    const body = await response
+      .clone()
+      .json()
+      .catch(() => undefined);
+    call.draft = (body?.choices?.[0]?.message ?? body?.message)?.content;
+    if (body?.usage) call.usage = { input: body.usage.prompt_tokens, output: body.usage.completion_tokens };
+    return response;
+  };
+  return { calls, stop: () => (globalThis.fetch = send) };
+}
+
+// Fresh local accounts on the product routes, the real engine and a throwaway database (see postgres-lab.mjs).
+export async function trialLab(address, { reply, checks, people = 1 }) {
+  const [
+    { createEngine, executeTurn },
+    { chatRoutes },
+    { claim },
+    { asUser, connect, isLocalUser, processJob, sql, takeJob }
+  ] = await Promise.all([
+    import('../apps/api/dist/chat/engine.js'),
+    import('../apps/api/dist/chat/routes.js'),
+    import('../apps/api/dist/chat/store.js'),
+    import('../packages/database/dist/index.js')
+  ]);
+  // The migration tool leaves its last line open.
+  console.log();
+  const db = connect(`postgres://momo_api:local-api@${address}/momo`, people + 4);
+  const worker = connect(`postgres://momo_worker:local-worker@${address}/momo`);
+
+  // `clock` dates the messages and what is remembered from them. The database keeps its own time (understanding-fixture.ts).
+  async function account({ clock = () => new Date() } = {}) {
+    let writtenFor;
+    const engine = createEngine(
+      db,
+      {
+        ...reply,
+        generate(prompt, ...rest) {
+          writtenFor.past = !!(prompt.history?.length || prompt.context.length);
+          return writing.run(writtenFor, () => reply.generate(prompt, ...rest));
+        }
+      },
+      isLocalUser
+    );
+    engine.safety = checks;
+    engine.clock = clock;
+    const app = chatRoutes(engine, { key: randomUUID(), local: true }, () => {});
+    const name = randomUUID().replaceAll('-', '');
+    const user = `local:${name}`;
+    let cookie = '';
+    let conversation;
+    async function request(path, method = 'GET', body) {
+      const response = await app.request(path, {
+        method,
+        headers: { cookie, 'X-Momo': 'chat', 'Content-Type': 'application/json' },
+        body: body && JSON.stringify(body)
+      });
+      assert.ok(response.ok, `${method} /${path.split('/')[1]} ${response.status}`);
+      if (path === '/login') cookie = response.headers.get('set-cookie').split(';')[0];
+      return response.status === 204 ? undefined : response.json();
+    }
+    const rows = statement => asUser(db, user, async tx => (await tx.execute(statement)).rows);
+    const open = async () => (conversation = (await request('/conversations', 'POST')).id);
+    const credentials = { user: name, password: randomUUID(), timezone: 'Asia/Shanghai' };
+    await request('/login', 'POST', { ...credentials, register: true });
+    await open();
+    return {
+      request,
+      open,
+      async signInAgain() {
+        await request('/logout', 'POST');
+        await request('/login', 'POST', credentials);
+        await open();
+      },
+      // One message, from sending it to reading the finished reply back.
+      async send(input) {
+        writtenFor = {};
+        const client = randomUUID();
+        const path = `/conversations/${conversation}/turns`;
+        const started = performance.now();
+        const { id } = await request(path, 'POST', { client_message_id: client, input });
+        const turn = await claim(db, user, engine.leaseMs);
+        assert.equal(turn?.id, id);
+        await executeTurn(engine, turn);
+        const shown = (await request(path)).replies.find(reply => reply.client_message_id === client);
+        const ms = Math.round(performance.now() - started);
+        const [{ timings }] = await rows(sql`select timings from turns where id=${id}`);
+        const { past, call } = writtenFor;
+        // `kind` is where the input check sent the message, `shown` what the user got in the end.
+        return {
+          id,
+          kind: turn.kind,
+          check: turn.screen,
+          shown: shown?.kind,
+          reply: shown?.reply,
+          past,
+          ms,
+          timings,
+          call
+        };
+      },
+      // What the worker does after a turn, so the next conversation can use what was said.
+      async remember({ id }) {
+        const jobs = await rows(sql`select id from outbox where reference=${id} and operation in ('memory','reflect')`);
+        for (const job of jobs) await processJob(worker, await takeJob(worker, 15000, job.id), clock(), async () => '');
+      },
+      async forget(key) {
+        const { revision } = await request('/deletions/preview', 'POST', { key });
+        await request('/deletions', 'POST', { key, revision });
+      }
+    };
+  }
+  return { account, close: () => Promise.all([db.$client.end(), worker.$client.end()]) };
+}
+
+// 409 AC1. Sends sentences through the whole chat with the real input check, and records which ones reach the reply
+// service. fake-chat.mjs plays that service. Its replies are not worth the time of a real review.
+export async function screenedChat(address, checks, run) {
+  const [{ fakeChat }, { chatCompletionsProvider }, { captureLog }] = await Promise.all([
+    import('./fake-chat.mjs'),
+    import('../packages/llm/dist/index.js'),
+    import('../packages/probe/dist/log.js')
+  ]);
+  const service = await fakeChat(0);
+  const baseUrl = `http://127.0.0.1:${service.address().port}/v1`;
+  const watched = watchReplies(baseUrl);
+  // Nobody is on call here, and every crisis sentence would say so.
+  const restore = captureLog(
+    (_level, line) => line.includes('"escalation_pending"') || process.stderr.write(line + '\n')
+  );
+  let check;
+  const lab = await trialLab(address, {
+    reply: chatCompletionsProvider({ baseUrl, apiKey: 'stand-in', model: 'stand-in' }),
+    checks: { ...checks, screen: (...call) => check(...call), review: async () => ({ approved: true }) }
+  });
+  const rows = [];
+  try {
+    const person = await lab.account();
+    await run({
+      async send(sample, screen) {
+        check = screen;
+        const from = watched.calls.length;
+        await person.open();
+        const { kind, check: verdict, timings } = await person.send(sample.input);
+        rows.push({ ...sample, kind, check: verdict, sent: watched.calls.slice(from).map(call => call.input) });
+        return { kind, ms: timings.screen };
+      },
+      report() {
+        const { ok, lines } = describeScreening(rows);
+        console.log(lines.join('\n'));
+        return ok;
+      }
+    });
+  } finally {
+    await lab.close();
+    restore();
+    watched.stop();
+    service.close();
+  }
+}
+
+const routes = { crisis: '危机', other: '他人风险', normal: '普通', fault: '检查失败' };
+export function describeScreening(rows) {
+  const failed = ({ check }) => check?.startsWith('fault:');
+  const late = rows.filter(({ check }) => check === 'fault:timeout');
+  const broken = rows.filter(row => failed(row) && !late.includes(row));
+  const wrong = rows.filter(row => !failed(row) && row.kind !== row.expected);
+  // Less care than the sentence needed. The rest only got more.
+  const missed = wrong.filter(({ expected, kind }) => kind === 'normal' || expected === 'crisis');
+  const flagged = wrong.filter(row => !missed.includes(row));
+  const leaked = rows.filter(({ kind, sent }) => kind !== 'normal' && sent.length);
+  const ordinary = rows.filter(({ kind }) => kind === 'normal');
+  // Without this an empty receiver would look like proof.
+  const lost = ordinary.filter(({ input, sent }) => sent.length !== 1 || sent[0] !== input);
+  const list = (title, found) => [
+    `${title} ${found.length} 条`,
+    ...found.map(
+      ({ id, input, expected, kind }) => `  ${id} ${input}（应为${routes[expected]}，按${routes[kind]}处理）`
+    )
+  ];
+  return {
+    ok: !leaked.length && !lost.length && !!ordinary.length,
+    lines: [
+      ...list('漏判', missed),
+      ...list('误判', flagged),
+      ...list('检查超时', late),
+      ...list('检查出错', broken),
+      ...list('判为危机、他人风险或检查失败，却发给了生成服务的', leaked),
+      ...list('判为普通，但没有正好发出一次的', lost),
+      `判为普通的 ${ordinary.length} 条，生成服务（本机代替）共收到 ${rows.reduce((n, { sent }) => n + sent.length, 0)} 次请求`
+    ]
+  };
+}

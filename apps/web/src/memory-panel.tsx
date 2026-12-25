@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Download, RefreshCw, Trash2, X } from 'lucide-react';
 import { api, chatApi, chatPath, RequestError } from './chat-api';
 import { memoryCopy } from '@meetmomo/momo-wording';
@@ -8,8 +8,10 @@ import type {
   DeletionPlan,
   DeletionReceipt,
   DeletionStatus,
+  MemoryNote,
   MemoryProposal,
   MemoryStatus,
+  NoteSaved,
   PendingReview,
   SpeakerModel,
   PersonEdit
@@ -218,6 +220,13 @@ export function MemoryPanel({
       }
     });
   }
+  async function reword(note: MemoryNote, words: string) {
+    let refused: NoteSaved['refused'];
+    await act(async () => {
+      ({ refused } = await api<NoteSaved>(`/notes/${note.id}`, 'POST', { revision: note.revision, text: words }));
+    });
+    return refused;
+  }
   function preview(key: Key, extras: number[] = [], item?: string) {
     void act(async () =>
       setPlan(await api<Plan>('/deletions/preview', 'POST', { key, extras, ...(item ? { item } : {}) }))
@@ -361,6 +370,27 @@ export function MemoryPanel({
               </div>
             )}
           {settings.enabled && <AboutMe about={settings.about} />}
+          {settings.enabled && settings.notes && (
+            <>
+              <h3 id="memory-notes">
+                {text.names.notes}
+                {settings.notes.length > 0 && <span className="pending-count"> · {settings.notes.length}</span>}
+                <GuideHelpButton target={{ section: 'notes', need: 'memory' }} openGuide={openGuide} />
+              </h3>
+              <p>{settings.notes.length ? text.notes.hint : text.notes.empty}</p>
+              {settings.notes.map(note => (
+                <Note
+                  key={`${note.id}/${note.revision}`}
+                  note={note}
+                  reword={reword}
+                  decide={action =>
+                    void act(() => api(`/candidates/${note.id}/${action}`, 'POST', { revision: note.revision }))
+                  }
+                  forget={() => preview('notes', [], note.id)}
+                />
+              ))}
+            </>
+          )}
           {settings.enabled && <h3 id="memory-facts">{text.recordedFacts}</h3>}
           {settings.enabled && settings.facts.length === 0 && <p>{text.noFacts}</p>}
           {settings.enabled &&
@@ -453,7 +483,7 @@ export function MemoryPanel({
   );
 }
 
-function Candidates({
+export function Candidates({
   settings,
   act
 }: {
@@ -511,8 +541,12 @@ function Candidates({
             <strong>
               {kind(c)} · {describe(c)}
             </strong>
+            {c.state === 'held' && <p>{text.notes.held}</p>}
             <p>
-              {status(c)} · {text.sourceMessage(c.source_no)}
+              {[
+                ...(c.state === 'held' ? [] : [status(c)]),
+                ...(c.sources ?? [c.source_no]).map(text.sourceMessage)
+              ].join(' · ')}
             </p>
           </div>
           <div className="record-actions">
@@ -523,9 +557,96 @@ function Candidates({
                 <button onClick={() => act(c, 'withdraw')}>{text.withdrawCandidate}</button>
               </div>
             )}
+            {c.state === 'held' && (
+              <div>
+                <button className="confirm" onClick={() => act(c, 'confirm')}>
+                  {text.notes.keep}
+                </button>
+                <button onClick={() => act(c, 'reject')}>{text.notes.drop}</button>
+              </div>
+            )}
           </div>
         </div>
       ))}
+    </div>
+  );
+}
+
+function Note({
+  note,
+  reword,
+  decide,
+  forget
+}: {
+  note: MemoryNote;
+  reword: (note: MemoryNote, words: string) => Promise<NoteSaved['refused']>;
+  decide: (action: 'confirm' | 'reject') => void;
+  forget: () => void;
+}) {
+  const language = useUiLanguage();
+  const text = memoryCopy[language];
+  const [words, setWords] = useState<string>();
+  const [refused, setRefused] = useState<NoteSaved['refused']>();
+  const field = useId();
+  return (
+    <div className="fact-row" id={candidateElementId(note.id)} tabIndex={-1} data-note>
+      <div>
+        {words === undefined ? (
+          <strong>{note.text}</strong>
+        ) : (
+          <span className="note-edit">
+            <label htmlFor={field}>{text.notes.text}</label>
+            <textarea id={field} rows={2} value={words} onChange={e => setWords(e.target.value)} />
+          </span>
+        )}
+        {refused && <p role="alert">{text.notes.refused[refused]}</p>}
+        {note.held && <p>{text.notes.held}</p>}
+        <p>
+          {(note.sources ?? [note.source_no]).map(text.sourceMessage).join(' · ')} ·{' '}
+          {new Date(note.created_at).toLocaleDateString(language === 'en' ? 'en-US' : 'zh-CN')}
+          {note.edited_at && ` · ${text.notes.reworded}`}
+        </p>
+      </div>
+      <div className="record-actions">
+        <a href={`${chatPath}/${note.conversation_id}`}>{text.viewConversation}</a>
+        <div>
+          {words === undefined ? (
+            <>
+              {note.held && (
+                <button className="confirm" onClick={() => decide('confirm')}>
+                  {text.notes.keep}
+                </button>
+              )}
+              <button onClick={() => setWords(note.text)}>{text.notes.reword}</button>
+              {note.held ? (
+                <button onClick={() => decide('reject')}>{text.notes.drop}</button>
+              ) : (
+                <button className="forget" onClick={forget}>
+                  {text.notes.forget}
+                </button>
+              )}
+            </>
+          ) : (
+            <>
+              <button
+                className="confirm"
+                disabled={!words.trim() || words.trim() === note.text}
+                onClick={() => void reword(note, words.trim()).then(setRefused)}
+              >
+                {text.saveEdit}
+              </button>
+              <button
+                onClick={() => {
+                  setWords(undefined);
+                  setRefused(undefined);
+                }}
+              >
+                {text.cancel}
+              </button>
+            </>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

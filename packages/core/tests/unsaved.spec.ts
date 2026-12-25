@@ -7,12 +7,14 @@ import {
   memoryNoteRule,
   memoryScope,
   neverKept,
+  notWritten,
   noRecord,
   notSavedHere,
   rememberable,
   rememberedAnswer,
   savedAnswer,
   unsavedSensitive,
+  withoutNote,
   withoutPromise
 } from '../dist/index.js';
 
@@ -199,6 +201,23 @@ test('114 · 模型规则：敏感一轮禁止承诺记住，询问一轮要求�
   expect(asked).toContain('没有这条记录');
   expect(asked).toContain(memoryScope('zh-CN'));
   expect(memoryNoteRule('asked', 'en')).toContain('no record');
+});
+
+test('115.5 · 没有记下的那句话只有一句，不带说明和原因，问句仍在最后', () => {
+  for (const language of ['zh-CN', 'en'] as const) {
+    expect(claimsRemembered(notWritten[language])).toBe(false);
+    expect(notWritten[language]).not.toMatch(
+      /帮我记住|remember that|因为|because|敏感|sensitive|安全|safe|不能|can(?:no|’)t/i
+    );
+    expect(memoryNoteRule('withheld', language)).toContain(notWritten[language]);
+  }
+  expect(withoutNote('zh-CN', '好，我记住了。我在听。你现在在哪儿？')).toBe(
+    '我在听。这句话我没有记下来。你现在在哪儿？'
+  );
+  expect(withoutNote('zh-CN', '这句话我没有记下来。我在听。')).toBe('我在听。这句话我没有记下来。');
+  expect(withoutNote('en', 'I will remember that. I am here. Where are you now?')).toBe(
+    'I am here. I have not written this down. Where are you now?'
+  );
 });
 
 // The replies below were written by the local model during the 2026-12-22 live check.

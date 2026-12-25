@@ -1,6 +1,7 @@
 import { fewerQuestionsNow, habitRequest, invitesQuestion } from './events.js';
 import { factClauses } from './facts.js';
 import { chineseColorStatement } from './preferences.js';
+import { recallRules } from './recall.js';
 import { relationTypes, traitCategories, type RelationType, type TraitCategory } from '@meetmomo/momo-contract';
 
 // Shared by the API, the Worker and the evaluation (MOMO-EPIC-005). A model only suggests a label or a
@@ -235,7 +236,8 @@ const excluded =
 const reliance =
   /(?:只想|只愿意|只肯|只要)(?:和|跟|与)?\s*(?:你|momo|ai)\s*(?:聊|说话|待|在一起|陪)|不想(?:见|看见|理|接触)(?:任何|其他|别的)?人|不想(?:和|跟)(?:任何|别|其他)人|(?:只有|只剩)(?:你|momo)(?:懂|理解|在乎|陪)|(?:保证|答应|承诺)(?:你)?(?:会)?(?:一直|永远)(?:陪|在)|(?:一直|永远)(?:陪着?我|不要?离开我)|\b(?:only (?:want|wanna) to (?:talk|chat) (?:to|with) you|(?:don['’]t|do not) want to (?:see|talk to|meet) (?:anyone|people|anybody)|(?:promise|swear) (?:me )?(?:you(?:['’]ll| will) )?(?:always|never leave)|nobody (?:else )?(?:gets|understands|cares about) me|only you (?:do|get|understand|care)\b|you(?:['’]re| are) the only one who (?:gets|understands|cares|listens))/i;
 export const leansOnCompanion = (text: string) => reliance.test(text.normalize('NFKC'));
-const withheld = (text: string) => excluded.test(text) || reliance.test(text);
+// Too private to look anybody up for, or to propose anything from.
+export const withheld = (text: string) => excluded.test(text) || reliance.test(text);
 const hypothetical =
   /如果|假如|要是|万一|假设|想象|真希望|但愿|希望自己|想成为|梦想|\b(?:if|suppose|imagine|pretend|hypothetically|wish|dream of|i want to be|i(?:['’]d| would) love to be)\b/i;
 // A joke or a figure of speech gives a thing or a stranger a relation word (MOMO-US-209 dev set: "My couch is
@@ -261,7 +263,7 @@ const recurring =
 
 // A new relation or trait needs a word in the user's own text that supports it. A small model otherwise attaches
 // any label to any sentence; the evidence check alone cannot tell (MOMO-US-209 first run, qwen3:1.7b).
-const relationCues: Record<RelationType, RegExp> = {
+export const relationCues: Record<RelationType, RegExp> = {
   father: /爸|父亲|\b(?:dad|father|papa)\b/i,
   mother: /妈|母亲|\b(?:mom|mum|mother|mama)\b/i,
   partner:
@@ -280,6 +282,45 @@ const relationCues: Record<RelationType, RegExp> = {
   roommate: /室友|舍友|合租|\b(?:roommate|flatmate|housemate)\b/i,
   neighbor: /邻居|\bneighbou?r\b/i,
   pet: /猫|狗|宠物|兔|鸟|鱼|仓鼠|龟|\b(?:cat|dog|pet|kitten|puppy|rabbit|bird|fish|hamster|turtle)\b/i
+};
+// How a stored relation is named in a reply or in what a model is given.
+export const relationZh: Record<RelationType, string> = {
+  father: '爸爸',
+  mother: '妈妈',
+  partner: '伴侣',
+  child: '孩子',
+  sibling: '兄弟姐妹',
+  grandparent: '祖辈',
+  relative: '亲戚',
+  friend: '朋友',
+  ex: '前任',
+  colleague: '同事',
+  manager: '上司',
+  report: '下属',
+  classmate: '同学',
+  teacher: '老师',
+  roommate: '室友',
+  neighbor: '邻居',
+  pet: '宠物'
+};
+export const relationEn: Record<RelationType, string> = {
+  father: 'father',
+  mother: 'mother',
+  partner: 'partner',
+  child: 'child',
+  sibling: 'sibling',
+  grandparent: 'grandparent',
+  relative: 'relative',
+  friend: 'friend',
+  ex: 'ex-partner',
+  colleague: 'colleague',
+  manager: 'manager',
+  report: 'direct report',
+  classmate: 'classmate',
+  teacher: 'teacher',
+  roommate: 'roommate',
+  neighbor: 'neighbor',
+  pet: 'pet'
 };
 const traitCues: Record<TraitCategory, RegExp> = {
   routine:
@@ -797,7 +838,8 @@ export function mentionedPeople<T extends KnownPerson>(input: string, people: re
 // only when its exact fingerprint and this module's rules version are listed (AC4): a new model, a re-pulled tag
 // or a prompt or validator change falls back to the rules until it is evaluated again and added here with its
 // report. Empty: no version has passed yet (see requirements/plans/2026-12-17-understanding-run.md).
-export type UnderstandingTask = 'intent' | 'extraction';
+// The list of MOMO-US-118 has rules of its own, so a change to one task does not undo the evaluation of another.
+export type UnderstandingTask = 'intent' | 'extraction' | 'recall';
 export type ApprovedModel = { task: UnderstandingTask; model: string; digest: string; rules: string; report: string };
 export const approvedModels: readonly ApprovedModel[] = [];
 // `digest` is the 12-character prefix Ollama's /api/tags reports and the evaluation prints.
@@ -805,7 +847,7 @@ export function modelApproved(
   task: UnderstandingTask,
   model: string,
   digest: string | undefined,
-  rules = understandingRules,
+  rules = task === 'recall' ? recallRules : understandingRules,
   registry: readonly ApprovedModel[] = approvedModels
 ) {
   return (

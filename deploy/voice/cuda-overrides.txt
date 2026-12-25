@@ -1,0 +1,3 @@
+# Web servers for the demos of qwen-asr. Nothing we run imports them, so they are never installed.
+gradio; sys_platform == "never"
+flask; sys_platform == "never"

@@ -19,6 +19,8 @@ import {
   withdrawFeedback,
   listComplaints,
   memoryList,
+  noteList,
+  rewordNote,
   candidateList,
   decide,
   editPerson,
@@ -54,6 +56,7 @@ import {
   messageRequest as message,
   noticeAgreement,
   recoveryCodeRequest,
+  noteEdit,
   personEdit,
   refreshRequest,
   renameRequest,
@@ -78,6 +81,7 @@ import {
   type History,
   type LoginRecord,
   type MemoryStatus,
+  type NoteSaved,
   type ModelResponse,
   type NoticeState,
   type OnboardingHintResult,
@@ -120,7 +124,7 @@ const claims = { iss: 'momo-local', aud: 'momo-api' };
 // `server`: how long a login lasts without use and at most (MOMO-US-401). It also closes registration without an
 // invitation, marks the cookie HTTPS-only and takes away what only a developer may see. Without it a login of the page
 // lasts one hour. `signup`: whether the settings allow anyone real to sign up with an invitation (MOMO-US-404).
-type ServerLogin = { idleMs: number; maxMs: number; signup?: boolean };
+type ServerLogin = { idleMs: number; maxMs: number; signup?: boolean | (() => boolean) };
 const pageHour = 3_600_000;
 // A phone stays logged in like on a server, also on a developer's machine.
 const phoneLogin: ServerLogin = { idleMs: 7 * 24 * pageHour, maxMs: 30 * 24 * pageHour };
@@ -298,16 +302,18 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     });
   if (server) {
     // Says only whether the page should offer a signup form. With both conditions met it still takes an invitation.
-    const ready = server.signup === true;
+    // The conditions are asked for each time, because one of them can go missing while the switch stays on.
+    const { signup } = server;
+    const ready = () => (typeof signup === 'function' ? signup() : signup === true);
     app.get('/register', async c =>
-      c.json({ open: ready && (await signupOpen(db)), notice: signupNoticeVersion } satisfies SignupState)
+      c.json({ open: ready() && (await signupOpen(db)), notice: signupNoticeVersion } satisfies SignupState)
     );
     app.post('/register', async c => {
       const region = engine.support?.region ?? 'unknown';
       const { user, timezone } = await signUp(db, await c.req.json(), {
         source: source(c),
         wrongCodes,
-        ready,
+        ready: ready(),
         now: engine.clock(),
         region
       });
@@ -484,7 +490,8 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
         timezone: a.timezone,
         facts: await memoryList(tx, engine.clock()),
         candidates: await candidateList(tx, a, engine.clock()),
-        about: await aboutMe(tx, engine.clock())
+        about: await aboutMe(tx, engine.clock()),
+        notes: await noteList(tx)
       }))) satisfies MemoryStatus
     )
   );
@@ -559,6 +566,16 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     });
     if (!result) throw new Denied(409);
     return c.json(result satisfies Decision);
+  });
+  // The user's own rewording of something they asked to have remembered (MOMO-US-115). Only the new words are used after.
+  app.post('/notes/:id', async c => {
+    const id = uuid.parse(c.req.param('id'));
+    const { revision, text } = noteEdit.parse(await c.req.json());
+    const result = await authorized(db, c.get('session'), (tx, a) =>
+      rewordNote(tx, a, id, revision, text, engine.clock())
+    );
+    if (!result) throw new Denied(409);
+    return c.json(result satisfies NoteSaved);
   });
   app.put('/memory', async c => {
     const { enabled } = z.strictObject({ enabled: z.boolean() }).parse(await c.req.json());

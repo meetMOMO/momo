@@ -231,20 +231,27 @@ export async function read(
     kind: Kind;
     cursor: number;
     memory_version: number;
+    used_keys: string[];
   }>(sql`
-    select reply_id,client_message_id,input,reply,kind,cursor,memory_version from turns where conversation_id=${conversationId}
+    select reply_id,client_message_id,input,reply,kind,cursor,memory_version,used_keys from turns where conversation_id=${conversationId}
     and state='committed' and removed_at is null and cursor>${after} order by cursor limit 100`);
   // MOMO-US-114: a message with a kind of information that is never kept, sent while long-term memory is on, carries
   // `unsaved` so the page can say so once. Worked out from the message on every read. Nothing about it is stored.
   const replies = {
-    rows: rows.rows.map(({ memory_version, ...row }) =>
-      account.memory &&
-      memory_version === account.memory_version &&
-      row.kind === 'normal' &&
-      unsavedSensitive(row.input)
-        ? { ...row, unsaved: true as const }
-        : row
-    )
+    rows: rows.rows.map(({ memory_version, used_keys, ...row }) => {
+      const noted = used_keys.flatMap(key => (key.startsWith('noted:') ? [key.slice('noted:'.length)] : []));
+      return {
+        ...row,
+        ...(account.memory &&
+        memory_version === account.memory_version &&
+        row.kind === 'normal' &&
+        unsavedSensitive(row.input)
+          ? { unsaved: true as const }
+          : {}),
+        // MOMO-US-115: what this reply kept, so the page can lead to it.
+        ...(account.memory && noted.length ? { noted } : {})
+      };
+    })
   };
   const pending = await tx.execute<{
     client_message_id: string;

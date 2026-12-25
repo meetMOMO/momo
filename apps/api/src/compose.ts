@@ -16,7 +16,7 @@ import { chatRoutes, phoneIdleMs, type LoginConfig } from './chat/routes.js';
 import { signupBlockers } from './chat/signup.js';
 import { minimumVersions, phoneRoutes } from './chat/v1.js';
 import { hearsWith, mlxSpeakerEmbedding, mlxTranscribe, selfHostedTranscribe } from './chat/local-voice.js';
-import { createEngine, startRunner, type Engine } from './chat/engine.js';
+import { createEngine, serverReach, startRunner, type Engine } from './chat/engine.js';
 import {
   admitModel,
   bailianSpeech,
@@ -26,6 +26,7 @@ import {
   minimaxSpeech,
   modelLabel,
   ollamaIntent,
+  ollamaPicker,
   openaiProvider,
   personalTiming,
   syntheticProvider
@@ -38,18 +39,29 @@ function safetyModel(step: SafetyStep) {
   return createOllamaProvider(step.own);
 }
 
-// Until the fingerprint passes MOMO-US-209, rules still label every turn, unless the operator declared a trial.
-function mountIntent(engine: Engine, ollama: OwnStep, intent: NonNullable<Config['local']>['intent']) {
-  if (!intent) return;
-  const { model, timeoutMs, trial } = intent;
-  if (timeoutMs) engine.intentTimeoutMs = timeoutMs;
-  void admitModel('intent', ollama.origin, model, { trial }).then(admission => {
-    if (admission.use) engine.intent = ollamaIntent(ollama.origin, model, ollama.model, ollama.keepAlive);
-    logger[admission.use && admission.reason === 'approved' ? 'info' : 'warn']('intent_model', {
-      model,
-      reason: admission.reason,
-      used: admission.use
+// Until the fingerprint passes MOMO-US-209, rules still label every turn and find what was confirmed, unless the operator
+// declared a trial. Both models are our own: the list of confirmed things goes nowhere else (MOMO-US-118).
+type OwnModels = Pick<NonNullable<Config['local']>, 'intent' | 'recall'>;
+function mountUnderstanding(engine: Engine, ollama: OwnStep, { intent, recall }: OwnModels) {
+  const mount = (task: 'intent' | 'recall', step: OwnModels['intent'], use: (model: string) => void) => {
+    if (!step) return;
+    const { model, trial } = step;
+    void admitModel(task, ollama.origin, model, { trial }).then(admission => {
+      if (admission.use) use(model);
+      logger[admission.use && admission.reason === 'approved' ? 'info' : 'warn'](`${task}_model`, {
+        model,
+        reason: admission.reason,
+        used: admission.use
+      });
     });
+  };
+  if (intent?.timeoutMs) engine.intentTimeoutMs = intent.timeoutMs;
+  if (recall?.timeoutMs) engine.recallTimeoutMs = recall.timeoutMs;
+  mount('intent', intent, model => {
+    engine.intent = ollamaIntent(ollama.origin, model, ollama.model, ollama.keepAlive);
+  });
+  mount('recall', recall, model => {
+    engine.recall = ollamaPicker(ollama.origin, model, ollama.model, ollama.keepAlive);
   });
 }
 
@@ -75,7 +87,7 @@ const placeOf = (address: string) => {
   return origin + pathname.replace(/\/$/, '');
 };
 export function serverSettings(server: NonNullable<Config['server']>, build?: string) {
-  const { models, checks, intent, transcription, speech, devices, support, oncall, trial } = server;
+  const { models, checks, intent, recall, transcription, speech, devices, support, oncall, trial } = server;
   const own = models.safety?.own;
   const at = (step?: { baseUrl: string; model?: string }) =>
     step && { ...(step.model ? { model: step.model } : {}), address: placeOf(step.baseUrl) };
@@ -86,6 +98,7 @@ export function serverSettings(server: NonNullable<Config['server']>, build?: st
       reply: at(models.reply),
       safety: checks && own ? { model: own.model, address: placeOf(own.origin) } : null,
       intent: intent && own ? { model: intent.model, address: placeOf(own.origin) } : null,
+      recall: recall && own ? { model: recall.model, address: placeOf(own.origin) } : null,
       transcription: !transcription
         ? null
         : 'own' in transcription
@@ -244,9 +257,10 @@ export function composeApi(app: Hono, db: Database, config: Config) {
       logger.warn('safety_checks_off', { hint: 'MOMO_SAFETY_PROVIDER=local turns them on' });
     }
     engine.hosted = true;
+    Object.assign(engine, serverReach);
     engine.oncall = { plan: () => loadPlan(server.oncall.plan), deliver: pageDuty(server.oncall.key) };
     engine.budget = serverBudget;
-    if (own) mountIntent(engine, own, server.intent);
+    if (own) mountUnderstanding(engine, own, server);
     mountSpeech(engine, server.speech);
     const { transcription } = server;
     if (transcription && 'own' in transcription) engine.transcribe = selfHostedTranscribe(transcription.own);
@@ -287,13 +301,9 @@ export function composeApi(app: Hono, db: Database, config: Config) {
       });
     }
     const warmup = safety?.warmup;
-    const blockers = signupBlockers(server);
-    mountChat(
-      engine,
-      { local: true, key, warmup, server: { idleMs, maxMs, signup: !blockers.length } },
-      runner.wake,
-      server
-    );
+    // Asked for every signup: the roster, the backup and the evaluation can go missing while this runs (MOMO-US-206).
+    const signup = () => !signupBlockers(server).length;
+    mountChat(engine, { local: true, key, warmup, server: { idleMs, maxMs, signup } }, runner.wake, server);
   }
 
   const local = config.local;
@@ -315,7 +325,7 @@ export function composeApi(app: Hono, db: Database, config: Config) {
     }
     mountSpeech(engine, local.externalSpeech);
     engine.preferOpenai = local.preferOpenai;
-    mountIntent(engine, local.ollama, local.intent);
+    mountUnderstanding(engine, local.ollama, local);
     if (local.openai)
       try {
         engine.openai = openaiProvider(local.openai);

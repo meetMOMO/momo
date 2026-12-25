@@ -97,7 +97,8 @@ test('605.2 · 同样的 100 句，小智和手机听到、存下、播放的都
           : `第 ${i} 句，今天${['去散步', '有点累', '吃了面', '看了书'][i % 4]}`
   );
   const plain = (text: string) => /[\p{L}\p{N}]/u.test(text);
-  const words = Object.entries(alertWords['zh-CN'].problems);
+  // 「没有听清」是空白那句的，电脑忙时到得晚，不能算到下一句头上。正常的话要是被答成这个，下面会一直等到超时。
+  const words = Object.entries(alertWords['zh-CN'].problems).filter(([code]) => code !== 'no_speech');
   type Outcome = { played: number; shown: string[]; problem?: string };
   // 四组同时进行，每组里小智和手机同时说同一句。录音的长短说明是哪一组的。
   const lanes = 4;

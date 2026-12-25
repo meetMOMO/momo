@@ -82,6 +82,87 @@ test('106.1 · 本人有日期的安排成为候选，改期只指向已确认�
   ).toEqual([]);
 });
 
+test('119 · 改期只说周几，按原来那件安排所在的那一周算，不会落在今天之前', () => {
+  // Thursday 2026-12-24.
+  const today = new Date('2026-12-24T04:00:00Z');
+  const moved = (text: string, date = '2027-01-02') =>
+    eventProposals(text, today, zone, [{ id: 'e', title: '看演唱会', date }]).map(({ proposal }) => proposal);
+  const to = (date: string) => [{ title: '看演唱会', date, replaces: 'e' }];
+  for (const [text, date] of [
+    ['演唱会推迟到周日', '2027-01-03'],
+    ['演唱会改到周日了', '2027-01-03'],
+    ['演唱会改到星期天', '2027-01-03'],
+    ['演唱会提前到周五', '2027-01-01'],
+    ['演唱会改到周五了', '2027-01-01'],
+    // Put off means later than it was, and brought forward means earlier.
+    ['演唱会推迟到周五', '2027-01-08'],
+    ['演唱会延期到周六', '2027-01-09'],
+    ['演唱会提前到周日', '2026-12-27'],
+    // These count from today, as anywhere else.
+    ['演唱会改到这周日', '2026-12-27'],
+    ['演唱会改到下周日了', '2027-01-03'],
+    ['演唱会改到明天', '2026-12-25'],
+    // Across New Year.
+    ['演唱会提前到12月30号', '2026-12-30'],
+    ['演唱会改到1月5号', '2027-01-05'],
+    ['演唱会推迟到2027年2月1号', '2027-02-01'],
+    ['演唱会推迟到8月1号', '2027-08-01']
+  ] as const)
+    expect(moved(text), text).toEqual(to(date));
+  // The week of the plan is this one, and Wednesday is over.
+  expect(moved('演唱会改到周三', '2026-12-27')).toEqual(to('2026-12-30'));
+  expect(moved('演唱会推迟到1月2号', '2026-12-31')).toEqual(to('2027-01-02'));
+  for (const [text, date] of [
+    ['演唱会提前到周三', '2026-12-25'],
+    ['演唱会改到周六', '2027-01-02'],
+    ['演唱会改到2月30号', '2027-01-02'],
+    // A day that is over is not the same day a year later, and nothing is brought forward to a later day.
+    ['演唱会提前到12月20号', '2027-01-02'],
+    ['演唱会改到12月20号', '2027-01-02'],
+    ['演唱会提前到1月5号', '2027-01-02'],
+    ['演唱会推迟到12月30号', '2027-01-02'],
+    ['演唱会推迟到2026年12月30号', '2027-01-02'],
+    ['演唱会推迟到明天', '2027-01-02'],
+    ['演唱会改到这周三', '2027-01-02']
+  ] as const)
+    expect(moved(text, date), text).toEqual([]);
+});
+
+test('119 · 改到刚过去的一天，不会变成一年以后', () => {
+  const march = new Date('2027-03-08T04:00:00Z');
+  for (const text of ['面试提前到3月5号', '面试改到3月5号', '面试推迟到3月5号'])
+    expect(eventProposals(text, march, zone, [{ id: 'e', title: '参加面试', date: '2027-03-10' }]), text).toEqual([]);
+});
+
+test('119 · 明说推迟的，推到大半年以后也认得出', () => {
+  const wedding = { id: 'e', title: '参加婚礼', date: '2027-03-10' };
+  for (const [now, text, date] of [
+    ['2026-12-24T04:00:00Z', '婚礼推迟到12月10号', '2027-12-10'],
+    ['2026-12-24T04:00:00Z', '婚礼延期到12月10号', '2027-12-10'],
+    ['2026-12-24T04:00:00Z', '婚礼推迟到12月1号', '2027-12-01'],
+    // That day is still to come this year too, but it is before the plan.
+    ['2026-12-01T04:00:00Z', '婚礼推迟到12月10号', '2027-12-10'],
+    ['2027-03-08T04:00:00Z', '婚礼推迟到12月25号', '2027-12-25']
+  ] as const)
+    expect(
+      eventProposals(text, new Date(now), zone, [wedding]).map(({ proposal }) => proposal.date),
+      text
+    ).toEqual([date]);
+});
+
+test('106 · 年底说一月的安排是明年的，刚过去的日子仍不算安排', () => {
+  const december = new Date('2026-12-24T04:00:00Z');
+  expect(resolveDate('1月2号', december, zone)).toBe('2027-01-02');
+  expect(resolveDate('12月5日', december, zone)).toBeUndefined();
+  expect(eventProposals('1月2号要去看演唱会', december, zone).map(({ proposal }) => proposal)).toEqual([
+    { title: '看演唱会', date: '2027-01-02' }
+  ]);
+  expect(resolveDate('10月1号', new Date('2026-10-03T04:00:00Z'), zone)).toBeUndefined();
+  // Later this year is this year, however far away.
+  expect(resolveDate('8月1号', new Date('2027-01-15T04:00:00Z'), zone)).toBe('2027-08-01');
+  expect(resolveDate('12月30号', new Date('2027-01-03T04:00:00Z'), zone)).toBe('2027-12-30');
+});
+
 test.each([
   '如果下周六办摄影展，你觉得怎么样',
   '朋友下周六要办摄影展',

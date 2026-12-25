@@ -3,7 +3,14 @@ export const pendingCopy = {
   'zh-CN': {
     label: '等你确认的记忆',
     summary: (n: number) => `有 ${n} 项记忆等你确认`,
-    kinds: { event: '经历', habit: '交流习惯', person: '身边的人', trait: '生活习惯', told: '设备上听到的' },
+    kinds: {
+      event: '经历',
+      habit: '交流习惯',
+      person: '身边的人',
+      trait: '生活习惯',
+      told: '设备上听到的',
+      correction: '更正'
+    },
     count: (kind: string, n: number) => `${kind} ${n} 项`
   },
   en: {
@@ -15,7 +22,8 @@ export const pendingCopy = {
       habit: 'Conversation habits',
       person: 'People',
       trait: 'Habits',
-      told: 'Heard by a device'
+      told: 'Heard by a device',
+      correction: 'Corrections'
     },
     count: (kind: string, n: number) => `${kind} ${n}`
   }

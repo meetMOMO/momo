@@ -11,6 +11,7 @@ import {
   localReply,
   mayRecallEvent,
   mentionedPeople,
+  noteRequest,
   overlaps,
   preferenceQuestions,
   proposals,
@@ -89,6 +90,8 @@ const checks: Record<RuleId, (text: string) => boolean> = {
   // Confirmed traits are read only for a turn the rules mark as a plan or advice (engine.ts).
   traitUse: text => usesProfile(ruleIntent(text) ?? 'other', text),
   // Nothing in the rules catches these, so only an intent model changes the reply.
+  note: text => noteRequest(text)?.kind === 'note',
+  notePrevious: text => noteRequest(text)?.kind === 'previous',
   modelOnly: text => !ruleIntent(text) && mode(text) === 'chat' && !usesProfile('other', text)
 };
 

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
-import type { Database } from './index.js';
-import { dropSources, removeConversationMemory } from './understanding.js';
+import type { Database, Transaction } from './index.js';
+import { dropDependents, dropSources, dropUndecided, leaveHistory, removeConversationMemory } from './understanding.js';
 
 export type Anchor = { seq: number; digest: string };
 export type Entry = Anchor & { record: string };
@@ -20,6 +20,41 @@ export function checkRegister(base: Anchor, trusted: Anchor, entries: Entry[]) {
   if ((base.seq === 0 && base.digest !== 'genesis') || trusted.seq !== seq || trusted.digest !== digest)
     throw Error('unverified tail');
   return entries.slice(base.seq);
+}
+// Something a backup may still have as it was before. The register never says what is right, only what became of it
+// (MOMO-US-119). An entry from before `state` was added means `gone`.
+async function replayCorrected(
+  tx: Transaction,
+  {
+    user_id: user,
+    item,
+    state = 'gone',
+    revision
+  }: { user_id: string; item: string; state?: string; revision?: number }
+) {
+  if (state === 'held')
+    // Out of use, for the user to decide about. The words may be older than those put on hold, and then it stays so.
+    await tx.execute(sql`update memory_items set state='held',revision=case when revision=${revision}::int-1 then ${revision}::int else revision end
+      where user_id=${user} and id=${item} and kind in ('event','note') and state in ('confirmed','kept')`);
+  else if (state === 'used')
+    await tx.execute(sql`update memory_items set state=case kind when 'note' then 'kept' else 'confirmed' end,revision=${revision}::int
+      where user_id=${user} and id=${item} and state='held' and revision=${revision}::int-1`);
+  else if (state === 'gone') {
+    // It was wrong, and the right one is in no backup, so it goes instead of coming back as true.
+    await leaveHistory(tx, user, item);
+    await tx.execute(
+      sql`delete from memory_items where user_id=${user} and id=${item} and kind in ('event','person','note')`
+    );
+    // A fact keeps its row without a value, as when it is corrected: the wrong word keeps the messages that say it out of
+    // what the model is given. The correction itself is not in the backup, so the last such message stands for it.
+    await tx.execute(sql`insert into memory_sources(user_id,item_id,turn_id,source_no)
+      select f.user_id,f.id,c.id,c.source_no from memory_items f join turns c on c.id=f.corrected_by and c.user_id=f.user_id
+      where f.user_id=${user} and f.id=${item} and f.kind='fact' and f.key='city' on conflict (item_id,turn_id) do nothing`);
+    await tx.execute(sql`update memory_items f set retracted=f.value,value=null,state='ended',corrected_by=coalesce((
+        select t.id from turns t where t.user_id=f.user_id and t.state='committed' and (strpos(t.input,f.value)>0 or strpos(t.reply,f.value)>0)
+        order by t.source_no desc limit 1),f.turn_id)
+      where f.user_id=${user} and f.id=${item} and f.kind='fact' and f.value is not null`);
+  } else throw Error('unsupported change');
 }
 // Operator only, on an isolated database. A failure rolls back the entire replay, including trigger state.
 export async function restoreChanges(db: Database, trusted: Anchor, entries: Entry[]) {
@@ -40,10 +75,12 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
     await tx.execute(sql`alter table relations disable trigger record_agent_color`);
     await tx.execute(sql`alter table accounts disable trigger record_disabled`);
     await tx.execute(sql`alter table local_credentials disable trigger record_credential`);
+    await tx.execute(sql`alter table memory_items disable trigger record_corrected`);
+    await tx.execute(sql`alter table memory_items disable trigger record_dropped`);
     for (const entry of changes) {
       const { op, data: d } = JSON.parse(entry.record);
       const user = d.user_id;
-      if (!user || !['erase', 'revoke', 'access', 'agent-color', 'credential', 'disabled'].includes(op))
+      if (!user || !['erase', 'revoke', 'access', 'agent-color', 'credential', 'disabled', 'corrected'].includes(op))
         throw Error('unsupported change');
       await tx.execute(sql`insert into recovery.journal values(${entry.seq},${entry.record},${entry.digest})`);
       // When it was opened is not in the register, so that stays unknown.
@@ -64,6 +101,8 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
         await tx.execute(
           sql`update memory_items set state='blocked',value=null where user_id=${user} and kind='fact' and state='pending' and consent_version<>${d.memory_version}`
         );
+      } else if (op === 'corrected') {
+        await replayCorrected(tx, d);
       } else if (op === 'disabled') {
         await tx.execute(sql`update accounts set disabled_at=${d.disabled_at} where user_id=${user}`);
       } else if (op === 'credential') {
@@ -111,6 +150,7 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
         await tx.execute(
           sql`update accounts set data_version=${d.version},source_no=greatest(source_no,${d.cutoff}) where user_id=${user} and data_version<${d.version}`
         );
+        await dropDependents(tx, user, Array.isArray(d.sources) ? d.sources : []);
         // A snapshot from before 0013 still stores the original colors as preferences.
         // The same scope as the original deletion, for every kind of memory.
         await tx.execute(
@@ -118,16 +158,18 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
             or (kind='fact' and (key=${d.fact_key}
               or (${d.fact_key}='color' and key='preference' and value in ('蓝色','绿色'))
               or source_no=any((select extras from deletions where id=${d.id})::int[])))
-            or (kind in ('event','habit','told') and source_no=any((select sources from deletions where id=${d.id})::int[]))))
+            or (kind in ('event','told','note') and source_no=any((select sources from deletions where id=${d.id})::int[]))
+            or (kind='habit' and source_no=any((select sources from deletions where id=${d.id})::int[])
+              and (state<>'confirmed' or source_no=any((select extras from deletions where id=${d.id})::int[])))))
             or corrected_by in (select t.id from turns t join deletions x on x.id=${d.id} where t.user_id=${user} and t.source_no=any(x.sources)))`
         );
         // People and traits: the chosen kind or item, then whatever rested on the removed messages.
         const [kind, item] = String(d.fact_key).split(':');
-        if (kind === 'people' || kind === 'traits')
+        if (kind === 'people' || kind === 'traits' || kind === 'notes')
           await tx.execute(
-            sql`delete from memory_items where user_id=${user} and kind=${kind === 'people' ? 'person' : 'trait'} and source_no<=${d.cutoff}`
+            sql`delete from memory_items where user_id=${user} and kind=${{ people: 'person', traits: 'trait', notes: 'note' }[kind]} and source_no<=${d.cutoff}`
           );
-        else if ((kind === 'person' || kind === 'trait') && item)
+        else if ((kind === 'person' || kind === 'trait' || kind === 'note') && item)
           await tx.execute(sql`delete from memory_items where user_id=${user} and kind=${kind} and id=${item}::uuid`);
         // People added by hand rest on no message, so only the choice itself says which ones went.
         if (kind === 'people')
@@ -135,11 +177,12 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
         else if (kind === 'person' && item)
           await tx.execute(sql`delete from manual_people where user_id=${user} and id=${item}::uuid`);
         await dropSources(tx, user, Array.isArray(d.sources) ? d.sources : []);
+        await dropUndecided(tx, user);
         if (!full)
           await tx.execute(sql`update relations r set agent_profile=agent_profile-'companionFavoriteColor'-'companionFavoriteColorSource',agent_version=agent_version+1
           from deletions d where r.user_id=${user} and d.id=${d.id} and (r.agent_profile->>'companionFavoriteColorSource')::int=any(d.sources)`);
         await tx.execute(
-          sql`update memory_items f set retained_by=${d.id} from deletions d where f.user_id=${user} and f.kind='fact' and d.id=${d.id} and f.source_no=any(d.sources)`
+          sql`update memory_items f set retained_by=${d.id} from deletions d where f.user_id=${user} and f.kind in ('fact','habit') and d.id=${d.id} and f.source_no=any(d.sources)`
         );
         await tx.execute(sql`update turns t set state='removed',used_keys='{}',input=null,reply=null,removed_at=now(),lease_until=null from deletions d
        where t.user_id=${user} and d.id=${d.id} and t.source_no<=d.cutoff and (${full} or t.source_no=any(d.sources) or d.fact_key=any(t.used_keys))`);
@@ -182,7 +225,10 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
     await tx.execute(sql`alter table relations enable trigger record_agent_color`);
     await tx.execute(sql`alter table accounts enable trigger record_disabled`);
     await tx.execute(sql`alter table local_credentials enable trigger record_credential`);
+    // What this finds left over belongs to the changes above, so the register ends where they do.
     await tx.execute(sql`select maintain_retention()`);
+    await tx.execute(sql`alter table memory_items enable trigger record_corrected`);
+    await tx.execute(sql`alter table memory_items enable trigger record_dropped`);
   });
   await db.execute(sql`reindex table memory_items`);
   await db.execute(sql`reindex table turns`);

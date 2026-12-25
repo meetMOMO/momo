@@ -51,7 +51,7 @@ pnpm dev              # 同一目标，持续输出日志
 
 **共享模型。** 聊天、意图识别和后台抽取使用同一 Ollama 模型时，共用 8192 的上下文窗口，空闲保留 30 分钟。单独配置的其他模型沿用原窗口。共用聊天模型时，Worker 仅对需要模型抽取的任务让路。同账号还有输入检查、排队、生成或朗读，或刚刚收到回复时，Worker 将任务延后 5 秒再检查。进行中的抽取每 250 毫秒检查一次，遇到新对话会尝试中止请求并重新排队，不增加失败次数。任务等待满 30 秒后，刚提交的历史回复不再单独触发延后。独立评估脚本不受这套调度控制，建议与试聊错开运行。
 
-**发送范围。** 当前消息、角色和相关获准事实用于生成。近期历史只取本会话同一接收方和模型的已审普通问答，最多 8 轮、合计 4000 字符。生成和草稿审核使用同一目标，每次最多等待 60 秒。使用外部服务可能计费，不自动重试或改用其他服务。危机信号另走预设分流。只用虚构资料，勿开放开发端口。开发库保留消息，能管理该库或 Docker 的人员可读取记录。
+**发送范围。** 当前消息、角色和相关获准事实用于生成。近期历史只取本会话同一接收方和模型的已审普通问答，最多 8 轮、合计 4000 字符，服务器版最多 20 轮、合计 12000 字符。生成和草稿审核使用同一目标，每次最多等待 60 秒。使用外部服务可能计费，不自动重试或改用其他服务。危机信号另走预设分流。只用虚构资料，勿开放开发端口。开发库保留消息，能管理该库或 Docker 的人员可读取记录。
 
 `/api/local` 只在 `momo` 开发栈和[服务器模式](#服务器模式)开放。`/chat` 仍使用模拟服务和独立登录信息。签名演练和评估不启用本机账号，Pages 静态构建不含两个聊天入口。`pnpm test:browser` 默认不调用真实模型，并跳过需要一次性栈的 account、feedback、onboarding、protection、text-only 五个规格。`pnpm test:browser:stack [规格名]` 新建临时项目，用[替身模型](../apps/web/browser/fake-model.mjs)答复，设置 `MOMO_TEST_STACK=1` 跑完整套件，结束后自动清理。端口默认取空闲端口，可用 `MOMO_WEB_PORT`、`MOMO_API_PORT` 指定；已设置的 `COMPOSE_FILE` 决定镜像标签。CI 在 `pnpm test:browser` 之后用它只跑这五个规格。加上 `MOMO_TEST_OLLAMA=1` 时改接本机 Ollama，只适合 `local.spec.ts` 和 `text-only.spec.ts`，不影响开发栈，见[独立构建复验](#独立构建复验)。以下命令按需运行，使用独立临时账号，结束时请求删除测试账号数据：
 
@@ -130,17 +130,19 @@ pnpm test:projection
 
 API 启动时由 [`config.ts`](../apps/api/src/config.ts) 校验全部环境变量，非法值直接拒绝启动，不会静默回退。除已有的 `MOMO_*` 与 `OPENAI_*` 外，可选项如下：
 
-| 变量                                      | 默认                                            | 作用                                                                                                    |
-| ----------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `DATABASE_POOL_MAX`                       | API 10，Worker 4                                | 每个进程的数据库连接数                                                                                  |
-| `PORT`、`LISTEN_HOST`                     | 3000、所有网卡                                  | 监听的端口和地址。容器里不用改，直接在本机运行时设 `LISTEN_HOST=127.0.0.1`                              |
-| `MOMO_OLLAMA_ORIGIN`、`MOMO_OLLAMA_MODEL` | `http://host.docker.internal:11434`、`qwen3:8b` | 本机聊天模型的地址和标签                                                                                |
-| `MOMO_RECHECK_MS`                         | 250                                             | 在途模型调用复查授权的间隔                                                                              |
-| `MOMO_LATENCY_P95_MS`                     | 5000                                            | Worker 监控的单轮 P95 告警线，开发机可放宽                                                              |
-| `MOMO_EXTRACT_MODEL`                      | 空（只用规则候选）                              | Worker 提出人物和画像候选的本机模型                                                                     |
-| `MOMO_UNDERSTAND_TRIAL`                   | false                                           | 允许未通过 209 的意图或抽取模型在开发机和调试服务器上试用（仅合成数据）                                 |
-| `MOMO_EXTRACT_TIMEOUT_MS`                 | 15000                                           | 抽取模型超时，开发机上 `qwen3:8b` 需 6–16 秒                                                            |
-| `MOMO_BUILD`                              | 空（记为 `dev`）                                | 构建名，写入每条回复，回复反馈按它分列计数。例如 `MOMO_BUILD=$(git rev-parse --short HEAD) pnpm dev:up` |
+| 变量                                      | 默认                                            | 作用                                                                                                                                                                |
+| ----------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_POOL_MAX`                       | API 10，Worker 4                                | 每个进程的数据库连接数                                                                                                                                              |
+| `PORT`、`LISTEN_HOST`                     | 3000、所有网卡                                  | 监听的端口和地址。容器里不用改，直接在本机运行时设 `LISTEN_HOST=127.0.0.1`                                                                                          |
+| `MOMO_OLLAMA_ORIGIN`、`MOMO_OLLAMA_MODEL` | `http://host.docker.internal:11434`、`qwen3:8b` | 本机聊天模型的地址和标签                                                                                                                                            |
+| `MOMO_RECHECK_MS`                         | 250                                             | 在途模型调用复查授权的间隔                                                                                                                                          |
+| `MOMO_LATENCY_P95_MS`                     | 5000                                            | Worker 监控的单轮 P95 告警线，开发机可放宽                                                                                                                          |
+| `MOMO_EXTRACT_MODEL`                      | 空（只用规则候选）                              | Worker 提出人物和画像候选的本机模型                                                                                                                                 |
+| `MOMO_UNDERSTAND_TRIAL`                   | false                                           | 允许未通过 209 的意图或抽取模型在开发机和调试服务器上试用（仅合成数据）                                                                                             |
+| `MOMO_EXTRACT_TIMEOUT_MS`                 | 15000                                           | 抽取模型超时，开发机上 `qwen3:8b` 需 6–16 秒                                                                                                                        |
+| `MOMO_RECALL_MODEL`                       | 空（只按相同的词找）                            | 用户换了说法时，从已确认条目的清单里挑出相关几条的本机模型，见[故事 118](../requirements/stories/memory/MOMO-US-118-reworded-recall.md)。没有模型达到要求前不要打开 |
+| `MOMO_RECALL_TIMEOUT_MS`                  | 1000                                            | 上一项的超时，到时间就只用按相同的词找到的结果                                                                                                                      |
+| `MOMO_BUILD`                              | 空（记为 `dev`）                                | 构建名，写入每条回复，回复反馈按它分列计数。例如 `MOMO_BUILD=$(git rev-parse --short HEAD) pnpm dev:up`                                                             |
 
 #### 每一步用哪个模型
 
@@ -201,7 +203,9 @@ pnpm server:image     # 按提交号构建两个镜像，存成 dist/momo-server
                       # 加 --draft 可以带着没提交的改动试用，版本名里会写明
 ```
 
-**2. 传到服务器。** 第一次把 [`deploy/server`](../deploy/server/compose.yaml) 整个目录传过去，之后只传镜像文件。这个目录有改动的版本要连目录一起再传一次，服务器上的 `.env`、`state`、`backups`、`samples` 和 `duty` 保留。**加上管理后台的这一版就是**，传完先运行 `./momo.sh secrets` 补上两个新的密钥，再部署。开发机上的 `deploy/server/.env` 是本机试跑用的，不要直接拿去用。
+**2. 传到服务器。** 第一次把 [`deploy/server`](../deploy/server/compose.yaml) 整个目录传过去，之后只传镜像文件。这个目录有改动的版本要连目录一起再传一次，服务器上的 `.env`、`state`、`backups`、`samples`、`duty` 和 `evidence` 保留。`momo.sh` 和 `backup.sh` 要一起换。**加上管理后台的这一版就是**，传完先运行 `./momo.sh secrets` 补上两个新的密钥，再部署。开发机上的 `deploy/server/.env` 是本机试跑用的，不要直接拿去用。
+
+旧版本没有记下通过过上线检查。只通过过 `launch-check`、没打开过邀请注册的服务器，升级后运行一次 `touch state/public`，以后恢复时就不能用 `reopen debug` 跳过检查。打开过邀请注册的不用管，命令会从数据库里看出来。
 
 **3. 在服务器的那个目录里运行。**
 
@@ -220,6 +224,13 @@ docker load -i momo-server-<版本>.tar.gz
 | `rollback`                                    | 换回上一个版本，数据库不动                                                                   |
 | `status`                                      | 版本、程序、迁移、备份和磁盘。没有就绪时退出码不是 0                                         |
 | `backup`                                      | 马上做一份加密备份，放在 `backups/`                                                          |
+| `backup daily`                                | 做每天的那一次：加密备份，连同删除登记复制到服务器外，清掉过期的                             |
+| `backup auto <时:分 或 off>`                  | 每天到点自动做，删除登记每 5 分钟核对一次                                                    |
+| `backup list`                                 | 看这台服务器上和服务器外有哪些备份                                                           |
+| `restore <备份> [lost]`                       | 从备份恢复，重放以后的删除和撤权。原来的数据库已经没有了才加 `lost`                          |
+| `reopen [debug]`                              | 恢复以后重新开放。上线检查没通过就不开放，`debug` 只限虚构账号的调试服务器                   |
+| `deletion list`、`deletion finish <编号>`     | 看没完成的删除，结束它的备份步骤。还有旧备份时拒绝                                           |
+| `voice <版本>`                                | 下载自己的语音识别模型并启动。只在有显卡的服务器上用                                         |
 | `logs [服务]`                                 | 看日志。日志里没有消息内容                                                                   |
 | `app <ios 或 android> <最低版本>`             | 停用低于这个版本的手机 App，10 秒内生效                                                      |
 | `signup <open 或 close 或 status>`            | 邀请注册的总开关。条件没满足时不打开，并说明是哪一条                                         |
@@ -235,8 +246,10 @@ docker load -i momo-server-<版本>.tar.gz
 - **千问也由这台服务器跑时**，在 `.env` 里填 `COMPOSE_PROFILES=gpu`（没有显卡填 `cpu`）和 `MOMO_SAFETY_BASE_URL=http://ollama:11434`。用显卡要先装好驱动和 `nvidia-container-toolkit`。用 CPU 一句话约 30 秒，只适合后台的人物和习惯识别。千问不对外开端口，自己也连不上外网。
 - **不用域名时**，`MOMO_DOMAIN` 填公网 IP。证书约 6 天到期，自动续期，80 端口要一直开着，IP 要固定。
 - 程序在容器里，`127.0.0.1` 指容器自己，不要用它填千问的地址。
-- 备份现在只留在这台服务器上，不会自动删，也不含试听录音。定时、异地和恢复命令还没写。
-- `pnpm test:server` 在本机用真实容器把部署、程序被杀后重启、回退和各种失败演练一遍，约 2 分钟，不碰其他项目。
+- **每日备份**要先填 `MOMO_OFFSITE` 和 `MOMO_BACKUP_DAYS`，两项都没有默认值。手动 `ssh` 过去一次核对指纹，再运行 `./momo.sh backup auto 03:30` 和一次 `./momo.sh backup daily`。备份不含试听录音。
+- **存放备份的目录里**，`register.momo` 是删除登记，`register.checked` 是它的核对记录，`register.public` 表示这台服务器对外开放过，不要手动删。核对记录丢了，每日备份时会补上。认不出是不是这个数据库写的，就不覆盖，并说明怎么办。
+- **打开邀请注册**还要有值班表、核对过的求助热线、36 小时内成功的异地备份，以及 `evidence/409.json`（照 `evaluation.example.json` 填）。少一样，新的注册马上停下。
+- `pnpm test:server` 在本机用真实容器把部署、程序被杀后重启、回退和各种失败演练一遍，不碰其他项目。`node scripts/server-drill-light.mjs` 不构建镜像，只演练备份和恢复，要先 `pnpm build`。
 
 #### 管理后台
 
@@ -279,6 +292,7 @@ rsync -a samples/ <另一台服务器>:/opt/momo/samples/  # 转移，目录结�
 
 - **手机的语音通话**　不需要另外打开。同意了录音和朗读就能用，没有录好的提示只显示文字。
 - **停用旧版 App**　`./momo.sh app <ios|android> <最低版本>`，见[手机 App 的构建和发布](../docs/mobile-app.md#让旧版停用)。
+- **看 TestFlight 还剩几天**　`node scripts/testflight.mjs`，快到期时会在 GitHub 上提醒，见[手机 App 的构建和发布](../docs/mobile-app.md#testflight-到期提醒)。
 
 ### 反馈汇总与日志
 
@@ -370,6 +384,7 @@ pnpm nx run @meetmomo/momo:audit-requirements
 - 构建 API 镜像后运行 `node scripts/review/memory-check.mjs`。它先输出[样本](review/memory-cases.mjs)摘要与四项门槛，再在独立数据库运行 100 组跨会话更正、结束和遗忘。输出按类型计数并保留失败编号及阶段。仅对首次未用于调参的结果作独立评估，后续复跑用于回归。见[首轮记录](../requirements/plans/2026-12-17-evaluation.md#新的跨会话记忆样本)。
 - `pnpm observe:start` 从首个真实时间样本起每小时运行一次，满 168 小时结束采样。`pnpm observe:report` 查看记录，`pnpm observe:stop` 停止独立项目并保留卷。主开发库和 Cloudflare 预览不参与采样。
 - 本机调试问候时使用 `MOMO_GREETING=synthetic pnpm dev:up`。单独调试语音时使用 `MOMO_SPEECH=synthetic docker compose --profile speech up -d --build --wait`。再在页面中授权对应渠道。运行 `docker compose --profile speech down`，随后 `pnpm dev:up` 恢复两个渠道默认关闭的环境。切勿向测试服务提交真实用户数据。
+- 换回复模型前后，用 `node scripts/live-diagnostic.mjs recheck` 问同一批题，加 `--models=env` 改用 [408](../requirements/stories/server/MOMO-US-408-model-routing.md) 的设置。付费前会显示条数和费用，填对 `--pay=<条数>` 才开始。`replay` 按七个日期回放记忆。命令见[故事 409](../requirements/stories/server/MOMO-US-409-external-eval.md#怎么跑)。
 
 ### 分别调整 API 和 Worker 的 CPU 配额
 

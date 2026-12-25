@@ -123,7 +123,9 @@ export const reply = z.object({
   feedback: replyFeedback.optional(),
   // MOMO-US-114: the message holds a kind of information that is never kept and long-term memory was on when it was
   // sent. Computed when the history is read, never stored. The page tells the user once per conversation.
-  unsaved: yes.optional().meta({ description: '这条消息里有不会记住的内容，每个会话提醒用户一次就够' })
+  unsaved: yes.optional().meta({ description: '这条消息里有不会记住的内容，每个会话提醒用户一次就够' }),
+  // MOMO-US-115: what this reply says it kept, so the page can lead to it. Gone once that is forgotten.
+  noted: z.array(id).optional().meta({ description: '这条回复按用户的要求记下的事，编号对应 /memory 里的 notes' })
 });
 export const pendingTurn = z.object({ client_message_id: id, state: z.string(), input: z.string() });
 export const history = z.object({
@@ -234,6 +236,16 @@ export const traitRecord = z.object({
   stability: z.enum(['recurring', 'stated_stable'])
 });
 export const toldProposal = z.object({ facts: z.array(z.object({ key: z.enum(factKeys), value: z.string() })) });
+// “说错了，是下周日” (MOMO-US-119): one saved thing, its value as it stands and what it would become. `label` is what the
+// thing is called. For a note, `before` and `after` are its whole text.
+export const correctionProposal = z.object({
+  of: z.enum(['event', 'person', 'note']),
+  item: id,
+  label: z.string(),
+  field: z.enum(['date', 'title', 'relation', 'name', 'text']),
+  before: z.string(),
+  after: z.string()
+});
 // A rejected or revoked proposal keeps no content, so `proposal` may be null for any kind.
 // `sources` lists every message an item rests on: a trait collects several, a person gains one per learned alias.
 // `subject_id` ties a proposed person change to the confirmed person it changes. `uncertain` marks a trait with
@@ -262,7 +274,8 @@ export const memoryProposal = z.discriminatedUnion('kind', [
     proposal: toldProposal.nullable(),
     device: z.string().nullable().optional(),
     ...proposed
-  })
+  }),
+  z.object({ kind: z.literal('correction'), proposal: correctionProposal.nullable(), ...proposed })
 ]);
 // “About me” (MOMO-US-111 AC5): every confirmed item by category with its sources. The export carries the same view.
 const aboutItem = <P extends z.ZodType>(proposal: P) =>
@@ -273,6 +286,30 @@ const aboutItem = <P extends z.ZodType>(proposal: P) =>
     sources: z.array(count),
     uncertain: z.boolean().optional()
   });
+// Something the user asked to have remembered, in their words (MOMO-US-115).
+export const memoryNote = z.object({
+  id,
+  text: z.string(),
+  revision,
+  source_no: count,
+  conversation_id: id,
+  created_at: time,
+  // When the user reworded it, if ever.
+  edited_at: time.nullable(),
+  // Every message it rests on, once it was corrected in a chat (MOMO-US-119).
+  sources: z.array(count).optional(),
+  // Out of use: what it was to become is never kept. The user goes on using it or deletes it.
+  held: z.boolean().optional()
+});
+export const noteSaved = z.object({
+  id,
+  text: z.string(),
+  revision,
+  refused: z
+    .enum(['sensitive', 'rules', 'manner', 'long', 'known'])
+    .optional()
+    .meta({ description: '没有改成的原因，这时 text 还是原来那句。没有这一项就是改好了' })
+});
 export const aboutMe = z.object({
   facts: z.array(z.object({ key: z.enum(factKeys), value: z.string().nullable(), sources: z.array(count) })),
   events: z.array(aboutItem(eventProposal)),
@@ -290,12 +327,16 @@ export const memoryStatus = z.object({
   timezone: z.string().nullable(),
   facts: z.array(memoryFact),
   candidates: z.array(memoryProposal),
-  about: aboutMe
+  about: aboutMe,
+  // Older servers leave this out.
+  notes: z.array(memoryNote).optional().meta({ description: '用户说「帮我记住」的事，最近的在前' })
 });
 export const decision = z.object({
   id,
   state: z.string(),
-  proposal: z.union([eventProposal, habitProposal, personRecord, personChange, traitRecord, toldProposal]).nullable(),
+  proposal: z
+    .union([eventProposal, habitProposal, personRecord, personChange, traitRecord, toldProposal, correctionProposal])
+    .nullable(),
   revision
 });
 export const onboardingHintResult = z.object({ show: z.boolean() });
