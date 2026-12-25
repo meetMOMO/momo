@@ -33,18 +33,27 @@ function reviewPagePlugin(): Plugin {
 }
 
 // `--mode server` (MOMO-US-401): its own entry, and of the public files only the icon. The labelling page, its cards,
-// probe.json and the Cloudflare headers stay out of dist-server.
+// probe.json and the Cloudflare headers stay out of dist-server. What makes it an app on a computer (MOMO-US-607) is
+// only here: a browser installs it with a window and an icon of its own. deploy/server/Caddyfile lists the same files.
+const installed = ['manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 function serverPagePlugin(): Plugin {
   return {
     name: 'momo-server-page',
     transformIndexHtml: {
       order: 'pre',
       handler: html =>
-        html.replace('/src/main.tsx', '/src/server.tsx').replace(/<title>.*<\/title>/, '<title>Momo</title>')
+        html
+          .replace('/src/main.tsx', '/src/server.tsx')
+          .replace(
+            /<title>.*<\/title>/,
+            '<link rel="manifest" href="/manifest.webmanifest" />\n    <link rel="apple-touch-icon" href="/icon-512.png" />\n    <title>Momo</title>'
+          )
     },
     generateBundle() {
       const source = readFileSync(resolve(import.meta.dirname, 'public/momo.svg'));
       this.emitFile({ type: 'asset', fileName: 'momo.svg', source });
+      for (const fileName of installed)
+        this.emitFile({ type: 'asset', fileName, source: readFileSync(resolve(import.meta.dirname, 'app', fileName)) });
     }
   };
 }

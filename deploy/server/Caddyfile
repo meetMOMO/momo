@@ -28,7 +28,7 @@
 	header {
 		Permissions-Policy "microphone=(self), camera=(), geolocation=()"
 		# Voice detection compiles WebAssembly and starts its audio worklet from a blob. Recordings play from one too.
-		Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self' blob: data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+		Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self' blob: data:; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 	}
 
 	# The real chat only, for the page and for phones (MOMO-US-602). The source address is replaced with the one Caddy
@@ -62,7 +62,9 @@
 		header Cache-Control "public, max-age=31536000, immutable"
 		file_server
 	}
-	handle /momo.svg {
+	# The icon, and what a computer needs to install the page as an app (MOMO-US-607).
+	@icon path /momo.svg /manifest.webmanifest /icon-192.png /icon-512.png
+	handle @icon {
 		root * /srv
 		file_server
 	}

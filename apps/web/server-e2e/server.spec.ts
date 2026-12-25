@@ -49,6 +49,36 @@ test('AC4 · dist-server holds the chat page and its icon, and none of the devel
   expect(code).toContain('<title>Momo</title>');
 });
 
+test('607 · 电脑浏览器能把它装成一个独立窗口的 App，部署配置放行了它要的每个文件', async ({ page }) => {
+  await mockServer(page);
+  await page.goto('/');
+  await expect(page.locator('.login-panel')).toBeVisible();
+  const devtools = await page.context().newCDPSession(page);
+  const { url, errors } = await devtools.send('Page.getAppManifest');
+  expect(new URL(url).pathname).toBe('/manifest.webmanifest');
+  expect(errors).toEqual([]);
+  // The browser itself says what keeps it from offering to install the page.
+  expect((await devtools.send('Page.getInstallabilityErrors')).installabilityErrors).toEqual([]);
+  const manifest = JSON.parse(readFileSync(new URL('manifest.webmanifest', dist), 'utf8')) as {
+    display: string;
+    description: string;
+    icons: { src: string; sizes: string }[];
+  };
+  expect(manifest.display).toBe('standalone');
+  expect(manifest.description).toContain('AI');
+  const site = readFileSync(new URL('../../../deploy/server/Caddyfile', import.meta.url), 'utf8');
+  expect(site).toContain("manifest-src 'self'");
+  const served = /^\t@icon path (.+)$/m.exec(site)?.[1]?.split(' ') ?? [];
+  const needed = [...new Set(manifest.icons.map(icon => icon.src))];
+  expect(served.toSorted()).toEqual(['/momo.svg', '/manifest.webmanifest', ...needed].toSorted());
+  for (const path of served) expect(existsSync(new URL(`.${path}`, dist)), path).toBe(true);
+  // Each picture is as large as the manifest says.
+  for (const icon of manifest.icons) {
+    const picture = readFileSync(new URL(`.${icon.src}`, dist));
+    expect(`${picture.readUInt32BE(16)}x${picture.readUInt32BE(20)}`, icon.src).toBe(icon.sizes);
+  }
+});
+
 test('AC4 · the home page is the chat and every other address is not found, without calling the API', async ({
   page
 }) => {
