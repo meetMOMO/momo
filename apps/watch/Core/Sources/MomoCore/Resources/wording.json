@@ -1,0 +1,162 @@
+{
+  "zh-CN": {
+    "account": "账号",
+    "password": "口令",
+    "login": "登录",
+    "loginIntro": "用已有的账号登录。手表不保存聊天内容。",
+    "say": "说点什么",
+    "elsewhere": "第一次用时，请先在手机或网页上看完说明，选好 Momo 能记住什么。也可以先不记，直接聊。",
+    "skip": "先不记，直接聊",
+    "agree": "说明更新了。请先在手机或网页上看过并同意，再回来聊。",
+    "appeal": "判断错了可以申诉，请到手机或网页上提交。",
+    "recheck": "我弄好了",
+    "resume": "重新生成",
+    "speak": "念出来",
+    "quiet": "别念了",
+    "logout": "退出登录",
+    "notice": {
+      "unknown": "你正在和 AI 聊天，对面不是真人。这里不是实时人工服务。",
+      "staff": "你正在和 AI 聊天，对面不是真人。调试期间工作人员可以看到聊天内容，但不会实时回复你。",
+      "cases": "你正在和 AI 聊天，对面不是真人。工作人员看不到聊天内容。出现危机或收到投诉时会有人处理，但这里不是实时人工服务。"
+    },
+    "failures": {
+      "offline": "连不上服务器。请检查网络，再试一次。",
+      "busy": "服务器正忙，过一会儿再试。",
+      "refused": "没有成功。请更新 App，或者在网页上操作。",
+      "signed_out": "登录已经失效，请重新登录。",
+      "wrong_password": "账号或口令不对。",
+      "not_found": "没有找到，可能已经删除了。",
+      "changed": "别处刚改过，请核对以后再试。",
+      "removed": "这条消息已经删除，不能再发。",
+      "too_long": "内容太长了，请缩短一点。",
+      "too_many": "太频繁了，过 15 分钟再试。",
+      "limit_reached": "今天的次数用完了，请明天再来。",
+      "app_outdated": "这个版本太旧了，请更新。",
+      "new_password_needed": "这是临时口令。请先用浏览器打开 Momo 的网页登录，设好新口令，再回来登录。",
+      "notice_needed": "说明更新了。请回到会话列表，看过新的说明并同意，再继续聊天。"
+    },
+    "outdated": {
+      "title": "请更新 App",
+      "text": "这个版本已经不能用了。请安装新版，你的对话和记忆都在服务器上，不会丢。给你发安装包的人有新版本。"
+    },
+    "expired": "登录已过期或已在别处结束。请重新登录，输入框里的内容还在，登录后会回到原来的对话，不会重复发送。",
+    "receivers": {
+      "title": "你的内容会发给谁",
+      "reply": "{service}：写回复。你的消息、最近几轮对话和用得上的记忆会发给它。",
+      "speech": "{service}：把回复念出来。只在你打开朗读以后，回复的文字会发给它。",
+      "more": "它们会按自己的规则保留收到的内容，Momo 删不掉那一份。"
+    },
+    "services": {
+      "openai": "OpenAI",
+      "aliyun": "阿里云百炼",
+      "minimax": "MiniMax",
+      "external": "外部模型服务"
+    },
+    "clients": {
+      "web": "网页",
+      "ios": "iPhone",
+      "android": "安卓手机",
+      "device": "小智设备"
+    },
+    "from": "从{name}开始",
+    "rest": {
+      "text": "你已经连续使用 {hours} 小时了，休息一下吧：站起来走走、喝点水，也可以和身边的人聊聊。对话和没发出的草稿都还在，想继续也可以。",
+      "dismiss": "知道了"
+    },
+    "stopped": "你说过自己未满 18 岁，Momo 只给成年人用，所以已停止生成新的回复。以前的聊天还能看，导出和删除也照常能用。",
+    "unsaved": "这类信息不会被保存。以后需要时，请再告诉我一次。",
+    "unsent": "没发出去，字还在下面。再点一次发送，不会发成两条。",
+    "reconnecting": "网络断了，正在重连…",
+    "removed": "这个会话已经删除。",
+    "settings": "设置",
+    "retry": "再试一次",
+    "version": "版本 {version}",
+    "conversations": "会话列表",
+    "newConversation": "新建会话",
+    "empty": "今天想聊点什么？",
+    "sending": "正在发送…",
+    "processing": "正在写回复",
+    "paused": "生成已暂停",
+    "stop": "停止"
+  },
+  "en": {
+    "account": "Account",
+    "password": "Password",
+    "login": "Log in",
+    "loginIntro": "Log in with the account you have. The watch keeps no conversation.",
+    "say": "Say something",
+    "elsewhere": "Before the first chat, read the explanation on your phone or the web page and choose what Momo may remember. Or chat now and have nothing remembered.",
+    "skip": "Chat, remember nothing",
+    "agree": "The notice has changed. Read it and agree on your phone or the web page, then come back.",
+    "appeal": "If that is wrong, you can appeal on your phone or the web page.",
+    "recheck": "Done, check again",
+    "resume": "Generate again",
+    "speak": "Read aloud",
+    "quiet": "Stop reading",
+    "logout": "Log out",
+    "notice": {
+      "unknown": "You’re chatting with an AI, not a person. This is not a live human service.",
+      "staff": "You’re chatting with an AI, not a person. While Momo is being debugged, staff can see this chat, but they won’t reply to you in real time.",
+      "cases": "You’re chatting with an AI, not a person. Staff can’t see this chat. Someone handles crises and complaints, but this is not a live human service."
+    },
+    "failures": {
+      "offline": "Cannot reach the server. Check your connection and try again.",
+      "busy": "The server is busy. Try again in a while.",
+      "refused": "That did not work. Update the app, or do it on the page.",
+      "signed_out": "Your login has ended. Please log in again.",
+      "wrong_password": "The account or the password is wrong.",
+      "not_found": "Not found. It may have been deleted.",
+      "changed": "This was just changed somewhere else. Check it and try again.",
+      "removed": "This message was deleted and cannot be sent again.",
+      "too_long": "This is too long. Please shorten it.",
+      "too_many": "Too many attempts. Try again in 15 minutes.",
+      "limit_reached": "That is all for today. Please come back tomorrow.",
+      "app_outdated": "This version is too old. Please update.",
+      "new_password_needed": "This is a temporary password. Open Momo in a browser, log in there and choose a new password, then come back.",
+      "notice_needed": "The notice has changed. Go back to the conversations, read the new one and agree to it before you go on."
+    },
+    "outdated": {
+      "title": "Please update the app",
+      "text": "This version no longer works. Install the new one. Your conversations and memory are on the server and stay there. Whoever sent you the app has the new version."
+    },
+    "expired": "Your login has expired or ended elsewhere. Log in again. What you typed is still in the box, you will return to the same conversation, and nothing is sent twice.",
+    "receivers": {
+      "title": "Who gets what you write and say",
+      "reply": "{service} writes the replies. It receives your messages, the last few turns and any memory that applies.",
+      "speech": "{service} reads replies aloud. It receives the text of replies, and only once you turn reading aloud on.",
+      "more": "They keep what they receive under their own rules, and Momo cannot delete that copy."
+    },
+    "services": {
+      "openai": "OpenAI",
+      "aliyun": "Alibaba Cloud Model Studio",
+      "minimax": "MiniMax",
+      "external": "an external model service"
+    },
+    "clients": {
+      "web": "Web page",
+      "ios": "iPhone",
+      "android": "Android phone",
+      "device": "Xiaozhi device"
+    },
+    "from": "Started on {name}",
+    "rest": {
+      "text": "You’ve been chatting for {hours} hours. Time for a break: stand up, have some water, maybe talk with someone near you. Your conversation and unsent draft are still here if you want to continue.",
+      "dismiss": "Got it"
+    },
+    "stopped": "You said you’re under 18. Momo is for adults only, so no new replies are written. You can still read your earlier chats, export and delete.",
+    "unsaved": "This kind of information is not saved. If it matters later, please tell me again.",
+    "unsent": "Not sent. Your text is still below. Tap Send again, it will not be sent twice.",
+    "reconnecting": "Connection lost. Reconnecting…",
+    "removed": "This conversation was deleted.",
+    "settings": "Settings",
+    "retry": "Try again",
+    "version": "Version {version}",
+    "conversations": "Conversations",
+    "newConversation": "New conversation",
+    "empty": "What would you like to talk about today?",
+    "sending": "Sending…",
+    "processing": "Writing a reply",
+    "paused": "Generation paused",
+    "stop": "Stop"
+  }
+}
