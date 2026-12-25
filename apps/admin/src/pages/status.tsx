@@ -35,7 +35,7 @@ export function StatusPage({ me }: { me: Me }) {
             )}
             <h2>通道</h2>
             <Table head={['通道', '状态', '']} empty="">
-              {(['text', 'speech'] as const).map(channel => {
+              {(['replies', 'speech', 'text'] as const).map(channel => {
                 const incident = incidents.find(item => item.channel === channel);
                 return (
                   <tr key={channel}>

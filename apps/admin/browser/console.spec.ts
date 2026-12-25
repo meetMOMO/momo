@@ -185,6 +185,66 @@ test('013.6 · 答复对未成年判断的申诉时，要先选恢复还是继�
   ]);
 });
 
+test('510.5 · 停用回复写明用户还能做什么，全部停用写明只在泄露时用', async ({ page }) => {
+  const { sent } = await open(
+    page,
+    '/status',
+    { role: 'duty' },
+    { 'GET /status': { body: status }, 'POST /channels/replies/stop': { status: 201, body: { id: 'x' } } }
+  );
+  await page.getByRole('button', { name: '停用全部功能' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('只在内容正在泄露时用');
+  await expect(dialog).toContainText('请改用「停用回复」');
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await page.getByRole('button', { name: '停用回复' }).click();
+  await expect(dialog).toContainText('照常能登录、看以前的聊天、导出、删除和投诉');
+  await dialog.getByLabel('漏掉了危机').check();
+  await dialog.getByLabel('原因').fill('核对中');
+  await dialog.getByRole('button', { name: '停用回复' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(sent).toEqual([
+    { path: 'POST /channels/replies/stop', body: { faults: ['missed_crisis'], reason: '核对中' } }
+  ]);
+});
+
+test('510.5 · 账号的停用和锁定分开，各写明对方还能不能登录', async ({ page }) => {
+  const account = {
+    account: 'chen',
+    created_at: null,
+    last_input: null,
+    disabled: false,
+    minor: false,
+    suspended: false,
+    deleted: false,
+    agreed: true,
+    logins: 1
+  };
+  const { sent, table } = await open(
+    page,
+    '/accounts',
+    {},
+    {
+      'GET /accounts': { body: { total: 1, accounts: [account] } },
+      'GET /invitations': { body: [] },
+      'POST /accounts/chen/suspend': { status: 204 }
+    }
+  );
+  await page.getByRole('button', { name: '锁定' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('只在账号可能被别人登录时用');
+  await expect(dialog).toContainText('不能导出、删除或申诉');
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await page.getByRole('button', { name: '停用', exact: true }).click();
+  await expect(dialog).toContainText('照常能登录、看以前的聊天、导出、删除和申诉');
+  await dialog.getByLabel('原因').fill('反复骚扰');
+  table['GET /accounts'] = { body: { total: 1, accounts: [{ ...account, suspended: true }] } };
+  await dialog.getByRole('button', { name: '停用', exact: true }).click();
+  await expect(page.getByText('已停用，停止回复')).toBeVisible();
+  await expect(page.getByRole('button', { name: '启用', exact: true })).toBeVisible();
+  expect(sent).toEqual([{ path: 'POST /accounts/chen/suspend', body: { reason: '反复骚扰' } }]);
+});
+
 test('506 · 取不到时不显示旧数字，停用前写明后果，备份任务没有重跑', async ({ page }) => {
   const { sent, table } = await open(
     page,
@@ -198,14 +258,14 @@ test('506 · 取不到时不显示旧数字，停用前写明后果，备份任�
   await expect(page.getByText('输入检查连不上、密钥失效')).toBeVisible();
   await expect(page.getByRole('button', { name: '重跑' })).toHaveCount(1);
   await expect(page.getByRole('row', { name: '清理备份' })).toContainText('要用服务器命令处理');
-  await page.getByRole('button', { name: '停用文字聊天' }).click();
+  await page.getByRole('button', { name: '停用全部功能' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('用户连登录、投诉和删除数据也用不了');
   await dialog.getByLabel('漏掉了危机').check();
   await dialog.getByLabel('费用异常').check();
   await dialog.getByLabel('原因').fill('核对中');
   table['GET /status'] = { status: 503, body: { error: 'unavailable' } };
-  await dialog.getByRole('button', { name: '停用文字聊天' }).click();
+  await dialog.getByRole('button', { name: '停用全部功能' }).click();
   await expect(dialog).toHaveCount(0);
   expect(sent).toEqual([
     { path: 'POST /channels/text/stop', body: { faults: ['missed_crisis', 'cost'], reason: '核对中' } }

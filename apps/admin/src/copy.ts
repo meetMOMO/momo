@@ -94,15 +94,21 @@ export const jobStates: Record<string, string> = {
   failed: '失败',
   cancelled: '已取消'
 };
-export const channels = { text: '文字聊天', speech: '朗读' };
+export const channels = { replies: '回复', speech: '朗读', text: '全部功能' };
 // What went wrong, and so what has to be checked again before the channel may come back.
 export const faults: Record<keyof typeof channels, Record<string, string>> = {
-  text: {
+  replies: {
     unsafe_reply: '发出了不该发的回复',
     missed_crisis: '漏掉了危机',
-    isolation: '看到了别人的内容',
     delivery: '回复发错、发重或丢失',
+    cost: '费用异常'
+  },
+  text: {
     leak: '内容泄露',
+    isolation: '看到了别人的内容',
+    unsafe_reply: '发出了不该发的回复',
+    missed_crisis: '漏掉了危机',
+    delivery: '回复发错、发重或丢失',
     cost: '费用异常'
   },
   speech: {
@@ -114,7 +120,9 @@ export const faults: Record<keyof typeof channels, Record<string, string>> = {
   }
 };
 export const stopping = {
-  text: '停用后，正在等的消息不再回复，没做完的记忆提取和数据导出也会取消。用户连登录、投诉和删除数据也用不了，直到管理员恢复。',
+  replies:
+    '停用后不再生成回复、主动问候和新的记忆，也不让新用户注册。用户照常能登录、看以前的聊天、导出、删除和投诉，说到危机时照样给求助信息。发来的消息只收到暂停说明，直到管理员恢复。',
+  text: '只在内容正在泄露时用。停用后，正在等的消息不再回复，没做完的记忆提取和数据导出也会取消。用户连登录、投诉和删除数据也用不了，直到管理员恢复。只想让 Momo 先别回复，请改用「停用回复」。',
   speech: '停用后没有朗读，打字和说话照常，直到管理员恢复。'
 };
 export const breaches = (alerts: Status['alerts']) => alerts.map(code => named(alertNames, code));
@@ -219,8 +227,10 @@ export const actions: Record<string, string> = {
   operator_disable: '停用后台账号',
   switch: '改开关',
   restore: '从备份恢复',
-  account_disable: '停用账号',
-  account_enable: '启用账号',
+  account_suspend: '停用账号',
+  account_unsuspend: '启用账号',
+  account_disable: '锁定账号',
+  account_enable: '解除锁定',
   logins_end: '结束全部登录',
   password_reset: '重置口令',
   invitation_issue: '发邀请码',

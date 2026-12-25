@@ -363,6 +363,8 @@ function Transcript({
   const speech = useSpeech(audible);
   const submitted = useRef(new Map<string, number>());
   const recordings = useRef(new Map<string, string>());
+  // What was said in the call that is on.
+  const called = useRef(new Set<string>());
   const [, refreshRecordings] = useState(0);
   // A stable function, so reply feedback does not break the memoised reply rows. A 401 sends the page to log in.
   const latestRefresh = useRef(refresh);
@@ -625,6 +627,13 @@ function Transcript({
     });
     return () => cancelAnimationFrame(frame);
   }, [history, audible]);
+  // The answer to “不聊了” also ends the listening (MOMO-US-015).
+  useEffect(() => {
+    let leaving = false;
+    for (const reply of history?.replies ?? [])
+      if (called.current.delete(reply.client_message_id) && reply.leaving) leaving = true;
+    if (leaving) stopVoice.current();
+  }, [history]);
   useLayoutEffect(() => {
     if (!history || !saved || (sending && !restoring)) return;
     const next = reconcileDraft(saved, history);
@@ -648,6 +657,7 @@ function Transcript({
     else releaseVoice(id);
   }
   function callChanged(active: boolean) {
+    called.current.clear();
     if (active) speaker.beginIdentityCall();
     else speaker.endIdentityCall();
     reportCall(id, active);
@@ -669,6 +679,7 @@ function Transcript({
     // A dispatched turn survives mute and hangup. Never turn a lost acknowledgement into a draft or a retry.
     const message = messageForDraft({ text });
     rememberRecording(message.client_message_id, recording);
+    called.current.add(message.client_message_id);
     const signal = controller.current?.signal;
     setSubmitting(count => count + 1);
     try {
@@ -1582,7 +1593,7 @@ export default function Chat() {
             <ProtectionPanel
               key={account.user}
               language={language}
-              stopped={account.stopped === 'minor'}
+              stopped={account.stopped}
               expire={() => refresh(401)}
               close={() => setProtectionOpen(false)}
               logout={() => {
@@ -1709,8 +1720,8 @@ export default function Chat() {
               );
             })}
             {guide && !current && <PhraseGuide target={guideTarget} close={() => setGuide(false)} disabled />}
-            {account.stopped === 'minor' && (
-              <StoppedNotice language={language} appeal={() => setProtectionOpen(true)} />
+            {account.stopped && (
+              <StoppedNotice language={language} reason={account.stopped} appeal={() => setProtectionOpen(true)} />
             )}
             {rest.hours !== undefined && <RestReminder language={language} hours={rest.hours} dismiss={rest.dismiss} />}
             {memoryHint && (

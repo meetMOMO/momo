@@ -132,6 +132,26 @@ test('304 · 电话图标启动连续对话，多个片段分别直接发送，�
   await released(page);
 });
 
+test('015.4 · 连续对话里说「不聊了」，收到告别后自己停止收音，不再转写后面的声音', async ({ page }) => {
+  const state = await setup(page);
+  await start(page);
+  await signal(page, 'segment');
+  await expect.poll(() => state.posts.length).toBe(1);
+  await expect(page.getByText('已接收')).toBeVisible();
+  expect(await active(page)).toBe('live');
+  state.leaving = true;
+  await signal(page, 'segment');
+  await released(page);
+  await expect(button(page, '连续对话')).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  // 之前的告别不影响再打一次。
+  state.leaving = false;
+  await start(page);
+  await signal(page, 'segment');
+  await expect.poll(() => state.posts.length).toBe(3);
+  expect(await active(page)).toBe('live');
+});
+
 test('306 · pinned local model embeddings are requested before ASR and rejected speech is never transcribed', async ({
   page
 }) => {

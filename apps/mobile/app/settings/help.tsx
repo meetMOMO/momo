@@ -3,6 +3,7 @@ import { useState } from 'react';
 import {
   complaintCategories,
   complaintKinds,
+  stopAppeals,
   type ComplaintReceipt,
   type ComplaintRecord
 } from '@meetmomo/momo-contract';
@@ -25,9 +26,10 @@ const explain = ({ code }: Failure) =>
 export default function Help() {
   const router = useRouter();
   // While the replies are stopped, an appeal against that comes first (AC6).
-  const stopped = useApp().account?.stopped === 'minor';
-  const [kind, setKind] = useState<ComplaintRecord['kind']>(stopped ? 'appeal' : 'complaint');
-  const [category, setCategory] = useState<ComplaintRecord['category']>(stopped ? 'age' : 'content');
+  const stopped = useApp().account?.stopped;
+  const about = stopped && stopAppeals[stopped];
+  const [kind, setKind] = useState<ComplaintRecord['kind']>(about ? 'appeal' : 'complaint');
+  const [category, setCategory] = useState<ComplaintRecord['category']>(about ?? 'content');
   const [details, setDetails] = useState('');
   const [receipt, setReceipt] = useState<ComplaintReceipt>();
   const before = useLoaded<ComplaintRecord[]>('/complaints');
@@ -54,7 +56,7 @@ export default function Help() {
         <Choices
           label={text.category}
           options={complaintCategories
-            .filter(category => category !== 'age' || stopped)
+            .filter(category => category !== 'age' || about === 'age')
             .map(category => [category, text.categories[category]] as const)}
           value={category}
           onChange={setCategory}

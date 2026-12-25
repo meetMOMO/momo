@@ -13,7 +13,13 @@ import {
   View
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import type { Channels, OnboardingHintResult, PendingTurn, Reply } from '@meetmomo/momo-contract';
+import {
+  stopAppeals,
+  type Channels,
+  type OnboardingHintResult,
+  type PendingTurn,
+  type Reply
+} from '@meetmomo/momo-contract';
 import { active, client, dial, drafts, reloadAccount, useApp, visited } from '../../src/app.ts';
 import { openConversation } from '../../src/conversation.ts';
 import type { Marks } from '../../src/events.ts';
@@ -170,12 +176,14 @@ export default function Chat() {
           { borderColor: colors.line, backgroundColor: colors.surface, paddingBottom: Math.max(bottom, 10) }
         ]}
       >
-        {account?.stopped === 'minor' && (
+        {account?.stopped && (
           <View style={styles.block}>
             <Words kind="note" accessibilityLiveRegion="polite">
-              {protection.stopped.text}
+              {protection.stopped[account.stopped] ?? protection.stopped.paused}
             </Words>
-            <Button kind="plain" label={protection.stopped.appeal} onPress={() => router.push('/settings/help')} />
+            {stopAppeals[account.stopped] && (
+              <Button kind="plain" label={protection.stopped.appeal} onPress={() => router.push('/settings/help')} />
+            )}
           </View>
         )}
         {hint && (

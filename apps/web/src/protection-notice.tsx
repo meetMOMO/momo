@@ -1,4 +1,5 @@
 import { Bot } from 'lucide-react';
+import { stopAppeals, type StopReason } from '@meetmomo/momo-contract';
 import { protectionCopy } from './protection-copy';
 import type { UiLanguage } from './i18n';
 
@@ -20,18 +21,28 @@ export function ProtectionNotice({ language, text, open }: { language: UiLanguag
   );
 }
 
-// On top of the chat for as long as the replies are stopped (MOMO-US-013 AC6). Writing stays possible, so that a
+// On top of the chat for as long as the replies are stopped (MOMO-US-013 AC6, 510). Writing stays possible, so that a
 // message in need still gets help.
-export function StoppedNotice({ language, appeal }: { language: UiLanguage; appeal: () => void }) {
+export function StoppedNotice({
+  language,
+  reason,
+  appeal
+}: {
+  language: UiLanguage;
+  reason: StopReason;
+  appeal: () => void;
+}) {
   const text = protectionCopy[language].stopped;
   return (
     <div className="memory-hint stopped-notice" role="status">
-      <p>{text.text}</p>
-      <div>
-        <button type="button" className="btn secondary" onClick={appeal}>
-          {text.appeal}
-        </button>
-      </div>
+      <p>{text[reason]}</p>
+      {stopAppeals[reason] && (
+        <div>
+          <button type="button" className="btn secondary" onClick={appeal}>
+            {text.appeal}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
