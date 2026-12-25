@@ -5,14 +5,20 @@ import { count, when } from '../copy';
 import type { Accounts as List, Invitation, Me } from '../types';
 import { Ask, Loaded, Once, Page, Reason, reasonIn, Table, Tag } from '../ui';
 
-type Step = 'disable' | 'enable' | 'logout' | 'password';
+type Step = 'suspend' | 'unsuspend' | 'disable' | 'enable' | 'logout' | 'password';
 const steps: Record<Step, { title: string; says: string; confirm: string }> = {
-  disable: {
-    title: '停用',
-    says: '马上退出全部登录，口令对也登不进，排队中的消息不再回复。对话和记忆都留着。停用期间，对方也不能自己导出或删除数据，需要时要线下受理。',
+  suspend: {
+    title: '停用 ',
+    says: '马上停止回复和主动问候。对方照常能登录、看以前的聊天、导出、删除和申诉，说到危机时照样给求助信息。',
     confirm: '停用'
   },
-  enable: { title: '启用', says: '对方可以重新登录，原来的对话和记忆都还在。', confirm: '启用' },
+  unsuspend: { title: '启用 ', says: '恢复回复，原来的对话和记忆都还在。', confirm: '启用' },
+  disable: {
+    title: '锁定 ',
+    says: '只在账号可能被别人登录时用。马上退出全部登录，口令对也登不进，排队中的消息不再回复。对话和记忆都留着。锁定期间，本人也不能导出、删除或申诉，核实身份后请尽快解除。只想让 Momo 别回复，请改用「停用」。',
+    confirm: '锁定'
+  },
+  enable: { title: '解除锁定 ', says: '对方可以重新登录，原来的对话和记忆都还在。', confirm: '解除锁定' },
   logout: { title: '结束全部登录：', says: '每个窗口、手机和设备都要重新登录，口令不变。', confirm: '结束全部登录' },
   password: {
     title: '重置口令：',
@@ -57,7 +63,9 @@ export function Accounts({ me }: { me: Me }) {
                     {item.deleted ? (
                       <Tag>已删除</Tag>
                     ) : item.disabled ? (
-                      <Tag tone="bad">已停用</Tag>
+                      <Tag tone="bad">已锁定，登不进</Tag>
+                    ) : item.suspended ? (
+                      <Tag tone="bad">已停用，停止回复</Tag>
                     ) : item.minor ? (
                       <Tag tone="bad">自述未成年，已停止回复</Tag>
                     ) : (
@@ -75,10 +83,18 @@ export function Accounts({ me }: { me: Me }) {
                         <button
                           type="button"
                           onClick={() =>
+                            setAsking({ step: item.suspended ? 'unsuspend' : 'suspend', account: item.account })
+                          }
+                        >
+                          {item.suspended ? '启用' : '停用'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
                             setAsking({ step: item.disabled ? 'enable' : 'disable', account: item.account })
                           }
                         >
-                          {item.disabled ? '启用' : '停用'}
+                          {item.disabled ? '解除锁定' : '锁定'}
                         </button>
                         <button type="button" onClick={() => setAsking({ step: 'logout', account: item.account })}>
                           结束登录
@@ -113,10 +129,10 @@ export function Accounts({ me }: { me: Me }) {
       </p>
       {asking && (
         <Ask
-          title={`${steps[asking.step].title}${asking.step === 'disable' || asking.step === 'enable' ? ' ' : ''}${asking.account}`}
+          title={`${steps[asking.step].title}${asking.account}`}
           says={steps[asking.step].says}
           confirm={steps[asking.step].confirm}
-          danger={asking.step !== 'enable'}
+          danger={asking.step !== 'enable' && asking.step !== 'unsuspend'}
           close={close}
           errors={asking.step === 'password' ? { 409: '对方还没有同意现在的说明，不能重置。' } : {}}
           run={form =>

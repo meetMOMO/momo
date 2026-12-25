@@ -102,8 +102,10 @@ import { readAgent, saveAgent } from './agent.js';
 import { bearer, exchange, firstTokens, listLogins, phoneSession, renameLogin, stopLogin } from './logins.js';
 import {
   authorized,
+  cancelTurns,
   conversation,
   Denied,
+  haltedBy,
   openSession,
   read,
   Refused,
@@ -762,9 +764,9 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     return c.json(
       (await authorized(db, s, async (tx, a) => ({
         user: s.user,
+        stopped: a.minor_at ? ('minor' as const) : await haltedBy(tx, a),
         ...(server ? { agreed: (await agreedNotice(tx, s.user)) === signupNoticeVersion } : {}),
         ...(editableAgent ? { agent: await readAgent(tx, s.user) } : {}),
-        ...(a.minor_at ? { stopped: 'minor' as const } : {}),
         onboarding: onboardingState(a),
         // Where it was started, under the name that login has now, or had last.
         conversations: (
@@ -842,11 +844,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     const client = uuid.parse(c.req.param('client'));
     await authorized(db, s, async (tx, a) => {
       await conversation(tx, id);
-      const changed = await tx.execute(
-        sql`update turns set state='cancelled',lease_until=null where user_id=${a.user_id} and conversation_id=${id} and client_message_id=${client} and state in ('queued','processing','paused')`
-      );
-      if (!changed.rowCount) throw new Denied(409);
-      await tx.execute(sql`update conversations set revision=revision+1 where id=${id} and user_id=${a.user_id}`);
+      if (!(await cancelTurns(tx, a.user_id, id, client))) throw new Denied(409);
     });
     wake(s.user);
     return c.body(null, 204);

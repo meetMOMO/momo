@@ -63,11 +63,14 @@ export const accounts = pgTable(
     memoryHintAt: instant('memory_hint_at'),
     // Null for accounts from before 0019 (MOMO-US-502).
     createdAt: instant('created_at').defaultNow(),
-    // An operator closed it for now. Nothing is deleted, and nobody gets in or gets a reply.
+    // An operator locked it, because somebody else may have the password. Nothing is deleted, and nobody gets in.
     disabledAt: instant('disabled_at'),
     // The user said they are under 18 (MOMO-US-013 AC6). No reply is written from then on, and everything else goes on
     // working. Only the answer to an appeal clears it. Deleting the message does not.
-    minorAt: instant('minor_at')
+    minorAt: instant('minor_at'),
+    // An operator stopped the replies (MOMO-US-510). Everything else goes on working: login, history, export, deletion
+    // and complaints. An operator clears it.
+    suspendedAt: instant('suspended_at')
   },
   t => [
     isolation(),

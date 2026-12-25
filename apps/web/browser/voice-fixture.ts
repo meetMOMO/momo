@@ -82,6 +82,8 @@ export async function setup(
     postConversations: [] as string[],
     replies: [] as any[],
     reply: '已接收',
+    // The server takes what was said for a goodbye (MOMO-US-015).
+    leaving: false,
     transcribe: async (index: number, data: Buffer) => ({ json: { text: data.length ? '第' + index + '段' : '' } }),
     accepted: true,
     acknowledgement: undefined as Promise<void> | undefined,
@@ -260,7 +262,8 @@ export async function setup(
           conversation,
           reply_id: 'r' + state.posts.length,
           reply: state.reply,
-          kind: 'normal'
+          kind: 'normal',
+          ...(state.leaving ? { leaving: true } : {})
         });
       await state.acknowledgement;
       return route.fulfill({ status: 202, json: { id: 't' + state.posts.length, state: 'queued' } });

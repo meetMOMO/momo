@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { signupNoticeVersion } from '@meetmomo/momo-contract';
-import type { AgentProfile, Channels, Reply, Voices } from '@meetmomo/momo-contract';
+import type { AgentProfile, Channels, Conversations, Reply, Voices } from '@meetmomo/momo-contract';
 
 // Two seconds of nothing, long enough to be seen playing.
 const silence = Buffer.alloc(44 + 2 * 48_000);
@@ -43,8 +43,8 @@ export async function mockServer(page: Page) {
     // Who can read along, whether the current notice was agreed to, and the way in with a temporary password or a code.
     staff: false,
     agreed: true,
-    // The user said they are under 18, so every message is answered with the notice (MOMO-US-013 AC6).
-    stopped: false,
+    // Why every message is answered with a notice only (MOMO-US-013 AC6, 510).
+    stopped: undefined as Conversations['stopped'],
     filed: [] as Record<string, unknown>[],
     temporary: false,
     recoveryCode: undefined as string | undefined,
@@ -125,7 +125,7 @@ export async function mockServer(page: Page) {
         return json({
           user,
           agreed: state.agreed,
-          ...(state.stopped ? { stopped: 'minor' } : {}),
+          ...(state.stopped ? { stopped: state.stopped } : {}),
           agent: state.agent,
           onboarding: state.onboarding,
           conversations: state.conversations
@@ -155,8 +155,8 @@ export async function mockServer(page: Page) {
           reply_id: `10000000-0000-4000-8000-00000000000${state.replies.length + 1}`,
           client_message_id: body.client_message_id,
           input: body.input,
-          reply: state.stopped ? '你说过自己未满 18 岁。' : '我在听。',
-          kind: state.stopped ? 'minor' : 'normal'
+          reply: state.stopped === 'minor' ? '你说过自己未满 18 岁。' : state.stopped ? '现在不回复。' : '我在听。',
+          kind: state.stopped === 'minor' ? 'minor' : state.stopped ? 'safe' : 'normal'
         });
         return json({ state: 'completed' }, 202);
       }

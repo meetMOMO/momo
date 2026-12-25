@@ -1,11 +1,20 @@
 import { setTimeout as delay } from 'node:timers/promises';
+import { endsCall } from '@meetmomo/momo-core';
 import { sql, type Transaction } from '@meetmomo/momo-database';
 import type { Kind } from '@meetmomo/momo-contract';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
 import { requireAdmission, type Engine } from '../chat/engine.js';
 import { hear, hearsWith } from '../chat/local-voice.js';
 import { mayGoOn, streamAudio, ticket } from '../chat/speech.js';
-import { authorized, conversation, Denied, startConversation, type Limits, type Session } from '../chat/store.js';
+import {
+  authorized,
+  cancelTurns,
+  conversation,
+  Denied,
+  startConversation,
+  type Limits,
+  type Session
+} from '../chat/store.js';
 import { submitTurn } from '../chat/submit.js';
 import { watchClaim } from '../chat/watchdog.js';
 import { maxSpeechSamples, speechDetector } from './detector.js';
@@ -81,6 +90,9 @@ const maxWaiting = 3;
 const stalledMs = 2000;
 // How long something without a recording stays on the screen before the answer replaces it.
 const readMs = 3000;
+// The last words are still on their way through the other side's buffer when the call ends.
+const farewellMs = 400;
+const lastWordsMs = 10_000;
 const wake = Symbol('wake');
 
 export type Call = ReturnType<typeof startCall>;
@@ -100,6 +112,8 @@ function startCall(
   let why: CallEnd | undefined;
   let mode: Listening | undefined;
   let speaking: AbortController | undefined;
+  // What is being said is an ordinary answer or what comes before one, and not help.
+  let ordinary = false;
   // Something can be heard right now. Before that, sound is only being fetched.
   let audible = false;
   // The detector heard a beginning and no end yet.
@@ -112,6 +126,11 @@ function startCall(
   let heldLength = 0;
   let waiting = 0;
   let queue = Promise.resolve();
+  let hearing: Promise<unknown> = Promise.resolve();
+  // The message that said “不聊了” or a goodbye (MOMO-US-015). The call ends after its answer.
+  let leaving: string | undefined;
+  // It was answered. What is still said is stored and checked, but only help gets an answer.
+  let closing = false;
   const read = opusReader();
   const write = opusWriter();
   const started = performance.now();
@@ -236,8 +255,19 @@ function startCall(
     waiting++;
     const message = crypto.randomUUID();
     underway.add(message);
+    const said = Math.round((samples.length / hearRate) * 1000);
+    // Heard at once and not only after the answer before it, which may be the one that is to stop.
+    const words = hearing.then(() => hear(engine, session, samples, ended.signal));
+    hearing = words.then(
+      text => {
+        if (leaving || !endsCall(text)) return;
+        leaving = message;
+        if (ordinary) interrupt();
+      },
+      () => {}
+    );
     queue = queue
-      .then(() => answer(message, samples))
+      .then(() => answer(message, words, said))
       .catch(error => {
         if (why) return;
         if (error instanceof Denied && error.status === 401) return end('login_ended');
@@ -249,13 +279,20 @@ function startCall(
         samples.fill(0);
         waiting--;
         lastSpeech = performance.now();
-        settle();
+        if (closing && !waiting) void hangUp();
+        else settle();
       });
   }
+  const overtaken = (message: string) => !!leaving && leaving !== message;
+  // Half a sentence is heard to its end first. It may be a call for help.
+  async function hangUp() {
+    await until(() => !begun || !!waiting, AbortSignal.any([ended.signal, AbortSignal.timeout(lastWordsMs)]));
+    if (closing && !waiting) end('hangup');
+  }
 
-  async function answer(message: string, samples: Float32Array<ArrayBuffer>) {
+  async function answer(message: string, words: Promise<string>, said: number) {
     if (why) return;
-    const times: Record<string, number> = { said: Math.round((samples.length / hearRate) * 1000) };
+    const times: Record<string, number> = { said };
     let since = performance.now();
     const lap = (name: string) => {
       const now = performance.now();
@@ -265,7 +302,7 @@ function startCall(
     sink?.state('thinking', message);
     let text: string;
     try {
-      text = await hear(engine, session, samples, ended.signal);
+      text = await words;
     } catch (error) {
       if (why || (error instanceof Denied && error.status === 401)) throw error;
       return sink?.problem(
@@ -280,28 +317,50 @@ function startCall(
     const shown = sink;
     sink?.heard(message, text);
     // The sentence is stored and looked at before anything else is said. It may be a call for help (MOMO-US-623).
-    const handled = await options.command?.(text);
+    const last = leaving === message;
+    const handled = last ? undefined : await options.command?.(text);
     const turn = handled ? undefined : await submit(message, text);
-    // The answer does not depend on it.
-    const opening = await options.opening?.(text).catch(() => undefined);
+    // The answer does not depend on it. Whoever is leaving is not kept with it, so it stays due.
+    const opening = last ? undefined : await options.opening?.(text).catch(() => undefined);
     if (handled) {
       if (await open(message, opening)) await say(message, handled);
       return;
     }
-    if (!turn) return sink?.problem('not_sent', message);
-    const reply = await settled(turn.id, turn.conversation);
+    if (!turn) {
+      sink?.problem('not_sent', message);
+      closing ||= last;
+      return;
+    }
+    const reply = await settled(message, turn.id, turn.conversation);
     if (why) return;
     lap('reply');
-    if (!reply) return sink?.problem('no_reply', message);
+    // Nobody waits for an answer to what was said before “不聊了”. Help is shown all the same.
+    if (overtaken(message) && (!reply || reply.kind === 'normal')) return;
+    if (!reply) {
+      sink?.problem('no_reply', message);
+      closing ||= last;
+      return;
+    }
     // Whoever lost the connection for a moment still gets the answer.
     await until(() => !!sink);
     if (!shown) sink?.heard(message, text);
     sink?.replied(message, reply);
     // Help comes first. What else was due stays due.
     if (reply.kind === 'normal' && !(await open(message, opening))) return;
-    await speak(message, reply, () => lap('voice'));
+    let spoken = false;
+    await speak(message, reply, () => {
+      spoken = true;
+      lap('voice');
+    });
     // Durations only. Who spoke and what was said stay out of it.
     logger.info('voice_turn', times);
+    if (reply.kind === 'crisis' || reply.kind === 'other') {
+      // The goodbye, or what came after it, was a call for help. Nobody is cut off then.
+      if (last || closing) [leaving, closing] = [undefined, false];
+    } else if (last) {
+      await delay(spoken ? farewellMs : readMs, undefined, { signal: ended.signal }).catch(() => {});
+      closing = true;
+    }
   }
 
   async function place(): Promise<{ id: string; limits?: Limits }> {
@@ -339,7 +398,7 @@ function startCall(
       }
     }
   }
-  async function settled(id: string, conversationId: string): Promise<Replied | undefined> {
+  async function settled(message: string, id: string, conversationId: string): Promise<Replied | undefined> {
     const key = `${session.user}/${conversationId}`;
     let change = Promise.withResolvers<typeof wake>();
     const signal = () => change.resolve(wake);
@@ -369,6 +428,8 @@ function startCall(
           if (turn?.state === 'committed')
             return { id: turn.reply_id, text: turn.reply, kind: turn.kind, tone: turn.reply_tone };
           if (!turn || (turn.state !== 'queued' && turn.state !== 'processing')) return;
+          if (overtaken(message) && turn.kind === 'normal')
+            return void (await authorized(db, session, tx => cancelTurns(tx, session.user, conversationId, message)));
         } catch (error) {
           // A database that does not answer for a moment says nothing about the reply, which may be a call for help.
           if (error instanceof Denied) throw error;
@@ -424,7 +485,7 @@ function startCall(
   async function say(message: string, { text, audio }: Notice, more = false): Promise<Quiet | undefined> {
     if (audio) return play(message, text, null, () => wholeFile(audio), { more });
     await turnToSpeak();
-    if (why) return;
+    if (why || (more && overtaken(message))) return;
     // Shown for as long as nothing else is said.
     sink?.speaking(message, text, null);
     sink?.quiet(message, 'off', more);
@@ -440,8 +501,11 @@ function startCall(
     // Nothing is fetched, or paid for, that nobody may hear in the end.
     await turnToSpeak();
     if (why) return;
+    const plain = more || !!allowed;
+    if (plain && overtaken(message)) return;
     const stop = new AbortController();
     speaking = stop;
+    ordinary = plain;
     const until = AbortSignal.any([stop.signal, ended.signal]);
     // Withdrawing the agreement or deleting the reply also stops what was already fetched.
     const watch = allowed && watchClaim(allowed, until, 1000);

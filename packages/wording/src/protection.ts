@@ -7,8 +7,9 @@ type Copy = {
   notice: string;
   entry: string;
   rest: { text: string; dismiss: string };
-  // Shown for as long as the replies are stopped because of what the user said about their age (AC6).
-  stopped: { text: string; appeal: string };
+  // Shown for as long as no replies are written: because of what the user said about their age (AC6), because an
+  // operator suspended the account, or because the whole service has paused (MOMO-US-510).
+  stopped: { minor: string; suspended: string; paused: string; appeal: string };
   panel: {
     title: string;
     intro: string;
@@ -48,7 +49,11 @@ const table: Record<UiLanguage, Copy> = {
       dismiss: '知道了'
     },
     stopped: {
-      text: '你说过自己未满 18 岁，Momo 只给成年人用，所以已停止生成新的回复。以前的聊天还能看，导出和删除也照常能用。',
+      minor:
+        '你说过自己未满 18 岁，Momo 只给成年人用，所以已停止生成新的回复。以前的聊天还能看，导出和删除也照常能用。',
+      suspended: '这个账号已停用，不再生成新的回复。以前的聊天还能看，导出、删除和申诉照常能用。',
+      paused:
+        'Momo 暂时停止回复，我们正在处理一个问题。以前的聊天还能看，导出、删除和投诉照常能用。有眼前的危险时，请立即联系当地紧急服务。',
       appeal: '弄错了，我要申诉'
     },
     panel: {
@@ -99,7 +104,12 @@ const table: Record<UiLanguage, Copy> = {
       dismiss: 'Got it'
     },
     stopped: {
-      text: 'You said you’re under 18. Momo is for adults only, so no new replies are written. You can still read your earlier chats, export and delete.',
+      minor:
+        'You said you’re under 18. Momo is for adults only, so no new replies are written. You can still read your earlier chats, export and delete.',
+      suspended:
+        'This account is suspended, so no new replies are written. You can still read your earlier chats, export, delete and appeal.',
+      paused:
+        'Momo has stopped replying for now while we fix a problem. You can still read your earlier chats, export, delete and file complaints. In immediate danger, contact emergency services now.',
       appeal: 'That’s wrong, appeal'
     },
     panel: {

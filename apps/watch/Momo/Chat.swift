@@ -59,9 +59,9 @@ struct Chat: View {
 
   @ViewBuilder private var composer: some View {
     VStack(alignment: .leading, spacing: 6) {
-      if session.account?.stopped == "minor" {
-        Text(words.stopped).font(.footnote)
-        Text(words.appeal).font(.footnote).foregroundStyle(.secondary)
+      if let stopped = session.account?.stopped.map(words.stopped) {
+        Text(stopped.text).font(.footnote)
+        if stopped.appeal { Text(words.appeal).font(.footnote).foregroundStyle(.secondary) }
       }
       if conversation.dataVersion != nil {
         Problem(text: problem)
@@ -82,7 +82,8 @@ struct Chat: View {
     session.active()
     Task {
       await conversation.send()
-      if session.account?.stopped == nil { try? await session.reload() }
+      // This message may have stopped the replies, or they are written again.
+      try? await session.reload()
     }
   }
 }

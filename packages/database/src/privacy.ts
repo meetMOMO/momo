@@ -311,7 +311,7 @@ export async function erase(
     await tx.execute(sql`delete from relations where user_id=${a.user_id}`);
     await tx.execute(sql`delete from emotion_changes where user_id=${a.user_id}`);
     await tx.execute(
-      sql`update accounts set deleted_at=clock_timestamp(),memory=false,reflection=false,events=false,people=false,traits=false,memory_version=memory_version+1,speech=false,speech_target=null,speech_version=speech_version+1,greeting=false,greeting_version=greeting_version+1,greeting_start=null,region='unknown',timezone=null,last_input=null,paused_at=null,minor_at=null,onboarding=null,onboarding_at=null,memory_hint_at=null where user_id=${a.user_id}`
+      sql`update accounts set deleted_at=clock_timestamp(),memory=false,reflection=false,events=false,people=false,traits=false,memory_version=memory_version+1,speech=false,speech_target=null,speech_version=speech_version+1,greeting=false,greeting_version=greeting_version+1,greeting_start=null,region='unknown',timezone=null,last_input=null,paused_at=null,minor_at=null,suspended_at=null,onboarding=null,onboarding_at=null,memory_hint_at=null where user_id=${a.user_id}`
     );
   }
   return { id, proof };
@@ -385,9 +385,19 @@ export async function buildExport(tx: Transaction, id: string, at: Date) {
   const feedback = await exportFeedback(tx);
   // What they told us to open the account, and what they agreed to (MOMO-US-404).
   const registration = await exportRegistration(tx);
-  // Whether the replies stopped because of what they said about their age (MOMO-US-013).
-  const [account] = (await tx.execute<{ minor_at: string | null }>(sql`select minor_at from accounts limit 1`)).rows;
-  const stopped = account?.minor_at ? { reason: 'minor', since: new Date(account.minor_at).toISOString() } : null;
+  // Whether the replies stopped because of what they said about their age (MOMO-US-013), or an operator stopped them
+  // (MOMO-US-510).
+  const [account] = (
+    await tx.execute<{ minor_at: string | null; suspended_at: string | null }>(
+      sql`select minor_at,suspended_at from accounts limit 1`
+    )
+  ).rows;
+  const since = (reason: string, at: string) => ({ reason, since: new Date(at).toISOString() });
+  const stopped = account?.minor_at
+    ? since('minor', account.minor_at)
+    : account?.suspended_at
+      ? since('suspended', account.suspended_at)
+      : null;
   // Every reply says on its own that an AI wrote it, so a reply copied out of the file keeps the mark (013 AC2).
   const marked = turns.rows.map(turn => ({ ...turn, reply_ai_generated: true }));
   await tx.execute(

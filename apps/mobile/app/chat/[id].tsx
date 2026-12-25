@@ -16,7 +16,13 @@ import {
   type ScrollView
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import type { Channels, OnboardingHintResult, PendingTurn, Reply } from '@meetmomo/momo-contract';
+import {
+  stopAppeals,
+  type Channels,
+  type OnboardingHintResult,
+  type PendingTurn,
+  type Reply
+} from '@meetmomo/momo-contract';
 import { active, client, dial, drafts, reloadAccount, useApp, visited } from '../../src/app.ts';
 import { openConversation } from '../../src/conversation.ts';
 import type { Marks } from '../../src/events.ts';
@@ -189,17 +195,19 @@ export default function Chat() {
       <View
         style={[styles.composer, { borderColor: colors.line, backgroundColor: colors.surface, paddingBottom: below }]}
       >
-        {account?.stopped === 'minor' && (
+        {account?.stopped && (
           <View style={styles.block}>
             <Words {...inPlace} kind="note" accessibilityLiveRegion="polite">
-              {protection.stopped.text}
+              {protection.stopped[account.stopped] ?? protection.stopped.paused}
             </Words>
-            <Button
-              {...inPlace}
-              kind="plain"
-              label={protection.stopped.appeal}
-              onPress={() => router.push('/settings/help')}
-            />
+            {stopAppeals[account.stopped] && (
+              <Button
+                {...inPlace}
+                kind="plain"
+                label={protection.stopped.appeal}
+                onPress={() => router.push('/settings/help')}
+              />
+            )}
           </View>
         )}
         {hint && (

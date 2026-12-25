@@ -64,7 +64,20 @@
       "text": "你已经连续使用 {hours} 小时了，休息一下吧：站起来走走、喝点水，也可以和身边的人聊聊。对话和没发出的草稿都还在，想继续也可以。",
       "dismiss": "知道了"
     },
-    "stopped": "你说过自己未满 18 岁，Momo 只给成年人用，所以已停止生成新的回复。以前的聊天还能看，导出和删除也照常能用。",
+    "stopped": {
+      "minor": {
+        "text": "你说过自己未满 18 岁，Momo 只给成年人用，所以已停止生成新的回复。以前的聊天还能看，导出和删除也照常能用。",
+        "appeal": true
+      },
+      "suspended": {
+        "text": "这个账号已停用，不再生成新的回复。以前的聊天还能看，导出、删除和申诉照常能用。",
+        "appeal": true
+      },
+      "paused": {
+        "text": "Momo 暂时停止回复，我们正在处理一个问题。以前的聊天还能看，导出、删除和投诉照常能用。有眼前的危险时，请立即联系当地紧急服务。",
+        "appeal": false
+      }
+    },
     "unsaved": "这类信息不会被保存。以后需要时，请再告诉我一次。",
     "unsent": "没发出去，字还在下面。再点一次发送，不会发成两条。",
     "reconnecting": "网络断了，正在重连…",
@@ -145,7 +158,20 @@
       "text": "You’ve been chatting for {hours} hours. Time for a break: stand up, have some water, maybe talk with someone near you. Your conversation and unsent draft are still here if you want to continue.",
       "dismiss": "Got it"
     },
-    "stopped": "You said you’re under 18. Momo is for adults only, so no new replies are written. You can still read your earlier chats, export and delete.",
+    "stopped": {
+      "minor": {
+        "text": "You said you’re under 18. Momo is for adults only, so no new replies are written. You can still read your earlier chats, export and delete.",
+        "appeal": true
+      },
+      "suspended": {
+        "text": "This account is suspended, so no new replies are written. You can still read your earlier chats, export, delete and appeal.",
+        "appeal": true
+      },
+      "paused": {
+        "text": "Momo has stopped replying for now while we fix a problem. You can still read your earlier chats, export, delete and file complaints. In immediate danger, contact emergency services now.",
+        "appeal": false
+      }
+    },
     "unsaved": "This kind of information is not saved. If it matters later, please tell me again.",
     "unsent": "Not sent. Your text is still below. Tap Send again, it will not be sent twice.",
     "reconnecting": "Connection lost. Reconnecting…",

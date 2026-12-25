@@ -9,6 +9,7 @@ import {
   uiWording,
   watchNotice
 } from '../../packages/wording/dist/index.js';
+import { stopAppeals } from '../../packages/contract/dist/index.js';
 import { appCopy } from '../mobile/src/copy.ts';
 
 // What the watch says (MOMO-US-606). The page and the phone say most of it too, so it is written down once, in
@@ -72,7 +73,10 @@ export function watchWording() {
         clients: devicesCopy[language].clients,
         from: phone.from('{name}'),
         rest: protection.rest,
-        stopped: protection.stopped.text,
+        // Why no replies are written (MOMO-US-013, 510), and whether that can be appealed.
+        stopped: Object.fromEntries(
+          Object.entries(stopAppeals).map(([why, about]) => [why, { text: protection.stopped[why], appeal: !!about }])
+        ),
         unsaved: ui.unsavedNotice,
         unsent: phone.unsent,
         reconnecting: phone.reconnecting,

@@ -7,16 +7,21 @@ public struct Wording: Decodable, Sendable {
   public struct Titled: Decodable, Sendable { public let title, text: String }
   public struct Receivers: Decodable, Sendable { public let title, reply, speech, more: String }
   public struct Rest: Decodable, Sendable { public let text, dismiss: String }
+  public struct Stopped: Decodable, Sendable {
+    public let text: String
+    public let appeal: Bool
+  }
 
   public let account, password, login, loginIntro, say, elsewhere, skip, agree, appeal, recheck, resume, speak, quiet,
     logout: String
-  public let expired, from, stopped, unsaved, unsent, reconnecting, removed, settings, retry, version: String
+  public let expired, from, unsaved, unsent, reconnecting, removed, settings, retry, version: String
   public let conversations, newConversation, empty, sending, processing, paused, stop: String
   public let outdated: Titled
   public let receivers: Receivers
   public let rest: Rest
   let notice: Notice
   let failures, services, clients: [String: String]
+  let stopped: [String: Stopped]
 
   public static let current = load(Locale.preferredLanguages.first ?? "en")
   static func load(_ language: String) -> Wording {
@@ -34,6 +39,8 @@ public struct Wording: Decodable, Sendable {
   public func failed(_ failure: Failure) -> String {
     failures[failure.code] ?? failures[failure.retry ? "busy" : "refused"]!
   }
+  /// Why no replies are written (MOMO-US-013, 510). A reason this app does not know yet counts as a pause.
+  public func stopped(_ reason: String) -> Stopped { stopped[reason] ?? stopped["paused"]! }
   /// Who receives what is written, as the server says right now (MOMO-US-613).
   public func receivers(_ available: Channels.Available) -> [String] {
     func line(_ text: String, _ service: String?) -> String? {

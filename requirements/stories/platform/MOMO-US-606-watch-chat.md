@@ -37,6 +37,7 @@ signoff: [3, 4, 5, 6]
 
 - 按[决策 D-36](../../decisions.md#d-36-手表单独写电脑用能安装的网页)用 SwiftUI 写，放在 `apps/watch`。聊天、登录和重发的逻辑在 `Core` 包里，可以在 Mac 上直接测。
 - 文案由 `node apps/watch/wording.mjs` 从手机和网页共用的文案生成，[测试](../../../apps/mobile/tests/watch.spec.ts)核对两边一致，也核对版本号和手机 App 相同。
+- 停止回复的说明和手机一样按原因区分，见[停用时保留用户权利 510](../admin/MOMO-US-510-keep-rights.md)。手表上不能申诉，只提示去手机或网页。
 - 手表上不维持长连接。等回复时每秒取一次，等久了放慢，平时 15 秒一次。
 - 构建办法见[构建说明](../../../docs/watch-app.md)。
 

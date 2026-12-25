@@ -266,6 +266,10 @@ export const complaintRequest = z.strictObject({
     .max(2000)
     .refine(text => !/\0/.test(text))
 });
+// Which category an appeal against stopped replies takes, by the reason `GET /conversations` gives (MOMO-US-013 AC6,
+// 510). Nobody decides about one user when the whole service has paused.
+export const stopAppeals = { minor: 'age', suspended: 'account', paused: undefined } as const;
+export type StopReason = keyof typeof stopAppeals;
 export type ComplaintKind = (typeof complaintKinds)[number];
 export type ComplaintCategory = (typeof complaintCategories)[number];
 export type ComplaintRequest = z.input<typeof complaintRequest>;

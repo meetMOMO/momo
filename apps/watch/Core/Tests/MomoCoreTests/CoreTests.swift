@@ -167,6 +167,16 @@ private let origin = URL(string: "https://momo.example.com")!
     }
   }
 
+  @Test func `停止回复时说清原因，能申诉的才提申诉，不认识的原因当作暂停`() {
+    for language in ["zh-CN", "en"] {
+      let words = Wording.load(language)
+      let reasons = ["minor", "suspended", "paused"].map(words.stopped)
+      #expect(Set(reasons.map(\.text)).count == 3)
+      #expect(reasons.map(\.appeal) == [true, true, false])
+      #expect(words.stopped("new one").text == reasons[2].text)
+    }
+  }
+
   @Test func `两种写法的时间都认得`() {
     let time = Date(timeIntervalSince1970: 1_798_185_600)
     for text in ["2026-12-25T08:00:00.000Z", "2026-12-25 08:00:00+00", "2026-12-25 08:00:00.91185+00", "2026-12-25 16:00:00.5+08"] {

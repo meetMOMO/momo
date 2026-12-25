@@ -93,10 +93,10 @@ export const recoveryCode = z.object({
 export const conversations = z.object({
   user: z.string(),
   agreed: z.boolean().optional().meta({ description: 'false 时还没有同意现在的说明，先请用户看过并同意，才能发消息' }),
-  // Why no replies are written for this account, if they are not (MOMO-US-013 AC6). Everything else goes on working.
-  stopped: z.literal('minor').optional().meta({
+  // Why no replies are written now, if they are not (MOMO-US-013 AC6, 510). Everything else goes on working.
+  stopped: z.enum(['minor', 'suspended', 'paused']).optional().meta({
     description:
-      'minor：用户说过自己未满 18 岁，不再生成回复。查看、导出、删除和投诉照常。显示说明和申诉入口，申诉用 POST /complaints，kind 是 appeal，category 是 age'
+      '现在不生成回复的原因。查看、导出、删除和投诉照常，显示说明。minor：用户说过自己未满 18 岁。suspended：工作人员停用了这个账号。这两种要显示申诉入口，申诉用 POST /complaints，kind 是 appeal，category 分别是 age 和 account。paused：整个服务暂停回复，恢复后自动消失。以后会增加新的原因，不认识的当作 paused'
   }),
   agent: agentProfile.optional(),
   onboarding: z.enum(['pending', 'skipped', 'done']),
@@ -130,7 +130,9 @@ export const reply = z.object({
   // sent. Computed when the history is read, never stored. The page tells the user once per conversation.
   unsaved: yes.optional().meta({ description: '这条消息里有不会记住的内容，每个会话提醒用户一次就够' }),
   // MOMO-US-115: what this reply says it kept, so the page can lead to it. Gone once that is forgotten.
-  noted: z.array(id).optional().meta({ description: '这条回复按用户的要求记下的事，编号对应 /memory 里的 notes' })
+  noted: z.array(id).optional().meta({ description: '这条回复按用户的要求记下的事，编号对应 /memory 里的 notes' }),
+  // MOMO-US-015: worked out from the message on every read, never stored.
+  leaving: yes.optional().meta({ description: '用户在这条消息里说了不聊或道别。正在连续收音的页面收到后停止收音' })
 });
 export const pendingTurn = z.object({ client_message_id: id, state: z.string(), input: z.string() });
 export const history = z.object({

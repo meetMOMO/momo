@@ -108,7 +108,7 @@ export const voiceProblems = {
   speech_failed: { retry: false, meaning: '念到一半出错了。文字照常显示' }
 } as const satisfies VoiceErrors;
 export const voiceEnds = {
-  hangup: { retry: false, meaning: '用户挂断了' },
+  hangup: { retry: false, meaning: '用户挂断了，或者说了「不聊了」「再见」这类话' },
   elsewhere: { retry: false, meaning: '同一个账号在另一台设备上接通了' },
   idle: { retry: false, meaning: '两分钟没有人说话，自动挂断' },
   call_ended: { retry: false, meaning: '断开太久，原来的通话已经挂断。请用户重新接通，不要自己开始录音' },

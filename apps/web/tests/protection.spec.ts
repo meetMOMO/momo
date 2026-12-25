@@ -54,15 +54,22 @@ test('AC3 · the reminder names the hours, offers a way on, and says the draft i
   expect(protectionCopy.en.rest.text).toMatch(/draft/);
 });
 
-test('AC6 · while the replies are stopped the page says why, what still works and how to appeal', () => {
+test('AC6, 510.5 · while the replies are stopped the page says why, what still works and how to appeal', () => {
   for (const language of languages) {
-    const html = renderToStaticMarkup(createElement(StoppedNotice, { language, appeal: () => {} }));
-    expect(html).toContain('role="status"');
-    expect(html).toContain(protectionCopy[language].stopped.text);
-    expect(html).toContain(protectionCopy[language].stopped.appeal);
+    const copy = protectionCopy[language].stopped;
+    for (const reason of ['minor', 'suspended', 'paused'] as const) {
+      const html = renderToStaticMarkup(createElement(StoppedNotice, { language, reason, appeal: () => {} }));
+      expect(html).toContain('role="status"');
+      expect(html).toContain(copy[reason]);
+      // Nobody decides about one user when everybody waits.
+      expect(html.includes(copy.appeal)).toBe(reason !== 'paused');
+    }
   }
-  expect(protectionCopy['zh-CN'].stopped.text).toMatch(/未满 18 岁.*停止.*导出和删除/);
-  expect(protectionCopy.en.stopped.text).toMatch(/under 18.*no new replies.*export and delete/);
+  const { stopped } = protectionCopy['zh-CN'];
+  expect(stopped.minor).toMatch(/未满 18 岁.*停止.*导出和删除/);
+  expect(stopped.suspended).toMatch(/已停用.*导出、删除和申诉/);
+  expect(stopped.paused).toMatch(/暂时停止.*导出、删除和投诉.*紧急服务/);
+  expect(protectionCopy.en.stopped.minor).toMatch(/under 18.*no new replies.*export and delete/);
 });
 
 test('AC5 · the panel promises no more than the parameters, and says plainly when nobody is on duty', () => {

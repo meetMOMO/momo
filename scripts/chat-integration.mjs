@@ -12,7 +12,7 @@ try {
   compose('run', '--no-deps', '--rm', 'migrate');
   // The console shows switches, usage and cases of everybody, so each of its suites gets a database that the suites
   // before it have not used. Copied now, while nothing is connected to the original.
-  const consoleSuites = ['console', 'cases', 'restore', 'replay', 'memory'];
+  const consoleSuites = ['console', 'cases', 'restore', 'replay', 'memory', 'rights'];
   for (const suite of consoleSuites)
     compose(
       'exec',
