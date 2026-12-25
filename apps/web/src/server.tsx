@@ -1,3 +1,4 @@
+import './no-eval';
 // The entry of the server build (MOMO-US-401): the real chat and a "page not found" screen. The dashboard, the
 // labelling redirect and the developer header of main.tsx are not imported, so they are not in the bundle.
 import { createRoot } from 'react-dom/client';
