@@ -45,6 +45,11 @@ try {
     'TEST_OPERATOR_URL=postgres://momo_migrate:local-migrate@postgres/momo',
     '-e',
     'TEST_WORKER_URL=postgres://momo_worker:local-worker@postgres/momo',
+    // The templates the owner fills in are not in the image.
+    ...['oncall', 'evaluation'].flatMap(name => [
+      '-v',
+      `${join(root, `deploy/server/${name}.example.json`)}:/momo/deploy/server/${name}.example.json:ro`
+    ]),
     'api',
     'node',
     '--test',

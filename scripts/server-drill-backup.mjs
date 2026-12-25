@@ -326,13 +326,15 @@ export async function backupDrill({ version }) {
   // Killed halfway, a restore leaves this behind. Its name is newer than the deletion, the backup in it is not.
   sql('create database momo_restore_20991231t000000z');
   assert.match(momo('deletion', 'finish', all.id).stderr, /momo_restore_20991231t000000z（没做完的恢复留下的/);
+  // So a backup made right after the deletion would never do. Two seconds more, for what the command rounds up.
+  const past = "select now() > max(created_at) + interval '62 seconds' from deletions";
+  await until(() => sql(past) === 't', 90, 'the minute after the deletion did not pass');
   works('backup', 'daily');
   assert.equal(sql("select count(*) from pg_database where datname like 'momo\\_restore\\_%'"), '0');
   for (const names of [backups(), there()]) assert.ok(!names.some(name => name.startsWith('20261201')), names.join());
   assert.match(momo('deletion', 'finish', all.id).stderr, /认不出的文件[\s\S]*copied-by-hand\.dump/);
   unlinkSync(join(far, 'copied-by-hand.dump'));
-  // Nothing on the way was made before the deletion by less than a minute, or this drill has to wait for one.
-  await until(() => momo('deletion', 'finish', all.id).status === 0, 90, 'the backup step could not be ended');
+  works('deletion', 'finish', all.id);
   const ended = await all.progress();
   assert.deepEqual([ended.backup, ended.complete, ended.retained], ['done', true, ['external']]);
   assert.equal(momo('deletion', 'finish', all.id).status, 1);

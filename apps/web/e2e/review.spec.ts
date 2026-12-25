@@ -30,7 +30,8 @@ async function downloadJson(page?, button?, name?) {
 for (const code of ['A', 'B'])
   test(`文本盲评 ${code} · 两个 Beta 关闭也能独立完成、撤销和下载`, async ({ page }) => {
     const requests = [];
-    page.on('request', request => requests.push(request.url()));
+    // WebKit also counts what the page makes itself and keeps in memory.
+    page.on('request', request => /^(?:blob|data):/.test(request.url()) || requests.push(request.url()));
     const pack = {
       ...fixture,
       code,
