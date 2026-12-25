@@ -20,11 +20,13 @@ await laboratory(async ({ start, psql, compose, docker }) => {
         page.setDefaultTimeout(10000);
         const text = name => page.getByText(name, { exact: true });
         const button = name => page.getByRole('button', { name, exact: true });
+        // The menu of a narrow window has the same words, so only the heading of the section is meant.
+        const memory = page.getByRole('heading', { name: '记忆与数据', exact: true });
         await page.goto('/chat');
         await page.getByLabel('测试账号').selectOption(user);
         await page.getByLabel('测试口令').fill(`local-${suffix}`);
         await button('登录').click();
-        await text('记忆与数据').click();
+        await memory.click();
         await page.getByRole('complementary', { name: '记忆与设计' }).getByLabel('允许长期记忆').click();
         await page.locator('input[type=checkbox]:checked').first().waitFor();
         await button('新建会话').click();
@@ -37,7 +39,7 @@ await laboratory(async ({ start, psql, compose, docker }) => {
         const other = await page.context().newPage();
         await other.goto(page.url());
         await other.locator('article[data-reply-id]').waitFor();
-        await text('记忆与数据').click();
+        await memory.click();
         await text('居住地 · 苏州').first().waitFor();
         // Take a real pre-deletion snapshot, which stays confined to the project's private container.
         const archive = `/tmp/${key}.dump`;
