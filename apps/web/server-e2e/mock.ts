@@ -43,6 +43,9 @@ export async function mockServer(page: Page) {
     // Who can read along, whether the current notice was agreed to, and the way in with a temporary password or a code.
     staff: false,
     agreed: true,
+    // The user said they are under 18, so every message is answered with the notice (MOMO-US-013 AC6).
+    stopped: false,
+    filed: [] as Record<string, unknown>[],
     temporary: false,
     recoveryCode: undefined as string | undefined,
     complaints: [] as Record<string, unknown>[],
@@ -122,6 +125,7 @@ export async function mockServer(page: Page) {
         return json({
           user,
           agreed: state.agreed,
+          ...(state.stopped ? { stopped: 'minor' } : {}),
           agent: state.agent,
           onboarding: state.onboarding,
           conversations: state.conversations
@@ -151,8 +155,8 @@ export async function mockServer(page: Page) {
           reply_id: `10000000-0000-4000-8000-00000000000${state.replies.length + 1}`,
           client_message_id: body.client_message_id,
           input: body.input,
-          reply: '我在听。',
-          kind: 'normal'
+          reply: state.stopped ? '你说过自己未满 18 岁。' : '我在听。',
+          kind: state.stopped ? 'minor' : 'normal'
         });
         return json({ state: 'completed' }, 202);
       }
@@ -210,6 +214,10 @@ export async function mockServer(page: Page) {
           about: { facts: [], events: [], habits: [], people: [], traits: [] }
         });
       if (call === 'GET /complaints') return json(state.complaints);
+      if (call === 'POST /complaints') {
+        state.filed.push(request.postDataJSON());
+        return json({ id: '40000000-0000-4000-8000-000000000001', due_at: '2026-12-28T02:00:00Z', days: 3 }, 201);
+      }
       if (call === 'POST /deletions/preview')
         return json({
           key: 'all',

@@ -21,12 +21,15 @@ const date = (iso: string, language: UiLanguage) => new Date(iso).toLocaleDateSt
 
 export function ProtectionPanel({
   language,
+  stopped,
   expire,
   close,
   logout,
   deleteData
 }: {
   language: UiLanguage;
+  // The replies are stopped, so an appeal against that is what the panel starts with (AC6).
+  stopped: boolean;
   expire: () => void;
   close: () => void;
   logout: () => void;
@@ -34,8 +37,8 @@ export function ProtectionPanel({
 }) {
   const text = protectionCopy[language].panel;
   const dialog = useRef<HTMLDialogElement>(null);
-  const [kind, setKind] = useState<ComplaintKind>('complaint');
-  const [category, setCategory] = useState<ComplaintCategory>('content');
+  const [kind, setKind] = useState<ComplaintKind>(stopped ? 'appeal' : 'complaint');
+  const [category, setCategory] = useState<ComplaintCategory>(stopped ? 'age' : 'content');
   const [body, setBody] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<keyof typeof text.errors>();
@@ -127,11 +130,13 @@ export function ProtectionPanel({
               value={category}
               onChange={e => setCategory(e.target.value as ComplaintCategory)}
             >
-              {complaintCategories.map(value => (
-                <option key={value} value={value}>
-                  {text.categories[value]}
-                </option>
-              ))}
+              {complaintCategories
+                .filter(value => value !== 'age' || stopped)
+                .map(value => (
+                  <option key={value} value={value}>
+                    {text.categories[value]}
+                  </option>
+                ))}
             </select>
           </label>
           <label className="agent-field">

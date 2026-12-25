@@ -19,7 +19,7 @@ import { openConversation } from '../../src/conversation.ts';
 import type { Marks } from '../../src/events.ts';
 import { Feedback } from '../../src/feedback.tsx';
 import { phoneParts } from '../../src/phones.ts';
-import { failed, memory, noticeFor, onboarding, own, ui } from '../../src/text.ts';
+import { failed, memory, noticeFor, onboarding, own, protection, ui } from '../../src/text.ts';
 import { Button, Page, useColors, useLoaded, Waiting, Words } from '../../src/ui.tsx';
 
 type Item = { key: string; reply?: Reply; pending?: PendingTurn; unsaved?: boolean };
@@ -170,6 +170,14 @@ export default function Chat() {
           { borderColor: colors.line, backgroundColor: colors.surface, paddingBottom: Math.max(bottom, 10) }
         ]}
       >
+        {account?.stopped === 'minor' && (
+          <View style={styles.block}>
+            <Words kind="note" accessibilityLiveRegion="polite">
+              {protection.stopped.text}
+            </Words>
+            <Button kind="plain" label={protection.stopped.appeal} onPress={() => router.push('/settings/help')} />
+          </View>
+        )}
         {hint && (
           <View style={styles.block}>
             <Words kind="note">{onboarding.hint.text}</Words>
