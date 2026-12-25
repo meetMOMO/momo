@@ -663,3 +663,21 @@
 | [MOMO-US-625 AC#3](stories/platform/MOMO-US-625-device-controls.md#验收标准) | 都不执行。只会调用音量和亮度 | ⚠️（须签字） |
 | [MOMO-US-625 AC#4](stories/platform/MOMO-US-625-device-controls.md#验收标准) | 说明文字不进入模型，回复不受影响 | ⚠️（须签字） |
 | [MOMO-US-625 AC#5](stories/platform/MOMO-US-625-device-controls.md#验收标准) | 3 秒内（暂定）说没调成，继续聊天，不反复重试 | ⚠️ |
+
+## MOMO-EPIC-012
+
+[在手表和电脑上接着聊](epics/MOMO-EPIC-012.md)
+
+| 验收项 | 预期结果 | 验收 |
+| --- | --- | --- |
+| [MOMO-US-606 AC#1](stories/platform/MOMO-US-606-watch-chat.md#验收标准) | 三句都有回复，网页上是同一份，写着来自 Apple Watch。中文和英文界面都正常 | ⚠️ |
+| [MOMO-US-606 AC#2](stories/platform/MOMO-US-606-watch-chat.md#验收标准) | 没发出去的字还在。发出去的只有一条，不确定时先核对再提示 | ⚠️ |
+| [MOMO-US-606 AC#3](stories/platform/MOMO-US-606-watch-chat.md#验收标准) | 令牌和没发出去的一句只在系统的安全存储里，聊天内容不存。放下手腕后看不到聊天。退出后什么都不留 | ⚠️（须签字） |
+| [MOMO-US-606 AC#4](stories/platform/MOMO-US-606-watch-chat.md#验收标准) | 显示和网页相同的求助提示，电话号码点一下就能拨 | ⚠️（须签字） |
+| [MOMO-US-606 AC#5](stories/platform/MOMO-US-606-watch-chat.md#验收标准) | 一直写着对面是 AI。先看到内容会发给谁，选了才能开始聊，默认什么都不记。满 2 小时提醒休息 | ⚠️（须签字） |
+| [MOMO-US-606 AC#6](stories/platform/MOMO-US-606-watch-chat.md#验收标准) | 说清楚原因和该做什么。旧版不能继续发消息，已停掉的登录读不到内容 | ⚠️（须签字） |
+| [MOMO-US-606 AC#7](stories/platform/MOMO-US-606-watch-chat.md#验收标准) | 听到这条回复，可以中途停。没开朗读时没有这个按钮 | ⚠️ |
+| [MOMO-US-607 AC#1](stories/platform/MOMO-US-607-installed-page.md#验收标准) | 出现自己的图标和独立窗口，没有地址栏，登录和聊天正常 | ⚠️ |
+| [MOMO-US-607 AC#2](stories/platform/MOMO-US-607-installed-page.md#验收标准) | 名字和图标正确，全屏显示，仍是登录状态，看到同一份对话 | ⚠️ |
+| [MOMO-US-607 AC#3](stories/platform/MOMO-US-607-installed-page.md#验收标准) | 页面不会被放大。输入框不被键盘挡住，也不和屏幕底部的横条重叠 | ⚠️ |
+| [MOMO-US-607 AC#4](stories/platform/MOMO-US-607-installed-page.md#验收标准) | 和网页一样：不缓存聊天内容，不离线保存 | ⚠️（须签字） |

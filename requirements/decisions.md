@@ -262,3 +262,14 @@ API 和 Worker 统一使用 Drizzle ORM 与 `pg` 访问 PostgreSQL。两者共�
 2026-12-25 负责人确定：[账号 014](stories/conversation/MOMO-US-014-account-lifecycle.md) 原来的第 6 项移到新的[故事 019](stories/conversation/MOMO-US-019-identity-migration.md)，状态为暂缓。
 
 它要先选定外部登录服务才能做，第一批用不上。014 是[准入 206](stories/release/MOMO-US-206-trial-admission.md) 的前置，这一项留在里面，准入就永远通不过。内容没有变，决定换登录服务时再恢复。
+
+## D-36 手表单独写，电脑用能安装的网页
+
+2026-12-25 负责人要求在网页和 ESP32 之外，把其他端的对话应用也做出来，并说明 iPhone 上网页版和原生 App 都要有。所以这些端没有等[第 3 阶段](roadmap.md#3-一个新入口)就写代码，是 [D-29](#d-29-先让受邀的成年人用网页打字聊天其他暂缓)「不开新故事」的又一次例外。各阶段的出口条件、真机验收和具名签字不变。
+
+- **iPhone 的原生 App 仍是 [D-26](#d-26-手机用-expo-写一套代码不做推送) 选的 Expo。** 它用的是系统控件，不是网页套壳，和安卓共用一套代码。不另写一份 Swift 版，否则两份要一直保持一致。
+- **iPhone 的网页版就是服务器版网页**，可以加到主屏幕，见[故事 607](stories/platform/MOMO-US-607-installed-page.md)。
+- **Apple Watch 用 SwiftUI 单独写**，见[故事 606](stories/platform/MOMO-US-606-watch-chat.md)。Expo 不支持手表。它只走公开接口，和手机 App 共用 `ios` 这个平台和同一个版本号，因为苹果要求两者版本一致。调高 iPhone 的最低版本时，手表会一起停用。
+- **电脑用能安装的网页，不做 Electron。** 外壳要买两个平台的签名证书，还要自己做更新。功能又和网页一样。以后需要全局快捷键或常驻后台时再定。
+
+代价是手表和手机的登录逻辑各写了一份，接口改动时两边都要跟。手表不能单独停用。电脑上没有离线和推送。
