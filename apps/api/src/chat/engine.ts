@@ -58,6 +58,7 @@ import {
   maybeAboutProduct,
   mentionsKeeping,
   messages,
+  minorNotice,
   noteLine,
   amendReply,
   mentionsCorrecting,
@@ -598,12 +599,16 @@ function failureNotice(engine: Engine, receiver: Provider) {
 async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candidate> {
   const current = replyLanguage(t.input);
   if (t.kind === 'safe') return { kind: 'safe', text: messages[current].safe };
-  if (t.kind === 'other' || t.kind === 'fault') {
+  if (t.kind === 'other' || t.kind === 'fault' || t.kind === 'minor') {
     const region = await checked(engine, t, async tx => {
       const [row] = (await tx.execute<{ region: string }>(sql`select region from accounts where user_id=${t.user_id}`))
         .rows;
       return engine.support?.region ?? row?.region ?? 'unknown';
     });
+    if (t.kind === 'minor') {
+      const stop = t.remember !== 'auto' ? 'room' : engine.hosted ? 'account' : 'local';
+      return { kind: 'minor', text: minorNotice(stop, region, current, engine.support?.line) };
+    }
     return {
       kind: t.kind,
       text:

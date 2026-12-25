@@ -763,6 +763,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
         user: s.user,
         ...(server ? { agreed: (await agreedNotice(tx, s.user)) === signupNoticeVersion } : {}),
         ...(editableAgent ? { agent: await readAgent(tx, s.user) } : {}),
+        ...(a.minor_at ? { stopped: 'minor' as const } : {}),
         onboarding: onboardingState(a),
         // Where it was started, under the name that login has now, or had last.
         conversations: (

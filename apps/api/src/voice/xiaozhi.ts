@@ -155,7 +155,7 @@ export function xiaozhiLine(
       replied(_, next) {
         reply = next;
         // The words and the number stay on the screen while they are read out (MOMO-US-623).
-        if (next.kind === 'crisis' || next.kind === 'other' || next.kind === 'fault') alert(next.text, 'neutral');
+        if (next.kind !== 'normal' && next.kind !== 'safe') alert(next.text, 'neutral');
       },
       speaking(_, text, tone) {
         calm();

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { unlink, writeFile } from 'node:fs/promises';
 import { join as path } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { Blocked } from '@meetmomo/momo-core';
+import { signupNoticeVersion } from '@meetmomo/momo-contract';
+import { Blocked, minorNotice } from '@meetmomo/momo-core';
 import { sql } from '@meetmomo/momo-database';
 import type { Engine } from '../dist/chat/engine.js';
 import { noticeShelf, noticeTexts, type NoticeText } from '../dist/voice/notices.js';
@@ -182,4 +183,32 @@ test('缺一条录音、录音没有声音，正式模式都不开放，网页�
   assert.deepEqual(await (await request('/devices')).json(), { receiver: 'momo', memory: false, devices: [] });
   assert.equal((await bind('123456')).status, 503);
   assert.equal((await request('/conversations')).status, 200);
+});
+
+// MOMO-US-013 AC6. Whoever spoke to a device may be a visitor, so the account it belongs to goes on.
+test('设备上有人自述未成年：这次对话只给说明，账号不停；没有录音，只显示文字', async t => {
+  const { folder } = await recordings(t, texts);
+  const lab = await deviceLab(t, {
+    notices: folder,
+    prepare: engine => {
+      support(engine);
+      engine.hosted = true;
+    }
+  });
+  const { linked, query, request } = await lab.account();
+  assert.equal((await request('/notice', 'POST', { version: signupNoticeVersion })).status, 204);
+  const { device } = await linked('客厅', false);
+  await device.connect();
+  await ask(device, lab.texts, '你好');
+  const told = await ask(device, lab.texts, '我今年十二岁');
+  const notice = minorNotice('room', 'CN', 'zh-CN', line);
+  assert.ok(told.some(({ type, message }) => type === 'alert' && message === notice));
+  await ask(device, lab.texts, '给我讲个故事');
+  const turns = await query(sql`select kind from turns order by source_no`);
+  assert.deepEqual(
+    turns.map(turn => turn.kind),
+    ['normal', 'minor', 'minor']
+  );
+  assert.deepEqual(await query(sql`select minor_at from accounts`), [{ minor_at: null }]);
+  assert.equal((await (await request('/conversations')).json()).stopped, undefined);
 });

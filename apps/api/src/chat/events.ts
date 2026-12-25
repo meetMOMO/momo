@@ -17,7 +17,7 @@ async function marks(tx: Transaction, a: Account) {
   const [row] = (
     await tx.execute<{ settings: string; conversations: string }>(sql`select
       md5(concat_ws('|',a.memory,a.reflection,a.events,a.people,a.traits,a.memory_version,a.speech,a.speech_version,a.speech_target,
-        a.greeting,a.greeting_version,a.paused_at,a.timezone,a.onboarding,(select agent_version from relations where user_id=a.user_id))) as settings,
+        a.greeting,a.greeting_version,a.paused_at,a.minor_at,a.timezone,a.onboarding,(select agent_version from relations where user_id=a.user_id))) as settings,
       (select md5(concat_ws('|',count(*),max(created_at))) from conversations where user_id=a.user_id and revoked_at is null) as conversations
       from accounts a where a.user_id=${a.user_id}`)
   ).rows;

@@ -33,7 +33,7 @@ export async function greetingConsent(tx: Transaction, a: Account, allowed: bool
 }
 async function eligible(tx: Transaction, a: Account, at: Date) {
   if (!(await tx.execute(sql`select 1 where channel_available('greeting')`)).rowCount) return false;
-  if (!a.greeting || a.paused_at || !a.last_input || !localWindow(a.timezone, at)) return false;
+  if (!a.greeting || a.paused_at || a.minor_at || !a.last_input || !localWindow(a.timezone, at)) return false;
   if (+at - Math.max(Date.parse(a.last_input), Date.parse(a.greeting_start ?? a.last_input)) < 48 * hour) return false;
   const [history] = (
     await tx.execute<{

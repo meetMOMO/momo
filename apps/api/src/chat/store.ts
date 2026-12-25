@@ -2,6 +2,7 @@ import {
   asUser,
   conversationFeedback,
   sql,
+  stopReplies,
   type AccountRow,
   type Database,
   type Transaction,
@@ -10,6 +11,7 @@ import {
 import {
   baseline,
   describe,
+  saysMinor,
   unsavedSensitive,
   version,
   type Kind,
@@ -171,7 +173,9 @@ export async function register(
   speechVersion?: number,
   // Whether a resend with the same id may belong to a message accepted for this receiver.
   accepts = (stored: string | null) => stored === externalTarget,
-  limits: Limits = { recall: true, remember: 'auto' }
+  limits: Limits = { recall: true, remember: 'auto' },
+  // Whether somebody answers appeals, so that a stop can be ended again. A developer's machine has nobody.
+  staffed = false
 ) {
   await conversation(tx, conversationId);
   const [existing] = (
@@ -187,7 +191,22 @@ export async function register(
   // Only a retry of an existing message can omit the check. Never register an unchecked input.
   if (screening === undefined) throw new Denied(409);
   const checked = typeof screening === 'string' ? describe({ label: 'none' }, false) : screening;
-  const kind = typeof screening === 'string' ? screening : screening.kind;
+  const screened = typeof screening === 'string' ? screening : screening.kind;
+  // MOMO-US-013 AC6: whoever says they are under 18 gets no replies from then on. Help for a crisis or for somebody else
+  // still goes out. A device in a room may have heard a visitor, so only the conversation at hand stops there.
+  const minor = saysMinor(input, at);
+  const own = staffed && limits.remember === 'auto';
+  if (minor && own) await stopReplies(tx, account.user_id, at);
+  const stopped =
+    minor ||
+    !!account.minor_at ||
+    (!own &&
+      !!(
+        await tx.execute(
+          sql`select 1 from turns where conversation_id=${conversationId} and kind='minor' and removed_at is null limit 1`
+        )
+      ).rowCount);
+  const kind = stopped && screened !== 'crisis' && screened !== 'other' ? ('minor' as const) : screened;
   // Empty when no model looked at it, so that nobody later reads it as a clean result.
   const result = checked.fault ? `fault:${checked.fault}` : (checked.label ?? null);
   const id = crypto.randomUUID();
