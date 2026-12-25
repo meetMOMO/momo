@@ -90,6 +90,8 @@ test('AC4 · the home page is the chat and every other address is not found, wit
     await page.goto(path);
     await expect(page.locator('.login-panel')).toBeVisible();
   }
+  // The login form shows before the page has sent all it asks on opening, so wait for the last of it.
+  await page.waitForLoadState('networkidle');
   const before = state.requests.length;
   const closed = [
     '/chat',
