@@ -5,7 +5,7 @@ import { signupNoticeVersion, type ConversationRecord } from '@meetmomo/momo-con
 import { client, drafts, reloadAccount, useApp, visited } from '../src/app.ts';
 import { follow, type Marks } from '../src/events.ts';
 import { access, agreement, devices, noticeFor, own, ui, when } from '../src/text.ts';
-import { Button, Card, Problem, useColors, useInFront, useWork, Waiting, Words } from '../src/ui.tsx';
+import { Button, Card, inPlace, Problem, useColors, useInFront, useWork, Waiting, Words } from '../src/ui.tsx';
 
 // The conversations, new ones first. What was said in them is not shown here.
 export default function Conversations() {
@@ -86,7 +86,9 @@ export default function Conversations() {
               style={styles.header}
               onPress={() => router.push('/settings')}
             >
-              <Words style={{ color: colors.accent }}>{own.settings}</Words>
+              <Words {...inPlace} style={{ color: colors.accent }}>
+                {own.settings}
+              </Words>
             </Pressable>
           )
         }}

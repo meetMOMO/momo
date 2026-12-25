@@ -23,7 +23,7 @@ import type { Marks } from '../../src/events.ts';
 import { Feedback } from '../../src/feedback.tsx';
 import { phoneParts } from '../../src/phones.ts';
 import { failed, memory, noticeFor, onboarding, own, protection, ui } from '../../src/text.ts';
-import { Button, Page, useColors, useLoaded, Waiting, Words } from '../../src/ui.tsx';
+import { Button, Page, useColors, useLoaded, Waiting, Words, inPlace } from '../../src/ui.tsx';
 
 type Item = { key: string; reply?: Reply; pending?: PendingTurn; unsaved?: boolean };
 
@@ -135,15 +135,19 @@ export default function Chat() {
                   router.push(`/call/${id}`);
                 }}
               >
-                <Words style={{ color: colors.accent }}>{own.call.start}</Words>
+                <Words {...inPlace} style={{ color: colors.accent }}>
+                  {own.call.start}
+                </Words>
               </Pressable>
             ) : null
         }}
       />
       <View style={[styles.notice, { borderColor: colors.line, backgroundColor: colors.surface }]}>
-        <Words kind="note">{noticeFor(staff)}</Words>
+        <Words {...inPlace} kind="note">
+          {noticeFor(staff)}
+        </Words>
         {!view.online && (
-          <Words kind="note" accessibilityLiveRegion="polite">
+          <Words {...inPlace} kind="note" accessibilityLiveRegion="polite">
             {own.reconnecting}
           </Words>
         )}
@@ -187,27 +191,40 @@ export default function Chat() {
       >
         {account?.stopped === 'minor' && (
           <View style={styles.block}>
-            <Words kind="note" accessibilityLiveRegion="polite">
+            <Words {...inPlace} kind="note" accessibilityLiveRegion="polite">
               {protection.stopped.text}
             </Words>
-            <Button kind="plain" label={protection.stopped.appeal} onPress={() => router.push('/settings/help')} />
+            <Button
+              {...inPlace}
+              kind="plain"
+              label={protection.stopped.appeal}
+              onPress={() => router.push('/settings/help')}
+            />
           </View>
         )}
         {hint && (
           <View style={styles.block}>
-            <Words kind="note">{onboarding.hint.text}</Words>
-            <Button kind="plain" label={onboarding.hint.open} onPress={() => router.push('/settings/memory')} />
-            <Button kind="plain" label={onboarding.hint.dismiss} onPress={() => setHint(false)} />
+            <Words {...inPlace} kind="note">
+              {onboarding.hint.text}
+            </Words>
+            <Button
+              {...inPlace}
+              kind="plain"
+              label={onboarding.hint.open}
+              onPress={() => router.push('/settings/memory')}
+            />
+            <Button {...inPlace} kind="plain" label={onboarding.hint.dismiss} onPress={() => setHint(false)} />
           </View>
         )}
         {view.problem && (
-          <Words kind="danger">
+          <Words {...inPlace} kind="danger">
             {failed(view.problem)}
             {view.draft.retry ? ` ${own.unsent}` : ''}
           </Words>
         )}
         <View style={styles.line}>
           <TextInput
+            {...inPlace}
             accessibilityLabel={ui('message')}
             placeholder={ui('localPlaceholder', { name })}
             placeholderTextColor={colors.muted}
@@ -218,6 +235,8 @@ export default function Chat() {
             style={[styles.input, { color: colors.ink, borderColor: colors.line, backgroundColor: colors.page }]}
           />
           <Button
+            {...inPlace}
+            {...inPlace}
             label={view.sending ? ui('sending') : ui('send')}
             busy={view.sending}
             disabled={!view.draft.text.trim() || dataVersion === undefined}

@@ -44,6 +44,9 @@ const dark: typeof light = {
 };
 export const useColors = () => (useColorScheme() === 'dark' ? dark : light);
 
+// What stays in place while the rest of the page scrolls. At the largest sizes of the system it would leave no room for
+// what it belongs to, so it grows up to here. Everything that scrolls has no limit.
+export const inPlace = { maxFontSizeMultiplier: 1.5 };
 type Kind = 'body' | 'title' | 'heading' | 'note' | 'danger';
 export function Words({ kind = 'body', style, ...rest }: TextProps & { kind?: Kind }) {
   const colors = useColors();
@@ -64,13 +67,15 @@ export function Button({
   onPress,
   kind = 'primary',
   disabled,
-  busy
+  busy,
+  maxFontSizeMultiplier
 }: {
   label: string;
   onPress: () => void;
   kind?: 'primary' | 'plain' | 'danger';
   disabled?: boolean;
   busy?: boolean;
+  maxFontSizeMultiplier?: number;
 }) {
   const colors = useColors();
   const filled = kind === 'primary';
@@ -88,7 +93,9 @@ export function Button({
         { opacity: disabled || busy ? 0.5 : pressed ? 0.8 : 1 }
       ]}
     >
-      <Text style={[styles.buttonText, { color }]}>{label}</Text>
+      <Text maxFontSizeMultiplier={maxFontSizeMultiplier} style={[styles.buttonText, { color }]}>
+        {label}
+      </Text>
     </Pressable>
   );
 }
