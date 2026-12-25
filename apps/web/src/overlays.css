@@ -163,12 +163,13 @@
 [data-slot='toast-title'] {
   text-wrap: pretty;
 }
-/* One line for each part of what is still going on. */
 [data-slot='toast-description'] {
   margin-top: 4px;
   font-size: 13px;
   color: var(--muted);
-  white-space: pre-line;
+}
+[data-slot='toast-description'] span {
+  display: block;
 }
 [data-slot='toast'] > div > div:has(button) {
   display: flex;

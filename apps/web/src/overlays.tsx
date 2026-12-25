@@ -75,7 +75,7 @@ export const notify = {
 };
 
 // A notice that stands for something on the page: there for as long as this is mounted, never blocking the chat.
-// `corner` puts its way out in the corner, for one that has nothing to answer.
+// `detail` is one line for each part. `corner` puts its way out in the corner, for one that has nothing to answer.
 export function StandingNotice({
   id,
   text,
@@ -130,7 +130,13 @@ export function Overlays() {
               <Icon size={18} aria-hidden />
               <div>
                 <ToastTitle />
-                <ToastDescription />
+                {typeof notice.description === 'string' && (
+                  <ToastDescription>
+                    {notice.description.split('\n').map(line => (
+                      <span key={line}>{line}</span>
+                    ))}
+                  </ToastDescription>
+                )}
                 {(notice.action || notice.cancel) && (
                   <div>
                     <ToastAction className="btn primary" />
