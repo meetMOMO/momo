@@ -4,7 +4,14 @@ const port = Number(process.env.MOMO_SERVER_WEB_PORT ?? 5290);
 const baseURL = `http://127.0.0.1:${port}`;
 export default defineConfig({
   testDir: './server-e2e',
-  use: { baseURL, locale: 'zh-CN', viewport: { width: 1440, height: 900 } },
+  // On GitHub a failure shows up in the pull request, with a trace to download.
+  reporter: process.env.CI ? [['list'], ['github']] : 'list',
+  use: {
+    trace: process.env.CI ? 'retain-on-failure' : 'off',
+    baseURL,
+    locale: 'zh-CN',
+    viewport: { width: 1440, height: 900 }
+  },
   webServer: {
     // Another preview of this project may be open, such as pnpm server:local.
     command: `vite build --mode server && vite preview --mode server --port ${port} --strictPort --bypass-lock`,

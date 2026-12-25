@@ -356,6 +356,23 @@ pnpm nx run @meetmomo/momo:audit-requirements
 
 当本地 `main` 就是当前提交时，增量检查主要覆盖工作区改动。核对上一笔提交可用 `pnpm test-affected --base=HEAD~1`。在浅克隆或缺少比较基线时运行 `pnpm test-all`。
 
+## 托管 CI
+
+仓库公开后，GitHub 的标准机器不收费。每个任务各用一台干净的机器，同时开始，一项失败不影响看到其他项的结果。所有任务都不用密钥，从 fork 来的 PR 也能全部跑完。
+
+| 工作流                                            | 什么时候跑                          | 跑什么                                                                                                                                                       |
+| ------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [CI](../.github/workflows/ci.yml)                 | 每个 PR、每次合入 `main`            | `pnpm test-all`，语音单元测试（Linux 和 macOS），容器里的数据库恢复、聊天、准入、备份恢复、隐私和[部署演练](server-drill.mjs)，五组浏览器测试                |
+| [Mobile](../.github/workflows/mobile.yml)         | 改到手机 App 的 PR、每次合入 `main` | 按正式发布的设置编译 iPhone 和安卓安装包，再用 [check-app](check-app.mjs) 检查。服务器地址是假的，证书用完就丢，做出来的包不能发                             |
+| [Nightly](../.github/workflows/nightly.yml)       | 每天 02:23（北京时间）              | 容量、200 轮评估、双 Worker 负载、合成语音、记忆投影和跨会话，网页在 Safari 和 Firefox 内核上的表现，显卡语音镜像能不能构建。耗时长或受机器快慢影响，不拦 PR |
+| [CodeQL](../.github/workflows/codeql.yml)         | 每个 PR、每次合入 `main`、每周一    | 扫描代码里的安全漏洞，结果在 GitHub 的 Security › Code scanning                                                                                              |
+| [TestFlight](../.github/workflows/testflight.yml) | 每天 09:17（北京时间）              | [到期提醒](../docs/mobile-app.md#testflight-到期提醒)                                                                                                        |
+
+- 合并前要求的检查只需选 `passed` 一项，它在 CI 的所有任务都通过后才通过。
+- 浏览器测试失败时，在那次运行的页面底部下载 trace，用 `pnpm --dir apps/web exec playwright show-trace <文件>` 打开。
+- 真实模型、显卡、麦克风和真机不在这里测。需要 Ollama、MLX 或付费接口的用例会跳过，仍在本机运行。
+- 公开仓库的日志和附件谁都能看。测试只用虚构账号，不要在工作流里打印真实数据。
+
 ## 添加项目
 
 1. 将独立应用放入 `apps/<name>`，共享库放入 `packages/<name>`。在 `project.json` 中分别设置 `projectType` 为 `application` 或 `library`。保持 `package.json` 与 `project.json` 名称相同，使用 `@meetmomo/momo-` 前缀。仓库内部成员使用 `private: true`。

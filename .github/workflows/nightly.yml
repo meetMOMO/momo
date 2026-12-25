@@ -1,0 +1,89 @@
+name: Nightly
+# What takes long, measures speed on a shared machine or downloads gigabytes. Too slow or too uneven to hold up a pull
+# request, so a failure here is something to look into, not a reason to block one.
+on:
+  schedule:
+    - cron: '23 18 * * *' # 02:23 in Shanghai
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/actions/**
+      - .github/workflows/nightly.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  NX_DAEMON: 'false'
+  NX_NO_CLOUD: 'true'
+
+jobs:
+  stack:
+    name: stack (${{ matrix.suite }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { suite: capacity, run: 'pnpm test:capacity' }
+          - { suite: eval, run: 'pnpm test:eval' }
+          - { suite: load, run: 'pnpm test:load' }
+          - { suite: speech, run: 'pnpm test:speech' }
+          - { suite: projection, run: 'pnpm test:projection' }
+          - { suite: continuity, run: 'pnpm test:continuity' }
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          browsers: chromium --only-shell
+      - run: ${{ matrix.run }}
+
+  # The pages that need no stack, in the engines of Safari and Firefox. hostname.spec.ts is left out: it steers Chromium
+  # with options the others do not know.
+  engines:
+    name: ${{ matrix.browser }}
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [webkit, firefox]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ENGINE: ${{ matrix.browser }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          browsers: ${{ matrix.browser }}
+      - run: pnpm build-packages
+      - run: pnpm --dir apps/web exec playwright test -c playwright.server.config.ts --browser="$ENGINE" server.spec.ts
+      - if: ${{ !cancelled() }}
+        run: pnpm --dir apps/admin exec playwright test --browser="$ENGINE"
+      - if: ${{ !cancelled() }}
+        run: pnpm pages:build && pnpm --dir apps/web exec playwright test --browser="$ENGINE"
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.browser }}
+          path: apps/*/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Every package in it is pinned by hash, so this fails when one of them is gone (MOMO-US-410).
+  voice-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build -f deploy/server/voice.Dockerfile .

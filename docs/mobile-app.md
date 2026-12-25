@@ -70,6 +70,8 @@ ANDROID_BUILD_TOOLS=$ANDROID_HOME/build-tools/36.0.0 node scripts/check-app.mjs 
 
 它解开安装包，查有没有密钥、测试账号、开发地址、不加密的连接、多出来的系统权限和调试证书。有一项不对就不要发。
 
+改到 App 的 PR 会在 GitHub 上[按同样的设置编译两个安装包](../.github/workflows/mobile.yml)并做这项检查，用的是假地址和临时证书。它能提前发现编译不过和多出来的权限，不能代替对正式安装包的检查。
+
 ## 发给受邀的人
 
 发给团队以外的人之前，先按[准入 206](../requirements/stories/release/MOMO-US-206-trial-admission.md) 核对。把[安装说明](install-app.md)和账号一起发过去。
