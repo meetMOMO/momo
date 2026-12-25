@@ -54,7 +54,8 @@ jobs:
       - run: ${{ matrix.run }}
 
   # The pages that need no stack, in the engines of Safari and Firefox. hostname.spec.ts is left out: it steers Chromium
-  # with options the others do not know.
+  # with options the others do not know. Tried again when it fails: WebKit once hung for no known reason while playing
+  # thirty very short sounds. What needs a second try is listed as flaky.
   engines:
     name: ${{ matrix.browser }}
     strategy:
@@ -75,14 +76,14 @@ jobs:
       - run: pnpm build-packages
       # Each run empties the folder it writes to, so the two in apps/web get one each.
       - run: >-
-          pnpm --dir apps/web exec playwright test -c playwright.server.config.ts --browser="$ENGINE"
+          pnpm --dir apps/web exec playwright test -c playwright.server.config.ts --browser="$ENGINE" --retries=2
           --output=test-results/server server.spec.ts
       - if: ${{ !cancelled() }}
-        run: pnpm --dir apps/admin exec playwright test --browser="$ENGINE"
+        run: pnpm --dir apps/admin exec playwright test --browser="$ENGINE" --retries=2
       - if: ${{ !cancelled() }}
         run: >-
           pnpm pages:build &&
-          pnpm --dir apps/web exec playwright test --browser="$ENGINE" --output=test-results/pages
+          pnpm --dir apps/web exec playwright test --browser="$ENGINE" --retries=2 --output=test-results/pages
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
