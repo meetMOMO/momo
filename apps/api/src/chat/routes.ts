@@ -29,6 +29,7 @@ import {
   aboutMe,
   removeConversationMemory,
   isLocalUser,
+  iso,
   setFeatures,
   skipOnboarding,
   chooseOnboarding,
@@ -771,7 +772,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
             sql`select c.id,c.created_at,c.client,coalesce(l.name,c.client_name) as name from conversations c
               left join login_sessions l on l.id=c.login_id where c.revoked_at is null order by c.created_at desc`
           )
-        ).rows
+        ).rows.map(row => ({ ...row, created_at: iso(row.created_at) }))
       }))) satisfies Conversations
     );
   });

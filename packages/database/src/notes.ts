@@ -15,6 +15,7 @@ import {
 import type { MemoryNote, NoteSaved } from '@meetmomo/momo-contract';
 import type { Transaction } from './index.js';
 import type { Source } from './memory.js';
+import { iso } from './time.js';
 import { dropWaiting } from './understanding.js';
 
 // MOMO-US-115: what the user asked to have remembered. One row of memory_items per thing, with the message it was said
@@ -31,6 +32,8 @@ export async function noteList(tx: Transaction): Promise<MemoryNote[]> {
       order by m.created_at desc,m.source_no desc,m.key`)
   ).rows.map(({ held, corrected, ...note }) => ({
     ...note,
+    created_at: iso(note.created_at),
+    edited_at: iso(note.edited_at),
     ...(corrected ? { sources: [note.source_no, ...corrected] } : {}),
     ...(held ? { held } : {})
   }));

@@ -271,7 +271,13 @@ const proposed = {
 export const memoryProposal = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('event'), proposal: eventProposal.nullable(), ...proposed }),
   z.object({ kind: z.literal('habit'), proposal: habitProposal.nullable(), ...proposed }),
-  z.object({ kind: z.literal('person'), proposal: z.union([personRecord, personChange]).nullable(), ...proposed }),
+  z.object({
+    kind: z.literal('person'),
+    proposal: z.union([personRecord, personChange]).nullable(),
+    ...proposed,
+    // Empty for someone the user added by hand: no message says it.
+    conversation_id: z.union([id, z.literal('')]).meta({ description: '说起这个人的那段聊天。自己添加的没有，是空的' })
+  }),
   z.object({ kind: z.literal('trait'), proposal: traitRecord.nullable(), ...proposed }),
   // Said to a device in a room where anyone may speak (MOMO-US-624). It becomes facts once confirmed.
   z.object({

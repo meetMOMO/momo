@@ -29,6 +29,7 @@ import type { Transaction } from './index.js';
 import { confirmCorrection } from './amend.js';
 import { keepTold } from './memory.js';
 import type { Job } from './outbox.js';
+import { iso } from './time.js';
 import { allDates, applyPersonChange, leaveHistory, recordExtraction } from './understanding.js';
 
 // Runs for one committed, ordinary source under the same lease and consent checks as other memory jobs.
@@ -118,7 +119,8 @@ export async function candidateList(tx: Transaction, a: Account, at: Date): Prom
       order by m.source_no desc,m.created_at desc`)
   ).rows;
   // Each row's kind and proposal were written together by reflect(), the extraction or decide(), so the pairing holds.
-  const candidates = rows.map(({ last, device, ...r }) => {
+  const candidates = rows.map(({ last, device, ...row }) => {
+    const r = { ...row, created_at: iso(row.created_at), decided_at: iso(row.decided_at) };
     // The page shows what would be kept, not how it is stored.
     if (r.kind === 'told')
       return {
@@ -195,8 +197,8 @@ export async function candidateList(tx: Transaction, a: Account, at: Date): Prom
       revision: row.revision,
       source_no: 0,
       conversation_id: '',
-      created_at: row.created_at,
-      decided_at: row.created_at,
+      created_at: iso(row.created_at),
+      decided_at: iso(row.created_at),
       expired: false,
       sources: [],
       subject_id: null

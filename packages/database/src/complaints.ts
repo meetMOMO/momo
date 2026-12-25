@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { protection, type ComplaintCategory, type ComplaintKind, type ComplaintRecord } from '@meetmomo/momo-contract';
 import type { Transaction } from './index.js';
+import { iso } from './time.js';
 
 // Complaints, appeals and exit requests (MOMO-US-013 AC5). The text is the user's own and is only ever returned to
 // them, in their export, or to whoever answers it in the console. It is not an input to anything else.
@@ -17,7 +18,6 @@ type Row = {
   answer: string | null;
   answered_at: Date | string | null;
 };
-const iso = (value: Date | string) => new Date(value).toISOString();
 export const complaintRecord = (r: Row): ComplaintRecord => ({
   id: r.id,
   kind: r.kind,
@@ -28,7 +28,7 @@ export const complaintRecord = (r: Row): ComplaintRecord => ({
   due_at: iso(r.due_at),
   source: r.source,
   answer: r.answer,
-  answered_at: r.answered_at === null ? null : iso(r.answered_at)
+  answered_at: iso(r.answered_at)
 });
 
 // The caller holds the account lock, so two windows cannot both pass the daily limit. Undefined means the limit.

@@ -4857,8 +4857,17 @@
                                 "type": "integer"
                               },
                               "conversation_id": {
-                                "type": "string",
-                                "format": "uuid"
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  {
+                                    "type": "string",
+                                    "const": ""
+                                  }
+                                ],
+                                "description": "说起这个人的那段聊天。自己添加的没有，是空的"
                               },
                               "created_at": {
                                 "type": "string",

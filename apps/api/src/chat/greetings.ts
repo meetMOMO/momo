@@ -1,5 +1,5 @@
 import type { InboxItem } from '@meetmomo/momo-contract';
-import { asUser, sql, finishAttempt, reserve, type Transaction } from '@meetmomo/momo-database';
+import { asUser, iso, sql, finishAttempt, reserve, type Transaction } from '@meetmomo/momo-database';
 import { lockAccount, Denied, type Account } from './store.js';
 import { safetyOf, type Engine } from './engine.js';
 
@@ -49,7 +49,7 @@ export async function inbox(tx: Transaction) {
     await tx.execute<InboxItem>(
       sql`select id,body,sent_at,read_at from greetings where channel_available('greeting') and sent_at is not null and hidden_at is null and body is not null order by sent_at desc`
     )
-  ).rows;
+  ).rows.map(item => ({ ...item, sent_at: iso(item.sent_at), read_at: iso(item.read_at) }));
 }
 // The pending record holds no draft. A single durable slot per silence period also survives policy changes.
 export async function greet(engine: Engine, user: string, beforeCommit?: () => Promise<void>) {

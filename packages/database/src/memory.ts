@@ -22,6 +22,7 @@ import {
   zonedMidnight
 } from '@meetmomo/momo-core';
 import type { Transaction } from './index.js';
+import { iso } from './time.js';
 
 const day = 86400000;
 export type Source = {
@@ -198,7 +199,17 @@ export async function memoryList(tx: Transaction, at: Date) {
       latest && !overdue && f.value !== null && (!f.valid_until || Date.parse(f.valid_until) > at.getTime());
     const uncertain = (f.fact_key === 'preference' || f.fact_key === 'color') && age >= 180 * day;
     // An unconfirmed or revoked value never resurfaces, not even as the label of a withdrawal.
-    return { ...f, item: overdue ? '' : f.item, value: overdue ? null : f.value, overdue, active, uncertain, latest };
+    return {
+      ...f,
+      item: overdue ? '' : f.item,
+      value: overdue ? null : f.value,
+      valid_from: iso(f.valid_from),
+      valid_until: iso(f.valid_until),
+      overdue,
+      active,
+      uncertain,
+      latest
+    };
   });
 }
 
