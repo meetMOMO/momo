@@ -245,6 +245,8 @@ export const protection = {
   restGapMinutes: 30,
   // What the receipt promises. No staffed recipient exists yet, so this is a placeholder, not a commitment.
   complaintResponseDays: 7,
+  // The same for an appeal by someone whose replies stopped because they said they are under 18 (D-31).
+  ageAppealDays: 3,
   // Filings one account may make in a rolling 24 hours, so the form cannot be used to flood the receiver.
   complaintDailyLimit: 5
 } as const;
@@ -252,7 +254,8 @@ export const protection = {
 // POST /complaints (MOMO-US-013). A complaint, or an appeal against how something was handled, with one category and
 // the user's own words. Nothing else is attached: no message, memory or recording.
 export const complaintKinds = ['complaint', 'appeal'] as const;
-export const complaintCategories = ['content', 'identity', 'privacy', 'account', 'other'] as const;
+// `age`: the replies stopped because of what the user said about their age (AC6). Only offered while they are stopped.
+export const complaintCategories = ['content', 'identity', 'privacy', 'account', 'age', 'other'] as const;
 export const complaintRequest = z.strictObject({
   kind: z.enum(complaintKinds),
   category: z.enum(complaintCategories),

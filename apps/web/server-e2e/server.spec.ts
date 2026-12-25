@@ -229,6 +229,39 @@ test('505 · 在提交过的地方看到答复', async ({ page }) => {
   await expect(history).not.toContainText('文字已随数据删除清除');
 });
 
+test('013.6 · 停止回复后说明一直在，聊天、输入和其他入口照常，申诉直接选好类型；没停的账号看不到这一类', async ({
+  page
+}) => {
+  const state = await mockServer(page);
+  state.onboarding = 'done';
+  state.stopped = true;
+  state.conversations.push({ id: '00000000-0000-4000-8000-000000000001', created_at: '2026-12-22T02:00:00Z' });
+  await signIn(page);
+  const notice = page.getByRole('status').filter({ hasText: '你说过自己未满 18 岁' });
+  await expect(notice).toContainText('导出和删除也照常能用');
+  await page.getByLabel('消息', { exact: true }).fill('还能聊吗');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(page.getByText('你说过自己未满 18 岁。', { exact: true })).toBeVisible();
+  // The one-tap appeal belongs to safety notices. This one is decided by a person.
+  await expect(page.locator('.reply-feedback')).toHaveCount(0);
+  await notice.getByRole('button', { name: '弄错了，我要申诉' }).click();
+  const panel = page.getByRole('dialog', { name: '投诉、申诉与退出' });
+  await expect(panel.getByRole('combobox', { name: '涉及' })).toHaveValue('age');
+  await panel.getByRole('textbox', { name: '说明' }).fill('说的是我弟弟');
+  await panel.getByRole('button', { name: '提交', exact: true }).click();
+  await expect(panel).toContainText('3 天内');
+  expect(state.filed).toEqual([{ kind: 'appeal', category: 'age', text: '说的是我弟弟' }]);
+
+  await page.unrouteAll();
+  const other = await mockServer(page);
+  other.onboarding = 'done';
+  await signIn(page);
+  await expect(page.locator('.stopped-notice')).toHaveCount(0);
+  await page.getByRole('button', { name: '投诉与退出' }).click();
+  await expect(panel.getByRole('combobox', { name: '涉及' })).toHaveValue('content');
+  await expect(panel.locator('option[value="age"]')).toHaveCount(0);
+});
+
 for (const language of ['zh-CN', 'en'] as const) {
   const zh = language === 'zh-CN';
   const text = (chinese: string, english: string) => (zh ? chinese : english);

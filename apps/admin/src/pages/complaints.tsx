@@ -9,7 +9,10 @@ export function Complaints() {
   const queue = useLoad<Complaint[]>('/complaints', 60_000);
   const [answering, setAnswering] = useState<Complaint>();
   return (
-    <Page title="投诉和申诉" intro="7 天内要答复，快到期的排在前面。每条只能答复一次，对方在自己的投诉面板里看到。">
+    <Page
+      title="投诉和申诉"
+      intro="7 天内要答复，对未成年判断的申诉要在 3 天内。快到期的排在前面。每条只能答复一次，对方在自己的投诉面板里看到。"
+    >
       <Loaded from={queue}>
         {items => (
           <Table stack head={['截止', '账号', '类型', '说明', '答复']} empty="现在没有投诉和申诉。">
@@ -51,7 +54,11 @@ export function Complaints() {
       {answering && (
         <Ask
           title={`答复 ${answering.account}`}
-          says="提交后就结案，不能修改，也不能再答复一次。"
+          says={
+            answering.stopped
+              ? '对方在聊天里说过自己未满 18 岁，现在收不到新的回复。答复时要决定是否恢复，拿不准就继续停止。提交后就结案，不能修改。'
+              : '提交后就结案，不能修改，也不能再答复一次。'
+          }
           confirm="答复并结案"
           close={() => setAnswering(undefined)}
           errors={{
@@ -59,9 +66,24 @@ export function Complaints() {
             410: '对方已经撤回，或者删除了那条消息，答复没有保存。'
           }}
           run={form =>
-            api(`/complaints/${answering.source}/${answering.id}/answer`, { answer: String(form.get('answer')).trim() })
+            api(`/complaints/${answering.source}/${answering.id}/answer`, {
+              answer: String(form.get('answer')).trim(),
+              ...(answering.stopped ? { resume: form.get('resume') === 'yes' } : {})
+            })
           }
         >
+          {answering.stopped && (
+            <label>
+              处理结果
+              <select name="resume" required defaultValue="">
+                <option value="" disabled>
+                  请选择
+                </option>
+                <option value="no">继续停止回复</option>
+                <option value="yes">是误会，恢复回复</option>
+              </select>
+            </label>
+          )}
           <label>
             答复
             <textarea name="answer" required maxLength={2000} rows={6} />

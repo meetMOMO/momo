@@ -58,6 +58,8 @@ export function Accounts({ me }: { me: Me }) {
                       <Tag>已删除</Tag>
                     ) : item.disabled ? (
                       <Tag tone="bad">已停用</Tag>
+                    ) : item.minor ? (
+                      <Tag tone="bad">自述未成年，已停止回复</Tag>
                     ) : (
                       <Tag tone="good">正常</Tag>
                     )}

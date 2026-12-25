@@ -165,13 +165,16 @@ export const ReplyMessage = memo(function ReplyMessage({
         </button>
       )}
       {playing && <small className="synthetic-voice">{uiText(language, 'syntheticVoice')}</small>}
-      <FeedbackControl
-        replyId={item.reply_id}
-        kind={item.kind}
-        initial={item.feedback}
-        language={language}
-        expire={expire}
-      />
+      {/* An appeal against a stop goes through the complaints panel, where somebody decides about it. */}
+      {item.kind !== 'minor' && (
+        <FeedbackControl
+          replyId={item.reply_id}
+          kind={item.kind}
+          initial={item.feedback}
+          language={language}
+          expire={expire}
+        />
+      )}
     </article>
   );
 });

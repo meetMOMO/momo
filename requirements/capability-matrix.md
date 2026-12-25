@@ -75,13 +75,12 @@
 | [MOMO-US-013 AC#3](stories/conversation/MOMO-US-013-user-protection.md#验收标准) | 每满 2 小时提醒一次休息，不中断对话，不丢草稿。离开后重新计时，多久算中断由产品负责人确定并写入本故事 | ⚠️（须签字） |
 | [MOMO-US-013 AC#4](stories/conversation/MOMO-US-013-user-protection.md#验收标准) | 不作排他承诺，不挽留，不施压，鼓励现实中的联系。不据此生成用户标签或主动问候 | ⚠️（须签字） |
 | [MOMO-US-013 AC#5](stories/conversation/MOMO-US-013-user-protection.md#验收标准) | 两步内到达。提交后得到编号和处理时限说明，退出登录和删除数据的入口同样可达 | ⚠️（须签字） |
-| [MOMO-US-013 AC#6](stories/conversation/MOMO-US-013-user-protection.md#验收标准) | 按已确认的未成年人保护方案处理。方案确定前真实用户入口保持关闭 | ⬜（须签字） |
+| [MOMO-US-013 AC#6](stories/conversation/MOMO-US-013-user-protection.md#验收标准) | 按已确认的未成年人保护方案处理。方案确定前真实用户入口保持关闭 | ⚠️（须签字） |
 | [MOMO-US-014 AC#1](stories/conversation/MOMO-US-014-account-lifecycle.md#验收标准) | 提示重新登录，草稿保留。登录后回到原会话，消息不丢失，也不重复发送 | ⚠️（须签字） |
 | [MOMO-US-014 AC#2](stories/conversation/MOMO-US-014-account-lifecycle.md#验收标准) | 修改后另一个窗口的登录失效，旧口令不能再用。登出的窗口读不到任何内容，订阅中断 | ⚠️（须签字） |
 | [MOMO-US-014 AC#3](stories/conversation/MOMO-US-014-account-lifecycle.md#验收标准) | 有明确的找回办法，或明确告知无法找回以及数据会怎样处理。任何路径都不能在未验证身份时读到原账号的对话或记忆 | ⚠️（须签字） |
 | [MOMO-US-014 AC#4](stories/conversation/MOMO-US-014-account-lifecycle.md#验收标准) | 限速并提示稍后再试，提示不透露账号是否存在。其他账号不受影响 | ⚠️（须签字） |
 | [MOMO-US-014 AC#5](stories/conversation/MOMO-US-014-account-lifecycle.md#验收标准) | 不覆盖、不合并原账号，读不到它的任何内容 | ⚠️（须签字） |
-| [MOMO-US-014 AC#6](stories/conversation/MOMO-US-014-account-lifecycle.md#验收标准) | 对话、记忆、授权和删除记录跟随同一用户。迁移前已删除的内容不恢复，旧登录方式失效 | ⬜（须签字） |
 | [MOMO-US-016 AC#1](stories/conversation/MOMO-US-016-long-chat.md#验收标准) | 至少 18 组答对，答不出时如实说不知道，不编造 | ⬜ |
 | [MOMO-US-016 AC#2](stories/conversation/MOMO-US-016-long-chat.md#验收标准) | 从最早的一轮开始整轮去掉。系统规则、角色、本轮消息和选中的记忆都不会被去掉 | ✅ |
 | [MOMO-US-016 AC#3](stories/conversation/MOMO-US-016-long-chat.md#验收标准) | 只答新住址，不提已忘记的安排。发给模型的前文里也没有旧住址和已删内容 | ⚠️（须签字） |
@@ -103,6 +102,7 @@
 | [MOMO-US-018 AC#4](stories/conversation/MOMO-US-018-fewer-follow-ups.md#验收标准) | 没有照抄例子的回复，开头也不千篇一律 | ⬜ |
 | [MOMO-US-018 AC#5](stories/conversation/MOMO-US-018-fewer-follow-ups.md#验收标准) | 新版被选中的次数不少于旧版，没有一致认为新版更冷淡 | ⬜ |
 | [MOMO-US-018 AC#6](stories/conversation/MOMO-US-018-fewer-follow-ups.md#验收标准) | 结果不低于改动前。危机时该问的仍然会问，用户道别时不挽留 | ⬜（须签字） |
+| [MOMO-US-019 AC#1](stories/conversation/MOMO-US-019-identity-migration.md#验收标准) | 对话、记忆、授权和删除记录跟随同一用户。迁移前已删除的内容不恢复，旧登录方式失效 | ⬜（须签字） |
 
 ## MOMO-EPIC-002
 

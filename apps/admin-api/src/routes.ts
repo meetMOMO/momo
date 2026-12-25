@@ -228,9 +228,12 @@ export function consoleRoutes({ db, origin, prices, oncall }: Console) {
   // ── Complaints and appeals (MOMO-US-505) ──
   api.get('/complaints', async c => c.json(await ask(c, 'complaint_queue')));
   api.post('/complaints/:source/:id/answer', async c => {
-    const { answer } = z.strictObject({ answer: z.string().trim().min(1).max(2000) }).parse(await c.req.json());
+    // `resume` answers an appeal by someone whose replies stopped because of their age (MOMO-US-013 AC6).
+    const { answer, resume } = z
+      .strictObject({ answer: z.string().trim().min(1).max(2000), resume: z.boolean().optional() })
+      .parse(await c.req.json());
     const source = z.enum(['complaint', 'notice']).parse(c.req.param('source'));
-    await ask(c, 'answer_complaint', source, uuid.parse(c.req.param('id')), answer);
+    await ask(c, 'answer_complaint', source, uuid.parse(c.req.param('id')), answer, resume ?? null);
     return c.body(null, 204);
   });
 

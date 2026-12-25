@@ -5,7 +5,7 @@ status: In Review
 priority: High
 epic: MOMO-EPIC-008
 created: 2026-12-22
-updated: 2026-12-24
+updated: 2026-12-25
 tags: [admin, complaint]
 dependsOn: [MOMO-US-501]
 signoff: [2, 3, 4, 5]
@@ -20,6 +20,8 @@ signoff: [2, 3, 4, 5]
 用户现在已经能提交投诉，但[没有处理端](../conversation/MOMO-US-013-user-protection.md)，数据库里也没有哪个程序能把它标为已处理。本故事补上队列、回复和结案，也包括在[安全提示上点的申诉](../conversation/MOMO-US-012-reply-feedback.md)。
 
 一条投诉只回复一次。不做多轮对话、站外提醒和附件。
+
+2026-12-25 起多了一类：聊天里自述未成年而被停止回复的人提交的[申诉](../conversation/MOMO-US-013-user-protection.md)，时限 3 天，答复时必须选恢复还是继续停止。验收在 013 的 AC6。
 
 ## 验收标准
 

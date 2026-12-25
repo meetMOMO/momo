@@ -45,14 +45,15 @@ export async function fileComplaint(
     )
   ).rows;
   if (recent!.n >= protection.complaintDailyLimit) return;
-  const due = new Date(now.getTime() + protection.complaintResponseDays * 86400000);
+  const days = filing.category === 'age' ? protection.ageAppealDays : protection.complaintResponseDays;
+  const due = new Date(now.getTime() + days * 86400000);
   const [row] = (
     await tx.execute<{ id: string }>(
       sql`insert into complaints(user_id,kind,category,body,created_at,due_at)
         values (${a.user_id},${filing.kind},${filing.category},${filing.text},${now},${due}) returning id`
     )
   ).rows;
-  return { id: row!.id, due_at: due.toISOString(), days: protection.complaintResponseDays };
+  return { id: row!.id, due_at: due.toISOString(), days };
 }
 
 // With the appeals made on a safety notice, which live with the reply they are about and are answered the same way

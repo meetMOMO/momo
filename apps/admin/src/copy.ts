@@ -158,7 +158,8 @@ export const turnKinds: Record<string, string> = {
   crisis: '求助提示',
   safe: '安全提示',
   other: '关于他人的提示',
-  fault: '故障提示'
+  fault: '故障提示',
+  minor: '自述未成年的说明'
 };
 export const intents: Record<string, string> = {
   share: '分享',
@@ -248,7 +249,8 @@ const details: Record<string, string> = {
   operation: '任务',
   channel: '通道',
   faults: '故障项',
-  build: '构建'
+  build: '构建',
+  replies: '回复'
 };
 const values: Record<string, string> = {
   ...roles,
@@ -260,7 +262,9 @@ const values: Record<string, string> = {
   true: '开',
   false: '关',
   complaint: '投诉面板',
-  notice: '安全提示'
+  notice: '安全提示',
+  resumed: '恢复',
+  stopped: '继续停止'
 };
 const bare = (text: string) => (text.startsWith('local:') ? text.slice(6) : text);
 const value = (raw: unknown): string =>

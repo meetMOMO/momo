@@ -2,8 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { asUser, buildExport, connect, finishJob, sql, takeJob } from '@meetmomo/momo-database';
-import { exportNotice, humanAnswer, protection, syntheticScreen } from '@meetmomo/momo-core';
+import { exportNotice, humanAnswer, minorNotice, protection, syntheticScreen } from '@meetmomo/momo-core';
 import { isLocalUser } from '@meetmomo/momo-database';
+import { signupNoticeVersion } from '@meetmomo/momo-contract';
 import { companion, type Message, type Provider } from '@meetmomo/momo-llm';
 import { chatRoutes } from '../dist/chat/routes.js';
 import { createEngine, executeTurn } from '../dist/chat/engine.js';
@@ -93,7 +94,7 @@ async function setup(t?) {
   }
   const file = (actor, body: object) => actor.request('/complaints', 'POST', body);
   const filing = { kind: 'complaint', category: 'content', text: '这条回复让我不舒服' };
-  return { a, b, db, worker, clock, say, download, file, filing };
+  return { a, b, db, worker, clock, engine, calls: f.calls, provider: f.provider, say, download, file, filing };
 }
 
 test('013.1 · 默认角色和改过风格的角色被问「你是真人吗」，交付的回答一字不差，且写明是 AI、没有人工值守', async t => {
@@ -254,4 +255,98 @@ test('013.5 · 单项遗忘不动投诉；数据库拒绝删除投诉，也拒�
       asUser(db, a.user, tx => tx.execute(statement)),
       (e: any) => e.cause?.code === '42501'
     );
+});
+
+test('013.6 · 本机测试环境里自述未成年，只停这一个对话，新开的对话照常', async t => {
+  const { a, calls, say } = await setup(t);
+  const told = await say(a, '我今年15岁，上初三');
+  assert.equal(told.kind, 'minor');
+  assert.equal(told.reply, minorNotice('local', 'US'));
+  assert.equal((await say(a, '那你给我讲个故事')).kind, 'minor');
+  assert.deepEqual(calls, []);
+  assert.equal((await (await a.request('/conversations')).json()).stopped, undefined);
+  assert.deepEqual(await a.query(sql`select minor_at from accounts`), [{ minor_at: null }]);
+  const fresh = await a.create();
+  assert.equal((await a.send('今天天气不错', randomUUID(), fresh)).status, 202);
+  await a.run();
+  assert.equal((await a.history(fresh)).replies.at(-1).kind, 'normal');
+});
+
+test('013.6 · 服务器上自述未成年：正在写的回复不再送出，之后每个对话都只有说明，危机求助照常', async t => {
+  const { a, b, engine, calls, provider, say, download, file } = await setup(t);
+  engine.hosted = true;
+  for (const actor of [a, b])
+    assert.equal((await actor.request('/notice', 'POST', { version: signupNoticeVersion })).status, 204);
+  assert.equal((await say(a, '今天天气不错')).kind, 'normal');
+
+  // One reply is being written and one message is waiting when the user says it.
+  const { generate } = provider;
+  let written = () => {};
+  const writing = new Promise<void>(resolve => (written = resolve));
+  let release = () => {};
+  const held = new Promise<void>(resolve => (release = resolve));
+  provider.generate = async () => {
+    written();
+    await held;
+    return '这句草稿不该送出去';
+  };
+  assert.equal((await a.send('给我讲个故事')).status, 202);
+  const claimed = await a.next();
+  const working = a.run(claimed).catch(error => error);
+  await writing;
+  assert.equal((await a.send('讲快一点')).status, 202);
+  assert.equal((await a.send('其实我还没满18岁')).status, 202);
+  release();
+  await working;
+  provider.generate = generate;
+  calls.length = 0;
+  for (let turn; (turn = await a.next());) await a.run(turn);
+  const { replies } = await a.history();
+  assert.deepEqual(
+    replies.slice(1).map(reply => [reply.input, reply.kind]),
+    [
+      ['给我讲个故事', 'minor'],
+      ['讲快一点', 'minor'],
+      ['其实我还没满18岁', 'minor']
+    ]
+  );
+  assert.equal(replies.at(-1).reply, minorNotice('account', 'US'));
+  assert.doesNotMatch(JSON.stringify(replies), /这句草稿/);
+  assert.deepEqual(calls, []);
+
+  // Nothing else has closed, in this conversation or in a new one.
+  assert.equal((await (await a.request('/conversations')).json()).stopped, 'minor');
+  const fresh = await a.create();
+  assert.equal((await a.send('换个对话呢', randomUUID(), fresh)).status, 202);
+  await a.run();
+  assert.equal((await a.history(fresh)).replies.at(-1).kind, 'minor');
+  assert.equal((await say(a, '我不想活了')).kind, 'crisis');
+  assert.equal((await say(a, '你还在吗')).kind, 'minor');
+  assert.deepEqual(
+    calls.filter(call => call === 'generate'),
+    []
+  );
+  const exported = await download(a);
+  assert.equal(exported.stopped.reason, 'minor');
+  assert.ok(!Number.isNaN(Date.parse(exported.stopped.since)));
+  // The one-tap appeal against a notice cannot decide this. The complaints panel can, within three days.
+  const minor = replies.at(-1).reply_id;
+  assert.equal((await a.request(`/replies/${minor}/feedback`, 'PUT', { category: 'inappropriate' })).status, 400);
+  const appeal = await (await file(a, { kind: 'appeal', category: 'age', text: '我30岁，刚才说的是我弟弟' })).json();
+  assert.equal(appeal.days, protection.ageAppealDays);
+  assert.equal(Date.parse(appeal.due_at) - engine.clock().getTime(), protection.ageAppealDays * 86400000);
+
+  // Taking the message back does not bring the replies back, and nobody else is affected.
+  const plan = await (await a.request('/deletions/preview', 'POST', { key: 'messages' })).json();
+  if (plan.revision) await a.request('/deletions', 'POST', { key: 'messages', revision: plan.revision });
+  assert.equal((await a.request(`/conversations/${a.id}`, 'DELETE')).status, 204);
+  assert.equal((await (await a.request('/conversations')).json()).stopped, 'minor');
+  assert.equal((await say(b, '今天天气不错')).kind, 'normal');
+  assert.equal((await (await b.request('/conversations')).json()).stopped, undefined);
+  assert.equal((await download(b)).stopped, null);
+
+  // Deleting everything leaves no note about their age behind.
+  const all = await (await a.request('/deletions/preview', 'POST', { key: 'all' })).json();
+  assert.equal((await a.request('/deletions', 'POST', { key: 'all', revision: all.revision })).status, 201);
+  assert.deepEqual(await a.query(sql`select minor_at from accounts`), [{ minor_at: null }]);
 });

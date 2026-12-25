@@ -6,7 +6,7 @@ import {
   type ComplaintReceipt,
   type ComplaintRecord
 } from '@meetmomo/momo-contract';
-import { client, signOut } from '../../src/app.ts';
+import { client, signOut, useApp } from '../../src/app.ts';
 import { Choices } from '../../src/choices.tsx';
 import type { Failure } from '../../src/client.ts';
 import { fill, language, own, protection } from '../../src/text.ts';
@@ -24,8 +24,10 @@ const explain = ({ code }: Failure) =>
 // Complaints, appeals and the ways out (MOMO-US-013).
 export default function Help() {
   const router = useRouter();
-  const [kind, setKind] = useState<ComplaintRecord['kind']>('complaint');
-  const [category, setCategory] = useState<ComplaintRecord['category']>('content');
+  // While the replies are stopped, an appeal against that comes first (AC6).
+  const stopped = useApp().account?.stopped === 'minor';
+  const [kind, setKind] = useState<ComplaintRecord['kind']>(stopped ? 'appeal' : 'complaint');
+  const [category, setCategory] = useState<ComplaintRecord['category']>(stopped ? 'age' : 'content');
   const [details, setDetails] = useState('');
   const [receipt, setReceipt] = useState<ComplaintReceipt>();
   const before = useLoaded<ComplaintRecord[]>('/complaints');
@@ -51,7 +53,9 @@ export default function Help() {
         />
         <Choices
           label={text.category}
-          options={complaintCategories.map(category => [category, text.categories[category]] as const)}
+          options={complaintCategories
+            .filter(category => category !== 'age' || stopped)
+            .map(category => [category, text.categories[category]] as const)}
           value={category}
           onChange={setCategory}
           disabled={busy}

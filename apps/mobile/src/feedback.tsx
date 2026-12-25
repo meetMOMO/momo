@@ -14,7 +14,8 @@ export function Feedback({ reply }: { reply: Reply }) {
   const [open, setOpen] = useState(false);
   const [saved, setSaved] = useState<ReplyFeedback | undefined>(reply.feedback);
   const { busy, error, run } = useWork();
-  if (reply.kind === 'fault') return null;
+  // An appeal against a stop goes through the complaints page, where somebody decides about it.
+  if (reply.kind === 'fault' || reply.kind === 'minor') return null;
   const appeal = reply.kind !== 'normal';
   const path = `/replies/${reply.reply_id}/feedback`;
   const choose = (category: ReplyFeedback['category']) =>

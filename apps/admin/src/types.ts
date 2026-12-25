@@ -34,6 +34,8 @@ export type Complaint = {
   answered_at: string | null;
   answered_by: string | null;
   overdue: boolean;
+  // The replies are stopped now, and the answer decides whether they start again.
+  stopped: boolean;
 };
 export type Status = {
   at: string;
@@ -78,6 +80,7 @@ export type Accounts = {
     created_at: string | null;
     last_input: string | null;
     disabled: boolean;
+    minor: boolean;
     deleted: boolean;
     agreed: boolean;
     logins: number;

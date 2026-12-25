@@ -64,7 +64,10 @@ export const accounts = pgTable(
     // Null for accounts from before 0019 (MOMO-US-502).
     createdAt: instant('created_at').defaultNow(),
     // An operator closed it for now. Nothing is deleted, and nobody gets in or gets a reply.
-    disabledAt: instant('disabled_at')
+    disabledAt: instant('disabled_at'),
+    // The user said they are under 18 (MOMO-US-013 AC6). No reply is written from then on, and everything else goes on
+    // working. Only the answer to an appeal clears it. Deleting the message does not.
+    minorAt: instant('minor_at')
   },
   t => [
     isolation(),
@@ -272,7 +275,7 @@ export const turns = pgTable(
     unique().on(t.userId, t.id),
     unique().on(t.conversationId, t.cursor),
     check('valid_state', sql`${t.state} in ('queued','processing','paused','cancelled','committed','removed')`),
-    check('valid_kind', sql`${t.kind} in ('normal','crisis','safe','other','fault')`),
+    check('valid_kind', sql`${t.kind} in ('normal','crisis','safe','other','fault','minor')`),
     check('valid_remember', sql`${t.remember} in ('auto','ask','no')`),
     check('valid_reply_tone', sql`${t.replyTone} in ('warm','bright','gentle')`),
     check(
@@ -565,7 +568,7 @@ export const complaints = pgTable(
     isolation(),
     index('complaints_user').on(t.userId, t.createdAt),
     check('complaints_kind', sql`${t.kind} in ('complaint','appeal')`),
-    check('complaints_category', sql`${t.category} in ('content','identity','privacy','account','other')`),
+    check('complaints_category', sql`${t.category} in ('content','identity','privacy','account','age','other')`),
     check('complaints_state', sql`${t.state} in ('received','resolved')`),
     check('complaints_body', sql`${t.body} is null or char_length(${t.body}) between 1 and 2000`),
     check('complaints_answer', sql`${t.answer} is null or char_length(${t.answer}) between 1 and 2000`)

@@ -50,7 +50,7 @@ import {
 } from 'lucide-react';
 import './chat.css';
 import { clearRest, ProtectionPanel, useRestReminder } from './protection';
-import { ProtectionNotice, RestReminder } from './protection-notice';
+import { ProtectionNotice, RestReminder, StoppedNotice } from './protection-notice';
 import type {
   Conversations as Account,
   ExternalService,
@@ -1582,6 +1582,7 @@ export default function Chat() {
             <ProtectionPanel
               key={account.user}
               language={language}
+              stopped={account.stopped === 'minor'}
               expire={() => refresh(401)}
               close={() => setProtectionOpen(false)}
               logout={() => {
@@ -1708,6 +1709,9 @@ export default function Chat() {
               );
             })}
             {guide && !current && <PhraseGuide target={guideTarget} close={() => setGuide(false)} disabled />}
+            {account.stopped === 'minor' && (
+              <StoppedNotice language={language} appeal={() => setProtectionOpen(true)} />
+            )}
             {rest.hours !== undefined && <RestReminder language={language} hours={rest.hours} dismiss={rest.dismiss} />}
             {memoryHint && (
               <div className="memory-hint" role="status">
