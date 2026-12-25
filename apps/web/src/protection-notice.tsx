@@ -34,7 +34,7 @@ export function StoppedNotice({
 }) {
   const text = protectionCopy[language].stopped;
   return (
-    <div className="memory-hint stopped-notice" role="status">
+    <div className="stopped-notice" role="status">
       <p>{text[reason]}</p>
       {stopAppeals[reason] && (
         <div>
@@ -43,28 +43,6 @@ export function StoppedNotice({
           </button>
         </div>
       )}
-    </div>
-  );
-}
-
-export function RestReminder({
-  language,
-  hours,
-  dismiss
-}: {
-  language: UiLanguage;
-  hours: number;
-  dismiss: () => void;
-}) {
-  const text = protectionCopy[language].rest;
-  return (
-    <div className="memory-hint rest-reminder" role="status">
-      <p>{fill(text.text, { hours })}</p>
-      <div>
-        <button type="button" className="btn secondary" onClick={dismiss}>
-          {text.dismiss}
-        </button>
-      </div>
     </div>
   );
 }

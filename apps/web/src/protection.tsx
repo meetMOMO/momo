@@ -12,6 +12,7 @@ import {
   type StopReason
 } from '@meetmomo/momo-contract';
 import { api, localChat, RequestError } from './chat-api';
+import { Modal } from './overlays';
 import { fill } from './protection-notice';
 import { protectionCopy } from './protection-copy';
 import { check, touch, type RestRecord } from './rest-reminder';
@@ -38,7 +39,6 @@ export function ProtectionPanel({
   deleteData: () => void;
 }) {
   const text = protectionCopy[language].panel;
-  const dialog = useRef<HTMLDialogElement>(null);
   const about = stopped && stopAppeals[stopped];
   const [kind, setKind] = useState<ComplaintKind>(about ? 'appeal' : 'complaint');
   const [category, setCategory] = useState<ComplaintCategory>(about ?? 'content');
@@ -47,11 +47,6 @@ export function ProtectionPanel({
   const [error, setError] = useState<keyof typeof text.errors>();
   const [receipt, setReceipt] = useState<ComplaintReceipt>();
   const [filed, setFiled] = useState<ComplaintRecord[]>();
-  useEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    return () => element.close();
-  }, []);
   async function load() {
     try {
       setFiled(await api<ComplaintRecord[]>('/complaints'));
@@ -88,16 +83,12 @@ export function ProtectionPanel({
     }
   }
   return (
-    <dialog
+    <Modal
       className="agent-panel protection-panel"
-      lang={language}
-      ref={dialog}
       aria-labelledby="protection-title"
       aria-describedby="protection-intro"
-      onCancel={event => {
-        event.preventDefault();
-        if (!busy) close();
-      }}
+      busy={busy}
+      close={close}
     >
       <form onSubmit={submit}>
         <div className="agent-heading">
@@ -213,7 +204,7 @@ export function ProtectionPanel({
           </div>
         </fieldset>
       </form>
-    </dialog>
+    </Modal>
   );
 }
 

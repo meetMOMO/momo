@@ -4,6 +4,7 @@ import type { History, PendingTurn, Reply } from '@meetmomo/momo-contract';
 import { memoryCopy } from '@meetmomo/momo-wording';
 import { FeedbackControl } from './feedback';
 import { uiText, type UiLanguage } from './i18n';
+import { notify } from './overlays';
 
 export function MessageLog({
   history,
@@ -107,19 +108,20 @@ export const ReplyMessage = memo(function ReplyMessage({
   // MOMO-US-115: leads to what this reply says it kept.
   openNote?: (id: string) => void;
 }) {
-  const [result, setResult] = useState<'copied' | 'copyFailed'>();
+  const [copied, setCopied] = useState(false);
   useEffect(() => {
-    if (!result) return;
-    const timer = setTimeout(() => setResult(undefined), 2200);
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2200);
     return () => clearTimeout(timer);
-  }, [result]);
+  }, [copied]);
 
   async function copy() {
     try {
       await navigator.clipboard.writeText(item.reply);
-      setResult('copied');
+      setCopied(true);
+      notify.done(uiText(language, 'copied'));
     } catch {
-      setResult('copyFailed');
+      notify.failed(uiText(language, 'copyFailed'));
     }
   }
 
@@ -146,10 +148,9 @@ export const ReplyMessage = memo(function ReplyMessage({
           aria-label={label}
           title={label}
           onClick={copy}
-          data-result={result}
+          data-copied={copied || undefined}
         >
-          {result === 'copied' ? <Check size={16} /> : <Copy size={16} />}
-          <span role="status">{result && uiText(language, result)}</span>
+          {copied ? <Check size={16} /> : <Copy size={16} />}
         </button>
       </div>
       {openNote && item.noted?.[0] && (

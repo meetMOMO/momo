@@ -13,17 +13,8 @@
   color: var(--ink);
   background: var(--surface);
   box-shadow: 0 24px 80px #15234230;
-}
-.voice-picker[open] {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
-}
-.dark .voice-picker {
-  color-scheme: dark;
-}
-.voice-picker::backdrop {
-  background: #0d193366;
-  backdrop-filter: blur(3px);
 }
 .voice-picker p {
   margin: 0;

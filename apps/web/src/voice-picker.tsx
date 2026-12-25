@@ -3,6 +3,7 @@ import { LoaderCircle, Play, Search, Square, X } from 'lucide-react';
 import { apiSound, RequestError } from './chat-api';
 import { serviceNames, spaced, useUiLanguage } from './i18n';
 import type { OutsideVoice, Voice, VoiceGroup, Voices } from '@meetmomo/momo-contract';
+import { Modal } from './overlays';
 import './voice-picker.css';
 
 export const voicePickerCopy = {
@@ -153,7 +154,6 @@ export function VoicePicker({
   const language = useUiLanguage();
   const text = voicePickerCopy[language];
   const names = serviceNames[language];
-  const dialog = useRef<HTMLDialogElement>(null);
   const rows = useRef<HTMLUListElement>(null);
   const [service, setService] = useState<VoiceGroup['service']>();
   const [kind, setKind] = useState<Kind>();
@@ -163,11 +163,6 @@ export function VoicePicker({
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure>();
   const samples = useSamples(setFailure);
-  useEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    return () => element.close();
-  }, []);
 
   const groups = list?.groups ?? [];
   const inUse = groups.find(({ service }) => list!.selected.startsWith(`${service}/`));
@@ -216,16 +211,12 @@ export function VoicePicker({
     }
   }
   return (
-    <dialog
+    <Modal
       className="voice-picker"
-      lang={language}
-      ref={dialog}
       aria-labelledby="voice-picker-title"
       aria-describedby="voice-picker-intro"
-      onCancel={event => {
-        event.preventDefault();
-        if (!busy) close();
-      }}
+      busy={busy}
+      close={close}
     >
       <div className="voice-picker-heading">
         <h2 id="voice-picker-title">{text.title}</h2>
@@ -392,6 +383,6 @@ export function VoicePicker({
           {busy ? text.saving : moves ? text.agree : text.use}
         </button>
       </div>
-    </dialog>
+    </Modal>
   );
 }

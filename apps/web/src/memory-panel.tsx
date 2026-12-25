@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import { Download, RefreshCw, Trash2, X } from 'lucide-react';
+import { useEffect, useId, useState } from 'react';
+import { Download, RefreshCw, Trash2 } from 'lucide-react';
 import { api, chatApi, chatPath, RequestError } from './chat-api';
 import { memoryCopy } from '@meetmomo/momo-wording';
 import { useUiLanguage, type UiLanguage } from './i18n';
@@ -17,6 +17,7 @@ import type {
   PersonEdit
 } from '@meetmomo/momo-contract';
 import { AboutMe, PeopleSection, describeUnderstanding, useUnderstandingText } from './people-panel';
+import { Modal, notify, StandingNotice } from './overlays';
 import { GuideHelpButton, type GuideTarget } from './phrase-guide';
 import { candidateElementId } from './pending-notice';
 import { StoredVoiceReview } from './channels';
@@ -30,7 +31,6 @@ import {
 export { memoryCopy };
 
 type Key = keyof (typeof memoryCopy)['zh-CN']['names'];
-type ErrorCode = keyof (typeof memoryCopy)['zh-CN']['errors'];
 
 // Response shapes from the shared HTTP contract. The receipt also keeps who asked, for the status check.
 type Candidate = MemoryProposal;
@@ -70,45 +70,42 @@ export function Progress({ receipt, close }: { receipt: Receipt; close: () => vo
       abort.abort();
     };
   }, [receipt]);
+  const [headline, ...lines] = deletionSummary(result, language);
   return (
-    <section className="privacy-note" aria-label={text.progressLabel}>
-      <button className="float-right" aria-label={text.closeProgress} onClick={close}>
-        <X size={18} />
-      </button>
-      <DeletionSummary result={result} language={language} />
-      {failed && <span>{text.progressUnavailable}</span>}
-    </section>
+    <StandingNotice
+      id="deletion"
+      text={headline!}
+      detail={[...lines, ...(failed ? [text.progressUnavailable] : [])].join('\n')}
+      corner
+      close={{ label: text.closeProgress, run: close }}
+    />
   );
 }
 
 // `complete` covers Momo's own copies only. Content already sent to an outside model service is named, and neither the
 // headline nor the external stage may read as if it had been cleaned up (MOMO-US-408).
-export function DeletionSummary({ result, language }: { result?: Status; language: UiLanguage }) {
+export function deletionSummary(result: Status | undefined, language: UiLanguage) {
   const text = memoryCopy[language];
   const retained = result?.retained ?? [];
   const names = new Intl.ListFormat(language).format(
     retained.map(service => text.retained.services[service] ?? text.retained.services.external)
   );
-  return (
-    <>
-      <strong>
-        {!result?.complete ? text.dataStopped : retained.length ? text.retained.complete : text.deletionComplete}
-      </strong>
-      {result?.stages.map(stage => (
-        <span key={stage.operation}>
-          {text.stages[stage.operation]} ·{' '}
-          {stage.operation === 'external' && retained.length
+  return [
+    !result?.complete ? text.dataStopped : retained.length ? text.retained.complete : text.deletionComplete,
+    ...(result?.stages ?? []).map(
+      stage =>
+        `${text.stages[stage.operation]} · ${
+          stage.operation === 'external' && retained.length
             ? text.retained.stage
             : stage.overdue
               ? text.overdue
               : stage.state === 'done'
                 ? text.verified
-                : text.pending}
-        </span>
-      ))}
-      {retained.length > 0 && <p>{text.retained.note(names)}</p>}
-    </>
-  );
+                : text.pending
+        }`
+    ),
+    ...(retained.length ? [text.retained.note(names)] : [])
+  ];
 }
 
 export function MemoryPanel({
@@ -137,16 +134,12 @@ export function MemoryPanel({
   }, [pendingKey, onPending]);
   useEffect(() => () => onPending?.(undefined), [onPending]);
   const [plan, setPlan] = useState<Plan>();
-  const [error, setError] = useState<ErrorCode>();
+  const [unreadable, setUnreadable] = useState(false);
   const [busy, setBusy] = useState(false);
   const [revision, reload] = useState(0);
   const [file, setFile] = useState<string>();
   const [voices, setVoices] = useState<Awaited<ReturnType<typeof speakerSummary>>>();
   const [reviewVoices, setReviewVoices] = useState(false);
-  const deletionPreview = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    deletionPreview.current?.scrollIntoView({ block: 'nearest' });
-  }, [plan?.key, plan?.item]);
   useEffect(() => {
     const abort = new AbortController();
     async function load() {
@@ -158,18 +151,18 @@ export function MemoryPanel({
           abort.signal
         );
         // Older servers omit the candidate fields. Treat them as switched off.
-        if (!abort.signal.aborted)
-          setSettings({
-            reflection: false,
-            events: false,
-            people: false,
-            traits: false,
-            timezone: null,
-            candidates: [],
-            about: { facts: [], events: [], habits: [], people: [], traits: [] },
-            ...result
-          });
         if (abort.signal.aborted) return;
+        setUnreadable(false);
+        setSettings({
+          reflection: false,
+          events: false,
+          people: false,
+          traits: false,
+          timezone: null,
+          candidates: [],
+          about: { facts: [], events: [], habits: [], people: [], traits: [] },
+          ...result
+        });
         const summary =
           result.enabled && result.people && speakerModel
             ? await speakerSummary(user, speakerModel).catch(() => undefined)
@@ -178,7 +171,7 @@ export function MemoryPanel({
       } catch {
         if (!abort.signal.aborted) {
           setSettings(undefined);
-          setError('memoryAccess');
+          setUnreadable(true);
         }
       }
     }
@@ -190,16 +183,15 @@ export function MemoryPanel({
     };
   }, [revision, user, speakerModel]);
   async function act(task: () => Promise<void>) {
-    setError(undefined);
     setBusy(true);
     try {
       await task();
       reload(x => x + 1);
     } catch (error) {
-      setError(
+      notify.failed(
         error instanceof RequestError && error.code === 'deletion_rolled_back'
-          ? 'deletionRolledBack'
-          : 'operationUnknown'
+          ? text.errors.deletionRolledBack
+          : text.errors.operationUnknown
       );
     } finally {
       setBusy(false);
@@ -253,6 +245,7 @@ export function MemoryPanel({
         // Voice bindings are local-only. Keep them in sync with the memory deletion that removed their person.
         if (plan.key === 'all') await clearSpeakerIdentityUser(user);
         else if (plan.key === 'people' && plan.item) await removeSpeakerIdentityPerson(user, plan.item);
+        setPlan(undefined);
         setSettings(undefined);
         setFile(undefined);
         reload(x => x + 1);
@@ -283,7 +276,7 @@ export function MemoryPanel({
         </button>
       </div>
       <p>{text.description}</p>
-      {error && <p role="alert">{text.errors[error]}</p>}
+      {unreadable && <p role="alert">{text.errors.memoryAccess}</p>}
       {settings && (
         <fieldset disabled={busy}>
           <div className="memory-option memory-master">
@@ -440,44 +433,51 @@ export function MemoryPanel({
               {text.downloadExport}
             </a>
           )}
-          {plan && (
-            <div className="deletion-preview" ref={deletionPreview}>
-              <strong>{text.confirmDelete(plan.item ? text.oneItem : text.names[plan.key])}</strong>
-              <p>{text.planDescription(plan.facts ?? 0, plan.turns.length, plan.files ?? 0)}</p>
-              <details>
-                <summary>{text.reviewSnippets(plan.key !== 'all')}</summary>
-                {plan.fragments.map(f => (
-                  <label key={f.source}>
-                    <input
-                      type="checkbox"
-                      checked={plan.turns.includes(f.source)}
-                      disabled={f.required}
-                      onChange={e =>
-                        preview(
-                          plan.key,
-                          e.target.checked ? [...plan.extras, f.source] : plan.extras.filter(n => n !== f.source),
-                          plan.item
-                        )
-                      }
-                    />{' '}
-                    <span>
-                      #{f.source} {f.snippet}
-                    </span>
-                  </label>
-                ))}
-              </details>
-              {plan.key === 'all' && <p>{text.accountDeletionWarning}</p>}
-              <div className="memory-data-actions">
-                <button className="btn secondary" onClick={() => setPlan(undefined)}>
-                  {text.cancel}
-                </button>
-                <button className="btn primary" onClick={confirm}>
-                  {text.confirmDeletion}
-                </button>
-              </div>
-            </div>
-          )}
         </fieldset>
+      )}
+      {plan && (
+        <Modal
+          className="overlay-question deletion-preview"
+          aria-labelledby="deletion-title"
+          busy={busy}
+          close={() => setPlan(undefined)}
+        >
+          <fieldset disabled={busy}>
+            <h2 id="deletion-title">{text.confirmDelete(plan.item ? text.oneItem : text.names[plan.key])}</h2>
+            <p>{text.planDescription(plan.facts ?? 0, plan.turns.length, plan.files ?? 0)}</p>
+            <details>
+              <summary>{text.reviewSnippets(plan.key !== 'all')}</summary>
+              {plan.fragments.map(f => (
+                <label key={f.source}>
+                  <input
+                    type="checkbox"
+                    checked={plan.turns.includes(f.source)}
+                    disabled={f.required}
+                    onChange={e =>
+                      preview(
+                        plan.key,
+                        e.target.checked ? [...plan.extras, f.source] : plan.extras.filter(n => n !== f.source),
+                        plan.item
+                      )
+                    }
+                  />{' '}
+                  <span>
+                    #{f.source} {f.snippet}
+                  </span>
+                </label>
+              ))}
+            </details>
+            {plan.key === 'all' && <p>{text.accountDeletionWarning}</p>}
+            <div className="memory-data-actions">
+              <button className="btn secondary" onClick={() => setPlan(undefined)}>
+                {text.cancel}
+              </button>
+              <button className="btn primary danger" onClick={confirm}>
+                {text.confirmDeletion}
+              </button>
+            </div>
+          </fieldset>
+        </Modal>
       )}
     </section>
   );

@@ -17,6 +17,11 @@ type Copy = {
   unlink: string;
   confirmStop: string;
   confirmUnlink: string;
+  // The question before it, which says what stops working.
+  stopTitle: (name: string) => string;
+  stopText: string;
+  unlinkTitle: (name: string) => string;
+  unlinkText: string;
   recall: string;
   recallHint: string;
   remember: string;
@@ -61,6 +66,10 @@ export const devicesCopy: Record<UiLanguage, Copy> = {
     unlink: '解绑',
     confirmStop: '确认停用',
     confirmUnlink: '确认解绑',
+    stopTitle: name => `停用「${name}」？`,
+    stopText: '几秒内它就用不了了。想再用，要重新登录。',
+    unlinkTitle: name => `解绑「${name}」？`,
+    unlinkText: '几秒内它就用不了了。想再用，要重新绑定。',
     recall: '可以说我的私事',
     recallHint: '打开后，它会用你的记忆回答，旁边的人也能问出来。',
     remember: '可以记新的事',
@@ -122,6 +131,10 @@ export const devicesCopy: Record<UiLanguage, Copy> = {
     unlink: 'Unlink',
     confirmStop: 'Stop it now',
     confirmUnlink: 'Unlink it now',
+    stopTitle: name => `Stop “${name}”?`,
+    stopText: 'It stops working within a few seconds. To use it again, log in on it again.',
+    unlinkTitle: name => `Unlink “${name}”?`,
+    unlinkText: 'It stops working within a few seconds. To use it again, link it again.',
     recall: 'May talk about my private things',
     recallHint: 'It then answers from your memories, and anyone nearby can ask for them.',
     remember: 'May remember new things',

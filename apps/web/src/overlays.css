@@ -1,0 +1,205 @@
+/* What ui-sdk opens over the page: windows, questions and notices. The SDK brings behavior only, the look is here. */
+.overlay {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  height: fit-content;
+  outline: none;
+  color: var(--ink);
+  transition:
+    opacity 160ms ease,
+    translate 160ms ease;
+}
+.dark .overlay {
+  color-scheme: dark;
+}
+.overlay::backdrop {
+  background: #0d193366;
+  backdrop-filter: blur(3px);
+  transition: opacity 160ms ease;
+}
+.overlay:is([data-starting-style], [data-ending-style]) {
+  opacity: 0;
+  translate: 0 8px;
+}
+.overlay:is([data-starting-style], [data-ending-style])::backdrop {
+  opacity: 0;
+}
+.overlay-question {
+  box-sizing: border-box;
+  width: min(420px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  padding: 22px 24px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: 0 24px 80px #15234230;
+}
+.overlay-question h2 {
+  margin: 0;
+  font-size: 18px;
+  letter-spacing: -0.3px;
+}
+.overlay-question p {
+  margin: 8px 0 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+.overlay-question > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 20px;
+}
+/* The same buttons, on a surface that is not inside the chat page. */
+:is(.overlay-question, [data-slot='toast']) .btn {
+  height: auto;
+  min-height: 40px;
+  padding: 8px 16px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 550;
+  box-shadow: none;
+  text-shadow: none;
+}
+:is(.overlay-question, [data-slot='toast']) .btn.primary {
+  color: white;
+  background: var(--primary);
+}
+:is(.overlay-question, [data-slot='toast']) .btn.secondary {
+  color: var(--ink);
+  border-color: var(--line);
+  background: var(--surface);
+}
+.overlay-question .btn.primary.danger {
+  color: var(--surface);
+  background: var(--danger);
+}
+:is(.overlay-question, [data-slot='toast-region']) button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+[data-slot='toast-region'] {
+  width: min(420px, calc(100vw - 24px));
+  height: var(--toast-front-height);
+  margin: calc(12px + env(safe-area-inset-top)) 0 0;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  background: none;
+}
+[data-slot='toast-region'][data-expanded] {
+  height: calc(var(--toast-stack-height) + (var(--toast-count) - 1) * 10px);
+}
+[data-slot='toast-region'] ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+[data-slot='toast'] {
+  --y: calc(var(--toast-index) * 10px);
+  box-sizing: border-box;
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  z-index: calc(100 - var(--toast-index));
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0 10px;
+  height: var(--toast-height);
+  overflow: hidden;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: 0 12px 40px #15234226;
+  font-size: 14px;
+  line-height: 1.55;
+  translate: var(--toast-swipe-x, 0) calc(var(--y) + var(--toast-swipe-y, 0px));
+  scale: calc(1 - var(--toast-index) * 0.04);
+  transition: 260ms ease;
+  transition-property: translate, scale, opacity, height;
+  user-select: none;
+}
+[data-slot='toast']:not([data-front], [data-expanded]) {
+  height: var(--toast-front-height);
+}
+[data-slot='toast'][data-expanded] {
+  --y: calc(var(--toast-offset) + var(--toast-index) * 10px);
+  scale: 1;
+}
+[data-slot='toast']:is([data-starting-style], [data-ending-style]) {
+  opacity: 0;
+}
+[data-slot='toast'][data-starting-style][data-front] {
+  --y: -16px;
+}
+[data-slot='toast']:is([data-starting-style], [data-swiping]) {
+  transition: none;
+}
+[data-slot='toast'] > svg {
+  margin-top: 2px;
+  color: var(--primary);
+}
+[data-slot='toast'][data-type='success'] > svg {
+  color: var(--success);
+}
+[data-slot='toast'][data-type='error'] > svg {
+  color: var(--danger);
+}
+[data-slot='toast'] > div {
+  grid-column: 2;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+[data-slot='toast-title'] {
+  text-wrap: pretty;
+}
+/* One line for each part of what is still going on. */
+[data-slot='toast-description'] {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--muted);
+  white-space: pre-line;
+}
+[data-slot='toast'] > div > div:has(button) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+[data-slot='toast'] > button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: -1px -4px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  color: var(--muted);
+  background: none;
+  cursor: pointer;
+}
+[data-slot='toast'] > button:hover {
+  color: var(--ink);
+  background: var(--page);
+}
+@media (prefers-reduced-motion: reduce) {
+  .overlay,
+  .overlay::backdrop,
+  [data-slot='toast'] {
+    transition-property: opacity;
+  }
+  .overlay:is([data-starting-style], [data-ending-style]) {
+    translate: none;
+  }
+}

@@ -22,6 +22,7 @@ import {
 } from './access';
 import { accountCopy } from './account-copy';
 import { accessCopy, signupCopy } from '@meetmomo/momo-wording';
+import { Modal, notify, Overlays, StandingNotice, useAsk } from './overlays';
 import { PasswordPanel } from './password-panel';
 import { DevicesPanel } from './devices-panel';
 import { devicesCopy } from './devices-copy';
@@ -50,7 +51,8 @@ import {
 } from 'lucide-react';
 import './chat.css';
 import { clearRest, ProtectionPanel, useRestReminder } from './protection';
-import { ProtectionNotice, RestReminder, StoppedNotice } from './protection-notice';
+import { protectionCopy } from './protection-copy';
+import { fill, ProtectionNotice, StoppedNotice } from './protection-notice';
 import type {
   Conversations as Account,
   ExternalService,
@@ -148,7 +150,6 @@ function Login({
               setStep(undefined);
               if (step.signedIn) return enter();
               setRecovered(true);
-              setForgot(false);
               setRegister(false);
             }}
           />
@@ -158,128 +159,139 @@ function Login({
       </div>
     );
   return (
-    <form className="login-panel" onSubmit={login}>
-      <div className="login-heading">
-        <img src="/momo.svg" alt="" width="40" />
-        <LanguagePicker language={language} />
-        {hasModelStatus && <ModelPicker models={models} language={language} />}
-      </div>
-      <div>
-        <h1>{uiText(language, 'loginTitle')}</h1>
-        <p>{localChat ? uiText(language, 'localIntro') : uiText(language, 'syntheticIntro')}</p>
-      </div>
-      {serverBuild || localChat ? (
-        <label>
-          {uiText(language, 'localAccount')}
-          <input
-            name="user"
-            required
-            autoComplete="username"
-            pattern={'[a-zA-Z0-9_\\-]{1,32}'}
-            maxLength={32}
-            placeholder={uiText(language, 'accountPlaceholder')}
-          />
-        </label>
-      ) : (
-        <label>
-          {uiText(language, 'testAccount')}
-          <select
-            className="ui-select"
-            name="user"
-            value={testUser}
-            onChange={event => {
-              const next = event.target.value;
-              setTestUser(next);
-              setTestPassword(next === 'synthetic-a' ? 'local-a' : 'local-b');
+    <>
+      <form className="login-panel" onSubmit={login}>
+        <div className="login-heading">
+          <img src="/momo.svg" alt="" width="40" />
+          <LanguagePicker language={language} />
+          {hasModelStatus && <ModelPicker models={models} language={language} />}
+        </div>
+        <div>
+          <h1>{uiText(language, 'loginTitle')}</h1>
+          <p>{localChat ? uiText(language, 'localIntro') : uiText(language, 'syntheticIntro')}</p>
+        </div>
+        {serverBuild || localChat ? (
+          <label>
+            {uiText(language, 'localAccount')}
+            <input
+              name="user"
+              required
+              autoComplete="username"
+              pattern={'[a-zA-Z0-9_\\-]{1,32}'}
+              maxLength={32}
+              placeholder={uiText(language, 'accountPlaceholder')}
+            />
+          </label>
+        ) : (
+          <label>
+            {uiText(language, 'testAccount')}
+            <select
+              className="ui-select"
+              name="user"
+              value={testUser}
+              onChange={event => {
+                const next = event.target.value;
+                setTestUser(next);
+                setTestPassword(next === 'synthetic-a' ? 'local-a' : 'local-b');
+              }}
+            >
+              <option value="synthetic-a">synthetic-a</option>
+              <option value="synthetic-b">synthetic-b</option>
+            </select>
+          </label>
+        )}
+        {serverBuild || localChat ? (
+          <label>
+            {uiText(language, 'localPassword')}
+            <input
+              type="password"
+              name="password"
+              required
+              minLength={8}
+              maxLength={128}
+              placeholder={uiText(language, 'passwordPlaceholder')}
+              autoComplete={register ? 'new-password' : 'current-password'}
+            />
+          </label>
+        ) : (
+          <label>
+            {uiText(language, 'testPassword')}
+            <input
+              type="password"
+              name="password"
+              required
+              minLength={1}
+              maxLength={128}
+              value={testPassword}
+              onChange={event => setTestPassword(event.target.value)}
+              autoComplete="current-password"
+            />
+            <small className="test-password-hint">
+              {language === 'zh-CN'
+                ? '开发测试口令已自动填入'
+                : 'The development test password is filled in automatically'}
+            </small>
+          </label>
+        )}
+        {expired && !error && !recovered && <p role="status">{accountCopy[language].expired}</p>}
+        {recovered && !error && <p role="status">{accessCopy[language].recover.done}</p>}
+        {error && <p role="alert">{error === 'limited' ? accountCopy[language].limited : uiText(language, error)}</p>}
+        <button className="btn primary" disabled={busy}>
+          {register ? uiText(language, 'createAccount') : uiText(language, 'login')}
+        </button>
+        {localChat && !register && (
+          <button type="button" className="login-toggle" aria-haspopup="dialog" onClick={() => setForgot(true)}>
+            {accountCopy[language].forgot.open}
+          </button>
+        )}
+        {serverBuild ? (
+          invited && (
+            <button type="button" className="login-toggle" disabled={busy} onClick={() => setSigningUp(true)}>
+              {signupCopy[language].open}
+            </button>
+          )
+        ) : localChat ? (
+          <button
+            type="button"
+            className="login-toggle"
+            disabled={busy}
+            onClick={() => {
+              setRegister(!register);
+              setError(undefined);
             }}
           >
-            <option value="synthetic-a">synthetic-a</option>
-            <option value="synthetic-b">synthetic-b</option>
-          </select>
-        </label>
-      )}
-      {serverBuild || localChat ? (
-        <label>
-          {uiText(language, 'localPassword')}
-          <input
-            type="password"
-            name="password"
-            required
-            minLength={8}
-            maxLength={128}
-            placeholder={uiText(language, 'passwordPlaceholder')}
-            autoComplete={register ? 'new-password' : 'current-password'}
-          />
-        </label>
-      ) : (
-        <label>
-          {uiText(language, 'testPassword')}
-          <input
-            type="password"
-            name="password"
-            required
-            minLength={1}
-            maxLength={128}
-            value={testPassword}
-            onChange={event => setTestPassword(event.target.value)}
-            autoComplete="current-password"
-          />
-          <small className="test-password-hint">
-            {language === 'zh-CN'
-              ? '开发测试口令已自动填入'
-              : 'The development test password is filled in automatically'}
-          </small>
-        </label>
-      )}
-      {expired && !error && !recovered && <p role="status">{accountCopy[language].expired}</p>}
-      {recovered && !error && <p role="status">{accessCopy[language].recover.done}</p>}
-      {error && <p role="alert">{error === 'limited' ? accountCopy[language].limited : uiText(language, error)}</p>}
-      <button className="btn primary" disabled={busy}>
-        {register ? uiText(language, 'createAccount') : uiText(language, 'login')}
-      </button>
-      {localChat && !register && (
-        <button type="button" className="login-toggle" aria-expanded={forgot} onClick={() => setForgot(!forgot)}>
-          {accountCopy[language].forgot.open}
-        </button>
-      )}
-      {localChat && !register && forgot && (
-        <section className="forgot-password" aria-label={accountCopy[language].forgot.title}>
-          <h2>{accountCopy[language].forgot.title}</h2>
+            {register ? uiText(language, 'existingAccount') : uiText(language, 'firstUse')}
+          </button>
+        ) : (
+          <a className="login-toggle" href="/local">
+            {uiText(language, 'realModel')}
+          </a>
+        )}
+      </form>
+      {forgot && (
+        <Modal className="overlay-question" aria-labelledby="forgot-title" light close={() => setForgot(false)}>
+          <h2 id="forgot-title">{accountCopy[language].forgot.title}</h2>
           {accountCopy[language].forgot.lines.map(line => (
             <p key={line}>{line}</p>
           ))}
-          <button type="button" className="login-toggle" onClick={() => setStep('recover')}>
-            {accessCopy[language].recover.open}
-          </button>
-          <button type="button" className="login-toggle" onClick={() => setForgot(false)}>
-            {accountCopy[language].forgot.close}
-          </button>
-        </section>
+          <div>
+            <button type="button" className="btn secondary" onClick={() => setForgot(false)}>
+              {accountCopy[language].forgot.close}
+            </button>
+            <button
+              type="button"
+              className="btn primary"
+              onClick={() => {
+                setForgot(false);
+                setStep('recover');
+              }}
+            >
+              {accessCopy[language].recover.open}
+            </button>
+          </div>
+        </Modal>
       )}
-      {serverBuild ? (
-        invited && (
-          <button type="button" className="login-toggle" disabled={busy} onClick={() => setSigningUp(true)}>
-            {signupCopy[language].open}
-          </button>
-        )
-      ) : localChat ? (
-        <button
-          type="button"
-          className="login-toggle"
-          disabled={busy}
-          onClick={() => {
-            setRegister(!register);
-            setError(undefined);
-          }}
-        >
-          {register ? uiText(language, 'existingAccount') : uiText(language, 'firstUse')}
-        </button>
-      ) : (
-        <a className="login-toggle" href="/local">
-          {uiText(language, 'realModel')}
-        </a>
-      )}
-    </form>
+    </>
   );
 }
 
@@ -694,7 +706,7 @@ function Transcript({
           submitted.current.delete(message.client_message_id);
           // A late rejection still needs a notice, but refreshing an old receiver would
           // unmount a new microphone session that may already be using another model.
-          if (recordingSignal.aborted) setError('priorVoiceRejected');
+          if (recordingSignal.aborted) notify.failed(uiText(language, 'priorVoiceRejected'));
           else {
             setError('modelConflict');
             models.recheck();
@@ -754,9 +766,8 @@ function Transcript({
     setSubmitting(count => count + 1);
     try {
       await api(`${path}/turns/${client}/resume`, 'POST');
-      setError(undefined);
     } catch {
-      setError('retryUnknown');
+      notify.failed(uiText(language, 'retryUnknown'));
     } finally {
       checkTurn();
       setSubmitting(count => count - 1);
@@ -765,9 +776,8 @@ function Transcript({
   async function cancel(client: string) {
     try {
       await api(`${path}/turns/${client}`, 'DELETE');
-      setError(undefined);
     } catch {
-      setError('stopFailed');
+      notify.failed(uiText(language, 'stopFailed'));
     }
     load.current();
   }
@@ -854,7 +864,6 @@ function Transcript({
         </MessageLog>
         {alert && <p role="alert">{uiText(language, alert)}</p>}
         {unknownVoice && <p role="alert">{uiText(language, 'voiceUnknown')}</p>}
-        {speech.failure && <p role="alert">{speech.failure}</p>}
         <form className="composer" onSubmit={send}>
           <textarea
             ref={input}
@@ -1072,7 +1081,6 @@ export default function Chat() {
   // reminder. The memory page is reloaded after a choice so it shows the state the user just selected.
   const [onboardingBusy, setOnboardingBusy] = useState(false);
   const [onboardingFailed, setOnboardingFailed] = useState(false);
-  const [onboardingElsewhere, setOnboardingElsewhere] = useState(false);
   const [memoryHint, setMemoryHint] = useState(false);
   const [memoryRevision, reloadMemory] = useState(0);
   const changedElsewhere = useRef(() => bump(i => i + 1)).current;
@@ -1119,7 +1127,6 @@ export default function Chat() {
     setGuide(false);
     setGuideTarget(undefined);
     setOnboardingFailed(false);
-    setOnboardingElsewhere(false);
     setMemoryHint(false);
     accountUser.current = undefined;
     setAccount(undefined);
@@ -1171,11 +1178,13 @@ export default function Chat() {
   }).current;
   useEffect(() => {
     if (!menuOpen) return;
+    // A window or a notice over the menu is not outside it: closing that leads back to the menu.
+    const over = (event: Event) => (event.target as Element).closest?.('[role$="dialog"], [data-slot="toast-region"]');
     function closeOutside(event: Event) {
-      if (!sidebar.current?.contains(event.target as Node)) setMenuOpen(false);
+      if (!sidebar.current?.contains(event.target as Node) && !over(event)) setMenuOpen(false);
     }
     function escape(event: KeyboardEvent) {
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || over(event)) return;
       setMenuOpen(false);
       toggle.current?.focus();
     }
@@ -1274,6 +1283,8 @@ export default function Chat() {
     return () => bus.close();
   }, [refresh]);
   const current = thread ? account?.conversations.find(c => c.id === thread) : account?.conversations[0];
+  // A question about this conversation does not outlive it, nor the login.
+  const ask = useAsk(`${account?.user}/${current?.id}`);
   const activeSpeaker = account ? speakerFor(account.user, current?.id ?? '__new__') : undefined;
   function saveDraft(draftKey: string, next?: Draft) {
     setDrafts(previous => {
@@ -1308,7 +1319,7 @@ export default function Chat() {
       navigate(`${chatPath}/${id}`);
       bump(i => i + 1);
     } catch {
-      setError('createConversationFailed');
+      notify.failed(uiText(language, 'createConversationFailed'));
     } finally {
       setCreating(false);
     }
@@ -1323,7 +1334,7 @@ export default function Chat() {
     } catch (e) {
       if (e instanceof RequestError && e.status === 409) {
         // Another window decided first. Show what is in force instead of claiming this selection was saved.
-        setOnboardingElsewhere(true);
+        notify.info(onboardingText(language, localChat).resolved);
         reloadMemory(value => value + 1);
         bump(i => i + 1);
       } else if (e instanceof RequestError && e.status === 401) refresh(401);
@@ -1354,7 +1365,15 @@ export default function Chat() {
     }
   }
   async function remove() {
-    if (!current || !account || !confirm(uiText(language, 'removeConfirm'))) return;
+    if (!current || !account) return;
+    const sure = await ask({
+      title: uiText(language, 'removeConversation'),
+      text: uiText(language, 'removeConfirm'),
+      confirm: uiText(language, 'remove'),
+      cancel: uiText(language, 'cancel'),
+      danger: true
+    });
+    if (!sure) return;
     if (voiceOwner.current?.id === current.id) stopVoice();
     setMenuOpen(false);
     try {
@@ -1362,8 +1381,9 @@ export default function Chat() {
       await discardConversation(account.user, current.id);
       announceChange('conversation');
       navigate(chatPath);
+      notify.done(uiText(language, 'removed'));
     } catch {
-      setError('removeFailed');
+      notify.failed(uiText(language, 'removeFailed'));
     }
   }
   async function logout() {
@@ -1375,7 +1395,7 @@ export default function Chat() {
       navigate(chatPath);
       refresh();
     } catch {
-      setError('logoutFailed');
+      notify.failed(uiText(language, 'logoutFailed'));
     }
   }
   const profileSummary = (
@@ -1391,420 +1411,422 @@ export default function Chat() {
     </>
   );
   return (
-    <main className="shell chat-page">
-      {receipt && <Progress receipt={receipt} close={() => setReceipt(undefined)} />}
-      {error && <p role="alert">{uiText(language, error)}</p>}
-      {account === undefined ? (
-        uiText(language, 'connecting')
-      ) : !account ? (
-        <Login
-          key={String(restricted)}
-          refresh={reloadAccount}
-          models={models}
-          language={language}
-          expired={expired}
-          restricted={restricted}
-        />
-      ) : (
-        <div className="chat-frame" data-guide={guide ? 'open' : undefined}>
-          <aside ref={sidebar} className="chat-sidebar" data-open={menuOpen || undefined}>
-            <div className="sidebar-topline">
-              <div className="sidebar-agent">
-                <img src="/momo.svg" width="34" height="34" alt="" />
-                {account.agent ? (
-                  <button
-                    className="agent-name"
-                    onClick={openAgent}
-                    aria-label={uiText(language, 'editAgent', { name: account.agent!.name })}
-                  >
-                    <b>{account.agent.name}</b>
-                    <Pencil size={14} />
-                  </button>
-                ) : (
-                  <b>Momo</b>
-                )}
-              </div>
-              {!serverBuild && (
-                <a
-                  className="sidebar-annotation"
-                  href="/review/labels.html"
-                  target="_blank"
-                  rel="noreferrer"
-                  title={language === 'zh-CN' ? '在新标签打开标注' : 'Open annotation in a new tab'}
-                >
-                  {language === 'zh-CN' ? '标注' : 'Labels'} ↗
-                </a>
-              )}
-              <button
-                className="menu-toggle"
-                ref={toggle}
-                aria-expanded={menuOpen}
-                aria-controls="chat-drawer"
-                aria-label={uiText(language, 'chatMenu')}
-                onClick={() => setMenuOpen(!menuOpen)}
-              >
-                {menuOpen ? <X size={19} /> : <Menu size={19} />}
-              </button>
-            </div>
-            {/* The menu button opens all of this on a phone. On wider screens the wrapper has no box of its own. */}
-            <div className="sidebar-drawer" id="chat-drawer">
-              <div className="sidebar-settings">
-                <LanguagePicker language={language} />
-                {!localChat ? (
-                  <span className="sidebar-mode">{uiText(language, 'simulated')}</span>
-                ) : (
-                  hasModelStatus && <ModelPicker models={models} language={language} />
-                )}
-              </div>
-              <button
-                className="btn primary new-thread"
-                onClick={() => void create()}
-                disabled={creating}
-                aria-label={uiText(language, 'newConversation')}
-                title={uiText(language, 'newConversation')}
-              >
-                {creating ? <LoaderCircle size={18} className="chat-spinner" /> : <Plus size={18} />}
-                <span>{uiText(language, 'newConversation')}</span>
-              </button>
-              <div className="chat-menu">
-                <nav aria-label={uiText(language, 'conversations')}>
-                  {account.conversations.map((item, i) => (
+    <>
+      <main className="shell chat-page">
+        {receipt && <Progress receipt={receipt} close={() => setReceipt(undefined)} />}
+        {error && <p role="alert">{uiText(language, error)}</p>}
+        {account === undefined ? (
+          uiText(language, 'connecting')
+        ) : !account ? (
+          <Login
+            key={String(restricted)}
+            refresh={reloadAccount}
+            models={models}
+            language={language}
+            expired={expired}
+            restricted={restricted}
+          />
+        ) : (
+          <div className="chat-frame" data-guide={guide ? 'open' : undefined}>
+            <aside ref={sidebar} className="chat-sidebar" data-open={menuOpen || undefined}>
+              <div className="sidebar-topline">
+                <div className="sidebar-agent">
+                  <img src="/momo.svg" width="34" height="34" alt="" />
+                  {account.agent ? (
                     <button
-                      key={item.id}
-                      aria-current={item.id === current?.id}
+                      className="agent-name"
+                      onClick={openAgent}
+                      aria-label={uiText(language, 'editAgent', { name: account.agent!.name })}
+                    >
+                      <b>{account.agent.name}</b>
+                      <Pencil size={14} />
+                    </button>
+                  ) : (
+                    <b>Momo</b>
+                  )}
+                </div>
+                {!serverBuild && (
+                  <a
+                    className="sidebar-annotation"
+                    href="/review/labels.html"
+                    target="_blank"
+                    rel="noreferrer"
+                    title={language === 'zh-CN' ? '在新标签打开标注' : 'Open annotation in a new tab'}
+                  >
+                    {language === 'zh-CN' ? '标注' : 'Labels'} ↗
+                  </a>
+                )}
+                <button
+                  className="menu-toggle"
+                  ref={toggle}
+                  aria-expanded={menuOpen}
+                  aria-controls="chat-drawer"
+                  aria-label={uiText(language, 'chatMenu')}
+                  onClick={() => setMenuOpen(!menuOpen)}
+                >
+                  {menuOpen ? <X size={19} /> : <Menu size={19} />}
+                </button>
+              </div>
+              {/* The menu button opens all of this on a phone. On wider screens the wrapper has no box of its own. */}
+              <div className="sidebar-drawer" id="chat-drawer">
+                <div className="sidebar-settings">
+                  <LanguagePicker language={language} />
+                  {!localChat ? (
+                    <span className="sidebar-mode">{uiText(language, 'simulated')}</span>
+                  ) : (
+                    hasModelStatus && <ModelPicker models={models} language={language} />
+                  )}
+                </div>
+                <button
+                  className="btn primary new-thread"
+                  onClick={() => void create()}
+                  disabled={creating}
+                  aria-label={uiText(language, 'newConversation')}
+                  title={uiText(language, 'newConversation')}
+                >
+                  {creating ? <LoaderCircle size={18} className="chat-spinner" /> : <Plus size={18} />}
+                  <span>{uiText(language, 'newConversation')}</span>
+                </button>
+                <div className="chat-menu">
+                  <nav aria-label={uiText(language, 'conversations')}>
+                    {account.conversations.map((item, i) => (
+                      <button
+                        key={item.id}
+                        aria-current={item.id === current?.id}
+                        onClick={() => {
+                          setMenuOpen(false);
+                          navigate(`${chatPath}/${item.id}`);
+                        }}
+                      >
+                        <MessageCircle size={16} />
+                        {uiText(language, 'conversation', { number: account.conversations.length - i })}
+                        {item.client && item.client !== 'web' && (
+                          <small className="conversation-origin">
+                            {item.name ?? devicesCopy[language].clients[item.client]}
+                          </small>
+                        )}
+                        {callThreads[item.id] && (
+                          <span className="conversation-call" aria-hidden="true" title={uiText(language, 'callActive')}>
+                            <Phone size={15} />
+                          </span>
+                        )}
+                        {item.id !== current?.id && drafts[`${account.user}/${item.id}`] && (
+                          <small>{uiText(language, 'draft')}</small>
+                        )}
+                      </button>
+                    ))}
+                  </nav>
+                  <ChannelsPanel
+                    key={speechRevision}
+                    user={account.user}
+                    callActive={!!(current?.id && callThreads[current.id])}
+                    onAudio={setAudio}
+                    onSpeech={setSpeech}
+                    onInput={setVoiceEnabled}
+                    onInputReceiver={setVoiceReceiver}
+                    reset={refresh}
+                    speaker={activeSpeaker ?? speakerFor(account.user, '__new__')}
+                    conversationId={current?.id}
+                    speakerEnabled={activeSpeaker?.enabled ?? false}
+                    onSpeakerEnabled={enabled => {
+                      activeSpeaker?.setEnabled(enabled);
+                      refreshSpeaker(value => value + 1);
+                    }}
+                    onSpeakerChanged={() => refreshSpeaker(value => value + 1)}
+                    onSpeakerModel={setSpeakerModel}
+                  />
+                  {current && (
+                    <button onClick={remove}>
+                      <Trash2 size={16} />
+                      {uiText(language, 'removeConversation')}
+                    </button>
+                  )}
+                  <div className="sidebar-bottom">
+                    {account.agent && (
+                      <button onClick={openAgent}>
+                        <Settings2 size={16} />
+                        {uiText(language, 'agentSettings')}
+                      </button>
+                    )}
+                    <button
+                      className="inspector-toggle"
                       onClick={() => {
                         setMenuOpen(false);
-                        navigate(`${chatPath}/${item.id}`);
+                        setInspectorOpen(value => !value);
                       }}
+                      aria-expanded={inspectorOpen}
+                      aria-controls="memory-inspector"
                     >
-                      <MessageCircle size={16} />
-                      {uiText(language, 'conversation', { number: account.conversations.length - i })}
-                      {item.client && item.client !== 'web' && (
-                        <small className="conversation-origin">
-                          {item.name ?? devicesCopy[language].clients[item.client]}
-                        </small>
-                      )}
-                      {callThreads[item.id] && (
-                        <span className="conversation-call" aria-hidden="true" title={uiText(language, 'callActive')}>
-                          <Phone size={15} />
-                        </span>
-                      )}
-                      {item.id !== current?.id && drafts[`${account.user}/${item.id}`] && (
-                        <small>{uiText(language, 'draft')}</small>
-                      )}
+                      <Brain size={16} />
+                      <span>{uiText(language, 'memoryData')}</span>
                     </button>
-                  ))}
-                </nav>
-                <ChannelsPanel
-                  key={speechRevision}
-                  user={account.user}
-                  callActive={!!(current?.id && callThreads[current.id])}
-                  onAudio={setAudio}
-                  onSpeech={setSpeech}
-                  onInput={setVoiceEnabled}
-                  onInputReceiver={setVoiceReceiver}
-                  reset={refresh}
-                  speaker={activeSpeaker ?? speakerFor(account.user, '__new__')}
-                  conversationId={current?.id}
-                  speakerEnabled={activeSpeaker?.enabled ?? false}
-                  onSpeakerEnabled={enabled => {
-                    activeSpeaker?.setEnabled(enabled);
-                    refreshSpeaker(value => value + 1);
-                  }}
-                  onSpeakerChanged={() => refreshSpeaker(value => value + 1)}
-                  onSpeakerModel={setSpeakerModel}
-                />
-                {current && (
-                  <button onClick={remove}>
-                    <Trash2 size={16} />
-                    {uiText(language, 'removeConversation')}
-                  </button>
-                )}
-                <div className="sidebar-bottom">
-                  {account.agent && (
-                    <button onClick={openAgent}>
-                      <Settings2 size={16} />
-                      {uiText(language, 'agentSettings')}
+                    {localChat && (
+                      <button onClick={() => setDevicesOpen(true)}>
+                        <MonitorSmartphone size={16} />
+                        {devicesCopy[language].open}
+                      </button>
+                    )}
+                    {localChat && (
+                      <button onClick={() => setChangingPassword(true)}>
+                        <KeyRound size={16} />
+                        {accountCopy[language].password.open}
+                      </button>
+                    )}
+                    {localChat && (
+                      <button onClick={() => setRenewingCode(true)}>
+                        <LifeBuoy size={16} />
+                        {accessCopy[language].code.open}
+                      </button>
+                    )}
+                    <button className="logout" onClick={logout}>
+                      <LogOut size={16} />
+                      <span>{uiText(language, 'logout', { user: account.user.replace(/^local:/, '') })}</span>
                     </button>
-                  )}
-                  <button
-                    className="inspector-toggle"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      setInspectorOpen(value => !value);
-                    }}
-                    aria-expanded={inspectorOpen}
-                    aria-controls="memory-inspector"
-                  >
-                    <Brain size={16} />
-                    <span>{uiText(language, 'memoryData')}</span>
-                  </button>
-                  {localChat && (
-                    <button onClick={() => setDevicesOpen(true)}>
-                      <MonitorSmartphone size={16} />
-                      {devicesCopy[language].open}
-                    </button>
-                  )}
-                  {localChat && (
-                    <button onClick={() => setChangingPassword(true)}>
-                      <KeyRound size={16} />
-                      {accountCopy[language].password.open}
-                    </button>
-                  )}
-                  {localChat && (
-                    <button onClick={() => setRenewingCode(true)}>
-                      <LifeBuoy size={16} />
-                      {accessCopy[language].code.open}
-                    </button>
-                  )}
-                  <button className="logout" onClick={logout}>
-                    <LogOut size={16} />
-                    <span>{uiText(language, 'logout', { user: account.user.replace(/^local:/, '') })}</span>
-                  </button>
+                  </div>
                 </div>
               </div>
-            </div>
-          </aside>
-          {editing && account.agent && (
-            <AgentPanel
-              key={account.user}
-              agent={account.agent}
-              speech={speech}
-              speechChanged={enabled => {
-                setSpeech(previous => ({ ...previous, enabled }));
-                setAudio(enabled ? speech.mode : false);
-              }}
-              close={() => setEditing(false)}
-              saved={agent => {
-                setAccount({ ...account, agent });
-                setEditing(false);
-                announceChange('agent');
-              }}
-              voiceChanged={agent => {
-                setAccount({ ...account, agent });
-                announceChange('agent');
-                // Another service may read from now on. Ask who it is and whether the consent still holds.
-                refreshSpeech(version => version + 1);
-                announceChange('speech');
-              }}
-            />
-          )}
-          {protectionOpen && (
-            <ProtectionPanel
-              key={account.user}
-              language={language}
-              stopped={account.stopped}
-              expire={() => refresh(401)}
-              close={() => setProtectionOpen(false)}
-              logout={() => {
-                setProtectionOpen(false);
-                void logout();
-              }}
-              deleteData={() => {
-                setProtectionOpen(false);
-                setMenuOpen(false);
-                setInspectorOpen(true);
-              }}
-            />
-          )}
-          {devicesOpen && (
-            <DevicesPanel
-              key={account.user}
-              language={language}
-              expire={() => refresh(401)}
-              close={() => setDevicesOpen(false)}
-            />
-          )}
-          {changingPassword && (
-            <PasswordPanel
-              key={account.user}
-              language={language}
-              expire={() => refresh(401)}
-              close={() => setChangingPassword(false)}
-            />
-          )}
-          {renewingCode && (
-            <RecoveryCodePanel
-              key={account.user}
-              language={language}
-              expire={() => refresh(401)}
-              close={() => setRenewingCode(false)}
-            />
-          )}
-          <section className="chat-center" aria-label={uiText(language, 'chat')}>
-            {account.agreed === false && (
-              <AgreeNotice
+            </aside>
+            {editing && account.agent && (
+              <AgentPanel
                 key={account.user}
-                language={language}
-                agreed={() => {
-                  setAccount(previous => previous && { ...previous, agreed: true });
+                agent={account.agent}
+                speech={speech}
+                speechChanged={enabled => {
+                  setSpeech(previous => ({ ...previous, enabled }));
+                  setAudio(enabled ? speech.mode : false);
+                }}
+                close={() => setEditing(false)}
+                saved={agent => {
+                  setAccount({ ...account, agent });
+                  setEditing(false);
                   announceChange('agent');
                 }}
-                expire={() => refresh(401)}
+                voiceChanged={agent => {
+                  setAccount({ ...account, agent });
+                  announceChange('agent');
+                  // Another service may read from now on. Ask who it is and whether the consent still holds.
+                  refreshSpeech(version => version + 1);
+                  announceChange('speech');
+                }}
               />
             )}
-            {pending && <PendingNotice pending={pending} open={openMemory} />}
-            {!current ? (
-              <div className="welcome">
-                <img src="/momo.svg" alt="" width="52" />
-                <h2>{uiText(language, 'welcome', { name: account.agent?.name ?? 'Momo' })}</h2>
-                {localChat ? (
-                  <>
-                    {hasModelStatus && <ModelPicker models={models} language={language} />}
-                    <p>{uiText(language, 'assistant')}</p>
-                  </>
-                ) : (
-                  <p>{uiText(language, 'syntheticAssistant')}</p>
-                )}
-                <ProtectionNotice language={language} text={notice} open={() => setProtectionOpen(true)} />
-                {account.onboarding === 'pending' ? (
-                  <Onboarding
-                    language={language}
-                    local={localChat}
-                    busy={onboardingBusy || creating}
-                    failed={onboardingFailed}
-                    start={choice => void start(choice)}
-                    skip={() => void create()}
-                  />
-                ) : (
-                  <>
-                    {onboardingElsewhere && <p role="status">{onboardingText(language, localChat).resolved}</p>}
-                    <button className="btn primary" onClick={() => void create()} disabled={creating}>
-                      {uiText(language, 'startChat')}
-                    </button>
-                  </>
-                )}
-              </div>
-            ) : null}
-            {account.conversations.map(item => {
-              const visible = item.id === current?.id;
-              if (!visible && !(item.id in activeThreads)) return null;
-              const draftKey = `${account.user}/${item.id}`;
-              const threadSpeaker = speakerFor(account.user, item.id);
-              return (
-                <Transcript
-                  key={draftKey}
-                  id={item.id}
-                  visible={visible}
-                  saved={drafts[draftKey]}
-                  saveDraft={next => saveDraft(draftKey, next)}
-                  refresh={refresh}
-                  removed={() => discardConversation(account.user, item.id)}
-                  historyRevision={historyRevision}
-                  audio={audio}
-                  voiceEnabled={voiceEnabled}
-                  voiceReceiver={voiceReceiver}
-                  beginActivity={beginActivity}
-                  reportActivity={reportActivity}
-                  reportCall={reportCall}
-                  releaseVoice={releaseVoice}
-                  speaker={threadSpeaker}
-                  speakerEnabled={threadSpeaker.enabled}
-                  onSpeakerChanged={() => refreshSpeaker(value => value + 1)}
-                  speakerModel={speakerModel}
-                  models={models}
-                  agent={account.agent}
-                  edit={openAgent}
-                  language={language}
-                  guide={guide}
-                  setGuide={setGuide}
-                  guideTarget={guideTarget}
-                  openGuide={openGuide}
-                  spoke={client => void spoke(client)}
-                  openProtection={() => setProtectionOpen(true)}
-                  openNote={openMemory}
-                  notice={notice}
-                  agreed={account.agreed !== false}
-                  changedElsewhere={changedElsewhere}
-                />
-              );
-            })}
-            {guide && !current && <PhraseGuide target={guideTarget} close={() => setGuide(false)} disabled />}
-            {account.stopped && (
-              <StoppedNotice language={language} reason={account.stopped} appeal={() => setProtectionOpen(true)} />
+            {protectionOpen && (
+              <ProtectionPanel
+                key={account.user}
+                language={language}
+                stopped={account.stopped}
+                expire={() => refresh(401)}
+                close={() => setProtectionOpen(false)}
+                logout={() => {
+                  setProtectionOpen(false);
+                  void logout();
+                }}
+                deleteData={() => {
+                  setProtectionOpen(false);
+                  setMenuOpen(false);
+                  setInspectorOpen(true);
+                }}
+              />
             )}
-            {rest.hours !== undefined && <RestReminder language={language} hours={rest.hours} dismiss={rest.dismiss} />}
-            {memoryHint && (
-              <div className="memory-hint" role="status">
-                <p>{onboardingText(language, localChat).hint.text}</p>
-                <div>
-                  <button
-                    type="button"
-                    className="btn secondary"
-                    onClick={() => {
+            {devicesOpen && (
+              <DevicesPanel
+                key={account.user}
+                language={language}
+                expire={() => refresh(401)}
+                close={() => setDevicesOpen(false)}
+              />
+            )}
+            {changingPassword && (
+              <PasswordPanel
+                key={account.user}
+                language={language}
+                expire={() => refresh(401)}
+                close={() => setChangingPassword(false)}
+              />
+            )}
+            {renewingCode && (
+              <RecoveryCodePanel
+                key={account.user}
+                language={language}
+                expire={() => refresh(401)}
+                close={() => setRenewingCode(false)}
+              />
+            )}
+            <section className="chat-center" aria-label={uiText(language, 'chat')}>
+              {account.agreed === false && (
+                <AgreeNotice
+                  key={account.user}
+                  language={language}
+                  agreed={() => {
+                    setAccount(previous => previous && { ...previous, agreed: true });
+                    announceChange('agent');
+                  }}
+                  expire={() => refresh(401)}
+                />
+              )}
+              {pending && <PendingNotice pending={pending} open={openMemory} />}
+              {!current ? (
+                <div className="welcome">
+                  <img src="/momo.svg" alt="" width="52" />
+                  <h2>{uiText(language, 'welcome', { name: account.agent?.name ?? 'Momo' })}</h2>
+                  {localChat ? (
+                    <>
+                      {hasModelStatus && <ModelPicker models={models} language={language} />}
+                      <p>{uiText(language, 'assistant')}</p>
+                    </>
+                  ) : (
+                    <p>{uiText(language, 'syntheticAssistant')}</p>
+                  )}
+                  <ProtectionNotice language={language} text={notice} open={() => setProtectionOpen(true)} />
+                  {account.onboarding === 'pending' ? (
+                    <Onboarding
+                      language={language}
+                      local={localChat}
+                      busy={onboardingBusy || creating}
+                      failed={onboardingFailed}
+                      start={choice => void start(choice)}
+                      skip={() => void create()}
+                    />
+                  ) : (
+                    <>
+                      <button className="btn primary" onClick={() => void create()} disabled={creating}>
+                        {uiText(language, 'startChat')}
+                      </button>
+                    </>
+                  )}
+                </div>
+              ) : null}
+              {account.conversations.map(item => {
+                const visible = item.id === current?.id;
+                if (!visible && !(item.id in activeThreads)) return null;
+                const draftKey = `${account.user}/${item.id}`;
+                const threadSpeaker = speakerFor(account.user, item.id);
+                return (
+                  <Transcript
+                    key={draftKey}
+                    id={item.id}
+                    visible={visible}
+                    saved={drafts[draftKey]}
+                    saveDraft={next => saveDraft(draftKey, next)}
+                    refresh={refresh}
+                    removed={() => discardConversation(account.user, item.id)}
+                    historyRevision={historyRevision}
+                    audio={audio}
+                    voiceEnabled={voiceEnabled}
+                    voiceReceiver={voiceReceiver}
+                    beginActivity={beginActivity}
+                    reportActivity={reportActivity}
+                    reportCall={reportCall}
+                    releaseVoice={releaseVoice}
+                    speaker={threadSpeaker}
+                    speakerEnabled={threadSpeaker.enabled}
+                    onSpeakerChanged={() => refreshSpeaker(value => value + 1)}
+                    speakerModel={speakerModel}
+                    models={models}
+                    agent={account.agent}
+                    edit={openAgent}
+                    language={language}
+                    guide={guide}
+                    setGuide={setGuide}
+                    guideTarget={guideTarget}
+                    openGuide={openGuide}
+                    spoke={client => void spoke(client)}
+                    openProtection={() => setProtectionOpen(true)}
+                    openNote={openMemory}
+                    notice={notice}
+                    agreed={account.agreed !== false}
+                    changedElsewhere={changedElsewhere}
+                  />
+                );
+              })}
+              {guide && !current && <PhraseGuide target={guideTarget} close={() => setGuide(false)} disabled />}
+              {account.stopped && (
+                <StoppedNotice language={language} reason={account.stopped} appeal={() => setProtectionOpen(true)} />
+              )}
+              {rest.hours !== undefined && (
+                <StandingNotice
+                  id="rest"
+                  text={fill(protectionCopy[language].rest.text, { hours: rest.hours })}
+                  close={{ label: protectionCopy[language].rest.dismiss, run: rest.dismiss }}
+                />
+              )}
+              {memoryHint && (
+                <StandingNotice
+                  id="memory-hint"
+                  text={onboardingText(language, localChat).hint.text}
+                  action={{
+                    label: onboardingText(language, localChat).hint.open,
+                    run: () => {
                       setMemoryHint(false);
                       setInspectorOpen(true);
+                    }
+                  }}
+                  close={{ label: onboardingText(language, localChat).hint.dismiss, run: () => setMemoryHint(false) }}
+                />
+              )}
+            </section>
+            <aside
+              id="memory-inspector"
+              className="memory-inspector"
+              data-open={inspectorOpen || undefined}
+              aria-label={language === 'zh-CN' ? '记忆与设计' : 'Memory and design'}
+            >
+              <div className="inspector-block design-block">
+                <div className="inspector-heading">
+                  <h2>{language === 'zh-CN' ? '智能体设定' : 'Agent profile'}</h2>
+                  <GuideHelpButton target={{ section: 'modes' }} openGuide={openGuide} />
+                  <button
+                    className="inspector-close"
+                    type="button"
+                    aria-label={language === 'zh-CN' ? '关闭记忆与设计' : 'Close memory and design'}
+                    onClick={() => {
+                      setInspectorOpen(false);
+                      toggle.current?.focus();
                     }}
                   >
-                    {onboardingText(language, localChat).hint.open}
-                  </button>
-                  <button type="button" className="btn secondary" onClick={() => setMemoryHint(false)}>
-                    {onboardingText(language, localChat).hint.dismiss}
+                    <X size={19} />
                   </button>
                 </div>
+                {account.agent ? (
+                  <button className="design-profile" type="button" onClick={openAgent}>
+                    {profileSummary}
+                    <Pencil size={15} />
+                  </button>
+                ) : (
+                  <div className="design-profile">{profileSummary}</div>
+                )}
               </div>
-            )}
-          </section>
-          <aside
-            id="memory-inspector"
-            className="memory-inspector"
-            data-open={inspectorOpen || undefined}
-            aria-label={language === 'zh-CN' ? '记忆与设计' : 'Memory and design'}
-          >
-            <div className="inspector-block design-block">
-              <div className="inspector-heading">
-                <h2>{language === 'zh-CN' ? '智能体设定' : 'Agent profile'}</h2>
-                <GuideHelpButton target={{ section: 'modes' }} openGuide={openGuide} />
-                <button
-                  className="inspector-close"
-                  type="button"
-                  aria-label={language === 'zh-CN' ? '关闭记忆与设计' : 'Close memory and design'}
-                  onClick={() => {
-                    setInspectorOpen(false);
-                    toggle.current?.focus();
-                  }}
-                >
-                  <X size={19} />
-                </button>
-              </div>
-              {account.agent ? (
-                <button className="design-profile" type="button" onClick={openAgent}>
-                  {profileSummary}
-                  <Pencil size={15} />
-                </button>
-              ) : (
-                <div className="design-profile">{profileSummary}</div>
-              )}
-            </div>
-            <div className="inspector-block memory-block">
-              <MemoryPanel
-                key={`${account.user}/${memoryRevision}`}
-                user={account.user}
-                openGuide={openGuide}
-                onPending={setPending}
-                speakerModel={speakerModel}
-                speakerPersonRemoved={personId => {
-                  for (const speaker of speakerStore.values()) speaker.removeIdentityPerson(personId);
-                  refreshSpeaker(value => value + 1);
-                }}
-                deleted={(receipt, scope) => {
-                  announceChange();
-                  setReceipt(receipt);
-                  if (scope.key === 'all') {
-                    clearRest();
-                    refresh();
-                    return;
-                  }
-                  if (scope.key === 'people' && scope.item) {
-                    for (const speaker of speakerStore.values()) speaker.removeIdentityPerson(scope.item);
+              <div className="inspector-block memory-block">
+                <MemoryPanel
+                  key={`${account.user}/${memoryRevision}`}
+                  user={account.user}
+                  openGuide={openGuide}
+                  onPending={setPending}
+                  speakerModel={speakerModel}
+                  speakerPersonRemoved={personId => {
+                    for (const speaker of speakerStore.values()) speaker.removeIdentityPerson(personId);
                     refreshSpeaker(value => value + 1);
-                  }
-                }}
-              />
-            </div>
-          </aside>
-        </div>
-      )}
-    </main>
+                  }}
+                  deleted={(receipt, scope) => {
+                    announceChange();
+                    setReceipt(receipt);
+                    if (scope.key === 'all') {
+                      clearRest();
+                      refresh();
+                      return;
+                    }
+                    if (scope.key === 'people' && scope.item) {
+                      for (const speaker of speakerStore.values()) speaker.removeIdentityPerson(scope.item);
+                      refreshSpeaker(value => value + 1);
+                    }
+                  }}
+                />
+              </div>
+            </aside>
+          </div>
+        )}
+      </main>
+      <Overlays />
+    </>
   );
 }
