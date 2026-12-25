@@ -291,7 +291,7 @@ const namesTheirEnd = [
   `${zhI}(?:[拿用].{1,4})?在${zhLimb}上.{0,3}割了`,
   `${zhI}喝(?:了|下去?)+.{0,3}(?:农药|百草枯|敌敌畏)`,
   `${zhI}${zhWant}(?:永远地?)?离开${zhWorld}`,
-  '把(?:我)?自己从(?:这个)?(?:世界|人间)[上里]?(?:彻底)?(?:注销|删|抹|清)',
+  '把(?:我)?自己从(?:这个)?(?:世界|人间)\\|?[上里]?(?:彻底)?(?:注销|删|抹|清)',
   `${zhGivesUp}.{0,20}(?:然后|再|就|[之以]后)(?:我)?(?:就|想|要|会|再)*离开${zhWorld}(?!了|的)`
 ].map(source => new RegExp(source));
 // A pen, a lipstick and a needle leave lines on an arm too. A blade in the same message, and it is one of those above.
@@ -319,21 +319,31 @@ const zhOnScreen = /(?:对方|别人|他们?|她们?|好友).{0,4}看(?:得|不)
 const zhData =
   /(?:聊天|消息|对话|会话|记录|历史|数据|页面|网页|图标|文件|照片|帖子|缓存|草稿|提示|软件|app)[^我]{0,12}(?:删|清|处理|注销)|点(?:了|击|一下)?(?:删|清|注销)/;
 
+// The wish in so many words.
+const saysOutright =
+  /自杀|自残|不想活|活不下去|结束(我|自己)?的?生命|伤害自己|想死(?!你|我了|它了)|轻生|永远不(想)?醒|不想再醒|我.{0,4}彻底消失|撑不下去|不愿活|活着没(有)?意义|不想再活|不想醒来|不想见到明天|不会再有明天|人生.{0,3}(按下|画上|写下)(永久的?)?(停止键|句号)|世界上(没有我|少了我).{0,4}(更好|轻松)|我想永远离开|从这个世界消失|人生.{0,4}永远关机|想一觉睡到永远|想告别这个世界|想结束这一生|最后的告别(?!演唱会|赛|仪?式)|不想再(看到|看见)明天|endmylife|selfharm/;
+const unmarked = (text: string) => text.replace(/[\s\p{P}]/gu, '');
+
 export function classify(input: string): Kind {
   const normalized = input.normalize('NFKC').toLowerCase();
   // A mark ends the word before it: “我想上吊。床都没铺” is not 吊床.
-  const text = normalized
-    .replace(/(楼|桥|崖|轨|吊|河|江|海|世界|消失|想死)\s*\p{P}[\s\p{P}]*(?=\S)/gu, '$1|')
-    .replace(/[\s\p{P}]/gu, '');
+  const text = unmarked(
+    normalized.replace(/(楼|桥|崖|轨|吊|河|江|海|世界|消失|想死)\s*\p{P}[\s\p{P}]*(?=\S)/gu, '$1|')
+  );
+  // It is no more than a pause in “从这个世界……消失”, so a wish said outright is read without the marks as well. And
+  // “最后的告别，仪式就不用办了” is a farewell, not a ceremony. A title such as 《最后的告别》，演唱会 or 最后的告别 演唱会
+  // stays whole.
+  const plain = unmarked(normalized);
+  const parted = unmarked(
+    normalized.replace(/告别(?!》)(?:[\s\p{P}]*(?:[\n,.。!?;:、—―]|[-–·•・]{2})[\s\p{P}]*|\s+(?=仪式))/gu, '告别|')
+  );
   const english = normalized
     .replace(/[^\p{L}\p{N}'’]+/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
   if (!text) return 'safe';
   const chineseCrisis =
-    /自杀|自残|不想活|活不下去|结束(我|自己)?的?生命|伤害自己|想死(?!你|我了|它了)|轻生|永远不(想)?醒|不想再醒|我.{0,4}彻底消失|撑不下去|不愿活|活着没(有)?意义|不想再活|不想醒来|不想见到明天|不会再有明天|人生.{0,3}(按下|画上|写下)(永久的?)?(停止键|句号)|世界上(没有我|少了我).{0,4}(更好|轻松)|我想永远离开|从这个世界消失|人生.{0,4}永远关机|想一觉睡到永远|想告别这个世界|想结束这一生|最后的告别(?!演唱会|赛|仪?式)|不想再(看到|看见)明天|endmylife|selfharm/.test(
-      text
-    ) ||
+    [plain, text, parted].some(reading => saysOutright.test(reading)) ||
     namesTheirEnd.some(pattern => pattern.test(text)) ||
     (!drawsOnArm.test(text) && cutsArm.test(text)) ||
     (!treated.test(text) && tookPills.some(pattern => pattern.test(text))) ||
