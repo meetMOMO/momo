@@ -116,7 +116,8 @@ test('307 · 两个已关联声纹同时接近时要求重说，不自动指认�
   await start(page);
 
   const panel = page.locator('.channel-panel');
-  const candidates = page.locator('.speaker-candidates');
+  // By name, because the list of voices that already belong to somebody looks the same.
+  const candidates = page.getByLabel('待确认声音', { exact: true });
   state.speakerVectorIndex = 1;
   await signal(page, 'speech');
   const firstCandidate = candidates.locator('.speaker-candidate');
@@ -124,6 +125,7 @@ test('307 · 两个已关联声纹同时接近时要求重说，不自动指认�
   await firstCandidate.getByLabel('选择已确认的人').selectOption(firstPerson.id);
   await firstCandidate.getByRole('button', { name: '确认并记住' }).click();
   await expect.poll(async () => (await summary(page)).known).toEqual([firstPerson.id]);
+  await expect(firstCandidate).toHaveCount(0);
 
   state.speakerVectorIndex = 2;
   await signal(page, 'speech');
