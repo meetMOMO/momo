@@ -134,7 +134,7 @@ export function Ask<T>({
   said?: string;
   done?: (result: T) => void;
   close: () => void;
-  errors?: Record<number, string>;
+  errors?: Record<string, string>;
   children?: ReactNode;
 }) {
   const step = useStep(async (form: FormData) => {

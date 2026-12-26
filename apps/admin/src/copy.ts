@@ -27,7 +27,7 @@ export const complaintKinds: Record<string, string> = wording.kindNames;
 export const complaintCategories: Record<string, string> = wording.categories;
 export const feedbackCategories: Record<string, string> = feedbackCopy['zh-CN'].categories;
 
-export const roles = { duty: '值班员', admin: '管理员' };
+export const roles = { duty: '值班员', ops: '运维', admin: '管理员' };
 export const dispositions: Record<string, string> = {
   handoff_confirmed: '已交接',
   reviewed_no_contact: '复核后不联系',
@@ -217,6 +217,45 @@ export function screenText(turn: Extract<Turn, { removed: false }>) {
   return `${named(screenLabels, turn.screen)}${turn.screen_keyword ? '，命中关键词' : ''}`;
 }
 
+// Why a region or a service could not be changed (MOMO-US-511, 512).
+export const refusals: Record<string, string> = {
+  incomplete: '有没填或者填错的地方，没有改动。',
+  phone: '求助电话、来源和核对日期要一起填，日期不能是将来。',
+  adapter: '这种接口做不了这一步。',
+  address: '地址不能用。里面不要写账号、口令或参数。',
+  address_https: '地址要用 https。',
+  address_endpoint: '地址只写到版本前缀，例如以 /v1 结尾，去掉后面的 /chat/completions。',
+  address_host: '这个域名不在允许的名单里。要用它，请在服务器的 .env 里把域名加进 MOMO_PROVIDER_HOSTS，再重新部署。',
+  address_v1: 'MiniMax 的地址要写到 /v1 为止。',
+  address_bailian: '这不是百炼的地址，百炼的地址以 aliyuncs.com 结尾。',
+  model: '模型名没填，或者有不能用的字符。',
+  voices: 'MiniMax 要填两个音色编号。',
+  daily: '朗读要填每天最多多少字符，用整数。',
+  key: '密钥里有空格或中文，或者太短。没有保存。',
+  key_again: '换了地址就要重新填密钥。原来的密钥只能发给原来的地址。',
+  key_needed: '还没填密钥。',
+  lock_missing: '服务器还没填 MOMO_PROVIDER_KEY，不能保存密钥。',
+  name_taken: '已经有一个叫这个名字的供应商。',
+  too_many_checks: '试得太快了，请等上一次有结果，每小时最多 30 次。',
+  facts_needed: '还有要核对的内容没填完，不能启用。',
+  check_needed: '现在这份设置还没有试成功过。先点「试一句」，成功以后再启用。',
+  not_enabled: '选的供应商还没启用。',
+  same_service: '同一家的朗读，一个区域只能选一个。',
+  stored_elsewhere: '供应商把数据存在这个区域不允许的国家，没有改动。',
+  computed_elsewhere: '供应商在这个区域不允许的国家处理数据，没有改动。',
+  not_evaluated: '这个区域已经有真实用户，而这个模型没有通过评测。评测结论写在服务器的 evidence/409.json 里。',
+  consent_needed:
+    '这个区域已经有真实用户，他们同意的是原来那家公司和国家。换公司或国家要先告诉用户并重新征得同意，这个功能还没做（020），所以现在不能换。同一家公司、同样国家的模型可以换。',
+  changed_meanwhile: '刚才有人改过，没有改动。请看现在的情况再决定。',
+  in_use: '还在用，不能删除。先在区域里换掉它，再停用。',
+  server_unknown: '服务器还没填 MOMO_SERVER_COUNTRY，不知道数据存在哪个国家，不能开放。',
+  server_elsewhere: '这台服务器所在的国家不在「可以存在」里。账号和聊天都存在这台服务器上，所以这个区域不能开放。',
+  phone_needed: '还没有核对过的求助电话，不能开放。',
+  reply_needed: '还没有选能用的回复供应商，不能开放。',
+  not_own_region: '服务器 .env 里的设置只给服务器自己的区域用。',
+  region_closed: '这个区域还没有开放注册，不能发它的邀请码。'
+};
+
 export const actions: Record<string, string> = {
   login: '登录',
   login_failed: '登录失败',
@@ -243,7 +282,17 @@ export const actions: Record<string, string> = {
   unknown_calls_seen: '把结果不明的调用标为已处理',
   job_replay: '重跑任务',
   channel_stop: '停用通道',
-  channel_resume: '恢复通道'
+  channel_resume: '恢复通道',
+  region_save: '改区域',
+  region_open: '开放区域',
+  region_close: '停止开放区域',
+  provider_add: '新增供应商',
+  provider_edit: '改供应商',
+  provider_check: '试一句',
+  provider_enable: '启用供应商',
+  provider_disable: '停用供应商',
+  provider_remove: '删除供应商',
+  route_set: '换供应商'
 };
 const details: Record<string, string> = {
   account: '账号',
@@ -260,7 +309,26 @@ const details: Record<string, string> = {
   channel: '通道',
   faults: '故障项',
   build: '构建',
-  replies: '回复'
+  replies: '回复',
+  name: '名称',
+  step: '步骤',
+  settings: '设置',
+  before: '原来的设置',
+  new_key: '换了密钥',
+  regions: '在用的区域',
+  phone: '求助电话',
+  base_url: '地址',
+  model: '模型',
+  voices: '音色',
+  daily: '每天字符数',
+  company: '公司',
+  stored_in: '数据存在',
+  computed_in: '在哪处理',
+  retention: '保留多久',
+  training: '是否用于训练',
+  checked: '核对日期',
+  key_tail: '密钥尾号',
+  key_at: '密钥录入时间'
 };
 const values: Record<string, string> = {
   ...roles,
@@ -274,16 +342,26 @@ const values: Record<string, string> = {
   complaint: '投诉面板',
   notice: '安全提示',
   resumed: '恢复',
+  hearing: '语音识别',
+  reply: '生成回复',
   stopped: '继续停止'
 };
 const bare = (text: string) => (text.startsWith('local:') ? text.slice(6) : text);
 const value = (raw: unknown): string =>
-  Array.isArray(raw) ? raw.map(value).join('、') : named(values, bare(String(raw)));
+  Array.isArray(raw)
+    ? raw.map(value).join('、')
+    : raw && typeof raw === 'object'
+      ? `（${auditDetail(raw as Record<string, unknown>)}）`
+      : named(values, bare(String(raw)));
 export const auditTarget = (target: string | null) =>
   target === null ? '—' : named({ debug: '调试开关', registration: '邀请注册' }, bare(target));
-export const auditDetail = (detail: Record<string, unknown>) =>
+export const auditDetail = (detail: Record<string, unknown>): string =>
   Object.entries(detail)
-    .map(([key, raw]) => `${named(details, key)}：${key === 'expires' ? when(String(raw)) : value(raw)}`)
+    .filter(([, raw]) => raw !== null)
+    .map(
+      ([key, raw]) =>
+        `${named(details, key)}：${key === 'expires' || key === 'key_at' ? when(String(raw)) : value(raw)}`
+    )
     .join('，');
 
 const services: Record<string, string> = serviceNames['zh-CN'];

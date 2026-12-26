@@ -263,6 +263,9 @@ importers:
       '@meetmomo/momo-database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@meetmomo/momo-llm':
+        specifier: workspace:*
+        version: link:../../packages/llm
       '@meetmomo/momo-probe':
         specifier: workspace:*
         version: link:../../packages/probe

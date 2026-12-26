@@ -34,9 +34,10 @@ const general: Record<number, string> = {
   410: '用户已经撤回，没有改动。',
   429: '试得太多了，请 15 分钟后再试。'
 };
-export function failure(error: unknown, own: Record<number, string> = {}) {
-  const status = error instanceof Failed ? error.status : 0;
-  return own[status] ?? general[status] ?? '没有得到答复，不确定有没有生效。请刷新后核对。';
+// `own` may name a status, or the one word a refusal came with.
+export function failure(error: unknown, own: Record<string, string> = {}) {
+  const { status, code } = error instanceof Failed ? error : new Failed(0);
+  return own[code ?? ''] ?? own[status] ?? general[status] ?? '没有得到答复，不确定有没有生效。请刷新后核对。';
 }
 
 // A login that ended while a page was open. Everything already on the screen goes with it.
@@ -53,8 +54,13 @@ export const queries: QueryClient = new QueryClient({
   defaultOptions: { queries: { retry: false, gcTime: 0, staleTime: 5000 }, mutations: { retry: false } }
 });
 
-export function useLoad<T>(path: string, every?: number) {
-  return useQuery({ queryKey: [path], queryFn: () => api<T>(path), refetchInterval: every });
+export function useLoad<T>(path: string, every?: number | ((data?: T) => number | false), enabled = true) {
+  return useQuery({
+    queryKey: [path],
+    queryFn: () => api<T>(path),
+    enabled,
+    refetchInterval: typeof every === 'function' ? query => every(query.state.data) : every
+  });
 }
 export function useStep<T>(run: (value: T) => Promise<unknown>, done?: () => void) {
   const client = useQueryClient();

@@ -11,11 +11,13 @@ const allowed = (check: string) =>
   [...new RegExp(`'${check}',\\s*sql\`[^(]*in \\(([^)]*)\\)`).exec(schema)![1].matchAll(/'([^']+)'/g)].map(m => m[1]);
 
 test('501.9 · 数据库会写进操作记录的每个动作都有中文名', () => {
-  const sql = ['0018_invited_signup', '0019_admin_console'].map(name => read(`packages/database/drizzle/${name}.sql`));
+  const sql = ['0018_invited_signup', '0019_admin_console', '0026_regional_providers'].map(name =>
+    read(`packages/database/drizzle/${name}.sql`)
+  );
   const written = new Set(
     sql.flatMap(text => [
       ...[...text.matchAll(/admin\.(?:note\(who|command\(),?'(\w+)'/g)].map(m => m[1]),
-      ...[...text.matchAll(/THEN '(operator_\w+)' ELSE '(operator_\w+)'/g)].flatMap(m => [m[1], m[2]]),
+      ...[...text.matchAll(/THEN '(\w+_\w+)' ELSE '(\w+_\w+)'/g)].flatMap(m => [m[1], m[2]]),
       ...[...text.matchAll(/'((?:invitation|login)_\w+)'/g)].map(m => m[1])
     ])
   );
@@ -23,6 +25,18 @@ test('501.9 · 数据库会写进操作记录的每个动作都有中文名', ()
   for (const action of written) {
     if (action === 'login_failed' || !/^login_/.test(action)) expect(copy.actions, action).toHaveProperty(action);
   }
+});
+
+test('512.9 · 改供应商被拒绝的每种原因都有一句中文', () => {
+  const sql = read('packages/database/drizzle/0026_regional_providers.sql');
+  const llm = read('packages/llm/src/managed.ts');
+  const codes = [
+    ...[...sql.matchAll(/admin\.refuse\(4\d\d,'([a-z_]+)'\)/g)].map(m => m[1]!),
+    ...[.../type ManagedProblem =([^;]+);/.exec(llm)![1]!.matchAll(/'(\w+)'/g)].map(m => m[1]!),
+    ...[...read('apps/admin-api/src/providers.ts').matchAll(/new Refusal\(\d+, '(\w+)'\)/g)].map(m => m[1]!)
+  ];
+  expect(new Set(codes).size).toBeGreaterThan(30);
+  for (const code of codes) expect(copy.refusals, code).toHaveProperty(code);
 });
 
 test('503.1, 504.5, 506.1 · 数据库里会出现的每种代码都有中文名', () => {
