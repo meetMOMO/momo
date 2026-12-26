@@ -13,7 +13,8 @@ import { noticeShelf, noticeTexts } from './voice/notices.js';
 import { phoneVoice } from './voice/phone.js';
 import { restTimer } from './voice/rest.js';
 import { chatRoutes, phoneIdleMs, type LoginConfig } from './chat/routes.js';
-import { signupBlockers } from './chat/signup.js';
+import { places, speechTimeoutMs } from './chat/places.js';
+import { evaluated, regionBlockers } from './chat/signup.js';
 import { minimumVersions, phoneRoutes } from './chat/v1.js';
 import { hearsWith, mlxSpeakerEmbedding, mlxTranscribe, selfHostedTranscribe } from './chat/local-voice.js';
 import { createEngine, serverReach, startRunner, type Engine } from './chat/engine.js';
@@ -32,6 +33,7 @@ import {
   syntheticProvider
 } from '@meetmomo/momo-llm';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
+import { publicHalf } from '@meetmomo/momo-probe/secret';
 
 // The model for the two safety steps. Only our own can be loaded ahead of time.
 function safetyModel(step: SafetyStep) {
@@ -67,7 +69,6 @@ function mountUnderstanding(engine: Engine, ollama: OwnStep, { intent, recall }:
 
 // Reading aloud through outside services (MOMO-US-406, 411). A chat works without them, so a missing setting is only
 // named. MiniMax comes first: accounts that never picked a voice keep the one they had.
-const speechTimeoutMs = 30_000;
 function mountSpeech(engine: Engine, { minimax, aliyun }: NonNullable<Config['server']>['speech']) {
   for (const { missing } of [minimax, aliyun])
     if (missing.length) logger.warn('speech_settings_incomplete', { missing: missing.join(' ') });
@@ -87,7 +88,7 @@ const placeOf = (address: string) => {
   return origin + pathname.replace(/\/$/, '');
 };
 export function serverSettings(server: NonNullable<Config['server']>, build?: string) {
-  const { models, checks, intent, recall, transcription, speech, devices, support, oncall, trial } = server;
+  const { models, checks, intent, recall, transcription, speech, devices, support, oncall, trial, placement } = server;
   const own = models.safety?.own;
   const at = (step?: { baseUrl: string; model?: string }) =>
     step && { ...(step.model ? { model: step.model } : {}), address: placeOf(step.baseUrl) };
@@ -111,7 +112,12 @@ export function serverSettings(server: NonNullable<Config['server']>, build?: st
     devices: devices?.mode ?? 'off',
     region: support?.region ?? null,
     support_checked: support?.line?.checked ?? null,
-    oncall_plan: !!loadPlan(oncall.plan)
+    oncall_plan: !!loadPlan(oncall.plan),
+    // What the console needs to set up services (MOMO-US-511). It can lock a key with this half and not open one.
+    country: placement.country ?? null,
+    provider_lock: placement.secret ? publicHalf(placement.secret) : null,
+    provider_hosts: placement.hosts,
+    evaluated: evaluated(server)
   };
 }
 
@@ -280,14 +286,21 @@ export function composeApi(app: Hono, db: Database, config: Config) {
     });
     // For the console, which has no other way to know what this program runs with (MOMO-US-507). Which notice counts as
     // agreed to comes from here too, so the program is not ready before it has said so once.
-    let reported = false;
+    let reported = '';
     const report = async () => {
-      if (reported) return;
-      await reportSettings(db, serverSettings(server, config.engine.build));
-      reported = true;
+      // Not all of it is settings: an evaluation can be added while this runs.
+      const settings = serverSettings(server, config.engine.build);
+      const text = JSON.stringify(settings);
+      if (reported === text) return;
+      await reportSettings(db, settings);
+      reported = text;
     };
     void report().catch(error => logger.warn('settings_not_reported', { error: errorCode(error) }));
     checks.push(report);
+    // What the console sets up for the regions goes before all of the above (MOMO-US-414).
+    const regions = places(db, engine, server.placement);
+    engine.places = regions;
+    timers.push(setInterval(() => void regions.check(), 1500));
     const runner = startRunner(engine);
     runners.push(runner);
     const { key, idleMs, maxMs } = server.session;
@@ -302,7 +315,10 @@ export function composeApi(app: Hono, db: Database, config: Config) {
     }
     const warmup = safety?.warmup;
     // Asked for every signup: the roster, the backup and the evaluation can go missing while this runs (MOMO-US-206).
-    const signup = () => !signupBlockers(server).length;
+    const signup = async () => {
+      const found = await regionBlockers(server, regions);
+      return new Set([...found].filter(([, gaps]) => !gaps.length).map(([region]) => region));
+    };
     mountChat(engine, { local: true, key, warmup, server: { idleMs, maxMs, signup } }, runner.wake, server);
   }
 

@@ -1,6 +1,7 @@
 import type { SpeakerModel } from '@meetmomo/momo-contract';
 import { finishAttempt, reserve } from '@meetmomo/momo-database';
 import type { Engine } from './engine.js';
+import { engineOf } from './places.js';
 import { authorized, Denied, type Session } from './store.js';
 import { watchClaim } from './watchdog.js';
 import { logger } from '@meetmomo/momo-probe/log';
@@ -97,7 +98,8 @@ export async function speakerEmbedding(engine: Engine, session: Session, request
   );
 }
 
-export async function transcribe(engine: Engine, session: Session, request: Request): Promise<Response> {
+export async function transcribe(base: Engine, session: Session, request: Request): Promise<Response> {
+  const engine = await engineOf(base, session.user);
   const own = engine.transcribe;
   const outside = engine.externalTranscription;
   if (!own && !outside) throw new Denied(404);
@@ -141,12 +143,20 @@ export const hearsWith = (engine: Engine) =>
   engine.transcribe ? 'momo' : (engine.externalTranscription?.service ?? undefined);
 // One utterance of a call (MOMO-US-603). It goes to the same receiver as a recording from the page and stops with the
 // login. The samples are wiped whatever happens.
-export async function hear(engine: Engine, session: Session, samples: Float32Array<ArrayBuffer>, until: AbortSignal) {
-  const own = engine.transcribe;
-  const outside = engine.externalTranscription;
+export async function hear(
+  base: Engine,
+  session: Session,
+  samples: Float32Array<ArrayBuffer>,
+  until: AbortSignal,
+  agreed?: string
+) {
   const pcm = new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength);
   try {
-    if (!own && !outside) throw new Denied(404);
+    const engine = await engineOf(base, session.user);
+    const own = engine.transcribe;
+    const outside = engine.externalTranscription;
+    // Somebody else listens since this call began, and nobody was told.
+    if ((!own && !outside) || (agreed && agreed !== hearsWith(engine))) throw new Denied(404);
     const signal = AbortSignal.any([until, AbortSignal.timeout(30_000)]);
     await authorized(engine.db, session, async () => {}, 'share');
     signal.throwIfAborted();

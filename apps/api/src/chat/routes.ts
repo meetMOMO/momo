@@ -92,6 +92,7 @@ import {
   type TurnAccepted,
   type Voices
 } from '@meetmomo/momo-contract';
+import { engineOf } from './places.js';
 import { chosenReader, followVoice, speechConsent, speechOn, streamAudio, ticket } from './speech.js';
 import { voiceRoom } from './voices.js';
 import { speakerEmbedding, transcribe } from './local-voice.js';
@@ -127,7 +128,7 @@ const claims = { iss: 'momo-local', aud: 'momo-api' };
 // `server`: how long a login lasts without use and at most (MOMO-US-401). It also closes registration without an
 // invitation, marks the cookie HTTPS-only and takes away what only a developer may see. Without it a login of the page
 // lasts one hour. `signup`: whether the settings allow anyone real to sign up with an invitation (MOMO-US-404).
-type ServerLogin = { idleMs: number; maxMs: number; signup?: boolean | (() => boolean) };
+type ServerLogin = { idleMs: number; maxMs: number; signup?: boolean | (() => boolean | Promise<ReadonlySet<string>>) };
 const pageHour = 3_600_000;
 // A phone stays logged in like on a server, also on a developer's machine.
 const phoneLogin: ServerLogin = { idleMs: 7 * 24 * pageHour, maxMs: 30 * 24 * pageHour };
@@ -307,18 +308,24 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     // Says only whether the page should offer a signup form. With both conditions met it still takes an invitation.
     // The conditions are asked for each time, because one of them can go missing while the switch stays on.
     const { signup } = server;
-    const ready = () => (typeof signup === 'function' ? signup() : signup === true);
+    const home = engine.support?.region ?? 'unknown';
+    const ready = async (): Promise<ReadonlySet<string>> => {
+      const found = typeof signup === 'function' ? await signup() : signup === true;
+      return typeof found === 'boolean' ? new Set(found ? [home] : []) : found;
+    };
     app.get('/register', async c =>
-      c.json({ open: ready() && (await signupOpen(db)), notice: signupNoticeVersion } satisfies SignupState)
+      c.json({
+        open: !!(await ready()).size && (await signupOpen(db)),
+        notice: signupNoticeVersion
+      } satisfies SignupState)
     );
     app.post('/register', async c => {
-      const region = engine.support?.region ?? 'unknown';
-      const { user, timezone } = await signUp(db, await c.req.json(), {
+      const { user, timezone, region } = await signUp(db, await c.req.json(), {
         source: source(c),
         wrongCodes,
-        ready: ready(),
+        ready: await ready(),
         now: engine.clock(),
-        region
+        region: home
       });
       await keepPage(c, user, crypto.randomUUID(), region, timezone, 0);
       return c.json({ user }, 201);
@@ -382,11 +389,12 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     app.put('/agent', async c => {
       const session = c.get('session');
       const { speechReceiver, ...profile } = agentEdit.parse(await c.req.json());
+      const place = await engineOf(engine, session.user);
       // Asked before the account is locked: the list may come from another service.
-      const offered = await voices.offers(profile.voice);
+      const offered = await voices.offers(place, profile.voice);
       const saved = await authorized(db, session, async (tx, a) => {
         const saved = await saveAgent(tx, session.user, profile, offered);
-        await followVoice(engine, tx, a, speechReceiver);
+        await followVoice(place, tx, a, speechReceiver);
         return saved;
       });
       return c.json(saved satisfies AgentProfile);
@@ -402,11 +410,12 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     });
   });
   app.put('/speech', async c => {
-    if (!engine.channels.speech) throw new Denied(404);
+    const place = await engineOf(engine, c.get('session').user);
+    if (!place.channels.speech) throw new Denied(404);
     const { enabled, receiver } = z
       .strictObject({ enabled: z.boolean(), receiver: z.string().max(200).optional() })
       .parse(await c.req.json());
-    await authorized(db, c.get('session'), (tx, a) => speechConsent(engine, tx, a, enabled, receiver));
+    await authorized(db, c.get('session'), (tx, a) => speechConsent(place, tx, a, enabled, receiver));
     return c.body(null, 204);
   });
   app.post('/speech/:reply', async c =>
@@ -425,34 +434,33 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     if (!changed.rowCount) throw new Denied(404);
     return c.body(null, 204);
   });
-  app.get('/channels', async c =>
-    c.json(
+  app.get('/channels', async c => {
+    const place = await engineOf(engine, c.get('session').user);
+    return c.json(
       (await authorized(db, c.get('session'), async (tx, a) => {
-        const chosen = await chosenReader(engine, tx, a.user_id);
+        const chosen = await chosenReader(place, tx, a.user_id);
         return {
           user: a.user_id,
           available: {
-            ...engine.channels,
-            ...(config.local || engine.transcribe || engine.externalTranscription
-              ? { input: !!(engine.transcribe || engine.externalTranscription) }
+            ...place.channels,
+            ...(config.local || place.transcribe || place.externalTranscription
+              ? { input: !!(place.transcribe || place.externalTranscription) }
               : {}),
-            ...(engine.externalTranscription ? { inputReceiver: engine.externalTranscription.service } : {}),
-            ...(engine.provider.external ? { replyService: engine.provider.external.service } : {}),
-            ...(engine.localSpeech ? { localSpeech: true } : {}),
+            ...(place.externalTranscription ? { inputReceiver: place.externalTranscription.service } : {}),
+            ...(place.provider.external ? { replyService: place.provider.external.service } : {}),
+            ...(place.localSpeech ? { localSpeech: true } : {}),
             ...(chosen.outside ? { speechReceiver: chosen.outside.target, speechService: chosen.outside.service } : {}),
-            ...(engine.transcribe && engine.speakerEmbedding && engine.speakerModel
-              ? { speaker: engine.speakerModel }
-              : {})
+            ...(place.transcribe && place.speakerEmbedding && place.speakerModel ? { speaker: place.speakerModel } : {})
           },
-          greeting: a.greeting && engine.channels.greeting,
-          speech: speechOn(engine, a, chosen),
+          greeting: a.greeting && place.channels.greeting,
+          speech: speechOn(place, a, chosen),
           paused: !!a.paused_at,
           timezone: a.timezone,
-          inbox: engine.channels.greeting ? await inbox(tx) : []
+          inbox: place.channels.greeting ? await inbox(tx) : []
         };
       })) satisfies Channels
-    )
-  );
+    );
+  });
   app.put('/greeting', async c => {
     if (!engine.channels.greeting) throw new Denied(404);
     const { enabled, timezone } = z

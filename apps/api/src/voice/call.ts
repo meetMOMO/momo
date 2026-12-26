@@ -4,6 +4,7 @@ import { sql, type Transaction } from '@meetmomo/momo-database';
 import type { Kind } from '@meetmomo/momo-contract';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
 import { requireAdmission, type Engine } from '../chat/engine.js';
+import { sharesNotices } from '../chat/places.js';
 import { hear, hearsWith } from '../chat/local-voice.js';
 import { mayGoOn, streamAudio, ticket } from '../chat/speech.js';
 import {
@@ -257,7 +258,7 @@ function startCall(
     underway.add(message);
     const said = Math.round((samples.length / hearRate) * 1000);
     // Heard at once and not only after the answer before it, which may be the one that is to stop.
-    const words = hearing.then(() => hear(engine, session, samples, ended.signal));
+    const words = hearing.then(() => hear(engine, session, samples, ended.signal, options.agreed ?? undefined));
     hearing = words.then(
       text => {
         if (leaving || !endsCall(text)) return;
@@ -589,9 +590,10 @@ export function callDesk(engine: Engine, run: (user: string) => void, capacity =
   return {
     // Whether a call, also one that just ended, may still store this message or its answer.
     working: (message: string) => underway.has(message),
-    open(session: Session, options: CallOptions, sink: CallSink): Call {
-      const hearer = hearsWith(engine);
-      if (!hearer) throw new CallRefused('recording_unavailable');
+    // `place` is what the caller's region has (MOMO-US-414).
+    open(session: Session, options: CallOptions, sink: CallSink, place = engine): Call {
+      const hearer = hearsWith(place);
+      if (!hearer || !sharesNotices(place, engine)) throw new CallRefused('recording_unavailable');
       if (options.agreed !== hearer) throw new CallRefused('recording_consent');
       const previous = calls.get(session.user);
       if (!previous && calls.size >= capacity) throw new CallRefused('busy');

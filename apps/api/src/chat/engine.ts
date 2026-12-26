@@ -126,6 +126,7 @@ import type { Oncall } from './escalation.js';
 import { defaultAgent, localPersona, type AgentRow } from './agent.js';
 import { defaultCompanionFavoriteColor } from '@meetmomo/momo-core';
 import type { StoredAgent } from '@meetmomo/momo-core';
+import { engineOf } from './places.js';
 import { watchClaim } from './watchdog.js';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
 
@@ -186,6 +187,12 @@ export interface Engine {
   hosted?: boolean;
   // The server's one support region, and its crisis line once someone has checked it. Replaces the account's region.
   support?: { region: string; line?: SupportLine };
+  // What differs for the region of an account (MOMO-US-414). Nothing when the settings file decides everything.
+  places?: { of: (user: string) => Promise<Partial<Engine> | undefined> };
+  // Nobody may write replies for this region now.
+  closed?: boolean;
+  // Who accepted messages may still be answered by, after the region changed to somebody else (MOMO-US-512).
+  receivers?: ReadonlyMap<string, Provider>;
   beforeDispatch?: (purpose: Purpose) => Promise<void>;
 }
 // How far back a reply can look in its own conversation (MOMO-US-016). The model on a developer's machine has a context
@@ -655,7 +662,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     const text = await haltText(engine, tx, t);
     if (text) throw new Halted(text);
   };
-  if (t.external_target !== (engine.provider.external?.target ?? null)) {
+  if (engine.closed || t.external_target !== (engine.provider.external?.target ?? null)) {
     await checked(engine, t, halted);
     return { kind: 'safe', text: messages[current][engine.hosted ? 'unavailable' : 'changed'] };
   }
@@ -1364,9 +1371,14 @@ const refused = (error: unknown) => {
 };
 export async function executeTurn(base: Engine, t: Turn) {
   // Freeze the per-turn choice for generation, review and recovery without mutating other conversations. The page can
-  // only choose the developer's own endpoint. Every other turn belongs to the configured reply model.
+  // only choose the developer's own endpoint. Every other turn belongs to the reply model it was accepted for.
   const chosen = t.external_target && t.external_target !== base.provider.external?.target;
-  const engine = chosen && base.openai ? { ...base, provider: base.openai } : base;
+  const before = chosen ? base.receivers?.get(t.external_target!) : undefined;
+  const engine = before
+    ? { ...base, provider: before, closed: false }
+    : chosen && base.openai
+      ? { ...base, provider: base.openai }
+      : base;
   if (t.kind === 'crisis')
     void escalate(engine, t).catch(error => logger.warn('escalation_pending', { turn: t.id, error: errorCode(error) }));
   const watch = stopwatch(t);
@@ -1422,7 +1434,7 @@ export function startRunner(engine: Engine, { slots = 24, pollMs = 1000 } = {}) 
         requireAdmission(engine, user);
         const turn = await claim(engine.db, user, engine.leaseMs);
         if (!turn) return;
-        await executeTurn(engine, turn);
+        await executeTurn(await engineOf(engine, user), turn);
       }
     })().catch(error => {
       if (!(error instanceof Denied)) logger.warn('turn_interrupted', { error: errorCode(error) });

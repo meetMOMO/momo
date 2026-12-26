@@ -1,19 +1,21 @@
 import { agreedNotice, sql } from '@meetmomo/momo-database';
 import { signupNoticeVersion } from '@meetmomo/momo-contract';
 import { requireAdmission, screenInput, type Engine } from './engine.js';
+import { engineOf } from './places.js';
 import { chosenReader, readsOnce, speechOn } from './speech.js';
 import { authorized, conversation, Denied, Refused, register, type Limits, type Session } from './store.js';
 
 // One way in for a message, typed on a page or a phone or said to a device: consent, calendar, input check, then
 // registration under the id the sender chose. The same id again never makes a second message.
 export async function submitTurn(
-  engine: Engine,
+  base: Engine,
   s: Session,
   id: string,
   clientId: string,
   input: string,
   options: { externalModel?: string; unknownModel?: boolean; limits?: Limits } = {}
 ): Promise<{ id: string; state: string }> {
+  const engine = await engineOf(base, s.user);
   const db = engine.db;
   // Omitted model always means the existing local or synthetic path, even after a default change.
   const external = options.externalModel ? engine.openai?.external : undefined;
