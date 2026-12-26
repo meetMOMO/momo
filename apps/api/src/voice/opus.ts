@@ -24,10 +24,16 @@ export function opusReader() {
   };
 }
 // One whole 60 ms frame of 24 kHz mono samples at a time.
-export function opusWriter() {
-  const encoder = new Encoder({ channels: 1, sample_rate: speakRate, application: 'voip' });
-  encoder.bitrate = 32_000;
-  encoder.complexity = 5;
-  encoder.signal = 'voice';
+export function opusWriter(kind: 'voice' | 'music' = 'voice') {
+  const voice = kind === 'voice';
+  const encoder = new Encoder({ channels: 1, sample_rate: speakRate, application: voice ? 'voip' : 'audio' });
+  encoder.bitrate = voice ? 32_000 : 56_000;
+  encoder.complexity = voice ? 5 : 10;
+  encoder.signal = kind;
   return (samples: Int16Array): Uint8Array => encoder.encode(samples).slice();
+}
+// The other way round, for sound that was made here. Returns 24 kHz mono samples as bytes.
+export function opusPlayer() {
+  const decoder = new Decoder({ channels: 1, sample_rate: speakRate });
+  return (packet: Uint8Array): Uint8Array => decoder.decode(packet).slice();
 }

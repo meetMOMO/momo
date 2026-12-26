@@ -129,6 +129,8 @@ export const deviceSettings = z.strictObject({
 export const messageRequest = z.strictObject({
   client_message_id: uuid,
   externalModel: z.string().min(1).max(128).optional(),
+  // The page can play music under this number, which it makes up when it is opened (MOMO-US-702).
+  player: uuid.optional(),
   input: z
     .string()
     .min(1)
@@ -136,6 +138,13 @@ export const messageRequest = z.strictObject({
     // PostgreSQL cannot store a NUL. Refused here, before the input check, or the message would be checked and then lost.
     .refine(text => !!text.trim() && !text.includes('\0'))
 });
+// POST /players/:id: the buttons of the page's player. `ended` says that the song with this `start` is over.
+export const playerAction = z.discriminatedUnion('do', [
+  z.strictObject({ do: z.literal('play'), song: z.string().max(80).optional(), all: z.boolean().optional() }),
+  z.strictObject({ do: z.enum(['next', 'previous', 'pause', 'resume', 'stop']) }),
+  z.strictObject({ do: z.literal('ended'), start: z.number().int().min(0) })
+]);
+export type PlayerAction = z.output<typeof playerAction>;
 export const deletionScope = z.strictObject({
   key: z.enum([...factKeys, ...memoryScopes, 'all']),
   extras: z.array(z.number().int().positive()).max(1000).default([]),
@@ -324,6 +333,7 @@ export type ConversationRecord = Out<'conversationRecord'>;
 export type Conversations = Out<'conversations'>;
 export type Created = Out<'created'>;
 export type TurnAccepted = Out<'turnAccepted'>;
+export type PlayerState = Out<'playerState'>;
 export type Reply = Out<'reply'>;
 export type PendingTurn = Out<'pendingTurn'>;
 export type History = Out<'history'>;
