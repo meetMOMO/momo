@@ -50,16 +50,19 @@ test('AC4 · dist-server holds the chat page and its icon, and none of the devel
   expect(code).toContain('<title>Momo</title>');
 });
 
-test('607 · 电脑浏览器能把它装成一个独立窗口的 App，部署配置放行了它要的每个文件', async ({ page }) => {
+test('607 · 电脑浏览器能把它装成一个独立窗口的 App，部署配置放行了它要的每个文件', async ({ page, browserName }) => {
   await mockServer(page);
   await page.goto('/');
   await expect(page.locator('.login-panel')).toBeVisible();
-  const devtools = await page.context().newCDPSession(page);
-  const { url, errors } = await devtools.send('Page.getAppManifest');
-  expect(new URL(url).pathname).toBe('/manifest.webmanifest');
-  expect(errors).toEqual([]);
-  // The browser itself says what keeps it from offering to install the page.
-  expect((await devtools.send('Page.getInstallabilityErrors')).installabilityErrors).toEqual([]);
+  // Only Chromium can be asked. The nightly run opens this page in WebKit and Firefox too.
+  if (browserName === 'chromium') {
+    const devtools = await page.context().newCDPSession(page);
+    const { url, errors } = await devtools.send('Page.getAppManifest');
+    expect(new URL(url).pathname).toBe('/manifest.webmanifest');
+    expect(errors).toEqual([]);
+    // The browser itself says what keeps it from offering to install the page.
+    expect((await devtools.send('Page.getInstallabilityErrors')).installabilityErrors).toEqual([]);
+  }
   const manifest = JSON.parse(readFileSync(new URL('manifest.webmanifest', dist), 'utf8')) as {
     display: string;
     description: string;
