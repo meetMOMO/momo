@@ -1,5 +1,6 @@
 import type { CallDesk, CallEnd, CallOptions, CallProblem, CallSink, Listening, Replied } from './call.js';
 import { CallRefused } from './call.js';
+import type { Engine } from '../chat/engine.js';
 import type { Session } from '../chat/store.js';
 import { frameMs, speakRate } from './opus.js';
 import { connect, type Line } from './socket.js';
@@ -109,7 +110,12 @@ export function xiaozhiLine(
   desk: CallDesk,
   session: Session,
   options: CallOptions,
-  { version, language = 'zh-CN', control }: { version: number; language?: Language; control?: DeviceControl }
+  {
+    version,
+    language = 'zh-CN',
+    control,
+    place
+  }: { version: number; language?: Language; control?: DeviceControl; place?: Engine }
 ) {
   return connect((line: Line, greeted) => {
     const id = crypto.randomUUID();
@@ -198,7 +204,7 @@ export function xiaozhiLine(
         audio_params: { format: 'opus', sample_rate: speakRate, channels: 1, frame_duration: frameMs }
       });
       try {
-        call = desk.open(session, options, sink);
+        call = desk.open(session, options, sink, place);
       } catch (error) {
         if (!(error instanceof CallRefused)) throw error;
         alert(copy.refused[error.code]);

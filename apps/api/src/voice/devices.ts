@@ -10,6 +10,7 @@ import { iso, sql, type Transaction } from '@meetmomo/momo-database';
 import type { DeviceBinding, DeviceRecord, Devices, DeviceSettings } from '@meetmomo/momo-contract';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
 import { requireAdmission, type Engine } from '../chat/engine.js';
+import { engineOf, sharesNotices } from '../chat/places.js';
 import { hearsWith } from '../chat/local-voice.js';
 import { bearer, deviceSession, deviceToken } from '../chat/logins.js';
 import { loginLimiter } from '../chat/login-limit.js';
@@ -146,7 +147,9 @@ export function deviceRoom(engine: Engine, setup: DeviceSetup, shelf: NoticeShel
     // POST /devices. Every reason a code cannot be used gives the same answer.
     async bind(s: Session, { code, name, receiver }: DeviceBinding): Promise<{ id: string }> {
       if (!open) throw new Denied(503);
-      if (receiver !== hearsWith(engine)) throw new Denied(409);
+      const place = await engineOf(engine, s.user);
+      if (!sharesNotices(place, engine)) throw new Denied(503);
+      if (receiver !== hearsWith(place)) throw new Denied(409);
       guesses.take(s.user);
       const hardware = codes.get(code);
       const entry = hardware && drop(hardware);
@@ -169,7 +172,8 @@ export function deviceRoom(engine: Engine, setup: DeviceSetup, shelf: NoticeShel
       return { id };
     },
     async list(s: Session): Promise<Devices> {
-      const receiver = hearsWith(engine);
+      const place = await engineOf(engine, s.user);
+      const receiver = hearsWith(place);
       const { memory, devices } = await authorized(
         db,
         s,
@@ -185,7 +189,7 @@ export function deviceRoom(engine: Engine, setup: DeviceSetup, shelf: NoticeShel
       );
       return {
         // Without it nothing can be linked. What was linked can still be renamed and unlinked.
-        ...(open ? { address: `${origin}/api/device/` } : {}),
+        ...(open && sharesNotices(place, engine) ? { address: `${origin}/api/device/` } : {}),
         ...(setup.trial ? { trial: true as const } : {}),
         ...(receiver ? { receiver } : {}),
         memory,
@@ -193,7 +197,7 @@ export function deviceRoom(engine: Engine, setup: DeviceSetup, shelf: NoticeShel
       };
     },
     async change(s: Session, id: string, { recall, remember, receiver }: DeviceSettings) {
-      if (receiver !== undefined && receiver !== hearsWith(engine)) throw new Denied(409);
+      if (receiver !== undefined && receiver !== hearsWith(await engineOf(engine, s.user))) throw new Denied(409);
       const changed = await authorized(db, s, async (tx, a) => {
         // The account's own switch comes first (MOMO-US-624).
         if ((recall || remember) && !a.memory) throw new Denied(409);
@@ -279,7 +283,7 @@ function reminders(engine: Engine, shelf: NoticeShelf, rest: RestTimer) {
 }
 
 export function deviceRoutes(engine: Engine, room: DeviceRoom, desk: CallDesk, rest: RestTimer) {
-  const app = new Hono<{ Variables: { device: Opened } }>();
+  const app = new Hono<{ Variables: { device: Opened; place: Engine } }>();
   const mayConnect = connectionLimiter();
   const { shelf } = room;
   const remind = reminders(engine, shelf, rest);
@@ -320,6 +324,7 @@ export function deviceRoutes(engine: Engine, room: DeviceRoom, desk: CallDesk, r
       requireAdmission(engine, session.user);
       if (!mayConnect(session.id)) throw new Denied(429);
       c.set('device', await authorized(engine.db, session, tx => open(tx, session)));
+      c.set('place', await engineOf(engine, session.user));
       await next();
     },
     upgradeWebSocket(c => {
@@ -339,7 +344,7 @@ export function deviceRoutes(engine: Engine, room: DeviceRoom, desk: CallDesk, r
           },
           notice: reply => shelf.forReply(reply)
         },
-        { version, control }
+        { version, control, place: c.get('place') as Engine }
       );
     })
   );

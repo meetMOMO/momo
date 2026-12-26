@@ -14,6 +14,7 @@ import {
 import { sql } from '@meetmomo/momo-database';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
 import { requireAdmission, type Engine } from '../chat/engine.js';
+import { engineOf } from '../chat/places.js';
 import { bearer, phoneSession } from '../chat/logins.js';
 import { authorized, conversation, Denied, renewSession, type Session } from '../chat/store.js';
 import { outdated, type Minimum } from '../chat/v1.js';
@@ -107,6 +108,7 @@ export function phoneVoice(
       if (resume !== undefined) return again(resume);
       if (chosen) await authorized(engine.db, session, tx => conversation(tx, chosen), 'share');
       const id = crypto.randomUUID();
+      const place = await engineOf(engine, session.user);
       const call = desk.open(
         session,
         {
@@ -115,7 +117,8 @@ export function phoneVoice(
           opening: text => rest(session, text),
           notice: reply => shelf.forReply(reply)
         },
-        sink
+        sink,
+        place
       );
       mine = { id, call, login: session.id, line };
       calls.set(id, mine);

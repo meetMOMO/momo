@@ -1,10 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadPlan } from '@meetmomo/momo-admission';
-import { recordRegistration, redeemInvitation, signupOpen, type Database } from '@meetmomo/momo-database';
+import {
+  invitationRegion,
+  recordRegistration,
+  redeemInvitation,
+  signupOpen,
+  type Database
+} from '@meetmomo/momo-database';
 import { adultAge, registerRequest, signupNoticeVersion } from '@meetmomo/momo-contract';
 import { createAccount, knownTimezone } from './local-account.js';
 import type { LoginLimiter } from './login-limit.js';
+import type { Places } from './places.js';
 import { Denied, Refused } from './store.js';
 
 // Signup by invitation on a server (MOMO-US-404).
@@ -21,6 +28,7 @@ export type SignupSettings = {
   support?: { line?: { checked: string } };
   models?: { reply: { model: string }; safety?: { own: { model: string; digest?: string } } };
   evidence?: string;
+  placement?: { home?: string };
 };
 
 // One night may go wrong before the copy counts as missing. deploy/server/backup.sh uses the same number.
@@ -28,6 +36,7 @@ const copyLastsMs = 36 * 3_600_000;
 // Written by hand or by a script, so nothing about their content is certain.
 type Evidence = {
   at?: string;
+  region?: unknown;
   passed?: unknown;
   date?: string;
   decidedBy?: unknown;
@@ -35,7 +44,7 @@ type Evidence = {
   reply?: { model?: unknown };
   safety?: { model?: unknown; digest?: unknown };
 };
-const read = (folder: string | undefined, name: string): Evidence | undefined => {
+const read = (folder: string | undefined, name: string): Evidence | Evidence[] | undefined => {
   try {
     return folder ? JSON.parse(readFileSync(join(folder, name), 'utf8')) : undefined;
   } catch {
@@ -44,7 +53,7 @@ const read = (folder: string | undefined, name: string): Evidence | undefined =>
 };
 // Written by the nightly backup, once its copy was read back from the other place.
 function copied(folder: string | undefined, now: Date) {
-  const age = now.getTime() - Date.parse(String(read(folder, 'offsite.json')?.at));
+  const age = now.getTime() - Date.parse(String([read(folder, 'offsite.json')].flat()[0]?.at));
   return age > -3_600_000 && age < copyLastsMs;
 }
 // The conclusion of MOMO-US-409, filled in by whoever decided. It holds for the models that were tested, not for others.
@@ -52,11 +61,9 @@ const filled = (value: unknown) =>
   typeof value === 'string' &&
   !!value.trim() &&
   !/^(?:待定|未定|暂无|无|tbd|todo|tba|none|n\/a|-+)$/i.test(value.trim());
-function evaluationGap(folder: string | undefined, models: SignupSettings['models'], now: Date) {
-  const file = 'evidence/409.json';
-  const found = read(folder, '409.json');
-  if (!found) return `没有外部模型评测（409）的结论。把 evaluation.example.json 复制成 ${file}，照评测结果填好`;
-  const { passed, date, decidedBy, report, reply, safety } = found;
+type Models = SignupSettings['models'];
+const file = 'evidence/409.json';
+function gapIn({ passed, date, decidedBy, report, reply, safety }: Evidence, models: Models, now: Date) {
   if (passed !== true) return `外部模型评测（409）的结论不是通过。看 ${file}`;
   if (![decidedBy, report].every(filled) || !(Date.parse(String(date)) <= now.getTime() + 14 * 3_600_000))
     return `外部模型评测（409）的结论没填完整。${file} 里要有决定的人、日期和报告在哪里`;
@@ -70,10 +77,30 @@ function evaluationGap(folder: string | undefined, models: SignupSettings['model
     (digest.startsWith(own.digest) || own.digest.startsWith(digest));
   return same ? undefined : `外部模型评测（409）测的不是现在用的模型。换过模型要重测，再改 ${file}`;
 }
+// One conclusion, or a list with one per region and model. Without a region it is about the server's own.
+const conclusions = (folder: string | undefined, region: string | undefined, home: string | undefined) =>
+  [read(folder, '409.json') ?? []].flat().filter(found => (found?.region ?? home) === region);
+function evaluationGap({ evidence, models, placement }: SignupSettings, now: Date, region = placement?.home) {
+  const found = conclusions(evidence, region, placement?.home);
+  const gaps = found.map(conclusion => gapIn(conclusion, models, now));
+  if (!gaps.length) return `没有外部模型评测（409）的结论。把 evaluation.example.json 复制成 ${file}，照评测结果填好`;
+  return gaps.includes(undefined) ? undefined : gaps[0];
+}
+// Which reply models were evaluated for a region. The console switches to no other once people live there.
+export function evaluated({ evidence, models, placement }: SignupSettings, now = new Date()) {
+  const found: Record<string, string[]> = {};
+  for (const conclusion of [read(evidence, '409.json') ?? []].flat()) {
+    const region = conclusion?.region ?? placement?.home;
+    const model = conclusion?.reply?.model;
+    if (typeof region !== 'string' || typeof model !== 'string' || !models) continue;
+    if (!gapIn(conclusion, { ...models, reply: { model } }, now)) (found[region] ??= []).push(model);
+  }
+  return found;
+}
 
-export function signupBlockers(settings: SignupSettings, now = new Date()) {
-  const { checks, trial, transcription, devices, oncall, support, models, evidence } = settings;
-  const evaluation = evaluationGap(evidence, models, now);
+export function signupBlockers(settings: SignupSettings, now = new Date(), region?: string) {
+  const { checks, trial, transcription, devices, oncall, support, evidence } = settings;
+  const evaluation = evaluationGap(settings, now, region);
   return [
     ...(checks ? [] : ['安全检查没有打开。要在 .env 里填 MOMO_SAFETY_PROVIDER=local，用自己的千问检查']),
     ...(transcription && 'external' in transcription
@@ -92,6 +119,34 @@ export function signupBlockers(settings: SignupSettings, now = new Date()) {
       : ['最近 36 小时没有成功的异地备份。运行 ./momo.sh backup daily，再看 ./momo.sh status']),
     ...(evaluation ? [evaluation] : [])
   ];
+}
+
+// The same for every region (MOMO-US-214). Whoever has none of their own belongs to the server's.
+export async function regionBlockers(settings: SignupSettings, places?: Places, now = new Date()) {
+  const home = settings.placement?.home ?? 'unknown';
+  const found = new Map<string, string[]>();
+  const regions = (await places?.all()) ?? [];
+  if (!regions.some(({ code }) => code === home)) found.set(home, signupBlockers(settings, now));
+  for (const { code, opened, engine, phone_checked } of regions) {
+    const model = engine.closed ? undefined : engine.provider.external?.model;
+    const checked = phone_checked ?? (code === home ? settings.support?.line?.checked : undefined);
+    const gaps = signupBlockers(
+      {
+        ...settings,
+        models: settings.models && { ...settings.models, reply: { model: model ?? '' } },
+        transcription: engine.externalTranscription && { external: true },
+        support: engine.support?.line && checked ? { line: { checked } } : undefined
+      },
+      now,
+      code
+    );
+    found.set(code, [
+      ...(opened ? [] : ['后台里还没有开放这个区域']),
+      ...(model ? [] : ['没有能用的回复供应商']),
+      ...gaps
+    ]);
+  }
+  return found;
 }
 
 // Whole years on the calendar of the place the person is in. Without one, the calendar of most of our users.
@@ -120,15 +175,16 @@ export async function signUp(
   }: {
     source: string;
     wrongCodes: LoginLimiter;
-    ready: boolean;
+    // The regions that take new people now, and the one of an invitation that names none.
+    ready: ReadonlySet<string>;
     now: Date;
-    region?: string;
+    region: string;
   }
 ) {
   const { invitation, user, password, birthDate, contact, notice, timezone } = registerRequest
     .extend({ timezone: knownTimezone.optional() })
     .parse(body);
-  if (!ready || !(await signupOpen(db))) throw new Refused('closed');
+  if (!ready.size || !(await signupOpen(db))) throw new Refused('closed');
   if (notice !== signupNoticeVersion) throw new Refused('notice_changed');
   const age = ageOn(birthDate, now, timezone);
   if (age < adultAge) throw new Refused('adults_only');
@@ -139,13 +195,18 @@ export async function signUp(
   let wrong = false;
   try {
     let used: string | undefined;
-    const account = await createAccount(db, user, password, region, {
+    let place = region;
+    const account = await createAccount(db, user, password, () => place, {
       // Before the name is looked at, so that a bad code never tells whether a name exists.
       before: async tx => {
         used = await redeemInvitation(tx, invitation);
-        if (used) return;
-        wrong = true;
-        throw new Refused('invitation');
+        if (!used) {
+          wrong = true;
+          throw new Refused('invitation');
+        }
+        place = (await invitationRegion(tx, used)) ?? region;
+        // The invitation stays good for when the region is ready.
+        if (!ready.has(place)) throw new Refused('closed');
       },
       after: (tx, account) =>
         recordRegistration(tx, account, signupNoticeVersion, {
@@ -154,7 +215,7 @@ export async function signUp(
           contact
         })
     });
-    return { user: account, timezone };
+    return { user: account, timezone, region: place };
   } finally {
     if (!wrong) wrongCodes.release(source);
   }

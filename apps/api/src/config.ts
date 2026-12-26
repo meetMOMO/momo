@@ -5,6 +5,7 @@ import {
   defaultModel,
   defaultOrigin,
   endpointProblem,
+  readHosts,
   readKeepAlive,
   serviceAt,
   type BailianStep,
@@ -143,7 +144,24 @@ const schema = z.object({
   // The console on the same server, which passes a crisis on to whoever is on duty (MOMO-US-504).
   MOMO_ADMIN_ONCALL_KEY: text,
   // The folder with what was proven outside this program: the last backup elsewhere, the evaluation (MOMO-US-206).
-  MOMO_EVIDENCE: text
+  MOMO_EVIDENCE: text,
+  // Outside services set up in the console (MOMO-US-414, 511): the key that opens theirs, further addresses they may
+  // have, and the country this machine stands in, which is where every account is kept.
+  MOMO_PROVIDER_KEY: z.preprocess(
+    blank,
+    z
+      .string()
+      .regex(/^[0-9a-f]{64}$/, '要填 64 位小写的十六进制数字，可以用 openssl rand -hex 32 生成')
+      .optional()
+  ),
+  MOMO_PROVIDER_HOSTS: text,
+  MOMO_SERVER_COUNTRY: z.preprocess(
+    blank,
+    z
+      .string()
+      .regex(/^[A-Z]{2}$/, '要填两个大写字母的国家代码，例如 CN')
+      .optional()
+  )
 });
 type Env = z.infer<typeof schema>;
 
@@ -355,6 +373,12 @@ function readServer(e: Env, problems: string[]) {
     // Read again for every case. Without a plan the console still sends one notice by itself.
     oncall: { plan: e.MOMO_ONCALL_PLAN, key: e.MOMO_ADMIN_ONCALL_KEY },
     evidence: e.MOMO_EVIDENCE,
+    placement: {
+      secret: e.MOMO_PROVIDER_KEY,
+      hosts: readHosts(e.MOMO_PROVIDER_HOSTS),
+      home: e.MOMO_SUPPORT_REGION,
+      country: e.MOMO_SERVER_COUNTRY
+    },
     session: { key, idleMs: e.MOMO_SESSION_HOURS * 3_600_000, maxMs: e.MOMO_SESSION_MAX_HOURS * 3_600_000 },
     support: e.MOMO_SUPPORT_REGION
       ? {

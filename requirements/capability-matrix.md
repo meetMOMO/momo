@@ -693,3 +693,49 @@
 | [MOMO-US-607 AC#2](stories/platform/MOMO-US-607-installed-page.md#验收标准) | 名字和图标正确，全屏显示，仍是登录状态，看到同一份对话 | ⚠️ |
 | [MOMO-US-607 AC#3](stories/platform/MOMO-US-607-installed-page.md#验收标准) | 页面不会被放大。输入框不被键盘挡住，也不和屏幕底部的横条重叠 | ⚠️ |
 | [MOMO-US-607 AC#4](stories/platform/MOMO-US-607-installed-page.md#验收标准) | 和网页一样：不缓存聊天内容，不离线保存 | ⚠️（须签字） |
+
+## MOMO-EPIC-013
+
+[按区域管理模型和语音供应商](epics/MOMO-EPIC-013.md)
+
+| 验收项 | 预期结果 | 验收 |
+| --- | --- | --- |
+| [MOMO-US-020 AC#1](stories/conversation/MOMO-US-020-provider-notice.md#验收标准) | 看到说明：以前是谁、以后是谁、存在哪国、在哪国处理、会发哪些内容。这条没有发给新公司，草稿还在 | ⬜（须签字） |
+| [MOMO-US-020 AC#2](stories/conversation/MOMO-US-020-provider-notice.md#验收标准) | 都照常。危机时马上给求助信息，值班人看得到个案，新公司没有收到任何内容 | ⬜（须签字） |
+| [MOMO-US-020 AC#3](stories/conversation/MOMO-US-020-provider-notice.md#验收标准) | 新公司只收到新消息和用得上的已确认记忆，没有以前的对话。记下同意的是哪一版、什么时候 | ⬜（须签字） |
+| [MOMO-US-020 AC#4](stories/conversation/MOMO-US-020-provider-notice.md#验收标准) | 不再弹出，输入框上方留一行，随时可以同意。已有的聊天和记忆不变，也不催 | ⬜（须签字） |
+| [MOMO-US-020 AC#5](stories/conversation/MOMO-US-020-provider-notice.md#验收标准) | 聊天不受打断。「记忆与数据」写明现在的型号和更换日期 | ⬜（须签字） |
+| [MOMO-US-020 AC#6](stories/conversation/MOMO-US-020-provider-notice.md#验收标准) | 网页、手机和手表显示同样的说明，设备屏幕提示去手机或网页确认，旧版 App 显示固定提示。同意前都没有发给新公司，同意后各端都能继续聊 | ⬜（须签字） |
+| [MOMO-US-020 AC#7](stories/conversation/MOMO-US-020-provider-notice.md#验收标准) | 回答说的是现在这家。删除进度把两家都列出来，写明各自按自己的规则保留，不写成已经清完 | ⬜（须签字） |
+| [MOMO-US-214 AC#1](stories/release/MOMO-US-214-region-opening.md#验收标准) | 有具名的书面意见，包括数据能不能存在这台服务器所在的国家、要办什么手续、告知和同意、陪伴类 AI 的要求、年龄，以及要不要当地公司或代表 | ⬜（须签字） |
+| [MOMO-US-214 AC#2](stories/release/MOMO-US-214-region-opening.md#验收标准) | 每项有链接和核对日期，写进供应商资料。查不到的不启用 | ⬜（须签字） |
+| [MOMO-US-214 AC#3](stories/release/MOMO-US-214-region-opening.md#验收标准) | 达到 409 的通过线。中文的结果不能代替当地语言的 | ⬜（须签字） |
+| [MOMO-US-214 AC#4](stories/release/MOMO-US-214-region-opening.md#验收标准) | 求助信息是当地的，会当地语言的值班人在时限内接手 | ⬜（须签字） |
+| [MOMO-US-214 AC#5](stories/release/MOMO-US-214-region-opening.md#验收标准) | 只有规则允许的国家的人能进，别处打不开 | ⬜（须签字） |
+| [MOMO-US-214 AC#6](stories/release/MOMO-US-214-region-opening.md#验收标准) | 全部通过才能打开。撤回后不再接受新注册，已有用户仍能导出、删除和投诉 | ⬜（须签字） |
+| [MOMO-US-414 AC#1](stories/server/MOMO-US-414-region-stack.md#验收标准) | 各由自己区域的那家回答，另一家什么都没收到。安全检查两边都用自己的模型 | ⚠️（须签字） |
+| [MOMO-US-414 AC#2](stories/server/MOMO-US-414-region-stack.md#验收标准) | 都拒绝，说明是存储还是计算的国家不对 | ⚠️（须签字） |
+| [MOMO-US-414 AC#3](stories/server/MOMO-US-414-region-stack.md#验收标准) | 没设时所有人用 .env 里的设置。设了以后，服务器自己的区域没选的步骤仍用 .env，别的区域不生成回复，只给固定提示。危机照常给求助信息 | ⚠️（须签字） |
+| [MOMO-US-414 AC#4](stories/server/MOMO-US-414-region-stack.md#验收标准) | 各给当地的电话。没登记的只给通用提示，不显示别处的电话 | ⚠️（须签字） |
+| [MOMO-US-414 AC#5](stories/server/MOMO-US-414-region-stack.md#验收标准) | 内容不发出去，用户看到固定提示 | ⬜（须签字） |
+| [MOMO-US-414 AC#6](stories/server/MOMO-US-414-region-stack.md#验收标准) | 都拒绝并说明现在用不了，不会念出别处的求助电话 | ⬜（须签字） |
+| [MOMO-US-415 AC#1](stories/server/MOMO-US-415-home-region.md#验收标准) | 和邀请码的区域一致才继续。不一致或还没开放的，说明原因，不建账号，邀请码还能用 | ⬜（须签字） |
+| [MOMO-US-415 AC#2](stories/server/MOMO-US-415-home-region.md#验收标准) | 各写明数据存在哪国、发给哪些公司、工作人员在哪国、怎么投诉，用当地的语言 | ⬜（须签字） |
+| [MOMO-US-415 AC#3](stories/server/MOMO-US-415-home-region.md#验收标准) | 先看到以后由哪些公司处理、求助电话换成哪个，同意后才换。以前的对话不发给新公司，记忆和历史都还在 | ⬜（须签字） |
+| [MOMO-US-415 AC#4](stories/server/MOMO-US-415-home-region.md#验收标准) | 照常用原来的区域，不因为 IP 变了就被换掉或拦住 | ⬜（须签字） |
+| [MOMO-US-511 AC#1](stories/admin/MOMO-US-511-manage-providers.md#验收标准) | 运维能配区域和供应商，看状态和用量，看不到聊天、个案、账号、投诉和操作记录。值班员看不到配置。管理员都能做 | ⚠️（须签字） |
+| [MOMO-US-511 AC#2](stories/admin/MOMO-US-511-manage-providers.md#验收标准) | 只有最后四位。库里是密文，后台程序没有能解开它的钥匙。改了地址要重新填密钥 | ⚠️（须签字） |
+| [MOMO-US-511 AC#3](stories/admin/MOMO-US-511-manage-providers.md#验收标准) | 不保存，说明是哪一项。名单只能在服务器的 .env 里加 | ⚠️（须签字） |
+| [MOMO-US-511 AC#4](stories/admin/MOMO-US-511-manage-providers.md#验收标准) | 用固定的句子调一次，显示成败和耗时，出错只显示代号和人话说明。用量记进账里，请求里没有用户内容。一小时最多试 30 次 | ⚠️（须签字） |
+| [MOMO-US-511 AC#5](stories/admin/MOMO-US-511-manage-providers.md#验收标准) | 保存的是草稿，用户那边不变。启用后才换成新的。操作记录写明谁在什么时候改了哪几项 | ⚠️（须签字） |
+| [MOMO-US-511 AC#6](stories/admin/MOMO-US-511-manage-providers.md#验收标准) | 马上不再发给它。用户要重新选音色并同意才会接着朗读，文字回复照常 | ⚠️（须签字） |
+| [MOMO-US-511 AC#7](stories/admin/MOMO-US-511-manage-providers.md#验收标准) | 不能启用，指出缺哪一项。核对日期超过 180 天（暂定）时页面提醒重新核对，不自动停用 | ⚠️（须签字） |
+| [MOMO-US-511 AC#8](stories/admin/MOMO-US-511-manage-providers.md#验收标准) | 所有供应商都回到草稿，区域都停止开放，运维逐个看过再启用 | ⚠️（须签字） |
+| [MOMO-US-512 AC#1](stories/admin/MOMO-US-512-switch-model.md#验收标准) | 不重启，下一条消息就由新模型回答。操作记录写明谁、什么时候、从哪家换到哪家和原因。值班群收到通知，里面没有用户内容 | ⬜（须签字） |
+| [MOMO-US-512 AC#2](stories/admin/MOMO-US-512-switch-model.md#验收标准) | 有真人的拒绝，写明没有评测。只有虚构账号的可以换，页面一直标着「没有评测过」，这时不能在这个区域邀请注册 | ⚠️（须签字） |
+| [MOMO-US-512 AC#3](stories/admin/MOMO-US-512-switch-model.md#验收标准) | 第二个人确认后才生效，提出的人不能自己确认。生效后，用户按 020 先看到说明 | ⬜（须签字） |
+| [MOMO-US-512 AC#4](stories/admin/MOMO-US-512-switch-model.md#验收标准) | 已登记的由原来的模型答完，之后的用新的。没有一条同时发给两家，也没有重复付费 | ⚠️（须签字） |
+| [MOMO-US-512 AC#5](stories/admin/MOMO-US-512-switch-model.md#验收标准) | 一步回到原来的模型。服务器自己的区域还能退回 .env 里的设置 | ⚠️（须签字） |
+| [MOMO-US-512 AC#6](stories/admin/MOMO-US-512-switch-model.md#验收标准) | 备份里的供应商全部停用，不发给它们，用户看到暂停说明，等运维重新启用 | ⚠️（须签字） |
+| [MOMO-US-512 AC#7](stories/admin/MOMO-US-512-switch-model.md#验收标准) | 页面上没有，请求也被拒绝 | ⚠️（须签字） |
+| [MOMO-US-512 AC#8](stories/admin/MOMO-US-512-switch-model.md#验收标准) | 只有一个生效，另一位看到「已经换过了」，刷新后能看到现在用的是哪个 | ⚠️（须签字） |

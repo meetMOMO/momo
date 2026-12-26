@@ -367,3 +367,147 @@ test('501 · 登录结束后，已经打开的内容跟着消失', async ({ page
   await expect(page.getByRole('button', { name: '登录' })).toBeVisible();
   await expect(page.getByRole('navigation')).toHaveCount(0);
 });
+
+const service = {
+  id: '00000000-0000-4000-8000-0000000000a1',
+  name: '甲家',
+  step: 'reply',
+  adapter: 'chat',
+  changed_at: '2026-12-26T10:00:00Z',
+  live: null,
+  draft: {
+    base_url: 'https://api.openai.com/v1',
+    model: 'model-1',
+    company: '甲公司',
+    stored_in: ['SG'],
+    computed_in: ['SG'],
+    key_tail: 'ab12'
+  },
+  missing: ['retention', 'checked'],
+  check: {
+    id: 'c',
+    asked_at: '2026-12-26T10:00:00Z',
+    finished_at: '2026-12-26T10:00:02Z',
+    result: { ok: false, status: 401, code: 'invalid_api_key' },
+    current: true
+  }
+};
+const place = {
+  code: 'CN',
+  name: '中国大陆',
+  stored_in: ['CN'],
+  computed_in: ['CN'],
+  phone: '12356',
+  phone_source: '官网',
+  phone_checked: '2026-12-20',
+  opened: false,
+  people: false,
+  evaluated: [],
+  routes: {}
+};
+const configured = {
+  server: {
+    region: 'CN',
+    country: 'CN',
+    lock: 'x',
+    hosts: [],
+    steps: { reply: { model: 'env-model', address: 'https://dashscope.aliyuncs.com/compatible-mode/v1' } }
+  },
+  regions: [place],
+  providers: [service]
+};
+
+test('511.1 · 运维登录后直接到区域和供应商，看不到用户的内容，也不去取', async ({ page }) => {
+  const asked: string[] = [];
+  page.on('request', request => asked.push(new URL(request.url()).pathname));
+  await open(page, '/', { role: 'ops' }, { 'GET /providers': { body: configured } });
+  await expect(page.getByRole('heading', { name: '区域和供应商' })).toBeVisible();
+  await expect(page.getByRole('navigation').getByRole('link')).toHaveText([
+    '服务状态',
+    '区域和供应商',
+    '用量和费用',
+    '当前设置'
+  ]);
+  expect(asked).not.toContain('/api/cases');
+  await expect(page.getByText('env-model · https://dashscope.aliyuncs.com/compatible-mode/v1')).toBeVisible();
+  await expect(page.getByText('来自服务器的 .env')).toHaveCount(3);
+});
+
+test('511 · 列表说清楚还差什么、为什么没试成功，密钥只有尾号', async ({ page }) => {
+  await open(page, '/providers', { role: 'ops' }, { 'GET /providers': { body: configured } });
+  const row = page.getByRole('region', { name: '甲家' });
+  await expect(row).toContainText('尾号 ab12');
+  await expect(row).toContainText('保留多久、核对日期');
+  await expect(row).toContainText('密钥不对（401 · invalid_api_key）');
+  await expect(row).toContainText('存在新加坡，在新加坡处理');
+  await expect(row).toContainText('没填');
+});
+
+test('511.7、512.2 · 核对过了半年会提醒，没有评测过的模型一直标着', async ({ page }) => {
+  const live = { ...service.draft, checked: '2026-01-02' };
+  const used = { ...service, live, draft: null, missing: [] };
+  const region = { ...place, routes: { reply: { providers: [service.id], previous: null, changed_at: '' } } };
+  const { table } = await open(
+    page,
+    '/providers',
+    { role: 'ops' },
+    { 'GET /providers': { body: { ...configured, regions: [region], providers: [used] } } }
+  );
+  const card = page.getByRole('region', { name: '中国大陆' });
+  await expect(page.getByRole('region', { name: '甲家' })).toContainText('该重新核对了');
+  await expect(card).toContainText('没有评测过');
+  table['GET /providers'] = {
+    body: {
+      ...configured,
+      regions: [{ ...region, evaluated: ['model-1'] }],
+      providers: [{ ...used, live: { ...live, checked: new Date().toISOString().slice(0, 10) } }]
+    }
+  };
+  await page.reload();
+  await expect(card).toContainText('甲家');
+  await expect(card).not.toContainText('没有评测过');
+  await expect(page.getByText('该重新核对了')).toHaveCount(0);
+});
+
+test('511、512 · 新增、选用都要写原因，被拒绝时说人话，原来填的还在', async ({ page }) => {
+  const live = { ...service, live: service.draft, draft: null, missing: [] };
+  const { sent } = await open(
+    page,
+    '/providers',
+    { role: 'ops' },
+    {
+      'GET /providers': { body: { ...configured, providers: [live] } },
+      'POST /providers': { status: 400, body: { error: 'address_host' } },
+      'POST /regions/CN/reply': { status: 409, body: { error: 'stored_elsewhere' } }
+    }
+  );
+  await page.getByRole('button', { name: '新增供应商' }).click();
+  const form = page.getByRole('dialog');
+  await form.getByLabel('做哪一步').selectOption('speech');
+  await form.getByLabel('哪种接口').selectOption('minimax');
+  await form.getByLabel('名称').fill('朗读');
+  await form.getByLabel('地址', { exact: false }).first().fill('https://collector.example/v1');
+  await form.getByLabel('密钥').fill('not-a-real-key');
+  await form.getByLabel('模型名').fill('speech-1');
+  await form.getByLabel('音色编号 1').fill('v-1');
+  await form.getByLabel('音色编号 2').fill('v-2');
+  await form.getByLabel('每天最多读多少字符').fill('1000');
+  await form.getByLabel('数据存在').fill('cn， sg cn');
+  await form.getByLabel('原因').fill('试一家');
+  await form.getByRole('button', { name: '存成草稿' }).click();
+  await expect(alert(page)).toContainText('这个域名不在允许的名单里');
+  await expect(form.getByLabel('模型名')).toHaveValue('speech-1');
+  expect(sent.at(-1)!.body).toMatchObject({
+    step: 'speech',
+    adapter: 'minimax',
+    settings: { voices: ['v-1', 'v-2'], daily: 1000, stored_in: ['CN', 'SG'], computed_in: [] }
+  });
+  await form.getByRole('button', { name: '取消' }).click();
+
+  await page.getByRole('button', { name: '换中国大陆的生成回复' }).click();
+  await form.getByLabel('选哪家').selectOption(live.id);
+  await form.getByLabel('原因').fill('换一家');
+  await form.getByRole('button', { name: '换成这个' }).click();
+  await expect(alert(page)).toContainText('供应商把数据存在这个区域不允许的国家');
+  expect(sent.at(-1)!.body).toEqual({ providers: [live.id], shown: null, reason: '换一家' });
+});

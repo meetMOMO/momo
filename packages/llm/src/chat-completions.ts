@@ -3,12 +3,17 @@ import { z } from 'zod';
 import { Blocked } from '@meetmomo/momo-core';
 import { companion, type Format, type Message } from './companion.js';
 import { endpointProblem, networkCode, neverSent, serviceAt } from './endpoint.js';
-import { Indeterminate, personalTiming, Unsent, type Provider, type Report } from './provider.js';
+import { Indeterminate, personalTiming, Unsent, type Failure, type Provider, type Report } from './provider.js';
 import { logger } from '@meetmomo/momo-probe/log';
 
 // One step sent to an outside service over Chat Completions (MOMO-US-408). Alibaba Cloud's role-play models have no
 // Responses API, so openai.ts cannot reach them.
-export type ExternalStep = { baseUrl: string; apiKey: string; model: string };
+export type ExternalStep = {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  failed?: (failure: Failure) => void;
+};
 
 const count = z.number().int().nonnegative();
 const completion = z.object({
@@ -26,7 +31,7 @@ const failure = z.object({
 });
 const blockedCode = /^data_?inspection_?failed$/i;
 
-export function chatCompletionsProvider({ baseUrl, apiKey, model }: ExternalStep): Provider {
+export function chatCompletionsProvider({ baseUrl, apiKey, model, failed }: ExternalStep): Provider {
   if (endpointProblem(baseUrl) || !apiKey || !model) throw new Error('Invalid external model step');
   const base = new URL(baseUrl).href.replace(/\/+$/, '');
   const service = serviceAt(base);
@@ -62,6 +67,7 @@ export function chatCompletionsProvider({ baseUrl, apiKey, model }: ExternalStep
     }).catch((error: unknown) => {
       const code = signal.aborted ? 'aborted' : networkCode(error);
       logger.warn('external_request_failed', { step, service, code });
+      failed?.({ code });
       throw neverSent(code) ? new Unsent() : new Indeterminate();
     });
     const body: unknown = await response.json().catch(() => {
@@ -74,6 +80,7 @@ export function chatCompletionsProvider({ baseUrl, apiKey, model }: ExternalStep
       // Only a short code reaches the log. The service's own message can quote what was sent to it.
       const code = found && /^[\w.-]{1,64}$/.test(found) ? found : undefined;
       logger.warn('external_request_failed', { step, service, status: response.status, code });
+      failed?.({ status: response.status, code });
       if (code && blockedCode.test(code)) throw new Blocked();
       if (response.status >= 500 || response.status === 408) throw new Indeterminate();
       throw new Error('external request rejected');
@@ -119,6 +126,7 @@ export function chatCompletionsProvider({ baseUrl, apiKey, model }: ExternalStep
     timing: personalTiming,
     // The service has no cheap availability check. A failed call answers with its own notice.
     modelStatus: async () => ({ provider: 'external', model, state: 'ready' }),
+    sample: (signal, report) => complete([{ role: 'user', content: '用一句话说说秋天。' }], signal, undefined, report),
     ...companion(complete)
   };
 }

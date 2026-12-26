@@ -17,7 +17,11 @@ export const newName = (start = 'u') => `${start}${randomUUID().slice(0, 12)}`;
 export const audit = (action: string) =>
   rows(sql`select operator_name,action,target,reason,detail from admin.audit where action=${action} order by at,id`);
 
-export async function addOperator(role: 'duty' | 'admin', name = newName('op'), password = 'operator-password') {
+export async function addOperator(
+  role: 'duty' | 'ops' | 'admin',
+  name = newName('op'),
+  password = 'operator-password'
+) {
   const { salt, key } = await keep(password);
   await rows(sql`select admin.save_operator(${name},${role},${salt},${key})`);
   return { name, password };
@@ -76,7 +80,7 @@ export function site(t: TestContext, { oncall = {}, prices = new Map(), database
   };
   const chat = chatRoutes(engine, login, runner.wake);
   const app = consoleRoutes({ db: consoleDb, prices, oncall: { plan: () => undefined, ...oncall } });
-  const signIn = async (role: 'duty' | 'admin') => {
+  const signIn = async (role: 'duty' | 'ops' | 'admin') => {
     const who = await addOperator(role);
     const open = browser(app, '/api', 'console');
     const answer = await open('/login', { body: who });

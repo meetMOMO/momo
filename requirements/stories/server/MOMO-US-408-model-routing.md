@@ -5,7 +5,7 @@ status: In Review
 priority: Critical
 epic: MOMO-EPIC-007
 created: 2026-12-22
-updated: 2026-12-24
+updated: 2026-12-26
 tags: [model, privacy, cost]
 dependsOn: []
 signoff: [1, 2, 3, 4, 5, 6, 7]
@@ -20,6 +20,8 @@ signoff: [1, 2, 3, 4, 5, 6, 7]
 原来一条消息的三次调用绑在一起：选了外部模型，输入检查、生成回复和回复审核就全部发给它。本故事把它们[分开](../../../apps/api/src/chat/engine.ts)。生成回复用阿里云百炼的 `qwen-plus-character`。输入检查和回复审核在调试和邀请内测阶段都用[自托管千问 8B](MOMO-US-403-gpu-model.md)。
 
 拿到百炼的密钥就能在开发机上开发，不等服务器。意图、人物和习惯识别复用自托管千问，未获准时用规则。换模型后聊得好不好、安不安全，由 [409](MOMO-US-409-external-eval.md) 验收。
+
+这里换模型要改服务器上的 `.env` 再重启。在后台管理供应商和换模型，另见 [511](../admin/MOMO-US-511-manage-providers.md) 和 [512](../admin/MOMO-US-512-switch-model.md)。
 
 ## 验收标准
 

@@ -159,7 +159,7 @@ try {
   step('AC1 · 补上口令，一条命令建库、迁移、启动，用 HTTPS 打开并聊天');
   works('secrets');
   const settings = readFileSync(join(place, '.env'), 'utf8');
-  assert.equal(new Set(settings.match(/^MOMO_\w+=[0-9a-f]{64}$/gm).map(line => line.split('=')[1])).size, 8);
+  assert.equal(new Set(settings.match(/^MOMO_\w+=[0-9a-f]{64}$/gm).map(line => line.split('=')[1])).size, 9);
   assert.equal(momo('secrets').status, 1);
   assert.equal(readFileSync(join(place, '.env'), 'utf8'), settings);
   appendFileSync(

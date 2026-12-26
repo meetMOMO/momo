@@ -162,7 +162,7 @@ export function SettingsPage({ me }: { me: Me }) {
   return (
     <Page
       title="当前设置"
-      intro="这是各个服务启动时自己报上来的，没有密钥和口令。要改的话，改服务器上的 .env，再重新部署。"
+      intro="这是各个服务启动时自己报上来的，没有密钥和口令。这些要改服务器上的 .env，再重新部署。各个区域另外选的供应商在「区域和供应商」里。"
     >
       <section className="card">
         <h2>开关</h2>

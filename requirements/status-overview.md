@@ -2,21 +2,21 @@
 
 > 由 `pnpm audit:requirements:update` 生成。请修改故事或史诗源文件。
 
-共 92 条故事 · Backlog 1 · In Progress 12 · In Review 70 · Blocked 0 · Deferred 9 · Done 0
+共 98 条故事 · Backlog 2 · In Progress 15 · In Review 70 · Blocked 0 · Deferred 11 · Done 0
 
 ## 未完成需求
 
-共 83 条未完成故事 · ⬜ 未验收 56 项 AC · ⚠️ 待复核 395 项 AC · 两者中待具名签字 367 项
+共 87 条未完成故事 · ⬜ 未验收 67 项 AC · ⚠️ 待复核 413 项 AC · 两者中待具名签字 396 项
 
 | 阶段 | 条数 | 故事编号（括号内为尚未完成的直接前置） |
 | --- | --- | --- |
-| 待开发 | 1 | [213](stories/release/MOMO-US-213-model-recheck.md) |
-| 开发中 | 12 | [013](stories/conversation/MOMO-US-013-user-protection.md)、[018](stories/conversation/MOMO-US-018-fewer-follow-ups.md)、[118](stories/memory/MOMO-US-118-reworded-recall.md)、[206](stories/release/MOMO-US-206-trial-admission.md)、[210](stories/release/MOMO-US-210-seven-day-trial.md)、[211](stories/release/MOMO-US-211-free-trial.md)、[403](stories/server/MOMO-US-403-gpu-model.md)、[405](stories/server/MOMO-US-405-server-asr.md)、[406](stories/server/MOMO-US-406-minimax-speech.md)、[409](stories/server/MOMO-US-409-external-eval.md)、[410](stories/server/MOMO-US-410-self-hosted-asr.md)、[614](stories/platform/MOMO-US-614-mobile-release.md) |
+| 待开发 | 2 | [020](stories/conversation/MOMO-US-020-provider-notice.md)、[213](stories/release/MOMO-US-213-model-recheck.md) |
+| 开发中 | 15 | [013](stories/conversation/MOMO-US-013-user-protection.md)、[018](stories/conversation/MOMO-US-018-fewer-follow-ups.md)、[118](stories/memory/MOMO-US-118-reworded-recall.md)、[206](stories/release/MOMO-US-206-trial-admission.md)、[210](stories/release/MOMO-US-210-seven-day-trial.md)、[211](stories/release/MOMO-US-211-free-trial.md)、[403](stories/server/MOMO-US-403-gpu-model.md)、[405](stories/server/MOMO-US-405-server-asr.md)、[406](stories/server/MOMO-US-406-minimax-speech.md)、[409](stories/server/MOMO-US-409-external-eval.md)、[410](stories/server/MOMO-US-410-self-hosted-asr.md)、[414](stories/server/MOMO-US-414-region-stack.md)、[511](stories/admin/MOMO-US-511-manage-providers.md)、[512](stories/admin/MOMO-US-512-switch-model.md)、[614](stories/platform/MOMO-US-614-mobile-release.md) |
 | 待验收 | 69 | [001](stories/conversation/MOMO-US-001-turn-recovery.md)、[002](stories/conversation/MOMO-US-002-safe-delivery.md)、[004](stories/conversation/MOMO-US-004-persona.md)、[005](stories/conversation/MOMO-US-005-attunement.md)、[007](stories/conversation/MOMO-US-007-language.md)、[008](stories/conversation/MOMO-US-008-model-switch.md)、[009](stories/conversation/MOMO-US-009-turn-intent.md)、[010](stories/conversation/MOMO-US-010-companion-preferences.md)、[011](stories/conversation/MOMO-US-011-safety-readiness.md)、[012](stories/conversation/MOMO-US-012-reply-feedback.md)、[014](stories/conversation/MOMO-US-014-account-lifecycle.md)、[015](stories/conversation/MOMO-US-015-leave-freely.md)、[016](stories/conversation/MOMO-US-016-long-chat.md)、[017](stories/conversation/MOMO-US-017-product-answers.md)、[101](stories/memory/MOMO-US-101-outbox.md)、[102](stories/memory/MOMO-US-102-fact-history.md)、[103](stories/memory/MOMO-US-103-deletion.md)、[104](stories/memory/MOMO-US-104-context.md)、[105](stories/memory/MOMO-US-105-temporal-recall.md)、[106](stories/memory/MOMO-US-106-memory-review.md)、[107](stories/memory/MOMO-US-107-interaction.md)、[109](stories/memory/MOMO-US-109-language-memory.md)、[110](stories/memory/MOMO-US-110-people.md)、[111](stories/memory/MOMO-US-111-profile.md)、[112](stories/memory/MOMO-US-112-onboarding-consent.md)、[113](stories/memory/MOMO-US-113-pending-review.md)、[114](stories/memory/MOMO-US-114-unsaved-notice.md)、[115](stories/memory/MOMO-US-115-remember-this.md)、[119](stories/memory/MOMO-US-119-spoken-correction.md)、[201](stories/release/MOMO-US-201-evaluation.md)、[202](stories/release/MOMO-US-202-budget.md)、[203](stories/release/MOMO-US-203-release-decision.md)、[204](stories/release/MOMO-US-204-deployment.md)、[205](stories/release/MOMO-US-205-data-routing.md)、[207](stories/release/MOMO-US-207-chat-review.md)、[209](stories/release/MOMO-US-209-understanding-eval.md)、[302](stories/beta/MOMO-US-302-speech.md)、[303](stories/beta/MOMO-US-303-voice-input.md)、[304](stories/beta/MOMO-US-304-continuous-voice.md)、[401](stories/server/MOMO-US-401-server-profile.md)、[402](stories/server/MOMO-US-402-deploy-backup.md)、[404](stories/server/MOMO-US-404-invited-signup.md)、[408](stories/server/MOMO-US-408-model-routing.md)、[411](stories/server/MOMO-US-411-voice-picker.md)、[501](stories/admin/MOMO-US-501-operator-login.md)、[502](stories/admin/MOMO-US-502-accounts.md)、[503](stories/admin/MOMO-US-503-chat-view.md)、[504](stories/admin/MOMO-US-504-crisis-cases.md)、[505](stories/admin/MOMO-US-505-complaints.md)、[506](stories/admin/MOMO-US-506-service-status.md)、[507](stories/admin/MOMO-US-507-usage-reports.md)、[508](stories/admin/MOMO-US-508-launch-tightening.md)、[509](stories/admin/MOMO-US-509-recovery-code.md)、[510](stories/admin/MOMO-US-510-keep-rights.md)、[601](stories/platform/MOMO-US-601-client-tokens.md)、[602](stories/platform/MOMO-US-602-versioned-api.md)、[603](stories/platform/MOMO-US-603-voice-channel.md)、[604](stories/platform/MOMO-US-604-multi-client.md)、[605](stories/platform/MOMO-US-605-phone-voice-format.md)、[606](stories/platform/MOMO-US-606-watch-chat.md)、[607](stories/platform/MOMO-US-607-installed-page.md)、[611](stories/platform/MOMO-US-611-mobile-chat.md)、[612](stories/platform/MOMO-US-612-mobile-call.md)、[613](stories/platform/MOMO-US-613-mobile-data.md)、[621](stories/platform/MOMO-US-621-device-binding.md)、[622](stories/platform/MOMO-US-622-device-voice.md)、[623](stories/platform/MOMO-US-623-spoken-safety.md)、[624](stories/platform/MOMO-US-624-shared-room.md)、[625](stories/platform/MOMO-US-625-device-controls.md) |
 | 仅等前置 | 1 | [003](stories/conversation/MOMO-US-003-emotion.md)（001、002） |
 | 已阻塞 | 0 | — |
 
-另有 9 条已暂缓，不计入上面的数字：[006](stories/conversation/MOMO-US-006-continuity.md)、[019](stories/conversation/MOMO-US-019-identity-migration.md)、[108](stories/memory/MOMO-US-108-projection.md)、[208](stories/release/MOMO-US-208-letta-evaluation.md)、[301](stories/beta/MOMO-US-301-greeting.md)、[305](stories/beta/MOMO-US-305-local-tts.md)、[306](stories/beta/MOMO-US-306-speaker-verification.md)、[307](stories/beta/MOMO-US-307-speaker-identity.md)、[407](stories/server/MOMO-US-407-server-speaker.md)
+另有 11 条已暂缓，不计入上面的数字：[006](stories/conversation/MOMO-US-006-continuity.md)、[019](stories/conversation/MOMO-US-019-identity-migration.md)、[108](stories/memory/MOMO-US-108-projection.md)、[208](stories/release/MOMO-US-208-letta-evaluation.md)、[214](stories/release/MOMO-US-214-region-opening.md)、[301](stories/beta/MOMO-US-301-greeting.md)、[305](stories/beta/MOMO-US-305-local-tts.md)、[306](stories/beta/MOMO-US-306-speaker-verification.md)、[307](stories/beta/MOMO-US-307-speaker-identity.md)、[407](stories/server/MOMO-US-407-server-speaker.md)、[415](stories/server/MOMO-US-415-home-region.md)
 
 ## MOMO-EPIC-001
 
@@ -75,7 +75,7 @@
 | [MOMO-US-202 外部调用费用可追踪、可限制](stories/release/MOMO-US-202-budget.md) | High | In Review | 3/5 | — | 2026-12-21 |
 | [MOMO-US-203 试用边界与发布回退](stories/release/MOMO-US-203-release-decision.md) | Critical | In Review | 2/4 | MOMO-US-201 | 2026-12-21 |
 | [MOMO-US-204 验证环境、滚动部署与回退](stories/release/MOMO-US-204-deployment.md) | High | In Review | 4/5 | — | 2026-12-21 |
-| [MOMO-US-205 外部服务的数据流与隐私验证](stories/release/MOMO-US-205-data-routing.md) | Critical | In Review | 0/5 | — | 2026-12-21 |
+| [MOMO-US-205 外部服务的数据流与隐私验证](stories/release/MOMO-US-205-data-routing.md) | Critical | In Review | 0/5 | — | 2026-12-26 |
 | [MOMO-US-206 文本版真实用户准入与紧急停用](stories/release/MOMO-US-206-trial-admission.md) | Critical | In Progress | 0/5 | MOMO-US-003、MOMO-US-011、MOMO-US-013、MOMO-US-014、MOMO-US-017、MOMO-US-103、MOMO-US-202、MOMO-US-203、MOMO-US-204、MOMO-US-205、MOMO-US-207、MOMO-US-402、MOMO-US-403、MOMO-US-404、MOMO-US-408、MOMO-US-409、MOMO-US-501、MOMO-US-502、MOMO-US-503、MOMO-US-504、MOMO-US-505 | 2026-12-25 |
 | [MOMO-US-207 真实模型试聊与独立双人盲评](stories/release/MOMO-US-207-chat-review.md) | Critical | In Review | 1/4 | MOMO-US-004、MOMO-US-005、MOMO-US-104、MOMO-US-105 | 2026-12-24 |
 | [MOMO-US-208 对照验证 Letta 能否减少重复犯错](stories/release/MOMO-US-208-letta-evaluation.md) | High | Deferred | 2/5 | 只服务于 Letta，四批对照都没达标。要恢复，先有新的对照结果，再按 D-09 重新评审 | 2026-12-24 |
@@ -128,7 +128,7 @@
 | [MOMO-US-405 服务器版语音输入，录音只发给运营者指定的识别服务](stories/server/MOMO-US-405-server-asr.md) | High | In Progress | 0/6 | MOMO-US-401、MOMO-US-402 | 2026-12-24 |
 | [MOMO-US-406 同意后能听 MiniMax 朗读回复，失败时照常看文字](stories/server/MOMO-US-406-minimax-speech.md) | High | In Progress | 0/9 | MOMO-US-402 | 2026-12-24 |
 | [MOMO-US-407 服务器版连续聊天也能只听我的声音](stories/server/MOMO-US-407-server-speaker.md) | Low | Deferred | 0/5 | MOMO-US-306、MOMO-US-410、依赖已暂缓的 306，随它一起恢复 | 2026-12-24 |
-| [MOMO-US-408 每一步用哪个模型都能单独设置，聊天回复走百炼](stories/server/MOMO-US-408-model-routing.md) | Critical | In Review | 0/7 | — | 2026-12-24 |
+| [MOMO-US-408 每一步用哪个模型都能单独设置，聊天回复走百炼](stories/server/MOMO-US-408-model-routing.md) | Critical | In Review | 0/7 | — | 2026-12-26 |
 | [MOMO-US-409 换成外部模型后，不冒充真人，不漏危机，也确实更会聊](stories/server/MOMO-US-409-external-eval.md) | Critical | In Progress | 0/6 | MOMO-US-408 | 2026-12-24 |
 | [MOMO-US-410 部署自托管 Qwen3-ASR，验证录音去向和并发能力](stories/server/MOMO-US-410-self-hosted-asr.md) | High | In Progress | 0/7 | MOMO-US-403、MOMO-US-405 | 2026-12-24 |
 | [MOMO-US-411 先试听再选朗读音色，MiniMax 和百炼的都能选](stories/server/MOMO-US-411-voice-picker.md) | Medium | In Review | 4/8 | MOMO-US-406 | 2026-12-24 |
@@ -193,3 +193,16 @@
 | --- | --- | --- | --- | --- | --- |
 | [MOMO-US-606 在 Apple Watch 上说一句，看到和听到回复](stories/platform/MOMO-US-606-watch-chat.md) | Medium | In Review | 0/7 | MOMO-US-601、MOMO-US-602、MOMO-US-604 | 2026-12-25 |
 | [MOMO-US-607 把网页装成电脑和手机上的 App](stories/platform/MOMO-US-607-installed-page.md) | Medium | In Review | 0/4 | MOMO-US-401 | 2026-12-25 |
+
+## MOMO-EPIC-013
+
+[按区域管理模型和语音供应商](epics/MOMO-EPIC-013.md)
+
+| 故事 | 优先级 | 状态 | 通过 AC | 前置 / 阻塞 | 更新 |
+| --- | --- | --- | --- | --- | --- |
+| [MOMO-US-020 换了供应商，先告诉我话会发给谁，我同意了再继续](stories/conversation/MOMO-US-020-provider-notice.md) | High | Backlog | 0/7 | MOMO-US-017、MOMO-US-408、MOMO-US-511 | 2026-12-26 |
+| [MOMO-US-214 开放一个新区域前，核对法规、供应商、热线和评测](stories/release/MOMO-US-214-region-opening.md) | Medium | Deferred | 0/6 | MOMO-US-020、MOMO-US-206、MOMO-US-409、MOMO-US-414、MOMO-US-511、MOMO-US-512、第二个区域还没有选定。负责人选定并问过当地律师后恢复 | 2026-12-26 |
+| [MOMO-US-414 不同区域用不同的供应商，我的话只发给我那里允许的地方](stories/server/MOMO-US-414-region-stack.md) | High | In Progress | 0/6 | MOMO-US-401、MOMO-US-402、MOMO-US-408 | 2026-12-26 |
+| [MOMO-US-415 注册到我所在的区域，搬家后由我决定要不要换](stories/server/MOMO-US-415-home-region.md) | Medium | Deferred | 0/4 | MOMO-US-020、MOMO-US-404、MOMO-US-414、第二个区域还没有选定。负责人选定并问过当地律师后恢复 | 2026-12-26 |
+| [MOMO-US-511 运维在后台配置区域，新增、修改和停用供应商](stories/admin/MOMO-US-511-manage-providers.md) | High | In Progress | 0/8 | MOMO-US-406、MOMO-US-408、MOMO-US-411、MOMO-US-414、MOMO-US-501、MOMO-US-507 | 2026-12-26 |
+| [MOMO-US-512 在后台换回复模型，有真人以后只能换成测过的，能一步退回](stories/admin/MOMO-US-512-switch-model.md) | High | In Progress | 0/8 | MOMO-US-020、MOMO-US-409、MOMO-US-506、MOMO-US-511 | 2026-12-26 |
