@@ -26,8 +26,8 @@ usage='用法：./momo.sh <命令>
   invite <人数> <天数>
                      发一个邀请码，只显示一次。最多 100 人、90 天
   uninvite <编号>    作废一个邀请码
-  operator add <账号名> <duty|admin>
-                     开一个后台账号，口令按提示输入。duty 是值班员，admin 是管理员
+  operator add <账号名> <duty|ops|admin>
+                     开一个后台账号，口令按提示输入。duty 是值班员，ops 是运维，admin 是管理员
   operator <password|enable|disable> <账号名>
                      换后台账号的口令，启用，或者停用
   operator list      看后台账号
@@ -421,7 +421,7 @@ rollback() {
 
 secrets() {
   local name filled=''
-  for name in MOMO_SESSION_KEY MOMO_BACKUP_KEY MOMO_DB_ADMIN_PASSWORD MOMO_DB_MIGRATE_PASSWORD MOMO_DB_API_PASSWORD MOMO_DB_WORKER_PASSWORD MOMO_DB_CONSOLE_PASSWORD MOMO_ADMIN_ONCALL_KEY; do
+  for name in MOMO_SESSION_KEY MOMO_BACKUP_KEY MOMO_DB_ADMIN_PASSWORD MOMO_DB_MIGRATE_PASSWORD MOMO_DB_API_PASSWORD MOMO_DB_WORKER_PASSWORD MOMO_DB_CONSOLE_PASSWORD MOMO_ADMIN_ONCALL_KEY MOMO_PROVIDER_KEY; do
     [ -z "$(setting $name)" ] || continue
     # Written with printf, so the value never becomes an argument other users of this machine could list.
     if grep -q "^$name=" .env; then
@@ -437,6 +437,7 @@ secrets() {
   [ -n "$filled" ] || fail '没有空着的口令和密钥，什么都没有改。'
   say "已生成：$filled"
   case $filled in *BACKUP_KEY*) say '请把 MOMO_BACKUP_KEY 另存一份在这台服务器以外的地方。丢了它，备份就打不开。' ;; esac
+  case $filled in *PROVIDER_KEY*) say 'MOMO_PROVIDER_KEY 也另存一份。丢了或者换了它，后台里填过的供应商密钥都要重新填。' ;; esac
 }
 random() { od -An -v -N 32 -t x1 /dev/urandom | tr -d ' \n'; }
 
@@ -521,7 +522,7 @@ operator() {
   version=$(saved current)
   has_console "$version" || fail '现在运行的版本还没有后台。'
   if [ "$1" = list ]; then
-    psql "$version" -F '  ' -c "select name,case role when 'admin' then '管理员' else '值班员' end,case when disabled_at is null then '可用' else '已停用' end
+    psql "$version" -F '  ' -c "select name,case role when 'admin' then '管理员' when 'ops' then '运维' else '值班员' end,case when disabled_at is null then '可用' else '已停用' end
       from admin.operators order by name" </dev/null
     return
   fi
@@ -558,6 +559,7 @@ operator() {
     psql "$version" >/dev/null 2>&1 || fail '没有存进数据库，没有改动。'
   case $1:${3:-} in
     add:admin) say "已开后台账号 ${name}，管理员。" ;;
+    add:ops) say "已开后台账号 ${name}，运维。" ;;
     add:*) say "已开后台账号 ${name}，值班员。" ;;
     *) say "$name 的口令已换，原来的登录都结束了。" ;;
   esac
@@ -706,7 +708,7 @@ case $command in
   operator)
     case $1:$# in
       list:1) ;;
-      add:3) [[ $3 =~ ^(duty|admin)$ ]] || fail "$usage" ;;
+      add:3) [[ $3 =~ ^(duty|ops|admin)$ ]] || fail "$usage" ;;
       password:2 | enable:2 | disable:2) ;;
       *) fail "$usage" ;;
     esac

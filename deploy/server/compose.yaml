@@ -113,6 +113,10 @@ services:
       MOMO_ADMIN_ONCALL_KEY: ${MOMO_ADMIN_ONCALL_KEY:-}
       # What was proven before anyone is invited: the last backup elsewhere, the evaluation of the models.
       MOMO_EVIDENCE: /evidence
+      # Opens the keys of the services that are set up in the console. The console itself never gets it.
+      MOMO_PROVIDER_KEY: ${MOMO_PROVIDER_KEY:-}
+      MOMO_PROVIDER_HOSTS: ${MOMO_PROVIDER_HOSTS:-}
+      MOMO_SERVER_COUNTRY: ${MOMO_SERVER_COUNTRY:-}
     # Voice samples as plain files in this directory, to copy away or bring along.
     volumes: ['./samples:/samples', './duty:/duty:ro', './evidence:/evidence:ro']
     networks: [data, outside, models]

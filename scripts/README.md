@@ -235,7 +235,7 @@ docker load -i momo-server-<版本>.tar.gz
 | `app <ios 或 android> <最低版本>`             | 停用低于这个版本的手机 App，10 秒内生效                                                      |
 | `signup <open 或 close 或 status>`            | 邀请注册的总开关。条件没满足时不打开，并说明是哪一条                                         |
 | `invite <人数> <天数>`、`uninvite <编号>`     | 发一个邀请码，或者作废它。邀请码只显示一次                                                   |
-| `operator add <账号名> <duty 或 admin>`       | 开后台账号。`duty` 是值班员，`admin` 是管理员。口令按提示输入，不显示                        |
+| `operator add <账号名> <duty、ops 或 admin>`  | 开后台账号。`duty` 是值班员，`ops` 是运维，`admin` 是管理员。口令按提示输入，不显示          |
 | `operator password、enable、disable <账号名>` | 换口令、启用、停用后台账号。`operator list` 列出全部                                         |
 | `debug <open 或 close 或 status>`             | 调试开关。打开时，管理员可以在后台看聊天、重置用户口令                                       |
 | `launch-check`                                | 公开上线前检查一遍，列出还没收紧的，全部收紧才通过                                           |
