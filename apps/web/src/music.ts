@@ -22,7 +22,19 @@ function change(next: Partial<Music>) {
   for (const listener of listeners) listener();
 }
 
-export const sound = typeof Audio === 'undefined' ? undefined : new Audio();
+// One for all songs, made for the first login that can play any. A page without music has none.
+export let sound: HTMLAudioElement | undefined;
+function prepare() {
+  if (sound) return;
+  sound = new Audio();
+  sound.addEventListener('ended', () => {
+    if (loaded && now.state) void ask({ do: 'ended', start: now.state.start });
+  });
+  sound.addEventListener('error', () => {
+    // Taking the source away also reports one.
+    if (loaded?.ready) change({ failed: true });
+  });
+}
 let url: string | undefined;
 // Which beginning of a song is loaded, or being loaded.
 let loaded: { song: string; ready: boolean } | undefined;
@@ -103,14 +115,6 @@ function leave() {
   change({});
 }
 
-sound?.addEventListener('ended', () => {
-  if (loaded && now.state) void ask({ do: 'ended', start: now.state.start });
-});
-sound?.addEventListener('error', () => {
-  // Taking the source away also reports one.
-  if (loaded?.ready) change({ failed: true });
-});
-
 export const music = {
   // After an answer, which may have been about music.
   refresh: () => void (user && ask()),
@@ -140,6 +144,7 @@ export const useMusic = () =>
 export function useMusicOf(name?: string) {
   useEffect(() => {
     if (!name) return;
+    prepare();
     user = name;
     void ask();
     // The keys for music on a keyboard or on headphones.
