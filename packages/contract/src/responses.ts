@@ -100,12 +100,25 @@ export const conversations = z.object({
   }),
   agent: agentProfile.optional(),
   onboarding: z.enum(['pending', 'skipped', 'done']),
+  music: z
+    .literal(true)
+    .optional()
+    .meta({ description: '能放音乐：在通话里说“放首歌”就放。没有这一项就是这台服务器没有开' }),
   conversations: z.array(conversationRecord)
 });
 export const created = z.object({ id });
 export const turnAccepted = z.object({
   id,
   state: z.string().meta({ description: 'queued、processing、committed、paused、cancelled 等' })
+});
+// GET and POST /players/:id (MOMO-US-702). The page plays what this says: a new `start` means from the beginning.
+export const playerState = z.object({
+  state: z.enum(['playing', 'paused', 'stopped']),
+  songs: z.array(z.object({ id: z.string(), title: z.string(), ms: count })),
+  // Which of them. Absent until something was played.
+  at: count.optional(),
+  all: z.boolean(),
+  start: count
 });
 export const replyFeedback = z.object({
   id: id.meta({ description: '编号，申诉时报这个' }),

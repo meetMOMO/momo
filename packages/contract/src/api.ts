@@ -305,8 +305,8 @@ export const operations: readonly Operation[] = [
     method: 'post',
     path: '/conversations/:id/turns',
     summary: '发一条消息。编号由 App 生成，没收到回应时用同一个编号再发，只会保存一条',
-    // Which model answers is the operator's choice, never the app's.
-    body: messageRequest.omit({ externalModel: true }),
+    // Which model answers is the operator's choice, never the app's. Only the page has a player so far (MOMO-US-702).
+    body: messageRequest.omit({ externalModel: true, player: true }),
     answers: { 202: answers.turnAccepted },
     errors: ['not_found', 'changed', 'removed', 'too_long']
   },

@@ -693,3 +693,38 @@
 | [MOMO-US-607 AC#2](stories/platform/MOMO-US-607-installed-page.md#验收标准) | 名字和图标正确，全屏显示，仍是登录状态，看到同一份对话 | ⚠️ |
 | [MOMO-US-607 AC#3](stories/platform/MOMO-US-607-installed-page.md#验收标准) | 页面不会被放大。输入框不被键盘挡住，也不和屏幕底部的横条重叠 | ⚠️ |
 | [MOMO-US-607 AC#4](stories/platform/MOMO-US-607-installed-page.md#验收标准) | 和网页一样：不缓存聊天内容，不离线保存 | ⚠️（须签字） |
+
+## MOMO-EPIC-014
+
+[说一声，Momo 就去做](epics/MOMO-EPIC-014.md)
+
+| 验收项 | 预期结果 | 验收 |
+| --- | --- | --- |
+| [MOMO-US-701 AC#1](stories/skills/MOMO-US-701-skill-layer.md#验收标准) | 只切一次歌。重试、重发和重写回复都不会再做一遍 | ✅ |
+| [MOMO-US-701 AC#2](stories/skills/MOMO-US-701-skill-layer.md#验收标准) | 先给求助信息，不当成指令，音乐停下，也不会自己再响 | ⚠️（须签字） |
+| [MOMO-US-701 AC#3](stories/skills/MOMO-US-701-skill-layer.md#验收标准) | 点歌的话和「好，放《小雨》」都不进入发给模型的内容 | ✅ |
+| [MOMO-US-701 AC#4](stories/skills/MOMO-US-701-skill-layer.md#验收标准) | 和以前一样当聊天。网页没有音乐按钮，也没有播放接口 | ✅ |
+| [MOMO-US-701 AC#5](stories/skills/MOMO-US-701-skill-layer.md#验收标准) | 照实说这里放不了，不说「好，放了」 | ✅ |
+| [MOMO-US-701 AC#6](stories/skills/MOMO-US-701-skill-layer.md#验收标准) | 不说已经放了 | ✅ |
+| [MOMO-US-702 AC#1](stories/skills/MOMO-US-702-play-music.md#验收标准) | 随机放一首，说出歌名 | ✅ |
+| [MOMO-US-702 AC#2](stories/skills/MOMO-US-702-play-music.md#验收标准) | 放指定的那首 | ✅ |
+| [MOMO-US-702 AC#3](stories/skills/MOMO-US-702-play-music.md#验收标准) | 说这里还没有，再随机放一首，不假装 | ✅ |
+| [MOMO-US-702 AC#4](stories/skills/MOMO-US-702-play-music.md#验收标准) | 都照做。「继续」从停下的地方接着放 | ✅ |
+| [MOMO-US-702 AC#5](stories/skills/MOMO-US-702-play-music.md#验收标准) | 当聊天，不放歌 | ✅ |
+| [MOMO-US-702 AC#6](stories/skills/MOMO-US-702-play-music.md#验收标准) | 先回答，答完接着放。只打断不说话就保持安静 | ✅ |
+| [MOMO-US-702 AC#7](stories/skills/MOMO-US-702-play-music.md#验收标准) | 连上时不出声，说了才从停下的地方接着放 | ✅ |
+| [MOMO-US-702 AC#8](stories/skills/MOMO-US-702-play-music.md#验收标准) | 一首接一首，中间不断线，最后一首放完就停 | ✅ |
+| [MOMO-US-702 AC#9](stories/skills/MOMO-US-702-play-music.md#验收标准) | 暂停、切歌、选歌和关掉都对。浏览器不让自动出声时，点一下就放 | ✅ |
+| [MOMO-US-702 AC#10](stories/skills/MOMO-US-702-play-music.md#验收标准) | 都对，不断线，没有明显卡顿 | ⬜ |
+| [MOMO-US-702 AC#11](stories/skills/MOMO-US-702-play-music.md#验收标准) | 听得见人说话，音乐声不会被当成人在说话 | ⬜ |
+| [MOMO-US-703 AC#1](stories/skills/MOMO-US-703-upload-songs.md#验收标准) | 1 分钟内（暂定）能点。说歌名，网页和设备都能放 | ⬜ |
+| [MOMO-US-703 AC#2](stories/skills/MOMO-US-703-upload-songs.md#验收标准) | 不收，说清原因。别人的歌和聊天不受影响 | ⬜ |
+| [MOMO-US-703 AC#3](stories/skills/MOMO-US-703-upload-songs.md#验收标准) | 转换失败或超时就停，服务照常。转换程序碰不到网络和密钥 | ⬜ |
+| [MOMO-US-703 AC#4](stories/skills/MOMO-US-703-upload-songs.md#验收标准) | 都取不到，看不出有没有这首歌 | ⬜（须签字） |
+| [MOMO-US-703 AC#5](stories/skills/MOMO-US-703-upload-songs.md#验收标准) | 文件、清单和歌名都没有了。正在放的停下 | ⬜（须签字） |
+| [MOMO-US-703 AC#6](stories/skills/MOMO-US-703-upload-songs.md#验收标准) | 歌名不进入模型，回复不受影响 | ⬜ |
+| [MOMO-US-704 AC#1](stories/skills/MOMO-US-704-playlists.md#验收标准) | 都从第一首起按顺序放，最后一首放完就停 | ⬜ |
+| [MOMO-US-704 AC#2](stories/skills/MOMO-US-704-playlists.md#验收标准) | 都照做。随机时每首各放一次，「上一首」回到刚才那首 | ⬜ |
+| [MOMO-US-704 AC#3](stories/skills/MOMO-US-704-playlists.md#验收标准) | 先放歌，再放歌单 | ⬜ |
+| [MOMO-US-704 AC#4](stories/skills/MOMO-US-704-playlists.md#验收标准) | 这一轮按原来的顺序放完，跳过删掉的。下次用新的 | ⬜ |
+| [MOMO-US-704 AC#5](stories/skills/MOMO-US-704-playlists.md#验收标准) | 后保存的收到提示并重新读取，不会悄悄覆盖 | ⬜ |

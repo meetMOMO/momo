@@ -57,6 +57,8 @@ const schema = z.object({
   MOMO_DEVICES: z.preprocess(blank, z.enum(['off', 'trial', 'on'], '只能填 off、trial 或 on').default('off')),
   MOMO_PUBLIC_ORIGIN: text,
   MOMO_NOTICES: text,
+  // What Momo can do besides talking (MOMO-US-701). Off on a server until somebody turns it on.
+  MOMO_SKILLS: z.preprocess(blank, z.enum(['off', 'on'], '只能填 off 或 on').optional()),
   MOMO_LOCAL_PROJECT: text,
   MOMO_GREETING: channel,
   MOMO_SPEECH: channel,
@@ -350,6 +352,7 @@ function readServer(e: Env, problems: string[]) {
     recall: ownModel(e, e.MOMO_RECALL_MODEL, e.MOMO_RECALL_TIMEOUT_MS),
     transcription: readTranscription(e, problems),
     devices: readDevices(e, true, problems),
+    skills: e.MOMO_SKILLS === 'on',
     // Recordings of the fixed notices, for devices and phones (MOMO-US-623).
     notices: e.MOMO_NOTICES,
     // Read again for every case. Without a plan the console still sends one notice by itself.
@@ -435,6 +438,7 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
           speech: e.MOMO_LOCAL_SPEECH === 'off' ? undefined : e.MOMO_LOCAL_SPEECH,
           externalSpeech: externalSpeech!,
           devices,
+          skills: e.MOMO_SKILLS !== 'off',
           notices: e.MOMO_NOTICES,
           preferOpenai: e.MOMO_CHAT_PROVIDER === 'openai',
           ollama: { origin: e.MOMO_OLLAMA_ORIGIN.replace(/\/+$/, ''), model: e.MOMO_OLLAMA_MODEL },
