@@ -7,7 +7,7 @@ import { frameMs, frameSamples, speakRate, opusPlayer } from '../voice/opus.js';
 import { readOgg } from './ogg.js';
 
 // Where songs come from (MOMO-US-702). Today that is a folder with a few of our own. What a user uploads will be another
-// library with the same three questions, so neither the player nor a device has to know the difference.
+// library with the same two questions, so neither the player nor a device has to know the difference.
 export type Library = {
   // Everything this person may play, in the order it is listed.
   songs(user: string): Promise<Song[]>;

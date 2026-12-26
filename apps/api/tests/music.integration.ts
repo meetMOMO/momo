@@ -266,6 +266,22 @@ test('网页：点歌、按键、放完、取声音，别的登录碰不到', as
   assert.match(await say('放首歌', {}), /放不了音乐/);
 });
 
+test('同一条消息发两次只切一次；重启以后不说已经放了', async t => {
+  const lab = await musicLab(t);
+  const { request } = await lab.account();
+  const { id } = await (await request('/conversations', 'POST')).json();
+  const player = randomUUID();
+  const body = { client_message_id: randomUUID(), input: '播放音乐', player };
+  const send = async () => (await request(`/conversations/${id}/turns`, 'POST', body)).status;
+  assert.equal(await send(), 202);
+  assert.equal(await send(), 202);
+  assert.equal((await (await request(`/players/${player}`)).json()).start, 1);
+  // Nothing of it is left in a program that has just started.
+  const fresh = skillDesk([musicRoom(shortSongs()).skill]);
+  assert.match((await fresh.answer(randomUUID(), '播放音乐', 'anyone', 'zh-CN'))!, /放不了音乐/);
+  assert.equal(await fresh.answer(randomUUID(), '今天有点累', 'anyone', 'zh-CN'), undefined);
+});
+
 test('关掉开关：和以前一样当成聊天，也没有播放接口', async t => {
   const lab = await deviceLab(t);
   const { request } = await lab.account();
