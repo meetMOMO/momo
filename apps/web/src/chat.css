@@ -514,6 +514,15 @@
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
+/* Rather cut off than pushing the send button onto a line of its own. */
+.composer-hint:has(.keyboard-hint) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .restore-draft + .composer-hint .keyboard-hint {
   display: none;
 }
@@ -2807,6 +2816,7 @@ button.design-profile:hover {
 /* The music that plays, above the message box (MOMO-US-702). */
 .music-bar {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   margin-bottom: 8px;
   padding: 6px 12px;
@@ -2832,9 +2842,23 @@ button.design-profile:hover {
 }
 .music-now progress {
   flex: 1;
+  width: 0;
   min-width: 24px;
   height: 4px;
-  accent-color: var(--accent);
+  border: 0;
+  border-radius: 2px;
+  overflow: hidden;
+  appearance: none;
+  background: var(--line);
+}
+.music-now progress::-webkit-progress-bar {
+  background: var(--line);
+}
+.music-now progress::-webkit-progress-value {
+  background: var(--accent);
+}
+.music-now progress::-moz-progress-bar {
+  background: var(--accent);
 }
 .music-now [role='status'] {
   flex: 1;
