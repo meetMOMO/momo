@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { findSong, musicOrder, musicReply, speaksForItself, type PlayerNow, type Song } from '../src/index.js';
+import { findSong, musicOrder, musicReply, speaksForItself, type PlayerNow, type Song } from '../dist/index.js';
 
 // MOMO-US-702: which sentences are an order to play, and which are talk.
 const songs: Song[] = [
