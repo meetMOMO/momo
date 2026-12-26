@@ -100,6 +100,10 @@ export const conversations = z.object({
   }),
   agent: agentProfile.optional(),
   onboarding: z.enum(['pending', 'skipped', 'done']),
+  music: z
+    .literal(true)
+    .optional()
+    .meta({ description: '能放音乐：在通话里说“放首歌”就放。没有这一项就是这台服务器没有开' }),
   conversations: z.array(conversationRecord)
 });
 export const created = z.object({ id });

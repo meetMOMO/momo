@@ -771,6 +771,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
         ...(server ? { agreed: (await agreedNotice(tx, s.user)) === signupNoticeVersion } : {}),
         ...(editableAgent ? { agent: await readAgent(tx, s.user) } : {}),
         onboarding: onboardingState(a),
+        ...(engine.music ? { music: true as const } : {}),
         // Where it was started, under the name that login has now, or had last.
         conversations: (
           await tx.execute<ConversationRecord>(

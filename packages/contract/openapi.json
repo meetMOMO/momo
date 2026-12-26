@@ -1418,6 +1418,11 @@
                         "done"
                       ]
                     },
+                    "music": {
+                      "description": "能放音乐：在通话里说“放首歌”就放。没有这一项就是这台服务器没有开",
+                      "type": "boolean",
+                      "const": true
+                    },
                     "conversations": {
                       "type": "array",
                       "items": {
@@ -11675,7 +11680,7 @@
                 "message",
                 "text"
               ],
-              "description": "开始念这段文字，后面是声音，到 quiet 为止。不一定是回复，也可能是提醒休息"
+              "description": "开始念这段文字，后面是声音，到 quiet 为止。不一定是回复，也可能是提醒休息，或者在放歌，这时文字是《歌名》"
             },
             {
               "type": "object",

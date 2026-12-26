@@ -2804,3 +2804,70 @@ button.design-profile:hover {
     padding-bottom: 26px;
   }
 }
+/* The music that plays, above the message box (MOMO-US-702). */
+.music-bar {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  font-size: 14px;
+}
+.music-now,
+.music-songs > div {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.music-now svg {
+  flex-shrink: 0;
+}
+.music-now b {
+  min-width: 3em;
+  margin-inline: 4px 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.music-now progress {
+  flex: 1;
+  min-width: 24px;
+  height: 4px;
+  accent-color: var(--accent);
+}
+.music-now [role='status'] {
+  flex: 1;
+  color: var(--muted);
+}
+.music-time {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.music-bar button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px;
+  border-radius: 10px;
+}
+.music-bar button:hover,
+.music-bar button[aria-current] {
+  background: color-mix(in srgb, var(--primary) 9%, var(--surface));
+}
+.music-songs > div button {
+  color: var(--accent);
+}
+.music-songs ol {
+  max-height: 30dvh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.music-songs li button {
+  justify-content: space-between;
+  width: 100%;
+}
