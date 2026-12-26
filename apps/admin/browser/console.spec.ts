@@ -440,6 +440,33 @@ test('511 · 列表说清楚还差什么、为什么没试成功，密钥只有�
   await expect(row).toContainText('保留多久、核对日期');
   await expect(row).toContainText('密钥不对（401 · invalid_api_key）');
   await expect(row).toContainText('存在新加坡，在新加坡处理');
+  await expect(row).toContainText('没填');
+});
+
+test('511.7、512.2 · 核对过了半年会提醒，没有评测过的模型一直标着', async ({ page }) => {
+  const live = { ...service.draft, checked: '2026-01-02' };
+  const used = { ...service, live, draft: null, missing: [] };
+  const region = { ...place, routes: { reply: { providers: [service.id], previous: null, changed_at: '' } } };
+  const { table } = await open(
+    page,
+    '/providers',
+    { role: 'ops' },
+    { 'GET /providers': { body: { ...configured, regions: [region], providers: [used] } } }
+  );
+  const card = page.getByRole('region', { name: '中国大陆' });
+  await expect(page.getByRole('region', { name: '甲家' })).toContainText('该重新核对了');
+  await expect(card).toContainText('没有评测过');
+  table['GET /providers'] = {
+    body: {
+      ...configured,
+      regions: [{ ...region, evaluated: ['model-1'] }],
+      providers: [{ ...used, live: { ...live, checked: new Date().toISOString().slice(0, 10) } }]
+    }
+  };
+  await page.reload();
+  await expect(card).toContainText('甲家');
+  await expect(card).not.toContainText('没有评测过');
+  await expect(page.getByText('该重新核对了')).toHaveCount(0);
 });
 
 test('511、512 · 新增、选用都要写原因，被拒绝时说人话，原来填的还在', async ({ page }) => {

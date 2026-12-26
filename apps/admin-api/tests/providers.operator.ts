@@ -252,6 +252,15 @@ test('511、512 · 没试成功、没填全不能启用；试一句不含用户�
   assert.equal(other.got.length + own.got.length, 0);
   assert.equal((await chat(someone, '我不想活了')).kind, 'crisis');
   assert.equal((await audit('provider_disable')).at(-1).reason, reason);
+
+  // 检查安全的模型不在这里换，直接调接口也不行。
+  const body = { providers: [id], shown: null, reason };
+  assert.equal((await ops('/regions/CN/safety', { body })).status, 400);
+  assert.equal((await ops('/providers', { body: { ...draft(other, { name: '丙' }), step: 'safety' } })).status, 400);
+  // 每试一次都要花钱，一小时最多 30 次。
+  await rows(sql`insert into admin.provider_checks(provider,settings,finished_at)
+    select id,draft,now() from admin.providers,generate_series(1,30) where id=${id}::uuid`);
+  await refused(`/providers/${id}/check`, {}, 'too_many_checks');
 });
 
 test('414 · 两个区域各用各的，别的区域没设就不回复；换过以后新模型看不到以前的话', async t => {
@@ -283,6 +292,12 @@ test('414 · 两个区域各用各的，别的区域没设就不回复；换过�
   assert.match((await chat(sg, '我不想活了')).reply, /1767/);
   assert.match((await chat(cn, '我不想活了')).reply, /12356/);
 
+  // 没登记电话的区域只给通用提示，不拿别处的电话顶上。
+  await ok('/regions', region('JP', { phone: undefined, phone_source: undefined, phone_checked: undefined }));
+  const nowhere = await chat(await person('JP'), '我不想活了');
+  assert.equal(nowhere.kind, 'crisis');
+  assert.doesNotMatch(nowhere.reply, /1767|12356/);
+
   // 规则收紧以后，不合规的供应商不能还留着用。
   await refused('/regions', region('SG', { stored_in: ['SG'], computed_in: ['US'] }), 'computed_elsewhere');
 
@@ -298,7 +313,9 @@ test('414 · 两个区域各用各的，别的区域没设就不回复；换过�
   await refused('/regions/CN/reply', { providers: [a], shown: [a], reason }, 'changed_meanwhile');
   // 能交还给服务器设置里的那家，只限服务器自己的区域。
   await refused('/regions/SG/reply', { providers: null, shown: [b], reason }, 'not_own_region');
-  await ok('/regions/CN/reply', { providers: null, shown: [b], reason });
+  await route('CN', 'reply', a);
+  assert.equal((await chat(cn, '退回以后的话')).reply, '甲的回复。');
+  await ok('/regions/CN/reply', { providers: null, shown: [a], reason });
   assert.equal((await chat(cn, '交还以后的话')).reply, '自己的回复。');
 });
 

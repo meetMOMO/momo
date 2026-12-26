@@ -38,6 +38,8 @@ const statuses: Record<number, string> = {
   429: '对方限流，或者额度用完'
 };
 
+// A guess to start with. The laws and the offers changed faster than that in 2026.
+const recheckAfterMs = 180 * 86_400_000;
 const names = new Intl.DisplayNames('zh-CN', { type: 'region' });
 const country = (code: string) => {
   try {
@@ -361,6 +363,9 @@ const steps = {
   }
 };
 
+// The conclusion of MOMO-US-409 is a file on the server. Nobody can fill it in here.
+const notEvaluated = <Tag tone="warn">没有评测过</Tag>;
+
 export function Providers() {
   // While a try is running the answer comes in a few seconds.
   const setup = useLoad<Setup>('/providers', data =>
@@ -394,10 +399,13 @@ export function Providers() {
           function current(region: Region, step: Way) {
             const route = region.routes[step];
             if (route) {
-              const stopped = route.providers.filter(id => !providers.find(provider => provider.id === id)?.live);
+              const live = route.providers.map(id => providers.find(provider => provider.id === id)?.live);
+              const untested =
+                step === 'reply' && live.some(found => found && !region.evaluated.includes(found.model!));
               return (
                 <>
-                  {called(route.providers) || '关掉了'} {!!stopped.length && <Tag tone="bad">已停用</Tag>}
+                  {called(route.providers) || '关掉了'} {live.some(found => !found) && <Tag tone="bad">已停用</Tag>}
+                  {untested && notEvaluated}
                 </>
               );
             }
@@ -413,6 +421,7 @@ export function Providers() {
               <>
                 {own.map(found => [found.model, found.address].filter(Boolean).join(' · ')).join('、') || '没有打开'}
                 <small>来自服务器的 .env</small>
+                {step === 'reply' && !region.evaluated.includes(server.steps.reply?.model ?? '') && notEvaluated}
               </>
             );
           }
@@ -526,6 +535,13 @@ export function Providers() {
                       </dd>
                       <dt>用在</dt>
                       <dd>{used.map(({ name }) => name).join('、') || '还没有区域用它'}</dd>
+                      <dt>核对日期</dt>
+                      <dd>
+                        {settings.checked ?? '没填'}{' '}
+                        {settings.checked && Date.now() - Date.parse(settings.checked) > recheckAfterMs && (
+                          <Tag tone="warn">过了半年，该重新核对了</Tag>
+                        )}
+                      </dd>
                       <dt>试一句</dt>
                       <dd>{checked(provider)}</dd>
                       {provider.draft && !!provider.missing.length && (
