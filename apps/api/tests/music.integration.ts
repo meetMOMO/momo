@@ -44,6 +44,13 @@ async function musicLab(t: TestContext) {
 }
 const says = (text: string) => (message: Said) => message.state === 'sentence_start' && message.text === text;
 const stops = ({ type, state }: Said) => type === 'tts' && state === 'stop';
+// The sound that came after the device was told that the song has stopped. A packet that was on its way when the button
+// went down comes before that.
+function playedOn(device: Device, from: number) {
+  const stopped = device.said.findIndex((message, i) => i >= from && stops(message));
+  assert.ok(stopped >= 0);
+  return device.sound.filter(({ after }) => after > stopped);
+}
 // One sentence with the button held. Returns where its messages begin.
 function press(device: Device, texts: string[], said: string) {
   const from = device.said.length;
@@ -78,7 +85,7 @@ test('设备：点一首、切歌、暂停、继续、关掉，不问模型', as
   await device.until(says('好，先停在这里。说“继续”就接着放。'), 20_000, from);
   await device.until(stops, 20_000, device.said.findIndex(says('好，先停在这里。说“继续”就接着放。')));
   await delay(400);
-  assert.equal(device.sound.length, 0);
+  assert.equal(playedOn(device, from).length, 0);
 
   from = press(device, lab.texts, '继续');
   await device.until(says('《星空》'), 20_000, from);
@@ -92,7 +99,7 @@ test('设备：点一首、切歌、暂停、继续、关掉，不问模型', as
   from = press(device, lab.texts, '关掉音乐');
   await device.until(says('好，音乐关掉了。'), 20_000, from);
   await delay(300);
-  assert.equal(device.sound.length, 0);
+  assert.equal(playedOn(device, from).length, 0);
 
   assert.equal(lab.prompts.length, 0);
   assert.deepEqual(lab.spoken, []);
