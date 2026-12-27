@@ -21,7 +21,8 @@ export class Device {
   // What survives a restart. Erasing it also makes up a new client id.
   stored: { url?: string; token?: string; version?: number } = {};
   said: Said[] = [];
-  sound: { at: number; samples: Int16Array }[] = [];
+  // `after` is how many messages came before it. Both arrive on one connection, in the order they were sent.
+  sound: { at: number; after: number; samples: Int16Array }[] = [];
   closed?: { code: number; reason: string };
   onMcp?: (payload: any, answer: (payload: object) => void) => void;
   private socket?: WebSocket;
@@ -82,7 +83,7 @@ export class Device {
       if (binary) {
         const packet = version === 3 ? data.subarray(4) : version === 2 ? data.subarray(16) : data;
         const bytes = this.decoder.decode(packet).slice();
-        this.sound.push({ at: performance.now(), samples: new Int16Array(bytes.buffer) });
+        this.sound.push({ at: performance.now(), after: this.said.length, samples: new Int16Array(bytes.buffer) });
         return;
       }
       const message = JSON.parse(String(data)) as Said;
