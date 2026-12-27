@@ -12,6 +12,7 @@ import { Cases } from './pages/cases';
 import { Chats } from './pages/chats';
 import { Complaints } from './pages/complaints';
 import { Deletions, FeedbackCounts, SettingsPage, UsagePage } from './pages/reports';
+import { Providers } from './pages/providers';
 import { StatusPage } from './pages/status';
 import './style.css';
 
@@ -86,20 +87,24 @@ function OwnPassword({ close }: { close: () => void }) {
 
 function Shell({ me }: { me: Me }) {
   const [changing, setChanging] = useState(false);
-  const cases = useLoad<Case[]>('/cases', 15_000);
+  // Who sets up the services sees nobody's cases, contacts or chats (MOMO-US-511).
+  const duty = me.role !== 'ops';
+  const cases = useLoad<Case[]>('/cases', 15_000, duty);
   const open = cases.data?.filter(item => !item.closed).length ?? 0;
   const admin = me.role === 'admin';
+  const ops = me.role !== 'duty';
   const links: [string, string, boolean][] = [
-    ['/cases', '危机个案', true],
-    ['/complaints', '投诉和申诉', true],
+    ['/cases', '危机个案', duty],
+    ['/complaints', '投诉和申诉', duty],
     ['/status', '服务状态', true],
+    ['/providers', '区域和供应商', ops],
     ['/accounts', '账号', admin],
     ['/invitations', '邀请', admin],
     ['/chats', '查看聊天', admin && me.debug],
-    ['/usage', '用量和费用', admin],
+    ['/usage', '用量和费用', ops],
     ['/feedback', '回复反馈', admin],
     ['/deletions', '删除进度', admin],
-    ['/settings', '当前设置', admin],
+    ['/settings', '当前设置', ops],
     ['/audit', '操作记录', admin]
   ];
   async function leave() {
@@ -133,19 +138,28 @@ function Shell({ me }: { me: Me }) {
         </div>
       </nav>
       <Routes>
-        <Route path="/" element={<Navigate to="/cases" replace />} />
-        <Route path="/cases" element={<Cases from={cases} me={me} />} />
-        <Route path="/complaints" element={<Complaints />} />
+        <Route path="/" element={<Navigate to={duty ? '/cases' : '/providers'} replace />} />
+        {duty && (
+          <>
+            <Route path="/cases" element={<Cases from={cases} me={me} />} />
+            <Route path="/complaints" element={<Complaints />} />
+          </>
+        )}
         <Route path="/status" element={<StatusPage me={me} />} />
+        {ops && (
+          <>
+            <Route path="/providers" element={<Providers />} />
+            <Route path="/usage" element={<UsagePage />} />
+            <Route path="/settings" element={<SettingsPage me={me} />} />
+          </>
+        )}
         {admin && (
           <>
             <Route path="/accounts" element={<Accounts me={me} />} />
             <Route path="/invitations" element={<Invitations me={me} />} />
             {me.debug && <Route path="/chats" element={<Chats />} />}
-            <Route path="/usage" element={<UsagePage />} />
             <Route path="/feedback" element={<FeedbackCounts />} />
             <Route path="/deletions" element={<Deletions />} />
-            <Route path="/settings" element={<SettingsPage me={me} />} />
             <Route path="/audit" element={<Audit />} />
           </>
         )}

@@ -132,11 +132,13 @@ label.choice {
   margin-bottom: 0.4rem;
 }
 input,
+select,
 textarea {
   font: inherit;
   color: inherit;
 }
 input:not([type='radio'], [type='checkbox']),
+select,
 textarea {
   width: 100%;
   padding: 0.45rem 0.6rem;
@@ -279,6 +281,15 @@ ul.alert {
 }
 form.card {
   max-width: 34rem;
+}
+.card > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+.card > header :is(h2, h3) {
+  margin: 0;
 }
 .card h2:first-child {
   margin-top: 0;

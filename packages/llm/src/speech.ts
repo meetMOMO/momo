@@ -1,5 +1,6 @@
 import type { Voice, VoiceService } from '@meetmomo/momo-contract';
 import { logger } from '@meetmomo/momo-probe/log';
+import type { Failure } from './provider.js';
 
 // Reading an approved reply aloud through an outside service (MOMO-US-406, 411). One request per reply, never repeated,
 // and the whole recording comes back in one answer. The operator sets the address, and the account picks the voice.
@@ -35,9 +36,10 @@ export const billedCharacters = (text: string) => text.length + (text.match(wide
 
 // Only a status or a code reaches the log. The service's own message can quote what was sent to it.
 export const speechFailure =
-  (service: VoiceService) =>
-  (outcome: Spoken['outcome'], details: Record<string, unknown>, characters?: number): Spoken => {
+  (service: VoiceService, told?: (failure: Failure) => void) =>
+  (outcome: Spoken['outcome'], details: Failure, characters?: number): Spoken => {
     logger.warn('speech_request_failed', { service, ...details });
+    told?.(details);
     return { outcome, ...(characters === undefined ? {} : { characters }) };
   };
 

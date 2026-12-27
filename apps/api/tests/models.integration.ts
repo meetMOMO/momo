@@ -181,7 +181,11 @@ type Db = ReturnType<typeof database>;
 // this database, and it would take their queued turns. A login or a message still wakes its own account.
 function service(t: TestContext, env: NodeJS.ProcessEnv) {
   const db = connect(process.env.DATABASE_URL, 4);
-  const quiet = Object.assign(Object.create(db), { execute: async () => ({ rows: [] }) });
+  // Who answers for a region (MOMO-US-414) is asked for before every step, so those two questions go through.
+  const quiet = Object.assign(Object.create(db), {
+    execute: async (statement: Parameters<Db['execute']>[0]) =>
+      /provider_(revision|config)\(/.test(JSON.stringify(statement)) ? db.execute(statement) : { rows: [] }
+  });
   const app = new Hono();
   const composed = composeApi(app, quiet, loadConfig(env));
   t.after(async () => {

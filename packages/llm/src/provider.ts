@@ -32,7 +32,11 @@ export type Provider = {
   generate: (prompt: Prompt, attemptId: string, signal: AbortSignal, report?: Report) => Promise<string>;
   review: (draft: string, attemptId: string, signal: AbortSignal, report?: Report) => Promise<boolean | ReviewVerdict>;
   escalate: (turnId: string, signal: AbortSignal) => Promise<void>;
+  // One fixed sentence, to see whether the service answers (MOMO-US-511). Nothing a user wrote is in it.
+  sample?: (signal: AbortSignal, report?: Report) => Promise<string>;
 };
+// Why a request failed, for whoever is setting the service up. A status or a short code, never the service's own words.
+export type Failure = { status?: number; code?: string | number };
 // The model behind a provider, as the budget ledger names it: `<service>/<model>` outside, the plain tag on our own
 // machines. The deletion page reads the service back from it, so the prefix must stay one of the contract's names.
 export const modelLabel = ({ external, localModel }: Provider) =>

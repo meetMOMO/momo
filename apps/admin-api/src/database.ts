@@ -13,16 +13,21 @@ const literal = (value: Value) =>
     : sql`${value ?? null}`;
 
 export class Refusal extends Error {
-  constructor(readonly status: 400 | 401 | 403 | 404 | 409 | 410) {
-    super('refused');
+  // `code` is one word for the page, which turns it into a sentence.
+  constructor(
+    readonly status: 400 | 401 | 403 | 404 | 409 | 410,
+    readonly code = 'refused'
+  ) {
+    super(code);
   }
 }
 const statuses = [400, 401, 403, 404, 409, 410] as const;
 // `admin.refuse` puts the status into the error code.
 function refusal(error: unknown) {
   const cause = error instanceof Error && error.cause ? error.cause : error;
-  const code = String((cause as { code?: unknown } | null)?.code ?? '');
-  return statuses.find(status => code === `M0${status}`);
+  const { code, message } = (cause ?? {}) as { code?: unknown; message?: unknown };
+  const status = statuses.find(status => code === `M0${status}`);
+  return status && new Refusal(status, /^[a-z_]{3,32}$/.test(String(message)) ? String(message) : undefined);
 }
 
 export async function call<T>(db: Database, name: string, ...values: Value[]): Promise<T> {
@@ -33,8 +38,7 @@ export async function call<T>(db: Database, name: string, ...values: Value[]): P
     );
     return rows[0]!.result;
   } catch (error) {
-    const status = refusal(error);
-    throw status ? new Refusal(status) : error;
+    throw refusal(error) ?? error;
   }
 }
 

@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { api, useLoad } from '../api';
-import { count, when } from '../copy';
-import type { Accounts as List, Invitation, Me } from '../types';
+import { count, refusals, when } from '../copy';
+import type { Accounts as List, Invitation, InvitationRegions, Me } from '../types';
 import { Ask, Loaded, Once, Page, Reason, reasonIn, Table, Tag } from '../ui';
 
 type Step = 'suspend' | 'unsuspend' | 'disable' | 'enable' | 'logout' | 'password';
@@ -182,6 +182,7 @@ export function Accounts({ me }: { me: Me }) {
 const states = { open: '可用', revoked: '已作废', expired: '已过期', spent: '已用完' };
 export function Invitations({ me }: { me: Me }) {
   const list = useLoad<Invitation[]>('/invitations');
+  const regions = useLoad<InvitationRegions>('/invitations/regions').data;
   const [making, setMaking] = useState(false);
   const [code, setCode] = useState('');
   const [ending, setEnding] = useState<Invitation>();
@@ -205,7 +206,10 @@ export function Invitations({ me }: { me: Me }) {
                 <td>
                   <code title={item.id}>{item.id.slice(0, 8)}</code>
                 </td>
-                <td>{item.issuer}</td>
+                <td>
+                  {item.issuer}
+                  {regions?.given[item.id] && <small>区域 {regions.given[item.id]}</small>}
+                </td>
                 <td>{when(item.expires_at)}</td>
                 <td>
                   {item.used} / {item.uses}
@@ -232,8 +236,13 @@ export function Invitations({ me }: { me: Me }) {
           says="邀请码只完整显示一次。只发给已经满 18 岁、答应来内测的人。"
           confirm="生成"
           close={() => setMaking(false)}
+          errors={refusals}
           run={form =>
-            api<{ code: string }>('/invitations', { uses: Number(form.get('uses')), days: Number(form.get('days')) })
+            api<{ code: string }>('/invitations', {
+              uses: Number(form.get('uses')),
+              days: Number(form.get('days')),
+              region: String(form.get('region') ?? '') || undefined
+            })
           }
           done={result => {
             setCode(result.code);
@@ -248,6 +257,20 @@ export function Invitations({ me }: { me: Me }) {
             几天后过期
             <input name="days" type="number" required min={1} max={90} defaultValue={7} />
           </label>
+          {!!regions?.open.length && (
+            <label>
+              注册到哪个区域
+              <select name="region">
+                <option value="">服务器自己的区域</option>
+                {regions.open.map(({ code, name }) => (
+                  <option key={code} value={code}>
+                    {name}（{code}）
+                  </option>
+                ))}
+              </select>
+              <small>注册以后不能自己改。回复、朗读和求助电话都跟着区域走。</small>
+            </label>
+          )}
         </Ask>
       )}
       {code && (

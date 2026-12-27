@@ -3,6 +3,7 @@ import type { ExternalService } from '@meetmomo/momo-contract';
 import { logger } from '@meetmomo/momo-probe/log';
 import type { ExternalStep } from './chat-completions.js';
 import { endpointProblem, networkCode, neverSent, serviceAt } from './endpoint.js';
+import type { Failure } from './provider.js';
 
 // Turning one recording into text through an outside service (D-23). One request per recording, never repeated.
 // `cancelled`: it never left. `unknown`: it may have been charged. `text` is there only after a success, and is empty
@@ -50,13 +51,14 @@ function wav(pcm: Uint8Array) {
   return file;
 }
 
-export function chatTranscription({ baseUrl, apiKey, model }: ExternalStep): ExternalTranscription {
+export function chatTranscription({ baseUrl, apiKey, model, failed: told }: ExternalStep): ExternalTranscription {
   if (endpointProblem(baseUrl) || !apiKey || !model) throw new Error('Invalid external transcription step');
   const base = new URL(baseUrl).href.replace(/\/+$/, '');
   const service = serviceAt(base);
   // Only a status or a code reaches the log. The service's own message can quote what was sent to it.
-  const failed = (outcome: Heard['outcome'], details: Record<string, unknown>): Heard => {
+  const failed = (outcome: Heard['outcome'], details: Failure & { path?: string }): Heard => {
     logger.warn('transcription_failed', { service, ...details });
+    told?.(details);
     return { outcome };
   };
   return {

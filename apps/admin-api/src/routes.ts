@@ -23,6 +23,7 @@ import { deriveKey, keep, same } from '@meetmomo/momo-probe/secret';
 import type { Price } from './config.js';
 import { call, Refusal } from './database.js';
 import type { Notify } from './notify.js';
+import { providerRoutes } from './providers.js';
 
 const uuid = z.uuid();
 const password = z.string().min(12).max(128);
@@ -31,6 +32,8 @@ const account = z.string().trim().min(1).max(64);
 const instant = z.iso.datetime({ offset: true }).optional();
 const days = z.coerce.number().int().min(1).max(92);
 
+type Signed = { Variables: { token: string } };
+export type Asks = <T>(c: Context<Signed>, name: string, ...values: Parameters<typeof call>[2][]) => Promise<T>;
 export type Console = {
   db: Database;
   origin?: string;
@@ -47,7 +50,7 @@ export function consoleRoutes({ db, origin, prices, oncall }: Console) {
   const scope = { path: '/', secure, httpOnly: true, sameSite: 'Strict' } as const;
 
   app.onError((error, c) => {
-    if (error instanceof Refusal) return c.json({ error: 'refused' }, error.status);
+    if (error instanceof Refusal) return c.json({ error: error.code }, error.status);
     if (error instanceof z.ZodError || error instanceof SyntaxError) return c.json({ error: 'invalid' }, 400);
     // The place and a code, never a message: a database error can quote what it refused.
     logger.warn('console_failed', {
@@ -86,7 +89,7 @@ export function consoleRoutes({ db, origin, prices, oncall }: Console) {
     return c.json({ status: 'accepted' });
   });
 
-  const api = new Hono<{ Variables: { token: string } }>();
+  const api = new Hono<Signed>();
   api.use('*', async (c, next) => {
     // Another site can neither send this header nor read an answer.
     if (
@@ -115,11 +118,7 @@ export function consoleRoutes({ db, origin, prices, oncall }: Console) {
     c.set('token', token);
     await next();
   });
-  const ask = <T>(
-    c: Context<{ Variables: { token: string } }>,
-    name: string,
-    ...values: Parameters<typeof call>[2][]
-  ) => call<T>(db, name, c.get('token'), ...values);
+  const ask: Asks = (c, name, ...values) => call(db, name, c.get('token'), ...values);
   const because = async (c: Context) => z.strictObject({ reason }).parse(await c.req.json()).reason;
 
   api.get('/me', async c => c.json(await ask(c, 'me')));
@@ -191,14 +190,24 @@ export function consoleRoutes({ db, origin, prices, oncall }: Console) {
   api.get('/invitations', async c => c.json(await ask(c, 'invitation_list')));
   api.post('/invitations', async c => {
     const body = z
-      .strictObject({ uses: z.number().int().min(1).max(100), days: z.number().int().min(1).max(90) })
+      .strictObject({
+        uses: z.number().int().min(1).max(100),
+        days: z.number().int().min(1).max(90),
+        region: z
+          .string()
+          .regex(/^[A-Z]{2}$/)
+          .optional()
+      })
       .parse(await c.req.json());
-    return c.json(await ask(c, 'invite', body.uses, body.days), 201);
+    return c.json(await ask(c, 'invite', body.uses, body.days, body.region), 201);
   });
+  api.get('/invitations/regions', async c => c.json(await ask(c, 'invitation_regions')));
   api.post('/invitations/:id/revoke', async c => {
     await ask(c, 'uninvite', uuid.parse(c.req.param('id')));
     return c.body(null, 204);
   });
+
+  providerRoutes(api, ask);
 
   // ── Chats (MOMO-US-503) ── Every request is its own transaction, so the record is in before anything can be read.
   api.post('/chats', async c => {

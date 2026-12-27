@@ -14,6 +14,7 @@ import { errorCode, logger } from '@meetmomo/momo-probe/log';
 import { authorized, Denied, type Session, type Account } from './store.js';
 import type { Engine } from './engine.js';
 import { mlxSpeech } from './local-voice.js';
+import { engineOf } from './places.js';
 import { watchClaim } from './watchdog.js';
 
 // Who reads, with which voice and settings. `outside` is the service that gets the text.
@@ -78,7 +79,8 @@ function speechAttempted(tx: Transaction, turnId: string, consentVersion: number
   return tx.execute(sql`select 1 from call_attempts where purpose='speech'
     and operation like ${`${turnId}/%/${consentVersion}`} limit 1`);
 }
-export function ticket(engine: Engine, s: Session, reply: string) {
+export async function ticket(base: Engine, s: Session, reply: string) {
+  const engine = await engineOf(base, s.user);
   return authorized(engine.db, s, async (tx, a) => {
     const chosen = await chosenReader(engine, tx, s.user);
     if (!speechOn(engine, a, chosen)) throw new Denied(404);
@@ -199,7 +201,8 @@ async function reserveOutside(
   if (claimed === 'exhausted') throw new Denied(409);
   return (outcome, characters) => finishSpeech(engine.db, claimed, outcome, characters);
 }
-export async function streamAudio(engine: Engine, s: Session, id: string, client: AbortSignal): Promise<Response> {
+export async function streamAudio(base: Engine, s: Session, id: string, client: AbortSignal): Promise<Response> {
+  const engine = await engineOf(base, s.user);
   // Set as the text leaves. From then on, whoever stops listening does not make the request free.
   let sent = false;
   const { settle, outside } = await authorized(engine.db, s, async (tx, a) => {

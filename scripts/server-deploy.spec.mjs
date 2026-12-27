@@ -102,9 +102,10 @@ test('402.1 · 生成口令只补空着的，不改已填的，也不打印', t 
     'MOMO_DB_CONSOLE_PASSWORD',
     'MOMO_DB_MIGRATE_PASSWORD',
     'MOMO_DB_WORKER_PASSWORD',
+    'MOMO_PROVIDER_KEY',
     'MOMO_SESSION_KEY'
   ]);
-  assert.equal(new Set(made.map(match => match[2])).size, 7);
+  assert.equal(new Set(made.map(match => match[2])).size, 8);
   for (const [, , value] of made) assert.ok(!(stdout + stderr).includes(value));
   assert.match(stdout, /MOMO_BACKUP_KEY 另存一份/);
   assert.equal(statSync(join(place, '.env')).mode & 0o777, 0o600);

@@ -183,6 +183,13 @@
       "when": 1798178998267,
       "tag": "0025_keep_rights",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798289495464,
+      "tag": "0026_regional_providers",
+      "breakpoints": true
     }
   ]
 }

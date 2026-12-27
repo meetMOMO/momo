@@ -8,6 +8,7 @@ export * from './endpoint.js';
 export * from './extract.js';
 export * from './intent.js';
 export * from './recall.js';
+export * from './managed.js';
 export * from './minimax.js';
 export { readKeepAlive, type KeepAlive } from './ollama-chat.js';
 export * from './ollama.js';

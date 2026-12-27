@@ -1,5 +1,5 @@
 // What the console API answers (apps/admin-api). Apps may not import each other, so the page names what it reads.
-export type Me = { name: string; role: 'duty' | 'admin'; debug: boolean; registration: boolean };
+export type Me = { name: string; role: 'duty' | 'ops' | 'admin'; debug: boolean; registration: boolean };
 
 export type Case = {
   case: string;
@@ -224,3 +224,61 @@ export type Entry = {
   reason: string | null;
   detail: Record<string, unknown>;
 };
+export type Way = 'reply' | 'speech' | 'hearing';
+export type ProviderSettings = {
+  base_url: string;
+  model?: string;
+  voices?: string[];
+  daily?: number;
+  company?: string;
+  stored_in?: string[];
+  computed_in?: string[];
+  retention?: string;
+  training?: string;
+  source?: string;
+  checked?: string;
+  key_tail?: string;
+  key_at?: string;
+};
+export type Provider = {
+  id: string;
+  name: string;
+  step: Way;
+  adapter: 'chat' | 'minimax' | 'bailian';
+  changed_at: string;
+  draft: ProviderSettings | null;
+  live: ProviderSettings | null;
+  missing: string[];
+  check: {
+    id: string;
+    asked_at: string;
+    finished_at: string | null;
+    result: { ok: boolean; ms?: number; status?: number; code?: string | number } | null;
+    current: boolean;
+  } | null;
+};
+export type Region = {
+  code: string;
+  name: string;
+  stored_in: string[];
+  computed_in: string[];
+  phone: string | null;
+  phone_source: string | null;
+  phone_checked: string | null;
+  opened: boolean;
+  people: boolean;
+  evaluated: string[];
+  routes: Partial<Record<Way, { providers: string[]; previous: string[] | null; changed_at: string }>>;
+};
+export type Setup = {
+  server: {
+    region: string | null;
+    country: string | null;
+    lock: string | null;
+    hosts: string[];
+    steps: Record<string, { model?: string; address?: string } | null>;
+  };
+  regions: Region[];
+  providers: Provider[];
+};
+export type InvitationRegions = { open: { code: string; name: string }[]; given: Record<string, string> };

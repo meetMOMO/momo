@@ -105,6 +105,7 @@ export * from './amend.js';
 export * from './recall.js';
 export * from './outbox.js';
 export * from './privacy.js';
+export * from './providers.js';
 export * from './processor.js';
 export * from './projection.js';
 export * from './operations.js';

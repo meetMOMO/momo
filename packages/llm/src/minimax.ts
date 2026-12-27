@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { minimaxUnlisted } from './minimax-voices.js';
 import { networkCode, neverSent } from './endpoint.js';
+import type { Failure } from './provider.js';
 import {
   billed,
   billedCharacters,
@@ -20,6 +21,7 @@ export type SpeechStep = {
   // Read with these until the account picks a voice.
   voices: readonly [string, string];
   dailyCharacters: number;
+  failed?: (failure: Failure) => void;
 };
 
 // Each tone of a reply keeps one emotion and one pace.
@@ -91,9 +93,16 @@ const offered = z.object({
     .min(1)
 });
 
-export function minimaxSpeech({ baseUrl, apiKey, model, voices, dailyCharacters }: SpeechStep): ExternalSpeech {
+export function minimaxSpeech({
+  baseUrl,
+  apiKey,
+  model,
+  voices,
+  dailyCharacters,
+  failed: told
+}: SpeechStep): ExternalSpeech {
   const target = new URL(baseUrl).href.replace(/\/+$/, '');
-  const failed = speechFailure('minimax');
+  const failed = speechFailure('minimax', told);
   const post = (path: string, body: unknown, signal: AbortSignal) =>
     fetch(target + path, {
       method: 'POST',

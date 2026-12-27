@@ -235,7 +235,7 @@ docker load -i momo-server-<版本>.tar.gz
 | `app <ios 或 android> <最低版本>`             | 停用低于这个版本的手机 App，10 秒内生效                                                      |
 | `signup <open 或 close 或 status>`            | 邀请注册的总开关。条件没满足时不打开，并说明是哪一条                                         |
 | `invite <人数> <天数>`、`uninvite <编号>`     | 发一个邀请码，或者作废它。邀请码只显示一次                                                   |
-| `operator add <账号名> <duty 或 admin>`       | 开后台账号。`duty` 是值班员，`admin` 是管理员。口令按提示输入，不显示                        |
+| `operator add <账号名> <duty、ops 或 admin>`  | 开后台账号。`duty` 是值班员，`ops` 是运维，`admin` 是管理员。口令按提示输入，不显示          |
 | `operator password、enable、disable <账号名>` | 换口令、启用、停用后台账号。`operator list` 列出全部                                         |
 | `debug <open 或 close 或 status>`             | 调试开关。打开时，管理员可以在后台看聊天、重置用户口令                                       |
 | `launch-check`                                | 公开上线前检查一遍，列出还没收紧的，全部收紧才通过                                           |
@@ -248,7 +248,7 @@ docker load -i momo-server-<版本>.tar.gz
 - 程序在容器里，`127.0.0.1` 指容器自己，不要用它填千问的地址。
 - **每日备份**要先填 `MOMO_OFFSITE` 和 `MOMO_BACKUP_DAYS`，两项都没有默认值。手动 `ssh` 过去一次核对指纹，再运行 `./momo.sh backup auto 03:30` 和一次 `./momo.sh backup daily`。备份不含试听录音。
 - **存放备份的目录里**，`register.momo` 是删除登记，`register.checked` 是它的核对记录，`register.public` 表示这台服务器对外开放过，不要手动删。核对记录丢了，每日备份时会补上。认不出是不是这个数据库写的，就不覆盖，并说明怎么办。
-- **打开邀请注册**还要有值班表、核对过的求助热线、36 小时内成功的异地备份，以及 `evidence/409.json`（照 `evaluation.example.json` 填）。少一样，新的注册马上停下。
+- **打开邀请注册**还要有值班表、核对过的求助热线、36 小时内成功的异地备份，以及 `evidence/409.json`（照 `evaluation.example.json` 填）。少一样，新的注册马上停下。有几个区域或几个模型时，把 `409.json` 写成列表，一个区域、一个模型一条，每条加上 `"region": "CN"` 这样的区域代码。没写的算服务器自己的区域。
 - `pnpm test:server` 在本机用真实容器把部署、程序被杀后重启、回退和各种失败演练一遍，不碰其他项目。`node scripts/server-drill-light.mjs` 不构建镜像，只演练备份和恢复，要先 `pnpm build`。
 
 #### 管理后台
@@ -266,6 +266,31 @@ docker load -i momo-server-<版本>.tar.gz
 - 从备份恢复后，后台账号全部停用，调试开关和邀请注册都关闭，要用命令重新打开。
 - 退回到没有后台的旧版本时，后台会停掉，聊天照常。
 - 本机用 `pnpm server:local` 时，后台在 5191 端口，用 `pnpm server:local operator <账号名>` 开账号。
+
+#### 按区域配供应商
+
+[史诗 013](../requirements/epics/MOMO-EPIC-013.md)。不用这个功能的话什么都不用填，所有用户照 `.env` 里的设置。
+
+**先在服务器上做一次：**
+
+1. 在 `.env` 里填 `MOMO_SERVER_COUNTRY`（服务器在哪个国家，例如 `CN`）和 `MOMO_SUPPORT_REGION`（服务器自己的区域）。
+2. 运行 `./momo.sh secrets`，生成 `MOMO_PROVIDER_KEY`。**把它抄到别处保管。** 丢了或换了，后台里的供应商密钥都要重新填。
+3. 要用百炼、MiniMax、OpenAI 以外的公司，把域名写进 `MOMO_PROVIDER_HOSTS`。用户的话会发到这些地方，只写核对过的。
+4. 运行 `./momo.sh deploy <现在的版本>`，再用 `./momo.sh operator add <账号名> ops` 开运维账号。
+
+**之后在后台的「区域和供应商」里配：**
+
+1. **新增区域。** 填数据可以存在哪些国家、可以在哪些国家处理，以及当地的求助电话和出处。先请懂当地法律的人确认。
+2. **新增供应商。** 填地址、密钥、模型，以及核对过的公司、国家、保留多久、会不会训练。这时只是草稿。
+3. **试一句，再启用。** 会真的调一次，花一点钱，不含用户内容。
+4. **在区域里点「换」，选这一家。** 下一条消息就用新的。换错了点「退回上一个」。
+5. **开放注册。** 开放后，管理员发邀请码时可以选这个区域。
+
+- 开始配区域以后，只有服务器自己的区域还能用 `.env` 里的设置。别的区域没选回复供应商，就不回复，只给求助信息。
+- 有真实用户的区域，只能换成同一家公司、同样国家、[评测过](../requirements/stories/server/MOMO-US-409-external-eval.md)的模型。要换公司，先等[征得用户同意的功能](../requirements/stories/conversation/MOMO-US-020-provider-notice.md)做好。
+- 从备份恢复以后，供应商全部停用，要逐个看过再启用。
+- 退回到没有这个功能的旧版本时，所有用户都改用 `.env` 里的设置。**有别的区域的用户时不要退回**，他们的话会发给 `.env` 里的那家。
+- 用了新模型，要在 `MOMO_ADMIN_PRICES` 里补单价，费用页才算得出钱。
 
 #### 试听录音
 

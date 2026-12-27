@@ -42,7 +42,8 @@ export async function createAccount(
   db: Database,
   name: string,
   secret: string,
-  region = 'unknown',
+  // Or what `before` finds out.
+  region: string | (() => string) = 'unknown',
   { before, after }: Around = {}
 ) {
   const user = `local:${accountName.parse(name)}`;
@@ -50,7 +51,7 @@ export async function createAccount(
   await asUser(db, user, async tx => {
     await before?.(tx);
     const created = await tx.execute(
-      sql`insert into accounts(user_id,region) values (${user},${region}) on conflict do nothing`
+      sql`insert into accounts(user_id,region) values (${user},${typeof region === 'string' ? region : region()}) on conflict do nothing`
     );
     if (!created.rowCount) throw new Denied(409);
     await tx.execute(sql`insert into local_credentials(user_id,salt,verifier) values (${user},${salt},${key})`);

@@ -1,5 +1,6 @@
 import { bailianFamilies } from './bailian-voices.js';
 import { networkCode, neverSent, serviceAt } from './endpoint.js';
+import type { Failure } from './provider.js';
 import {
   billed,
   billedCharacters,
@@ -12,7 +13,12 @@ import {
 } from './speech.js';
 
 // Alibaba Cloud's Bailian reads replies aloud (MOMO-US-411).
-export type BailianStep = { baseUrl: string; apiKey: string; dailyCharacters: number };
+export type BailianStep = {
+  baseUrl: string;
+  apiKey: string;
+  dailyCharacters: number;
+  failed?: (failure: Failure) => void;
+};
 
 // Each tone of a reply keeps one instruction and one pace. Some models take only the pace, Qwen3-TTS takes neither.
 const expressions: Record<string, { instruction: string; rate: number }> = {
@@ -61,10 +67,10 @@ function recordingAt(value: unknown, target: string) {
   return url;
 }
 
-export function bailianSpeech({ baseUrl, apiKey, dailyCharacters }: BailianStep): ExternalSpeech {
+export function bailianSpeech({ baseUrl, apiKey, dailyCharacters, failed: told }: BailianStep): ExternalSpeech {
   // The same address as for replies will do. Speech is under another path of that host.
   const target = `${new URL(baseUrl).origin}/api/v1`;
-  const failed = speechFailure('aliyun');
+  const failed = speechFailure('aliyun', told);
   return {
     service: 'aliyun',
     target,

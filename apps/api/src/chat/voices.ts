@@ -3,6 +3,7 @@ import type { VoiceGroup, Voices } from '@meetmomo/momo-contract';
 import type { ServiceVoice } from '@meetmomo/momo-llm';
 import { authorized, Denied, type Session } from './store.js';
 import type { Engine } from './engine.js';
+import { engineOf } from './places.js';
 import { chosenReader, inService, nameIn, reader } from './speech.js';
 import { keepSample, readSample, sampleFile } from './voice-files.js';
 
@@ -16,10 +17,10 @@ const kept = 100;
 
 export function voiceRoom(engine: Engine) {
   const samples = new Map<string, Promise<Uint8Array<ArrayBuffer>>>();
-  const services = () => engine.externalSpeech ?? [];
-  const groups = (): Promise<VoiceGroup[]> =>
+  // In here `place` is what the caller's region has (MOMO-US-414). A sample holds nothing of anybody, so all share them.
+  const groups = (place: Engine): Promise<VoiceGroup[]> =>
     Promise.all(
-      services().map(async ({ service, target, voices }) => {
+      (place.externalSpeech ?? []).map(async ({ service, target, voices }) => {
         const found = await voices().catch(() => undefined);
         return {
           service,
@@ -30,26 +31,25 @@ export function voiceRoom(engine: Engine) {
       })
     );
   // Asks only the service the voice belongs to, so that one that is down does not hold up the others.
-  async function find(id: string) {
-    const service = services().find(({ service }) => id.startsWith(`${service}/`));
+  async function find(place: Engine, id: string) {
+    const service = place.externalSpeech?.find(({ service }) => id.startsWith(`${service}/`));
     const found = await service?.voices().catch(() => undefined);
     return found?.find(voice => inService(service!.service, voice.id) === id);
   }
 
   // From the disk when it was made before, whoever asked for it and on whichever server. Otherwise made now and kept.
-  async function open(session: Session, id: string, voice: ServiceVoice) {
-    const file =
-      engine.sampleFolder && sampleFile(engine.sampleFolder, reader(engine, id).config, voice.name, voice.id);
+  async function open(place: Engine, session: Session, id: string, voice: ServiceVoice) {
+    const file = engine.sampleFolder && sampleFile(engine.sampleFolder, reader(place, id).config, voice.name, voice.id);
     const before = file && (await readSample(file));
     if (before) return before;
-    const audio = await make(session, id, sentence(voice.language));
+    const audio = await make(place, session, id, sentence(voice.language));
     if (file) await keepSample(file, audio);
     return audio;
   }
   // Costs a few characters. Nothing the user said is in it, so the ledger does not count it as content sent to the
   // service. Listening around never takes more than half of a day's characters from the replies.
-  async function make(session: Session, id: string, text: string) {
-    const { voice, config, outside } = reader(engine, id);
+  async function make(place: Engine, session: Session, id: string, text: string) {
+    const { voice, config, outside } = reader(place, id);
     if (voice !== id || !outside) throw new Denied(404);
     const claimed = await asUser(engine.db, session.user, tx =>
       reserveSpeech(
@@ -66,7 +66,7 @@ export function voiceRoom(engine: Engine) {
     );
     if (claimed === 'exhausted') throw new Denied(409);
     // It goes on when the listener has left: it is paid for, and the next one hears it at once.
-    const signal = AbortSignal.timeout(engine.speechTimeoutMs ?? engine.timeoutMs);
+    const signal = AbortSignal.timeout(place.speechTimeoutMs ?? place.timeoutMs);
     const { outcome, characters, audio } = await outside.synthesize(text, 'warm', nameIn(voice), signal);
     await finishSpeech(engine.db, claimed, outcome, characters);
     if (!audio) throw new Denied(503);
@@ -75,24 +75,26 @@ export function voiceRoom(engine: Engine) {
 
   return {
     async list(session: Session): Promise<Voices> {
+      const place = await engineOf(engine, session.user);
       const { voice, outside } = await authorized(
         engine.db,
         session,
-        tx => chosenReader(engine, tx, session.user),
+        tx => chosenReader(place, tx, session.user),
         'share'
       );
-      if (!engine.channels.speech || !outside) throw new Denied(404);
-      return { selected: voice as Voices['selected'], groups: await groups() };
+      if (!place.channels.speech || !outside) throw new Denied(404);
+      return { selected: voice as Voices['selected'], groups: await groups(place) };
     },
     // Whether a voice can be saved. Serena and Vivian always can.
-    offers: async (id?: string) => !id?.includes('/') || !!(await find(id)),
+    offers: async (place: Engine, id?: string) => !id?.includes('/') || !!(await find(place, id)),
     async sample(session: Session, id: string) {
       await authorized(engine.db, session, async () => {}, 'share');
-      if (!engine.channels.speech) throw new Denied(404);
-      const voice = await find(id);
+      const place = await engineOf(engine, session.user);
+      if (!place.channels.speech) throw new Denied(404);
+      const voice = await find(place, id);
       if (!voice) throw new Denied(404);
-      const key = `${reader(engine, id).config}/${id}`;
-      const made = samples.get(key) ?? open(session, id, voice);
+      const key = `${reader(place, id).config}/${id}`;
+      const made = samples.get(key) ?? open(place, session, id, voice);
       samples.delete(key);
       samples.set(key, made);
       if (samples.size > kept) samples.delete(samples.keys().next().value!);
