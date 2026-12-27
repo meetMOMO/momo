@@ -204,13 +204,13 @@ services:
     mem_limit: 256m
     environment:
       MOMO_DOMAIN: ${MOMO_DOMAIN:-}
-      MOMO_ADMIN_DOMAIN: ${MOMO_ADMIN_DOMAIN:-}
+      # Not under its name in .env. Versions from before /admin/ would make a second site of the chat's own address and
+      # not start at all. This way a rollback to one of them only loses the console.
+      MOMO_CONSOLE_DOMAIN: ${MOMO_ADMIN_DOMAIN:-}
       MOMO_ADMIN_ALLOW: ${MOMO_ADMIN_ALLOW:-}
-    # The last one is for a console without a name of its own. momo.sh opens it to others only when it is asked for.
     ports:
       - '${MOMO_HTTP_PORT:-80}:80'
       - '${MOMO_HTTPS_PORT:-443}:443'
-      - '${MOMO_ADMIN_PUBLISH:-127.0.0.1::8443}'
     volumes: ['caddy:/data']
     networks: [outside]
     healthcheck:

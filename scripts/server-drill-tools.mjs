@@ -92,8 +92,9 @@ export function call(path, { method = 'GET', body, cookie = '', headers = {}, on
     );
   });
 }
+// The console is under /admin/, whichever address it has.
 export const desk = (path, options = {}) =>
-  call(path, { ...options, host: consoleDomain, headers: { 'X-Momo': 'console', ...options.headers } });
+  call(`/admin${path}`, { ...options, host: consoleDomain, headers: { 'X-Momo': 'console', ...options.headers } });
 export async function signIn(name, password) {
   const response = await call('/api/local/login', { method: 'POST', body: { user: name, password } });
   assert.equal(response.status, 200, response.text);

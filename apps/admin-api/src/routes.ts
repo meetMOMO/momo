@@ -46,8 +46,9 @@ const sessionHours = 12;
 export function consoleRoutes({ db, origin, prices, oncall }: Console) {
   const app = new Hono();
   const secure = !origin?.startsWith('http:');
-  const cookie = secure ? '__Host-momo-console' : 'momo-console';
-  const scope = { path: '/', secure, httpOnly: true, sameSite: 'Strict' } as const;
+  const cookie = secure ? '__Secure-momo-console' : 'momo-console';
+  // The chat may have the same address (D-40). Its requests must not carry this.
+  const scope = { path: '/admin/', secure, httpOnly: true, sameSite: 'Strict' } as const;
 
   app.onError((error, c) => {
     if (error instanceof Refusal) return c.json({ error: error.code }, error.status);

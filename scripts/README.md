@@ -254,9 +254,9 @@ docker load -i momo-server-<版本>.tar.gz
 
 #### 管理后台
 
-[史诗 008](../requirements/epics/MOMO-EPIC-008.md)。后台有自己的网址、自己的账号和自己的数据库角色，不和聊天页共用登录。
+[史诗 008](../requirements/epics/MOMO-EPIC-008.md)。后台有自己的账号、接口和数据库角色，不和聊天页共用登录。
 
-1. **网址**　`.env` 里的 `MOMO_ADMIN_DOMAIN` 填一个指向这台服务器的子域名。没有域名就填公网 IP 加 `:8443`，并在防火墙放行 8443。留空时后台打不开。
+1. **网址**　后台在 `https://<MOMO_ADMIN_DOMAIN>/admin/`。这一项填一个指向这台服务器的子域名。没有子域名就填得和 `MOMO_DOMAIN` 一样，不用另开端口，但只适合调试，上线检查不会通过，见[决策 D-40](../requirements/decisions.md#d-40-没有子域名时后台放在聊天页网址的-admin-下)。留空时后台打不开。
 2. **谁能打开**　`MOMO_ADMIN_ALLOW` 填允许的 IP 或网段，用空格隔开，其他来源看到 403。留空表示哪里都能打开，公开上线前必须填。
 3. **值班表**　把 `oncall.example.json` 复制成 `duty/oncall.json`，填负责人和值班人的真名、班次和响应时限。写着「待定」的不能用。
 4. **值班群**　`MOMO_ADMIN_NOTIFY_URL` 填群机器人的地址，`MOMO_ADMIN_NOTIFY_KIND` 填 `feishu`、`dingtalk` 或 `wecom`。通知只有个案编号、原因代号、时间、值班人和后台链接，没有聊天内容和账号名。
@@ -265,8 +265,8 @@ docker load -i momo-server-<版本>.tar.gz
 改完运行 `./momo.sh deploy <现在的版本>`。缺值班表或值班群时照常部署，但出现危机个案时通知不到人，部署结果和 `launch-check` 都会写出来。
 
 - 从备份恢复后，后台账号全部停用，调试开关和邀请注册都关闭，要用命令重新打开。
-- 退回到没有后台的旧版本时，后台会停掉，聊天照常。
-- 本机用 `pnpm server:local` 时，后台在 5191 端口，用 `pnpm server:local operator <账号名>` 开账号。
+- 退回到没有后台的旧版本时，后台会停掉，聊天照常。退回到后台还在 8443 端口的版本时，后台打不开，聊天也照常。
+- 本机用 `pnpm server:local` 时，后台在 `http://127.0.0.1:5191/admin/`，用 `pnpm server:local operator <账号名>` 开账号。
 
 #### 按区域配供应商
 
