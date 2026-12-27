@@ -375,6 +375,19 @@ test('512、020 · 有真实用户以后，没评测的模型和别的公司都�
   await route('CN', 'reply', a);
   await refused('/regions/CN/reply', { providers: [b], shown: [a], reason }, 'consent_needed');
 
+  // 还是同一家公司，数据要存到或算在别的国家，也不行。原来的继续回答。
+  await ok('/regions', region('CN', { stored_in: ['CN', 'SG'], computed_in: ['CN', 'SG'] }));
+  for (const [name, settings] of [
+    ['甲，存在国外', { stored_in: ['SG'] }],
+    ['甲，算在国外', { computed_in: ['CN', 'SG'] }]
+  ] as const)
+    await refused(
+      '/regions/CN/reply',
+      { providers: [await add(first, { name, settings })], shown: [a], reason },
+      'consent_needed'
+    );
+  assert.equal((await context.chat(await person('CN'))).reply, '甲的回复。');
+
   // 改公司不能靠先停用再改名绕过去。
   await ok(`/providers/${a}/disable`, { reason });
   const renamed = context.draft(first, { settings: { company: '丙公司' } });

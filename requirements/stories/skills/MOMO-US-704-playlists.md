@@ -1,14 +1,15 @@
 ---
 id: MOMO-US-704
 title: 建歌单，说一声就按顺序放
-status: Backlog
+status: Deferred
 priority: Low
 epic: MOMO-EPIC-014
 created: 2026-12-26
-updated: 2026-12-26
+updated: 2026-12-27
 tags: [skills, music, playlist]
 dependsOn: [MOMO-US-703]
 signoff: []
+blockedBy: 等上传自己的歌 703 恢复
 ---
 
 # 建歌单，说一声就按顺序放

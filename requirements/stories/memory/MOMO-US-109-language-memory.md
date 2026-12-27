@@ -1,14 +1,15 @@
 ---
 id: MOMO-US-109
 title: 用另一种语言也能想起、更正和忘记同一件事
-status: In Review
+status: Deferred
 priority: High
 epic: MOMO-EPIC-002
 created: 2026-12-17
-updated: 2026-12-21
+updated: 2026-12-27
 tags: [memory, language, privacy]
 dependsOn: [MOMO-US-103, MOMO-US-104]
 signoff: [3, 4, 5]
+blockedBy: 第一批只用中文。要请说英文的人时，和 007 一起恢复
 ---
 
 # 用另一种语言也能想起、更正和忘记同一件事

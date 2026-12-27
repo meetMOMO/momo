@@ -1,14 +1,15 @@
 ---
 id: MOMO-US-118
 title: 换个说法，它也能想起我确认过的事
-status: In Progress
+status: Deferred
 priority: High
 epic: MOMO-EPIC-002
 created: 2026-12-24
-updated: 2026-12-24
+updated: 2026-12-27
 tags: [memory, recall, evaluation]
 dependsOn: [MOMO-US-104, MOMO-US-106, MOMO-US-110, MOMO-US-115]
 signoff: [2, 5, 7]
+blockedBy: 开关默认关闭，不影响第一批。第一批用户说换个说法就想不起来，并且能在服务器上用 8B 测时恢复
 ---
 
 # 换个说法，它也能想起我确认过的事

@@ -1,14 +1,15 @@
 ---
 id: MOMO-US-703
 title: 上传自己的歌，网页和设备都能点
-status: Backlog
+status: Deferred
 priority: Medium
 epic: MOMO-EPIC-014
 created: 2026-12-26
-updated: 2026-12-26
+updated: 2026-12-27
 tags: [skills, music, upload]
 dependsOn: [MOMO-US-702]
 signoff: [4, 5]
+blockedBy: 开工前的三件事还没有定。负责人定下来，并且放音乐 702 通过真机验收后恢复
 ---
 
 # 上传自己的歌，网页和设备都能点
