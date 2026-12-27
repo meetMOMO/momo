@@ -337,7 +337,9 @@ export function deviceRoutes(engine: Engine, room: DeviceRoom, desk: CallDesk, r
             const wanted = order(text);
             return wanted && shelf.say(await control.obey(wanted), replyLanguage(text));
           },
-          notice: reply => shelf.forReply(reply)
+          notice: reply => shelf.forReply(reply),
+          // Each device has its own music, whichever connection it asks on.
+          music: engine.music?.inCall(session.user, session.id)
         },
         { version, control }
       );

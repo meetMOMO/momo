@@ -57,9 +57,10 @@ export const voiceReceive = z.discriminatedUnion('type', [
   z
     .object({ type: z.literal('reply'), message, reply_id: uuid, text, kind: reply.shape.kind })
     .meta({ description: '回复，和会话记录里的是同一条' }),
-  z
-    .object({ type: z.literal('speaking'), message, text })
-    .meta({ description: '开始念这段文字，后面是声音，到 quiet 为止。不一定是回复，也可能是提醒休息' }),
+  z.object({ type: z.literal('speaking'), message, text }).meta({
+    description:
+      '开始念这段文字，后面是声音，到 quiet 为止。不一定是回复，也可能是提醒休息，或者在放歌，这时文字是《歌名》'
+  }),
   z
     .object({
       type: z.literal('quiet'),

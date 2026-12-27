@@ -1,0 +1,26 @@
+[
+  {
+    "id": "morning",
+    "title": "晨光",
+    "names": ["Morning Light", "早晨"],
+    "file": "morning.ogg"
+  },
+  {
+    "id": "rain",
+    "title": "小雨",
+    "names": ["Light Rain", "下雨"],
+    "file": "rain.ogg"
+  },
+  {
+    "id": "stars",
+    "title": "星空",
+    "names": ["Starry Sky", "星星"],
+    "file": "stars.ogg"
+  },
+  {
+    "id": "walk",
+    "title": "散步",
+    "names": ["A Walk"],
+    "file": "walk.ogg"
+  }
+]

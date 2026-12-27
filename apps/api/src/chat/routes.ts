@@ -59,6 +59,7 @@ import {
   recoveryCodeRequest,
   noteEdit,
   personEdit,
+  playerAction,
   refreshRequest,
   renameRequest,
   replyFeedbackRequest,
@@ -86,6 +87,7 @@ import {
   type ModelResponse,
   type NoticeState,
   type OnboardingHintResult,
+  type PlayerState,
   type RecoveryCode,
   type ReplyFeedback,
   type SignupState,
@@ -116,6 +118,7 @@ import {
 } from './store.js';
 import { requireAdmission, type Engine } from './engine.js';
 import type { DeviceRoom } from '../voice/devices.js';
+import { wavOf } from '../skills/library.js';
 import { submitTurn } from './submit.js';
 import { loginLimiter, sourceOf } from './login-limit.js';
 import { signUp } from './signup.js';
@@ -768,6 +771,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
         ...(server ? { agreed: (await agreedNotice(tx, s.user)) === signupNoticeVersion } : {}),
         ...(editableAgent ? { agent: await readAgent(tx, s.user) } : {}),
         onboarding: onboardingState(a),
+        ...(engine.music ? { music: true as const } : {}),
         // Where it was started, under the name that login has now, or had last.
         conversations: (
           await tx.execute<ConversationRecord>(
@@ -787,14 +791,38 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   app.post('/conversations/:id/turns', async c => {
     const s = c.get('session');
     const id = uuid.parse(c.req.param('id'));
-    const { client_message_id, input, externalModel } = message.parse(await c.req.json());
+    const { client_message_id, input, externalModel, player } = message.parse(await c.req.json());
     const result = await submitTurn(engine, s, id, client_message_id, input, {
       externalModel: config.local ? externalModel : undefined,
-      unknownModel: !config.local && externalModel !== undefined
+      unknownModel: !config.local && externalModel !== undefined,
+      player: player && `${s.id}/${player}`
     });
     if (result.state === 'queued' || result.state === 'processing') wake(s.user);
     return c.json(result satisfies TurnAccepted, 202);
   });
+  // The music of one page (MOMO-US-702). It reads this after an answer and when a button was pressed, and makes the sound
+  // itself. A device gets its sound in the call instead.
+  const { music } = engine;
+  if (music) {
+    app.on(['GET', 'POST'], '/players/:player', async c => {
+      const s = c.get('session');
+      const action = c.req.method === 'POST' ? playerAction.parse(await c.req.json()) : undefined;
+      const key = `${s.id}/${uuid.parse(c.req.param('player'))}`;
+      await authorized(db, s, async () => {}, 'share');
+      return c.json(
+        (await (action ? music.press(key, s.user, action) : music.view(key, s.user))) satisfies PlayerState
+      );
+    });
+    app.get('/songs/:song/sound', async c => {
+      const s = c.get('session');
+      await authorized(db, s, async () => {}, 'share');
+      const sound = await music.library.sound(s.user, c.req.param('song'));
+      if (!sound) throw new Denied(404);
+      if (c.req.query('as') !== 'wav') return c.body(Uint8Array.from(sound.file), 200, { 'Content-Type': 'audio/ogg' });
+      const { size, body } = wavOf(sound.packets);
+      return c.body(body, 200, { 'Content-Type': 'audio/wav', 'Content-Length': String(size) });
+    });
+  }
   app.get('/conversations/:id/turns', async c => {
     const id = uuid.parse(c.req.param('id'));
     const after = z.coerce

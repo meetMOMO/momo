@@ -1,8 +1,9 @@
+import { replyLanguage } from '@meetmomo/momo-core';
 import { agreedNotice, sql } from '@meetmomo/momo-database';
 import { signupNoticeVersion } from '@meetmomo/momo-contract';
 import { requireAdmission, screenInput, type Engine } from './engine.js';
 import { chosenReader, readsOnce, speechOn } from './speech.js';
-import { authorized, conversation, Denied, Refused, register, type Limits, type Session } from './store.js';
+import { authorized, conversation, Denied, haltedBy, Refused, register, type Limits, type Session } from './store.js';
 
 // One way in for a message, typed on a page or a phone or said to a device: consent, calendar, input check, then
 // registration under the id the sender chose. The same id again never makes a second message.
@@ -12,7 +13,8 @@ export async function submitTurn(
   id: string,
   clientId: string,
   input: string,
-  options: { externalModel?: string; unknownModel?: boolean; limits?: Limits } = {}
+  // `player`: who makes the sound when this asks for music (MOMO-US-702).
+  options: { externalModel?: string; unknownModel?: boolean; limits?: Limits; player?: string } = {}
 ): Promise<{ id: string; state: string }> {
   const db = engine.db;
   // Omitted model always means the existing local or synthetic path, even after a default change.
@@ -50,9 +52,9 @@ export async function submitTurn(
     ? undefined
     : await screenInput(engine, s, engine.safety ?? receiver, id, clientId, input);
   const screenMs = screening ? performance.now() - screenStarted : undefined;
-  return authorized(db, s, (tx, a) => {
+  return authorized(db, s, async (tx, a) => {
     requireAdmission(engine, s.user);
-    return register(
+    const turn = await register(
       tx,
       // A crisis case records the region whose help was shown.
       engine.support ? { ...a, region: engine.support.region } : a,
@@ -70,5 +72,12 @@ export async function submitTurn(
       options.limits,
       engine.hosted
     );
+    // Whoever needs help, or gets no replies now, gets no music either. The same message again does nothing new.
+    if (engine.skills && !registered && turn.state === 'queued' && !(await haltedBy(tx, a))) {
+      const ordinary = await tx.execute(sql`select 1 from turns where id=${turn.id} and kind='normal'`);
+      const place = { user: s.user, player: options.player };
+      if (ordinary.rowCount) await engine.skills.take(turn.id, input, place, replyLanguage(input));
+    }
+    return turn;
   });
 }

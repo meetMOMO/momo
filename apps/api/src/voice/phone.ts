@@ -113,7 +113,8 @@ export function phoneVoice(
           agreed: receiver ?? 'momo',
           conversation: chosen,
           opening: text => rest(session, text),
-          notice: reply => shelf.forReply(reply)
+          notice: reply => shelf.forReply(reply),
+          music: engine.music?.inCall(session.user, session.id)
         },
         sink
       );

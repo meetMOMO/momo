@@ -20,6 +20,7 @@ import { watchClaim } from '../chat/watchdog.js';
 import { maxSpeechSamples, speechDetector } from './detector.js';
 import { frameMs, hearRate, opusReader, opusWriter } from './opus.js';
 import { ahead, frames, wholeFile } from './sound.js';
+import type { CallMusic } from '../skills/music.js';
 
 // One call, whatever it comes in on (MOMO-US-603). It takes Opus packets and “start, finished talking, stop”, and gives
 // back states, texts, sound and reasons. It knows no wire format: a device and a phone each have an adapter that
@@ -74,6 +75,8 @@ export type CallOptions = {
   opening?: (text: string) => Promise<Opening | undefined>;
   // The recording of a reply that is a fixed notice. Without it such a reply is only shown.
   notice?: (reply: Replied) => Promise<Notice | undefined>;
+  // The music of this device or phone (MOMO-US-702). It plays whenever nobody is talking.
+  music?: CallMusic;
 };
 export class CallRefused extends Error {
   constructor(readonly code: 'recording_unavailable' | 'recording_consent' | 'busy') {
@@ -94,6 +97,9 @@ const readMs = 3000;
 const farewellMs = 400;
 const lastWordsMs = 10_000;
 const wake = Symbol('wake');
+async function* each<T>(items: T[]) {
+  yield* items;
+}
 
 export type Call = ReturnType<typeof startCall>;
 function startCall(
@@ -116,6 +122,10 @@ function startCall(
   let ordinary = false;
   // Something can be heard right now. Before that, sound is only being fetched.
   let audible = false;
+  // A song is on its way or being heard.
+  let singing = false;
+  // Stopped by hand or by talking over it. It stays quiet until the next sentence was answered.
+  let hushed = false;
   // The detector heard a beginning and no end yet.
   let begun = false;
   let lastSound = -Infinity;
@@ -167,6 +177,7 @@ function startCall(
     ended.abort();
     detector?.reset();
     letGo();
+    options.music?.leave();
     sink?.end(reason);
     sink = undefined;
     gone.resolve();
@@ -177,10 +188,21 @@ function startCall(
     heldLength = 0;
   }
   function settle() {
-    if (!why && !waiting && !speaking) sink?.state('listening');
+    if (why || waiting || speaking || singing) return;
+    if (hushed || !options.music?.due()) return sink?.state('listening');
+    singing = true;
+    void sing()
+      .catch(error => logger.warn('music_failed', { error: errorCode(error) }))
+      .finally(() => {
+        singing = false;
+        settle();
+      });
   }
   function interrupt() {
     speaking?.abort();
+    // From here on the microphone hears the person, also while the sound is still being wound up.
+    audible = false;
+    if (singing) hushed = true;
   }
   const talking = () => (begun || mode === 'manual') && performance.now() - lastSound < stalledMs;
   async function until(ready: () => boolean, signal = ended.signal) {
@@ -278,6 +300,7 @@ function startCall(
         underway.delete(message);
         samples.fill(0);
         waiting--;
+        hushed = false;
         lastSpeech = performance.now();
         if (closing && !waiting) void hangUp();
         else settle();
@@ -345,10 +368,12 @@ function startCall(
     await until(() => !!sink);
     if (!shown) sink?.heard(message, text);
     sink?.replied(message, reply);
+    // Nobody who was just given a number to call wants the song back by itself.
+    if (reply.kind !== 'normal' && reply.kind !== 'safe') options.music?.leave();
     // Help comes first. What else was due stays due.
     if (reply.kind === 'normal' && !(await open(message, opening))) return;
     let spoken = false;
-    await speak(message, reply, () => {
+    await speak(message, reply, !!engine.skills?.brief(turn.id), () => {
       spoken = true;
       lap('voice');
     });
@@ -387,7 +412,10 @@ function startCall(
       try {
         const { id, limits } = await place();
         if (why) return;
-        const turn = await submitTurn(engine, session, id, message, text, { limits });
+        const turn = await submitTurn(engine, session, id, message, text, {
+          limits,
+          player: options.music?.player
+        });
         run(session.user);
         return { id: turn.id, conversation: id };
       } catch (error) {
@@ -441,7 +469,17 @@ function startCall(
     }
   }
 
-  async function speak(message: string, reply: Replied, heardFirst: () => void) {
+  // Music follows at once. A device takes a pause for the end of the answer and would hang up or listen.
+  const follows = () => !why && waiting < 2 && !!options.music?.due();
+  // Shown, and not read out.
+  async function show(message: string, { text, tone }: Replied) {
+    await turnToSpeak();
+    sink?.speaking(message, text, tone);
+    sink?.quiet(message, 'off', follows());
+  }
+  async function speak(message: string, reply: Replied, brief: boolean, heardFirst: () => void) {
+    // The song is the answer, or the silence is.
+    if (brief && reply.kind === 'normal' && options.music) return show(message, reply);
     if (reply.kind !== 'normal' || !reply.tone) {
       const notice = await options.notice?.(reply);
       if (!notice) {
@@ -460,15 +498,38 @@ function startCall(
       ({ id } = await ticket(engine, session, reply.id));
     } catch (error) {
       if (error instanceof Denied && error.status === 401) throw error;
-      await turnToSpeak();
       const off = error instanceof Denied;
-      sink?.quiet(message, off ? 'off' : 'failed', false);
+      if (follows()) await show(message, reply);
+      else {
+        await turnToSpeak();
+        sink?.quiet(message, off ? 'off' : 'failed', false);
+      }
       return sink?.problem(off ? 'speech_off' : 'speech_failed', message);
     }
-    await play(message, reply.text, reply.tone, signal => spoken(id, signal), {
+    await play(message, reply.text, reply.tone, signal => voiced(spoken(id, signal)), {
       heardFirst,
-      allowed: () => mayGoOn(engine, session, id)
+      allowed: () => mayGoOn(engine, session, id),
+      follows
     });
+  }
+  async function* voiced(source: AsyncIterable<Uint8Array>) {
+    for await (const frame of frames(source)) yield write(frame);
+  }
+  // One song, from where it stopped. It is sent like a reply, no faster than it is heard.
+  async function sing() {
+    const song = await options.music?.song();
+    if (!song) return;
+    let sent = 0;
+    const free = () => !waiting && !hushed;
+    // A number of its own: it answers no message.
+    const how = await play(crypto.randomUUID(), `《${song.title}》`, null, () => each(song.packets), {
+      begin: free,
+      follows: song.followed,
+      count: () => sent++
+    });
+    lastSpeech = performance.now();
+    // What is still in the other side's buffer was not heard.
+    song.heard(Math.max(0, sent - leadFrames), how === 'done' || how === 'failed');
   }
   async function* spoken(id: string, signal: AbortSignal) {
     const response = await streamAudio(engine, session, id, signal);
@@ -483,7 +544,7 @@ function startCall(
     return !why && how !== 'interrupted';
   }
   async function say(message: string, { text, audio }: Notice, more = false): Promise<Quiet | undefined> {
-    if (audio) return play(message, text, null, () => wholeFile(audio), { more });
+    if (audio) return play(message, text, null, () => voiced(wholeFile(audio)), { more });
     await turnToSpeak();
     if (why || (more && overtaken(message))) return;
     // Shown for as long as nothing else is said.
@@ -495,12 +556,29 @@ function startCall(
     message: string,
     text: string,
     tone: string | null,
+    // Opus packets of one frame each.
     source: (signal: AbortSignal) => AsyncIterable<Uint8Array>,
-    { more = false, heardFirst, allowed }: { more?: boolean; heardFirst?(): void; allowed?(): Promise<unknown> } = {}
+    {
+      more = false,
+      heardFirst,
+      allowed,
+      follows,
+      begin,
+      count
+    }: {
+      more?: boolean;
+      heardFirst?(): void;
+      allowed?(): Promise<unknown>;
+      // Something else comes right after it, as `more` says, but only known at its end.
+      follows?(): boolean;
+      // Asked once nobody is talking any more: whether it is still wanted.
+      begin?(): boolean;
+      count?(): void;
+    } = {}
   ): Promise<Quiet | undefined> {
     // Nothing is fetched, or paid for, that nobody may hear in the end.
     await turnToSpeak();
-    if (why) return;
+    if (why || begin?.() === false) return;
     const plain = more || !!allowed;
     if (plain && overtaken(message)) return;
     const stop = new AbortController();
@@ -511,28 +589,31 @@ function startCall(
     const watch = allowed && watchClaim(allowed, until, 1000);
     const signal = watch ? AbortSignal.any([until, watch.revoked]) : until;
     const done = (how: Quiet) => {
-      sink?.quiet(message, how, more && how !== 'interrupted');
+      sink?.quiet(message, how, (more || !!follows?.()) && how !== 'interrupted');
       return how;
     };
     let start = 0;
     let sent = 0;
     try {
-      for await (const frame of ahead(frames(source(signal)))) {
+      for await (const packet of ahead(source(signal))) {
         signal.throwIfAborted();
         if (!sent) {
           // They may have gone on talking while the sound was fetched.
           await turnToSpeak(signal);
           signal.throwIfAborted();
+          if (begin?.() === false) return;
           audible = true;
           start = performance.now();
           heardFirst?.();
           sink?.speaking(message, text, tone);
-          sink?.state('speaking', message);
+          // A song answers no message, so nobody can ask what became of it.
+          sink?.state('speaking', begin ? undefined : message);
         }
         const early = start + (sent - leadFrames) * frameMs - performance.now();
         if (early > 0) await delay(early, undefined, { signal });
-        sink?.sound(write(frame));
+        sink?.sound(packet);
         sent++;
+        count?.();
       }
       const rest = start + sent * frameMs - performance.now();
       if (rest > 0) await delay(rest, undefined, { signal });
@@ -547,8 +628,10 @@ function startCall(
       return 'failed';
     } finally {
       watch?.stop();
-      speaking = undefined;
-      audible = false;
+      if (speaking === stop) {
+        speaking = undefined;
+        audible = false;
+      }
     }
   }
 
@@ -574,10 +657,13 @@ function startCall(
       detector?.reset();
       letGo();
       if (mode === 'manual') mode = undefined;
+      // Nobody asked for silence. The song goes on once somebody is there again.
+      hushed = false;
       if (!next) return;
       sink = next;
       lastSpeech = performance.now();
       next.state(waiting ? 'thinking' : 'listening');
+      if (options.music?.due()) settle();
     }
   };
 }
