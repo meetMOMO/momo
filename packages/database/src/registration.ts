@@ -23,10 +23,11 @@ export const reportSettings = (db: Database, settings: Record<string, unknown>) 
 export const redeemInvitation = async (tx: Transaction, code: string) =>
   (await tx.execute<{ id: string | null }>(sql`select redeem_invitation(${code}) as id`)).rows[0]?.id ?? undefined;
 
-// Without `invited` the account was opened by command.
-export async function recordRegistration(tx: Transaction, user: string, notice: string, invited?: Registration) {
+// Without `how` the account was opened by command. `open`: by anyone, without an invitation (D-41).
+export async function recordRegistration(tx: Transaction, user: string, notice: string, how?: Registration | 'open') {
+  const invited = how === 'open' ? undefined : how;
   await tx.execute(sql`insert into registrations(user_id,origin,invitation_id,birth_year,contact_name,contact_phone,notice_version)
-    values (${user},${invited ? 'invited' : 'command'},${invited?.invitation ?? null},${invited?.birthYear ?? null},
+    values (${user},${how === 'open' ? how : invited ? 'invited' : 'command'},${invited?.invitation ?? null},${invited?.birthYear ?? null},
       ${invited?.contact.name ?? null},${invited?.contact.phone ?? null},${notice})`);
 }
 

@@ -170,7 +170,10 @@ export function SettingsPage({ me }: { me: Me }) {
           调试开关：{me.debug ? '开' : '关'}。
           {me.debug ? '工作人员可以看聊天、重置口令。' : '工作人员看不到聊天，也不能重置口令。'}
         </p>
-        <p>邀请注册：{me.registration ? '开' : '关'}。</p>
+        <p>
+          {me.anyone ? '注册' : '邀请注册'}：{me.registration ? '开' : '关'}。
+          {me.anyone && '不用邀请码，谁都可以注册，只用于调试。'}
+        </p>
         <p className="intro">两个开关都只能在服务器上用命令改，每次改动都进操作记录。</p>
       </section>
       <Loaded from={settings}>

@@ -6,7 +6,7 @@ type Answer = { status?: number; body?: unknown };
 async function open(page: Page, path: string, me: object, answers: Record<string, Answer> = {}) {
   const sent: { path: string; body: any }[] = [];
   const table: Record<string, Answer> = {
-    'GET /me': { body: { name: 'lin', role: 'admin', debug: false, registration: false, ...me } },
+    'GET /me': { body: { name: 'lin', role: 'admin', debug: false, registration: false, anyone: false, ...me } },
     'GET /cases': { body: [] },
     ...answers
   };
@@ -416,6 +416,14 @@ const configured = {
   regions: [place],
   providers: [service]
 };
+
+test('404.10 · 谁都可以注册的时候，后台写明邀请码用不上', async ({ page }) => {
+  const answers = { 'GET /invitations': { body: [] }, 'GET /settings': { body: {} } };
+  await open(page, '/invitations', { registration: true, anyone: true }, answers);
+  await expect(page.getByText('发出的邀请码用不上')).toContainText('谁都可以注册');
+  await page.getByRole('link', { name: '当前设置' }).click();
+  await expect(page.getByText('不用邀请码，谁都可以注册，只用于调试。')).toBeVisible();
+});
 
 test('511.1 · 运维登录后直接到区域和供应商，看不到用户的内容，也不去取', async ({ page }) => {
   const asked: string[] = [];

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { connect, sql } from '@meetmomo/momo-database';
+import { connect, reportSettings, sql } from '@meetmomo/momo-database';
 import {
   addOperator,
   answered,
@@ -20,14 +20,19 @@ const denied = (work: Promise<unknown>, code: RegExp) =>
   assert.rejects(work, (error: any) => code.test(String(error.cause?.code ?? error.code)));
 
 test('501.1、501.3 · 命令建的账号能登录，聊天账号和后台账号互相登不进，没有注册入口', async t => {
-  const { app, signIn, user, page } = site(t);
+  const { app, db, signIn, user, page } = site(t);
   const admin = await signIn('admin');
   assert.deepEqual((await admin('/me')).body, {
     name: admin.who.name,
     role: 'admin',
     debug: false,
-    registration: false
+    registration: false,
+    anyone: false
   });
+  await reportSettings(db, { signup: 'open' });
+  assert.equal((await admin('/me')).body.anyone, true);
+  await reportSettings(db, { signup: 'invited' });
+  assert.equal((await admin('/me')).body.anyone, false);
   const chatter = await user();
   const open = browser(app, '/api', 'console');
   assert.equal((await open('/login', { body: { name: chatter.name, password: chatter.password } })).status, 401);

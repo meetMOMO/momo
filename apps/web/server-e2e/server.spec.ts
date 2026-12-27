@@ -159,6 +159,30 @@ test('404 · 有邀请码才注册：先看到说明，码不对时留在表单�
   expect(state.signups.at(-1)).toMatchObject({ user: 'xiaoyu', birthDate: '1990-05-06', agreed: true });
 });
 
+test('404 · 调试时谁都可以注册：只填账号名和口令，同意说明后直接进去', async ({ page }) => {
+  const state = await mockServer(page);
+  state.signupOpen = 'anyone';
+  await page.goto('/');
+  await page.getByRole('button', { name: '没有账号，注册一个' }).click();
+  const form = page.locator('.signup-form');
+  await expect(form).toContainText('发给阿里云');
+  for (const label of ['邀请码', '出生日期', '姓名或称呼', '电话']) await expect(form.getByLabel(label)).toHaveCount(0);
+  await clean(page, 'open signup');
+  await form.getByLabel('账号名').fill('taken');
+  await form.getByLabel('口令').fill('sample-password');
+  const submit = form.getByRole('button', { name: '注册', exact: true });
+  await submit.click();
+  expect(state.signups).toEqual([]);
+  await form.getByRole('checkbox').check();
+  await submit.click();
+  await expect(form.getByRole('alert')).toHaveText('这个账号名已经用过了，请换一个。');
+  await form.getByLabel('账号名').fill('xiaoyu');
+  await submit.click();
+  await expect(page.locator('.onboarding')).toBeVisible();
+  expect(Object.keys(state.signups.at(-1)!).sort()).toEqual(['agreed', 'notice', 'password', 'timezone', 'user']);
+  expect(state.unexpected).toEqual([]);
+});
+
 const signIn = async (page: Page) => {
   await page.goto('/');
   await page.getByLabel('账号', { exact: true }).fill('xiaoyu');

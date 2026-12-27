@@ -115,12 +115,14 @@ export const registrations = pgTable(
     birthYear: integer('birth_year'),
     contactName: text('contact_name'),
     contactPhone: text('contact_phone'),
+    // One of the people who tried it out up to 2026-12-27 (D-41). The migration set it, nothing sets it since.
+    tester: boolean().notNull().default(false),
     notice: text('notice_version').notNull(),
     agreedAt: instant('agreed_at').notNull().defaultNow()
   },
   t => [
     isolation(),
-    check('registration_origin', sql`${t.origin} in ('invited','command')`),
+    check('registration_origin', sql`${t.origin} in ('invited','command','open')`),
     check(
       'registration_complete',
       sql`${t.origin} <> 'invited' or (${t.invitationId} is not null and ${t.birthYear} is not null and ${t.contactName} is not null and ${t.contactPhone} is not null)`

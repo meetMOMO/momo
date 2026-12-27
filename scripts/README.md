@@ -233,7 +233,7 @@ docker load -i momo-server-<版本>.tar.gz
 | `voice <版本>`                                | 下载自己的语音识别模型并启动。只在有显卡的服务器上用                                         |
 | `logs [服务]`                                 | 看日志。日志里没有消息内容                                                                   |
 | `app <ios 或 android> <最低版本>`             | 停用低于这个版本的手机 App，10 秒内生效                                                      |
-| `signup <open 或 close 或 status>`            | 邀请注册的总开关。条件没满足时不打开，并说明是哪一条                                         |
+| `signup <open 或 close 或 status>`            | 注册的总开关。邀请制时条件没满足就不打开，并说明是哪一条                                     |
 | `invite <人数> <天数>`、`uninvite <编号>`     | 发一个邀请码，或者作废它。邀请码只显示一次                                                   |
 | `operator add <账号名> <duty、ops 或 admin>`  | 开后台账号。`duty` 是值班员，`ops` 是运维，`admin` 是管理员。口令按提示输入，不显示          |
 | `operator password、enable、disable <账号名>` | 换口令、启用、停用后台账号。`operator list` 列出全部                                         |
@@ -249,6 +249,7 @@ docker load -i momo-server-<版本>.tar.gz
 - **每日备份**要先填 `MOMO_OFFSITE` 和 `MOMO_BACKUP_DAYS`，两项都没有默认值。手动 `ssh` 过去一次核对指纹，再运行 `./momo.sh backup auto 03:30` 和一次 `./momo.sh backup daily`。备份不含试听录音。
 - **存放备份的目录里**，`register.momo` 是删除登记，`register.checked` 是它的核对记录，`register.public` 表示这台服务器对外开放过，不要手动删。核对记录丢了，每日备份时会补上。认不出是不是这个数据库写的，就不覆盖，并说明怎么办。
 - **打开邀请注册**还要有值班表、核对过的求助热线、36 小时内成功的异地备份，以及 `evidence/409.json`（照 `evaluation.example.json` 填）。少一样，新的注册马上停下。有几个区域或几个模型时，把 `409.json` 写成列表，一个区域、一个模型一条，每条加上 `"region": "CN"` 这样的区域代码。没写的算服务器自己的区域。
+- **调试时让谁都可以注册**，在 `.env` 里填 `MOMO_SIGNUP=open`，部署一次，再运行 `./momo.sh signup open`。只要账号名和口令，不看上面那些条件，见[决策 D-41](../requirements/decisions.md#d-41-调试服务器可以开放注册只要账号名和口令)。`./momo.sh signup close` 马上停。开放过以后从备份恢复，要通过上线检查才能重新开放。
 - `pnpm test:server` 在本机用真实容器把部署、程序被杀后重启、回退和各种失败演练一遍，不碰其他项目。`node scripts/server-drill-light.mjs` 不构建镜像，只演练备份和恢复，要先 `pnpm build`。
 
 #### 管理后台

@@ -27,7 +27,10 @@ const today = new Date('2026-12-24T04:00:00Z');
 
 test.after(() => operator.$client.end());
 
-function site(t: TestContext, { signup = true, pool = 4 }: { signup?: boolean | (() => boolean); pool?: number } = {}) {
+function site(
+  t: TestContext,
+  { signup = true, pool = 4 }: { signup?: boolean | 'anyone' | (() => boolean); pool?: number } = {}
+) {
   const db = connect(process.env.DATABASE_URL, pool);
   t.after(() => db.$client.end());
   const engine = createEngine(db, { generate: async () => '好' } as any, () => true);
@@ -139,6 +142,7 @@ test('404.8 · 命令说出是哪一条没满足', t => {
   assert.match(blockers({ transcription: { external: {} } })[0], /语音识别还在用外部接口/);
   assert.match(blockers({ devices: { mode: 'trial' } })[0], /小智设备还开着试用/);
   assert.equal(blockers({ checks: false, trial: true, transcription: { external: {} } }).length, 3);
+  assert.match(blockers({ signup: 'open' })[0], /谁都可以注册/);
 });
 
 test('206.5 · 缺值班表、热线、异地备份或 409 结论，只说缺的那一项；模板原样放上去不算', t => {
@@ -195,6 +199,60 @@ test('206.5 · 开放以后少一项，新的注册马上被拒绝，不用重�
   }
   assert.equal(await used(id), 1);
   assert.equal(await attempt(), 201);
+});
+
+test('404.10 · 调试时谁都可以注册：只要账号名、口令和同意，总开关照样管用，一个来源一小时最多试 20 次', async t => {
+  const { request, clock } = site(t, { signup: 'anyone' });
+  const form = (change: object = {}) => ({
+    user: newName(),
+    password: 'sample-password',
+    notice: signupNoticeVersion,
+    agreed: true,
+    timezone: 'Asia/Shanghai',
+    ...change
+  });
+  const from = (source: string, body: object) => request('/register', body, { source });
+  await setSwitch('registration', false);
+  assert.deepEqual(await (await request('/register')).json(), {
+    open: false,
+    notice: signupNoticeVersion,
+    anyone: true
+  });
+  const early = await from('192.0.2.1', form());
+  assert.equal(early.status, 403);
+  assert.deepEqual(await early.json(), { error: 'closed' });
+  await setSwitch('registration', true);
+  assert.equal((await (await request('/register')).json()).open, true);
+
+  const body = form();
+  const made = await from('192.0.2.1', body);
+  assert.equal(made.status, 201);
+  const cookie = made.headers.get('set-cookie')!.split(';')[0];
+  assert.equal((await request('/conversations', {}, { cookie })).status, 201);
+  const row = await registration(body.user);
+  assert.deepEqual(
+    [row.origin, row.invitation_id, row.birth_year, row.contact_name, row.notice_version, row.tester],
+    ['open', null, null, null, signupNoticeVersion, false]
+  );
+  assert.equal((await request('/login', { user: body.user, password: body.password })).status, 200);
+
+  for (const [change, status] of [
+    [{ user: body.user }, 409],
+    [{ agreed: false }, 400],
+    [{ agreed: undefined }, 400],
+    [{ password: 'short' }, 400],
+    [{ user: '小林' }, 400],
+    [{ notice: '2020-01-01' }, 403],
+    [{ invitation: 'AAAA-BBBB-CCCC-DDDD' }, 400]
+  ] as const)
+    assert.equal((await from('192.0.2.2', form(change))).status, status, JSON.stringify(change));
+
+  // A taken name counts like any other try.
+  for (let i = 0; i < 20; i++) assert.equal((await from('192.0.2.3', form({ user: body.user }))).status, 409);
+  assert.equal((await from('192.0.2.3', form())).status, 429);
+  assert.equal((await from('192.0.2.4', form())).status, 201);
+  clock.now = new Date(today.getTime() + 60 * 60_000 + 1);
+  assert.equal((await from('192.0.2.3', form())).status, 201);
 });
 
 test('404.1 · 注册成功后直接能用，记下邀请、说明版本和时间，不留完整生日，也不存邀请码', async t => {

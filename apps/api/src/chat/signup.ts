@@ -8,7 +8,7 @@ import {
   signupOpen,
   type Database
 } from '@meetmomo/momo-database';
-import { adultAge, registerRequest, signupNoticeVersion } from '@meetmomo/momo-contract';
+import { adultAge, openRegisterRequest, registerRequest, signupNoticeVersion } from '@meetmomo/momo-contract';
 import { createAccount, knownTimezone } from './local-account.js';
 import type { LoginLimiter } from './login-limit.js';
 import type { Places } from './places.js';
@@ -19,6 +19,7 @@ import { Denied, Refused } from './store.js';
 // What the running programs have to look like before anyone real may sign up. The command that opens signup prints
 // these, and the API asks again for every request: the settings and the evidence can change while the switch stays on.
 export type SignupSettings = {
+  signup?: 'invited' | 'open';
   checks: boolean;
   trial: boolean;
   transcription?: { own: string } | { external: unknown };
@@ -99,9 +100,10 @@ export function evaluated({ evidence, models, placement }: SignupSettings, now =
 }
 
 export function signupBlockers(settings: SignupSettings, now = new Date(), region?: string) {
-  const { checks, trial, transcription, devices, oncall, support, evidence } = settings;
+  const { signup, checks, trial, transcription, devices, oncall, support, evidence } = settings;
   const evaluation = evaluationGap(settings, now, region);
   return [
+    ...(signup === 'open' ? ['现在谁都可以注册，不用邀请码。要去掉 MOMO_SIGNUP=open'] : []),
     ...(checks ? [] : ['安全检查没有打开。要在 .env 里填 MOMO_SAFETY_PROVIDER=local，用自己的千问检查']),
     ...(transcription && 'external' in transcription
       ? ['语音识别还在用外部接口。要把 MOMO_ASR_BASE_URL 换成自己的服务，或者留空关掉']
@@ -219,4 +221,23 @@ export async function signUp(
   } finally {
     if (!wrong) wrongCodes.release(source);
   }
+}
+
+// Anyone, with a name and a password, while a server is debugged (D-41). The master switch still closes it at once.
+// Every try counts, also a taken name: nobody can collect names or accounts from one place.
+export async function signUpOpenly(
+  db: Database,
+  body: unknown,
+  { source, tries, region }: { source: string; tries: LoginLimiter; region: string }
+) {
+  const { user, password, notice, timezone } = openRegisterRequest
+    .extend({ timezone: knownTimezone.optional() })
+    .parse(body);
+  if (!(await signupOpen(db))) throw new Refused('closed');
+  if (notice !== signupNoticeVersion) throw new Refused('notice_changed');
+  tries.take(source);
+  const account = await createAccount(db, user, password, region, {
+    after: (tx, account) => recordRegistration(tx, account, signupNoticeVersion, 'open')
+  });
+  return { user: account, timezone, region };
 }

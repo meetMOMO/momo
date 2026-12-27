@@ -23,6 +23,8 @@ type Copy = {
   submit: string;
   sending: string;
   errors: Record<RegisterError | 'taken' | 'invalid' | 'limited' | 'unavailable', string>;
+  // What reads differently while anyone may sign up without an invitation (D-41).
+  anyone: { open: string; title: string; intro: string; errors: { taken: string; invalid: string } };
 };
 
 export const signupCopy: Record<UiLanguage, Copy> = {
@@ -63,6 +65,15 @@ export const signupCopy: Record<UiLanguage, Copy> = {
       invalid: '请检查填写的内容：账号名格式、口令至少 8 位、出生日期和联系电话。',
       limited: '尝试次数过多，请过一会儿再试。',
       unavailable: '暂时无法注册，请检查连接后重试。'
+    },
+    anyone: {
+      open: '没有账号，注册一个',
+      title: '注册新账号',
+      intro: '设一个账号名和口令就能开始。Momo 只向成年人开放。',
+      errors: {
+        taken: '这个账号名已经用过了，请换一个。',
+        invalid: '请检查填写的内容：账号名格式，口令至少 8 位。'
+      }
     }
   },
   en: {
@@ -103,6 +114,15 @@ export const signupCopy: Record<UiLanguage, Copy> = {
         'Check what you entered: the account name format, a password of at least 8 characters, the date of birth and the phone number.',
       limited: 'Too many attempts. Try again later.',
       unavailable: 'Could not sign up. Check the connection and try again.'
+    },
+    anyone: {
+      open: 'New here? Create an account',
+      title: 'Create an account',
+      intro: 'An account name and a password are all you need. Momo is open only to adults.',
+      errors: {
+        taken: 'That account name has been used. Choose another.',
+        invalid: 'Check what you entered: the account name format and a password of at least 8 characters.'
+      }
     }
   }
 };

@@ -476,12 +476,23 @@ status() {
 
 switched() { psql "$1" -c "select admin.switch_on('$2')" </dev/null; }
 signup() {
-  local version open blockers
+  local version open blockers anyone=''
   version=$(saved current)
   # The settings of the programs that are running, not the ones .env may have got since.
   blockers=$(dc "$version" exec -T api node apps/api/dist/signup-check.js </dev/null 2>/dev/null) || blockers='- 读不出正在运行的设置，看 ./momo.sh status'
+  # Open to anyone while debugging (D-41). It asks for nothing else, but says what is missing. The program says so itself: a
+  # version from before D-41 gets the setting too and goes on asking for an invitation.
+  case $blockers in *MOMO_SIGNUP=open*) anyone=1 ;; esac
   case $1 in
     open)
+      if [ -n "$anyone" ]; then
+        psql "$version" -c "select admin.set_switch('registration',true)" </dev/null >/dev/null
+        now_public
+        say '注册已对所有人开放，不用邀请码。停下来用 ./momo.sh signup close。'
+        say "这只适合调试。正式上线前还差：
+${blockers}"
+        return
+      fi
       [ -z "$blockers" ] || fail "没有打开邀请注册，还差：
 ${blockers}
 改好 .env 以后要重新部署一次，再来打开。"
@@ -492,12 +503,12 @@ ${blockers}
       ;;
     close)
       psql "$version" -c "select admin.set_switch('registration',false)" </dev/null >/dev/null
-      say '邀请注册已关闭。已经发出的邀请码现在不能用。'
+      say '注册已关闭。已经发出的邀请码现在不能用。'
       ;;
     status)
       open=$(switched "$version" registration) || fail '读不出状态。'
-      case $open in t) say '邀请注册：开' ;; *) say '邀请注册：关' ;; esac
-      [ "$open" != t ] || [ -z "$blockers" ] || say "现在不接受新的注册，因为：
+      case $open:$anyone in t:1) say '注册：开，谁都可以注册' ;; t:) say '邀请注册：开' ;; *) say '注册：关' ;; esac
+      [ "$open" != t ] || [ -n "$anyone" ] || [ -z "$blockers" ] || say "现在不接受新的注册，因为：
 ${blockers}"
       psql "$version" -F '  ' -c "select id,used||'/'||uses||' 人',to_char(expires_at at time zone 'Asia/Shanghai','YYYY-MM-DD HH24:MI')||' 到期',
         case when revoked_at is not null then '已作废' when expires_at<=now() then '已过期' when used>=uses then '已用完' else '可用' end
