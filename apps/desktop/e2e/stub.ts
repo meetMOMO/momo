@@ -7,21 +7,21 @@ import type { AddressInfo } from 'node:net';
 const worker = `
 const page = location.pathname + (window === top ? '' : ' frame');
 for (;;) {
-  const work = await (await fetch('/work?' + new URLSearchParams({ page }))).text();
-  const done = await import('/work/' + work + '.js').then(({ default: run }) => run()).then(
+  const { id, values } = await (await fetch('/work?' + new URLSearchParams({ page }))).json();
+  const done = await import('/work/' + id + '.js').then(({ default: run }) => run(...values)).then(
     value => ({ value }),
     error => ({ error: String(error) })
   );
-  await fetch('/work/' + work, { method: 'POST', body: JSON.stringify(done) });
+  await fetch('/work/' + id, { method: 'POST', body: JSON.stringify(done) });
 }`;
 
 // As deploy/server/Caddyfile has it. Only the frames are not allowed there.
 const policy =
   "default-src 'none'; script-src 'self' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' " +
-  "'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self' blob: data:; manifest-src 'self'; " +
+  "'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' blob: data:; manifest-src 'self'; " +
   "base-uri 'none'; form-action 'self'; frame-src *";
 
-type Work = { code: string; done: (result: { value?: unknown; error?: string }) => void };
+type Work = { code: string; values: unknown[]; done: (result: { value?: unknown; error?: string }) => void };
 
 export class Stub {
   // Every page and frame that was asked for, with its cookies.
@@ -64,7 +64,7 @@ export class Stub {
     const response = this.free.get(page)?.find(one => !one.writableEnded);
     if (id === undefined || !response) return;
     this.waiting.get(page)!.shift();
-    response.end(String(id));
+    response.end(JSON.stringify({ id, values: this.works[id]!.values }));
   }
   async listen(port = 0) {
     this.server.listen(port, '127.0.0.1');
@@ -80,8 +80,7 @@ export class Stub {
   // Runs in the page, so it cannot use anything around it but `values`.
   async in<T, V extends unknown[]>(page: string, run: (...values: V) => T, ...values: V): Promise<Awaited<T>> {
     const { promise, resolve } = Promise.withResolvers<{ value?: unknown; error?: string }>();
-    const id =
-      this.works.push({ code: `export default () => (${run})(...${JSON.stringify(values)});`, done: resolve }) - 1;
+    const id = this.works.push({ code: `export default ${run};`, values, done: resolve }) - 1;
     this.waiting.set(page, [...(this.waiting.get(page) ?? []), id]);
     this.hand(page);
     const { value, error } = await Promise.race([promise, late(`${page} does not answer`)]);
