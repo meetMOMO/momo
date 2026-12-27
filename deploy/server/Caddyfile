@@ -77,12 +77,15 @@
 		file_server
 	}
 
+	# The console, when it has no name of its own (D-40).
+	import console-{$MOMO_CONSOLE_INSIDE}.caddy
+
 	handle {
 		respond "Not found" 404
 	}
 }
 
-import console-{$MOMO_CONSOLE}.caddy
+import console-{$MOMO_CONSOLE_BESIDE}.caddy
 
 # For the health check inside the container. This port is not published.
 http://:8080 {

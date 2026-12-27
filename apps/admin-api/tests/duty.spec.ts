@@ -59,7 +59,7 @@ describe('504 · 通知内容', () => {
     expect(text).toContain('值班：小王');
     expect(text).toContain('个案：c-1');
     expect(text).toContain('10:00:00');
-    expect(text).toContain('https://admin.example.com/cases');
+    expect(text).toContain('https://admin.example.com/admin/cases');
     expect(noticeText({ case: 'c-1', reason: 'crisis', at: at(0) })).not.toContain('undefined');
   });
 });

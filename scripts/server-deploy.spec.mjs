@@ -50,7 +50,7 @@ test('411.3 · 试听录音放在部署目录里，不进仓库', () => {
   assert.match(read('.gitignore'), /^samples\/$/m);
 });
 
-test('504.1 · 值班表模板填好真名才能用，后台代理只放行 /api', async () => {
+test('504.1 · 值班表模板填好真名才能用，后台代理只放行 /api，先看来源', async () => {
   const { parsePlan } = await import('../packages/admission/dist/index.js');
   const template = read('oncall.example.json');
   assert.equal(parsePlan(JSON.parse(template)), undefined);
@@ -58,15 +58,17 @@ test('504.1 · 值班表模板填好真名才能用，后台代理只放行 /api
   assert.ok(parsePlan(JSON.parse(template.replaceAll('待定', () => `真名${++person}`))));
   assert.match(read('.gitignore'), /^duty\/$/m);
   assert.match(read('.gitignore'), /^evidence\/$/m);
-  const site = read('console-on.caddy');
-  assert.deepEqual([...site.matchAll(/^\thandle (\S+) \{/gm)].map(match => match[1]).sort(), [
+  const site = read('console-path.caddy');
+  assert.deepEqual([...site.matchAll(/^\t\thandle (\S+) \{/gm)].map(match => match[1]).sort(), [
     '/api/*',
     '/assets/*',
-    '/momo.svg',
-    '@elsewhere'
+    '/momo.svg'
   ]);
+  // Whoever may not open the console is turned away before anything else in the route.
+  assert.match(site, /\n\troute \{\n(?:\t\t#.*\n)*\t\trespond @elsewhere "Forbidden" 403\n/);
   assert.equal(site.match(/reverse_proxy/g).length, 1);
-  assert.doesNotMatch(read('Caddyfile'), /admin:3000/);
+  for (const name of ['Caddyfile', 'console-site.caddy', 'console-none.caddy'])
+    assert.doesNotMatch(read(name), /admin:3000/);
 });
 
 test('402 · 命令脚本里的变量名不会和后面的中文连在一起', () => {

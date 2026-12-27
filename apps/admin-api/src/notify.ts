@@ -15,7 +15,7 @@ export function noticeText({ case: id, reason, at, duty }: Notice, origin?: stri
     `个案：${id}`,
     `原因：${reason}`,
     `时间：${time.format(new Date(at))}`,
-    ...(origin ? [`后台：${origin}/cases`] : [])
+    ...(origin ? [`后台：${origin}/admin/cases`] : [])
   ].join('\n');
 }
 

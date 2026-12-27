@@ -110,7 +110,7 @@ function Shell({ me }: { me: Me }) {
   async function leave() {
     await api('/logout', {}).catch(() => undefined);
     // A fresh page keeps nothing of what was open.
-    window.location.assign('/');
+    window.location.assign(import.meta.env.BASE_URL);
   }
   return (
     <div className="shell">
@@ -201,7 +201,7 @@ function App() {
 
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={queries}>
-    <BrowserRouter>
+    <BrowserRouter basename={import.meta.env.BASE_URL}>
       <App />
     </BrowserRouter>
     <Notices />

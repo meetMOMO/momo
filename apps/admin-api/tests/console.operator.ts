@@ -34,7 +34,9 @@ test('501.1、501.3 · 命令建的账号能登录，聊天账号和后台账号
   assert.equal((await page()('/login', { body: { user: admin.who.name, password: admin.who.password } })).status, 401);
   assert.equal((await open('/register', { body: { name: 'x', password: 'y' } })).status, 401);
   const set = (await open('/login', { body: admin.who })).set!;
-  assert.match(set, /^__Host-momo-console=/);
+  assert.match(set, /^__Secure-momo-console=/);
+  // The chat may be on the same address, and must not be sent this (D-40).
+  assert.match(set, /Path=\/admin\//);
   assert.match(set, /HttpOnly/);
   assert.match(set, /Secure/);
   assert.match(set, /SameSite=Strict/);
