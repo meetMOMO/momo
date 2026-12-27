@@ -1,14 +1,15 @@
 ---
 id: MOMO-US-007
 title: 换语言仍能接着聊，同一个伙伴继续听
-status: In Review
+status: Deferred
 priority: High
 epic: MOMO-EPIC-001
 created: 2026-12-17
-updated: 2026-12-21
+updated: 2026-12-27
 tags: [language, conversation, safety]
 dependsOn: [MOMO-US-002, MOMO-US-005]
 signoff: [2, 3, 5]
+blockedBy: 第一批只用中文。要请说英文的人时恢复
 ---
 
 # 换语言仍能接着聊，同一个伙伴继续听

@@ -324,7 +324,7 @@ API 和 Worker 统一使用 Drizzle ORM 与 `pg` 访问 PostgreSQL。两者共�
 
 **一台服务器意味着所有人的聊天都存在同一个国家。** 模型可以分区域，数据库、备份和后台分不了。后台只让开放「数据可以存在这台服务器所在国家」的区域。俄罗斯这样必须存在本国的地方开不了，要开就得另放一台服务器。欧盟用户的聊天存到中国，也要先办跨境手续。首批用户在中国大陆，所以这台服务器要放在境内，见 [D-31](#d-31-第一批只邀请住在中国大陆的熟人)。
 
-**还没有决定的**：第二个区域是哪里，它的数据能不能存在这台服务器上。谁当运维。有真人以后换公司要不要另一个人确认，现在是一个人就能换，见 [512](stories/admin/MOMO-US-512-switch-model.md)。
+**还没有决定的**：第二个区域是哪里，它的数据能不能存在这台服务器上。谁当运维。有真人以后换公司要不要另一个人确认：现在一律不让换，要确认的话在 [020](stories/conversation/MOMO-US-020-provider-notice.md) 里一起做，见 [D-42](#d-42-又有八条故事暂缓补登故障告警和密钥管理)。
 
 ## D-39 先做技能架构和放自己的音乐，家电和外部音乐服务以后再说
 
@@ -337,3 +337,22 @@ API 和 Worker 统一使用 Drizzle ORM 与 `pg` 访问 PostgreSQL。两者共�
 - **服务器默认关**，要在设置里打开 `MOMO_SKILLS`。
 
 代价是放歌时一直占着一条通话连接。圆屏放歌时听不见人说话，要先点一下屏幕。
+
+## D-42 又有八条故事暂缓，补登故障告警和密钥管理
+
+2026-12-27 负责人同意。[下一个目标](#d-29-先让受邀的成年人用网页打字聊天其他暂缓)没有变，这次把不服务于它的故事都放到一边，好让剩下的看得清。
+
+**暂缓八条**，代码、验收项和证据都保留：
+
+- [换语言 007](stories/conversation/MOMO-US-007-language.md) 和[跨语言记忆 109](stories/memory/MOMO-US-109-language-memory.md)。第一批只用中文，[D-31](#d-31-第一批只邀请住在中国大陆的熟人) 已经把它们移出第 1 阶段。
+- [模型切换 008](stories/conversation/MOMO-US-008-model-switch.md)。只在开发机的聊天页上用。
+- [换个说法也能想起 118](stories/memory/MOMO-US-118-reworded-recall.md)。开关默认关闭。
+- [手表 606](stories/platform/MOMO-US-606-watch-chat.md)。等第 3 阶段先选出一个新入口。
+- [上传自己的歌 703](stories/skills/MOMO-US-703-upload-songs.md) 和[歌单 704](stories/skills/MOMO-US-704-playlists.md)。还没有开工。
+- [换供应商先告诉用户 020](stories/conversation/MOMO-US-020-provider-notice.md)。第一批邀请期间不换公司。[512](stories/admin/MOMO-US-512-switch-model.md) 里「第二个人确认」一项移过去，一起暂缓。
+
+代价是第一批邀请期间，回复供应商出了大问题也换不到别的公司，只能换同一家评测过的型号，或者停用回复。
+
+**补登两条**：[故障主动告警 412](stories/server/MOMO-US-412-fault-alerts.md) 和[密钥管理 413](stories/server/MOMO-US-413-secret-care.md)。[评审](plans/2026-12-24-requirements-review.md#第一组邀请真人前)把它们列在邀请真人前。这是「第 0 阶段不开新故事」的又一次例外，只限这两条，其余四条建议仍不登记。它们排在第 2 阶段发出邀请之前做完，要不要列为[准入 206](stories/release/MOMO-US-206-trial-admission.md) 的前置还没有定。
+
+各阶段的出口条件没有变。

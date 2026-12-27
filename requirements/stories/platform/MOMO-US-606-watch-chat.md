@@ -1,14 +1,15 @@
 ---
 id: MOMO-US-606
 title: 在 Apple Watch 上说一句，看到和听到回复
-status: In Review
+status: Deferred
 priority: Medium
 epic: MOMO-EPIC-012
 created: 2026-12-25
-updated: 2026-12-25
+updated: 2026-12-27
 tags: [watch, chat]
 dependsOn: [MOMO-US-601, MOMO-US-602, MOMO-US-604]
 signoff: [3, 4, 5, 6]
+blockedBy: 还没在真手表上看过，第一批只用网页。第 3 阶段选了手机，并且手机通过真机验收后恢复
 ---
 
 # 在 Apple Watch 上说一句，看到和听到回复

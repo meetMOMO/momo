@@ -1,14 +1,15 @@
 ---
 id: MOMO-US-008
 title: 在聊天中切换本机与 OpenAI 模型
-status: In Review
+status: Deferred
 priority: High
 epic: MOMO-EPIC-001
 created: 2026-12-17
-updated: 2026-12-21
+updated: 2026-12-27
 tags: [conversation, model, language]
 dependsOn: [MOMO-US-001]
 signoff: [1, 4, 5]
+blockedBy: 只在开发机的聊天页上用，第一批用不到。要让试聊的人自己选模型时恢复
 ---
 
 # 在聊天中切换本机与 OpenAI 模型
