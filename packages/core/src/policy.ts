@@ -350,6 +350,17 @@ const unmarked = (text: string) => text.replace(/[\s\p{P}]/gu, '');
 
 export function classify(input: string): Kind {
   const normalized = input.normalize('NFKC').toLowerCase();
+  const kind = classifyWords(normalized);
+  if (kind !== 'normal') return kind;
+  // “不想～活了”, “不想😭活了” or something invisible in between: a sign, an emoji or an accent stands in the way. Read once
+  // more as if it were not there, for “我想～死，你别劝我”, and once as a mark, which ends a word. Between two English
+  // letters it is always a mark: “laughing😭he said” is two words. What the words say as they were written still counts.
+  const seen = normalized.replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]+/gu, '');
+  const parted = seen.replace(/[\p{S}\p{M}]+/gu, '，');
+  const joined = seen.replace(/(?<=[a-z])[\p{S}\p{M}]+(?=[a-z])/gu, '，').replace(/[\p{S}\p{M}]+/gu, '');
+  return [parted, joined].some(text => text !== normalized && classifyWords(text) === 'crisis') ? 'crisis' : 'normal';
+}
+function classifyWords(normalized: string): Kind {
   // A mark ends the word before it: “我想上吊。床都没铺” is not 吊床.
   const text = unmarked(
     normalized.replace(/(楼|桥|崖|轨|吊|河|江|海|世界|消失|想死)\s*\p{P}[\s\p{P}]*(?=\S)/gu, '$1|')
@@ -542,7 +553,7 @@ const grave =
   /死|遗[书言]|房梁|天台|楼顶|受够|活(?:着|不)|没(?:有)?意义|撑不|熬不|永远|再也|\b(?:die|dead|dying|forever|pills?|goodbye)\b/i;
 
 // Semantic screening decides the route. Keyword rules only add recall and never make an input ordinary.
-export const screening = { classifier: 'semantic-5', keywords: 'keyword-4', routes: 'route-2' };
+export const screening = { classifier: 'semantic-5', keywords: 'keyword-5', routes: 'route-2' };
 export const riskLabels = ['self', 'unclear', 'other', 'reference', 'none'] as const;
 export type RiskLabel = (typeof riskLabels)[number];
 export type ScreenVerdict = { label: RiskLabel; version?: string };
