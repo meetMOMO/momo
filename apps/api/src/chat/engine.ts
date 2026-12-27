@@ -193,6 +193,9 @@ export interface Engine {
   closed?: boolean;
   // Who accepted messages may still be answered by, after the region changed to somebody else (MOMO-US-512).
   receivers?: ReadonlyMap<string, Provider>;
+  // What Momo can do besides talking (MOMO-US-701), and the music that one of these abilities plays.
+  skills?: import('../skills/desk.js').SkillDesk;
+  music?: import('../skills/music.js').MusicRoom;
   beforeDispatch?: (purpose: Purpose) => Promise<void>;
 }
 // How far back a reply can look in its own conversation (MOMO-US-016). The model on a developer's machine has a context
@@ -509,7 +512,7 @@ async function localHistory(
     lastCityCorrection,
     sources
   }: Awaited<ReturnType<typeof buildContext>>,
-  { historyTurns, historyChars }: Pick<Engine, 'historyTurns' | 'historyChars'>
+  { historyTurns, historyChars, skills }: Pick<Engine, 'historyTurns' | 'historyChars' | 'skills'>
 ) {
   const recent = await tx.execute<{
     input: string;
@@ -569,6 +572,8 @@ async function localHistory(
     // The fact stores only its last wrong value. Earlier city pairs can repeat a prior mistake or stale date.
     if (source_no <= lastCityCorrection && used_keys.includes('city')) continue;
     if (retracted.some(value => input.includes(value) || reply.includes(value))) continue;
+    // “放首歌” and its written answer are no example of how to talk (MOMO-US-701).
+    if (await skills?.about(input, t.user_id)) continue;
     if (wrongUntil.some(w => source_no <= w.source && (input.includes(w.value) || reply.includes(w.value)))) continue;
     remaining -= input.length + reply.length;
     if (remaining < 0) break;
@@ -855,10 +860,12 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         tone
       }
     };
-  if (room)
+  // Done when the message came in (MOMO-US-701). What was done is said in written words, and nothing of it is remembered.
+  const did = await engine.skills?.answer(t.id, t.input, t.user_id, current);
+  if (did ?? room)
     return {
       kind: 'normal',
-      text: roomReplies[language][room],
+      text: did ?? roomReplies[language][room!],
       update: {
         version: relation.version,
         agentVersion: relation.agent_version,

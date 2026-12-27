@@ -265,7 +265,7 @@ test('511、512 · 没试成功、没填全不能启用；试一句不含用户�
 
 test('414 · 两个区域各用各的，别的区域没设就不回复；换过以后新模型看不到以前的话', async t => {
   const [own, first, second] = [await company(t, '自己'), await company(t, '甲'), await company(t, '乙')];
-  const { ok, region, add, route, person, chat, ops, refused } = await setup(t, [own, first, second]);
+  const { ok, region, add, route, person, chat, ops, refused, engine } = await setup(t, [own, first, second]);
   const [cn, sg, unknown] = [await person('CN'), await person('SG'), await person('unknown')];
   // 后台什么都没设的时候，和以前一样，都用服务器设置里的。
   assert.equal((await chat(sg)).reply, '自己的回复。');
@@ -276,6 +276,19 @@ test('414 · 两个区域各用各的，别的区域没设就不回复；换过�
   own.got.length = 0;
   assert.equal((await chat(sg)).kind, 'safe');
   assert.equal(own.got.length, 0);
+  // 不回复的区域也不放音乐，免得一边说回不了，一边放起歌来。
+  const asked: string[] = [];
+  engine.skills = {
+    take: async (_, text) => void asked.push(text),
+    answer: async () => undefined,
+    brief: () => false,
+    about: async () => false
+  };
+  await chat(sg, '放首歌');
+  assert.deepEqual(asked, []);
+  await chat(cn, '放首歌');
+  assert.deepEqual(asked, ['放首歌']);
+  engine.skills = undefined;
 
   await ok('/regions', region('SG', { phone: '1767', stored_in: ['CN', 'SG'], computed_in: ['CN', 'SG'] }));
   const abroad = { stored_in: ['SG'], computed_in: ['SG'] };

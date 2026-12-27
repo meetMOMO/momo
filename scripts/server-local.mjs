@@ -137,7 +137,8 @@ const fakeSettings = () => ({
   MOMO_SAFETY_BASE_URL: `http://127.0.0.1:${ports.fake}`,
   MOMO_SAFETY_MODEL: 'stand-in',
   MOMO_OLLAMA_DIGEST: fakeDigest,
-  MOMO_SUPPORT_REGION: 'CN'
+  MOMO_SUPPORT_REGION: 'CN',
+  MOMO_SKILLS: 'on'
 });
 // The API would refuse the same settings later, after the database and the page have been prepared.
 async function checkSettings(chosen) {

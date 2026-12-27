@@ -10,6 +10,9 @@ import { greet } from './chat/greetings.js';
 import { callDesk, type CallDesk } from './voice/call.js';
 import { deviceRoom, deviceRoutes } from './voice/devices.js';
 import { noticeShelf, noticeTexts } from './voice/notices.js';
+import { skillDesk } from './skills/desk.js';
+import { demoLibrary } from './skills/library.js';
+import { musicRoom } from './skills/music.js';
 import { phoneVoice } from './voice/phone.js';
 import { restTimer } from './voice/rest.js';
 import { chatRoutes, phoneIdleMs, type LoginConfig } from './chat/routes.js';
@@ -134,6 +137,18 @@ export function composeApi(app: Hono, db: Database, config: Config) {
     if (config.engine.sampleFolder) engine.sampleFolder = config.engine.sampleFolder;
     return engine;
   };
+
+  // What Momo can do (MOMO-US-701). A new ability is one more entry in this list.
+  function mountSkills(engine: Engine, on: boolean) {
+    if (!on) return;
+    try {
+      engine.music = musicRoom(demoLibrary());
+      engine.skills = skillDesk([engine.music.skill]);
+    } catch (error) {
+      // Talking goes on without it.
+      logger.warn('skills_off', { reason: 'songs_unreadable', error: errorCode(error) });
+    }
+  }
 
   // Only the developer stack can opt its local and simulated chats into microphone processing.
   function mountVoiceInput(engine: Engine) {
@@ -303,6 +318,7 @@ export function composeApi(app: Hono, db: Database, config: Config) {
     timers.push(setInterval(() => void regions.check(), 1500));
     const runner = startRunner(engine);
     runners.push(runner);
+    mountSkills(engine, server.skills);
     const { key, idleMs, maxMs } = server.session;
     if (safety) {
       const { warmup, modelStatus, keepLoaded } = safety;
@@ -348,6 +364,7 @@ export function composeApi(app: Hono, db: Database, config: Config) {
       } catch {
         logger.warn('openai_config_invalid', { hint: 'check OPENAI_API_KEY, OPENAI_MODEL and OPENAI_BASE_URL' });
       }
+    mountSkills(engine, local.skills);
     // Pending turns are found through ready_turn_users, which returns identifiers only. A restart does not
     // wait for the account to log in again before its queued turns run.
     const runner = startRunner(engine);

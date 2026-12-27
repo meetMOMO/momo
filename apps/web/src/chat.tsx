@@ -5,6 +5,8 @@ import { MemoryPanel, Progress, type Receipt } from './memory-panel';
 import { PendingNotice, revealCandidate } from './pending-notice';
 import { AgentPanel, type Agent } from './agent-panel';
 import { hasModelStatus, modelLabel, ModelPicker, useLocalModel, type ModelSelection } from './model-picker';
+import { MusicBar, MusicToggle } from './music-bar';
+import { music, player, useMusicOf } from './music';
 import { serverBuild } from './server-build';
 import { LanguagePicker, uiText, useUiLanguage, type UiKey, type UiLanguage } from './i18n';
 import { GuideHelpButton, PhraseGuide, type GuideTarget } from './phrase-guide';
@@ -329,7 +331,8 @@ function Transcript({
   openNote,
   notice,
   agreed,
-  changedElsewhere
+  changedElsewhere,
+  canPlay
 }: {
   id: string;
   visible: boolean;
@@ -367,6 +370,8 @@ function Transcript({
   agreed: boolean;
   // Another phone or page changed the companion or the list of conversations. Must stay the same function.
   changedElsewhere: () => void;
+  // This server plays music (MOMO-US-702).
+  canPlay: boolean;
 }) {
   const model = models.selected;
   const stopVoice = useRef<StopVoice>(() => {});
@@ -374,6 +379,18 @@ function Transcript({
   const audible = !!audio && (visible || voiceActive);
   const speech = useSpeech(audible);
   const submitted = useRef(new Map<string, number>());
+  // Sent from here and not answered yet. The answer may have started or stopped the music.
+  const asked = useRef(new Set<string>());
+  const [songsOpen, setSongsOpen] = useState(false);
+  useEffect(() => {
+    music.wait(id, !!speech.playing);
+    return () => music.wait(id, false);
+  }, [id, speech.playing]);
+  useEffect(() => {
+    if (!voiceActive) return;
+    music.lower(true);
+    return () => music.lower(false);
+  }, [voiceActive]);
   const recordings = useRef(new Map<string, string>());
   // What was said in the call that is on.
   const called = useRef(new Set<string>());
@@ -646,6 +663,11 @@ function Transcript({
       if (called.current.delete(reply.client_message_id) && reply.leaving) leaving = true;
     if (leaving) stopVoice.current();
   }, [history]);
+  useEffect(() => {
+    let answered = false;
+    for (const reply of history?.replies ?? []) if (asked.current.delete(reply.client_message_id)) answered = true;
+    if (answered) music.refresh();
+  }, [history]);
   useLayoutEffect(() => {
     if (!history || !saved || (sending && !restoring)) return;
     const next = reconcileDraft(saved, history);
@@ -653,7 +675,12 @@ function Transcript({
   }, [history, saved, sending, restoring, saveDraft]);
   const canSend = agreed && !sending && !!draft.trim() && (!hasModelStatus || model?.state === 'ready');
   function postTurn(message: ReturnType<typeof messageForDraft>, signal?: AbortSignal) {
-    const body = model?.provider === 'openai' ? { ...message, externalModel: model.model } : message;
+    const body = {
+      ...message,
+      ...(model?.provider === 'openai' ? { externalModel: model.model } : {}),
+      ...(canPlay ? { player } : {})
+    };
+    if (canPlay) asked.current.add(message.client_message_id);
     if (audible) submitted.current.set(message.client_message_id, Date.now());
     return api(`${path}/turns`, 'POST', body, signal);
   }
@@ -864,6 +891,7 @@ function Transcript({
         </MessageLog>
         {alert && <p role="alert">{uiText(language, alert)}</p>}
         {unknownVoice && <p role="alert">{uiText(language, 'voiceUnknown')}</p>}
+        {canPlay && visible && <MusicBar language={language} open={songsOpen} />}
         <form className="composer" onSubmit={send}>
           <textarea
             ref={input}
@@ -898,6 +926,7 @@ function Transcript({
             >
               {uiText(language, 'phraseGuide')}
             </button>
+            {canPlay && <MusicToggle language={language} open={songsOpen} toggle={setSongsOpen} />}
             {/* A server without voice input shows no voice controls, not disabled ones. */}
             {history &&
               !restoring &&
@@ -975,6 +1004,7 @@ export default function Chat() {
     document.addEventListener('visibilitychange', warm);
     return () => document.removeEventListener('visibilitychange', warm);
   }, [account?.user, warmModel]);
+  useMusicOf(account?.music && account.user);
   const accountUser = useRef<string | undefined>(undefined);
   const [revision, bump] = useState(0);
   const [historyRevision, invalidateHistory] = useState(0);
@@ -1736,6 +1766,7 @@ export default function Chat() {
                     notice={notice}
                     agreed={account.agreed !== false}
                     changedElsewhere={changedElsewhere}
+                    canPlay={!!account.music}
                   />
                 );
               })}
