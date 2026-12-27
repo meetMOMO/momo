@@ -112,6 +112,7 @@ export function serverSettings(server: NonNullable<Config['server']>, build?: st
       speech_aliyun: speech.aliyun.step ? at(speech.aliyun.step) : null
     },
     trial,
+    signup: server.signup,
     devices: devices?.mode ?? 'off',
     region: support?.region ?? null,
     support_checked: support?.line?.checked ?? null,
@@ -331,10 +332,14 @@ export function composeApi(app: Hono, db: Database, config: Config) {
     }
     const warmup = safety?.warmup;
     // Asked for every signup: the roster, the backup and the evaluation can go missing while this runs (MOMO-US-206).
-    const signup = async () => {
+    const ready = async () => {
       const found = await regionBlockers(server, regions);
       return new Set([...found].filter(([, gaps]) => !gaps.length).map(([region]) => region));
     };
+    // Open to anyone asks for none of them (D-41). Whoever comes in that way belongs to the server's own region.
+    const anyone = server.signup === 'open';
+    if (anyone) logger.warn('signup_for_anyone', { hint: 'remove MOMO_SIGNUP=open before launch' });
+    const signup = anyone ? 'anyone' : ready;
     mountChat(engine, { local: true, key, warmup, server: { idleMs, maxMs, signup } }, runner.wake, server);
   }
 

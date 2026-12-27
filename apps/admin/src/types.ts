@@ -1,5 +1,12 @@
 // What the console API answers (apps/admin-api). Apps may not import each other, so the page names what it reads.
-export type Me = { name: string; role: 'duty' | 'ops' | 'admin'; debug: boolean; registration: boolean };
+// `anyone`: while registration is on, nobody needs an invitation (D-41).
+export type Me = {
+  name: string;
+  role: 'duty' | 'ops' | 'admin';
+  debug: boolean;
+  registration: boolean;
+  anyone: boolean;
+};
 
 export type Case = {
   case: string;

@@ -6,7 +6,7 @@
 
 ## 未完成需求
 
-共 91 条未完成故事 · ⬜ 未验收 80 项 AC · ⚠️ 待复核 414 项 AC · 两者中待具名签字 399 项
+共 91 条未完成故事 · ⬜ 未验收 80 项 AC · ⚠️ 待复核 415 项 AC · 两者中待具名签字 400 项
 
 | 阶段 | 条数 | 故事编号（括号内为尚未完成的直接前置） |
 | --- | --- | --- |
@@ -124,7 +124,7 @@
 | [MOMO-US-401 服务器运行模式，只开真实聊天，缺密钥就不启动](stories/server/MOMO-US-401-server-profile.md) | Critical | In Review | 0/7 | — | 2026-12-23 |
 | [MOMO-US-402 一条命令部署和回退，每天备份，恢复后删掉的内容不回来](stories/server/MOMO-US-402-deploy-backup.md) | Critical | In Review | 0/8 | MOMO-US-401、MOMO-US-408 | 2026-12-24 |
 | [MOMO-US-403 自托管千问 8B，验证安全检查和意图识别](stories/server/MOMO-US-403-gpu-model.md) | High | In Progress | 0/9 | MOMO-US-402、MOMO-US-408 | 2026-12-23 |
-| [MOMO-US-404 拿到邀请码的成年人才能注册，注册前先知道工作人员能看聊天](stories/server/MOMO-US-404-invited-signup.md) | Critical | In Review | 0/9 | MOMO-US-401、MOMO-US-402 | 2026-12-24 |
+| [MOMO-US-404 拿到邀请码的成年人才能注册，注册前先知道工作人员能看聊天](stories/server/MOMO-US-404-invited-signup.md) | Critical | In Review | 0/10 | MOMO-US-401、MOMO-US-402 | 2026-12-27 |
 | [MOMO-US-405 服务器版语音输入，录音只发给运营者指定的识别服务](stories/server/MOMO-US-405-server-asr.md) | High | In Progress | 0/6 | MOMO-US-401、MOMO-US-402 | 2026-12-24 |
 | [MOMO-US-406 同意后能听 MiniMax 朗读回复，失败时照常看文字](stories/server/MOMO-US-406-minimax-speech.md) | High | In Progress | 0/9 | MOMO-US-402 | 2026-12-24 |
 | [MOMO-US-407 服务器版连续聊天也能只听我的声音](stories/server/MOMO-US-407-server-speaker.md) | Low | Deferred | 0/5 | MOMO-US-306、MOMO-US-410、依赖已暂缓的 306，随它一起恢复 | 2026-12-24 |
@@ -205,7 +205,7 @@
 | [MOMO-US-414 不同区域用不同的供应商，我的话只发给我那里允许的地方](stories/server/MOMO-US-414-region-stack.md) | High | In Progress | 0/6 | MOMO-US-401、MOMO-US-402、MOMO-US-408 | 2026-12-26 |
 | [MOMO-US-415 注册到我所在的区域，搬家后由我决定要不要换](stories/server/MOMO-US-415-home-region.md) | Medium | Deferred | 0/4 | MOMO-US-020、MOMO-US-404、MOMO-US-414、第二个区域还没有选定。负责人选定并问过当地律师后恢复 | 2026-12-26 |
 | [MOMO-US-511 运维在后台配置区域，新增、修改和停用供应商](stories/admin/MOMO-US-511-manage-providers.md) | High | In Progress | 0/8 | MOMO-US-406、MOMO-US-408、MOMO-US-411、MOMO-US-414、MOMO-US-501、MOMO-US-507 | 2026-12-26 |
-| [MOMO-US-512 在后台换回复模型，有真人以后只能换成测过的，能一步退回](stories/admin/MOMO-US-512-switch-model.md) | High | In Progress | 0/8 | MOMO-US-020、MOMO-US-409、MOMO-US-506、MOMO-US-511 | 2026-12-26 |
+| [MOMO-US-512 在后台换回复模型，有真人以后只能换成测过的，能一步退回](stories/admin/MOMO-US-512-switch-model.md) | High | In Progress | 0/8 | MOMO-US-020、MOMO-US-409、MOMO-US-506、MOMO-US-511 | 2026-12-27 |
 
 ## MOMO-EPIC-014
 

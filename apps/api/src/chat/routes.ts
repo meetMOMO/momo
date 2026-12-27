@@ -122,7 +122,7 @@ import type { DeviceRoom } from '../voice/devices.js';
 import { wavOf } from '../skills/library.js';
 import { submitTurn } from './submit.js';
 import { loginLimiter, sourceOf } from './login-limit.js';
-import { signUp } from './signup.js';
+import { signUp, signUpOpenly } from './signup.js';
 import { crashReport } from '@meetmomo/momo-contract/api';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
 
@@ -130,8 +130,13 @@ const claims = { iss: 'momo-local', aud: 'momo-api' };
 
 // `server`: how long a login lasts without use and at most (MOMO-US-401). It also closes registration without an
 // invitation, marks the cookie HTTPS-only and takes away what only a developer may see. Without it a login of the page
-// lasts one hour. `signup`: whether the settings allow anyone real to sign up with an invitation (MOMO-US-404).
-type ServerLogin = { idleMs: number; maxMs: number; signup?: boolean | (() => boolean | Promise<ReadonlySet<string>>) };
+// lasts one hour. `signup`: whether the settings allow anyone real to sign up with an invitation (MOMO-US-404), or that
+// anyone may without one (D-41).
+type ServerLogin = {
+  idleMs: number;
+  maxMs: number;
+  signup?: boolean | 'anyone' | (() => boolean | Promise<ReadonlySet<string>>);
+};
 const pageHour = 3_600_000;
 // A phone stays logged in like on a server, also on a developer's machine.
 const phoneLogin: ServerLogin = { idleMs: 7 * 24 * pageHour, maxMs: 30 * 24 * pageHour };
@@ -175,6 +180,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   const voices = voiceRoom(engine);
   const attempts = loginLimiter(() => engine.clock().getTime());
   const wrongCodes = loginLimiter(() => engine.clock().getTime());
+  const newcomers = loginLimiter(() => engine.clock().getTime(), 20, 60 * 60_000);
   // Only a server has a proxy in front that replaces the header. Elsewhere anyone could write it.
   const source = (c: Context) => (server ? sourceOf(c.req.header('X-Forwarded-For')) : 'local');
   app.onError((error, c) => {
@@ -312,24 +318,29 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     // The conditions are asked for each time, because one of them can go missing while the switch stays on.
     const { signup } = server;
     const home = engine.support?.region ?? 'unknown';
+    const anyone = signup === 'anyone';
     const ready = async (): Promise<ReadonlySet<string>> => {
-      const found = typeof signup === 'function' ? await signup() : signup === true;
+      const found = typeof signup === 'function' ? await signup() : anyone || signup === true;
       return typeof found === 'boolean' ? new Set(found ? [home] : []) : found;
     };
     app.get('/register', async c =>
       c.json({
         open: !!(await ready()).size && (await signupOpen(db)),
-        notice: signupNoticeVersion
+        notice: signupNoticeVersion,
+        ...(anyone ? { anyone } : {})
       } satisfies SignupState)
     );
     app.post('/register', async c => {
-      const { user, timezone, region } = await signUp(db, await c.req.json(), {
-        source: source(c),
-        wrongCodes,
-        ready: await ready(),
-        now: engine.clock(),
-        region: home
-      });
+      const body = await c.req.json();
+      const { user, timezone, region } = anyone
+        ? await signUpOpenly(db, body, { source: source(c), tries: newcomers, region: home })
+        : await signUp(db, body, {
+            source: source(c),
+            wrongCodes,
+            ready: await ready(),
+            now: engine.clock(),
+            region: home
+          });
       await keepPage(c, user, crypto.randomUUID(), region, timezone, 0);
       return c.json({ user }, 201);
     });

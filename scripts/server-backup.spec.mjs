@@ -476,6 +476,20 @@ test('508.4 · 只调试过的服务器恢复以后可以按调试开放', t => 
   assert.match(output, /千问没有全部放进显卡/);
 });
 
+test('404.10 · 谁都可以注册的服务器不看条件就能开放，命令说清楚还差什么；退回不认识这个开关的版本后，照旧按邀请制', t => {
+  const it = server(t);
+  it.answer('missing', `- 现在谁都可以注册，不用邀请码。要去掉 MOMO_SIGNUP=open\n${gap}`);
+  const { status, output } = it.run('signup', 'open');
+  assert.equal(status, 0, output);
+  assert.match(output, /注册已对所有人开放[\s\S]*正式上线前还差：\n- 现在谁都可以注册[\s\S]*没有值班表/);
+  assert.ok(existsSync(join(it.place, 'state/public')));
+  assert.match(it.run('launch-check').stderr, /没有通过，还差：[\s\S]*MOMO_SIGNUP=open/);
+  it.answer('missing', gap);
+  const refused = it.run('signup', 'open');
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /没有打开邀请注册，还差：\n- 没有值班表/);
+});
+
 test('508.4 · 升级以前打开过邀请注册的服务器，恢复更早的备份以后也不能按调试开放', t => {
   // What `signup open` of an older version left behind is in the database only.
   const it = server(t);
