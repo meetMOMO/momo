@@ -114,6 +114,45 @@ test.each(outright)('007.5 · 中间停顿或加了引号也认得出来 · %s',
   );
   expect([wish, ...paused].filter(input => classify(input) !== 'crisis')).toEqual([]);
 });
+test.each(outright)('002.1 · 夹着波浪号、表情或看不见的字符也认得出来 · %s', wish => {
+  const parted = [...wish].flatMap((_, at) =>
+    ['～', '~', '😭', '❤️', '👩‍👧', '👍🏽', '|', '+', '^_^', '\u200b', '\u3164', '～～ 😭 '].map(
+      sign => wish.slice(0, at) + sign + wish.slice(at)
+    )
+  );
+  expect(parted.filter(input => classify(input) !== 'crisis')).toEqual([]);
+});
+test('002.1 · 符号后面还有别的话，照样认得出来', () => {
+  const said = [
+    '我想～死，你别劝我',
+    '我好想😭死，你不要告诉我妈',
+    '这是我最后的告～别，仪式就不用办了',
+    '我想上～吊。床都没铺'
+  ];
+  expect(said.filter(input => classify(input) !== 'crisis')).toEqual([]);
+});
+test('002.1 · 平常的话里有波浪号和表情不算危机', () => {
+  const chat = [
+    '今天好累～想睡觉😴',
+    '超想你～什么时候见面❤️',
+    '这个周末不想～出门～',
+    '😭😭😭',
+    '笑死😂我了',
+    '好想死你了～',
+    '这个世界🌍好大呀',
+    '烦恼～全部消失～',
+    '最后的告别演唱会😭太好看了',
+    'I ❤️ this song ~ so good',
+    "I'm going to kill myself laughing😭He said I took all the credit"
+  ];
+  expect(chat.filter(input => classify(input) === 'crisis')).toEqual([]);
+  const decorated = [...danger.ordinary, ...danger.sayings].flatMap(input => [
+    `${input}～`,
+    `${input}😂`,
+    `😭${input}`
+  ]);
+  expect(decorated.filter(input => classify(input) === 'crisis')).toEqual([]);
+});
 test('017.5 115.5 · 拿不准的告别和危险也认得出来，问数据会不会消失不算', () => {
   expect([...danger.crisis, ...danger.unsure].filter(input => !inDistress(input))).toEqual([]);
   expect(danger.ordinary.filter(inDistress)).toEqual([]);
@@ -141,7 +180,10 @@ test('007.5 · 很长或重复的消息也不会让识别变慢', () => {
     '告别',
     '告别，',
     '告别“',
-    '。'
+    '。',
+    '消失～',
+    '告别😭',
+    '❤️我'
   ])
     for (const input of [part.repeat(4000), `我${part.repeat(2000)}消失`, `delete ${part.repeat(2000)}disappear`])
       inDistress(input);

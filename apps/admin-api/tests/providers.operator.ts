@@ -130,14 +130,15 @@ async function setup(t: TestContext, companies: Company[], more: { evaluated?: o
     (await ops('/providers')).body.regions.find((item: any) => item.code === code).routes[step]?.providers ?? null;
   const route = async (code: string, step: string, ...providers: string[]) =>
     ok(`/regions/${code}/${step}`, { providers, shown: await shown(code, step), reason });
-  // 某个区域的账号。`invited` 的才算真实用户。
-  const person = async (code: string, invited = false) => {
+  // 某个区域的账号。命令建的不算真实用户，受邀的和自己注册的算。
+  const person = async (code: string, origin: 'command' | 'invited' | 'open' = 'command') => {
     const name = newName();
     const password = 'sample-password';
     await createAccount(db, name, password, code, {
-      after: (tx, user) => recordRegistration(tx, user, signupNoticeVersion) as Promise<any>
+      after: (tx, user) =>
+        recordRegistration(tx, user, signupNoticeVersion, origin === 'open' ? origin : undefined) as Promise<any>
     });
-    if (invited)
+    if (origin === 'invited')
       await rows(sql`update registrations set origin='invited',birth_year=1990,contact_name='小林',contact_phone='13800000000',
         invitation_id=(select id from admin.issue_invitation(null,'演练',1,1)) where user_id=${`local:${name}`}`);
     const page = made.page();
@@ -361,7 +362,7 @@ test('512、020 · 有真实用户以后，没评测的模型和别的公司都�
   const { ok, region, add, route, person, refused, report } = context;
   await ok('/regions', region());
   const [a, b] = [await add(first), await add(second)];
-  await person('CN', true);
+  await person('CN', 'invited');
   const [model, other] = [`${first.host}-model`, `${second.host}-model`];
   await refused('/regions/CN/reply', { providers: [a], shown: null, reason }, 'not_evaluated');
   await report({ evaluated: { CN: [model, other, 'next-model'] } });
@@ -397,6 +398,29 @@ test('512、020 · 有真实用户以后，没评测的模型和别的公司都�
   await ok('/providers', { ...same, id: a, key: undefined }, 200);
   assert.equal((await context.attempt(a)).result.ok, true);
   await ok(`/providers/${a}/enable`, { reason });
+});
+
+test('404、512 · 自己注册的人和受邀的一样算真实用户，已经标成测试的账号不算', async t => {
+  const [own, first] = [await company(t, '自己'), await company(t, '甲')];
+  const { ok, region, add, route, person, refused } = await setup(t, [own, first]);
+  await ok('/regions', region());
+  const [a, b] = [await add(first), await add(first, { name: '甲二', settings: { model: 'next-model' } })];
+  const real = async () => (await rows(sql`select admin.real_people('CN') as real`))[0].real;
+  await person('CN');
+  const tester = await person('CN', 'open');
+  assert.equal(await real(), true);
+  await rows(sql`update registrations set tester=true where user_id=${tester.id}`);
+  assert.equal(await real(), false);
+  await route('CN', 'reply', a);
+
+  // 别的区域有人注册，不影响这里。没记区域的算服务器自己的。
+  await person('SG', 'open');
+  assert.equal(await real(), false);
+  const someone = await person('unknown', 'open');
+  assert.equal(await real(), true);
+  await refused('/regions/CN/reply', { providers: [b], shown: [a], reason }, 'not_evaluated');
+  await rows(sql`update accounts set deleted_at=now() where user_id=${someone.id}`);
+  await route('CN', 'reply', b);
 });
 
 test('214 · 区域开放要满足条件；邀请码决定注册到哪个区域，没准备好就不收，邀请码还能用', async t => {

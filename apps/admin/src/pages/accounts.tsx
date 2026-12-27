@@ -190,9 +190,11 @@ export function Invitations({ me }: { me: Me }) {
     <Page
       title="邀请"
       intro={
-        me.registration
-          ? '邀请注册已打开，拿到邀请码的人可以注册。'
-          : '邀请注册还没打开，发出的邀请码暂时不能用。打开要在服务器上运行 ./momo.sh signup open。'
+        me.anyone
+          ? `现在注册不用邀请码，发出的邀请码用不上。${me.registration ? '注册已打开，谁都可以注册。' : '注册还没打开。'}要改回邀请制，去掉 .env 里的 MOMO_SIGNUP=open，再部署一次。`
+          : me.registration
+            ? '邀请注册已打开，拿到邀请码的人可以注册。'
+            : '邀请注册还没打开，发出的邀请码暂时不能用。打开要在服务器上运行 ./momo.sh signup open。'
       }
     >
       <button type="button" className="primary" onClick={() => setMaking(true)}>

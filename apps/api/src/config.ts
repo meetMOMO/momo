@@ -53,6 +53,9 @@ const schema = z.object({
   MOMO_SYNTHETIC: z.preprocess(blank, z.enum(['true', 'false']).default('false')),
   MOMO_EVALUATION: z.preprocess(blank, z.enum(['review', 'isolated']).optional()),
   MOMO_SESSION_KEY: text,
+  // Who may sign up on a server while signup is open (MOMO-US-404). `open` lets anyone in with a name and a password and
+  // asks for none of what has to be ready before real people come. Only while debugging (D-41).
+  MOMO_SIGNUP: z.preprocess(blank, z.enum(['invited', 'open'], '只能填 invited 或 open').default('invited')),
   // Xiaozhi devices (MOMO-US-621). `trial` takes them for invented accounts only. `on` also needs the safety checks and
   // a recording of every fixed notice. The address is what a device can reach, without a path.
   MOMO_DEVICES: z.preprocess(blank, z.enum(['off', 'trial', 'on'], '只能填 off、trial 或 on').default('off')),
@@ -363,6 +366,7 @@ function readServer(e: Env, problems: string[]) {
   return {
     models: { reply, safety },
     checks,
+    signup: e.MOMO_SIGNUP,
     // A model that passed no evaluation is in use, here or in the worker, which reads the same line.
     trial: e.MOMO_UNDERSTAND_TRIAL === 'true',
     speech: readSpeech(e, problems),

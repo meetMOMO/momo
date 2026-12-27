@@ -254,11 +254,11 @@ async function start(fake) {
     await ready(`http://127.0.0.1:${ports.worker}/health/ready`, signal);
     await ready(`http://127.0.0.1:${ports.admin_api}/health/ready`, signal);
     await ready(`http://127.0.0.1:${ports.web}/`, signal);
-    await ready(`http://127.0.0.1:${ports.admin}/`, signal);
+    await ready(`http://127.0.0.1:${ports.admin}/admin/`, signal);
     console.log(`
 Momo 服务器模式已在本机启动${fake ? '，用的是演示模型，不会调用外部服务' : ''}。只用虚构资料。
   网页    http://127.0.0.1:${ports.web}
-  后台    http://127.0.0.1:${ports.admin}
+  后台    http://127.0.0.1:${ports.admin}/admin/
   开账号  在另一个终端运行 pnpm server:local account <账号名>，后台账号用 pnpm server:local operator <账号名>
   停止    在这里按 Ctrl+C，数据会保留。删掉数据用 pnpm server:local reset
 `);

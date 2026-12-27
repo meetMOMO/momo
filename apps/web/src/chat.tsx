@@ -82,8 +82,8 @@ function Login({
 }) {
   const [error, setError] = useState<UiKey | 'limited'>();
   const [forgot, setForgot] = useState(false);
-  // A server takes registrations only with an invitation, in a form of its own (MOMO-US-404).
-  const invited = useSignup();
+  // A server takes registrations in a form of its own, with an invitation (MOMO-US-404) unless it says otherwise.
+  const signup = useSignup();
   const [signingUp, setSigningUp] = useState(false);
   // What stands between a password and the chat: a password of one's own, and a look at the recovery code.
   const [step, setStep] = useState<'new-password' | 'recover' | { code: string; signedIn: boolean } | undefined>(
@@ -156,7 +156,12 @@ function Login({
             }}
           />
         ) : (
-          <SignupForm language={language} done={() => void welcome()} back={() => setSigningUp(false)} />
+          <SignupForm
+            signup={signup ?? 'invited'}
+            language={language}
+            done={() => void welcome()}
+            back={() => setSigningUp(false)}
+          />
         )}
       </div>
     );
@@ -247,9 +252,9 @@ function Login({
           </button>
         )}
         {serverBuild ? (
-          invited && (
+          signup && (
             <button type="button" className="login-toggle" disabled={busy} onClick={() => setSigningUp(true)}>
-              {signupCopy[language].open}
+              {signup === 'anyone' ? signupCopy[language].anyone.open : signupCopy[language].open}
             </button>
           )
         ) : localChat ? (

@@ -18,11 +18,11 @@ silence.write('data', 36, 'latin1');
 silence.writeUInt32LE(silence.length - 44, 40);
 
 // The part of the server profile's API that the page uses, as page routes. It serves only /api/local, has no model
-// status and takes signups only with an invitation, when the test opens them. Anything else the page asks for is answered 404 and recorded.
+// status and takes signups when the test opens them, with an invitation or from anyone. Anything else the page asks for is answered 404 and recorded.
 export async function mockServer(page: Page) {
   const state = {
     signedIn: false,
-    signupOpen: false,
+    signupOpen: false as boolean | 'anyone',
     signups: [] as Record<string, unknown>[],
     onboarding: 'pending' as 'pending' | 'skipped' | 'done',
     conversations: [] as { id: string; created_at: string }[],
@@ -90,11 +90,17 @@ export async function mockServer(page: Page) {
         if (request.postDataJSON().code !== 'GOOD-CODE') return json({ error: 'unavailable' }, 401);
         return json({ code: 'NEXT-CODE' });
       }
-      if (call === 'GET /register') return json({ open: state.signupOpen, notice: signupNoticeVersion });
+      if (call === 'GET /register')
+        return json({
+          open: !!state.signupOpen,
+          notice: signupNoticeVersion,
+          ...(state.signupOpen === 'anyone' ? { anyone: true } : {})
+        });
       if (call === 'POST /register') {
         const body = request.postDataJSON();
         state.signups.push(body);
-        if (body.invitation !== 'GOOD-CODE') return json({ error: 'invitation' }, 403);
+        if (state.signupOpen === 'anyone' && body.user === 'taken') return json({ error: 'unavailable' }, 409);
+        if (state.signupOpen !== 'anyone' && body.invitation !== 'GOOD-CODE') return json({ error: 'invitation' }, 403);
         state.signedIn = true;
         return json({ user }, 201);
       }

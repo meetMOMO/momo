@@ -6,19 +6,19 @@ type Answer = { status?: number; body?: unknown };
 async function open(page: Page, path: string, me: object, answers: Record<string, Answer> = {}) {
   const sent: { path: string; body: any }[] = [];
   const table: Record<string, Answer> = {
-    'GET /me': { body: { name: 'lin', role: 'admin', debug: false, registration: false, ...me } },
+    'GET /me': { body: { name: 'lin', role: 'admin', debug: false, registration: false, anyone: false, ...me } },
     'GET /cases': { body: [] },
     ...answers
   };
   await page.route('**/api/**', route => {
     const request = route.request();
     const url = new URL(request.url());
-    const name = `${request.method()} ${url.pathname.slice(4)}`;
+    const name = `${request.method()} ${url.pathname.slice('/admin/api'.length)}`;
     if (request.method() !== 'GET') sent.push({ path: name, body: request.postDataJSON() });
     const { status = 200, body } = table[name] ?? { status: 404, body: { error: 'refused' } };
     return route.fulfill({ status, json: body ?? null });
   });
-  await page.goto(path);
+  await page.goto(`/admin${path}`);
   return { sent, table };
 }
 // What the page itself says. ui-sdk keeps an empty one of its own for screen readers.
@@ -214,7 +214,7 @@ test('510.5 · 停用回复写明用户还能做什么，全部停用写明只�
 });
 
 test('501 · 按上线时的安全头打开，弹出框和提示都正常', async ({ page }) => {
-  const site = readFileSync(new URL('../../../deploy/server/console-on.caddy', import.meta.url), 'utf8');
+  const site = readFileSync(new URL('../../../deploy/server/console-path.caddy', import.meta.url), 'utf8');
   const policy = /Content-Security-Policy "([^"]+)"/.exec(site)![1]!;
   expect(policy).not.toContain('unsafe-inline');
   const refused: string[] = [];
@@ -417,6 +417,14 @@ const configured = {
   providers: [service]
 };
 
+test('404.10 · 谁都可以注册的时候，后台写明邀请码用不上', async ({ page }) => {
+  const answers = { 'GET /invitations': { body: [] }, 'GET /settings': { body: {} } };
+  await open(page, '/invitations', { registration: true, anyone: true }, answers);
+  await expect(page.getByText('发出的邀请码用不上')).toContainText('谁都可以注册');
+  await page.getByRole('link', { name: '当前设置' }).click();
+  await expect(page.getByText('不用邀请码，谁都可以注册，只用于调试。')).toBeVisible();
+});
+
 test('511.1 · 运维登录后直接到区域和供应商，看不到用户的内容，也不去取', async ({ page }) => {
   const asked: string[] = [];
   page.on('request', request => asked.push(new URL(request.url()).pathname));
@@ -428,7 +436,8 @@ test('511.1 · 运维登录后直接到区域和供应商，看不到用户的�
     '用量和费用',
     '当前设置'
   ]);
-  expect(asked).not.toContain('/api/cases');
+  expect(asked).toContain('/admin/api/providers');
+  expect(asked).not.toContain('/admin/api/cases');
   await expect(page.getByText('env-model · https://dashscope.aliyuncs.com/compatible-mode/v1')).toBeVisible();
   await expect(page.getByText('来自服务器的 .env')).toHaveCount(3);
 });

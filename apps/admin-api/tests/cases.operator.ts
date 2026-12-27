@@ -224,7 +224,7 @@ test('504 · 危机时用户照常拿到求助信息，值班群收到不含内�
   assert.equal(messages.length, 1);
   assert.match(messages[0], new RegExp(item.id));
   assert.match(messages[0], /值班-a/);
-  assert.match(messages[0], /https:\/\/admin\.example\.com\/cases/);
+  assert.match(messages[0], /https:\/\/admin\.example\.com\/admin\/cases/);
   for (const secret of [someone.name, crisis, '小林', '13800000000']) assert.ok(!messages[0].includes(secret));
 
   const first = await signIn('duty');

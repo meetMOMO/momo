@@ -1,0 +1,40 @@
+# The console (MOMO-US-501), under /admin/ of the site that imports this. Its own page, its own cookie and its own API.
+@console path /admin /admin/*
+@elsewhere not remote_ip {$MOMO_ADMIN_ALLOW}
+handle @console {
+	header {
+		Permissions-Policy "microphone=(), camera=(), geolocation=()"
+		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+	}
+	# In this order.
+	route {
+		# From anywhere else neither the page nor the API can be opened (MOMO-US-508).
+		respond @elsewhere "Forbidden" 403
+		redir /admin /admin/
+		uri strip_prefix /admin
+
+		# Nothing but this. /internal/oncall is for the chat service alone and is not reachable from here.
+		handle /api/* {
+			request_body {
+				max_size 64KB
+			}
+			reverse_proxy admin:3000
+		}
+		handle /assets/* {
+			root * /srv-admin
+			encode zstd gzip
+			header Cache-Control "public, max-age=31536000, immutable"
+			file_server
+		}
+		handle /momo.svg {
+			root * /srv-admin
+			file_server
+		}
+		handle {
+			root * /srv-admin
+			rewrite * /index.html
+			header Cache-Control no-cache
+			file_server
+		}
+	}
+}

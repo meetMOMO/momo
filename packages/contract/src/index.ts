@@ -79,6 +79,9 @@ export const registerRequest = z.strictObject({
   timezone: z.string().min(1).max(80).optional()
 });
 export type RegisterRequest = z.input<typeof registerRequest>;
+// While a server is debugged with MOMO_SIGNUP=open (D-41), anyone may come in: a name, a password and the same agreement,
+// which also says that they are an adult.
+export const openRegisterRequest = registerRequest.omit({ invitation: true, birthDate: true, contact: true });
 // Why nobody was registered, for the page to say. `invitation` does not say what is wrong with the code.
 export const registerErrors = ['closed', 'invitation', 'adults_only', 'notice_changed'] as const;
 export type RegisterError = (typeof registerErrors)[number];
@@ -96,8 +99,8 @@ export const recoveryRequest = z.strictObject({
 });
 // POST /recovery-code. Without a password it only answers an account that has none yet.
 export const recoveryCodeRequest = z.strictObject({ password: z.string().min(1).max(128).optional() });
-// GET /register
-export type SignupState = { open: boolean; notice: string };
+// GET /register. `anyone`: no invitation is asked for, so the form is a name and a password.
+export type SignupState = { open: boolean; notice: string; anyone?: true };
 // Where a login lives (MOMO-US-601). The page keeps its cookie. A phone gets tokens. A device is added by binding it.
 export const clientTypes = ['web', 'ios', 'android', 'device'] as const;
 export type ClientType = (typeof clientTypes)[number];

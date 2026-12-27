@@ -5,19 +5,22 @@ import { api, RequestError } from './chat-api';
 import { serverBuild } from './server-build';
 import type { UiLanguage } from './i18n';
 
-// Whether the server takes signups with an invitation (MOMO-US-404). A page left open from before the notice changed
-// cannot offer it: it would show the old one.
+export type Signup = 'invited' | 'anyone';
+// Whether the server takes signups, with an invitation (MOMO-US-404) or from anyone (D-41). A page left open from before
+// the notice changed cannot offer it: it would show the old one.
 export function useSignup() {
-  const [open, setOpen] = useState(false);
+  const [signup, setSignup] = useState<Signup>();
   useEffect(() => {
     if (!serverBuild) return;
     const controller = new AbortController();
     api<SignupState>('/register', 'GET', undefined, controller.signal)
-      .then(state => setOpen(state.open && state.notice === signupNoticeVersion))
+      .then(state => {
+        if (state.open && state.notice === signupNoticeVersion) setSignup(state.anyone ? 'anyone' : 'invited');
+      })
       .catch(() => {});
     return () => controller.abort();
   }, []);
-  return open;
+  return signup;
 }
 
 type Copy = (typeof signupCopy)[UiLanguage];
@@ -34,8 +37,20 @@ function reason(error: unknown): keyof Copy['errors'] {
         : 'unavailable';
 }
 
-export function SignupForm({ language, done, back }: { language: UiLanguage; done: () => void; back: () => void }) {
-  const copy = signupCopy[language];
+export function SignupForm({
+  signup,
+  language,
+  done,
+  back
+}: {
+  signup: Signup;
+  language: UiLanguage;
+  done: () => void;
+  back: () => void;
+}) {
+  const invited = signup === 'invited';
+  const base = signupCopy[language];
+  const copy = invited ? base : { ...base, ...base.anyone, errors: { ...base.errors, ...base.anyone.errors } };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<keyof Copy['errors']>();
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -46,11 +61,15 @@ export function SignupForm({ language, done, back }: { language: UiLanguage; don
     setError(undefined);
     try {
       await api('/register', 'POST', {
-        invitation: field('invitation'),
         user: field('user'),
         password: field('password'),
-        birthDate: field('birthDate'),
-        contact: { name: field('contactName'), phone: field('contactPhone') },
+        ...(invited
+          ? {
+              invitation: field('invitation'),
+              birthDate: field('birthDate'),
+              contact: { name: field('contactName'), phone: field('contactPhone') }
+            }
+          : {}),
         notice: signupNoticeVersion,
         agreed: data.get('agreed') === 'on',
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -67,10 +86,12 @@ export function SignupForm({ language, done, back }: { language: UiLanguage; don
         <h1 id="signup-title">{copy.title}</h1>
         <p>{copy.intro}</p>
       </div>
-      <label>
-        {copy.invitation}
-        <input name="invitation" required maxLength={64} autoComplete="off" autoCapitalize="characters" />
-      </label>
+      {invited && (
+        <label>
+          {copy.invitation}
+          <input name="invitation" required maxLength={64} autoComplete="off" autoCapitalize="characters" />
+        </label>
+      )}
       <label>
         {copy.account}
         <input name="user" required autoComplete="username" pattern={'[a-zA-Z0-9_\\-]{1,32}'} maxLength={32} />
@@ -81,23 +102,27 @@ export function SignupForm({ language, done, back }: { language: UiLanguage; don
         <input type="password" name="password" required minLength={8} maxLength={128} autoComplete="new-password" />
         <small>{copy.passwordHint}</small>
       </label>
-      <label>
-        {copy.birthDate}
-        <input type="date" name="birthDate" required min="1900-01-01" autoComplete="bday" />
-        <small>{copy.birthDateHint}</small>
-      </label>
-      <fieldset>
-        <legend>{copy.contact}</legend>
-        <label>
-          {copy.contactName}
-          <input name="contactName" required maxLength={40} autoComplete="off" />
-        </label>
-        <label>
-          {copy.contactPhone}
-          <input type="tel" name="contactPhone" required pattern="\+?[0-9][0-9 \-]{3,22}[0-9]" autoComplete="off" />
-        </label>
-        <small>{copy.contactHint}</small>
-      </fieldset>
+      {invited && (
+        <>
+          <label>
+            {copy.birthDate}
+            <input type="date" name="birthDate" required min="1900-01-01" autoComplete="bday" />
+            <small>{copy.birthDateHint}</small>
+          </label>
+          <fieldset>
+            <legend>{copy.contact}</legend>
+            <label>
+              {copy.contactName}
+              <input name="contactName" required maxLength={40} autoComplete="off" />
+            </label>
+            <label>
+              {copy.contactPhone}
+              <input type="tel" name="contactPhone" required pattern="\+?[0-9][0-9 \-]{3,22}[0-9]" autoComplete="off" />
+            </label>
+            <small>{copy.contactHint}</small>
+          </fieldset>
+        </>
+      )}
       <section className="signup-notice" aria-labelledby="signup-notice">
         <h2 id="signup-notice">{copy.notice.title}</h2>
         <ul>
