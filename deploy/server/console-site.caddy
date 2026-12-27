@@ -1,0 +1,10 @@
+# The console on a name of its own, away from the chat (D-40).
+{$MOMO_CONSOLE_DOMAIN} {
+	import certificate-{$MOMO_CONSOLE_CERTIFICATE}.caddy
+	import guarded
+	import console-path.caddy
+	redir / /admin/
+	handle {
+		respond "Not found" 404
+	}
+}

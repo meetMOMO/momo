@@ -264,9 +264,9 @@ MOMO_ASR_BASE_URL=
   step('501 · 后台有了网址才打得开，账号只能用命令开，口令不出现在任何输出里');
   await assert.rejects(desk('/'), 'the console was open without an address');
   assert.match(first.stdout, /后台没有网址/);
+  change('MOMO_ADMIN_DOMAIN', `${domain}:8443`);
+  assert.match(momo('deploy', tag('one')).stderr, /MOMO_ADMIN_DOMAIN 只填域名或公网 IP/);
   change('MOMO_ADMIN_DOMAIN', domain);
-  assert.match(momo('deploy', tag('one')).stderr, /MOMO_ADMIN_DOMAIN 不能和 MOMO_DOMAIN 一样/);
-  change('MOMO_ADMIN_DOMAIN', consoleDomain);
   mkdirSync(join(place, 'duty'), { recursive: true });
   const roster = readFileSync(join(place, 'oncall.example.json'), 'utf8');
   writeFileSync(join(place, 'duty/oncall.json'), roster);
@@ -277,8 +277,33 @@ MOMO_ASR_BASE_URL=
     roster.replaceAll('待定', () => `演练${++person}`),
     { mode: 0o600 }
   );
+  // On the chat's own address (D-40): under /admin/ and nowhere else, and the chat is as it was.
+  const shared = works('deploy', tag('one'));
+  assert.match(shared.stdout, new RegExp(`后台：https://${domain}/admin/`));
+  const chat = await call('/');
+  assert.doesNotMatch(chat.text, /Momo 后台/);
+  assert.match(chat.headers['content-security-policy'], /wasm-unsafe-eval/);
+  const beside = await call('/admin/cases');
+  assert.match(beside.text, /Momo 后台/);
+  assert.doesNotMatch(beside.headers['content-security-policy'], /unsafe/);
+  const [script] = /\/admin\/assets\/[^"]+\.js/.exec(beside.text);
+  assert.match((await call(script)).headers['content-type'], /javascript/);
+  assert.equal((await call('/admin')).headers.location, '/admin/');
+  assert.equal((await call('/admin/api/me')).status, 401);
+  assert.equal((await call('/api/me')).status, 404);
+  assert.equal((await call('/api/local/channels', { cookie })).status, 200);
+  assert.match(momo('launch-check').stderr, /后台和聊天页在同一个网址上/);
+  change('MOMO_ADMIN_ALLOW', '198.51.100.7');
+  works('deploy', tag('one'));
+  for (const path of ['/admin', '/admin/', '/ADMIN/cases', '/admin/api/me', script])
+    assert.equal((await call(path)).status, 403, path);
+  assert.equal((await call('/')).status, 200);
+  change('MOMO_ADMIN_ALLOW', '');
+
+  change('MOMO_ADMIN_DOMAIN', consoleDomain);
   const served = works('deploy', tag('one'));
-  assert.match(served.stdout, new RegExp(`后台：https://${consoleDomain}`));
+  assert.match(served.stdout, new RegExp(`后台：https://${consoleDomain}/admin/`));
+  assert.equal((await call('/admin/')).status, 404);
   assert.match(served.stdout, /没有值班群/);
   assert.doesNotMatch(served.stdout, /没有值班表/);
   const front = await desk('/cases');
@@ -296,7 +321,7 @@ MOMO_ASR_BASE_URL=
   const enter = () => desk('/api/login', { method: 'POST', body: { name: 'lin', password: words2 } });
   const entered = await enter();
   assert.equal(entered.status, 200, entered.text);
-  assert.match(entered.headers['set-cookie'][0], /^__Host-momo-console=[^;]+;.*Secure/i);
+  assert.match(entered.headers['set-cookie'][0], /^__Secure-momo-console=[^;]+;.*Secure/i);
   const pass = entered.headers['set-cookie'][0].split(';')[0];
   assert.equal((await desk('/api/audit', { cookie: pass })).status, 200);
   assert.ok(!(added.output + works('logs').output).includes(words2));
@@ -312,6 +337,7 @@ MOMO_ASR_BASE_URL=
   const loose = momo('launch-check');
   assert.equal(loose.status, 1);
   for (const said of [/调试开关还开着/, /后台在哪里都能打开/, /没有值班群/]) assert.match(loose.stderr, said);
+  assert.doesNotMatch(loose.stderr, /同一个网址/);
   works('debug', 'close');
   change('MOMO_ADMIN_ALLOW', '198.51.100.7');
   change('MOMO_ADMIN_NOTIFY_URL', 'https://duty.invalid/hook');

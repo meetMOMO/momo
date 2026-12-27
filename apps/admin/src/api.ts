@@ -12,7 +12,7 @@ export class Failed extends Error {
 export async function api<T = void>(path: string, body?: unknown, method = body === undefined ? 'GET' : 'POST') {
   let response: Response;
   try {
-    response = await fetch(`/api${path}`, {
+    response = await fetch(`${import.meta.env.BASE_URL}api${path}`, {
       method,
       headers: method === 'GET' ? {} : { 'X-Momo': 'console', 'Content-Type': 'application/json' },
       body: method === 'GET' ? undefined : JSON.stringify(body ?? {})

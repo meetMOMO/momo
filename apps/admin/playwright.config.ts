@@ -15,7 +15,7 @@ export default defineConfig({
   },
   webServer: {
     command: `vite build && vite preview --port ${port} --strictPort`,
-    url: baseURL,
+    url: `${baseURL}/admin/`,
     reuseExistingServer: false
   }
 });

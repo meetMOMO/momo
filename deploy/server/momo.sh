@@ -58,11 +58,9 @@ save() {
 . ./backup.sh
 # Every call names the version it is about. Standard input stays with the caller.
 dc() {
-  local version=$1 port=127.0.0.1::8443
+  local version=$1
   shift
-  # A console without a name of its own is reached by this port. In every other case nobody outside gets to it.
-  case $(setting MOMO_ADMIN_DOMAIN) in *:8443) port=8443:8443 ;; esac
-  MOMO_VERSION=$version MOMO_ADMIN_PUBLISH=${MOMO_ADMIN_PUBLISH:-$port} docker compose "$@"
+  MOMO_VERSION=$version docker compose "$@"
 }
 psql() { dc "$1" exec -T postgres psql -X -q -A -t -v ON_ERROR_STOP=1 -U postgres -d momo "${@:2}"; }
 seal() {
@@ -95,11 +93,9 @@ images() {
 
 # Before the first start: is there room beside whatever else runs here? Linux only, which is where it matters.
 room() {
-  local port left need ports
-  ports="${MOMO_HTTP_PORT:-80} ${MOMO_HTTPS_PORT:-443}"
-  case $(setting MOMO_ADMIN_DOMAIN) in *:8443) ports+=' 8443' ;; esac
+  local port left need
   if command -v ss >/dev/null; then
-    for port in $ports; do
+    for port in "${MOMO_HTTP_PORT:-80}" "${MOMO_HTTPS_PORT:-443}"; do
       [ -z "$(ss -ltnH "sport = :$port")" ] || fail "这台服务器的 $port 端口已经被别的程序占用，没有部署，也没有动它。"
     done
   fi
@@ -203,12 +199,10 @@ check() {
     [[ $(setting MOMO_ADMIN_ONCALL_KEY) =~ ^[A-Za-z0-9_-]{32,128}$ ]] ||
       problems+='- MOMO_ADMIN_ONCALL_KEY 没填，或者不是 32 位以上的字母、数字、下划线和短横线'$'\n'
     name=$(setting MOMO_ADMIN_DOMAIN)
-    if [ -n "$name" ] && ! [[ $name =~ ^[A-Za-z0-9.-]+(:8443)?$ ]]; then
-      problems+='- MOMO_ADMIN_DOMAIN 只填域名，或者公网 IP 加 :8443，不带 https:// 和路径'$'\n'
-    elif [ -n "$name" ] && [ "$name" = "$value" ]; then
-      problems+='- MOMO_ADMIN_DOMAIN 不能和 MOMO_DOMAIN 一样。换一个子域名，或者在公网 IP 后面加 :8443'$'\n'
+    if [ -n "$name" ] && ! [[ $name =~ ^[A-Za-z0-9.-]+$ ]]; then
+      problems+='- MOMO_ADMIN_DOMAIN 只填域名或公网 IP，不带 https://、端口和路径。没有子域名就填得和 MOMO_DOMAIN 一样'$'\n'
     elif private_address "$name"; then
-      problems+='- MOMO_ADMIN_DOMAIN 填的是内网 IP，申请不到证书，要填公网 IP 加 :8443'$'\n'
+      problems+='- MOMO_ADMIN_DOMAIN 填的是内网 IP，申请不到证书，要填公网 IP'$'\n'
     fi
     [[ $(setting MOMO_ADMIN_ALLOW) =~ ^[0-9A-Fa-f.:/\ ]*$ ]] || problems+='- MOMO_ADMIN_ALLOW 只能写 IP 或网段，用空格隔开'$'\n'
     value=$(own_problems "$version" admin admin-api)
@@ -319,8 +313,10 @@ look() {
   if has_console "$version"; then
     if [ -z "$(setting MOMO_ADMIN_DOMAIN)" ]; then
       say '注意：后台没有网址，谁都打不开。要用的话填 MOMO_ADMIN_DOMAIN。'
+    elif ! dc "$version" exec -T web test -f /etc/caddy/console-path.caddy </dev/null 2>/dev/null; then
+      say '注意：这个版本的后台不在 /admin/ 下面，打不开。聊天照常。'
     else
-      say "后台：https://$(setting MOMO_ADMIN_DOMAIN)"
+      say "后台：https://$(setting MOMO_ADMIN_DOMAIN)/admin/"
       [ -n "$(setting MOMO_ADMIN_ALLOW)" ] || say '注意：后台在哪里都能打开。公开上线前要填 MOMO_ADMIN_ALLOW。'
     fi
     gaps=$(duty_gaps "$version") || gaps='- 读不出值班设置'
@@ -596,7 +592,7 @@ page_setting() {
 # Before anyone from the public comes in (MOMO-US-508). It asks the programs that are running, not .env, which may have
 # changed since. Prints what is missing. Without an answer it prints why and fails.
 launch_problems() {
-  local version=$1 problems address allow gaps
+  local version=$1 problems address domain allow gaps
   has_console "$version" || { say '现在运行的版本还没有后台，不能检查。' && return 1; }
   problems=$(dc "$version" exec -T api node apps/api/dist/signup-check.js </dev/null 2>/dev/null) ||
     { say '读不出正在运行的设置，没有通过。请看 ./momo.sh status。' && return 1; }
@@ -605,7 +601,12 @@ launch_problems() {
     t) problems+=$'\n''- 调试开关还开着，工作人员能看聊天、重置口令。运行 ./momo.sh debug close' ;;
     *) say '读不出调试开关，没有通过。' && return 1 ;;
   esac
-  address=$(page_setting "$version" MOMO_ADMIN_DOMAIN) || { say '读不出后台的网址，没有通过。' && return 1; }
+  # The page may still be the one from before /admin/, which calls it by its name in .env.
+  address=$(page_setting "$version" '{MOMO_CONSOLE_DOMAIN:-$MOMO_ADMIN_DOMAIN}') || { say '读不出后台的网址，没有通过。' && return 1; }
+  domain=$(page_setting "$version" MOMO_DOMAIN) || { say '读不出网页的网址，没有通过。' && return 1; }
+  # A fault in the chat page could then act for whoever is signed in to the console (D-40).
+  [ -z "$address" ] || [ "$address" != "$domain" ] ||
+    problems+=$'\n''- 后台和聊天页在同一个网址上。MOMO_ADMIN_DOMAIN 换成一个子域名，再部署一次'
   allow=$(page_setting "$version" MOMO_ADMIN_ALLOW) || { say '读不出后台的来源限制，没有通过。' && return 1; }
   case " $allow " in
     '  ' | *'/0 '*) [ -z "$address" ] || problems+=$'\n''- 后台在哪里都能打开。填 MOMO_ADMIN_ALLOW，再部署一次' ;;
