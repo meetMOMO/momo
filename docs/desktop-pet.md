@@ -1,0 +1,79 @@
+# 桌面宠物
+
+[返回技术计划](../README.md) · 对应故事 [608](../requirements/stories/platform/MOMO-US-608-desktop-pet.md) 和 [626](../requirements/stories/platform/MOMO-US-626-round-face.md)
+
+Momo 是一只抱着爱心的猫。网页、电脑桌面和圆屏上是同一只，表情也用同一张表。
+
+| 在哪里   | 怎么打开                                   | 猫怎么来的                       |
+| -------- | ------------------------------------------ | -------------------------------- |
+| 网页     | 聊天页菜单里的「桌面宠物」，网址是 `/pet`  | 浏览器现画 3D                    |
+| 电脑桌面 | [apps/desktop](../apps/desktop) 的 App     | 同一个网页，放在透明、置顶的窗口里 |
+| 圆屏     | 把角色包写进设备                           | 事先画好的六张脸                 |
+
+## 网页
+
+开发时打开 [http://127.0.0.1:5173/local/pet](http://127.0.0.1:5173/local/pet)。点猫收起或打开对话。能打字、说话、听朗读，和聊天页是同一份对话。设置、记忆和「有几项等待确认」的提醒只在聊天页里。
+
+收起时，下面这些会让对话自己打开：求助提示和出错说明、要重新登录、说明有变化要同意、账号被停用。通话还开着时，猫的上方写着「通话中」或「已静音」。
+
+## 电脑桌面
+
+一个很小的 [Tauri](https://tauri.app/) 程序：App 约 5 MB，安装包约 2 MB。它自己没有聊天功能，只把服务器上的 `/pet` 放进透明、置顶的窗口。
+
+**要准备** Rust 1.92 或更新的版本，Mac 上还要 Xcode 命令行工具。App 要 macOS 13 或更新的版本，目前只在 macOS 15 的 Intel Mac 上跑过。Windows 先不做，[自动构建](../.github/workflows/desktop.yml)也只编译 Mac。
+
+```bash
+pnpm nx dev @meetmomo/momo-desktop            # 连本机的开发页，先用 pnpm dev 启动服务
+pnpm nx run @meetmomo/momo-desktop:package    # 打包，在 apps/desktop/src-tauri/target/release/bundle
+pnpm nx run @meetmomo/momo-desktop:test-rust  # Rust 部分的检查
+pnpm nx run @meetmomo/momo-desktop:test-app   # 真的打开窗口测一遍，约半分钟，会短暂移动鼠标
+```
+
+打出来的包没有签名，发给别人的话，对方的 Mac 会拦下来。
+
+### 怎么用
+
+1. 第一次打开时填服务器地址，例如 `https://momo.example.com`。连本机的开发页填 `http://127.0.0.1:5173/local`。除了本机，都要用 `https`。
+2. 登录。登录可以在猫上方的卡片里做，也可以点「打开聊天页」在大窗口里做，两边共用。
+3. 点猫收起或打开对话，按住猫拖动，在猫上点右键打开菜单。菜单栏图标里有同样的菜单：显示或隐藏、打开聊天页、回到角落、换服务器地址、退出。
+
+第一次用语音时，系统会问能不能用麦克风。连不上服务器时会弹出说明，每 5 秒自己再试一次。
+
+| 环境变量              | 用途                                 |
+| --------------------- | ------------------------------------ |
+| `MOMO_DESKTOP_SERVER` | 服务器地址，优先于保存过的           |
+| `MOMO_DESKTOP_DATA`   | 换一个文件夹放设置和登录，测试时用   |
+
+## 圆屏的脸
+
+圆屏是微雪 ESP32-S3-Touch-LCD-1.46，412 × 412，固件在 [momo_esp32](https://github.com/meetMOMO/momo_esp32) 仓库，按 0.10.0 做的。
+
+```bash
+pnpm --dir apps/web exec playwright install chromium   # 第一次需要
+node scripts/pet-faces.mjs
+```
+
+`apps/web/dist-faces` 里会有：
+
+- `idle.jpg` 等六张图，用来看效果。
+- `momo.rlp1`，角色包。固件也能从手机收这种文件，但现在的 iPhone App 只能选自带的两个角色，传不了它。
+- `momo-flash.bin`，直接写进闪存的内容，不用手机 App。
+
+```bash
+pip install 'esptool>=5'
+esptool --chip esp32s3 --port <串口> write-flash 0x610000 apps/web/dist-faces/momo-flash.bin
+```
+
+**这会换掉圆屏里现有的角色**，不影响固件、Wi-Fi 和绑定。地址只适用于固件文档里写的分区 `app3M_fat9M_16MB`。还没有在真机上写过。
+
+固件 0.10.0 只会显示这六张。它收到回复的语气，但不会换表情，说话时嘴也不动。这两样要先改固件。
+
+## 模型从哪里来
+
+`apps/web/src/pet` 里的 `cat-lite.glb` 和 `cat-mid.glb` 来自 momo-cat 仓库 `81dd468` 的「极简」和「适中」两版，外形没有改，只加上了五段动作。那边改了模型后，先在 momo-cat 里运行 `pnpm install`，再回到本仓库重新导入：
+
+```bash
+node scripts/pet-models.mjs ../momo-cat
+```
+
+极简版用在网页和桌面，适中版用来画圆屏的脸。「原版」没有用。

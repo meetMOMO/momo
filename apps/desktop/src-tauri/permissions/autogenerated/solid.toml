@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-solid"
+description = "Enables the solid command without any pre-configured scope."
+commands.allow = ["solid"]
+
+[[permission]]
+identifier = "deny-solid"
+description = "Denies the solid command without any pre-configured scope."
+commands.deny = ["solid"]

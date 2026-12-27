@@ -209,7 +209,7 @@ MOMO_ASR_BASE_URL=
     '{{.Names}} {{.Ports}}'
   ]);
   for (const line of published.trim().split('\n')) if (!line.includes('-web-')) assert.doesNotMatch(line, /->/, line);
-  for (const path of ['/', '/c', `/c/${conversation}`]) {
+  for (const path of ['/', '/c', `/c/${conversation}`, '/pet']) {
     const page = await call(path);
     assert.equal(page.status, 200, path);
     assert.match(page.headers['content-security-policy'], /default-src 'none'/);

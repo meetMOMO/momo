@@ -1,0 +1,88 @@
+/* The colours are those of apps/web/src/style.css. */
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#f6f8fc, #101725);
+  --surface: light-dark(white, #172236);
+  --ink: light-dark(#172541, #eef5ff);
+  --muted: light-dark(#626f86, #adbcd4);
+  --line: light-dark(#e6ebf3, #2b3951);
+  --danger: light-dark(#bf342f, #ff958c);
+  --primary: #2563eb;
+  font:
+    14px/1.5 -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    'PingFang SC',
+    'Microsoft YaHei',
+    sans-serif;
+  background: var(--page);
+  color: var(--ink);
+}
+:root:lang(zh) span:lang(en),
+:root:lang(en) span:lang(zh),
+[hidden] {
+  display: none;
+}
+body {
+  box-sizing: border-box;
+  height: 100vh;
+  margin: 0;
+  padding: 28px;
+}
+form,
+main {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+}
+h1,
+p {
+  margin: 0;
+}
+h1 {
+  font-size: 20px;
+}
+label,
+p {
+  color: var(--muted);
+}
+#server {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+#wrong {
+  color: var(--danger);
+}
+input {
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+}
+.buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: auto;
+}
+button,
+a {
+  padding: 7px 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  text-decoration: none;
+}
+button {
+  border-color: transparent;
+  background: var(--primary);
+  color: white;
+}
+button:disabled {
+  opacity: 0.6;
+}

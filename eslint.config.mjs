@@ -11,7 +11,8 @@ export default defineConfig(
     '.nx/**',
     '**/.wrangler/**',
     '**/playwright-report/**',
-    '**/test-results/**'
+    '**/test-results/**',
+    'apps/desktop/src-tauri/**'
   ]),
   { files: ['**/*.mjs'], extends: [js.configs.recommended], languageOptions: { globals: globals.nodeBuiltin } },
   { files: ['**/*.{ts,tsx}'], extends: [js.configs.recommended, ts.configs.recommended] },

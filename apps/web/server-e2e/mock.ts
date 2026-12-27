@@ -27,6 +27,8 @@ export async function mockServer(page: Page) {
     onboarding: 'pending' as 'pending' | 'skipped' | 'done',
     conversations: [] as { id: string; created_at: string }[],
     replies: [] as Reply[],
+    // What the next answer is like (MOMO-US-608).
+    answer: {} as Partial<Pick<Reply, 'reply' | 'kind' | 'tone' | 'noted'>>,
     available: { greeting: false, speech: false, input: false } as Channels['available'],
     retained: undefined as string[] | undefined,
     memory: false,
@@ -162,7 +164,8 @@ export async function mockServer(page: Page) {
           client_message_id: body.client_message_id,
           input: body.input,
           reply: state.stopped === 'minor' ? '你说过自己未满 18 岁。' : state.stopped ? '现在不回复。' : '我在听。',
-          kind: state.stopped === 'minor' ? 'minor' : state.stopped ? 'safe' : 'normal'
+          kind: state.stopped === 'minor' ? 'minor' : state.stopped ? 'safe' : 'normal',
+          ...state.answer
         });
         return json({ state: 'completed' }, 202);
       }
@@ -177,6 +180,9 @@ export async function mockServer(page: Page) {
         state.speech = body.enabled;
         return route.fulfill({ status: 204 });
       }
+      if (/^POST \/speech\/[^/]+$/.test(call) && state.speech) return json({ id: 'sound' }, 201);
+      if (call === 'GET /audio/sound') return route.fulfill({ contentType: 'audio/wav', body: silence });
+      if (call === 'DELETE /audio/sound') return route.fulfill({ status: 204 });
       if (call === 'GET /voices' && state.voices) return json(state.voices);
       if (call === 'POST /voices/sample') {
         const { voice } = request.postDataJSON();

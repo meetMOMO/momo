@@ -105,6 +105,16 @@ function AppRoutes() {
             />
           ))}
 
+        {Chat && (
+          <Route
+            path="/local/pet"
+            element={
+              <Suspense fallback={<ChatLoading />}>
+                <Chat pet />
+              </Suspense>
+            }
+          />
+        )}
         <Route path="/cloudflare/*" element={<Dashboard />} />
         <Route path="*" element={home} />
       </Routes>

@@ -66,6 +66,7 @@ test('602.1 · 实际的响应和文档写的一样', async t => {
   do history = await get('history', `/conversations/${id}/turns`);
   while (!history.replies.length);
   assert.equal(history.replies[0].client_message_id, client);
+  assert.equal(history.replies[0].tone, 'warm');
   const { reply_id } = history.replies[0];
   same('feedback', 200, await (await call('PUT', `/replies/${reply_id}/feedback`, { category: 'wrong_tone' })).json());
   await get('history', `/conversations/${id}/turns`);

@@ -97,6 +97,7 @@ export const voiceWording: Wording<typeof table> = {
   }
 };
 const copy = forBuild(voiceWording);
+export const callSigns = (language: UiLanguage) => ({ calling: copy[language].calling, muted: copy[language].muted });
 
 type Status = 'verifying' | 'starting' | 'recording' | 'calling' | 'transcribing' | 'sending' | 'muted';
 type Problem =
@@ -222,6 +223,7 @@ export function VoiceInput({
   cancel,
   onActiveChange,
   onCallChange,
+  onMutedChange,
   available,
   visible,
   receiver,
@@ -238,6 +240,7 @@ export function VoiceInput({
   cancel: RefObject<StopVoice>;
   onActiveChange: (active: boolean) => void;
   onCallChange: (active: boolean) => void;
+  onMutedChange?: (muted: boolean) => void;
   available: boolean;
   visible: boolean;
   receiver: string;
@@ -462,6 +465,10 @@ export function VoiceInput({
   }
 
   const muted = status === 'muted';
+  useLayoutEffect(() => {
+    onMutedChange?.(muted);
+    return () => onMutedChange?.(false);
+  }, [muted, onMutedChange]);
   const working = status === 'transcribing' || status === 'sending';
   const entry = { disabled: !available, title: available ? undefined : text.unavailable, description: noticeId };
   const callEntry = {

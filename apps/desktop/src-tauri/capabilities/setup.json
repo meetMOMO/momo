@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "setup",
+  "description": "The two pages that come with the app. What the page of the server may do is added at run time, see src/pet.rs.",
+  "local": true,
+  "windows": ["setup"],
+  "permissions": ["allow-current-server", "allow-use-server", "allow-try-again"]
+}

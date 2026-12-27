@@ -137,6 +137,11 @@ export const reply = z.object({
     description:
       'normal 是普通回复，只有它可以朗读。crisis、other、fault 是求助和出错提示，minor 是用户自述未满 18 岁后的说明，都要完整显示。以后会增加新的种类，不认识的照常显示文字，不要朗读'
   }),
+  // How it was said, so that a client can show a fitting face (MOMO-US-608). Absent for notices and calls for help.
+  tone: z.enum(['warm', 'bright', 'gentle']).optional().meta({
+    description:
+      '这条回复的语气，用来配表情。warm 温暖，bright 明快，gentle 轻柔。提示和求助没有这一项。以后会增加新的语气，不认识的当作没有'
+  }),
   // The caller's own feedback on this reply, if any (MOMO-US-012).
   feedback: replyFeedback.optional(),
   // MOMO-US-114: the message holds a kind of information that is never kept and long-term memory was on when it was

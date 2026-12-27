@@ -10,9 +10,12 @@ export function MessageLog({
   history,
   sending,
   language,
+  small = false,
   children
 }: {
   history?: History;
+  // On the pet's card a call for help can be taller than the log. It is read from its first word.
+  small?: boolean;
   sending: boolean;
   language: UiLanguage;
   children: ReactNode;
@@ -22,16 +25,24 @@ export function MessageLog({
   const following = useRef(true);
   const [jump, setJump] = useState<'latest' | 'newMessages'>();
 
+  function restingPlace() {
+    const el = log.current!;
+    const end = el.scrollHeight - el.clientHeight;
+    const notice =
+      small && el.querySelector('article:last-of-type[data-reply-kind]:not([data-reply-kind="normal"]) .reply-row');
+    if (!notice) return end;
+    return Math.min(end, el.scrollTop + notice.getBoundingClientRect().top - el.getBoundingClientRect().top);
+  }
   function goToLatest() {
     const el = log.current!;
-    el.scrollTop = el.scrollHeight;
+    el.scrollTop = restingPlace();
     following.current = true;
     setJump(undefined);
   }
 
   function trackPosition() {
     const el = log.current!;
-    following.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 32;
+    following.current = restingPlace() - el.scrollTop <= 32;
     if (following.current) setJump(undefined);
     else setJump(current => current ?? 'latest');
   }

@@ -11,7 +11,9 @@ title: 小智 ESP32 设备接上 Momo，喊一声就能聊
 
 服务器兼容小智的公开协议，设备用官方固件，不需要重新刷机。只支持 Wi-Fi 和 WebSocket 这种连接方式。
 
-不维护自己的固件，不给设备推送升级，不做摄像头、4G 卡板子和 MQTT 连接，不卖硬件。Momo 只面向成年人，不当儿童玩具用。
+[圆屏](../stories/platform/MOMO-US-626-round-face.md)的固件在 [momo_esp32](https://github.com/meetMOMO/momo_esp32) 仓库，这里只做它要显示的脸。
+
+不在本仓库维护固件，不给设备推送升级，不做摄像头、4G 卡板子和 MQTT 连接，不卖硬件。Momo 只面向成年人，不当儿童玩具用。
 
 先完成代码，用模拟设备的程序验收，真机以后再测，见[决策 D-25](../decisions.md#d-25-再下一版接入小智设备和手机先做设备)和[手机和小智设备接入计划](../plans/2026-12-24-platform-access.md)。
 

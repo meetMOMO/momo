@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Momo</title>
+    <link rel="stylesheet" href="local.css" />
+    <script type="module" src="setup.js"></script>
+  </head>
+  <body>
+    <form id="form" novalidate>
+      <h1>
+        <span lang="zh">Momo 住在哪里？</span>
+        <span lang="en">Where does Momo live?</span>
+      </h1>
+      <label for="address">
+        <span lang="zh">填你平时打开 Momo 的网址。</span>
+        <span lang="en">Enter the address where you open Momo.</span>
+      </label>
+      <input
+        id="address"
+        type="text"
+        inputmode="url"
+        placeholder="https://momo.example.com"
+        autocomplete="off"
+        autocapitalize="off"
+        spellcheck="false"
+        aria-describedby="wrong"
+        autofocus
+      />
+      <p id="wrong" role="alert" hidden>
+        <span lang="zh">这个网址用不了。它要以 https:// 开头，不带账号和密码。</span>
+        <span lang="en">This address cannot be used. It has to start with https:// and contain no password.</span>
+      </p>
+      <div class="buttons">
+        <button type="submit">
+          <span lang="zh">连接</span>
+          <span lang="en">Connect</span>
+        </button>
+      </div>
+    </form>
+  </body>
+</html>
