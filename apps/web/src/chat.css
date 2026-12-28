@@ -40,7 +40,6 @@
 }
 .login-panel p,
 .welcome p,
-.thread-title > span,
 .thread-body [role='status'] {
   font-size: 14px;
   color: var(--muted);
@@ -135,7 +134,6 @@
 }
 .chat-sidebar button,
 .messages button,
-.thread-title,
 .jump-latest,
 .composer-tools,
 .guide-toggle,
@@ -215,22 +213,6 @@
 }
 .channel-panel {
   flex-shrink: 0;
-}
-.thread-title {
-  font-size: 19px;
-  font-weight: 650;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--line);
-}
-.thread-title > span {
-  font-weight: 400;
-  margin-left: auto;
-}
-.thread-title > b {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .thread-body {
   overflow-y: auto;
@@ -669,9 +651,6 @@
     padding: 12px;
     gap: 10px;
   }
-  .thread-title {
-    padding-bottom: 8px;
-  }
   .messages .welcome {
     gap: 8px;
     padding: 8px;
@@ -692,9 +671,6 @@
   }
 }
 @media (max-width: 380px) {
-  .thread-title b {
-    font-size: 17px;
-  }
   .composer-tools {
     font-size: 12px;
     gap: 2px;
@@ -709,7 +685,7 @@
     height: calc(100dvh - 79px);
   }
 }
-/* The inspector scrolls as a single column, including its profile and all records. */
+/* The inspector scrolls as a single column. */
 .memory-panel {
   padding: 18px 20px 24px;
   font-size: 14px;
@@ -740,8 +716,7 @@
   color: var(--muted);
   border-radius: 8px;
 }
-.memory-title > button:hover,
-.inspector-close:hover {
+.memory-title > button:hover {
   color: var(--accent);
   background: var(--surface);
 }
@@ -879,7 +854,7 @@
   margin-left: auto;
   justify-content: flex-end;
 }
-.fact-row button:not(.guide-help-button) {
+.fact-row button {
   max-width: 100%;
   min-height: 32px;
   padding: 4px 9px;
@@ -897,7 +872,7 @@
 .memory-panel .forget {
   color: var(--danger);
 }
-.memory-panel button:enabled:not(.guide-help-button):hover {
+.memory-panel button:enabled:hover {
   border-color: currentColor;
 }
 .event-edit {
@@ -1054,8 +1029,7 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 0;
   }
-  .memory-panel,
-  .memory-inspector .design-block {
+  .memory-panel {
     padding-inline: 16px;
   }
   .fact-row :is(input, select) {
@@ -1232,17 +1206,6 @@
 .agent-heading button:hover,
 .reset-agent:hover {
   color: var(--primary);
-}
-.thread-title .model-picker {
-  flex: none;
-  max-width: 64%;
-  text-align: right;
-}
-@media (max-width: 400px) {
-  .thread-title .model-picker select {
-    padding-inline: 6px;
-    font-size: 13px;
-  }
 }
 .welcome h2 {
   overflow-wrap: anywhere;
@@ -1753,45 +1716,6 @@ div.agent-preference {
   color: var(--muted);
 }
 
-/* Contextual help links stay compact beside a memory or design setting. */
-.guide-help-button {
-  display: inline-grid !important;
-  place-items: center;
-  flex: 0 0 auto;
-  width: 28px !important;
-  height: 28px;
-  padding: 0 !important;
-  border: 1px solid transparent;
-  border-radius: 8px !important;
-  color: var(--muted);
-  background: transparent;
-}
-.guide-help-button:hover {
-  color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
-}
-.guide-dialog {
-  width: min(700px, calc(100vw - 32px));
-  height: min(780px, calc(100dvh - 32px));
-  max-width: none;
-  max-height: none;
-  padding: 0;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 18px;
-  background: var(--surface);
-  color: var(--ink);
-  box-shadow: 0 24px 80px #15234235;
-}
-.guide-dialog > .phrase-guide {
-  height: 100%;
-  border: 0;
-  background: var(--surface);
-}
-.guide-dialog .guide-heading {
-  padding-top: 20px;
-}
 @media (max-width: 1100px) {
   .chat-frame[data-guide] {
     grid-template-columns: 225px minmax(0, 1fr);
@@ -2029,9 +1953,7 @@ div.agent-preference {
 }
 .sidebar-topline,
 .sidebar-agent,
-.sidebar-settings,
-.inspector-heading,
-.design-profile {
+.sidebar-settings {
   display: flex;
   align-items: center;
 }
@@ -2043,8 +1965,7 @@ div.agent-preference {
   gap: 9px;
   min-width: 0;
 }
-.sidebar-agent img,
-.design-profile img {
+.sidebar-agent img {
   flex: none;
   border-radius: 11px;
   background: color-mix(in srgb, var(--primary) 10%, var(--surface));
@@ -2210,53 +2131,14 @@ div.agent-preference {
   border-left: 1px solid var(--line);
   background: color-mix(in srgb, var(--page) 82%, var(--surface));
 }
-.inspector-block {
-  padding: 18px 20px;
-  border-bottom: 1px solid var(--line);
-}
-.inspector-heading {
-  gap: 8px;
-}
-.inspector-heading h2,
 .memory-title h2 {
   margin: 0 auto 0 0;
   font-size: 18px;
 }
-.inspector-close {
+/* Beside a wide chat the panel is always there. Only on a phone does it have to be closed. */
+.memory-title > .inspector-close {
   display: none;
-  color: var(--muted);
-}
-.design-profile {
-  width: 100%;
-  gap: 10px;
-  margin-top: 12px;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface);
-  color: var(--ink);
-  font-size: 15px;
-  text-align: left;
-}
-.design-profile span {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  min-width: 0;
-  gap: 2px;
-  flex: 1;
-}
-.design-profile :is(b, small) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.design-profile small {
-  color: var(--muted);
-  font-size: 13px;
-}
-.memory-block {
-  padding: 0;
-  border-bottom: 0;
+  margin-left: 0;
 }
 /* The phrase guide is a focused overlay so opening help never changes the chat
    column widths or interrupts a message being composed. */
@@ -2414,12 +2296,10 @@ div.agent-preference {
     visibility: visible;
     transform: translateX(0);
   }
-  .inspector-close {
+  .memory-title > .inspector-close {
     display: grid;
-    place-items: center;
     width: 36px;
     height: 36px;
-    padding: 0;
     margin-right: -6px;
   }
   .chat-center > .thread-body {

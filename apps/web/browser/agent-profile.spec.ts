@@ -25,7 +25,7 @@ async function mockProfileApi(page: Page, initial?: AgentProfile) {
   return saved;
 }
 
-test('开发模拟聊天从智能体设置保存资料与朗读音色，右侧智能体设定跟着更新', async ({ page }) => {
+test('开发模拟聊天从智能体设置保存资料与朗读音色，侧栏的名字跟着更新，设置只有这一个入口', async ({ page }) => {
   const saved = await mockProfileApi(page, { name: 'Momo', description: '', style: '', version: 0 });
   await page.goto('/chat');
   const settings = page.getByRole('button', { name: '智能体设置' });
@@ -39,21 +39,19 @@ test('开发模拟聊天从智能体设置保存资料与朗读音色，右侧�
   await dialog.getByRole('button', { name: '保存设置' }).click();
   await expect(dialog).toHaveCount(0);
   expect(saved).toEqual([{ name: '松果', description: '旅行搭档', style: '简洁', voice: 'Vivian', version: 0 }]);
-  const profile = page.getByRole('complementary', { name: '记忆与设计' }).locator('.design-profile');
-  await expect(profile).toContainText('松果');
-  await expect(profile).toContainText('简洁');
+  await expect(page.locator('.sidebar-agent')).toHaveText('松果');
+  // Its name and style used to stand above the memory settings as well.
+  await expect(page.getByRole('complementary', { name: '记忆与数据' })).not.toContainText('松果');
   await page.reload();
   await settings.click();
   await expect(dialog.getByLabel('智能体名称')).toHaveValue('松果');
   await expect(dialog.getByRole('combobox', { name: /朗读音色/ })).toHaveValue('Vivian');
 });
 
-test('未开放智能体编辑的模拟入口显示静态资料', async ({ page }) => {
+test('未开放智能体编辑的模拟入口只显示名字，没有设置入口', async ({ page }) => {
   await mockProfileApi(page);
   await page.goto('/chat');
-  const inspector = page.getByRole('complementary', { name: '记忆与设计' });
-  await expect(inspector.getByText('Momo', { exact: true })).toBeVisible();
-  await expect(inspector.getByRole('button', { name: /Momo/ })).toHaveCount(0);
+  await expect(page.locator('.sidebar-agent')).toHaveText('Momo');
   await expect(page.getByRole('button', { name: '智能体设置' })).toHaveCount(0);
 });
 

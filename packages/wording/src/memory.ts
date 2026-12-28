@@ -36,6 +36,7 @@ export const memoryCopy = {
     },
     title: '记忆与数据',
     refreshMemory: '刷新记忆',
+    close: '关闭记忆与数据',
     description:
       '开启后，新消息中符合规则的事实，以及你说「帮我记住」的事，可用于其他会话。健康、财务等敏感信息不保存。关闭后停止提取和引用，仅使用当前会话的近期对话。',
     allowLongTerm: '允许长期记忆',
@@ -147,6 +148,7 @@ export const memoryCopy = {
     },
     title: 'Memory & data',
     refreshMemory: 'Refresh memory',
+    close: 'Close Memory & data',
     description:
       'When enabled, eligible facts from new messages, and anything you say “remember that …” about, can be used in other chats. Sensitive information such as health or finances is not kept. Turning memory off stops extraction and recall. Recent messages still inform the current chat.',
     allowLongTerm: 'Allow long-term memory',

@@ -13,7 +13,7 @@ const headers = { 'X-Momo': 'chat' };
 const text = {
   'zh-CN': {
     region: '记忆与数据',
-    side: '记忆与设计',
+    side: '记忆与数据',
     memory: '允许长期记忆',
     events: '对话后整理有日期的安排（试验）',
     reflection: '学习我确认过的交流习惯',
@@ -33,7 +33,7 @@ const text = {
   },
   en: {
     region: 'Memory & data',
-    side: 'Memory and design',
+    side: 'Memory & data',
     memory: 'Allow long-term memory',
     events: 'Suggest dated plans after conversations (trial)',
     reflection: 'Learn conversation habits I confirm',

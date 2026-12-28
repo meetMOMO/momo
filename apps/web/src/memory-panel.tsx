@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react';
-import { Download, RefreshCw, Trash2 } from 'lucide-react';
+import { Download, RefreshCw, Trash2, X } from 'lucide-react';
 import { api, chatApi, chatPath, RequestError } from './chat-api';
 import { memoryCopy } from '@meetmomo/momo-wording';
 import { useUiLanguage, type UiLanguage } from './i18n';
@@ -18,7 +18,6 @@ import type {
 } from '@meetmomo/momo-contract';
 import { AboutMe, PeopleSection, describeUnderstanding, useUnderstandingText } from './people-panel';
 import { Modal, notify, StandingNotice } from './overlays';
-import { GuideHelpButton, type GuideTarget } from './phrase-guide';
 import { candidateElementId } from './pending-notice';
 import { StoredVoiceReview } from './channels';
 import {
@@ -113,14 +112,15 @@ export function MemoryPanel({
   deleted,
   speakerPersonRemoved,
   speakerModel,
-  openGuide,
+  close,
   onPending
 }: {
   user: string;
   deleted: (r: Receipt, scope: { key: Key; item?: string }) => void;
   speakerPersonRemoved?: (personId: string) => void;
   speakerModel?: SpeakerModel;
-  openGuide?: (target?: GuideTarget) => void;
+  // Only on a phone, where the panel covers the chat.
+  close: () => void;
   // The chat page's notice (MOMO-US-113) reads the same list this page shows, so the two always agree.
   onPending?: (pending: PendingReview | undefined) => void;
 }) {
@@ -274,6 +274,9 @@ export function MemoryPanel({
         <button aria-label={text.refreshMemory} title={text.refreshMemory} onClick={() => reload(n => n + 1)}>
           <RefreshCw size={16} />
         </button>
+        <button className="inspector-close" type="button" aria-label={text.close} onClick={close}>
+          <X size={19} />
+        </button>
       </div>
       <p>{text.description}</p>
       {unreadable && <p role="alert">{text.errors.memoryAccess}</p>}
@@ -297,7 +300,6 @@ export function MemoryPanel({
               />{' '}
               <span>{text.allowLongTerm}</span>
             </label>
-            <GuideHelpButton target={{ section: 'facts', need: 'memory' }} openGuide={openGuide} />
           </div>
           {(['events', 'reflection', 'people', 'traits'] as const).map(name => (
             <div className="memory-option" key={name}>
@@ -319,13 +321,6 @@ export function MemoryPanel({
                   }
                 </span>
               </label>
-              <GuideHelpButton
-                target={{
-                  section: { events: 'events', reflection: 'habit', people: 'people', traits: 'traits' }[name],
-                  need: name
-                }}
-                openGuide={openGuide}
-              />
             </div>
           ))}
           <p>{text.featureHint}</p>
@@ -368,7 +363,6 @@ export function MemoryPanel({
               <h3 id="memory-notes">
                 {text.names.notes}
                 {settings.notes.length > 0 && <span className="pending-count"> · {settings.notes.length}</span>}
-                <GuideHelpButton target={{ section: 'notes', need: 'memory' }} openGuide={openGuide} />
               </h3>
               <p>{settings.notes.length ? text.notes.hint : text.notes.empty}</p>
               {settings.notes.map(note => (
@@ -411,7 +405,6 @@ export function MemoryPanel({
                     <button className="forget" onClick={() => preview(f.fact_key)}>
                       {text.forget(text.names[f.fact_key])}
                     </button>
-                    <GuideHelpButton target={{ section: 'facts', need: 'memory' }} openGuide={openGuide} />
                   </div>
                 </div>
               </div>

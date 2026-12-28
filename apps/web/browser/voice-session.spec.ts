@@ -106,7 +106,10 @@ for (const mode of ['录音', '连续对话'] as const) {
     await signal(page, 'segment');
     if (mode === '录音') await button(page, '结束录音').click();
     await expect.poll(() => state.asr.length).toBe(1);
+    // On a phone the model is chosen in the menu.
+    await button(page, '会话与设置').click();
     await page.getByRole('combobox', { name: '聊天模型' }).selectOption('openai');
+    await button(page, '会话与设置').click();
     await released(page);
     await expect(notice).toHaveText(/自动发给OpenAI.*cloud-model.*旁人/);
     await expect(button(page, '连续对话')).toBeEnabled();

@@ -87,4 +87,10 @@ esptool --chip esp32s3 --port <串口> write-flash 0x610000 apps/web/dist-faces/
 node scripts/pet-models.mjs ../momo-cat
 ```
 
-极简版用在网页和桌面，适中版用来画圆屏的脸。「原版」没有用。
+极简版用在网页和桌面，适中版用来画圆屏的脸和 App 的图标。「原版」没有用。
+
+App 图标和菜单栏图标是这只猫的头，存在 [icons](../apps/desktop/src-tauri/icons) 里。改了模型后重新画一次：
+
+```bash
+node scripts/pet-icon.mjs
+```

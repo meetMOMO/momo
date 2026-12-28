@@ -4,9 +4,9 @@ import { toast } from './overlays.ts';
 
 test.use({ locale: 'zh-CN', timezoneId: 'Asia/Shanghai', viewport: { width: 1440, height: 900 } });
 const headers = { 'X-Momo': 'chat' };
-const primary = (page: Page) => page.locator('.login-panel, .chat-center');
+const primary = (page: Page) => page.locator('.login-panel, .sidebar-settings');
 const memory = (page: Page) =>
-  page.getByRole('complementary', { name: '记忆与设计' }).getByRole('region', { name: '记忆与数据' });
+  page.getByRole('complementary', { name: '记忆与数据' }).getByRole('region', { name: '记忆与数据' });
 
 // The developer stack can also be configured with a remote provider. Read the local inventory
 // directly to avoid polling remote models. Keep all message, approval and memory requests real.
@@ -185,14 +185,14 @@ test('本机 Qwen · 编辑智能体后跨会话体现风格，并保持另一�
       expect(unknown).toMatch(/不知道|不确定|没有/);
       const other = await context.newPage();
       await other.goto(page.url());
-      await expect(other.locator('.thread-title b')).toHaveText('松果');
+      await expect(other.locator('.sidebar-agent b')).toHaveText('松果');
       await box.fill('还没发出的草稿');
       await button('智能体设置').click();
       await button('恢复默认').click();
       await button('保存设置').click();
-      await expect(page.locator('.thread-title b')).toHaveText('Momo');
+      await expect(page.locator('.sidebar-agent b')).toHaveText('Momo');
       await expect(box).toHaveValue('还没发出的草稿');
-      await expect(other.locator('.thread-title b')).toHaveText('Momo');
+      await expect(other.locator('.sidebar-agent b')).toHaveText('Momo');
       await other.close();
     } finally {
       await erase(page, user);

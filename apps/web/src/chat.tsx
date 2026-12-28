@@ -9,7 +9,7 @@ import { MusicBar, MusicToggle } from './music-bar';
 import { music, player, useMusicOf } from './music';
 import { serverBuild } from './server-build';
 import { LanguagePicker, uiText, useUiLanguage, type UiKey, type UiLanguage } from './i18n';
-import { GuideHelpButton, PhraseGuide, type GuideTarget } from './phrase-guide';
+import { PhraseGuide } from './phrase-guide';
 import { MessageLog, PendingMessage, ReplyMessage } from './chat-messages';
 import { messageForDraft, reconcileDraft, type Draft } from './chat-draft';
 import { Onboarding } from './onboarding';
@@ -345,7 +345,6 @@ function Transcript({
   language,
   guide,
   setGuide,
-  guideTarget,
   openGuide,
   spoke,
   openProtection,
@@ -379,8 +378,7 @@ function Transcript({
   language: UiLanguage;
   guide: boolean;
   setGuide: (open: boolean) => void;
-  guideTarget?: GuideTarget;
-  openGuide: (target?: GuideTarget) => void;
+  openGuide: () => void;
   // A message was accepted. Lets the page offer the one reminder to someone who skipped the explanation.
   spoke: (client: string) => void;
   openProtection: () => void;
@@ -850,15 +848,6 @@ function Transcript({
   return (
     <>
       <div className="thread-body" style={visible ? undefined : { display: 'none' }}>
-        <div className="thread-title">
-          <img src="/momo.svg" width="25" alt="" />
-          <b>{agent?.name ?? 'Momo'}</b>
-          {!localChat ? (
-            <span>{uiText(language, 'simulated')}</span>
-          ) : (
-            hasModelStatus && <ModelPicker models={models} language={language} />
-          )}
-        </div>
         <ProtectionNotice language={language} text={notice} open={openProtection} />
         {offline && <p role="status">{uiText(language, 'recovering')}</p>}
         <MessageLog history={history} sending={sending} language={language} small={!!perform}>
@@ -1007,9 +996,7 @@ function Transcript({
           </div>
         </form>
       </div>
-      {visible && guide && (
-        <PhraseGuide pick={fill} close={() => setGuide(false)} disabled={sending || restoring} target={guideTarget} />
-      )}
+      {visible && guide && <PhraseGuide pick={fill} close={() => setGuide(false)} disabled={sending || restoring} />}
     </>
   );
 }
@@ -1142,7 +1129,6 @@ export default function Chat({ pet = false }: { pet?: boolean }) {
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   // Kept here, so the guide stays open across conversations and a visit to the memory page.
   const [guide, setGuide] = useState(false);
-  const [guideTarget, setGuideTarget] = useState<GuideTarget>();
   // First-run explanation (MOMO-US-112): saving, a failed save, a decision made in another window, and the one
   // reminder. The memory page is reloaded after a choice so it shows the state the user just selected.
   const [onboardingBusy, setOnboardingBusy] = useState(false);
@@ -1195,7 +1181,6 @@ export default function Chat({ pet = false }: { pet?: boolean }) {
     setPending(undefined);
     setReveal(undefined);
     setGuide(false);
-    setGuideTarget(undefined);
     setOnboardingFailed(false);
     setMemoryHint(false);
     accountUser.current = undefined;
@@ -1390,8 +1375,7 @@ export default function Chat({ pet = false }: { pet?: boolean }) {
     if (localChat) bump(i => i + 1);
     setEditing(true);
   }
-  function openGuide(target?: GuideTarget) {
-    setGuideTarget(target);
+  function openGuide() {
     setGuide(true);
     setMenuOpen(false);
     setInspectorOpen(false);
@@ -1496,18 +1480,6 @@ export default function Chat({ pet = false }: { pet?: boolean }) {
         ...(act.player ? [uiText(language, 'syntheticVoice')] : [])
       ]
     : [];
-  const profileSummary = (
-    <>
-      <img src="/momo.svg" width="38" height="38" alt="" />
-      <span>
-        <b>{account?.agent?.name ?? 'Momo'}</b>
-        <small>
-          {account?.agent?.style ||
-            (language === 'zh-CN' ? '简短、亲切，先倾听再回应' : 'Brief and warm, listening first')}
-        </small>
-      </span>
-    </>
-  );
   return (
     <>
       <main
@@ -1845,7 +1817,6 @@ export default function Chat({ pet = false }: { pet?: boolean }) {
                     language={language}
                     guide={guide}
                     setGuide={setGuide}
-                    guideTarget={guideTarget}
                     openGuide={openGuide}
                     spoke={client => void spoke(client)}
                     openProtection={() => setProtectionOpen(true)}
@@ -1858,7 +1829,7 @@ export default function Chat({ pet = false }: { pet?: boolean }) {
                   />
                 );
               })}
-              {guide && !current && <PhraseGuide target={guideTarget} close={() => setGuide(false)} disabled />}
+              {guide && !current && <PhraseGuide close={() => setGuide(false)} disabled />}
               {account.stopped && (
                 <StoppedNotice language={language} reason={account.stopped} appeal={() => setProtectionOpen(true)} />
               )}
@@ -1890,52 +1861,35 @@ export default function Chat({ pet = false }: { pet?: boolean }) {
                 id="memory-inspector"
                 className="memory-inspector"
                 data-open={inspectorOpen || undefined}
-                aria-label={language === 'zh-CN' ? '记忆与设计' : 'Memory and design'}
+                aria-label={uiText(language, 'memoryData')}
               >
-                <div className="inspector-block design-block">
-                  <div className="inspector-heading">
-                    <h2>{language === 'zh-CN' ? '智能体设定' : 'Agent profile'}</h2>
-                    <GuideHelpButton target={{ section: 'modes' }} openGuide={openGuide} />
-                    <button
-                      className="inspector-close"
-                      type="button"
-                      aria-label={language === 'zh-CN' ? '关闭记忆与设计' : 'Close memory and design'}
-                      onClick={() => {
-                        setInspectorOpen(false);
-                        toggle.current?.focus();
-                      }}
-                    >
-                      <X size={19} />
-                    </button>
-                  </div>
-                  <div className="design-profile">{profileSummary}</div>
-                </div>
-                <div className="inspector-block memory-block">
-                  <MemoryPanel
-                    key={`${account.user}/${memoryRevision}`}
-                    user={account.user}
-                    openGuide={openGuide}
-                    onPending={setPending}
-                    speakerModel={speakerModel}
-                    speakerPersonRemoved={personId => {
-                      for (const speaker of speakerStore.values()) speaker.removeIdentityPerson(personId);
+                <MemoryPanel
+                  key={`${account.user}/${memoryRevision}`}
+                  user={account.user}
+                  close={() => {
+                    setInspectorOpen(false);
+                    toggle.current?.focus();
+                  }}
+                  onPending={setPending}
+                  speakerModel={speakerModel}
+                  speakerPersonRemoved={personId => {
+                    for (const speaker of speakerStore.values()) speaker.removeIdentityPerson(personId);
+                    refreshSpeaker(value => value + 1);
+                  }}
+                  deleted={(receipt, scope) => {
+                    announceChange();
+                    setReceipt(receipt);
+                    if (scope.key === 'all') {
+                      clearRest();
+                      refresh();
+                      return;
+                    }
+                    if (scope.key === 'people' && scope.item) {
+                      for (const speaker of speakerStore.values()) speaker.removeIdentityPerson(scope.item);
                       refreshSpeaker(value => value + 1);
-                    }}
-                    deleted={(receipt, scope) => {
-                      announceChange();
-                      setReceipt(receipt);
-                      if (scope.key === 'all') {
-                        clearRest();
-                        refresh();
-                        return;
-                      }
-                      if (scope.key === 'people' && scope.item) {
-                        for (const speaker of speakerStore.values()) speaker.removeIdentityPerson(scope.item);
-                        refreshSpeaker(value => value + 1);
-                      }
-                    }}
-                  />
-                </div>
+                    }
+                  }}
+                />
               </aside>
             )}
           </div>
