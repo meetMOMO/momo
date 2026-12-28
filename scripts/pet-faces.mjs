@@ -66,8 +66,10 @@ export function flashImage(made) {
   return image;
 }
 
-if (import.meta.main) {
-  const folder = resolve(process.argv[2] ?? join(root, 'apps/web/dist-faces'));
+export const bytesOf = url => Buffer.from(url.slice(url.indexOf(',') + 1), 'base64');
+
+// Runs `draw` on an empty page that can import the sources of the web app. Shared with pet-icon.mjs.
+export async function inBrowser(draw, input) {
   const web = join(root, 'apps/web');
   const { chromium } = createRequire(join(web, 'package.json'))('@playwright/test');
   const { createServer } = await import(createRequire(join(web, 'package.json')).resolve('vite'));
@@ -87,24 +89,29 @@ if (import.meta.main) {
     // An empty page of its own, so that the app does not start.
     await page.route('**/faces', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
     await page.goto(`${server.resolvedUrls.local[0]}faces`);
-    const drawn = await page.evaluate(
-      async ([side, quality]) => {
-        const { drawFaces } = await import('/src/pet/round.ts');
-        return drawFaces(side, quality);
-      },
-      [side, 0.92]
-    );
-    const pictures = drawn.map(url => Buffer.from(url.slice(url.indexOf(',') + 1), 'base64'));
-    const made = pack(pictures);
-    mkdirSync(folder, { recursive: true });
-    pictures.forEach((picture, i) => writeFileSync(join(folder, `${names[i]}.jpg`), picture));
-    writeFileSync(join(folder, 'momo.rlp1'), made);
-    writeFileSync(join(folder, 'momo-flash.bin'), flashImage(made));
-    console.log(`${folder}：${names.length} 张表情，角色包 ${Math.round(made.length / 1024)} KB`);
-    const image = join(folder, 'momo-flash.bin');
-    console.log(`直接写进圆屏：esptool --chip esp32s3 write-flash 0x${flashAddress.toString(16)} "${image}"`);
+    return await page.evaluate(draw, input);
   } finally {
     await browser.close();
     await server.close();
   }
+}
+
+if (import.meta.main) {
+  const folder = resolve(process.argv[2] ?? join(root, 'apps/web/dist-faces'));
+  const drawn = await inBrowser(
+    async ([side, quality]) => {
+      const { drawFaces } = await import('/src/pet/round.ts');
+      return drawFaces(side, quality);
+    },
+    [side, 0.92]
+  );
+  const pictures = drawn.map(bytesOf);
+  const made = pack(pictures);
+  mkdirSync(folder, { recursive: true });
+  pictures.forEach((picture, i) => writeFileSync(join(folder, `${names[i]}.jpg`), picture));
+  writeFileSync(join(folder, 'momo.rlp1'), made);
+  writeFileSync(join(folder, 'momo-flash.bin'), flashImage(made));
+  console.log(`${folder}：${names.length} 张表情，角色包 ${Math.round(made.length / 1024)} KB`);
+  const image = join(folder, 'momo-flash.bin');
+  console.log(`直接写进圆屏：esptool --chip esp32s3 write-flash 0x${flashAddress.toString(16)} "${image}"`);
 }

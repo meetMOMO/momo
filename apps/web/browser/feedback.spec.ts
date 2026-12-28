@@ -68,7 +68,7 @@ async function erase(page: Page) {
 }
 async function open(page: Page, language: Language, thread: string) {
   await page.goto(`/local/${thread}`);
-  await expect(page.locator('.chat-center').getByText(text[language].model, { exact: true }).first()).toBeVisible();
+  await expect(page.locator('.sidebar-settings').getByText(text[language].model, { exact: true })).toBeVisible();
 }
 const composer = (page: Page, language: Language) => page.getByLabel(text[language].message, { exact: true });
 const history = async (page: Page, thread: string) =>

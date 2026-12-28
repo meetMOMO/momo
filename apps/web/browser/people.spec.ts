@@ -165,7 +165,7 @@ test('110.7, 111.5 · 身边的人可改名、增删称呼、合并、结束和�
   const state = await mock(page);
   await page.goto('/chat');
   // The desktop chat now keeps memory in the persistent side inspector.
-  const inspector = page.getByRole('complementary', { name: '记忆与设计' });
+  const inspector = page.getByRole('complementary', { name: '记忆与数据' });
   const panel = inspector.locator('section.memory-panel');
 
   // Both new switches, off and on as the server reports them.

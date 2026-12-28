@@ -11,7 +11,7 @@ test('102,103 · cross-window memory, export revocation and deletion', async ({ 
   await page.getByRole('button', { name: '登录' }).click();
   await page.getByRole('heading', { name: '记忆与数据', exact: true }).click();
   // A new account also sees the first-run explanation (MOMO-US-112), which lists the same switch.
-  const toggle = page.getByRole('complementary', { name: '记忆与设计' }).getByLabel('允许长期记忆');
+  const toggle = page.getByRole('complementary', { name: '记忆与数据' }).getByLabel('允许长期记忆');
   if (!(await toggle.isChecked())) await toggle.click();
   await expect(toggle).toBeChecked();
   const newConversation = page.waitForURL(/\/chat\/.+/);

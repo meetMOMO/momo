@@ -43,7 +43,7 @@
   font-size: 21px;
 }
 /* It stays mounted: the switches for voice and reading aloud are read there. */
-.chat-page[data-pet] :is(.chat-sidebar, .thread-title, .guide-toggle, .keyboard-hint) {
+.chat-page[data-pet] :is(.chat-sidebar, .guide-toggle, .keyboard-hint) {
   display: none;
 }
 .chat-page[data-pet] .chat-center {

@@ -84,8 +84,10 @@ test('说法指南列出可识别的说法和开关状态，点例句只填入�
 
   // Memory settings now live in a side inspector alongside the conversation.
   // Refreshing them must keep the phrase guide open and read current switch state again.
-  const inspector = page.getByRole('complementary', { name: '记忆与设计' });
+  const inspector = page.getByRole('complementary', { name: '记忆与数据' });
   await expect(inspector.getByRole('heading', { name: '记忆与数据' })).toBeVisible();
+  // The way to the guide is beside the message box only.
+  await expect(inspector.getByRole('button')).toHaveText(['', '创建导出', '删除全部数据']);
   const reads = state.memoryReads;
   await inspector.getByRole('button', { name: '刷新记忆' }).click();
   await expect.poll(() => state.memoryReads).toBeGreaterThan(reads);

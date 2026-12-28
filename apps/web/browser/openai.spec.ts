@@ -1,7 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { alert } from './overlays.ts';
 
-test.use({ locale: 'zh-CN', viewport: { width: 360, height: 720 } });
+test.use({ locale: 'zh-CN', viewport: { width: 1000, height: 720 } });
 
 const account = { user: 'local:demo', conversations: [{ id: 'first' }] };
 const ollama = { provider: 'ollama', model: 'demo-local', state: 'ready' };
@@ -40,17 +39,15 @@ async function mockApi(page?) {
   return state;
 }
 
-const mainPanel = (page?) => page.locator('.login-panel, .chat-center');
+// Before the login it stands above the form, after it in the sidebar.
+const mainPanel = (page?) => page.locator('.login-panel, .sidebar-settings');
 const picker = (page?) => mainPanel(page).getByLabel('聊天模型', { exact: true });
 const message = (page?) => page.getByLabel('消息', { exact: true });
 const send = (page?) => page.getByRole('button', { name: '发送', exact: true });
 const preference = (page?) => page.evaluate(() => globalThis.localStorage.getItem('momo.chat.provider'));
 
 async function switchToEnglish(page) {
-  // The language picker lives outside the mobile menu, in the wide sidebar.
-  await page.setViewportSize({ width: 1000, height: 720 });
   await page.locator('.sidebar-settings').getByLabel('界面语言').selectOption('en');
-  await page.setViewportSize({ width: 360, height: 720 });
 }
 
 test('本机预热仅在登录后、回到页面时触发，模型状态轮询不重复请求', async ({ page }) => {
@@ -107,7 +104,7 @@ test('旧服务或本机模型离线时不请求预热', async ({ page }) => {
   for (const local of [ollama, { ...ollama, warmup: true, state: 'offline' }]) {
     state.model = { ...local, options: [local] };
     await page.goto('/local/first');
-    await expect(page.locator('.thread-title .model-picker')).toHaveAttribute('data-state', local.state);
+    await expect(page.locator('.sidebar-settings .model-picker')).toHaveAttribute('data-state', local.state);
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await message(page).fill('draft');
     expect(calls).toBe(0);
@@ -167,6 +164,7 @@ test('登录和欢迎页跟随服务端默认值，仅记住手动选择的 prov
   await page.reload();
   await expect(page.getByRole('button', { name: '开始聊天' })).toBeVisible();
   await expect(picker(page)).toHaveValue('ollama');
+  await expect(page.locator('.welcome').getByLabel('聊天模型', { exact: true })).toHaveValue('ollama');
   expect(await preference(page)).toBeNull();
   await picker(page).selectOption('openai');
   expect(await preference(page)).toBe('openai');
@@ -198,6 +196,11 @@ test('聊天中切换模型保留草稿，下一次发送使用选中模型', as
     { client_message_id: expect.any(String), input: 'first draft', externalModel: openai.model },
     { client_message_id: expect.any(String), input: 'second draft' }
   ]);
+  // On a phone the choice is in the menu.
+  await page.setViewportSize({ width: 360, height: 720 });
+  await expect(picker(page)).toBeHidden();
+  await page.getByRole('button', { name: '会话与设置' }).click();
+  await picker(page).selectOption('openai');
   expect(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth)).toBe(
     true
   );
@@ -254,7 +257,7 @@ test('409 重新检查模型并保留输入，手动重发使用新编号和最�
   await picker(page).selectOption('ollama');
   await message(page).fill('draft');
   await message(page).press('Enter');
-  await expect(alert(page)).toContainText('核对当前模型');
+  await expect(page.locator('.chat-center').getByRole('alert')).toContainText('核对当前模型');
   await expectOnlyOpenAI(page);
   await expect(message(page)).toHaveValue('draft');
   expect(state.modelChecks).toBeGreaterThan(1);
@@ -274,7 +277,7 @@ test('OpenAI 未配置时仅显示双语状态，恢复后保留草稿等待发�
   const state = await mockApi(page);
   state.model = { provider: 'openai', state: 'unconfigured', model: null, options: [] };
   await page.goto('/local/first');
-  const status = page.locator('.thread-title .model-picker');
+  const status = page.locator('.sidebar-settings .model-picker');
   await expect(status).toHaveText('OpenAI · 未配置');
   await expect(page.getByLabel('聊天模型', { exact: true })).toHaveCount(0);
   await message(page).fill('draft');

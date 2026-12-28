@@ -276,7 +276,7 @@ test('307 · 挂断后从关系图谱补认、改绑和解绑，无需开麦', a
   await button(page, '挂断').click();
   await released(page);
   await page.reload();
-  const graph = page.getByRole('complementary', { name: '记忆与设计' });
+  const graph = page.getByRole('complementary', { name: '记忆与数据' });
   await graph.getByRole('button', { name: /待确认声音 1/ }).click();
   await graph.getByLabel('选择已确认的人').selectOption('classmate');
   await graph.getByRole('button', { name: '确认并记住' }).click();
@@ -1381,7 +1381,7 @@ test('307 · Momo 外放及其尾音期间的片段不比对、不建候选，�
 });
 
 // --- AC4: the 24 hour boundary, with the browser's wall clock moved (no timers are faked) -------------------------
-const graphPanel = (page: Page) => page.getByRole('complementary', { name: '记忆与设计' });
+const graphPanel = (page: Page) => page.getByRole('complementary', { name: '记忆与数据' });
 
 // Two sightings in a call, then hang up. The review window ends 24 hours after the hangup.
 async function hungUp(page: Page) {

@@ -169,7 +169,7 @@ async function mock(page: Page, options: { hold?: Promise<void>; conversation?: 
 }
 
 const notice = (page: Page) => page.getByRole('navigation', { name: '等你确认的记忆' });
-const panel = (page: Page) => page.getByRole('complementary', { name: '记忆与设计' }).locator('section.memory-panel');
+const panel = (page: Page) => page.getByRole('complementary', { name: '记忆与数据' }).locator('section.memory-panel');
 const heading = (page: Page) => panel(page).locator('#memory-candidates h3').first();
 
 test('113.1 · 聊天页提示只写数量和类别，不含候选内容，不抢输入焦点，记忆请求再慢也不拖住回复', async ({ page }) => {
@@ -337,7 +337,7 @@ test('113.2 · 窄屏点击提示会打开记忆面板并直达候选', async ({
   await expect(notice(page)).toBeVisible();
   // One quiet line that may wrap, never a share of the conversation's height.
   expect((await notice(page).boundingBox())!.height).toBeLessThan(100);
-  const inspector = page.getByRole('complementary', { name: '记忆与设计' });
+  const inspector = page.getByRole('complementary', { name: '记忆与数据' });
   await expect(inspector).not.toBeVisible();
   await notice(page).getByRole('button', { name: '生活习惯 1 项' }).click();
   await expect(inspector).toBeVisible();

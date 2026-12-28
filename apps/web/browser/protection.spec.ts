@@ -27,8 +27,8 @@ const text = {
     ask: '你是真人吗',
     rest: (hours: number) => new RegExp(`你已经连续使用 ${hours} 小时了`),
     dismiss: '知道了',
-    side: '记忆与设计',
-    closeSide: '关闭记忆与设计',
+    side: '记忆与数据',
+    closeSide: '关闭记忆与数据',
     region: '记忆与数据',
     message: '消息',
     model: 'qwen3:8b · 本机运行'
@@ -50,8 +50,8 @@ const text = {
     ask: 'Are you a real person?',
     rest: (hours: number) => new RegExp(`You’ve been chatting for ${hours} hours`),
     dismiss: 'Got it',
-    side: 'Memory and design',
-    closeSide: 'Close memory and design',
+    side: 'Memory & data',
+    closeSide: 'Close Memory & data',
     region: 'Memory & data',
     message: 'Message',
     model: 'qwen3:8b · local'
@@ -91,7 +91,8 @@ async function erase(page: Page) {
 }
 async function open(page: Page, language: Language, thread?: string) {
   await page.goto(thread ? `/local/${thread}` : '/local');
-  await expect(page.locator('.chat-center').getByText(text[language].model, { exact: true }).first()).toBeVisible();
+  // In the sidebar, which a narrow window folds into the menu.
+  await expect(page.locator('.sidebar-settings').getByText(text[language].model, { exact: true })).toBeAttached();
 }
 const composer = (page: Page, language: Language) => page.getByLabel(text[language].message, { exact: true });
 const notice = (page: Page, language: Language) => page.getByRole('note').filter({ hasText: text[language].notice });
@@ -316,7 +317,7 @@ for (const language of ['zh-CN', 'en'] as const) {
         await page.clock.resume();
         for (const pattern of polled) await page.unroute(pattern);
         // The model status comes from the stack again. Wait for it before sending.
-        await expect(page.locator('.chat-center').getByText(t.model, { exact: true }).first()).toBeVisible({
+        await expect(page.locator('.sidebar-settings').getByText(t.model, { exact: true })).toBeVisible({
           timeout: 25_000
         });
         await input.press('Enter');
