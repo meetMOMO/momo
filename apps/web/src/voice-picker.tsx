@@ -103,7 +103,8 @@ function useSamples(failed: (reason?: Failure) => void) {
     setSounding({ id, loading: true });
     try {
       const url =
-        player.urls.get(id) ?? URL.createObjectURL(await apiSound('/voices/sample', { voice: id }, asking.signal));
+        player.urls.get(id) ??
+        URL.createObjectURL(await apiSound('/voices/sample', 'POST', { voice: id }, asking.signal));
       player.urls.set(id, url);
       if (player.asking !== asking) return;
       audio.src = url;

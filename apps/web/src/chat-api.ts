@@ -34,5 +34,5 @@ export async function api<T>(path: string, method = 'GET', body?: unknown, signa
   return res.status === 204 ? (undefined as T) : res.json();
 }
 // A sound file, played from memory.
-export const apiSound = async (path: string, body: unknown, signal?: AbortSignal) =>
-  (await request(path, 'POST', body, signal)).blob();
+export const apiSound = async (path: string, method = 'GET', body?: unknown, signal?: AbortSignal) =>
+  (await request(path, method, body, signal)).blob();

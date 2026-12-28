@@ -370,6 +370,51 @@ test('305.6 · 删除正在朗读的会话立即停止播放，旧链接与回�
   }
 });
 
+// WebKit does not play a sound that arrives like this, see useSpeech. The maker of the browser is all that the page asks
+// about, so Chromium can stand in for it.
+const inWebKit = (page: Page) =>
+  page.addInitScript(() => Object.defineProperty(navigator, 'vendor', { get: () => 'Apple Computer, Inc.' }));
+
+test('608.9 · Safari 和 Mac 桌宠先取下整段声音再播，停止后清空，只取一次', async ({ page }) => {
+  await inWebKit(page);
+  const r = await rig(page);
+  try {
+    await r.send();
+    await expect.poll(() => r.media.requests).toBe(1);
+    expect(await r.player()).toMatchObject({ hasSource: false, playing: 0 });
+    r.media.sockets[0].end(r.tail);
+    await r.playingNow();
+    expect((await r.player())!.src).toMatch(/^blob:/);
+    await button(page, '停止朗读').click();
+    await expect.poll(() => r.media.deletes).toEqual(['a1']);
+    await expect.poll(r.player).toEqual(r.stopped);
+    expect(r.media.requests).toBe(1);
+    expect(r.media.tickets).toEqual(['r1']);
+    expect(r.media.stale).toEqual([]);
+    await expect(problems(page)).toHaveCount(0);
+  } finally {
+    await r.close();
+  }
+});
+
+test('608.9 · Safari 和 Mac 桌宠还在取声音时停止：中止下载，不出声也不报错', async ({ page }) => {
+  await inWebKit(page);
+  const r = await rig(page);
+  try {
+    await r.send();
+    await expect.poll(() => r.media.requests).toBe(1);
+    await button(page, '停止朗读').click();
+    await expect.poll(() => r.media.deletes).toEqual(['a1']);
+    await expect.poll(() => r.media.sockets[0].destroyed).toBe(true);
+    await page.waitForTimeout(500);
+    expect(await r.player()).toMatchObject({ paused: true, hasSource: false, time: 0, playing: 0 });
+    expect(r.media.tickets).toEqual(['r1']);
+    await expect(problems(page)).toHaveCount(0);
+  } finally {
+    await r.close();
+  }
+});
+
 // AC7: the local model is missing, times out or the stream breaks.
 const failures: Array<[string, Failure]> = [
   ['本机模型缺失（503）', 'missing'],

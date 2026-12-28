@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { api, accountChannel, chatApi, localChat } from './chat-api';
+import { api, accountChannel, apiSound, chatApi, localChat } from './chat-api';
 import { serverBuild } from './server-build';
 import { useUiLanguage } from './i18n';
 import { notify } from './overlays';
@@ -1119,22 +1119,28 @@ function SpeakerVerificationPanel({
     </div>
   );
 }
+// WebKit asks for the first two bytes of a sound and gives up when it gets all of it. A reply can only be fetched once,
+// so there it is played from memory: in Safari, in every browser on an iPhone and in the desktop pet on a Mac.
+const playsStreams = () => !navigator.vendor.startsWith('Apple');
+type Play = { audio: HTMLAudioElement; id?: string; url?: string; asking: AbortController };
 export function useSpeech(allowed: boolean) {
   const language = useUiLanguage();
   const text = copy[language];
   const [playing, setPlaying] = useState<{ reply: string; audio: HTMLAudioElement; narration?: HTMLAudioElement }>();
-  const current = useRef<{ audio: HTMLAudioElement; id?: string } | undefined>(undefined);
+  const current = useRef<Play>(undefined);
   function stop() {
     const play = current.current;
     current.current = undefined;
     setPlaying(undefined);
     if (!play) return;
+    play.asking.abort();
     play.audio.onended = null;
     play.audio.onerror = null;
     play.audio.oncanplay = null;
     play.audio.pause();
     play.audio.removeAttribute('src');
     play.audio.load();
+    if (play.url) URL.revokeObjectURL(play.url);
     if (play.id) void api(`/audio/${play.id}`, 'DELETE').catch(() => {});
   }
   async function speak(reply: string, sentAt?: number) {
@@ -1144,7 +1150,7 @@ export function useSpeech(allowed: boolean) {
     const audio = new Audio();
     // Only the first, automatic reading should reveal text. Replays keep the full transcript.
     setPlaying({ reply, audio, narration: sentAt === undefined ? undefined : audio });
-    const play: { audio: HTMLAudioElement; id?: string } = { audio };
+    const play: Play = { audio, asking: new AbortController() };
     current.current = play;
     const fail = () => {
       if (current.current === play) {
@@ -1176,7 +1182,13 @@ export function useSpeech(allowed: boolean) {
       }
       audio.onended = stop;
       audio.onerror = fail;
-      audio.src = `${chatApi}/audio/${ticket.id}`;
+      const path = `/audio/${ticket.id}`;
+      if (playsStreams()) audio.src = `${chatApi}${path}`;
+      else {
+        const sound = await apiSound(path, 'GET', undefined, play.asking.signal);
+        if (current.current !== play) return;
+        audio.src = play.url = URL.createObjectURL(sound);
+      }
       await audio.play();
     } catch {
       fail();

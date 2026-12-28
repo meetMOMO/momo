@@ -60,6 +60,39 @@ describe('the pet', () => {
     assert.equal(seen.audio, 'running');
   });
 
+  // How the page reads a reply aloud here, see useSpeech in apps/web/src/channels.tsx.
+  test('plays a sound from memory without a click', async () => {
+    const heard = await stub.in(pet, async () => {
+      // A quarter of a second of silence, 8 kHz with one byte each.
+      const head = new DataView(new ArrayBuffer(44));
+      const words = { 0: 'RIFF', 8: 'WAVE', 12: 'fmt ', 36: 'data' };
+      for (const [at, word] of Object.entries(words))
+        [...word].forEach((letter, i) => head.setUint8(Number(at) + i, letter.charCodeAt(0)));
+      for (const [at, value] of [
+        [4, 2036],
+        [16, 16],
+        [24, 8000],
+        [28, 8000],
+        [40, 2000]
+      ] as const)
+        head.setUint32(at, value, true);
+      for (const [at, value] of [
+        [20, 1],
+        [22, 1],
+        [32, 1],
+        [34, 8]
+      ] as const)
+        head.setUint16(at, value, true);
+      const sound = new Blob([head, new Uint8Array(2000).fill(128)], { type: 'audio/wav' });
+      const audio = new Audio(URL.createObjectURL(sound));
+      const ended = new Promise(done => (audio.onended = done));
+      await audio.play();
+      await ended;
+      return audio.currentTime;
+    });
+    assert.ok(heard > 0.2, String(heard));
+  });
+
   const calls = [
     ...['current_server', 'use_server', 'try_again', 'something'],
     ...[
