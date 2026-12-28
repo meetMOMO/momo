@@ -206,7 +206,7 @@ pnpm server:image     # 按提交号构建两个镜像，存成 dist/momo-server
                       # 加 --draft 可以带着没提交的改动试用，版本名里会写明
 ```
 
-构建时会先打 [Mac 版桌宠](../docs/desktop-pet.md#发布安装包)的安装包，放进网页镜像，服务器上从宠物页下载。这一步要在 Mac 上做，装好 Rust 和 Xcode 命令行工具，再运行一次 `rustup target add aarch64-apple-darwin`。没有这些条件时加 `--no-desktop`，这个版本就不提供下载。
+构建时会先打 [Mac 版桌宠](../docs/desktop-pet.md#发布安装包)的安装包，放进网页镜像，服务器上从宠物页下载。这一步要在 Mac 上做，装好 Rust 和 Xcode 命令行工具，再运行一次 `rustup target add aarch64-apple-darwin x86_64-apple-darwin`。没有这些条件时加 `--no-desktop`，这个版本就不提供下载。
 
 **2. 传到服务器。** 第一次把 [`deploy/server`](../deploy/server/compose.yaml) 整个目录传过去，之后只传镜像文件。这个目录有改动的版本要连目录一起再传一次，服务器上的 `.env`、`state`、`backups`、`samples`、`duty` 和 `evidence` 保留。`momo.sh` 和 `backup.sh` 要一起换。**加上管理后台的这一版就是**，传完先运行 `./momo.sh secrets` 补上两个新的密钥，再部署。开发机上的 `deploy/server/.env` 是本机试跑用的，不要直接拿去用。
 
