@@ -23,6 +23,7 @@ const { memoryCopy, deletionSummary } = await import('../src/memory-panel.tsx');
 const { peopleCopy } = await import('../src/people-panel.tsx');
 const { pendingCopy } = await import('../src/pending-notice.tsx');
 const { notFoundCopy } = await import('../src/not-found.tsx');
+const { petCopy } = await import('../src/pet/copy.ts');
 const { parseModels, modelLabel } = await import('../src/model-picker.tsx');
 
 const languages = ['zh-CN', 'en'] as const;
@@ -48,7 +49,8 @@ const tables: Record<string, { wording: Wording<any>; unused?: RegExp }> = {
   memory: { wording: unchanged(memoryCopy), unused: /^localVoiceBound$/ },
   people: { wording: unchanged(peopleCopy), unused: /^localVoiceBound$/ },
   pending: { wording: unchanged(pendingCopy) },
-  notFound: { wording: unchanged(notFoundCopy) }
+  notFound: { wording: unchanged(notFoundCopy) },
+  pet: { wording: unchanged(petCopy) }
 };
 const shape = (value: unknown): unknown =>
   typeof value !== 'object' || value === null
@@ -133,7 +135,7 @@ test('the developer build keeps its wording, and the server build switches the a
   vi.stubGlobal('window', { location: { pathname: '/' } });
   vi.resetModules();
   const api = await import('../src/chat-api.ts');
-  expect([api.localChat, api.chatPath, api.chatApi]).toEqual([true, '/c', '/api/local']);
+  expect([api.localChat, api.chatPath, api.petPath, api.chatApi]).toEqual([true, '/c', '/pet', '/api/local']);
   const copy = await import('../src/protection-copy.ts');
   expect(copy.protectionCopy.en.panel.localNote).toBe(onServer(protectionWording).en.panel.localNote);
   vi.unstubAllEnvs();

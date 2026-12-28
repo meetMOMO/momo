@@ -1,0 +1,85 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { History, Reply } from '@meetmomo/momo-contract';
+import { silentSeconds, type PetState, type PetTone } from './moods';
+
+// A tone this page does not know yet counts as none. A notice or a call for help has none either and gets soft eyes.
+const toneOf = ({ kind, tone }: Reply): PetTone | undefined =>
+  kind !== 'normal' ? 'gentle' : tone === 'warm' || tone === 'bright' || tone === 'gentle' ? tone : undefined;
+
+// What the pet does, from what the conversation does (MOMO-US-608).
+export function usePetState(
+  history: History | undefined,
+  now: {
+    waiting: boolean;
+    listening: boolean;
+    // A reply is being read aloud.
+    reading: boolean;
+    // New replies are read aloud, so the mouth waits for the sound.
+    aloud: boolean;
+  }
+): PetState & { ready: boolean; notice?: string } {
+  const [fresh, setFresh] = useState<Reply>();
+  // The page has to show whatever is not an ordinary reply, also when the conversation is closed.
+  const [notice, setNotice] = useState<string>();
+  const [mouthing, setMouthing] = useState(false);
+  const loaded = !!history;
+  const last = history?.replies.at(-1);
+  const latest = useRef({ replies: history?.replies, aloud: now.aloud });
+  latest.current = { replies: history?.replies, aloud: now.aloud };
+  // Undefined until the conversation was read once: nothing in it is new then. After something was deleted it is read
+  // from the start again, and what is left is not new either.
+  const seen = useRef<Set<string>>(undefined);
+  useEffect(() => {
+    const { replies, aloud } = latest.current;
+    if (!loaded || !replies) return;
+    const before = seen.current;
+    const news = replies.filter(({ reply_id }) => !before?.has(reply_id));
+    seen.current = new Set([...(before ?? []), ...news.map(({ reply_id }) => reply_id)]);
+    const reply = news.at(-1);
+    if (!before || !reply) return;
+    setFresh(reply);
+    const said = news.findLast(({ kind }) => kind !== 'normal');
+    if (said) setNotice(said.reply_id);
+    if (reply.kind !== 'normal' || aloud) return;
+    setMouthing(true);
+    const timer = setTimeout(() => setMouthing(false), silentSeconds(reply.reply) * 1000);
+    return () => {
+      clearTimeout(timer);
+      setMouthing(false);
+    };
+  }, [loaded, last?.reply_id]);
+  // Of an old conversation only a call for help still shows on its face.
+  const tone = last && (last.reply_id === fresh?.reply_id || last.kind !== 'normal') ? toneOf(last) : undefined;
+  const about = { ready: loaded, notice };
+  if (now.reading) return { doing: 'speak', tone, ...about };
+  if (now.waiting) return { doing: 'think', ...about };
+  if (now.listening) return { doing: 'listen', ...about };
+  return { doing: mouthing ? 'speak' : 'idle', tone, ...about };
+}
+
+const storageKey = 'momo.pet.open';
+// Whether the conversation is open above the pet. This browser remembers it, so that the cat can sit alone on a desktop
+// after a restart too. A press on the cat opens it again.
+export function usePetOpen() {
+  const [open, setOpen] = useState(() => {
+    try {
+      return localStorage.getItem(storageKey) !== 'no';
+    } catch {
+      return true;
+    }
+  });
+  // For something that has to be seen. What the person chose for the next start stays as it is.
+  const show = useCallback(() => setOpen(true), []);
+  return [
+    open,
+    (next: boolean) => {
+      setOpen(next);
+      try {
+        localStorage.setItem(storageKey, next ? 'yes' : 'no');
+      } catch {
+        // Then it starts open.
+      }
+    },
+    show
+  ] as const;
+}

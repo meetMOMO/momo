@@ -1,6 +1,6 @@
-import { VoiceInput, type StopVoice } from './voice-input';
+import { callSigns, VoiceInput, type StopVoice } from './voice-input';
 import { ChannelsPanel, announceChange, useSpeech, tabId, type SpeechMode, type SpeechState } from './channels';
-import { api, RequestError, localChat, chatApi, chatPath, accountChannel } from './chat-api';
+import { api, RequestError, localChat, chatApi, chatPath, petPath, accountChannel } from './chat-api';
 import { MemoryPanel, Progress, type Receipt } from './memory-panel';
 import { PendingNotice, revealCandidate } from './pending-notice';
 import { AgentPanel, type Agent } from './agent-panel';
@@ -32,16 +32,23 @@ import { onboardingText } from './onboarding-copy';
 import { SignupForm, useSignup } from './signup';
 import { SpeakerVerifier } from './speaker-verification';
 import { removeSpeakerIdentityConversation } from './speaker-storage';
+import { petCopy } from './pet/copy';
+import { Pet } from './pet/pet';
+import type { PetState } from './pet/moods';
+import { shell } from './pet/shell';
+import { usePetOpen, usePetState } from './pet/use-pet-state';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import {
   ArrowUp,
   Brain,
+  Cat,
   KeyRound,
   LifeBuoy,
   MonitorSmartphone,
   LoaderCircle,
   LogOut,
+  Maximize2,
   Menu,
   MessageCircle,
   Pencil,
@@ -52,6 +59,7 @@ import {
   X
 } from 'lucide-react';
 import './chat.css';
+import './pet/pet.css';
 import { clearRest, ProtectionPanel, useRestReminder } from './protection';
 import { protectionCopy } from './protection-copy';
 import { fill, ProtectionNotice, StoppedNotice } from './protection-notice';
@@ -303,6 +311,15 @@ function Login({
 }
 
 const maxLength = 2000;
+type Act = {
+  state: PetState;
+  // The conversation was read, so what stands in it is known.
+  ready: boolean;
+  player?: HTMLAudioElement;
+  notice?: string;
+  // Goes on while the conversation above the pet may be closed.
+  call?: 'calling' | 'muted';
+};
 
 function Transcript({
   id,
@@ -337,7 +354,8 @@ function Transcript({
   notice,
   agreed,
   changedElsewhere,
-  canPlay
+  canPlay,
+  perform
 }: {
   id: string;
   visible: boolean;
@@ -377,6 +395,8 @@ function Transcript({
   changedElsewhere: () => void;
   // This server plays music (MOMO-US-702).
   canPlay: boolean;
+  // What the pet has to act out (MOMO-US-608). Must stay the same function.
+  perform?: (act: Act) => void;
 }) {
   const model = models.selected;
   const stopVoice = useRef<StopVoice>(() => {});
@@ -436,15 +456,31 @@ function Transcript({
   const [submitting, setSubmitting] = useState(0);
   const [checkingTurn, setCheckingTurn] = useState(false);
   const turnRevision = useRef(0);
-  const busy =
+  const waiting =
     sending ||
     submitting > 0 ||
     checkingTurn ||
-    voiceActive ||
     !!history?.pending.some(turn => turn.state === 'queued' || turn.state === 'processing');
+  const busy = waiting || voiceActive;
   useLayoutEffect(() => {
     reportActivity(id, busy);
   }, [id, busy, reportActivity]);
+  const [muted, setMuted] = useState(false);
+  const {
+    doing,
+    tone,
+    ready,
+    notice: told
+  } = usePetState(history, {
+    waiting,
+    listening: voiceActive && !muted,
+    reading: !!speech.playing,
+    aloud: audible
+  });
+  useEffect(() => {
+    const call = voiceActive ? (muted ? 'muted' : 'calling') : undefined;
+    if (visible) perform?.({ state: { doing, tone }, ready, player: speech.player, notice: told, call });
+  }, [visible, doing, tone, ready, speech.player, told, voiceActive, muted, perform]);
   const [error, setError] = useState<UiKey>();
   function changeDraft(text: string, replaced?: string) {
     saveDraft(text ? { text, dataVersion: history?.dataVersion, retry: saved?.retry, replaced } : undefined);
@@ -838,7 +874,7 @@ function Transcript({
         </div>
         <ProtectionNotice language={language} text={notice} open={openProtection} />
         {offline && <p role="status">{uiText(language, 'recovering')}</p>}
-        <MessageLog history={history} sending={sending} language={language}>
+        <MessageLog history={history} sending={sending} language={language} small={!!perform}>
           {!history ? (
             <p>{uiText(language, 'reading')}</p>
           ) : (
@@ -945,6 +981,7 @@ function Transcript({
                   submit={submitVoice}
                   onActiveChange={voiceChanged}
                   onCallChange={callChanged}
+                  onMutedChange={setMuted}
                   available={voiceEnabled && !offline}
                   transcriber={voiceReceiver}
                   visible={visible}
@@ -990,8 +1027,11 @@ function Transcript({
   );
 }
 
-export default function Chat() {
+// `pet`: the same chat, small, with the cat below it (MOMO-US-608). What only the full page has is a click away.
+export default function Chat({ pet = false }: { pet?: boolean }) {
   const language = useUiLanguage();
+  const [talkOpen, setTalkOpen, showTalk] = usePetOpen();
+  const [act, perform] = useState<Act>({ state: { doing: 'idle' }, ready: false });
   const models = useLocalModel();
   const [account, setAccount] = useState<Account | null>();
   const selected = models.selected;
@@ -1099,12 +1139,16 @@ export default function Chat() {
   const [pending, setPending] = useState<PendingReview>();
   const [reveal, setReveal] = useState<{ id: string; at: number }>();
   // To one entry of the memory panel: a suggestion that waits, or what a reply says it kept (MOMO-US-115).
-  const openMemory = useCallback((id: string) => {
-    setMenuOpen(false);
-    setGuide(false);
-    setInspectorOpen(true);
-    setReveal({ id, at: Date.now() });
-  }, []);
+  const openMemory = useCallback(
+    (id: string) => {
+      if (pet) openChatPage();
+      setMenuOpen(false);
+      setGuide(false);
+      setInspectorOpen(true);
+      setReveal({ id, at: Date.now() });
+    },
+    [pet]
+  );
   const sidebar = useRef<HTMLElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   // Keep unsent text in this tab only. Account changes and data deletion clear it.
@@ -1124,6 +1168,10 @@ export default function Chat() {
   const hinting = useRef(false);
   const { thread } = useParams();
   const navigate = useNavigate();
+  function openChatPage() {
+    if (shell) shell.openChat();
+    else navigate(chatPath);
+  }
   useEffect(() => {
     const previous = document.title;
     document.title = `${uiText(language, 'chat')} · Momo`;
@@ -1317,7 +1365,28 @@ export default function Chat() {
     };
     return () => bus.close();
   }, [refresh]);
-  const current = thread ? account?.conversations.find(c => c.id === thread) : account?.conversations[0];
+  // The pet shows the newest conversation and has no list to go back to another. So it stays with one that has a call, a
+  // text not sent yet or an answer on its way, also when a phone or a device starts a newer one meanwhile.
+  const shown = useRef<string>(undefined);
+  const kept = !pet
+    ? undefined
+    : (account?.conversations.find(({ id }) => callThreads[id]) ??
+      account?.conversations.find(
+        ({ id }) => id === shown.current && (id in activeThreads || drafts[`${account.user}/${id}`])
+      ));
+  const current = thread ? account?.conversations.find(c => c.id === thread) : (kept ?? account?.conversations[0]);
+  shown.current = current?.id;
+  useEffect(() => {
+    if (!pet) return;
+    window.addEventListener('momo-hidden', stopVoice);
+    return () => window.removeEventListener('momo-hidden', stopVoice);
+  }, [pet, stopVoice]);
+  // Closed or not, these have to be seen: the login, why replies stopped, a notice to agree to, a call for help.
+  const urgent =
+    account === null ? 'login' : (account?.stopped ?? (account?.agreed === false ? 'agree' : current && act.notice));
+  useEffect(() => {
+    if (urgent) showTalk();
+  }, [urgent, showTalk]);
   // A question about this conversation does not outlive it, nor the login.
   const ask = useAsk(`${account?.user}/${current?.id}`);
   const activeSpeaker = account ? speakerFor(account.user, current?.id ?? '__new__') : undefined;
@@ -1351,7 +1420,7 @@ export default function Chat() {
         announceChange('onboarding');
       }
       const { id } = await api<{ id: string }>('/conversations', 'POST');
-      navigate(`${chatPath}/${id}`);
+      navigate(pet ? petPath : `${chatPath}/${id}`);
       bump(i => i + 1);
     } catch {
       notify.failed(uiText(language, 'createConversationFailed'));
@@ -1427,12 +1496,19 @@ export default function Chat() {
       await api('/logout', 'POST');
       announceChange();
       setReceipt(undefined);
-      navigate(chatPath);
+      navigate(pet ? petPath : chatPath);
       refresh();
     } catch {
       notify.failed(uiText(language, 'logoutFailed'));
     }
   }
+  // What the closed card would say about the microphone and about whose voice this is.
+  const signs = current
+    ? [
+        ...(act.call ? [callSigns(language)[act.call]] : []),
+        ...(act.player ? [uiText(language, 'syntheticVoice')] : [])
+      ]
+    : [];
   const profileSummary = (
     <>
       <img src="/momo.svg" width="38" height="38" alt="" />
@@ -1447,7 +1523,11 @@ export default function Chat() {
   );
   return (
     <>
-      <main className="shell chat-page">
+      <main
+        className="shell chat-page"
+        data-pet={pet ? (shell ? 'window' : 'page') : undefined}
+        data-closed={(pet && !talkOpen) || undefined}
+      >
         {receipt && <Progress receipt={receipt} close={() => setReceipt(undefined)} />}
         {error && <p role="alert">{uiText(language, error)}</p>}
         {account === undefined ? (
@@ -1596,6 +1676,18 @@ export default function Chat() {
                       <span>{uiText(language, 'memoryData')}</span>
                     </button>
                     {localChat && (
+                      <button
+                        onClick={() => {
+                          setMenuOpen(false);
+                          setGuide(false);
+                          navigate(petPath);
+                        }}
+                      >
+                        <Cat size={16} />
+                        {petCopy[language].entry}
+                      </button>
+                    )}
+                    {localChat && (
                       <button onClick={() => setDevicesOpen(true)}>
                         <MonitorSmartphone size={16} />
                         {devicesCopy[language].open}
@@ -1658,6 +1750,7 @@ export default function Chat() {
                 }}
                 deleteData={() => {
                   setProtectionOpen(false);
+                  if (pet) openChatPage();
                   setMenuOpen(false);
                   setInspectorOpen(true);
                 }}
@@ -1688,6 +1781,18 @@ export default function Chat() {
               />
             )}
             <section className="chat-center" aria-label={uiText(language, 'chat')}>
+              {pet && (
+                <div className="pet-bar">
+                  <b>{account.agent?.name ?? 'Momo'}</b>
+                  <button type="button" onClick={openChatPage}>
+                    <Maximize2 size={15} />
+                    {petCopy[language].chatPage}
+                  </button>
+                  <button type="button" aria-label={petCopy[language].close} onClick={() => setTalkOpen(false)}>
+                    <X size={17} />
+                  </button>
+                </div>
+              )}
               {account.agreed === false && (
                 <AgreeNotice
                   key={account.user}
@@ -1772,6 +1877,7 @@ export default function Chat() {
                     agreed={account.agreed !== false}
                     changedElsewhere={changedElsewhere}
                     canPlay={!!account.music}
+                    perform={pet ? perform : undefined}
                   />
                 );
               })}
@@ -1794,6 +1900,7 @@ export default function Chat() {
                     label: onboardingText(language, localChat).hint.open,
                     run: () => {
                       setMemoryHint(false);
+                      if (pet) openChatPage();
                       setInspectorOpen(true);
                     }
                   }}
@@ -1801,65 +1908,82 @@ export default function Chat() {
                 />
               )}
             </section>
-            <aside
-              id="memory-inspector"
-              className="memory-inspector"
-              data-open={inspectorOpen || undefined}
-              aria-label={language === 'zh-CN' ? '记忆与设计' : 'Memory and design'}
-            >
-              <div className="inspector-block design-block">
-                <div className="inspector-heading">
-                  <h2>{language === 'zh-CN' ? '智能体设定' : 'Agent profile'}</h2>
-                  <GuideHelpButton target={{ section: 'modes' }} openGuide={openGuide} />
-                  <button
-                    className="inspector-close"
-                    type="button"
-                    aria-label={language === 'zh-CN' ? '关闭记忆与设计' : 'Close memory and design'}
-                    onClick={() => {
-                      setInspectorOpen(false);
-                      toggle.current?.focus();
-                    }}
-                  >
-                    <X size={19} />
-                  </button>
+            {!pet && (
+              <aside
+                id="memory-inspector"
+                className="memory-inspector"
+                data-open={inspectorOpen || undefined}
+                aria-label={language === 'zh-CN' ? '记忆与设计' : 'Memory and design'}
+              >
+                <div className="inspector-block design-block">
+                  <div className="inspector-heading">
+                    <h2>{language === 'zh-CN' ? '智能体设定' : 'Agent profile'}</h2>
+                    <GuideHelpButton target={{ section: 'modes' }} openGuide={openGuide} />
+                    <button
+                      className="inspector-close"
+                      type="button"
+                      aria-label={language === 'zh-CN' ? '关闭记忆与设计' : 'Close memory and design'}
+                      onClick={() => {
+                        setInspectorOpen(false);
+                        toggle.current?.focus();
+                      }}
+                    >
+                      <X size={19} />
+                    </button>
+                  </div>
+                  {account.agent ? (
+                    <button className="design-profile" type="button" onClick={openAgent}>
+                      {profileSummary}
+                      <Pencil size={15} />
+                    </button>
+                  ) : (
+                    <div className="design-profile">{profileSummary}</div>
+                  )}
                 </div>
-                {account.agent ? (
-                  <button className="design-profile" type="button" onClick={openAgent}>
-                    {profileSummary}
-                    <Pencil size={15} />
-                  </button>
-                ) : (
-                  <div className="design-profile">{profileSummary}</div>
-                )}
-              </div>
-              <div className="inspector-block memory-block">
-                <MemoryPanel
-                  key={`${account.user}/${memoryRevision}`}
-                  user={account.user}
-                  openGuide={openGuide}
-                  onPending={setPending}
-                  speakerModel={speakerModel}
-                  speakerPersonRemoved={personId => {
-                    for (const speaker of speakerStore.values()) speaker.removeIdentityPerson(personId);
-                    refreshSpeaker(value => value + 1);
-                  }}
-                  deleted={(receipt, scope) => {
-                    announceChange();
-                    setReceipt(receipt);
-                    if (scope.key === 'all') {
-                      clearRest();
-                      refresh();
-                      return;
-                    }
-                    if (scope.key === 'people' && scope.item) {
-                      for (const speaker of speakerStore.values()) speaker.removeIdentityPerson(scope.item);
+                <div className="inspector-block memory-block">
+                  <MemoryPanel
+                    key={`${account.user}/${memoryRevision}`}
+                    user={account.user}
+                    openGuide={openGuide}
+                    onPending={setPending}
+                    speakerModel={speakerModel}
+                    speakerPersonRemoved={personId => {
+                      for (const speaker of speakerStore.values()) speaker.removeIdentityPerson(personId);
                       refreshSpeaker(value => value + 1);
-                    }
-                  }}
-                />
-              </div>
-            </aside>
+                    }}
+                    deleted={(receipt, scope) => {
+                      announceChange();
+                      setReceipt(receipt);
+                      if (scope.key === 'all') {
+                        clearRest();
+                        refresh();
+                        return;
+                      }
+                      if (scope.key === 'people' && scope.item) {
+                        for (const speaker of speakerStore.values()) speaker.removeIdentityPerson(scope.item);
+                        refreshSpeaker(value => value + 1);
+                      }
+                    }}
+                  />
+                </div>
+              </aside>
+            )}
           </div>
+        )}
+        {pet && !talkOpen && signs.length > 0 && (
+          <button type="button" className="pet-sign" data-call={current && act.call} onClick={() => setTalkOpen(true)}>
+            {signs.join(' · ')}
+          </button>
+        )}
+        {pet && (
+          <Pet
+            state={current ? act.state : { doing: 'idle', tone: account?.stopped && 'gentle' }}
+            ready={current ? act.ready : account !== undefined}
+            player={act.player}
+            open={talkOpen}
+            label={petCopy[language].cat(account?.agent?.name ?? 'Momo')}
+            poke={() => setTalkOpen(!talkOpen)}
+          />
         )}
       </main>
       <Overlays />

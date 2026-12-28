@@ -1122,7 +1122,7 @@ function SpeakerVerificationPanel({
 export function useSpeech(allowed: boolean) {
   const language = useUiLanguage();
   const text = copy[language];
-  const [playing, setPlaying] = useState<{ reply: string; narration?: HTMLAudioElement }>();
+  const [playing, setPlaying] = useState<{ reply: string; audio: HTMLAudioElement; narration?: HTMLAudioElement }>();
   const current = useRef<{ audio: HTMLAudioElement; id?: string } | undefined>(undefined);
   function stop() {
     const play = current.current;
@@ -1143,7 +1143,7 @@ export function useSpeech(allowed: boolean) {
     stop();
     const audio = new Audio();
     // Only the first, automatic reading should reveal text. Replays keep the full transcript.
-    setPlaying({ reply, narration: sentAt === undefined ? undefined : audio });
+    setPlaying({ reply, audio, narration: sentAt === undefined ? undefined : audio });
     const play: { audio: HTMLAudioElement; id?: string } = { audio };
     current.current = play;
     const fail = () => {
@@ -1189,6 +1189,8 @@ export function useSpeech(allowed: boolean) {
   return {
     playing: playing?.reply,
     narration: playing?.narration,
+    // For the pet's mouth (MOMO-US-608).
+    player: playing?.audio,
     speak,
     stop
   };

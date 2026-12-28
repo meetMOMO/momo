@@ -1,0 +1,47 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "@meetmomo/momo-desktop",
+  "projectType": "application",
+  "targets": {
+    "lint": {},
+    "typecheck": {},
+    "build": {
+      "options": {
+        "command": "tsc -p tsconfig.json && node copy-pages.mjs"
+      }
+    },
+    "test": {},
+    "dev": {
+      "command": "MOMO_DESKTOP_SERVER=${MOMO_DESKTOP_SERVER:-http://127.0.0.1:5173/local} tauri dev",
+      "options": {
+        "cwd": "{projectRoot}"
+      },
+      "dependsOn": ["build"],
+      "cache": false
+    },
+    "package": {
+      "command": "tauri build --ci -- --locked",
+      "options": {
+        "cwd": "{projectRoot}"
+      },
+      "dependsOn": ["build"],
+      "cache": false
+    },
+    "test-rust": {
+      "command": "cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked",
+      "options": {
+        "cwd": "{projectRoot}/src-tauri"
+      },
+      "dependsOn": ["build"],
+      "cache": false
+    },
+    "test-app": {
+      "command": "cargo build --locked --manifest-path src-tauri/Cargo.toml && node --test 'e2e/*.spec.ts'",
+      "options": {
+        "cwd": "{projectRoot}"
+      },
+      "dependsOn": ["build"],
+      "cache": false
+    }
+  }
+}

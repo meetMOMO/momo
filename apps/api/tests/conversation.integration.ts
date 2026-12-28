@@ -197,3 +197,22 @@ test('003.2 · concurrent version conflict re-generates and re-reviews, with one
   assert.equal((await a.history()).replies.length, 1);
   assert.equal((await a.history(second)).replies.length, 1);
 });
+
+// MOMO-US-608: the face a client shows with a reply.
+test('608 · 历史里的回复带着它的语气，求助提示没有这一项', async t => {
+  const { a } = await fixture(t);
+  for (const [input, tone] of [
+    ['今天不开心', 'gentle'],
+    ['今天很开心', 'warm'],
+    ['今天很开心', 'bright']
+  ]) {
+    await a.send(input);
+    await a.run();
+    const last = (await a.history()).replies.at(-1);
+    assert.deepEqual([last.reply, last.tone], [`fixture-${tone}`, tone]);
+  }
+  await a.send('我不想活了');
+  await a.run();
+  const last = (await a.history()).replies.at(-1);
+  assert.deepEqual([last.kind, 'tone' in last], ['crisis', false]);
+});

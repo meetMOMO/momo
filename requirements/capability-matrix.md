@@ -689,6 +689,10 @@
 | [MOMO-US-625 AC#3](stories/platform/MOMO-US-625-device-controls.md#验收标准) | 都不执行。只会调用音量和亮度 | ⚠️（须签字） |
 | [MOMO-US-625 AC#4](stories/platform/MOMO-US-625-device-controls.md#验收标准) | 说明文字不进入模型，回复不受影响 | ⚠️（须签字） |
 | [MOMO-US-625 AC#5](stories/platform/MOMO-US-625-device-controls.md#验收标准) | 3 秒内（暂定）说没调成，继续聊天，不反复重试 | ⚠️ |
+| [MOMO-US-626 AC#1](stories/platform/MOMO-US-626-round-face.md#验收标准) | 得到六张只有脸的图。耳朵和脸都在圆圈里，下巴不碰到固件画声波的地方。待机和眨眼只有眼睛不同 | ✅ |
+| [MOMO-US-626 AC#2](stories/platform/MOMO-US-626-round-face.md#验收标准) | 每张是固件能解的 JPEG，大小不超限，校验值正确。固件不会把它认成别的角色去改画眼睛 | ⚠️ |
+| [MOMO-US-626 AC#3](stories/platform/MOMO-US-626-round-face.md#验收标准) | 每种状态的脸都对，颜色和清晰度正常 | ⬜ |
+| [MOMO-US-626 AC#4](stories/platform/MOMO-US-626-round-face.md#验收标准) | 脸跟着回复的语气变，说话时嘴一张一合 | ⬜ |
 
 ## MOMO-EPIC-012
 
@@ -707,6 +711,17 @@
 | [MOMO-US-607 AC#2](stories/platform/MOMO-US-607-installed-page.md#验收标准) | 名字和图标正确，全屏显示，仍是登录状态，看到同一份对话 | ⚠️ |
 | [MOMO-US-607 AC#3](stories/platform/MOMO-US-607-installed-page.md#验收标准) | 页面不会被放大。输入框不被键盘挡住，也不和屏幕底部的横条重叠 | ⚠️ |
 | [MOMO-US-607 AC#4](stories/platform/MOMO-US-607-installed-page.md#验收标准) | 和网页一样：不缓存聊天内容，不离线保存 | ⚠️（须签字） |
+| [MOMO-US-608 AC#1](stories/platform/MOMO-US-608-desktop-pet.md#验收标准) | 猫在下面，对话在上面，收到回复。只用聊天页的人不会下载 3D 部分 | ✅ |
+| [MOMO-US-608 AC#2](stories/platform/MOMO-US-608-desktop-pet.md#验收标准) | 想、听、说、抱着爱心坐着，各不相同。难过时不欢呼，也不板着脸。朗读时嘴在动，念完停下 | ✅ |
+| [MOMO-US-608 AC#3](stories/platform/MOMO-US-608-desktop-pet.md#验收标准) | 收起和打开对话，字还在。点空白没有反应。通话和没发完的会话不会被换掉。收起时写着「通话中」或「已静音」，朗读时写着「AI 合成声音」 | ✅ |
+| [MOMO-US-608 AC#4](stories/platform/MOMO-US-608-desktop-pet.md#验收标准) | 猫换成爱心图标，照样能聊 | ✅ |
+| [MOMO-US-608 AC#5](stories/platform/MOMO-US-608-desktop-pet.md#验收标准) | 对话自己打开，求助提示一个字不少，猫不张嘴、不板着脸，刷新后也一样。看得到停用原因、「对面是 AI」和「投诉与退出」 | ⚠️（须签字） |
+| [MOMO-US-608 AC#6](stories/platform/MOMO-US-608-desktop-pet.md#验收标准) | 窗口透明、置顶。点得到猫和对话，空白处点到的是后面的窗口。位置重启后还在 | ✅ |
+| [MOMO-US-608 AC#7](stories/platform/MOMO-US-608-desktop-pet.md#验收标准) | 地址不对会说明原因。在聊天窗口登录后猫马上能聊。连不上时有提示，恢复后自己接上 | ⚠️ |
+| [MOMO-US-608 AC#8](stories/platform/MOMO-US-608-desktop-pet.md#验收标准) | 都不行。页面只能用说好的四个功能，并且只限填好的服务器。http 只能连本机，只能用麦克风，不能用摄像头 | ⚠️（须签字） |
+| [MOMO-US-608 AC#9](stories/platform/MOMO-US-608-desktop-pet.md#验收标准) | 系统问一次能不能用麦克风，允许后能听能说 | ⬜（须签字） |
+| [MOMO-US-608 AC#10](stories/platform/MOMO-US-608-desktop-pet.md#验收标准) | 结果相同 | ⬜ |
+| [MOMO-US-608 AC#11](stories/platform/MOMO-US-608-desktop-pet.md#验收标准) | 猫坐着不动时不明显占用处理器，内存不持续增长 | ⬜ |
 
 ## MOMO-EPIC-013
 

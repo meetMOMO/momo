@@ -25,3 +25,8 @@ apps/mobile/expo-env.d.ts
 # Swift
 .build/
 xcuserdata/
+# Rust, for apps/desktop
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/gen/
+# Pictures for the round display, from scripts/pet-faces.mjs
+dist-faces/

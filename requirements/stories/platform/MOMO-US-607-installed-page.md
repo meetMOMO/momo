@@ -5,7 +5,7 @@ status: In Review
 priority: Medium
 epic: MOMO-EPIC-012
 created: 2026-12-25
-updated: 2026-12-25
+updated: 2026-12-27
 tags: [web, desktop, ios]
 dependsOn: [MOMO-US-401]
 signoff: [4]
@@ -19,7 +19,7 @@ signoff: [4]
 
 只有[服务器版网页](../server/MOMO-US-401-server-profile.md)能装，功能和网页完全相同。电脑用 Chrome 或 Edge 安装，Mac 上也可以用 Safari 的「添加到程序坞」。iPhone 用 Safari 的「添加到主屏幕」。
 
-不做 Electron 等外壳，也不上架。没有推送，不能离线聊天。安装要求网址是 https，证书有效。
+这条故事不做外壳，也不上架。要透明、置顶的窗口，见[桌面宠物 608](MOMO-US-608-desktop-pet.md)。没有推送，不能离线聊天。安装要求网址是 https，证书有效。
 
 ## 验收标准
 

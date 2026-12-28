@@ -4,6 +4,8 @@ import { serverBuild } from './server-build';
 // personal chat, under its own page path.
 export const localChat = serverBuild || /^\/local(?:\/|$)/.test(window.location.pathname);
 export const chatPath = serverBuild ? '/c' : localChat ? '/local' : '/chat';
+// The same chat with the desktop pet (MOMO-US-608).
+export const petPath = serverBuild ? '/pet' : '/local/pet';
 export const chatApi = localChat ? '/api/local' : '/api/chat';
 export const accountChannel = localChat ? 'momo-local-account' : 'momo-account';
 

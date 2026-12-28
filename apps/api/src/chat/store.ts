@@ -21,7 +21,7 @@ import {
   type Screening,
   type Vad
 } from '@meetmomo/momo-core';
-import type { AccessError, ClientType, RegisterError } from '@meetmomo/momo-contract';
+import type { AccessError, ClientType, RegisterError, Reply } from '@meetmomo/momo-contract';
 
 // `until`: a server login ends then, however much it is used (MOMO-US-401). `refresh`: a phone's login, and which of its
 // token pairs was shown (MOMO-US-601).
@@ -274,16 +274,19 @@ export async function read(
     cursor: number;
     memory_version: number;
     used_keys: string[];
+    reply_tone: Reply['tone'] | null;
   }>(sql`
-    select reply_id,client_message_id,input,reply,kind,cursor,memory_version,used_keys from turns where conversation_id=${conversationId}
+    select reply_id,client_message_id,input,reply,kind,cursor,memory_version,used_keys,reply_tone from turns where conversation_id=${conversationId}
     and state='committed' and removed_at is null and cursor>${after} order by cursor limit 100`);
   // MOMO-US-114: a message with a kind of information that is never kept, sent while long-term memory is on, carries
   // `unsaved` so the page can say so once. Worked out from the message on every read. Nothing about it is stored.
   const replies = {
-    rows: rows.rows.map(({ memory_version, used_keys, ...row }) => {
+    rows: rows.rows.map(({ memory_version, used_keys, reply_tone, ...row }) => {
       const noted = used_keys.flatMap(key => (key.startsWith('noted:') ? [key.slice('noted:'.length)] : []));
       return {
         ...row,
+        // MOMO-US-608: the face that goes with it.
+        ...(reply_tone ? { tone: reply_tone } : {}),
         ...(account.memory &&
         memory_version === account.memory_version &&
         row.kind === 'normal' &&

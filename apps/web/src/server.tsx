@@ -14,6 +14,7 @@ createRoot(document.getElementById('root')!).render(
       {['/', '/c', '/c/:thread'].map(path => (
         <Route key={path} path={path} element={<Chat />} />
       ))}
+      <Route path="/pet" element={<Chat pet />} />
       <Route path="*" element={<NotFound />} />
     </Routes>
   </BrowserRouter>

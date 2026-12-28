@@ -1,0 +1,38 @@
+name: Desktop
+# Compiles the desktop window of the pet (MOMO-US-608) and runs its Rust tests. `pnpm test-all` only builds the TypeScript
+# in it. Nothing is signed, so nothing from here can be handed out.
+on:
+  pull_request:
+    paths:
+      - apps/desktop/**
+      - package.json
+      - pnpm-lock.yaml
+      - .github/actions/**
+      - .github/workflows/desktop.yml
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  NX_DAEMON: 'false'
+  NX_NO_CLOUD: 'true'
+
+jobs:
+  build:
+    # Windows was put off, see D-43 in requirements/decisions.md.
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm nx run @meetmomo/momo-desktop:test-rust
+      - run: pnpm nx run @meetmomo/momo-desktop:package
