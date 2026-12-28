@@ -35,7 +35,7 @@
     "test-affected": "pnpm run checks && nx affected -t lint typecheck test build",
     "checks": "nx run-many -t check-workspace audit-action-pins test-scripts audit-requirements audit-openapi check-format",
     "test-all": "nx run-many -t check-workspace audit-action-pins test-scripts audit-requirements audit-openapi check-format lint typecheck test build --output-style=static",
-    "dev": "nx dev @meetmomo/momo --output-style=stream",
+    "dev": "nx dev @meetmomo/momo --output-style=tui",
     "dev:up": "docker compose -f compose.yaml -f compose.local.yaml build api && docker compose -f compose.yaml -f compose.local.yaml up -d --wait",
     "dev:up:text": "node scripts/text-batch.mjs up",
     "dev:text:check": "node scripts/text-batch.mjs check",

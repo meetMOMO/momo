@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:tls';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -224,9 +224,13 @@ MOMO_ASR_BASE_URL=
     '/api/probe',
     '/api/chat/conversations',
     '/index.html',
-    '/review/labels.html'
+    '/review/labels.html',
+    '/download/.gitignore'
   ])
     assert.equal((await call(path)).status, 404, path);
+  // The image holds the Mac app only if one was built before it, as scripts/server-image.mjs does.
+  const installer = existsSync(join(root, 'apps/desktop/installer/Momo.dmg'));
+  assert.equal((await call('/download/Momo.dmg')).status, installer ? 200 : 404);
   for (const service of ['postgres', 'worker', 'admin', 'web'])
     assert.doesNotMatch(compose('exec', '-T', service, 'env'), /stand-in-key|MOMO_SESSION_KEY=./, service);
   assert.doesNotMatch(compose('exec', '-T', 'api', 'env'), /MOMO_DB_ADMIN_PASSWORD|MOMO_BACKUP_KEY/);

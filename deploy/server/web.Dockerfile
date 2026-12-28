@@ -24,4 +24,6 @@ FROM caddy:2.11.9-alpine
 COPY deploy/server/Caddyfile deploy/server/certificate-*.caddy deploy/server/console-*.caddy deploy/server/web.sh /etc/caddy/
 COPY --from=page /momo/apps/web/dist-server /srv
 COPY --from=page /momo/apps/admin/dist /srv-admin
+# The Mac app of the same release (MOMO-US-608). Empty when the image was built without one.
+COPY apps/desktop/installer/ /srv/download/
 CMD ["/etc/caddy/web.sh"]

@@ -15,7 +15,7 @@ Momo 要在跨天对话中记得用户的近况，接受更正，也能按要求
 ```bash
 # Node.js 26，pnpm 版本见 package.json 的 packageManager
 pnpm install --frozen-lockfile
-pnpm nx dev momo  # 也可以用 pnpm dev。需要 Docker Compose，服务就绪后自动打开调试面板
+pnpm dev         # 终端界面，每个服务一栏。需要 Docker Compose，服务就绪后自动打开调试面板
 # 以下命令在另一个终端运行
 pnpm dev:check   # 合成请求、后台消费和数据库隔离
 pnpm test-all    # 工作区检查、构建和单元测试
@@ -23,7 +23,7 @@ pnpm test-all    # 工作区检查、构建和单元测试
 
 - 打开[聊天页](http://127.0.0.1:5173/local)，查看当前模型。两种模型都可用时，可在登录、欢迎或聊天页切换，草稿会保留。首次使用时创建本机账号并设置至少 8 位口令，点击「开始聊天」。长期记忆默认关闭，可在「记忆与数据」中开启。同一页还有「身边的人」和「生活习惯」两个试验开关（默认关闭），确认过的内容汇总在「关于我」。[聊天模型说明](scripts/README.md#聊天模型切换)包括模型准备、登录、故障排查和实测命令。
 - 开启长期记忆和「身边的人」后，直接说「爸爸最喜欢的颜色是蓝色」或「我妈喜欢绿色」，即使没配置抽取模型，也会出现待确认的人物资料。在「记忆与数据」确认爸爸的颜色后，可以新开会话问「我爸喜欢什么颜色」。提取其他人物关系和生活习惯仍需配置 `MOMO_EXTRACT_MODEL`。
-- [本地调试面板](http://127.0.0.1:4872/)集中显示服务和迁移状态，可运行一次合成请求，打开[模拟聊天](http://127.0.0.1:5173/chat)、[本地站点检测](http://127.0.0.1:5173/)和 [Cloudflare 本地预览](http://127.0.0.1:8788/cloudflare)。VS Code 也可按 F5 启动，见[本地联调](scripts/README.md#本地联调)。
+- [本地调试面板](http://127.0.0.1:4872/)集中显示服务和迁移状态，可运行一次合成请求，打开[模拟聊天](http://127.0.0.1:5173/chat)、[桌面宠物](http://127.0.0.1:5173/local/pet)、[本地站点检测](http://127.0.0.1:5173/)和 [Cloudflare 本地预览](http://127.0.0.1:8788/cloudflare)。VS Code 也可按 F5 启动，见[本地联调](scripts/README.md#本地联调)。
 - [开发与脚本索引](scripts/README.md)说明单项目运行、依赖图、增量检查和添加项目的方法。
 - [需求管理](requirements/README.md)提供[故事进度](requirements/status-overview.md)、[逐项验收](requirements/capability-matrix.md)和[交付路线图](requirements/roadmap.md)。改动故事后运行 `pnpm audit:requirements:update`，提交前用 `pnpm audit:requirements` 校验。
 - [部署规划与评审](requirements/plans/deployment.md)列出首轮部署范围、已复现的问题、候选服务和待测参数。

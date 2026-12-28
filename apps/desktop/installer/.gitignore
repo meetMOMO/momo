@@ -1,0 +1,3 @@
+# The Mac installer lands here for a release, see scripts/server-image.mjs. It is never committed.
+*
+!.gitignore

@@ -1,15 +1,18 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { createServer, get } from 'node:http';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { readJson } from '../workspace.mjs';
 import { address, backends, host, pages, panelUrl, web } from './config.mjs';
 import { dashboard } from './dashboard.mjs';
 import { startOllama } from './ollama.mjs';
 import { available, reuseSite } from './ports.mjs';
 import { checkHttp, checkModel, containers } from './services.mjs';
-import { openDashboard, serve, waitForServices } from './start.mjs';
+import { serve } from './site.mjs';
+import { openDashboard, waitForServices } from './start.mjs';
 
 async function listen(t, server) {
   server.listen(0, host);
@@ -25,13 +28,25 @@ test('Nx、编辑器和调试面板使用同一启动入口与端口', () => {
   assert.equal(dev.cache, false);
   assert.equal(dev.readyWhen.url, panelUrl);
   assert.equal(targets['dev-stack'].options.env.COMPOSE_PROJECT_NAME, 'momo');
-  assert.ok(readJson('package.json').scripts.dev.startsWith(`nx dev ${name}`));
+  assert.equal(readJson('package.json').scripts.dev, `nx dev ${name} --output-style=tui`);
+  // Each service is its own task, so the terminal UI shows it in its own pane.
+  for (const service of ['dev-web', 'dev-pages', 'dev-models']) {
+    assert.ok(dev.dependsOn.includes(service));
+    assert.equal(targets[service].continuous, true);
+    assert.equal(targets[service].cache, false);
+  }
   const [launch, chat, personal] = readJson('.vscode/launch.json').configurations;
   assert.equal(new RegExp(launch.serverReadyAction.pattern).exec(`Momo 本地调试面板已就绪 ${panelUrl}`)[1], panelUrl);
   assert.equal(chat.url, `${address(web)}/chat`);
   assert.equal(personal.url, `${address(web)}/local`);
   const html = readFileSync(new URL('dashboard.html', import.meta.url), 'utf8');
-  for (const link of [chat.url, personal.url, address(web) + web.path, address(pages) + pages.path])
+  for (const link of [
+    chat.url,
+    personal.url,
+    `${personal.url}/pet`,
+    address(web) + web.path,
+    address(pages) + pages.path
+  ])
     assert.ok(html.includes(`href="${link}"`));
 });
 
@@ -111,6 +126,26 @@ test('服务及迁移全部就绪才放行，失败和取消可退出', async ()
   await wait();
   controller.abort(new Error('服务退出'));
   await assert.rejects(wait(), /服务退出/);
+});
+
+test('没有子进程的任务留到被停止才退出，失败的任务立即报错退出', async () => {
+  const run = body => {
+    const helper = new URL('task.mjs', import.meta.url).href;
+    const code = `import { hold } from '${helper}'; await hold(async () => { ${body} });`;
+    return spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: ['ignore', 'pipe', 'pipe'] });
+  };
+
+  const idle = run("console.log('held');");
+  await once(idle.stdout, 'data');
+  await delay(200);
+  assert.equal(idle.exitCode, null);
+  idle.kill('SIGTERM');
+  assert.deepEqual(await once(idle, 'exit'), [0, null]);
+
+  const failed = run("throw new Error('端口已被占用');");
+  const [message, exit] = await Promise.all([once(failed.stderr, 'data'), once(failed, 'exit')]);
+  assert.match(String(message[0]), /端口已被占用/);
+  assert.deepEqual(exit, [1, null]);
 });
 
 test('自动打开能关闭，开启时仅打开本机面板一次', async () => {

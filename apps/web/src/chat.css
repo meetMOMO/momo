@@ -226,6 +226,12 @@
   font-weight: 400;
   margin-left: auto;
 }
+.thread-title > b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .thread-body {
   overflow-y: auto;
 }
@@ -686,8 +692,7 @@
   }
 }
 @media (max-width: 380px) {
-  .thread-title .agent-name {
-    gap: 5px;
+  .thread-title b {
     font-size: 17px;
   }
   .composer-tools {
@@ -1212,7 +1217,6 @@
     padding: 20px;
   }
 }
-.agent-name,
 .agent-heading,
 .agent-actions,
 .reset-agent {
@@ -1220,23 +1224,11 @@
   align-items: center;
   gap: 10px;
 }
-.agent-name,
-.agent-name b {
-  min-width: 0;
-}
-.agent-name b {
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  overflow: hidden;
-}
-.agent-name svg,
 .agent-heading button,
 .reset-agent {
   color: var(--muted);
   flex-shrink: 0;
 }
-.agent-name:hover,
-.agent-name:hover svg,
 .agent-heading button:hover,
 .reset-agent:hover {
   color: var(--primary);
@@ -2063,15 +2055,6 @@ div.agent-preference {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.chat-frame .sidebar-agent .agent-name {
-  width: auto;
-  justify-content: flex-start;
-  padding: 8px 0;
-  color: var(--ink);
-}
-.sidebar-agent .agent-name b {
-  max-width: 135px;
-}
 .sidebar-annotation {
   flex: none;
   color: var(--primary);
@@ -2106,6 +2089,23 @@ div.agent-preference {
   justify-content: center;
   width: 100%;
   min-height: 38px;
+}
+/* The way to the desktop pet (MOMO-US-608), where it is seen without looking for it. */
+.chat-frame > .chat-sidebar .pet-entry {
+  flex: none;
+  justify-content: center;
+  width: 100%;
+  min-height: 38px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 550;
+}
+.chat-frame > .chat-sidebar .pet-entry:hover {
+  border-color: var(--primary);
+  color: var(--primary);
 }
 .chat-frame > .chat-sidebar .chat-menu {
   display: flex;
@@ -2238,9 +2238,6 @@ div.agent-preference {
   font-size: 15px;
   text-align: left;
 }
-button.design-profile:hover {
-  border-color: var(--accent);
-}
 .design-profile span {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -2256,10 +2253,6 @@ button.design-profile:hover {
 .design-profile small {
   color: var(--muted);
   font-size: 13px;
-}
-.design-profile > svg {
-  flex: none;
-  color: var(--muted);
 }
 .memory-block {
   padding: 0;

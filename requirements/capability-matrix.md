@@ -722,6 +722,7 @@
 | [MOMO-US-608 AC#9](stories/platform/MOMO-US-608-desktop-pet.md#验收标准) | 系统问一次能不能用麦克风，允许后能听能说 | ⬜（须签字） |
 | [MOMO-US-608 AC#10](stories/platform/MOMO-US-608-desktop-pet.md#验收标准) | 结果相同 | ⬜ |
 | [MOMO-US-608 AC#11](stories/platform/MOMO-US-608-desktop-pet.md#验收标准) | 猫坐着不动时不明显占用处理器，内存不持续增长 | ⬜ |
+| [MOMO-US-608 AC#12](stories/platform/MOMO-US-608-desktop-pet.md#验收标准) | 能从这台服务器下载 Mac 版，帮助里写着安装步骤和要填的网址。没有安装包时不给打不开的链接，桌面窗口里不出现 | ⚠️ |
 
 ## MOMO-EPIC-013
 

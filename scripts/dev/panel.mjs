@@ -112,6 +112,7 @@ run.onclick = async () => {
 
 for (const [name, command] of [
   ['启动环境', 'pnpm dev'],
+  ['桌宠 App', 'pnpm nx dev @meetmomo/momo-desktop'],
   ['检查隔离', 'pnpm dev:check'],
   ['查看队列', 'pnpm queue:status'],
   ['查看日志', 'docker compose logs -f api worker'],

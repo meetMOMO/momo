@@ -6,7 +6,7 @@
 
 ## 未完成需求
 
-共 87 条未完成故事 · ⬜ 未验收 77 项 AC · ⚠️ 待复核 398 项 AC · 两者中待具名签字 386 项
+共 87 条未完成故事 · ⬜ 未验收 77 项 AC · ⚠️ 待复核 399 项 AC · 两者中待具名签字 386 项
 
 | 阶段 | 条数 | 故事编号（括号内为尚未完成的直接前置） |
 | --- | --- | --- |
@@ -196,7 +196,7 @@
 | --- | --- | --- | --- | --- | --- |
 | [MOMO-US-606 在 Apple Watch 上说一句，看到和听到回复](stories/platform/MOMO-US-606-watch-chat.md) | Medium | Deferred | 0/7 | MOMO-US-601、MOMO-US-602、MOMO-US-604、还没在真手表上看过，第一批只用网页。第 3 阶段选了手机，并且手机通过真机验收后恢复 | 2026-12-27 |
 | [MOMO-US-607 把网页装成电脑和手机上的 App](stories/platform/MOMO-US-607-installed-page.md) | Medium | In Review | 0/4 | MOMO-US-401 | 2026-12-27 |
-| [MOMO-US-608 让 Momo 变成一只猫，在网页和电脑桌面上陪着说话](stories/platform/MOMO-US-608-desktop-pet.md) | Medium | In Review | 5/11 | MOMO-US-401 | 2026-12-27 |
+| [MOMO-US-608 让 Momo 变成一只猫，在网页和电脑桌面上陪着说话](stories/platform/MOMO-US-608-desktop-pet.md) | Medium | In Review | 5/12 | MOMO-US-401 | 2026-12-28 |
 
 ## MOMO-EPIC-013
 

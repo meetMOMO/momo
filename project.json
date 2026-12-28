@@ -9,9 +9,27 @@
       "dependsOn": ["dev-ports"],
       "cache": false
     },
+    "dev-web": {
+      "command": "node scripts/dev/site.mjs web",
+      "dependsOn": ["dev-stack", { "projects": ["@meetmomo/momo-web"], "target": "build" }],
+      "cache": false,
+      "continuous": true
+    },
+    "dev-pages": {
+      "command": "node scripts/dev/site.mjs pages",
+      "dependsOn": ["dev-stack", { "projects": ["@meetmomo/momo-web"], "target": "build" }],
+      "cache": false,
+      "continuous": true
+    },
+    "dev-models": {
+      "command": "node scripts/dev/models.mjs",
+      "dependsOn": ["dev-stack"],
+      "cache": false,
+      "continuous": true
+    },
     "dev": {
       "command": "node scripts/dev/start.mjs",
-      "dependsOn": ["dev-stack", { "projects": ["@meetmomo/momo-web"], "target": "build" }],
+      "dependsOn": ["dev-web", "dev-pages", "dev-models"],
       "cache": false,
       "continuous": true,
       "readyWhen": { "url": "http://127.0.0.1:4872/" }

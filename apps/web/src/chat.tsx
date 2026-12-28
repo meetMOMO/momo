@@ -33,6 +33,7 @@ import { SignupForm, useSignup } from './signup';
 import { SpeakerVerifier } from './speaker-verification';
 import { removeSpeakerIdentityConversation } from './speaker-storage';
 import { petCopy } from './pet/copy';
+import { DesktopApp } from './pet/desktop-app';
 import { Pet } from './pet/pet';
 import type { PetState } from './pet/moods';
 import { shell } from './pet/shell';
@@ -51,7 +52,6 @@ import {
   Maximize2,
   Menu,
   MessageCircle,
-  Pencil,
   Phone,
   Plus,
   Settings2,
@@ -342,7 +342,6 @@ function Transcript({
   speakerModel,
   models,
   agent,
-  edit,
   language,
   guide,
   setGuide,
@@ -377,7 +376,6 @@ function Transcript({
   speakerModel?: SpeakerModel;
   models: ModelSelection;
   agent?: Agent;
-  edit: () => void;
   language: UiLanguage;
   guide: boolean;
   setGuide: (open: boolean) => void;
@@ -854,18 +852,7 @@ function Transcript({
       <div className="thread-body" style={visible ? undefined : { display: 'none' }}>
         <div className="thread-title">
           <img src="/momo.svg" width="25" alt="" />
-          {agent ? (
-            <button
-              className="agent-name"
-              onClick={edit}
-              aria-label={uiText(language, 'editAgent', { name: agent.name })}
-            >
-              <b>{agent.name}</b>
-              <Pencil size={14} />
-            </button>
-          ) : (
-            'Momo'
-          )}
+          <b>{agent?.name ?? 'Momo'}</b>
           {!localChat ? (
             <span>{uiText(language, 'simulated')}</span>
           ) : (
@@ -1528,6 +1515,7 @@ export default function Chat({ pet = false }: { pet?: boolean }) {
         data-pet={pet ? (shell ? 'window' : 'page') : undefined}
         data-closed={(pet && !talkOpen) || undefined}
       >
+        {pet && !shell && <DesktopApp language={language} />}
         {receipt && <Progress receipt={receipt} close={() => setReceipt(undefined)} />}
         {error && <p role="alert">{uiText(language, error)}</p>}
         {account === undefined ? (
@@ -1547,18 +1535,7 @@ export default function Chat({ pet = false }: { pet?: boolean }) {
               <div className="sidebar-topline">
                 <div className="sidebar-agent">
                   <img src="/momo.svg" width="34" height="34" alt="" />
-                  {account.agent ? (
-                    <button
-                      className="agent-name"
-                      onClick={openAgent}
-                      aria-label={uiText(language, 'editAgent', { name: account.agent!.name })}
-                    >
-                      <b>{account.agent.name}</b>
-                      <Pencil size={14} />
-                    </button>
-                  ) : (
-                    <b>Momo</b>
-                  )}
+                  <b>{account.agent?.name ?? 'Momo'}</b>
                 </div>
                 {!serverBuild && (
                   <a
@@ -1602,6 +1579,19 @@ export default function Chat({ pet = false }: { pet?: boolean }) {
                   {creating ? <LoaderCircle size={18} className="chat-spinner" /> : <Plus size={18} />}
                   <span>{uiText(language, 'newConversation')}</span>
                 </button>
+                {localChat && (
+                  <button
+                    className="pet-entry"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setGuide(false);
+                      navigate(petPath);
+                    }}
+                  >
+                    <Cat size={17} />
+                    {petCopy[language].entry}
+                  </button>
+                )}
                 <div className="chat-menu">
                   <nav aria-label={uiText(language, 'conversations')}>
                     {account.conversations.map((item, i) => (
@@ -1675,18 +1665,6 @@ export default function Chat({ pet = false }: { pet?: boolean }) {
                       <Brain size={16} />
                       <span>{uiText(language, 'memoryData')}</span>
                     </button>
-                    {localChat && (
-                      <button
-                        onClick={() => {
-                          setMenuOpen(false);
-                          setGuide(false);
-                          navigate(petPath);
-                        }}
-                      >
-                        <Cat size={16} />
-                        {petCopy[language].entry}
-                      </button>
-                    )}
                     {localChat && (
                       <button onClick={() => setDevicesOpen(true)}>
                         <MonitorSmartphone size={16} />
@@ -1864,7 +1842,6 @@ export default function Chat({ pet = false }: { pet?: boolean }) {
                     speakerModel={speakerModel}
                     models={models}
                     agent={account.agent}
-                    edit={openAgent}
                     language={language}
                     guide={guide}
                     setGuide={setGuide}
@@ -1931,14 +1908,7 @@ export default function Chat({ pet = false }: { pet?: boolean }) {
                       <X size={19} />
                     </button>
                   </div>
-                  {account.agent ? (
-                    <button className="design-profile" type="button" onClick={openAgent}>
-                      {profileSummary}
-                      <Pencil size={15} />
-                    </button>
-                  ) : (
-                    <div className="design-profile">{profileSummary}</div>
-                  )}
+                  <div className="design-profile">{profileSummary}</div>
                 </div>
                 <div className="inspector-block memory-block">
                   <MemoryPanel
