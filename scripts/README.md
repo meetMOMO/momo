@@ -7,11 +7,13 @@
 启动 Docker 和支持 `--wait` 的 Compose，在仓库根执行以下任一命令。
 
 ```bash
-pnpm nx dev momo     # 根项目全名为 @meetmomo/momo
-pnpm dev              # 同一目标，持续输出日志
+pnpm dev                                  # 终端界面，每个服务一栏
+pnpm nx dev momo --output-style=stream    # 同一目标，日志连续输出。根项目全名为 @meetmomo/momo
 ```
 
-[Nx 目标](../project.json)检查固定端口，启动 `momo` 开发栈并执行数据库迁移，同时构建 Web 静态资源。[启动脚本](dev/start.mjs)启动 Vite 和 Wrangler，等六项服务就绪、迁移成功后自动打开[本地调试面板](http://127.0.0.1:4872/)。无图形界面时使用 `MEETMOMO_DEV_OPEN=false pnpm dev`。
+[Nx 目标](../project.json)检查固定端口，启动 `momo` 开发栈并执行数据库迁移，同时构建 Web 静态资源。Vite、Wrangler 和本机模型各是一个任务（[站点脚本](dev/site.mjs)、[模型脚本](dev/models.mjs)），[启动脚本](dev/start.mjs)等六项服务就绪、迁移成功后自动打开[本地调试面板](http://127.0.0.1:4872/)。无图形界面时使用 `MEETMOMO_DEV_OPEN=false pnpm dev`。
+
+`pnpm dev` 使用 [Nx 终端界面](https://nx.dev/terminal-ui)。左侧是任务列表，用 ↑ ↓ 选择、回车看输出，`?` 查看全部按键。`dev-web` 是 Vite，`dev-pages` 是 Wrangler，`dev-models` 是 Ollama 和语音服务，`dev` 是调试面板。某个服务中途退出时，对应任务显示失败，其他任务继续运行。输出不是终端时（管道、VS Code 调试控制台）自动改为连续输出日志。
 
 在 VS Code 的「运行和调试」选择「Momo · 启动本地调试环境」并按 F5，可以在 Chrome 中打开面板。服务已启动时选择「Momo · 调试聊天模型（环境已启动）」或「Momo · 调试模拟聊天（环境已启动）」即可在 `apps/web/src` 下设置断点。见[调试配置](../.vscode/launch.json)。
 
@@ -19,13 +21,14 @@ pnpm dev              # 同一目标，持续输出日志
 | ------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | [本地调试面板](http://127.0.0.1:4872/)                  | 每 5 秒检查一次服务。点击「运行联调」通过 Vite 代理发送一次合成请求，显示经过的时间或失败阶段 |
 | [聊天页](http://127.0.0.1:5173/local)                   | 使用本机账号，在 OpenAI 和已就绪的 Ollama 模型间切换                                          |
+| [桌面宠物](http://127.0.0.1:5173/local/pet)             | 和聊天页同一份对话，下面多一只猫。电脑桌面版见[桌面宠物](../docs/desktop-pet.md)              |
 | [模拟聊天](http://127.0.0.1:5173/chat)                  | 测试账号和可复制的口令见面板。不要输入真实个人信息                                            |
 | [Vite 开发页](http://127.0.0.1:5173/)                   | 热更新，包含 API、模拟服务、数据库和 Worker 的联调，应显示 5/5                                |
 | [Cloudflare 本地预览](http://127.0.0.1:8788/cloudflare) | Wrangler 只预览静态构建，应显示 4/4。修改 Web 后执行 `pnpm pages:build` 更新预览              |
 
 面板只监听 `127.0.0.1`，不打包进 Pages，也不会自动部署。面板里的「常用命令」点击后复制到剪贴板。服务端口见[配置](dev/config.mjs)。已运行的 Vite 或 Wrangler 通过 Momo 页面标记和构建模式检查后会被复用。端口冲突时保留原进程并报错，若面板已启动可直接访问现有地址。
 
-**Ctrl+C** 关闭面板和本次启动的 Vite、Wrangler、Ollama 及本机语音服务。已复用的进程和 Compose 服务继续运行。`pnpm dev:down` 可停止开发容器并保留数据库卷。
+**Ctrl+C**（终端界面里也可按 `q`）关闭面板和本次启动的 Vite、Wrangler、Ollama 及本机语音服务。已复用的进程和 Compose 服务继续运行。`pnpm dev:down` 可停止开发容器并保留数据库卷。
 
 - `pnpm dev` 根据开发 API 配置检查并启动[本机语音服务](../docs/local-voice.md)，不自动安装依赖或下载模型。
 - `pnpm dev:up` 构建本地镜像，启动 [Compose 服务](../compose.yaml)并等待就绪。修改 API、Worker、模拟服务或数据库代码后重新执行。`pnpm dev:web` 单独启动支持热更新的 Vite。
@@ -202,6 +205,8 @@ pnpm server:local reset            # 删掉试跑用的数据库
 pnpm server:image     # 按提交号构建两个镜像，存成 dist/momo-server-<版本>.tar.gz，默认给 x86 服务器用
                       # 加 --draft 可以带着没提交的改动试用，版本名里会写明
 ```
+
+构建时会先打 [Mac 版桌宠](../docs/desktop-pet.md#发布安装包)的安装包，放进网页镜像，服务器上从宠物页下载。这一步要在 Mac 上做，装好 Rust 和 Xcode 命令行工具，再运行一次 `rustup target add aarch64-apple-darwin`。没有这些条件时加 `--no-desktop`，这个版本就不提供下载。
 
 **2. 传到服务器。** 第一次把 [`deploy/server`](../deploy/server/compose.yaml) 整个目录传过去，之后只传镜像文件。这个目录有改动的版本要连目录一起再传一次，服务器上的 `.env`、`state`、`backups`、`samples`、`duty` 和 `evidence` 保留。`momo.sh` 和 `backup.sh` 要一起换。**加上管理后台的这一版就是**，传完先运行 `./momo.sh secrets` 补上两个新的密钥，再部署。开发机上的 `deploy/server/.env` 是本机试跑用的，不要直接拿去用。
 

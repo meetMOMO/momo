@@ -3,18 +3,22 @@
 //   pnpm server:image                         for the server (linux/amd64), saved as one file to copy over
 //   pnpm server:image --platform linux/arm64  for another kind of processor
 //   pnpm server:image --draft                 with changes not committed yet, for a trial. The name says so
+//   pnpm server:image --no-desktop            without the Mac app, which only a Mac can build
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { createWriteStream, mkdirSync, renameSync, statSync } from 'node:fs';
+import { createWriteStream, mkdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { parseArgs } from 'node:util';
 import { createGzip } from 'node:zlib';
 import { root } from './workspace.mjs';
 
-const { platform, draft } = parseArgs({
-  options: { platform: { type: 'string', default: 'linux/amd64' }, draft: { type: 'boolean', default: false } }
-}).values;
+const options = {
+  platform: { type: 'string', default: 'linux/amd64' },
+  draft: { type: 'boolean', default: false },
+  'no-desktop': { type: 'boolean', default: false }
+};
+const { platform, draft, 'no-desktop': noDesktop } = parseArgs({ options }).values;
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
 // What goes into the images. A change that is not committed would run under a commit that does not contain it.
 const sources = ['apps', 'packages', 'patches', 'deploy/server', 'Dockerfile', '.dockerignore', 'package.json'];
@@ -26,6 +30,15 @@ if (changed && !draft) {
 const minute = new Date().toISOString().replace(/\D/g, '').slice(0, 12);
 const version = git('rev-parse', '--short=12', 'HEAD') + (changed ? `-draft-${minute}` : '');
 const images = [`momo-server:${version}`, `momo-server-web:${version}`];
+// The Mac app that the pet page offers (MOMO-US-608) is part of the release. One left from an earlier build never is.
+rmSync(join(root, 'apps/desktop/installer/Momo.dmg'), { force: true });
+if (!noDesktop) {
+  if (process.platform !== 'darwin') {
+    console.error('Mac 版安装包只能在 Mac 上打。换一台 Mac，或者加 --no-desktop 做一个不带安装包的版本。');
+    process.exit(1);
+  }
+  execFileSync('pnpm', ['nx', 'run', '@meetmomo/momo-desktop:installer'], { cwd: root, stdio: 'inherit' });
+}
 const build = (image, ...args) =>
   execFileSync('docker', ['build', '--platform', platform, '-t', image, ...args, '.'], { cwd: root, stdio: 'inherit' });
 build(images[0]);

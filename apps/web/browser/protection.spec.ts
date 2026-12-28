@@ -177,7 +177,9 @@ for (const language of ['zh-CN', 'en'] as const) {
         await page.keyboard.press('Escape');
         // With the agent settings open the page behind is inert: closing it is step 1, the entry step 2.
         await open(page, language, thread);
-        await page.locator('.thread-title .agent-name').click();
+        await page
+          .getByRole('button', { name: language === 'en' ? 'Agent settings' : '智能体设置', exact: true })
+          .click();
         await expect(page.getByRole('dialog')).toBeVisible();
         await page.keyboard.press('Escape');
         await expect(page.getByRole('dialog')).toBeHidden();

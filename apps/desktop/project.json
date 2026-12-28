@@ -27,6 +27,14 @@
       "dependsOn": ["build"],
       "cache": false
     },
+    "installer": {
+      "command": "rm -rf src-tauri/target/universal-apple-darwin/release/bundle/dmg && tauri build --ci --target universal-apple-darwin --bundles dmg -- --locked && cp src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg installer/Momo.dmg",
+      "options": {
+        "cwd": "{projectRoot}"
+      },
+      "dependsOn": ["build"],
+      "cache": false
+    },
     "test-rust": {
       "command": "cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked",
       "options": {

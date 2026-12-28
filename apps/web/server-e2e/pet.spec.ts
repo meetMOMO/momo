@@ -75,6 +75,36 @@ test('608 · 从聊天页进到宠物页，说一句话，猫在下面，回复�
   expect(state.unexpected).toEqual([]);
 });
 
+// Whether the preview has an installer depends on what was built on this machine, so the answer is made up.
+const installer = (page: Page, status: number) =>
+  page.route('**/download/Momo.dmg', route => route.fulfill({ status }));
+
+test('608 · 浏览器里能下载 Mac 版、看配置帮助，对话收着时也在', async ({ page }) => {
+  await installer(page, 200);
+  await open(page);
+  const download = page.getByRole('link', { name: '下载 Mac 版' });
+  await expect(download).toHaveAttribute('href', '/download/Momo.dmg');
+  await pet(page).press('Enter');
+  await expect(box(page)).toBeHidden();
+  await expect(download).toBeVisible();
+  await page.getByRole('button', { name: '配置帮助' }).click();
+  const help = page.getByRole('dialog');
+  // The address to type into the app is the one of the server this page came from.
+  await expect(help.locator('code')).toHaveText(new URL(page.url()).origin);
+  await clean(page, 'pet help');
+  await help.getByRole('button', { name: '关闭' }).click();
+  await expect(help).toHaveCount(0);
+});
+
+test('608 · 服务器上没有安装包时不给打不开的下载链接', async ({ page }) => {
+  await installer(page, 404);
+  await open(page);
+  await page.getByRole('button', { name: '配置帮助' }).click();
+  await expect(page.getByRole('dialog')).toContainText('没有提供安装包');
+  await expect(page.getByRole('link', { name: '下载 Mac 版' })).toHaveCount(0);
+  await clean(page, 'pet help without an installer');
+});
+
 test('608 · 念回复的时候猫在说话，念完停下', async ({ page }) => {
   const state = await mockServer(page);
   Object.assign(state, { signedIn: true, onboarding: 'done', conversations: [conversation], speech: true });
@@ -276,7 +306,10 @@ test('608 · 在桌面窗口里：空白处让鼠标穿过去，猫能拖动，�
     } satisfies PetShell;
     Object.assign(window, { calls });
   });
+  await installer(page, 200);
   await open(page);
+  // It is the app already.
+  await expect(page.getByRole('link', { name: '下载 Mac 版' })).toHaveCount(0);
   const calls = () => page.evaluate(() => (window as unknown as { calls: string[] }).calls.splice(0));
   const point = (at: readonly [number, number] | null) =>
     page.evaluate(

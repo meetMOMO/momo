@@ -70,6 +70,14 @@
 		file_server
 	}
 
+	# The Mac app the pet page offers (MOMO-US-608). Only this file: nothing else in the folder is for anyone.
+	handle /download/Momo.dmg {
+		root * /srv
+		header Content-Disposition `attachment; filename="Momo.dmg"`
+		header Cache-Control no-cache
+		file_server
+	}
+
 	@page path / /c /c/* /pet
 	handle @page {
 		root * /srv

@@ -1,8 +1,8 @@
-import { readFileSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, type Plugin, type PreviewServer, type ViteDevServer } from 'vite';
 
 const reviewPage = resolve(import.meta.dirname, '../../scripts/review/labels.html');
 const reviewAssets = new Map([
@@ -58,12 +58,31 @@ function serverPagePlugin(): Plugin {
   };
 }
 
+// The Mac app (MOMO-US-608), if one was built here. A server has it in its image, see deploy/server/Caddyfile.
+function installerPlugin(): Plugin {
+  const file = resolve(import.meta.dirname, '../desktop/installer/Momo.dmg');
+  const serve = ({ middlewares }: ViteDevServer | PreviewServer) => {
+    middlewares.use('/download/Momo.dmg', (_, response) => {
+      // Answered here either way. Passed on, a missing file would become the page itself.
+      if (!existsSync(file)) {
+        response.statusCode = 404;
+        response.end();
+        return;
+      }
+      response.setHeader('Content-Type', 'application/x-apple-diskimage');
+      response.setHeader('Content-Disposition', 'attachment; filename="Momo.dmg"');
+      createReadStream(file).pipe(response);
+    });
+  };
+  return { name: 'momo-installer', configureServer: serve, configurePreviewServer: serve };
+}
+
 export default defineConfig(({ mode }) => {
   const serverMode = mode === 'server';
   // A parallel checkout runs its own API stack on another port.
   const proxy = { '/api': `http://127.0.0.1:${process.env.MOMO_API_PORT ?? 4870}` };
   return {
-    plugins: [react(), tailwindcss(), serverMode ? serverPagePlugin() : reviewPagePlugin()],
+    plugins: [react(), tailwindcss(), installerPlugin(), serverMode ? serverPagePlugin() : reviewPagePlugin()],
     server: {
       host: '127.0.0.1',
       port: 5173,

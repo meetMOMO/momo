@@ -34,12 +34,12 @@ hf download mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-6bit \
 运行开发栈，看到「本机语音服务已就绪」或复用提示后打开 [本机聊天页](http://127.0.0.1:5173/local)。默认开发栈启用时请先结束原来的开发会话，避免端口冲突。仅使用虚构资料。
 
 ```bash
-MOMO_LOCAL_INPUT=mlx MOMO_LOCAL_SPEECH=1.7b pnpm nx dev momo
+MOMO_LOCAL_INPUT=mlx MOMO_LOCAL_SPEECH=1.7b pnpm dev
 ```
 
 输入默认使用 `mlx`，朗读默认关闭。只启动输入服务时可用 `MOMO_LOCAL_INPUT=mlx MOMO_LOCAL_SPEECH=off pnpm dev`，只启动朗读服务时用 `MOMO_LOCAL_INPUT=off MOMO_LOCAL_SPEECH=1.7b pnpm dev`，测小模型时改为 `0.6b`。两个开关也可写入 `.env`。
 
-`pnpm nx dev momo`（同 `pnpm dev`）按开发 API 的实际配置检查 `4876`：复用已加载所需模型的语音服务，或在端口空闲时启动本机 Python 并等待模型就绪。检查不调用模型，也不发送音频。Ctrl+C 只停止本次启动的语音进程。如果依赖、模型缺失或端口被其他服务占用，终端会提示，文本开发照常。自动启动不安装依赖、不下载模型。若使用其他安装位置，运行命令前可导出 `MOMO_VOICE_PYTHON`（Python 可执行文件路径）或 `MOMO_VOICE_MODELS`（模型根目录）。
+`pnpm dev` 的 `dev-models` 任务按开发 API 的实际配置检查 `4876`：复用已加载所需模型的语音服务，或在端口空闲时启动本机 Python 并等待模型就绪。检查不调用模型，也不发送音频。Ctrl+C 只停止本次启动的语音进程。如果依赖、模型缺失或端口被其他服务占用，该任务的输出会提示，文本开发照常。自动启动不安装依赖、不下载模型。若使用其他安装位置，运行命令前可导出 `MOMO_VOICE_PYTHON`（Python 可执行文件路径）或 `MOMO_VOICE_MODELS`（模型根目录）。
 
 进入聊天页后，先选择状态为就绪的聊天模型，开始或打开会话。历史加载完成且没有待发消息时，输入框旁会出现电话和录音图标。
 

@@ -185,14 +185,14 @@ test('本机 Qwen · 编辑智能体后跨会话体现风格，并保持另一�
       expect(unknown).toMatch(/不知道|不确定|没有/);
       const other = await context.newPage();
       await other.goto(page.url());
-      await expect(primary(other).getByRole('button', { name: '编辑智能体 松果' })).toBeVisible();
+      await expect(other.locator('.thread-title b')).toHaveText('松果');
       await box.fill('还没发出的草稿');
-      await primary(page).getByRole('button', { name: '编辑智能体 松果' }).click();
+      await button('智能体设置').click();
       await button('恢复默认').click();
       await button('保存设置').click();
-      await expect(primary(page).getByRole('button', { name: '编辑智能体 Momo' })).toBeVisible();
+      await expect(page.locator('.thread-title b')).toHaveText('Momo');
       await expect(box).toHaveValue('还没发出的草稿');
-      await expect(primary(other).getByRole('button', { name: '编辑智能体 Momo' })).toBeVisible();
+      await expect(other.locator('.thread-title b')).toHaveText('Momo');
       await other.close();
     } finally {
       await erase(page, user);
