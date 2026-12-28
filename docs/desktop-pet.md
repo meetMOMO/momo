@@ -36,7 +36,7 @@ pnpm nx run @meetmomo/momo-desktop:test-app   # 真的打开窗口测一遍，�
 [发布服务器版本](../scripts/README.md#部署到服务器)时，`pnpm server:image` 会打一个 Intel 和 Apple 芯片通用的安装包，放进网页镜像。版本换上服务器，下载到的就是同一次提交的 App。只想在开发页上试下载，单独打一个：
 
 ```bash
-rustup target add aarch64-apple-darwin           # 只需一次
+rustup target add aarch64-apple-darwin x86_64-apple-darwin   # 只需一次
 pnpm nx run @meetmomo/momo-desktop:installer     # 生成 apps/desktop/installer/Momo.dmg
 ```
 

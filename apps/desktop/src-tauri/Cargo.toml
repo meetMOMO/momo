@@ -31,3 +31,7 @@ lto = true
 opt-level = "s"
 panic = "abort"
 strip = true
+
+# Macro libraries and build scripts run while building. Stripped ones no longer load on macOS 27 ("can't find crate").
+[profile.release.build-override]
+strip = false
