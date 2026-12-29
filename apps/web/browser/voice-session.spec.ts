@@ -91,11 +91,8 @@ test('303 · 浏览另一会话立即放弃单段录音，迟到的转写不进�
 });
 
 for (const mode of ['录音', '连续对话'] as const) {
-  test(`303/304 · ${mode}发起前提示接收方和误收风险，切换模型作废旧结果`, async ({ page }) => {
+  test(`303/304 · ${mode}途中切换模型，作废旧结果`, async ({ page }) => {
     const state = await setup(page, ['first'], false, { openai: true });
-    const notice = page.locator('.voice-notice');
-    await expect(notice).toBeVisible();
-    await expect(notice).toHaveText(/自动发给本机.*qwen3:8b.*旁人/);
     await draft(page).fill('保留在这里');
     const late = Promise.withResolvers<void>();
     state.transcribe = async index => {
@@ -111,7 +108,6 @@ for (const mode of ['录音', '连续对话'] as const) {
     await page.getByRole('combobox', { name: '聊天模型' }).selectOption('openai');
     await button(page, '会话与设置').click();
     await released(page);
-    await expect(notice).toHaveText(/自动发给OpenAI.*cloud-model.*旁人/);
     await expect(button(page, '连续对话')).toBeEnabled();
     late.resolve();
     await start(page);
@@ -253,10 +249,9 @@ for (const accepted of [true, false]) {
   });
 }
 
-test('303/304 · 英文移动界面标明接收方、静音和回听，不挤出发送按钮', async ({ page }) => {
+test('303/304 · 英文移动界面标明静音和回听，不挤出发送按钮', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('momo.ui.language', 'en'));
   await setup(page);
-  await expect(page.locator('.voice-notice')).toHaveText(/Local.*qwen3:8b.*automatically.*Nearby voices/);
   await button(page, 'Continuous conversation').click();
   await expect(page.getByText('Call active')).toBeVisible();
   await button(page, 'Mute').click();

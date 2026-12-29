@@ -2,10 +2,10 @@ import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } fro
 import { LoaderCircle, Mic, MicOff, Phone, PhoneOff, X } from 'lucide-react';
 import { chatApi } from './chat-api';
 import { forBuild, type Wording } from './server-build';
-import { serviceNames, type UiLanguage } from './i18n';
+import type { UiLanguage } from './i18n';
 import type { CaptureProblem } from './voice-detector';
 import { speakerDimensions, usableSpeakerAudio, type SpeakerVerifier } from './speaker-verification';
-import type { ExternalService, SpeakerModel } from '@meetmomo/momo-contract';
+import type { SpeakerModel } from '@meetmomo/momo-contract';
 
 const table = {
   'zh-CN': {
@@ -19,10 +19,6 @@ const table = {
     starting: '正在开启麦克风',
     sending: '发送中',
     offline: '连接中断，语音已停止。请核对会话记录。',
-    notice: (receiver: string) => `转写文字自动发给${receiver}，可能收录旁人的话。`,
-    outsideNotice: (transcriber: string, receiver: string) =>
-      `录音会发给${transcriber}转成文字，Momo 不保存录音。转写文字自动发给${receiver}，可能收录旁人的话。`,
-    verifiedNotice: (receiver: string) => `已启用本机声纹验证，转写文字自动发给${receiver}。交叠说话仍可能混入旁人。`,
     hangup: '挂断',
     recording: '录音中',
     calling: '通话中',
@@ -54,11 +50,6 @@ const table = {
     starting: 'Opening microphone',
     sending: 'Sending',
     offline: 'Connection lost. Voice stopped. Check your chat history.',
-    notice: (receiver: string) => `Transcripts go to ${receiver} automatically. Nearby voices may be picked up.`,
-    outsideNotice: (transcriber: string, receiver: string) =>
-      `Your recordings go to ${transcriber} to be transcribed. Momo does not keep them. Transcripts go to ${receiver} automatically. Nearby voices may be picked up.`,
-    verifiedNotice: (receiver: string) =>
-      `Local speaker verification is on. Transcripts go to ${receiver}; overlapping speech may still be mixed in.`,
     hangup: 'Hang up',
     recording: 'Recording',
     calling: 'Call active',
@@ -85,19 +76,14 @@ const table = {
 export const voiceWording: Wording<typeof table> = {
   table,
   server: {
-    'zh-CN': {
-      unavailable: '语音输入现在用不了',
-      notice: (receiver: string) => `录音只在 Momo 服务器上转写。转写文字自动发给${receiver}，可能收录旁人的话。`
-    },
-    en: {
-      unavailable: 'Voice input is not available right now',
-      notice: (receiver: string) =>
-        `Only Momo’s servers transcribe the audio. Transcripts go to ${receiver} automatically. Nearby voices may be picked up.`
-    }
+    'zh-CN': { unavailable: '语音输入现在用不了' },
+    en: { unavailable: 'Voice input is not available right now' }
   }
 };
 const copy = forBuild(voiceWording);
-export const callSigns = (language: UiLanguage) => ({ calling: copy[language].calling, muted: copy[language].muted });
+// What a pet whose conversation is closed says about the microphone (MOMO-US-608). After `failed` the reason stands here.
+export type CallState = 'starting' | 'calling' | 'muted' | 'failed';
+export const callSign = (language: UiLanguage, state: Exclude<CallState, 'failed'>) => copy[language][state];
 
 type Status = 'verifying' | 'starting' | 'recording' | 'calling' | 'transcribing' | 'sending' | 'muted';
 type Problem =
@@ -188,7 +174,6 @@ function wav(samples: Float32Array) {
 function VoiceControl({
   label,
   title = label,
-  description,
   disabled,
   hangup,
   onClick,
@@ -196,7 +181,6 @@ function VoiceControl({
 }: {
   label: string;
   title?: string;
-  description?: string;
   disabled?: boolean;
   hangup?: boolean;
   onClick: () => void;
@@ -207,7 +191,6 @@ function VoiceControl({
       type="button"
       className={hangup ? 'voice-icon voice-hangup' : 'voice-icon'}
       aria-label={label}
-      aria-describedby={description}
       title={title}
       disabled={disabled}
       onClick={onClick}
@@ -223,12 +206,9 @@ export function VoiceInput({
   cancel,
   onActiveChange,
   onCallChange,
-  onMutedChange,
+  onStateChange,
   available,
   visible,
-  receiver,
-  transcriber,
-  noticeId,
   speaker,
   speakerEnabled,
   onSpeakerChanged,
@@ -240,13 +220,9 @@ export function VoiceInput({
   cancel: RefObject<StopVoice>;
   onActiveChange: (active: boolean) => void;
   onCallChange: (active: boolean) => void;
-  onMutedChange?: (muted: boolean) => void;
+  onStateChange?: (state?: CallState) => void;
   available: boolean;
   visible: boolean;
-  receiver: string;
-  // The outside service that gets the recordings. Absent when Momo's own service transcribes them.
-  transcriber?: ExternalService;
-  noticeId: string;
   speaker?: SpeakerVerifier;
   speakerEnabled: boolean;
   onSpeakerChanged?: () => void;
@@ -465,12 +441,13 @@ export function VoiceInput({
   }
 
   const muted = status === 'muted';
+  const state = muted || status === 'starting' ? status : status ? 'calling' : problem ? 'failed' : undefined;
   useLayoutEffect(() => {
-    onMutedChange?.(muted);
-    return () => onMutedChange?.(false);
-  }, [muted, onMutedChange]);
+    onStateChange?.(state);
+    return () => onStateChange?.();
+  }, [state, onStateChange]);
   const working = status === 'transcribing' || status === 'sending';
-  const entry = { disabled: !available, title: available ? undefined : text.unavailable, description: noticeId };
+  const entry = { disabled: !available, title: available ? undefined : text.unavailable };
   const callEntry = {
     ...entry,
     disabled: !available || (speakerEnabled && (!speakerModel || !speaker?.enrolled)),
@@ -519,15 +496,6 @@ export function VoiceInput({
           {text[problem]}
         </span>
       )}
-      <span id={noticeId} className="voice-notice" hidden={!available}>
-        {available
-          ? speakerEnabled && speaker?.enrolled
-            ? text.verifiedNotice(receiver)
-            : transcriber
-              ? text.outsideNotice(serviceNames[language][transcriber] ?? serviceNames[language].external, receiver)
-              : text.notice(receiver)
-          : text.unavailable}
-      </span>
     </>
   );
 }

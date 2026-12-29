@@ -351,7 +351,7 @@
 | [MOMO-US-303 AC#7](stories/beta/MOMO-US-303-voice-input.md#验收标准) | 说明失败原因，释放麦克风，保留草稿，仍可打字发送。不自动重试或改用云端识别 | ⚠️（须签字） |
 | [MOMO-US-303 AC#8](stories/beta/MOMO-US-303-voice-input.md#验收标准) | 录音只在本机处理，已发送消息仅本页可回听，失效后旧地址不可用。录音和未发文字不持久化、不进日志或遥测。只有提交的文字进入输入检查、审核与记忆授权流程 | ⚠️（须签字） |
 | [MOMO-US-303 AC#9](stories/beta/MOMO-US-303-voice-input.md#验收标准) | 没有确认人声时不调用转写。没有有效文字时提示重录，原草稿不变，既不发空消息也不继续收音 | ⚠️（须签字） |
-| [MOMO-US-304 AC#1](stories/beta/MOMO-US-304-continuous-voice.md#验收标准) | 关闭或状态未知时不申请权限、不收音、不转写。接通前说明自动发送、接收方和误收音风险。接通后显示状态、静音和挂断入口。草稿不发送 | ⚠️（须签字） |
+| [MOMO-US-304 AC#1](stories/beta/MOMO-US-304-continuous-voice.md#验收标准) | 关闭或状态未知时不申请权限、不收音、不转写。接通后显示状态、静音和挂断入口。草稿不发送 | ⚠️（须签字） |
 | [MOMO-US-304 AC#2](stories/beta/MOMO-US-304-continuous-voice.md#验收标准) | 三条文字按发言顺序各发送一次，每轮可见已审文字回复。转写和等待回复期间仍能开口，第三轮后继续等待下一句 | ✅ |
 | [MOMO-US-304 AC#3](stories/beta/MOMO-US-304-continuous-voice.md#验收标准) | 短停时不发半句。最后一次停顿触发整句转写，只发一条，保留否定词、两座城市和末字 | ✅ |
 | [MOMO-US-304 AC#4](stories/beta/MOMO-US-304-continuous-voice.md#验收标准) | 无确认人声时不调用转写。空白结果不产生消息、回复或记忆，仍保持接通。下一段有效话语只发送一次 | ✅ |
@@ -723,6 +723,7 @@
 | [MOMO-US-608 AC#10](stories/platform/MOMO-US-608-desktop-pet.md#验收标准) | 结果相同 | ⬜ |
 | [MOMO-US-608 AC#11](stories/platform/MOMO-US-608-desktop-pet.md#验收标准) | 猫坐着不动时不明显占用处理器，内存不持续增长 | ⬜ |
 | [MOMO-US-608 AC#12](stories/platform/MOMO-US-608-desktop-pet.md#验收标准) | 能从这台服务器下载 Mac 版，帮助里写着安装步骤和要填的网址。没有安装包时不给打不开的链接，桌面窗口里不出现 | ⚠️ |
+| [MOMO-US-608 AC#13](stories/platform/MOMO-US-608-desktop-pet.md#验收标准) | 对话马上收起。猫的上方用气泡写它刚说的话，不写用户说的，下面一行是「通话中」。点气泡打开对话，通话不断。说再见后气泡再留 8 秒。出错和求助提示时对话自己打开 | ✅ |
 
 ## MOMO-EPIC-013
 
