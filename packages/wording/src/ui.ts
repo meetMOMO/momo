@@ -36,7 +36,6 @@ const table = {
     openaiOffline: 'OpenAI 服务离线，正在重试…',
     externalModel: '外部 · {model}',
     externalOffline: '外部模型服务离线，正在重试…',
-    externalService: '外部模型服务',
     modelConflict: '消息未发送。请核对当前模型后重试。',
     loginTitle: '与 Momo 聊聊',
     localIntro: '账号和对话保存在本机。日期按浏览器时区计算。长期记忆默认关闭，可在「记忆与数据」中开启。',
@@ -136,7 +135,6 @@ const table = {
     openaiOffline: 'OpenAI is offline. Retrying…',
     externalModel: 'External · {model}',
     externalOffline: 'The external model service is offline. Retrying…',
-    externalService: 'an external model service',
     modelConflict: 'Message not sent. Check the current model and try again.',
     loginTitle: 'Chat with Momo',
     localIntro:

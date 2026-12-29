@@ -140,6 +140,9 @@
   .chat-page[data-pet]:not([data-closed]) .pet {
     width: 64px;
   }
+  .pet-sign > span {
+    -webkit-line-clamp: 4;
+  }
 }
 .pet-sign {
   flex: none;
@@ -151,9 +154,49 @@
   color: var(--muted);
   font-size: 12px;
 }
-.pet-sign[data-call='calling'] {
+.pet-sign[data-call='calling'] small {
   color: var(--danger);
   font-weight: 600;
+}
+.pet-sign small {
+  font-size: inherit;
+}
+/* In a call: what the cat says, in a bubble that points at it. */
+.pet-sign[data-said] {
+  flex: 0 1 auto;
+  position: relative;
+  max-width: min(320px, 100%);
+  margin-bottom: 8px;
+  padding: 11px 15px;
+  border-radius: 16px;
+  text-align: start;
+}
+.pet-sign[data-said]::after {
+  content: '';
+  position: absolute;
+  bottom: -5px;
+  left: calc(50% - 6px);
+  width: 12px;
+  height: 12px;
+  border-radius: 0 0 3px;
+  background: inherit;
+  transform: rotate(45deg);
+}
+/* What does not fit is in the conversation, one press away. */
+.pet-sign > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 10;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pet-sign > span + small {
+  display: block;
+  margin-top: 4px;
 }
 /* The ground it sits on. */
 .pet::before {

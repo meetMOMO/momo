@@ -1,10 +1,10 @@
-import { callSigns, VoiceInput, type StopVoice } from './voice-input';
+import { callSign, VoiceInput, type CallState, type StopVoice } from './voice-input';
 import { ChannelsPanel, announceChange, useSpeech, tabId, type SpeechMode, type SpeechState } from './channels';
 import { api, RequestError, localChat, chatApi, chatPath, petPath, accountChannel } from './chat-api';
 import { MemoryPanel, Progress, type Receipt } from './memory-panel';
 import { PendingNotice, revealCandidate } from './pending-notice';
 import { AgentPanel, type Agent } from './agent-panel';
-import { hasModelStatus, modelLabel, ModelPicker, useLocalModel, type ModelSelection } from './model-picker';
+import { hasModelStatus, ModelPicker, useLocalModel, type ModelSelection } from './model-picker';
 import { MusicBar, MusicToggle } from './music-bar';
 import { music, player, useMusicOf } from './music';
 import { serverBuild } from './server-build';
@@ -65,7 +65,6 @@ import { protectionCopy } from './protection-copy';
 import { fill, ProtectionNotice, StoppedNotice } from './protection-notice';
 import type {
   Conversations as Account,
-  ExternalService,
   History,
   OnboardingChoice,
   OnboardingHintResult,
@@ -318,7 +317,11 @@ type Act = {
   player?: HTMLAudioElement;
   notice?: string;
   // Goes on while the conversation above the pet may be closed.
-  call?: 'calling' | 'muted';
+  call?: CallState;
+  // What Momo said last in that call.
+  said?: string;
+  // Why a call broke off, or what became of the last words in it, stands in the conversation.
+  trouble: boolean;
 };
 
 function Transcript({
@@ -331,7 +334,6 @@ function Transcript({
   historyRevision,
   audio,
   voiceEnabled,
-  voiceReceiver,
   beginActivity,
   reportActivity,
   reportCall,
@@ -364,7 +366,6 @@ function Transcript({
   historyRevision: number;
   audio: SpeechMode;
   voiceEnabled: boolean;
-  voiceReceiver?: ExternalService;
   beginActivity: (id: string, stopVoice?: StopVoice) => void;
   reportActivity: (id: string, busy: boolean) => void;
   reportCall: (id: string, calling: boolean) => void;
@@ -461,23 +462,25 @@ function Transcript({
   useLayoutEffect(() => {
     reportActivity(id, busy);
   }, [id, busy, reportActivity]);
-  const [muted, setMuted] = useState(false);
+  const [call, setCall] = useState<CallState>();
   const {
     doing,
     tone,
     ready,
-    notice: told
+    notice: told,
+    said
   } = usePetState(history, {
     waiting,
-    listening: voiceActive && !muted,
+    listening: call === 'calling',
     reading: !!speech.playing,
-    aloud: audible
+    aloud: audible,
+    calling: voiceActive
   });
-  useEffect(() => {
-    const call = voiceActive ? (muted ? 'muted' : 'calling') : undefined;
-    if (visible) perform?.({ state: { doing, tone }, ready, player: speech.player, notice: told, call });
-  }, [visible, doing, tone, ready, speech.player, told, voiceActive, muted, perform]);
   const [error, setError] = useState<UiKey>();
+  const trouble = call === 'failed' || !!unknownVoice || !!error;
+  useEffect(() => {
+    if (visible) perform?.({ state: { doing, tone }, ready, player: speech.player, notice: told, call, said, trouble });
+  }, [visible, doing, tone, ready, speech.player, told, call, said, trouble, perform]);
   function changeDraft(text: string, replaced?: string) {
     saveDraft(text ? { text, dataVersion: history?.dataVersion, retry: saved?.retry, replaced } : undefined);
     setError(undefined);
@@ -957,21 +960,14 @@ function Transcript({
                   submit={submitVoice}
                   onActiveChange={voiceChanged}
                   onCallChange={callChanged}
-                  onMutedChange={setMuted}
+                  onStateChange={setCall}
                   available={voiceEnabled && !offline}
-                  transcriber={voiceReceiver}
                   visible={visible}
-                  noticeId={`voice-notice-${id}`}
                   speaker={speaker}
                   speakerEnabled={speakerEnabled}
                   onSpeakerChanged={onSpeakerChanged}
                   speakerModel={speakerModel}
                   playing={!!speech.playing}
-                  receiver={
-                    model
-                      ? modelLabel(language, model)
-                      : uiText(language, serverBuild ? 'externalService' : 'simulated')
-                  }
                 />
               )}
             {replaced && !sending && (
@@ -1005,7 +1001,7 @@ function Transcript({
 export default function Chat({ pet = false }: { pet?: boolean }) {
   const language = useUiLanguage();
   const [talkOpen, setTalkOpen, showTalk] = usePetOpen();
-  const [act, perform] = useState<Act>({ state: { doing: 'idle' }, ready: false });
+  const [act, perform] = useState<Act>({ state: { doing: 'idle' }, ready: false, trouble: false });
   const models = useLocalModel();
   const [account, setAccount] = useState<Account | null>();
   const selected = models.selected;
@@ -1037,7 +1033,6 @@ export default function Chat({ pet = false }: { pet?: boolean }) {
   });
   const [speechRevision, refreshSpeech] = useState(0);
   const [voiceEnabled, setVoiceEnabled] = useState(false);
-  const [voiceReceiver, setVoiceReceiver] = useState<ExternalService>();
   const [speakerModel, setSpeakerModel] = useState<SpeakerModel>();
   const speakerStore = useRef(new Map<string, SpeakerVerifier>()).current;
   const [, refreshSpeaker] = useState(0);
@@ -1083,6 +1078,8 @@ export default function Chat({ pet = false }: { pet?: boolean }) {
     });
   }).current;
   const reportCall = useRef((id: string, calling: boolean) => {
+    // On the phone the cat needs no page to read along. What it says stands in a bubble, and that leads back.
+    if (pet && calling) showTalk(false);
     setCallThreads(previous => {
       if (calling) {
         if (previous[id]) return previous;
@@ -1359,6 +1356,9 @@ export default function Chat({ pet = false }: { pet?: boolean }) {
   useEffect(() => {
     if (urgent) showTalk();
   }, [urgent, showTalk]);
+  useEffect(() => {
+    if (act.trouble) showTalk();
+  }, [act.trouble, showTalk]);
   // A question about this conversation does not outlive it, nor the login.
   const ask = useAsk(`${account?.user}/${current?.id}`);
   const activeSpeaker = account ? speakerFor(account.user, current?.id ?? '__new__') : undefined;
@@ -1473,10 +1473,11 @@ export default function Chat({ pet = false }: { pet?: boolean }) {
       notify.failed(uiText(language, 'logoutFailed'));
     }
   }
-  // What the closed card would say about the microphone and about whose voice this is.
+  // What the closed card would say: its words in a call, about the microphone and about whose voice this is.
+  const said = current && act.said;
   const signs = current
     ? [
-        ...(act.call ? [callSigns(language)[act.call]] : []),
+        ...(act.call && act.call !== 'failed' ? [callSign(language, act.call)] : []),
         ...(act.player ? [uiText(language, 'syntheticVoice')] : [])
       ]
     : [];
@@ -1600,7 +1601,6 @@ export default function Chat({ pet = false }: { pet?: boolean }) {
                     onAudio={setAudio}
                     onSpeech={setSpeech}
                     onInput={setVoiceEnabled}
-                    onInputReceiver={setVoiceReceiver}
                     reset={refresh}
                     speaker={activeSpeaker ?? speakerFor(account.user, '__new__')}
                     conversationId={current?.id}
@@ -1803,7 +1803,6 @@ export default function Chat({ pet = false }: { pet?: boolean }) {
                     historyRevision={historyRevision}
                     audio={audio}
                     voiceEnabled={voiceEnabled}
-                    voiceReceiver={voiceReceiver}
                     beginActivity={beginActivity}
                     reportActivity={reportActivity}
                     reportCall={reportCall}
@@ -1894,9 +1893,17 @@ export default function Chat({ pet = false }: { pet?: boolean }) {
             )}
           </div>
         )}
-        {pet && !talkOpen && signs.length > 0 && (
-          <button type="button" className="pet-sign" data-call={current && act.call} onClick={() => setTalkOpen(true)}>
-            {signs.join(' · ')}
+        {pet && !talkOpen && (said || signs.length > 0) && (
+          <button
+            type="button"
+            className="pet-sign"
+            data-call={current && act.call}
+            data-said={said ? '' : undefined}
+            aria-live="polite"
+            onClick={() => setTalkOpen(true)}
+          >
+            {said && <span>{said}</span>}
+            {signs.length > 0 && <small>{signs.join(' · ')}</small>}
           </button>
         )}
         {pet && (

@@ -351,7 +351,6 @@ test('306 AC1 · 有声纹模型时默认关闭：连续对话和单段录音都
   await expect(page.getByText(/已完成 \d\/3 段/)).toHaveCount(0);
   await expect(button(page, '录入声音')).toHaveCount(0);
   await expect(button(page, '连续对话')).toBeEnabled();
-  await expect(page.locator('.voice-notice')).toHaveText(/转写文字自动发给本机.*可能收录旁人的话/);
   await start(page);
   await signal(page, 'segment');
   await expect.poll(() => state.posts.length).toBe(1);
@@ -429,7 +428,6 @@ test('306 AC2 · 录入前说明用途、本机处理、清除时间和混说风
   expect(watch.writes()).toEqual(Array(3).fill('POST /speaker-embedding'));
   expect(watch.requests.filter(item => item.url.pathname.includes('/memory') && item.method !== 'GET')).toEqual([]);
   await start(page);
-  await expect(page.locator('.voice-notice')).toHaveText(/已启用本机声纹验证.*交叠说话仍可能混入旁人/);
   await button(page, '挂断').click();
   await released(page);
   expectLocalOnly(watch);

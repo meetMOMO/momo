@@ -110,7 +110,7 @@
 | 故事 | 优先级 | 状态 | 通过 AC | 前置 / 阻塞 | 更新 |
 | --- | --- | --- | --- | --- | --- |
 | [MOMO-US-303 单段录音发送语音转写的文字](stories/beta/MOMO-US-303-voice-input.md) | Medium | In Review | 2/9 | MOMO-US-001 | 2026-12-21 |
-| [MOMO-US-304 接通后连续说话，逐轮自动发送文字](stories/beta/MOMO-US-304-continuous-voice.md) | Medium | In Review | 5/11 | MOMO-US-001 | 2026-12-21 |
+| [MOMO-US-304 接通后连续说话，逐轮自动发送文字](stories/beta/MOMO-US-304-continuous-voice.md) | Medium | In Review | 5/11 | MOMO-US-001 | 2026-12-29 |
 | [MOMO-US-305 在本机听 Momo 用同一个声音回应喜悦和失落](stories/beta/MOMO-US-305-local-tts.md) | Medium | Deferred | 1/8 | 只在开发机上用，服务器已改用 MiniMax 和百炼朗读。需要不出本机的朗读时再恢复 | 2026-12-24 |
 | [MOMO-US-306 连续聊天时只听我的声音](stories/beta/MOMO-US-306-speaker-verification.md) | Medium | Deferred | 0/11 | MOMO-US-304、声纹优先级低。第一批真人用上连续聊天，并且旁人误入成为实际问题时再恢复 | 2026-12-24 |
 | [MOMO-US-307 记录新声纹，由我确认关系图谱里对应的人](stories/beta/MOMO-US-307-speaker-identity.md) | Medium | Deferred | 1/12 | MOMO-US-306、MOMO-US-110、不做。记录旁人的声纹隐私风险最高。要恢复，须先由隐私负责人重新评审 | 2026-12-24 |
@@ -196,7 +196,7 @@
 | --- | --- | --- | --- | --- | --- |
 | [MOMO-US-606 在 Apple Watch 上说一句，看到和听到回复](stories/platform/MOMO-US-606-watch-chat.md) | Medium | Deferred | 0/7 | MOMO-US-601、MOMO-US-602、MOMO-US-604、还没在真手表上看过，第一批只用网页。第 3 阶段选了手机，并且手机通过真机验收后恢复 | 2026-12-27 |
 | [MOMO-US-607 把网页装成电脑和手机上的 App](stories/platform/MOMO-US-607-installed-page.md) | Medium | In Review | 0/4 | MOMO-US-401 | 2026-12-27 |
-| [MOMO-US-608 让 Momo 变成一只猫，在网页和电脑桌面上陪着说话](stories/platform/MOMO-US-608-desktop-pet.md) | Medium | In Review | 5/12 | MOMO-US-401 | 2026-12-28 |
+| [MOMO-US-608 让 Momo 变成一只猫，在网页和电脑桌面上陪着说话](stories/platform/MOMO-US-608-desktop-pet.md) | Medium | In Review | 6/13 | MOMO-US-401 | 2026-12-29 |
 
 ## MOMO-EPIC-013
 

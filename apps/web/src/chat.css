@@ -1762,7 +1762,6 @@ div.agent-preference {
   gap: 6px;
   color: var(--ink);
 }
-.voice-notice,
 .voice-error {
   order: 1;
   flex-basis: 100%;

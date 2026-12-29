@@ -176,13 +176,11 @@ test('608 · 别处新开了会话，正在通话和没发完的这边不会被�
   state.available.input = true;
   await page.reload();
   await page.getByRole('button', { name: '连续对话' }).click();
-  await expect(page.getByRole('button', { name: '挂断' })).toBeVisible();
+  await expect(page.locator('.pet-sign')).toHaveText('通话中');
   await expect(pet(page)).toHaveAttribute('data-doing', 'listen');
   state.conversations.unshift(newer);
   await changed(page, 'agent');
   await expect.poll(() => state.requests.filter(path => path.endsWith('/conversations')).length).toBeGreaterThan(2);
-  await expect(page.getByRole('button', { name: '挂断' })).toBeVisible();
-  await pet(page).press('Enter');
   await expect(page.locator('.pet-sign')).toHaveText('通话中');
   await page.locator('.pet-sign').click();
   await page.getByRole('button', { name: '静音' }).click();
@@ -200,6 +198,113 @@ test('608 · 别处新开了会话，正在通话和没发完的这边不会被�
   await expect(box(page)).toHaveValue('还没写完');
   await box(page).fill('');
   await expect.poll(() => state.requests.at(-1)).toContain(newer.id);
+});
+
+// A call as in apps/web/browser/voice-fixture.ts: `speak()` stands for a sentence that the detector heard.
+async function call(page: Page) {
+  await page.addInitScript(() => {
+    const scope = window as unknown as { detector: Worker };
+    const WorkerClass = window.Worker;
+    window.Worker = class extends WorkerClass {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        if (String(url).startsWith('blob:')) Object.assign(scope, { detector: this });
+      }
+    };
+    let endMs = 0;
+    const speak = () => {
+      const emit = (data: unknown) => scope.detector.onmessage!(new MessageEvent('message', { data }));
+      emit({ type: 'event', name: 'speech_confirmed' });
+      endMs += 2048;
+      emit({ type: 'segment', samples: new Float32Array(8192).fill(0.25), startMs: endMs - 512, endMs });
+    };
+    // The mocked stream of news ends at once, which would end the call as well.
+    const EventSource = class extends EventTarget {
+      readyState = 1;
+      close() {}
+    };
+    Object.assign(window, { speak, EventSource });
+  });
+  const state = await mockServer(page);
+  let heard = 0;
+  await page.route('**/api/local/transcribe', route => route.fulfill({ json: { text: `我说的第${++heard}句` } }));
+  Object.assign(state, { signedIn: true, onboarding: 'done', conversations: [conversation] });
+  state.available.input = true;
+  await page.goto('/pet');
+  await drawn(page);
+  await page.getByRole('button', { name: '连续对话' }).click();
+  return state;
+}
+const speak = (page: Page) => page.evaluate(() => (window as unknown as { speak: () => void }).speak());
+const sign = (page: Page) => page.locator('.pet-sign');
+
+test('608 · 打电话时对话收起，气泡里只有 Momo 说的话，点气泡打开对话', async ({ page }) => {
+  const state = await call(page);
+  await expect(page.locator('.chat-frame')).toBeHidden();
+  await expect(sign(page)).toHaveText('通话中');
+  state.answer = { reply: '晚上好，今天过得怎么样？' };
+  await speak(page);
+  await expect(sign(page).locator('span')).toHaveText('晚上好，今天过得怎么样？');
+  await expect(sign(page).locator('small')).toHaveText('通话中');
+  await expect(page.locator('main')).not.toContainText('我说的第1句', { useInnerText: true });
+  // Only the newest words, and never more of them than fit above the cat.
+  state.answer = { reply: '慢慢说，我在听。'.repeat(60) };
+  await speak(page);
+  await expect(sign(page).locator('span')).toHaveText(state.answer.reply!);
+  await expect(sign(page)).toBeInViewport({ ratio: 1 });
+  await expect(pet(page)).toBeInViewport({ ratio: 1 });
+  await clean(page, 'pet in a call');
+
+  await sign(page).click();
+  await expect(sign(page)).toHaveCount(0);
+  await expect(page.locator('.messages article')).toHaveCount(2);
+  await expect(page.locator('.messages')).toContainText('我说的第1句');
+  // The call goes on, and closing the conversation brings the bubble back.
+  await expect(page.getByRole('button', { name: '挂断' })).toBeVisible();
+  await page.getByRole('button', { name: '收起', exact: true }).click();
+  await expect(sign(page).locator('span')).toBeVisible();
+  await sign(page).click();
+  await page.getByRole('button', { name: '挂断' }).click();
+  await expect(box(page)).toBeVisible();
+  // It was closed for the call, not for the next start.
+  await page.reload();
+  await expect(box(page)).toBeVisible();
+});
+
+test('608 · 说再见后电话挂断，道别还看得到，过一会儿只剩猫', async ({ page }) => {
+  const state = await call(page);
+  await expect(sign(page)).toHaveText('通话中');
+  state.answer = { reply: '晚安，明天见。', leaving: true };
+  await speak(page);
+  await expect(sign(page)).toHaveText('晚安，明天见。');
+  await expect(sign(page)).toHaveCount(0, { timeout: 12_000 });
+  await expect(page.locator('.chat-frame')).toBeHidden();
+});
+
+test('608 · 通话出错或出现求助提示时，对话自己打开', async ({ page }) => {
+  const state = await call(page);
+  await expect(sign(page)).toHaveText('通话中');
+  const help = support('CN', 'zh-CN', { region: 'CN', phone: '12356' });
+  state.answer = { reply: help, kind: 'crisis' };
+  await speak(page);
+  await expect(page.locator('[data-reply-kind="crisis"] .reply-row p')).toHaveText(help);
+  await expect(page.getByRole('button', { name: '挂断' })).toBeVisible();
+  await page.getByRole('button', { name: '挂断' }).click();
+  for (let time = 0; time < 2; time++) {
+    await page.getByRole('button', { name: '连续对话' }).click();
+    await expect(page.locator('.chat-frame')).toBeHidden();
+    await expect(sign(page)).toHaveText('通话中');
+    await page.evaluate(() => void window.dispatchEvent(new Event('offline')));
+    await expect(page.locator('.voice-error')).toHaveText('连接中断，语音已停止。请核对会话记录。');
+    await expect(page.locator('.voice-error')).toBeVisible();
+  }
+  // Without the microphone there is no call, and the reason is not hidden either.
+  await page.evaluate(() => {
+    navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('', 'NotAllowedError'));
+  });
+  await page.getByRole('button', { name: '连续对话' }).click();
+  await expect(page.locator('.voice-error')).toHaveText('麦克风不可用');
+  await expect(page.locator('.voice-error')).toBeVisible();
 });
 
 test('608 · 别处删了东西，重新读对话时猫不会把旧回复再演一遍', async ({ page }) => {

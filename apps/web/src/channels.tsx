@@ -4,14 +4,7 @@ import { serverBuild } from './server-build';
 import { useUiLanguage } from './i18n';
 import { notify } from './overlays';
 import { localSpeakerEmbedding } from './voice-input';
-import type {
-  Channels,
-  ExternalService,
-  MemoryStatus,
-  RelationType,
-  SpeakerModel,
-  VoiceService
-} from '@meetmomo/momo-contract';
+import type { Channels, MemoryStatus, RelationType, SpeakerModel, VoiceService } from '@meetmomo/momo-contract';
 import { usableSpeakerAudio, SpeakerVerifier } from './speaker-verification';
 import {
   clearPendingSpeakers,
@@ -226,7 +219,6 @@ export function ChannelsPanel({
   onAudio,
   onSpeech,
   onInput,
-  onInputReceiver,
   reset,
   speaker,
   conversationId,
@@ -240,7 +232,6 @@ export function ChannelsPanel({
   onAudio: (mode: SpeechMode) => void;
   onSpeech: (state: SpeechState) => void;
   onInput: (available: boolean) => void;
-  onInputReceiver?: (service?: ExternalService) => void;
   reset: () => void;
   speaker: SpeakerVerifier;
   conversationId?: string;
@@ -269,7 +260,6 @@ export function ChannelsPanel({
           return;
         }
         onInput(next.available.input === true);
-        onInputReceiver?.(next.available.inputReceiver);
         const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
         const model = next.available.speaker;
         // Voiceprint is not open on a server yet, whatever it reports (MOMO-US-407).
@@ -305,7 +295,7 @@ export function ChannelsPanel({
       clearInterval(timer);
       guard.abort();
     };
-  }, [version, user, onAudio, onSpeech, onInput, onInputReceiver, onSpeakerModel, reset]);
+  }, [version, user, onAudio, onSpeech, onInput, onSpeakerModel, reset]);
   async function change(path: string, body?: unknown) {
     try {
       await api(path, body ? 'PUT' : 'POST', body);

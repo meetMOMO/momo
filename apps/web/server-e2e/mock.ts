@@ -28,7 +28,7 @@ export async function mockServer(page: Page) {
     conversations: [] as { id: string; created_at: string }[],
     replies: [] as Reply[],
     // What the next answer is like (MOMO-US-608).
-    answer: {} as Partial<Pick<Reply, 'reply' | 'kind' | 'tone' | 'noted'>>,
+    answer: {} as Partial<Pick<Reply, 'reply' | 'kind' | 'tone' | 'noted' | 'leaving'>>,
     available: { greeting: false, speech: false, input: false } as Channels['available'],
     retained: undefined as string[] | undefined,
     memory: false,

@@ -15,7 +15,7 @@ async function noVoice(page: Page) {
   await expect(page.getByRole('checkbox', { name: /朗读|aloud/ })).toHaveCount(0);
   await expect(page.getByRole('combobox', { name: /朗读音色|Reading voice/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /朗读音色|reading voice/ })).toHaveCount(0);
-  await expect(page.locator('.voice-buttons, .voice-input, .voice-notice, .speaker-panel')).toHaveCount(0);
+  await expect(page.locator('.voice-buttons, .voice-input, .speaker-panel')).toHaveCount(0);
 }
 
 test('AC4 · dist-server holds the chat page and its icon, and none of the developer pages', () => {
@@ -480,15 +480,6 @@ test('AC5 · voice controls follow what the server reports, without a reload; vo
   await clean(page, 'agent settings with voice');
   await agent.getByRole('button', { name: '关闭设置' }).click();
   for (const name of ['录音', '连续对话']) await expect(page.getByRole('button', { name, exact: true })).toBeEnabled();
-  // The transcript goes to the outside model service, and the page says so.
-  await expect(page.locator('.voice-notice')).toHaveText(
-    '录音只在 Momo 服务器上转写。转写文字自动发给外部模型服务，可能收录旁人的话。'
-  );
-  // Recordings that leave Momo's servers are announced before anyone speaks (D-23).
-  state.available = { ...state.available, inputReceiver: 'aliyun' };
-  await expect(page.locator('.voice-notice')).toHaveText(
-    '录音会发给阿里云百炼转成文字，Momo 不保存录音。转写文字自动发给外部模型服务，可能收录旁人的话。'
-  );
   await expect(page.getByText('只听我的声音')).toHaveCount(0);
   await expect(page.locator('.speaker-panel, .channel-panel')).toHaveCount(0);
   await clean(page, 'voice');
