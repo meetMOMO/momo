@@ -110,7 +110,7 @@ function AppRoutes() {
             path="/local/pet"
             element={
               <Suspense fallback={<ChatLoading />}>
-                <Chat pet />
+                <Chat atPet />
               </Suspense>
             }
           />

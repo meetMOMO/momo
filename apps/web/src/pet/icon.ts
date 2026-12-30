@@ -2,8 +2,7 @@ import { Cat, CatView } from './cat';
 import model from './cat-mid.glb?url';
 import { faces } from './moods';
 
-// The icons of the desktop app (MOMO-US-608, apps/desktop): the head of the cat, looking the way it does while nothing is
-// going on. scripts/pet-icon.mjs has a browser draw them once. The page itself never loads this.
+// The cat's resting face for the desktop app and web chat (MOMO-US-608). scripts/pet-icon.mjs renders the static icons.
 const side = 1024;
 
 // PNGs as data URLs.
@@ -14,7 +13,11 @@ export async function drawIcons(traySide: number) {
   view.size(side, 1);
   cat.update(10, faces.plain, undefined, { yaw: 0, pitch: 0, pull: 1 });
   view.draw();
-  return { app: app(head).toDataURL(), tray: tray(head, traySide).toDataURL() };
+  const web = sheet(128);
+  const paper = web.getContext('2d')!;
+  paper.imageSmoothingQuality = 'high';
+  paper.drawImage(head, 0, 0, web.width, web.height);
+  return { app: app(head).toDataURL(), tray: tray(head, traySide).toDataURL(), web: web.toDataURL() };
 }
 
 function sheet(side: number) {

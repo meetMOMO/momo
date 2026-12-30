@@ -5,15 +5,16 @@ import { helloSeconds, lookOf, type PetState } from './moods';
 import { talk } from './mouth';
 import { shell } from './shell';
 
-// The cat on the page and on the desktop (MOMO-US-608). A press on it opens and closes the chat. On the desktop it can be
-// dragged, and a click beside it goes to whatever is behind the window.
+// The cat on the chat page and in its window on the desktop (MOMO-US-608). What a press on it does is up to the page. It
+// can be dragged, and in the window a click beside it goes to whatever is behind.
 export function Pet({
   state,
   player,
   ready,
   open,
   label,
-  poke
+  poke,
+  carry
 }: {
   state: PetState;
   // What the conversation is about is known. Before that a wave would be out of place.
@@ -22,7 +23,10 @@ export function Pet({
   player?: HTMLAudioElement;
   open: boolean;
   label: string;
-  poke: () => void;
+  // `at`: when the press began, in the time of its events.
+  poke: (at: number, keyboard?: boolean) => void;
+  // On the chat page: where the upper left corner of its square goes while it is dragged. There a press opens its menu.
+  carry?: (left: number, top: number) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const view = useRef<CatView>(undefined);
@@ -141,15 +145,28 @@ export function Pet({
     };
   }, [plain]);
 
-  const press = useRef<{ x: number; y: number }>(undefined);
+  // `left` and `top`: where in its square it is held.
+  const press = useRef<{ at: number; x: number; y: number; left: number; top: number; carried?: true }>(undefined);
   function down(event: PointerEvent<HTMLButtonElement>) {
     if (event.button !== 0 || !hit(event.clientX, event.clientY)) return;
-    press.current = { x: event.screenX, y: event.screenY };
+    const box = event.currentTarget.getBoundingClientRect();
+    press.current = {
+      at: event.timeStamp,
+      x: event.screenX,
+      y: event.screenY,
+      left: event.clientX - box.left,
+      top: event.clientY - box.top
+    };
     event.currentTarget.setPointerCapture(event.pointerId);
   }
   function drag(event: PointerEvent<HTMLButtonElement>) {
     const start = press.current;
-    if (!shell || !start || Math.hypot(event.screenX - start.x, event.screenY - start.y) < 5) return;
+    if (!start || (!start.carried && Math.hypot(event.screenX - start.x, event.screenY - start.y) < 5)) return;
+    if (carry) {
+      start.carried = true;
+      carry(event.clientX - start.left, event.clientY - start.top);
+    }
+    if (!shell) return;
     // From here on the window has the pointer, and the page never hears of the release.
     press.current = undefined;
     held.current = false;
@@ -157,7 +174,7 @@ export function Pet({
     shell.grab();
   }
   function release() {
-    if (press.current) poke();
+    if (press.current && !press.current.carried) poke(press.current.at);
     press.current = undefined;
   }
   return (
@@ -165,6 +182,7 @@ export function Pet({
       type="button"
       className="pet"
       aria-label={label}
+      aria-haspopup={carry && 'menu'}
       aria-expanded={open}
       data-doing={state.doing}
       data-tone={state.tone}
@@ -173,11 +191,14 @@ export function Pet({
       onPointerUp={release}
       onPointerCancel={() => (press.current = undefined)}
       // Only from the keyboard. A pointer has to be on the cat, not just inside its square.
-      onClick={event => event.detail === 0 && poke()}
+      onClick={event => event.detail === 0 && poke(event.timeStamp, true)}
       onContextMenu={event => {
-        if (!shell || !hit(event.clientX, event.clientY)) return;
+        if (!(shell || carry) || !hit(event.clientX, event.clientY)) return;
         event.preventDefault();
-        shell.menu();
+        // A long press ends here too, and its release is not another press.
+        press.current = undefined;
+        if (shell) shell.menu();
+        else poke(event.timeStamp);
       }}
     >
       <canvas ref={canvas} hidden={plain} />

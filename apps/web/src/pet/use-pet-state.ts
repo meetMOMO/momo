@@ -72,29 +72,48 @@ export function usePetState(
   return { doing: mouthing ? 'speak' : 'idle', tone, ...about };
 }
 
-const storageKey = 'momo.pet.open';
-// Whether the conversation is open above the pet. This browser remembers it, so that the cat can sit alone on a desktop
-// after a restart too. A press on the cat opens it again.
+// What this browser remembers about the pet. Where nothing can be kept, every start is like the first.
+export function recall(key: string) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+export function keep(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Then it is forgotten.
+  }
+}
+
+const openKey = 'momo.pet.open';
+// Whether the conversation is open above the pet in its window. It is remembered, so that the cat can sit alone on a
+// desktop after a restart too. A press on the cat opens it again.
 export function usePetOpen() {
-  const [open, setOpen] = useState(() => {
-    try {
-      return localStorage.getItem(storageKey) !== 'no';
-    } catch {
-      return true;
-    }
-  });
+  const [open, setOpen] = useState(() => recall(openKey) !== 'no');
   // For something that has to be seen, or a call. What the person chose for the next start stays as it is.
   const show = useCallback((open = true) => setOpen(open), []);
   return [
     open,
     (next: boolean) => {
       setOpen(next);
-      try {
-        localStorage.setItem(storageKey, next ? 'yes' : 'no');
-      } catch {
-        // Then it starts open.
-      }
+      keep(openKey, next ? 'yes' : 'no');
     },
     show
+  ] as const;
+}
+
+const shownKey = 'momo.pet.shown';
+// Whether the cat sits on the chat page. Only for those who asked for it: the 3D part is large.
+export function usePetShown() {
+  const [shown, setShown] = useState(() => recall(shownKey) === 'yes');
+  return [
+    shown,
+    (next: boolean) => {
+      setShown(next);
+      keep(shownKey, next ? 'yes' : 'no');
+    }
   ] as const;
 }

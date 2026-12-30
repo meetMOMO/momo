@@ -5,8 +5,8 @@ import type { PetShell } from '../src/pet/shell.ts';
 import { clean } from './clean';
 import { mockServer } from './mock';
 
-// MOMO-US-608 against the built server page: the chat with the cat, in a browser and in the window on the desktop.
-// Machines without a graphics card draw it on the processor.
+// MOMO-US-608 against the built server page: the small chat in the window on the desktop, and the cat on the chat page in
+// a browser. Machines without a graphics card draw it on the processor.
 test.use({
   viewport: { width: 380, height: 620 },
   permissions: ['microphone'],
@@ -16,13 +16,47 @@ test.use({
 });
 
 const conversation = { id: '00000000-0000-4000-8000-000000000001', created_at: '2026-12-22T02:00:00Z' };
+const settled = { signedIn: true, onboarding: 'done', conversations: [conversation] };
+// What the window gives the page, see apps/desktop. What the page asks of it is written down.
+const inWindow = (page: Page) =>
+  page.addInitScript(() => {
+    const calls: string[] = [];
+    window.momoShell = {
+      solid: solid => calls.push(`solid ${solid}`),
+      grab: () => calls.push('grab'),
+      openChat: () => calls.push('openChat'),
+      menu: () => calls.push('menu')
+    } satisfies PetShell;
+    Object.assign(window, { calls });
+  });
+const calls = (page: Page) => page.evaluate(() => (window as unknown as { calls: string[] }).calls.splice(0));
 async function open(page: Page) {
+  await inWindow(page);
   const state = await mockServer(page);
-  Object.assign(state, { signedIn: true, onboarding: 'done', conversations: [conversation] });
+  Object.assign(state, settled);
   await page.goto('/pet');
   await drawn(page);
   return state;
 }
+// The chat page in a browser, with the cat brought onto it.
+async function openPage(page: Page, size = { width: 1280, height: 800 }) {
+  await page.setViewportSize(size);
+  const state = await mockServer(page);
+  Object.assign(state, settled, { conversations: [{ ...conversation }] });
+  await page.goto('/c');
+  if (size.width <= 740) await page.getByRole('button', { name: '会话与设置' }).click();
+  await entry(page).click();
+  await drawn(page);
+  await arrived(page);
+  return state;
+}
+const entry = (page: Page) => page.getByRole('button', { name: '桌面宠物' });
+const corner = (page: Page) => page.locator('.pet-corner');
+// It comes in with a small movement, and its place is only known after that.
+const arrived = (page: Page) =>
+  corner(page).evaluate(corner => Promise.all(corner.getAnimations().map(({ finished }) => finished)).then(() => {}));
+const cat = (page: Page) => page.getByRole('button', { name: 'Momo 的菜单' });
+const menu = (page: Page) => page.getByRole('menu', { name: 'Momo 的菜单' });
 // Something changed the account in another window, so the page reads it again.
 const changed = (page: Page, type: string) =>
   page.evaluate(type => new BroadcastChannel('momo-local-account').postMessage({ tab: 'another', type }), type);
@@ -40,74 +74,236 @@ const covered = (page: Page) =>
 const drawn = (page: Page) => expect.poll(() => covered(page), { timeout: 20_000 }).toBeGreaterThan(0.2);
 // The middle of the cat's belly, and a corner of its square that is always empty.
 async function spots(page: Page) {
-  const { x, y, width, height } = (await pet(page).boundingBox())!;
+  const { x, y, width, height } = (await page.locator('.pet').boundingBox())!;
   return { cat: [x + width / 2, y + height * 0.7], beside: [x + 6, y + 6] } as const;
 }
-
-test('608 · 从聊天页进到宠物页，说一句话，猫在下面，回复在上面', async ({ page }) => {
-  const state = await mockServer(page);
-  Object.assign(state, { signedIn: true, onboarding: 'done', conversations: [conversation] });
-  const loaded: string[] = [];
-  page.on('request', request => loaded.push(new URL(request.url()).pathname));
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/');
-  await expect(box(page)).toBeVisible();
-  // The 3D part is large. Whoever only chats never loads it.
-  expect(loaded.filter(path => /\/cat-|\.glb$/.test(path))).toEqual([]);
-  await page.getByRole('button', { name: '桌面宠物' }).click();
-  await expect(page).toHaveURL(/\/pet$/);
-  await drawn(page);
-
-  state.answer = { reply: '太好了，恭喜你！', tone: 'bright' };
-  await box(page).fill('我考上了');
-  await box(page).press('Enter');
-  await expect(page.locator('.messages article').last()).toContainText('太好了，恭喜你！');
-  // It mouths the words for a moment, and the good mood stays on its face.
-  await expect(pet(page)).toHaveAttribute('data-tone', 'bright');
-  await expect(pet(page)).toHaveAttribute('data-doing', 'speak');
-  await expect(pet(page)).toHaveAttribute('data-doing', 'idle');
-  // Still the same chat: who one talks to is said here too.
-  await expect(page.locator('.ai-notice')).toBeVisible();
-  await expect(page.locator('.chat-sidebar, .memory-inspector').filter({ visible: true })).toHaveCount(0);
-  await clean(page, 'pet');
-  await page.getByRole('button', { name: '打开聊天页' }).click();
-  await expect(page).toHaveURL(/\/c$/);
-  expect(state.unexpected).toEqual([]);
-});
 
 // Whether the preview has an installer depends on what was built on this machine, so the answer is made up.
 const installer = (page: Page, status: number) =>
   page.route('**/download/Momo.dmg', route => route.fulfill({ status }));
 
-test('608 · 浏览器里能下载 Mac 版、看配置帮助，对话收着时也在', async ({ page }) => {
+test('608 · 在聊天页点「桌面宠物」，猫来到右下角，跟着对话变，再点收走', async ({ page }) => {
+  const loaded: string[] = [];
+  page.on('request', request => loaded.push(new URL(request.url()).pathname));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const state = await mockServer(page);
+  Object.assign(state, settled);
+  await page.goto('/c');
+  await expect(box(page)).toBeVisible();
+  // The 3D part is large. Whoever only chats never loads it.
+  expect(loaded.filter(path => /\/cat-|\.glb$/.test(path))).toEqual([]);
+  await box(page).fill('我考上了');
+  await entry(page).click();
+  await drawn(page);
+  // It joins the page: same address, same conversation, and what was typed is still there.
+  await expect(page).toHaveURL(/\/c$/);
+  await expect(entry(page)).toHaveAttribute('aria-pressed', 'true');
+  const { x, y, width, height } = (await corner(page).boundingBox())!;
+  expect(1280 - x - width).toBeLessThan(20);
+  expect(800 - y - height).toBeLessThan(20);
+
+  state.answer = { reply: '太好了，恭喜你！', tone: 'bright' };
+  await box(page).press('Enter');
+  await expect(page.locator('.messages article').last()).toContainText('太好了，恭喜你！');
+  // It mouths the words for a moment, and the good mood stays on its face.
+  await expect(cat(page)).toHaveAttribute('data-tone', 'bright');
+  await expect(cat(page)).toHaveAttribute('data-doing', 'speak');
+  await expect(cat(page)).toHaveAttribute('data-doing', 'idle');
+  await clean(page, 'pet on the chat page');
+
+  // This browser remembers it, and that it was put away.
+  await page.reload();
+  await drawn(page);
+  await entry(page).click();
+  await expect(corner(page)).toHaveCount(0);
+  await expect(entry(page)).toHaveAttribute('aria-pressed', 'false');
+  await page.reload();
+  await expect(box(page)).toBeVisible();
+  await expect(corner(page)).toHaveCount(0);
+  expect(state.unexpected).toEqual([]);
+});
+
+test('608 · 点聊天页上的猫打开菜单，能下载 Mac 版、看配置帮助、收起桌宠', async ({ page }) => {
   await installer(page, 200);
-  await open(page);
-  const download = page.getByRole('link', { name: '下载 Mac 版' });
-  await expect(download).toHaveAttribute('href', '/download/Momo.dmg');
-  await pet(page).press('Enter');
-  await expect(box(page)).toBeHidden();
-  await expect(download).toBeVisible();
-  await page.getByRole('button', { name: '配置帮助' }).click();
+  await openPage(page);
+  const { cat: belly, beside } = await spots(page);
+  await page.mouse.click(...belly);
+  await expect(menu(page).getByRole('menuitem')).toHaveText(['下载 Mac 版', '配置帮助', '收起桌宠']);
+  await expect(menu(page)).toBeInViewport({ ratio: 1 });
+  await expect(menu(page).getByRole('menuitem', { name: '下载 Mac 版' })).toHaveAttribute('href', '/download/Momo.dmg');
+  // A second press closes it. A right click opens it as well, as in the window on the desktop.
+  await page.mouse.click(...belly);
+  await expect(menu(page)).toHaveCount(0);
+  await page.mouse.click(...belly, { button: 'right' });
+  await menu(page).getByRole('menuitem', { name: '配置帮助' }).click();
   const help = page.getByRole('dialog');
   // The address to type into the app is the one of the server this page came from.
   await expect(help.locator('code')).toHaveText(new URL(page.url()).origin);
   await clean(page, 'pet help');
   await help.getByRole('button', { name: '关闭' }).click();
   await expect(help).toHaveCount(0);
+  // Beside the cat its square is empty, and a click there belongs to the page.
+  expect(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)!.closest('.pet'), beside)).toBe(false);
+
+  // All of it from the keyboard too.
+  await cat(page).focus();
+  await page.keyboard.press('Enter');
+  await expect(menu(page).getByRole('menuitem', { name: '下载 Mac 版' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(cat(page)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await expect(corner(page)).toHaveCount(0);
+  await expect(entry(page)).toBeFocused();
 });
 
 test('608 · 服务器上没有安装包时不给打不开的下载链接', async ({ page }) => {
   await installer(page, 404);
-  await open(page);
-  await page.getByRole('button', { name: '配置帮助' }).click();
+  await openPage(page);
+  await page.mouse.click(...(await spots(page)).cat);
+  await expect(menu(page).getByRole('menuitem')).toHaveText(['配置帮助', '收起桌宠']);
+  await menu(page).getByRole('menuitem', { name: '配置帮助' }).click();
   await expect(page.getByRole('dialog')).toContainText('没有提供安装包');
   await expect(page.getByRole('link', { name: '下载 Mac 版' })).toHaveCount(0);
   await clean(page, 'pet help without an installer');
 });
 
-test('608 · 念回复的时候猫在说话，念完停下', async ({ page }) => {
+test('608 · 聊天页上的猫能拖走，刷新后还在那里，窗口变小也不会跑到外面', async ({ page }) => {
+  await openPage(page);
+  const start = (await corner(page).boundingBox())!;
+  const { cat: belly } = await spots(page);
+  await page.mouse.move(...belly);
+  await page.mouse.down();
+  await page.mouse.move(belly[0] - 200, belly[1] - 100, { steps: 4 });
+  await page.mouse.move(belly[0] - 500, belly[1] - 300, { steps: 4 });
+  await page.mouse.up();
+  const place = { x: start.x - 500, y: start.y - 300, width: start.width, height: start.height };
+  expect(await corner(page).boundingBox()).toEqual(place);
+  // Dragged, not pressed.
+  await expect(menu(page)).toHaveCount(0);
+  await page.reload();
+  await drawn(page);
+  await arrived(page);
+  expect(await corner(page).boundingBox()).toEqual(place);
+  // Pulled out over the edge it stays inside, and also when the window gets smaller than where it was.
+  const held = (await spots(page)).cat;
+  await page.mouse.move(...held);
+  await page.mouse.down();
+  await page.mouse.move(2, 2, { steps: 4 });
+  await page.mouse.up();
+  await expect(corner(page)).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 800, height: 600 });
+  await expect(corner(page)).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.mouse.click(...(await spots(page)).cat);
+  await menu(page).getByRole('menuitem', { name: '回到角落' }).click();
+  await expect.poll(() => corner(page).boundingBox()).toEqual(start);
+});
+
+test('608 · 在聊天页打电话时对话留在原处，猫在听', async ({ page }) => {
+  const state = await openPage(page);
+  state.available.input = true;
+  await page.reload();
+  await page.getByRole('button', { name: '连续对话' }).click();
+  await expect(cat(page)).toHaveAttribute('data-doing', 'listen');
+  // The words are in the conversation beside it already.
+  await expect(box(page)).toBeVisible();
+  await expect(sign(page)).toHaveCount(0);
+  // Without the cat the call goes on.
+  await entry(page).click();
+  await expect(corner(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '挂断' })).toBeVisible();
+});
+
+test('608 · 拖到对话上的猫，出现求助提示时回到角落', async ({ page }) => {
+  const state = await openPage(page);
+  const start = await corner(page).boundingBox();
+  const { cat: belly } = await spots(page);
+  await page.mouse.move(...belly);
+  await page.mouse.down();
+  await page.mouse.move(belly[0] - 500, belly[1] - 300, { steps: 4 });
+  await page.mouse.up();
+  state.answer = { reply: support('CN', 'zh-CN', { region: 'CN', phone: '12356' }), kind: 'crisis' };
+  await box(page).fill('我不想活了');
+  await box(page).press('Enter');
+  await expect(page.locator('[data-reply-kind="crisis"]')).toBeVisible();
+  await expect.poll(() => corner(page).boundingBox()).toEqual(start);
+  await expect(cat(page)).toHaveAttribute('data-tone', 'gentle');
+  // And there it stays for as long as the words are the newest.
+  await page.mouse.move(...belly);
+  await page.mouse.down();
+  await page.mouse.move(belly[0] - 500, belly[1] - 300, { steps: 4 });
+  await page.mouse.up();
+  expect(await corner(page).boundingBox()).toEqual(start);
+});
+
+test.describe('608 · 手机', () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  test('608 · 手机上猫坐在输入框上，不挡消息和发送，出现求助提示时让开', async ({ page }) => {
+    const state = await openPage(page, { width: 390, height: 780 });
+    const bounds = async (selector: string) => (await page.locator(selector).last().boundingBox())!;
+    async function clear() {
+      const cat = await bounds('.pet-corner');
+      const composer = await bounds('.composer');
+      const reply = await bounds('.messages article');
+      expect(Math.abs(cat.y + cat.height - composer.y)).toBeLessThan(8);
+      expect(reply.y + reply.height).toBeLessThanOrEqual(cat.y + 8);
+    }
+    state.answer = { reply: '慢慢说，我在听。'.repeat(20) };
+    for (const text of ['在吗', '今天有点累']) {
+      await box(page).fill(text);
+      await page.getByRole('button', { name: '发送' }).tap();
+    }
+    await expect(page.locator('.messages article')).toHaveCount(2);
+    await expect(async () => clear()).toPass();
+    // The message box grows, and the cat goes up with it.
+    await box(page).fill('一行\n两行\n三行\n四行');
+    await expect(async () => clear()).toPass();
+    // A phone cannot run the Mac app.
+    await page.touchscreen.tap(...(await spots(page)).cat);
+    await expect(menu(page).getByRole('menuitem')).toHaveText(['收起桌宠']);
+    await page.touchscreen.tap(20, 300);
+    await expect(menu(page)).toHaveCount(0);
+
+    state.answer = { reply: support('CN', 'zh-CN', { region: 'CN', phone: '12356' }), kind: 'crisis' };
+    await box(page).fill('我不想活了');
+    await page.getByRole('button', { name: '发送' }).tap();
+    await expect(page.locator('[data-reply-kind="crisis"]')).toBeVisible();
+    await expect(corner(page)).toBeHidden();
+  });
+
+  test('608 · 手机上首次使用的说明和说法指南打开时，猫让开', async ({ page }) => {
+    const state = await openPage(page, { width: 390, height: 780 });
+    await expect(corner(page)).toBeVisible();
+    await page.getByRole('button', { name: '说法指南' }).tap();
+    await expect(corner(page)).toBeHidden();
+    Object.assign(state, { onboarding: 'pending', conversations: [] });
+    await page.reload();
+    await expect(page.locator('.onboarding')).toBeVisible();
+    await expect(corner(page)).toBeHidden();
+  });
+});
+
+test('608 · 在浏览器里打开 /pet，来到聊天页，猫已经在了', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
   const state = await mockServer(page);
-  Object.assign(state, { signedIn: true, onboarding: 'done', conversations: [conversation], speech: true });
+  Object.assign(state, { onboarding: 'done', conversations: [conversation] });
+  await page.goto('/pet');
+  await expect(page).toHaveURL(/\/c$/);
+  await page.getByLabel('账号').fill('xiaoyu');
+  await page.getByLabel('口令').fill('sample-password');
+  await page.getByRole('button', { name: '登录', exact: true }).click();
+  await drawn(page);
+  await expect(corner(page)).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('.memory-inspector')).toBeVisible();
+});
+
+test('608 · 念回复的时候猫在说话，念完停下', async ({ page }) => {
+  await inWindow(page);
+  const state = await mockServer(page);
+  Object.assign(state, settled, { speech: true });
   state.available.speech = true;
   await page.goto('/pet');
   await drawn(page);
@@ -225,10 +421,11 @@ async function call(page: Page) {
     };
     Object.assign(window, { speak, EventSource });
   });
+  await inWindow(page);
   const state = await mockServer(page);
   let heard = 0;
   await page.route('**/api/local/transcribe', route => route.fulfill({ json: { text: `我说的第${++heard}句` } }));
-  Object.assign(state, { signedIn: true, onboarding: 'done', conversations: [conversation] });
+  Object.assign(state, settled);
   state.available.input = true;
   await page.goto('/pet');
   await drawn(page);
@@ -308,8 +505,9 @@ test('608 · 通话出错或出现求助提示时，对话自己打开', async (
 });
 
 test('608 · 别处删了东西，重新读对话时猫不会把旧回复再演一遍', async ({ page }) => {
+  await inWindow(page);
   const state = await mockServer(page);
-  Object.assign(state, { signedIn: true, onboarding: 'done', conversations: [conversation] });
+  Object.assign(state, settled);
   state.replies.push({
     reply_id: '10000000-0000-4000-8000-000000000001',
     client_message_id: '20000000-0000-4000-8000-000000000001',
@@ -334,15 +532,14 @@ test('608 · 别处删了东西，重新读对话时猫不会把旧回复再演�
   expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).not.toContain('speak');
 });
 
-test('608 · 在宠物页和聊天页之间来回，记忆的链接都打开记忆面板', async ({ page }) => {
-  await page.setViewportSize({ width: 900, height: 700 });
+test('608 · 在桌面窗口里点记忆的链接，另开完整聊天页', async ({ page }) => {
   const state = await open(page);
   state.answer = { noted: ['30000000-0000-4000-8000-000000000001'] };
   await box(page).fill('帮我记住我喜欢蓝色');
   await box(page).press('Enter');
   await page.locator('[data-open-note]').click();
-  await expect(page).toHaveURL(/\/c$/);
-  await expect(page.locator('.memory-inspector')).toHaveAttribute('data-open', 'true');
+  expect(await calls(page)).toContain('openChat');
+  await expect(page).toHaveURL(/\/pet$/);
 });
 
 test('608 · 要求减少动态效果时猫坐着不动，姿势是完整的', async ({ page }) => {
@@ -374,6 +571,7 @@ test('608 · 部署配置的安全限制不会挡住猫', async ({ page }) => {
 });
 
 test('608 · 没有登录时在卡片里登录，看不到别的内容', async ({ page }) => {
+  await inWindow(page);
   const state = await mockServer(page);
   Object.assign(state, { onboarding: 'done', conversations: [conversation] });
   await page.goto('/pet');
@@ -388,9 +586,8 @@ test('608 · 浏览器不能画 3D 时换成爱心，照样能聊', async ({ pag
   await page.addInitScript(() => {
     HTMLCanvasElement.prototype.getContext = () => null;
   });
-  await mockServer(page).then(state =>
-    Object.assign(state, { signedIn: true, onboarding: 'done', conversations: [conversation] })
-  );
+  await inWindow(page);
+  Object.assign(await mockServer(page), settled);
   await page.goto('/pet');
   await expect(page.locator('.pet img')).toBeVisible();
   await box(page).fill('在吗');
@@ -400,22 +597,26 @@ test('608 · 浏览器不能画 3D 时换成爱心，照样能聊', async ({ pag
   await expect(box(page)).toBeHidden();
 });
 
-test('608 · 在桌面窗口里：空白处让鼠标穿过去，猫能拖动，完整聊天页另开窗口', async ({ page }) => {
+test('608 · 聊天页上不能画 3D 时也换成爱心，照样有菜单', async ({ page }) => {
   await page.addInitScript(() => {
-    const calls: string[] = [];
-    window.momoShell = {
-      solid: solid => calls.push(`solid ${solid}`),
-      grab: () => calls.push('grab'),
-      openChat: () => calls.push('openChat'),
-      menu: () => calls.push('menu')
-    } satisfies PetShell;
-    Object.assign(window, { calls });
+    HTMLCanvasElement.prototype.getContext = () => null;
   });
+  Object.assign(await mockServer(page), settled);
+  await page.goto('/c');
+  await page.getByRole('button', { name: '会话与设置' }).click();
+  await entry(page).click();
+  await expect(page.locator('.pet-corner .pet img')).toBeVisible();
+  await arrived(page);
+  await cat(page).click();
+  await menu(page).getByRole('menuitem', { name: '收起桌宠' }).click();
+  await expect(corner(page)).toHaveCount(0);
+});
+
+test('608 · 在桌面窗口里：空白处让鼠标穿过去，猫能拖动，完整聊天页另开窗口', async ({ page }) => {
   await installer(page, 200);
   await open(page);
   // It is the app already.
   await expect(page.getByRole('link', { name: '下载 Mac 版' })).toHaveCount(0);
-  const calls = () => page.evaluate(() => (window as unknown as { calls: string[] }).calls.splice(0));
   const point = (at: readonly [number, number] | null) =>
     page.evaluate(
       at => void window.dispatchEvent(new CustomEvent('momo-pointer', { detail: at && { x: at[0], y: at[1] } })),
@@ -432,7 +633,7 @@ test('608 · 在桌面窗口里：空白处让鼠标穿过去，猫能拖动，�
   const card = (await box(page).boundingBox())!;
   await point([card.x + 5, card.y + 5]);
   await point(null);
-  expect(await calls()).toEqual(['solid false', 'solid true', 'solid false', 'solid true', 'solid false']);
+  expect(await calls(page)).toEqual(['solid false', 'solid true', 'solid false', 'solid true', 'solid false']);
 
   await page.mouse.move(...cat);
   await page.mouse.down();
@@ -440,10 +641,10 @@ test('608 · 在桌面窗口里：空白处让鼠标穿过去，猫能拖动，�
   await page.mouse.move(cat[0] + 30, cat[1] + 10);
   await page.mouse.up();
   // Dragged, not pressed: the conversation stays open.
-  expect(await calls()).toEqual(['solid true', 'grab']);
+  expect(await calls(page)).toEqual(['solid true', 'grab']);
   await expect(box(page)).toBeVisible();
   await page.mouse.click(...cat, { button: 'right' });
   await page.getByRole('button', { name: '打开聊天页' }).click();
-  expect((await calls()).filter(call => !call.startsWith('solid'))).toEqual(['menu', 'openChat']);
+  expect((await calls(page)).filter(call => !call.startsWith('solid'))).toEqual(['menu', 'openChat']);
   await expect(page).toHaveURL(/\/pet$/);
 });

@@ -1966,9 +1966,6 @@ div.agent-preference {
 }
 .sidebar-agent img {
   flex: none;
-  border-radius: 11px;
-  background: color-mix(in srgb, var(--primary) 10%, var(--surface));
-  padding: 5px;
 }
 .sidebar-agent > b {
   overflow: hidden;
@@ -2010,7 +2007,7 @@ div.agent-preference {
   width: 100%;
   min-height: 38px;
 }
-/* The way to the desktop pet (MOMO-US-608), where it is seen without looking for it. */
+/* Brings the pet onto the page and puts it away (MOMO-US-608), where it is seen without looking for it. */
 .chat-frame > .chat-sidebar .pet-entry {
   flex: none;
   justify-content: center;
@@ -2023,9 +2020,12 @@ div.agent-preference {
   font-size: 14px;
   font-weight: 550;
 }
-.chat-frame > .chat-sidebar .pet-entry:hover {
+.chat-frame > .chat-sidebar .pet-entry:is(:hover, [aria-pressed='true']) {
   border-color: var(--primary);
-  color: var(--primary);
+  color: var(--accent);
+}
+.chat-frame > .chat-sidebar .pet-entry[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--primary) 9%, var(--surface));
 }
 .chat-frame > .chat-sidebar .chat-menu {
   display: flex;

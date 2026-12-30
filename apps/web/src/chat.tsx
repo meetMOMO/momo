@@ -33,11 +33,12 @@ import { SignupForm, useSignup } from './signup';
 import { SpeakerVerifier } from './speaker-verification';
 import { removeSpeakerIdentityConversation } from './speaker-storage';
 import { petCopy } from './pet/copy';
-import { DesktopApp } from './pet/desktop-app';
+import momoCat from './pet/momo-cat.png';
+import { PagePet } from './pet/page-pet';
 import { Pet } from './pet/pet';
 import type { PetState } from './pet/moods';
 import { shell } from './pet/shell';
-import { usePetOpen, usePetState } from './pet/use-pet-state';
+import { usePetOpen, usePetShown, usePetState } from './pet/use-pet-state';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import {
@@ -140,7 +141,7 @@ function Login({
     return (
       <div className="login-panel">
         <div className="login-heading">
-          <img src="/momo.svg" alt="" width="40" />
+          <img src={momoCat} alt="" width="40" height="40" />
           <LanguagePicker language={language} />
         </div>
         {step === 'new-password' ? (
@@ -176,7 +177,7 @@ function Login({
     <>
       <form className="login-panel" onSubmit={login}>
         <div className="login-heading">
-          <img src="/momo.svg" alt="" width="40" />
+          <img src={momoCat} alt="" width="40" height="40" />
           <LanguagePicker language={language} />
           {hasModelStatus && <ModelPicker models={models} language={language} />}
         </div>
@@ -322,6 +323,8 @@ type Act = {
   said?: string;
   // Why a call broke off, or what became of the last words in it, stands in the conversation.
   trouble: boolean;
+  // The newest reply is not an ordinary one but, say, a call for help. Its words come before the cat.
+  special: boolean;
 };
 
 function Transcript({
@@ -355,6 +358,7 @@ function Transcript({
   agreed,
   changedElsewhere,
   canPlay,
+  small,
   perform
 }: {
   id: string;
@@ -392,6 +396,8 @@ function Transcript({
   changedElsewhere: () => void;
   // This server plays music (MOMO-US-702).
   canPlay: boolean;
+  // In the pet's window.
+  small: boolean;
   // What the pet has to act out (MOMO-US-608). Must stay the same function.
   perform?: (act: Act) => void;
 }) {
@@ -478,9 +484,11 @@ function Transcript({
   });
   const [error, setError] = useState<UiKey>();
   const trouble = call === 'failed' || !!unknownVoice || !!error;
+  const special = (history?.replies.at(-1)?.kind ?? 'normal') !== 'normal';
   useEffect(() => {
-    if (visible) perform?.({ state: { doing, tone }, ready, player: speech.player, notice: told, call, said, trouble });
-  }, [visible, doing, tone, ready, speech.player, told, call, said, trouble, perform]);
+    if (!visible) return;
+    perform?.({ state: { doing, tone }, ready, player: speech.player, notice: told, call, said, trouble, special });
+  }, [visible, doing, tone, ready, speech.player, told, call, said, trouble, special, perform]);
   function changeDraft(text: string, replaced?: string) {
     saveDraft(text ? { text, dataVersion: history?.dataVersion, retry: saved?.retry, replaced } : undefined);
     setError(undefined);
@@ -853,7 +861,7 @@ function Transcript({
       <div className="thread-body" style={visible ? undefined : { display: 'none' }}>
         <ProtectionNotice language={language} text={notice} open={openProtection} />
         {offline && <p role="status">{uiText(language, 'recovering')}</p>}
-        <MessageLog history={history} sending={sending} language={language} small={!!perform}>
+        <MessageLog history={history} sending={sending} language={language} small={small}>
           {!history ? (
             <p>{uiText(language, 'reading')}</p>
           ) : (
@@ -997,11 +1005,15 @@ function Transcript({
   );
 }
 
-// `pet`: the same chat, small, with the cat below it (MOMO-US-608). What only the full page has is a click away.
-export default function Chat({ pet = false }: { pet?: boolean }) {
+// `atPet`: opened at the address of the pet (MOMO-US-608). In its window on the desktop that is the same chat, small, with
+// the cat below it, and what only the full page has is a click away. In a browser the cat sits on the full page.
+export default function Chat({ atPet = false }: { atPet?: boolean }) {
+  const pet = atPet && !!shell;
   const language = useUiLanguage();
   const [talkOpen, setTalkOpen, showTalk] = usePetOpen();
-  const [act, perform] = useState<Act>({ state: { doing: 'idle' }, ready: false, trouble: false });
+  const [catShown, showCat] = usePetShown();
+  const pagePet = localChat && !pet && catShown;
+  const [act, perform] = useState<Act>({ state: { doing: 'idle' }, ready: false, trouble: false, special: false });
   const models = useLocalModel();
   const [account, setAccount] = useState<Account | null>();
   const selected = models.selected;
@@ -1122,6 +1134,7 @@ export default function Chat({ pet = false }: { pet?: boolean }) {
   );
   const sidebar = useRef<HTMLElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
+  const petEntry = useRef<HTMLButtonElement>(null);
   // Keep unsent text in this tab only. Account changes and data deletion clear it.
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   // Kept here, so the guide stays open across conversations and a visit to the memory page.
@@ -1138,10 +1151,12 @@ export default function Chat({ pet = false }: { pet?: boolean }) {
   const hinting = useRef(false);
   const { thread } = useParams();
   const navigate = useNavigate();
-  function openChatPage() {
-    if (shell) shell.openChat();
-    else navigate(chatPath);
-  }
+  const openChatPage = () => shell?.openChat();
+  useEffect(() => {
+    if (!atPet || pet) return;
+    showCat(true);
+    navigate(chatPath, { replace: true });
+  }, [atPet, pet]);
   useEffect(() => {
     const previous = document.title;
     document.title = `${uiText(language, 'chat')} · Momo`;
@@ -1475,6 +1490,7 @@ export default function Chat({ pet = false }: { pet?: boolean }) {
   }
   // What the closed card would say: its words in a call, about the microphone and about whose voice this is.
   const said = current && act.said;
+  const petState: PetState = current ? act.state : { doing: 'idle', tone: account?.stopped && 'gentle' };
   const signs = current
     ? [
         ...(act.call && act.call !== 'failed' ? [callSign(language, act.call)] : []),
@@ -1483,12 +1499,7 @@ export default function Chat({ pet = false }: { pet?: boolean }) {
     : [];
   return (
     <>
-      <main
-        className="shell chat-page"
-        data-pet={pet ? (shell ? 'window' : 'page') : undefined}
-        data-closed={(pet && !talkOpen) || undefined}
-      >
-        {pet && !shell && <DesktopApp language={language} />}
+      <main className="shell chat-page" data-pet={pet || undefined} data-closed={(pet && !talkOpen) || undefined}>
         {receipt && <Progress receipt={receipt} close={() => setReceipt(undefined)} />}
         {error && <p role="alert">{uiText(language, error)}</p>}
         {account === undefined ? (
@@ -1507,7 +1518,7 @@ export default function Chat({ pet = false }: { pet?: boolean }) {
             <aside ref={sidebar} className="chat-sidebar" data-open={menuOpen || undefined}>
               <div className="sidebar-topline">
                 <div className="sidebar-agent">
-                  <img src="/momo.svg" width="34" height="34" alt="" />
+                  <img src={momoCat} width="34" height="34" alt="" />
                   <b>{account.agent?.name ?? 'Momo'}</b>
                 </div>
                 {!serverBuild && (
@@ -1554,11 +1565,12 @@ export default function Chat({ pet = false }: { pet?: boolean }) {
                 </button>
                 {localChat && (
                   <button
+                    ref={petEntry}
                     className="pet-entry"
+                    aria-pressed={catShown}
                     onClick={() => {
                       setMenuOpen(false);
-                      setGuide(false);
-                      navigate(petPath);
+                      showCat(!catShown);
                     }}
                   >
                     <Cat size={17} />
@@ -1757,7 +1769,7 @@ export default function Chat({ pet = false }: { pet?: boolean }) {
               {pending && <PendingNotice pending={pending} open={openMemory} />}
               {!current ? (
                 <div className="welcome">
-                  <img src="/momo.svg" alt="" width="52" />
+                  <img src={momoCat} alt="" width="52" height="52" />
                   <h2>{uiText(language, 'welcome', { name: account.agent?.name ?? 'Momo' })}</h2>
                   {localChat ? (
                     <>
@@ -1824,7 +1836,8 @@ export default function Chat({ pet = false }: { pet?: boolean }) {
                     agreed={account.agreed !== false}
                     changedElsewhere={changedElsewhere}
                     canPlay={!!account.music}
-                    perform={pet ? perform : undefined}
+                    small={pet}
+                    perform={pet || pagePet ? perform : undefined}
                   />
                 );
               })}
@@ -1906,9 +1919,27 @@ export default function Chat({ pet = false }: { pet?: boolean }) {
             {signs.length > 0 && <small>{signs.join(' · ')}</small>}
           </button>
         )}
+        {pagePet && account && (
+          <PagePet
+            language={language}
+            name={account.agent?.name ?? 'Momo'}
+            state={petState}
+            ready={!current || act.ready}
+            player={act.player}
+            aside={
+              !!account.stopped ||
+              account.agreed === false ||
+              (current ? act.special : account.onboarding === 'pending')
+            }
+            hide={() => {
+              showCat(false);
+              petEntry.current?.focus();
+            }}
+          />
+        )}
         {pet && (
           <Pet
-            state={current ? act.state : { doing: 'idle', tone: account?.stopped && 'gentle' }}
+            state={petState}
             ready={current ? act.ready : account !== undefined}
             player={act.player}
             open={talkOpen}

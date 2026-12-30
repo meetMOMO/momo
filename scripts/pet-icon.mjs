@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { bytesOf, inBrowser } from './pet-faces.mjs';
 import { root } from './workspace.mjs';
 
-// Draws the icons of the desktop app (MOMO-US-608) from the model of the cat, for the Dock and for the menu bar:
+// Draws the desktop app and web chat icons (MOMO-US-608) from the model of the cat:
 //   node scripts/pet-icon.mjs
 // Needs the browser of the tests, like pet-faces.mjs.
 const icons = join(root, 'apps/desktop/src-tauri/icons');
@@ -20,6 +20,7 @@ try {
   writeFileSync(app, bytesOf(drawn.app));
   execFileSync(join(root, 'apps/desktop/node_modules/.bin/tauri'), ['icon', app, '-o', folder], { stdio: 'pipe' });
   for (const name of ['128x128.png', 'icon.icns', 'icon.ico']) copyFileSync(join(folder, name), join(icons, name));
+  writeFileSync(join(root, 'apps/web/src/pet/momo-cat.png'), bytesOf(drawn.web));
   writeFileSync(join(icons, 'tray.png'), bytesOf(drawn.tray));
 } finally {
   rmSync(folder, { recursive: true });

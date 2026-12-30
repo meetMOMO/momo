@@ -1,5 +1,5 @@
 // What the desktop window offers the page inside it (MOMO-US-608), see apps/desktop. In a browser there is none, and the
-// pet stays on its page.
+// pet sits on the chat page.
 export type PetShell = {
   // Whether the pointer is over something to click. Otherwise the click belongs to whatever is behind the window.
   solid(solid: boolean): void;

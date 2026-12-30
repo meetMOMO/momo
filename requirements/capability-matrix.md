@@ -711,11 +711,11 @@
 | [MOMO-US-607 AC#2](stories/platform/MOMO-US-607-installed-page.md#验收标准) | 名字和图标正确，全屏显示，仍是登录状态，看到同一份对话 | ⚠️ |
 | [MOMO-US-607 AC#3](stories/platform/MOMO-US-607-installed-page.md#验收标准) | 页面不会被放大。输入框不被键盘挡住，也不和屏幕底部的横条重叠 | ⚠️ |
 | [MOMO-US-607 AC#4](stories/platform/MOMO-US-607-installed-page.md#验收标准) | 和网页一样：不缓存聊天内容，不离线保存 | ⚠️（须签字） |
-| [MOMO-US-608 AC#1](stories/platform/MOMO-US-608-desktop-pet.md#验收标准) | 猫在下面，对话在上面，收到回复。只用聊天页的人不会下载 3D 部分 | ✅ |
+| [MOMO-US-608 AC#1](stories/platform/MOMO-US-608-desktop-pet.md#验收标准) | 猫出现在当前页面的右下角，网址和没发出去的字都不变，表情跟着回复变。刷新后还在，再点一次收走。打开 /pet 会转到聊天页，猫已经在了。只用聊天页的人不会下载 3D 部分 | ✅ |
 | [MOMO-US-608 AC#2](stories/platform/MOMO-US-608-desktop-pet.md#验收标准) | 想、听、说、抱着爱心坐着，各不相同。难过时不欢呼，也不板着脸。朗读时嘴在动，念完停下 | ✅ |
 | [MOMO-US-608 AC#3](stories/platform/MOMO-US-608-desktop-pet.md#验收标准) | 收起和打开对话，字还在。点空白没有反应。通话和没发完的会话不会被换掉。收起时写着「通话中」或「已静音」，朗读时写着「AI 合成声音」 | ✅ |
 | [MOMO-US-608 AC#4](stories/platform/MOMO-US-608-desktop-pet.md#验收标准) | 猫换成爱心图标，照样能聊 | ✅ |
-| [MOMO-US-608 AC#5](stories/platform/MOMO-US-608-desktop-pet.md#验收标准) | 对话自己打开，求助提示一个字不少，猫不张嘴、不板着脸，刷新后也一样。看得到停用原因、「对面是 AI」和「投诉与退出」 | ⚠️（须签字） |
+| [MOMO-US-608 AC#5](stories/platform/MOMO-US-608-desktop-pet.md#验收标准) | 对话自己打开，求助提示一个字不少，猫不张嘴、不板着脸，刷新后也一样。看得到停用原因、「对面是 AI」和「投诉与退出」。聊天页上猫回到角落，手机上藏起来，不挡这些字 | ⚠️（须签字） |
 | [MOMO-US-608 AC#6](stories/platform/MOMO-US-608-desktop-pet.md#验收标准) | 窗口透明、置顶。点得到猫和对话，空白处点到的是后面的窗口。位置重启后还在 | ✅ |
 | [MOMO-US-608 AC#7](stories/platform/MOMO-US-608-desktop-pet.md#验收标准) | 地址不对会说明原因。在聊天窗口登录后猫马上能聊。连不上时有提示，恢复后自己接上 | ⚠️ |
 | [MOMO-US-608 AC#8](stories/platform/MOMO-US-608-desktop-pet.md#验收标准) | 都不行。页面只能用说好的四个功能，并且只限填好的服务器。http 只能连本机，只能用麦克风，不能用摄像头 | ⚠️（须签字） |
@@ -724,6 +724,8 @@
 | [MOMO-US-608 AC#11](stories/platform/MOMO-US-608-desktop-pet.md#验收标准) | 猫坐着不动时不明显占用处理器，内存不持续增长 | ⬜ |
 | [MOMO-US-608 AC#12](stories/platform/MOMO-US-608-desktop-pet.md#验收标准) | 能从这台服务器下载 Mac 版，帮助里写着安装步骤和要填的网址。没有安装包时不给打不开的链接，桌面窗口里不出现 | ⚠️ |
 | [MOMO-US-608 AC#13](stories/platform/MOMO-US-608-desktop-pet.md#验收标准) | 对话马上收起。猫的上方用气泡写它刚说的话，不写用户说的，下面一行是「通话中」。点气泡打开对话，通话不断。说再见后气泡再留 8 秒。出错和求助提示时对话自己打开 | ✅ |
+| [MOMO-US-608 AC#14](stories/platform/MOMO-US-608-desktop-pet.md#验收标准) | 点猫、点右键和按回车都打开菜单，再点关上，能收起桌宠。拖到哪里就待在哪里，刷新后还在，不会跑到窗口外面，能一键回到角落。空白处点到的是页面。打电话时对话留在原处，不另写气泡 | ✅ |
+| [MOMO-US-608 AC#15](stories/platform/MOMO-US-608-desktop-pet.md#验收标准) | 猫坐在输入框上面，跟着输入框升降，不挡最后一条消息和发送按钮。指南和首次说明打开时猫让开。菜单里没有 Mac 版 | ⚠️ |
 
 ## MOMO-EPIC-013
 

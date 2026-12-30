@@ -1,13 +1,17 @@
 import type { UiLanguage } from '../i18n';
 
-// What the pet's own page says (MOMO-US-608). Everything else on it is the chat page's wording.
+// What belongs to the pet (MOMO-US-608), on the chat page and in its window. The rest there is the chat page's wording.
 type Copy = {
   entry: string;
   // The cat is the button that opens and closes the conversation.
   cat: (name: string) => string;
   chatPage: string;
   close: string;
-  // In a browser only: where to get the window for the desktop, and how to set it up.
+  // On the chat page the cat is the button that opens its menu.
+  menu: (name: string) => string;
+  corner: string;
+  hide: string;
+  // In that menu: where to get the window for the desktop, and how to set it up.
   desktop: {
     download: string;
     // Where this server has no installer to give.
@@ -35,6 +39,9 @@ export const petCopy: Record<UiLanguage, Copy> = {
     cat: name => `和 ${name} 说话`,
     chatPage: '打开聊天页',
     close: '收起',
+    menu: name => `${name} 的菜单`,
+    corner: '回到角落',
+    hide: '收起桌宠',
     desktop: {
       download: '下载 Mac 版',
       missing: '这台服务器现在没有提供安装包，请向管理它的人要。',
@@ -59,6 +66,9 @@ export const petCopy: Record<UiLanguage, Copy> = {
     cat: name => `Talk to ${name}`,
     chatPage: 'Open the chat page',
     close: 'Close',
+    menu: name => `Menu of ${name}`,
+    corner: 'Back to the corner',
+    hide: 'Put the cat away',
     desktop: {
       download: 'Download for Mac',
       missing: 'This server does not offer the installer right now. Ask whoever runs it.',

@@ -1,4 +1,4 @@
-/* The pet's own page and its window on the desktop (MOMO-US-608): the conversation in a small card, the cat below it. */
+/* The pet's window on the desktop (MOMO-US-608): the conversation in a small card, the cat below it. */
 .chat-page[data-pet] {
   display: flex;
   flex-direction: column;
@@ -14,11 +14,11 @@
   border-radius: 12px;
   background: var(--surface);
 }
-.chat-page[data-pet][data-closed] > :not(.pet, .pet-sign, .pet-app) {
+.chat-page[data-pet][data-closed] > :not(.pet, .pet-sign) {
   display: none;
 }
 /* Nothing is behind the page but the desktop. */
-:root:has(.chat-page[data-pet='window']) {
+:root:has(.chat-page[data-pet]) {
   background: transparent;
   overflow: hidden;
 }
@@ -214,52 +214,121 @@
   outline: 2px solid var(--primary);
 }
 
-/* In a browser: the Mac app and how to set it up. In the corner, so it takes no room from the conversation. */
-.pet-app {
-  display: contents;
-}
-.pet-app > nav {
+/* On the chat page it sits in the lower right corner, or where it was dragged. Never outside a window that got smaller. */
+.pet-corner {
+  --side: min(168px, 24dvh);
+  --rest: 6px;
   position: fixed;
-  right: 12px;
-  bottom: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  /* Below everything that opens over the page: the phrase guide, and the menu and the memory panel on a phone. */
+  z-index: 0;
+  right: min(var(--right, 10px), 100% - var(--side));
+  bottom: min(var(--bottom, var(--rest)), 100% - var(--side));
+  width: var(--side);
+  height: var(--side);
 }
-.pet-app > nav > * {
+/* The square around the cat is mostly empty, and what lies behind it stays within reach. */
+.pet-corner,
+.pet-corner .pet {
+  pointer-events: none;
+}
+.pet-corner .pet {
+  display: block;
+  width: 100%;
+  touch-action: none;
+}
+.pet-corner .pet::after {
+  content: '';
+  position: absolute;
+  inset: 14% 16% 4%;
+  border-radius: 46%;
+  pointer-events: auto;
+  cursor: grab;
+}
+.pet-corner .pet:active::after {
+  cursor: grabbing;
+}
+/* It covers the end of what is below it, so that can be scrolled out from under it. */
+.chat-page:has(.pet-corner:not([data-moved])) .memory-inspector {
+  padding-bottom: 174px;
+}
+@media (max-width: 930px) {
+  .pet-corner {
+    --side: min(140px, 22dvh);
+  }
+  .chat-page:has(.pet-corner:not([data-moved])) .memory-inspector {
+    padding-bottom: 140px;
+  }
+}
+/* On a phone the corner belongs to the send button. It sits on the message box instead, below the last message. */
+@media (max-width: 740px) {
+  .chat-center .composer {
+    anchor-name: --composer;
+  }
+  .pet-corner {
+    --side: 92px;
+    --rest: 122px;
+  }
+  @supports (bottom: anchor(--composer top)) {
+    .pet-corner {
+      --rest: calc(anchor(--composer top, 4px) - 4px);
+    }
+  }
+  .chat-page:has(.pet-corner:not([data-moved], [data-aside])) :is(.messages, .chat-center > .welcome) {
+    padding-bottom: 88px;
+  }
+  .chat-page:has(.pet-corner:not([data-moved])) .memory-inspector {
+    padding-bottom: 0;
+  }
+}
+/* Words that help somebody in need, or that have to be read before a choice, come before the cat: back to its corner, and
+   on a phone out of the way. There it also makes room for the phrase guide. */
+.pet-corner[data-aside] {
+  right: 10px;
+  bottom: var(--rest);
+}
+@media (max-width: 740px) {
+  .pet-corner[data-aside],
+  .chat-page:has(.phrase-guide) .pet-corner {
+    visibility: hidden;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pet-corner {
+    animation: pet-enter 220ms ease-out;
+  }
+  @keyframes pet-enter {
+    from {
+      opacity: 0;
+      translate: 0 16px;
+    }
+  }
+}
+.pet-menu {
+  margin: 0;
+  min-width: 168px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 12px 40px #15234226;
+  color: var(--ink);
+  font-size: 14px;
+  outline: none;
+}
+.pet-menu [role='menuitem'] {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-width: 36px;
-  height: 36px;
-  border: 1px solid var(--line);
-  border-radius: 18px;
-  background: var(--surface);
-  box-shadow: 0 2px 10px #15234226;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  outline: none;
+  cursor: pointer;
+}
+.pet-menu [data-highlighted] {
+  background: color-mix(in srgb, var(--primary) 9%, var(--surface));
+}
+.pet-menu svg {
   color: var(--muted);
-  font-size: 13px;
-}
-.pet-app > nav > :hover {
-  color: var(--ink);
-}
-/* Words only where they fit beside the card. */
-.pet-app > nav span {
-  display: none;
-}
-@media (min-width: 720px) {
-  .pet-app > nav > * {
-    padding: 0 14px;
-  }
-  .pet-app > nav span {
-    display: inline;
-  }
-}
-/* A phone or a tablet cannot run it. */
-@media (hover: none) and (pointer: coarse) {
-  .pet-app {
-    display: none;
-  }
 }
 .pet-help {
   box-sizing: border-box;
