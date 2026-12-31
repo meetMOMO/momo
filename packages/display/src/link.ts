@@ -21,7 +21,7 @@ export interface Wire {
 }
 export type Random = (count: number) => Uint8Array;
 
-const problems: LinkProblem[] = ['closed', 'version', 'protocol', 'protocol', 'code', 'blocked', 'busy'];
+const problems: LinkProblem[] = ['closed', 'version', 'protocol', 'expired', 'code', 'blocked', 'busy'];
 const refusals: Record<string, LinkProblem> = {
   busy: 'busy',
   rejected: 'rejected',

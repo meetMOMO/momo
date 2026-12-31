@@ -88,9 +88,10 @@ final class Radio: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
   func connect(_ key: String, service: String, writes: String, notices: String, _ promise: Promise) {
     end("Another connection was asked for", asked: true)
     stop()
-    guard let central = made, central.state == .poweredOn, let peripheral = found[key] else {
-      return promise.reject(Self.problem("This display is not there"))
-    }
+    // `found` is empty after Bluetooth was off or restarted. The system still knows the display by its key.
+    guard let central = made, central.state == .poweredOn, let id = UUID(uuidString: key),
+      let peripheral = found[key] ?? central.retrievePeripherals(withIdentifiers: [id]).first
+    else { return promise.reject(Self.problem("This display is not there")) }
     guard let uuids = try? [service, writes, notices].map(Self.uuid) else {
       return promise.reject(Self.problem("Not a UUID"))
     }

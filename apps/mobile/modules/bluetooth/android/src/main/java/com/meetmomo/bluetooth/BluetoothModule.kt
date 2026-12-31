@@ -28,7 +28,7 @@ class BluetoothModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("MomoBluetooth")
-    Events("found", "part", "closed")
+    Events("found", "failed", "part", "closed")
 
     AsyncFunction("permission") { permission() }
     AsyncFunction("ask") { promise: Promise ->

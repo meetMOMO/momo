@@ -185,6 +185,24 @@ test('缺一条录音、录音没有声音，正式模式都不开放，网页�
   assert.equal((await request('/conversations')).status, 200);
 });
 
+test('627.2 · 服务器停收新设备以后，主人照样能用蓝牙设置自己的圆屏', async t => {
+  const { folder } = await recordings(t, texts);
+  const lab = await deviceLab(t, { notices: folder, prepare: support, trial: false });
+  const { request, bind } = await lab.account();
+  const display = lab.plug();
+  display.board = 'momo146';
+  assert.equal((await bind((await display.check()).activation!.code)).status, 201);
+  await display.check();
+  await unlink(path(folder, text('crisis').file));
+  assert.equal((await lab.room.prepare()).length, 1);
+  const { address, devices } = await (await request('/devices')).json();
+  assert.equal(address, undefined);
+  const connection = { phone: 'ab'.repeat(16), display: 'cd'.repeat(16) };
+  assert.equal((await request(`/devices/${devices[0].id}/secret`, 'POST', connection)).status, 200);
+  const wants = { name: '书房', receiver: 'momo', understood: true };
+  assert.equal((await request('/devices/tickets', 'POST', wants)).status, 503);
+});
+
 // MOMO-US-013 AC6. Whoever spoke to a device may be a visitor, so the account it belongs to goes on.
 test('设备上有人自述未成年：这次对话只给说明，账号不停；没有录音，只显示文字', async t => {
   const { folder } = await recordings(t, texts);

@@ -123,6 +123,8 @@ test('627.2 · 列表里的圆屏连上就能设置，不用输数字；离开�
   await expect(panel.getByRole('heading', { name: '客厅' })).toBeFocused();
   expect(await digits(page)).toBeUndefined();
   expect(server.requests.map(([path]) => path)).toEqual(['/devices/device-0/secret']);
+  await expect(panel.getByText('已经绑定到你的账户。连上 Wi-Fi 以后就能和它说话。')).toBeVisible();
+  await tell(page, { wifi: { state: 'online', name: 'Home' } });
   await expect(panel.getByText('已经绑定到你的账户，可以和它说话。')).toBeVisible();
   await expect(panel.getByRole('button', { name: '绑定到我的账户' })).toHaveCount(0);
   // Out of reach is not unlinked.
@@ -252,9 +254,12 @@ test('627.4 · 没搜到或不在列表里的网络可以自己填名称；忘�
   await page.evaluate(() => (window.display.busy = true));
   await search.click();
   await expect(panel.getByRole('alert')).toContainText('圆屏正忙');
-  await expect(panel.getByLabel('网络名称')).toBeVisible();
+  await expect(panel.getByLabel('网络名称')).toBeFocused();
   await page.evaluate(() => (window.display.busy = false));
-  await search.click();
+  // With the keyboard, one goes on where the networks appear.
+  await search.focus();
+  await page.keyboard.press('Enter');
+  await expect(panel.getByLabel('选择网络')).toBeFocused();
   await panel.getByLabel('选择网络').selectOption('其他网络…');
   await panel.getByLabel('网络名称').fill('Hidden');
   const password = panel.getByLabel('密码');
@@ -277,7 +282,7 @@ test('627.4 · 没搜到或不在列表里的网络可以自己填名称；忘�
 test('627.3 · 绑在别人账户上的圆屏先问，输对数字后可以绑定过来', async ({ page }) => {
   const { panel } = await open(page, { linked: true, listed: false });
   await panel.getByRole('button', { name: '搜索圆屏' }).click();
-  await expect(panel.getByRole('heading', { name: '这块圆屏绑在别的账户上' })).toBeFocused();
+  await expect(panel.getByRole('heading', { name: '这块圆屏不在你的设备列表里' })).toBeFocused();
   expect(await digits(page)).toBeUndefined();
   await panel.getByRole('button', { name: '继续' }).click();
   await expect(panel.getByLabel('六位数字')).toBeFocused();
@@ -285,8 +290,15 @@ test('627.3 · 绑在别人账户上的圆屏先问，输对数字后可以绑�
   await panel.getByRole('button', { name: '确认' }).click();
   const link = panel.getByRole('button', { name: '绑定到我的账户' });
   await expect(link).toBeVisible();
-  await expect(panel.getByText('这块圆屏绑在别的账户上')).toBeVisible();
-  await expect(panel.getByText('已经绑定到你的账户，可以和它说话。')).toHaveCount(0);
+  await expect(panel.getByText('这块圆屏不在你的设备列表里')).toBeVisible();
+  await expect(panel.getByText(/已经绑定到你的账户/)).toHaveCount(0);
+  // While it does something else, nothing is being linked.
+  await page.evaluate(() => void (window.bluetooth.delay = 300));
+  await panel.getByRole('button', { name: '搜索网络' }).click();
+  await expect(panel.getByText('正在搜索…')).toBeVisible();
+  await expect(link).toBeDisabled();
+  await page.evaluate(() => void (window.bluetooth.delay = 0));
+  await expect(link).toBeEnabled();
   await panel.getByLabel('给设备起个名字').fill('书房');
   await panel.getByRole('checkbox', { name: /我知道了/ }).check();
   await link.click();
@@ -295,8 +307,37 @@ test('627.3 · 绑在别人账户上的圆屏先问，输对数字后可以绑�
   // The server did not take the ticket, so it still belongs to the other account.
   await tell(page, { link: 'refused' });
   await expect(panel.getByRole('alert')).toHaveText('没有绑定成功，请再试一次。');
-  await expect(panel.getByText('这块圆屏绑在别的账户上')).toBeVisible();
+  await expect(panel.getByText('这块圆屏不在你的设备列表里')).toBeVisible();
   await expect(link).toBeVisible();
+});
+
+test('627.3 · 圆屏收起了数字就要新的；错到第三次说明要等', async ({ page }) => {
+  const { panel } = await open(page);
+  await panel.getByRole('button', { name: '搜索圆屏' }).click();
+  const field = panel.getByLabel('六位数字');
+  await expect(field).toBeFocused();
+  // Somebody touched it.
+  const shown = (await digits(page))!;
+  await page.evaluate(() => void (window.display.code = undefined));
+  await field.fill(shown);
+  await field.press('Enter');
+  await expect(panel.getByRole('alert')).toHaveText('圆屏已经不显示这组数字了。请让它显示新的，再输一次。');
+  const again = panel.getByRole('button', { name: '显示新的数字' });
+  await expect(again).toBeFocused();
+  await expect(panel.getByRole('timer')).toHaveCount(0);
+  await again.click();
+  await expect(field).toBeFocused();
+  for (const said of [
+    '数字不对，请看着圆屏再输一次。',
+    '数字不对，请看着圆屏再输一次。',
+    '错了太多次，圆屏暂时不再显示数字。请过几分钟再试。'
+  ]) {
+    await field.fill((await digits(page)) === '000000' ? '000001' : '000000');
+    await field.press('Enter');
+    await expect(field).toHaveJSProperty('readOnly', false);
+    await expect(panel.getByRole('alert')).toHaveText(said);
+  }
+  await expect(panel.getByRole('button', { name: '确认' })).toBeDisabled();
 });
 
 test('627.3 · 数字过期后能要新的', async ({ page }) => {
@@ -374,7 +415,7 @@ test('627.8 · 断开、连不上都说明原因，再连一次不用重新选�
   expect(await page.evaluate(() => window.bluetooth.calls.at(-1))).toBe('disconnected');
 });
 
-test('627.1 · 浏览器没有蓝牙也能打开，说明该用什么；蓝牙关着会提醒', async ({ page }) => {
+test('627.1 · 浏览器没有蓝牙也能打开，说明该用什么；不让用会提醒，放行后就不再说', async ({ page }) => {
   const { panel } = await open(page, { bluetooth: false });
   await expect(panel.getByText(/这个浏览器不能用蓝牙。.*Chrome 或 Edge.*Momo App/)).toBeVisible();
   await expect(panel.getByRole('button', { name: '搜索圆屏' })).toHaveCount(0);
@@ -386,7 +427,18 @@ test('627.1 · 浏览器没有蓝牙也能打开，说明该用什么；蓝牙�
   await off.panel.getByRole('button', { name: '关闭' }).click();
   await page.evaluate(() => void (window.bluetooth.available = false));
   await page.getByRole('button', { name: '用蓝牙设置圆屏' }).click();
-  await expect(off.panel.getByRole('alert')).toHaveText('蓝牙关着。请先打开蓝牙，再搜索。');
+  const refused = '现在用不了蓝牙。请看看蓝牙有没有打开，浏览器有没有允许这个网站使用它，然后再搜索。';
+  await expect(off.panel.getByRole('alert')).toHaveText(refused);
+  await page.evaluate(() => void (window.bluetooth.available = true));
+  await off.panel.getByRole('button', { name: '搜索圆屏' }).click();
+  await expect(off.panel.getByLabel('六位数字')).toBeVisible();
+  await off.panel.getByRole('button', { name: '关闭' }).click();
+  await page.getByRole('button', { name: '用蓝牙设置圆屏' }).click();
+  await expect(off.panel.getByRole('alert')).toHaveCount(0);
+  await page.evaluate(() => void (window.bluetooth.choice = 'refused'));
+  await off.panel.getByRole('button', { name: '搜索圆屏' }).click();
+  await expect(off.panel.getByRole('alert')).toHaveText(refused);
+  await expect(off.panel.getByRole('button', { name: '搜索圆屏' })).toBeVisible();
 });
 
 for (const language of ['zh-CN', 'en'] as const)

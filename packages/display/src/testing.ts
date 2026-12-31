@@ -40,6 +40,8 @@ export function fakeDisplay({
     code: undefined as string | undefined,
     ticket: undefined as string | undefined,
     blocked: false,
+    // Wrong tries. Like the real one it goes on counting over new digits and new connections.
+    tried: 0,
     // It is talking or taking a new face.
     busy: false,
     face: undefined as Uint8Array | undefined,
@@ -56,7 +58,6 @@ export function fakeDisplay({
     const collect = assembler();
     let on: Parameters<Wire['listen']>[0] | undefined;
     let phone = new Uint8Array(16);
-    let guesses = 0;
     let expected: Uint8Array | undefined;
     let secret: Uint8Array | undefined;
     let channel: { mine: ReturnType<typeof lock>; theirs: ReturnType<typeof lock> } | undefined;
@@ -98,7 +99,6 @@ export function fakeDisplay({
         case 0x03:
           if (display.blocked) return refuse(5);
           display.code = String(parseInt(hex(random(4)), 16) % 1_000_000).padStart(6, '0');
-          guesses = 0;
           return send(Uint8Array.of(0x83, 60));
         case 0x04: {
           if (!display.code) return refuse(display.blocked ? 5 : 3);
@@ -109,9 +109,10 @@ export function fakeDisplay({
           const agreed = run.finish(body.slice());
           expected = agreed.a;
           secret = agreed.secret;
-          if (++guesses === 3) {
+          if (++display.tried === 3) {
             display.code = undefined;
             display.blocked = true;
+            display.tried = 0;
           }
           return send(concat(Uint8Array.of(0x84), run.share, agreed.b));
         }
@@ -119,6 +120,7 @@ export function fakeDisplay({
           if (!expected || !same(body, expected)) return refuse(4);
           display.code = undefined;
           display.blocked = false;
+          display.tried = 0;
           send(Uint8Array.of(0x85));
           return enter(secret!);
         default:

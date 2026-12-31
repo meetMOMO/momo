@@ -22,13 +22,13 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-test('627.1 · 分得清没有蓝牙、蓝牙关着和能用', async () => {
+test('627.1 · 分得清没有蓝牙、不让用和能用', async () => {
   vi.stubGlobal('navigator', {});
   expect(await bluetoothNow()).toBe('none');
   const { bluetooth } = nearby();
   expect(await bluetoothNow()).toBe('on');
   bluetooth.available = false;
-  expect(await bluetoothNow()).toBe('off');
+  expect(await bluetoothNow()).toBe('blocked');
 });
 
 test('627.1 · 点击后马上打开浏览器的列表，只列圆屏；关掉列表不算出错', async () => {
@@ -39,6 +39,8 @@ test('627.1 · 点击后马上打开浏览器的列表，只列圆屏；关掉�
   expect(await chosen).toBe(bluetooth.device);
   bluetooth.choice = 'nothing';
   expect(await chooseDisplay()).toBeUndefined();
+  bluetooth.choice = 'refused';
+  await expect(chooseDisplay()).rejects.toThrow('disabled Web Bluetooth');
   bluetooth.choice = 'forbidden';
   await expect(chooseDisplay()).rejects.toThrow('Not allowed');
 });

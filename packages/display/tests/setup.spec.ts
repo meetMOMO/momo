@@ -134,10 +134,10 @@ test('627.1 · 还在连接时就离开，连上以后不打招呼，马上断�
   const wire = display.connect();
   const write = vi.spyOn(wire, 'write');
   const close = vi.spyOn(wire, 'close');
-  let arrive = (_: typeof wire) => {};
+  let arrive: (reached: typeof wire) => void;
   const connecting = setup.connect(() => new Promise(resolve => (arrive = resolve)));
   setup.close();
-  arrive(wire);
+  arrive!(wire);
   await connecting;
   expect(write).not.toHaveBeenCalled();
   expect(close).toHaveBeenCalled();
@@ -161,4 +161,87 @@ test('627.8 · 断开、连不上和服务器出错都说明原因', async () =>
   await offline.connect(async () => wire);
   expect(offline.view()).toMatchObject({ step: 'failed', problem: new Error('offline') });
   await vi.waitFor(() => expect(close).toHaveBeenCalled());
+});
+
+const not = (code: string) => (code === '000000' ? '000001' : '000000');
+
+test('627.3 · 错到第三次就说清楚要等，换数字、重新连接都不重新计数', async () => {
+  const display = fakeDisplay({ random });
+  const { setup, connect } = home({ display });
+  await connect();
+  await setup.enter(not(display.code!));
+  await setup.showCode();
+  await setup.enter(not(display.code!));
+  expect(setup.view().problem).toBe('code');
+  display.unplug();
+  await connect();
+  await setup.enter(not(display.code!));
+  expect(display.code).toBeUndefined();
+  expect(setup.view()).toMatchObject({ step: 'code', problem: 'blocked' });
+  expect(setup.view().until).toBeUndefined();
+  // The display hangs up at some point. That is not why it did not work.
+  display.unplug();
+  expect(setup.view()).toMatchObject({ step: 'failed', problem: 'blocked' });
+  display.blocked = false;
+  await connect();
+  await setup.enter(not(display.code!));
+  expect(setup.view().problem).toBe('code');
+  await setup.enter(display.code!);
+  expect(setup.view().step).toBe('ready');
+});
+
+test('627.3 · 圆屏收起了数字，就请它显示新的，不用重启', async () => {
+  const display = fakeDisplay({ random });
+  const { setup, connect } = home({ display });
+  await connect();
+  const shown = display.code!;
+  display.code = undefined;
+  await setup.enter(shown);
+  expect(setup.view()).toMatchObject({ step: 'code', problem: 'expired' });
+  expect(setup.view().until).toBeUndefined();
+  await setup.showCode();
+  expect(setup.view().until).toBeGreaterThan(Date.now());
+  await setup.enter(display.code!);
+  expect(setup.view().step).toBe('ready');
+});
+
+test('627.5 · 先绑定，断开后再连上配网，绑好了也认得是自己的', async () => {
+  const display = fakeDisplay({ random });
+  const { setup, connect, known } = home({ display });
+  await connect();
+  await setup.enter(display.code!);
+  await setup.link('书房');
+  setup.close();
+  await connect();
+  await setup.enter(display.code!);
+  await setup.join('Home', 'password');
+  expect(setup.view().linking).toBeUndefined();
+  known.push({ id: 'device-2', name: '书房', display: display.id });
+  display.state.link = 'linked';
+  display.changed();
+  await vi.waitFor(() => expect(setup.view().device?.name).toBe('书房'));
+});
+
+test('627.6 · 连着改的设置一个不丢，马上显示；接着做的事排在后面', async () => {
+  const display = fakeDisplay({ random, token });
+  const { setup, connect } = home({ display, mine: true });
+  await connect();
+  display.asked.length = 0;
+  void setup.change({ light: 75 });
+  void setup.change({ light: 85 });
+  void setup.change({ volume: 3 });
+  const last = setup.change({ light: 95 });
+  expect(setup.view().chosen).toEqual({ light: 95, volume: 3 });
+  const searched = setup.scan();
+  expect(await last).toBe(true);
+  expect(await searched).toBe(true);
+  expect(setup.view().networks).toContain('Home');
+  expect(display.state.settings).toMatchObject({ light: 95, volume: 3 });
+  expect(setup.view().chosen).toBeUndefined();
+  // The first one, then all the others in one.
+  expect(display.asked).toEqual(['set', 'set', 'scan']);
+  // Back to what the display has when it did not take it.
+  display.unplug();
+  expect(await setup.change({ light: 5 })).toBe(false);
+  expect(setup.view().chosen).toBeUndefined();
 });

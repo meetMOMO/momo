@@ -8,6 +8,8 @@ export type State = 'on' | 'off' | 'location' | 'unsupported';
 type Events = {
   // Again only when its name or `id` changed. `id` is what it says about itself in what it sends out, in hex.
   found: (event: { key: string; name: string; rssi: number; id?: string | null }) => void;
+  // The system does not search. On an iPhone this does not happen.
+  failed: () => void;
   // Base64 of one notice.
   part: (event: { key: string; data: string }) => void;
   // A connection that was ready has ended, and nobody here asked for it.

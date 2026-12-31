@@ -6,6 +6,8 @@ export type LinkProblem =
   | 'protocol'
   // Wrong digits.
   | 'code'
+  // It does not show any digits now: they ran out, or somebody touched it.
+  | 'expired'
   // Too many wrong digits. It shows no new ones for a while.
   | 'blocked'
   | 'busy'

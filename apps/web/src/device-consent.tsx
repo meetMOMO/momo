@@ -13,6 +13,7 @@ export function DeviceConsent({
   devices,
   language,
   busy,
+  linking = busy,
   error,
   submit,
   children
@@ -20,6 +21,8 @@ export function DeviceConsent({
   devices: Devices;
   language: UiLanguage;
   busy: boolean;
+  // Without it, whatever goes on is the linking.
+  linking?: boolean;
   error?: string;
   submit: string;
   children?: ReactNode;
@@ -48,7 +51,7 @@ export function DeviceConsent({
           {error}
         </p>
       )}
-      <button className="btn primary">{busy ? text.linking : submit}</button>
+      <button className="btn primary">{linking ? text.linking : submit}</button>
     </fieldset>
   );
 }

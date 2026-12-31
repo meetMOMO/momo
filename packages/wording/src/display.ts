@@ -16,8 +16,9 @@ type Copy = {
   connecting: string;
   disconnect: string;
   again: string;
-  // Only on a page: this browser has no Bluetooth.
+  // Only on a page: this browser has no Bluetooth, or does not let this page use it.
   unsupported: string;
+  blocked: string;
   // Only on a phone.
   permission: string;
   denied: string;
@@ -60,6 +61,8 @@ type Copy = {
   account: {
     title: string;
     linked: string;
+    // Linked, but without Wi-Fi.
+    resting: string;
     unlinked: string;
     link: string;
     linking: string;
@@ -85,6 +88,7 @@ type Copy = {
     | 'version'
     | 'protocol'
     | 'code'
+    | 'expired'
     | 'blocked'
     | 'busy'
     | 'fake'
@@ -113,6 +117,7 @@ export const displayCopy: Record<UiLanguage, Copy> = {
     disconnect: '断开',
     again: '再连一次',
     unsupported: '这个浏览器不能用蓝牙。请用电脑或安卓手机上的 Chrome 或 Edge。iPhone 请用 Momo App。',
+    blocked: '现在用不了蓝牙。请看看蓝牙有没有打开，浏览器有没有允许这个网站使用它，然后再搜索。',
     permission: 'Momo 要用蓝牙来找圆屏，只在你打开这一页时用。',
     denied: '没有蓝牙权限，找不到圆屏。请到系统设置里打开。',
     settings: '打开系统设置',
@@ -128,8 +133,8 @@ export const displayCopy: Record<UiLanguage, Copy> = {
       again: '显示新的数字'
     },
     taken: {
-      title: '这块圆屏绑在别的账户上',
-      text: '继续设置不会马上改变什么。等你把它绑定到自己的账户，它就会离开原来的账户。请先确认它是你的。',
+      title: '这块圆屏不在你的设备列表里',
+      text: '它可能绑在别的账户上，也可能是你刚刚解绑的。继续设置不会马上改变什么。等你把它绑定到自己的账户，它就会离开原来的账户。请先确认它是你的。',
       go: '继续'
     },
     wifi: {
@@ -157,6 +162,7 @@ export const displayCopy: Record<UiLanguage, Copy> = {
     account: {
       title: '账户',
       linked: '已经绑定到你的账户，可以和它说话。',
+      resting: '已经绑定到你的账户。连上 Wi-Fi 以后就能和它说话。',
       unlinked: '还没有绑定账户。绑定以后才能和它说话。',
       link: '绑定到我的账户',
       linking: '正在绑定…',
@@ -189,6 +195,7 @@ export const displayCopy: Record<UiLanguage, Copy> = {
       version: '圆屏的固件和这里的版本对不上。请先更新，再连一次。',
       protocol: '圆屏的回应不对。请重启圆屏，再连一次。',
       code: '数字不对，请看着圆屏再输一次。',
+      expired: '圆屏已经不显示这组数字了。请让它显示新的，再输一次。',
       blocked: '错了太多次，圆屏暂时不再显示数字。请过几分钟再试。',
       busy: '圆屏正忙着说话或换脸，等它忙完再试。',
       fake: '这块圆屏证明不了它是你的那块，已经断开。',
@@ -215,6 +222,8 @@ export const displayCopy: Record<UiLanguage, Copy> = {
     again: 'Connect again',
     unsupported:
       'This browser cannot use Bluetooth. Use Chrome or Edge on a computer or an Android phone. On an iPhone, use the Momo app.',
+    blocked:
+      'Bluetooth cannot be used right now. Check that it is on and that the browser allows it for this site, then search again.',
     permission: 'Momo uses Bluetooth to find your display, and only while you have this page open.',
     denied: 'Momo may not use Bluetooth, so it cannot find a display. Allow it in the system settings.',
     settings: 'Open system settings',
@@ -230,8 +239,8 @@ export const displayCopy: Record<UiLanguage, Copy> = {
       again: 'Show new digits'
     },
     taken: {
-      title: 'This display belongs to another account',
-      text: 'Going on changes nothing yet. It leaves the other account once you link it to yours. Make sure that it is yours first.',
+      title: 'This display is not in your list of devices',
+      text: 'It may be linked to another account, or you may have just unlinked it. Going on changes nothing yet. Once you link it to your account it leaves the one it was in. Make sure that it is yours first.',
       go: 'Go on'
     },
     wifi: {
@@ -259,6 +268,7 @@ export const displayCopy: Record<UiLanguage, Copy> = {
     account: {
       title: 'Account',
       linked: 'Linked to your account. You can talk to it.',
+      resting: 'Linked to your account. You can talk to it once it is on Wi-Fi.',
       unlinked: 'Not linked to an account yet. You can talk to it once it is.',
       link: 'Link to my account',
       linking: 'Linking…',
@@ -291,6 +301,7 @@ export const displayCopy: Record<UiLanguage, Copy> = {
       version: 'The firmware of the display does not match this version. Update first, then connect again.',
       protocol: 'The display gave an unexpected answer. Restart it and connect again.',
       code: 'Those are not the digits. Look at the display and try once more.',
+      expired: 'The display no longer shows these digits. Let it show new ones and enter those.',
       blocked: 'Too many wrong tries. The display shows no digits for now. Try again in a few minutes.',
       busy: 'The display is busy talking or changing its face. Try again when it is done.',
       fake: 'This display cannot prove that it is yours, so the connection was ended.',

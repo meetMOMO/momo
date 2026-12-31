@@ -136,8 +136,6 @@ function Code({ view }: { view: SetupView }) {
   const [digits, setDigits] = useState('');
   const [checking, setChecking] = useState(false);
   const left = useLeft(view.until);
-  // Three wrong tries, or the display no longer shows any: only new digits help.
-  const over = !left || view.problem === 'blocked' || view.problem === 'protocol';
   function submit() {
     setChecking(true);
     // The arithmetic keeps JavaScript busy for a moment. The page has to say so first.
@@ -155,11 +153,8 @@ function Code({ view }: { view: SetupView }) {
       <Words kind="heading">{text.code.title}</Words>
       <Words>{text.code.text}</Words>
       {view.problem && !checking && <Words kind="danger">{sentence(view.problem)}</Words>}
-      {over && !checking ? (
-        <>
-          {!left && !view.problem && <Words accessibilityLiveRegion="polite">{text.code.expired}</Words>}
-          <Button label={text.code.again} busy={!!view.task} onPress={() => void setup.showCode()} />
-        </>
+      {!left && !checking ? (
+        !view.problem && <Words accessibilityLiveRegion="polite">{text.code.expired}</Words>
       ) : (
         <>
           <Field
@@ -179,6 +174,17 @@ function Code({ view }: { view: SetupView }) {
           />
         </>
       )}
+      {/* Always there: somebody may have touched the display, and then it hides them. */}
+      <Button
+        kind={left ? 'plain' : undefined}
+        label={text.code.again}
+        busy={!checking && !!view.task}
+        disabled={checking}
+        onPress={() => {
+          setDigits('');
+          void setup.showCode();
+        }}
+      />
     </Card>
   );
 }
@@ -308,12 +314,12 @@ function Link({ view, run, problem, devices }: Part & { devices: Loaded }) {
   const [consent, setConsent] = useState(noConsent);
   const how = bond(view, handed);
   const state = devices.data;
-  const asks = how === 'unlinked' || how === 'failed';
+  const asks = how === 'unlinked' || how === 'failed' || how === 'taken';
   return (
     <Card>
       <Words kind="heading">{text.account.title}</Words>
       <Words kind={how === 'failed' ? 'danger' : 'body'} accessibilityLiveRegion="polite">
-        {text.account[how]}
+        {how === 'taken' ? text.taken.title : text.account[how]}
       </Words>
       {asks && <Problem error={devices.error} retry={() => void devices.reload()} />}
       {asks && state && (
@@ -343,8 +349,8 @@ function Link({ view, run, problem, devices }: Part & { devices: Loaded }) {
 
 const numbered = (names: string[]) => names.map((name, index) => [String(index), name] as const);
 function Screen({ view, run, problem }: Part) {
-  const { settings } = view.state!;
-  // While one change is on its way the others stay as they look, because that takes no time.
+  const settings = { ...view.state!.settings, ...view.chosen };
+  // Changes wait for each other, everything else has to be over first.
   const disabled = !!view.task && view.task !== 'set';
   const change = (next: Partial<DisplaySettings>) => void run('set', () => setup.change(next));
   return (

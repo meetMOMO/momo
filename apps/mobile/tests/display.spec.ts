@@ -166,6 +166,14 @@ test('627.1 · 不允许、蓝牙关着、定位关着、手机没有蓝牙，�
   const { finder } = await load();
   await finder.search();
   expect(finder.view().look).toBe('off');
+
+  // Android does not say no: it reports it later.
+  phone.native.start = () => {};
+  await finder.search();
+  expect(finder.view().look).toBe('searching');
+  tell('failed', {});
+  expect(finder.view().look).toBe('failed');
+  expect(phone.listeners.get('found')?.size).toBe(0);
 });
 
 test('627.1 · 安卓的权限框会让 App 退到后台，这时不算离开；真的离开后，晚到的允许不会开始搜索', async () => {
@@ -203,7 +211,10 @@ test('627.2 · 列表里的圆屏点一下就能用；屏幕还没选过语言�
   await connect('mine');
   // One without a name is called what the list calls it.
   expect(setup.view()).toMatchObject({ step: 'ready', device: { id: 'device-1', name: '小智设备' } });
-  expect(bond(setup.view(), false)).toBe('linked');
+  expect(bond(setup.view(), false)).toBe('resting');
+  display.state.wifi = { state: 'online', name: 'Home' };
+  display.changed();
+  await vi.waitFor(() => expect(bond(setup.view(), false)).toBe('linked'));
   expect(display.state.settings.language).toBe('zh');
   expect(sent.length).toBeGreaterThan(2);
   expect(calls.map(({ path }) => path)).toEqual(['/devices', '/devices/device-1/secret']);
@@ -255,8 +266,12 @@ test('627.3 · 新圆屏：输数字、配网、绑定一路走完，Wi-Fi 密�
 
 test('627.5 · 绑定的几种情形各有说法；接收录音的服务换了，要重新看说明', async () => {
   const { bond, sentence, setup, connect, enter, link } = await load();
-  const at = (link: string, more: object = {}) => ({ step: 'ready', open: true, state: { link }, ...more }) as any;
-  expect(bond(at('linked'), false)).toBe('unlinked');
+  const at = (link: string, more: object = {}) =>
+    ({ step: 'ready', open: true, state: { link, wifi: { state: 'online' } }, ...more }) as any;
+  expect(bond(at('off'), false)).toBe('unlinked');
+  // Linked, but not to this account as far as it knows.
+  expect(bond(at('linked'), false)).toBe('taken');
+  expect(bond(at('refused'), false)).toBe('taken');
   expect(bond(at('linked', { linking: 'waiting' }), true)).toBe('linking');
   // It is linked, and the server has not told its name yet.
   expect(bond(at('linked'), true)).toBe('linked');
@@ -297,7 +312,7 @@ test('627.6 · 装脸时屏幕不熄，传完或断开就恢复', async () => {
 test('627.8 · 连接断了会说明，再连一次不用重新找；连不上和服务器没有回应分开说', async () => {
   const display = fakeDisplay({ random });
   room({ new: display });
-  const { connect, setup, sentence } = await load();
+  const { connect, finder, setup, sentence } = await load();
   await connect('new');
   display.unplug();
   expect(setup.view()).toMatchObject({ step: 'failed', problem: 'closed' });
@@ -311,9 +326,18 @@ test('627.8 · 连接断了会说明，再连一次不用重新找；连不上�
   expect(sentence(setup.view().problem!)).toContain('暂时连不上 Momo 服务器');
 
   server([]);
+  const real = phone.native.connect!;
   phone.native.connect = () => Promise.reject(new Error('The display does not answer'));
   await connect('new');
   expect(sentence(setup.view().problem!)).toContain('和圆屏的连接断了');
+  // With Bluetooth off, moving closer helps nobody. It says so and offers the search.
+  phone.native.connect = real;
+  await connect('new');
+  expect(setup.view().step).toBe('code');
+  phone.state = 'off';
+  display.unplug();
+  await vi.waitFor(() => expect(finder.view().look).toBe('off'));
+  expect(setup.view()).toEqual({ step: 'idle' });
   // A fault of this app's own is no fault of the display.
   expect(sentence(new Error('x'))).toContain('这台手机');
 });

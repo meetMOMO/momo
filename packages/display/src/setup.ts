@@ -36,9 +36,11 @@ export type SetupView = {
   device?: { id: string; name: string };
   // The server takes new displays.
   open?: boolean;
-  // When the digits run out, in milliseconds of `now`.
+  // When the digits run out, in milliseconds of `now`. Missing: the display does not show any.
   until?: number;
   state?: DisplayState;
+  // Settings that the user chose and the display does not have yet. A page shows them as if it had.
+  chosen?: Partial<DisplaySettings>;
   networks?: string[];
   task?: SetupTask;
   progress?: number;
@@ -49,12 +51,17 @@ export type SetupView = {
 
 // The display hangs up after five minutes without a word.
 const wordMs = 60_000;
+// After so many wrong tries it puts its digits away for a while. New digits or a new connection buy no more.
+const tries = 3;
 
 export function displaySetup(account: Account, random: Random, now = () => Date.now()) {
   let view: SetupView = { step: 'idle' };
   let link: DisplayLink | undefined;
   let round = 0;
   let word: ReturnType<typeof setInterval> | undefined;
+  let sending: Promise<boolean> | undefined;
+  // Wrong tries so far, by the id of the display.
+  const wrong = new Map<string, number>();
   const listeners = new Set<() => void>();
   const set = (change: Partial<SetupView>) => {
     view = { ...view, ...change };
@@ -71,11 +78,12 @@ export function displaySetup(account: Account, random: Random, now = () => Date.
     old?.close();
   }
   function heard(state: DisplayState) {
-    const { linking } = view;
+    const { linking, device, state: before } = view;
     // `refused`: it still belongs to another account, and the server did not take the ticket. `off`: the ticket ran out.
     const failed = linking === 'waiting' && ['off', 'code', 'closed', 'refused'].includes(state.link);
     set({ state, ...(failed ? { linking: 'failed' as const } : {}) });
-    if (linking && state.link === 'linked') void recognise();
+    // Also one that got its ticket in an earlier connection.
+    if (state.link === 'linked' && (linking || (!device && before?.link !== 'linked'))) void recognise();
   }
   // It says that it is linked, but not to whom. The list of this account knows.
   async function recognise() {
@@ -85,7 +93,7 @@ export function displaySetup(account: Account, random: Random, now = () => Date.
       const device = known.find(({ display }) => display === view.about?.id);
       if (mine !== round) return;
       if (device) set({ device: { id: device.id, name: device.name }, linking: undefined });
-      else set({ linking: 'failed' });
+      else if (view.linking) set({ linking: 'failed' });
     } catch {
       // Then its word has to do. Its name comes with the next connection.
       if (mine === round) set({ linking: undefined });
@@ -98,11 +106,15 @@ export function displaySetup(account: Account, random: Random, now = () => Date.
     clearInterval(word);
     word = setInterval(() => void link?.request<DisplayState>('state').then(heard, () => {}), wordMs);
     set({ step: 'ready', state, until: undefined, problem: undefined, task: undefined });
+    // It was linked while its digits were typed.
+    if (state.link === 'linked' && !view.device && !view.about?.linked) void recognise();
   }
   // Does one thing at a time. What goes wrong is shown and changes nothing else.
   async function task(name: SetupTask, work: (link: DisplayLink) => Promise<void>) {
-    if (!link || view.task) return false;
     const mine = round;
+    // Settings take no time, so everything else waits for them.
+    if (name !== 'set') while (sending) await sending;
+    if (!link || mine !== round || view.task) return false;
     set({ task: name, problem: undefined });
     try {
       await work(link);
@@ -114,8 +126,39 @@ export function displaySetup(account: Account, random: Random, now = () => Date.
       if (mine === round) set({ task: undefined, progress: undefined });
     }
   }
+  // One after the other. What is chosen while some are on their way goes right after them.
+  async function send() {
+    const mine = round;
+    let sent = true;
+    while (sent && mine === round && view.chosen) {
+      const now = Object.entries(view.chosen) as [keyof DisplaySettings, unknown][];
+      sent = await task('set', async opened => {
+        const { settings } = await opened.request<{ settings: DisplaySettings }>('set', Object.fromEntries(now));
+        const left = Object.entries(view.chosen ?? {}).filter(
+          entry => !now.some(([name, value]) => name === entry[0] && value === entry[1])
+        );
+        set({ state: { ...view.state!, settings }, chosen: left.length ? Object.fromEntries(left) : undefined });
+      });
+    }
+    if (mine === round) set({ chosen: undefined });
+    return sent;
+  }
+  // What the display said to a try. It answers the last one that it allows like those before.
+  function missed(id: string, error: unknown) {
+    const problem = error instanceof LinkError ? error.code : undefined;
+    const now = (wrong.get(id) ?? 0) + (problem === 'code' ? 1 : 0);
+    const blocked = problem === 'blocked' || now === tries;
+    if (blocked) wrong.delete(id);
+    else wrong.set(id, now);
+    if (blocked || problem === 'expired') set({ until: undefined });
+    return blocked ? new LinkError('blocked') : error;
+  }
   async function askCode() {
-    const seconds = await link!.showCode();
+    const opened = link!;
+    const mine = round;
+    const seconds = await opened.showCode().catch(error => {
+      throw mine === round ? missed(opened.about.id, error) : error;
+    });
     set({ step: 'code', until: now() + seconds * 1000 });
   }
 
@@ -147,7 +190,7 @@ export function displaySetup(account: Account, random: Random, now = () => Date.
           link = undefined;
           // What went wrong before is not why it hung up. Only after too many wrong digits it is.
           const problem = view.problem === 'blocked' ? 'blocked' : 'closed';
-          set({ step: 'failed', task: undefined, progress: undefined, problem });
+          set({ step: 'failed', task: undefined, progress: undefined, chosen: undefined, problem });
         });
         if (device) {
           const secret = await account.secret(device.id, opened.random);
@@ -179,7 +222,11 @@ export function displaySetup(account: Account, random: Random, now = () => Date.
     enter: (digits: string) =>
       task('code', async opened => {
         const mine = round;
-        await opened.enterCode(digits);
+        const { id } = opened.about;
+        await opened.enterCode(digits).catch(error => {
+          throw mine === round ? missed(id, error) : error;
+        });
+        wrong.delete(id);
         await ready(mine);
       }),
     link: (name: string) =>
@@ -207,11 +254,11 @@ export function displaySetup(account: Account, random: Random, now = () => Date.
         await opened.request('leave');
         heard(await opened.request<DisplayState>('state'));
       }),
-    change: (settings: Partial<DisplaySettings>) =>
-      task('set', async opened => {
-        const answer = await opened.request<{ settings: DisplaySettings }>('set', settings);
-        if (view.state) set({ state: { ...view.state, settings: answer.settings } });
-      }),
+    async change(settings: Partial<DisplaySettings>) {
+      if (view.step !== 'ready') return false;
+      set({ chosen: { ...view.chosen, ...settings } });
+      return (sending ??= send().finally(() => (sending = undefined)));
+    },
     face: (pack: () => Promise<Uint8Array>) =>
       task('face', async opened => {
         set({ progress: 0 });

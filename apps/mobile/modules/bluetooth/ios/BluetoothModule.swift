@@ -6,7 +6,7 @@ public final class BluetoothModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("MomoBluetooth")
-    Events("found", "part", "closed")
+    Events("found", "failed", "part", "closed")
 
     // Looking at the permission asks for nothing.
     AsyncFunction("permission") { () -> String in Radio.permission }

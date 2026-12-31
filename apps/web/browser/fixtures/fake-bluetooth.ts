@@ -10,7 +10,7 @@ export function fakeBluetooth(display: Pick<FakeDisplay, 'connect'>) {
   const bluetooth = {
     available: true,
     // What the person does with the browser's list of devices.
-    choice: 'display' as 'display' | 'nothing' | 'forbidden',
+    choice: 'display' as 'display' | 'nothing' | 'forbidden' | 'refused',
     // Out of reach: the browser does not get through to it.
     reachable: true,
     // Milliseconds for every part, to see what the page shows meanwhile.
@@ -21,7 +21,10 @@ export function fakeBluetooth(display: Pick<FakeDisplay, 'connect'>) {
     getAvailability: async () => bluetooth.available,
     async requestDevice(options: RequestDeviceOptions) {
       bluetooth.calls.push(`choose ${JSON.stringify(options)}`);
-      if (bluetooth.choice === 'nothing') throw new DOMException('User cancelled the chooser.', 'NotFoundError');
+      if (bluetooth.choice === 'nothing')
+        throw new DOMException('User cancelled the requestDevice() chooser.', 'NotFoundError');
+      if (bluetooth.choice === 'refused')
+        throw new DOMException('User or their enterprise policy has disabled Web Bluetooth.', 'NotFoundError');
       if (bluetooth.choice === 'forbidden') throw new DOMException('Not allowed.', 'SecurityError');
       return bluetooth.device;
     }

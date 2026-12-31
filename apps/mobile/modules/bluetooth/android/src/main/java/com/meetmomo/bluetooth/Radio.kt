@@ -14,7 +14,10 @@ import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.os.Build
@@ -22,6 +25,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelUuid
+import android.os.SystemClock
 import android.util.Base64
 import expo.modules.kotlin.Promise
 import java.util.UUID
@@ -36,6 +40,16 @@ class Radio(private val context: Context, private val tell: (event: String, data
   private val found = mutableMapOf<String, BluetoothDevice>()
   private val told = mutableMapOf<String, String>()
   private var link: Link? = null
+  // When the last searches began.
+  private val starts = mutableListOf<Long>()
+  // Not every phone reports the end of a connection when Bluetooth is switched off.
+  private val switched = object : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+      val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+      if (state == BluetoothAdapter.STATE_TURNING_OFF || state == BluetoothAdapter.STATE_OFF)
+        end("Bluetooth was switched off")
+    }
+  }
 
   fun state(): String {
     if (adapter == null || !context.packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE))
@@ -53,9 +67,20 @@ class Radio(private val context: Context, private val tell: (event: String, data
     val uuid = ParcelUuid.fromString(service)
     found.clear()
     told.clear()
+    // The system leaves out a sixth search within half a minute without a word.
+    val now = SystemClock.elapsedRealtime()
+    starts.removeAll { now - it > 30_000 }
+    if (starts.size >= 5) return tell("failed", Bundle())
+    starts.add(now)
     val next = object : ScanCallback() {
       override fun onScanResult(type: Int, result: ScanResult) {
         if (search === this) heard(uuid, result)
+      }
+
+      override fun onScanFailed(error: Int) {
+        if (search !== this) return
+        search = null
+        tell("failed", Bundle())
       }
     }
     search = next
@@ -106,6 +131,7 @@ class Radio(private val context: Context, private val tell: (event: String, data
       return promise.reject(Unavailable("Not a UUID", error))
     }
     link = next
+    context.registerReceiver(switched, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
     // The system's own limit is half a minute.
     limit(next, 12_000, "The display does not answer")
     next.gatt = try {
@@ -154,6 +180,7 @@ class Radio(private val context: Context, private val tell: (event: String, data
   private fun end(why: String, asked: Boolean = false) {
     val old = link ?: return
     link = null
+    context.unregisterReceiver(switched)
     main.removeCallbacksAndMessages(old)
     old.gatt?.disconnect()
     old.gatt?.close()

@@ -81,13 +81,15 @@ export const setup = displaySetup(account, getRandomBytes);
 export type Nearby = { key: string; rssi: number; id?: string | null };
 export type Finding = {
   // `asking`: the system has the word, for the permission. `done`: the search is over.
-  look: 'idle' | 'asking' | 'searching' | 'done' | 'denied' | Exclude<State, 'on'>;
+  // `failed`: the system did not search.
+  look: 'idle' | 'asking' | 'searching' | 'done' | 'denied' | 'failed' | Exclude<State, 'on'>;
   nearby: Nearby[];
 };
 // Why there was no search.
 export const obstacles: Partial<Record<Finding['look'], string>> = {
   denied: text.denied,
   off: text.off,
+  failed: own.display.failed,
   location: own.display.location,
   unsupported: own.display.unsupported
 };
@@ -129,13 +131,16 @@ export const finder = {
         const next = { key, rssi: before?.rssi ?? rssi, id: id ?? before?.id };
         show({ nearby: [...finding.nearby.filter(other => other.key !== key), next].sort((a, b) => b.rssi - a.rssi) });
       });
-      const timer = setTimeout(() => {
+      const over = (look: Finding['look']) => {
         rest();
-        show({ look: 'done' });
-      }, searchMs);
+        show({ look });
+      };
+      const failed = bluetooth.addListener('failed', () => over('failed'));
+      const timer = setTimeout(() => over('done'), searchMs);
       endSearch = () => {
         clearTimeout(timer);
         heard.remove();
+        failed.remove();
         void bluetooth.stop().catch(() => {});
       };
       show({ look: 'searching' });
@@ -148,6 +153,19 @@ export const finder = {
     }
   }
 };
+// Bluetooth that goes off ends the connection too. Moving closer would be the wrong advice then.
+setup.subscribe(() => {
+  const view = setup.view();
+  if (view.step !== 'failed' || view.problem !== 'closed') return;
+  void bluetooth.state().then(
+    state => {
+      if (state !== 'off' || setup.view() !== view) return;
+      setup.close();
+      show({ look: 'off', nearby: [] });
+    },
+    () => {}
+  );
+});
 export async function connect(key: string) {
   rest();
   show({ look: 'done' });
@@ -188,11 +206,15 @@ export function link(name: string, agreed: string | undefined) {
 }
 // How it stands with the account. `handed`: a ticket was given to the display in this connection.
 export function bond({ device, state, linking, open }: SetupView, handed: boolean) {
-  if (device || (handed && !linking && state?.link === 'linked'))
-    return state?.link === 'offline' ? 'offline' : 'linked';
+  if (device || (handed && !linking && state?.link === 'linked')) {
+    if (state?.link === 'offline') return 'offline';
+    return state?.wifi.state === 'online' ? 'linked' : 'resting';
+  }
   if (linking === 'waiting') return state?.link === 'ticket' || state?.link === 'offline' ? state.link : 'linking';
   if (!open) return 'closed';
-  return linking === 'failed' ? 'failed' : 'unlinked';
+  if (linking === 'failed') return 'failed';
+  // Not to this account, as far as it knows.
+  return state?.link === 'linked' || state?.link === 'refused' ? 'taken' : 'unlinked';
 }
 
 // Part of Expo itself. A dark screen would put the app away and end the transfer.

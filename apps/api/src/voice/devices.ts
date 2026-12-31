@@ -287,7 +287,7 @@ export function deviceRoom(engine: Engine, setup: DeviceSetup, shelf: NoticeShel
     },
     // POST /devices/:id/secret. Good for one Bluetooth connection: the display works out the same from its token.
     async secret(s: Session, id: string, { phone, display }: DisplayConnection): Promise<DisplaySecret> {
-      if (!open) throw new Denied(503);
+      // Also while no new devices are taken: it is theirs already, and this links nothing.
       secrets.take(s.user);
       const [device] = await authorized(
         db,

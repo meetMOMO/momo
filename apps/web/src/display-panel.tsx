@@ -60,11 +60,11 @@ export function DisplayPanel({
     try {
       const device = await chooseDisplay();
       if (!device) return void check();
+      setBluetooth('on');
       found.current = device;
       connect();
     } catch {
-      // Switched off by whoever manages this browser.
-      setBluetooth('none');
+      setBluetooth('blocked');
     } finally {
       choosing.current = false;
     }
@@ -90,9 +90,9 @@ export function DisplayPanel({
         ) : view.step === 'idle' ? (
           <>
             <p>{text.intro}</p>
-            {bluetooth === 'off' && (
+            {bluetooth === 'blocked' && (
               <p className="agent-alert" role="alert">
-                {text.off}
+                {text.blocked}
               </p>
             )}
             <div className="login-actions">{searchButton('primary')}</div>
@@ -194,7 +194,7 @@ const Problem = ({ children }: { children?: string }) =>
     </p>
   );
 
-// The six digits on the screen of the display. Mounted again for new ones.
+// The six digits on the screen of the display. Mounted again for new ones, and when it shows none any more.
 function Digits({
   text,
   language,
@@ -209,14 +209,17 @@ function Digits({
   problem?: string;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  const again = useRef<HTMLButtonElement>(null);
   const seconds = () => Math.max(0, Math.ceil(((view.until ?? 0) - Date.now()) / 1000));
   const [left, setLeft] = useState(seconds);
   useEffect(() => {
-    input.current?.focus();
     const clock = setInterval(() => setLeft(seconds()), 1000);
     return () => clearInterval(clock);
   }, []);
   const checking = view.task === 'code';
+  useEffect(() => {
+    if (!checking) (left ? input : again).current?.focus();
+  }, [checking]);
   async function enter(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!(await setup.enter(input.current!.value))) return input.current?.select();
@@ -243,7 +246,7 @@ function Digits({
       </label>
       <div>
         {left > 0 && <small role="timer">{text.code.left(left)}</small>}
-        <p role="status">{checking ? text.code.checking : left ? '' : text.code.expired}</p>
+        <p role="status">{checking ? text.code.checking : left || problem ? '' : text.code.expired}</p>
       </div>
       <Problem>{problem}</Problem>
       <div className="login-actions">
@@ -251,6 +254,7 @@ function Digits({
           {text.code.submit}
         </button>
         <button
+          ref={again}
           type="button"
           className={`btn ${left ? 'secondary' : 'primary'}`}
           disabled={checking}
@@ -368,7 +372,13 @@ function Wifi({ text, language, setup, view, busy, problem }: Part) {
             {networks.length ? (
               <label className="agent-field">
                 {text.wifi.choose}
-                <select className="ui-select" required value={chosen} onChange={event => setChosen(event.target.value)}>
+                <select
+                  ref={takeFocus}
+                  className="ui-select"
+                  required
+                  value={chosen}
+                  onChange={event => setChosen(event.target.value)}
+                >
                   <option value="" disabled hidden />
                   {networks.map((name, index) => (
                     <option key={name} value={index}>
@@ -385,6 +395,7 @@ function Wifi({ text, language, setup, view, busy, problem }: Part) {
               <label className="agent-field">
                 {text.wifi.name}
                 <input
+                  ref={networks.length ? undefined : takeFocus}
                   name="name"
                   required
                   maxLength={32}
@@ -444,7 +455,7 @@ function Linking({
   const heading = useRef<HTMLHeadingElement>(null);
   // It took a ticket of this account, so being linked means being linked to this one, even before the list has it.
   const [ticket, setTicket] = useState(false);
-  const { link } = view.state;
+  const { link, wifi } = view.state;
   const waiting = view.linking === 'waiting';
   const ours = !!view.device || (ticket && view.linking !== 'failed');
   const linked = ours && !waiting && link === 'linked';
@@ -458,7 +469,9 @@ function Linking({
   const lost = link === 'off' || link === 'code' || link === 'refused';
   const form = !closed && !waiting && (!ours || lost);
   const status = linked
-    ? text.account.linked
+    ? wifi.state === 'online'
+      ? text.account.linked
+      : text.account.resting
     : closed
       ? text.account.closed
       : link === 'offline'
@@ -467,7 +480,7 @@ function Linking({
           ? text.account.ticket
           : waiting || (ours && link === 'asking')
             ? text.account.linking
-            : // Linked, but to somebody else.
+            : // Linked, but not to this account as far as it knows.
               link === 'linked' || link === 'refused'
               ? text.taken.title
               : text.account.unlinked;
@@ -490,6 +503,7 @@ function Linking({
             devices={devices}
             language={language}
             busy={busy}
+            linking={view.task === 'link'}
             error={problem('link')}
             submit={text.account.link}
           />
@@ -499,36 +513,21 @@ function Linking({
   );
 }
 
-// Shows what was chosen at once and sends it. What changes while something is on its way is sent right after it.
-function useSettings(setup: DisplaySetup, stored: DisplaySettings) {
-  const [wanted, setWanted] = useState<Partial<DisplaySettings>>({});
-  const next = useRef<Partial<DisplaySettings>>(undefined);
-  const sending = useRef(false);
-  const show = (change: Partial<DisplaySettings>) => setWanted(wanted => ({ ...wanted, ...change }));
-  async function send(change: Partial<DisplaySettings>) {
-    show(change);
-    next.current = { ...next.current, ...change };
-    if (sending.current) return;
-    sending.current = true;
-    while (next.current) {
-      const now = next.current;
-      next.current = undefined;
-      if (!(await setup.change(now))) next.current = undefined;
-    }
-    sending.current = false;
-    setWanted({});
-  }
-  return { settings: { ...stored, ...wanted }, show, send: (change: Partial<DisplaySettings>) => void send(change) };
-}
-
 function Screen({ text, setup, view, busy, problem }: Part) {
   const copy = text.screen;
-  const { settings, show, send } = useSettings(setup, view.state.settings);
+  const settings = { ...view.state.settings, ...view.chosen };
+  const send = (change: Partial<DisplaySettings>) => void setup.change(change);
+  // While the slider is held. The display gets it once it was let go.
+  const [held, hold] = useState<number>();
+  const brightness = held ?? settings.light;
   const light = useRef<HTMLInputElement>(null);
   useEffect(() => {
     // React calls "input" a change. The browser's own "change" comes once the slider was let go.
     const slider = light.current!;
-    const done = () => send({ light: slider.valueAsNumber });
+    const done = () => {
+      send({ light: slider.valueAsNumber });
+      hold(undefined);
+    };
     slider.addEventListener('change', done);
     return () => slider.removeEventListener('change', done);
   });
@@ -551,17 +550,17 @@ function Screen({ text, setup, view, busy, problem }: Part) {
         <label className="display-light">
           <span className="agent-label-row">
             {copy.light}
-            <small aria-hidden="true">{settings.light}%</small>
+            <small aria-hidden="true">{brightness}%</small>
           </span>
           <input
             ref={light}
             type="range"
             min={5}
             max={100}
-            value={settings.light}
+            value={brightness}
             aria-label={copy.light}
-            aria-valuetext={`${settings.light}%`}
-            onChange={event => show({ light: event.target.valueAsNumber })}
+            aria-valuetext={`${brightness}%`}
+            onChange={event => hold(event.target.valueAsNumber)}
           />
         </label>
         {choice(copy.volume, settings.volume, copy.volumes, volume => send({ volume }))}

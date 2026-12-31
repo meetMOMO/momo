@@ -2,11 +2,12 @@ import { displayNotices, displayService, displayWrites, LinkError, type Wire } f
 
 // The Bluetooth of the browser, for the round display (MOMO-US-627). Chrome and Edge have it, Safari and Firefox do not.
 
-// `off`: the browser could, but the computer has no Bluetooth or it is switched off.
-export type Bluetooth = 'none' | 'off' | 'on';
+// `blocked`: the browser could, but the computer has none, or Bluetooth is not allowed for this page. When it is only
+// switched off, Chrome says `on` and its own list tells the person.
+export type Bluetooth = 'none' | 'blocked' | 'on';
 export async function bluetoothNow(): Promise<Bluetooth> {
   if (!navigator.bluetooth) return 'none';
-  return (await navigator.bluetooth.getAvailability()) ? 'on' : 'off';
+  return (await navigator.bluetooth.getAvailability()) ? 'on' : 'blocked';
 }
 
 // Opens the browser's own list of what is nearby, which it only does for a click and before anything else is waited for.
@@ -15,7 +16,8 @@ export async function chooseDisplay(): Promise<BluetoothDevice | undefined> {
   try {
     return await navigator.bluetooth.requestDevice({ filters: [{ services: [displayService] }] });
   } catch (error) {
-    if (error instanceof DOMException && error.name === 'NotFoundError') return;
+    // The same kind of error also stands for a permission that was refused. Only the words tell them apart.
+    if (error instanceof DOMException && error.name === 'NotFoundError' && /cancel/i.test(error.message)) return;
     throw error;
   }
 }
