@@ -1,4 +1,5 @@
 import {
+  type AnimationClip,
   AnimationMixer,
   Color,
   DoubleSide,
@@ -7,9 +8,11 @@ import {
   type Bone,
   type Group,
   type IUniform,
+  MathUtils,
   type Mesh,
   MeshLambertMaterial,
   type MeshStandardMaterial,
+  type Object3D,
   PerspectiveCamera,
   Quaternion,
   Scene,
@@ -17,8 +20,12 @@ import {
   WebGLRenderer
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import type { Touch } from './hand';
+import { Life } from './life';
 import { eyeShapes, type Face, type Motion, type Shape } from './moods';
 import type { Mouth } from './mouth';
+import { Pose } from './pose';
+import { roundOff } from './round-off';
 
 // The cat itself (MOMO-US-608). The two models come from the momo-cat repository, see scripts/pet-models.mjs.
 
@@ -75,6 +82,12 @@ const degrees = Math.PI / 180;
 const turned = (pitch: number, yaw: number, roll = 0) =>
   new Quaternion().setFromEuler(new Euler(-pitch * degrees, yaw * degrees, roll * degrees, 'YXZ'));
 
+// While it thinks, its hips are lower than its legs allow, and it sank into the ground with everything it sits on.
+function lift({ tracks }: AnimationClip) {
+  const hips = tracks.find(({ name }) => name === 'hips.position');
+  if (hips) for (let i = 1; i < hips.values.length; i += 3) hips.values[i]! += 0.2;
+}
+
 // Where it looks, in degrees from straight ahead. `pull` from 0, as the motion has it, to 1.
 export type Gaze = { yaw: number; pitch: number; pull: number };
 
@@ -82,16 +95,14 @@ export class Cat {
   readonly scene: Group;
   private readonly mixer: AnimationMixer;
   private readonly actions: Map<string, AnimationAction>;
-  private motion?: Motion;
+  private readonly pose: Pose;
   private changed = false;
+  private readonly heart: Object3D;
   private readonly bones: Record<'head' | 'jaw' | 'eyeL' | 'eyeR', Bone>;
   private readonly faces: Mesh[] = [];
   private readonly body: Mesh;
   private readonly bent: IUniform<Vector2>;
-  // What the motion alone asks for. The mixer writes only what changed since its last step, so this has to be put back
-  // before each one.
-  private readonly weights: number[][];
-  private readonly turns: Quaternion[];
+  private readonly life: Life;
   private readonly face = new Map<Shape, number>();
   private readonly mouth = { on: 0, jaw: 0, aa: 0, oh: 0, ee: 0, ou: 0 };
   private readonly gaze: Gaze = { yaw: 0, pitch: 0, pull: 0 };
@@ -102,6 +113,7 @@ export class Cat {
     scene.traverse(part => {
       const mesh = part as Mesh;
       if (!mesh.isMesh) return;
+      mesh.geometry = roundOff(mesh.geometry);
       dress(mesh, this.bent);
       if (['face', 'mouth_skin', 'head_mesh'].includes(mesh.name)) this.faces.push(mesh);
     });
@@ -110,10 +122,26 @@ export class Cat {
     if (!(this.body.material as MeshLambertMaterial).map) throw new Error('The coat did not load');
     const bone = (name: string) => scene.getObjectByName(name) as Bone;
     this.bones = { head: bone('head'), jaw: bone('jaw'), eyeL: bone('eyeL'), eyeR: bone('eyeR') };
-    this.weights = this.faces.map(mesh => [...mesh.morphTargetInfluences!]);
-    this.turns = Object.values(this.bones).map(({ quaternion }) => quaternion.clone());
+    this.heart = scene.getObjectByName('heart')!;
+    this.pose = new Pose(scene);
+    this.life = new Life(scene);
     this.mixer = new AnimationMixer(scene);
+    for (const clip of animations) {
+      // Several motions may share their numbers.
+      for (const track of clip.tracks) track.values = track.values.slice();
+      if (['hold', 'think'].includes(clip.name)) this.keepOpen(clip);
+      if (clip.name === 'think') lift(clip);
+    }
     this.actions = new Map(animations.map(clip => [clip.name, this.mixer.clipAction(clip)]));
+  }
+  // While it sits there or thinks, it blinks by itself. The motions do it at the same moments every six seconds.
+  private keepOpen({ tracks }: AnimationClip) {
+    for (const { morphTargetDictionary: names, morphTargetInfluences: weights, name } of this.faces)
+      for (const track of tracks)
+        if (track.name === `${name}.morphTargetInfluences`)
+          for (const lid of ['blink_L', 'blink_R'])
+            if (names![lid] !== undefined)
+              for (let i = names![lid]; i < track.values.length; i += weights!.length) track.values[i] = 0;
   }
   static async load(url: string) {
     return new Cat(await new GLTFLoader().loadAsync(url));
@@ -125,32 +153,36 @@ export class Cat {
     this.scene.getObjectByName('heart')!.visible = false;
   }
   play(motion: Motion) {
-    if (motion === this.motion) return;
     const next = this.actions.get(motion);
-    if (!next) return;
-    const last = this.motion && this.actions.get(this.motion);
+    if (!next || !this.pose.to(motion)) return;
     next.reset().play();
-    if (last) next.crossFadeFrom(last, 0.35, false);
-    this.motion = motion;
+    for (const action of this.actions.values()) if (action !== next) action.stop();
     this.changed = true;
   }
+  // Its paws let go of the heart long before the other pose is reached. So the heart is only there while they are close.
+  private hold() {
+    const { hold } = this.pose.parts;
+    if (hold > 0 && hold < 1) this.heart.scale.multiplyScalar(MathUtils.smoothstep(hold, 0.55, 0.95) / hold);
+  }
 
-  // `moving` is false for somebody who asked for less motion: then only the face changes.
-  update(seconds: number, face: Face, mouth?: Mouth, gaze?: Gaze, moving = true) {
-    this.faces.forEach((mesh, i) => this.weights[i]!.forEach((weight, k) => (mesh.morphTargetInfluences![k] = weight)));
-    Object.values(this.bones).forEach(({ quaternion }, i) => quaternion.copy(this.turns[i]!));
-    // One step past the end of the fade, so that a new pose is still taken up at once and in full.
+  // `moving` is false for somebody who asked for less motion: then only the face changes. `touch` for a cat that is
+  // alive. Without it the cat stays exactly in its pose, for a picture.
+  update(seconds: number, face: Face, mouth?: Mouth, gaze?: Gaze, moving = true, touch?: Touch) {
+    this.pose.back();
+    // Without movement a new pose is still taken up.
     this.mixer.update(moving ? seconds : this.changed ? 1 : 0);
     this.changed = false;
-    this.faces.forEach((mesh, i) => (this.weights[i] = [...mesh.morphTargetInfluences!]));
-    Object.values(this.bones).forEach(({ quaternion }, i) => this.turns[i]!.copy(quaternion));
+    this.pose.settle(seconds, moving);
+    this.hold();
 
     const { morphTargetDictionary: names, morphTargetInfluences: weights } = this.body;
     const bent = (side: 'L' | 'R') => clamp(weights![names![`armFit${side}`]!]! * 1.6 - 0.3, 0, 1);
     this.bent.value.set(bent('L'), bent('R'));
-    this.express(seconds, face);
+    const alive = moving && touch;
+    this.express(seconds, face, alive ? this.life.blink(seconds) : 0);
     this.speak(seconds, mouth);
     this.look(seconds, gaze);
+    if (alive) this.life.move(seconds, touch, this.pose.parts.snooze);
   }
 
   private shape(name: string, change: (weight: number) => number) {
@@ -159,7 +191,13 @@ export class Cat {
       if (at !== undefined) weights![at] = clamp(change(weights![at]!), 0, 1);
     }
   }
-  private express(seconds: number, face: Face) {
+  private weight(name: string) {
+    const { morphTargetDictionary: names, morphTargetInfluences: weights } = this.faces.find(
+      ({ name }) => name === 'face'
+    )!;
+    return weights![names![name]!] ?? 0;
+  }
+  private express(seconds: number, face: Face, lids: number) {
     for (const name of [...Object.keys(face), ...this.face.keys()] as Shape[]) {
       const weight = this.face.get(name) ?? 0;
       this.face.set(name, weight + ((face[name] ?? 0) - weight) * near(seconds, 14));
@@ -167,9 +205,18 @@ export class Cat {
     const wide = this.face.get('wide') ?? 0;
     // Two shapes of the eyes at once would tear them, so what the motion does with them gives way.
     const taken = clamp((this.face.get('happy') ?? 0) + (this.face.get('blink') ?? 0), 0, 1);
+    // Eyes that already laugh, are squeezed shut or asleep do not blink.
+    lids *= clamp(
+      1 - 4 * Math.max(taken, ...['blink', 'happy', 'squeeze', 'flat'].map(name => this.weight(`${name}_L`))),
+      0,
+      1
+    );
     for (const side of ['_L', '_R']) {
       let blink = 0;
-      this.shape(`blink${side}`, weight => (blink = weight * (1 - taken)) + (this.face.get('blink') ?? 0));
+      this.shape(
+        `blink${side}`,
+        weight => (blink = Math.max(weight, lids) * (1 - taken)) + (this.face.get('blink') ?? 0)
+      );
       for (const name of ['flat', 'squeeze', 'angry'])
         this.shape(name + side, weight => weight * (1 - taken) * (1 - wide));
       this.shape(`happy${side}`, weight => weight * (1 - taken) + (this.face.get('happy') ?? 0));

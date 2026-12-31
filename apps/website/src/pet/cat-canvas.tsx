@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import type { Gaze } from '../../../web/src/pet/cat';
+import { Hand } from '../../../web/src/pet/hand';
 import { helloSeconds, lookOf, type PetState } from '../../../web/src/pet/moods';
 import { talk } from '../../../web/src/pet/mouth';
 import model from './cat-studio.glb?url';
@@ -32,6 +33,7 @@ export function CatCanvas({
     now.current = { state, since: 0 };
   const pointer = useRef({ x: 0, y: 0, ago: Infinity });
   const turn = useRef({ angle: 0, held: false });
+  const [hand] = useState(() => new Hand());
 
   const seated = useRef(seat);
   const fit = useRef<() => void>(undefined);
@@ -103,11 +105,16 @@ export function CatCanvas({
       now.current.since += seconds;
       pointer.current.ago += seconds;
       const { cat } = view.current!;
-      const { motion, face } = lookOf(now.current.state, now.current.since);
+      const free = now.current.state.doing === 'idle';
+      const touch = hand.read(seconds, stage.parentElement!.getBoundingClientRect(), free);
+      // A hand on its head wakes it, and not for that moment alone.
+      if (touch.petted) now.current.since = Math.min(now.current.since, 60);
+      const { motion, face } = lookOf(now.current.state, now.current.since, touch.petted > 0);
       const waving = waved < helloSeconds && !still.matches && now.current.state.doing === 'idle';
       if (waving) waved += seconds;
       cat.play(waving ? 'hello' : motion);
-      cat.update(seconds, face, talking.current?.read(seconds), gaze(motion === 'hold' && !waving), !still.matches);
+      const mouth = talking.current?.read(seconds);
+      cat.update(seconds, face, mouth, gaze(motion === 'hold' && !waving), !still.matches, touch);
       const { current: spin } = turn;
       // Let go, it comes back the short way round.
       if (!spin.held) {
@@ -130,7 +137,12 @@ export function CatCanvas({
       })
       // No 3D in this browser, or the model did not arrive.
       .catch(() => !gone && setPlain(true));
-    const moved = (event: MouseEvent) => (pointer.current = { x: event.clientX, y: event.clientY, ago: 0 });
+    const moved = ({ clientX: x, clientY: y, buttons }: MouseEvent) => {
+      pointer.current = { x, y, ago: 0 };
+      // With a button down it is turned around.
+      if (buttons) hand.away();
+      else hand.moved(x, y, stage.parentElement!.getBoundingClientRect());
+    };
     window.addEventListener('mousemove', moved);
     return () => {
       gone = true;
@@ -140,7 +152,7 @@ export function CatCanvas({
       view.current?.dispose();
       view.current = undefined;
     };
-  }, []);
+  }, [hand]);
 
   const press = useRef<{ x: number; angle: number; moved?: true }>(undefined);
   function down(event: PointerEvent<HTMLButtonElement>) {

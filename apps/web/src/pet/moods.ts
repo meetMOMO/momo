@@ -27,14 +27,20 @@ export const faces = {
   asleep: { blink: 1 }
 } satisfies Record<string, Face>;
 
-// `since`: seconds since `state` last changed.
-export function lookOf({ doing, tone = 'warm' }: PetState, since: number): { motion: Motion; face: Face } {
+// `since`: seconds since `state` last changed. `petted`: somebody strokes its head.
+export function lookOf(
+  { doing, tone = 'warm' }: PetState,
+  since: number,
+  petted = false
+): { motion: Motion; face: Face } {
   if (doing === 'listen') return { motion: 'hold', face: faces.listen };
   if (doing === 'think') return { motion: 'think', face: faces.warm };
   if (doing === 'speak') {
     if (tone === 'bright' && since < cheerSeconds) return { motion: 'cheer', face: faces.plain };
     return { motion: 'hold', face: faces[tone] };
   }
+  // It enjoys that, but next to a sad message it does not beam.
+  if (petted) return { motion: 'hold', face: tone === 'gentle' ? faces.gentle : faces.bright };
   if (since >= asleepAfter) return { motion: 'snooze', face: faces.plain };
   // Next to a sad message or a call for help it never goes back to looking unimpressed.
   return { motion: 'hold', face: since < toneLasts || tone === 'gentle' ? faces[tone] : faces.plain };
