@@ -10,7 +10,9 @@
 | 备份密钥 `MOMO_BACKUP_KEY`                    | 如果同时拿到备份文件，就能解开         | [第 2 步](#2-换备份密钥)                          |
 | 服务器地址                                    | 打开登录页                             | 地址本来就是公开访问的，不用换                    |
 
-两步都是一条命令，在服务器的 `/opt/momo` 里运行，聊天不会中断。先看有没有这两条命令：
+供应商密钥、Apple 私钥、数据库口令或别的泄露了，看[别的密钥](#别的密钥)。
+
+两步都是一条命令，在服务器的 `/opt/momo` 里运行，聊天不会中断。用平时部署的那个账号，`ls -l .env` 看得到是谁。用 root 也可以，文件仍然归原来的账号。先看有没有这两条命令：
 
 ```bash
 ./momo.sh 2>&1 | grep renew
@@ -45,7 +47,7 @@ rm state/new-passwords
 ./momo.sh renew backup-key
 ```
 
-它换上新密钥，马上用新密钥做一份备份。打开了每日备份的话，服务器外的备份和删除登记也一起换好。连不上服务器外的存放位置时，它不会开始。
+它换上新密钥，提醒把两把都另存，再马上用新密钥做一份备份。看到提醒就去存，不用等它做完。打开了每日备份的话，服务器外的备份和删除登记也一起换好。连不上服务器外的存放位置时，它不会开始。
 
 密钥不显示，两把都在 `.env` 里：`MOMO_BACKUP_KEY` 是新的，`MOMO_BACKUP_KEY_OLD` 是旧的。**分开存进密码管理器**，旧的注明「只用来打开更换之前的备份」。服务器坏了，只有它们能打开备份。下面这条会在屏幕上显示两把密钥，不要截图，也不要贴到聊天或工单里：
 
@@ -82,8 +84,21 @@ sed -i 's/^MOMO_BACKUP_KEY=.*/MOMO_BACKUP_KEY=/' .env
 
 再看一次，把新密钥也存好。打开了每日备份的话，马上再运行 `./momo.sh backup daily`，让服务器外的删除登记也用新密钥。以后部署了新的版本，把旧密钥填进 `.env` 的 `MOMO_BACKUP_KEY_OLD`，恢复旧备份时才打得开。
 
+## 别的密钥
+
+没有单独的命令。先让泄露的那把失效，再换上新的。「部署」是指 `./momo.sh deploy <现在的版本>`，版本号用 `./momo.sh status` 看。
+
+| 泄露的内容 | 怎么换 |
+| --- | --- |
+| 供应商的密钥：`MOMO_REPLY_API_KEY`、`MOMO_ASR_API_KEY`、`MINIMAX_API_KEY`、`BAILIAN_TTS_API_KEY`，或者在后台填的 | **最急，别人能用它花钱。** 先到百炼或 MiniMax 的控制台删掉这把，再建一把新的。填在 `.env` 里的，改好再部署，同一把可能填在几行里。填在后台的，在[后台换](../requirements/stories/admin/MOMO-US-511-manage-providers.md)。最后在控制台看有没有不认识的用量 |
+| Apple 登录的私钥 `MOMO_APPLE_PRIVATE_KEY` | 在 Apple 开发者网站的 Keys 里撤销它，[建一把新的](mobile-app.md#用-apple-登录)，改 `MOMO_APPLE_KEY_ID` 和 `MOMO_APPLE_PRIVATE_KEY`，再部署。换好以前，用 Apple 登录的人登不进来 |
+| 自动部署用的 SSH 私钥 | **也很急，拿到它就能控制服务器。** 在服务器的 `~/.ssh/authorized_keys` 里删掉末尾是 `momo-deploy` 的那一行，再照[第一次设置](../scripts/README.md#打版本-tag-自动部署)的第 1 步和第 5 步换一把 |
+| 数据库口令 `MOMO_DB_MIGRATE_PASSWORD`、`MOMO_DB_API_PASSWORD`、`MOMO_DB_WORKER_PASSWORD`、`MOMO_DB_CONSOLE_PASSWORD` | 在 `.env` 里清空泄露的那几行，运行 `./momo.sh secrets` 生成新的，再部署 |
+| 数据库管理员口令 `MOMO_DB_ADMIN_PASSWORD` | **没有换它的命令**，建库以后改 `.env` 不起作用。数据库不对外开放端口，要先进到服务器里才用得上它。告诉项目负责人，由开发者处理 |
+| `MOMO_SESSION_KEY`、`MOMO_ADMIN_ONCALL_KEY`、`MOMO_PROVIDER_KEY` | 和上面的数据库口令一样，清空、生成、部署。换了 `MOMO_SESSION_KEY`，所有人要重新登录。换了 `MOMO_PROVIDER_KEY`，后台里的供应商密钥都要重新填 |
+
 ## 以后
 
 - 口令和密钥只放在密码管理器和服务器的 `.env` 里，不写进仓库、聊天和工单。
-- 提交里有密钥，[CI 会拦下](../scripts/README.md#密钥检查)，但那时已经推到远端，等于公开了。照这份步骤更换，再从分支里去掉。写在表格里的账号口令它看不出来。
+- 提交里有密钥，[CI 会拦下](../scripts/README.md#密钥检查)，但那时已经推到远端，等于公开了。照这份步骤更换，再从分支的每个提交里去掉。[有几种它查不出](../scripts/README.md#密钥检查)，例如写在表格里的账号口令。
 - `./momo.sh account` 显示的口令只出现一次，直接存进密码管理器，再单独发给本人。

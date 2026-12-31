@@ -256,7 +256,7 @@ docker load -i momo-server-<版本>.tar.gz
 - **不用域名时**，`MOMO_DOMAIN` 填公网 IP。证书约 6 天到期，自动续期，80 端口要一直开着，IP 要固定。
 - 程序在容器里，`127.0.0.1` 指容器自己，不要用它填千问的地址。
 - **每日备份**要先填 `MOMO_OFFSITE` 和 `MOMO_BACKUP_DAYS`，两项都没有默认值。手动 `ssh` 过去一次核对指纹，再运行 `./momo.sh backup auto 03:30` 和一次 `./momo.sh backup daily`。备份不含试听录音。
-- **口令或密钥泄露了**，照[更换步骤](../docs/rotate-credentials.md)做，用上面的两条 `renew`。半路停了就再运行一次，会接着做完。
+- **口令或密钥泄露了**，照[更换步骤](../docs/rotate-credentials.md)做，用上面的两条 `renew`。半路停了就再运行一次，会接着做完。供应商密钥、Apple 私钥和数据库口令没有命令，[那里也写了怎么换](../docs/rotate-credentials.md#别的密钥)。
 - **存放备份的目录里**，`register.momo` 是删除登记，`register.checked` 是它的核对记录，`register.public` 表示这台服务器对外开放过，不要手动删。核对记录丢了，每日备份时会补上。认不出是不是这个数据库写的，就不覆盖，并说明怎么办。
 - **打开邀请注册**还要有值班表、核对过的求助热线、36 小时内成功的异地备份，以及 `evidence/409.json`（照 `evaluation.example.json` 填）。少一样，新的注册马上停下。有几个区域或几个模型时，把 `409.json` 写成列表，一个区域、一个模型一条，每条加上 `"region": "CN"` 这样的区域代码。没写的算服务器自己的区域。
 - **调试时让谁都可以注册**，在 `.env` 里填 `MOMO_SIGNUP=open`，部署一次，再运行 `./momo.sh signup open`。只要账号名和口令，不看上面那些条件，见[决策 D-41](../requirements/decisions.md#d-41-调试服务器可以开放注册只要账号名和口令)。`./momo.sh signup close` 马上停。开放过以后从备份恢复，要通过上线检查才能重新开放。
@@ -469,12 +469,17 @@ pnpm nx run @meetmomo/momo:audit-requirements
 
 [故事 413](../requirements/stories/server/MOMO-US-413-secret-care.md)。CI 的 `secrets` 任务看合并请求里的每个提交，包括后来又删掉的、合并时带进来的和写在提交说明里的，也看现在的全部内容。查到了就不通过，只写哪个文件哪一行、哪一类、哪个提交，不显示内容。`main` 要设成 `passed` 通过才能合并，它才拦得住。
 
-- **扫描工具是 [Betterleaks](https://github.com/betterleaks/betterleaks) 2.0.3**，MIT 许可，下载后先核对校验值。它不联网验证密钥，也不把内容发出去。换版本时改[脚本](audit/secrets.mjs)里的版本号和四个校验值，值在它的发布页上。
+- **不通过时**，先看是不是真的。是真的马上[更换](../docs/rotate-credentials.md)。没有放行的，都要从分支的每个提交里去掉，只在后面补一个提交还是不通过：用 `git commit --amend` 改掉，或者把几个提交合成一个，再用 `git push --force-with-lease` 推送。
+- **扫描工具是 [Betterleaks](https://github.com/betterleaks/betterleaks) 2.0.3**，MIT 许可，下载不下来会再试两次。它留在系统的临时目录里，每次用以前都核对校验值。它不联网验证密钥，也不把内容发出去。换版本时改[脚本](audit/secrets.mjs)里的版本号和四个校验值，值在它的发布页上。
 - **选它的原因**：用 200 组随机生成的假密钥比过。Gitleaks 8.30.1 看不出数据库地址里的口令，别的偶尔漏掉几个，而且已经不再加新功能。Betterleaks 是同一位作者接着做的，写成「名称=值」的都没有漏。TruffleHog 没有试，它默认会拿密钥去联网验证，许可是 AGPL。
 - **只补了两条规则**，因为它看不出写在中文句子和表格里的：`momo.sh` 生成的 64 位密钥，和百炼的 `sk-` 密钥。
-- **虚构的口令写成英文单词**，用短横线连接，例如 `sample-password`，就会放行。别的假值要在[配置](audit/secrets.toml)里放行，每处写明原因。在代码里写 `betterleaks:allow` 没有用。
+- **虚构的口令写成几个英文单词**，用短横线连接，其中一个要是 `password`、`secret`、`local`、`not` 或 `only` 这类词，例如 `sample-password`，就会放行。一个 8 个字母以内的单词也放行。别的假值要在[配置](audit/secrets.toml)里放行，每处写明原因。在代码里写 `betterleaks:allow` 没有用。
 - **以前的历史不查**。那里有一次已知的泄露，靠[更换](../docs/rotate-credentials.md)来处理，不改写历史。
-- **查不出的**：写在句子或表格里、没有固定样子的口令，例如「账号 口令」两列的表。这些仍要靠人留意。
+- **查不出的**，仍要靠人留意：
+  - 写在句子或表格里、没有固定样子的口令，例如「账号 口令」两列的表。
+  - 只用普通单词和空格写成的口令，它看起来和界面上的句子一样。
+  - 图片（包括 `.svg`）、`pnpm-lock.yaml` 等锁文件和 `node_modules` 里的内容，扫描工具不看。
+  - UTF-16 编码的文本，例如 Windows PowerShell 用 `>` 存下来的文件。
 
 ## 添加项目
 
