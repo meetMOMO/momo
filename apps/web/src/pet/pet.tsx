@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import type { CatView, Gaze } from './cat';
 import model from './cat-lite.glb?url';
+import { Hand } from './hand';
 import { helloSeconds, lookOf, type PetState } from './moods';
 import { talk } from './mouth';
 import { shell } from './shell';
@@ -38,6 +39,7 @@ export function Pet({
   const known = useRef(ready);
   known.current = ready;
   const pointer = useRef({ x: 0, y: 0, ago: Infinity });
+  const [hand] = useState(() => new Hand());
   const wake = () => {
     if (now.current.state.doing === 'idle') now.current.since = Math.min(now.current.since, 60);
   };
@@ -72,13 +74,15 @@ export function Pet({
       now.current.since += seconds;
       pointer.current.ago += seconds;
       const { cat } = view.current!;
-      const { motion, face } = lookOf(now.current.state, now.current.since);
+      const touch = hand.read(seconds, stage.getBoundingClientRect());
+      const { motion, face } = lookOf(now.current.state, now.current.since, touch.petted > 0);
       // One wave at the start, unless something sad stands above it.
       const greeting = known.current && waved.current < helloSeconds && !still.matches;
       if (greeting) waved.current = now.current.state.tone === 'gentle' ? helloSeconds : waved.current + seconds;
       const waving = greeting && waved.current < helloSeconds && now.current.state.doing === 'idle';
       cat.play(waving ? 'hello' : motion);
-      cat.update(seconds, face, talking.current?.read(seconds), gaze(motion === 'hold' && !waving), !still.matches);
+      const mouth = talking.current?.read(seconds);
+      cat.update(seconds, face, mouth, gaze(motion === 'hold' && !waving), !still.matches, touch);
       view.current!.draw();
     }
     // Its eyes follow the pointer for a moment.
@@ -112,7 +116,7 @@ export function Pet({
       view.current?.dispose();
       view.current = undefined;
     };
-  }, []);
+  }, [hand]);
 
   const hit = (x: number, y: number) => plain || !!view.current?.hit(x, y);
   // While text is being marked, the window has to keep the pointer.
@@ -121,6 +125,7 @@ export function Pet({
     let solid: boolean | undefined;
     function moved(x: number, y: number) {
       pointer.current = { x, y, ago: 0 };
+      hand.moved(x, y, canvas.current!.getBoundingClientRect());
       wake();
       if (!shell) return;
       const at = document.elementFromPoint(x, y);
@@ -143,7 +148,7 @@ export function Pet({
       for (const name of mouseEvents) window.removeEventListener(name, mouse);
       window.removeEventListener('momo-pointer', outside);
     };
-  }, [plain]);
+  }, [plain, hand]);
 
   // `left` and `top`: where in its square it is held.
   const press = useRef<{ at: number; x: number; y: number; left: number; top: number; carried?: true }>(undefined);
