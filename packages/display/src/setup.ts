@@ -1,0 +1,233 @@
+import { LinkError, type LinkProblem } from './errors.js';
+import {
+  openLink,
+  type About,
+  type DisplayLink,
+  type DisplaySettings,
+  type DisplayState,
+  type Random,
+  type Wire
+} from './link.js';
+
+// What the phone app and the web page do with a round display, step by step (MOMO-US-627). They only draw it.
+
+// What it needs from the account. Any error it throws ends up in `problem` as it is.
+export interface Account {
+  // `open`: the server takes new displays.
+  devices(): Promise<{ open: boolean; known: { id: string; name: string; display: string | null }[] }>;
+  // The secret for one connection to a display of this account.
+  secret(device: string, random: { phone: string; display: string }): Promise<string>;
+  ticket(name: string): Promise<string>;
+}
+export type SetupStep =
+  | 'idle'
+  | 'connecting'
+  // Its digits are on the screen.
+  | 'code'
+  // Linked to somebody else. Whoever goes on takes it over.
+  | 'taken'
+  | 'ready'
+  | 'failed';
+export type SetupTask = 'code' | 'scan' | 'join' | 'leave' | 'set' | 'face' | 'link' | 'unlink';
+export type SetupView = {
+  step: SetupStep;
+  about?: About;
+  // The entry in the list of the account.
+  device?: { id: string; name: string };
+  // The server takes new displays.
+  open?: boolean;
+  // When the digits run out, in milliseconds of `now`.
+  until?: number;
+  state?: DisplayState;
+  networks?: string[];
+  task?: SetupTask;
+  progress?: number;
+  problem?: LinkProblem | Error;
+  // A ticket was handed over and nothing is known about it yet, or it did not work.
+  linking?: 'waiting' | 'failed';
+};
+
+// The display hangs up after five minutes without a word.
+const wordMs = 60_000;
+
+export function displaySetup(account: Account, random: Random, now = () => Date.now()) {
+  let view: SetupView = { step: 'idle' };
+  let link: DisplayLink | undefined;
+  let round = 0;
+  let word: ReturnType<typeof setInterval> | undefined;
+  const listeners = new Set<() => void>();
+  const set = (change: Partial<SetupView>) => {
+    view = { ...view, ...change };
+    for (const listener of listeners) listener();
+  };
+  const problemOf = (error: unknown) =>
+    error instanceof LinkError ? error.code : error instanceof Error ? error : new Error(String(error));
+
+  function drop() {
+    round++;
+    clearInterval(word);
+    const old = link;
+    link = undefined;
+    old?.close();
+  }
+  function heard(state: DisplayState) {
+    const { linking } = view;
+    set({
+      state,
+      ...(linking === 'waiting' && state.link === 'linked' ? { linking: undefined } : {}),
+      ...(linking === 'waiting' && ['code', 'closed'].includes(state.link) ? { linking: 'failed' as const } : {})
+    });
+    if (linking === 'waiting' && state.link === 'linked') void recognise();
+  }
+  // The new entry in the list, once the server has it.
+  async function recognise() {
+    const mine = round;
+    try {
+      const { known } = await account.devices();
+      const device = known.find(({ display }) => display === view.about?.id);
+      if (mine === round && device) set({ device: { id: device.id, name: device.name } });
+    } catch {
+      // The display itself said that it is linked. Its name comes with the next connection.
+    }
+  }
+  async function ready(mine: number) {
+    const state = await link!.request<DisplayState>('state');
+    if (mine !== round) return;
+    link!.onState(heard);
+    clearInterval(word);
+    word = setInterval(() => void link?.request<DisplayState>('state').then(heard, () => {}), wordMs);
+    set({ step: 'ready', state, until: undefined, problem: undefined, task: undefined });
+  }
+  // Does one thing at a time. What goes wrong is shown and changes nothing else.
+  async function task(name: SetupTask, work: (link: DisplayLink) => Promise<void>) {
+    if (!link || view.task) return false;
+    const mine = round;
+    set({ task: name, problem: undefined });
+    try {
+      await work(link);
+      return mine === round;
+    } catch (error) {
+      if (mine === round) set({ problem: problemOf(error) });
+      return false;
+    } finally {
+      if (mine === round) set({ task: undefined, progress: undefined });
+    }
+  }
+  async function askCode() {
+    const seconds = await link!.showCode();
+    set({ step: 'code', until: now() + seconds * 1000 });
+  }
+
+  return {
+    view: () => view,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    // `wire` comes from the Bluetooth of the phone or the browser.
+    async connect(wire: () => Promise<Wire>) {
+      drop();
+      const mine = round;
+      view = { step: 'connecting' };
+      set({});
+      try {
+        const [made, { open, known }] = await together(wire(), account.devices());
+        const opened = await openLink(made, random);
+        if (mine !== round) return opened.close();
+        link = opened;
+        const { about } = opened;
+        const device = known.find(({ display }) => display === about.id);
+        set({ about, open });
+        opened.onEnd(() => {
+          if (mine !== round) return;
+          clearInterval(word);
+          link = undefined;
+          set({ step: 'failed', task: undefined, progress: undefined, problem: view.problem ?? 'closed' });
+        });
+        if (device) {
+          const secret = await account.secret(device.id, opened.random);
+          const known = await opened.prove(secret).then(
+            () => true,
+            // It has forgotten this account, or was never told. Then it is like any other display.
+            error => {
+              if (error instanceof LinkError && error.code === 'code') return false;
+              throw error;
+            }
+          );
+          if (mine !== round) return;
+          if (known) {
+            set({ device: { id: device.id, name: device.name } });
+            return await ready(mine);
+          }
+        }
+        if (about.linked) return set({ step: 'taken' });
+        await askCode();
+      } catch (error) {
+        if (mine !== round) return;
+        const problem = problemOf(error);
+        drop();
+        set({ step: 'failed', problem });
+      }
+    },
+    // Shows digits, for the first time after `taken` or again when they ran out.
+    showCode: () => task('code', askCode),
+    enter: (digits: string) =>
+      task('code', async opened => {
+        const mine = round;
+        await opened.enterCode(digits);
+        await ready(mine);
+      }),
+    link: (name: string) =>
+      task('link', async opened => {
+        await opened.request('link', { ticket: await account.ticket(name) });
+        set({ linking: 'waiting' });
+      }),
+    unlink: () =>
+      task('unlink', async opened => {
+        await opened.request('unlink');
+        set({ device: undefined, linking: undefined });
+      }),
+    scan: () =>
+      task('scan', async opened => {
+        const { networks } = await opened.request<{ networks: string[] }>('scan');
+        set({ networks });
+      }),
+    join: (name: string, secret: string) =>
+      task('join', async opened => {
+        await opened.request('join', { name, secret });
+        heard(await opened.request<DisplayState>('state'));
+      }),
+    leave: () =>
+      task('leave', async opened => {
+        await opened.request('leave');
+        heard(await opened.request<DisplayState>('state'));
+      }),
+    change: (settings: Partial<DisplaySettings>) =>
+      task('set', async opened => {
+        const answer = await opened.request<{ settings: DisplaySettings }>('set', settings);
+        if (view.state) set({ state: { ...view.state, settings: answer.settings } });
+      }),
+    face: (pack: () => Promise<Uint8Array>) =>
+      task('face', async opened => {
+        set({ progress: 0 });
+        await opened.face(await pack(), progress => set({ progress }));
+        heard(await opened.request<DisplayState>('state'));
+      }),
+    close() {
+      drop();
+      view = { step: 'idle' };
+      set({});
+    }
+  };
+}
+export type DisplaySetup = ReturnType<typeof displaySetup>;
+
+// Both at once. When the account does not answer, the connection must not stay open.
+async function together<T>(wire: Promise<Wire>, other: Promise<T>): Promise<[Wire, T]> {
+  try {
+    return await Promise.all([wire, other]);
+  } catch (error) {
+    void wire.then(made => made.close()).catch(() => {});
+    throw error;
+  }
+}

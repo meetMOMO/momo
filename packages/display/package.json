@@ -1,0 +1,16 @@
+{
+  "name": "@meetmomo/momo-display",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./dist/index.js",
+    "./keys": "./dist/keys.js",
+    "./face": "./dist/face.js",
+    "./testing": "./dist/testing.js"
+  },
+  "dependencies": {
+    "@noble/ciphers": "2.5.0",
+    "@noble/curves": "2.5.2",
+    "@noble/hashes": "2.5.1"
+  }
+}
