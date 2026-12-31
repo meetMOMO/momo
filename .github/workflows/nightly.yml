@@ -92,6 +92,17 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # Known holes in the packages that run on the server and in the apps. They are published on any day, without a change here.
+  packages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm audit --prod --audit-level high
+
   # Shows that the image can still be built (MOMO-US-410). Every package in it is pinned by hash and may disappear.
   voice-image:
     runs-on: ubuntu-latest

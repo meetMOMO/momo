@@ -26,6 +26,7 @@ const checkCodes: Record<string, string> = {
   answer: '对方答复了，但内容不对',
   key: '密钥解不开。服务器可能换过 MOMO_PROVIDER_KEY，请重新填密钥',
   network: '连不上',
+  INSIDE_ADDRESS: '这个域名指向内网地址，所以没有发出去',
   ENOTFOUND: '找不到这个域名',
   ECONNREFUSED: '对方拒绝连接'
 };

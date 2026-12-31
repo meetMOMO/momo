@@ -12,18 +12,22 @@ import {
   latencyLimitsFrom,
   limitsFrom,
   screeningAlerts,
+  stepAlerts,
   type Database,
   type IntentHealth,
   type LatencyHealth,
   type QueueHealth,
-  type ScreeningHealth
+  type ScreeningHealth,
+  type StepHealth
 } from '@meetmomo/momo-database';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
 import { deriveKey, keep, same } from '@meetmomo/momo-probe/secret';
 import type { Price } from './config.js';
 import { call, Refusal } from './database.js';
+import { nameOf } from './faults.js';
 import type { Notify } from './notify.js';
 import { providerRoutes } from './providers.js';
+import { iso, pausedUntil, type FaultRow } from './watch.js';
 
 const uuid = z.uuid();
 const password = z.string().min(12).max(128);
@@ -40,10 +44,12 @@ export type Console = {
   prices: Map<string, Price>;
   // The key only the chat service on this server has, the plan it follows and the group it leads to.
   oncall: { key?: string; plan: () => OncallPlan | undefined; notify?: Notify };
+  // Where a pause of the notices about faults is written down.
+  evidence?: string;
 };
 
 const sessionHours = 12;
-export function consoleRoutes({ db, origin, prices, oncall }: Console) {
+export function consoleRoutes({ db, origin, prices, oncall, evidence }: Console) {
   const app = new Hono();
   const secure = !origin?.startsWith('http:');
   const cookie = secure ? '__Secure-momo-console' : 'momo-console';
@@ -265,11 +271,27 @@ export function consoleRoutes({ db, origin, prices, oncall }: Console) {
       intent: IntentHealth;
       latency: LatencyHealth;
     }>(c, 'health', screening.windowSeconds, intent.windowSeconds, latency.windowSeconds);
+    const { steps, faults } = await ask<{ steps: StepHealth[]; faults: FaultRow[] }>(c, 'fault_state');
     return c.json({
       ...state,
+      // What the group on duty was told (MOMO-US-412). Nothing without a group.
+      notices: oncall.notify
+        ? {
+            paused_until: iso((await pausedUntil(evidence)) ?? null),
+            faults: faults.map(({ item, says, since, cleared_at, told_at, failed_at }) => ({
+              item,
+              name: nameOf(item),
+              says,
+              since,
+              cleared_at,
+              state: failed_at ? 'undelivered' : told_at ? 'told' : 'waiting'
+            }))
+          }
+        : null,
       alerts: [
         ...alerts(state.queue),
         ...screeningAlerts(state.screening, screening),
+        ...stepAlerts(steps),
         ...intentAlerts(state.intent, intent),
         ...latencyAlerts(state.latency, latency)
       ]

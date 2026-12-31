@@ -68,7 +68,8 @@ const status = {
       replay: false
     }
   ],
-  incidents: []
+  incidents: [],
+  notices: null
 };
 
 test('501.1 · 没登录时只有登录框，没有注册入口', async ({ page }) => {
@@ -325,6 +326,34 @@ test('506 · 取不到时不显示旧数字，停用前写明后果，备份任�
   await expect(alert(page)).toContainText('取不到数据');
   await expect(page.getByText('现在没有告警')).toHaveCount(0);
   await expect(page.getByText('开放', { exact: true })).toHaveCount(0);
+});
+
+test('412.6、412.8 · 状态页写明哪条通知没有送到、暂停到什么时候；没有值班群时说不会发', async ({ page }) => {
+  const fault = { since: '2026-12-24T09:00:00Z', cleared_at: null };
+  const notices = {
+    paused_until: '2026-12-24T11:00:00Z',
+    faults: [
+      { ...fault, item: 'worker', name: '后台任务', says: '停了，或者没有就绪', state: 'undelivered' },
+      { ...fault, item: 'step_speech', name: '朗读', says: '连续失败（超时）', state: 'told' }
+    ]
+  };
+  const { table } = await open(
+    page,
+    '/status',
+    { role: 'ops' },
+    { 'GET /status': { body: { ...status, alerts: ['step_speech'], notices } } }
+  );
+  await expect(page.getByRole('row', { name: '后台任务' })).toContainText('通知没有送到');
+  await expect(page.getByRole('row', { name: '朗读' }).first()).toContainText('连续失败（超时）');
+  await expect(page.getByRole('row', { name: '朗读' }).first()).toContainText('已通知');
+  await expect(page.getByText('暂停到')).toContainText('到时间自己恢复');
+  await expect(page.getByLabel('告警')).toContainText('朗读连续失败');
+  table['GET /status'] = { body: { ...status, notices: { paused_until: null, faults: [] } } };
+  await page.reload();
+  await expect(page.getByText('没有故障。')).toBeVisible();
+  table['GET /status'] = { body: status };
+  await page.reload();
+  await expect(page.getByText('没有填值班群的地址，不会发。')).toBeVisible();
 });
 
 test('507.1, 507.2 · 没填单价只显示用量，结果不明的单独列出', async ({ page }) => {
