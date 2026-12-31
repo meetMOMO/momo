@@ -805,8 +805,13 @@ case $command in
   account) dc "$(saved current)" exec -T api node apps/api/dist/accounts.js create "$1" </dev/null ;;
   app)
     [[ $1 =~ ^(ios|android)$ && $2 =~ ^[0-9]{1,4}(\.[0-9]{1,4}){2}$ ]] || fail "$usage"
-    printf "insert into app_versions(platform,minimum) values ('%s','%s') on conflict (platform) do update set minimum=excluded.minimum,changed_at=now();\n" "$1" "$2" |
-      psql "$(saved current)"
+    # This can lock out every phone. The version before goes into the record of operators, or nothing is changed.
+    psql "$(saved current)" >/dev/null <<SQL || fail '没有改成，还是原来的最低版本。'
+with old as (select minimum from app_versions where platform='$1'),
+  new as (insert into app_versions(platform,minimum) values ('$1','$2')
+    on conflict (platform) do update set minimum=excluded.minimum,changed_at=now())
+select admin.command('app_minimum','$1',jsonb_build_object('from',(select minimum from old),'to','$2'));
+SQL
     say "${1} 的 App 最低版本现在是 ${2}，10 秒内生效。"
     ;;
   signup)

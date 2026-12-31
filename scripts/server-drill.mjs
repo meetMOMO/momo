@@ -547,6 +547,15 @@ MOMO_ASR_BASE_URL=
   cookie = await signIn('xiaoyu', words);
   assert.equal(await say(cookie, conversation, '换口令以后'), fakeReply);
 
+  step('602.5 · 改手机 App 的最低版本，操作记录里有原来的和新的');
+  works('app', 'ios', '9.9.9');
+  works('app', 'ios', '0.0.0');
+  assert.equal(
+    sql(`select string_agg(concat_ws(' ',operator_name,target,detail->>'from',detail->>'to'),',' order by at)
+      from admin.audit where action='app_minimum'`),
+    '服务器命令 ios 9.9.9,服务器命令 ios 9.9.9 0.0.0'
+  );
+
   await backupDrill({ version: tag('one') });
   await renewDrill({ version: tag('one') });
   failed = false;
