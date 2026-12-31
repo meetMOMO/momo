@@ -5,6 +5,7 @@ allowBuilds:
   nx: true
   esbuild: true
   workerd: true
+  '@espressif/esptool-js': false
   '@letta-ai/letta-code': false
   '@scarf/scarf': false
   node-pty: false

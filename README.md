@@ -30,6 +30,14 @@ pnpm test-all    # 工作区检查、构建和单元测试
 
 官网在 [`apps/website`](apps/website/src/main.tsx)，由旧站 meetmomoai_web 的首页重做而来，包含首页和个人定制页。用 `pnpm nx dev @meetmomo/momo-website` 启动，地址是 http://127.0.0.1:5175/ 。页面上的 MOMO 只说[预设台词](apps/website/src/chat/lines.ts)，没有接聊天接口。定制页的照片和文字只留在浏览器里，不接单。猫的 3D 模型由 [`scripts/pet-models.mjs`](scripts/pet-models.mjs) 生成。目前没有部署。
 
+圆屏固件的网页安装器在 [`apps/flasher`](apps/flasher/src/app.tsx)，用户用 Chrome 或 Edge 打开，插上 USB 线就能装，支持英、荷、德、法、西、日、韩、中八种语言。写入用乐鑫开源的 [esptool-js](https://github.com/espressif/esptool-js)。装过 MOMO 的板子只换固件，Wi-Fi、绑定和角色保留；其他板子先清空，因为[固件不接管不认识的角色区](scripts/flasher-firmware.mjs)。
+
+- 固件不进仓库。在 momo_esp32 编译后运行 `node scripts/flasher-firmware.mjs [编译目录]`，默认读旁边的 `../momo_esp32/.work/build`，放到 `apps/flasher/public/firmware`。
+- 用 `pnpm nx dev @meetmomo/momo-flasher` 启动，地址是 http://127.0.0.1:5176/ 。没有板子时，测试里的[模拟芯片](apps/flasher/tests/chip.ts)走同一套下载协议。
+- `pnpm nx build @meetmomo/momo-flasher` 生成的 `apps/flasher/dist` 是纯静态文件，带着固件，放到任何 HTTPS 站点或它的子目录都能用。浏览器只在 HTTPS 和本机地址开放串口。
+- 加一种语言：在 [`src/words`](apps/flasher/src/words/index.ts) 照 `en.ts` 加一个文件，再登记一行。漏译过不了类型检查。
+- 目前没有部署，也还没有在真板子上装过。
+
 管理后台是单独的项目，网页在 [`apps/admin`](apps/admin/src/main.tsx)，接口在 [`apps/admin-api`](apps/admin-api/src/routes.ts)，用来处理危机个案和投诉、发邀请码、停用服务。本机用 `pnpm server:local` 一起启动，服务器上的设置和命令见[管理后台](scripts/README.md#管理后台)。
 
 ## 1. 先用一段对话验收产品
