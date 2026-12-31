@@ -6,7 +6,7 @@
     "@meetmomo/momo-admission": "workspace:*",
     "@meetmomo/momo-core": "workspace:*",
     "@meetmomo/momo-probe": "workspace:*",
-    "hono": "5.0.3"
+    "hono": "5.0.6"
   },
   "devDependencies": {
     "@letta-ai/letta-agent-sdk": "0.8.91",
