@@ -1,0 +1,144 @@
+import { spawn, spawnSync } from 'node:child_process';
+import {
+  chmodSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { root } from './workspace.mjs';
+
+// As a program it is the database that new passwords go to (MOMO-US-413). `accounts` holds a line for each: name, origin,
+// salt and key. Without a `commit` at the end nothing changes.
+if (import.meta.main) {
+  const { text } = await import('node:stream/consumers');
+  const said = await text(process.stdin);
+  const fresh = [...said.matchAll(/^local:(\S+)\t(\w+)\t(\w+)$/gm)];
+  if (!fresh.length || !said.endsWith('commit;\n')) process.exit(1);
+  let all = readFileSync('accounts', 'utf8');
+  for (const [, name, salt, key] of fresh)
+    all = all.replace(new RegExp(`^(${name} \\w+) .*$`, 'm'), `$1 ${salt}:${key}`);
+  writeFileSync('accounts.new', all);
+  renameSync('accounts.new', 'accounts');
+  console.log(fresh.map(([, name]) => name).join('\n'));
+}
+
+// A server without Docker for the tests of deploy/server: momo.sh is real, and so is the encryption. The database answers
+// from a script, and the other machine is a folder.
+export const digest = 'a'.repeat(64);
+export const time = days => new Date(Date.now() - days * 86_400_000).toISOString().replace(/[-:]|\.\d+/g, '');
+export const daysAgo = (days, name = 'daily') => `${time(days)}-${name}.momo`;
+const sealer = join(root, 'packages/database/dist/seal.js');
+export function server(t, settings = {}) {
+  const place = mkdtempSync(join(tmpdir(), 'momo-backup-'));
+  t.after(() => rmSync(place, { recursive: true, force: true }));
+  for (const name of ['momo.sh', 'backup.sh', 'renew.sh']) cpSync(join(root, 'deploy/server', name), join(place, name));
+  const [bin, far] = [join(place, 'bin'), join(place, 'far')];
+  for (const folder of [bin, far, join(place, 'state'), join(place, 'backups')]) mkdirSync(folder);
+  const program = (name, text) => {
+    writeFileSync(join(bin, name), `#!/bin/sh\n${text}`);
+    chmodSync(join(bin, name), 0o755);
+  };
+  const answers = join(place, 'answers');
+  mkdirSync(answers);
+  // What the database says. A file with the name of the question replaces the answer. `spoil` is a program a sealed file
+  // goes through on its way to the disk.
+  program(
+    'docker',
+    `all="$*"
+cd '${answers}'
+case "$all" in
+  *'seal.js seal') if [ -e spoil ]; then '${process.execPath}' '${sealer}' seal | '${process.execPath}' spoil; else exec '${process.execPath}' '${sealer}' seal; fi ;;
+  *'seal.js open') if [ -e key ]; then export MOMO_BACKUP_KEY=$(cat key); fi; exec '${process.execPath}' '${sealer}' open ;;
+  *pg_dump*)
+    if [ -e no-dump ]; then exit 1; fi
+    if [ -e slow ]; then touch started; exec sleep 2; fi
+    cat dump 2>/dev/null || echo 'the whole database' ;;
+  *'pg_restore -l'*) while [ "$1" != postgres ]; do shift; done; shift; exec "$@" ;;
+  *'like '*restore*) grep '^momo_restore_' databases 2>/dev/null || true ;;
+  *'like '*before*) grep '^momo_before_' databases 2>/dev/null || true ;;
+  *'like '*) cat databases 2>/dev/null || true ;;
+  *'drop database '*)
+    name=\${all#*drop database }; name=\${name#if exists }; name=\${name%% *}
+    echo "$name" >>dropped
+    if [ -e databases ]; then grep -vx "$name" databases >left; mv left databases; fi ;;
+  *'-d postgres -f -') cat >swap; if [ -e public-after ]; then mv public-after public; fi ;;
+  *'from admin.invitations where used>0'*) cat public 2>/dev/null || echo f ;;
+  *"admin.switch_on('debug')"*) echo f ;;
+  *signup-check.js*) cat missing 2>/dev/null || true ;;
+  *'ollama ps'*) echo 'qwen3:8b 100% CPU'; sleep 1; echo; echo ;;
+  *'replay.js replay'*) if [ -e no-replay ]; then exit 137; fi; cat >replayed ;;
+  *'select seq,digest from recovery.head'*) echo '3 ${digest}' ;;
+  *'or exists(select 1 from recovery.journal'*) cat known 2>/dev/null || echo t ;;
+  *'replay.js read'*) echo '{"head":{"seq":3,"digest":"${digest}"},"journal":[],"sent":[]}' ;;
+  *'extract(epoch from d.created_at)'*) cat deletion ;;
+  *"coalesce(r.origin,'unknown')"*) sed 's/ [^ ]*$//' accounts ;;
+  *probe/dist/secret.js*) for last; do :; done; exec '${process.execPath}' --input-type=module -e "$(printf %s "$last" | sed 's#/momo/#${root}/#')" ;;
+  *'-U postgres -d momo') exec '${process.execPath}' '${join(root, 'scripts/server-stand-in.mjs')}' ;;
+  *sha256sum*) cat >inventory; echo '${'b'.repeat(64)}  -' ;;
+  *finish_archive*) echo "$all" >finished; echo t ;;
+  *"operation='external'"*) echo 'retained-by-aliyun/x' ;;
+  *) cat >/dev/null ;;
+esac
+`
+  );
+  // As the real one: with -l it stops after the table of contents, however much is still to come.
+  program('pg_restore', 'exec head -c 4096 >/dev/null\n');
+  program('curl', '');
+  // `cut` holds the words before which the connection breaks off. What stands before them in the command is still done.
+  program(
+    'ssh',
+    `[ ! -e '${place}/down' ] || exit 255
+for last; do :; done
+cut=$(cat '${place}/cut' 2>/dev/null) || exec sh -c "$last"
+case $last in *"$cut"*) sh -c "\${last%%"$cut"*}true"; exit 255 ;; esac
+exec sh -c "$last"
+`
+  );
+  program(
+    'crontab',
+    `case $1 in -l) cat '${place}/crontab' 2>/dev/null || { echo 'no crontab for me' >&2; exit 1; } ;; *) cat >'${place}/crontab' ;; esac\n`
+  );
+  const env = {
+    MOMO_BACKUP_KEY: 'c'.repeat(64),
+    MOMO_OFFSITE: `ssh://momo@offsite.invalid${far}`,
+    MOMO_BACKUP_DAYS: '7',
+    ...settings
+  };
+  writeFileSync(
+    join(place, '.env'),
+    Object.entries(env)
+      .map(([name, value]) => `${name}=${value}\n`)
+      .join('')
+  );
+  writeFileSync(join(place, 'state/current'), 'v1\n');
+  writeFileSync(join(place, 'roles.sql'), '');
+  const options = {
+    cwd: place,
+    encoding: 'utf8',
+    env: { PATH: `${bin}:${process.env.PATH}`, HOME: place, LANG: 'en_US.UTF-8' }
+  };
+  const run = (...args) => {
+    const result = spawnSync('./momo.sh', args, options);
+    return { ...result, output: result.stdout + result.stderr };
+  };
+  const put = (folder, ...names) => names.forEach(name => writeFileSync(join(place, folder, name), 'old'));
+  const list = folder => readdirSync(join(place, folder)).sort();
+  const answer = (name, text) => writeFileSync(join(answers, name), text);
+  const begin = (...args) => spawn('./momo.sh', args, { ...options, stdio: 'ignore' });
+  return { place, run, begin, put, list, answer, program, options, key: env.MOMO_BACKUP_KEY };
+}
+export const sealed = (key, text) =>
+  spawnSync(process.execPath, [sealer, 'seal'], { input: text, env: { MOMO_BACKUP_KEY: key } }).stdout;
+export const opened = (key, file) =>
+  spawnSync(process.execPath, [sealer, 'open'], {
+    input: readFileSync(file),
+    env: { MOMO_BACKUP_KEY: key },
+    encoding: 'utf8'
+  }).stdout;

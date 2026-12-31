@@ -34,6 +34,9 @@ usage='用法：./momo.sh <命令>
   debug <open|close|status>
                      调试开关。打开时，管理员可以在后台看聊天、重置用户口令
   launch-check       公开上线前检查一遍，列出还没收紧的
+  renew backup-key   换一把新的备份密钥。以前的备份仍要用旧的打开，两把都要另存
+  renew accounts [账号名…]
+                     测试账号（用 account 开的）全部换口令，或者只换写了名字的。新口令只写进一个文件
   app <ios|android> <版本>
                      低于这个版本的手机 App 不能再用，会提示去更新。版本写 0.0.0 就是不限制。马上生效
   models <版本>      下载自托管的千问，并核对是不是测试过的那一份。只在装千问的服务器上用
@@ -56,6 +59,8 @@ save() {
 }
 # shellcheck source=backup.sh
 . ./backup.sh
+# shellcheck source=renew.sh
+. ./renew.sh
 # Every call names the version it is about. Standard input stays with the caller.
 dc() {
   local version=$1
@@ -63,9 +68,10 @@ dc() {
   MOMO_VERSION=$version docker compose "$@"
 }
 psql() { dc "$1" exec -T postgres psql -X -q -A -t -v ON_ERROR_STOP=1 -U postgres -d momo "${@:2}"; }
+# With the key in use, unless another one is given.
 seal() {
-  local version=$1 key
-  key=$(setting MOMO_BACKUP_KEY)
+  local version=$1 key=${3:-}
+  [ -n "$key" ] || key=$(setting MOMO_BACKUP_KEY)
   MOMO_BACKUP_KEY=$key docker run --rm -i --network none -e MOMO_BACKUP_KEY "momo-server:$version" \
     node packages/database/dist/seal.js "$2"
 }
@@ -189,6 +195,7 @@ check() {
     fi
   done
   [[ $(setting MOMO_BACKUP_KEY) =~ ^[0-9a-f]{64}$ ]] || problems+='- MOMO_BACKUP_KEY 没填，或者不是 64 位十六进制数字'$'\n'
+  [[ ,$(setting MOMO_BACKUP_KEY_OLD) =~ ^(,|(,[0-9a-f]{64})+)$ ]] || problems+='- MOMO_BACKUP_KEY_OLD 不是 64 位十六进制数字，几把之间用逗号隔开'$'\n'
   value=$(setting MOMO_DOMAIN)
   if ! [[ $value =~ ^[A-Za-z0-9.-]+$ ]]; then
     problems+='- MOMO_DOMAIN 没填，或者不是单独的域名或 IP（不带 https:// 和路径）'$'\n'
@@ -458,6 +465,9 @@ status() {
   last=$(find backups -name '*.momo' 2>/dev/null | sort | tail -n 1)
   say "最近的备份：${last:-没有}"
   backup_status
+  [ ! -f state/backup-key.next ] || say '更换备份密钥没有做完。再运行一次 ./momo.sh renew backup-key'
+  [ ! -f state/new-passwords.next ] || say '更换测试账号的口令没有做完。再运行一次 ./momo.sh renew accounts'
+  [ ! -f state/new-passwords ] || say '测试账号的新口令还在 state/new-passwords。存到别处以后删掉它'
   say "试听录音：$(find samples -name '*.wav' 2>/dev/null | wc -l | tr -d ' ') 段，在 samples 目录"
   say "磁盘剩余：$(df -h . | awk 'NR == 2 { print $4 }')"
   # From the proxy to the API, the way a visitor's request goes.
@@ -639,7 +649,7 @@ $problems"
 command=${1:-}
 [ $# -eq 0 ] || shift
 case $command:$# in
-  secrets:0 | backup:[012] | restore:[12] | reopen:[01] | deletion:[12] | rollback:0 | status:0 | models:1 | voice:1 | deploy:1 | account:1 | app:2 | signup:1 | invite:2 | uninvite:1 | operator:[123] | debug:1 | launch-check:0 | logs:0 | logs:1) need_env ;;
+  secrets:0 | backup:[012] | restore:[12] | reopen:[01] | deletion:[12] | rollback:0 | status:0 | models:1 | voice:1 | deploy:1 | account:1 | app:2 | signup:1 | invite:2 | uninvite:1 | operator:[123] | debug:1 | launch-check:0 | renew:[1-9] | renew:[1-9][0-9] | logs:0 | logs:1) need_env ;;
   *) fail "$usage" ;;
 esac
 [ "$command" = secrets ] || need_docker
@@ -651,7 +661,7 @@ case $command:${1:-} in
     wait_turn
     lock
     ;;
-  secrets:* | deploy:* | models:* | voice:* | rollback:* | backup:* | restore:* | reopen:* | deletion:*) lock ;;
+  secrets:* | deploy:* | models:* | voice:* | rollback:* | backup:* | restore:* | reopen:* | deletion:* | renew:*) lock ;;
 esac
 case $command in
   secrets) secrets ;;
@@ -732,5 +742,15 @@ case $command in
     debug "$1"
     ;;
   launch-check) launch_check ;;
+  renew)
+    case $1:$# in
+      backup-key:1) renew_backup_key ;;
+      accounts:*)
+        for name in "${@:2}"; do [[ $name =~ ^[a-z0-9_-]{1,32}$ ]] || fail '账号名只能用小写字母、数字、下划线和短横线，最长 32 位。'; done
+        renew_accounts "${@:2}"
+        ;;
+      *) fail "$usage" ;;
+    esac
+    ;;
   logs) dc "$(saved current)" logs --tail 200 "$@" ;;
 esac
