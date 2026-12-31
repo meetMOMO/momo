@@ -699,13 +699,15 @@ test('214 · 区域开放要满足条件；邀请码决定注册到哪个区域�
   assert.equal((await page()('/register')).body.open, true);
 });
 
-// 一个账号这边的朗读：开没开，选音色并同意，读一条回复。
+// 一个账号这边的朗读：开没开，打开就是同意（音色可以不选），读一条回复。
 function listener({ id, page }: { id: string; page: ReturnType<typeof browser> }) {
   const on = async () => (await page('/channels')).body.speech as boolean;
-  const agree = async (voice = 'minimax/v-2') => {
-    const { name, description, style, version } = (await page('/conversations')).body.agent;
-    const body = { name, description, style, version, voice };
-    assert.equal((await page('/agent', { method: 'PUT', body })).status, 200);
+  const agree = async (voice?: string) => {
+    if (voice) {
+      const { name, description, style, version } = (await page('/conversations')).body.agent;
+      const body = { name, description, style, version, voice };
+      assert.equal((await page('/agent', { method: 'PUT', body })).status, 200);
+    }
     const receiver = (await page('/channels')).body.available.speechReceiver;
     assert.equal((await page('/speech', { method: 'PUT', body: { enabled: true, receiver } })).status, 204);
     assert.equal(await on(), true);
@@ -720,7 +722,7 @@ function listener({ id, page }: { id: string; page: ReturnType<typeof browser> }
 }
 const spoken = (from: Company) => from.got.filter(({ path }) => path.endsWith('/t2a_v2')).length;
 
-test('511.6 · 正在朗读时停用，马上停下；再启用也不会接着读，重新选音色并同意才读，文字照常', async t => {
+test('511.6 · 正在朗读时停用，马上停下；再启用也不会接着读，重新打开朗读才读，音色还是原来的，文字照常', async t => {
   const [own, first] = [await company(t, '自己'), await company(t, '甲')];
   const { ok, region, add, route, person, chat } = await setup(t, [own, first]);
   await ok('/regions', region('CN'));
@@ -732,7 +734,7 @@ test('511.6 · 正在朗读时停用，马上停下；再启用也不会接着�
   await route('SG', 'reply', await add(first, { name: '甲，回复' }));
   const people = [await person('CN'), await person('unknown'), await person('SG')];
   const [someone, unknown, abroad] = people.map(listener);
-  for (const who of [someone, unknown, abroad]) await who!.agree();
+  for (const who of [someone, unknown, abroad]) await who!.agree('minimax/v-2');
   const before = await chat(people[0]!);
   assert.equal(await someone!.read(before.reply_id), 200);
 
@@ -765,11 +767,13 @@ test('511.6 · 正在朗读时停用，马上停下；再启用也不会接着�
   assert.equal(spoken(first), 0);
   assert.equal(await abroad!.read((await chat(people[2]!)).reply_id), 200);
 
-  await someone!.agree('minimax/v-1');
+  // 网页和手机的开关都只发这一个请求，不用重新选音色。
+  await someone!.agree();
   // 同意以前的不补读。
   assert.equal(await someone!.read(after.reply_id), 404);
   const again = await chat(people[0]!, '同意以后说的', before.conversation);
   assert.equal(await someone!.read(again.reply_id), 200);
+  assert.equal(first.got.at(-1)!.body.voice_setting.voice_id, 'v-2');
   assert.equal(spoken(first), 2);
   assert.equal(await unknown!.on(), false);
 });
@@ -820,6 +824,88 @@ test('511.6、406.2 · 换成别家，不同意就不读；先换掉再停用，
   await ok(`/providers/${a}/enable`, { reason });
   await route('CN', 'speech', a);
   await silent();
+});
+
+test('511.6 · 停用以前改过地址，再启用时改回来，或者停用那一刻才同意，都要重新同意', async t => {
+  const [own, first, second] = [await company(t, '自己'), await company(t, '甲'), await company(t, '乙')];
+  const { ok, region, add, draft, attempt, route, person } = await setup(t, [own, first, second]);
+  await ok('/regions', region());
+  const id = await add(first, reading);
+  await route('CN', 'speech', id);
+  const who = await person('CN');
+  const someone = listener(who);
+  await someone.agree();
+  // 同一份登记换成另一家的地址。
+  const move = async (to: Company) => {
+    await ok('/providers', { ...draft(to, { ...reading, name: '朗读' }), id }, 200);
+    assert.equal((await attempt(id)).result.ok, true);
+    await ok(`/providers/${id}/enable`, { reason });
+  };
+  await move(second);
+  assert.equal(await someone.on(), false);
+  // 中间没有停用过，改回来还算数。
+  await move(first);
+  assert.equal(await someone.on(), true);
+  await move(second);
+  await ok(`/providers/${id}/disable`, { reason });
+  await move(first);
+  assert.equal(await someone.on(), false);
+
+  // 停着的时候写进去的同意。原样启用，或者先用别的地址启用、以后再改回来，都不算。
+  const starts = [() => ok(`/providers/${id}/enable`, { reason }), () => move(second).then(() => move(first))];
+  for (const start of starts) {
+    await ok(`/providers/${id}/disable`, { reason });
+    await rows(sql`update accounts set speech=true,speech_target=${first.url},speech_version=speech_version+1
+      where user_id=${who.id}`);
+    await start();
+    assert.equal(await someone.on(), false);
+  }
+});
+
+test('511.6 · 区域还没有设的用户也一样；设置文件给所有人读的时候不受影响', async t => {
+  const [own, first] = [await company(t, '自己'), await company(t, '甲')];
+  const { ok, region, add, route, person, engine, report } = await setup(t, [own, first]);
+  engine.externalSpeech = [minimaxAt(first.url)];
+  engine.channels.speech = true;
+  await report({ steps: { speech_minimax: { model: 'speech-1', address: first.url }, speech_aliyun: null } });
+  const id = await add(first, reading);
+  const restart = async () => {
+    await ok(`/providers/${id}/disable`, { reason });
+    await ok(`/providers/${id}/enable`, { reason });
+  };
+  const people = [await person('CN'), await person('unknown'), await person('SG')].map(listener);
+  for (const { agree } of people) await agree();
+  const on = () => Promise.all(people.map(({ on }) => on()));
+  await restart();
+  assert.deepEqual(await on(), [true, true, true]);
+
+  // 只设了一个区域，它还用设置文件里的，另一个区域的用户从这时起没有人读。停过以后再设，不能接着以前的同意读。
+  await ok('/regions', region('CN'));
+  await restart();
+  await ok('/regions', region('SG', { phone: '1767' }));
+  await route('SG', 'speech', id);
+  assert.deepEqual(await on(), [true, true, false]);
+});
+
+test('511.6 · 有用户的账号正被占着，停用会等，不会因为超过两秒就没停成', async t => {
+  const [own, first] = [await company(t, '自己'), await company(t, '甲')];
+  const { ok, region, add, route, person } = await setup(t, [own, first]);
+  await ok('/regions', region());
+  const id = await add(first, reading);
+  await route('CN', 'speech', id);
+  const who = await person('CN');
+  await listener(who).agree();
+  let taken = () => {};
+  const busy = new Promise<void>(resolve => (taken = resolve));
+  const holding = operator.transaction(async tx => {
+    await tx.execute(sql`select 1 from accounts where user_id=${who.id} for update`);
+    taken();
+    await new Promise(resolve => setTimeout(resolve, 3000));
+  });
+  await busy;
+  await ok(`/providers/${id}/disable`, { reason });
+  await holding;
+  assert.equal(await listener(who).on(), false);
 });
 
 test('511.6 · 同意的地址和后台填的写法不同，也认得出是同一家', async () => {

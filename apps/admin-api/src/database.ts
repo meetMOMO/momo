@@ -42,6 +42,18 @@ export async function call<T>(db: Pick<Database, 'execute'>, name: string, ...va
   }
 }
 
+// Stopping a service that reads aloud, or starting it again, also ends the agreement of everybody it read to
+// (MOMO-US-511). With thousands of them, or one whose account is busy, that takes longer than the usual two seconds, and
+// a stop must not fail over it.
+const long = new Set(['disable_provider', 'enable_provider']);
+export function callAs<T>(db: Database, token: string, name: string, ...values: Value[]): Promise<T> {
+  if (!long.has(name)) return call(db, name, token, ...values);
+  return db.transaction(async tx => {
+    await tx.execute(sql`set local statement_timeout='20s'`);
+    return call<T>(tx, name, token, ...values);
+  });
+}
+
 export const consoleRole = 'momo_console';
 export const currentRole = async (db: Database) =>
   (await db.execute<{ role: string }>(sql`select current_user as role`)).rows[0]!.role;

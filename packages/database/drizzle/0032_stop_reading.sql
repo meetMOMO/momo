@@ -7,23 +7,27 @@ CREATE FUNCTION admin.host_of(address text) RETURNS text LANGUAGE sql IMMUTABLE 
 $$;
 --> statement-breakpoint
 -- An account agrees to an address, and the address is still the same when a stopped service starts again. It may have been
--- stopped because it leaked, so everybody it read to picks a voice and agrees again. Only the host is compared: an account
--- keeps another path for Bailian than the console does. Where the same company goes on reading, set up a second time or in
--- the settings file, nothing ends.
+-- stopped because it leaked, so everybody it read to has to agree again. Only the host is compared: an account keeps
+-- another path for Bailian than the console does. Where the same company goes on reading, set up a second time or in the
+-- settings file, nothing ends.
 CREATE FUNCTION admin.stop_reading() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS $$
-DECLARE host text:=admin.host_of(coalesce(OLD.live,OLD.was)->>'base_url'); file jsonb:=admin.reported(); silent text[];
+DECLARE file jsonb:=admin.reported(); own text:=coalesce(file->>'region','unknown'); everybody boolean:=NOT EXISTS(SELECT 1 FROM admin.regions);
 BEGIN
- SELECT array_agg(r.code) INTO silent FROM admin.regions r WHERE CASE
-  WHEN EXISTS(SELECT 1 FROM admin.routes t WHERE t.region=r.code AND t.step='speech') THEN
-   NOT EXISTS(SELECT 1 FROM admin.routes t JOIN admin.providers p ON p.id=ANY(t.providers)
-    WHERE t.region=r.code AND t.step='speech' AND p.adapter=OLD.adapter AND admin.host_of(p.live->>'base_url')=host)
-  WHEN r.code=file->>'region' THEN
-   (host IN (admin.host_of(file#>>'{steps,speech_minimax,address}'),admin.host_of(file#>>'{steps,speech_aliyun,address}'))) IS NOT TRUE
-  ELSE true END;
- WITH ended AS (
-  UPDATE public.accounts a SET speech=false,speech_target=null,speech_version=a.speech_version+1
-   WHERE a.speech AND admin.host_of(a.speech_target)=host
-    AND CASE a.region WHEN 'unknown' THEN file->>'region' ELSE a.region END=ANY(silent) RETURNING a.user_id)
+ -- The address may have been changed before the stop, and changed back since. So whoever agreed to the one it starts with
+ -- is asked again as well.
+ WITH stopped AS MATERIALIZED (
+  SELECT DISTINCT admin.host_of(s->>'base_url') AS host FROM unnest(ARRAY[coalesce(OLD.live,OLD.was),NEW.live]) s),
+ going AS MATERIALIZED (
+  SELECT t.region,admin.host_of(p.live->>'base_url') AS host FROM admin.routes t JOIN admin.providers p ON p.id=ANY(t.providers)
+   WHERE t.step='speech' AND p.adapter=OLD.adapter
+  UNION ALL
+  -- Before any region is set up, the settings file is for everybody. After that only for the server's own.
+  SELECT own,admin.host_of(address) FROM unnest(ARRAY[file#>>'{steps,speech_minimax,address}',file#>>'{steps,speech_aliyun,address}']) address
+   WHERE NOT EXISTS(SELECT 1 FROM admin.routes t WHERE t.region=own AND t.step='speech')),
+ ended AS (
+  UPDATE public.accounts a SET speech=false,speech_target=null,speech_version=a.speech_version+1 FROM stopped s
+   WHERE a.speech AND admin.host_of(a.speech_target)=s.host AND NOT EXISTS(SELECT 1 FROM going g WHERE g.host=s.host
+    AND (everybody OR g.region=CASE a.region WHEN 'unknown' THEN own ELSE a.region END)) RETURNING a.user_id)
  -- A call has the sound before it plays it, and looks here whether it may go on (MOMO-US-603).
  UPDATE public.audio_requests q SET revoked_at=clock_timestamp() FROM ended e WHERE q.user_id=e.user_id AND q.revoked_at IS NULL;
  RETURN NEW;

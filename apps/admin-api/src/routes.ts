@@ -23,7 +23,7 @@ import {
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
 import { deriveKey, keep, same } from '@meetmomo/momo-probe/secret';
 import type { Price } from './config.js';
-import { call, Refusal } from './database.js';
+import { call, callAs, Refusal } from './database.js';
 import { nameOf } from './faults.js';
 import type { Notify, Send } from './notify.js';
 import { providerRoutes } from './providers.js';
@@ -125,7 +125,7 @@ export function consoleRoutes({ db, origin, prices, oncall, evidence }: Console)
     c.set('token', token);
     await next();
   });
-  const ask: Asks = (c, name, ...values) => call(db, name, c.get('token'), ...values);
+  const ask: Asks = (c, name, ...values) => callAs(db, c.get('token'), name, ...values);
   const because = async (c: Context) => z.strictObject({ reason }).parse(await c.req.json()).reason;
 
   api.get('/me', async c => c.json(await ask(c, 'me')));
