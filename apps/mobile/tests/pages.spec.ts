@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Failure } from '../src/client.ts';
 import { show } from './page.ts';
 
-// What single pages do by themselves (MOMO-US-611). The phone and the server are stand-ins.
+// What single pages do by themselves (MOMO-US-611, 612). The phone and the server are stand-ins.
 const phone = vi.hoisted(() => ({
   spoken: [] as string[],
   back: [] as (() => boolean)[],
@@ -54,6 +54,7 @@ vi.mock('../src/app.ts', () => ({
   visited() {},
   reloadAccount: async () => {}
 }));
+const { Stack } = await import('expo-router');
 const { default: Chat } = await import('../app/chat/[id].tsx');
 
 let page: ReturnType<typeof show>;
@@ -65,6 +66,7 @@ afterEach(() => {
   page.close();
   vi.useRealTimers();
 });
+const options = () => Object.assign({}, ...page.all(Stack.Screen).map(({ props }) => props.options));
 
 // A server that is there or not, and whose news arrive as they do in the app.
 function server() {
@@ -100,6 +102,29 @@ function server() {
   return { mine, reply };
 }
 
+test('611.7, 612.1 · 没有网时打开会话，网络回来后通话按钮自己出现，空的会话也一样', async () => {
+  const { mine } = server();
+  mine.on = false;
+  page = show(Chat);
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(options().headerRight()).toBeNull();
+  mine.on = true;
+  await vi.waitFor(() => expect(options().headerRight()).not.toBeNull(), 20_000);
+});
+test('612.1 · 服务器一直说不出能不能通话时，来了新回复才再问，不会不停地问', async () => {
+  const { mine, reply } = server();
+  mine.calls = 'fails';
+  page = show(Chat);
+  await vi.advanceTimersByTimeAsync(10_000);
+  const before = mine.asked;
+  expect(before).toBeLessThanOrEqual(2);
+  reply('在。');
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(mine.asked).toBe(before + 1);
+  mine.calls = 'works';
+  reply('刚坐完一个纸箱。');
+  await vi.waitFor(() => expect(options().headerRight()).not.toBeNull());
+});
 test('611.6 · 打开会话时不念以前的回复，之后来的念一遍', async () => {
   const { reply } = server();
   reply('以前的');
