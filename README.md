@@ -28,7 +28,7 @@ pnpm test-all    # 工作区检查、构建和单元测试
 - [需求管理](requirements/README.md)提供[故事进度](requirements/status-overview.md)、[逐项验收](requirements/capability-matrix.md)和[交付路线图](requirements/roadmap.md)。改动故事后运行 `pnpm audit:requirements:update`，提交前用 `pnpm audit:requirements` 校验。
 - [部署规划与评审](requirements/plans/deployment.md)列出首轮部署范围、已复现的问题、候选服务和待测参数。
 
-官网在 [`apps/website`](apps/website/src/main.tsx)，由旧站 meetmomoai_web 的首页重做而来，包含首页、个人定制页和圆屏固件的安装页。用 `pnpm nx dev @meetmomo/momo-website` 启动，地址是 http://127.0.0.1:5175/ 。页面上的 MOMO 只说[预设台词](apps/website/src/chat/lines.ts)，没有接聊天接口。定制页的照片和文字只留在浏览器里，不接单。猫的 3D 模型由 [`scripts/pet-models.mjs`](scripts/pet-models.mjs) 生成。手写字体完整的有 7 MB，页面自己的字只用其中 156 KB 的[小字体](apps/website/src/hand/hand.css)，访客起名用到别的字时才下载完整的。改了页面文字以后运行 [`node scripts/website-font.mjs`](scripts/website-font.mjs) 重做小字体，要先装 uv，忘了的话测试会报错。目前没有部署。
+官网在 [`apps/website`](apps/website/src/main.tsx)，由旧站 meetmomoai_web 的首页重做而来，包含首页、个人定制页和圆屏固件的安装页。用 `pnpm nx dev @meetmomo/momo-website` 启动，地址是 http://127.0.0.1:5175/ 。页面上的 MOMO 只说[预设台词](apps/website/src/chat/lines.ts)，没有接聊天接口。定制页的照片和文字只留在浏览器里，不接单。猫的 3D 模型由 [`scripts/pet-models.mjs`](scripts/pet-models.mjs) 生成。手写字体完整的有 7 MB，页面自己的字只用其中 156 KB 的[小字体](apps/website/src/hand/hand.css)。访客起名用到别的字时，[国标的 6763 个字](apps/website/src/hand/names.css)分在两个文件里，各不到 900 KB，用到哪个下载哪个。繁体、日文和生僻的字才要完整的。改了页面文字以后运行 [`node scripts/website-font.mjs`](scripts/website-font.mjs) 重做小字体，要先装 uv，忘了的话测试会报错。目前没有部署。
 
 圆屏固件的安装页是官网里单独的一页，网址是 `/install`，入口在页脚，源码在 [`apps/website/src/install`](apps/website/src/install/install.tsx)。用户用 Chrome 或 Edge 打开，插上 USB 线就能装，支持英、荷、德、法、西、日、韩、中八种语言。写入用乐鑫开源的 [esptool-js](https://github.com/espressif/esptool-js)。装过 MOMO 的板子只换固件，Wi-Fi、绑定和角色保留。其他板子先清空，因为[固件不接管不认识的角色区](scripts/flasher-firmware.mjs)。
 

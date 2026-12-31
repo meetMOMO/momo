@@ -1,5 +1,5 @@
 /* Made by scripts/website-font.mjs. The last rule is looked at first: the pages' own text needs only the small file.
-   The whole font comes when somebody types a name with another character. */
+   The whole font comes when somebody types a name with a character that names.css does not have either. */
 @font-face {
   font-family: 'LXGW WenKai';
   font-weight: 700;
