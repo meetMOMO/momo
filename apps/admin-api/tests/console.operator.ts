@@ -589,6 +589,36 @@ test('506 · 状态、重跑、停用和恢复', async t => {
   assert.equal((await audit('channel_resume')).length, 2);
 });
 
+test('506.1 · 取数和到期清理都不用读整张表；做完的任务不算，取消了的外部任务照样算', async t => {
+  const someone = await site(t).user();
+  const external = async () => (await rows(sql`select queue_health() as stats`))[0].stats.external;
+  const before = await external();
+  for (const state of ['done', 'cancelled'])
+    await rows(sql`insert into outbox(user_id,operation,reference,data_version,consent_version,state,attempts)
+      values (${someone.id},'external',gen_random_uuid(),0,0,${state},1)`);
+  assert.equal(await external(), before + 1);
+  await operator.transaction(async tx => {
+    // In a small table reading everything is the cheaper way. With that off, it is only done where no index fits. A plan
+    // from before is not made again by itself.
+    await tx.execute(sql`set local enable_seqscan=off`);
+    await tx.execute(sql`discard plans`);
+    // How often each was read by this connection: a table as a whole, or an index.
+    const scans = async () =>
+      (
+        await tx.execute<{
+          name: string;
+          n: number;
+        }>(sql`select name,pg_stat_get_xact_numscans(name::regclass)::integer as n
+          from unnest(array['turns','outbox','call_attempts','turn_kept']) name`)
+      ).rows.map(row => row.n);
+    const start = await scans();
+    await tx.execute(sql`select queue_health(),screening_health(900),intent_health(900),latency_health(900)`);
+    assert.deepEqual(await scans(), start);
+    await tx.execute(sql`select maintain_retention()`);
+    assert.ok((await scans())[3]! > start[3]!);
+  });
+});
+
 test('507 · 用量、反馈、删除进度和设置', async t => {
   const prices = new Map([
     ['qwen-test', { input: 2, output: 4 }],

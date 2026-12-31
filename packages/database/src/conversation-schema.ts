@@ -316,7 +316,13 @@ export const turns = pgTable(
     ),
     index('turn_order')
       .on(t.userId, t.conversationId, t.sourceNo)
-      .where(sql`${t.state} in ('queued','processing','paused')`)
+      .where(sql`${t.state} in ('queued','processing','paused')`),
+    // For the numbers read every few seconds, and for the text that is due to go. A removed turn keeps its row for good.
+    index('turn_received').on(t.receivedAt),
+    index('turn_committed').on(t.committedAt),
+    index('turn_kept')
+      .on(t.receivedAt)
+      .where(sql`${t.state} <> 'removed'`)
   ]
 ).enableRLS();
 
@@ -413,6 +419,9 @@ export const attempts = pgTable(
   t => [
     isolation(),
     index('operation_attempts').on(t.userId, t.operation),
+    index('attempts_unknown')
+      .on(t.reservedAt)
+      .where(sql`${t.outcome} in ('started','unknown') and ${t.receipt} is null`),
     check('positive_estimate', sql`${t.estimate} > 0`),
     check('valid_cost', sql`${t.amount} >= 0`),
     check('valid_characters', sql`${t.characters} >= 0`),
@@ -690,6 +699,9 @@ export const jobs = pgTable(
     pgPolicy('background_queue', { to: 'momo_worker', using: sql`true`, withCheck: sql`true` }),
     unique().on(t.userId, t.operation, t.reference),
     index('outbox_ready').on(t.state, t.due),
+    index('outbox_open')
+      .on(t.state)
+      .where(sql`${t.state} <> 'done'`),
     check('job_state', sql`${t.state} in ('queued','processing','cancelled','done','failed')`),
     check('job_operation', sql`${t.operation} in ('memory','online','external','backup','export','reflect')`)
   ]
