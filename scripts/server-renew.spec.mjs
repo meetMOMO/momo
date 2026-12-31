@@ -217,7 +217,13 @@ test('413.3 · 用别的账号（例如 root）运行以后，.env 和写下的�
   it.program('chown', `echo "$*" >>'${it.place}/owners'\n`);
   assert.equal(it.run('renew', 'backup-key').status, 0);
   const owners = readFileSync(join(it.place, 'owners'), 'utf8');
-  for (const name of ['/\\.env', 'state/backup-key\\.next', 'state/register', 'backups/\\S+-daily\\.momo'])
+  for (const name of [
+    '/\\.env',
+    'state/backup-key\\.next',
+    'state/register',
+    'backups/\\S+-daily\\.momo',
+    'evidence/(?:backup|offsite)\\.json'
+  ])
     assert.match(owners, new RegExp(`^${uid}:${gid} \\S*${name}\\.partial$`, 'm'));
 });
 

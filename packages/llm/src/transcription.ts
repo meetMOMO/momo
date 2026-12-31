@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { voiceMoods, type ExternalService, type VoiceMood } from '@meetmomo/momo-contract';
 import { logger } from '@meetmomo/momo-probe/log';
 import type { ExternalStep } from './chat-completions.js';
-import { endpointProblem, networkCode, neverSent, serviceAt } from './endpoint.js';
+import { direct, endpointProblem, networkCode, neverSent, serviceAt } from './endpoint.js';
 import type { Failure } from './provider.js';
 
 // Turning one recording into text through an outside service (D-23). One request per recording, never repeated.
@@ -63,7 +63,13 @@ function wav(pcm: Uint8Array) {
   return file;
 }
 
-export function chatTranscription({ baseUrl, apiKey, model, failed: told }: ExternalStep): ExternalTranscription {
+export function chatTranscription({
+  baseUrl,
+  apiKey,
+  model,
+  send = direct,
+  failed: told
+}: ExternalStep): ExternalTranscription {
   if (endpointProblem(baseUrl) || !apiKey || !model) throw new Error('Invalid external transcription step');
   const base = new URL(baseUrl).href.replace(/\/+$/, '');
   const service = serviceAt(base);
@@ -82,7 +88,7 @@ export function chatTranscription({ baseUrl, apiKey, model, failed: told }: Exte
       file.fill(0);
       let response: Response;
       try {
-        response = await fetch(`${base}/chat/completions`, {
+        response = await send(`${base}/chat/completions`, {
           method: 'POST',
           headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
           redirect: 'error',

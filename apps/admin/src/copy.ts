@@ -74,9 +74,19 @@ export const alertNames: Record<string, string> = {
   backlog: '任务在堆积',
   screen_timeouts: '输入检查经常超时',
   screen_errors: '输入检查连不上、密钥失效，或内容被对方拦截',
+  step_generation: '生成回复连续失败',
+  step_review: '审核回复连续失败',
+  step_speech: '朗读连续失败',
+  step_transcription: '语音识别连续失败',
   intent_faults: '意图识别经常出错',
   intent_latency: '意图识别太慢',
   turn_latency: '回复太慢'
+};
+// Whether the group on duty knows about a fault (MOMO-US-412).
+export const noticeStates: Record<string, string> = {
+  waiting: '还没有通知',
+  told: '已通知',
+  undelivered: '通知没有送到'
 };
 export const jobNames: Record<string, string> = {
   memory: '提取记忆',

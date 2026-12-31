@@ -73,6 +73,9 @@ case "$all" in
   *'from admin.invitations where used>0'*) cat public 2>/dev/null || echo f ;;
   *"admin.switch_on('debug')"*) echo f ;;
   *signup-check.js*) cat missing 2>/dev/null || true ;;
+  *'momo-server:v0 test -f apps/admin-api/dist/watch.js') exit 1 ;;
+  *'ps --status running -q admin') [ -e no-console ] || echo c0ffee ;;
+  *'up -d --wait '*' web') [ ! -e no-web ] ;;
   *'ollama ps'*) echo 'qwen3:8b 100% CPU'; sleep 1; echo; echo ;;
   *'replay.js replay'*) if [ -e no-replay ]; then exit 137; fi; cat >replayed ;;
   *'select seq,digest from recovery.head'*) echo '3 ${digest}' ;;

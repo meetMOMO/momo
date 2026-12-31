@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -89,6 +89,108 @@ test('402.6 · 备份失败、连不上、密钥缺了，都不算成功，状�
     assert.ok(it.list('backups').includes(old) && !existsSync(join(it.place, 'evidence/offsite.json')), name);
     assert.deepEqual(it.list('far'), [old], name);
   }
+});
+
+test('412.3 · 告诉后台备份出了哪一种问题、从什么时候开始，不写口令和存到哪里', t => {
+  const it = server(t);
+  const told = () => {
+    const text = readFileSync(join(it.place, 'evidence/backup.json'), 'utf8');
+    for (const secret of [it.key, 'offsite.invalid', 'momo@', it.place]) assert.ok(!text.includes(secret), secret);
+    return JSON.parse(text);
+  };
+  const now = () => Date.now() / 1000;
+  assert.equal(it.run('backup', 'auto', '03:30').status, 0);
+  // Before the first backup the 36 hours count from here.
+  const { last, ...rest } = told();
+  assert.deepEqual(rest, { daily: true, problem: null, since: null });
+  assert.ok(now() - last < 60);
+  assert.equal(statSync(join(it.place, 'evidence/backup.json')).mode & 0o777, 0o644);
+
+  writeFileSync(join(it.place, 'down'), '');
+  assert.equal(it.run('backup', 'daily').status, 1);
+  assert.equal(told().problem, 'offsite');
+  assert.ok(now() - told().since < 60);
+  // The same trouble again is still the first one.
+  writeFileSync(join(it.place, 'state/backup-kind'), 'offsite 1767200000\n');
+  assert.equal(it.run('backup', 'daily').status, 1);
+  assert.deepEqual([told().problem, told().since], ['offsite', 1767200000]);
+  rmSync(join(it.place, 'down'));
+  it.answer('no-dump', '');
+  assert.equal(it.run('backup', 'daily').status, 1);
+  assert.equal(told().problem, 'failed');
+  rmSync(join(it.place, 'answers/no-dump'));
+  const { status, output } = it.run('backup', 'daily');
+  assert.equal(status, 0, output);
+  assert.deepEqual([told().problem, told().since], [null, null]);
+  assert.equal(it.run('backup', 'auto', 'off').status, 0);
+  assert.equal(told().daily, false);
+});
+
+test('412.3 · 只有过期的没清掉时，不说没有新的备份；停掉每日备份再打开，不再提以前的失败', t => {
+  const it = server(t);
+  const told = () => JSON.parse(readFileSync(join(it.place, 'evidence/backup.json'), 'utf8'));
+  const now = Date.now() / 1000;
+  assert.equal(it.run('backup', 'auto', '03:30').status, 0);
+  for (const name of ['backup-ok', 'backup-watched'])
+    writeFileSync(join(it.place, 'state', name), `${Math.floor(now) - 2 * 86_400}\n`);
+  // The copy arrives, and then the old ones cannot be removed.
+  it.put('far', daysAgo(30));
+  writeFileSync(join(it.place, 'cut'), 'rm -f');
+  assert.equal(it.run('backup', 'daily').status, 1);
+  assert.equal(told().problem, 'expired');
+  assert.ok(now - told().last < 60);
+
+  assert.equal(it.run('backup', 'auto', 'off').status, 0);
+  assert.equal(it.run('backup', 'auto', '04:00').status, 0);
+  assert.deepEqual([told().daily, told().problem, told().since], [true, null, null]);
+});
+
+test('412.8 · 暂停故障通知有上限，到时间自己恢复；状态命令看得出来，不用 Docker 也能暂停', t => {
+  const { place, run } = server(t, { MOMO_ADMIN_NOTIFY_URL: 'https://robot.invalid/hook/group-secret' });
+  const status = () => /^故障通知：.*$/m.exec(run('status').stdout)[0];
+  assert.equal(status(), '故障通知：开');
+  for (const wrong of ['0', '1441', '9999', '1h', '-5', ''])
+    assert.equal(run('alerts', 'pause', wrong).status, 1, wrong);
+  assert.equal(run('alerts', 'resume', '60').status, 1);
+  assert.ok(!existsSync(join(place, 'evidence/pause.json')));
+
+  const docker = readFileSync(join(place, 'bin/docker'));
+  writeFileSync(join(place, 'bin/docker'), '#!/bin/sh\nexit 1\n');
+  const { stdout } = run('alerts', 'pause', '60');
+  assert.match(stdout, /^故障通知：暂停到 \d{4}-\d\d-\d\d \d\d:\d\d，到时间自己恢复$/m);
+  writeFileSync(join(place, 'bin/docker'), docker);
+  const file = join(place, 'evidence/pause.json');
+  const { until } = JSON.parse(readFileSync(file, 'utf8'));
+  assert.ok(Math.abs(until - Date.now() / 1000 - 3600) < 60);
+  assert.equal(statSync(file).mode & 0o777, 0o644);
+  assert.match(status(), /暂停到/);
+  // Nobody has to end it.
+  writeFileSync(file, JSON.stringify({ until: Math.floor(Date.now() / 1000) - 1 }));
+  assert.equal(status(), '故障通知：开');
+  assert.match(run('alerts', 'pause', '5').stdout, /暂停到/);
+  assert.match(run('alerts', 'pause', 'off').stdout, /故障通知：开/);
+  assert.ok(!existsSync(file));
+  assert.match(server(t).run('status').stdout, /故障通知：没有填值班群的地址，不会发/);
+});
+
+test('412.8 · 后台没有运行，或者回到了不会发通知的版本，状态命令不说「开」，回退时也写明', t => {
+  const { place, run, answer } = server(t, {
+    MOMO_ADMIN_NOTIFY_URL: 'https://robot.invalid/hook/group-secret',
+    MOMO_ADMIN_ONCALL_KEY: 'e'.repeat(64),
+    MOMO_DOMAIN: 'momo.example',
+    ...Object.fromEntries(
+      ['ADMIN', 'MIGRATE', 'API', 'WORKER', 'CONSOLE'].map(role => [`MOMO_DB_${role}_PASSWORD`, 'f'.repeat(32)])
+    )
+  });
+  const status = () => /^故障通知：.*$/m.exec(run('status').stdout)[0];
+  answer('no-console', '');
+  assert.equal(status(), '故障通知：后台没有运行，不会发');
+  rmSync(join(place, 'answers/no-console'));
+  assert.equal(status(), '故障通知：开');
+  writeFileSync(join(place, 'state/previous'), 'v0\n');
+  const { stdout, stderr } = run('rollback');
+  assert.match(stdout, /正在运行 v0。[^]*故障通知：这个版本不会发/, stderr);
+  assert.equal(status(), '故障通知：这个版本不会发');
 });
 
 test('402.6 · 数据库大了照样能备份，读回核对一直读到最后，少一截、改过一个字节或者密钥不对都不算', t => {
@@ -340,13 +442,22 @@ const early = ({ place, key }) => {
   return name;
 };
 const gap = '- 没有值班表\n';
-const closed = it => existsSync(join(it.place, 'state/closed'));
+// The console is told as well, or it would take the page for broken (MOMO-US-412).
+const closed = it => {
+  const [server, console] = ['state/closed', 'evidence/closed'].map(name => existsSync(join(it.place, name)));
+  assert.equal(console, server);
+  return server;
+};
 
 test('508.4 · 只调试过的服务器恢复以后可以按调试开放', t => {
   const it = server(t, { COMPOSE_PROFILES: 'gpu' });
   it.answer('missing', gap);
   assert.match(it.run('restore', early(it)).stderr, /没有对外开放，还差：\n- 没有值班表/);
   assert.ok(closed(it));
+  it.answer('no-web', '');
+  assert.match(it.run('reopen', 'debug').stderr, /网页没有起来/);
+  assert.ok(closed(it));
+  rmSync(join(it.place, 'answers/no-web'));
   const { status, output } = it.run('reopen', 'debug');
   assert.equal(status, 0, output);
   assert.ok(!closed(it) && !existsSync(join(it.place, 'state/public')));

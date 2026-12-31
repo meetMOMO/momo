@@ -78,6 +78,11 @@ export type Status = {
     replay: boolean;
   }[];
   incidents: Incident[];
+  // Null when no group is set up.
+  notices: {
+    paused_until: string | null;
+    faults: { item: string; name: string; says: string; since: string; cleared_at: string | null; state: string }[];
+  } | null;
 };
 export type Incident = { id: string; channel: 'replies' | 'text' | 'speech'; cases: string[]; at: string };
 export type Accounts = {

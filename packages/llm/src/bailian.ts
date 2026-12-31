@@ -1,5 +1,5 @@
 import { bailianFamilies } from './bailian-voices.js';
-import { networkCode, neverSent, serviceAt } from './endpoint.js';
+import { direct, networkCode, neverSent, serviceAt, type Send } from './endpoint.js';
 import type { Failure } from './provider.js';
 import {
   billed,
@@ -17,6 +17,7 @@ export type BailianStep = {
   baseUrl: string;
   apiKey: string;
   dailyCharacters: number;
+  send?: Send;
   failed?: (failure: Failure) => void;
 };
 
@@ -67,7 +68,13 @@ function recordingAt(value: unknown, target: string) {
   return url;
 }
 
-export function bailianSpeech({ baseUrl, apiKey, dailyCharacters, failed: told }: BailianStep): ExternalSpeech {
+export function bailianSpeech({
+  baseUrl,
+  apiKey,
+  dailyCharacters,
+  send = direct,
+  failed: told
+}: BailianStep): ExternalSpeech {
   // The same address as for replies will do. Speech is under another path of that host.
   const target = `${new URL(baseUrl).origin}/api/v1`;
   const failed = speechFailure('aliyun', told);
@@ -83,7 +90,7 @@ export function bailianSpeech({ baseUrl, apiKey, dailyCharacters, failed: told }
       const { path, body: sent } = request(text, tone, voice);
       let response: Response;
       try {
-        response = await fetch(target + path, {
+        response = await send(target + path, {
           method: 'POST',
           headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
           redirect: 'error',
@@ -116,7 +123,7 @@ export function bailianSpeech({ baseUrl, apiKey, dailyCharacters, failed: told }
       // From here on it was made and charged, whether or not anyone gets to play it. The key does not go along.
       let audio: Uint8Array<ArrayBuffer> | undefined;
       try {
-        const recording = await fetch(url, { redirect: 'error', signal });
+        const recording = await send(url, { redirect: 'error', signal });
         if (recording.ok) audio = playable(await limited(recording));
         else void recording.body?.cancel().catch(() => {});
       } catch {

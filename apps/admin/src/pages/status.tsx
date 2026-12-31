@@ -1,6 +1,19 @@
 import { useState } from 'react';
 import { api, useLoad } from '../api';
-import { breaches, channels, count, faults, jobNames, jobStates, ms, named, steps, stopping, when } from '../copy';
+import {
+  breaches,
+  channels,
+  count,
+  faults,
+  jobNames,
+  jobStates,
+  ms,
+  named,
+  noticeStates,
+  steps,
+  stopping,
+  when
+} from '../copy';
 import type { Incident, Me, Status } from '../types';
 import { Ask, Loaded, Page, Reason, reasonIn, Table, Tag } from '../ui';
 
@@ -18,7 +31,7 @@ export function StatusPage({ me }: { me: Me }) {
   return (
     <Page title="服务状态" intro="只有次数和耗时，没有账号和聊天内容。每 15 秒更新一次。">
       <Loaded from={status}>
-        {({ at, alerts, queue, screening, intent, latency, jobs, incidents }) => (
+        {({ at, alerts, queue, screening, intent, latency, jobs, incidents, notices }) => (
           <>
             <p className="intro">更新于 {when(at)}</p>
             {alerts.length || incidents.length ? (
@@ -32,6 +45,30 @@ export function StatusPage({ me }: { me: Me }) {
               </ul>
             ) : (
               <p className="good">现在没有告警。</p>
+            )}
+            <h2>发给值班群的故障通知</h2>
+            {notices?.paused_until && <p>暂停到 {when(notices.paused_until)}，到时间自己恢复。</p>}
+            {notices ? (
+              <Table head={['故障', '开始', '通知']} empty="没有故障。">
+                {notices.faults.map(({ item, name, says, since, cleared_at, state }) => (
+                  <tr key={item}>
+                    <td className="text">
+                      {name}
+                      <small>{cleared_at ? `${when(cleared_at)} 恢复` : says}</small>
+                    </td>
+                    <td>{when(since)}</td>
+                    <td>
+                      {state === 'undelivered' ? (
+                        <Tag tone="bad">{named(noticeStates, state)}</Tag>
+                      ) : (
+                        named(noticeStates, state)
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            ) : (
+              <p>没有填值班群的地址，不会发。</p>
             )}
             <h2>通道</h2>
             <Table head={['通道', '状态', '']} empty="">
