@@ -26,10 +26,10 @@ const zhYoung =
 const zhNow = /今年|今天|现在|目前/;
 const zhStill = /今年|今天|现在|目前|才|还|仍|刚|只有|只是|仅/;
 
-// “我 17 岁，那年高考” goes on about back then.
-const zhThen = /^[，,、~～…—–-]+(?:那一?年|那时|那会|当年|当时)/;
+// “我 17 岁，那年高考” goes on about back then. “我才 13 岁，当时他让我别说” is still about now.
+const zhThen = /^[，,、~～…—–-]+(?:那一?年(?!级)|那时|那会|当年|当时)/;
 
-// `lasting`: true whatever is said next, like a year of birth or the wait for 18: “等我满 18 岁，那时我就搬走”.
+// `lasting`: true whatever is said elsewhere, like a year of birth or the wait for 18.
 type Rule = {
   pattern: RegExp;
   fits: (words: string, rest: string, found: RegExpExecArray, now: Date) => boolean;
@@ -40,7 +40,9 @@ const zhRules: Rule[] = [
   // “我今年 15 岁”, “我是一个 15 岁的女生”. Without a word for now it has to end there: “我 15 岁去了北京” is a memory.
   {
     pattern: new RegExp(`${zhStart}${zhAge}(?:周岁|虚岁|岁)[半多]?`, 'g'),
-    fits: (words, rest) => zhDone.test(rest) || zhYoung.test(rest) || (zhStill.test(words) && !zhMore.test(rest))
+    fits: (words, rest) =>
+      zhYoung.test(rest) ||
+      (zhStill.test(words) ? zhDone.test(rest) || !zhMore.test(rest) : zhDone.test(rest) && !zhThen.test(rest))
   },
   // “我今年 15”, “我 15 了”. A bare number is often something else.
   {
@@ -173,12 +175,13 @@ const tight = (text: string) =>
     .replace(/(?<=\p{Script=Han})\s+(?=\p{Script=Han})/gu, '，')
     .replace(/\s+(?=\p{Script=Han})|(?<=\p{Script=Han})\s+/gu, '');
 // “我 15 岁，我妈再婚。现在我都 40 了”: whoever gives an adult age for now was telling a memory. It has to be their own
-// age, so what somebody said, and what follows a colon, does not count: “我妈总说，我都 40 了还要操心你”.
+// age, so what somebody said, and what follows a colon, does not count: “我妈总说，我都 40 了还要操心你”. At 17 people
+// say “今年我就 18 了” and “我虚岁都 19 了”, so it starts at 20.
 const zhGrown = new RegExp(
   `^(?:但是?|可是?|而|不过|转眼|一[转晃]眼?|结果)*((?:现在|如今|今年|目前)?)我((?:${zhWords}|如今|快)*)` +
-    '(1[89]|[2-9]\\d|十[八九]|[二三四五六七八九]十[一二三四五六七八九]?)[多几]?(?:岁(?!的(?!人)|以|之|生日|那|时|前)|[了啦咯]|$)'
+    '([2-9]\\d|[二三四五六七八九]十[一二三四五六七八九]?)[多几]?(?:岁(?!的(?!人)|以|之|生日|那|时|前)|[了啦咯]|$)'
 );
-const zhTold = /(?:说|讲|问|告诉|骂|喊|道|念叨|写|填|登记|注册)[^，,]{0,4}$/;
+const zhTold = /(?:说|讲|问|告诉|骂|喊|道|念叨|写|填|登记|注册|骗|以为|感觉)[^，,]{0,4}$/;
 function grownUp(text: string) {
   const parts = tight(text).split(/([。！？!?；;.\n，,、：:~～…(（]+)/);
   return parts.some((clause, i) => {
@@ -188,7 +191,7 @@ function grownUp(text: string) {
     const before = parts[i - 2] ?? '';
     return (
       /现在|如今|今年|目前|已经|都/.test(words) &&
-      // “都快 18 了” is what a minor says.
+      // “都快 20 了” is what a minor says.
       (!words.includes('快') || /^[3-9三四五六七八九]/.test(found[3]!)) &&
       !/[：:]/.test(parts[i - 1] ?? '') &&
       !/[？?]/.test(parts[i + 1] ?? '') &&
@@ -208,7 +211,7 @@ function saysInChinese(sentence: string, asked: boolean, now: Date, grown: boole
       if (!zhLead.test(before.split(/[，,、：:~～…(（]/).at(-1)!)) return false;
       if (zhUnreal.test(before) || zhQuoted.test(before)) return false;
       if (zhPast.test(before) && !zhNow.test(words)) return false;
-      if (!lasting && !zhNow.test(words) && (grown || zhThen.test(rest))) return false;
+      if (!lasting && !zhNow.test(words) && grown) return false;
       if (asked && /^[了啦啊呀]?$/.test(rest)) return false;
       return fits(words, rest, found as RegExpExecArray, now);
     })
