@@ -489,14 +489,14 @@
 | [MOMO-US-411 AC#6](stories/server/MOMO-US-411-voice-picker.md#验收标准) | 百炼的照常能听能选，MiniMax 一栏说明读不到。恢复后重试能列出来 | ✅ |
 | [MOMO-US-411 AC#7](stories/server/MOMO-US-411-voice-picker.md#验收标准) | 被拒绝，原来的音色不变 | ✅ |
 | [MOMO-US-411 AC#8](stories/server/MOMO-US-411-voice-picker.md#验收标准) | 列表和试听正常，能听到回复。负责人听过后，决定默认用哪个音色 | ⚠️ |
-| [MOMO-US-412 AC#1](stories/server/MOMO-US-412-fault-alerts.md#验收标准) | 5 分钟内（暂定）值班群收到一条，写明哪一项、什么时候开始、到哪里看，没有账号名和聊天内容 | ⬜（须签字） |
-| [MOMO-US-412 AC#2](stories/server/MOMO-US-412-fault-alerts.md#验收标准) | 中间不重复发，最多每小时提醒一次（暂定）。恢复后再收到一条，写明停了多久 | ⬜ |
-| [MOMO-US-412 AC#3](stories/server/MOMO-US-412-fault-alerts.md#验收标准) | 收到通知，写明是哪一种。备份口令和存放地址不出现在通知里 | ⬜（须签字） |
-| [MOMO-US-412 AC#4](stories/server/MOMO-US-412-fault-alerts.md#验收标准) | 连续失败时收到通知，写明是哪一步和错误类别，没有请求内容和密钥。偶尔一次不通知 | ⬜（须签字） |
-| [MOMO-US-412 AC#5](stories/server/MOMO-US-412-fault-alerts.md#验收标准) | 收到通知，只有各有几条和后台链接 | ⬜（须签字） |
-| [MOMO-US-412 AC#6](stories/server/MOMO-US-412-fault-alerts.md#验收标准) | 状态页写明通知没有送到。地址恢复后补发一次，不刷屏 | ⬜ |
-| [MOMO-US-412 AC#7](stories/server/MOMO-US-412-fault-alerts.md#验收标准) | 10 分钟内（暂定）值班群收到通知 | ⬜ |
-| [MOMO-US-412 AC#8](stories/server/MOMO-US-412-fault-alerts.md#验收标准) | 这段时间不发，到时间自动恢复，不用人记得打开 | ⬜ |
+| [MOMO-US-412 AC#1](stories/server/MOMO-US-412-fault-alerts.md#验收标准) | 5 分钟内（暂定）值班群收到一条，写明哪一项、什么时候开始、到哪里看，没有账号名和聊天内容 | ⚠️（须签字） |
+| [MOMO-US-412 AC#2](stories/server/MOMO-US-412-fault-alerts.md#验收标准) | 中间不重复发，最多每小时提醒一次（暂定）。恢复后再收到一条，写明停了多久 | ✅ |
+| [MOMO-US-412 AC#3](stories/server/MOMO-US-412-fault-alerts.md#验收标准) | 收到通知，写明是哪一种。备份口令和存放地址不出现在通知里 | ⚠️（须签字） |
+| [MOMO-US-412 AC#4](stories/server/MOMO-US-412-fault-alerts.md#验收标准) | 连续失败时收到通知，写明是哪一步和错误类别，没有请求内容和密钥。偶尔一次不通知 | ⚠️（须签字） |
+| [MOMO-US-412 AC#5](stories/server/MOMO-US-412-fault-alerts.md#验收标准) | 收到通知，只有各有几条和后台链接 | ⚠️（须签字） |
+| [MOMO-US-412 AC#6](stories/server/MOMO-US-412-fault-alerts.md#验收标准) | 状态页写明通知没有送到。地址恢复后补发一次，不刷屏 | ✅ |
+| [MOMO-US-412 AC#7](stories/server/MOMO-US-412-fault-alerts.md#验收标准) | 10 分钟内（暂定）值班群收到通知 | ⚠️ |
+| [MOMO-US-412 AC#8](stories/server/MOMO-US-412-fault-alerts.md#验收标准) | 这段时间不发，到时间自动恢复，不用人记得打开 | ⚠️ |
 | [MOMO-US-413 AC#1](stories/server/MOMO-US-413-secret-care.md#验收标准) | 检查失败，写明哪个文件哪一行，日志里不显示密钥本身 | ⬜（须签字） |
 | [MOMO-US-413 AC#2](stories/server/MOMO-US-413-secret-care.md#验收标准) | 通过。放行的每一处都写了原因，新加的示例要么用明显的假值，要么也写原因 | ⬜ |
 | [MOMO-US-413 AC#3](stories/server/MOMO-US-413-secret-care.md#验收标准) | 新备份和服务器外的删除登记都用新密钥，旧密钥打不开。屏幕上不显示密钥，并提醒把新旧两把分别存好，更换以前的备份仍要用旧的打开 | ⬜（须签字） |
@@ -784,8 +784,8 @@
 | [MOMO-US-414 AC#2](stories/server/MOMO-US-414-region-stack.md#验收标准) | 都拒绝，说明是存储还是计算的国家不对 | ⚠️（须签字） |
 | [MOMO-US-414 AC#3](stories/server/MOMO-US-414-region-stack.md#验收标准) | 没设时所有人用 .env 里的设置。设了以后，服务器自己的区域没选的步骤仍用 .env，别的区域不生成回复，只给固定提示。危机照常给求助信息 | ⚠️（须签字） |
 | [MOMO-US-414 AC#4](stories/server/MOMO-US-414-region-stack.md#验收标准) | 各给当地的电话。没登记的只给通用提示，不显示别处的电话 | ⚠️（须签字） |
-| [MOMO-US-414 AC#5](stories/server/MOMO-US-414-region-stack.md#验收标准) | 内容不发出去，用户看到固定提示 | ⬜（须签字） |
-| [MOMO-US-414 AC#6](stories/server/MOMO-US-414-region-stack.md#验收标准) | 都拒绝并说明现在用不了，不会念出别处的求助电话 | ⬜（须签字） |
+| [MOMO-US-414 AC#5](stories/server/MOMO-US-414-region-stack.md#验收标准) | 内容不发出去，用户看到固定提示 | ⚠️（须签字） |
+| [MOMO-US-414 AC#6](stories/server/MOMO-US-414-region-stack.md#验收标准) | 都拒绝并说明现在用不了，不会念出别处的求助电话 | ⚠️（须签字） |
 | [MOMO-US-415 AC#1](stories/server/MOMO-US-415-home-region.md#验收标准) | 和邀请码的区域一致才继续。不一致或还没开放的，说明原因，不建账号，邀请码还能用 | ⬜（须签字） |
 | [MOMO-US-415 AC#2](stories/server/MOMO-US-415-home-region.md#验收标准) | 各写明数据存在哪国、发给哪些公司、工作人员在哪国、怎么投诉，用当地的语言 | ⬜（须签字） |
 | [MOMO-US-415 AC#3](stories/server/MOMO-US-415-home-region.md#验收标准) | 先看到以后由哪些公司处理、求助电话换成哪个，同意后才换。以前的对话不发给新公司，记忆和历史都还在 | ⬜（须签字） |

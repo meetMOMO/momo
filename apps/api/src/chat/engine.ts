@@ -33,7 +33,8 @@ import {
   type AmendPlan,
   type NotePlan,
   type Purpose,
-  type Transaction
+  type Transaction,
+  type Outcome
 } from '@meetmomo/momo-database';
 import {
   Blocked,
@@ -129,6 +130,7 @@ import { defaultAgent, localPersona, type AgentRow } from './agent.js';
 import { defaultCompanionFavoriteColor } from '@meetmomo/momo-core';
 import type { Prompt, StoredAgent } from '@meetmomo/momo-core';
 import { engineOf } from './places.js';
+import { noteCall } from './steps.js';
 import { watchClaim } from './watchdog.js';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
 
@@ -268,6 +270,11 @@ async function invoke<T>(
   const external = receiver.external;
   const label = modelLabel(receiver) ?? version.model;
   const operation = `${turn.id}/${purpose}`;
+  const service = external ? (external.service ?? 'openai') : local && 'own';
+  const note = (outcome: Outcome) => {
+    if (service && (purpose === 'generation' || purpose === 'review'))
+      noteCall(engine, purpose, service, outcome, signal);
+  };
   const attempt = await checked(engine, turn, async tx => {
     // A crash after dispatch (including after a successful response) must not bill twice.
     if (
@@ -335,12 +342,14 @@ async function invoke<T>(
     if (error instanceof Stale || error instanceof Denied) throw error;
     logger.warn('model_call_failed', { step: purpose, model: label, outcome, reason: failure(error, signal.aborted) });
     if (error instanceof Refused || error instanceof Blocked) throw error;
+    note(outcome);
     if (unknown && purpose === 'generation') throw new Unknown();
     throw new Error('provider failed', { cause: error });
   } finally {
     watchdog.stop();
   }
   await finishAttempt(engine.db, attempt, 'success', usage);
+  note('success');
   return output;
 }
 

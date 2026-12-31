@@ -1,0 +1,228 @@
+import {
+  alerts,
+  failingSteps,
+  limitsFrom,
+  screeningAlerts,
+  watchedSteps,
+  type QueueHealth,
+  type ScreeningHealth,
+  type StepFault,
+  type StepHealth
+} from '@meetmomo/momo-database';
+import { z } from 'zod';
+import { time } from './notify.js';
+
+// What the people on duty are told about the service itself (MOMO-US-412), when, and in which words. Sending and
+// remembering is in watch.ts. A line names what is broken and counts. It never quotes a setting, an address or a person.
+const minute = 60_000;
+const hour = 60 * minute;
+// With a look every half minute, a service that stops is told within five minutes. A restart is over before that.
+const lastsMs = 3 * minute;
+export const remindMs = hour;
+// After a notice that did not arrive.
+export const retryMs = 5 * minute;
+// One night may go wrong before the backup counts as missing, as in backup.sh.
+const backupLastsMs = 36 * hour;
+// By then a service that failed and was not asked again is one that nobody uses any more.
+const forgottenSeconds = 86_400;
+
+type Place = 'status' | 'answers' | 'server';
+// `calmMs`: how long it has to be gone before a fault nobody was told of is forgotten. Three minutes when left out.
+type Item = { name: string; over?: string; at?: Place; lastsMs?: number; calmMs?: number };
+// Everything that rings. The status page shows more, on purpose: a crisis case has its own notice (MOMO-US-504), one lost
+// call would ring until somebody marks it as seen, and what is slow is not broken.
+const items: Record<string, Item> = {
+  database: { name: '数据库', at: 'server' },
+  chat: { name: '聊天服务', over: '停了', at: 'server' },
+  worker: { name: '后台任务', over: '停了', at: 'server' },
+  web: { name: '网页', over: '停了', at: 'server' },
+  backup_failed: { name: '每日备份', at: 'server' },
+  backup_offsite: { name: '服务器外的备份', at: 'server' },
+  backup_expired: { name: '过期的备份', at: 'server' },
+  backup_stale: { name: '新的备份', at: 'server' },
+  step_generation: { name: '生成回复' },
+  step_review: { name: '审核回复' },
+  step_speech: { name: '朗读' },
+  step_transcription: { name: '语音识别' },
+  screen_timeouts: { name: '输入检查' },
+  screen_errors: { name: '输入检查' },
+  failed: { name: '失败的任务' },
+  // The model that reads along after a chat can keep a few jobs waiting for minutes, and that is nothing to report. Nor is
+  // a queue that was short in between.
+  backlog: { name: '排队的任务', lastsMs: 15 * minute, calmMs: 0 },
+  online: { name: '删除请求' },
+  answers: { name: '投诉和申诉', at: 'answers' }
+};
+const faultNames: Record<StepFault, string> = {
+  unreachable: '连不上',
+  timeout: '超时',
+  indeterminate: '对方出故障，没有答完',
+  error: '对方返回错误，先看密钥和余额'
+};
+
+// `fine` needs a sign of life. An item without a reading was not used lately: nobody knows, so nothing changes. `off`
+// means that nobody wants to know any more.
+export type Reading = { says: string; since?: number } | 'fine' | 'off';
+export type Readings = Map<string, Reading>;
+export type Numbers = { queue: QueueHealth; screening: ScreeningHealth; steps: StepHealth[]; answers: number };
+
+export const away = (ok: boolean): Reading => (ok ? 'fine' : { says: '停了，或者没有就绪' });
+// `stuck`: it answers, but what the console asked for or wanted to keep did not go through in time.
+export const databaseReading = (state: 'fine' | 'stuck' | 'away'): Reading =>
+  state === 'fine'
+    ? 'fine'
+    : {
+        says:
+          state === 'away'
+            ? '连不上，聊天和后台任务都用不了'
+            : '连得上，但是太慢，或者读不出、存不进。先看磁盘是不是满了'
+      };
+
+export function numberReadings({ queue, screening, steps, answers }: Numbers, now: number, limits = limitsFrom()) {
+  const found: Readings = new Map();
+  const set = (item: string, bad: boolean, says: string) => found.set(item, bad ? { says } : 'fine');
+  const active = alerts(queue);
+  set('failed', active.includes('failed'), `有 ${queue.failed} 个，不会自己重试`);
+  set('backlog', active.includes('backlog'), `有 ${queue.waiting} 个，一直没有减下来`);
+  set('online', active.includes('online'), `有 ${queue.online} 条超过 24 小时还没有清完`);
+  set('answers', answers > 0, `有 ${answers} 条离答复期限不到 1 天，或者已经过期`);
+  const checks = screeningAlerts(screening, limits);
+  for (const [item, says] of [
+    ['screen_timeouts', `15 分钟里有 ${screening.timeout} 次超时`],
+    ['screen_errors', `15 分钟里有 ${screening.error} 次出错，${screening.blocked ?? 0} 次被对方拦截`]
+  ] as const) {
+    if (checks.includes(item)) found.set(item, { says });
+    // The last check went well. Fewer failures alone may only mean that people gave up.
+    else if (screening.total && !screening.failing) found.set(item, 'fine');
+  }
+  for (const step of watchedSteps) {
+    const own = steps.filter(row => row.step === step);
+    const failing = failingSteps(own, now);
+    if (failing.length) {
+      const kinds = [...new Set(failing.map(({ fault }) => faultNames[fault!]))];
+      const since = Math.min(...failing.map(row => Date.parse(row.since!)));
+      found.set(`step_${step}`, { says: `连续失败（${kinds.join('；')}）`, since });
+      continue;
+    }
+    // The last call of all went well. One that failed a while ago is no news either way, and neither is another service that
+    // works: some people have to use the one that broke.
+    const [last] = own.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+    if (last && !last.failures && !failingSteps(own, now, forgottenSeconds).length) found.set(`step_${step}`, 'fine');
+  }
+  return found;
+}
+
+// What backup.sh leaves in evidence/backup.json, in seconds. The reason stays on the server: it can name the place.
+export const backupProblems = {
+  failed: '没有做成',
+  offsite: '没有复制过去',
+  expired: '没有清掉'
+} as const;
+const seconds = z.number().int().nonnegative();
+export const backupNote = z.object({
+  daily: z.boolean(),
+  last: seconds,
+  problem: z.enum(Object.keys(backupProblems) as [keyof typeof backupProblems]).nullable(),
+  since: seconds.nullable()
+});
+export type Backup = z.infer<typeof backupNote>;
+export function backupReadings(backup: Backup | undefined, now: number): Readings {
+  const kinds = Object.keys(backupProblems);
+  if (!backup?.daily) return new Map([...kinds, 'stale'].map(kind => [`backup_${kind}`, 'off']));
+  const { problem, since } = backup;
+  const missing = backup.last * 1000 + backupLastsMs;
+  const found: Readings = new Map([
+    ['backup_stale', now >= missing ? { says: '超过 36 小时没有了', since: missing } : 'fine']
+  ]);
+  // One kind of trouble says nothing about the others: a backup that was not made was not copied either.
+  if (problem)
+    found.set(`backup_${problem}`, { says: backupProblems[problem], since: since ? since * 1000 : undefined });
+  else for (const kind of kinds) found.set(`backup_${kind}`, 'fine');
+  return found;
+}
+
+// One fault, from when it was first seen until the group knows that it is over. Times are in milliseconds.
+export type Fault = {
+  item: string;
+  says: string;
+  since: number;
+  cleared: number | null;
+  // How long it was gone in between, before anyone was told.
+  calm: number;
+  // The last notice that arrived, and the last attempt if that one did not.
+  told: number | null;
+  failed: number | null;
+};
+const untold = ({ told, failed }: Fault) => told === null && failed === null;
+export function follow(faults: Fault[], readings: Readings, now: number): Fault[] {
+  const next = new Map(faults.map(fault => [fault.item, { ...fault }]));
+  for (const [item, reading] of readings) {
+    const known = next.get(item);
+    if (reading === 'off') next.delete(item);
+    else if (reading === 'fine') {
+      if (!known) continue;
+      known.cleared ??= now;
+      // Over for good before anyone was told. That was the ordinary kind of trouble.
+      if (untold(known) && now - known.cleared >= (items[item]?.calmMs ?? lastsMs)) next.delete(item);
+    } else
+      next.set(item, {
+        item,
+        says: reading.says,
+        since: known?.since ?? Math.min(reading.since ?? now, now),
+        cleared: null,
+        calm: (known?.calm ?? 0) + (known?.cleared ? now - known.cleared : 0),
+        told: known?.told ?? null,
+        failed: known?.failed ?? null
+      });
+  }
+  return [...next.values()];
+}
+export function due(faults: Fault[], readings: Readings, now: number): Fault[] {
+  return faults.filter(fault => {
+    const { item, since, cleared, calm, told, failed } = fault;
+    if (failed !== null && now - failed < retryMs) return false;
+    // Something that comes and goes is one fault, not a new one every time.
+    if (cleared !== null) return !untold(fault) && now - cleared >= lastsMs;
+    if (told === null) return now - since - calm >= (items[item]?.lastsMs ?? lastsMs);
+    return typeof readings.get(item) === 'object' && now - told >= remindMs;
+  });
+}
+// `faults` may have changed since the notice went out, so what counts is what it said.
+export const answered = (faults: Fault[], sent: Fault[], arrived: boolean, now: number): Fault[] =>
+  faults.flatMap(fault => {
+    const notice = sent.find(({ item }) => item === fault.item);
+    if (!notice) return fault;
+    if (!arrived) return { ...fault, failed: now };
+    return notice.cleared === null ? { ...fault, told: now, failed: null } : [];
+  });
+
+function lasted(ms: number) {
+  const minutes = Math.max(1, Math.round(ms / minute));
+  const [days, hours] = [Math.floor(minutes / 1440), Math.floor((minutes % 1440) / 60)];
+  const parts = [days && `${days} 天`, hours && `${hours} 小时`, !days && minutes % 60 && `${minutes % 60} 分钟`];
+  return parts.filter(Boolean).join(' ');
+}
+export const nameOf = (item: string) => items[item]?.name ?? item;
+export function faultText(faults: Fault[], origin?: string) {
+  const from = ({ since }: Fault) => time.format(since);
+  const over = faults.filter(fault => fault.cleared !== null);
+  const open = faults.filter(fault => fault.cleared === null);
+  const part = (title: string, lines: string[]) => (lines.length ? [title, ...lines] : []);
+  const line = (fault: Fault) => `- ${nameOf(fault.item)}：${fault.says}。从 ${from(fault)} 开始`;
+  const places = new Set(open.map(({ item }) => items[item]?.at ?? 'status'));
+  const page = (place: Place, path: string) => (origin && places.has(place) ? [`后台：${origin}/admin/${path}`] : []);
+  return [
+    ...part('Momo 故障通知', open.filter(({ told }) => told === null).map(line)),
+    ...part('Momo 故障提醒，还没有恢复', open.filter(({ told }) => told !== null).map(line)),
+    ...part(
+      'Momo 恢复通知',
+      over.map(
+        fault =>
+          `- ${nameOf(fault.item)}：恢复了，${items[fault.item]?.over ?? '持续了'} ${lasted(fault.cleared! - fault.since)}。从 ${from(fault)} 开始`
+      )
+    ),
+    ...page('status', 'status'),
+    ...page('answers', 'complaints'),
+    ...(places.has('server') || (open.length && !origin) ? ['在服务器上看：./momo.sh status'] : [])
+  ].join('\n');
+}

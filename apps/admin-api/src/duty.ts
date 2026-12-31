@@ -1,7 +1,7 @@
 import { assignment, type OncallPlan, type Receiver } from '@meetmomo/momo-admission';
 import type { Database } from '@meetmomo/momo-database';
-import { errorCode, logger } from '@meetmomo/momo-probe/log';
 import { call } from './database.js';
+import { repeat } from './repeat.js';
 import type { Notify } from './notify.js';
 
 // Goes on where the chat service stops (MOMO-US-504): it sends the notice nobody got, and asks the next person when nobody
@@ -78,21 +78,4 @@ export async function lookAfter({ db, key, plan, notify, timeoutMs = 10_000 }: D
   }
 }
 
-export function startDuty(duty: Duty, everyMs = 15_000) {
-  let running = Promise.resolve();
-  let stopped = false;
-  let timer: NodeJS.Timeout;
-  const round = () => {
-    running = lookAfter(duty)
-      .catch(error => logger.warn('duty_round_failed', { error: errorCode((error as Error)?.cause ?? error) }))
-      .then(() => {
-        if (!stopped) timer = setTimeout(round, everyMs);
-      });
-  };
-  round();
-  return async () => {
-    stopped = true;
-    clearTimeout(timer);
-    await running;
-  };
-}
+export const startDuty = (duty: Duty, everyMs = 15_000) => repeat(() => lookAfter(duty), everyMs, 'duty_round_failed');

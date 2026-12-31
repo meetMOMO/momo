@@ -230,6 +230,7 @@ docker load -i momo-server-<版本>.tar.gz
 | `deploy <版本>`                               | 检查设置，加密备份，迁移并核对，启动。起不来就回到原来的版本。同一个版本再跑一次用来更新设置 |
 | `rollback`                                    | 换回上一个版本，数据库不动                                                                   |
 | `status`                                      | 版本、程序、迁移、备份和磁盘。没有就绪时退出码不是 0                                         |
+| `alerts pause <分钟 或 off>`                  | 维护以前先暂停故障通知，最多 1440 分钟，到时间自己恢复。`off` 是马上恢复                     |
 | `backup`                                      | 马上做一份加密备份，放在 `backups/`                                                          |
 | `backup daily`                                | 做每天的那一次：加密备份，连同删除登记复制到服务器外，清掉过期的                             |
 | `backup auto <时:分 或 off>`                  | 每天到点自动做，删除登记每 5 分钟核对一次                                                    |
@@ -260,6 +261,16 @@ docker load -i momo-server-<版本>.tar.gz
 - **让 iPhone 能用 Apple 登录**，在 `.env` 里填 `MOMO_APPLE_TEAM_ID`、`MOMO_APPLE_KEY_ID` 和 `MOMO_APPLE_PRIVATE_KEY`，三项一起填，见[构建说明](../docs/mobile-app.md#用-apple-登录)。
 - `pnpm test:server` 在本机用真实容器把部署、程序被杀后重启、回退和各种失败演练一遍，不碰其他项目。`node scripts/server-drill-light.mjs` 不构建镜像，只演练备份和恢复，要先 `pnpm build`。
 
+#### 故障通知
+
+[故事 412](../requirements/stories/server/MOMO-US-412-fault-alerts.md)。填好[值班群](#管理后台)就打开，不用另外设置。后台程序每半分钟看一次，故障持续 3 分钟才通知，没恢复时每小时提醒一次，恢复后写明停了多久。时好时坏的，坏的时间加起来满 3 分钟就通知。
+
+- **会通知的**：聊天服务、后台任务、网页或数据库停了；数据库连得上，但是太慢、读不出或存不进；每日备份没有做成、没有复制到服务器外，或 36 小时没有新的；回复、朗读、识别和安全检查连续失败；任务失败或一直堆着；删除超过 24 小时；投诉或申诉离答复期限不到 1 天。
+- **升级和维护以前**运行 `./momo.sh alerts pause 60`。到时间还坏着的会马上通知。
+- **通知没有送到时**，后台的「服务状态」页会写明，地址好了以后补发一次。
+- 备份只看 `backup auto` 打开的定时。自己另外定时运行 `backup daily` 的，不会通知。
+- **整台服务器停了**，它自己发不出通知，后台程序停了也没有别的程序会发现。证书过期、域名或外面的网络不通，它在里面也看不出来。这些都要靠外面的检查。[`outside-check.sh`](outside-check.sh) 可以放到另一台机器上，用那里的 cron 每分钟运行一次，10 分钟内通知同一个群，还能算每周有多少时间连得上。它默认不启用，设置写在脚本开头。放在哪里、用谁的账号，由负责人定。在服务器上暂停时，它那边要另外写暂停到几点。那里只写**北京时间**，`./momo.sh` 显示的是服务器自己的时间。
+
 #### 管理后台
 
 [史诗 008](../requirements/epics/MOMO-EPIC-008.md)。后台有自己的账号、接口和数据库角色，不和聊天页共用登录。
@@ -268,6 +279,7 @@ docker load -i momo-server-<版本>.tar.gz
 2. **谁能打开**　`MOMO_ADMIN_ALLOW` 填允许的 IP 或网段，用空格隔开，其他来源看到 403。留空表示哪里都能打开，公开上线前必须填。
 3. **值班表**　把 `oncall.example.json` 复制成 `duty/oncall.json`，填负责人和值班人的真名、班次和响应时限。写着「待定」的不能用。
 4. **值班群**　`MOMO_ADMIN_NOTIFY_URL` 填群机器人的地址，`MOMO_ADMIN_NOTIFY_KIND` 填 `feishu`、`dingtalk` 或 `wecom`。通知只有个案编号、原因代号、时间、值班人和后台链接，没有聊天内容和账号名。
+   服务故障也发到这个群，见[下一节](#故障通知)。
 5. **费用单价**　`MOMO_ADMIN_PRICES` 不填时，费用页只显示用量。
 
 改完运行 `./momo.sh deploy <现在的版本>`。缺值班表或值班群时照常部署，但出现危机个案时通知不到人，部署结果和 `launch-check` 都会写出来。
@@ -284,7 +296,7 @@ docker load -i momo-server-<版本>.tar.gz
 
 1. 在 `.env` 里填 `MOMO_SERVER_COUNTRY`（服务器在哪个国家，例如 `CN`）和 `MOMO_SUPPORT_REGION`（服务器自己的区域）。
 2. 运行 `./momo.sh secrets`，生成 `MOMO_PROVIDER_KEY`。**把它抄到别处保管。** 丢了或换了，后台里的供应商密钥都要重新填。
-3. 要用百炼、MiniMax、OpenAI 以外的公司，把域名写进 `MOMO_PROVIDER_HOSTS`。用户的话会发到这些地方，只写核对过的。
+3. 要用百炼、MiniMax、OpenAI 以外的公司，把域名写进 `MOMO_PROVIDER_HOSTS`。用户的话会发到这些地方，只写核对过的。域名指向内网地址时不会发，自己内网里的模型填在 `.env` 里。
 4. 运行 `./momo.sh deploy <现在的版本>`，再用 `./momo.sh operator add <账号名> ops` 开运维账号。
 
 **之后在后台的「区域和供应商」里配：**

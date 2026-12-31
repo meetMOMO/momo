@@ -30,7 +30,7 @@ function refusal(error: unknown) {
   return status && new Refusal(status, /^[a-z_]{3,32}$/.test(String(message)) ? String(message) : undefined);
 }
 
-export async function call<T>(db: Database, name: string, ...values: Value[]): Promise<T> {
+export async function call<T>(db: Pick<Database, 'execute'>, name: string, ...values: Value[]): Promise<T> {
   const parameters = sql.join(values.map(literal), sql`,`);
   try {
     const { rows } = await db.execute<{ result: T }>(

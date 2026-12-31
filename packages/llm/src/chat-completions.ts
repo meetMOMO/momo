@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { Blocked } from '@meetmomo/momo-core';
 import { companion, type Format, type Message } from './companion.js';
-import { endpointProblem, networkCode, neverSent, serviceAt } from './endpoint.js';
+import { direct, endpointProblem, networkCode, neverSent, serviceAt, type Send } from './endpoint.js';
 import { Indeterminate, personalTiming, Unsent, type Failure, type Provider, type Report } from './provider.js';
 import { logger } from '@meetmomo/momo-probe/log';
 
@@ -12,6 +12,7 @@ export type ExternalStep = {
   baseUrl: string;
   apiKey: string;
   model: string;
+  send?: Send;
   failed?: (failure: Failure) => void;
 };
 
@@ -31,7 +32,7 @@ const failure = z.object({
 });
 const blockedCode = /^data_?inspection_?failed$/i;
 
-export function chatCompletionsProvider({ baseUrl, apiKey, model, failed }: ExternalStep): Provider {
+export function chatCompletionsProvider({ baseUrl, apiKey, model, send = direct, failed }: ExternalStep): Provider {
   if (endpointProblem(baseUrl) || !apiKey || !model) throw new Error('Invalid external model step');
   const base = new URL(baseUrl).href.replace(/\/+$/, '');
   const service = serviceAt(base);
@@ -43,7 +44,7 @@ export function chatCompletionsProvider({ baseUrl, apiKey, model, failed }: Exte
 
   async function complete(messages: Message[], signal: AbortSignal, format?: Format, report?: Report) {
     const step = format?.name ?? 'generation';
-    const response = await fetch(`${base}/chat/completions`, {
+    const response = await send(`${base}/chat/completions`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
       redirect: 'error',

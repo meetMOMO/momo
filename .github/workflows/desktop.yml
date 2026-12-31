@@ -3,7 +3,7 @@ name: Desktop
 # in it. Nothing from here is handed out: the installer a server offers is built by scripts/server-image.mjs.
 on:
   pull_request:
-    paths:
+    paths: &paths
       - apps/desktop/**
       - package.json
       - pnpm-lock.yaml
@@ -11,6 +11,7 @@ on:
       - .github/workflows/desktop.yml
   push:
     branches: [main]
+    paths: *paths
   workflow_dispatch:
 
 permissions:

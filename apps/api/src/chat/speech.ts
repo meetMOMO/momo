@@ -15,6 +15,7 @@ import { authorized, Denied, type Session, type Account } from './store.js';
 import type { Engine } from './engine.js';
 import { mlxSpeech } from './local-voice.js';
 import { engineOf } from './places.js';
+import { noteCall } from './steps.js';
 import { watchClaim } from './watchdog.js';
 
 // Who reads, with which voice and settings. `outside` is the service that gets the text.
@@ -272,6 +273,7 @@ export async function streamAudio(base: Engine, s: Session, id: string, client: 
         ? outside.synthesize(row.reply, row.reply_tone, nameIn(row.voice), signal).then(async spoken => {
             // Settled by what the service said, whether or not anyone still listens.
             await settle(spoken.outcome, spoken.characters);
+            noteCall(engine, 'speech', outside.service, spoken.outcome, signal);
             return spoken.audio ? played(spoken.audio) : new Response(null, { status: 503 });
           })
         : engine.synthesize
