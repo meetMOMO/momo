@@ -1,4 +1,4 @@
-// MOMO-US-413 AC1 and AC2 with the real scanner, which is downloaded first. CI runs it before the check itself.
+// MOMO-US-413 AC1 and AC2 with the real scanner. It is downloaded, unless the check that CI runs before has left it there.
 //   node --test scripts/audit/secrets-integration.mjs
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -75,6 +75,14 @@ test('413.1 · 备份密钥、供应商密钥、私钥和带口令的数据库�
       if (!/-----|PRIVATE|BEGIN/.test(part)) assert.ok(!log.includes(part), `${name} shows a part of the value`);
     }
   }
+  // A later commit does not help, so the message has to say what does.
+  assert.match(log, /每个提交里都去掉[^\n]*--amend[^\n]*强制推送/);
+});
+
+test('413.1 · 下载过的扫描工具下一次接着用，核对过校验值，不再下载', async t => {
+  const fetched = t.mock.method(globalThis, 'fetch', () => assert.fail('it was downloaded again'));
+  await fetchScanner(mkdtempSync(join(folder, 'again-')));
+  assert.equal(fetched.mock.callCount(), 0);
 });
 
 test('413.1 · 后来的提交里删掉了也算，合并时带进来的、写在提交说明里的也算，代码里写放行没有用', () => {
@@ -102,6 +110,39 @@ test('413.1 · 后来的提交里删掉了也算，合并时带进来的、写�
   assert.deepEqual(where(look(`${before}..HEAD`)), ['undefined:3']);
   commit({ 'd.ts': `const password = '${word(16)}7'; // betterleaks:allow gitleaks:allow\n` });
   assert.deepEqual(where(look()), ['d.ts:1']);
+});
+
+test('413.1 · 后面跟着中文说明的口令、只有字母的口令和几个单词连成的口令也查得出', () => {
+  const letters = size => Array.from(randomBytes(size), byte => String.fromCharCode(97 + (byte % 26))).join('');
+  const texts = [
+    `password: ${word(15)}7（测试账号）`,
+    `ADMIN_PASSWORD=${letters(16)}（管理员）`,
+    `登录 momo，password: ${word(15)}7，每周换一次`,
+    `password: "${word(8)} a1${word(8)}"`,
+    `ADMIN_PASSWORD=${letters(12)}`,
+    `DATABASE_URL=postgres://momo_api:${letters(12)}@db.momo.internal/momo`,
+    `ADMIN_PASSWORD=${[5, 6, 7, 5].map(letters).join('-')}`
+  ];
+  const { commit, look } = repository();
+  commit({ 'notes.md': texts.join('\n') });
+  assert.deepEqual(
+    where(look()),
+    texts.map((_, at) => `notes.md:${at + 1}`)
+  );
+});
+
+test('413.1 · 二进制文件里的也查得出，后来的提交里删掉了也算', () => {
+  const { git, commit, look } = repository();
+  const base = commit({ 'a.txt': 'a\n' });
+  const text = `MOMO_BACKUP_KEY=${key()}\n`;
+  const leaked = commit({ '数据 1.db': Buffer.concat([Buffer.alloc(64), Buffer.from(text)]) });
+  assert.deepEqual(where(look()), ['数据 1.db:1']);
+  git('rm', '-q', '数据 1.db');
+  commit({});
+  assert.deepEqual(
+    look(`${base}..HEAD`).map(({ path, commit }) => [path, commit]),
+    [['数据 1.db', leaked]]
+  );
 });
 
 test('413.2 · 仓库现在的内容通过，明显的假值通过，以前的历史不再重复报', () => {
