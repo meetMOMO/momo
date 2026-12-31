@@ -368,18 +368,19 @@ export async function screenInput(
   let attempt: Attempt | undefined;
   let usage: Usage | undefined;
   if (tracked) {
-    const reserved = await authorized(engine.db, s, (tx, a) =>
-      reserve(
-        tx,
-        a.user_id,
-        `screen/${conversationId}/${clientId}`,
-        'screen',
-        `${tracked}/screen`,
-        1,
-        engine.budget,
-        engine.clock()
-      )
-    );
+    const operation = `screen/${conversationId}/${clientId}`;
+    const checker = `${tracked}/screen`;
+    const reserved = await authorized(engine.db, s, async (tx, a) => {
+      // A restart during a check leaves its attempt open, and the same message could never be sent again. Past the time
+      // a check may take, nobody is waiting for it. One by an outside service stays open, because it may be charged.
+      if (!provider.external) {
+        const abandoned = new Date(engine.clock().getTime() - engine.screenTimeoutMs - 5000);
+        await tx.execute(sql`update call_attempts set outcome='cancelled',amount=estimate
+          where user_id=${a.user_id} and operation=${operation} and version=${checker} and outcome='started' and receipt is null
+            and reserved_at<${abandoned}`);
+      }
+      return reserve(tx, a.user_id, operation, 'screen', checker, 1, engine.budget, engine.clock());
+    });
     // A concurrent duplicate must not register a fault before the first check finishes.
     if (reserved === 'unresolved') throw new Denied(409);
     if (reserved === 'exhausted') {
