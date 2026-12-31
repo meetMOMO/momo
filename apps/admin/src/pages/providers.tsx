@@ -375,6 +375,8 @@ export function Providers() {
   );
   const [asking, setAsking] = useState<Asking>();
   const close = () => setAsking(undefined);
+  const called = (ids?: string[] | null) =>
+    ids?.map(id => setup.data?.providers.find(provider => provider.id === id)?.name ?? '已删除').join('、');
   const attempt = useStep(async (provider: Provider) => {
     try {
       await api(`/providers/${provider.id}/check`, {});
@@ -392,8 +394,6 @@ export function Providers() {
       <Loaded from={setup}>
         {data => {
           const { server, regions, providers } = data;
-          const called = (ids?: string[] | null) =>
-            ids?.map(id => providers.find(provider => provider.id === id)?.name ?? '已删除').join('、');
           const usedIn = (id: string) =>
             regions.filter(({ routes }) => Object.values(routes).some(route => route.providers.includes(id)));
           function current(region: Region, step: Way) {
@@ -582,70 +582,75 @@ export function Providers() {
                   </section>
                 );
               })}
-              {asking?.kind === 'region' && <EditRegion region={asking.region} close={close} />}
-              {asking?.kind === 'edit' && (
-                <EditProvider provider={asking.provider} lock={!!server.lock} close={close} />
-              )}
-              {asking?.kind === 'route' && (
-                <Choose region={asking.region} step={asking.step} setup={data} close={close} />
-              )}
-              {asking?.kind === 'back' && (
-                <Ask
-                  title={`${asking.region.name}：退回${ways[asking.step]}`}
-                  says={`换回「${asking.previous ? called(asking.previous) || '关掉' : '服务器 .env 里的'}」，从下一条消息开始。`}
-                  confirm="退回"
-                  said="已经退回。"
-                  close={close}
-                  errors={refusals}
-                  run={form =>
-                    api(`/regions/${asking.region.code}/${asking.step}`, {
-                      providers: asking.previous,
-                      shown: asking.region.routes[asking.step]!.providers,
-                      reason: reasonIn(form)
-                    })
-                  }
-                >
-                  <Reason />
-                </Ask>
-              )}
-              {asking?.kind === 'open' && (
-                <Ask
-                  title={`${asking.region.opened ? '停止开放' : '开放注册'}：${asking.region.name}`}
-                  says={
-                    asking.region.opened
-                      ? '不再接受这个区域的新注册。已经注册的人照常用。'
-                      : '打开以后，管理员可以发这个区域的邀请码。真正能注册，还要服务器的邀请注册开着，这个区域的模型也通过了评测。'
-                  }
-                  confirm={asking.region.opened ? '停止开放' : '开放注册'}
-                  said={asking.region.opened ? '已停止开放。' : '已开放。'}
-                  close={close}
-                  errors={refusals}
-                  run={form =>
-                    api(`/regions/${asking.region.code}/open`, {
-                      open: !asking.region.opened,
-                      reason: reasonIn(form)
-                    })
-                  }
-                >
-                  <Reason />
-                </Ask>
-              )}
-              {(asking?.kind === 'enable' || asking?.kind === 'disable' || asking?.kind === 'remove') && (
-                <Ask
-                  {...steps[asking.kind]}
-                  title={steps[asking.kind].title + asking.provider.name}
-                  danger={asking.kind !== 'enable'}
-                  close={close}
-                  errors={refusals}
-                  run={form => api(`/providers/${asking.provider.id}/${asking.kind}`, { reason: reasonIn(form) })}
-                >
-                  <Reason />
-                </Ask>
-              )}
             </>
           );
         }}
       </Loaded>
+      {/* Outside, so that a list that could not be read again does not take a half-filled form with it. */}
+      {setup.data && (
+        <>
+          {asking?.kind === 'region' && <EditRegion region={asking.region} close={close} />}
+          {asking?.kind === 'edit' && (
+            <EditProvider provider={asking.provider} lock={!!setup.data.server.lock} close={close} />
+          )}
+          {asking?.kind === 'route' && (
+            <Choose region={asking.region} step={asking.step} setup={setup.data} close={close} />
+          )}
+          {asking?.kind === 'back' && (
+            <Ask
+              title={`${asking.region.name}：退回${ways[asking.step]}`}
+              says={`换回「${asking.previous ? called(asking.previous) || '关掉' : '服务器 .env 里的'}」，从下一条消息开始。`}
+              confirm="退回"
+              said="已经退回。"
+              close={close}
+              errors={refusals}
+              run={form =>
+                api(`/regions/${asking.region.code}/${asking.step}`, {
+                  providers: asking.previous,
+                  shown: asking.region.routes[asking.step]!.providers,
+                  reason: reasonIn(form)
+                })
+              }
+            >
+              <Reason />
+            </Ask>
+          )}
+          {asking?.kind === 'open' && (
+            <Ask
+              title={`${asking.region.opened ? '停止开放' : '开放注册'}：${asking.region.name}`}
+              says={
+                asking.region.opened
+                  ? '不再接受这个区域的新注册。已经注册的人照常用。'
+                  : '打开以后，管理员可以发这个区域的邀请码。真正能注册，还要服务器的邀请注册开着，这个区域的模型也通过了评测。'
+              }
+              confirm={asking.region.opened ? '停止开放' : '开放注册'}
+              said={asking.region.opened ? '已停止开放。' : '已开放。'}
+              close={close}
+              errors={refusals}
+              run={form =>
+                api(`/regions/${asking.region.code}/open`, {
+                  open: !asking.region.opened,
+                  reason: reasonIn(form)
+                })
+              }
+            >
+              <Reason />
+            </Ask>
+          )}
+          {(asking?.kind === 'enable' || asking?.kind === 'disable' || asking?.kind === 'remove') && (
+            <Ask
+              {...steps[asking.kind]}
+              title={steps[asking.kind].title + asking.provider.name}
+              danger={asking.kind !== 'enable'}
+              close={close}
+              errors={refusals}
+              run={form => api(`/providers/${asking.provider.id}/${asking.kind}`, { reason: reasonIn(form) })}
+            >
+              <Reason />
+            </Ask>
+          )}
+        </>
+      )}
     </Page>
   );
 }
