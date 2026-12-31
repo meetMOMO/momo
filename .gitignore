@@ -30,3 +30,5 @@ apps/desktop/src-tauri/target/
 apps/desktop/src-tauri/gen/
 # Pictures for the round display, from scripts/pet-faces.mjs
 dist-faces/
+# Firmware for the installer of apps/website, from scripts/flasher-firmware.mjs
+apps/website/public/firmware/

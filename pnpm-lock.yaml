@@ -502,6 +502,9 @@ importers:
 
   apps/website:
     dependencies:
+      '@espressif/esptool-js':
+        specifier: 0.8.3
+        version: 0.8.3
       '@fontsource-variable/figtree':
         specifier: 5.3.1
         version: 5.3.1
@@ -542,6 +545,9 @@ importers:
       '@types/three':
         specifier: 0.188.0
         version: 0.188.0
+      '@types/w3c-web-serial':
+        specifier: 1.0.9
+        version: 1.0.9
       '@vitejs/plugin-react':
         specifier: 6.3.1
         version: 6.3.1(babel-plugin-react-compiler@1.0.0)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))
@@ -1778,6 +1784,9 @@ packages:
   '@eslint/plugin-kit@0.7.3':
     resolution: {integrity: sha512-IkO+/KEUvwbVpiURZg+P7zF74z5Jxe0UgJxVni+RtoHQ6IZieXaO02kmadomap/q+l6bc/jdPGGqTjhuZnuz1Q==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=24}
+
+  '@espressif/esptool-js@0.8.3':
+    resolution: {integrity: sha512-JCKQFpw+04DjIE6Hy2lLd+qnSEhhd3liuRYZwemNJ9a1f3D/XvikBcfWzzkTIr2M98C4W7o7Hdnyo8utFy+7JA==}
 
   '@evan/opus@1.0.3':
     resolution: {integrity: sha512-ADfwIad83W1LuiZDNMjDMDNQRsPz8rj5xnDLExhVWTnA5wGJCLntOn12Ir5rxGBqdfo10QhnNVdd2+gXiZ6xCg==}
@@ -3192,6 +3201,9 @@ packages:
   '@types/unist@3.0.3':
     resolution: {integrity: sha512-ko/gIFJRv177XgZsZcBwnqJN5x/Gien8qNOn0D5bQU/zAzVf9Zt3BlcUiLqhV9y4ARk0GbT3tnUiPNgnTXzc/Q==}
 
+  '@types/w3c-web-serial@1.0.9':
+    resolution: {integrity: sha512-IVPnnhE1IC3Za0j+ykQDMvRwe3m92hcDIAJjUA4aZW+7f+osL48SDS+02Xsqj5dHluXOCsEA9HS10isX4O59EA==}
+
   '@types/webxr@0.5.24':
     resolution: {integrity: sha512-h8fgEd/DpoS9CBrjEQXR+dIDraopAEfu4wYVNY2tEPwk60stPWhvZMf4Foo5FakuQ7HFZoa8WceaWFervK2Ovg==}
 
@@ -3509,6 +3521,9 @@ packages:
 
   asynckit@0.4.0:
     resolution: {integrity: sha512-Oei9OH4tRh0YqU3GxhX79dM/mwVgvbZJaSNaRk+bshkj0S5cfHcgYakreBjrHwatXKbz+IoIdYLxrKim2MjW0Q==}
+
+  atob-lite@2.0.0:
+    resolution: {integrity: sha512-LEeSAWeh2Gfa2FtlQE1shxQ8zi5F9GHarrGKz08TMdODD5T4eH6BMsvtnhbWZ+XQn+Gb6om/917ucvRu7l7ukw==}
 
   auricle@0.1.1:
     resolution: {integrity: sha512-t1PgTkoSuyJXRV/rI5M8Tt6JSFp9BZLYg2ivYR5+3VaeezyVebblPEf1AOsP0Qn85VQCiG7prb8piWsXJblDbg==}
@@ -4142,6 +4157,9 @@ packages:
     peerDependenciesMeta:
       jiti:
         optional: true
+
+  esp-flasher-stub@1.5.0:
+    resolution: {integrity: sha512-EzT5sZXggqUB+yHeSPhKXKfmpzSaTtND7xbBEO19JTDnIfOhT6LA/yKYDmD12IDd6ZCGBpCb7pp15i3VXgqmNw==}
 
   espree@11.2.0:
     resolution: {integrity: sha512-7p3DrVEIopW1B1avAGLuCSh1jubc01H2JHc8B4qqGblmg5gI9yumBgACjWo4JlIc04ufug4xJ3SQI8HkS/Rgzw==}
@@ -5439,6 +5457,9 @@ packages:
   p-retry@4.6.2:
     resolution: {integrity: sha512-312Id396EbJdvRONlngUx0NydfrIQ5lsYu0znKVUzVvArzEIt08V1qhtyESbGVd1FGX7UKtiFp5uwKZdM8wIuQ==}
     engines: {node: '>=8'}
+
+  pako@2.2.0:
+    resolution: {integrity: sha512-zJq6RP/5q+TO2OpFV3FHzlPnFjmkb7Nc99a5SNjJE+uu/PkpChs+NIZSSzbBoD+6kjiISXjfYdwj1ZRQ81dz/w==}
 
   parse-png@2.1.0:
     resolution: {integrity: sha512-Nt/a5SfCLiTnQAjx3fHlqp8hRgTL3z7kTQZzvIMS9uCAepnCyjpdEc6M/sz69WqMBdaDBw9sF1F1UaHROYzGkQ==}
@@ -7662,6 +7683,12 @@ snapshots:
       '@eslint/core': 1.2.1
       levn: 0.4.1
 
+  '@espressif/esptool-js@0.8.3':
+    dependencies:
+      atob-lite: 2.0.0
+      esp-flasher-stub: 1.5.0
+      pako: 2.2.0
+
   '@evan/opus@1.0.3': {}
 
   '@expo/cli@58.1.27(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.19)(expo-constants@58.0.16)(expo-font@58.0.12(expo@58.1.5)(react-native@0.88.2(@babel/core@7.29.21(supports-color@10.2.2))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.4)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0))(expo-router@58.1.2)(expo@58.1.5)(react-dom@19.3.1(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.21(supports-color@10.2.2))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.4)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0)(supports-color@10.2.2)(typescript@6.0.3)':
@@ -9183,6 +9210,8 @@ snapshots:
 
   '@types/unist@3.0.3': {}
 
+  '@types/w3c-web-serial@1.0.9': {}
+
   '@types/webxr@0.5.24': {}
 
   '@types/ws@7.4.7':
@@ -9479,6 +9508,8 @@ snapshots:
   assertion-error@2.0.1: {}
 
   asynckit@0.4.0: {}
+
+  atob-lite@2.0.0: {}
 
   auricle@0.1.1(patch_hash=952fc9eeaae98b80a03868df86a88ef2c9bcb8911806a9de3b6e9c573c71a460): {}
 
@@ -10118,6 +10149,8 @@ snapshots:
       jiti: 2.7.0
     transitivePeerDependencies:
       - supports-color
+
+  esp-flasher-stub@1.5.0: {}
 
   espree@11.2.0:
     dependencies:
@@ -11747,6 +11780,8 @@ snapshots:
     dependencies:
       '@types/retry': 0.12.0
       retry: 0.13.1
+
+  pako@2.2.0: {}
 
   parse-png@2.1.0:
     dependencies:

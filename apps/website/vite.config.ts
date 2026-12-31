@@ -11,6 +11,14 @@ export default defineConfig({
   },
   server: { host: '127.0.0.1', port: 5175, strictPort: true, headers },
   preview: { host: '127.0.0.1', port: 5175, headers },
-  // The fonts and the pictures stay files of their own. Inlined, all of them would load at once.
-  build: { assetsInlineLimit: 0 }
+  build: {
+    // The fonts and the pictures stay files of their own. Inlined, all of them would load at once.
+    assetsInlineLimit: 0,
+    // The installer is a page of its own, at /install. It needs neither the cat nor the Chinese fonts of the site.
+    rolldownOptions: {
+      input: ['index.html', 'install.html'].map(page => resolve(import.meta.dirname, page))
+    },
+    // The licence of esptool-js asks that a copy goes along with it.
+    license: { fileName: 'licenses.txt' }
+  }
 });

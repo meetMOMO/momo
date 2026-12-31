@@ -9,6 +9,7 @@ import { MomoProvider } from './chat/momo-context';
 import { Footer, Header } from './frame';
 import { Home } from './home/home';
 import { Momo } from './pet/momo';
+import './base.css';
 import './style.css';
 
 const Custom = lazy(() => import('./custom/custom'));

@@ -1,0 +1,306 @@
+/* On top of base.css. */
+:root {
+  --side: clamp(20px, 5vw, 72px);
+}
+/* Not the fonts of the Chinese site: their characters have other shapes than the Japanese ones. The browser picks by the
+   lang of the page. */
+body {
+  font:
+    400 17px/1.6 'Figtree Variable',
+    system-ui,
+    sans-serif;
+}
+/* Neither breaks in the middle of a word. */
+:lang(ja) {
+  word-break: auto-phrase;
+}
+:lang(ko) {
+  word-break: keep-all;
+}
+ol {
+  margin: 0;
+  padding: 0;
+}
+.small {
+  color: var(--soft);
+  font-size: 15px;
+}
+.page {
+  max-width: 1240px;
+  margin-inline: auto;
+  padding-inline: var(--side);
+}
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: 22px;
+}
+header svg {
+  width: 118px;
+}
+select {
+  font: inherit;
+  color: inherit;
+  min-height: 44px;
+  padding: 0 40px 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  appearance: none;
+  background: var(--white)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8' fill='none' stroke='%23221c1f' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 1.5 6 6l4.5-4.5'/%3E%3C/svg%3E")
+    no-repeat right 16px center / 12px;
+  cursor: pointer;
+}
+
+main {
+  display: grid;
+  grid-template-columns: minmax(260px, 420px) minmax(0, 1fr);
+  gap: clamp(32px, 6vw, 88px);
+  align-items: start;
+  padding-block: clamp(20px, 4vw, 52px) 64px;
+}
+h1 {
+  font-size: clamp(30px, 3.6vw, 46px);
+  letter-spacing: -0.015em;
+}
+:lang(ja) h1,
+:lang(ko) h1,
+:lang(zh) h1 {
+  font-size: clamp(28px, 3.1vw, 40px);
+  letter-spacing: 0;
+}
+.lead {
+  max-width: 36em;
+  margin-top: 16px;
+  color: var(--soft);
+}
+.board {
+  margin-top: 28px;
+  padding-block: 18px;
+  border-block: 1px solid var(--line);
+}
+.board p:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.8em;
+}
+.board span {
+  color: var(--soft);
+}
+.board .small {
+  margin-top: 6px;
+}
+
+/* Tall enough for most of what it says, so that the page holds still. */
+.step {
+  display: grid;
+  gap: 14px;
+  align-content: start;
+  justify-items: start;
+  min-height: 230px;
+  margin-top: 28px;
+}
+.step h2 {
+  font-size: 23px;
+}
+.step ol {
+  display: grid;
+  gap: 8px;
+  padding-left: 1.4em;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+  width: 100%;
+}
+.main,
+.plain {
+  min-height: 52px;
+  padding: 10px 26px;
+  border: 1.5px solid var(--ink);
+  border-radius: 16px;
+  cursor: pointer;
+}
+.main {
+  background: var(--ink);
+  color: var(--white);
+  font-weight: 600;
+}
+.main:hover {
+  background: #40363a;
+}
+.plain {
+  background: none;
+}
+.plain:hover {
+  background: var(--white);
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.check input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--ink);
+}
+progress {
+  flex: 1;
+  width: 100%;
+  height: 10px;
+  accent-color: var(--ink);
+}
+.percent {
+  min-width: 3.4em;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.display {
+  display: block;
+  width: 100%;
+}
+.case {
+  fill: var(--ink);
+}
+.track,
+.light {
+  fill: none;
+  stroke: #3b3236;
+  stroke-width: 10;
+}
+.light {
+  stroke: var(--sun);
+  stroke-linecap: round;
+}
+/* A round cap shows even where there is nothing. */
+.display:not([data-mood='busy'], [data-mood='happy']) .light {
+  opacity: 0;
+}
+.face {
+  fill: #f0ece2;
+}
+.line {
+  fill: none;
+  stroke: #43200f;
+  stroke-width: 7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.thin {
+  stroke-width: 4;
+}
+.brow {
+  stroke-width: 5;
+}
+.eye {
+  fill: var(--white);
+  stroke: #43200f;
+  stroke-width: 4;
+}
+.pupils {
+  fill: #43200f;
+}
+.glint {
+  fill: var(--white);
+}
+.nose {
+  fill: #f3b0a8;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .light {
+    transition: stroke-dashoffset 0.3s linear;
+  }
+  [data-mood='busy'] .pupils {
+    animation: look 2.4s ease-in-out infinite;
+  }
+}
+@keyframes look {
+  0%,
+  20%,
+  100% {
+    transform: none;
+  }
+  50%,
+  70% {
+    transform: translateX(-24px);
+  }
+}
+
+.help {
+  display: grid;
+  grid-template-columns: minmax(200px, 420px) minmax(0, 1fr);
+  gap: 20px clamp(32px, 6vw, 88px);
+  padding-block: 48px;
+  border-top: 1px solid var(--line);
+}
+.help h2 {
+  font-size: 23px;
+}
+details {
+  border-bottom: 1px solid var(--line);
+}
+summary {
+  padding-block: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+details p {
+  max-width: 42em;
+  padding-bottom: 16px;
+  color: var(--soft);
+}
+details .plain {
+  margin-block: 14px 18px;
+}
+code,
+pre {
+  font:
+    14px/1.5 ui-monospace,
+    Menlo,
+    Consolas,
+    monospace;
+}
+code {
+  color: var(--ink);
+  user-select: all;
+}
+pre {
+  max-height: 260px;
+  margin: 0;
+  padding: 14px 16px;
+  overflow: auto;
+  border-radius: 12px;
+  background: var(--white);
+  white-space: pre-wrap;
+}
+
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 28px;
+  padding-block: 28px 40px;
+  border-top: 1px solid var(--line);
+  color: var(--soft);
+  font-size: 14px;
+}
+
+@media (max-width: 820px) {
+  main,
+  .help {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .display {
+    max-width: 220px;
+  }
+  .step {
+    min-height: 0;
+  }
+}

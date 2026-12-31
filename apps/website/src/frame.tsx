@@ -86,6 +86,8 @@ export function Footer() {
         <p className="foot-who">
           YEEVORM BV
           <a href="mailto:info@yeevorm.com">info@yeevorm.com</a>
+          {/* A page of its own, not a route of this one. */}
+          <a href="/install">安装圆屏固件 · Install firmware</a>
         </p>
       </div>
     </footer>
