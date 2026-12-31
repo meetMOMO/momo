@@ -14,19 +14,20 @@ export default function Settings() {
   const name = app.account?.user.replace(/^local:/, '') ?? '';
   const { data, error, reload } = useLoaded<Channels>('/channels');
   const work = useWork();
+  // Without an answer the page shows what holds for every account.
+  const know = useCallback(() => void knowAccount().catch(() => {}), []);
   const [permission, setPermission] = useState<Awaited<ReturnType<typeof microphone.state>>>();
   // Looked at again on the way back from the system's own settings.
   useInFront(
     useCallback(() => {
       const look = () => {
         void microphone.state().then(setPermission);
-        // Without an answer the page shows what holds for every account.
-        void knowAccount().catch(() => {});
+        know();
       };
       look();
       const listener = AppState.addEventListener('change', state => state === 'active' && look());
       return () => listener.remove();
-    }, [])
+    }, [know])
   );
   const available = data?.available;
   return (
@@ -44,7 +45,16 @@ export default function Settings() {
         <Button kind="plain" label={protection.entry} onPress={() => router.push('/settings/help')} />
       </Card>
       <Card>
-        <Problem error={error ?? work.error} retry={error && reload} />
+        <Problem
+          error={error ?? work.error}
+          retry={
+            error &&
+            (() => {
+              void reload();
+              know();
+            })
+          }
+        />
         {!data && !error && <Waiting />}
         {available?.speech && (
           <Toggle

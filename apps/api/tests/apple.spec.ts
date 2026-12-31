@@ -23,10 +23,13 @@ const denied = (work: Promise<unknown>, status = 401) => expect(work).rejects.to
 
 test('615.2 · Apple 签的、给这个 App 的、刚刚签的才算数', async () => {
   // The library that checks signatures and the end time reads the real clock.
-  const { apple, clock, whoIs } = site(Date.now());
+  // This process has been running for longer than a statement lasts, so that its age is what counts.
+  const { apple, clock, whoIs } = site(Date.now() - 12 * 60_000);
+  clock.now += 12 * 60_000;
   const nonce = nonceOf();
   await expect(whoIs(await apple.statement('person-1', nonce))).resolves.toBe('person-1');
   const at = Math.floor(clock.now / 1000);
+  await expect(whoIs(await apple.statement('person-1', nonce, { iat: at - 9 * 60 }))).resolves.toBe('person-1');
   for (const change of [
     { iss: 'https://example.com' },
     { aud: 'com.example.other' },
