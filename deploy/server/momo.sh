@@ -20,6 +20,8 @@ usage='用法：./momo.sh <命令>
   deletion finish <编号>
                      结束一次删除的备份步骤。还有删除以前的备份时不执行
   status             看版本、程序、数据库和备份的状态
+  alerts pause <分钟|off>
+                     维护以前先暂停故障通知，最多 1440 分钟，到时间自己恢复。off 是现在就恢复
   account <账号名>   开一个账号，口令只显示一次
   signup <open|close|status>
                      打开或关闭邀请注册。条件没满足时不会打开，并说明是哪一条
@@ -273,7 +275,8 @@ start() {
   mkdir -p evidence
   chmod 755 duty evidence
   [ -n "$(setting MOMO_OFFSITE)" ] || rm -f evidence/offsite.json
-  for name in duty/oncall.json evidence/409.json evidence/offsite.json; do [ ! -f $name ] || chmod 644 $name; done
+  for name in duty/oncall.json evidence/409.json evidence/offsite.json evidence/pause.json; do [ ! -f $name ] || chmod 644 $name; done
+  tell_backup || true
   names=$(programs "$1")
   # After a restore the page waits for `reopen`.
   [ ! -f state/closed ] || names=${names% web}
@@ -437,6 +440,30 @@ secrets() {
 }
 random() { od -An -v -N 32 -t x1 /dev/urandom | tr -d ' \n'; }
 
+# The console reads this one (MOMO-US-412). Nobody has to remember to turn the notices on again.
+pause_alerts() {
+  mkdir -p evidence
+  chmod 755 evidence
+  if [ "$1" = off ]; then
+    rm -f evidence/pause.json
+  else
+    printf '{ "until": %s }\n' "$(($(clock) + $1 * 60))" >evidence/pause.partial
+    chmod 644 evidence/pause.partial
+    mv evidence/pause.partial evidence/pause.json
+  fi
+  alerts_status
+}
+alerts_status() {
+  local until
+  until=$(tr -dc 0-9 2>/dev/null <evidence/pause.json || true)
+  if [ -z "$(setting MOMO_ADMIN_NOTIFY_URL)" ]; then
+    say '故障通知：没有填值班群的地址，不会发'
+  elif [ "${until:-0}" -gt "$(clock)" ]; then
+    say "故障通知：暂停到 $(shown "$until")，到时间自己恢复"
+  else
+    say '故障通知：开'
+  fi
+}
 status() {
   local now last
   now=$(saved current)
@@ -458,6 +485,7 @@ status() {
   last=$(find backups -name '*.momo' 2>/dev/null | sort | tail -n 1)
   say "最近的备份：${last:-没有}"
   backup_status
+  alerts_status
   say "试听录音：$(find samples -name '*.wav' 2>/dev/null | wc -l | tr -d ' ') 段，在 samples 目录"
   say "磁盘剩余：$(df -h . | awk 'NR == 2 { print $4 }')"
   # From the proxy to the API, the way a visitor's request goes.
@@ -639,11 +667,11 @@ $problems"
 command=${1:-}
 [ $# -eq 0 ] || shift
 case $command:$# in
-  secrets:0 | backup:[012] | restore:[12] | reopen:[01] | deletion:[12] | rollback:0 | status:0 | models:1 | voice:1 | deploy:1 | account:1 | app:2 | signup:1 | invite:2 | uninvite:1 | operator:[123] | debug:1 | launch-check:0 | logs:0 | logs:1) need_env ;;
+  secrets:0 | backup:[012] | restore:[12] | reopen:[01] | deletion:[12] | rollback:0 | status:0 | models:1 | voice:1 | deploy:1 | account:1 | app:2 | signup:1 | invite:2 | uninvite:1 | operator:[123] | debug:1 | launch-check:0 | alerts:2 | logs:0 | logs:1) need_env ;;
   *) fail "$usage" ;;
 esac
-[ "$command" = secrets ] || need_docker
-case $command in secrets | deploy | models | voice) ;; *) need_version ;; esac
+case $command in secrets | alerts) ;; *) need_docker ;; esac
+case $command in secrets | deploy | models | voice | alerts) ;; *) need_version ;; esac
 case $command:${1:-} in
   backup:register | backup:list | deletion:list) mkdir -p state backups ;;
   backup:daily)
@@ -698,6 +726,11 @@ case $command in
     esac
     ;;
   status) status ;;
+  alerts)
+    [ "$1" = pause ] || fail "$usage"
+    [[ $2 =~ ^(off|[1-9][0-9]{0,3})$ ]] && { [ "$2" = off ] || [ "$2" -le 1440 ]; } || fail '分钟填 1 到 1440，马上恢复写 off。'
+    pause_alerts "$2"
+    ;;
   account) dc "$(saved current)" exec -T api node apps/api/dist/accounts.js create "$1" </dev/null ;;
   app)
     [[ $1 =~ ^(ios|android)$ && $2 =~ ^[0-9]{1,4}(\.[0-9]{1,4}){2}$ ]] || fail "$usage"
