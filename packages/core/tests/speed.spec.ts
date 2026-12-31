@@ -67,11 +67,20 @@ test('引号 · 很多左引号没有配对', () => {
     inTime(() => fewerQuestionsNow(long('我', mark, 'x', 100_000)));
   }
 });
+test('名字 · 「记住」后面跟着很多空格', () => {
+  for (const space of [' ', '\t']) inTime(() => proposals(long('记住', space, '1', 100_000), now));
+});
+// A line break that the rules do not split at ends the match late. The time grew with the cube of the length.
+test('喜欢的颜色 · 很多空格后面跟着少见的换行符', () => {
+  for (const start of ['我喜欢', '记住我喜欢', '我最喜欢的颜色是'])
+    for (const end of ['x\ry', 'x\u2028y']) inTime(() => proposals(long(start, ' ', end, 20_000), now));
+});
 test('计算题 · 算式后面跟着很多空格', () => {
   for (const space of [' ', '\t']) inTime(() => ruleIntent(long('一加二', space, 'x', 100_000)));
 });
 
 test('超时的规则会报错，不会让测试停在那里', () => {
-  const slow = () => /^(?:a|aa)+$/.test('a'.repeat(100) + 'b');
+  // Searched again from every character, so this takes seconds. The limit has to end a match that is still running.
+  const slow = () => /a+b/.test('a'.repeat(200_000));
   expect(() => runInNewContext('slow()', { slow }, { timeout: 50 })).toThrow(/timed out/);
 });

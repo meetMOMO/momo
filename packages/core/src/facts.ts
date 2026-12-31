@@ -122,7 +122,7 @@ function declaredName(input: string) {
   if (short) return short;
   const text = /叫我|称呼我/.test(input) ? input.replace(permission, '') : input;
   const match = text.match(
-    /^(?:(?:请|帮我)?记住\s*:?\s*)?(?:我(?:现在|改)?叫|我(?:的)?(?:名字|姓名|昵称)(?:是|叫做?)|(?:以后|现在|你以后|你们?(?:以后)?(?:可以|就))?(?:就)?(?:请)?(?:叫我|称呼我)|请以后叫我|my name is(?=\s))\s*(?::\s*)?([\p{Script=Han}a-zA-Z]{1,12}|[a-zA-Z]{1,12}(?:[ '-][a-zA-Z]{1,12}){1,2})\.?$/iu
+    /^(?:(?:请|帮我)?记住\s*(?::\s*)?)?(?:我(?:现在|改)?叫|我(?:的)?(?:名字|姓名|昵称)(?:是|叫做?)|(?:以后|现在|你以后|你们?(?:以后)?(?:可以|就))?(?:就)?(?:请)?(?:叫我|称呼我)|请以后叫我|my name is(?=\s))\s*(?::\s*)?([\p{Script=Han}a-zA-Z]{1,12}|[a-zA-Z]{1,12}(?:[ '-][a-zA-Z]{1,12}){1,2})\.?$/iu
   );
   const name = match?.[1];
   if (!name || name.length > 24) return;
