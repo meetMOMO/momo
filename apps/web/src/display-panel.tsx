@@ -53,14 +53,16 @@ export function DisplayPanel({
   useEffect(() => void check(), []);
   const found = useRef<BluetoothDevice>(undefined);
   const choosing = useRef(false);
-  const connect = () => void setup.connect(() => wireTo(found.current!));
+  const connect = () => {
+    setBluetooth('on');
+    void setup.connect(() => wireTo(found.current!));
+  };
   async function search() {
     if (choosing.current) return;
     choosing.current = true;
     try {
       const device = await chooseDisplay();
       if (!device) return void check();
-      setBluetooth('on');
       found.current = device;
       connect();
     } catch {
@@ -126,7 +128,7 @@ export function DisplayPanel({
           </section>
         ) : view.step === 'failed' ? (
           <section className="display-part">
-            <Problem>{problem}</Problem>
+            <Problem>{bluetooth === 'blocked' ? text.blocked : problem}</Problem>
             <div className="login-actions">
               <button type="button" className="btn primary" ref={takeFocus} onClick={connect}>
                 {text.again}
@@ -217,6 +219,8 @@ function Digits({
     return () => clearInterval(clock);
   }, []);
   const checking = view.task === 'code';
+  // Nobody can look at the display and try again once the time is over.
+  const late = !left && view.problem === 'code';
   useEffect(() => {
     if (!checking) (left ? input : again).current?.focus();
   }, [checking]);
@@ -246,9 +250,9 @@ function Digits({
       </label>
       <div>
         {left > 0 && <small role="timer">{text.code.left(left)}</small>}
-        <p role="status">{checking ? text.code.checking : left || problem ? '' : text.code.expired}</p>
+        <p role="status">{checking ? text.code.checking : left || (problem && !late) ? '' : text.code.expired}</p>
       </div>
-      <Problem>{problem}</Problem>
+      <Problem>{late ? undefined : problem}</Problem>
       <div className="login-actions">
         <button className="btn primary" disabled={checking || !left}>
           {text.code.submit}

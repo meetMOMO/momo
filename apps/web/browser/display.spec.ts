@@ -178,7 +178,9 @@ test('627.3 · 新圆屏：输数字、绑定、配 Wi-Fi、装上脸，后面�
   const shown = (await digits(page))!;
   await field.fill(shown === '000000' ? '000001' : '000000');
   await field.press('Enter');
-  await expect(panel.getByRole('alert')).toHaveText('数字不对，请看着圆屏再输一次。');
+  await expect(panel.getByRole('alert')).toHaveText(
+    '数字不对，请看着圆屏再输一次。圆屏上已经没有数字的话，过一会儿再让它显示新的。'
+  );
   await expect(field).toBeFocused();
   await field.fill(shown);
   await field.press('Enter');
@@ -327,11 +329,9 @@ test('627.3 · 圆屏收起了数字就要新的；错到第三次说明要等',
   await expect(panel.getByRole('timer')).toHaveCount(0);
   await again.click();
   await expect(field).toBeFocused();
-  for (const said of [
-    '数字不对，请看着圆屏再输一次。',
-    '数字不对，请看着圆屏再输一次。',
-    '错了太多次，圆屏暂时不再显示数字。请过几分钟再试。'
-  ]) {
+  // The display hides its digits with the third one, and says so to the fourth.
+  const wrong = displayCopy['zh-CN'].problems.code;
+  for (const said of [wrong, wrong, wrong, '错了太多次，圆屏暂时不再显示数字。请过几分钟再试。']) {
     await field.fill((await digits(page)) === '000000' ? '000001' : '000000');
     await field.press('Enter');
     await expect(field).toHaveJSProperty('readOnly', false);
@@ -346,8 +346,13 @@ test('627.3 · 数字过期后能要新的', async ({ page }) => {
   await panel.getByRole('button', { name: '搜索圆屏' }).click();
   await expect(panel.getByRole('timer')).toBeVisible();
   const before = await digits(page);
+  // Also after a wrong try, which nobody can repeat now.
+  await panel.getByLabel('六位数字').fill(before === '000000' ? '000001' : '000000');
+  await panel.getByRole('button', { name: '确认' }).click();
+  await expect(panel.getByRole('alert')).toHaveText(displayCopy['zh-CN'].problems.code);
   await page.clock.runFor(61_000);
   await expect(panel.getByRole('status')).toHaveText('这组数字过期了。');
+  await expect(panel.getByRole('alert')).toHaveCount(0);
   await expect(panel.getByRole('button', { name: '确认' })).toBeDisabled();
   await panel.getByRole('button', { name: '显示新的数字' }).click();
   await expect(panel.getByRole('timer')).toBeVisible();
@@ -439,6 +444,20 @@ test('627.1 · 浏览器没有蓝牙也能打开，说明该用什么；不让�
   await off.panel.getByRole('button', { name: '搜索圆屏' }).click();
   await expect(off.panel.getByRole('alert')).toHaveText(refused);
   await expect(off.panel.getByRole('button', { name: '搜索圆屏' })).toBeVisible();
+
+  // Also after a connection that ended. Connecting again says what is wrong then.
+  await page.evaluate(() => void (window.bluetooth.choice = 'display'));
+  await off.panel.getByRole('button', { name: '搜索圆屏' }).click();
+  await expect(off.panel.getByLabel('六位数字')).toBeVisible();
+  await page.evaluate(() => window.display.unplug());
+  const ended = '和圆屏的连接断了。请靠近一点，再连一次。';
+  await expect(off.panel.getByRole('alert')).toHaveText(ended);
+  await page.evaluate(() => void (window.bluetooth.choice = 'refused'));
+  await off.panel.getByRole('button', { name: '搜索圆屏' }).click();
+  await expect(off.panel.getByRole('alert')).toHaveText(refused);
+  await page.evaluate(() => void (window.bluetooth.reachable = false));
+  await off.panel.getByRole('button', { name: '再连一次' }).click();
+  await expect(off.panel.getByRole('alert')).toHaveText(ended);
 });
 
 for (const language of ['zh-CN', 'en'] as const)

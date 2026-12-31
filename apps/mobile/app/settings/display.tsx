@@ -136,6 +136,8 @@ function Code({ view }: { view: SetupView }) {
   const [digits, setDigits] = useState('');
   const [checking, setChecking] = useState(false);
   const left = useLeft(view.until);
+  // Nobody can look at the display and try again once the time is over.
+  const problem = !left && view.problem === 'code' ? undefined : view.problem;
   function submit() {
     setChecking(true);
     // The arithmetic keeps JavaScript busy for a moment. The page has to say so first.
@@ -152,9 +154,9 @@ function Code({ view }: { view: SetupView }) {
     <Card>
       <Words kind="heading">{text.code.title}</Words>
       <Words>{text.code.text}</Words>
-      {view.problem && !checking && <Words kind="danger">{sentence(view.problem)}</Words>}
+      {problem && !checking && <Words kind="danger">{sentence(problem)}</Words>}
       {!left && !checking ? (
-        !view.problem && <Words accessibilityLiveRegion="polite">{text.code.expired}</Words>
+        !problem && <Words accessibilityLiveRegion="polite">{text.code.expired}</Words>
       ) : (
         <>
           <Field
