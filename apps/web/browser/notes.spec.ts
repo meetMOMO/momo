@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { toast } from './overlays.ts';
 
 // MOMO-US-115 in the browser, with a mocked chat API: from the reply that says what was kept to that entry on the memory
 // page, rewording it, being told why a rewording was refused, and forgetting it. What the server keeps and gives to the
@@ -11,6 +12,8 @@ async function mock(page: Page) {
     candidates: [] as any[],
     refuse: undefined as string | undefined,
     down: false,
+    // How many times the export is asked for before it is there, and how often it was.
+    ...{ ready: Infinity, asked: 0, exports: 0, gone: false },
     requests: [] as { path: string; body: any }[],
     replies: [] as any[]
   };
@@ -34,6 +37,14 @@ async function mock(page: Page) {
     if (path === '/channels')
       return json({ user: 'synthetic-a', available: { input: false, greeting: false, speech: false } });
     if (path === '/memory' && server.down) return json({ error: 'unavailable' }, 503);
+    if (path === '/exports') {
+      server.exports++;
+      return json({ id: 'e1' }, 201);
+    }
+    if (path === '/exports/e1') {
+      if (server.gone) return json({ error: 'unavailable' }, 404);
+      return ++server.asked < server.ready ? json({ status: 'pending' }, 202) : json({});
+    }
     if (path === '/memory')
       return json({
         enabled: true,
@@ -267,4 +278,31 @@ test('115.7 · 记忆有一次没读到，正在改写的那条和安排的新�
   await expect(unread).toHaveCount(0);
   await expect(words).toHaveValue('我周末常去公园');
   await expect(title).toHaveValue('陪妈妈看牙');
+});
+
+test('103.1 · 导出排队半分钟也等得到，等的时候别的照常能用，取不到就马上说', async ({ page }) => {
+  await page.clock.install();
+  const server = await mock(page);
+  server.ready = 30;
+  await page.goto('/chat/c1');
+  const create = panel(page).getByRole('button', { name: '创建导出' });
+  await create.click();
+  await expect(panel(page).getByRole('status')).toHaveText('正在准备，通常要几秒到一分钟…');
+  await expect(create).toBeDisabled();
+  await expect(panel(page).getByRole('button', { name: '删除全部数据' })).toBeEnabled();
+  while (server.asked < server.ready) {
+    const { asked } = server;
+    await page.clock.fastForward(1000);
+    await expect.poll(() => server.asked).toBeGreaterThan(asked);
+  }
+  const link = panel(page).getByRole('link', { name: /下载 JSON/ });
+  await expect(link).toHaveAttribute('href', '/api/chat/exports/e1');
+  await expect(panel(page).getByRole('status')).toHaveCount(0);
+  await expect(toast(page)).toHaveCount(0);
+  expect(server.exports).toBe(1);
+
+  server.gone = true;
+  await create.click();
+  await expect(toast(page, '未能确认操作结果')).toBeVisible();
+  await expect(create).toBeEnabled();
 });

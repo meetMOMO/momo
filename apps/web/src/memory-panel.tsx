@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Download, RefreshCw, Trash2, X } from 'lucide-react';
 import { api, chatApi, chatPath, RequestError } from './chat-api';
 import { memoryCopy } from '@meetmomo/momo-wording';
@@ -138,6 +138,14 @@ export function MemoryPanel({
   const [busy, setBusy] = useState(false);
   const [revision, reload] = useState(0);
   const [file, setFile] = useState<string>();
+  const [exporting, setExporting] = useState(false);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const [voices, setVoices] = useState<Awaited<ReturnType<typeof speakerSummary>>>();
   const [reviewVoices, setReviewVoices] = useState(false);
   useEffect(() => {
@@ -252,20 +260,24 @@ export function MemoryPanel({
         deleted({ ...result, user }, { key: plan.key, ...(plan.item ? { item: plan.item } : {}) });
       });
   }
-  function requestExport() {
-    void act(async () => {
+  // The server makes one file at a time, after what is already waiting there. The phone waits as long (MOMO-US-613).
+  async function requestExport() {
+    setExporting(true);
+    try {
       const { id } = await api<{ id: string }>('/exports', 'POST');
-      for (let count = 0; count < 20; count++) {
+      for (const end = Date.now() + 90_000; Date.now() < end;) {
         const res = await fetch(`${chatApi}/exports/${id}`, { cache: 'no-store' });
-        if (res.status === 200) {
-          setFile(id);
-          return;
-        }
+        if (!mounted.current) return;
+        if (res.status === 200) return setFile(id);
         if (res.status !== 202) break;
-        await new Promise(resolve => setTimeout(resolve, 350));
+        await new Promise(resolve => setTimeout(resolve, 1000));
       }
       throw new Error('export not ready');
-    });
+    } catch {
+      if (mounted.current) notify.failed(text.errors.operationUnknown);
+    } finally {
+      setExporting(false);
+    }
   }
   return (
     <section className="memory-panel" lang={language} aria-labelledby="memory-title">
@@ -412,7 +424,7 @@ export function MemoryPanel({
           {settings.enabled && settings.facts.length > 0 && <p>{text.correctionHint}</p>}
           <h3>{text.manageData}</h3>
           <div className="memory-data-actions">
-            <button className="btn secondary" onClick={requestExport}>
+            <button className="btn secondary" disabled={exporting} onClick={() => void requestExport()}>
               <Download size={16} />
               {text.createExport}
             </button>
@@ -421,6 +433,7 @@ export function MemoryPanel({
               {text.deleteAll}
             </button>
           </div>
+          {exporting && <p role="status">{text.exportWait}</p>}
           {file && (
             <a className="memory-download" href={`${chatApi}/exports/${file}`} download>
               {text.downloadExport}

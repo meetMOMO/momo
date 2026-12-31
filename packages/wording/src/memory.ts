@@ -74,6 +74,7 @@ export const memoryCopy = {
     forget: (name: string) => `忘记${name}`,
     correctionHint: '要更正记录，可以在聊天里直接说，例如「我搬到杭州了」或「说错了，面试是下周日」。',
     createExport: '创建导出',
+    exportWait: '正在准备，通常要几秒到一分钟…',
     downloadExport: '下载 JSON · 24 小时内有效',
     deleteAll: '删除全部数据',
     confirmDelete: (name: string) => `确认删除${name}？`,
@@ -187,6 +188,7 @@ export const memoryCopy = {
     correctionHint:
       'To correct a record, just say so in chat, such as “I moved to Hangzhou” or “I got it wrong, the interview is next Sunday.”',
     createExport: 'Create export',
+    exportWait: 'Preparing. This usually takes between a few seconds and a minute…',
     downloadExport: 'Download JSON · valid for 24 hours',
     deleteAll: 'Delete all data',
     confirmDelete: (name: string) => `Confirm deleting ${name}?`,
