@@ -12,7 +12,11 @@ test.each([
   ['今天调试 `const x = "reply in English"`', 'zh-CN'],
   ['OK', 'zh-CN'],
   ['Hello!', 'en'],
-  ['英文怎么说？', 'zh-CN']
+  ['英文怎么说？', 'zh-CN'],
+  // An unclosed quote is not a quotation. What stands after it still counts, and one that did close still does not.
+  ['“我读到了，请用英文回答', 'en'],
+  ['「请用英文回答」他说「好', 'zh-CN'],
+  ['他说“请用「英文」回答', 'zh-CN']
 ])('007.1 · 根据本轮请求和正文选择语言 %s', (input, language) => expect(replyLanguage(input)).toBe(language));
 
 test('007.1 · 短回应跟随获准的上文，正文可以切回另一种语言', () => {

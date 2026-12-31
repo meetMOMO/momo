@@ -65,6 +65,21 @@ private func signIn(_ code: String, _ user: String = "local:xiaoyu", at server: 
     #expect(session.conversation("c") !== before)
   }
 
+  @Test(arguments: ["/conversations", "/channels"])
+  func `609.5 · 换账号时，前一个人的会话列表和服务说明来晚了：不显示，后来的人的还在`(path: String) async throws {
+    let (server, _, session) = try await watch(signedIn: true)
+    await server.delay(path)
+    let late = Task { try await session.reload() }
+    while await !server.holds { try await Task.sleep(for: .milliseconds(5)) }
+    await server.give("one", "local:laowang")
+    #expect(await session.run(signIn("one", "local:laowang"))["problem"] == nil)
+    try await session.reload()
+    await server.arrive()
+    try await late.value
+    #expect(session.account?.conversations.map(\.id) == ["of-local:laowang"])
+    #expect(session.channels?.available.replyService == "for local:laowang")
+  }
+
   @Test func `609.5 · 换账号没成功：原来的登录还在`() async throws {
     let (server, _, session) = try await watch(signedIn: true)
     #expect(await session.run(signIn("gone", "local:laowang"))["problem"] == "handoff_refused")

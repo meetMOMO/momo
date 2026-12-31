@@ -28,6 +28,8 @@ class Call(private val context: Context, private val tell: (event: String, packe
   private var running = false
   private var paused = false
   private var modeBefore = AudioManager.MODE_NORMAL
+  // Whether the link to a Bluetooth headset was asked for. Only before Android 12.
+  private var linked = false
   @Volatile private var ear: Ear? = null
   @Volatile private var mouth: Mouth? = null
 
@@ -110,6 +112,12 @@ class Call(private val context: Context, private val tell: (event: String, packe
     ear = null
     mouth?.close()
     mouth = null
+    // Newer systems are told in `stop`. Older ones keep the link and the loudspeaker on, even in their normal mode.
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+      link(false)
+      @Suppress("DEPRECATION")
+      audio.isSpeakerphoneOn = false
+    }
   }
 
   private fun interrupt() {
@@ -133,8 +141,16 @@ class Call(private val context: Context, private val tell: (event: String, packe
     audio.isSpeakerphoneOn = !headphones
     val bluetooth = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
       .any { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
-    @Suppress("DEPRECATION")
-    if (bluetooth) audio.startBluetoothSco() else audio.stopBluetoothSco()
+    link(bluetooth)
+  }
+
+  // Android 10 counts how often the link was asked for, and ends it only after as many stops. `route` runs several times
+  // in a call.
+  @Suppress("DEPRECATION")
+  private fun link(on: Boolean) {
+    if (on == linked) return
+    linked = on
+    if (on) audio.startBluetoothSco() else audio.stopBluetoothSco()
   }
 
   private companion object {

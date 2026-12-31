@@ -20,6 +20,8 @@ struct Draft: Codable, Equatable, Sendable {
 public final class Conversation {
   public let id: String
   public private(set) var replies: [Reply] = []
+  /// The ones that just came, after all from before were read. Each page that is read says it anew.
+  public private(set) var arrived: [Reply] = []
   public private(set) var pending: [Pending] = []
   /// Unknown until the first answer. When it changes something was deleted, and nothing that is shown may stay.
   public private(set) var dataVersion: Int?
@@ -46,6 +48,8 @@ public final class Conversation {
   private let vault: any Vault
   private var draft: Draft
   private var cursor = 0
+  /// Whether everything from before is here.
+  private var whole = false
   private var reading: Task<Void, Never>?
   private var again = false
 
@@ -82,15 +86,18 @@ public final class Conversation {
   private func readPage() async throws {
     let page: History = try await client.call("GET", "/conversations/\(id)/turns?after=\(cursor)")
     if let dataVersion, dataVersion != page.dataVersion {
-      cursor = 0
-      (replies, pending) = ([], [])
+      (cursor, whole) = (0, false)
+      (replies, arrived, pending) = ([], [], [])
       self.dataVersion = page.dataVersion
       again = true
       return
     }
     cursor = page.cursor
     let known = Set(replies.map(\.reply_id))
-    replies += page.replies.filter { !known.contains($0.reply_id) }
+    let fresh = page.replies.filter { !known.contains($0.reply_id) }
+    replies += fresh
+    arrived = whole ? fresh : []
+    whole = !page.more
     pending = page.pending
     dataVersion = page.dataVersion
     online = true
@@ -117,7 +124,7 @@ public final class Conversation {
     guard let failure = Failure.told(error) else { return }
     switch failure.code {
     case "not_found":
-      (replies, pending, removed) = ([], [], true)
+      (replies, arrived, pending, removed) = ([], [], [], true)
       keep { $0.text = "" }
     case "offline": online = false
     default: problem = failure

@@ -499,11 +499,11 @@
 | [MOMO-US-412 AC#6](stories/server/MOMO-US-412-fault-alerts.md#验收标准) | 状态页写明通知没有送到。地址恢复后补发一次，不刷屏 | ✅ |
 | [MOMO-US-412 AC#7](stories/server/MOMO-US-412-fault-alerts.md#验收标准) | 10 分钟内（暂定）值班群收到通知 | ⚠️ |
 | [MOMO-US-412 AC#8](stories/server/MOMO-US-412-fault-alerts.md#验收标准) | 这段时间不发，到时间自动恢复，不用人记得打开 | ⚠️ |
-| [MOMO-US-413 AC#1](stories/server/MOMO-US-413-secret-care.md#验收标准) | 检查失败，写明哪个文件哪一行，日志里不显示密钥本身 | ⬜（须签字） |
-| [MOMO-US-413 AC#2](stories/server/MOMO-US-413-secret-care.md#验收标准) | 通过。放行的每一处都写了原因，新加的示例要么用明显的假值，要么也写原因 | ⬜ |
-| [MOMO-US-413 AC#3](stories/server/MOMO-US-413-secret-care.md#验收标准) | 新备份和服务器外的删除登记都用新密钥，旧密钥打不开。屏幕上不显示密钥，并提醒把新旧两把分别存好，更换以前的备份仍要用旧的打开 | ⬜（须签字） |
-| [MOMO-US-413 AC#4](stories/server/MOMO-US-413-secret-care.md#验收标准) | 每个测试账号换成不同的随机口令，旧口令和旧恢复码都登不进，已有的登录全部断开。受邀和自己注册的账号不受影响 | ⬜（须签字） |
-| [MOMO-US-413 AC#5](stories/server/MOMO-US-413-secret-care.md#验收标准) | 不会留下打不开的备份，也不会有账号两把口令都登不进。再运行一次就能换完 | ⬜（须签字） |
+| [MOMO-US-413 AC#1](stories/server/MOMO-US-413-secret-care.md#验收标准) | 检查失败，写明哪个文件哪一行，日志里不显示密钥本身 | ⚠️（须签字） |
+| [MOMO-US-413 AC#2](stories/server/MOMO-US-413-secret-care.md#验收标准) | 通过。放行的每一处都写了原因，新加的示例要么用明显的假值，要么也写原因 | ⚠️ |
+| [MOMO-US-413 AC#3](stories/server/MOMO-US-413-secret-care.md#验收标准) | 新备份和服务器外的删除登记都用新密钥，旧密钥打不开。屏幕上不显示密钥，并提醒把新旧两把分别存好，更换以前的备份仍要用旧的打开 | ⚠️（须签字） |
+| [MOMO-US-413 AC#4](stories/server/MOMO-US-413-secret-care.md#验收标准) | 每个测试账号换成不同的随机口令，旧口令和旧恢复码都登不进，已有的登录全部断开。受邀和自己注册的账号不受影响 | ⚠️（须签字） |
+| [MOMO-US-413 AC#5](stories/server/MOMO-US-413-secret-care.md#验收标准) | 不会留下打不开的备份，也不会有账号两把口令都登不进。再运行一次就能换完 | ⚠️（须签字） |
 
 ## MOMO-EPIC-008
 
