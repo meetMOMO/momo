@@ -25,18 +25,18 @@ test('627.1 · 部署配置放行蓝牙，也不挡住打开时才加载的圆�
   const blocked: string[] = [];
   page.on('console', message => message.text().includes('Content Security Policy') && blocked.push(message.text()));
   await page.goto('/');
-  // Only Chromium has Web Bluetooth, and only it can be asked.
+  expect(header('Permissions-Policy')).toContain('bluetooth=(self)');
+  // Only Chromium can be asked what holds. On Linux it has no Web Bluetooth and does not know the name.
   if (browserName === 'chromium') {
-    const allowed = (feature: string) =>
-      page.evaluate(
-        feature =>
-          (
-            document as unknown as { featurePolicy: { allowsFeature(name: string): boolean } }
-          ).featurePolicy.allowsFeature(feature),
-        feature
+    const allowed = await page.evaluate(() => {
+      const { featurePolicy } = document as unknown as {
+        featurePolicy: { features(): string[]; allowsFeature(name: string): boolean };
+      };
+      return ['bluetooth', 'camera'].map(
+        name => featurePolicy.features().includes(name) && featurePolicy.allowsFeature(name)
       );
-    expect(await allowed('bluetooth')).toBe(true);
-    expect(await allowed('camera')).toBe(false);
+    });
+    expect(allowed).toEqual([await page.evaluate(() => 'bluetooth' in navigator), false]);
   }
   await page.getByRole('button', { name: '设备与登录' }).click();
   await page.getByRole('button', { name: '用蓝牙设置圆屏' }).click();
