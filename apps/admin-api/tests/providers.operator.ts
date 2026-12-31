@@ -269,7 +269,7 @@ test('511、512 · 没试成功、没填全不能启用；试一句不含用户�
   await refused(`/providers/${id}/remove`, { reason }, 'in_use');
 
   other.got.length = 0;
-  await ok(`/providers/${id}/disable`, { reason });
+  await ok(`/providers/${id}/disable`, { reason }, 200);
   const { kind } = await chat(someone, '停用以后的话');
   assert.equal(kind, 'safe');
   assert.equal(other.got.length + own.got.length, 0);
@@ -484,6 +484,10 @@ test('414.6 · 求助电话和服务器自己的不同：打电话、绑定和�
   assert.equal(device.sound.length, 0);
 });
 
+// 收到的通知里从哪家换到哪家。
+const switches = (messages: string[]) =>
+  messages.map(body => /原来：(.*)\n现在：(.*)/.exec(JSON.parse(body).content.text)!.slice(1));
+
 test('512.1、512.5 · 换回复模型和退回都通知值班群，不写原因；没有送到也照样换，并说清楚', async t => {
   const [own, first, second] = [await company(t, '自己'), await company(t, '甲'), await company(t, '乙')];
   const { messages, state, url } = await group(t);
@@ -506,23 +510,23 @@ test('512.1、512.5 · 换回复模型和退回都通知值班群，不写原因
   assert.deepEqual(await change([a], [b]), [true, '甲的回复。']);
   assert.deepEqual(await change(null, [a]), [true, '自己的回复。']);
   const file = '服务器 .env 里的设置';
-  assert.deepEqual(
-    messages.map(body => JSON.parse(body).content.text.replace(/时间：.*\d:\d\d:\d\d$/, '时间')),
+  const [one, other] = [`甲（${first.host}-model）`, `乙（${second.host}-model）`];
+  assert.deepEqual(switches(messages), [
+    [file, one],
+    [one, other],
+    [other, one],
+    [one, file]
+  ]);
+  assert.equal(
+    JSON.parse(messages[1]!).content.text.replace(/时间：.*\d:\d\d:\d\d$/, '时间'),
     [
-      [file, '甲'],
-      ['甲', '乙'],
-      ['乙', '甲'],
-      ['甲', file]
-    ].map(([from, to]) =>
-      [
-        'Momo 值班通知：换了回复模型',
-        '区域：中国大陆（CN）',
-        `原来：${from}`,
-        `现在：${to}`,
-        `操作人：${ops.who.name}`,
-        '时间'
-      ].join('\n')
-    )
+      'Momo 值班通知：换了回复模型',
+      '区域：中国大陆（CN）',
+      `原来：${one}`,
+      `现在：${other}`,
+      `操作人：${ops.who.name}`,
+      '时间'
+    ].join('\n')
   );
   const [noted] = (await audit('route_set')).filter(({ operator_name }) => operator_name === ops.who.name).slice(1);
   assert.deepEqual([noted.target, noted.reason], ['CN', why]);
@@ -541,6 +545,53 @@ test('512.1、512.5 · 换回复模型和退回都通知值班群，不写原因
   t.mock.method(AbortSignal, 'timeout', (ms: number) => timeout.call(AbortSignal, ms === 10_000 ? 200 : ms));
   assert.deepEqual(await change([b], [a]), [false, '乙的回复。']);
   assert.equal(messages.length, 2);
+});
+
+test('512.1 · 在用的那份改了型号再启用，或者停用，也通知；谁来回复没有变就不发', async t => {
+  const [own, first] = [await company(t, '自己'), await company(t, '甲')];
+  const { messages, url } = await group(t);
+  const send = groupSender({ kind: 'feishu', url });
+  const context = await setup(t, [own, first], { oncall: { send } });
+  const { ok, region, draft, attempt, add, route, person, chat } = context;
+  await ok('/regions', region('CN', { name: '中国大陆' }));
+  await ok('/regions', region('SG', { name: '新加坡', phone: '1767' }));
+  const id = await add(first);
+  await route('CN', 'reply', id);
+  await route('SG', 'reply', id);
+  const [model, nobody] = [`甲（${first.host}-model）`, '没有，暂时不能回复'];
+  assert.deepEqual(switches(messages), [
+    ['服务器 .env 里的设置', model],
+    [nobody, model]
+  ]);
+  const edit = async (settings: object) => {
+    await ok('/providers', { ...draft(first, { settings }), id, key: undefined }, 200);
+    assert.equal((await attempt(id)).result.ok, true);
+  };
+  messages.length = 0;
+  await edit({ model: 'next-model' });
+  assert.equal(messages.length, 0);
+  assert.deepEqual(await ok(`/providers/${id}/enable`, { reason }, 200), { told: true });
+  await chat(await person('CN'));
+  assert.equal(first.got.at(-1)!.body.model, 'next-model');
+  // 两个区域都用它，写在一条里。
+  assert.deepEqual(JSON.parse(messages[0]!).content.text.match(/区域：.*/g), [
+    '区域：中国大陆（CN）',
+    '区域：新加坡（SG）'
+  ]);
+
+  // 只改了资料，或者改的是没有在用的，还是原来那个在回复。
+  await edit({ model: 'next-model', retention: '30 天' });
+  await ok(`/providers/${id}/enable`, { reason });
+  await ok(`/providers/${await add(first, { name: '备用' })}/disable`, { reason });
+  assert.equal(messages.length, 1);
+
+  assert.deepEqual(await ok(`/providers/${id}/disable`, { reason }, 200), { told: true });
+  assert.deepEqual(await ok(`/providers/${id}/enable`, { reason }, 200), { told: true });
+  assert.deepEqual(switches(messages), [
+    [model, '甲（next-model）'],
+    ['甲（next-model）', nobody],
+    [nobody, '甲（next-model）']
+  ]);
 });
 
 test('512.1 · 没有填值班群也能换，会说没有通知到', async t => {
@@ -607,7 +658,7 @@ test('512、020 · 有真实用户以后，没评测的模型和别的公司都�
   assert.equal((await context.chat(await person('CN'))).reply, '甲的回复。');
 
   // 改公司不能靠先停用再改名绕过去。
-  await ok(`/providers/${a}/disable`, { reason });
+  await ok(`/providers/${a}/disable`, { reason }, 200);
   const renamed = context.draft(first, { settings: { company: '丙公司' } });
   await ok('/providers', { ...renamed, id: a, key: undefined }, 200);
   assert.equal((await context.attempt(a)).result.ok, true);
@@ -615,7 +666,7 @@ test('512、020 · 有真实用户以后，没评测的模型和别的公司都�
   const same = context.draft(first, { settings: { model: 'next-model' } });
   await ok('/providers', { ...same, id: a, key: undefined }, 200);
   assert.equal((await context.attempt(a)).result.ok, true);
-  await ok(`/providers/${a}/enable`, { reason });
+  await ok(`/providers/${a}/enable`, { reason }, 200);
 });
 
 test('404、512 · 自己注册的人和受邀的一样算真实用户，已经标成测试的账号不算', async t => {

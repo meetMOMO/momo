@@ -66,9 +66,10 @@ describe('504 · 通知内容', () => {
 
 describe('512 · 换了回复模型的通知', () => {
   it('512.1 · holds the region, both services, who did it, the time and the address', () => {
-    const change = { region: '中国大陆（CN）', from: '甲', to: '乙', who: 'ops1', at: new Date(start) };
+    const changes = [{ region: '中国大陆（CN）', from: '甲（m-1）', to: '乙（m-2）' }];
+    const change = { changes, who: 'ops1', at: new Date(start) };
     const lines = switchText(change, 'https://admin.example.com').split('\n');
-    expect(lines.slice(1, 5)).toEqual(['区域：中国大陆（CN）', '原来：甲', '现在：乙', '操作人：ops1']);
+    expect(lines.slice(1, 5)).toEqual(['区域：中国大陆（CN）', '原来：甲（m-1）', '现在：乙（m-2）', '操作人：ops1']);
     expect(lines[5]).toContain('10:00:00');
     expect(lines[6]).toBe('后台：https://admin.example.com/admin/providers');
     expect(switchText(change)).not.toContain('后台');

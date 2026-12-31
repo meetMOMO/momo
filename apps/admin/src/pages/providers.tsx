@@ -642,10 +642,16 @@ export function Providers() {
                 <Ask
                   {...steps[asking.kind]}
                   title={steps[asking.kind].title + asking.provider.name}
+                  said={undefined}
+                  done={switched(steps[asking.kind].said, close)}
                   danger={asking.kind !== 'enable'}
                   close={close}
                   errors={refusals}
-                  run={form => api(`/providers/${asking.provider.id}/${asking.kind}`, { reason: reasonIn(form) })}
+                  run={form =>
+                    api<{ told: boolean } | undefined>(`/providers/${asking.provider.id}/${asking.kind}`, {
+                      reason: reasonIn(form)
+                    })
+                  }
                 >
                   <Reason />
                 </Ask>

@@ -50,37 +50,41 @@ const provider = z.strictObject({
   reason
 });
 type Setup = {
-  server: { lock: string | null; hosts: string[] };
-  regions: { code: string; name: string }[];
+  server: { region: string | null; lock: string | null; hosts: string[] };
+  regions: { code: string; name: string; routes: { reply?: { providers: string[] } } }[];
   providers: { id: string; name: string; draft: Kept | null; live: Kept | null }[];
 };
-type Kept = { base_url: string; key_tail?: string };
+type Kept = { base_url: string; model?: string; key_tail?: string };
 const list = (ids: string[] | null) => ids && `{${ids.join(',')}}`;
 type Group = { send?: Send; origin?: string };
+// Who writes the replies in a region, the way the group reads it.
+function writer({ server, regions, providers }: Setup, place: string) {
+  const route = regions.find(({ code }) => code === place)?.routes.reply;
+  if (!route && place === server.region) return '服务器 .env 里的设置';
+  const found = providers.find(({ id }) => id === route?.providers[0]);
+  return found?.live ? `${found.name}（${found.live.model}）` : '没有，暂时不能回复';
+}
 
 export function providerRoutes(api: Hono<Signed>, ask: Asks, { send, origin }: Group = {}) {
-  // Whether the group knows about the new reply model (MOMO-US-512). The switch is done by now and holds either way, so
-  // nothing in here may fail the request.
-  async function tell(c: Context<Signed>, code: string, from: string[] | null, to: string[] | null) {
-    if (!send) return false;
+  // Makes a change and tells the group if somebody else writes the replies from now on (MOMO-US-512): another service,
+  // another model of the same one, or nobody. The change holds either way, so nothing after it may fail the request.
+  async function change(c: Context<Signed>, name: string, ...values: Parameters<Asks>[2][]) {
+    const before = await ask<Setup>(c, 'provider_setup');
+    await ask(c, name, ...values);
     const at = new Date();
     try {
-      const [{ regions, providers }, { name: who }] = await Promise.all([
-        ask<Setup>(c, 'provider_setup'),
-        ask<{ name: string }>(c, 'me')
-      ]);
-      const called = (ids: string[] | null) =>
-        ids?.map(id => providers.find(provider => provider.id === id)?.name ?? '已删除').join('、') ??
-        '服务器 .env 里的设置';
-      const region = `${regions.find(region => region.code === code)?.name}（${code}）`;
-      await send(
-        switchText({ region, from: called(from), to: called(to), who, at }, origin),
-        AbortSignal.timeout(10_000)
-      );
-      return true;
+      const now = await ask<Setup>(c, 'provider_setup');
+      const changes = now.regions
+        .map(({ code, name }) => ({ region: `${name}（${code}）`, from: writer(before, code), to: writer(now, code) }))
+        .filter(({ from, to }) => from !== to);
+      if (!changes.length) return c.body(null, 204);
+      if (!send) return c.json({ told: false });
+      const { name: who } = await ask<{ name: string }>(c, 'me');
+      await send(switchText({ changes, who, at }, origin), AbortSignal.timeout(10_000));
+      return c.json({ told: true });
     } catch (error) {
       logger.warn('switch_notice_not_delivered', { error: errorCode(error) });
-      return false;
+      return c.json({ told: false });
     }
   }
 
@@ -110,12 +114,15 @@ export function providerRoutes(api: Hono<Signed>, ask: Asks, { send, origin }: G
     const body = z
       .strictObject({ providers: z.array(uuid).max(5).nullable(), shown: z.array(uuid).max(5).nullable(), reason })
       .parse(await c.req.json());
-    const place = code.parse(c.req.param('code'));
-    const kind = step.parse(c.req.param('step'));
-    // Refused unless `shown` is what was in use until now.
-    await ask(c, 'set_route', place, kind, list(body.providers), list(body.shown), body.reason);
-    if (kind === 'reply') return c.json({ told: await tell(c, place, body.shown, body.providers) });
-    return c.body(null, 204);
+    return change(
+      c,
+      'set_route',
+      code.parse(c.req.param('code')),
+      step.parse(c.req.param('step')),
+      list(body.providers),
+      list(body.shown),
+      body.reason
+    );
   });
 
   api.post('/providers', async c => {
@@ -163,7 +170,6 @@ export function providerRoutes(api: Hono<Signed>, ask: Asks, { send, origin }: G
   }))
     api.post(`/providers/:id/${path}`, async c => {
       const { reason: why } = z.strictObject({ reason }).parse(await c.req.json());
-      await ask(c, name, uuid.parse(c.req.param('id')), why);
-      return c.body(null, 204);
+      return change(c, name, uuid.parse(c.req.param('id')), why);
     });
 }

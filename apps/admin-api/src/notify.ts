@@ -25,14 +25,12 @@ export function noticeText({ case: id, reason, at, duty }: Notice, origin?: stri
     ...(origin ? [`后台：${origin}/admin/cases`] : [])
   ].join('\n');
 }
-// Names from the console only. Why it was changed stays in the audit, because somebody typed that.
-export type Switch = { region: string; from: string; to: string; who: string; at: Date };
-export const switchText = ({ region, from, to, who, at }: Switch, origin?: string) =>
+// Names and models from the console only. Why it was changed stays in the audit, because somebody typed that.
+export type Switch = { changes: { region: string; from: string; to: string }[]; who: string; at: Date };
+export const switchText = ({ changes, who, at }: Switch, origin?: string) =>
   [
     'Momo 值班通知：换了回复模型',
-    `区域：${region}`,
-    `原来：${from}`,
-    `现在：${to}`,
+    ...changes.flatMap(({ region, from, to }) => [`区域：${region}`, `原来：${from}`, `现在：${to}`]),
     `操作人：${who}`,
     `时间：${time.format(at)}`,
     ...(origin ? [`后台：${origin}/admin/providers`] : [])
