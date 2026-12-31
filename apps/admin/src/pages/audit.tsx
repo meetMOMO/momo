@@ -29,6 +29,8 @@ export function Audit() {
     day('since', 0);
     day('until', 1);
     setFilter(query.toString());
+    setMore(undefined);
+    if (query.toString() === filter) void first.refetch();
   }
   async function next(shown: Entry[]) {
     const query = new URLSearchParams(filter);
@@ -36,7 +38,7 @@ export function Audit() {
     setError('');
     try {
       const page = await api<Entry[]>(`/audit?${query}`);
-      setMore({ for: filter, entries: [...(older?.entries ?? []), ...page], end: page.length < 100 });
+      setMore({ for: filter, entries: [...shown, ...page], end: page.length < 100 });
     } catch (reason) {
       setError(failure(reason, { 0: '取不到更早的记录。', 503: '取不到更早的记录。' }));
     }
@@ -64,7 +66,8 @@ export function Audit() {
       </form>
       <Loaded from={first}>
         {entries => {
-          const shown = [...entries, ...(older?.entries ?? [])];
+          // The first page is read again now and then. Once older rows are below it, the list stays as it was.
+          const shown = older?.entries ?? entries;
           return (
             <>
               <Table head={['时间', '操作人', '动作', '对象', '原因和细节']} empty="没有符合的记录。">
@@ -86,7 +89,7 @@ export function Audit() {
                   {error}
                 </p>
               )}
-              {entries.length === 100 && !older?.end && (
+              {(older ? !older.end : entries.length === 100) && (
                 <button type="button" onClick={() => void next(shown)}>
                   更早的
                 </button>

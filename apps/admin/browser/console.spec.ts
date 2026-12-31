@@ -550,3 +550,41 @@ test('511.5 · 保存时断网、列表又取不到，填到一半的窗口还�
   await expect(page.getByRole('region', { name: '甲家' })).toBeVisible();
   expect(sent.map(({ body }) => body.settings.model)).toEqual(['model-2', 'model-2']);
 });
+
+test('501.9 · 翻到更早的记录以后，又有新记录也不会漏掉中间的几条', async ({ page }) => {
+  await page.clock.install();
+  const log = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      id: String(count - i),
+      at: new Date(Date.UTC(2026, 11, 1) + (count - i) * 60_000).toISOString(),
+      operator_name: 'lin',
+      action: 'login',
+      target: null,
+      reason: `第 ${count - i} 条`,
+      detail: {}
+    }));
+  let entries = log(260);
+  await open(page, '/audit', {});
+  await page.route('**/api/audit?*', route => {
+    const before = new URL(route.request().url()).searchParams.get('before');
+    return route.fulfill({ json: entries.filter(({ at }) => !before || at < before).slice(0, 100) });
+  });
+  await page.reload();
+  const shown = async () =>
+    (await page.getByRole('cell', { name: /^第 \d+ 条/ }).allTextContents()).map(text => Number(/\d+/.exec(text)![0]));
+  const from = (newest: number, count: number) => Array.from({ length: count }, (_, i) => newest - i);
+  await page.getByRole('button', { name: '更早的' }).click();
+  await expect.poll(shown).toEqual(from(260, 200));
+  entries = log(267);
+  await page.clock.fastForward(6000);
+  const again = page.waitForResponse('**/api/audit?*');
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+  await again;
+  await page.getByRole('button', { name: '更早的' }).click();
+  await expect.poll(shown).toEqual(from(260, 260));
+  await expect(page.getByRole('button', { name: '更早的' })).toHaveCount(0);
+  // Looking again starts from the newest.
+  entries = log(268);
+  await page.getByRole('button', { name: '查找' }).click();
+  await expect.poll(shown).toEqual(from(268, 100));
+});
