@@ -11,7 +11,7 @@
 #   NOTIFY_URL='https://…'    the robot of the group
 #   NOTIFY_KIND='feishu'      or dingtalk, or wecom
 #   CHECK_NAME='Momo 服务器'   what the message calls it, never an address
-#   PAUSED_UNTIL='2027-01-01 03:00'   optional, Beijing time. After that the notices are back by themselves
+#   PAUSED_UNTIL='2027-01-01 03:00'   optional, always Beijing time. After that the notices are back by themselves
 set -u
 umask 077
 export LC_ALL=C TZ=CST-8
@@ -35,9 +35,10 @@ fi
 
 # Gone for three minutes before anything is said, an hour between two reminders, five minutes after a notice that failed.
 lasts=180 remind=3600 retry=300
-# down: gone since. well: back since. told and failed: the last notice that arrived, and a later one that did not.
-down=0 well=0 told=0 failed=0
-[ ! -f "$settings.state" ] || read -r down well told failed <"$settings.state"
+# down: gone since. well: back since. told and failed: the last notice that arrived, and a later one that did not. calm: how
+# long it was back in between, before anyone was told.
+down=0 well=0 told=0 failed=0 calm=0
+[ ! -f "$settings.state" ] || read -r down well told failed calm <"$settings.state"
 
 code=$(curl -s -o /dev/null -m 10 -w '%{http_code}' "$CHECK_URL")
 if [ "${code:-0}" -ge 100 ] && [ "$code" -lt 500 ]; then up=1; else up=0; fi
@@ -48,7 +49,14 @@ if [ "$(date +%H%M)" = 0400 ]; then
 fi
 
 shown() { date -d "@$1" '+%Y-%m-%d %H:%M' 2>/dev/null || date -r "$1" '+%Y-%m-%d %H:%M'; }
-paused() { [ "$(date +%Y%m%d%H%M)" -lt "$(printf '0%s' "$PAUSED_UNTIL" | tr -dc 0-9)" ]; }
+# To the minute, as digits. A time that cannot be read must not keep the notices away for good.
+pause=0
+case $PAUSED_UNTIL in
+  '') ;;
+  20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]?[0-9][0-9]:[0-9][0-9]*) pause=$(echo "$PAUSED_UNTIL" | tr -dc 0-9 | cut -c 1-12) ;;
+  *) echo 'PAUSED_UNTIL 要写成 2027-01-01 03:00 这样，现在当作没有暂停。' >&2 ;;
+esac
+paused() { [ "$(date +%Y%m%d%H%M)" -lt "$pause" ]; }
 send() {
   text=$(printf '%s' "$1" | tr -d '"\\')
   case $NOTIFY_KIND in
@@ -65,19 +73,22 @@ send() {
 text=''
 if [ "$up" = 0 ]; then
   [ "$down" != 0 ] || down=$now
+  [ "$well" = 0 ] || calm=$((calm + now - well))
   well=0
   if [ "$told" = 0 ]; then
-    [ $((now - down)) -lt $lasts ] ||
+    [ $((now - down - calm)) -lt $lasts ] ||
       text="Momo 故障通知：$CHECK_NAME 从外面连不上，从 $(shown "$down") 开始。先看服务器有没有开机，网络通不通"
   elif [ $((now - told)) -ge $remind ]; then
     text="Momo 故障提醒：$CHECK_NAME 还是连不上，从 $(shown "$down") 开始"
   fi
 elif [ "$down" != 0 ]; then
   [ "$well" != 0 ] || well=$now
-  if [ "$told" = 0 ] && [ "$failed" = 0 ]; then
-    down=0 well=0
-  elif [ $((now - well)) -ge $lasts ]; then
-    text="Momo 恢复通知：$CHECK_NAME 恢复了，断了 $(((well - down + 59) / 60)) 分钟，从 $(shown "$down") 开始"
+  if [ $((now - well)) -ge $lasts ]; then
+    if [ "$told" = 0 ] && [ "$failed" = 0 ]; then
+      down=0 well=0 calm=0
+    else
+      text="Momo 恢复通知：$CHECK_NAME 恢复了，断了 $(((well - down + 59) / 60)) 分钟，从 $(shown "$down") 开始"
+    fi
   fi
 fi
 if [ -n "$text" ] && [ $((now - failed)) -ge $retry ] && ! paused; then
@@ -85,9 +96,9 @@ if [ -n "$text" ] && [ $((now - failed)) -ge $retry ] && ! paused; then
     failed=$now
     echo "$(shown "$now") 通知没有送到" >&2
   elif [ "$up" = 1 ]; then
-    down=0 well=0 told=0 failed=0
+    down=0 well=0 told=0 failed=0 calm=0
   else
     told=$now failed=0
   fi
 fi
-echo "$down $well $told $failed" >"$settings.state.new" && mv "$settings.state.new" "$settings.state"
+echo "$down $well $told $failed $calm" >"$settings.state.new" && mv "$settings.state.new" "$settings.state"

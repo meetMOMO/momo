@@ -108,6 +108,45 @@ test('412.7 · 群里没收到就过 5 分钟再发，好了以后只补一条�
   assert.match(state.messages[2], /^Momo 故障通知：后台 从外面连不上，从 2026-12-31 10:00 开始/);
 });
 
+test('412.7 · 一直断断续续也通知一次，从第一次断的时候算起；偶尔断一下不通知', async t => {
+  const { state, look, during } = await lab(t);
+  // Three looks out of four find nobody there.
+  for (let minute = 0; minute <= 40; minute++) {
+    state.up = minute % 4 === 3 ? 200 : 502;
+    await look(minute);
+  }
+  assert.equal(state.messages.length, 1);
+  assert.match(state.messages[0], /^Momo 故障通知：Momo 服务器 从外面连不上，从 2026-12-31 10:00 开始/);
+  state.up = 200;
+  await during(41, 50);
+  assert.equal(state.messages.length, 2);
+  for (let minute = 51; minute <= 90; minute++) {
+    state.up = minute % 10 < 2 ? 502 : 200;
+    await look(minute);
+  }
+  assert.equal(state.messages.length, 2);
+});
+
+test('412.7 · 暂停的时间带上秒也认得；写得认不出来就说明，照常通知', async t => {
+  const { state, settings, look, during } = await lab(t, `PAUSED_UNTIL='2026-12-31 10:10:00'\n`);
+  state.up = 502;
+  await during(0, 9);
+  assert.deepEqual(state.messages, []);
+  await look(10);
+  assert.equal(state.messages.length, 1);
+
+  for (const wrong of ['2026-12-31', '12-31 11:00', '2026/12/31 23:00', '明天']) {
+    rmSync(`${settings}.state`);
+    writeFileSync(settings, readFileSync(settings, 'utf8').replace(/^PAUSED_UNTIL=.*$/m, `PAUSED_UNTIL='${wrong}'`));
+    state.messages.length = 0;
+    const { status, text } = await look(20);
+    assert.equal(status, 0, wrong);
+    assert.match(text, /PAUSED_UNTIL 要写成 2027-01-01 03:00 这样，现在当作没有暂停/, wrong);
+    await during(21, 24);
+    assert.equal(state.messages.length, 1, wrong);
+  }
+});
+
 test('412.7 · 默认关着：没有设置文件或没填完，不检查也不发，仓库里没有任何地方启用它', async t => {
   const { state, settings, look } = await lab(t, `NOTIFY_KIND=''\n`);
   state.up = 503;
