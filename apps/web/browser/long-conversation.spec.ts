@@ -212,3 +212,58 @@ test('001.9 · 读屏只念新说的话，打开会话、往前翻和别处删�
   await expect(log(page).getByText('第 1 句', { exact: true })).toBeVisible();
   expect(await told()).toEqual([['r1', 'polite']]);
 });
+
+test('001.9 · 往前翻的时候来了新回复，读屏照样念', async ({ page }) => {
+  const server = await mock(page, 250);
+  const told = () => page.evaluate(() => (window as unknown as { told: [string, string][] }).told.splice(0));
+  const below = page.locator('.message-area > [role="status"]');
+  const answer = async (n: number) => {
+    server.histories['long']!.push(said(n));
+    await changed(page);
+    await expect(log(page).getByText(`第 ${n} 句`, { exact: true })).toHaveCount(1);
+  };
+  await page.goto('/chat/long');
+  await expect(log(page)).toHaveAttribute('aria-live', 'polite');
+  await told();
+
+  // While the older ones are still on their way, the log goes on telling.
+  const late = Promise.withResolvers<void>();
+  server.earlier = async read => {
+    const old = read();
+    await late.promise;
+    return { json: old };
+  };
+  await earlier(page).click();
+  await expect(below).toHaveText('正在读取更早的消息…');
+  await answer(251);
+  expect(await told()).toEqual([['r251', 'polite']]);
+  await expect(below).toHaveText('正在读取更早的消息…');
+
+  // Just after they went in the log is quiet, so the line below tells it, and only what is new.
+  await page.clock.install();
+  await page.clock.pauseAt(Date.now() + 1000);
+  late.resolve();
+  await expect.poll(async () => (await shown(page)).length).toBe(201);
+  await expect(below).toHaveText('已显示更早的消息，共 100 条。');
+  await answer(252);
+  const news = await told();
+  expect(news.slice(0, -1)).toEqual(from(51, 150).map(n => [`r${n}`, 'off']));
+  expect(news.at(-1)).toEqual(['r252', 'off']);
+  await expect(below).toHaveText('第 252 句 第 252 句的回复，');
+  await page.clock.runFor(1000);
+  await expect(log(page)).toHaveAttribute('aria-live', 'polite');
+  await page.clock.runFor(5000);
+  await expect(below).toBeEmpty();
+
+  // Forgotten a moment later: it does not stay in that line either.
+  server.earlier = undefined;
+  await earlier(page).click();
+  await expect.poll(async () => (await shown(page)).length).toBe(252);
+  await answer(253);
+  await expect(below).toContainText('第 253 句');
+  server.histories['long']!.pop();
+  server.dataVersion++;
+  await changed(page);
+  await expect(log(page).getByText('第 252 句', { exact: true })).toBeInViewport();
+  await expect(below).toBeEmpty();
+});

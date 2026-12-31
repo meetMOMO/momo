@@ -327,7 +327,7 @@ for (const reason of ['suspended', 'paused'] as const)
     await expect(page.getByText('停用前的回复')).toBeVisible();
     await page.getByLabel('消息', { exact: true }).fill('在吗');
     await page.getByRole('button', { name: '发送', exact: true }).click();
-    await expect(page.getByText('现在不回复。')).toBeVisible();
+    await expect(page.getByRole('log').getByText('现在不回复。')).toBeVisible();
     const appeal = notice.getByRole('button', { name: '弄错了，我要申诉' });
     await expect(appeal).toHaveCount(reason === 'paused' ? 0 : 1);
     await (reason === 'paused' ? page.getByRole('button', { name: '投诉与退出' }) : appeal).click();

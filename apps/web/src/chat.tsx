@@ -912,7 +912,7 @@ function Transcript({
         {offline && <p role="status">{uiText(language, 'recovering')}</p>}
         <MessageLog
           history={history}
-          settled={!!history && !refilling && !readingEarlier}
+          settled={!!history && !refilling}
           readingEarlier={readingEarlier}
           showEarlier={showEarlier}
           sending={sending}

@@ -83,10 +83,29 @@ export function MessageLog({
     return article ? article.getBoundingClientRect().top - content.current!.getBoundingClientRect().top : 0;
   };
   const first = history?.replies[0]?.reply_id;
+  const last = history?.replies.at(-1)?.reply_id;
   const replies = history?.replies.length ?? 0;
   const total = replies + (history?.pending.length ?? 0);
-  const previous = useRef({ first, top: 0, replies, total });
+  // A screen reader reads out what is added while the log is live. That is meant for what is said from now on, not for
+  // the history. So the log is quiet for a second after the history goes in, and after older messages do, which changes
+  // what comes first. In an empty conversation there is nothing to keep quiet about: its first message is a new one.
+  const start = settled ? (first ?? '') : undefined;
+  const [liveFrom, setLiveFrom] = useState<string>();
+  const live = start !== undefined && (liveFrom === '' || liveFrom === start);
+  useEffect(() => {
+    if (!start) return setLiveFrom(start);
+    const timer = setTimeout(() => setLiveFrom(start), 1000);
+    return () => clearTimeout(timer);
+  }, [start]);
+  const previous = useRef({ settled, first, last, top: 0, replies, total });
   const [added, setAdded] = useState(0);
+  // What was said while the log was quiet. The line below the log tells it instead, and does not keep it.
+  const [missed, setMissed] = useState('');
+  useEffect(() => {
+    if (!missed) return;
+    const timer = setTimeout(() => setMissed(''), 5000);
+    return () => clearTimeout(timer);
+  }, [missed]);
   useLayoutEffect(() => {
     if (sending || history?.dataVersion === undefined) goToLatest();
   }, [sending, history?.dataVersion]);
@@ -104,19 +123,22 @@ export function MessageLog({
       // The button that was pressed goes once there is nothing earlier.
       if (document.activeElement === document.body) el.focus({ preventScroll: true });
     }
+    if (!settled) setMissed('');
+    else if (!live && before.settled && last !== before.last) {
+      const seen = history!.replies.findIndex(({ reply_id }) => reply_id === before.last) + 1;
+      setMissed(
+        history!.replies
+          .slice(seen)
+          .map(({ input, reply }) => `${input} ${reply}`)
+          .join(' ')
+      );
+      setAdded(0);
+    }
     if (following.current) goToLatest();
     else if (replies - older > before.replies || total - older > before.total) setJump('newMessages');
     else trackPosition();
-    previous.current = { first, top: topOf(first), replies, total };
-  }, [first, replies, total]);
-  // A screen reader reads out what is added while the log is live. That is meant for what is said from now on, not for
-  // the history, which goes in all at once.
-  const [live, setLive] = useState(false);
-  useEffect(() => {
-    if (!settled) return setLive(false);
-    const timer = setTimeout(() => setLive(true), 1000);
-    return () => clearTimeout(timer);
-  }, [settled]);
+    previous.current = { settled, first, last, top: topOf(first), replies, total };
+  }, [settled, first, replies, total]);
 
   return (
     <div className="message-area">
@@ -125,13 +147,20 @@ export function MessageLog({
         className="messages"
         role="log"
         aria-label={uiText(language, 'chat')}
-        aria-live={live && settled ? 'polite' : 'off'}
+        aria-live={live ? 'polite' : 'off'}
         tabIndex={0}
         onScroll={trackPosition}
       >
         <div ref={content} className={total ? undefined : 'h-full'}>
           {history?.earlier !== undefined && (
-            <button type="button" className="show-earlier" aria-disabled={readingEarlier} onClick={showEarlier}>
+            // The line below the log tells how the reading goes.
+            <button
+              type="button"
+              className="show-earlier"
+              aria-live="off"
+              aria-disabled={readingEarlier}
+              onClick={showEarlier}
+            >
               {readingEarlier ? <LoaderCircle size={16} className="chat-spinner" /> : <ArrowUp size={16} />}
               {uiText(language, readingEarlier ? 'readingEarlier' : 'showEarlier')}
             </button>
@@ -139,13 +168,12 @@ export function MessageLog({
           {children}
         </div>
       </div>
-      {(added > 0 || history?.earlier !== undefined) && (
-        <p className="sr-only" role="status">
-          {readingEarlier
+      <p className="sr-only" role="status">
+        {missed ||
+          (readingEarlier
             ? uiText(language, 'readingEarlier')
-            : added > 0 && uiText(language, 'earlierShown', { count: added })}
-        </p>
-      )}
+            : added > 0 && uiText(language, 'earlierShown', { count: added }))}
+      </p>
       {jump && (
         <button type="button" className="jump-latest" onClick={goToLatest}>
           <ArrowDown size={16} />
