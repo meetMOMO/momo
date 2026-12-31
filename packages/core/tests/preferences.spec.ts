@@ -544,7 +544,9 @@ test.each([
   '嗨，你知道我最近在忙什么事情吗？',
   'What have I been up to lately?',
   'Do you remember what I’ve been busy with?',
-  'what am I working on these days'
+  'what am I working on these days',
+  'What have I been up to lately... Momo?',
+  '我最近在忙什么…… 你说'
 ])('104.9 · 没点名话题也认得出在问自己的近况 %s', text => {
   expect(asksRecentLife(text)).toBe(true);
   // A small model may label it a task, which drops every memory. The rules decide.

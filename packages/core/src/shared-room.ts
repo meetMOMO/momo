@@ -45,7 +45,7 @@ export function roomReply(
   const text = input
     .normalize('NFKC')
     .trim()
-    .replace(/[。．.!！?？~～,，\s]+$/u, '');
+    .replace(/(?<![。．.!！?？~～,，\s])[。．.!！?？~～,，\s]+$/u, '');
   if (text.length > 60) return;
   const plain = text.replace(/[,，、\s]/gu, '');
   // English needs its spaces.

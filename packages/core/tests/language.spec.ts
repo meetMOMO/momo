@@ -51,7 +51,11 @@ test.each([
   ['Thanks 夏雨', 'en'],
   ['I like 摄影', 'en'],
   ['我想知道 hello 是什么意思', 'zh-CN'],
-  ['我和 you 说一件事', 'zh-CN']
+  ['我和 you 说一件事', 'zh-CN'],
+  ['你好。\n\n用英文回答', 'en'],
+  ['你好。 请 用英文回答', 'en'],
+  ['你好\n  please   reply in English', 'en'],
+  ['我会用英文回答他', 'zh-CN']
 ])('007.4 · 显式请求和中英混合短句选择语言 %s', (input, language) => expect(replyLanguage(input)).toBe(language));
 
 test('007.4 · 带 please 的显式请求只移除请求本身，短回应继承最近语言', () => {
@@ -59,6 +63,8 @@ test('007.4 · 带 please 的显式请求只移除请求本身，短回应继承
   expect(questionText('Can you please reply in English? Which colour is my favourite?')).toBe(
     'Which colour is my favourite?'
   );
+  expect(questionText('please\nreply in English.\n\nWhat now?')).toBe('What now?');
+  expect(questionText('你好。\n\n 请 用英文回答')).toBe('你好');
   expect(replyLanguage('42', [{ input: 'I might hurt myself.' }])).toBe('en');
   expect(replyLanguage('42', [{ input: '我不想活了' }])).toBe('zh-CN');
 });

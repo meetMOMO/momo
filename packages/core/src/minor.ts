@@ -8,8 +8,9 @@ import { helpLine, type SupportLine } from './policy.js';
 // missed. A school year counts when nearly everyone in it is under 18, so the last year of high school does not.
 const zhAge = '(?:1[0-7]|[6-9]|十[一二三四五六七]{0,2}|[六七八九])';
 const zhMe = '(?:我自己|我本人|我|本人|俺)';
+// Every repeated group reads a text in one way only: “刚刚” is “刚” twice. With two ways a long run takes for ever.
 const zhWords =
-  '其实|确实|真的?|实际上?|现在|目前|今年|今天|也|还|仍|才|刚刚?|就|只有|只是|仅|是|属于|都|已经|正|在|满|虚岁|周岁|一个|一名|个|名';
+  '其实|确实|真的?|实际上?|现在|目前|今年|今天|也|还|仍|才|刚|就|只有|只是|仅|是|属于|都|已经|正|在|满|虚岁|周岁|一个|一名|个|名';
 const zhStart = `${zhMe}((?:${zhWords})*)`;
 const zhAdult = '(?:(?:18|十八)(?:周?岁)?|成年)';
 const zhWait =
@@ -101,8 +102,9 @@ const zhRules: Rule[] = [
   }
 ];
 // The words in front of “我” in its own clause. Anything else makes somebody else speak, or “我” the object.
+// The group already repeats “嗯” and “哈”, so neither repeats inside it.
 const zhLead =
-  /^(?:但是?|可是?|不过|因为|其实|而且?|所以|然后|那|嗯+|哎|唉|啊|呃|诶|哈+|嘿|毕竟|虽然|由于|只是|并且|况且|何况|反正|再说|主要是?|关键是?|问题是|谁让|对了|忘了说|忘记说|顺便说一?句?|(?:偷偷|悄悄)?(?:告诉你|跟你说|和你说)|(?:老|其)实说|说实话|实话说|坦白说|不瞒你说|你知道吗?|你不知道|知道|对不起|不好意思|抱歉|你好|momo|叔叔|阿姨|哥哥|姐姐|老师)*$/i;
+  /^(?:但是?|可是?|不过|因为|其实|而且?|所以|然后|那|嗯|哎|唉|啊|呃|诶|哈|嘿|毕竟|虽然|由于|只是|并且|况且|何况|反正|再说|主要是?|关键是?|问题是|谁让|对了|忘了说|忘记说|顺便说一?句?|(?:偷偷|悄悄)?(?:告诉你|跟你说|和你说)|(?:老|其)实说|说实话|实话说|坦白说|不瞒你说|你知道吗?|你不知道|知道|对不起|不好意思|抱歉|你好|momo|叔叔|阿姨|哥哥|姐姐|老师)*$/i;
 const zhUnreal = /如果|假如|假设|要是|万一|倘若|想象|幻想|梦[见到里]/;
 const zhPast = /小时候|那时|那年|当时|当年|以前|曾经|那会|想当年|回到|回忆/;
 const zhQuoted =

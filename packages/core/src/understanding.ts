@@ -32,7 +32,7 @@ export const listenRequest =
 export const adviceRequest =
   /(?:给|提)(?:我)?(?:一[个条点]|些|点)?(?:小)?建议|我该怎么办|能怎么做|给我出个主意|有什么(?:小)?建议|\b(?:what (?:should|can) i do|(?:give|offer) me (?:(?:some|one|a) )?(?:(?:small|little|practical) )?(?:advice|suggestion|tip)|i (?:need|want) (?:some )?advice|any (?:advice|suggestions))\b/i;
 const arithmetic =
-  /^(?:(?:请问|(?:帮我)?算(?:算|一?下)|what(?:['’]s| is)|calculate)\s*)?(?:-?\d+(?:\.\d+)?|[零〇一二两三四五六七八九十百千万亿]+)\s*(?:[+\-*/×÷x]|乘以?|加上?|减去?|除以|times|plus|minus|divided by)\s*(?:-?\d+(?:\.\d+)?|[零〇一二两三四五六七八九十百千万亿]+)\s*(?:(?:等于|是)(?:多少|几)|=|equals)?\s*[?？=]?$/i;
+  /^(?:(?:请问|(?:帮我)?算(?:算|一?下)|what(?:['’]s| is)|calculate)\s*)?(?:-?\d+(?:\.\d+)?|[零〇一二两三四五六七八九十百千万亿]+)\s*(?:[+\-*/×÷x]|乘以?|加上?|减去?|除以|times|plus|minus|divided by)\s*(?:-?\d+(?:\.\d+)?|[零〇一二两三四五六七八九十百千万亿]+)(?:\s*(?:(?:等于|是)(?:多少|几)|=|equals))?\s*[?？=]?$/i;
 
 // Accepted rules win over a model. They cover only what is already verified (MOMO-US-005, 104, 107).
 export function ruleIntent(input: string): IntentLabel | undefined {
@@ -368,7 +368,7 @@ const colorTopic = /颜色|色系|(?:喜欢|偏爱|最爱|偏好)[^,。!?;]{0,10
 export function directParentColor(input: string): PersonClaim | undefined {
   const evidence = normalize(input)
     .replace(/^(?:请|帮我)?记住\s*[:,]?\s*/, '')
-    .replace(/[。!.]+$/, '')
+    .replace(/(?<![。!.])[。!.]+$/, '')
     .trim();
   const mention = evidence.match(parentTitle)?.[0];
   if (!mention) return;
@@ -449,7 +449,7 @@ function routine(evidence: string): TraitClaim | undefined {
 // including evidence, exclusions, duplicate detection and the user's confirmed relationships.
 export function directExtraction(input: string) {
   const evidence = normalize(input)
-    .replace(/[。!.]+$/, '')
+    .replace(/(?<![。!.])[。!.]+$/, '')
     .trim();
   if (!evidence || withheld(evidence)) return;
   const person = directParentColor(evidence) ?? namedPerson(evidence);

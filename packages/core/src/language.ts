@@ -1,7 +1,7 @@
 // A reply language is a per-turn decision, never an account or region setting.
 export type ReplyLanguage = 'zh-CN' | 'en';
 const request =
-  /(?:^|[。！？!?.,，;；\n]\s*)(?:(?:(?:请|麻烦|可以|能否|能不能)?\s*用(英文|英语|简体中文|中文|汉语)(?:(?:跟|和)?我?(?:回答|回复|说|交流|聊)))|(?:(?:(?:please|can you|could you|would you)(?:\s+please)?)?\s*(?:reply|respond|answer|speak)\s+in\s+(english|(?:simplified )?chinese)\b))[。！!.,，?？:：\s]*/iu;
+  /(?:^|[。！？!?.,，;；\n])\s*(?:(?:(?:(?:请|麻烦|可以|能否|能不能)\s*)?用(英文|英语|简体中文|中文|汉语)(?:(?:跟|和)?我?(?:回答|回复|说|交流|聊)))|(?:(?:(?:please|can you|could you|would you)(?:\s+please)?\s*)?(?:reply|respond|answer|speak)\s+in\s+(english|(?:simplified )?chinese)\b))[。！!.,，?？:：\s]*/iu;
 
 // Remove only a standalone language request for matching direct questions. The
 // original message is still used for screening, storage, generation and facts.

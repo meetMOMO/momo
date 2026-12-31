@@ -7,6 +7,7 @@ import {
   preferenceQuestions
 } from './preferences.js';
 import { localDate, valid } from './events.js';
+import { replaceQuotes, type Marks } from './quotes.js';
 
 import { factKeys, type FactKey } from '@meetmomo/momo-contract';
 // The keys are part of the HTTP contract: the memory page and deletion requests name them.
@@ -101,7 +102,7 @@ const recentLifeEnglish =
 export const asksRecentLife = (input: string) =>
   input
     .normalize('NFKC')
-    .split(/[。!?;,~\n]|\.+(?=\s|$)/)
+    .split(/[。!?;,~\n]|(?<!\.)\.+(?=\s|$)/)
     .map(part => part.trim())
     .some(
       part =>
@@ -121,7 +122,7 @@ function declaredName(input: string) {
   if (short) return short;
   const text = /叫我|称呼我/.test(input) ? input.replace(permission, '') : input;
   const match = text.match(
-    /^(?:(?:请|帮我)?记住\s*:?\s*)?(?:我(?:现在|改)?叫|我(?:的)?(?:名字|姓名|昵称)(?:是|叫做?)|(?:以后|现在|你以后|你们?(?:以后)?(?:可以|就))?(?:就)?(?:请)?(?:叫我|称呼我)|请以后叫我|my name is\s+)\s*[:]?\s*([\p{Script=Han}a-zA-Z]{1,12}|[a-zA-Z]{1,12}(?:[ '-][a-zA-Z]{1,12}){1,2})\.?$/iu
+    /^(?:(?:请|帮我)?记住\s*:?\s*)?(?:我(?:现在|改)?叫|我(?:的)?(?:名字|姓名|昵称)(?:是|叫做?)|(?:以后|现在|你以后|你们?(?:以后)?(?:可以|就))?(?:就)?(?:请)?(?:叫我|称呼我)|请以后叫我|my name is(?=\s))\s*(?::\s*)?([\p{Script=Han}a-zA-Z]{1,12}|[a-zA-Z]{1,12}(?:[ '-][a-zA-Z]{1,12}){1,2})\.?$/iu
   );
   const name = match?.[1];
   if (!name || name.length > 24) return;
@@ -138,12 +139,14 @@ function declaredName(input: string) {
 // keeping independent assertions before the marker and in the next sentence.
 const nonFactual =
   /假设|假定|假如|如果|要是|万一|想象|比如|例如|举(?:个|一个)?例|打个比方|据说|转述|(?:他|她|朋友|同事|同学|室友|有人)(?:们)?(?:跟我|对我)?说|\b(?:if|maybe|perhaps|suppose|imagine|said|says|saying|pretend|might|quote|example|hypothetically)\b/i;
+const quoted: Marks = {
+  opening: /[“「"‘]|(?<!\w)'/g,
+  closing: { '“': /”/, '「': /」/, '"': /"/, '‘': /’/, "'": /'/ }
+};
 export function* factClauses(input: string) {
-  const unquoted = input
-    .normalize('NFKC')
-    .replace(/“[^”]*”|「[^」]*」|"[^"]*"|‘[^’]*’|(?<!\w)'[^']*'/g, quote =>
-      /[。!?.].$/.test(quote) ? '「引语」。' : '「引语」'
-    );
+  const unquoted = replaceQuotes(input.normalize('NFKC'), quoted, quote =>
+    /[。!?.].$/.test(quote) ? '「引语」。' : '「引语」'
+  );
   for (const sentence of unquoted.split(/[。!;\n]|(?<=\?)|(?<=\p{L})\.\s+/u)) {
     let dependent = false;
     for (const part of sentence.split(',')) {
