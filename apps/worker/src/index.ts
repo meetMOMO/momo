@@ -9,19 +9,44 @@ import { admitModel, ollamaExtractor } from '@meetmomo/momo-llm';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
 import { checkProfile, orExit, StartupError } from '@meetmomo/momo-probe/profile';
 
+// The database's own code is on the cause: what a failed query throws has none.
+const reason = (error: unknown) => errorCode((error as Error | undefined)?.cause ?? error);
+
 export async function poll(ready: () => Promise<void>, next: () => Promise<boolean>, signal: AbortSignal) {
   let connected = false;
+  let logged = { error: '', at: 0 };
   while (!signal.aborted) {
     try {
       if (!connected) await ready();
       connected = true;
       if (signal.aborted) break;
       if (!(await next())) await delay(250);
-    } catch {
+    } catch (failure) {
       connected = false;
+      // It tries again every second. The log says why at once, and then once a minute for as long as it lasts.
+      const error = reason(failure);
+      if (error !== logged.error || Date.now() - logged.at >= 60_000) {
+        logged = { error, at: Date.now() };
+        logger.warn('worker_waiting', { error });
+      }
       await delay(1000);
     }
   }
+}
+
+// Clearing old data and measuring the queue come before the jobs, and must not keep them waiting. A query at its time
+// limit takes seconds, so after a failure the jobs go first for a while.
+export function upkeep(inspect: () => Promise<void>, pauseMs = 30_000) {
+  let next = 0;
+  return async () => {
+    if (Date.now() < next) return;
+    try {
+      await inspect();
+    } catch (error) {
+      next = Date.now() + pauseMs;
+      logger.warn('upkeep_failed', { error: reason(error) });
+    }
+  };
 }
 
 if (import.meta.main) {
@@ -60,7 +85,7 @@ if (import.meta.main) {
           yieldToChat: extraction.model === extraction.chatModel
         }
       : undefined;
-  const inspectQueue = monitor(db);
+  const inspectQueue = upkeep(monitor(db));
   const controller = new AbortController();
   const server = serve({
     fetch: health(ready).fetch,

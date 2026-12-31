@@ -48,6 +48,13 @@ test('回复语言 · 空行和空格重复到上限', () => {
       inTime(() => replyLanguage(long(start, part, 'b')));
     }
 });
+test('007.1 · 回复语言 · 很多左引号没有配对，前面几条也一样', () => {
+  // The time grew with the square of the length, so a longer text tells the two apart on any machine.
+  for (const mark of ['“', '「', '“「', '」「', '”“']) {
+    const text = long('', mark, 'x', 100_000);
+    inTime(() => replyLanguage(text, Array(8).fill({ input: text })));
+  }
+});
 test('帮我记住 · 要记的话后面跟着很长的笑声', () => {
   for (const part of ['哈', '哈哈', '哈哈这个']) inTime(() => noteRequest(long('我怕狗', part, '呀请记住')));
 });
