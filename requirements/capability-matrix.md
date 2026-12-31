@@ -635,7 +635,7 @@
 | [MOMO-US-612 AC#5](stories/platform/MOMO-US-612-mobile-call.md#验收标准) | 立刻停止收音和播放。结束后停在「已暂停」，用户点了才继续 | ⚠️（须签字） |
 | [MOMO-US-612 AC#6](stories/platform/MOMO-US-612-mobile-call.md#验收标准) | 摘下时先停止播放，不会突然外放。换好后声音走新的耳机 | ⬜ |
 | [MOMO-US-612 AC#7](stories/platform/MOMO-US-612-mobile-call.md#验收标准) | 麦克风马上关闭，没发出去的丢掉，重新打开后不会自己接通 | ⚠️（须签字） |
-| [MOMO-US-612 AC#8](stories/platform/MOMO-US-612-mobile-call.md#验收标准) | 5% 时能正常聊。30% 时提示网络不好并保留文字，不会卡死，也不重复发送 | ⬜ |
+| [MOMO-US-612 AC#8](stories/platform/MOMO-US-612-mobile-call.md#验收标准) | 5% 时能正常聊。30% 时提示网络不好并保留文字，不会卡死，也不重复发送 | ⚠️ |
 | [MOMO-US-612 AC#9](stories/platform/MOMO-US-612-mobile-call.md#验收标准) | 列出每台的型号、系统版本和结果。没通过的写进不支持名单 | ⬜ |
 | [MOMO-US-613 AC#1](stories/platform/MOMO-US-613-mobile-data.md#验收标准) | 发出第一条消息之前，先写明内容会发给哪几家外部服务、各做什么。逐项选择，结果和网页一致 | ⚠️（须签字） |
 | [MOMO-US-613 AC#2](stories/platform/MOMO-US-613-mobile-data.md#验收标准) | 结果和网页相同，网页马上能看到。忘掉之前列出会一起删掉的内容 | ⚠️（须签字） |
