@@ -14,6 +14,7 @@ import { places } from '../../api/dist/chat/places.js';
 import { noticeTexts } from '../../api/dist/voice/notices.js';
 import { deviceLab, recordings } from '../../api/tests/device-lab.ts';
 import { PhoneCall } from '../../api/tests/phone-call.ts';
+import { minimaxAt, wav } from '../../api/tests/speech-fixture.ts';
 import { audit, browser, newName, operator, rows, say, setSwitch, site, until } from './harness.ts';
 
 // MOMO-US-414、511、512、214 · 运维在后台按区域配供应商，一台服务器。对方都是本机的假服务，密钥都是编的。
@@ -35,7 +36,10 @@ async function company(t: TestContext, name: string) {
     const answer = (value: unknown) =>
       res.writeHead(state.status, { 'Content-Type': 'application/json' }).end(JSON.stringify(value));
     if (state.status !== 200) return answer({ error: { code: 'invalid_api_key' } });
-    if (req.url!.endsWith('/get_voice')) return answer({ base_resp: { status_code: 0 }, system_voice: [] });
+    if (req.url!.endsWith('/get_voice'))
+      return answer({ base_resp: { status_code: 0 }, system_voice: [{ voice_id: 'v-1' }, { voice_id: 'v-2' }] });
+    if (req.url!.endsWith('/t2a_v2'))
+      return answer({ base_resp: { status_code: 0 }, data: { audio: wav.toString('hex') } });
     const review = body.response_format?.json_schema.name === 'review';
     return answer({
       choices: [
@@ -55,6 +59,12 @@ async function company(t: TestContext, name: string) {
 }
 type Company = Awaited<ReturnType<typeof company>>;
 
+// 朗读那一步要填的。
+const reading = {
+  step: 'speech',
+  adapter: 'minimax',
+  settings: { model: 'speech-1', voices: ['v-1', 'v-2'], daily: 100_000 }
+};
 const facts = {
   stored_in: ['CN'],
   computed_in: ['CN'],
@@ -345,11 +355,10 @@ async function everyStep(context: Awaited<ReturnType<typeof setup>>, from: Compa
   const { engine, ok, region, draft, route, person, chat } = context;
   engine.budget = { ...engine.budget, features: { ...engine.budget.features, transcription: 1_000_000 } };
   await ok('/regions', region());
-  const reading = { model: 'speech-1', voices: ['v-1', 'v-2'], daily: 1000 };
   const ids: Record<string, string> = {};
   for (const [step, change] of [
     ['reply', {}],
-    ['speech', { adapter: 'minimax', settings: reading }],
+    ['speech', reading],
     ['hearing', {}]
   ] as const) {
     const { id } = await ok('/providers', draft(from, { ...change, name: `${from.name}-${step}`, step }), 201);
@@ -618,41 +627,151 @@ test('214 · 区域开放要满足条件；邀请码决定注册到哪个区域�
   assert.equal((await page()('/register')).body.open, true);
 });
 
+// 一个账号这边的朗读：开没开，选音色并同意，读一条回复。
+function listener({ id, page }: { id: string; page: ReturnType<typeof browser> }) {
+  const on = async () => (await page('/channels')).body.speech as boolean;
+  const agree = async (voice = 'minimax/v-2') => {
+    const { name, description, style, version } = (await page('/conversations')).body.agent;
+    const body = { name, description, style, version, voice };
+    assert.equal((await page('/agent', { method: 'PUT', body })).status, 200);
+    const receiver = (await page('/channels')).body.available.speechReceiver;
+    assert.equal((await page('/speech', { method: 'PUT', body: { enabled: true, receiver } })).status, 204);
+    assert.equal(await on(), true);
+  };
+  const read = async (reply: string) => {
+    const ticket = await page(`/speech/${reply}`, { method: 'POST' });
+    return ticket.status === 200 ? (await page(`/audio/${ticket.body.id}`)).status : ticket.status;
+  };
+  const open = async () =>
+    (await rows(sql`select 1 from audio_requests where user_id=${id} and revoked_at is null`)).length;
+  return { on, agree, read, open };
+}
+const spoken = (from: Company) => from.got.filter(({ path }) => path.endsWith('/t2a_v2')).length;
+
+test('511.6 · 正在朗读时停用，马上停下；再启用也不会接着读，重新选音色并同意才读，文字照常', async t => {
+  const [own, first] = [await company(t, '自己'), await company(t, '甲')];
+  const { ok, region, add, route, person, chat } = await setup(t, [own, first]);
+  await ok('/regions', region('CN'));
+  await ok('/regions', region('SG', { phone: '1767' }));
+  const id = await add(first, reading);
+  await route('CN', 'speech', id);
+  // 另一个区域用同一家公司，是单独登记的一份。
+  await route('SG', 'speech', await add(first, { ...reading, name: '甲，另一份' }));
+  await route('SG', 'reply', await add(first, { name: '甲，回复' }));
+  const people = [await person('CN'), await person('unknown'), await person('SG')];
+  const [someone, unknown, abroad] = people.map(listener);
+  for (const who of [someone, unknown, abroad]) await who!.agree();
+  const before = await chat(people[0]!);
+  assert.equal(await someone!.read(before.reply_id), 200);
+
+  // 文字已经发出去，声音还没回来，这时候停用。
+  const during = await chat(people[0]!, '再说一句', before.conversation);
+  first.got.length = 0;
+  let release = () => {};
+  first.state.held = new Promise<void>(resolve => (release = resolve));
+  const listening = someone!.read(during.reply_id);
+  await until(async () => spoken(first), 'the text is out');
+  await ok(`/providers/${id}/disable`, { reason });
+  assert.notEqual(await listening, 200);
+  release();
+  assert.deepEqual([await someone!.open(), await unknown!.open()], [0, 0]);
+  assert.equal((await people[0]!.page('/channels')).body.available.speech, false);
+  // 恢复更早的备份时，也照这个来。
+  const [{ record }] = await rows(sql`select record from recovery.journal
+    where record::jsonb#>>'{data,user_id}'=${people[0]!.id} order by seq desc limit 1`);
+  const { speech, speech_target } = JSON.parse(record).data;
+  assert.deepEqual([speech, speech_target], [false, null]);
+
+  // 设置没有变，地址也还是同意过的那个。
+  await ok(`/providers/${id}/enable`, { reason });
+  first.got.length = 0;
+  assert.equal((await people[0]!.page('/channels')).body.available.speechReceiver, first.url);
+  assert.deepEqual([await someone!.on(), await unknown!.on(), await abroad!.on()], [false, false, true]);
+  const after = await chat(people[0]!, '停用以后说的', before.conversation);
+  assert.equal(after.kind, 'normal');
+  for (const { reply_id } of [before, during, after]) assert.equal(await someone!.read(reply_id), 404);
+  assert.equal(spoken(first), 0);
+  assert.equal(await abroad!.read((await chat(people[2]!)).reply_id), 200);
+
+  await someone!.agree('minimax/v-1');
+  // 同意以前的不补读。
+  assert.equal(await someone!.read(after.reply_id), 404);
+  const again = await chat(people[0]!, '同意以后说的', before.conversation);
+  assert.equal(await someone!.read(again.reply_id), 200);
+  assert.equal(spoken(first), 2);
+  assert.equal(await unknown!.on(), false);
+});
+
+test('511.6、406.2 · 换成别家，不同意就不读；先换掉再停用，以前的同意也作废；设置文件里还在用的不受影响', async t => {
+  const [own, first, second] = [await company(t, '自己'), await company(t, '甲'), await company(t, '乙')];
+  const { ok, region, add, route, person, chat, engine, report } = await setup(t, [own, first, second]);
+  await ok('/regions', region());
+  const [a, b] = [await add(first, reading), await add(second, reading)];
+  const who = await person('CN');
+  const someone = listener(who);
+  const silent = async () => {
+    first.got.length = second.got.length = 0;
+    assert.equal(await someone.on(), false);
+    assert.equal(await someone.read((await chat(who)).reply_id), 404);
+    assert.equal(spoken(first) + spoken(second), 0);
+  };
+  await route('CN', 'speech', a);
+  await someone.agree();
+  await route('CN', 'speech', b);
+  await silent();
+  // 只是换错了又退回来，甲没有停用过，用户对甲的同意还在。
+  await route('CN', 'speech', a);
+  assert.equal(await someone.on(), true);
+
+  await route('CN', 'speech', b);
+  await ok(`/providers/${a}/disable`, { reason });
+  await ok(`/providers/${a}/enable`, { reason });
+  await route('CN', 'speech', a);
+  await silent();
+
+  // 停的是乙，和同意过甲的人无关。
+  await someone.agree();
+  await ok(`/providers/${b}/disable`, { reason });
+  assert.equal(await someone.on(), true);
+
+  // 交还给设置文件，里面填的也是甲：后台那份停了，朗读还是由甲来。
+  engine.externalSpeech = [minimaxAt(first.url)];
+  engine.channels.speech = true;
+  await report({ steps: { speech_minimax: { model: 'speech-1', address: first.url }, speech_aliyun: null } });
+  await ok('/regions/CN/speech', { providers: null, shown: [a], reason });
+  await ok(`/providers/${a}/disable`, { reason });
+  await ok(`/providers/${a}/enable`, { reason });
+  assert.equal(await someone.on(), true);
+  // 设置文件里没有它了，就作废。
+  await report({ steps: { speech_minimax: null, speech_aliyun: null } });
+  await ok(`/providers/${a}/disable`, { reason });
+  await ok(`/providers/${a}/enable`, { reason });
+  await route('CN', 'speech', a);
+  await silent();
+});
+
+test('511.6 · 同意的地址和后台填的写法不同，也认得出是同一家', async () => {
+  const [found] = await rows(sql`select admin.host_of('https://API.minimax.cn:443/v1')='https://api.minimax.cn' as port,
+    admin.host_of('https://dashscope.aliyuncs.com/compatible-mode/v1')=admin.host_of('https://dashscope.aliyuncs.com/api/v1') as path,
+    admin.host_of('http://127.0.0.1:81/v1')=admin.host_of('http://127.0.0.1:82/v1') as other`);
+  assert.deepEqual(found, { port: true, path: true, other: false });
+});
+
 test('511 · 朗读按区域选，音色列表和同意的对象跟着变；从备份恢复以后全部要重新启用', async t => {
   const [own, first] = [await company(t, '自己'), await company(t, '甲')];
-  const { ops, ok, region, add, route, person, regions, chat } = await setup(t, [own, first]);
+  const { ops, ok, region, add, route, person, regions, chat, signIn } = await setup(t, [own, first]);
   await ok('/regions', region());
   const someone = await person('CN');
   assert.equal((await someone.page('/channels')).body.available.speech, false);
-  const { id } = await ok(
-    '/providers',
-    {
-      name: '甲的朗读',
-      step: 'speech',
-      adapter: 'minimax',
-      key: first.key,
-      settings: {
-        base_url: first.url,
-        model: 'speech-1',
-        voices: ['v-1', 'v-2'],
-        daily: 1000,
-        company: '甲公司',
-        ...facts
-      },
-      reason
-    },
-    201
-  );
-  // 假服务给不出声音，所以这里直接写一次成功的结果，只看选择的过程。
-  await ok(`/providers/${id}/check`, {}, 202);
-  await rows(sql`update admin.provider_checks set taken_at=now(),finished_at=now(),result='{"ok":true}'`);
-  await ok(`/providers/${id}/enable`, { reason });
+  const id = await add(first, { name: '甲的朗读', ...reading });
   await route('CN', 'speech', id);
   const channels = (await someone.page('/channels')).body;
   assert.equal(channels.available.speech, true, JSON.stringify(channels));
   assert.equal((await someone.page('/voices')).body.groups.length, 1);
   await ok('/regions/CN/speech', { providers: [], shown: [id], reason });
   assert.equal((await someone.page('/channels')).body.available.speech, false);
+  await route('CN', 'speech', id);
+  await listener(someone).agree();
 
   await route('CN', 'reply', await add(first));
   assert.equal((await chat(someone)).reply, '甲的回复。');
@@ -664,4 +783,9 @@ test('511 · 朗读按区域选，音色列表和同意的对象跟着变；从�
   assert.equal((await ops('/providers')).status, 401);
   const kept = await rows(sql`select live,draft is not null as draft from admin.providers`);
   assert.ok(kept.every(({ live, draft }) => live === null && draft));
+  // 恢复也是停用：朗读重新启用以后，用户要重新同意。
+  const again = await signIn('ops');
+  assert.equal((await again(`/providers/${id}/enable`, { body: { reason } })).status, 204);
+  const { available, speech } = (await someone.page('/channels')).body;
+  assert.deepEqual([available.speech, speech], [true, false]);
 });

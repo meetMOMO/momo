@@ -49,7 +49,9 @@ export function browser(app: any, prefix: string, header: string) {
     const set = response.headers.get('set-cookie');
     if (set) cookie = set.split(';')[0];
     const text = await response.text();
-    return { status: response.status, body: text ? JSON.parse(text) : undefined, set, text };
+    // A reply that is read aloud comes back as sound.
+    const json = text && response.headers.get('content-type')?.includes('json');
+    return { status: response.status, body: json ? JSON.parse(text) : undefined, set, text };
   };
 }
 export type Browser = ReturnType<typeof browser>;
