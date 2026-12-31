@@ -323,14 +323,16 @@ export async function confirmCorrection(tx: Transaction, id: string, at: Date) {
 // conversation for the user to read and out of what the model is given. For a plan on hold, that goes for its other dates
 // too, the same ones that go with it (`allDates`).
 export async function staleCorrections(tx: Transaction, conversation: string) {
+  // Every reply asks this, so it starts from the few wrong items. Comparing each message with each item took longer than
+  // a statement may in a long conversation, and it never got another reply. Row security keeps all of it to one account.
   return (
     await tx.execute<{
       source_no: number;
-    }>(sql`with recursive held as (select id,proposal->>'replaces' as replaces from memory_items where state='held'
-      union select m.id,m.proposal->>'replaces' from memory_items m join held h on m.kind='event' and m.state<>'confirmed'
-        and (m.id::text=h.replaces or m.proposal->>'replaces'=h.id::text))
-      select distinct t.source_no from turns t join memory_items m on m.user_id=t.user_id
-      where t.conversation_id=${conversation} and ((m.turn_id=t.id and m.id in (select id from held)) or exists(select 1 from memory_items c
-        where c.kind='correction' and c.state='confirmed' and c.subject_id=m.id and t.id in (c.turn_id,m.turn_id)))`)
+    }>(sql`with recursive held as (select id,turn_id,proposal->>'replaces' as replaces from memory_items where state='held'
+      union select m.id,m.turn_id,m.proposal->>'replaces' from memory_items m join held h on m.kind='event' and m.state<>'confirmed'
+        and (m.id::text=h.replaces or m.proposal->>'replaces'=h.id::text)),
+      wrong as (select turn_id from held union select unnest(array[c.turn_id,m.turn_id]) from memory_items c
+        join memory_items m on m.id=c.subject_id where c.kind='correction' and c.state='confirmed')
+      select source_no from turns where conversation_id=${conversation} and id in (select turn_id from wrong)`)
   ).rows.map(row => row.source_no);
 }

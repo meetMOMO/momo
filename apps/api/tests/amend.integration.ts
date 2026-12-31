@@ -388,6 +388,24 @@ test('119.7 · 改过期的安排名称说错了，改期前的各条一起改�
   assert.deepEqual(await events(), [['confirmed', '参加面试', saturday]]);
 });
 
+test('119.7 · 聊了几千句、记了上千条以后，照样有回复，说错的那几句仍不给模型', async t => {
+  const { a, send, plan, find, prompts } = await setup(t, '嗯。');
+  await plan('下周六要参加面试');
+  await send('说错了，是下周日');
+  await send('对');
+  await send('今天去公园走了走');
+  // Removed messages and rejected items count too, so nothing here needs a reply or a decision of its own.
+  await a.query(sql`insert into turns(user_id,conversation_id,client_message_id,source_no,kind,state,removed_at,data_version,memory_version)
+    select ${a.user},${a.id},gen_random_uuid(),100000+n,'normal','removed',now(),0,0 from generate_series(1,6000) n`);
+  await a.query(sql`insert into memory_items(user_id,turn_id,source_no,kind,key,state,consent_version,data_version)
+    select user_id,id,source_no,'event','event/'||id,'rejected',0,0 from turns where source_no>100000 order by source_no limit 2000`);
+  const { reply } = await send('今天天气不错');
+  assert.equal(reply.reply, '嗯。');
+  assert.equal((await find('event')).length, 1);
+  const inputs = prompts.at(-1).history.map(({ input }) => input);
+  assert.ok(inputs.includes('今天去公园走了走') && !inputs.some(input => /面试|说错了/.test(input)), inputs.join());
+});
+
 test('119.8 · 改成的内容属于不保存的，原来那条停用，由用户决定留还是删', async t => {
   const { a, send, memory, act, prompts } = await setup(t, '嗯。');
   await send('帮我记住我周三下午去游泳');
