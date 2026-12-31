@@ -10,6 +10,8 @@ export type Config = {
   // Where people open the console. It goes into the notices, and decides whether the cookie needs https.
   origin?: string;
   oncall: { key?: string; plan?: string; notify?: { kind: NotifyKind; url: string } };
+  // What it keeps an eye on (MOMO-US-412): the two programs, and the notes the scripts on the server leave.
+  watch: { programs: { chat?: string; worker?: string }; evidence?: string };
   prices: Map<string, Price>;
 };
 
@@ -42,6 +44,13 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     if (!key) problems.push('填了值班群地址，还缺 MOMO_ADMIN_ONCALL_KEY');
   }
 
+  const program = (name: string) => {
+    const address = read(name);
+    if (address && URL.parse(address)?.origin !== address) problems.push(`${name} 要填内部网址，不带路径`);
+    return address;
+  };
+  const programs = { chat: program('MOMO_ADMIN_WATCH_CHAT'), worker: program('MOMO_ADMIN_WATCH_WORKER') };
+
   const prices: Config['prices'] = new Map();
   for (const entry of read('MOMO_ADMIN_PRICES')?.split(',') ?? []) {
     const [, model, input, output] = price.exec(entry.trim()) ?? [];
@@ -63,6 +72,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
       plan: read('MOMO_ONCALL_PLAN'),
       notify: url && kind.success ? { kind: kind.data, url } : undefined
     },
+    watch: { programs, evidence: read('MOMO_EVIDENCE') },
     prices
   };
 }
