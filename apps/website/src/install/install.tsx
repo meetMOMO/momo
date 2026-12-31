@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Wordmark } from '../marks';
 import { Display, type Mood } from './display';
 import { boards, part, type Board } from './firmware';
 import { close, connect, install, ours, Trouble, type Link, type Stage, type Why } from './flash';
@@ -48,7 +49,7 @@ function useLanguage() {
   };
 }
 
-export function App() {
+export function Install() {
   const { language, words, choose } = useLanguage();
   const [board, setBoard] = useState<Board>();
   const [state, setState] = useState<State>({ at: 'start' });
@@ -148,7 +149,9 @@ export function App() {
   return (
     <div className="page">
       <header>
-        <img src="./momo-logo.svg" alt="MOMO" width="118" height="25" />
+        <a href="/" aria-label="MOMO">
+          <Wordmark />
+        </a>
         <label>
           <span className="sr-only">{words.language}</span>
           <select value={language} onChange={event => choose(event.target.value)}>
@@ -274,7 +277,7 @@ export function App() {
 
       <footer>
         <p>
-          {words.credit} <a href="./licenses.txt">{words.licenses}</a>
+          {words.credit} <a href="/licenses.txt">{words.licenses}</a>
         </p>
         <p>{words.apart}</p>
         <p>

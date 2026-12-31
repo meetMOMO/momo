@@ -59,11 +59,11 @@ export function pack(read) {
 
 if (import.meta.main) {
   const build = resolve(process.argv[2] ?? join(root, '../momo_esp32/.work/build'));
-  const to = join(root, 'apps/flasher/public/firmware');
+  const to = join(root, 'apps/website/public/firmware');
   const { entry, files } = pack(name => readFileSync(join(build, name)));
   rmSync(to, { recursive: true, force: true });
   mkdirSync(join(to, entry.id, entry.version), { recursive: true });
   for (const [file, path] of files) cpSync(join(build, file), join(to, path));
   writeFileSync(join(to, 'index.json'), `${JSON.stringify({ boards: [entry] }, null, 2)}\n`);
-  console.log(`${entry.name}，固件 ${entry.version}，已放到 apps/flasher/public/firmware。`);
+  console.log(`${entry.name}，固件 ${entry.version}，已放到 apps/website/public/firmware。`);
 }

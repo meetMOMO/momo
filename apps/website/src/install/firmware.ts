@@ -25,7 +25,7 @@ export interface Board {
   store: Print[];
 }
 
-const at = (path: string) => new URL(`firmware/${path}`, document.baseURI);
+const at = (path: string) => `/firmware/${path}`;
 
 export async function boards(): Promise<Board[]> {
   const answer = await fetch(at('index.json'), { cache: 'no-cache' });

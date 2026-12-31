@@ -1,8 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { afterEach, expect, test, vi } from 'vitest';
 import { pack } from '../../../scripts/flasher-firmware.mjs';
-import { part, type Board } from '../src/firmware.ts';
-import { close, connect, install, type Why } from '../src/flash.ts';
+import { part, type Board } from '../src/install/firmware.ts';
+import { close, connect, install, type Why } from '../src/install/flash.ts';
 import { Chip } from './chip.ts';
 
 // A build of the firmware, laid out like the real one.
@@ -109,7 +109,6 @@ test('写到一半拔线，或读回来的不一样，都算没有装好', async
 
 afterEach(() => vi.unstubAllGlobals());
 test('下载的固件和清单不一致就不用', async () => {
-  vi.stubGlobal('document', { baseURI: 'https://momo.test/' });
   const serve = (data: Uint8Array, status = 200) =>
     vi.stubGlobal('fetch', async () => new Response(new Uint8Array(data), { status }));
   let got = 0;

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { fill, languages, speak } from '../src/words/index.ts';
+import { fill, languages, speak } from '../src/install/words/index.ts';
 
 test('每种语言的占位符都和英文一样，没有漏译', () => {
   const blanks = (text: string) => (text.match(/\{\w+\}/g) ?? []).toSorted();

@@ -1,30 +1,14 @@
-/* The paper, ink and light of the website. */
+/* On top of base.css. */
 :root {
-  --paper: #f5f0e7;
-  --white: #fffdf9;
-  --ink: #221c1f;
-  --soft: #685d57;
-  --line: #ddd3c5;
-  --sun: #ffe08a;
   --side: clamp(20px, 5vw, 72px);
-  color-scheme: light;
 }
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
+/* Not the fonts of the Chinese site: their characters have other shapes than the Japanese ones. The browser picks by the
+   lang of the page. */
 body {
-  margin: 0;
-  background: var(--paper);
-  color: var(--ink);
-  /* The last ones are per language: the browser picks by the lang of the page. */
   font:
     400 17px/1.6 'Figtree Variable',
     system-ui,
     sans-serif;
-  -webkit-font-smoothing: antialiased;
-  overflow-wrap: break-word;
 }
 /* Neither breaks in the middle of a word. */
 :lang(ja) {
@@ -33,45 +17,9 @@ body {
 :lang(ko) {
   word-break: keep-all;
 }
-h1,
-h2,
-p,
 ol {
   margin: 0;
   padding: 0;
-}
-h1,
-h2 {
-  font-weight: 600;
-  line-height: 1.25;
-  text-wrap: balance;
-}
-p,
-li {
-  text-wrap: pretty;
-}
-button,
-select,
-input {
-  font: inherit;
-  color: inherit;
-}
-a {
-  color: inherit;
-  text-underline-offset: 0.25em;
-}
-:focus-visible {
-  outline: 2.5px solid var(--ink);
-  outline-offset: 3px;
-  border-radius: 6px;
-}
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
 }
 .small {
   color: var(--soft);
@@ -89,10 +37,12 @@ header {
   justify-content: space-between;
   padding-block: 22px;
 }
-header img {
-  display: block;
+header svg {
+  width: 118px;
 }
 select {
+  font: inherit;
+  color: inherit;
   min-height: 44px;
   padding: 0 40px 0 16px;
   border: 1px solid var(--line);
@@ -229,7 +179,6 @@ progress {
 .light {
   stroke: var(--sun);
   stroke-linecap: round;
-  transition: stroke-dashoffset 0.3s linear;
 }
 /* A round cap shows even where there is nothing. */
 .display:not([data-mood='busy'], [data-mood='happy']) .light {
@@ -265,8 +214,13 @@ progress {
 .nose {
   fill: #f3b0a8;
 }
-[data-mood='busy'] .pupils {
-  animation: look 2.4s ease-in-out infinite;
+@media (prefers-reduced-motion: no-preference) {
+  .light {
+    transition: stroke-dashoffset 0.3s linear;
+  }
+  [data-mood='busy'] .pupils {
+    animation: look 2.4s ease-in-out infinite;
+  }
 }
 @keyframes look {
   0%,
@@ -348,13 +302,5 @@ footer {
   }
   .step {
     min-height: 0;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation: none !important;
-    transition: none !important;
   }
 }
