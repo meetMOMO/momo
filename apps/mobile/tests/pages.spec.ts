@@ -57,6 +57,7 @@ vi.mock('../src/app.ts', () => ({
 const { Stack } = await import('expo-router');
 const { default: Chat } = await import('../app/chat/[id].tsx');
 const { default: Recover } = await import('../app/recover.tsx');
+const { default: Recovery } = await import('../app/settings/recovery.tsx');
 const { CodeCard } = await import('../src/recovery.tsx');
 const { Button, Field } = await import('../src/ui.tsx');
 
@@ -141,21 +142,45 @@ test('611.6 · 打开会话时不念以前的回复，之后来的念一遍', as
   expect(phone.spoken).toEqual(['新的', '又一条']);
 });
 
-test('509.2 · 用恢复码设了新口令，新恢复码还没保存时，返回按钮、滑动和安卓的返回键都不会关掉它', async () => {
-  phone.open = async () => ({ code: 'ABCD-EFGH' });
-  page = show(Recover);
-  expect(options()).toEqual({});
-  const [user, code, next, again] = page.all(Field).map(({ props }) => props.onChangeText);
-  user('xiaoyu');
-  code('OLD1-OLD2');
-  next('secret-two');
-  again('secret-two');
-  page.all(Button)[0]!.props.onPress();
-  await vi.waitFor(() => expect(page.all(CodeCard)[0]?.props.code).toBe('ABCD-EFGH'));
-  expect(options()).toMatchObject({ headerBackVisible: false, gestureEnabled: false });
-  // The card itself, as Android asks it.
-  const card = show(() => CodeCard(page.all(CodeCard)[0]!.props));
-  expect(phone.back.map(back => back())).toEqual([true]);
-  card.close();
+// Everything that leads away from the page by itself. The router keeps an option until the page says another.
+let kept: { headerBackVisible?: boolean; gestureEnabled?: boolean };
+beforeEach(() => void (kept = {}));
+const waysBack = () => {
+  const { headerBackVisible, gestureEnabled } = Object.assign(kept, options());
+  return {
+    button: headerBackVisible !== false,
+    swipe: gestureEnabled !== false,
+    android: !phone.back.some(back => back())
+  };
+};
+const [open, shut] = [true, false].map(way => ({ button: way, swipe: way, android: way }));
+test.each([
+  ['忘了口令', Recover],
+  ['在设置里重发', Recovery]
+])(
+  '509.2 · %s：请求在路上，或新恢复码还没保存时，返回按钮、滑动和安卓的返回键都离不开；没换成就又能返回',
+  async (_, Page) => {
+    let answer: { resolve: (code: object) => void; reject: (why: Error) => void };
+    phone.open = phone.call = () => new Promise((resolve, reject) => (answer = { resolve, reject }));
+    page = show(Page);
+    // The old code and the new password twice, or the password there is.
+    for (const { props } of page.all(Field)) props.onChangeText('secret-two');
+    const send = () => page.all(Button)[0]!.props.onPress();
+    expect(waysBack()).toEqual(open);
+    send();
+    expect(waysBack()).toEqual(shut);
+    answer!.reject(new Failure('offline', true));
+    await vi.waitFor(() => expect(waysBack()).toEqual(open));
+    send();
+    answer!.resolve({ code: 'ABCD-EFGH' });
+    await vi.waitFor(() => expect(page.all(CodeCard)[0]?.props.code).toBe('ABCD-EFGH'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(waysBack()).toEqual(shut);
+  }
+);
+test('509.1 · 登录后第一次看到恢复码时，安卓的返回键也关不掉它', () => {
+  page = show(() => CodeCard({ code: 'ABCD-EFGH', done() {}, bare: true }));
+  expect(waysBack().android).toBe(false);
+  page.close();
   expect(phone.back).toEqual([]);
 });

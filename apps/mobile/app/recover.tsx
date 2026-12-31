@@ -3,7 +3,7 @@ import { useState } from 'react';
 import type { RecoveryCode } from '@meetmomo/momo-contract';
 import { client } from '../src/app.ts';
 import type { Failure } from '../src/client.ts';
-import { CodeCard } from '../src/recovery.tsx';
+import { CodeCard, useStay } from '../src/recovery.tsx';
 import { access, account } from '../src/text.ts';
 import { Button, Card, Field, Page, useWork, Words } from '../src/ui.tsx';
 
@@ -28,6 +28,8 @@ export default function Recover() {
   const [mismatch, setMismatch] = useState(false);
   const [fresh, setFresh] = useState<string>();
   const { busy, error, run } = useWork();
+  // The server uses up the old code before the new one arrives, and tells it only once.
+  const way = useStay(busy || !!fresh);
   const save = () => {
     setMismatch(next !== again);
     if (next !== again) return;
@@ -38,13 +40,14 @@ export default function Recover() {
   if (fresh)
     return (
       <>
-        <Stack.Screen options={{ headerBackVisible: false, gestureEnabled: false }} />
+        <Stack.Screen options={way} />
         <CodeCard code={fresh} done={router.back} />
       </>
     );
   const hidden = { secureTextEntry: true, autoCapitalize: 'none', maxLength: 128 } as const;
   return (
     <Page>
+      <Stack.Screen options={way} />
       <Words>{text.intro}</Words>
       <Card>
         <Field
