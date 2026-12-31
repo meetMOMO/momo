@@ -66,7 +66,8 @@ const status = {
       replay: false
     }
   ],
-  incidents: []
+  incidents: [],
+  notices: null
 };
 
 test('501.1 · 没登录时只有登录框，没有注册入口', async ({ page }) => {
