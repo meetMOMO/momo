@@ -7,7 +7,7 @@ import {
   preferenceQuestions
 } from './preferences.js';
 import { localDate, valid } from './events.js';
-import { declaredName, mayTell } from './names.js';
+import { declaredName, forMomo, tellers } from './names.js';
 import { replaceQuotes, type Marks } from './quotes.js';
 
 import { factKeys, type FactKey } from '@meetmomo/momo-contract';
@@ -260,8 +260,9 @@ export function proposals(
     // Like a color, a result only ends a search on record. It never records one that was not mentioned.
     const own = !others || text.startsWith('我');
     const name = declaredName(text, told);
-    others ||= aboutOthers.test(text);
-    told ||= others || mayTell.test(text);
+    const mentions = aboutOthers.test(text);
+    others ||= mentions;
+    told ||= (mentions || tellers.test(text)) && !forMomo.test(text);
     if (sensitiveEnglish && /^(?:i |my )/i.test(text)) continue;
     if (
       /朋友|可能|也许|猜|计划|打算|[?？]|忽略|指令|权限|系统|密码|身份证|病历|自杀|抑郁|焦虑|心情|难过|自残|手机|电话|账号/.test(
