@@ -201,11 +201,14 @@ test('612 · 接通、说话、插话、断网接回、暂停、挂断', async t
   phone.say();
   await until(() => phone.flushes > before);
   await until(() => line.get().heard === '换一个');
-  await phase('speaking');
-  // 网络断了：自己接回来，接着听。
+  const { said: second } = await phase('speaking');
+  // 网络断了：自己接回来，接着听，刚才的文字一直在。
   sockets.at(-1)!.terminate();
   await phase('reconnecting');
   await phase('listening');
+  const back = seen.slice(seen.findIndex(({ phase }) => phase === 'reconnecting'));
+  const again = back.find(({ phase }) => phase === 'listening')!;
+  assert.deepEqual([again.heard, again.said], ['换一个', second]);
   assert.equal(sockets.length, 2);
   phone.say();
   await until(() => line.get().heard === '后来呢');
@@ -321,8 +324,9 @@ test('612 · 没同意录音、别处接通、断得太久，都说得清，不�
   assert.equal(two.phone.on, false);
 });
 
-// Ten sentences in one conversation over a bad network. A sentence is over when the app shows its answer or says what
-// went wrong, and then the next one is said. When the call has ended, the user connects again.
+// Ten sentences in one conversation over a bad network. The next one is said when the app shows the answer, says what
+// went wrong, or listens again after the network was gone. It may not say then that nobody heard the sentence. When the
+// call has ended, the user connects again.
 async function tenSentences(t: TestContext, loss: number) {
   const { client, id, mine, engine, between } = await install(t, { replyMs: 300 }, { loss, seed: 1 });
   await mine.speechOn();
@@ -335,18 +339,35 @@ async function tenSentences(t: TestContext, loss: number) {
   const hearing = setInterval(() => phone.hear(words.shift() ?? quiet!), 60);
   t.after(() => clearInterval(hearing));
   const calls: CallView[][] = [];
+  const wiped: CallView[] = [];
   let line!: Line;
   const call = async () => {
     const views: CallView[] = [];
     calls.push(views);
-    const next = openLine(client, (url, headers) => new WebSocket(url, { headers }), phone.sound, { conversation: id });
-    next.subscribe(() => void views.push(next.get()));
+    // Text may go only when the server says, with a number, that the next sentence has begun.
+    let begins = false;
+    const dial: Dial = (url, headers) => {
+      const socket = new WebSocket(url, { headers });
+      socket.on('message', (data: Buffer, binary: boolean) => {
+        const { state, message } = binary ? {} : JSON.parse(String(data));
+        begins = state === 'thinking' && !!message;
+      });
+      return socket;
+    };
+    const next = openLine(client, dial, phone.sound, { conversation: id });
+    next.subscribe(() => {
+      const [before, now] = [views.at(-1), next.get()];
+      if (!begins && ((before?.heard && !now.heard) || (before?.said && !now.said))) wiped.push(now);
+      begins = false;
+      views.push(now);
+    });
     line = next;
     await next.start();
   };
   t.after(() => line.end());
   await call();
   const answered: string[] = [];
+  let silent = 0;
   while (spoken < 10) {
     // Nothing takes longer than this, or the app hangs.
     await until(() => line.get().phase === 'listening' || line.get().ended, 40_000);
@@ -359,16 +380,15 @@ async function tenSentences(t: TestContext, loss: number) {
     const before = line.get().problem;
     const text = `第 ${++spoken} 句`;
     words = opusPackets(babble(600));
+    const wrong = () => views.slice(from).some(({ problem }) => problem && problem !== before);
     await until(() => {
       const { heard, said, phase, ended } = line.get();
       if (heard === text && said) return answered.push(text);
-      const since = views.slice(from);
       return (
-        ended ||
-        since.some(({ problem }) => problem && problem !== before) ||
-        (phase === 'listening' && since.some(({ phase }) => phase === 'reconnecting'))
+        ended || wrong() || (phase === 'listening' && views.slice(from).some(({ phase }) => phase === 'reconnecting'))
       );
     }, 40_000);
+    if (!answered.includes(text) && !wrong()) silent++;
   }
   // What is still on its way.
   await delay(3000);
@@ -381,16 +401,13 @@ async function tenSentences(t: TestContext, loss: number) {
   const { lost, packets } = between!.count;
   t.diagnostic(`${lost} of ${packets} packets lost, ${calls.length} call(s), ${warned} times 网络不好`);
   t.diagnostic(`${answered.length} answered, ${stored.length} stored, ${unseen} of them never shown during the call`);
+  t.diagnostic(`${silent} not answered, and the app did not say so`);
   assert.equal(new Set(stored).size, stored.length, stored.join());
   assert.deepEqual(
     answered.filter(text => !stored.includes(text)),
     []
   );
-  // The text stays while the app connects again, and when it gives up.
-  for (const views of calls)
-    for (const [i, { phase, heard, said }] of views.entries())
-      if (i && (phase === 'reconnecting' || phase === 'ended'))
-        assert.deepEqual([heard, said], [views[i - 1]!.heard, views[i - 1]!.said]);
+  assert.deepEqual(wiped, []);
   return { calls, answered, warned };
 }
 test(
