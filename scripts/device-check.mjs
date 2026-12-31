@@ -1,5 +1,5 @@
 // Walks one person through what only a real device can show, and writes a report without anything private in it.
-//   node scripts/device-check.mjs display|phone|watch [--new]
+//   node scripts/device-check.mjs display|xiaozhi|phone|watch [--new]
 // What to try is in scripts/device-checks/. Every answer is saved at once, so it can be left and taken up again. --new
 // puts the last round aside and starts another, for new firmware or another device.
 import { execFileSync } from 'node:child_process';

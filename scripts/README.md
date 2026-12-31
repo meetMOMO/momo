@@ -326,7 +326,7 @@ rsync -a samples/ <另一台服务器>:/opt/momo/samples/  # 转移，目录结�
   录完再部署一次。每一条都要有人听过，尤其是求助提示和电话号码。
 
 - **手机的语音通话**　不需要另外打开。同意了录音和朗读就能用，没有录好的提示只显示文字。
-- **拿真机验收**　`node scripts/device-check.mjs display`，另有 `phone` 和 `watch`。它一项项问，随时可以停，下次接着做，没测的会再问一次。报告写在 `.device-checks/`，不进仓库。换了固件或 App 就加 `--new` 重新来。要测什么写在 [`device-checks`](device-checks) 里。
+- **拿真机验收**　`node scripts/device-check.mjs display`，另有 `xiaozhi`、`phone` 和 `watch`。它一项项问，随时可以停，下次接着做，没测的会再问一次。报告写在 `.device-checks/`，不进仓库。换了固件或 App 就加 `--new` 重新来。要测什么写在 [`device-checks`](device-checks) 里。
 - **停用旧版 App**　`./momo.sh app <ios|android> <最低版本>`，见[手机 App 的构建和发布](../docs/mobile-app.md#让旧版停用)。
 - **看 TestFlight 还剩几天**　`node scripts/testflight.mjs`，快到期时会在 GitHub 上提醒，见[手机 App 的构建和发布](../docs/mobile-app.md#testflight-到期提醒)。
 
