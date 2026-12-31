@@ -51,8 +51,6 @@ export type SetupView = {
 
 // The display hangs up after five minutes without a word.
 const wordMs = 60_000;
-// After so many wrong tries it puts its digits away for a while. New digits or a new connection buy no more.
-const tries = 3;
 
 export function displaySetup(account: Account, random: Random, now = () => Date.now()) {
   let view: SetupView = { step: 'idle' };
@@ -60,8 +58,6 @@ export function displaySetup(account: Account, random: Random, now = () => Date.
   let round = 0;
   let word: ReturnType<typeof setInterval> | undefined;
   let sending: Promise<boolean> | undefined;
-  // Wrong tries so far, by the id of the display.
-  const wrong = new Map<string, number>();
   const listeners = new Set<() => void>();
   const set = (change: Partial<SetupView>) => {
     view = { ...view, ...change };
@@ -143,22 +139,15 @@ export function displaySetup(account: Account, random: Random, now = () => Date.
     if (mine === round) set({ chosen: undefined });
     return sent;
   }
-  // What the display said to a try. It answers the last one that it allows like those before.
-  function missed(id: string, error: unknown) {
-    const problem = error instanceof LinkError ? error.code : undefined;
-    const now = (wrong.get(id) ?? 0) + (problem === 'code' ? 1 : 0);
-    const blocked = problem === 'blocked' || now === tries;
-    if (blocked) wrong.delete(id);
-    else wrong.set(id, now);
-    if (blocked || problem === 'expired') set({ until: undefined });
-    return blocked ? new LinkError('blocked') : error;
-  }
+  // The display says itself when it shows no digits, and nobody else knows: it counts wrong tries over connections and
+  // windows. After the last one that it allows it hides them without a word, and says so to the next.
+  const hidden = (mine: number) => (error: unknown) => {
+    if (mine === round && error instanceof LinkError && (error.code === 'expired' || error.code === 'blocked'))
+      set({ until: undefined });
+    throw error;
+  };
   async function askCode() {
-    const opened = link!;
-    const mine = round;
-    const seconds = await opened.showCode().catch(error => {
-      throw mine === round ? missed(opened.about.id, error) : error;
-    });
+    const seconds = await link!.showCode().catch(hidden(round));
     set({ step: 'code', until: now() + seconds * 1000 });
   }
 
@@ -222,11 +211,7 @@ export function displaySetup(account: Account, random: Random, now = () => Date.
     enter: (digits: string) =>
       task('code', async opened => {
         const mine = round;
-        const { id } = opened.about;
-        await opened.enterCode(digits).catch(error => {
-          throw mine === round ? missed(id, error) : error;
-        });
-        wrong.delete(id);
+        await opened.enterCode(digits).catch(hidden(mine));
         await ready(mine);
       }),
     link: (name: string) =>

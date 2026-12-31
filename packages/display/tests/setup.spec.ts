@@ -165,7 +165,7 @@ test('627.8 · 断开、连不上和服务器出错都说明原因', async () =>
 
 const not = (code: string) => (code === '000000' ? '000001' : '000000');
 
-test('627.3 · 错到第三次就说清楚要等，换数字、重新连接都不重新计数', async () => {
+test('627.3 · 错到第三次圆屏就收起数字，换数字、重新连接、换一个窗口都不多给机会；要等由圆屏说了算', async () => {
   const display = fakeDisplay({ random });
   const { setup, connect } = home({ display });
   await connect();
@@ -174,18 +174,24 @@ test('627.3 · 错到第三次就说清楚要等，换数字、重新连接都�
   await setup.enter(not(display.code!));
   expect(setup.view().problem).toBe('code');
   display.unplug();
-  await connect();
-  await setup.enter(not(display.code!));
+  // Another window or phone knows nothing of the tries before, and does not claim to.
+  const other = home({ display });
+  await other.connect();
+  await other.setup.enter(not(display.code!));
   expect(display.code).toBeUndefined();
-  expect(setup.view()).toMatchObject({ step: 'code', problem: 'blocked' });
-  expect(setup.view().until).toBeUndefined();
+  expect(other.setup.view()).toMatchObject({ step: 'code', problem: 'code' });
+  await other.setup.enter('123456');
+  expect(other.setup.view()).toMatchObject({ step: 'code', problem: 'blocked' });
+  expect(other.setup.view().until).toBeUndefined();
   // The display hangs up at some point. That is not why it did not work.
   display.unplug();
-  expect(setup.view()).toMatchObject({ step: 'failed', problem: 'blocked' });
-  display.blocked = false;
+  expect(other.setup.view()).toMatchObject({ step: 'failed', problem: 'blocked' });
+  // Switched off and on again it has forgotten all of them. The first window believes what it says.
+  Object.assign(display, { blocked: false, tried: 0 });
   await connect();
   await setup.enter(not(display.code!));
   expect(setup.view().problem).toBe('code');
+  expect(setup.view().until).toBeGreaterThan(Date.now());
   await setup.enter(display.code!);
   expect(setup.view().step).toBe('ready');
 });
