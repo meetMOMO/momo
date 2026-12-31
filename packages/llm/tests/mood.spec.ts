@@ -20,6 +20,9 @@ test('021 · 写明是从声音猜的、以话为准、不主动说破；打字�
     }
   }
   expect(system({ mood: 'sad' })).toContain('声音听起来有些低落');
+  // 听成生气也可能是高兴，这时不提安慰的话。
+  expect(system({ mood: 'angry' })).toMatch(/可能是生气，也可能是高兴或惊讶.*不安慰也不庆祝/);
+  expect(system({ mood: 'angry' })).not.toContain('想说的时候你会听');
   // The user's own message stays as it was said.
   expect(conversation({ ...base, mood: 'sad' }).at(-1)).toEqual({ role: 'user', content: '没事' });
 });

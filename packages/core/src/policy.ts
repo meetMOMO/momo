@@ -796,7 +796,8 @@ const troubled: ReadonlySet<VoiceMood> = new Set(['sad', 'angry', 'fearful', 'di
 
 // The persisted VAD describes the companion. It must not override what the user needs this turn.
 // `voice` is how a spoken message sounded (MOMO-US-021). It is a guess, so it only counts where the words do not say how
-// the user feels, or say the same. An excited voice is easily taken for an angry one.
+// the user feels, or say the same. “Angry” also comes back for a delighted or astonished voice, about one time in three,
+// so without words to go by it neither comforts nor celebrates.
 export function localReply(input: string, mood: string, recent: readonly RecentInput[] = [], voice?: VoiceMood) {
   const explicitListen = listenRequest.test(input);
   const advice = !explicitListen && adviceRequest.test(input);
@@ -830,9 +831,9 @@ export function localReply(input: string, mood: string, recent: readonly RecentI
   else if (eased) tone = 'warm';
   else if (low) tone = 'gentle';
   else if (high) tone = 'bright';
-  else if (heard && down) tone = 'gentle';
+  else if (heard && down && heard !== 'angry') tone = 'gentle';
   else if (advice && active && !topicChange.test(input.replace(/[?？]/g, ''))) tone = 'gentle';
-  else if (ruleIntent(input) === 'task' || (active && tone === 'bright')) tone = 'warm';
+  else if (ruleIntent(input) === 'task' || ((active || heard === 'angry') && tone === 'bright')) tone = 'warm';
   // One step up at most: a low mood of a moment ago does not turn into a celebration.
   else if (heard === 'happy' && !active) tone = tone === 'gentle' ? 'warm' : 'bright';
   return {

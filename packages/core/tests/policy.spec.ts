@@ -53,7 +53,7 @@ test('005 · 延续情绪不覆盖当轮请求和转折', () => {
 test('021 · 话里看不出心情时按声音调整，话里说了就以话为准', () => {
   const reply = (input: string, voice?: VoiceMood, mood = 'warm') => localReply(input, mood, [], voice);
   for (const voice of ['sad', 'angry', 'fearful', 'disgusted'] as const) {
-    expect(reply('没事', voice)).toEqual({ tone: 'gentle', mode: 'chat', mood: voice });
+    expect(reply('没事', voice)).toEqual({ tone: voice === 'angry' ? 'warm' : 'gentle', mode: 'chat', mood: voice });
     // 激动的声音容易被听成生气，喜讯不能因此变成安慰。
     expect(reply('我升职了', voice)).toEqual({ tone: 'bright', mode: 'chat' });
     expect(reply('没那么难过了', voice)).toEqual({ tone: 'warm', mode: 'chat' });
@@ -62,6 +62,9 @@ test('021 · 话里看不出心情时按声音调整，话里说了就以话为�
     expect(reply('3加5等于几', voice)).toEqual({ tone: 'warm', mode: 'chat' });
   }
   expect(reply('我很难过', 'angry')).toEqual({ tone: 'gentle', mode: 'chat', mood: 'angry' });
+  // 听成生气时分不清是生气还是高兴：不安慰，也不接着庆祝，刚才的温和照旧。
+  expect(reply('我到家了', 'angry', 'bright').tone).toBe('warm');
+  expect(reply('我到家了', 'angry', 'gentle').tone).toBe('gentle');
   expect(reply('我到家了', 'happy')).toEqual({ tone: 'bright', mode: 'chat', mood: 'happy' });
   expect(reply('我到家了', 'happy', 'gentle').tone).toBe('warm');
   expect(reply('我很难过', 'happy')).toEqual({ tone: 'gentle', mode: 'chat' });
