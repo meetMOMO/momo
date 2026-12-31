@@ -15,12 +15,13 @@ import { join } from 'node:path';
 import { root } from './workspace.mjs';
 
 // As a program it is the database that new passwords go to (MOMO-US-413). `accounts` holds a line for each: name, origin,
-// salt and key. Without a `commit` at the end nothing changes.
+// salt and key. Without a `commit` at the end nothing changes. Whatever else it is told it only reads.
 if (import.meta.main) {
   const { text } = await import('node:stream/consumers');
   const said = await text(process.stdin);
   const fresh = [...said.matchAll(/^local:(\S+)\t(\w+)\t(\w+)$/gm)];
-  if (!fresh.length || !said.endsWith('commit;\n')) process.exit(1);
+  if (!fresh.length) process.exit(0);
+  if (!said.endsWith('commit;\n')) process.exit(1);
   let all = readFileSync('accounts', 'utf8');
   for (const [, name, salt, key] of fresh)
     all = all.replace(new RegExp(`^(${name} \\w+) .*$`, 'm'), `$1 ${salt}:${key}`);

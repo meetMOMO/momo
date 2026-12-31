@@ -7,7 +7,7 @@ import { join } from 'node:path';
 export const changing = ['docker', 'ssh', 'mv', 'rm', 'rmdir', 'mkdir', 'sync'];
 export function trap(place, names, path) {
   const [steps, bin] = [join(place, 'steps'), join(place, 'bin')];
-  const own = `case "$n $1" in "$(/bin/cat '${place}/stop' 2>/dev/null)") kill -9 -- "-$(/bin/cat '${place}/pid')" ;; esac`;
+  const own = `case "$n $1" in "$(/bin/cat '${place}/stop' 2>/dev/null)") kill -s KILL -- "-$(/bin/cat '${place}/pid')" ;; esac`;
   for (const name of names) {
     let real = path
       .split(':')

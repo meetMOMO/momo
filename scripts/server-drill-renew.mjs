@@ -79,6 +79,7 @@ async function everyStep(check, ...args) {
     writeFileSync(join(place, 'stop'), '');
     if (!killed) {
       assert.equal(status, 0, output);
+      assert.ok(at > 5, 'it was not killed');
       return console.log(`  ${at - 1} 个位置`);
     }
     for (const name of ['lock', 'register-lock']) rmSync(join(place, 'state', name), { recursive: true, force: true });

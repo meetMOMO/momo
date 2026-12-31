@@ -11,8 +11,8 @@ import { daysAgo, sealed, server } from './server-stand-in.mjs';
 
 // MOMO-US-413 AC3 to 5, without Docker. The drills do the same with a real database (server-drill-renew.mjs).
 //   MOMO_KILL=all node --test scripts/server-renew.spec.mjs
-// stops before and after every program that changes something, which takes a while. Without it only before a file takes its
-// place, here or there.
+// stops before and after every program that changes something, which takes a while. Without it only before them, and for the
+// key only where a file takes its place, here or there.
 const all = process.env.MOMO_KILL === 'all';
 const old = 'c'.repeat(64);
 
@@ -35,8 +35,7 @@ const sealedFiles = place =>
       .map(name => join(place, folder, name))
   );
 
-const names = all ? changing : ['mv', 'ssh'];
-const stoppable = it => {
+const stoppable = (it, names) => {
   trap(it.place, names, it.options.env.PATH);
   it.program('sleep', '');
 };
@@ -143,7 +142,7 @@ test('413.3 · 没有打开每日备份时，只在这台服务器上换', async
 test('413.5 · 换密钥在任何一步被强制结束，备份都打得开，再运行一次能做完', async t => {
   const count = await everyStep(async (step, when) => {
     const it = withBackups(t);
-    stoppable(it);
+    stoppable(it, all ? changing : ['mv', 'ssh']);
     const { killed, status, output, given } = await until(it, step, when, 'renew', 'backup-key');
     const at = `${step} ${when} ${given().split('\n').at(-2)}`;
     if (!killed) {
@@ -254,7 +253,7 @@ test('413.4 · 写了名字就只换那几个；有一个是用户自己的或�
 test('413.5 · 换口令在任何一步被强制结束，每个账号都有一个口令打得开，再运行一次能做完', async t => {
   const count = await everyStep(async (step, when) => {
     const it = await withAccounts(t);
-    stoppable(it);
+    stoppable(it, changing);
     const { killed, status, output, given: args } = await until(it, step, when, 'renew', 'accounts');
     if (!killed) {
       assert.equal(status, 0, output);
@@ -281,5 +280,5 @@ test('413.5 · 换口令在任何一步被强制结束，每个账号都有一�
     return true;
   });
   t.diagnostic(`${count} 个位置`);
-  assert.ok(count >= 2, String(count));
+  assert.ok(count >= 10, String(count));
 });
