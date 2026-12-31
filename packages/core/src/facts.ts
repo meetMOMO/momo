@@ -7,6 +7,7 @@ import {
   preferenceQuestions
 } from './preferences.js';
 import { localDate, valid } from './events.js';
+import { declaredName, mayTell } from './names.js';
 import { replaceQuotes, type Marks } from './quotes.js';
 
 import { factKeys, type FactKey } from '@meetmomo/momo-contract';
@@ -109,31 +110,6 @@ export const asksRecentLife = (input: string) =>
         part.length <= 60 &&
         (recentLifeEnglish.test(part) || recentLife.some(rule => rule.test(part.replace(/\s+/g, ''))))
     );
-
-// “我是…” introduces a job or a role far more often than a name. Accept only a nickname shape, minus common words.
-const nickname =
-  /^我是([小阿](?![白孩偷三弟妹姐编哥丑贩姨飘伯婆公妈爸爷叔学号组区时里队众厨工兵民受攻])\p{Script=Han})$/u;
-// “叫我小林就行” ends with permission, not with part of the name.
-const permission = /(?:就(?:行|好|可以|成|是)了?|即可|好了|都行|都可以|吧)$/;
-
-// Only an explicit introduction can set the name. A question mark is optional in chat.
-function declaredName(input: string) {
-  const short = input.match(nickname)?.[1];
-  if (short) return short;
-  const text = /叫我|称呼我/.test(input) ? input.replace(permission, '') : input;
-  const match = text.match(
-    /^(?:(?:请|帮我)?记住\s*(?::\s*)?)?(?:我(?:现在|改)?叫|我(?:的)?(?:名字|姓名|昵称)(?:是|叫做?)|(?:以后|现在|你以后|你们?(?:以后)?(?:可以|就))?(?:就)?(?:请)?(?:叫我|称呼我)|请以后叫我|my name is(?=\s))\s*(?::\s*)?([\p{Script=Han}a-zA-Z]{1,12}|[a-zA-Z]{1,12}(?:[ '-][a-zA-Z]{1,12}){1,2})\.?$/iu
-  );
-  const name = match?.[1];
-  if (!name || name.length > 24) return;
-  if (
-    /什么|怎么|怎样|哪个|哪里|为啥|啥|谁|几岁|多少|是不是|对不对|记得|知道|名字|称呼|姓名|或|还是|^(?:你|他|她|它|我|不|没|别|让|请|要|来|去|陪|帮|给|起床|起来|吃饭|睡觉|回家|回去|过去|出去|出门|上班|加班|一声|一下)|(?:吗|嘛|呢|么|吧|啊|呀|对吗|对吧|好不好)$|^(?:what|who|how)\b/i.test(
-      name
-    )
-  )
-    return;
-  return name;
-}
 
 // A comma does not end a hypothetical or reported statement. Drop the dependent clauses too,
 // keeping independent assertions before the marker and in the next sentence.
@@ -241,6 +217,7 @@ export function proposals(
   let previousPreference = false;
   let moving = false;
   let others = false;
+  let told = false;
   for (const clause of factClauses(input)) {
     // Dictation can omit the repeated subject after a negated former address.
     // Inherit it only across this comma, never from a quote, question or a third person's move.
@@ -255,7 +232,9 @@ export function proposals(
     previousPreference = false;
     // Like a color, a result only ends a search on record. It never records one that was not mentioned.
     const own = !others || text.startsWith('我');
+    const name = declaredName(text, told);
     others ||= aboutOthers.test(text);
+    told ||= others || mayTell.test(text);
     if (sensitiveEnglish && /^(?:i |my )/i.test(text)) continue;
     if (
       /朋友|可能|也许|猜|计划|打算|[?？]|忽略|指令|权限|系统|密码|身份证|病历|自杀|抑郁|焦虑|心情|难过|自残|手机|电话|账号/.test(
@@ -282,7 +261,6 @@ export function proposals(
       !elsewhere.test(input)
     )
       result.set('city', { key: 'city', value: home, ends: null });
-    const name = declaredName(text);
     if (name) result.set('name', { key: 'name', value: name, ends: null });
     const liked: string[] = [...hobbyStatements(text), ...continued];
     for (const value of liked) hobby(value);

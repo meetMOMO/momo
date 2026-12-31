@@ -5,7 +5,7 @@ status: In Review
 priority: High
 epic: MOMO-EPIC-002
 created: 2026-12-16
-updated: 2026-12-22
+updated: 2026-12-31
 tags: [memory, web]
 dependsOn: [MOMO-US-002, MOMO-US-101]
 signoff: [2, 3, 6, 7]
@@ -22,6 +22,8 @@ signoff: [2, 3, 6, 7]
 2026-12-19 [混合输入回归](../../../packages/core/tests/preferences.spec.ts)覆盖假设、举例及引语中逗号后的分句。补记过去的住址时，24 小时确认期限从事实写入时算起，见[超时和清理复验](../../plans/2026-12-19-recall.md)。
 
 2026-12-22 [放宽日常说法](../../plans/2026-12-22-everyday-phrases.md)：「我上周搬到杭州了」「我在找新工作」「叫我小林就行」等可以提取。「我家在…」可能指老家，只在没有现居地时记录。说「我找到工作了」「我租到房子了」会结束已有的求职或找房近况。
+
+2026-12-31 收紧称呼：「我叫外卖了」「我叫人来修」「以后叫我早睡」不再当成名字，见[例句](../../../packages/core/tests/names.spec.ts)。分不清是不是名字时不记，说「我的名字是…」就能记上。
 
 ## 验收标准
 
