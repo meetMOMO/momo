@@ -53,8 +53,12 @@ public final class Session {
     staff = notice?.staff
   }
   public func reload() async throws {
-    account = try await client.call("GET", "/conversations")
-    channels = try await client.call("GET", "/channels")
+    let account: Account = try await client.call("GET", "/conversations")
+    // Somebody else may have signed in while an answer was on its way (MOMO-US-609).
+    guard account.user == holder?.user else { return }
+    self.account = account
+    let channels: Channels = try await client.call("GET", "/channels")
+    if account.user == holder?.user { self.channels = channels }
   }
   public func signIn(user: String, password: String) async throws {
     enter(try await client.login(user: user.trimmingCharacters(in: .whitespaces), password: password))

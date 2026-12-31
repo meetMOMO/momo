@@ -131,11 +131,15 @@ export function openLine(
       await sound.wait(left);
     }
   }
-  // Its answer went to a connection that was already dead. The conversation has it.
+  // Its answer went to a connection that was already dead. The conversation has it, and tells the oldest first.
   async function look(asked: string, conversation: string) {
-    const { replies } = await client.call<History>('GET', `/conversations/${conversation}/turns`);
-    const turn = replies.find(({ client_message_id }) => client_message_id === asked);
-    if (turn && latest === asked) show({ heard: turn.input ?? undefined, said: turn.reply });
+    for (let after = 0, more = true; more && latest === asked && view.phase !== 'ended';) {
+      const page = await client.call<History>('GET', `/conversations/${conversation}/turns?after=${after}`);
+      const turn = page.replies.find(({ client_message_id }) => client_message_id === asked);
+      if (turn && latest === asked) show({ heard: turn.input ?? undefined, said: turn.reply });
+      after = page.cursor;
+      more = page.more && !turn;
+    }
   }
   // The network is gone, or changed. For a few seconds the call can be taken up again.
   function lost() {

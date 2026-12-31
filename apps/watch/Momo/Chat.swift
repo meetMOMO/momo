@@ -33,15 +33,16 @@ struct Chat: View {
             composer.id("end")
           }
         }
-        .onChange(of: conversation.replies.count) { before, count in
+        .onChange(of: conversation.replies.count) {
           withAnimation { list.scrollTo("end", anchor: .bottom) }
-          // One that comes while the page is open is felt and read out. The ones from before are not.
-          guard before > 0 || awaited, count > before, let newest = conversation.replies.last else { return }
+        }
+        // One that comes while the page is open is felt and read out. The ones from before are not.
+        .onChange(of: conversation.arrived) { _, arrived in
+          guard let newest = arrived.last else { return }
           WKInterfaceDevice.current().play(.notification)
           AccessibilityNotification.Announcement(newest.reply).post()
         }
-        .onChange(of: conversation.pending.count) { _, count in
-          if count > 0 { awaited = true }
+        .onChange(of: conversation.pending.count) {
           withAnimation { list.scrollTo("end", anchor: .bottom) }
         }
       }
@@ -51,7 +52,6 @@ struct Chat: View {
       .onDisappear { speaker.stop() }
     }
   }
-  @State private var awaited = false
   private var firstUnsaved: String? { conversation.replies.first { $0.unsaved == true }?.id }
   private var problem: String? {
     conversation.problem.map { words.failed($0) } ?? (conversation.online ? nil : words.reconnecting)

@@ -9,9 +9,10 @@ export function questionText(input: string) {
   return input.trim().replace(request, ' ').trim();
 }
 function signal(input: string): ReplyLanguage | undefined {
+  // A quote ends the search for an earlier one, so many that never close do not make this slow for everybody else.
   const text = input
     .normalize('NFKC')
-    .replace(/```[\s\S]*?```|`[^`\n]+`|https?:\/\/\S+|“[^”]*”|「[^」]*」|"[^"\n]*"/gu, ' ')
+    .replace(/```[\s\S]*?```|`[^`\n]+`|https?:\/\/\S+|“[^“”]*”|「[^「」]*」|"[^"\n]*"/gu, ' ')
     .trim();
   const match = text.match(request);
   if (match) return /^(?:英语|英文|english)$/i.test(match[1] ?? match[2]!) ? 'en' : 'zh-CN';

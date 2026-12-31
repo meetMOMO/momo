@@ -11,6 +11,8 @@ export type DraftBox = {
 };
 export type View = {
   replies: Reply[];
+  // The ones that just came, after all from before were read. Each page that is read says it anew.
+  arrived: Reply[];
   pending: History['pending'];
   // Undefined until the first answer.
   dataVersion?: number;
@@ -26,8 +28,18 @@ const empty: Draft = { text: '' };
 export type Conversation = ReturnType<typeof openConversation>;
 export function openConversation(client: Client, id: string, box: DraftBox, account?: (marks: Marks) => void) {
   const path = `/conversations/${id}`;
-  let view: View = { replies: [], pending: [], draft: empty, sending: false, online: true, removed: false };
+  let view: View = {
+    replies: [],
+    arrived: [],
+    pending: [],
+    draft: empty,
+    sending: false,
+    online: true,
+    removed: false
+  };
   let cursor = 0;
+  // Whether everything from before is here.
+  let whole = false;
   let reading: Promise<void> | undefined;
   let again = false;
   let leave: (() => void) | undefined;
@@ -61,15 +73,20 @@ export function openConversation(client: Client, id: string, box: DraftBox, acco
         if (view.dataVersion !== undefined && view.dataVersion !== page.dataVersion) {
           // Something was deleted, so nothing of what is shown may stay.
           cursor = 0;
-          show({ replies: [], pending: [], dataVersion: page.dataVersion });
+          whole = false;
+          show({ replies: [], arrived: [], pending: [], dataVersion: page.dataVersion });
           again = true;
           continue;
         }
         cursor = page.cursor;
         const known = new Set(view.replies.map(({ reply_id }) => reply_id));
+        const fresh = page.replies.filter(({ reply_id }) => !known.has(reply_id));
         const draft = view.draft.text ? reconcileDraft(view.draft, page) : view.draft;
+        const arrived = whole ? fresh : [];
+        whole = !page.more;
         show({
-          replies: [...view.replies, ...page.replies.filter(({ reply_id }) => !known.has(reply_id))],
+          replies: [...view.replies, ...fresh],
+          arrived,
           pending: page.pending,
           dataVersion: page.dataVersion,
           online: true,
@@ -91,7 +108,7 @@ export function openConversation(client: Client, id: string, box: DraftBox, acco
     }
     if (error.code === 'not_found') {
       void box.write(id).catch(() => {});
-      show({ removed: true, replies: [], pending: [], draft: empty });
+      show({ removed: true, replies: [], arrived: [], pending: [], draft: empty });
     } else if (error.code === 'offline') show({ online: false });
     else show({ problem: error });
   }

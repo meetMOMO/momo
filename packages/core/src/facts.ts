@@ -7,6 +7,7 @@ import {
   preferenceQuestions
 } from './preferences.js';
 import { localDate, valid } from './events.js';
+import { declaredName, forMomo, tellers } from './names.js';
 import { replaceQuotes, type Marks } from './quotes.js';
 
 import { factKeys, type FactKey } from '@meetmomo/momo-contract';
@@ -110,31 +111,6 @@ export const asksRecentLife = (input: string) =>
         (recentLifeEnglish.test(part) || recentLife.some(rule => rule.test(part.replace(/\s+/g, ''))))
     );
 
-// “我是…” introduces a job or a role far more often than a name. Accept only a nickname shape, minus common words.
-const nickname =
-  /^我是([小阿](?![白孩偷三弟妹姐编哥丑贩姨飘伯婆公妈爸爷叔学号组区时里队众厨工兵民受攻])\p{Script=Han})$/u;
-// “叫我小林就行” ends with permission, not with part of the name.
-const permission = /(?:就(?:行|好|可以|成|是)了?|即可|好了|都行|都可以|吧)$/;
-
-// Only an explicit introduction can set the name. A question mark is optional in chat.
-function declaredName(input: string) {
-  const short = input.match(nickname)?.[1];
-  if (short) return short;
-  const text = /叫我|称呼我/.test(input) ? input.replace(permission, '') : input;
-  const match = text.match(
-    /^(?:(?:请|帮我)?记住\s*(?::\s*)?)?(?:我(?:现在|改)?叫|我(?:的)?(?:名字|姓名|昵称)(?:是|叫做?)|(?:以后|现在|你以后|你们?(?:以后)?(?:可以|就))?(?:就)?(?:请)?(?:叫我|称呼我)|请以后叫我|my name is(?=\s))\s*(?::\s*)?([\p{Script=Han}a-zA-Z]{1,12}|[a-zA-Z]{1,12}(?:[ '-][a-zA-Z]{1,12}){1,2})\.?$/iu
-  );
-  const name = match?.[1];
-  if (!name || name.length > 24) return;
-  if (
-    /什么|怎么|怎样|哪个|哪里|为啥|啥|谁|几岁|多少|是不是|对不对|记得|知道|名字|称呼|姓名|或|还是|^(?:你|他|她|它|我|不|没|别|让|请|要|来|去|陪|帮|给|起床|起来|吃饭|睡觉|回家|回去|过去|出去|出门|上班|加班|一声|一下)|(?:吗|嘛|呢|么|吧|啊|呀|对吗|对吧|好不好)$|^(?:what|who|how)\b/i.test(
-      name
-    )
-  )
-    return;
-  return name;
-}
-
 // A comma does not end a hypothetical or reported statement. Drop the dependent clauses too,
 // keeping independent assertions before the marker and in the next sentence.
 const nonFactual =
@@ -164,7 +140,7 @@ export function* factClauses(input: string) {
 
 // Somewhere to stay that is not a city, or a capture that swallowed the words after one (“杭州住了一周”, “杭州三年”).
 const notCity =
-  /哪|什么|怎么|昨天|前天|明天|后天|这|那[里儿边个]|^一|[了过着的住很]|[年月天楼路街家]$|附近|旁边|隔壁|对面|楼[上下]|新家|新房|宿舍|公寓|酒店|宾馆|公司|单位|学校|医院|小区|城里|市[区中]|郊区|乡下|农村|海边|家里|别处|外[地面]|[国海]外|[吗呢么吧]$/;
+  /哪|什么|怎么|昨天|前天|明天|后天|这|那[里儿边个]|^一|[了过着的住很]|[年月天路街家]$|(?<!鼓)楼$|附近|旁边|隔壁|对面|楼[上下]|新家|新房|宿舍|公寓|酒店|宾馆|公司|单位|学校|医院|小区|城里|市[区中]|郊区|乡下|农村|海边|家里|别处|外[地面]|[国海]外|[吗呢么吧]$/;
 // A date, a time of day or a holiday where a city could stand: “我搬到下周六了” puts off a move, and
 // “不是下周六，是下周日” corrects a date. Place names share these characters (周口, 毕节, 四日市, 国庆镇), so match whole words.
 const timeWord = new RegExp(
@@ -179,15 +155,44 @@ const timeWord = new RegExp(
     '^(?:元旦|春节|元宵|除夕|清明|端午|中秋|国庆|圣诞|冬至|夏至|七夕|重阳|平安夜|双?十一|五一|情人|劳动|儿童)节?(?:[前后]|假)?$'
   ].join('|')
 );
+// “我妈在湖州”, “出差地点是湖州”, “老家湖州” and “我搬到杭州工作了” are about somebody or something else, or say more
+// than the name of a place, and “出差” is no place at all.
+const aside = [
+  '^[你他她它]|[你他她它]们|[爸妈姐弟妹]|哥哥|朋友|同事|同学|室友|邻居|老公|老婆|对象|孩子|儿子|女儿',
+  '老家|家乡|祖籍|籍贯|出生|公司|单位|学校|宿舍|酒店|宾馆|现在|目前|以前|之前|原来|暂时|临时',
+  '出差|旅[游行]|路过|经过|借住|租房|上班|上学|工作|读书|念书|留学|实习|开会|会议|面试|考试|比赛|婚礼',
+  '(?:演唱|音乐|家长|聚|年)会'
+].join('|');
+// A kind of place, not the name of one: “我住在出租屋” must not end the city on record. Real names share nearly all of
+// these characters (延边, 河内, 德里, 东城, 名古屋, 房山区), so most of them count only as the whole word.
+const kindOfPlace = new RegExp(
+  [
+    // Buildings and rooms, also after a name (“杭州出租屋”).
+    '[房院室厅层栋]$|(?<!河)间$|(?<![函大])馆$|房车|帐篷|客栈|校区$|广场$|(?<![古芦])屋$|(?<![拱蒋])墅$|房子|(?<!大)厂$|[待守养出究]所$|[旅饭]店|旅社|民宿|青旅|城中村|县城$|大学城$|单元$|[合整]租$|隔断|复式|豪宅|月子|^(?:.{0,2}[楼屋]顶的?)?天台上?$|闹市|结合部|[两三四]居$|老破小|[主次]卧|阳台|沙发|车库|工[地位厂棚]|部队|军营|农场|胡同|弄堂|仓库|码头$|集装箱',
+    '^(?:[老新主旧]?城区?|(?:开发|高新|工业|商业|别墅|生活|富人|贫困?|居民|厂|新)区|[园景学社山矿牧林]区|[小大]?[山渔农古城]?[村镇]|古城|[老祖大旧]宅子?|山沟沟?|山顶|小岛|海岛|乡镇|村[子庄]|镇子)$|小[城镇]$|偏远|深山',
+    '^(?:[大小省]|新?[一二三四]线|[南北]方|海滨|沿海|内陆|旅游|陌生)城市?$|^(?:另|同一|其他|别的)|省会|首都|^(?:内[陆地]|沿海|大陆|国内|[外异]国|大都|[他异故]乡|[异本当]地|[外本邻][省市县]|[高草]原|沙漠|森林)$',
+    // Where it lies.
+    '^城[东西南北中]$|^[东西南北][方面区]$|[前后里上下左右]面$|[东西南北中]部$|(?<![延定靖安金盐峨马宁])边$|^[一二三四五六]环[内外]?$|^郊|[市近远城东西南北京]郊$|郊[外县区野]|对[岸门]|边缘|旁$|角落|(?<!石)排$|山腰|山脚$|^.外$|地方$|处$|[路门村巷]口$|地铁|[车铁]站$|机场$',
+    '[子厂山林村镇县城校园院车船店寺庙篷队岛屋楼家心梦区市乡巷洞]里$|[山村镇岛船车街路边乡原天坡海床]上$|[山脚地天底桥洞]下$|[校市省境县室]内$',
+    // Whose it is, how long it has been, or what for.
+    '[我你您她咱俩]|(?<!图)们|(?<![耳犹科尔])他|自己|父母|亲戚|奶奶|爷爷|姥姥|外婆|[男女]友|一个人|^.{2}(?:和(?![平田静政顺龙])|跟).{2}$|[很挺更最]|久$|点$|不[远错]|睡|养老|定居|发展|打工|创业|生活|开始|火星|月球|地球|太空|天堂|地狱',
+    // “我搬到杭州陪读了” says why as well.
+    '^.{2,}(?:陪[读产床护]|[养看治]病|[养保待]胎|待产|[结离]婚|[带养生]娃|带孩子?|做生意|[开摆][店摊]|开公司|备考|考[研公编]|读[研博]|[读上]大学|求学|进修|培训|过[冬年节]|避暑|度假|投奔|享福|种[地田]|躺平|隐居|散心|闯荡|打拼|谋生|[赚挣]钱|支教|当兵|[休静疗]养|治疗|康复|恋爱|玩)$',
+    aside
+  ].join('|')
+);
+const namesCity = (value: string) => !notCity.test(value) && !timeWord.test(value) && !kindOfPlace.test(value);
 // A loose recent date still counts from this message, like “我搬到杭州了” without a date.
 const recently = '(?:这|上)个?(?:周|星期|礼拜|月)|本周|本月|前几天|前两天|前阵子|前段时间|这几天|今天|最近';
+// “我搬到杭州啦” and “我住在杭州啊” name the same place.
+const ending = '[了啦呀啊哦噢喔咯]+';
 const residence = new RegExp(
-  `^(?:${recently}|现在|目前)?我(?:${recently}|现在|已经|又|刚|才|目前){0,5}(?:住在|搬到了|搬到|搬去了|搬去|搬来了|搬来|现居|居住在)([\\p{Script=Han}]{2,7}?)(?:了|市)?$`,
+  `^(?:${recently}|现在|目前)?我(?:${recently}|现在|已经|又|刚|才|目前){0,5}(?:住在|搬到了|搬到|搬去了|搬去|搬来了|搬来|现居|居住在)([\\p{Script=Han}]{2,7}?)(?:${ending}|市)?$`,
   'u'
 );
 // “我上周搬到杭州，后来又搬到南京” already left the first city.
 const movedAgain = /(?:又|再|后来|然后|接着).{0,6}(?:搬|住)/;
-const homeCity = /^我(?:现在(?:的)?)?家(?:就)?(?:住)?在([\p{Script=Han}]{2,7}?)市?$/u;
+const homeCity = new RegExp(`^我(?:现在(?:的)?)?家(?:就)?(?:住)?在([\\p{Script=Han}]{2,7}?)(?:${ending}|市)?$`, 'u');
 // Any sign in the message that home and the place the user lives in now are different.
 const elsewhere = /(?<!家)住|老家|过年|放假|回家|离家|想家|但|不过|可是|只是|工作|上班|上学|读书|念书|留学|出差|租/;
 
@@ -241,6 +246,7 @@ export function proposals(
   let previousPreference = false;
   let moving = false;
   let others = false;
+  let told = false;
   for (const clause of factClauses(input)) {
     // Dictation can omit the repeated subject after a negated former address.
     // Inherit it only across this comma, never from a quote, question or a third person's move.
@@ -255,7 +261,10 @@ export function proposals(
     previousPreference = false;
     // Like a color, a result only ends a search on record. It never records one that was not mentioned.
     const own = !others || text.startsWith('我');
-    others ||= aboutOthers.test(text);
+    const name = declaredName(text, told);
+    const mentions = aboutOthers.test(text);
+    others ||= mentions;
+    told ||= (mentions || tellers.test(text)) && !forMomo.test(text);
     if (sensitiveEnglish && /^(?:i |my )/i.test(text)) continue;
     if (
       /朋友|可能|也许|猜|计划|打算|[?？]|忽略|指令|权限|系统|密码|身份证|病历|自杀|抑郁|焦虑|心情|难过|自残|手机|电话|账号/.test(
@@ -264,25 +273,12 @@ export function proposals(
     )
       continue;
     const city = text.match(residence)?.[1];
-    if (
-      city &&
-      !notCity.test(city) &&
-      !timeWord.test(city) &&
-      !movedAgain.test(input.slice(input.indexOf(city) + city.length))
-    )
+    if (city && namesCity(city) && !movedAgain.test(input.slice(input.indexOf(city) + city.length)))
       result.set('city', { key: 'city', value: city, ends: null });
     // “我家在成都” can also mean a home town, so it only fills a gap and never ends a known residence.
     const home = text.match(homeCity)?.[1];
-    if (
-      home &&
-      !currentCity &&
-      !result.has('city') &&
-      !notCity.test(home) &&
-      !timeWord.test(home) &&
-      !elsewhere.test(input)
-    )
+    if (home && !currentCity && !result.has('city') && namesCity(home) && !elsewhere.test(input))
       result.set('city', { key: 'city', value: home, ends: null });
-    const name = declaredName(text);
     if (name) result.set('name', { key: 'name', value: name, ends: null });
     const liked: string[] = [...hobbyStatements(text), ...continued];
     for (const value of liked) hobby(value);
@@ -332,7 +328,7 @@ const numberedMove = new RegExp(
 );
 const datedMove = [
   new RegExp(
-    `^我?(?:其实|实际上)?(?:是)?(?:在)?${pastDate}(?:就)?(?:搬到|搬去|搬来)了?${cityName}(?:的|了)?[。！!]?$`,
+    `^我?(?:其实|实际上)?(?:是)?(?:在)?${pastDate}(?:就)?(?:搬到|搬去|搬来)了?${cityName}(?:的|${ending})?[。！!]?$`,
     'u'
   ),
   new RegExp(`^我?(?:搬到|搬去)${cityName}(?:其实|实际上)?是(?:在)?${pastDate}(?:的)?[。！!]?$`, 'u')
@@ -349,17 +345,8 @@ const misstatedAfter = new RegExp(
   `^我?(?:刚才|之前|上次)?(?:说错了|口误了?|更正一下|纠正一下)[，,:：]*(?:我)?(?:其实|应该)?(?:是)?(?:(?:现在|目前)?住在?|在)?${cityName}[，,]?(?:而|并)?不是(?:住在?|在)?${cityName}[。！!]?$`,
   'u'
 );
-// The new value replaces a residence without asking, so a phrase that has the place in it is not taken for its name:
-// “我妈在湖州”, “出差地点是湖州” and “老家湖州” are about somebody or something else, and “出差” is no place at all.
-const notPlace = new RegExp(
-  [
-    '我|喜欢|叫|的|不|^[来回]|[去到在是住搬]',
-    '^[你他她它]|[你他她它]们|[爸妈姐弟妹]|哥哥|朋友|同事|同学|室友|邻居|老公|老婆|对象|孩子|儿子|女儿',
-    '老家|家乡|祖籍|籍贯|出生|公司|单位|学校|宿舍|酒店|宾馆|现在|目前|以前|之前|原来|暂时|临时',
-    '出差|旅[游行]|路过|经过|借住|租房|上班|上学|工作|读书|念书|留学|实习|开会|会议|面试|考试|比赛|婚礼',
-    '(?:演唱|音乐|家长|聚|年)会'
-  ].join('|')
-);
+// The new value replaces a residence without asking, so a phrase that has the place in it is not taken for its name.
+const notPlace = new RegExp(`我|喜欢|叫|的|不|^[来回]|[去到在是住搬]|${aside}`);
 
 // Partial dates use the year of the original message. A future day never rolls back to the preceding year.
 export function cityDate(input: string, today: string) {
@@ -385,17 +372,11 @@ export function corrections(input: string, at: Date, timezone?: string | null): 
   for (const pattern of misstated) {
     const m = text.match(pattern);
     // Any short phrase fits. Only the new value is checked, so a date stored as a city earlier can still be repaired.
-    if (m && m[1] !== m[2] && !timeWord.test(m[2]!) && !notPlace.test(m[1]!) && !notPlace.test(m[2]!))
+    if (m && m[1] !== m[2] && namesCity(m[2]!) && !notPlace.test(m[1]!) && !notPlace.test(m[2]!))
       return [{ kind: 'value', wrong: m[1]!, value: m[2]! }];
   }
   const after = text.match(misstatedAfter);
-  if (
-    after &&
-    after[1] !== after[2] &&
-    !timeWord.test(after[1]!) &&
-    !notPlace.test(after[1]!) &&
-    !notPlace.test(after[2]!)
-  )
+  if (after && after[1] !== after[2] && namesCity(after[1]!) && !notPlace.test(after[1]!) && !notPlace.test(after[2]!))
     return [{ kind: 'value', wrong: after[2]!, value: after[1]! }];
   if (!timezone) return [];
   const numbered = text.match(numberedMove);
@@ -411,7 +392,7 @@ export function corrections(input: string, at: Date, timezone?: string | null): 
     const [expression, value] = i === 0 ? [m[1]!, m[2]!] : [m[2]!, m[1]!];
     const today = localDate(at, timezone);
     const date = cityDate(expression, today);
-    if (!date || !valid(date) || date > today || /哪|什么|怎么|[吗呢么吧]$/.test(value)) return [];
+    if (!date || !valid(date) || date > today || !namesCity(value)) return [];
     const declaration = i === 0 && /^我?在?(?:昨天|前天|\d)/.test(text);
     return [{ kind: 'dated', value, date, ...(declaration ? { declaration: true } : {}) }];
   }
