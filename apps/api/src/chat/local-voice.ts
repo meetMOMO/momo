@@ -1,7 +1,8 @@
 import { voiceMoods, type SpeakerModel, type Transcript } from '@meetmomo/momo-contract';
-import { finishAttempt, reserve } from '@meetmomo/momo-database';
+import { finishAttempt, reserve, type Outcome } from '@meetmomo/momo-database';
 import type { Engine } from './engine.js';
 import { engineOf } from './places.js';
+import { noteCall } from './steps.js';
 import { authorized, Denied, type Session } from './store.js';
 import { watchClaim } from './watchdog.js';
 import { logger } from '@meetmomo/momo-probe/log';
@@ -106,10 +107,22 @@ export async function transcribe(base: Engine, session: Session, request: Reques
   const outside = engine.externalTranscription;
   if (!own && !outside) throw new Denied(404);
   return processPcm(engine, session, request, async (pcm, signal) =>
-    own ? own(pcm, signal) : transcribeOutside(engine, session, outside!, pcm, signal)
+    own ? transcribeHere(engine, own, pcm, signal) : transcribeOutside(engine, session, outside!, pcm, signal)
   );
 }
 
+async function transcribeHere(engine: Engine, own: Transcribe, pcm: Uint8Array<ArrayBuffer>, signal: AbortSignal) {
+  const note = (outcome: Outcome) => noteCall(engine, 'transcription', 'own', outcome, signal);
+  try {
+    const heard = await own(pcm, signal);
+    note('success');
+    return heard;
+  } catch (error) {
+    // `Denied` is an answer we cannot use. Anything else means that nobody answered.
+    note(error instanceof Denied ? 'unknown' : 'cancelled');
+    throw error;
+  }
+}
 // Every recording that leaves is written down first: it counts toward the day's limit, and a deletion names who got it.
 async function transcribeOutside(
   engine: Engine,
@@ -136,6 +149,7 @@ async function transcribeOutside(
   }
   const { outcome, text, mood, tokens } = await outside.transcribe(pcm, signal);
   await finishAttempt(engine.db, attempt, outcome, tokens);
+  noteCall(engine, 'transcription', outside.service, outcome, signal);
   if (text === undefined) throw new Denied(503);
   return { text, ...(mood && { mood }) };
 }
@@ -162,7 +176,9 @@ export async function hear(
     const signal = AbortSignal.any([until, AbortSignal.timeout(30_000)]);
     await authorized(engine.db, session, async () => {}, 'share');
     signal.throwIfAborted();
-    const heard = await (own ? own(pcm, signal) : transcribeOutside(engine, session, outside!, pcm, signal));
+    const heard = await (own
+      ? transcribeHere(engine, own, pcm, signal)
+      : transcribeOutside(engine, session, outside!, pcm, signal));
     return { ...heard, text: heard.text.trim() };
   } finally {
     samples.fill(0);

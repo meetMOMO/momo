@@ -218,6 +218,13 @@
       "when": 1798744753798,
       "tag": "0030_given_logins",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1798749700188,
+      "tag": "0031_fault_alerts",
+      "breakpoints": true
     }
   ]
 }

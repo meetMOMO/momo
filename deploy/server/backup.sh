@@ -171,10 +171,31 @@ register() {
 }
 
 # ---------- Every night ----------
+# For the console, which tells the people on duty (MOMO-US-412). Only the kind of trouble and when: the sentence in
+# state/backup-problem can name the place the copies go to.
+tell_backup() {
+  local daily=false last watched kind since
+  if [ -n "$(timer_time)" ]; then
+    daily=true
+    [ -f state/backup-watched ] || save backup-watched "$(clock)"
+  fi
+  # Before the first backup, the wait counts from when the timer was set.
+  last=$(saved backup-ok)
+  watched=$(saved backup-watched)
+  [ "${last:-0}" -ge "${watched:-0}" ] || last=$watched
+  read -r kind since <<<"$(saved backup-kind)"
+  if [ -n "$kind" ]; then kind="\"$kind\""; else kind=null since=null; fi
+  printf '{ "daily": %s, "last": %s, "problem": %s, "since": %s }\n' "$daily" "${last:-0}" "$kind" "$since" >evidence/backup.partial
+  chmod 644 evidence/backup.partial
+  mv evidence/backup.partial evidence/backup.json
+}
 # What it could not finish stays written down until a later run finishes. That includes being killed halfway.
+# The kind is `failed`, `offsite` or `expired`. The same trouble as last time goes on counting from then.
 broken() {
-  save backup-problem "$(shown "$(clock)") $1"
-  fail "$1"
+  save backup-problem "$(shown "$(clock)") $2"
+  [[ $(saved backup-kind) = "$1 "* ]] || save backup-kind "$1 $(clock)"
+  tell_backup || true
+  fail "$2"
 }
 # Everything older than the days that were chosen, here and there. Only names we gave are touched.
 expire() {
@@ -209,29 +230,31 @@ wait_turn() {
     [ -d state/lock ] || return 0
     sleep 30
   done
-  broken '等了半小时，另一条命令一直没有结束。确定没有的话，删掉 state/lock'
+  broken failed '等了半小时，另一条命令一直没有结束。确定没有的话，删掉 state/lock'
 }
 daily() {
   local version problem
   version=$(saved current)
   save backup-problem "$(shown "$(clock)") 开始的那一次没有做完"
   problem=$(offsite_problems)
-  [ -z "$problem" ] || broken "$problem"
+  [ -z "$problem" ] || broken offsite "$problem"
   say '备份…'
-  backup "$version" daily || broken '备份没有成功'
+  backup "$version" daily || broken failed '备份没有成功'
   say '复制删除和撤权的登记…'
   # Not only what changed since the last five minutes: look at all of it once a day.
   rm -f state/register
   for _ in $(seq 60); do register_turn && break || sleep 2; done
   problem=$(copy_register "$version")
   rmdir state/register-lock 2>/dev/null || true
-  [ -z "$problem" ] || broken "$problem"
+  [ -z "$problem" ] || broken offsite "$problem"
   say '复制到服务器外…'
-  put "$made" "${made##*/}" || broken "备份做好了，在 ${made}，但没有复制到服务器外。原因在 state/offsite.log"
-  say '清掉过期的…'
-  expire "$version" || broken '备份已经复制，但过期的没有清干净'
-  rm -f state/backup-problem state/register-problem
+  put "$made" "${made##*/}" || broken offsite "备份做好了，在 ${made}，但没有复制到服务器外。原因在 state/offsite.log"
+  # There is a new one now, even if the old ones stay.
   save backup-ok "$(clock)"
+  say '清掉过期的…'
+  expire "$version" || broken expired '备份已经复制，但过期的没有清干净'
+  rm -f state/backup-problem state/backup-kind state/register-problem
+  tell_backup
   # The API reads this one, as another user.
   printf '{ "at": "%s" }\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >evidence/offsite.partial
   chmod 644 evidence/offsite.partial
@@ -263,6 +286,10 @@ $problem"
     lines+=$'\n'"*/5 * * * * cd $PWD && $path ./momo.sh backup register >/dev/null 2>&1 $mark"
   fi
   sed '/./,$!d' <<<"$lines" | crontab - || fail 'crontab 没有写进去。'
+  rm -f state/backup-watched
+  # What failed before is no news on the day it is turned on again.
+  [ "$1" != off ] || rm -f state/backup-kind
+  tell_backup
   if [ "$1" = off ]; then
     say '每日备份已停掉。'
   else
@@ -447,6 +474,7 @@ $problems
   rm -f state/closed
   if ! start "$version" >/dev/null 2>&1; then
     save closed "$(shown "$(clock)") 没有开放成功"
+    tell_closed
     dc "$version" stop web </dev/null >/dev/null 2>&1 || true
     explain "$version"
     fail '网页没有起来，原因见上面。改好以后再运行 ./momo.sh reopen。'

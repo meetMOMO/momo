@@ -32,6 +32,8 @@ export type ScreeningHealth = {
   blocked: number;
   keywordOnly: number;
   other: number;
+  // In a row, up to now. None when the last check went well.
+  failing: number;
 };
 // Provisional until the safety and engineering leads set them (see the pending parameter table).
 export const screeningLimits = { windowSeconds: 900, minimum: 20, timeoutRate: 0.02 };
@@ -49,12 +51,14 @@ export async function screeningHealth(db: Database, windowSeconds = screeningLim
     .rows;
   return row!.stats;
 }
-// The timeout rate needs a minimum sample size. A check that cannot be reached, whose key is refused or whose service turns
-// the text away never comes back by itself, so a few in a row are enough (MOMO-US-506).
+// The timeout rate needs a minimum sample size, which a few people rarely reach. For them, a few in a row are enough
+// (MOMO-US-412). The same goes for a check that cannot be reached, whose key is refused or whose service turns the text
+// away: that never comes back by itself (MOMO-US-506).
 const brokenChecks = 3;
 export function screeningAlerts(stats: ScreeningHealth, limits = screeningLimits) {
+  const often = stats.total >= limits.minimum && stats.timeout / stats.total > limits.timeoutRate;
   return [
-    ...(stats.total >= limits.minimum && stats.timeout / stats.total > limits.timeoutRate ? ['screen_timeouts'] : []),
+    ...(often || Math.min(stats.timeout, stats.failing) >= brokenChecks ? ['screen_timeouts'] : []),
     ...(stats.error + (stats.blocked ?? 0) >= brokenChecks ? ['screen_errors'] : [])
   ];
 }
@@ -111,6 +115,28 @@ export async function latencyHealth(db: Database, windowSeconds = latencyLimits.
 export function latencyAlerts(stats: LatencyHealth, limits = latencyLimits) {
   return stats.count >= limits.minimum && stats.p95Ms > limits.p95Ms ? ['turn_latency'] : [];
 }
+// The steps of a chat that nothing above counts (MOMO-US-412): how often in a row each failed, per service. The API writes
+// it down after every call. `indeterminate`: the service broke down halfway. `error`: it refused, as with a wrong key.
+export const watchedSteps = ['generation', 'review', 'speech', 'transcription'] as const;
+export type WatchedStep = (typeof watchedSteps)[number];
+export type StepFault = 'unreachable' | 'timeout' | 'indeterminate' | 'error';
+export type StepHealth = {
+  step: WatchedStep;
+  service: string;
+  failures: number;
+  fault: StepFault | null;
+  since: string | null;
+  at: string;
+};
+export const stepLimits = { windowSeconds: 900 };
+export const noteStep = (db: Database, step: WatchedStep, service: string, fault?: StepFault) =>
+  db.execute(sql`select note_step(${step},${service},${fault ?? null})`);
+// Failing now, and not only once. A failure from hours ago that nobody tried again says nothing about now.
+export const failingSteps = (steps: StepHealth[], now = Date.now(), windowSeconds = stepLimits.windowSeconds) =>
+  steps.filter(({ failures, at }) => failures >= brokenChecks && now - Date.parse(at) <= windowSeconds * 1000);
+export const stepAlerts = (steps: StepHealth[], now = Date.now()) => [
+  ...new Set(failingSteps(steps, now).map(({ step }) => `step_${step}`))
+];
 export function monitor(db: Database, limits = limitsFrom()) {
   let previous = '',
     next = 0,
