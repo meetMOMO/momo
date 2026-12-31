@@ -212,7 +212,7 @@ function EditProvider({ provider, lock, close }: { provider?: Provider; lock: bo
       <label>
         名称
         <input name="name" required maxLength={40} defaultValue={provider?.name} autoComplete="off" />
-        <small>只在后台看得到，例如「百炼 国际版」</small>
+        <small>只有后台和值班群看得到，例如「百炼 国际版」</small>
       </label>
       {!provider && (
         <>
@@ -287,6 +287,13 @@ function EditProvider({ provider, lock, close }: { provider?: Provider; lock: bo
   );
 }
 
+// The switch holds either way. Without the notice somebody has to tell the others (MOMO-US-512).
+const switched = (said: string, close: () => void) => (result?: { told: boolean }) => {
+  if (result?.told === false) notify.failed(`${said}通知没有送到值班群，请自己告诉值班的人。`);
+  else notify.done(said);
+  close();
+};
+
 function Choose({ region, step, setup, close }: { region: Region; step: Way; setup: Setup; close: () => void }) {
   const now = region.routes[step]?.providers ?? null;
   const live = setup.providers.filter(provider => provider.step === step && provider.live);
@@ -319,11 +326,11 @@ function Choose({ region, step, setup, close }: { region: Region; step: Way; set
         </>
       }
       confirm="换成这个"
-      said="已经换好，从下一条消息开始用。"
+      done={switched('已经换好，从下一条消息开始用。', close)}
       close={close}
       errors={refusals}
       run={form =>
-        api(`/regions/${region.code}/${step}`, {
+        api<{ told: boolean } | undefined>(`/regions/${region.code}/${step}`, {
           providers:
             read(form, 'first') === 'env' ? null : ['first', 'second'].map(name => read(form, name)).filter(Boolean),
           shown: now,
@@ -595,11 +602,11 @@ export function Providers() {
                   title={`${asking.region.name}：退回${ways[asking.step]}`}
                   says={`换回「${asking.previous ? called(asking.previous) || '关掉' : '服务器 .env 里的'}」，从下一条消息开始。`}
                   confirm="退回"
-                  said="已经退回。"
+                  done={switched('已经退回。', close)}
                   close={close}
                   errors={refusals}
                   run={form =>
-                    api(`/regions/${asking.region.code}/${asking.step}`, {
+                    api<{ told: boolean } | undefined>(`/regions/${asking.region.code}/${asking.step}`, {
                       providers: asking.previous,
                       shown: asking.region.routes[asking.step]!.providers,
                       reason: reasonIn(form)

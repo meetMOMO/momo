@@ -6,7 +6,7 @@
 
 ## 未完成需求
 
-共 91 条未完成故事 · ⬜ 未验收 69 项 AC · ⚠️ 待复核 436 项 AC · 两者中待具名签字 407 项
+共 91 条未完成故事 · ⬜ 未验收 68 项 AC · ⚠️ 待复核 437 项 AC · 两者中待具名签字 407 项
 
 | 阶段 | 条数 | 故事编号（括号内为尚未完成的直接前置） |
 | --- | --- | --- |
@@ -213,7 +213,7 @@
 | [MOMO-US-414 不同区域用不同的供应商，我的话只发给我那里允许的地方](stories/server/MOMO-US-414-region-stack.md) | High | In Review | 0/6 | MOMO-US-401、MOMO-US-402、MOMO-US-408 | 2026-12-31 |
 | [MOMO-US-415 注册到我所在的区域，搬家后由我决定要不要换](stories/server/MOMO-US-415-home-region.md) | Medium | Deferred | 0/4 | MOMO-US-020、MOMO-US-404、MOMO-US-414、第二个区域还没有选定。负责人选定并问过当地律师后恢复 | 2026-12-26 |
 | [MOMO-US-511 运维在后台配置区域，新增、修改和停用供应商](stories/admin/MOMO-US-511-manage-providers.md) | High | In Progress | 0/8 | MOMO-US-406、MOMO-US-408、MOMO-US-411、MOMO-US-414、MOMO-US-501、MOMO-US-507 | 2026-12-31 |
-| [MOMO-US-512 在后台换回复模型，有真人以后只能换成测过的，能一步退回](stories/admin/MOMO-US-512-switch-model.md) | High | In Progress | 0/8 | MOMO-US-409、MOMO-US-506、MOMO-US-511 | 2026-12-27 |
+| [MOMO-US-512 在后台换回复模型，有真人以后只能换成测过的，能一步退回](stories/admin/MOMO-US-512-switch-model.md) | High | In Progress | 0/8 | MOMO-US-409、MOMO-US-506、MOMO-US-511 | 2026-12-31 |
 
 ## MOMO-EPIC-014
 

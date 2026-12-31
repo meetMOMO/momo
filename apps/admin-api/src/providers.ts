@@ -1,9 +1,11 @@
-import type { Hono } from 'hono';
+import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import { managedProblem } from '@meetmomo/momo-llm';
+import { errorCode, logger } from '@meetmomo/momo-probe/log';
 import { lock } from '@meetmomo/momo-probe/secret';
 import { Refusal } from './database.js';
-import type { Asks } from './routes.js';
+import { switchText, type Send } from './notify.js';
+import type { Asks, Signed } from './routes.js';
 
 // Regions and the outside services each of them uses (MOMO-US-414, 511, 512). Whether a change is allowed is decided in
 // the database. Here only the address is looked at and a new key is locked, so that nothing past this point can read it:
@@ -49,12 +51,39 @@ const provider = z.strictObject({
 });
 type Setup = {
   server: { lock: string | null; hosts: string[] };
-  providers: { id: string; draft: Kept | null; live: Kept | null }[];
+  regions: { code: string; name: string }[];
+  providers: { id: string; name: string; draft: Kept | null; live: Kept | null }[];
 };
 type Kept = { base_url: string; key_tail?: string };
 const list = (ids: string[] | null) => ids && `{${ids.join(',')}}`;
+type Group = { send?: Send; origin?: string };
 
-export function providerRoutes(api: Hono<{ Variables: { token: string } }>, ask: Asks) {
+export function providerRoutes(api: Hono<Signed>, ask: Asks, { send, origin }: Group = {}) {
+  // Whether the group knows about the new reply model (MOMO-US-512). The switch is done by now and holds either way, so
+  // nothing in here may fail the request.
+  async function tell(c: Context<Signed>, code: string, from: string[] | null, to: string[] | null) {
+    if (!send) return false;
+    const at = new Date();
+    try {
+      const [{ regions, providers }, { name: who }] = await Promise.all([
+        ask<Setup>(c, 'provider_setup'),
+        ask<{ name: string }>(c, 'me')
+      ]);
+      const called = (ids: string[] | null) =>
+        ids?.map(id => providers.find(provider => provider.id === id)?.name ?? '已删除').join('、') ??
+        '服务器 .env 里的设置';
+      const region = `${regions.find(region => region.code === code)?.name}（${code}）`;
+      await send(
+        switchText({ region, from: called(from), to: called(to), who, at }, origin),
+        AbortSignal.timeout(10_000)
+      );
+      return true;
+    } catch (error) {
+      logger.warn('switch_notice_not_delivered', { error: errorCode(error) });
+      return false;
+    }
+  }
+
   api.get('/providers', async c => c.json(await ask(c, 'provider_setup')));
   api.post('/regions', async c => {
     const body = region.parse(await c.req.json());
@@ -81,15 +110,11 @@ export function providerRoutes(api: Hono<{ Variables: { token: string } }>, ask:
     const body = z
       .strictObject({ providers: z.array(uuid).max(5).nullable(), shown: z.array(uuid).max(5).nullable(), reason })
       .parse(await c.req.json());
-    await ask(
-      c,
-      'set_route',
-      code.parse(c.req.param('code')),
-      step.parse(c.req.param('step')),
-      list(body.providers),
-      list(body.shown),
-      body.reason
-    );
+    const place = code.parse(c.req.param('code'));
+    const kind = step.parse(c.req.param('step'));
+    // Refused unless `shown` is what was in use until now.
+    await ask(c, 'set_route', place, kind, list(body.providers), list(body.shown), body.reason);
+    if (kind === 'reply') return c.json({ told: await tell(c, place, body.shown, body.providers) });
     return c.body(null, 204);
   });
 

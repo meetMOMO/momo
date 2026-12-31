@@ -798,7 +798,7 @@
 | [MOMO-US-511 AC#6](stories/admin/MOMO-US-511-manage-providers.md#验收标准) | 马上不再发给它。用户要重新选音色并同意才会接着朗读，文字回复照常 | ⚠️（须签字） |
 | [MOMO-US-511 AC#7](stories/admin/MOMO-US-511-manage-providers.md#验收标准) | 不能启用，指出缺哪一项。核对日期超过 180 天（暂定）时页面提醒重新核对，不自动停用 | ⚠️（须签字） |
 | [MOMO-US-511 AC#8](stories/admin/MOMO-US-511-manage-providers.md#验收标准) | 所有供应商都回到草稿，区域都停止开放，运维逐个看过再启用 | ⚠️（须签字） |
-| [MOMO-US-512 AC#1](stories/admin/MOMO-US-512-switch-model.md#验收标准) | 不重启，下一条消息就由新模型回答。操作记录写明谁、什么时候、从哪家换到哪家和原因。值班群收到通知，里面没有用户内容 | ⬜（须签字） |
+| [MOMO-US-512 AC#1](stories/admin/MOMO-US-512-switch-model.md#验收标准) | 不重启，下一条消息就由新模型回答。操作记录写明谁、什么时候、从哪家换到哪家和原因。值班群收到通知，里面没有用户内容 | ⚠️（须签字） |
 | [MOMO-US-512 AC#2](stories/admin/MOMO-US-512-switch-model.md#验收标准) | 有真人的拒绝，写明没有评测。只有虚构账号的可以换，页面一直标着「没有评测过」，这时不能在这个区域邀请注册 | ⚠️（须签字） |
 | [MOMO-US-512 AC#3](stories/admin/MOMO-US-512-switch-model.md#验收标准) | 都拒绝，写明要先问过用户。原来的模型继续回答 | ⚠️（须签字） |
 | [MOMO-US-512 AC#4](stories/admin/MOMO-US-512-switch-model.md#验收标准) | 已登记的由原来的模型答完，之后的用新的。没有一条同时发给两家，也没有重复付费 | ⚠️（须签字） |

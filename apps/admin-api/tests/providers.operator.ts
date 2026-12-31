@@ -12,10 +12,11 @@ import { publicHalf, unlock } from '@meetmomo/momo-probe/secret';
 import { createAccount } from '../../api/dist/chat/local-account.js';
 import { places } from '../../api/dist/chat/places.js';
 import { noticeTexts } from '../../api/dist/voice/notices.js';
+import { groupSender } from '../dist/notify.js';
 import { deviceLab, recordings } from '../../api/tests/device-lab.ts';
 import { PhoneCall } from '../../api/tests/phone-call.ts';
 import { minimaxAt, wav } from '../../api/tests/speech-fixture.ts';
-import { audit, browser, newName, operator, rows, say, setSwitch, site, until } from './harness.ts';
+import { audit, browser, group, newName, operator, rows, say, setSwitch, site, until } from './harness.ts';
 
 // MOMO-US-414、511、512、214 · 运维在后台按区域配供应商，一台服务器。对方都是本机的假服务，密钥都是编的。
 test.after(() => operator.$client.end());
@@ -73,10 +74,14 @@ const facts = {
   source: 'https://example.com/terms',
   checked: '2026-12-26'
 };
-async function setup(t: TestContext, companies: Company[], more: { evaluated?: object; country?: string } = {}) {
+async function setup(
+  t: TestContext,
+  companies: Company[],
+  more: { evaluated?: object; country?: string; oncall?: object } = {}
+) {
   const secret = randomBytes(32).toString('hex');
   const hosts = companies.map(({ host }) => host);
-  const made = site(t);
+  const made = site(t, { oncall: more.oncall });
   const { db, engine, signIn } = made;
   const [own] = companies;
   engine.provider = chatCompletionsProvider({ baseUrl: own!.url, apiKey: 'key-from-env', model: 'env-1' });
@@ -146,7 +151,7 @@ async function setup(t: TestContext, companies: Company[], more: { evaluated?: o
   const shown = async (code: string, step: string) =>
     (await ops('/providers')).body.regions.find((item: any) => item.code === code).routes[step]?.providers ?? null;
   const route = async (code: string, step: string, ...providers: string[]) =>
-    ok(`/regions/${code}/${step}`, { providers, shown: await shown(code, step), reason });
+    ok(`/regions/${code}/${step}`, { providers, shown: await shown(code, step), reason }, step === 'reply' ? 200 : 204);
   // 某个区域的账号。命令建的不算真实用户，受邀的和自己注册的算。
   const person = async (code: string, origin: 'command' | 'invited' | 'open' = 'command') => {
     const name = newName();
@@ -346,7 +351,7 @@ test('414 · 两个区域各用各的，别的区域没设就不回复；换过�
   await refused('/regions/SG/reply', { providers: null, shown: [b], reason }, 'not_own_region');
   await route('CN', 'reply', a);
   assert.equal((await chat(cn, '退回以后的话')).reply, '甲的回复。');
-  await ok('/regions/CN/reply', { providers: null, shown: [a], reason });
+  await ok('/regions/CN/reply', { providers: null, shown: [a], reason }, 200);
   assert.equal((await chat(cn, '交还以后的话')).reply, '自己的回复。');
 });
 
@@ -378,7 +383,7 @@ async function everyStep(context: Awaited<ReturnType<typeof setup>>, from: Compa
     204
   );
   // 要有一条能朗读的回复，由服务器设置里那家写。
-  await ok('/regions/CN/reply', { providers: null, shown: [ids.reply], reason });
+  await ok('/regions/CN/reply', { providers: null, shown: [ids.reply], reason }, 200);
   const { reply_id } = await chat(someone);
   const ticket = await page(`/speech/${reply_id}`, { method: 'POST' });
   assert.equal(ticket.status, 200, ticket.text);
@@ -477,6 +482,73 @@ test('414.6 · 求助电话和服务器自己的不同：打电话、绑定和�
     ['hello', '现在不能用语音，请在手机或网页上打字']
   );
   assert.equal(device.sound.length, 0);
+});
+
+test('512.1、512.5 · 换回复模型和退回都通知值班群，不写原因；没有送到也照样换，并说清楚', async t => {
+  const [own, first, second] = [await company(t, '自己'), await company(t, '甲'), await company(t, '乙')];
+  const { messages, state, url } = await group(t);
+  const send = groupSender({ kind: 'feishu', url });
+  const { ops, ok, refused, region, add, route, person, chat } = await setup(t, [own, first, second], {
+    oncall: { send }
+  });
+  await ok('/regions', region('CN', { name: '中国大陆' }));
+  const [a, b] = [await add(first), await add(second)];
+  const someone = await person('CN');
+  const why = '小林说甲一直超时';
+  // 换完马上发一条，看是谁答的。
+  const change = async (providers: string[] | null, shown: string[] | null) => {
+    const { status, body } = await ops('/regions/CN/reply', { body: { providers, shown, reason: why } });
+    assert.equal(status, 200);
+    return [body.told, (await chat(someone)).reply];
+  };
+  assert.deepEqual(await change([a], null), [true, '甲的回复。']);
+  assert.deepEqual(await change([b], [a]), [true, '乙的回复。']);
+  assert.deepEqual(await change([a], [b]), [true, '甲的回复。']);
+  assert.deepEqual(await change(null, [a]), [true, '自己的回复。']);
+  const file = '服务器 .env 里的设置';
+  assert.deepEqual(
+    messages.map(body => JSON.parse(body).content.text.replace(/时间：.*\d:\d\d:\d\d$/, '时间')),
+    [
+      [file, '甲'],
+      ['甲', '乙'],
+      ['乙', '甲'],
+      ['甲', file]
+    ].map(([from, to]) =>
+      [
+        'Momo 值班通知：换了回复模型',
+        '区域：中国大陆（CN）',
+        `原来：${from}`,
+        `现在：${to}`,
+        `操作人：${ops.who.name}`,
+        '时间'
+      ].join('\n')
+    )
+  );
+  const [noted] = (await audit('route_set')).filter(({ operator_name }) => operator_name === ops.who.name).slice(1);
+  assert.deepEqual([noted.target, noted.reason], ['CN', why]);
+  assert.deepEqual(noted.detail, { step: 'reply', from: ['甲'], to: ['乙'] });
+
+  // 没有换成，或者换的是朗读，就不发。
+  messages.length = 0;
+  await refused('/regions/CN/reply', { providers: [b], shown: [a], reason }, 'changed_meanwhile');
+  await route('CN', 'speech', await add(first, { ...reading, name: '甲的朗读' }));
+  assert.equal(messages.length, 0);
+
+  state.answer = { code: 19024 };
+  assert.deepEqual(await change([a], null), [false, '甲的回复。']);
+  state.silent = true;
+  const { timeout } = AbortSignal;
+  t.mock.method(AbortSignal, 'timeout', (ms: number) => timeout.call(AbortSignal, ms === 10_000 ? 200 : ms));
+  assert.deepEqual(await change([b], [a]), [false, '乙的回复。']);
+  assert.equal(messages.length, 2);
+});
+
+test('512.1 · 没有填值班群也能换，会说没有通知到', async t => {
+  const [own, first] = [await company(t, '自己'), await company(t, '甲')];
+  const { ok, region, add } = await setup(t, [own, first]);
+  await ok('/regions', region());
+  const body = { providers: [await add(first)], shown: null, reason };
+  assert.deepEqual(await ok('/regions/CN/reply', body, 200), { told: false });
 });
 
 test('512 · 已经在等的消息由原来那家答完', async t => {

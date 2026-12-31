@@ -279,7 +279,7 @@ docker load -i momo-server-<版本>.tar.gz
 2. **谁能打开**　`MOMO_ADMIN_ALLOW` 填允许的 IP 或网段，用空格隔开，其他来源看到 403。留空表示哪里都能打开，公开上线前必须填。
 3. **值班表**　把 `oncall.example.json` 复制成 `duty/oncall.json`，填负责人和值班人的真名、班次和响应时限。写着「待定」的不能用。
 4. **值班群**　`MOMO_ADMIN_NOTIFY_URL` 填群机器人的地址，`MOMO_ADMIN_NOTIFY_KIND` 填 `feishu`、`dingtalk` 或 `wecom`。通知只有个案编号、原因代号、时间、值班人和后台链接，没有聊天内容和账号名。
-   服务故障也发到这个群，见[下一节](#故障通知)。
+   服务故障也发到这个群，见[下一节](#故障通知)。换回复模型也会通知，写明从哪家换到哪家、谁换的。
 5. **费用单价**　`MOMO_ADMIN_PRICES` 不填时，费用页只显示用量。
 
 改完运行 `./momo.sh deploy <现在的版本>`。缺值班表或值班群时照常部署，但出现危机个案时通知不到人，部署结果和 `launch-check` 都会写出来。
