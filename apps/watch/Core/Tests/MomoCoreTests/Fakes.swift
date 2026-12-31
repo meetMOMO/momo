@@ -34,6 +34,10 @@ actor Server {
   /// Which login the last tokens belong to, and the access tokens that logged out.
   var login = 0
   var left: [String] = []
+  /// The next answer to this path stays on its way until `arrive`.
+  private var slow: String?
+  private var late: CheckedContinuation<Void, Never>?
+  var holds: Bool { late != nil }
 
   func set(_ network: Network) { self.network = network }
   func refuse(_ status: Int, _ body: String) { refusal = (status, body) }
@@ -44,6 +48,11 @@ actor Server {
   func fill(_ count: Int) { turns += (0..<count).map { ("old-\(dataVersion)-\($0)", "旧的", true) } }
   func erase() { (turns, dataVersion) = ([], dataVersion + 1) }
   func give(_ code: String, _ user: String) { codes[code] = user }
+  func delay(_ path: String) { slow = path }
+  func arrive() {
+    late?.resume()
+    late = nil
+  }
   func count(_ what: String) -> Int { asked.filter { $0 == what }.count }
 
   private func tokens() -> [String: Any] {
@@ -57,6 +66,10 @@ actor Server {
     if network == .off { throw URLError(.notConnectedToInternet) }
     let (status, body) = reply(method, path, request)
     if network == .noAnswer, method == "POST", path.hasSuffix("/turns") { throw URLError(.networkConnectionLost) }
+    if slow == path {
+      slow = nil
+      await withCheckedContinuation { late = $0 }
+    }
     // Long enough for a second request to come meanwhile.
     try await Task.sleep(for: .milliseconds(20))
     return (body, HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
@@ -110,6 +123,13 @@ actor Server {
           ["client_message_id": $0.id, "state": "processing", "input": $0.input]
         }
       ] as [String: Any]))
+    }
+    if path == "/conversations" {
+      let own: [String: Any] = ["id": "of-\(user)", "created_at": "2026-12-31T08:00:00.000Z"]
+      return (200, json(["user": user, "onboarding": "done", "conversations": [own]]))
+    }
+    if path == "/channels" {
+      return (200, json(["speech": false, "available": ["speech": false, "replyService": "for \(user)"]] as [String: Any]))
     }
     return (204, Data())
   }
