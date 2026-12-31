@@ -7,6 +7,7 @@ import {
   preferenceQuestions
 } from './preferences.js';
 import { localDate, valid } from './events.js';
+import { replaceQuotes, type Marks } from './quotes.js';
 
 import { factKeys, type FactKey } from '@meetmomo/momo-contract';
 // The keys are part of the HTTP contract: the memory page and deletion requests name them.
@@ -138,12 +139,14 @@ function declaredName(input: string) {
 // keeping independent assertions before the marker and in the next sentence.
 const nonFactual =
   /假设|假定|假如|如果|要是|万一|想象|比如|例如|举(?:个|一个)?例|打个比方|据说|转述|(?:他|她|朋友|同事|同学|室友|有人)(?:们)?(?:跟我|对我)?说|\b(?:if|maybe|perhaps|suppose|imagine|said|says|saying|pretend|might|quote|example|hypothetically)\b/i;
+const quoted: Marks = {
+  opening: /[“「"‘]|(?<!\w)'/g,
+  closing: { '“': /”/, '「': /」/, '"': /"/, '‘': /’/, "'": /'/ }
+};
 export function* factClauses(input: string) {
-  const unquoted = input
-    .normalize('NFKC')
-    .replace(/“[^”]*”|「[^」]*」|"[^"]*"|‘[^’]*’|(?<!\w)'[^']*'/g, quote =>
-      /[。!?.].$/.test(quote) ? '「引语」。' : '「引语」'
-    );
+  const unquoted = replaceQuotes(input.normalize('NFKC'), quoted, quote =>
+    /[。!?.].$/.test(quote) ? '「引语」。' : '「引语」'
+  );
   for (const sentence of unquoted.split(/[。!;\n]|(?<=\?)|(?<=\p{L})\.\s+/u)) {
     let dependent = false;
     for (const part of sentence.split(',')) {

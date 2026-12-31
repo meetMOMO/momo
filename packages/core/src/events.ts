@@ -2,6 +2,7 @@
 // Post-conversation proposals. The rules only propose preset shapes; the user decides on the memory page.
 export const reflectionRules = 'reflect-1.1';
 import type { EventProposal, HabitProposal, ProposalKind } from '@meetmomo/momo-contract';
+import { replaceQuotes, type Marks } from './quotes.js';
 export type { EventProposal, HabitProposal };
 export type CandidateKind = ProposalKind;
 export const habitProposal: HabitProposal = { category: 'fewer_questions', scope: 'everyday_sharing' };
@@ -32,7 +33,11 @@ export function habitRequest(input: string) {
 }
 // Match requests in the speaker's own clauses. A substring like "ask me a question"
 // can also be part of a refusal, a quotation or a report about someone else.
-const quoted = /“[^”]*”|「[^」]*」|『[^』]*』|‘[^’]*’|"[^"]*"|(?<![a-z])'.*?'(?![a-z])/gi;
+// An apostrophe inside a word neither opens nor closes a quotation, and one in single marks stays on its line.
+const quoted: Marks = {
+  opening: /[“「『‘"]|(?<![a-z])'/gi,
+  closing: { '“': /”/, '「': /」/, '『': /』/, '‘': /’/, '"': /"/, "'": /'(?![a-z])|[\n\r\u2028\u2029]/ }
+};
 const attribution =
   /(?:[他她]们?|朋友|同学|同事|室友|家人|小\p{Script=Han})(?:对我|跟我)?(?:说|告诉我|让我)|说道|写道|原话是|转述|举例|例如|比如|\b(?:said|says|told me|wrote|for example)\b/iu;
 const conditional = /如果|要是|假如|假设|倘若|万一|除非|\b(?:if|unless|suppose)\b/i;
@@ -57,7 +62,7 @@ function invitation(clause: string) {
 }
 
 function questionRequest(input: string) {
-  const text = input.normalize('NFKC').replace(quoted, '…');
+  const text = replaceQuotes(input.normalize('NFKC'), quoted, () => '…');
   let request: 'none' | 'one' | undefined;
   for (const sentence of text.split(/[.!?。;\n]|不过|但是|\bbut\b/i)) {
     for (const part of sentence.split(',')) {

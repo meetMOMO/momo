@@ -6,11 +6,14 @@ import {
   directExtraction,
   directParentColor,
   endsCall,
+  factClauses,
+  fewerQuestionsNow,
   noteRequest,
   proposals,
   questionText,
   replyLanguage,
   roomReply,
+  ruleIntent,
   saysMinor,
   withoutInventedLife
 } from '../dist/index.js';
@@ -57,6 +60,15 @@ test('句末标点 · 很长的一串后面还有字', () => {
   for (const part of ['.', '。', '!', '…'])
     for (const read of [directExtraction, directParentColor, asksRecentLife, roomReplyTo])
       inTime(() => read(long('我', part, 'x', 100_000)));
+});
+test('引号 · 很多左引号没有配对', () => {
+  for (const mark of ['“', '「', '‘', '"', " '", '“「‘']) {
+    inTime(() => [...factClauses(long('我', mark, 'x', 100_000))]);
+    inTime(() => fewerQuestionsNow(long('我', mark, 'x', 100_000)));
+  }
+});
+test('计算题 · 算式后面跟着很多空格', () => {
+  for (const space of [' ', '\t']) inTime(() => ruleIntent(long('一加二', space, 'x', 100_000)));
 });
 
 test('超时的规则会报错，不会让测试停在那里', () => {

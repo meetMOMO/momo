@@ -53,7 +53,12 @@ describe('009 · 当轮意图', () => {
     ['17 乘 23 等于多少？', 'task'],
     ['帮我算算一加二等于多少', 'task'],
     ['一加二等于几？', 'task'],
-    ['What is 17 times 23?', 'task']
+    ['What is 17 times 23?', 'task'],
+    ['1+1', 'task'],
+    ['1 + 1 =', 'task'],
+    ['1 + 1  = ？', 'task'],
+    ['一加二  等于几  ？', 'task'],
+    ['12 divided by 3 equals ?', 'task']
   ])('已验收的规则直接判定：%s → %s', (input, label) => {
     expect(ruleIntent(input)).toBe(label);
     expect(resolveIntent(input, { result: { label: 'share', confidence: 0.99 }, version: 'm', ms: 5 })).toMatchObject({
