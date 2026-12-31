@@ -207,6 +207,18 @@ test('615.5 · 要邀请码的服务器对 Apple 一样严：码、成年、紧�
     sql`select origin,invitation_id,birth_year,contact_name from registrations where user_id=${joined.body.user}`
   );
   assert.deepEqual(row, { origin: 'invited', invitation_id: id, birth_year: 1990, contact_name: '小林' });
+  // Two phones at once with the same code: the first one uses it up, and the second one is let in all the same.
+  const [once] = await rows(sql`select id,code from admin.issue_invitation(null,'服务器命令',1,1)`);
+  const person = newPerson();
+  const both = await Promise.all(
+    [1, 2].map(async () => call('apple_register', { ...(await vouch(person)), ...form, invitation: once.code }))
+  );
+  assert.deepEqual(
+    both.map(({ status }) => status),
+    [201, 201]
+  );
+  assert.equal(both[0]!.body.user, both[1]!.body.user);
+  assert.equal((await rows(sql`select used from admin.invitations where id=${once.id}`))[0].used, 1);
   // With a name and a password it asks for the same.
   const [other] = await rows(sql`select code from admin.issue_invitation(null,'服务器命令',1,1)`);
   const named = { ...form, invitation: other.code, user: newName(), password: 'sample-password' };
@@ -240,7 +252,9 @@ test('615.7 · 全部删除后 Apple 的对应关系也没了，授权跟着取�
     const { revision } = (await call('preview_deletion', { key: 'all' }, { access })).body;
     return call('delete', { key: 'all', revision, ...(appleCode ? { appleCode } : {}) }, { access });
   };
-  const { subject, user, access } = await join();
+  const subject = newPerson();
+  const statement = await vouch(subject);
+  const { user, access } = (await call('apple_register', { ...statement, ...agreed })).body;
   const ticket = (await call('export', undefined, { access })).body.id;
   const worker = connect(process.env.TEST_WORKER_URL, 1);
   t.after(() => worker.$client.end());
@@ -260,6 +274,9 @@ test('615.7 · 全部删除后 Apple 的对应关系也没了，授权跟着取�
     'signed_out'
   );
   refused(await call('recovery_code', {}, { access }), 401, 'signed_out');
+  // What opened the login before opens no account now.
+  refused(await call('apple_register', { ...statement, ...agreed }), 403, 'apple_refused');
+  assert.deepEqual(await identities(subject), []);
   refused(await call('apple_login', await vouch(subject)), 403, 'signup_needed');
   const back = await call('apple_register', { ...(await vouch(subject)), ...agreed });
   assert.equal(back.status, 201);
@@ -274,6 +291,19 @@ test('615.7 · 全部删除后 Apple 的对应关系也没了，授权跟着取�
   }
   const named = await call('register', { user: newName(), password: 'sample-password', ...agreed });
   assert.equal('apple' in (await erase(named.body.access)).body, false);
+});
+
+test('615.7 · 退回到不认识 Apple 登录的旧版本时删了账号，对应关系也不留下，升级后还能再注册', async t => {
+  const { db, call, agreed, vouch, join } = site(t);
+  const { subject, user } = await join();
+  // What the version before this one does about the account itself.
+  await asUser(db, user, async tx => {
+    await tx.execute(sql`delete from login_sessions where user_id=${user}`);
+    await tx.execute(sql`delete from registrations where user_id=${user}`);
+    await tx.execute(sql`update accounts set deleted_at=clock_timestamp() where user_id=${user}`);
+  });
+  assert.deepEqual(await identities(subject), []);
+  assert.equal((await call('apple_register', { ...(await vouch(subject)), ...agreed })).status, 201);
 });
 
 test('615.8 · 锁定的账号用 Apple 也进不来；别的用户和后台角色查不到谁用哪个 Apple', async t => {

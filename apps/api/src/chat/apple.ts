@@ -75,8 +75,10 @@ export function appleAccounts(
     return keys.known.get(kid);
   }
 
-  // Which statements already opened a login. Kept as long as they could be shown again.
+  // Which statements already opened a login. Kept as long as they could be shown again, and forgotten in a restart. So
+  // one that was signed before this process started does not count. The phone then asks Apple for another.
   const spent = new Map<string, number>();
+  const since = Math.floor(now() / 1000);
 
   // Who Apple says it is. Anything that does not fit reads the same.
   async function whoIs({ token, nonce }: AppleStatement) {
@@ -93,18 +95,20 @@ export function appleAccounts(
       throw new Denied(401);
     });
     const { sub, iat, exp } = claims;
-    const age = typeof iat === 'number' ? now() - iat * 1000 : NaN;
+    const age = typeof iat === 'number' && iat >= since ? now() - iat * 1000 : NaN;
     if (
       typeof sub !== 'string' ||
       !sub ||
       typeof exp !== 'number' ||
       !(age <= freshMs && age >= -aheadMs) ||
-      claims.nonce !== sha256(nonce)
+      claims.nonce !== sha256(nonce) ||
+      spent.has(sha256(nonce))
     )
       throw new Denied(401);
     return sub;
   }
-  // One statement opens one login. Asked right before that, so that a typing error in the form costs nothing.
+  // One statement opens one login, also when it is shown twice at once. Asked right before that, so that a typing error in
+  // the form costs nothing.
   function spend({ nonce }: AppleStatement) {
     const at = now();
     for (const [used, until] of spent) {

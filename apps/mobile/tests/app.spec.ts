@@ -240,8 +240,54 @@ test('615.1 · 注册成功但答复丢了：再点一次就用刚设的口令�
   phone.answer = (path, body) => (path === '/register' ? no('name_taken', 409) : server(path, body));
   // A name that was simply taken stays taken.
   await expect(app.signUp('laowang', 'secret-one', undefined, '手机')).rejects.toMatchObject({ code: 'name_taken' });
+  // A login that fails says why it failed. Only a password that is not theirs means the name belongs to somebody else.
+  const answered = (login: () => Response) => {
+    phone.answer = path => (path === '/register' ? no('name_taken', 409) : login());
+    return expect(app.signUp('xiaoyu', 'secret-one', undefined, '手机')).rejects;
+  };
+  await (
+    await answered(() => {
+      throw new TypeError('Network request failed');
+    })
+  ).toMatchObject({ code: 'offline' });
+  await (await answered(() => no('wrong_password'))).toMatchObject({ code: 'name_taken' });
+  phone.answer = (path, body) => (path === '/register' ? no('name_taken', 409) : server(path, body));
   await app.signUp('xiaoyu', 'secret-one', undefined, '手机');
   expect(app.current().stage).toBe('signed_in');
+});
+
+test('615.1 · 用邀请码注册，答复丢了、断在一半、服务器正忙或手机存不下，再点一次都能进来', async () => {
+  const invited = { invitation: 'AAAA', birthDate: '1990-05-06', contact: { name: '小林', phone: '13800000000' } };
+  for (const first of [
+    () => {
+      throw new TypeError('Network request failed');
+    },
+    () => new Response('{"user":'),
+    () => Response.json({ error: 'busy', retry: true }, { status: 503 }),
+    () => {
+      phone.refuses = true;
+      return server('/register', { user: 'xiaoyu' });
+    }
+  ]) {
+    vi.resetModules();
+    phone.refuses = false;
+    const app = await start();
+    phone.answer = first;
+    await expect(app.signUp('xiaoyu', 'secret-one', invited, '手机')).rejects.toThrow();
+    phone.refuses = false;
+    // The code is looked at before the name, and by now it is used up.
+    phone.answer = (path, body) => (path === '/register' ? no('invitation_refused') : server(path, body));
+    await app.signUp('xiaoyu', 'secret-one', invited, '手机');
+    expect(app.current().stage).toBe('signed_in');
+    await app.signOut();
+  }
+  // Without a signup before it, a refused code is just that.
+  vi.resetModules();
+  const app = await start();
+  phone.answer = (path, body) => (path === '/register' ? no('invitation_refused') : server(path, body));
+  await expect(app.signUp('xiaoyu', 'secret-one', invited, '手机')).rejects.toMatchObject({
+    code: 'invitation_refused'
+  });
 });
 
 test('615.3 · 没注册过的 Apple 账户先去看说明，注册关着就直接说；登录后不要恢复码', async () => {
@@ -270,6 +316,20 @@ test('615.3 · 没注册过的 Apple 账户先去看说明，注册关着就直�
   expect(asked).not.toContain('/recovery-code');
 });
 
+test('615.4 · 第一次就连不上时说得出原因，不会只剩一个登录框；说明旧了就不带 Apple 用户去同意', async () => {
+  const app = await start();
+  phone.answer = () => {
+    throw new TypeError('Network request failed');
+  };
+  expect(await app.askSignup()).toMatchObject({ code: 'offline', retry: true });
+  phone.answer = () => no('not_found', 404);
+  expect(await app.askSignup()).toBeUndefined();
+  phone.answer = path => (path === '/register' ? state({ notice: '2099-01-01' }) : no('signup_needed'));
+  expect(await app.askSignup()).toBeUndefined();
+  await expect(app.signInWithApple(vouched, '手机')).rejects.toMatchObject({ code: 'notice_changed' });
+  expect(app.current().vouched).toBeUndefined();
+});
+
 test('615.4 · 说明比 App 新就请人更新；旧服务器没有注册；一时连不上时保持原样', async () => {
   const app = await start();
   const offered = async (answer: () => Response) => {
@@ -295,7 +355,40 @@ test('615.6 · 没有口令的账号看不到口令和恢复码；旧服务器�
     await app.reloadAccount();
     return [app.hasPassword(app.current()), app.usesApple(app.current())];
   };
+  // Until the server has said, neither is offered.
+  expect([app.hasPassword(app.current()), app.usesApple(app.current())]).toEqual([false, false]);
   expect(await seen()).toEqual([true, false]);
   expect(await seen(['password'])).toEqual([true, false]);
   expect(await seen(['apple'])).toEqual([false, true]);
+});
+
+test('615.7 · 服务器先删完再答复：等答复时别的请求被拒，不会说登录失效；真没删成才说', async () => {
+  const app = await start();
+  const receipt = { user: 'xiaoyu', id: 'id', proof: 'proof', apple: 'ended' as const };
+  const seen: string[] = [];
+  const poll = () => app.client.call('GET', '/memory').catch(() => seen.push(app.current().stage));
+  await app.signIn('xiaoyu', 'secret-one', '手机');
+  phone.answer = ended;
+  await app.eraseAll(async () => {
+    await poll();
+    return receipt;
+  });
+  expect(seen).toEqual(['signed_in']);
+  expect(app.current()).toMatchObject({ stage: 'deleted', expired: false, receipt });
+  phone.answer = server;
+  await app.signIn('xiaoyu', 'secret-one', '手机');
+  phone.answer = ended;
+  await expect(
+    app.eraseAll(async () => {
+      await poll();
+      throw new TypeError('Network request failed');
+    })
+  ).rejects.toThrow();
+  expect(app.current()).toMatchObject({ stage: 'signed_out', expired: true });
+  // And from then on it is said again.
+  phone.answer = server;
+  await app.signIn('xiaoyu', 'secret-one', '手机');
+  phone.answer = ended;
+  await poll();
+  expect(app.current()).toMatchObject({ stage: 'signed_out', expired: true });
 });

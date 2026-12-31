@@ -1,6 +1,6 @@
 import { Stack, useRouter } from 'expo-router';
-import { useRef, useState } from 'react';
-import { platform, signUp, signUpWithApple, useApp } from '../src/app.ts';
+import { useEffect, useRef, useState } from 'react';
+import { forgetVouched, platform, signUp, signUpWithApple, useApp } from '../src/app.ts';
 import { askApple } from '../src/apple.ts';
 import type { Failure } from '../src/client.ts';
 import { agreement, failed, own, signup } from '../src/text.ts';
@@ -23,6 +23,8 @@ export default function Signup() {
   const [apple] = useState(!!vouched);
   const [invited] = useState(!state?.anyone);
   const given = useRef(vouched);
+  // Whichever way they leave, nobody comes in later with what Apple said now.
+  useEffect(() => forgetVouched, []);
   const [user, setUser] = useState('');
   const [password, setPassword] = useState('');
   const [invitation, setInvitation] = useState('');
@@ -41,7 +43,6 @@ export default function Signup() {
       registration_closed: errors.closed,
       invitation_refused: errors.invitation,
       adults_only: errors.adults_only,
-      notice_changed: own.signup.noticeChanged,
       name_taken: errors.taken,
       invalid_request: apple ? own.signup.apple.invalid : errors.invalid,
       apple_refused: own.signup.apple.refused,
@@ -124,7 +125,7 @@ export default function Signup() {
                 keyboardType="number-pad"
                 maxLength={10}
               />
-              <Words kind="note">{`${own.signup.birthDate} ${copy.birthDateHint}`}</Words>
+              <Words kind="note">{own.signup.birthDate + copy.birthDateHint}</Words>
               <Words kind="heading">{copy.contact}</Words>
               <Field label={copy.contactName} value={name} onChangeText={setName} maxLength={40} />
               <Field

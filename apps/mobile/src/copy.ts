@@ -285,7 +285,8 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
     signup: {
       outdated: 'To create a new account, please update the app first.',
       noticeChanged: 'The notice has just been updated. Update the app and read the new one before signing up.',
-      birthDate: 'Eight digits: year, month, day. For example 1990-05-06.',
+      // Followed by why it is asked.
+      birthDate: 'Eight digits: year, month, day. For example 1990-05-06. ',
       apple: {
         title: 'Sign up with Apple',
         intro:

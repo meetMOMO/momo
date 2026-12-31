@@ -59,6 +59,10 @@ const config: ExpoConfig = {
       NSPrivacyTrackingDomains: [],
       NSPrivacyCollectedDataTypes: [
         'NSPrivacyCollectedDataTypeUserID',
+        // What an invitation asks for: somebody to call in an emergency, and the year of birth.
+        'NSPrivacyCollectedDataTypeName',
+        'NSPrivacyCollectedDataTypePhoneNumber',
+        'NSPrivacyCollectedDataTypeOtherDataTypes',
         'NSPrivacyCollectedDataTypeAudioData',
         'NSPrivacyCollectedDataTypeOtherUserContent'
       ].map(type => ({

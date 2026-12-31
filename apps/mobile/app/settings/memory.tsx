@@ -16,7 +16,7 @@ import type {
   TraitRecord
 } from '@meetmomo/momo-contract';
 import { describeUnderstanding } from '@meetmomo/momo-wording';
-import { client, erased, useApp, usesApple, withApple, type Receipt } from '../../src/app.ts';
+import { client, eraseAll, knowAccount, useApp, usesApple, withApple, type Receipt } from '../../src/app.ts';
 import { askApple } from '../../src/apple.ts';
 import { Choices } from '../../src/choices.tsx';
 import { Failure } from '../../src/client.ts';
@@ -109,9 +109,10 @@ export default function Memory() {
   };
   const preview = useCallback<Preview>(
     (key, extras = [], item) =>
-      void run(async () =>
-        setPlan(await client.call<DeletionPlan>('POST', '/deletions/preview', { key, extras, ...(item && { item }) }))
-      ),
+      void run(async () => {
+        if (key === 'all' && withApple) await knowAccount();
+        setPlan(await client.call<DeletionPlan>('POST', '/deletions/preview', { key, extras, ...(item && { item }) }));
+      }),
     [run]
   );
   // From the page with the ways out.
@@ -129,19 +130,21 @@ export default function Memory() {
         appleCode = (await askApple().catch(() => undefined))?.code;
         if (!appleCode) return setUnconfirmed(true);
       }
-      // Afterwards nobody is logged in any more.
-      const user = (await client.user())!;
-      const result = {
+      // From here on nobody can promise that nothing was deleted.
+      setUnconfirmed(false);
+      const send = async () => ({
+        // Afterwards nobody is logged in any more.
+        user: (await client.user())!,
         ...(await client.call<DeletionReceipt>('POST', '/deletions', {
           key,
           revision,
           extras,
           ...(item && { item }),
           ...(appleCode && { appleCode })
-        })),
-        user
-      };
-      if (key === 'all') return erased(result);
+        }))
+      });
+      if (key === 'all') return eraseAll(send);
+      const result = await send();
       setPlan(undefined);
       setReceipt(result);
       await reload();

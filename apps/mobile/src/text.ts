@@ -42,7 +42,8 @@ export const ui = (key: UiKey, values: Record<string, string | number> = {}) => 
 
 // Every code has its own sentence that says what to do. One this app does not know yet goes by `retry`.
 export const failed = ({ code, retry }: Failure) =>
-  (({ ...own.failures, ...own.apple.failures }) as Record<string, string>)[code] ??
-  (retry ? own.failures.busy : own.failures.refused);
+  (({ ...own.failures, ...own.apple.failures, notice_changed: own.signup.noticeChanged }) as Record<string, string>)[
+    code
+  ] ?? (retry ? own.failures.busy : own.failures.refused);
 export const when = (time: string) =>
   new Date(time).toLocaleString(language, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });

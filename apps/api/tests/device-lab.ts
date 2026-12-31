@@ -12,7 +12,7 @@ import { asUser, isLocalUser, sql } from '@meetmomo/momo-database';
 import type { ExternalSpeech } from '@meetmomo/momo-llm';
 import { createEngine, executeTurn, type Engine } from '../dist/chat/engine.js';
 import { createAccount } from '../dist/chat/local-account.js';
-import { chatRoutes } from '../dist/chat/routes.js';
+import { chatRoutes, type LoginConfig } from '../dist/chat/routes.js';
 import { phoneRoutes } from '../dist/chat/v1.js';
 import { claim } from '../dist/chat/store.js';
 import { callDesk } from '../dist/voice/call.js';

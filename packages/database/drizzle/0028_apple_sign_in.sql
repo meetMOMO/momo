@@ -26,6 +26,18 @@ REVOKE ALL ON FUNCTION apple_account(text) FROM PUBLIC;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION apple_account(text) TO momo_api;
 --> statement-breakpoint
+-- Deleting an account takes Apple's number along. A program from before this table does not know of it, and after a
+-- rollback one of those runs on this database (MOMO-US-402). Left behind, the number would keep its owner out for good.
+CREATE FUNCTION drop_apple_identity() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+BEGIN
+ DELETE FROM public.apple_identities WHERE user_id=NEW.user_id;
+ RETURN NULL;
+END $$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION drop_apple_identity() FROM PUBLIC;
+--> statement-breakpoint
+CREATE TRIGGER drop_apple_identity AFTER UPDATE OF deleted_at ON accounts FOR EACH ROW WHEN (NEW.deleted_at IS NOT NULL) EXECUTE FUNCTION drop_apple_identity();
+--> statement-breakpoint
 -- The console says who signs in with Apple: there is no password to reset for them.
 CREATE OR REPLACE FUNCTION admin.accounts(token text,search text,skip integer) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE who admin.operators:=admin.enter(token,'admin'); wanted text:=lower(btrim(coalesce(search,'')));

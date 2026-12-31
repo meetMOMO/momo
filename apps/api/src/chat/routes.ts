@@ -403,11 +403,11 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
           return user ? { user, region: home } : undefined;
         };
         // Somebody whose first answer got lost asks again and has an account by now. Of two at once the second one finds
-        // out later.
+        // out later, from whatever stood in its way: their number is taken, or the first one used up the invitation.
         const { user, region } =
           (await known()) ??
           (await register(c, body, subject).catch(async (error: unknown) => {
-            const first = error instanceof Denied && error.status === 409 ? await known() : undefined;
+            const first = await known();
             if (!first) throw error;
             return first;
           }));

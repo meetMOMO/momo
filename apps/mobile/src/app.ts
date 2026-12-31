@@ -84,7 +84,10 @@ export const client = apiClient({
   app,
   fetch: streamingFetch as unknown as Fetch,
   vault: { read: () => load<AppTokens>('tokens'), write: tokens => save('tokens', tokens) },
-  ended: why => set(why === 'app_outdated' ? { stage: 'outdated' } : { stage: 'signed_out', expired: true })
+  ended(why) {
+    if (why === 'app_outdated') set({ stage: 'outdated' });
+    else if (!erasing) set({ stage: 'signed_out', expired: true });
+  }
 });
 
 // What was typed and not sent, the latest few. The user name says whose they are.
@@ -176,13 +179,15 @@ export async function askNotice() {
     )
   });
 }
-export async function askSignup() {
-  // Without an answer the page offers what it knew before. An older server has no signup for phones.
-  const signup = await client.open<SignupState>('GET', '/register').catch((error: unknown) => {
-    if (error instanceof Failure && error.retry) return state.signup;
-    return undefined;
-  });
-  set({ signup });
+// Without an answer the page goes on offering what it knew before. Knowing nothing yet, it has to say so: this tells why.
+export async function askSignup(): Promise<Failure | undefined> {
+  try {
+    set({ signup: await client.open<SignupState>('GET', '/register') });
+  } catch (error) {
+    // An older server has no signup for phones.
+    if (error instanceof Failure && !error.retry) set({ signup: undefined });
+    else if (!state.signup) return error instanceof Failure ? error : new Failure('offline', true);
+  }
 }
 // The app shows the notice it was built with. Once the server has a newer one, only a newer app can sign anybody up.
 export const signupOffered = ({ signup }: State) =>
@@ -231,7 +236,11 @@ export async function signInWithApple({ token, nonce, at }: Vouched, clientName:
     await enter('/login/apple', { token, nonce }, clientName);
     return true;
   } catch (error) {
-    if (!(error instanceof Failure) || error.code !== 'signup_needed' || signupOffered(state) === 'closed') throw error;
+    if (!(error instanceof Failure) || error.code !== 'signup_needed') throw error;
+    const offered = signupOffered(state);
+    if (offered === 'closed') throw error;
+    // Nobody is to agree to a notice that no longer holds.
+    if (offered === 'outdated') throw new Failure('notice_changed', false);
     set({ vouched: { token, nonce, at } });
     return false;
   }
@@ -241,25 +250,27 @@ export const forgetVouched = () => set({ vouched: undefined });
 // What an invitation asks for on top (MOMO-US-404).
 export type Invited = { invitation: string; birthDate: string; contact: { name: string; phone: string } };
 const agreement = { notice: signupNoticeVersion, agreed: true };
-// The name whose signup got no answer. It may have worked all the same.
+// The name whose signup ended without a clear no. It may have worked all the same.
 let unanswered: string | undefined;
 export async function signUp(user: string, password: string, invited: Invited | undefined, clientName: string) {
   try {
     await enter('/register', { user, password, ...invited, ...agreement }, clientName);
   } catch (error) {
-    if (!(error instanceof Failure)) throw error;
-    if (error.code === 'name_taken' && unanswered === user)
-      return enter('/login', { user, password }, clientName).catch(() => {
-        throw error;
+    const code = error instanceof Failure ? error.code : undefined;
+    // An invitation is looked at before the name, and the signup that worked has used it up.
+    if (unanswered === user && (code === 'name_taken' || code === 'invitation_refused'))
+      return enter('/login', { user, password }, clientName).catch((failed: unknown) => {
+        throw failed instanceof Failure && failed.code === 'wrong_password' ? error : failed;
       });
-    unanswered = error.code === 'offline' ? user : unanswered;
+    if (!(error instanceof Failure) || error.retry) unanswered = user;
     throw error;
   }
 }
 export const signUpWithApple = ({ token, nonce }: Vouched, invited: Invited | undefined, clientName: string) =>
   enter('/register/apple', { token, nonce, ...invited, ...agreement }, clientName);
-// An account that came with Apple has no password, so there is nothing to change and no code to keep.
-export const hasPassword = ({ account }: State) => account?.signIn?.includes('password') ?? true;
+// An account that came with Apple has no password, so there is nothing to change and no code to keep. An older server does
+// not say, and has only passwords.
+export const hasPassword = ({ account }: State) => !!account && (account.signIn?.includes('password') ?? true);
 export const usesApple = ({ account }: State) => !!account?.signIn?.includes('apple');
 export const codeKept = () => set({ recoveryCode: undefined });
 export async function signOut() {
@@ -283,6 +294,10 @@ export async function reloadAccount() {
   void askNotice();
   set({ account: await client.call<Conversations>('GET', '/conversations') });
 }
+// Where it matters what kind of account it is, and the list of conversations may not have got an answer.
+export const knowAccount = async () => {
+  if (!state.account) await reloadAccount();
+};
 export const visited = (last: string | undefined) => set({ last });
 
 // Who may turn this account's recordings into text, as the user last agreed on this phone.
@@ -296,11 +311,25 @@ export const agreed = {
 };
 
 // The whole account is gone, and with it every login. Only the receipt stays, to see how far the deletion is.
-export async function erased(receipt: Receipt) {
+async function erased(receipt: Receipt) {
   await save('receipt', receipt);
   await client.logout();
   await clear();
   set({ stage: 'deleted', receipt, account: undefined, last: undefined, expired: false, rest: undefined });
+}
+// The server has deleted the logins some time before its answer is here, because it still talks to Apple. What the pages
+// ask meanwhile is refused, and that is no reason to say that the login expired.
+let erasing = false;
+export async function eraseAll(ask: () => Promise<Receipt>) {
+  erasing = true;
+  try {
+    await erased(await ask());
+  } catch (error) {
+    if (!(await client.user())) set({ stage: 'signed_out', expired: true });
+    throw error;
+  } finally {
+    erasing = false;
+  }
 }
 export async function forgetReceipt() {
   await save('receipt', undefined);

@@ -298,7 +298,8 @@ export const operations: readonly Operation[] = [
     id: 'recovery_code',
     method: 'post',
     path: '/recovery-code',
-    summary: '领取恢复码。登录后先不带口令领一次，已经有了会返回 changed。丢了要重领就带上口令，旧的马上失效',
+    summary:
+      '领取恢复码。登录后先不带口令领一次，已经有了会返回 changed，没有口令的账号也是。丢了要重领就带上口令，旧的马上失效',
     body: recoveryCodeRequest,
     answers: { 201: answers.recoveryCode },
     errors: ['wrong_password', 'too_many', 'changed'],
@@ -319,7 +320,7 @@ export const operations: readonly Operation[] = [
     id: 'change_password',
     method: 'post',
     path: '/password',
-    summary: '改口令。其他登录马上失效，这台手机不受影响',
+    summary: '改口令。其他登录马上失效，这台手机不受影响。没有口令的账号返回 changed',
     body: passwordChange,
     answers: null,
     errors: ['wrong_password', 'too_many', 'changed'],

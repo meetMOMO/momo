@@ -67,12 +67,20 @@ test('615.2 · 别人签的、换了算法的、不成样子的都不认', async
   for (const token of forged) await denied(whoIs({ token, nonce }));
 });
 
-test('615.2 · 一份凭证只能登录一次', async () => {
-  const { apple, spend } = site();
+test('615.2 · 一份凭证只能登录一次，服务器重新启动以后也一样', async () => {
+  const { apple, spend, whoIs, clock } = site(Date.now());
   const statement = await apple.statement('person-1', nonceOf());
+  await expect(whoIs(statement)).resolves.toBe('person-1');
   spend(statement);
+  // Two at once both got this far. Later it is refused before anything is done with it.
   expect(() => spend(statement)).toThrow();
+  await denied(whoIs(statement));
   spend(await apple.statement('person-1', nonceOf()));
+  // The next process does not know what was used.
+  clock.now += 2000;
+  const next = appleAccounts(apple.settings, { fetch: apple.fetch, now: () => clock.now });
+  await denied(next.whoIs(statement));
+  await expect(next.whoIs(await apple.statement('person-1', nonceOf()))).resolves.toBe('person-1');
 });
 
 test('615.2 · Apple 换了密钥能跟上；乱写的密钥编号不会让服务器一直去问', async () => {

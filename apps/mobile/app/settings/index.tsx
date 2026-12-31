@@ -2,7 +2,7 @@ import { Stack, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { AppState, Linking } from 'react-native';
 import type { Channels } from '@meetmomo/momo-contract';
-import { client, hasPassword, signOut, useApp, usesApple, version } from '../../src/app.ts';
+import { client, hasPassword, knowAccount, signOut, useApp, usesApple, version } from '../../src/app.ts';
 import { Receivers, serviceName } from '../../src/receivers.tsx';
 import { microphone } from '../../src/sound.ts';
 import { access, account as wording, devices, memory, own, protection, ui } from '../../src/text.ts';
@@ -18,7 +18,11 @@ export default function Settings() {
   // Looked at again on the way back from the system's own settings.
   useInFront(
     useCallback(() => {
-      const look = () => void microphone.state().then(setPermission);
+      const look = () => {
+        void microphone.state().then(setPermission);
+        // Without an answer the page shows what holds for every account.
+        void knowAccount().catch(() => {});
+      };
       look();
       const listener = AppState.addEventListener('change', state => state === 'active' && look());
       return () => listener.remove();
