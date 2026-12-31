@@ -171,7 +171,6 @@ register() {
 }
 
 # ---------- Every night ----------
-# What it could not finish stays written down until a later run finishes. That includes being killed halfway.
 # For the console, which tells the people on duty (MOMO-US-412). Only the kind of trouble and when: the sentence in
 # state/backup-problem can name the place the copies go to.
 tell_backup() {
@@ -190,6 +189,7 @@ tell_backup() {
   chmod 644 evidence/backup.partial
   mv evidence/backup.partial evidence/backup.json
 }
+# What it could not finish stays written down until a later run finishes. That includes being killed halfway.
 # The kind is `failed`, `offsite` or `expired`. The same trouble as last time goes on counting from then.
 broken() {
   save backup-problem "$(shown "$(clock)") $2"
