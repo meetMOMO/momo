@@ -39,7 +39,7 @@
 | [MOMO-US-015 说「不聊了」就停下，不被挽留](stories/conversation/MOMO-US-015-leave-freely.md) | High | In Review | 0/6 | MOMO-US-013 | 2026-12-25 |
 | [MOMO-US-016 聊久了，它也记得开头说过什么](stories/conversation/MOMO-US-016-long-chat.md) | High | In Review | 2/7 | MOMO-US-103、MOMO-US-104 | 2026-12-24 |
 | [MOMO-US-017 问它怎么用、数据怎么删，得到准确的答案](stories/conversation/MOMO-US-017-product-answers.md) | High | In Review | 3/8 | MOMO-US-013 | 2026-12-24 |
-| [MOMO-US-018 打招呼和道谢时，它不追着问](stories/conversation/MOMO-US-018-fewer-follow-ups.md) | Medium | In Progress | 0/6 | MOMO-US-004 | 2026-12-24 |
+| [MOMO-US-018 打招呼和道谢时，它不追着问](stories/conversation/MOMO-US-018-fewer-follow-ups.md) | Medium | In Progress | 0/6 | MOMO-US-004 | 2026-12-31 |
 | [MOMO-US-019 换成外部登录服务后，原来的对话和记忆还跟着我](stories/conversation/MOMO-US-019-identity-migration.md) | Medium | Deferred | 0/1 | MOMO-US-014、第一批用不上，也还没有选外部登录服务。决定换登录服务时再恢复 | 2026-12-25 |
 | [MOMO-US-021 听出我说话时的情绪，回得更合适](stories/conversation/MOMO-US-021-voice-mood.md) | Medium | In Review | 3/7 | MOMO-US-005、MOMO-US-405 | 2026-12-31 |
 

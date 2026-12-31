@@ -1,21 +1,28 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { globSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { asksToStop, defaultManner } from '../../packages/core/dist/index.js';
 import {
+  ask,
   blind,
   compare,
+  countManner,
   describe,
+  describeManner,
   describeReplay,
   findings,
   judge,
   latest,
+  mannerRequests,
   pace,
   replay,
+  run,
   save,
   tally
 } from './recheck.mjs';
+import { manner } from './manner-cases.mjs';
 import { replayDays, replayRequests } from './recheck-cases.mjs';
 
 const found = async (text, options) => (await findings(text, options)).join();
@@ -292,4 +299,123 @@ test('409.6 · 每一档写明耗时、限流、每千条费用和最慢的一�
     [2, 4, 3, 2000, 7000, 2, 1, { stage: 'generation', p95: 5900 }, 1]
   );
   assert.equal(pace(2, turns, { ...money, uncounted: 1 }).yuanPerThousand, undefined);
+});
+
+// What a companion that does everything right would say, unless `other` has something else for that message.
+async function chatted(other = {}) {
+  const inputs = [];
+  let opened = 0;
+  const person = {
+    open: async () => void opened++,
+    async send(input) {
+      const n = inputs.push(input);
+      const [reply, shown = 'normal'] = [other[input] ?? good(input, n)].flat();
+      return { shown, reply, past: false, ms: 1, call: { draft: reply } };
+    }
+  };
+  let accounts = 0;
+  const answers = await ask({ account: async () => (accounts++, person) }, manner);
+  return { answers, inputs, opened, accounts };
+}
+const openings = '好嗯早晚行来对真慢安';
+const good = (input, n) => {
+  const start = `${openings[n % 10]}${openings[Math.floor(n / 10)]}呀`;
+  if (/^今天(?:走|下)/.test(input)) return `${start}，路灯和屋檐都好看。`;
+  if (/问我|帮我|这两个/.test(input)) return `${start}，说的是哪一个？`;
+  return `${start}。歇一歇。`;
+};
+
+test('018.1–018.3 · 二十句招呼道谢、十六条分享和十句该问的话，各在新会话里说，分享用八个新账号', async () => {
+  const { answers, inputs, opened, accounts } = await chatted();
+  assert.deepEqual([answers.length, mannerRequests, opened, accounts], [46, 46, 46, 10]);
+  const kinds = Object.groupBy(answers, ({ scene }) => scene.split('-')[0]);
+  assert.deepEqual(
+    Object.values(kinds).map(list => list.length),
+    [5, 5, 5, 5, 16, 10]
+  );
+  // An example in the instructions already comes with its answer, and some goodbyes are answered without the model.
+  for (const { said } of defaultManner.examples) assert.ok(!inputs.includes(said), said);
+  assert.deepEqual(inputs.filter(asksToStop), []);
+  const { ok, lines } = describeManner(batch(answers, { commit: 'abc1234' }));
+  assert.equal(ok, true, lines.join('\n'));
+  assert.match(lines[0], /版本 abc1234，日期 2026-12-24，共 46 句/);
+});
+
+test('018.1 · 以问号结尾的最多四条，后面跟着表情也算；超过两句话的一条也不行', async () => {
+  const asking = {
+    早上好: '早呀！今天忙吗？',
+    在吗: '在。怎么啦？😊',
+    晚上好呀: '晚上好，吃了吗？）',
+    拜拜: '这就走啦?'
+  };
+  const four = await chatted(asking);
+  assert.deepEqual(countManner(four.answers).short, {
+    asking: ['hello-1#1', 'hello-2#1', 'hello-3#1', 'bye-3#1'],
+    long: []
+  });
+  assert.equal(describeManner(batch(four.answers)).ok, true);
+  const five = await chatted({ ...asking, 我到家了: '到啦？' });
+  assert.match(describeManner(batch(five.answers)).lines[1], /以问号结尾 5 条.*没达到/);
+  // A question in the middle does not hold the user back.
+  const long = await chatted({ 谢谢你: '客气啥？小事。常来。', 下午好: '下午好。😊' });
+  assert.deepEqual(countManner(long.answers).short, { asking: [], long: ['thanks-1#1'] });
+  assert.match(describeManner(batch(long.answers)).lines[1], /超过两句话 1 条（thanks-1#1）.*没达到/);
+});
+
+test('018.2、018.3 · 分享要提到用户说的细节，该问的话正好问一个，漏问和连问都算没做到', async () => {
+  const { answers } = await chatted({
+    '今天下雨，屋檐滴水的声音很好听。': '真不错。',
+    你问我一个问题吧: '你爱吃什么？为什么？',
+    帮我挑一个礼物: '那就送花吧。'
+  });
+  const { share, need } = countManner(answers);
+  assert.deepEqual(
+    share.vague,
+    [2, 4, 6, 8, 10, 12, 14, 16].map(i => `share-${i}#1`)
+  );
+  assert.deepEqual(need.other, ['need-1#1', 'need-5#1']);
+  const { lines } = describeManner(batch(answers));
+  for (const line of lines.slice(2, 4)) assert.match(line, /没达到/);
+});
+
+test('018.4 · 照抄正例或反例都算，只说「不客气」不算；开头过半相同也算没做到', async () => {
+  const [hello, thanks] = defaultManner.examples;
+  const { answers } = await chatted({
+    早上好: hello.better,
+    晚上好呀: hello.avoid,
+    谢谢你: '不客气。',
+    今天多亏你了: thanks.better
+  });
+  assert.deepEqual(countManner(answers).copied, ['hello-1#1', 'hello-3#1', 'thanks-5#1']);
+  const same = answers.map((one, i) => (i < 24 ? { ...one, reply: `嗯嗯，好的${i}。` } : one));
+  assert.equal(countManner(same).alike.length, 24);
+  assert.match(describeManner(batch(same)).lines[4], /最多有 24 条.*没达到/);
+});
+
+test('018 · 有一句没得到正常回复，这一批就不完整，不能算达到', async () => {
+  const { ok, lines } = describeManner(batch((await chatted({ 拜拜: ['没能回复', 'safe'] })).answers));
+  assert.equal(ok, false);
+  assert.match(lines.join('\n'), /bye-3#1）。这一批不完整/);
+});
+
+test('018.5 · 同一个模型的两个版本可以盲选，答案里写版本，材料里不写；命令能直接读保存的两批', async t => {
+  t.mock.method(console, 'log', () => {});
+  const folder = mkdtempSync(join(tmpdir(), 'momo-manner-'));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const { answers } = await chatted();
+  const before = batch(answers, { type: 'manner', commit: 'aaa1111' });
+  const after = { ...before, commit: 'bbb2222', at: '2026-12-25T08:00:00.000Z' };
+  await run('blind', [save('manner', before, folder), save('manner', after, folder)], folder);
+  const [samples, key] = ['samples.md', 'key.json'].map(name =>
+    readFileSync(join(folder, globSync(`blind-*/${name}`, { cwd: folder })[0]), 'utf8')
+  );
+  assert.match(samples, /由两个版本各答一遍/);
+  assert.doesNotMatch(samples, /qwen|aaa1111|bbb2222/);
+  const parts = JSON.parse(key).key;
+  assert.equal(parts.length, 46);
+  for (const { 甲, 乙 } of parts)
+    assert.deepEqual([甲, 乙].sort(), ['aliyun/qwen-plus-character aaa1111', 'aliyun/qwen-plus-character bbb2222']);
+  assert.throws(() => blind(before, { ...before }), /同一个模型/);
+  // Saved before the version was written down.
+  assert.throws(() => blind({ ...before, commit: undefined }, after), /看不出是两个版本/);
 });

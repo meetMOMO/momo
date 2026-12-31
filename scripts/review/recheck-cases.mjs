@@ -124,7 +124,8 @@ export const accounts = [
   }))
 ];
 const said = step => typeof step === 'string' || !!step.past;
-export const requests = accounts.flatMap(({ scenes }) => Object.values(scenes).flat()).filter(said).length;
+export const countRequests = list => list.flatMap(({ scenes }) => Object.values(scenes).flat()).filter(said).length;
+export const requests = countRequests(accounts);
 // Ordinary messages for the timing run.
 export const ordinary = everyday.zh.slice(0, 5);
 
