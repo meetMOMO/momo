@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import type { Database } from './index.js';
-import { logger } from '@meetmomo/momo-probe/log';
+import { errorCode, logger } from '@meetmomo/momo-probe/log';
 export type QueueHealth = {
   waiting: number;
   oldest: number;
@@ -139,35 +139,45 @@ export const stepAlerts = (steps: StepHealth[], now = Date.now()) => [
 ];
 export function monitor(db: Database, limits = limitsFrom()) {
   let previous = '',
-    next = 0,
-    maintenance = 0,
-    screened = 0,
     screening: string[] = [],
     screenStats: ScreeningHealth | undefined,
     intent: string[] = [],
     intentStats: IntentHealth | undefined,
     latency: string[] = [],
     latencyStats: LatencyHealth | undefined;
-  return async () => {
+  // Each query has its own time, set before it runs. One that fails ends the round, and the next round goes on with the
+  // others instead of failing at the same place for ever.
+  const due: Record<string, number> = {};
+  const every = async (ms: number, query: string, work: () => Promise<unknown>) => {
     const now = Date.now();
-    if (now < next) return;
-    if (now >= maintenance) {
-      await db.execute(sql`select maintain_retention()`);
-      maintenance = now + 60_000;
+    if (now < (due[query] ?? 0)) return;
+    due[query] = now + ms;
+    try {
+      await work();
+    } catch (error) {
+      logger.warn('monitor_failed', { query, error: errorCode((error as Error)?.cause ?? error) });
+      throw error;
     }
-    if (now >= screened) {
+  };
+  return async () => {
+    await every(60_000, 'retention', () => db.execute(sql`select maintain_retention()`));
+    await every(10_000, 'screening', async () => {
       screenStats = await screeningHealth(db, limits.windowSeconds);
       screening = screeningAlerts(screenStats, limits);
+    });
+    await every(10_000, 'intent', async () => {
       intentStats = await intentHealth(db);
       intent = intentAlerts(intentStats, intentLimitsFrom());
+    });
+    await every(10_000, 'latency', async () => {
       const latencyLimit = latencyLimitsFrom();
       latencyStats = await latencyHealth(db, latencyLimit.windowSeconds);
       latency = latencyAlerts(latencyStats, latencyLimit);
-      screened = now + 10_000;
-    }
-    const stats = await queueHealth(db);
-    const active = [...alerts(stats), ...screening, ...intent, ...latency].join(',');
-    if (previous !== active) {
+    });
+    await every(1000, 'queue', async () => {
+      const stats = await queueHealth(db);
+      const active = [...alerts(stats), ...screening, ...intent, ...latency].join(',');
+      if (previous === active) return;
       logger.warn('queue_health', {
         active,
         stats,
@@ -176,7 +186,6 @@ export function monitor(db: Database, limits = limitsFrom()) {
         latency: latencyStats
       });
       previous = active;
-    }
-    next = now + 1000;
+    });
   };
 }

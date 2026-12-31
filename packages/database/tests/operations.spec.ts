@@ -1,5 +1,6 @@
-import { describe, expect, test } from 'vitest';
-import { intentAlerts, intentLimitsFrom } from '../dist/index.js';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { captureLog } from '@meetmomo/momo-probe/log';
+import { intentAlerts, intentLimitsFrom, monitor } from '../dist/index.js';
 
 // Operational alerts over intent_health (MOMO-US-009). The aggregates come from the database.
 describe('009 · 当轮意图告警', () => {
@@ -38,5 +39,68 @@ describe('009 · 当轮意图告警', () => {
     expect(intentAlerts(base, intentLimitsFrom({}))).toEqual(['intent_latency']);
     expect(intentAlerts(base, intentLimitsFrom({ MOMO_INTENT_P95_MS: '2500' }))).toEqual([]);
     expect(intentLimitsFrom({ MOMO_INTENT_P95_MS: 'fast' }).p95Ms).toBe(300);
+  });
+});
+
+describe('506.1 · 后台任务定时取数', () => {
+  let restore = () => {};
+  afterEach(() => {
+    restore();
+    vi.useRealTimers();
+  });
+  const healthy = { waiting: 0, oldest: 0, failed: 0, external: 0, online: 0, corrections: 0, unknown: 0 };
+  // A stand-in for the database: it notes which function was asked for and fails the ones it is told to.
+  function watched(...broken: string[]) {
+    vi.useFakeTimers({ now: 1_000_000 });
+    const [asked, lines]: string[][] = [[], []];
+    restore = captureLog((_, line) => lines.push(line));
+    const db = {
+      execute: async statement => {
+        const name = /select (\w+)\(/.exec(statement.queryChunks[0].value[0])![1]!;
+        asked.push(name);
+        if (broken.includes(name))
+          throw Object.assign(new Error('x'), { cause: Object.assign(new Error('y'), { code: '57014' }) });
+        return { rows: [{ stats: { ...healthy, failed: 1 } }] };
+      }
+    };
+    const round = monitor(db as any);
+    return {
+      asked,
+      lines,
+      round: () =>
+        round().then(
+          () => asked.splice(0),
+          () => [...asked.splice(0), 'failed']
+        )
+    };
+  }
+
+  test('一项一直失败，只有它自己停下，下一轮接着取后面的，并记下是哪一项', async () => {
+    const { lines, round } = watched('maintain_retention', 'screening_health');
+    expect(await round()).toEqual(['maintain_retention', 'failed']);
+    expect(await round()).toEqual(['screening_health', 'failed']);
+    expect(await round()).toEqual(['intent_health', 'latency_health', 'queue_health']);
+    expect(lines.map(line => JSON.parse(line)).map(({ event, query, error }) => [event, query, error])).toEqual([
+      ['monitor_failed', 'retention', 'Error:57014'],
+      ['monitor_failed', 'screening', 'Error:57014'],
+      ['queue_health', undefined, undefined]
+    ]);
+    vi.advanceTimersByTime(1000);
+    expect(await round()).toEqual(['queue_health']);
+    vi.advanceTimersByTime(59_000);
+    expect(await round()).toEqual(['maintain_retention', 'failed']);
+  });
+
+  test('都正常时，各项按自己的间隔取', async () => {
+    const { round } = watched();
+    const all = ['maintain_retention', 'screening_health', 'intent_health', 'latency_health', 'queue_health'];
+    expect(await round()).toEqual(all);
+    expect(await round()).toEqual([]);
+    vi.advanceTimersByTime(1000);
+    expect(await round()).toEqual(['queue_health']);
+    vi.advanceTimersByTime(9000);
+    expect(await round()).toEqual(all.slice(1));
+    vi.advanceTimersByTime(50_000);
+    expect(await round()).toEqual(all);
   });
 });
