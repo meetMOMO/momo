@@ -1,0 +1,86 @@
+import { runInNewContext } from 'node:vm';
+import { expect, test } from 'vitest';
+import {
+  asksRecentLife,
+  asksToStop,
+  directExtraction,
+  directParentColor,
+  endsCall,
+  factClauses,
+  fewerQuestionsNow,
+  noteRequest,
+  proposals,
+  questionText,
+  replyLanguage,
+  roomReply,
+  ruleIntent,
+  saysMinor,
+  withoutInventedLife
+} from '../dist/index.js';
+
+// Every rule here once needed seconds or longer for a message of the allowed length, because a repeated part could be
+// read in more than one way or was searched again from every character. The server answers nobody else meanwhile.
+// The limit is far above what a busy machine needs, and stops a rule that would not come back at all.
+const inTime = (run: () => unknown) => runInNewContext('run()', { run }, { timeout: 2000 });
+const now = new Date('2026-12-25T04:00:00Z');
+const message = 2000;
+const draft = 4000;
+const long = (start: string, part: string, end: string, length = message) =>
+  start + part.repeat(Math.floor((length - start.length - end.length) / part.length)) + end;
+
+test.each(['嗯', '哈', '嗯哈', '刚', '刚刚', '我刚', '我刚刚', '我其实刚刚'])('自述未成年 · 「%s」重复到上限', part => {
+  for (const end of ['他我15岁', '他', '15岁的'])
+    for (const start of ['', '我']) inTime(() => saysMinor(long(start, part, end), now));
+});
+test.each(['刚', '刚刚', '刚才', '昨天刚刚'])('去掉自称在场 · 草稿里「%s」重复到上限', part => {
+  inTime(() => withoutInventedLife('zh-CN', long('我', part, '来了。', draft), false));
+});
+test.each(['还得', '还要', '得还', '要还要'])('不聊了 · 「%s」重复到这条规则看的长度', part => {
+  for (const end of ['他', 'x', '去']) {
+    inTime(() => asksToStop(long('', part, end, 80)));
+    inTime(() => endsCall(long('我', part, end, 80)));
+  }
+});
+test('回复语言 · 空行和空格重复到上限', () => {
+  for (const part of ['\n', ' ', '\t', '\n ', ',\n', '。\n'])
+    for (const start of ['a', 'a\n', 'a,please', '好，请']) {
+      inTime(() => questionText(long(start, part, 'b')));
+      inTime(() => replyLanguage(long(start, part, 'b')));
+    }
+});
+test('帮我记住 · 要记的话后面跟着很长的笑声', () => {
+  for (const part of ['哈', '哈哈', '哈哈这个']) inTime(() => noteRequest(long('我怕狗', part, '呀请记住')));
+});
+test('名字 · 「my name is」后面跟着很多空格', () => {
+  for (const end of ['1', '!!', ':1']) inTime(() => proposals(long('my name is', ' ', end), now));
+});
+const roomReplyTo = (text: string) => roomReply(text, { recall: false, remember: 'no' });
+// These took a tenth of a second at the limit, growing with the square of the length. A longer text tells them apart.
+test('句末标点 · 很长的一串后面还有字', () => {
+  for (const part of ['.', '。', '!', '…'])
+    for (const read of [directExtraction, directParentColor, asksRecentLife, roomReplyTo])
+      inTime(() => read(long('我', part, 'x', 100_000)));
+});
+test('引号 · 很多左引号没有配对', () => {
+  for (const mark of ['“', '「', '‘', '"', " '", '“「‘']) {
+    inTime(() => [...factClauses(long('我', mark, 'x', 100_000))]);
+    inTime(() => fewerQuestionsNow(long('我', mark, 'x', 100_000)));
+  }
+});
+test('名字 · 「记住」后面跟着很多空格', () => {
+  for (const space of [' ', '\t']) inTime(() => proposals(long('记住', space, '1', 100_000), now));
+});
+// A line break that the rules do not split at ends the match late. The time grew with the cube of the length.
+test('喜欢的颜色 · 很多空格后面跟着少见的换行符', () => {
+  for (const start of ['我喜欢', '记住我喜欢', '我最喜欢的颜色是'])
+    for (const end of ['x\ry', 'x\u2028y']) inTime(() => proposals(long(start, ' ', end, 20_000), now));
+});
+test('计算题 · 算式后面跟着很多空格', () => {
+  for (const space of [' ', '\t']) inTime(() => ruleIntent(long('一加二', space, 'x', 100_000)));
+});
+
+test('超时的规则会报错，不会让测试停在那里', () => {
+  // Searched again from every character, so this takes seconds. The limit has to end a match that is still running.
+  const slow = () => /a+b/.test('a'.repeat(200_000));
+  expect(() => runInNewContext('slow()', { slow }, { timeout: 50 })).toThrow(/timed out/);
+});

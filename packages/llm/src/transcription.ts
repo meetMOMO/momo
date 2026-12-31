@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { ExternalService } from '@meetmomo/momo-contract';
+import { voiceMoods, type ExternalService, type VoiceMood } from '@meetmomo/momo-contract';
 import { logger } from '@meetmomo/momo-probe/log';
 import type { ExternalStep } from './chat-completions.js';
 import { endpointProblem, networkCode, neverSent, serviceAt } from './endpoint.js';
@@ -11,6 +11,8 @@ import type { Failure } from './provider.js';
 export type Heard = {
   outcome: 'success' | 'failed' | 'blocked' | 'cancelled' | 'unknown';
   text?: string;
+  // How it sounded, when the service says so (MOMO-US-021).
+  mood?: VoiceMood;
   tokens?: { input: number; output: number };
 };
 export type ExternalTranscription = {
@@ -24,9 +26,19 @@ export type ExternalTranscription = {
 const rate = 16_000;
 const count = z.number().int().nonnegative();
 const answer = z.object({
-  choices: z.tuple([z.object({ finish_reason: z.string(), message: z.object({ content: z.string() }) })]),
+  choices: z.tuple([
+    z.object({
+      finish_reason: z.string(),
+      message: z.object({ content: z.string(), annotations: z.unknown().optional() })
+    })
+  ]),
   usage: z.object({ prompt_tokens: count, completion_tokens: count }).nullish()
 });
+// Alibaba Cloud adds this to every transcript without being asked. An answer without it, or with a word nobody knows, is
+// still a good transcript.
+const sounded = z.object({ type: z.literal('audio_info'), emotion: z.enum(voiceMoods) });
+const moodOf = (annotations: unknown) =>
+  Array.isArray(annotations) ? annotations.flatMap(a => sounded.safeParse(a).data?.emotion ?? [])[0] : undefined;
 const failure = z.object({ error: z.object({ code: z.string().nullish() }).nullish() });
 
 // The page sends 32-bit samples. The service reads files, and 16 bits hold everything a microphone gives.
@@ -109,7 +121,9 @@ export function chatTranscription({ baseUrl, apiKey, model, failed: told }: Exte
       if (reason === 'content_filter') return { ...failed('blocked', { status, code: reason }), ...tokens };
       // Half a sentence can mean the opposite, so a cut-off transcript is not used.
       if (reason !== 'stop') return { ...failed('failed', { status, code: 'unfinished' }), ...tokens };
-      return { outcome: 'success', text: message.content.trim(), ...tokens };
+      const text = message.content.trim();
+      const mood = text ? moodOf(message.annotations) : undefined;
+      return { outcome: 'success', text, ...(mood && { mood }), ...tokens };
     }
   };
 }

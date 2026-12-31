@@ -29,7 +29,7 @@ test('602.1 · 文档就是代码现在的样子，覆盖全部接口', () => {
 test('602.3 · 只增加可以通过', () => {
   const grown = change(document => {
     document.paths['/new'] = { get: send(document) };
-    message(document).properties.mood = { type: 'string' };
+    message(document).properties.weather = { type: 'string' };
     history(document).properties.extra = { type: 'string' };
     history(document).required.push('extra');
     history(document).properties.replies.items.properties.kind.enum.push('song');
@@ -66,10 +66,10 @@ test.each<[string, (document: any) => void, RegExp]>([
   [
     '多一个必填字段',
     document => {
-      message(document).properties.mood = { type: 'string' };
-      message(document).required.push('mood');
+      message(document).properties.weather = { type: 'string' };
+      message(document).required.push('weather');
     },
-    /mood：多了一个必填的字段/
+    /weather：多了一个必填的字段/
   ],
   ['一定有变成可能没有', document => (history(document).required = ['revision']), /cursor：以前一定有/],
   ['类型变了', document => (history(document).properties.cursor.type = 'string'), /cursor：类型从 integer 变成 string/],

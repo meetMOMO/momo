@@ -17,7 +17,7 @@ class QueueTests(unittest.TestCase):
     """The real receiver and queue, with a stand-in for the model that can be held up."""
 
     asr = True
-    tts = speaker = speech = speaker_model = None
+    tts = speaker = speech = speaker_model = moods = None
 
     def start(self, limit=30, room=32):
         self.reports = []

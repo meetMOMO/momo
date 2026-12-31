@@ -141,8 +141,8 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
       title: '和 Momo 通话',
       intro: receiver => [
         receiver
-          ? `你说的话会录下来，发给${receiver}转成文字。录音不保存。`
-          : '你说的话会录下来，由 Momo 自己的服务转成文字。录音不保存。',
+          ? `你说的话会录下来，发给${receiver}转成文字，也可能听出你的语气，用来回得更合适。录音和语气都不保存。`
+          : '你说的话会录下来，由 Momo 自己的服务转成文字，也可能听出你的语气，用来回得更合适。录音和语气都不保存。',
         '说完停一下就会自动发送，不用按按钮。',
         '接通以后麦克风一直开着，锁屏和切到别的 App 时也是，直到你挂断。',
         '对面是 AI，不是真人。'
@@ -278,8 +278,8 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
       title: 'Talk with Momo',
       intro: receiver => [
         receiver
-          ? `What you say is recorded and sent to ${receiver} to be turned into text. Recordings are not kept.`
-          : 'What you say is recorded and turned into text by Momo’s own service. Recordings are not kept.',
+          ? `What you say is recorded and sent to ${receiver} to be turned into text. It may also tell your tone of voice, for a more fitting reply. The recording and the tone are not kept.`
+          : 'What you say is recorded and turned into text by Momo’s own service. It may also tell your tone of voice, for a more fitting reply. The recording and the tone are not kept.',
         'Pause after a sentence and it is sent by itself. There is no button to press.',
         'The microphone stays on until you hang up, also while the phone is locked or you use another app.',
         'You are talking to an AI, not a person.'

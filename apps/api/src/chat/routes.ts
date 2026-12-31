@@ -810,11 +810,12 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   app.post('/conversations/:id/turns', async c => {
     const s = c.get('session');
     const id = uuid.parse(c.req.param('id'));
-    const { client_message_id, input, externalModel, player } = message.parse(await c.req.json());
+    const { client_message_id, input, externalModel, player, mood } = message.parse(await c.req.json());
     const result = await submitTurn(engine, s, id, client_message_id, input, {
       externalModel: config.local ? externalModel : undefined,
       unknownModel: !config.local && externalModel !== undefined,
-      player: player && `${s.id}/${player}`
+      player: player && `${s.id}/${player}`,
+      mood
     });
     if (result.state === 'queued' || result.state === 'processing') wake(s.user);
     return c.json(result satisfies TurnAccepted, 202);

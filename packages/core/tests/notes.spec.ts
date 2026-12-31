@@ -53,6 +53,9 @@ describe('115.1 · 听出「帮我记住」，只留下要记的那句原话', (
     expect(text('能帮我记住我家的猫叫团子吗？')).toBe('我家的猫叫团子');
     expect(text('备用充电器我塞在书包侧兜了，帮我记着省得又找不到')).toBe('备用充电器我塞在书包侧兜了');
     expect(text('Please remember that I run by the river on weekends.')).toBe('I run by the river on weekends');
+    // Laughter and “这件事” before the request are not part of what is kept.
+    for (const said of ['哈哈你要记住', '哈哈哈这个你要记住', '哈哈这件事哈哈哈给我记上'])
+      expect(text(`我怕狗${said}`), said).toBe('我怕狗');
   });
   test('别人写的说法至少认得 95%，留下的字都是原文里的', () => {
     const cases = every.flatMap(set => set.remember);

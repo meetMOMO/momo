@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import { access } from 'node:fs/promises';
-import { constants } from 'node:fs';
+import { constants, existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -13,6 +13,7 @@ import { available } from './ports.mjs';
 const port = 4876;
 const health = `http://${host}:${port}/health/ready`;
 const guide = 'docs/local-voice.md';
+const moodModel = 'SenseVoiceSmall-int8';
 
 // Read the effective local voice settings from the running API, including Compose defaults and .env overrides.
 export async function voiceSettings(signal, execute = promisify(execFile)) {
@@ -108,7 +109,9 @@ export async function startVoice(
       models,
       ...(input ? ['--input'] : []),
       ...(speech ? ['--speech', speech] : []),
-      ...(speaker ? ['--speaker-model', speaker] : [])
+      ...(speaker ? ['--speaker-model', speaker] : []),
+      // Hearing the mood needs no setting: it runs wherever its model was put (MOMO-US-021).
+      ...(input && existsSync(join(models, moodModel)) ? ['--mood'] : [])
     ],
     {
       cwd: root,

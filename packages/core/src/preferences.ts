@@ -200,8 +200,9 @@ export function hobbyWithdrawal(text: string): string[] {
 const colorName =
   /(?:[深浅淡亮暗暖冷]?[红橙黄绿青蓝紫粉黑白灰棕褐金银米]|粉红|橘|橘黄|橘红|玫红|酒红|大红|天蓝|天空蓝|海蓝|湖蓝|藏蓝|宝蓝|湛蓝|靛蓝|蓝绿|青绿|墨绿|草绿|薄荷绿|翠绿|橄榄绿|牛油绿|森林绿|薰衣草紫|香芋紫|紫罗兰|樱花粉|奶白|米白|卡其|咖啡|驼|鹅黄|柠檬黄|珊瑚粉|奶油黄)/;
 const palette = new RegExp(`^${colorName.source}色$`);
+// A color has no space in it, so the value starts at the first other character and the spaces before it have one reading.
 const declaration =
-  /^(?:(?:请|帮我)?记住\s*:?\s*)?(?:现在)?我(?:现在|目前|一直|平时|最近)?(?:最|更|很|特别|比较|非常|也|改为|改成)?(?:喜欢|偏爱|爱)(?:的颜色是)?\s*:?\s*(.+?)了?$/;
+  /^(?:(?:请|帮我)?记住\s*(?::\s*)?)?(?:现在)?我(?:现在|目前|一直|平时|最近)?(?:最|更|很|特别|比较|非常|也|改为|改成)?(?:喜欢|偏爱|爱)(?:的颜色是)?\s*(?::\s*)?(\S.*?)了?$/;
 const withdrawal = /^我(?:现在|已经)?不(?:再)?喜欢(.+?)了?$/;
 
 function colorQuestionText(text: string) {

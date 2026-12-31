@@ -181,7 +181,10 @@ test('017.3 · 存在哪、发给谁、谁能看到，按这台机器的实际�
   expect(productAnswers('zh-CN', { ...server, staff: false }).readers).toMatch(/工作人员看不到聊天内容/);
   expect(off.readers).toMatch(/没有人工值守/);
   // Own speech recognition sends the recording nowhere.
-  expect(productAnswers('zh-CN', { ...server, hearing: 'own' }).recordings).toMatch(/Momo 自己的服务/);
+  expect(productAnswers('zh-CN', { ...server, hearing: 'own' }).recordings).toMatch(
+    /Momo 自己的服务.*录音和语气都不保存/
+  );
+  expect(productAnswers('en', { ...server, hearing: 'own' }).recordings).toMatch(/tone of voice.*Neither/);
   // Nobody on a server may read that nobody reads along (MOMO-US-503).
   for (const language of languages)
     for (const staff of [true, false])

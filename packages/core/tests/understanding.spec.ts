@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import {
   approvedModels,
+  directExtraction,
+  directParentColor,
   extractionMessage,
   extractionSignal,
   modelApproved,
@@ -51,7 +53,12 @@ describe('009 · 当轮意图', () => {
     ['17 乘 23 等于多少？', 'task'],
     ['帮我算算一加二等于多少', 'task'],
     ['一加二等于几？', 'task'],
-    ['What is 17 times 23?', 'task']
+    ['What is 17 times 23?', 'task'],
+    ['1+1', 'task'],
+    ['1 + 1 =', 'task'],
+    ['1 + 1  = ？', 'task'],
+    ['一加二  等于几  ？', 'task'],
+    ['12 divided by 3 equals ?', 'task']
   ])('已验收的规则直接判定：%s → %s', (input, label) => {
     expect(ruleIntent(input)).toBe(label);
     expect(resolveIntent(input, { result: { label: 'share', confidence: 0.99 }, version: 'm', ms: 5 })).toMatchObject({
@@ -716,4 +723,18 @@ describe('说法指南 · 明确的人物关系和生活习惯', () => {
       { category: 'routine', value: '夜猫子', stability: 'stated_stable' }
     ]);
   });
+});
+
+test('403 · 整句就是一条人物信息时直接用规则，句末的标点不算在证据里', () => {
+  for (const end of ['', '。', '……', '！', '。！.', '...']) {
+    expect(directParentColor(`我妈妈喜欢蓝色${end}`), end).toMatchObject({
+      favoriteColor: '蓝色',
+      evidence: '我妈妈喜欢蓝色'
+    });
+    expect(directExtraction(`我和小林分手了${end}`)?.people, end).toMatchObject([
+      { mention: '小林', polarity: 'end', evidence: '我和小林分手了' }
+    ]);
+  }
+  expect(directParentColor('我妈妈喜欢蓝色。你呢')).toBeUndefined();
+  expect(directExtraction('我和小林分手了。真的')).toBeUndefined();
 });

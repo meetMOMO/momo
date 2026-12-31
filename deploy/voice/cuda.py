@@ -120,8 +120,8 @@ def noise(seconds):
 
 
 class CardModels:
-    # What the shared handler asks about. Reading aloud and speaker checks stay on the Mac.
-    tts = speaker = speech = speaker_model = None
+    # What the shared handler asks about. Reading aloud, speaker checks and moods stay on the Mac.
+    tts = speaker = speech = speaker_model = moods = None
 
     def __init__(self, asr, torch):
         self.asr = asr

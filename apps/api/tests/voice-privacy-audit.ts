@@ -112,7 +112,7 @@ export async function voicePrivacyAudit(
     const { text } = (await result.json()) as { text: string };
     assert.equal(typeof text, 'string');
     transcripts.push(text);
-    return text;
+    return { text };
   };
   const runner = startRunner(engine);
   const login = { local: true as const, key: randomUUID(), warmup: ollama.warmup };

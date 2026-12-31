@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { EventEmitter, once } from 'node:events';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { host } from './config.mjs';
 import { checkVoice, startVoice, voiceSettings } from './voice.mjs';
@@ -106,6 +109,33 @@ for (const [config, expected] of [
     assert.equal(childSignal.aborted, true);
   });
 }
+
+test('021 · 放了情绪模型就在识别时一起听，没放或只朗读时不听', async t => {
+  const models = await mkdtemp(join(tmpdir(), 'momo-voice-'));
+  t.after(() => rm(models, { recursive: true }));
+  const started = async config => {
+    const controller = new AbortController();
+    let sent;
+    await startVoice(controller.signal, {
+      settings: async () => config,
+      check: async () => Boolean(sent),
+      free: async () => true,
+      supported: true,
+      python: process.execPath,
+      models,
+      launch: (_, args) => {
+        sent = args;
+        return new EventEmitter();
+      }
+    });
+    controller.abort();
+    return sent.includes('--mood');
+  };
+  assert.equal(await started(inputOnly), false);
+  await mkdir(join(models, 'SenseVoiceSmall-int8'));
+  assert.equal(await started(inputOnly), true);
+  assert.equal(await started({ input: false, speech: '0.6b', speaker: null }), false);
+});
 
 test('未就绪超时后清理启动的进程，缺少 Python 时给出安装提示', async () => {
   const { signal } = new AbortController();

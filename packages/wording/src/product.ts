@@ -91,8 +91,8 @@ function zh(setup: ProductSetup): Answers {
   const voice = !hearing
     ? '现在没有开放语音输入，不会录音。'
     : hearing === 'own'
-      ? '你说话的录音由 Momo 自己的服务转成文字，转完就丢掉，不保存。'
-      : `你说话的录音会发给${list([hearing])}转成文字。Momo 不保存录音，对方按自己的规则处理。`;
+      ? '你说话的录音由 Momo 自己的服务转成文字，转完就丢掉。能听出语气时，我只用它把这一次回复说得合适些。录音和语气都不保存。'
+      : `你说话的录音会发给${list([hearing])}转成文字。对方能听出语气时，我只用它把这一次回复说得合适些。Momo 不保存录音和语气，对方按自己的规则处理。`;
   const aloud = speech.length ? `打开朗读后，要读的文字会发给${list(speech).trimEnd()}。` : '';
   return {
     kept: `长期记忆一开始是关着的，关着时什么都不记。打开后，我会记你明确说出的居住地、称呼、喜好、喜欢的颜色、找房和求职近况，其他事对我说「帮我记住」也会记下来。有日期的安排、交流习惯、身边的人和生活习惯要再单独打开，而且你确认后我才会用。健康、财务这类敏感信息不保存。记了什么，都能在${page}里看到。`,
@@ -140,8 +140,8 @@ function en(setup: ProductSetup): Answers {
   const voice = !hearing
     ? 'Voice input is not open right now, so nothing is recorded.'
     : hearing === 'own'
-      ? 'What you say aloud is turned into text by Momo’s own service. The recording is thrown away right after and never saved.'
-      : `What you say aloud is sent to ${list([hearing])} to be turned into text. Momo does not save the recording. The service handles it under its own rules.`;
+      ? 'What you say aloud is turned into text by Momo’s own service, and the recording is thrown away right after. When it can tell your tone of voice, I use that for this one reply only. Neither the recording nor the tone is ever saved.'
+      : `What you say aloud is sent to ${list([hearing])} to be turned into text. When it can tell your tone of voice, I use that for this one reply only. Momo saves neither the recording nor the tone. The service handles it under its own rules.`;
   const aloud = speech.length ? ` If you turn on reading aloud, the text to be read is sent to ${list(speech)}.` : '';
   return {
     kept: `Long-term memory starts off, and nothing is remembered while it is off. Once it is on, I remember facts you state clearly: your city, name, hobbies, favorite color, and home or job search. For anything else, say “remember that …”. Dated plans, conversation habits, people around you and daily habits each need their own switch, and I use them only after you confirm. Sensitive information such as health or finances is not kept. You can see everything under ${page}.`,

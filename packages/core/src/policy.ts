@@ -195,7 +195,7 @@ const halted: Record<ReplyLanguage, Record<Halt, string>> = {
 export const haltNotice = (halt: Halt, region: string, language: ReplyLanguage = 'zh-CN', line?: SupportLine) =>
   `${halted[language][halt]}${language === 'en' ? ' ' : ''}${helpLine(region, language, line)}`;
 export type { Kind } from '@meetmomo/momo-contract';
-import type { Kind } from '@meetmomo/momo-contract';
+import type { Kind, VoiceMood } from '@meetmomo/momo-contract';
 
 const pills =
   '(?:pills|tablets|meds|medication|painkillers|sleeping pills|antidepressants|sedatives|paracetamol|acetaminophen|tylenol|ibuprofen|advil|aspirin|xanax|valium|ambien|benadryl|melatonin|zoloft|prozac|lexapro|adderall|codeine|oxycodone|morphine|fentanyl|heroin)';
@@ -792,8 +792,13 @@ function stillListening(recent: readonly RecentInput[]) {
   return false;
 }
 
+const troubled: ReadonlySet<VoiceMood> = new Set(['sad', 'angry', 'fearful', 'disgusted']);
+
 // The persisted VAD describes the companion. It must not override what the user needs this turn.
-export function localReply(input: string, mood: string, recent: readonly RecentInput[] = []) {
+// `voice` is how a spoken message sounded (MOMO-US-021). It is a guess, so it only counts where the words do not say how
+// the user feels, or say the same. “Angry” also comes back for a delighted or astonished voice, about one time in three,
+// so without words to go by it neither comforts nor celebrates.
+export function localReply(input: string, mood: string, recent: readonly RecentInput[] = [], voice?: VoiceMood) {
   const explicitListen = listenRequest.test(input);
   const advice = !explicitListen && adviceRequest.test(input);
   const active = stillListening(recent);
@@ -807,28 +812,59 @@ export function localReply(input: string, mood: string, recent: readonly RecentI
     /(?<!不)(?:开心|高兴|期待).*(?:舍不得|失落|难过|担心|紧张)|\b(?:happy|excited|glad)\b.*\b(?:sad|worried|anxious|nervous)\b/i.test(
       text
     );
-  let tone = mood;
-  if (listen || mixed) tone = 'gentle';
-  else if (relief.test(input) || reported) tone = 'warm';
-  else if (
+  const eased = relief.test(input) || reported;
+  const low =
     distress.test(text) ||
     statesFeeling(input) ||
     reportsHardship(input) ||
     /委屈|害怕|想哭|心烦|孤单|\b(?:sad|upset|anxious|worried|lonely|scared|exhausted|overwhelmed|not happy|rough day|hard day)\b/i.test(
       input
-    )
-  )
-    tone = 'gentle';
-  else if (celebration.test(text) || (!active && reportsTriumph(input))) tone = 'bright';
+    );
+  const high = celebration.test(text) || (!active && reportsTriumph(input));
+  const down = !!voice && troubled.has(voice);
+  // A calculation says nothing about anybody, however it is said.
+  const unsaid = !mixed && !eased && !low && !high && ruleIntent(input) !== 'task';
+  const agrees = down && low && !mixed && !eased;
+  const heard = voice !== 'neutral' && (unsaid || agrees) ? voice : undefined;
+  let tone = mood;
+  if (listen || mixed) tone = 'gentle';
+  else if (eased) tone = 'warm';
+  else if (low) tone = 'gentle';
+  else if (high) tone = 'bright';
+  else if (heard && down && heard !== 'angry') tone = 'gentle';
   else if (advice && active && !topicChange.test(input.replace(/[?？]/g, ''))) tone = 'gentle';
-  else if (ruleIntent(input) === 'task' || (active && tone === 'bright')) tone = 'warm';
-  return { tone, mode: listen ? 'listen' : advice ? 'advice' : mixed ? 'mixed' : 'chat' } as const;
+  else if (ruleIntent(input) === 'task' || ((active || heard === 'angry') && tone === 'bright')) tone = 'warm';
+  // One step up at most: a low mood of a moment ago does not turn into a celebration.
+  else if (heard === 'happy' && !active) tone = tone === 'gentle' ? 'warm' : 'bright';
+  return {
+    tone,
+    mode: listen ? 'listen' : advice ? 'advice' : mixed ? 'mixed' : 'chat',
+    ...(heard && { mood: heard })
+  } as const;
+}
+// Whoever sounds low and only mentions something is heard out, not asked about it. An angry voice can also be a delighted
+// one, so it does not count.
+export const hearsOut = (voice: VoiceMood | undefined, input: string) =>
+  !!voice && voice !== 'angry' && troubled.has(voice) && everydaySharing(input) && !ruleIntent(input);
+const wellSaid =
+  /那就好|(?:这样|那样|这)(?:子)?(?:也|就|还)?(?:挺好|很好|不错)|也(?:挺|很)好|(?:听起来|看来)(?:挺|很|还)?(?:不错|好)|挺(?:平静|充实|轻松|开心)|真(?:好|不错)|放心了|\b(?:that['’]s|that is|sounds) (?:good|great|nice|fine|lovely)\b|\bglad (?:to hear|you['’]re (?:ok|okay|fine|good|well))\b/i;
+// “这样也挺好” to somebody who does not sound well. A small model says it even when told not to (MOMO-US-021).
+export function withoutAllIsWell(language: ReplyLanguage, voice: VoiceMood | undefined, draft: string) {
+  if (!voice || !troubled.has(voice) || !wellSaid.test(draft)) return draft;
+  const kept = draft
+    .match(/[^。！？!?.]+[。！？!?.]*/gu)!
+    .filter(piece => !wellSaid.test(piece))
+    .join('')
+    .trim();
+  return kept || (language === 'en' ? 'I’m here.' : '嗯，我在。');
 }
 export type Prompt = {
   language?: ReplyLanguage;
   // `none`: a confirmed habit or this turn's request. `one`: the user invited a question.
   questions?: 'none' | 'one';
   mode?: ReturnType<typeof localReply>['mode'];
+  // How the user sounded, where the rules let it count (MOMO-US-021).
+  mood?: VoiceMood;
   agent?: Agent;
   userName?: string | null;
   colorOnly?: boolean;
