@@ -8,21 +8,11 @@ const request =
 export function questionText(input: string) {
   return input.trim().replace(request, ' ').trim();
 }
-// An opening quote after the last closing one never closes. Each used to be searched to the end of the text, for this
-// message and eight earlier ones, and everybody else on the server waited. As a closing quote it starts no search.
-function endOpenQuotes(text: string) {
-  for (const [open, close] of [
-    ['“', '”'],
-    ['「', '」']
-  ] as const) {
-    const end = text.lastIndexOf(close) + 1;
-    text = text.slice(0, end) + text.slice(end).replaceAll(open, close);
-  }
-  return text;
-}
 function signal(input: string): ReplyLanguage | undefined {
-  const text = endOpenQuotes(input.normalize('NFKC'))
-    .replace(/```[\s\S]*?```|`[^`\n]+`|https?:\/\/\S+|“[^”]*”|「[^」]*」|"[^"\n]*"/gu, ' ')
+  // A quote ends the search for an earlier one, so many that never close do not make this slow for everybody else.
+  const text = input
+    .normalize('NFKC')
+    .replace(/```[\s\S]*?```|`[^`\n]+`|https?:\/\/\S+|“[^“”]*”|「[^「」]*」|"[^"\n]*"/gu, ' ')
     .trim();
   const match = text.match(request);
   if (match) return /^(?:英语|英文|english)$/i.test(match[1] ?? match[2]!) ? 'en' : 'zh-CN';
