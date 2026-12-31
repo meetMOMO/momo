@@ -1463,6 +1463,9 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
         announceChange('onboarding');
       }
       const { id } = await api<{ id: string }>('/conversations', 'POST');
+      // Without it in the list the page would show the welcome screen until the list has been read again.
+      const made = { id, created_at: new Date().toISOString(), client: 'web' as const, name: null };
+      setAccount(previous => previous && { ...previous, conversations: [made, ...previous.conversations] });
       navigate(pet ? petPath : `${chatPath}/${id}`);
       bump(i => i + 1);
     } catch {

@@ -125,3 +125,38 @@ test('切换及新建会话时保留后台发送', async ({ page }) => {
   expect(failed).toEqual([]);
   expect(posts).toEqual(['first', 'second']);
 });
+
+test('001.10 · 网络慢时新建会话直接进到新会话，不会再冒出「开始聊天」多建一个', async ({ page }) => {
+  const conversations = [{ id: 'first', created_at: '2026-12-19T00:00:00Z' }];
+  const listed = Promise.withResolvers<void>();
+  let made = 0;
+  await page.route('**/api/chat/**', async route => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname.endsWith('/conversations')) {
+      if (route.request().method() === 'POST') {
+        conversations.unshift({ id: `new${++made}`, created_at: '2026-12-20T00:00:00Z' });
+        return route.fulfill({ status: 201, json: { id: `new${made}` } });
+      }
+      // The list is slow to come once there is a new conversation.
+      if (made) await listed.promise;
+      return route.fulfill({ json: { user: 'synthetic-a', conversations } });
+    }
+    if (pathname.endsWith('/turns'))
+      return route.fulfill({ json: { replies: [], pending: [], cursor: 0, revision: 0, dataVersion: 1, more: false } });
+    return route.fulfill({ status: 404 });
+  });
+  await page.goto('/chat/first');
+  const message = page.getByRole('textbox', { name: '消息', exact: true });
+  await expect(message).toBeVisible();
+  await page.getByRole('button', { name: '新建会话', exact: true }).click();
+  await expect(page).toHaveURL('/chat/new1');
+  await expect(message).toBeVisible();
+  await expect(page.getByRole('button', { name: '开始聊天' })).toHaveCount(0);
+  const list = page.getByRole('navigation', { name: '会话列表' }).getByRole('button', { name: /^会话 \d/ });
+  await expect(list).toHaveCount(2);
+  await message.fill('你好');
+  listed.resolve();
+  await expect(list).toHaveCount(2);
+  await expect(message).toHaveValue('你好');
+  expect(made).toBe(1);
+});
