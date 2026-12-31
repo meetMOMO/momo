@@ -71,7 +71,8 @@ export function flashImage(made) {
 
 // As a module, because neither the phone nor the page needs a loader for that.
 const embedded = made => `// Made by scripts/pet-faces.mjs --app. The six faces of Momo for the round display.
-const pack = '${made.toString('base64')}';
+const pack =
+  '${made.toString('base64')}';
 // Hermes has no Uint8Array.fromBase64.
 export const momoFace = () => Uint8Array.from(atob(pack), letter => letter.charCodeAt(0));
 `;
