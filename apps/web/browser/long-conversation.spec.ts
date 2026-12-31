@@ -33,6 +33,20 @@ async function mock(page: Page, count: number) {
         this.readyState = 2;
       }
     } as any;
+    // What a screen reader is told: every message put into the log, and whether the log was live at that moment.
+    const told: [string, string | null][] = [];
+    Object.assign(window, { told });
+    new MutationObserver(changes => {
+      for (const { addedNodes } of changes)
+        for (const node of addedNodes) {
+          if (!(node instanceof Element)) continue;
+          for (const article of [node, ...node.querySelectorAll('*')].filter(item => item.matches('[data-reply-id]')))
+            told.push([
+              article.getAttribute('data-reply-id')!,
+              article.closest('[role="log"]')!.getAttribute('aria-live')
+            ]);
+        }
+    }).observe(document, { subtree: true, childList: true });
   });
   await page.route('**/api/chat/**', async route => {
     const request = route.request();
@@ -161,4 +175,40 @@ test('001.9 · 没读到更早的就说一声，能再试；读到一半时删�
   server.earlier = undefined;
   await earlier(page).click();
   await expect.poll(() => shown(page)).toEqual(from(49, 250).filter(n => !gone.includes(n)));
+});
+
+test('001.9 · 读屏只念新说的话，打开会话、往前翻和别处删了会话时不把旧消息念一遍', async ({ page }) => {
+  const server = await mock(page, 150);
+  const told = () => page.evaluate(() => (window as unknown as { told: [string, string][] }).told.splice(0));
+  const silent = (first: number, last: number) => from(first, last).map(n => [`r${n}`, 'off']);
+  await page.goto('/chat/long');
+  await expect.poll(async () => (await shown(page)).length).toBe(100);
+  expect(await told()).toEqual(silent(51, 150));
+  await expect(log(page)).toHaveAttribute('aria-live', 'polite');
+  await earlier(page).click();
+  await expect.poll(async () => (await shown(page)).length).toBe(150);
+  expect(await told()).toEqual(silent(1, 50));
+  await expect(log(page)).toHaveAttribute('aria-live', 'polite');
+  server.histories['long']!.push(said(151));
+  await changed(page);
+  await expect(log(page).getByText('第 151 句', { exact: true })).toHaveCount(1);
+  expect(await told()).toEqual([['r151', 'polite']]);
+
+  // Another window removes the other conversation, so this one is read again.
+  await page.evaluate(() => {
+    const bus = new BroadcastChannel('momo-account');
+    bus.postMessage({ type: 'conversation', tab: 'other' });
+    bus.close();
+  });
+  await expect.poll(async () => (await shown(page)).length).toBe(100);
+  expect(await told()).toEqual(silent(52, 151));
+
+  // In an empty conversation the first answer is new.
+  server.histories['empty'] = [];
+  await page.goto('/chat/empty');
+  await expect(log(page)).toHaveAttribute('aria-live', 'polite');
+  server.histories['empty'].push(said(1));
+  await changed(page);
+  await expect(log(page).getByText('第 1 句', { exact: true })).toBeVisible();
+  expect(await told()).toEqual([['r1', 'polite']]);
 });

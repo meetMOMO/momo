@@ -20,6 +20,7 @@ import { notify } from './overlays';
 
 export function MessageLog({
   history,
+  settled,
   readingEarlier,
   showEarlier,
   sending,
@@ -28,6 +29,8 @@ export function MessageLog({
   children
 }: {
   history?: History;
+  // What was said before is on the page. Whatever is added from here on is new.
+  settled: boolean;
   readingEarlier: boolean;
   showEarlier: () => void;
   // On the pet's card a call for help can be taller than the log. It is read from its first word.
@@ -106,6 +109,14 @@ export function MessageLog({
     else trackPosition();
     previous.current = { first, top: topOf(first), replies, total };
   }, [first, replies, total]);
+  // A screen reader reads out what is added while the log is live. That is meant for what is said from now on, not for
+  // the history, which goes in all at once.
+  const [live, setLive] = useState(false);
+  useEffect(() => {
+    if (!settled) return setLive(false);
+    const timer = setTimeout(() => setLive(true), 1000);
+    return () => clearTimeout(timer);
+  }, [settled]);
 
   return (
     <div className="message-area">
@@ -114,7 +125,7 @@ export function MessageLog({
         className="messages"
         role="log"
         aria-label={uiText(language, 'chat')}
-        aria-live="polite"
+        aria-live={live && settled ? 'polite' : 'off'}
         tabIndex={0}
         onScroll={trackPosition}
       >

@@ -512,6 +512,8 @@ function Transcript({
   // says whether it could.
   const loadEarlier = useRef(async () => true);
   const [readingEarlier, setReadingEarlier] = useState(false);
+  // The replies were taken off the page and are being read again.
+  const [refilling, setRefilling] = useState(false);
   const rewind = useRef<(working: boolean) => void>(() => {});
   const previousHistoryRevision = useRef(historyRevision);
   useLayoutEffect(() => {
@@ -659,6 +661,7 @@ function Transcript({
             id && [...next.pending, ...next.replies].some(t => t.client_message_id === id) ? undefined : id
           );
           setHistory(next);
+          setRefilling(false);
           if (readingRevision === turnRevision.current) setCheckingTurn(false);
           checkSubscription(page.revision);
           setOffline(false);
@@ -711,6 +714,7 @@ function Transcript({
       for (const reply of replies.values()) submitted.current.delete(reply.client_message_id);
       forget();
       speech.stop();
+      setRefilling(true);
       setHistory(previous => previous && { ...previous, replies: [], pending: [] });
       if (working) {
         turnRevision.current++;
@@ -908,6 +912,7 @@ function Transcript({
         {offline && <p role="status">{uiText(language, 'recovering')}</p>}
         <MessageLog
           history={history}
+          settled={!!history && !refilling && !readingEarlier}
           readingEarlier={readingEarlier}
           showEarlier={showEarlier}
           sending={sending}
