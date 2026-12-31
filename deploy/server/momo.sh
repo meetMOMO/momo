@@ -3,6 +3,9 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 umask 077
+# Byte by byte, as from the timer. In UTF-8 Bash may take the end of a line in another encoding for a part of a letter, and
+# read it as one with the next (MOMO-US-413).
+export LC_ALL=C
 
 usage='用法：./momo.sh <命令>
   secrets            把 .env 里留空的口令和密钥补上随机值
@@ -20,6 +23,8 @@ usage='用法：./momo.sh <命令>
   deletion finish <编号>
                      结束一次删除的备份步骤。还有删除以前的备份时不执行
   status             看版本、程序、数据库和备份的状态
+  alerts pause <分钟|off>
+                     维护以前先暂停故障通知，最多 1440 分钟，到时间自己恢复。off 是现在就恢复
   account <账号名>   开一个账号，口令只显示一次
   signup <open|close|status>
                      打开或关闭邀请注册。条件没满足时不会打开，并说明是哪一条
@@ -34,6 +39,9 @@ usage='用法：./momo.sh <命令>
   debug <open|close|status>
                      调试开关。打开时，管理员可以在后台看聊天、重置用户口令
   launch-check       公开上线前检查一遍，列出还没收紧的
+  renew backup-key   换一把新的备份密钥。以前的备份仍要用旧的打开，两把都要另存
+  renew accounts [账号名…]
+                     测试账号（用 account 开的）全部换口令，或者只换写了名字的。新口令只写进一个文件
   app <ios|android> <版本>
                      低于这个版本的手机 App 不能再用，会提示去更新。版本写 0.0.0 就是不限制。马上生效
   models <版本>      下载自托管的千问，并核对是不是测试过的那一份。只在装千问的服务器上用
@@ -50,12 +58,24 @@ setting() {
   sed -n "s/^$1=//p" .env | tail -n 1 | sed -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"
 }
 saved() { cat "state/$1" 2>/dev/null || true; }
+# What was written beside a file takes its place. It belongs to whoever has .env: root may be helping out on the server of
+# another account, which has to be able to go on afterwards.
+place() {
+  local owner
+  owner=$(ls -lnL .env | awk '{ print $3 ":" $4 }')
+  [ "${owner%:*}" = "$(id -u)" ] || chown "$owner" "$1.partial" || return 1
+  mv "$1.partial" "$1"
+}
 save() {
   printf '%s\n' "$2" >"state/$1.partial"
-  mv "state/$1.partial" "state/$1"
+  place "state/$1"
 }
+# .env may be a link, and then the file it leads to is the one to change.
+env_file() { readlink -f .env; }
 # shellcheck source=backup.sh
 . ./backup.sh
+# shellcheck source=renew.sh
+. ./renew.sh
 # Every call names the version it is about. Standard input stays with the caller.
 dc() {
   local version=$1
@@ -63,9 +83,10 @@ dc() {
   MOMO_VERSION=$version docker compose "$@"
 }
 psql() { dc "$1" exec -T postgres psql -X -q -A -t -v ON_ERROR_STOP=1 -U postgres -d momo "${@:2}"; }
+# With the key in use, unless another one is given.
 seal() {
-  local version=$1 key
-  key=$(setting MOMO_BACKUP_KEY)
+  local version=$1 key=${3:-}
+  [ -n "$key" ] || key=$(setting MOMO_BACKUP_KEY)
   MOMO_BACKUP_KEY=$key docker run --rm -i --network none -e MOMO_BACKUP_KEY "momo-server:$version" \
     node packages/database/dist/seal.js "$2"
 }
@@ -157,6 +178,12 @@ voice() {
 # Versions from before the console have none, and a rollback may lead to one of them.
 has_console() { docker run --rm --network none "momo-server:$1" test -f apps/admin-api/dist/index.js </dev/null 2>/dev/null; }
 programs() { if has_console "$1"; then say api worker admin web; else say api worker web; fi; }
+# Nor did the first consoles tell anyone about faults (MOMO-US-412).
+has_watch() { docker run --rm --network none "momo-server:$1" test -f apps/admin-api/dist/watch.js </dev/null 2>/dev/null; }
+# While the page is off on purpose, that is no fault.
+tell_closed() {
+  if [ ! -f state/closed ]; then rm -f evidence/closed; else [ -f evidence/closed ] || touch evidence/closed; fi
+}
 # What is missing before a crisis case reaches anyone, according to the running console.
 duty_gaps() {
   dc "$1" exec -T admin node --input-type=module -e '
@@ -189,6 +216,7 @@ check() {
     fi
   done
   [[ $(setting MOMO_BACKUP_KEY) =~ ^[0-9a-f]{64}$ ]] || problems+='- MOMO_BACKUP_KEY 没填，或者不是 64 位十六进制数字'$'\n'
+  [[ ,$(setting MOMO_BACKUP_KEY_OLD) =~ ^(,|(,[0-9a-f]{64})+)$ ]] || problems+='- MOMO_BACKUP_KEY_OLD 不是 64 位十六进制数字，几把之间用逗号隔开'$'\n'
   value=$(setting MOMO_DOMAIN)
   if ! [[ $value =~ ^[A-Za-z0-9.-]+$ ]]; then
     problems+='- MOMO_DOMAIN 没填，或者不是单独的域名或 IP（不带 https:// 和路径）'$'\n'
@@ -253,7 +281,7 @@ backup() {
   file="backups/$(date -u +%Y%m%dT%H%M%SZ)-$2.momo"
   if dc "$version" exec -T postgres pg_dump -U postgres -d momo -Fc </dev/null | seal "$version" seal >"$file.partial" &&
     seal "$version" open <"$file.partial" | dc "$version" exec -T postgres sh -c 'pg_restore -l >/dev/null && cat >/dev/null'; then
-    mv "$file.partial" "$file"
+    place "$file"
     made=$file
     return 0
   fi
@@ -272,8 +300,10 @@ start() {
   # The programs run as node and have to be able to read who is on duty, and what was proven (MOMO-US-206).
   mkdir -p evidence
   chmod 755 duty evidence
+  tell_closed
   [ -n "$(setting MOMO_OFFSITE)" ] || rm -f evidence/offsite.json
-  for name in duty/oncall.json evidence/409.json evidence/offsite.json; do [ ! -f $name ] || chmod 644 $name; done
+  for name in duty/oncall.json evidence/409.json evidence/offsite.json evidence/pause.json; do [ ! -f $name ] || chmod 644 $name; done
+  tell_backup || true
   names=$(programs "$1")
   # After a restore the page waits for `reopen`.
   [ ! -f state/closed ] || names=${names% web}
@@ -413,18 +443,20 @@ rollback() {
   say "$(date -u +%Y-%m-%dT%H:%M:%SZ) rollback $back" >>state/history
   say "正在运行 ${back}。再运行一次 rollback 会回到 ${now}。"
   look "$back"
+  alerts_status "$back"
 }
 
 secrets() {
-  local name filled=''
+  local name file filled=''
+  file=$(env_file)
   for name in MOMO_SESSION_KEY MOMO_BACKUP_KEY MOMO_DB_ADMIN_PASSWORD MOMO_DB_MIGRATE_PASSWORD MOMO_DB_API_PASSWORD MOMO_DB_WORKER_PASSWORD MOMO_DB_CONSOLE_PASSWORD MOMO_ADMIN_ONCALL_KEY MOMO_PROVIDER_KEY; do
     [ -z "$(setting $name)" ] || continue
     # Written with printf, so the value never becomes an argument other users of this machine could list.
     if grep -q "^$name=" .env; then
       while IFS= read -r line || [ -n "$line" ]; do
         case $line in "$name="*) printf '%s=%s\n' "$name" "$(random)" ;; *) printf '%s\n' "$line" ;; esac
-      done <.env >.env.partial
-      mv .env.partial .env
+      done <.env >"$file.partial"
+      place "$file"
     else
       printf '%s=%s\n' "$name" "$(random)" >>.env
     fi
@@ -437,6 +469,35 @@ secrets() {
 }
 random() { od -An -v -N 32 -t x1 /dev/urandom | tr -d ' \n'; }
 
+# The console reads this one (MOMO-US-412). Nobody has to remember to turn the notices on again.
+pause_alerts() {
+  mkdir -p evidence
+  chmod 755 evidence
+  if [ "$1" = off ]; then
+    rm -f evidence/pause.json
+  else
+    printf '{ "until": %s }\n' "$(($(clock) + $1 * 60))" >evidence/pause.json.partial
+    chmod 644 evidence/pause.json.partial
+    place evidence/pause.json
+  fi
+  alerts_status
+}
+# With a version, whether that one is there to send them.
+alerts_status() {
+  local until
+  until=$(tr -dc 0-9 2>/dev/null <evidence/pause.json || true)
+  if [ -z "$(setting MOMO_ADMIN_NOTIFY_URL)" ]; then
+    say '故障通知：没有填值班群的地址，不会发'
+  elif [ $# -gt 0 ] && ! has_watch "$1"; then
+    say '故障通知：这个版本不会发'
+  elif [ $# -gt 0 ] && [ -z "$(dc "$1" ps --status running -q admin </dev/null 2>/dev/null)" ]; then
+    say '故障通知：后台没有运行，不会发'
+  elif [ "${until:-0}" -gt "$(clock)" ]; then
+    say "故障通知：暂停到 $(shown "$until")，到时间自己恢复"
+  else
+    say '故障通知：开'
+  fi
+}
 status() {
   local now last
   now=$(saved current)
@@ -458,6 +519,10 @@ status() {
   last=$(find backups -name '*.momo' 2>/dev/null | sort | tail -n 1)
   say "最近的备份：${last:-没有}"
   backup_status
+  [ ! -f state/backup-key.next ] || say '更换备份密钥没有做完。先把 .env 里的 MOMO_BACKUP_KEY 和 MOMO_BACKUP_KEY_OLD 分开另存到别处，再运行一次 ./momo.sh renew backup-key'
+  [ ! -f state/new-passwords.next ] || say '更换测试账号的口令没有做完。再运行一次 ./momo.sh renew accounts'
+  [ ! -f state/new-passwords ] || say '测试账号的新口令还在 state/new-passwords。存到别处以后删掉它'
+  alerts_status "$now"
   say "试听录音：$(find samples -name '*.wav' 2>/dev/null | wc -l | tr -d ' ') 段，在 samples 目录"
   say "磁盘剩余：$(df -h . | awk 'NR == 2 { print $4 }')"
   # From the proxy to the API, the way a visitor's request goes.
@@ -639,11 +704,11 @@ $problems"
 command=${1:-}
 [ $# -eq 0 ] || shift
 case $command:$# in
-  secrets:0 | backup:[012] | restore:[12] | reopen:[01] | deletion:[12] | rollback:0 | status:0 | models:1 | voice:1 | deploy:1 | account:1 | app:2 | signup:1 | invite:2 | uninvite:1 | operator:[123] | debug:1 | launch-check:0 | logs:0 | logs:1) need_env ;;
+  secrets:0 | backup:[012] | restore:[12] | reopen:[01] | deletion:[12] | rollback:0 | status:0 | models:1 | voice:1 | deploy:1 | account:1 | app:2 | signup:1 | invite:2 | uninvite:1 | operator:[123] | debug:1 | launch-check:0 | alerts:2 | renew:[1-9] | renew:[1-9][0-9] | logs:0 | logs:1) need_env ;;
   *) fail "$usage" ;;
 esac
-[ "$command" = secrets ] || need_docker
-case $command in secrets | deploy | models | voice) ;; *) need_version ;; esac
+case $command in secrets | alerts) ;; *) need_docker ;; esac
+case $command in secrets | deploy | models | voice | alerts) ;; *) need_version ;; esac
 case $command:${1:-} in
   backup:register | backup:list | deletion:list) mkdir -p state backups ;;
   backup:daily)
@@ -651,7 +716,7 @@ case $command:${1:-} in
     wait_turn
     lock
     ;;
-  secrets:* | deploy:* | models:* | voice:* | rollback:* | backup:* | restore:* | reopen:* | deletion:*) lock ;;
+  secrets:* | deploy:* | models:* | voice:* | rollback:* | backup:* | restore:* | reopen:* | deletion:* | renew:*) lock ;;
 esac
 case $command in
   secrets) secrets ;;
@@ -668,7 +733,11 @@ case $command in
         backup "$(saved current)" manual || fail '备份没有成功。'
         say "备份在 $made"
         ;;
-      daily:1) daily ;;
+      daily:1)
+        daily
+        # A change of the key that was stopped before is at its end now, too.
+        end_key_change
+        ;;
       auto:2)
         [[ $2 =~ ^(off|([01][0-9]|2[0-3]):[0-5][0-9])$ ]] || fail '时间写成 03:30 这样，停掉写 off。'
         auto "$2"
@@ -698,6 +767,11 @@ case $command in
     esac
     ;;
   status) status ;;
+  alerts)
+    [ "$1" = pause ] || fail "$usage"
+    [[ $2 =~ ^(off|[1-9][0-9]{0,3})$ ]] && { [ "$2" = off ] || [ "$2" -le 1440 ]; } || fail '分钟填 1 到 1440，马上恢复写 off。'
+    pause_alerts "$2"
+    ;;
   account) dc "$(saved current)" exec -T api node apps/api/dist/accounts.js create "$1" </dev/null ;;
   app)
     [[ $1 =~ ^(ios|android)$ && $2 =~ ^[0-9]{1,4}(\.[0-9]{1,4}){2}$ ]] || fail "$usage"
@@ -732,5 +806,15 @@ case $command in
     debug "$1"
     ;;
   launch-check) launch_check ;;
+  renew)
+    case $1:$# in
+      backup-key:1) renew_backup_key ;;
+      accounts:*)
+        for name in "${@:2}"; do [[ $name =~ ^[a-z0-9_-]{1,32}$ ]] || fail '账号名只能用小写字母、数字、下划线和短横线，最长 32 位。'; done
+        renew_accounts "${@:2}"
+        ;;
+      *) fail "$usage" ;;
+    esac
+    ;;
   logs) dc "$(saved current)" logs --tail 200 "$@" ;;
 esac

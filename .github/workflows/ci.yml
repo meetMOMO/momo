@@ -20,6 +20,27 @@ env:
   NX_NO_CLOUD: 'true'
 
 jobs:
+  # Is there a key or a password in it (MOMO-US-413)? What a pull request adds is looked at commit by commit. The log says
+  # where, never what.
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      # A pull request is checked out as the merge of main and its last commit.
+      - run: node scripts/audit/secrets.mjs "$RANGE"
+        env:
+          RANGE: >-
+            ${{ github.event_name == 'pull_request' && 'HEAD^1..HEAD^2'
+            || github.event_name == 'push' && format('{0}..{1}', github.event.before, github.sha) || '' }}
+      - run: node --test scripts/audit/secrets-integration.mjs
+
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -129,7 +150,7 @@ jobs:
   # The one check to require before merging, whatever the jobs above are called.
   passed:
     if: always()
-    needs: [checks, voice, stack, browser]
+    needs: [secrets, checks, voice, stack, browser]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

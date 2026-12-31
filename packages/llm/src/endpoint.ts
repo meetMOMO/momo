@@ -1,3 +1,5 @@
+import { ADDRCONFIG } from 'node:dns';
+import dns from 'node:dns/promises';
 import { BlockList, isIP } from 'node:net';
 import type { ExternalService } from '@meetmomo/momo-contract';
 
@@ -15,9 +17,16 @@ for (const [network, bits] of [
 ] as const)
   internal.addSubnet(network, bits);
 internal.addSubnet('fc00::', 7, 'ipv6');
+// Link-local is where a rented machine finds its own credentials, and 0.0.0.0 is this machine again.
+const special = new BlockList();
+special.addSubnet('0.0.0.0', 8);
+special.addSubnet('169.254.0.0', 16);
+special.addAddress('::', 'ipv6');
+special.addSubnet('fe80::', 10, 'ipv6');
 
+const bare = (hostname: string) => hostname.replace(/^\[|\]$/g, '');
 function within(hostname: string, list: BlockList) {
-  const address = hostname.replace(/^\[|\]$/g, '');
+  const address = bare(hostname);
   const version = isIP(address);
   return version !== 0 && list.check(address, version === 6 ? 'ipv6' : 'ipv4');
 }
@@ -51,9 +60,38 @@ export function networkCode(error: unknown) {
 }
 // The connection was never made, or the other side could not prove who it is.
 export const neverSent = (code: string) =>
-  /^(?:ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|UND_ERR_CONNECT_TIMEOUT|ERR_TLS_CERT_ALTNAME_INVALID|(?:CERT|DEPTH_ZERO|SELF_SIGNED|UNABLE_TO)_[A-Z_]+)$/.test(
+  /^(?:INSIDE_ADDRESS|ECONNREFUSED|ENOTFOUND|EAI_[A-Z]+|EHOSTUNREACH|ENETUNREACH|UND_ERR_CONNECT_TIMEOUT|ERR_TLS_CERT_ALTNAME_INVALID|(?:CERT|DEPTH_ZERO|SELF_SIGNED|UNABLE_TO)_[A-Z_]+)$/.test(
     code
   );
+
+export type Send = (address: string | URL, options: RequestInit) => Promise<Response>;
+export const direct: Send = (address, options) => fetch(address, options);
+// Every request to a service that was set up in the console goes through here (MOMO-US-414). Its name was checked when
+// it was saved, but whoever answers for that name can point it at a machine inside at any time. So it is looked up
+// before each request, which takes milliseconds, and the answer is not kept: until it ran out, nobody would notice that
+// the name had moved. It can still move before the connection is made. Then the machine inside gets nothing either,
+// because it has no certificate for that name.
+export const outsideOnly: Send = async (address, options) => {
+  const { protocol, hostname } = new URL(address);
+  // Plain http is only ever a proxy on this machine, and somebody who can log in to the server allowed it.
+  if (protocol !== 'http:' || !thisMachine(hostname)) {
+    const { signal } = options;
+    signal?.throwIfAborted();
+    const found = await Promise.race([
+      // Asked the way the connection asks: for IPv6 only if this machine has it. Some name servers never answer that
+      // question, which costs seconds, or answer it with `::`.
+      dns.lookup(bare(hostname), { all: true, hints: ADDRCONFIG }),
+      new Promise<never>((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason), { once: true }))
+    ]).catch((cause: unknown) => {
+      throw new TypeError('lookup failed', { cause });
+    });
+    // One is enough: the connection may take any of them. 198.18.0.0/15 is not on the lists, because proxy programs
+    // answer with it for every name.
+    if (found.some(({ address }) => [loopback, internal, special].some(list => within(address, list))))
+      throw new TypeError('inside address', { cause: { code: 'INSIDE_ADDRESS' } });
+  }
+  return direct(address, options);
+};
 
 export function serviceAt(address: string): ExternalService {
   const { hostname } = new URL(address);

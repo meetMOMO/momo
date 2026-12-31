@@ -10,7 +10,7 @@
         "command": "vite build"
       }
     },
-    "test": {},
+    "test": { "inputs": ["default", "^production", "{workspaceRoot}/scripts/website-font.mjs"] },
     "dev": {
       "command": "vite",
       "options": {

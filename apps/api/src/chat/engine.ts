@@ -33,7 +33,8 @@ import {
   type AmendPlan,
   type NotePlan,
   type Purpose,
-  type Transaction
+  type Transaction,
+  type Outcome
 } from '@meetmomo/momo-database';
 import {
   Blocked,
@@ -129,6 +130,7 @@ import { defaultAgent, localPersona, type AgentRow } from './agent.js';
 import { defaultCompanionFavoriteColor } from '@meetmomo/momo-core';
 import type { Prompt, StoredAgent } from '@meetmomo/momo-core';
 import { engineOf } from './places.js';
+import { noteCall } from './steps.js';
 import { watchClaim } from './watchdog.js';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
 
@@ -268,6 +270,11 @@ async function invoke<T>(
   const external = receiver.external;
   const label = modelLabel(receiver) ?? version.model;
   const operation = `${turn.id}/${purpose}`;
+  const service = external ? (external.service ?? 'openai') : local && 'own';
+  const note = (outcome: Outcome) => {
+    if (service && (purpose === 'generation' || purpose === 'review'))
+      noteCall(engine, purpose, service, outcome, signal);
+  };
   const attempt = await checked(engine, turn, async tx => {
     // A crash after dispatch (including after a successful response) must not bill twice.
     if (
@@ -335,12 +342,14 @@ async function invoke<T>(
     if (error instanceof Stale || error instanceof Denied) throw error;
     logger.warn('model_call_failed', { step: purpose, model: label, outcome, reason: failure(error, signal.aborted) });
     if (error instanceof Refused || error instanceof Blocked) throw error;
+    note(outcome);
     if (unknown && purpose === 'generation') throw new Unknown();
     throw new Error('provider failed', { cause: error });
   } finally {
     watchdog.stop();
   }
   await finishAttempt(engine.db, attempt, 'success', usage);
+  note('success');
   return output;
 }
 
@@ -368,18 +377,19 @@ export async function screenInput(
   let attempt: Attempt | undefined;
   let usage: Usage | undefined;
   if (tracked) {
-    const reserved = await authorized(engine.db, s, (tx, a) =>
-      reserve(
-        tx,
-        a.user_id,
-        `screen/${conversationId}/${clientId}`,
-        'screen',
-        `${tracked}/screen`,
-        1,
-        engine.budget,
-        engine.clock()
-      )
-    );
+    const operation = `screen/${conversationId}/${clientId}`;
+    const checker = `${tracked}/screen`;
+    const reserved = await authorized(engine.db, s, async (tx, a) => {
+      // A restart during a check leaves its attempt open, and the same message could never be sent again. Past the time
+      // a check may take, nobody is waiting for it. One by an outside service stays open, because it may be charged.
+      if (!provider.external) {
+        const abandoned = new Date(engine.clock().getTime() - engine.screenTimeoutMs - 5000);
+        await tx.execute(sql`update call_attempts set outcome='cancelled',amount=estimate
+          where user_id=${a.user_id} and operation=${operation} and version=${checker} and outcome='started' and receipt is null
+            and reserved_at<${abandoned}`);
+      }
+      return reserve(tx, a.user_id, operation, 'screen', checker, 1, engine.budget, engine.clock());
+    });
     // A concurrent duplicate must not register a fault before the first check finishes.
     if (reserved === 'unresolved') throw new Denied(409);
     if (reserved === 'exhausted') {

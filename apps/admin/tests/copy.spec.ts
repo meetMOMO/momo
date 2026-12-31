@@ -39,7 +39,7 @@ test('512.9 · 改供应商被拒绝的每种原因都有一句中文', () => {
   for (const code of codes) expect(copy.refusals, code).toHaveProperty(code);
 });
 
-test('503.1, 504.5, 506.1 · 数据库里会出现的每种代码都有中文名', () => {
+test('503.1, 504.5, 506.1, 412.4 · 数据库里会出现的每种代码都有中文名', () => {
   const pairs: [string, Record<string, string>][] = [
     ['escalation_outcome', copy.noticeOutcomes],
     ['valid_outcome', copy.outcomes],
@@ -60,8 +60,11 @@ test('503.1, 504.5, 506.1 · 数据库里会出现的每种代码都有中文名
   // Every alert the worker can raise.
   const alerts = read('packages/database/src/operations.ts');
   const raised = [...alerts.matchAll(/'([a-z]+(?:_[a-z]+)?)'/g)].map(m => m[1]);
+  const steps = [.../watchedSteps = \[([^\]]+)\]/.exec(alerts)![1]!.matchAll(/'(\w+)'/g)].map(m => `step_${m[1]}`);
+  expect(steps.length).toBeGreaterThan(3);
   for (const code of ['failed', 'external', 'online', 'corrections', 'unknown', 'escalations', 'backlog'].concat(
-    raised.filter(name => /^(screen|intent|turn)_/.test(name))
+    raised.filter(name => /^(screen|intent|turn)_/.test(name)),
+    steps
   ))
     if (!/_health$/.test(code)) expect(copy.alertNames, code).toHaveProperty(code);
 });
