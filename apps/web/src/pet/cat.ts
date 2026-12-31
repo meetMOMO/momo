@@ -11,13 +11,16 @@ import {
   type Mesh,
   MeshLambertMaterial,
   type MeshStandardMaterial,
+  type Object3D,
   PerspectiveCamera,
   Quaternion,
   Scene,
   Vector2,
+  Vector3,
   WebGLRenderer
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { Blend, ease } from './blend';
 import type { Touch } from './hand';
 import { Life } from './life';
 import { eyeShapes, type Face, type Motion, type Shape } from './moods';
@@ -79,6 +82,12 @@ const degrees = Math.PI / 180;
 const turned = (pitch: number, yaw: number, roll = 0) =>
   new Quaternion().setFromEuler(new Euler(-pitch * degrees, yaw * degrees, roll * degrees, 'YXZ'));
 
+// While it thinks, its hips are lower than its legs allow, and it sank into the ground with everything it sits on.
+function lift({ tracks }: AnimationClip) {
+  const hips = tracks.find(({ name }) => name === 'hips.position');
+  if (hips) for (let i = 1; i < hips.values.length; i += 3) hips.values[i]! += 0.2;
+}
+
 // Where it looks, in degrees from straight ahead. `pull` from 0, as the motion has it, to 1.
 export type Gaze = { yaw: number; pitch: number; pull: number };
 
@@ -86,8 +95,9 @@ export class Cat {
   readonly scene: Group;
   private readonly mixer: AnimationMixer;
   private readonly actions: Map<string, AnimationAction>;
-  private motion?: Motion;
+  private readonly blend = new Blend();
   private changed = false;
+  private readonly heart: { bone: Object3D; scale: Vector3 };
   private readonly bones: Record<'head' | 'jaw' | 'eyeL' | 'eyeR', Bone>;
   private readonly faces: Mesh[] = [];
   private readonly body: Mesh;
@@ -117,10 +127,17 @@ export class Cat {
     const bone = (name: string) => scene.getObjectByName(name) as Bone;
     this.bones = { head: bone('head'), jaw: bone('jaw'), eyeL: bone('eyeL'), eyeR: bone('eyeR') };
     this.weights = this.faces.map(mesh => [...mesh.morphTargetInfluences!]);
+    const heart = scene.getObjectByName('heart')!;
+    this.heart = { bone: heart, scale: heart.scale.clone() };
     this.life = new Life(scene);
     this.turns = new Map([...Object.values(this.bones), ...this.life.bones].map(own => [own, own.quaternion.clone()]));
     this.mixer = new AnimationMixer(scene);
-    for (const clip of animations) if (clip.name === 'hold') this.keepOpen(clip);
+    for (const clip of animations) {
+      // Several motions may share their numbers.
+      for (const track of clip.tracks) track.values = track.values.slice();
+      if (clip.name === 'hold') this.keepOpen(clip);
+      if (clip.name === 'think') lift(clip);
+    }
     this.actions = new Map(animations.map(clip => [clip.name, this.mixer.clipAction(clip)]));
   }
   // While it sits there, it blinks by itself. The motion does it at the same moments every six seconds.
@@ -142,14 +159,18 @@ export class Cat {
     this.scene.getObjectByName('heart')!.visible = false;
   }
   play(motion: Motion) {
-    if (motion === this.motion) return;
+    if (motion === this.blend.motion) return;
     const next = this.actions.get(motion);
     if (!next) return;
-    const last = this.motion && this.actions.get(this.motion);
-    next.reset().play();
-    if (last) next.crossFadeFrom(last, 0.35, false);
-    this.motion = motion;
+    // One that is still fading goes on where it is.
+    if (!this.blend.shares.get(motion)) next.reset().play();
+    this.blend.to(motion);
     this.changed = true;
+  }
+  // Its paws let go of the heart long before the other pose is reached. So the heart is only there while they are close.
+  private hold() {
+    const share = this.blend.shares.get('hold') ?? 0;
+    if (share > 0 && share < 1) this.heart.bone.scale.multiplyScalar(ease((share - 0.55) / 0.4) / share);
   }
 
   // `moving` is false for somebody who asked for less motion: then only the face changes. `touch` for a cat that is
@@ -157,11 +178,16 @@ export class Cat {
   update(seconds: number, face: Face, mouth?: Mouth, gaze?: Gaze, moving = true, touch?: Touch) {
     this.faces.forEach((mesh, i) => this.weights[i]!.forEach((weight, k) => (mesh.morphTargetInfluences![k] = weight)));
     for (const [bone, turn] of this.turns) bone.quaternion.copy(turn);
-    // One step past the end of the fade, so that a new pose is still taken up at once and in full.
+    this.heart.bone.scale.copy(this.heart.scale);
+    // Without movement a new pose is still taken up, at once and in full.
+    for (const [name, share] of this.blend.step(moving ? seconds : Infinity))
+      this.actions.get(name)!.setEffectiveWeight(share);
     this.mixer.update(moving ? seconds : this.changed ? 1 : 0);
     this.changed = false;
     this.faces.forEach((mesh, i) => (this.weights[i] = [...mesh.morphTargetInfluences!]));
     for (const [bone, turn] of this.turns) turn.copy(bone.quaternion);
+    this.heart.scale.copy(this.heart.bone.scale);
+    this.hold();
 
     const { morphTargetDictionary: names, morphTargetInfluences: weights } = this.body;
     const bent = (side: 'L' | 'R') => clamp(weights![names![`armFit${side}`]!]! * 1.6 - 0.3, 0, 1);
@@ -170,7 +196,7 @@ export class Cat {
     this.express(seconds, face, alive ? this.life.blink(seconds) : 0);
     this.speak(seconds, mouth);
     this.look(seconds, gaze);
-    if (alive) this.life.move(seconds, touch);
+    if (alive) this.life.move(seconds, touch, this.blend.shares.get('snooze') ?? 0);
   }
 
   private shape(name: string, change: (weight: number) => number) {
@@ -178,6 +204,12 @@ export class Cat {
       const at = names?.[name];
       if (at !== undefined) weights![at] = clamp(change(weights![at]!), 0, 1);
     }
+  }
+  private weight(name: string) {
+    const { morphTargetDictionary: names, morphTargetInfluences: weights } = this.faces.find(
+      ({ name }) => name === 'face'
+    )!;
+    return weights![names![name]!] ?? 0;
   }
   private express(seconds: number, face: Face, lids: number) {
     for (const name of [...Object.keys(face), ...this.face.keys()] as Shape[]) {
@@ -187,6 +219,12 @@ export class Cat {
     const wide = this.face.get('wide') ?? 0;
     // Two shapes of the eyes at once would tear them, so what the motion does with them gives way.
     const taken = clamp((this.face.get('happy') ?? 0) + (this.face.get('blink') ?? 0), 0, 1);
+    // Eyes that already laugh, are squeezed shut or asleep do not blink.
+    lids *= clamp(
+      1 - 4 * Math.max(taken, ...['blink', 'happy', 'squeeze', 'flat'].map(name => this.weight(`${name}_L`))),
+      0,
+      1
+    );
     for (const side of ['_L', '_R']) {
       let blink = 0;
       this.shape(

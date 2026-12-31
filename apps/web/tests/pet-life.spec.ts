@@ -1,5 +1,6 @@
 import { Bone, SphereGeometry, Vector3 } from 'three';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { Blend } from '../src/pet/blend.ts';
 import { Hand } from '../src/pet/hand.ts';
 import { Life } from '../src/pet/life.ts';
 import { faces, lookOf } from '../src/pet/moods.ts';
@@ -141,4 +142,39 @@ test('被摸时眯起眼睛，难过的时候不笑开，忙着的时候不分�
   expect(lookOf({ doing: 'idle', tone: 'gentle' }, 60, true).face).toBe(faces.gentle);
   for (const doing of ['listen', 'think', 'speak'] as const)
     expect(lookOf({ doing }, 5, true)).toEqual(lookOf({ doing }, 5));
+});
+
+test('动作换到一半又换，从当时的姿势接着走，不突跳', () => {
+  const blend = new Blend();
+  blend.to('hold');
+  // The first one is there at once.
+  expect(blend.step(0).get('hold')).toBe(1);
+  let before = new Map(blend.shares);
+  let most = 0;
+  const run = (pictures: number) => {
+    for (let i = 0; i < pictures; i++) {
+      blend.step(1 / 30);
+      for (const [name, share] of blend.shares) most = Math.max(most, Math.abs(share - (before.get(name) ?? 0)));
+      expect([...blend.shares.values()].reduce((sum, share) => sum + share)).toBeCloseTo(1);
+      before = new Map(blend.shares);
+    }
+  };
+  for (const [motion, pictures] of [
+    ['think', 5],
+    ['hold', 4],
+    ['snooze', 9],
+    ['hold', 3],
+    ['cheer', 30]
+  ] as const) {
+    blend.to(motion);
+    run(pictures);
+  }
+  expect(most).toBeLessThan(0.15);
+  expect(blend.shares.get('cheer')).toBe(1);
+  // It takes its time to lie down.
+  blend.to('snooze');
+  run(20);
+  expect(blend.shares.get('snooze')).toBeLessThan(0.7);
+  // For less motion the new pose is there at once.
+  expect(blend.step(Infinity).get('snooze')).toBe(1);
 });

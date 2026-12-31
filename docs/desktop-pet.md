@@ -105,6 +105,8 @@ node scripts/pet-models.mjs ../momo-cat
 
 文件里的面很少，轮廓有棱角。[round-off.ts](../apps/web/src/pet/round-off.ts) 在加载时把每个三角形分成四个，新的点放在曲面上，所以猫是圆的，下载的文件却没有变大。眨眼、抖耳朵、尾巴的弹簧和被摸时的反应在 [life.ts](../apps/web/src/pet/life.ts) 里现算，不在模型文件里。两处的想法都来自 [beasts-by-number](https://github.com/czczc/beasts-by-number)（MIT），代码是自己写的。要求减少动态效果的人看不到这些动作。
 
+五段动作之间怎么过渡在 [blend.ts](../apps/web/src/pet/blend.ts) 里。换到一半又换，就从当时的姿势接着走。趴下用 1.3 秒，起来用 0.8 秒，其余 0.42 秒。爪子松开后爱心就收起来，不会悬在半空。「想」那一段的胯骨比腿能到的地方低，整只猫会陷进地面，加载时抬高 0.2。
+
 App 图标和菜单栏图标是这只猫的头，存在 [icons](../apps/desktop/src-tauri/icons) 里。改了模型后重新画一次：
 
 ```bash

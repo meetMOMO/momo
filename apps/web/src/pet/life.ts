@@ -18,7 +18,7 @@ const hanging = [
     tip: [0, 0.1, -0.22],
     stiff: [15, 8],
     damp: 0.55,
-    limit: [0.02, 0.2],
+    limit: [0.02, 0.16],
     air: 1.2
   }
 ];
@@ -98,8 +98,8 @@ export class Life {
     return this.lids < 0.18 ? 1 - Math.abs(this.lids / 0.09 - 1) : 0;
   }
 
-  // On top of the pose the bones are in.
-  move(seconds: number, { petted, side, pull }: Touch) {
+  // On top of the pose the bones are in. `asleep`: how much of that pose is the sleeping one, 0 to 1.
+  move(seconds: number, { petted, side, pull }: Touch, asleep = 0) {
     if (!seconds) return;
     this.clock += seconds;
     this.petted += (petted - this.petted) * near(seconds, petted > this.petted ? 5 : 2.2);
@@ -108,7 +108,12 @@ export class Life {
     this.lean(seconds / steps, steps, pull);
     this.listen(seconds);
     this.scene.updateMatrixWorld();
-    for (const chain of this.chains) this.hang(chain, seconds, steps, pull);
+    const [left, right, tail] = this.chains as [Joint[], Joint[], Joint[]];
+    this.hang(left, seconds, steps, pull);
+    this.hang(right, seconds, steps, pull);
+    // Awake it curls up at the side and asleep around the front. Halfway between it would stick out of the picture as
+    // straight as a rod, so on the way it bends to the front.
+    this.hang(tail, seconds, steps, pull, -0.45 * asleep * (1 - asleep));
   }
 
   private lean(step: number, steps: number, pull: Touch['pull']) {
@@ -123,9 +128,10 @@ export class Life {
     const nuzzle = Math.sin(this.clock * 2.6) * 0.045;
     this.head.quaternion.multiply(
       turn(
-        clamp(up.off, 0.16) - 0.05 * this.petted,
+        // Not far down, because its chin is just above the heart.
+        Math.min(0.07, clamp(up.off, 0.16)) - 0.05 * this.petted,
         0,
-        clamp(across.off, 0.2) + (nuzzle - this.side * 0.15) * this.petted
+        clamp(across.off, 0.16) + (nuzzle - this.side * 0.12) * this.petted
       )
     );
   }
@@ -145,13 +151,14 @@ export class Life {
     right!.quaternion.multiply(turn(-0.24 * this.petted, flick.ear ? twitch : 0, 0));
   }
 
-  private hang(chain: Joint[], seconds: number, steps: number, pull: Touch['pull']) {
+  private hang(chain: Joint[], seconds: number, steps: number, pull: Touch['pull'], bend = 0) {
+    const bent = turn(0, bend, 0);
     const step = seconds / steps;
     const held = chain[0]!.bone.parent!.getWorldQuaternion(new Quaternion());
     for (const joint of chain) {
       const { bone, stiff, damp, limit, speed } = joint;
       const at = new Vector3().setFromMatrixPosition(bone.matrixWorld);
-      const own = held.clone().multiply(bone.quaternion);
+      const own = held.clone().multiply(bone.quaternion).premultiply(bent);
       const goal = joint.tip.clone().applyQuaternion(own).normalize();
       const way = (joint.way ??= (joint.at.copy(at), goal.clone()));
       const drag = at
