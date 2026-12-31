@@ -14,8 +14,8 @@
     "@meetmomo/momo-probe": "workspace:*",
     "@meetmomo/momo-wording": "workspace:*",
     "auricle": "0.1.1",
-    "hono": "5.0.3",
-    "ws": "8.23.1",
+    "hono": "5.0.6",
+    "ws": "8.23.4",
     "zod": "4.6.6"
   },
   "devDependencies": {
