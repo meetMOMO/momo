@@ -251,3 +251,40 @@ test('602.5 · 运营者改了最低版本，几秒内生效，不用重新部�
   assert.equal(await minimum('ios'), '1.3.0');
   await minimumVersions(db)('ios');
 });
+
+test('609.3 · 手表用手机给的码登录：答复和文档写的一样，拒绝时有自己的代码，没同意新说明的照样不能发消息', async t => {
+  const { account } = await deviceLab(t, {
+    server: { idleMs: 86_400_000, maxMs: 86_400_000 },
+    prepare: engine => void (engine.hosted = true)
+  });
+  const { call } = await (await account()).phone();
+  const give = async () => same('handoff', 201, await (await call('POST', '/sessions/handoff')).json()) as any;
+  const { code } = await give();
+  // No login of its own yet, and one that comes along by mistake does not matter.
+  const app = { 'X-Momo-App': 'ios/0.1.0' };
+  const login = (code: string, more = {}) =>
+    call('POST', '/login/handoff', { code, clientName: 'Apple Watch', ...more }, app);
+  const watch = same('handoff_login', 200, await (await login(code)).json()) as any;
+  const logins = same('logins', 200, await (await call('GET', '/sessions')).json()) as any[];
+  assert.deepEqual(
+    logins.filter(({ id }) => id === watch.login).map(({ client, name }) => [client, name]),
+    [['ios', 'Apple Watch']]
+  );
+  const failed = async (response: Promise<Response>, status: number, error: string) => {
+    const answer = await response;
+    assert.deepEqual([answer.status, await answer.json()], [status, { error, retry: false }]);
+  };
+  await failed(login(code), 403, 'handoff_refused');
+  await failed(login('1234'), 400, 'invalid_request');
+  await failed(login((await give()).code, { register: true }), 400, 'invalid_request');
+  await failed(call('POST', '/sessions/handoff', undefined, { Authorization: 'Bearer nothing' }), 401, 'signed_out');
+  // What every login of this account is told, this one is told too (MOMO-US-503).
+  const mine = { ...app, Authorization: `Bearer ${watch.access}` };
+  assert.equal((await (await call('GET', '/conversations', undefined, mine)).json()).agreed, false);
+  const { id } = await (await call('POST', '/conversations', undefined, mine)).json();
+  await failed(
+    call('POST', `/conversations/${id}/turns`, { client_message_id: randomUUID(), input: '你好' }, mine),
+    403,
+    'notice_needed'
+  );
+});

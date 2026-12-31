@@ -53,6 +53,7 @@ import {
   deletionScope,
   deviceBinding,
   deviceSettings,
+  handoffRequest,
   loginRequest as login,
   memoryFeatures,
   manualPerson,
@@ -85,6 +86,7 @@ import {
   type DeletionStatus,
   type Devices,
   type ExportTicket,
+  type HandoffCode,
   type History,
   type LoginRecord,
   type MemoryStatus,
@@ -107,6 +109,7 @@ import { follow } from './events.js';
 import { inbox, greetingConsent } from './greetings.js';
 import { changePassword, giveRecoveryCode, knownTimezone, localLogin, recoverAccount } from './local-account.js';
 import { readAgent, saveAgent } from './agent.js';
+import { handoffs } from './handoff.js';
 import type { Apple, AppleStatement } from './apple.js';
 import { bearer, exchange, firstTokens, listLogins, phoneSession, renameLogin, stopLogin } from './logins.js';
 import {
@@ -187,6 +190,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   const voices = voiceRoom(engine);
   const attempts = loginLimiter(() => engine.clock().getTime());
   const wrongCodes = loginLimiter(() => engine.clock().getTime());
+  const passes = handoffs(() => engine.clock().getTime());
   const newcomers = loginLimiter(() => engine.clock().getTime(), 20, 60 * 60_000);
   // Only a server has a proxy in front that replaces the header. Elsewhere anyone could write it.
   const source = (c: Context) => (server ? sourceOf(c.req.header('X-Forwarded-For')) : 'local');
@@ -276,13 +280,14 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     user: string,
     region: string,
     timezone: string | undefined,
-    credential: number | undefined
+    credential: number | undefined,
+    voucher?: string
   ) {
     const id = crypto.randomUUID();
     const now = Date.now();
     const end = new Date(now + lasting.maxMs);
     const expires = new Date(now + Math.min(lasting.idleMs, lasting.maxMs));
-    await openSession(db, user, id, expires, region, timezone, credential, phone);
+    await openSession(db, user, id, expires, region, timezone, credential, phone, voucher);
     requireAdmission(engine, user);
     if (config.local) wake(user);
     return firstTokens(config.key, user, id, end);
@@ -432,6 +437,22 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
       requireAdmission(engine, user);
     });
     return c.json(next satisfies AppTokens);
+  });
+  // Another device of somebody whose phone asked for a code (MOMO-US-609). There is no name to count tries by, only where
+  // they come from.
+  app.post('/login/handoff', async c => {
+    const asked = handoffRequest.extend({ app: appClient, timezone: knownTimezone.optional() });
+    const { app: phone, code, timezone } = asked.parse(await c.req.json());
+    const from = `handoff ${source(c)}`;
+    attempts.take(from);
+    const by = passes.take(code);
+    if (!by) throw new Denied(401);
+    attempts.release(from);
+    requireAdmission(engine, by.user);
+    // The account is there already, so no region is written.
+    const tokens = await keepPhone(phone, by.user, 'unknown', timezone, undefined, by.id);
+    attempts.clear(`handoff ${by.id}`);
+    return c.json(tokens satisfies AppTokens);
   });
   // A one-time receipt can check cleanup progress after full deletion, without restoring account access.
   app.post('/deletions/:id/status', async c => {
@@ -840,6 +861,15 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   // Everything that is logged in to this account (MOMO-US-601). Whatever is stopped finds out on its next request, and
   // an open stream or call on its next check.
   app.get('/sessions', async c => c.json((await listLogins(db, c.get('session'))) satisfies LoginRecord[]));
+  // For the user's own watch (MOMO-US-609). Not from the page: its login is a cookie no script can read, and a code would
+  // let a script turn it into a login that lasts.
+  app.post('/sessions/handoff', async c => {
+    const s = c.get('session');
+    if (s.refresh === undefined) throw new Denied(403);
+    attempts.take(`handoff ${s.id}`);
+    await authorized(db, s, async () => {}, 'share');
+    return c.json(passes.give(s) satisfies HandoffCode, 201);
+  });
   app.put('/sessions/:id', async c => {
     const { name } = renameRequest.parse(await c.req.json());
     if (!(await renameLogin(db, c.get('session'), uuid.parse(c.req.param('id')), name))) throw new Denied(404);

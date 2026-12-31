@@ -8,6 +8,7 @@ import { eventReader, follow } from '../src/events.ts';
 const at = Date.parse('2026-12-24T00:00:00Z');
 const pair = (n: number, minutes = 15) => ({
   user: 'local:a',
+  login: 'login',
   access: `access-${n}`,
   accessExpires: new Date(at + minutes * 60_000).toISOString(),
   refresh: `refresh-${n}`,

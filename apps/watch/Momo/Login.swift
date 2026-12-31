@@ -14,6 +14,7 @@ struct Login: View {
         Text(verbatim: "Momo").font(.title3.bold())
         Text(words.notice(staff: session.staff)).font(.footnote).foregroundStyle(.secondary)
         if session.expired { Problem(text: words.expired) }
+        Text(words.loginFromPhone).font(.footnote)
         TextField(words.account, text: $user)
           .textContentType(.username)
           .textInputAutocapitalization(.never)

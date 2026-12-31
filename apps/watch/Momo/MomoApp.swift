@@ -6,6 +6,7 @@ let words = Wording.current
 @main
 struct MomoApp: App {
   @State private var session: Session
+  @State private var phone: Phone
   @Environment(\.scenePhase) private var phase
 
   init() {
@@ -15,8 +16,9 @@ struct MomoApp: App {
     }
     let keychain = Keychain()
     keychain.forgetEarlierInstall()
-    _session = State(
-      initialValue: Session(server: server, version: info["CFBundleShortVersionString"] as! String, vault: keychain))
+    let session = Session(server: server, version: info["CFBundleShortVersionString"] as! String, vault: keychain)
+    _session = State(initialValue: session)
+    _phone = State(initialValue: Phone(session: session))
   }
 
   var body: some Scene {
@@ -24,7 +26,8 @@ struct MomoApp: App {
       Group {
         switch session.stage {
         case .signedOut: Login()
-        case .signedIn: Home()
+        // The phone can put another account in its place, and nothing of the one before may stay on the screen.
+        case .signedIn: Home().id(session.holder)
         case .outdated:
           ScrollView {
             VStack(alignment: .leading, spacing: 8) {
@@ -37,6 +40,7 @@ struct MomoApp: App {
       // With the wrist down, on the screen that stays on and in the list of open apps, nothing of a chat can be read.
       .overlay { if phase != .active { Color.black.ignoresSafeArea().overlay { Text(verbatim: "Momo").font(.title3) } } }
       .environment(session)
+      .onChange(of: session.report) { phone.tell() }
       .task(id: phase) {
         guard phase == .active else { return }
         await session.askNotice()

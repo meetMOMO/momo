@@ -53,6 +53,6 @@ test('615.9 · 发出去的版本默认能通过 Apple 登录，开发版默认�
     const app = await build(env);
     expect([app.extra?.apple, app.ios?.usesAppleSignIn], JSON.stringify(env)).toEqual([on, on]);
     // Otherwise the package asks for the permission by itself, and Xcode refuses to sign without a paid account.
-    expect('mods' in app, JSON.stringify(env)).toBe(!on);
+    expect('entitlements' in ((app as any).mods?.ios ?? {}), JSON.stringify(env)).toBe(!on);
   }
 });

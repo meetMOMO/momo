@@ -48,6 +48,24 @@ export type AppCopy = {
     deletion: { ask: string; unconfirmed: string; without: string };
     byHand: string;
   };
+  // The page about the Apple Watch (MOMO-US-609). What is wrong with the watch has codes of its own, so that nobody looks
+  // for it on the phone.
+  watch: {
+    title: string;
+    missing: { title: string; text: string };
+    signedOut: { title: string; text: string };
+    signedIn: { title: string; text: string };
+    other: { title: (name: string) => string; text: string };
+    away: string;
+    signIn: string;
+    replace: string;
+    signOut: string;
+    confirm: string;
+    failures: Record<
+      'watch_away' | 'watch_silent' | 'watch_offline' | 'watch_other_server' | 'watch_app_outdated' | 'watch_failed',
+      string
+    >;
+  };
   reconnecting: string;
   removed: string;
   settings: string;
@@ -147,6 +165,38 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
       },
       byHand:
         'Apple 那边还留着你用过 Momo 的记录，这里取消不了。请打开系统的「设置」，点最上面你的姓名，再点「通过 Apple 登录」，选 Momo，然后点「删除」。'
+    },
+    watch: {
+      title: 'Apple Watch',
+      missing: {
+        title: '手表上还没有 Momo',
+        text: '打开 iPhone 上的「Watch」App，往下找到 Momo，点「安装」。装好以后回到这里。'
+      },
+      signedOut: {
+        title: '手表还没登录',
+        text: '用这台手机上的账号登录手表，不用在手表上输口令。登录以后，手机不在身边手表也能用。'
+      },
+      signedIn: {
+        title: '手表已登录',
+        text: '手机不在身边也能用。手表不在旁边时也可以在这里退出，它下次联网就会回到登录页。'
+      },
+      other: {
+        title: name => `手表上登录的是另一个账号：${name}`,
+        text: '换成这台手机上的账号，手表上原来的登录会先退出。那个账号的对话都在服务器上，不会丢。'
+      },
+      away: '在手表上打开 Momo，让屏幕亮着，这里的按钮就能点了。',
+      signIn: '登录手表',
+      replace: '换成这个账号',
+      signOut: '退出手表上的登录',
+      confirm: '确认退出',
+      failures: {
+        watch_away: '没有连上手表。请让手表靠近手机，在手表上打开 Momo，再试一次。',
+        watch_silent: '手表没有回答。看一下手表：进了会话列表就是登录好了，还在登录页就再试一次。',
+        watch_offline: '手表连不上服务器。请检查手表的网络，再试一次。',
+        watch_other_server: '手表和手机上的 Momo 连的不是同一台服务器，不能一起用。请把两边都更新到同一个版本。',
+        watch_app_outdated: '手表上的 Momo 太旧了。请等手表更新完，再试一次。',
+        watch_failed: '手表没有登录成功。请关掉手表上的 Momo 重新打开，再试一次。'
+      }
     },
     reconnecting: '网络断了，正在重连…',
     removed: '这个会话已经删除。',
@@ -312,6 +362,40 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
       },
       byHand:
         'Apple still lists Momo as an app you used, and that cannot be undone from here. Open the Settings app, tap your name at the top, tap Sign in with Apple, choose Momo and tap Delete.'
+    },
+    watch: {
+      title: 'Apple Watch',
+      missing: {
+        title: 'Momo is not on your watch yet',
+        text: 'Open the Watch app on this iPhone, scroll down to Momo and tap Install. Then come back here.'
+      },
+      signedOut: {
+        title: 'Your watch is not logged in',
+        text: 'Log in the watch with the account on this phone. No password is typed on the watch, and afterwards it works without the phone nearby.'
+      },
+      signedIn: {
+        title: 'Your watch is logged in',
+        text: 'It works without the phone nearby. You can log it out from here even when it is somewhere else. It then goes back to the login page the next time it is online.'
+      },
+      other: {
+        title: name => `Your watch is logged in to another account: ${name}`,
+        text: 'If you switch to the account on this phone, the watch logs out of the other one first. Its conversations are on the server and stay there.'
+      },
+      away: 'Open Momo on your watch and keep the screen on. Then you can tap the button here.',
+      signIn: 'Log in the watch',
+      replace: 'Switch to this account',
+      signOut: 'Log out the watch',
+      confirm: 'Confirm logout',
+      failures: {
+        watch_away: 'Could not reach the watch. Keep it near the phone, open Momo on it and try again.',
+        watch_silent:
+          'The watch did not answer. Look at it: if it shows your conversations, it is logged in. If it still shows the login page, try again.',
+        watch_offline: 'The watch cannot reach the server. Check its connection and try again.',
+        watch_other_server:
+          'Momo on the watch and Momo on the phone use different servers, so they cannot work together. Update both to the same version.',
+        watch_app_outdated: 'Momo on the watch is too old. Wait for the watch to update and try again.',
+        watch_failed: 'The watch could not log in. Close Momo on the watch, open it again and try once more.'
+      }
     },
     reconnecting: 'Connection lost. Reconnecting…',
     removed: 'This conversation was deleted.',

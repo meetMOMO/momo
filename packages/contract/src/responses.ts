@@ -28,10 +28,16 @@ const revision = count.meta({ description: '改动时要带上看到的版本号
 // pair once.
 export const appTokens = z.object({
   user: z.string(),
+  login: id.meta({ description: '这次登录的编号，和 GET /sessions 里的 id 相同' }),
   access: z.string().meta({ description: '放在 Authorization: Bearer 里，15 分钟有效' }),
   accessExpires: time,
   refresh: z.string().meta({ description: '只能换一次。换到新的一对后，旧的不能再用' }),
   refreshExpires: time
+});
+// POST /sessions/handoff (MOMO-US-609).
+export const handoffCode = z.object({
+  code: z.string().meta({ description: '只能用一次。不要显示出来，也不要保存' }),
+  expires: time
 });
 // GET /sessions: every login of the account that still works.
 export const loginRecord = z.object({

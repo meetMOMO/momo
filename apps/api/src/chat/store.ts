@@ -94,7 +94,9 @@ export async function openSession(
   timezone?: string,
   // Local accounts only: the credential version the password was checked against.
   credential?: number,
-  client: { type: ClientType; name?: string } = { type: 'web' }
+  client: { type: ClientType; name?: string } = { type: 'web' },
+  // The login that lets this one in, if one does (MOMO-US-609).
+  voucher?: string
 ) {
   return asUser(db, user, async tx => {
     await tx.execute(sql`insert into accounts(user_id,region) values (${user},${region}) on conflict do nothing`);
@@ -114,6 +116,17 @@ export async function openSession(
         restricted = true;
         await tx.execute(sql`update local_credentials set temporary='used' where user_id=${user}`);
       }
+    }
+    if (voucher) {
+      // Locked, because stopping it at the same moment must either come first or find the new login in the list.
+      const [active] = (
+        await tx.execute<{ restricted: boolean }>(
+          sql`select restricted from login_sessions
+            where id=${voucher} and user_id=${user} and expires>clock_timestamp() for share`
+        )
+      ).rows;
+      if (!active) throw new Denied(401);
+      if (active.restricted) throw new Refused('new_password_needed');
     }
     if (timezone && timezone !== account.timezone)
       await tx.execute(sql`update accounts set timezone=${timezone} where user_id=${user}`);

@@ -37,6 +37,7 @@ async function tokens(key: string, user: string, id: string, pair: number, end: 
   const access = Math.min(Math.floor((Date.now() + accessMs) / 1000), last);
   return {
     user,
+    login: id,
     access: await issue(key, 'access', { sub: user, jti: id, pair, end: last, exp: access }),
     accessExpires: new Date(access * 1000).toISOString(),
     refresh: await issue(key, 'refresh', { sub: user, jti: id, pair, exp: last }),

@@ -742,6 +742,14 @@
 | [MOMO-US-608 AC#13](stories/platform/MOMO-US-608-desktop-pet.md#验收标准) | 对话马上收起。猫的上方用气泡写它刚说的话，不写用户说的，下面一行是「通话中」。点气泡打开对话，通话不断。说再见后气泡再留 8 秒。出错和求助提示时对话自己打开 | ✅ |
 | [MOMO-US-608 AC#14](stories/platform/MOMO-US-608-desktop-pet.md#验收标准) | 点猫、点右键和按回车都打开菜单，再点关上，能收起桌宠。拖到哪里就待在哪里，刷新后还在，不会跑到窗口外面，能一键回到角落。空白处点到的是页面。打电话时对话留在原处，不另写气泡 | ✅ |
 | [MOMO-US-608 AC#15](stories/platform/MOMO-US-608-desktop-pet.md#验收标准) | 猫坐在输入框上面，跟着输入框升降，不挡最后一条消息和发送按钮。指南和首次说明打开时猫让开。菜单里没有 Mac 版 | ⚠️ |
+| [MOMO-US-609 AC#1](stories/platform/MOMO-US-609-watch-with-phone.md#验收标准) | 手表上能装到同一个版本的 Momo，手机设置里有 Apple Watch 一页，写着装了没有。安卓和没有手表的 iPhone 上不出现 | ⚠️ |
+| [MOMO-US-609 AC#2](stories/platform/MOMO-US-609-watch-with-phone.md#验收标准) | 手表不用输口令就进了会话列表，在登录设备里是单独的一条，叫 Apple Watch。连点两次也只登录一次 | ⚠️（须签字） |
+| [MOMO-US-609 AC#3](stories/platform/MOMO-US-609-watch-with-phone.md#验收标准) | 都换不到登录，说法相同。口令待改、已停用和已删除的账号也换不到。服务器只在内存里留码的摘要，猜多了会被拦下 | ⚠️（须签字） |
+| [MOMO-US-609 AC#4](stories/platform/MOMO-US-609-watch-with-phone.md#验收标准) | 手机不在身边照样能聊。不经过手机也能登录 | ⚠️ |
+| [MOMO-US-609 AC#5](stories/platform/MOMO-US-609-watch-with-phone.md#验收标准) | 同一个账号什么都不变。换账号时先退出旧的，前一个人的字和会话不留。没换成时旧的登录还在 | ⚠️（须签字） |
+| [MOMO-US-609 AC#6](stories/platform/MOMO-US-609-watch-with-phone.md#验收标准) | 先在服务器上停掉。在旁边时手表马上回到登录页，不在时下次联网回到登录页。手机的登录不受影响。手表上是别的账号时要连着才能退 | ⚠️（须签字） |
+| [MOMO-US-609 AC#7](stories/platform/MOMO-US-609-watch-with-phone.md#验收标准) | 每一种都说清是手表的问题和该做什么。手表一直不回答，半分钟后请用户看手表 | ⚠️ |
+| [MOMO-US-609 AC#8](stories/platform/MOMO-US-609-watch-with-phone.md#验收标准) | 两个 App 的服务器、版本和构建号相同，对不上时检查会报出来。关掉时安装包和设置里都没有手表 | ⚠️ |
 
 ## MOMO-EPIC-013
 

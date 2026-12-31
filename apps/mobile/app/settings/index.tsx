@@ -7,6 +7,7 @@ import { Receivers, serviceName } from '../../src/receivers.tsx';
 import { microphone } from '../../src/sound.ts';
 import { access, account as wording, devices, memory, own, protection, ui } from '../../src/text.ts';
 import { Button, Card, Page, Problem, Toggle, useInFront, useLoaded, useWork, Waiting, Words } from '../../src/ui.tsx';
+import { useWatch } from '../../src/watch.ts';
 
 export default function Settings() {
   const router = useRouter();
@@ -14,6 +15,7 @@ export default function Settings() {
   const name = app.account?.user.replace(/^local:/, '') ?? '';
   const { data, error, reload } = useLoaded<Channels>('/channels');
   const work = useWork();
+  const watch = useWatch();
   // Without an answer the page shows what holds for every account.
   const know = useCallback(() => void knowAccount().catch(() => {}), []);
   const [permission, setPermission] = useState<Awaited<ReturnType<typeof microphone.state>>>();
@@ -36,6 +38,9 @@ export default function Settings() {
       <Card>
         <Button kind="plain" label={memory.title} onPress={() => router.push('/settings/memory')} />
         <Button kind="plain" label={devices.title} onPress={() => router.push('/settings/devices')} />
+        {watch?.paired && (
+          <Button kind="plain" label={own.watch.title} onPress={() => router.push('/settings/watch')} />
+        )}
         {hasPassword(app) && (
           <>
             <Button kind="plain" label={wording.password.title} onPress={() => router.push('/settings/password')} />

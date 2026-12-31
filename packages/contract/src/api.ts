@@ -8,6 +8,7 @@ import {
   deletionScope,
   deviceBinding,
   deviceSettings,
+  handoffRequest,
   loginRequest,
   manualPerson,
   memoryFeatures,
@@ -74,6 +75,11 @@ export const apiErrors = {
     retry: false,
     meaning: 'Apple 给的凭证不对、过期或者用过了，也可能是账号停用了。请用户重新通过 Apple 登录一次'
   },
+  handoff_refused: {
+    status: 403,
+    retry: false,
+    meaning: '一次性的码不对、过期或者用过了，也可能是给它的那台手机已经退出登录。请在手机上重新要一个'
+  },
   invitation_refused: { status: 403, retry: false, meaning: '邀请码不能用。不说明是哪里不对' },
   adults_only: { status: 403, retry: false, meaning: '没有满 18 周岁，不能注册' },
   notice_changed: { status: 403, retry: false, meaning: 'App 里的说明不是现在这一版。请用户更新 App 再注册' },
@@ -139,6 +145,7 @@ export const phoneRegister = registerRequest
   .extend(phoneOnly);
 export const appleLogin = appleStatement.extend(phoneOnly);
 export const appleRegister = phoneRegister.omit({ user: true, password: true }).extend(appleStatement.shape);
+export const handoffLogin = handoffRequest.extend(phoneOnly);
 export const switchRequest = z.strictObject({ enabled: z.boolean() });
 export const speechSwitch = z.strictObject({
   enabled: z.boolean(),
@@ -276,6 +283,17 @@ export const operations: readonly Operation[] = [
     ],
     means: { 401: 'apple_refused' }
   },
+  {
+    id: 'handoff_login',
+    method: 'post',
+    path: '/login/handoff',
+    summary: '用另一台手机要来的一次性的码登录同一个账号，不用输口令',
+    open: true,
+    body: handoffLogin,
+    answers: { 200: answers.appTokens },
+    errors: ['handoff_refused', 'too_many'],
+    means: { 401: 'handoff_refused' }
+  },
   { id: 'logout', method: 'post', path: '/logout', summary: '退出这台手机的登录', answers: null },
   {
     id: 'notice',
@@ -332,6 +350,14 @@ export const operations: readonly Operation[] = [
     path: '/sessions',
     summary: '这个账号的全部登录',
     answers: { 200: z.array(answers.loginRecord) }
+  },
+  {
+    id: 'handoff',
+    method: 'post',
+    path: '/sessions/handoff',
+    summary: '给本人的另一台设备（例如手表）要一个登录用的码。两分钟内有效，只能用一次，再要一个时前一个作废',
+    answers: { 201: answers.handoffCode },
+    errors: ['too_many']
   },
   {
     id: 'rename_login',

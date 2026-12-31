@@ -20,6 +20,7 @@ const own = {
     account: '账号',
     password: '口令',
     login: '登录',
+    loginFromPhone: '在 iPhone 上打开 Momo，到「{settings} › Apple Watch」里点登录。也可以在下面输入账号和口令。',
     loginIntro: '用已有的账号登录。手表不保存聊天内容。',
     say: '说点什么',
     elsewhere: '第一次用时，请先在手机或网页上看完说明，选好 Momo 能记住什么。也可以先不记，直接聊。',
@@ -37,6 +38,8 @@ const own = {
     account: 'Account',
     password: 'Password',
     login: 'Log in',
+    loginFromPhone:
+      'On your iPhone, open Momo and log in the watch under {settings} › Apple Watch. Or type your account below.',
     loginIntro: 'Log in with the account you have. The watch keeps no conversation.',
     say: 'Say something',
     elsewhere:
@@ -55,7 +58,7 @@ const own = {
 
 export function watchWording() {
   const languages = Object.keys(own).map(language => {
-    const { device, ...words } = own[language];
+    const { device, loginFromPhone, ...words } = own[language];
     const [phone, ui] = [appCopy[language], onServer(uiWording)[language]];
     const protection = onServer(protectionWording)[language];
     const { more, reply, speech, title } = phone.receivers;
@@ -63,6 +66,8 @@ export function watchWording() {
       language,
       {
         ...words,
+        // The way to it, as the phone's own pages call it (MOMO-US-609).
+        loginFromPhone: loginFromPhone.replace('{settings}', phone.settings),
         // The line that is always there, by whether staff can read along. Until the server has said so, the first one.
         notice: { unknown: protection.notice, staff: watchNotice(language, true), cases: watchNotice(language, false) },
         failures: { ...phone.failures, device },
