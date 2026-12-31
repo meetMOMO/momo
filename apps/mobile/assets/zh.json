@@ -1,1 +1,6 @@
-{ "ios": { "NSMicrophoneUsageDescription": "和 Momo 通话时用麦克风听你说话。只在通话时使用，挂断就停。" } }
+{
+  "ios": {
+    "NSMicrophoneUsageDescription": "和 Momo 通话时用麦克风听你说话。只在通话时使用，挂断就停。",
+    "NSBluetoothAlwaysUsageDescription": "用蓝牙找到旁边的 Momo 圆屏并设置它。只在你打开「设置圆屏」那一页时使用。"
+  }
+}

@@ -8,6 +8,7 @@ const config = (extra = {}) => Buffer.from(JSON.stringify({ name: 'Momo', extra:
 const plist = {
   UIBackgroundModes: ['audio'],
   NSMicrophoneUsageDescription: '通话',
+  NSBluetoothAlwaysUsageDescription: '圆屏',
   NSAppTransportSecurity: { NSAllowsArbitraryLoads: false, NSAllowsLocalNetworking: false }
 };
 const manifest = `
@@ -19,6 +20,19 @@ E: application (line=20)
   A: http://schemas.android.com/apk/res/android:allowBackup(0x01010280)=false
   A: http://schemas.android.com/apk/res/android:usesCleartextTraffic(0x010104ec)=false
 `;
+// What the round display needs (MOMO-US-627), with the numbers as aapt2 prints them.
+const asks = (name, more = '') => `E: uses-permission (line=13)
+  A: http://schemas.android.com/apk/res/android:name(0x01010003)="android.permission.${name}" (Raw: "android.permission.${name}")
+${more}`;
+const until = version => `  A: http://schemas.android.com/apk/res/android:maxSdkVersion(0x01010271)=${version}\n`;
+const never = '  A: http://schemas.android.com/apk/res/android:usesPermissionFlags(0x01010643)=0x00010000\n';
+const bluetooth = [
+  asks('BLUETOOTH_SCAN', never),
+  asks('BLUETOOTH_CONNECT'),
+  asks('BLUETOOTH', until(30)),
+  asks('BLUETOOTH_ADMIN', until(30)),
+  asks('ACCESS_FINE_LOCATION', until(30))
+].join('');
 const files = {
   'Payload/Momo.app/EXConstants.bundle/app.config': config(),
   'main.jsbundle': Buffer.from('http://localhost:8081')
@@ -27,6 +41,30 @@ const files = {
 test('614.3 · 正常的包没有问题', () => {
   assert.deepEqual(problems({ files, server, plist }), []);
   assert.deepEqual(problems({ files, server, manifest, certificate: 'Signer #1 certificate DN: CN=Momo' }), []);
+});
+
+test('627.1 · 蓝牙权限只能是说好的样子：搜索不用来定位，位置权限到安卓 11 为止', () => {
+  const found = manifest => problems({ files, server, manifest, certificate: 'Signer #1 certificate DN: CN=Momo' });
+  assert.deepEqual(found(manifest + bluetooth), []);
+  for (const [changed, part] of [
+    [bluetooth.replace(never, ''), 'BLUETOOTH_SCAN 没有说明不用来定位'],
+    [bluetooth.replace('0x00010000', '0x00000000'), 'BLUETOOTH_SCAN 没有说明不用来定位'],
+    [asks('BLUETOOTH_SCAN', never) + asks('ACCESS_FINE_LOCATION'), 'ACCESS_FINE_LOCATION 要到安卓 11 为止'],
+    [bluetooth.replaceAll('=30', '=36'), 'ACCESS_FINE_LOCATION 要到安卓 11 为止'],
+    [bluetooth + asks('ACCESS_COARSE_LOCATION', until(30)), '多了一项权限：android.permission.ACCESS_COARSE_LOCATION'],
+    [bluetooth + asks('BLUETOOTH_ADVERTISE'), '多了一项权限：android.permission.BLUETOOTH_ADVERTISE'],
+    [bluetooth + asks('ACCESS_BACKGROUND_LOCATION'), '多了一项权限：android.permission.ACCESS_BACKGROUND_LOCATION']
+  ])
+    assert.ok(
+      found(manifest + changed).some(line => line.includes(part)),
+      `没有报出：${part}\n${found(manifest + changed).join('\n')}`
+    );
+  const background = problems({
+    files,
+    server,
+    plist: { ...plist, UIBackgroundModes: ['audio', 'bluetooth-central'] }
+  });
+  assert.deepEqual(background, ['iPhone 版多了后台权限：bluetooth-central']);
 });
 
 test('614.3 · 编译后的文字一条挨着一条，前后紧跟别的字母也查得出来', () => {

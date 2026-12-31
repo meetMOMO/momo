@@ -85,6 +85,7 @@ export default function Layout() {
           <Stack.Screen name="settings/index" />
           <Stack.Screen name="settings/memory" />
           <Stack.Screen name="settings/devices" />
+          <Stack.Screen name="settings/display" />
           <Stack.Screen name="settings/help" />
         </Stack.Protected>
         <Stack.Protected guard={stage === 'signed_in' && hasPassword(app)}>
