@@ -373,6 +373,9 @@ service_key() {
   ! has_console "$1" ||
     printf "select admin.set_service_key('%s');\n" "$(setting MOMO_ADMIN_ONCALL_KEY)" | psql "$1" >/dev/null 2>&1
 }
+# The passwords in .env, all of them or none. What is running has the old ones and cannot connect again after this, so it
+# comes right before `start`.
+passwords() { psql "$1" -1 -f - <roles.sql >/dev/null; }
 deploy() {
   local next=$1 now count
   [[ $next =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] || fail '版本名只能用字母、数字、点、下划线和短横线。'
@@ -383,7 +386,7 @@ deploy() {
   [ -n "$now" ] || room
   say '启动数据库…'
   dc "$next" up -d --wait --wait-timeout 120 postgres </dev/null || fail '数据库没有起来，程序没有变。用 ./momo.sh logs postgres 看原因。'
-  psql "$next" -f - <roles.sql >/dev/null || fail '数据库的角色没有设好，程序没有变。'
+  psql "$next" -v later=1 -f - <roles.sql >/dev/null || fail '数据库的角色没有设好，程序没有变。'
   made=''
   count=$(applied "$next") || fail "读不出数据库现在的状态，没有备份，也没有开始迁移。${now:+仍在运行 ${now}。}"
   if [ "$count" -gt 0 ]; then
@@ -406,6 +409,7 @@ deploy() {
   fi
   say "启动 ${next}…"
   service_key "$next" || fail "后台的密钥没有存进数据库，没有换成 ${next}。${now:+仍在运行 ${now}。}"
+  passwords "$next" || fail "数据库的口令没有设好，没有换成 ${next}。${now:+仍在运行 ${now}。}"
   if ! start "$next" >/dev/null 2>&1; then
     explain "$next"
     if [ -z "$now" ] || [ "$now" = "$next" ]; then
@@ -432,6 +436,8 @@ rollback() {
   images "$back"
   check "$back"
   say "从 $now 回到 ${back}，数据库不动…"
+  # A deployment that failed may have left new ones in .env.
+  passwords "$back" || fail '数据库没有运行，或者口令没有设好，没有回退，程序没有变。'
   if ! start "$back" >/dev/null 2>&1; then
     explain "$back"
     start "$now" >/dev/null 2>&1 || fail "$back 没有通过健康检查，恢复 $now 也没有成功。现在服务不可用，请看 ./momo.sh logs。"

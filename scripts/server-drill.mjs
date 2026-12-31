@@ -518,14 +518,13 @@ MOMO_ASR_BASE_URL=
   assert.equal(opened.stdout.subarray(0, 5).toString(), 'PGDMP');
   assert.notEqual(open('0'.repeat(64)).status, 0);
 
-  step('换掉程序的数据库口令，重新部署后生效');
-  writeFileSync(
-    join(place, '.env'),
-    readFileSync(join(place, '.env'), 'utf8').replace(
-      /^MOMO_DB_API_PASSWORD=.*$/m,
-      `MOMO_DB_API_PASSWORD=${randomBytes(16).toString('hex')}`
-    )
-  );
+  step('AC5 · 换掉程序的数据库口令：部署半路失败时旧的还能用，部署成功后换成新的');
+  change('MOMO_DB_API_PASSWORD', randomBytes(16).toString('hex'));
+  assert.match(momo('deploy', tag('error')).stderr, new RegExp(`仍在运行 ${tag('one')}`));
+  // It has to sign in again, with the password it was started with.
+  compose('restart', 'api');
+  await until(async () => (await call('/api/local/conversations', { cookie })).status === 200, 60, 'locked out');
+  assert.equal(await say(cookie, conversation, '换口令没有成功'), fakeReply);
   works('deploy', tag('one'));
   assert.deepEqual([saved('current'), saved('previous')], [tag('one'), tag('two')]);
   cookie = await signIn('xiaoyu', words);

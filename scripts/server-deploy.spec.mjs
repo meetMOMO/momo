@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { server } from './server-stand-in.mjs';
 import { root } from './workspace.mjs';
 
 // MOMO-US-402, the parts that need no Docker. `pnpm test:server` deploys for real.
@@ -131,4 +132,84 @@ test('402.1 · 生成口令只补空着的，不改已填的，也不打印', t 
   assert.equal(statSync(join(place, '.env')).mode & 0o777, 0o600);
   assert.equal(run().status, 1);
   assert.equal(readFileSync(join(place, '.env'), 'utf8'), after);
+});
+
+// A server that v1 runs on, after v0. Docker here knows which images there are, writes down what it is told, and fails at
+// the words in `broken`.
+function deployed(t) {
+  const it = server(t, {
+    MOMO_DOMAIN: 'momo.example',
+    MOMO_ADMIN_ONCALL_KEY: 'e'.repeat(64),
+    ...Object.fromEntries(
+      ['ADMIN', 'MIGRATE', 'API', 'WORKER', 'CONSOLE'].map(role => [`MOMO_DB_${role}_PASSWORD`, 'f'.repeat(32)])
+    )
+  });
+  const at = name => join(it.place, name);
+  const write = (name, ...lines) => writeFileSync(at(name), lines.map(line => `${line}\n`).join(''));
+  const lines = name => readFileSync(at(name), 'utf8').split('\n').filter(Boolean);
+  renameSync(at('bin/docker'), at('docker.behind'));
+  it.program(
+    'docker',
+    `cd '${it.place}'
+echo "$MOMO_VERSION $*" >>asked
+case "$MOMO_VERSION $*" in *"$(cat broken)"*) exit 1 ;; esac
+case "$*" in
+  'info --format '*) echo '${it.place}/far' ;;
+  'image inspect '*) grep -qx "$3" images ;;
+  'image rm '*)
+    shift 2
+    for name; do
+      if grep -qx "$name" images; then echo "Untagged: $name"; else code=1; fi
+      grep -vx "$name" images >left
+      mv left images
+    done
+    exit "\${code:-0}" ;;
+  *to_regclass*) echo t ;;
+  *'from drizzle.'*) echo 32 ;;
+  *) cd - >/dev/null; exec '${it.place}/docker.behind' "$@" ;;
+esac
+`
+  );
+  write('images', ...['v0', 'v1', 'v2', 'v3'].flatMap(name => [`momo-server:${name}`, `momo-server-web:${name}`]));
+  write('state/previous', 'v0');
+  write('state/history', '2026-12-30T00:00:00Z deploy v0', '2026-12-31T00:00:00Z deploy v1');
+  write('asked');
+  write('broken', 'nothing');
+  return { ...it, write, lines, saved: name => lines(`state/${name}`)[0] };
+}
+
+test('402.5 · 换了数据库口令，新版本启动以前失败时，正在运行的版本用的口令不变；启动前和回退前才一起换', t => {
+  const { run, write, lines } = deployed(t);
+  const kinds = {
+    'only for the migration': / -v later=1 -f -$/,
+    backup: / pg_dump /,
+    migration: / -T migrate$/,
+    'every password': / -1 -f -$/,
+    start: / up .* api /
+  };
+  // What is done to the database and the programs, in order.
+  const steps = (...args) => {
+    write('asked');
+    const result = run(...args);
+    const names = lines('asked').map(line => Object.keys(kinds).find(name => kinds[name].test(line)));
+    return { ...result, steps: names.filter(Boolean) };
+  };
+  const all = Object.keys(kinds);
+  for (const [words, reached] of [
+    ['pg_dump', 2],
+    ['-T migrate', 3],
+    ['-1 -f -', 4]
+  ]) {
+    write('broken', words);
+    const failed = steps('deploy', 'v2');
+    assert.match(failed.stderr, /仍在运行 v1/, words);
+    assert.deepEqual([failed.status, failed.steps], [1, all.slice(0, reached)], words);
+  }
+  write('broken', 'nothing');
+  assert.deepEqual(steps('deploy', 'v2').steps, all);
+  assert.deepEqual(steps('rollback').steps, ['every password', 'start']);
+  // The first round leaves the programs out that are running.
+  const [, first, rest] = /^([^]*?)\n\\if :\{\?later\}\n\\else\n([^]*?)\n\\endif\n/.exec(read('roles.sql'));
+  const named = text => [...text.matchAll(/^ALTER ROLE (\w+) PASSWORD/gm)].map(match => match[1]);
+  assert.deepEqual([named(first), named(rest)], [['momo_migrate'], ['momo_api', 'momo_worker', 'momo_console']]);
 });
