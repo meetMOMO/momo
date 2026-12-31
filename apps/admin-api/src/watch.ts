@@ -1,7 +1,8 @@
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { limitsFrom, screeningLimits, type Database } from '@meetmomo/momo-database';
-import { logger } from '@meetmomo/momo-probe/log';
+import { errorCode, logger } from '@meetmomo/momo-probe/log';
 import { z } from 'zod';
 import { call, currentRole } from './database.js';
 import {
@@ -9,6 +10,7 @@ import {
   away,
   backupNote,
   backupReadings,
+  databaseReading,
   due,
   faultText,
   follow,
@@ -28,32 +30,44 @@ export type Watch = {
   key: string;
   send: Send;
   origin?: string;
-  programs: { chat?: string; worker?: string };
+  programs: { chat?: string; worker?: string; web?: string };
   // The folder momo.sh and backup.sh leave their notes in.
   evidence?: string;
   timeoutMs?: number;
 };
 // As the database keeps it.
 export type FaultRow = Record<'item' | 'says' | 'since', string> &
-  Record<'cleared_at' | 'told_at' | 'failed_at', string | null>;
+  Record<'cleared_at' | 'told_at' | 'failed_at', string | null> & { calm_ms: number };
+const codeOf = (error: unknown) => errorCode((error as Error)?.cause ?? error);
 const ms = (at: string | null) => (at === null ? null : Date.parse(at));
-const read = ({ item, says, since, cleared_at, told_at, failed_at }: FaultRow): Fault => ({
+const read = ({ item, says, since, cleared_at, calm_ms, told_at, failed_at }: FaultRow): Fault => ({
   item,
   says,
   since: Date.parse(since),
   cleared: ms(cleared_at),
+  calm: calm_ms,
   told: ms(told_at),
   failed: ms(failed_at)
 });
 export const iso = (at: number | null) => (at === null ? null : new Date(at).toISOString());
-const write = ({ item, says, since, cleared, told, failed }: Fault): FaultRow => ({
+const write = ({ item, says, since, cleared, calm, told, failed }: Fault): FaultRow => ({
   item,
   says,
   since: new Date(since).toISOString(),
   cleared_at: iso(cleared),
+  calm_ms: calm,
   told_at: iso(told),
   failed_at: iso(failed)
 });
+
+// What an earlier console wrote down, and what this one saw before it could read that.
+const joined = (rows: Fault[], seen: Fault[]) => [
+  ...rows.filter(({ item }) => !seen.some(fault => fault.item === item)),
+  ...seen.map(fault => {
+    const row = rows.find(({ item }) => item === fault.item);
+    return row ? { ...fault, since: Math.min(row.since, fault.since), told: fault.told ?? row.told } : fault;
+  })
+];
 
 const pauseNote = z.object({ until: z.number() });
 async function note<T>(folder: string | undefined, name: string, shape: z.ZodType<T>): Promise<T | undefined> {
@@ -79,60 +93,93 @@ const answers = (address: string, timeoutMs: number) =>
   );
 
 export function watcher({ db, key, send, origin, programs, evidence, timeoutMs = 10_000 }: Watch) {
-  // What was last known about the database. It cannot keep that itself while it is down, so a console that starts anew in
-  // the middle of such an outage counts from the start again.
-  let database: Fault | undefined;
-  let alone = false;
+  // What was last known. The database keeps it as well, for the status page and for a console that starts anew. While it
+  // cannot, this is all there is, so a console that starts in the middle of that counts from the start again.
+  let known: Fault[] = [];
+  let kept = true;
+  let fresh = true;
 
-  async function tell(faults: Fault[], readings: Readings, now: number) {
-    const news = (await pausedUntil(evidence, now)) ? [] : due(faults, readings, now);
-    if (!news.length) return faults;
-    const arrived = await send(faultText(news, origin), AbortSignal.timeout(timeoutMs)).then(
-      () => true,
-      () => false
+  // A database that is frozen takes the question and never answers.
+  function inTime<T>(work: (signal: AbortSignal) => Promise<T>) {
+    const signal = AbortSignal.timeout(timeoutMs);
+    const late = new Promise<never>((_, reject) =>
+      signal.addEventListener('abort', () => reject(signal.reason as Error), { once: true })
     );
-    if (!arrived) logger.warn('fault_notice_not_delivered', { items: news.map(({ item }) => item).join(',') });
-    return answered(faults, news, arrived, now);
+    return Promise.race([work(signal), late]);
+  }
+  async function change(up: boolean, step: (faults: Fault[]) => Fault[]) {
+    let from = known;
+    const written =
+      up &&
+      (await inTime(signal =>
+        db.transaction(async tx => {
+          const rows = (await call<FaultRow[]>(tx, 'alert_state', key)).map(read);
+          // Too late: this console has gone on without the database.
+          signal.throwIfAborted();
+          if (kept) from = rows;
+          else if (fresh) from = joined(rows, known);
+          fresh = false;
+          const next = step(from);
+          await call(tx, 'keep_alerts', key, JSON.stringify(next.map(write)));
+          signal.throwIfAborted();
+          return next;
+        })
+      ).catch(error => {
+        logger.warn('faults_not_kept', { error: codeOf(error) });
+        return false as const;
+      }));
+    known = written || step(from);
+    kept = !!written;
   }
 
   return async (now = Date.now()) => {
-    const up = await Promise.race([
-      currentRole(db).then(
+    let trouble: unknown;
+    const numbers = await inTime(() => call<Numbers>(db, 'watch_numbers', key, screeningLimits.windowSeconds)).catch(
+      error => void (trouble = error)
+    );
+    const up =
+      !!numbers ||
+      (await inTime(() => currentRole(db)).then(
         () => true,
         () => false
-      ),
-      // One that is frozen takes the question and never answers.
-      new Promise<false>(resolve => setTimeout(resolve, timeoutMs, false).unref())
-    ]);
-    if (!up) {
-      // Nothing else works without it, so this is the only thing to say.
-      const readings: Readings = new Map([['database', away('database', false)]]);
-      [database] = await tell(follow(database ? [database] : [], readings, now), readings, now);
-      alone = true;
+      ));
+    const readings: Readings = new Map();
+    if (up) {
+      if (!numbers) logger.warn('watch_numbers_missing', { error: codeOf(trouble) });
+      readings.set('database', databaseReading(numbers && kept ? 'fine' : 'stuck'));
+      for (const [item, reading] of [
+        ...backupReadings(await note(evidence, 'backup.json', backupNote), now),
+        ...(numbers ? numberReadings(numbers, now, limitsFrom()) : [])
+      ])
+        readings.set(item, reading);
+      // After a restore the page is off on purpose, until `reopen`.
+      const off = !!evidence && existsSync(join(evidence, 'closed'));
+      await Promise.all(
+        (['chat', 'worker', 'web'] as const).map(async name => {
+          const address = programs[name];
+          if (!address) return;
+          readings.set(name, name === 'web' && off ? 'off' : away(await answers(address, timeoutMs)));
+        })
+      );
+    } else readings.set('database', databaseReading('away'));
+
+    // Written down before it is sent, so that two consoles never send the same thing, nor one of them the same thing twice.
+    const paused = await pausedUntil(evidence, now);
+    let news: Fault[] = [];
+    await change(up, faults => {
+      const next = follow(faults, readings, now);
+      // Nothing else works without the database, so then it is the only thing to say.
+      news = paused ? [] : due(next, readings, now).filter(({ item }) => up || item === 'database');
+      return answered(next, news, false, now);
+    });
+    if (!news.length) return;
+    try {
+      await send(faultText(news, origin), AbortSignal.timeout(timeoutMs));
+    } catch {
+      logger.warn('fault_notice_not_delivered', { items: news.map(({ item }) => item).join(',') });
       return;
     }
-    const readings = backupReadings(await note(evidence, 'backup.json', backupNote), now).set('database', 'fine');
-    await Promise.all(
-      (['chat', 'worker'] as const).map(async name => {
-        const address = programs[name];
-        if (address) readings.set(name, away(name, await answers(address, timeoutMs)));
-      })
-    );
-    // Sent and written down in one go, so that two consoles never send the same thing.
-    const kept = await db.transaction(async tx => {
-      const state = await call<FaultRow[] | null>(tx, 'alert_state', key);
-      if (!state) return;
-      const numbers = await call<Numbers>(tx, 'watch_numbers', key, screeningLimits.windowSeconds);
-      for (const [item, reading] of numberReadings(numbers, now, limitsFrom())) readings.set(item, reading);
-      const known = state.map(read).filter(({ item }) => !alone || item !== 'database');
-      if (alone && database) known.push(database);
-      const faults = await tell(follow(known, readings, now), readings, now);
-      await call(tx, 'keep_alerts', key, JSON.stringify(faults.map(write)));
-      return faults;
-    });
-    if (!kept) return;
-    database = kept.find(({ item }) => item === 'database');
-    alone = false;
+    await change(up, faults => answered(faults, news, true, now));
   };
 }
 

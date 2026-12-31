@@ -23,15 +23,19 @@ export const remindMs = hour;
 export const retryMs = 5 * minute;
 // One night may go wrong before the backup counts as missing, as in backup.sh.
 const backupLastsMs = 36 * hour;
+// By then a service that failed and was not asked again is one that nobody uses any more.
+const forgottenSeconds = 86_400;
 
 type Place = 'status' | 'answers' | 'server';
-type Item = { name: string; over?: string; at?: Place; lastsMs?: number };
+// `calmMs`: how long it has to be gone before a fault nobody was told of is forgotten. Three minutes when left out.
+type Item = { name: string; over?: string; at?: Place; lastsMs?: number; calmMs?: number };
 // Everything that rings. The status page shows more, on purpose: a crisis case has its own notice (MOMO-US-504), one lost
 // call would ring until somebody marks it as seen, and what is slow is not broken.
 const items: Record<string, Item> = {
-  database: { name: '数据库', over: '停了', at: 'server' },
+  database: { name: '数据库', at: 'server' },
   chat: { name: '聊天服务', over: '停了', at: 'server' },
   worker: { name: '后台任务', over: '停了', at: 'server' },
+  web: { name: '网页', over: '停了', at: 'server' },
   backup_failed: { name: '每日备份', at: 'server' },
   backup_offsite: { name: '服务器外的备份', at: 'server' },
   backup_expired: { name: '过期的备份', at: 'server' },
@@ -43,8 +47,9 @@ const items: Record<string, Item> = {
   screen_timeouts: { name: '输入检查' },
   screen_errors: { name: '输入检查' },
   failed: { name: '失败的任务' },
-  // The model that reads along after a chat can keep a few jobs waiting for minutes, and that is nothing to report.
-  backlog: { name: '排队的任务', lastsMs: 15 * minute },
+  // The model that reads along after a chat can keep a few jobs waiting for minutes, and that is nothing to report. Nor is
+  // a queue that was short in between.
+  backlog: { name: '排队的任务', lastsMs: 15 * minute, calmMs: 0 },
   online: { name: '删除请求' },
   answers: { name: '投诉和申诉', at: 'answers' }
 };
@@ -61,8 +66,17 @@ export type Reading = { says: string; since?: number } | 'fine' | 'off';
 export type Readings = Map<string, Reading>;
 export type Numbers = { queue: QueueHealth; screening: ScreeningHealth; steps: StepHealth[]; answers: number };
 
-export const away = (item: 'database' | 'chat' | 'worker', ok: boolean): Reading =>
-  ok ? 'fine' : { says: item === 'database' ? '连不上，聊天和后台任务都用不了' : '停了，或者没有就绪' };
+export const away = (ok: boolean): Reading => (ok ? 'fine' : { says: '停了，或者没有就绪' });
+// `stuck`: it answers, but what the console asked for or wanted to keep did not go through in time.
+export const databaseReading = (state: 'fine' | 'stuck' | 'away'): Reading =>
+  state === 'fine'
+    ? 'fine'
+    : {
+        says:
+          state === 'away'
+            ? '连不上，聊天和后台任务都用不了'
+            : '连得上，但是太慢，或者读不出、存不进。先看磁盘是不是满了'
+      };
 
 export function numberReadings({ queue, screening, steps, answers }: Numbers, now: number, limits = limitsFrom()) {
   const found: Readings = new Map();
@@ -72,14 +86,14 @@ export function numberReadings({ queue, screening, steps, answers }: Numbers, no
   set('backlog', active.includes('backlog'), `有 ${queue.waiting} 个，一直没有减下来`);
   set('online', active.includes('online'), `有 ${queue.online} 条超过 24 小时还没有清完`);
   set('answers', answers > 0, `有 ${answers} 条离答复期限不到 1 天，或者已经过期`);
-  if (screening.total) {
-    const checks = screeningAlerts(screening, limits);
-    set('screen_timeouts', checks.includes('screen_timeouts'), `15 分钟里有 ${screening.timeout} 次超时`);
-    set(
-      'screen_errors',
-      checks.includes('screen_errors'),
-      `15 分钟里有 ${screening.error} 次出错，${screening.blocked ?? 0} 次被对方拦截`
-    );
+  const checks = screeningAlerts(screening, limits);
+  for (const [item, says] of [
+    ['screen_timeouts', `15 分钟里有 ${screening.timeout} 次超时`],
+    ['screen_errors', `15 分钟里有 ${screening.error} 次出错，${screening.blocked ?? 0} 次被对方拦截`]
+  ] as const) {
+    if (checks.includes(item)) found.set(item, { says });
+    // The last check went well. Fewer failures alone may only mean that people gave up.
+    else if (screening.total && !screening.failing) found.set(item, 'fine');
   }
   for (const step of watchedSteps) {
     const own = steps.filter(row => row.step === step);
@@ -90,9 +104,10 @@ export function numberReadings({ queue, screening, steps, answers }: Numbers, no
       found.set(`step_${step}`, { says: `连续失败（${kinds.join('；')}）`, since });
       continue;
     }
-    // The last call of all went well. One that failed a while ago is no news either way.
+    // The last call of all went well. One that failed a while ago is no news either way, and neither is another service that
+    // works: some people have to use the one that broke.
     const [last] = own.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-    if (last && !last.failures) found.set(`step_${step}`, 'fine');
+    if (last && !last.failures && !failingSteps(own, now, forgottenSeconds).length) found.set(`step_${step}`, 'fine');
   }
   return found;
 }
@@ -132,25 +147,30 @@ export type Fault = {
   says: string;
   since: number;
   cleared: number | null;
+  // How long it was gone in between, before anyone was told.
+  calm: number;
   // The last notice that arrived, and the last attempt if that one did not.
   told: number | null;
   failed: number | null;
 };
+const untold = ({ told, failed }: Fault) => told === null && failed === null;
 export function follow(faults: Fault[], readings: Readings, now: number): Fault[] {
   const next = new Map(faults.map(fault => [fault.item, { ...fault }]));
   for (const [item, reading] of readings) {
     const known = next.get(item);
     if (reading === 'off') next.delete(item);
     else if (reading === 'fine') {
-      // Over before anyone was told. That was the ordinary kind of trouble.
-      if (known?.told === null && known.failed === null) next.delete(item);
-      else if (known) known.cleared ??= now;
+      if (!known) continue;
+      known.cleared ??= now;
+      // Over for good before anyone was told. That was the ordinary kind of trouble.
+      if (untold(known) && now - known.cleared >= (items[item]?.calmMs ?? lastsMs)) next.delete(item);
     } else
       next.set(item, {
         item,
         says: reading.says,
         since: known?.since ?? Math.min(reading.since ?? now, now),
         cleared: null,
+        calm: (known?.calm ?? 0) + (known?.cleared ? now - known.cleared : 0),
         told: known?.told ?? null,
         failed: known?.failed ?? null
       });
@@ -158,19 +178,22 @@ export function follow(faults: Fault[], readings: Readings, now: number): Fault[
   return [...next.values()];
 }
 export function due(faults: Fault[], readings: Readings, now: number): Fault[] {
-  return faults.filter(({ item, since, cleared, told, failed }) => {
+  return faults.filter(fault => {
+    const { item, since, cleared, calm, told, failed } = fault;
     if (failed !== null && now - failed < retryMs) return false;
     // Something that comes and goes is one fault, not a new one every time.
-    if (cleared !== null) return now - cleared >= lastsMs;
-    if (told === null) return now - since >= (items[item]?.lastsMs ?? lastsMs);
+    if (cleared !== null) return !untold(fault) && now - cleared >= lastsMs;
+    if (told === null) return now - since - calm >= (items[item]?.lastsMs ?? lastsMs);
     return typeof readings.get(item) === 'object' && now - told >= remindMs;
   });
 }
+// `faults` may have changed since the notice went out, so what counts is what it said.
 export const answered = (faults: Fault[], sent: Fault[], arrived: boolean, now: number): Fault[] =>
   faults.flatMap(fault => {
-    if (!sent.includes(fault)) return fault;
+    const notice = sent.find(({ item }) => item === fault.item);
+    if (!notice) return fault;
     if (!arrived) return { ...fault, failed: now };
-    return fault.cleared === null ? { ...fault, told: now, failed: null } : [];
+    return notice.cleared === null ? { ...fault, told: now, failed: null } : [];
   });
 
 function lasted(ms: number) {

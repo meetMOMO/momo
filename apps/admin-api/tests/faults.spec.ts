@@ -34,11 +34,20 @@ function run(minutes: number, see: (minute: number) => Readings, group: (minute:
   }
   return { sent, faults };
 }
-const chat = (down: (minute: number) => boolean) => (minute: number) =>
-  new Map([['chat', away('chat', !down(minute))]]);
+const chat = (down: (minute: number) => boolean) => (minute: number) => new Map([['chat', away(!down(minute))]]);
 const quiet: Numbers = {
   queue: { waiting: 0, oldest: 0, failed: 0, external: 0, online: 0, corrections: 0, unknown: 0, escalations: 0 },
-  screening: { total: 0, timeout: 0, error: 0, indeterminate: 0, budget: 0, blocked: 0, keywordOnly: 0, other: 0 },
+  screening: {
+    total: 0,
+    timeout: 0,
+    error: 0,
+    indeterminate: 0,
+    budget: 0,
+    blocked: 0,
+    keywordOnly: 0,
+    other: 0,
+    failing: 0
+  },
   steps: [],
   answers: 0
 };
@@ -93,6 +102,33 @@ describe('412 · 什么时候通知', () => {
     );
     expect(sent).toHaveLength(1);
   });
+  it('412.1 · 一直停停开开也算停了，从第一次停的时候算起；偶尔断一下不通知', () => {
+    const { sent } = run(
+      60,
+      chat(minute => minute % 3 < 2.5)
+    );
+    expect(sent.map(({ text }) => text.split('\n')[0])).toEqual(['Momo 故障通知']);
+    expect(sent[0]!.minute).toBeLessThanOrEqual(5);
+    expect(sent[0]!.text).toContain('从 2026/12/31 10:00:00 开始');
+    // Two looks that went wrong within minutes, and a restart every ten minutes.
+    for (const down of [(minute: number) => minute === 0 || minute === 3, (minute: number) => minute % 10 < 2])
+      expect(run(59, chat(down))).toEqual({ sent: [], faults: [] });
+  });
+  it('排队的任务清空过一次就重新算，聊得多的时候一阵一阵地排队不通知', () => {
+    const queue = (busy: (minute: number) => boolean) => (minute: number) =>
+      numberReadings({ ...quiet, queue: { ...quiet.queue, waiting: busy(minute) ? 6 : 0, oldest: 5 } }, at(minute));
+    expect(
+      run(
+        120,
+        queue(minute => minute % 2 < 1.5)
+      ).sent
+    ).toEqual([]);
+    const { sent } = run(
+      20,
+      queue(() => true)
+    );
+    expect(sent.map(({ minute }) => minute)).toEqual([15]);
+  });
   it('412.6 · 群地址坏了的时候不刷屏，好了以后补发一次', () => {
     const { sent } = run(
       40,
@@ -113,8 +149,8 @@ describe('412 · 什么时候通知', () => {
   });
   it('一条消息说完同时坏掉的几项，不知道的事不当成恢复', () => {
     const both = new Map([
-      ['chat', away('chat', false)],
-      ['worker', away('worker', false)]
+      ['chat', away(false)],
+      ['worker', away(false)]
     ]);
     const { sent, faults } = run(70, minute => (minute < 5 ? both : new Map()));
     expect(sent).toHaveLength(1);
@@ -136,6 +172,50 @@ describe('412 · 从数字看出故障', () => {
     expect(text).toContain('后台：https://admin.example.com/admin/status');
     // Nobody has tried for twenty minutes. That is neither a fault nor a recovery.
     expect(found({ steps: [step(3)] }, at(20)).has('step_generation')).toBe(false);
+  });
+  it('412.4 · 两家朗读里坏的那一家没人再用，另一家好着，不算恢复；换掉一天以后才算', () => {
+    const speech = (service: string, failures: number, minute: number) =>
+      step(failures, { step: 'speech', service, at: new Date(at(minute)).toISOString() });
+    const later = (now: number, ...steps: StepHealth[]) => found({ steps }, at(now)).get('step_speech');
+    expect(later(21, speech('aliyun', 3, 5), speech('minimax', 0, 20))).toBeUndefined();
+    expect(later(21, speech('aliyun', 0, 20), speech('minimax', 0, 18))).toBe('fine');
+    // Once is not broken.
+    expect(later(21, speech('aliyun', 1, 5), speech('minimax', 0, 20))).toBe('fine');
+    expect(later(1500, speech('aliyun', 3, 5), speech('minimax', 0, 1499))).toBe('fine');
+    expect(later(1500, speech('aliyun', 3, 5), speech('minimax', 0, 1))).toBeUndefined();
+  });
+  it('412.4 · 人少的时候输入检查次次超时也算，不用凑够 20 次；偶尔超时不算', () => {
+    const checks = (total: number, timeout: number, failing: number) =>
+      found({ screening: { ...quiet.screening, total, timeout, failing } }).get('screen_timeouts');
+    expect(checks(3, 3, 3)).toEqual({ says: '15 分钟里有 3 次超时' });
+    expect(checks(8, 5, 3)).toEqual({ says: '15 分钟里有 5 次超时' });
+    expect(checks(2, 2, 2)).toBeUndefined();
+    expect(checks(8, 3, 0)).toBe('fine');
+    expect(checks(60, 1, 1)).toBeUndefined();
+    expect(checks(40, 2, 0)).toEqual({ says: '15 分钟里有 2 次超时' });
+  });
+  it('412.4 · 输入检查坏了以后没人再聊，旧的失败过了 15 分钟也不算恢复，检查成功一次才算', () => {
+    // One went well between the failures, and it drops out of the window after the first of them.
+    const checks = [
+      { minute: 0, ok: false },
+      { minute: 1, ok: true },
+      { minute: 2, ok: false },
+      { minute: 3, ok: false },
+      { minute: 40, ok: true }
+    ];
+    const { sent } = run(60, minute => {
+      const seen = checks.filter(check => check.minute <= minute && check.minute > minute - 15);
+      const error = seen.filter(({ ok }) => !ok).length;
+      const failing = seen.length - 1 - seen.findLastIndex(({ ok }) => ok);
+      return numberReadings(
+        { ...quiet, screening: { ...quiet.screening, total: seen.length, error, failing } },
+        at(minute)
+      );
+    });
+    expect(sent.map(({ minute, text }) => [minute, text.split('\n')[0]])).toEqual([
+      [6, 'Momo 故障通知'],
+      [43, 'Momo 恢复通知']
+    ]);
   });
   it('412.4 · 输入检查用的是状态页的同一套限值，没人聊天不算恢复', () => {
     const screening = { ...quiet.screening, total: 3, error: 3 };

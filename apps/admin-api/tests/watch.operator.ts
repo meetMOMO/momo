@@ -13,7 +13,7 @@ import { captureLog } from '@meetmomo/momo-probe/log';
 import { json, minimax, minimaxAt, speechKey, speechLab } from '../../api/tests/speech-fixture.ts';
 import { groupSender } from '../dist/notify.js';
 import { watcher } from '../dist/watch.js';
-import { group, on, operator, rows, site } from './harness.ts';
+import { group, on, operator, rows, say, site } from './harness.ts';
 
 test.after(() => operator.$client.end());
 const origin = 'https://admin.example.com';
@@ -26,9 +26,9 @@ async function lab(t: TestContext, oncall: object = {}) {
   const key = randomUUID() + randomUUID();
   await rows(sql`select admin.set_service_key(${key})`);
   const { messages, state, url } = await group(t);
-  const programs = { chat: true, worker: true };
+  const programs = { chat: true, worker: true, web: true };
   const server = createServer((request, response) => {
-    const name = request.url!.startsWith('/chat/') ? 'chat' : 'worker';
+    const name = request.url!.split('/')[1] as keyof typeof programs;
     response.writeHead(programs[name] && request.url!.endsWith('/health/ready') ? 200 : 503).end();
   }).listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -42,8 +42,9 @@ async function lab(t: TestContext, oncall: object = {}) {
   const send = groupSender({ kind: 'feishu', url: `${url}/${secret}` });
   const consoles = [1, 2].map(() => connect(process.env.TEST_CONSOLE_URL, 2));
   t.after(() => Promise.all(consoles.map(db => db.$client.end())));
-  const watch = { key, send, origin, evidence, timeoutMs: 300 };
-  const addresses = { chat: `${base}/chat`, worker: `${base}/worker` };
+  // Long enough for a busy machine. Whatever takes longer counts as broken.
+  const watch = { key, send, origin, evidence, timeoutMs: 3000 };
+  const addresses = { chat: `${base}/chat`, worker: `${base}/worker`, web: `${base}/web` };
   const start = () => consoles.map(db => watcher({ db, programs: addresses, ...watch }));
   let running = start();
   const began = Date.now();
@@ -60,6 +61,7 @@ async function lab(t: TestContext, oncall: object = {}) {
     key,
     group: state,
     programs,
+    addresses,
     evidence,
     watch,
     consoles,
@@ -128,7 +130,7 @@ test('412.1 · 数据库停了只说数据库这一件事，回来以后补上�
   up = true;
   for (let minute = 62.5; minute <= 70; minute += 0.5) await plain(at(minute));
   assert.equal(texts().length, 2);
-  assert.match(texts()[1]!, /^Momo 恢复通知\n- 数据库：恢复了，停了 1 小时 2 分钟。/);
+  assert.match(texts()[1]!, /^Momo 恢复通知\n- 数据库：恢复了，持续了 1 小时 2 分钟。/);
   assert.deepEqual(await rows(sql`select * from admin.alerts`), []);
   // Without the database the chat service is not ready either. That is no news of its own.
   up = false;
@@ -137,6 +139,144 @@ test('412.1 · 数据库停了只说数据库这一件事，回来以后补上�
   assert.doesNotMatch(texts()[2]!, /聊天服务/);
   assert.ok(programs.chat);
   clean('ECONNREFUSED');
+});
+
+test('412.1、412.2 · 数据库连得上却存不进、读不出：照样说聊天服务停了，一小时只说一次，好了以后接着记', async t => {
+  const { consoles, watch, addresses, programs, texts, lines, at, clean } = await lab(t);
+  const round = watcher({ db: consoles[0]!, programs: addresses, ...watch });
+  const during = async (from: number, to: number) => {
+    for (let minute = from; minute <= to; minute += 0.5) await round(at(minute));
+  };
+  const allow = () =>
+    rows(sql`grant insert on admin.alerts to momo_migrate`).then(() =>
+      rows(sql`grant select on public.outbox to momo_migrate`)
+    );
+  t.after(allow);
+  await during(0, 0.5);
+  programs.chat = false;
+  await rows(sql`revoke insert on admin.alerts from momo_migrate`);
+  await during(1, 30);
+  await rows(sql`grant insert on admin.alerts to momo_migrate`);
+  await rows(sql`revoke select on public.outbox from momo_migrate`);
+  await during(30.5, 60);
+  assert.deepEqual(
+    texts().map(text =>
+      text
+        .split('\n')
+        .slice(0, 2)
+        .join('\n')
+        .replace(/从 .+ 开始/, '')
+    ),
+    [
+      'Momo 故障通知\n- 聊天服务：停了，或者没有就绪。',
+      'Momo 故障通知\n- 数据库：连得上，但是太慢，或者读不出、存不进。先看磁盘是不是满了。'
+    ]
+  );
+  const [chat] = await rows(sql`select since,told_at from admin.alerts where item='chat'`);
+  assert.deepEqual([Date.parse(chat.since), Date.parse(chat.told_at)], [at(1), at(4)]);
+  assert.ok(lines.some(line => /"faults_not_kept".*42501/.test(line)));
+  assert.ok(lines.some(line => /"watch_numbers_missing".*42501/.test(line)));
+  await allow();
+  programs.chat = true;
+  await during(60.5, 66);
+  assert.equal(texts().length, 3);
+  assert.match(texts()[2]!, /聊天服务：恢复了，停了 1 小时。[^]*数据库：恢复了，持续了 59 分钟。/);
+  clean('permission denied');
+});
+
+test('412.1 · 数据库看到一半卡住：到时间就不等，照样通知，下一轮接着看', async t => {
+  const { consoles, watch, addresses, programs, texts, at } = await lab(t);
+  let stuck = false;
+  const db = new Proxy(consoles[0]!, {
+    get: (real, name) =>
+      stuck && name === 'transaction' ? () => new Promise(() => {}) : Reflect.get(real, name).bind?.(real)
+  });
+  const round = watcher({ db, programs: addresses, ...watch, timeoutMs: 300 });
+  await round(at(0));
+  programs.chat = false;
+  stuck = true;
+  for (let minute = 0.5; minute <= 3.5; minute += 0.5) await round(at(minute));
+  assert.equal(texts().length, 1);
+  assert.match(texts()[0]!, /聊天服务：停了/);
+});
+
+test('412.2 · 数据库停着的时候重启了后台：回来以后认得已经通知过的故障，不再发一遍', async t => {
+  const { consoles, watch, addresses, programs, texts, until, at } = await lab(t);
+  programs.chat = false;
+  await until(4, 0);
+  assert.equal(texts().length, 1);
+  let up = false;
+  const db = new Proxy(consoles[0]!, {
+    get: (real, name) =>
+      !up && (name === 'execute' || name === 'transaction')
+        ? async () => Promise.reject(new Error('gone'))
+        : Reflect.get(real, name).bind?.(real)
+  });
+  const round = watcher({ db, programs: addresses, ...watch });
+  for (let minute = 4.5; minute <= 20; minute += 0.5) {
+    up = minute > 6;
+    await round(at(minute));
+  }
+  assert.equal(texts().length, 1);
+  const [chat] = await rows(sql`select since,told_at from admin.alerts where item='chat'`);
+  assert.deepEqual([Date.parse(chat.since), Date.parse(chat.told_at)], [at(0), at(3)]);
+});
+
+test('412.1 · 先记下再发，等群回答的时候不占着数据库的表，部署不会被它挡住', async t => {
+  const { consoles, watch, addresses, programs, at } = await lab(t);
+  programs.chat = false;
+  const noted: unknown[] = [];
+  const send = async () => {
+    await operator.transaction(async tx => {
+      await tx.execute(sql`lock table public.outbox,public.turns in access exclusive mode nowait`);
+      noted.push(...(await tx.execute(sql`select item,failed_at is not null as noted from admin.alerts`)).rows);
+    });
+  };
+  const round = watcher({ db: consoles[0]!, programs: addresses, ...watch, send });
+  for (let minute = 0; minute <= 5; minute += 0.5) await round(at(minute));
+  assert.deepEqual(noted, [{ item: 'chat', noted: true }]);
+  assert.deepEqual(await rows(sql`select item,failed_at from admin.alerts`), [{ item: 'chat', failed_at: null }]);
+});
+
+test('412.1 · 网页停了也通知；恢复备份以后、重新开放以前，它本来就关着，不算', async t => {
+  const { evidence, programs, texts, until } = await lab(t);
+  programs.web = false;
+  await writeFile(join(evidence, 'closed'), '');
+  await until(10, 0);
+  assert.deepEqual(texts(), []);
+  await rm(join(evidence, 'closed'));
+  await until(15, 10.5);
+  assert.equal(texts().length, 1);
+  assert.match(texts()[0]!, /^Momo 故障通知\n- 网页：停了，或者没有就绪。从 .+ 开始\n在服务器上看/);
+});
+
+test('412.4 · 只有几个人在用，输入检查次次超时也通知；没人再聊不算恢复，检查成功一次才算', async t => {
+  const { user, texts, until } = await lab(t);
+  const { page, id } = await user();
+  // The oldest one went well, so not all of the checks in the window have failed.
+  const checks = async (...screens: string[]) => {
+    await rows(sql`update turns set screen=null where user_id=${id}`);
+    for (const [index, screen] of screens.entries()) {
+      const { sent } = await say(page, '周末想去爬山');
+      assert.equal(sent.status, 202, sent.text);
+      await rows(sql`update turns set screen=${screen},received_at=now()-${screens.length - index}*interval '1 minute'
+        where user_id=${id} and received_at>now()-interval '30 seconds'`);
+    }
+  };
+  await checks('fault:timeout', 'fault:timeout', 'none', 'fault:timeout');
+  await until(5, 0);
+  assert.deepEqual(texts(), []);
+  await checks('none', 'fault:timeout', 'fault:timeout', 'fault:timeout');
+  await until(10, 5.5);
+  assert.equal(texts().length, 1);
+  assert.match(texts()[0]!, /^Momo 故障通知\n- 输入检查：15 分钟里有 3 次超时。/);
+  await rows(sql`update turns set received_at=received_at-interval '12 minutes' where user_id=${id}`);
+  await until(20, 10.5);
+  assert.equal(texts().length, 1);
+  await checks('fault:timeout', 'fault:timeout', 'none');
+  await until(25, 20.5);
+  assert.equal(texts().length, 2);
+  assert.match(texts()[1]!, /^Momo 恢复通知\n- 输入检查：恢复了/);
 });
 
 test('412.4 · 生成、朗读、识别连着失败才通知，写明环节和类型，没有聊天内容和密钥；偶尔一次不通知', async t => {

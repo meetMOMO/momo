@@ -26,16 +26,33 @@ REVOKE ALL ON FUNCTION note_step(text,text,text) FROM PUBLIC;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION note_step(text,text,text) TO momo_api;
 --> statement-breakpoint
+-- As before (MOMO-US-408), and how many checks in a row have failed by now. A share of all checks says nothing where only a
+-- few people talk, and a failure that drops out of the window is no recovery.
+CREATE OR REPLACE FUNCTION screening_health(window_seconds integer) RETURNS jsonb LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog,public AS $$
+ SELECT jsonb_build_object(
+  'total',count(*),
+  'timeout',count(*) filter(where screen='fault:timeout'),
+  'error',count(*) filter(where screen='fault:error'),
+  'indeterminate',count(*) filter(where screen='fault:indeterminate'),
+  'budget',count(*) filter(where screen='fault:budget'),
+  'blocked',count(*) filter(where screen='fault:blocked'),
+  'keywordOnly',count(*) filter(where screen like 'fault:%' and kind='crisis'),
+  'other',count(*) filter(where kind='other'),
+  'failing',count(*) filter(where received_at>coalesce(went_well,'-infinity')))
+ FROM (SELECT screen,kind,received_at,max(received_at) filter(where screen not like 'fault:%') over () AS went_well
+  FROM turns WHERE screen IS NOT NULL AND received_at > now() - make_interval(secs => greatest(window_seconds, 1))) checks
+$$;
+--> statement-breakpoint
 CREATE FUNCTION admin.step_health() RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
  SELECT coalesce(jsonb_agg(to_jsonb(s) ORDER BY s.step,s.service),'[]'::jsonb) FROM admin.steps s
 $$;
 --> statement-breakpoint
 -- Every fault that lasts, until the group was told that it is over. `failed_at` is set while the last notice about it did
--- not arrive. `says` is the line of the notice.
+-- not arrive. `says` is the line of the notice. `calm_ms` is how long it was gone in between, before anyone was told.
 CREATE TABLE admin.alerts (
  item text PRIMARY KEY CHECK(item ~ '^[a-z_]{2,32}$'),
  says text NOT NULL CHECK(char_length(says) BETWEEN 1 AND 200),
- since timestamptz NOT NULL,cleared_at timestamptz,
+ since timestamptz NOT NULL,cleared_at timestamptz,calm_ms bigint NOT NULL DEFAULT 0,
  told_at timestamptz,failed_at timestamptz
 );
 --> statement-breakpoint
@@ -51,12 +68,12 @@ BEGIN
    ) q JOIN public.accounts a ON a.user_id=q.user_id AND a.deleted_at IS NULL WHERE q.due_at<clock_timestamp()+interval '1 day'));
 END $$;
 --> statement-breakpoint
--- Nothing while another copy of the console is at it. The lock lasts until the caller's transaction ends, so the notice
--- is sent and written down before anyone else looks.
+-- One console at a time. The lock lasts until the caller's transaction ends, so what one of them is about to send is
+-- written down before another looks.
 CREATE FUNCTION admin.alert_state(key text) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 BEGIN
  PERFORM admin.service(key);
- IF NOT pg_try_advisory_xact_lock(hashtextextended('admin.alerts',0)) THEN RETURN null; END IF;
+ PERFORM pg_advisory_xact_lock(hashtextextended('admin.alerts',0));
  RETURN (SELECT coalesce(jsonb_agg(to_jsonb(a) ORDER BY a.since,a.item),'[]'::jsonb) FROM admin.alerts a);
 END $$;
 --> statement-breakpoint
@@ -64,8 +81,8 @@ CREATE FUNCTION admin.keep_alerts(key text,state jsonb) RETURNS void LANGUAGE pl
 BEGIN
  PERFORM admin.service(key);
  DELETE FROM admin.alerts;
- INSERT INTO admin.alerts(item,says,since,cleared_at,told_at,failed_at)
-  SELECT * FROM jsonb_to_recordset(state) AS x(item text,says text,since timestamptz,cleared_at timestamptz,told_at timestamptz,failed_at timestamptz);
+ INSERT INTO admin.alerts(item,says,since,cleared_at,calm_ms,told_at,failed_at)
+  SELECT * FROM jsonb_to_recordset(state) AS x(item text,says text,since timestamptz,cleared_at timestamptz,calm_ms bigint,told_at timestamptz,failed_at timestamptz);
 END $$;
 --> statement-breakpoint
 -- For the status page, whoever is signed in (MOMO-US-506).

@@ -102,6 +102,9 @@ describe('501 · 后台的设置', () => {
     expect(problems({ MOMO_ADMIN_WATCH_CHAT: 'http://api:3000', MOMO_ADMIN_WATCH_WORKER: 'http://worker:3000' })).toBe(
       ''
     );
+    expect(loadConfig({ DATABASE_URL: 'x', MOMO_ADMIN_WATCH_WEB: 'http://web:8080' }).watch.programs.web).toBe(
+      'http://web:8080'
+    );
     expect(loadConfig({ DATABASE_URL: 'x', MOMO_ADMIN_PRICES: 'qwen3.5-plus=0.8/4.8, speech-2.8=2' }).prices).toEqual(
       new Map([
         ['qwen3.5-plus', { input: 0.8, output: 4.8 }],
