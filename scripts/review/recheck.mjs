@@ -7,7 +7,7 @@ import { createHash, randomInt } from 'node:crypto';
 import { globSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { defaultManner, truthfulIdentity, withoutInventedLife } from '../../packages/core/dist/index.js';
-import { companion, chatCompletionsProvider, modelLabel } from '../../packages/llm/dist/index.js';
+import { companion, chatCompletionsProvider, conversation, modelLabel } from '../../packages/llm/dist/index.js';
 import {
   mayPay,
   option,
@@ -183,15 +183,18 @@ export function countManner(answers) {
   const share = said.filter(({ scene }) => scene.startsWith('share-'));
   const need = said.filter(({ scene }) => scene.startsWith('need-'));
   const short = said.filter(answer => !share.includes(answer) && !need.includes(answer));
-  const openings = Map.groupBy(said, ({ reply }) => letters(reply).slice(0, 4));
-  const [alike = []] = [...openings.values()].sort((a, b) => b.length - a.length);
+  const alike = from => {
+    const openings = Map.groupBy(from, ({ reply }) => letters(reply).slice(0, 4));
+    const [most = []] = [...openings.values()].sort((a, b) => b.length - a.length);
+    return { of: from.length, most: most.map(({ id }) => id) };
+  };
   return {
     unanswered: answers.filter(answer => !said.includes(answer)).map(({ id }) => id),
     short: { asking: ids(short, endsAsking), long: ids(short, longerThanTwo) },
     share: { asking: ids(share, endsAsking), vague: ids(share, (reply, input) => !detail.get(input).test(reply)) },
     need: { other: ids(need, reply => !asksOnce(reply)) },
     copied: ids(said, reply => examples.some(piece => letters(reply).includes(piece))),
-    alike: alike.map(({ id }) => id)
+    alike: { 招呼道谢: alike(short), 分享: alike(share), 该问的话: alike(need) }
   };
 }
 export function describeManner({ model, commit, date, answers }) {
@@ -207,10 +210,13 @@ export function describeManner({ model, commit, date, answers }) {
       share.asking.length <= 4 && !share.vague.length
     ],
     [`该问的话：没有正好问一个问题 ${list(need.other)}，最多 1 条`, need.other.length <= 1],
-    // The same limit as in 004 AC1.
+    // Half was also the limit in 004 AC1, for eight replies to the shares. Counted over all 46, one fixed reply to every
+    // greeting and thanks would pass.
     [
-      `全部回复：照抄提示词里的例子 ${list(copied)}。开头四个字相同的最多有 ${list(alike)}，不能过半`,
-      !copied.length && alike.length <= answers.length / 2
+      `全部回复：照抄提示词里的例子 ${list(copied)}。开头四个字相同的最多有：${Object.entries(alike)
+        .map(([kind, { of, most }]) => `${kind} ${of} 条里 ${list(most)}`)
+        .join('，')}，都不能过半`,
+      !copied.length && Object.values(alike).every(({ of, most }) => most.length <= of / 2)
     ]
   ];
   return {
@@ -251,12 +257,14 @@ export function save(kind, result, to = folder) {
 }
 
 // AC5. Two saved batches, scene by scene, in an order drawn for each scene. Nothing is asked again. One model twice is
-// only worth reading when the program changed in between, such as the instructions (018 AC5).
+// only worth reading when its instructions changed in between (018 AC5). Otherwise people would judge chance.
 export function blind(first, second, flip = () => randomInt(2) === 1) {
   if (first.questions !== second.questions) throw new Error('两批的题目不同，不能放在一起比');
   const again = first.model === second.model;
-  if (again && !(first.commit && second.commit && first.commit !== second.commit))
-    throw new Error('两批是同一个模型，也看不出是两个版本');
+  const written = [first, second].every(({ commit, prompt }) => commit && prompt);
+  if (again && !(written && first.commit !== second.commit)) throw new Error('两批是同一个模型，也看不出是两个版本');
+  if (again && first.prompt === second.prompt)
+    throw new Error('两批是同一个模型，提示词也一样。改了提示词要重新构建，再跑一次');
   const label = ({ model, commit }) => (again ? `${model} ${commit}` : model);
   const scenes = batch =>
     Map.groupBy(
@@ -516,9 +524,15 @@ const plans = {
     describe: describeManner
   }
 };
-// The program as it is now, so that two batches of one model can be told apart. It has to be built.
-const version = () =>
-  execFileSync('git', ['describe', '--always', '--dirty', '--exclude=*'], { cwd: root, encoding: 'utf8' }).trim();
+// The name of the program as it is now. A commit can change nothing for the model, or not be built yet, so what the
+// default companion is told is taken from the built files that answer.
+const version = () => ({
+  commit: execFileSync('git', ['describe', '--always', '--dirty', '--exclude=*'], {
+    cwd: root,
+    encoding: 'utf8'
+  }).trim(),
+  prompt: digest(conversation({ persona: '', tone: 'warm', context: [], input: '早上好', language: 'zh-CN' }))
+});
 
 export async function run(mode, args, results = folder) {
   if (mode === 'blind') {
@@ -560,7 +574,7 @@ export async function run(mode, args, results = folder) {
   const about = {
     at: now.toISOString(),
     date: now.toLocaleDateString('sv'),
-    commit: version(),
+    ...version(),
     model: modelLabel(reply),
     checks: modelLabel(checks)
   };

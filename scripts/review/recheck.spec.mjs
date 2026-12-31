@@ -378,7 +378,7 @@ test('018.2、018.3 · 分享要提到用户说的细节，该问的话正好问
   for (const line of lines.slice(2, 4)) assert.match(line, /没达到/);
 });
 
-test('018.4 · 照抄正例或反例都算，只说「不客气」不算；开头过半相同也算没做到', async () => {
+test('018.4 · 照抄正例或反例都算，只说「不客气」不算', async () => {
   const [hello, thanks] = defaultManner.examples;
   const { answers } = await chatted({
     早上好: hello.better,
@@ -387,9 +387,26 @@ test('018.4 · 照抄正例或反例都算，只说「不客气」不算；开�
     今天多亏你了: thanks.better
   });
   assert.deepEqual(countManner(answers).copied, ['hello-1#1', 'hello-3#1', 'thanks-5#1']);
-  const same = answers.map((one, i) => (i < 24 ? { ...one, reply: `嗯嗯，好的${i}。` } : one));
-  assert.equal(countManner(same).alike.length, 24);
-  assert.match(describeManner(batch(same)).lines[4], /最多有 24 条.*没达到/);
+  assert.match(describeManner(batch(answers)).lines[4], /例子 3 条（hello-1#1、hello-3#1、thanks-5#1）.*没达到/);
+});
+
+test('018.4 · 开头相同的在招呼道谢、分享和该问的话里分开数，哪一类过半都算没做到', async () => {
+  const { answers } = await chatted();
+  for (const [kind, scenes, start, all] of [
+    ['招呼道谢', /^(?:hello|thanks|bye|safe)-/, '好呀好呀，慢慢来。', 20],
+    ['分享', /^share-/, '听起来很美，路灯和屋檐都是。', 16],
+    ['该问的话', /^need-/, '好呀好呀，是哪一个？', 10]
+  ]) {
+    const same = some => {
+      let left = some;
+      return batch(answers.map(one => (scenes.test(one.scene) && left-- > 0 ? { ...one, reply: start } : one)));
+    };
+    const fixed = describeManner(same(all));
+    assert.equal(fixed.ok, false, kind);
+    assert.match(fixed.lines[4], new RegExp(`${kind} ${all} 条里 ${all} 条.*没达到`));
+    assert.equal(describeManner(same(all / 2)).ok, true, kind);
+    assert.equal(describeManner(same(all / 2 + 1)).ok, false, kind);
+  }
 });
 
 test('018 · 有一句没得到正常回复，这一批就不完整，不能算达到', async () => {
@@ -403,8 +420,8 @@ test('018.5 · 同一个模型的两个版本可以盲选，答案里写版本�
   const folder = mkdtempSync(join(tmpdir(), 'momo-manner-'));
   t.after(() => rmSync(folder, { recursive: true }));
   const { answers } = await chatted();
-  const before = batch(answers, { type: 'manner', commit: 'aaa1111' });
-  const after = { ...before, commit: 'bbb2222', at: '2026-12-25T08:00:00.000Z' };
+  const before = batch(answers, { type: 'manner', commit: 'aaa1111', prompt: 'old' });
+  const after = { ...before, commit: 'bbb2222', prompt: 'new', at: '2026-12-25T08:00:00.000Z' };
   await run('blind', [save('manner', before, folder), save('manner', after, folder)], folder);
   const [samples, key] = ['samples.md', 'key.json'].map(name =>
     readFileSync(join(folder, globSync(`blind-*/${name}`, { cwd: folder })[0]), 'utf8')
@@ -418,4 +435,7 @@ test('018.5 · 同一个模型的两个版本可以盲选，答案里写版本�
   assert.throws(() => blind(before, { ...before }), /同一个模型/);
   // Saved before the version was written down.
   assert.throws(() => blind({ ...before, commit: undefined }, after), /看不出是两个版本/);
+  assert.throws(() => blind({ ...before, prompt: undefined }, after), /看不出是两个版本/);
+  // Another commit that changed nothing for the model, or that was not built.
+  assert.throws(() => blind(before, { ...after, prompt: before.prompt }), /提示词也一样/);
 });
