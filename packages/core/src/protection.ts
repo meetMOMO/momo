@@ -132,8 +132,9 @@ export function supportiveReply(language: keyof typeof humanAnswer, draft: strin
 // The companion has no body and no offline life, so a reply to an everyday moment must not claim to have been there, or
 // recall something the user never said (MOMO-US-004, 005). The prompt forbids both; a small model still does it, more
 // often in English. Sentences that react to the user's own words stay.
+// “刚刚” is “刚” twice. Listed as well, it would give a long run more readings than can be tried.
 const wasThere =
-  /我(?:也)?(?:刚才?|刚刚|昨天|今天|上次|之前|以前|小时候|有(?:一)?次|早上|路上|曾经)*(?:也)?(?:看到|看见|闻到|听到|摸到|路过|去过|吃过|尝过|见过|养过|住过)(?!了?你(?:说|写|发|提|讲))|我(?:之前|以前|上次|小时候|昨天)有(?:一)?次|\bi (?:just |once |also )?(?:noticed|saw|watched|heard|smelled|tasted|passed|visited|walked|tried|came in)\b(?!(?: (?:how|that|what))? you(?:['’]ve| have)? (?:mention|sa(?:y|id)|shar|wrote|told))|\b(?:as|when|after|before) we (?:ate|walked|baked|sat|watched|shared|went)\b/i;
+  /我(?:也)?(?:刚才?|昨天|今天|上次|之前|以前|小时候|有(?:一)?次|早上|路上|曾经)*(?:也)?(?:看到|看见|闻到|听到|摸到|路过|去过|吃过|尝过|见过|养过|住过)(?!了?你(?:说|写|发|提|讲))|我(?:之前|以前|上次|小时候|昨天)有(?:一)?次|\bi (?:just |once |also )?(?:noticed|saw|watched|heard|smelled|tasted|passed|visited|walked|tried|came in)\b(?!(?: (?:how|that|what))? you(?:['’]ve| have)? (?:mention|sa(?:y|id)|shar|wrote|told))|\b(?:as|when|after|before) we (?:ate|walked|baked|sat|watched|shared|went)\b/i;
 const recalls =
   /你(?:上次|之前|以前|上周|上个月|前几天|昨天)(?:也)?(?:说过|提到|提过|说的|告诉过?我|聊到)|\byou (?:mentioned|told me|said|were talking about)\b[^.!?]{0,40}\b(?:last (?:week|month|time|night)|yesterday|before|earlier|the other day)\b|\b(?:last (?:week|month|time)|yesterday|the other day),? you (?:mentioned|told me|said)\b/i;
 const listening = { 'zh-CN': '谢谢你告诉我，我在听。', en: 'Thanks for telling me. I’m listening.' } as const;

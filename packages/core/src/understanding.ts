@@ -368,7 +368,7 @@ const colorTopic = /颜色|色系|(?:喜欢|偏爱|最爱|偏好)[^,。!?;]{0,10
 export function directParentColor(input: string): PersonClaim | undefined {
   const evidence = normalize(input)
     .replace(/^(?:请|帮我)?记住\s*[:,]?\s*/, '')
-    .replace(/[。!.]+$/, '')
+    .replace(/(?<![。!.])[。!.]+$/, '')
     .trim();
   const mention = evidence.match(parentTitle)?.[0];
   if (!mention) return;
@@ -449,7 +449,7 @@ function routine(evidence: string): TraitClaim | undefined {
 // including evidence, exclusions, duplicate detection and the user's confirmed relationships.
 export function directExtraction(input: string) {
   const evidence = normalize(input)
-    .replace(/[。!.]+$/, '')
+    .replace(/(?<![。!.])[。!.]+$/, '')
     .trim();
   if (!evidence || withheld(evidence)) return;
   const person = directParentColor(evidence) ?? namedPerson(evidence);

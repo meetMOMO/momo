@@ -178,6 +178,8 @@ test('004 · 回应生活小事时去掉自称在场、有亲身经历和编造�
   ).toBe('Maybe start with a book you’ve always wanted to try. Enjoy it.');
   expect(reply('The bread softened as we ate it.')).toBe('Thanks for telling me. I’m listening.');
   expect(reply('那得小心吃东西了。我之前有次吃零食，差点被吓到。', false, 'zh-CN')).toBe('那得小心吃东西了。');
+  for (const invented of ['我刚看到一只猫。', '我刚刚看到一只猫。', '我刚才也路过那里。', '我昨天刚刚去过。'])
+    expect(reply(`那挺好的。${invented}`, false, 'zh-CN'), invented).toBe('那挺好的。');
   // With earlier turns or saved facts, “you mentioned” can be true.
   const recall = '你之前提过喜欢摄影，这次也可以拍一张。';
   expect(reply(recall, true, 'zh-CN')).toBe(recall);
@@ -187,6 +189,12 @@ test('004 · 回应生活小事时去掉自称在场、有亲身经历和编造�
     'I’m glad you fixed the door.'
   ])
     expect(reply(draft), draft).toBe(draft);
-  for (const draft of ['哇，薄荷长高了呢！', '我看到你说今天很累，早点休息吧。', '听起来你今天很开心。'])
+  for (const draft of [
+    '哇，薄荷长高了呢！',
+    '我看到你说今天很累，早点休息吧。',
+    '我刚刚看到你说累了。',
+    '我刚刚在想你的话。',
+    '听起来你今天很开心。'
+  ])
     expect(reply(draft, false, 'zh-CN'), draft).toBe(draft);
 });

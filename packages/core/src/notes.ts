@@ -324,7 +324,10 @@ function asked(input: string, withheld = false): NoteRequest | undefined {
           if (recall[1]) own = inside(recall[1]);
         } else if (tail && /[你您请帮替]|麻烦|拜托|给我/.test(tail[2]!)) {
           polite = true;
-          own = { start: c.start, end: c.start + tail[1]!.replace(/(?:哈{2,}|这个|这条|这件事|这事儿?)+$/, '').length };
+          own = {
+            start: c.start,
+            end: c.start + tail[1]!.replace(/(?:哈{2,}(?!哈)|这个|这条|这件事|这事儿?)+$/, '').length
+          };
         } else continue;
       }
       // “我闺蜜跟我说 记住 …” is somebody else asking.
