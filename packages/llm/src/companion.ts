@@ -403,8 +403,8 @@ function shapeDraft(prompt: Prompt, original: string) {
       ? [messages.en.listen, 'Go on, I’m here.', 'I hear you.', 'There’s no rush.']
       : [messages['zh-CN'].listen, '嗯，你接着说。', '我听到了。', '不着急，我在这儿。'];
     // Without its question, a draft for somebody who sounds low is often just their own words. Say that somebody is there.
-    const own = (text: string) => key(text).replace(/^(?:嗯|哦|好的?|okay|oh|mm)+|[啊呀哦呢]+$/g, '');
-    const echo = statement && hearsOut(prompt.mood, prompt.input) && key(prompt.input).includes(own(statement));
+    const own = (text: string) => key(text).replace(/[嗯哦啊呀呢]|好的?|okay|oh|mm/g, '');
+    const echo = statement && hearsOut(prompt.mood, prompt.input) && own(prompt.input).includes(own(statement));
     const first = echo ? replies.map(text => statement + (en ? ' ' : '') + text.replace(/^嗯，/, '')) : [statement];
     return [...first, ...replies].find(text => text && !recent.has(key(text))) ?? messages[language].listen;
   }
