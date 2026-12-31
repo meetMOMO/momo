@@ -35,6 +35,7 @@ import {
   type ReviewReason,
   type Watch
 } from '@meetmomo/momo-core';
+import type { VoiceMood } from '@meetmomo/momo-contract';
 import type { Provider, Report } from './provider.js';
 
 export type Message = { role: 'system' | 'user' | 'assistant'; content: string };
@@ -152,6 +153,21 @@ function productAnswer(prompt: Prompt, draft: string) {
 // the message was stored either, so the draft may still not promise to remember it.
 const noteFor = ({ memoryNote, input }: Prompt) =>
   withheldNote(input) ? 'withheld' : memoryNote && inDistress(input) ? 'sensitive' : memoryNote;
+// MOMO-US-021. How the user sounded, for this turn only. The words were not typed, so a flat “没事” can mean the opposite.
+const sounds: Record<Exclude<VoiceMood, 'neutral'>, Record<'zh-CN' | 'en', string>> = {
+  happy: { 'zh-CN': '心情不错', en: 'cheerful' },
+  sad: { 'zh-CN': '有些低落', en: 'a little down' },
+  angry: { 'zh-CN': '有些生气或烦躁', en: 'annoyed or angry' },
+  fearful: { 'zh-CN': '有些紧张或害怕', en: 'nervous or afraid' },
+  disgusted: { 'zh-CN': '有些反感', en: 'put off by something' },
+  surprised: { 'zh-CN': '有些惊讶', en: 'surprised' }
+};
+const moodRule = (mood: Exclude<VoiceMood, 'neutral'>, language: 'zh-CN' | 'en') => {
+  const troubled = mood !== 'happy' && mood !== 'surprised';
+  return language === 'en'
+    ? `The user said this message aloud and sounded ${sounds[mood].en}. That is a guess from the voice and can be wrong, so their words come first. ${troubled ? 'If they did not say what is wrong, do not agree that all is well. Let them know in one short sentence that you will listen whenever they want to talk, without asking why.' : 'Let your wording and pace fit it.'} Do not announce what you heard or tell the user how they feel. Only if they ask, say what you noticed and that it may be wrong.`
+    : `用户这句话是说出来的，声音听起来${sounds[mood]['zh-CN']}。这是从声音猜的，可能不准，以用户说的话为准。${troubled ? '用户没说出了什么事时，不要附和说「这样挺好」，用一句短话让对方知道想说的时候你会听，不追问原因。' : '措辞和节奏照顾到这一点就好。'}不要主动说你听出了什么，也不要替用户断定心情。用户直接问起时，可以说你的感觉，并说明不一定准。`;
+};
 // Every provider sends the same rules and shapes drafts the same way.
 export function conversation(prompt: Prompt): Message[] {
   const agent = prompt.agent ?? defaultAgent;
@@ -275,6 +291,7 @@ export function conversation(prompt: Prompt): Message[] {
   // MOMO-US-114: what is and is not kept, stated for this turn only.
   const memoryNote = noteFor(prompt);
   if (memoryNote) guidance.push(memoryNoteRule(memoryNote, english ? 'en' : 'zh-CN'));
+  if (prompt.mood && prompt.mood !== 'neutral') guidance.push(moodRule(prompt.mood, english ? 'en' : 'zh-CN'));
   if (prompt.productChoices) guidance.push(productRule(prompt.productChoices, english));
   const messages: Message[] = [{ role: 'system', content: guidance.join('\n') }];
   for (const turn of prompt.history ?? [])

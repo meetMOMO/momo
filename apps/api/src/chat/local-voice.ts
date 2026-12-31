@@ -1,4 +1,4 @@
-import type { SpeakerModel } from '@meetmomo/momo-contract';
+import type { SpeakerModel, Transcript } from '@meetmomo/momo-contract';
 import { finishAttempt, reserve } from '@meetmomo/momo-database';
 import type { Engine } from './engine.js';
 import { engineOf } from './places.js';
@@ -103,9 +103,9 @@ export async function transcribe(base: Engine, session: Session, request: Reques
   const own = engine.transcribe;
   const outside = engine.externalTranscription;
   if (!own && !outside) throw new Denied(404);
-  return processPcm(engine, session, request, async (pcm, signal) => ({
-    text: own ? await own(pcm, signal) : await transcribeOutside(engine, session, outside!, pcm, signal)
-  }));
+  return processPcm(engine, session, request, async (pcm, signal) =>
+    own ? { text: await own(pcm, signal) } : transcribeOutside(engine, session, outside!, pcm, signal)
+  );
 }
 
 // Every recording that leaves is written down first: it counts toward the day's limit, and a deletion names who got it.
@@ -115,7 +115,7 @@ async function transcribeOutside(
   outside: NonNullable<Engine['externalTranscription']>,
   pcm: Uint8Array<ArrayBuffer>,
   signal: AbortSignal
-) {
+): Promise<Transcript> {
   const attempt = await authorized(engine.db, session, (tx, account) =>
     reserve(
       tx,
@@ -132,10 +132,10 @@ async function transcribeOutside(
     logger.warn('transcription_refused', { reason: attempt });
     throw new Denied(429);
   }
-  const { outcome, text, tokens } = await outside.transcribe(pcm, signal);
+  const { outcome, text, mood, tokens } = await outside.transcribe(pcm, signal);
   await finishAttempt(engine.db, attempt, outcome, tokens);
   if (text === undefined) throw new Denied(503);
-  return text;
+  return { text, ...(mood && { mood }) };
 }
 
 // Who hears a recording. Whoever records names it first, and an agreement with one is none with another.
@@ -149,7 +149,7 @@ export async function hear(
   samples: Float32Array<ArrayBuffer>,
   until: AbortSignal,
   agreed?: string
-) {
+): Promise<Transcript> {
   const pcm = new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength);
   try {
     const engine = await engineOf(base, session.user);
@@ -160,13 +160,16 @@ export async function hear(
     const signal = AbortSignal.any([until, AbortSignal.timeout(30_000)]);
     await authorized(engine.db, session, async () => {}, 'share');
     signal.throwIfAborted();
-    return (own ? await own(pcm, signal) : await transcribeOutside(engine, session, outside!, pcm, signal)).trim();
+    const heard = own
+      ? { text: await own(pcm, signal) }
+      : await transcribeOutside(engine, session, outside!, pcm, signal);
+    return { ...heard, text: heard.text.trim() };
   } finally {
     samples.fill(0);
   }
 }
 
-type PcmProcessor = (pcm: Uint8Array<ArrayBuffer>, signal: AbortSignal) => Promise<{ text: string } | SpeakerResult>;
+type PcmProcessor = (pcm: Uint8Array<ArrayBuffer>, signal: AbortSignal) => Promise<Transcript | SpeakerResult>;
 
 async function processPcm(
   engine: Engine,
@@ -196,7 +199,7 @@ async function processPcm(
   signal.addEventListener('abort', cancelRead, { once: true });
   const chunks: Uint8Array[] = [];
   let pcm: Buffer<ArrayBuffer> | undefined;
-  let result: { text: string } | SpeakerResult | undefined;
+  let result: Transcript | SpeakerResult | undefined;
   try {
     signal.throwIfAborted();
     let size = 0;

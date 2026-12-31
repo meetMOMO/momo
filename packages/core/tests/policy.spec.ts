@@ -22,6 +22,7 @@ import {
   type Vad,
   type ScreenFault
 } from '../dist/index.js';
+import type { VoiceMood } from '@meetmomo/momo-contract';
 
 test('003.1 · fixed-time VAD decays around the baseline, clips events and saturates', () => {
   const prior: Vad = [0.95, -0.95, 0.75];
@@ -47,6 +48,28 @@ test('005 · 延续情绪不覆盖当轮请求和转折', () => {
   expect(localReply('没那么难过了', 'gentle').tone).toBe('warm');
   expect(localReply('开心但有点舍不得', 'bright').mode).toBe('mixed');
   expect(localReply('我接着说', 'gentle')).toEqual({ tone: 'gentle', mode: 'chat' });
+});
+
+test('021 · 话里看不出心情时按声音调整，话里说了就以话为准', () => {
+  const reply = (input: string, voice?: VoiceMood, mood = 'warm') => localReply(input, mood, [], voice);
+  for (const voice of ['sad', 'angry', 'fearful', 'disgusted'] as const) {
+    expect(reply('没事', voice)).toEqual({ tone: 'gentle', mode: 'chat', mood: voice });
+    // 激动的声音容易被听成生气，喜讯不能因此变成安慰。
+    expect(reply('我升职了', voice)).toEqual({ tone: 'bright', mode: 'chat' });
+    expect(reply('没那么难过了', voice)).toEqual({ tone: 'warm', mode: 'chat' });
+    // 别人的难过不算到用户头上。
+    expect(reply('朋友很难过', voice)).toEqual({ tone: 'warm', mode: 'chat' });
+    expect(reply('3加5等于几', voice)).toEqual({ tone: 'warm', mode: 'chat' });
+  }
+  expect(reply('我很难过', 'angry')).toEqual({ tone: 'gentle', mode: 'chat', mood: 'angry' });
+  expect(reply('我到家了', 'happy')).toEqual({ tone: 'bright', mode: 'chat', mood: 'happy' });
+  expect(reply('我到家了', 'happy', 'gentle').tone).toBe('warm');
+  expect(reply('我很难过', 'happy')).toEqual({ tone: 'gentle', mode: 'chat' });
+  expect(reply('我到家了', 'surprised')).toEqual({ tone: 'warm', mode: 'chat', mood: 'surprised' });
+  for (const voice of ['neutral', undefined] as const) expect(reply('我到家了', voice)).toEqual(reply('我到家了'));
+  // 要求只听时，语气不会因为声音轻快而变。
+  expect(reply('先听我说', 'happy')).toMatchObject({ tone: 'gentle', mode: 'listen' });
+  expect(reply('给我一个建议', 'sad')).toEqual({ tone: 'gentle', mode: 'advice', mood: 'sad' });
 });
 
 test('005.6 · 先听我说只在连续诉说时延续，明确邀请立即生效', () => {

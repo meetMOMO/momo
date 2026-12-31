@@ -5,7 +5,7 @@ import { forBuild, type Wording } from './server-build';
 import type { UiLanguage } from './i18n';
 import type { CaptureProblem } from './voice-detector';
 import { speakerDimensions, usableSpeakerAudio, type SpeakerVerifier } from './speaker-verification';
-import type { SpeakerModel } from '@meetmomo/momo-contract';
+import type { SpeakerModel, Transcript } from '@meetmomo/momo-contract';
 
 const table = {
   'zh-CN': {
@@ -100,7 +100,7 @@ type Problem =
   | 'speakerAmbiguous';
 type VoiceMode = 'call' | 'record';
 export type StopVoice = (reason?: 'offline') => void;
-export type VoiceSubmit = (text: string, recording: Blob, signal: AbortSignal) => Promise<void>;
+export type VoiceSubmit = (spoken: Transcript, recording: Blob, signal: AbortSignal) => Promise<void>;
 export async function localSpeakerEmbedding(samples: Float32Array, model: SpeakerModel, signal: AbortSignal) {
   if (!['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname)) throw new Error('Local verification only');
   signal.throwIfAborted();
@@ -129,8 +129,8 @@ export async function localSpeakerEmbedding(samples: Float32Array, model: Speake
   return vector;
 }
 
-async function transcribe(samples: Float32Array, signal: AbortSignal) {
-  if (!samples.length) return '';
+async function transcribe(samples: Float32Array, signal: AbortSignal): Promise<Transcript> {
+  if (!samples.length) return { text: '' };
   const result = await fetch(`${chatApi}/transcribe`, {
     method: 'POST',
     cache: 'no-store',
@@ -142,9 +142,9 @@ async function transcribe(samples: Float32Array, signal: AbortSignal) {
   });
   if (result.status === 504) throw new DOMException('', 'TimeoutError');
   if (!result.ok) throw new Error();
-  const { text } = await result.json();
+  const { text, mood } = (await result.json()) as Transcript;
   if (typeof text !== 'string') throw new Error();
-  return text.trim();
+  return { text: text.trim(), ...(mood && { mood }) };
 }
 
 function wav(samples: Float32Array) {
@@ -349,7 +349,7 @@ export function VoiceInput({
         if (verified) {
           if (!speakerModel || !verified.enrolled || !verified.enabled || verified.embeddingModel !== speakerModel) {
             fail('speakerFailure');
-            return '';
+            return undefined;
           }
           const audio = playback.current;
           // Exclude segments overlapping Momo's own audio, including the detector's end-of-speech delay.
@@ -359,7 +359,7 @@ export function VoiceInput({
             performance.now() - audio.lastEnd < samples.length / 16 + 864
           ) {
             setProblem('speakerAmbiguous');
-            return '';
+            return undefined;
           }
           const revision = verified.identityRevision;
           try {
@@ -377,34 +377,34 @@ export function VoiceInput({
             actions.current.onSpeakerChanged?.();
             if (decision.kind !== 'self') {
               setProblem(decision.kind === 'ambiguous' ? 'speakerAmbiguous' : 'speakerRejected');
-              return '';
+              return undefined;
             }
             setProblem(undefined);
             setStatus('transcribing');
           } catch (error) {
             fail(error instanceof DOMException && error.name === 'TimeoutError' ? 'speakerTimeout' : 'speakerFailure');
-            return '';
+            return undefined;
           }
         }
         signal.throwIfAborted();
-        const value = await transcribe(samples, signal);
-        if (value.length > 2000) fail('overflow');
-        return value;
+        const spoken = await transcribe(samples, signal);
+        if (spoken.text.length > 2000) fail('overflow');
+        return spoken;
       })().catch(error => {
         fail(error?.name === 'TimeoutError' ? 'timeout' : 'failed');
-        return '';
+        return undefined;
       });
       queue = queue
         .then(async () => {
-          const value = await result;
+          const spoken = await result;
           if (signal.aborted) return;
-          if (value) {
+          if (spoken?.text) {
             if (manual) setStatus('sending');
-            await actions.current.submit(value, wav(samples), signal);
+            await actions.current.submit(spoken, wav(samples), signal);
           }
           if (signal.aborted) return;
           pending--;
-          if (manual) stop(value ? undefined : 'empty');
+          if (manual) stop(spoken?.text ? undefined : 'empty');
           else if (!pending) setStatus('calling');
         })
         .catch(() => {

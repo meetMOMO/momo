@@ -1983,6 +1983,19 @@
                     "type": "string",
                     "format": "uuid"
                   },
+                  "mood": {
+                    "description": "说话时的情绪，原样带回 /transcribe 给的 mood。只用于这一次回复，不保存",
+                    "type": "string",
+                    "enum": [
+                      "neutral",
+                      "happy",
+                      "sad",
+                      "angry",
+                      "fearful",
+                      "disgusted",
+                      "surprised"
+                    ]
+                  },
                   "input": {
                     "type": "string",
                     "minLength": 1,
@@ -3613,6 +3626,19 @@
                   "properties": {
                     "text": {
                       "type": "string"
+                    },
+                    "mood": {
+                      "description": "听起来的情绪，是识别服务的猜测。服务不提供时没有这一项。发送这句话时原样带上",
+                      "type": "string",
+                      "enum": [
+                        "neutral",
+                        "happy",
+                        "sad",
+                        "angry",
+                        "fearful",
+                        "disgusted",
+                        "surprised"
+                      ]
                     }
                   },
                   "required": [

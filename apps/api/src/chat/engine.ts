@@ -122,6 +122,7 @@ import {
 } from './store.js';
 import { productChoices, productReply, type ProductSetup } from '@meetmomo/momo-wording';
 import { assignment } from '@meetmomo/momo-admission';
+import type { VoiceMood } from '@meetmomo/momo-contract';
 import type { Oncall } from './escalation.js';
 import { defaultAgent, localPersona, type AgentRow } from './agent.js';
 import { defaultCompanionFavoriteColor } from '@meetmomo/momo-core';
@@ -144,6 +145,9 @@ export interface Engine {
   speakerModel?: import('@meetmomo/momo-contract').SpeakerModel;
   speakerEmbedding?: import('./local-voice.js').SpeakerEmbedding;
   commitListeners: Map<string, Set<() => void>>;
+  // How a spoken message sounded, by turn, until it is answered (MOMO-US-021). Never written down: after a restart the
+  // reply goes by the words alone.
+  moods: Map<string, VoiceMood>;
   transcribe?: import('./local-voice.js').Transcribe;
   // Recordings go to an outside service instead (D-23). Never together with transcribe.
   externalTranscription?: import('@meetmomo/momo-llm').ExternalTranscription;
@@ -212,6 +216,7 @@ export function createEngine(db: Database, provider: Provider, admit: Engine['ad
     admit,
     provider,
     commitListeners: new Map(),
+    moods: new Map(),
     channels: { greeting: false, speech: false },
     clock: () => new Date(),
     budget: syntheticBudget,
@@ -221,6 +226,12 @@ export function createEngine(db: Database, provider: Provider, admit: Engine['ad
     recallTimeoutMs: 1000,
     recheckMs: 250
   };
+}
+// A message that is never answered must not leave its mood behind.
+const moodMs = 10 * 60_000;
+export function keepMood({ moods }: Engine, turn: string, mood: VoiceMood) {
+  moods.set(turn, mood);
+  setTimeout(() => moods.delete(turn), moodMs).unref();
 }
 // Each step goes to its own receiver, and the ledger, recovery and wording follow the receiver of that step.
 export const safetyOf = (engine: Engine) => engine.safety ?? engine.provider;
@@ -980,7 +991,9 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     memory.sources.push(...found.sources);
   }
   const aboutNotes = namedNotes || memory.keys.some(key => key.startsWith('note:'));
-  const ruled = personal ? localReply(t.input, tone, history?.controlInputs ?? history?.inputs) : { tone };
+  const { mood: sounded, ...ruled } = personal
+    ? localReply(t.input, tone, history?.controlInputs ?? history?.inputs, engine.moods.get(t.id))
+    : { tone, mood: undefined };
   // Accepted rules first, then the optional model. The label shapes only this reply. A listening request still
   // in force (MOMO-US-005) is an accepted rule: the turn is `vent` without asking the model.
   const listening = 'mode' in ruled && ruled.mode === 'listen' && !ruleIntent(t.input);
@@ -1026,6 +1039,9 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       : 'mode' in ruled && ruled.mode === 'chat' && intent.source === 'model' && intent.label === 'advice'
         ? { ...ruled, mode: 'advice' as const }
         : ruled;
+  // MOMO-US-021: a plain question gets a plain answer, and whoever wants to be heard is not cheered on.
+  const cheering = sounded === 'happy' && 'mode' in expression && expression.mode === 'listen';
+  const mood = intent.label === 'task' || cheering ? undefined : sounded;
   // An invitation allows one question. A confirmed habit, or this turn's own request, allows none.
   const questions = invited
     ? ('one' as const)
@@ -1072,6 +1088,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
   const prompt = {
     persona,
     ...expression,
+    ...(mood ? { mood } : {}),
     input: t.input,
     context: memory.context,
     // Previous replies may repeat a personal fact even when this turn has no retrieved context.
@@ -1252,6 +1269,7 @@ async function commit(engine: Engine, t: Turn, candidate: Candidate, timings: Ti
     }
   });
   // Only after the transaction succeeds. Events still read the authorized revision from storage.
+  engine.moods.delete(t.id);
   engine.commitListeners.get(`${t.user_id}/${t.conversation_id}`)?.forEach(wake => wake());
 }
 

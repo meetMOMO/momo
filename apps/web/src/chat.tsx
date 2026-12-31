@@ -71,7 +71,8 @@ import type {
   OnboardingHintResult,
   PendingReview,
   Reply,
-  SpeakerModel
+  SpeakerModel,
+  Transcript
 } from '@meetmomo/momo-contract';
 
 function Login({
@@ -722,7 +723,7 @@ function Transcript({
     if (next !== saved) saveDraft(next);
   }, [history, saved, sending, restoring, saveDraft]);
   const canSend = agreed && !sending && !!draft.trim() && (!hasModelStatus || model?.state === 'ready');
-  function postTurn(message: ReturnType<typeof messageForDraft>, signal?: AbortSignal) {
+  function postTurn(message: ReturnType<typeof messageForDraft> & Pick<Transcript, 'mood'>, signal?: AbortSignal) {
     const body = {
       ...message,
       ...(model?.provider === 'openai' ? { externalModel: model.model } : {}),
@@ -762,7 +763,7 @@ function Transcript({
     recordings.current.delete(client);
     refreshRecordings(value => value + 1);
   }
-  async function submitVoice(text: string, recording: Blob, recordingSignal: AbortSignal) {
+  async function submitVoice({ text, mood }: Transcript, recording: Blob, recordingSignal: AbortSignal) {
     // A dispatched turn survives mute and hangup. Never turn a lost acknowledgement into a draft or a retry.
     const message = messageForDraft({ text });
     rememberRecording(message.client_message_id, recording);
@@ -772,7 +773,7 @@ function Transcript({
     try {
       const timeout = AbortSignal.timeout(30000);
       const requestSignal = signal ? AbortSignal.any([timeout, signal]) : timeout;
-      await postTurn(message, requestSignal);
+      await postTurn({ ...message, ...(mood && { mood }) }, requestSignal);
       spoke(message.client_message_id);
     } catch (error) {
       forgetRecording(message.client_message_id);

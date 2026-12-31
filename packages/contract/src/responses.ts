@@ -10,6 +10,7 @@ import {
   outsideVoice,
   relationTypes,
   traitCategories,
+  voiceMoods,
   voiceServices
 } from './index.js';
 
@@ -197,7 +198,13 @@ export const speechTicket = z.object({
   config: z.string().optional(),
   committedAt: z.number().optional()
 });
-export const transcript = z.object({ text: z.string() });
+export const transcript = z.object({
+  text: z.string(),
+  mood: z
+    .enum(voiceMoods)
+    .optional()
+    .meta({ description: '听起来的情绪，是识别服务的猜测。服务不提供时没有这一项。发送这句话时原样带上' })
+});
 export const voice = z.object({
   id: outsideVoice,
   name: z.string(),

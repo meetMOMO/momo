@@ -133,6 +133,26 @@ test('304 · 电话图标启动连续对话，多个片段分别直接发送，�
   await released(page);
 });
 
+test('021 · 听起来的情绪只跟着说出来的那句发出，识别服务没给就不带，打字也不带', async ({ page }) => {
+  const state = await setup(page);
+  const heard = [{ text: '没事', mood: 'sad' }, { text: '我到家了' }];
+  state.transcribe = async index => ({ json: heard[index - 1]! });
+  await button(page, '连续对话').click();
+  await expect.poll(() => active(page)).toBe('live');
+  for (const count of [1, 2]) {
+    await signal(page, 'segment');
+    await expect.poll(() => state.posts.length).toBe(count);
+  }
+  await draft(page).fill('打字消息');
+  await button(page, '发送').click();
+  await expect.poll(() => state.posts.length).toBe(3);
+  expect(state.posts.map(({ input, mood }) => [input, mood])).toEqual([
+    ['没事', 'sad'],
+    ['我到家了', undefined],
+    ['打字消息', undefined]
+  ]);
+});
+
 test('015.4 · 连续对话里说「不聊了」，收到告别后自己停止收音，不再转写后面的声音', async ({ page }) => {
   const state = await setup(page);
   await start(page);

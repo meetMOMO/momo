@@ -79,6 +79,36 @@ test('605.1 · 照文档里的程序就能接通、说话、听到回答，编�
   for (const { type, message } of told.slice(2, 8)) assert.equal(message, heard.message, type);
 });
 
+test('021 · 通话里听起来的情绪也用在这一次回复上，不发给手机', async t => {
+  const prompts: { input: string; tone: string; mood?: string }[] = [];
+  const lab = await deviceLab(t, {
+    prepare(engine) {
+      engine.provider.generate = async prompt => {
+        prompts.push(prompt);
+        return '我在听。';
+      };
+      engine.transcribe = undefined;
+      engine.externalTranscription = {
+        service: 'aliyun',
+        config: 'aliyun/test',
+        transcribe: async () => ({ outcome: 'success', text: '没事', mood: 'fearful' })
+      };
+      engine.budget = { ...engine.budget, features: { ...engine.budget.features, transcription: 1_000_000 } };
+    }
+  });
+  const { phone } = await lab.account();
+  const app = new PhoneCall(lab.origin, (await phone()).headers);
+  assert.equal((await app.start({ receiver: 'aliyun' })).type, 'ready');
+  const from = app.press(babble(400));
+  assert.equal((await app.until(is('reply'), from)).text, '我在听。');
+  assert.deepEqual(
+    prompts.map(({ input, tone, mood }) => [input, tone, mood]),
+    [['没事', 'gentle', 'fearful']]
+  );
+  assert.ok(!JSON.stringify(app.told).includes('fearful'));
+  assert.equal(lab.engine.moods.size, 0);
+});
+
 test('605.2 · 同样的 100 句，小智和手机听到、存下、播放的都一样', { timeout: 300_000 }, async t => {
   const { folder } = await recordings(t, noticeTexts('CN', line, false));
   const lab = await deviceLab(t, {

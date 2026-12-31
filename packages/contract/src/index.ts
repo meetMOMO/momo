@@ -129,8 +129,16 @@ export const deviceSettings = z.strictObject({
   remember: z.boolean().optional(),
   receiver: z.string().min(1).max(64).optional()
 });
+// How somebody sounded while speaking, as the service that writes down recordings names it (MOMO-US-021). A guess.
+export const voiceMoods = ['neutral', 'happy', 'sad', 'angry', 'fearful', 'disgusted', 'surprised'] as const;
+export type VoiceMood = (typeof voiceMoods)[number];
 export const messageRequest = z.strictObject({
   client_message_id: uuid,
+  // Only for a message that was spoken: what /transcribe said about it. It shapes this one reply and is not stored.
+  mood: z
+    .enum(voiceMoods)
+    .optional()
+    .meta({ description: '说话时的情绪，原样带回 /transcribe 给的 mood。只用于这一次回复，不保存' }),
   externalModel: z.string().min(1).max(128).optional(),
   // The page can play music under this number, which it makes up when it is opened (MOMO-US-702).
   player: uuid.optional(),

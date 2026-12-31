@@ -1,7 +1,7 @@
 import { replyLanguage } from '@meetmomo/momo-core';
 import { agreedNotice, sql } from '@meetmomo/momo-database';
-import { signupNoticeVersion } from '@meetmomo/momo-contract';
-import { requireAdmission, screenInput, type Engine } from './engine.js';
+import { signupNoticeVersion, type VoiceMood } from '@meetmomo/momo-contract';
+import { keepMood, requireAdmission, screenInput, type Engine } from './engine.js';
 import { engineOf } from './places.js';
 import { chosenReader, readsOnce, speechOn } from './speech.js';
 import { authorized, conversation, Denied, haltedBy, Refused, register, type Limits, type Session } from './store.js';
@@ -14,8 +14,14 @@ export async function submitTurn(
   id: string,
   clientId: string,
   input: string,
-  // `player`: who makes the sound when this asks for music (MOMO-US-702).
-  options: { externalModel?: string; unknownModel?: boolean; limits?: Limits; player?: string } = {}
+  // `player`: who makes the sound when this asks for music (MOMO-US-702). `mood`: how it sounded, if it was spoken.
+  options: {
+    externalModel?: string;
+    unknownModel?: boolean;
+    limits?: Limits;
+    player?: string;
+    mood?: VoiceMood;
+  } = {}
 ): Promise<{ id: string; state: string }> {
   const engine = await engineOf(base, s.user);
   const db = engine.db;
@@ -74,6 +80,8 @@ export async function submitTurn(
       options.limits,
       engine.hosted
     );
+    // Before this is stored for good, so that nobody can start on the reply without it.
+    if (options.mood && !registered && turn.state === 'queued') keepMood(engine, turn.id, options.mood);
     // Whoever needs help, or gets no replies now, gets no music either. The same message again does nothing new.
     // `closed`: nobody writes replies for this region (MOMO-US-414).
     const silent = engine.closed || registered || turn.state !== 'queued';

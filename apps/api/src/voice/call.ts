@@ -1,7 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { endsCall } from '@meetmomo/momo-core';
 import { sql, type Transaction } from '@meetmomo/momo-database';
-import type { Kind } from '@meetmomo/momo-contract';
+import type { Kind, Transcript, VoiceMood } from '@meetmomo/momo-contract';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
 import { requireAdmission, type Engine } from '../chat/engine.js';
 import { sharesNotices } from '../chat/places.js';
@@ -282,7 +282,7 @@ function startCall(
     // Heard at once and not only after the answer before it, which may be the one that is to stop.
     const words = hearing.then(() => hear(engine, session, samples, ended.signal, options.agreed ?? undefined));
     hearing = words.then(
-      text => {
+      ({ text }) => {
         if (leaving || !endsCall(text)) return;
         leaving = message;
         if (ordinary) interrupt();
@@ -314,7 +314,7 @@ function startCall(
     if (closing && !waiting) end('hangup');
   }
 
-  async function answer(message: string, words: Promise<string>, said: number) {
+  async function answer(message: string, words: Promise<Transcript>, said: number) {
     if (why) return;
     const times: Record<string, number> = { said };
     let since = performance.now();
@@ -324,9 +324,9 @@ function startCall(
       since = now;
     };
     sink?.state('thinking', message);
-    let text: string;
+    let heard: Transcript;
     try {
-      text = await words;
+      heard = await words;
     } catch (error) {
       if (why || (error instanceof Denied && error.status === 401)) throw error;
       return sink?.problem(
@@ -336,6 +336,7 @@ function startCall(
     }
     if (why) return;
     lap('transcribe');
+    const { text, mood } = heard;
     if (!/[\p{L}\p{N}]/u.test(text)) return sink?.problem('no_speech', message);
     if (text.length > 2000) return sink?.problem('text_too_long', message);
     const shown = sink;
@@ -343,7 +344,7 @@ function startCall(
     // The sentence is stored and looked at before anything else is said. It may be a call for help (MOMO-US-623).
     const last = leaving === message;
     const handled = last ? undefined : await options.command?.(text);
-    const turn = handled ? undefined : await submit(message, text);
+    const turn = handled ? undefined : await submit(message, text, mood);
     // The answer does not depend on it. Whoever is leaving is not kept with it, so it stays due.
     const opening = last ? undefined : await options.opening?.(text).catch(() => undefined);
     if (handled) {
@@ -408,14 +409,15 @@ function startCall(
       return { id, limits };
     });
   }
-  async function submit(message: string, text: string) {
+  async function submit(message: string, text: string, mood?: VoiceMood) {
     for (const last of [false, true]) {
       try {
         const { id, limits } = await place();
         if (why) return;
         const turn = await submitTurn(engine, session, id, message, text, {
           limits,
-          player: options.music?.player
+          player: options.music?.player,
+          mood
         });
         run(session.user);
         return { id: turn.id, conversation: id };

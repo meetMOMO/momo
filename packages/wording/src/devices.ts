@@ -92,7 +92,7 @@ export const devicesCopy: Record<UiLanguage, Copy> = {
       namePlaceholder: '例如：客厅',
       terms: receiver => [
         receiver
-          ? `你说话的录音会发给${receiver}转成文字，不会保存。`
+          ? `你说话的录音会发给${receiver}转成文字，也可能听出你的语气，用来回得更合适。录音和语气都不会保存。`
           : '你说话的录音由 Momo 自己的服务转成文字，不会保存。',
         '它也会录到旁边的人，请先告诉家里人。',
         '它分不清是谁在说话，所以默认不记新的事，也不说你的私事。',
@@ -158,7 +158,7 @@ export const devicesCopy: Record<UiLanguage, Copy> = {
       namePlaceholder: 'For example: Living room',
       terms: receiver => [
         receiver
-          ? `Recordings of what you say go to ${receiver} to be turned into text and are not kept.`
+          ? `Recordings of what you say go to ${receiver} to be turned into text. It may also tell your tone of voice, for a more fitting reply. The recording and the tone are not kept.`
           : 'Momo’s own service turns recordings of what you say into text. They are not kept.',
         'It also picks up people nearby, so please tell the people you live with first.',
         'It cannot tell who is talking. So by default it remembers nothing new and says nothing private about you.',

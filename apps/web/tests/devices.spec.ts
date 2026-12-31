@@ -22,11 +22,19 @@ test('both languages carry the same fields, none empty', () => {
 
 test('the terms name who gets the recordings, bystanders, defaults, spoken notices and adults', () => {
   const zh = devicesCopy['zh-CN'].link.terms('阿里云百炼').join('');
-  for (const part of ['阿里云百炼', '不会保存', '旁边的人', '默认不记', '求助提示', '成年人'])
+  for (const part of ['阿里云百炼', '听出你的语气', '不会保存', '旁边的人', '默认不记', '求助提示', '成年人'])
     expect(zh).toContain(part);
   const en = devicesCopy.en.link.terms('Alibaba Cloud Model Studio').join(' ');
-  for (const part of ['Alibaba Cloud Model Studio', 'not kept', 'people nearby', 'by default', 'Help', 'adults'])
+  for (const part of [
+    'Alibaba Cloud Model Studio',
+    'tone of voice',
+    'not kept',
+    'people nearby',
+    'by default',
+    'Help',
+    'adults'
+  ])
     expect(en).toContain(part);
-  expect(devicesCopy['zh-CN'].link.terms(undefined).join('')).not.toMatch(/发给/);
-  expect(devicesCopy.en.link.terms(undefined).join(' ')).not.toMatch(/go to/);
+  expect(devicesCopy['zh-CN'].link.terms(undefined).join('')).not.toMatch(/发给|语气/);
+  expect(devicesCopy.en.link.terms(undefined).join(' ')).not.toMatch(/go to|tone of voice/);
 });
