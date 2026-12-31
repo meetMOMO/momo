@@ -5,7 +5,7 @@ name: Mobile
 # the machine, so nothing from here can be handed out.
 on:
   pull_request:
-    paths:
+    paths: &paths
       - apps/mobile/**
       - apps/watch/**
       - packages/contract/**
@@ -18,6 +18,7 @@ on:
       - .github/workflows/mobile.yml
   push:
     branches: [main]
+    paths: *paths
   workflow_dispatch:
 
 permissions:
@@ -71,6 +72,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Needs a Mac, so this is the only place that runs them.
+      - run: swift test --package-path apps/watch/Core
       - uses: ./.github/actions/setup
       - run: pnpm build-packages
       - run: printf 'MOMO_APP_RELEASE=1\nMOMO_APP_SERVER=%s\nMOMO_APP_BUILD=1\n' "$SERVER" > apps/mobile/.env.production.local

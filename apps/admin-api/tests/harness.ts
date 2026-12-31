@@ -44,7 +44,7 @@ export function browser(app: any, prefix: string, header: string) {
         ...(cookie ? { cookie } : {}),
         ...headers
       },
-      body: body === undefined ? undefined : JSON.stringify(body)
+      body: body === undefined || body instanceof Uint8Array ? (body as any) : JSON.stringify(body)
     });
     const set = response.headers.get('set-cookie');
     if (set) cookie = set.split(';')[0];
