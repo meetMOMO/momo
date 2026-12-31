@@ -5,7 +5,7 @@ status: In Review
 priority: Critical
 epic: MOMO-EPIC-011
 created: 2026-12-24
-updated: 2026-12-24
+updated: 2026-12-31
 tags: [device, esp32, xiaozhi, account]
 dependsOn: [MOMO-US-601]
 signoff: [2, 3, 5, 6, 7, 8, 9]
@@ -20,6 +20,8 @@ signoff: [2, 3, 5, 6, 7, 8, 9]
 提供和小智相同的取配置和激活接口。设备用官方固件，配网时在高级设置里填 Momo 的地址。绑定页先做在网页上。
 
 **分两个阶段**，见[决策 D-25](../../decisions.md#d-25-再下一版接入小智设备和手机先做设备)。代码阶段用模拟设备的程序做第 2、3、5、6、7 项。真机阶段做第 1、4、8、9 项，并在真机上重做第 5 至 7 项。
+
+Momo 自己的圆屏还可以[通过蓝牙设置和绑定](MOMO-US-627-display-setup.md)，这时不用填地址。
 
 一台设备只属于一个账号。不推送固件，不支持 MQTT 和 4G 卡板子。成品厂商锁住地址的设备要用户自己先刷官方固件。
 

@@ -28,6 +28,7 @@ const apple = process.env.MOMO_APP_APPLE ? process.env.MOMO_APP_APPLE === '1' : 
 const watch = process.env.MOMO_APP_WATCH !== '0';
 
 const microphone = '和 Momo 通话时用麦克风听你说话。只在通话时使用，挂断就停。';
+const bluetooth = '用蓝牙找到旁边的 Momo 圆屏并设置它。只在你打开「设置圆屏」那一页时使用。';
 
 const config: ExpoConfig = {
   name: release ? 'Momo' : 'Momo 开发版',
@@ -51,11 +52,16 @@ const config: ExpoConfig = {
     usesAppleSignIn: apple,
     infoPlist: {
       NSMicrophoneUsageDescription: microphone,
+      // For the round display (MOMO-US-627). There is no background mode for it: in the background it ends.
+      NSBluetoothAlwaysUsageDescription: bluetooth,
       UIBackgroundModes: ['audio'],
       CFBundleAllowMixedLocalizations: true,
       CFBundleDevelopmentRegion: 'zh-Hans',
       CFBundleLocalizations: ['zh-Hans', 'en'],
-      // Only what iOS itself brings: https and the keychain.
+      // Besides what iOS itself brings (https and the keychain), packages/display has published algorithms of its own: P-256,
+      // HKDF, HMAC and AES-GCM. They prove who is who and protect the Wi-Fi password on its way to the user's own round
+      // display. Whether that needs a declaration is for the owner to confirm before a public release, see
+      // docs/mobile-app.md.
       ITSAppUsesNonExemptEncryption: false,
       NSAppTransportSecurity: { NSAllowsArbitraryLoads: false, NSAllowsLocalNetworking: !release }
     },
@@ -85,6 +91,8 @@ const config: ExpoConfig = {
     // Tokens and drafts never leave this phone.
     allowBackup: false,
     adaptiveIcon: { foregroundImage: './assets/icon-front.png', backgroundColor: '#fff4ec' },
+    // What Bluetooth needs is only in the manifest of modules/bluetooth. This list cannot say that a permission ends with
+    // Android 11, or that a search is never used for the location.
     permissions: ['android.permission.RECORD_AUDIO'],
     blockedPermissions: [
       'android.permission.READ_EXTERNAL_STORAGE',

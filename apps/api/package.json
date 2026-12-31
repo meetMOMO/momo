@@ -9,6 +9,7 @@
     "@meetmomo/momo-contract": "workspace:*",
     "@meetmomo/momo-core": "workspace:*",
     "@meetmomo/momo-database": "workspace:*",
+    "@meetmomo/momo-display": "workspace:*",
     "@meetmomo/momo-llm": "workspace:*",
     "@meetmomo/momo-probe": "workspace:*",
     "@meetmomo/momo-wording": "workspace:*",

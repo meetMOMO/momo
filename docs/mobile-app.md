@@ -2,7 +2,7 @@
 
 [返回技术计划](../README.md) · 对应故事 [611](../requirements/stories/platform/MOMO-US-611-mobile-chat.md)、[612](../requirements/stories/platform/MOMO-US-612-mobile-call.md)、[613](../requirements/stories/platform/MOMO-US-613-mobile-data.md)、[614](../requirements/stories/platform/MOMO-US-614-mobile-release.md)、[615](../requirements/stories/platform/MOMO-US-615-mobile-accounts.md)、[609](../requirements/stories/platform/MOMO-US-609-watch-with-phone.md)
 
-一套代码做出 iPhone 和安卓两个 App，放在 [apps/mobile](../apps/mobile)。界面和逻辑用 Expo 写，只有通话的声音和 Apple Watch 的连接是原生代码，在 [modules](../apps/mobile/modules)。手表 App 装在 iPhone App 里，见[手表 App 说明](watch-app.md)。App 只连一台服务器，走 [/api/v1](../packages/contract/openapi.json)。
+一套代码做出 iPhone 和安卓两个 App，放在 [apps/mobile](../apps/mobile)。界面和逻辑用 Expo 写，原生代码只有三处：通话的声音在 [modules/voice](../apps/mobile/modules/voice)，设置圆屏用的蓝牙在 [modules/bluetooth](../apps/mobile/modules/bluetooth)，Apple Watch 的连接在 [modules/watch](../apps/mobile/modules/watch)。手表 App 装在 iPhone App 里，见[手表 App 说明](watch-app.md)。App 只连一台服务器，走 [/api/v1](../packages/contract/openapi.json)。
 
 原生工程由 `app.config.ts` 生成，不进仓库，也不要手改。
 
@@ -94,6 +94,21 @@ MOMO_APP_APPLE=1 MOMO_APP_SERVER=http://localhost:4870 pnpm exec expo run:ios
 
 发第一个版本之前，用真的 iPhone 走一遍：注册、退出再登录、全部删除，再到系统设置里看 Momo 已经不在「通过 Apple 登录」的列表里。这几步还没有用真的 Apple 试过。
 
+## 用蓝牙设置圆屏
+
+在「设置 › 设备与登录 › 用蓝牙设置圆屏」里。原生代码只管搜索、连接和收发字节，怎么配对、怎么加密都在 [packages/display](../packages/display)，和网页共用。
+
+- **什么时候用蓝牙**：只在这一页打开时用，而且要人点了才搜索、才连接。别处来的 `momo://` 链接最多打开这一页。离开这一页，或者 App 退到后台，搜索和连接都会结束，所以没有要后台权限。
+- **iPhone 的权限**：第一次点「搜索圆屏」时系统才问。
+- **安卓的权限**：安卓 12 起是「附近的设备」，并且声明了不用来定位。安卓 10 和 11 把搜索蓝牙算作位置权限，还要打开系统的定位开关，页面上会先说明。这些旧权限只到安卓 11 为止。它们写在模块自己的 [AndroidManifest.xml](../apps/mobile/modules/bluetooth/android/src/main/AndroidManifest.xml) 里，不要搬进 `app.config.ts`，那里写不了这两条限制。
+- **要用真机试**：模拟器没有蓝牙。发出去之前，用 iPhone、安卓 12 以上和安卓 10 或 11 各走一遍：搜索、输数字、配 Wi-Fi、绑定、装上脸、中途切到后台。这几步还没有在真机上试过。
+
+## 加密算法的申报
+
+App 里有自己带的公开标准算法：P-256、HKDF、HMAC 和 AES-GCM。它们用来确认手机和圆屏的身份，并保护交给圆屏的 Wi-Fi 密码。除此以外只用系统自带的 https 和钥匙串。
+
+`app.config.ts` 里的 `ITSAppUsesNonExemptEncryption` 现在是 `false`，意思是对苹果说：这个 App 没有用需要申报的加密。**这样说是不是还对，这里没有下结论。** 公开发布之前，由账号的持有人对照 App Store Connect 里关于加密的问题核对一遍，需要申报就改成 `true`，再按苹果的要求交材料。
+
 ## 发出去之前检查
 
 ```bash
@@ -101,7 +116,7 @@ node scripts/check-app.mjs Momo.ipa https://momo.example.com
 ANDROID_BUILD_TOOLS=$ANDROID_HOME/build-tools/36.0.0 node scripts/check-app.mjs app-release.apk https://momo.example.com
 ```
 
-它解开安装包，查有没有密钥、测试账号、开发地址、不加密的连接、多出来的系统权限和调试证书，还有 iPhone 包里的手表 App 在不在，编号、版本和服务器对不对得上。有一项不对就不要发。
+它解开安装包，查有没有密钥、测试账号、开发地址、不加密的连接、多出来的系统权限和调试证书，也查安卓的蓝牙搜索有没有声明不用来定位、位置权限是不是到安卓 11 为止，还有 iPhone 包里的手表 App 在不在，编号、版本和服务器对不对得上。有一项不对就不要发。
 
 改到 App 的 PR 会在 GitHub 上[用同样的步骤编译两个安装包](../.github/workflows/mobile.yml)并做这项检查，用的是假地址和临时证书。它能提前发现编译不过和多出来的权限，不能代替对正式安装包的检查。
 
@@ -168,5 +183,8 @@ App 里没有广告、行为统计和第三方的崩溃服务。
 | 通话时的录音           | Momo 的服务器，转文字的服务，不保存  | 把说的话转成文字   |
 | 回复的文字（开了朗读） | 合成声音的外部服务                   | 念出来             |
 | 崩溃位置、机型         | Momo 的服务器                        | 修问题             |
+| 圆屏的编号、给它起的名字（绑定圆屏时） | Momo 的服务器 | 在设备列表里认出它 |
+
+圆屏的 Wi-Fi 密码不在表里：手机用蓝牙加密后直接交给圆屏，不存在手机里，也不发给服务器。附近有哪些蓝牙设备也只在手机上看，不记录，不用来判断位置。
 
 App 自己只连 `MOMO_APP_SERVER` 这一个地址，用 Apple 登录时由系统去连 Apple，外部服务都由服务器去连。实际用了哪几家由服务器的配置决定，在 App 的「设置」里能看到。填表前按当时的配置核对一遍，并抓一次完整使用过程的网络请求对照。

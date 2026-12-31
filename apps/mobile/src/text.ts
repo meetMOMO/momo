@@ -3,6 +3,7 @@ import {
   accessCopy,
   accountWording,
   devicesCopy,
+  displayCopy,
   memoryCopy,
   onboardingText,
   onboardingWording,
@@ -35,6 +36,7 @@ export const memory = memoryCopy[language];
 export const people = peopleCopy[language];
 export const pending = pendingCopy[language];
 export const devices = devicesCopy[language];
+export const display = displayCopy[language];
 const table = onServer(uiWording)[language];
 export const fill = (text: string, values: Record<string, string | number>) =>
   text.replace(/\{(\w+)\}/g, (_, name: string) => String(values[name] ?? `{${name}}`));

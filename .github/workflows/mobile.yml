@@ -9,6 +9,7 @@ on:
       - apps/mobile/**
       - apps/watch/**
       - packages/contract/**
+      - packages/display/**
       - packages/wording/**
       - scripts/check-app.mjs
       - package.json

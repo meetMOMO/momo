@@ -11,6 +11,7 @@ COPY packages/admission/package.json packages/admission/
 COPY packages/contract/package.json packages/contract/
 COPY packages/core/package.json packages/core/
 COPY packages/database/package.json packages/database/
+COPY packages/display/package.json packages/display/
 COPY packages/llm/package.json packages/llm/
 COPY packages/probe/package.json packages/probe/
 COPY packages/wording/package.json packages/wording/

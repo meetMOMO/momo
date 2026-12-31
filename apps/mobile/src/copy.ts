@@ -76,6 +76,9 @@ export type AppCopy = {
   systemSettings: string;
   microphone: { label: string; on: string; off: string; ask: string };
   speech: { label: string; hint: (receiver?: string) => string };
+  // Bluetooth on this phone, for the round display (MOMO-US-627). `oldAndroid`: why the system asks for the location.
+  // `failed`: the system did not search, which Android does after a few searches in a row.
+  display: { unsupported: string; failed: string; oldAndroid: string; location: string };
   deleteAll: string;
   deleted: { title: string; text: string; again: string };
   exportWait: string;
@@ -216,6 +219,12 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
       label: '把回复念出来',
       hint: receiver =>
         receiver ? `打开后，回复的文字会发给 ${receiver} 变成声音。关掉后只显示文字。` : '关掉后只显示文字。'
+    },
+    display: {
+      unsupported: '这台手机不能用蓝牙设置圆屏。',
+      failed: '手机这次没有开始搜索。请等半分钟再搜。',
+      oldAndroid: '在安卓 11 和更早的手机上，系统把搜索蓝牙算作「位置」权限，所以会这样问。Momo 不读取你的位置。',
+      location: '这台手机要先打开系统的定位开关，才搜得到圆屏。Momo 不读取你的位置，设置完可以关掉。'
     },
     deleteAll: phoneNames['zh-CN'].deleteAll,
     deleted: {
@@ -417,6 +426,14 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
         receiver
           ? `When on, the text of replies is sent to ${receiver} to be turned into sound. When off, replies are only shown.`
           : 'When off, replies are only shown.'
+    },
+    display: {
+      unsupported: 'This phone cannot set up a round display over Bluetooth.',
+      failed: 'The phone did not start searching. Wait half a minute and search again.',
+      oldAndroid:
+        'Android 11 and older count a search over Bluetooth as location, so that is what the system asks for. Momo does not read your location.',
+      location:
+        'On this phone, location has to be switched on in the system before a display can be found. Momo does not read your location, and you can switch it off again afterwards.'
     },
     deleteAll: phoneNames.en.deleteAll,
     deleted: {

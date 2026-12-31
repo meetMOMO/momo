@@ -1429,13 +1429,13 @@ div.agent-preference {
   font-size: 14px;
   font-weight: 600;
 }
-:is(.agent-actions, .agent-preference, .voice-picker) .btn.secondary {
+:is(.agent-actions, .agent-preference, .voice-picker, .devices-panel) .btn.secondary {
   color: var(--ink);
   border: 1px solid var(--line);
   background: var(--surface);
   box-shadow: none;
 }
-:is(.agent-actions, .agent-preference, .voice-picker) .btn.secondary:hover {
+:is(.agent-actions, .agent-preference, .voice-picker, .devices-panel) .btn.secondary:hover {
   background: var(--page);
 }
 .agent-actions .btn.primary:hover:not(:disabled) {
@@ -2529,6 +2529,13 @@ div.agent-preference {
   padding-top: 14px;
   border-top: 1px solid var(--line);
 }
+.device-link > .btn {
+  justify-self: start;
+  height: auto;
+  min-height: 40px;
+  padding-block: 8px;
+  text-align: left;
+}
 .device-switch {
   display: flex;
   align-items: flex-start;
@@ -2543,6 +2550,75 @@ div.agent-preference {
 }
 .device-switch small {
   display: block;
+}
+
+/* Setting up a round display over Bluetooth (MOMO-US-627), in the look of the devices behind it. */
+.display-part,
+.display-part form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.display-part:not(:first-child) {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.display-part h4 {
+  margin: 0;
+  font-size: 15px;
+}
+.display-panel :is(h3, h4) {
+  font-weight: 650;
+}
+.display-panel .agent-alert {
+  margin: 0;
+}
+.display-panel [tabindex='-1']:focus {
+  outline: none;
+}
+.display-panel form {
+  grid-template-rows: none;
+}
+.display-panel .btn:disabled {
+  opacity: 0.55;
+}
+.display-panel .agent-field select {
+  font-weight: 400;
+}
+.agent-field .display-digits {
+  font-size: 22px;
+  letter-spacing: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.display-part .agent-preference :is(select, input) {
+  grid-row: 1;
+}
+.display-light {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+.display-light input {
+  width: 100%;
+  accent-color: var(--accent, var(--primary));
+}
+.display-part progress {
+  width: 100%;
+  height: 6px;
+  border: 0;
+  border-radius: 3px;
+  overflow: hidden;
+  appearance: none;
+  background: var(--line);
+}
+.display-part progress::-webkit-progress-bar {
+  background: var(--line);
+}
+.display-part progress::-webkit-progress-value {
+  background: var(--primary);
+}
+.display-part progress::-moz-progress-bar {
+  background: var(--primary);
 }
 
 /* User protection (MOMO-US-013): the standing AI notice, the complaint and exit panel, the rest reminder. */

@@ -1,4 +1,4 @@
-import { createHmac, randomInt } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomInt } from 'node:crypto';
 import { isIP } from 'node:net';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -7,14 +7,24 @@ import { upgradeWebSocket } from '@hono/node-server';
 import { getConnInfo } from '@hono/node-server/conninfo';
 import { replyLanguage } from '@meetmomo/momo-core';
 import { iso, sql, type Transaction } from '@meetmomo/momo-database';
-import type { DeviceBinding, DeviceRecord, Devices, DeviceSettings } from '@meetmomo/momo-contract';
+import type {
+  DeviceBinding,
+  DeviceRecord,
+  Devices,
+  DeviceSettings,
+  DisplayConnection,
+  DisplaySecret,
+  DisplayTicket,
+  DisplayTicketMade
+} from '@meetmomo/momo-contract';
+import { displayId, sessionSecret } from '@meetmomo/momo-display/keys';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
 import { requireAdmission, type Engine } from '../chat/engine.js';
 import { engineOf, sharesNotices } from '../chat/places.js';
 import { hearsWith } from '../chat/local-voice.js';
 import { bearer, deviceSession, deviceToken } from '../chat/logins.js';
 import { loginLimiter } from '../chat/login-limit.js';
-import { authorized, Denied, type Session } from '../chat/store.js';
+import { authorized, Denied, Refused, type Session } from '../chat/store.js';
 import type { CallDesk, Opening } from './call.js';
 import { deviceControls, order } from './controls.js';
 import type { NoticeShelf } from './notices.js';
@@ -33,6 +43,10 @@ const capacity = 2000;
 // A code costs nothing to ask for, so one place cannot take them all.
 const perSource = 20;
 const forever = new Date('9999-12-31T00:00:00Z');
+// Round displays (MOMO-US-627). Somebody who stands in front of one gets a ticket for it over Bluetooth instead.
+const ticketMs = 15 * 60_000;
+const ticketsEach = 5;
+const roundDisplay = 'momo146';
 
 export type DeviceSetup = {
   key: string;
@@ -41,13 +55,24 @@ export type DeviceSetup = {
   // Invented accounts only: the safety checks are off, or a notice cannot be spoken yet (MOMO-US-623).
   trial: boolean;
 };
-type Waiting = { code: string; until: number; from?: string; board: string | null; firmware: string | null };
+type About = { board: string | null; firmware: string | null; display: string | null; from?: string };
+type Waiting = About & { code: string; until: number };
+type Ticket = {
+  session: Session;
+  name: string;
+  receiver: string;
+  until: number;
+  // The device that handed it in, and when linking that one is over.
+  used?: { hardware: string; done: Promise<void> };
+};
 
 const plain = (pattern: RegExp) => z.string().regex(pattern).nullable().catch(null);
 const report = z.object({
   application: z.object({ version: plain(/^[\w.+-]{1,32}$/) }).catch({ version: null }),
-  board: z.object({ type: plain(/^[\w.+-]{1,64}$/) }).catch({ type: null })
+  board: z.object({ type: plain(/^[\w.+-]{1,64}$/) }).catch({ type: null }),
+  ticket: plain(/^[0-9a-f]{64}$/)
 });
+const digestOf = (ticket: string) => createHash('sha256').update(ticket).digest('hex');
 
 export function deviceRoom(engine: Engine, setup: DeviceSetup, shelf: NoticeShelf, now = () => Date.now()) {
   const { db } = engine;
@@ -57,6 +82,10 @@ export function deviceRoom(engine: Engine, setup: DeviceSetup, shelf: NoticeShel
   const waiting = new Map<string, Waiting>();
   const codes = new Map<string, string>();
   const guesses = loginLimiter(now);
+  // Under a digest only: what the display hands in is nowhere to be read here.
+  const tickets = new Map<string, Ticket>();
+  const asked = loginLimiter(now);
+  const secrets = loginLimiter(now, 60);
 
   const identity = (address?: string, client?: string) => {
     if (!address || !/^[0-9a-f]{2}([:-][0-9a-f]{2}){5}$/i.test(address) || !client || !/^[\w-]{8,64}$/.test(client))
@@ -70,7 +99,7 @@ export function deviceRoom(engine: Engine, setup: DeviceSetup, shelf: NoticeShel
     waiting.delete(hardware);
     return entry;
   };
-  function code(hardware: string, about: Pick<Waiting, 'board' | 'firmware' | 'from'>) {
+  function code(hardware: string, about: About) {
     const at = now();
     const known = waiting.get(hardware);
     if (known && known.until > at) return known.code;
@@ -98,6 +127,77 @@ export function deviceRoom(engine: Engine, setup: DeviceSetup, shelf: NoticeShel
     if (!row || row.confirmed || row.age_seconds < tokenSeconds) return row;
     await db.execute(sql`select release_device(${hardware},${tokenSeconds})`);
   }
+  async function add(
+    tx: Transaction,
+    s: Session,
+    hardware: string,
+    { board, firmware, display }: About,
+    { name, receiver }: Pick<DeviceBinding, 'name' | 'receiver'>
+  ) {
+    const id = crypto.randomUUID();
+    await tx.execute(
+      sql`insert into login_sessions(id,user_id,expires,client,name) values (${id},${s.user},${forever},'device',${name})`
+    );
+    await tx.execute(sql`insert into devices(id,user_id,hardware,board,firmware,heard_by,display)
+      values (${id},${s.user},${hardware},${board},${firmware},${receiver},${display})`);
+    return id;
+  }
+  // Links a device whose ticket is good. Any other ticket changes nothing, and the answer does not mention it.
+  // Guessing one is hopeless, so guesses are not counted: that would only hit others at the same address.
+  async function redeem(given: string, hardware: string, about: About, proof?: string) {
+    const ticket = tickets.get(digestOf(given));
+    if (!ticket) return;
+    // The display asks again when an answer is late. Then it waits for the first request and gets the same answer.
+    if (ticket.used) return ticket.used.hardware === hardware ? ticket.used.done : undefined;
+    if (ticket.until <= now()) return;
+    // Set before anything is waited for: of two requests at once only one gets here.
+    ticket.used = { hardware, done: take(ticket, hardware, about, proof) };
+    try {
+      await ticket.used.done;
+    } catch (error) {
+      // An outage, or somebody else was linking the same device. The display may try again.
+      ticket.used = undefined;
+      throw error;
+    }
+  }
+  async function take(ticket: Ticket, hardware: string, about: About, proof?: string) {
+    const { session } = ticket;
+    let free = false;
+    try {
+      requireAdmission(engine, session.user);
+      await authorized(db, session, async tx => {
+        // Whoever read the digits on its screen has the display in front of them, so it leaves the account it was in.
+        const [row] = (
+          await tx.execute<{ free: boolean }>(sql`select free_device(${hardware},${proof ?? null}::uuid) as free`)
+        ).rows;
+        free = !!row?.free;
+        if (free) await add(tx, session, hardware, about, ticket);
+      });
+    } catch (error) {
+      logger.warn('device_ticket_failed', { error: errorCode(error) });
+      // Whoever asked for the ticket is not logged in any more, so it is worth nothing.
+      if (error instanceof Refused || (error instanceof Denied && error.status === 401)) return;
+      throw error;
+    }
+    // Somebody who only knows the addresses of a linked display. It stays where it is.
+    if (!free) return logger.warn('device_ticket_unproven');
+    drop(hardware);
+  }
+  // The login of the token that a device sends along with a ticket.
+  async function proven(authorization?: string) {
+    try {
+      return (await deviceSession(key, bearer(authorization ?? ''))).id;
+    } catch {
+      return;
+    }
+  }
+  // What linking takes, by digits or by ticket.
+  async function mayLink(s: Session, receiver: string) {
+    if (!open) throw new Denied(503);
+    const place = await engineOf(engine, s.user);
+    if (!sharesNotices(place, engine)) throw new Denied(503);
+    if (receiver !== hearsWith(place)) throw new Denied(409);
+  }
 
   return {
     setup,
@@ -111,10 +211,17 @@ export function deviceRoom(engine: Engine, setup: DeviceSetup, shelf: NoticeShel
       return missing;
     },
     // GET or POST <address>: the settings of one device.
-    async settings(address: string | undefined, client: string | undefined, body: unknown, from?: string) {
+    async settings(
+      address: string | undefined,
+      client: string | undefined,
+      body: unknown,
+      { from, authorization }: { from?: string; authorization?: string } = {}
+    ) {
       const hardware = identity(address, client);
-      const { application, board } = report.parse(body ?? {});
-      const about = { firmware: application.version, board: board.type, from };
+      const { application, board, ticket } = report.parse(body ?? {});
+      const display = board.type === roundDisplay ? displayId(address!, client!) : null;
+      const about = { firmware: application.version, board: board.type, display, from };
+      if (ticket) await redeem(ticket, hardware, about, await proven(authorization));
       const device = await bound(hardware);
       const answer = {
         // Momo never sends firmware. The device's own version means that there is nothing newer.
@@ -146,23 +253,14 @@ export function deviceRoom(engine: Engine, setup: DeviceSetup, shelf: NoticeShel
 
     // POST /devices. Every reason a code cannot be used gives the same answer.
     async bind(s: Session, { code, name, receiver }: DeviceBinding): Promise<{ id: string }> {
-      if (!open) throw new Denied(503);
-      const place = await engineOf(engine, s.user);
-      if (!sharesNotices(place, engine)) throw new Denied(503);
-      if (receiver !== hearsWith(place)) throw new Denied(409);
+      await mayLink(s, receiver);
       guesses.take(s.user);
       const hardware = codes.get(code);
       const entry = hardware && drop(hardware);
       if (!hardware || !entry || entry.until <= now()) throw new Denied(404);
-      const id = crypto.randomUUID();
+      let id: string;
       try {
-        await authorized(db, s, async tx => {
-          await tx.execute(
-            sql`insert into login_sessions(id,user_id,expires,client,name) values (${id},${s.user},${forever},'device',${name})`
-          );
-          await tx.execute(sql`insert into devices(id,user_id,hardware,board,firmware,heard_by)
-            values (${id},${s.user},${hardware},${entry.board},${entry.firmware},${receiver})`);
-        });
+        id = await authorized(db, s, tx => add(tx, s, hardware, entry, { name, receiver }));
       } catch (error) {
         logger.warn('device_binding_failed', { error: errorCode(error) });
         throw error instanceof Denied ? error : new Denied(404);
@@ -170,6 +268,48 @@ export function deviceRoom(engine: Engine, setup: DeviceSetup, shelf: NoticeShel
       // Only this one was no guess. Clearing the count would let a device of one's own buy ten more, again and again.
       guesses.release(s.user);
       return { id };
+    },
+    // POST /devices/tickets. The display hands it in as soon as it is online.
+    async ticket(s: Session, { name, receiver }: DisplayTicket): Promise<DisplayTicketMade> {
+      await mayLink(s, receiver);
+      asked.take(s.user);
+      await authorized(db, s, async () => {}, 'share');
+      const mine = [...tickets].filter(([, { session }]) => session.user === s.user);
+      if (mine.length >= ticketsEach) tickets.delete(mine[0]![0]);
+      if (tickets.size >= capacity) throw new Denied(503);
+      const made = randomBytes(32).toString('hex');
+      const digest = digestOf(made);
+      const until = now() + ticketMs;
+      tickets.set(digest, { session: s, name, receiver, until });
+      // It says who wanted to link something, so it does not stay longer than it is good.
+      setTimeout(() => tickets.delete(digest), ticketMs).unref();
+      return { ticket: made, expires: new Date(until).toISOString() };
+    },
+    // POST /devices/:id/secret. Good for one Bluetooth connection: the display works out the same from its token.
+    async secret(s: Session, id: string, { phone, display }: DisplayConnection): Promise<DisplaySecret> {
+      // Also while no new devices are taken: it is theirs already, and this links nothing.
+      secrets.take(s.user);
+      const [device] = await authorized(
+        db,
+        s,
+        async tx =>
+          (
+            await tx.execute<{ display: string | null }>(
+              sql`select display from devices where id=${id} and user_id=${s.user}`
+            )
+          ).rows,
+        'share'
+      );
+      if (!device?.display) throw new Denied(404);
+      return { secret: sessionSecret(await deviceToken(key, s.user, id), device.display, phone, display) };
+    },
+    // What the headers of a device say about it. Its token says whose it is.
+    named(address: string | undefined, client: string | undefined) {
+      try {
+        return { hardware: identity(address, client), display: displayId(address!, client!) };
+      } catch {
+        return;
+      }
     },
     async list(s: Session): Promise<Devices> {
       const place = await engineOf(engine, s.user);
@@ -180,7 +320,7 @@ export function deviceRoom(engine: Engine, setup: DeviceSetup, shelf: NoticeShel
         async (tx, a) => ({
           memory: a.memory,
           devices: (
-            await tx.execute<DeviceRecord>(sql`select d.id,l.name,d.board,d.firmware,d.bound_at,l.last_used,d.recall,d.remember,
+            await tx.execute<DeviceRecord>(sql`select d.id,l.name,d.board,d.firmware,d.bound_at,l.last_used,d.recall,d.remember,d.display,
               d.heard_by is distinct from ${receiver ?? null} as outdated
               from devices d join login_sessions l on l.id=d.id where d.user_id=${s.user} order by d.bound_at,d.id`)
           ).rows.map(row => ({ ...row, bound_at: iso(row.bound_at), last_used: iso(row.last_used) }))
@@ -244,10 +384,13 @@ function source(c: Context) {
 }
 
 type Opened = { session: Session; heardBy: string };
-async function open(tx: Transaction, session: Session): Promise<Opened> {
-  // Using the token once proves that the device has it. It is not handed out again.
+async function open(tx: Transaction, session: Session, named: ReturnType<DeviceRoom['named']>): Promise<Opened> {
+  // Using the token once proves that the device has it. It is not handed out again. A round display that was linked
+  // before its owner's phone could find it gets its number here (MOMO-US-627).
   const [row] = (
-    await tx.execute<{ heard_by: string }>(sql`update devices set confirmed_at=coalesce(confirmed_at,clock_timestamp())
+    await tx.execute<{ heard_by: string }>(sql`update devices set confirmed_at=coalesce(confirmed_at,clock_timestamp()),
+      display=case when display is null and board=${roundDisplay} and hardware=${named?.hardware ?? null}::text
+        then ${named?.display ?? null}::text else display end
       where id=${session.id} and user_id=${session.user} returning heard_by`)
   ).rows;
   if (!row) throw new Denied(401);
@@ -304,12 +447,10 @@ export function deviceRoutes(engine: Engine, room: DeviceRoom, desk: CallDesk, r
   app.on(['GET', 'POST'], ['/api/device', '/api/device/'], async c => {
     const text = c.req.method === 'POST' ? await c.req.text() : '';
     return c.json(
-      await room.settings(
-        c.req.header('Device-Id'),
-        c.req.header('Client-Id'),
-        text ? JSON.parse(text) : undefined,
-        source(c)
-      )
+      await room.settings(c.req.header('Device-Id'), c.req.header('Client-Id'), text ? JSON.parse(text) : undefined, {
+        from: source(c),
+        authorization: c.req.header('Authorization')
+      })
     );
   });
   app.post('/api/device/activate', async c =>
@@ -323,7 +464,8 @@ export function deviceRoutes(engine: Engine, room: DeviceRoom, desk: CallDesk, r
       const session = await deviceSession(room.setup.key, bearer(c.req.header('Authorization') ?? ''));
       requireAdmission(engine, session.user);
       if (!mayConnect(session.id)) throw new Denied(429);
-      c.set('device', await authorized(engine.db, session, tx => open(tx, session)));
+      const named = room.named(c.req.header('Device-Id'), c.req.header('Client-Id'));
+      c.set('device', await authorized(engine.db, session, tx => open(tx, session, named)));
       c.set('place', await engineOf(engine, session.user));
       await next();
     },

@@ -23,6 +23,22 @@ const secrets = [
 // release, so only what the app itself was told counts for `localhost`.
 const inside = /(?:wss?|https?):\/\/(?:127\.\d|10\.\d|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)[\w.:]*/;
 
+// What a manifest asks for, as aapt2 prints it. `last`: the newest Android that still sees it.
+const neverForLocation = 0x10000;
+const permissions = manifest =>
+  manifest
+    .split(/^\s*E: /m)
+    .filter(element => element.startsWith('uses-permission'))
+    .map(element => {
+      const value = attribute =>
+        Number(new RegExp(`:${attribute}\\([^)]*\\)=(?:\\(type 0x\\w+\\))?(\\w+)`).exec(element)?.[1]);
+      return {
+        name: /:name\([^)]*\)="([^"]*)"/.exec(element)?.[1] ?? '',
+        last: value('maxSdkVersion'),
+        flags: value('usesPermissionFlags')
+      };
+    });
+
 // `files` maps names to bytes. Returns one line for every problem.
 export function problems({ files, server, plist, watch, manifest, certificate }) {
   const found = [];
@@ -48,7 +64,9 @@ export function problems({ files, server, plist, watch, manifest, certificate })
     const modes = (plist.UIBackgroundModes ?? []).filter(mode => mode !== 'audio');
     if (modes.length) found.push(`iPhone 版多了后台权限：${modes.join('、')}`);
     const asks = Object.keys(plist).filter(key => /UsageDescription$/.test(key));
-    for (const key of asks) if (key !== 'NSMicrophoneUsageDescription') found.push(`iPhone 版多了一项系统权限：${key}`);
+    for (const key of asks)
+      if (!['NSMicrophoneUsageDescription', 'NSBluetoothAlwaysUsageDescription'].includes(key))
+        found.push(`iPhone 版多了一项系统权限：${key}`);
   }
   if (plist) found.push(...watchProblems({ files, server, plist, watch }));
   if (manifest !== undefined) {
@@ -57,9 +75,15 @@ export function problems({ files, server, plist, watch, manifest, certificate })
     if (!no('allowBackup')) found.push('安卓版会把数据放进系统备份');
     if (/debuggable[^\n]*=(?:true|\(type 0x12\)0xffffffff)/.test(manifest)) found.push('安卓版可以被调试');
     const allowed =
-      /INTERNET|ACCESS_NETWORK_STATE|RECORD_AUDIO|MODIFY_AUDIO_SETTINGS|FOREGROUND_SERVICE(?:_MICROPHONE)?|POST_NOTIFICATIONS|DETECT_SCREEN_CAPTURE|USE_BIOMETRIC|USE_FINGERPRINT|DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION/;
-    for (const [, permission] of manifest.matchAll(/uses-permission[^E]*E?[^"]*"([\w.]+)"/g))
-      if (!new RegExp(`\\.(?:${allowed.source})$`).test(permission)) found.push(`安卓版多了一项权限：${permission}`);
+      /INTERNET|ACCESS_NETWORK_STATE|RECORD_AUDIO|MODIFY_AUDIO_SETTINGS|FOREGROUND_SERVICE(?:_MICROPHONE)?|POST_NOTIFICATIONS|DETECT_SCREEN_CAPTURE|USE_BIOMETRIC|USE_FINGERPRINT|DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION|BLUETOOTH_SCAN|BLUETOOTH_CONNECT/;
+    for (const { name, last, flags } of permissions(manifest)) {
+      // Searching over Bluetooth counted as location up to Android 11 (30). Newer versions must not see these.
+      if (/\.(?:BLUETOOTH|BLUETOOTH_ADMIN|ACCESS_FINE_LOCATION)$/.test(name)) {
+        if (!(last <= 30)) found.push(`安卓版的 ${name} 要到安卓 11 为止（maxSdkVersion=30）`);
+      } else if (!new RegExp(`\\.(?:${allowed.source})$`).test(name)) found.push(`安卓版多了一项权限：${name}`);
+      if (/\.BLUETOOTH_SCAN$/.test(name) && flags !== neverForLocation)
+        found.push(`安卓版的 ${name} 没有说明不用来定位（neverForLocation）`);
+    }
   }
   if (certificate !== undefined && (/CN=Android Debug/i.test(certificate) || !certificate.trim()))
     found.push('安卓版没有用正式的证书签名');
