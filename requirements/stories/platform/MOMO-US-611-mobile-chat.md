@@ -5,7 +5,7 @@ status: In Review
 priority: High
 epic: MOMO-EPIC-010
 created: 2026-12-24
-updated: 2026-12-24
+updated: 2026-12-31
 tags: [mobile, ios, android, chat]
 dependsOn: [MOMO-US-601, MOMO-US-602, MOMO-US-604]
 signoff: [3, 4, 5]
@@ -19,7 +19,7 @@ signoff: [3, 4, 5]
 
 一套代码做出 iPhone 和安卓两个 App，先有登录、会话列表和打字聊天。[通话 612](MOMO-US-612-mobile-call.md) 和[记忆管理 613](MOMO-US-613-mobile-data.md) 另做。
 
-不含注册，用已有账号登录。不含平板专用界面和推送。
+注册和 Apple 登录由 [615](MOMO-US-615-mobile-accounts.md) 做，这里只管用已有账号登录。不含平板专用界面和推送。
 
 ## 验收标准
 

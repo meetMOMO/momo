@@ -1,6 +1,6 @@
 # 手机 App 的构建和发布
 
-[返回技术计划](../README.md) · 对应故事 [611](../requirements/stories/platform/MOMO-US-611-mobile-chat.md)、[612](../requirements/stories/platform/MOMO-US-612-mobile-call.md)、[613](../requirements/stories/platform/MOMO-US-613-mobile-data.md)、[614](../requirements/stories/platform/MOMO-US-614-mobile-release.md)
+[返回技术计划](../README.md) · 对应故事 [611](../requirements/stories/platform/MOMO-US-611-mobile-chat.md)、[612](../requirements/stories/platform/MOMO-US-612-mobile-call.md)、[613](../requirements/stories/platform/MOMO-US-613-mobile-data.md)、[614](../requirements/stories/platform/MOMO-US-614-mobile-release.md)、[615](../requirements/stories/platform/MOMO-US-615-mobile-accounts.md)
 
 一套代码做出 iPhone 和安卓两个 App，放在 [apps/mobile](../apps/mobile)。界面和逻辑用 Expo 写，只有通话的声音是原生代码，在 [modules/voice](../apps/mobile/modules/voice)。App 只连一台服务器，走 [/api/v1](../packages/contract/openapi.json)。
 
@@ -25,10 +25,11 @@ MOMO_APP_SERVER=http://10.0.2.2:4870 pnpm exec expo run:android
 | `MOMO_APP_RELEASE` | 填 `1`。这时地址必须是 https，不能是本机或内网，否则直接报错          |
 | `MOMO_APP_SERVER`  | 服务器地址，例如 `https://momo.example.com`                         |
 | `MOMO_APP_BUILD`   | 构建号，从 1 开始，每发一次加 1。手机不接受比已装的更小的号          |
+| `MOMO_APP_APPLE`   | 可以不填，默认带 Apple 登录。填 `0` 就不带，见[下面](#用-apple-登录) |
 
 版本号在 `apps/mobile/package.json` 的 `version`，改了接口才能用的功能时要加。应用编号 `com.meetmomo.momo` 在第一次发出去之前还能改，之后改了就成了另一个 App。
 
-三个变量写进 `apps/mobile/.env.production.local`，这个文件不进仓库。只在终端里 `export` 不够：Xcode 打包时会重新读一遍设置，看不到终端里的变量，做出来的 App 会去连 `localhost`。
+这些变量写进 `apps/mobile/.env.production.local`，这个文件不进仓库。只在终端里 `export` 不够：Xcode 打包时会重新读一遍设置，看不到终端里的变量，做出来的 App 会去连 `localhost`。
 
 ```properties
 MOMO_APP_RELEASE=1
@@ -62,6 +63,34 @@ android.injected.signing.key.password=…
 ```
 
 没有配签名时，Expo 会用调试证书签名，下面的检查会拦下来。证书和口令由运营者保管，至少两份，不放在同一个地方。
+
+## 用 Apple 登录
+
+只有 iPhone 有。服务器和 App 都要设好，按钮才会出现。需要付费的 Apple 开发者账号，免费账号签不了带这项权限的 App。
+
+**在 [Apple 开发者网站](https://developer.apple.com/account/resources)上**，由账号的持有人或管理员做一次：
+
+1. 在 Identifiers 里打开 `com.meetmomo.momo`，勾上 Sign in with Apple，选「Enable as a primary App ID」。
+2. 在 Keys 里新建一个密钥，勾上 Sign in with Apple，关联上面的应用编号，下载 `.p8` 文件。它只能下载一次，和签名证书一样由运营者保管，不进仓库。
+3. 记下密钥的编号（Key ID）和团队编号（Team ID），两个都是 10 位。
+
+**在服务器的 `.env` 里**填三项，再部署一次。只填一部分，或密钥格式不对，服务器会拒绝启动并说明是哪一项。
+
+| 变量 | 填什么 |
+| --- | --- |
+| `MOMO_APPLE_TEAM_ID` | 团队编号 |
+| `MOMO_APPLE_KEY_ID` | 密钥的编号 |
+| `MOMO_APPLE_PRIVATE_KEY` | `.p8` 文件的内容写成一行，怎么写见 [.env.example](../deploy/server/.env.example) |
+
+三项都清空再部署，就关掉了。已经用 Apple 注册的人这时登不进来，因为他们没有口令，已经登录的不受影响。
+
+**App 这边**，发出去的版本默认带这项权限。开发版默认不带，因为没有付费账号时 Xcode 会拒绝签名。有了付费账号后，在开发版上试要打开它：
+
+```bash
+MOMO_APP_APPLE=1 MOMO_APP_SERVER=http://localhost:4870 pnpm exec expo run:ios
+```
+
+发第一个版本之前，用真的 iPhone 走一遍：注册、退出再登录、全部删除，再到系统设置里看 Momo 已经不在「通过 Apple 登录」的列表里。这几步还没有用真的 Apple 试过。
 
 ## 发出去之前检查
 
@@ -131,9 +160,11 @@ App 里没有广告、行为统计和第三方的崩溃服务。
 | 收集什么               | 发给谁                               | 用来做什么         |
 | ---------------------- | ------------------------------------ | ------------------ |
 | 账号名                 | Momo 的服务器                        | 登录               |
+| Apple 给这个 App 的用户编号（用 Apple 登录时） | Momo 的服务器 | 登录 |
+| 出生年份、紧急联系人（邀请注册时） | Momo 的服务器 | 确认成年、危机时联系 |
 | 消息和回复             | Momo 的服务器，写回复的外部模型服务  | 聊天、记忆         |
 | 通话时的录音           | Momo 的服务器，转文字的服务，不保存  | 把说的话转成文字   |
 | 回复的文字（开了朗读） | 合成声音的外部服务                   | 念出来             |
 | 崩溃位置、机型         | Momo 的服务器                        | 修问题             |
 
-App 自己只连 `MOMO_APP_SERVER` 这一个地址，外部服务都由服务器去连。实际用了哪几家由服务器的配置决定，在 App 的「设置」里能看到。填表前按当时的配置核对一遍，并抓一次完整使用过程的网络请求对照。
+App 自己只连 `MOMO_APP_SERVER` 这一个地址，用 Apple 登录时由系统去连 Apple，外部服务都由服务器去连。实际用了哪几家由服务器的配置决定，在 App 的「设置」里能看到。填表前按当时的配置核对一遍，并抓一次完整使用过程的网络请求对照。
