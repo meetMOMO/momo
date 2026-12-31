@@ -102,7 +102,10 @@ renew_accounts() {
         ;;
       *) continue ;;
     esac
-    [ -n "$word" ] || word=$(random)
+    if [ -z "$word" ]; then
+      word=$(random)
+      is_key "$word" || fail '没有生成新的口令，没有改动。'
+    fi
     chosen+="$name password=${word:0:20}"$'\n'
   done <<<"$found"
   if [ -n "$chosen" ]; then
