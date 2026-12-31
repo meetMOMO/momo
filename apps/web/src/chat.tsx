@@ -1215,10 +1215,14 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
     navigate(chatPath, { replace: true });
   }, [atPet, pet]);
   useEffect(() => {
-    const previous = document.title;
+    const page = document.documentElement;
+    const previous = { title: document.title, lang: page.lang };
     document.title = `${uiText(language, 'chat')} · Momo`;
+    // A screen reader picks its voice by this, and a browser what to translate.
+    page.lang = language;
     return () => {
-      document.title = previous;
+      document.title = previous.title;
+      page.lang = previous.lang;
     };
   }, [language]);
   // The panel is mounted but hidden on narrow screens, so wait for it to open before moving to the suggestion.
