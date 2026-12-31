@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { X } from 'lucide-react';
-import type { DeviceRecord, Devices, DeviceSettings, ExternalService, LoginRecord } from '@meetmomo/momo-contract';
+import { Bluetooth, X } from 'lucide-react';
+import type { DeviceRecord, Devices, DeviceSettings, LoginRecord } from '@meetmomo/momo-contract';
+import { displayCopy } from '@meetmomo/momo-wording';
 import { api, RequestError } from './chat-api';
+import { DeviceConsent, outsideReceiver } from './device-consent';
 import { devicesCopy } from './devices-copy';
 import { Modal, notify, useAsk } from './overlays';
-import { serviceNames, spaced, type UiLanguage } from './i18n';
+import { spaced, type UiLanguage } from './i18n';
 
 type Failure = keyof (typeof devicesCopy)['zh-CN']['errors'];
 type State = { logins: LoginRecord[]; devices: Devices };
 
 // Every login of the account, and the xiaozhi devices among them (MOMO-US-601, 621, 624). A device is linked here with
-// the digits from its own screen.
+// the digits from its own screen, a round display also over Bluetooth (MOMO-US-627).
 export function DevicesPanel({
   language,
   expire,
@@ -26,6 +28,8 @@ export function DevicesPanel({
   // Why the last device could not be linked.
   const [unlinked, setUnlinked] = useState<Failure>();
   const [busy, setBusy] = useState(false);
+  // Loaded when it is first opened: it brings the encryption for the connection along.
+  const [display, setDisplay] = useState<typeof import('./display-panel')>();
   // The form says for itself what is wrong with it. What a switch or a button could not do is said in passing.
   function failed(e: unknown, otherwise: Failure, report: (error: Failure) => void = setError) {
     if (e instanceof RequestError && e.status === 401) return expire();
@@ -45,11 +49,8 @@ export function DevicesPanel({
       gone = true;
     };
   }, []);
-  const service = (receiver?: string) =>
-    receiver && receiver !== 'momo'
-      ? spaced(serviceNames[language][receiver as ExternalService] ?? receiver)
-      : undefined;
-  const receiver = service(state?.devices.receiver);
+  const receiver = outsideReceiver(language, state?.devices.receiver);
+  const openDisplay = () => import('./display-panel').then(setDisplay, () => notify.failed(text.errors.unavailable));
 
   async function act(
     work: () => Promise<unknown>,
@@ -98,91 +99,96 @@ export function DevicesPanel({
     notify.done(text.link.done);
   }
   return (
-    <Modal
-      className="agent-panel devices-panel"
-      aria-labelledby="devices-title"
-      aria-describedby="devices-intro"
-      busy={busy}
-      close={close}
-    >
-      <div className="agent-heading">
-        <img src="/momo.svg" alt="" width="26" />
-        <h2 id="devices-title">{text.title}</h2>
-        <button type="button" aria-label={text.close} onClick={close}>
-          <X size={19} />
-        </button>
-      </div>
-      <div className="agent-body">
-        <p id="devices-intro">{text.intro}</p>
-        {error && (
-          <p className="agent-alert" role="alert">
-            {text.errors[error]}
-          </p>
-        )}
-        {!state && !error && <p>{text.loading}</p>}
-        <ul className="login-list">
-          {state?.logins.map(login => (
-            <Login
-              key={login.id}
-              login={login}
-              device={state.devices.devices.find(({ id }) => id === login.id)}
-              memory={!!state.devices.memory}
-              receiver={receiver ?? spaced('Momo')}
-              language={language}
-              busy={busy}
-              rename={name => act(() => api(`/sessions/${login.id}`, 'PUT', { name }))}
-              stop={() => act(() => api(`/sessions/${login.id}`, 'DELETE'))}
-              change={settings => change(login.id, settings)}
-              agree={() => change(login.id, { receiver: state.devices.receiver })}
-            />
-          ))}
-        </ul>
-        {state && (
-          <form className="device-link" onSubmit={link}>
-            <h3>{text.link.title}</h3>
-            {!state.devices.address ? (
-              <p>{text.link.closed}</p>
-            ) : (
-              <fieldset disabled={busy}>
-                {state.devices.trial && <p className="agent-alert">{text.link.trial}</p>}
-                <ol>
-                  {text.link.steps.map(step => (
-                    <li key={step}>{step}</li>
-                  ))}
-                </ol>
-                <p>
-                  {text.link.address}
-                  <code>{state.devices.address}</code>
-                </p>
-                <label className="agent-field">
-                  {text.link.code}
-                  <input name="code" required inputMode="numeric" autoComplete="off" pattern="\d{6}" maxLength={6} />
-                </label>
-                <label className="agent-field">
-                  {text.link.name}
-                  <input name="name" required maxLength={40} placeholder={text.link.namePlaceholder} />
-                </label>
-                <ul className="device-terms">
-                  {text.link.terms(receiver).map(term => (
-                    <li key={term}>{term}</li>
-                  ))}
-                </ul>
-                <label className="device-switch">
-                  <input type="checkbox" required />
-                  <span>{text.link.agree}</span>
-                </label>
-                {unlinked && (
-                  <p className="agent-alert" role="alert">
-                    {text.errors[unlinked]}
+    <>
+      <Modal
+        className="agent-panel devices-panel"
+        aria-labelledby="devices-title"
+        aria-describedby="devices-intro"
+        busy={busy}
+        close={close}
+      >
+        <div className="agent-heading">
+          <img src="/momo.svg" alt="" width="26" />
+          <h2 id="devices-title">{text.title}</h2>
+          <button type="button" aria-label={text.close} onClick={close}>
+            <X size={19} />
+          </button>
+        </div>
+        <div className="agent-body">
+          <p id="devices-intro">{text.intro}</p>
+          {error && (
+            <p className="agent-alert" role="alert">
+              {text.errors[error]}
+            </p>
+          )}
+          {!state && !error && <p>{text.loading}</p>}
+          <ul className="login-list">
+            {state?.logins.map(login => (
+              <Login
+                key={login.id}
+                login={login}
+                device={state.devices.devices.find(({ id }) => id === login.id)}
+                memory={!!state.devices.memory}
+                receiver={receiver ?? spaced('Momo')}
+                language={language}
+                busy={busy}
+                rename={name => act(() => api(`/sessions/${login.id}`, 'PUT', { name }))}
+                stop={() => act(() => api(`/sessions/${login.id}`, 'DELETE'))}
+                change={settings => change(login.id, settings)}
+                agree={() => change(login.id, { receiver: state.devices.receiver })}
+              />
+            ))}
+          </ul>
+          {state && (
+            <div className="device-link">
+              <button type="button" className="btn secondary" onClick={openDisplay}>
+                <Bluetooth size={16} aria-hidden />
+                {displayCopy[language].open}
+              </button>
+            </div>
+          )}
+          {state && (
+            <form className="device-link" onSubmit={link}>
+              <h3>{text.link.title}</h3>
+              {!state.devices.address ? (
+                <p>{text.link.closed}</p>
+              ) : (
+                <DeviceConsent
+                  devices={state.devices}
+                  language={language}
+                  busy={busy}
+                  error={unlinked && text.errors[unlinked]}
+                  submit={text.link.submit}
+                >
+                  <ol>
+                    {text.link.steps.map(step => (
+                      <li key={step}>{step}</li>
+                    ))}
+                  </ol>
+                  <p>
+                    {text.link.address}
+                    <code>{state.devices.address}</code>
                   </p>
-                )}
-                <button className="btn primary">{busy ? text.link.linking : text.link.submit}</button>
-              </fieldset>
-            )}
-          </form>
-        )}
-      </div>
-    </Modal>
+                  <label className="agent-field">
+                    {text.link.code}
+                    <input name="code" required inputMode="numeric" autoComplete="off" pattern="\d{6}" maxLength={6} />
+                  </label>
+                </DeviceConsent>
+              )}
+            </form>
+          )}
+        </div>
+      </Modal>
+      {display && state && (
+        <display.DisplayPanel
+          devices={state.devices}
+          language={language}
+          expire={expire}
+          reload={() => load().catch(e => failed(e, 'load', () => {}))}
+          close={() => setDisplay(undefined)}
+        />
+      )}
+    </>
   );
 }
 
