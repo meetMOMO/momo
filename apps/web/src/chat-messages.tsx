@@ -1,5 +1,17 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowDown, BookmarkCheck, Check, CircleStop, Copy, LoaderCircle, Pause, Play, Volume2, X } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  BookmarkCheck,
+  Check,
+  CircleStop,
+  Copy,
+  LoaderCircle,
+  Pause,
+  Play,
+  Volume2,
+  X
+} from 'lucide-react';
 import type { History, PendingTurn, Reply } from '@meetmomo/momo-contract';
 import { memoryCopy } from '@meetmomo/momo-wording';
 import { FeedbackControl } from './feedback';
@@ -8,12 +20,16 @@ import { notify } from './overlays';
 
 export function MessageLog({
   history,
+  readingEarlier,
+  showEarlier,
   sending,
   language,
   small = false,
   children
 }: {
   history?: History;
+  readingEarlier: boolean;
+  showEarlier: () => void;
   // On the pet's card a call for help can be taller than the log. It is read from its first word.
   small?: boolean;
   sending: boolean;
@@ -58,18 +74,38 @@ export function MessageLog({
     return () => observer.disconnect();
   }, []);
 
+  // How far down the first message stands.
+  const topOf = (id?: string) => {
+    const article = id && content.current!.querySelector(`[data-reply-id="${CSS.escape(id)}"]`);
+    return article ? article.getBoundingClientRect().top - content.current!.getBoundingClientRect().top : 0;
+  };
+  const first = history?.replies[0]?.reply_id;
   const replies = history?.replies.length ?? 0;
   const total = replies + (history?.pending.length ?? 0);
-  const previous = useRef({ replies, total });
+  const previous = useRef({ first, top: 0, replies, total });
+  const [added, setAdded] = useState(0);
   useLayoutEffect(() => {
     if (sending || history?.dataVersion === undefined) goToLatest();
   }, [sending, history?.dataVersion]);
   useLayoutEffect(() => {
+    const before = previous.current;
+    const older =
+      before.first && first !== before.first
+        ? Math.max(0, history?.replies.findIndex(({ reply_id }) => reply_id === before.first) ?? 0)
+        : 0;
+    if (older) {
+      const el = log.current!;
+      // Put in above: what is being read stays where it is on the screen.
+      el.scrollTop += topOf(before.first) - before.top;
+      setAdded(older);
+      // The button that was pressed goes once there is nothing earlier.
+      if (document.activeElement === document.body) el.focus({ preventScroll: true });
+    }
     if (following.current) goToLatest();
-    else if (replies > previous.current.replies || total > previous.current.total) setJump('newMessages');
+    else if (replies - older > before.replies || total - older > before.total) setJump('newMessages');
     else trackPosition();
-    previous.current = { replies, total };
-  }, [replies, total]);
+    previous.current = { first, top: topOf(first), replies, total };
+  }, [first, replies, total]);
 
   return (
     <div className="message-area">
@@ -83,9 +119,22 @@ export function MessageLog({
         onScroll={trackPosition}
       >
         <div ref={content} className={total ? undefined : 'h-full'}>
+          {history?.earlier !== undefined && (
+            <button type="button" className="show-earlier" aria-disabled={readingEarlier} onClick={showEarlier}>
+              {readingEarlier ? <LoaderCircle size={16} className="chat-spinner" /> : <ArrowUp size={16} />}
+              {uiText(language, readingEarlier ? 'readingEarlier' : 'showEarlier')}
+            </button>
+          )}
           {children}
         </div>
       </div>
+      {(added > 0 || history?.earlier !== undefined) && (
+        <p className="sr-only" role="status">
+          {readingEarlier
+            ? uiText(language, 'readingEarlier')
+            : added > 0 && uiText(language, 'earlierShown', { count: added })}
+        </p>
+      )}
       {jump && (
         <button type="button" className="jump-latest" onClick={goToLatest}>
           <ArrowDown size={16} />

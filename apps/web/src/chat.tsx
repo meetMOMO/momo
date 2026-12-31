@@ -64,6 +64,7 @@ import './pet/pet.css';
 import { clearRest, ProtectionPanel, useRestReminder } from './protection';
 import { protectionCopy } from './protection-copy';
 import { fill, ProtectionNotice, StoppedNotice } from './protection-notice';
+import { newest } from '@meetmomo/momo-contract';
 import type {
   Conversations as Account,
   History,
@@ -449,7 +450,7 @@ function Transcript({
   }, [audible]);
   const path = `/conversations/${id}`;
   const [history, setHistory] = useState<History>();
-  // MOMO-US-114: only the first message of this conversation that holds an unsaved kind of information gets the notice.
+  // MOMO-US-114: only the first message on the page that holds an unsaved kind of information gets the notice.
   const firstUnsaved = history?.replies.find(reply => reply.unsaved)?.reply_id;
   // Check the conversation's data version before restoring a draft from a previous visit.
   const restoring = saved?.dataVersion !== undefined && saved.dataVersion !== history?.dataVersion;
@@ -507,6 +508,10 @@ function Transcript({
   }
   const [offline, setOffline] = useState(false);
   const load = useRef<() => void>(() => {});
+  // A conversation opens with its newest messages (MOMO-US-001). This puts the ones before them above, when asked to, and
+  // says whether it could.
+  const loadEarlier = useRef(async () => true);
+  const [readingEarlier, setReadingEarlier] = useState(false);
   const rewind = useRef<(working: boolean) => void>(() => {});
   const previousHistoryRevision = useRef(historyRevision);
   useLayoutEffect(() => {
@@ -528,8 +533,16 @@ function Transcript({
     let cursor = 0,
       reading = false,
       queued = false;
+    // Where the page starts, if there is something before it.
+    let earlier: number | undefined;
     let historyEpoch = 0;
-    const replies = new Map<string, Reply>();
+    let replies = new Map<string, Reply>();
+    function forget() {
+      historyEpoch++;
+      replies.clear();
+      cursor = 0;
+      earlier = undefined;
+    }
     function subscribe() {
       const stream = new EventSource(`${chatApi}${path}/events`);
       events = stream;
@@ -612,7 +625,8 @@ function Transcript({
           queued = false;
           const epoch = historyEpoch;
           const readingRevision = turnRevision.current;
-          const page = await api<History>(`${path}/turns?after=${cursor}`, 'GET', undefined, abort.signal);
+          const from = cursor ? `after=${cursor}` : `before=${newest}`;
+          const page = await api<History>(`${path}/turns?${from}`, 'GET', undefined, abort.signal);
           if (abort.signal.aborted) return;
           if (epoch !== historyEpoch) {
             queued = true;
@@ -622,8 +636,7 @@ function Transcript({
             // Drop buffered audio as soon as the old transcript becomes invalid, even if reloading stalls.
             speech.stop();
             clearRecordings();
-            replies.clear();
-            cursor = 0;
+            forget();
             version = page.dataVersion;
             setHistory(undefined);
             setError(undefined);
@@ -635,12 +648,13 @@ function Transcript({
           }
           version = page.dataVersion;
           for (const reply of page.replies) replies.set(reply.reply_id, reply);
+          if (!cursor) earlier = page.earlier;
           cursor = page.cursor;
           if (page.more) {
             queued = true;
             continue;
           }
-          const next = { ...page, replies: [...replies.values()] };
+          const next = { ...page, earlier, replies: [...replies.values()] };
           setUnknownVoice(id =>
             id && [...next.pending, ...next.replies].some(t => t.client_message_id === id) ? undefined : id
           );
@@ -662,13 +676,40 @@ function Transcript({
       }
     }
     load.current = read;
+    let goingBack = false;
+    loadEarlier.current = async () => {
+      if (earlier === undefined || goingBack) return true;
+      goingBack = true;
+      setReadingEarlier(true);
+      const epoch = historyEpoch;
+      try {
+        const page = await api<History>(`${path}/turns?before=${earlier}`, 'GET', undefined, abort.signal);
+        if (abort.signal.aborted) return true;
+        if (epoch !== historyEpoch || version !== page.dataVersion) {
+          // Something was deleted meanwhile. The other read clears the page and starts again.
+          void read();
+          return true;
+        }
+        replies = new Map([...page.replies.map(reply => [reply.reply_id, reply] as const), ...replies]);
+        earlier = page.earlier;
+        const more = { earlier, replies: [...replies.values()] };
+        setHistory(previous => previous && { ...previous, ...more });
+        return true;
+      } catch (e) {
+        if (abort.signal.aborted) return true;
+        if (!(e instanceof RequestError && [401, 404, 410].includes(e.status))) return false;
+        reset(e.status);
+        return true;
+      } finally {
+        goingBack = false;
+        if (!abort.signal.aborted) setReadingEarlier(false);
+      }
+    };
     rewind.current = working => {
       // Removing a conversation can also remove dependent replies in a different conversation.
       // Clear the incremental read cache, while leaving that conversation's requests and mic alone.
-      historyEpoch++;
       for (const reply of replies.values()) submitted.current.delete(reply.client_message_id);
-      replies.clear();
-      cursor = 0;
+      forget();
       speech.stop();
       setHistory(previous => previous && { ...previous, replies: [], pending: [] });
       if (working) {
@@ -836,6 +877,9 @@ function Transcript({
       setSending(false);
     }
   }
+  async function showEarlier() {
+    if (!(await loadEarlier.current())) notify.failed(uiText(language, 'earlierFailed'));
+  }
   const alert = error ?? (!sending && saved?.retry?.input === draft ? 'submitUnknown' : undefined);
   async function resume(client: string) {
     beginActivity(id);
@@ -862,7 +906,14 @@ function Transcript({
       <div className="thread-body" style={visible ? undefined : { display: 'none' }}>
         <ProtectionNotice language={language} text={notice} open={openProtection} />
         {offline && <p role="status">{uiText(language, 'recovering')}</p>}
-        <MessageLog history={history} sending={sending} language={language} small={small}>
+        <MessageLog
+          history={history}
+          readingEarlier={readingEarlier}
+          showEarlier={showEarlier}
+          sending={sending}
+          language={language}
+          small={small}
+        >
           {!history ? (
             <p>{uiText(language, 'reading')}</p>
           ) : (

@@ -1,0 +1,164 @@
+import { expect, test, type Page } from '@playwright/test';
+import type { History, Reply } from '@meetmomo/momo-contract';
+import { toast } from './overlays.ts';
+
+// MOMO-US-001 AC9 with a mocked chat API that pages the way the server does (conversation.integration.ts covers that):
+// the newest replies first, the ones before them when asked for.
+test.use({ locale: 'zh-CN', viewport: { width: 1280, height: 800 } });
+
+type Said = Reply & { cursor: number };
+const said = (n: number): Said => ({
+  ...{ reply_id: `r${n}`, client_message_id: `m${n}`, cursor: n, kind: 'normal' },
+  ...{ input: `第 ${n} 句`, reply: `第 ${n} 句的回复，${'说得有长有短。'.repeat(n % 4)}` }
+});
+const upTo = (count: number) => Array.from({ length: count }, (_, i) => said(i + 1));
+async function mock(page: Page, count: number) {
+  const server = {
+    histories: { long: upTo(count), short: upTo(1) } as Record<string, Said[]>,
+    dataVersion: 1,
+    reads: [] as string[],
+    // Answers what asks for earlier messages, before the server does.
+    earlier: undefined as ((history: () => History) => Promise<{ status?: number; json: object }>) | undefined
+  };
+  await page.addInitScript(() => {
+    window.EventSource = class extends EventTarget {
+      readyState = 1;
+      constructor() {
+        super();
+        window.addEventListener('mock-change', () =>
+          this.dispatchEvent(new MessageEvent('change', { data: '{"revision":1}' }))
+        );
+      }
+      close() {
+        this.readyState = 2;
+      }
+    } as any;
+  });
+  await page.route('**/api/chat/**', async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname.replace('/api/chat', '');
+    const json = (value: object, status = 200) => route.fulfill({ status, json: value });
+    if (path === '/conversations')
+      return json({
+        user: 'synthetic-a',
+        conversations: Object.keys(server.histories).map(id => ({ id, created_at: '2026-12-21T00:00:00Z' }))
+      });
+    if (path === '/channels')
+      return json({ user: 'synthetic-a', available: { input: false, greeting: false, speech: false } });
+    const [, id, turns] = /^\/conversations\/(\w+)(\/turns)?$/.exec(path) ?? [];
+    const history = id && server.histories[id];
+    if (!history) return json({ error: 'unavailable' }, 404);
+    if (!turns) return json({ error: 'unavailable' }, 404);
+    server.reads.push(`${id}${url.search}`);
+    const before = Number(url.searchParams.get('before'));
+    const read = (): History => {
+      const found = (server.histories[id] ?? []).filter(({ cursor }) =>
+        before ? cursor < before : cursor > Number(url.searchParams.get('after'))
+      );
+      const replies = before ? found.slice(-100) : found;
+      return {
+        ...{ replies, pending: [], revision: 1, dataVersion: server.dataVersion, more: false },
+        cursor: replies.at(-1)?.cursor ?? Number(url.searchParams.get('after')),
+        ...(found.length > replies.length ? { earlier: replies[0]!.cursor } : {})
+      };
+    };
+    if (before && before < 2147483647 && server.earlier) {
+      const { status, json: body } = await server.earlier(read);
+      return json(body, status);
+    }
+    return json(read());
+  });
+  return server;
+}
+const log = (page: Page) => page.getByRole('log');
+const earlier = (page: Page) => log(page).getByRole('button', { name: '显示更早的消息' });
+const shown = (page: Page) =>
+  log(page)
+    .locator('article')
+    .evaluateAll(articles => articles.map(article => Number(article.getAttribute('data-reply-id')!.slice(1))));
+const from = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, i) => first + i);
+const changed = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event('mock-change')));
+const top = async (page: Page, n: number) => (await log(page).locator(`[data-reply-id="r${n}"]`).boundingBox())!.y;
+
+test('001.9 · 长会话一次就读到最新的 100 条，往前翻时位置不动，翻到头为止，切走再回来也快', async ({ page }) => {
+  const server = await mock(page, 250);
+  await page.goto('/chat/long');
+  await expect(log(page).getByText('第 250 句', { exact: true })).toBeInViewport();
+  expect(await shown(page)).toEqual(from(151, 250));
+  expect(server.reads).toEqual(['long?before=2147483647']);
+
+  await earlier(page).focus();
+  const place = await top(page, 151);
+  await page.keyboard.press('Enter');
+  await expect.poll(() => shown(page)).toEqual(from(51, 250));
+  expect(Math.abs((await top(page, 151)) - place)).toBeLessThan(2);
+  await expect(page.getByRole('button', { name: '回到底部' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: '已显示更早的消息，共 100 条。' })).toHaveCount(1);
+  await expect(earlier(page)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => shown(page)).toEqual(from(1, 250));
+  await expect(earlier(page)).toHaveCount(0);
+  await expect(log(page)).toBeFocused();
+  expect(server.reads.filter(read => read.includes('before'))).toEqual([
+    'long?before=2147483647',
+    'long?before=151',
+    'long?before=51'
+  ]);
+
+  // What comes now goes below, and is told as new.
+  server.histories['long']!.push(said(251));
+  await changed(page);
+  await page.getByRole('button', { name: '查看新消息' }).click();
+  await expect(log(page).getByText('第 251 句', { exact: true })).toBeInViewport();
+
+  const list = page.getByRole('navigation', { name: '会话列表' });
+  await list.getByRole('button', { name: '会话 1', exact: true }).click();
+  await expect.poll(() => shown(page)).toEqual([1]);
+  server.reads.length = 0;
+  await list.getByRole('button', { name: '会话 2', exact: true }).click();
+  await expect(log(page).getByText('第 251 句', { exact: true })).toBeInViewport();
+  expect(await shown(page)).toEqual(from(152, 251));
+  expect(server.reads).toEqual(['long?before=2147483647']);
+});
+
+test('114.4 · 往前翻出更早的一条不保存的事，告知移到那一条下面，仍只有一处', async ({ page }) => {
+  const server = await mock(page, 150);
+  for (const n of [40, 90, 120]) server.histories['long']![n - 1]!.unsaved = true;
+  await page.goto('/chat/long');
+  const notice = log(page).locator('article', { hasText: '这类信息不会被保存' });
+  await expect(notice).toHaveCount(1);
+  await expect(notice).toHaveAttribute('data-reply-id', 'r90');
+  await earlier(page).click();
+  await expect(notice).toHaveAttribute('data-reply-id', 'r40');
+  await expect(notice).toHaveCount(1);
+});
+
+test('001.9 · 没读到更早的就说一声，能再试；读到一半时删过内容，删掉的不会留下', async ({ page }) => {
+  const server = await mock(page, 250);
+  server.earlier = async () => ({ status: 503, json: { error: 'unavailable' } });
+  await page.goto('/chat/long');
+  await earlier(page).click();
+  await expect(toast(page, '没有读到更早的消息')).toBeVisible();
+  expect(await shown(page)).toEqual(from(151, 250));
+
+  const asked = Promise.withResolvers<void>();
+  const late = Promise.withResolvers<void>();
+  server.earlier = async read => {
+    const old = read();
+    asked.resolve();
+    await late.promise;
+    return { json: old };
+  };
+  await earlier(page).click();
+  await asked.promise;
+  await expect(log(page).getByRole('button', { name: '正在读取更早的消息…' })).toBeVisible();
+  const gone = [100, 200];
+  server.histories['long'] = upTo(250).filter(({ cursor }) => !gone.includes(cursor));
+  server.dataVersion++;
+  late.resolve();
+  await expect.poll(() => shown(page)).toEqual(from(150, 250).filter(n => !gone.includes(n)));
+  server.earlier = undefined;
+  await earlier(page).click();
+  await expect.poll(() => shown(page)).toEqual(from(49, 250).filter(n => !gone.includes(n)));
+});

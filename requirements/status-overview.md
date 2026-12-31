@@ -24,7 +24,7 @@
 
 | 故事 | 优先级 | 状态 | 通过 AC | 前置 / 阻塞 | 更新 |
 | --- | --- | --- | --- | --- | --- |
-| [MOMO-US-001 会话归属、去重与断线恢复](stories/conversation/MOMO-US-001-turn-recovery.md) | Critical | In Review | 4/8 | — | 2026-12-21 |
+| [MOMO-US-001 会话归属、去重与断线恢复](stories/conversation/MOMO-US-001-turn-recovery.md) | Critical | In Review | 5/9 | — | 2026-12-31 |
 | [MOMO-US-002 危机分流与审核后交付（机制）](stories/conversation/MOMO-US-002-safe-delivery.md) | Critical | In Review | 0/6 | — | 2026-12-27 |
 | [MOMO-US-003 跨会话关系状态的衰减与提交一致性](stories/conversation/MOMO-US-003-emotion.md) | High | In Review | 3/3 | MOMO-US-001、MOMO-US-002 | 2026-12-21 |
 | [MOMO-US-004 新会话中能认出同一个角色](stories/conversation/MOMO-US-004-persona.md) | Critical | In Review | 0/4 | MOMO-US-001、MOMO-US-002 | 2026-12-21 |
@@ -60,7 +60,7 @@
 | [MOMO-US-109 用另一种语言也能想起、更正和忘记同一件事](stories/memory/MOMO-US-109-language-memory.md) | High | Deferred | 2/5 | MOMO-US-103、MOMO-US-104、第一批只用中文。要请说英文的人时，和 007 一起恢复 | 2026-12-27 |
 | [MOMO-US-112 第一次打开就知道 Momo 能记什么，逐项决定开不开](stories/memory/MOMO-US-112-onboarding-consent.md) | High | In Review | 0/5 | MOMO-US-102 | 2026-12-21 |
 | [MOMO-US-113 有记忆等我确认时，在聊天页就能知道](stories/memory/MOMO-US-113-pending-review.md) | High | In Review | 3/5 | MOMO-US-106 | 2026-12-21 |
-| [MOMO-US-114 我说了它不会记的事，它如实告诉我](stories/memory/MOMO-US-114-unsaved-notice.md) | Medium | In Review | 0/5 | MOMO-US-102 | 2026-12-22 |
+| [MOMO-US-114 我说了它不会记的事，它如实告诉我](stories/memory/MOMO-US-114-unsaved-notice.md) | Medium | In Review | 0/5 | MOMO-US-102 | 2026-12-31 |
 | [MOMO-US-115 我说「帮我记住」的事，它真的记住](stories/memory/MOMO-US-115-remember-this.md) | High | In Review | 1/9 | MOMO-US-102、MOMO-US-103、MOMO-US-112、MOMO-US-114 | 2026-12-24 |
 | [MOMO-US-118 换个说法，它也能想起我确认过的事](stories/memory/MOMO-US-118-reworded-recall.md) | High | Deferred | 1/8 | MOMO-US-104、MOMO-US-106、MOMO-US-110、MOMO-US-115、开关默认关闭，不影响第一批。第一批用户说换个说法就想不起来，并且能在服务器上用 8B 测时恢复 | 2026-12-27 |
 | [MOMO-US-119 聊天里说「说错了」，它就改对原来那条](stories/memory/MOMO-US-119-spoken-correction.md) | Medium | In Review | 4/8 | MOMO-US-102、MOMO-US-105、MOMO-US-106、MOMO-US-110、MOMO-US-115 | 2026-12-24 |
