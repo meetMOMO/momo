@@ -784,7 +784,7 @@
 | [MOMO-US-414 AC#2](stories/server/MOMO-US-414-region-stack.md#验收标准) | 都拒绝，说明是存储还是计算的国家不对 | ⚠️（须签字） |
 | [MOMO-US-414 AC#3](stories/server/MOMO-US-414-region-stack.md#验收标准) | 没设时所有人用 .env 里的设置。设了以后，服务器自己的区域没选的步骤仍用 .env，别的区域不生成回复，只给固定提示。危机照常给求助信息 | ⚠️（须签字） |
 | [MOMO-US-414 AC#4](stories/server/MOMO-US-414-region-stack.md#验收标准) | 各给当地的电话。没登记的只给通用提示，不显示别处的电话 | ⚠️（须签字） |
-| [MOMO-US-414 AC#5](stories/server/MOMO-US-414-region-stack.md#验收标准) | 内容不发出去，用户看到固定提示 | ⬜（须签字） |
+| [MOMO-US-414 AC#5](stories/server/MOMO-US-414-region-stack.md#验收标准) | 内容不发出去，用户看到固定提示 | ⚠️（须签字） |
 | [MOMO-US-414 AC#6](stories/server/MOMO-US-414-region-stack.md#验收标准) | 都拒绝并说明现在用不了，不会念出别处的求助电话 | ⬜（须签字） |
 | [MOMO-US-415 AC#1](stories/server/MOMO-US-415-home-region.md#验收标准) | 和邀请码的区域一致才继续。不一致或还没开放的，说明原因，不建账号，邀请码还能用 | ⬜（须签字） |
 | [MOMO-US-415 AC#2](stories/server/MOMO-US-415-home-region.md#验收标准) | 各写明数据存在哪国、发给哪些公司、工作人员在哪国、怎么投诉，用当地的语言 | ⬜（须签字） |
