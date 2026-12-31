@@ -28,6 +28,8 @@ pnpm test-all    # 工作区检查、构建和单元测试
 - [需求管理](requirements/README.md)提供[故事进度](requirements/status-overview.md)、[逐项验收](requirements/capability-matrix.md)和[交付路线图](requirements/roadmap.md)。改动故事后运行 `pnpm audit:requirements:update`，提交前用 `pnpm audit:requirements` 校验。
 - [部署规划与评审](requirements/plans/deployment.md)列出首轮部署范围、已复现的问题、候选服务和待测参数。
 
+官网在 [`apps/website`](apps/website/src/main.tsx)，由旧站 meetmomoai_web 的首页重做而来，包含首页和个人定制页。用 `pnpm nx dev @meetmomo/momo-website` 启动，地址是 http://127.0.0.1:5175/ 。页面上的 MOMO 只说[预设台词](apps/website/src/chat/lines.ts)，没有接聊天接口。定制页的照片和文字只留在浏览器里，不接单。猫的 3D 模型由 [`scripts/pet-models.mjs`](scripts/pet-models.mjs) 生成。目前没有部署。
+
 管理后台是单独的项目，网页在 [`apps/admin`](apps/admin/src/main.tsx)，接口在 [`apps/admin-api`](apps/admin-api/src/routes.ts)，用来处理危机个案和投诉、发邀请码、停用服务。本机用 `pnpm server:local` 一起启动，服务器上的设置和命令见[管理后台](scripts/README.md#管理后台)。
 
 ## 1. 先用一段对话验收产品

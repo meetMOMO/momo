@@ -7,7 +7,8 @@ import { root } from './workspace.mjs';
 // Makes the two models of the desktop pet (MOMO-US-608) from a checkout of the momo-cat repository:
 //   node scripts/pet-models.mjs [folder of momo-cat, with its dependencies installed]
 // Its two smaller cats are taken as they are. They come without any motion there, because its page works every pose out
-// live, so the few motions the pet needs are written into the files here. The largest cat is not used.
+// live, so the few motions the pet needs are written into the files here. The largest one is for the website, where the
+// cat fills half the screen. It comes with all its motions, and only those few stay.
 const cat = resolve(process.argv[2] ?? join(root, '../momo-cat'));
 if (!existsSync(join(cat, 'node_modules/@gltf-transform/core'))) {
   console.error(`${cat} 里没有 momo-cat，或者还没有在那里运行 pnpm install。`);
@@ -61,3 +62,21 @@ for (const file of ['cat-lite.glb', 'cat-mid.glb']) {
   writeFileSync(join(root, 'apps/web/src/pet', file), made);
   console.log(`${file} ${Math.round(made.length / 1024)} KB`);
 }
+
+const full = await io.readBinary(new Uint8Array(readFileSync(join(cat, 'public/cat.glb'))));
+const kept = full
+  .getRoot()
+  .listAnimations()
+  .filter(animation => motions.includes(animation.getName()));
+if (kept.length !== motions.length) throw new Error('The largest cat no longer has all the motions');
+for (const animation of full.getRoot().listAnimations()) {
+  if (kept.includes(animation)) continue;
+  for (const part of [...animation.listChannels(), ...animation.listSamplers()]) part.dispose();
+  animation.dispose();
+}
+// What only those motions used would be written all the same.
+for (const accessor of full.getRoot().listAccessors())
+  if (accessor.listParents().every(parent => parent === full.getRoot())) accessor.dispose();
+const studio = await io.writeBinary(full);
+writeFileSync(join(root, 'apps/website/src/pet/cat-studio.glb'), studio);
+console.log(`cat-studio.glb ${Math.round(studio.length / 1024)} KB`);

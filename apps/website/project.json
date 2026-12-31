@@ -1,0 +1,23 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "@meetmomo/momo-website",
+  "projectType": "application",
+  "targets": {
+    "lint": {},
+    "typecheck": {},
+    "build": {
+      "options": {
+        "command": "vite build"
+      }
+    },
+    "test": {},
+    "dev": {
+      "command": "vite",
+      "options": {
+        "cwd": "apps/website"
+      },
+      "cache": false,
+      "dependsOn": ["^build"]
+    }
+  }
+}
