@@ -437,6 +437,7 @@ pnpm nx run @meetmomo/momo:audit-requirements
 | `node scripts/check-app.mjs <安装包> <服务器地址>`         | 发出[手机安装包](../docs/mobile-app.md)之前，检查有没有密钥、开发地址、不加密的连接和多出来的权限    |
 | `pnpm check-workspace`                                     | [检查成员](check-workspace.mjs)的命名、项目类型、目标和工作区依赖                                    |
 | `pnpm audit:action-pins`                                   | [检查 GitHub Actions](audit/workflow-action-pins.mjs) 中第三方 action 的完整提交 SHA                 |
+| `pnpm audit:secrets [<起点>..<终点>]`                      | [检查提交里有没有密钥和口令](audit/secrets.mjs)，见[密钥检查](#密钥检查)。要联网，不在 `test-all` 里 |
 | `pnpm check-commit --message="docs(memory): 补充删除场景"` | [手动检查提交标题](commit-lint.mjs)，省略参数时检查最近一次提交。未安装本地 Git 钩子                 |
 | `pnpm clean`、`pnpm reset`                                 | [清理](clean.mjs)根目录的 dist、coverage 和各成员 dist，或通过 Nx 清理任务缓存与守护进程             |
 
@@ -448,7 +449,7 @@ pnpm nx run @meetmomo/momo:audit-requirements
 
 | 工作流                                            | 什么时候跑                          | 跑什么                                                                                                                                                                                                                                           |
 | ------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [CI](../.github/workflows/ci.yml)                 | 每个 PR、每次合入 `main`            | `pnpm test-all`，语音单元测试（Linux 和 macOS），容器里的数据库恢复、聊天、准入、备份恢复、隐私和[部署演练](server-drill.mjs)，手机 App 的代码对真实服务的[收发和通话](mobile-integration.mjs)，五组浏览器测试                                   |
+| [CI](../.github/workflows/ci.yml)                 | 每个 PR、每次合入 `main`            | [密钥检查](#密钥检查)，`pnpm test-all`，语音单元测试（Linux 和 macOS），容器里的数据库恢复、聊天、准入、备份恢复、隐私和[部署演练](server-drill.mjs)，手机 App 的代码对真实服务的[收发和通话](mobile-integration.mjs)，五组浏览器测试            |
 | [Mobile](../.github/workflows/mobile.yml)         | 改到手机 App 的 PR、每次合入 `main` | 用正式发布的步骤编译 iPhone 和安卓安装包，再用 [check-app](check-app.mjs) 检查。服务器地址是假的，证书用完就丢，做出来的包不能发                                                                                                                 |
 | [Nightly](../.github/workflows/nightly.yml)       | 每天 02:23（北京时间）              | 容量、200 轮评估、双 Worker 负载、合成语音、观测任务的重试和接管、100 组跨会话更正和遗忘、问候和语音的备份恢复、记忆投影、替身模型上的跨进程续聊，网页在 Safari 和 Firefox 内核上的表现，显卡语音镜像能不能构建。耗时长或受机器快慢影响，不拦 PR |
 | [CodeQL](../.github/workflows/codeql.yml)         | 每个 PR、每次合入 `main`、每周一    | 扫描 JavaScript、Python 和工作流里的安全漏洞。`main` 上的结果在 GitHub 的 Security › Code scanning，PR 里的结果谁都能看到                                                                                                                        |
@@ -459,6 +460,17 @@ pnpm nx run @meetmomo/momo:audit-requirements
 - 浏览器测试失败时，在那次运行的页面底部下载 trace，用 `pnpm --dir apps/web exec playwright show-trace <文件>` 打开。
 - 真实模型、显卡、麦克风和真机不在这里测。需要 Ollama、MLX 或付费接口的用例会跳过，仍在本机运行。
 - 公开仓库的日志和附件谁都能看。测试只用虚构账号，不要在工作流里打印真实数据。
+
+### 密钥检查
+
+[故事 413](../requirements/stories/server/MOMO-US-413-secret-care.md)。CI 的 `secrets` 任务看合并请求里的每个提交，包括后来又删掉的、合并时带进来的和写在提交说明里的，也看现在的全部内容。查到了就不通过，只写哪个文件哪一行、哪一类、哪个提交，不显示内容。
+
+- **扫描工具是 [Betterleaks](https://github.com/betterleaks/betterleaks) 2.0.3**，MIT 许可，下载后先核对校验值。它不联网验证密钥，也不把内容发出去。换版本时改[脚本](audit/secrets.mjs)里的版本号和四个校验值，值在它的发布页上。
+- **选它的原因**：用 200 组随机生成的假密钥比过。Gitleaks 8.30.1 看不出数据库地址里的口令，别的偶尔漏掉几个，而且已经不再加新功能。Betterleaks 是同一位作者接着做的，写成「名称=值」的都没有漏。TruffleHog 没有试，它默认会拿密钥去联网验证，许可是 AGPL。
+- **只补了两条规则**，因为它看不出写在中文句子和表格里的：`momo.sh` 生成的 64 位密钥，和百炼的 `sk-` 密钥。
+- **虚构的口令写成英文单词**，用短横线连接，例如 `sample-password`，就会放行。别的假值要在[配置](audit/secrets.toml)里放行，每处写明原因。在代码里写 `betterleaks:allow` 没有用。
+- **以前的历史不查**。那里有一次已知的泄露，靠[更换](../docs/rotate-credentials.md)来处理，不改写历史。
+- **查不出的**：写在句子或表格里、没有固定样子的口令，例如「账号 口令」两列的表。这些仍要靠人留意。
 
 ## 添加项目
 
