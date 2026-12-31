@@ -222,7 +222,7 @@ test('414.5 · 音色清单也一样，百炼存录音的域名指向内网时�
     { address: inside && name === store ? '10.0.0.1' : '203.0.113.7', family: 4 }
   ]) as any);
   const sent = vi.fn(async (address: string | URL) =>
-    String(address).includes(store) ? new Response(wav) : Response.json(made)
+    new URL(address).hostname === store ? new Response(wav) : Response.json(made)
   );
   vi.stubGlobal('fetch', sent);
   const { speech: bailian } = mount({ ...examples.bailian, step: 'speech' }, 'not-a-real-key');
