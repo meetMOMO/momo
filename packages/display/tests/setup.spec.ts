@@ -77,13 +77,14 @@ test('627.2 · 圆屏不认这个账户了，就当新圆屏处理', async () =>
   expect(setup.view().device).toBeUndefined();
 });
 
-test('627.5 · 票没有用上会说明，可以再试', async () => {
+// `refused`: it is linked to another account and stays there.
+test.each(['code', 'refused'] as const)('627.5 · 票没有用上会说明，可以再试，圆屏说 %s', async said => {
   const display = fakeDisplay({ random });
   const { setup, connect } = home({ display });
   await connect();
   await setup.enter(display.code!);
   await setup.link('书房');
-  display.state.link = 'code';
+  display.state.link = said;
   display.changed();
   await vi.waitFor(() => expect(setup.view().linking).toBe('failed'));
   expect(await setup.link('书房')).toBe(true);

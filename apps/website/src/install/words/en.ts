@@ -31,10 +31,11 @@ const en = {
 
   done: 'MOMO is installed',
   doneKept: 'The display restarts with your character and settings.',
-  doneFresh: 'The display restarts and asks you to choose a face.',
-  nextApp: 'Open the MOMO app on your iPhone and go to Settings → Desktop Display → Find a display.',
-  nextPick: 'Pick MOMO146, compare the four digits, and press BOOT on the board once if they match.',
-  nextWifi: 'Choose a character, then connect the display to 2.4 GHz Wi-Fi.',
+  doneFresh: 'The display restarts and asks you to set it up.',
+  nextApp:
+    'Open the MOMO app on your phone, sign in, and go to Settings → Devices and logins → Set up a round display over Bluetooth. The MOMO web page in Chrome or Edge works too.',
+  nextPick: 'Pick MOMO146, then type the six digits shown on the display.',
+  nextWifi: 'Connect the display to 2.4 GHz Wi-Fi, link it to your account, and give it a face.',
   dark: 'Still dark? Press RST on the board once.',
   another: 'Install on another board',
 

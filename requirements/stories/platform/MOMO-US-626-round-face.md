@@ -5,7 +5,7 @@ status: In Progress
 priority: Medium
 epic: MOMO-EPIC-011
 created: 2026-12-27
-updated: 2026-12-27
+updated: 2026-12-31
 tags: [device, esp32, pet]
 dependsOn: [MOMO-US-622]
 signoff: []
@@ -33,7 +33,7 @@ signoff: []
 ## 设计要点
 
 - 表情和网页用[同一张表](../../../apps/web/src/pet/moods.ts)，改一处两边都变。
-- 角色包现在用数据线直接写进闪存。固件也能从手机收，但 iPhone App 目前只能选自带的两个角色。见[说明](../../../docs/desktop-pet.md#圆屏的脸)。
+- 角色包可以用数据线直接写进闪存，也可以在手机或网页上[通过蓝牙装上](MOMO-US-627-display-setup.md)，要固件 0.11.0。见[说明](../../../docs/desktop-pet.md#圆屏的脸)。
 - 第 4 项要加的脸：高兴、温柔，以及说话时嘴的两三种大小。现在整包 138 KB，上限 512 KB，放得下。
 
 ## 依据

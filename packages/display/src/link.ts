@@ -49,7 +49,7 @@ export type DisplaySettings = {
 export type DisplayState = {
   wifi: { state: 'off' | 'joining' | 'online' | 'waiting' | 'testing'; name?: string };
   // `ticket`: it will be linked as soon as it is online. `code`: the server gave it digits for the web page.
-  link: 'off' | 'ticket' | 'asking' | 'code' | 'closed' | 'offline' | 'linked';
+  link: 'off' | 'ticket' | 'asking' | 'code' | 'closed' | 'offline' | 'linked' | 'refused';
   settings: DisplaySettings;
   face: { ready: boolean; crc: number; size: number };
 };

@@ -34,11 +34,11 @@ const fr: Words = {
 
   done: 'MOMO est installé',
   doneKept: 'L’écran redémarre avec votre personnage et vos réglages.',
-  doneFresh: 'L’écran redémarre et vous demande de choisir un visage.',
-  nextApp: 'Ouvrez l’app MOMO sur votre iPhone, puis Settings → Desktop Display → Find a display.',
-  nextPick:
-    'Choisissez MOMO146, comparez les quatre chiffres et, s’ils correspondent, appuyez une fois sur BOOT sur la carte.',
-  nextWifi: 'Choisissez un personnage, puis connectez l’écran à un Wi-Fi 2,4 GHz.',
+  doneFresh: 'L’écran redémarre et vous invite à le configurer.',
+  nextApp:
+    'Ouvrez l’app MOMO sur votre téléphone, connectez-vous, puis allez dans Settings → Devices and logins → Set up a round display over Bluetooth. La page web de MOMO dans Chrome ou Edge convient aussi.',
+  nextPick: 'Choisissez MOMO146, puis saisissez les six chiffres affichés à l’écran.',
+  nextWifi: 'Connectez l’écran à un Wi-Fi 2,4 GHz, associez-le à votre compte et donnez-lui un visage.',
   dark: 'Toujours noir ? Appuyez une fois sur RST sur la carte.',
   another: 'Installer sur une autre carte',
 

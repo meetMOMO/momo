@@ -75,7 +75,10 @@ export function displaySetup(account: Account, random: Random, now = () => Date.
     set({
       state,
       ...(linking === 'waiting' && state.link === 'linked' ? { linking: undefined } : {}),
-      ...(linking === 'waiting' && ['code', 'closed'].includes(state.link) ? { linking: 'failed' as const } : {})
+      // `refused`: it still belongs to another account, and the server did not take the ticket.
+      ...(linking === 'waiting' && ['code', 'closed', 'refused'].includes(state.link)
+        ? { linking: 'failed' as const }
+        : {})
     });
     if (linking === 'waiting' && state.link === 'linked') void recognise();
   }

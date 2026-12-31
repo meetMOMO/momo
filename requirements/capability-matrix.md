@@ -709,6 +709,15 @@
 | [MOMO-US-626 AC#2](stories/platform/MOMO-US-626-round-face.md#验收标准) | 每张是固件能解的 JPEG，大小不超限，校验值正确。固件不会把它认成别的角色去改画眼睛 | ⚠️ |
 | [MOMO-US-626 AC#3](stories/platform/MOMO-US-626-round-face.md#验收标准) | 每种状态的脸都对，颜色和清晰度正常 | ⬜ |
 | [MOMO-US-626 AC#4](stories/platform/MOMO-US-626-round-face.md#验收标准) | 脸跟着回复的语气变，说话时嘴一张一合 | ⬜ |
+| [MOMO-US-627 AC#1](stories/platform/MOMO-US-627-display-setup.md#验收标准) | 点了才问蓝牙权限、才开始找。自己的圆屏显示它的名字。没有蓝牙、关着、没给权限，各自说明怎么办。离开这一页就断开 | ⚠️ |
+| [MOMO-US-627 AC#2](stories/platform/MOMO-US-627-display-setup.md#验收标准) | 不输数字，直接能设置。冒充的那块拿不到任何东西，并说明它不是你的那块。别人的账户要不到这块圆屏的钥匙 | ⚠️（须签字） |
+| [MOMO-US-627 AC#3](stories/platform/MOMO-US-627-display-setup.md#验收标准) | 输对一次就能设置。累计错三次就收起数字，断开重连也不多给机会，等待时间越来越长。绑在别人账户上的先问，绑定成功后原账户才失去它 | ⚠️（须签字） |
+| [MOMO-US-627 AC#4](stories/platform/MOMO-US-627-display-setup.md#验收标准) | 录下来的内容里看不到网络名和密码，改过的消息不被接受。密码不经过 Momo 的服务器。填错时说明没连上，圆屏回到原来的网络 | ⚠️（须签字） |
+| [MOMO-US-627 AC#5](stories/platform/MOMO-US-627-display-setup.md#验收标准) | 圆屏联网后自己绑好，不用再填服务器的数字。票 15 分钟内有效，只能用一次，用过、过期、乱写的都不能绑定，也不透露原因 | ⚠️（须签字） |
+| [MOMO-US-627 AC#6](stories/platform/MOMO-US-627-display-setup.md#验收标准) | 马上生效，断电后还在。传脸时显示进度，中途断开时原来的脸不变 | ⚠️ |
+| [MOMO-US-627 AC#7](stories/platform/MOMO-US-627-display-setup.md#验收标准) | 中文和英文都有，选过以后只显示一种 | ⚠️ |
+| [MOMO-US-627 AC#8](stories/platform/MOMO-US-627-display-setup.md#验收标准) | 说明是哪一种问题，能再连一次。不会停在没有反应的画面，也不会把蓝牙的问题说成服务器的 | ⚠️（须签字） |
+| [MOMO-US-627 AC#9](stories/platform/MOMO-US-627-display-setup.md#验收标准) | 三种都能走通。写下输数字那一步要几秒，传脸要几秒 | ⬜ |
 
 ## MOMO-EPIC-012
 
