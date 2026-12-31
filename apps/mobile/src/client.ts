@@ -1,5 +1,5 @@
 import { apiBase, appHeader } from '@meetmomo/momo-contract/api';
-import type { AppTokens } from '@meetmomo/momo-contract';
+import type { AppTokens, HandoffCode } from '@meetmomo/momo-contract';
 
 // Talks to /api/v1 (MOMO-US-602). Knows about tokens and error codes, and nothing about screens.
 export type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
@@ -88,12 +88,12 @@ export function apiClient({
     throw new Failure(error, retry === true);
   }
   // One exchange at a time: a refresh token that is used twice ends the login.
-  function renew(from: AppTokens) {
-    exchange ??= (async () => {
+  const renew = (from: AppTokens) => (exchange ??= trade('/login/refresh', from, (next: AppTokens) => next));
+  function trade<T>(path: '/login/refresh' | '/sessions/handoff', from: AppTokens, tokensOf: (answer: T) => AppTokens) {
+    return (async () => {
       try {
-        const next = (await (
-          await send('POST', '/login/refresh', undefined, { refresh: from.refresh })
-        ).json()) as AppTokens;
+        const answer = (await (await send('POST', path, undefined, { refresh: from.refresh })).json()) as T;
+        const next = tokensOf(answer);
         await keep(next);
         return next;
       } catch (error) {
@@ -104,7 +104,6 @@ export function apiClient({
         throw error;
       }
     })().finally(() => (exchange = undefined));
-    return exchange;
   }
   async function access() {
     const held = await current();
@@ -152,6 +151,20 @@ export function apiClient({
       const next = (await (await send('POST', way, undefined, body)).json()) as AppTokens;
       await keep(next);
       return next.user;
+    },
+    // A code for another device of the same person (MOMO-US-609). It comes with a new pair of tokens, which is stored before
+    // anybody gets the code. The exchange before it settles which pair is the newest, should an answer have got lost.
+    async handoff(): Promise<string> {
+      const held = await current();
+      if (!held) throw new Failure('signed_out', false);
+      let next = await renew(held);
+      while (exchange) next = await exchange;
+      let code: string;
+      await (exchange = trade('/sessions/handoff', next, (answer: HandoffCode) => {
+        code = answer.code;
+        return answer.tokens;
+      }));
+      return code!;
     },
     user: async () => (await current())?.user,
     async logout() {

@@ -1,14 +1,14 @@
 # 手机 App 的构建和发布
 
-[返回技术计划](../README.md) · 对应故事 [611](../requirements/stories/platform/MOMO-US-611-mobile-chat.md)、[612](../requirements/stories/platform/MOMO-US-612-mobile-call.md)、[613](../requirements/stories/platform/MOMO-US-613-mobile-data.md)、[614](../requirements/stories/platform/MOMO-US-614-mobile-release.md)、[615](../requirements/stories/platform/MOMO-US-615-mobile-accounts.md)
+[返回技术计划](../README.md) · 对应故事 [611](../requirements/stories/platform/MOMO-US-611-mobile-chat.md)、[612](../requirements/stories/platform/MOMO-US-612-mobile-call.md)、[613](../requirements/stories/platform/MOMO-US-613-mobile-data.md)、[614](../requirements/stories/platform/MOMO-US-614-mobile-release.md)、[615](../requirements/stories/platform/MOMO-US-615-mobile-accounts.md)、[609](../requirements/stories/platform/MOMO-US-609-watch-with-phone.md)
 
-一套代码做出 iPhone 和安卓两个 App，放在 [apps/mobile](../apps/mobile)。界面和逻辑用 Expo 写，原生代码只有两处：通话的声音在 [modules/voice](../apps/mobile/modules/voice)，设置圆屏用的蓝牙在 [modules/bluetooth](../apps/mobile/modules/bluetooth)。App 只连一台服务器，走 [/api/v1](../packages/contract/openapi.json)。
+一套代码做出 iPhone 和安卓两个 App，放在 [apps/mobile](../apps/mobile)。界面和逻辑用 Expo 写，原生代码只有三处：通话的声音在 [modules/voice](../apps/mobile/modules/voice)，设置圆屏用的蓝牙在 [modules/bluetooth](../apps/mobile/modules/bluetooth)，Apple Watch 的连接在 [modules/watch](../apps/mobile/modules/watch)。手表 App 装在 iPhone App 里，见[手表 App 说明](watch-app.md)。App 只连一台服务器，走 [/api/v1](../packages/contract/openapi.json)。
 
 原生工程由 `app.config.ts` 生成，不进仓库，也不要手改。
 
 ## 在自己的电脑上运行
 
-iPhone 版要 Xcode 和 CocoaPods，安卓版要 Android Studio。先启动本机的服务，再执行：
+iPhone 版要 Xcode 和 CocoaPods，带手表 App 时 Xcode 里还要装 watchOS 平台，安卓版要 Android Studio。先启动本机的服务，再执行：
 
 ```bash
 cd apps/mobile
@@ -26,6 +26,8 @@ MOMO_APP_SERVER=http://10.0.2.2:4870 pnpm exec expo run:android
 | `MOMO_APP_SERVER`  | 服务器地址，例如 `https://momo.example.com`                         |
 | `MOMO_APP_BUILD`   | 构建号，从 1 开始，每发一次加 1。手机不接受比已装的更小的号          |
 | `MOMO_APP_APPLE`   | 可以不填，默认带 Apple 登录。填 `0` 就不带，见[下面](#用-apple-登录) |
+| `MOMO_APP_WATCH`   | 可以不填，默认带[手表 App](watch-app.md)。填 `0` 就不带               |
+| `MOMO_APP_TEAM`    | 苹果开发者的团队编号，10 位。iPhone 和手表两个 App 都用它签名         |
 
 版本号在 `apps/mobile/package.json` 的 `version`，改了接口才能用的功能时要加。应用编号 `com.meetmomo.momo` 在第一次发出去之前还能改，之后改了就成了另一个 App。
 
@@ -44,7 +46,7 @@ cd apps/mobile
 
 `expo prebuild` 自己不读这个文件，所以要像上面这样从终端传进去，否则生成的是开发版的工程。Xcode 和 Gradle 打包时会读这个文件。
 
-**iPhone**：用 Xcode 打开 `ios/Momo.xcworkspace`，选开发者账号，再选 Product › Archive。打包好以后先不上传：在 Organizer 里选 Distribute App › Custom › App Store Connect › Export，得到 `.ipa`，做完下面的检查再用 Transporter 上传。
+**iPhone**：用 Xcode 打开 `ios/Momo.xcworkspace`，再选 Product › Archive。没有填 `MOMO_APP_TEAM` 时，要先给 Momo 和 MomoWatch 两个目标选同一个开发者账号，手表那边会改到仓库里的工程文件，不要提交。打包好以后先不上传：在 Organizer 里选 Distribute App › Custom › App Store Connect › Export，得到 `.ipa`，做完下面的检查再用 Transporter 上传。
 
 **安卓**：正式的签名证书只生成一次。丢了它，已经装上的人就再也升级不了，只能卸载重装。
 
@@ -114,7 +116,7 @@ node scripts/check-app.mjs Momo.ipa https://momo.example.com
 ANDROID_BUILD_TOOLS=$ANDROID_HOME/build-tools/36.0.0 node scripts/check-app.mjs app-release.apk https://momo.example.com
 ```
 
-它解开安装包，查有没有密钥、测试账号、开发地址、不加密的连接、多出来的系统权限和调试证书，也查安卓的蓝牙搜索有没有声明不用来定位、位置权限是不是到安卓 11 为止。有一项不对就不要发。
+它解开安装包，查有没有密钥、测试账号、开发地址、不加密的连接、多出来的系统权限和调试证书，也查安卓的蓝牙搜索有没有声明不用来定位、位置权限是不是到安卓 11 为止，还有 iPhone 包里的手表 App 在不在，编号、版本和服务器对不对得上。有一项不对就不要发。
 
 改到 App 的 PR 会在 GitHub 上[用同样的步骤编译两个安装包](../.github/workflows/mobile.yml)并做这项检查，用的是假地址和临时证书。它能提前发现编译不过和多出来的权限，不能代替对正式安装包的检查。
 

@@ -124,6 +124,8 @@ export const clientName = z
 // POST /login with this answers with tokens and sets no cookie.
 export const appClient = z.strictObject({ type: z.enum(['ios', 'android']), name: clientName.optional() });
 export const refreshRequest = z.strictObject({ refresh: z.string().min(1).max(1024) });
+// POST /login/handoff: the code a signed-in phone asked for, for another device of the same person (MOMO-US-609).
+export const handoffRequest = z.strictObject({ code: z.string().regex(/^[0-9a-f]{64}$/) });
 export const renameRequest = z.strictObject({ name: clientName });
 // POST /devices links a xiaozhi device (MOMO-US-621). `receiver` repeats who the page said would hear it, and
 // `understood` that it may pick up other people, that they should know, and that it is for adults only.
@@ -359,6 +361,7 @@ export type ExternalService = (typeof externalServices)[number];
 // that the page does not carry them.
 type Out<Name extends keyof typeof answers> = z.output<(typeof answers)[Name]>;
 export type AppTokens = Out<'appTokens'>;
+export type HandoffCode = Out<'handoffCode'>;
 export type LoginRecord = Out<'loginRecord'>;
 export type DeviceRecord = Out<'deviceRecord'>;
 export type Devices = Out<'devices'>;

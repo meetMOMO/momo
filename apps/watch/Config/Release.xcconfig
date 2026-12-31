@@ -1,0 +1,5 @@
+#include "Shared.xcconfig"
+// check-server.sh stops the build until somebody says which.
+MOMO_APP_SERVER =
+// Written by `expo prebuild`, see Debug.xcconfig.
+#include? "../../mobile/ios/Watch.xcconfig"
