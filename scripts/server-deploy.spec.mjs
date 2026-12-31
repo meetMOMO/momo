@@ -44,6 +44,16 @@ test('402.1 · 模板里的每个设置都交到该用它的程序，密钥只�
   );
 });
 
+test('412.1、412.3 · 只有后台拿到值班群的地址；它看得到聊天服务、后台任务和备份留下的状态', () => {
+  const [, block] = /\n  admin:\n([\s\S]*?)\n  # Our own Qwen/.exec(read('compose.yaml'));
+  assert.match(block, /MOMO_ADMIN_WATCH_CHAT: http:\/\/api:3000\n/);
+  assert.match(block, /MOMO_ADMIN_WATCH_WORKER: http:\/\/worker:3000\n/);
+  assert.match(block, /MOMO_EVIDENCE: \/evidence\n/);
+  assert.match(block, /'\.\/evidence:\/evidence:ro'/);
+  for (const service of ['postgres', 'migrate', 'api', 'worker', 'web'])
+    assert.ok(!given(service).has('MOMO_ADMIN_NOTIFY_URL'), service);
+});
+
 test('411.3 · 试听录音放在部署目录里，不进仓库', () => {
   assert.match(read('compose.yaml'), /MOMO_VOICE_SAMPLES: \/samples\n/);
   assert.match(read('compose.yaml'), /volumes: \['\.\/samples:\/samples'[,\]]/);

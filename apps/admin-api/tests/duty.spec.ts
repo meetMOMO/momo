@@ -98,6 +98,10 @@ describe('501 · 后台的设置', () => {
     expect(problems({ MOMO_ADMIN_NOTIFY_URL: 'https://g.example.com/x' })).toMatch(/MOMO_ADMIN_NOTIFY_KIND/);
     expect(problems({ MOMO_ADMIN_PRICES: 'qwen=便宜' })).toMatch(/MOMO_ADMIN_PRICES/);
     expect(problems({ MOMO_ADMIN_ORIGIN: 'http://admin.example.com' })).toMatch(/MOMO_ADMIN_ORIGIN/);
+    expect(problems({ MOMO_ADMIN_WATCH_CHAT: 'http://api:3000/health' })).toMatch(/MOMO_ADMIN_WATCH_CHAT/);
+    expect(problems({ MOMO_ADMIN_WATCH_CHAT: 'http://api:3000', MOMO_ADMIN_WATCH_WORKER: 'http://worker:3000' })).toBe(
+      ''
+    );
     expect(loadConfig({ DATABASE_URL: 'x', MOMO_ADMIN_PRICES: 'qwen3.5-plus=0.8/4.8, speech-2.8=2' }).prices).toEqual(
       new Map([
         ['qwen3.5-plus', { input: 0.8, output: 4.8 }],
