@@ -39,4 +39,29 @@ private let env = ProcessInfo.processInfo.environment
     await session.signOut()
     #expect((session.stage, box.read("tokens")) == (.signedOut, nil))
   }
+
+  @Test func `609 · 手机要一个码，手表自己换成登录；手机停掉它，手表就退出，用过的码再也不行`() async throws {
+    struct Code: Decodable { let code: String }
+    let server = URL(string: env["MOMO_WATCH_SERVER"]!)!
+    let kept = Box()
+    // What the phone does, by hand: a login of its own that asks for a code and stops the watch's login.
+    let phone = Client(server: server, version: "0.1.0", vault: kept) { _ in }
+    let user = try await phone.login(user: env["MOMO_WATCH_USER"]!, password: env["MOMO_WATCH_PASSWORD"]!).user
+    let mine = try JSONDecoder().decode(Tokens.self, from: #require(kept.read("tokens")))
+    let code = (try await phone.call("POST", "/sessions/handoff", ["refresh": mine.refresh]) as Code).code
+    let box = Box()
+    let session = Session(server: server, version: "0.1.0", vault: box)
+    let errand = Errand.signIn(code: code, user: user, server: env["MOMO_WATCH_SERVER"]!)
+    let report = await session.run(errand)
+    let login = try #require(report["login"])
+    #expect(report == ["version": "0.1.0", "user": user, "login": login])
+    try await session.reload()
+    #expect(session.stage == .signedIn)
+
+    _ = try await phone.data("DELETE", "/sessions/\(login)")
+    await #expect(throws: Failure.self) { try await session.reload() }
+    #expect((session.stage, box.read("tokens")) == (.signedOut, nil))
+    #expect(await session.run(errand)["problem"] == "handoff_refused")
+    await phone.logout()
+  }
 }

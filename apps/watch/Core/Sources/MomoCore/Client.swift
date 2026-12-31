@@ -23,6 +23,8 @@ public struct Tokens: Codable, Equatable, Sendable {
   public let access: String
   public let accessExpires: String
   public let refresh: String
+  /// Which of the account's logins this is, so that the phone can stop it. A server before MOMO-US-609 does not say.
+  public let login: String?
 }
 
 /// The system's safe storage. Only the login and what was typed but not sent are ever put there.
@@ -40,6 +42,11 @@ extension Vault {
 }
 
 public enum Ended: Sendable { case signedOut, outdated }
+/// Whose login the watch has, and which one. No token.
+public struct Holder: Hashable, Sendable {
+  public let user: String
+  public let login: String?
+}
 
 /// Talks to /api/v1 (MOMO-US-602) the way the phone app does. Knows about tokens and error codes, and nothing about
 /// screens.
@@ -56,6 +63,8 @@ public actor Client {
   private var held: Tokens?
   private var opened = false
   private var exchange: Task<Tokens, any Error>?
+  /// On the way out it is no news that the login is over.
+  private var leaving = false
 
   /// `version` is the phone app's: Apple ships the two as one app, so the server counts them as one.
   public init(
@@ -89,7 +98,7 @@ public actor Client {
     }
     return held
   }
-  private func keep(_ next: Tokens?) throws {
+  private func keep(_ next: Tokens) throws {
     // Stored first. Should the app die in between, the pair before is still good, because the new one was never used.
     try vault.save(Client.tokensName, next)
     held = next
@@ -138,13 +147,21 @@ public actor Client {
         try keep(next)
         return next
       } catch let failure as Failure where failure.code == "signed_out" {
-        try? keep(nil)
-        ended(.signedOut)
+        over()
         throw failure
       }
     }
     exchange = task
     return try await task.value
+  }
+  /// Also when the safe storage refuses: what is over must not be used again.
+  private func forget() {
+    try? vault.write(Client.tokensName, nil)
+    (held, opened) = (nil, true)
+  }
+  private func over() {
+    forget()
+    if !leaving { ended(.signedOut) }
   }
   private func access() async throws -> Tokens {
     guard let tokens else { throw Failure("signed_out", retry: false) }
@@ -166,10 +183,7 @@ public actor Client {
       do {
         return try await ask(method, path, access: next.access, body: body)
       } catch let again as Failure where again.code == "signed_out" {
-        if self.tokens != nil {
-          try? keep(nil)
-          ended(.signedOut)
-        }
+        if self.tokens != nil { over() }
         throw again
       }
     }
@@ -185,19 +199,33 @@ public actor Client {
     do { return try JSONDecoder().decode(Value.self, from: data) } catch { throw Failure.busy }
   }
 
-  public var user: String? { tokens?.user }
+  public var holder: Holder? { tokens.map { Holder(user: $0.user, login: $0.login) } }
   /// Returns who that is, as the server writes the name.
-  public func login(user: String, password: String) async throws -> String {
-    let body = [
-      "user": user, "password": password, "clientName": "Apple Watch", "timezone": TimeZone.current.identifier
-    ]
-    let next: Tokens = try Client.decode(try await ask("POST", "/login", body: try JSONEncoder().encode(body)))
-    try keep(next)
-    return next.user
+  func login(user: String, password: String) async throws -> Holder {
+    try await enter("/login", ["user": user, "password": password])
+  }
+  /// With a code the phone was given for this watch (MOMO-US-609). It works once.
+  func login(code: String) async throws -> Holder {
+    try await enter("/login/handoff", ["code": code])
+  }
+  private func enter(_ path: String, _ how: [String: String]) async throws -> Holder {
+    let about = ["clientName": "Apple Watch", "timezone": TimeZone.current.identifier]
+    let body = try JSONEncoder().encode(how.merging(about) { $1 })
+    let next: Tokens = try Client.decode(try await ask("POST", path, body: body))
+    // The one before is ended first. Forgotten here, it would stay good on the server with nobody using it.
+    let replaces = tokens != nil
+    if replaces { await logout() }
+    do { try keep(next) } catch {
+      if replaces { ended(.signedOut) }
+      throw error
+    }
+    return Holder(user: next.user, login: next.login)
   }
   /// Leaving has to work without a connection too. The login itself then ends by itself.
-  public func logout() async {
+  func logout() async {
+    leaving = true
+    defer { leaving = false }
     if tokens != nil { _ = try? await data("POST", "/logout") }
-    try? keep(nil)
+    forget()
   }
 }

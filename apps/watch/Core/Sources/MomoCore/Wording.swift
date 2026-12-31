@@ -12,7 +12,7 @@ public struct Wording: Decodable, Sendable {
     public let appeal: Bool
   }
 
-  public let account, password, login, loginIntro, say, elsewhere, skip, agree, appeal, recheck, resume, speak, quiet,
+  public let account, password, login, loginFromPhone, loginIntro, say, elsewhere, skip, agree, appeal, recheck, resume, speak, quiet,
     logout: String
   public let expired, from, unsaved, unsent, reconnecting, removed, settings, retry, version: String
   public let conversations, newConversation, empty, sending, processing, paused, stop: String

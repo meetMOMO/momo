@@ -98,6 +98,11 @@
                     "user": {
                       "type": "string"
                     },
+                    "login": {
+                      "type": "string",
+                      "format": "uuid",
+                      "description": "这次登录的编号，和 GET /sessions 里的 id 相同"
+                    },
                     "access": {
                       "type": "string",
                       "description": "放在 Authorization: Bearer 里，15 分钟有效"
@@ -123,6 +128,7 @@
                   },
                   "required": [
                     "user",
+                    "login",
                     "access",
                     "accessExpires",
                     "refresh",
@@ -256,6 +262,11 @@
                     "user": {
                       "type": "string"
                     },
+                    "login": {
+                      "type": "string",
+                      "format": "uuid",
+                      "description": "这次登录的编号，和 GET /sessions 里的 id 相同"
+                    },
                     "access": {
                       "type": "string",
                       "description": "放在 Authorization: Bearer 里，15 分钟有效"
@@ -281,6 +292,7 @@
                   },
                   "required": [
                     "user",
+                    "login",
                     "access",
                     "accessExpires",
                     "refresh",
@@ -551,6 +563,11 @@
                     "user": {
                       "type": "string"
                     },
+                    "login": {
+                      "type": "string",
+                      "format": "uuid",
+                      "description": "这次登录的编号，和 GET /sessions 里的 id 相同"
+                    },
                     "access": {
                       "type": "string",
                       "description": "放在 Authorization: Bearer 里，15 分钟有效"
@@ -576,6 +593,7 @@
                   },
                   "required": [
                     "user",
+                    "login",
                     "access",
                     "accessExpires",
                     "refresh",
@@ -741,6 +759,11 @@
                     "user": {
                       "type": "string"
                     },
+                    "login": {
+                      "type": "string",
+                      "format": "uuid",
+                      "description": "这次登录的编号，和 GET /sessions 里的 id 相同"
+                    },
                     "access": {
                       "type": "string",
                       "description": "放在 Authorization: Bearer 里，15 分钟有效"
@@ -766,6 +789,7 @@
                   },
                   "required": [
                     "user",
+                    "login",
                     "access",
                     "accessExpires",
                     "refresh",
@@ -961,6 +985,11 @@
                     "user": {
                       "type": "string"
                     },
+                    "login": {
+                      "type": "string",
+                      "format": "uuid",
+                      "description": "这次登录的编号，和 GET /sessions 里的 id 相同"
+                    },
                     "access": {
                       "type": "string",
                       "description": "放在 Authorization: Bearer 里，15 分钟有效"
@@ -986,6 +1015,7 @@
                   },
                   "required": [
                     "user",
+                    "login",
                     "access",
                     "accessExpires",
                     "refresh",
@@ -1017,6 +1047,361 @@
           },
           "404": {
             "description": "`not_found`：没有这一项，可能已经删除，或者这台服务器没有这个功能",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`too_long`：内容超过长度上限。告诉用户缩短，不要截断后自己发",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "`app_outdated`：这个版本的 App 不再支持。显示去更新的页面，不要重试",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many`：太频繁了，15 分钟后再试（可以重试）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`busy`：服务器忙或者正在维护，过几秒用同样的内容再发一次（可以重试）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sessions/handoff": {
+      "post": {
+        "operationId": "handoff",
+        "summary": "给本人的另一台设备（例如手表）要一个登录用的码。两分钟内有效，只能用一次，再要一个时前一个作废。refresh 也会换掉，所以要之前先换一次令牌，用刚换到的那个来要",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Momo-App",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:ios|android)/\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}$",
+              "examples": [
+                "android/1.0.0"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "refresh": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024
+                  }
+                },
+                "required": [
+                  "refresh"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "description": "只能用一次。不要显示出来，也不要保存"
+                    },
+                    "expires": {
+                      "type": "string",
+                      "description": "ISO 8601 时间",
+                      "examples": [
+                        "2026-12-24T08:00:00.000Z"
+                      ]
+                    },
+                    "tokens": {
+                      "type": "object",
+                      "properties": {
+                        "user": {
+                          "type": "string"
+                        },
+                        "login": {
+                          "type": "string",
+                          "format": "uuid",
+                          "description": "这次登录的编号，和 GET /sessions 里的 id 相同"
+                        },
+                        "access": {
+                          "type": "string",
+                          "description": "放在 Authorization: Bearer 里，15 分钟有效"
+                        },
+                        "accessExpires": {
+                          "type": "string",
+                          "description": "ISO 8601 时间",
+                          "examples": [
+                            "2026-12-24T08:00:00.000Z"
+                          ]
+                        },
+                        "refresh": {
+                          "type": "string",
+                          "description": "只能换一次。换到新的一对后，旧的不能再用"
+                        },
+                        "refreshExpires": {
+                          "type": "string",
+                          "description": "ISO 8601 时间",
+                          "examples": [
+                            "2026-12-24T08:00:00.000Z"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "user",
+                        "login",
+                        "access",
+                        "accessExpires",
+                        "refresh",
+                        "refreshExpires"
+                      ],
+                      "description": "这台手机换到的新的一对。先存好它，再把码交给另一台设备"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "expires",
+                    "tokens"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`：请求的内容不对，改了再发",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`signed_out`：访问令牌过期，或者这个登录已经停用。先用刷新令牌换一次，还是这样就请用户重新登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`changed`：别处已经改过，或者现在的状态不允许。重新读取以后再决定",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`too_long`：内容超过长度上限。告诉用户缩短，不要截断后自己发",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "`app_outdated`：这个版本的 App 不再支持。显示去更新的页面，不要重试",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many`：太频繁了，15 分钟后再试（可以重试）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`busy`：服务器忙或者正在维护，过几秒用同样的内容再发一次（可以重试）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/login/handoff": {
+      "post": {
+        "operationId": "handoff_login",
+        "summary": "用另一台手机要来的一次性的码登录同一个账号，不用输口令",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Momo-App",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:ios|android)/\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}$",
+              "examples": [
+                "android/1.0.0"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "clientName": {
+                    "description": "手机的名字，显示在「设备与登录」里",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 40,
+                    "pattern": "^[^\\p{Cc}]+$"
+                  },
+                  "timezone": {
+                    "description": "IANA 时区，用来理解「明天」",
+                    "examples": [
+                      "Asia/Shanghai"
+                    ],
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  }
+                },
+                "required": [
+                  "code"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "user": {
+                      "type": "string"
+                    },
+                    "login": {
+                      "type": "string",
+                      "format": "uuid",
+                      "description": "这次登录的编号，和 GET /sessions 里的 id 相同"
+                    },
+                    "access": {
+                      "type": "string",
+                      "description": "放在 Authorization: Bearer 里，15 分钟有效"
+                    },
+                    "accessExpires": {
+                      "type": "string",
+                      "description": "ISO 8601 时间",
+                      "examples": [
+                        "2026-12-24T08:00:00.000Z"
+                      ]
+                    },
+                    "refresh": {
+                      "type": "string",
+                      "description": "只能换一次。换到新的一对后，旧的不能再用"
+                    },
+                    "refreshExpires": {
+                      "type": "string",
+                      "description": "ISO 8601 时间",
+                      "examples": [
+                        "2026-12-24T08:00:00.000Z"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "user",
+                    "login",
+                    "access",
+                    "accessExpires",
+                    "refresh",
+                    "refreshExpires"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`：请求的内容不对，改了再发",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`handoff_refused`：一次性的码不对、过期或者用过了，也可能是给它的那台手机已经退出登录。请在手机上重新要一个",
             "content": {
               "application/json": {
                 "schema": {

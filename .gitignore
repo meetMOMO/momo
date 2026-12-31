@@ -16,6 +16,8 @@ playwright-report/
 test-results/
 
 .review-kits/
+# Answers and reports of scripts/device-check.mjs
+.device-checks/
 __pycache__/
 # Expo writes these from app.config.ts
 apps/mobile/ios/

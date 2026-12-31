@@ -8,6 +8,7 @@ import { eventReader, follow } from '../src/events.ts';
 const at = Date.parse('2026-12-24T00:00:00Z');
 const pair = (n: number, minutes = 15) => ({
   user: 'local:a',
+  login: 'login',
   access: `access-${n}`,
   accessExpires: new Date(at + minutes * 60_000).toISOString(),
   refresh: `refresh-${n}`,
@@ -96,6 +97,45 @@ test('版本过低、连不上、中间有别的东西应答，说法不同', as
   expect(await failure(hotel.client.call('GET', '/a'))).toEqual(['busy', true]);
   const later = setup(() => json(418, { error: 'something_new', retry: true }));
   expect(await failure(later.client.call('GET', '/a'))).toEqual(['something_new', true]);
+});
+
+test('609.2 · 要码时先换一次令牌，再用新的去要；码到手之前，换到的那对已经存好', async () => {
+  const { client, calls, stored } = setup((path, token, body) => {
+    if (path === '/login/refresh') return json(200, pair(Number(body.refresh.split('-')[1]) + 1));
+    if (path === '/sessions/handoff')
+      return body.refresh === 'refresh-2'
+        ? json(201, { code: 'c0de', tokens: pair(3) })
+        : json(409, { error: 'changed' });
+    return json(200, { token });
+  });
+  // Another request at the same time does not exchange a second time.
+  const [code] = await Promise.all([client.handoff(), client.call('GET', '/a')]);
+  expect(code).toBe('c0de');
+  expect(calls.filter(call => call.startsWith('POST'))).toEqual(['POST /login/refresh -', 'POST /sessions/handoff -']);
+  expect(stored()).toEqual(pair(3));
+  expect(await client.call('GET', '/b')).toEqual({ token: 'access-3' });
+});
+
+test('609.2 · 要码的答复丢了：手机还在登录，再要一次就好；登录已经停掉时才退出', async () => {
+  let gone: 'lost' | 'stopped' | undefined = 'lost';
+  let newest = 1;
+  const { client, ended, stored } = setup((path, _, body) => {
+    const asked = Number(body.refresh.split('-')[1]);
+    if (gone === 'stopped') return json(401, { error: 'signed_out', retry: false });
+    if (path === '/login/refresh') return json(200, pair((newest = asked === newest ? newest + 1 : newest)));
+    expect(asked).toBe(newest);
+    newest++;
+    if (gone) throw new TypeError('Network request failed');
+    return json(201, { code: 'c0de', tokens: pair(newest) });
+  });
+  for (let i = 0; i < 3; i++) expect(await failure(client.handoff())).toEqual(['offline', true]);
+  expect(ended).not.toHaveBeenCalled();
+  gone = undefined;
+  expect(await client.handoff()).toBe('c0de');
+  expect(stored()).toEqual(pair(newest));
+  gone = 'stopped';
+  expect(await failure(client.handoff())).toEqual(['signed_out', false]);
+  expect([ended.mock.calls, stored()]).toEqual([[['signed_out']], undefined]);
 });
 
 test('没有网也能退出', async () => {

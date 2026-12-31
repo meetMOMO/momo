@@ -25,12 +25,14 @@ import { voice } from '../modules/voice/index.ts';
 if (!globalThis.crypto?.randomUUID)
   Object.defineProperty(globalThis, 'crypto', { value: { randomUUID: Crypto.randomUUID }, configurable: true });
 
-const extra = Constants.expoConfig!.extra as { server: string; apple?: boolean };
+const extra = Constants.expoConfig!.extra as { server: string; apple?: boolean; watch?: boolean };
 export const version = Constants.expoConfig!.version!;
 const platform = Platform.OS === 'ios' ? 'ios' : 'android';
 export { platform };
 // Whether this build may ask Apple who somebody is (MOMO-US-615).
 export const withApple = platform === 'ios' && !!extra.apple;
+// Whether the watch app came along (MOMO-US-609). Android has none.
+export const withWatch = platform === 'ios' && !!extra.watch;
 
 // Everything kept here is in the system's safe storage, does not move to another phone and is in no backup. Readable
 // after the first unlock, because a call goes on while the phone is locked.

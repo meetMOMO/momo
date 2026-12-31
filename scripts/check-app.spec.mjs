@@ -6,10 +6,21 @@ import { problems } from './check-app.mjs';
 const server = 'https://momo.example.com';
 const config = (extra = {}) => Buffer.from(JSON.stringify({ name: 'Momo', extra: { server }, ...extra }));
 const plist = {
+  CFBundleIdentifier: 'com.meetmomo.momo',
+  CFBundleShortVersionString: '0.1.0',
+  CFBundleVersion: '7',
   UIBackgroundModes: ['audio'],
   NSMicrophoneUsageDescription: '通话',
   NSBluetoothAlwaysUsageDescription: '圆屏',
   NSAppTransportSecurity: { NSAllowsArbitraryLoads: false, NSAllowsLocalNetworking: false }
+};
+const watch = {
+  CFBundleIdentifier: 'com.meetmomo.momo.watchkitapp',
+  WKCompanionAppBundleIdentifier: 'com.meetmomo.momo',
+  WKRunsIndependentlyOfCompanionApp: true,
+  CFBundleShortVersionString: '0.1.0',
+  CFBundleVersion: '7',
+  MomoServer: server
 };
 const manifest = `
 E: uses-permission (line=11)
@@ -35,11 +46,12 @@ const bluetooth = [
 ].join('');
 const files = {
   'Payload/Momo.app/EXConstants.bundle/app.config': config(),
-  'main.jsbundle': Buffer.from('http://localhost:8081')
+  'main.jsbundle': Buffer.from('http://localhost:8081'),
+  'Payload/Momo.app/Watch/MomoWatch.app/PrivacyInfo.xcprivacy': Buffer.from('')
 };
 
 test('614.3 · 正常的包没有问题', () => {
-  assert.deepEqual(problems({ files, server, plist }), []);
+  assert.deepEqual(problems({ files, server, plist, watch }), []);
   assert.deepEqual(problems({ files, server, manifest, certificate: 'Signer #1 certificate DN: CN=Momo' }), []);
 });
 
@@ -62,13 +74,14 @@ test('627.1 · 蓝牙权限只能是说好的样子：搜索不用来定位，�
   const background = problems({
     files,
     server,
-    plist: { ...plist, UIBackgroundModes: ['audio', 'bluetooth-central'] }
+    plist: { ...plist, UIBackgroundModes: ['audio', 'bluetooth-central'] },
+    watch
   });
   assert.deepEqual(background, ['iPhone 版多了后台权限：bluetooth-central']);
 });
 
 test('614.3 · 编译后的文字一条挨着一条，前后紧跟别的字母也查得出来', () => {
-  const found = text => problems({ files: { ...files, 'main.jsbundle': Buffer.from(text) }, server, plist });
+  const found = text => problems({ files: { ...files, 'main.jsbundle': Buffer.from(text) }, server, plist, watch });
   for (const [text, part] of [
     ['objetokensk-abcdefghijklmnopqrstuvwxisLoading', '模型服务的密钥'],
     ['drawaLTAIabcdefghijklmnop', '阿里云的密钥'],
@@ -113,4 +126,27 @@ test('614.3 · 密钥、内网地址、开发版、不加密的连接和多出�
       bad.some(line => line.includes(part)),
       `没有报出：${part}\n${bad.join('\n')}`
     );
+});
+
+test('609.8 · 手表 App 不在里面，或者编号、版本、构建号、服务器对不上，都会报出来；设好不带就不报', () => {
+  const found = (change, more = {}) =>
+    problems({ files, server, plist, watch: change && { ...watch, ...change }, ...more }).join('\n');
+  assert.match(found(undefined), /没有手表 App/);
+  for (const [change, part] of [
+    [{ CFBundleIdentifier: 'com.other.watchkitapp' }, '编号'],
+    [{ WKCompanionAppBundleIdentifier: 'com.other' }, '所属 App'],
+    [{ CFBundleShortVersionString: '0.0.9' }, '版本号'],
+    [{ CFBundleVersion: '6' }, '构建号'],
+    [{ MomoServer: 'https://other.example.com' }, '服务器'],
+    [{ WKRunsIndependentlyOfCompanionApp: undefined }, '离开手机'],
+    [{ NSAppTransportSecurity: { NSAllowsLocalNetworking: true } }, '不加密']
+  ])
+    assert.ok(found(change).includes(part), `没有报出：${part}`);
+  const unsaid = Object.fromEntries(Object.entries(files).filter(([name]) => !name.endsWith('.xcprivacy')));
+  assert.match(found({}, { files: unsaid }), /隐私清单/);
+  const bare = {
+    files: { 'Payload/Momo.app/EXConstants.bundle/app.config': config({ extra: { server, watch: false } }) }
+  };
+  assert.equal(found(undefined, bare), '');
+  assert.match(found({}, bare), /多了手表 App/);
 });
