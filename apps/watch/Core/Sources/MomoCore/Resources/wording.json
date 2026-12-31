@@ -14,6 +14,7 @@
     "speak": "念出来",
     "quiet": "别念了",
     "logout": "退出登录",
+    "loginFromPhone": "在 iPhone 上打开 Momo，到「设置 › Apple Watch」里点登录。也可以在下面输入账号和口令。",
     "notice": {
       "unknown": "你正在和 AI 聊天，对面不是真人。这里不是实时人工服务。",
       "staff": "你正在和 AI 聊天，对面不是真人。调试期间工作人员可以看到聊天内容，但不会实时回复你。",
@@ -108,6 +109,7 @@
     "speak": "Read aloud",
     "quiet": "Stop reading",
     "logout": "Log out",
+    "loginFromPhone": "On your iPhone, open Momo and log in the watch under Settings › Apple Watch. Or type your account below.",
     "notice": {
       "unknown": "You’re chatting with an AI, not a person. This is not a live human service.",
       "staff": "You’re chatting with an AI, not a person. While Momo is being debugged, staff can see this chat, but they won’t reply to you in real time.",

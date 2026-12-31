@@ -11,8 +11,10 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		A10000000000000000000003 /* Momo.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Momo.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000003 /* MomoWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MomoWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000004 /* Config */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Config; sourceTree = "<group>"; };
+		A10000000000000000000015 /* Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Debug.xcconfig; path = Config/Debug.xcconfig; sourceTree = "<group>"; };
+		A10000000000000000000016 /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Release.xcconfig; path = Config/Release.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -36,6 +38,8 @@
 			children = (
 				A10000000000000000000005 /* Momo */,
 				A10000000000000000000004 /* Config */,
+				A10000000000000000000015 /* Debug.xcconfig */,
+				A10000000000000000000016 /* Release.xcconfig */,
 				A10000000000000000000008 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -43,7 +47,7 @@
 		A10000000000000000000008 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				A10000000000000000000003 /* Momo.app */,
+				A10000000000000000000003 /* MomoWatch.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -51,9 +55,9 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		A10000000000000000000009 /* Momo */ = {
+		A10000000000000000000009 /* MomoWatch */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = A1000000000000000000000A /* Build configuration list for PBXNativeTarget "Momo" */;
+			buildConfigurationList = A1000000000000000000000A /* Build configuration list for PBXNativeTarget "MomoWatch" */;
 			buildPhases = (
 				A1000000000000000000000B /* Check the server */,
 				A1000000000000000000000C /* Sources */,
@@ -67,12 +71,12 @@
 			fileSystemSynchronizedGroups = (
 				A10000000000000000000005 /* Momo */,
 			);
-			name = Momo;
+			name = MomoWatch;
 			packageProductDependencies = (
 				A10000000000000000000002 /* MomoCore */,
 			);
-			productName = Momo;
-			productReference = A10000000000000000000003 /* Momo.app */;
+			productName = MomoWatch;
+			productReference = A10000000000000000000003 /* MomoWatch.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -84,7 +88,7 @@
 				BuildIndependentTargetsInParallel = 1;
 				LastUpgradeCheck = 2700;
 			};
-			buildConfigurationList = A1000000000000000000000F /* Build configuration list for PBXProject "Momo" */;
+			buildConfigurationList = A1000000000000000000000F /* Build configuration list for PBXProject "MomoWatch" */;
 			developmentRegion = "zh-Hans";
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -102,7 +106,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				A10000000000000000000009 /* Momo */,
+				A10000000000000000000009 /* MomoWatch */,
 			);
 		};
 /* End PBXProject section */
@@ -133,6 +137,7 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "/bin/sh \"$SRCROOT/Config/check-server.sh\"\n";
+			showEnvVarsInLog = 0;
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -180,40 +185,38 @@
 		};
 		A10000000000000000000013 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = A10000000000000000000015 /* Debug.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Config/Debug.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Momo 开发版";
 				INFOPLIST_KEY_WKApplication = YES;
-				INFOPLIST_KEY_WKWatchOnly = YES;
-				MARKETING_VERSION = 0.1.0;
-				MOMO_APP_SERVER = "http://localhost:4870";
-				PRODUCT_BUNDLE_IDENTIFIER = com.meetmomo.momo.watchkitapp;
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "$(MOMO_APP_ID)";
+				INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(MOMO_APP_ID).watchkitapp";
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				SKIP_INSTALL = NO;
+				SKIP_INSTALL = YES;
 				TARGETED_DEVICE_FAMILY = 4;
 			};
 			name = Debug;
 		};
 		A10000000000000000000014 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = A10000000000000000000016 /* Release.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Config/Release.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Momo;
 				INFOPLIST_KEY_WKApplication = YES;
-				INFOPLIST_KEY_WKWatchOnly = YES;
-				MARKETING_VERSION = 0.1.0;
-				MOMO_APP_SERVER = "";
-				PRODUCT_BUNDLE_IDENTIFIER = com.meetmomo.momo.watchkitapp;
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "$(MOMO_APP_ID)";
+				INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(MOMO_APP_ID).watchkitapp";
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				SKIP_INSTALL = NO;
+				SKIP_INSTALL = YES;
 				TARGETED_DEVICE_FAMILY = 4;
 			};
 			name = Release;
@@ -221,7 +224,7 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		A1000000000000000000000A /* Build configuration list for PBXNativeTarget "Momo" */ = {
+		A1000000000000000000000A /* Build configuration list for PBXNativeTarget "MomoWatch" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				A10000000000000000000013 /* Debug */,
@@ -230,7 +233,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		A1000000000000000000000F /* Build configuration list for PBXProject "Momo" */ = {
+		A1000000000000000000000F /* Build configuration list for PBXProject "MomoWatch" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				A10000000000000000000011 /* Debug */,

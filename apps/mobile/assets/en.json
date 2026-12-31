@@ -1,5 +1,6 @@
 {
   "ios": {
-    "NSMicrophoneUsageDescription": "Used to hear you when you call Momo. Only during a call, and it stops when you hang up."
+    "NSMicrophoneUsageDescription": "Used to hear you when you call Momo. Only during a call, and it stops when you hang up.",
+    "NSBluetoothAlwaysUsageDescription": "Used to find a Momo round display nearby and set it up. Only while you have the page for that open."
   }
 }

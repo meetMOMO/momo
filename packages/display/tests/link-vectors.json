@@ -1,0 +1,35 @@
+{
+  "address": "aa:bb:cc:dd:ee:ff",
+  "client": "7c1f1a52-8f0e-4e6e-9d7c-0a5f3b1c2d3e",
+  "id": "510d0380415d3038",
+  "token": "eyJhbGciOiJIUzI1NiJ9.eyJkZXZpY2UiOiJ0ZXN0In0.invented-for-this-test-only",
+  "phone": "01080f161d242b323940474e555c636a",
+  "display": "646b727980878e959ca3aab1b8bfc6cd",
+  "account": {
+    "secret": "09058e460ebf0c55fdae50f3e01285fec9cf155c6dab4ccbf854d45af78face6",
+    "phone": "2e7663c2e3a8b131b180accea92936bb1f69fcdc9a009d4f6c127aa86ed8ad8b",
+    "display": "18cd9ca15af5f829f778d2a12c5a77c7587e8c4a3ad2f3f970351871e60174e3"
+  },
+  "code": {
+    "code": "042917",
+    "x": "030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c",
+    "y": "c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11",
+    "pA": "044647874e6850083f247ed0d9127b33ec674b68fbc56e062189b393f450d85a11d64cd62a194553749beeaa9975cf3ebeea107041a8e6d782c8450cd6b4d16dd4",
+    "pB": "04cabc632556038cb14f71e9fdf99f2d54ad3bba0f78dd8042abe6663d824d4122d98e0d3eaf4ba55193266a8a8197adb1a744be3ff0c20603d0a5a2a407f46527",
+    "cA": "f519660ed095309cc0a55aa4327e3c6e90552b0cf3cb3cad7d1c9d96ea63dd0f",
+    "cB": "437a8c67f40b776236e13b4473a52a3ead27742bc10bbaa684a2955b28e0f100",
+    "secret": "67e7c1fd15de8346442eeaa7926778f3"
+  },
+  "channel": [
+    {
+      "text": "{\"id\":1,\"op\":\"state\"}",
+      "phone": "10645f6d5362246304102e8c7fe3208d83d68be6e48ae3a390e5fe511fa01f98a9b53fddfcc1cf",
+      "display": "10f9a89acc393893f57b1f893eaaa04eb8de019887f73e9875f4830251e029a59569ab68f734cf"
+    },
+    {
+      "text": "{\"id\":2,\"op\":\"join\",\"name\":\"咖啡馆\",\"secret\":\"password\"}",
+      "phone": "1026948586d1e9e7fda2323c6ad816d2c267349e9f6f0ab4df1c5cf99b561124eb8dc293af3439fcc41eb3d4509f7b0e2e4d3d96acbfb24dc6851a6a762643cfea29734ea5839087d727bfaa11",
+      "display": "10438ac4558f790f7107716a4933ba56bd2b4dd2fabbffbfc2cfaff58d1f60eb249467403407af05cbd1030c8e47dbd4ce644514ae10a88b513756aa16749984f5319c0fcb4b7b8f54b70e7921"
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { voiceEnds, voiceProblems } from '@meetmomo/momo-contract/voice';
+import { displayCopy } from '@meetmomo/momo-wording';
 import { appCopy } from '../src/copy.ts';
 import { phoneParts } from '../src/phones.ts';
 
@@ -15,6 +16,21 @@ test('两种语言的文案逐项对应，通话的每个代码都有说法', ()
   for (const { call } of Object.values(appCopy)) {
     expect(Object.keys(call.problems)).toEqual(expect.arrayContaining(Object.keys(voiceProblems)));
     expect(Object.keys(call.ends)).toEqual(expect.arrayContaining(Object.keys(voiceEnds)));
+  }
+});
+
+test('627.1 · 旧安卓要位置权限时，两种语言都说清楚 Momo 不读取位置', () => {
+  for (const [{ display }, not] of [
+    [appCopy['zh-CN'], '不读取你的位置'],
+    [appCopy.en, 'does not read your location']
+  ] as const)
+    for (const said of [display.oldAndroid, display.location]) expect(said).toContain(not);
+  // The page is for phones here, so it never sends anybody to a browser.
+  for (const { display } of Object.values(appCopy)) expect(display.unsupported).not.toMatch(/Chrome|浏览器/);
+  // One word for each step of a row of choices: the display counts from 0 to 3.
+  for (const { screen } of Object.values(displayCopy)) {
+    expect(screen.volumes).toHaveLength(4);
+    expect(screen.sleeps).toHaveLength(4);
   }
 });
 

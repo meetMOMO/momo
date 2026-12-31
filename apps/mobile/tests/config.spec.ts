@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, expect, test, vi } from 'vitest';
 
 // MOMO-US-614: what a build that is handed out refuses.
@@ -53,6 +54,35 @@ test('615.9 · 发出去的版本默认能通过 Apple 登录，开发版默认�
     const app = await build(env);
     expect([app.extra?.apple, app.ios?.usesAppleSignIn], JSON.stringify(env)).toEqual([on, on]);
     // Otherwise the package asks for the permission by itself, and Xcode refuses to sign without a paid account.
-    expect('mods' in app, JSON.stringify(env)).toBe(!on);
+    expect('entitlements' in ((app as any).mods?.ios ?? {}), JSON.stringify(env)).toBe(!on);
   }
+});
+
+test('627.1 · iPhone 用两种语言说明蓝牙做什么，不要后台权限', async () => {
+  const { ios, locales } = await build({});
+  const asked = Object.entries(ios!.infoPlist!).filter(([key]) => key.endsWith('UsageDescription'));
+  expect(asked.map(([key]) => key)).toEqual(['NSMicrophoneUsageDescription', 'NSBluetoothAlwaysUsageDescription']);
+  expect(ios!.infoPlist!.UIBackgroundModes).toEqual(['audio']);
+  const said = (file: unknown) => JSON.parse(readFileSync(new URL(`../${String(file)}`, import.meta.url), 'utf8')).ios;
+  expect(said(locales!['zh-Hans'])).toEqual(Object.fromEntries(asked));
+  expect(Object.keys(said(locales!.en))).toEqual(asked.map(([key]) => key));
+});
+
+test('627.1 · 安卓的蓝牙权限不用来定位，旧系统要的位置权限到安卓 11 为止', async () => {
+  const manifest = readFileSync(
+    new URL('../modules/bluetooth/android/src/main/AndroidManifest.xml', import.meta.url),
+    'utf8'
+  );
+  const asked = [...manifest.matchAll(/<uses-permission\s([^>]*)\/>/g)].map(([, element]) =>
+    Object.fromEntries([...element!.matchAll(/android:(\w+)="([^"]*)"/g)].map(([, key, value]) => [key, value]))
+  );
+  expect(asked).toEqual([
+    { name: 'android.permission.BLUETOOTH_SCAN', usesPermissionFlags: 'neverForLocation' },
+    { name: 'android.permission.BLUETOOTH_CONNECT' },
+    { name: 'android.permission.BLUETOOTH', maxSdkVersion: '30' },
+    { name: 'android.permission.BLUETOOTH_ADMIN', maxSdkVersion: '30' },
+    { name: 'android.permission.ACCESS_FINE_LOCATION', maxSdkVersion: '30' }
+  ]);
+  // Named here as well they would come without those limits.
+  expect((await build({})).android!.permissions).toEqual(['android.permission.RECORD_AUDIO']);
 });

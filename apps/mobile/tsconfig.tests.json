@@ -8,5 +8,5 @@
     "lib": ["ES2024", "DOM", "DOM.Iterable"],
     "strict": false
   },
-  "include": ["tests"]
+  "include": ["tests", "plugins", "app.config.ts"]
 }

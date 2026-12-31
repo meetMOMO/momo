@@ -67,7 +67,7 @@ const reasons = new Map<unknown, ApiError>([
   ...(Object.entries(unregistered) as [RegisterError, ApiError][])
 ]);
 // These start a login, so the server has to know which phone it is.
-const entrances = new Set(['login', 'register', 'apple_login', 'apple_register']);
+const entrances = new Set(['login', 'register', 'apple_login', 'apple_register', 'handoff_login']);
 const tooLong = (error: z.ZodError) =>
   error.issues.some(issue => issue.code === 'too_big' && issue.origin === 'string' && issue.path.length > 0);
 

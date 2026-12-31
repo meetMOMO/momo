@@ -6,6 +6,9 @@ import { root } from './workspace.mjs';
 // Draws the faces of the desktop pet for the round display (MOMO-US-626) and packs them for its firmware, which is in
 // the momo_esp32 repository:
 //   node scripts/pet-faces.mjs [folder]
+// The phone app and the web page carry the same pack and put it on a display over Bluetooth (MOMO-US-627). After the
+// cat changed:
+//   node scripts/pet-faces.mjs --app
 // Needs the browser of the tests: pnpm --dir apps/web exec playwright install chromium
 
 // RolePack.h there: six pictures of 412 × 412, at most 128 KiB each and 512 KiB together.
@@ -66,6 +69,14 @@ export function flashImage(made) {
   return image;
 }
 
+// As a module, because neither the phone nor the page needs a loader for that.
+const embedded = made => `// Made by scripts/pet-faces.mjs --app. The six faces of Momo for the round display.
+const pack =
+  '${made.toString('base64')}';
+// Hermes has no Uint8Array.fromBase64.
+export const momoFace = () => Uint8Array.from(atob(pack), letter => letter.charCodeAt(0));
+`;
+
 export const bytesOf = url => Buffer.from(url.slice(url.indexOf(',') + 1), 'base64');
 
 // Runs `draw` on an empty page that can import the sources of the web app. Shared with pet-icon.mjs.
@@ -97,7 +108,8 @@ export async function inBrowser(draw, input) {
 }
 
 if (import.meta.main) {
-  const folder = resolve(process.argv[2] ?? join(root, 'apps/web/dist-faces'));
+  const app = process.argv[2] === '--app';
+  const folder = resolve((!app && process.argv[2]) || join(root, 'apps/web/dist-faces'));
   const drawn = await inBrowser(
     async ([side, quality]) => {
       const { drawFaces } = await import('/src/pet/round.ts');
@@ -112,6 +124,11 @@ if (import.meta.main) {
   writeFileSync(join(folder, 'momo.rlp1'), made);
   writeFileSync(join(folder, 'momo-flash.bin'), flashImage(made));
   console.log(`${folder}：${names.length} 张表情，角色包 ${Math.round(made.length / 1024)} KB`);
+  if (app) {
+    const file = join(root, 'packages/display/src/face.ts');
+    writeFileSync(file, embedded(made));
+    console.log(`App 和网页自带的一份：${file}`);
+  }
   const image = join(folder, 'momo-flash.bin');
   console.log(`直接写进圆屏：esptool --chip esp32s3 write-flash 0x${flashAddress.toString(16)} "${image}"`);
 }

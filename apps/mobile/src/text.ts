@@ -3,6 +3,7 @@ import {
   accessCopy,
   accountWording,
   devicesCopy,
+  displayCopy,
   memoryCopy,
   onboardingText,
   onboardingWording,
@@ -35,6 +36,7 @@ export const memory = memoryCopy[language];
 export const people = peopleCopy[language];
 export const pending = pendingCopy[language];
 export const devices = devicesCopy[language];
+export const display = displayCopy[language];
 const table = onServer(uiWording)[language];
 export const fill = (text: string, values: Record<string, string | number>) =>
   text.replace(/\{(\w+)\}/g, (_, name: string) => String(values[name] ?? `{${name}}`));
@@ -42,8 +44,13 @@ export const ui = (key: UiKey, values: Record<string, string | number> = {}) => 
 
 // Every code has its own sentence that says what to do. One this app does not know yet goes by `retry`.
 export const failed = ({ code, retry }: Failure) =>
-  (({ ...own.failures, ...own.apple.failures, notice_changed: own.signup.noticeChanged }) as Record<string, string>)[
-    code
-  ] ?? (retry ? own.failures.busy : own.failures.refused);
+  (
+    ({
+      ...own.failures,
+      ...own.apple.failures,
+      ...own.watch.failures,
+      notice_changed: own.signup.noticeChanged
+    }) as Record<string, string>
+  )[code] ?? (retry ? own.failures.busy : own.failures.refused);
 export const when = (time: string) =>
   new Date(time).toLocaleString(language, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });

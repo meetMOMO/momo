@@ -53,6 +53,9 @@ import {
   deletionScope,
   deviceBinding,
   deviceSettings,
+  displayConnection,
+  displayTicket,
+  handoffRequest,
   loginRequest as login,
   memoryFeatures,
   manualPerson,
@@ -84,7 +87,10 @@ import {
   type DeletionReceipt,
   type DeletionStatus,
   type Devices,
+  type DisplaySecret,
+  type DisplayTicketMade,
   type ExportTicket,
+  type HandoffCode,
   type History,
   type LoginRecord,
   type MemoryStatus,
@@ -107,8 +113,9 @@ import { follow } from './events.js';
 import { inbox, greetingConsent } from './greetings.js';
 import { changePassword, giveRecoveryCode, knownTimezone, localLogin, recoverAccount } from './local-account.js';
 import { readAgent, saveAgent } from './agent.js';
+import { handoffs } from './handoff.js';
 import type { Apple, AppleStatement } from './apple.js';
-import { bearer, exchange, firstTokens, listLogins, phoneSession, renameLogin, stopLogin } from './logins.js';
+import { bearer, exchange, firstTokens, leave, listLogins, phoneSession, renameLogin, stopLogin } from './logins.js';
 import {
   authorized,
   cancelTurns,
@@ -121,7 +128,8 @@ import {
   noticePair,
   renewSession,
   startConversation,
-  type Session
+  type Session,
+  type Voucher
 } from './store.js';
 import { requireAdmission, type Engine } from './engine.js';
 import type { DeviceRoom } from '../voice/devices.js';
@@ -187,6 +195,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   const voices = voiceRoom(engine);
   const attempts = loginLimiter(() => engine.clock().getTime());
   const wrongCodes = loginLimiter(() => engine.clock().getTime());
+  const passes = handoffs(() => engine.clock().getTime());
   const newcomers = loginLimiter(() => engine.clock().getTime(), 20, 60 * 60_000);
   // Only a server has a proxy in front that replaces the header. Elsewhere anyone could write it.
   const source = (c: Context) => (server ? sourceOf(c.req.header('X-Forwarded-For')) : 'local');
@@ -276,13 +285,14 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     user: string,
     region: string,
     timezone: string | undefined,
-    credential: number | undefined
+    credential: number | undefined,
+    voucher?: Voucher
   ) {
     const id = crypto.randomUUID();
     const now = Date.now();
     const end = new Date(now + lasting.maxMs);
     const expires = new Date(now + Math.min(lasting.idleMs, lasting.maxMs));
-    await openSession(db, user, id, expires, region, timezone, credential, phone);
+    await openSession(db, user, id, expires, region, timezone, credential, phone, voucher);
     requireAdmission(engine, user);
     if (config.local) wake(user);
     return firstTokens(config.key, user, id, end);
@@ -425,13 +435,41 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
       app.all(path, () => {
         throw new Denied(404);
       });
+  const admitted = (user: string) => {
+    if (!isAccount(user)) throw new Denied(401);
+    requireAdmission(engine, user);
+  };
   app.post('/login/refresh', async c => {
     const { refresh } = refreshRequest.parse(await c.req.json());
-    const next = await exchange(db, config.key, refresh, lasting.idleMs, user => {
-      if (!isAccount(user)) throw new Denied(401);
-      requireAdmission(engine, user);
-    });
-    return c.json(next satisfies AppTokens);
+    const { tokens } = await exchange(db, config.key, refresh, lasting.idleMs, passes, admitted);
+    return c.json(tokens satisfies AppTokens);
+  });
+  // For the user's own watch (MOMO-US-609). Only for who has a refresh token, and it is used up: with less than that, a
+  // copy that is good for a few minutes could be turned into a login that lasts, and nobody would notice.
+  app.post('/sessions/handoff', async c => {
+    const { refresh } = refreshRequest.parse(await c.req.json());
+    const admit = (user: string, id: string) => {
+      admitted(user);
+      attempts.take(`handoff ${id}`);
+    };
+    const { tokens, handed } = await exchange(db, config.key, refresh, lasting.idleMs, passes, admit, true);
+    return c.json({ ...handed!, tokens } satisfies HandoffCode, 201);
+  });
+  // Another device of somebody whose phone asked for a code (MOMO-US-609). There is no name to count wrong tries by, only
+  // where they come from. A good code counts as none, so that nobody can keep others at the same address out.
+  app.post('/login/handoff', async c => {
+    const asked = handoffRequest.extend({ app: appClient, timezone: knownTimezone.optional() });
+    const { app: phone, code, timezone } = asked.parse(await c.req.json());
+    const by = passes.find(code);
+    if (!by) {
+      attempts.take(`handoff ${source(c)}`);
+      throw new Denied(401);
+    }
+    requireAdmission(engine, by.user);
+    // The account is there already, so no region is written.
+    const tokens = await keepPhone(phone, by.user, 'unknown', timezone, undefined, by);
+    attempts.clear(`handoff ${by.id}`);
+    return c.json(tokens satisfies AppTokens);
   });
   // A one-time receipt can check cleanup progress after full deletion, without restoring account access.
   app.post('/deletions/:id/status', async c => {
@@ -834,7 +872,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   app.post('/logout', async c => {
     const s = c.get('session');
     if (s.refresh === undefined) deleteCookie(c, cookie, cookieScope);
-    await authorized(db, s, tx => stopLogin(tx, s.user, s.id), 'update', true);
+    await authorized(db, s, tx => leave(tx, s), 'update', true);
     return c.body(null, 204);
   });
   // Everything that is logged in to this account (MOMO-US-601). Whatever is stopped finds out on its next request, and
@@ -848,7 +886,8 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   app.delete('/sessions/:id', async c => {
     const s = c.get('session');
     const id = uuid.parse(c.req.param('id'));
-    if (!(await authorized(db, s, tx => stopLogin(tx, s.user, id)))) throw new Denied(404);
+    if (!(await authorized(db, s, tx => (id === s.id ? leave(tx, s) : stopLogin(tx, s.user, id)))))
+      throw new Denied(404);
     if (id === s.id && s.refresh === undefined) deleteCookie(c, cookie, cookieScope);
     return c.body(null, 204);
   });
@@ -864,6 +903,18 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
       const id = uuid.parse(c.req.param('id'));
       await devices.change(c.get('session'), id, deviceSettings.parse(await c.req.json()));
       return c.body(null, 204);
+    });
+    // The round display over Bluetooth (MOMO-US-627).
+    app.post('/devices/tickets', async c =>
+      c.json(
+        (await devices.ticket(c.get('session'), displayTicket.parse(await c.req.json()))) satisfies DisplayTicketMade,
+        201
+      )
+    );
+    app.post('/devices/:id/secret', async c => {
+      const id = uuid.parse(c.req.param('id'));
+      const connection = displayConnection.parse(await c.req.json());
+      return c.json((await devices.secret(c.get('session'), id, connection)) satisfies DisplaySecret);
     });
   }
   app.get('/conversations', async c => {

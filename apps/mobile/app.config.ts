@@ -1,6 +1,7 @@
 import type { ExpoConfig } from 'expo/config';
 import { withEntitlementsPlist } from 'expo/config-plugins';
 import pack from './package.json';
+import { withWatch } from './plugins/watch.ts';
 
 // Everything about the two apps that is not code (MOMO-US-611, 612, 614). `expo prebuild` writes the native projects from
 // it, so they are never edited by hand and are not in the repository.
@@ -23,8 +24,11 @@ if (!Number.isSafeInteger(build) || build < 1) throw new Error('MOMO_APP_BUILD �
 // Sign in with Apple (MOMO-US-615) needs a paid developer account. Without one Xcode refuses to sign the app, for a
 // simulator too. A build to hand out has it unless told otherwise: whoever signed up with Apple has no other way in.
 const apple = process.env.MOMO_APP_APPLE ? process.env.MOMO_APP_APPLE === '1' : release;
+// The watch app comes along (MOMO-US-609), which takes Xcode's part for watchOS. `0` leaves it out.
+const watch = process.env.MOMO_APP_WATCH !== '0';
 
 const microphone = '和 Momo 通话时用麦克风听你说话。只在通话时使用，挂断就停。';
+const bluetooth = '用蓝牙找到旁边的 Momo 圆屏并设置它。只在你打开「设置圆屏」那一页时使用。';
 
 const config: ExpoConfig = {
   name: release ? 'Momo' : 'Momo 开发版',
@@ -35,22 +39,29 @@ const config: ExpoConfig = {
   userInterfaceStyle: 'automatic',
   icon: './assets/icon.png',
   platforms: ['ios', 'android'],
-  extra: { server, apple },
+  extra: { server, apple, watch, release },
   // Updates come as a new version of the app only. Nothing is loaded from anywhere else.
   updates: { enabled: false },
   ios: {
     // Can be changed until the first version is handed out, never after.
     bundleIdentifier: 'com.meetmomo.momo',
     buildNumber: String(build),
+    // Who signs both apps. Without it, each is chosen in Xcode.
+    appleTeamId: process.env.MOMO_APP_TEAM,
     supportsTablet: false,
     usesAppleSignIn: apple,
     infoPlist: {
       NSMicrophoneUsageDescription: microphone,
+      // For the round display (MOMO-US-627). There is no background mode for it: in the background it ends.
+      NSBluetoothAlwaysUsageDescription: bluetooth,
       UIBackgroundModes: ['audio'],
       CFBundleAllowMixedLocalizations: true,
       CFBundleDevelopmentRegion: 'zh-Hans',
       CFBundleLocalizations: ['zh-Hans', 'en'],
-      // Only what iOS itself brings: https and the keychain.
+      // Besides what iOS itself brings (https and the keychain), packages/display has published algorithms of its own: P-256,
+      // HKDF, HMAC and AES-GCM. They prove who is who and protect the Wi-Fi password on its way to the user's own round
+      // display. Whether that needs a declaration is for the owner to confirm before a public release, see
+      // docs/mobile-app.md.
       ITSAppUsesNonExemptEncryption: false,
       NSAppTransportSecurity: { NSAllowsArbitraryLoads: false, NSAllowsLocalNetworking: !release }
     },
@@ -80,6 +91,8 @@ const config: ExpoConfig = {
     // Tokens and drafts never leave this phone.
     allowBackup: false,
     adaptiveIcon: { foregroundImage: './assets/icon-front.png', backgroundColor: '#fff4ec' },
+    // What Bluetooth needs is only in the manifest of modules/bluetooth. This list cannot say that a permission ends with
+    // Android 11, or that a search is never used for the location.
     permissions: ['android.permission.RECORD_AUDIO'],
     blockedPermissions: [
       'android.permission.READ_EXTERNAL_STORAGE',
@@ -113,4 +126,5 @@ const withoutApple = (config: ExpoConfig) =>
     delete change.modResults['com.apple.developer.applesignin'];
     return change;
   });
-export default apple ? config : withoutApple(config);
+const signed = apple ? config : withoutApple(config);
+export default watch ? withWatch(signed) : signed;

@@ -34,10 +34,11 @@ const de: Words = {
 
   done: 'MOMO ist installiert',
   doneKept: 'Das Display startet neu, mit deiner Figur und deinen Einstellungen.',
-  doneFresh: 'Das Display startet neu und bittet dich, ein Gesicht auszuwählen.',
-  nextApp: 'Öffne die MOMO-App auf deinem iPhone und geh zu Settings → Desktop Display → Find a display.',
-  nextPick: 'Wähle MOMO146, vergleiche die vier Ziffern und drück einmal BOOT auf dem Board, wenn sie übereinstimmen.',
-  nextWifi: 'Wähle eine Figur und verbinde das Display dann mit einem 2,4-GHz-WLAN.',
+  doneFresh: 'Das Display startet neu und zeigt, wie du es einrichtest.',
+  nextApp:
+    'Öffne die MOMO-App auf deinem Handy, melde dich an und geh zu Settings → Devices and logins → Set up a round display over Bluetooth. Die MOMO-Webseite in Chrome oder Edge geht auch.',
+  nextPick: 'Wähle MOMO146 und gib die sechs Ziffern ein, die auf dem Display stehen.',
+  nextWifi: 'Verbinde das Display mit einem 2,4-GHz-WLAN, verknüpfe es mit deinem Konto und gib ihm ein Gesicht.',
   dark: 'Bleibt es dunkel? Drück einmal RST auf dem Board.',
   another: 'Weiteres Board installieren',
 

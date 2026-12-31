@@ -28,10 +28,17 @@ const revision = count.meta({ description: '改动时要带上看到的版本号
 // pair once.
 export const appTokens = z.object({
   user: z.string(),
+  login: id.meta({ description: '这次登录的编号，和 GET /sessions 里的 id 相同' }),
   access: z.string().meta({ description: '放在 Authorization: Bearer 里，15 分钟有效' }),
   accessExpires: time,
   refresh: z.string().meta({ description: '只能换一次。换到新的一对后，旧的不能再用' }),
   refreshExpires: time
+});
+// POST /sessions/handoff (MOMO-US-609).
+export const handoffCode = z.object({
+  code: z.string().meta({ description: '只能用一次。不要显示出来，也不要保存' }),
+  expires: time,
+  tokens: appTokens.meta({ description: '这台手机换到的新的一对。先存好它，再把码交给另一台设备' })
 });
 // GET /sessions: every login of the account that still works.
 export const loginRecord = z.object({
@@ -52,7 +59,18 @@ export const deviceRecord = z.object({
   last_used: time,
   recall: z.boolean(),
   remember: z.boolean(),
-  outdated: z.boolean().meta({ description: '录音现在的接收方和用户当时同意的不同。重新同意前设备不会听' })
+  outdated: z.boolean().meta({ description: '录音现在的接收方和用户当时同意的不同。重新同意前设备不会听' }),
+  // Only of a round display (MOMO-US-627). It says the same over Bluetooth, where anyone can read it.
+  display: z.string().nullable().meta({ description: '圆屏在蓝牙里报的编号。没有就是别的设备，或者还不知道' })
+});
+// POST /devices/tickets
+export const displayTicketMade = z.object({
+  ticket: z.string().meta({ description: '交给圆屏，圆屏联网后拿它来绑定。只能用一次' }),
+  expires: time
+});
+// POST /devices/:id/secret
+export const displaySecret = z.object({
+  secret: z.string().meta({ description: '只对这一次蓝牙连接有用。圆屏自己也算得出来，对得上才算是同一个账户' })
 });
 export const devices = z.object({
   address: z.string().optional().meta({ description: '填进设备的 OTA 地址。没有就是这台服务器不接设备' }),

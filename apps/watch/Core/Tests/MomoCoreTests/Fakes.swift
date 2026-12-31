@@ -21,12 +21,19 @@ actor Server {
   var network = Network.on
   var asked: [String] = []
   var pair = 0
+  private var before = ""
   /// The access token that still counts.
   var valid = "access-0"
   var refreshable = "refresh-0"
   var turns: [(id: String, input: String, answered: Bool)] = []
   var dataVersion = 1
   var refusal: (status: Int, body: String)?
+  var user = "local:xiaoyu"
+  /// The codes phones were given, by whose they are.
+  var codes: [String: String] = [:]
+  /// Which login the last tokens belong to, and the access tokens that logged out.
+  var login = 0
+  var left: [String] = []
 
   func set(_ network: Network) { self.network = network }
   func refuse(_ status: Int, _ body: String) { refusal = (status, body) }
@@ -34,11 +41,12 @@ actor Server {
   func endLogin() { (valid, refreshable) = ("gone", "gone") }
   func answer() { for i in turns.indices { turns[i].answered = true } }
   func erase() { (turns, dataVersion) = ([], dataVersion + 1) }
+  func give(_ code: String, _ user: String) { codes[code] = user }
   func count(_ what: String) -> Int { asked.filter { $0 == what }.count }
 
   private func tokens() -> [String: Any] {
-    ["user": "local:xiaoyu", "access": valid, "refresh": refreshable, "refreshExpires": "2027-01-24T08:00:00.000Z",
-      "accessExpires": Date().addingTimeInterval(900).formatted(.iso8601.year().month().day().time(includingFractionalSeconds: true))]
+    ["user": user, "login": "login-\(login)", "access": valid, "refresh": refreshable, "refreshExpires": "2027-01-24T08:00:00.000Z",
+      "accessExpires": Date().addingTimeInterval(900).formatted(.iso8601.year().month().day().time(includingFractionalSeconds: true)) + "Z"]
   }
   func handle(_ request: URLRequest) async throws -> (Data, URLResponse) {
     let path = request.url!.path().replacingOccurrences(of: "/api/v1", with: "")
@@ -67,7 +75,19 @@ actor Server {
       (valid, refreshable) = ("access-\(pair)", "refresh-\(pair)")
       return (200, json(tokens()))
     }
-    guard request.value(forHTTPHeaderField: "Authorization") == "Bearer \(valid)" else { return fail(401, "signed_out") }
+    if path == "/login/handoff" {
+      guard let owner = codes.removeValue(forKey: sent["code"] ?? "") else { return fail(403, "handoff_refused") }
+      (pair, login) = (pair + 1, login + 1)
+      (user, before, valid, refreshable) = (owner, valid, "access-\(pair)", "refresh-\(pair)")
+      return (200, json(tokens()))
+    }
+    let access = request.value(forHTTPHeaderField: "Authorization")?.replacingOccurrences(of: "Bearer ", with: "")
+    // A login that was there before a new one still holds until it is left.
+    if path == "/logout", let access, [before, valid].contains(access) {
+      left.append(access)
+      return (204, Data())
+    }
+    guard access == valid else { return fail(401, "signed_out") }
     if method == "POST", path.hasSuffix("/turns") {
       if !turns.contains(where: { $0.id == sent["client_message_id"] }) {
         turns.append((sent["client_message_id"]!, sent["input"]!, false))

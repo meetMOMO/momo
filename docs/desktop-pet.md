@@ -8,7 +8,7 @@ Momo 是一只抱着爱心的猫。聊天页、电脑桌面和圆屏上是同一
 | -------- | ------------------------------------------ | -------------------------------- |
 | 聊天页   | 点左侧栏的「桌面宠物」                     | 浏览器现画 3D                    |
 | 电脑桌面 | [apps/desktop](../apps/desktop) 的 App     | 网页 `/pet`，放在透明、置顶的窗口里 |
-| 圆屏     | 把角色包写进设备                           | 事先画好的六张脸                 |
+| 圆屏     | 在手机或网页上通过蓝牙装上                 | 事先画好的六张脸                 |
 
 ## 聊天页
 
@@ -71,7 +71,15 @@ pnpm nx run @meetmomo/momo-desktop:installer     # 生成 apps/desktop/installer
 
 ## 圆屏的脸
 
-圆屏是微雪 ESP32-S3-Touch-LCD-1.46，412 × 412，固件在 [momo_esp32](https://github.com/meetMOMO/momo_esp32) 仓库，按 0.10.0 做的。
+圆屏是微雪 ESP32-S3-Touch-LCD-1.46，412 × 412，固件在 [momo_esp32](https://github.com/meetMOMO/momo_esp32) 仓库。
+
+固件 0.11.0 起，在手机 App 或网页的「设备与登录」里选「用蓝牙设置圆屏」，再点「装上 Momo 的脸」。App 和网页各带一份现成的角色包，在 `packages/display/src/face.ts`。改了猫的样子以后要重新画：
+
+```bash
+node scripts/pet-faces.mjs --app
+```
+
+没有手机时也能用数据线写，下面是做法。
 
 ```bash
 pnpm --dir apps/web exec playwright install chromium   # 第一次需要
@@ -81,7 +89,7 @@ node scripts/pet-faces.mjs
 `apps/web/dist-faces` 里会有：
 
 - `idle.jpg` 等六张图，用来看效果。
-- `momo.rlp1`，角色包。固件也能从手机收这种文件，但现在的 iPhone App 只能选自带的两个角色，传不了它。
+- `momo.rlp1`，角色包，和 App、网页里带的是同一份。
 - `momo-flash.bin`，直接写进闪存的内容，不用手机 App。
 
 ```bash
@@ -91,7 +99,7 @@ esptool --chip esp32s3 --port <串口> write-flash 0x610000 apps/web/dist-faces/
 
 **这会换掉圆屏里现有的角色**，不影响固件、Wi-Fi 和绑定。地址只适用于固件文档里写的分区 `app3M_fat9M_16MB`。还没有在真机上写过。
 
-固件 0.10.0 只会显示这六张。它收到回复的语气，但不会换表情，说话时嘴也不动。这两样要先改固件。
+固件 0.11.0 只会显示这六张。它收到回复的语气，但不会换表情，说话时嘴也不动。这两样要先改固件。
 
 ## 模型从哪里来
 

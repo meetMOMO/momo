@@ -4,7 +4,18 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { AppState, useColorScheme, View } from 'react-native';
-import { active, askNotice, codeKept, hasPassword, noteCrash, open, platform, rested, useApp } from '../src/app.ts';
+import {
+  active,
+  askNotice,
+  codeKept,
+  hasPassword,
+  noteCrash,
+  open,
+  platform,
+  rested,
+  useApp,
+  withWatch
+} from '../src/app.ts';
 import { access, fill, own, protection } from '../src/text.ts';
 import { Boundary, Broken } from '../src/boundary.tsx';
 import { CodeCard } from '../src/recovery.tsx';
@@ -85,7 +96,11 @@ export default function Layout() {
           <Stack.Screen name="settings/index" />
           <Stack.Screen name="settings/memory" />
           <Stack.Screen name="settings/devices" />
+          <Stack.Screen name="settings/display" />
           <Stack.Screen name="settings/help" />
+        </Stack.Protected>
+        <Stack.Protected guard={stage === 'signed_in' && withWatch}>
+          <Stack.Screen name="settings/watch" />
         </Stack.Protected>
         <Stack.Protected guard={stage === 'signed_in' && hasPassword(app)}>
           <Stack.Screen name="settings/password" />

@@ -48,6 +48,31 @@ export type AppCopy = {
     deletion: { ask: string; unconfirmed: string; without: string };
     byHand: string;
   };
+  // The page about the Apple Watch (MOMO-US-609). What is wrong with the watch has codes of its own, so that nobody looks
+  // for it on the phone.
+  watch: {
+    title: string;
+    missing: { title: string; text: string };
+    signedOut: { title: string; text: string };
+    signedIn: { title: string; text: string };
+    other: { title: (name: string) => string; text: string };
+    away: string;
+    signIn: string;
+    replace: string;
+    signOut: string;
+    confirm: string;
+    failures: Record<
+      | 'watch_away'
+      | 'watch_silent'
+      | 'watch_offline'
+      | 'watch_other_server'
+      | 'watch_app_outdated'
+      | 'watch_too_many'
+      | 'watch_server_outdated'
+      | 'watch_failed',
+      string
+    >;
+  };
   reconnecting: string;
   removed: string;
   settings: string;
@@ -58,6 +83,9 @@ export type AppCopy = {
   systemSettings: string;
   microphone: { label: string; on: string; off: string; ask: string };
   speech: { label: string; hint: (receiver?: string) => string };
+  // Bluetooth on this phone, for the round display (MOMO-US-627). `oldAndroid`: why the system asks for the location.
+  // `failed`: the system did not search, which Android does after a few searches in a row.
+  display: { unsupported: string; failed: string; oldAndroid: string; location: string };
   deleteAll: string;
   deleted: { title: string; text: string; again: string };
   exportWait: string;
@@ -148,6 +176,41 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
       byHand:
         'Apple 那边还留着你用过 Momo 的记录，这里取消不了。请打开系统的「设置」，点最上面你的姓名，再点「通过 Apple 登录」，选 Momo，然后点「删除」。'
     },
+    watch: {
+      title: 'Apple Watch',
+      missing: {
+        title: '手表上还没有 Momo',
+        text: '打开 iPhone 上的「Watch」App，往下找到 Momo，点「安装」。装好以后回到这里。'
+      },
+      signedOut: {
+        title: '手表还没登录',
+        text: '用这台手机上的账号登录手表，不用在手表上输口令。登录以后，手机不在身边手表也能用。'
+      },
+      signedIn: {
+        title: '手表已登录',
+        text: '手机不在身边也能用。手表不在旁边时也可以在这里退出，它下次联网就会回到登录页。'
+      },
+      other: {
+        title: name => `手表上登录的是另一个账号：${name}`,
+        text: '换成这台手机上的账号，手表上原来的登录会先退出。那个账号的对话都在服务器上，不会丢。'
+      },
+      away: '在手表上打开 Momo，让屏幕亮着，这里的按钮就能点了。',
+      signIn: '登录手表',
+      replace: '换成这个账号',
+      signOut: '退出手表上的登录',
+      confirm: '确认退出',
+      failures: {
+        watch_away: '没有连上手表。请让手表靠近手机，在手表上打开 Momo，再试一次。',
+        watch_silent:
+          '手表没有回答，可能还在处理。请在手表上打开 Momo，再看这一页上写的是不是你要的账号。不是就再试一次。',
+        watch_offline: '手表连不上服务器。请检查手表的网络，再试一次。',
+        watch_other_server: '手表和手机上的 Momo 连的不是同一台服务器，不能一起用。请把两边都更新到同一个版本。',
+        watch_app_outdated: '手表上的 Momo 太旧了。请等手表更新完，再试一次。',
+        watch_too_many: '试的次数太多了。请过 15 分钟再试，或者在手表上输账号和口令。',
+        watch_server_outdated: '这台服务器还不能让手机帮手表登录。请在手表上输账号和口令。',
+        watch_failed: '手表没有登录成功。请关掉手表上的 Momo 重新打开，再试一次。'
+      }
+    },
     reconnecting: '网络断了，正在重连…',
     removed: '这个会话已经删除。',
     settings: phoneNames['zh-CN'].settings,
@@ -166,6 +229,12 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
       label: '把回复念出来',
       hint: receiver =>
         receiver ? `打开后，回复的文字会发给 ${receiver} 变成声音。关掉后只显示文字。` : '关掉后只显示文字。'
+    },
+    display: {
+      unsupported: '这台手机不能用蓝牙设置圆屏。',
+      failed: '手机这次没有开始搜索。请等半分钟再搜。',
+      oldAndroid: '在安卓 11 和更早的手机上，系统把搜索蓝牙算作「位置」权限，所以会这样问。Momo 不读取你的位置。',
+      location: '这台手机要先打开系统的定位开关，才搜得到圆屏。Momo 不读取你的位置，设置完可以关掉。'
     },
     deleteAll: phoneNames['zh-CN'].deleteAll,
     deleted: {
@@ -313,6 +382,43 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
       byHand:
         'Apple still lists Momo as an app you used, and that cannot be undone from here. Open the Settings app, tap your name at the top, tap Sign in with Apple, choose Momo and tap Delete.'
     },
+    watch: {
+      title: 'Apple Watch',
+      missing: {
+        title: 'Momo is not on your watch yet',
+        text: 'Open the Watch app on this iPhone, scroll down to Momo and tap Install. Then come back here.'
+      },
+      signedOut: {
+        title: 'Your watch is not logged in',
+        text: 'Log in the watch with the account on this phone. No password is typed on the watch, and afterwards it works without the phone nearby.'
+      },
+      signedIn: {
+        title: 'Your watch is logged in',
+        text: 'It works without the phone nearby. You can log it out from here even when it is somewhere else. It then goes back to the login page the next time it is online.'
+      },
+      other: {
+        title: name => `Your watch is logged in to another account: ${name}`,
+        text: 'If you switch to the account on this phone, the watch logs out of the other one first. Its conversations are on the server and stay there.'
+      },
+      away: 'Open Momo on your watch and keep the screen on. Then you can tap the button here.',
+      signIn: 'Log in the watch',
+      replace: 'Switch to this account',
+      signOut: 'Log out the watch',
+      confirm: 'Confirm logout',
+      failures: {
+        watch_away: 'Could not reach the watch. Keep it near the phone, open Momo on it and try again.',
+        watch_silent:
+          'The watch did not answer. It may still be working on it. Open Momo on the watch, then check on this page which account it is logged in to. If that is not what you wanted, try again.',
+        watch_offline: 'The watch cannot reach the server. Check its connection and try again.',
+        watch_other_server:
+          'Momo on the watch and Momo on the phone use different servers, so they cannot work together. Update both to the same version.',
+        watch_app_outdated: 'Momo on the watch is too old. Wait for the watch to update and try again.',
+        watch_too_many: 'Too many tries. Wait 15 minutes, or type your account and password on the watch.',
+        watch_server_outdated:
+          'This server cannot log in the watch from the phone yet. Type your account and password on the watch.',
+        watch_failed: 'The watch could not log in. Close Momo on the watch, open it again and try once more.'
+      }
+    },
     reconnecting: 'Connection lost. Reconnecting…',
     removed: 'This conversation was deleted.',
     settings: phoneNames.en.settings,
@@ -333,6 +439,14 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
         receiver
           ? `When on, the text of replies is sent to ${receiver} to be turned into sound. When off, replies are only shown.`
           : 'When off, replies are only shown.'
+    },
+    display: {
+      unsupported: 'This phone cannot set up a round display over Bluetooth.',
+      failed: 'The phone did not start searching. Wait half a minute and search again.',
+      oldAndroid:
+        'Android 11 and older count a search over Bluetooth as location, so that is what the system asks for. Momo does not read your location.',
+      location:
+        'On this phone, location has to be switched on in the system before a display can be found. Momo does not read your location, and you can switch it off again afterwards.'
     },
     deleteAll: phoneNames.en.deleteAll,
     deleted: {

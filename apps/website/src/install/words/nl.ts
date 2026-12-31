@@ -34,10 +34,11 @@ const nl: Words = {
 
   done: 'MOMO is geïnstalleerd',
   doneKept: 'Het scherm start opnieuw op, met je personage en instellingen.',
-  doneFresh: 'Het scherm start opnieuw op en vraagt je een gezicht te kiezen.',
-  nextApp: 'Open de MOMO-app op je iPhone en ga naar Settings → Desktop Display → Find a display.',
-  nextPick: 'Kies MOMO146, vergelijk de vier cijfers en druk één keer op BOOT op het bord als ze gelijk zijn.',
-  nextWifi: 'Kies een personage en verbind het scherm daarna met wifi op 2,4 GHz.',
+  doneFresh: 'Het scherm start opnieuw op en vraagt je het in te stellen.',
+  nextApp:
+    'Open de MOMO-app op je telefoon, log in en ga naar Settings → Devices and logins → Set up a round display over Bluetooth. De MOMO-webpagina in Chrome of Edge werkt ook.',
+  nextPick: 'Kies MOMO146 en typ de zes cijfers die op het scherm staan.',
+  nextWifi: 'Verbind het scherm met wifi op 2,4 GHz, koppel het aan je account en geef het een gezicht.',
   dark: 'Blijft het donker? Druk één keer op RST op het bord.',
   another: 'Nog een bord installeren',
 

@@ -32,10 +32,11 @@ const zh: Words = {
 
   done: 'MOMO 装好了',
   doneKept: '圆屏会重新启动，角色和设置都还在。',
-  doneFresh: '圆屏会重新启动，并提示你选择角色。',
-  nextApp: '在 iPhone 上打开 MOMO App，进入 Settings → Desktop Display → Find a display。',
-  nextPick: '选择 MOMO146，核对四位数字，一致就按一下板子上的 BOOT。',
-  nextWifi: '选好角色，再让圆屏连上 2.4 GHz 的 Wi-Fi。',
+  doneFresh: '圆屏会重新启动，并提示你来设置它。',
+  nextApp:
+    '在手机上打开 MOMO App 并登录，进入「设置 → 设备与登录 → 用蓝牙设置圆屏」。用 Chrome 或 Edge 打开 MOMO 网页也可以。',
+  nextPick: '选择 MOMO146，输入圆屏上显示的六位数字。',
+  nextWifi: '让圆屏连上 2.4 GHz 的 Wi-Fi，绑定到你的账户，再给它装上脸。',
   dark: '屏幕还是黑的？按一下板子上的 RST。',
   another: '再装一块',
 

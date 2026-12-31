@@ -8,7 +8,7 @@
     "jsx": "react-jsx",
     "lib": ["ES2024", "DOM", "DOM.Iterable"],
     "strict": false,
-    "types": ["node", "vite/client"]
+    "types": ["node", "vite/client", "web-bluetooth"]
   },
   "include": ["browser", "e2e", "server-e2e", "tests"]
 }

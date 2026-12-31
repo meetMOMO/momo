@@ -33,10 +33,11 @@ const ja: Words = {
 
   done: 'MOMO のインストールが完了しました',
   doneKept: 'ディスプレイが再起動します。キャラクターと設定はそのままです。',
-  doneFresh: 'ディスプレイが再起動し、顔を選ぶ案内が表示されます。',
-  nextApp: 'iPhone で MOMO アプリを開き、Settings → Desktop Display → Find a display に進みます。',
-  nextPick: 'MOMO146 を選んで 4 桁の数字を見比べ、同じならボードの BOOT を 1 回押します。',
-  nextWifi: 'キャラクターを選び、ディスプレイを 2.4 GHz の Wi-Fi に接続します。',
+  doneFresh: 'ディスプレイが再起動し、設定の案内が表示されます。',
+  nextApp:
+    'スマートフォンで MOMO アプリを開いてログインし、Settings → Devices and logins → Set up a round display over Bluetooth に進みます。Chrome か Edge で開いた MOMO のウェブページでもできます。',
+  nextPick: 'MOMO146 を選び、ディスプレイに表示された 6 桁の数字を入力します。',
+  nextWifi: 'ディスプレイを 2.4 GHz の Wi-Fi に接続し、アカウントに登録して、顔を入れます。',
   dark: '画面が暗いままのときは、ボードの RST を 1 回押してください。',
   another: '別のボードにインストール',
 
