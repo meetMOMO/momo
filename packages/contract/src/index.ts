@@ -376,6 +376,8 @@ export type PlayerState = Out<'playerState'>;
 export type Reply = Out<'reply'>;
 export type PendingTurn = Out<'pendingTurn'>;
 export type History = Out<'history'>;
+// The `before` that reads a conversation from its end. No cursor gets this far.
+export const newest = 2147483647;
 export type InboxItem = Out<'inboxItem'>;
 export type Channels = Out<'channels'>;
 export type SpeechTicket = Out<'speechTicket'>;

@@ -2812,7 +2812,7 @@
     "/conversations/{id}/turns": {
       "get": {
         "operationId": "history",
-        "summary": "取消息和回复，从 after 往后，一次最多 100 条",
+        "summary": "取消息和回复。从 after 往后取，一次最多 500 条。带上 before 就从最新的往前取，一次最多 100 条，每次里面仍是旧的在前",
         "parameters": [
           {
             "name": "X-Momo-App",
@@ -2846,6 +2846,17 @@
               "minimum": 0,
               "maximum": 2147483647
             }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "先看最新的时候用，只取这个位置以前的。第一次用 2147483647，再往前用上一次拿到的 earlier",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
           }
         ],
         "responses": {
@@ -2867,6 +2878,10 @@
                     "more": {
                       "type": "boolean",
                       "description": "还有更多，用新的 cursor 接着取"
+                    },
+                    "earlier": {
+                      "description": "只在带 before 时有：前面还有更早的，用它作下一次的 before",
+                      "type": "integer"
                     },
                     "replies": {
                       "type": "array",

@@ -105,6 +105,7 @@ import {
   type TurnAccepted,
   type Voices
 } from '@meetmomo/momo-contract';
+import { historyQuery } from '@meetmomo/momo-contract/api';
 import { engineOf } from './places.js';
 import { chosenReader, followVoice, speechConsent, speechOn, streamAudio, ticket } from './speech.js';
 import { voiceRoom } from './voices.js';
@@ -982,19 +983,14 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   }
   app.get('/conversations/:id/turns', async c => {
     const id = uuid.parse(c.req.param('id'));
-    const after = z.coerce
-      .number()
-      .int()
-      .min(0)
-      .max(2147483647)
-      .parse(c.req.query('after') ?? 0);
+    const at = historyQuery.parse(c.req.query());
     return c.json(
       await authorized(
         db,
         c.get('session'),
         async (tx, a) =>
           ({
-            ...(await read(tx, id, after, a)),
+            ...(await read(tx, id, at, a)),
             dataVersion: a.data_version
           }) satisfies History,
         'share'

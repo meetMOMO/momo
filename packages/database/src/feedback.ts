@@ -98,12 +98,13 @@ export async function withdrawFeedback(tx: Transaction, a: Account, reply: strin
 }
 
 // The caller's own feedback for the replies a history page returns, keyed by reply id.
-export async function conversationFeedback(tx: Transaction, conversation: string, after: number) {
+export async function conversationFeedback(tx: Transaction, conversation: string, first: number, last: number) {
   const rows = (
     await tx.execute<Row & { reply_id: string }>(
       sql`select t.reply_id,f.id,f.category,f.appeal,f.note,f.improvement is not null as improve
         from reply_feedback f join turns t on t.id=f.turn_id
-        where t.conversation_id=${conversation} and t.state='committed' and t.removed_at is null and t.cursor>${after}`
+        where t.conversation_id=${conversation} and t.state='committed' and t.removed_at is null
+          and t.cursor between ${first} and ${last}`
     )
   ).rows;
   return new Map(rows.map(row => [row.reply_id, state(row)]));

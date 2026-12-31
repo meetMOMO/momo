@@ -272,15 +272,20 @@ export async function cancelTurns(tx: Transaction, user: string, conversationId:
   return !!changed.rowCount;
 }
 
+// The most replies one read returns. A phone reads a conversation from its start to its end. The page shows the end and
+// goes back from there when it is asked to.
+const pageSize = { forward: 500, backward: 100 };
 // A separate delivery cursor lets safety responses overtake an unresolved normal turn without hiding its later result.
+// With `before` it reads the last ones that stand before that cursor, still in order.
 export async function read(
   tx: Transaction,
   conversationId: string,
-  after: number,
+  { after, before }: { after: number; before?: number },
   account: Pick<Account, 'memory' | 'memory_version'>
 ) {
   const info = await conversation(tx, conversationId);
-  const rows = await tx.execute<{
+  const size = before === undefined ? pageSize.forward : pageSize.backward;
+  const { rows } = await tx.execute<{
     reply_id: string;
     client_message_id: string;
     input: string;
@@ -292,11 +297,16 @@ export async function read(
     reply_tone: Reply['tone'] | null;
   }>(sql`
     select reply_id,client_message_id,input,reply,kind,cursor,memory_version,used_keys,reply_tone from turns where conversation_id=${conversationId}
-    and state='committed' and removed_at is null and cursor>${after} order by cursor limit 100`);
+    and state='committed' and removed_at is null and cursor>${after}
+    ${before === undefined ? sql`order by cursor` : sql`and cursor<${before} order by cursor desc`} limit ${size + 1}`);
+  // One more than asked for says that there are others.
+  const more = rows.length > size;
+  if (more) rows.pop();
+  if (before !== undefined) rows.reverse();
   // MOMO-US-114: a message with a kind of information that is never kept, sent while long-term memory is on, carries
   // `unsaved` so the page can say so once. Worked out from the message on every read. Nothing about it is stored.
   const replies = {
-    rows: rows.rows.map(({ memory_version, used_keys, reply_tone, ...row }) => {
+    rows: rows.map(({ memory_version, used_keys, reply_tone, ...row }) => {
       const noted = used_keys.flatMap(key => (key.startsWith('noted:') ? [key.slice('noted:'.length)] : []));
       return {
         ...row,
@@ -322,11 +332,14 @@ export async function read(
   }>(sql`select client_message_id,state,input from turns
     where conversation_id=${conversationId} and state in ('queued','processing','paused') and removed_at is null order by source_no`);
   // Each reply carries the caller's own feedback on it, so a reload shows what they already said (MOMO-US-012).
-  const feedback = replies.rows.length ? await conversationFeedback(tx, conversationId, after) : new Map();
+  const [first, last] = [replies.rows[0], replies.rows.at(-1)];
+  const feedback =
+    first && last ? await conversationFeedback(tx, conversationId, first.cursor, last.cursor) : new Map();
   return {
     revision: info.revision,
-    cursor: replies.rows.at(-1)?.cursor ?? after,
-    more: replies.rows.length === 100,
+    cursor: last?.cursor ?? after,
+    more: more && before === undefined,
+    ...(more && before !== undefined ? { earlier: first!.cursor } : {}),
     replies: replies.rows.map(row =>
       feedback.has(row.reply_id) ? { ...row, feedback: feedback.get(row.reply_id) } : row
     ),
