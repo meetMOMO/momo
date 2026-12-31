@@ -39,7 +39,7 @@ const config: ExpoConfig = {
   userInterfaceStyle: 'automatic',
   icon: './assets/icon.png',
   platforms: ['ios', 'android'],
-  extra: { server, apple, watch },
+  extra: { server, apple, watch, release },
   // Updates come as a new version of the app only. Nothing is loaded from anywhere else.
   updates: { enabled: false },
   ios: {

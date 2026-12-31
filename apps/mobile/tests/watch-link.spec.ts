@@ -64,6 +64,7 @@ test('609.7 · 手表那边没成功，每一种都说得出原因，不会怪�
     ['offline', 'watch_offline'],
     ['other_server', 'watch_other_server'],
     ['app_outdated', 'watch_app_outdated'],
+    ['too_many', 'watch_too_many'],
     ['handoff_refused', 'watch_failed'],
     ['device', 'watch_failed']
   ]) {
@@ -74,6 +75,9 @@ test('609.7 · 手表那边没成功，每一种都说得出原因，不会怪�
   // This one is the phone's own.
   fake.refusal = new Failure('offline', true);
   expect(await code(signInWatch())).toBe('offline');
+  // The server is older than this app. Nothing was deleted, whatever it says.
+  fake.refusal = new Failure('not_found', false);
+  expect(await code(signInWatch())).toBe('watch_server_outdated');
 });
 
 test('609.7 · 手表一直不回答，半分钟后告诉用户去看手表，不会一直转圈', async () => {

@@ -34,6 +34,8 @@ export function watchSettings({ version, ios, extra }: Parameters<ConfigPlugin>[
   const settings = {
     MOMO_APP_ID: ios?.bundleIdentifier,
     MOMO_APP_SERVER: extra?.server as string,
+    // Only a build to hand out must have a public server.
+    MOMO_APP_RELEASE: extra?.release ? '1' : '0',
     MARKETING_VERSION: version,
     CURRENT_PROJECT_VERSION: ios?.buildNumber,
     DEVELOPMENT_TEAM: ios?.appleTeamId

@@ -29,7 +29,7 @@ export function standing({ installed, reported }: WatchState, user: string, logi
 }
 
 const answerMs = 30_000;
-const own = ['away', 'silent', 'offline', 'other_server', 'app_outdated'];
+const own = ['away', 'silent', 'offline', 'other_server', 'app_outdated', 'too_many'];
 async function ask(message: Record<string, string>) {
   let timer: ReturnType<typeof setTimeout>;
   const silence = new Promise<{ problem: string }>(resolve => {
@@ -42,7 +42,11 @@ async function ask(message: Record<string, string>) {
 // The code goes to the watch and nowhere else, and only while Momo is open there. The watch trades it for its own login.
 export async function signInWatch() {
   if (!(await watch!.state()).reachable) throw new Failure('watch_away', true);
-  const { code } = await client.call<HandoffCode>('POST', '/sessions/handoff');
+  const { code } = await client.call<HandoffCode>('POST', '/sessions/handoff').catch((error: unknown) => {
+    // A server from before this was there.
+    if (error instanceof Failure && error.code === 'not_found') throw new Failure('watch_server_outdated', false);
+    throw error;
+  });
   await ask({ do: 'sign_in', code, user: (await client.user())!, server: client.server });
 }
 

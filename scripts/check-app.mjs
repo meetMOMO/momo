@@ -106,6 +106,8 @@ function watchProblems({ files, server, plist, watch }) {
   same('CFBundleShortVersionString', '版本号');
   same('CFBundleVersion', '构建号');
   same('MomoServer', '服务器', server);
+  if (!Object.keys(files).some(name => /\/Watch\/[^/]+\.app\/PrivacyInfo\.xcprivacy$/.test(name)))
+    found.push('手表 App 里没有隐私清单（PrivacyInfo.xcprivacy），苹果会拒收');
   if (watch.WKRunsIndependentlyOfCompanionApp !== true) found.push('手表 App 离开手机就不能用');
   const transport = watch.NSAppTransportSecurity ?? {};
   if (transport.NSAllowsArbitraryLoads || transport.NSAllowsLocalNetworking || transport.NSExceptionDomains)

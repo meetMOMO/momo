@@ -134,8 +134,8 @@ export async function openSession(
       sql`insert into relations(user_id,rules,vad,updated_at) values (${user},${version.rules},${JSON.stringify(baseline)}::jsonb,now()) on conflict do nothing`
     );
     await tx.execute(
-      sql`insert into login_sessions(id,user_id,expires,client,name,restricted)
-        values (${id},${user},${expires},${client.type},${client.name ?? null},${restricted})`
+      sql`insert into login_sessions(id,user_id,expires,client,name,restricted,given_by)
+        values (${id},${user},${expires},${client.type},${client.name ?? null},${restricted},${voucher ?? null})`
     );
     return { restricted };
   });

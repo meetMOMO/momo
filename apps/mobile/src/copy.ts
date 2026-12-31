@@ -62,7 +62,14 @@ export type AppCopy = {
     signOut: string;
     confirm: string;
     failures: Record<
-      'watch_away' | 'watch_silent' | 'watch_offline' | 'watch_other_server' | 'watch_app_outdated' | 'watch_failed',
+      | 'watch_away'
+      | 'watch_silent'
+      | 'watch_offline'
+      | 'watch_other_server'
+      | 'watch_app_outdated'
+      | 'watch_too_many'
+      | 'watch_server_outdated'
+      | 'watch_failed',
       string
     >;
   };
@@ -194,10 +201,13 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
       confirm: '确认退出',
       failures: {
         watch_away: '没有连上手表。请让手表靠近手机，在手表上打开 Momo，再试一次。',
-        watch_silent: '手表没有回答。看一下手表：进了会话列表就是登录好了，还在登录页就再试一次。',
+        watch_silent:
+          '手表没有回答，可能还在处理。请在手表上打开 Momo，再看这一页上写的是不是你要的账号。不是就再试一次。',
         watch_offline: '手表连不上服务器。请检查手表的网络，再试一次。',
         watch_other_server: '手表和手机上的 Momo 连的不是同一台服务器，不能一起用。请把两边都更新到同一个版本。',
         watch_app_outdated: '手表上的 Momo 太旧了。请等手表更新完，再试一次。',
+        watch_too_many: '试的次数太多了。请过 15 分钟再试，或者在手表上输账号和口令。',
+        watch_server_outdated: '这台服务器还不能让手机帮手表登录。请在手表上输账号和口令。',
         watch_failed: '手表没有登录成功。请关掉手表上的 Momo 重新打开，再试一次。'
       }
     },
@@ -398,11 +408,14 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
       failures: {
         watch_away: 'Could not reach the watch. Keep it near the phone, open Momo on it and try again.',
         watch_silent:
-          'The watch did not answer. Look at it: if it shows your conversations, it is logged in. If it still shows the login page, try again.',
+          'The watch did not answer. It may still be working on it. Open Momo on the watch, then check on this page which account it is logged in to. If that is not what you wanted, try again.',
         watch_offline: 'The watch cannot reach the server. Check its connection and try again.',
         watch_other_server:
           'Momo on the watch and Momo on the phone use different servers, so they cannot work together. Update both to the same version.',
         watch_app_outdated: 'Momo on the watch is too old. Wait for the watch to update and try again.',
+        watch_too_many: 'Too many tries. Wait 15 minutes, or type your account and password on the watch.',
+        watch_server_outdated:
+          'This server cannot log in the watch from the phone yet. Type your account and password on the watch.',
         watch_failed: 'The watch could not log in. Close Momo on the watch, open it again and try once more.'
       }
     },

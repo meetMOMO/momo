@@ -41,10 +41,12 @@ final class Link: NSObject, WCSessionDelegate {
 
   // Nothing about the watch is known before the session is up. That takes a moment the first time.
   private func ready(_ work: @escaping () -> Void) {
-    guard WCSession.isSupported(), WCSession.default.activationState != .activated else { return work() }
+    guard WCSession.isSupported() else { return work() }
+    // Also when it is up already: the session outlives the JavaScript, and this object does not.
+    WCSession.default.delegate = self
+    guard WCSession.default.activationState != .activated else { return work() }
     waiting.append(work)
     guard waiting.count == 1 else { return }
-    WCSession.default.delegate = self
     WCSession.default.activate()
   }
 

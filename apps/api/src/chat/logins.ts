@@ -65,7 +65,8 @@ export async function deviceSession(key: string, token: string): Promise<Session
 }
 
 // Exchanges a refresh token for the next pair. An older one that comes back after the newer pair was used has been
-// copied. Nobody can tell whose copy it is, so this login ends and the password is needed again. Others keep theirs.
+// copied. Nobody can tell whose copy it is, so this login ends and the password is needed again, and with it every login
+// that it gave to another device (MOMO-US-609). Others keep theirs.
 export async function exchange(
   db: Database,
   key: string,
@@ -79,18 +80,21 @@ export async function exchange(
   const next = await asUser(db, user, async tx => {
     await lockAccount(tx, user);
     const [row] = (
-      await tx.execute<{ refresh_no: number; overlap: boolean }>(
-        sql`select refresh_no,(refresh_seen is null or refresh_seen>clock_timestamp()-${overlapMs}*interval '1 millisecond') as overlap
-          from login_sessions where id=${id} and user_id=${user} and ${phones} and expires>clock_timestamp() for update`
+      await tx.execute<{ refresh_no: number; overlap: boolean; over: boolean }>(
+        sql`select refresh_no,(refresh_seen is null or refresh_seen>clock_timestamp()-${overlapMs}*interval '1 millisecond') as overlap,
+          expires<=clock_timestamp() as over from login_sessions where id=${id} and user_id=${user} and ${phones} for update`
       )
     ).rows;
-    if (!row) return;
+    if (row?.over) return;
+    // Logged out with one copy while another is still in use. Nobody logs out and then goes on.
+    if (!row) return void (await stopGiven(tx, user, id));
     if (pair === row.refresh_no) {
       await tx.execute(sql`update login_sessions set refresh_no=refresh_no+1,refresh_seen=null,last_used=clock_timestamp(),
         expires=least(clock_timestamp()+${idleMs}*interval '1 millisecond',${end}::timestamptz) where id=${id}`);
       return row.refresh_no + 1;
     }
     if (pair === row.refresh_no - 1 && row.overlap) return row.refresh_no;
+    await stopGiven(tx, user, id);
     await stopLogin(tx, user, id);
   });
   if (next === undefined) throw new Denied(401);
@@ -117,6 +121,15 @@ export const renameLogin = (db: Database, s: Session, id: string, name: string) 
     async tx =>
       !!(await tx.execute(sql`update login_sessions set name=${name} where id=${id} and user_id=${s.user}`)).rowCount
   );
+const stopGiven = (tx: Transaction, user: string, id: string) =>
+  tx.execute(sql`delete from login_sessions where given_by=${id} and user_id=${user}`);
+// One login ends another. What the other one gave away stays, because somebody who had the password looked at the list.
+export async function stopOther(tx: Transaction, s: Session, id: string) {
+  if (id !== s.id)
+    await tx.execute(sql`update login_sessions set given_by=null where given_by=${id} and user_id=${s.user}
+      and exists(select 1 from login_sessions where id=${s.id} and given_by is null)`);
+  return stopLogin(tx, s.user, id);
+}
 // Everything that belongs to a login goes with its row. A call or an event stream notices on its next check.
 export async function stopLogin(tx: Transaction, user: string, id: string) {
   return !!(await tx.execute(sql`delete from login_sessions where id=${id} and user_id=${user}`)).rowCount;

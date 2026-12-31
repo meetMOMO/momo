@@ -115,7 +115,16 @@ import { changePassword, giveRecoveryCode, knownTimezone, localLogin, recoverAcc
 import { readAgent, saveAgent } from './agent.js';
 import { handoffs } from './handoff.js';
 import type { Apple, AppleStatement } from './apple.js';
-import { bearer, exchange, firstTokens, listLogins, phoneSession, renameLogin, stopLogin } from './logins.js';
+import {
+  bearer,
+  exchange,
+  firstTokens,
+  listLogins,
+  phoneSession,
+  renameLogin,
+  stopLogin,
+  stopOther
+} from './logins.js';
 import {
   authorized,
   cancelTurns,
@@ -442,16 +451,16 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     });
     return c.json(next satisfies AppTokens);
   });
-  // Another device of somebody whose phone asked for a code (MOMO-US-609). There is no name to count tries by, only where
-  // they come from.
+  // Another device of somebody whose phone asked for a code (MOMO-US-609). There is no name to count wrong tries by, only
+  // where they come from. A good code counts as none, so that nobody can keep others at the same address out.
   app.post('/login/handoff', async c => {
     const asked = handoffRequest.extend({ app: appClient, timezone: knownTimezone.optional() });
     const { app: phone, code, timezone } = asked.parse(await c.req.json());
-    const from = `handoff ${source(c)}`;
-    attempts.take(from);
     const by = passes.take(code);
-    if (!by) throw new Denied(401);
-    attempts.release(from);
+    if (!by) {
+      attempts.take(`handoff ${source(c)}`);
+      throw new Denied(401);
+    }
     requireAdmission(engine, by.user);
     // The account is there already, so no region is written.
     const tokens = await keepPhone(phone, by.user, 'unknown', timezone, undefined, by.id);
@@ -866,12 +875,20 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   // an open stream or call on its next check.
   app.get('/sessions', async c => c.json((await listLogins(db, c.get('session'))) satisfies LoginRecord[]));
   // For the user's own watch (MOMO-US-609). Not from the page: its login is a cookie no script can read, and a code would
-  // let a script turn it into a login that lasts.
+  // let a script turn it into a login that lasts. Not from a login that was given itself either: a stolen one could go on
+  // for ever that way.
   app.post('/sessions/handoff', async c => {
     const s = c.get('session');
     if (s.refresh === undefined) throw new Denied(403);
     attempts.take(`handoff ${s.id}`);
-    await authorized(db, s, async () => {}, 'share');
+    const given = await authorized(
+      db,
+      s,
+      async tx =>
+        (await tx.execute(sql`select 1 from login_sessions where id=${s.id} and given_by is not null`)).rowCount,
+      'share'
+    );
+    if (given) throw new Denied(403);
     return c.json(passes.give(s) satisfies HandoffCode, 201);
   });
   app.put('/sessions/:id', async c => {
@@ -882,7 +899,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   app.delete('/sessions/:id', async c => {
     const s = c.get('session');
     const id = uuid.parse(c.req.param('id'));
-    if (!(await authorized(db, s, tx => stopLogin(tx, s.user, id)))) throw new Denied(404);
+    if (!(await authorized(db, s, tx => stopOther(tx, s, id)))) throw new Denied(404);
     if (id === s.id && s.refresh === undefined) deleteCookie(c, cookie, cookieScope);
     return c.body(null, 204);
   });

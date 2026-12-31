@@ -78,6 +78,7 @@ test('609.8 · 两边的服务器、编号、版本和构建号来自同一处�
   expect(watchSettings(config).split('\n')).toEqual([
     'MOMO_APP_ID = com.meetmomo.momo',
     'MOMO_APP_SERVER = https:/$()/momo.example.com',
+    'MOMO_APP_RELEASE = 1',
     `MARKETING_VERSION = ${config.version}`,
     'CURRENT_PROJECT_VERSION = 7',
     ''
@@ -85,6 +86,7 @@ test('609.8 · 两边的服务器、编号、版本和构建号来自同一处�
   expect(watchSettings(await build({ ...handedOut, MOMO_APP_TEAM: 'ABCDE12345' }))).toContain(
     'DEVELOPMENT_TEAM = ABCDE12345\n'
   );
+  expect(watchSettings(await build({}))).toContain('MOMO_APP_RELEASE = 0\n');
 });
 
 test('609.8 · 默认带手表 App；MOMO_APP_WATCH=0 时不带，手机上也不提手表', async () => {

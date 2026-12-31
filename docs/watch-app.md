@@ -27,12 +27,12 @@ xcodebuild -project apps/watch/MomoWatch.xcodeproj -scheme MomoWatch -destinatio
 
 `expo prebuild` 会把手表工程接进生成的 iPhone 工程。编译 iPhone App 时先编译手表 App，再放进 `Momo.app/Watch`。服务器地址、应用编号、版本号和构建号都从 iPhone 这边传过去，两边对不上时苹果会拒收。
 
-Xcode 里要装有 watchOS 平台。没有装，或者不想带手表 App，就设 `MOMO_APP_WATCH=0` 再生成。这样做出来的手机 App 里没有手表，设置里也不出现。
+Xcode 里要装有 watchOS 平台。没有装，或者不想带手表 App，就用 `MOMO_APP_WATCH=0 pnpm exec expo prebuild` 重新生成。这样做出来的手机 App 里没有手表，设置里也不出现。
 
 ## 手机怎么帮手表登录
 
 1. 用户在手机上打开设置 › Apple Watch，点「登录手表」。这时手表上的 Momo 要开着。
-2. 手机向服务器要一个码（`POST /sessions/handoff`）。它两分钟内有效，只能用一次，手机退出登录它就作废。
+2. 手机向服务器要一个码（`POST /sessions/handoff`）。它两分钟内有效，只能用一次，手机退出登录它就作废。由手机帮忙登录的手表，自己不能再要码。
 3. 手机把码、账号名和服务器地址直接传给手表。传不过去就算了，不留着以后再传。
 4. 手表先看是不是同一台服务器，再用码换自己的登录（`POST /login/handoff`）。手机和手表各有各的令牌，互相看不到。
 5. 手表告诉手机：登录的是谁、是哪一次登录、App 的版本。没有令牌。
