@@ -329,9 +329,8 @@ test('627.3 · 圆屏收起了数字就要新的；错到第三次说明要等',
   await expect(panel.getByRole('timer')).toHaveCount(0);
   await again.click();
   await expect(field).toBeFocused();
-  // The display hides its digits with the third one, and says so to the fourth.
   const wrong = displayCopy['zh-CN'].problems.code;
-  for (const said of [wrong, wrong, wrong, '错了太多次，圆屏暂时不再显示数字。请过几分钟再试。']) {
+  for (const said of [wrong, wrong, '错了太多次，圆屏暂时不再显示数字。请过几分钟再试。']) {
     await field.fill((await digits(page)) === '000000' ? '000001' : '000000');
     await field.press('Enter');
     await expect(field).toHaveJSProperty('readOnly', false);

@@ -196,6 +196,19 @@ test('627.3 · 错到第三次圆屏就收起数字，换数字、重新连接�
   expect(setup.view().step).toBe('ready');
 });
 
+test('627.3 · 同一组数字连错三次，马上说要等，不再倒数，也不怪距离太远', async () => {
+  const display = fakeDisplay({ random });
+  const { setup, connect } = home({ display });
+  await connect();
+  for (const problem of ['code', 'code', 'blocked']) {
+    await setup.enter(not(display.code!));
+    expect(setup.view()).toMatchObject({ step: 'code', problem });
+  }
+  expect([display.code, setup.view().until]).toEqual([undefined, undefined]);
+  display.unplug();
+  expect(setup.view()).toMatchObject({ step: 'failed', problem: 'blocked' });
+});
+
 test('627.3 · 圆屏收起了数字，就请它显示新的，不用重启', async () => {
   const display = fakeDisplay({ random });
   const { setup, connect } = home({ display });
