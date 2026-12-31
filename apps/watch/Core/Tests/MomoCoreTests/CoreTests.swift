@@ -101,6 +101,25 @@ private let origin = URL(string: "https://momo.example.com")!
     #expect((chat.replies.count, chat.text, box.read("draft")) == (0, "", nil))
   }
 
+  @Test func `开着时来的才算新回复：很长的会话分几页读完不算，删了东西重新读也不算`() async throws {
+    let (server, box, session) = try await signedIn()
+    await server.fill(250)
+    let chat = chat(session, box)
+    await chat.read()
+    #expect((chat.replies.count, chat.arrived.count) == (250, 0))
+    chat.text = "今天下雨了"
+    await chat.send()
+    await server.answer()
+    await chat.read()
+    #expect(chat.arrived.map(\.input) == ["今天下雨了"])
+    await chat.read()
+    #expect(chat.arrived.isEmpty)
+    await server.erase()
+    await server.fill(120)
+    await chat.read()
+    #expect((chat.replies.count, chat.arrived.count) == (120, 0))
+  }
+
   @Test func `令牌过期：几个请求一起来也只换一次`() async throws {
     let (server, _, session) = try await signedIn()
     await server.expire()

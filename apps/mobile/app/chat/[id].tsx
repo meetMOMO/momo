@@ -68,14 +68,10 @@ export default function Chat() {
   }, [conversation, id]);
 
   // A reply that comes while the page is open is read out by the screen reader. The ones from before are not.
-  const spoken = useRef<number>(undefined);
-  const { replies, pending, dataVersion } = view;
+  const { replies, arrived, pending, dataVersion } = view;
   useEffect(() => {
-    if (dataVersion === undefined) return;
-    if (spoken.current !== undefined)
-      for (const { reply } of replies.slice(spoken.current)) AccessibilityInfo.announceForAccessibility(reply);
-    spoken.current = replies.length;
-  }, [replies, dataVersion]);
+    for (const { reply } of arrived) AccessibilityInfo.announceForAccessibility(reply);
+  }, [arrived]);
 
   // Stays at the newest message unless the user scrolled up. Only the user's own hand counts: when a long reply comes, the
   // list grows before it moves, which looks the same as having scrolled up.

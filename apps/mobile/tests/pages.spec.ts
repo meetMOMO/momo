@@ -1,0 +1,114 @@
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { Failure } from '../src/client.ts';
+import { show } from './page.ts';
+
+// What single pages do by themselves (MOMO-US-611). The phone and the server are stand-ins.
+const phone = vi.hoisted(() => ({
+  spoken: [] as string[],
+  back: [] as (() => boolean)[],
+  call: (async () => ({})) as (method: string, path: string) => Promise<unknown>,
+  open: (async () => ({})) as () => Promise<unknown>,
+  request: (async () => ({})) as () => Promise<unknown>
+}));
+vi.mock('react', async original => ({ ...(await original<object>()), ...(await import('./page.ts')).hooks }));
+vi.mock('react-native', () => {
+  const part = (name: string) => Object.assign(() => null, { displayName: name });
+  return {
+    ...Object.fromEntries(
+      ['ActivityIndicator', 'FlatList', 'KeyboardAvoidingView', 'Pressable', 'ScrollView', 'Switch', 'Text']
+        .concat(['TextInput', 'View'])
+        .map(name => [name, part(name)])
+    ),
+    AccessibilityInfo: { announceForAccessibility: (text: string) => void phone.spoken.push(text) },
+    AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
+    BackHandler: {
+      addEventListener: (_: string, listener: () => boolean) => {
+        phone.back.push(listener);
+        return { remove: () => void phone.back.splice(phone.back.indexOf(listener), 1) };
+      }
+    },
+    Linking: {},
+    StyleSheet: { create: (styles: object) => styles },
+    useColorScheme: () => 'light'
+  };
+});
+vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
+vi.mock('expo-router', () => ({
+  Stack: { Screen: () => null },
+  useIsFocused: () => true,
+  useLocalSearchParams: () => ({ id: 'c' }),
+  useRouter: () => ({ back() {}, push() {}, dismissTo() {} })
+}));
+vi.mock('expo-router/react-navigation', () => ({ useHeaderHeight: () => 0 }));
+vi.mock('expo-localization', () => ({ getLocales: () => [{ languageCode: 'zh' }] }));
+vi.mock('../src/app.ts', () => ({
+  client: {
+    call: (method: string, path: string) => phone.call(method, path),
+    open: () => phone.open(),
+    request: () => phone.request()
+  },
+  drafts: { read: async () => undefined, write: async () => {} },
+  useApp: () => ({}),
+  active: async () => {},
+  dial() {},
+  visited() {},
+  reloadAccount: async () => {}
+}));
+const { default: Chat } = await import('../app/chat/[id].tsx');
+
+let page: ReturnType<typeof show>;
+beforeEach(() => {
+  Object.assign(phone, { spoken: [], back: [] });
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  page.close();
+  vi.useRealTimers();
+});
+
+// A server that is there or not, and whose news arrive as they do in the app.
+function server() {
+  const mine = { on: true, calls: 'works' as 'works' | 'fails', asked: 0, replies: [] as object[], news: () => {} };
+  const reach = () => {
+    if (!mine.on) throw new Failure('offline', true);
+  };
+  phone.request = async () => {
+    reach();
+    const body = new ReadableStream({
+      start(controller) {
+        mine.news = () => controller.enqueue(new TextEncoder().encode('event: change\ndata: {"revision":1}\n\n'));
+        mine.news();
+      }
+    });
+    return { body };
+  };
+  phone.call = async (_, path) => {
+    if (path === '/channels') mine.asked++;
+    reach();
+    if (path !== '/channels') {
+      const replies = mine.replies.slice(Number(path.split('after=')[1]));
+      return { replies, pending: [], cursor: mine.replies.length, more: false, dataVersion: 1 };
+    }
+    if (mine.calls === 'fails') throw new Failure('busy', true);
+    return { available: { input: true } };
+  };
+  const reply = (text: string) => {
+    const id = String(mine.replies.length);
+    mine.replies.push({ reply_id: id, client_message_id: id, input: '在吗', reply: text, kind: 'normal' });
+    mine.news();
+  };
+  return { mine, reply };
+}
+
+test('611.6 · 打开会话时不念以前的回复，之后来的念一遍', async () => {
+  const { reply } = server();
+  reply('以前的');
+  page = show(Chat);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(phone.spoken).toEqual([]);
+  reply('新的');
+  await vi.waitFor(() => expect(phone.spoken).toEqual(['新的']));
+  reply('又一条');
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(phone.spoken).toEqual(['新的', '又一条']);
+});

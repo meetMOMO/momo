@@ -40,6 +40,8 @@ actor Server {
   func expire() { valid = "gone" }
   func endLogin() { (valid, refreshable) = ("gone", "gone") }
   func answer() { for i in turns.indices { turns[i].answered = true } }
+  /// A conversation that has been going on for long. It is told in pages of 100.
+  func fill(_ count: Int) { turns += (0..<count).map { ("old-\(dataVersion)-\($0)", "旧的", true) } }
   func erase() { (turns, dataVersion) = ([], dataVersion + 1) }
   func give(_ code: String, _ user: String) { codes[code] = user }
   func count(_ what: String) -> Int { asked.filter { $0 == what }.count }
@@ -97,9 +99,11 @@ actor Server {
     if path.hasSuffix("/turns") {
       let after = Int(URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems![0].value!)!
       let done = turns.filter(\.answered)
+      let page = done.dropFirst(after).prefix(100)
+      let cursor = after + page.count
       return (200, json([
-        "revision": 1, "cursor": done.count, "more": false, "dataVersion": dataVersion,
-        "replies": done.dropFirst(after).map {
+        "revision": 1, "cursor": cursor, "more": cursor < done.count, "dataVersion": dataVersion,
+        "replies": page.map {
           ["reply_id": "r-\($0.id)", "client_message_id": $0.id, "input": $0.input, "reply": "嗯", "kind": "normal"]
         },
         "pending": turns.filter { !$0.answered }.map {
