@@ -10,6 +10,7 @@ import {
 } from '@meetmomo/momo-contract';
 import { clearComplaintText, complaintRecord } from './complaints.js';
 import { exportFeedback } from './feedback.js';
+import { exportApple } from './apple.js';
 import { exportRegistration } from './registration.js';
 import { memoryList } from './memory.js';
 import { candidateList } from './candidates.js';
@@ -307,6 +308,7 @@ export async function erase(
   if (full) {
     await tx.execute(sql`delete from login_sessions where user_id=${a.user_id}`);
     await tx.execute(sql`delete from local_credentials where user_id=${a.user_id}`);
+    await tx.execute(sql`delete from apple_identities where user_id=${a.user_id}`);
     await tx.execute(sql`delete from registrations where user_id=${a.user_id}`);
     await tx.execute(sql`delete from relations where user_id=${a.user_id}`);
     await tx.execute(sql`delete from emotion_changes where user_id=${a.user_id}`);
@@ -385,6 +387,8 @@ export async function buildExport(tx: Transaction, id: string, at: Date) {
   const feedback = await exportFeedback(tx);
   // What they told us to open the account, and what they agreed to (MOMO-US-404).
   const registration = await exportRegistration(tx);
+  // Since when it opens with Apple (MOMO-US-615). Apple's number for this person means nothing to them, so it stays here.
+  const apple = await exportApple(tx);
   // Whether the replies stopped because of what they said about their age (MOMO-US-013), or an operator stopped them
   // (MOMO-US-510).
   const [account] = (
@@ -401,7 +405,7 @@ export async function buildExport(tx: Transaction, id: string, at: Date) {
   // Every reply says on its own that an AI wrote it, so a reply copied out of the file keeps the mark (013 AC2).
   const marked = turns.rows.map(turn => ({ ...turn, reply_ai_generated: true }));
   await tx.execute(
-    sql`update exports set body=${JSON.stringify({ ai_generated: exportNotice, turns: marked, facts, notes, candidates, about, complaints, feedback, registration, stopped })}::jsonb where id=${id} and revoked_at is null and expires_at>${at}`
+    sql`update exports set body=${JSON.stringify({ ai_generated: exportNotice, turns: marked, facts, notes, candidates, about, complaints, feedback, registration, apple, stopped })}::jsonb where id=${id} and revoked_at is null and expires_at>${at}`
   );
 }
 

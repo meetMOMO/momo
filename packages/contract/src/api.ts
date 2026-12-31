@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   agentEdit,
+  appleStatement,
   clientName,
   complaintRequest,
   deletionRequest,
@@ -19,6 +20,7 @@ import {
   recoveryCodeRequest,
   recoveryRequest,
   refreshRequest,
+  registerRequest,
   renameRequest,
   replyFeedbackRequest,
   uuid,
@@ -61,7 +63,20 @@ export const apiErrors = {
     meaning: '访问令牌过期，或者这个登录已经停用。先用刷新令牌换一次，还是这样就请用户重新登录'
   },
   wrong_password: { status: 403, retry: false, meaning: '账号或口令不对' },
-  registration_closed: { status: 403, retry: false, meaning: '这台服务器不开放注册，账号由运营者开' },
+  registration_closed: { status: 403, retry: false, meaning: '现在不开放注册' },
+  signup_needed: {
+    status: 403,
+    retry: false,
+    meaning: '这个 Apple 账号还没有注册过。请用户看过说明并同意，再用 POST /register/apple 注册'
+  },
+  apple_refused: {
+    status: 403,
+    retry: false,
+    meaning: 'Apple 给的凭证不对、过期或者用过了，也可能是账号停用了。请用户重新通过 Apple 登录一次'
+  },
+  invitation_refused: { status: 403, retry: false, meaning: '邀请码不能用。不说明是哪里不对' },
+  adults_only: { status: 403, retry: false, meaning: '没有满 18 周岁，不能注册' },
+  notice_changed: { status: 403, retry: false, meaning: 'App 里的说明不是现在这一版。请用户更新 App 再注册' },
   new_password_needed: {
     status: 403,
     retry: false,
@@ -116,6 +131,14 @@ export const phoneLogin = loginRequest.extend({
     .optional()
     .meta({ description: 'IANA 时区，用来理解「明天」', examples: ['Asia/Shanghai'] })
 });
+// Signing up on the phone (MOMO-US-615). The three an invitation asks for go along when `anyone` is missing in the answer
+// of GET /register, and stay away when it is there.
+const phoneOnly = { clientName: phoneLogin.shape.clientName, timezone: phoneLogin.shape.timezone };
+export const phoneRegister = registerRequest
+  .partial({ invitation: true, birthDate: true, contact: true })
+  .extend(phoneOnly);
+export const appleLogin = appleStatement.extend(phoneOnly);
+export const appleRegister = phoneRegister.omit({ user: true, password: true }).extend(appleStatement.shape);
 export const switchRequest = z.strictObject({ enabled: z.boolean() });
 export const speechSwitch = z.strictObject({
   enabled: z.boolean(),
@@ -194,6 +217,64 @@ export const operations: readonly Operation[] = [
     body: refreshRequest,
     answers: { 200: answers.appTokens },
     errors: ['signed_out']
+  },
+  {
+    id: 'signup_state',
+    method: 'get',
+    path: '/register',
+    summary: '能不能注册，要不要邀请码，能不能通过 Apple 登录。登录前读',
+    open: true,
+    answers: { 200: answers.signupState },
+    errors: ['not_found']
+  },
+  {
+    id: 'register',
+    method: 'post',
+    path: '/register',
+    summary: '用账号名和口令注册，注册完就登录了。先给用户看说明，同意了再发',
+    open: true,
+    body: phoneRegister,
+    answers: { 201: answers.appTokens },
+    errors: [
+      'registration_closed',
+      'invitation_refused',
+      'adults_only',
+      'notice_changed',
+      'name_taken',
+      'too_many',
+      'not_found'
+    ],
+    means: { 409: 'name_taken' }
+  },
+  {
+    id: 'apple_login',
+    method: 'post',
+    path: '/login/apple',
+    summary: '通过 Apple 登录。token 是 Apple 给的身份令牌，nonce 是随机原文，向 Apple 请求时放的是它的 SHA-256',
+    open: true,
+    body: appleLogin,
+    answers: { 200: answers.appTokens },
+    errors: ['signup_needed', 'apple_refused', 'too_many', 'not_found'],
+    means: { 401: 'apple_refused' }
+  },
+  {
+    id: 'apple_register',
+    method: 'post',
+    path: '/register/apple',
+    summary: '用 Apple 账号注册，不用想账号名和口令。这个 Apple 账号注册过就直接登录',
+    open: true,
+    body: appleRegister,
+    answers: { 201: answers.appTokens },
+    errors: [
+      'registration_closed',
+      'invitation_refused',
+      'adults_only',
+      'notice_changed',
+      'apple_refused',
+      'too_many',
+      'not_found'
+    ],
+    means: { 401: 'apple_refused' }
   },
   { id: 'logout', method: 'post', path: '/logout', summary: '退出这台手机的登录', answers: null },
   {

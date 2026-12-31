@@ -39,11 +39,15 @@ import {
   signupOpen,
   agreedNotice,
   agreeToNotice,
+  appleAccount,
+  appleSubject,
+  signInWays,
   staffCanRead
 } from '@meetmomo/momo-database';
 import {
   agentEdit,
   appClient,
+  appleStatement,
   complaintRequest,
   deletionRequest,
   deletionScope,
@@ -67,6 +71,7 @@ import {
   uuid,
   voiceSample,
   type AgentProfile,
+  type AppClient,
   type AppTokens,
   type Channels,
   type ComplaintReceipt,
@@ -100,8 +105,9 @@ import { voiceRoom } from './voices.js';
 import { speakerEmbedding, transcribe } from './local-voice.js';
 import { follow } from './events.js';
 import { inbox, greetingConsent } from './greetings.js';
-import { changePassword, giveRecoveryCode, localLogin, recoverAccount } from './local-account.js';
+import { changePassword, giveRecoveryCode, knownTimezone, localLogin, recoverAccount } from './local-account.js';
 import { readAgent, saveAgent } from './agent.js';
+import type { Apple, AppleStatement } from './apple.js';
 import { bearer, exchange, firstTokens, listLogins, phoneSession, renameLogin, stopLogin } from './logins.js';
 import {
   authorized,
@@ -131,11 +137,12 @@ const claims = { iss: 'momo-local', aud: 'momo-api' };
 // `server`: how long a login lasts without use and at most (MOMO-US-401). It also closes registration without an
 // invitation, marks the cookie HTTPS-only and takes away what only a developer may see. Without it a login of the page
 // lasts one hour. `signup`: whether the settings allow anyone real to sign up with an invitation (MOMO-US-404), or that
-// anyone may without one (D-41).
+// anyone may without one (D-41). `apple`: set up to check who Apple vouches for (MOMO-US-615).
 type ServerLogin = {
   idleMs: number;
   maxMs: number;
   signup?: boolean | 'anyone' | (() => boolean | Promise<ReadonlySet<string>>);
+  apple?: Apple;
 };
 const pageHour = 3_600_000;
 // A phone stays logged in like on a server, also on a developer's machine.
@@ -259,28 +266,35 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     }
     attempts.clear(name);
     requireAdmission(engine, user);
-    const id = crypto.randomUUID();
-    if (phone) {
-      const now = Date.now();
-      const end = new Date(now + lasting.maxMs);
-      const expires = new Date(now + Math.min(lasting.idleMs, lasting.maxMs));
-      await openSession(db, user, id, expires, region, timezone, credential, phone);
-      requireAdmission(engine, user);
-      if (config.local) wake(user);
-      return c.json((await firstTokens(config.key, user, id, end)) satisfies AppTokens);
-    }
-    const { restricted } = await keepPage(c, user, id, region, timezone, credential);
+    if (phone) return c.json((await keepPhone(phone, user, region, timezone, credential)) satisfies AppTokens);
+    const { restricted } = await keepPage(c, user, region, timezone, credential);
     // A temporary password opens nothing but the form for a new one (MOMO-US-502).
     return c.json(restricted ? { user, newPassword: true } : { user });
   });
-  async function keepPage(
-    c: Context,
+  async function keepPhone(
+    phone: AppClient,
     user: string,
-    id: string,
     region: string,
     timezone: string | undefined,
     credential: number | undefined
   ) {
+    const id = crypto.randomUUID();
+    const now = Date.now();
+    const end = new Date(now + lasting.maxMs);
+    const expires = new Date(now + Math.min(lasting.idleMs, lasting.maxMs));
+    await openSession(db, user, id, expires, region, timezone, credential, phone);
+    requireAdmission(engine, user);
+    if (config.local) wake(user);
+    return firstTokens(config.key, user, id, end);
+  }
+  async function keepPage(
+    c: Context,
+    user: string,
+    region: string,
+    timezone: string | undefined,
+    credential: number | undefined
+  ) {
+    const id = crypto.randomUUID();
     const maxAge = server ? Math.floor(server.maxMs / 1000) : pageHour / 1000;
     const exp = Math.floor(Date.now() / 1000) + maxAge;
     // The cookie carries the longest a login can last. The stored row ends an unused one earlier.
@@ -316,7 +330,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   if (server) {
     // Says only whether the page should offer a signup form. With both conditions met it still takes an invitation.
     // The conditions are asked for each time, because one of them can go missing while the switch stays on.
-    const { signup } = server;
+    const { signup, apple } = server;
     const home = engine.support?.region ?? 'unknown';
     const anyone = signup === 'anyone';
     const ready = async (): Promise<ReadonlySet<string>> => {
@@ -327,24 +341,90 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
       c.json({
         open: !!(await ready()).size && (await signupOpen(db)),
         notice: signupNoticeVersion,
-        ...(anyone ? { anyone } : {})
+        ...(anyone ? { anyone } : {}),
+        ...(apple ? { apple: true } : {})
       } satisfies SignupState)
     );
-    app.post('/register', async c => {
-      const body = await c.req.json();
-      const { user, timezone, region } = anyone
-        ? await signUpOpenly(db, body, { source: source(c), tries: newcomers, region: home })
-        : await signUp(db, body, {
+    const register = async (c: Context, body: unknown, subject?: string) =>
+      anyone
+        ? signUpOpenly(db, body, { source: source(c), tries: newcomers, region: home, apple: subject })
+        : signUp(db, body, {
             source: source(c),
             wrongCodes,
             ready: await ready(),
             now: engine.clock(),
-            region: home
+            region: home,
+            apple: subject
           });
-      await keepPage(c, user, crypto.randomUUID(), region, timezone, 0);
+    app.post('/register', async c => {
+      const { app: phone, ...body } = z.looseObject({ app: appClient.optional() }).parse(await c.req.json());
+      const { user, timezone, region } = await register(c, body);
+      if (phone) return c.json((await keepPhone(phone, user, region, timezone, 0)) satisfies AppTokens, 201);
+      await keepPage(c, user, region, timezone, 0);
       return c.json({ user }, 201);
     });
+    // Sign in with Apple, on phones only (MOMO-US-615).
+    if (apple) {
+      // There is no name to count tries by, only where they come from. A statement that holds costs nothing.
+      const vouched = async (c: Context, statement: AppleStatement) => {
+        const from = `apple ${source(c)}`;
+        attempts.take(from);
+        try {
+          const subject = await apple.whoIs(statement);
+          attempts.release(from);
+          return subject;
+        } catch (error) {
+          if (!(error instanceof Denied) || error.status !== 401) attempts.release(from);
+          throw error;
+        }
+      };
+      const enter = (statement: AppleStatement, phone: AppClient, user: string, region: string, timezone?: string) => {
+        requireAdmission(engine, user);
+        apple.spend(statement);
+        return keepPhone(phone, user, region, timezone, undefined);
+      };
+      const asked = z.strictObject({
+        app: appClient,
+        ...appleStatement.shape,
+        timezone: knownTimezone.optional()
+      });
+      app.post('/login/apple', async c => {
+        const { app: phone, timezone, ...statement } = asked.parse(await c.req.json());
+        const user = await appleAccount(db, await vouched(c, statement));
+        if (!user) throw new Refused('signup_needed');
+        return c.json((await enter(statement, phone, user, home, timezone)) satisfies AppTokens);
+      });
+      app.post('/register/apple', async c => {
+        const { app: phone, token, nonce, ...body } = z.looseObject(asked.shape).parse(await c.req.json());
+        const statement = { token, nonce };
+        const subject = await vouched(c, statement);
+        const known = async () => {
+          const user = await appleAccount(db, subject);
+          return user ? { user, region: home } : undefined;
+        };
+        // Somebody whose first answer got lost asks again and has an account by now. Of two at once the second one finds
+        // out later.
+        const { user, region } =
+          (await known()) ??
+          (await register(c, body, subject).catch(async (error: unknown) => {
+            const first = error instanceof Denied && error.status === 409 ? await known() : undefined;
+            if (!first) throw error;
+            return first;
+          }));
+        return c.json((await enter(statement, phone, user, region, body.timezone)) satisfies AppTokens, 201);
+      });
+    }
   }
+  // A phone asks before it knows what this server offers. Without this the answer would be about its login.
+  for (const [path, there] of [
+    ['/register', server],
+    ['/login/apple', server?.apple],
+    ['/register/apple', server?.apple]
+  ] as const)
+    if (!there)
+      app.all(path, () => {
+        throw new Denied(404);
+      });
   app.post('/login/refresh', async c => {
     const { refresh } = refreshRequest.parse(await c.req.json());
     const next = await exchange(db, config.key, refresh, lasting.idleMs, user => {
@@ -617,24 +697,29 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     return c.json(plan satisfies DeletionPlan);
   });
   app.post('/deletions', async c => {
-    const { key, revision, extras, item } = deletionRequest.parse(await c.req.json());
-    const result = await authorized(db, c.get('session'), (tx, a) => erase(tx, a, key, revision, extras, item)).catch(
-      (error: unknown) => {
-        // A server-side SQL error aborts the transaction. A lost COMMIT acknowledgement is ambiguous.
-        if (
-          error instanceof Error &&
-          error.cause instanceof Error &&
-          'code' in error.cause &&
-          /^(22|23|40)/.test(String(error.cause.code))
-        )
-          return null;
-        throw error;
-      }
-    );
+    const { key, revision, extras, item, appleCode } = deletionRequest.parse(await c.req.json());
+    let owner: string | undefined;
+    const result = await authorized(db, c.get('session'), async (tx, a) => {
+      if (key === 'all') owner = await appleSubject(tx, a.user_id);
+      return erase(tx, a, key, revision, extras, item);
+    }).catch((error: unknown) => {
+      // A server-side SQL error aborts the transaction. A lost COMMIT acknowledgement is ambiguous.
+      if (
+        error instanceof Error &&
+        error.cause instanceof Error &&
+        'code' in error.cause &&
+        /^(22|23|40)/.test(String(error.cause.code))
+      )
+        return null;
+      throw error;
+    });
     if (result === null) return c.json({ error: 'deletion_rolled_back' }, 503);
     if (!result) throw new Denied(409);
     if (key === 'all') deleteCookie(c, cookie, cookieScope);
-    return c.json(result satisfies DeletionReceipt, 201);
+    if (!owner) return c.json(result satisfies DeletionReceipt, 201);
+    // The account is gone by now, whatever Apple answers. What could not be ended there the user can end themselves.
+    const ended = !!appleCode && !!(await server?.apple?.end(appleCode, owner));
+    return c.json({ ...result, apple: ended ? 'ended' : 'by_hand' } satisfies DeletionReceipt, 201);
   });
   app.post('/exports', async c => {
     const { id, expires } = await authorized(db, c.get('session'), (tx, a) => exportFile(tx, a, engine.clock()));
@@ -788,6 +873,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
         user: s.user,
         stopped: a.minor_at ? ('minor' as const) : await haltedBy(tx, a),
         ...(server ? { agreed: (await agreedNotice(tx, s.user)) === signupNoticeVersion } : {}),
+        ...(config.local ? { signIn: await signInWays(tx, s.user) } : {}),
         ...(editableAgent ? { agent: await readAgent(tx, s.user) } : {}),
         onboarding: onboardingState(a),
         ...(engine.music ? { music: true as const } : {}),

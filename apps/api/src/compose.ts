@@ -5,6 +5,7 @@ import { signupNoticeVersion } from '@meetmomo/momo-contract';
 import { apiBase } from '@meetmomo/momo-contract/api';
 import { isLocalUser, reportSettings, serverBudget, type Database } from '@meetmomo/momo-database';
 import type { Config, OwnStep, SafetyStep } from './config.js';
+import { appleAccounts } from './chat/apple.js';
 import { pageDuty, webhook } from './chat/escalation.js';
 import { greet } from './chat/greetings.js';
 import { callDesk, type CallDesk } from './voice/call.js';
@@ -113,6 +114,7 @@ export function serverSettings(server: NonNullable<Config['server']>, build?: st
     },
     trial,
     signup: server.signup,
+    apple: !!server.apple,
     devices: devices?.mode ?? 'off',
     region: support?.region ?? null,
     support_checked: support?.line?.checked ?? null,
@@ -340,7 +342,8 @@ export function composeApi(app: Hono, db: Database, config: Config) {
     const anyone = server.signup === 'open';
     if (anyone) logger.warn('signup_for_anyone', { hint: 'remove MOMO_SIGNUP=open before launch' });
     const signup = anyone ? 'anyone' : ready;
-    mountChat(engine, { local: true, key, warmup, server: { idleMs, maxMs, signup } }, runner.wake, server);
+    const apple = server.apple && appleAccounts(server.apple);
+    mountChat(engine, { local: true, key, warmup, server: { idleMs, maxMs, signup, apple } }, runner.wake, server);
   }
 
   const local = config.local;

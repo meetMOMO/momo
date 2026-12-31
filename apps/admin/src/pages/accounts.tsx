@@ -22,7 +22,7 @@ const steps: Record<Step, { title: string; says: string; confirm: string; said?:
   },
   disable: {
     title: '锁定 ',
-    says: '只在账号可能被别人登录时用。马上退出全部登录，口令对也登不进，排队中的消息不再回复。对话和记忆都留着。锁定期间，本人也不能导出、删除或申诉，核实身份后请尽快解除。只想让 Momo 别回复，请改用「停用」。',
+    says: '只在账号可能被别人登录时用。马上退出全部登录，口令对也登不进，用 Apple 也一样，排队中的消息不再回复。对话和记忆都留着。锁定期间，本人也不能导出、删除或申诉，核实身份后请尽快解除。只想让 Momo 别回复，请改用「停用」。',
     confirm: '锁定',
     said: '已锁定，全部登录已经结束。'
   },
@@ -34,7 +34,7 @@ const steps: Record<Step, { title: string; says: string; confirm: string; said?:
   },
   logout: {
     title: '结束全部登录：',
-    says: '每个窗口、手机和设备都要重新登录，口令不变。',
+    says: '每个窗口、手机和设备都要重新登录，登录的办法不变。',
     confirm: '结束全部登录',
     said: '全部登录已经结束。'
   },
@@ -90,6 +90,7 @@ export function Accounts({ me }: { me: Me }) {
                       <Tag tone="good">正常</Tag>
                     )}
                     {!item.deleted && !item.agreed && <small>还没同意现在的说明</small>}
+                    {!item.deleted && item.apple && <small>用 Apple 登录，没有口令</small>}
                   </td>
                   <td>{item.deleted ? '—' : count(item.logins)}</td>
                   <td className="steps">
@@ -117,7 +118,7 @@ export function Accounts({ me }: { me: Me }) {
                         <button type="button" onClick={() => setAsking({ step: 'logout', account: item.account })}>
                           结束登录
                         </button>
-                        {me.debug && item.agreed && (
+                        {me.debug && item.agreed && !item.apple && (
                           <button type="button" onClick={() => setAsking({ step: 'password', account: item.account })}>
                             重置口令
                           </button>
@@ -144,6 +145,7 @@ export function Accounts({ me }: { me: Me }) {
         {me.debug
           ? '重置口令和查看聊天只在调试开关打开时有，而且对方要同意过现在的说明。'
           : '调试开关已关闭，不能重置口令，也不能查看聊天。忘了口令的用户可以用自己的恢复码找回。'}
+        用 Apple 登录的账号没有口令，登不进要找 Apple。
       </p>
       {asking && (
         <Ask
@@ -153,7 +155,14 @@ export function Accounts({ me }: { me: Me }) {
           said={steps[asking.step].said}
           danger={asking.step !== 'enable' && asking.step !== 'unsuspend'}
           close={close}
-          errors={asking.step === 'password' ? { 409: '对方还没有同意现在的说明，不能重置。' } : {}}
+          errors={
+            asking.step === 'password'
+              ? {
+                  409: '对方还没有同意现在的说明，不能重置。',
+                  no_password: '这个账号用 Apple 登录，没有口令可以重置。'
+                }
+              : {}
+          }
           run={form =>
             api<{ password: string } | undefined>(`/accounts/${encodeURIComponent(asking.account)}/${asking.step}`, {
               reason: reasonIn(form)

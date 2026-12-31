@@ -9,7 +9,7 @@ import {
   type Database
 } from '@meetmomo/momo-database';
 import { adultAge, openRegisterRequest, registerRequest, signupNoticeVersion } from '@meetmomo/momo-contract';
-import { createAccount, knownTimezone } from './local-account.js';
+import { createAccount, createAppleAccount, knownTimezone } from './local-account.js';
 import type { LoginLimiter } from './login-limit.js';
 import type { Places } from './places.js';
 import { Denied, Refused } from './store.js';
@@ -165,6 +165,16 @@ export function ageOn(birth: string, now: Date, timezone = 'Asia/Shanghai') {
   return today.year! - year - (passed ? 0 : 1);
 }
 
+// Somebody Apple vouches for has no name and no password to give (MOMO-US-615). Everything else is asked of them too.
+const unnamed = { user: true, password: true } as const;
+const nameless = { user: undefined, password: undefined };
+const newAccount = (
+  db: Database,
+  { user, password }: { user?: string; password?: string },
+  apple: string | undefined,
+  ...rest: [region: string | (() => string), around: Parameters<typeof createAccount>[4]]
+) => (apple ? createAppleAccount(db, apple, ...rest) : createAccount(db, user!, password!, ...rest));
+
 export async function signUp(
   db: Database,
   body: unknown,
@@ -173,7 +183,8 @@ export async function signUp(
     wrongCodes,
     ready,
     now,
-    region
+    region,
+    apple
   }: {
     source: string;
     wrongCodes: LoginLimiter;
@@ -181,11 +192,13 @@ export async function signUp(
     ready: ReadonlySet<string>;
     now: Date;
     region: string;
+    // Who Apple says it is.
+    apple?: string;
   }
 ) {
-  const { invitation, user, password, birthDate, contact, notice, timezone } = registerRequest
-    .extend({ timezone: knownTimezone.optional() })
-    .parse(body);
+  const asked = registerRequest.extend({ timezone: knownTimezone.optional() });
+  const form = apple ? { ...nameless, ...asked.omit(unnamed).parse(body) } : asked.parse(body);
+  const { invitation, birthDate, contact, notice, timezone } = form;
   if (!ready.size || !(await signupOpen(db))) throw new Refused('closed');
   if (notice !== signupNoticeVersion) throw new Refused('notice_changed');
   const age = ageOn(birthDate, now, timezone);
@@ -198,7 +211,7 @@ export async function signUp(
   try {
     let used: string | undefined;
     let place = region;
-    const account = await createAccount(db, user, password, () => place, {
+    const account = await newAccount(db, form, apple, () => place, {
       // Before the name is looked at, so that a bad code never tells whether a name exists.
       before: async tx => {
         used = await redeemInvitation(tx, invitation);
@@ -228,15 +241,15 @@ export async function signUp(
 export async function signUpOpenly(
   db: Database,
   body: unknown,
-  { source, tries, region }: { source: string; tries: LoginLimiter; region: string }
+  { source, tries, region, apple }: { source: string; tries: LoginLimiter; region: string; apple?: string }
 ) {
-  const { user, password, notice, timezone } = openRegisterRequest
-    .extend({ timezone: knownTimezone.optional() })
-    .parse(body);
+  const asked = openRegisterRequest.extend({ timezone: knownTimezone.optional() });
+  const form = apple ? { ...nameless, ...asked.omit(unnamed).parse(body) } : asked.parse(body);
+  const { notice, timezone } = form;
   if (!(await signupOpen(db))) throw new Refused('closed');
   if (notice !== signupNoticeVersion) throw new Refused('notice_changed');
   tries.take(source);
-  const account = await createAccount(db, user, password, region, {
+  const account = await newAccount(db, form, apple, region, {
     after: (tx, account) => recordRegistration(tx, account, signupNoticeVersion, 'open')
   });
   return { user: account, timezone, region };

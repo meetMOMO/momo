@@ -91,6 +91,8 @@ export type Accounts = {
     suspended: boolean;
     deleted: boolean;
     agreed: boolean;
+    // Signs in with Apple, so there is no password (MOMO-US-615).
+    apple?: boolean;
     logins: number;
   }[];
 };
@@ -215,6 +217,7 @@ export type Settings = Partial<
         trial: boolean;
         steps: Record<string, { model?: string; address?: string } | null>;
         devices?: string;
+        apple?: boolean;
         region?: string | null;
         support_checked?: string | null;
         oncall_plan?: boolean;

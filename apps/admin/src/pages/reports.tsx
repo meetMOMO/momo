@@ -202,6 +202,8 @@ export function SettingsPage({ me }: { me: Me }) {
                       <>
                         <dt>小智设备</dt>
                         <dd>{report.settings.devices === 'off' ? '没有打开' : (report.settings.devices ?? '—')}</dd>
+                        <dt>用 Apple 登录</dt>
+                        <dd>{report.settings.apple ? '开' : '没有打开'}</dd>
                         <dt>求助电话</dt>
                         <dd>
                           {named(regions, report.settings.region)}

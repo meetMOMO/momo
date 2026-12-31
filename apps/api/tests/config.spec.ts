@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
 import { expect, test } from 'vitest';
@@ -370,6 +371,36 @@ test.each([
   ['BAILIAN_TTS_DAILY_CHARS', '1.5', '要填大于 0 的整数']
 ])('411.1 · %s 填成 %j 时启动报错，指出这一项，不回显内容', (name, value, reason) => {
   const { problems, message } = refused({ ...hosted, ...bailian, [name]: value });
+  expect(problems).toEqual([expect.stringContaining(name)]);
+  expect(problems[0]).toContain(reason);
+  expect(message).not.toContain('do-not-print');
+});
+
+const p8 = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'pem', type: 'pkcs8' });
+const apple = {
+  MOMO_APPLE_TEAM_ID: 'TEAM123456',
+  MOMO_APPLE_KEY_ID: 'KEY1234567',
+  MOMO_APPLE_PRIVATE_KEY: String(p8).trim().split('\n').slice(1, -1).join('')
+};
+test('615.9 · Apple 登录三项都不填就是不开；填齐了才开，少一项就不启动，说出少哪一项', () => {
+  expect(loadConfig(hosted).server?.apple).toBeUndefined();
+  expect(loadConfig({ ...hosted, ...apple }).server?.apple).toEqual({
+    team: apple.MOMO_APPLE_TEAM_ID,
+    keyId: apple.MOMO_APPLE_KEY_ID,
+    key: apple.MOMO_APPLE_PRIVATE_KEY
+  });
+  for (const name of Object.keys(apple))
+    expect(refused({ ...hosted, ...apple, [name]: ' ' }).problems, name).toEqual([
+      expect.stringContaining(`缺 ${name}`)
+    ]);
+});
+test.each([
+  ['MOMO_APPLE_TEAM_ID', 'do-not-print', '10 位'],
+  ['MOMO_APPLE_KEY_ID', 'key1234567', '10 位'],
+  ['MOMO_APPLE_PRIVATE_KEY', '-----BEGIN PRIVATE KEY-----', '.p8'],
+  ['MOMO_APPLE_PRIVATE_KEY', 'do-not-print', '.p8']
+])('615.9 · %s 填成 %j 时启动报错，不回显内容', (name, value, reason) => {
+  const { problems, message } = refused({ ...hosted, ...apple, [name]: value });
   expect(problems).toEqual([expect.stringContaining(name)]);
   expect(problems[0]).toContain(reason);
   expect(message).not.toContain('do-not-print');

@@ -34,7 +34,7 @@ test('402.1 · 模板里的每个设置都交到该用它的程序，密钥只�
   }
   for (const service of ['postgres', 'migrate', 'worker', 'admin', 'web'])
     for (const name of given(service))
-      assert.doesNotMatch(name, /API_KEY|SESSION_KEY|BACKUP_KEY/, `${service}: ${name}`);
+      assert.doesNotMatch(name, /API_KEY|SESSION_KEY|BACKUP_KEY|PRIVATE_KEY/, `${service}: ${name}`);
   assert.ok(!given('api').has('MOMO_DB_ADMIN_PASSWORD'));
   // Both ends of the notice need the key, and the page's address goes into it (MOMO-US-504).
   assert.ok(given('api').has('MOMO_ADMIN_ONCALL_KEY') && given('admin').has('MOMO_ADMIN_DOMAIN'));
