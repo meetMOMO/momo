@@ -10,6 +10,7 @@ async function mock(page: Page) {
     notes: [] as any[],
     candidates: [] as any[],
     refuse: undefined as string | undefined,
+    down: false,
     requests: [] as { path: string; body: any }[],
     replies: [] as any[]
   };
@@ -32,6 +33,7 @@ async function mock(page: Page) {
       return json({ user: 'synthetic-a', conversations: [{ id: 'c1', created_at: '2026-12-21T00:00:00Z' }] });
     if (path === '/channels')
       return json({ user: 'synthetic-a', available: { input: false, greeting: false, speech: false } });
+    if (path === '/memory' && server.down) return json({ error: 'unavailable' }, 503);
     if (path === '/memory')
       return json({
         enabled: true,
@@ -239,4 +241,30 @@ test('119.8 · 停用的那条写明原因，由用户决定继续用还是删�
   await expect(dentist.getByRole('button', { name: '撤回' })).toBeVisible();
   await page.locator('.fact-row', { hasText: '参加面试' }).getByRole('button', { name: '删掉这条' }).click();
   await expect(page.locator('.fact-row', { hasText: '参加面试' })).toHaveCount(0);
+});
+
+test('115.7 · 记忆有一次没读到，正在改写的那条和安排的新标题都还在', async ({ page }) => {
+  const server = await mock(page);
+  server.notes = [kept('n1', '我周末常去河边跑步')];
+  server.candidates = [
+    {
+      ...{ id: 'e1', kind: 'event', state: 'proposed', proposal: { title: '看牙', date: '2027-01-02' }, revision: 0 },
+      ...{ source_no: 3, conversation_id: 'c1', created_at: '2026-12-21T00:00:00Z', decided_at: null, expired: false }
+    }
+  ];
+  await page.goto('/chat/c1');
+  const words = page.locator('#pending-n1').getByRole('textbox', { name: '内容' });
+  await page.locator('#pending-n1').getByRole('button', { name: '改写' }).click();
+  await words.fill('我周末常去公园');
+  const title = page.locator('#pending-e1').getByRole('textbox', { name: '内容' });
+  await title.fill('陪妈妈看牙');
+  server.down = true;
+  const unread = panel(page).getByRole('alert');
+  await expect(unread).toContainText('无法访问记忆');
+  await expect(words).toHaveValue('我周末常去公园');
+  await expect(title).toHaveValue('陪妈妈看牙');
+  server.down = false;
+  await expect(unread).toHaveCount(0);
+  await expect(words).toHaveValue('我周末常去公园');
+  await expect(title).toHaveValue('陪妈妈看牙');
 });

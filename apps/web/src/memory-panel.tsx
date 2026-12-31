@@ -168,11 +168,11 @@ export function MemoryPanel({
             ? await speakerSummary(user, speakerModel).catch(() => undefined)
             : undefined;
         if (!abort.signal.aborted) setVoices(summary);
-      } catch {
-        if (!abort.signal.aborted) {
-          setSettings(undefined);
-          setUnreadable(true);
-        }
+      } catch (e) {
+        if (abort.signal.aborted) return;
+        setUnreadable(true);
+        // A server that is busy or restarting must not cost what is being typed in the list.
+        if (e instanceof RequestError && e.status < 500) setSettings(undefined);
       }
     }
     void load();
