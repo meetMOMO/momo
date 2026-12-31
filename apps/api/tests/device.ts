@@ -47,10 +47,16 @@ export class Device {
     };
   }
   // `ticket`: what a round display got over Bluetooth (MOMO-US-627).
+  // With it goes the token it has, which shows that this really is the display.
   async check(ticket?: unknown): Promise<Settings> {
+    const proof = ticket !== undefined && this.stored.token;
     const response = await fetch(this.address, {
       method: 'POST',
-      headers: { ...this.headers(), 'Content-Type': 'application/json' },
+      headers: {
+        ...this.headers(),
+        ...(proof ? { Authorization: `Bearer ${proof}` } : {}),
+        'Content-Type': 'application/json'
+      },
       body: JSON.stringify({
         version: 2,
         application: { name: 'xiaozhi', version: '2.0.5' },

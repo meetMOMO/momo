@@ -91,6 +91,58 @@ test.each(['code', 'refused'] as const)('627.5 · 票没有用上会说明，可
   expect(setup.view().linking).toBe('waiting');
 });
 
+test('627.5 · 圆屏说绑好了，列表里却没有它，就不当成绑到了我的账户', async () => {
+  const display = fakeDisplay({ random });
+  const { setup, connect, account, known } = home({ display });
+  await connect();
+  await setup.enter(display.code!);
+  const said = (link: typeof display.state.link) => {
+    display.state.link = link;
+    display.changed();
+  };
+  await setup.link('书房');
+  said('linked');
+  await vi.waitFor(() => expect(setup.view().linking).toBe('failed'));
+  // 晚一点在列表里看到它，就改过来。
+  known.push({ id: 'device-2', name: '书房', display: display.id });
+  said('linked');
+  await vi.waitFor(() => expect(setup.view()).toMatchObject({ linking: undefined, device: { name: '书房' } }));
+  // 票过期了，圆屏又没有网络。
+  await setup.link('书房');
+  said('off');
+  await vi.waitFor(() => expect(setup.view().linking).toBe('failed'));
+  // 列表读不到时，听圆屏的。
+  await setup.link('书房');
+  account.devices = () => Promise.reject(new Error('offline'));
+  said('linked');
+  await vi.waitFor(() => expect(setup.view().linking).toBeUndefined());
+});
+
+test('627.8 · 先前的错误不算断开的原因', async () => {
+  const display = fakeDisplay({ random });
+  const { setup, connect } = home({ display });
+  await connect();
+  await setup.enter(display.code === '000000' ? '000001' : '000000');
+  expect(setup.view().problem).toBe('code');
+  display.unplug();
+  expect(setup.view()).toMatchObject({ step: 'failed', problem: 'closed' });
+});
+
+test('627.1 · 还在连接时就离开，连上以后不打招呼，马上断开', async () => {
+  const display = fakeDisplay({ random });
+  const { setup } = home({ display });
+  const wire = display.connect();
+  const write = vi.spyOn(wire, 'write');
+  const close = vi.spyOn(wire, 'close');
+  let arrive = (_: typeof wire) => {};
+  const connecting = setup.connect(() => new Promise(resolve => (arrive = resolve)));
+  setup.close();
+  arrive(wire);
+  await connecting;
+  expect(write).not.toHaveBeenCalled();
+  expect(close).toHaveBeenCalled();
+});
+
 test('627.8 · 断开、连不上和服务器出错都说明原因', async () => {
   const display = fakeDisplay({ random, token });
   const { setup, connect } = home({ display, mine: true });

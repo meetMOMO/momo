@@ -40,6 +40,8 @@ export function fakeDisplay({
     code: undefined as string | undefined,
     ticket: undefined as string | undefined,
     blocked: false,
+    // It is talking or taking a new face.
+    busy: false,
     face: undefined as Uint8Array | undefined,
     // Everything that went over the air, for what must not be readable there.
     air: [] as Uint8Array[],
@@ -131,7 +133,7 @@ export function fakeDisplay({
         case 'state':
           return fine(state);
         case 'scan':
-          return fine({ networks });
+          return display.busy ? refuse('busy') : fine({ networks });
         case 'join':
           if (fields.secret !== password) return refuse('rejected');
           state.wifi = { state: 'online', name: String(fields.name) };

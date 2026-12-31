@@ -72,25 +72,23 @@ export function displaySetup(account: Account, random: Random, now = () => Date.
   }
   function heard(state: DisplayState) {
     const { linking } = view;
-    set({
-      state,
-      ...(linking === 'waiting' && state.link === 'linked' ? { linking: undefined } : {}),
-      // `refused`: it still belongs to another account, and the server did not take the ticket.
-      ...(linking === 'waiting' && ['code', 'closed', 'refused'].includes(state.link)
-        ? { linking: 'failed' as const }
-        : {})
-    });
-    if (linking === 'waiting' && state.link === 'linked') void recognise();
+    // `refused`: it still belongs to another account, and the server did not take the ticket. `off`: the ticket ran out.
+    const failed = linking === 'waiting' && ['off', 'code', 'closed', 'refused'].includes(state.link);
+    set({ state, ...(failed ? { linking: 'failed' as const } : {}) });
+    if (linking && state.link === 'linked') void recognise();
   }
-  // The new entry in the list, once the server has it.
+  // It says that it is linked, but not to whom. The list of this account knows.
   async function recognise() {
     const mine = round;
     try {
       const { known } = await account.devices();
       const device = known.find(({ display }) => display === view.about?.id);
-      if (mine === round && device) set({ device: { id: device.id, name: device.name } });
+      if (mine !== round) return;
+      if (device) set({ device: { id: device.id, name: device.name }, linking: undefined });
+      else set({ linking: 'failed' });
     } catch {
-      // The display itself said that it is linked. Its name comes with the next connection.
+      // Then its word has to do. Its name comes with the next connection.
+      if (mine === round) set({ linking: undefined });
     }
   }
   async function ready(mine: number) {
@@ -135,6 +133,8 @@ export function displaySetup(account: Account, random: Random, now = () => Date.
       set({});
       try {
         const [made, { open, known }] = await together(wire(), account.devices());
+        // Left in the meantime. The display takes only one greeting for each connection, so there must be none.
+        if (mine !== round) return void Promise.resolve(made.close()).catch(() => {});
         const opened = await openLink(made, random);
         if (mine !== round) return opened.close();
         link = opened;
@@ -145,7 +145,9 @@ export function displaySetup(account: Account, random: Random, now = () => Date.
           if (mine !== round) return;
           clearInterval(word);
           link = undefined;
-          set({ step: 'failed', task: undefined, progress: undefined, problem: view.problem ?? 'closed' });
+          // What went wrong before is not why it hung up. Only after too many wrong digits it is.
+          const problem = view.problem === 'blocked' ? 'blocked' : 'closed';
+          set({ step: 'failed', task: undefined, progress: undefined, problem });
         });
         if (device) {
           const secret = await account.secret(device.id, opened.random);

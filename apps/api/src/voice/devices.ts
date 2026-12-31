@@ -85,7 +85,6 @@ export function deviceRoom(engine: Engine, setup: DeviceSetup, shelf: NoticeShel
   // Under a digest only: what the display hands in is nowhere to be read here.
   const tickets = new Map<string, Ticket>();
   const asked = loginLimiter(now);
-  const wrongTickets = loginLimiter(now, perSource);
   const secrets = loginLimiter(now, 60);
 
   const identity = (address?: string, client?: string) => {
@@ -144,21 +143,15 @@ export function deviceRoom(engine: Engine, setup: DeviceSetup, shelf: NoticeShel
     return id;
   }
   // Links a device whose ticket is good. Any other ticket changes nothing, and the answer does not mention it.
-  async function redeem(given: string, hardware: string, about: About) {
-    const from = about.from ?? '';
-    try {
-      wrongTickets.take(from);
-    } catch {
-      return;
-    }
+  // Guessing one is hopeless, so guesses are not counted: that would only hit others at the same address.
+  async function redeem(given: string, hardware: string, about: About, proof?: string) {
     const ticket = tickets.get(digestOf(given));
     if (!ticket) return;
-    wrongTickets.release(from);
     // The display asks again when an answer is late. Then it waits for the first request and gets the same answer.
     if (ticket.used) return ticket.used.hardware === hardware ? ticket.used.done : undefined;
     if (ticket.until <= now()) return;
     // Set before anything is waited for: of two requests at once only one gets here.
-    ticket.used = { hardware, done: take(ticket, hardware, about) };
+    ticket.used = { hardware, done: take(ticket, hardware, about, proof) };
     try {
       await ticket.used.done;
     } catch (error) {
@@ -167,14 +160,18 @@ export function deviceRoom(engine: Engine, setup: DeviceSetup, shelf: NoticeShel
       throw error;
     }
   }
-  async function take(ticket: Ticket, hardware: string, about: About) {
+  async function take(ticket: Ticket, hardware: string, about: About, proof?: string) {
     const { session } = ticket;
+    let free = false;
     try {
       requireAdmission(engine, session.user);
       await authorized(db, session, async tx => {
         // Whoever read the digits on its screen has the display in front of them, so it leaves the account it was in.
-        await tx.execute(sql`select free_device(${hardware})`);
-        await add(tx, session, hardware, about, ticket);
+        const [row] = (
+          await tx.execute<{ free: boolean }>(sql`select free_device(${hardware},${proof ?? null}::uuid) as free`)
+        ).rows;
+        free = !!row?.free;
+        if (free) await add(tx, session, hardware, about, ticket);
       });
     } catch (error) {
       logger.warn('device_ticket_failed', { error: errorCode(error) });
@@ -182,7 +179,17 @@ export function deviceRoom(engine: Engine, setup: DeviceSetup, shelf: NoticeShel
       if (error instanceof Refused || (error instanceof Denied && error.status === 401)) return;
       throw error;
     }
+    // Somebody who only knows the addresses of a linked display. It stays where it is.
+    if (!free) return logger.warn('device_ticket_unproven');
     drop(hardware);
+  }
+  // The login of the token that a device sends along with a ticket.
+  async function proven(authorization?: string) {
+    try {
+      return (await deviceSession(key, bearer(authorization ?? ''))).id;
+    } catch {
+      return;
+    }
   }
   // What linking takes, by digits or by ticket.
   async function mayLink(s: Session, receiver: string) {
@@ -204,12 +211,17 @@ export function deviceRoom(engine: Engine, setup: DeviceSetup, shelf: NoticeShel
       return missing;
     },
     // GET or POST <address>: the settings of one device.
-    async settings(address: string | undefined, client: string | undefined, body: unknown, from?: string) {
+    async settings(
+      address: string | undefined,
+      client: string | undefined,
+      body: unknown,
+      { from, authorization }: { from?: string; authorization?: string } = {}
+    ) {
       const hardware = identity(address, client);
       const { application, board, ticket } = report.parse(body ?? {});
       const display = board.type === roundDisplay ? displayId(address!, client!) : null;
       const about = { firmware: application.version, board: board.type, display, from };
-      if (ticket) await redeem(ticket, hardware, about);
+      if (ticket) await redeem(ticket, hardware, about, await proven(authorization));
       const device = await bound(hardware);
       const answer = {
         // Momo never sends firmware. The device's own version means that there is nothing newer.
@@ -435,12 +447,10 @@ export function deviceRoutes(engine: Engine, room: DeviceRoom, desk: CallDesk, r
   app.on(['GET', 'POST'], ['/api/device', '/api/device/'], async c => {
     const text = c.req.method === 'POST' ? await c.req.text() : '';
     return c.json(
-      await room.settings(
-        c.req.header('Device-Id'),
-        c.req.header('Client-Id'),
-        text ? JSON.parse(text) : undefined,
-        source(c)
-      )
+      await room.settings(c.req.header('Device-Id'), c.req.header('Client-Id'), text ? JSON.parse(text) : undefined, {
+        from: source(c),
+        authorization: c.req.header('Authorization')
+      })
     );
   });
   app.post('/api/device/activate', async c =>

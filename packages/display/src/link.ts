@@ -139,7 +139,8 @@ export async function openLink(wire: Wire, random: Random) {
       const answer = await new Promise<Uint8Array>((resolve, reject) => {
         fail = reject;
         greeted = resolve;
-        timer = setTimeout(() => reject(new LinkError('closed')), ms);
+        // An answer that comes later must not be taken for the answer to the next question.
+        timer = setTimeout(close, ms);
         void send(message);
       });
       if (answer[0] === 0xff) throw new LinkError(problems[answer[1] ?? 0] ?? 'protocol');

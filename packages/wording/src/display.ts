@@ -29,6 +29,7 @@ type Copy = {
     field: string;
     submit: string;
     checking: string;
+    left: (seconds: number) => string;
     expired: string;
     again: string;
   };
@@ -43,6 +44,8 @@ type Copy = {
     scan: string;
     scanning: string;
     choose: string;
+    // A network that is not in the list.
+    other: string;
     empty: string;
     name: string;
     secret: string;
@@ -120,6 +123,7 @@ export const displayCopy: Record<UiLanguage, Copy> = {
       field: '六位数字',
       submit: '确认',
       checking: '正在核对…',
+      left: seconds => `还有 ${seconds} 秒`,
       expired: '这组数字过期了。',
       again: '显示新的数字'
     },
@@ -138,6 +142,7 @@ export const displayCopy: Record<UiLanguage, Copy> = {
       scan: '搜索网络',
       scanning: '正在搜索…',
       choose: '选择网络',
+      other: '其他网络…',
       empty: '没有搜到能用的网络，可以在下面直接填名称。',
       name: '网络名称',
       secret: '密码',
@@ -220,6 +225,7 @@ export const displayCopy: Record<UiLanguage, Copy> = {
       field: 'Six digits',
       submit: 'Confirm',
       checking: 'Checking…',
+      left: seconds => `${seconds} seconds left`,
       expired: 'These digits have expired.',
       again: 'Show new digits'
     },
@@ -238,6 +244,7 @@ export const displayCopy: Record<UiLanguage, Copy> = {
       scan: 'Find networks',
       scanning: 'Searching…',
       choose: 'Choose a network',
+      other: 'Another network…',
       empty: 'No suitable network found. You can type the name below.',
       name: 'Network name',
       secret: 'Password',

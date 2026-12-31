@@ -207,16 +207,37 @@ test('627.5 · 要票要先同意，接收方对得上；每人最多留五张�
   await ticketOf(await lab.account());
 });
 
-test('627.5 · 从一个地方猜票，猜多了那里的票都不看，别处照常', async t => {
+test('627.5 · 同一个地方有人乱猜票，不耽误旁边的人', async t => {
   const lab = await deviceLab(t);
   const mine = await lab.account();
-  const display = round(lab);
+  const [display, stranger] = [round(lab), round(lab)];
   const ticket = await ticketOf(mine);
-  display.from = '192.0.2.7';
-  for (let i = 0; i < 20; i++) assert.ok((await display.check(randomBytes(32).toString('hex'))).activation);
-  assert.ok((await display.check(ticket)).activation);
-  display.from = '192.0.2.8';
+  display.from = stranger.from = '192.0.2.7';
+  for (let i = 0; i < 25; i++) assert.ok((await stranger.check(randomBytes(32).toString('hex'))).activation);
   assert.ok((await display.check(ticket)).websocket);
+});
+
+test('627.3 · 只知道圆屏的地址，拿不走已经绑好的圆屏', async t => {
+  const lab = await deviceLab(t);
+  const [owner, thief] = [await lab.account(), await lab.account()];
+  const display = round(lab);
+  await display.check(await ticketOf(owner));
+  await display.connect();
+  const [{ id }] = await listed(owner);
+  const copy = round(lab);
+  [copy.mac, copy.client] = [display.mac, display.client];
+  // 没有令牌、令牌是乱写的、令牌是另一块圆屏的，都一样。
+  const own = round(lab);
+  await own.check(await ticketOf(thief, '我自己的'));
+  for (const token of [undefined, 'x.y.z', own.stored.token]) {
+    copy.stored = { token };
+    const answer = await copy.check(await ticketOf(thief));
+    assert.deepEqual([answer.activation, answer.websocket!.token], [undefined, undefined]);
+  }
+  assert.deepEqual([(await listed(owner)).map(device => device.id), (await listed(thief)).length], [[id], 1]);
+  // 圆屏自己带着令牌来，就换得走。
+  assert.ok((await display.check(await ticketOf(thief, '新的'))).websocket!.token);
+  assert.deepEqual([(await listed(owner)).length, (await listed(thief)).length], [0, 2]);
 });
 
 test('627.2 · 服务器给的钥匙和圆屏用自己的令牌算出来的一样，只给主人', async t => {
