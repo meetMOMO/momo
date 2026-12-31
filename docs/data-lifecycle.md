@@ -61,6 +61,7 @@
 | 浏览器里未发送的草稿（页面内存） | 只在当前标签页内存里。登录过期时保留，登录回同一账号后回到原会话，同一条消息沿用原编号，不重复发送。不写浏览器存储 | 主动登出、换账号登录、删除数据、刷新或关闭标签页即丢弃，另一个标签页的草稿互不可见 |
 | 手机 App 里保存的内容（iPhone 钥匙串、安卓加密存储），见[故事 611](../requirements/stories/platform/MOMO-US-611-mobile-chat.md) | 只有这几样：登录令牌；没发出去的草稿和它的编号，最多 5 个会话；同意过谁转写录音；连续使用提醒的三个时间；崩溃位置，不含文字；全部删除后的查询凭证。都只留在这台手机，不进系统备份，不随换机转移。聊天内容、回复和记忆只在内存里，不写到手机上 | 草稿在发出、删除会话、退出或换账号登录后删除，编号核对由[测试](../apps/mobile/tests/server.integration.ts)覆盖。退出时清掉令牌、草稿、同意和提醒。崩溃位置报告后删除。查询凭证在用户点「回到登录」后删除。iPhone 卸载 App 不会清掉钥匙串，所以重装后第一次打开时先清空 |
 | Apple Watch App 里保存的内容（手表的钥匙串），见[故事 606](../requirements/stories/platform/MOMO-US-606-watch-chat.md) | 只有两样：登录令牌，没发出去的一句和它的编号。只留在这块手表，不进备份，不随换表转移。聊天内容、回复和连续使用的时间只在内存里 | 发出后删草稿，退出时全部清掉。重装后第一次打开时先清空。[测试](../apps/watch/Core/Tests/MomoCoreTests/CoreTests.swift) |
+| 手机和手表互相传的内容，见[故事 609](../requirements/stories/platform/MOMO-US-609-watch-with-phone.md) | 手表告诉手机三样：登录的是谁、登录编号、App 的版本，没有令牌。系统在手机上留最近一份。手机给手表的是一次性的码，服务器只在内存里留它的摘要 | 手表退出后，报告里就没有账号和登录编号。码两分钟后失效，用过也失效，服务器重启就没了。[手表测试](../apps/watch/Core/Tests/MomoCoreTests/ErrandTests.swift)、[服务器测试](../apps/api/tests/logins.integration.ts) |
 | 装成 App 的网页，见[故事 607](../requirements/stories/platform/MOMO-US-607-installed-page.md) | 和在浏览器里打开时一样，没有后台脚本，也不离线缓存聊天内容 | 和网页一样 |
 | 桌面宠物的 App，见[故事 608](../requirements/stories/platform/MOMO-US-608-desktop-pet.md) | 服务器地址和窗口位置，在系统的应用设置文件夹里。登录 cookie 和页面存储由系统的网页组件保管，和浏览器分开。页面另记一项：对话是收起还是打开（`momo.pet.open`，浏览器里也有）。不缓存聊天内容 | 退出登录会清掉登录，其余的留到删除 App 的数据 |
 | 手机上的导出文件 | 只在系统分享菜单打开期间存在 App 的缓存目录里 | 分享菜单关闭后立即删除。用户自己存到别处的那份收不回来 |
