@@ -105,7 +105,8 @@ export function CatCanvas({
       now.current.since += seconds;
       pointer.current.ago += seconds;
       const { cat } = view.current!;
-      const touch = hand.read(seconds, stage.parentElement!.getBoundingClientRect());
+      const free = now.current.state.doing === 'idle';
+      const touch = hand.read(seconds, stage.parentElement!.getBoundingClientRect(), free);
       const { motion, face } = lookOf(now.current.state, now.current.since, touch.petted > 0);
       const waving = waved < helloSeconds && !still.matches && now.current.state.doing === 'idle';
       if (waving) waved += seconds;

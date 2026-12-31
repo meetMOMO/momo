@@ -30,8 +30,8 @@ export class Hand {
     this.way = Math.min(1.8, this.way + Math.hypot(across - last.x, down - last.y) / 2);
     this.side = across;
   }
-  // Once for every picture.
-  read(seconds: number, box: Box): Touch {
+  // Once for every picture. `free`: nothing else goes on. While it listens, thinks or speaks a hand does not distract it.
+  read(seconds: number, box: Box, free: boolean): Touch {
     this.way *= Math.exp(-seconds * 0.5);
     // Crossing the head once on the way to something else is not enough. A slow hand is, and it may rest for a moment.
     this.stroking = this.way > (this.stroking ? 0.7 : 1.15);
@@ -43,6 +43,6 @@ export class Hand {
     // Put somewhere else, not carried there.
     const jumped = !seconds || !box.width || Math.hypot(x, y) > box.width;
     const speed = jumped ? 0 : units / box.width / seconds;
-    return { petted: this.stroking ? 1 : 0, side: this.side, pull: { x: x * speed, y: -y * speed } };
+    return { petted: free && this.stroking ? 1 : 0, side: this.side, pull: { x: x * speed, y: -y * speed } };
   }
 }

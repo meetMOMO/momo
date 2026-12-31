@@ -74,7 +74,7 @@ export function Pet({
       now.current.since += seconds;
       pointer.current.ago += seconds;
       const { cat } = view.current!;
-      const touch = hand.read(seconds, stage.getBoundingClientRect());
+      const touch = hand.read(seconds, stage.getBoundingClientRect(), now.current.state.doing === 'idle');
       const { motion, face } = lookOf(now.current.state, now.current.since, touch.petted > 0);
       // One wave at the start, unless something sad stands above it.
       const greeting = known.current && waved.current < helloSeconds && !still.matches;

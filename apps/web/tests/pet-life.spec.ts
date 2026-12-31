@@ -109,28 +109,30 @@ test('在头上来回抚过才算摸，慢慢摸也算，路过不算，停手�
     for (let i = 0; i <= 10; i++) hand.moved(from + ((to - from) * i) / 10, 160, box);
   };
   across(100, 300);
-  expect(hand.read(1 / 30, box).petted).toBe(0);
+  expect(hand.read(1 / 30, box, true).petted).toBe(0);
   across(300, 100);
-  expect(hand.read(1 / 30, box).petted).toBe(1);
-  for (let i = 0; i < 75; i++) hand.read(1 / 30, box);
-  expect(hand.read(1 / 30, box).petted).toBe(0);
+  expect(hand.read(1 / 30, box, true).petted).toBe(1);
+  // While it listens, thinks or speaks it does not even lean towards the hand.
+  expect(hand.read(1 / 30, box, false).petted).toBe(0);
+  for (let i = 0; i < 75; i++) hand.read(1 / 30, box, true);
+  expect(hand.read(1 / 30, box, true).petted).toBe(0);
   // Less than one width of the head a second.
   for (let i = 0; i < 120; i++) {
     hand.moved(200 + 40 * Math.sin(i / 9), 160, box);
-    hand.read(1 / 30, box);
+    hand.read(1 / 30, box, true);
   }
-  expect(hand.read(1 / 30, box).petted).toBe(1);
+  expect(hand.read(1 / 30, box, true).petted).toBe(1);
 });
 
 test('拖着走有速度，一下子换了地方不算', () => {
   const box = { left: 100, top: 100, width: 200, height: 200 };
   const hand = new Hand();
-  expect(hand.read(1 / 30, box).pull.x).toBeCloseTo(0);
-  const { pull } = hand.read(1 / 30, { ...box, left: 120, top: 90 });
+  expect(hand.read(1 / 30, box, true).pull.x).toBeCloseTo(0);
+  const { pull } = hand.read(1 / 30, { ...box, left: 120, top: 90 }, true);
   expect(pull.x).toBeGreaterThan(5);
   // Up on the screen is up for the cat.
   expect(pull.y).toBeGreaterThan(2);
-  expect(hand.read(1 / 30, { ...box, left: 900 }).pull.x).toBeCloseTo(0);
+  expect(hand.read(1 / 30, { ...box, left: 900 }, true).pull.x).toBeCloseTo(0);
 });
 
 test('被摸时眯起眼睛，难过的时候不笑开，忙着的时候不分心', () => {
