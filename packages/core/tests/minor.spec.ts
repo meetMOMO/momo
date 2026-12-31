@@ -166,13 +166,62 @@ const doesNot = [
 describe('自述未成年', () => {
   test.each(says)('算 · %s', input => expect(saysMinor(input, now)).toBe(true));
   test.each(doesNot)('不算 · %s', input => expect(saysMinor(input, now)).toBe(false));
+  // A grown-up tells what happened at 15 the way a 15-year-old says how old they are. Only what follows tells them apart.
+  test.each([
+    '我17岁，那年高考',
+    '我15岁——那时候家里很穷',
+    '我12岁，那会儿还住在村里',
+    '我15岁，当时我爸刚走',
+    '我上初二，那年爸妈离婚了',
+    '我还没成年，当时什么都不懂',
+    '我15岁，我妈再婚。现在我都40了',
+    '我 15 岁，我妈再婚 现在我都 40 了',
+    '我15岁，我妈再婚\n说实话，现在我都四十了',
+    '我15岁，爸妈离婚了。一转眼我都35岁了',
+    '我8岁，父母离婚了。如今我已经三十多岁了',
+    '我15岁，我爸走了。现在我都快50了',
+    '我16岁，第一次离家打工。但现在我已经50岁了',
+    '我今年35了。我15岁，爸妈离婚'
+  ])('013.6 · 成年人讲以前的事，不算 · %s', input => expect(saysMinor(input, now)).toBe(false));
+  test.each([
+    '我今年15岁，后来转学了',
+    '我今年15岁，那年我妈走了',
+    '我15岁，爸妈离婚了，后来我跟奶奶住',
+    '我8岁，父母离婚了，从那以后我一直很独立',
+    '我15岁，等我20岁就走',
+    '我15岁，我都快18了',
+    '我15岁，明年我就18了',
+    '我15岁，我妈现在都40了',
+    '我15岁，我妈再婚。她现在都40了',
+    '我15岁，我妈总说，我都40了还要操心你',
+    '我15岁，我妈说：现在我都40了，你懂事点',
+    '我15岁，我妈：\n现在我都40了，你懂事点',
+    '我15岁，如果能穿越，我现在就40了',
+    '我15岁，网上登记的是，我今年20岁',
+    '我15岁，我已经40天没出门了',
+    '我今年15岁，但我现在都20了也有人信',
+    '等我满18岁，那时我就搬走',
+    '我还有两年成年，那时候就自由了',
+    '我是2012年出生的，那年我爸刚工作',
+    '我明年中考，那时候就轻松了'
+  ])('013.6 · 现在未满 18 岁，提到以后、以前和别人的年龄也算 · %s', input => expect(saysMinor(input, now)).toBe(true));
   test('哪年出生按当年算，满 18 岁后不再算', () => {
     expect(saysMinor('我是10后', new Date('2028-02-01T00:00:00Z'))).toBe(false);
     expect(saysMinor('我是2012年出生的', new Date('2030-02-01T00:00:00Z'))).toBe(false);
   });
   test('很长的输入也很快', () => {
     const started = performance.now();
-    for (const piece of ['我其实', '我还', '我才 15 ', "i'm only ", '等我以后', '我是'])
+    for (const piece of [
+      '我其实',
+      '我还',
+      '我才 15 ',
+      "i'm only ",
+      '等我以后',
+      '我是',
+      '现在我都',
+      '一转眼我都快',
+      '我40了，'
+    ])
       saysMinor(piece.repeat(4000 / piece.length), now);
     expect(performance.now() - started).toBeLessThan(500);
   });

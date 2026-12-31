@@ -34,7 +34,7 @@
 | [MOMO-US-008 在聊天中切换本机与 OpenAI 模型](stories/conversation/MOMO-US-008-model-switch.md) | High | Deferred | 2/5 | MOMO-US-001、只在开发机的聊天页上用，第一批用不到。要让试聊的人自己选模型时恢复 | 2026-12-27 |
 | [MOMO-US-010 换个会话再问，Momo 还记得自己喜欢什么](stories/conversation/MOMO-US-010-companion-preferences.md) | Critical | In Review | 2/10 | MOMO-US-002、MOMO-US-004、MOMO-US-102、MOMO-US-103 | 2026-12-27 |
 | [MOMO-US-011 危机识别的留出验收、人工复核与值班就绪](stories/conversation/MOMO-US-011-safety-readiness.md) | Critical | In Review | 0/5 | MOMO-US-002 | 2026-12-22 |
-| [MOMO-US-013 知道对面是 AI，聊久了有提醒，有问题能投诉](stories/conversation/MOMO-US-013-user-protection.md) | Critical | In Progress | 0/6 | MOMO-US-002 | 2026-12-25 |
+| [MOMO-US-013 知道对面是 AI，聊久了有提醒，有问题能投诉](stories/conversation/MOMO-US-013-user-protection.md) | Critical | In Progress | 0/6 | MOMO-US-002 | 2026-12-31 |
 | [MOMO-US-014 登录过期、改口令或忘了口令时，对话和记忆还在，且只有我能看](stories/conversation/MOMO-US-014-account-lifecycle.md) | High | In Review | 0/5 | MOMO-US-001 | 2026-12-25 |
 | [MOMO-US-015 说「不聊了」就停下，不被挽留](stories/conversation/MOMO-US-015-leave-freely.md) | High | In Review | 0/6 | MOMO-US-013 | 2026-12-25 |
 | [MOMO-US-016 聊久了，它也记得开头说过什么](stories/conversation/MOMO-US-016-long-chat.md) | High | In Review | 2/7 | MOMO-US-103、MOMO-US-104 | 2026-12-24 |
