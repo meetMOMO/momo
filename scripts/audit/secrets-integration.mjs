@@ -110,7 +110,8 @@ test('413.2 · 仓库现在的内容通过，明显的假值通过，以前的�
   commit({ 'README.md': `备份密钥 ${key()}\n` });
   const base = commit({ 'README.md': '# 说明\n' });
   commit({
-    'login.ts': "login({ user: 'sample', password: 'sample-password' });\n",
+    'login.ts':
+      "login({ user: 'sample', password: 'sample-password' });\nlogin({ password: 'sample-password-413' });\n",
     'compose.yaml': 'DATABASE_URL: postgres://momo_api:local-api@postgres/momo\n'
   });
   assert.deepEqual(look(`${base}..HEAD`), []);
