@@ -518,6 +518,23 @@ MOMO_ASR_BASE_URL=
   assert.equal(opened.stdout.subarray(0, 5).toString(), 'PGDMP');
   assert.notEqual(open('0'.repeat(64)).status, 0);
 
+  step('AC4 · 部署第三个版本以后，最早的那个版本的镜像没有了，上一个还在，能回退');
+  variant('four', 'RUN true');
+  const images = () =>
+    docker(['images', '--format', '{{.Repository}}:{{.Tag}}'])
+      .split('\n')
+      .filter(name => name.includes(`:${tag('')}`));
+  const before = images();
+  assert.match(works('deploy', tag('four')).stdout, new RegExp(`已清掉更早版本的镜像：${tag('two')}\n`));
+  // The versions that were never in use stay, too.
+  assert.deepEqual(before.filter(name => !images().includes(name)).sort(), [
+    `momo-server-web:${tag('two')}`,
+    `momo-server:${tag('two')}`
+  ]);
+  works('rollback');
+  assert.deepEqual([saved('current'), saved('previous')], [tag('one'), tag('four')]);
+  assert.equal(await say(cookie, conversation, '清掉旧镜像以后'), fakeReply);
+
   step('AC5 · 换掉程序的数据库口令：部署半路失败时旧的还能用，部署成功后换成新的');
   change('MOMO_DB_API_PASSWORD', randomBytes(16).toString('hex'));
   assert.match(momo('deploy', tag('error')).stderr, new RegExp(`仍在运行 ${tag('one')}`));
@@ -526,7 +543,7 @@ MOMO_ASR_BASE_URL=
   await until(async () => (await call('/api/local/conversations', { cookie })).status === 200, 60, 'locked out');
   assert.equal(await say(cookie, conversation, '换口令没有成功'), fakeReply);
   works('deploy', tag('one'));
-  assert.deepEqual([saved('current'), saved('previous')], [tag('one'), tag('two')]);
+  assert.deepEqual([saved('current'), saved('previous')], [tag('one'), tag('four')]);
   cookie = await signIn('xiaoyu', words);
   assert.equal(await say(cookie, conversation, '换口令以后'), fakeReply);
 

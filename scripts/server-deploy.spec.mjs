@@ -178,6 +178,53 @@ esac
   return { ...it, write, lines, saved: name => lines(`state/${name}`)[0] };
 }
 
+test('402.4 · 部署成功以后，只留现在的和上一个版本的镜像；没有部署过的不动，部署失败时一个都不清', t => {
+  const { run, write, lines, saved } = deployed(t);
+  const versions = () => lines('images').map(name => name.replace('momo-server', ''));
+  write('broken', 'v2 compose up -d --wait --wait-timeout 180');
+  assert.match(run('deploy', 'v2').stderr, /已经回到 v1/);
+  assert.equal(versions().length, 8);
+  write('broken', 'nothing');
+  const { status, output } = run('deploy', 'v2');
+  assert.equal(status, 0, output);
+  assert.match(output, /已清掉更早版本的镜像：v0\n/);
+  assert.deepEqual([saved('current'), saved('previous')], ['v2', 'v1']);
+  const kept = [':v1', '-web:v1', ':v2', '-web:v2', ':v3', '-web:v3'];
+  assert.deepEqual(versions(), kept);
+  // Once more for new settings, and back and forth. The images of v0 are gone by now, which is no trouble.
+  assert.doesNotMatch(run('deploy', 'v2').output, /已清掉/);
+  assert.equal(run('rollback').status, 0);
+  assert.equal(run('deploy', 'v1').status, 0);
+  assert.deepEqual(versions(), kept);
+  assert.ok(!lines('asked').some(line => /image rm.* -f|prune/.test(line)));
+});
+
+test('402.5 · 磁盘剩得太少时不开始部署，说明怎么清，程序、数据库和备份都不动', t => {
+  const { place, program, run, lines, list, saved } = deployed(t);
+  const free = (here, docker) =>
+    program(
+      'df',
+      `echo header\ncase $2 in */far) echo 'x 9 9 ${docker} 9% /' ;; *) echo 'x 9 9 ${here} 9% /' ;; esac\n`
+    );
+  const gigabyte = 1024 * 1024;
+  for (const [here, docker] of [
+    [4.9 * gigabyte, 100 * gigabyte],
+    [100 * gigabyte, 4.9 * gigabyte]
+  ]) {
+    free(here, docker);
+    const { status, stderr } = run('deploy', 'v2');
+    assert.equal(status, 1);
+    assert.match(stderr, /磁盘只剩 4 GB，至少要有 5 GB[\s\S]*没有部署[\s\S]*docker image rm/);
+  }
+  assert.ok(
+    !lines('asked').some(line => /compose (?:up|exec|run .*migrate)/.test(line)),
+    readFileSync(join(place, 'asked'), 'utf8')
+  );
+  assert.deepEqual([saved('current'), list('backups')], ['v1', []]);
+  free(6 * gigabyte, 6 * gigabyte);
+  assert.equal(run('deploy', 'v2').status, 0);
+});
+
 test('402.5 · 换了数据库口令，新版本启动以前失败时，正在运行的版本用的口令不变；启动前和回退前才一起换', t => {
   const { run, write, lines } = deployed(t);
   const kinds = {

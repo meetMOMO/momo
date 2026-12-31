@@ -251,6 +251,7 @@ docker load -i momo-server-<版本>.tar.gz
 | `launch-check`                                | 公开上线前检查一遍，列出还没收紧的，全部收紧才通过                                           |
 
 - 换版本时聊天会断开几秒，因为只有一个实例。
+- **磁盘至少要有 5 GB 空的**，不够就不部署。部署成功后只留现在的和上一个版本的镜像，更早的会清掉，还要用就重新 `docker load`。部署以前的备份不会跟着清，打开每日备份以后，过期的才清掉。
 - 服务器上还有别的程序时，第一次部署会先看 80、443 端口和剩余内存，不够就停下。Docker 网段和已有网络冲突时，在 `.env` 里加一行 `MOMO_SUBNET=192.168.77`，换成没人用的网段。
 - **安全检查默认关闭**，只留关键词规则，只限虚构账号。打开填 `MOMO_SAFETY_PROVIDER=local`，需要显卡，见[决策 D-22](../requirements/decisions.md#d-22-安全检查做成开关调试阶段默认不检查)。
 - **千问也由这台服务器跑时**，在 `.env` 里填 `COMPOSE_PROFILES=gpu`（没有显卡填 `cpu`）和 `MOMO_SAFETY_BASE_URL=http://ollama:11434`。用显卡要先装好驱动和 `nvidia-container-toolkit`。用 CPU 一句话约 30 秒，只适合后台的人物和习惯识别。千问不对外开端口，自己也连不上外网。

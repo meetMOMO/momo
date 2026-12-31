@@ -129,6 +129,16 @@ room() {
   [ "$left" -ge "$need" ] || fail "这台服务器只剩 $left MB 内存，至少要有 $need MB，才够 Momo 用又不影响别的程序。没有部署。"
 }
 
+# A full disk stops the database, and chat with it. Backups go into this folder, the rest to where Docker keeps it.
+disk() {
+  local at left
+  for at in . "$(docker info --format '{{.DockerRootDir}}' 2>/dev/null)"; do
+    left=$(df -Pk "$at" 2>/dev/null | awk 'NR == 2 { print int($4 / 1048576) }') || continue
+    [ -z "$left" ] || [ "$left" -ge 5 ] || fail "磁盘只剩 $left GB，至少要有 5 GB，不然数据库写满以后聊天会停。没有部署，程序没有变。
+用 docker image ls 找不用的旧镜像，再用 docker image rm 删掉。正在运行的和上一个版本不要删，用 ./momo.sh status 看是哪两个。"
+  done
+}
+
 # Is the model on this server too? Docker Compose reads the same line.
 has_models() { [ -n "$(models_service)" ]; }
 models_service() {
@@ -376,6 +386,18 @@ service_key() {
 # The passwords in .env, all of them or none. What is running has the old ones and cannot connect again after this, so it
 # comes right before `start`.
 passwords() { psql "$1" -1 -f - <roles.sql >/dev/null; }
+# A release takes about 760 MB of its own, for good. The one that runs and the one a rollback leads to stay. Only versions
+# from the history of this folder, so other people's images are safe, and without -f, so is one that is still in use.
+drop_old() {
+  local version old='' gone
+  for version in $(awk '$2 == "deploy" && !seen[$3]++ { print $3 }' state/history); do
+    case $version in "$(saved current)" | "$(saved previous)") ;; *) old+=" momo-server:$version momo-server-web:$version" ;; esac
+  done
+  [ -n "$old" ] || return 0
+  # shellcheck disable=SC2086
+  gone=$(docker image rm $old 2>/dev/null | sed -n 's/^Untagged: momo-server:/ /p' | tr -d '\n') || true
+  [ -z "$gone" ] || say "已清掉更早版本的镜像：${gone# }"
+}
 deploy() {
   local next=$1 now count
   [[ $next =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] || fail '版本名只能用字母、数字、点、下划线和短横线。'
@@ -384,6 +406,7 @@ deploy() {
   say '检查设置…'
   check "$next"
   [ -n "$now" ] || room
+  disk
   say '启动数据库…'
   dc "$next" up -d --wait --wait-timeout 120 postgres </dev/null || fail '数据库没有起来，程序没有变。用 ./momo.sh logs postgres 看原因。'
   psql "$next" -v later=1 -f - <roles.sql >/dev/null || fail '数据库的角色没有设好，程序没有变。'
@@ -425,6 +448,7 @@ deploy() {
   fi
   say "$(date -u +%Y-%m-%dT%H:%M:%SZ) deploy $next" >>state/history
   say "正在运行 ${next}。"
+  drop_old || true
   look "$next"
 }
 
