@@ -138,14 +138,9 @@ export function MemoryPanel({
   const [busy, setBusy] = useState(false);
   const [revision, reload] = useState(0);
   const [file, setFile] = useState<string>();
-  const [exporting, setExporting] = useState(false);
-  const mounted = useRef(false);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const [exporting, setExporting] = useState<'waiting' | 'cancelled'>();
+  const waiting = useRef<AbortController>(undefined);
+  useEffect(() => () => waiting.current?.abort(), []);
   const [voices, setVoices] = useState<Awaited<ReturnType<typeof speakerSummary>>>();
   const [reviewVoices, setReviewVoices] = useState(false);
   useEffect(() => {
@@ -255,29 +250,50 @@ export function MemoryPanel({
         else if (plan.key === 'people' && plan.item) await removeSpeakerIdentityPerson(user, plan.item);
         setPlan(undefined);
         setSettings(undefined);
-        setFile(undefined);
+        endExport();
         reload(x => x + 1);
         deleted({ ...result, user }, { key: plan.key, ...(plan.item ? { item: plan.item } : {}) });
       });
   }
   // The server makes one file at a time, after what is already waiting there. The phone waits as long (MOMO-US-613).
   async function requestExport() {
-    setExporting(true);
+    const abort = (waiting.current = new AbortController());
+    setExporting('waiting');
     try {
-      const { id } = await api<{ id: string }>('/exports', 'POST');
+      const { id } = await api<{ id: string }>('/exports', 'POST', undefined, abort.signal);
       for (const end = Date.now() + 90_000; Date.now() < end;) {
-        const res = await fetch(`${chatApi}/exports/${id}`, { cache: 'no-store' });
-        if (!mounted.current) return;
-        if (res.status === 200) return setFile(id);
-        if (res.status !== 202) break;
+        // No answer in time is no reason to stop: the file may be there a moment later.
+        const status = await fetch(`${chatApi}/exports/${id}`, {
+          cache: 'no-store',
+          signal: AbortSignal.any([abort.signal, AbortSignal.timeout(10_000)])
+        }).then(
+          res => res.status,
+          () => undefined
+        );
+        if (abort.signal.aborted) return;
+        if (status === 200) return setFile(id);
+        // The data changed meanwhile, here or on another device.
+        if (status === 404) return endExport();
+        if (status && status >= 400 && status < 500) break;
         await new Promise(resolve => setTimeout(resolve, 1000));
       }
       throw new Error('export not ready');
     } catch {
-      if (mounted.current) notify.failed(text.errors.operationUnknown);
+      if (!abort.signal.aborted) notify.failed(text.errors.exportFailed);
     } finally {
-      setExporting(false);
+      if (waiting.current === abort) {
+        waiting.current = undefined;
+        setExporting(undefined);
+      }
     }
+  }
+  // The server drops every file made before a deletion or a change of the memory switch.
+  function endExport() {
+    setFile(undefined);
+    if (!waiting.current) return;
+    waiting.current.abort();
+    waiting.current = undefined;
+    setExporting('cancelled');
   }
   return (
     <section className="memory-panel" lang={language} aria-labelledby="memory-title">
@@ -305,7 +321,7 @@ export function MemoryPanel({
                     await api('/memory', 'PUT', { enabled });
                     if (!enabled) await clearPendingSpeakers(user);
                     setPlan(undefined);
-                    setFile(undefined);
+                    endExport();
                     setSettings(undefined);
                   });
                 }}
@@ -424,7 +440,7 @@ export function MemoryPanel({
           {settings.enabled && settings.facts.length > 0 && <p>{text.correctionHint}</p>}
           <h3>{text.manageData}</h3>
           <div className="memory-data-actions">
-            <button className="btn secondary" disabled={exporting} onClick={() => void requestExport()}>
+            <button className="btn secondary" disabled={exporting === 'waiting'} onClick={() => void requestExport()}>
               <Download size={16} />
               {text.createExport}
             </button>
@@ -433,7 +449,7 @@ export function MemoryPanel({
               {text.deleteAll}
             </button>
           </div>
-          {exporting && <p role="status">{text.exportWait}</p>}
+          {exporting && <p role="status">{exporting === 'waiting' ? text.exportWait : text.exportCancelled}</p>}
           {file && (
             <a className="memory-download" href={`${chatApi}/exports/${file}`} download>
               {text.downloadExport}
