@@ -5,7 +5,7 @@ status: In Review
 priority: High
 epic: MOMO-EPIC-009
 created: 2026-12-24
-updated: 2026-12-24
+updated: 2027-01-01
 tags: [api, contract, docs]
 dependsOn: [MOMO-US-601]
 signoff: [6]
@@ -36,7 +36,7 @@ signoff: [6]
 ## 设计要点
 
 - 用 zod 自带的 JSON Schema 导出生成 OpenAPI 3.1，不引入第二套类型定义。
-- 手机请求带上自己的版本号。最低支持版本由运营者配置，不用重新部署。
+- 手机请求带上自己的版本号。最低支持版本由运营者用[服务器命令](../../../deploy/server/momo.sh)设置，不用重新部署。后台的操作记录里有原来的和新的版本，记不下来就不改。
 - 响应类型现在只是 TypeScript 类型，要改成 zod 才能进文档，可以逐个接口改。
 
 ## 依据
