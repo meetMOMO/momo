@@ -208,7 +208,7 @@ pnpm server:image     # 按提交号构建两个镜像，存成 dist/momo-server
 
 构建时会先打 [Mac 版桌宠](../docs/desktop-pet.md#发布安装包)的安装包，放进网页镜像，服务器上从宠物页下载。这一步要在 Mac 上做，装好 Rust 和 Xcode 命令行工具，再运行一次 `rustup target add aarch64-apple-darwin x86_64-apple-darwin`。没有这些条件时加 `--no-desktop`，这个版本就不提供下载。
 
-**2. 传到服务器。** 第一次把 [`deploy/server`](../deploy/server/compose.yaml) 整个目录传过去，之后只传镜像文件。这个目录有改动的版本要连目录一起再传一次，服务器上的 `.env`、`state`、`backups`、`samples`、`duty` 和 `evidence` 保留。`momo.sh` 和 `backup.sh` 要一起换。**加上管理后台的这一版就是**，传完先运行 `./momo.sh secrets` 补上两个新的密钥，再部署。开发机上的 `deploy/server/.env` 是本机试跑用的，不要直接拿去用。
+**2. 传到服务器。** 第一次把 [`deploy/server`](../deploy/server/compose.yaml) 整个目录传过去，之后只传镜像文件。这个目录有改动的版本要连目录一起再传一次，服务器上的 `.env`、`state`、`backups`、`samples`、`duty` 和 `evidence` 保留。`momo.sh`、`backup.sh` 和 `renew.sh` 要一起换。**加上管理后台的这一版就是**，传完先运行 `./momo.sh secrets` 补上两个新的密钥，再部署。开发机上的 `deploy/server/.env` 是本机试跑用的，不要直接拿去用。
 
 旧版本没有记下通过过上线检查。只通过过 `launch-check`、没打开过邀请注册的服务器，升级后运行一次 `touch state/public`，以后恢复时就不能用 `reopen debug` 跳过检查。打开过邀请注册的不用管，命令会从数据库里看出来。
 
@@ -230,12 +230,15 @@ docker load -i momo-server-<版本>.tar.gz
 | `deploy <版本>`                               | 检查设置，加密备份，迁移并核对，启动。起不来就回到原来的版本。同一个版本再跑一次用来更新设置 |
 | `rollback`                                    | 换回上一个版本，数据库不动                                                                   |
 | `status`                                      | 版本、程序、迁移、备份和磁盘。没有就绪时退出码不是 0                                         |
+| `alerts pause <分钟 或 off>`                  | 维护以前先暂停故障通知，最多 1440 分钟，到时间自己恢复。`off` 是马上恢复                     |
 | `backup`                                      | 马上做一份加密备份，放在 `backups/`                                                          |
 | `backup daily`                                | 做每天的那一次：加密备份，连同删除登记复制到服务器外，清掉过期的                             |
 | `backup auto <时:分 或 off>`                  | 每天到点自动做，删除登记每 5 分钟核对一次                                                    |
 | `backup list`                                 | 看这台服务器上和服务器外有哪些备份                                                           |
 | `restore <备份> [lost]`                       | 从备份恢复，重放以后的删除和撤权。原来的数据库已经没有了才加 `lost`                          |
 | `reopen [debug]`                              | 恢复以后重新开放。上线检查没通过就不开放，`debug` 只限虚构账号的调试服务器                   |
+| `renew backup-key`                            | 换一把新的备份密钥，再马上做一次备份。更换以前的备份仍要用旧密钥打开                         |
+| `renew accounts [账号名…]`                    | 测试账号全部换成新的随机口令，或者只换写了名字的。新口令只写进 `state/new-passwords`         |
 | `deletion list`、`deletion finish <编号>`     | 看没完成的删除，结束它的备份步骤。还有旧备份时拒绝                                           |
 | `voice <版本>`                                | 下载自己的语音识别模型并启动。只在有显卡的服务器上用                                         |
 | `logs [服务]`                                 | 看日志。日志里没有消息内容                                                                   |
@@ -254,11 +257,22 @@ docker load -i momo-server-<版本>.tar.gz
 - **不用域名时**，`MOMO_DOMAIN` 填公网 IP。证书约 6 天到期，自动续期，80 端口要一直开着，IP 要固定。
 - 程序在容器里，`127.0.0.1` 指容器自己，不要用它填千问的地址。
 - **每日备份**要先填 `MOMO_OFFSITE` 和 `MOMO_BACKUP_DAYS`，两项都没有默认值。手动 `ssh` 过去一次核对指纹，再运行 `./momo.sh backup auto 03:30` 和一次 `./momo.sh backup daily`。备份不含试听录音。
+- **口令或密钥泄露了**，照[更换步骤](../docs/rotate-credentials.md)做，用上面的两条 `renew`。半路停了就再运行一次，会接着做完。供应商密钥、Apple 私钥和数据库口令没有命令，[那里也写了怎么换](../docs/rotate-credentials.md#别的密钥)。
 - **存放备份的目录里**，`register.momo` 是删除登记，`register.checked` 是它的核对记录，`register.public` 表示这台服务器对外开放过，不要手动删。核对记录丢了，每日备份时会补上。认不出是不是这个数据库写的，就不覆盖，并说明怎么办。
 - **打开邀请注册**还要有值班表、核对过的求助热线、36 小时内成功的异地备份，以及 `evidence/409.json`（照 `evaluation.example.json` 填）。少一样，新的注册马上停下。有几个区域或几个模型时，把 `409.json` 写成列表，一个区域、一个模型一条，每条加上 `"region": "CN"` 这样的区域代码。没写的算服务器自己的区域。
 - **调试时让谁都可以注册**，在 `.env` 里填 `MOMO_SIGNUP=open`，部署一次，再运行 `./momo.sh signup open`。只要账号名和口令，不看上面那些条件，见[决策 D-41](../requirements/decisions.md#d-41-调试服务器可以开放注册只要账号名和口令)。`./momo.sh signup close` 马上停。开放过以后从备份恢复，要通过上线检查才能重新开放。
 - **让 iPhone 能用 Apple 登录**，在 `.env` 里填 `MOMO_APPLE_TEAM_ID`、`MOMO_APPLE_KEY_ID` 和 `MOMO_APPLE_PRIVATE_KEY`，三项一起填，见[构建说明](../docs/mobile-app.md#用-apple-登录)。
-- `pnpm test:server` 在本机用真实容器把部署、程序被杀后重启、回退和各种失败演练一遍，不碰其他项目。`node scripts/server-drill-light.mjs` 不构建镜像，只演练备份和恢复，要先 `pnpm build`。
+- `pnpm test:server` 在本机用真实容器把部署、程序被杀后重启、回退和各种失败演练一遍，不碰其他项目。`node scripts/server-drill-light.mjs` 不构建镜像，只演练备份、恢复和更换口令密钥，要先 `pnpm build`。只演练更换的话，后面加 `renew`。
+
+#### 故障通知
+
+[故事 412](../requirements/stories/server/MOMO-US-412-fault-alerts.md)。填好[值班群](#管理后台)就打开，不用另外设置。后台程序每半分钟看一次，故障持续 3 分钟才通知，没恢复时每小时提醒一次，恢复后写明停了多久。时好时坏的，坏的时间加起来满 3 分钟就通知。
+
+- **会通知的**：聊天服务、后台任务、网页或数据库停了；数据库连得上，但是太慢、读不出或存不进；每日备份没有做成、没有复制到服务器外，或 36 小时没有新的；回复、朗读、识别和安全检查连续失败；任务失败或一直堆着；删除超过 24 小时；投诉或申诉离答复期限不到 1 天。
+- **升级和维护以前**运行 `./momo.sh alerts pause 60`。到时间还坏着的会马上通知。
+- **通知没有送到时**，后台的「服务状态」页会写明，地址好了以后补发一次。
+- 备份只看 `backup auto` 打开的定时。自己另外定时运行 `backup daily` 的，不会通知。
+- **整台服务器停了**，它自己发不出通知，后台程序停了也没有别的程序会发现。证书过期、域名或外面的网络不通，它在里面也看不出来。这些都要靠外面的检查。[`outside-check.sh`](outside-check.sh) 可以放到另一台机器上，用那里的 cron 每分钟运行一次，10 分钟内通知同一个群，还能算每周有多少时间连得上。它默认不启用，设置写在脚本开头。放在哪里、用谁的账号，由负责人定。在服务器上暂停时，它那边要另外写暂停到几点。那里只写**北京时间**，`./momo.sh` 显示的是服务器自己的时间。
 
 #### 管理后台
 
@@ -268,6 +282,7 @@ docker load -i momo-server-<版本>.tar.gz
 2. **谁能打开**　`MOMO_ADMIN_ALLOW` 填允许的 IP 或网段，用空格隔开，其他来源看到 403。留空表示哪里都能打开，公开上线前必须填。
 3. **值班表**　把 `oncall.example.json` 复制成 `duty/oncall.json`，填负责人和值班人的真名、班次和响应时限。写着「待定」的不能用。
 4. **值班群**　`MOMO_ADMIN_NOTIFY_URL` 填群机器人的地址，`MOMO_ADMIN_NOTIFY_KIND` 填 `feishu`、`dingtalk` 或 `wecom`。通知只有个案编号、原因代号、时间、值班人和后台链接，没有聊天内容和账号名。
+   服务故障也发到这个群，见[下一节](#故障通知)。
 5. **费用单价**　`MOMO_ADMIN_PRICES` 不填时，费用页只显示用量。
 
 改完运行 `./momo.sh deploy <现在的版本>`。缺值班表或值班群时照常部署，但出现危机个案时通知不到人，部署结果和 `launch-check` 都会写出来。
@@ -284,7 +299,7 @@ docker load -i momo-server-<版本>.tar.gz
 
 1. 在 `.env` 里填 `MOMO_SERVER_COUNTRY`（服务器在哪个国家，例如 `CN`）和 `MOMO_SUPPORT_REGION`（服务器自己的区域）。
 2. 运行 `./momo.sh secrets`，生成 `MOMO_PROVIDER_KEY`。**把它抄到别处保管。** 丢了或换了，后台里的供应商密钥都要重新填。
-3. 要用百炼、MiniMax、OpenAI 以外的公司，把域名写进 `MOMO_PROVIDER_HOSTS`。用户的话会发到这些地方，只写核对过的。
+3. 要用百炼、MiniMax、OpenAI 以外的公司，把域名写进 `MOMO_PROVIDER_HOSTS`。用户的话会发到这些地方，只写核对过的。域名指向内网地址时不会发，自己内网里的模型填在 `.env` 里。
 4. 运行 `./momo.sh deploy <现在的版本>`，再用 `./momo.sh operator add <账号名> ops` 开运维账号。
 
 **之后在后台的「区域和供应商」里配：**
@@ -438,6 +453,7 @@ pnpm nx run @meetmomo/momo:audit-requirements
 | `node scripts/check-app.mjs <安装包> <服务器地址>`         | 发出[手机安装包](../docs/mobile-app.md)之前，检查有没有密钥、开发地址、不加密的连接和多出来的权限    |
 | `pnpm check-workspace`                                     | [检查成员](check-workspace.mjs)的命名、项目类型、目标和工作区依赖                                    |
 | `pnpm audit:action-pins`                                   | [检查 GitHub Actions](audit/workflow-action-pins.mjs) 中第三方 action 的完整提交 SHA                 |
+| `pnpm audit:secrets [<起点>..<终点>]`                      | [检查提交里有没有密钥和口令](audit/secrets.mjs)，见[密钥检查](#密钥检查)。要联网，不在 `test-all` 里 |
 | `pnpm check-commit --message="docs(memory): 补充删除场景"` | [手动检查提交标题](commit-lint.mjs)，省略参数时检查最近一次提交。未安装本地 Git 钩子                 |
 | `pnpm clean`、`pnpm reset`                                 | [清理](clean.mjs)根目录的 dist、coverage 和各成员 dist，或通过 Nx 清理任务缓存与守护进程             |
 
@@ -449,7 +465,7 @@ pnpm nx run @meetmomo/momo:audit-requirements
 
 | 工作流                                            | 什么时候跑                          | 跑什么                                                                                                                                                                                                                                           |
 | ------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [CI](../.github/workflows/ci.yml)                 | 每个 PR、每次合入 `main`            | `pnpm test-all`，语音单元测试（Linux 和 macOS），容器里的数据库恢复、聊天、准入、备份恢复、隐私和[部署演练](server-drill.mjs)，手机 App 的代码对真实服务的[收发和通话](mobile-integration.mjs)，五组浏览器测试                                   |
+| [CI](../.github/workflows/ci.yml)                 | 每个 PR、每次合入 `main`            | [密钥检查](#密钥检查)，`pnpm test-all`，语音单元测试（Linux 和 macOS），容器里的数据库恢复、聊天、准入、备份恢复、隐私和[部署演练](server-drill.mjs)，手机 App 的代码对真实服务的[收发和通话](mobile-integration.mjs)，五组浏览器测试            |
 | [Mobile](../.github/workflows/mobile.yml)         | 改到手机 App 的 PR、每次合入 `main` | 用正式发布的步骤编译 iPhone 和安卓安装包，再用 [check-app](check-app.mjs) 检查。服务器地址是假的，证书用完就丢，做出来的包不能发                                                                                                                 |
 | [Nightly](../.github/workflows/nightly.yml)       | 每天 02:23（北京时间）              | 容量、200 轮评估、双 Worker 负载、合成语音、观测任务的重试和接管、100 组跨会话更正和遗忘、问候和语音的备份恢复、记忆投影、替身模型上的跨进程续聊，网页在 Safari 和 Firefox 内核上的表现，显卡语音镜像能不能构建。耗时长或受机器快慢影响，不拦 PR |
 | [CodeQL](../.github/workflows/codeql.yml)         | 每个 PR、每次合入 `main`、每周一    | 扫描 JavaScript、Python 和工作流里的安全漏洞。`main` 上的结果在 GitHub 的 Security › Code scanning，PR 里的结果谁都能看到                                                                                                                        |
@@ -460,6 +476,22 @@ pnpm nx run @meetmomo/momo:audit-requirements
 - 浏览器测试失败时，在那次运行的页面底部下载 trace，用 `pnpm --dir apps/web exec playwright show-trace <文件>` 打开。
 - 真实模型、显卡、麦克风和真机不在这里测。需要 Ollama、MLX 或付费接口的用例会跳过，仍在本机运行。
 - 公开仓库的日志和附件谁都能看。测试只用虚构账号，不要在工作流里打印真实数据。
+
+### 密钥检查
+
+[故事 413](../requirements/stories/server/MOMO-US-413-secret-care.md)。CI 的 `secrets` 任务看合并请求里的每个提交，包括后来又删掉的、合并时带进来的和写在提交说明里的，也看现在的全部内容。查到了就不通过，只写哪个文件哪一行、哪一类、哪个提交，不显示内容。`main` 要设成 `passed` 通过才能合并，它才拦得住。
+
+- **不通过时**，先看是不是真的。是真的马上[更换](../docs/rotate-credentials.md)。没有放行的，都要从分支的每个提交里去掉，只在后面补一个提交还是不通过：用 `git commit --amend` 改掉，或者把几个提交合成一个，再用 `git push --force-with-lease` 推送。
+- **扫描工具是 [Betterleaks](https://github.com/betterleaks/betterleaks) 2.0.3**，MIT 许可，下载不下来会再试两次。它留在系统的临时目录里，每次用以前都核对校验值。它不联网验证密钥，也不把内容发出去。换版本时改[脚本](audit/secrets.mjs)里的版本号和四个校验值，值在它的发布页上。
+- **选它的原因**：用 200 组随机生成的假密钥比过。Gitleaks 8.30.1 看不出数据库地址里的口令，别的偶尔漏掉几个，而且已经不再加新功能。Betterleaks 是同一位作者接着做的，写成「名称=值」的都没有漏。TruffleHog 没有试，它默认会拿密钥去联网验证，许可是 AGPL。
+- **只补了两条规则**，因为它看不出写在中文句子和表格里的：`momo.sh` 生成的 64 位密钥，和百炼的 `sk-` 密钥。
+- **虚构的口令写成几个英文单词**，用短横线连接，其中一个要是 `password`、`secret`、`local`、`not` 或 `only` 这类词，例如 `sample-password`，就会放行。一个 8 个字母以内的单词也放行。别的假值要在[配置](audit/secrets.toml)里放行，每处写明原因。在代码里写 `betterleaks:allow` 没有用。
+- **以前的历史不查**。那里有一次已知的泄露，靠[更换](../docs/rotate-credentials.md)来处理，不改写历史。
+- **查不出的**，仍要靠人留意：
+  - 写在句子或表格里、没有固定样子的口令，例如「账号 口令」两列的表。
+  - 只用普通单词和空格写成的口令，它看起来和界面上的句子一样。
+  - 图片（包括 `.svg`）、`pnpm-lock.yaml` 等锁文件和 `node_modules` 里的内容，扫描工具不看。
+  - UTF-16 编码的文本，例如 Windows PowerShell 用 `>` 存下来的文件。
 
 ## 添加项目
 

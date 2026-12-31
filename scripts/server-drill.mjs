@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fakeDigest, fakeReply } from './fake-chat.mjs';
 import { backupDrill, standIns } from './server-drill-backup.mjs';
+import { renewDrill } from './server-drill-renew.mjs';
 import {
   backups,
   call,
@@ -531,6 +532,7 @@ MOMO_ASR_BASE_URL=
   assert.equal(await say(cookie, conversation, '换口令以后'), fakeReply);
 
   await backupDrill({ version: tag('one') });
+  await renewDrill({ version: tag('one') });
   failed = false;
   console.log('通过');
 } finally {

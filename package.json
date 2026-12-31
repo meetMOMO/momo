@@ -24,6 +24,7 @@
     "test": "nx run-many -t test test-scripts",
     "test-scripts": "nx run @meetmomo/momo:test-scripts",
     "audit:action-pins": "nx run @meetmomo/momo:audit-action-pins",
+    "audit:secrets": "node scripts/audit/secrets.mjs",
     "audit:requirements": "nx run @meetmomo/momo:audit-requirements",
     "audit:requirements:update": "nx run @meetmomo/momo:update-requirements",
     "audit:openapi": "nx run @meetmomo/momo:audit-openapi",

@@ -62,6 +62,26 @@ there() { away 'ls -1A' </dev/null; }
 bring() { away "cat >$2.partial" <"$1" && away "cat $2.partial" </dev/null | cmp -s - "$1"; }
 put() { bring "$1" "$2" && away "mv -f $2.partial $2" </dev/null; }
 
+# ---------- Keys that were replaced ----------
+# The one in use first, then every other one in the file, on however many lines they are. What was closed before a change
+# still needs the one from then (MOMO-US-413). A wrong key shows only at the end of a file, so each is tried on all of it.
+backup_keys() {
+  local file=${1:-.env}
+  {
+    sed -n 's/^MOMO_BACKUP_KEY=//p' "$file" | tail -n 1
+    # The last line may have no end.
+    echo
+    sed -n -e 's/^MOMO_BACKUP_KEY=//p' -e 's/^MOMO_BACKUP_KEY_OLD=//p' "$file"
+  } | tr -c '0-9A-Za-z' '\n' | awk 'NF && !seen[$0]++'
+}
+key_of() {
+  local key
+  for key in $(backup_keys); do
+    if seal "$1" open "$key" <"$2" >/dev/null 2>&1; then say "$key" && return; fi
+  done
+  return 1
+}
+
 # ---------- The register of deletions and revocations ----------
 # It has to know more than any backup, so it is copied on its own, minutes after a change. Beside it is a note with the
 # time and the head that was confirmed. The two together show a register that was cut short or put back from earlier.
@@ -80,11 +100,19 @@ read_register() { dc "$1" run --rm --no-deps -T migrate node dist/replay.js read
 knows() {
   [ "$(psql "$1" -c "select $2=0 and '$3'='genesis' or exists(select 1 from recovery.journal where seq=$2 and digest='$3')" </dev/null 2>/dev/null)" = t ]
 }
+# What the register over there says. Bash complains about the bytes a wrong key turns up.
+far_register() {
+  local key copy
+  for key in $(backup_keys); do
+    if { copy=$(away 'cat register.momo' </dev/null | seal "$1" open "$key"); } 2>/dev/null; then say "$copy" && return; fi
+  done
+  return 1
+}
 # Without a readable note the register over there speaks for itself, once it has been opened to its end. One without entries
 # could be anybody's. It counts only when it says nothing at all, so that nothing can be lost with it.
 own_register() {
   local copy shape='^\{"head":\{"seq":([1-9][0-9]*),"digest":"([0-9a-f]{64})"\},'
-  copy=$(away 'cat register.momo' </dev/null | seal "$1" open 2>/dev/null) || return 1
+  copy=$(far_register "$1") || return 1
   [ "$copy" != '{"head":{"seq":0,"digest":"genesis"},"journal":[],"sent":[]}' ] || return 0
   [[ ${copy:0:200} =~ $shape ]] && knows "$1" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
 }
@@ -115,7 +143,7 @@ copy_register() {
   fi
   # The note alone is not enough: the file may be damaged, closed with a key that was changed since, or older than the note
   # when the connection went after the note was written and before the new file took its place.
-  if [ "${note#* }" != "$head" ] || ! copy=$(away 'cat register.momo' </dev/null | seal "$version" open 2>/dev/null) ||
+  if [ "${note#* }" != "$head" ] || ! { copy=$(away 'cat register.momo' </dev/null | seal "$version" open); } 2>/dev/null ||
     [[ $copy != "{\"head\":{\"seq\":${head% *},\"digest\":\"${head#* }\"},"* ]]; then
     if ! read_register "$version" | seal "$version" seal >state/register.momo; then
       rm -f state/register.momo
@@ -154,6 +182,7 @@ register_turn() {
   [ -z "$(find state/register-lock -maxdepth 0 -mmin +30 2>/dev/null)" ] || rmdir state/register-lock
   mkdir state/register-lock 2>/dev/null
 }
+wait_register_turn() { for _ in $(seq 60); do register_turn && return || sleep 2; done; }
 # From the timer, every five minutes. Another command may be busy with the database, and then the next time will do.
 register() {
   local problem
@@ -171,10 +200,31 @@ register() {
 }
 
 # ---------- Every night ----------
+# For the console, which tells the people on duty (MOMO-US-412). Only the kind of trouble and when: the sentence in
+# state/backup-problem can name the place the copies go to.
+tell_backup() {
+  local daily=false last watched kind since
+  if [ -n "$(timer_time)" ]; then
+    daily=true
+    [ -f state/backup-watched ] || save backup-watched "$(clock)"
+  fi
+  # Before the first backup, the wait counts from when the timer was set.
+  last=$(saved backup-ok)
+  watched=$(saved backup-watched)
+  [ "${last:-0}" -ge "${watched:-0}" ] || last=$watched
+  read -r kind since <<<"$(saved backup-kind)"
+  if [ -n "$kind" ]; then kind="\"$kind\""; else kind=null since=null; fi
+  printf '{ "daily": %s, "last": %s, "problem": %s, "since": %s }\n' "$daily" "${last:-0}" "$kind" "$since" >evidence/backup.json.partial
+  chmod 644 evidence/backup.json.partial
+  place evidence/backup.json
+}
 # What it could not finish stays written down until a later run finishes. That includes being killed halfway.
+# The kind is `failed`, `offsite` or `expired`. The same trouble as last time goes on counting from then.
 broken() {
-  save backup-problem "$(shown "$(clock)") $1"
-  fail "$1"
+  save backup-problem "$(shown "$(clock)") $2"
+  [[ $(saved backup-kind) = "$1 "* ]] || save backup-kind "$1 $(clock)"
+  tell_backup || true
+  fail "$2"
 }
 # Everything older than the days that were chosen, here and there. Only names we gave are touched.
 expire() {
@@ -209,33 +259,35 @@ wait_turn() {
     [ -d state/lock ] || return 0
     sleep 30
   done
-  broken '等了半小时，另一条命令一直没有结束。确定没有的话，删掉 state/lock'
+  broken failed '等了半小时，另一条命令一直没有结束。确定没有的话，删掉 state/lock'
 }
 daily() {
   local version problem
   version=$(saved current)
   save backup-problem "$(shown "$(clock)") 开始的那一次没有做完"
   problem=$(offsite_problems)
-  [ -z "$problem" ] || broken "$problem"
+  [ -z "$problem" ] || broken offsite "$problem"
   say '备份…'
-  backup "$version" daily || broken '备份没有成功'
+  backup "$version" daily || broken failed '备份没有成功'
   say '复制删除和撤权的登记…'
   # Not only what changed since the last five minutes: look at all of it once a day.
   rm -f state/register
-  for _ in $(seq 60); do register_turn && break || sleep 2; done
+  wait_register_turn
   problem=$(copy_register "$version")
   rmdir state/register-lock 2>/dev/null || true
-  [ -z "$problem" ] || broken "$problem"
+  [ -z "$problem" ] || broken offsite "$problem"
   say '复制到服务器外…'
-  put "$made" "${made##*/}" || broken "备份做好了，在 ${made}，但没有复制到服务器外。原因在 state/offsite.log"
-  say '清掉过期的…'
-  expire "$version" || broken '备份已经复制，但过期的没有清干净'
-  rm -f state/backup-problem state/register-problem
+  put "$made" "${made##*/}" || broken offsite "备份做好了，在 ${made}，但没有复制到服务器外。原因在 state/offsite.log"
+  # There is a new one now, even if the old ones stay.
   save backup-ok "$(clock)"
+  say '清掉过期的…'
+  expire "$version" || broken expired '备份已经复制，但过期的没有清干净'
+  rm -f state/backup-problem state/backup-kind state/register-problem
+  tell_backup
   # The API reads this one, as another user.
-  printf '{ "at": "%s" }\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >evidence/offsite.partial
-  chmod 644 evidence/offsite.partial
-  mv evidence/offsite.partial evidence/offsite.json
+  printf '{ "at": "%s" }\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >evidence/offsite.json.partial
+  chmod 644 evidence/offsite.json.partial
+  place evidence/offsite.json
   say "完成。${made##*/} 在这台服务器和服务器外各有一份，留 $(setting MOMO_BACKUP_DAYS) 天。"
 }
 # This server's own timer. Other people's lines in it are not ours to lose.
@@ -263,6 +315,10 @@ $problem"
     lines+=$'\n'"*/5 * * * * cd $PWD && $path ./momo.sh backup register >/dev/null 2>&1 $mark"
   fi
   sed '/./,$!d' <<<"$lines" | crontab - || fail 'crontab 没有写进去。'
+  rm -f state/backup-watched
+  # What failed before is no news on the day it is turned on again.
+  [ "$1" != off ] || rm -f state/backup-kind
+  tell_backup
   if [ "$1" = off ]; then
     say '每日备份已停掉。'
   else
@@ -317,7 +373,7 @@ on_side() {
     dc "$(saved current)" run --rm --no-deps -T -e DATABASE_URL migrate "$@"
 }
 restore() {
-  local version=$1 name=$2 lost=${3:-} file mark base live copy=null marker=null note='' seq digest problem old public=''
+  local version=$1 name=$2 lost=${3:-} file key mark base live copy=null marker=null note='' seq digest problem old public=''
   is_backup "$name" || fail '没有这份备份。用 ./momo.sh backup list 看有哪些，写文件名，不带目录。'
   file=backups/$name
   docker run --rm --network none "momo-server:$version" test -f packages/database/dist/replay.js </dev/null 2>/dev/null ||
@@ -355,11 +411,12 @@ $problem"
   drop_unfinished || fail '上一次没做完的恢复留下的数据库删不掉。没有开始，服务照常。'
   root -c "create database $side" </dev/null
   if ! root -c "revoke connect on database $side from public" -c "grant connect,create on database $side to momo_migrate" </dev/null ||
-    ! seal "$version" open <"$file" | dc "$version" exec -T postgres pg_restore -U postgres --exit-on-error --single-transaction -d "$side" >/dev/null 2>&1 ||
+    ! key=$(key_of "$version" "$file") ||
+    ! seal "$version" open "$key" <"$file" | dc "$version" exec -T postgres pg_restore -U postgres --exit-on-error --single-transaction -d "$side" >/dev/null 2>&1 ||
     ! base=$(dc "$version" exec -T postgres psql -X -q -A -t -F ' ' -U postgres -d "$side" -c 'select seq,digest from recovery.head' </dev/null) ||
     [ -z "$base" ]; then
     root -c "drop database if exists $side with (force)" </dev/null >/dev/null 2>&1 || true
-    fail '这份备份打不开：不完整，被改动过，或者是用另一个 MOMO_BACKUP_KEY 加密的。没有恢复，服务照常。'
+    fail '这份备份打不开：不完整，被改动过，或者是用另一把密钥加密的。换过密钥的话，把那时的密钥填进 .env 的 MOMO_BACKUP_KEY_OLD。没有恢复，服务照常。'
   fi
   say '把它迁移到现在的版本…'
   if ! on_side </dev/null >state/migrate.log 2>&1 ||
@@ -378,7 +435,7 @@ $problem"
   backup "$version" before-restore || [ -n "$lost" ] || halt '现在的数据库备份不出来。它确实坏了、找不回来，才在命令最后加 lost。'
   live=$(read_register "$version") || live=null
   if [ -n "$lost" ]; then
-    copy=$(away 'cat register.momo' </dev/null | seal "$version" open 2>/dev/null) || halt '服务器外没有删除登记，或者打不开。'
+    copy=$(far_register "$version") || halt '服务器外没有删除登记，或者打不开。'
   fi
   say '重放备份以后的删除和撤权…'
   # shellcheck disable=SC2086
@@ -447,6 +504,7 @@ $problems
   rm -f state/closed
   if ! start "$version" >/dev/null 2>&1; then
     save closed "$(shown "$(clock)") 没有开放成功"
+    tell_closed
     dc "$version" stop web </dev/null >/dev/null 2>&1 || true
     explain "$version"
     fail '网页没有起来，原因见上面。改好以后再运行 ./momo.sh reopen。'

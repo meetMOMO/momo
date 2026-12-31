@@ -1,5 +1,8 @@
 import type { TestContext } from 'node:test';
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { signupNoticeVersion } from '@meetmomo/momo-contract';
 import { connect, recordRegistration, reportSettings, sql } from '@meetmomo/momo-database';
 import { keep } from '@meetmomo/momo-probe/secret';
@@ -41,7 +44,7 @@ export function browser(app: any, prefix: string, header: string) {
         ...(cookie ? { cookie } : {}),
         ...headers
       },
-      body: body === undefined ? undefined : JSON.stringify(body)
+      body: body === undefined || body instanceof Uint8Array ? (body as any) : JSON.stringify(body)
     });
     const set = response.headers.get('set-cookie');
     if (set) cookie = set.split(';')[0];
@@ -57,7 +60,7 @@ export const on = (url: string | undefined, database?: string) => {
   if (database) address.pathname = `/${database}`;
   return address.href;
 };
-export function site(t: TestContext, { oncall = {}, prices = new Map(), database }: any = {}) {
+export function site(t: TestContext, { oncall = {}, prices = new Map(), database, evidence }: any = {}) {
   const consoleDb = connect(on(process.env.TEST_CONSOLE_URL, database), 4);
   const db = connect(on(process.env.DATABASE_URL, database), 6);
   const engine = createEngine(db, { generate: async () => '好的。' } as any, () => true);
@@ -80,7 +83,7 @@ export function site(t: TestContext, { oncall = {}, prices = new Map(), database
     server: { idleMs: 3_600_000, maxMs: 3_600_000, signup: true }
   };
   const chat = chatRoutes(engine, login, runner.wake);
-  const app = consoleRoutes({ db: consoleDb, prices, oncall: { plan: () => undefined, ...oncall } });
+  const app = consoleRoutes({ db: consoleDb, prices, oncall: { plan: () => undefined, ...oncall }, evidence });
   const signIn = async (role: 'duty' | 'ops' | 'admin') => {
     const who = await addOperator(role);
     const open = browser(app, '/api', 'console');
@@ -152,3 +155,21 @@ export const answered = (id: string) =>
       )[0],
     'reply'
   );
+
+// The robot of a chat group. `answer` is what it says to a message, and `silent` keeps it from answering at all.
+export async function group(t: TestContext) {
+  const messages: string[] = [];
+  const state = { answer: { code: 0 } as object, silent: false };
+  const server = createServer(async (request, response) => {
+    let body = '';
+    for await (const chunk of request) body += chunk;
+    messages.push(body);
+    if (!state.silent) response.end(JSON.stringify(state.answer));
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => {
+    server.close();
+    server.closeAllConnections();
+  });
+  return { messages, state, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/hook` };
+}

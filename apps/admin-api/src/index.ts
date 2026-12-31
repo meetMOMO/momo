@@ -8,11 +8,17 @@ import { orExit, StartupError } from '@meetmomo/momo-probe/profile';
 import { loadConfig } from './config.js';
 import { consoleRole, currentRole } from './database.js';
 import { startDuty } from './duty.js';
-import { groupNotifier } from './notify.js';
+import { caseNotifier, groupSender } from './notify.js';
 import { consoleRoutes } from './routes.js';
+import { startWatch } from './watch.js';
 
 const config = orExit(() => loadConfig(process.env));
 const db = connect(config.database);
+const { key, plan: planFile, notify: target } = config.oncall;
+const send = target && groupSender(target);
+if (!send) logger.warn('duty_group_missing', { hint: 'MOMO_ADMIN_NOTIFY_URL' });
+// Before the wait for the database below: one that never comes up is a fault to tell.
+const stopWatch = key && send ? startWatch({ db, key, send, origin: config.origin, ...config.watch }) : undefined;
 
 // A role that can do more than the console may must not run it (MOMO-US-501). A database that is not up yet is waited for.
 async function checkRole() {
@@ -35,14 +41,21 @@ if (problem)
     throw new StartupError([problem]);
   });
 
-const { key, plan: planFile, notify: target } = config.oncall;
 const plan = () => loadPlan(planFile);
-const notify = target && groupNotifier(target, config.origin);
-if (!notify) logger.warn('duty_group_missing', { hint: 'MOMO_ADMIN_NOTIFY_URL' });
+const notify = send && caseNotifier(send, config.origin);
 const app = health(async () => {
   if ((await currentRole(db)) !== consoleRole) throw new Error('unexpected database role');
 });
-app.route('/', consoleRoutes({ db, origin: config.origin, prices: config.prices, oncall: { key, plan, notify } }));
+app.route(
+  '/',
+  consoleRoutes({
+    db,
+    origin: config.origin,
+    prices: config.prices,
+    oncall: { key, plan, notify },
+    evidence: config.watch.evidence
+  })
+);
 // Without a group there is nobody to tell, and the cases stay at the top of the list.
 const stopDuty = key && notify ? startDuty({ db, key, plan, notify }) : undefined;
 const server = serve({ fetch: app.fetch, hostname: config.listen.hostname, port: config.listen.port });
@@ -50,6 +63,6 @@ for (const signal of ['SIGTERM', 'SIGINT'])
   process.once(signal, async () => {
     server.close();
     if ('closeAllConnections' in server) server.closeAllConnections();
-    await stopDuty?.();
+    await Promise.all([stopDuty?.(), stopWatch?.()]);
     await db.$client.end();
   });

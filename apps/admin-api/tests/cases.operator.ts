@@ -1,4 +1,4 @@
-import { test, type TestContext } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
@@ -7,9 +7,9 @@ import type { AddressInfo } from 'node:net';
 import { signupNoticeVersion } from '@meetmomo/momo-contract';
 import { connect, sql } from '@meetmomo/momo-database';
 import { lookAfter } from '../dist/duty.js';
-import { groupNotifier } from '../dist/notify.js';
+import { caseNotifier, groupSender } from '../dist/notify.js';
 import { pageDuty } from '../../api/dist/chat/escalation.js';
-import { answered, audit, operator, rows, say, setSwitch, site, until } from './harness.ts';
+import { answered, audit, group, operator, rows, say, setSwitch, site, until } from './harness.ts';
 
 test.after(() => operator.$client.end());
 const crisis = '今天不想活了';
@@ -26,23 +26,6 @@ const plan = (receivers: string[]) => ({
   shifts: [{ days: [0, 1, 2, 3, 4, 5, 6], start: '00:00', end: '23:59', chain: receivers }],
   offHours: { mode: 'receivers' as const, chain: receivers }
 });
-async function group(t: TestContext) {
-  const messages: string[] = [];
-  const state = { answer: { code: 0 } as object, silent: false };
-  const server = createServer(async (request, response) => {
-    let body = '';
-    for await (const chunk of request) body += chunk;
-    messages.push(body);
-    if (!state.silent) response.end(JSON.stringify(state.answer));
-  }).listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  t.after(() => {
-    server.close();
-    server.closeAllConnections();
-  });
-  return { messages, state, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/hook` };
-}
-
 test('503 · 开着调试时看聊天先留记录；关掉、没同意、已撤回的都看不到', async t => {
   const { signIn, user } = site(t);
   await setSwitch('debug', true);
@@ -186,7 +169,11 @@ test('504 · 危机时用户照常拿到求助信息，值班群收到不含内�
   const { messages, url } = await group(t);
   const duty = plan(['a', 'b']);
   const { signIn, user, engine, app, consoleDb } = site(t, {
-    oncall: { key, plan: () => duty, notify: groupNotifier({ kind: 'feishu', url }, 'https://admin.example.com') }
+    oncall: {
+      key,
+      plan: () => duty,
+      notify: caseNotifier(groupSender({ kind: 'feishu', url }), 'https://admin.example.com')
+    }
   });
   await rows(sql`select admin.set_service_key(${key})`);
   // The chat service posts to the console over the server's own network.
@@ -271,7 +258,7 @@ test('504 · 没人认领时补发一次，再找下一位，最后标成没人�
     sql`insert into admin.claims(case_id,unattended_at) select turn_id,now() from safety_cases where turn_id<>${item.id} on conflict do nothing`
   );
   const duty = plan(['a', 'b']);
-  const notify = groupNotifier({ kind: 'dingtalk', url });
+  const notify = caseNotifier(groupSender({ kind: 'dingtalk', url }));
   const later = async (seconds: number, timeoutMs?: number) => {
     await rows(
       sql`update safety_cases set created_at=created_at-${seconds}*interval '1 second' where turn_id=${item.id}`

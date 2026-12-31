@@ -147,6 +147,10 @@ test('002.11 · fault counts by type and the timeout-rate alert use aggregates o
     ),
     []
   );
+  // Three in a row are enough, whatever the share (MOMO-US-412).
+  assert.deepEqual(screeningAlerts({ ...after, error: 0, blocked: 0, total: 4, timeout: 3, failing: 3 }), [
+    'screen_timeouts'
+  ]);
   // A check that keeps failing says so however few people are talking (MOMO-US-506).
   assert.deepEqual(screeningAlerts({ ...after, error: 2, blocked: 1, total: 3, timeout: 0 }, screeningLimits), [
     'screen_errors'

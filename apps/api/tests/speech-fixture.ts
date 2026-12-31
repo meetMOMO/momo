@@ -92,7 +92,7 @@ export async function speechLab(t: TestContext, ...services: ExternalSpeech[]) {
           method,
           signal,
           headers: { cookie, 'X-Momo': 'chat', 'Content-Type': 'application/json', ...headers },
-          body: body && JSON.stringify(body)
+          body: body instanceof Float32Array ? body : body && JSON.stringify(body)
         })
       );
     const login = await request('/login', 'POST', {

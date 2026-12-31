@@ -1,135 +1,12 @@
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import {
-  chmodSync,
-  cpSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { root } from './workspace.mjs';
+import { daysAgo, digest, opened, sealed, server, time } from './server-stand-in.mjs';
 
-// MOMO-US-402 AC6 and 8, without Docker: momo.sh is real, and so is the encryption. The database answers from a script, and
-// the other machine is a folder. `node scripts/server-drill-light.mjs` does the same with a real database.
-const digest = 'a'.repeat(64);
-const time = days => new Date(Date.now() - days * 86_400_000).toISOString().replace(/[-:]|\.\d+/g, '');
-const daysAgo = (days, name = 'daily') => `${time(days)}-${name}.momo`;
-const sealer = join(root, 'packages/database/dist/seal.js');
-function server(t, settings = {}) {
-  const place = mkdtempSync(join(tmpdir(), 'momo-backup-'));
-  t.after(() => rmSync(place, { recursive: true, force: true }));
-  for (const name of ['momo.sh', 'backup.sh']) cpSync(join(root, 'deploy/server', name), join(place, name));
-  const [bin, far] = [join(place, 'bin'), join(place, 'far')];
-  for (const folder of [bin, far, join(place, 'state'), join(place, 'backups')]) mkdirSync(folder);
-  const program = (name, text) => {
-    writeFileSync(join(bin, name), `#!/bin/sh\n${text}`);
-    chmodSync(join(bin, name), 0o755);
-  };
-  const answers = join(place, 'answers');
-  mkdirSync(answers);
-  // What the database says. A file with the name of the question replaces the answer. `spoil` is a program a sealed file
-  // goes through on its way to the disk.
-  program(
-    'docker',
-    `all="$*"
-cd '${answers}'
-case "$all" in
-  *'seal.js seal') if [ -e spoil ]; then '${process.execPath}' '${sealer}' seal | '${process.execPath}' spoil; else exec '${process.execPath}' '${sealer}' seal; fi ;;
-  *'seal.js open') if [ -e key ]; then export MOMO_BACKUP_KEY=$(cat key); fi; exec '${process.execPath}' '${sealer}' open ;;
-  *pg_dump*)
-    if [ -e no-dump ]; then exit 1; fi
-    if [ -e slow ]; then touch started; exec sleep 2; fi
-    cat dump 2>/dev/null || echo 'the whole database' ;;
-  *'pg_restore -l'*) while [ "$1" != postgres ]; do shift; done; shift; exec "$@" ;;
-  *'like '*restore*) grep '^momo_restore_' databases 2>/dev/null || true ;;
-  *'like '*before*) grep '^momo_before_' databases 2>/dev/null || true ;;
-  *'like '*) cat databases 2>/dev/null || true ;;
-  *'drop database '*)
-    name=\${all#*drop database }; name=\${name#if exists }; name=\${name%% *}
-    echo "$name" >>dropped
-    if [ -e databases ]; then grep -vx "$name" databases >left; mv left databases; fi ;;
-  *'-d postgres -f -') cat >swap; if [ -e public-after ]; then mv public-after public; fi ;;
-  *'from admin.invitations where used>0'*) cat public 2>/dev/null || echo f ;;
-  *"admin.switch_on('debug')"*) echo f ;;
-  *signup-check.js*) cat missing 2>/dev/null || true ;;
-  *'ollama ps'*) echo 'qwen3:8b 100% CPU'; sleep 1; echo; echo ;;
-  *'replay.js replay'*) if [ -e no-replay ]; then exit 137; fi; cat >replayed ;;
-  *'select seq,digest from recovery.head'*) echo '3 ${digest}' ;;
-  *'or exists(select 1 from recovery.journal'*) cat known 2>/dev/null || echo t ;;
-  *'replay.js read'*) echo '{"head":{"seq":3,"digest":"${digest}"},"journal":[],"sent":[]}' ;;
-  *'extract(epoch from d.created_at)'*) cat deletion ;;
-  *sha256sum*) cat >inventory; echo '${'b'.repeat(64)}  -' ;;
-  *finish_archive*) echo "$all" >finished; echo t ;;
-  *"operation='external'"*) echo 'retained-by-aliyun/x' ;;
-  *) cat >/dev/null ;;
-esac
-`
-  );
-  // As the real one: with -l it stops after the table of contents, however much is still to come.
-  program('pg_restore', 'exec head -c 4096 >/dev/null\n');
-  program('curl', '');
-  // `cut` holds the words before which the connection breaks off. What stands before them in the command is still done.
-  program(
-    'ssh',
-    `[ ! -e '${place}/down' ] || exit 255
-for last; do :; done
-cut=$(cat '${place}/cut' 2>/dev/null) || exec sh -c "$last"
-case $last in *"$cut"*) sh -c "\${last%%"$cut"*}true"; exit 255 ;; esac
-exec sh -c "$last"
-`
-  );
-  program(
-    'crontab',
-    `case $1 in -l) cat '${place}/crontab' 2>/dev/null || { echo 'no crontab for me' >&2; exit 1; } ;; *) cat >'${place}/crontab' ;; esac\n`
-  );
-  const env = {
-    MOMO_BACKUP_KEY: 'c'.repeat(64),
-    MOMO_OFFSITE: `ssh://momo@offsite.invalid${far}`,
-    MOMO_BACKUP_DAYS: '7',
-    ...settings
-  };
-  writeFileSync(
-    join(place, '.env'),
-    Object.entries(env)
-      .map(([name, value]) => `${name}=${value}\n`)
-      .join('')
-  );
-  writeFileSync(join(place, 'state/current'), 'v1\n');
-  writeFileSync(join(place, 'roles.sql'), '');
-  const options = {
-    cwd: place,
-    encoding: 'utf8',
-    env: { PATH: `${bin}:${process.env.PATH}`, HOME: place, LANG: 'en_US.UTF-8' }
-  };
-  const run = (...args) => {
-    const result = spawnSync('./momo.sh', args, options);
-    return { ...result, output: result.stdout + result.stderr };
-  };
-  const put = (folder, ...names) => names.forEach(name => writeFileSync(join(place, folder, name), 'old'));
-  const list = folder => readdirSync(join(place, folder)).sort();
-  const answer = (name, text) => writeFileSync(join(answers, name), text);
-  const begin = (...args) => spawn('./momo.sh', args, { ...options, stdio: 'ignore' });
-  return { place, run, begin, put, list, answer, key: env.MOMO_BACKUP_KEY };
-}
-const sealed = (key, text) =>
-  spawnSync(process.execPath, [sealer, 'seal'], { input: text, env: { MOMO_BACKUP_KEY: key } }).stdout;
-const opened = (key, file) =>
-  spawnSync(process.execPath, [sealer, 'open'], {
-    input: readFileSync(file),
-    env: { MOMO_BACKUP_KEY: key },
-    encoding: 'utf8'
-  }).stdout;
-
+// MOMO-US-402 AC6 and 8, without Docker. `node scripts/server-drill-light.mjs` does the same with a real database.
 test('402.6 · 存放位置和天数没有默认值，缺了或写错都逐条说明', t => {
   const cases = [
     [{ MOMO_OFFSITE: '', MOMO_BACKUP_DAYS: '' }, /没填 MOMO_OFFSITE[\s\S]*没填 MOMO_BACKUP_DAYS/],
@@ -212,6 +89,108 @@ test('402.6 · 备份失败、连不上、密钥缺了，都不算成功，状�
     assert.ok(it.list('backups').includes(old) && !existsSync(join(it.place, 'evidence/offsite.json')), name);
     assert.deepEqual(it.list('far'), [old], name);
   }
+});
+
+test('412.3 · 告诉后台备份出了哪一种问题、从什么时候开始，不写口令和存到哪里', t => {
+  const it = server(t);
+  const told = () => {
+    const text = readFileSync(join(it.place, 'evidence/backup.json'), 'utf8');
+    for (const secret of [it.key, 'offsite.invalid', 'momo@', it.place]) assert.ok(!text.includes(secret), secret);
+    return JSON.parse(text);
+  };
+  const now = () => Date.now() / 1000;
+  assert.equal(it.run('backup', 'auto', '03:30').status, 0);
+  // Before the first backup the 36 hours count from here.
+  const { last, ...rest } = told();
+  assert.deepEqual(rest, { daily: true, problem: null, since: null });
+  assert.ok(now() - last < 60);
+  assert.equal(statSync(join(it.place, 'evidence/backup.json')).mode & 0o777, 0o644);
+
+  writeFileSync(join(it.place, 'down'), '');
+  assert.equal(it.run('backup', 'daily').status, 1);
+  assert.equal(told().problem, 'offsite');
+  assert.ok(now() - told().since < 60);
+  // The same trouble again is still the first one.
+  writeFileSync(join(it.place, 'state/backup-kind'), 'offsite 1767200000\n');
+  assert.equal(it.run('backup', 'daily').status, 1);
+  assert.deepEqual([told().problem, told().since], ['offsite', 1767200000]);
+  rmSync(join(it.place, 'down'));
+  it.answer('no-dump', '');
+  assert.equal(it.run('backup', 'daily').status, 1);
+  assert.equal(told().problem, 'failed');
+  rmSync(join(it.place, 'answers/no-dump'));
+  const { status, output } = it.run('backup', 'daily');
+  assert.equal(status, 0, output);
+  assert.deepEqual([told().problem, told().since], [null, null]);
+  assert.equal(it.run('backup', 'auto', 'off').status, 0);
+  assert.equal(told().daily, false);
+});
+
+test('412.3 · 只有过期的没清掉时，不说没有新的备份；停掉每日备份再打开，不再提以前的失败', t => {
+  const it = server(t);
+  const told = () => JSON.parse(readFileSync(join(it.place, 'evidence/backup.json'), 'utf8'));
+  const now = Date.now() / 1000;
+  assert.equal(it.run('backup', 'auto', '03:30').status, 0);
+  for (const name of ['backup-ok', 'backup-watched'])
+    writeFileSync(join(it.place, 'state', name), `${Math.floor(now) - 2 * 86_400}\n`);
+  // The copy arrives, and then the old ones cannot be removed.
+  it.put('far', daysAgo(30));
+  writeFileSync(join(it.place, 'cut'), 'rm -f');
+  assert.equal(it.run('backup', 'daily').status, 1);
+  assert.equal(told().problem, 'expired');
+  assert.ok(now - told().last < 60);
+
+  assert.equal(it.run('backup', 'auto', 'off').status, 0);
+  assert.equal(it.run('backup', 'auto', '04:00').status, 0);
+  assert.deepEqual([told().daily, told().problem, told().since], [true, null, null]);
+});
+
+test('412.8 · 暂停故障通知有上限，到时间自己恢复；状态命令看得出来，不用 Docker 也能暂停', t => {
+  const { place, run } = server(t, { MOMO_ADMIN_NOTIFY_URL: 'https://robot.invalid/hook/group-secret' });
+  const status = () => /^故障通知：.*$/m.exec(run('status').stdout)[0];
+  assert.equal(status(), '故障通知：开');
+  for (const wrong of ['0', '1441', '9999', '1h', '-5', ''])
+    assert.equal(run('alerts', 'pause', wrong).status, 1, wrong);
+  assert.equal(run('alerts', 'resume', '60').status, 1);
+  assert.ok(!existsSync(join(place, 'evidence/pause.json')));
+
+  const docker = readFileSync(join(place, 'bin/docker'));
+  writeFileSync(join(place, 'bin/docker'), '#!/bin/sh\nexit 1\n');
+  const { stdout } = run('alerts', 'pause', '60');
+  assert.match(stdout, /^故障通知：暂停到 \d{4}-\d\d-\d\d \d\d:\d\d，到时间自己恢复$/m);
+  writeFileSync(join(place, 'bin/docker'), docker);
+  const file = join(place, 'evidence/pause.json');
+  const { until } = JSON.parse(readFileSync(file, 'utf8'));
+  assert.ok(Math.abs(until - Date.now() / 1000 - 3600) < 60);
+  assert.equal(statSync(file).mode & 0o777, 0o644);
+  assert.match(status(), /暂停到/);
+  // Nobody has to end it.
+  writeFileSync(file, JSON.stringify({ until: Math.floor(Date.now() / 1000) - 1 }));
+  assert.equal(status(), '故障通知：开');
+  assert.match(run('alerts', 'pause', '5').stdout, /暂停到/);
+  assert.match(run('alerts', 'pause', 'off').stdout, /故障通知：开/);
+  assert.ok(!existsSync(file));
+  assert.match(server(t).run('status').stdout, /故障通知：没有填值班群的地址，不会发/);
+});
+
+test('412.8 · 后台没有运行，或者回到了不会发通知的版本，状态命令不说「开」，回退时也写明', t => {
+  const { place, run, answer } = server(t, {
+    MOMO_ADMIN_NOTIFY_URL: 'https://robot.invalid/hook/group-secret',
+    MOMO_ADMIN_ONCALL_KEY: 'e'.repeat(64),
+    MOMO_DOMAIN: 'momo.example',
+    ...Object.fromEntries(
+      ['ADMIN', 'MIGRATE', 'API', 'WORKER', 'CONSOLE'].map(role => [`MOMO_DB_${role}_PASSWORD`, 'f'.repeat(32)])
+    )
+  });
+  const status = () => /^故障通知：.*$/m.exec(run('status').stdout)[0];
+  answer('no-console', '');
+  assert.equal(status(), '故障通知：后台没有运行，不会发');
+  rmSync(join(place, 'answers/no-console'));
+  assert.equal(status(), '故障通知：开');
+  writeFileSync(join(place, 'state/previous'), 'v0\n');
+  const { stdout, stderr } = run('rollback');
+  assert.match(stdout, /正在运行 v0。[^]*故障通知：这个版本不会发/, stderr);
+  assert.equal(status(), '故障通知：这个版本不会发');
 });
 
 test('402.6 · 数据库大了照样能备份，读回核对一直读到最后，少一截、改过一个字节或者密钥不对都不算', t => {
@@ -463,13 +442,22 @@ const early = ({ place, key }) => {
   return name;
 };
 const gap = '- 没有值班表\n';
-const closed = it => existsSync(join(it.place, 'state/closed'));
+// The console is told as well, or it would take the page for broken (MOMO-US-412).
+const closed = it => {
+  const [server, console] = ['state/closed', 'evidence/closed'].map(name => existsSync(join(it.place, name)));
+  assert.equal(console, server);
+  return server;
+};
 
 test('508.4 · 只调试过的服务器恢复以后可以按调试开放', t => {
   const it = server(t, { COMPOSE_PROFILES: 'gpu' });
   it.answer('missing', gap);
   assert.match(it.run('restore', early(it)).stderr, /没有对外开放，还差：\n- 没有值班表/);
   assert.ok(closed(it));
+  it.answer('no-web', '');
+  assert.match(it.run('reopen', 'debug').stderr, /网页没有起来/);
+  assert.ok(closed(it));
+  rmSync(join(it.place, 'answers/no-web'));
   const { status, output } = it.run('reopen', 'debug');
   assert.equal(status, 0, output);
   assert.ok(!closed(it) && !existsSync(join(it.place, 'state/public')));

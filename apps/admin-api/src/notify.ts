@@ -1,13 +1,20 @@
 import type { Config } from './config.js';
 
-// One message to the group of whoever is on duty (MOMO-US-504). It says that there is a case, whose turn it is, and where
-// to look. Never an account, a contact or anything anyone wrote.
+// Messages to the group of whoever is on duty: about a crisis case (MOMO-US-504) here, about the service itself
+// (MOMO-US-412) in faults.ts. Never an account, a contact or anything anyone wrote.
 export const notifyKinds = ['feishu', 'dingtalk', 'wecom'] as const;
 export type NotifyKind = (typeof notifyKinds)[number];
 export type Notice = { case: string; reason: string; at: Date | string; duty?: string };
 export type Notify = (notice: Notice, signal: AbortSignal) => Promise<void>;
+// Rejects when the group did not get it.
+export type Send = (text: string, signal: AbortSignal) => Promise<void>;
 
-const time = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'medium' });
+export const time = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: 'Asia/Shanghai',
+  dateStyle: 'short',
+  timeStyle: 'medium'
+});
+// That there is a case, whose turn it is, and where to look.
 export function noticeText({ case: id, reason, at, duty }: Notice, origin?: string) {
   return [
     'Momo 值班通知：有一条危机个案要处理',
@@ -26,12 +33,12 @@ const bodies: Record<NotifyKind, (text: string) => object> = {
 };
 
 // These services answer 200 to a message they threw away, and say so in the body.
-export function groupNotifier({ kind, url }: NonNullable<Config['oncall']['notify']>, origin?: string): Notify {
-  return async (notice, signal) => {
+export function groupSender({ kind, url }: NonNullable<Config['oncall']['notify']>): Send {
+  return async (text, signal) => {
     const response = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(bodies[kind](noticeText(notice, origin))),
+      body: JSON.stringify(bodies[kind](text)),
       redirect: 'error',
       signal
     });
@@ -40,3 +47,7 @@ export function groupNotifier({ kind, url }: NonNullable<Config['oncall']['notif
     if (!response.ok || code !== 0) throw new Error('notice not taken');
   };
 }
+export const caseNotifier =
+  (send: Send, origin?: string): Notify =>
+  (notice, signal) =>
+    send(noticeText(notice, origin), signal);
