@@ -115,7 +115,7 @@ import { changePassword, giveRecoveryCode, knownTimezone, localLogin, recoverAcc
 import { readAgent, saveAgent } from './agent.js';
 import { handoffs } from './handoff.js';
 import type { Apple, AppleStatement } from './apple.js';
-import { bearer, exchange, firstTokens, listLogins, phoneSession, renameLogin, stopLogin } from './logins.js';
+import { bearer, exchange, firstTokens, leave, listLogins, phoneSession, renameLogin, stopLogin } from './logins.js';
 import {
   authorized,
   cancelTurns,
@@ -872,7 +872,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   app.post('/logout', async c => {
     const s = c.get('session');
     if (s.refresh === undefined) deleteCookie(c, cookie, cookieScope);
-    await authorized(db, s, tx => stopLogin(tx, s.user, s.id), 'update', true);
+    await authorized(db, s, tx => leave(tx, s), 'update', true);
     return c.body(null, 204);
   });
   // Everything that is logged in to this account (MOMO-US-601). Whatever is stopped finds out on its next request, and
@@ -886,7 +886,8 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   app.delete('/sessions/:id', async c => {
     const s = c.get('session');
     const id = uuid.parse(c.req.param('id'));
-    if (!(await authorized(db, s, tx => stopLogin(tx, s.user, id)))) throw new Denied(404);
+    if (!(await authorized(db, s, tx => (id === s.id ? leave(tx, s) : stopLogin(tx, s.user, id)))))
+      throw new Denied(404);
     if (id === s.id && s.refresh === undefined) deleteCookie(c, cookie, cookieScope);
     return c.body(null, 204);
   });

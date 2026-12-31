@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { TestContext } from 'node:test';
+import { decode, sign } from 'hono/jwt';
 import { asUser, connect, isLocalUser, sql } from '@meetmomo/momo-database';
 import { fixture, asTest } from './fixture.ts';
 import { chatRoutes } from '../dist/chat/routes.js';
@@ -312,10 +313,42 @@ test('609.3 · 手机的令牌被人复制，拿去换出来的登录在手机�
   assert.equal((await request('/logout', 'POST', undefined, as(left.stolen.access))).status, 204);
   assert.equal((await refresh(left.mine.refresh)).status, 401);
   assert.equal(await reads(left.given.access), 401);
+  // 手机还没换过令牌就退出，旧的那一对以后不会再出现，所以退出时就要停。
+  for (const [method, path] of [
+    ['POST', '/logout'],
+    ['DELETE', '/sessions/']
+  ] as const) {
+    const { mine, given } = await steal(false);
+    const way = method === 'POST' ? path : path + mine.login;
+    assert.equal((await request(way, method, undefined, as(mine.access))).status, 204);
+    assert.equal(await reads(given.access), 401);
+  }
   const stopped = await steal(false);
   assert.equal((await stop(stopped.stolen.login, stopped.given.access)).status, 204);
   assert.equal((await refresh(stopped.mine.refresh)).status, 401);
   assert.equal(await reads(stopped.given.access), 401);
+});
+
+test('609.3 · 手机的登录到了最后一天才回来：换不到新令牌，但偷来的登录照样停掉，自己的手表留着', async t => {
+  const { key, redeem, refresh, code, reads, steal, phone, query } = await stealing(t);
+  // 和真的一样签，只是已经过期。
+  const ended = async ({ refresh }: { refresh: string }) => {
+    const { payload } = decode(refresh);
+    return sign({ ...payload, exp: Math.floor(Date.now() / 1000) - 1 }, key, 'HS256');
+  };
+  const { mine, given } = await steal(false);
+  const own = await phone();
+  const watch = await (await redeem(await code(own))).json();
+  for (const { login } of [mine, own])
+    await query(sql`update login_sessions set expires=clock_timestamp() where id=${login}`);
+  assert.equal((await refresh(await ended(mine))).status, 401);
+  assert.equal((await refresh(await ended(own))).status, 401);
+  assert.deepEqual([await reads(given.access), await reads(watch.access)], [401, 200]);
+  // 登录还在，令牌过期了：还是换不到。别人签的一概不认。
+  const other = await phone();
+  assert.equal((await refresh(await ended(other))).status, 401);
+  assert.equal((await refresh(await sign({ ...decode(other.refresh).payload }, 'other', 'HS256'))).status, 401);
+  assert.equal(await reads(other.access), 200);
 });
 
 test('609.3 · 两边刚好同时换到同一对令牌，偷的人再去要码，一样会被发现', async t => {

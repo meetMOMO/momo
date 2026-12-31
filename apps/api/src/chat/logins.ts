@@ -18,13 +18,15 @@ type Kind = keyof typeof audience;
 type Claims = { sub: string; jti: string; pair?: number; end?: number; exp?: number };
 const issue = (key: string, kind: Kind, payload: Claims) =>
   sign({ iss: issuer, aud: audience[kind], ...payload }, key, 'HS256');
-async function readToken(key: string, kind: Kind, token: string): Promise<Claims> {
+// With `late`, a token that ran out is read as well.
+async function readToken(key: string, kind: Kind, token: string, late = false): Promise<Claims> {
   try {
-    const payload = await verify(token, key, { alg: 'HS256', iss: issuer, aud: audience[kind] });
+    const payload = await verify(token, key, { alg: 'HS256', iss: issuer, aud: audience[kind], exp: !late });
     const { sub, jti, pair, end, exp } = payload as Record<string, unknown>;
     const whole = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value);
     if (payload.iss !== issuer || payload.aud !== audience[kind] || typeof sub !== 'string') throw new Denied(401);
-    if (kind !== 'device' && !(whole(pair) && whole(exp) && (exp as number) > Date.now() / 1000)) throw new Denied(401);
+    if (kind !== 'device' && !(whole(pair) && whole(exp) && (late || (exp as number) > Date.now() / 1000)))
+      throw new Denied(401);
     if (kind === 'access' && !whole(end)) throw new Denied(401);
     return { sub, jti: uuid.parse(jti), pair: pair as number, end: end as number, exp: exp as number };
   } catch {
@@ -80,14 +82,13 @@ export async function exchange(
   admit: (user: string, id: string) => void,
   asking = false
 ) {
-  const { sub: user, jti: id, pair, exp } = await readToken(key, 'refresh', token);
+  const { sub: user, jti: id, pair, exp } = await readToken(key, 'refresh', token, true);
   admit(user, id);
   const end = new Date(exp! * 1000);
   const next = await asUser(db, user, async tx => {
     await lockAccount(tx, user);
-    const { rowCount: copied } = await tx.execute(
-      sql`delete from login_sessions where given_by=${id} and user_id=${user} and given_no>${pair}`
-    );
+    // First, so that it also happens when this login is over, whatever the reason.
+    const copied = await stopCopied(tx, user, id, pair!);
     const [row] = (
       await tx.execute<{ refresh_no: number; restricted: boolean; given: boolean; overlap: boolean }>(
         sql`select refresh_no,restricted,given_by is not null as given,
@@ -95,7 +96,7 @@ export async function exchange(
           from login_sessions where id=${id} and user_id=${user} and ${phones} and expires>clock_timestamp() for update`
       )
     ).rows;
-    if (!row) return;
+    if (!row || end.getTime() <= Date.now()) return;
     const no = row.refresh_no;
     if (copied || !(pair === no || (pair === no - 1 && row.overlap))) return void (await stopLogin(tx, user, id));
     if (asking) {
@@ -138,6 +139,15 @@ export const renameLogin = (db: Database, s: Session, id: string, name: string) 
     async tx =>
       !!(await tx.execute(sql`update login_sessions set name=${name} where id=${id} and user_id=${s.user}`)).rowCount
   );
+// The logins that somebody let in with a newer pair than the phone itself has.
+const stopCopied = async (tx: Transaction, user: string, id: string, pair: number) =>
+  !!(await tx.execute(sql`delete from login_sessions where given_by=${id} and user_id=${user} and given_no>${pair}`))
+    .rowCount;
+// The login ends itself. A phone then forgets its tokens, so this is the last time that its pair is seen.
+export async function leave(tx: Transaction, s: Session) {
+  if (s.refresh !== undefined) await stopCopied(tx, s.user, s.id, s.refresh);
+  return stopLogin(tx, s.user, s.id);
+}
 // Everything that belongs to a login goes with its row. A call or an event stream notices on its next check.
 export async function stopLogin(tx: Transaction, user: string, id: string) {
   return !!(await tx.execute(sql`delete from login_sessions where id=${id} and user_id=${user}`)).rowCount;
