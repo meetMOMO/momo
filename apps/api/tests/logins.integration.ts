@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { TestContext } from 'node:test';
-import { asUser, isLocalUser, sql } from '@meetmomo/momo-database';
+import { asUser, connect, isLocalUser, sql } from '@meetmomo/momo-database';
 import { fixture, asTest } from './fixture.ts';
 import { chatRoutes } from '../dist/chat/routes.js';
 import { createEngine } from '../dist/chat/engine.js';
@@ -161,11 +161,15 @@ test('改口令后其他登录全部失效，当前网页保留', async t => {
 // MOMO-US-609: a signed-in phone lets the person's watch in with a code that works once.
 async function handing(t: TestContext) {
   const lab = await setup(t);
-  const ask = (access: string) => lab.request('/sessions/handoff', 'POST', undefined, lab.as(access));
-  const code = async (access: string): Promise<string> => {
-    const res = await ask(access);
+  type Phone = { access: string; refresh: string; login: string };
+  const ask = ({ refresh }: Phone) => lab.request('/sessions/handoff', 'POST', { refresh });
+  // 和手机一样：要到码的同时换到新的一对令牌，存下来。
+  const code = async (mine: Phone): Promise<string> => {
+    const res = await ask(mine);
     assert.equal(res.status, 201);
-    const { code, expires } = await res.json();
+    const { code, expires, tokens } = await res.json();
+    assert.deepEqual([tokens.login, tokens.refresh === mine.refresh], [mine.login, false]);
+    Object.assign(mine, tokens);
     assert.match(code, /^[0-9a-f]{64}$/);
     const left = Date.parse(expires) - lab.engine.clock().getTime();
     assert.ok(left > 110_000 && left <= 120_000);
@@ -179,7 +183,7 @@ async function handing(t: TestContext) {
 test('609.2 · 手机要一个码，手表用它登录：是单独的一次登录，手机退出后还能用，也能单独停掉', async t => {
   const { request, phone, as, refresh, code, redeem, user, query } = await handing(t);
   const mine = await phone();
-  const res = await redeem(await code(mine.access), { timezone: 'Asia/Shanghai' });
+  const res = await redeem(await code(mine), { timezone: 'Asia/Shanghai' });
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('set-cookie'), null);
   const watch = await res.json();
@@ -208,20 +212,20 @@ test('609.2 · 手机要一个码，手表用它登录：是单独的一次登�
 test('609.3 · 码只能用一次，两个请求一起来也只有一个成功；过期、乱写、又要了一个之后的前一个都不行', async t => {
   const { engine, phone, code, redeem, query } = await handing(t);
   const mine = await phone();
-  const once = await code(mine.access);
+  const once = await code(mine);
   const both = await Promise.all([redeem(once), redeem(once)]);
   assert.deepEqual(both.map(r => r.status).sort(), [200, 401]);
   assert.equal((await redeem(once)).status, 401);
-  const [before, after] = [await code(mine.access), await code(mine.access)];
+  const [before, after] = [await code(mine), await code(mine)];
   assert.equal((await redeem(before)).status, 401);
   assert.equal((await redeem(after)).status, 200);
-  const late = await code(mine.access);
+  const late = await code(mine);
   const { clock } = engine;
   engine.clock = () => new Date(clock().getTime() + 120_001);
   assert.equal((await redeem(late)).status, 401);
   assert.equal((await redeem('0'.repeat(64))).status, 401);
   assert.equal((await redeem('not a code')).status, 400);
-  assert.equal((await redeem(await code(mine.access), { timezone: 'Mars/Base' })).status, 400);
+  assert.equal((await redeem(await code(mine), { timezone: 'Mars/Base' })).status, 400);
   assert.equal((await query(sql`select 1 from login_sessions where name='Apple Watch'`)).length, 2);
 });
 
@@ -235,7 +239,7 @@ test('609.3 · 给码的那台手机退出、被停用或登录过期以后，�
     () => request('/password', 'POST', { current: password, next: randomUUID() }, web)
   ]) {
     const mine = await phone();
-    const held = await code(mine.access);
+    const held = await code(mine);
     await end(mine);
     assert.equal((await redeem(held)).status, 401);
   }
@@ -246,19 +250,21 @@ test('609.3 · 给码的那台手机退出、被停用或登录过期以后，�
 
 test('609.3 · 临时口令的登录和网页要不到码；账号删除以后，要不到也用不了', async t => {
   const { request, phone, page, as, ask, code, redeem, query } = await handing(t);
-  assert.equal((await request('/sessions/handoff', 'POST', undefined, await page())).status, 403);
-  assert.equal((await request('/sessions/handoff', 'POST')).status, 401);
+  // 只认手机的刷新令牌。网页没有，别的令牌也不行。
+  assert.equal((await request('/sessions/handoff', 'POST', {}, await page())).status, 400);
   const mine = await phone();
-  const held = await code(mine.access);
+  assert.equal((await ask({ ...mine, refresh: mine.access })).status, 401);
+  assert.equal((await ask({ ...mine, refresh: 'nothing' })).status, 401);
+  const held = await code(mine);
   await query(sql`update login_sessions set restricted=true where id=${mine.login}`);
-  const refused = await ask(mine.access);
+  const refused = await ask(mine);
   assert.deepEqual([refused.status, await refused.json()], [403, { error: 'new_password_needed' }]);
   assert.equal((await redeem(held)).status, 403);
   await query(sql`update login_sessions set restricted=false where id=${mine.login}`);
-  const last = await code(mine.access);
+  const last = await code(mine);
   const { revision } = await (await request('/deletions/preview', 'POST', { key: 'all' }, as(mine.access))).json();
   assert.equal((await request('/deletions', 'POST', { key: 'all', revision }, as(mine.access))).status, 201);
-  assert.equal((await ask(mine.access)).status, 401);
+  assert.equal((await ask(mine)).status, 401);
   assert.equal((await redeem(last)).status, 401);
   assert.deepEqual(await query(sql`select 1 from login_sessions`), []);
 });
@@ -266,10 +272,10 @@ test('609.3 · 临时口令的登录和网页要不到码；账号删除以后�
 test('609.3 · 乱试和不停地要码都会被拦下，手表登录成功就重新算', async t => {
   const { phone, ask, code, redeem } = await handing(t);
   const [mine, other] = [await phone(), await phone()];
-  for (let i = 0; i < 12; i++) assert.equal((await redeem(await code(mine.access))).status, 200);
-  for (let i = 0; i < 10; i++) assert.equal((await ask(mine.access)).status, 201);
-  assert.equal((await ask(mine.access)).status, 429);
-  const held = await code(other.access);
+  for (let i = 0; i < 12; i++) assert.equal((await redeem(await code(mine))).status, 200);
+  for (let i = 0; i < 10; i++) await code(mine);
+  assert.equal((await ask(mine)).status, 429);
+  const held = await code(other);
   const junk = async () => (await redeem(randomBytes(32).toString('hex'))).status;
   for (let i = 0; i < 10; i++) assert.equal(await junk(), 401);
   assert.equal(await junk(), 429);
@@ -277,41 +283,94 @@ test('609.3 · 乱试和不停地要码都会被拦下，手表登录成功就�
   assert.equal((await redeem(held)).status, 200);
 });
 
-test('609.3 · 手机的令牌被人复制，拿去换出来的登录也一起停掉；自己不能再要码', async t => {
-  const { request, phone, as, refresh, ask, code, redeem, query } = await handing(t);
-  const reads = async (access: string) => (await request('/conversations', 'GET', undefined, as(access))).status;
-  const stop = (id: string, access: string) => request(`/sessions/${id}`, 'DELETE', undefined, as(access));
-  // 偷令牌的人先换一次令牌，再给自己换一个登录。
-  const steal = async () => {
-    const mine = await phone();
-    const stolen = await (await refresh(mine.refresh)).json();
-    assert.equal(await reads(stolen.access), 200);
-    const given = await (await redeem(await code(stolen.access))).json();
-    assert.equal(await reads(given.access), 200);
-    assert.equal((await ask(given.access)).status, 403);
+// 偷令牌的人和手机主人都拿着 mine 那一对。
+async function stealing(t: TestContext) {
+  const lab = await handing(t);
+  const reads = async (access: string) =>
+    (await lab.request('/conversations', 'GET', undefined, lab.as(access))).status;
+  const stop = (id: string, access: string) => lab.request(`/sessions/${id}`, 'DELETE', undefined, lab.as(access));
+  const steal = async (renewed: boolean) => {
+    const mine = await lab.phone();
+    const stolen = renewed ? await (await lab.refresh(mine.refresh)).json() : { ...mine };
+    const given = await (await lab.redeem(await lab.code(stolen))).json();
+    assert.deepEqual([await reads(stolen.access), await reads(given.access)], [200, 200]);
     return { mine, stolen, given };
   };
-  const first = await steal();
-  // 两个请求同时换令牌的那半分钟过去了。
-  await query(
-    sql`update login_sessions set refresh_seen=refresh_seen-interval '1 minute' where id=${first.mine.login}`
-  );
-  assert.equal((await refresh(first.mine.refresh)).status, 401);
-  assert.deepEqual([await reads(first.stolen.access), await reads(first.given.access)], [401, 401]);
-  // 先把手机的登录退掉，或者用换出来的登录去停它，都躲不过。
-  const second = await steal();
-  assert.equal((await request('/logout', 'POST', undefined, as(second.stolen.access))).status, 204);
-  assert.equal((await refresh(second.mine.refresh)).status, 401);
-  assert.equal(await reads(second.given.access), 401);
-  const third = await steal();
-  assert.equal((await stop(third.stolen.login, third.given.access)).status, 204);
-  assert.equal((await refresh(third.mine.refresh)).status, 401);
-  assert.equal(await reads(third.given.access), 401);
+  return { ...lab, reads, stop, steal };
+}
 
-  // 用口令登录的人在别处停掉手机，手表留着，手机再来也不影响它。
-  const [mine, other] = [await phone(), await phone()];
-  const watch = await (await redeem(await code(mine.access))).json();
-  assert.equal((await stop(mine.login, other.access)).status, 204);
+test('609.3 · 手机的令牌被人复制，拿去换出来的登录在手机下次换令牌时一起停掉，不用等', async t => {
+  const { request, as, refresh, ask, reads, stop, steal } = await stealing(t);
+  for (const renewed of [false, true]) {
+    const { mine, stolen, given } = await steal(renewed);
+    assert.equal((await ask(given)).status, 403);
+    assert.equal((await refresh(mine.refresh)).status, 401);
+    assert.deepEqual([await reads(stolen.access), await reads(given.access)], [401, 401]);
+  }
+  // 先把手机的登录退掉，或者用换出来的登录去停它，都躲不过。
+  const left = await steal(true);
+  assert.equal((await request('/logout', 'POST', undefined, as(left.stolen.access))).status, 204);
+  assert.equal((await refresh(left.mine.refresh)).status, 401);
+  assert.equal(await reads(left.given.access), 401);
+  const stopped = await steal(false);
+  assert.equal((await stop(stopped.stolen.login, stopped.given.access)).status, 204);
+  assert.equal((await refresh(stopped.mine.refresh)).status, 401);
+  assert.equal(await reads(stopped.given.access), 401);
+});
+
+test('609.3 · 两边刚好同时换到同一对令牌，偷的人再去要码，一样会被发现', async t => {
+  const { phone, refresh, ask, code, redeem, reads } = await stealing(t);
+  const mine = await phone();
+  const stolen = await (await refresh(mine.refresh)).json();
+  Object.assign(mine, await (await refresh(mine.refresh)).json());
+  assert.equal(mine.refresh, stolen.refresh);
+  const given = await (await redeem(await code(stolen))).json();
   assert.equal((await refresh(mine.refresh)).status, 401);
-  assert.equal(await reads(watch.access), 200);
+  assert.equal(await reads(given.access), 401);
+
+  // 码还没用，手机就来换令牌：两边又是同一对，这个码作废。
+  const next = await phone();
+  const copy = { ...next };
+  const held = await code(copy);
+  Object.assign(next, await (await refresh(next.refresh)).json());
+  assert.equal(next.refresh, copy.refresh);
+  assert.equal((await redeem(held)).status, 401);
+  // 拿着前一对来要码要不到，登录也不受影响。
+  const old = { ...next };
+  Object.assign(next, await (await refresh(next.refresh)).json());
+  assert.equal((await ask(old)).status, 409);
+  assert.equal((await refresh(next.refresh)).status, 200);
+});
+
+test('609.2 · 手机太久没用、退出或者在别处被停掉，手表的登录都留着；后来发现令牌被盗，也只停盗来的', async t => {
+  const { request, phone, page, as, refresh, code, redeem, query, reads, stop } = await stealing(t);
+  const letIn = async () => {
+    const mine = await phone();
+    const watch = await (await redeem(await code(mine))).json();
+    return { mine, watch };
+  };
+  // 过期的登录由后台任务删掉，然后手机才回来。
+  const unused = await letIn();
+  await query(sql`update login_sessions set expires=clock_timestamp() where id=${unused.mine.login}`);
+  assert.equal((await refresh(unused.mine.refresh)).status, 401);
+  assert.equal(await reads(unused.watch.access), 200);
+  const worker = connect(process.env.TEST_WORKER_URL, 1);
+  await worker.execute(sql`select maintain_retention()`).finally(() => worker.$client.end());
+  assert.deepEqual(await query(sql`select 1 from login_sessions where id=${unused.mine.login}`), []);
+  assert.equal((await refresh(unused.mine.refresh)).status, 401);
+  assert.equal(await reads(unused.watch.access), 200);
+
+  const left = await letIn();
+  assert.equal((await request('/logout', 'POST', undefined, as(left.mine.access))).status, 204);
+  assert.equal((await refresh(left.mine.refresh)).status, 401);
+  const elsewhere = await letIn();
+  assert.equal((await request(`/sessions/${elsewhere.mine.login}`, 'DELETE', undefined, await page())).status, 204);
+  assert.equal((await refresh(elsewhere.mine.refresh)).status, 401);
+  assert.deepEqual([await reads(left.watch.access), await reads(elsewhere.watch.access)], [200, 200]);
+
+  const robbed = await letIn();
+  const stolen = { ...robbed.mine };
+  const given = await (await redeem(await code(stolen))).json();
+  assert.equal((await refresh(robbed.mine.refresh)).status, 401);
+  assert.deepEqual([await reads(robbed.watch.access), await reads(given.access)], [200, 401]);
 });

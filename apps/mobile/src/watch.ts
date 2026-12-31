@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { HandoffCode, LoginRecord } from '@meetmomo/momo-contract';
+import type { LoginRecord } from '@meetmomo/momo-contract';
 import { watch, type WatchState } from '../modules/watch/index.ts';
 import { client, withWatch } from './app.ts';
 import { Failure } from './client.ts';
@@ -42,7 +42,7 @@ async function ask(message: Record<string, string>) {
 // The code goes to the watch and nowhere else, and only while Momo is open there. The watch trades it for its own login.
 export async function signInWatch() {
   if (!(await watch!.state()).reachable) throw new Failure('watch_away', true);
-  const { code } = await client.call<HandoffCode>('POST', '/sessions/handoff').catch((error: unknown) => {
+  const code = await client.handoff().catch((error: unknown) => {
     // A server from before this was there.
     if (error instanceof Failure && error.code === 'not_found') throw new Failure('watch_server_outdated', false);
     throw error;

@@ -342,11 +342,12 @@ test('没有任何不经身份验证就能读取或重置账号的入口', async
   const { id } = await (await request('/conversations', 'POST', {}, cookie)).json();
   // 未登录即可访问的入口是固定清单：登录、用更换令牌换新的一对、凭一次性回执查删除进度（只返回进度）、
   // 模型状态和谁能看到聊天的说明（都不含用户数据）、凭自己保管的恢复码设新口令（MOMO-US-509）、
-  // 用自己手机刚要来的一次性的码让手表登录（MOMO-US-609）。
+  // 用手机的更换令牌要一个一次性的码，再用这个码让手表登录（MOMO-US-609）。
   const open = new Set([
     'POST /login',
     'POST /login/refresh',
     'POST /login/handoff',
+    'POST /sessions/handoff',
     'POST /deletions/:id/status',
     'GET /model',
     'GET /notice',

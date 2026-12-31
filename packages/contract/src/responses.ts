@@ -37,7 +37,8 @@ export const appTokens = z.object({
 // POST /sessions/handoff (MOMO-US-609).
 export const handoffCode = z.object({
   code: z.string().meta({ description: '只能用一次。不要显示出来，也不要保存' }),
-  expires: time
+  expires: time,
+  tokens: appTokens.meta({ description: '这台手机换到的新的一对。先存好它，再把码交给另一台设备' })
 });
 // GET /sessions: every login of the account that still works.
 export const loginRecord = z.object({

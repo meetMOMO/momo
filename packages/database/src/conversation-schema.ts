@@ -157,9 +157,10 @@ export const sessions = pgTable(
     // until then, because the answer that carried the new one may never have arrived.
     refreshNo: integer('refresh_no').notNull().default(0),
     refreshSeen: instant('refresh_seen'),
-    // The login whose code let this one in (MOMO-US-609). It ends with that one when a copied token is noticed. No reference:
-    // the other one may be gone.
+    // The login whose code let this one in (MOMO-US-609), and which pair of tokens it has had since it asked for the code.
+    // Should it come back with an older pair, somebody else asked with a copy. No reference: that login may be gone.
     givenBy: uuid('given_by'),
+    givenNo: integer('given_no'),
     // Opened with a temporary password: it may set a new password and nothing else (MOMO-US-502).
     restricted: boolean().notNull().default(false)
   },

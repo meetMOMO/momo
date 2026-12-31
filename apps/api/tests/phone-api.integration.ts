@@ -257,8 +257,14 @@ test('609.3 · 手表用手机给的码登录：答复和文档写的一样，�
     server: { idleMs: 86_400_000, maxMs: 86_400_000 },
     prepare: engine => void (engine.hosted = true)
   });
-  const { call } = await (await account()).phone();
-  const give = async () => same('handoff', 201, await (await call('POST', '/sessions/handoff')).json()) as any;
+  const phone = await (await account()).phone();
+  const { call } = phone;
+  let { refresh } = phone;
+  const give = async () => {
+    const answer = same('handoff', 201, await (await call('POST', '/sessions/handoff', { refresh })).json()) as any;
+    ({ refresh } = answer.tokens);
+    return answer;
+  };
   const { code } = await give();
   // No login of its own yet, and one that comes along by mistake does not matter.
   const app = { 'X-Momo-App': 'ios/0.1.0' };
@@ -277,7 +283,8 @@ test('609.3 · 手表用手机给的码登录：答复和文档写的一样，�
   await failed(login(code), 403, 'handoff_refused');
   await failed(login('1234'), 400, 'invalid_request');
   await failed(login((await give()).code, { register: true }), 400, 'invalid_request');
-  await failed(call('POST', '/sessions/handoff', undefined, { Authorization: 'Bearer nothing' }), 401, 'signed_out');
+  await failed(call('POST', '/sessions/handoff', { refresh: 'nothing' }), 401, 'signed_out');
+  await failed(call('POST', '/sessions/handoff'), 400, 'invalid_request');
   // What every login of this account is told, this one is told too (MOMO-US-503).
   const mine = { ...app, Authorization: `Bearer ${watch.access}` };
   assert.equal((await (await call('GET', '/conversations', undefined, mine)).json()).agreed, false);

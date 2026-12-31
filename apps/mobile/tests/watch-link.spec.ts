@@ -23,7 +23,11 @@ vi.mock('../src/app.ts', () => ({
     call: async (method: string, path: string) => {
       fake.asked.push(`${method} ${path}`);
       if (fake.refusal) throw fake.refusal;
-      return { code: 'c0de', expires: '2026-12-31T00:02:00.000Z' };
+    },
+    handoff: async () => {
+      fake.asked.push('handoff');
+      if (fake.refusal) throw fake.refusal;
+      return 'c0de';
     }
   }
 }));
@@ -51,7 +55,7 @@ const code = (work: Promise<unknown>) =>
 
 test('609.2 · 手表开着才要码，连同账号和服务器地址交给手表；令牌不经过手表', async () => {
   await signInWatch();
-  expect(fake.asked).toEqual(['POST /sessions/handoff']);
+  expect(fake.asked).toEqual(['handoff']);
   expect(fake.sent).toEqual([{ do: 'sign_in', code: 'c0de', user: 'local:xiaoyu', server: 'https://momo.test' }]);
   fake.reachable = false;
   expect(await code(signInWatch())).toBe('watch_away');

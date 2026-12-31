@@ -115,16 +115,7 @@ import { changePassword, giveRecoveryCode, knownTimezone, localLogin, recoverAcc
 import { readAgent, saveAgent } from './agent.js';
 import { handoffs } from './handoff.js';
 import type { Apple, AppleStatement } from './apple.js';
-import {
-  bearer,
-  exchange,
-  firstTokens,
-  listLogins,
-  phoneSession,
-  renameLogin,
-  stopLogin,
-  stopOther
-} from './logins.js';
+import { bearer, exchange, firstTokens, listLogins, phoneSession, renameLogin, stopLogin } from './logins.js';
 import {
   authorized,
   cancelTurns,
@@ -137,7 +128,8 @@ import {
   noticePair,
   renewSession,
   startConversation,
-  type Session
+  type Session,
+  type Voucher
 } from './store.js';
 import { requireAdmission, type Engine } from './engine.js';
 import type { DeviceRoom } from '../voice/devices.js';
@@ -294,7 +286,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     region: string,
     timezone: string | undefined,
     credential: number | undefined,
-    voucher?: string
+    voucher?: Voucher
   ) {
     const id = crypto.randomUUID();
     const now = Date.now();
@@ -443,27 +435,39 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
       app.all(path, () => {
         throw new Denied(404);
       });
+  const admitted = (user: string) => {
+    if (!isAccount(user)) throw new Denied(401);
+    requireAdmission(engine, user);
+  };
   app.post('/login/refresh', async c => {
     const { refresh } = refreshRequest.parse(await c.req.json());
-    const next = await exchange(db, config.key, refresh, lasting.idleMs, user => {
-      if (!isAccount(user)) throw new Denied(401);
-      requireAdmission(engine, user);
-    });
-    return c.json(next satisfies AppTokens);
+    const { tokens } = await exchange(db, config.key, refresh, lasting.idleMs, passes, admitted);
+    return c.json(tokens satisfies AppTokens);
+  });
+  // For the user's own watch (MOMO-US-609). Only for who has a refresh token, and it is used up: with less than that, a
+  // copy that is good for a few minutes could be turned into a login that lasts, and nobody would notice.
+  app.post('/sessions/handoff', async c => {
+    const { refresh } = refreshRequest.parse(await c.req.json());
+    const admit = (user: string, id: string) => {
+      admitted(user);
+      attempts.take(`handoff ${id}`);
+    };
+    const { tokens, handed } = await exchange(db, config.key, refresh, lasting.idleMs, passes, admit, true);
+    return c.json({ ...handed!, tokens } satisfies HandoffCode, 201);
   });
   // Another device of somebody whose phone asked for a code (MOMO-US-609). There is no name to count wrong tries by, only
   // where they come from. A good code counts as none, so that nobody can keep others at the same address out.
   app.post('/login/handoff', async c => {
     const asked = handoffRequest.extend({ app: appClient, timezone: knownTimezone.optional() });
     const { app: phone, code, timezone } = asked.parse(await c.req.json());
-    const by = passes.take(code);
+    const by = passes.find(code);
     if (!by) {
       attempts.take(`handoff ${source(c)}`);
       throw new Denied(401);
     }
     requireAdmission(engine, by.user);
     // The account is there already, so no region is written.
-    const tokens = await keepPhone(phone, by.user, 'unknown', timezone, undefined, by.id);
+    const tokens = await keepPhone(phone, by.user, 'unknown', timezone, undefined, by);
     attempts.clear(`handoff ${by.id}`);
     return c.json(tokens satisfies AppTokens);
   });
@@ -874,23 +878,6 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   // Everything that is logged in to this account (MOMO-US-601). Whatever is stopped finds out on its next request, and
   // an open stream or call on its next check.
   app.get('/sessions', async c => c.json((await listLogins(db, c.get('session'))) satisfies LoginRecord[]));
-  // For the user's own watch (MOMO-US-609). Not from the page: its login is a cookie no script can read, and a code would
-  // let a script turn it into a login that lasts. Not from a login that was given itself either: a stolen one could go on
-  // for ever that way.
-  app.post('/sessions/handoff', async c => {
-    const s = c.get('session');
-    if (s.refresh === undefined) throw new Denied(403);
-    attempts.take(`handoff ${s.id}`);
-    const given = await authorized(
-      db,
-      s,
-      async tx =>
-        (await tx.execute(sql`select 1 from login_sessions where id=${s.id} and given_by is not null`)).rowCount,
-      'share'
-    );
-    if (given) throw new Denied(403);
-    return c.json(passes.give(s) satisfies HandoffCode, 201);
-  });
   app.put('/sessions/:id', async c => {
     const { name } = renameRequest.parse(await c.req.json());
     if (!(await renameLogin(db, c.get('session'), uuid.parse(c.req.param('id')), name))) throw new Denied(404);
@@ -899,7 +886,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   app.delete('/sessions/:id', async c => {
     const s = c.get('session');
     const id = uuid.parse(c.req.param('id'));
-    if (!(await authorized(db, s, tx => stopOther(tx, s, id)))) throw new Denied(404);
+    if (!(await authorized(db, s, tx => stopLogin(tx, s.user, id)))) throw new Denied(404);
     if (id === s.id && s.refresh === undefined) deleteCookie(c, cookie, cookieScope);
     return c.body(null, 204);
   });

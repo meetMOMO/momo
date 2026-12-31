@@ -286,6 +286,17 @@ export const operations: readonly Operation[] = [
     means: { 401: 'apple_refused' }
   },
   {
+    id: 'handoff',
+    method: 'post',
+    path: '/sessions/handoff',
+    summary:
+      '给本人的另一台设备（例如手表）要一个登录用的码。两分钟内有效，只能用一次，再要一个时前一个作废。refresh 也会换掉，所以要之前先换一次令牌，用刚换到的那个来要',
+    open: true,
+    body: refreshRequest,
+    answers: { 201: answers.handoffCode },
+    errors: ['signed_out', 'changed', 'too_many']
+  },
+  {
     id: 'handoff_login',
     method: 'post',
     path: '/login/handoff',
@@ -352,14 +363,6 @@ export const operations: readonly Operation[] = [
     path: '/sessions',
     summary: '这个账号的全部登录',
     answers: { 200: z.array(answers.loginRecord) }
-  },
-  {
-    id: 'handoff',
-    method: 'post',
-    path: '/sessions/handoff',
-    summary: '给本人的另一台设备（例如手表）要一个登录用的码。两分钟内有效，只能用一次，再要一个时前一个作废',
-    answers: { 201: answers.handoffCode },
-    errors: ['too_many']
   },
   {
     id: 'rename_login',

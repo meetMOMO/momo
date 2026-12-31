@@ -1,5 +1,5 @@
 {
-  "id": "69450363-a0c7-41e0-8336-ad2fcf265a5e",
+  "id": "5210b46a-4d61-4b5a-b2a2-b14a01b0bbfe",
   "prevId": "c1b2a59b-6915-426d-a0e4-34ac6e4ac9b1",
   "version": "7",
   "dialect": "postgresql",
@@ -3247,6 +3247,12 @@
         "given_by": {
           "name": "given_by",
           "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "given_no": {
+          "name": "given_no",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false
         },

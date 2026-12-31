@@ -340,12 +340,16 @@ test('615.8 · 一个来源拿不对的凭证试 10 次就要等，别的来源�
 
 test('609.3 · 没有口令的账号也能让手表登录；账号锁定以后要不到码，要到的也用不了', async t => {
   const { call, join } = site(t);
-  const { user, access } = await join();
-  const give = async () => (await call('handoff', undefined, { access })).body.code as string;
+  const { user, ...mine } = await join();
+  const give = async () => {
+    const { body } = await call('handoff', { refresh: mine.refresh });
+    Object.assign(mine, body.tokens);
+    return body.code as string;
+  };
   const watch = await call('handoff_login', { code: await give(), clientName: 'Apple Watch' });
   assert.deepEqual([watch.status, watch.body.user], [200, user]);
   const held = await give();
   await rows(sql`update accounts set disabled_at=clock_timestamp() where user_id=${user}`);
-  refused(await call('handoff', undefined, { access }), 401, 'signed_out');
+  refused(await call('handoff', { refresh: mine.refresh }), 401, 'signed_out');
   refused(await call('handoff_login', { code: held }), 403, 'handoff_refused');
 });
