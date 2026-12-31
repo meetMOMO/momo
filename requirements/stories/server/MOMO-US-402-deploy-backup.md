@@ -5,7 +5,7 @@ status: In Review
 priority: Critical
 epic: MOMO-EPIC-007
 created: 2026-12-22
-updated: 2026-12-24
+updated: 2026-12-31
 tags: [deployment, recovery, privacy]
 dependsOn: [MOMO-US-401, MOMO-US-408]
 signoff: [1, 2, 5, 6, 7, 8]
@@ -42,6 +42,8 @@ signoff: [1, 2, 5, 6, 7, 8]
 
 第 6 至 8 项先用没有构建镜像的轻量版演练，程序直接从仓库运行。[完整的部署演练](../../../scripts/server-drill.mjs)再带着构建好的镜像从头到尾跑通，包括每日备份、从备份恢复并重放删除、打开邀请注册、收紧后再恢复，以及整台服务器丢失后的恢复。没有连过真实的另一台机器、网络存储和定时器。
 
+2026-12-31 加上[打版本 tag 自动部署](../../../scripts/README.md#打版本-tag-自动部署)，跑的还是同一条部署命令。[单元](../../../scripts/server-push.spec.mjs)用替身服务器验过传送、保留设置和失败时不换版本。还没有连过真实服务器，要先在 GitHub 上配好密钥。
+
 ## 设计要点
 
 - [`deploy/server`](../../../deploy/server/compose.yaml) 自成一个目录，整个拷到服务器就能用，不叠加[开发用的编排](../../../compose.yaml)，那里有模拟服务和写死的口令。代理用 Caddy 自动申请和续期证书，放行 90 秒的录音。直接用 IP 时[单独设置](../../../deploy/server/certificate-address.caddy)短期证书，见[决策 D-21](../../decisions.md#d-21-应用和千问放在一台新的显卡服务器上先用-ip-访问)。
@@ -58,6 +60,7 @@ signoff: [1, 2, 5, 6, 7, 8]
 - 备份用 AES-256-GCM [边导出边加密](../../../packages/database/src/seal.ts)，写完读回来一遍才算数。
 - [删除登记的重放](../../../packages/database/src/recovery.ts)由[恢复用的程序](../../../packages/database/src/replay.ts)调用。登录签名密钥固定以后，恢复旧备份会让已登出的登录复活，所以恢复时清空全部登录。
 - 消息通道不能设写超时。代理要用真实来源覆盖来源地址，供 [404](MOMO-US-404-invited-signup.md) 限速使用。
+- 自动部署时，仓库的日志是公开的，部署命令又会写出还没收紧的地方，所以它的输出只留在服务器上。密钥只有[工作流](../../../.github/workflows/deploy.yml)的最后一步拿得到，那一步不安装依赖，也不运行构建出来的程序。
 
 ## 依据
 

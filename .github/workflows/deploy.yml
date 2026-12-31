@@ -1,0 +1,103 @@
+name: Deploy
+# A version tag on main takes that commit to the server (MOMO-US-402). How to set it up is in scripts/README.md:
+#   git tag v0.7.0 <commit on main> && git push origin v0.7.0
+# Only the last job gets the key of the server, and it runs nothing that was installed or built.
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+# One at a time, and never stopped halfway.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The commit is on main
+        run: |
+          git merge-base --is-ancestor HEAD origin/main && exit
+          echo "::error::$GITHUB_REF_NAME 指向的提交不在 main 上，没有部署。请给 main 上的提交打 tag。"
+          exit 1
+      # A tag often follows the merge at once, so the checks of that commit may still be running.
+      - name: CI has passed for it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          commit=$(git rev-parse HEAD)
+          for _ in $(seq 120); do
+            result=$(gh api "repos/$GITHUB_REPOSITORY/commits/$commit/check-runs?check_name=passed" \
+              --jq '[.check_runs[] | select(.app.slug == "github-actions")][0] | .conclusion // .status // "missing"') || result=unknown
+            case $result in
+              success) exit ;;
+              missing | unknown | queued | in_progress | waiting | pending | requested) sleep 30 ;;
+              *) echo "::error::这个提交的 CI 没有通过（${result}），没有部署。" && exit 1 ;;
+            esac
+          done
+          echo "::error::等了一个小时，这个提交的 CI 还没有结果，没有部署。跑完以后在这里重新运行。"
+          exit 1
+
+  build:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      version: ${{ steps.image.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      # Without the Mac app, which only a Mac can build.
+      - run: node scripts/server-image.mjs --no-desktop
+      - id: image
+        run: |
+          file=$(basename dist/momo-server-*.tar.gz .tar.gz)
+          echo "version=${file#momo-server-}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: images
+          path: dist/momo-server-*.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: images
+          path: dist
+      - run: scripts/server-push.sh "$VERSION" "dist/momo-server-$VERSION.tar.gz"
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT }}
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+      - run: echo "$GITHUB_REF_NAME 已部署，服务器上的版本是 \`$VERSION\`。" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          VERSION: ${{ needs.build.outputs.version }}

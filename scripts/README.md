@@ -223,6 +223,8 @@ docker load -i momo-server-<版本>.tar.gz
 ./momo.sh account xiaoyu        # 开账号，口令只显示一次
 ```
 
+以后的版本也可以[打 tag 自动部署](#打版本-tag-自动部署)，不用手动做第 1 至 3 步。
+
 | 命令                                          | 做什么                                                                                       |
 | --------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | `deploy <版本>`                               | 检查设置，加密备份，迁移并核对，启动。起不来就回到原来的版本。同一个版本再跑一次用来更新设置 |
@@ -324,6 +326,57 @@ rsync -a samples/ <另一台服务器>:/opt/momo/samples/  # 转移，目录结�
 - **手机的语音通话**　不需要另外打开。同意了录音和朗读就能用，没有录好的提示只显示文字。
 - **停用旧版 App**　`./momo.sh app <ios|android> <最低版本>`，见[手机 App 的构建和发布](../docs/mobile-app.md#让旧版停用)。
 - **看 TestFlight 还剩几天**　`node scripts/testflight.mjs`，快到期时会在 GitHub 上提醒，见[手机 App 的构建和发布](../docs/mobile-app.md#testflight-到期提醒)。
+
+### 打版本 tag 自动部署
+
+给 `main` 上的提交打 `v0.7.0` 这样的 tag 并推送，[工作流](../.github/workflows/deploy.yml)就把这个提交部署到服务器：
+
+```bash
+git fetch origin
+git tag v0.7.0 origin/main
+git push origin v0.7.0
+```
+
+1. **检查**　提交必须在 `main` 上，它的 CI 必须通过。CI 还在跑就等，最多一小时。
+2. **构建**　在 GitHub 上按提交号打两个镜像。不带 Mac 版桌宠的安装包，这个版本的宠物页就不提供下载。要带安装包时，照上面在 Mac 上手动部署。
+3. **部署**　[`server-push.sh`](server-push.sh) 用 SSH 传镜像，更新 `deploy/server` 里的文件，再运行 `./momo.sh deploy`。它会先备份再迁移，新版本起不来就回到原来的版本。服务器上的 `.env`、`state`、`backups`、`samples`、`duty` 和 `evidence` 不动。
+
+- **日志**　仓库是公开的，GitHub 上的日志谁都能看，所以那里只写成败。部署的完整输出在服务器的 `state/deploy.log`，只留最近一次。
+- **版本名**　服务器上仍是提交号，工作流的摘要里写着 tag 对应哪一个。
+- **回退**　在服务器上运行 `./momo.sh rollback`。删掉 tag 不会回退。
+- **重试**　在 GitHub 的 Actions 页面重新运行失败的那一步。镜像只留一天，过期了就全部重新运行。
+- 需要新设置的版本，先在服务器的 `.env` 里填好再打 tag。缺了会停在检查那一步，版本不变。
+
+**第一次要设置的**
+
+服务器上要已经手动部署过一次。下面的 `production` 是 GitHub 上的环境名，密钥只放在这个环境里，别的工作流和外部的 PR 都读不到。
+
+1. 在自己的电脑上做一把只给部署用的密钥，把公钥放到服务器上。登录的账号要能用 Docker，这等于服务器的最高权限，所以私钥除了第 5 步存进 GitHub 的那一份，不要放到别处。
+
+   ```bash
+   ssh-keygen -t ed25519 -N '' -C momo-deploy -f ~/.ssh/momo_deploy
+   ssh-copy-id -i ~/.ssh/momo_deploy.pub <账号>@<服务器>
+   ```
+
+2. 取服务器的指纹。先在服务器上运行 `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`，和下面第二条的结果对上再用。
+
+   ```bash
+   ssh-keyscan -t ed25519 <服务器> > /tmp/momo_host
+   ssh-keygen -lf /tmp/momo_host
+   ```
+
+3. 在仓库的 Settings › Environments 里建 `production`，部署来源只允许 `v*` 的 tag。想在部署前再点一次确认，就加上 Required reviewers。
+4. 在 Settings › Rules 里给 `v*` 的 tag 加规则，只有管理员能建、改和删。能打 tag 的人就能部署。
+5. 把四个密钥存进这个环境。命令会提示输入，不要把值写在命令里。
+
+   ```bash
+   gh secret set DEPLOY_HOST --env production
+   gh secret set DEPLOY_USER --env production
+   gh secret set DEPLOY_KEY --env production < ~/.ssh/momo_deploy
+   gh secret set DEPLOY_KNOWN_HOSTS --env production < /tmp/momo_host
+   ```
+
+6. SSH 端口不是 22，或者目录不是 `/opt/momo` 时，再设置两个变量：`gh variable set DEPLOY_PORT --env production` 和 `gh variable set DEPLOY_PATH --env production`。端口不是 22 时，第 2 步的 `ssh-keyscan` 也要加 `-p <端口>`。
 
 ### 反馈汇总与日志
 
