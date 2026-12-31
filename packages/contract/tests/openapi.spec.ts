@@ -121,7 +121,9 @@ test('602.7 · 每个错误代码都有固定的状态、能不能重试和说�
       .map(([code]) => code)
   ).toEqual(['too_many', 'busy']);
   for (const operation of operations)
-    expect(errorsOf(operation).includes('signed_out')).toBe(!operation.open || operation.id === 'refresh');
+    expect(errorsOf(operation).includes('signed_out')).toBe(
+      !operation.open || ['refresh', 'handoff'].includes(operation.id)
+    );
 });
 
 test('版本号的写法和比较', () => {

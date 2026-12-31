@@ -343,7 +343,7 @@ test('609.3 · 两边刚好同时换到同一对令牌，偷的人再去要码�
 });
 
 test('609.2 · 手机太久没用、退出或者在别处被停掉，手表的登录都留着；后来发现令牌被盗，也只停盗来的', async t => {
-  const { request, phone, page, as, refresh, code, redeem, query, reads, stop } = await stealing(t);
+  const { request, phone, page, as, refresh, code, redeem, query, reads } = await stealing(t);
   const letIn = async () => {
     const mine = await phone();
     const watch = await (await redeem(await code(mine))).json();

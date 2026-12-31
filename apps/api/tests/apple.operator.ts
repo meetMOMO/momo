@@ -1,7 +1,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { signupNoticeVersion } from '@meetmomo/momo-contract';
+import { signupNoticeVersion, type AppTokens } from '@meetmomo/momo-contract';
 import { apiBase, operations } from '@meetmomo/momo-contract/api';
 import { asUser, buildExport, connect, sql } from '@meetmomo/momo-database';
 import { Hono } from 'hono';
@@ -80,7 +80,8 @@ function site(t: TestContext, { signup = 'anyone', apple = true }: { signup?: Si
     async join(subject = newPerson()) {
       const { status, body } = await call('apple_register', { ...(await vouch(subject)), ...agreed });
       assert.equal(status, 201);
-      return { subject, user: body.user as string, access: body.access as string };
+      const { user, access, refresh } = body as AppTokens;
+      return { subject, user, access, refresh };
     }
   };
 }
