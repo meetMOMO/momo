@@ -52,12 +52,17 @@ export type SetupView = {
 // The display hangs up after five minutes without a word.
 const wordMs = 60_000;
 
+// So many wrong tries, and it puts its digits away for a while.
+const tries = 3;
+
 export function displaySetup(account: Account, random: Random, now = () => Date.now()) {
   let view: SetupView = { step: 'idle' };
   let link: DisplayLink | undefined;
   let round = 0;
   let word: ReturnType<typeof setInterval> | undefined;
   let sending: Promise<boolean> | undefined;
+  // Wrong tries for the digits that the display shows now.
+  let wrong = 0;
   const listeners = new Set<() => void>();
   const set = (change: Partial<SetupView>) => {
     view = { ...view, ...change };
@@ -139,15 +144,17 @@ export function displaySetup(account: Account, random: Random, now = () => Date.
     if (mine === round) set({ chosen: undefined });
     return sent;
   }
-  // The display says itself when it shows no digits, and nobody else knows: it counts wrong tries over connections and
-  // windows. After the last one that it allows it hides them without a word, and says so to the next.
+  // The display counts wrong tries over connections and windows, and after the last one that it allows it hides the digits
+  // without a word. Only three for the same digits are certain from here. Otherwise it says so to the next try.
   const hidden = (mine: number) => (error: unknown) => {
-    if (mine === round && error instanceof LinkError && (error.code === 'expired' || error.code === 'blocked'))
-      set({ until: undefined });
-    throw error;
+    if (mine !== round || !(error instanceof LinkError)) throw error;
+    const problem = error.code === 'code' && ++wrong === tries ? 'blocked' : error.code;
+    if (problem === 'expired' || problem === 'blocked') set({ until: undefined });
+    throw new LinkError(problem);
   };
   async function askCode() {
     const seconds = await link!.showCode().catch(hidden(round));
+    wrong = 0;
     set({ step: 'code', until: now() + seconds * 1000 });
   }
 
