@@ -1,3 +1,4 @@
+import { ADDRCONFIG } from 'node:dns';
 import dns from 'node:dns/promises';
 import { BlockList, isIP } from 'node:net';
 import type { ExternalService } from '@meetmomo/momo-contract';
@@ -77,7 +78,9 @@ export const outsideOnly: Send = async (address, options) => {
     const { signal } = options;
     signal?.throwIfAborted();
     const found = await Promise.race([
-      dns.lookup(bare(hostname), { all: true }),
+      // Asked the way the connection asks: for IPv6 only if this machine has it. Some name servers never answer that
+      // question, which costs seconds, or answer it with `::`.
+      dns.lookup(bare(hostname), { all: true, hints: ADDRCONFIG }),
       new Promise<never>((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason), { once: true }))
     ]).catch((cause: unknown) => {
       throw new TypeError('lookup failed', { cause });

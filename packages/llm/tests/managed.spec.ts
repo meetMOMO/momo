@@ -1,4 +1,5 @@
 import dns from 'node:dns/promises';
+import { connect } from 'node:net';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { captureLog } from '@meetmomo/momo-probe/log';
 import {
@@ -167,7 +168,7 @@ describe.each(setUp)('414.5 · $adapter 的 $step', settings => {
     const service = mount(settings, 'not-a-real-key');
     await use[settings.step](service);
     expect(sent).toHaveBeenCalledOnce();
-    expect(lookup).toHaveBeenCalledExactlyOnceWith(new URL(settings.baseUrl).hostname, { all: true });
+    expect(lookup).toHaveBeenCalledExactlyOnceWith(new URL(settings.baseUrl).hostname, expect.anything());
     leadsTo('10.0.0.1');
     expect(await use[settings.step](service)).toMatchObject({ outcome: 'cancelled' });
     expect(sent).toHaveBeenCalledOnce();
@@ -181,6 +182,22 @@ describe.each(setUp)('414.5 · $adapter 的 $step', settings => {
     expect(sent).not.toHaveBeenCalled();
     expect(lines.join('\n')).not.toContain('chat.example');
   });
+});
+
+test('414.5 · 查域名的问法和真正连接时一样，服务器没有 IPv6 就不问 IPv6', async () => {
+  const asked = await new Promise(resolve =>
+    connect({
+      host: 'chat.example',
+      port: 443,
+      lookup(_, options, done) {
+        resolve(options);
+        done(new Error('stopped'), []);
+      }
+    }).on('error', () => {})
+  );
+  vi.stubGlobal('fetch', answer(200, {}));
+  await tryOut(reply, 'not-a-real-key');
+  expect(lookup).toHaveBeenCalledExactlyOnceWith('api.openai.com', asked);
 });
 
 test('414.5 · 查域名一直没有结果时，到时间就停', async () => {
