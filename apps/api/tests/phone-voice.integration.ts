@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join as path } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
+import type { Transcript } from '@meetmomo/momo-contract';
 import { sql } from '@meetmomo/momo-database';
 import { voiceEnds, voiceProblems } from '@meetmomo/momo-contract/voice';
 import { voiceExample } from '@meetmomo/momo-contract/openapi';
@@ -137,7 +138,7 @@ test('605.2 · 同样的 100 句，小智和手机听到、存下、播放的都
   lab.engine.transcribe = async pcm => {
     const lane = Math.round(pcm.byteLength / 4 / 960) - 5;
     heard[lane]++;
-    return now[lane]!;
+    return { text: now[lane]! };
   };
   const different: string[] = [];
   async function run(lane: number) {
@@ -295,12 +296,12 @@ test('605.3 · 断开时回答好了，接上以后照样看到、听到；求�
   const { call } = await app.start();
   // 断线期间转完、答完，再接上。
   const during = async (text: string) => {
-    const said = Promise.withResolvers<string>();
+    const said = Promise.withResolvers<Transcript>();
     engine.transcribe = () => said.promise;
     const { message } = await app.until(is('state', { state: 'thinking' }), app.press(babble(400)));
     app.drop();
     await delay(200);
-    said.resolve(text);
+    said.resolve({ text });
     for (let i = 0; i < 50; i++) {
       const [turn] = await query(sql`select state from turns where client_message_id=${message}`);
       if (turn?.state === 'committed') break;
@@ -458,7 +459,7 @@ test('605.5 · 刚说完就断线：存下的只有一条，没存下的说得�
   const { phone, query } = await account();
   const app = new PhoneCall(origin, (await phone()).headers);
   const { call } = await app.start();
-  let answer = Promise.withResolvers<string>();
+  let answer = Promise.withResolvers<Transcript>();
   engine.transcribe = () => answer.promise;
   const turns = () => query(sql`select client_message_id,conversation_id from turns`);
   const check = async (message: string) => {
@@ -473,7 +474,7 @@ test('605.5 · 刚说完就断线：存下的只有一条，没存下的说得�
   await delay(200);
   assert.equal((await app.start({ resume: call })).resumed, true);
   assert.equal((await check(message)).state, 'working');
-  answer.resolve('我到家了');
+  answer.resolve({ text: '我到家了' });
   await app.until(is('reply', { message }), from);
   const [turn, ...more] = await turns();
   assert.deepEqual([turn.client_message_id, more], [message, []]);
@@ -490,7 +491,7 @@ test('605.5 · 刚说完就断线：存下的只有一条，没存下的说得�
   assert.notEqual(lost, message);
   app.drop();
   await delay(1500);
-  answer.resolve('这句没发出去');
+  answer.resolve({ text: '这句没发出去' });
   assert.equal((await app.start({ resume: call })).error, 'call_ended');
   assert.equal((await app.start()).type, 'ready');
   assert.equal((await check(lost)).state, 'missing');
@@ -498,7 +499,7 @@ test('605.5 · 刚说完就断线：存下的只有一条，没存下的说得�
   assert.equal((await check(message)).state, 'stored');
   assert.equal((await turns()).length, 1);
   // 存下了，但数据库的应答丢了：用同一个编号再存一次，还是只有一条。
-  engine.transcribe = async () => '我出门了';
+  engine.transcribe = async () => ({ text: '我出门了' });
   const { db } = engine;
   let lostAnswers = 0;
   engine.db = new Proxy(db, {

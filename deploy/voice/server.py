@@ -18,6 +18,7 @@ import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
+from mood import Moods
 from turns import Dropped, Nameless
 
 SPEAKER_MODEL = {
@@ -55,13 +56,14 @@ def checked_embedding(values):
 
 
 class Models:
-    def __init__(self, directory, enable_input, speech, speaker=None):
+    def __init__(self, directory, enable_input, speech, speaker=None, mood=False):
         # All model files must already exist locally. Never fetch weights during a session.
         os.environ["HF_HUB_OFFLINE"] = "1"
         os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
         self.asr = self.tts = self.speaker = None
         self.speech = speech
         self.speaker_model = None
+        self.moods = Moods(directory) if mood else None
         if enable_input:
             from mlx_audio.stt import load
 
@@ -226,13 +228,23 @@ class Handler(BaseHTTPRequestHandler):
             "input": models.asr is not None,
             "speech": models.speech if models.tts is not None else None,
             "speaker": models.speaker_model,
+            "mood": models.moods is not None,
         }).encode())
 
     def recognise(self, pcm):
+        models = self.server.models
         turns = getattr(self.server, "turns", None)
-        if turns is None:
-            return self.server.models.transcribe(pcm)
-        return turns.run(lambda check: self.server.models.transcribe(pcm, check), self.arrived, self.disconnected)
+        mood = models.moods.begin(pcm) if models.moods else lambda: None
+        try:
+            if turns is None:
+                text = models.transcribe(pcm)
+            else:
+                text = turns.run(lambda check: models.transcribe(pcm, check), self.arrived, self.disconnected)
+        finally:
+            # The recording is wiped after this, so the other listener has to be done with it.
+            sounded = mood()
+        # Without words there is nothing the mood could belong to.
+        return {"text": text, **({"mood": sounded} if text and sounded else {})}
 
     def do_POST(self):
         # The Mac takes one request at a time. The server version takes several, and only so many.
@@ -275,7 +287,7 @@ class Handler(BaseHTTPRequestHandler):
                 if self.rfile.readinto(pcm) != size or self.disconnected():
                     return
                 if asr:
-                    result = {"text": self.recognise(pcm)}
+                    result = self.recognise(pcm)
                 else:
                     embedding = models.speaker_embedding(pcm)
                     result = {"model": models.speaker_model, "embedding": checked_embedding(embedding)}
@@ -345,11 +357,14 @@ def main():
     parser.add_argument("--input", action="store_true")
     parser.add_argument("--speech", choices=MODEL)
     parser.add_argument("--speaker-model", choices=SPEAKER_MODEL)
+    parser.add_argument("--mood", action="store_true")
     options = parser.parse_args()
     if not options.input and not options.speech and not options.speaker_model:
         parser.error("Enable --input, --speech or --speaker-model")
+    if options.mood and not options.input:
+        parser.error("--mood needs --input")
     if options.backend == "cuda":
-        if options.speech or options.speaker_model:
+        if options.speech or options.speaker_model or options.mood:
             parser.error("显卡版只做语音识别，只能用 --input")
         import cuda
 
@@ -357,7 +372,7 @@ def main():
     if not ipaddress.IPv4Address(options.host).is_loopback:
         parser.error("Mac 版只在本机监听")
     start = time.perf_counter()
-    models = Models(options.models, options.input, options.speech, options.speaker_model)
+    models = Models(options.models, options.input, options.speech, options.speaker_model, options.mood)
     print("coldStartMs", round((time.perf_counter() - start) * 1000))
     # Keep a single owner of the MLX stream. Concurrent requests wait in arrival order.
     with LocalServer((options.host, options.port), Handler) as server:

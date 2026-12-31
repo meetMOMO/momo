@@ -35,6 +35,11 @@ test('the terms name who gets the recordings, bystanders, defaults, spoken notic
     'adults'
   ])
     expect(en).toContain(part);
-  expect(devicesCopy['zh-CN'].link.terms(undefined).join('')).not.toMatch(/发给|语气/);
-  expect(devicesCopy.en.link.terms(undefined).join(' ')).not.toMatch(/go to|tone of voice/);
+  // MOMO-US-021：自己的服务也可能听出语气，同样要说清楚，只是没有发给别人。
+  const own = devicesCopy['zh-CN'].link.terms(undefined).join('');
+  expect(own).toMatch(/听出你的语气.*录音和语气都不会保存/);
+  expect(own).not.toMatch(/发给/);
+  const ownEn = devicesCopy.en.link.terms(undefined).join(' ');
+  expect(ownEn).toMatch(/tone of voice.*not kept/);
+  expect(ownEn).not.toMatch(/go to/);
 });

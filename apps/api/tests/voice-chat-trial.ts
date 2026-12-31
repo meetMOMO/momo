@@ -49,7 +49,7 @@ export async function voiceChatTrial(address: string, run: (origin: string, name
     assert.ok(result.ok, 'Local transcription unavailable');
     const { text } = (await result.json()) as { text: string };
     assert.equal(typeof text, 'string');
-    return text;
+    return { text };
   };
   const runner = startRunner(engine);
   const login = { local: true as const, key: randomUUID(), warmup: ollama.warmup };

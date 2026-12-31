@@ -181,7 +181,7 @@ from server import Handler
 
 class Chatty:
     asr = True
-    tts = speaker = speech = speaker_model = None
+    tts = speaker = speech = speaker_model = moods = None
     def transcribe(self, pcm, check):
         print({SECRET!r}, pcm)
         print({SECRET!r}, file=sys.stderr)

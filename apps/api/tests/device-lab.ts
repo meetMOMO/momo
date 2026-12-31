@@ -45,7 +45,7 @@ export async function deviceLab(
   const texts: string[] = [];
   engine.transcribe = async pcm => {
     heard.push(new Float32Array(pcm.slice().buffer));
-    return texts.shift() ?? '今天天气不错';
+    return { text: texts.shift() ?? '今天天气不错' };
   };
   const spoken: string[] = [];
   const speech: ExternalSpeech = {

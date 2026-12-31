@@ -10,6 +10,7 @@ import struct
 import threading
 import unittest
 
+from mood import FILES, LONGEST, MODEL, Moods
 from score import CONFIGS, TONES, score
 from server import Handler, InvalidSpeakerAudio, LocalServer, Models, SPEAKER_MODEL, main, pcm32
 
@@ -71,8 +72,39 @@ class SpeakerTests(unittest.TestCase):
             models.speaker_embedding(struct.pack("<f", 0.25))
 
 
+class MoodTests(unittest.TestCase):
+    def test_only_the_pinned_model_is_loaded(self):
+        with TemporaryDirectory() as root:
+            with self.assertRaises(FileNotFoundError):
+                Moods(Path(root))
+            (Path(root) / MODEL).mkdir()
+            for name in FILES:
+                (Path(root) / MODEL / name).write_bytes(b"not the pinned model")
+            with self.assertRaisesRegex(ValueError, "checksum mismatch"):
+                Moods(Path(root))
+
+    @unittest.skipUnless(find_spec("numpy"), "Requires the optional mood runtime")
+    def test_known_moods_only_and_no_failure_gets_out(self):
+        moods = Moods.__new__(Moods)
+        moods.model = Mock()
+        stream = moods.model.create_stream.return_value
+        for heard, expected in [("<|SAD|>", "sad"), ("<|HAPPY|>", "happy"), ("<|EMO_UNKNOWN|>", None), ("", None),
+                                ("private text", None)]:
+            stream.result.emotion = heard
+            self.assertEqual(moods.hear(struct.pack("<f", 0.25)), expected)
+        moods.hear(bytes(4 * (LONGEST + 8)))
+        rate, samples = stream.accept_waveform.call_args.args
+        self.assertEqual((rate, len(samples)), (16_000, LONGEST))
+        stream.result.emotion = "<|SAD|>"
+        self.assertIsNone(moods.hear(struct.pack("<f", float("nan"))))
+        self.assertIsNone(moods.hear(bytes(3)))
+        moods.model.decode_stream.side_effect = RuntimeError("private")
+        self.assertIsNone(moods.hear(struct.pack("<f", 0.25)))
+
+
 class ReceiverTests(unittest.TestCase):
     asr = tts = True
+    moods = None
     speech = "1.7b"
     speaker_model = None
     speaker = None
@@ -114,7 +146,7 @@ class ReceiverTests(unittest.TestCase):
         response = self.health(headers)
         self.assertEqual(response.status, 200)
         self.assertEqual(json.load(response), {
-            "service": "momo-local-voice", "input": True, "speech": "1.7b", "speaker": None,
+            "service": "momo-local-voice", "input": True, "speech": "1.7b", "speaker": None, "mood": False,
         })
         self.tts = None
         self.assertIsNone(json.load(self.health(headers))["speech"])
@@ -134,6 +166,21 @@ class ReceiverTests(unittest.TestCase):
         self.assertEqual(self.post("transcribe", bytes(4), {"Origin": "null"}).status, 403)
         self.assertEqual(self.post("transcribe", bytes(5)).status, 400)
         self.assertEqual(json.loads(self.post("transcribe", bytes(4)).read()), {"text": "临时草稿"})
+
+    def test_mood_comes_with_the_text(self):
+        self.moods = Mock()
+        done = []
+        for heard, expected in [("sad", {"text": "临时草稿", "mood": "sad"}), (None, {"text": "临时草稿"})]:
+            self.moods.begin.return_value = lambda: done.append(heard) or heard
+            self.assertEqual(json.load(self.post("transcribe", bytes(4))), expected)
+        self.moods.begin.return_value = lambda: done.append("late") or "sad"
+        self.transcribe = lambda pcm: ""
+        self.assertEqual(json.load(self.post("transcribe", bytes(4))), {"text": ""})
+        # The recording is wiped afterwards, so the other listener is waited for even when recognition fails.
+        self.transcribe = Mock(side_effect=RuntimeError("private"))
+        self.assertEqual(self.post("transcribe", bytes(4)).status, 503)
+        self.assertEqual(done, ["sad", None, "late", "late"])
+        self.assertTrue(json.load(self.health({"X-Momo": "local-voice"}))["mood"])
 
     def test_speaker_embedding_endpoint_uses_loaded_local_model(self):
         audio = struct.pack("<2f", 0.25, -0.5)

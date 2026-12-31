@@ -1,4 +1,4 @@
-import type { SpeakerModel, Transcript } from '@meetmomo/momo-contract';
+import { voiceMoods, type SpeakerModel, type Transcript } from '@meetmomo/momo-contract';
 import { finishAttempt, reserve } from '@meetmomo/momo-database';
 import type { Engine } from './engine.js';
 import { engineOf } from './places.js';
@@ -7,7 +7,7 @@ import { watchClaim } from './watchdog.js';
 import { logger } from '@meetmomo/momo-probe/log';
 
 export type SpeechModel = '1.7b' | '0.6b';
-export type Transcribe = (pcm: Uint8Array<ArrayBuffer>, signal: AbortSignal) => Promise<string>;
+export type Transcribe = (pcm: Uint8Array<ArrayBuffer>, signal: AbortSignal) => Promise<Transcript>;
 type SpeakerResult = { model: SpeakerModel; embedding: number[] };
 export type SpeakerEmbedding = (
   pcm: Uint8Array<ArrayBuffer>,
@@ -32,10 +32,12 @@ export function selfHostedTranscribe(asrOrigin: string): Transcribe {
       signal
     });
     if (!response.ok) throw new Denied(503);
-    const value = (await response.json()) as { text?: unknown };
+    const value = (await response.json()) as { text?: unknown; mood?: unknown };
     if (typeof value?.text !== 'string') throw new Denied(503);
     // Preserve the whole utterance. The client rejects over-limit results before appending or sending.
-    return value.text;
+    // How it sounded comes along when the service has a model for that (MOMO-US-021). Anything unknown is left out.
+    const mood = voiceMoods.find(known => known === value.mood);
+    return { text: value.text, ...(mood && { mood }) };
   };
 }
 export const mlxTranscribe = selfHostedTranscribe(origin);
@@ -104,7 +106,7 @@ export async function transcribe(base: Engine, session: Session, request: Reques
   const outside = engine.externalTranscription;
   if (!own && !outside) throw new Denied(404);
   return processPcm(engine, session, request, async (pcm, signal) =>
-    own ? { text: await own(pcm, signal) } : transcribeOutside(engine, session, outside!, pcm, signal)
+    own ? own(pcm, signal) : transcribeOutside(engine, session, outside!, pcm, signal)
   );
 }
 
@@ -160,9 +162,7 @@ export async function hear(
     const signal = AbortSignal.any([until, AbortSignal.timeout(30_000)]);
     await authorized(engine.db, session, async () => {}, 'share');
     signal.throwIfAborted();
-    const heard = own
-      ? { text: await own(pcm, signal) }
-      : await transcribeOutside(engine, session, outside!, pcm, signal);
+    const heard = await (own ? own(pcm, signal) : transcribeOutside(engine, session, outside!, pcm, signal));
     return { ...heard, text: heard.text.trim() };
   } finally {
     samples.fill(0);

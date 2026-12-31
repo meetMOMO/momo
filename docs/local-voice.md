@@ -19,6 +19,23 @@ hf download mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-6bit \
 
 只下载计划启用的模型。服务只监听 `127.0.0.1:4876`，模型常驻，离线、串行推理；同机其他模型会影响延迟。需要单独运行接收端时，用 `python -B deploy/voice/server.py --input --speech 1.7b`，按需省略 `--input` 或 `--speech 1.7b`。
 
+### 听出情绪
+
+可选。装了以后，语音输入会带上[说话时的情绪](../requirements/stories/conversation/MOMO-US-021-voice-mood.md)，只用来把这一次回复说得合适些。下载 163 MB，解开约 240 MB，用处理器跑，不占显存。
+
+```bash
+python -m pip install -r deploy/voice/speaker-requirements.txt
+cd "$(mktemp -d)"
+curl -LO https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2
+echo "7d1efa2138a65b0b488df37f8b89e3d91a60676e416f515b952358d83dfd347e  sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2" | shasum -a 256 -c
+mkdir -p "$HOME/.cache/momo-voice/SenseVoiceSmall-int8"
+tar -xjf sherpa-onnx-sense-voice-*.tar.bz2 --strip-components 1 -C "$HOME/.cache/momo-voice/SenseVoiceSmall-int8"
+```
+
+`pnpm dev` 看到这个目录就会打开，单独运行时加 `--mood`。`/health/ready` 里的 `mood` 写明有没有打开。启动时核对文件，对不上就不启动。模型是阿里 FunASR 的 SenseVoiceSmall，按 [FunASR 模型许可](https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE)使用，要保留出处和模型名称。
+
+### 听出说话的人
+
 306 的本机声纹模型是单独的可选依赖。先安装 `python -m pip install -r deploy/voice/speaker-requirements.txt`，再把 sherpa-onnx 发布的 ONNX 文件放到 `$HOME/.cache/momo-voice/speaker/`。文件名分别是 `3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx` 和 `3dspeaker_speech_eres2netv2_sv_zh-cn_16k-common.onnx`。两款文件来自官方 speaker-recongition-models 发布页，服务启动时只读取本机已有文件，不下载权重。
 
 设置 `MOMO_LOCAL_SPEAKER_MODEL=campplus` 或 `eres2netv2` 后，浏览器录入和连续通话会在转写前请求同一台机器的声纹 embedding。默认值 `off`，没有在配置中选择模型时 UI 保持关闭，不能退回浏览器原型。可先运行 `python -B scripts/speaker-model-smoke.py --model both` 检查本机模型是否能在内存中生成有限值 embedding。

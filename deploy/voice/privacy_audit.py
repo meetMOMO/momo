@@ -422,7 +422,7 @@ def stub_server(port):
     import server
 
     class Failing:
-        asr = speaker = speaker_model = None
+        asr = speaker = speaker_model = moods = None
         tts = object()
         speech = "1.7b"
 
