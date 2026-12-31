@@ -53,6 +53,8 @@ import {
   deletionScope,
   deviceBinding,
   deviceSettings,
+  displayConnection,
+  displayTicket,
   loginRequest as login,
   memoryFeatures,
   manualPerson,
@@ -84,6 +86,8 @@ import {
   type DeletionReceipt,
   type DeletionStatus,
   type Devices,
+  type DisplaySecret,
+  type DisplayTicketMade,
   type ExportTicket,
   type History,
   type LoginRecord,
@@ -864,6 +868,18 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
       const id = uuid.parse(c.req.param('id'));
       await devices.change(c.get('session'), id, deviceSettings.parse(await c.req.json()));
       return c.body(null, 204);
+    });
+    // The round display over Bluetooth (MOMO-US-627).
+    app.post('/devices/tickets', async c =>
+      c.json(
+        (await devices.ticket(c.get('session'), displayTicket.parse(await c.req.json()))) satisfies DisplayTicketMade,
+        201
+      )
+    );
+    app.post('/devices/:id/secret', async c => {
+      const id = uuid.parse(c.req.param('id'));
+      const connection = displayConnection.parse(await c.req.json());
+      return c.json((await devices.secret(c.get('session'), id, connection)) satisfies DisplaySecret);
     });
   }
   app.get('/conversations', async c => {

@@ -201,9 +201,12 @@ export const devices = pgTable(
     remember: boolean().notNull().default(false),
     recall: boolean().notNull().default(false),
     // When it first said that it is an AI (MOMO-US-623).
-    introducedAt: instant('introduced_at')
+    introducedAt: instant('introduced_at'),
+    // What a round display calls itself over Bluetooth, so that the owner's phone can find it (MOMO-US-627). It is no
+    // secret and proves nothing. Any other device has none.
+    display: text()
   },
-  () => [isolation()]
+  t => [isolation(), check('valid_display', sql`${t.display} ~ '^[0-9a-f]{16}$'`)]
 ).enableRLS();
 
 export const relations = pgTable(
