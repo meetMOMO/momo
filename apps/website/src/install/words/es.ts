@@ -33,10 +33,11 @@ const es: Words = {
 
   done: 'MOMO está instalado',
   doneKept: 'La pantalla se reinicia con tu personaje y tus ajustes.',
-  doneFresh: 'La pantalla se reinicia y te pide que elijas una cara.',
-  nextApp: 'Abre la app de MOMO en tu iPhone y ve a Settings → Desktop Display → Find a display.',
-  nextPick: 'Elige MOMO146, compara los cuatro dígitos y, si coinciden, pulsa BOOT en la placa una vez.',
-  nextWifi: 'Elige un personaje y conecta la pantalla a una red wifi de 2,4 GHz.',
+  doneFresh: 'La pantalla se reinicia y te pide que la configures.',
+  nextApp:
+    'Abre la app de MOMO en tu móvil, inicia sesión y ve a Settings → Devices and logins → Set up a round display over Bluetooth. También sirve la página web de MOMO en Chrome o Edge.',
+  nextPick: 'Elige MOMO146 y escribe los seis dígitos que aparecen en la pantalla.',
+  nextWifi: 'Conecta la pantalla a una red wifi de 2,4 GHz, vincúlala a tu cuenta y ponle una cara.',
   dark: '¿Sigue apagada? Pulsa RST en la placa una vez.',
   another: 'Instalar en otra placa',
 

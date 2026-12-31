@@ -3,6 +3,7 @@
 export * from './access.js';
 export * from './account.js';
 export * from './devices.js';
+export * from './display.js';
 export * from './draft.js';
 export * from './feedback.js';
 export * from './language.js';

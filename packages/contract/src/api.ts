@@ -8,6 +8,8 @@ import {
   deletionScope,
   deviceBinding,
   deviceSettings,
+  displayConnection,
+  displayTicket,
   loginRequest,
   manualPerson,
   memoryFeatures,
@@ -711,5 +713,23 @@ export const operations: readonly Operation[] = [
     body: deviceSettings,
     answers: null,
     errors: ['not_found', 'changed']
+  },
+  {
+    id: 'display_ticket',
+    method: 'post',
+    path: '/devices/tickets',
+    summary: '要一张绑定圆屏的票，用蓝牙交给圆屏。15 分钟内有效，只能用一次',
+    body: displayTicket,
+    answers: { 201: answers.displayTicketMade },
+    errors: ['changed', 'too_many']
+  },
+  {
+    id: 'display_secret',
+    method: 'post',
+    path: '/devices/:id/secret',
+    summary: '要一个只对这次蓝牙连接有效的密钥，用来向自己绑定的圆屏证明身份',
+    body: displayConnection,
+    answers: { 200: answers.displaySecret },
+    errors: ['not_found', 'too_many']
   }
 ];

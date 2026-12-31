@@ -145,6 +145,65 @@ export function Toggle({
     </View>
   );
 }
+// A number that goes up and down in steps, for what others show as a slider. A screen reader changes it with a swipe.
+export function Stepper({
+  label,
+  value,
+  min,
+  max,
+  step,
+  unit = '',
+  onChange,
+  disabled
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  unit?: string;
+  onChange: (value: number) => void;
+  disabled?: boolean;
+}) {
+  const colors = useColors();
+  const text = `${value}${unit}`;
+  const change = (by: number) => {
+    const next = Math.min(max, Math.max(min, value + by));
+    if (!disabled && next !== value) onChange(next);
+  };
+  const button = (sign: string, by: number) => {
+    const rests = disabled || value === (by < 0 ? min : max);
+    return (
+      <Pressable
+        importantForAccessibility="no"
+        disabled={rests}
+        onPress={() => change(by)}
+        style={({ pressed }) => [styles.step, { borderColor: colors.line, opacity: rests ? 0.5 : pressed ? 0.8 : 1 }]}
+      >
+        <Text style={[styles.buttonText, { color: colors.accent }]}>{sign}</Text>
+      </Pressable>
+    );
+  };
+  return (
+    <View
+      accessible
+      accessibilityRole="adjustable"
+      accessibilityLabel={label}
+      accessibilityValue={{ min, max, now: value, text }}
+      accessibilityState={{ disabled }}
+      accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+      onAccessibilityAction={({ nativeEvent }) => change(nativeEvent.actionName === 'increment' ? step : -step)}
+      style={styles.toggle}
+    >
+      <View style={styles.grow}>
+        <Words>{label}</Words>
+      </View>
+      {button('−', -step)}
+      <Words>{text}</Words>
+      {button('+', step)}
+    </View>
+  );
+}
 export function Card({ children }: { children: ReactNode }) {
   const colors = useColors();
   return <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.line }]}>{children}</View>;
@@ -252,6 +311,14 @@ const styles = StyleSheet.create({
   input: { fontSize: 16, minHeight: 48, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10 },
   toggle: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 48 },
   grow: { flex: 1, gap: 2 },
+  step: {
+    minWidth: 48,
+    minHeight: 48,
+    borderWidth: 1,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
   middle: { alignSelf: 'center' },
   card: { borderWidth: 1, borderRadius: 16, padding: 16, gap: 12 },
   page: { padding: 16, gap: 16 },

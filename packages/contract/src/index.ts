@@ -139,6 +139,13 @@ export const deviceSettings = z.strictObject({
   remember: z.boolean().optional(),
   receiver: z.string().min(1).max(64).optional()
 });
+// Sixteen random bytes that one side of a Bluetooth connection made up for it.
+const nonce = z.string().regex(/^[0-9a-f]{32}$/);
+// POST /devices/tickets asks for a ticket that a round display hands in to be linked, instead of six digits
+// (MOMO-US-627). The same consent as above.
+export const displayTicket = deviceBinding.omit({ code: true });
+// POST /devices/:id/secret: what the phone and the display made up for this one connection.
+export const displayConnection = z.strictObject({ phone: nonce, display: nonce });
 // How somebody sounded while speaking, as the service that writes down recordings names it (MOMO-US-021). A guess.
 export const voiceMoods = ['neutral', 'happy', 'sad', 'angry', 'fearful', 'disgusted', 'surprised'] as const;
 export type VoiceMood = (typeof voiceMoods)[number];
@@ -340,6 +347,8 @@ export type AgentInput = z.input<typeof agentInput>;
 export type AppClient = z.input<typeof appClient>;
 export type DeviceBinding = z.input<typeof deviceBinding>;
 export type DeviceSettings = z.input<typeof deviceSettings>;
+export type DisplayTicket = z.input<typeof displayTicket>;
+export type DisplayConnection = z.input<typeof displayConnection>;
 
 // Outside model services, as the budget ledger names them. `external` is any other compatible endpoint.
 export const externalServices = ['openai', 'aliyun', 'minimax', 'external'] as const;
@@ -353,6 +362,8 @@ export type AppTokens = Out<'appTokens'>;
 export type LoginRecord = Out<'loginRecord'>;
 export type DeviceRecord = Out<'deviceRecord'>;
 export type Devices = Out<'devices'>;
+export type DisplayTicketMade = Out<'displayTicketMade'>;
+export type DisplaySecret = Out<'displaySecret'>;
 export type AgentProfile = Out<'agentProfile'>;
 export type ConversationRecord = Out<'conversationRecord'>;
 export type Conversations = Out<'conversations'>;

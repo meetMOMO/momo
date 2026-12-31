@@ -18,6 +18,9 @@ type Settings = {
 export class Device {
   mac = [...randomBytes(6)].map(byte => byte.toString(16).padStart(2, '0')).join(':');
   client = randomUUID();
+  board = 'esp-box-3';
+  // Where its requests seem to come from.
+  from?: string;
   // What survives a restart. Erasing it also makes up a new client id.
   stored: { url?: string; token?: string; version?: number } = {};
   said: Said[] = [];
@@ -35,16 +38,30 @@ export class Device {
   }
 
   headers() {
-    return { 'Device-Id': this.mac, 'Client-Id': this.client, 'Activation-Version': '1', 'User-Agent': 'box-3/2.0.5' };
+    return {
+      'Device-Id': this.mac,
+      'Client-Id': this.client,
+      'Activation-Version': '1',
+      'User-Agent': 'box-3/2.0.5',
+      ...(this.from ? { 'X-Forwarded-For': this.from } : {})
+    };
   }
-  async check(): Promise<Settings> {
+  // `ticket`: what a round display got over Bluetooth (MOMO-US-627).
+  // With it goes the token it has, which shows that this really is the display.
+  async check(ticket?: unknown): Promise<Settings> {
+    const proof = ticket !== undefined && this.stored.token;
     const response = await fetch(this.address, {
       method: 'POST',
-      headers: { ...this.headers(), 'Content-Type': 'application/json' },
+      headers: {
+        ...this.headers(),
+        ...(proof ? { Authorization: `Bearer ${proof}` } : {}),
+        'Content-Type': 'application/json'
+      },
       body: JSON.stringify({
         version: 2,
         application: { name: 'xiaozhi', version: '2.0.5' },
-        board: { type: 'esp-box-3' }
+        board: { type: this.board },
+        ticket
       })
     });
     if (response.status !== 200) throw new Error(`settings ${response.status}`);

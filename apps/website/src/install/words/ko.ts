@@ -33,10 +33,11 @@ const ko: Words = {
 
   done: 'MOMO 설치가 끝났습니다',
   doneKept: '디스플레이가 다시 시작됩니다. 캐릭터와 설정은 그대로입니다.',
-  doneFresh: '디스플레이가 다시 시작되고 얼굴을 선택하라는 안내가 나옵니다.',
-  nextApp: 'iPhone에서 MOMO 앱을 열고 Settings → Desktop Display → Find a display로 이동하세요.',
-  nextPick: 'MOMO146을 선택하고 네 자리 숫자를 비교한 뒤, 같으면 보드의 BOOT를 한 번 누르세요.',
-  nextWifi: '캐릭터를 고른 다음 디스플레이를 2.4GHz Wi-Fi에 연결하세요.',
+  doneFresh: '디스플레이가 다시 시작되고 설정하라는 안내가 나옵니다.',
+  nextApp:
+    '휴대폰에서 MOMO 앱을 열고 로그인한 뒤 Settings → Devices and logins → Set up a round display over Bluetooth으로 이동하세요. Chrome이나 Edge에서 연 MOMO 웹페이지에서도 할 수 있습니다.',
+  nextPick: 'MOMO146을 선택하고 디스플레이에 나온 여섯 자리 숫자를 입력하세요.',
+  nextWifi: '디스플레이를 2.4GHz Wi-Fi에 연결하고, 계정에 등록한 뒤, 얼굴을 넣어 주세요.',
   dark: '화면이 계속 어두우면 보드의 RST를 한 번 누르세요.',
   another: '다른 보드에 설치',
 

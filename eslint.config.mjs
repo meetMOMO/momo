@@ -24,7 +24,7 @@ export default defineConfig(
   // The phone app runs in Hermes, which has no such functions. They pass the types and the tests, which run in Node, and
   // then close the app.
   {
-    files: ['apps/mobile/{app,src,modules}/**/*.{ts,tsx}', 'packages/{contract,wording}/src/**/*.ts'],
+    files: ['apps/mobile/{app,src,modules}/**/*.{ts,tsx}', 'packages/{contract,display,wording}/src/**/*.ts'],
     rules: {
       'no-restricted-properties': [
         'error',

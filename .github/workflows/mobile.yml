@@ -1,12 +1,13 @@
 name: Mobile
 # Builds both apps as they would be handed out and looks into the packages (MOMO-US-614). `pnpm test-all` only bundles the
-# JavaScript: the Swift and Kotlin of apps/mobile/modules/voice are compiled here and nowhere else. The server is a
+# JavaScript: the Swift and Kotlin of apps/mobile/modules are compiled here and nowhere else. The server is a
 # made-up one and the certificate is thrown away with the machine, so nothing from here can be handed out.
 on:
   pull_request:
     paths:
       - apps/mobile/**
       - packages/contract/**
+      - packages/display/**
       - packages/wording/**
       - scripts/check-app.mjs
       - package.json

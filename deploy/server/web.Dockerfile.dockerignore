@@ -11,6 +11,7 @@
 !packages/admission/
 !packages/contract/
 !packages/core/
+!packages/display/
 !packages/probe/
 !packages/wording/
 !deploy/server/Caddyfile

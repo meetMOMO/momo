@@ -12,6 +12,7 @@
 !packages/contract/
 !packages/core/
 !packages/database/
+!packages/display/
 !packages/llm/
 !packages/probe/
 !packages/wording/
