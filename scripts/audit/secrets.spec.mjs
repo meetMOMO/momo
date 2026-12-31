@@ -20,7 +20,7 @@ test('413.2 · 放行的每一处上面都写了原因', () => {
   assert.doesNotMatch(read('scripts/audit/secrets.toml'), /disabledRules|prefilter/);
 });
 
-test('413.1 · CI 在每个合并请求上逐个提交检查，没通过就不能合并', () => {
+test('413.1 · CI 在每个合并请求上逐个提交检查，它不通过，总的那项也不通过', () => {
   const { jobs } = parse(read('.github/workflows/ci.yml'));
   assert.ok(jobs.passed.needs.includes('secrets'));
   const [checkout] = jobs.secrets.steps;

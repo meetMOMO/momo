@@ -467,7 +467,7 @@ pnpm nx run @meetmomo/momo:audit-requirements
 
 ### 密钥检查
 
-[故事 413](../requirements/stories/server/MOMO-US-413-secret-care.md)。CI 的 `secrets` 任务看合并请求里的每个提交，包括后来又删掉的、合并时带进来的和写在提交说明里的，也看现在的全部内容。查到了就不通过，只写哪个文件哪一行、哪一类、哪个提交，不显示内容。
+[故事 413](../requirements/stories/server/MOMO-US-413-secret-care.md)。CI 的 `secrets` 任务看合并请求里的每个提交，包括后来又删掉的、合并时带进来的和写在提交说明里的，也看现在的全部内容。查到了就不通过，只写哪个文件哪一行、哪一类、哪个提交，不显示内容。`main` 要设成 `passed` 通过才能合并，它才拦得住。
 
 - **扫描工具是 [Betterleaks](https://github.com/betterleaks/betterleaks) 2.0.3**，MIT 许可，下载后先核对校验值。它不联网验证密钥，也不把内容发出去。换版本时改[脚本](audit/secrets.mjs)里的版本号和四个校验值，值在它的发布页上。
 - **选它的原因**：用 200 组随机生成的假密钥比过。Gitleaks 8.30.1 看不出数据库地址里的口令，别的偶尔漏掉几个，而且已经不再加新功能。Betterleaks 是同一位作者接着做的，写成「名称=值」的都没有漏。TruffleHog 没有试，它默认会拿密钥去联网验证，许可是 AGPL。
