@@ -13,7 +13,7 @@ import {
   type AppPlatform,
   type Operation
 } from '@meetmomo/momo-contract/api';
-import { accessErrors } from '@meetmomo/momo-contract';
+import { accessErrors, appleErrors, type RegisterError } from '@meetmomo/momo-contract';
 import { voicePath } from '@meetmomo/momo-contract/voice';
 import { sql, type Database } from '@meetmomo/momo-database';
 
@@ -55,6 +55,19 @@ const usual: Partial<Record<number, ApiError>> = {
   413: 'too_long',
   429: 'too_many'
 };
+// Why nobody was signed up, in the words of this interface (MOMO-US-615).
+const unregistered: Record<RegisterError, ApiError> = {
+  closed: 'registration_closed',
+  invitation: 'invitation_refused',
+  adults_only: 'adults_only',
+  notice_changed: 'notice_changed'
+};
+const reasons = new Map<unknown, ApiError>([
+  ...[...accessErrors, ...appleErrors].map(reason => [reason, reason] as const),
+  ...(Object.entries(unregistered) as [RegisterError, ApiError][])
+]);
+// These start a login, so the server has to know which phone it is.
+const entrances = new Set(['login', 'register', 'apple_login', 'apple_register']);
 const tooLong = (error: z.ZodError) =>
   error.issues.some(issue => issue.code === 'too_big' && issue.origin === 'string' && issue.path.length > 0);
 
@@ -119,9 +132,9 @@ async function forward(chat: Chat, operation: Operation, platform: AppPlatform, 
     const parsed = operation.body.safeParse(await request.json().catch(() => undefined));
     if (!parsed.success) return fail(tooLong(parsed.error) ? 'too_long' : 'invalid_request');
     let data = parsed.data;
-    if (operation.id === 'login') {
-      const { clientName, ...login } = data as z.output<typeof phoneLogin>;
-      data = { ...login, app: { type: platform, ...(clientName ? { name: clientName } : {}) } };
+    if (entrances.has(operation.id)) {
+      const { clientName, ...rest } = data as Pick<z.output<typeof phoneLogin>, 'clientName'>;
+      data = { ...rest, app: { type: platform, ...(clientName ? { name: clientName } : {}) } };
     }
     body = JSON.stringify(data);
     headers.delete('Content-Length');
@@ -140,10 +153,10 @@ async function forward(chat: Chat, operation: Operation, platform: AppPlatform, 
     response.headers.delete('Set-Cookie');
     return response;
   }
-  // The two reasons an app has to tell apart from everything else that is refused.
+  // The reasons an app has to tell apart from everything else that is refused.
   if (response.status === 403) {
     const { error } = (await response.json().catch(() => ({}))) as { error?: unknown };
-    const known = accessErrors.find(reason => reason === error);
+    const known = reasons.get(error);
     if (known) return fail(known);
   } else await response.body?.cancel();
   if (response.status === 413) return refuseUpload(request);

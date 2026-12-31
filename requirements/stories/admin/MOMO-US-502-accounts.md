@@ -5,7 +5,7 @@ status: In Review
 priority: High
 epic: MOMO-EPIC-008
 created: 2026-12-22
-updated: 2026-12-25
+updated: 2026-12-31
 tags: [admin, account]
 dependsOn: [MOMO-US-404, MOMO-US-501]
 signoff: [1, 2, 3, 4, 5, 6, 7]
@@ -18,6 +18,8 @@ signoff: [1, 2, 3, 4, 5, 6, 7]
 ## 范围边界
 
 重置口令按[决策 D-18](../../decisions.md#d-18-调试阶段后台可以看聊天和重置口令) 在调试阶段开放，跟着[调试开关](MOMO-US-501-operator-login.md)走。本页面不显示聊天内容，不代替用户删除数据，不改[注册流程](../server/MOMO-US-404-invited-signup.md)。
+
+[通过 Apple 登录](../platform/MOMO-US-615-mobile-accounts.md)的账号没有口令，后台不能给它重置，只能锁定和结束登录。
 
 **2026-12-25 改名。** 本故事原来说的「停用」现在叫「锁定」，行为不变：谁都登不进，只在账号可能被别人登录时用。只停回复、本人照常能登录和导出的「停用」见 [510](MOMO-US-510-keep-rights.md)。
 

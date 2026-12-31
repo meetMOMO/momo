@@ -88,6 +88,16 @@ export const noticeState = z.object({
   version: z.string().meta({ description: '现在这一版说明的编号。同意时带回来' }),
   staff: z.boolean().meta({ description: '调试期间工作人员能不能看到聊天内容。常驻说明要跟着它变' })
 });
+// GET /register
+export const signupState = z.object({
+  open: z.boolean().meta({ description: '现在能不能注册' }),
+  notice: z.string().meta({ description: '现在这一版说明的编号。和 App 里的不一样就不能注册，要先更新 App' }),
+  anyone: z.literal(true).optional().meta({ description: '不用邀请码。没有这一项就要邀请码、出生日期和紧急联系人' }),
+  apple: z
+    .literal(true)
+    .optional()
+    .meta({ description: '能通过 Apple 登录。不开放注册时也可能有，已有账号的人照样能登录' })
+});
 export const recoveryCode = z.object({
   code: z.string().meta({ description: '恢复码，只给这一次。完整显示给用户，不要存' })
 });
@@ -99,6 +109,10 @@ export const conversations = z.object({
     description:
       '现在不生成回复的原因。查看、导出、删除和投诉照常，显示说明。minor：用户说过自己未满 18 岁。suspended：工作人员停用了这个账号。这两种要显示申诉入口，申诉用 POST /complaints，kind 是 appeal，category 分别是 age 和 account。paused：整个服务暂停回复，恢复后自动消失。以后会增加新的原因，不认识的当作 paused'
   }),
+  signIn: z
+    .array(z.enum(['password', 'apple']))
+    .optional()
+    .meta({ description: '这个账号用什么登录。没有 password 就没有口令和恢复码，不要显示那两页' }),
   agent: agentProfile.optional(),
   onboarding: z.enum(['pending', 'skipped', 'done']),
   music: z
@@ -395,7 +409,11 @@ export const deletionPlan = z.object({
 });
 export const deletionReceipt = z.object({
   id,
-  proof: id.meta({ description: '查删除进度用。全部删除后登录就没了，要在手机上存好' })
+  proof: id.meta({ description: '查删除进度用。全部删除后登录就没了，要在手机上存好' }),
+  apple: z.enum(['ended', 'by_hand']).optional().meta({
+    description:
+      '通过 Apple 登录的账号全部删除后才有。ended：Apple 那边的授权也取消了。by_hand：没能取消，请用户到系统设置的 Apple 账户里自己停用'
+  })
 });
 export const deletionStatus = z.object({
   disabled: yes,

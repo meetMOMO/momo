@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { connect, restoreChanges, sql, type Entry } from '@meetmomo/momo-database';
+import { asUser, connect, erase, preview, restoreChanges, sql, type Entry } from '@meetmomo/momo-database';
 import { answered, browser, on, operator, rows, say, setSwitch, site } from './harness.ts';
 
 // The backup is from the time of debugging: the switches are on, the old password and code are in it, and nobody has
@@ -24,6 +24,8 @@ test('404.7、501.8、502.7、505.4、508.4、509.4、510.4 · 恢复旧备份�
     .password;
   const gone = await before.user({ contact: true });
   await gone.page('/complaints', { body: { kind: 'complaint', category: 'content', text: '要删掉的投诉' } });
+  // One of the two who came with Apple leaves after the backup (MOMO-US-615).
+  const [left, stayed] = [await before.joined(), await before.joined()];
   // Stopped in the backup and brought back since, and the other way round (MOMO-US-013 AC6).
   const cleared = await before.user();
   await say(cleared.page, '我今年15岁');
@@ -67,6 +69,11 @@ test('404.7、501.8、502.7、505.4、508.4、509.4、510.4 · 恢复旧备份�
   await leaving('/login', { body: { user: gone.name, password: gone.password } });
   const { revision } = (await leaving('/deletions/preview', { body: { key: 'all' } })).body;
   assert.equal((await leaving('/deletions', { body: { key: 'all', revision } })).status, 201);
+  await asUser(after.db, left.id, async tx => {
+    const [account] = (await tx.execute<any>(sql`select * from accounts where user_id=${left.id}`)).rows;
+    const plan = await preview(tx, account, 'all');
+    assert.ok(plan && (await erase(tx, account, 'all', plan.revision)));
+  });
   await live.execute(sql`select admin.set_switch('debug',false)`);
   const head = (await live.execute<any>(sql`select seq::int,digest from recovery.head`)).rows[0];
   const journal = (await live.execute<Entry>(sql`select seq::int,digest,record from recovery.journal order by seq`))
@@ -94,6 +101,10 @@ test('404.7、501.8、502.7、505.4、508.4、509.4、510.4 · 恢复旧备份�
       sql`select contact_name,contact_phone from registrations where user_id=${gone.id} and contact_name is not null`
     ),
     []
+  );
+  assert.deepEqual(
+    await found(sql`select user_id,subject from apple_identities where user_id in (${left.id},${stayed.id})`),
+    [{ user_id: stayed.id, subject: stayed.subject }]
   );
   assert.deepEqual(await found(sql`select body,answer from complaints where user_id=${gone.id}`), [
     { body: null, answer: null }

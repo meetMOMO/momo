@@ -102,6 +102,7 @@ export * from './feedback.js';
 export * from './memory.js';
 export * from './notes.js';
 export * from './amend.js';
+export * from './apple.js';
 export * from './recall.js';
 export * from './outbox.js';
 export * from './privacy.js';

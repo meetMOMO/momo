@@ -78,6 +78,7 @@ try {
     '--test',
     '--test-concurrency=1',
     '--test-timeout=30000',
+    'apps/api/tests/apple.operator.ts',
     'apps/api/tests/operator.ts',
     'apps/api/tests/signup.operator.ts'
   );

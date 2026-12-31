@@ -94,7 +94,8 @@ test('501.4、506.5 · 值班员直接请求管理员的功能都被拒绝', asy
 test('501.5 · 后台的数据库角色读不了任何表，没有登录也调不了函数', async t => {
   const { consoleDb: db, user } = site(t);
   await user();
-  for (const table of ['accounts', 'turns', 'memory_items', 'registrations', 'local_credentials', 'complaints'])
+  const tables = ['accounts', 'turns', 'memory_items', 'registrations', 'local_credentials', 'complaints'];
+  for (const table of [...tables, 'apple_identities'])
     await denied(db.execute(sql`select 1 from ${sql.identifier(table)} limit 1`), /42501/);
   for (const table of ['audit', 'operators', 'sessions', 'switches', 'invitations', 'views', 'secrets']) {
     await denied(db.execute(sql`select 1 from admin.${sql.identifier(table)} limit 1`), /42501/);
@@ -319,6 +320,27 @@ test('502.4、502.5、508.1 · 临时口令只能用一次，先设新口令；�
   assert.equal((await gone.page('/deletions', { body: { key: 'all', revision } })).status, 201);
   assert.equal((await reset(gone.name)).status, 404);
   await setSwitch('debug', false);
+});
+
+test('615.6 · 用 Apple 登录的账号在列表里写明，没有口令可以重置，试了也不会把人登出去', async t => {
+  const { signIn, joined, user } = site(t);
+  const admin = await signIn('admin');
+  const someone = await joined();
+  const named = await user();
+  const seen = async (name: string) => (await admin(`/accounts?search=${name}`)).body.accounts[0].apple;
+  assert.deepEqual([await seen(someone.name), await seen(named.name)], [true, false]);
+  await setSwitch('debug', true);
+  const reset = await admin(`/accounts/${someone.name}/password`, { body: { reason: '本人登不进' } });
+  assert.deepEqual([reset.status, reset.body], [409, { error: 'no_password' }]);
+  await setSwitch('debug', false);
+  assert.deepEqual(await rows(sql`select 1 from local_credentials where user_id=${someone.id}`), []);
+  assert.equal((await rows(sql`select 1 from login_sessions where user_id=${someone.id}`)).length, 1);
+  assert.deepEqual(
+    await rows(sql`select 1 from admin.audit where action='password_reset' and target=${someone.id}`),
+    []
+  );
+  assert.equal((await admin(`/accounts/${someone.name}/logout`, { body: { reason: '用户要求' } })).status, 204);
+  assert.deepEqual(await rows(sql`select 1 from login_sessions where user_id=${someone.id}`), []);
 });
 
 test('502.6 · 结束一个账号的全部登录，口令不变', async t => {

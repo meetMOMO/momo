@@ -147,8 +147,9 @@ export function apiClient({
     async headers(): Promise<Record<string, string>> {
       return { [appHeader]: app, Authorization: `Bearer ${(await access()).access}` };
     },
-    async login(body: { user: string; password: string; clientName?: string; timezone?: string }) {
-      const next = (await (await send('POST', '/login', undefined, body)).json()) as AppTokens;
+    // Every way in ends with a login of this phone, also a signup (MOMO-US-615).
+    async enter(way: '/login' | '/login/apple' | '/register' | '/register/apple', body: object) {
+      const next = (await (await send('POST', way, undefined, body)).json()) as AppTokens;
       await keep(next);
       return next.user;
     },

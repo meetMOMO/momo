@@ -21,7 +21,7 @@ import {
   type Screening,
   type Vad
 } from '@meetmomo/momo-core';
-import type { AccessError, ClientType, RegisterError, Reply } from '@meetmomo/momo-contract';
+import type { AccessError, AppleError, ClientType, RegisterError, Reply } from '@meetmomo/momo-contract';
 
 // `until`: a server login ends then, however much it is used (MOMO-US-401). `refresh`: a phone's login, and which of its
 // token pairs was shown (MOMO-US-601).
@@ -40,7 +40,7 @@ export class Denied extends Error {
 }
 // A refusal the page explains, sent as a 403 with the reason.
 export class Refused extends Error {
-  constructor(public reason: RegisterError | AccessError) {
+  constructor(public reason: RegisterError | AccessError | AppleError) {
     super(reason);
   }
 }

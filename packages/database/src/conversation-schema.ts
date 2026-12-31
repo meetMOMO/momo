@@ -102,6 +102,18 @@ export const localCredentials = pgTable(
   ]
 ).enableRLS();
 
+// Who signs in with Apple (MOMO-US-615): the number Apple gives a person for the apps of one developer team. It is kept as
+// it is, because Apple asks for it should the app ever move to another team. A digest would lock everyone out then.
+export const appleIdentities = pgTable(
+  'apple_identities',
+  {
+    userId: owned().primaryKey(),
+    subject: text().notNull().unique('apple_identities_subject'),
+    linkedAt: instant('linked_at').notNull().defaultNow()
+  },
+  t => [isolation(), check('apple_subject', sql`length(${t.subject}) between 1 and 255`)]
+).enableRLS();
+
 // What someone told us to open the account on a server, and which notice they agreed to (MOMO-US-404). The birth date
 // itself is only looked at, never stored. The emergency contact is another person's data. An account opened by command
 // has a row too, without a birth year or a contact.

@@ -5,7 +5,7 @@ status: In Review
 priority: High
 epic: MOMO-EPIC-008
 created: 2026-12-22
-updated: 2026-12-24
+updated: 2026-12-31
 tags: [account, security, launch]
 dependsOn: [MOMO-US-404]
 signoff: [1, 2, 3, 4]
@@ -19,7 +19,7 @@ signoff: [1, 2, 3, 4]
 
 上线前做，接替[后台重置口令](MOMO-US-502-accounts.md)。[014](../conversation/MOMO-US-014-account-lifecycle.md) 把「是否提供找回办法」留给产品负责人，这里给出办法。
 
-恢复码和口令都丢了就无法找回，页面要写明。不做短信和邮件找回。
+恢复码和口令都丢了就无法找回，页面要写明。不做短信和邮件找回。[通过 Apple 登录](../platform/MOMO-US-615-mobile-accounts.md)的账号没有口令，也不发恢复码。
 
 ## 验收标准
 

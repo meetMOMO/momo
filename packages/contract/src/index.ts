@@ -82,6 +82,12 @@ export type RegisterRequest = z.input<typeof registerRequest>;
 // While a server is debugged with MOMO_SIGNUP=open (D-41), anyone may come in: a name, a password and the same agreement,
 // which also says that they are an adult.
 export const openRegisterRequest = registerRequest.omit({ invitation: true, birthDate: true, contact: true });
+// Sign in with Apple (MOMO-US-615). `token` is what Apple signed for this app, `nonce` the words whose SHA-256 went into
+// the request. Whoever comes this way has no name to think up and no password.
+export const appleStatement = z.strictObject({
+  token: z.string().min(1).max(8192),
+  nonce: z.string().min(32).max(128)
+});
 // Why nobody was registered, for the page to say. `invitation` does not say what is wrong with the code.
 export const registerErrors = ['closed', 'invitation', 'adults_only', 'notice_changed'] as const;
 export type RegisterError = (typeof registerErrors)[number];
@@ -89,6 +95,9 @@ export type RegisterError = (typeof registerErrors)[number];
 // notice has not been agreed to (MOMO-US-503).
 export const accessErrors = ['new_password_needed', 'notice_needed'] as const;
 export type AccessError = (typeof accessErrors)[number];
+// Apple vouches for somebody who has no account here yet (MOMO-US-615). Only a signup, with the notice, opens one.
+export const appleErrors = ['signup_needed'] as const;
+export type AppleError = (typeof appleErrors)[number];
 // POST /notice
 export const noticeAgreement = z.strictObject({ version: z.string().min(1).max(40) });
 // POST /recover: a new password with the recovery code (MOMO-US-509).
@@ -99,8 +108,9 @@ export const recoveryRequest = z.strictObject({
 });
 // POST /recovery-code. Without a password it only answers an account that has none yet.
 export const recoveryCodeRequest = z.strictObject({ password: z.string().min(1).max(128).optional() });
-// GET /register. `anyone`: no invitation is asked for, so the form is a name and a password.
-export type SignupState = { open: boolean; notice: string; anyone?: true };
+// GET /register. `anyone`: no invitation is asked for, so the form is a name and a password. `apple`: the server can check
+// who Apple vouches for, also while nobody new is let in.
+export type SignupState = Out<'signupState'>;
 // Where a login lives (MOMO-US-601). The page keeps its cookie. A phone gets tokens. A device is added by binding it.
 export const clientTypes = ['web', 'ios', 'android', 'device'] as const;
 export type ClientType = (typeof clientTypes)[number];
@@ -162,7 +172,11 @@ export const deletionScope = z.strictObject({
   // One person or one trait. Only with the matching key.
   item: uuid.optional()
 });
-export const deletionRequest = deletionScope.extend({ revision: z.string().length(64) });
+export const deletionRequest = deletionScope.extend({
+  revision: z.string().length(64),
+  // Only with `all`, for an account that signs in with Apple: a fresh code, to end what Apple keeps about it too.
+  appleCode: z.string().min(1).max(1024).optional()
+});
 const text = (limit: number) =>
   z
     .string()

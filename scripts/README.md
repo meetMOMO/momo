@@ -257,6 +257,7 @@ docker load -i momo-server-<版本>.tar.gz
 - **存放备份的目录里**，`register.momo` 是删除登记，`register.checked` 是它的核对记录，`register.public` 表示这台服务器对外开放过，不要手动删。核对记录丢了，每日备份时会补上。认不出是不是这个数据库写的，就不覆盖，并说明怎么办。
 - **打开邀请注册**还要有值班表、核对过的求助热线、36 小时内成功的异地备份，以及 `evidence/409.json`（照 `evaluation.example.json` 填）。少一样，新的注册马上停下。有几个区域或几个模型时，把 `409.json` 写成列表，一个区域、一个模型一条，每条加上 `"region": "CN"` 这样的区域代码。没写的算服务器自己的区域。
 - **调试时让谁都可以注册**，在 `.env` 里填 `MOMO_SIGNUP=open`，部署一次，再运行 `./momo.sh signup open`。只要账号名和口令，不看上面那些条件，见[决策 D-41](../requirements/decisions.md#d-41-调试服务器可以开放注册只要账号名和口令)。`./momo.sh signup close` 马上停。开放过以后从备份恢复，要通过上线检查才能重新开放。
+- **让 iPhone 能用 Apple 登录**，在 `.env` 里填 `MOMO_APPLE_TEAM_ID`、`MOMO_APPLE_KEY_ID` 和 `MOMO_APPLE_PRIVATE_KEY`，三项一起填，见[构建说明](../docs/mobile-app.md#用-apple-登录)。
 - `pnpm test:server` 在本机用真实容器把部署、程序被杀后重启、回退和各种失败演练一遍，不碰其他项目。`node scripts/server-drill-light.mjs` 不构建镜像，只演练备份和恢复，要先 `pnpm build`。
 
 #### 管理后台

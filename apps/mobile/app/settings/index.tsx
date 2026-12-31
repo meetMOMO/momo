@@ -2,7 +2,7 @@ import { Stack, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { AppState, Linking } from 'react-native';
 import type { Channels } from '@meetmomo/momo-contract';
-import { client, signOut, useApp, version } from '../../src/app.ts';
+import { client, hasPassword, knowAccount, signOut, useApp, usesApple, version } from '../../src/app.ts';
 import { Receivers, serviceName } from '../../src/receivers.tsx';
 import { microphone } from '../../src/sound.ts';
 import { access, account as wording, devices, memory, own, protection, ui } from '../../src/text.ts';
@@ -10,18 +10,24 @@ import { Button, Card, Page, Problem, Toggle, useInFront, useLoaded, useWork, Wa
 
 export default function Settings() {
   const router = useRouter();
-  const { account } = useApp();
+  const app = useApp();
+  const name = app.account?.user.replace(/^local:/, '') ?? '';
   const { data, error, reload } = useLoaded<Channels>('/channels');
   const work = useWork();
+  // Without an answer the page shows what holds for every account.
+  const know = useCallback(() => void knowAccount().catch(() => {}), []);
   const [permission, setPermission] = useState<Awaited<ReturnType<typeof microphone.state>>>();
   // Looked at again on the way back from the system's own settings.
   useInFront(
     useCallback(() => {
-      const look = () => void microphone.state().then(setPermission);
+      const look = () => {
+        void microphone.state().then(setPermission);
+        know();
+      };
       look();
       const listener = AppState.addEventListener('change', state => state === 'active' && look());
       return () => listener.remove();
-    }, [])
+    }, [know])
   );
   const available = data?.available;
   return (
@@ -30,12 +36,25 @@ export default function Settings() {
       <Card>
         <Button kind="plain" label={memory.title} onPress={() => router.push('/settings/memory')} />
         <Button kind="plain" label={devices.title} onPress={() => router.push('/settings/devices')} />
-        <Button kind="plain" label={wording.password.title} onPress={() => router.push('/settings/password')} />
-        <Button kind="plain" label={access.code.open} onPress={() => router.push('/settings/recovery')} />
+        {hasPassword(app) && (
+          <>
+            <Button kind="plain" label={wording.password.title} onPress={() => router.push('/settings/password')} />
+            <Button kind="plain" label={access.code.open} onPress={() => router.push('/settings/recovery')} />
+          </>
+        )}
         <Button kind="plain" label={protection.entry} onPress={() => router.push('/settings/help')} />
       </Card>
       <Card>
-        <Problem error={error ?? work.error} retry={error && reload} />
+        <Problem
+          error={error ?? work.error}
+          retry={
+            error &&
+            (() => {
+              void reload();
+              know();
+            })
+          }
+        />
         {!data && !error && <Waiting />}
         {available?.speech && (
           <Toggle
@@ -69,11 +88,8 @@ export default function Settings() {
         <Button kind="plain" label={own.systemSettings} onPress={() => void Linking.openSettings()} />
       </Card>
       {available && <Receivers {...available} />}
-      <Button
-        kind="danger"
-        label={ui('logout', { user: account?.user.replace(/^local:/, '') ?? '' })}
-        onPress={() => void signOut()}
-      />
+      {usesApple(app) && <Words kind="note">{own.apple.account(name)}</Words>}
+      <Button kind="danger" label={ui('logout', { user: name })} onPress={() => void signOut()} />
       <Words kind="note">{own.version(version)}</Words>
     </Page>
   );

@@ -143,7 +143,7 @@
             }
           },
           "403": {
-            "description": "`wrong_password`：账号或口令不对\n\n`registration_closed`：这台服务器不开放注册，账号由运营者开\n\n`new_password_needed`：这是临时口令。请用户先在浏览器里打开网页版登录，设好新口令再回来",
+            "description": "`wrong_password`：账号或口令不对\n\n`registration_closed`：现在不开放注册\n\n`new_password_needed`：这是临时口令。请用户先在浏览器里打开网页版登录，设好新口令再回来",
             "content": {
               "application/json": {
                 "schema": {
@@ -322,6 +322,731 @@
           },
           "426": {
             "description": "`app_outdated`：这个版本的 App 不再支持。显示去更新的页面，不要重试",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`busy`：服务器忙或者正在维护，过几秒用同样的内容再发一次（可以重试）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/register": {
+      "get": {
+        "operationId": "signup_state",
+        "summary": "能不能注册，要不要邀请码，能不能通过 Apple 登录。登录前读",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Momo-App",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:ios|android)/\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}$",
+              "examples": [
+                "android/1.0.0"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "open": {
+                      "type": "boolean",
+                      "description": "现在能不能注册"
+                    },
+                    "notice": {
+                      "type": "string",
+                      "description": "现在这一版说明的编号。和 App 里的不一样就不能注册，要先更新 App"
+                    },
+                    "anyone": {
+                      "description": "不用邀请码。没有这一项就要邀请码、出生日期和紧急联系人",
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "apple": {
+                      "description": "能通过 Apple 登录。不开放注册时也可能有，已有账号的人照样能登录",
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "open",
+                    "notice"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`：请求的内容不对，改了再发",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`：没有这一项，可能已经删除，或者这台服务器没有这个功能",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "`app_outdated`：这个版本的 App 不再支持。显示去更新的页面，不要重试",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`busy`：服务器忙或者正在维护，过几秒用同样的内容再发一次（可以重试）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "register",
+        "summary": "用账号名和口令注册，注册完就登录了。先给用户看说明，同意了再发",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Momo-App",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:ios|android)/\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}$",
+              "examples": [
+                "android/1.0.0"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "invitation": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "user": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "birthDate": {
+                    "type": "string",
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                  },
+                  "contact": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 40,
+                        "pattern": "^[^\\p{Cc}]+$"
+                      },
+                      "phone": {
+                        "type": "string",
+                        "pattern": "^\\+?\\d[\\d -]{3,22}\\d$"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "phone"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "notice": {
+                    "type": "string",
+                    "maxLength": 32
+                  },
+                  "agreed": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "timezone": {
+                    "description": "IANA 时区，用来理解「明天」",
+                    "examples": [
+                      "Asia/Shanghai"
+                    ],
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "clientName": {
+                    "description": "手机的名字，显示在「设备与登录」里",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 40,
+                    "pattern": "^[^\\p{Cc}]+$"
+                  }
+                },
+                "required": [
+                  "user",
+                  "password",
+                  "notice",
+                  "agreed"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "user": {
+                      "type": "string"
+                    },
+                    "access": {
+                      "type": "string",
+                      "description": "放在 Authorization: Bearer 里，15 分钟有效"
+                    },
+                    "accessExpires": {
+                      "type": "string",
+                      "description": "ISO 8601 时间",
+                      "examples": [
+                        "2026-12-24T08:00:00.000Z"
+                      ]
+                    },
+                    "refresh": {
+                      "type": "string",
+                      "description": "只能换一次。换到新的一对后，旧的不能再用"
+                    },
+                    "refreshExpires": {
+                      "type": "string",
+                      "description": "ISO 8601 时间",
+                      "examples": [
+                        "2026-12-24T08:00:00.000Z"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "user",
+                    "access",
+                    "accessExpires",
+                    "refresh",
+                    "refreshExpires"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`：请求的内容不对，改了再发",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`registration_closed`：现在不开放注册\n\n`invitation_refused`：邀请码不能用。不说明是哪里不对\n\n`adults_only`：没有满 18 周岁，不能注册\n\n`notice_changed`：App 里的说明不是现在这一版。请用户更新 App 再注册",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`：没有这一项，可能已经删除，或者这台服务器没有这个功能",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`name_taken`：这个账号名已经用过",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`too_long`：内容超过长度上限。告诉用户缩短，不要截断后自己发",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "`app_outdated`：这个版本的 App 不再支持。显示去更新的页面，不要重试",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many`：太频繁了，15 分钟后再试（可以重试）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`busy`：服务器忙或者正在维护，过几秒用同样的内容再发一次（可以重试）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/login/apple": {
+      "post": {
+        "operationId": "apple_login",
+        "summary": "通过 Apple 登录。token 是 Apple 给的身份令牌，nonce 是随机原文，向 Apple 请求时放的是它的 SHA-256",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Momo-App",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:ios|android)/\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}$",
+              "examples": [
+                "android/1.0.0"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8192
+                  },
+                  "nonce": {
+                    "type": "string",
+                    "minLength": 32,
+                    "maxLength": 128
+                  },
+                  "clientName": {
+                    "description": "手机的名字，显示在「设备与登录」里",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 40,
+                    "pattern": "^[^\\p{Cc}]+$"
+                  },
+                  "timezone": {
+                    "description": "IANA 时区，用来理解「明天」",
+                    "examples": [
+                      "Asia/Shanghai"
+                    ],
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  }
+                },
+                "required": [
+                  "token",
+                  "nonce"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "user": {
+                      "type": "string"
+                    },
+                    "access": {
+                      "type": "string",
+                      "description": "放在 Authorization: Bearer 里，15 分钟有效"
+                    },
+                    "accessExpires": {
+                      "type": "string",
+                      "description": "ISO 8601 时间",
+                      "examples": [
+                        "2026-12-24T08:00:00.000Z"
+                      ]
+                    },
+                    "refresh": {
+                      "type": "string",
+                      "description": "只能换一次。换到新的一对后，旧的不能再用"
+                    },
+                    "refreshExpires": {
+                      "type": "string",
+                      "description": "ISO 8601 时间",
+                      "examples": [
+                        "2026-12-24T08:00:00.000Z"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "user",
+                    "access",
+                    "accessExpires",
+                    "refresh",
+                    "refreshExpires"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`：请求的内容不对，改了再发",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`signup_needed`：这个 Apple 账号还没有注册过。请用户看过说明并同意，再用 POST /register/apple 注册\n\n`apple_refused`：Apple 给的凭证不对、过期或者用过了，也可能是账号停用了。请用户重新通过 Apple 登录一次",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`：没有这一项，可能已经删除，或者这台服务器没有这个功能",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`too_long`：内容超过长度上限。告诉用户缩短，不要截断后自己发",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "`app_outdated`：这个版本的 App 不再支持。显示去更新的页面，不要重试",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many`：太频繁了，15 分钟后再试（可以重试）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`busy`：服务器忙或者正在维护，过几秒用同样的内容再发一次（可以重试）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/register/apple": {
+      "post": {
+        "operationId": "apple_register",
+        "summary": "用 Apple 账号注册，不用想账号名和口令。这个 Apple 账号注册过就直接登录",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Momo-App",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:ios|android)/\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}$",
+              "examples": [
+                "android/1.0.0"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "invitation": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "birthDate": {
+                    "type": "string",
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                  },
+                  "contact": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 40,
+                        "pattern": "^[^\\p{Cc}]+$"
+                      },
+                      "phone": {
+                        "type": "string",
+                        "pattern": "^\\+?\\d[\\d -]{3,22}\\d$"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "phone"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "notice": {
+                    "type": "string",
+                    "maxLength": 32
+                  },
+                  "agreed": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "timezone": {
+                    "description": "IANA 时区，用来理解「明天」",
+                    "examples": [
+                      "Asia/Shanghai"
+                    ],
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "clientName": {
+                    "description": "手机的名字，显示在「设备与登录」里",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 40,
+                    "pattern": "^[^\\p{Cc}]+$"
+                  },
+                  "token": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8192
+                  },
+                  "nonce": {
+                    "type": "string",
+                    "minLength": 32,
+                    "maxLength": 128
+                  }
+                },
+                "required": [
+                  "notice",
+                  "agreed",
+                  "token",
+                  "nonce"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "user": {
+                      "type": "string"
+                    },
+                    "access": {
+                      "type": "string",
+                      "description": "放在 Authorization: Bearer 里，15 分钟有效"
+                    },
+                    "accessExpires": {
+                      "type": "string",
+                      "description": "ISO 8601 时间",
+                      "examples": [
+                        "2026-12-24T08:00:00.000Z"
+                      ]
+                    },
+                    "refresh": {
+                      "type": "string",
+                      "description": "只能换一次。换到新的一对后，旧的不能再用"
+                    },
+                    "refreshExpires": {
+                      "type": "string",
+                      "description": "ISO 8601 时间",
+                      "examples": [
+                        "2026-12-24T08:00:00.000Z"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "user",
+                    "access",
+                    "accessExpires",
+                    "refresh",
+                    "refreshExpires"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`：请求的内容不对，改了再发",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`registration_closed`：现在不开放注册\n\n`invitation_refused`：邀请码不能用。不说明是哪里不对\n\n`adults_only`：没有满 18 周岁，不能注册\n\n`notice_changed`：App 里的说明不是现在这一版。请用户更新 App 再注册\n\n`apple_refused`：Apple 给的凭证不对、过期或者用过了，也可能是账号停用了。请用户重新通过 Apple 登录一次",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`：没有这一项，可能已经删除，或者这台服务器没有这个功能",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`too_long`：内容超过长度上限。告诉用户缩短，不要截断后自己发",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "`app_outdated`：这个版本的 App 不再支持。显示去更新的页面，不要重试",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many`：太频繁了，15 分钟后再试（可以重试）",
             "content": {
               "application/json": {
                 "schema": {
@@ -592,7 +1317,7 @@
     "/recovery-code": {
       "post": {
         "operationId": "recovery_code",
-        "summary": "领取恢复码。登录后先不带口令领一次，已经有了会返回 changed。丢了要重领就带上口令，旧的马上失效",
+        "summary": "领取恢复码。登录后先不带口令领一次，已经有了会返回 changed，没有口令的账号也是。丢了要重领就带上口令，旧的马上失效",
         "parameters": [
           {
             "name": "X-Momo-App",
@@ -866,7 +1591,7 @@
     "/password": {
       "post": {
         "operationId": "change_password",
-        "summary": "改口令。其他登录马上失效，这台手机不受影响",
+        "summary": "改口令。其他登录马上失效，这台手机不受影响。没有口令的账号返回 changed",
         "parameters": [
           {
             "name": "X-Momo-App",
@@ -1355,6 +2080,17 @@
                         "suspended",
                         "paused"
                       ]
+                    },
+                    "signIn": {
+                      "description": "这个账号用什么登录。没有 password 就没有口令和恢复码，不要显示那两页",
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "password",
+                          "apple"
+                        ]
+                      }
                     },
                     "agent": {
                       "type": "object",
@@ -10065,6 +10801,11 @@
                     "type": "string",
                     "minLength": 64,
                     "maxLength": 64
+                  },
+                  "appleCode": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024
                   }
                 },
                 "required": [
@@ -10092,6 +10833,14 @@
                       "type": "string",
                       "format": "uuid",
                       "description": "查删除进度用。全部删除后登录就没了，要在手机上存好"
+                    },
+                    "apple": {
+                      "description": "通过 Apple 登录的账号全部删除后才有。ended：Apple 那边的授权也取消了。by_hand：没能取消，请用户到系统设置的 Apple 账户里自己停用",
+                      "type": "string",
+                      "enum": [
+                        "ended",
+                        "by_hand"
+                      ]
                     }
                   },
                   "required": [

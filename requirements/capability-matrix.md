@@ -650,6 +650,15 @@
 | [MOMO-US-614 AC#5](stories/platform/MOMO-US-614-mobile-release.md#验收标准) | 有版本、机型和出错位置，没有聊天内容、账号名和令牌。没有接入广告和行为统计 | ⚠️（须签字） |
 | [MOMO-US-614 AC#6](stories/platform/MOMO-US-614-mobile-release.md#验收标准) | 每个地址都在说明里，没有多出来的接收方 | ⚠️（须签字） |
 | [MOMO-US-614 AC#7](stories/platform/MOMO-US-614-mobile-release.md#验收标准) | 运营者收到提醒。失效前发出新版，用户不断档 | ⚠️ |
+| [MOMO-US-615 AC#1](stories/platform/MOMO-US-615-mobile-accounts.md#验收标准) | 注册完直接进入会话列表，显示一次恢复码。换一台手机用同样的口令能登录。提交后断网，再点一次能进来，不会说名字被人用了 | ⚠️（须签字） |
+| [MOMO-US-615 AC#2](stories/platform/MOMO-US-615-mobile-accounts.md#验收标准) | 全部拒绝，说法相同，不建账号。Apple 的公钥取不到时说稍后再试 | ⚠️（须签字） |
+| [MOMO-US-615 AC#3](stories/platform/MOMO-US-615-mobile-accounts.md#验收标准) | 第一次建好账号，以后直接进同一个账号，同时点也只有一个。不向 Apple 要姓名和邮箱 | ⚠️（须签字） |
+| [MOMO-US-615 AC#4](stories/platform/MOMO-US-615-mobile-accounts.md#验收标准) | 关着时没有注册入口，没注册过的 Apple 账户会被告知还不能注册，已有账号照常登录。没配时没有 Apple 按钮，接口答不存在 | ⚠️（须签字） |
+| [MOMO-US-615 AC#5](stories/platform/MOMO-US-615-mobile-accounts.md#验收标准) | 和网页的规则一样：都要邀请码、出生日期和紧急联系人。未成年和错的邀请码注册不了，一个邀请码只能用一次 | ⚠️（须签字） |
+| [MOMO-US-615 AC#6](stories/platform/MOMO-US-615-mobile-accounts.md#验收标准) | 设置里没有口令和恢复码，写明联系工作人员时报哪个账号名。两个接口都拒绝，但不会让人掉线，会话列表的答复里写明这个账号怎么登录。后台不能重置，并说明原因 | ⚠️（须签字） |
+| [MOMO-US-615 AC#7](stories/platform/MOMO-US-615-mobile-accounts.md#验收标准) | 确认后服务器请 Apple 停止授权。关掉时什么都不删，能再试，也能直接删。直接删或 Apple 没答应时照样删干净，并写明怎么在系统设置里取消。导出里有绑定时间，没有 Apple 给的编号 | ⚠️（须签字） |
+| [MOMO-US-615 AC#8](stories/platform/MOMO-US-615-mobile-accounts.md#验收标准) | 锁定的登不进。同一个来源试太多次会被拦下。日志里没有 Apple 的凭证和编号 | ⚠️（须签字） |
+| [MOMO-US-615 AC#9](stories/platform/MOMO-US-615-mobile-accounts.md#验收标准) | 服务器拒绝启动，说明缺哪一项，不显示密钥。没有付费开发者账号时，开发版 App 照样能编译。发出去的版本带 Apple 登录 | ⚠️（须签字） |
 
 ## MOMO-EPIC-011
 

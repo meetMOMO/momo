@@ -14,6 +14,7 @@ import {
   type SpeechStep
 } from '@meetmomo/momo-llm';
 import { checkProfile, StartupError } from '@meetmomo/momo-probe/profile';
+import { readAppleKey, type AppleSettings } from './chat/apple.js';
 
 // Every environment variable the API reads, validated once at startup. The rest of the API receives typed
 // values and never reads process.env, so a profile is decided here and nowhere else.
@@ -56,6 +57,10 @@ const schema = z.object({
   // Who may sign up on a server while signup is open (MOMO-US-404). `open` lets anyone in with a name and a password and
   // asks for none of what has to be ready before real people come. Only while debugging (D-41).
   MOMO_SIGNUP: z.preprocess(blank, z.enum(['invited', 'open'], '只能填 invited 或 open').default('invited')),
+  // Sign in with Apple on the iPhone app (MOMO-US-615): the developer team, and the key made for it with Apple.
+  MOMO_APPLE_TEAM_ID: text,
+  MOMO_APPLE_KEY_ID: text,
+  MOMO_APPLE_PRIVATE_KEY: text,
   // Xiaozhi devices (MOMO-US-621). `trial` takes them for invented accounts only. `on` also needs the safety checks and
   // a recording of every fixed notice. The address is what a device can reach, without a path.
   MOMO_DEVICES: z.preprocess(blank, z.enum(['off', 'trial', 'on'], '只能填 off、trial 或 on').default('off')),
@@ -308,6 +313,25 @@ function readTranscription(e: Env, problems: string[]): { own: string } | { exte
   else return { own: new URL(address).origin };
 }
 
+// All three or none. With one missing, people whose only way in is Apple would find the button gone.
+function readApple(e: Env, problems: string[]): AppleSettings | undefined {
+  const { MOMO_APPLE_TEAM_ID: team, MOMO_APPLE_KEY_ID: keyId, MOMO_APPLE_PRIVATE_KEY: key } = e;
+  const given = { MOMO_APPLE_TEAM_ID: team, MOMO_APPLE_KEY_ID: keyId, MOMO_APPLE_PRIVATE_KEY: key };
+  const missing = Object.entries(given).filter(([, value]) => !value);
+  if (missing.length === 3) return;
+  for (const [name] of missing) problems.push(`Apple 登录缺 ${name}，三项要一起填，都不填就是不开`);
+  const id = /^[A-Z0-9]{10}$/;
+  if (team && !id.test(team)) problems.push('MOMO_APPLE_TEAM_ID 要填 10 位大写字母和数字');
+  if (keyId && !id.test(keyId)) problems.push('MOMO_APPLE_KEY_ID 要填 10 位大写字母和数字');
+  if (key)
+    try {
+      readAppleKey(key);
+    } catch {
+      problems.push('MOMO_APPLE_PRIVATE_KEY 不是 Apple 给的 .p8 密钥，把文件中间那几行连成一行填进来');
+    }
+  return missing.length ? undefined : { team: team!, keyId: keyId!, key: key! };
+}
+
 // Devices need an address of their own to come back to. On a server it is encrypted, because the token travels there.
 function readDevices(e: Env, encrypted: boolean, problems: string[]) {
   if (e.MOMO_DEVICES === 'off' || reported(problems, 'MOMO_DEVICES')) return;
@@ -367,6 +391,7 @@ function readServer(e: Env, problems: string[]) {
     models: { reply, safety },
     checks,
     signup: e.MOMO_SIGNUP,
+    apple: readApple(e, problems),
     // A model that passed no evaluation is in use, here or in the worker, which reads the same line.
     trial: e.MOMO_UNDERSTAND_TRIAL === 'true',
     speech: readSpeech(e, problems),

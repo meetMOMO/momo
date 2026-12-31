@@ -5,7 +5,8 @@ import { connect, recordRegistration, reportSettings, sql } from '@meetmomo/momo
 import { keep } from '@meetmomo/momo-probe/secret';
 import { chatRoutes } from '../../api/dist/chat/routes.js';
 import { createEngine, startRunner } from '../../api/dist/chat/engine.js';
-import { createAccount } from '../../api/dist/chat/local-account.js';
+import { createAccount, createAppleAccount } from '../../api/dist/chat/local-account.js';
+import { openSession } from '../../api/dist/chat/store.js';
 import { consoleRoutes } from '../dist/routes.js';
 
 // The console and the chat service on one database, each under its own role. The operator connection stands for the
@@ -113,6 +114,17 @@ export function site(t: TestContext, { oncall = {}, prices = new Map(), database
       const answer = await page('/login', { body: { user: name, password } });
       if (answer.status !== 200) throw new Error(`login ${answer.status}`);
       return { name, id: `local:${name}`, password, page };
+    },
+    // Somebody who came with Apple and is logged in on a phone (MOMO-US-615).
+    async joined(subject = `001234.${randomUUID()}`) {
+      await reportSettings(db, { notice: signupNoticeVersion });
+      const id = await createAppleAccount(db, subject, 'CN', {
+        after: (tx, user) => recordRegistration(tx, user, signupNoticeVersion, 'open')
+      });
+      await openSession(db, id, randomUUID(), new Date(Date.now() + 3_600_000), 'CN', undefined, undefined, {
+        type: 'ios'
+      });
+      return { name: id.slice('local:'.length), id, subject };
     }
   };
 }

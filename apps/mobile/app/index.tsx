@@ -84,7 +84,11 @@ export default function Conversations() {
               accessibilityRole="button"
               hitSlop={12}
               style={styles.header}
-              onPress={() => router.push('/settings')}
+              onPress={() => {
+                // They went somewhere else. An answer that comes late does not take them away from there.
+                back.current = undefined;
+                router.push('/settings');
+              }}
             >
               <Words {...inPlace} style={{ color: colors.accent }}>
                 {own.settings}

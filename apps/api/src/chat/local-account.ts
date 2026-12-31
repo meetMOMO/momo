@@ -1,4 +1,5 @@
-import { asUser, sql, type Database, type Transaction } from '@meetmomo/momo-database';
+import { randomInt } from 'node:crypto';
+import { asUser, rememberApple, sql, type Database, type Transaction } from '@meetmomo/momo-database';
 import { keep, makeCode, matches, readCode } from '@meetmomo/momo-probe/secret';
 import { z } from 'zod';
 import { authorized, Denied, lockAccount, type Session } from './store.js';
@@ -37,26 +38,51 @@ type Around = {
   before?: (tx: Transaction) => Promise<void>;
   after?: (tx: Transaction, user: string) => Promise<void>;
 };
-// Creating the account and binding its verifier are atomic. Taken names are refused, including deleted ones.
-export async function createAccount(
+// Creating the account and binding what it is opened with are atomic. Taken names are refused, including deleted ones.
+function openAccount(
   db: Database,
-  name: string,
-  secret: string,
+  user: string,
   // Or what `before` finds out.
-  region: string | (() => string) = 'unknown',
-  { before, after }: Around = {}
+  region: string | (() => string),
+  { before, after }: Around,
+  // Writes down how this person gets in again. `false`: somebody else already has it.
+  bind: (tx: Transaction) => Promise<boolean>
 ) {
-  const user = `local:${accountName.parse(name)}`;
-  const { salt, key } = await keep(password.parse(secret));
-  await asUser(db, user, async tx => {
+  return asUser(db, user, async tx => {
     await before?.(tx);
     const created = await tx.execute(
       sql`insert into accounts(user_id,region) values (${user},${typeof region === 'string' ? region : region()}) on conflict do nothing`
     );
-    if (!created.rowCount) throw new Denied(409);
-    await tx.execute(sql`insert into local_credentials(user_id,salt,verifier) values (${user},${salt},${key})`);
+    if (!created.rowCount || !(await bind(tx))) throw new Denied(409);
     await after?.(tx, user);
   });
+}
+export async function createAccount(
+  db: Database,
+  name: string,
+  secret: string,
+  region: string | (() => string) = 'unknown',
+  around: Around = {}
+) {
+  const user = `local:${accountName.parse(name)}`;
+  const { salt, key } = await keep(password.parse(secret));
+  await openAccount(db, user, region, around, async tx => {
+    await tx.execute(sql`insert into local_credentials(user_id,salt,verifier) values (${user},${salt},${key})`);
+    return true;
+  });
+  return user;
+}
+// For somebody Apple vouches for (MOMO-US-615). There is no password. The name only tells accounts apart, on the console
+// and in a complaint, so it says nothing about the person or their Apple account.
+const letters = 'abcdefghjkmnpqrstuvwxyz23456789';
+export async function createAppleAccount(
+  db: Database,
+  subject: string,
+  region: string | (() => string),
+  around: Around = {}
+) {
+  const user = `local:apple-${Array.from({ length: 10 }, () => letters[randomInt(letters.length)]).join('')}`;
+  await openAccount(db, user, region, around, tx => rememberApple(tx, user, subject));
   return user;
 }
 
@@ -108,7 +134,8 @@ export async function changePassword(db: Database, session: Session, body: unkno
   const { current, next } = change.parse(body);
   const restricted = await authorized(db, session, async (_tx, _a, restricted) => restricted, 'share', true);
   const stored = await readCredential(db, session.user);
-  if (!stored) throw new Denied(401);
+  // No 401: the login is good, there is just no password to change (MOMO-US-615).
+  if (!stored) throw new Denied(409);
   if (!restricted && !(await matches(current ?? '', stored))) throw new Denied(403);
   if (restricted && (await matches(next, stored))) throw new Denied(400);
   const { salt, key } = await keep(next);
@@ -134,7 +161,11 @@ export async function changePassword(db: Database, session: Session, body: unkno
 // yet, or again to whoever knows the password. What is kept cannot be turned back into it.
 export async function giveRecoveryCode(db: Database, session: Session, secret?: string) {
   const stored = await readCredential(db, session.user);
-  if (!stored) throw new Denied(401);
+  if (!stored) {
+    // An ended login or a deleted account says so itself. What is left has no password a code could stand in for.
+    await authorized(db, session, async () => {}, 'share');
+    throw new Denied(409);
+  }
   if (secret !== undefined && !(await matches(secret, stored))) throw new Denied(403);
   if (secret === undefined && stored.recovery_verifier) throw new Denied(409);
   const code = makeCode();

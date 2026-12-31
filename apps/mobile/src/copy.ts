@@ -34,6 +34,20 @@ export type AppCopy = {
     more: string;
   };
   loginIntro: string;
+  // What reads differently from the page's signup (MOMO-US-615).
+  signup: {
+    outdated: string;
+    noticeChanged: string;
+    birthDate: string;
+    apple: { title: string; intro: string; invalid: string; refused: string };
+  };
+  // An account that came with Apple.
+  apple: {
+    failures: Record<'signup_needed' | 'apple_refused' | 'apple_unavailable', string>;
+    account: (name: string) => string;
+    deletion: { ask: string; unconfirmed: string; without: string };
+    byHand: string;
+  };
   reconnecting: string;
   removed: string;
   settings: string;
@@ -107,7 +121,33 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
       speech: service => `${service}：把回复念出来。只在你打开朗读以后，回复的文字会发给它。`,
       more: '外部服务会按自己的规则保留收到的内容，Momo 删不掉那一份。'
     },
-    loginIntro: '用已有的账号登录。账号、对话和记忆都存在 Momo 的服务器上，这台手机不保存聊天内容。',
+    loginIntro: '账号、对话和记忆都存在 Momo 的服务器上，这台手机不保存聊天内容。',
+    signup: {
+      outdated: '要注册新账号，请先更新 App。',
+      noticeChanged: '说明刚刚更新过。请更新 App，看过新的说明再注册。',
+      birthDate: '年月日共 8 位数字，例如 1990-05-06。',
+      apple: {
+        title: '通过 Apple 注册',
+        intro: 'Apple 已经确认是你，不用再设账号名和口令。我们没有要你的姓名和邮箱。Momo 只向成年人开放。',
+        invalid: '请检查填写的内容：出生日期和联系电话。',
+        refused: 'Apple 的确认已经过期。请再点一次注册，Apple 会重新问你。'
+      }
+    },
+    apple: {
+      failures: {
+        signup_needed: '这个 Apple 账户还没有注册过 Momo，现在也没有开放注册。',
+        apple_refused: '没能用 Apple 登录。请再试一次，还不行就联系给你开通 Momo 的人。',
+        apple_unavailable: 'Apple 那边没有成功。请确认这台手机已经登录 Apple 账户，再试一次。'
+      },
+      account: name => `你通过 Apple 登录，没有口令。联系工作人员时，请报这个账号名：${name}`,
+      deletion: {
+        ask: '点确认后，Apple 会请你再确认一次，用来停止 Momo 使用你的 Apple 账户。',
+        unconfirmed: 'Apple 那一步没有完成，所以还什么都没有删。可以再试一次，也可以不经过 Apple 直接删除。',
+        without: '不经过 Apple，直接删除'
+      },
+      byHand:
+        'Apple 那边还留着你用过 Momo 的记录，这里取消不了。请打开系统的「设置」，点最上面你的姓名，再点「通过 Apple 登录」，选 Momo，然后点「删除」。'
+    },
     reconnecting: '网络断了，正在重连…',
     removed: '这个会话已经删除。',
     settings: phoneNames['zh-CN'].settings,
@@ -241,8 +281,38 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
         `${service} reads replies aloud. It receives the text of replies, and only once you turn reading aloud on.`,
       more: 'Outside services keep what they receive under their own rules, and Momo cannot delete that copy.'
     },
-    loginIntro:
-      'Log in with the account you have. Your account, conversations and memory are on Momo’s server. This phone keeps none of the chat.',
+    loginIntro: 'Your account, conversations and memory are on Momo’s server. This phone keeps none of the chat.',
+    signup: {
+      outdated: 'To create a new account, please update the app first.',
+      noticeChanged: 'The notice has just been updated. Update the app and read the new one before signing up.',
+      // Followed by why it is asked.
+      birthDate: 'Eight digits: year, month, day. For example 1990-05-06. ',
+      apple: {
+        title: 'Sign up with Apple',
+        intro:
+          'Apple has confirmed that it is you, so there is no account name or password to choose. We did not ask for your name or email address. Momo is open only to adults.',
+        invalid: 'Check what you entered: the date of birth and the phone number.',
+        refused: 'Apple’s confirmation has expired. Tap Sign up again and Apple will ask you once more.'
+      }
+    },
+    apple: {
+      failures: {
+        signup_needed: 'This Apple Account has not signed up for Momo, and signup is not open right now.',
+        apple_refused: 'Could not sign in with Apple. Try again. If it keeps failing, ask whoever gave you Momo.',
+        apple_unavailable:
+          'That did not work with Apple. Check that this phone is signed in to an Apple Account, then try again.'
+      },
+      account: name =>
+        `You sign in with Apple, so there is no password. If you contact staff, give them this account name: ${name}`,
+      deletion: {
+        ask: 'After you confirm, Apple asks you once more. That stops Momo from using your Apple Account.',
+        unconfirmed:
+          'The step with Apple was not completed, so nothing has been deleted yet. Try again, or delete without Apple.',
+        without: 'Delete without Apple'
+      },
+      byHand:
+        'Apple still lists Momo as an app you used, and that cannot be undone from here. Open the Settings app, tap your name at the top, tap Sign in with Apple, choose Momo and tap Delete.'
+    },
     reconnecting: 'Connection lost. Reconnecting…',
     removed: 'This conversation was deleted.',
     settings: phoneNames.en.settings,
