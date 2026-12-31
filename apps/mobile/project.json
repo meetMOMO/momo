@@ -10,6 +10,6 @@
         "command": "expo export --platform ios --platform android --output-dir dist"
       }
     },
-    "test": { "dependsOn": ["^build"] }
+    "test": { "dependsOn": ["^build"], "inputs": ["default", "^production", "{workspaceRoot}/apps/watch/**/*"] }
   }
 }

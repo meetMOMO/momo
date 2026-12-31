@@ -8,6 +8,8 @@ public final class Session {
   public private(set) var stage: Stage
   /// The login ended by itself, so the login page says why.
   public private(set) var expired = false
+  /// Who is signed in, if anyone.
+  public private(set) var holder: Holder?
   public private(set) var account: Account?
   public private(set) var channels: Channels?
   /// Whether staff can read along at the moment (MOMO-US-503). Unknown until the server has said so.
@@ -15,27 +17,34 @@ public final class Session {
   /// Hours of use without a break, when it is time to say so (MOMO-US-013).
   public private(set) var restHours: Int?
   public let client: Client
+  let server: URL
+  let version: String
   private let vault: any Vault
   private var rest = Rest()
   private var open: Conversation?
+  /// What the phone asked for last. One thing at a time.
+  var errand: Task<Void, Never>?
 
   public init(server: URL, version: String, vault: any Vault, send: @escaping Client.Send = Client.network) {
     self.vault = vault
+    self.server = server
+    self.version = version
     let relay = Relay()
     client = Client(server: server, version: version, vault: vault, send: send) { why in
-      Task { @MainActor in relay.session?.end(why) }
+      Task { @MainActor in await relay.session?.end(why) }
     }
     let tokens: Tokens? = vault.load(Client.tokensName)
     stage = tokens == nil ? .signedOut : .signedIn
+    holder = tokens.map { Holder(user: $0.user, login: $0.login) }
     relay.session = self
   }
   /// The client is made before the session it reports to.
   @MainActor private final class Relay { weak var session: Session? }
-  private func end(_ why: Ended) {
-    switch why {
-    case .outdated: stage = .outdated
-    case .signedOut: (stage, expired, open) = (.signedOut, true, nil)
-    }
+  private func end(_ why: Ended) async {
+    guard why == .signedOut else { return stage = .outdated }
+    // The phone may have signed the watch in again meanwhile.
+    guard await client.holder == nil else { return }
+    (stage, expired, holder, open) = (.signedOut, true, nil, nil)
   }
 
   public func askNotice() async {
@@ -48,16 +57,19 @@ public final class Session {
     channels = try await client.call("GET", "/channels")
   }
   public func signIn(user: String, password: String) async throws {
-    let name = try await client.login(user: user.trimmingCharacters(in: .whitespaces), password: password)
+    enter(try await client.login(user: user.trimmingCharacters(in: .whitespaces), password: password))
+  }
+  func enter(_ next: Holder) {
     // Someone else's draft is none of this account's business.
-    if let draft: Draft = vault.load(Draft.name), draft.user != name { try? vault.write(Draft.name, nil) }
-    (stage, expired, account, channels) = (.signedIn, false, nil, nil)
+    if let draft: Draft = vault.load(Draft.name), draft.user != next.user { try? vault.write(Draft.name, nil) }
+    if let holder, holder.user != next.user { (rest, restHours) = (Rest(), nil) }
+    (stage, expired, holder, account, channels, open) = (.signedIn, false, next, nil, nil, nil)
   }
   public func signOut() async {
     await client.logout()
     try? vault.write(Draft.name, nil)
-    (stage, expired, account, channels, open, restHours) = (.signedOut, false, nil, nil, nil, nil)
-    rest = Rest()
+    (stage, expired, holder, account, channels, open) = (.signedOut, false, nil, nil, nil, nil)
+    (rest, restHours) = (Rest(), nil)
   }
   /// Chats with nothing remembered. What may be remembered is explained and chosen on the phone or the page, never here.
   public func skipOnboarding() async throws {

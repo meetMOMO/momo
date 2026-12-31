@@ -1,7 +1,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { signupNoticeVersion } from '@meetmomo/momo-contract';
+import { signupNoticeVersion, type AppTokens } from '@meetmomo/momo-contract';
 import { apiBase, operations } from '@meetmomo/momo-contract/api';
 import { asUser, buildExport, connect, sql } from '@meetmomo/momo-database';
 import { Hono } from 'hono';
@@ -80,7 +80,8 @@ function site(t: TestContext, { signup = 'anyone', apple = true }: { signup?: Si
     async join(subject = newPerson()) {
       const { status, body } = await call('apple_register', { ...(await vouch(subject)), ...agreed });
       assert.equal(status, 201);
-      return { subject, user: body.user as string, access: body.access as string };
+      const { user, access, refresh } = body as AppTokens;
+      return { subject, user, access, refresh };
     }
   };
 }
@@ -336,4 +337,20 @@ test('615.8 · 一个来源拿不对的凭证试 10 次就要等，别的来源�
   for (let i = 0; i < 10; i++) refused(await call('apple_login', wrong, { source }), 403, 'apple_refused');
   refused(await call('apple_login', wrong, { source }), 429, 'too_many');
   assert.equal((await call('apple_login', await vouch(subject))).status, 200);
+});
+
+test('609.3 · 没有口令的账号也能让手表登录；账号锁定以后要不到码，要到的也用不了', async t => {
+  const { call, join } = site(t);
+  const { user, ...mine } = await join();
+  const give = async () => {
+    const { body } = await call('handoff', { refresh: mine.refresh });
+    Object.assign(mine, body.tokens);
+    return body.code as string;
+  };
+  const watch = await call('handoff_login', { code: await give(), clientName: 'Apple Watch' });
+  assert.deepEqual([watch.status, watch.body.user], [200, user]);
+  const held = await give();
+  await rows(sql`update accounts set disabled_at=clock_timestamp() where user_id=${user}`);
+  refused(await call('handoff', { refresh: mine.refresh }), 401, 'signed_out');
+  refused(await call('handoff_login', { code: held }), 403, 'handoff_refused');
 });

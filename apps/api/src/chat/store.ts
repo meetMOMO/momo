@@ -85,6 +85,8 @@ export function authorized<T>(
     return run(tx, account, active.restricted);
   });
 }
+// The login that lets another one in, if one does (MOMO-US-609), and the number of the pair of tokens it has had since.
+export type Voucher = { id: string; no: number; claim: () => boolean };
 export async function openSession(
   db: Database,
   user: string,
@@ -94,7 +96,8 @@ export async function openSession(
   timezone?: string,
   // Local accounts only: the credential version the password was checked against.
   credential?: number,
-  client: { type: ClientType; name?: string } = { type: 'web' }
+  client: { type: ClientType; name?: string } = { type: 'web' },
+  voucher?: Voucher
 ) {
   return asUser(db, user, async tx => {
     await tx.execute(sql`insert into accounts(user_id,region) values (${user},${region}) on conflict do nothing`);
@@ -115,14 +118,26 @@ export async function openSession(
         await tx.execute(sql`update local_credentials set temporary='used' where user_id=${user}`);
       }
     }
+    if (voucher) {
+      // Locked, because stopping it at the same moment must either come first or find the new login in the list.
+      const [active] = (
+        await tx.execute<{ restricted: boolean }>(
+          sql`select restricted from login_sessions
+            where id=${voucher.id} and user_id=${user} and expires>clock_timestamp() for share`
+        )
+      ).rows;
+      if (!active) throw new Denied(401);
+      if (active.restricted) throw new Refused('new_password_needed');
+      if (!voucher.claim()) throw new Denied(401);
+    }
     if (timezone && timezone !== account.timezone)
       await tx.execute(sql`update accounts set timezone=${timezone} where user_id=${user}`);
     await tx.execute(
       sql`insert into relations(user_id,rules,vad,updated_at) values (${user},${version.rules},${JSON.stringify(baseline)}::jsonb,now()) on conflict do nothing`
     );
     await tx.execute(
-      sql`insert into login_sessions(id,user_id,expires,client,name,restricted)
-        values (${id},${user},${expires},${client.type},${client.name ?? null},${restricted})`
+      sql`insert into login_sessions(id,user_id,expires,client,name,restricted,given_by,given_no)
+        values (${id},${user},${expires},${client.type},${client.name ?? null},${restricted},${voucher?.id ?? null},${voucher?.no ?? null})`
     );
     return { restricted };
   });

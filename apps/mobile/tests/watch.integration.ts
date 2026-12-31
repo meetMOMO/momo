@@ -4,10 +4,11 @@ import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import { deviceLab } from '../../api/tests/device-lab.ts';
 
-// The watch app's own code against the real server, with reading aloud (MOMO-US-606). It takes Swift, so a Mac.
+// The watch app's own code against the real server, with reading aloud (MOMO-US-606), and signed in
+// by the phone (MOMO-US-609). It takes Swift, so a Mac.
 const core = new URL('../../watch/Core/', import.meta.url);
 test(
-  '606 · 手表的代码连真服务器：登录、说三句、收到三条回复、念出来、退出',
+  '606 · 609 · 手表的代码连真服务器：登录、说三句、收到三条回复、念出来、退出；用手机给的码也能登录',
   { skip: process.platform !== 'darwin' },
   async t => {
     const { origin, account } = await deviceLab(t);
@@ -29,7 +30,7 @@ test(
     run.stdout.on('data', part => (said += part));
     const [code] = await once(run, 'exit');
     assert.equal(code, 0, said);
-    assert.match(said, /Test run with 1 test/);
+    assert.match(said, /Test run with 2 tests/);
     // What another of the person's devices sees.
     const { call } = await phone();
     const get = async (path: string) => (await call('GET', path)).json();

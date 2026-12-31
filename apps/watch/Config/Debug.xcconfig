@@ -1,0 +1,6 @@
+#include "Shared.xcconfig"
+// `//` would start a comment, so an address is written with an empty $() in between.
+MOMO_APP_SERVER = http:/$()/localhost:4870
+// Written by `expo prebuild` (MOMO-US-609), so that both apps have one server, version and build number. Without it this
+// is a watch app built on its own.
+#include? "../../mobile/ios/Watch.xcconfig"
