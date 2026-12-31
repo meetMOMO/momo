@@ -106,10 +106,10 @@ export async function deviceLab(
     await Promise.allSettled(running);
   });
 
-  async function account() {
+  async function account(region?: string) {
     const name = `d${randomUUID().slice(0, 12)}`;
     const password = randomUUID();
-    await createAccount(db, name, password);
+    await createAccount(db, name, password, region);
     const user = `local:${name}`;
     let cookie = '';
     const request = (path: string, method = 'GET', body?: object) =>

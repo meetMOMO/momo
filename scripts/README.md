@@ -284,7 +284,7 @@ docker load -i momo-server-<版本>.tar.gz
 
 1. 在 `.env` 里填 `MOMO_SERVER_COUNTRY`（服务器在哪个国家，例如 `CN`）和 `MOMO_SUPPORT_REGION`（服务器自己的区域）。
 2. 运行 `./momo.sh secrets`，生成 `MOMO_PROVIDER_KEY`。**把它抄到别处保管。** 丢了或换了，后台里的供应商密钥都要重新填。
-3. 要用百炼、MiniMax、OpenAI 以外的公司，把域名写进 `MOMO_PROVIDER_HOSTS`。用户的话会发到这些地方，只写核对过的。
+3. 要用百炼、MiniMax、OpenAI 以外的公司，把域名写进 `MOMO_PROVIDER_HOSTS`。用户的话会发到这些地方，只写核对过的。域名指向内网地址时不会发，自己内网里的模型填在 `.env` 里。
 4. 运行 `./momo.sh deploy <现在的版本>`，再用 `./momo.sh operator add <账号名> ops` 开运维账号。
 
 **之后在后台的「区域和供应商」里配：**

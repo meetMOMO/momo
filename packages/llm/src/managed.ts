@@ -1,6 +1,6 @@
 import { bailianSpeech } from './bailian.js';
 import { chatCompletionsProvider } from './chat-completions.js';
-import { endpointProblem, serviceAt } from './endpoint.js';
+import { endpointProblem, outsideOnly, serviceAt } from './endpoint.js';
 import { minimaxSpeech } from './minimax.js';
 import { modelLabel, type Failure, type Provider } from './provider.js';
 import type { ExternalSpeech } from './speech.js';
@@ -75,20 +75,14 @@ export function mount(
   apiKey: string,
   failed?: (failure: Failure) => void
 ): Mounted {
-  if (step === 'reply') return { reply: chatCompletionsProvider({ baseUrl, apiKey, model, failed }) };
-  if (step === 'hearing') return { hearing: chatTranscription({ baseUrl, apiKey, model, failed }) };
+  const service = { baseUrl, apiKey, send: outsideOnly, failed };
+  if (step === 'reply') return { reply: chatCompletionsProvider({ ...service, model }) };
+  if (step === 'hearing') return { hearing: chatTranscription({ ...service, model }) };
   return {
     speech:
       adapter === 'minimax'
-        ? minimaxSpeech({
-            baseUrl,
-            apiKey,
-            model,
-            voices: [voices![0]!, voices![1]!],
-            dailyCharacters: daily,
-            failed
-          })
-        : bailianSpeech({ baseUrl, apiKey, dailyCharacters: daily, failed })
+        ? minimaxSpeech({ ...service, model, voices: [voices![0]!, voices![1]!], dailyCharacters: daily })
+        : bailianSpeech({ ...service, dailyCharacters: daily })
   };
 }
 
