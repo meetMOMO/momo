@@ -142,7 +142,7 @@ test('609.8 · 手表 App 不在里面，或者编号、版本、构建号、服
     [{ NSAppTransportSecurity: { NSAllowsLocalNetworking: true } }, '不加密']
   ])
     assert.ok(found(change).includes(part), `没有报出：${part}`);
-  const { 'Payload/Momo.app/Watch/MomoWatch.app/PrivacyInfo.xcprivacy': _, ...unsaid } = files;
+  const unsaid = Object.fromEntries(Object.entries(files).filter(([name]) => !name.endsWith('.xcprivacy')));
   assert.match(found({}, { files: unsaid }), /隐私清单/);
   const bare = {
     files: { 'Payload/Momo.app/EXConstants.bundle/app.config': config({ extra: { server, watch: false } }) }
