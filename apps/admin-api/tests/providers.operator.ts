@@ -11,6 +11,9 @@ import { chatCompletionsProvider } from '@meetmomo/momo-llm';
 import { publicHalf, unlock } from '@meetmomo/momo-probe/secret';
 import { createAccount } from '../../api/dist/chat/local-account.js';
 import { places } from '../../api/dist/chat/places.js';
+import { noticeTexts } from '../../api/dist/voice/notices.js';
+import { deviceLab, recordings } from '../../api/tests/device-lab.ts';
+import { PhoneCall } from '../../api/tests/phone-call.ts';
 import { audit, browser, newName, operator, rows, say, setSwitch, site, until } from './harness.ts';
 
 // MOMO-US-414、511、512、214 · 运维在后台按区域配供应商，一台服务器。对方都是本机的假服务，密钥都是编的。
@@ -418,6 +421,53 @@ test('414.5 · 对方把请求转到别处：不跟过去，用户看到固定�
   assert.deepEqual([read.status, heard.status], [503, 503]);
   assert.ok(first.got.length >= 3);
   assert.equal(other.state.connections, 0);
+});
+
+test('414.6 · 求助电话和服务器自己的不同：打电话、绑定和已绑的设备都拒绝，说明现在用不了，什么都不念', async t => {
+  const { ok, region } = await setup(t, [await company(t, '自己')]);
+  const line = { region: 'CN', phone: '12356' };
+  // 服务器录好了自己的求助提示，所以没拦住时是有东西可念的。
+  const { folder } = await recordings(t, noticeTexts('CN', line, false));
+  const { origin, account, plug } = await deviceLab(t, {
+    notices: folder,
+    trial: false,
+    prepare(engine) {
+      engine.support = { region: 'CN', line };
+      engine.places = places(engine.db, engine, { hosts: [], home: 'CN' });
+    }
+  });
+  const [home, abroad] = [await account('CN'), await account('SG')];
+  // 后台还没设区域的时候绑的。
+  const { device } = await abroad.linked();
+  await ok('/regions', region('CN'));
+  await ok('/regions', region('SG', { phone: '1767' }));
+
+  const look = async ({ request, bind, phone }: typeof home) => {
+    const call = new PhoneCall(origin, (await phone()).headers);
+    const answer = await call.start();
+    const ticket = await request('/devices/tickets', 'POST', { name: '书房', receiver: 'momo', understood: true });
+    const linked = await bind((await plug().check()).activation!.code);
+    const { address, devices } = await (await request('/devices')).json();
+    return {
+      call: answer.error ?? answer.type,
+      sounds: call.sound.length,
+      ticket: ticket.status,
+      linked: linked.status,
+      address: !!address,
+      devices: devices.length
+    };
+  };
+  const refused = { call: 'recording_unavailable', sounds: 0, ticket: 503, linked: 503, address: false, devices: 1 };
+  assert.deepEqual(await look(abroad), refused);
+  assert.deepEqual(await look(home), { ...refused, call: 'ready', ticket: 201, linked: 201, address: true });
+
+  await device.connect();
+  assert.equal((await device.gone()).reason, 'recording_unavailable');
+  assert.deepEqual(
+    device.said.map(({ type, message }) => message ?? type),
+    ['hello', '现在不能用语音，请在手机或网页上打字']
+  );
+  assert.equal(device.sound.length, 0);
 });
 
 test('512 · 已经在等的消息由原来那家答完', async t => {
