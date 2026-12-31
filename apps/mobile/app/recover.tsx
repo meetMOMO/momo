@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import { Stack, useRouter } from 'expo-router';
 import { useState } from 'react';
 import type { RecoveryCode } from '@meetmomo/momo-contract';
 import { client } from '../src/app.ts';
@@ -35,7 +35,13 @@ export default function Recover() {
       setFresh((await client.open<RecoveryCode>('POST', '/recover', { user: user.trim(), code, next })).code)
     );
   };
-  if (fresh) return <CodeCard code={fresh} done={router.back} />;
+  if (fresh)
+    return (
+      <>
+        <Stack.Screen options={{ headerBackVisible: false, gestureEnabled: false }} />
+        <CodeCard code={fresh} done={router.back} />
+      </>
+    );
   const hidden = { secureTextEntry: true, autoCapitalize: 'none', maxLength: 128 } as const;
   return (
     <Page>

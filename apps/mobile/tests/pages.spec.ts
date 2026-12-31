@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Failure } from '../src/client.ts';
 import { show } from './page.ts';
 
-// What single pages do by themselves (MOMO-US-611, 612). The phone and the server are stand-ins.
+// What single pages do by themselves (MOMO-US-509, 611, 612). The phone and the server are stand-ins.
 const phone = vi.hoisted(() => ({
   spoken: [] as string[],
   back: [] as (() => boolean)[],
@@ -56,6 +56,9 @@ vi.mock('../src/app.ts', () => ({
 }));
 const { Stack } = await import('expo-router');
 const { default: Chat } = await import('../app/chat/[id].tsx');
+const { default: Recover } = await import('../app/recover.tsx');
+const { CodeCard } = await import('../src/recovery.tsx');
+const { Button, Field } = await import('../src/ui.tsx');
 
 let page: ReturnType<typeof show>;
 beforeEach(() => {
@@ -136,4 +139,23 @@ test('611.6 · 打开会话时不念以前的回复，之后来的念一遍', as
   reply('又一条');
   await vi.advanceTimersByTimeAsync(1000);
   expect(phone.spoken).toEqual(['新的', '又一条']);
+});
+
+test('509.2 · 用恢复码设了新口令，新恢复码还没保存时，返回按钮、滑动和安卓的返回键都不会关掉它', async () => {
+  phone.open = async () => ({ code: 'ABCD-EFGH' });
+  page = show(Recover);
+  expect(options()).toEqual({});
+  const [user, code, next, again] = page.all(Field).map(({ props }) => props.onChangeText);
+  user('xiaoyu');
+  code('OLD1-OLD2');
+  next('secret-two');
+  again('secret-two');
+  page.all(Button)[0]!.props.onPress();
+  await vi.waitFor(() => expect(page.all(CodeCard)[0]?.props.code).toBe('ABCD-EFGH'));
+  expect(options()).toMatchObject({ headerBackVisible: false, gestureEnabled: false });
+  // The card itself, as Android asks it.
+  const card = show(() => CodeCard(page.all(CodeCard)[0]!.props));
+  expect(phone.back.map(back => back())).toEqual([true]);
+  card.close();
+  expect(phone.back).toEqual([]);
 });
