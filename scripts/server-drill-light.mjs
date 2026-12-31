@@ -1,11 +1,12 @@
 // Backups and restoring on a server, without building images: momo.sh, PostgreSQL, the proxy and the programs are real, but
 // the programs run from this checkout in plain Node containers. Build them first (`pnpm build`). Takes minutes, and more on a busy machine.
-//   node scripts/server-drill-light.mjs
+//   node scripts/server-drill-light.mjs [renew]      with `renew` only what replaces leaked secrets (MOMO-US-413)
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { backupDrill, program, standIns } from './server-drill-backup.mjs';
+import { renewDrill } from './server-drill-renew.mjs';
 import { fakeDigest } from './fake-chat.mjs';
 import { change, cleanUp, domain, layOut, place, step, tag, works } from './server-drill-tools.mjs';
 import { root } from './workspace.mjs';
@@ -85,7 +86,8 @@ exec '${real}' "$@"
   works('secrets');
   step('部署');
   assert.match(works('deploy', version).stdout, /正在运行/);
-  await backupDrill({ version });
+  if (process.argv[2] !== 'renew') await backupDrill({ version });
+  await renewDrill({ version });
   failed = false;
   console.log('通过');
 } finally {
