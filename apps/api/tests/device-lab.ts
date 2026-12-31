@@ -34,7 +34,9 @@ export async function deviceLab(
     trial = true,
     resumeMs = undefined as number | undefined,
     notices = undefined as string | undefined,
-    prepare = undefined as ((engine: Engine) => void) | undefined
+    prepare = undefined as ((engine: Engine) => void) | undefined,
+    // What only a server has: signup, and Sign in with Apple (MOMO-US-615).
+    server: hosted = undefined as Extract<LoginConfig, { local: true }>['server']
   } = {}
 ) {
   const { db, provider } = await fixture(t);
@@ -89,7 +91,7 @@ export async function deviceLab(
   await room.prepare();
   const rest = restTimer(engine, shelf);
   app.route('/', deviceRoutes(engine, room, desk, rest));
-  const chat = chatRoutes(engine, { local: true, key }, run, room);
+  const chat = chatRoutes(engine, { local: true, key, server: hosted }, run, room);
   app.route('/api/local', chat);
   const minimum = new Map<string, string>();
   const least = async (platform: string) => minimum.get(platform);

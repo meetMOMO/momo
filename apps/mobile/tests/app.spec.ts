@@ -1,4 +1,5 @@
 import { beforeEach, expect, test, vi } from 'vitest';
+import { signupNoticeVersion } from '@meetmomo/momo-contract';
 import { appCopy } from '../src/copy.ts';
 
 // MOMO-US-611 AC 5, 7 and 604 AC 5: whose things stay on the phone. The phone's own storage and network are stand-ins.
@@ -9,7 +10,7 @@ const phone = vi.hoisted(() => ({
   answer: (() => Response.json({})) as (path: string, body?: any) => Response
 }));
 vi.mock('expo-constants', () => ({
-  default: { expoConfig: { version: '1.0.0', extra: { server: 'https://momo.test' } } }
+  default: { expoConfig: { version: '1.0.0', extra: { server: 'https://momo.test', apple: true } } }
 }));
 vi.mock('expo-crypto', () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock('expo-file-system', () => ({
@@ -54,9 +55,9 @@ vi.mock('../modules/voice/index.ts', () => ({ voice: { phone: 'iPhone18,1' } }))
 
 const later = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
 const server = (path: string, body?: any) => {
-  if (path === '/login')
+  if (['/login', '/register', '/login/apple', '/register/apple'].includes(path))
     return Response.json({
-      user: body.user,
+      user: body.user ?? 'local:apple-abcdefghjk',
       access: 'access',
       accessExpires: later(15),
       refresh: 'refresh',
@@ -206,4 +207,95 @@ test('509.1 · 第一次登录显示恢复码，手机上不保存；已经有�
   await app.signIn('xiaoyu', 'secret-one', '手机');
   expect(app.current()).toMatchObject({ stage: 'signed_in' });
   expect(app.current().recoveryCode).toBeUndefined();
+});
+
+const vouched = { token: 'signed.by.apple', nonce: 'n'.repeat(64), at: 1 };
+const no = (error: string, status = 403) => Response.json({ error, retry: false }, { status });
+const state = (change = {}) =>
+  Response.json({ open: true, notice: signupNoticeVersion, anyone: true, apple: true, ...change });
+
+test('615.1 · 手机上注册：带上同意的说明版本，注册完就登录，拿到恢复码', async () => {
+  const app = await start();
+  const sent: any[] = [];
+  phone.answer = (path, body) => {
+    sent.push([path, body]);
+    return path === '/recovery-code' ? Response.json({ code: 'AAAA-BBBB' }, { status: 201 }) : server(path, body);
+  };
+  await app.signUp('xiaoyu', 'secret-one', undefined, '手机');
+  expect(sent[0]).toEqual([
+    '/register',
+    expect.objectContaining({ user: 'xiaoyu', password: 'secret-one', notice: signupNoticeVersion, agreed: true })
+  ]);
+  expect(sent[0][1]).not.toHaveProperty('invitation');
+  expect(app.current()).toMatchObject({ stage: 'signed_in', recoveryCode: 'AAAA-BBBB' });
+});
+
+test('615.1 · 注册成功但答复丢了：再点一次就用刚设的口令登录，不会说名字被人用了', async () => {
+  const app = await start();
+  phone.answer = path => {
+    if (path === '/register') throw new TypeError('Network request failed');
+    return no('busy', 503);
+  };
+  await expect(app.signUp('xiaoyu', 'secret-one', undefined, '手机')).rejects.toMatchObject({ code: 'offline' });
+  phone.answer = (path, body) => (path === '/register' ? no('name_taken', 409) : server(path, body));
+  // A name that was simply taken stays taken.
+  await expect(app.signUp('laowang', 'secret-one', undefined, '手机')).rejects.toMatchObject({ code: 'name_taken' });
+  await app.signUp('xiaoyu', 'secret-one', undefined, '手机');
+  expect(app.current().stage).toBe('signed_in');
+});
+
+test('615.3 · 没注册过的 Apple 账户先去看说明，注册关着就直接说；登录后不要恢复码', async () => {
+  const app = await start();
+  const asked: string[] = [];
+  phone.answer = (path, body) => {
+    asked.push(path);
+    if (path === '/register') return state({ open: false });
+    return path === '/login/apple' ? no('signup_needed') : server(path, body);
+  };
+  await app.askSignup();
+  expect(app.signupOffered(app.current())).toBe('closed');
+  await expect(app.signInWithApple(vouched, '手机')).rejects.toMatchObject({ code: 'signup_needed' });
+  phone.answer = (path, body) => {
+    asked.push(path);
+    if (path === '/register') return state();
+    return path === '/login/apple' ? no('signup_needed') : server(path, body);
+  };
+  await app.askSignup();
+  expect(await app.signInWithApple(vouched, '手机')).toBe(false);
+  expect(app.current()).toMatchObject({ stage: 'signed_out', vouched });
+  // It is a login as good as a password while it lasts, so it is not written down.
+  expect(JSON.stringify([...phone.kept])).not.toContain('signed.by.apple');
+  await app.signUpWithApple(vouched, undefined, '手机');
+  expect(app.current()).toMatchObject({ stage: 'signed_in', vouched: undefined, recoveryCode: undefined });
+  expect(asked).not.toContain('/recovery-code');
+});
+
+test('615.4 · 说明比 App 新就请人更新；旧服务器没有注册；一时连不上时保持原样', async () => {
+  const app = await start();
+  const offered = async (answer: () => Response) => {
+    phone.answer = answer;
+    await app.askSignup();
+    return app.signupOffered(app.current());
+  };
+  expect(await offered(() => state())).toBe('open');
+  expect(await offered(() => state({ notice: '2099-01-01' }))).toBe('outdated');
+  expect(
+    await offered(() => {
+      throw new TypeError('Network request failed');
+    })
+  ).toBe('outdated');
+  expect(await offered(() => no('not_found', 404))).toBe('closed');
+});
+
+test('615.6 · 没有口令的账号看不到口令和恢复码；旧服务器没说就照旧显示', async () => {
+  const app = await start();
+  await app.signIn('xiaoyu', 'secret-one', '手机');
+  const seen = async (signIn?: string[]) => {
+    phone.answer = () => Response.json({ user: 'xiaoyu', conversations: [], ...(signIn && { signIn }) });
+    await app.reloadAccount();
+    return [app.hasPassword(app.current()), app.usesApple(app.current())];
+  };
+  expect(await seen()).toEqual([true, false]);
+  expect(await seen(['password'])).toEqual([true, false]);
+  expect(await seen(['apple'])).toEqual([false, true]);
 });

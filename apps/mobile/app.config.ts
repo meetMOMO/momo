@@ -1,4 +1,5 @@
 import type { ExpoConfig } from 'expo/config';
+import { withEntitlementsPlist } from 'expo/config-plugins';
 import pack from './package.json';
 
 // Everything about the two apps that is not code (MOMO-US-611, 612, 614). `expo prebuild` writes the native projects from
@@ -19,6 +20,9 @@ if (
 // Goes up with every build that is handed out. The phone refuses to go back to a lower one.
 const build = Number(process.env.MOMO_APP_BUILD ?? 1);
 if (!Number.isSafeInteger(build) || build < 1) throw new Error('MOMO_APP_BUILD 要填从 1 开始的整数');
+// Sign in with Apple (MOMO-US-615) needs a paid developer account. Without one Xcode refuses to sign the app, for a
+// simulator too. A build to hand out has it unless told otherwise: whoever signed up with Apple has no other way in.
+const apple = process.env.MOMO_APP_APPLE ? process.env.MOMO_APP_APPLE === '1' : release;
 
 const microphone = '和 Momo 通话时用麦克风听你说话。只在通话时使用，挂断就停。';
 
@@ -31,7 +35,7 @@ const config: ExpoConfig = {
   userInterfaceStyle: 'automatic',
   icon: './assets/icon.png',
   platforms: ['ios', 'android'],
-  extra: { server },
+  extra: { server, apple },
   // Updates come as a new version of the app only. Nothing is loaded from anywhere else.
   updates: { enabled: false },
   ios: {
@@ -39,6 +43,7 @@ const config: ExpoConfig = {
     bundleIdentifier: 'com.meetmomo.momo',
     buildNumber: String(build),
     supportsTablet: false,
+    usesAppleSignIn: apple,
     infoPlist: {
       NSMicrophoneUsageDescription: microphone,
       UIBackgroundModes: ['audio'],
@@ -98,4 +103,10 @@ const config: ExpoConfig = {
   ],
   experiments: { typedRoutes: true, reactCompiler: false }
 };
-export default config;
+// The package asks for the permission by being there, whatever is said above.
+const withoutApple = (config: ExpoConfig) =>
+  withEntitlementsPlist(config, change => {
+    delete change.modResults['com.apple.developer.applesignin'];
+    return change;
+  });
+export default apple ? config : withoutApple(config);

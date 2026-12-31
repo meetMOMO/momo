@@ -9,6 +9,7 @@ export default function Deleted() {
     <Page bare>
       <Words kind="title">{own.deleted.title}</Words>
       <Words>{own.deleted.text}</Words>
+      {receipt?.apple === 'by_hand' && <Words>{own.apple.byHand}</Words>}
       {receipt && <Progress receipt={receipt} />}
       <Button kind="plain" label={own.deleted.again} onPress={() => void forgetReceipt()} />
     </Page>

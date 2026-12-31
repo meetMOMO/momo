@@ -16,7 +16,8 @@ import type {
   TraitRecord
 } from '@meetmomo/momo-contract';
 import { describeUnderstanding } from '@meetmomo/momo-wording';
-import { client, erased, type Receipt } from '../../src/app.ts';
+import { client, erased, useApp, usesApple, withApple, type Receipt } from '../../src/app.ts';
+import { askApple } from '../../src/apple.ts';
 import { Choices } from '../../src/choices.tsx';
 import { Failure } from '../../src/client.ts';
 import { Progress } from '../../src/progress.tsx';
@@ -72,6 +73,11 @@ export default function Memory() {
   const [plan, setPlan] = useState<DeletionPlan>();
   const [receipt, setReceipt] = useState<Receipt>();
   const [exporting, setExporting] = useState(false);
+  // Deleting everything also ends what Apple keeps, which only Apple's own sheet can allow (MOMO-US-615). Closing it
+  // deletes nothing: whoever does that may have changed their mind. After it there is a way without Apple.
+  const app = useApp();
+  const asksApple = withApple && usesApple(app);
+  const [unconfirmed, setUnconfirmed] = useState(false);
   // Proposals come a little after a conversation, so the page looks again while it is open.
   useInFront(
     useCallback(() => {
@@ -116,12 +122,23 @@ export default function Memory() {
     preview('all');
   }, [preview]);
 
-  const confirm = ({ key, revision, extras, item }: DeletionPlan) =>
+  const confirm = ({ key, revision, extras, item }: DeletionPlan, alone = false) =>
     void run(async () => {
+      let appleCode: string | undefined;
+      if (key === 'all' && asksApple && !alone) {
+        appleCode = (await askApple().catch(() => undefined))?.code;
+        if (!appleCode) return setUnconfirmed(true);
+      }
       // Afterwards nobody is logged in any more.
       const user = (await client.user())!;
       const result = {
-        ...(await client.call<DeletionReceipt>('POST', '/deletions', { key, revision, extras, ...(item && { item }) })),
+        ...(await client.call<DeletionReceipt>('POST', '/deletions', {
+          key,
+          revision,
+          extras,
+          ...(item && { item }),
+          ...(appleCode && { appleCode })
+        })),
         user
       };
       if (key === 'all') return erased(result);
@@ -143,7 +160,17 @@ export default function Memory() {
     return (
       <Page>
         <Stack.Screen options={{ title: text.manageData }} />
-        <Deletion plan={plan} busy={busy} preview={preview} cancel={() => setPlan(undefined)} confirm={confirm} />
+        <Deletion
+          plan={plan}
+          busy={busy}
+          preview={preview}
+          cancel={() => {
+            setPlan(undefined);
+            setUnconfirmed(false);
+          }}
+          confirm={confirm}
+          apple={plan.key !== 'all' || !asksApple ? undefined : unconfirmed ? 'unconfirmed' : 'ask'}
+        />
         <Problem error={problem} />
       </Page>
     );
@@ -605,13 +632,15 @@ function Deletion({
   busy,
   preview,
   cancel,
-  confirm
+  confirm,
+  apple
 }: {
   plan: DeletionPlan;
   busy: boolean;
   preview: Preview;
   cancel: () => void;
-  confirm: (plan: DeletionPlan) => void;
+  confirm: (plan: DeletionPlan, alone?: boolean) => void;
+  apple?: 'ask' | 'unconfirmed';
 }) {
   const all = plan.key === 'all';
   return (
@@ -632,8 +661,12 @@ function Deletion({
           }
         />
       ))}
+      {apple && <Words kind={apple === 'ask' ? 'body' : 'danger'}>{own.apple.deletion[apple]}</Words>}
       <Button kind="plain" label={text.cancel} disabled={busy} onPress={cancel} />
       <Button kind="danger" label={text.confirmDeletion} busy={busy} onPress={() => confirm(plan)} />
+      {apple === 'unconfirmed' && (
+        <Button kind="danger" label={own.apple.deletion.without} busy={busy} onPress={() => confirm(plan, true)} />
+      )}
     </>
   );
 }

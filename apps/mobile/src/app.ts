@@ -5,8 +5,17 @@ import { fetch as streamingFetch } from 'expo/fetch';
 import * as SecureStore from 'expo-secure-store';
 import { useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
-import type { AppTokens, Conversations, DeletionReceipt, NoticeState, RecoveryCode } from '@meetmomo/momo-contract';
+import {
+  signupNoticeVersion,
+  type AppTokens,
+  type Conversations,
+  type DeletionReceipt,
+  type NoticeState,
+  type RecoveryCode,
+  type SignupState
+} from '@meetmomo/momo-contract';
 import { check, touch, type Draft, type RestRecord } from '@meetmomo/momo-wording';
+import type { Vouched } from './apple.ts';
 import { apiClient, Failure, type Fetch } from './client.ts';
 import type { DraftBox } from './conversation.ts';
 import { crashReport } from './crash.ts';
@@ -16,10 +25,12 @@ import { voice } from '../modules/voice/index.ts';
 if (!globalThis.crypto?.randomUUID)
   Object.defineProperty(globalThis, 'crypto', { value: { randomUUID: Crypto.randomUUID }, configurable: true });
 
-const extra = Constants.expoConfig!.extra as { server: string };
+const extra = Constants.expoConfig!.extra as { server: string; apple?: boolean };
 export const version = Constants.expoConfig!.version!;
 const platform = Platform.OS === 'ios' ? 'ios' : 'android';
 export { platform };
+// Whether this build may ask Apple who somebody is (MOMO-US-615).
+export const withApple = platform === 'ios' && !!extra.apple;
 
 // Everything kept here is in the system's safe storage, does not move to another phone and is in no backup. Readable
 // after the first unlock, because a call goes on while the phone is locked.
@@ -43,6 +54,10 @@ type State = {
   account?: Conversations;
   // Whether staff can read along at the moment (MOMO-US-503). Unknown until the server has said so.
   staff?: boolean;
+  // Who may sign up, and how (MOMO-US-615). Unknown until the server has said so.
+  signup?: SignupState;
+  // Apple vouches for somebody who has no account yet. Kept only until they have signed up or gone back.
+  vouched?: Vouched;
   // Given out after a first login and shown this once (MOMO-US-509). It is never stored here.
   recoveryCode?: string;
   last?: string;
@@ -161,6 +176,17 @@ export async function askNotice() {
     )
   });
 }
+export async function askSignup() {
+  // Without an answer the page offers what it knew before. An older server has no signup for phones.
+  const signup = await client.open<SignupState>('GET', '/register').catch((error: unknown) => {
+    if (error instanceof Failure && error.retry) return state.signup;
+    return undefined;
+  });
+  set({ signup });
+}
+// The app shows the notice it was built with. Once the server has a newer one, only a newer app can sign anybody up.
+export const signupOffered = ({ signup }: State) =>
+  !signup?.open ? 'closed' : signup.notice === signupNoticeVersion ? 'open' : 'outdated';
 export async function open() {
   void askNotice();
   await freshInstall().catch(() => {});
@@ -172,26 +198,69 @@ export async function open() {
   }
   set({ stage: receipt ? 'deleted' : 'signed_out', receipt });
 }
-export async function signIn(user: string, password: string, clientName: string) {
+type Way = Parameters<typeof client.enter>[0];
+async function enter(way: Way, body: object, clientName: string) {
   const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
-  const name = await client.login({ user, password, clientName, timezone: timeZone });
+  const name = await client.enter(way, { ...body, clientName, timezone: timeZone });
   // Someone else's drafts are none of this account's business.
   await writing.catch(() => {});
   const same = (state.account?.user ?? (await kept()).user) === name;
   if (!same) await save('drafts', undefined);
-  // Everyone has a code already, except after a first login. Without an answer the next login asks again.
-  const recoveryCode = await client
-    .call<RecoveryCode>('POST', '/recovery-code', {})
-    .then(({ code }) => code)
-    .catch(() => undefined);
+  // Everyone has a code already, except after a first login. Without an answer the next login asks again. A code stands in
+  // for a password, and with Apple there is none.
+  const recoveryCode = way.endsWith('/apple')
+    ? undefined
+    : await client
+        .call<RecoveryCode>('POST', '/recovery-code', {})
+        .then(({ code }) => code)
+        .catch(() => undefined);
   set({
     stage: 'signed_in',
     expired: false,
     account: undefined,
     last: same ? state.last : undefined,
-    recoveryCode
+    recoveryCode,
+    vouched: undefined
   });
 }
+export const signIn = (user: string, password: string, clientName: string) =>
+  enter('/login', { user, password }, clientName);
+// `false`: Apple vouches for them, but they have no account yet. The signup page goes on from there.
+export async function signInWithApple({ token, nonce, at }: Vouched, clientName: string) {
+  try {
+    await enter('/login/apple', { token, nonce }, clientName);
+    return true;
+  } catch (error) {
+    if (!(error instanceof Failure) || error.code !== 'signup_needed' || signupOffered(state) === 'closed') throw error;
+    set({ vouched: { token, nonce, at } });
+    return false;
+  }
+}
+export const forgetVouched = () => set({ vouched: undefined });
+
+// What an invitation asks for on top (MOMO-US-404).
+export type Invited = { invitation: string; birthDate: string; contact: { name: string; phone: string } };
+const agreement = { notice: signupNoticeVersion, agreed: true };
+// The name whose signup got no answer. It may have worked all the same.
+let unanswered: string | undefined;
+export async function signUp(user: string, password: string, invited: Invited | undefined, clientName: string) {
+  try {
+    await enter('/register', { user, password, ...invited, ...agreement }, clientName);
+  } catch (error) {
+    if (!(error instanceof Failure)) throw error;
+    if (error.code === 'name_taken' && unanswered === user)
+      return enter('/login', { user, password }, clientName).catch(() => {
+        throw error;
+      });
+    unanswered = error.code === 'offline' ? user : unanswered;
+    throw error;
+  }
+}
+export const signUpWithApple = ({ token, nonce }: Vouched, invited: Invited | undefined, clientName: string) =>
+  enter('/register/apple', { token, nonce, ...invited, ...agreement }, clientName);
+// An account that came with Apple has no password, so there is nothing to change and no code to keep.
+export const hasPassword = ({ account }: State) => account?.signIn?.includes('password') ?? true;
+export const usesApple = ({ account }: State) => !!account?.signIn?.includes('apple');
 export const codeKept = () => set({ recoveryCode: undefined });
 export async function signOut() {
   await client.logout();

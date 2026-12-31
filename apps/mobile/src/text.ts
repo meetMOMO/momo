@@ -26,7 +26,8 @@ export const own: AppCopy = appCopy[language];
 export const account = onServer(accountWording)[language];
 export const protection = onServer(protectionWording)[language];
 export const access = accessCopy[language];
-export const agreement = signupCopy[language].notice;
+export const signup = signupCopy[language];
+export const agreement = signup.notice;
 // The line that is always there follows who can read along (MOMO-US-503).
 export const noticeFor = (staff?: boolean) => (staff === undefined ? protection.notice : watchNotice(language, staff));
 export const onboarding = onboardingText(onServer(onboardingWording)[language], true);
@@ -41,6 +42,7 @@ export const ui = (key: UiKey, values: Record<string, string | number> = {}) => 
 
 // Every code has its own sentence that says what to do. One this app does not know yet goes by `retry`.
 export const failed = ({ code, retry }: Failure) =>
-  own.failures[code as keyof AppCopy['failures']] ?? (retry ? own.failures.busy : own.failures.refused);
+  (({ ...own.failures, ...own.apple.failures }) as Record<string, string>)[code] ??
+  (retry ? own.failures.busy : own.failures.refused);
 export const when = (time: string) =>
   new Date(time).toLocaleString(language, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });

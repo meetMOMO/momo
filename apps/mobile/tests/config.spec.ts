@@ -7,7 +7,8 @@ afterEach(() => {
 });
 const build = async (env: Record<string, string>) => {
   vi.resetModules();
-  for (const name of ['MOMO_APP_RELEASE', 'MOMO_APP_SERVER', 'MOMO_APP_BUILD']) vi.stubEnv(name, env[name]);
+  for (const name of ['MOMO_APP_RELEASE', 'MOMO_APP_SERVER', 'MOMO_APP_BUILD', 'MOMO_APP_APPLE'])
+    vi.stubEnv(name, env[name]);
   return (await import('../app.config')).default;
 };
 
@@ -39,4 +40,19 @@ test('614 · 发出去的版本只能连写明的 https 服务器', async () => 
 
 test('614 · 开发版看名字就知道，不会和正式版弄混', async () => {
   expect((await build({})).name).toBe('Momo 开发版');
+});
+
+test('615.9 · 发出去的版本默认能通过 Apple 登录，开发版默认不带，都能单独改', async () => {
+  const handedOut = { MOMO_APP_RELEASE: '1', MOMO_APP_SERVER: 'https://momo.example.com' };
+  for (const [env, on] of [
+    [handedOut, true],
+    [{ ...handedOut, MOMO_APP_APPLE: '0' }, false],
+    [{}, false],
+    [{ MOMO_APP_APPLE: '1' }, true]
+  ] as const) {
+    const app = await build(env);
+    expect([app.extra?.apple, app.ios?.usesAppleSignIn], JSON.stringify(env)).toEqual([on, on]);
+    // Otherwise the package asks for the permission by itself, and Xcode refuses to sign without a paid account.
+    expect('mods' in app, JSON.stringify(env)).toBe(!on);
+  }
 });

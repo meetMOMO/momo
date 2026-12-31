@@ -4,7 +4,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { AppState, useColorScheme, View } from 'react-native';
-import { active, askNotice, codeKept, noteCrash, open, platform, rested, useApp } from '../src/app.ts';
+import { active, askNotice, codeKept, hasPassword, noteCrash, open, platform, rested, useApp } from '../src/app.ts';
 import { access, fill, own, protection } from '../src/text.ts';
 import { Boundary, Broken } from '../src/boundary.tsx';
 import { CodeCard } from '../src/recovery.tsx';
@@ -20,7 +20,8 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 
 // The way in (MOMO-US-611): which pages there are depends on whether someone is logged in.
 export default function Layout() {
-  const { stage, rest, recoveryCode } = useApp();
+  const app = useApp();
+  const { stage, rest, recoveryCode } = app;
   const colors = useColors();
   const scheme = useColorScheme();
   useEffect(() => {
@@ -70,6 +71,7 @@ export default function Layout() {
       >
         <Stack.Protected guard={stage === 'signed_out'}>
           <Stack.Screen name="login" options={{ headerShown: false }} />
+          <Stack.Screen name="signup" />
           <Stack.Screen name="recover" options={{ title: access.recover.title }} />
         </Stack.Protected>
         <Stack.Protected guard={stage === 'deleted'}>
@@ -83,9 +85,11 @@ export default function Layout() {
           <Stack.Screen name="settings/index" />
           <Stack.Screen name="settings/memory" />
           <Stack.Screen name="settings/devices" />
+          <Stack.Screen name="settings/help" />
+        </Stack.Protected>
+        <Stack.Protected guard={stage === 'signed_in' && hasPassword(app)}>
           <Stack.Screen name="settings/password" />
           <Stack.Screen name="settings/recovery" />
-          <Stack.Screen name="settings/help" />
         </Stack.Protected>
       </Stack>
       {rest && stage === 'signed_in' && (

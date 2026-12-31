@@ -49,7 +49,7 @@ async function install(t: TestContext, options = {}) {
       ended: why => ended.push(why)
     });
   const client = start();
-  await client.login({ user: mine.name, password: mine.password, clientName: '测试手机' });
+  await client.enter('/login', { user: mine.name, password: mine.password, clientName: '测试手机' });
   const { id } = await client.call<{ id: string }>('POST', '/conversations');
   const open = (client_ = client) => {
     const conversation = openConversation(client_, id, box);
