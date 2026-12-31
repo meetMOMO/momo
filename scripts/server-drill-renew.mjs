@@ -70,7 +70,8 @@ async function person(name) {
 const recover = async ({ name, code }) =>
   (await call('/api/local/recover', { method: 'POST', body: { user: name, code, next: 'chosen-after-recovery' } }))
     .status;
-const reopen = () => momo('reopen', 'debug').status === 0 || works('reopen');
+// A server that passes the checks for real people opens by itself after a restore.
+const reopen = () => existsSync(join(place, 'state/closed')) && works('reopen', 'debug');
 // Kills the command before one program after another. Each run goes on from what the one before left, until one gets to
 // the end. What its message says to take away is taken away in between.
 async function everyStep(check, ...args) {
