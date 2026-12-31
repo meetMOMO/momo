@@ -159,6 +159,10 @@ voice() {
 # Versions from before the console have none, and a rollback may lead to one of them.
 has_console() { docker run --rm --network none "momo-server:$1" test -f apps/admin-api/dist/index.js </dev/null 2>/dev/null; }
 programs() { if has_console "$1"; then say api worker admin web; else say api worker web; fi; }
+# Nor did the first consoles tell anyone about faults (MOMO-US-412).
+has_watch() { docker run --rm --network none "momo-server:$1" test -f apps/admin-api/dist/watch.js </dev/null 2>/dev/null; }
+# While the page is off on purpose, that is no fault.
+tell_closed() { if [ -f state/closed ]; then touch evidence/closed; else rm -f evidence/closed; fi; }
 # What is missing before a crisis case reaches anyone, according to the running console.
 duty_gaps() {
   dc "$1" exec -T admin node --input-type=module -e '
@@ -274,6 +278,7 @@ start() {
   # The programs run as node and have to be able to read who is on duty, and what was proven (MOMO-US-206).
   mkdir -p evidence
   chmod 755 duty evidence
+  tell_closed
   [ -n "$(setting MOMO_OFFSITE)" ] || rm -f evidence/offsite.json
   for name in duty/oncall.json evidence/409.json evidence/offsite.json evidence/pause.json; do [ ! -f $name ] || chmod 644 $name; done
   tell_backup || true
@@ -416,6 +421,7 @@ rollback() {
   say "$(date -u +%Y-%m-%dT%H:%M:%SZ) rollback $back" >>state/history
   say "正在运行 ${back}。再运行一次 rollback 会回到 ${now}。"
   look "$back"
+  alerts_status "$back"
 }
 
 secrets() {
@@ -453,11 +459,16 @@ pause_alerts() {
   fi
   alerts_status
 }
+# With a version, whether that one is there to send them.
 alerts_status() {
   local until
   until=$(tr -dc 0-9 2>/dev/null <evidence/pause.json || true)
   if [ -z "$(setting MOMO_ADMIN_NOTIFY_URL)" ]; then
     say '故障通知：没有填值班群的地址，不会发'
+  elif [ $# -gt 0 ] && ! has_watch "$1"; then
+    say '故障通知：这个版本不会发'
+  elif [ $# -gt 0 ] && [ -z "$(dc "$1" ps --status running -q admin </dev/null 2>/dev/null)" ]; then
+    say '故障通知：后台没有运行，不会发'
   elif [ "${until:-0}" -gt "$(clock)" ]; then
     say "故障通知：暂停到 $(shown "$until")，到时间自己恢复"
   else
@@ -485,7 +496,7 @@ status() {
   last=$(find backups -name '*.momo' 2>/dev/null | sort | tail -n 1)
   say "最近的备份：${last:-没有}"
   backup_status
-  alerts_status
+  alerts_status "$now"
   say "试听录音：$(find samples -name '*.wav' 2>/dev/null | wc -l | tr -d ' ') 段，在 samples 目录"
   say "磁盘剩余：$(df -h . | awk 'NR == 2 { print $4 }')"
   # From the proxy to the API, the way a visitor's request goes.

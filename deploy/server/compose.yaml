@@ -153,9 +153,10 @@ services:
       MOMO_ADMIN_NOTIFY_KIND: ${MOMO_ADMIN_NOTIFY_KIND:-}
       MOMO_ADMIN_PRICES: ${MOMO_ADMIN_PRICES:-}
       MOMO_ONCALL_PLAN: /duty/oncall.json
-      # What it tells the people on duty about: these two, and what the backup left in here.
+      # What it tells the people on duty about: these three, and what the backup left in here.
       MOMO_ADMIN_WATCH_CHAT: http://api:3000
       MOMO_ADMIN_WATCH_WORKER: http://worker:3000
+      MOMO_ADMIN_WATCH_WEB: http://web:8080
       MOMO_EVIDENCE: /evidence
     volumes: ['./duty:/duty:ro', './evidence:/evidence:ro']
     networks: [data, outside]

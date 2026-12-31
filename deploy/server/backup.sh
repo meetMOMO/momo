@@ -249,10 +249,11 @@ daily() {
   [ -z "$problem" ] || broken offsite "$problem"
   say '复制到服务器外…'
   put "$made" "${made##*/}" || broken offsite "备份做好了，在 ${made}，但没有复制到服务器外。原因在 state/offsite.log"
+  # There is a new one now, even if the old ones stay.
+  save backup-ok "$(clock)"
   say '清掉过期的…'
   expire "$version" || broken expired '备份已经复制，但过期的没有清干净'
   rm -f state/backup-problem state/backup-kind state/register-problem
-  save backup-ok "$(clock)"
   tell_backup
   # The API reads this one, as another user.
   printf '{ "at": "%s" }\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >evidence/offsite.partial
@@ -286,6 +287,8 @@ $problem"
   fi
   sed '/./,$!d' <<<"$lines" | crontab - || fail 'crontab 没有写进去。'
   rm -f state/backup-watched
+  # What failed before is no news on the day it is turned on again.
+  [ "$1" != off ] || rm -f state/backup-kind
   tell_backup
   if [ "$1" = off ]; then
     say '每日备份已停掉。'
@@ -471,6 +474,7 @@ $problems
   rm -f state/closed
   if ! start "$version" >/dev/null 2>&1; then
     save closed "$(shown "$(clock)") 没有开放成功"
+    tell_closed
     dc "$version" stop web </dev/null >/dev/null 2>&1 || true
     explain "$version"
     fail '网页没有起来，原因见上面。改好以后再运行 ./momo.sh reopen。'
