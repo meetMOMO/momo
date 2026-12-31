@@ -26,8 +26,9 @@ const zhYoung =
 const zhNow = /今年|今天|现在|目前/;
 const zhStill = /今年|今天|现在|目前|才|还|仍|刚|只有|只是|仅/;
 
-// “我 17 岁，那年高考” goes on about back then. “我才 13 岁，当时他让我别说” is still about now.
-const zhThen = /^[，,、~～…—–-]+(?:那一?年(?!级)|那时|那会|当年|当时)/;
+// “我 17 岁，那年高考” goes on about years ago. “我 13 岁，当时他让我别说” may have happened yesterday, so it counts: an adult
+// can appeal, a child who is missed cannot.
+const zhThen = /^[，,、~～…—–-]+(?:那一?年(?!级)|当年)/;
 
 // `lasting`: true whatever is said elsewhere, like a year of birth or the wait for 18.
 type Rule = {
