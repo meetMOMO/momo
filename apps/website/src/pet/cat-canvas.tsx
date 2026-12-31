@@ -107,6 +107,8 @@ export function CatCanvas({
       const { cat } = view.current!;
       const free = now.current.state.doing === 'idle';
       const touch = hand.read(seconds, stage.parentElement!.getBoundingClientRect(), free);
+      // A hand on its head wakes it, and not for that moment alone.
+      if (touch.petted) now.current.since = Math.min(now.current.since, 60);
       const { motion, face } = lookOf(now.current.state, now.current.since, touch.petted > 0);
       const waving = waved < helloSeconds && !still.matches && now.current.state.doing === 'idle';
       if (waving) waved += seconds;
@@ -138,7 +140,8 @@ export function CatCanvas({
     const moved = ({ clientX: x, clientY: y, buttons }: MouseEvent) => {
       pointer.current = { x, y, ago: 0 };
       // With a button down it is turned around.
-      if (!buttons) hand.moved(x, y, stage.parentElement!.getBoundingClientRect());
+      if (buttons) hand.away();
+      else hand.moved(x, y, stage.parentElement!.getBoundingClientRect());
     };
     window.addEventListener('mousemove', moved);
     return () => {

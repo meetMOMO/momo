@@ -1,6 +1,8 @@
-import { Bone, SphereGeometry, Vector3 } from 'three';
+import { readFileSync } from 'node:fs';
+import { Bone, type Mesh, type MeshStandardMaterial, SphereGeometry, Texture, Vector3 } from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { Blend } from '../src/pet/blend.ts';
+import { Cat } from '../src/pet/cat.ts';
 import { Hand } from '../src/pet/hand.ts';
 import { Life } from '../src/pet/life.ts';
 import { faces, lookOf } from '../src/pet/moods.ts';
@@ -73,17 +75,20 @@ test('被搬动时尾巴和头落在后面，停下来会晃回原位，卡顿�
     life.bones.forEach(({ quaternion }, i) => quaternion.copy(rest[i]!));
     life.move(seconds, { petted: 0, side: 0, pull: { x, y: 0 } });
   };
+  const head = root.getObjectByName('head')!;
   const home = where();
   step(1 / 30, 0);
   expect(where().distanceTo(home)).toBeLessThan(1e-3);
   for (let i = 0; i < 12; i++) step(1 / 30, 12);
   // To the right, so it trails on the left.
   expect(where().x).toBeLessThan(home.x - 0.1);
+  expect(head.rotation.z).toBeGreaterThan(0.05);
   for (let i = 0; i < 90; i++) step(1 / 30, 0);
   expect(where().distanceTo(home)).toBeLessThan(0.01);
+  expect(head.rotation.z).toBeCloseTo(0, 2);
   for (let i = 0; i < 100; i++) {
     step(0.1, i % 3 ? 900 : -900);
-    expect(where().distanceTo(home)).toBeLessThan(2);
+    expect(where().distanceTo(home)).toBeLessThan(0.45);
   }
 });
 
@@ -99,7 +104,11 @@ test('眨眼没有固定的间隔', () => {
     closed = lids > 0.5;
   }
   expect(shut.length).toBeGreaterThan(15);
-  const gaps = shut.slice(1).map((at, i) => at - shut[i]!);
+  // Without the ones that come twice.
+  const gaps = shut
+    .slice(1)
+    .map((at, i) => at - shut[i]!)
+    .filter(gap => gap > 1);
   expect(Math.max(...gaps) - Math.min(...gaps)).toBeGreaterThan(1);
 });
 
@@ -107,8 +116,12 @@ test('在头上来回抚过才算摸，慢慢摸也算，路过不算，停手�
   const box = { left: 100, top: 100, width: 200, height: 200 };
   const hand = new Hand();
   const across = (from: number, to: number) => {
-    for (let i = 0; i <= 10; i++) hand.moved(from + ((to - from) * i) / 10, 160, box);
+    for (let i = 0; i <= 100; i++) hand.moved(from + ((to - from) * i) / 100, 160, box);
   };
+  // There is no cat yet to be stroked.
+  across(100, 300);
+  across(300, 100);
+  expect(hand.read(1 / 30, box, true).petted).toBe(0);
   across(100, 300);
   expect(hand.read(1 / 30, box, true).petted).toBe(0);
   across(300, 100);
@@ -144,37 +157,96 @@ test('被摸时眯起眼睛，难过的时候不笑开，忙着的时候不分�
     expect(lookOf({ doing }, 5, true)).toEqual(lookOf({ doing }, 5));
 });
 
-test('动作换到一半又换，从当时的姿势接着走，不突跳', () => {
-  const blend = new Blend();
-  blend.to('hold');
-  // The first one is there at once.
-  expect(blend.step(0).get('hold')).toBe(1);
-  let before = new Map(blend.shares);
-  let most = 0;
+test('按住转动猫的那段路不算摸', () => {
+  const box = { left: 100, top: 100, width: 200, height: 200 };
+  const hand = new Hand();
+  hand.read(1 / 30, box, true);
+  for (let x = 300; x > 240; x -= 2) hand.moved(x, 160, box);
+  // Held here, turned, and let go on the other side.
+  hand.away();
+  for (let x = 160; x < 300; x += 2) hand.moved(x, 160, box);
+  expect(hand.read(1 / 30, box, true).petted).toBe(0);
+});
+
+// The real cat with its real motions, but without its coat: there is nothing here to read a picture with.
+async function realCat() {
+  const file = readFileSync(new URL('../src/pet/cat-lite.glb', import.meta.url));
+  const end = 20 + file.readUInt32LE(12);
+  const model = JSON.parse(file.toString('utf8', 20, end));
+  for (const part of ['images', 'textures', 'samplers']) delete model[part];
+  for (const { pbrMetallicRoughness: coat } of model.materials) delete coat?.baseColorTexture;
+  const text = JSON.stringify(model);
+  const head = Buffer.from(text + ' '.repeat((4 - (Buffer.byteLength(text) % 4)) % 4));
+  const sizes = Buffer.from(file.subarray(0, 20));
+  sizes.writeUInt32LE(20 + head.length + file.length - end, 8);
+  sizes.writeUInt32LE(head.length, 12);
+  const whole = new Uint8Array(Buffer.concat([sizes, head, file.subarray(end)]));
+  const parsed = await new GLTFLoader().parseAsync(whole.buffer, '');
+  parsed.scene.traverse(part => {
+    if ((part as Mesh).isMesh) ((part as Mesh).material as MeshStandardMaterial).map = new Texture();
+  });
+  return Reflect.construct(Cat, [parsed]) as Cat;
+}
+
+test('动作换到一半又换，每根骨骼都从当时的姿势接着走，不突跳', { timeout: 60_000 }, async () => {
+  const cat = await realCat();
+  const bones: Bone[] = [];
+  cat.scene.traverse(part => void ((part as Bone).isBone && bones.push(part as Bone)));
+  let before = bones.map(({ quaternion }) => quaternion.clone());
+  // The most that a bone turns from one picture to the next, in degrees.
   const run = (pictures: number) => {
+    let most = 0;
     for (let i = 0; i < pictures; i++) {
-      blend.step(1 / 30);
-      for (const [name, share] of blend.shares) most = Math.max(most, Math.abs(share - (before.get(name) ?? 0)));
-      expect([...blend.shares.values()].reduce((sum, share) => sum + share)).toBeCloseTo(1);
-      before = new Map(blend.shares);
+      cat.update(1 / 30, faces.plain);
+      bones.forEach(({ quaternion }, k) => (most = Math.max(most, quaternion.angleTo(before[k]!) * (180 / Math.PI))));
+      before = bones.map(({ quaternion }) => quaternion.clone());
     }
+    return most;
   };
-  for (const [motion, pictures] of [
-    ['think', 5],
-    ['hold', 4],
-    ['snooze', 9],
-    ['hold', 3],
-    ['cheer', 30]
-  ] as const) {
-    blend.to(motion);
-    run(pictures);
-  }
-  expect(most).toBeLessThan(0.15);
-  expect(blend.shares.get('cheer')).toBe(1);
+  const motions = ['hold', 'hello', 'think', 'cheer', 'snooze'] as const;
+  const jumps: string[] = [];
+  for (const first of motions)
+    for (const second of motions)
+      for (const third of motions) {
+        if (first === second || second === third) continue;
+        cat.play(first);
+        run(45);
+        cat.play(second);
+        const most = [run(5)];
+        cat.play(third);
+        most.push(run(12));
+        if (Math.max(...most) > 35) jumps.push(`${first} ${second} ${third}: ${Math.max(...most).toFixed()}`);
+      }
+  expect(jumps).toEqual([]);
+});
+
+test('爪子松开后爱心就收起来，要求减少动态效果时新姿势一次到位', async () => {
+  const cat = await realCat();
+  const heart = cat.scene.getObjectByName('heart')!;
+  const hips = cat.scene.getObjectByName('hips')!;
+  const run = (pictures: number) => {
+    for (let i = 0; i < pictures; i++) cat.update(1 / 30, faces.plain);
+  };
+  cat.play('hold');
+  run(1);
+  // The first one is there at once.
+  expect(heart.scale.x).toBeGreaterThan(0.9);
+  cat.play('cheer');
+  run(6);
+  expect(heart.scale.x).toBeLessThan(0.05);
+  cat.play('hold');
+  run(30);
+  expect(heart.scale.x).toBeGreaterThan(0.9);
   // It takes its time to lie down.
-  blend.to('snooze');
-  run(20);
-  expect(blend.shares.get('snooze')).toBeLessThan(0.7);
-  // For less motion the new pose is there at once.
-  expect(blend.step(Infinity).get('snooze')).toBe(1);
+  const up = hips.position.z;
+  cat.play('snooze');
+  run(6);
+  const partly = hips.position.z;
+  run(60);
+  const down = hips.position.z;
+  expect((partly - up) / (down - up)).toBeLessThan(0.5);
+  cat.play('hold');
+  cat.update(1 / 30, faces.plain, undefined, undefined, false);
+  expect(hips.position.z).toBeCloseTo(up);
+  expect(heart.scale.x).toBeGreaterThan(0.9);
 });

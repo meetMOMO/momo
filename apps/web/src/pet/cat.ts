@@ -8,6 +8,7 @@ import {
   type Bone,
   type Group,
   type IUniform,
+  MathUtils,
   type Mesh,
   MeshLambertMaterial,
   type MeshStandardMaterial,
@@ -16,15 +17,14 @@ import {
   Quaternion,
   Scene,
   Vector2,
-  Vector3,
   WebGLRenderer
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { Blend, ease } from './blend';
 import type { Touch } from './hand';
 import { Life } from './life';
 import { eyeShapes, type Face, type Motion, type Shape } from './moods';
 import type { Mouth } from './mouth';
+import { Pose } from './pose';
 import { roundOff } from './round-off';
 
 // The cat itself (MOMO-US-608). The two models come from the momo-cat repository, see scripts/pet-models.mjs.
@@ -95,17 +95,13 @@ export class Cat {
   readonly scene: Group;
   private readonly mixer: AnimationMixer;
   private readonly actions: Map<string, AnimationAction>;
-  private readonly blend = new Blend();
+  private readonly pose: Pose;
   private changed = false;
-  private readonly heart: { bone: Object3D; scale: Vector3 };
+  private readonly heart: Object3D;
   private readonly bones: Record<'head' | 'jaw' | 'eyeL' | 'eyeR', Bone>;
   private readonly faces: Mesh[] = [];
   private readonly body: Mesh;
   private readonly bent: IUniform<Vector2>;
-  // What the motion alone asks for. The mixer writes only what changed since its last step, so this has to be put back
-  // before each one.
-  private readonly weights: number[][];
-  private readonly turns: Map<Bone, Quaternion>;
   private readonly life: Life;
   private readonly face = new Map<Shape, number>();
   private readonly mouth = { on: 0, jaw: 0, aa: 0, oh: 0, ee: 0, ou: 0 };
@@ -126,21 +122,19 @@ export class Cat {
     if (!(this.body.material as MeshLambertMaterial).map) throw new Error('The coat did not load');
     const bone = (name: string) => scene.getObjectByName(name) as Bone;
     this.bones = { head: bone('head'), jaw: bone('jaw'), eyeL: bone('eyeL'), eyeR: bone('eyeR') };
-    this.weights = this.faces.map(mesh => [...mesh.morphTargetInfluences!]);
-    const heart = scene.getObjectByName('heart')!;
-    this.heart = { bone: heart, scale: heart.scale.clone() };
+    this.heart = scene.getObjectByName('heart')!;
+    this.pose = new Pose(scene);
     this.life = new Life(scene);
-    this.turns = new Map([...Object.values(this.bones), ...this.life.bones].map(own => [own, own.quaternion.clone()]));
     this.mixer = new AnimationMixer(scene);
     for (const clip of animations) {
       // Several motions may share their numbers.
       for (const track of clip.tracks) track.values = track.values.slice();
-      if (clip.name === 'hold') this.keepOpen(clip);
+      if (['hold', 'think'].includes(clip.name)) this.keepOpen(clip);
       if (clip.name === 'think') lift(clip);
     }
     this.actions = new Map(animations.map(clip => [clip.name, this.mixer.clipAction(clip)]));
   }
-  // While it sits there, it blinks by itself. The motion does it at the same moments every six seconds.
+  // While it sits there or thinks, it blinks by itself. The motions do it at the same moments every six seconds.
   private keepOpen({ tracks }: AnimationClip) {
     for (const { morphTargetDictionary: names, morphTargetInfluences: weights, name } of this.faces)
       for (const track of tracks)
@@ -159,34 +153,26 @@ export class Cat {
     this.scene.getObjectByName('heart')!.visible = false;
   }
   play(motion: Motion) {
-    if (motion === this.blend.motion) return;
     const next = this.actions.get(motion);
-    if (!next) return;
-    // One that is still fading goes on where it is.
-    if (!this.blend.shares.get(motion)) next.reset().play();
-    this.blend.to(motion);
+    if (!next || !this.pose.to(motion)) return;
+    next.reset().play();
+    for (const action of this.actions.values()) if (action !== next) action.stop();
     this.changed = true;
   }
   // Its paws let go of the heart long before the other pose is reached. So the heart is only there while they are close.
   private hold() {
-    const share = this.blend.shares.get('hold') ?? 0;
-    if (share > 0 && share < 1) this.heart.bone.scale.multiplyScalar(ease((share - 0.55) / 0.4) / share);
+    const { hold } = this.pose.parts;
+    if (hold > 0 && hold < 1) this.heart.scale.multiplyScalar(MathUtils.smoothstep(hold, 0.55, 0.95) / hold);
   }
 
   // `moving` is false for somebody who asked for less motion: then only the face changes. `touch` for a cat that is
   // alive. Without it the cat stays exactly in its pose, for a picture.
   update(seconds: number, face: Face, mouth?: Mouth, gaze?: Gaze, moving = true, touch?: Touch) {
-    this.faces.forEach((mesh, i) => this.weights[i]!.forEach((weight, k) => (mesh.morphTargetInfluences![k] = weight)));
-    for (const [bone, turn] of this.turns) bone.quaternion.copy(turn);
-    this.heart.bone.scale.copy(this.heart.scale);
-    // Without movement a new pose is still taken up, at once and in full.
-    for (const [name, share] of this.blend.step(moving ? seconds : Infinity))
-      this.actions.get(name)!.setEffectiveWeight(share);
+    this.pose.back();
+    // Without movement a new pose is still taken up.
     this.mixer.update(moving ? seconds : this.changed ? 1 : 0);
     this.changed = false;
-    this.faces.forEach((mesh, i) => (this.weights[i] = [...mesh.morphTargetInfluences!]));
-    for (const [bone, turn] of this.turns) turn.copy(bone.quaternion);
-    this.heart.scale.copy(this.heart.bone.scale);
+    this.pose.settle(seconds, moving);
     this.hold();
 
     const { morphTargetDictionary: names, morphTargetInfluences: weights } = this.body;
@@ -196,7 +182,7 @@ export class Cat {
     this.express(seconds, face, alive ? this.life.blink(seconds) : 0);
     this.speak(seconds, mouth);
     this.look(seconds, gaze);
-    if (alive) this.life.move(seconds, touch, this.blend.shares.get('snooze') ?? 0);
+    if (alive) this.life.move(seconds, touch, this.pose.parts.snooze);
   }
 
   private shape(name: string, change: (weight: number) => number) {

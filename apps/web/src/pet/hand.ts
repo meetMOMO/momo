@@ -19,8 +19,9 @@ export class Hand {
   private last?: { x: number; y: number };
   private place?: { x: number; y: number };
 
-  // The pointer is here, in the window. `box`: the place of the cat there.
+  // The pointer is here, in the window. `box`: the place of the cat there. Before its first picture there is no cat yet.
   moved(x: number, y: number, box: Box) {
+    if (!this.place) return;
     const across = (x - box.left - box.width * 0.5) / (box.width * 0.27);
     const down = (y - box.top - box.height * 0.3) / (box.height * 0.24);
     const { last } = this;
@@ -29,6 +30,10 @@ export class Hand {
     if (!last) return;
     this.way = Math.min(1.8, this.way + Math.hypot(across - last.x, down - last.y) / 2);
     this.side = across;
+  }
+  // It does something else. The way until it is back is no stroke.
+  away() {
+    this.last = undefined;
   }
   // Once for every picture. `free`: nothing else goes on. While it listens, thinks or speaks a hand does not distract it.
   read(seconds: number, box: Box, free: boolean): Touch {
