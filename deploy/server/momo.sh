@@ -3,6 +3,9 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 umask 077
+# Byte by byte, as from the timer. In UTF-8 Bash may take the end of a line in another encoding for a part of a letter, and
+# read it as one with the next (MOMO-US-413).
+export LC_ALL=C
 
 usage='用法：./momo.sh <命令>
   secrets            把 .env 里留空的口令和密钥补上随机值
@@ -53,10 +56,20 @@ setting() {
   sed -n "s/^$1=//p" .env | tail -n 1 | sed -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"
 }
 saved() { cat "state/$1" 2>/dev/null || true; }
+# What was written beside a file takes its place. It belongs to whoever has .env: root may be helping out on the server of
+# another account, which has to be able to go on afterwards.
+place() {
+  local owner
+  owner=$(ls -lnL .env | awk '{ print $3 ":" $4 }')
+  [ "${owner%:*}" = "$(id -u)" ] || chown "$owner" "$1.partial" || return 1
+  mv "$1.partial" "$1"
+}
 save() {
   printf '%s\n' "$2" >"state/$1.partial"
-  mv "state/$1.partial" "state/$1"
+  place "state/$1"
 }
+# .env may be a link, and then the file it leads to is the one to change.
+env_file() { readlink -f .env; }
 # shellcheck source=backup.sh
 . ./backup.sh
 # shellcheck source=renew.sh
@@ -260,7 +273,7 @@ backup() {
   file="backups/$(date -u +%Y%m%dT%H%M%SZ)-$2.momo"
   if dc "$version" exec -T postgres pg_dump -U postgres -d momo -Fc </dev/null | seal "$version" seal >"$file.partial" &&
     seal "$version" open <"$file.partial" | dc "$version" exec -T postgres sh -c 'pg_restore -l >/dev/null && cat >/dev/null'; then
-    mv "$file.partial" "$file"
+    place "$file"
     made=$file
     return 0
   fi
@@ -423,15 +436,16 @@ rollback() {
 }
 
 secrets() {
-  local name filled=''
+  local name file filled=''
+  file=$(env_file)
   for name in MOMO_SESSION_KEY MOMO_BACKUP_KEY MOMO_DB_ADMIN_PASSWORD MOMO_DB_MIGRATE_PASSWORD MOMO_DB_API_PASSWORD MOMO_DB_WORKER_PASSWORD MOMO_DB_CONSOLE_PASSWORD MOMO_ADMIN_ONCALL_KEY MOMO_PROVIDER_KEY; do
     [ -z "$(setting $name)" ] || continue
     # Written with printf, so the value never becomes an argument other users of this machine could list.
     if grep -q "^$name=" .env; then
       while IFS= read -r line || [ -n "$line" ]; do
         case $line in "$name="*) printf '%s=%s\n' "$name" "$(random)" ;; *) printf '%s\n' "$line" ;; esac
-      done <.env >.env.partial
-      mv .env.partial .env
+      done <.env >"$file.partial"
+      place "$file"
     else
       printf '%s=%s\n' "$name" "$(random)" >>.env
     fi
@@ -465,7 +479,7 @@ status() {
   last=$(find backups -name '*.momo' 2>/dev/null | sort | tail -n 1)
   say "最近的备份：${last:-没有}"
   backup_status
-  [ ! -f state/backup-key.next ] || say '更换备份密钥没有做完。再运行一次 ./momo.sh renew backup-key'
+  [ ! -f state/backup-key.next ] || say '更换备份密钥没有做完。先把 .env 里的 MOMO_BACKUP_KEY 和 MOMO_BACKUP_KEY_OLD 分开另存到别处，再运行一次 ./momo.sh renew backup-key'
   [ ! -f state/new-passwords.next ] || say '更换测试账号的口令没有做完。再运行一次 ./momo.sh renew accounts'
   [ ! -f state/new-passwords ] || say '测试账号的新口令还在 state/new-passwords。存到别处以后删掉它'
   say "试听录音：$(find samples -name '*.wav' 2>/dev/null | wc -l | tr -d ' ') 段，在 samples 目录"
@@ -678,7 +692,11 @@ case $command in
         backup "$(saved current)" manual || fail '备份没有成功。'
         say "备份在 $made"
         ;;
-      daily:1) daily ;;
+      daily:1)
+        daily
+        # A change of the key that was stopped before is at its end now, too.
+        end_key_change
+        ;;
       auto:2)
         [[ $2 =~ ^(off|([01][0-9]|2[0-3]):[0-5][0-9])$ ]] || fail '时间写成 03:30 这样，停掉写 off。'
         auto "$2"

@@ -63,9 +63,17 @@ bring() { away "cat >$2.partial" <"$1" && away "cat $2.partial" </dev/null | cmp
 put() { bring "$1" "$2" && away "mv -f $2.partial $2" </dev/null; }
 
 # ---------- Keys that were replaced ----------
-# The one in use first. What was closed before a change still needs the one from then (MOMO-US-413). A wrong key shows
-# only at the end of a file, so each is tried on all of it.
-backup_keys() { setting MOMO_BACKUP_KEY && setting MOMO_BACKUP_KEY_OLD | tr ',' '\n'; }
+# The one in use first, then every other one in the file, on however many lines they are. What was closed before a change
+# still needs the one from then (MOMO-US-413). A wrong key shows only at the end of a file, so each is tried on all of it.
+backup_keys() {
+  local file=${1:-.env}
+  {
+    sed -n 's/^MOMO_BACKUP_KEY=//p' "$file" | tail -n 1
+    # The last line may have no end.
+    echo
+    sed -n -e 's/^MOMO_BACKUP_KEY=//p' -e 's/^MOMO_BACKUP_KEY_OLD=//p' "$file"
+  } | tr -c '0-9A-Za-z' '\n' | awk 'NF && !seen[$0]++'
+}
 key_of() {
   local key
   for key in $(backup_keys); do

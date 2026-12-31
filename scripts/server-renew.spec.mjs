@@ -1,5 +1,17 @@
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync
+} from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough, Readable } from 'node:stream';
@@ -137,6 +149,93 @@ test('413.3 · 没有打开每日备份时，只在这台服务器上换', async
   assert.equal(status, 0, output);
   const made = join(it.place, 'backups', it.list('backups').at(-1));
   assert.ok((await opens(keys(it.place).now, made)) && !(await opens(old, made)));
+});
+
+test('413.3 · 以前的密钥写成几行，或者最后一行没有换行，恢复时都会试，换的时候一把也不丢', async t => {
+  const [first, second, former] = ['a', 'b', 'd'].map(letter => letter.repeat(64));
+  const lines = [`MOMO_BACKUP_KEY_OLD=${first}`, `MOMO_BACKUP_KEY=${former}`, `MOMO_BACKUP_KEY_OLD="${second}"`];
+  const it = withBackups(t);
+  const others = settings(it.place).replace(/^MOMO_BACKUP_KEY=.*\n/m, '');
+  // On Linux `sed` leaves the last line without an end too.
+  writeFileSync(join(it.place, '.env'), `${lines.join('\n')}\n${others}MOMO_BACKUP_KEY=${old}`);
+  for (const [at, key] of [first, second, former, old].entries()) {
+    const name = daysAgo(4 + at);
+    writeFileSync(join(it.place, 'backups', name), sealed(key, 'an older one'));
+    const { stdout, output } = it.run('restore', name);
+    assert.match(stdout, /都已重放/, output);
+    rmSync(join(it.place, 'state/closed'), { force: true });
+  }
+  const { status, output } = it.run('renew', 'backup-key');
+  assert.equal(status, 0, output);
+  const { now, before } = keys(it.place);
+  assert.deepEqual(before, [old, first, former, second]);
+  assert.equal(settings(it.place), `MOMO_BACKUP_KEY=${now}\nMOMO_BACKUP_KEY_OLD=${before}\n${others}`);
+});
+
+test('413.3 · 上一行的注释是 GBK 编码，也换得对，注释不变', t => {
+  const it = withBackups(t);
+  // The last byte begins a letter in UTF-8, and Bash then takes the end of the line for the rest of it.
+  const comment = Buffer.from('2320bec9b5c40a', 'hex');
+  writeFileSync(join(it.place, '.env'), Buffer.concat([comment, Buffer.from(settings(it.place))]));
+  it.options.env.LC_ALL = 'C.UTF-8';
+  const { status, output } = it.run('renew', 'backup-key');
+  assert.equal(status, 0, output);
+  const { now, before } = keys(it.place);
+  assert.ok(now !== old && before.includes(old));
+  assert.ok(readFileSync(join(it.place, '.env')).subarray(0, comment.length).equals(comment));
+});
+
+test('413.3 · 新的 .env 写坏了就不换，还用原来的', t => {
+  const it = withBackups(t);
+  const kept = settings(it.place);
+  it.program('sync', '[ ! -e .env.partial ] || echo >.env.partial\n');
+  const { status, stderr } = it.run('renew', 'backup-key');
+  assert.equal(status, 1);
+  assert.match(stderr, /没有开始，还在用原来的密钥/);
+  assert.equal(settings(it.place), kept);
+  for (const left of ['.env.partial', 'state/register-lock']) assert.ok(!existsSync(join(it.place, left)), left);
+});
+
+test('413.3 · .env 是链接时，换的是它指向的文件', async t => {
+  const it = withBackups(t, { MOMO_SESSION_KEY: '' });
+  mkdirSync(join(it.place, 'shared'));
+  renameSync(join(it.place, '.env'), join(it.place, 'shared/env'));
+  symlinkSync('shared/env', join(it.place, '.env'));
+  for (const command of [['secrets'], ['renew', 'backup-key']]) {
+    assert.equal(it.run(...command).status, 0);
+    assert.ok(lstatSync(join(it.place, '.env')).isSymbolicLink(), command[0]);
+  }
+  assert.deepEqual(it.list('shared'), ['env']);
+  await renewed(it);
+});
+
+test('413.3 · 用别的账号（例如 root）运行以后，.env 和写下的记录还是原来那个账号的', t => {
+  const it = withBackups(t);
+  const { uid, gid } = statSync(join(it.place, '.env'));
+  // Somebody else, as root would be.
+  it.program('id', `echo ${uid + 1}\n`);
+  it.program('chown', `echo "$*" >>'${it.place}/owners'\n`);
+  assert.equal(it.run('renew', 'backup-key').status, 0);
+  const owners = readFileSync(join(it.place, 'owners'), 'utf8');
+  for (const name of ['/\\.env', 'state/backup-key\\.next', 'state/register', 'backups/\\S+-daily\\.momo'])
+    assert.match(owners, new RegExp(`^${uid}:${gid} \\S*${name}\\.partial$`, 'm'));
+});
+
+test('413.5 · 换上以后停了：已经提醒过另存，每日备份会接着做完，下一次再换就是另一把', async t => {
+  const it = withBackups(t);
+  writeFileSync(join(it.place, 'cut'), '-daily.momo');
+  const stopped = it.run('renew', 'backup-key');
+  assert.equal(stopped.status, 1);
+  assert.match(stopped.stdout, /分开另存到这台服务器以外的地方[^\n]*MOMO_BACKUP_KEY 是新的/);
+  assert.match(it.run('status').stdout, /更换备份密钥没有做完[^\n]*另存/);
+
+  rmSync(join(it.place, 'cut'));
+  assert.equal(it.run('backup', 'daily').status, 0);
+  const first = await renewed(it);
+  assert.match(readFileSync(join(it.place, 'state/history'), 'utf8'), / renew backup-key\n$/);
+  assert.doesNotMatch(it.run('status').stdout, /没有做完/);
+  assert.equal(it.run('renew', 'backup-key').status, 0);
+  assert.deepEqual(keys(it.place).before, [first, old]);
 });
 
 test('413.5 · 换密钥在任何一步被强制结束，备份都打得开，再运行一次能做完', async t => {

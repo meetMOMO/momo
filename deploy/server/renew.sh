@@ -6,26 +6,38 @@
 # value is used again, and none is made a second time. None of the values is printed, or an argument others could list.
 
 # Whole or not at all, and on the disk before the next step.
-settle() { printf '%s\n' "$2" >"$1.partial" && sync && mv "$1.partial" "$1" && sync; }
+settle() { printf '%s\n' "$2" >"$1.partial" && sync && place "$1" && sync; }
 
 # ---------- The key of the backups ----------
 is_key() { [[ $1 =~ ^[0-9a-f]{64}$ ]]; }
-# Both lines change together, so that there is no moment without the old key.
+# Both lines change together, so that there is no moment without the old key. What is about to take the place of .env is
+# read again first: without one of its keys there would be backups that nobody can open.
 swap_key() {
-  local line lines='' next=$1 old
-  old=$(setting MOMO_BACKUP_KEY)
-  [ -z "$(setting MOMO_BACKUP_KEY_OLD)" ] || old+=,$(setting MOMO_BACKUP_KEY_OLD)
+  local file keys old line lines=''
+  file=$(env_file) || return 1
+  keys=$(printf '%s\n' "$1" "$(backup_keys)" | awk '!seen[$0]++')
+  old=${keys#*$'\n'}
   while IFS= read -r line || [ -n "$line" ]; do
     case $line in
-      MOMO_BACKUP_KEY_OLD=*) ;;
-      MOMO_BACKUP_KEY=*)
-        [ -z "$next" ] || lines+="MOMO_BACKUP_KEY=$next"$'\n'"MOMO_BACKUP_KEY_OLD=$old"$'\n'
-        next=''
+      MOMO_BACKUP_KEY=* | MOMO_BACKUP_KEY_OLD=*)
+        [ -z "$old" ] || lines+="MOMO_BACKUP_KEY=$1"$'\n'"MOMO_BACKUP_KEY_OLD=${old//$'\n'/,}"$'\n'
+        old=''
         ;;
       *) lines+=$line$'\n' ;;
     esac
   done <.env
-  settle .env "${lines%$'\n'}"
+  if printf '%s' "$lines" >"$file.partial" && sync && [ "$(backup_keys "$file.partial")" = "$keys" ] && place "$file"; then
+    sync
+  else
+    rm -f "$file.partial"
+    return 1
+  fi
+}
+# Everything new is closed with the new key. The file goes last.
+end_key_change() {
+  [ -f state/backup-key.next ] && [ "$(saved backup-key.next)" = "$(setting MOMO_BACKUP_KEY)" ] || return 0
+  say "$(date -u +%Y-%m-%dT%H:%M:%SZ) renew backup-key" >>state/history
+  rm -f state/backup-key.next
 }
 renew_backup_key() {
   local version next problem='' offsite=''
@@ -37,7 +49,7 @@ renew_backup_key() {
   [ ! -d state/register-lock ] || say '等删除登记的核对结束，最多两分钟…'
   wait_register_turn
   if is_key "$next"; then
-    say '上一次没有做完，接着做。'
+    say '上一次没有做完，接着做，用的还是那一次的新密钥。它也泄露了的话，做完以后再运行一次。'
   else
     if [ -n "$offsite" ]; then
       # What comes later needs the other place. Better to know now, with the old key still in use.
@@ -50,23 +62,23 @@ renew_backup_key() {
     is_key "$next" || problem='没有生成新的密钥'
     [ -n "$problem" ] || settle state/backup-key.next "$next"
   fi
-  [ -n "$problem" ] || [ "$(setting MOMO_BACKUP_KEY)" = "$next" ] || swap_key "$next"
+  [ -n "$problem" ] || [ "$(setting MOMO_BACKUP_KEY)" = "$next" ] || swap_key "$next" || problem='- .env 没有改成'
   rmdir state/register-lock 2>/dev/null || true
   [ -z "$problem" ] || fail "没有开始，还在用原来的密钥：
 $problem"
   say '新的备份密钥已经换上。后面要是停了，再运行一次这条命令，会接着做完。'
+  # Now, not at the end: from here on there are backups that only this server could open.
+  say '现在就把两把密钥分开另存到这台服务器以外的地方。它们都在 .env 里，这里不显示：MOMO_BACKUP_KEY 是新的，MOMO_BACKUP_KEY_OLD 是旧的。'
   if [ -n "$offsite" ]; then
     daily
   else
     backup "$version" manual || fail '备份没有成功。'
     say "备份在 ${made}。没有打开每日备份，服务器外没有东西要换。"
   fi
-  say "$(date -u +%Y-%m-%dT%H:%M:%SZ) renew backup-key" >>state/history
   say '备份密钥已换。新的备份和服务器外的删除登记只有新密钥打得开。'
-  say '两把密钥都在 .env 里，这里不显示。MOMO_BACKUP_KEY 是新的，MOMO_BACKUP_KEY_OLD 是旧的。把它们分开另存到这台服务器以外的地方。'
   say '以前的备份还要用旧密钥打开，它们都过期清掉以后才能删掉旧的。'
   # Last, so that a run after this one was told is a new change.
-  rm -f state/backup-key.next
+  end_key_change
 }
 
 # ---------- The passwords of the test accounts ----------
