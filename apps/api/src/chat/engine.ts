@@ -55,6 +55,7 @@ import {
   haltNotice,
   fewerQuestionsNow,
   habitRequest,
+  hearsOut,
   invitesQuestion,
   leaveReply,
   localReply,
@@ -126,7 +127,7 @@ import type { VoiceMood } from '@meetmomo/momo-contract';
 import type { Oncall } from './escalation.js';
 import { defaultAgent, localPersona, type AgentRow } from './agent.js';
 import { defaultCompanionFavoriteColor } from '@meetmomo/momo-core';
-import type { StoredAgent } from '@meetmomo/momo-core';
+import type { Prompt, StoredAgent } from '@meetmomo/momo-core';
 import { engineOf } from './places.js';
 import { watchClaim } from './watchdog.js';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
@@ -1033,14 +1034,15 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
   }
   memory.sources = [...new Set(memory.sources)].sort((x, y) => x - y);
   // A confident model label may only fill in where the rules saw an ordinary chat turn (MOMO-US-005 stays in charge).
-  const expression =
+  const expression: Pick<Prompt, 'tone' | 'mode'> =
     'mode' in ruled && ruled.mode === 'chat' && intent.source === 'model' && intent.label === 'vent'
       ? { tone: 'gentle', mode: 'listen' as const }
       : 'mode' in ruled && ruled.mode === 'chat' && intent.source === 'model' && intent.label === 'advice'
         ? { ...ruled, mode: 'advice' as const }
         : ruled;
-  // MOMO-US-021: a plain question gets a plain answer, and whoever wants to be heard is not cheered on.
-  const cheering = sounded === 'happy' && 'mode' in expression && expression.mode === 'listen';
+  // MOMO-US-021: a plain question gets a plain answer, and whoever wants to be heard is not cheered on. Whoever sounds
+  // low is heard out. The intent above is kept with the turn, so it is settled without the voice.
+  const cheering = sounded === 'happy' && expression.mode === 'listen';
   const mood = intent.label === 'task' || cheering ? undefined : sounded;
   // An invitation allows one question. A confirmed habit, or this turn's own request, allows none.
   const questions = invited
@@ -1048,6 +1050,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     : fewerQuestionsNow(t.input) || applyHabit
       ? ('none' as const)
       : undefined;
+  const quiet = !questions && expression.mode === 'chat' && hearsOut(mood, t.input);
   const colorRelevant = history?.companionQuestion && intent.label !== 'task';
   const rememberedColor =
     memoryOn && storedAgent.companionFavoriteColorSource ? storedAgent.companionFavoriteColor : undefined;
@@ -1088,6 +1091,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
   const prompt = {
     persona,
     ...expression,
+    ...(quiet ? { mode: 'listen' as const } : {}),
     ...(mood ? { mood } : {}),
     input: t.input,
     context: memory.context,

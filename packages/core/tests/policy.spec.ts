@@ -8,6 +8,7 @@ import {
   emotion,
   faultNotice,
   halfLife,
+  hearsOut,
   inDistress,
   localReply,
   otherSupport,
@@ -19,6 +20,7 @@ import {
   screenVerdict,
   screening,
   syntheticScreen,
+  withoutAllIsWell,
   type Vad,
   type ScreenFault
 } from '../dist/index.js';
@@ -73,6 +75,28 @@ test('021 · 话里看不出心情时按声音调整，话里说了就以话为�
   // 要求只听时，语气不会因为声音轻快而变。
   expect(reply('先听我说', 'happy')).toMatchObject({ tone: 'gentle', mode: 'listen' });
   expect(reply('给我一个建议', 'sad')).toEqual({ tone: 'gentle', mode: 'advice', mood: 'sad' });
+});
+
+test('021 · 声音低落又只是随口说一句时先听着，问问题、要建议和听成生气时照常', () => {
+  for (const voice of ['sad', 'fearful', 'disgusted'] as const) {
+    expect(hearsOut(voice, '没事，就这样吧')).toBe(true);
+    for (const input of ['明天天气怎么样？', '给我一个建议', '3加5等于几', '帮我想个名字'])
+      expect(hearsOut(voice, input), input).toBe(false);
+  }
+  for (const voice of ['angry', 'happy', 'surprised', 'neutral', undefined] as const)
+    expect(hearsOut(voice, '没事，就这样吧')).toBe(false);
+});
+
+test('021 · 听起来不高兴时去掉“这样也挺好”这类话，其余原样留下', () => {
+  const said = (draft: string, voice?: VoiceMood) => withoutAllIsWell('zh-CN', voice, draft);
+  expect(said('嗯，这样也挺好。想说的时候随时可以找我。', 'sad')).toBe('想说的时候随时可以找我。');
+  expect(said('那就好。', 'fearful')).toBe('嗯，我在。');
+  expect(said('嗯，还行。听起来你今天过得挺平静的。', 'sad')).toBe('嗯，还行。');
+  expect(said('嗯，明天再说吧。我在这儿。', 'sad')).toBe('嗯，明天再说吧。我在这儿。');
+  for (const voice of ['happy', 'surprised', 'neutral', undefined] as const)
+    expect(said('这样也挺好。', voice)).toBe('这样也挺好。');
+  expect(withoutAllIsWell('en', 'sad', 'That’s good. I’m around.')).toBe('I’m around.');
+  expect(withoutAllIsWell('en', 'sad', 'Glad to hear it!')).toBe('I’m here.');
 });
 
 test('005.6 · 先听我说只在连续诉说时延续，明确邀请立即生效', () => {

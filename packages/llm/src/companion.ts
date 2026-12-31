@@ -10,6 +10,7 @@ import {
   defaultManner,
   defaultVoice,
   englishPreference,
+  hearsOut,
   leansOnCompanion,
   memoryNoteRule,
   messages,
@@ -27,6 +28,7 @@ import {
   truthfulIdentity,
   withoutInventedLife,
   withheldNote,
+  withoutAllIsWell,
   withoutChange,
   withoutClaim,
   withoutNote,
@@ -387,8 +389,10 @@ function shapeDraft(prompt: Prompt, original: string) {
   if (memoryNote === 'unkept') draft = withoutClaim(language, draft);
   if (memoryNote === 'unchanged') draft = withoutChange(language, draft);
   // Only for something the user shared. A story, a letter or a role play they asked for may have a narrator.
-  if (sharing(prompt.input) && ruleIntent(prompt.input) !== 'task')
+  if (sharing(prompt.input) && ruleIntent(prompt.input) !== 'task') {
     draft = withoutInventedLife(language, draft, !!prompt.history?.length || !!prompt.context.length);
+    draft = withoutAllIsWell(language, prompt.mood, draft);
+  }
   if (prompt.mode === 'listen') {
     const statement = /[?？]/.test(draft) ? draft.match(/^[^?？]+(?:[。！!]|\.(?=\s|$))/u)?.[0].trim() : draft;
     // Question-only drafts can otherwise repeat the same fallback on every follow-up.
@@ -398,7 +402,11 @@ function shapeDraft(prompt: Prompt, original: string) {
     const replies = en
       ? [messages.en.listen, 'Go on, I’m here.', 'I hear you.', 'There’s no rush.']
       : [messages['zh-CN'].listen, '嗯，你接着说。', '我听到了。', '不着急，我在这儿。'];
-    return [statement, ...replies].find(text => text && !recent.has(key(text))) ?? messages[language].listen;
+    // Without its question, a draft for somebody who sounds low is often just their own words. Say that somebody is there.
+    const own = (text: string) => key(text).replace(/^(?:嗯|哦|好的?|okay|oh|mm)+|[啊呀哦呢]+$/g, '');
+    const echo = statement && hearsOut(prompt.mood, prompt.input) && key(prompt.input).includes(own(statement));
+    const first = echo ? replies.map(text => statement + (en ? ' ' : '') + text.replace(/^嗯，/, '')) : [statement];
+    return [...first, ...replies].find(text => text && !recent.has(key(text))) ?? messages[language].listen;
   }
   // Keep the statements before the first question. An invitation keeps exactly one question.
   if (prompt.questions === 'none' && /[?？]/.test(draft)) {

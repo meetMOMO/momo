@@ -240,10 +240,11 @@ test('021 · 听起来的情绪只影响这一次回复，不写进数据库和�
   assert.equal((await talk(typed, { input: '没事' })).sent.status, 202);
   await typed.answer();
   assert.deepEqual(
-    prompts.map(({ input, tone, mood }) => [input, tone, mood]),
+    prompts.map(({ input, tone, mode, mood }) => [input, tone, mode, mood]),
     [
-      ['没事', 'gentle', 'fearful'],
-      ['没事', 'warm', undefined]
+      // 声音听着紧张，又只是随口一句：先听着，不追问。
+      ['没事', 'gentle', 'listen', 'fearful'],
+      ['没事', 'warm', 'chat', undefined]
     ]
   );
   const [mine] = await spoke.query(sql`select vad from relations`);

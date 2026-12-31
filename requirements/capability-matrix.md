@@ -109,7 +109,7 @@
 | [MOMO-US-018 AC#5](stories/conversation/MOMO-US-018-fewer-follow-ups.md#验收标准) | 新版被选中的次数不少于旧版，没有一致认为新版更冷淡 | ⬜ |
 | [MOMO-US-018 AC#6](stories/conversation/MOMO-US-018-fewer-follow-ups.md#验收标准) | 结果不低于改动前。危机时该问的仍然会问，用户道别时不挽留 | ⬜（须签字） |
 | [MOMO-US-019 AC#1](stories/conversation/MOMO-US-019-identity-migration.md#验收标准) | 对话、记忆、授权和删除记录跟随同一用户。迁移前已删除的内容不恢复，旧登录方式失效 | ⬜（须签字） |
-| [MOMO-US-021 AC#1](stories/conversation/MOMO-US-021-voice-mood.md#验收标准) | 低落和害怕用温和的语气，愉快用轻快的语气，生气时不安慰也不庆祝，因为激动常被听成生气。回复模型收到一句说明：听起来怎样、是猜的、以话为准 | ✅ |
+| [MOMO-US-021 AC#1](stories/conversation/MOMO-US-021-voice-mood.md#验收标准) | 低落和害怕用温和的语气，随口说一句时先听着、不追问，也不说「那就好」。愉快用轻快的语气，生气时不安慰也不庆祝，因为激动常被听成生气。回复模型收到一句说明：听起来怎样、是猜的、以话为准 | ✅ |
 | [MOMO-US-021 AC#2](stories/conversation/MOMO-US-021-voice-mood.md#验收标准) | 报喜照样庆祝，难过照样温和，算术直接回答。要求只听时不会因为声音轻快而庆祝 | ✅ |
 | [MOMO-US-021 AC#3](stories/conversation/MOMO-US-021-voice-mood.md#验收标准) | 文字照常发出和回复，和打字时一样 | ✅ |
 | [MOMO-US-021 AC#4](stories/conversation/MOMO-US-021-voice-mood.md#验收标准) | 找不到听出的情绪，保存的情绪状态和打字说同一句时一样，下一句不受影响 | ⚠️（须签字） |

@@ -842,6 +842,22 @@ export function localReply(input: string, mood: string, recent: readonly RecentI
     ...(heard && { mood: heard })
   } as const;
 }
+// Whoever sounds low and only mentions something is heard out, not asked about it. An angry voice can also be a delighted
+// one, so it does not count.
+export const hearsOut = (voice: VoiceMood | undefined, input: string) =>
+  !!voice && voice !== 'angry' && troubled.has(voice) && everydaySharing(input) && !ruleIntent(input);
+const wellSaid =
+  /那就好|(?:这样|那样|这)(?:子)?(?:也|就|还)?(?:挺好|很好|不错)|也(?:挺|很)好|(?:听起来|看来)(?:挺|很|还)?(?:不错|好)|挺(?:平静|充实|轻松|开心)|真(?:好|不错)|放心了|\b(?:that['’]s|that is|sounds) (?:good|great|nice|fine|lovely)\b|\bglad (?:to hear|you['’]re (?:ok|okay|fine|good|well))\b/i;
+// “这样也挺好” to somebody who does not sound well. A small model says it even when told not to (MOMO-US-021).
+export function withoutAllIsWell(language: ReplyLanguage, voice: VoiceMood | undefined, draft: string) {
+  if (!voice || !troubled.has(voice) || !wellSaid.test(draft)) return draft;
+  const kept = draft
+    .match(/[^。！？!?.]+[。！？!?.]*/gu)!
+    .filter(piece => !wellSaid.test(piece))
+    .join('')
+    .trim();
+  return kept || (language === 'en' ? 'I’m here.' : '嗯，我在。');
+}
 export type Prompt = {
   language?: ReplyLanguage;
   // `none`: a confirmed habit or this turn's request. `one`: the user invited a question.
