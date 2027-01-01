@@ -319,6 +319,7 @@ export function composeApi(app: Hono, db: Database, config: Config) {
     const regions = places(db, engine, server.placement);
     engine.places = regions;
     timers.push(setInterval(() => void regions.check(), 1500));
+    timers.push(setInterval(() => void regions.watch(), 30_000));
     const runner = startRunner(engine);
     runners.push(runner);
     mountSkills(engine, server.skills);

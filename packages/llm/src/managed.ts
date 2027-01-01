@@ -69,6 +69,12 @@ export function managedProblem(
   if (step === 'speech' && !(Number.isSafeInteger(daily) && daily! > 0 && daily! <= 1e9)) return 'daily';
 }
 
+// Who stands behind it, by the name the ledger uses, also for one that cannot be mounted.
+export function serviceOf({ adapter, baseUrl }: Pick<Managed, 'adapter' | 'baseUrl'>): string {
+  if (adapter === 'minimax') return 'minimax';
+  return adapter === 'bailian' ? 'aliyun' : URL.canParse(baseUrl) ? serviceAt(baseUrl) : 'external';
+}
+
 export type Mounted = { reply?: Provider; speech?: ExternalSpeech; hearing?: ExternalTranscription };
 export function mount(
   { step, adapter, baseUrl, model = '', voices, daily = 0 }: Managed,

@@ -4,7 +4,7 @@ import dns from 'node:dns';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { text } from 'node:stream/consumers';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { signupNoticeVersion } from '@meetmomo/momo-contract';
 import { recordRegistration, reportSettings, sql } from '@meetmomo/momo-database';
 import { chatCompletionsProvider } from '@meetmomo/momo-llm';
@@ -13,6 +13,7 @@ import { createAccount } from '../../api/dist/chat/local-account.js';
 import { places } from '../../api/dist/chat/places.js';
 import { noticeTexts } from '../../api/dist/voice/notices.js';
 import { groupSender } from '../dist/notify.js';
+import { watcher } from '../dist/watch.js';
 import { deviceLab, recordings } from '../../api/tests/device-lab.ts';
 import { PhoneCall } from '../../api/tests/phone-call.ts';
 import { minimaxAt, wav } from '../../api/tests/speech-fixture.ts';
@@ -600,6 +601,111 @@ test('512.1 · 没有填值班群也能换，会说没有通知到', async t => 
   await ok('/regions', region());
   const body = { providers: [await add(first)], shown: null, reason };
   assert.deepEqual(await ok('/regions/CN/reply', body, 200), { told: false });
+});
+
+test('412.4、414、511 · 在用的那家密钥解不开或者域名不再允许：没人发消息也通知，重新填好就恢复；没设的和停用的区域不响', async t => {
+  const [own, first] = [await company(t, '自己'), await company(t, '甲')];
+  const { messages, url } = await group(t);
+  const context = await setup(t, [own, first]);
+  const { db, consoleDb, engine, regions, ops, ok, region, draft, add, route, person, chat, report } = context;
+  await rows(sql`delete from admin.steps`);
+  await rows(sql`delete from admin.alerts`);
+  await ok('/regions', region());
+  for (const code of ['SG', 'JP', 'US']) await ok('/regions', region(code));
+  const writer = await add(first);
+  await route('CN', 'reply', writer);
+  const voice = await add(first, { ...reading, name: '甲-朗读' });
+  await route('CN', 'speech', voice);
+  // 假的那家不会识别，所以试一句的结果是写进去的。
+  const ears = (await ok('/providers', draft(first, { name: '甲-识别', step: 'hearing' }), 201)).id;
+  const passed = async () => {
+    await ok(`/providers/${ears}/check`, {}, 202);
+    await rows(
+      sql`update admin.provider_checks set taken_at=now(),finished_at=now(),result='{"ok":true}' where provider=${ears}::uuid`
+    );
+    await ok(`/providers/${ears}/enable`, { reason });
+  };
+  await passed();
+  await route('CN', 'hearing', ears);
+  // 新加坡的那家是有意停用的，日本的朗读谁都不选，美国什么都没设。
+  const idle = await add(first, { name: '乙' });
+  await route('SG', 'reply', idle);
+  await ok(`/providers/${idle}/disable`, { reason }, 200);
+  await route('JP', 'speech');
+  const someone = await person('CN');
+  const ear = listener(someone);
+  await ear.agree('minimax/v-2');
+  first.got.length = 0;
+
+  const noted = async () =>
+    (await rows(sql`select step,service,region,failures from admin.steps order by step`)).map(
+      ({ step, service, region, failures }) => [step, service, region, failures].join(' ')
+    );
+  // 看三次，再等它写完。
+  const look = async (now: typeof regions, expected: string[]) => {
+    for (let i = 0; i < 3; i++) await now.watch();
+    await until(async () => JSON.stringify(await noted()) === JSON.stringify(expected), `${expected}`).catch(async () =>
+      assert.deepEqual(await noted(), expected)
+    );
+  };
+  const key = randomUUID() + randomUUID();
+  await rows(sql`select admin.set_service_key(${key})`);
+  const round = watcher({ db: consoleDb, key, send: groupSender({ kind: 'feishu', url }), programs: {} });
+  const began = Date.now();
+  const rounds = async (from: number, to: number) => {
+    for (let minute = from; minute <= to; minute++) await round(began + minute * 60_000);
+    return messages.map(body => JSON.parse(body).content.text as string);
+  };
+  const broken = async () => (await ops('/status')).body.alerts.filter((name: string) => name.startsWith('step_'));
+  await look(regions, []);
+  assert.deepEqual(await rounds(0, 4), []);
+
+  // 服务器换了密钥。后台里的三家都要重新填，在那之前什么都没有发出去。
+  const renewed = randomBytes(32).toString('hex');
+  const hosts = [own.host, first.host];
+  const after = places(db, engine, { secret: renewed, hosts, home: 'CN' });
+  engine.places = after;
+  await report({ provider_lock: publicHalf(renewed) });
+  await look(after, ['generation external CN 3', 'speech minimax CN 3', 'transcription external CN 3']);
+  assert.deepEqual(await broken(), ['step_generation', 'step_speech', 'step_transcription']);
+  const told = await rounds(5, 9);
+  assert.equal(told.length, 1);
+  for (const step of ['生成回复', '朗读', '语音识别'])
+    assert.match(told[0]!, new RegExp(`${step}：连续失败（密钥解不开，或者域名不再允许），区域：CN。`));
+  // 有人发消息，没有回复的每一条也算。
+  assert.equal((await chat(someone)).kind, 'safe');
+  await until(async () => (await noted())[0] === 'generation external CN 4', 'counted');
+  assert.equal(first.got.length, 0);
+
+  // 一家一家重新填。填好一家，那一步就好了，不用等有人来聊。
+  const renew = async (id: string, change: object = {}) => {
+    await ok('/providers', { ...draft(first, change), id }, 200);
+    await ok(`/providers/${id}/check`, {}, 202);
+    await after.check();
+    await ok(`/providers/${id}/enable`, { reason });
+  };
+  await renew(writer);
+  await look(after, ['generation external CN 0', 'speech minimax CN 7', 'transcription external CN 7']);
+  await renew(voice, { ...reading, name: '甲-朗读' });
+  await ok('/providers', { ...draft(first, { name: '甲-识别', step: 'hearing' }), id: ears }, 200);
+  await passed();
+  await look(after, ['generation external CN 0', 'speech minimax CN 0', 'transcription external CN 0']);
+  assert.deepEqual(await broken(), []);
+  const over = await rounds(10, 14);
+  assert.equal(over.length, 2);
+  assert.match(over[1]!, /^Momo 恢复通知\n(- (生成回复|朗读|语音识别)：恢复了，.+\n?){3}$/);
+  // 没有停用过，所以以前同意朗读的接着读。
+  const { reply, reply_id } = await chat(someone);
+  assert.equal(reply, '甲的回复。');
+  assert.equal(await ear.read(reply_id), 200);
+
+  // 域名不再允许也一样，改回来就好。对方自己拒绝的不算在这里面，要等真的成功一次。
+  const shorter = places(db, engine, { secret: renewed, hosts: [own.host], home: 'CN' });
+  await look(shorter, ['generation external CN 3', 'speech minimax CN 3', 'transcription external CN 3']);
+  await look(after, ['generation external CN 0', 'speech minimax CN 0', 'transcription external CN 0']);
+  first.state.status = 401;
+  assert.equal((await chat(someone)).kind, 'safe');
+  await look(after, ['generation external CN 1', 'speech minimax CN 0', 'transcription external CN 0']);
 });
 
 test('512 · 已经在等的消息由原来那家答完', async t => {
