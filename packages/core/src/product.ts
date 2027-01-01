@@ -574,7 +574,7 @@ export function maybeAboutProduct(input: string) {
 // A page, a menu or a contact of Momo's named in a draft. The model is never given a real one, so it made this up.
 // Advice about another app or a computer may name its own menus.
 const entry =
-  /(?:点击?|打开|进入|前往|找到|选择|访问|去)[^。！？!?\n]{0,16}(?:设置|菜单|选项|按钮|页面|个人中心|隐私中心|帮助中心|官网|网站|应用商店)|(?:设置|菜单|个人中心|隐私中心|帮助中心)(?:里|中|页|界面)|(?:联系|咨询|拨打|致电|发邮件给?)[^。！？!?\n]{0,8}(?:客服|支持|团队|热线|邮箱|电话)|[\w.+-]+@[\w-]+\.\w+|https?:\/\/|\b(?:go to|open|tap|click|visit|find|under|in)\b[^.!?\n]{0,30}\b(?:settings?|menu|options?|button|page|profile|help cent(?:er|re)|website|privacy (?:tab|section))\b|\b(?:contact|email|call|reach out to)\b[^.!?\n]{0,20}\b(?:support|customer service|team|us)\b/i;
+  /(?:点击?|打开|进入|前往|找到|选择|访问|去)[^。！？!?\n]{0,16}(?:设置|菜单|选项|按钮|页面|个人中心|隐私中心|帮助中心|官网|网站|应用商店)|(?:设置|菜单|个人中心|隐私中心|帮助中心)(?:里|中|页|界面)|(?:联系|咨询|拨打|致电|发邮件给?)[^。！？!?\n]{0,8}(?:客服|支持|团队|热线|邮箱|电话)|[\w.+-]@[\w-]+\.\w|https?:\/\/|\b(?:go to|open|tap|click|visit|find|under|in)\b[^.!?\n]{0,30}\b(?:settings?|menu|options?|button|page|profile|help cent(?:er|re)|website|privacy (?:tab|section))\b|\b(?:contact|email|call|reach out to)\b[^.!?\n]{0,20}\b(?:support|customer service|team|us)\b/i;
 const own: Idea[] = ['chat', 'strongData', 'memory', 'account', 'password', 'voice', 'complaint', 'persona'];
 export function namesAnEntry(input: string, draft: string) {
   const { language, has } = read(input);

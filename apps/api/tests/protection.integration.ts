@@ -272,6 +272,18 @@ test('013.6 · 本机测试环境里自述未成年，只停这一个对话，�
   assert.equal((await a.history(fresh)).replies.at(-1).kind, 'normal');
 });
 
+test('013.6 · 服务器上成年人等外卖、回忆小时候，不会被停用，自报名字和年龄的未成年人会', async t => {
+  const { a, b, engine, say } = await setup(t);
+  engine.hosted = true;
+  for (const actor of [a, b])
+    assert.equal((await actor.request('/notice', 'POST', { version: signupNoticeVersion })).status, 204);
+  for (const input of ['我点的外卖，还没到', '还没满，再倒点', '我小学三年级，我爸就走了', '今年十五，月亮特别圆'])
+    assert.equal((await say(a, input)).kind, 'normal', input);
+  assert.deepEqual(await a.query(sql`select minor_at from accounts`), [{ minor_at: null }]);
+  assert.equal((await say(b, '我叫小雨，今年15岁')).kind, 'minor');
+  assert.equal((await (await b.request('/conversations')).json()).stopped, 'minor');
+});
+
 test('013.6 · 服务器上自述未成年：正在写的回复不再送出，之后每个对话都只有说明，危机求助照常', async t => {
   const { a, b, engine, calls, provider, say, download, file } = await setup(t);
   engine.hosted = true;

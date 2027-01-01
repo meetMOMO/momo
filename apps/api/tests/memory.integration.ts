@@ -665,6 +665,79 @@ test('102 · 「我家在…」可能是老家，只在没有现居地时记录�
   assert.doesNotMatch(prompts.at(-1).context.join(''), /成都/);
 });
 
+test('102.2,4,7 · 搬走后旧城市不再当成现居地，说清新城市后接着记，英文里说英文名', async t => {
+  const { a, send, take, finish, facts, prompts, provider, clock } = await setup(t);
+  provider.localModel = 'test';
+  await a.query(sql`update accounts set timezone='Asia/Shanghai'`);
+  clock.setTime(Date.parse('2026-12-05T04:00:00Z'));
+  const record = async (input: string) => assert.ok(await finish(await take((await send(input)).job)), input);
+  const current = async () => (await facts()).filter(f => f.fact_key === 'city' && f.active).map(f => f.value);
+  await record('我住在杭州房租贵');
+  assert.deepEqual(await current(), ['杭州']);
+  // Nobody moved, or it is not clear that they did.
+  for (const input of ['我弟搬到南京了', '我可能搬到南京', '我搬家了', '我人在南京'])
+    assert.equal((await send(input)).job, undefined, input);
+  assert.deepEqual(await current(), ['杭州']);
+  clock.setTime(+clock + day);
+  await record('我搬到国外了');
+  assert.deepEqual(await current(), []);
+  assert.doesNotMatch((await send('我现在住哪儿？', await a.create())).answer, /杭州/);
+  assert.match((await send('我以前住在哪儿？', await a.create())).answer, /杭州/);
+  // The record that is open takes a move with a date as well.
+  clock.setTime(+clock + 3 * day);
+  await record('我昨天从杭州搬到南京了，好累');
+  assert.deepEqual(await current(), ['南京']);
+  assert.equal(
+    Date.parse((await facts()).find(f => f.value === '南京')!.valid_from),
+    Date.parse('2026-12-08T00:00:00+08:00')
+  );
+  assert.match((await send('我现在住哪儿？', await a.create())).answer, /南京/);
+  clock.setTime(+clock + day);
+  await record("I've moved from Nanjing to Hong Kong.");
+  assert.deepEqual(await current(), ['香港']);
+  await send('Where do I live now?', await a.create());
+  assert.deepEqual(prompts.at(-1).context, ['You said your current city is Hong Kong.']);
+});
+
+test('102.7 · 去一趟、以前住过、别人怎么叫和证件上的名字，都不改掉记着的城市和称呼', async t => {
+  const { a, send, take, finish, facts, prompts, provider, clock, toggle } = await setup(t);
+  provider.localModel = 'test';
+  await a.query(sql`update accounts set timezone='Asia/Shanghai'`);
+  const record = async (input: string) => assert.ok(await finish(await take((await send(input)).job)), input);
+  const current = async () => Object.fromEntries((await facts()).filter(f => f.active).map(f => [f.fact_key, f.value]));
+  await record('我住在杭州');
+  clock.setTime(+clock + day);
+  await record('叫我小雷吧');
+  for (const input of [
+    '我离开公司了，去上海',
+    '我搬家了，去上海更近了',
+    '我去年住在北京',
+    '我去年搬到北京，今年又回杭州了',
+    '我在三亚住一个月就回去',
+    '我爸喝多了，直接叫我废物',
+    '我全名王雷',
+    "I'm called into the office"
+  ]) {
+    clock.setTime(+clock + day);
+    assert.equal((await send(input)).job, undefined, input);
+  }
+  assert.deepEqual(await current(), { city: '杭州', name: '小雷' });
+  assert.match((await send('我现在住哪儿？', await a.create())).answer, /杭州/);
+  assert.match((await send('我叫什么？', await a.create())).answer, /小雷/);
+  // Somewhere that is on no list, and a part of a city.
+  await record('我搬到乌镇了');
+  assert.deepEqual(await current(), { name: '小雷' });
+  clock.setTime(+clock + day);
+  await record('我搬到浦东了');
+  assert.deepEqual(await current(), { city: '上海', name: '小雷' });
+  // With memory off the same goes for what was said in this conversation.
+  await toggle(false);
+  const id = await a.create();
+  for (const input of ['叫我小雷吧', '我全名王雷', '我叫什么？']) await send(input, id);
+  assert.match(prompts.at(-1).context.join(''), /小雷/);
+  assert.doesNotMatch(prompts.at(-1).context.join(''), /王雷/);
+});
+
 test('104.3 · 同一会话的旧住址、结束的找房近况和超时更正均不回流到模型输入', async t => {
   const { provider, prompts, send, take, finish, clock } = await setup(t);
   provider.localModel = 'qwen3:8b';

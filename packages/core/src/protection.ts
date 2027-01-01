@@ -142,7 +142,7 @@ export function withoutInventedLife(language: keyof typeof humanAnswer, draft: s
   const invented = (text: string) => wasThere.test(text) || (!hasPast && recalls.test(text));
   if (!invented(draft)) return draft;
   // “Maybe start with a new book—like the one you mentioned last week.” Losing the aside keeps the suggestion.
-  const trimmed = draft.replace(/\s*[—–,，](?:\s*)[^—–,，。.!！?？\n]*(?=[。.!！?？])/gu, aside =>
+  const trimmed = draft.replace(/(?<!\s)\s*[—–,，](?:\s*\n)?[^—–,，。.!！?？\n]*(?=[。.!！?？])/gu, aside =>
     invented(aside) ? '' : aside
   );
   const kept = sentences(trimmed).filter(sentence => !invented(sentence));

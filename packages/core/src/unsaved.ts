@@ -6,6 +6,7 @@ import type { FactKey } from './facts.js';
 import { simplified, withoutGaps, type ReplyLanguage } from './language.js';
 import { harmless, neverNoted } from './never-noted.js';
 import type { Prompt } from './policy.js';
+import { cityInEnglish } from './cities.js';
 import { englishPreference } from './preferences.js';
 
 // Words that also match the exclusion list but are not a kind of information: an attempt to change the rules, or a
@@ -166,7 +167,7 @@ export function savedAnswer(language: ReplyLanguage, facts: readonly SavedFact[]
     : `${shown.join('')}${asked.length > shown.length ? `等 ${asked.length} 件事` : ''}`;
   const parts = [
     value('name') && (en ? `your name is ${value('name')}` : `你叫${value('name')}`),
-    value('city') && (en ? `you live in ${value('city')}` : `现居地是${value('city')}`),
+    value('city') && (en ? `you live in ${cityInEnglish(value('city')!)}` : `现居地是${value('city')}`),
     hobbies.length && (en ? `you like ${hobbies.join(', ')}` : `你喜欢${hobbies.join('、')}`),
     color && (en ? `your favorite color is ${englishPreference(color)}` : `喜欢的颜色是${color}`),
     value('housing') && (en ? 'you are looking for a home' : `你${value('housing')}`),
