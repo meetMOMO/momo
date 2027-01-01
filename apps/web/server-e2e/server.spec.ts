@@ -106,7 +106,7 @@ test('AC4 · the home page is the chat and every other address is not found, wit
 
 // True whether the debug switch is on or off, which is what the line over the chat tells (MOMO-US-503).
 const staffLine =
-  '调试期间，工作人员可能会查看你的聊天和记忆，也可能重置你的口令。现在能不能看，聊天页上会写明。出现危机时，值班的人可以查到你填的紧急联系人。以上每次都会留下记录。';
+  'Momo 还在调试时，工作人员可能会查看你的聊天和记忆，也可能重置你的口令。现在能不能看，聊天页上一直写着，以后也可能会变。如果你填了紧急联系人，出现危机时值班的人可以查到。以上每次都会留下记录。';
 test('404 · 有邀请码才注册：先看到说明，码不对时留在表单里，成功后直接进去', async ({ page }) => {
   const state = await mockServer(page);
   state.signupOpen = true;
@@ -210,6 +210,25 @@ test('404 · 调试时谁都可以注册：只填账号名和口令，同意说�
   expect(Object.keys(state.signups.at(-1)!).sort()).toEqual(['agreed', 'notice', 'password', 'timezone', 'user']);
   expect(state.unexpected).toEqual([]);
 });
+
+for (const signupOpen of [true, 'anyone'] as const)
+  test(`404.5、503 · ${signupOpen === true ? '用邀请码' : '不用邀请码'}注册时，说明旁边写着工作人员现在能不能看聊天，跟着调试开关变`, async ({
+    page
+  }) => {
+    const state = await mockServer(page);
+    state.signupOpen = signupOpen;
+    await page.goto('/');
+    await page
+      .getByRole('button', { name: signupOpen === true ? '有邀请码，注册新账号' : '没有账号，注册一个' })
+      .click();
+    const told = page.locator('.signup-notice');
+    await expect(told).toContainText('工作人员看不到聊天内容。');
+    await expect(told).toContainText(staffLine);
+    state.staff = true;
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(told).toContainText('调试期间工作人员可以看到聊天内容，但不会实时回复你。');
+    await expect(told).not.toContainText('工作人员看不到聊天内容');
+  });
 
 const signIn = async (page: Page) => {
   await page.goto('/');

@@ -104,6 +104,7 @@ function Login({
   refresh,
   codeMissed,
   models,
+  watching,
   language,
   expired,
   restricted
@@ -112,6 +113,8 @@ function Login({
   // There may be a recovery code that nobody has seen (MOMO-US-509).
   codeMissed: (why: CodeMissed) => void;
   models: ModelSelection;
+  // Who can read along now (MOMO-US-503).
+  watching: string;
   language: UiLanguage;
   expired: boolean;
   // Logged in, but with a temporary password (MOMO-US-502).
@@ -210,6 +213,7 @@ function Login({
         ) : (
           <SignupForm
             signup={signup ?? 'invited'}
+            watching={watching}
             language={language}
             // A new account has no code but the one whose answer got lost.
             done={(user, answer, made) => void welcome(user, answer, made ? [{}, { password: made }] : undefined)}
@@ -1726,6 +1730,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
               refresh={reloadAccount}
               codeMissed={setCodeMissed}
               models={models}
+              watching={notice}
               language={language}
               expired={expired}
               restricted={restricted}

@@ -88,6 +88,9 @@
   margin: 0 0 6px;
   font-size: 15px;
 }
+.signup-notice p {
+  margin: 0 0 8px;
+}
 .signup-notice ul {
   display: grid;
   gap: 6px;

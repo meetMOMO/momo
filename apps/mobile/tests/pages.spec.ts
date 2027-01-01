@@ -433,6 +433,20 @@ test.each([
   }
 );
 
+test('404.5、503 · 注册时说明旁边写着工作人员现在能不能看聊天，跟着调试开关变', async () => {
+  const { default: Signup } = await import('../app/signup.tsx');
+  const { Words } = await import('../src/ui.tsx');
+  const { noticeFor } = await import('../src/text.ts');
+  const now = (staff?: boolean) => {
+    phone.state = { signup: { open: true, anyone: true }, staff };
+    page = show(Signup);
+    const shown = page.all(Words).map(({ props }) => props.children);
+    page.close();
+    return [true, false].filter(either => shown.includes(noticeFor(either)));
+  };
+  expect([now(true), now(false), now()]).toEqual([[true], [false], []]);
+});
+
 test.each([
   ['zh', '用浏览器打开 Momo 的网页'],
   ['en', 'Open Momo in the browser']
