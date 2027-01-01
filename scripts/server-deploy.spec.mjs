@@ -5,7 +5,6 @@ import {
   cpSync,
   existsSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -325,7 +324,11 @@ test('402 · 镜像里记的是提交过的那一份部署文件，和清单里�
     encoding: 'utf8'
   });
   assert.equal(status, 0, stdout);
-  assert.equal(stdout.trim().split('\n').length, readdirSync(place).length);
+  // Only what the commands read. Whoever renamed the template to `.env`, or copied without the hidden files, has all of it.
+  assert.deepEqual(
+    stdout.trim().split('\n'),
+    ['backup.sh', 'compose.voice.yaml', 'compose.yaml', 'momo.sh', 'renew.sh', 'roles.sql'].map(name => `${name}: OK`)
+  );
   assert.ok(readFileSync(join(root, 'docs/first-invitations.md'), 'utf8').includes(`\n${sendFiles()}\n`));
 });
 
