@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Failure } from '../src/client.ts';
+import type { CallView, Line } from '../src/line.ts';
 import { show } from './page.ts';
 
 // What single pages do by themselves (MOMO-US-509, 611, 612). The phone and the server are stand-ins.
@@ -51,15 +52,20 @@ vi.mock('../src/app.ts', () => ({
   useApp: () => ({}),
   active: async () => {},
   dial() {},
+  agreed: {},
+  dialed() {},
   visited() {},
   reloadAccount: async () => {}
 }));
+vi.mock('../src/sound.ts', () => ({ microphone: {}, phoneSound() {} }));
 const { Stack } = await import('expo-router');
+const { Running } = await import('../app/call/[id].tsx');
 const { default: Chat } = await import('../app/chat/[id].tsx');
 const { default: Recover } = await import('../app/recover.tsx');
 const { default: Recovery } = await import('../app/settings/recovery.tsx');
 const { CodeCard } = await import('../src/recovery.tsx');
-const { Button, Field } = await import('../src/ui.tsx');
+const { Button, Field, Words } = await import('../src/ui.tsx');
+const { appCopy } = await import('../src/copy.ts');
 
 let page: ReturnType<typeof show>;
 beforeEach(() => {
@@ -140,6 +146,31 @@ test('611.6 · 打开会话时不念以前的回复，之后来的念一遍', as
   reply('又一条');
   await vi.advanceTimersByTimeAsync(1000);
   expect(phone.spoken).toEqual(['新的', '又一条']);
+});
+
+test('612.8 · 断线接回后请用户再说一次的那行字，显示时读屏只念一遍，再断一次才再念', () => {
+  let view: CallView = { phase: 'listening', said: '在。' };
+  let drawn = () => {};
+  const line = { get: () => view, subscribe: (draw: () => void) => ((drawn = draw), () => {}) } as unknown as Line;
+  const change = (next: Partial<CallView>) => {
+    view = { ...view, ...next };
+    drawn();
+  };
+  const { sayAgain } = appCopy['zh-CN'].call;
+  const lines = () => page.all(Words).filter(({ props }) => props.children === sayAgain);
+  page = show(() => Running({ line, speech: true, again() {} }));
+  expect([lines(), phone.spoken]).toEqual([[], []]);
+  change({ sayAgain: true });
+  change({ phase: 'speaking' });
+  change({ phase: 'listening' });
+  expect(lines()).toHaveLength(1);
+  // Not a live region too, or Android would read it a second time.
+  expect(lines()[0]!.props.accessibilityLiveRegion).toBeUndefined();
+  expect(phone.spoken).toEqual([sayAgain]);
+  change({ phase: 'reconnecting', sayAgain: undefined });
+  expect(lines()).toEqual([]);
+  change({ phase: 'listening', sayAgain: true });
+  expect(phone.spoken).toEqual([sayAgain, sayAgain]);
 });
 
 // Everything that leads away from the page by itself. The router keeps an option until the page says another.

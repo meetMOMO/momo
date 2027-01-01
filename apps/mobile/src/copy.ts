@@ -107,6 +107,8 @@ export type AppCopy = {
     hangUp: string;
     again: string;
     close: string;
+    // Nobody knows whether something was said while the connection was gone, so it does not say so.
+    sayAgain: string;
     problems: Record<VoiceProblem | 'lost' | 'unsure', string>;
     ends: Record<VoiceEnd | 'offline' | 'microphone', string>;
   };
@@ -275,6 +277,7 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
       hangUp: '挂断',
       again: '重新接通',
       close: '回到聊天',
+      sayAgain: '刚才断开了一下。要是没有收到回答，请再说一次。',
       problems: {
         no_speech: '没有听清，请再说一次。',
         too_long: '一口气说太长了，请分开说。',
@@ -488,6 +491,7 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
       hangUp: 'Hang up',
       again: 'Call again',
       close: 'Back to the chat',
+      sayAgain: 'The connection dropped for a moment. If you got no answer, please say it again.',
       problems: {
         no_speech: 'I did not catch that. Please say it again.',
         too_long: 'That was very long. Please say it in parts.',

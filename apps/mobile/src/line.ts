@@ -35,6 +35,8 @@ export type CallView = {
   // A sentence that did not work. The call goes on. `lost`: it was not sent. `unsure`: the call ended before anyone
   // could tell, and the conversation shows which.
   problem?: VoiceProblem | 'lost' | 'unsure' | (string & {});
+  // Back after a lost connection, and nothing tells whether something was said into the dead one. The user knows.
+  sayAgain?: boolean;
   ended?: { error: VoiceEnd | 'offline' | 'microphone' | (string & {}); retry: boolean };
 };
 type Socket = {
@@ -70,10 +72,21 @@ export function openLine(
   let call: string | undefined;
   // Microphone sound goes out only between `listen` and a pause or a lost connection.
   let open = false;
-  // The sentence that is being worked on.
+  // The sentence that is being worked on, until it is known what came of it.
   let current: string | undefined;
-  // The latest one, also when it is done.
+  // The latest one, also when it is done, and all that was told about it. The server repeats that after a lost connection.
   let latest: string | undefined;
+  const told = new Set<string>();
+  // The sentences of which the app was told what came of them.
+  const settled = new Set<string>();
+  // Which sentence the last text that was read out belongs to. A song has a number of its own.
+  let read: string | undefined;
+  // Back again, and nothing has come yet that explains what became of the last words.
+  let unexplained = false;
+  // The problem on the screen does not tell which sentence it was about. Kept over another loss, it would hide that the
+  // next one went the same way.
+  let passing = false;
+  // When the connection was lost, until the call is taken up again.
   let lostAt = 0;
   let heardAt = 0;
   // Counts up whenever a planned attempt to connect is no longer wanted.
@@ -91,7 +104,7 @@ export function openLine(
     old?.close();
     sound.flush();
     void sound.stop().catch(() => {});
-    show({ phase: 'ended', ended: { error, retry }, ...(current && { problem: 'unsure' }) });
+    show({ phase: 'ended', ended: { error, retry }, sayAgain: undefined, ...(current && { problem: 'unsure' }) });
   }
   async function connect() {
     let headers: Record<string, string>;
@@ -113,7 +126,8 @@ export function openLine(
         if (view.phase !== 'paused') sound.play(new Uint8Array(data as ArrayBuffer));
         return;
       }
-      receive(JSON.parse(data) as VoiceReceive);
+      const message = JSON.parse(data) as VoiceReceive;
+      if (!repeated(message, data)) receive(message);
     };
     next.onclose = next.onerror = () => {
       if (socket === next) lost();
@@ -133,17 +147,18 @@ export function openLine(
   }
   // Its answer went to a connection that was already dead. The conversation has it, and tells the oldest first.
   async function look(asked: string, conversation: string) {
-    for (let after = 0, more = true; more && latest === asked && view.phase !== 'ended';) {
+    const wanted = () => latest === asked && !settled.has(asked) && view.phase !== 'ended';
+    for (let after = 0, more = true; more && wanted();) {
       const page = await client.call<History>('GET', `/conversations/${conversation}/turns?after=${after}`);
       const turn = page.replies.find(({ client_message_id }) => client_message_id === asked);
-      if (turn && latest === asked) show({ heard: turn.input ?? undefined, said: turn.reply });
+      if (turn && wanted()) explain({ heard: turn.input ?? undefined, said: turn.reply });
       after = page.cursor;
       more = page.more && !turn;
     }
   }
   // The network is gone, or changed. For a few seconds the call can be taken up again.
   function lost() {
-    const first = view.phase !== 'reconnecting';
+    const first = !lostAt;
     socket = undefined;
     if (view.phase === 'ended') return;
     open = false;
@@ -153,44 +168,79 @@ export function openLine(
     // Paused calls come back on a tap, not by themselves.
     if (view.phase === 'paused') return;
     if (Date.now() - lostAt > resumeMs + 2000) return finish('call_ended', false);
-    show({ phase: 'reconnecting' });
+    show({ phase: 'reconnecting', sayAgain: undefined, ...(passing && { problem: undefined }) });
     const mine = ++attempt;
     void sound.wait(first ? 200 : 1000).then(() => {
       if (attempt === mine) return connect();
     });
   }
+  // Something new about what was said, so the user need not wonder.
+  function explain(change: Partial<CallView>) {
+    unexplained = false;
+    show({ ...change, sayAgain: undefined });
+  }
+  function answer(message: string) {
+    settled.add(message);
+    if (message === current) current = undefined;
+  }
+  // What came before the connection was lost is on the screen already. How things stand comes after the repetition.
+  function repeated(message: VoiceReceive, data: string) {
+    if (!('message' in message) || !message.message) return false;
+    if (message.type === 'state') return message.state === 'thinking' && message.message === latest;
+    if (message.type !== 'heard' && message.type !== 'reply' && message.type !== 'problem') return false;
+    const known = told.size === told.add(data).size;
+    // A notice that was read before the answer took its place on the screen.
+    if (known && message.type === 'reply' && read === message.message && view.said !== message.text)
+      show({ said: message.text });
+    return known;
+  }
   function receive(message: VoiceReceive) {
     switch (message.type) {
       case 'ready':
         call = message.call;
+        lostAt = 0;
         // Said just before the connection was lost. Ask what became of it, and never send it again.
         if (current) send({ type: 'check', message: current });
         if (view.phase === 'paused') return;
         open = true;
-        if (!message.resumed) send({ type: 'listen', mode: 'realtime' });
+        unexplained = message.resumed;
+        // First comes what the lost connection may have swallowed, and then how things stand.
+        if (message.resumed) return;
+        send({ type: 'listen', mode: 'realtime' });
         return show({ phase: 'listening', ended: undefined });
-      case 'state':
-        if (message.message) current = latest = message.message;
-        if (message.state === 'listening') current = undefined;
-        if (view.phase === 'paused') return;
-        return show({
-          phase: message.state,
-          // Without a number it only says how things stand after coming back.
-          ...(message.state === 'thinking' &&
-            message.message && { heard: undefined, said: undefined, problem: undefined })
-        });
+      case 'state': {
+        const { state, message: number } = message;
+        const phase = view.phase === 'paused' ? view.phase : state;
+        // Without a number it only says how things stand after coming back.
+        if (state === 'thinking' && number) {
+          current = latest = number;
+          told.clear();
+          return explain({ phase, heard: undefined, said: undefined, problem: undefined });
+        }
+        if (state !== 'listening') return show({ phase });
+        current = undefined;
+        const sayAgain = unexplained;
+        unexplained = false;
+        return show({ phase, ...(sayAgain && { sayAgain }) });
+      }
       case 'heard':
-        return show({ heard: message.text });
+        return explain({ heard: message.text });
       case 'reply':
-        return show({ said: message.text });
+        answer(message.message);
+        return explain({ said: message.text });
       case 'speaking':
+        read = message.message;
         return show({ said: message.text });
       case 'quiet':
         if (message.why !== 'done') sound.flush();
         return;
       case 'checked':
-        if (message.state === 'missing') show({ problem: 'lost' });
-        else if (message.state === 'stored' && message.conversation)
+        // It was told meanwhile what came of it. The screen may show a later sentence by now.
+        if (settled.has(message.message)) return;
+        if (message.state === 'missing') {
+          passing = true;
+          explain({ problem: 'lost' });
+        } else if (message.state === 'stored' && message.conversation)
           void look(message.message, message.conversation).catch(() => {});
         else if (message.state === 'working') {
           const { message: asked } = message;
@@ -198,7 +248,9 @@ export function openLine(
         }
         return;
       case 'problem':
-        return show({ problem: message.error });
+        passing = !message.message;
+        if (message.message) answer(message.message);
+        return explain({ problem: message.error });
       case 'end':
         return finish(message.error in voiceEnds || !message.retry ? message.error : 'busy', message.retry);
       // A newer server may say more. What is not known here changes nothing.
@@ -226,10 +278,11 @@ export function openLine(
       if (view.phase === 'ended' || view.phase === 'paused') return;
       open = false;
       attempt++;
+      unexplained = false;
       sound.flush();
       void sound.pause().catch(() => {});
       send({ type: 'interrupt' });
-      show({ phase: 'paused' });
+      show({ phase: 'paused', sayAgain: undefined });
     },
     async resume() {
       if (view.phase !== 'paused') return;

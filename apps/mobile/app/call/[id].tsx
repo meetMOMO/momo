@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Linking, ScrollView, StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, Linking, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Channels, ExternalService } from '@meetmomo/momo-contract';
 import { voiceEnds, voiceProblems } from '@meetmomo/momo-contract/voice';
@@ -13,10 +13,10 @@ import { Button, Problem, useColors, useLoaded, Waiting, Words } from '../../src
 
 const text = own.call;
 // React Native's WebSocket takes headers as a third argument, which its types do not show.
-const dial = ((url, headers) =>
+const dial = ((url: string, headers: Record<string, string>) =>
   new (WebSocket as unknown as new (url: string, protocols: undefined, options: object) => WebSocket)(url, undefined, {
     headers
-  })) as Dial;
+  })) as unknown as Dial;
 
 // A call (MOMO-US-612). Before the first one the page says who hears the recording, and only then the system asks for
 // the microphone.
@@ -114,11 +114,15 @@ export default function Call() {
   );
 }
 
-function Running({ line, speech, again }: { line: Line; speech: boolean; again: () => void }) {
-  const { phase, heard, said, problem, ended } = useSyncExternalStore(line.subscribe, line.get);
+export function Running({ line, speech, again }: { line: Line; speech: boolean; again: () => void }) {
+  const { phase, heard, said, problem, sayAgain, ended } = useSyncExternalStore(line.subscribe, line.get);
   const { account, staff } = useApp();
   // Talking is use too, although nobody touches the screen.
   useEffect(() => void active(), [phase]);
+  // Read out by the screen reader once each time it appears.
+  useEffect(() => {
+    if (sayAgain) AccessibilityInfo.announceForAccessibility(text.sayAgain);
+  }, [sayAgain]);
   const explained =
     problem && (problem in voiceProblems || problem === 'lost' || problem === 'unsure')
       ? text.problems[problem as keyof typeof text.problems]
@@ -143,6 +147,7 @@ function Running({ line, speech, again }: { line: Line; speech: boolean; again: 
       )}
       {said && <Words selectable>{said}</Words>}
       {explained && <Words kind="danger">{explained}</Words>}
+      {sayAgain && <Words>{text.sayAgain}</Words>}
       <View style={styles.actions}>
         {phase === 'speaking' && <Button kind="plain" label={text.enough} onPress={line.quiet} />}
         {phase === 'paused' ? (

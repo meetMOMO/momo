@@ -210,8 +210,11 @@ test('612 · 接通、说话、插话、断网接回、暂停、挂断', async t
   const again = back.find(({ phase }) => phase === 'listening')!;
   assert.deepEqual([again.heard, again.said], ['换一个', second]);
   assert.equal(sockets.length, 2);
+  // 服务器再说一次的都已经显示过，所以不知道有没有漏掉什么。下一句开始就收起。
+  assert.equal(again.sayAgain, true);
   phone.say();
   await until(() => line.get().heard === '后来呢');
+  assert.ok(!line.get().sayAgain);
   await phase('speaking');
   // 来电话：停下来，不录也不放，点了才继续。
   line.pause();
@@ -239,11 +242,12 @@ test('612 · 接通、说话、插话、断网接回、暂停、挂断', async t
   ]);
 });
 
-test('612 · 网络断了却没人告诉手机：12 秒后自己重连，断开时答好的一句看得到', async t => {
+test('612 · 网络断了却没人告诉手机：12 秒后自己重连，断开时答好的一句看得到，没收到编号也一样', async t => {
   const { client, id, mine, texts, engine } = await install(t, { replyMs: 300 });
   await mine.speechOn();
-  // A lift: the connection stays, and nothing gets through in either direction.
+  // A lift: the connection stays, and nothing gets through in either direction. What the server says is lost first.
   let lift = false;
+  let deaf = false;
   const dial: Dial = (url, headers) => {
     const socket = new WebSocket(url, { headers });
     const line = {
@@ -260,7 +264,7 @@ test('612 · 网络断了却没人告诉手机：12 秒后自己重连，断开�
     };
     socket.binaryType = 'arraybuffer';
     socket.onopen = () => line.onopen?.();
-    socket.onmessage = ({ data }: { data: unknown }) => lift || line.onmessage?.({ data });
+    socket.onmessage = ({ data }: { data: unknown }) => lift || deaf || line.onmessage?.({ data });
     socket.onclose = () => lift || line.onclose?.();
     return line as unknown as ReturnType<Dial>;
   };
@@ -275,17 +279,18 @@ test('612 · 网络断了却没人告诉手机：12 秒后自己重连，断开�
     return transcribe(...all);
   };
   texts.push('我在电梯里');
+  deaf = true;
   phone.say();
   await until(() => lift);
+  assert.equal(line.get().phase, 'listening');
   const from = performance.now();
   await until(() => line.get().phase === 'reconnecting');
   const waited = performance.now() - from;
   assert.ok(waited > 6000 && waited < 14_000, String(waited));
-  lift = false;
+  lift = deaf = false;
   engine.transcribe = transcribe;
-  await until(() => line.get().phase === 'listening');
-  await until(() => line.get().said);
-  assert.equal(line.get().heard, '我在电梯里');
+  const { heard, said, sayAgain } = await until(() => line.get().phase === 'listening' && line.get());
+  assert.deepEqual([heard, !!said, !!sayAgain], ['我在电梯里', true, false]);
 });
 
 test('612 · 没同意录音、别处接通、断得太久，都说得清，不会自己重新录音', async t => {
@@ -325,8 +330,8 @@ test('612 · 没同意录音、别处接通、断得太久，都说得清，不�
 });
 
 // Ten sentences in one conversation over a bad network. The next one is said when the app shows the answer, says what
-// went wrong, or listens again after the network was gone. It may not say then that nobody heard the sentence. When the
-// call has ended, the user connects again.
+// went wrong, or listens again after the network was gone. Then it has to say something: why there is no answer, or that
+// the user may have to say it again. When the call has ended, the user connects again.
 async function tenSentences(t: TestContext, loss: number) {
   const { client, id, mine, engine, between } = await install(t, { replyMs: 300 }, { loss, seed: 1 });
   await mine.speechOn();
@@ -344,13 +349,15 @@ async function tenSentences(t: TestContext, loss: number) {
   const call = async () => {
     const views: CallView[] = [];
     calls.push(views);
-    // Text may go only when the server says, with a number, that the next sentence has begun.
+    // Text may go only when the server says, with a new number, that the next sentence has begun.
     let begins = false;
+    let number: string | undefined;
     const dial: Dial = (url, headers) => {
       const socket = new WebSocket(url, { headers });
       socket.on('message', (data: Buffer, binary: boolean) => {
         const { state, message } = binary ? {} : JSON.parse(String(data));
-        begins = state === 'thinking' && !!message;
+        begins = state === 'thinking' && !!message && message !== number;
+        if (begins) number = message;
       });
       return socket;
     };
@@ -377,10 +384,9 @@ async function tenSentences(t: TestContext, loss: number) {
     }
     const views = calls.at(-1)!;
     const from = views.length;
-    const before = line.get().problem;
     const text = `第 ${++spoken} 句`;
     words = opusPackets(babble(600));
-    const wrong = () => views.slice(from).some(({ problem }) => problem && problem !== before);
+    const wrong = () => views.slice(from).some(({ problem }, i) => problem && problem !== views[from + i - 1]?.problem);
     await until(() => {
       const { heard, said, phase, ended } = line.get();
       if (heard === text && said) return answered.push(text);
@@ -388,7 +394,8 @@ async function tenSentences(t: TestContext, loss: number) {
         ended || wrong() || (phase === 'listening' && views.slice(from).some(({ phase }) => phase === 'reconnecting'))
       );
     }, 40_000);
-    if (!answered.includes(text) && !wrong()) silent++;
+    const { sayAgain, ended } = line.get();
+    if (!answered.includes(text) && !wrong() && !sayAgain && !ended) silent++;
   }
   // What is still on its way.
   await delay(3000);
@@ -396,7 +403,7 @@ async function tenSentences(t: TestContext, loss: number) {
   const stored: string[] = replies.map(({ input }) => input);
   const seen = calls.flat();
   const warned = seen.filter(({ phase }) => phase === 'reconnecting').length;
-  // The answer and even the news that it was heard can get lost with the old connection. Then only the chat has it.
+  // When the call ended before it could be taken up again, only the chat has the answer.
   const unseen = stored.filter(text => !seen.some(({ heard }) => heard === text)).length;
   const { lost, packets } = between!.count;
   t.diagnostic(`${lost} of ${packets} packets lost, ${calls.length} call(s), ${warned} times 网络不好`);
@@ -408,6 +415,7 @@ async function tenSentences(t: TestContext, loss: number) {
     []
   );
   assert.deepEqual(wiped, []);
+  assert.equal(silent, 0);
   return { calls, answered, warned };
 }
 test(
