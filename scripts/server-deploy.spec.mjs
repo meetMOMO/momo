@@ -1007,29 +1007,39 @@ test('402.7 · 服务器手册里的命令照顺序运行都成功：平时，�
   assert.equal(old.run('backup', 'daily').status, 0);
   own['<备份>'] = old.list('far').find(name => name.endsWith('-daily.momo'));
 
-  // Nothing is left of it but what lies elsewhere. Of its settings only the key of the backups was kept, which is the
-  // harder of the two ways: the new server makes keys of its own.
-  const it = deployed(t);
-  rmSync(join(it.place, 'state'), { recursive: true });
-  cpSync(join(old.place, 'far'), join(it.place, 'far'), { recursive: true });
-  const [, key] = old
-    .lines('.env')
-    .find(line => line.startsWith('MOMO_BACKUP_KEY='))
-    .split('=');
-  it.change('MOMO_BACKUP_KEY', '');
-  write(it, { ...settings, MOMO_BACKUP_KEY_OLD: key });
-  // An empty server is asked for its ports and its memory first, which are not those of this machine.
-  it.program('ss', '');
-  it.program('awk', `case "$1" in *MemAvailable*) echo 16000 ;; *) exec /usr/bin/awk "$@" ;; esac\n`);
-  await all(it, at(2), { restore: /服务仍然关着，没有对外开放，还差：[\s\S]*operator enable/ });
-  assert.ok(!existsSync(join(it.place, 'state/closed')));
-  assert.notEqual(
+  // Nothing is left of it but what lies elsewhere.
+  const empty = () => {
+    const it = deployed(t);
+    rmSync(join(it.place, 'state'), { recursive: true });
+    cpSync(join(old.place, 'far'), join(it.place, 'far'), { recursive: true });
+    // An empty server is asked for its ports and its memory first, which are not those of this machine.
+    it.program('ss', '');
+    it.program('awk', `case "$1" in *MemAvailable*) echo 16000 ;; *) exec /usr/bin/awk "$@" ;; esac\n`);
+    return it;
+  };
+  const closed = { restore: /服务仍然关着，没有对外开放，还差：[\s\S]*operator enable/ };
+  const keyOf = it =>
     it
       .lines('.env')
       .find(line => line.startsWith('MOMO_BACKUP_KEY='))
-      .split('=')[1],
-    key
-  );
+      .split('=')[1];
+  // With the whole `.env`, as the page asks for. Then everybody runs what stands in the blocks, and nothing else.
+  const blocks = [...at(2).matchAll(/^```bash\n(.*?)^```/gms)].map(([, commands]) => commands).join('');
+  // The archive with the program has none of these two.
+  assert.match(blocks, /^mkdir -p duty evidence$/m);
+  const same = empty();
+  write(same, settings);
+  await all(same, blocks, closed);
+  assert.ok(!existsSync(join(same.place, 'state/closed')));
+  assert.equal(keyOf(same), keyOf(old));
+
+  // Of the settings only the key of the backups was kept: the new server makes keys of its own, with one more command.
+  const it = empty();
+  it.change('MOMO_BACKUP_KEY', '');
+  write(it, { ...settings, MOMO_BACKUP_KEY_OLD: keyOf(old) });
+  await all(it, at(2), closed);
+  assert.ok(!existsSync(join(it.place, 'state/closed')));
+  assert.notEqual(keyOf(it), keyOf(old));
 
   for (const number of [3, 4, 5]) await all(it, at(number));
   assert.deepEqual([it.saved('current'), it.saved('previous')], ['v1', 'v2']);

@@ -31,15 +31,21 @@
 
 **第一步，传程序。** 在开发机上照[开放清单第 3 节](first-invitations.md#3-装好并填设置)构建并传过去。用原来的版本，或者更新的，不能更旧。
 
-**第二步，放回设置。** 在新服务器上装入镜像，把存着的 `.env`、`duty/oncall.json` 和 `evidence/409.json` 放回原来的位置。公网 IP 变了的，改好里面的 IP。
+**第二步，放回设置。** 在新服务器上装入镜像，建好两个目录，它们不会跟着程序传过来：
 
-- **只存了备份密钥，没有整个 `.env`**　照开放清单重新填一份，把存着的密钥填进 `MOMO_BACKUP_KEY_OLD`，新的那把由下面第一条命令生成，也要另存。在后台填过的供应商密钥解不开了，恢复以后要重新填。
+```bash
+docker load -i momo-server-<版本>.tar.gz
+mkdir -p duty evidence
+```
+
+再把存着的 `.env`、`duty/oncall.json` 和 `evidence/409.json` 放回原来的位置。公网 IP 变了的，改好里面的 IP。
+
+- **只存了备份密钥，没有整个 `.env`**　照开放清单重新填一份，把存着的密钥填进 `MOMO_BACKUP_KEY_OLD`，再运行 `./momo.sh secrets` 生成新的那把，也要另存。在后台填过的供应商密钥解不开了，恢复以后要重新填。整个 `.env` 都放回来了的，不用运行这一条。
 - 新服务器还不能登录存放备份的机器。把它的 SSH 公钥加到那边，再手动 `ssh` 过去一次，核对指纹。
 
 **第三步，部署，再恢复。** 恢复以前不要打开每日备份。千问不在这台服务器上的，跳过 `models` 那一条。`backup list` 里挑「服务器外」最新的一份：
 
 ```bash
-./momo.sh secrets
 ./momo.sh models <版本>
 ./momo.sh deploy <版本>
 ./momo.sh backup list
