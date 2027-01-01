@@ -237,29 +237,55 @@ test('113.6 · 长期记忆关着、没有等确认的、或者问不到时，�
   }
 });
 
-test('612.8 · 断线接回后请用户再说一次的那行字，显示时读屏只念一遍，再断一次才再念', () => {
-  let view: CallView = { phase: 'listening', said: '在。' };
+// A call that does what the test says.
+function calling(view: CallView) {
   let drawn = () => {};
   const line = { get: () => view, subscribe: (draw: () => void) => ((drawn = draw), () => {}) } as unknown as Line;
   const change = (next: Partial<CallView>) => {
     view = { ...view, ...next };
     drawn();
   };
+  return { line, change };
+}
+test('013.2 · Momo 在说时通话页写着「AI 合成声音」，不说时没有；读屏每次通话只念一次', () => {
+  const label = ui('syntheticVoice');
+  expect(label).toBe('AI 合成声音');
+  const marks = () => page.all(Words).filter(({ props }) => props.children === label);
+  let now = calling({ phase: 'listening' });
+  page = show(() => Running({ line: now.line, speech: true, again() {} }));
+  expect([marks(), phone.spoken]).toEqual([[], []]);
+  for (const said of ['在。', '你说。', '我听着。']) {
+    now.change({ phase: 'speaking', said });
+    expect(marks().map(({ props }) => props.kind)).toEqual(['note']);
+    now.change({ phase: 'listening' });
+    expect(marks()).toEqual([]);
+  }
+  expect(phone.spoken).toEqual([label]);
+  // Called again on the same page.
+  const { change } = now;
+  now = calling({ phase: 'speaking' });
+  change({ phase: 'ended' });
+  expect(phone.spoken).toEqual([label, label]);
+});
+
+test('612.8 · 断线接回后请用户再说一次的那行字，显示时读屏只念一遍，再断一次才再念', () => {
+  const { line, change } = calling({ phase: 'listening', said: '在。' });
   const { sayAgain } = appCopy['zh-CN'].call;
   const lines = () => page.all(Words).filter(({ props }) => props.children === sayAgain);
   page = show(() => Running({ line, speech: true, again() {} }));
-  expect([lines(), phone.spoken]).toEqual([[], []]);
+  const spoken = () => phone.spoken.filter(said => said === sayAgain);
+  expect([lines(), spoken()]).toEqual([[], []]);
   change({ sayAgain: true });
   change({ phase: 'speaking' });
   change({ phase: 'listening' });
   expect(lines()).toHaveLength(1);
   // Not a live region too, or Android would read it a second time.
   expect(lines()[0]!.props.accessibilityLiveRegion).toBeUndefined();
-  expect(phone.spoken).toEqual([sayAgain]);
+  expect(spoken()).toEqual([sayAgain]);
   change({ phase: 'reconnecting', sayAgain: undefined });
   expect(lines()).toEqual([]);
   change({ phase: 'listening', sayAgain: true });
-  expect(phone.spoken).toEqual([sayAgain, sayAgain]);
+  expect(spoken()).toEqual([sayAgain, sayAgain]);
 });
 
 // Everything that leads away from the page by itself. The router keeps an option until the page says another.

@@ -8,7 +8,7 @@ import { active, agreed, client, dialed, useApp } from '../../src/app.ts';
 import { openLine, type Dial, type Line } from '../../src/line.ts';
 import { serviceName } from '../../src/receivers.tsx';
 import { microphone, phoneSound } from '../../src/sound.ts';
-import { noticeFor, own } from '../../src/text.ts';
+import { noticeFor, own, ui } from '../../src/text.ts';
 import { Button, Problem, useColors, useLoaded, Waiting, Words } from '../../src/ui.tsx';
 
 const text = own.call;
@@ -123,6 +123,13 @@ export function Running({ line, speech, again }: { line: Line; speech: boolean; 
   useEffect(() => {
     if (sayAgain) AccessibilityInfo.announceForAccessibility(text.sayAgain);
   }, [sayAgain]);
+  // Whose voice this is (MOMO-US-013). It is on the page each time, and read out once in a call.
+  const marked = useRef<Line>(undefined);
+  useEffect(() => {
+    if (phase !== 'speaking' || marked.current === line) return;
+    marked.current = line;
+    AccessibilityInfo.announceForAccessibility(ui('syntheticVoice'));
+  }, [phase, line]);
   const explained =
     problem && (problem in voiceProblems || problem === 'lost' || problem === 'unsure')
       ? text.problems[problem as keyof typeof text.problems]
@@ -139,6 +146,7 @@ export function Running({ line, speech, again }: { line: Line; speech: boolean; 
       <Words kind="heading" accessibilityLiveRegion="polite">
         {ended ? why : text.phases[phase as keyof typeof text.phases]}
       </Words>
+      {phase === 'speaking' && <Words kind="note">{ui('syntheticVoice')}</Words>}
       {!speech && !ended && <Words kind="note">{text.speakerOff}</Words>}
       {heard && (
         <Words kind="note">
