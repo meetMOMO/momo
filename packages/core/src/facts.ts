@@ -246,6 +246,10 @@ const keepsLooking = {
 export const aboutOthers =
   /[他她]|朋友|同事|同学|室友|邻居|网友|闺蜜|兄弟|老公|老婆|丈夫|妻子|对象|孩子|儿子|女儿|[爸妈哥姐弟妹]|听说|[小老](?=[\p{Script=Han}]{1,2}(?:在|找|被|的))|\b(?:he|she|they|friend|colleague|roommate|brother|sister)\b/iu;
 
+// “我改名了，现在叫王雷” and “我姓王，叫王磊” give the name in the next clause.
+const newName =
+  /^我(?:已经|刚刚?|最近|去年|上个?月)?[改换]了?(?:一?个)?新?名字?了?$|^我的名字(?:已经)?[改换]了$|^我姓\p{Script=Han}{1,2}$/u;
+
 // Only explicit, allow-listed first-person clauses. A withdrawal can end a matching value.
 export function proposals(
   input: string,
@@ -278,6 +282,7 @@ export function proposals(
   let before: Home = {};
   let others = false;
   let told = false;
+  let renamed = false;
   for (const clause of factClauses(input)) {
     const where = (before = home(clause, before));
     if (!where.city && unsaid.test(clause)) result.delete('city');
@@ -287,7 +292,11 @@ export function proposals(
     previousPreference = false;
     // Like a color, a result only ends a search on record. It never records one that was not mentioned.
     const own = !others || text.startsWith('我');
-    const name = declaredName(text, told);
+    const name = declaredName(
+      renamed ? text.replace(/^(?:现在|以后|就|名|改){0,2}叫(?![我你您他她它])/, '我现在叫') : text,
+      told
+    );
+    renamed = newName.test(text);
     const mentions = aboutOthers.test(text);
     others ||= mentions;
     told ||= (mentions || tellers.test(text)) && !forMomo.test(text);
