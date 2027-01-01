@@ -27,9 +27,13 @@ type Player = {
   // How far it got. Only for a call: a page knows by itself.
   ms: number;
   used: number;
+  // When hanging up broke it off. Nobody asked for silence then.
+  cut?: number;
 };
 const maxPlayers = 10_000;
 const maxPages = 20;
+// Long enough to tap a round screen and say “小声一点”, and short enough that no song comes back from an hour ago.
+const cutMs = 60_000;
 
 export function musicRoom(library: Library, { random = Math.random, now = () => Date.now() } = {}) {
   const players = new Map<string, Player>();
@@ -171,7 +175,20 @@ export function musicRoom(library: Library, { random = Math.random, now = () => 
         // The next call must not begin with music nobody asked it for. “继续” goes on where it stopped.
         leave() {
           const player = players.get(key);
+          if (player?.state === 'playing') Object.assign(player, { state: 'paused', cut: now() });
+        },
+        // Nobody who was just given a number to call wants the song back by itself.
+        hush() {
+          const player = players.get(key);
           if (player?.state === 'playing') player.state = 'paused';
+        },
+        // Asked for every sentence. A round screen has to hang up before it can hear “小声一点”, and that is no reason to
+        // lose the song (MOMO-US-628). Whoever says anything else first has moved on.
+        goOn(onlyAdjusted: boolean) {
+          const player = players.get(key);
+          if (player?.cut === undefined) return;
+          if (onlyAdjusted && player.state === 'paused' && now() - player.cut <= cutMs) player.state = 'playing';
+          player.cut = undefined;
         }
       };
     }
