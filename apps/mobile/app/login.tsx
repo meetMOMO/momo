@@ -1,8 +1,18 @@
 import * as Apple from 'expo-apple-authentication';
 import { useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import { AppState, useColorScheme, useWindowDimensions, View } from 'react-native';
-import { askSignup, platform, signIn, signInWithApple, signupOffered, useApp, version, withApple } from '../src/app.ts';
+import { AppState, Linking, useColorScheme, useWindowDimensions, View } from 'react-native';
+import {
+  askSignup,
+  platform,
+  server,
+  signIn,
+  signInWithApple,
+  signupOffered,
+  useApp,
+  version,
+  withApple
+} from '../src/app.ts';
 import { askApple } from '../src/apple.ts';
 import type { Failure } from '../src/client.ts';
 import { access, account, noticeFor, own, signup, ui } from '../src/text.ts';
@@ -87,6 +97,14 @@ export default function Login() {
           maxLength={128}
         />
         <Problem error={error} />
+        {error?.code === 'new_password_needed' && (
+          // Only the web page takes a temporary password (MOMO-US-502). The address is the one this app was built with, and
+          // nothing that was typed here goes along.
+          <>
+            <Words selectable>{server}</Words>
+            <Button kind="plain" label={own.openPage} onPress={() => void Linking.openURL(server).catch(() => {})} />
+          </>
+        )}
         <Button label={ui('login')} busy={busy} disabled={!user.trim() || !password} onPress={enter} />
         {withApple && app.signup?.apple && <AppleButton busy={busy} onPress={enterWithApple} />}
       </Card>

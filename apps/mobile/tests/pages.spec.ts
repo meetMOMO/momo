@@ -14,7 +14,9 @@ const phone = vi.hoisted(() => ({
   state: {} as object,
   call: (async () => ({})) as (method: string, path: string) => Promise<unknown>,
   open: (async () => ({})) as () => Promise<unknown>,
-  request: (async () => ({})) as () => Promise<unknown>
+  request: (async () => ({})) as () => Promise<unknown>,
+  signIn: (async () => {}) as () => Promise<unknown>,
+  opened: [] as string[]
 }));
 vi.mock('react', async original => ({ ...(await original<object>()), ...(await import('./page.ts')).hooks }));
 vi.mock('react-native', () => {
@@ -33,7 +35,7 @@ vi.mock('react-native', () => {
         return { remove: () => void phone.back.splice(phone.back.indexOf(listener), 1) };
       }
     },
-    Linking: {},
+    Linking: { openURL: async (address: string) => void phone.opened.push(address) },
     Platform: { OS: 'ios' },
     StyleSheet: { create: (styles: object) => styles },
     useColorScheme: () => 'light'
@@ -55,7 +57,6 @@ vi.mock('../src/app.ts', () => ({
     request: () => phone.request()
   },
   drafts: { read: async () => undefined, write: async () => {} },
-  platform: 'ios',
   recover: async () => ((await phone.open()) as { code?: string }).code,
   hasPassword: ({ account }: { account?: object }) => !!account,
   codeKept: () => void (phone.app = { ...phone.app, codeMissed: undefined }),
@@ -65,11 +66,19 @@ vi.mock('../src/app.ts', () => ({
   dial() {},
   agreed: {},
   dialed() {},
+  server: 'https://momo.test',
+  platform: 'ios',
+  version: '1.0.0',
+  withApple: false,
+  signIn: () => phone.signIn(),
+  signupOffered: () => 'closed',
+  askSignup: async () => {},
   visited() {},
   reloadAccount: async () => {}
 }));
 vi.mock('../src/sound.ts', () => ({ microphone: {}, phoneSound() {} }));
 vi.mock('../src/apple.ts', () => ({}));
+vi.mock('expo-apple-authentication', () => ({}));
 const { Stack } = await import('expo-router');
 const { Running } = await import('../app/call/[id].tsx');
 const { default: Chat } = await import('../app/chat/[id].tsx');
@@ -82,7 +91,7 @@ const { appCopy } = await import('../src/copy.ts');
 
 let page: ReturnType<typeof show>;
 beforeEach(() => {
-  Object.assign(phone, { spoken: [], back: [], pushed: [], app: {}, language: 'zh', state: {} });
+  Object.assign(phone, { spoken: [], back: [], pushed: [], opened: [], app: {}, language: 'zh', state: {} });
   vi.useFakeTimers();
 });
 afterEach(() => {
@@ -299,5 +308,40 @@ test.each([
     page.close();
     page = show(Conversations);
     expect(page.all(Words).map(({ props }) => props.children)).toContain(line);
+  }
+);
+
+test.each([
+  ['zh', '用浏览器打开 Momo 的网页'],
+  ['en', 'Open Momo in the browser']
+])(
+  '502.4 · 用临时口令登录 App 时，写出网页的地址，按钮只打开这个地址，不带口令；别的错误没有这个按钮（%s）',
+  async (language, label) => {
+    Object.assign(phone, { language, state: { signup: { open: false } } });
+    vi.resetModules();
+    const { default: Login } = await import('../app/login.tsx');
+    const { Button, Field, Problem, Words } = await import('../src/ui.tsx');
+    const { ui } = await import('../src/text.ts');
+    const { Failure } = await import('../src/client.ts');
+    page = show(Login);
+    const buttons = (name: string) => page.all(Button).filter(({ props }) => props.label === name);
+    const address = () => page.all(Words).filter(({ props }) => String(props.children).includes('://'));
+    const typed = ['xiaoyu', 'Temporary-9?&#'];
+    typed.forEach((text, i) => page.all(Field)[i]!.props.onChangeText(text));
+    const refused = async (code: string) => {
+      phone.signIn = async () => {
+        throw new Failure(code, false);
+      };
+      buttons(ui('login'))[0]!.props.onPress();
+      await vi.waitFor(() => expect(page.all(Problem).map(({ props }) => props.error?.code)).toContain(code));
+    };
+    await refused('wrong_password');
+    expect([buttons(label), address()]).toEqual([[], []]);
+    await refused('new_password_needed');
+    expect(address().map(({ props }) => props.children)).toEqual(['https://momo.test']);
+    expect(buttons(label)).toHaveLength(1);
+    expect(phone.opened).toEqual([]);
+    buttons(label)[0]!.props.onPress();
+    expect(phone.opened).toEqual(['https://momo.test']);
   }
 );
