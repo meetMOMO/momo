@@ -145,6 +145,16 @@ test('627.2 · 列表里的圆屏连上就能设置，不用输数字；离开�
   await expect(panel.getByRole('slider', { name: '亮度' })).toBeFocused();
   await expect(panel.getByRole('slider', { name: '亮度' })).toHaveValue('70');
 
+  // Told to be silent by voice (MOMO-US-628). Any step ends it, also the one that it had before.
+  const volume = panel.getByLabel('音量');
+  await expect(volume.getByRole('option', { name: '静音' })).toHaveCount(0);
+  await tell(page, { settings: { ...(await settings()), muted: 1 } });
+  await expect(volume.locator('option:checked')).toHaveText('静音');
+  await volume.selectOption('高');
+  await expect.poll(async () => (await settings()).muted).toBeUndefined();
+  await expect(volume.locator('option:checked')).toHaveText('高');
+  await expect(volume.getByRole('option', { name: '静音' })).toHaveCount(0);
+
   await panel.getByRole('button', { name: '关闭' }).click();
   await expect(panel).toHaveCount(0);
   expect(await page.evaluate(() => window.bluetooth.calls.at(-1))).toBe('disconnected');

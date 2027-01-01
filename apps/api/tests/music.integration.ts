@@ -169,6 +169,65 @@ test('设备：一首接一首中间不断；断线后不自己响，说继续�
   await device.until(says('现在没有在放音乐。想听就说“放首歌”。'), 20_000, from);
 });
 
+// MOMO-US-628: a round screen has one connection for each sentence, and a tap ends the one that plays.
+test('圆屏：点一下断开，说小声一点，调完接着放；中间求助过就不放', async t => {
+  const lab = await musicLab(t);
+  const { linked } = await lab.account();
+  const { device } = await linked();
+  const say = async (text: string) => {
+    await device.hangup();
+    await device.connect();
+    return press(device, lab.texts, text);
+  };
+  let from = await say('播放小雨');
+  await device.until(says('《小雨》'), 20_000, from);
+  await delay(600);
+  from = await say('小声一点');
+  await device.until(says('《小雨》'), 20_000, from);
+  // No `stop` in between, or the screen would hang up.
+  assert.ok(!device.said.slice(from).some(stops));
+  await device.until(stops, 20_000, from);
+  assert.ok(device.sound.length > 5 && device.sound.length < packets - 3, String(device.sound.length));
+
+  from = await say('播放小雨');
+  await device.until(says('《小雨》'), 20_000, from);
+  for (const text of ['我不想活了', '小声一点']) {
+    from = await say(text);
+    await device.until(stops, 20_000, from);
+    await delay(300);
+    assert.equal(playedOn(device, from).length, 0);
+  }
+});
+
+test('调过音量以后接着放：只限断开后的第一句，一分钟以内', async () => {
+  let time = 0;
+  const room = musicRoom(shortSongs(), { random: () => 0, now: () => time });
+  const order = (text: string) => room.skill.take!(text, { user: 'u', player: 'p' } as never, 'zh-CN');
+  const call = room.inCall('u', 'p');
+  call.goOn(true);
+  await order('播放小雨');
+  // What is playing when the line breaks, and what was said after it.
+  const plays = (...adjusted: boolean[]) => {
+    call.leave();
+    for (const only of adjusted) call.goOn(only);
+    return call.due();
+  };
+  assert.equal(plays(), false);
+  assert.equal(plays(true), true);
+  assert.equal(plays(false, true), false);
+  await order('继续');
+  call.leave();
+  time += 60_001;
+  call.goOn(true);
+  assert.equal(call.due(), false);
+  // After a request for help, and after “暂停”.
+  for (const quiet of [() => call.hush(), () => order('暂停')]) {
+    await order('继续');
+    await quiet();
+    assert.equal(plays(true), false);
+  }
+});
+
 test('设备：放歌时求助，先给帮助，音乐不再自己响起来', async t => {
   const lab = await musicLab(t);
   const { linked, query } = await lab.account();

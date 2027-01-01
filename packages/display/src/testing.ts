@@ -147,6 +147,7 @@ export function fakeDisplay({
           return fine();
         case 'set':
           Object.assign(state.settings, fields);
+          if (fields.volume !== undefined) delete state.settings.muted;
           return fine({ settings: state.settings });
         case 'link':
           display.ticket = String(fields.ticket);

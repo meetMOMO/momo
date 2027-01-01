@@ -364,6 +364,7 @@ function startCall(
     // The sentence is stored and looked at before anything else is said. It may be a call for help (MOMO-US-623).
     const last = leaving === message;
     const handled = last ? undefined : await options.command?.(text);
+    options.music?.goOn(!!handled);
     const turn = handled ? undefined : await submit(message, text, mood);
     // The answer does not depend on it. Whoever is leaving is not kept with it, so it stays due.
     const opening = last ? undefined : await options.opening?.(text).catch(() => undefined);
@@ -395,8 +396,7 @@ function startCall(
     tell(to => to.replied(message, reply));
     // Whoever lost the connection for a moment still hears the answer.
     await until(() => !!sink);
-    // Nobody who was just given a number to call wants the song back by itself.
-    if (isHelp(reply)) options.music?.leave();
+    if (isHelp(reply)) options.music?.hush();
     // Help comes first. What else was due stays due.
     if (reply.kind === 'normal' && !(await open(message, opening))) return;
     let spoken = false;
@@ -583,12 +583,12 @@ function startCall(
     return !why && how !== 'interrupted';
   }
   async function say(message: string, { text, audio }: Notice, more = false): Promise<Quiet | undefined> {
-    if (audio) return play(message, text, null, () => voiced(wholeFile(audio)), { more });
+    if (audio) return play(message, text, null, () => voiced(wholeFile(audio)), { more, follows });
     await turnToSpeak();
     if (why || (more && overtaken(message))) return;
     // Shown for as long as nothing else is said.
     sink?.speaking(message, text, null);
-    sink?.quiet(message, 'off', more);
+    sink?.quiet(message, 'off', more || follows());
     return 'off';
   }
   async function play(
