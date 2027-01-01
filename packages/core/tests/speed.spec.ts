@@ -2,14 +2,18 @@ import { runInNewContext } from 'node:vm';
 import { beforeAll, expect, test } from 'vitest';
 import {
   amendAsked,
+  askedPlans,
   bareColor,
   colorInText,
   colorStatement,
   asksRecentLife,
+  askedDay,
   asksToStop,
   classify,
   cleanTitle,
   companionFavoriteColorQuestion,
+  corrections,
+  dayAhead,
   directExtraction,
   directParentColor,
   endsCall,
@@ -17,13 +21,19 @@ import {
   factClauses,
   fewerQuestionsNow,
   forgetRequest,
+  givesDay,
   hobbyStatements,
   hobbyWithdrawal,
+  localReply,
+  mayTellDay,
+  mayAskPlans,
   mentionsForgetting,
+  mentionsKeeping,
   misstatement,
   namesAnEntry,
   noteProblem,
   noteRequest,
+  pastDay,
   preferenceQuestions,
   proposals,
   questionText,
@@ -36,7 +46,9 @@ import {
   spokeOfColor,
   thingsToForget,
   unsavedKind,
+  whose,
   withoutForgetting,
+  withoutGapMarks,
   withSubject,
   withoutGaps,
   withoutInventedLife
@@ -91,6 +103,125 @@ test('汉字之间的空格 · 去掉，很长的一串也一样快', () => {
   ] as const)
     expect(withoutGaps(text)).toBe(closed);
   for (const part of [' ', '\t', '\n ']) inTime(() => withoutGaps(long('a', part, 'b', 100_000)));
+});
+test('难事 · 时间、家人和医生的说法重复到很长', () => {
+  for (const part of [
+    '今天',
+    '突然',
+    '我奶奶',
+    '养了',
+    '小狗',
+    '没',
+    '医生说',
+    '检查',
+    '查出来',
+    '家里的',
+    '走了',
+    '走了，',
+    '走了，就说',
+    '走了，送'
+  ])
+    for (const end of ['', '走', '没抢救', '肿', 'x']) inTime(() => localReply(long('', part, end, 20_000), 'bright'));
+});
+test('问安排 · 日期、称呼和问法重复到很长', () => {
+  const parts = [
+    '明天',
+    '我',
+    '还',
+    '下周',
+    '有没有',
+    '什么',
+    '事',
+    '来着',
+    '帮我看看',
+    'tomorrow ',
+    'i have ',
+    'can you ',
+    ',',
+    '二十号到',
+    '23到',
+    '周二到',
+    '月底',
+    '我和',
+    '帮我',
+    '“',
+    ' ',
+    'my ',
+    'the 22nd or ',
+    'christmas '
+  ];
+  for (const part of parts)
+    for (const end of ['', '有什么安排', '紧张', 'x'])
+      inTime(() => {
+        askedPlans(long('我', part, end, 20_000), now, 'Asia/Shanghai');
+        mayAskPlans(long('我', part, end, 20_000), now, 'Asia/Shanghai');
+        dayAhead(long('', part, end, 20_000), now, 'Asia/Shanghai');
+      });
+});
+test('问去年住在哪 · 年份、月份和搬家重复到很长', () => {
+  for (const part of ['去年', '大前年', '去年的我', '十', '十二月', '12月', '5月1', '搬到', '去年5月1日搬到'])
+    for (const end of ['', '5月1日', '我住在哪', '搬到杭州了', 'x'])
+      inTime(() => {
+        pastDay(long('我', part, end, 20_000), '2028-06-10');
+        askedDay(long('我', part, end, 20_000), '2028-06-10');
+        corrections(long('我', part, end, 20_000), now, 'Asia/Shanghai');
+      });
+});
+test('问谁的名字和住处 · 称呼、时间和问法重复到很长', () => {
+  for (const part of [
+    '我',
+    '我现在',
+    '现在',
+    '你还记得',
+    '我叫',
+    '我的名',
+    '还',
+    '住',
+    '我住',
+    '搬到',
+    '年',
+    '12月',
+    '哪',
+    '叫我',
+    '叫什么',
+    '嫂子叫什么',
+    '住在',
+    '小李住在',
+    '的时候',
+    '给自己起的',
+    '告诉你',
+    '起',
+    ' '
+  ])
+    for (const end of ['', '叫什么', '住在哪', '名', '的', 'x'])
+      for (const key of ['name', 'city'] as const) inTime(() => whose(key, long('', part, end, 20_000)));
+});
+test('是不是要求记住 · 平常的说法重复到很长', () => {
+  for (const part of [
+    '我',
+    '我还',
+    '我记得',
+    '还都',
+    '妈说',
+    '他',
+    '妈',
+    '记得',
+    '记得吃',
+    '记录',
+    '请记录',
+    '都会',
+    '聊天',
+    '我都',
+    '妈说记得',
+    '，提醒',
+    '，到时',
+    ' ',
+    'i ',
+    'i can ',
+    'remember '
+  ])
+    for (const end of ['', '记得', '记得吃饭', '记录', ' remember', 'x'])
+      inTime(() => mentionsKeeping(long('', part, end)));
 });
 test('帮我记住 · 要记的话后面跟着很长的笑声', () => {
   for (const part of ['哈', '哈哈', '哈哈这个']) inTime(() => noteRequest(long('我怕狗', part, '呀请记住')));
@@ -353,3 +484,25 @@ test.each(['我 叫 ', '我叫方 ', '在 ', '我住上海 ', '明年我就要',
     }
   }
 );
+
+test('说到日子的字和系统附注重复到上限', () => {
+  for (const part of ['三', '三十', '30', '3 ', ' ', '周', '上个', '月', 'may ', '30th', 'twenty'])
+    for (const end of ['号', '天', '个', 'th', '。'])
+      inTime(() => {
+        const text = long('离', part, end, draft);
+        mayTellDay(text, true);
+        givesDay(text, '2027-01-30');
+      });
+  for (const part of [
+    '〔',
+    '〔系统附注',
+    '系统附注：',
+    '[系统附注',
+    '\n系统附注',
+    '(System note: ',
+    'System note ',
+    '【',
+    ' '
+  ])
+    for (const end of ['〕', ']', '。', '天', '\n']) inTime(() => withoutGapMarks(long('', part, end, draft)));
+});

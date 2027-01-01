@@ -28,7 +28,7 @@
 | [MOMO-US-002 危机分流与审核后交付（机制）](stories/conversation/MOMO-US-002-safe-delivery.md) | Critical | In Review | 0/6 | — |
 | [MOMO-US-003 跨会话关系状态的衰减与提交一致性](stories/conversation/MOMO-US-003-emotion.md) | High | In Review | 3/3 | MOMO-US-001、MOMO-US-002 |
 | [MOMO-US-004 新会话中能认出同一个角色](stories/conversation/MOMO-US-004-persona.md) | Critical | In Review | 0/4 | MOMO-US-001、MOMO-US-002 |
-| [MOMO-US-005 跟上情绪转折，尊重倾听和建议的选择](stories/conversation/MOMO-US-005-attunement.md) | Critical | In Review | 2/10 | MOMO-US-003 |
+| [MOMO-US-005 跟上情绪转折，尊重倾听和建议的选择](stories/conversation/MOMO-US-005-attunement.md) | Critical | In Review | 3/11 | MOMO-US-003 |
 | [MOMO-US-006 换会话仍认得彼此，临时要求留在原话题](stories/conversation/MOMO-US-006-continuity.md) | High | Deferred | 1/4 | MOMO-US-002、MOMO-US-004、MOMO-US-108、只服务于 Letta，四批对照都没达标。要恢复，先有新的对照结果，再按 D-09 重新评审 |
 | [MOMO-US-007 换语言仍能接着聊，同一个伙伴继续听](stories/conversation/MOMO-US-007-language.md) | High | Deferred | 1/5 | MOMO-US-002、MOMO-US-005、第一批只用中文。要请说英文的人时恢复 |
 | [MOMO-US-008 在聊天中切换本机与 OpenAI 模型](stories/conversation/MOMO-US-008-model-switch.md) | High | Deferred | 2/5 | MOMO-US-001、只在开发机的聊天页上用，第一批用不到。要让试聊的人自己选模型时恢复 |
@@ -37,7 +37,7 @@
 | [MOMO-US-013 知道对面是 AI，聊久了有提醒，有问题能投诉](stories/conversation/MOMO-US-013-user-protection.md) | Critical | In Progress | 0/6 | MOMO-US-002 |
 | [MOMO-US-014 登录过期、改口令或忘了口令时，对话和记忆还在，且只有我能看](stories/conversation/MOMO-US-014-account-lifecycle.md) | High | In Review | 0/5 | MOMO-US-001 |
 | [MOMO-US-015 说「不聊了」就停下，不被挽留](stories/conversation/MOMO-US-015-leave-freely.md) | High | In Review | 0/6 | MOMO-US-013 |
-| [MOMO-US-016 聊久了，它也记得开头说过什么](stories/conversation/MOMO-US-016-long-chat.md) | High | In Review | 2/7 | MOMO-US-103、MOMO-US-104 |
+| [MOMO-US-016 聊久了，它也记得开头说过什么](stories/conversation/MOMO-US-016-long-chat.md) | High | In Review | 3/8 | MOMO-US-103、MOMO-US-104 |
 | [MOMO-US-017 问它怎么用、数据怎么删，得到准确的答案](stories/conversation/MOMO-US-017-product-answers.md) | High | In Review | 3/8 | MOMO-US-013 |
 | [MOMO-US-018 打招呼和道谢时，它不追着问](stories/conversation/MOMO-US-018-fewer-follow-ups.md) | Medium | In Progress | 0/6 | MOMO-US-004 |
 | [MOMO-US-019 换成外部登录服务后，原来的对话和记忆还跟着我](stories/conversation/MOMO-US-019-identity-migration.md) | Medium | Deferred | 0/1 | MOMO-US-014、第一批用不上，也还没有选外部登录服务。决定换登录服务时再恢复 |
@@ -52,9 +52,9 @@
 | [MOMO-US-101 后台事件可重试且库内结果只生效一次](stories/memory/MOMO-US-101-outbox.md) | Critical | In Review | 4/7 | MOMO-US-001 |
 | [MOMO-US-102 事实来源、更正与记忆开关](stories/memory/MOMO-US-102-fact-history.md) | High | In Review | 4/8 | MOMO-US-002、MOMO-US-101 |
 | [MOMO-US-103 忘记、导出与删除传播](stories/memory/MOMO-US-103-deletion.md) | Critical | In Review | 0/8 | MOMO-US-102 |
-| [MOMO-US-104 换个问法也能用上相关记忆](stories/memory/MOMO-US-104-context.md) | Critical | In Review | 4/9 | MOMO-US-102、MOMO-US-103 |
-| [MOMO-US-105 分清最早、上一次、指定日期和现在](stories/memory/MOMO-US-105-temporal-recall.md) | Critical | In Review | 6/7 | MOMO-US-102、MOMO-US-103 |
-| [MOMO-US-106 对话后整理经历，用户确认记忆变化](stories/memory/MOMO-US-106-memory-review.md) | High | In Review | 1/6 | MOMO-US-101、MOMO-US-103、MOMO-US-104、MOMO-US-105 |
+| [MOMO-US-104 换个问法也能用上相关记忆](stories/memory/MOMO-US-104-context.md) | Critical | In Review | 5/10 | MOMO-US-102、MOMO-US-103 |
+| [MOMO-US-105 分清最早、上一次、指定日期和现在](stories/memory/MOMO-US-105-temporal-recall.md) | Critical | In Review | 8/9 | MOMO-US-102、MOMO-US-103 |
+| [MOMO-US-106 对话后整理经历，用户确认记忆变化](stories/memory/MOMO-US-106-memory-review.md) | High | In Review | 2/7 | MOMO-US-101、MOMO-US-103、MOMO-US-104、MOMO-US-105 |
 | [MOMO-US-107 纠正一次，确认后下次换种方式回应](stories/memory/MOMO-US-107-interaction.md) | High | In Review | 1/5 | MOMO-US-005、MOMO-US-101、MOMO-US-103 |
 | [MOMO-US-108 收回授权或遗忘后，伙伴的记忆副本也随之失效](stories/memory/MOMO-US-108-projection.md) | Critical | Deferred | 0/4 | MOMO-US-101、MOMO-US-103、只服务于 Letta，四批对照都没达标。要恢复，先有新的对照结果，再按 D-09 重新评审 |
 | [MOMO-US-109 用另一种语言也能想起、更正和忘记同一件事](stories/memory/MOMO-US-109-language-memory.md) | High | Deferred | 2/5 | MOMO-US-103、MOMO-US-104、第一批只用中文。要请说英文的人时，和 007 一起恢复 |

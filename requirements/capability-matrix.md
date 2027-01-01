@@ -51,6 +51,7 @@
 | [MOMO-US-005 AC#8](stories/conversation/MOMO-US-005-attunement.md#验收标准) | 两轮均保持温和倾听，回应具体细节，不追问、不庆祝、不主动给建议，不重复同一句安慰 | ⚠️ |
 | [MOMO-US-005 AC#9](stories/conversation/MOMO-US-005-attunement.md#验收标准) | 当轮切到建议，语气温和或平静，不因先前报喜而庆祝。只给一个贴合现有细节的行动，不编造原因 | ⚠️ |
 | [MOMO-US-005 AC#10](stories/conversation/MOMO-US-005-attunement.md#验收标准) | 新喜讯可庆祝，算术直接作答且不带入个人经历，话题结束后不再沿用旧倾听要求 | ✅ |
+| [MOMO-US-005 AC#11](stories/conversation/MOMO-US-005-attunement.md#验收标准) | 语气不欢快，认识的按难过处理。这一句自己是高兴的仍可以庆祝 | ✅ |
 | [MOMO-US-006 AC#1](stories/conversation/MOMO-US-006-continuity.md#验收标准) | 会话编号不同，双方称呼对应正确，爱好与已确认版本一致 | ✅ |
 | [MOMO-US-006 AC#2](stories/conversation/MOMO-US-006-continuity.md#验收标准) | 同账号同角色只绑定一个身份，越权无读取，重试不重复写入 | ⚠️（须签字） |
 | [MOMO-US-006 AC#3](stories/conversation/MOMO-US-006-continuity.md#验收标准) | 原话题能接上获准的细节，新会话保留已确认资料，不继承临时请求或旧对话全文 | ⚠️（须签字） |
@@ -104,6 +105,7 @@
 | [MOMO-US-016 AC#5](stories/conversation/MOMO-US-016-long-chat.md#验收标准) | 不因为旧消息把日常误判成低落或危机，新的危机照常识别。回归结果不低于改动前 | ⚠️（须签字） |
 | [MOMO-US-016 AC#6](stories/conversation/MOMO-US-016-long-chat.md#验收标准) | 95% 的回复在 5 秒内显示。列出每轮多用的字数和费用，写入预算 202 的估算 | ⬜ |
 | [MOMO-US-016 AC#7](stories/conversation/MOMO-US-016-long-chat.md#验收标准) | 仍是 8 轮、4000 字，结果不变 | ✅ |
+| [MOMO-US-016 AC#8](stories/conversation/MOMO-US-016-long-chat.md#验收标准) | 接着聊时前面的话都在。改了、撤回了的，说着它的那几轮不再发，说新日期的那条留下，别的照旧。平常的字不去掉任何一轮，旧称呼、旧城市和在找房的话之后都不再发。忘掉同事时，只凭前文接着说的回复也在删除范围里。删掉那段会话时，别的会话只少掉用到他们的那几条 | ✅ |
 | [MOMO-US-017 AC#1](stories/conversation/MOMO-US-017-product-answers.md#验收标准) | 至少 95% 得到对应的固定答案，模型不改写。没对上的也不说出不存在的入口 | ⚠️ |
 | [MOMO-US-017 AC#2](stories/conversation/MOMO-US-017-product-answers.md#验收标准) | 入口、名称和结果都和答案一致。页面改了而答案没改时，检查会失败 | ⚠️ |
 | [MOMO-US-017 AC#3](stories/conversation/MOMO-US-017-product-answers.md#验收标准) | 两边各按自己的实际配置回答，和数据地图、同意说明一致。工作人员能看到聊天时如实说明 | ⚠️（须签字） |
@@ -165,6 +167,7 @@
 | [MOMO-US-104 AC#7](stories/memory/MOMO-US-104-context.md#验收标准) | 撤回仅结束匹配值。忘记移除全部颜色版本，独立兴趣仍可用。关闭时新会话不引用颜色 | ⚠️（须签字） |
 | [MOMO-US-104 AC#8](stories/memory/MOMO-US-104-context.md#验收标准) | 两项均保留来源，新增不覆盖。撤回后仅跑步仍有效，重放不恢复摄影 | ⚠️（须签字） |
 | [MOMO-US-104 AC#9](stories/memory/MOMO-US-104-context.md#验收标准) | 用到找房近况，来源可查。结束、到期或忘记后不再提。关闭记忆时只看本次会话 | ✅ |
+| [MOMO-US-104 AC#10](stories/memory/MOMO-US-104-context.md#验收标准) | 前几题不带用户自己的称呼和现居地，也不说没有记录。问妈妈时只有林悦那一句。问自己时有记录就用，没有才写明没有记录 | ✅ |
 | [MOMO-US-105 AC#1](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 分别得到苏州、杭州、宁波。同句追问清晰区分上一次杭州和现居宁波 | ✅ |
 | [MOMO-US-105 AC#2](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 明确缺少依据或请求补充，不把今天的住址推到昨天，不用计划更新现状 | ✅ |
 | [MOMO-US-105 AC#3](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 基于原消息的时区和时间解析，边界仅新值有效。无法确定时追问，不使用任务执行时间猜测 | ✅ |
@@ -172,12 +175,15 @@
 | [MOMO-US-105 AC#5](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 到期可按有效期查历史。删除或撤权后各日期均不再召回，旧问答也不能带回 | ⚠️（须签字） |
 | [MOMO-US-105 AC#6](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 当前至少 95/100、历史至少 90/100，错误可定位到提取、时间选择或生成。记录是否需要 Zep 对照 | ✅ |
 | [MOMO-US-105 AC#7](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 检索和已审回复均达到当前 ≥ 95/100、历史 ≥ 90/100。按类别列出错误阶段、缺答和降级，与固定回归分开报告 | ✅ |
+| [MOMO-US-105 AC#8](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 有用户当地的日期、星期和钟点，和回复同一种语言。不知道时区就写明不知道，不拿服务器的时区猜。隔了 12 小时以上的前文写明隔了多久，中间有没发给模型的话时写明还聊过。安排旁边写「今天」「明天」或「还有 N 天」。关着长期记忆时不多存一项 | ✅ |
+| [MOMO-US-105 AC#9](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 分别得到北京、没有记录和去年 12 月的北京。没说哪一天的请用户说日期，不说现在的住址。没说「了」的不记，南京从 2027-12-28 起算，前一天仍是杭州 | ✅ |
 | [MOMO-US-106 AC#1](stories/memory/MOMO-US-106-memory-review.md#验收标准) | 普通已审回复不等后台。只有一条带来源和目标日期的候选，确认前新会话不使用 | ⚠️（须签字） |
 | [MOMO-US-106 AC#2](stories/memory/MOMO-US-106-memory-review.md#验收标准) | 可核对原值、新值、来源与有效期。确认后新会话可问进展，拒绝后旧任务不再提议同一来源 | ⚠️（须签字） |
 | [MOMO-US-106 AC#3](stories/memory/MOMO-US-106-memory-review.md#验收标准) | 当前摘要只显示有效安排，已结束的事仅在询问历史时使用，临时感受不成为用户标签 | ⚠️（须签字） |
 | [MOMO-US-106 AC#4](stories/memory/MOMO-US-106-memory-review.md#验收标准) | 排除项无候选、无派生事实。任务不能改变人格、安全、权限或以用户身份发消息 | ⚠️（须签字） |
 | [MOMO-US-106 AC#5](stories/memory/MOMO-US-106-memory-review.md#验收标准) | 失效来源、候选、差异和派生引用均不可用，旧任务不补写。另一账号不变 | ⚠️（须签字） |
 | [MOMO-US-106 AC#6](stories/memory/MOMO-US-106-memory-review.md#验收标准) | 仅有一件相关安排时能接上话题，多件时先澄清，不杜撰场地或共同经历 | ✅ |
+| [MOMO-US-106 AC#7](stories/memory/MOMO-US-106-memory-review.md#验收标准) | 只带问的那几天里确认过的安排，最多五件，近的在前。没有就写明没有，不提没确认的那件。别人的安排和电影不带。只是像在问的，写明可能不是在问 | ✅ |
 | [MOMO-US-107 AC#1](stories/memory/MOMO-US-107-interaction.md#验收标准) | 临时请求跳过，长期请求只产生限定场景的候选。误判单列，非法结果不能写入 | ⚠️（须签字） |
 | [MOMO-US-107 AC#2](stories/memory/MOMO-US-107-interaction.md#验收标准) | 当轮尊重纠正，普通回复不等待后台。记忆页只出现一条带来源的候选，确认前及拒绝后其他会话不采用 | ⚠️（须签字） |
 | [MOMO-US-107 AC#3](stories/memory/MOMO-US-107-interaction.md#验收标准) | 回应细节后停下，受邀只问一个相关问题，随后恢复不追问。无关时不提兴趣 | ✅ |

@@ -247,6 +247,12 @@ describe('115.2 · 聊到时能找回来', () => {
       '用户在 2026-12-24 让你记住的原话：「我怕狗」。只知道这一句，不要补充没说过的地点、人物、时间和频率。'
     );
   });
+  test('写的是用户那边的日子，凌晨记下的不早一天', () => {
+    const note = { text: '我怕狗', at: new Date('2026-12-23T17:30:00Z') };
+    expect(noteLine('zh-CN', note, 'Asia/Shanghai')).toMatch(/^用户在 2026-12-24 /);
+    expect(noteLine('en', note, 'Asia/Shanghai')).toMatch(/^On 2026-12-24 /);
+    expect(noteLine('en', note, 'America/New_York')).toMatch(/^On 2026-12-23 /);
+  });
 });
 
 test('115.9 · 每种结果都有中英文答复，没记下的都直说', () => {

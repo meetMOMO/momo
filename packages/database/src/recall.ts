@@ -11,7 +11,7 @@ import {
   type ReplyLanguage
 } from '@meetmomo/momo-core';
 import type { Transaction } from './index.js';
-import { severalPlans } from './candidates.js';
+import { maybePlan, severalPlans } from './candidates.js';
 import { noteList, storedNotes } from './notes.js';
 import { confirmedPeople, type ConfirmedPerson } from './understanding.js';
 
@@ -24,7 +24,7 @@ async function comingPlans(tx: Transaction, a: Account, at: Date): Promise<Plan[
   return (
     await tx.execute<Plan>(sql`select id,proposal->>'title' as title,proposal->>'date' as date,source_no from memory_items
       where kind='event' and state='confirmed' and proposal->>'date'>=${localDate(at, a.timezone)}
-      order by proposal->>'date',created_at`)
+      order by proposal->>'date',source_no,id`)
   ).rows;
 }
 const currentPeople = async (tx: Transaction) => (await confirmedPeople(tx)).filter(person => !person.ended);
@@ -74,13 +74,9 @@ export async function recalled(
   const shown = plans.slice(0, limit);
   const result = { ...none, used: shown.map(({ id }) => `event:${id}`), sources: shown.map(p => p.source_no) };
   const [plan] = shown;
-  if (shown.length > 1) result.lines = [severalPlans(shown, language)];
-  else if (plan)
-    result.lines = [
-      en
-        ? `The user may be talking about a plan they confirmed: ${plan.title} on ${plan.date}. Only the plan and date are known; do not invent a company, a place or how it went. If it does not fit, do not mention it.`
-        : `用户说的可能是确认过的这件安排：${plan.date} ${plan.title}。只知道安排和日期，不要编造公司、地点和经过。对不上时不要提。`
-    ];
+  const today = localDate(at, a.timezone ?? 'UTC');
+  if (shown.length > 1) result.lines = [severalPlans(shown, language, today)];
+  else if (plan) result.lines = [maybePlan(plan, language, today)];
   const people = has('person') ? await currentPeople(tx) : [];
   const notes = has('note') ? storedNotes(await noteList(tx)) : [];
   // The rest in the order the model gave them, which is best first.
@@ -98,7 +94,7 @@ export async function recalled(
       );
       result.sources.push(...person.sources);
     } else if (note) {
-      result.lines.push(noteLine(language, note));
+      result.lines.push(noteLine(language, note, a.timezone));
       result.sources.push(note.source);
     } else continue;
     result.used.push(key);

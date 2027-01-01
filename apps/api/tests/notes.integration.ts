@@ -73,13 +73,16 @@ test('115.2 · 隔天新会话问起时，只把那句原话交给模型；聊�
   const { a, send, clock, notes, prompts, answer } = await setup(t);
   await send(`记住${run}`);
   const [note] = await notes();
+  // Half past one at night where the user is, and still the day before by the clock of the server.
+  await a.query(sql`update accounts set timezone='Asia/Shanghai'`);
+  await a.query(sql`update memory_items set created_at='2026-12-23T17:30:00Z' where id=${note.id}`);
   clock.setTime(+clock + 24 * 3_600_000);
   const next = await a.create();
   answer('你说过周末常去河边跑步。');
   const { reply, row } = await send('我周末常去河边做什么来着？', next);
   assert.equal(reply.reply, '你说过周末常去河边跑步。');
   assert.equal(prompts.at(-1).context.length, 1);
-  assert.match(prompts.at(-1).context[0], new RegExp(`「${run}」.*不要补充`));
+  assert.match(prompts.at(-1).context[0], new RegExp(`^用户在 2026-12-24 .*「${run}」.*不要补充`));
   assert.ok(row.used_keys.includes(`note:${note.id}`));
   assert.deepEqual(row.context_sources, [note.source_no]);
   answer('雨天在家也挺好。');
@@ -197,6 +200,26 @@ test('115.6 · 不是在请它记的话不保存，草稿里的「我记住了�
     assert.equal(reply.noted, undefined);
   }
   assert.ok(prompts.every(prompt => prompt.memoryNote === 'unkept'));
+  assert.deepEqual(await rows(), []);
+});
+
+test('115.6 · 平常说到记得和记录时，回复照发，不加没有记下的说明；像是在要求时仍然加', async t => {
+  const { send, rows, answer, prompts } = await setup(t);
+  for (const [said, draft] of [
+    ['记得吃饭', '好，你也记得按时吃。'],
+    ['我记得小时候常来这里', '小时候的地方最让人记得牢。'],
+    ['我妈总是记得给我留灯', '她一直记得你，真好。'],
+    ['今天开会我负责做记录', '辛苦了，记得歇一会儿。']
+  ] as const) {
+    answer(draft);
+    assert.equal((await send(said)).reply.reply, draft, said);
+    assert.equal(prompts.at(-1).memoryNote, undefined, said);
+  }
+  answer('好的，我记住了。');
+  for (const said of ['记住了吗', '我想记录今天的心情'])
+    assert.match((await send(said)).reply.reply, /刚才没有记下/, said);
+  // That may be meant as a reminder. How to ask for a note is no answer to it, and no promise goes out either.
+  assert.doesNotMatch((await send('记得按时吃药')).reply.reply, /记住了/);
   assert.deepEqual(await rows(), []);
 });
 

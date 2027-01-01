@@ -6,7 +6,7 @@ import {
   hobbyWithdrawal,
   preferenceQuestions
 } from './preferences.js';
-import { localDate, valid } from './events.js';
+import { feastDays, localDate, spokenNumber, valid } from './events.js';
 import { cityAt, cityNamed, englishCityNamed, isAway, namesUnlisted } from './cities.js';
 import { simplified, withoutGaps } from './language.js';
 import { declaredName, forMomo, inPapers, tellers, unwished, wished } from './names.js';
@@ -45,7 +45,79 @@ export const cues = {
 // A topic word alone (住 in 住院, 叫 in 猫叫团子) does not ask for the user's records.
 // Questions in chat often omit the question mark. Include indirect requests and short labels.
 export const factRequest =
-  /[?？]|什么|啥|哪|谁|怎么|多少|吗|么|呢|来着|记得|知道|记不记得|告诉我|说说|回忆|重复|列出|按|根据|推荐|建议|安排|帮我|(?:名字|姓名|称呼|昵称|现居地|兴趣|爱好|偏好|颜色)[。！!\s]*$|\b(?:what|which|who|where|how|remember|know|tell|recall|suggest|recommend|based on|suits?|fits?)\b/i;
+  /[?？]|什么|啥|哪|谁|怎么|多少|吗|么|呢|来着|记得|知道|记不记得|告诉我|说说|回忆|重复|列出|按|根据|推荐|建议|安排|帮我|(?:名字|姓名|称呼|昵称|现居地|兴趣|爱好|偏好|颜色)[。！!\s]*$|\b(?:whats?|which|whos?|wheres?|how|remember|know|tell|recall|suggest|recommend|based on|suits?|fits?)\b/i;
+
+// Whose name or home a question is about. “我妈叫什么名字”, “这首歌叫什么” and “我钥匙在哪” have the words of the topics above, and
+// being told that there is no record of the user's name misleads the answer. Between 我 and the word only a time or an adverb
+// may stand, one character of `between` at a time: “我12月25日住在哪” is theirs to ask, in “我导师住哪” 导师 is somebody else.
+const aside =
+  '又还都就是在到底究竟真应该具体已经一直现目前如今昨明当晚自己后以去上下个本之那这时候会儿阵段年月日号天周星期礼拜第次最早初开始原来过曾刚才改名小半多几两二三四五六七八九十春夏秋冬季末间\\d';
+const between = `[的${aside}]{0,14}`;
+const begins =
+  '(?:请问|那么?|momo|你(?=[还能可记知猜再])|还|能|可以|记不记得|记得|知道|知不知道|猜|告诉我|说|再|嗯|对了|,|，|\\s){0,8}';
+const me = '(?:[我咱俺]|本人)';
+// 小明 and 天天 are made of the same characters and are somebody.
+const nickname = '(?:小[^时半,，]|明明|天天|星星|月月)';
+const where = '(?:哪(?![家些天年种位]|个?公司)|什么地方|啥地方)';
+// The 么 that asks, not the one in 什么.
+const whether = '(?:[吗吧]|(?<![什怎多])么)';
+const ownRecords = {
+  name: new RegExp(
+    `${me}(?:们)?${between}(?:叫(?:什么|啥|(?![了车人]|外卖)[^他她它你我,，]{1,5}(?:${whether}|来着|名|$))|姓(?:什么|啥)|(?:全|本|真|大|英文|中文)?名字?|姓名|称呼|昵称|外号|谁)` +
+      `|(?:怎么|如何|该|管)(?:叫|称呼|喊)?我|叫我(?:什么(?!都)|啥)|称呼我|^${begins}(?:叫什么|名字|姓名|称呼|昵称)` +
+      // “我给自己起的名字”, “我之前告诉你的名字”. “我给自己起个什么名字好” asks for advice.
+      `|我给自己[起取][的了过][^,，]{0,4}名|我${between}(?:告诉过?你|[跟和对]你[说讲提]过?)的?那?个?(?:名字|称呼)|\\b(?:my name|who am i|call me)\\b`,
+    'i'
+  ),
+  city: new RegExp(
+    `(?:${me}(?:们|家|人|[和跟][^,，你]{1,6})?|^${begins}(?!${nickname}))${between}(?:居?住(?!院|校|宿|得|几|了(?!吗))|搬|定居|生活)[^,，]{0,10}?(?:${where}|${whether}$)` +
+      `|(?:${me}(?:们|家|人)?(?![^,，]{0,8}开会)|^${begins}(?!${nickname}))${between}${where}(?:[个座]?(?:城市|市|区|小区|地方|里|儿))?(?:居?住|生活|定居|[呢啊呀来着的吗]|$)` +
+      `|(?:我|^${begins})${between}(?:现居|居住地|住址)|我${between}城市(?:是|叫)|我的城市|我(?:们|家)?${between}(?:什么时候|哪[年天]|几[月号])搬[^,，]{0,10}(?:的|来着)|\\b(?:do i (?:currently )?live|my current city)\\b`,
+    'i'
+  )
+};
+const others =
+  '[他她它佢]|朋友|同事|同学|室友|邻居|闺蜜|[爸妈爷奶公婆哥姐弟妹叔姨姑舅]|老[师板]|孩子|儿子|女儿|[猫狗]|';
+const theirRecords = {
+  name: new RegExp(`${others}[这那歌书剧店]|你(?:们|的)?(?:叫|名|昵称|姓)|起[^,，]{0,6}名|叫(?:外卖|车|了|人)`),
+  city: new RegExp(
+    `${others}老家|你(?:们|家)?(?:现在|平时)?(?:住|搬|在哪)|[放停丢忘落掉]在|我[^,，房家]{1,8}(?<!住)在哪|搬家(?:要|需|该|得|怎么|公司|注意|准备|费)|住(?:院|校|宿|酒店|民宿)`
+  )
+};
+// No list holds everybody the user may ask about: 我嫂子, 我导师, 我们学校, 小李. So for anything else in front of 叫什么 and
+// 住在哪 what counts is whether any word there is left over once the ones that can stand with 我 are gone.
+const asksWhich = {
+  name: /(?:叫|姓)(?:什么|啥)(?!都)|(?:名字|姓名|昵称|外号)(?:是|叫)?(?:什么|啥)/g,
+  city: /住在|住[的得过]?(?:哪|什么地方|啥地方)|搬[去到来]?了?(?:哪|什么地方|啥地方)/g
+};
+const leftOver = new RegExp(`本人|momo|[的我咱俺们你您能可以记不得知道猜告诉说讲提跟和对再嗯请问么${aside}]`, 'gi');
+// A home may be one they rent or buy, and a feast is a time.
+const notWho = /房子|[家房租买新人]|圣诞|平安夜|元旦|情人|国庆|春|中秋|端午|清明|除夕|元宵|劳动|跨|暑假|寒假|节/g;
+const somebody = new RegExp(`^${nickname}`);
+// “我结婚前住在哪”, “我来杭州的时候住哪” are about the user at another time.
+const atThatTime =
+  /^.{0,4}[我咱俺].{0,10}(?:(?<![什这]么?|有)时候?|[前后]|那[年会阵]儿?|期间|小学|[初高]中|大学)[我就都是的]{0,3}$/;
+function namedFirst(key: 'name' | 'city', question: string) {
+  for (const { index } of question.matchAll(asksWhich[key])) {
+    const before = question
+      .slice(Math.max(0, index - 20), index)
+      .split(/[,，\s]/)
+      .at(-1)!;
+    if (key === 'city' && atThatTime.test(before)) return 'mine';
+    // “我在杭州住哪个区” names a place and nobody.
+    const who = key === 'city' ? before.replace(/[在到来去][^的]{2,3}$/, '').replace(notWho, '') : before;
+    if (who.replace(leftOver, '') || /^[这那]个?$/.test(who) || somebody.test(who)) return 'theirs';
+  }
+}
+// “我该住哪里好”, “我们今晚住哪” ask for advice, and no record answers them. What is known may still help.
+const advice = /[该想]住|(?:[今明]晚|晚上)[都就能该可以]{0,2}住|哪[^,，]{0,6}(?:好|合适|方便|划算|便宜)[呢啊呀吗些]?$/;
+// Undefined when it cannot be told.
+export const whose = (key: 'name' | 'city', question: string): 'mine' | 'theirs' | undefined =>
+  ownRecords[key].test(question) && !(key === 'city' && advice.test(question))
+    ? 'mine'
+    : theirRecords[key].test(question)
+      ? 'theirs'
+      : namedFirst(key, question);
 
 // A question about the user's own saved facts. Work on a text that only mentions one (“把『我喜欢跑步』译成英文”) is not.
 export const worksOnText =
@@ -78,7 +150,7 @@ export function activityQuestion(input: string) {
     .normalize('NFKC')
     .replace(/\s+/g, '')
     .match(
-      /^(?:请问|你还记得)?我?(?:现在|目前|昨天|昨日|前天|明天|后天|(?:\d{4}年)?\d{1,2}月\d{1,2}[日号]|\d{4}-\d{1,2}-\d{1,2})?我?(?:还|正|仍|有)?在(看房子?|找新?房子?|找(?:个|份)?(?:新的?)?工作|求职)(?:吗|么)[?。!]?$/
+      /^(?:请问|你还记得)?我?(?:现在|目前|昨天|昨日|前天|明天|后天|(?:\d{4}年|[去前今]年)?\d{1,2}月\d{1,2}[日号]|\d{4}-\d{1,2}-\d{1,2})?我?(?:还|正|仍|有)?在(看房子?|找新?房子?|找(?:个|份)?(?:新的?)?工作|求职)(?:吗|么)[?。!]?$/
     );
   if (match) return match[1]!.includes('房') ? 'housing' : 'job';
 }
@@ -427,7 +499,8 @@ export type Correction =
 const cityName = '([\\p{Script=Han}]{2,7}?)';
 // “我搬到杭州啦” and “我搬到杭州” name the same place.
 const ending = '[了啦呀啊哦噢喔咯]+';
-const pastDate = '(\\d{4}年\\d{1,2}月\\d{1,2}[日号]|\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}月\\d{1,2}[日号]|昨天|前天)';
+const pastDate =
+  '(\\d{4}年\\d{1,2}月\\d{1,2}[日号]|\\d{4}-\\d{1,2}-\\d{1,2}|(?:(?:大?前|[去今])年的?)?\\d{1,2}月\\d{1,2}[日号]|昨天|前天)';
 const numberedMove = new RegExp(
   `^我?第([一二三四五六七八九十]|[1-9]\\d?)次搬家(?:其实|实际上)?是(?:在)?${pastDate}(?:的)?[。！!]?$`
 );
@@ -462,22 +535,47 @@ function instead(wrong: string, right: string): Correction[] {
   return value ? [{ kind: 'value', wrong: cityNamed(wrong, true) ?? wrong, value }] : [];
 }
 
-// Partial dates use the year of the original message. A future day never rolls back to the preceding year.
-export function cityDate(input: string, today: string) {
+const yearsAgo = { 大前年: 3, 前年: 2, 去年: 1, 今年: 0, 明年: -1 } as const;
+// A day without a year is one of the year of the original message. `over`: what is said about it has happened, so one that
+// is still to come there is that day of the year before. A plan never rolls back: it would become a move that was made.
+export function cityDate(input: string, today: string, over = false) {
   const full = input
     .normalize('NFKC')
     .replace(/\s+/g, '')
-    .match(/(?:(\d{4})(?:年|-)(\d{1,2})(?:月|-)(\d{1,2})[日号]?|(\d{1,2})月(\d{1,2})[日号])/);
+    .replace(/[一二三四五六七八九十]{1,3}(?=[月日号])/g, number => `${spokenNumber(number) ?? number}`)
+    .match(
+      /(?:(\d{4})(?:年|-)(\d{1,2})(?:月|-)(\d{1,2})[日号]?|(?:(大?前年|[去今明]年)[^,，\d]{0,6})?(\d{1,2})月(\d{1,2})[日号])/
+    );
   if (full) {
-    const year = full[1] ?? today.slice(0, 4);
-    const month = (full[2] ?? full[4])!.padStart(2, '0');
-    const date = (full[3] ?? full[5])!.padStart(2, '0');
-    return `${year}-${month}-${date}`;
+    const named = full[4] as keyof typeof yearsAgo | undefined;
+    const date = `${(full[2] ?? full[5])!.padStart(2, '0')}-${(full[3] ?? full[6])!.padStart(2, '0')}`;
+    const ago = named ? yearsAgo[named] : over && date > today.slice(5) ? 1 : 0;
+    return `${full[1] ?? Number(today.slice(0, 4)) - ago}-${date}`;
   }
   const relative = input.match(/昨天|昨日|前天|明天|后天/)?.[0];
   if (!relative) return;
   const offset = relative === '前天' ? -2 : relative === '明天' ? 1 : relative === '后天' ? 2 : -1;
   return new Date(Date.parse(today) + offset * day).toISOString().slice(0, 10);
+}
+// The day somebody lived somewhere or moved: the last such day, so 12月25日 is a week ago when it is said on 3 January. One
+// that comes up within a month may be meant as well, and then it stays the coming one, as it does in a plan.
+const toCome = /(?<!那)会|要|将|打算|计划|准备/;
+const then = /当时|那[时会天阵]|来着|曾/;
+export function pastDay(input: string, today: string) {
+  const date = cityDate(input, today);
+  if (!date || date <= today || !valid(date) || toCome.test(input)) return date;
+  const ahead = (Date.parse(date) - Date.parse(today)) / day;
+  const unclear = ahead <= 31 || (input.includes('就') && ahead < 183);
+  return unclear && !then.test(input) ? date : cityDate(input, today, true);
+}
+
+// The day a question is about. A feast is one too, and 2月29日 without a year is the last one there was.
+export function askedDay(input: string, today: string) {
+  const text = feastDays(input);
+  let date = pastDay(text, today);
+  if (date?.endsWith('-02-29') && !/年|\d{4}/.test(text))
+    while (!valid(date)) date = `${Number(date.slice(0, 4)) - 1}-02-29`;
+  return date;
 }
 
 export function corrections(input: string, at: Date, timezone?: string | null): Correction[] {
@@ -492,7 +590,7 @@ export function corrections(input: string, at: Date, timezone?: string | null): 
   const numbered = text.match(numberedMove);
   if (numbered) {
     const today = localDate(at, timezone);
-    const date = cityDate(numbered[2]!, today);
+    const date = pastDay(numbered[2]!, today);
     const move = Number(numbered[1]) || '一二三四五六七八九十'.indexOf(numbered[1]!) + 1;
     return date && valid(date) && date <= today ? [{ kind: 'ordinal', move, date }] : [];
   }
@@ -505,9 +603,11 @@ export function corrections(input: string, at: Date, timezone?: string | null): 
     const [expression, place] = i === 0 ? [m[1]!, m[2]!] : [m[2]!, m[1]!];
     const value = cityNamed(place);
     const today = localDate(at, timezone);
-    const date = cityDate(expression, today);
+    // “我5月1日搬到杭州” does not say that it happened, and without a year it can be the next one.
+    if (/^\d{1,2}月/.test(expression) && !/[了啦]|的[。！!]?$|其实|实际|刚|才/.test(moved)) return [];
+    const date = pastDay(moved, today);
     if (!date || !valid(date) || date > today || !value) return [];
-    const declaration = i === 0 && /^我?在?(?:昨天|前天|\d)/.test(text);
+    const declaration = i === 0 && /^我?在?(?:昨天|前天|大?前年|[去今]年|\d)/.test(text);
     return [{ kind: 'dated', value, date, ...(declaration ? { declaration: true } : {}) }];
   }
   return [];

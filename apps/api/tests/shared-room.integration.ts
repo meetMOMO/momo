@@ -41,9 +41,10 @@ async function room(t: Parameters<typeof deviceLab>[0], enabled = true, options:
 }
 
 test('刚绑定的设备：不记新的事，也不说私事，不替人删除', async t => {
-  const { linked, ask, facts, memory, type, prompts } = await room(t);
+  const { linked, ask, facts, memory, type, query, prompts } = await room(t);
   await type('我住在苏州');
   await type('我姐姐叫小雨');
+  await query(sql`update accounts set timezone='Asia/Shanghai'`);
   const before = await facts();
   assert.deepEqual(before.map(({ key, value }) => [key, value]).slice(0, 1), [['city', '苏州']]);
   const { device } = await linked();
@@ -52,6 +53,8 @@ test('刚绑定的设备：不记新的事，也不说私事，不替人删除',
   await ask(device, '我搬到杭州了');
   assert.equal(prompts.length, 1);
   assert.ok(!JSON.stringify(prompts).includes('苏州'));
+  // The day and the time are nobody's secret (MOMO-US-105).
+  assert.match(prompts[0].now, /当地是 \d{4}-\d\d-\d\d 星期. \d\d:\d\d/);
   assert.deepEqual(await facts(), before);
   assert.deepEqual((await memory()).candidates, []);
   for (const question of ['我住哪儿', '我姐姐叫什么']) assert.match(await ask(device, question), /手机或网页/);
@@ -218,6 +221,26 @@ test('打开「可以说」的那台才回答，关掉后马上不说，账号�
   assert.ok(!JSON.stringify(prompts).includes('苏州'));
   assert.equal((await request('/memory', 'PUT', { enabled: false })).ok, true);
   assert.equal((await request(`/devices/${open.id}`, 'PUT', { recall: true })).status, 409);
+});
+
+test('624 · 打开「可以说」的设备也不念某几天的安排，说到那件事时照旧接得上', async t => {
+  const { linked, ask, request, query, type, prompts } = await room(t);
+  await query(sql`update accounts set timezone='Asia/Shanghai',events=true`);
+  const tomorrow = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(Date.now() + 86_400_000);
+  await type('随便聊聊');
+  const plan = JSON.stringify({ kind: 'event', title: '办摄影展', date: tomorrow, evidence: '', target: null });
+  await query(sql`insert into memory_items(user_id,turn_id,source_no,kind,key,proposal,state,consent_version,data_version)
+    select t.user_id,t.id,t.source_no,'event','event',${plan}::jsonb,'confirmed',a.memory_version,a.data_version
+      from turns t join accounts a using (user_id)`);
+  const { device, id } = await linked();
+  assert.equal((await request(`/devices/${id}`, 'PUT', { recall: true })).status, 204);
+  await device.connect();
+  for (const said of ['我明天有什么安排', '明天好紧张']) {
+    await ask(device, said);
+    assert.ok(!JSON.stringify(prompts).includes('摄影展'), said);
+  }
+  await ask(device, '摄影展的场地终于定了');
+  assert.ok(JSON.stringify(prompts.at(-1)).includes('办摄影展'));
 });
 
 test('网页删除设备上的会话和全部数据，和打字的一样删干净', async t => {
