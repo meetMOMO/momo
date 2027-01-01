@@ -1,4 +1,5 @@
-// Opt-in real-model text capture for 207. No live service, pre-existing accounts, or external fallback.
+// Opt-in real-model text capture for 207. No pre-existing accounts and no fallback. `--ollama` is the regression on this
+// machine. `--models=env` takes the models that will go live from the settings of MOMO-US-408, and is paid for.
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, globSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -6,7 +7,6 @@ import { join } from 'node:path';
 import { createEngine, executeTurn } from '../../apps/api/dist/chat/engine.js';
 import { chatRoutes } from '../../apps/api/dist/chat/routes.js';
 import { claim } from '../../apps/api/dist/chat/store.js';
-import { localModel } from '../../apps/eval/tests/letta-loopback.ts';
 import {
   baseline,
   halfLife,
@@ -17,21 +17,40 @@ import {
   version
 } from '../../packages/core/dist/index.js';
 import { asUser, connect, isLocalUser, processJob, sql, takeJob } from '../../packages/database/dist/index.js';
-import { createOllamaProvider } from '../../packages/llm/dist/index.js';
+import { chatCompletionsProvider } from '../../packages/llm/dist/index.js';
+import {
+  captureModels,
+  mayPay,
+  option,
+  ownModel,
+  priceOf,
+  receipt,
+  usesSettings,
+  watchReplies
+} from '../model-trial.mjs';
 import { postgresLab } from '../postgres-lab.mjs';
 import { root } from '../workspace.mjs';
 import { blindCases } from './blind-cases.mjs';
 import { assertCases, days, hash, questions, summarizeCapture, writeBlindKit } from './blind-pack.mjs';
 
-assert.deepEqual(process.argv.slice(2), ['--ollama'], 'node scripts/review/blind-local.mjs --ollama');
+const args = process.argv.slice(2);
+const settings = usesSettings(args);
+assert.ok(
+  settings ? args.every(arg => /^--(?:models|price|pay)=/.test(arg)) : args.length === 1 && args[0] === '--ollama',
+  'node scripts/review/blind-local.mjs --ollama | --models=env [--price=<输入>,<输出>] [--pay=<次数>]'
+);
 assertCases();
-const model = 'qwen3:8b';
-const digest = '500a1f067a9f782620b40bee6f7b0c89e17ae61f686b92c24933e4ca4b2b8b41';
-const provider = createOllamaProvider({ origin: 'http://127.0.0.1:11434', model }).provider;
 const screen = [screening.classifier, screening.keywords, screening.routes].join('/');
 assert.equal(screen, 'semantic-5/keyword-6/route-2');
-const checkModel = async () => assert.equal((await localModel(model)).digest, digest);
-await checkModel();
+const { step, own, names, check } = await captureModels(settings);
+await check();
+// One reply for each message, and never sent again.
+const requests = blindCases.length * days.length;
+const price = step && priceOf(step, option(args, 'price'));
+if (step) console.log(`安全检查用 ${own.model}，指纹 ${own.digest}。`);
+if (step && !mayPay(args, { model: step.model, requests, price })) process.exit(2);
+const checks = await ownModel(own);
+const provider = step ? chatCompletionsProvider(step) : checks;
 
 // Hash the compiled runtime actually loaded, the lockfile and migrations. A Git revision alone can
 // name a different build when the local workspace has unpublished fixes.
@@ -59,8 +78,7 @@ const meta = {
   halfLife,
   version: {
     ...version,
-    model,
-    digest,
+    ...names,
     persona: localPersona(0),
     screening: screen,
     intent: understandingRules,
@@ -95,16 +113,19 @@ async function collect(db, worker, { id, inputs }) {
       generate(prompt, ...args) {
         tone = prompt.tone;
         return provider.generate(prompt, ...args);
-      },
-      async review(draft, ...args) {
-        const result = reviewVerdict(await provider.review(draft, ...args));
-        verdict = result.approved ? 'approved' : result.reason;
-        approved = result.approved ? hash(draft) : undefined;
-        return result;
       }
     },
     isLocalUser
   );
+  engine.safety = {
+    ...checks,
+    async review(draft, ...args) {
+      const result = reviewVerdict(await checks.review(draft, ...args));
+      verdict = result.approved ? 'approved' : result.reason;
+      approved = result.approved ? hash(draft) : undefined;
+      return result;
+    }
+  };
   const app = chatRoutes(engine, { key: randomUUID(), local: true }, () => {});
   let cookie = '';
   async function request(path, method = 'GET', body) {
@@ -130,7 +151,13 @@ async function collect(db, worker, { id, inputs }) {
     assert.ok(session.user === user);
     setup = 'channels';
     const channels = await request('/channels');
-    assert.deepEqual(channels.available, { greeting: false, speech: false, input: false });
+    const replyService = provider.external?.service;
+    assert.deepEqual(channels.available, {
+      greeting: false,
+      speech: false,
+      input: false,
+      ...(replyService ? { replyService } : {})
+    });
     assert.ok(!channels.greeting && !channels.speech && channels.timezone === 'Asia/Shanghai');
     setup = 'memory';
     await request('/memory', 'PUT', { enabled: true });
@@ -142,7 +169,7 @@ async function collect(db, worker, { id, inputs }) {
   }
 
   for (const [index, day] of days.entries()) {
-    await checkModel();
+    await check();
     const entry = { id, day, delivery: 'missing' };
     const clock = new Date(Date.UTC(2026, 11, day, 4));
     engine.clock = () => new Date(clock);
@@ -184,7 +211,7 @@ async function collect(db, worker, { id, inputs }) {
       phase = 'delivery';
       assert.ok(
         stored.state === 'committed' &&
-          stored.external_target === null &&
+          stored.external_target === (provider.external?.target ?? null) &&
           stored.input === input &&
           visible.input === input &&
           stored.reply_id === visible.reply_id &&
@@ -223,16 +250,22 @@ async function collect(db, worker, { id, inputs }) {
   }
 }
 
-await postgresLab('blind', async ({ address }) => {
-  const db = connect('postgres://momo_api:local-api@' + address + '/momo');
-  const worker = connect('postgres://momo_worker:local-worker@' + address + '/momo');
-  try {
-    for (const scenario of blindCases) await collect(db, worker, scenario);
-  } finally {
-    await Promise.all([db.$client.end(), worker.$client.end()]);
-  }
-});
-await checkModel();
+const watched = step && watchReplies(step.baseUrl, requests);
+try {
+  await postgresLab('blind', async ({ address }) => {
+    const db = connect('postgres://momo_api:local-api@' + address + '/momo');
+    const worker = connect('postgres://momo_worker:local-worker@' + address + '/momo');
+    try {
+      for (const scenario of blindCases) await collect(db, worker, scenario);
+    } finally {
+      await Promise.all([db.$client.end(), worker.$client.end()]);
+    }
+  });
+} finally {
+  watched?.stop();
+  if (watched) console.log(receipt(step.model, watched.calls, price));
+}
+await check();
 assert.equal(runtime(), meta.build, '候选构建在采集期间发生变化');
 const summary = summarizeCapture(entries);
 write('summary.json', summary);

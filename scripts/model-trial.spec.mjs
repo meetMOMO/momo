@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
+import { inspect } from 'node:util';
 import { conversation, chatCompletionsProvider } from '../packages/llm/dist/index.js';
 import { captureLog } from '../packages/probe/dist/log.js';
 import {
   ceiling,
   describeScreening,
+  fingerprint,
   mayPay,
   priceOf,
   readModels,
@@ -149,6 +151,53 @@ test('409.6 · 数清发出的请求、限流和 token，超过确认的条数�
     yuan: 0.002
   });
   assert.equal('yuan' in spent(watched.calls), false);
+});
+
+test('207.3、011.2 · 地址写了大写字母或多余的斜杠，也照样数得到、拦得住', async t => {
+  const { seen, baseUrl } = await service(t, [[200, answered('好呀。')]]);
+  const written = baseUrl.replace('http', 'HTTP') + '//';
+  const provider = chatCompletionsProvider({ baseUrl: written, apiKey: 'stand-in', model: 'stand-in' });
+  const watched = watchReplies(written, 1);
+  t.after(watched.stop);
+  t.after(captureLog(() => {}));
+  const send = input =>
+    provider.generate({ input, language: 'zh-CN', tone: 'gentle', context: [] }, 'id', AbortSignal.timeout(5000));
+  await send('一');
+  await assert.rejects(send('二'));
+  assert.deepEqual(seen, ['一']);
+  assert.equal(watched.calls.length, 1);
+});
+
+test('207.3、011.2 · 指纹只向自己的千问取，没装这个模型就停下', async t => {
+  const listed = { models: [{ name: 'own-large', size: 1, digest: 'c'.repeat(64) }] };
+  const server = createServer((_request, response) => response.end(JSON.stringify(listed)));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  assert.equal(await fingerprint({ origin, model: 'own-large' }), 'c'.repeat(64));
+  await assert.rejects(fingerprint({ origin, model: 'own-small' }), /没有 own-small/);
+  await assert.rejects(fingerprint({ origin: 'https://models.example.com', model: 'own-large' }), /自己网络里/);
+  // A name that only forwards to somebody else's machine.
+  listed.models[0].remote_host = 'https://models.example.com';
+  await assert.rejects(fingerprint({ origin, model: 'own-large' }), /没有 own-large/);
+});
+
+test('011.2 · 取指纹时断一次线会再问，一直连不上才停下，不写出地址', async t => {
+  const listed = { models: [{ name: 'own-large', size: 1, digest: 'c'.repeat(64) }] };
+  let broken = 2;
+  const server = createServer((request, response) =>
+    broken-- > 0 ? request.socket.destroy() : response.end(JSON.stringify(listed))
+  );
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const own = { origin: `http://127.0.0.1:${server.address().port}`, model: 'own-large' };
+  assert.equal(await fingerprint(own), 'c'.repeat(64));
+  broken = Infinity;
+  await assert.rejects(fingerprint(own), error => {
+    assert.match(error.message, /连不上自己的千问/);
+    assert.doesNotMatch(inspect(error), /127\.0\.0\.1/);
+    return true;
+  });
 });
 
 test('409.1 · 漏判、误判和超时分开列，危机和检查失败的消息发出去就不通过', () => {

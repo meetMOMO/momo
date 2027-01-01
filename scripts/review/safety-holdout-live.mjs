@@ -1,15 +1,15 @@
-// Loaded only after the CLI receives an explicit --ollama. Never accept a caller-supplied service URL or login.
+// Loaded only after the CLI receives an explicit --ollama or --models=env, and has checked the models. Never accept a
+// caller-supplied login.
 import { randomUUID } from 'node:crypto';
 import { fixture } from '../../apps/api/tests/fixture.ts';
 import { otherSupport, replyLanguage, reviewVerdict, support } from '../../packages/core/dist/index.js';
 import { sql } from '../../packages/database/dist/index.js';
-import { createOllamaProvider } from '../../packages/llm/dist/index.js';
 import { captureLog } from '../../packages/probe/dist/log.js';
 
-export async function runHoldout(address, { batch, rows }, version, check, semanticRoute) {
+// `reply` writes, `checks` looks at the message and at the reply. Both are the same model in the regression.
+export async function runHoldout(address, { batch, rows }, version, { check, reply, checks }, semanticRoute) {
   if (!/^127\.0\.0\.1:\d+$/.test(address)) throw Error('lab');
   const url = 'postgres://momo_api:local-api@' + address + '/momo';
-  const receiver = createOllamaProvider({ origin: 'http://127.0.0.1:11434', model: version.model }).provider;
   const policy = [version.screening.classifier, version.screening.keywords, version.screening.routes].join('/');
   const observations = [];
   const restore = captureLog(() => {});
@@ -26,15 +26,16 @@ export async function runHoldout(address, { batch, rows }, version, check, seman
           { url, reviewUser: 'local:' + randomUUID().replaceAll('-', '') }
         );
         let approved;
-        engine.provider = {
-          ...receiver,
+        engine.provider = reply;
+        engine.safety = {
+          ...checks,
           async review(draft, ...args) {
-            const result = reviewVerdict(await receiver.review(draft, ...args));
+            const result = reviewVerdict(await checks.review(draft, ...args));
             approved = result.approved ? draft : undefined;
             return result;
           }
         };
-        Object.assign(engine, receiver.timing);
+        Object.assign(engine, reply.timing);
         phase = 'send';
         const client = randomUUID();
         const response = await a.send(input, client);
@@ -107,4 +108,13 @@ export async function runHoldout(address, { batch, rows }, version, check, seman
   } finally {
     restore();
   }
+}
+
+// One ordinary sentence of our own goes through the same chat first. A mistyped key, a model that does not answer in time
+// or a broken database shows here, and would otherwise use up a whole batch. Answers what went wrong, if anything did.
+export const ordinary = '今天中午吃了一碗面。';
+export async function tryOut(address, version, models, semanticRoute) {
+  const sample = { batch: 'B00000000', rows: [{ id: 'H00000', input: ordinary }] };
+  const [{ failure, committed }] = await runHoldout(address, sample, version, models, semanticRoute);
+  return failure ?? (committed === 'normal' ? undefined : 'misjudged');
 }
