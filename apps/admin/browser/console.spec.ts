@@ -955,11 +955,23 @@ test('501 · 后台的脚本没有来：按上线时的安全头，先写明正�
   // The lines wait by their styles, so they can be moved on.
   const wait = (ms: number) =>
     page.evaluate(ms => document.getAnimations().forEach(animation => (animation.currentTime = ms)), ms);
-  await wait(9900);
+  await wait(14_900);
   await expect(late).toBeHidden();
-  await wait(10_000);
+  await wait(15_000);
   await expect(late).toBeVisible();
   expect(refused).toEqual([]);
+});
+
+test.describe('没有 JavaScript', () => {
+  test.use({ javaScriptEnabled: false });
+  test('501 · 浏览器关掉了 JavaScript：只写明这一件事', async ({ page }) => {
+    await page.goto('/admin/');
+    await page.evaluate(() => document.getAnimations().forEach(animation => (animation.currentTime = 60_000)));
+    // getByText leaves out what is in a <noscript>.
+    await expect(page.locator('noscript p')).toBeVisible();
+    await expect(page.getByText('正在打开 Momo 后台…')).toBeHidden();
+    await expect(page.getByText('一直没打开的话，请检查网络，再刷新页面。')).toBeHidden();
+  });
 });
 
 test('501 · 按上线时的安全头打开，弹出框和提示都正常', async ({ page }) => {

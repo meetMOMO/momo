@@ -10,15 +10,20 @@
   visibility: hidden;
   animation: starting 0s 0.5s forwards;
 }
-#root > .starting:first-child {
+#root > .starting:first-child,
+noscript > .starting {
   margin-top: 30vh;
+}
+/* Without JavaScript only the line about that is true. With it, what is in <noscript> is a text and no <p>. */
+#root:has(noscript > p) > .starting {
+  display: none;
 }
 .starting span {
   display: block;
 }
-/* Longer than a slow line needs for the script, 7 seconds at 50 kB/s. */
+/* Longer than a slow line needs for the script. */
 .starting-late {
-  animation-delay: 10s;
+  animation-delay: 15s;
 }
 @keyframes starting {
   to {

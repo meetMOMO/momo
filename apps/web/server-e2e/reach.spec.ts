@@ -569,10 +569,12 @@ for (const [why, script] of [
     await page.goto('/', { waitUntil: 'commit' });
     await expect(starting(page)).toBeVisible();
     await expect(starting(page)).toContainText('Opening Momo…');
-    await wait(page, 9900);
+    await wait(page, 14_900);
     await expect(late(page)).toBeHidden();
-    await wait(page, 10_000);
+    await wait(page, 15_000);
     await expect(late(page)).toBeVisible();
+    // The page cannot tell a slow line from a lost script, and a reload would start the script from nothing.
+    await expect(late(page)).toContainText('网络慢时请再等一会儿。');
     await expect(late(page)).toContainText('update your browser');
     await expect(late(page)).toBeInViewport({ ratio: 1 });
   });
@@ -617,5 +619,10 @@ test.describe('没有 JavaScript', () => {
     const line = page.locator('noscript p');
     await expect(line).toBeVisible();
     await expect(line).toContainText('浏览器关掉了 JavaScript，这个页面打不开。');
+    // It never opens, and neither the network nor the browser's age is why.
+    await wait(page, 60_000);
+    await expect(line).toBeVisible();
+    await expect(starting(page)).toBeHidden();
+    await expect(late(page)).toBeHidden();
   });
 });
