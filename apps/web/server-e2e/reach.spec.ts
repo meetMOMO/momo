@@ -97,13 +97,9 @@ async function help(page: Page, state: Awaited<ReturnType<typeof mockServer>>, l
   await expect(reply).toBeInViewport({ ratio: 1 });
   // What a finger on the number would touch.
   expect(
-    await reply.evaluate(p => {
-      const number = document.createRange();
-      const at = p.textContent!.indexOf('12356');
-      number.setStart(p.firstChild!, at);
-      number.setEnd(p.firstChild!, at + 5);
+    await reply.getByRole('link', { name: '12356' }).evaluate(number => {
       const { x, y, width, height } = number.getBoundingClientRect();
-      return p.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      return number.contains(document.elementFromPoint(x + width / 2, y + height / 2));
     })
   ).toBe(true);
   return reply;
