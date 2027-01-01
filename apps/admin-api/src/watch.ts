@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { limitsFrom, screeningLimits, type Database } from '@meetmomo/momo-database';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
 import { z } from 'zod';
+import { filedText, untold, type Filed } from './complaints.js';
 import { call, currentRole } from './database.js';
 import {
   answered,
@@ -133,6 +134,36 @@ export function watcher({ db, key, send, origin, programs, evidence, timeoutMs =
     kept = !!written;
   }
 
+  // Written down before it is sent, like a fault. If it did not arrive, it is sent again later.
+  async function tellComplaints(now: number) {
+    const noteAll = (on: Pick<Database, 'execute'>, rows: Filed[], arrived: boolean) =>
+      call(
+        on,
+        'note_complaints',
+        key,
+        rows.map(({ id }) => id),
+        arrived,
+        iso(now)
+      );
+    const { filed, fresh } = await inTime(signal =>
+      db.transaction(async tx => {
+        const filed = await call<Filed[]>(tx, 'complaint_state', key);
+        const fresh = untold(filed, now);
+        if (fresh.length) await noteAll(tx, fresh, false);
+        signal.throwIfAborted();
+        return { filed, fresh };
+      })
+    );
+    if (!fresh.length) return;
+    try {
+      await send(filedText(fresh, filed.length, origin), AbortSignal.timeout(timeoutMs));
+    } catch {
+      logger.warn('complaint_notice_not_delivered', { new: fresh.length });
+      return;
+    }
+    await inTime(() => noteAll(db, fresh, true));
+  }
+
   return async (now = Date.now()) => {
     let trouble: unknown;
     const numbers = await inTime(() => call<Numbers>(db, 'watch_numbers', key, screeningLimits.windowSeconds)).catch(
@@ -173,6 +204,8 @@ export function watcher({ db, key, send, origin, programs, evidence, timeoutMs =
       news = paused ? [] : due(next, readings, now).filter(({ item }) => up || item === 'database');
       return answered(next, news, false, now);
     });
+    if (up && !paused)
+      await tellComplaints(now).catch(error => logger.warn('complaints_not_told', { error: codeOf(error) }));
     if (!news.length) return;
     try {
       await send(faultText(news, origin), AbortSignal.timeout(timeoutMs));

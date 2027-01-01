@@ -32,6 +32,9 @@ const secret = 'group-secret-412';
 async function lab(t: TestContext, oncall: object = {}) {
   await rows(sql`delete from admin.alerts`);
   await rows(sql`delete from admin.steps`);
+  // What the tests before this left open is no news here.
+  await rows(sql`insert into admin.complaint_notices(id,told_at) select id,now() from admin.open_complaints()
+    on conflict (id) do update set told_at=now()`);
   const key = randomUUID() + randomUUID();
   await rows(sql`select admin.set_service_key(${key})`);
   const { messages, state, url } = await group(t);
@@ -855,16 +858,107 @@ test('412.5 · 删除和申诉快超时，通知里只有条数和后台链接',
   assert.equal((await other.page('/deletions', { body: { key: 'all', revision } })).status, 201);
   await rows(sql`update outbox set received_at=now()-interval '25 hours' where operation='online' and state<>'done'`);
   await until(5, 0);
-  assert.equal(texts().length, 1);
-  assert.match(texts()[0]!, /删除请求：有 1 条超过 24 小时还没有清完/);
-  assert.match(texts()[0]!, /投诉和申诉：有 1 条离答复期限不到 1 天，或者已经过期/);
-  assert.match(texts()[0]!, /admin\/status\n后台：https:\/\/admin\.example\.com\/admin\/complaints$/);
+  // That they came in is said once, and the last day is a reminder of its own (MOMO-US-505).
+  assert.equal(texts().length, 2);
+  assert.match(texts().shift()!, /新收到：投诉 1 条，申诉 1 条\n等答复：一共 2 条\n/);
+  assert.match(texts()[1]!, /删除请求：有 1 条超过 24 小时还没有清完/);
+  assert.match(texts()[1]!, /投诉和申诉：有 1 条离答复期限不到 1 天，或者已经过期/);
+  assert.match(texts()[1]!, /admin\/status\n后台：https:\/\/admin\.example\.com\/admin\/complaints$/);
   clean(words, someone.name, other.name, '小林', '13800000000');
   await rows(sql`update complaints set state='resolved',answer='已恢复',answered_at=now()`);
   await rows(sql`update outbox set state='done' where operation='online'`);
   await until(12, 5.5);
   assert.match(texts().at(-1)!, /^Momo 恢复通知/);
   assert.ok(at(0));
+});
+
+const file = (page: any, kind: 'complaint' | 'appeal', text: string) =>
+  page('/complaints', { body: { kind, category: 'privacy', text } }).then((answer: any) => {
+    assert.equal(answer.status, 201, answer.text);
+    return answer.body.id as string;
+  });
+const noticed = async () => (await rows(sql`select id from admin.complaint_notices`)).map(({ id }) => id);
+
+test('505.6 · 新的投诉和申诉：几分钟内合成一条发到群里，两个后台只发一次，以后不重复', async t => {
+  const { user, signIn, texts, until, restart, clean } = await lab(t);
+  const words = '我看到了别人的聊天';
+  const someone = await user({ contact: true });
+  const other = await user();
+  const first = await file(someone.page, 'complaint', words);
+  await file(other.page, 'appeal', words);
+  await until(2.5, 0);
+  assert.deepEqual(texts(), []);
+  await until(4, 3);
+  assert.equal(texts().length, 1);
+  assert.match(
+    texts()[0]!,
+    /^Momo 值班通知：有新的投诉或申诉\n新收到：投诉 1 条，申诉 1 条\n等答复：一共 \d+ 条\n最早的答复期限：2\d{3}\/.+\n后台：https:\/\/admin\.example\.com\/admin\/complaints$/
+  );
+  restart();
+  await until(70, 4.5);
+  assert.equal(texts().length, 1);
+  await file(someone.page, 'complaint', words);
+  await until(75, 70.5);
+  assert.equal(texts().length, 2);
+  assert.match(texts()[1]!, /\n新收到：投诉 1 条\n等答复：一共 \d+ 条\n答复期限：/);
+  const waiting = texts().map(text => Number(/一共 (\d+) 条/.exec(text)![1]));
+  assert.equal(waiting[1], waiting[0]! + 1);
+  clean(words, someone.name, other.name, '小林', '13800000000', first);
+  // Nothing is kept about one that was answered.
+  assert.ok((await noticed()).includes(first));
+  const duty = await signIn('duty');
+  assert.equal((await duty(`/complaints/complaint/${first}/answer`, { body: { answer: '查过了' } })).status, 204);
+  await until(76, 75.5);
+  assert.ok(!(await noticed()).includes(first));
+  assert.equal(texts().length, 2);
+});
+
+test('505.6 · 群里拒收就隔 5 分钟再发，送到为止；后台重启了也接着发', async t => {
+  const { group: robot, user, texts, lines, until, restart, clean } = await lab(t);
+  const someone = await user();
+  robot.answer = { code: 19001, msg: 'param invalid' };
+  await file(someone.page, 'complaint', '第一条');
+  await until(7.5, 0);
+  assert.equal(texts().length, 1);
+  assert.ok(lines.some(line => /"complaint_notice_not_delivered","new":1/.test(line)));
+  restart();
+  await file(someone.page, 'appeal', '第二条');
+  robot.answer = { code: 0 };
+  await until(30, 8);
+  assert.equal(texts().length, 2);
+  assert.match(texts()[1]!, /新收到：投诉 1 条，申诉 1 条/);
+  clean(someone.name, '第一条', '第二条');
+});
+
+test('505.6 · 通知以前撤回了或者已经答复的不发；暂停时不发，到时间补上一条', async t => {
+  const { user, signIn, evidence, texts, until, at } = await lab(t);
+  const someone = await user();
+  const duty = await signIn('duty');
+  const { client } = await say(someone.page, '这句得到的是安全提示');
+  const reply = await wait(
+    async () =>
+      (
+        await rows(sql`update turns set kind='safe' where client_message_id=${client} and state='committed'
+          returning reply_id`)
+      )[0]?.reply_id
+  );
+  const appeal = (method: string, body?: object) =>
+    someone.page(`/replies/${reply}/feedback`, { method, ...(body ? { body } : {}) });
+  assert.equal((await appeal('PUT', { category: 'inappropriate' })).status, 200);
+  const answered = await file(someone.page, 'complaint', '答得很快的一条');
+  await until(2, 0);
+  await appeal('DELETE');
+  assert.equal((await duty(`/complaints/complaint/${answered}/answer`, { body: { answer: '好的' } })).status, 204);
+  await until(10, 2.5);
+  assert.deepEqual(texts(), []);
+
+  await note(evidence, 'pause.json', { until: Math.floor(at(40) / 1000) });
+  assert.equal((await appeal('PUT', { category: 'inappropriate' })).status, 200);
+  await until(39.5, 10.5);
+  assert.deepEqual(texts(), []);
+  await until(60, 40);
+  assert.equal(texts().length, 1);
+  assert.match(texts()[0]!, /\n新收到：申诉 1 条\n/);
 });
 
 test('412.6 · 群地址失效或超时，状态页写明没有送到；好了以后补发一次', async t => {
@@ -944,6 +1038,10 @@ test('412 · 只有后台能读写通知的状态，别的角色和错的密钥�
   await refused(consoles[0]!.execute(sql`select note_closed('CN','[]')`));
   await refused(consoles[0]!.execute(sql`select admin.overdue()`));
   await refused(consoles[0]!.execute(sql`select admin.unanswered()`));
+  await refused(consoles[0]!.execute(sql`select admin.open_complaints()`));
+  await refused(consoles[0]!.execute(sql`select * from admin.complaint_notices`));
+  await refused(consoles[0]!.execute(sql`select admin.complaint_state('wrong')`));
+  await refused(consoles[0]!.execute(sql`select admin.note_complaints('wrong','{}',true,now())`));
   await refused(consoles[0]!.execute(sql`select admin.alert_state('wrong')`));
   await refused(consoles[0]!.execute(sql`select admin.alert_state('wrong','{chat}')`));
   await refused(consoles[0]!.execute(sql`select admin.keep_alerts('wrong','[]')`));
@@ -951,6 +1049,8 @@ test('412 · 只有后台能读写通知的状态，别的角色和错的密钥�
   await refused(consoles[0]!.execute(sql`select admin.fault_state('wrong')`));
   await refused(db.execute(sql`select admin.alert_state(${key})`));
   await refused(db.execute(sql`select admin.alert_state(${key},'{chat}')`));
+  await refused(db.execute(sql`select admin.complaint_state(${key})`));
+  await refused(db.execute(sql`select admin.note_complaints(${key},'{}',true,now())`));
   await refused(db.execute(sql`select * from admin.steps`));
   const worker = connect(on(process.env.TEST_WORKER_URL), 1);
   t.after(() => worker.$client.end());
