@@ -298,6 +298,40 @@ test('402 · 镜像里记的是提交过的那一份部署文件，和清单里�
   assert.ok(readFileSync(join(root, 'docs/first-invitations.md'), 'utf8').includes(`\n${sendFiles()}\n`));
 });
 
+test('402、412.7 · 聊天页和后台的网址都查，证书过期写明是证书，部署以后和 status 都看得到；里面都正常也不算通过', t => {
+  const { run, program, answer } = deployed(t);
+  // The first certificate may take a minute. Here nobody waits for it.
+  program('sleep', '');
+  const answers = (name, code) => program('curl', `case "$*" in *'https://${name}:'*) exit ${code} ;; esac\n`);
+  const well = run('status');
+  assert.equal(well.status, 0, well.output);
+  assert.match(well.stdout, /就绪检查：通过\n网页：https:\/\/momo\.example\n$/);
+  for (const [name, code] of [
+    ['momo.example', 60],
+    ['admin.momo.example', 51]
+  ]) {
+    answers(name, code);
+    const said = `注意：https://${name} 的证书过期或不对，`;
+    const deploy = run('deploy', 'v1');
+    assert.equal(deploy.status, 0, deploy.output);
+    const status = run('status');
+    assert.equal(status.status, 1, name);
+    for (const { stdout } of [deploy, status]) {
+      assert.ok(stdout.includes(said), stdout);
+      assert.equal(stdout.match(/^注意：https/gm).length, 1, stdout);
+      assert.doesNotMatch(stdout, /还打不开/);
+      assert.equal(stdout.includes('网页：https://momo.example\n'), name !== 'momo.example');
+    }
+  }
+  // Nobody there is another matter.
+  answers('momo.example', 7);
+  assert.match(run('status').stdout, /https:\/\/momo\.example 还打不开[^\n]*\n$/);
+  // One name for both is asked once.
+  answer('console', 'momo.example');
+  answers('momo.example', 60);
+  assert.equal(run('status').stdout.match(/证书过期或不对/g).length, 1);
+});
+
 test('402.5 · 磁盘剩得太少时不部署新版本，说明怎么清，程序、数据库和备份都不动；正在运行的版本照样能再部署', t => {
   const { place, free, run, lines, list, saved } = deployed(t);
   for (const [here, docker] of [

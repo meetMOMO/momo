@@ -449,7 +449,7 @@ explain() { dc "$1" logs --no-log-prefix --tail 15 api worker admin web 2>&1 | s
 
 # Neither stops a deployment: both can be put right while the programs run.
 look() {
-  local version=$1 domain port gaps
+  local version=$1 gaps
   if [ -f state/closed ]; then
     say '注意：恢复以后服务还关着，外面打不开。运行 ./momo.sh reopen 重新开放。'
     return 0
@@ -492,18 +492,40 @@ $gaps"
   fi
   tell_stopped "$version"
   [ -n "$(timer_time)" ] || say '注意：每日备份没有打开。填 MOMO_OFFSITE 和 MOMO_BACKUP_DAYS，再运行 ./momo.sh backup auto <时:分>。'
-  command -v curl >/dev/null || return 0
-  domain=$(setting MOMO_DOMAIN)
-  port=${MOMO_HTTPS_PORT:-443}
   # The first certificate can take a minute.
-  for _ in $(seq 30); do
-    if curl -fsS ${MOMO_CURL_INSECURE:+-k} -o /dev/null --max-time 5 --connect-to "$domain:$port:127.0.0.1:$port" "https://$domain:$port/" 2>/dev/null; then
-      say "网页：https://$domain"
-      return 0
+  names "$version" 30 || true
+}
+# Asks this machine for a name the way a browser would after looking it up. Says what is wrong, or nothing. Without the
+# reason, a certificate that ran out looks the same as a server that is off (MOMO-US-412).
+name_gap() {
+  local port=${MOMO_HTTPS_PORT:-443} code=0
+  curl -sS ${MOMO_CURL_INSECURE:+-k} -o /dev/null --max-time 5 --connect-to "$1:$port:127.0.0.1:$port" "https://$1:$port/" 2>/dev/null || code=$?
+  case $code in
+    0) ;;
+    51 | 60) say "注意：https://$1 的证书过期或不对，浏览器和手机 App 都会拦下来。先看 80 端口有没有放行，域名或 IP 是不是指向这台服务器，再运行 ./momo.sh logs web 看原因。" ;;
+    *) say "注意：程序已经在运行，但 https://$1 还打不开。请检查域名或 IP 是不是这台服务器的，80 和 443 端口有没有放行。" ;;
+  esac
+}
+# The page and the console can have a name each, with a certificate of its own. Tries so many times for both together.
+names() {
+  local version=$1 tries=$2 page console name gap bad=0
+  command -v curl >/dev/null || return 0
+  page=$(page_setting "$version" MOMO_DOMAIN 2>/dev/null) || page=$(setting MOMO_DOMAIN)
+  console=$(page_setting "$version" '{MOMO_CONSOLE_DOMAIN:-$MOMO_ADMIN_DOMAIN}' 2>/dev/null) || console=''
+  [ "$console" != "$page" ] || console=''
+  for name in $page $console; do
+    while gap=$(name_gap "$name") && [ -n "$gap" ] && [ "$tries" -gt 1 ]; do
+      tries=$((tries - 1))
+      sleep 2
+    done
+    if [ -n "$gap" ]; then
+      say "$gap"
+      bad=1
+    elif [ "$name" = "$page" ]; then
+      say "网页：https://$name"
     fi
-    sleep 2
   done
-  say "注意：程序已经在运行，但 https://$domain 还打不开。请检查域名或 IP 是不是这台服务器的，80 和 443 端口有没有放行。"
+  return "$bad"
 }
 
 # The chat service and the console know each other by this key. The database keeps its digest.
@@ -700,6 +722,8 @@ status() {
     say '就绪检查：没有通过'
     return 1
   fi
+  # All of it can be well inside while nobody gets in.
+  names "$now" 1
 }
 
 # A server in mainland China has to show its filing number (MOMO-US-404). Only a reminder: nobody can tell from here how far

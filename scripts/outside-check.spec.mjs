@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { createServer as createSecureServer } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { root } from './workspace.mjs';
 
 // MOMO-US-412 AC7 with the real script, on a clock of its own. The server and the group are on this machine.
-async function lab(t, more = '') {
+async function lab(t, more = '', env = {}) {
   const place = mkdtempSync(join(tmpdir(), 'momo-outside-'));
   t.after(() => rmSync(place, { recursive: true, force: true }));
   const state = { up: 200, taken: true, messages: [] };
@@ -47,7 +48,7 @@ esac
   async function look(minute, ...args) {
     writeFileSync(join(place, 'now'), String(start + minute * 60));
     const child = spawn('sh', [join(root, 'scripts/outside-check.sh'), settings, ...args], {
-      env: { PATH: `${place}/bin:${process.env.PATH}` }
+      env: { PATH: `${place}/bin:${process.env.PATH}`, ...env }
     });
     let text = '';
     for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => (text += chunk));
@@ -106,6 +107,72 @@ test('412.7 · 群里没收到就过 5 分钟再发，好了以后只补一条�
   await during(67, 80);
   assert.equal(state.messages.length, 3);
   assert.match(state.messages[2], /^Momo 故障通知：后台 从外面连不上，从 2026-12-31 10:00 开始/);
+});
+
+// Two certificates for this machine, one good today and one that ran out years ago. Made here each time, so that no key is
+// kept in the repository.
+function certificates(t) {
+  const place = mkdtempSync(join(tmpdir(), 'momo-certificate-'));
+  t.after(() => rmSync(place, { recursive: true, force: true }));
+  writeFileSync(
+    join(place, 'ca.cnf'),
+    `[req]
+distinguished_name = name
+[name]
+[ca]
+default_ca = own
+[own]
+database = index.txt
+serial = serial
+new_certs_dir = .
+default_md = sha256
+policy = policy
+unique_subject = no
+x509_extensions = extensions
+[policy]
+commonName = supplied
+[extensions]
+subjectAltName = IP:127.0.0.1
+`
+  );
+  writeFileSync(join(place, 'index.txt'), '');
+  const openssl = (...args) => execFileSync('openssl', args, { cwd: place, stdio: 'pipe' });
+  const request = ['-new', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'key.pem', '-out', 'request.pem'];
+  openssl('req', '-config', 'ca.cnf', ...request, '-subj', '/CN=momo.example');
+  const sign = (out, from, to) => {
+    const dates = ['-startdate', from, '-enddate', to];
+    const own = ['-selfsign', '-keyfile', 'key.pem', '-in', 'request.pem', '-create_serial', '-notext', '-batch'];
+    openssl('ca', '-config', 'ca.cnf', ...own, ...dates, '-out', out);
+    return readFileSync(join(place, out), 'utf8');
+  };
+  const [good, old] = [
+    sign('good.pem', '20200101000000Z', '20991231000000Z'),
+    sign('old.pem', '20200101000000Z', '20200107000000Z')
+  ];
+  // Both are trusted here, so nothing but the date is wrong with the old one.
+  writeFileSync(join(place, 'trusted.pem'), good + old);
+  return { key: readFileSync(join(place, 'key.pem'), 'utf8'), good, old, trusted: join(place, 'trusted.pem') };
+}
+
+test('412.7 · 证书过期了就说是证书，请人看 80 端口和域名解析，不说没有开机', async t => {
+  const { key, good, old, trusted } = certificates(t);
+  const server = createSecureServer({ key, cert: good }, (_, response) => response.end()).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  const address = `CHECK_URL='https://127.0.0.1:${server.address().port}/api/v1/'\n`;
+  const { state, settings, during, look } = await lab(t, address, { CURL_CA_BUNDLE: trusted });
+  await during(0, 4);
+  assert.equal(readFileSync(`${settings}.state`, 'utf8'), '0 0 0 0 0\n');
+  server.setSecureContext({ key, cert: old });
+  await during(5, 9);
+  await look(70);
+  assert.deepEqual(state.messages, [
+    'Momo 故障通知：Momo 服务器 从外面连不上，从 2026-12-31 10:05 开始。证书过期或不对，看 80 端口和域名解析',
+    'Momo 故障提醒：Momo 服务器 还是连不上，从 2026-12-31 10:05 开始。证书过期或不对，看 80 端口和域名解析'
+  ]);
+  server.setSecureContext({ key, cert: good });
+  await during(71, 75);
+  assert.match(state.messages[2], /^Momo 恢复通知：/);
 });
 
 test('412.7 · 一直断断续续也通知一次，从第一次断的时候算起；偶尔断一下不通知', async t => {
