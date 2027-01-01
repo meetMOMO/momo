@@ -10,7 +10,7 @@ import { consoleRole, currentRole } from './database.js';
 import { startDuty } from './duty.js';
 import { caseNotifier, groupSender } from './notify.js';
 import { consoleRoutes } from './routes.js';
-import { startWatch } from './watch.js';
+import { spaceLeft, startWatch } from './watch.js';
 
 const config = orExit(() => loadConfig(process.env));
 const db = connect(config.database);
@@ -18,7 +18,10 @@ const { key, plan: planFile, notify: target } = config.oncall;
 const send = target && groupSender(target);
 if (!send) logger.warn('duty_group_missing', { hint: 'MOMO_ADMIN_NOTIFY_URL' });
 // Before the wait for the database below: one that never comes up is a fault to tell.
-const stopWatch = key && send ? startWatch({ db, key, send, origin: config.origin, ...config.watch }) : undefined;
+const { evidence } = config.watch;
+const space = evidence ? spaceLeft(['/', evidence]) : undefined;
+const stopWatch =
+  key && send ? startWatch({ db, key, send, origin: config.origin, space, ...config.watch }) : undefined;
 
 // A role that can do more than the console may must not run it (MOMO-US-501). A database that is not up yet is waited for.
 async function checkRole() {
@@ -53,7 +56,7 @@ app.route(
     origin: config.origin,
     prices: config.prices,
     oncall: { key, plan, notify, send },
-    evidence: config.watch.evidence
+    evidence
   })
 );
 // Without a group there is nobody to tell, and the cases stay at the top of the list.

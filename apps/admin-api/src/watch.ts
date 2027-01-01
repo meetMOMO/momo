@@ -1,9 +1,10 @@
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readFile, statfs } from 'node:fs/promises';
 import { join } from 'node:path';
 import { limitsFrom, screeningLimits, type Database } from '@meetmomo/momo-database';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
 import { z } from 'zod';
+import { filedText, untold, type Filed } from './complaints.js';
 import { call, currentRole } from './database.js';
 import {
   answered,
@@ -11,6 +12,7 @@ import {
   backupNote,
   backupReadings,
   databaseReading,
+  diskReading,
   due,
   faultText,
   follow,
@@ -34,12 +36,22 @@ export type Watch = {
   programs: { chat?: string; worker?: string; web?: string };
   // The folder momo.sh and backup.sh leave their notes in.
   evidence?: string;
+  // How many GB are left.
+  space?: () => Promise<number>;
   timeoutMs?: number;
+};
+// Where it is least. In the container `/` is on the disk where Docker keeps the database, and `evidence` on the one with
+// the backups.
+export const spaceLeft = (folders: string[]) => async () => {
+  // In units of `frsize`. On a shared folder `bsize` is something else.
+  const free = await Promise.all(folders.map(folder => statfs(folder).then(({ bavail, frsize }) => bavail * frsize)));
+  return Math.floor(Math.min(...free) / 2 ** 30);
 };
 // As the database keeps it.
 export type FaultRow = Record<'item' | 'says' | 'since', string> &
   Record<'cleared_at' | 'told_at' | 'failed_at', string | null> & { calm_ms: number };
 const codeOf = (error: unknown) => errorCode((error as Error)?.cause ?? error);
+const ids = (filed: Filed[]) => filed.map(({ id }) => id);
 const ms = (at: string | null) => (at === null ? null : Date.parse(at));
 const read = ({ item, says, since, cleared_at, calm_ms, told_at, failed_at }: FaultRow): Fault => ({
   item,
@@ -93,12 +105,14 @@ const answers = (address: string, timeoutMs: number) =>
     () => false
   );
 
-export function watcher({ db, key, send, origin, programs, evidence, timeoutMs = 10_000 }: Watch) {
+export function watcher({ db, key, send, origin, programs, evidence, space, timeoutMs = 10_000 }: Watch) {
   // What was last known. The database keeps it as well, for the status page and for a console that starts anew. While it
   // cannot, this is all there is, so a console that starts in the middle of that counts from the start again.
   let known: Fault[] = [];
   let kept = true;
   let fresh = true;
+  // Complaints the group was told of, while the database does not know it yet. Without this they would be sent again.
+  let arrived: string[] = [];
 
   // A database that is frozen takes the question and never answers.
   function inTime<T>(work: (signal: AbortSignal) => Promise<T>) {
@@ -133,6 +147,33 @@ export function watcher({ db, key, send, origin, programs, evidence, timeoutMs =
     kept = !!written;
   }
 
+  // Written down before it is sent, like a fault. If it did not arrive, it is sent again later.
+  async function tellComplaints(now: number) {
+    const noteAll = (on: Pick<Database, 'execute'>, ids: string[], told: boolean) =>
+      call(on, 'note_complaints', key, ids, told, iso(now));
+    const { filed, fresh } = await inTime(signal =>
+      db.transaction(async tx => {
+        if (arrived.length) await noteAll(tx, arrived, true);
+        const filed = await call<Filed[]>(tx, 'complaint_state', key);
+        const fresh = untold(filed, now);
+        if (fresh.length) await noteAll(tx, ids(fresh), false);
+        signal.throwIfAborted();
+        return { filed, fresh };
+      })
+    );
+    arrived = [];
+    if (!fresh.length) return;
+    try {
+      await send(filedText(fresh, filed.length, origin), AbortSignal.timeout(timeoutMs));
+    } catch {
+      logger.warn('complaint_notice_not_delivered', { new: fresh.length });
+      return;
+    }
+    arrived = ids(fresh);
+    await inTime(() => noteAll(db, arrived, true));
+    arrived = [];
+  }
+
   return async (now = Date.now()) => {
     let trouble: unknown;
     const numbers = await inTime(() => call<Numbers>(db, 'watch_numbers', key, screeningLimits.windowSeconds)).catch(
@@ -148,6 +189,8 @@ export function watcher({ db, key, send, origin, programs, evidence, timeoutMs =
     if (up) {
       if (!numbers) logger.warn('watch_numbers_missing', { error: codeOf(trouble) });
       readings.set('database', databaseReading(numbers && kept ? 'fine' : 'stuck'));
+      const left = space && (await inTime(space).catch(() => undefined));
+      if (left !== undefined) readings.set('disk', diskReading(left));
       for (const [item, reading] of [
         ...backupReadings(await note(evidence, 'backup.json', backupNote), now),
         ...(numbers ? numberReadings(numbers, now, limitsFrom()) : [])
@@ -173,6 +216,8 @@ export function watcher({ db, key, send, origin, programs, evidence, timeoutMs =
       news = paused ? [] : due(next, readings, now).filter(({ item }) => up || item === 'database');
       return answered(next, news, false, now);
     });
+    if (up && !paused)
+      await tellComplaints(now).catch(error => logger.warn('complaints_not_kept', { error: codeOf(error) }));
     if (!news.length) return;
     try {
       await send(faultText(news, origin), AbortSignal.timeout(timeoutMs));
