@@ -229,6 +229,23 @@ test('113.2 · 点击提示直达对应候选，处理后提示消失，数量�
   expect(shown).toBe(pendingReview(server.candidates).total);
 });
 
+test('113.4 · 日子已经过了还没确认的安排不算在数量里，页面写明，只能拒绝', async ({ page }) => {
+  const server = await mock(page);
+  server.candidates.push(
+    candidate('event-0', 'event', 1, { title: '参加读书会', date: '2026-12-20' }, { expired: true })
+  );
+  await page.goto('/chat/c1');
+  await expect(notice(page)).toHaveAttribute('data-total', '5');
+  await notice(page).getByRole('button', { name: '经历 2 项' }).click();
+  const missed = panel(page).locator('#memory-candidates [data-candidate-state="missed"]');
+  await expect(missed).toContainText('2026-12-20 · 参加读书会');
+  await expect(missed).toContainText('日子已经过了，没有确认过');
+  await expect(missed.getByRole('button')).toHaveText(['拒绝']);
+  await missed.getByRole('button', { name: '拒绝' }).click();
+  await expect(missed).toHaveCount(0);
+  await expect(notice(page)).toHaveAttribute('data-total', '5');
+});
+
 test('113.3 · 四类候选数量分开，处理一类不影响其他类，全部处理完后不再提示', async ({ page }) => {
   const server = await mock(page);
   await page.goto('/chat/c1');

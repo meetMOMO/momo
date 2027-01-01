@@ -139,7 +139,9 @@ test('pending review counts only proposed items per category and names the first
     item('t0', 'trait', 'collecting'),
     item('p2', 'person', 'proposed'),
     item('p3', 'person', 'ended'),
-    item('c1', 'correction', 'proposed')
+    item('c1', 'correction', 'proposed'),
+    // Its day is over, so nobody is asked about it.
+    { ...item('e0', 'event', 'proposed'), expired: true }
   ];
   expect(pendingReview(list)).toEqual({
     total: 5,

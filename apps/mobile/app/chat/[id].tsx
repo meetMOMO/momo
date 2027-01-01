@@ -18,6 +18,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   stopAppeals,
+  waitsForAnswer,
   type Channels,
   type MemoryStatus,
   type OnboardingHintResult,
@@ -51,7 +52,7 @@ export default function Chat() {
     const mine = ++round.current;
     void client
       .call<MemoryStatus>('GET', '/memory')
-      .then(({ enabled, candidates }) => (enabled ? candidates.filter(({ state }) => state === 'proposed').length : 0))
+      .then(({ enabled, candidates }) => (enabled ? candidates.filter(waitsForAnswer).length : 0))
       .catch(() => 0)
       // An older answer may come after a newer one.
       .then(count => mine === round.current && setWaiting(count));

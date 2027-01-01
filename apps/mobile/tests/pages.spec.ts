@@ -1119,7 +1119,9 @@ test.each([
       { id: 'a', kind: 'event', state: 'proposed', proposal: { title: '体检' } },
       // A kind this app does not know yet waits all the same.
       { id: 'b', kind: 'later', state: 'proposed' },
-      { id: 'c', kind: 'habit', state: 'confirmed' }
+      { id: 'c', kind: 'habit', state: 'confirmed' },
+      // Nobody is asked about a plan whose day is over.
+      { id: 'd', kind: 'event', state: 'proposed', expired: true, proposal: { title: '读书会' } }
     ];
     mine.memory = () => ({ enabled: true, candidates });
     page = show(Chat);

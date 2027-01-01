@@ -2,18 +2,19 @@ import { File, Paths } from 'expo-file-system';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type {
-  Channels,
-  DeletionPlan,
-  DeletionReceipt,
-  ExportTicket,
-  MemoryNote,
-  MemoryProposal,
-  MemoryStatus,
-  NoteSaved,
-  PersonEdit,
-  PersonRecord,
-  TraitRecord
+import {
+  waitsForAnswer,
+  type Channels,
+  type DeletionPlan,
+  type DeletionReceipt,
+  type ExportTicket,
+  type MemoryNote,
+  type MemoryProposal,
+  type MemoryStatus,
+  type NoteSaved,
+  type PersonEdit,
+  type PersonRecord,
+  type TraitRecord
 } from '@meetmomo/momo-contract';
 import { deletedNames, describeUnderstanding } from '@meetmomo/momo-wording';
 import { client, eraseAll, knowAccount, useApp, usesApple, withApple, type Receipt } from '../../src/app.ts';
@@ -189,7 +190,8 @@ export default function Memory() {
     );
   const settings = data;
   const candidates = settings?.enabled ? settings.candidates : [];
-  const waiting = candidates.filter(({ state }) => state === 'proposed');
+  const waiting = candidates.filter(waitsForAnswer);
+  const missed = candidates.filter(({ state, expired }) => state === 'proposed' && expired);
   const decided = candidates.filter(
     ({ state, kind }) => state !== 'proposed' && (kind === 'event' || kind === 'habit')
   );
@@ -213,6 +215,17 @@ export default function Memory() {
       {!waiting.length && <Words kind="note">{text.noProposals}</Words>}
       {waiting.map(item => (
         <Proposal key={`${item.id}/${item.revision}`} item={item} act={act} busy={busy} />
+      ))}
+      {missed.map(item => (
+        <Card key={item.id}>
+          <Words>
+            {kindOf(item)} · {describe(item)}
+          </Words>
+          <Words kind="note">
+            {text.missed} · {text.sourceMessage(item.source_no)}
+          </Words>
+          <Button kind="plain" label={text.rejectCandidate} disabled={busy} onPress={() => act(item, 'reject')} />
+        </Card>
       ))}
     </>
   );

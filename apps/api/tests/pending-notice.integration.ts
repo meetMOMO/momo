@@ -95,7 +95,7 @@ test('113.1,3 · 四类候选各自计数，普通回复先于后台，处理一
 });
 
 test('113.4 · 不处理也不自动改变：隔天新开会话候选仍待确认且不被使用，数量不变，没有倒计时', async t => {
-  const { a, clock, send, work, proposeAll, notice, listed, prompts } = await setup(t);
+  const { a, clock, send, work, proposeAll, notice, listed, act, prompts } = await setup(t);
   await proposeAll();
   const before = await notice();
   assert.equal(before.total, 4);
@@ -114,6 +114,15 @@ test('113.4 · 不处理也不自动改变：隔天新开会话候选仍待确�
   assert.equal(still.state, 'proposed');
   assert.equal(still.revision, event.revision);
   assert.deepEqual(await a.query(sql`select count(*)::int as n from memory_items where state='proposed'`), [{ n: 4 }]);
+  // The plan is asked about until its day is over. Then the notice leaves it out, and it is still there to be refused.
+  clock.setTime(Date.parse(`${event.proposal.date}T12:00:00Z`));
+  assert.equal((await notice()).total, 4);
+  clock.setTime(clock.getTime() + 24 * 3_600_000);
+  assert.deepEqual((await notice()).kinds.event, { count: 0, first: null });
+  assert.equal((await notice()).total, 3);
+  const [over] = (await listed()).filter(c => c.id === event.id);
+  assert.deepEqual([over.state, over.expired, over.revision], ['proposed', true, event.revision]);
+  assert.equal((await act(over, 'reject')).status, 200);
 });
 
 test('113.5 · 关闭对应开关后该类候选和计数一起消失，其他类和另一账号不变', async t => {

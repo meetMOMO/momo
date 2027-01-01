@@ -156,9 +156,11 @@ export async function candidateList(tx: Transaction, a: Account, at: Date): Prom
         expired: false
       } satisfies MemoryProposal;
     }
+    // One that was never confirmed is over as well. It is still there to be refused, but nobody is asked about it.
+    const open = r.state === 'confirmed' || r.state === 'proposed';
     const item = {
       ...r,
-      expired: r.kind === 'event' && r.state === 'confirmed' && !!today && (r.proposal as EventProposal).date < today
+      expired: r.kind === 'event' && open && !!today && (r.proposal as EventProposal).date < today
     };
     // People and traits carry several sources and a subject. A plan has more than one once it was corrected.
     if (r.kind !== 'person' && r.kind !== 'trait')
