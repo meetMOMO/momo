@@ -126,9 +126,15 @@ test('112.1 · 撤回安排和交流习惯写明只是不再用、记录和原�
 test('103.7 · 删除全部数据以前写明账号名和哪些记录会留下，里面没有聊天内容；忘记一件事以前写明智能体设置不会跟着改', () => {
   const { memoryCopy } = wording;
   const [zh, en] = [memoryCopy['zh-CN'], memoryCopy.en];
-  for (const words of ['账号名会留下', '危机处理', '投诉', '工作人员查看聊天', '没有聊天内容'])
+  for (const words of ['账号名会留下，自己起的不能再拿来注册', '危机处理', '投诉', '工作人员查看聊天', '没有聊天内容'])
     expect(zh.accountDeletionWarning).toContain(words);
-  for (const words of ['The account name stays', 'crisis case', 'complaint', 'staff looking', 'without any chat text'])
+  for (const words of [
+    'one you chose yourself cannot be registered again',
+    'crisis case',
+    'complaint',
+    'staff looking',
+    'without any chat text'
+  ])
     expect(en.accountDeletionWarning).toContain(words);
   expect(zh.agentStays).toMatch(/「智能体设置」.*不会跟着删.*自己去改/);
   expect(en.agentStays).toMatch(/“Agent settings” is not deleted with it.*until you change it there/);

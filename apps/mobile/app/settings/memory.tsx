@@ -650,7 +650,7 @@ function Outside() {
   return data ? <Receivers {...data.available} /> : <Words>{own.receivers.more}</Words>;
 }
 // What goes with it is listed before anything is deleted.
-function Deletion({
+export function Deletion({
   plan,
   busy,
   deleting,

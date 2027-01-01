@@ -4,11 +4,12 @@ import { peopleCopy } from './people.js';
 import { serviceNames } from './ui.js';
 
 // What deleting everything leaves, said before the last press and when somebody asks in the chat (MOMO-US-103). The list
-// with the reasons is in docs/data-lifecycle.md.
+// with the reasons is in docs/data-lifecycle.md. An account from Apple has a name that the server made up, and the same Apple
+// account can come back.
 const staysAfterAll = {
   'zh-CN':
-    '账号名会留下，不能再拿来注册。有过危机处理、投诉或者工作人员查看聊天的，这些记录也会留下，里面没有聊天内容。',
-  en: 'The account name stays and cannot be registered again. If there was a crisis case, a complaint or staff looking at your chats, the records of that stay too, without any chat text.'
+    '账号名会留下，自己起的不能再拿来注册。有过危机处理、投诉或者工作人员查看聊天的，这些记录也会留下，里面没有聊天内容。',
+  en: 'The account name stays, and one you chose yourself cannot be registered again. If there was a crisis case, a complaint or staff looking at your chats, the records of that stay too, without any chat text.'
 };
 export const memoryCopy = {
   'zh-CN': {
