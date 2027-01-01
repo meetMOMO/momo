@@ -7,7 +7,7 @@ import { simplified } from './language.js';
 const nickname =
   /^我是([小阿](?![白孩偷三弟妹姐编哥丑贩姨飘伯婆公妈爸爷叔学号组区时里队众厨工兵民受攻])\p{Script=Han})$/u;
 // “叫我小林就行” ends with permission, not with part of the name.
-const permission = /(?:[就也](?:行|好|可以|成|是|得)[了啦]?|即可|好[了啦]|都行|都可以|吧|啦)[哦噢喔哈]?$/;
+const permission = /(?:[就也](?:行|好|可以|成|中|是|得)[了啦]?|即可|好[了啦]|都行|都可以|吧|啦)[哦噢喔哈]?$/;
 
 // “我叫…” also orders food or a car, sends for somebody and shouts. What is longer than a full name is a sentence too.
 const person =
@@ -121,7 +121,7 @@ const own =
 export const inPapers = /[全大本真]名|\b(?:full|real) name\b/i;
 // “你可以叫我…”, “还是叫我…”, “那就喊我…”.
 const asked =
-  '(?:请|以后|从(?:今天|现在|今)(?:起|开始)|现在|就|也?可以|也|直接|还是|平时|[你您]们?|那|嗯|好的?|对|行|都可以){0,5}(?:[叫喊]我(?:的(?:小名|名字))?|称呼我为?)';
+  '(?:请|以后|从(?:今天|现在|今)(?:起|开始)|现在|就|也?可以|也|直接|还是|平时|改|[你您]们?|那|嗯|好的?|对|行|都可以){0,5}(?:[叫喊]我(?:的(?:小名|名字))?|称呼我为?)';
 export const wished = /[叫喊]我|称呼我|\bcall me\b/i;
 // “别叫我小雷了，我全名王雷” gives up the name on record.
 export const unwished = /(?:别|不要|不用|不想)再?[叫喊]我/;
@@ -135,7 +135,7 @@ const reported = /(?:[嗯对好行那也]|都可以|直接|还是|平时)就?[�
 const byOthers = /^(?:就|现在)*(?:[叫喊]我|称呼我)/;
 
 const declarationEnglish =
-  /^(?:(?:hi|hello|hey|so|well|and|but|oh|no|yes|yeah|ok|okay|actually|momo|by the way) ){0,3}(?:(my (?:(?:new|real|full|first) )?name(?:['’]s| is)(?: now| actually)?)|(i(?:['’]m| am)(?! called )|it['’]?s(?= [a-z]{1,12} here\b))|(?:you (?:can|may|could) )?(?:(?:please|just) )?call me|i(?:['’]ve| have)? (?:(?:just|recently) )?changed my name to|i(?:['’]m| am) called|i go by)(?=[ :])/i;
+  /^(?:(?:hi|hello|hey|so|well|and|but|oh|no|yes|yeah|ok|okay|actually|momo|by the way) ){0,3}(?:(my (?:(?:new|real|full|first) )?name(?:['’]s| is)(?: now| actually)?)|(i(?:['’]m| am)(?! called )|it['’]?s(?= [a-z]{1,12} here\b))|(?:you (?:can|may|could) )?(?:(?:please|just) ){0,2}call me|i(?:['’]ve| have)? (?:(?:just|recently) )?changed my name to|i(?:['’]m| am) called|i go by)(?=[ :])/i;
 // “Call me later”, “call me crazy”, “my name is on the list”.
 const notEnglishName =
   /^(?:an?|the|my|your|his|her|their|our|what\w*|who|how|when\w*|where|why|if|once|after|before|at|on|in|by|for|to|as|so|too|very|not|no|none|never|always|often|also|up|out|over|back|again|later|soon|now|today|tonight|tomorrow|sometimes?|anytime|any|asap|maybe|please|first|something|anything|nothing|names?|(?:mon|tues|wednes|thurs|fri|satur|sun)day|this|that|next|every|taxi|uber|cab|mom|mum|dad|crazy|mad|insane|old|stupid|dumb|silly|weird|strange|selfish|paranoid|naive|lazy|cheap|picky|spoiled|boring|fat|ugly|lucky|biased|jealous|romantic|sentimental|cynical|hard|difficult|easy|pronounced|spelled|spelt|written|misspelled|mentioned|missing|listed|ready|long|short|common|rare|unusual|unique|simple|beautiful|chinese|secret|private|wrong|right|still|just|really|there|here|taken|gone|(?:mrs?|ms|miss|dr|sir|madam)(?! ))\b/i;
@@ -163,7 +163,7 @@ function declaredEnglish(input: string): string | undefined {
   if (!lead) return;
   const [, mine, me] = lead;
   // “My name is Katherine but call me Kate” without a comma.
-  const wish = mine || me ? text.search(/ (?:and|but|so) (?:you can )?(?:(?:please|just) )?call me /i) : -1;
+  const wish = mine || me ? text.search(/ (?:and|but|so) (?:you can )?(?:(?:please|just) ){0,2}call me /i) : -1;
   if (wish > 0) return declaredEnglish(text.slice(wish + 1));
   const said = text
     .slice(lead[0].length)

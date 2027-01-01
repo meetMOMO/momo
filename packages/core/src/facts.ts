@@ -166,7 +166,7 @@ const departure = new RegExp(
 );
 // “上周刚搬到大连”, “人也搬到宁波了”: without a subject it is about the user as long as nobody else came up.
 const ownMove = new RegExp(
-  `^(?:人[也都]?|(?:${recently}|刚刚?|终于|总算|已经|也){1,3})(?=(?:从.{2,8}?)?搬[到去来回了完好家])|^(?=搬[了完]?家了)`
+  `^(?:人[也都]?|(?:${recently}|刚刚?|才|终于|总算|已经|也){1,3})(?=(?:从.{2,8}?)?搬[到去来回了完好家])|^(?=搬[了完]?家[了啦])`
 );
 // “我在南京定居了” has the place in the middle. “我在北京住院” and “我在南京住了三天” are visits, and “我在三亚住一个月就回去” too.
 const staying =
@@ -199,12 +199,15 @@ function home(said: string, before: Home, others: boolean): Home {
   const clause = implied ? `我${text.replace(moving ? /^以后/ : /^人(?=[也都搬])/, '')}` : text;
   const spot = /^我?坐标[在是:]?(.{2,8})$/.exec(text)?.[1];
   if (spot) return { city: cityNamed(spot, true), mine: true };
+  // “搬家啦！新家在嘉兴”.
+  const fresh = moving && /^(?:我们?的?)?新家(?:就)?在/.exec(text)?.[0];
+  if (fresh) return { city: cityNamed(text.slice(fresh.length)), mine: true };
   const gone = departure.exec(clause);
   if (gone) {
-    const place = clause.slice(gone[0].length).replace(/^了/, '');
+    const place = clause.slice(gone[0].length).replace(/^[了啦]/, '');
     const { home: moved, trip, from } = gone.groups!;
     // “我最近搬家，搬到南京了”.
-    if (!clause.includes('了')) return { mine: !!moved && !place };
+    if (!/[了啦]/.test(clause)) return { mine: !!moved && !place };
     if (place.length > 9) return {};
     if (moved) return { moving: place ? undefined : 'house', mine: true, move: !place };
     const city = cityNamed(from ?? place);
@@ -270,7 +273,8 @@ function unsaid(clause: string) {
   const back = returned.exec(clause);
   return !!back && (!back.groups!.place || !!cityNamed(back.groups!.place, true));
 }
-const homeCity = /^我(?:现在(?:的)?)?家(?:就)?(?:住)?在/;
+// “家住石家庄” is how people begin to speak about themselves.
+const homeCity = /^(?:我(?:现在(?:的)?)?家(?:就)?(?:住)?在|家住在?)/;
 // Any sign in the message that home and the place the user lives in now are different.
 const elsewhere = /(?<!家)住|老家|过年|放假|回家|离家|想家|但|不过|可是|只是|工作|上班|上学|读书|念书|留学|出差|租/;
 
@@ -366,7 +370,7 @@ export function proposals(
     // “我家在成都” can also mean a home town, so it only fills a gap and never ends a known residence.
     const family = homeCity.exec(text)?.[0];
     const place = family && cityNamed(text.slice(family.length));
-    if (place && !currentCity && !result.has('city') && !elsewhere.test(input))
+    if (place && own && !currentCity && !result.has('city') && !elsewhere.test(input))
       result.set('city', { key: 'city', value: place, ends: null });
     // “叫我小雷就行，我全名王雷”: what somebody wants to be called comes before the name in their papers, now and later.
     const wish = wished.test(text);
@@ -407,6 +411,11 @@ export function proposals(
         });
     }
   }
+  // Many people type a space where others type a comma: “我叫小雨 刚毕业”. “我叫 小雨” is read as it stands, above.
+  const spaced = input.replace(/(?<=\p{Script=Han})(?<![叫是为在到])\s+(?=\p{Script=Han})/gu, '，');
+  if (spaced !== input)
+    for (const fact of proposals(spaced, at, null, undefined, currentCity, undefined, currentName))
+      if ((fact.key === 'name' || fact.key === 'city') && !result.get(fact.key)?.value) result.set(fact.key, fact);
   return [...result.values()];
 }
 

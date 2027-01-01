@@ -488,6 +488,26 @@ describe('自述未成年', () => {
   });
 });
 
+test.each([
+  '我今年國二，段考考砸了不敢回家',
+  '我讀小五，最討厭寫作文',
+  '明年我就要中考了，体育还没过',
+  '我要等明年才满十八，现在签个合同还得我爸陪着',
+  'turned 15 yesterday, got a skateboard!!'
+])('013.6 · 台湾和广东的年级、时间放在前面的说法，算 · %s', input => expect(saysMinor(input, now)).toBe(true));
+test.each([
+  '我国三大城市都去过',
+  '我今年国三季度奖金没发',
+  '我被小三气死了',
+  '我读小二的时候很皮',
+  '明年我儿子就要中考了',
+  '明年我就要中考的学生',
+  '如果明年我就要中考了',
+  '我要等明年才能升职',
+  'my son turned 15 yesterday',
+  'turned 15 pages today'
+])('013.6 · 看着像年级、说的是别的，不算 · %s', input => expect(saysMinor(input, now)).toBe(false));
+
 test('停止说明写明原因、还能做什么、怎么申诉和去哪求助', () => {
   const line = { region: 'CN', phone: '12356' };
   const account = minorNotice('account', 'CN', 'zh-CN', line);

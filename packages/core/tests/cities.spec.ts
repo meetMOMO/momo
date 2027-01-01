@@ -333,3 +333,29 @@ test.each([
   ...['公司说要搬，刚搬到南京', '刚搬到南京的同事很好', '我老公住在洛阳', '坐标在哪', '我喺香港返工'],
   ...['been living in hell', 'I moved to Boston and then back to NYC', 'I live in Paris and London']
 ])('102.7 · 说的是别人、打算或者两个地方，不记 %s', input => expect(city(input, null)).toBeUndefined());
+
+test.each([
+  ['我住温州 开了个小鞋厂', '温州'],
+  ['我搬家了 现在住南京', '南京'],
+  ['我朋友搬到北京 我还在上海住', '上海'],
+  ['上个星期才搬到徐州', '徐州'],
+  ['搬家啦！新家在嘉兴', '嘉兴']
+])('102.7 · 用空格代替逗号，或者先说搬了家，也听得出现在住哪：%s', (input, expected) =>
+  expect(city(input)).toBe(expected)
+);
+test('102.7 · 「家住石家庄」在没有记过城市时记下，说别人的不记', () => {
+  expect(city('家住石家庄，今天雾霾很重', null)).toBe('石家庄');
+  expect(city('家住石家庄，今天雾霾很重')).toBeUndefined();
+  expect(city('我同学小明，家住石家庄', null)).toBeUndefined();
+  expect(city('家住农村', null)).toBeUndefined();
+});
+test.each([
+  '他才搬到徐州',
+  '才搬到徐州就后悔了',
+  '明天去上海 住三天',
+  '我在上海 出差',
+  '我想搬到南京 还没定',
+  '新家在嘉兴，下个月搬',
+  '搬家啦！新家在五楼',
+  '听说你搬家啦，新家在嘉兴'
+])('102.7 · 空格后面是别的事时不换掉现居地：%s', input => expect(city(input)).toBeUndefined());

@@ -270,3 +270,12 @@ test.each<[string, string, string, (text: string) => unknown]>([
 ])('CodeQL 提到的写法 · %s', (_, start, part, run) => {
   inTime(() => run(long(start, part, 'x', 40_000)));
 });
+test.each(['我 叫 ', '我叫方 ', '在 ', '我住上海 ', '明年我就要', '我要等', '等到明年'])(
+  '空格当逗号读的自述 · 「%s」重复到上限',
+  part => {
+    for (const end of ['小雨', '，', 'x']) {
+      inTime(() => proposals(long('我叫', part, end), now, null, undefined, '杭州'));
+      inTime(() => saysMinor(long('我', part, end), now));
+    }
+  }
+);

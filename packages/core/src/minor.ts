@@ -95,7 +95,7 @@ const zhRules: Rule[] = [
   // “我明年才 18”, “我还有两年成年”, “等我满 18 岁”.
   {
     lasting: true,
-    pattern: new RegExp(`${zhStart}${zhWait}(?:就|才|要|会|能|可以|满|到)*${zhAdult}`, 'g'),
+    pattern: new RegExp(`${zhStart}(?:[要得]?等到?)?${zhWait}(?:就|才|要|会|能|可以|满|到)*${zhAdult}`, 'g'),
     fits: (_, rest) => zhDone.test(rest) || /^生日(?!那|时|的时)/.test(rest)
   },
   {
@@ -177,6 +177,11 @@ const zhRules: Rule[] = [
     pattern: new RegExp(`${zhStart}(?:小学|初中)毕业`, 'g'),
     fits: (words, rest) => /刚|今年/.test(words) && zhDone.test(rest)
   },
+  // “我今年国二” in Taiwan, “我读小五” in Guangdong and Shanghai. “我国三大城市” and “小三” alone are something else.
+  {
+    pattern: new RegExp(`${zhStart}(?:国[一二三]|[读念]小[一二三四五六])`, 'g'),
+    fits: (words, rest, found) => (found[0].includes('小') || /是|才|刚|今年|现在/.test(words)) && zhDone.test(rest)
+  },
   {
     pattern: new RegExp(`${zhStart}(?:小学[一二三四五六]年级|高[一二]|[五六七八九]年级)`, 'g'),
     fits: (words, rest) => zhDone.test(rest) && (zhStill.test(words) || !zhSince.test(rest))
@@ -190,6 +195,12 @@ const zhRules: Rule[] = [
         : !words &&
           !zhSince.test(rest) &&
           (/^了(?:$|[，,])/.test(rest) || (!festive(now) && /^(?:$|[，,])/.test(rest) && !zhTrip.test(rest)))
+  },
+  // “明年我就要中考了” has the time in front.
+  {
+    lasting: true,
+    pattern: new RegExp(`()(?:今年|明年|下学期|马上)${zhMe}(?:就|也|要|得|该|快|参加)*(?:中考|小升初)`, 'g'),
+    fits: (_, rest) => zhDone.test(rest)
   },
   {
     lasting: true,
@@ -231,6 +242,7 @@ const enRules = [
     `\\bi (?:(?:just|recently) )?turned ${enAge}(?=$|[,;]| (?:today|yesterday|this|last (?:week|month)))`,
     'i'
   ),
+  new RegExp(`^(?:just )?turned ${enAge} (?:today|yesterday|this week|last (?:week|month))\\b`, 'i'),
   new RegExp(
     `${enMe} (?:not (?:even |yet )?${enAdult}(?= yet|$|[,;])|(?:under|below|younger than) ${enAdult}\\b)`,
     'i'
