@@ -893,7 +893,6 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         memory.sources.push(found.source);
       }
       const history = personal ? await localHistory(tx, t, memory, engine, opening, zone) : undefined;
-      if (topic) memory.context.push(openingLine(topic, language));
       // The same plan is named once.
       if (events.used.length !== 1 || events.used[0] !== topic?.item) memory.context.push(...events.lines);
       for (const id of events.used) if (id !== topic?.item) memory.keys.push(`event:${id}` as FactKey);
@@ -1266,7 +1265,11 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     ...(opening && intent.label !== 'task'
       ? {
           ...(opening.first ? { asked: opening.text } : {}),
-          opening: openingRule(opening.title, language ?? 'zh-CN', opening.first)
+          opening: {
+            title: opening.title,
+            fact: openingLine(opening, language ?? 'zh-CN'),
+            rule: openingRule(opening.title, language ?? 'zh-CN', opening.first)
+          }
         }
       : {}),
     context: memory.context,

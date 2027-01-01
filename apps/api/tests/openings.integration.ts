@@ -550,22 +550,21 @@ test('308.8 · 点了回复就接得住，接下来几轮也记得怎么答的�
   await s.speak();
   const [asked] = await s.inbox();
   const first = await s.say('还行吧', fresh, { opening: asked.id });
-  assert.deepEqual(first.prompt.context, [
-    '你主动问过用户「面试」怎么样了。那是 2039-03-02 的安排，日子已经过了。只知道安排和日期。'
-  ]);
+  const known = '你主动问过用户「面试」怎么样了。那是 2039-03-02 的安排，日子已经过了。只知道安排和日期。';
+  // Apart from what is stored, so that “你还记得我面试的是哪家公司吗” still counts as unanswered (114).
+  assert.deepEqual([first.prompt.context, first.prompt.opening.fact], [[], known]);
   // Momo's own words stand before the answer, so “还行吧” answers something.
   assert.equal(first.prompt.asked, question);
-  assert.match(first.prompt.opening, /用户这句话就是回答/);
+  assert.match(first.prompt.opening.rule, /用户这句话就是回答/);
   const key = `event:${plan.id}`;
   const keys = async id => (await s.a.query(sql`select used_keys from turns where id=${id}`))[0].used_keys;
   assert.ok((await keys(first.turn.id)).includes(key));
   for (let n = 1; n <= 6; n++) {
-    const next = await s.say(`他们问得挺细的，第 ${n} 轮`, fresh);
-    assert.deepEqual(next.prompt.context, [
-      '你主动问过用户「面试」怎么样了。那是 2039-03-02 的安排，日子已经过了。只知道安排和日期。'
-    ]);
+    const next = await s.say(n === 3 ? '他们问了我什么，你还记得吗' : `他们问得挺细的，第 ${n} 轮`, fresh);
+    assert.equal(next.prompt.memoryNote, n === 3 ? 'asked' : undefined);
+    assert.deepEqual([next.prompt.context, next.prompt.opening.fact], [[], known]);
     assert.equal(next.prompt.asked, undefined);
-    assert.match(next.prompt.opening, /用户已经回答过/);
+    assert.match(next.prompt.opening.rule, /用户已经回答过/);
     assert.deepEqual(
       next.prompt.history.map(({ asked }) => asked),
       [question, ...Array(n - 1).fill(undefined)]
