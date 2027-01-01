@@ -62,6 +62,8 @@ type State = {
   vouched?: Vouched;
   // Given out after a first login and shown this once (MOMO-US-509). It is never stored here.
   recoveryCode?: string;
+  // No answer came when it was asked for, so there may be one that nobody has seen.
+  codeMissed?: boolean;
   last?: string;
   receipt?: Receipt;
   // Hours of use without a break, when it is time to say so (MOMO-US-013).
@@ -205,28 +207,35 @@ export async function open() {
   }
   set({ stage: receipt ? 'deleted' : 'signed_out', receipt });
 }
+// Right after a login, asked for in one way after the other while no answer comes. Without the password the server gives a
+// code only to whoever has none yet, which is everybody after a first login.
+type CodeRequest = { password?: string };
+async function newCode(ways: CodeRequest[]): Promise<{ code?: string; missed?: boolean }> {
+  for (const way of ways)
+    try {
+      return { code: (await client.call<RecoveryCode>('POST', '/recovery-code', way)).code };
+    } catch (error) {
+      if (!way.password && error instanceof Failure && !error.retry) return {};
+    }
+  return { missed: ways.length > 0 };
+}
 type Way = Parameters<typeof client.enter>[0];
-async function enter(way: Way, body: object, clientName: string) {
+async function enter(way: Way, body: object, clientName: string, ways: CodeRequest[] = [{}]) {
   const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
   const name = await client.enter(way, { ...body, clientName, timezone: timeZone });
   // Someone else's drafts are none of this account's business.
   await writing.catch(() => {});
   const same = (state.account?.user ?? (await kept()).user) === name;
   if (!same) await save('drafts', undefined);
-  // Everyone has a code already, except after a first login. Without an answer the next login asks again. A code stands in
-  // for a password, and with Apple there is none.
-  const recoveryCode = way.endsWith('/apple')
-    ? undefined
-    : await client
-        .call<RecoveryCode>('POST', '/recovery-code', {})
-        .then(({ code }) => code)
-        .catch(() => undefined);
+  // A code stands in for a password, and with Apple there is none.
+  const { code, missed } = await newCode(way.endsWith('/apple') ? [] : ways);
   set({
     stage: 'signed_in',
     expired: false,
     account: undefined,
     last: same ? state.last : undefined,
-    recoveryCode,
+    recoveryCode: code,
+    codeMissed: missed,
     vouched: undefined
   });
 }
@@ -256,7 +265,8 @@ const agreement = { notice: signupNoticeVersion, agreed: true };
 let unanswered: string | undefined;
 export async function signUp(user: string, password: string, invited: Invited | undefined, clientName: string) {
   try {
-    await enter('/register', { user, password, ...invited, ...agreement }, clientName);
+    // A new account has no code but the one whose answer got lost.
+    await enter('/register', { user, password, ...invited, ...agreement }, clientName, [{}, { password }]);
   } catch (error) {
     const code = error instanceof Failure ? error.code : undefined;
     // An invitation is looked at before the name, and the signup that worked has used it up.
@@ -268,13 +278,35 @@ export async function signUp(user: string, password: string, invited: Invited | 
     throw error;
   }
 }
+// The same for a new password with the recovery code: the try that worked has used the code up. Then this logs in, and the
+// code that comes with that takes nothing away, because nobody has seen the one before it.
+let unrecovered: string | undefined;
+export async function recover(user: string, code: string, next: string, clientName: string) {
+  try {
+    const fresh = await client.open<RecoveryCode>('POST', '/recover', { user, code, next });
+    unrecovered = undefined;
+    return fresh.code;
+  } catch (error) {
+    if (unrecovered === user && error instanceof Failure && error.code === 'wrong_password') {
+      await enter('/login', { user, password: next }, clientName, [{ password: next }, { password: next }]).catch(
+        (failed: unknown) => {
+          throw failed instanceof Failure && failed.code === 'wrong_password' ? error : failed;
+        }
+      );
+      unrecovered = undefined;
+      return;
+    }
+    if (!(error instanceof Failure) || error.retry) unrecovered = user;
+    throw error;
+  }
+}
 export const signUpWithApple = ({ token, nonce }: Vouched, invited: Invited | undefined, clientName: string) =>
   enter('/register/apple', { token, nonce, ...invited, ...agreement }, clientName);
 // An account that came with Apple has no password, so there is nothing to change and no code to keep. An older server does
 // not say, and has only passwords.
 export const hasPassword = ({ account }: State) => !!account && (account.signIn?.includes('password') ?? true);
 export const usesApple = ({ account }: State) => !!account?.signIn?.includes('apple');
-export const codeKept = () => set({ recoveryCode: undefined });
+export const codeKept = () => set({ recoveryCode: undefined, codeMissed: undefined });
 export async function signOut() {
   await client.logout();
   await clear();
@@ -284,7 +316,8 @@ export async function signOut() {
     account: undefined,
     last: undefined,
     rest: undefined,
-    recoveryCode: undefined
+    recoveryCode: undefined,
+    codeMissed: undefined
   });
 }
 async function clear() {

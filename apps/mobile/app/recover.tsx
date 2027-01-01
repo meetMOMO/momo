@@ -1,22 +1,24 @@
 import { Stack, useRouter } from 'expo-router';
 import { useState } from 'react';
-import type { RecoveryCode } from '@meetmomo/momo-contract';
-import { client } from '../src/app.ts';
+import { platform, recover } from '../src/app.ts';
 import type { Failure } from '../src/client.ts';
 import { CodeCard, useStay } from '../src/recovery.tsx';
-import { access, account } from '../src/text.ts';
+import { access, account, failed, own } from '../src/text.ts';
 import { Button, Card, Field, Page, useWork, Words } from '../src/ui.tsx';
 
 const { recover: text } = access;
 const { next: nextLabel, confirm, errors } = account.password;
-const explain = ({ code }: Failure) =>
-  code === 'wrong_password'
-    ? text.errors.wrong
-    : code === 'invalid_request'
-      ? text.errors.invalid
-      : code === 'too_many'
-        ? text.errors.limited
-        : text.errors.unavailable;
+const explain = (failure: Failure) => {
+  const known: Record<string, string> = {
+    wrong_password: text.errors.wrong,
+    invalid_request: text.errors.invalid,
+    too_many: text.errors.limited,
+    // From the login that stands in for a lost answer.
+    device: failed(failure),
+    new_password_needed: failed(failure)
+  };
+  return known[failure.code] ?? text.errors.unavailable;
+};
 
 // A new password with the recovery code (MOMO-US-509). An unknown name and a wrong code read the same.
 export default function Recover() {
@@ -33,9 +35,8 @@ export default function Recover() {
   const save = () => {
     setMismatch(next !== again);
     if (next !== again) return;
-    void run(async () =>
-      setFresh((await client.open<RecoveryCode>('POST', '/recover', { user: user.trim(), code, next })).code)
-    );
+    // Without a code they are logged in already, and this page is gone.
+    void run(async () => setFresh(await recover(user.trim(), code, next, own.clientName[platform])));
   };
   if (fresh)
     return (
