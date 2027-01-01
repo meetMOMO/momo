@@ -322,6 +322,18 @@ export function MemoryPanel({
       }
     }
   }
+  // The one file may have been replaced from another window or the phone, and the browser only says that the download
+  // failed.
+  async function checkExport(id: string) {
+    const answer = await fetch(`${chatApi}/exports/${id}`, {
+      method: 'HEAD',
+      cache: 'no-store',
+      headers: { 'X-Momo': 'chat' }
+    }).catch(() => undefined);
+    if (answer?.status !== 404) return;
+    setFile(shown => (shown === id ? undefined : shown));
+    notify.info(text.errors.exportGone);
+  }
   // The server drops every file made before a deletion or a change of the memory switch.
   function endExport() {
     setFile(undefined);
@@ -495,7 +507,12 @@ export function MemoryPanel({
           </div>
           {exporting && <p role="status">{exporting === 'waiting' ? text.exportWait : text.exportCancelled}</p>}
           {file && (
-            <a className="memory-download" href={`${chatApi}/exports/${file}`} download>
+            <a
+              className="memory-download"
+              href={`${chatApi}/exports/${file}`}
+              download
+              onClick={() => void checkExport(file)}
+            >
               {text.downloadExport}
             </a>
           )}

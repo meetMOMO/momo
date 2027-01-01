@@ -510,6 +510,26 @@ test('103.1 · 等导出时忘了一条或关掉长期记忆，写明导出取�
   await stopped();
 });
 
+test('103.1 · 在别处又做了一份导出后，这里的旧链接点了会说已经失效，不只是下载失败', async ({ page }) => {
+  const server = await mock(page);
+  server.ready = 1;
+  await page.goto('/chat/c1');
+  await panel(page).getByRole('button', { name: '创建导出' }).click();
+  const link = panel(page).getByRole('link', { name: /下载 JSON/ });
+  const press = async () => {
+    const checked = page.waitForResponse(answer => answer.request().method() === 'HEAD');
+    await link.click();
+    return (await checked).status();
+  };
+  expect(await press()).toBe(200);
+  await expect(toast(page)).toHaveCount(0);
+  await expect(link).toBeVisible();
+  server.gone = true;
+  expect(await press()).toBe(404);
+  await expect(toast(page, '这份导出已经失效')).toBeVisible();
+  await expect(link).toHaveCount(0);
+});
+
 test('103.1 · 等导出时断了一下网或服务器在重启，接着等；90 秒还没有才说没完成', async ({ page }) => {
   await page.clock.install();
   const server = await mock(page);

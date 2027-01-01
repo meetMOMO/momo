@@ -662,7 +662,10 @@ test('103.1 · 连着要五次导出只做一份；做好以后再要一份，�
   const next = await ask();
   assert.notEqual(next.id, asked[0].id);
   assert.equal((await a.request(`/exports/${asked[0].id}`)).status, 404);
+  // What the page asks when its link is pressed.
+  assert.equal((await a.request(`/exports/${asked[0].id}`, 'HEAD')).status, 404);
   await make(next.id);
+  assert.equal((await a.request(`/exports/${next.id}`, 'HEAD')).status, 200);
   assert.deepEqual(await names(next.id), ['小雷']);
   const files = () =>
     a.query(sql`select id,body is not null as held from exports where revoked_at is null or body is not null`);

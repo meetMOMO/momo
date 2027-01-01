@@ -37,7 +37,8 @@ export const memoryCopy = {
       memoryBusy: '暂时读不到记忆，稍后会自动再读。',
       deletionRolledBack: '删除未生效，原数据保持不变。请稍后重试。',
       operationUnknown: '未能确认操作结果，请刷新核对。删除范围若已变化，请重新预览。',
-      exportFailed: '导出没有完成，请稍后再点一次「创建导出」。'
+      exportFailed: '导出没有完成，请稍后再点一次「创建导出」。',
+      exportGone: '这份导出已经失效，可能在别处又做了一份，或者数据有变化。需要时请再点一次「创建导出」。'
     },
     title: '记忆与数据',
     refreshMemory: '刷新记忆',
@@ -156,7 +157,9 @@ export const memoryCopy = {
       deletionRolledBack: 'The deletion did not take effect. The original data is unchanged. Try again later.',
       operationUnknown:
         'The operation result could not be confirmed. Refresh to check. If the deletion scope changed, preview it again.',
-      exportFailed: 'The export did not finish. Press “Create export” again in a moment.'
+      exportFailed: 'The export did not finish. Press “Create export” again in a moment.',
+      exportGone:
+        'This export is no longer valid. A newer one may have been made elsewhere, or your data changed. Press “Create export” again if you still need it.'
     },
     title: 'Memory & data',
     refreshMemory: 'Refresh memory',
