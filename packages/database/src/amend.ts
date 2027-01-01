@@ -8,6 +8,7 @@ import {
   chosenThing,
   corrections,
   denies,
+  cityInEnglish,
   englishPreference,
   localDate,
   mayAmend,
@@ -231,7 +232,7 @@ export async function oneToForget(tx: Transaction, t: Source, a: Account, at: Da
   const facts = (await savedFacts(tx, t, at, 'all')).map(({ fact_key: key, value, source_no: source }) => ({
     key,
     value: value!,
-    shown: language === 'en' ? englishPreference(value!) : value!,
+    shown: language !== 'en' ? value! : key === 'city' ? cityInEnglish(value!) : englishPreference(value!),
     source
   }));
   const found = thingsToForget(t.input, facts, await things(tx, a, at));

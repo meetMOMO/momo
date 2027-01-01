@@ -1,5 +1,15 @@
 import type { RelationType } from '@meetmomo/momo-contract';
-import { cleanTitle, dateOfPlan, excluded, localDate, overlaps, resolveDate, valid } from './events.js';
+import {
+  cleanTitle,
+  dateOfPlan,
+  excluded,
+  localDate,
+  monthNames as months,
+  overlaps,
+  resolveDate,
+  spokenNumber,
+  valid
+} from './events.js';
 import type { ReplyLanguage } from './language.js';
 import { noteProblem, noteRequest } from './notes.js';
 import { canonicalColor } from './preferences.js';
@@ -46,14 +56,6 @@ const slip =
 const opening =
   /^(?:[^,，。!！]{0,8}(?:说|讲|记|写|打|搞|弄)错(?:了|啦|字)?|不对(?:不对)*|口误|更正一下|纠正一下|(?:sorry|oops|no|wait)?[,.!]? ?(?:i misspoke|i mistyped|typo|my mistake|correction))[,，.。:：!！\s]*/i;
 
-const digits: Record<string, number> = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
-const number = (text: string) => {
-  if (/^\d+$/.test(text)) return Number(text);
-  const [, tens, ones] = text.match(/^([一二三])?十([一二三四五六七八九])?$/) ?? [];
-  if (text.includes('十')) return (tens ? digits[tens]! : 1) * 10 + (ones ? digits[ones]! : 0);
-  return digits[text];
-};
-const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const weekdays = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const pad = (n: number | string) => String(n).padStart(2, '0');
 const dateWord = new RegExp(
@@ -82,7 +84,7 @@ function dateFor(word: string, planned: string, at: Date, zone: string) {
     text.match(/^([\d一二三四五六七八九十]{1,3})[日号]$/)?.[1] ??
     text.match(/^\d{1,2}$/)?.[0] ??
     text.match(/^(\d{1,2})(?:st|nd|rd|th)$/)?.[1];
-  if (bare !== undefined) return dateOfPlan({ day: number(bare) ?? 0 }, planned, today);
+  if (bare !== undefined) return dateOfPlan({ day: spokenNumber(bare) ?? 0 }, planned, today);
   const weekday = text.match(/^(?:周|星期|礼拜)([一二三四五六日天])$/)?.[1];
   if (weekday) return dateOfPlan({ weekday: '日一二三四五六'.indexOf(weekday.replace('天', '日')) }, planned, today);
   if (weekdays.includes(text)) return dateOfPlan({ weekday: weekdays.indexOf(text) }, planned, today);
@@ -90,7 +92,7 @@ function dateFor(word: string, planned: string, at: Date, zone: string) {
     /^(?:(\d{4})(?:年|-))?([\d一二三四五六七八九十]{1,2})(?:月|[-./])([\d一二三四五六七八九十]{1,3})[日号]?$/
   );
   if (zh) {
-    const [month, day] = [number(zh[2]!) ?? 0, number(zh[3]!) ?? 0];
+    const [month, day] = [spokenNumber(zh[2]!) ?? 0, spokenNumber(zh[3]!) ?? 0];
     const full = `${zh[1]}-${pad(month)}-${pad(day)}`;
     return !zh[1] ? dateOfPlan({ month, day }, planned, today) : valid(full) ? full : undefined;
   }
@@ -640,7 +642,7 @@ export function amendAnswer(input: string): 'yes' | 'no' | undefined {
     .replace(/[,，。.!！~～\s]+/g, ' ')
     .trim();
   if (
-    /^(?:嗯+|对+|是|是的|对的|好|好的|行|可以|没错|确认|改吧|改一下|改)(?: ?(?:对|是的|改吧|改一下|就这样|确认|谢谢|麻烦了|吧|啊|呀|哒|嘛))*$/.test(
+    /^(?:嗯+|对|是|是的|对的|好|好的|行|可以|没错|确认|改吧|改一下|改)(?: ?(?:对|是的|改吧|改一下|就这样|确认|谢谢|麻烦了|吧|啊|呀|哒|嘛))*$/.test(
       text
     ) ||
     /^(?:yes|yep|yeah|yup|ok|okay|sure|right|correct|confirm|go ahead|please do|do it)(?: (?:please|change it|go ahead|thanks|that['’]?s right))*$/i.test(
@@ -809,9 +811,14 @@ export function amendReply(language: ReplyLanguage, outcome: AmendOutcome) {
 // Whether a reply asked about a change, so that “对” or “第一件” after it is never left to a model.
 export function amendAsked(reply: string): 'ask' | 'which' | undefined {
   if (/^要把.*回「对」我就改|^Should I change .* Say “yes” and I will\./s.test(reply)) return 'ask';
+  // The question may come after what was left out, and its choices before how to answer.
+  const asks = (kept: string, question: string, answer: string) => {
+    const at = reply.startsWith(kept) ? reply.indexOf(question, kept.length) : reply.startsWith(question) ? 0 : -1;
+    return at >= 0 && reply.includes(answer, at + question.length);
+  };
   if (
-    /^(?:新的内容没有存。.*)?你说的是哪一件？1\. .*说「第一件」我就/s.test(reply) ||
-    /^(?:I did not keep the new version\..*)?Which one do you mean\? 1\. .*Say “the first” and I will/s.test(reply)
+    asks('新的内容没有存。', '你说的是哪一件？1. ', '说「第一件」我就') ||
+    asks('I did not keep the new version.', 'Which one do you mean? 1. ', 'Say “the first” and I will')
   )
     return 'which';
 }

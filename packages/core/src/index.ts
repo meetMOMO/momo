@@ -2,6 +2,7 @@
 // Pure functions and constants only. Database access lives in @meetmomo/momo-database, model adapters in
 // @meetmomo/momo-llm.
 export * from './agent.js';
+export { cityInEnglish } from './cities.js';
 export * from './events.js';
 export * from './facts.js';
 export * from './feedback.js';

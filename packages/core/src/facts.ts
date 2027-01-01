@@ -7,7 +7,9 @@ import {
   preferenceQuestions
 } from './preferences.js';
 import { localDate, valid } from './events.js';
-import { declaredName, forMomo, tellers } from './names.js';
+import { cityAt, cityNamed, englishCityNamed, isAway, namesUnlisted } from './cities.js';
+import { simplified, withoutGaps } from './language.js';
+import { declaredName, forMomo, inPapers, tellers, unwished, wished } from './names.js';
 import { replaceQuotes, type Marks } from './quotes.js';
 
 import { factKeys, type FactKey } from '@meetmomo/momo-contract';
@@ -138,61 +140,141 @@ export function* factClauses(input: string) {
   }
 }
 
-// Somewhere to stay that is not a city, or a capture that swallowed the words after one (“杭州住了一周”, “杭州三年”).
-const notCity =
-  /哪|什么|怎么|昨天|前天|明天|后天|这|那[里儿边个]|^一|[了过着的住很]|[年月天路街家]$|(?<!鼓)楼$|附近|旁边|隔壁|对面|楼[上下]|新家|新房|宿舍|公寓|酒店|宾馆|公司|单位|学校|医院|小区|城里|市[区中]|郊区|乡下|农村|海边|家里|别处|外[地面]|[国海]外|[吗呢么吧]$/;
-// A date, a time of day or a holiday where a city could stand: “我搬到下周六了” puts off a move, and
-// “不是下周六，是下周日” corrects a date. Place names share these characters (周口, 毕节, 四日市, 国庆镇), so match whole words.
-const timeWord = new RegExp(
-  [
-    '(?:周|星期|礼拜)[一二三四五六日天末]',
-    '[上下本这]个?(?:周|星期|礼拜|月)|[一二三四五六两几]个?(?:周|星期|礼拜)$',
-    '[今明昨后前]天|[今明去前后]年|年[初中底末前后]|月[初中底末]|[上中下]旬|[以之]后',
-    '[今明昨当]晚|[今明]早|[早晚]上|[上中下]午|凌晨|清晨|早晨|傍晚|半夜|夜里',
-    '^[正一二三四五六七八九十]+月|^初[一二三四五六七八九十]|十[一二三四五六七八九]?日$',
-    '[一二三四五六七八九十两几][点号](?:$|[半钟整一二三四五六七八九十前])',
-    '[暑寒]假|假期|学期|季度',
-    '^(?:元旦|春节|元宵|除夕|清明|端午|中秋|国庆|圣诞|冬至|夏至|七夕|重阳|平安夜|双?十一|五一|情人|劳动|儿童)节?(?:[前后]|假)?$'
-  ].join('|')
-);
-// “我妈在湖州”, “出差地点是湖州”, “老家湖州” and “我搬到杭州工作了” are about somebody or something else, or say more
-// than the name of a place, and “出差” is no place at all.
-const aside = [
-  '^[你他她它]|[你他她它]们|[爸妈姐弟妹]|哥哥|朋友|同事|同学|室友|邻居|老公|老婆|对象|孩子|儿子|女儿',
-  '老家|家乡|祖籍|籍贯|出生|公司|单位|学校|宿舍|酒店|宾馆|现在|目前|以前|之前|原来|暂时|临时',
-  '出差|旅[游行]|路过|经过|借住|租房|上班|上学|工作|读书|念书|留学|实习|开会|会议|面试|考试|比赛|婚礼',
-  '(?:演唱|音乐|家长|聚|年)会'
-].join('|');
-// A kind of place, not the name of one: “我住在出租屋” must not end the city on record. Real names share nearly all of
-// these characters (延边, 河内, 德里, 东城, 名古屋, 房山区), so most of them count only as the whole word.
-const kindOfPlace = new RegExp(
-  [
-    // Buildings and rooms, also after a name (“杭州出租屋”).
-    '[房院室厅层栋]$|(?<!河)间$|(?<![函大])馆$|房车|帐篷|客栈|校区$|广场$|(?<![古芦])屋$|(?<![拱蒋])墅$|房子|(?<!大)厂$|[待守养出究]所$|[旅饭]店|旅社|民宿|青旅|城中村|县城$|大学城$|单元$|[合整]租$|隔断|复式|豪宅|月子|^(?:.{0,2}[楼屋]顶的?)?天台上?$|闹市|结合部|[两三四]居$|老破小|[主次]卧|阳台|沙发|车库|工[地位厂棚]|部队|军营|农场|胡同|弄堂|仓库|码头$|集装箱',
-    '^(?:[老新主旧]?城区?|(?:开发|高新|工业|商业|别墅|生活|富人|贫困?|居民|厂|新)区|[园景学社山矿牧林]区|[小大]?[山渔农古城]?[村镇]|古城|[老祖大旧]宅子?|山沟沟?|山顶|小岛|海岛|乡镇|村[子庄]|镇子)$|小[城镇]$|偏远|深山',
-    '^(?:[大小省]|新?[一二三四]线|[南北]方|海滨|沿海|内陆|旅游|陌生)城市?$|^(?:另|同一|其他|别的)|省会|首都|^(?:内[陆地]|沿海|大陆|国内|[外异]国|大都|[他异故]乡|[异本当]地|[外本邻][省市县]|[高草]原|沙漠|森林)$',
-    // Where it lies.
-    '^城[东西南北中]$|^[东西南北][方面区]$|[前后里上下左右]面$|[东西南北中]部$|(?<![延定靖安金盐峨马宁])边$|^[一二三四五六]环[内外]?$|^郊|[市近远城东西南北京]郊$|郊[外县区野]|对[岸门]|边缘|旁$|角落|(?<!石)排$|山腰|山脚$|^.外$|地方$|处$|[路门村巷]口$|地铁|[车铁]站$|机场$',
-    '[子厂山林村镇县城校园院车船店寺庙篷队岛屋楼家心梦区市乡巷洞]里$|[山村镇岛船车街路边乡原天坡海床]上$|[山脚地天底桥洞]下$|[校市省境县室]内$',
-    // Whose it is, how long it has been, or what for.
-    '[我你您她咱俩]|(?<!图)们|(?<![耳犹科尔])他|自己|父母|亲戚|奶奶|爷爷|姥姥|外婆|[男女]友|一个人|^.{2}(?:和(?![平田静政顺龙])|跟).{2}$|[很挺更最]|久$|点$|不[远错]|睡|养老|定居|发展|打工|创业|生活|开始|火星|月球|地球|太空|天堂|地狱',
-    // “我搬到杭州陪读了” says why as well.
-    '^.{2,}(?:陪[读产床护]|[养看治]病|[养保待]胎|待产|[结离]婚|[带养生]娃|带孩子?|做生意|[开摆][店摊]|开公司|备考|考[研公编]|读[研博]|[读上]大学|求学|进修|培训|过[冬年节]|避暑|度假|投奔|享福|种[地田]|躺平|隐居|散心|闯荡|打拼|谋生|[赚挣]钱|支教|当兵|[休静疗]养|治疗|康复|恋爱|玩)$',
-    aside
-  ].join('|')
-);
-const namesCity = (value: string) => !notCity.test(value) && !timeWord.test(value) && !kindOfPlace.test(value);
-// A loose recent date still counts from this message, like “我搬到杭州了” without a date.
-const recently = '(?:这|上)个?(?:周|星期|礼拜|月)|本周|本月|前几天|前两天|前阵子|前段时间|这几天|今天|最近';
-// “我搬到杭州啦” and “我住在杭州啊” name the same place.
-const ending = '[了啦呀啊哦噢喔咯]+';
+// ── Where the user lives ──────────────────────────────────────────────────────────────────────────────────────
+// Only the words in front of the place are matched here. Which city it is, and whether what follows is a remark about it,
+// is read in cities.ts. A loose recent date still counts from this message, like “我搬到杭州了” without a date.
+const recently =
+  '(?:这|上)个?(?:周|星期|礼拜|月)|本周|本月|前几天|前两天|前阵子|前段时间|这几天|今天|最近|去年|今年|年初';
+// “我去年搬到北京了” is a move that still holds. “我去年住在北京” and “我今天住在北京” are not where the user lives now.
+const passing = /上个?(?:周|星期|礼拜|月)|前[几两阵段]|这几天|今天|去年|年初/;
+// Words that leave a statement about now one. A plan, a guess or a memory has others: 要, 下个月, 可能, 以前.
+const surely = `(?:${recently}|现在|目前|如今|已经|早就|又|刚|才|终于|总算|其实|真的|确实|一直|还|仍然|依然|都|也|就|是|自己|一个人|后来|然后|最后|接着)`;
+const self =
+  `^(?:对了|嗯|哦|啊|不过|但是?|因为|所以|告诉你|跟你说|你好|大家好|momo){0,2}(?<first>.{1,6}(?:以后|之后))?${surely}{0,2}(?:我|本人|俺|咱)们?` +
+  `(?:[和跟](?:老[公婆]|爸妈|家人|爱人|对象|孩子)一?起?)?(?:一家[两三四五六]口)?(全?家人?|一家人?)?(?<since>.{1,6}(?:以后|之后))?${surely}{0,5}`;
 const residence = new RegExp(
-  `^(?:${recently}|现在|目前)?我(?:${recently}|现在|已经|又|刚|才|目前){0,5}(?:住在|搬到了|搬到|搬去了|搬去|搬来了|搬来|现居|居住在)([\\p{Script=Han}]{2,7}?)(?:${ending}|市)?$`,
-  'u'
+  `${self}(?:从.{1,8}?(?:开始|起)|(?:从|离开).{2,8}?(?=[搬迁移来回到去]))?${surely}{0,2}` +
+    // “我住过”, “我住得很远” and “我住院” give no address.
+    '(?:(?<lives>现居|(?:居住|定居|落户|安家|常?住)[在到]|定居|落户|常?住(?![院校宿过得几了着不进的下]))|(?<moved>搬(?:家|了)?[到去来回往进至]|迁[到往]|移居到?)' +
+    '|(?<bare>搬|回|来到?|到|去|换[到成])|(?<inside>人?在))了?',
+  'iu'
 );
-// “我上周搬到杭州，后来又搬到南京” already left the first city.
-const movedAgain = /(?:又|再|后来|然后|接着).{0,6}(?:搬|住)/;
-const homeCity = new RegExp(`^我(?:现在(?:的)?)?家(?:就)?(?:住)?在([\\p{Script=Han}]{2,7}?)(?:${ending}|市)?$`, 'u');
+// “我不住杭州了”, “我搬家了”. What they left may be any place.
+const departure = new RegExp(
+  `${self}(?:(?<home>搬[了完好]?家(?![到去来回往])|搬走|换了?(?:一?[个座])?城市)|(?<trip>离开|不再?在)|(?<left>搬离|搬出|不再?(?:居住|住)在?)|从(?<from>.{2,8}?)搬[走离])`,
+  'iu'
+);
+// “上周刚搬到大连”, “人也搬到宁波了”: without a subject it is about the user as long as nobody else came up.
+const ownMove = new RegExp(
+  `^(?:人[也都]?|(?:${recently}|刚刚?|才|终于|总算|已经|也){1,3})(?=(?:从.{2,8}?)?搬[到去来回了完好家])|^(?=搬[了完]?家[了啦])`
+);
+// “我在南京定居了” has the place in the middle. “我在北京住院” and “我在南京住了三天” are visits, and “我在三亚住一个月就回去” too.
+const staying =
+  /^(?:住|生活|定居|安家|落户)(?:$|着|了$|了?[一二两三四五六七八九十几好多\d]+个?[年月]多?了(?!.{0,6}[回走])|[很挺真]|比较)/;
+const residenceEnglish =
+  /^(?:(?:hi|hey|so|well|and|but|now|currently|actually|by the way|btw) ){0,2}(?:(?:i|we)(?:['’](?:ve|m|re)| have| am| are)?(?: (?:now|just|recently|currently|finally|already|still|actually|all|been)){0,2}|been) (?:liv(?:e|ing) in|based in|(?:moved|relocated)(?: back| over)?(?: from [a-z .'’-]{2,30}?)? to) /i;
+const departureEnglish = /^(?:i|we) (?:no longer|don['’]?t|do not) live in /i;
+const happened = /[了啦]|刚|已经|最近|终于|总算|[上这]个?(?:周|星期|礼拜|月)|前|去年|今年/;
+// “我搬到南京三天了” is a move, and “我住在南京三天了” is a visit.
+const threeDays = /^(?:才|刚|都|已经|有)?[一两二三四五六七八九十几半\d]+(?:天|周|个?(?:星期|礼拜))多?了?$/;
+// `city`: where they live now. `left`: where they no longer do. `moving`: they moved house, or left a city and perhaps only
+// for a while, and the next clause can say where to. `mine`: the clauses after it can leave out 我, `move` even in the next
+// sentence: “我搬家了！现在住在南京”.
+type Home = {
+  city?: string | undefined;
+  left?: string | undefined;
+  away?: boolean;
+  moving?: 'house' | 'city' | undefined;
+  mine?: boolean | undefined;
+  move?: boolean;
+};
+// Cantonese says 喺 and 咗 for 在 and 了.
+const mandarin = (text: string) =>
+  simplified(withoutGaps(text)).replaceAll('喺', '在').replaceAll('咗', '了').replace(/喇$/, '了');
+function home(said: string, before: Home, others: boolean): Home {
+  if (!said) return { mine: before.move, moving: before.move ? 'house' : undefined };
+  const { moving } = before;
+  const text = mandarin(said).replace(/^我(?:老[公婆伴]|爱人|对象)[和跟]我/, '我们');
+  const implied = !/^(?:我|本人|俺|咱)/.test(text) && (before.mine || (!others && ownMove.test(text)));
+  const clause = implied ? `我${text.replace(moving ? /^以后/ : /^人(?=[也都搬])/, '')}` : text;
+  const spot = /^我?坐标[在是:]?(.{2,8})$/.exec(text)?.[1];
+  if (spot) return { city: cityNamed(spot, true), mine: true };
+  // “搬家啦！新家在嘉兴”.
+  const fresh = moving && /^(?:我们?的?)?新家(?:就)?在/.exec(text)?.[0];
+  if (fresh) return { city: cityNamed(text.slice(fresh.length)), mine: true };
+  const gone = departure.exec(clause);
+  if (gone) {
+    const place = clause.slice(gone[0].length).replace(/^[了啦]/, '');
+    const { home: moved, trip, from } = gone.groups!;
+    // “我最近搬家，搬到南京了”.
+    if (!/[了啦]/.test(clause)) return { mine: !!moved && !place };
+    if (place.length > 9) return {};
+    if (moved) return { moving: place ? undefined : 'house', mine: true, move: !place };
+    const city = cityNamed(from ?? place);
+    // “我离开公司了” and “我不在家了” are about the day.
+    if (trip) return city ? { moving: 'city', mine: true } : {};
+    return { moving: 'house', mine: true, left: city };
+  }
+  const found = residence.exec(clause);
+  if (found) {
+    const { lives, moved, bare, first, since } = found.groups!;
+    const place = clause.slice(found[0].length);
+    const { city, rest = '' } = cityAt(place) ?? {};
+    // “我女儿毕业以后就搬到北京了” is about her, and “我毕业以后搬到北京” is a plan.
+    if ((since && aboutOthers.test(since)) || ((first ?? since) && !/[了啦]/.test(place))) return {};
+    // “我搬去南京不太现实” is about a move that is not made.
+    if (moved)
+      return !rest || happened.test(clause)
+        ? {
+            city: threeDays.test(rest) ? city : cityNamed(place),
+            away: isAway(place) || (/[到回]$/.test(moved) && namesUnlisted(place)),
+            mine: true
+          }
+        : {};
+    // “我家住在成都” may be where the parents live.
+    if (found[1]) return {};
+    if (!bare && passing.test(found[0]) && !/开始|起/.test(found[0])) return { mine: true };
+    if (lives) return { city: cityNamed(place), mine: true };
+    const stays = staying.test(rest) ? city : undefined;
+    // “我搬家了，去南京了” says where to, “我搬家了，去上海更近了” does not. After “我离开杭州了” it may be a trip.
+    if (moving) {
+      const trip = moving === 'city' && /^[去到回]/.test(bare ?? '');
+      const there = stays ?? (/^(?:工作|上班|上学|读书|读研)了?$/.test(rest) ? city : undefined);
+      return { city: (trip ? undefined : cityNamed(place, true)) ?? there, mine: true };
+    }
+    // “我搬南京了” and “我回南京住了”. Without 了 they are a plan, and without 住 a trip.
+    const settled = /^(?:住|生活|定居|安家)[了啦][啊呀]?$/.test(rest) || (bare === '搬' && /^[了啦]/.test(rest));
+    return { city: bare ? (settled ? city : undefined) : stays };
+  }
+  const english = residenceEnglish.exec(said);
+  if (english) {
+    const place = said.slice(english[0].length);
+    // “I moved to Boulder from Nanjing” and “I moved from Nanjing to Boulder”.
+    const route = place.includes(' from ') ? place : english[0];
+    const from = route.split(' from ', 2)[1]?.replace(/ to $/i, '');
+    const moved = / to $/i.test(english[0]);
+    return {
+      city: englishCityNamed(place),
+      away: moved && (isAway(place) || namesUnlisted(place, !!from && !!englishCityNamed(from)))
+    };
+  }
+  const former = departureEnglish.exec(said);
+  if (former) return { left: englishCityNamed(said.slice(former[0].length).replace(/ any ?more\.?$/i, '')) };
+  return { mine: before.mine && !aboutOthers.test(said) };
+}
+// “我上周搬到杭州，后来又搬走了” left that city, “我去年搬到北京，今年又回杭州了” went back, and “我搬到南京了，开玩笑的” never
+// moved. “今年回杭州过年” is a trip.
+const left =
+  /(?:又|再(?!也)|后来|然后|接着)[^不没别]{0,6}(?:搬|住(?!院))|^(?:才怪|我?(?:开玩笑|骗你|逗你)|[来是]?(?:出差|旅[游行]|度假)[来的]*$)/;
+const returned =
+  /(?:又|就|后来|今年|年底|[这上]个?月|现在|最近|已经)[^不没别想要]{0,3}回(?:[来去][了啦]?|(?:老家|家乡|(?<place>.{2,6}?))(?:住|生活)?[了啦])$/;
+function unsaid(clause: string) {
+  if (left.test(clause)) return true;
+  const back = returned.exec(clause);
+  return !!back && (!back.groups!.place || !!cityNamed(back.groups!.place, true));
+}
+// “家住石家庄” is how people begin to speak about themselves.
+const homeCity = /^(?:我(?:现在(?:的)?)?家(?:就)?(?:住)?在|家住在?)/;
 // Any sign in the message that home and the place the user lives in now are different.
 const elsewhere = /(?<!家)住|老家|过年|放假|回家|离家|想家|但|不过|可是|只是|工作|上班|上学|读书|念书|留学|出差|租/;
 
@@ -215,6 +297,11 @@ const keepsLooking = {
 export const aboutOthers =
   /[他她]|朋友|同事|同学|室友|邻居|网友|闺蜜|兄弟|老公|老婆|丈夫|妻子|对象|孩子|儿子|女儿|[爸妈哥姐弟妹]|听说|[小老](?=[\p{Script=Han}]{1,2}(?:在|找|被|的))|\b(?:he|she|they|friend|colleague|roommate|brother|sister)\b/iu;
 
+// “我改名了，现在叫王雷” and “我姓王，叫王磊” give the name in the next clause, or after the old one: “以前叫…，现在叫…”.
+const newName =
+  /^我(?:已经|刚刚?|最近|去年|上个?月)?[改换]了?(?:一?个)?新?名字?了?$|^我的(?:名字|昵称|称呼)(?:已经)?[改换](?:了|一下)$|^我姓\p{Script=Han}{1,2}$/u;
+const oldName = /^(?:以前|之前|原来|本来)(?:的名字)?[叫是]/;
+
 // Only explicit, allow-listed first-person clauses. A withdrawal can end a matching value.
 export function proposals(
   input: string,
@@ -222,7 +309,8 @@ export function proposals(
   currentColor?: string | null,
   currentHobbies?: ReadonlySet<string>,
   currentCity?: string | null,
-  searching?: ReadonlySet<string>
+  searching?: ReadonlySet<string>,
+  currentName?: string | null
 ) {
   const result = new Map<string, Proposal>();
   const hobby = (value: string, withdrawn = false) => {
@@ -244,24 +332,27 @@ export function proposals(
   )
     return [];
   let previousPreference = false;
-  let moving = false;
+  let before: Home = {};
   let others = false;
   let told = false;
+  let renamed = false;
+  let asked = false;
+  const called = wished.test(input);
+  const refused = unwished.test(input);
   for (const clause of factClauses(input)) {
-    // Dictation can omit the repeated subject after a negated former address.
-    // Inherit it only across this comma, never from a quote, question or a third person's move.
-    const currentHome = moving && /^(?:现在|目前)住在?[\p{Script=Han}]{2,7}$/u.test(clause);
-    moving = /^我(?:已经)?不(?:再)?住在?[\p{Script=Han}]{2,7}了$/u.test(clause);
-    const text: string = currentHome
-      ? '我' + clause.replace(/住(?!在)/, '住在')
-      : previousPreference && /^(?:也|还)(?:很|特别)?(?:喜欢|喜爱|热爱|爱)/.test(clause)
-        ? `我${clause}`
-        : clause;
+    const where = (before = home(clause, before, others || told));
+    if (!where.city && unsaid(clause)) result.delete('city');
+    const text: string =
+      previousPreference && /^(?:也|还)(?:很|特别)?(?:喜欢|喜爱|热爱|爱)/.test(clause) ? `我${clause}` : clause;
     const continued: string[] = previousPreference ? hobbyContinuation(text) : [];
     previousPreference = false;
     // Like a color, a result only ends a search on record. It never records one that was not mentioned.
     const own = !others || text.startsWith('我');
-    const name = declaredName(text, told);
+    const name = declaredName(
+      renamed ? text.replace(/^(?:现在|以后|就|名|改){0,2}叫(?![我你您他她它])/, '我现在叫') : text,
+      told
+    );
+    renamed = newName.test(text) || (renamed && oldName.test(text));
     const mentions = aboutOthers.test(text);
     others ||= mentions;
     told ||= (mentions || tellers.test(text)) && !forMomo.test(text);
@@ -272,14 +363,21 @@ export function proposals(
       )
     )
       continue;
-    const city = text.match(residence)?.[1];
-    if (city && namesCity(city) && !movedAgain.test(input.slice(input.indexOf(city) + city.length)))
-      result.set('city', { key: 'city', value: city, ends: null });
+    if (where.city) result.set('city', { key: 'city', value: where.city, ends: null });
+    // The new place has no name that can be kept, or none was given. The old one is not stated as current any more.
+    else if (currentCity && !result.has('city') && (where.away || where.left === currentCity))
+      result.set('city', { key: 'city', value: null, ends: at });
     // “我家在成都” can also mean a home town, so it only fills a gap and never ends a known residence.
-    const home = text.match(homeCity)?.[1];
-    if (home && !currentCity && !result.has('city') && namesCity(home) && !elsewhere.test(input))
-      result.set('city', { key: 'city', value: home, ends: null });
-    if (name) result.set('name', { key: 'name', value: name, ends: null });
+    const family = homeCity.exec(text)?.[0];
+    const place = family && cityNamed(text.slice(family.length));
+    if (place && own && !currentCity && !result.has('city') && !elsewhere.test(input))
+      result.set('city', { key: 'city', value: place, ends: null });
+    // “叫我小雷就行，我全名王雷”: what somebody wants to be called comes before the name in their papers, now and later.
+    const wish = wished.test(text);
+    const known = !refused && (currentName || result.has('name') || called);
+    if (name && (wish || (!asked && !(known && inPapers.test(text)))))
+      result.set('name', { key: 'name', value: name, ends: null });
+    asked ||= !!name && wish;
     const liked: string[] = [...hobbyStatements(text), ...continued];
     for (const value of liked) hobby(value);
     for (const value of hobbyWithdrawal(text)) hobby(value, true);
@@ -313,6 +411,11 @@ export function proposals(
         });
     }
   }
+  // Many people type a space where others type a comma: “我叫小雨 刚毕业”. “我叫 小雨” is read as it stands, above.
+  const spaced = input.replace(/(?<=\p{Script=Han})(?<![叫是为在到])\s+(?=\p{Script=Han})/gu, '，');
+  if (spaced !== input)
+    for (const fact of proposals(spaced, at, null, undefined, currentCity, undefined, currentName))
+      if ((fact.key === 'name' || fact.key === 'city') && !result.get(fact.key)?.value) result.set(fact.key, fact);
   return [...result.values()];
 }
 
@@ -322,13 +425,15 @@ export type Correction =
   | { kind: 'ordinal'; move: number; date: string }
   | { kind: 'value'; wrong: string; value: string };
 const cityName = '([\\p{Script=Han}]{2,7}?)';
+// “我搬到杭州啦” and “我搬到杭州” name the same place.
+const ending = '[了啦呀啊哦噢喔咯]+';
 const pastDate = '(\\d{4}年\\d{1,2}月\\d{1,2}[日号]|\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}月\\d{1,2}[日号]|昨天|前天)';
 const numberedMove = new RegExp(
   `^我?第([一二三四五六七八九十]|[1-9]\\d?)次搬家(?:其实|实际上)?是(?:在)?${pastDate}(?:的)?[。！!]?$`
 );
 const datedMove = [
   new RegExp(
-    `^我?(?:其实|实际上)?(?:是)?(?:在)?${pastDate}(?:就)?(?:搬到|搬去|搬来)了?${cityName}(?:的|${ending})?[。！!]?$`,
+    `^我?(?:其实|实际上)?(?:是)?(?:在)?${pastDate}我?(?:就|才|刚)?(?:从.{2,8}?)?(?:搬到|搬去|搬来)了?${cityName}(?:的|${ending})?[。！!]?$`,
     'u'
   ),
   new RegExp(`^我?(?:搬到|搬去)${cityName}(?:其实|实际上)?是(?:在)?${pastDate}(?:的)?[。！!]?$`, 'u')
@@ -345,8 +450,17 @@ const misstatedAfter = new RegExp(
   `^我?(?:刚才|之前|上次)?(?:说错了|口误了?|更正一下|纠正一下)[，,:：]*(?:我)?(?:其实|应该)?(?:是)?(?:(?:现在|目前)?住在?|在)?${cityName}[，,]?(?:而|并)?不是(?:住在?|在)?${cityName}[。！!]?$`,
   'u'
 );
-// The new value replaces a residence without asking, so a phrase that has the place in it is not taken for its name.
-const notPlace = new RegExp(`我|喜欢|叫|的|不|^[来回]|[去到在是住搬]|${aside}`);
+
+// “说错了，是湖州不是杭州” has the shape of the first rule as well, with “是湖州不” for the wrong city.
+const notPlace = /我|喜欢|叫|的|不|^[来回]|[去到在是住搬]/;
+
+// Any two short phrases fit. Only the new one has to be a city: what was stored as one before there was a list can still be
+// put right by its own word.
+function instead(wrong: string, right: string): Correction[] {
+  if (wrong === right || [wrong, right].some(phrase => notPlace.test(phrase))) return [];
+  const value = cityNamed(right, true);
+  return value ? [{ kind: 'value', wrong: cityNamed(wrong, true) ?? wrong, value }] : [];
+}
 
 // Partial dates use the year of the original message. A future day never rolls back to the preceding year.
 export function cityDate(input: string, today: string) {
@@ -369,15 +483,11 @@ export function cityDate(input: string, today: string) {
 export function corrections(input: string, at: Date, timezone?: string | null): Correction[] {
   const text = input.normalize('NFKC').replace(/\s+/g, '');
   if (/如果|假如|朋友|他说|她说|[?？]/.test(text)) return [];
-  for (const pattern of misstated) {
+  for (const pattern of [...misstated, misstatedAfter]) {
     const m = text.match(pattern);
-    // Any short phrase fits. Only the new value is checked, so a date stored as a city earlier can still be repaired.
-    if (m && m[1] !== m[2] && namesCity(m[2]!) && !notPlace.test(m[1]!) && !notPlace.test(m[2]!))
-      return [{ kind: 'value', wrong: m[1]!, value: m[2]! }];
+    const change = !m ? [] : pattern === misstatedAfter ? instead(m[2]!, m[1]!) : instead(m[1]!, m[2]!);
+    if (change.length) return change;
   }
-  const after = text.match(misstatedAfter);
-  if (after && after[1] !== after[2] && namesCity(after[1]!) && !notPlace.test(after[1]!) && !notPlace.test(after[2]!))
-    return [{ kind: 'value', wrong: after[2]!, value: after[1]! }];
   if (!timezone) return [];
   const numbered = text.match(numberedMove);
   if (numbered) {
@@ -386,13 +496,17 @@ export function corrections(input: string, at: Date, timezone?: string | null): 
     const move = Number(numbered[1]) || '一二三四五六七八九十'.indexOf(numbered[1]!) + 1;
     return date && valid(date) && date <= today ? [{ kind: 'ordinal', move, date }] : [];
   }
+  // “我昨天搬到南京了，好累”: what follows the move may not be another one.
+  const [first = '', ...others] = text.split(/[，,。！!；;]/);
+  const moved = others.length && !/搬|住|不是|没/.test(others.join()) ? first : text;
   for (const [i, pattern] of datedMove.entries()) {
-    const m = text.match(pattern);
+    const m = moved.match(pattern);
     if (!m) continue;
-    const [expression, value] = i === 0 ? [m[1]!, m[2]!] : [m[2]!, m[1]!];
+    const [expression, place] = i === 0 ? [m[1]!, m[2]!] : [m[2]!, m[1]!];
+    const value = cityNamed(place);
     const today = localDate(at, timezone);
     const date = cityDate(expression, today);
-    if (!date || !valid(date) || date > today || !namesCity(value)) return [];
+    if (!date || !valid(date) || date > today || !value) return [];
     const declaration = i === 0 && /^我?在?(?:昨天|前天|\d)/.test(text);
     return [{ kind: 'dated', value, date, ...(declaration ? { declaration: true } : {}) }];
   }

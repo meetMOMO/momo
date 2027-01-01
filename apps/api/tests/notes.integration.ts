@@ -382,4 +382,14 @@ test('115.9 · 三处说明一致，姓名这类有专门位置的不另存一�
     (await rows()).map(r => [r.kind, r.key, r.value]),
     [['fact', 'name', '小林']]
   );
+  // The name in the papers is no new way to call the user, so it stays what was asked for: a note.
+  assert.equal((await send('帮我记住我的全名是林晚')).reply.reply, kept(['我的全名是林晚'], true));
+  assert.deepEqual(
+    (await rows()).map(r => [r.kind, r.key, r.value]).filter(([kind]) => kind === 'fact'),
+    [['fact', 'name', '小林']]
+  );
+  assert.deepEqual(
+    (await notes()).map(note => note.text),
+    ['我的全名是林晚']
+  );
 });

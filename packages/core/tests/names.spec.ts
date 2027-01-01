@@ -264,3 +264,290 @@ test.each([
   ...['他欺负我，叫我小胖子', '同学笑我，叫我小矮子', '我在学校被老师骂了，叫我小笨蛋'],
   ...['我妈打电话来了，叫我相亲', '领导找我，叫我补考', '他走了，叫我小心', '老师留言，叫我考虑']
 ])('102.7 · 叫外卖、叫人和叫我做事，都不当成名字 %s', input => expect(name(input)).toBeUndefined());
+
+// “就行” and “吧” give permission, so a name may start like something to do. What people are really told to do stays out.
+test.each(
+  (
+    '自强 自立 开明 安定 继红 看山 问天 温柔 忍冬 出云 入画 护国 开元 登科 登峰 抱朴 求是 求真 继业 保华 取义 存义 送青 理文 护航 照华 ' +
+    '拜月 摘星 追风 追梦 听海 画意 写意 弄玉 试剑 练达 守业 守信 望舒 听松 开朗'
+  ).split(' ')
+)('102.7 · 带着「就行」「吧」，像动词的名字也照记：叫我%s吧', value => {
+  for (const end of ['吧', '就行', '就好', '就可以了', '好了']) expect(name(`叫我${value}${end}`), end).toBe(value);
+});
+test.each(
+  (
+    '起床 吃药 喝水 早睡 睡觉 加班 出差 复诊 复查 开会 洗碗 倒垃圾 交作业 写作业 带伞 锻炼 休息 放松 冷静 加油 努力 相亲 道歉 请假 打卡 ' +
+    '明天 晚上 下午 周末 回头 改天 同事 我妈 随便 名字 难过 为难 心疼 清理冰箱 联系客户 ' +
+    '登山 创业 吹风 更新 认真 说明 看雪 注意 交卷 抽血 结束 放松 勇敢 左转 解释 占座 回国 两次 外卖'
+  ).split(' ')
+)('102.7 · 带着「就行」「吧」，要做的事和时间还是不当成名字：叫我%s吧', what => {
+  for (const said of ['叫我', '以后叫我', '你叫我', '喊我'])
+    for (const end of ['吧', '就行', '就好']) expect(name(said + what + end), said + end).toBeUndefined();
+});
+test.each([
+  ['叫我自强吧', '自强'],
+  ['叫我自強吧', '自強'],
+  ['叫我 Jason 就行', 'Jason'],
+  ['我改名了，现在叫王雷', '王雷'],
+  ['我的名字改了，现在叫王雷', '王雷'],
+  ['我改名叫王雷了', '王雷'],
+  ['我改名为王雷', '王雷'],
+  ['我把名字改成王雷了', '王雷'],
+  ['Call me Amy', 'Amy'],
+  ['call me amy', 'amy'],
+  ['Call me Will', 'Will'],
+  ['You can call me Xiao Yu', 'Xiao Yu'],
+  ["I'm Kevin", 'Kevin'],
+  ['I go by Sam', 'Sam'],
+  ["My name's Grace", 'Grace'],
+  ['Hi my name is Amy', 'Amy'],
+  ['Actually my name is Jon, not John', 'Jon'],
+  ['My name is Amy and I live in Boston', 'Amy'],
+  ['I changed my name to Leo', 'Leo'],
+  ['你叫我石头就好', '石头'],
+  ['那就叫我石头吧', '石头'],
+  ['还是叫我石头吧', '石头'],
+  ['直接叫我石头就行', '石头'],
+  ['喊我石头', '石头'],
+  ['我叫石头呀', '石头'],
+  ['我叫王磊你呢', '王磊'],
+  ['我叫王磊～', '王磊'],
+  ['我姓王，叫王磊', '王磊'],
+  ['我姓王名磊', '王磊'],
+  ['我姓王叫王磊', '王磊'],
+  ['我姓欧阳，叫欧阳雪', '欧阳雪'],
+  ['我全名王磊', '王磊'],
+  ['我的全名是王磊', '王磊'],
+  ['我本名王磊', '王磊'],
+  ['我真名叫王磊', '王磊'],
+  ['我名叫王磊', '王磊'],
+  ['大家好我叫王磊', '王磊'],
+  ['你好我叫王磊', '王磊'],
+  ['您好呀我叫王磊', '王磊'],
+  ['嗨我叫王磊', '王磊'],
+  ['我叫阿依古丽·买买提', '阿依古丽·买买提'],
+  ['我叫去病', '去病'],
+  ['我叫要强', '要强'],
+  ['叫我国庆吧', '国庆'],
+  ['叫我元旦吧', '元旦'],
+  ['叫我自立就好', '自立'],
+  ['叫我守信就行', '守信'],
+  ['叫我望舒就可以了', '望舒'],
+  ['叫我登峰就好啦', '登峰'],
+  ['叫我追风吧', '追风'],
+  ['叫我画意就行', '画意'],
+  ['叫我先生就好', '先生'],
+  ['叫我姐就行', '姐'],
+  ['叫我老师吧', '老师'],
+  ['叫我王老师就行', '王老师'],
+  ['叫我大哥吧', '大哥'],
+  ['叫我小姐姐吧', '小姐姐'],
+  ['我叫石头，不叫木头', '石头'],
+  ['我的名字是石头哦', '石头'],
+  ['我的名字就叫石头', '石头'],
+  ['我的名字就是石头', '石头'],
+  ['Call me Dr Lee', 'Dr Lee'],
+  ['我姓王，叫我小王就行', '小王']
+])('102.7 · 改名、自我介绍和英文的说法，名字照记 %s', (input, expected) => expect(name(input)).toBe(expected));
+test.each([
+  'Call me Later',
+  'Call me crazy',
+  'Call me Crazy',
+  'call me later',
+  'Call me tomorrow',
+  'Call me back',
+  'Call me when you can',
+  'Call me a taxi',
+  'Call me an idiot',
+  'Call me maybe',
+  'Call me on Monday',
+  'Call me Monday',
+  'call me will',
+  'You can call me anytime',
+  "Don't call me Amy",
+  'They call me Amy',
+  'He told me to call me Amy',
+  "I'm tired",
+  "I'm Tired",
+  "I'm Chinese",
+  "I'm from Canada",
+  "I'm Kevin's mom",
+  "I'm Home",
+  "I'm Hope",
+  "I'm happy",
+  'I go by bus',
+  'I go by train',
+  'My name is on the list',
+  'My name is hard to pronounce',
+  'My name is not Amy',
+  'My name is none of your business',
+  'My name is pronounced Zhou Yi',
+  "What's my name",
+  'Is my name Amy',
+  "My dog's name is Amy",
+  'my cat is called Amy',
+  '叫我怎么办',
+  '叫我别管',
+  '叫我起床',
+  '叫我起床吧',
+  '叫我起床就行',
+  '叫我起床啦',
+  '叫我吃药',
+  '叫我吃药吧',
+  '叫我早点睡吧',
+  '叫我明天吧',
+  '叫我晚上吧',
+  '叫我下午就行',
+  '叫我一声就行',
+  '叫我名字就行',
+  '叫我随便吧',
+  '叫我同事吧',
+  '叫我妈吧',
+  '叫我难过',
+  '叫我难过吧',
+  '叫我为难',
+  '叫我心疼',
+  '叫我怎么说呢',
+  '叫我很为难',
+  '叫我好难过',
+  '真叫我难过',
+  '大家都叫我加油',
+  '老板叫我加班',
+  '医生叫我少喝酒',
+  '你叫我闭嘴',
+  '你叫我石头',
+  '那叫我石头',
+  '那叫我怎么做',
+  '那叫我难过',
+  '对叫我石头',
+  '喊我起床',
+  '喊我吃饭',
+  '喊我吃饭吧',
+  '别喊我石头',
+  '可以叫我起床吧',
+  '你可以叫我加油',
+  '我姓王',
+  '我姓王，叫外卖了',
+  '我改名了，叫外卖庆祝',
+  '我改名了',
+  '我改名字了',
+  '我改名字了，开心',
+  '我改名成功了',
+  '我改名失败了',
+  '我改名去了',
+  '我的名字改了三次',
+  '我的真名是秘密',
+  '我小名叫石头',
+  '我叫去了',
+  '我叫去干活',
+  '叫我开心吧',
+  '叫我自信吧',
+  '叫我放假吧',
+  '叫我交房租吧',
+  '我妈叫我石头',
+  '我的名字很难写',
+  '我的名字被写错了',
+  '我的名字是我爸取的',
+  '我的名字是爷爷起的',
+  '我的名字是随便起的',
+  '我的全名很长',
+  '我全名很长',
+  '我全名三个字',
+  '我大名鼎鼎',
+  '我本名不好听',
+  '我真名不告诉你',
+  '我大名都不敢用',
+  'Call me Mr. Smith',
+  'my name is long',
+  'my name is common',
+  '叫我意外',
+  '叫我好找',
+  '叫我很无奈',
+  '叫我无奈吧',
+  '叫我两次就行',
+  '叫我外卖吧',
+  '叫我抽血吧',
+  '叫我交卷就行',
+  '叫我结束吧',
+  '叫我登山吧',
+  '叫我创业吧',
+  '叫我认真吧',
+  '叫我写作业吧',
+  '叫我吹风吧'
+])('102.7 · 感叹、转述和要做的事，不当成名字 %s', input => expect(name(input)).toBeUndefined());
+
+// The name is saved without asking, so a wrong one is what Momo calls the user from then on.
+test.each([
+  ...['我爸喝多了，直接叫我废物', '我爸脾气很差，平时叫我废物', '他们还是叫我废物', '我前夫很过分，直接叫我黄脸婆'],
+  ...['同学都欺负我，直接叫我肥猪', '婆婆看不上我，平时喊我外地人', '老板很抠，平时叫我干活', '平时叫我小雨'],
+  ...['叫我跳海吧', '叫我去死吧', '我改名叫中文了', '我把名字改成中文了', '我奶奶疼我，现在叫我乖乖']
+])('102.7 · 别人怎么叫我，不当成我想要的称呼 %s', input => expect(name(input)).toBeUndefined());
+test.each([
+  ["I'm called into the office", undefined],
+  ["I'm called bossy at work", undefined],
+  ['I go by Costco after work', undefined],
+  ['I changed my name to avoid my ex', undefined],
+  ['I got a puppy! The name is Charlie', undefined],
+  ["I'm Amy and Ben's mom", undefined],
+  ["I'm Harry Potter fan", undefined],
+  ["I'm Tired", undefined],
+  ["It's Paris here", undefined],
+  ["It's Christmas here", undefined],
+  ["it's Amy here", 'Amy'],
+  ['Call me Ben for short', 'Ben'],
+  ['just call me Ben ok', 'Ben'],
+  ['I changed my name to Amy last year', 'Amy']
+])('102.7 · 英文只记名字本身，不是名字就不记 %s', (input, value) => expect(name(input)).toBe(value));
+test.each([
+  ['我名叫王磊今年三十岁', '王磊'],
+  ['我姓王叫王磊今年三十', '王磊'],
+  ['我名叫王磊很高兴认识你', undefined],
+  ['我改名叫王雷以后运气好多了', undefined]
+])('102.7 · 中间没有标点，后面的话不进名字 %s', (input, value) => expect(name(input)).toBe(value));
+test.each([
+  ['叫我小雷就行，我全名王雷', '小雷'],
+  ['我全名王雷，叫我小雷就行', '小雷'],
+  ['我叫小雷，我全名王雷', '小雷'],
+  ['叫我豆豆吧，我真名王雷，别说出去', '豆豆'],
+  ['Call me Kate. My full name is Katherine Chen.', 'Kate'],
+  ['My real name is Katherine, but call me Kate', 'Kate'],
+  ["I'm Amy but call me Ames", 'Ames'],
+  ['别叫我小雷了，我全名王雷', '王雷'],
+  ['我叫做黃詠詩，不過你叫我詩詩就得啦', '詩詩'],
+  ['我全名王雷', '王雷']
+])('102.7 · 证件上的名字不换掉想要的称呼 %s', (input, value) => expect(name(input)).toBe(value));
+test('102.7 · 已经记着称呼时，说全名不换掉它，说想怎么被叫才换', () => {
+  const known = (input: string) =>
+    proposals(input, new Date(), undefined, undefined, undefined, undefined, '小雷').find(f => f.key === 'name')?.value;
+  for (const input of ['我全名王雷', '我的真名是王雷', 'My full name is Katherine Chen.'])
+    expect(known(input)).toBeUndefined();
+  expect(known('我全名王雷，叫我阿雷吧')).toBe('阿雷');
+  expect(known('我改名了，现在叫王雷')).toBe('王雷');
+  expect(known('别叫我小雷了，我全名王雷')).toBe('王雷');
+});
+
+test.each([
+  ['我叫方雨桐 刚毕业 在找工作', '方雨桐'],
+  ['我叫陈晓 你呢', '陈晓'],
+  ['我的名字叫 小雨 谢谢', '小雨'],
+  ['我叫 小雨 今年三十', '小雨'],
+  ['叫我小雨就行 谢谢', '小雨'],
+  ['别叫我老胡 叫我小胡', '小胡'],
+  ['我叫王磊 我老婆叫李梅', '王磊'],
+  ['你以前叫我奶茶，改叫我芋圆吧', '芋圆'],
+  ['喊我老胡就中', '老胡'],
+  ['My name is Oluwaseun but please just call me Seun', 'Seun']
+])('102.7 · 用空格代替逗号也听得出名字：%s', (input, expected) => expect(name(input)).toBe(expected));
+
+test.each([
+  '我叫 外卖',
+  '叫我 起床吧',
+  '我叫了外卖 还没到',
+  '老板叫我 明天早点来',
+  '我妈打电话来 叫我早点回家',
+  '我爸喝多了 直接叫我废物',
+  '我朋友叫小明 家住北京',
+  '他改叫我胖子了',
+  '改叫我外卖吧',
+  'please just call me later'
+])('102.7 · 空格后面是别的事时不当成名字：%s', input => expect(name(input)).toBeUndefined());

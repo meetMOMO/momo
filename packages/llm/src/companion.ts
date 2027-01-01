@@ -18,6 +18,7 @@ import {
   messages,
   namesAnEntry,
   questionText,
+  withoutEnd,
   rememberedAnswer,
   reviewReasons,
   reviewVerdict,
@@ -99,12 +100,13 @@ const speaksOfIt =
 const ranking = /(?:排(?:名|在|第|名第|在第)?|名次|\branked|\b(?:at|hit|my|your)) ?$/i;
 // The whole reply is a number without its mark: “3”, “编号 3”, “第 3 条”. A user who asked for a number gets it.
 const plainNumber =
-  /^[\s\p{P}\p{S}]*(?:(?:答案|编号|选项|条目|对应|应该|是|为|选|第|the|answer|entry|number|option|is)[\s:：]*)*(\d{1,2})\s*(?:条|项|号|个)?[\s\p{P}\p{S}]*$/iu;
+  /^[\s\p{P}\p{S}]*(?:(?:答案|编号|选项|条目|对应|应该|是|为|选|第|the|answer|entry|number|option|is)[\s:：]*)*(\d{1,2})(?:\s*(?:条|项|号|个))?[\s\p{P}\p{S}]*$/iu;
 const pieces = (text: string) =>
   [...text.toLowerCase().matchAll(/(?=(\p{Script=Han}{2}))|[a-z]{4,}/gu)].map(match => match[1] ?? match[0]);
 const wantsNumber = /\d|几|多少|[加减乘除]|\b(?:how many|how much|number|plus|minus|times)\b/i;
 // “3. 聊天保留多久”: the entry copied without its mark. “第三条”: its number in words.
-const copied = /^\s*(?:第\s*)?(\d{1,2})\s*[.、)）:：条项]*\s*(.+)$/su;
+const copied = /^\s*(?:第\s*)?(\d{1,2})(.+)$/su;
+const copiedText = (rest: string) => bare(rest.trimStart().replace(/^[.、)）:：条项]+/, ''));
 const inWords = /^[\s\p{P}]*第?([二三]?十?[一二三四五六七八九]?)[条项][\s\p{P}]*$/u;
 const spelled = (word: string) => {
   const digit = (text = '') => '一二三四五六七八九'.indexOf(text) + 1;
@@ -119,7 +121,7 @@ function chosenNumbers(choices: Choices, { input, history }: Prompt, draft: stri
     if (word) return [spelled(word)];
     const entry = draft.match(copied);
     const title = bare(choices[Number(entry?.[1]) - 1]?.title ?? '');
-    if (entry && title && bare(entry[2]!).startsWith(title)) return [Number(entry[1])];
+    if (entry && title && copiedText(entry[2]!).startsWith(title)) return [Number(entry[1])];
   }
   const theirs = new Set(numbers([input, ...(history ?? []).flatMap(turn => [turn.input, turn.reply])].join('\n')));
   const found = [...draft.matchAll(marks)];
@@ -450,7 +452,7 @@ function shapeDraft(prompt: Prompt, original: string) {
   // Guard direct recall questions against a stale name or an invented shared experience.
   const subject = questionText(prompt.input);
   const facts = prompt.context.slice(0, prompt.factCount);
-  const english = subject.trim().replace(/[?？.!。]+$/, '');
+  const english = withoutEnd(subject.trim(), /[?？.!。]/);
   const question = subject
     .replace(/[\s，,。！？!?]/g, '')
     .replace(/^(?:请问|请告诉我)?(?:你(?:还)?(?:记得|知道))?/, '');

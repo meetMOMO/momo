@@ -1,18 +1,25 @@
 import { runInNewContext } from 'node:vm';
 import { beforeAll, expect, test } from 'vitest';
 import {
+  amendAsked,
   asksRecentLife,
   asksToStop,
   classify,
+  cleanTitle,
+  companionFavoriteColorQuestion,
   directExtraction,
   directParentColor,
   endsCall,
+  eventProposals,
   factClauses,
   fewerQuestionsNow,
   forgetRequest,
+  hobbyWithdrawal,
   mentionsForgetting,
+  namesAnEntry,
   noteProblem,
   noteRequest,
+  preferenceQuestions,
   proposals,
   questionText,
   replyLanguage,
@@ -20,7 +27,9 @@ import {
   ruleIntent,
   saysMinor,
   soundsFinal,
+  statedCompanionColor,
   thingsToForget,
+  unsavedKind,
   withoutForgetting,
   withoutGaps,
   withoutInventedLife
@@ -101,6 +110,62 @@ test('引号 · 很多左引号没有配对', () => {
 });
 test('名字 · 「记住」后面跟着很多空格', () => {
   for (const space of [' ', '\t']) inTime(() => proposals(long('记住', space, '1', 100_000), now));
+});
+test('名字 · 称呼、改名和英文的说法重复到很长', () => {
+  for (const part of [
+    '叫我',
+    '你叫我',
+    '我姓',
+    '我改名了，',
+    '~',
+    '就行',
+    'call me ',
+    'hi my name is ',
+    "i'm ",
+    '平时',
+    '我全名',
+    'Ben '
+  ])
+    for (const end of ['', '吧', 'x']) inTime(() => proposals(long('叫我', part, end, 20_000), now));
+});
+test('现居地 · 搬家、离开和时间的说法重复到很长', () => {
+  for (const part of [
+    '我搬到',
+    '以后',
+    '搬家了，',
+    '离开',
+    '又回',
+    '坐标',
+    '从',
+    '一年',
+    'i moved to ',
+    'Santa ',
+    'from '
+  ])
+    for (const start of ['', '我搬到', 'I moved to '])
+      for (const end of ['', 'x'])
+        inTime(() => proposals(long(start, part, end, 20_000), now, undefined, undefined, '杭州'));
+});
+test('安排 · 日期、「要」和停顿重复到很长', () => {
+  for (const part of [
+    '明天',
+    '明天要',
+    '我',
+    '三点',
+    '还',
+    '一',
+    '我，',
+    '有点紧张',
+    ' ',
+    '\t',
+    'a ',
+    'tomorrow ',
+    '下班',
+    '后来'
+  ])
+    for (const start of ['', '周六，', 'i have '])
+      for (const end of ['', ' tomorrow'])
+        inTime(() => eventProposals(long(start, part, end, 8000), now, 'Asia/Shanghai'));
 });
 // A line break that the rules do not split at ends the match late. The time grew with the cube of the length.
 test('喜欢的颜色 · 很多空格后面跟着少见的换行符', () => {
@@ -187,3 +252,30 @@ test('115.4 · 不保存的内容 · 数字、金额和身体部位重复到上�
   ])
     for (const end of ['。', '元', '奖金', 'month']) inTime(() => noteProblem(long('', part, end)));
 });
+// Reported by CodeQL (js/polynomial-redos). Most of these took a second or more at half this length.
+test.each<[string, string, string, (text: string) => unknown]>([
+  ['草稿里一长串空白', 'I saw a cat. ,', '\t', text => withoutInventedLife('en', text, false)],
+  ['草稿里一长串加号', '', '+', text => namesAnEntry('momo 聊天记录在哪删', text)],
+  ['要记的话里一长串数字', '', '0,', unsavedKind],
+  ['要记的话里一长串字母', '', 'a', unsavedKind],
+  ['很多没有另一半的书名号', '', '《', text => saysMinor(text, now)],
+  ['很多「兴趣」', '', '兴趣', preferenceQuestions],
+  ['颜色后面一长串空白', 'i like blue', '\t', statedCompanionColor],
+  ['问颜色时一长串感叹号', 'a', '!', text => companionFavoriteColorQuestion(text)],
+  ['问颜色时一长串语气词', 'a', '呀', text => companionFavoriteColorQuestion(text)],
+  ['上一句末尾一长串句号', 'a', '。', text => companionFavoriteColorQuestion('你呢', text)],
+  ['不喜欢的事后面一长串空白', 'i dont like a', '\t', hobbyWithdrawal],
+  ['安排后面一长串空白', 'a', '\t', cleanTitle],
+  ['要确认的问题重复很多遍', '新的内容没有存。', '你说的是哪一件？1. ', amendAsked]
+])('CodeQL 提到的写法 · %s', (_, start, part, run) => {
+  inTime(() => run(long(start, part, 'x', 40_000)));
+});
+test.each(['我 叫 ', '我叫方 ', '在 ', '我住上海 ', '明年我就要', '我要等', '等到明年'])(
+  '空格当逗号读的自述 · 「%s」重复到上限',
+  part => {
+    for (const end of ['小雨', '，', 'x']) {
+      inTime(() => proposals(long('我叫', part, end), now, null, undefined, '杭州'));
+      inTime(() => saysMinor(long('我', part, end), now));
+    }
+  }
+);

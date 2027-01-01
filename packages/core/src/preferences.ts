@@ -1,3 +1,5 @@
+import { withoutEnd } from './language.js';
+
 // Use the existing stored values in both directions. A translation is only a
 // rendering of a fact, never a second source, version or deletion target.
 const hobbies = new Map([
@@ -189,8 +191,9 @@ export function hobbyContinuation(text: string): string[] {
 export function hobbyWithdrawal(text: string): string[] {
   const chinese = text.match(/^我(?:现在|已经|其实)?(?:不再|不|没那么)(?:喜欢|爱)(.+?)了?$/)?.[1];
   if (chinese) return chineseHobbyList(chinese);
+  // One space is enough here, because the rest of them is trimmed off.
   const english = text.match(
-    /^i (?:no longer|don['’]t|do not|dont) (?:like|enjoy|love) (.+?)(?:\s+any\s?more)?\.?$/i
+    /^i (?:no longer|don['’]t|do not|dont) (?:like|enjoy|love) (.+?)(?:\sany\s?more)?\.?$/i
   )?.[1];
   return english ? englishHobbyList(english.trim()) : [];
 }
@@ -206,11 +209,7 @@ const declaration =
 const withdrawal = /^我(?:现在|已经)?不(?:再)?喜欢(.+?)了?$/;
 
 function colorQuestionText(text: string) {
-  return text
-    .trim()
-    .replace(/[。！？!?.]+$/u, '')
-    .replace(/[啊呀呢嘛]+$/u, '')
-    .trim();
+  return withoutEnd(withoutEnd(text.trim(), /[。！？!?.]/), /[啊呀呢嘛]/).trim();
 }
 
 export function companionFavoriteColorQuestion(text: string, previous?: string) {
@@ -218,8 +217,7 @@ export function companionFavoriteColorQuestion(text: string, previous?: string) 
   // Only the preceding, authorized topic can disambiguate a bare “你呢”.
   if (/^(?:[你您]呢|(?:what|how) about you|and you)[。！？!?.]*$/iu.test(text.trim()))
     return (
-      !!previous &&
-      (preferenceQuestions(previous).direct || !!colorStatement(previous.trim().replace(/[。.!！]+$/u, '')))
+      !!previous && (preferenceQuestions(previous).direct || !!colorStatement(withoutEnd(previous.trim(), /[。.!！]/)))
     );
   return (
     /^(?:请问[，, ]*)?(?:(?:momo|助手|ai)[，, ]*)?(?:你|您|momo|助手|ai)(?:(?:自己|本人)(?:的)?)?(?:最|更)?(?:喜欢|偏爱|爱|钟意)(?:的颜色(?:是)?(?:什么|啥|哪(?:一)?(?:种|个)?)(?:颜色)?|(?:的是)?(?:什么|啥|哪(?:一)?(?:种|个)?)颜色)$/iu.test(
@@ -272,7 +270,7 @@ export function statedCompanionColor(answer: string) {
       /^(?:(?:我最喜欢的是|我(?:自己)?(?:最|更|很|比较)?(?:喜欢|偏爱|爱)(?:的颜色是)?|我的最爱是|我会选|我的首选是)\s*|(?:my favou?rite colou?r is|i (?:like|love|prefer)|i['’]d (?:choose|pick))\s+)/iu,
       ''
     )
-    .replace(/(?:[呀啊]|\s+(?:best|most|the most))$/iu, '');
+    .replace(/(?:[呀啊]|(?<!\s)\s+(?:best|most|the most))$/iu, '');
   const color = canonicalColor(value);
   if (!color) return;
   const mentioned = text.match(colorMention) ?? [];
@@ -318,6 +316,12 @@ const generalPreference =
   /我(?:现在|目前|以前|之前|最)?喜欢(?:什么|啥)|我的?(?:现在的|以前的|之前的)?偏好|我[^，。]{0,8}爱(?:干|做|玩)(?:点|些)?(?:什么|啥|嘛)|\bwhat (?:do i (?:like|enjoy)|did i (?:use to )?(?:like|enjoy))\b|\b(?:remember|know|recall|remind me|tell me) what i (?:like|love|enjoy)\b/i;
 
 // Resolve the topic per clause so “喜欢什么颜色” never retrieves an unrelated hobby.
+// “按我的兴趣给我推荐”. Looked for once, and not again from every 兴趣 in a long row.
+const suggestsByInterest = (clause: string) =>
+  clause.split(/[\r\u2028\u2029]/).some(line => {
+    const at = line.indexOf('兴趣');
+    return at >= 0 && line.includes('推荐', at + 2);
+  });
 export function preferenceQuestions(input: string) {
   const comparison = companionColorComparison(input);
   const clauses = input
@@ -353,9 +357,11 @@ export function preferenceQuestions(input: string) {
     preference:
       other.find(
         q =>
-          /喜欢|偏好|爱好|我的?(?:现在的|以前的|之前的)?兴趣|兴趣.*推荐|\bmy (?:favou?rite |previous )?(?:hobby|hobbies|interests)\b/i.test(
+          /喜欢|偏好|爱好|我的?(?:现在的|以前的|之前的)?兴趣|\bmy (?:favou?rite |previous )?(?:hobby|hobbies|interests)\b/i.test(
             q
-          ) || hobbyStatement(q)
+          ) ||
+          suggestsByInterest(q) ||
+          hobbyStatement(q)
       ) ??
       broad ??
       activity ??
