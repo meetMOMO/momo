@@ -53,13 +53,21 @@ export async function emergencyContact(tx: Transaction, user: string): Promise<E
   ).rows;
   return row && { ...row, changed_at: iso(row.changed_at) };
 }
-// The same words again say that they still hold. The one before is not kept anywhere.
+// The same words again say that they still hold. The one before is not kept anywhere, so a file that names them goes too.
 export async function replaceContact(tx: Transaction, user: string, { name, phone }: Registration['contact']) {
-  const { rowCount } =
-    await tx.execute(sql`update registrations set contact_name=${name},contact_phone=${phone},contact_check=false,
-    contact_changed_at=case when (contact_name,contact_phone) is distinct from (${name}::text,${phone}::text) then clock_timestamp() else contact_changed_at end
-    where user_id=${user} and contact_name is not null`);
-  return !!rowCount;
+  const {
+    rows: [row]
+  } = await tx.execute<{
+    replaced: boolean;
+  }>(sql`update registrations r set contact_name=${name},contact_phone=${phone},contact_check=false,
+    contact_changed_at=case when (r.contact_name,r.contact_phone) is distinct from (${name}::text,${phone}::text) then clock_timestamp() else r.contact_changed_at end
+    from registrations was where r.user_id=${user} and was.user_id=r.user_id and r.contact_name is not null
+    returning (was.contact_name,was.contact_phone) is distinct from (r.contact_name,r.contact_phone) as replaced`);
+  if (row?.replaced)
+    await tx.execute(
+      sql`update exports set revoked_at=clock_timestamp(),body=null where user_id=${user} and revoked_at is null`
+    );
+  return !!row;
 }
 
 export async function exportRegistration(tx: Transaction) {

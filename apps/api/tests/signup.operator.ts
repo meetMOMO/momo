@@ -435,6 +435,18 @@ test('404.7 · 注册以后能看、能换紧急联系人，写错的不收，�
   );
   assert.doesNotMatch(register.join(), /小周|小林|137 0000/);
 
+  // A file that was made before names the former one, so it is gone. The same one again changes nothing in it.
+  await rows(
+    sql`insert into exports(id,user_id,data_version,expires_at,body) values(${randomUUID()},${mine.user},1,now()+interval '1 day','{"name":"小周"}')`
+  );
+  const gone = async () =>
+    (await rows(sql`select body is null and revoked_at is not null as gone from exports where user_id=${mine.user}`))[0]
+      .gone;
+  assert.equal(await mine.put({ name: '小周', phone: '137 0000 1111' }), 204);
+  assert.equal(await gone(), false);
+  assert.equal(await mine.put({ name: '小周', phone: '137 0000 2222' }), 204);
+  assert.equal(await gone(), true);
+
   // Somebody who was never asked for one has nothing to replace, and is not asked now.
   await rows(
     sql`update registrations set origin='open',contact_name=null,contact_phone=null where user_id=${other.user}`
