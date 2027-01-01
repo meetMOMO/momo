@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { signupNoticeVersion } from '@meetmomo/momo-contract';
+import { signupNoticeVersion, type DeletionPlan } from '@meetmomo/momo-contract';
 import { expect, test } from 'vitest';
 import * as wording from '../src/index.ts';
 
@@ -82,4 +82,35 @@ test('注册说明不说每个人都填过紧急联系人', () => {
   expect(said('zh-CN')).not.toMatch(/你填的紧急联系人/);
   expect(said('en')).toMatch(/If you gave an emergency contact, the person on duty can look it up in a crisis/);
   expect(said('en')).not.toMatch(/contact you gave/);
+});
+
+// MOMO-US-103: what the question before a deletion says. Which things those are is covered by privacy.integration.ts.
+test('103.1 · 确认删除前逐项写出会一起没有的安排、人、记下的事和习惯，没有名字的也算一项', () => {
+  const { deletedNames } = wording;
+  const plan = {
+    named: [
+      { kind: 'event', name: '参加面试', date: '2027-01-09' },
+      { kind: 'person', name: null },
+      { kind: 'note', name: '我养了两盆茉莉' },
+      { kind: 'trait', name: '夜班' }
+    ]
+  } as DeletionPlan;
+  expect(deletedNames(plan, 'zh-CN')).toEqual([
+    '安排 · 2027-01-09 · 参加面试',
+    '身边的人 · 未命名',
+    '让我记住的事 · 我养了两盆茉莉',
+    '生活习惯 · 夜班'
+  ]);
+  // An older server does not say.
+  expect(deletedNames({} as DeletionPlan, 'en')).toEqual([]);
+});
+
+test('103.1 · 只有说这件事的那一条消息，或全部删除时，不说还有别的消息', () => {
+  const others = (key: string, turns: number[], extras: number[] = []) =>
+    wording.takesOthers({ key, turns, extras } as DeletionPlan);
+  expect(others('name', [1, 2, 3])).toBe(true);
+  expect(others('name', [1, 2, 3], [3])).toBe(true);
+  expect(others('name', [1])).toBe(false);
+  expect(others('name', [1, 3], [3])).toBe(false);
+  expect(others('all', [1, 2, 3])).toBe(false);
 });

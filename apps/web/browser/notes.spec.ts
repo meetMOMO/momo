@@ -10,6 +10,8 @@ async function mock(page: Page) {
   const server = {
     notes: [] as any[],
     candidates: [] as any[],
+    facts: [] as any[],
+    named: undefined as any[] | undefined,
     refuse: undefined as string | undefined,
     ...{ down: false, enabled: true },
     // How many times the export is asked for before it is there, and how often it was. `lost` answers one of those.
@@ -66,7 +68,7 @@ async function mock(page: Page) {
         version: 1,
         ...{ reflection: false, events: false, people: false, traits: false },
         timezone: 'Asia/Shanghai',
-        facts: [],
+        facts: server.facts,
         candidates: server.candidates,
         about: { facts: [], events: [], habits: [], people: [], traits: [] },
         notes: server.notes
@@ -103,7 +105,7 @@ async function mock(page: Page) {
     if (path === '/deletions/preview')
       return json({
         ...{ key: body.key, item: body.item, items: [], revision: 'a'.repeat(64), cutoff: 20 },
-        ...{ turns: [1], extras: [], facts: 1, files: 0 },
+        ...{ turns: server.named ? [1, 2, 3] : [1], extras: [], facts: 1, files: 0, named: server.named },
         fragments: [{ source: 1, required: true, snippet: '记住我周末常去河边跑步' }]
       });
     if (path === '/deletions') {
@@ -294,6 +296,49 @@ test('115.7 · 记忆有一次没读到，正在改写的那条和安排的新�
   await expect(unread).toHaveCount(0);
   await expect(words).toHaveValue('我周末常去公园');
   await expect(title).toHaveValue('陪妈妈看牙');
+});
+
+test('103.1 · 忘记称呼以前，先看到会一起删掉的安排和人叫什么，也说明为什么，手机宽度也放得下', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 740 });
+  const server = await mock(page);
+  server.facts = [
+    {
+      ...{ fact_key: 'name', item: '', value: '小雨', source_no: 1, turn_id: 't1', conversation_id: 'c1' },
+      ...{ state: 'confirmed', valid_from: '2026-12-24T08:00:00.000Z', valid_until: null },
+      ...{ overdue: false, active: true, uncertain: false, latest: true }
+    }
+  ];
+  server.named = [
+    { kind: 'event', name: '参加面试', date: '2027-01-09' },
+    { kind: 'person', name: '林悦' },
+    { kind: 'note', name: '我周三下午去游泳' }
+  ];
+  await page.goto('/chat/c1');
+  await page.getByRole('button', { name: '会话与设置', exact: true }).click();
+  await page.getByRole('button', { name: '记忆与数据' }).click();
+  await panel(page).getByRole('button', { name: '忘记称呼' }).click();
+  const question = page.getByRole('dialog', { name: '确认删除称呼？' });
+  await expect(question).toContainText('将清除 1 条事实、3 轮相关对话');
+  await expect(question).toContainText('同一段对话里的其他消息也会删掉');
+  await expect(question.getByRole('listitem')).toHaveText([
+    '安排 · 2027-01-09 · 参加面试',
+    '身边的人 · 林悦',
+    '让我记住的事 · 我周三下午去游泳'
+  ]);
+  await expect(question.getByRole('listitem').first()).toBeInViewport();
+  await expect(question.getByRole('button', { name: '确认删除' })).toBeInViewport();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/forget-name-phone.png` });
+  expect(server.requests.some(r => r.path === '/deletions')).toBe(false);
+
+  // A server that does not say what goes: the question as before.
+  await question.getByRole('button', { name: '取消' }).click();
+  server.named = undefined;
+  await panel(page).getByRole('button', { name: '忘记称呼' }).click();
+  await expect(question).toContainText('1 轮相关对话');
+  await expect(question.getByRole('listitem')).toHaveCount(0);
+  await expect(question).not.toContainText('会一起删掉');
 });
 
 test('103.1 · 导出排队半分钟也等得到，等的时候别的照常能用', async ({ page }) => {

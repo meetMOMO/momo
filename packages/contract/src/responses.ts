@@ -445,7 +445,18 @@ export const deletionPlan = z.object({
   extras: z.array(count),
   fragments: z.array(z.object({ source: count, required: z.boolean(), snippet: z.string().optional() })),
   facts: count.nullable(),
-  files: count.nullable()
+  files: count.nullable(),
+  // An older server leaves it out. A person can be without a name.
+  named: z
+    .array(
+      z.object({
+        kind: z.enum(['event', 'person', 'note', 'trait']),
+        name: z.string().nullable(),
+        date: z.string().optional()
+      })
+    )
+    .optional()
+    .meta({ description: '会一起删掉的安排、身边的人、记下的事和生活习惯。确认前要把名字列给用户看' })
 });
 export const deletionReceipt = z.object({
   id,

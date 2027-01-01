@@ -11189,6 +11189,37 @@
                         "integer",
                         "null"
                       ]
+                    },
+                    "named": {
+                      "description": "会一起删掉的安排、身边的人、记下的事和生活习惯。确认前要把名字列给用户看",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "event",
+                              "person",
+                              "note",
+                              "trait"
+                            ]
+                          },
+                          "name": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "date": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "name"
+                        ]
+                      }
                     }
                   },
                   "required": [

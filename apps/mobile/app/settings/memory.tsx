@@ -15,14 +15,14 @@ import type {
   PersonRecord,
   TraitRecord
 } from '@meetmomo/momo-contract';
-import { describeUnderstanding } from '@meetmomo/momo-wording';
+import { deletedNames, describeUnderstanding, takesOthers } from '@meetmomo/momo-wording';
 import { client, eraseAll, knowAccount, useApp, usesApple, withApple, type Receipt } from '../../src/app.ts';
 import { askApple } from '../../src/apple.ts';
 import { Choices } from '../../src/choices.tsx';
 import { Failure } from '../../src/client.ts';
 import { Progress } from '../../src/progress.tsx';
 import { Receivers } from '../../src/receivers.tsx';
-import { memory as text, own, people as understanding } from '../../src/text.ts';
+import { language, memory as text, own, people as understanding } from '../../src/text.ts';
 import {
   Button,
   Card,
@@ -650,6 +650,8 @@ function Deletion({
     <>
       <Words kind="title">{text.confirmDelete(plan.item ? text.oneItem : text.names[plan.key])}</Words>
       <Words>{text.planDescription(plan.facts ?? 0, plan.turns.length, plan.files ?? 0)}</Words>
+      {takesOthers(plan) && <Words>{text.sameConversation}</Words>}
+      {!!plan.named?.length && <Words>{[text.goesByName, ...deletedNames(plan, language)].join('\n')}</Words>}
       {all && <Words kind="danger">{text.accountDeletionWarning}</Words>}
       {all && <Outside />}
       <Words kind="heading">{text.reviewSnippets(!all)}</Words>

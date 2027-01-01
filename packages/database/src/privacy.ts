@@ -4,6 +4,7 @@ import { exportNotice, type FactKey } from '@meetmomo/momo-core';
 import {
   externalServices,
   type AboutMe,
+  type DeletionPlan,
   type ExternalService,
   type MemoryFeatures,
   type MemoryScope
@@ -24,6 +25,7 @@ export function isLocalUser(user: string) {
 }
 
 type Scope = FactKey | MemoryScope | 'all';
+type Named = NonNullable<DeletionPlan['named']>[number];
 const scopeKind = { people: 'person', traits: 'trait', notes: 'note' } as const;
 const isScope = (key: Scope): key is MemoryScope => key in scopeKind;
 type Account = { user_id: string; source_no: number; data_version: number; memory_version: number; memory: boolean };
@@ -91,6 +93,7 @@ export async function setFeatures(tx: Transaction, a: FeatureAccount, body: Memo
 // optional selections and fragment changes, including a reply committed after preview.
 const numbers = (ids: number[]) => sql`${`{${ids.join(',')}}`}::integer[]`;
 const texts = (values: string[]) => sql`${`{${values.map(v => JSON.stringify(v)).join(',')}}`}::text[]`;
+const uuids = (ids: string[]) => sql`${`{${ids.join(',')}}`}::uuid[]`;
 // The people or traits a scoped deletion targets: the whole kind, or one item with the changes that refer to it.
 async function scoped(tx: Transaction, key: Scope, item?: string) {
   if (!isScope(key))
@@ -188,14 +191,28 @@ export async function preview(tx: Transaction, a: Account, key: Scope, selected:
     if (!f.required && f.used_keys.some(k => derived.includes(k) || linked.has(k))) f.required = true;
   sources = fragments.filter(f => f.required || extras.includes(f.source_no)).map(f => f.source_no);
   const turns = sources;
-  const notesResting = (await dependents(tx, a.user_id, sources)).flatMap(({ id, kind }) =>
-    kind === 'note' ? [id] : []
-  );
+  const going = await dependents(tx, a.user_id, sources);
+  const notesResting = going.flatMap(({ id, kind }) => (kind === 'note' ? [id] : []));
   const facts = await tx.execute(
     sql`select id from memory_items where (kind='fact' and (${key}='all' or key=${key} or source_no=any(${numbers(extras)})
       or (key='city' and source_no=any(${numbers(cities)}))))
-      or (kind='note' and (${key}='all' or id=any(${sql`${`{${[...target.ids, ...notesResting].join(',')}}`}::uuid[]`}))) order by id`
+      or (kind='note' and (${key}='all' or id=any(${uuids([...target.ids, ...notesResting])}))) order by id`
   );
+  // What goes by name, so that the question can say it. These are the lists `erase` deletes by, limited to what the memory
+  // page shows.
+  const named = (
+    await tx.execute<{ kind: Named['kind']; name: string | null; date: string | null }>(sql`
+      select kind,case kind when 'note' then value when 'event' then proposal->>'title' when 'trait' then proposal->>'value'
+          else coalesce(proposal->>'name',proposal->'aliases'->>0) end as name,
+        case kind when 'event' then proposal->>'date' end as date
+      from memory_items m where subject_id is null and ((kind='event' and state in ('confirmed','ended','superseded','withdrawn','held'))
+          or (kind='person' and state in ('confirmed','ended')) or (kind='trait' and state='confirmed') or kind='note')
+        and (${key}='all' or id=any(${uuids([...target.ids, ...going.map(({ id }) => id)])}) or (kind='trait'
+          and not exists(select 1 from memory_sources s where s.item_id=m.id and not s.source_no=any(${numbers(sources)}))))
+      union all select 'person',name,null from manual_people
+        where state in ('confirmed','ended') and (${key}='all' or id=any(${uuids(target.ids)}))
+      order by kind,date,name`)
+  ).rows.map(({ date, ...item }): Named => ({ ...item, ...(date ? { date } : {}) }));
   const files = await tx.execute(sql`select id from exports where revoked_at is null order by id`);
   const revision = createHash('sha256')
     .update(
@@ -210,7 +227,8 @@ export async function preview(tx: Transaction, a: Account, key: Scope, selected:
         facts.rows,
         files.rows,
         derived,
-        target
+        target,
+        named
       ])
     )
     .digest('hex');
@@ -224,7 +242,8 @@ export async function preview(tx: Transaction, a: Account, key: Scope, selected:
     extras,
     fragments: fragments.map(f => ({ source: f.source_no, required: f.required, snippet: f.input?.slice(0, 80) })),
     facts: facts.rowCount,
-    files: files.rowCount
+    files: files.rowCount,
+    named
   };
 }
 

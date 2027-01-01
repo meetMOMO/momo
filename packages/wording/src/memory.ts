@@ -1,3 +1,6 @@
+import type { DeletionPlan } from '@meetmomo/momo-contract';
+import type { UiLanguage } from './language.js';
+import { peopleCopy } from './people.js';
 import { serviceNames } from './ui.js';
 
 export const memoryCopy = {
@@ -82,6 +85,8 @@ export const memoryCopy = {
     confirmDelete: (name: string) => `确认删除${name}？`,
     planDescription: (facts: number, turns: number, files: number) =>
       `将清除 ${facts} 条事实、${turns} 轮相关对话，撤销 ${files} 个导出链接。混合消息会整条移除，已下载的文件无法收回。`,
+    goesByName: '这些会一起删掉：',
+    sameConversation: '同一段对话里的其他消息也会删掉，因为那些回复用到过要忘记的内容。',
     reviewSnippets: (withMore: boolean) => `核对片段${withMore ? '或补选其他消息' : ''}`,
     accountDeletionWarning: '这会停用当前账号并退出所有窗口，无法撤销。',
     cancel: '取消',
@@ -199,6 +204,9 @@ export const memoryCopy = {
     confirmDelete: (name: string) => `Confirm deleting ${name}?`,
     planDescription: (facts: number, turns: number, files: number) =>
       `This will clear ${facts} facts, remove ${turns} related conversation turns, and revoke ${files} export links. Mixed messages are removed as a whole, and downloaded files cannot be recalled.`,
+    goesByName: 'These go with it:',
+    sameConversation:
+      'Other messages of the same conversation are deleted too, because the replies there had used what you want forgotten.',
     reviewSnippets: (withMore: boolean) => `Review snippets${withMore ? ' or select more messages' : ''}`,
     accountDeletionWarning: 'This will deactivate the current account and sign out all windows. It cannot be undone.',
     cancel: 'Cancel',
@@ -234,3 +242,15 @@ export const memoryCopy = {
     localVoiceBound: 'Local voice bound'
   }
 } as const;
+
+// What a deletion takes along by name, one line for each, said as the memory page says it.
+export function deletedNames({ named = [] }: DeletionPlan, language: UiLanguage) {
+  const text = memoryCopy[language];
+  const kinds = { event: text.eventKind, person: text.names.people, note: text.names.notes, trait: text.names.traits };
+  return named.map(({ kind, name, date }) =>
+    [kinds[kind], ...(date ? [date] : []), name ?? peopleCopy[language].unnamed].join(' · ')
+  );
+}
+// Whether more goes than the message it was said in and those picked by hand. Where everything goes there is no need to
+// say why.
+export const takesOthers = ({ key, turns, extras }: DeletionPlan) => key !== 'all' && turns.length > extras.length + 1;
