@@ -520,7 +520,7 @@ secrets() {
   [ -n "$filled" ] || fail '没有空着的口令和密钥，什么都没有改。'
   say "已生成：$filled"
   case $filled in *BACKUP_KEY*) say '请把 MOMO_BACKUP_KEY 另存一份在这台服务器以外的地方。丢了它，备份就打不开。' ;; esac
-  case $filled in *PROVIDER_KEY*) say 'MOMO_PROVIDER_KEY 也另存一份。丢了或者换了它，后台里填过的供应商密钥都要重新填。' ;; esac
+  case $filled in *PROVIDER_KEY*) say 'MOMO_PROVIDER_KEY 也另存一份。丢了或者换了它，后台里填过的供应商密钥都要重新填，填好以前那些区域不回复。' ;; esac
 }
 random() { od -An -v -N 32 -t x1 /dev/urandom | tr -d ' \n'; }
 
