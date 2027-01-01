@@ -78,7 +78,7 @@ export const alertNames: Record<string, string> = {
   online: '有删除超过 24 小时还没做完',
   corrections: '有记忆更正卡住了',
   unknown: '有外部调用不知道结果，可能已经扣费',
-  escalations: '有危机个案等人处理',
+  escalations: '有危机个案过了 1 分钟还没有人认领',
   backlog: '任务在堆积',
   retention: '有过期的内容没有清掉',
   screen_timeouts: '输入检查经常超时',

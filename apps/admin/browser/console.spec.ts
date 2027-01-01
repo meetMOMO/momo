@@ -579,14 +579,19 @@ test('412.6、412.8 · 状态页写明哪条通知没有送到、暂停到什么
   await expect(page.getByText('没有填值班群的地址，不会发。')).toBeVisible();
 });
 
-test('412.9、506.1 · 状态页写明有几条消息在等回复、最久等了多久', async ({ page }) => {
+test('412.9、506.1 · 状态页写明有几条消息在等回复、最久等了多久，有几条个案没有人认领', async ({ page }) => {
   const { table } = await open(
     page,
     '/status',
     { role: 'duty' },
     {
       'GET /status': {
-        body: { ...status, alerts: ['unanswered', 'lost'], unanswered: { waiting: 3, oldest: 250, lost: 2 } }
+        body: {
+          ...status,
+          alerts: ['unanswered', 'lost', 'escalations'],
+          unanswered: { waiting: 3, oldest: 250, lost: 2 },
+          queue: { ...status.queue, escalations: 1 }
+        }
       }
     }
   );
@@ -595,6 +600,9 @@ test('412.9、506.1 · 状态页写明有几条消息在等回复、最久等了
   await expect(waiting).toHaveText('3，最久等了 250.0 秒');
   await expect(page.getByLabel('告警')).toContainText('有消息等了超过 2 分钟还没有回复');
   await expect(page.getByLabel('告警')).toContainText('有消息出错以后没能回复');
+  await expect(page.getByLabel('告警')).toContainText('有危机个案过了 1 分钟还没有人认领');
+  await expect(page.getByRole('definition').nth(4)).toHaveText('1');
+  await expect(page.getByRole('term').nth(4)).toHaveText('没有人认领的危机个案');
   await expect(page.getByRole('term').nth(1)).toHaveText('出错以后没能回复的消息（15 分钟）');
   await expect(page.getByRole('definition').nth(1)).toHaveText('2');
   table['GET /status'] = { body: status };

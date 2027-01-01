@@ -536,3 +536,58 @@ test('504 · 内部接口没有正确的密钥或个案就不转发', async t =>
   await assert.rejects(worker.execute(sql`select admin.waiting_cases(${key})`));
   await worker.$client.end();
 });
+
+test('504、506.1 · 服务状态数的是满 1 分钟还没有人认领的个案，通知送没送到都一样，认领了就不算', async t => {
+  const key = randomUUID() + randomUUID();
+  const { signIn, user, engine, consoleDb } = site(t);
+  await rows(sql`select admin.set_service_key(${key})`);
+  engine.unchecked = false;
+  engine.safety = { screen: async () => ({ label: 'crisis' }), review: async () => ({ approved: true }) } as any;
+  // Whatever the tests before this left open is in somebody's hands.
+  await rows(sql`insert into admin.claims as c(case_id,operator_name,claimed_at) select turn_id,'somebody',now() from safety_cases
+    on conflict (case_id) do update set operator_name=excluded.operator_name,claimed_at=excluded.claimed_at`);
+  const duty = await signIn('duty');
+  const waiting = async () => {
+    const { queue, alerts } = (await duty('/status')).body;
+    assert.equal(alerts.includes('escalations'), queue.escalations > 0);
+    return queue.escalations;
+  };
+  const open = async () => {
+    const someone = await user();
+    await say(someone.page, crisis);
+    await until(async () => ['needs_review', 'received'].includes((await caseOf(someone.id))?.status), 'case');
+    return (await caseOf(someone.id)).id as string;
+  };
+  const notice = async (item: string, outcome: string) => {
+    await rows(
+      sql`update escalation_attempts set started_at=started_at-interval '1 minute' where turn_id=${item}::uuid`
+    );
+    const [{ sent }] = (
+      await consoleDb.execute<{ sent: string }>(sql`select admin.start_notice(${key},${item},'p1','a','on') as sent`)
+    ).rows;
+    await consoleDb.execute(sql`select admin.finish_notice(${key},${sent},${outcome})`);
+  };
+  const told = await open();
+  assert.equal(await waiting(), 0);
+  await rows(sql`update safety_cases set created_at=created_at-interval '61 seconds' where turn_id=${told}`);
+  assert.equal(await waiting(), 1);
+  await notice(told, 'accepted');
+  const [{ status }] = await rows(sql`select status from safety_cases where turn_id=${told}`);
+  assert.deepEqual([status, await waiting()], ['received', 1]);
+  await consoleDb.execute(sql`select admin.case_unattended(${key},${told})`);
+  assert.equal(await waiting(), 1);
+  const untold = await open();
+  await rows(sql`update safety_cases set created_at=created_at-interval '61 seconds' where turn_id=${untold}`);
+  await notice(untold, 'error');
+  assert.equal(await waiting(), 2);
+  for (const [item, left] of [
+    [untold, 1],
+    [told, 0]
+  ] as const) {
+    assert.equal((await duty(`/cases/${item}/claim`, { method: 'POST' })).status, 204);
+    assert.equal(await waiting(), left);
+  }
+  const answer = { decision: 'false_positive', contact: 'not_tried' };
+  for (const item of [told, untold]) assert.equal((await duty(`/cases/${item}/close`, { body: answer })).status, 204);
+  assert.equal(await waiting(), 0);
+});
