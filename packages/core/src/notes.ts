@@ -1,7 +1,7 @@
 // MOMO-US-115: “帮我记住…”. What the user asks to have kept, in their own words. Pure functions: no database, no network.
 // Asking is the consent, so nothing here is inferred: no category, no time, place or frequency that was not said.
 import { localDate } from './events.js';
-import { simplified, withoutEnd, type ReplyLanguage } from './language.js';
+import { asWritten, replaceRead, simplified, withoutEnd, type ReplyLanguage } from './language.js';
 import { inDistress } from './policy.js';
 import { cannotRemind, memoryScope, unsavedKind } from './unsaved.js';
 
@@ -222,12 +222,18 @@ const zhToMake = new RegExp(
 
 // Polite endings belong to the request, not to what is kept: “能帮我记住我怕狗吗”.
 const tidy = (text: string) =>
-  withoutEnd(text.replace(/^[\s,，:：。.!！~～、"“”「」『』]+/, ''), /[\s,，:：。.!！?？~～、"“”「」『』]/)
-    .replace(
-      /(?<=[^,，\s])(?:[,，]?(?:(?<![爱偏喜])好(?:吗|不好|么)|可以吗|行吗|行不行|谢谢你?|谢啦|拜托了?|哦|噢|哈))$/u,
-      ''
+  asWritten(
+    text,
+    withoutEnd(
+      simplified(text).replace(/^[\s,，:：。.!！~～、"“”「」『』]+/, ''),
+      /[\s,，:：。.!！?？~～、"“”「」『』]/
     )
-    .trim();
+      .replace(
+        /(?<=[^,，\s])(?:[,，]?(?:(?<![爱偏喜])好(?:吗|不好|么)|可以吗|行吗|行不行|谢谢你?|谢啦|拜托了?|哦|噢|哈))$/u,
+        ''
+      )
+      .trim()
+  );
 
 // Whether these words may be kept. The same check runs on a rewrite from the memory page.
 export function noteProblem(text: string): Exclude<NoteRequest['kind'], 'note' | 'previous' | 'remind'> | undefined {
@@ -426,9 +432,8 @@ export const couldUseReminder = (input: string) => {
 };
 
 // Somebody in danger or saying goodbye is not asking for a note, whatever the words are. Nothing of it is stored.
-const distressed = (input: string) => inDistress(input) || inDistress(simplified(input));
 export function noteRequest(input: string): NoteRequest | undefined {
-  if (distressed(input)) return;
+  if (inDistress(input)) return;
   const remind = reminding(input);
   if (remind === 'only') return { kind: 'remind' };
   const found = asked(input);
@@ -437,7 +442,7 @@ export function noteRequest(input: string): NoteRequest | undefined {
   return first && reminding(first) ? undefined : found;
 }
 // They asked outright all the same, so the reply says that it was not written down.
-export const withheldNote = (input: string) => distressed(input) && !!asked(input, true);
+export const withheldNote = (input: string) => inDistress(input) && !!asked(input, true);
 function asked(input: string, withheld = false): NoteRequest | undefined {
   // Read in simplified characters, and kept in the ones the user wrote.
   const text = simplified(input.trim());
@@ -656,27 +661,32 @@ export function mentionsKeeping(input: string) {
 // ── “帮我记住这个” ─────────────────────────────────────────────────────────────────────────────────────────────
 // The separate things in the message before. One is kept. More than one is asked about. None is said so.
 export function thingsSaid(input: string) {
-  if (distressed(input)) return [];
+  if (inDistress(input)) return [];
   const own = noteRequest(input);
   if (own) return own.kind === 'note' ? [own.text] : [];
-  return input
-    .split(/(?<=[。！？!?；;\n])|(?<=[a-z][.])\s+|[,，](?=还有|另外|对了|而且|也|还(?!是|好|行))/iu)
+  // The cuts are made in the message itself, so what is kept stays as it was written.
+  const cut = '\uE000';
+  const ends = /(?<=[。！？!?；;\n])|(?<=[a-z][.])\s+|[,，](?=还有|另外|对了|而且|也|还(?!是|好|行))/giu;
+  return replaceRead(input, ends, () => cut)
+    .split(cut)
     .map(tidy)
-    .filter(
-      part =>
+    .filter(typed => {
+      const part = simplified(typed);
+      return (
         part &&
         !question.test(part) &&
         /[\p{L}\p{N}]{2,}/u.test(part) &&
         !filler.test(part) &&
         !/^(?:请|别忘了?|记住)*(?:记住|别忘了?)[我咱俺]们?$/.test(part) &&
         !givesNothing(part)
-    );
+      );
+    });
 }
 const filler =
   /^(?:好的?|嗯+|哦+|哈+|是的?|对的?|行|可以|谢谢你?|知道了|明白了?|没事|不是|没有|你好|早|晚安|ok(?:ay)?|yes|no|yeah|thanks?|thank you|hi|hello|sure)$/i;
 // The answer to “which one”.
 export function chosenThing(input: string, count: number): number[] | undefined {
-  const text = tidy(input).replace(/^(?:是|就|要|记|记住|帮我记)+/, '');
+  const text = tidy(simplified(input)).replace(/^(?:是|就|要|记|记住|帮我记)+/, '');
   if (/^(?:都|全都?|两个都|两件都|全部|both|all)(?:要|记|记住|记下|记下来|是|\s*of them)?(?:吧|了)?$/i.test(text))
     return Array.from({ length: count }, (_, i) => i);
   const match = text.match(
@@ -700,8 +710,7 @@ export function chosenThing(input: string, count: number): number[] | undefined 
 // Two notes say the same when only marks, spaces and case differ.
 export const sameNote = (a: string, b: string) => {
   const key = (text: string) =>
-    text
-      .normalize('NFKC')
+    simplified(text.normalize('NFKC'))
       .toLowerCase()
       .replace(/[^\p{L}\p{N}]+/gu, '');
   return key(a) === key(b);

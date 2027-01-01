@@ -1,9 +1,11 @@
 // Reply feedback (MOMO-US-012). The categories and the note limit live in the contract package, where the page reads
 // them. What lives here is the redaction that stands between a user's note and anything that reuses it.
+import { replaceRead } from './language.js';
+
 export { feedbackCategories, feedbackNoteLimit, type FeedbackCategory } from '@meetmomo/momo-contract';
 
 // Bump when a rule changes. Stored beside each redacted note, so an old sample is never taken for a new one.
-export const redactionVersion = 'redact-1';
+export const redactionVersion = 'redact-2';
 
 // Deterministic and local: the same note always gives the same text, nothing is sent anywhere, and no model reads it.
 // It removes what a pattern can recognise with little doubt. It does NOT remove names of other people, employers,
@@ -40,7 +42,7 @@ export function redactNote(note: string) {
   let text = narrow(note).trim();
   let count = 0;
   for (const [pattern, mark] of rules)
-    text = text.replace(pattern, () => {
+    text = replaceRead(text, pattern, () => {
       count += 1;
       return mark;
     });

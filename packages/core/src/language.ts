@@ -6,12 +6,13 @@ const request =
 // Remove only a standalone language request for matching direct questions. The
 // original message is still used for screening, storage, generation and facts.
 export function questionText(input: string) {
-  return input.trim().replace(request, ' ').trim();
+  const text = input.trim();
+  const found = request.exec(simplified(text));
+  return found ? `${text.slice(0, found.index)} ${text.slice(found.index + found[0].length)}`.trim() : text;
 }
 function signal(input: string): ReplyLanguage | undefined {
   // A quote ends the search for an earlier one, so many that never close do not make this slow for everybody else.
-  const text = input
-    .normalize('NFKC')
+  const text = simplified(input.normalize('NFKC'))
     .replace(/```[\s\S]*?```|`[^`\n]+`|https?:\/\/\S+|“[^“”]*”|「[^「」]*」|"[^"\n]*"/gu, ' ')
     .trim();
   const match = text.match(request);
@@ -80,3 +81,21 @@ const same = '乾(?=[隆坤])|(?<=[名原巨專专顯显])著|著(?=名[的演�
 const traditional = new RegExp(`(${same})|(${another})|[${[...simple.keys()].join('')}]`, 'gu');
 export const simplified = (text: string) =>
   text.replace(traditional, (char: string, as?: string, word?: string) => as ?? (word ? inWords : simple).get(char)!);
+// Takes `pattern` out of a text as it reads in simplified characters, and leaves the rest the way it was written.
+export function replaceRead(text: string, pattern: RegExp, as: (found: string) => string) {
+  let kept = '';
+  let from = 0;
+  for (const { 0: found, index } of simplified(text).matchAll(pattern)) {
+    kept += text.slice(from, index) + as(text.slice(index, index + found.length));
+    from = index + found.length;
+  }
+  return kept + text.slice(from);
+}
+// What a rule found in the simplified reading of a message, the way the message has it. A name that the rules put
+// together from two places is looked up one character at a time.
+export function asWritten(text: string, found: string): string {
+  const at = simplified(text).lastIndexOf(found);
+  if (at >= 0) return text.slice(at, at + found.length);
+  const letters = [...found];
+  return letters.length > 1 ? letters.map(letter => asWritten(text, letter)).join('') : found;
+}

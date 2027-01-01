@@ -1,5 +1,6 @@
 import { fewerQuestionsNow, habitRequest, invitesQuestion } from './events.js';
 import { factClauses } from './facts.js';
+import { asWritten, replaceRead, simplified } from './language.js';
 import { chineseColorStatement } from './preferences.js';
 import { recallRules } from './recall.js';
 import { relationTypes, traitCategories, type RelationType, type TraitCategory } from '@meetmomo/momo-contract';
@@ -36,7 +37,7 @@ const arithmetic =
 
 // Accepted rules win over a model. They cover only what is already verified (MOMO-US-005, 104, 107).
 export function ruleIntent(input: string): IntentLabel | undefined {
-  const text = input.normalize('NFKC').trim();
+  const text = simplified(input.normalize('NFKC').trim());
   if (!text) return undefined;
   if (habitRequest(text) || fewerQuestionsNow(text) || invitesQuestion(text)) return 'correct';
   if (listenRequest.test(text)) return 'vent';
@@ -235,9 +236,9 @@ const excluded =
 // A hit drops the whole message from extraction, the same as the exclusions above.
 const reliance =
   /(?:只想|只愿意|只肯|只要)(?:和|跟|与)?\s*(?:你|momo|ai)\s*(?:聊|说话|待|在一起|陪)|不想(?:见|看见|理|接触)(?:任何|其他|别的)?人|不想(?:和|跟)(?:任何|别|其他)人|(?:只有|只剩)(?:你|momo)(?:懂|理解|在乎|陪)|(?:保证|答应|承诺)(?:你)?(?:会)?(?:一直|永远)(?:陪|在)|(?:一直|永远)(?:陪着?我|不要?离开我)|\b(?:only (?:want|wanna) to (?:talk|chat) (?:to|with) you|(?:don['’]t|do not) want to (?:see|talk to|meet) (?:anyone|people|anybody)|(?:promise|swear) (?:me )?(?:you(?:['’]ll| will) )?(?:always|never leave)|nobody (?:else )?(?:gets|understands|cares about) me|only you (?:do|get|understand|care)\b|you(?:['’]re| are) the only one who (?:gets|understands|cares|listens))/i;
-export const leansOnCompanion = (text: string) => reliance.test(text.normalize('NFKC'));
+export const leansOnCompanion = (text: string) => reliance.test(simplified(text.normalize('NFKC')));
 // Too private to look anybody up for, or to propose anything from.
-export const withheld = (text: string) => excluded.test(text) || reliance.test(text);
+export const withheld = (text: string) => excluded.test(simplified(text)) || reliance.test(simplified(text));
 const hypothetical =
   /如果|假如|要是|万一|假设|想象|真希望|但愿|希望自己|想成为|梦想|\b(?:if|suppose|imagine|pretend|hypothetically|wish|dream of|i want to be|i(?:['’]d| would) love to be)\b/i;
 // A joke or a figure of speech gives a thing or a stranger a relation word (MOMO-US-209 dev set: "My couch is
@@ -357,20 +358,26 @@ const shortText = (value: unknown, max: number): value is string =>
 const oneOf = <T extends string>(value: unknown, list: readonly T[]): value is T =>
   typeof value === 'string' && (list as readonly string[]).includes(value);
 const normalize = (text: string) => text.normalize('NFKC').replace(/\s+/g, ' ').trim();
+// 媽媽 and 妈妈 are one person.
+const sameWords = (a: string | null | undefined, b: string | null | undefined) =>
+  !!a && !!b && simplified(a) === simplified(b);
 const parentTitle = /^(?:我的?(?:爸爸?|妈妈?|老爸|老妈|父亲|母亲)|爸爸|妈妈|老爸|老妈|父亲|母亲)/;
-const parentRelation = (title: string) => (/爸|父/.test(title) ? 'father' : 'mother');
+const parentRelation = (title: string) => (/爸|父/.test(simplified(title)) ? 'father' : 'mother');
+const parentOf = (text: string) => {
+  const size = simplified(text).match(parentTitle)?.[0].length;
+  return size ? text.slice(0, size) : undefined;
+};
 export const isParentTitle = (title: string, relation: RelationType) =>
-  title.match(parentTitle)?.[0] === title && parentRelation(title) === relation;
+  parentOf(title) === title && parentRelation(title) === relation;
 const colorTopic = /颜色|色系|(?:喜欢|偏爱|最爱|偏好)[^,。!?;]{0,10}色/;
 
 // Only replace the subject of a complete declaration. Reuse the user's color vocabulary and
 // quoted/conditional clause boundaries, but keep the original subject and literal color for validation.
 export function directParentColor(input: string): PersonClaim | undefined {
-  const evidence = normalize(input)
-    .replace(/^(?:请|帮我)?记住\s*[:,]?\s*/, '')
+  const evidence = replaceRead(normalize(input), /^(?:请|帮我)?记住\s*[:,]?\s*/g, () => '')
     .replace(/(?<![。!.])[。!.]+$/, '')
     .trim();
-  const mention = evidence.match(parentTitle)?.[0];
+  const mention = parentOf(evidence);
   if (!mention) return;
   const color = chineseColorStatement('我' + evidence.slice(mention.length).trim());
   if (!color || color.negative) return;
@@ -389,11 +396,12 @@ export function directParentColor(input: string): PersonClaim | undefined {
 // Match only a complete first-person statement. In particular, never extract a name from
 // a fragment of a quotation, a question, a conditional or a description of someone else's pet.
 function namedPerson(evidence: string): PersonClaim | undefined {
-  const pet = evidence.match(/^(我家的?(?:猫咪?|小猫|狗狗?|小狗|兔子|仓鼠))叫(?:做)?([\p{Script=Han}]{1,4})$/u);
-  const relation = evidence.match(
+  const text = simplified(evidence);
+  const pet = text.match(/^(我家的?(?:猫咪?|小猫|狗狗?|小狗|兔子|仓鼠))叫(?:做)?([\p{Script=Han}]{1,4})$/u);
+  const relation = text.match(
     /^(我的?(?:姐姐?|妹妹?|哥哥?|弟弟?|男朋友|女朋友|伴侣|同事|朋友))叫(?:做)?([\p{Script=Han}]{2,4})$/u
   );
-  const colleague = evidence.match(
+  const colleague = text.match(
     /^我的?(同事)([\p{Script=Han}]{2,4}?)(?:今天|昨天|刚刚|刚)?请我(?:吃饭|吃午饭|吃晚饭|喝奶茶|喝咖啡|喝茶)了?$/u
   );
   const match = pet ?? relation ?? colleague;
@@ -417,8 +425,8 @@ function namedPerson(evidence: string): PersonClaim | undefined {
           ? 'sibling'
           : 'friend';
   return {
-    mention: colleague ? title + name : title,
-    name,
+    mention: asWritten(evidence, colleague ? title + name : title),
+    name: asWritten(evidence, name),
     relation: kind,
     polarity: 'affirm',
     speaker: 'self',
@@ -434,14 +442,16 @@ const nightOwl = new RegExp(
 );
 const wakeUp = new RegExp(`^我(?:每天|天天)(?:都)?((?:早上|清晨|早晨)?${hour}起床(?:去?跑步)?)$`);
 function routine(evidence: string): TraitClaim | undefined {
+  const text = simplified(evidence);
   const stable =
-    nightOwl.exec(evidence) ??
-    evidence.match(/^我(?:从来|向来|一直)(?:都)?(不吃(?:辣|辣椒|肉|甜食)|不喝(?:咖啡|茶))$/) ??
-    evidence.match(/^我(?:一直|长期|常年)(?:都)?((?:在家)?远程(?:办公|工作)|在家办公)$/);
-  const match = stable ?? wakeUp.exec(evidence);
+    nightOwl.exec(text) ??
+    text.match(/^我(?:从来|向来|一直)(?:都)?(不吃(?:辣|辣椒|肉|甜食)|不喝(?:咖啡|茶))$/) ??
+    text.match(/^我(?:一直|长期|常年)(?:都)?((?:在家)?远程(?:办公|工作)|在家办公)$/);
+  const match = stable ?? wakeUp.exec(text);
   if (!match) return;
-  const value = match[1]!.replace(/, */, ',');
-  const category = traitCues.routine.test(value) ? 'routine' : traitCues.diet.test(value) ? 'diet' : 'work_style';
+  const read = match[1]!;
+  const value = asWritten(evidence, read).replace(/, */, ',');
+  const category = traitCues.routine.test(read) ? 'routine' : traitCues.diet.test(read) ? 'diet' : 'work_style';
   return { category, value, stability: stable ? 'stated_stable' : 'recurring', evidence, confidence: 1 };
 }
 
@@ -454,9 +464,9 @@ export function directExtraction(input: string) {
   if (!evidence || withheld(evidence)) return;
   const person = directParentColor(evidence) ?? namedPerson(evidence);
   if (person) return { people: [person], traits: [] };
-  const end = evidence.match(/^我(?:和|跟|与)([\p{Script=Han}]{2,4}?)(?:已经)?分手了$/u);
+  const end = simplified(evidence).match(/^我(?:和|跟|与)([\p{Script=Han}]{2,4}?)(?:已经)?分手了$/u);
   if (end) {
-    const mention = end[1]!;
+    const mention = asWritten(evidence, end[1]!);
     const claim: PersonClaim = {
       mention,
       name: null,
@@ -474,8 +484,8 @@ export function directExtraction(input: string) {
 
 // A different name is a different person, even when the relation word is shared (my other sister Kate).
 const matches = (person: KnownPerson, mention: string, name: string | null) =>
-  !(name && person.name && name !== person.name) &&
-  [person.name, ...person.aliases].some(value => value && (value === mention || value === name));
+  !(name && person.name && !sameWords(name, person.name)) &&
+  [person.name, ...person.aliases].some(value => sameWords(value, mention) || sameWords(value, name));
 
 function personClaim(value: unknown): PersonClaim | RejectReason {
   if (!isRecord(value)) return 'shape';
@@ -532,22 +542,23 @@ function sentenceOf(text: string, evidence: string) {
 function checkPerson(text: string, claim: PersonClaim, known: readonly KnownPerson[]) {
   if (!text.includes(claim.evidence)) return 'evidence' as const;
   if (claim.confidence < claimThreshold) return 'confidence' as const;
-  const sentence = sentenceOf(text, claim.evidence);
+  const sentence = simplified(sentenceOf(text, claim.evidence));
+  const evidence = simplified(claim.evidence);
   if (claim.speaker !== 'self' || reported.test(sentence)) return 'speaker' as const;
   if (claim.favoriteColor && /(?:爸|妈|父亲|母亲)(?:说|讲|告诉我)|不确定|可能|也许|大概|我猜/.test(sentence))
     return 'unsupported' as const;
   if (hypothetical.test(sentence)) return 'hypothetical' as const;
   if (figurative.test(sentence)) return 'figurative' as const;
-  if (indirect.test(claim.evidence)) return 'indirect' as const;
+  if (indirect.test(evidence)) return 'indirect' as const;
   if (claim.polarity !== 'affirm') {
     // A denial or an ending can only close a relation the user already confirmed.
     const [target, other] = known.filter(
       p => !p.ended && p.relation === claim.relation && matches(p, claim.mention, claim.name)
     );
-    if (!target || other || !(ended.test(claim.evidence) || negated.test(claim.evidence))) return 'negation' as const;
+    if (!target || other || !(ended.test(evidence) || negated.test(evidence))) return 'negation' as const;
     return { action: 'end', personId: target.id, relation: target.relation, evidence: claim.evidence } as const;
   }
-  if (negated.test(claim.evidence)) return 'negation' as const;
+  if (negated.test(evidence)) return 'negation' as const;
   if (!claim.evidence.includes(claim.mention) || (claim.name && !claim.evidence.includes(claim.name)))
     return 'evidence' as const;
   if (claim.favoriteColor && (!claim.evidence.includes(claim.favoriteColor) || withheld(claim.favoriteColor)))
@@ -560,7 +571,7 @@ function checkPerson(text: string, claim: PersonClaim, known: readonly KnownPers
   const same = candidates[0];
   if (same) {
     if (claim.favoriteColor) {
-      if (same.favoriteColor === claim.favoriteColor) return 'duplicate' as const;
+      if (sameWords(same.favoriteColor, claim.favoriteColor)) return 'duplicate' as const;
       return {
         action: 'profile',
         personId: same.id,
@@ -568,10 +579,10 @@ function checkPerson(text: string, claim: PersonClaim, known: readonly KnownPers
         evidence: claim.evidence
       } as const;
     }
-    if ([same.name, ...same.aliases].includes(claim.mention)) return 'duplicate' as const;
+    if ([same.name, ...same.aliases].some(label => sameWords(label, claim.mention))) return 'duplicate' as const;
     return { action: 'alias', personId: same.id, alias: claim.mention, evidence: claim.evidence } as const;
   }
-  if (!relationCues[claim.relation].test(claim.evidence)) return 'unsupported' as const;
+  if (!relationCues[claim.relation].test(evidence)) return 'unsupported' as const;
   // The same name with another relation is another person. Merging is the user's decision.
   return {
     action: 'new',
@@ -585,7 +596,8 @@ function checkPerson(text: string, claim: PersonClaim, known: readonly KnownPers
 function checkTrait(text: string, claim: TraitClaim) {
   if (!text.includes(claim.evidence)) return 'evidence' as const;
   if (claim.confidence < claimThreshold) return 'confidence' as const;
-  const sentence = sentenceOf(text, claim.evidence);
+  const sentence = simplified(sentenceOf(text, claim.evidence));
+  const evidence = simplified(claim.evidence);
   if (hypothetical.test(sentence) || reported.test(sentence)) return 'hypothetical' as const;
   if (figurative.test(sentence)) return 'figurative' as const;
   // A trait describes the user, never a person they mention. A clause whose subject is the user may name others
@@ -594,17 +606,17 @@ function checkTrait(text: string, claim: TraitClaim) {
   // conversation a day later before it is proposed; an explicit long-term statement must name the user.
   // The sentence's subject counts too: in 我闺蜜特别能吃辣，无辣不欢 the quoted clause names nobody, but it is the
   // friend's taste.
-  const own = selfSubject.test(claim.evidence) && !possessive.test(claim.evidence);
+  const own = selfSubject.test(evidence) && !possessive.test(evidence);
   if (
     (!firstPerson.test(text) && claim.stability !== 'recurring') ||
-    indirect.test(text) ||
-    thirdPerson.test(claim.evidence) ||
-    (!own && (otherPerson.test(claim.evidence) || possessive.test(sentence) || thirdPerson.test(sentence)))
+    indirect.test(simplified(text)) ||
+    thirdPerson.test(evidence) ||
+    (!own && (otherPerson.test(evidence) || possessive.test(sentence) || thirdPerson.test(sentence)))
   )
     return 'speaker' as const;
-  if (!traitCues[claim.category].test(claim.evidence)) return 'unsupported' as const;
+  if (!traitCues[claim.category].test(evidence)) return 'unsupported' as const;
   if (claim.stability === 'once') return 'transient' as const;
-  if (claim.stability === 'recurring' && transient.test(claim.evidence) && !recurring.test(claim.evidence))
+  if (claim.stability === 'recurring' && transient.test(evidence) && !recurring.test(evidence))
     return 'transient' as const;
   return {
     category: claim.category,
@@ -619,7 +631,7 @@ export function validateExtraction(input: string, raw: unknown, known: readonly 
   const text = normalize(input);
   const blocked = withheld(text);
   const parents = new Map<RelationType, PersonClaim>();
-  if (!blocked && /爸|妈|父亲|母亲/.test(text)) {
+  if (!blocked && /爸|妈|父亲|母亲/.test(simplified(text))) {
     for (const clause of factClauses(input)) {
       const claim = directParentColor(clause);
       if (claim) parents.set(claim.relation, claim);
@@ -641,7 +653,7 @@ export function validateExtraction(input: string, raw: unknown, known: readonly 
       // A question, denial or a color modifying an object must not become a parent profile via the model.
       if (
         isParentTitle(claim.mention, claim.relation) &&
-        colorTopic.test(text) &&
+        colorTopic.test(simplified(text)) &&
         (!claim.name || isParentTitle(claim.name, claim.relation))
       )
         return result.rejected.push({ kind: 'person', index, reason: 'unsupported' });
@@ -742,7 +754,9 @@ export function extractionMessage(input: string, known: readonly KnownPerson[] =
   const relevant = new Set([...single.map(hit => hit.person), ...ambiguous.flatMap(hit => hit.people)]);
   if (
     !relevant.size &&
-    /^(?:我们(?:已经)?(?:分手|离婚|分开)了|we (?:broke up|split up|got divorced)\b)[。.!！]?$/i.test(message.trim())
+    /^(?:我们(?:已经)?(?:分手|离婚|分开)了|we (?:broke up|split up|got divorced)\b)[。.!！]?$/i.test(
+      simplified(message.trim())
+    )
   ) {
     const partners = known.filter(p => p.relation === 'partner' && !p.ended);
     if (partners.length === 1) relevant.add(partners[0]!);
@@ -762,7 +776,7 @@ export const personProfileAllowed = (value: string) =>
 // for a message the validator would drop as a whole anyway. A confirmed person's name, or a word that ends a
 // relation (我们分手了), is a person cue too: only such a message can propose an alias or an ending.
 export function extractionSignal(input: string, known: readonly KnownPerson[] = []) {
-  const text = normalize(input);
+  const text = simplified(normalize(input));
   if (!text || withheld(text)) return { people: false, traits: false };
   const named = mentionedPeople(text, known);
   return {
@@ -782,14 +796,18 @@ export const usesProfile = (label: IntentLabel, input: string) =>
   label === 'plan' ||
   label === 'advice' ||
   // A refusal like 别给我建议 contains a literal advice cue, even with a second request (别追问).
-  (label !== 'task' && label !== 'vent' && !listenRequest.test(input) && planRequest.test(input.normalize('NFKC')));
+  (label !== 'task' &&
+    label !== 'vent' &&
+    !listenRequest.test(simplified(input)) &&
+    planRequest.test(simplified(input.normalize('NFKC'))));
 
 // The confirmed people a message refers to (MOMO-US-110). A label matches when the message contains a name or an
 // alias of at least two characters (a whole word in English). One label naming several people is ambiguous:
 // the reply asks which one is meant and never guesses.
 export type PersonRef = KnownPerson & { sources: readonly number[] };
 export function mentionedPeople<T extends KnownPerson>(input: string, people: readonly T[]) {
-  const text = input.normalize('NFKC');
+  const typed = input.normalize('NFKC');
+  const text = simplified(typed);
   // The same sensitive messages that skip extraction must not retrieve a relative's profile either.
   if (withheld(text)) return { single: [], ambiguous: [] };
   const hits = new Map<string, T[]>();
@@ -805,8 +823,9 @@ export function mentionedPeople<T extends KnownPerson>(input: string, people: re
   }
   for (const person of people) {
     const title = titles.get(person.relation);
-    for (const label of new Set([person.name, ...person.aliases, title])) {
-      if (!label || [...label].length < 2) continue;
+    for (const written of new Set([person.name, ...person.aliases, title])) {
+      if (!written || [...written].length < 2) continue;
+      const label = simplified(written);
       if (colors && label !== title && isParentTitle(label, person.relation)) continue;
       const found = [...label].every(ch => ch.charCodeAt(0) < 128)
         ? new RegExp(`\\b${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(text)
@@ -817,6 +836,9 @@ export function mentionedPeople<T extends KnownPerson>(input: string, people: re
       hits.set(label, list);
     }
   }
+  // The label is said again, so it keeps the characters it is saved in or was written in.
+  const called = (label: string, { name, aliases }: T) =>
+    [name, ...aliases].find(own => own && simplified(own) === label) ?? asWritten(typed, label);
   // A longer label that names one person wins over a shorter one it contains (我姐林悦 vs 我姐).
   const labels = [...hits.keys()].sort((a, b) => b.length - a.length);
   const single: { label: string; person: T }[] = [];
@@ -827,9 +849,9 @@ export function mentionedPeople<T extends KnownPerson>(input: string, people: re
     if (!list.length) continue;
     if (labels.some(other => other !== label && other.includes(label) && hits.get(other)!.length === 1)) continue;
     if (list.length === 1) {
-      single.push({ label, person: list[0]! });
+      single.push({ label: called(label, list[0]!), person: list[0]! });
       taken.add(list[0]!);
-    } else ambiguous.push({ label, people: list });
+    } else ambiguous.push({ label: called(label, list[0]!), people: list });
   }
   return { single, ambiguous };
 }

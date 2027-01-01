@@ -125,6 +125,21 @@ test('114 · 日常用语里碰巧带有排除词的句子不触发告知', () =
     expect(unsavedSensitive(text), text).toBe(false);
 });
 
+test('114 · 繁体字写的敏感信息、询问和草稿里的承诺，和简体一样认得出来', () => {
+  for (const text of [
+    '我對花生過敏',
+    '我被警察抓了，還吃了官司',
+    '醫生說我要做個小手術',
+    '我每個月薪水不高，還欠著貸款'
+  ])
+    expect(unsavedSensitive(text), text).toBe(true);
+  expect(unsavedSensitive('今天和同事去爬山，風景很好')).toBe(false);
+  for (const text of ['你還記得我說過什麼嗎', '你記住了嗎']) expect(asksIfRemembered(text), text).toBe(true);
+  expect(withoutPromise('zh-CN', '聽起來很累。我會記住的。')).toBe('聽起來很累。');
+  expect(withoutReminder('zh-CN', 'only', '好的，我會準時提醒你的。')).toBe(cannotRemind['zh-CN']);
+  expect(withoutNote('zh-CN', '辛苦了。這句話我沒有記下來。')).toBe(`辛苦了。${notWritten['zh-CN']}`);
+});
+
 test('114 · 询问是否记住：覆盖常见中英文说法，不把普通陈述当作询问', () => {
   for (const text of [
     '你记住了吗',
