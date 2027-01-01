@@ -178,39 +178,38 @@ test('喜欢的颜色 · 很多空格后面跟着少见的换行符', () => {
   for (const start of ['我喜欢', '记住我喜欢', '我最喜欢的颜色是'])
     for (const end of ['x\ry', 'x\u2028y']) inTime(() => proposals(long(start, ' ', end, 20_000), now));
 });
-test('119.3 · 更正喜欢的颜色 · 「其实」、停顿和颜色重复到很长', () => {
-  for (const part of [
-    '其实',
-    '现在',
-    '那个 ',
-    '早就不喜欢',
-    '喜欢',
-    '不是紫色',
-    '喜欢不是',
-    '从',
-    '蓝色',
-    '了',
-    '，',
-    '\n',
-    ' ',
-    '翻译，',
-    'actually ',
-    'my favorite color ',
-    "isn't a ",
-    '我的爱好其实',
-    '的是'
-  ])
-    for (const start of ['', '我喜欢的颜色不是', '紫色，', 'my favorite color is '])
-      for (const end of ['x', '是蓝色']) {
-        // The first three read a short message only, and put a long one aside.
-        for (const length of [40, 200, 20_000])
-          inTime(() => {
-            const text = long(start, part, end, length);
-            return [misstatement(text), bareColor(text, '紫色'), withSubject(text, '紫色')];
-          });
-        const text = long(start, part, end, 20_000);
-        inTime(() => [colorStatement(text), hobbyStatements(text), colorInText(text)]);
-      }
+test.each([
+  '其实',
+  '现在',
+  '那个 ',
+  '早就不喜欢',
+  '喜欢',
+  '不是紫色',
+  '喜欢不是',
+  '从',
+  '蓝色',
+  '了',
+  '，',
+  '\n',
+  ' ',
+  '翻译，',
+  'actually ',
+  'my favorite color ',
+  "isn't a ",
+  '我的爱好其实',
+  '的是'
+])('119.3 · 更正喜欢的颜色 · 「%s」重复到很长', part => {
+  for (const start of ['', '我喜欢的颜色不是', '紫色，', 'my favorite color is '])
+    for (const end of ['x', '是蓝色']) {
+      // The first three read a short message only, and put a long one aside.
+      for (const length of [40, 200, 20_000])
+        inTime(() => {
+          const text = long(start, part, end, length);
+          return [misstatement(text), bareColor(text, '紫色'), withSubject(text, '紫色')];
+        });
+      const text = long(start, part, end, 20_000);
+      inTime(() => [colorStatement(text), hobbyStatements(text), colorInText(text)]);
+    }
 });
 test('计算题 · 算式后面跟着很多空格', () => {
   for (const space of [' ', '\t']) inTime(() => ruleIntent(long('一加二', space, 'x', 100_000)));
