@@ -122,12 +122,24 @@ test('017.2 · 入口不在手机聊天页上的，说清楚手机上在哪', ()
   expect(chat).toMatch(stopped);
   expect(chat.replace(stopped, '').replace(/^import [\s\S]*?;$/gm, '')).not.toMatch(/settings\/help|protection/);
   expect(read('apps/mobile/app/settings/index.tsx')).toMatch(/\.entry/);
-  for (const key of ['complaint', 'unknown', 'retention', 'erase_chat', 'devices', 'password', 'logout'] as const) {
+  expect(read('apps/mobile/app/settings/index.tsx')).toMatch(/ui\('agentSettings'\)/);
+  const keys = ['complaint', 'unknown', 'retention', 'erase_chat', 'devices', 'password', 'logout', 'agent'] as const;
+  for (const key of keys) {
     expect(productAnswers('zh-CN', server)[key], key).toMatch(/手机 App 里/);
     expect(productAnswers('en', server)[key], key).toMatch(/In the phone app/);
     expect(productAnswers('zh-CN', local)[key], key).not.toMatch(/手机 App 里/);
   }
   expect(productAnswers('zh-CN', server).complaint).toMatch(/手机 App 里在「设置」里/);
+});
+
+test('017.2 · 手机上也能改名字和声音，旧的 App 要先更新；通过 Apple 注册的没有口令', () => {
+  expect(productAnswers('zh-CN', server).agent).toMatch(/手机 App 里在「设置」里，没有这一项就先更新 App。$/);
+  expect(productAnswers('en', server).agent).toMatch(
+    /In the phone app, it is under “Settings”.*update the app first\.$/
+  );
+  expect(productAnswers('zh-CN', server).password).toMatch(/通过 Apple 注册的账号没有口令/);
+  expect(productAnswers('en', server).password).toMatch(/made with Apple has no password/);
+  expect(productAnswers('zh-CN', local).password).not.toMatch(/Apple/);
 });
 
 test('017.2 · 小智设备是「解绑」，改口令后要重新绑定', () => {

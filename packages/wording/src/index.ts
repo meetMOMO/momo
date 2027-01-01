@@ -2,11 +2,13 @@
 // browser and no storage in here.
 export * from './access.js';
 export * from './account.js';
+export * from './agent.js';
 export * from './devices.js';
 export * from './display.js';
 export * from './draft.js';
 export * from './feedback.js';
 export * from './language.js';
+export * from './languages.js';
 export * from './memory.js';
 export * from './onboarding.js';
 export * from './opening.js';

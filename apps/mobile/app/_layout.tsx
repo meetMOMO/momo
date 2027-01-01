@@ -94,6 +94,8 @@ export default function Layout() {
           <Stack.Screen name="chat/[id]" />
           <Stack.Screen name="call/[id]" options={{ presentation: 'fullScreenModal', headerShown: false }} />
           <Stack.Screen name="settings/index" />
+          <Stack.Screen name="settings/momo" />
+          <Stack.Screen name="settings/voice" />
           <Stack.Screen name="settings/memory" />
           <Stack.Screen name="settings/devices" />
           <Stack.Screen name="settings/display" />

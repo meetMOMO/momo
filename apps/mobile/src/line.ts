@@ -29,6 +29,8 @@ export type Sound = {
 export type Phase = 'connecting' | 'listening' | 'thinking' | 'speaking' | 'reconnecting' | 'paused' | 'ended';
 export type CallView = {
   phase: Phase;
+  // What sounds while `speaking` is a song, and no voice.
+  song?: boolean;
   heard?: string;
   // The reply, or a notice that is read out.
   said?: string;
@@ -217,7 +219,8 @@ export function openLine(
           told.clear();
           return explain({ phase, heard: undefined, said: undefined, problem: undefined });
         }
-        if (state !== 'listening') return show({ phase });
+        // Everything that is said belongs to a message. A song answers none.
+        if (state !== 'listening') return show({ phase, song: state === 'speaking' && !number });
         current = undefined;
         const sayAgain = unexplained;
         unexplained = false;

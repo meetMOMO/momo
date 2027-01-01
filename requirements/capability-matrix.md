@@ -198,6 +198,7 @@
 | [MOMO-US-113 AC#3](stories/memory/MOMO-US-113-pending-review.md#验收标准) | 数量按类别分开。处理一类不影响其他类，全部处理完后不再提示 | ✅ |
 | [MOMO-US-113 AC#4](stories/memory/MOMO-US-113-pending-review.md#验收标准) | 未确认的内容仍不被使用。提示保留但不重复弹出，不用倒计时或反复提醒催促 | ⚠️（须签字） |
 | [MOMO-US-113 AC#5](stories/memory/MOMO-US-113-pending-review.md#验收标准) | 候选和提示一起消失，旧页面刷新后不再显示，另一账号不受影响 | ⚠️（须签字） |
+| [MOMO-US-113 AC#6](stories/memory/MOMO-US-113-pending-review.md#验收标准) | 最上面有一行写明有几项，不显示内容，点了去「记忆与数据」。不按时间反复问。后三种情况什么都不显示 | ⚠️ |
 | [MOMO-US-114 AC#1](stories/memory/MOMO-US-114-unsaved-notice.md#验收标准) | 当轮照常回应，不产生事实或候选。用户能得知这类信息不会被保存，以后需要时得再说一次 | ⚠️（须签字） |
 | [MOMO-US-114 AC#2](stories/memory/MOMO-US-114-unsaved-notice.md#验收标准) | 不使用过敏信息，也不假装记得。被问到时如实说明没有这条记录 | ⚠️（须签字） |
 | [MOMO-US-114 AC#3](stories/memory/MOMO-US-114-unsaved-notice.md#验收标准) | 如实回答没有保存，说明目前能记住哪几类，不声称已经记住 | ⚠️（须签字） |
@@ -651,6 +652,7 @@
 | [MOMO-US-611 AC#5](stories/platform/MOMO-US-611-mobile-chat.md#验收标准) | 一直写着对面是 AI。满 2 小时提醒休息。能找到投诉和退出入口，和 013 一致 | ⚠️（须签字） |
 | [MOMO-US-611 AC#6](stories/platform/MOMO-US-611-mobile-chat.md#验收标准) | 文字不被截断，按钮都能读出来，新回复会被读屏念到 | ⚠️ |
 | [MOMO-US-611 AC#7](stories/platform/MOMO-US-611-mobile-chat.md#验收标准) | 三种情况说法不同，都告诉用户该做什么。登录失效后回到原会话，草稿还在 | ⚠️ |
+| [MOMO-US-611 AC#8](stories/platform/MOMO-US-611-mobile-chat.md#验收标准) | 保存后下一条回复就用新的，网页上也是同一份。没存成时写的都还在，说明原因。别处刚改过时不会盖掉别处的。服务器没有的那几项不显示 | ⚠️ |
 | [MOMO-US-612 AC#1](stories/platform/MOMO-US-612-mobile-call.md#验收标准) | 系统弹窗之前先写明录音发给谁、会自动发送。拒绝后仍能打字，并告诉在哪里重新打开 | ⚠️（须签字） |
 | [MOMO-US-612 AC#2](stories/platform/MOMO-US-612-mobile-call.md#验收标准) | 没有一次把自己的声音当成用户说的话（暂定 0/30） | ⬜ |
 | [MOMO-US-612 AC#3](stories/platform/MOMO-US-612-mobile-call.md#验收标准) | 停下来听，用户的第一个字没有丢 | ⚠️ |

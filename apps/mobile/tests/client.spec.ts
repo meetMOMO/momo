@@ -55,6 +55,24 @@ test('令牌过期时只换一次，同时进行的请求共用新的那对', as
   expect(stored()).toEqual(pair(2));
 });
 
+test('旧版 App 存的令牌没有登录编号，换到有编号的以后，同时进行的请求照样用新的', async () => {
+  const late = Promise.withResolvers<Response>();
+  const old = { ...pair(1), login: undefined };
+  const { client, ended } = setup(
+    (path, token) => {
+      if (path === '/login/refresh') return json(200, pair(2));
+      if (token === 'access-2') return json(200, { ok: true });
+      return path === '/slow' ? late.promise : json(401, { error: 'signed_out', retry: false });
+    },
+    old as unknown as ReturnType<typeof pair>
+  );
+  const slow = client.call('GET', '/slow');
+  await client.call('GET', '/a');
+  late.resolve(json(401, { error: 'signed_out', retry: false }));
+  expect(await slow).toEqual({ ok: true });
+  expect(ended).not.toHaveBeenCalled();
+});
+
 test('快到期就先换好，再发请求', async () => {
   const { client, calls } = setup(path => json(200, path === '/login/refresh' ? pair(2) : {}), pair(1, 0.5));
   await client.call('GET', '/a');
@@ -142,8 +160,80 @@ test('没有网也能退出', async () => {
   const { client, stored } = setup(() => {
     throw new TypeError('Network request failed');
   });
-  await client.logout();
+  expect(await client.logout()).toBe(false);
   expect(stored()).toBeUndefined();
+});
+test('615 · 退出时说得出服务器有没有确认；已经停掉的也算确认', async () => {
+  for (const [answer, heard] of [
+    [() => new Response(null, { status: 204 }), true],
+    [() => json(401, { error: 'signed_out', retry: false }), true],
+    [() => json(503, { error: 'busy', retry: true }), false],
+    [() => new Response('<html>酒店的登录页</html>', { status: 511 }), false]
+  ] as const) {
+    const { client, stored } = setup(answer);
+    expect(await client.logout()).toBe(heard);
+    expect(stored()).toBeUndefined();
+  }
+});
+test('611.3 · 退出时等服务器答复，令牌已经不在手机上，这时换到的新令牌也不再存', async () => {
+  const held = Promise.withResolvers<Response>();
+  const { client, calls, stored } = setup(
+    path => (path === '/login/refresh' ? json(200, pair(2)) : held.promise),
+    pair(1, 0)
+  );
+  const left = client.logout();
+  await vi.waitFor(() => expect(calls).toEqual(['POST /login/refresh -', 'POST /logout access-2']));
+  expect(stored()).toBeUndefined();
+  held.resolve(new Response(null, { status: 204 }));
+  expect(await left).toBe(true);
+  expect(stored()).toBeUndefined();
+
+  // Another page asks for a new pair while the phone is leaving, and gets it after the server has answered the leaving.
+  const late = Promise.withResolvers<Response>();
+  const second = setup((path, token) =>
+    path === '/login/refresh'
+      ? late.promise
+      : path === '/logout'
+        ? held.promise.then(() => new Response(null, { status: 204 }))
+        : token === 'access-2'
+          ? json(200)
+          : json(401, { error: 'signed_out', retry: false })
+  );
+  const leaving = second.client.logout();
+  const asked = failure(second.client.call('GET', '/conversations'));
+  await vi.waitFor(() => expect(second.calls).toContain('POST /login/refresh -'));
+  late.resolve(json(200, pair(2)));
+  expect(await leaving).toBe(true);
+  await asked;
+  expect([second.stored(), await second.client.user()]).toEqual([undefined, undefined]);
+});
+test('615 · 前一个登录问的事，答复来时已经换人登录：不拿后来的人的令牌再问，也不让他退出', async () => {
+  const other = { ...pair(7), user: 'local:b', login: 'other' };
+  for (const ask of ['logout', 'call'] as const) {
+    const held = Promise.withResolvers<Response>();
+    const { client, calls, ended, stored } = setup(path =>
+      path === '/login' ? json(200, other) : held.promise.then(() => json(401, { error: 'signed_out', retry: false }))
+    );
+    const asked = ask === 'logout' ? client.logout() : failure(client.call('DELETE', '/a'));
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    await client.enter('/login', {});
+    held.resolve(json(401));
+    expect(await asked).toEqual(ask === 'logout' ? true : ['signed_out', false]);
+    expect(calls.filter(call => /access-7|refresh/.test(call))).toEqual([]);
+    expect([stored(), await client.user(), ended.mock.calls]).toEqual([other, 'local:b', []]);
+  }
+  // The exchange of the login before fails after that one is over.
+  const late = Promise.withResolvers<Response>();
+  const { client, calls, ended, stored } = setup(
+    path => (path === '/login' ? json(200, other) : late.promise),
+    pair(1, 0)
+  );
+  const asked = failure(client.call('GET', '/a'));
+  await vi.waitFor(() => expect(calls).toHaveLength(1));
+  await client.enter('/login', {});
+  late.resolve(json(401, { error: 'signed_out', retry: false }));
+  expect(await asked).toEqual(['signed_out', false]);
+  expect([stored(), ended.mock.calls]).toEqual([other, []]);
 });
 
 test('事件被拆成几段到达也读得对', () => {

@@ -59,7 +59,7 @@
 | [MOMO-US-108 收回授权或遗忘后，伙伴的记忆副本也随之失效](stories/memory/MOMO-US-108-projection.md) | Critical | Deferred | 0/4 | MOMO-US-101、MOMO-US-103、只服务于 Letta，四批对照都没达标。要恢复，先有新的对照结果，再按 D-09 重新评审 |
 | [MOMO-US-109 用另一种语言也能想起、更正和忘记同一件事](stories/memory/MOMO-US-109-language-memory.md) | High | Deferred | 2/5 | MOMO-US-103、MOMO-US-104、第一批只用中文。要请说英文的人时，和 007 一起恢复 |
 | [MOMO-US-112 第一次打开就知道 Momo 能记什么，逐项决定开不开](stories/memory/MOMO-US-112-onboarding-consent.md) | High | In Review | 0/5 | MOMO-US-102 |
-| [MOMO-US-113 有记忆等我确认时，在聊天页就能知道](stories/memory/MOMO-US-113-pending-review.md) | High | In Review | 3/5 | MOMO-US-106 |
+| [MOMO-US-113 有记忆等我确认时，在聊天页就能知道](stories/memory/MOMO-US-113-pending-review.md) | High | In Review | 3/6 | MOMO-US-106 |
 | [MOMO-US-114 我说了它不会记的事，它如实告诉我](stories/memory/MOMO-US-114-unsaved-notice.md) | Medium | In Review | 0/6 | MOMO-US-102 |
 | [MOMO-US-115 我说「帮我记住」的事，它真的记住](stories/memory/MOMO-US-115-remember-this.md) | High | In Review | 2/10 | MOMO-US-102、MOMO-US-103、MOMO-US-112、MOMO-US-114 |
 | [MOMO-US-118 换个说法，它也能想起我确认过的事](stories/memory/MOMO-US-118-reworded-recall.md) | High | Deferred | 1/8 | MOMO-US-104、MOMO-US-106、MOMO-US-110、MOMO-US-115、开关默认关闭，不影响第一批。第一批用户说换个说法就想不起来，并且能在服务器上用 8B 测时恢复 |
@@ -172,7 +172,7 @@
 
 | 故事 | 优先级 | 状态 | 通过 AC | 前置 / 阻塞 |
 | --- | --- | --- | --- | --- |
-| [MOMO-US-611 在 iPhone 和安卓上登录、打字，看到和网页一样的对话](stories/platform/MOMO-US-611-mobile-chat.md) | High | In Review | 0/7 | MOMO-US-601、MOMO-US-602、MOMO-US-604 |
+| [MOMO-US-611 在 iPhone 和安卓上登录、打字，看到和网页一样的对话](stories/platform/MOMO-US-611-mobile-chat.md) | High | In Review | 0/8 | MOMO-US-601、MOMO-US-602、MOMO-US-604 |
 | [MOMO-US-612 用手机和 Momo 打电话，锁屏、来电和换耳机都不乱](stories/platform/MOMO-US-612-mobile-call.md) | High | In Review | 0/9 | MOMO-US-605、MOMO-US-611 |
 | [MOMO-US-613 在手机上决定它能记什么，也能导出和删掉全部数据](stories/platform/MOMO-US-613-mobile-data.md) | High | In Review | 0/6 | MOMO-US-103、MOMO-US-112、MOMO-US-611 |
 | [MOMO-US-614 受邀的人能装上测试版，出问题时能让旧版停用](stories/platform/MOMO-US-614-mobile-release.md) | Medium | In Progress | 0/7 | MOMO-US-602、MOMO-US-611、MOMO-US-613 |

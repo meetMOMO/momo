@@ -48,11 +48,21 @@ export function apiClient({
 }) {
   let tokens: Promise<AppTokens | undefined> | undefined;
   let exchange: Promise<AppTokens> | undefined;
+  // Somebody is logging out. Each one has an object of its own.
+  let leaving: object | undefined;
   const current = () => (tokens ??= vault.read());
+  // Somebody may have logged in since `used` was taken. What was asked with it is not for their login.
+  async function same(used: AppTokens) {
+    const held = await current();
+    // A pair that an older app has stored does not say which login it is.
+    const mark = used.login ? 'login' : 'user';
+    return held?.[mark] === used[mark] ? held : undefined;
+  }
 
   async function keep(next: AppTokens | undefined) {
     // Stored first. Should the app die in between, the pair before is still good, because the new one was never used.
-    await vault.write(next);
+    // On the way out nothing is stored any more.
+    if (!next || !leaving) await vault.write(next);
     tokens = Promise.resolve(next);
   }
   async function send(method: Method, path: string, access?: string, body?: object, signal?: AbortSignal) {
@@ -94,10 +104,10 @@ export function apiClient({
       try {
         const answer = (await (await send('POST', path, undefined, { refresh: from.refresh })).json()) as T;
         const next = tokensOf(answer);
-        await keep(next);
+        if (await same(from)) await keep(next);
         return next;
       } catch (error) {
-        if (error instanceof Failure && error.code === 'signed_out') {
+        if (error instanceof Failure && error.code === 'signed_out' && (await same(from))) {
           await keep(undefined);
           ended('signed_out');
         }
@@ -117,13 +127,13 @@ export function apiClient({
     } catch (error) {
       if (!(error instanceof Failure) || error.code !== 'signed_out') throw error;
       // The phone's clock may be wrong, or another request already has the next pair.
-      const held = await current();
+      const held = await same(used);
       if (!held) throw error;
       const next = held.access === used.access ? await renew(held) : held;
       try {
         return await send(method, path, next.access, body, signal);
       } catch (again) {
-        if (again instanceof Failure && again.code === 'signed_out' && (await current())) {
+        if (again instanceof Failure && again.code === 'signed_out' && (await same(used))) {
           await keep(undefined);
           ended('signed_out');
         }
@@ -149,6 +159,8 @@ export function apiClient({
     // Every way in ends with a login of this phone, also a signup (MOMO-US-615).
     async enter(way: '/login' | '/login/apple' | '/register' | '/register/apple', body: object) {
       const next = (await (await send('POST', way, undefined, body)).json()) as AppTokens;
+      // Whoever was here before may still be waiting for the answer to their logout.
+      leaving = undefined;
       await keep(next);
       return next.user;
     },
@@ -167,11 +179,27 @@ export function apiClient({
       return code!;
     },
     user: async () => (await current())?.user,
+    // Leaving has to work without a connection too. `false`: the server never heard of it, so there the login goes on.
     async logout() {
-      // Leaving has to work without a connection too. The login itself then ends by itself.
       const held = await current();
-      if (held) await request('POST', '/logout').catch(() => {});
-      await keep(undefined);
+      const mine = (leaving = {});
+      try {
+        // Gone from the phone before the server is told, which may take long and not outlive the app. Done again below.
+        await vault.write(undefined).catch(() => {});
+        if (held) await request('POST', '/logout');
+        return true;
+      } catch (error) {
+        // Another request may have heard meanwhile that the login is over.
+        return (error instanceof Failure && error.code === 'signed_out') || !(await current());
+      } finally {
+        // A new pair that is still on its way must not come after it.
+        await exchange?.catch(() => {});
+        // Somebody who has logged in meanwhile stays.
+        if (leaving === mine) {
+          leaving = undefined;
+          await keep(undefined);
+        }
+      }
     }
   };
 }

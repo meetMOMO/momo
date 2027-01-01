@@ -1,9 +1,9 @@
 import { Stack, useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import type { DeviceRecord, Devices, LoginRecord } from '@meetmomo/momo-contract';
+import type { DeviceRecord, Devices, DeviceSettings, LoginRecord } from '@meetmomo/momo-contract';
 import { spaced } from '@meetmomo/momo-wording';
 import { client } from '../../src/app.ts';
-import type { Failure } from '../../src/client.ts';
+import { Failure } from '../../src/client.ts';
 import { complete, ConsentFields, noConsent, outsideReceiver } from '../../src/consent.tsx';
 import { devices as text, display, when } from '../../src/text.ts';
 import {
@@ -21,6 +21,11 @@ import {
 } from '../../src/ui.tsx';
 
 type Work = ReturnType<typeof useWork>;
+// The same refusal means something else for each thing that is asked for. Without a word of its own it is `unavailable`.
+type Reasons = Record<string, string>;
+type Run = (task: () => Promise<unknown>, reasons?: Reasons) => Promise<boolean>;
+const { errors } = text;
+const notLinked: Reasons = { not_found: errors.code, changed: errors.receiver, too_many: errors.limited };
 
 // Every login of the account, and the xiaozhi devices with their two switches (MOMO-US-601, 621, 624).
 export default function DevicesPage() {
@@ -28,6 +33,7 @@ export default function DevicesPage() {
   const logins = useLoaded<LoginRecord[]>('/sessions');
   const devices = useLoaded<Devices>('/devices');
   const work = useWork();
+  const [reasons, setReasons] = useState<Reasons>({});
   const [reloadLogins, reloadDevices] = [logins.reload, devices.reload];
   const reload = useCallback(() => Promise.all([reloadLogins(), reloadDevices()]), [reloadLogins, reloadDevices]);
   // A round display may have been linked on the page that was open in between.
@@ -39,7 +45,8 @@ export default function DevicesPage() {
     }, [reload])
   );
   // What is shown may be out of date after a refusal too, so it is read again either way.
-  const run = async (task: () => Promise<unknown>) => {
+  const run: Run = async (task, reasons = {}) => {
+    setReasons(reasons);
     const done = await work.run(task);
     await reload();
     return done;
@@ -66,7 +73,7 @@ export default function DevicesPage() {
             run={run}
           />
         ))}
-      {work.error && <Words kind="danger">{explain(work.error)}</Words>}
+      {work.error && <Words kind="danger">{reasons[work.error.code] ?? errors.unavailable}</Words>}
       <Card>
         <Button kind="plain" label={display.open} onPress={() => router.push('/settings/display')} />
       </Card>
@@ -74,16 +81,8 @@ export default function DevicesPage() {
     </Page>
   );
 }
-const explain = ({ code }: Failure) =>
-  code === 'not_found'
-    ? text.errors.code
-    : code === 'changed'
-      ? text.errors.receiver
-      : code === 'too_many'
-        ? text.errors.limited
-        : text.errors.unavailable;
 
-function Login({
+export function Login({
   login,
   device,
   memory,
@@ -98,12 +97,20 @@ function Login({
   receiver: string;
   current?: string;
   busy: boolean;
-  run: (task: () => Promise<unknown>) => Promise<boolean>;
+  run: Run;
 }) {
   const [mode, setMode] = useState<'name' | 'stop'>();
   const [name, setName] = useState(login.name ?? '');
   const path = `/sessions/${login.id}`;
-  const change = (settings: object) => void run(() => client.call('PUT', `/devices/${login.id}`, settings));
+  const change = (settings: DeviceSettings) =>
+    void run(() => client.call('PUT', `/devices/${login.id}`, settings), {
+      changed: settings.receiver ? errors.receiver : errors.memory
+    });
+  // One that has ended meanwhile is what was asked for.
+  const stop = () =>
+    client.call('DELETE', path).catch(error => {
+      if (!(error instanceof Failure) || error.code !== 'not_found') throw error;
+    });
   return (
     <Card>
       <Words kind="heading">{login.name ?? text.clients[login.client]}</Words>
@@ -148,7 +155,7 @@ function Login({
             kind="danger"
             label={device ? text.confirmUnlink : text.confirmStop}
             busy={busy}
-            onPress={() => void run(() => client.call('DELETE', path))}
+            onPress={() => void run(stop)}
           />
           <Button kind="plain" label={text.cancel} onPress={() => setMode(undefined)} />
         </>
@@ -169,15 +176,7 @@ function Login({
   );
 }
 
-function Link({
-  state,
-  run,
-  work
-}: {
-  state: Devices;
-  run: (task: () => Promise<unknown>) => Promise<boolean>;
-  work: Work;
-}) {
+export function Link({ state, run, work }: { state: Devices; run: Run; work: Work }) {
   const [code, setCode] = useState('');
   const [consent, setConsent] = useState(noConsent);
   const [linked, setLinked] = useState(false);
@@ -207,13 +206,15 @@ function Link({
         busy={work.busy}
         disabled={!/^\d{6}$/.test(code) || !complete(consent)}
         onPress={() =>
-          void run(() =>
-            client.call('POST', '/devices', {
-              code,
-              name: consent.name.trim(),
-              receiver: state.receiver,
-              understood: true
-            })
+          void run(
+            () =>
+              client.call('POST', '/devices', {
+                code,
+                name: consent.name.trim(),
+                receiver: state.receiver,
+                understood: true
+              }),
+            notLinked
           ).then(done => {
             setLinked(done);
             if (!done) return;
