@@ -1,4 +1,5 @@
-// Phone numbers in a notice, so that a tap can call them (MOMO-US-611). A date or a year is none.
+// Phone numbers in a notice, so that a tap can call them: in the app, on the page and in the console (MOMO-US-611, 002 and
+// 504). A date or a year is none.
 export function phoneParts(text: string): { text: string; phone?: string }[] {
   const parts: { text: string; phone?: string }[] = [];
   let from = 0;

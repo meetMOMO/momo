@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { Link } from 'react-router';
+import { phoneParts } from '@meetmomo/momo-wording';
 import { api, failure, useStep } from '../api';
 import { caseNo, caseReason, caseState, dispositions, named, noticeOutcomes, reached, when } from '../copy';
 import type { Case, Contact, Me } from '../types';
@@ -35,6 +36,11 @@ const Which = ({ item, account }: { item: Case; account?: string }) => (
     {account && ` · 账号：${account}`}
   </p>
 );
+// A tap calls it, and the phone asks first. Only when all of it is one number: half of one would reach somebody else.
+function Phone({ number }: { number: string }) {
+  const [part, more] = phoneParts(number);
+  return part?.phone && !more ? <a href={`tel:${part.phone}`}>{number}</a> : number;
+}
 const Choice = ({ legend, name, options }: { legend: string; name: string; options: Record<string, string> }) => (
   <fieldset>
     <legend>{legend}</legend>
@@ -140,11 +146,15 @@ export function Cases({ from, me }: { from: UseQueryResult<Case[]>; me: Me }) {
           </p>
           {other && <p className="alert">这不是正在结束的个案 {caseNo(closing!)}。</p>}
           <p>
-            {contact.contact
-              ? `紧急联系人：${contact.contact.name}，${contact.contact.phone}`
-              : contact.deleted
-                ? '用户已经删除了全部数据，紧急联系人也一起删了。'
-                : '这个账号没有填紧急联系人。'}
+            {contact.contact ? (
+              <>
+                紧急联系人：{contact.contact.name}，<Phone number={contact.contact.phone} />
+              </>
+            ) : contact.deleted ? (
+              '用户已经删除了全部数据，紧急联系人也一起删了。'
+            ) : (
+              '这个账号没有填紧急联系人。'
+            )}
           </p>
           {contact.contact ? (
             <Help about="打给紧急联系人">打电话以前，先看怎么说</Help>

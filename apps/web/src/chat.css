@@ -298,6 +298,10 @@
   overflow-wrap: anywhere;
   line-height: 1.7;
 }
+.messages article .reply-row a {
+  color: var(--accent);
+  text-decoration: underline;
+}
 .messages article .mine {
   margin: 0 0 12px auto;
   background: var(--primary);

@@ -571,6 +571,30 @@ test('504.4 · 手机上个案再多，点「看联系方式」以后号码就�
   await expect(page.getByText('这个账号没有填紧急联系人。')).toHaveCount(0);
 });
 
+test('504.3 · 手机上紧急联系人的电话点一下就能拨，写法认不全的只当文字，不拨半个号码', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mine = { ...item, claimed_by: 'lin', mine: true };
+  const look = `POST /cases/${item.case}/contact`;
+  const shown = (phone: string) => ({
+    body: { account: 'chen', deleted: false, contact: { name: '小林', phone }, notices: [] }
+  });
+  const { table } = await open(
+    page,
+    '/cases',
+    { role: 'duty' },
+    { 'GET /cases': { body: [mine] }, [look]: shown('+86 138-0000-0000') }
+  );
+  const card = page.getByRole('region', { name: '联系方式' });
+  await page.getByRole('button', { name: '看联系方式' }).click();
+  const call = card.getByRole('link', { name: '+86 138-0000-0000' });
+  await expect(call).toBeInViewport({ ratio: 1 });
+  await expect(call).toHaveAttribute('href', 'tel:+8613800000000');
+  table[look] = shown('138  00000000');
+  await page.getByRole('button', { name: '看联系方式' }).click();
+  await expect(card).toContainText('138  00000000');
+  await expect(card.locator('a[href^="tel:"]')).toHaveCount(0);
+});
+
 test('504 · 按上线时的安全头打开值班手册，不去外面取东西，连不上后台时也看得到', async ({ page }) => {
   const site = readFileSync(new URL('../../../deploy/server/console-path.caddy', import.meta.url), 'utf8');
   const policy = /Content-Security-Policy "([^"]+)"/.exec(site)![1]!;
@@ -975,6 +999,53 @@ test('506 · 取不到时不显示旧数字，停用前写明后果，备份任�
   await expect(page.getByText('现在没有告警')).toHaveCount(0);
   await expect(page.getByText('开放', { exact: true })).toHaveCount(0);
 });
+
+for (const width of [390, 320])
+  test(`506 · 手机上 ${width} 宽，状态页不用横着滚动就能点到「重跑」和「停用全部功能」`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const faults = [
+      {
+        item: 'db',
+        name: '数据库',
+        says: '数据库连不上，聊天和后台都不能用',
+        since: '2026-12-24T09:00:00Z',
+        cleared_at: null,
+        state: 'undelivered'
+      }
+    ];
+    const { sent } = await open(
+      page,
+      '/status',
+      { role: 'duty' },
+      {
+        'GET /status': { body: { ...status, notices: { paused_until: null, faults } } },
+        'POST /jobs/a/replay': { status: 204 }
+      }
+    );
+    const inside = async () =>
+      expect(
+        await page.evaluate(
+          () =>
+            [document.documentElement, ...document.querySelectorAll('.scroll')].filter(
+              one => one.scrollWidth > one.clientWidth
+            ).length
+        )
+      ).toBe(0);
+    const replay = page.getByRole('button', { name: '重跑' });
+    await replay.scrollIntoViewIfNeeded();
+    await expect(replay).toBeInViewport({ ratio: 1 });
+    await inside();
+    await replay.click();
+    await page.getByRole('dialog').getByRole('button', { name: '重跑' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(sent.map(({ path }) => path)).toEqual(['POST /jobs/a/replay']);
+    const stop = page.getByRole('button', { name: '停用全部功能' });
+    await stop.scrollIntoViewIfNeeded();
+    await expect(stop).toBeInViewport({ ratio: 1 });
+    await stop.click();
+    await expect(page.getByRole('dialog').getByRole('button', { name: '停用全部功能' })).toBeVisible();
+    await inside();
+  });
 
 test('412.6、412.8 · 状态页写明哪条通知没有送到、暂停到什么时候；没有值班群时说不会发', async ({ page }) => {
   const fault = { since: '2026-12-24T09:00:00Z', cleared_at: null };
