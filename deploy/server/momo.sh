@@ -664,10 +664,11 @@ status() {
 }
 
 # A server in mainland China has to show its filing number (MOMO-US-404). Only a reminder: nobody can tell from here how far
-# the filing is. It asks what is running, which .env may be ahead of.
+# the filing is. It asks what is running, which .env may be ahead of. Where the server stands is an optional setting. While
+# it is empty, the country of the users is the best guess.
 tell_filing() {
-  [ "$(dc "$1" exec -T api sh -c 'printf %s "$MOMO_SERVER_COUNTRY:$MOMO_ICP_FILING"' </dev/null 2>/dev/null)" != CN: ] ||
-    say '提醒：服务器在境内，登录页还没有写网站备案号。办好以后填 MOMO_ICP_FILING，再部署一次。'
+  [ "$(dc "$1" exec -T api sh -c '[ -n "$MOMO_ICP_FILING" ] || printf %s "${MOMO_SERVER_COUNTRY:-$MOMO_SUPPORT_REGION}"' </dev/null 2>/dev/null)" != CN ] ||
+    say '提醒：登录页还没有写网站备案号。服务器在境内要先办好备案，再填 MOMO_ICP_FILING，重新部署一次。'
 }
 switched() { psql "$1" -c "select admin.switch_on('$2')" </dev/null; }
 signup() {

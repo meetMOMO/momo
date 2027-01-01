@@ -87,7 +87,7 @@ case "$all" in
     exec '${process.execPath}' '${root}/apps/admin-api/dist/duty-test.js' "\${all#*duty-test.js }" ;;
   *'exec -T admin node --input-type=module'*) cat gaps 2>/dev/null || true ;;
   *'printf %s "'*MOMO_CONSOLE_DOMAIN*) [ ! -e no-page ] || exit 1; cat console 2>/dev/null || printf admin.momo.example ;;
-  *'printf %s "$MOMO_SERVER_COUNTRY:$MOMO_ICP_FILING"') cat filing 2>/dev/null || printf : ;;
+  *MOMO_ICP_FILING*) for last; do :; done; exec env $(cat filing 2>/dev/null) sh -c "$last" ;;
   *'printf %s "$MOMO_DOMAIN"') printf momo.example ;;
   *'printf %s "$MOMO_ADMIN_ALLOW"') cat allow 2>/dev/null || printf 192.0.2.1 ;;
   *'ps --status running -q admin') [ -e no-console ] || echo c0ffee ;;

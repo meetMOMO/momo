@@ -638,17 +638,26 @@ test('206.5 · 值班表、值班群、后台网址、测试通知缺一样就�
 
 test('404 · 服务器在境内还没填备案号时，打开注册会提醒一句，照样打开；填了或者在别处就不说', t => {
   const it = deployed(t);
-  const reminder = /提醒：服务器在境内，登录页还没有写网站备案号。办好以后填 MOMO_ICP_FILING/;
+  const reminder = /提醒：登录页还没有写网站备案号。服务器在境内要先办好备案，再填 MOMO_ICP_FILING/;
   const opened = () => {
     const { status, output } = it.run('signup', 'open');
     assert.equal(status, 0, output);
     return output;
   };
-  it.answer('filing', 'CN:');
+  it.answer('filing', 'MOMO_SERVER_COUNTRY=CN');
+  assert.match(opened(), reminder);
+  // Nobody has to say where the server stands. Then it goes by where its users are.
+  it.answer('filing', 'MOMO_SUPPORT_REGION=CN MOMO_SERVER_COUNTRY=');
   assert.match(opened(), reminder);
   it.answer('missing', '- 现在谁都可以注册，不用邀请码。要去掉 MOMO_SIGNUP=open\n');
   assert.match(opened(), reminder);
-  for (const running of ['CN:京ICP备00000000号-1', 'SG:', ':']) {
+  for (const running of [
+    'MOMO_SERVER_COUNTRY=CN MOMO_ICP_FILING=京ICP备00000000号-1',
+    'MOMO_SUPPORT_REGION=CN MOMO_ICP_FILING=京ICP备00000000号-1',
+    'MOMO_SUPPORT_REGION=CN MOMO_SERVER_COUNTRY=SG',
+    'MOMO_SUPPORT_REGION=SG',
+    ''
+  ]) {
     it.answer('filing', running);
     assert.doesNotMatch(opened(), /备案/, running);
   }

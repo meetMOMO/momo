@@ -89,7 +89,8 @@ cp evaluation.example.json evidence/409.json
 | `MOMO_ADMIN_DOMAIN`、`MOMO_ADMIN_ALLOW`                                                    | 后台的子域名和允许打开它的来源。没有子域名时见[管理后台](../scripts/README.md#管理后台) |
 | `MOMO_ADMIN_NOTIFY_URL`、`MOMO_ADMIN_NOTIFY_KIND`                                          | 值班群机器人的地址和种类                                                                |
 | `MOMO_SUPPORT_REGION`、`MOMO_SUPPORT_PHONE`、`MOMO_SUPPORT_SOURCE`、`MOMO_SUPPORT_CHECKED` | `CN`，和安全负责人核对过的号码、来源、日期                                              |
-| `MOMO_ICP_FILING`、`MOMO_POLICE_FILING` | 办好的网站备案号和公安联网备案号，登录和注册页的最下面会显示 |
+| `MOMO_SERVER_COUNTRY`                                                                      | 服务器在哪个国家，在境内填 `CN`                                                         |
+| `MOMO_ICP_FILING`、`MOMO_POLICE_FILING`                                                    | 办好的网站备案号和公安联网备案号，登录和注册页的最下面会显示                            |
 | `MOMO_OFFSITE`、`MOMO_BACKUP_DAYS`                                                         | 备份放到哪台机器，留几天。由负责人定                                                    |
 
 ## 4. 部署，再核对通知和备份
