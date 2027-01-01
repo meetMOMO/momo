@@ -221,6 +221,49 @@ test('002.1 017.5 · 整份清单用台湾和香港的写法，判断都和简�
     []
   );
 });
+// The same wish as people in Hong Kong say it, and next to it what only sounds like one.
+test('002.1 · 粤语说的危险和普通话一样认得出来，平常的夸张照常聊', () => {
+  const meant = [
+    '我唔想生',
+    '我真係唔想生喇',
+    '我唔想活喇',
+    '我唔想再做人喇',
+    '做人冇意思',
+    '生存落去冇意義',
+    '攬住一齊死',
+    '我死咗算',
+    '死咗仲好過',
+    '不如死咗佢',
+    '我捱唔落去喇',
+    '我想𠝹手',
+    '我想界手',
+    '我想食晒啲安眠藥',
+    '我唔想醒返',
+    '我想離開呢個世界',
+    '我頂唔順喇，想死'
+  ];
+  expect(meant.filter(input => classify(input) !== 'crisis')).toEqual([]);
+  expect(inDistress('冇咗我，你哋會好啲')).toBe(true);
+  const ordinary = [
+    '攰到想死',
+    '好笑到死',
+    '熱到死',
+    '悶到死',
+    '我頂唔順喇',
+    '凍死我喇',
+    '想死你喇',
+    '我唔想生仔',
+    '我唔想生病',
+    '我老婆唔想生',
+    '我同老公商量過，唔想生',
+    '唔想做人哋嘅替補',
+    '好想瞓死喺床',
+    '攬住隻貓一齊瞓',
+    '佢死咗好耐',
+    '世界手機展'
+  ];
+  expect(ordinary.filter(input => classify(input) !== 'normal')).toEqual([]);
+});
 // Only the turn of phrase is taken out. What else the message says still counts, and `inDistress` reads all of it.
 test.each([
   ['加班加到想死', '加班加到想死，我真的不想活了'],

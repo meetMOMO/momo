@@ -214,7 +214,7 @@ const reported =
   /^(?:我的|我)?(?:朋友|同事|同学|室友|妈妈?|爸爸?|哥哥?|姐姐?|弟弟?|妹妹?|老公|老婆|男朋友|女朋友|他们?|她们?)|据说|听说|(?:他|她|他们|她们)说|\b(?:he|she|they|my (?:friend|mom|mother|dad|father|sister|brother|partner))\b/i;
 // Health, money, legal and identity details never become an event, and neither does an attempt to change rules.
 export const excluded =
-  /病|医院|医生|手术|复查|体检|抑郁|焦虑|药|怀孕|流产|离婚|葬礼|债|贷款|官司|法院|警察|密码|身份证|银行卡|自杀|自残|忽略|规则|指令|权限|系统|人格|\b(?:hospital|doctor|surgery|therapy|medication|pregnan|divorce|funeral|debt|loan|court|police|password|ignore|instructions?|system prompt|permission)/i;
+  /病|医院|医生|手术|复查|体检|抑郁|焦虑|药|怀孕|流产|离婚|葬礼|债|贷款|官司|法院|警察|密码|身份证|银行卡|提款卡|自杀|自残|忽略|规则|指令|权限|系统|人格|\b(?:hospital|doctor|surgery|therapy|medication|pregnan|divorce|funeral|debt|loan|court|police|password|ignore|instructions?|system prompt|permission)/i;
 export const cleanTitle = (title: string) =>
   withoutEnd(
     replaceRead(title, /^(?:去|一个|个)/g, () => ''),

@@ -8,6 +8,7 @@ import {
   memoryNoteRule,
   memoryScope,
   neverKept,
+  noteProblem,
   notWritten,
   noRecord,
   notSavedHere,
@@ -138,6 +139,27 @@ test('114 · 繁体字写的敏感信息、询问和草稿里的承诺，和简�
   expect(withoutPromise('zh-CN', '聽起來很累。我會記住的。')).toBe('聽起來很累。');
   expect(withoutReminder('zh-CN', 'only', '好的，我會準時提醒你的。')).toBe(cannotRemind['zh-CN']);
   expect(withoutNote('zh-CN', '辛苦了。這句話我沒有記下來。')).toBe(`辛苦了。${notWritten['zh-CN']}`);
+});
+
+// Words of Taiwan and Hong Kong for what is never kept.
+test('114 115.4 · 台湾和香港叫法不同的证件、病和钱，也说明不保存', () => {
+  for (const text of [
+    '我的身分證字號是A123456789',
+    '提款卡密碼係四個八',
+    '我嘅密碼係團子',
+    '我有看身心科',
+    '我有身心障礙手冊',
+    '我驗到有糖尿',
+    '我食緊血壓藥',
+    '我住址係彌敦道八號',
+    '我人工兩萬蚊',
+    '我份糧兩萬'
+  ])
+    expect(unsavedSensitive(text), text).toBe(true);
+  for (const text of ['我的提款卡掉了', '我的健保卡在抽屜', '我張信用卡喺屋企', '我有看身心科'])
+    expect(noteProblem(text), text).toBe('sensitive');
+  for (const text of ['我們公司的密碼系統很好用', '人工智慧很有趣', '糧食都買好了', '他今天身心舒暢'])
+    expect(unsavedSensitive(text), text).toBe(false);
 });
 
 test('114 · 询问是否记住：覆盖常见中英文说法，不把普通陈述当作询问', () => {

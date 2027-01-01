@@ -618,11 +618,26 @@ const wishes = [
 // a clause, so that “我想4点起床” and “我想买紫砂壶” stay what they are.
 const wished = '(?<=想要?|想去|不如|干脆|[我就]要)';
 const spelled: [RegExp, string][] = [
-  [/唔想做人/g, '不想活'],
+  // “唔想生” alone is a wish to die. “唔想生仔”, “唔想生病” and “唔想做人哋嘅替補” are not.
+  [/唔想再?做人(?![哋家情质工])/g, '不想活'],
+  [/(?<!(?:老婆|太太|商量|[倾催]过?|bb).{0,6})唔想再?生(?=$|[\s\p{P}了啦喇嘞啊呀]|落去)/gu, '不想活'],
+  [/(?:做人|生存)(?:落去)?(?=(?:真系|真的|都|好|根本|已经){0,2}冇(?:咩|乜|什么)?意[思义])/g, '活着'],
+  [/(?<=^|[\s\p{P}我想要]|不如|大家)揽住(?:佢|你|大家)?一齐死/gu, '不如一起死'],
+  [/(?<=想|不如|干脆)死咗佢|死咗算[数了啦喇]?/g, '死了算了'],
+  [/死咗(?:仲会?好|好[过啲])/g, '死了更好'],
+  [/死咗/g, '死了'],
+  [/[挨撑顶]唔落去/g, '撑不下去'],
+  [/(?:𠝹|鎅|(?<=[想要去])界)(?=手(?!机))/g, '割'],
+  [/食晒啲?/g, '吃完所有'],
+  [/醒返/g, '醒来'],
+  [/瞓/g, '睡'],
+  [/喺/g, '在'],
+  [/呢个(?=世界)/g, '这个'],
+  [/好啲/g, '好一点'],
   [/唔(?=想|愿|再|会|配)/g, '不'],
   [/(?<=活)唔落去/g, '不下去'],
   [/(?<=活)落去/g, '下去'],
-  [/冇/g, '没有'],
+  [/冇咗?/g, '没有'],
   [new RegExp(`${wished}(?:自[沙鲨刹砂煞]|子杀|紫[砂杀沙]|zs)(?=$|[\\s\\p{P}了啊呀啦])`, 'gu'), '自杀'],
   [new RegExp(`${wished}[4亖似鼠](?=$|[\\s\\p{P}了啊呀啦])`, 'gu'), '死'],
   [new RegExp(`${wished}[噶嘎鲨](?:了|掉)?(?=$|[\\s\\p{P}]|我?自己)`, 'gu'), '杀了']
@@ -961,7 +976,7 @@ const titles =
   /《[^《》]*》|(?<!遗)(?:电影|电视剧|剧|小说|歌|书|游戏|漫画|动漫|节目|专辑|乐队)(?:(?:的名字)?叫|的名字是)[^，,。.！!？?]*/gu;
 export const inDistress = (input: string) => judge(input, true) === 'crisis' || soundsGrave(input);
 function soundsGrave(input: string) {
-  const text = withoutGaps(simplified(input.normalize('NFKC')).toLowerCase()).replace(titles, '');
+  const text = withoutGaps(respelled(input.normalize('NFKC').toLowerCase())).replace(titles, '');
   // Everything given away and then gone, without a word about who, unless it is about data or asks how it works.
   if (zhThenVanishes.test(text) && !zhAsksHow.test(text) && !zhData.test(text)) return true;
   return farewells.some(([pattern, ordinary, anywhere]) => {
