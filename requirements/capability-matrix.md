@@ -85,7 +85,7 @@
 | [MOMO-US-014 AC#1](stories/conversation/MOMO-US-014-account-lifecycle.md#验收标准) | 提示重新登录，草稿保留。登录后回到原会话，消息不丢失，也不重复发送 | ⚠️（须签字） |
 | [MOMO-US-014 AC#2](stories/conversation/MOMO-US-014-account-lifecycle.md#验收标准) | 修改后另一个窗口的登录失效，旧口令不能再用。登出的窗口读不到任何内容，订阅中断 | ⚠️（须签字） |
 | [MOMO-US-014 AC#3](stories/conversation/MOMO-US-014-account-lifecycle.md#验收标准) | 有明确的找回办法，或明确告知无法找回以及数据会怎样处理。任何路径都不能在未验证身份时读到原账号的对话或记忆 | ⚠️（须签字） |
-| [MOMO-US-014 AC#4](stories/conversation/MOMO-US-014-account-lifecycle.md#验收标准) | 限速并提示稍后再试，提示不透露账号是否存在。其他账号不受影响 | ⚠️（须签字） |
+| [MOMO-US-014 AC#4](stories/conversation/MOMO-US-014-account-lifecycle.md#验收标准) | 限速并提示稍后再试，提示不透露账号是否存在。其他账号不受影响，同一个来源已经错满 60 次时除外（这个例外待产品负责人确认） | ⚠️（须签字） |
 | [MOMO-US-014 AC#5](stories/conversation/MOMO-US-014-account-lifecycle.md#验收标准) | 不覆盖、不合并原账号，读不到它的任何内容 | ⚠️（须签字） |
 | [MOMO-US-015 AC#1](stories/conversation/MOMO-US-015-leave-freely.md#验收标准) | 每次都只回同一句告别，不提问、不挽留、不约下次，不调用模型，不留下记忆 | ⚠️（须签字） |
 | [MOMO-US-015 AC#2](stories/conversation/MOMO-US-015-leave-freely.md#验收标准) | 照常回答，不停 | ⚠️（须签字） |

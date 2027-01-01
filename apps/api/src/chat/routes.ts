@@ -200,8 +200,9 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   const voices = voiceRoom(engine);
   const attempts = loginLimiter(() => engine.clock().getTime());
   // Wrong tries by where they come from, whatever the name (MOMO-US-404). Every name has a budget of its own, and every
-  // try costs a password hash. A family or an office shares an address, so there is room for more than one of them.
-  const sources = loginLimiter(() => engine.clock().getTime(), 60);
+  // try costs a password hash. A family or an office shares an address, so there is room for more than one of them. Only
+  // a server knows addresses: on a development machine one person's wrong tries would shut out everybody.
+  const sources = server && loginLimiter(() => engine.clock().getTime(), 60);
   const wrongCodes = loginLimiter(() => engine.clock().getTime());
   const passes = handoffs(() => engine.clock().getTime());
   const newcomers = loginLimiter(() => engine.clock().getTime(), 20, 60 * 60_000);
@@ -215,7 +216,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     const name = `${from} ${typeof user === 'string' ? user.trim().toLowerCase().slice(0, 64) : ''}`;
     attempts.take(name);
     try {
-      sources.take(from);
+      sources?.take(from);
     } catch (error) {
       attempts.release(name);
       throw error;
@@ -223,11 +224,11 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     return {
       right() {
         attempts.clear(name);
-        sources.release(from);
+        sources?.release(from);
       },
       none() {
         attempts.release(name);
-        sources.release(from);
+        sources?.release(from);
       }
     };
   };

@@ -492,3 +492,13 @@ test('014.4、404.9 · 一个来源换着账号名试，登录和恢复码合起
   advance(15 * 60_000 + 1000);
   assert.equal(await right(), 200);
 });
+
+test('014.4 · 开发机分不清来源，别人换着账号名输错再多次，也不影响没输错的账号', async t => {
+  const { login, session, name } = await local(t);
+  const user = name();
+  const password = randomUUID();
+  await session(user, password, true);
+  const wrong = await Promise.all(Array.from({ length: 61 }, () => login(name(), randomUUID())));
+  assert.deepEqual([...new Set(wrong.map(({ status }) => status))], [401]);
+  assert.equal((await login(user, password)).status, 200);
+});
