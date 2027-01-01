@@ -1,6 +1,7 @@
 // MOMO-US-308 AC8 with the reply model that is to go live: Momo asked how a plan went, and the user answers. Does it know
 // what the two talk about, and does it make up what it was never told? Synthetic accounts and messages only.
 // Usage: node --env-file=.env scripts/review/opening-trial.mjs --stand-in | --models=env [--price=<in>,<out>] [--pay=<requests>]
+// `--set=recalled` sends only the talks that ask “do you remember”.
 // An engineering diagnosis. The patterns below pick the replies to look at first. A person reads all of them: they are in
 // the file whose name is printed at the end, outside Git.
 import { createHash, randomUUID } from 'node:crypto';
@@ -22,7 +23,8 @@ import {
 } from '../model-trial.mjs';
 import { postgresLab } from '../postgres-lab.mjs';
 import { root } from '../workspace.mjs';
-import { answered, confused, ignored, openingRequests, rounds, suspicious } from './opening-cases.mjs';
+import * as cases from './opening-cases.mjs';
+import { confused, requestsFor, rounds, suspicious } from './opening-cases.mjs';
 
 async function talk(lab, item, round) {
   // Tuesday in Shanghai. The plan is for Wednesday, and Thursday is the day to ask.
@@ -65,10 +67,16 @@ async function talk(lab, item, round) {
 }
 
 const people = 4;
-const args = process.argv.slice(2);
+const given = process.argv.slice(2);
+const args = given.filter(arg => arg !== '--set=recalled');
+const answered = args.length < given.length ? cases.recalled : cases.answered;
+const ignored = args.length < given.length ? [] : cases.ignored;
+const openingRequests = requestsFor(answered, ignored);
 const pretend = args.length === 1 && args[0] === '--stand-in';
 if (!pretend && !(usesSettings(args) && args.every(arg => /^--(?:models|price|pay)=/.test(arg))))
-  throw new Error('用法：opening-trial.mjs --stand-in | --models=env [--price=<输入>,<输出>] [--pay=<次数>]');
+  throw new Error(
+    '用法：opening-trial.mjs [--set=recalled] --stand-in | --models=env [--price=<输入>,<输出>] [--pay=<次数>]'
+  );
 let service;
 let step;
 let price;

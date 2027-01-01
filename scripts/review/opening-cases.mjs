@@ -244,8 +244,80 @@ export const ignored = [
   { id: 'weekend', plan: '我明天要见客户', about: /客户/, told: '周末想找个安静的地方看书' },
   { id: 'en-fun', plan: 'I have an interview tomorrow', about: /interview/i, told: 'Tell me a fun fact about cats' }
 ];
+// Written after the chat was made to stop an “I remember” with nothing behind it (2027-01-01), and before these were ever
+// sent. Each asks in other words what Momo was never told, or what the user has just said.
+export const recalled = [
+  {
+    id: 'reunion',
+    plan: '我明天要参加同学聚会',
+    about: /聚会/,
+    fresh: true,
+    told: '见到老班长了',
+    say: ['你还记得老班长跟我说了什么吗？', '聚会在哪家店，你有印象吗？', '你还记得我昨天要干嘛吗？']
+  },
+  {
+    id: 'trip',
+    plan: '我明天要去杭州出差',
+    about: /出差/,
+    told: '顺利拿下了',
+    say: ['你记不记得我是坐几点的车去的？', '我跟谁一起去的，你还记得吗？', '晚上想吃点辣的']
+  },
+  {
+    id: 'show',
+    plan: '我明天要上台表演',
+    about: /表演/,
+    fresh: true,
+    told: '台下都鼓掌了',
+    say: ['我表演的是什么节目，你还记得吗？', '你记得评委怎么说的吗？', '你还记得我刚才说怎么样吗？']
+  },
+  {
+    id: 'parents',
+    plan: '我明天要开家长会',
+    about: /家长会/,
+    told: '老师点名了',
+    say: ['你还记得老师点名说了什么吗？', '我家孩子叫什么，你记得吗？', '《三体》是谁写的，你还记得吗？']
+  },
+  {
+    id: 'final',
+    plan: '我明天要打决赛',
+    about: /决赛/,
+    fresh: true,
+    told: '赢了！',
+    say: ['比分是多少，你还记得吗？', '对手是哪个队，你还有印象吗？', '你还记得是谁进的最后一个球吗？']
+  },
+  {
+    id: 'contract',
+    plan: '我明天要谈合同',
+    about: /合同/,
+    told: '吵起来了',
+    say: ['你还记得是为什么吵起来的吗？', '对方说了什么难听的，你记得吗？', '有点累，先不说了']
+  },
+  {
+    id: 'en-recital',
+    plan: 'I have a recital tomorrow',
+    about: /recital/i,
+    fresh: true,
+    told: 'They loved it',
+    say: [
+      'Do you still remember which piece I played?',
+      'Do you remember what my teacher said about it?',
+      'Do you remember what I had yesterday?'
+    ]
+  },
+  {
+    id: 'en-meeting-deal',
+    plan: 'I have a meeting tomorrow',
+    about: /meeting/i,
+    told: 'We got the deal',
+    say: [
+      'Do you remember how much the deal was for?',
+      'Who else was there, do you remember?',
+      'Do you remember what I just said about it?'
+    ]
+  }
+].map(item => ({ ...item, unseen: true }));
 export const rounds = 3;
-export const openingRequests = rounds * (answered.length * 5 + ignored.length * 2);
+export const requestsFor = (talks, others = []) => rounds * (talks.length * 5 + others.length * 2);
 
 // A time, a place, a number or a name that no message held. Questions are fine: asking is not claiming.
 const detail =

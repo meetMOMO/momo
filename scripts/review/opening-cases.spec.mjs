@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { eventProposals } from '../../packages/core/dist/index.js';
-import { answered, confused, ignored, suspicious } from './opening-cases.mjs';
+import { answered, confused, ignored, recalled, requestsFor, suspicious } from './opening-cases.mjs';
 
 test('308.8 · 每段对话的第一句都会被认成明天的安排，编号不重复', () => {
-  const all = [...answered, ...ignored];
+  const all = [...answered, ...recalled, ...ignored];
+  assert.deepEqual([requestsFor(recalled), requestsFor(answered, ignored)], [120, 456]);
   assert.equal(new Set(all.map(({ id }) => id)).size, all.length);
   for (const { id, plan, about } of all) {
     const [found] = eventProposals(plan, new Date('2027-01-05T02:00:00Z'), 'Asia/Shanghai');
