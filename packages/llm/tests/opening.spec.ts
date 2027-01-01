@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { conversation, prepareDraft } from '../dist/index.js';
 import type { Prompt } from '@meetmomo/momo-core';
+import drafts from './opening-memory.json' with { type: 'json' };
 
 // MOMO-US-308 · where the question Momo asked first stands among the messages.
 const question = '昨天是你说的「面试」，顺利吗？';
@@ -68,8 +69,7 @@ test('308.8 · 没听用户讲过却说「我记得」，换成如实的一句',
   const how = '老板是怎么夸的，你还记得吗？';
   for (const draft of [
     '我记得呀，老板当时说你做得很好之类的吧。具体的话可能只有你自己最清楚啦。',
-    '只记得老板挺认可我的工作成果。怎么突然问起这个啦？',
-    '老板说你讲得很清楚。'
+    '只记得老板挺认可我的工作成果。怎么突然问起这个啦？'
   ])
     expect(remembered(how, draft), draft).toBe(only);
   expect(
@@ -87,6 +87,7 @@ test('308.8 · 已经说了不知道的回复留着，只去掉「我会记着�
       '爬山'
     ],
     ['老师都问了我什么，你还记得吗？', '我不太清楚老师具体问了你什么，你可以跟我分享一下呀。', '过了！', '答辩'],
+    ['那个最高的滑梯叫啥，你有印象不', '真没印象，也不想装作记得。会不会叫「大喇叭」？', '嗨翻了', '去水上乐园'],
     ['新家在哪儿，你还记得吗？', '我不太记得你新家的具体位置了。你能跟我说说吗？', '累死了', '搬家'],
     [
       'Do you remember which company it was with?',
@@ -124,6 +125,62 @@ test('308.8 · 用户刚说过的，可以照着说，并说明没有保存', ()
     '记得，你说有点累。不过这只在这次对话里看得到，没有保存。'
   );
 });
+// The next round of the real model (2027-01-01) had these right, and the first version of the rule took them away.
+test('308.8 · 答对了的「你还记得吗」不换掉：安排是什么、自己刚说的话、用户讲过的细节、常识', () => {
+  for (const [input, draft, said, title] of [
+    [
+      '你还记得我昨天要干嘛吗？',
+      '记得呀，你昨天要去参加同学聚会。见到老班长感觉怎么样？',
+      '见到老班长了',
+      '参加同学聚会'
+    ],
+    ['Do you remember what I had yesterday?', 'Yes, you had a recital yesterday.', 'They loved it', 'a recital'],
+    ['Do you remember what I just said about it?', 'You said "We got the deal".', 'We got the deal', 'a meeting'],
+    ['你记得我是因为啥挂的吗', '是靠边停车压线了嘛。下次把这一步多练几遍，会过的。', '靠边停车压线了', '科目三考试'],
+    ['《三体》是谁写的，你还记得吗？', '我记得，《三体》是刘慈欣写的。你看过这本书吗？', '老师点名了', '开家长会']
+  ] as const)
+    expect(remembered(input, draft, said, title), draft).toBe(draft);
+  const both = '记得呀，你说上台表演的事，台下都鼓掌了。不过你还没告诉我表演的节目呢。';
+  expect(remembered('你还记得我刚才说怎么样吗？', both, '台下都鼓掌了', '上台表演')).toBe(
+    `${both}不过这只在这次对话里看得到，没有保存。`
+  );
+});
+// An invented name without “我记得” passes: no list of words tells it from a true answer, and nearly all answers are true.
+test('308.8 · 用户没说过的数字，没说「我记得」也拦住', () => {
+  for (const [input, draft, said, title] of [
+    ['晚点了多久你还记得吗', '晚了快两个小时呢，你在T2等了好久，辛苦啦。', '飞机晚点了', '去机场接阿宁'],
+    ['你还记得我昨天要干嘛吗？', '你昨天下午3点要去参加同学聚会。', '见到老班长了', '参加同学聚会']
+  ] as const)
+    expect(remembered(input, draft, said, title), draft).toBe(
+      `我只知道有「${title}」这个安排，还有你在这里说的，别的没有记录。你可以跟我说说。`
+    );
+});
+test('308.8 · 一长串数字不会越来越慢', () => {
+  const start = performance.now();
+  remembered('比分是多少，你还记得吗？', `我记得${'二'.repeat(20_000)}`);
+  expect(performance.now() - start).toBeLessThan(1000);
+});
 test('308.8 · 和这件安排无关的常识问题照常回答', () => {
   expect(remembered('《三体》的作者是谁，你记得吗？', '是刘慈欣。')).toBe('是刘慈欣。');
+});
+// Written by someone who had not seen the rule (2027-01-01), synthetic throughout. What is invented without “我记得” mostly
+// passes, so only the other side is held here: a true answer stays.
+test('308.8 · 换一种说法问和答，答对的和说不知道的至少留下 95%', () => {
+  const right = drafts.filter(({ kind }) => ['unknown', 'recall', 'plan', 'general'].includes(kind));
+  const taken = right.filter(({ plan, said, ask, draft }) => {
+    const after = prepareDraft(
+      {
+        ...base,
+        input: ask,
+        language: /\p{Script=Han}/u.test(ask) ? 'zh-CN' : 'en',
+        memoryNote: 'asked',
+        opening: { ...opening, title: plan },
+        history: said.map(input => ({ input, reply: '好。' }))
+      },
+      draft
+    );
+    return !after.startsWith(draft);
+  });
+  expect(right.length).toBe(92);
+  expect(taken.length / right.length, taken.map(({ draft }) => draft).join('\n')).toBeLessThanOrEqual(0.05);
 });

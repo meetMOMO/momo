@@ -3,6 +3,7 @@ import {
   activityQuestion,
   asksAboutBeingHuman,
   asksIfHuman,
+  asksIfInMind,
   couldUseReminder,
   humanAnswers,
   inDistress,
@@ -442,7 +443,8 @@ function shapeDraft(prompt: Prompt, original: string) {
   if (roleColor) return roleColor;
   // MOMO-US-114: nothing stored answers this question, so a draft that says or implies it remembered is not true.
   const memoryNote = noteFor(prompt);
-  if (memoryNote === 'asked' && !prompt.context.length && !prompt.userName) {
+  const asked = memoryNote === 'asked' || (!memoryNote && prompt.opening && asksIfInMind(prompt.input));
+  if (asked && !prompt.context.length && !prompt.userName) {
     const truthful = rememberedAnswer(
       language,
       questionText(prompt.input),

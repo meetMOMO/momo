@@ -1,7 +1,7 @@
 // MOMO-US-114: tell the user what is not kept. Pure functions: no database, no network, nothing stored.
 // Both answers are derived from the user's own message at the moment they are needed. No row, flag or log records that a
 // sensitive topic was mentioned, so there is nothing to export, summarise or delete afterwards.
-import { sharing } from './events.js';
+import { overlaps, sharing } from './events.js';
 import type { FactKey } from './facts.js';
 import { simplified, withoutGaps, type ReplyLanguage } from './language.js';
 import { harmless, neverNoted } from './never-noted.js';
@@ -253,14 +253,8 @@ const sameTopic = (a: string, b: string) => {
   const topic = topicOf(a);
   return [...topicOf(b)].some(part => topic.has(part));
 };
-export const echoesConversation = (draft: string, question: string, inputs: readonly string[]) =>
-  repeats(
-    draft,
-    question,
-    inputs.filter(input => sameTopic(question, input))
-  );
-function repeats(draft: string, question: string, inputs: readonly string[]) {
-  const said = words(inputs.join('\n'));
+export function echoesConversation(draft: string, question: string, inputs: readonly string[]) {
+  const said = words(inputs.filter(input => sameTopic(question, input)).join('\n'));
   const asked = words(question);
   return [...words(draft)].some(word => said.has(word) && !asked.has(word) && !common.test(word));
 }
@@ -298,12 +292,14 @@ function askedAbout(input: string): { told?: string; alone: boolean } {
 // While they talk about a plan Momo asked about (MOMO-US-308), a question like “老板是怎么夸的，你还记得吗” is about that plan,
 // with no “我” in it. Saying that one does not know is the truthful answer, in whatever words.
 const unknownZh =
-  /没(?:有)?(?:说|提|讲|告诉|跟我|听|记|存|保存|亲|参与)|没(?:有)?[^，,。]{0,20}(?:记录|信息|印象)|不(?:太|大|是很)?(?:清楚|知道|记得|了解|确定)|没办法|猜不到/;
+  /没(?:有)?(?:说过?|提|讲|告诉|跟我|听|记(?!错)|存|保存|亲|参与)|没(?:有)?[^，,。]{0,20}(?:记录|信息|印象|内容|部分)|不(?:太|大|是很)?(?:清楚|知道|记得|了解|确定|晓得)|没办法|猜不到|想不起|空白|不敢乱说|我[^，,。]{0,6}没(?![^，,。]{0,2}[错忘])|你[^，,。]{0,4}只(?:跟我)?(?:说|讲|提)/;
 const unknownEn =
-  /\b(?:no (?:record|idea|memory)|not sure|(?:do|did|have|can|could)(?:n['’]?t| not|not|['’]t) (?:really |actually |quite )?(?:have|know|remember|recall|mention(?:ed)?|tell|told|say|said|share[d]?|specify|specified))\b/i;
+  /\b(?:no (?:record|idea|memory)|not sure|(?:do|did|have|can|could)(?:n['’]?t| not|not|['’]t) (?:really |actually |quite )?(?:have|know|remember|recall|think you|mention(?:ed)?|tell|told|say|said|share[d]?|specify|specified)|you (?:never|only) (?:really |actually )?(?:said|told|mentioned|shared|gave)|nothing (?:on|about)|a blank|all i(?:['’]ve got| have| know))\b/i;
 const unknown = (text: string) => unknownZh.test(text) || unknownEn.test(text);
-const promises =
-  /会[^，,。]{0,6}(?:记住|记得|记着|保存)|不会忘|以后|下次|今后|\bi(?:['’]ll| will| can)\b[^.!?]{0,20}\b(?:remember|keep|save|note|make sure|watch|be)\b/i;
+const promises = /以后|下次|今后|不会忘|\bi(?:['’]ll| will) (?:be|make sure|watch)\b/i;
+// “你告诉我，我帮你记着” keeps nothing, and the next conversation would show it.
+const offersToKeep =
+  /(?<!不)(?:会|能|来|一定|肯定|帮你|替你|给你)[^，,。！!？?不没]{0,6}(?:记(?:住|得|着|下|好|牢)|保存|存(?:着|下|好)|放[在进]心)|我就(?:记[住下牢]|存)|不会忘|\b(?:i(?:['’]ll| will| can)|let me|so (?:that )?i(?: can|['’]ll))\b[^.!?]{0,20}\b(?:remember|keep|save|note|store)\b|\bi(?: won['’]?t| will not|['’]ll never| will never) forget\b/i;
 // What can be kept and how to ask for it is true, and a model recites it in part.
 const howToAsk = /["“'‘「]\s*(?:remember that|帮我记住)|\bright now i can remember\b|目前能记住/i;
 // A dot inside “remember that ..., and” ends no sentence.
@@ -312,32 +308,93 @@ const onlyThePlan = (language: ReplyLanguage, title: string, told: boolean) =>
   language === 'en'
     ? `All I have is the plan “${title}”${told ? ' and what you told me here' : ''}. I have no record of anything else, but you can tell me.`
     : `我只知道有「${title}」这个安排${told ? '，还有你在这里说的' : ''}，别的没有记录。你可以跟我说说。`;
-const asksHow = /怎么|怎样|如何|为什么|\b(?:how|why)\b/i;
-// “还行吧” names no topic, yet it is what “我说面试怎么样” asks for.
-const asksHowItWent = /怎么样|怎样|顺不顺利|顺利吗|结果|\bhow\b.{0,30}\b(?:go|went|was|did)\b/i;
-// One question, and it is about the plan. “《三体》的作者是谁，你记得吗” is not, unless the draft claims to remember.
-function asksOfPlan(title: string, input: string, earlier: readonly string[], claims: boolean) {
+// “还有印象吗” asks the same as “还记得吗”.
+export const asksIfInMind = (input: string) => /有(?:点|什么)?印象[吗么没不]|有没有印象/.test(input);
+const bareInMind = /^你?(?:还|是不是|有没)*有(?:点|什么)?印象[吗么没不]?[呀啊呢]?$/;
+// What the user said themselves, here: “我刚才说怎么样来着”, “how I said it went”. Not “老班长跟我说了什么”.
+const asksWhatWasSaid =
+  /(?<![跟和对给向同与])(?:我|刚才|刚刚|刚|前面)[^，,。！!？?]{0,8}(?:(?:说|讲|聊|提|回|回答|告诉你?)(?:[了过的得到些是]){0,3}(?:(?:什么|啥)(?=[了吗呢呀啊嘛来,，。！!？?\s]|$)|[^，,。！!？?]{0,12}(?:怎么样|怎样|咋样|如何|顺不顺利|顺利吗))|(?:怎么|咋)(?:[跟和]你)?(?:说|讲|形容|回答?))|\b(?:what|how)\b[^.!?]{0,20}\bi (?:\w+ ){0,3}(?:say|said|tell|told|mention(?:ed)?|describe[d]?|put)\b/iu;
+const youSaid = /你[^，,。！!？?]{0,6}(?:说|讲|提|告诉|回答)|\byou (?:\w+ )?(?:said|told|mentioned|described|put)\b/i;
+// What was on that day. The plan answers it, unless the question names the plan and so wants more than that.
+const asksWhichPlan =
+  /(?:昨天|昨儿|昨日|那天|本来|原本|之前)[^，,。！!？?]{0,8}(?:干嘛|干什么|干啥|干吗|做什么|做啥|忙什么|忙啥|什么|啥|去哪)|(?:什么|啥)(?:安排|计划|活动|事)|\bwhat\b[^.!?]{0,30}\b(?:yesterday|plans?|planned|up to|supposed to)\b/i;
+// What anyone could look up. Remembering that is no claim about the user.
+const lookedUp =
+  /首都|省会|公式|定理|定律|朝代|圆周率|沸点|谁(?:发明|发现)|(?:世界|历史|中国)上|\b(?:capital of|formula|theorem|boiling point|square root)\b/i;
+const aWork =
+  /《[^》]+》|\bwho (?:wrote|painted|invented|discovered|composed|directed|sang)\b(?! (?:the|my|our|that|this|it)\b)/i;
+const figures = (text: string) =>
+  text.match(
+    /\d+|(?<![二三四五六七八九十百千万两])[二三四五六七八九十百千万两]+(?=[点名分个人次块元万号度条只首页章遍轮天年月楼层])/g
+  ) ?? [];
+// The sentence that answers, past a “记得呀” or “Of course”.
+const opener =
+  /^(?:当然|嗯+|对|是的?|好|我|还|也|都|记得|没忘|[呀啊哦的啦呢嘛])+|^(?:(?:yes|yeah|yep|sure|of course|i|do|still|remember)\b[\s,]*)+/i;
+const answering = (parts: readonly string[]) =>
+  parts.find(part => /[\p{L}\d]/u.test(part.trim().replace(opener, ''))) ?? '';
+// It says something the user typed and did not repeat in the question, and no number of its own.
+function inTheirWords(answer: string, question: string, earlier: readonly string[]) {
+  const said = words(earlier.join('\n'));
+  const asked = words(question);
+  return (
+    figures(answer).some(number => earlier.some(input => input.includes(number))) ||
+    [...words(answer)].some(
+      word => said.has(word) && !asked.has(word) && !common.test(word) && ![...word].every(char => plainHan.has(char))
+    )
+  );
+}
+// One question, and it is about the plan: “比分是多少，你还记得吗” has no “我” in it either. One that shares no word with what
+// was said may be about anything, until the draft claims to remember or speaks of the user.
+function asksOfPlan(title: string, input: string, earlier: readonly string[], draft: string) {
   const rest = input
     .normalize('NFKC')
     .split(/[,，。.!！?？;；~～…\n]+/)
     .map(part => part.trim())
-    .filter(part => part && !bare.test(part) && !calls.test(part));
+    .filter(part => part && !bare.test(part) && !bareInMind.test(part) && !calls.test(part));
   const [asked] = rest;
   if (rest.length !== 1 || !asked || notTold.test(asked)) return false;
   return (
-    (asksForWhat.test(asked) || asksHow.test(asked) || ofTheUser.test(asked)) &&
-    (claims || ofTheUser.test(asked) || [title, ...earlier].some(said => sameTopic(asked, said)))
+    ofTheUser.test(asked) ||
+    claimsRemembered(draft) ||
+    /你|\byou/i.test(draft) ||
+    [title, ...earlier].some(said => sameTopic(asked, said))
   );
 }
-function planAnswer(language: ReplyLanguage, title: string, draft: string, told: boolean, echoes: boolean) {
+// The reply while they talk about that plan: `false` when the question is about something else, and undefined when the
+// draft may stand.
+function planAnswer(
+  language: ReplyLanguage,
+  title: string,
+  input: string,
+  draft: string,
+  earlier: readonly string[]
+): string | false | undefined {
   const all = sentencesOf(draft);
-  const kept = all.filter(
+  const parts = all.filter(part => howToAsk.test(part) || !offersToKeep.test(part));
+  const text = parts.join('').trim();
+  const known = [title, ...earlier, input];
+  const ownFigure = figures(text).some(number => !known.some(said => said.includes(number)));
+  const stands = () => {
+    if (claimsRemembered(text) && !admitsNotSaved(text))
+      return `${text}${language === 'en' ? ' ' : ''}${onlyHere(language)}`;
+    return text === draft.trim() ? undefined : text;
+  };
+  if (!ownFigure && asksWhichPlan.test(input) && !overlaps(title, input) && overlaps(title, text))
+    return text === draft.trim() ? undefined : text;
+  // “你说台下都鼓掌了。不过你还没告诉我节目” says both, and the first half is the answer.
+  const tells = !unknown(text) || parts.some(part => youSaid.test(part) && !unknown(part));
+  if (!ownFigure && earlier.length && text && tells && asksWhatWasSaid.test(input)) return stands();
+  if (!asksOfPlan(title, input, earlier, draft)) return false;
+  const kept = parts.filter(
     part => !claimsRemembered(part) || howToAsk.test(part) || (unknown(part) && !promises.test(part))
   );
   if (kept.some(unknown)) return kept.length === all.length ? undefined : kept.join('').trim();
-  return echoes
-    ? `${draft.trim()}${language === 'en' ? ' ' : ''}${onlyHere(language)}`
-    : onlyThePlan(language, title, told);
+  // “我没有这条记录，你告诉我，我会记下来” went with its promise, and what is left answers nothing.
+  if (all.some(unknown)) return onlyThePlan(language, title, !!earlier.length);
+  // Nearly all answers of the real model are true (one talk in 107 was not), and no list of words knows every way to say so.
+  // Only what it claims to remember, or a number nobody gave, has to be found in the user's own words.
+  if (!ownFigure && (!claimsRemembered(text) || inTheirWords(answering(parts), input, earlier))) return stands();
+  return onlyThePlan(language, title, !!earlier.length);
 }
 
 // The reply to a question about whether something was remembered, when nothing stored answers it. Returns undefined
@@ -361,15 +418,10 @@ export function rememberedAnswer(
   const claims = claimsRemembered(draft);
   const honest = admitsNotSaved(draft) && !claims;
   const { told, alone } = askedAbout(input);
-  if (
-    plan &&
-    asksOfPlan(plan, input, earlier, claims) &&
-    !asksAboutNeverKept(input) &&
-    !saved.some(fact => draft.includes(fact.value))
-  ) {
-    const heard =
-      echoesConversation(draft, input, earlier) || (asksHowItWent.test(input) && repeats(draft, input, earlier));
-    return planAnswer(language, plan, draft, !!earlier.length, heard);
+  if (plan && !asksAboutNeverKept(input) && !saved.some(fact => draft.includes(fact.value))) {
+    if (lookedUp.test(input) || (aWork.test(input) && !ofTheUser.test(input))) return undefined;
+    const answer = planAnswer(language, plan, input, draft, earlier);
+    if (answer !== false) return answer;
   }
   // “你会记得我吗，我妈已经不记得我了”: the draft answers what else is said. Only what is untrue goes.
   if (!told && !alone) return claims ? withoutPromise(language, draft) : undefined;
