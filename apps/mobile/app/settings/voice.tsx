@@ -1,8 +1,9 @@
 import { Stack } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { AccessibilityInfo, Alert, FlatList, Pressable, StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, Alert, AppState, FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import type { Channels, OutsideVoice, Voice, VoiceGroup, Voices } from '@meetmomo/momo-contract';
+import type { Channels, Voice, VoiceGroup, Voices } from '@meetmomo/momo-contract';
+import { languageName } from '@meetmomo/momo-wording';
 import { client, current, hasPassword, reloadAccount, saveAgent, useApp } from '../../src/app.ts';
 import { Choices } from '../../src/choices.tsx';
 import { Failure } from '../../src/client.ts';
@@ -15,10 +16,11 @@ const kinds = ['zh', 'yue', 'en', 'other'] as const;
 type Kind = (typeof kinds)[number];
 const speakers = ['all', 'woman', 'man', 'child'] as const;
 const kindOf = ({ language }: Voice): Kind => kinds.find(kind => kind === language) ?? 'other';
-// The phone cannot name every language, so one without a name goes by its code.
 const details = (voice: Voice) =>
-  [kindOf(voice) === 'other' && voice.language.toUpperCase(), voice.description].filter(Boolean).join(' · ');
+  [kindOf(voice) === 'other' && languageName(language, voice.language), voice.description].filter(Boolean).join(' · ');
 const serviceOf = (id: string) => id.split('/')[0];
+// The address that gets the text of replies now. None while reading aloud is off.
+const receiverIn = ({ speech, available }: Channels) => (speech ? available.speechReceiver : undefined);
 
 // Which voice reads replies aloud, when outside services do that (MOMO-US-411). There are several hundred. One that is
 // picked holds at once, and where the text goes from then on is said before.
@@ -27,7 +29,9 @@ export default function VoicePage() {
   const { bottom } = useSafeAreaInsets();
   const app = useApp();
   const [list, setList] = useState<Voices>();
-  const [aloud, setAloud] = useState(false);
+  const [receiver, setReceiver] = useState<string>();
+  // The voice was changed, and reading aloud went off with that.
+  const [silent, setSilent] = useState(false);
   const [service, setService] = useState<VoiceGroup['service']>();
   const [kind, setKind] = useState<Kind>();
   const [speaker, setSpeaker] = useState<(typeof speakers)[number]>('all');
@@ -38,17 +42,24 @@ export default function VoicePage() {
   const load = useCallback(
     () =>
       void read(async () => {
-        const [voices, { speech }] = await Promise.all([
+        const [voices, channels] = await Promise.all([
           client.call<Voices>('GET', '/voices'),
           client.call<Channels>('GET', '/channels'),
           reloadAccount()
         ]);
-        setAloud(speech);
+        setReceiver(receiverIn(channels));
         setList(voices);
       }),
     [read]
   );
-  useInFront(load);
+  useInFront(
+    useCallback(() => {
+      load();
+      // Reading aloud may have been switched in the browser meanwhile.
+      const listener = AppState.addEventListener('change', state => state === 'active' && load());
+      return () => listener.remove();
+    }, [load])
+  );
 
   const groups = list?.groups ?? [];
   const inUse = groups.find(({ service }) => service === serviceOf(list!.selected));
@@ -68,46 +79,66 @@ export default function VoicePage() {
         : kindOf(voice) === shownKind)
   );
 
-  const change = (voice: OutsideVoice, receiver: string) =>
+  // `agreed`: the user has read that the text of replies goes to this service from now on.
+  const change = (voice: Voice, group: VoiceGroup, agreed: boolean) =>
     void run(async () => {
+      AccessibilityInfo.announceForAccessibility(text.saving);
+      setSilent(false);
+      // How things stand now. Something may have been switched elsewhere, or the answer to a try before got lost.
+      const [channels] = await Promise.all([client.call<Channels>('GET', '/channels'), reloadAccount()]);
+      const before = receiverIn(channels);
+      setReceiver(before);
+      // Without their word the server would switch reading aloud off.
+      if (before && before !== group.receiver && !agreed) return pick(voice, group, before);
       const saved = current().account?.agent;
       if (!saved) throw new Failure('refused', false);
       const { name, description, style, version } = saved;
+      // With what is saved, never with what is still being typed on the page before.
+      const edit = { name, description, style, version, voice: voice.id };
       try {
-        // With what is saved, never with what is still being typed on the page before.
-        const edit = { name, description, style, version, voice };
-        await saveAgent(aloud ? { ...edit, speechReceiver: receiver } : edit);
+        await saveAgent(before ? { ...edit, speechReceiver: group.receiver } : edit);
       } catch (error) {
-        if (!(error instanceof Failure) || error.code !== 'changed') throw error;
-        await reloadAccount();
-        // The answer to the try before got lost, and this voice is in use already.
-        if (current().account?.agent?.voice !== voice) throw error;
+        // A clear no means that the page shows something old.
+        if (error instanceof Failure && !error.retry) load();
+        throw error;
       }
-      setList(list => list && { ...list, selected: voice });
+      setList(list => list && { ...list, selected: voice.id });
       AccessibilityInfo.announceForAccessibility(text.current);
+      if (!before) return;
+      // The service may have another address than the one that was shown. Then reading aloud is off now.
+      const after = await client.call<Channels>('GET', '/channels').then(receiverIn, () => group.receiver);
+      setReceiver(after);
+      setSilent(!after);
     });
-  function pick({ id, name }: Voice, { service, receiver }: VoiceGroup) {
+  function pick(voice: Voice, group: VoiceGroup, before = receiver) {
     // With reading aloud on, a voice of the same service changes nothing about where the text goes.
-    const moves = aloud && service !== inUse?.service;
-    const host = receiver.split('/')[2] ?? receiver;
+    const moves = !!before && before !== group.receiver;
+    const service = serviceName(group.service);
+    const host = group.receiver.split('/')[2] ?? group.receiver;
     Alert.alert(
-      text.picked(name, serviceName(service)),
-      aloud && !moves ? undefined : (moves ? text.moved : text.receiver)(serviceName(service), host),
+      text.picked(voice.name, service),
+      before && !moves ? undefined : (moves ? text.moved : text.receiver)(service, host),
       [
         { text: text.cancel, style: 'cancel' },
-        { text: moves ? text.agree : text.use, onPress: () => change(id, receiver) }
+        { text: moves ? text.agree : text.use, onPress: () => change(voice, group, moves) }
       ]
     );
   }
+  const failure = error && (error.code === 'invalid_request' ? own.agent.gone : failed(error));
+  const problem = failure ?? (silent && !receiver ? own.agent.silent : undefined);
   return (
     <View style={[styles.fill, { backgroundColor: colors.page }]}>
       <Stack.Screen options={{ title: text.title }} />
-      {error && (
+      {(busy || problem) && (
         // In sight however far down the list is.
         <View style={[styles.strip, { borderColor: colors.line, backgroundColor: colors.surface }]}>
-          <Words {...inPlace} kind="danger">
-            {failed(error)}
-          </Words>
+          {busy ? (
+            <Words {...inPlace}>{text.saving}</Words>
+          ) : (
+            <Words {...inPlace} kind="danger">
+              {problem}
+            </Words>
+          )}
         </View>
       )}
       <FlatList
@@ -188,6 +219,7 @@ export default function VoicePage() {
               style={[
                 styles.voice,
                 { backgroundColor: colors.surface, borderColor: used ? colors.accent : colors.line },
+                busy && styles.resting,
                 used && styles.used
               ]}
             >
@@ -206,5 +238,6 @@ const styles = StyleSheet.create({
   list: { padding: 16, gap: 10 },
   top: { gap: 14, marginBottom: 6 },
   voice: { borderWidth: 1, borderRadius: 14, padding: 14, gap: 2, minHeight: 48 },
-  used: { borderWidth: 2 }
+  used: { borderWidth: 2 },
+  resting: { opacity: 0.5 }
 });

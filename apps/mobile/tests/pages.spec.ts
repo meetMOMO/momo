@@ -148,7 +148,7 @@ function server() {
     replies: [] as object[],
     news: () => {},
     // What another phone or page did to the account.
-    account: (_: object) => {},
+    account: (() => {}) as (marks: object) => void,
     // What GET /memory says, and how often it was asked.
     memory: (): object => ({ enabled: false, candidates: [] }),
     looked: 0
@@ -739,10 +739,43 @@ const offered = {
   ]
 };
 const voicePage = async (speech: boolean) => {
-  phone.call = async (_, path) => (path === '/voices' ? offered : { speech });
-  agentIs({ name: '小满', voice: 'minimax/a' });
+  // Like the server (MOMO-US-411): a voice of another service reads on only with the address that gets the text from then
+  // on, and otherwise reading aloud goes off.
+  const mine = { speech, voice: 'minimax/a', name: '小满', version: 3, groups: offered.groups };
+  const receiver = () => mine.groups.find(({ service }) => mine.voice.startsWith(service))!.receiver;
+  const tell = () => agentIs({ name: mine.name, voice: mine.voice, version: mine.version });
+  phone.reload = async () => tell();
+  phone.call = async (_, path) =>
+    path === '/voices'
+      ? { selected: mine.voice, groups: mine.groups }
+      : { speech: mine.speech, available: { speechReceiver: receiver() } };
+  const sent: object[] = [];
+  phone.save = async edit => {
+    const { voice, version, speechReceiver } = edit as { voice: string; version: number; speechReceiver?: string };
+    sent.push(edit);
+    if (version !== mine.version) throw new Failure('changed', false);
+    if (!mine.groups.some(({ voices }) => voices.some(({ id }) => id === voice)))
+      throw new Failure('invalid_request', false);
+    const before = receiver();
+    Object.assign(mine, { voice, version: version + 1 });
+    if (receiver() !== before && speechReceiver !== receiver()) mine.speech = false;
+    tell();
+  };
+  tell();
   page = show(VoicePage);
   await settled();
+  return { mine, sent };
+};
+// Picks a voice and gives what is asked then.
+const picked = (id: string) => {
+  rows()
+    .find(row => row.id === id)!
+    .onPress();
+  return asked();
+};
+const asked = () => {
+  const [title, message, [no, yes]] = phone.asked.at(-1)!;
+  return { title, message, no: no!.text, yes: yes!.text, agree: () => (yes!.onPress!(), settled()) };
 };
 const rows = () => {
   const { data, renderItem } = page.all(FlatList)[0]!.props;
@@ -762,7 +795,9 @@ test('611.8 · 换声音的一页：正在用的有标记，能换供应商、�
   expect(rows()[0].accessibilityLabel).toBe('a · 使用中');
   expect(texts()).toContain(own.agent.sample);
   choices(text.language).onChange('other');
-  expect(rows().map(({ accessibilityLabel }) => accessibilityLabel)).toEqual(['c · PT']);
+  expect(rows().map(({ accessibilityLabel }) => accessibilityLabel)).toEqual(['c · 葡萄牙语']);
+  page.all(Field)[0]!.props.onChangeText('葡萄牙');
+  expect(rows().map(({ id }) => id)).toEqual(['minimax/c']);
   page.all(Field)[0]!.props.onChangeText('MINIMAX/');
   expect(rows()).toHaveLength(3);
   choices(text.speaker).onChange('man');
@@ -773,50 +808,116 @@ test('611.8 · 换声音的一页：正在用的有标记，能换供应商、�
 });
 test('411.5 · 手机上换声音：换之前写明文字发给谁、哪个地址，朗读开着要点同意，只把看过的地址带上', async () => {
   const { voices: text } = agentText;
-  const sent: object[] = [];
-  const press = (id: string) => {
-    rows()
-      .find(row => row.id === id)!
-      .onPress();
-    const [title, message, [no, yes]] = phone.asked.at(-1)!;
-    return { title, message, no: no!.text, yes: yes! };
-  };
-  await voicePage(true);
-  phone.save = async edit => void sent.push(edit);
+  const { sent, mine } = await voicePage(true);
   // The same service gets the same text as before, so there is nothing to agree to.
-  const near = press('minimax/b');
-  expect([near.title, near.message, near.yes.text]).toEqual(['已选 b · MiniMax', undefined, text.use]);
+  const near = picked('minimax/b');
+  expect([near.title, near.message, near.yes]).toEqual(['已选 b · MiniMax', undefined, text.use]);
   choices(text.services).onChange('aliyun');
-  const far = press('aliyun/d');
+  const far = picked('aliyun/d');
   expect(far.message).toMatch(/^自动朗读开着。.*改发给阿里云百炼（dashscope\.test）/);
-  expect([far.no, far.yes.text]).toEqual([text.cancel, text.agree]);
+  expect([far.no, far.yes]).toEqual([text.cancel, text.agree]);
   expect(sent).toEqual([]);
-  far.yes.onPress!();
-  await settled();
+  await far.agree();
   const saved = { name: '小满', description: '', style: '', version: 3 };
   expect(sent).toEqual([{ ...saved, voice: 'aliyun/d', speechReceiver: 'https://dashscope.test/api' }]);
-  expect(rows()[0].accessibilityState.checked).toBe(true);
+  expect([mine.speech, rows()[0].accessibilityState.checked, texts().includes(own.agent.silent)]).toEqual([
+    true,
+    true,
+    false
+  ]);
   page.close();
 
   // Reading aloud is off: nothing is agreed to here, so no address goes along.
-  await voicePage(false);
+  const off = await voicePage(false);
   choices(text.services).onChange('aliyun');
-  const off = press('aliyun/d');
-  expect([off.message, off.yes.text]).toEqual([text.receiver('阿里云百炼', 'dashscope.test'), text.use]);
-  off.yes.onPress!();
-  await settled();
-  expect(sent[1]).toEqual({ ...saved, voice: 'aliyun/d' });
+  const ask = picked('aliyun/d');
+  expect([ask.message, ask.yes]).toEqual([text.receiver('阿里云百炼', 'dashscope.test'), text.use]);
+  await ask.agree();
+  expect(off.sent).toEqual([{ ...saved, voice: 'aliyun/d' }]);
 });
-test('611.8 · 声音没换成：说明原因，原来的还是原来的', async () => {
-  await voicePage(false);
-  phone.save = async () => {
+test('411.5 · 手机上看着音色时，在别处打开了朗读：回到 App 重新读，没来得及就再问一次，不会悄悄关掉朗读', async () => {
+  const { voices: text } = agentText;
+  const { mine, sent } = await voicePage(false);
+  choices(text.services).onChange('aliyun');
+  const old = picked('aliyun/d');
+  mine.speech = true;
+  await old.agree();
+  expect(sent).toEqual([]);
+  expect(asked().message).toMatch(/^自动朗读开着。/);
+  await asked().agree();
+  expect([sent.length, mine.speech, mine.voice]).toEqual([1, true, 'aliyun/d']);
+  page.close();
+
+  const back = await voicePage(false);
+  back.mine.speech = true;
+  for (const listener of phone.front) listener('active');
+  await settled();
+  choices(text.services).onChange('aliyun');
+  expect(picked('aliyun/d').message).toMatch(/^自动朗读开着。/);
+});
+test('411.5 · 换音色时那家的地址已经变了，朗读因此关掉：页面说出来', async () => {
+  const { mine } = await voicePage(true);
+  choices(agentText.voices.services).onChange('aliyun');
+  const ask = picked('aliyun/d');
+  mine.groups = mine.groups.map(group => ({ ...group, receiver: `${group.receiver}/v2` }));
+  await ask.agree();
+  expect([mine.voice, mine.speech, texts().includes(own.agent.silent)]).toEqual(['aliyun/d', false, true]);
+  expect(own.agent.silent).toContain(own.speech.label);
+  expect(appCopy.en.agent.silent).toContain(appCopy.en.speech.label);
+});
+test('611.8 · 声音没换成：说明原因，原来的还是原来的。等的时候写着正在更换，各行变淡', async () => {
+  const { mine } = await voicePage(false);
+  const { save } = phone;
+  const { saving } = agentText.voices;
+  const look = () => rows().map(({ style, disabled }) => [style.flat().some(s => s?.opacity), disabled]);
+  const answer = Promise.withResolvers<void>();
+  phone.save = () => answer.promise;
+  const ask = picked('minimax/b');
+  expect([texts().includes(saving), look()]).toEqual([
+    false,
+    [
+      [false, true],
+      [false, false]
+    ]
+  ]);
+  await ask.agree();
+  expect([texts().includes(saving), look()]).toEqual([
+    true,
+    [
+      [true, true],
+      [true, true]
+    ]
+  ]);
+  expect(phone.spoken).toEqual([saving]);
+  answer.reject(new Failure('offline', true));
+  await settled();
+  expect([texts().includes(saving), texts().includes(own.failures.offline)]).toEqual([false, true]);
+  expect(rows().map(({ accessibilityState }) => accessibilityState.checked)).toEqual([true, false]);
+
+  // It was saved, and only the answer got lost. Another one can be picked at once.
+  phone.save = async edit => {
+    await save(edit);
+    agentIs({ name: '小满', voice: 'minimax/a' });
     throw new Failure('offline', true);
   };
-  rows()[1].onPress();
-  phone.asked.at(-1)![2][1]!.onPress!();
-  await settled();
-  expect(texts()).toContain(own.failures.offline);
-  expect(rows().map(({ accessibilityState }) => accessibilityState.checked)).toEqual([true, false]);
+  await picked('minimax/b').agree();
+  phone.save = save;
+  await picked('minimax/b').agree();
+  expect([mine.voice, texts().includes(own.failures.changed), rows()[1].accessibilityState.checked]).toEqual([
+    'minimax/b',
+    false,
+    true
+  ]);
+});
+test('611.8 · 选的音色已经没有了，或者那家暂时读不到：说现在用不了，不让人更新 App，列表重新读', async () => {
+  const { mine } = await voicePage(false);
+  const ask = picked('minimax/b');
+  const [minimax, aliyun] = offered.groups;
+  mine.groups = [{ ...minimax!, voices: minimax!.voices.filter(({ id }) => id !== 'minimax/b') }, aliyun!];
+  await ask.agree();
+  expect(texts()).toContain(own.agent.gone);
+  expect(texts()).not.toContain(own.failures.refused);
+  expect(rows().map(({ id }) => id)).toEqual(['minimax/a']);
 });
 
 test('613.6 · 设备与登录：每一种没做成都说自己的原因，已经停掉的再停算做成，列表都重新读', async () => {

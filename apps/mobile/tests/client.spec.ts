@@ -57,14 +57,14 @@ test('令牌过期时只换一次，同时进行的请求共用新的那对', as
 
 test('旧版 App 存的令牌没有登录编号，换到有编号的以后，同时进行的请求照样用新的', async () => {
   const late = Promise.withResolvers<Response>();
-  const { login: _, ...old } = pair(1);
+  const old = { ...pair(1), login: undefined };
   const { client, ended } = setup(
     (path, token) => {
       if (path === '/login/refresh') return json(200, pair(2));
       if (token === 'access-2') return json(200, { ok: true });
       return path === '/slow' ? late.promise : json(401, { error: 'signed_out', retry: false });
     },
-    old as ReturnType<typeof pair>
+    old as unknown as ReturnType<typeof pair>
   );
   const slow = client.call('GET', '/slow');
   await client.call('GET', '/a');

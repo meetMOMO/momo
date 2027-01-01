@@ -36,7 +36,8 @@ export const agentCopy = {
         `自动朗读开着。换用后，新回复的文字改发给${spaced(service)}（${host}）合成声音，里面可能提到你说过的事。`,
       cancel: '取消',
       use: '使用这个音色',
-      agree: '同意并使用'
+      agree: '同意并使用',
+      saving: '正在更换…'
     }
   },
   en: {
@@ -72,7 +73,8 @@ export const agentCopy = {
         `Reading aloud is on. With this voice, the text of new replies goes to ${service} (${host}) instead. It may mention things you told Momo.`,
       cancel: 'Cancel',
       use: 'Use this voice',
-      agree: 'Agree and use'
+      agree: 'Agree and use',
+      saving: 'Changing…'
     }
   }
 } as const;

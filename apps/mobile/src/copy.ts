@@ -88,8 +88,9 @@ export type AppCopy = {
   microphone: { label: string; on: string; off: string; ask: string };
   // The same switch as on the page and the watch. Of the phone it only reaches the calls.
   speech: { label: string; hint: (receiver?: string) => string };
-  // The page for the name, the introduction, the style and the voice. `changed`: saved somewhere else meanwhile.
-  agent: { changed: string; restart: string; voices: string; sample: string };
+  // The page for the name, the introduction, the style and the voice. `changed`: saved somewhere else meanwhile. `gone`:
+  // the service does not offer the voice, or does not answer. `silent`: the voice was changed, and reading aloud went off.
+  agent: { changed: string; restart: string; voices: string; sample: string; gone: string; silent: string };
   // Bluetooth on this phone, for the round display (MOMO-US-627). `oldAndroid`: why the system asks for the location.
   // `failed`: the system did not search, which Android does after a few searches in a row.
   display: { unsupported: string; failed: string; oldAndroid: string; location: string };
@@ -246,7 +247,9 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
       changed: '别处刚改过这些，现在不能直接保存。你写的还在，想留下就先复制。',
       restart: '换成现在保存的',
       voices: '都是 AI 合成的声音。',
-      sample: `想先听一听，可以在网页的「${uiWording.table['zh-CN'].agentSettings}」里试听。`
+      sample: `想先听一听，可以在网页的「${uiWording.table['zh-CN'].agentSettings}」里试听。`,
+      gone: '这个音色现在用不了，还是用原来的。可以选别的，或者过一会儿再试。',
+      silent: '音色换好了，但朗读现在关着。想听，就到「设置」里重新打开「把回复念出来」。'
     },
     display: {
       unsupported: '这台手机不能用蓝牙设置圆屏。',
@@ -466,7 +469,10 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
         'This was just changed somewhere else, so it cannot be saved as it is. Your text is still here. Copy it if you want to keep it.',
       restart: 'Show what is saved now',
       voices: 'All voices are AI-generated.',
-      sample: `To listen to them first, open “${uiWording.table.en.agentSettings}” on the web page.`
+      sample: `To listen to them first, open “${uiWording.table.en.agentSettings}” on the web page.`,
+      gone: 'This voice cannot be used right now, so the one from before stays. Pick another one, or try again later.',
+      silent:
+        'The voice was changed, but reading aloud is now off. To hear replies, turn on “Read replies aloud” again in “Settings”.'
     },
     display: {
       unsupported: 'This phone cannot set up a round display over Bluetooth.',

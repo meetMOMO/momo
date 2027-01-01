@@ -42,7 +42,7 @@ function decode(value: unknown) {
 }
 
 // The list says nothing about languages, but most ids start with one.
-const languages: Record<string, string> = {
+export const languages: Record<string, string> = {
   arabic: 'ar',
   cantonese: 'yue',
   czech: 'cs',
