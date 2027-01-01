@@ -58,7 +58,10 @@ function Login() {
           {busy ? '正在登录…' : '登录'}
         </button>
       </form>
-      <p className="intro">后台账号由服务器管理员用命令开通，这里不能注册，也不能用聊天账号登录。</p>
+      <p className="intro">
+        后台账号由服务器管理员用命令开通，这里不能注册，也不能用聊天账号登录。忘了口令怎么办，看
+        <Link to="/handbook">值班手册</Link>。
+      </p>
     </main>
   );
 }
@@ -184,10 +187,12 @@ function App() {
   // Asked again now and then, so a login that ended or a switch that was turned off shows by itself.
   const me = useLoad<Me>('/me', 60_000);
   const reading = useLocation().pathname === '/handbook';
-  if (signedOut(me.error)) return <Login />;
-  if (me.data) return <Shell me={me.data} />;
-  // It also says what to do when the console is gone, and it came with the page.
-  if (me.error && reading) return <Handbook />;
+  const out = signedOut(me.error);
+  if (me.data && !out) return <Shell me={me.data} />;
+  // It also says what to do when the console does not answer or a password is forgotten. It came with the page, and
+  // everybody may read it.
+  if (reading) return <Handbook alone />;
+  if (out) return <Login />;
   return (
     <main className="login">
       <h1>Momo 后台</h1>

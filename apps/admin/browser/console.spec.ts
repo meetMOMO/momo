@@ -80,10 +80,19 @@ test('501.1 · 没登录时只有登录框，没有注册入口', async ({ page 
   await page.getByLabel('口令').fill('not-the-password');
   await page.getByRole('button', { name: '登录' }).click();
   await expect(alert(page)).toHaveText('账号或口令不对。');
-  await expect(page.getByRole('link')).toHaveCount(0);
+  await expect(page.getByRole('link')).toHaveText(['值班手册']);
   table['POST /login'] = { status: 429 };
   await page.getByRole('button', { name: '登录' }).click();
   await expect(alert(page)).toContainText('15 分钟后再试');
+});
+
+test('504 · 忘了后台口令的人，从登录页就能看手册，再回来登录', async ({ page }) => {
+  await open(page, '/', {}, { 'GET /me': { status: 401 } });
+  await page.getByRole('link', { name: '值班手册' }).click();
+  await expect(page.getByRole('heading', { name: '后台打不开' })).toBeAttached();
+  await expect(page.getByRole('navigation')).toHaveCount(0);
+  await page.getByRole('link', { name: '回到后台' }).click();
+  await expect(page.getByLabel('口令')).toBeVisible();
 });
 
 test('501.4, 503.5 · 值班员看不到管理员的页面，调试开关关着时谁都没有查看聊天', async ({ page }) => {
@@ -251,6 +260,21 @@ test('504 · 按上线时的安全头打开值班手册，不去外面取东西�
   await expect(alert(page)).toContainText('连不上后台。');
   await page.getByRole('link', { name: '看值班手册' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('值班手册');
+
+  // A server that takes the question and never answers.
+  await page.route('**/api/me', () => undefined);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: '后台打不开' })).toBeAttached();
+});
+
+test('504 · 链接被截断或写坏时，手册照样从头显示', async ({ page }) => {
+  await open(page, '/', { role: 'duty' });
+  for (const broken of ['100%', '%E6', '没有这一节']) {
+    await page.goto(`/admin/handbook#${broken}`);
+    await page.reload();
+    await expect(page.getByRole('heading', { level: 1 }), broken).toHaveText('值班手册');
+    await expect(page.getByRole('navigation'), broken).toBeVisible();
+  }
 });
 
 test('505.5 · 申诉已经撤回时，说明答复没有保存', async ({ page }) => {
