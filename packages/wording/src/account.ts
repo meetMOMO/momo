@@ -17,7 +17,8 @@ type Copy = {
     saving: string;
     cancel: string;
     done: string;
-    // `unsure`: no answer came, so nobody here knows whether the password is the new one by now.
+    // `unsure`: no clear answer came, so nobody here knows whether the password is the new one by now. The same again
+    // settles it, and a login that is given up before that may be the last one.
     errors: { wrong: string; invalid: string; mismatch: string; limited: string; unavailable: string; unsure: string };
   };
 };
@@ -54,7 +55,7 @@ const table: Record<UiLanguage, Copy> = {
         mismatch: '两次输入的新口令不一致。',
         limited: '尝试次数过多，请稍后再试。',
         unavailable: '暂时无法修改，请检查连接后重试。',
-        unsure: '没收到答复，口令可能已经改好了。请用刚才填的新口令登录试试，不行再用原来的。'
+        unsure: '没能确认口令改好没有。请检查连接，内容不用改，再试一次。确认以前先别退出登录，新旧口令都留着。'
       }
     }
   },
@@ -92,7 +93,7 @@ const table: Record<UiLanguage, Copy> = {
         limited: 'Too many attempts. Try again later.',
         unavailable: 'Could not change it. Check the connection and try again.',
         unsure:
-          'No answer came, and your password may have changed already. Try logging in with the new one you just entered. If that fails, use the old one.'
+          'We could not confirm whether your password was changed. Check the connection and try again without changing anything. Until that works, stay logged in and keep both passwords.'
       }
     }
   }

@@ -136,7 +136,9 @@ export async function changePassword(db: Database, session: Session, body: unkno
   const stored = await readCredential(db, session.user);
   // No 401: the login is good, there is just no password to change (MOMO-US-615).
   if (!stored) throw new Denied(409);
-  if (!restricted && !(await matches(current ?? '', stored))) throw new Denied(403);
+  // When the answer to a change gets lost it is asked for again, with a current password that is wrong by now. Whoever
+  // names the one the account has as the new one knows it, so that is done once more instead of refused (MOMO-US-509).
+  if (!restricted && !(await matches(current ?? '', stored)) && !(await matches(next, stored))) throw new Denied(403);
   if (restricted && (await matches(next, stored))) throw new Denied(400);
   const { salt, key } = await keep(next);
   await authorized(

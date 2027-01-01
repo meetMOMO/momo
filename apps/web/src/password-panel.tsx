@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
-import { post, RequestError, unanswered } from './chat-api';
+import { changePassword, RequestError, unanswered } from './chat-api';
 import { accountCopy } from './account-copy';
 import { Modal, notify } from './overlays';
 import type { UiLanguage } from './i18n';
@@ -19,24 +19,23 @@ export function PasswordPanel({
   const text = accountCopy[language].password;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<keyof typeof text.errors>();
-  // An earlier try got no clear answer. When it did go through, the password it replaced is wrong now (MOMO-US-509).
-  const unsure = useRef(false);
+  const lost = useRef(new Set<string>()).current;
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
     const data = new FormData(event.currentTarget);
-    const [current, next, again] = ['current', 'next', 'again'].map(name => String(data.get(name) ?? ''));
-    if (next !== again) return setError('mismatch');
+    const field = (name: string) => String(data.get(name) ?? '');
+    const next = field('next');
+    if (next !== field('again')) return setError('mismatch');
     setBusy(true);
     setError(undefined);
     try {
-      await post('/password', { current, next });
+      await changePassword(lost, next, field('current'));
       close();
       notify.done(text.done);
     } catch (e) {
       if (e instanceof RequestError && e.status === 401) return expire();
-      if (unanswered(e)) unsure.current = true;
-      if (unanswered(e) || (unsure.current && e instanceof RequestError && e.status === 403)) setError('unsure');
+      if (unanswered(e)) setError('unsure');
       else if (e instanceof RequestError && e.status === 403) setError('wrong');
       else if (e instanceof RequestError && e.status === 400) setError('invalid');
       else if (e instanceof RequestError && e.status === 429) setError('limited');

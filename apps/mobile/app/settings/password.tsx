@@ -1,5 +1,5 @@
 import { Stack, useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { client } from '../../src/app.ts';
 import { Failure } from '../../src/client.ts';
 import { account } from '../../src/text.ts';
@@ -7,8 +7,8 @@ import { Button, Card, Field, Page, useWork, Words } from '../../src/ui.tsx';
 
 const { password: text } = account;
 const unanswered = ({ code }: Failure) => code === 'offline' || code === 'busy';
-const explain = (failure: Failure, unsure: boolean) =>
-  unanswered(failure) || (unsure && failure.code === 'wrong_password')
+const explain = (failure: Failure) =>
+  unanswered(failure)
     ? text.errors.unsure
     : failure.code === 'wrong_password'
       ? text.errors.wrong
@@ -25,18 +25,28 @@ export default function Password() {
   const [again, setAgain] = useState('');
   const [mismatch, setMismatch] = useState(false);
   const [done, setDone] = useState(false);
-  // An earlier try got no clear answer. When it did go through, the password it replaced is wrong now (MOMO-US-509).
-  const [unsure, setUnsure] = useState(false);
+  // The new ones of earlier tries without a clear answer. One of them may be the password by now, and then the current one
+  // is wrong although nobody mistyped it (MOMO-US-509).
+  const lost = useRef(new Set<string>()).current;
   const { busy, error, run } = useWork();
+  async function change() {
+    let refused: unknown;
+    for (const now of [current, ...[...lost].filter(one => one !== next)])
+      try {
+        return await client.call('POST', '/password', { current: now, next });
+      } catch (error) {
+        if (!(error instanceof Failure)) throw error;
+        if (unanswered(error)) lost.add(next);
+        if (error.code !== 'wrong_password') throw error;
+        refused = error;
+      }
+    throw refused;
+  }
   async function save() {
     setMismatch(next !== again);
     if (next !== again) return;
-    const sent = () =>
-      client.call('POST', '/password', { current, next }).catch(error => {
-        if (error instanceof Failure && unanswered(error)) setUnsure(true);
-        throw error;
-      });
-    if (!(await run(sent))) return;
+    if (!(await run(change))) return;
+    lost.clear();
     for (const clear of [setCurrent, setNext, setAgain]) clear('');
     setDone(true);
   }
@@ -64,7 +74,7 @@ export default function Password() {
           {mismatch ? (
             <Words kind="danger">{text.errors.mismatch}</Words>
           ) : (
-            error && <Words kind="danger">{explain(error, unsure)}</Words>
+            error && <Words kind="danger">{explain(error)}</Words>
           )}
           <Button
             label={busy ? text.saving : text.submit}

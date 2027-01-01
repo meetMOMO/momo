@@ -47,6 +47,20 @@ export async function post<T = void>(path: string, body?: unknown): Promise<T> {
 // Whether that was no clear answer: there is no network, or the server is busy or restarting. It says nothing about the
 // login, and what was asked may have happened all the same.
 export const unanswered = (error: unknown) => !(error instanceof RequestError && error.status < 500);
+// A new password (MOMO-US-509). `lost`: the new ones of earlier tries without a clear answer. One of them may be the
+// password by now, and then `current` is wrong although nobody mistyped it.
+export async function changePassword(lost: Set<string>, next: string, current?: string) {
+  let refused: unknown;
+  for (const now of [current, ...[...lost].filter(one => one !== next)])
+    try {
+      return await post('/password', { current: now, next });
+    } catch (error) {
+      if (unanswered(error)) lost.add(next);
+      if (!(error instanceof RequestError && error.status === 403)) throw error;
+      refused = error;
+    }
+  throw refused;
+}
 // Ends after `ms` or with the page. By hand, because `AbortSignal.any` is missing in browsers this page still has to open
 // in, such as Safari before 17.4.
 export function limit(page: AbortSignal, ms: number) {

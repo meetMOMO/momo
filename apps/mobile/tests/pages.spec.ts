@@ -12,7 +12,7 @@ const phone = vi.hoisted(() => ({
   back: [] as (() => boolean)[],
   language: 'zh',
   state: {} as object,
-  call: (async () => ({})) as (method: string, path: string) => Promise<unknown>,
+  call: (async () => ({})) as (method: string, path: string, body?: unknown) => Promise<unknown>,
   open: (async () => ({})) as () => Promise<unknown>,
   request: (async () => ({})) as () => Promise<unknown>,
   signIn: (async () => {}) as () => Promise<unknown>,
@@ -54,7 +54,7 @@ vi.mock('expo-router/react-navigation', () => ({ useHeaderHeight: () => 0 }));
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageCode: phone.language }] }));
 vi.mock('../src/app.ts', () => ({
   client: {
-    call: (method: string, path: string) => phone.call(method, path),
+    call: (method: string, path: string, body?: unknown) => phone.call(method, path, body),
     open: () => phone.open(),
     request: () => phone.request()
   },
@@ -245,33 +245,52 @@ test('509.5 · 忘了口令：已经改用新口令登录时，这一页不报�
   expect(waysBack()).toEqual(open);
 });
 test.each(['offline', 'busy'])(
-  '509 · 修改口令的答复丢了（%s）：写明口令可能已经改好，再点一次也不说当前口令不对；没丢过时照常说',
+  '509 · 修改口令没有明确答复（%s）：说没能确认；再试时换了新口令也改得成，当前口令真的填错就照常说',
   async code => {
-    const unsure = '没收到答复，口令可能已经改好了。请用刚才填的新口令登录试试，不行再用原来的。';
-    page = show(Password);
-    const said = () => page.all(Words).flatMap(({ props }) => (props.kind === 'danger' ? [props.children] : []));
-    expect(page.all(Words)[0]!.props.children).toContain('恢复码还能用。如果别人可能看到过它，也请换一个恢复码。');
-    for (const { props } of page.all(Field)) props.onChangeText('secret-two');
-    const answer = async (failure?: Failure) => {
-      phone.call = async () => {
-        if (failure) throw failure;
+    // The password the account has, as on the server: the one it has already may be set again.
+    let kept = 'secret-one';
+    let lost: 'after' | 'before' | undefined;
+    phone.call = (async (_method: string, _path: string, { current, next }: { current: string; next: string }) => {
+      const why = lost;
+      lost = undefined;
+      if (why === 'before') throw new Failure(code, true);
+      if (kept !== current && kept !== next) throw new Failure('wrong_password', false);
+      kept = next;
+      if (why === 'after') throw new Failure(code, true);
+    }) as typeof phone.call;
+    const unsure = '没能确认口令改好没有。请检查连接，内容不用改，再试一次。确认以前先别退出登录，新旧口令都留着。';
+    const done = '口令已修改，其他窗口的登录已失效。';
+    const open = () => {
+      page = show(Password);
+      const said = () => page.all(Words).flatMap(({ props }) => (props.kind === 'danger' ? [props.children] : []));
+      const save = async (current: string, next: string) => {
+        const [now, ...fresh] = page.all(Field);
+        now!.props.onChangeText(current);
+        for (const { props } of fresh) props.onChangeText(next);
+        page.all(Button)[0]!.props.onPress();
+        await vi.advanceTimersByTimeAsync(0);
+        return page.all(Words).some(({ props }) => props.children === done) ? 'done' : said();
       };
-      page.all(Button)[0]!.props.onPress();
-      await vi.advanceTimersByTimeAsync(0);
+      return save;
     };
-    await answer(new Failure('wrong_password', false));
-    expect(said()).toEqual(['当前口令不对。']);
-    await answer(new Failure('too_many', true));
-    expect(said()).toEqual(['尝试次数过多，请稍后再试。']);
-    await answer(new Failure('wrong_password', false));
-    expect(said()).toEqual(['当前口令不对。']);
-    await answer(new Failure(code, true));
-    expect(said()).toEqual([unsure]);
-    await answer(new Failure('wrong_password', false));
-    expect(said()).toEqual([unsure]);
-    await answer();
-    expect(said()).toEqual([]);
-    expect(page.all(Words).map(({ props }) => props.children)).toContain('口令已修改，其他窗口的登录已失效。');
+    let save = open();
+    expect(page.all(Words)[0]!.props.children).toContain('恢复码还能用。如果别人可能看到过它，也请换一个恢复码。');
+    // Nothing was done, and then it is simply the wrong one.
+    lost = 'before';
+    expect(await save('secret-one', 'secret-two')).toEqual([unsure]);
+    expect(await save('not-the-one', 'secret-two')).toEqual(['当前口令不对。']);
+    expect(await save('not-the-one', 'secret-three')).toEqual(['当前口令不对。']);
+    // Done, but nobody heard of it. The same again settles it.
+    lost = 'after';
+    expect(await save('secret-one', 'secret-two')).toEqual([unsure]);
+    expect(await save('secret-one', 'secret-two')).toBe('done');
+    expect(kept).toBe('secret-two');
+    // And so does another one.
+    save = open();
+    lost = 'after';
+    expect(await save('secret-two', 'secret-four')).toEqual([unsure]);
+    expect(await save('secret-two', 'secret-five')).toBe('done');
+    expect(kept).toBe('secret-five');
   }
 );
 test('509.6 · 登录后没能显示恢复码：写明，并能去「换一个恢复码」；账号读到以前不出现', () => {

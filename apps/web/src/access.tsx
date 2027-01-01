@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { signupNoticeVersion, type NoticeState, type RecoveryCode } from '@meetmomo/momo-contract';
 import { accessCopy, signupCopy, watchNotice } from '@meetmomo/momo-wording';
 import { accountCopy } from './account-copy';
-import { keepAsking, post, RequestError, unanswered } from './chat-api';
+import { changePassword, keepAsking, post, RequestError, unanswered } from './chat-api';
 import { Modal } from './overlays';
 import { protectionCopy } from './protection-copy';
 import { serverBuild } from './server-build';
@@ -169,8 +169,7 @@ export function NewPasswordForm({
   const { submit: label, saving, errors } = accountCopy[language].password;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<PasswordError>();
-  // The one that got no clear answer. It may be set all the same.
-  const unsure = useRef<string>(undefined);
+  const lost = useRef(new Set<string>()).current;
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const [next, again] = passwords(event.currentTarget);
@@ -178,14 +177,11 @@ export function NewPasswordForm({
     setBusy(true);
     setError(undefined);
     try {
-      await post('/password', { next });
+      await changePassword(lost, next);
       done();
     } catch (failure) {
       const status = failure instanceof RequestError ? failure.status : 0;
       if (status === 401) return expire();
-      // There is no temporary password any more, so it was set.
-      if (status === 403 && unsure.current === next) return done();
-      if (unanswered(failure)) unsure.current = next;
       setError(status === 400 ? 'invalid' : status === 429 ? 'limited' : 'unavailable');
       setBusy(false);
     }

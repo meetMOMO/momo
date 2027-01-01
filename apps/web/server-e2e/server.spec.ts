@@ -486,23 +486,19 @@ test('509.5 · 答复丢了以后工作人员又发了临时口令：先设新�
   await submit.click();
   await expect(page.getByRole('heading', { name: '请先设一个新口令' })).toBeVisible();
   expect(state.codeRequests).toEqual([]);
-  // This answer gets lost too. Then the password is set, and there is none to set any more.
-  await page.getByLabel('新口令（至少 8 位）').fill('one-more-password');
-  await page.getByLabel('再输一次新口令').fill('one-more-password');
-  const save = page.getByRole('button', { name: '修改口令' });
-  const sent = () => state.requests.filter(request => request === 'POST /api/local/password').length;
-  await save.click();
+  // This answer gets lost too. Then the password is set, and a temporary one is not there to be replaced any more.
+  const fill = async (next: string) => {
+    await page.getByLabel('新口令（至少 8 位）').fill(next);
+    await page.getByLabel('再输一次新口令').fill(next);
+    await page.getByRole('button', { name: '修改口令' }).click();
+  };
+  await fill('one-more-password');
   await expect(alert(page)).toHaveText('暂时无法修改，请检查连接后重试。');
-  // Nobody is to believe that another one was set.
-  await page.getByLabel('再输一次新口令').fill('something-else');
-  await page.getByLabel('新口令（至少 8 位）').fill('something-else');
-  await save.click();
-  await expect.poll(sent).toBe(2);
-  await expect(alert(page)).toHaveText('暂时无法修改，请检查连接后重试。');
-  await page.getByLabel('新口令（至少 8 位）').fill('one-more-password');
-  await page.getByLabel('再输一次新口令').fill('one-more-password');
-  await save.click();
+  expect(state.accounts.xiaoyu).toBe('one-more-password');
+  // Whoever takes another one now gets that one.
+  await fill('something-else');
   await expect(page.locator('.onboarding')).toBeVisible();
+  expect(state.accounts.xiaoyu).toBe('something-else');
   await expect(toast(page)).toContainText(used);
 });
 
@@ -518,53 +514,86 @@ test('509.5 · 用新口令登录进来了，但新的恢复码一直没有答�
   expect(state.codeRequests).toHaveLength(2);
 });
 
+// The window for a new password, and what it says went wrong.
+async function passwordPanel(page: Page) {
+  const state = await mockServer(page);
+  state.onboarding = 'done';
+  state.accounts = { xiaoyu: 'sample-password' };
+  await signIn(page);
+  await page.getByRole('button', { name: '修改口令' }).click();
+  const panel = page.getByRole('dialog', { name: '修改口令' });
+  const fill = async (current: string, next: string) => {
+    await panel.getByLabel('当前口令').fill(current);
+    await panel.getByLabel('新口令（至少 8 位）').fill(next);
+    await panel.getByLabel('再输一次新口令').fill(next);
+    await panel.getByRole('button', { name: '修改口令' }).click();
+  };
+  return { state, panel, fill, said: panel.getByRole('alert') };
+}
+const unsurePassword = '没能确认口令改好没有。请检查连接，内容不用改，再试一次。确认以前先别退出登录，新旧口令都留着。';
+
 for (const way of ['断了', '一直不来，也不报错'])
-  test(`509 · 修改口令其实改好了，答复${way}：写明口令可能已经改好，再点一次也不说当前口令不对；新口令登得进去`, async ({
-    page
-  }) => {
-    const unsure = '没收到答复，口令可能已经改好了。请用刚才填的新口令登录试试，不行再用原来的。';
+  test(`509 · 修改口令其实改好了，答复${way}：说没能确认，内容不改再点一次就成了，新口令登得进去`, async ({ page }) => {
     await page.clock.install({ time: '2027-01-01T00:00:00Z' });
-    const state = await mockServer(page);
-    state.onboarding = 'done';
-    state.accounts = { xiaoyu: 'sample-password' };
-    await signIn(page);
-    await page.getByRole('button', { name: '修改口令' }).click();
-    const panel = page.getByRole('dialog', { name: '修改口令' });
+    const { state, panel, fill, said } = await passwordPanel(page);
     await expect(panel).toContainText('恢复码还能用。如果别人可能看到过它，也请换一个恢复码。');
-    const fill = async (current: string) => {
-      await panel.getByLabel('当前口令').fill(current);
-      await panel.getByLabel('新口令（至少 8 位）').fill('another-password');
-      await panel.getByLabel('再输一次新口令').fill('another-password');
-      await panel.getByRole('button', { name: '修改口令' }).click();
-    };
-    // Without a lost answer it is simply the wrong one.
-    await fill('not-the-password');
-    await expect(panel.getByRole('alert')).toHaveText('当前口令不对。');
     if (way === '断了') {
       state.lost = ['POST /password'];
-      await fill('sample-password');
+      await fill('sample-password', 'another-password');
     } else {
       // Done as asked, and then nothing comes back.
       await page.route('**/api/local/password', () => {}, { times: 1 });
-      await fill('sample-password');
+      await fill('sample-password', 'another-password');
       await expect(panel.getByRole('button', { name: '正在修改…' })).toBeDisabled();
       state.accounts = { xiaoyu: 'another-password' };
       await page.clock.fastForward(20_000);
     }
-    await expect(panel.getByRole('alert')).toHaveText(unsure);
-    const sent = () => state.requests.filter(request => request === 'POST /api/local/password').length;
-    const before = sent();
+    await expect(said).toHaveText(unsurePassword);
     await panel.getByRole('button', { name: '修改口令' }).click();
-    await expect.poll(sent).toBe(before + 1);
-    await expect(panel.getByRole('alert')).toHaveText(unsure);
+    await expect(panel).toHaveCount(0);
+    await expect(toast(page)).toContainText('口令已修改');
 
-    await page.keyboard.press('Escape');
     await page.getByRole('button', { name: /^退出 / }).click();
     await page.getByLabel('账号', { exact: true }).fill('xiaoyu');
     await page.getByLabel('口令', { exact: true }).fill('another-password');
     await page.getByRole('button', { name: '登录', exact: true }).click();
     await expect(page.getByRole('button', { name: '退出 xiaoyu' })).toBeVisible();
     expect(state.unexpected).toEqual([]);
+  });
+
+test('509 · 修改口令的答复丢了，再试时换了一个新口令：改成后来填的那个，不会留下两个都不对的口令', async ({ page }) => {
+  const { state, panel, fill, said } = await passwordPanel(page);
+  state.lost = ['POST /password'];
+  await fill('sample-password', 'first-new-password');
+  await expect(said).toHaveText(unsurePassword);
+  expect(state.accounts.xiaoyu).toBe('first-new-password');
+  await fill('sample-password', 'second-new-password');
+  await expect(panel).toHaveCount(0);
+  await expect(toast(page)).toContainText('口令已修改');
+  expect(state.accounts.xiaoyu).toBe('second-new-password');
+});
+
+for (const [why, answer] of [
+  ['没有网络', undefined],
+  ['服务器忙', { status: 503, json: { error: 'unavailable' } }]
+] as const)
+  test(`509 · 修改口令时${why}，什么都没改：说没能确认；之后当前口令填错，照常说不对，填对就改好`, async ({ page }) => {
+    const { state, panel, fill, said } = await passwordPanel(page);
+    await page.route(
+      '**/api/local/password',
+      route => (answer ? route.fulfill(answer) : route.abort('internetdisconnected')),
+      { times: 1 }
+    );
+    await fill('sample-password', 'another-password');
+    await expect(said).toHaveText(unsurePassword);
+    await fill('not-the-password', 'another-password');
+    await expect(said).toHaveText('当前口令不对。');
+    await fill('not-the-password', 'third-password');
+    await expect(said).toHaveText('当前口令不对。');
+    expect(state.accounts.xiaoyu).toBe('sample-password');
+    await fill('sample-password', 'another-password');
+    await expect(panel).toHaveCount(0);
+    expect(state.accounts.xiaoyu).toBe('another-password');
   });
 
 test('509.6 · 注册后恢复码的答复丢了：用刚设的口令再要一次，换成新的并显示', async ({ page }) => {
@@ -626,6 +655,20 @@ test('502 · 用临时口令登录，先设新口令才进得去，刷新页面�
   await expect(page.getByRole('heading', { name: '请先设一个新口令' })).toBeVisible();
   await page.getByLabel('新口令（至少 8 位）').fill('another-password');
   await page.getByLabel('再输一次新口令').fill('another-password');
+  await page.getByRole('button', { name: '修改口令' }).click();
+  await expect(page.locator('.onboarding')).toBeVisible();
+  expect(state.unexpected).toEqual([]);
+});
+
+test('502 · 换掉临时口令时答复丢了：内容不改再点一次就进得去', async ({ page }) => {
+  const state = await mockServer(page);
+  state.temporary = true;
+  state.lost = ['POST /password'];
+  await signIn(page);
+  await page.getByLabel('新口令（至少 8 位）').fill('another-password');
+  await page.getByLabel('再输一次新口令').fill('another-password');
+  await page.getByRole('button', { name: '修改口令' }).click();
+  await expect(alert(page)).toHaveText('暂时无法修改，请检查连接后重试。');
   await page.getByRole('button', { name: '修改口令' }).click();
   await expect(page.locator('.onboarding')).toBeVisible();
   expect(state.unexpected).toEqual([]);

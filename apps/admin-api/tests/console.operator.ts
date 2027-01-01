@@ -303,6 +303,9 @@ test('502.4、502.5、508.1 · 临时口令只能用一次，先设新口令；�
   assert.equal((await page()('/login', { body: { user: someone.name, password: body.password } })).status, 401);
   assert.equal((await restricted('/password', { body: { next: body.password } })).status, 400);
   assert.equal((await restricted('/password', { body: { next: 'my-new-password' } })).status, 204);
+  // The same again when the answer got lost. Another one takes the password there is now (MOMO-US-509).
+  assert.equal((await restricted('/password', { body: { next: 'my-new-password' } })).status, 204);
+  assert.equal((await restricted('/password', { body: { next: 'another-password' } })).status, 403);
   assert.equal((await restricted('/conversations')).status, 200);
   assert.equal((await page()('/login', { body: { user: someone.name, password: 'my-new-password' } })).status, 200);
   const text = JSON.stringify(await rows(sql`select * from admin.audit where target=${someone.id}`));

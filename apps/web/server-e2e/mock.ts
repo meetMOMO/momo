@@ -148,13 +148,15 @@ export async function mockServer(page: Page) {
       if (state.temporary) {
         if (call !== 'POST /password') return json({ error: 'new_password_needed' }, 403);
         state.temporary = false;
+        state.accounts[user.replace('local:', '')] = request.postDataJSON().next;
         return lost >= 0 ? json({}) : route.fulfill({ status: 204 });
       }
-      // Any other password is changed with the current one.
+      // Any other password is changed with the current one. The one it has already may be set again.
       if (call === 'POST /password') {
         const { current, next } = request.postDataJSON();
         const name = user.replace('local:', '');
-        if (!current || (state.accounts[name] ?? current) !== current) return json({ error: 'unavailable' }, 403);
+        if (![current, next].includes(state.accounts[name] ?? current ?? ''))
+          return json({ error: 'unavailable' }, 403);
         state.accounts[name] = next;
         return lost >= 0 ? json({}) : route.fulfill({ status: 204 });
       }
