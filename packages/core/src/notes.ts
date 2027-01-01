@@ -620,20 +620,38 @@ const seldom =
   '(?:还|都|也|只|就|总是?|老是|一直|经常|依稀|隐约|好像|似乎|明明|仍然|从来|永远|居然|竟然|已经|不|没|未|唔|太|完全|早就|真的|现在|谁|会|能|每天|成日){0,5}';
 const remembering = new RegExp(
   `(?:(?<![帮让叫替给跟醒])我们?|${someone})${seldom}记得|记得很?清` +
-    `|${someone}[^,，。！!？?\\n你您]{0,12}(?:说|叮嘱|嘱咐|提醒|让|叫|催)(?:我们?)?(?:记得|别忘)` +
     // Care for the other one, and that is the whole message: “记得吃饭”. “记得吃药” may be meant as a reminder.
     `|^\\s*(?:你|您)?(?:自己)?(?:也|要|一定|千万){0,2}记得(?:要|也|先|多|每天|按时|好好|早点|早些){0,2}(?:吃|喝|睡|休息|带|穿|关|锁|洗|锻炼|照顾|保暖)[^,，。！!？?\\n我咱你您药\\d]{0,6}[。！!~～\\s]*$` +
     "|\\b(?:i|we|he|she|they)(?: (?:still|always|never|only|just|really|even|barely|hardly|vaguely|will|would|can|could|do|did|can['’]?t|cannot|(?:do|did|could|would|wo)n['’]?t)){0,3} remember\\b" +
     '|^\\s*remember when\\b(?! my\\b)',
   'gi'
 );
-// A record somebody has or makes: 聊天记录, “我负责做记录”. “记录一下” and “帮我做个记录” ask for one.
-const aRecord = /(?<!^|[\s,，。！!？?想要来再先]|[帮请你替给][^,，。！!？?\n]{0,6})记录(?!一?下|[:：\s]|我)/g;
+const told = new RegExp(
+  `${someone}[^,，。！!？?\\n你您]{0,12}(?:说|叮嘱|嘱咐|提醒|让|叫|催)(?:我们?)?(?:记得|别忘)`,
+  'g'
+);
+// “我妈说记得交水费，你提醒我” passes it on to Momo.
+const passedOn =
+  /[你您][^,，。！!？?\n]{0,4}提醒|[,，。！!？?\s](?:那|请|麻烦|到时候?|明天|今晚|晚上|早上|再){0,3}提醒我|别让我忘/;
+// A record there is already, or one somebody else makes: 聊天记录, “我负责做记录”, “打破了自己的记录”. One that is to be made is
+// asked for: “做个记录，我今天体重60”, “把这个写进记录”, “你都记录下来”.
+const aRecord = new RegExp(
+  '(?:(?<!^|[\\s,，。！!？?想要来再先做个份笔进到都也就]|[帮请你替给][^,，。！!？?\\n]{0,6})' +
+    `|(?<![帮请你替给][^,，。！!？?\\n]{0,6})(?:(?:破|刷新|创下?)了?[^,，。！!？?\\n]{0,8}|负责[^,，。！!？?\\n]{0,6}|${someone}[^,，。！!？?\\n你您]{0,8}` +
+    '|我们?(?:每[天晚次周]|一直|平时|最近|以前|从来|都|会|在|有|没|不|也){1,4}(?:做|写)?))' +
+    '记录(?!一?下|[:：\\s]|我)',
+  'g'
+);
 // When in doubt it counts as a request: to be told that nothing was kept does less harm than to believe that it was.
-export const mentionsKeeping = (input: string) =>
-  /记(?:住|下|着|得|好|录|上|牢|到|低|一|个|[\s:：])|[寄计]一下|留个?底|存一下|别忘|\b(?:rem(?:em)?ber|notes?|jot|save|keep|store|write (?:this|that|it) down|do(?:n['’]?t| not) forget)\b/i.test(
-    simplified(input).replace(recalling, ' ').replace(remembering, ' ').replace(aRecord, ' ')
+export function mentionsKeeping(input: string) {
+  const text = simplified(input);
+  return /记(?:住|下|着|得|好|录|上|牢|到|低|一|个|[\s:：])|[寄计]一下|留个?底|存一下|别忘|\b(?:rem(?:em)?ber|notes?|jot|save|keep|store|write (?:this|that|it) down|do(?:n['’]?t| not) forget)\b/i.test(
+    (passedOn.test(text) ? text : text.replace(told, ' '))
+      .replace(recalling, ' ')
+      .replace(remembering, ' ')
+      .replace(aRecord, ' ')
   );
+}
 
 // ── “帮我记住这个” ─────────────────────────────────────────────────────────────────────────────────────────────
 // The separate things in the message before. One is kept. More than one is asked about. None is said so.
