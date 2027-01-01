@@ -55,7 +55,8 @@ vi.mock('react-native', () => {
     Linking: { openURL: async (address: string) => void phone.opened.push(address) },
     Platform: { OS: 'ios' },
     StyleSheet: { create: (styles: object) => styles },
-    useColorScheme: () => 'light'
+    useColorScheme: () => 'light',
+    useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 })
   };
 });
 vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));

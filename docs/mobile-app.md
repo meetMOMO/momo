@@ -25,7 +25,15 @@ gh workflow run mobile.yml --ref <分支> -f simulator=true
 gh run download <运行编号> -n momo-simulator
 ```
 
-解开以后把「Momo 开发版」拖进模拟器。
+解开以后把「Momo 开发版」拖进模拟器。以后只改了页面就不用再编：在 `apps/mobile` 里把页面代码打包成 `main.jsbundle`，换掉 App 里的同名文件，重新签名再装一次。
+
+```bash
+MOMO_APP_WATCH=0 pnpm exec expo export:embed --platform ios --dev false --entry-file node_modules/expo-router/entry.js --bundle-output <Momo.app 的位置>/main.jsbundle
+codesign --force --sign - --preserve-metadata=entitlements,identifier <Momo.app 的位置>
+xcrun simctl install booted <Momo.app 的位置>
+```
+
+改了原生模块、图标或 `app.config.ts`，还是要重新编。
 
 ## 构建要发出去的版本
 
