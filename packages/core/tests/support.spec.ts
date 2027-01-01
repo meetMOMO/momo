@@ -3,6 +3,7 @@ import {
   asksForHelpline,
   faultNotice,
   helpLine,
+  helplineAnswer,
   otherSupport,
   support,
   withCheckedLine,
@@ -76,7 +77,17 @@ test('002 · 问求助热线或心情不好能打什么电话，认得出来', (
     'suicide hotline number',
     'What’s the crisis line number?',
     'Do you know a helpline I can call?',
-    'who can i call when i feel really low'
+    'who can i call when i feel really low',
+    // Other words and another order.
+    '有没有那种可以打的心理热线，号码给我一个吧',
+    '我想找个专业的人聊聊 有电话可以打吗',
+    '最近心里堵得慌，想打个电话给专业的人说说，该打哪个号码？',
+    '老伴走了以后心里闷，有没有给老年人打的谈心电话',
+    '想找个咨询师打电话聊，号码有吗',
+    '有冇情緒支援熱線可以打呀？',
+    '請問有沒有心理諮詢的專線？',
+    'Is there a number I can call to talk to a counselor?',
+    'I’d like to talk to a professional about my anxiety. Who do I call?'
   ])
     expect(asksForHelpline(text), text).toBe(true);
 });
@@ -109,6 +120,31 @@ test('002 · 别家的热线、热线上的工作、不想打或打过没用，�
     expect(asksForHelpline(text), text).toBe(false);
 });
 
+test('002 · 说没有人可以打电话、转述别人的话、想念走了的人，都不是在问热线', () => {
+  for (const text of [
+    '难过的时候连个能打的电话都没有',
+    '孤独的时候，连个可以打的电话都没有',
+    '翻遍通讯录，没有一个可以打的电话，好难过',
+    '要是天堂有电话可以打就好了，我好难过',
+    '天堂有没有电话可以打，我好难受，我想我妈',
+    '难过的时候能打的电话只剩你了',
+    '我难过的时候可以打什么电话？以前都是打给他',
+    '压力好大，今天还有两百个电话可以打',
+    '他喝多了难受，非要打什么电话',
+    '心情不好，不知道打什么电话，也不知道找谁',
+    '她情绪不好，我说你打什么电话呢，她就摔门走了',
+    '我老公说你找心理热线去吧，我心都凉了',
+    '我跟我妈说我难过，她说你可以找心理热线，我当时就哭了',
+    '我们学校有心理热线的嘛，就是没人信',
+    '我需要的不是心理热线，是一个拥抱',
+    'she was the one who i call when i’m sad, and now she’s gone',
+    'she is who i call when i feel lonely',
+    'Mom died. Who can I call when I’m sad now?',
+    'my friend told me to find a crisis line, like she wanted rid of me'
+  ])
+    expect(asksForHelpline(text), text).toBe(false);
+});
+
 test('002 · 草稿编了热线号码，换成核对过的那个，没有核对过的就不写号码', () => {
   const help = helpLine('CN', 'zh-CN', line);
   const say = (draft: string, input = '我好难受', sentence = help) => withCheckedLine('zh-CN', input, draft, sentence);
@@ -129,6 +165,52 @@ test('002 · 草稿编了热线号码，换成核对过的那个，没有核对�
   expect(say('通知：学校心理热线 010-5550-0100。', '帮我写个通知，心理热线 010-5550-0100')).toContain('010-5550-0100');
 });
 
+test('002 · 没写「热线」、用繁体字或分行列出来的号码也换掉', () => {
+  const help = helpLine('CN', 'zh-CN', line);
+  const say = (draft: string, input = '最近好辛苦') => withCheckedLine('zh-CN', input, draft, help);
+  for (const draft of [
+    '可以试试北京心理危机干预中心：010-5550-0100。',
+    '可以打 12356 这条热线。',
+    '可以打撒瑪利亞防止自殺會熱線 5550 0100，24 小時有人聽。',
+    '你可以撥打安心專線 1999，或是生命線 1888。',
+    '可以打这些心理热线：\n1. 北京 010-5550-0100\n2. 上海：021-5550-0100'
+  ])
+    expect(say(draft), draft).toBe(help);
+  // Whoever asked for somebody trained to listen gets no number that nobody checked, whatever the draft calls it.
+  expect(say('可以打 400-555-0100，他们会听你说。', '想打个电话给专业的人说说')).toBe(help);
+  expect(withCheckedLine('en', 'I feel low', 'You can text HOME to 555555, the crisis line.', 'Help.')).toBe('Help.');
+});
+
+test('002 · 市民、消费、法律和航空公司的号码照发，平常的话不会变成求助信息', () => {
+  const help = helpLine('CN', 'zh-CN', line);
+  for (const [input, draft] of [
+    ['楼上漏水，物业不管，我该找谁', '可以先拍照留证据，再打 12345 市民热线反映。今晚先拿盆接着。'],
+    ['网购买到假货，商家不退钱', '气人。你可以打 12315 消费者投诉热线，也可以先在平台上申请退款。'],
+    ['老板拖欠我三个月工资，我好难受', '这太过分了。可以打 12333 劳动保障热线问清楚怎么投诉。'],
+    ['想问问离婚要准备什么材料', '可以打 12348 法律援助热线问问，是免费的。'],
+    ['我老公打我', '现在危险就打 110，也可以打妇联热线 12338。'],
+    ['快递没到', '可以打他们的热线 400-555-0100。'],
+    ['想做心理咨询', '心理咨询一般一次 50 分钟，300 - 800 元一次。'],
+    ['心理热线是什么时候有的', '心理热线 1953 年就有了。']
+  ] as const)
+    expect(withCheckedLine('zh-CN', input, draft, help), draft).toBe(draft);
+  const flight = 'Ugh. You can call the airline hotline at 1-800-555-0100 and ask for a rebooking.';
+  expect(withCheckedLine('en', 'my flight got cancelled', flight, 'Help.')).toBe(flight);
+});
+
+test('002 · 没有核对过的号码时，问的人先听到没有，再听到可以找谁', () => {
+  expect(helplineAnswer('zh-CN', helpLine('CN'))).toBe(`我这里没有核对过的热线号码。${helpLine('CN')}`);
+  expect(helplineAnswer('en', helpLine('SG', 'en'))).toMatch(
+    /^I don’t have a checked helpline number to give you\. If /
+  );
+  expect(helplineAnswer('zh-CN', helpLine('CN', 'zh-CN', line))).toBe(helpLine('CN', 'zh-CN', line));
+  expect(withCheckedLine('zh-CN', '想打个电话给心理医生', '可以打 400-555-0100。', helpLine('CN'))).toBe(
+    helplineAnswer('zh-CN', helpLine('CN'))
+  );
+  // Nobody asked for a number.
+  expect(withCheckedLine('zh-CN', '今天好累', '可以打心理热线 400-555-0100。', helpLine('CN'))).toBe(helpLine('CN'));
+});
+
 test('002 · 问热线和查号码的规则，很长的重复也很快', () => {
   const started = performance.now();
   for (const part of [
@@ -141,8 +223,14 @@ test('002 · 问热线和查号码的规则，很长的重复也很快', () => {
     '1',
     '1 ',
     '(',
+    '有没有给',
+    '给我打的',
+    '难受，',
+    '\n',
+    '1. ',
     'is there a ',
-    'number for '
+    'number for ',
+    'call i '
   ])
     for (const end of ['热线', '电话', 'x', ' hotline']) {
       for (const length of [120, 2000])

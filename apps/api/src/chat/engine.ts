@@ -67,6 +67,7 @@ import {
   habitRequest,
   hearsOut,
   helpLine,
+  helplineAnswer,
   inDistress,
   invitesQuestion,
   leaveReply,
@@ -1055,7 +1056,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
   if (asksForHelpline(t.input))
     return {
       kind: 'normal',
-      text: help,
+      text: helplineAnswer(language, help),
       update: {
         version: relation.version,
         agentVersion: relation.agent_version,

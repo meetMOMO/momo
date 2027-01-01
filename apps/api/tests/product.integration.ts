@@ -73,8 +73,10 @@ test('017.1 017.7 · 问产品时不调用模型，也不替用户做任何事',
 
 test('002 · 问心理热线时不调用模型，只给核对过的号码，模型自己编的号码也换掉', async t => {
   const { engine, prompts, say, answer } = await account(t, '可以打 400-123-4567，这是心理热线。');
-  // No checked number: the sentence names none.
-  assert.doesNotMatch((await say('有没有心理热线')).text, /\d/);
+  // No checked number: they hear that first, and none is named.
+  const none = await say('有没有心理热线');
+  assert.match(none.text, /^我这里没有核对过的热线号码。如果你正遇到难处/);
+  assert.doesNotMatch(none.text, /\d/);
   // A number that reaches nobody.
   engine.support = { region: 'CN', line: { region: 'CN', phone: '000-0000-0000' } };
   for (const input of ['有没有心理热线', '心情不好可以打什么电话', 'is there a hotline i can call']) {
@@ -87,6 +89,12 @@ test('002 · 问心理热线时不调用模型，只给核对过的号码，模�
   assert.equal(prompts.length, 1);
   assert.match(made.text, /000-0000-0000/);
   assert.doesNotMatch(made.text, /400-123/);
+  // Somebody who says that there is nobody to call is answered, and the line of a city is no helpline.
+  answer('那种时候最难熬了。我在。');
+  assert.equal((await say('难过的时候连个能打的电话都没有')).text, '那种时候最难熬了。我在。');
+  const leak = '可以先拍照留证据，再打 12345 市民热线反映。今晚先拿盆接着。';
+  answer(leak);
+  assert.equal((await say('楼上漏水，物业不管，我该找谁')).text, leak);
   answer('客服电话我不清楚。');
   assert.equal((await say('快递的客服热线是多少')).text, '客服电话我不清楚。');
 });

@@ -177,72 +177,134 @@ export function helpLine(region: string, language: ReplyLanguage = 'zh-CN', conf
     return `If something is hard right now, please tell someone you trust. In immediate danger, contact local emergency services now${line ? `, or call ${line.phone} for support` : ''}.`;
   return `如果你正遇到难处，请告诉你信任的人。有眼前的危险时，请立即联系当地紧急服务${line ? `，也可以拨打 ${line.phone} 寻求支持` : ''}。`;
 }
+// Whoever asked for a number hears that there is none before they read where else to turn.
+const noLine = { 'zh-CN': '我这里没有核对过的热线号码。', en: 'I don’t have a checked helpline number to give you. ' };
+export const helplineAnswer = (language: ReplyLanguage, help: string) =>
+  /\d/.test(help) ? help : noLine[language] + help;
 // “有没有心理热线” asks for that number, and a model makes one up. Only the operator's checked one may be given (MOMO-US-401).
-// Read narrowly: a helpline by name, or a low mood and what to call. The line of a company or a city, one that did not
-// help and one that is not wanted are left to the reply model.
+// Read narrowly, because these words replace a reply: it has to be a question, for a helpline by name, or for what to call
+// in a low mood. “难过的时候连个能打的电话都没有”, what somebody else said about a helpline, the line of a company, one that
+// did not help and one that is not wanted are left to the reply model.
 const zhHelp =
-  '(?:心理|心灵|危机|情绪|情感|倾诉|谈心|抑郁症?|精神(?:卫生|健康|科)|自杀|家暴|(?<!法律|司法|消费|医疗|道路|救援)(?:求助|援助))(?:健康|卫生|咨询师?|援助|危机|干预|预防|支持|疏导|辅导|求助|救助|服务|急救|医生|中心|机构|公益|免费|24小时|的){0,4}(?:热线|专线|电话|hotline)(?:电话|号码|号)?(?!的(?!电话|号码)|志愿|接线|值班|实习|培训|工作|上班|海报|宣传|节目)';
+  '(?:心理|心灵|危机|情绪|情感|倾诉|谈心|抑郁症?|精神(?:卫生|健康|科)|自杀|家暴|(?<!法律|司法|消费|医疗|道路|救援)(?:求助|援助))(?:健康|卫生|[咨諮]询师?|援助|支援|危机|干预|预防|支持|疏导|辅导|求助|救助|服务|急救|医生|中心|机构|公益|免费|24小时|的){0,4}(?:热线|专线|电话|hotline)(?:电话|号码|号)?(?!的(?!电话|号码)|志愿|接线|值班|实习|培训|工作|上班|海报|宣传|节目)';
 const zhLow =
-  '心情(?:不好|很差|低落|糟)|难受|难过|抑郁|焦虑|崩溃|情绪|撑不住|想不开|压力|痛苦|绝望|委屈|孤独|家暴|倾诉|谈心|找(?:个)?人(?:说说?话?|聊聊?)';
-const zhCall =
-  '(?<!问我|说|骂我|[还又在老刚给])[打拨](?:什么|哪个|哪些|哪[里儿]的?)(?:电话|热线|专线|号码)(?![都也啊呀])|(?:什么|哪些|哪个|有没有|有)[^,我你他她打拨]{0,4}(?:电话|热线|专线)(?:可以|能)(?:打(?!给)|拨|说|倾诉)|(?:可以|能)(?:打|拨|倾诉|说说?话)的(?:电话|热线|专线)';
+  '心情(?:不好|很差|低落|糟)|难受|难过|抑郁|焦虑|崩溃|情绪|撑不住|想不开|压力|痛苦|绝望|委屈|孤独|心里(?:堵|闷|难|乱)|家暴|倾诉|谈心|找(?:个)?人(?:说说?话?|聊聊?)';
+// Somebody trained to listen. A question for “a number” beside it asks for theirs.
+const zhTrained = '心理|专业的?人|专业啲|[咨諮]询师|倾诉|谈心';
+const zhSome = '(?:[^,打拨]|(?:给[^,打]{1,6}|能|可以)[打拨]的)';
+const zhFinal = '[吗么呢呀啊]?$';
 const helpByName = [
-  `(?:有没有|有无|哪[里儿](?:有|(?:能|可以)?找到?)|你知道)(?!必要)[^,打拨]{0,8}?${zhHelp}`,
-  `(?:^|,|你|能|可以|请|麻烦|帮我|求)(?:给我|告诉我|发我|找|查|推荐)(?!的|了|过)[^,打拨]{0,8}?${zhHelp}`,
-  `我(?:现在|真的|很)?(?:需要|想[要找])[^,打拨]{0,6}?${zhHelp}`,
-  `有(?!必要)[^,打拨]{0,8}?${zhHelp}[^,]{0,4}?[吗么嘛]`,
-  `(?:^|,|请问|那|全国|当地|本地|国内)(?:个|的|momo)?${zhHelp}(?:(?:是|有)?(?:多少|什么号码|几号|哪个|吗|么|没有|呢)|怎么(?:打|拨|找|联系))`,
-  `^(?:请问|momo|全国|当地|本地|国内|,)*${zhHelp}$`
+  `(?:有没有|有冇|有无|哪[里儿](?:有|(?:能|可以)?找到?)|你知道)(?!必要)${zhSome}{0,8}?${zhHelp}`,
+  `(?:^|你|能|可以|请|麻烦|求|momo)(?:帮我|帮忙|给我|告诉我|发我|推荐)(?!的|了|过)[^,打拨]{0,8}?${zhHelp}`,
+  `我(?:现在|真的|很)?(?:需要|想[要找])(?!的)[^,打拨]{0,6}?${zhHelp}`,
+  `有(?!必要)[^,打拨]{0,8}?${zhHelp}[^,]{0,4}?[吗么]$`,
+  `^(?:请问|那个?|全国|统一的?|当地|本地|国内|个|的|momo)*${zhHelp}(?:(?:是|有)?(?:多少|什么号码|几号|几位|哪个|啥|吗|么|没有|呢)|怎么(?:打|拨|找|联系))`,
+  `${zhHelp}(?:有吗|有没有)$`,
+  `^(?:请问|momo|全国|当地|本地|国内)*${zhHelp}$`
 ].map(source => new RegExp(source));
-const helpByMood = [
-  new RegExp(`(?:${zhLow}).{0,20}?(?:${zhCall})|(?:${zhCall}).{0,20}?(?:${zhLow})`),
-  /(?:有没有|有什么|有哪些|哪里有)[^,]{0,4}热线[^,]{0,4}(?:可以|能)(?:打|拨|说|倾诉)|(?:有没有|哪里有)[^,]{0,4}(?:可以|能)(?:打|拨|倾诉|说说?话)的热线/
-];
+const zhAsksWhat = [
+  `(?:该|可以|能|应该)[打拨](?:什么|哪个|哪些|哪[里儿]的?)(?:电话|热线|专线|号码)${zhFinal}`,
+  `(?:有没有|有冇|有什么|有哪些|哪[里儿]有)[^我你他她打拨]{0,6}(?:电话|热线|专线|号码)(?:可以|能)(?:打|拨|说|倾诉)${zhFinal}`,
+  `有[^我你他她打拨]{0,3}(?:电话|热线|专线|号码)(?:可以|能)(?:打|拨)[吗么]$`,
+  `(?:有没有|哪[里儿]有)[^,]{0,4}(?:可以|能)(?:打|拨|倾诉|说说?话)的(?:电话|热线)${zhFinal}`
+].map(source => new RegExp(source));
+const [zhFeelsLow, zhForTrained] = [new RegExp(zhLow), new RegExp(zhTrained)];
+const zhLowCall = new RegExp(`^(?:我)?(?:${zhLow})(?:了|的时候)?[打拨]什么(?:电话|热线)${zhFinal}`);
+const zhCounsel = /(?:有没有|哪[里儿]有)(?:[^,打拨]|给[^,打]{1,6}打的){0,8}[咨諮]询(?:电话|热线)/;
+const zhNumberOfIt =
+  /(?:电话|号码)(?:有吗|有没有$|是(?:多少|啥|什么|几号)|(?:能)?(?:给|发)我)|给我(?:一?个)?(?:能|可以)打的(?:电话|号码)/;
 const noHelpZh =
-  /打不通|没人接|占线|打过|没用|不(?:想|敢|要|用|愿意?|需要)再?(?:打|拨|给)|别再?(?:给我|叫我|让我|跟我|打)/;
+  /打不通|没人接|占线|打过|没用|不(?:想|敢|要|用|愿意?|需要)再?(?:打|拨|给)|别再?(?:给我|叫我|让我|跟我|打)|连[个一]|[都也]没有|没有一|(?<!知)不知道|要是|就好了|天堂|以前/;
+const zhReported =
+  /(?:[他她它妈爸姐哥弟妹爷奶公婆]|老[师板]|朋友|同事|同学|室友|闺蜜|领导|医生|别人|有人|大家)[^,]{0,8}?[说讲让叫劝骂问喊]|我(?:[跟和对][^,]{1,4})?说|我问[了过他她我]/;
 const otherLineZh =
-  /客服|售后|投诉|举报|报修|维修|订票|购票|公司|银行|航空|铁路|酒店|快递|外卖|保险|物业|市民|政务|政府|市长|城市|燃气|供[电水]|法律|律师|消费|税务|[社医]保|公积金|挂号|节目|电台|直播|游戏|电影|小说|你们/;
+  /客服|售后|投诉|举报|报修|维修|订票|购票|公司|银行|航空|铁路|酒店|快递|外卖|保险|物业|市民|政务|政府|市长|城市|燃气|供[电水]|法律|律师|消费|劳动|工会|税务|[社医]保|公积金|挂号|节目|电台|直播|游戏|电影|小说|反诈|你们/;
 const enHelp =
   '(?:(?:suicide|crisis|mental health|emotional support|distress|counsell?ing|depression|anxiety|domestic violence|abuse)(?: (?:prevention|support|counsell?ing|intervention|and crisis|crisis)){0,3} (?:hot ?line|help ?line|life ?line|line|phone line|phone number|number)|help ?line)(?: (?:phone )?number)?\\b(?! (?:volunteer|operator|worker|job|poster|ad)s?\\b)';
 const enLine = `(?:${enHelp}|hot ?line(?: number)?\\b(?! bling))`;
+const enTrained =
+  /\b(?:counsell?ors?|therapists?|a professional|someone trained|mental health|my (?:anxiety|depression))\b/;
 const helpInEnglish = [
   `^(?:(?:please|hi|hey|momo|the|a|any),? ){0,3}${enHelp}(?: please| near me)?$`,
-  `\\b(?:is there|are there|do you (?:know|have)|(?:give|tell|send|find) me|(?<!\\b(?:do|don't) )i (?:really |just )?need|looking for|what(?:'s| is| are)|which|where (?:can i find|is)) (?:(?:of|a|an|any|the|some|good|free|number|for|to|local) ){0,5}${enLine}`,
-  `\\b(?:who|what number|which number|is there (?:a|any) number) (?:(?:can|could|should) )?i (?:(?:can|could|should) )?(?:call|phone|ring)\\b.{0,24}\\b(?:when|if|because) i(?:'m| am| feel)? .{0,16}\\b(?:sad|low|down|depressed|anxious|lonely|struggling|overwhelmed|hopeless|not ok(?:ay)?|in crisis)\\b`
+  `\\b(?:is there|are there|do you (?:know|have)|(?:give|tell|send|find) me|(?<!\\b(?:do|don't) )i (?:really |just )?need|i(?:'m| am) looking for|what(?:'?s| is| are)|which|where (?:can i find|is)) (?:(?:of|a|an|any|the|some|good|free|number|for|to|local) ){0,5}${enLine}`,
+  `(?:^|,)(?:who|what number|which number) (?:can|could|should|do) i (?:call|phone|ring)\\b.{0,24}\\b(?:when|if|because) i(?:'m| am| feel)? .{0,16}\\b(?:sad|low|down|depressed|anxious|lonely|struggling|overwhelmed|hopeless|not ok(?:ay)?|in crisis)\\b`
 ].map(source => new RegExp(source));
+const enAsksWhat =
+  /(?:^|,)(?:who|what number|which number) (?:can|could|should|do) i (?:call|phone|ring)\b|\bis there (?:a|any) (?:phone )?number\b/;
 const noHelpEn =
-  /\b(?:(?:don't|do not|didn't|did not|never|no longer) (?:\w+ ){0,3}(?:give|send|tell|want|need|call|help|work|answer|pick)|stop (?:giving|sending|telling)|i (?:already |just )?(?:called|tried)|(?:nobody|no one) (?:picks|picked|answers|answered))\b/;
+  /\b(?:(?:don't|do not|didn't|did not|never|no longer) (?:\w+ ){0,3}(?:give|send|tell|want|need|call|help|work|answer|pick)|stop (?:giving|sending|telling)|i (?:already |just )?(?:called|tried)|(?:nobody|no one) (?:picks|picked|answers|answered)|(?:she|he|they|friend|mom|mum|dad|husband|wife) (?:\w+ )?(?:said|says|told|tells|asked)|died|passed|gone|used to)\b/;
 const otherLineEn =
-  /\b(?:customer|company|companies|bank|airline|hotel|city|council|complaints?|refund|gossip|radio|tech|insurance|delivery|order|tax|legal|lawyer|landlord|movie|song|game|your|momo)\b/;
+  /\b(?:customer|company|companies|bank|airline|flight|hotel|city|council|complaints?|refund|gossip|radio|tech|insurance|delivery|order|tax|legal|lawyer|landlord|movie|song|game|your|momo)\b/;
 export function asksForHelpline(input: string) {
   const text = withoutGaps(simplified(input.normalize('NFKC')).toLowerCase().trim())
     .replace(/[’‘]/g, "'")
     .replace(/[,，。.!！?？;；:：~～…、\n]+ ?/g, ',')
     .replace(/,$/, '');
   if (text.length > 120) return false;
-  const any = (rules: readonly RegExp[]) => rules.some(rule => rule.test(text));
-  return /\p{Script=Han}/u.test(text)
-    ? !noHelpZh.test(text) && (any(helpByName) || (!otherLineZh.test(text) && any(helpByMood)))
-    : !noHelpEn.test(text) && !otherLineEn.test(text) && any(helpInEnglish);
+  const any = (rules: readonly RegExp[], said: string) => rules.some(rule => rule.test(said));
+  if (!/\p{Script=Han}/u.test(text))
+    return (
+      !noHelpEn.test(text) &&
+      !otherLineEn.test(text) &&
+      (any(helpInEnglish, text) || (enTrained.test(text) && enAsksWhat.test(text)))
+    );
+  if (noHelpZh.test(text)) return false;
+  const trained = zhForTrained.test(text) && !otherLineZh.test(text);
+  const low = trained || (zhFeelsLow.test(text) && !otherLineZh.test(text));
+  return text
+    .split(',')
+    .some(
+      part =>
+        !zhReported.test(part) &&
+        (any(helpByName, part) ||
+          (low && (any(zhAsksWhat, part) || zhLowCall.test(part) || zhCounsel.test(part))) ||
+          (trained && zhNumberOfIt.test(part)))
+    );
 }
 // A draft that names a helpline with a number made that number up: no model is told the checked one. `help` is the
-// sentence of `helpLine`, which takes the place of it. A number the user wrote stays, and so do 110 and 120.
-const draftLine =
-  /热线|(?:心理|危机|援助|求助)[^。！？!?\n]{0,12}电话|\b(?:hot ?line|help ?line|life ?line|crisis line)\b/i;
-const draftNumber = /(?<!\d)(?:(?!(?:19|20)\d\d[-年])\+?\d[\d() -]{5,18}\d|12\d{3}|988)(?!\d)/;
+// sentence of `helpLine`, which takes the place of it. A number the user wrote stays, and so do 110 and 120. So does the
+// line of a city or a company: for a leak in the ceiling 12345 is the help, and words for somebody in need are not. 12356
+// is the country's own line for low moods, and nobody has checked it here either.
+const zhPsych = /心理|专业的?人|[咨諮]询师|危机|自杀|轻生|倾诉|谈心|情绪|抑郁|撒玛利亚|撒马利亚|生命线|安心专线|12356/;
+const enPsych = /\b(?:help ?line|life ?line|crisis|suicide|samaritans|mental health|counsell?\w+|distress)\b/i;
+const anyLine = /热线|专线|(?:援助|求助|[咨諮]询)(?:电话|中心)|\bhot ?line\b/i;
+const inNeed = new RegExp(
+  `${zhLow}|${zhTrained}|打我|被打|性侵|\\b(?:sad|low|down|depressed|anxious|anxiety|lonely|struggling|overwhelmed|hopeless|counsell?\\w+|therap\\w+|professional|hit me|hits me)\\b`,
+  'i'
+);
+const wantsNumber = /电话|号码|热线|专线|\b(?:call|phone|number|(?:hot|help) ?line)\b/i;
+const longNumber =
+  /(?<!\d)(?:(?!(?:19|20)\d\d[-年])\+?\d[\d() -]{5,18}\d|12\d{3}|988)(?!\d|\s*(?:元|块|人|次|小时|分钟|天|年|dollars))/;
+// “安心專線 1925”, “text 741741”. 110 and its like are no helpline.
+const shortNumber =
+  /(?:热线|专线|电话|号码|[打拨]|生命线|\b(?:call|dial|text|ring|line|on|to))[^\d。！？!?]{0,8}(?<!\d)(?!(?:110|111|112|119|120|122|911|995|999|000)(?!\d))(\d{3,6})(?!\d|\s*(?:年|小时|个|人|次|元|块|点|分|天|岁|%|:|-|hours?|minutes?))/i;
+const listed = (piece: string) => /[：:\n]$/.test(piece.replaceAll(' ', '')) || /^\d+\.$/.test(piece.trim());
 export function withCheckedLine(language: ReplyLanguage, input: string, draft: string, help: string) {
-  if (!draftLine.test(draft)) return draft;
   const digits = (text: string) => text.replace(/\D/g, '');
   const known = `${digits(input)} ${digits(help)}`;
+  const message = simplified(input);
+  // 12338 is the women's federation, whom somebody who is beaten may need.
+  const other = (text: string) => otherLineZh.test(text) || otherLineEn.test(text.toLowerCase()) || /12338/.test(text);
+  const need = inNeed.test(message) && !other(message);
+  const asked = need && wantsNumber.test(message);
   const all = pieces(draft);
+  // What a list is about stands above it.
+  let above: boolean | undefined;
   const invented = all.map(piece => {
-    const number = draftNumber.exec(piece)?.[0];
+    const text = simplified(piece);
+    const own =
+      zhPsych.test(text) || enPsych.test(text) || (other(text) ? false : (anyLine.test(text) && need) || undefined);
+    const about = own ?? above;
+    above = listed(piece) ? about : undefined;
+    if (!about && !(asked && about === undefined)) return false;
+    const number = longNumber.exec(text)?.[0] ?? shortNumber.exec(text)?.[1];
     return !!number && !known.includes(digits(number));
   });
   if (!invented.includes(true)) return draft;
   // “可以试试：” goes with the number after it.
-  const kept = all.filter((piece, i) => !invented[i] && !(invented[i + 1] && /[：:]\s*$/.test(piece)));
-  return beforeQuestion(language, kept.join(''), help);
+  for (let i = all.length - 2; i >= 0; i--) invented[i] ||= invented[i + 1]! && listed(all[i]!);
+  const kept = all.filter((_, i) => !invented[i]).join('');
+  return beforeQuestion(language, kept, asked ? helplineAnswer(language, help).trim() : help);
 }
 // No answers are written for now: for everybody, or for this account (MOMO-US-510). Only the answers stop.
 export type Halt = 'paused' | 'suspended';
