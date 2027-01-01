@@ -1,13 +1,15 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, X509Certificate } from 'node:crypto';
 import { once } from 'node:events';
+import { readFileSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createServer as createSecureServer } from 'node:tls';
 import { signupNoticeVersion } from '@meetmomo/momo-contract';
 import {
   asUser,
@@ -21,7 +23,7 @@ import {
 } from '@meetmomo/momo-database';
 import { captureLog } from '@meetmomo/momo-probe/log';
 import { bailian, bailianAt, json, minimax, minimaxAt, speechKey, speechLab } from '../../api/tests/speech-fixture.ts';
-import { groupSender } from '../dist/notify.js';
+import { groupSender, time } from '../dist/notify.js';
 import { spaceLeft, watcher } from '../dist/watch.js';
 import { group, on, operator, rows, say, site, until as wait } from './harness.ts';
 
@@ -49,7 +51,8 @@ async function lab(t: TestContext, oncall: object = {}) {
     server.close();
     server.closeAllConnections();
   });
-  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const { port } = server.address() as AddressInfo;
+  const base = `http://127.0.0.1:${port}`;
   const evidence = await mkdtemp(join(tmpdir(), 'momo-watch-'));
   t.after(() => rm(evidence, { recursive: true, force: true }));
   const send = groupSender({ kind: 'feishu', url: `${url}/${secret}` });
@@ -61,7 +64,8 @@ async function lab(t: TestContext, oncall: object = {}) {
     if (disk.broken) throw new Error('no such folder');
     return disk.left;
   };
-  const watch = { key, send, origin, evidence, space, timeoutMs: 3000 };
+  // Without https unless a test brings its own page.
+  const watch = { key, send, origin, evidence, space, timeoutMs: 3000, securePort: port };
   const addresses = { chat: `${base}/chat`, worker: `${base}/worker`, web: `${base}/web` };
   const start = () => consoles.map(db => watcher({ db, programs: addresses, ...watch }));
   let running = start();
@@ -1123,6 +1127,74 @@ test('412.10 · 磁盘快满了就通知，腾出地方以后恢复；读不出�
   const [, , , free] = execFileSync('df', ['-Pk', evidence], { encoding: 'utf8' }).split('\n')[1]!.split(/\s+/);
   assert.ok(Math.abs((await spaceLeft([evidence])()) - Number(free) / 2 ** 20) < 2);
   await assert.rejects(spaceLeft([evidence, join(evidence, 'missing')])());
+});
+
+// A certificate nobody trusts, made here each time, so that no key is kept in the repository.
+function certificate(folder: string, days: number) {
+  const files = ['-keyout', 'key.pem', '-out', 'page.pem'];
+  const options = [
+    '-x509',
+    '-newkey',
+    'rsa:2048',
+    '-nodes',
+    '-days',
+    String(days),
+    '-subj',
+    '/CN=momo.example',
+    ...files
+  ];
+  execFileSync('openssl', ['req', ...options], { cwd: folder, stdio: 'pipe' });
+  return { key: readFileSync(join(folder, 'key.pem')), cert: readFileSync(join(folder, 'page.pem')) };
+}
+
+test('412.11 · 网页的证书快到期还没有换上新的就通知，写明几时过期、谁做什么，换好以后恢复；连不上、没有 https、故意关着都不算', async t => {
+  const { at, clean, evidence, restart, texts, until, watch } = await lab(t);
+  const folder = await mkdtemp(join(tmpdir(), 'momo-certificate-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  // 没有 https 的网页，和证书没有关系。
+  await until(5, 0);
+  let names = 0;
+  let sent = 0;
+  // As long as the one for an address: a sixth of it is the last day.
+  const page = createSecureServer(
+    { ...certificate(folder, 6), SNICallback: (_, done) => (names++, done(null)) },
+    socket => socket.on('data', () => sent++).on('error', () => {})
+  ).listen(0, '127.0.0.1');
+  await once(page, 'listening');
+  t.after(() => page.close());
+  watch.securePort = (page.address() as AddressInfo).port;
+  restart();
+  const day = 24 * 60;
+  await until(5 * day - 5, 5 * day - 10);
+  assert.deepEqual(texts(), []);
+
+  // 恢复备份以后故意关着的，不说。
+  await writeFile(join(evidence, 'closed'), '');
+  await until(5 * day + 15, 5 * day + 5);
+  assert.deepEqual(texts(), []);
+  await rm(join(evidence, 'closed'));
+  await until(5 * day + 30, 5 * day + 15.5);
+  assert.equal(texts().length, 1);
+  assert.match(
+    texts()[0]!,
+    /^Momo 故障通知\n- 网页的证书：.+ 过期，续期一直没有成功。过期以后浏览器和手机 App 都打不开。服务器管理员先看 80 端口有没有放行，域名或 IP 是不是指向这台服务器，再用 \.\/momo\.sh logs web 看原因。从 .+ 开始\n在服务器上看：\.\/momo\.sh status$/
+  );
+  // 过期的时间是证书自己写的。
+  const until6 = new Date(new X509Certificate(readFileSync(join(folder, 'page.pem'))).validTo);
+  assert.ok(texts()[0]!.includes(`：${time.format(until6)} 过期`));
+  assert.ok(Math.abs(until6.getTime() - at(6 * day)) < 5 * 60_000);
+
+  // 过期了也还读得到。
+  await until(6 * day + 65, 6 * day + 5);
+  assert.match(texts().at(-1)!, /^Momo 故障提醒，还没有恢复\n- 网页的证书：.+ 已经过期，浏览器和手机 App 都打不开。/);
+  const before = texts().length;
+  page.setSecureContext(certificate(folder, 90));
+  await until(6 * day + 75, 6 * day + 65.5);
+  assert.equal(texts().length, before + 1);
+  assert.match(texts().at(-1)!, /^Momo 恢复通知\n- 网页的证书：恢复了，持续了 1 天/);
+  // 只看一眼证书，不说要找谁，也不发任何内容。
+  assert.deepEqual([names, sent], [0, 0]);
+  clean();
 });
 
 test('412.3 · 备份的问题写明是哪一种，不写存到哪里；关掉每日备份就不再提', async t => {
