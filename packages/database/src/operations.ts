@@ -145,8 +145,8 @@ export function monitor(db: Database, limits = limitsFrom()) {
     intentStats: IntentHealth | undefined,
     latency: string[] = [],
     latencyStats: LatencyHealth | undefined;
-  // Each query has its own time, set before it runs. One that fails ends the round, and the next round goes on with the
-  // others instead of failing at the same place for ever.
+  // Each query has its own time, set before it runs. One that fails is written down, and neither the others nor the jobs
+  // that come after this wait for it. If the database is gone, the jobs notice by themselves.
   const due: Record<string, number> = {};
   const every = async (ms: number, query: string, work: () => Promise<unknown>) => {
     const now = Date.now();
@@ -156,7 +156,6 @@ export function monitor(db: Database, limits = limitsFrom()) {
       await work();
     } catch (error) {
       logger.warn('monitor_failed', { query, error: errorCode((error as Error)?.cause ?? error) });
-      throw error;
     }
   };
   return async () => {

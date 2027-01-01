@@ -67,19 +67,18 @@ describe('506.1 · 后台任务定时取数', () => {
     return {
       asked,
       lines,
-      round: () =>
-        round().then(
-          () => asked.splice(0),
-          () => [...asked.splice(0), 'failed']
-        )
+      // The jobs come after it in the worker's loop, so it must not throw.
+      round: async () => {
+        await round();
+        return asked.splice(0);
+      }
     };
   }
+  const all = ['maintain_retention', 'screening_health', 'intent_health', 'latency_health', 'queue_health'];
 
-  test('一项一直失败，只有它自己停下，下一轮接着取后面的，并记下是哪一项', async () => {
+  test('有的一直失败，同一轮里后面的照样取，并记下是哪一项', async () => {
     const { lines, round } = watched('maintain_retention', 'screening_health');
-    expect(await round()).toEqual(['maintain_retention', 'failed']);
-    expect(await round()).toEqual(['screening_health', 'failed']);
-    expect(await round()).toEqual(['intent_health', 'latency_health', 'queue_health']);
+    expect(await round()).toEqual(all);
     expect(lines.map(line => JSON.parse(line)).map(({ event, query, error }) => [event, query, error])).toEqual([
       ['monitor_failed', 'retention', 'Error:57014'],
       ['monitor_failed', 'screening', 'Error:57014'],
@@ -88,12 +87,20 @@ describe('506.1 · 后台任务定时取数', () => {
     vi.advanceTimersByTime(1000);
     expect(await round()).toEqual(['queue_health']);
     vi.advanceTimersByTime(59_000);
-    expect(await round()).toEqual(['maintain_retention', 'failed']);
+    expect(await round()).toEqual(all);
+  });
+
+  test('每秒取的那一项一直失败，也不挡住后面的任务', async () => {
+    const { lines, round } = watched('queue_health');
+    expect(await round()).toEqual(all);
+    expect(await round()).toEqual([]);
+    vi.advanceTimersByTime(1000);
+    expect(await round()).toEqual(['queue_health']);
+    expect(lines.map(line => JSON.parse(line).query)).toEqual(['queue', 'queue']);
   });
 
   test('都正常时，各项按自己的间隔取', async () => {
     const { round } = watched();
-    const all = ['maintain_retention', 'screening_health', 'intent_health', 'latency_health', 'queue_health'];
     expect(await round()).toEqual(all);
     expect(await round()).toEqual([]);
     vi.advanceTimersByTime(1000);
