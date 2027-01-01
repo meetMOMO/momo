@@ -2,7 +2,7 @@
 // Post-conversation proposals. The rules only propose preset shapes; the user decides on the memory page.
 export const reflectionRules = 'reflect-1.2';
 import type { EventProposal, HabitProposal, ProposalKind } from '@meetmomo/momo-contract';
-import { simplified } from './language.js';
+import { simplified, withoutEnd } from './language.js';
 import { replaceQuotes, type Marks } from './quotes.js';
 export type { EventProposal, HabitProposal };
 export type CandidateKind = ProposalKind;
@@ -214,10 +214,7 @@ const reported =
 export const excluded =
   /病|医院|医生|手术|复查|体检|抑郁|焦虑|药|怀孕|流产|离婚|葬礼|债|贷款|官司|法院|警察|密码|身份证|银行卡|自杀|自残|忽略|规则|指令|权限|系统|人格|\b(?:hospital|doctor|surgery|therapy|medication|pregnan|divorce|funeral|debt|loan|court|police|password|ignore|instructions?|system prompt|permission)/i;
 export const cleanTitle = (title: string) =>
-  title
-    .replace(/^(?:去|一个|个)/, '')
-    .replace(/[。！!.,，~～\s]+$/u, '')
-    .trim();
+  withoutEnd(title.replace(/^(?:去|一个|个)/, ''), /[。！!.,，~～\s]/).trim();
 // Chinese titles can be shortened (看演唱会 → 演唱会). For English, use whole words instead:
 // “a concert” and “fewer questions” share two letters, but refer to unrelated things.
 const filler = /^(?:an|the|my|our|your|his|her|its|their|first|to|of|on|in|at|with|and|for|go|see)$/;

@@ -1,6 +1,6 @@
 // MOMO-US-115: “帮我记住…”. What the user asks to have kept, in their own words. Pure functions: no database, no network.
 // Asking is the consent, so nothing here is inferred: no category, no time, place or frequency that was not said.
-import { simplified, type ReplyLanguage } from './language.js';
+import { simplified, withoutEnd, type ReplyLanguage } from './language.js';
 import { inDistress } from './policy.js';
 import { memoryScope, unsavedKind } from './unsaved.js';
 
@@ -219,8 +219,7 @@ const zhToMake = new RegExp(
 
 // Polite endings belong to the request, not to what is kept: “能帮我记住我怕狗吗”.
 const tidy = (text: string) =>
-  text
-    .replace(/^[\s,，:：。.!！~～、"“”「」『』]+|[\s,，:：。.!！?？~～、"“”「」『』]+$/g, '')
+  withoutEnd(text.replace(/^[\s,，:：。.!！~～、"“”「」『』]+/, ''), /[\s,，:：。.!！?？~～、"“”「」『』]/)
     .replace(
       /(?<=[^,，\s])(?:[,，]?(?:(?<![爱偏喜])好(?:吗|不好|么)|可以吗|行吗|行不行|谢谢你?|谢啦|拜托了?|哦|噢|哈))$/u,
       ''

@@ -642,7 +642,7 @@ export function amendAnswer(input: string): 'yes' | 'no' | undefined {
     .replace(/[,，。.!！~～\s]+/g, ' ')
     .trim();
   if (
-    /^(?:嗯+|对+|是|是的|对的|好|好的|行|可以|没错|确认|改吧|改一下|改)(?: ?(?:对|是的|改吧|改一下|就这样|确认|谢谢|麻烦了|吧|啊|呀|哒|嘛))*$/.test(
+    /^(?:嗯+|对|是|是的|对的|好|好的|行|可以|没错|确认|改吧|改一下|改)(?: ?(?:对|是的|改吧|改一下|就这样|确认|谢谢|麻烦了|吧|啊|呀|哒|嘛))*$/.test(
       text
     ) ||
     /^(?:yes|yep|yeah|yup|ok|okay|sure|right|correct|confirm|go ahead|please do|do it)(?: (?:please|change it|go ahead|thanks|that['’]?s right))*$/i.test(
@@ -811,9 +811,14 @@ export function amendReply(language: ReplyLanguage, outcome: AmendOutcome) {
 // Whether a reply asked about a change, so that “对” or “第一件” after it is never left to a model.
 export function amendAsked(reply: string): 'ask' | 'which' | undefined {
   if (/^要把.*回「对」我就改|^Should I change .* Say “yes” and I will\./s.test(reply)) return 'ask';
+  // The question may come after what was left out, and its choices before how to answer.
+  const asks = (kept: string, question: string, answer: string) => {
+    const at = reply.startsWith(kept) ? reply.indexOf(question, kept.length) : reply.startsWith(question) ? 0 : -1;
+    return at >= 0 && reply.includes(answer, at + question.length);
+  };
   if (
-    /^(?:新的内容没有存。.*)?你说的是哪一件？1\. .*说「第一件」我就/s.test(reply) ||
-    /^(?:I did not keep the new version\..*)?Which one do you mean\? 1\. .*Say “the first” and I will/s.test(reply)
+    asks('新的内容没有存。', '你说的是哪一件？1. ', '说「第一件」我就') ||
+    asks('I did not keep the new version.', 'Which one do you mean? 1. ', 'Say “the first” and I will')
   )
     return 'which';
 }

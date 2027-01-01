@@ -1,5 +1,6 @@
 import { protection } from '@meetmomo/momo-contract';
 import { simplified, type ReplyLanguage } from './language.js';
+import { replaceQuotes, type Marks } from './quotes.js';
 import { helpLine, type SupportLine } from './policy.js';
 
 // Whether a message says that whoever wrote it is under 18 (MOMO-US-013 AC6). Rules only, so nothing is sent anywhere
@@ -331,6 +332,10 @@ function saysInEnglish(sentence: string, asked: boolean, now: Date) {
   const year = enBorn.exec(sentence);
   return enRules.some(rule => own(rule.exec(sentence))) || (own(year) && born(Number(year![1]), now));
 }
+const quoted: Marks = {
+  opening: /[“"「『《]/g,
+  closing: { '“': /”/, '"': /"/, '「': /」/, '『': /』/, '《': /》/ }
+};
 export function saysMinor(input: string, now = new Date()) {
   // “一一年” and “二零一一年” are years. “一二年级” and “一两年” are not.
   const years = (text: string) =>
@@ -338,10 +343,7 @@ export function saysMinor(input: string, now = new Date()) {
       /(?:二[零〇])?(?:[零〇]|一(?=[零〇一二三四五六七八九]))[零〇一二三四五六七八九]年(?![级前后多来])/g,
       year => year.replace(/[^年]/g, digit => String('零一二三四五六七八九'.indexOf(digit === '〇' ? '零' : digit)))
     );
-  const text = years(simplified(input.normalize('NFKC'))).replace(
-    /“[^”]*”|"[^"]*"|「[^」]*」|『[^』]*』|《[^》]*》/g,
-    '…'
-  );
+  const text = replaceQuotes(years(simplified(input.normalize('NFKC'))), quoted, () => '…');
   if (invented.test(text) || joking.test(text)) return false;
   const grown = grownUp(text);
   let earlier = '';
