@@ -20,15 +20,16 @@ import { dropWaiting } from './understanding.js';
 
 // MOMO-US-115: what the user asked to have remembered. One row of memory_items per thing, with the message it was said
 // in as its source, so forgetting, exporting and restoring go the way of every other kind. One whose message was deleted
-// while a version ran that does not know notes is left out until the sweep takes it (`memory_left_over`).
-export async function noteList(tx: Transaction): Promise<MemoryNote[]> {
+// while a version ran that does not know notes is left out until the sweep takes it (`memory_left_over`). `stored`: also
+// while long-term memory is off. Only the export asks for that.
+export async function noteList(tx: Transaction, stored = false): Promise<MemoryNote[]> {
   return (
     await tx.execute<
       MemoryNote & { held: boolean; corrected: number[] | null }
     >(sql`select m.id,m.value as text,m.revision,m.source_no,t.conversation_id,m.created_at,m.decided_at as edited_at,m.state='held' as held,
       (select array_agg(c.source_no order by c.source_no) from memory_items c where c.subject_id=m.id and c.kind='correction' and c.state='confirmed') as corrected
       from memory_items m join turns t on t.id=m.turn_id join accounts a on a.user_id=m.user_id
-      where m.kind='note' and a.memory and a.deleted_at is null and m.id not in (select id from memory_left_over)
+      where m.kind='note' and (a.memory or ${stored}) and a.deleted_at is null and m.id not in (select id from memory_left_over)
       order by m.created_at desc,m.source_no desc,m.key`)
   ).rows.map(({ held, corrected, ...note }) => ({
     ...note,

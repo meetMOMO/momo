@@ -274,6 +274,13 @@
       "when": 1798809204744,
       "tag": "0038_open_cases",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1798836682027,
+      "tag": "0040_whole_record",
+      "breakpoints": true
     }
   ]
 }

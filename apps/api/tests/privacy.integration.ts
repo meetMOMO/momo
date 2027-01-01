@@ -2,7 +2,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
-import { asUser, buildExport, noteList, processJob, recallEntries, sql, takeJob } from '@meetmomo/momo-database';
+import {
+  asUser,
+  buildExport,
+  confirmFacts,
+  finishJob,
+  noteList,
+  processJob,
+  recallEntries,
+  sql,
+  takeJob
+} from '@meetmomo/momo-database';
 import { amendReply } from '@meetmomo/momo-core';
 import { claims, person, trait, understandingSetup } from './understanding-fixture.ts';
 
@@ -678,4 +688,83 @@ test('103.1 · 连着要五次导出只做一份；做好以后再要一份，�
   assert.notEqual(again.id, lost.id);
   assert.deepEqual(await files(), [{ id: again.id, held: false }]);
   assert.equal((await b.request(`/exports/${other.id}`)).status, 200);
+});
+
+test('103.1 · 关着长期记忆导出，存着的和开着时一样多，写明只是存着不用；自己写的设定和设备名也在，另一账号的不在', async t => {
+  const s = await setup(t);
+  const { a, b, work } = s;
+  const made = async (who = a) => {
+    const { id } = await (await who.request('/exports', 'POST')).json();
+    const [job] = await who.query(sql`select id from outbox where operation='export' and reference=${id}`);
+    assert.equal(await work(job.id), true);
+    return await (await who.request(`/exports/${id}`)).json();
+  };
+  const fill = async (who: typeof a, mark: string, city: string, sister: string) => {
+    const text = `我姐${sister}今天来看我`;
+    s.script.set(text, claims([person(`我姐${sister}`, sister, 'sibling', `我姐${sister}`)]));
+    for (const said of [`我住在${city}`, `下周六要去${mark}面试`, `下周日要去${mark}看牙`, text])
+      await s.say(said, undefined, who);
+    await s.say(`帮我记住我在${mark}养了两盆茉莉`, undefined, who);
+    for (const { id } of await who.query(sql`select id from outbox where operation='memory' and state='queued'`)) {
+      const job = (await takeJob(s.worker, 3000, id))!;
+      assert.ok(await finishJob(s.worker, job, tx => confirmFacts(tx, job, s.clock)));
+    }
+    await s.confirmAll(who);
+    const dentist = (await s.candidates(who)).find(c => c.proposal.title?.includes('看牙'));
+    assert.equal((await s.act(dentist, 'end', {}, who)).status, 200);
+    assert.equal((await who.request('/people', 'POST', { name: `陈${mark}`, relation: 'friend' })).status, 201);
+    const agent = { name: `小${mark}`, description: `在${mark}认识的老同学`, style: `像${mark}人那样说话` };
+    await who.query(
+      sql`update relations set agent_profile=${JSON.stringify({ ...agent, favoriteColor: `${mark}绿` })}`
+    );
+    await who.query(sql`update login_sessions set name=${`${mark}的手机`}`);
+    await who.query(sql`update conversations set client='device',client_name=${`${mark}的圆屏`}`);
+  };
+  await fill(a, '海棠', '苏州', '林悦');
+  await fill(b, '山茶', '杭州', '周宁');
+
+  const on = await made();
+  assert.equal((await a.request('/memory', 'PUT', { enabled: false })).status, 204);
+  const off = await made();
+  const stored = ['facts', 'notes', 'candidates', 'about', 'openings', 'agent', 'logins'] as const;
+  for (const part of stored) assert.deepEqual(off[part], on[part], part);
+
+  assert.deepEqual(
+    [
+      off.about.facts.map(f => f.value),
+      off.about.events.map(e => e.proposal.title),
+      off.about.people.map(p => p.proposal.name),
+      off.notes.map(n => n.text),
+      off.candidates.map(c => c.state)
+    ],
+    [['苏州'], ['海棠面试'], ['林悦', '陈海棠'], ['我在海棠养了两盆茉莉'], ['confirmed', 'ended']]
+  );
+  assert.deepEqual(on.switches, { memory: true, reflection: true, events: true, people: true, traits: true });
+  const { notice, ...switches } = off.switches;
+  assert.deepEqual(switches, { ...on.switches, memory: false });
+  assert.match(notice['zh-CN'], /还存着/);
+  assert.match(notice.en, /still stored/);
+  assert.deepEqual(off.agent, {
+    name: '小海棠',
+    description: '在海棠认识的老同学',
+    style: '像海棠人那样说话',
+    favorite_color: '海棠绿'
+  });
+  assert.deepEqual(
+    off.logins.map(({ client, name }) => [client, name]),
+    [
+      ['web', '海棠的手机'],
+      ['device', '海棠的圆屏']
+    ]
+  );
+
+  // Nobody else's, and nothing that opens a door.
+  assert.doesNotMatch(JSON.stringify([on, off]), /山茶|杭州|周宁/);
+  const [{ id: login }] = await a.query(sql`select id from login_sessions`);
+  assert.ok(!JSON.stringify(off).includes(login));
+  // Only the file says so. The page and the prompts go on without them.
+  const page = await s.memory();
+  assert.deepEqual([page.facts, page.notes, page.candidates, page.about.people], [[], [], [], []]);
+  await s.send('我住在哪里？', await a.create());
+  assert.doesNotMatch(JSON.stringify(s.prompts.at(-1)), /苏州|海棠面试|林悦|茉莉/);
 });

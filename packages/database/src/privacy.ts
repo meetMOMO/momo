@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
-import { exportNotice, type FactKey } from '@meetmomo/momo-core';
+import { exportNotice, exportUnused, type FactKey } from '@meetmomo/momo-core';
 import {
   externalServices,
   type AboutMe,
@@ -16,6 +16,7 @@ import { exportRegistration } from './registration.js';
 import { memoryList } from './memory.js';
 import { candidateList } from './candidates.js';
 import { noteList } from './notes.js';
+import { iso } from './time.js';
 import { exportOpenings, withdrawOpenings } from './openings.js';
 import { correctedCities, dependents, dropDependents, dropSources, dropUndecided } from './understanding.js';
 import type { Transaction } from './index.js';
@@ -440,18 +441,19 @@ export async function buildExport(tx: Transaction, id: string, at: Date) {
     await tx.execute(sql`select t.input,t.reply,t.reply_id,t.committed_at,t.context_sources,t.intent from turns t join conversations c on t.conversation_id=c.id
     where t.state='committed' and t.removed_at is null and c.revoked_at is null
     and not ('companion-color:retired'=any(t.used_keys)) order by t.source_no`);
-  const facts = await memoryList(tx, at);
+  // Whatever is stored is theirs, also while long-term memory is off and nothing uses it (MOMO-US-103). `switches` says so.
+  const facts = await memoryList(tx, at, true);
   // The user's own decisions and pending event and habit proposals. A rejected or revoked proposal keeps no
   // content. People and traits are exported as the user sees them in “About me”: confirmed items only, never a
   // pending proposal or evidence still being collected (MOMO-US-111 AC5).
   const candidates = (
     await tx.execute(sql`select m.kind,case when m.kind='told' then 'proposed' else m.state end as state,m.proposal,m.source_no,m.created_at,m.decided_at from memory_items m
-      join accounts a on a.user_id=m.user_id where m.kind in ('event','habit','told') and a.memory and m.state not in ('rejected','blocked') and m.data_version=a.data_version
+      join accounts a on a.user_id=m.user_id where m.kind in ('event','habit','told') and m.state not in ('rejected','blocked') and m.data_version=a.data_version
       order by m.source_no`)
   ).rows;
-  const about = await aboutMe(tx, at);
+  const about = await aboutMe(tx, at, true);
   // What they asked to have remembered (MOMO-US-115), as the memory page shows it.
-  const notes = await noteList(tx);
+  const notes = await noteList(tx, true);
   // The user's own filings (MOMO-US-013). The same view the complaints page shows, text included while it is kept.
   const complaints = (
     await tx.execute(
@@ -467,10 +469,17 @@ export async function buildExport(tx: Transaction, id: string, at: Date) {
   // Whether the replies stopped because of what they said about their age (MOMO-US-013), or an operator stopped them
   // (MOMO-US-510).
   const [account] = (
-    await tx.execute<{ minor_at: string | null; suspended_at: string | null; memory: boolean }>(
-      sql`select minor_at,suspended_at,memory from accounts limit 1`
+    await tx.execute<{
+      minor_at: string | null;
+      suspended_at: string | null;
+      memory: boolean;
+      switches: Record<string, boolean>;
+    }>(
+      sql`select minor_at,suspended_at,memory,jsonb_build_object('memory',memory,'reflection',reflection,'events',events,'people',people,'traits',traits) as switches
+        from accounts limit 1`
     )
   ).rows;
+  const switches = { ...account?.switches, ...(account?.memory ? {} : { notice: exportUnused }) };
   // What Momo asked first (MOMO-US-308), as long as the plan is still there.
   const openings = await exportOpenings(tx, !!account?.memory);
   const since = (reason: string, at: string) => ({ reason, since: new Date(at).toISOString() });
@@ -479,16 +488,47 @@ export async function buildExport(tx: Transaction, id: string, at: Date) {
     : account?.suspended_at
       ? since('suspended', account.suspended_at)
       : null;
+  const agent = await exportAgent(tx);
+  const logins = await exportLogins(tx, at);
   // Every reply says on its own that an AI wrote it, so a reply copied out of the file keeps the mark (013 AC2).
   const marked = turns.rows.map(turn => ({ ...turn, reply_ai_generated: true }));
   await tx.execute(
-    sql`update exports set body=${JSON.stringify({ ai_generated: exportNotice, turns: marked, openings, facts, notes, candidates, about, complaints, feedback, registration, apple, stopped })}::jsonb where id=${id} and revoked_at is null and expires_at>${at}`
+    sql`update exports set body=${JSON.stringify({ ai_generated: exportNotice, switches, turns: marked, openings, facts, notes, candidates, about, agent, logins, complaints, feedback, registration, apple, stopped })}::jsonb where id=${id} and revoked_at is null and expires_at>${at}`
   );
 }
 
+// What they wrote in the settings of their Momo, and the colour it took over from a chat. Null when they wrote nothing.
+async function exportAgent(tx: Transaction) {
+  const [row] = (
+    await tx.execute<{ agent: Record<string, unknown> | null }>(
+      sql`select case when agent_profile is not null then jsonb_strip_nulls(jsonb_build_object('name',agent_profile->'name',
+        'description',agent_profile->'description','style',agent_profile->'style','voice',agent_profile->'voice',
+        'favorite_color',agent_profile->'favoriteColor','favorite_color_from_chat',agent_profile->'companionFavoriteColor')) end as agent
+        from relations limit 1`
+    )
+  ).rows;
+  return row?.agent ?? null;
+}
+// What they call the phones, pages and devices that are logged in, and the names that conversations still have from
+// before. Nothing here identifies a login, so the file opens no door.
+async function exportLogins(tx: Transaction, at: Date) {
+  const { rows } = await tx.execute<{
+    client: string;
+    name: string | null;
+    current: boolean;
+    created_at: string | null;
+    last_used: string | null;
+  }>(sql`select client,name,true as current,created_at,last_used from login_sessions where expires>${at}
+    union all select distinct c.client,c.client_name,false,null::timestamptz,null::timestamptz from conversations c
+      where c.client_name is not null and not exists(select 1 from login_sessions l where l.expires>${at} and l.client=c.client and l.name=c.client_name)
+    order by current desc,created_at,client,name`);
+  return rows.map(row => ({ ...row, created_at: iso(row.created_at), last_used: iso(row.last_used) }));
+}
+
 // “About me” (MOMO-US-111 AC5): everything confirmed, by category, each with its sources. The page and the export
-// read this one view, so they always agree. It stores nothing of its own.
-export async function aboutMe(tx: Transaction, at: Date): Promise<AboutMe> {
+// read this one view, so they always agree while long-term memory is on. It stores nothing of its own. `stored`: also
+// while it is off, for the export.
+export async function aboutMe(tx: Transaction, at: Date, stored = false): Promise<AboutMe> {
   const [account] = (
     await tx.execute<{
       memory: boolean;
@@ -498,11 +538,11 @@ export async function aboutMe(tx: Transaction, at: Date): Promise<AboutMe> {
       user_id: string;
     }>(sql`select user_id,memory,memory_version,data_version,timezone from accounts limit 1`)
   ).rows;
-  if (!account?.memory) return { facts: [], events: [], habits: [], people: [], traits: [] };
-  const facts = (await memoryList(tx, at))
+  if (!account || !(account.memory || stored)) return { facts: [], events: [], habits: [], people: [], traits: [] };
+  const facts = (await memoryList(tx, at, stored))
     .filter(f => f.active && f.state === 'confirmed')
     .map(f => ({ key: f.fact_key, value: f.value, sources: [f.source_no] }));
-  const items = (await candidateList(tx, account, at)).filter(
+  const items = (await candidateList(tx, { ...account, memory: true }, at)).filter(
     c => c.state === 'confirmed' || (c.kind === 'person' && c.state === 'ended')
   );
   // The proposal of each kind was written with that kind, so the cast only names what the row already holds.
