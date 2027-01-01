@@ -284,12 +284,23 @@ export async function mockServer(page: Page) {
         });
       if (call === 'GET /complaints') return json(state.complaints);
       if (call === 'POST /complaints') {
-        state.filed.push(request.postDataJSON());
-        return json({ id: '40000000-0000-4000-8000-000000000001', due_at: '2026-12-28T02:00:00Z', days: 3 }, 201);
+        const body = request.postDataJSON();
+        const receipt = { id: '40000000-0000-4000-8000-000000000001', due_at: '2026-12-28T02:00:00Z' };
+        state.filed.push(body);
+        state.complaints.push({
+          ...body,
+          ...receipt,
+          source: 'form',
+          state: 'received',
+          created_at: '2026-12-25T02:00:00Z',
+          answer: null,
+          answered_at: null
+        });
+        return json({ ...receipt, days: 3 }, 201);
       }
       if (call === 'POST /deletions/preview')
         return json({
-          key: 'all',
+          key: request.postDataJSON().key,
           items: [],
           cutoff: 1,
           revision: 'r1',
@@ -300,7 +311,8 @@ export async function mockServer(page: Page) {
           files: 0
         });
       if (call === 'POST /deletions') {
-        state.signedIn = false;
+        // Only without all of their data is the account gone.
+        if (request.postDataJSON().key === 'all') state.signedIn = false;
         return json({ id: '20000000-0000-4000-8000-000000000001', proof: '30000000-0000-4000-8000-000000000001' }, 201);
       }
       return unknown();

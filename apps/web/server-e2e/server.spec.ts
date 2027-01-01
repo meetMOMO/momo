@@ -809,6 +809,104 @@ test('505 · 投诉写到一半登录过期：本人再登录还在；换一个�
   expect(state.unexpected).toEqual([]);
 });
 
+const unsureComplaint = '不确定提交成功没有。请先看「我提交过的」里有没有这一条，没有再提交一次。说明还在框里。';
+test('505 · 提交投诉一直没有答复，也不报错：20 秒后窗口能用，字还在；名单读不到就直说，不拿旧的名单充数', async ({
+  page
+}) => {
+  await page.clock.install({ time: '2027-01-01T00:00:00Z' });
+  const state = await mockServer(page);
+  state.onboarding = 'done';
+  await signIn(page);
+  await page.getByRole('button', { name: '投诉与退出' }).click();
+  const panel = page.getByRole('dialog', { name: '投诉、申诉与退出' });
+  const words = panel.getByRole('textbox', { name: '说明' });
+  const filed = panel.getByRole('region', { name: '我提交过的' });
+  const submit = panel.getByRole('button', { name: '提交', exact: true });
+  await expect(filed).toContainText('还没有提交过。');
+  let silent = true;
+  const asked: string[] = [];
+  await page.route('**/api/local/complaints', route => {
+    if (!silent) return route.fallback();
+    asked.push(route.request().method());
+  });
+  await words.fill('我看到了别人的聊天');
+  await submit.click();
+  await expect(panel.getByRole('button', { name: '正在提交…' })).toBeDisabled();
+  await expect.poll(() => asked).toEqual(['POST']);
+  await page.clock.fastForward(20_000);
+  await expect(panel.getByRole('alert')).toHaveText(unsureComplaint);
+  await expect(words).toHaveValue('我看到了别人的聊天');
+  await expect(submit).toBeEnabled();
+  await expect.poll(() => asked).toEqual(['POST', 'GET']);
+  // What stood there before says nothing about this one.
+  await expect(filed).not.toContainText('还没有提交过。');
+  await page.clock.fastForward(20_000);
+  await expect(filed).toContainText('现在读不到。请检查连接，再重新打开这个窗口。');
+
+  silent = false;
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await page.getByRole('button', { name: '投诉与退出' }).click();
+  await expect(filed).toContainText('还没有提交过。');
+  await expect(words).toHaveValue('我看到了别人的聊天');
+  await submit.click();
+  await expect(panel).toContainText('40000000-0000-4000-8000-000000000001');
+  await expect(words).toHaveValue('');
+  expect(state.filed).toHaveLength(1);
+  expect(state.unexpected).toEqual([]);
+});
+
+test('505 · 投诉其实收到了，只是答复丢了：说不确定，马上重新读名单，这一条就在里面', async ({ page }) => {
+  const state = await mockServer(page);
+  state.onboarding = 'done';
+  state.lost = ['POST /complaints'];
+  await signIn(page);
+  await page.getByRole('button', { name: '投诉与退出' }).click();
+  const panel = page.getByRole('dialog', { name: '投诉、申诉与退出' });
+  await panel.getByRole('textbox', { name: '说明' }).fill('我看到了别人的聊天');
+  await panel.getByRole('button', { name: '提交', exact: true }).click();
+  await expect(panel.getByRole('alert')).toHaveText(unsureComplaint);
+  await expect(panel.getByRole('region', { name: '我提交过的' })).toContainText('40000000-0000-4000-8000-000000000001');
+  expect(state.filed).toHaveLength(1);
+});
+
+test('505 · 同一个人在别的标签页忘掉一件事：这里写到一半的投诉还在；在那边退出了就没有', async ({ page, context }) => {
+  const state = await mockServer(page);
+  Object.assign(state, { onboarding: 'done', memory: true, conversations: [{ ...conversation }] });
+  await signIn(page);
+  const open = () => page.getByRole('button', { name: '投诉与退出' }).click();
+  const panel = await halfWritten(page, '我看到了别人的聊天');
+  const words = panel.getByRole('textbox', { name: '说明' });
+  const other = await context.newPage();
+  const there = await mockServer(other);
+  Object.assign(there, { signedIn: true, onboarding: 'done', memory: true, conversations: [{ ...conversation }] });
+  await other.goto('/');
+  const read = () => state.requests.filter(request => request === 'GET /api/local/conversations').length;
+  const before = read();
+  const memory = other.getByRole('region', { name: '记忆与数据', exact: true });
+  await memory
+    .getByRole('button', { name: /^(?:删除|忘)/ })
+    .filter({ hasNotText: '全部' })
+    .first()
+    .click();
+  const forgotten = other.waitForRequest(request => request.url().endsWith('/deletions'));
+  await other.getByRole('button', { name: '确认删除' }).click();
+  expect((await forgotten).postDataJSON().key).toBe('city');
+  await expect.poll(read).toBeGreaterThan(before);
+  await expect(page.getByRole('button', { name: '退出 xiaoyu' })).toBeVisible();
+  await open();
+  await expect(words).toHaveValue('我看到了别人的聊天');
+  await page.keyboard.press('Escape');
+
+  // Both windows share one login, so it is over here as well.
+  state.signedIn = false;
+  await other.getByRole('button', { name: /^退出 / }).click();
+  await expect(page.locator('.login-panel')).toBeVisible();
+  await signIn(page);
+  await open();
+  await expect(words).toHaveValue('');
+});
+
 test('013.6 · 停止回复后说明一直在，聊天、输入和其他入口照常，申诉直接选好类型；没停的账号看不到这一类', async ({
   page
 }) => {

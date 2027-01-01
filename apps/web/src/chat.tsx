@@ -689,7 +689,7 @@ function Transcript({
           const readingRevision = turnRevision.current;
           const from = cursor ? `after=${cursor}` : `before=${newest}`;
           // On a network that passes nothing this would be the last time the page reads.
-          const answer = limit(abort.signal, 30_000);
+          const answer = limit(30_000, abort.signal);
           const page = await api<History>(`${path}/turns?${from}`, 'GET', undefined, answer.signal).finally(answer.end);
           if (abort.signal.aborted) return;
           if (epoch !== historyEpoch) {
@@ -747,7 +747,7 @@ function Transcript({
       goingBack = true;
       setReadingEarlier(true);
       const epoch = historyEpoch;
-      const answer = limit(abort.signal, 20_000);
+      const answer = limit(20_000, abort.signal);
       try {
         const page = await api<History>(`${path}/turns?before=${earlier}`, 'GET', undefined, answer.signal);
         if (abort.signal.aborted) return true;
@@ -930,7 +930,7 @@ function Transcript({
     setSending(true);
     setError(undefined);
     const { signal } = controller.current;
-    const answer = limit(signal, 20_000);
+    const answer = limit(20_000, signal);
     const sent = { id: message.client_message_id, arrived: false, end: answer.end };
     underway.current = sent;
     const before = refused.current;
@@ -1309,12 +1309,9 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
   const petEntry = useRef<HTMLButtonElement>(null);
   // Keep unsent text in this tab only. Account changes and data deletion clear it.
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
-  // The same for a complaint that is not sent yet (MOMO-US-505).
+  // The same for a complaint that is not sent yet (MOMO-US-505). It is not about what is remembered, so it stays when one
+  // thing was forgotten in another window. Reading the account again shows whether anybody else is there now, or nobody.
   const complaint = useRef<{ user: string; draft?: ComplaintDraft }>(undefined);
-  const dropUnsent = useRef(() => {
-    setDrafts({});
-    complaint.current = undefined;
-  }).current;
   // Kept here, so the guide stays open across conversations and a visit to the memory page.
   const [guide, setGuide] = useState(false);
   // First-run explanation (MOMO-US-112): saving, a failed save, a decision made in another window, and the one
@@ -1390,7 +1387,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
     } else {
       expiredUser.current = undefined;
       setExpired(false);
-      dropUnsent();
+      setDrafts({});
     }
     reloadAccount();
   }).current;
@@ -1499,7 +1496,8 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
         if (e instanceof RequestError && e.status === 401 && expiredUser.current) return;
         expiredUser.current = undefined;
         setExpired(false);
-        dropUnsent();
+        setDrafts({});
+        complaint.current = undefined;
         if (!(e instanceof RequestError && e.status === 401)) setError('accountUnavailable');
       });
     return () => controller.abort();

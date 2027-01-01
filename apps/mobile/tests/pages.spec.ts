@@ -85,6 +85,7 @@ const { Stack } = await import('expo-router');
 const { Running } = await import('../app/call/[id].tsx');
 const { default: Chat } = await import('../app/chat/[id].tsx');
 const { default: Recover } = await import('../app/recover.tsx');
+const { default: Help } = await import('../app/settings/help.tsx');
 const { default: Password } = await import('../app/settings/password.tsx');
 const { default: Recovery } = await import('../app/settings/recovery.tsx');
 const { CodeCard, CodeMissed } = await import('../src/recovery.tsx');
@@ -291,6 +292,41 @@ test.each(['offline', 'busy'])(
     expect(await save('secret-two', 'secret-four')).toEqual([unsure]);
     expect(await save('secret-two', 'secret-five')).toBe('done');
     expect(kept).toBe('secret-five');
+  }
+);
+test.each(['offline', 'busy'])(
+  '505 · 提交投诉没有明确答复（%s）：说不确定，字还在，马上重新读名单；被拒绝时照常说',
+  async code => {
+    const filed: object[] = [];
+    let answer: Failure | undefined = new Failure(code, true);
+    phone.call = async (method, _path, body) => {
+      if (method === 'GET') return [...filed];
+      const arrived = !answer || answer.code === code;
+      const record = { id: 'a-1', state: 'received', source: 'form', created_at: '2026-12-25T02:00:00Z' };
+      if (arrived) filed.push({ ...(body as object), ...record });
+      if (answer) throw answer;
+      return { id: 'a-1', due_at: '2026-12-28T02:00:00Z', days: 3 };
+    };
+    page = show(Help);
+    await vi.advanceTimersByTimeAsync(0);
+    const said = () => page.all(Words).flatMap(({ props }) => (props.kind === 'danger' ? [props.children] : []));
+    const shown = () => page.all(Words).map(({ props }) => props.children);
+    const submit = async () => {
+      page
+        .all(Button)
+        .find(({ props }) => props.label === '提交')!
+        .props.onPress();
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    page.all(Field)[0]!.props.onChangeText('我看到了别人的聊天');
+    expect(shown()).not.toContain('a-1');
+    await submit();
+    expect(said()).toEqual(['不确定提交成功没有。请先看「我提交过的」里有没有这一条，没有再提交一次。说明还在框里。']);
+    expect(page.all(Field)[0]!.props.value).toBe('我看到了别人的聊天');
+    expect(shown()).toContain('a-1');
+    answer = new Failure('limit_reached', false);
+    await submit();
+    expect(said()).toEqual(['24 小时内最多提交 5 条，请稍后再试。']);
   }
 );
 test('509.6 · 登录后没能显示恢复码：写明，并能去「换一个恢复码」；账号读到以前不出现', () => {

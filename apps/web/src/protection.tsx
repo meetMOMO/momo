@@ -11,7 +11,7 @@ import {
   type ComplaintRecord,
   type StopReason
 } from '@meetmomo/momo-contract';
-import { api, localChat, RequestError } from './chat-api';
+import { api, limit, localChat, post, RequestError, unanswered } from './chat-api';
 import { Modal } from './overlays';
 import { fill } from './protection-notice';
 import { protectionCopy } from './protection-copy';
@@ -70,13 +70,19 @@ export function ProtectionPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<keyof typeof text.errors>();
   const [receipt, setReceipt] = useState<ComplaintReceipt>();
-  const [filed, setFiled] = useState<ComplaintRecord[]>();
+  const [filed, setFiled] = useState<ComplaintRecord[] | 'missed'>();
+  const reading = useRef<{ end: () => void }>(undefined);
   async function load() {
+    reading.current?.end();
+    const answer = (reading.current = limit(20_000));
     try {
-      setFiled(await api<ComplaintRecord[]>('/complaints'));
+      setFiled(await api<ComplaintRecord[]>('/complaints', 'GET', undefined, answer.signal));
     } catch (e) {
+      if (reading.current !== answer) return;
       if (e instanceof RequestError && e.status === 401) expire();
-      else setFiled(previous => previous ?? []);
+      else setFiled('missed');
+    } finally {
+      answer.end();
     }
   }
   useEffect(() => {
@@ -89,12 +95,19 @@ export function ProtectionPanel({
     setError(undefined);
     setReceipt(undefined);
     try {
-      const done = await api<ComplaintReceipt>('/complaints', 'POST', { kind, category, text: body });
+      const done = await post<ComplaintReceipt>('/complaints', { kind, category, text: body });
       setReceipt(done);
       write({ text: '' });
-      await load();
+      void load();
     } catch (e) {
       if (e instanceof RequestError && e.status === 401) return expire();
+      if (unanswered(e)) {
+        // It may have arrived, and has no number that a second try could repeat. Only the list can tell, and the one from
+        // before would tell wrong.
+        setFiled(undefined);
+        void load();
+        return setError('unsure');
+      }
       setError(
         e instanceof RequestError && e.status === 429
           ? 'limited'
@@ -178,7 +191,9 @@ export function ProtectionPanel({
           )}
           <section aria-label={text.history} className="protection-history">
             <h3>{text.history}</h3>
-            {filed?.length ? (
+            {filed === 'missed' ? (
+              <p>{text.historyMissed}</p>
+            ) : filed?.length ? (
               <ul>
                 {filed.map(item => (
                   <li key={item.id}>

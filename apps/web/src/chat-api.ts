@@ -36,12 +36,11 @@ export async function api<T>(path: string, method = 'GET', body?: unknown, signa
 // For what a person waits for, with the buttons shut. A network that passes nothing never says so, and after that there has
 // to be another try, as on the phone.
 export async function post<T = void>(path: string, body?: unknown): Promise<T> {
-  const limit = new AbortController();
-  const timer = setTimeout(() => limit.abort(), 20_000);
+  const answer = limit(20_000);
   try {
-    return await api<T>(path, 'POST', body, limit.signal);
+    return await api<T>(path, 'POST', body, answer.signal);
   } finally {
-    clearTimeout(timer);
+    answer.end();
   }
 }
 // Whether that was no clear answer: there is no network, or the server is busy or restarting. It says nothing about the
@@ -61,9 +60,9 @@ export async function changePassword(lost: Set<string>, next: string, current?: 
     }
   throw refused;
 }
-// Ends after `ms` or with the page. By hand, because `AbortSignal.any` is missing in browsers this page still has to open
+// Ends after `ms`, or with the page. By hand, because `AbortSignal.any` is missing in browsers this page still has to open
 // in, such as Safari before 17.4.
-export function limit(page: AbortSignal, ms: number) {
+export function limit(ms: number, page?: AbortSignal) {
   const over = new AbortController();
   const { signal } = over;
   const end = () => {
@@ -71,14 +70,14 @@ export function limit(page: AbortSignal, ms: number) {
     over.abort();
   };
   const timer = setTimeout(end, ms);
-  page.addEventListener('abort', end, { signal });
-  if (page.aborted) end();
+  page?.addEventListener('abort', end, { signal });
+  if (page?.aborted) end();
   return { signal, end };
 }
 // The same, and over as soon as the network is back. Only for what is asked again right away: what was under way may
 // have come through all the same.
 function wait(page: AbortSignal, ms: number) {
-  const waiting = { ...limit(page, ms), online: false };
+  const waiting = { ...limit(ms, page), online: false };
   const online = () => {
     waiting.online = true;
     waiting.end();
