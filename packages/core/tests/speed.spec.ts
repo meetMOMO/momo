@@ -2,6 +2,7 @@ import { runInNewContext } from 'node:vm';
 import { beforeAll, expect, test } from 'vitest';
 import {
   amendAsked,
+  askedPlans,
   bareColor,
   colorInText,
   colorStatement,
@@ -10,6 +11,7 @@ import {
   classify,
   cleanTitle,
   companionFavoriteColorQuestion,
+  dayAhead,
   directExtraction,
   directParentColor,
   endsCall,
@@ -96,6 +98,29 @@ test('汉字之间的空格 · 去掉，很长的一串也一样快', () => {
 test('难事 · 时间、家人和医生的说法重复到很长', () => {
   for (const part of ['今天', '突然', '我奶奶', '养了', '小狗', '没', '医生说', '检查', '查出来', '家里的', '走了'])
     for (const end of ['', '走', '没抢救', '肿', 'x']) inTime(() => localReply(long('', part, end, 20_000), 'bright'));
+});
+test('问安排 · 日期、称呼和问法重复到很长', () => {
+  const parts = [
+    '明天',
+    '我',
+    '还',
+    '下周',
+    '有没有',
+    '什么',
+    '事',
+    '来着',
+    '帮我看看',
+    'tomorrow ',
+    'i have ',
+    'can you ',
+    ','
+  ];
+  for (const part of parts)
+    for (const end of ['', '有什么安排', '紧张', 'x'])
+      inTime(() => {
+        askedPlans(long('我', part, end, 20_000), now, 'Asia/Shanghai');
+        dayAhead(long('', part, end, 20_000), now, 'Asia/Shanghai');
+      });
 });
 test('帮我记住 · 要记的话后面跟着很长的笑声', () => {
   for (const part of ['哈', '哈哈', '哈哈这个']) inTime(() => noteRequest(long('我怕狗', part, '呀请记住')));

@@ -248,6 +248,70 @@ test('106.6 · 一件相关安排时接上话题，多件时先澄清', async t 
   assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /杭州|宁波/);
 });
 
+test('106.7 · 问哪天的安排就带哪天确认过的，没有就写明没有，别人的和没确认的不带', async t => {
+  const { a, b, send, work, memory, act, clock } = await setup(t);
+  const plan = async (input: string, confirmed = true, actor = a) => {
+    await work((await send(input, undefined, actor)).job);
+    const [item] = (await memory(actor)).filter(({ state }) => state === 'proposed');
+    if (confirmed) assert.equal((await act(item, 'confirm', {}, actor)).status, 200);
+    return item;
+  };
+  await plan('明天我要去面试');
+  await plan('12月19号要参加读书会');
+  await plan('下周六要办摄影展');
+  await plan('后天要去爬山', true, b);
+  await plan('下周日要去露营', false);
+  const ask = async (input: string) => {
+    const { turn, prompt } = await send(input, await a.create());
+    const [{ used_keys }] = await a.query(sql`select used_keys from turns where id=${turn.id}`);
+    return { context: prompt.context, used: used_keys.length };
+  };
+  assert.deepEqual(await ask('我明天有什么安排'), {
+    context: [
+      '用户在问自己的安排。2026-12-18（明天）确认过的有：2026-12-18（明天）面试。照这些回答，只知道安排和日期，不要编造钟点、地点和别的安排。'
+    ],
+    used: 1
+  });
+  const week = await ask('我这周有什么计划');
+  assert.match(
+    week.context[0],
+    /2026-12-17 到 2026-12-20 确认过的有：2026-12-18（明天）面试；2026-12-19（还有 2 天）参加读书会。/
+  );
+  assert.equal(week.used, 2);
+  const open = await ask('我接下来有什么事');
+  assert.match(open.context[0], /面试.*读书会.*办摄影展/);
+  assert.doesNotMatch(open.context[0], /露营|爬山|没有列出/);
+  // None for that day. The plan that was never confirmed is not named either.
+  assert.deepEqual(await ask('我下周日有什么安排'), {
+    context: [
+      '用户在问自己的安排。2026-12-27（还有 10 天）没有确认过的安排。照实说没有记到，也说明可能有还没确认的，不要编造。'
+    ],
+    used: 0
+  });
+  assert.match(
+    (await ask('What do I have tomorrow?')).context[0],
+    /Confirmed for 2026-12-18 \(tomorrow\): 面试 on 2026-12-18 \(tomorrow\)\. Answer from these/
+  );
+  for (const input of ['明天有什么好看的电影', '你明天有安排吗', '帮我安排一下明天', '他明天有事吗'])
+    assert.deepEqual(await ask(input), { context: [], used: 0 }, input);
+  // One plan that day may be what the mood is about. With two nobody can tell.
+  assert.deepEqual((await ask('明天好紧张')).context, [
+    '用户说的可能是确认过的这件安排：2026-12-18（明天）面试。只知道安排和日期，不要编造公司、地点和经过。对不上时不要提。'
+  ]);
+  await plan('明天要去聚餐');
+  assert.deepEqual((await ask('明天好紧张')).context, []);
+  // Five at most, the nearest first, and how many there are besides.
+  for (const input of ['12月28号要去剪头发', '12月29号要去滑雪', '12月30号要去上课']) await plan(input);
+  const many = await ask('我接下来有什么安排');
+  assert.equal(many.used, 5);
+  assert.match(many.context[0], /面试.*聚餐.*读书会.*摄影展.*剪头发。另有 2 件更晚的没有列出/);
+  // The day is the one of the message, and what is over is not coming.
+  clock.setTime(Date.parse('2026-12-19T02:00:00Z'));
+  assert.match((await ask('我今天有什么安排')).context[0], /2026-12-19（今天）参加读书会/);
+  assert.equal((await a.request('/memory', 'PUT', { enabled: false })).status, 204);
+  assert.deepEqual(await ask('我明天有什么安排'), { context: [], used: 0 });
+});
+
 test('说法指南 · 多项安排确认后仍能改期和追问，其他例句不带出无关安排', async t => {
   const { a, send, work, memory, act, provider } = await setup(t);
   provider.localModel = 'qwen3:8b';

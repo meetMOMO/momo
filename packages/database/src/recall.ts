@@ -11,7 +11,7 @@ import {
   type ReplyLanguage
 } from '@meetmomo/momo-core';
 import type { Transaction } from './index.js';
-import { planLabel, severalPlans } from './candidates.js';
+import { maybePlan, severalPlans } from './candidates.js';
 import { noteList, storedNotes } from './notes.js';
 import { confirmedPeople, type ConfirmedPerson } from './understanding.js';
 
@@ -76,12 +76,7 @@ export async function recalled(
   const [plan] = shown;
   const today = localDate(at, a.timezone ?? 'UTC');
   if (shown.length > 1) result.lines = [severalPlans(shown, language, today)];
-  else if (plan)
-    result.lines = [
-      en
-        ? `The user may be talking about a plan they confirmed: ${planLabel(plan, today, language)}. Only the plan and date are known; do not invent a company, a place or how it went. If it does not fit, do not mention it.`
-        : `用户说的可能是确认过的这件安排：${planLabel(plan, today, language)}。只知道安排和日期，不要编造公司、地点和经过。对不上时不要提。`
-    ];
+  else if (plan) result.lines = [maybePlan(plan, language, today)];
   const people = has('person') ? await currentPeople(tx) : [];
   const notes = has('note') ? storedNotes(await noteList(tx)) : [];
   // The rest in the order the model gave them, which is best first.

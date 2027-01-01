@@ -180,6 +180,7 @@
 | [MOMO-US-106 AC#4](stories/memory/MOMO-US-106-memory-review.md#验收标准) | 排除项无候选、无派生事实。任务不能改变人格、安全、权限或以用户身份发消息 | ⚠️（须签字） |
 | [MOMO-US-106 AC#5](stories/memory/MOMO-US-106-memory-review.md#验收标准) | 失效来源、候选、差异和派生引用均不可用，旧任务不补写。另一账号不变 | ⚠️（须签字） |
 | [MOMO-US-106 AC#6](stories/memory/MOMO-US-106-memory-review.md#验收标准) | 仅有一件相关安排时能接上话题，多件时先澄清，不杜撰场地或共同经历 | ✅ |
+| [MOMO-US-106 AC#7](stories/memory/MOMO-US-106-memory-review.md#验收标准) | 只带问的那几天里确认过的安排，最多五件，近的在前。没有就写明没有，不提没确认的那件。别人的安排和电影不带 | ✅ |
 | [MOMO-US-107 AC#1](stories/memory/MOMO-US-107-interaction.md#验收标准) | 临时请求跳过，长期请求只产生限定场景的候选。误判单列，非法结果不能写入 | ⚠️（须签字） |
 | [MOMO-US-107 AC#2](stories/memory/MOMO-US-107-interaction.md#验收标准) | 当轮尊重纠正，普通回复不等待后台。记忆页只出现一条带来源的候选，确认前及拒绝后其他会话不采用 | ⚠️（须签字） |
 | [MOMO-US-107 AC#3](stories/memory/MOMO-US-107-interaction.md#验收标准) | 回应细节后停下，受邀只问一个相关问题，随后恢复不追问。无关时不提兴趣 | ✅ |

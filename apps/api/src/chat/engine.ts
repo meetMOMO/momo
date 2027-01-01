@@ -869,6 +869,8 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         recalledPerReply - events.used.length
       );
       const places = recalledPerReply - events.used.length - people.used.length;
+      // Asked for the plans of certain days, all of them are named already. Another day's would only confuse.
+      const choosing = events.days ? { ...account, events: false } : account;
       const notes = memoryOn && personal && !note ? await notesFor(tx, questionText(t.input), places) : [];
       for (const found of notes) {
         memory.context.push(noteLine(language, found));
@@ -952,9 +954,9 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         choices:
           engine.recall && personal && !note && places > notes.length && !everything
             ? {
-                entries: await recallEntries(tx, account, questionText(t.input), saidAt, language),
+                entries: await recallEntries(tx, choosing, questionText(t.input), saidAt, language),
                 places: places - notes.length,
-                account,
+                account: choosing,
                 saidAt
               }
             : undefined

@@ -259,7 +259,7 @@ const spokenDate = new RegExp(
   ].join('|')})`
 );
 // A day of the month that is over means the next month only for a plan said outright: “5号要交房租”. “5号搬家” may be past.
-function spokenDay(expression: string, at: Date, zone: string, outright: boolean): string | undefined {
+export function spokenDay(expression: string, at: Date, zone: string, outright: boolean): string | undefined {
   const today = localDate(at, zone);
   const near = { 今日: 0, 今晚: 0, 今儿: 0, 明日: 1, 明早: 1, 明晚: 1, 明儿: 1, 听日: 1, 后日: 2, 后儿: 2 }[
     expression.replace(/个$/, '')

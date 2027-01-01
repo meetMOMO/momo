@@ -13,6 +13,7 @@ export * from './policy.js';
 export * from './preferences.js';
 export * from './minor.js';
 export * from './moment.js';
+export * from './agenda.js';
 export * from './music.js';
 export * from './notes.js';
 export * from './openings.js';
