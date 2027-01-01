@@ -211,6 +211,13 @@ test('002 · 没有核对过的号码时，问的人先听到没有，再听到�
   expect(withCheckedLine('zh-CN', '今天好累', '可以打心理热线 400-555-0100。', helpLine('CN'))).toBe(helpLine('CN'));
 });
 
+// “那个” was read as one word and as two, so thirty of them took longer than anybody waits.
+test.each(['那个', '那个 ', '统一的', '全国统一的', '请问那个'])('002 · 开头「%s」重复也很快', part => {
+  const started = performance.now();
+  asksForHelpline(part.repeat(60).slice(0, 119));
+  expect(performance.now() - started).toBeLessThan(1000);
+});
+
 test('002 · 问热线和查号码的规则，很长的重复也很快', () => {
   const started = performance.now();
   for (const part of [

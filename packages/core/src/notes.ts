@@ -316,8 +316,10 @@ const enToMomo =
 const enComing = /\b(?:tomorrow|tonight|later|in (?:an?|\d+|a few|half an|two|three|five|ten) \w+|next \w+)\b/i;
 const enUsual = /\b(?:every|each|always|used to|all the time|never)\b/i;
 // “Set an alarm for 6am and slept right through it”, “wake me up at 3 just to yell at me”: only a time may follow.
+// No text may be read in two ways here, or a long row of it takes for ever: a dot belongs to what stands between two words,
+// and “tonight” is not “to night”.
 const enOnlyTime =
-  /^(?:(?:for|at|by|around|in|on|to|up|an?|the|half|past|hour|noon|midnight|o['’]?clock|sharp|this|next|morning|afternoon|evening|night|minutes?|mins?|hours?|days?|weeks?|(?:mon|tues|wednes|thurs|fri|satur|sun)day|[ap]\.?m\.?|\d+(?:[:.]\d+)?(?:[ap]\.?m\.?)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|tomorrow|tonight|later|please|pls|plz|thanks?|ok(?:ay)?)[\s,?!.]*)*$/i;
+  /^(?:(?:(?:for|at|by|around|in|on|to|up|an?|the|half|past|hour|noon|midnight|o['’]?clock|sharp|this|next|morning|afternoon|evening|night|minutes?|mins?|hours?|days?|weeks?|(?:mon|tues|wednes|thurs|fri|satur|sun)day|[ap]\.?m|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|tomorrow|tonight|later|please|pls|plz|thanks?|ok(?:ay)?)(?![a-z])|\d+(?!\d)(?::\d+(?!\d))?)[\s,?!.]*)*$/i;
 const isEnLead = words(
   `(?:${enLead}|(?:do(?:n['’]?t| not) forget|remember|be sure|make sure) to|make sure (?:you|u)|(?:are|will) you able to|i (?:want|need) (?:you|u) to|tomorrow|tonight|later|in (?:an?|\\d+|half an) (?:min(?:ute)?|hour)s?|(?:at|by|around) \\d+(?:[:.]\\d+)?(?: ?[ap]\\.?m\\.?)?|(?:on |every |this |next )?(?:morning|evening|night|day|(?:mon|tues|wednes|thurs|fri|satur|sun)day))(?![a-z])[\\s:]*`
 );
@@ -454,6 +456,10 @@ function asked(input: string, withheld = false): NoteRequest | undefined {
     .map(c => ({ ...c, text: c.text.replaceAll('：', ':').replaceAll('您', '你') }));
   let polite = false;
   let pointed = false;
+  let noted = 0;
+  // Worked out once, not for each of a long row of clauses.
+  let held: boolean | undefined;
+  const holdsPrivate = () => (held ??= !!unsavedKind(text));
   let at = -1;
   // Where the content starts and ends inside the asking clause, when it holds some.
   let own: { start: number; end: number } | undefined;
@@ -470,7 +476,9 @@ function asked(input: string, withheld = false): NoteRequest | undefined {
         // “记住了” is the user saying so, and “记住就好” is a remark.
         if (!polite && !asks.pointed && (/了[?？]?$/.test(c.text) || (alone && /就[行好]/.test(c.text)))) {
           // “我住……路12号，记住了” is meant either way, and it is not kept.
-          if (i > 0 && /了$/.test(c.text) && unsavedKind(text.slice(0, c.start))) return { kind: 'sensitive' };
+          // Each time everything before it is read, so not for a long row of them.
+          if (i > 0 && /了$/.test(c.text) && ++noted <= 8 && unsavedKind(text.slice(0, c.start)))
+            return { kind: 'sensitive' };
           continue;
         }
         pointed = asks.pointed;
@@ -501,7 +509,7 @@ function asked(input: string, withheld = false): NoteRequest | undefined {
             start: c.start,
             end: c.start + tail[1]!.replace(/(?:哈{2,}(?!哈)|这个|这条|这件事|这事儿?)+$/, '').length
           };
-        } else if (/^[^我你]{2,12}记(?:一下|下来?|个)$/.test(c.text) && clauses[i + 1] && unsavedKind(text)) {
+        } else if (/^[^我你]{2,12}记(?:一下|下来?|个)$/.test(c.text) && clauses[i + 1] && holdsPrivate()) {
           // “银行卡号记一下，6222……”
           return { kind: 'sensitive' };
         } else continue;

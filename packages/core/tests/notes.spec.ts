@@ -431,6 +431,23 @@ test('115.10 · 请它提醒的规则，很长的重复也很快', () => {
   expect(performance.now() - started).toBeLessThan(2000);
 });
 
+// Each of these could be read in two ways, and thirty of them already took longer than anybody waits.
+test.each(['0', '0000.', '6.30', '6am', 'a.m.', 'tonight', 'tonight '])(
+  '115.10 · 时间后面「%s」重复到上限也很快',
+  part => {
+    const started = performance.now();
+    for (const lead of ['remind me at ', 'wake me up ', 'Set an alarm for '])
+      for (const size of [60, 2000]) noteRequest(`${lead}${part.repeat(size)}`.slice(0, 2000) + 'x');
+    expect(performance.now() - started).toBeLessThan(2000);
+  }
+);
+// Whoever says it again and again has everything before it read again each time.
+test.each(['记下了 ', '没有记下 ', '你记住了 '])('115 · 「%s」重复到上限也很快', part => {
+  const started = performance.now();
+  noteRequest(part.repeat(1000).slice(0, 2000));
+  expect(performance.now() - started).toBeLessThan(1000);
+});
+
 test('115 · 很长或重复的消息也不会让识别变慢', () => {
   const started = performance.now();
   for (const part of ['哈', '好', '就', '你要', '帮我', '这个', '记住', 'remember ', 'so ', '，'])
