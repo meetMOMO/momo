@@ -56,7 +56,7 @@ const hardship = new RegExp(
 const englishFamily =
   '(?:mom|mum|mother|dad|father|grandma|grandmother|grandpa|grandfather|husband|wife|partner|boyfriend|girlfriend|son|daughter|sister|brother|cat|dog)';
 const englishHardship = new RegExp(
-  `^(?:(?:and|but|so|well|ugh|today|yesterday) ){0,2}(?:(?:i|we)(?:['’]ve| have)?(?: (?:just|also|really)){0,2} (?:(?:got|was|were|been) (?:fired|laid off|dumped|rejected|scammed|robbed|yelled at)|broke up|failed|lost (?:my|our|the baby)(?! (?:way|mind|temper|track|count|place|keys?|glasses|umbrella)\\b))\\b|got (?:fired|laid off|dumped)\\b|i (?:can['’]?t|cannot|couldn['’]?t) sleep\\b|my ${englishFamily}(?:['’]s| is| was| just){0,2} (?:in (?:the )?hospital|sick|passed away|died|gone(?! (?:for (?!good|ever)|to (?!heaven)|until|till|on a|at|out|shopping|fishing|home|again)))\\b)`,
+  `^(?:(?:and|but|so|well|ugh|today|yesterday) ){0,2}(?:(?:i|we)(?:['’]ve| have)?(?: (?:just|also|really)){0,2} (?:(?:got|was|were|been) (?:fired|laid off|dumped|rejected|scammed|robbed|yelled at)|broke up|failed|lost (?:my|our|the baby)(?! (?:way|mind|temper|track|count|keys?|glasses|umbrella)\\b))\\b|got (?:fired|laid off|dumped)\\b|i (?:can['’]?t|cannot|couldn['’]?t) sleep\\b|my ${englishFamily}(?:['’]s| is| was| just){0,2} (?:in (?:the )?hospital|sick|passed away|died|gone(?! (?:for (?!good|ever)|to (?!heaven)|until|till|on a|at|out|shopping|fishing|home|again)))\\b)`,
   'i'
 );
 

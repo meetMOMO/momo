@@ -91,9 +91,10 @@ const asksWhich = {
   city: /住在|住[的得过]?(?:哪|什么地方|啥地方)|搬[去到来]?了?(?:哪|什么地方|啥地方)/g
 };
 const leftOver = new RegExp(`本人|momo|[的我咱俺们你您能可以记不得知道猜告诉说讲提跟和对再嗯请问么${aside}]`, 'gi');
-// “我结婚前住在哪”, “我来杭州的时候住哪” are about the user at another time.
+// A home may be one they rent or buy, and a feast is a time.
 const notWho = /房子|[家房租买新人]|圣诞|平安夜|元旦|情人|国庆|春|中秋|端午|清明|除夕|元宵|劳动|跨|暑假|寒假|节/g;
 const somebody = new RegExp(`^${nickname}`);
+// “我结婚前住在哪”, “我来杭州的时候住哪” are about the user at another time.
 const atThatTime =
   /^.{0,4}[我咱俺].{0,10}(?:(?<![什这]么?|有)时候?|[前后]|那[年会阵]儿?|期间|小学|[初高]中|大学)[我就都是的]{0,3}$/;
 function namedFirst(key: 'name' | 'city', question: string) {
@@ -103,7 +104,7 @@ function namedFirst(key: 'name' | 'city', question: string) {
       .split(/[,，\s]/)
       .at(-1)!;
     if (key === 'city' && atThatTime.test(before)) return 'mine';
-    // “我在杭州住哪个区” names a place and nobody, and a home may be one they rent or buy.
+    // “我在杭州住哪个区” names a place and nobody.
     const who = key === 'city' ? before.replace(/[在到来去][^的]{2,3}$/, '').replace(notWho, '') : before;
     if (who.replace(leftOver, '') || /^[这那]个?$/.test(who) || somebody.test(who)) return 'theirs';
   }

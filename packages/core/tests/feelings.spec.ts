@@ -47,6 +47,7 @@ test.each([
   '我爸走了，去年的事',
   'We lost the baby',
   'I lost my job',
+  'we lost our place',
   'My dad is gone',
   'My dog is gone forever',
   'My dad is in the hospital'
