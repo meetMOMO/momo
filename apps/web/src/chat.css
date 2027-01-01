@@ -495,17 +495,39 @@
   border-color: var(--accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 10%, transparent);
 }
-.composer textarea {
-  field-sizing: content;
-  width: 100%;
-  min-width: 0;
+.composer-text {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.composer textarea,
+.composer-text::after {
   min-height: 1.5em;
   max-height: min(20dvh, 9em);
   line-height: 1.5;
   padding-inline: 4px;
+}
+.composer textarea {
+  field-sizing: content;
+  width: 100%;
+  min-width: 0;
   resize: none;
   outline: none;
   overflow-y: auto;
+}
+/* Older browsers do not let the box grow with its text. There a hidden copy behind it gives the height. Measuring it with a
+   script would lay the whole page out twice for each letter. */
+@supports not (field-sizing: content) {
+  .composer-text > textarea,
+  .composer-text::after {
+    grid-area: 1 / 1;
+  }
+  .composer-text::after {
+    content: attr(data-text) ' ';
+    visibility: hidden;
+    overflow: hidden;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+  }
 }
 .composer textarea::placeholder {
   color: var(--muted);
@@ -603,7 +625,8 @@
   .chat-frame[data-guide] .message-area {
     min-height: 40px;
   }
-  .chat-frame[data-guide] .composer textarea {
+  .chat-frame[data-guide] .composer textarea,
+  .chat-frame[data-guide] .composer-text::after {
     max-height: 3em;
   }
 }

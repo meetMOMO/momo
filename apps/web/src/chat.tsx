@@ -360,6 +360,9 @@ function Login({
 }
 
 const maxLength = 2000;
+// A phone or a tablet with nothing but its screen. A mouse or a trackpad means that there is a real keyboard too. A pen
+// does not, and a pen does not hover.
+const onlyFingers = () => matchMedia('(pointer: coarse)').matches && !matchMedia('(any-hover: hover)').matches;
 type Act = {
   state: PetState;
   // The conversation was read, so what stands in it is known.
@@ -1088,29 +1091,33 @@ function Transcript({
         {canPlay && visible && <MusicBar language={language} open={songsOpen} />}
         {answering && <Answering opening={answering} cancel={() => setAnsweringId(undefined)} />}
         <form className="composer" onSubmit={send}>
-          <textarea
-            ref={input}
-            aria-label={visible ? uiText(language, 'message') : undefined}
-            aria-describedby={`composer-hint-${id}`}
-            placeholder={
-              !visible
-                ? undefined
-                : localChat
-                  ? uiText(language, 'localPlaceholder', { name: agent?.name ?? 'Momo' })
-                  : uiText(language, 'syntheticPlaceholder')
-            }
-            value={draft}
-            maxLength={maxLength}
-            rows={1}
-            readOnly={sending || restoring}
-            onChange={e => changeDraft(e.target.value)}
-            onKeyDown={e => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
-                e.preventDefault();
-                if (!e.repeat) e.currentTarget.form?.requestSubmit();
+          <div className="composer-text" data-text={draft}>
+            <textarea
+              ref={input}
+              aria-label={visible ? uiText(language, 'message') : undefined}
+              aria-describedby={`composer-hint-${id}`}
+              placeholder={
+                !visible
+                  ? undefined
+                  : localChat
+                    ? uiText(language, 'localPlaceholder', { name: agent?.name ?? 'Momo' })
+                    : uiText(language, 'syntheticPlaceholder')
               }
-            }}
-          />
+              value={draft}
+              maxLength={maxLength}
+              rows={1}
+              readOnly={sending || restoring}
+              onChange={e => changeDraft(e.target.value)}
+              onKeyDown={e => {
+                // The keyboard on a screen has no Shift + Enter, so there it is a new line and only the button sends.
+                if (e.key !== 'Enter' || e.shiftKey || onlyFingers()) return;
+                if (!e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
+                  e.preventDefault();
+                  if (!e.repeat) e.currentTarget.form?.requestSubmit();
+                }
+              }}
+            />
+          </div>
           <div className="composer-tools">
             <button
               type="button"
@@ -1158,7 +1165,7 @@ function Transcript({
                   {draft.length} / {maxLength}
                 </span>
               ) : (
-                <span className="keyboard-hint">{uiText(language, 'sendHint')}</span>
+                !onlyFingers() && <span className="keyboard-hint">{uiText(language, 'sendHint')}</span>
               )}
             </span>
             <button type="submit" className="btn primary" aria-label={uiText(language, 'send')} disabled={!canSend}>

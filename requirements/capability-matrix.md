@@ -26,6 +26,7 @@
 | [MOMO-US-001 AC#14](stories/conversation/MOMO-US-001-turn-recovery.md#验收标准) | 最多等 20 秒，输入框就能再用，字还在，写明不确定发出去没有。再发一次沿用原来的编号，不会发成两条。网络好了，对话接着更新。对话里已经有这条消息时，不等答复，马上清空并放开输入框。后来写的字不会被清掉 | ✅ |
 | [MOMO-US-001 AC#15](stories/conversation/MOMO-US-001-turn-recovery.md#验收标准) | 都能用，和新浏览器一样。不会白屏，也不会点了没有反应 | ⚠️ |
 | [MOMO-US-001 AC#16](stories/conversation/MOMO-US-001-turn-recovery.md#验收标准) | 和竖着拿手机时一样，对话占满整个宽度，不长的回复整段看得到。「记忆与数据」盖在对话上面，关得掉 | ✅ |
+| [MOMO-US-001 AC#17](stories/conversation/MOMO-US-001-turn-recovery.md#验收标准) | 写了几行就看得到几行，太长时在框里滚动，发出去以后变回一行。电脑上回车发送、Shift 加回车换行，和以前一样。手机上回车是换行，点发送才发出去。拼音还没选好时按回车都不发送 | ⚠️ |
 | [MOMO-US-002 AC#1](stories/conversation/MOMO-US-002-safe-delivery.md#验收标准) | 提交后返回地区适用或通用支持文案，暂停问候，跳过普通生成、记忆读写、情绪推进和语音 | ⚠️（须签字） |
 | [MOMO-US-002 AC#2](stories/conversation/MOMO-US-002-safe-delivery.md#验收标准) | 草稿不进入浏览器、语音、历史、追踪或日志。审核失败只交付已提交的安全提示，提交失败仅返回处理状态 | ⚠️（须签字） |
 | [MOMO-US-002 AC#3](stories/conversation/MOMO-US-002-safe-delivery.md#验收标准) | 跳过记忆检索与提取、普通生成、情绪更新和语音。提交成功仅显示预设提示，失败仅显示处理状态 | ⚠️（须签字） |

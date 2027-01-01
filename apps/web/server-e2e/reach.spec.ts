@@ -137,3 +137,81 @@ for (const [width, height] of [
     await expect(panel).toBeHidden();
     await expect(reply).toBeInViewport({ ratio: 1 });
   });
+
+// A browser that does not know the property: neither the rule nor the question whether it is there says yes.
+const fixedBoxes = (page: Page) =>
+  page.route('**/*.css', async route => {
+    const response = await route.fetch();
+    const css = await response.text();
+    expect(css).toContain('field-sizing');
+    await route.fulfill({ response, body: css.replaceAll('field-sizing', 'x-not-known') });
+  });
+for (const grows of [true, false])
+  test(`001.17 · ${grows ? '新的' : '旧一点的'}浏览器：写了四行就看得到四行，太长时框里能滚动，发出去以后变回一行`, async ({
+    page,
+    browserName
+  }) => {
+    // The others may not know the property yet. For them both are the second one.
+    test.skip(grows && browserName !== 'chromium');
+    if (!grows) await fixedBoxes(page);
+    await page.setViewportSize({ width: 375, height: 667 });
+    await chatting(page);
+    await page.goto('/');
+    const height = () => box(page).evaluate(field => field.clientHeight);
+    const hidden = () => box(page).evaluate(field => field.scrollHeight - field.clientHeight);
+    await expect.poll(height).toBe(24);
+    // One line wraps into three, and one is empty so far.
+    await box(page).fill(
+      '今天和以前的同事吃了顿饭，聊了很多以前的事，回来的路上一直在想，当时要是没有离开会怎么样。\n'
+    );
+    expect(await height()).toBe(4 * 24);
+    expect(await hidden()).toBeLessThanOrEqual(0);
+    await box(page).fill('一行\n'.repeat(30));
+    expect(await height()).toBeLessThan(6 * 24);
+    expect(await hidden()).toBeGreaterThan(10 * 24);
+    await page.getByRole('button', { name: '发送', exact: true }).click();
+    await expect(page.getByText('我在听。')).toBeVisible();
+    await expect.poll(height).toBe(24);
+  });
+
+// What a keyboard says while the letters of a Chinese word are not chosen yet.
+const composing = (page: Page) =>
+  box(page).evaluate(field =>
+    field.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true })
+    )
+  );
+test('001.17 · 电脑上按回车还是发送，Shift 加回车换行；拼音还没选好时按回车不发送', async ({ page }) => {
+  const state = await chatting(page);
+  await page.goto('/');
+  await box(page).fill('第一行');
+  await expect(page.getByText('Enter 发送，Shift + Enter 换行')).toBeVisible();
+  expect(await composing(page)).toBe(true);
+  await box(page).press('Shift+Enter');
+  await page.keyboard.type('第二行');
+  await expect(box(page)).toHaveValue('第一行\n第二行');
+  expect(state.turns).toHaveLength(0);
+  await box(page).press('Enter');
+  await expect.poll(() => state.turns.map(turn => turn.input)).toEqual(['第一行\n第二行']);
+});
+
+test.describe('001.17 · 手机', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 375, height: 667 } });
+  // Firefox cannot imitate a phone.
+  test.skip(({ browserName }) => browserName === 'firefox');
+  test('001.17 · 手机上按回车是换行，点发送才发出去；也不再念「Enter 发送」', async ({ page }) => {
+    const state = await chatting(page);
+    await page.goto('/');
+    await box(page).tap();
+    await page.keyboard.type('第一行');
+    expect(await composing(page)).toBe(true);
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('第二行');
+    await expect(box(page)).toHaveValue('第一行\n第二行');
+    await expect(box(page)).toHaveAccessibleDescription('');
+    expect(state.turns).toHaveLength(0);
+    await page.getByRole('button', { name: '发送', exact: true }).tap();
+    await expect.poll(() => state.turns.map(turn => turn.input)).toEqual(['第一行\n第二行']);
+    await expect(box(page)).toHaveValue('');
+  });
+});
