@@ -452,6 +452,7 @@ pnpm nx run @meetmomo/momo:audit-requirements
 | `pnpm check-format`、`pnpm format`                         | 检查或写入格式。已有技术计划、架构资料和自动生成的文档不交给 Prettier 重排                           |
 | `pnpm audit:requirements`                                  | 只读检查[需求](../requirements/README.md)，发现错误或过时的生成文件会退出失败                        |
 | `pnpm audit:requirements:update`                           | 验证源文档后重建状态总览和能力矩阵，保留未变的文件                                                   |
+| `pnpm audit:signoff [控制域]`                              | 给签字人看[控制域](../requirements/CONVENTIONS.md#按控制域签字)的状态、验收项和空白签字单            |
 | `pnpm audit:openapi`                                       | 检查[手机接口文档](../packages/contract/openapi.json)和代码一致，会让已安装的 App 用不了的改动不通过 |
 | `pnpm audit:openapi:update`                                | 重新生成手机接口文档，不会写入让旧 App 用不了的改动                                                  |
 | `node scripts/check-app.mjs <安装包> <服务器地址>`         | 发出[手机安装包](../docs/mobile-app.md)之前，检查有没有密钥、开发地址、不加密的连接和多出来的权限    |
