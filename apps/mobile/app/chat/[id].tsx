@@ -42,6 +42,21 @@ export default function Chat() {
   const header = useHeaderHeight();
   const below = Math.max(useSafeAreaInsets().bottom, 10);
   const channels = useLoaded<Channels>('/channels');
+  // How many memories wait to be confirmed, and never what they say (MOMO-US-113). Asked when the page comes to the front,
+  // after a reply, and when a switch was changed or something deleted elsewhere, never on a timer. Without an answer
+  // nothing is shown.
+  const [waiting, setWaiting] = useState(0);
+  const round = useRef(0);
+  const askWaiting = useCallback(() => {
+    const mine = ++round.current;
+    void client
+      .call<MemoryStatus>('GET', '/memory')
+      .then(({ enabled, candidates }) => (enabled ? candidates.filter(({ state }) => state === 'proposed').length : 0))
+      .catch(() => 0)
+      // An older answer may come after a newer one.
+      .then(count => mine === round.current && setWaiting(count));
+  }, []);
+
   const seen = useRef<Marks>(undefined);
   const conversation = useMemo(
     () =>
@@ -50,8 +65,9 @@ export default function Chat() {
         seen.current = marks;
         if (before && (before.settings !== marks.settings || before.conversations !== marks.conversations))
           void reloadAccount().catch(() => {});
+        if (before && (before.settings !== marks.settings || before.data !== marks.data)) askWaiting();
       }),
-    [id]
+    [id, askWaiting]
   );
   const view = useSyncExternalStore(conversation.subscribe, conversation.get);
   const [hint, setHint] = useState(false);
@@ -68,19 +84,6 @@ export default function Chat() {
     };
   }, [conversation, id]);
 
-  // How many memories wait to be confirmed, and never what they say (MOMO-US-113). Asked when the page comes to the front
-  // and after a reply, never on a timer. Without an answer nothing is shown.
-  const [waiting, setWaiting] = useState(0);
-  const round = useRef(0);
-  const askWaiting = useCallback(() => {
-    const mine = ++round.current;
-    void client
-      .call<MemoryStatus>('GET', '/memory')
-      .then(({ enabled, candidates }) => (enabled ? candidates.filter(({ state }) => state === 'proposed').length : 0))
-      .catch(() => 0)
-      // An older answer may come after a newer one.
-      .then(count => mine === round.current && setWaiting(count));
-  }, []);
   useInFront(
     useCallback(() => {
       askWaiting();

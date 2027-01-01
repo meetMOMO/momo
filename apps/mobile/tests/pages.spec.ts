@@ -140,6 +140,8 @@ function server() {
     asked: 0,
     replies: [] as object[],
     news: () => {},
+    // What another phone or page did to the account.
+    account: (_: object) => {},
     // What GET /memory says, and how often it was asked.
     memory: (): object => ({ enabled: false, candidates: [] }),
     looked: 0
@@ -151,7 +153,10 @@ function server() {
     reach();
     const body = new ReadableStream({
       start(controller) {
-        mine.news = () => controller.enqueue(new TextEncoder().encode('event: change\ndata: {"revision":1}\n\n'));
+        const tell = (event: string, data: object) =>
+          controller.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+        mine.news = () => tell('change', { revision: 1 });
+        mine.account = marks => tell('account', marks);
         mine.news();
       }
     });
@@ -235,6 +240,24 @@ test('113.6 · 长期记忆关着、没有等确认的、或者问不到时，�
     reply('在。');
     await vi.waitFor(() => expect(lines()).toHaveLength(1));
   }
+});
+
+test('113.6 · 在网页上关掉长期记忆或者删了东西，手机聊天页上的那行字马上重新问，别的变化不问', async () => {
+  const { mine } = server();
+  const lines = () => page.all(Words).filter(({ props }) => String(props.children).includes('等你确认'));
+  mine.memory = () => ({ enabled: true, candidates: [{ id: 'a', kind: 'event', state: 'proposed' }] });
+  page = show(Chat);
+  await vi.waitFor(() => expect(lines()).toHaveLength(1));
+  const marks = { settings: 'on', conversations: 'one', data: 1 };
+  mine.account(marks);
+  mine.account({ ...marks, conversations: 'two' });
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(mine.looked).toBe(1);
+  mine.memory = () => ({ enabled: false, candidates: [] });
+  mine.account({ ...marks, settings: 'off' });
+  await vi.waitFor(() => expect(lines()).toEqual([]));
+  mine.account({ ...marks, settings: 'off', data: 2 });
+  await vi.waitFor(() => expect(mine.looked).toBe(3));
 });
 
 // A call that does what the test says.
