@@ -239,6 +239,17 @@ const meanwhile: Record<string, (s: Setup, plan: any, change?: any) => Promise<u
   },
   拖太久: async s => s.at(nine + 60_000)
 };
+// Said to be off before the day came, so there is nothing to ask about and nothing is written down either.
+for (const action of ['withdraw', 'end'] as const)
+  test(`308.3 · 到期前就${action === 'end' ? '结束' : '撤回'}的安排不问`, async t => {
+    const s = await setup(t);
+    assert.equal((await s.act(await s.plan(), action)).status, 200);
+    s.at(nine);
+    assert.ok(!(await openingUsers(s.engine.db, s.clock)).includes(s.a.user));
+    assert.equal(await s.speak(), false);
+    assert.deepEqual(await s.inbox(), []);
+    assert.deepEqual(await s.results(), []);
+  });
 for (const [name, change] of Object.entries(meanwhile))
   test(`308.3 · 审核通过后、出现前${name}就作废`, async t => {
     const s = await setup(t);
