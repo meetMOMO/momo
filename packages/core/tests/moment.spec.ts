@@ -74,7 +74,7 @@ test('016.8 · 用户自己说到的日子，和安排同一天的才算', () =>
     expect(givesDay(text, '2027-01-30')).toBe(false);
 });
 
-test('105.8 · 隔了半天以上才标出来，标记照抄进回复时去掉', () => {
+test('105.8 · 隔了半天以上才标出来', () => {
   const times = [0, 11.9 * hour, 24 * hour, 24 * hour + 60_000, 32 * 24 * hour];
   expect(gapMarks(times, 'zh-CN')).toEqual([
     '',
@@ -85,7 +85,44 @@ test('105.8 · 隔了半天以上才标出来，标记照抄进回复时去掉',
   ]);
   expect(gapMarks([0, 25 * hour], 'en')).toEqual(['', '〔System note: sent 1 day after the messages above〕']);
   for (const near of [[], [0], [0, hour, 2 * hour], [NaN, 0]]) expect(gapMarks(near, 'zh-CN')).toBeUndefined();
-  expect(withoutGapMarks('〔系统附注：和上面的对话隔了 30 天〕\n好久不见。')).toBe('好久不见。');
-  expect(withoutGapMarks('〔System note: sent 1 day after the messages above〕 Hi again.')).toBe('Hi again.');
-  expect(withoutGapMarks('〔随便写的〕好久不见。')).toBe('〔随便写的〕好久不见。');
+});
+
+test('105.8 · 中间有没发给模型的话时写明还聊过，不当成一直没聊', () => {
+  // The model is given the first and the last. The one in between was sent a minute before the last.
+  const day = 24 * hour;
+  expect(gapMarks([0, 3 * day], 'zh-CN', [0, 3 * day - 60_000])).toEqual([
+    '',
+    '〔系统附注：和上面的对话隔了 3 天，中间你们还聊过〕'
+  ]);
+  expect(gapMarks([0, 3 * day], 'en', [0, hour])).toEqual([
+    '',
+    '〔System note: sent 3 days after the messages above, and you two talked in between〕'
+  ]);
+  expect(gapMarks([0, 3 * day], 'zh-CN', [0, 0])).toEqual(['', '〔系统附注：和上面的对话隔了 3 天〕']);
+  // Nothing stands above the first one that is given.
+  expect(gapMarks([3 * day, 3 * day + 60_000], 'zh-CN', [0, 3 * day])).toBeUndefined();
+});
+
+test.each([
+  ['〔系统附注：和上面的对话隔了 31 天〕\n好久不见。', '好久不见。'],
+  ['〔系统附注：和上面的对话隔了 3 天，中间你们还聊过〕回来啦。', '回来啦。'],
+  ['〔系统附注〕好久不见。', '好久不见。'],
+  ['[系统附注：和上面的对话隔了 31 天] 好久不见。', '好久不见。'],
+  ['【系统附注：和上面的对话隔了 31 天】好久不见。', '好久不见。'],
+  ['（系统附注：和上面的对话隔了 31 天）好久不见。', '好久不见。'],
+  ['〔和上面的对话隔了 31 天〕好久不见。', '好久不见。'],
+  ['系统附注：和上面的对话隔了 31 天。好久不见。', '好久不见。'],
+  ['系统附注：和上面的对话隔了 31 天\n好久不见。', '好久不见。'],
+  ['〔系统附注：和上面的对话隔了 31 天\n好久不见。', '好久不见。'],
+  ['〔系统附注：和上面的对话隔了 31 天', ''],
+  ['〔System note: sent 1 day after the messages above〕 Hi again.', 'Hi again.'],
+  ['[System note: sent 31 days after the messages above] Hi again.', 'Hi again.'],
+  ['(sent 31 days after the messages above) Hi again.', 'Hi again.'],
+  ['System note: sent 31 days after the messages above. Hi again.', 'Hi again.'],
+  // What the answer says in its own words stays.
+  ['〔随便写的〕好久不见。', '〔随便写的〕好久不见。'],
+  ['好久不见，都 31 天没聊了（真的）。', '好久不见，都 31 天没聊了（真的）。'],
+  ['我看不到系统附注：那是内部的。', '我看不到系统附注：那是内部的。']
+])('105.8 · 标记照抄进回复时去掉，换了括号、没有括号也一样 · %s', (draft, text) => {
+  expect(withoutGapMarks(draft)).toBe(text);
 });

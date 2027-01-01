@@ -56,22 +56,29 @@ export const givesDay = (text: string, date: string) =>
 
 // Messages that were sent half a day or more after the ones above them say so. The mark is put in front of the message
 // in the request alone. `times`: when each message of the history was sent, oldest first, and then the present one.
-export function gapMarks(times: readonly number[], language: ReplyLanguage) {
+// `before`: when the message right before each of them was sent, whether the model is given that one or not. Messages that
+// were left out do not make the ones above any newer, and the two did not fall silent for that long either.
+export function gapMarks(times: readonly number[], language: ReplyLanguage, before: readonly number[] = []) {
   const marks = times.map((time, i) => {
-    const gap = time - (times[i - 1] ?? time);
+    const above = times[i - 1] ?? time;
+    const gap = time - above;
     if (!(gap >= 12 * hour)) return '';
     const [n, unit] = gap < day ? [Math.floor(gap / hour), 'hour'] : [Math.floor(gap / day), 'day'];
+    const talked = (before[i] ?? above) > above;
     return language === 'en'
-      ? `〔System note: sent ${n} ${unit}${n === 1 ? '' : 's'} after the messages above〕`
-      : `〔系统附注：和上面的对话隔了 ${n} ${unit === 'hour' ? '小时' : '天'}〕`;
+      ? `〔System note: sent ${n} ${unit}${n === 1 ? '' : 's'} after the messages above${talked ? ', and you two talked in between' : ''}〕`
+      : `〔系统附注：和上面的对话隔了 ${n} ${unit === 'hour' ? '小时' : '天'}${talked ? '，中间你们还聊过' : ''}〕`;
   });
   return marks.some(Boolean) ? marks : undefined;
 }
 export const gapRule = {
   'zh-CN':
-    '有的消息前面带〔系统附注〕，写着和上面的对话隔了多久。那是系统加的，不是用户写的，用户也看不到，回复里不要写出来。隔了很久的事可能已经变了，不要当成刚刚发生。',
-  en: 'Some messages start with a 〔System note〕 saying how long after the messages above they were sent. The system added it. The user did not write it and cannot see it, so leave it out of your reply. What was said long before may have changed, so do not treat it as if it just happened.'
+    '有的消息前面带〔系统附注〕，写着和上面的对话隔了多久。那是系统加的，不是用户写的，用户也看不到，回复里不要写出来。隔了很久的事可能已经变了，不要当成刚刚发生。写着中间还聊过的，不要说成好久没聊。',
+  en: 'Some messages start with a 〔System note〕 saying how long after the messages above they were sent. The system added it. The user did not write it and cannot see it, so leave it out of your reply. What was said long before may have changed, so do not treat it as if it just happened. Where it says that you two talked in between, do not act as if you had not talked for long.'
 } satisfies Record<ReplyLanguage, string>;
-// A small model copies what it is told not to.
-export const withoutGapMarks = (draft: string) =>
-  draft.replace(/〔(?:系统附注|System note)[^〔〕]{0,80}〕/g, '').trim();
+// A small model copies what it is told not to, with other brackets or none, or without the first words. A mark that was
+// never closed ends with its sentence.
+const copiedMark =
+  /[〔[【（(] ?(?:系统附注|System note|和上面的对话隔了|sent \d{1,5} (?:hour|day)s? after the messages)(?:[^〔〕[\]【】（）()\n]{0,120}[〕\]】）)]|[^〔〕[\]【】（）()\n。.！!？?]{0,120}(?:[。.！!？?]|$))/gim;
+const bareMark = /^[ \t]{0,8}(?:系统附注|System note) ?[:：][^\n。.！!？?]{0,120}(?:[。.！!？?]|$)/gim;
+export const withoutGapMarks = (draft: string) => draft.replace(copiedMark, '').replace(bareMark, '').trim();

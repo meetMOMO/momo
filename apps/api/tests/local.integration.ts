@@ -676,6 +676,34 @@ test('105.8 · 模型知道用户那边的日期和时间，没开长期记忆�
   assert.deepEqual([sum.history, sum.gaps], [[], undefined]);
 });
 
+test('105.8 · 刚才说的话没有发给模型时，前面的标记写明中间还聊过，不当成好几天没聊', async t => {
+  const { a, provider } = await fixture(t);
+  provider.localModel = 'qwen3:8b';
+  const prompts = [];
+  provider.generate = async prompt => {
+    prompts.push(prompt);
+    return '嗯。';
+  };
+  await a.request('/memory', 'PUT', { enabled: true });
+  const send = async input => {
+    await a.send(input, randomUUID());
+    await a.run();
+    const { history, gaps } = prompts.at(-1);
+    return [history.map(pair => pair.input), gaps];
+  };
+  await send('今天的云像棉花糖');
+  await a.query(sql`update turns set received_at=received_at-interval '3 days'`);
+  await send('我住在苏州');
+  await send('苏州今天下雨');
+  // What was said of Suzhou is left out from here on.
+  const mark = '〔系统附注：和上面的对话隔了 3 天，中间你们还聊过〕';
+  assert.deepEqual(await send('我搬到杭州了'), [['今天的云像棉花糖'], ['', mark]]);
+  assert.deepEqual(await send('这边也在下雨'), [
+    ['今天的云像棉花糖', '我搬到杭州了'],
+    ['', mark, '']
+  ]);
+});
+
 test('005.5 · 非普通成功轮次（取消、重复、危机、审核拒绝、他人风险、检查故障）不推进状态、不写记忆', async t => {
   const { a, engine, provider } = await fixture(t);
   await a.request('/memory', 'PUT', { enabled: true });

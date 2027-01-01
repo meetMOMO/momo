@@ -43,4 +43,7 @@ test('105.8 · 隔了很久的消息前面有标记，用户的原话和规则�
   expect(conversation({ ...base, gaps: ['', later, ''] })[3]!.content).toBe(`${later}\n好`);
   expect(conversation(base)[0]!.content).not.toContain('附注');
   expect(prepareDraft(prompt, `${later}\n好久不见，烧退了吗？`)).toBe('好久不见，烧退了吗？');
+  // A small model changes the brackets or drops them.
+  for (const copied of ['【系统附注：和上面的对话隔了 31 天】', '系统附注：和上面的对话隔了 31 天。'])
+    expect(prepareDraft(prompt, `${copied}好久不见，烧退了吗？`)).toBe('好久不见，烧退了吗？');
 });

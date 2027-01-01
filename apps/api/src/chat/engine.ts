@@ -565,6 +565,9 @@ async function localHistory(
   account: { memory: boolean; events: boolean },
   { historyTurns, historyChars, skills }: Pick<Engine, 'historyTurns' | 'historyChars' | 'skills'>
 ) {
+  // When the message before that one was sent, also if it is not given to the model.
+  const sentBefore = (no: ReturnType<typeof sql>) => sql`(select p.received_at from turns p where p.user_id=${t.user_id}
+      and p.conversation_id=${t.conversation_id} and p.source_no<${no} order by p.source_no desc limit 1)`;
   const recent = await tx.execute<{
     input: string;
     reply: string;
@@ -574,8 +577,11 @@ async function localHistory(
     context_sources: number[];
     cursor: number;
     latest: number;
+    before: string | null;
+    last: string;
   }>(sql`
     select input,reply,received_at,used_keys,source_no,context_sources,cursor,
+      ${sentBefore(sql`turns.source_no`)} as before,${sentBefore(sql`${t.source_no}`)} as last,
       (select cursor from conversations where id=${t.conversation_id} and user_id=${t.user_id}) as latest
     from turns where user_id=${t.user_id} and conversation_id=${t.conversation_id}
       and state='committed' and kind='normal' and removed_at is null and source_no<${t.source_no}
@@ -597,6 +603,7 @@ async function localHistory(
   const withdrawn = oldest ? await withdrawnPlans(tx, oldest) : [];
   const history = [];
   const times = [];
+  const before = [];
   const inputs = [];
   const controlInputs = [];
   const received = new Date(t.received_at).getTime();
@@ -620,6 +627,7 @@ async function localHistory(
     return {
       pairs: [],
       times: [],
+      before: [],
       items,
       sourced,
       carriers,
@@ -628,7 +636,8 @@ async function localHistory(
       companionQuestion,
       colorTopic
     };
-  for (const { input, reply, received_at, used_keys, source_no, context_sources, cursor } of recent.rows) {
+  for (const row of recent.rows) {
+    const { input, reply, received_at, used_keys, source_no, context_sources, cursor } = row;
     // Events, people and traits are reread from their confirmed rows each turn. An old reply never carries one forward that
     // was changed since, or withdrawn, and does not name one that has ended. Words that never said anything of it stay, and
     // so does the message that gave it its new day.
@@ -675,6 +684,7 @@ async function localHistory(
     if (remaining < 0) break;
     history.push({ input, reply });
     times.push(new Date(received_at).getTime());
+    before.push(new Date(row.before ?? received_at).getTime());
     if (cursor === expected && inputs.length < recentTurns) {
       inputs.push({ input, ageMs: received - new Date(received_at).getTime() });
       expected--;
@@ -691,8 +701,9 @@ async function localHistory(
   }
   return {
     pairs: history.reverse(),
-    // When each of them was sent, and this message.
+    // When each of them was sent, and this message. And when the message before each was sent.
     times: [...times.reverse(), received],
+    before: [...before.reverse(), new Date(recent.rows[0]?.last ?? received).getTime()],
     // The plans, people and traits those pairs rest on, and which pairs. This reply rests on them too. `sourced`: the ones
     // that were only learned from a message among them.
     items,
@@ -1286,7 +1297,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
               (t.remember !== 'auto' || (!memory.proposals.length && !memory.corrections.length))
             ? ('unchanged' as const)
             : undefined;
-  const gaps = history && gapMarks(history.times, language);
+  const gaps = history && gapMarks(history.times, language, history.before);
   const prompt = {
     persona,
     ...expression,
