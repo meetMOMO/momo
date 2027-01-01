@@ -7,6 +7,8 @@ import { show } from './page.ts';
 const phone = vi.hoisted(() => ({
   spoken: [] as string[],
   back: [] as (() => boolean)[],
+  language: 'zh',
+  state: {} as object,
   call: (async () => ({})) as (method: string, path: string) => Promise<unknown>,
   open: (async () => ({})) as () => Promise<unknown>,
   request: (async () => ({})) as () => Promise<unknown>
@@ -41,7 +43,7 @@ vi.mock('expo-router', () => ({
   useRouter: () => ({ back() {}, push() {}, dismissTo() {} })
 }));
 vi.mock('expo-router/react-navigation', () => ({ useHeaderHeight: () => 0 }));
-vi.mock('expo-localization', () => ({ getLocales: () => [{ languageCode: 'zh' }] }));
+vi.mock('expo-localization', () => ({ getLocales: () => [{ languageCode: phone.language }] }));
 vi.mock('../src/app.ts', () => ({
   client: {
     call: (method: string, path: string) => phone.call(method, path),
@@ -49,7 +51,8 @@ vi.mock('../src/app.ts', () => ({
     request: () => phone.request()
   },
   drafts: { read: async () => undefined, write: async () => {} },
-  useApp: () => ({}),
+  useApp: () => phone.state,
+  forgetVouched() {},
   active: async () => {},
   dial() {},
   agreed: {},
@@ -58,6 +61,7 @@ vi.mock('../src/app.ts', () => ({
   reloadAccount: async () => {}
 }));
 vi.mock('../src/sound.ts', () => ({ microphone: {}, phoneSound() {} }));
+vi.mock('../src/apple.ts', () => ({}));
 const { Stack } = await import('expo-router');
 const { Running } = await import('../app/call/[id].tsx');
 const { default: Chat } = await import('../app/chat/[id].tsx');
@@ -69,7 +73,7 @@ const { appCopy } = await import('../src/copy.ts');
 
 let page: ReturnType<typeof show>;
 beforeEach(() => {
-  Object.assign(phone, { spoken: [], back: [] });
+  Object.assign(phone, { spoken: [], back: [], language: 'zh', state: {} });
   vi.useFakeTimers();
 });
 afterEach(() => {
@@ -215,3 +219,30 @@ test('509.1 · 登录后第一次看到恢复码时，安卓的返回键也关�
   page.close();
   expect(phone.back).toEqual([]);
 });
+
+// What D-31 wants people told before they join. Accounts from before this line see it when they agree again.
+test.each([
+  ['zh', 'Momo 不能代替心理咨询或治疗。正在经历危机的话，请先不要参加。'],
+  [
+    'en',
+    'Momo is not a substitute for counseling or treatment. If you are going through a crisis, please don’t join for now.'
+  ]
+])(
+  '404.5、503 · 注册时和再次同意说明时，都看得到 Momo 不能代替治疗、正在经历危机的先不参加（%s）',
+  async (language, line) => {
+    Object.assign(phone, {
+      language,
+      state: { signup: { open: true }, account: { agreed: false, conversations: [] } }
+    });
+    // The language of the phone is read once, when the app starts.
+    vi.resetModules();
+    const { default: Signup } = await import('../app/signup.tsx');
+    const { default: Conversations } = await import('../app/index.tsx');
+    const { Words } = await import('../src/ui.tsx');
+    page = show(Signup);
+    expect(page.all(Words).map(({ props }) => props.children)).toContain(line);
+    page.close();
+    page = show(Conversations);
+    expect(page.all(Words).map(({ props }) => props.children)).toContain(line);
+  }
+);

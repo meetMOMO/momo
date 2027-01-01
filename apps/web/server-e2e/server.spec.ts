@@ -346,6 +346,31 @@ for (const language of ['zh-CN', 'en'] as const) {
   test.describe(language, () => {
     test.use({ locale: zh ? 'zh-CN' : 'en-US' });
 
+    // What D-31 wants people told before they join. Accounts from before this line see it when they agree again.
+    test('404.5、503 · 注册时和再次同意说明时，都看得到 Momo 不能代替治疗、正在经历危机的先不参加', async ({
+      page
+    }) => {
+      const line = text(
+        'Momo 不能代替心理咨询或治疗。正在经历危机的话，请先不要参加。',
+        'Momo is not a substitute for counseling or treatment. If you are going through a crisis, please don’t join for now.'
+      );
+      const state = await mockServer(page);
+      Object.assign(state, { signupOpen: true, agreed: false, onboarding: 'done' });
+      await page.goto('/');
+      await page.getByRole('button', { name: text('有邀请码，注册新账号', 'I have an invitation code') }).click();
+      await expect(page.locator('.signup-form').getByText(line)).toBeVisible();
+      await page.getByRole('button', { name: text('已有账号，去登录', 'I already have an account') }).click();
+      await page.getByLabel(text('账号', 'Account'), { exact: true }).fill('xiaoyu');
+      await page.getByLabel(text('口令', 'Password'), { exact: true }).fill('sample-password');
+      await page.getByRole('button', { name: text('登录', 'Log in'), exact: true }).click();
+      const ask = page.locator('.access-panel');
+      await expect(ask.getByText(line)).toBeVisible();
+      await ask.getByRole('checkbox').check();
+      await ask.getByRole('button', { name: text('同意并继续聊天', 'Agree and continue') }).click();
+      await expect(ask).toHaveCount(0);
+      expect(state.unexpected).toEqual([]);
+    });
+
     test('AC4 AC5 · from login to deletion, the wording fits a server and there is no voice control', async ({
       page
     }) => {
