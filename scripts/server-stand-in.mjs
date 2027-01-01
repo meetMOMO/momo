@@ -100,7 +100,10 @@ case "$all" in
   *admin.issue_invitation*) echo 'AAAA-BBBB-CCCC-DDDD 00000000-0000-4000-8000-000000000001' ;;
   *admin.revoke_invitation*) echo t ;;
   *' ollama list') echo 'qwen3:8b 500a1f067a9f' ;;
+  *'signup-check.js restored') cat missing-restored 2>/dev/null || cat missing 2>/dev/null || true ;;
   *signup-check.js*) cat missing 2>/dev/null || true ;;
+  *'from admin.regions g join admin.routes r'*) cat silent 2>/dev/null || true ;;
+  *'exists(select 1 from admin.providers)') cat providers 2>/dev/null || echo f ;;
   *'momo-server:v0 test -f apps/admin-api/dist/watch.js' | *'momo-server:v0 test -f apps/admin-api/dist/duty-test.js') exit 1 ;;
   *'admin node apps/admin-api/dist/duty-test.js'*)
     if [ -e no-console ]; then exit 1; fi

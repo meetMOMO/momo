@@ -656,6 +656,34 @@ test('508.4 · 只调试过的服务器恢复以后，没有人能登录后台�
   assert.equal(status, 0, output);
 });
 
+// Only the console can put these two right, and it opens together with the page. The real check for it is in
+// apps/admin-api/tests/providers.operator.ts.
+test('508.4、511.8 · 在后台选过供应商的服务器恢复以后也能重新开放，写明哪里收不到回复、到哪里启用；别的没补好照样不开放', async t => {
+  const { forConsole } = await import('../apps/api/dist/chat/signup.js');
+  const it = deployed(t);
+  const lines = gaps => gaps.map(gap => `- ${gap}\n`).join('');
+  const silent = /注意：这些区域选的回复供应商没有启用，[^\n]*中国大陆 CN。\n[^\n]*「区域和供应商」里[^\n]*再启用/;
+  assert.doesNotMatch(it.run('status').stdout, /区域/);
+  it.answer('providers', 't\n');
+  const restored = it.run('restore', backupOf(it));
+  assert.match(restored.stdout, /后台里填过的供应商也都停用了，区域都不再开放注册/);
+  const evaluation = '没有外部模型评测（409）的结论';
+  it.answer('missing', lines([...forConsole, evaluation]));
+  it.answer('missing-restored', lines([evaluation]));
+  it.answer('silent', '中国大陆 CN\n');
+  const closed = reopened(it);
+  assert.equal(closed.status, 1);
+  assert.match(closed.stderr, new RegExp(`还差：\n- ${evaluation}\n都补好`));
+  it.answer('missing', lines(forConsole));
+  it.answer('missing-restored', '');
+  const open = it.run('reopen');
+  assert.equal(open.status, 0, open.output);
+  for (const { stdout } of [open, it.run('status')]) assert.match(stdout, silent);
+  // Nobody new comes in until they are done.
+  for (const command of [['signup', 'open'], ['launch-check']])
+    assert.ok(it.run(...command).stderr.includes(lines(forConsole)), command.join(' '));
+});
+
 test('413.5 · 数据库口令改了还没部署就换备份密钥：停下时说明原因和下一条命令，照着做就能换完', t => {
   const it = deployed(t);
   const old = it.key;

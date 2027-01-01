@@ -503,6 +503,8 @@ SQL
   staff=$(psql "$version" -c 'select name from admin.operators where disabled_at is not null order by name' </dev/null 2>/dev/null) || staff=''
   [ -z "$staff" ] || say "备份里有这些后台账号。只启用现在还该进后台的人，备份以后才停用的也在里面：
 $(sed 's|^|  ./momo.sh operator enable |' <<<"$staff")"
+  [ "$(psql "$version" -c 'select exists(select 1 from admin.providers)' </dev/null 2>/dev/null)" != t ] ||
+    say '后台里填过的供应商也都停用了，区域都不再开放注册。服务重新开放以后，到后台「区域和供应商」里逐个看过，点「试一句」，再启用，再开放区域。启用以前，选了它们的区域收不到回复。'
   reopen ''
 }
 # Opens the service again after a restore. An old backup brings an old state along, so everything is looked at first
@@ -529,7 +531,7 @@ $problems
     public=$(was_public "$version") || fail '读不出数据库有没有打开过邀请注册，不能按调试开放。服务仍然关着。'
     [ "$public" = f ] || fail '这个数据库打开过邀请注册，或者有人用邀请码注册过，不能再按调试开放。服务仍然关着。'
   else
-    problems=$(launch_problems "$version") || fail "$problems
+    problems=$(launch_problems "$version" restored) || fail "$problems
 服务仍然关着。"
     [ -z "$problems" ] || fail "服务仍然关着，没有对外开放，还差：
 $problems

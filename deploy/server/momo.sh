@@ -290,6 +290,15 @@ $gaps"
 }
 # Versions from before the test notice (MOMO-US-206) cannot send one.
 has_duty_test() { docker run --rm --network none "momo-server:$1" test -f apps/admin-api/dist/duty-test.js </dev/null 2>/dev/null; }
+# Somebody chose who replies in a region, and that provider is off, as all of them are after a restore (MOMO-US-511). No
+# notice goes out about it, because it was stopped on purpose, and every program is well.
+tell_regions() {
+  local silent
+  silent=$(psql "$1" -c "select string_agg(g.name||' '||g.code,'、' order by g.code) from admin.regions g join admin.routes r on r.region=g.code
+    where r.step='reply' and cardinality(r.providers)>0 and not exists(select 1 from admin.providers p where p.id=any(r.providers) and p.live is not null)" </dev/null 2>/dev/null) || silent=''
+  [ -z "$silent" ] || say "注意：这些区域选的回复供应商没有启用，那里的人收不到回复，只有求助信息照常：${silent}。
+用运维或管理员的账号登录后台，在「区域和供应商」里逐个看过，点「试一句」，再启用。"
+}
 # The mark of the group in .env. The running console has the one from the last deployment.
 duty_mark() { dc "$1" run --rm --no-deps -T admin node apps/admin-api/dist/duty-test.js mark </dev/null 2>/dev/null; }
 duty_moved() {
@@ -505,6 +514,7 @@ $gaps"
       say '注意：还不知道通知能不能送到值班群。运行 ./momo.sh duty test 发一条测试通知。'
     fi
   fi
+  tell_regions "$version"
   tell_stopped "$version"
   [ -n "$(timer_time)" ] || say '注意：每日备份没有打开。填 MOMO_OFFSITE 和 MOMO_BACKUP_DAYS，再运行 ./momo.sh backup auto <时:分>。'
   # The first certificate can take a minute.
@@ -719,6 +729,7 @@ status() {
       *) say '调试开关：读不出' ;;
     esac
   fi
+  tell_regions "$now"
   tell_stopped "$now"
   last=$(find backups -name '*.momo' 2>/dev/null | sort | tail -n 1)
   say "最近的备份：${last:-没有}"
@@ -902,11 +913,12 @@ page_setting() {
   fi
 }
 # Before anyone from the public comes in (MOMO-US-508). It asks the programs that are running, not .env, which may have
-# changed since. Prints what is missing. Without an answer it prints why and fails.
+# changed since. Prints what is missing. Without an answer it prints why and fails. With `restored` it leaves out what
+# only the console can mend, which opens together with the page.
 launch_problems() {
   local version=$1 problems address domain allow gaps
   has_console "$version" || { say '现在运行的版本还没有后台，不能检查。' && return 1; }
-  problems=$(dc "$version" exec -T api node apps/api/dist/signup-check.js </dev/null 2>/dev/null) ||
+  problems=$(dc "$version" exec -T api node apps/api/dist/signup-check.js ${2:+"$2"} </dev/null 2>/dev/null) ||
     { say '读不出正在运行的设置，没有通过。请看 ./momo.sh status。' && return 1; }
   case $(switched "$version" debug) in
     f) ;;
