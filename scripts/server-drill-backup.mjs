@@ -349,9 +349,10 @@ export async function backupDrill({ version }) {
   // What was sent after the backup is in no backup, and the deletion still says where it went.
   assert.deepEqual((await lateAll.progress()).retained, ['external']);
   writeFileSync(join(far, 'copied-by-hand.dump'), '');
-  // The command counts a backup as an old one until a minute after the deletion.
+  // The command counts a backup as an old one until a minute after the deletion, which it rounds up to the next second.
+  // to_char cuts the fraction off, so one second more, or a backup of exactly that second stays and counts as old.
   const line = sql(
-    `select to_char((max(created_at)+interval '1 minute') at time zone 'utc','YYYYMMDD"T"HH24MISS"Z"') from deletions`
+    `select to_char((max(created_at)+interval '61 seconds') at time zone 'utc','YYYYMMDD"T"HH24MISS"Z"') from deletions`
   );
   age(name => name.endsWith('.momo') && name !== 'register.momo' && name.split('-')[0] <= line, '20261201T000000Z');
   // Killed halfway, a restore leaves this behind. Its name is newer than the deletion, the backup in it is not.
