@@ -300,6 +300,11 @@ test('106.7 · 问哪天的安排就带哪天确认过的，没有就写明没�
     ],
     used: 1
   });
+  // A plan that is named comes along, whatever day it is on.
+  const named = await ask('我那个摄影展是不是定了明天');
+  assert.equal(named.used, 2);
+  assert.match(named.context[0], /2026-12-18（明天）面试/);
+  assert.match(named.context[1], /^用户说的可能是确认过的这件安排：2026-12-26（还有 9 天）办摄影展。/);
   for (const input of [
     '明天有什么好看的电影',
     '你明天有安排吗',

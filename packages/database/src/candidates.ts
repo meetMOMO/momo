@@ -459,20 +459,26 @@ export async function eventContext(
       order by m.proposal->>'date',m.created_at`)
   ).rows;
   const coming = rows.filter(r => r.state === 'confirmed' && r.date >= today);
+  const named = rows.filter(r => overlaps(r.title, input));
   const asked = a.room ? undefined : askedPlans(input, at, a.timezone);
   const days = a.room ? undefined : (asked ?? mayAskPlans(input, at, a.timezone));
   if (days) {
     const then = coming.filter(r => r.date >= days.from && (!days.to || r.date <= days.to));
     const shown = then.slice(0, recalledPerReply);
+    // “我那个摄影展是不是定了周六” names a plan that is on another day.
+    const other = coming.find(r => named.includes(r) && !then.includes(r));
+    const used = other && shown.length < recalledPerReply ? [...shown, other] : shown;
     return {
       ...none,
       days: true,
-      lines: [agendaLine(shown, days, language, today, then.length - shown.length, !!asked)],
-      used: shown.map(r => r.id),
-      sources: shown.map(r => r.source_no)
+      lines: [
+        agendaLine(shown, days, language, today, then.length - shown.length, !!asked),
+        ...used.slice(shown.length).map(r => maybePlan(r, language, today))
+      ],
+      used: used.map(r => r.id),
+      sources: used.map(r => r.source_no)
     };
   }
-  const named = rows.filter(r => overlaps(r.title, input));
   const asksHistory = historyCue.test(input);
   // “以前” selects the time, not the topic. A question about a former city or color needs no past plans.
   if (!named.length && !(asksHistory ? pastPlanCue : progressCue).test(input)) {
