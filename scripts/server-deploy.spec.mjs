@@ -247,16 +247,35 @@ test('402.4 · 部署成功以后，只留现在的和上一个版本的镜像�
   assert.ok(!lines('asked').some(line => /image rm.* -f|prune/.test(line)));
 });
 
-test('402.6、412.3 · 第二个人用自己的账号部署，后台照样看着每日备份，也不请他再开一个定时', t => {
+test('402.6、412.3 · 用 root 来帮忙部署，后台照样看着每日备份，也不请人再开一个定时', t => {
   const { place, run, program } = deployed(t);
   assert.equal(run('backup', 'auto', '03:30').status, 0);
   // A crontab shows only to the account it belongs to.
   rmSync(join(place, 'crontab'));
-  program('id', `case $1 in -un) echo helper ;; *) exec /usr/bin/id "$@" ;; esac\n`);
+  program('id', `case $1 in -un) echo root ;; *) exec /usr/bin/id "$@" ;; esac\n`);
   const { status, output } = run('deploy', 'v2');
   assert.equal(status, 0, output);
   assert.doesNotMatch(output, /每日备份没有打开/);
   assert.equal(JSON.parse(readFileSync(join(place, 'evidence/backup.json'), 'utf8')).daily, true);
+});
+
+test('402 · 别人的账号用不了这些命令时，写明要用哪个账号，什么都不改', t => {
+  const { place, run, program } = deployed(t);
+  // Only the owner of a file and root may change its mode. Here the folder belongs to whoever runs the tests.
+  program(
+    'chmod',
+    `case "$*" in '600 .env') echo 'chmod: .env: Operation not permitted' >&2; exit 1 ;; *) exec /bin/chmod "$@" ;; esac\n`
+  );
+  const owner = spawnSync('id', ['-un'], { encoding: 'utf8' }).stdout.trim();
+  for (const command of [['deploy', 'v2'], ['backup', 'auto', '04:00'], ['status']]) {
+    const { status, output } = run(...command);
+    assert.equal(status, 1, command.join(' '));
+    assert.equal(
+      output,
+      `这个账号用不了这里的命令，什么都没有改。.env 是账号 ${owner} 的，用那个账号或者 root 登录再运行。\n`
+    );
+  }
+  assert.ok(!existsSync(join(place, 'crontab')));
 });
 
 test('402 · 部署文件和镜像要的不是同一份就不部署，写明是哪几个、怎么再传；正在运行的版本只提醒，镜像里没有记的也只提醒', t => {

@@ -378,7 +378,7 @@ const someoneElse = ({ place, program }) => {
   const mine = join(place, 'crontab');
   renameSync(mine, `${mine}.away`);
   const real = spawnSync('id', ['-un'], { encoding: 'utf8' }).stdout.trim();
-  program('id', `case $1 in -un) echo helper ;; *) exec /usr/bin/id "$@" ;; esac\n`);
+  program('id', `case $1 in -un) echo root ;; *) exec /usr/bin/id "$@" ;; esac\n`);
   return {
     real,
     back: () => {
@@ -387,7 +387,7 @@ const someoneElse = ({ place, program }) => {
     }
   };
 };
-test('402.6、412.3 · 别的账号来回退和看状态，每日备份的警报还在，写明定时在谁那里；不能再开一个，也不能说已经停掉', t => {
+test('402.6、412.3 · 用 root 来回退和看状态，每日备份的警报还在，写明定时在谁那里；不能再开一个，也不能说已经停掉', t => {
   const it = server(t);
   const daily = () => JSON.parse(readFileSync(join(it.place, 'evidence/backup.json'), 'utf8')).daily;
   assert.equal(it.run('backup', 'auto', '03:30').status, 0);
@@ -415,7 +415,7 @@ test('402.6、412.3 · 别的账号来回退和看状态，每日备份的警报
   assert.deepEqual([daily(), existsSync(join(it.place, 'state/timer'))], [false, false]);
   someoneElse(it);
   assert.equal(it.run('backup', 'auto', '04:00').status, 0);
-  assert.match(it.run('status').stdout, /每天 04:00 自动运行，定时在账号 helper 里/);
+  assert.match(it.run('status').stdout, /每天 04:00 自动运行，定时在账号 root 里/);
 });
 
 test('402.6、412.3 · 以前两个账号各开过一个定时：status 说明，多出来的那个能自己停掉，另一个和它的通知都还在', t => {

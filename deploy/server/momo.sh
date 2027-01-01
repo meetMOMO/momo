@@ -94,7 +94,9 @@ seal() {
 
 need_env() {
   [ -f .env ] || fail '还没有 .env。先运行 cp .env.example .env，填好以后再来。'
-  chmod 600 .env
+  # Only its owner and root can, and nobody else can read it either.
+  chmod 600 .env 2>/dev/null ||
+    fail "这个账号用不了这里的命令，什么都没有改。.env 是账号 $(ls -lL .env | awk '{ print $3 }') 的，用那个账号或者 root 登录再运行。"
 }
 need_docker() { docker info >/dev/null 2>&1 || fail '连不上 Docker。请先启动它，或者换有权限的账号。'; }
 need_version() {
