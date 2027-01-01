@@ -8,19 +8,25 @@ import {
   chosenThing,
   corrections,
   denies,
+  englishPreference,
   localDate,
   mayAmend,
   misstatement,
   proposals,
+  relationEn,
+  relationZh,
+  thingsToForget,
   type AmendField,
   type AmendOutcome,
   type Change,
+  type FactKey,
   type NamedChange,
+  type ReplyLanguage,
   type Saved
 } from '@meetmomo/momo-core';
 import type { CorrectionProposal, PersonRecord } from '@meetmomo/momo-contract';
 import type { Transaction } from './index.js';
-import { knowsCity, memoryList, type Source } from './memory.js';
+import { knowsCity, memoryList, savedFacts, type Source } from './memory.js';
 import { said } from './notes.js';
 import { allDates } from './understanding.js';
 
@@ -218,6 +224,32 @@ const rests = (list: readonly Thing[]) => ({
   keys: list.map(({ kind, id }) => `${kind}:${id}`),
   sources: list.flatMap(({ source }) => (source ? [source] : []))
 });
+// MOMO-US-114: the one stored thing that “忘掉我的名字” is about, so the answer can lead to it. When several fit, or none, it
+// says how to forget any of them. Nothing is deleted here.
+export type Forgettable = { kind: FactKey | Saved['kind']; name: string };
+export async function oneToForget(tx: Transaction, t: Source, a: Account, at: Date, language: ReplyLanguage) {
+  const facts = (await savedFacts(tx, t, at, 'all')).map(({ fact_key: key, value, source_no: source }) => ({
+    key,
+    value: value!,
+    shown: language === 'en' ? englishPreference(value!) : value!,
+    source
+  }));
+  const found = thingsToForget(t.input, facts, await things(tx, a, at));
+  const [key] = found.facts;
+  const [thing] = found.things;
+  if (found.facts.length + found.things.length !== 1) return;
+  if (key) {
+    const own = facts.filter(fact => fact.key === key);
+    return {
+      item: { kind: key, name: own.map(({ shown }) => shown).join(language === 'en' ? ', ' : '、') } as Forgettable,
+      keys: [key],
+      sources: own.map(({ source }) => source)
+    };
+  }
+  const label =
+    labelOf(thing!) || (thing!.kind === 'person' ? (language === 'en' ? relationEn : relationZh)[thing!.relation] : '');
+  return { item: { kind: thing!.kind, name: label } as Forgettable, ...rests([thing!]) };
+}
 const languages = ['zh-CN', 'en'] as const;
 async function planned(tx: Transaction, a: Account, input: string, at: Date) {
   // Most messages correct nothing. Nothing is read for them.

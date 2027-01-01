@@ -4,6 +4,7 @@ import {
   directExtraction,
   extractionRules,
   extractionSignal,
+  forgetRequest,
   isParentTitle,
   mentionedPeople,
   recalledPerReply,
@@ -95,7 +96,8 @@ export async function extractionPlan(tx: Transaction, job: Job) {
       from turns t join accounts a on a.user_id=t.user_id where t.id=${job.reference} and t.state='committed' and t.removed_at is null`)
   ).rows;
   if (!row?.input || row.kind !== 'normal') return null;
-  if (directExtraction(row.input)) return null;
+  // Whoever asks to have somebody forgotten is not asked to confirm them (MOMO-US-114).
+  if (directExtraction(row.input) || forgetRequest(row.input)) return null;
   const known = row.people ? await confirmedPeople(tx) : [];
   const signal = extractionSignal(row.input, known);
   if (!((row.people && signal.people) || (row.traits && signal.traits))) return null;
@@ -107,6 +109,7 @@ type Source = { input: string; source_no: number; people: boolean; traits: boole
 // Runs in the job's final transaction. The switches, the known people and the source are read again by reflect, so a
 // result that arrives after a switch, consent or deletion change writes nothing it no longer may.
 export async function recordExtraction(tx: Transaction, job: Job, row: Source, raw: unknown, at: Date) {
+  if (forgetRequest(row.input)) return;
   if (raw === undefined) {
     // Named endings can be recognized only against confirmed people. A traits-only account
     // must also reach validation even if there is no model or no person cue.

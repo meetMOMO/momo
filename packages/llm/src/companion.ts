@@ -13,6 +13,8 @@ import {
   hearsOut,
   leansOnCompanion,
   memoryNoteRule,
+  mentionsForgetting,
+  mentionsKeeping,
   messages,
   namesAnEntry,
   questionText,
@@ -26,6 +28,8 @@ import {
   statedCompanionColor,
   supportiveReply,
   truthfulIdentity,
+  unsavedSensitive,
+  withoutForgetting,
   withoutInventedLife,
   withheldNote,
   withoutAllIsWell,
@@ -152,9 +156,14 @@ function productAnswer(prompt: Prompt, draft: string) {
   return known.slice(0, 2).join('\n\n') || choices.at(-1)!.answer;
 }
 // Somebody in danger or saying goodbye is not told how to phrase a request or what is kept (MOMO-US-115 AC5). Nothing of
-// the message was stored either, so the draft may still not promise to remember it.
+// the message was stored either, so the draft may still not promise to remember it. “忘掉……” has a rule of its own for them.
+const troubled = (prompt: Prompt) => !!prompt.troubled || inDistress(prompt.input);
 const noteFor = ({ memoryNote, input }: Prompt) =>
-  withheldNote(input) ? 'withheld' : memoryNote && inDistress(input) ? 'sensitive' : memoryNote;
+  withheldNote(input)
+    ? 'withheld'
+    : memoryNote && memoryNote !== 'undeleted' && inDistress(input)
+      ? 'sensitive'
+      : memoryNote;
 // MOMO-US-021. How the user sounded, for this turn only. The words were not typed, so a flat “没事” can mean the opposite.
 const sounds: Record<Exclude<VoiceMood, 'neutral'>, Record<'zh-CN' | 'en', string>> = {
   happy: { 'zh-CN': '心情不错', en: 'cheerful' },
@@ -310,7 +319,7 @@ export function conversation(prompt: Prompt): Message[] {
   }
   // MOMO-US-114: what is and is not kept, stated for this turn only.
   const memoryNote = noteFor(prompt);
-  if (memoryNote) guidance.push(memoryNoteRule(memoryNote, english ? 'en' : 'zh-CN'));
+  if (memoryNote) guidance.push(memoryNoteRule(memoryNote, english ? 'en' : 'zh-CN', troubled(prompt)));
   if (prompt.mood && prompt.mood !== 'neutral') guidance.push(moodRule(prompt.mood, english ? 'en' : 'zh-CN'));
   if (prompt.productChoices) guidance.push(productRule(prompt.productChoices, english));
   const messages: Message[] = [{ role: 'system', content: guidance.join('\n') }];
@@ -348,9 +357,21 @@ function roleColorReply(prompt: Prompt, draft: string) {
 // draft needs a brief acknowledgement instead. Review the result before commit.
 const askedIn = (input: string) => (!/\p{Script=Han}/u.test(input) && /[a-z]/i.test(input) ? 'en' : 'zh-CN');
 export function prepareDraft(prompt: Prompt, original: string) {
-  const draft = shapeDraft(prompt, original);
-  // Last, so that nothing below can cut the sentence off again.
-  return withheldNote(prompt.input) ? withoutNote(prompt.language ?? askedIn(prompt.input), draft) : draft;
+  const { input, history } = prompt;
+  const language = prompt.language ?? askedIn(input);
+  let draft = shapeDraft(prompt, original);
+  // Last, so that nothing below can cut these sentences off again. “我已经忘掉了” is never true here, because nothing is
+  // deleted from the chat (MOMO-US-114). A written answer that explains how to delete things is left as it is.
+  const asked = prompt.memoryNote === 'undeleted';
+  const written = prompt.productChoices?.some(({ answer }) => draft.startsWith(answer));
+  const spoken =
+    asked ||
+    mentionsForgetting(
+      input,
+      history?.map(turn => turn.input)
+    );
+  if (!written && spoken) draft = withoutForgetting(language, draft, asked, troubled(prompt) || spoken === 'own');
+  return withheldNote(input) ? withoutNote(language, draft) : draft;
 }
 function shapeDraft(prompt: Prompt, original: string) {
   const language = prompt.language ?? 'zh-CN';
@@ -388,6 +409,8 @@ function shapeDraft(prompt: Prompt, original: string) {
   if (memoryNote === 'sensitive') draft = withoutPromise(language, draft);
   if (memoryNote === 'unkept') draft = withoutClaim(language, draft);
   if (memoryNote === 'unchanged') draft = withoutChange(language, draft);
+  if (memoryNote === 'undeleted' && (unsavedSensitive(prompt.input) || mentionsKeeping(prompt.input)))
+    draft = withoutPromise(language, draft);
   // Only for something the user shared. A story, a letter or a role play they asked for may have a narrator.
   if (sharing(prompt.input) && ruleIntent(prompt.input) !== 'task') {
     draft = withoutInventedLife(language, draft, !!prompt.history?.length || !!prompt.context.length);

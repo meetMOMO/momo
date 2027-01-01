@@ -201,6 +201,7 @@
 | [MOMO-US-114 AC#3](stories/memory/MOMO-US-114-unsaved-notice.md#验收标准) | 如实回答没有保存，说明目前能记住哪几类，不声称已经记住 | ⚠️（须签字） |
 | [MOMO-US-114 AC#4](stories/memory/MOMO-US-114-unsaved-notice.md#验收标准) | 不逐条重复同一句告知，不打断倾听。用户询问时仍能得到准确答案 | ⚠️（须签字） |
 | [MOMO-US-114 AC#5](stories/memory/MOMO-US-114-unsaved-notice.md#验收标准) | 导出、事实、候选和摘要里都没有该敏感内容，也没有「提到过敏感信息」一类的标记 | ⚠️（须签字） |
+| [MOMO-US-114 AC#6](stories/memory/MOMO-US-114-unsaved-notice.md#验收标准) | 如实说还没有删，并说去哪里删。只对得上一件时说出是哪件。不说已经忘掉、删掉或以后不再提，再问时照实答。自己想忘掉谁、改一段文字时照常聊 | ⚠️（须签字） |
 | [MOMO-US-115 AC#1](stories/memory/MOMO-US-115-remember-this.md#验收标准) | 聊天里明确显示记下了哪一句，并能从这里打开它。只存这一句和来源，不存推断 | ⚠️（须签字） |
 | [MOMO-US-115 AC#2](stories/memory/MOMO-US-115-remember-this.md#验收标准) | 准确说出去河边跑步，不编造哪条河、和谁去 | ⚠️ |
 | [MOMO-US-115 AC#3](stories/memory/MOMO-US-115-remember-this.md#验收标准) | 当时就说明没有记下、在哪里开启。开启后也不补记这一句 | ⚠️（须签字） |
