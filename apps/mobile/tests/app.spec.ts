@@ -1,5 +1,6 @@
 import { beforeEach, expect, test, vi } from 'vitest';
 import { signupNoticeVersion } from '@meetmomo/momo-contract';
+import type { Receipt } from '../src/app.ts';
 import { appCopy } from '../src/copy.ts';
 
 // MOMO-US-611 AC 5, 7 and 604 AC 5: whose things stay on the phone. The phone's own storage and network are stand-ins.
@@ -310,6 +311,22 @@ test('611.3 · 退出时还在等答复，这时碰屏幕、打字、同意录�
   vi.resetModules();
   app = await start();
   expect([app.current().stage, ...phone.kept.keys()]).toEqual(['signed_out']);
+});
+test('611.3 · 全部删除以后还在等服务器，App 被关掉：手机上只剩查进度的凭证', async () => {
+  const app = await start();
+  await app.signIn('xiaoyu', 'secret-one', '手机');
+  await app.reloadAccount();
+  await app.active();
+  await app.drafts.write('conversation', draft);
+  let asked = false;
+  phone.answer = path => {
+    asked ||= path === '/logout';
+    return new Promise(() => {}) as unknown as Response;
+  };
+  const receipt = { id: 'receipt', proof: 'proof', user: 'xiaoyu' } as unknown as Receipt;
+  void app.eraseAll(async () => receipt);
+  await vi.waitFor(() => expect(asked).toBe(true));
+  expect([...phone.kept.keys()]).toEqual(['receipt']);
 });
 test('615 · 退出还在等答复时别人登录了：后来的人留着，登录页不说前一个人的退出，他写的字也照样保存', async () => {
   const app = await start();

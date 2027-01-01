@@ -412,6 +412,8 @@ export const agreed = {
 // The whole account is gone, and with it every login. Only the receipt stays, to see how far the deletion is.
 async function erased(receipt: Receipt) {
   await save('receipt', receipt);
+  // Before the logout, which may not outlive the app, and after it, as in `signOut`.
+  await clear();
   await client.logout();
   await clear();
   set({ stage: 'deleted', receipt, account: undefined, last: undefined, expired: false, rest: undefined });
