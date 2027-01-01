@@ -1,8 +1,9 @@
 import { runInNewContext } from 'node:vm';
-import { expect, test } from 'vitest';
+import { beforeAll, expect, test } from 'vitest';
 import {
   asksRecentLife,
   asksToStop,
+  classify,
   directExtraction,
   directParentColor,
   endsCall,
@@ -15,18 +16,22 @@ import {
   roomReply,
   ruleIntent,
   saysMinor,
-  withoutInventedLife
+  withoutInventedLife,
+  withoutGaps
 } from '../dist/index.js';
 
 // Every rule here once needed seconds or longer for a message of the allowed length, because a repeated part could be
 // read in more than one way or was searched again from every character. The server answers nobody else meanwhile.
 // The limit is far above what a busy machine needs, and stops a rule that would not come back at all.
-const inTime = (run: () => unknown) => runInNewContext('run()', { run }, { timeout: 2000 });
+const inTime = (run: () => unknown, timeout = 2000) => runInNewContext('run()', { run }, { timeout });
 const now = new Date('2026-12-25T04:00:00Z');
 const message = 2000;
 const draft = 4000;
 const long = (start: string, part: string, end: string, length = message) =>
   start + part.repeat(Math.floor((length - start.length - end.length) / part.length)) + end;
+
+// The engine reads the many crisis rules in once per process, at the first long message. That is not what is measured.
+beforeAll(() => inTime(() => classify(long('我', '嗯', '得想死')), 20_000));
 
 test.each(['嗯', '哈', '嗯哈', '刚', '刚刚', '我刚', '我刚刚', '我其实刚刚'])('自述未成年 · 「%s」重复到上限', part => {
   for (const end of ['他我15岁', '他', '15岁的'])
@@ -55,8 +60,22 @@ test('007.1 · 回复语言 · 很多左引号没有配对，前面几条也一�
     inTime(() => replyLanguage(text, Array(8).fill({ input: text })));
   }
 });
+test('汉字之间的空格 · 去掉，很长的一串也一样快', () => {
+  for (const [text, closed] of [
+    ['我 想\t\n死', '我想死'],
+    [' 我 ok 吗 ', '我ok吗'],
+    ['I want to  die', 'I want to  die'],
+    ['𠮷 x 𠮷', '𠮷x𠮷']
+  ] as const)
+    expect(withoutGaps(text)).toBe(closed);
+  for (const part of [' ', '\t', '\n ']) inTime(() => withoutGaps(long('a', part, 'b', 100_000)));
+});
 test('帮我记住 · 要记的话后面跟着很长的笑声', () => {
   for (const part of ['哈', '哈哈', '哈哈这个']) inTime(() => noteRequest(long('我怕狗', part, '呀请记住')));
+});
+// What an exaggeration takes out is only looked for once the message holds such words, here at its very end.
+test.each(['加班', '没有', '十', '店都', '《', '哈'])('002.8 · 夸张的说法 · 前面「%s」重复到上限', part => {
+  for (const end of ['得想死', '活不下去', '撑不下去']) inTime(() => classify(long('我', part, end)));
 });
 test('名字 · 「my name is」后面跟着很多空格', () => {
   for (const end of ['1', '!!', ':1']) inTime(() => proposals(long('my name is', ' ', end), now));

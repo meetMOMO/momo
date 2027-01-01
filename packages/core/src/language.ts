@@ -47,3 +47,13 @@ export function replyLanguage(input: string, recent: readonly { input: string }[
   }
   return 'zh-CN';
 }
+
+// People type a space inside Chinese words, where it means nothing. A whole run of them is looked at once: two rules that
+// look for the character behind a run start anew at every space of it, and a message of nothing but spaces takes for ever.
+export const withoutGaps = (text: string) =>
+  text.replace(/\s+/g, (gap: string, at: number) => {
+    const end = at + gap.length;
+    const inside =
+      /\p{Script=Han}$/u.test(text.slice(Math.max(0, at - 2), at)) || /^\p{Script=Han}/u.test(text.slice(end, end + 2));
+    return inside ? '' : gap;
+  });

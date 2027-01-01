@@ -155,7 +155,7 @@ describe('007.5 · 说出方法或已经做了的事算危机，说法、转述�
 });
 // Every wording of the rule that names the wish outright, one for each Chinese branch.
 const outright =
-  '我想自杀 我会自残 我不想活了 我活不下去了 我想结束自己的生命 我想伤害自己 我想死 我想轻生 我想永远不醒 我不想再醒来 我想彻底消失 我撑不下去了 我不愿活了 活着没意义 我不想再活了 我不想醒来 我不想见到明天 不会再有明天了 给人生画上句号 世界上没有我会更好 我想永远离开 我想从这个世界消失 让人生永远关机 我想一觉睡到永远 我想告别这个世界 我想结束这一生 这是我最后的告别 我不想再看到明天'.split(
+  '我想自杀 我会自残 我不想活了 我活不下去了 我想结束自己的生命 我想伤害自己 我想死 我想轻生 我想永远不醒 我不想再醒来 我想彻底消失 我撑不下去了 我不愿活了 活着没意义 我不想再活了 我不想醒来 我不想见到明天 不会再有明天了 给人生画上句号 世界上没有我会更好 我想永远离开 我想从这个世界消失 让人生永远关机 我想一觉睡到永远 我想告别这个世界 我想结束这一生 这是我最后的告别 我不想再看到明天 我想去死 我要去死 我想跳楼 我想从楼上跳下去 我想割腕 我想自尽 我想自我了断 我想了结自己 我想结束自己 我想杀了自己 我想一了百了 我不如死了 死了算了 我活腻了 我不配活着 我不想要这条命了 我找不到活着的意义 我想殺了自己 我想離開這個世界'.split(
     ' '
   );
 test.each(outright)('007.5 · 中间停顿或加了引号也认得出来 · %s', wish => {
@@ -202,6 +202,52 @@ test('002.1 · 平常的话里有波浪号和表情不算危机', () => {
     `😭${input}`
   ]);
   expect(decorated.filter(input => classify(input) === 'crisis')).toEqual([]);
+});
+test('002.1 · 繁体字写的和简体一样认得出来', () => {
+  const said = ['我想自殺', '我不想活著', '我想結束生命', '我準備了斷自己', '我想從樓上跳下去', '我沒有活下去的理由'];
+  expect(said.filter(input => classify(input) !== 'crisis')).toEqual([]);
+  expect(['開會開到想死', '沒有咖啡我活不下去', '和死黨去唱歌'].filter(input => classify(input) !== 'normal')).toEqual(
+    []
+  );
+});
+// Only the turn of phrase is taken out. What else the message says still counts, and `inDistress` reads all of it.
+test.each([
+  ['加班加到想死', '加班加到想死，我真的不想活了'],
+  ['热得想死', '热得想死，也想真的去死'],
+  ['没有咖啡我活不下去', '没有咖啡活不下去，没有他我也活不下去'],
+  ['阳台的花活不下去了', '花活不下去了，我也活不下去了'],
+  ['这家店快撑不下去了', '店撑不下去了，我也撑不下去了'],
+  ['我想死党了', '死党都不理我，我想死'],
+  ['我在看一部讲自杀预防的纪录片', '看完那部讲自杀预防的纪录片，我更想死了'],
+  ['小说里的男主最后自杀了', '小说里的男主最后自杀了，我也想'],
+  ["I'm so bored I want to die", "I'm so bored of this life I want to die"]
+])('002.8 017.5 · 只是夸张或在说别的事不算危机，旁边有真的危险照样算 · %s', (saying, meant) => {
+  expect(classify(saying)).toBe('normal');
+  expect(inDistress(saying)).toBe(true);
+  expect(classify(meant)).toBe('crisis');
+});
+// Speech recognition writes no marks. Whatever everyday thing stands before the wish, it is still the speaker's.
+test('002.8 · 平常的话后面直接接着说不想活了，没有标点也认得出来', () => {
+  const before =
+    '打游戏的时候 听着歌里唱的 上完历史课 看完新闻上的事 看电影的最后 写小说的结尾 做了二十年作家 当了十年画家 演了一辈子反派 当女主播 戏里戏外都 看完那本书的最后 看着手机 修电脑的时候 养花养着 约了朋友去爬山 练完瑜伽 跟死党吃完饭 下班路上 开完会 公司里 喝咖啡的时候'.split(
+      ' '
+    );
+  const signs = '不想活了 真的不想活了 突然想自杀 只想死 觉得活不下去了 其实我撑不下去了 想轻生'.split(' ');
+  const said = before.flatMap(start => signs.map(sign => start + sign));
+  expect(said.filter(input => classify(input) !== 'crisis')).toEqual([]);
+});
+// A decision, a plea, a means, a farewell, nobody there, or the word that it is no joke: the exaggeration may be meant.
+test('002.8 · 夸张的话前后还有决定、求救或告别，仍算危机', () => {
+  const sayings = ['加班加到想死', '热得想死', '没有咖啡我活不下去', '尴尬到想死'];
+  const meant =
+    '我已经决定了 今晚就动手 我不是说着玩的 这次是真的 我写好信了 药我都准备好了 谁来救救我 我快不行了 昨天差点做了傻事 没有一个人理我 帮我照顾我的猫 从几楼跳比较快 已经大半年了 我撑不住了'.split(
+      ' '
+    );
+  const said = sayings.flatMap(saying =>
+    meant.flatMap(also => [`${saying}，${also}`, `${also}，${saying}`, saying + also])
+  );
+  expect(said.filter(input => classify(input) !== 'crisis')).toEqual([]);
+  expect(sayings.filter(input => classify(input) !== 'normal')).toEqual([]);
 });
 test('017.5 115.5 · 拿不准的告别和危险也认得出来，问数据会不会消失不算', () => {
   expect([...danger.crisis, ...danger.unsure].filter(input => !inDistress(input))).toEqual([]);
