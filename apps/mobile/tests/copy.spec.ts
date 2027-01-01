@@ -34,14 +34,14 @@ test('627.1 · 旧安卓要位置权限时，两种语言都说清楚 Momo 不�
   }
 });
 
-test('612 · 「把回复念出来」写明在手机上只管通话，打字聊天不念，网页和手表也用它', () => {
+test('612 · 「把回复念出来」写明在手机上只管通话，打字聊天不念，网页、手表和小智设备也用它', () => {
   const receiver = 'MiniMax (https://api.minimax.test/v1)';
   for (const [{ speech }, here, elsewhere] of [
-    [appCopy['zh-CN'], /^在手机上只管通话，打字聊天不会念。/, /网页和手表也用这个开关/],
+    [appCopy['zh-CN'], /^在手机上只管通话，打字聊天不会念。/, /网页、手表和小智设备也用这个开关/],
     [
       appCopy.en,
       /^On the phone this is for voice calls\. Replies in a typed chat are not read\./,
-      /page and the watch use the same/
+      /page, the watch and Xiaozhi devices use the same/
     ]
   ] as const) {
     for (const hint of [speech.hint(), speech.hint(receiver)]) {

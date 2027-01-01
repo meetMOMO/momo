@@ -240,7 +240,7 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
     speech: {
       label: '把回复念出来',
       hint: receiver =>
-        `在手机上只管通话，打字聊天不会念。网页和手表也用这个开关。${receiver ? `打开后，回复的文字会发给 ${receiver} 变成声音。` : ''}关掉后只显示文字。`
+        `在手机上只管通话，打字聊天不会念。网页、手表和小智设备也用这个开关。${receiver ? `打开后，回复的文字会发给 ${receiver} 变成声音。` : ''}关掉后只显示文字。`
     },
     agent: {
       changed: '别处刚改过这些，现在不能直接保存。你写的还在，想留下就先复制。',
@@ -459,7 +459,7 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
     speech: {
       label: 'Read replies aloud',
       hint: receiver =>
-        `On the phone this is for voice calls. Replies in a typed chat are not read. The web page and the watch use the same switch.${receiver ? ` When on, the text of replies is sent to ${receiver} to be turned into sound.` : ''} When off, replies are only shown.`
+        `On the phone this is for voice calls. Replies in a typed chat are not read. The web page, the watch and Xiaozhi devices use the same switch.${receiver ? ` When on, the text of replies is sent to ${receiver} to be turned into sound.` : ''} When off, replies are only shown.`
     },
     agent: {
       changed:
