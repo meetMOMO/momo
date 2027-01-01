@@ -134,7 +134,7 @@
 | [MOMO-US-409 换成外部模型后，不冒充真人，不漏危机，也确实更会聊](stories/server/MOMO-US-409-external-eval.md) | Critical | In Progress | 0/6 | MOMO-US-408 |
 | [MOMO-US-410 部署自托管 Qwen3-ASR，验证录音去向和并发能力](stories/server/MOMO-US-410-self-hosted-asr.md) | High | In Progress | 0/7 | MOMO-US-403、MOMO-US-405 |
 | [MOMO-US-411 先试听再选朗读音色，MiniMax 和百炼的都能选](stories/server/MOMO-US-411-voice-picker.md) | Medium | In Review | 4/8 | MOMO-US-406 |
-| [MOMO-US-412 服务出故障时，值班的人马上收到通知，恢复后也知道](stories/server/MOMO-US-412-fault-alerts.md) | High | In Review | 2/10 | MOMO-US-402、MOMO-US-504、MOMO-US-506 |
+| [MOMO-US-412 服务出故障时，值班的人马上收到通知，恢复后也知道](stories/server/MOMO-US-412-fault-alerts.md) | High | In Review | 2/11 | MOMO-US-402、MOMO-US-504、MOMO-US-506 |
 | [MOMO-US-413 密钥进不了仓库，泄露后一条命令就能换掉](stories/server/MOMO-US-413-secret-care.md) | High | In Review | 0/5 | MOMO-US-402 |
 
 ## MOMO-EPIC-008
@@ -188,7 +188,7 @@
 | [MOMO-US-622 对着小智设备喊一声，就能和 Momo 聊](stories/platform/MOMO-US-622-device-voice.md) | Critical | In Review | 0/9 | MOMO-US-603、MOMO-US-621 |
 | [MOMO-US-623 没有屏幕的设备，也能听到求助提示，知道对面是 AI](stories/platform/MOMO-US-623-spoken-safety.md) | Critical | In Review | 0/8 | MOMO-US-002、MOMO-US-622 |
 | [MOMO-US-624 家里别人也会说话，设备不乱记，也不把我的私事说出去](stories/platform/MOMO-US-624-shared-room.md) | Critical | In Review | 0/8 | MOMO-US-112、MOMO-US-622 |
-| [MOMO-US-625 说一声就能调设备的音量和亮度](stories/platform/MOMO-US-625-device-controls.md) | Low | In Review | 2/5 | MOMO-US-622 |
+| [MOMO-US-625 说一声就能调设备的音量和亮度](stories/platform/MOMO-US-625-device-controls.md) | Low | In Review | 3/5 | MOMO-US-622 |
 | [MOMO-US-626 圆屏上是同一只猫的脸](stories/platform/MOMO-US-626-round-face.md) | Medium | In Progress | 1/4 | MOMO-US-622 |
 | [MOMO-US-627 用手机或网页通过蓝牙设置圆屏](stories/platform/MOMO-US-627-display-setup.md) | High | In Review | 0/9 | MOMO-US-611、MOMO-US-613、MOMO-US-621、MOMO-US-626 |
 

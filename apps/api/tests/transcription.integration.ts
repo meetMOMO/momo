@@ -12,6 +12,7 @@ import { createEngine, executeTurn } from '../dist/chat/engine.js';
 import { chatRoutes } from '../dist/chat/routes.js';
 import { claim } from '../dist/chat/store.js';
 import { asTest, fixture } from './fixture.ts';
+import { until } from './understanding-fixture.ts';
 
 // D-23 through the real routes and database: recordings go to an outside service. Here it is a server on this machine.
 const key = 'recording-key-23';
@@ -179,6 +180,63 @@ test('D-23 · 识别时退出登录，迟到的文字不交给任何人', async 
   const response = await pending;
   assert.equal(response.status, 401);
   assert.ok(!(await response.text()).includes(words));
+});
+
+test('405 · 同时转写的录音有上限：一个账号两段，整个服务八段，转完、取消、退出和坏录音都会让出位置', async t => {
+  const outside = await service(t);
+  const { account } = await setup(t, outside.url);
+  const waiting: ServerResponse[] = [];
+  outside.state.answer = res => void waiting.push(res);
+  const heard = { choices: [{ finish_reason: 'stop', message: { content: words } }] };
+  // What was asked so far has reached the service, which keeps it waiting.
+  const reached = (count: number) => until(() => waiting.length >= count, 30_000);
+  const refused = async (response: Promise<Response>) => {
+    const answer = await response;
+    assert.deepEqual([answer.status, await answer.json()], [429, { error: 'busy' }]);
+  };
+  const [first, second, third, fourth, fifth] = [
+    await account(),
+    await account(),
+    await account(),
+    await account(),
+    await account()
+  ];
+  const gone = new AbortController();
+  const left = first.say(undefined, gone.signal).catch(() => undefined);
+  await reached(1);
+  const kept = first.say();
+  await reached(2);
+  // 第三段没有读也没有发出去，不算当天的次数。别的账号照常。
+  await refused(first.say());
+  assert.equal((await first.ledger()).length, 2);
+  const other = second.say();
+  await reached(3);
+  answer(waiting[2], heard);
+  assert.deepEqual(await (await other).json(), { text: words });
+
+  // 取消的那一段让出位置。
+  gone.abort();
+  await left;
+  const next = first.say();
+  await reached(4);
+  await refused(first.say());
+  // 坏录音也让出位置，不会越占越多。
+  for (let i = 0; i < 9; i++) assert.equal((await second.say(new Float32Array([Number.NaN]))).status, 400);
+
+  // 八段都占满时，还没录过音的账号也要等。
+  const full = [second, second, third, third, fourth, fourth].map(chat => chat.say());
+  await reached(10);
+  await refused(fifth.say());
+  // 退出登录的账号让出它的两段。
+  await third.request('/logout', 'POST');
+  assert.deepEqual([(await full[2]).status, (await full[3]).status], [401, 401]);
+  const last = fifth.say();
+  await reached(11);
+  for (const res of waiting) if (!res.writableEnded && !res.destroyed) answer(res, heard);
+  for (const response of [kept, next, last, full[0], full[1], full[4], full[5]])
+    assert.deepEqual(await (await response).json(), { text: words });
+  outside.state.answer = undefined;
+  assert.equal((await first.say()).status, 200);
 });
 
 test('D-23 · 全部删除后写明录音发给过谁；没录过音的账号不写', async t => {

@@ -98,6 +98,43 @@ test('604.3 · 手机离线时网页继续聊，恢复后按上次的位置补�
   assert.deepEqual((await read(missed.cursor)).replies, []);
 });
 
+test('604.3 · 手机离线时有一条回复被删掉了：恢复后从头读到现在的样子，新的都在，删掉的不在，不重复', async t => {
+  const { mine, phone, id, typed, settled } = await setup(t);
+  assert.equal((await mine.request('/memory', 'PUT', { enabled: true })).status, 204);
+  for (const [i, input] of ['第一句', '我住在成都'].entries()) {
+    await typed(input);
+    await settled(i + 1);
+  }
+  const read = async (after: number) => (await phone.call('GET', `/conversations/${id}/turns?after=${after}`)).json();
+  const before = await read(0);
+  assert.equal(before.replies.length, 2);
+  // 忘掉这件事，它的那条消息和回复一起删掉。再接着聊。
+  const { revision } = await (await mine.request('/deletions/preview', 'POST', { key: 'city' })).json();
+  assert.equal((await mine.request('/deletions', 'POST', { key: 'city', revision })).status, 201);
+  await settled(1);
+  for (let i = 0; i < 5; i++) await typed(`离线时的第 ${i + 1} 句`);
+  await settled(6);
+
+  // 按上次的位置读：版本变了，手机就知道屏幕上的不能再用，从头读。
+  const missed = await read(before.cursor);
+  assert.ok(missed.dataVersion > before.dataVersion);
+  const now = await read(0);
+  assert.deepEqual(
+    now.replies.map(({ input }) => input),
+    ['第一句', ...[1, 2, 3, 4, 5].map(i => `离线时的第 ${i} 句`)]
+  );
+  assert.equal(new Set(now.replies.map(({ reply_id }) => reply_id)).size, 6);
+  assert.ok(now.replies.every(({ reply }) => reply));
+  assert.ok(!JSON.stringify([missed, now]).includes('成都'));
+  // 和网页上看到的一样。
+  const page = await (await mine.request(`/conversations/${id}/turns`)).json();
+  assert.deepEqual(
+    page.replies.map(({ input, reply }) => [input, reply]),
+    now.replies.map(({ input, reply }) => [input, reply])
+  );
+  assert.deepEqual((await read(now.cursor)).replies, []);
+});
+
 test('604.4,6 · 网页上删除、忘掉、关开关，手机收到通知，重新读就没有了', async t => {
   const { origin, mine, phone, id, typed, settled } = await setup(t);
   await mine.speechOn();

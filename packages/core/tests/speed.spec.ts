@@ -2,6 +2,9 @@ import { runInNewContext } from 'node:vm';
 import { beforeAll, expect, test } from 'vitest';
 import {
   amendAsked,
+  bareColor,
+  colorInText,
+  colorStatement,
   asksRecentLife,
   asksToStop,
   classify,
@@ -14,8 +17,10 @@ import {
   factClauses,
   fewerQuestionsNow,
   forgetRequest,
+  hobbyStatements,
   hobbyWithdrawal,
   mentionsForgetting,
+  misstatement,
   namesAnEntry,
   noteProblem,
   noteRequest,
@@ -28,9 +33,11 @@ import {
   saysMinor,
   soundsFinal,
   statedCompanionColor,
+  spokeOfColor,
   thingsToForget,
   unsavedKind,
   withoutForgetting,
+  withSubject,
   withoutGaps,
   withoutInventedLife
 } from '../dist/index.js';
@@ -171,6 +178,73 @@ test('安排 · 日期、「要」和停顿重复到很长', () => {
 test('喜欢的颜色 · 很多空格后面跟着少见的换行符', () => {
   for (const start of ['我喜欢', '记住我喜欢', '我最喜欢的颜色是'])
     for (const end of ['x\ry', 'x\u2028y']) inTime(() => proposals(long(start, ' ', end, 20_000), now));
+});
+test.each([
+  '其实',
+  '现在',
+  '那个 ',
+  '早就不喜欢',
+  '喜欢',
+  '不是紫色',
+  '喜欢不是',
+  '从',
+  '蓝色',
+  '了',
+  '，',
+  '\n',
+  ' ',
+  '翻译，',
+  'actually ',
+  'my favorite color ',
+  "isn't a ",
+  '我的爱好其实',
+  '的是'
+])('119.3 · 更正喜欢的颜色 · 「%s」重复到很长', part => {
+  for (const start of ['', '我喜欢的颜色不是', '紫色，', 'my favorite color is '])
+    for (const end of ['x', '是蓝色']) {
+      // The first three read a short message only, and put a long one aside.
+      for (const length of [40, 200, 20_000])
+        inTime(() => {
+          const text = long(start, part, end, length);
+          return [misstatement(text), bareColor(text, '紫色'), withSubject(text, '紫色')];
+        });
+      const text = long(start, part, end, 20_000);
+      inTime(() => [colorStatement(text), hobbyStatements(text), colorInText(text, '紫色')]);
+    }
+});
+test.each([
+  '你喜欢',
+  '你说过自己',
+  '紫色',
+  '紫色？',
+  '哦喜欢',
+  '，紫色',
+  '我最喜欢的',
+  '他说',
+  '是你最喜欢的',
+  'you really ',
+  'your favorite ',
+  'purple ',
+  'what do i ',
+  '写',
+  '翻译',
+  '怎么',
+  '我是',
+  '骗你的',
+  ' ',
+  '。',
+  '？'
+])('119.3 · 只说「是蓝色」时看上一条和答复 · 「%s」重复到很长', part => {
+  for (const end of ['x', '你喜欢紫色', '吗？']) {
+    const text = long('', part, end, 10_000);
+    for (const before of [
+      { input: text, reply: '你喜欢紫色。', gave: false },
+      { input: '我最喜欢的颜色是紫色', reply: text, gave: true }
+    ])
+      inTime(() => spokeOfColor('不对，是蓝色', before, '紫色', now));
+    inTime(() => colorInText(text, '紫色'));
+    inTime(() => withSubject(long('我不喜欢紫色了，', part, end, 200), '紫色'));
+  }
 });
 test('计算题 · 算式后面跟着很多空格', () => {
   for (const space of [' ', '\t']) inTime(() => ruleIntent(long('一加二', space, 'x', 100_000)));

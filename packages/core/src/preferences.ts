@@ -1,4 +1,4 @@
-import { withoutEnd } from './language.js';
+import { simplified, withoutEnd } from './language.js';
 
 // Use the existing stored values in both directions. A translation is only a
 // rendering of a fact, never a second source, version or deletion target.
@@ -104,6 +104,9 @@ const colors = new Map([
   ['white', '白色'],
   ['gray', '灰色'],
   ['brown', '棕色'],
+  // No gold and silver: “I like silver” is about jewelry as often.
+  ['beige', '米色'],
+  ['teal', '蓝绿色'],
   ['dark green', '墨绿色'],
   ['light blue', '浅蓝色'],
   ['sky blue', '天蓝色'],
@@ -122,8 +125,14 @@ const englishColorAlternation = [...englishColors.keys()]
   .sort((a, b) => b.length - a.length)
   .map(escapeRegExp)
   .join('|');
+// “My favorite color is actually blue now”, “change my favorite color to blue, please” and “blue is my favorite color”.
+const myColor =
+  '(?:my\\s+fav(?:ou?rite)?\\s+colou?r|the\\s+colou?r\\s+i\\s+(?:like|love|prefer)\\s+(?:the\\s+)?(?:best|most))';
 const englishColorStatement = new RegExp(
-  `^(?:i\\s+(no longer like|no longer prefer|don['’]t like|do not like|dont like|don['’]t prefer|do not prefer|dont prefer|like|love|prefer)\\s+(?:the\\s+)?(?:colou?r\\s+)?(${englishColorAlternation})(?:\\s+any(?:\\s+)?more)?|my\\s+favou?rite\\s+colou?r\\s+is\\s+(${englishColorAlternation}))\\.?$`,
+  `^(?:(?:actually|sorry|no|well|oh)\\s+)?(?:i\\s+(no longer like|no longer prefer|don['’]t like|do not like|dont like|don['’]t prefer|do not prefer|dont prefer|like|love|prefer)\\s+(?:the\\s+)?(?:colou?r\\s+)?(${englishColorAlternation})(?:\\s+any(?:\\s+)?more)?|` +
+    `${myColor}\\s+(?:now\\s+)?(?:is|should\\s+be|(?:has\\s+)?changed\\s+to)\\s+(?:(?:actually|really|now)\\s+)?(${englishColorAlternation})(?:\\s+(?:now|actually|instead|these\\s+days))?|` +
+    `(?:(?:please|can|could|you|u)\\s+){0,3}(?:change|switch|set)\\s+${myColor}\\s+to\\s+(${englishColorAlternation})(?:\\s+(?:please|pls|now|instead))?|` +
+    `(${englishColorAlternation})\\s+is\\s+(?:(?:actually|really|now)\\s+)?${myColor}(?:\\s+(?:now|actually|these\\s+days))?)\\.?$`,
   'i'
 );
 const english = new Map([...hobbies, ...colors].map(([en, zh]) => [zh, en]));
@@ -167,11 +176,11 @@ function englishHobbyList(list: string): string[] {
 export function hobbyStatements(text: string): string[] {
   const chinese =
     text.match(
-      /^我(?:一直|平时|平常|最近|现在|也|还)*(?:最|很|特别|比较|非常|超|超级|挺)?(?:喜欢|喜爱|热爱|爱)(.+)$/
-    )?.[1] ?? text.match(/^我的?(?:兴趣爱好|爱好|兴趣)(?:是|有|包括)(.+)$/)?.[1];
-  if (chinese) return chineseHobbyList(chinese);
+      /^我(?:一直|平时|平常|最近|现在|其实|也|还)*(?:最|很|特别|比较|非常|超|超级|挺)?(?:喜欢|喜爱|热爱|爱)(.+)$/
+    )?.[1] ?? text.match(/^我的?(?:兴趣爱好|爱好|兴趣)(?:现在|其实|应该)?(?:是|有|包括|改成了?|换成了?)(.+)$/)?.[1];
+  if (chinese) return chineseHobbyList(withoutEnd(chinese, /[了啦]/));
   const english = text.match(
-    /^(?:i (?:also |really |now |still )?(?:like|love|enjoy)|my (?:favou?rite )?(?:hobby is|hobbies are)) (.+?)\.?$/i
+    /^(?:i (?:also |really |now |still )?(?:like|love|enjoy)|my (?:favou?rite )?(?:hobby is|hobbies are)(?: actually| really| now)?) (.+?)\.?$/i
   )?.[1];
   return english ? englishHobbyList(english.trim()) : [];
 }
@@ -201,12 +210,22 @@ export function hobbyWithdrawal(text: string): string[] {
 // Require a whole color name. Neither “喜欢蓝色的衣服” nor “喜欢看夜色”
 // declares a general preference, and a bare “咖啡” may mean the drink.
 const colorName =
-  /(?:[深浅淡亮暗暖冷]?[红橙黄绿青蓝紫粉黑白灰棕褐金银米]|粉红|橘|橘黄|橘红|玫红|酒红|大红|天蓝|天空蓝|海蓝|湖蓝|藏蓝|宝蓝|湛蓝|靛蓝|蓝绿|青绿|墨绿|草绿|薄荷绿|翠绿|橄榄绿|牛油绿|森林绿|薰衣草紫|香芋紫|紫罗兰|樱花粉|奶白|米白|卡其|咖啡|驼|鹅黄|柠檬黄|珊瑚粉|奶油黄)/;
+  /(?:[深浅淡亮暗暖冷]?[红橙黄绿青蓝紫粉黑白灰棕褐金银米]|粉红|橘|橘黄|橘红|玫红|酒红|大红|枣红|天蓝|天空蓝|海蓝|湖蓝|藏蓝|藏青|宝蓝|湛蓝|靛蓝|蓝绿|青绿|墨绿|草绿|薄荷绿|翠绿|橄榄绿|牛油绿|森林绿|薰衣草紫|香芋紫|紫罗兰|樱花粉|奶白|米白|卡其|咖啡|驼|鹅黄|柠檬黄|珊瑚粉|奶油黄)/;
 const palette = new RegExp(`^${colorName.source}色$`);
 // A color has no space in it, so the value starts at the first other character and the spaces before it have one reading.
 const declaration =
-  /^(?:(?:请|帮我)?记住\s*(?::\s*)?)?(?:现在)?我(?:现在|目前|一直|平时|最近)?(?:最|更|很|特别|比较|非常|也|改为|改成)?(?:喜欢|偏爱|爱)(?:的颜色是)?\s*(?::\s*)?(\S.*?)了?$/;
+  /^(?:(?:请|帮我)?记住\s*(?::\s*)?)?(?:现在)?我(?:现在|目前|其实|一直|平时|最近)?(?:最|更|很|特别|比较|非常|也|改为|改成)?(?:喜欢|偏爱|爱)(?:的颜色是)?\s*(?::\s*)?(\S.*?)了?$/;
 const withdrawal = /^我(?:现在|已经)?不(?:再)?喜欢(.+?)了?$/;
+// “我最喜欢的颜色其实是蓝色”, “把我喜欢的颜色从紫色改成蓝色”: what stands between the topic and its value may say how sure or how
+// new it is. “我最喜欢的是蓝色” is no general preference: it may be one of three scarves.
+const named = new RegExp(
+  '^(?:(?:请|麻烦|帮我){0,2}把(?:我|本人)?|(?:现在)?(?:我|本人))(?:现在|目前|其实|一直|平时|最近)?的?' +
+    '(?:(?:最|更)?(?:喜欢|偏爱|爱)|偏好)的?颜色(?:从.{1,8}?)?' +
+    '(?:现在|目前|其实|应该|应当|一直|已经|早就|都|就|还|也)*(?:是|为|(改成|改为|换成|换为|变成))了?\\s*(?::\\s*)?(\\S.*)$'
+);
+const lead = /^(?:(?:那个|其实|不过|但是?|对了|嗯|哦|啊)[\s.]*){1,3}(?=\S)/;
+// “蓝色才是我最喜欢的颜色”.
+const namedLast = /^(\S{1,6}?)(?:才|就|其实)?是我(?:现在|目前)?的?(?:最喜欢|最爱)的?颜色$/;
 
 function colorQuestionText(text: string) {
   return withoutEnd(withoutEnd(text.trim(), /[。！？!?.]/), /[啊呀呢嘛]/).trim();
@@ -247,7 +266,7 @@ export function companionColorIsRelevant(text: string, previous?: string) {
 // Match longer shades before their base colors, e.g. “sky blue” is one color.
 // A bare Chinese color can also be an alternative (“也喜欢红。”). Require a boundary so
 // words like 白天 or 银杏 don't count as extra colors in an explanation.
-const colorMention = new RegExp(
+export const colorMention = new RegExp(
   `\\b(?:${englishColorAlternation})\\b|${colorName.source}(?:色|(?=$|[\\s\\p{P}]|也|都|和|或|还是|还有|更|挺|不错))`,
   'giu'
 );
@@ -285,7 +304,7 @@ export function canonicalColor(value: string) {
 export function colorStatement(text: string) {
   const en = text.match(englishColorStatement);
   if (en) {
-    const value = (en[2] ?? en[3])!.toLowerCase().replace(/^grey$/, 'gray');
+    const value = (en[2] ?? en[3] ?? en[4] ?? en[5])!.toLowerCase().replace(/^grey$/, 'gray');
     const color = colors.get(value);
     if (color) return { color, negative: /^(?:no longer|don['’]t|do not|dont)/i.test(en[1] ?? '') };
     return;
@@ -295,15 +314,21 @@ export function colorStatement(text: string) {
 }
 
 // Person profiles keep the literal spelling as evidence, even when the user's own fact would add 色.
-export function chineseColorStatement(text: string) {
+export function chineseColorStatement(input: string) {
+  // One character stays one character, so the value stands at the same place in the words as they were typed.
+  const all = withoutEnd(simplified(input), /[了啦喽呀啊哦喔噢哟嘛呢哈~\s]/);
+  const text = all.replace(lead, '');
   const negative = text.match(withdrawal);
-  const value =
-    (negative ?? text.match(declaration))?.[1] ?? text.match(/^我的?(?:最喜欢|最爱|偏好)的?颜色是(.+)$/)?.[1];
-  if (!value) return;
+  const [, order, told] = (!negative && text.match(named)) || [];
+  const found = negative?.[1] ?? told ?? (text.match(namedLast) ?? text.match(declaration))?.[1];
+  if (!found) return;
+  // “是蓝色吧” is a guess, and “改成蓝色吧” is an order.
+  const value = (order ? withoutEnd(found, /[了吧]/) : found).replace(/才对$/, '');
   const color = value.endsWith('色') ? value : `${value}色`;
   if (!palette.test(color) || (value !== color && !text.includes('颜色') && (value.length < 2 || value === '咖啡')))
     return;
-  return { color, literal: value, negative: !!negative };
+  const at = all.lastIndexOf(value);
+  return { color, literal: input.slice(at, at + value.length), negative: !!negative };
 }
 
 const colorCue = /颜色|配色|色系|什么色|啥色|哪(?:一)?(?:种|个)?色|\bcolou?rs?\b/i;

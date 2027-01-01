@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { StepHealth } from '@meetmomo/momo-database';
 import {
+  certificateReading,
   answered,
   away,
   backupReadings,
@@ -385,6 +386,58 @@ describe('412 · 从数字看出故障', () => {
     expect(faultText(follow([], new Map([['disk', diskReading(4)]]), start), origin)).toBe(
       'Momo 故障通知\n- 磁盘：只剩 4 GB，写满以后聊天会停。先删不用的旧镜像和旧备份。从 2026/12/31 10:00:00 开始\n在服务器上看：./momo.sh status'
     );
+  });
+  it('412.11 · 证书剩不到六分之一才说，域名的剩半个月，IP 的剩一天；一天以上时每天提醒一次，最后一天起每小时', () => {
+    const day = 24 * 60;
+    // When the group hears of it, in days before the end.
+    const told = (life: number, until: number) => {
+      const span = { from: at(0), until: at(life * day) };
+      let faults: Fault[] = [];
+      const days: number[] = [];
+      for (let minute = 0; minute <= until * day; minute += 5) {
+        const now = at(minute);
+        const readings = new Map([['certificate', certificateReading(span, now)]]);
+        faults = follow(faults, readings, now);
+        const news = due(faults, readings, now);
+        if (news.length) days.push(life - minute / day);
+        faults = answered(faults, news, true, now);
+      }
+      return days.map(left => Math.round(left * 24));
+    };
+    const name = told(90, 90);
+    expect(name.slice(0, 3)).toEqual([360, 336, 312]);
+    expect(name.length).toBe(15 + 24);
+    expect(name.slice(-3)).toEqual([2, 1, 0]);
+    expect(told(6, 5)).toEqual([]);
+    expect(told(6, 5.1)).toEqual([24, 23, 22]);
+    const expired = certificateReading({ from: at(0), until: at(6 * day) }, at(7 * day));
+    expect(faultText(follow([], new Map([['certificate', expired]]), at(7 * day)), origin)).toBe(
+      'Momo 故障通知\n- 网页的证书：2027/1/6 10:00:00 已经过期，浏览器和手机 App 都打不开。服务器管理员先看 80 端口有没有放行，域名或 IP 是不是指向这台服务器，再用 ./momo.sh logs web 看原因。从 2027/1/5 10:00:00 开始\n在服务器上看：./momo.sh status'
+    );
+    // The database keeps lines of up to 200 characters.
+    expect(typeof expired === 'object' && expired.says.length).toBeLessThan(200);
+  });
+  it('412.11 · 关了几天再开，旧证书还在的那一小会儿不发；三分钟后还没换上新的才发', () => {
+    const day = 24 * 60;
+    // How many minutes after the start the group hears of it, when the new one is there after `renewed`.
+    const told = (renewed: number) => {
+      const start = 6.5 * day;
+      let faults: Fault[] = [];
+      const minutes: number[] = [];
+      for (let minute = 0; minute <= 15; minute += 0.5) {
+        const now = at(start + minute);
+        const span =
+          minute < renewed ? { from: at(0), until: at(6 * day) } : { from: now, until: now + 6 * day * 60_000 };
+        const readings = new Map([['certificate', certificateReading(span, now)]]);
+        faults = follow(faults, readings, now);
+        const news = due(faults, readings, now);
+        if (news.length) minutes.push(minute);
+        faults = answered(faults, news, true, now);
+      }
+      return minutes;
+    };
+    expect(told(1.5)).toEqual([]);
+    expect(told(60)).toEqual([3]);
   });
   it('412.3 · 备份的三种问题分开写，没开每日备份就不管', () => {
     const now = at(0);

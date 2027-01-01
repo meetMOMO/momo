@@ -1,0 +1,530 @@
+[
+  {
+    "group": "change",
+    "text": "我现在不喜欢紫色了，喜欢绿色",
+    "had": "紫色",
+    "want": "绿色"
+  },
+  {
+    "group": "change",
+    "text": "错啦 是橙的",
+    "had": "黄色",
+    "want": "橙色",
+    "after": {
+      "who": "momo",
+      "text": "我记得你最喜欢黄色。"
+    }
+  },
+  {
+    "group": "change",
+    "text": "你技错了吧我最喜欢的颜色是灰色不是白色",
+    "had": "白色",
+    "want": "灰色"
+  },
+  {
+    "group": "change",
+    "text": "momo，之前跟你说我最爱粉色，那是随口说的，因为当时在挑手机壳没认真想。其实从大学到现在，我一直最喜欢的都是墨绿色",
+    "had": "粉色",
+    "want": "墨绿色"
+  },
+  {
+    "group": "change",
+    "text": "刚才手滑打成红色了，我最喜欢的是橙色",
+    "had": "红色",
+    "want": "橙色"
+  },
+  {
+    "group": "change",
+    "text": "最喜欢的颜色改成藏青色吧",
+    "had": "灰色",
+    "want": "藏青色"
+  },
+  {
+    "group": "change",
+    "text": "我都上初中了，粉色太幼稚了，现在最喜欢黑色！！",
+    "had": "粉色",
+    "want": "黑色"
+  },
+  {
+    "group": "change",
+    "text": "莫莫啊，奶奶跟你说，奶奶喜欢的颜色是枣红色，不是大红色，你给我记好了",
+    "had": "大红色",
+    "want": "枣红色"
+  },
+  {
+    "group": "change",
+    "text": "那个…其实我最喜欢的不是蓝色，是紫色，上次不好意思说",
+    "had": "蓝色",
+    "want": "紫色"
+  },
+  {
+    "group": "change",
+    "text": "我最喜欢的颜色是兰色拉 不是绿色",
+    "had": "绿色",
+    "want": "蓝色"
+  },
+  {
+    "group": "change",
+    "text": "啊不是，绿色，我说反了",
+    "had": "蓝色",
+    "want": "绿色",
+    "after": {
+      "who": "user",
+      "text": "我最喜欢的颜色是蓝色，最讨厌绿色"
+    }
+  },
+  {
+    "group": "change",
+    "text": "是粉红色，不是红色啦",
+    "had": "红色",
+    "want": "粉红色",
+    "after": {
+      "who": "momo",
+      "text": "记住啦，你最喜欢红色！"
+    }
+  },
+  {
+    "group": "change",
+    "text": "我发现我变心了，以前看见黄色就走不动道，现在最爱的是白色",
+    "had": "黄色",
+    "want": "白色"
+  },
+  {
+    "group": "change",
+    "text": "更正一下：本人最喜欢的颜色为深蓝色，非黑色。",
+    "had": "黑色",
+    "want": "深蓝色"
+  },
+  {
+    "group": "change",
+    "text": "wo最喜欢的颜涩其实是紫色，你老说成粉色",
+    "had": "粉色",
+    "want": "紫色"
+  },
+  {
+    "group": "change",
+    "text": "早就不喜欢了，现在喜欢灰的",
+    "had": "蓝色",
+    "want": "灰色",
+    "after": {
+      "who": "momo",
+      "text": "给你选了蓝色的，因为你最喜欢蓝色。"
+    }
+  },
+  {
+    "group": "change",
+    "text": "别再说我喜欢绿色了，我喜欢的是棕色，说了多少遍了",
+    "had": "绿色",
+    "want": "棕色"
+  },
+  {
+    "group": "change",
+    "text": "最近越来越觉得咖啡色好看，绿色看腻了，咖啡色现在是我心里第一名",
+    "had": "绿色",
+    "want": "咖啡色"
+  },
+  {
+    "group": "change",
+    "text": "我最喜欢的颜色不是红色了哦，上星期开始变成蓝色了，因为我们班足球队是蓝队",
+    "had": "红色",
+    "want": "蓝色"
+  },
+  {
+    "group": "change",
+    "text": "把我喜欢的颜色从白色改为银色",
+    "had": "白色",
+    "want": "银色"
+  },
+  {
+    "group": "change",
+    "text": "橘色橘色！不是紫色",
+    "had": "紫色",
+    "want": "橘色",
+    "after": {
+      "who": "momo",
+      "text": "紫色？好，我记下了。"
+    }
+  },
+  {
+    "group": "change",
+    "text": "说错了，黄色",
+    "had": "橙色",
+    "want": "黄色",
+    "after": {
+      "who": "user",
+      "text": "我最喜欢橙色"
+    }
+  },
+  {
+    "group": "change",
+    "text": "妈妈说我讲错了，我最喜欢的是天蓝色才对，不是绿色",
+    "had": "绿色",
+    "want": "天蓝色"
+  },
+  {
+    "group": "change",
+    "text": "以前跟你讲我喜欢黑色，耐脏嘛。现在年纪大了，还是看亮堂点的舒服，最喜欢红色喽",
+    "had": "黑色",
+    "want": "红色"
+  },
+  {
+    "group": "change",
+    "text": "红色拜拜，米色才是我现在的本命色",
+    "had": "红色",
+    "want": "米色"
+  },
+  {
+    "group": "change",
+    "text": "不对不对，那是我妹，我是蓝色",
+    "had": "粉色",
+    "want": "蓝色",
+    "after": {
+      "who": "momo",
+      "text": "你最喜欢的颜色是粉色，对吧？"
+    }
+  },
+  {
+    "group": "change",
+    "text": "我最喜歡的顏色不是棕色喔，是紫色，你記錯了啦",
+    "had": "棕色",
+    "want": "紫色"
+  },
+  {
+    "group": "change",
+    "text": "欸我改變心意了，現在最愛綠色，粉紅色先退位",
+    "had": "粉紅色",
+    "want": "綠色"
+  },
+  {
+    "group": "change",
+    "text": "才不是，是灰色啦",
+    "had": "白色",
+    "want": "灰色",
+    "after": {
+      "who": "momo",
+      "text": "你最喜歡的是白色嘛。"
+    }
+  },
+  {
+    "group": "change",
+    "text": "我而家最鍾意嘅顏色係橙色呀，唔係藍色喇",
+    "had": "藍色",
+    "want": "橙色"
+  },
+  {
+    "group": "change",
+    "text": "你記錯咗喎，我最鍾意係紫色，邊係黑色呀",
+    "had": "黑色",
+    "want": "紫色"
+  },
+  {
+    "group": "change",
+    "text": "唔系啊，系金色",
+    "had": "红色",
+    "want": "金色",
+    "after": {
+      "who": "momo",
+      "text": "你最钟意红色，我记得。"
+    }
+  },
+  {
+    "group": "change",
+    "text": "actually my favorite color is green now, not blue",
+    "had": "blue",
+    "want": "green"
+  },
+  {
+    "group": "change",
+    "text": "wait no, i meant orange",
+    "had": "purple",
+    "want": "orange",
+    "after": {
+      "who": "user",
+      "text": "my favourite colour is purple"
+    }
+  },
+  {
+    "group": "change",
+    "text": "You keep saying I love pink. I don't! It's red, it's always been red.",
+    "had": "pink",
+    "want": "red"
+  },
+  {
+    "group": "change",
+    "text": "nope its teal",
+    "had": "blue",
+    "want": "teal",
+    "after": {
+      "who": "momo",
+      "text": "Blue, your favorite!"
+    }
+  },
+  {
+    "group": "change",
+    "text": "can u change my fav color to black pls, im so over yellow",
+    "had": "yellow",
+    "want": "black"
+  },
+  {
+    "group": "change",
+    "text": "Dear Momo, I made a mistake the other day. The color I like best is lavender, not white. Thank you, Harold",
+    "had": "white",
+    "want": "lavender"
+  },
+  {
+    "group": "change",
+    "text": "i grew out of purple. grey's my favourite these days",
+    "had": "purple",
+    "want": "grey"
+  },
+  {
+    "group": "change",
+    "text": "sorry ment to say brown",
+    "had": "green",
+    "want": "brown",
+    "after": {
+      "who": "user",
+      "text": "green is my favorite color"
+    }
+  },
+  {
+    "group": "none",
+    "text": "我新买的书包是红色的",
+    "had": "紫色",
+    "want": "紫色"
+  },
+  {
+    "group": "none",
+    "text": "我弟最喜欢绿色，我跟他不一样",
+    "had": "蓝色",
+    "want": "蓝色"
+  },
+  {
+    "group": "none",
+    "text": "你最喜欢什么颜色呀？我猜是白色",
+    "had": "紫色",
+    "want": "紫色"
+  },
+  {
+    "group": "none",
+    "text": "不对，是周三不是周四",
+    "had": "绿色",
+    "want": "绿色"
+  },
+  {
+    "group": "none",
+    "text": "蓝色和绿色配在一起会不会土",
+    "had": "灰色",
+    "want": "灰色"
+  },
+  {
+    "group": "none",
+    "text": "要是天空是粉色的就好了",
+    "had": "蓝色",
+    "want": "蓝色"
+  },
+  {
+    "group": "none",
+    "text": "小时候我最喜欢黄色，幼儿园那会儿什么都要黄的",
+    "had": "紫色",
+    "want": "紫色"
+  },
+  {
+    "group": "none",
+    "text": "帮我写一首关于金色麦田的短诗",
+    "had": "绿色",
+    "want": "绿色"
+  },
+  {
+    "group": "none",
+    "text": "我叫林小满不是林小曼",
+    "had": "粉色",
+    "want": "粉色"
+  },
+  {
+    "group": "none",
+    "text": "今天老师穿了条橙色的裙子 好好笑",
+    "had": "蓝色",
+    "want": "蓝色"
+  },
+  {
+    "group": "none",
+    "text": "红灯停绿灯行黄灯亮了等一等 哈哈我会背",
+    "had": "紫色",
+    "want": "紫色"
+  },
+  {
+    "group": "none",
+    "text": "我们不去杭州了改去绍兴",
+    "had": "白色",
+    "want": "白色"
+  },
+  {
+    "group": "none",
+    "text": "我同桌说她最喜欢的颜色换成黑色了，以前是粉色",
+    "had": "蓝色",
+    "want": "蓝色"
+  },
+  {
+    "group": "none",
+    "text": "客厅的墙想重新刷一下，老婆说浅灰色，我妈说米白色，两个人吵了一晚上，你说刷哪个好",
+    "had": "棕色",
+    "want": "棕色"
+  },
+  {
+    "group": "none",
+    "text": "我喜欢你说的那个白色小狗的故事，再讲一遍",
+    "had": "红色",
+    "want": "红色"
+  },
+  {
+    "group": "none",
+    "text": "脸都给我气绿了",
+    "had": "黑色",
+    "want": "黑色"
+  },
+  {
+    "group": "none",
+    "text": "老伴以前最爱穿蓝色的中山装，走了五年了，今天翻箱子又看见那件衣服，有点想他",
+    "had": "红色",
+    "want": "红色"
+  },
+  {
+    "group": "none",
+    "text": "不是红色的那个药，早上吃的是白色的那片",
+    "had": "紫色",
+    "want": "紫色"
+  },
+  {
+    "group": "none",
+    "text": "如果我是一只变色龙，今天我要当紫色的",
+    "had": "绿色",
+    "want": "绿色"
+  },
+  {
+    "group": "none",
+    "text": "我记错了，外婆的生日是初八不是初六",
+    "had": "橙色",
+    "want": "橙色"
+  },
+  {
+    "group": "none",
+    "text": "为什么晚霞是红色的啊",
+    "had": "蓝色",
+    "want": "蓝色"
+  },
+  {
+    "group": "none",
+    "text": "momo你要是有身体，你想要蓝色的还是银色的",
+    "had": "粉色",
+    "want": "粉色"
+  },
+  {
+    "group": "none",
+    "text": "我不喜欢棕色",
+    "had": "蓝色",
+    "want": "蓝色"
+  },
+  {
+    "group": "none",
+    "text": "昨天梦见一片黑色的大海，吓醒了",
+    "had": "白色",
+    "want": "白色"
+  },
+  {
+    "group": "none",
+    "text": "我车是百色的，不是银色的，你上次说错了",
+    "had": "灰色",
+    "want": "灰色"
+  },
+  {
+    "group": "none",
+    "text": "我最喜欢的颜色是五彩斑斓的黑 哈哈哈开玩笑的啦",
+    "had": "蓝色",
+    "want": "蓝色"
+  },
+  {
+    "group": "none",
+    "text": "我媽最喜歡的顏色是紅色，過年她一定穿紅的",
+    "had": "紫色",
+    "want": "紫色"
+  },
+  {
+    "group": "none",
+    "text": "幫我想一個橘色貓咪的名字好嗎",
+    "had": "白色",
+    "want": "白色"
+  },
+  {
+    "group": "none",
+    "text": "不是台中，是台南，我阿嬤住台南",
+    "had": "綠色",
+    "want": "綠色"
+  },
+  {
+    "group": "none",
+    "text": "我阿哥買咗對綠色波鞋，樣衰到死",
+    "had": "藍色",
+    "want": "藍色"
+  },
+  {
+    "group": "none",
+    "text": "你鍾意咩顏色㗎？紫色？",
+    "had": "黑色",
+    "want": "黑色"
+  },
+  {
+    "group": "none",
+    "text": "听日唔系星期五，系星期六先啱",
+    "had": "橙色",
+    "want": "橙色"
+  },
+  {
+    "group": "none",
+    "text": "my sister's favorite color is yellow, she won't shut up about it",
+    "had": "blue",
+    "want": "blue"
+  },
+  {
+    "group": "none",
+    "text": "is a tomato red or orange technically",
+    "had": "purple",
+    "want": "purple"
+  },
+  {
+    "group": "none",
+    "text": "No, the meeting's on Tuesday, not Thursday.",
+    "had": "green",
+    "want": "green"
+  },
+  {
+    "group": "none",
+    "text": "I wish my room had green walls",
+    "had": "pink",
+    "want": "pink"
+  },
+  {
+    "group": "none",
+    "text": "when I was five my favorite color was pink haha",
+    "had": "black",
+    "want": "black"
+  },
+  {
+    "group": "none",
+    "text": "write me a haiku about a black cat",
+    "had": "yellow",
+    "want": "yellow"
+  },
+  {
+    "group": "none",
+    "text": "bought a silver car today!!",
+    "had": "red",
+    "want": "red"
+  },
+  {
+    "group": "none",
+    "text": "what's your favorite colour momo? bet it's blue",
+    "had": "orange",
+    "want": "orange"
+  }
+]

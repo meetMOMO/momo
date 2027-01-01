@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { readFile, statfs } from 'node:fs/promises';
 import { join } from 'node:path';
+import { connect } from 'node:tls';
 import { limitsFrom, screeningLimits, type Database } from '@meetmomo/momo-database';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
 import { z } from 'zod';
@@ -11,6 +12,7 @@ import {
   away,
   backupNote,
   backupReadings,
+  certificateReading,
   databaseReading,
   diskReading,
   due,
@@ -18,6 +20,7 @@ import {
   follow,
   knownItems,
   numberReadings,
+  type Certificate,
   type Fault,
   type Numbers,
   type Readings
@@ -39,6 +42,8 @@ export type Watch = {
   // How many GB are left.
   space?: () => Promise<number>;
   timeoutMs?: number;
+  // Where the proxy answers everybody. Only a test has another one.
+  securePort?: number;
 };
 // Where it is least. In the container `/` is on the disk where Docker keeps the database, and `evidence` on the one with
 // the backups.
@@ -105,7 +110,32 @@ const answers = (address: string, timeoutMs: number) =>
     () => false
   );
 
-export function watcher({ db, key, send, origin, programs, evidence, space, timeoutMs = 10_000 }: Watch) {
+// What the proxy shows whoever opens the page. Asked for no name it takes the one of the page, as it does for an address
+// (`default_sni` in the Caddyfile). `secure` comes before Node looks at who signed it and maybe hangs up. Only the dates are
+// wanted, so nobody has to be trusted and nothing is sent.
+const certificateAt = (host: string, port: number, timeoutMs: number) =>
+  new Promise<Certificate | undefined>(resolve => {
+    let seen: Certificate | undefined;
+    const socket = connect({ host, port, timeout: timeoutMs });
+    socket.prependListener('secure', () => {
+      const { valid_from, valid_to } = socket.getPeerCertificate();
+      if (valid_to) seen = { from: Date.parse(valid_from), until: Date.parse(valid_to) };
+    });
+    for (const event of ['secureConnect', 'timeout', 'error']) socket.on(event, () => socket.destroy());
+    socket.on('close', () => resolve(seen));
+  });
+
+export function watcher({
+  db,
+  key,
+  send,
+  origin,
+  programs,
+  evidence,
+  space,
+  timeoutMs = 10_000,
+  securePort = 443
+}: Watch) {
   // What was last known. The database keeps it as well, for the status page and for a console that starts anew. While it
   // cannot, this is all there is, so a console that starts in the middle of that counts from the start again.
   let known: Fault[] = [];
@@ -203,6 +233,11 @@ export function watcher({ db, key, send, origin, programs, evidence, space, time
           const address = programs[name];
           if (!address) return;
           readings.set(name, name === 'web' && off ? 'off' : away(await answers(address, timeoutMs)));
+          if (name !== 'web') return;
+          // No answer says nothing about it: the page may be down, or this server has no https at all.
+          const seen = off ? undefined : await certificateAt(new URL(address).hostname, securePort, timeoutMs);
+          if (off) readings.set('certificate', 'off');
+          else if (seen) readings.set('certificate', certificateReading(seen, now));
         })
       );
     } else readings.set('database', databaseReading('away'));

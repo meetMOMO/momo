@@ -341,10 +341,13 @@ export function VoiceInput({
     // Transcribe concurrently, but dispatch in speech order and wait only for the HTTP acknowledgement.
     let queue = Promise.resolve();
     let pending = 0;
+    // The server hears two recordings of an account at a time and refuses a third. Later words wait here.
+    const hearing: Promise<unknown>[] = [];
     function segment(samples: Float32Array) {
       if (signal.aborted) return;
       pending++;
       setStatus(verified ? 'verifying' : 'transcribing');
+      const before = hearing.length > 1 ? hearing.shift() : undefined;
       const result = (async () => {
         if (verified) {
           if (!speakerModel || !verified.enrolled || !verified.enabled || verified.embeddingModel !== speakerModel) {
@@ -363,6 +366,7 @@ export function VoiceInput({
           }
           const revision = verified.identityRevision;
           try {
+            await before;
             const vector = await localSpeakerEmbedding(samples, speakerModel, signal);
             signal.throwIfAborted();
             if (!verified.enabled || !verified.enrolled || verified.embeddingModel !== speakerModel) throw new Error();
@@ -386,6 +390,7 @@ export function VoiceInput({
             return undefined;
           }
         }
+        await before;
         signal.throwIfAborted();
         const spoken = await transcribe(samples, signal);
         if (spoken.text.length > 2000) fail('overflow');
@@ -394,6 +399,7 @@ export function VoiceInput({
         fail(error?.name === 'TimeoutError' ? 'timeout' : 'failed');
         return undefined;
       });
+      hearing.push(result);
       queue = queue
         .then(async () => {
           const spoken = await result;

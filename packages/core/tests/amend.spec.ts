@@ -1,6 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import {
+  bareColor,
+  canonicalColor,
+  colorInText,
+  denies,
+  proposals,
+  simplified,
+  spokeOfColor,
+  withSubject,
   amendAnswer,
   amendAsked,
   amendment,
@@ -519,6 +527,234 @@ test('119.3 · 喜好和称呼说错了，读出新的和否认的', () => {
   expect(misstatement('我喜欢的不是紫色，是蓝色')).toMatchObject({ text: '我喜欢蓝色', denied: ['紫色'] });
   expect(misstatement('我现在喜欢绿色')).toBeUndefined();
   expect(misstatement('我朋友说错了，我喜欢蓝色')).toBeUndefined();
+});
+
+// The color on record after a message. `last` is the message before it with Momo's answer.
+function colorAfter(said: string, before = '紫色', last?: { input: string; reply: string }) {
+  const bare = bareColor(said, before);
+  const input = bare
+    ? last && spokeOfColor(said, { gave: false, ...last }, before, at)
+      ? bare
+      : said
+    : withSubject(said, before);
+  const wrong = misstatement(input);
+  const text = wrong?.slipped || (wrong && denies(wrong, before)) ? wrong.text : input;
+  const found = colorInText(text, before) ? undefined : proposals(text, at, before).find(({ key }) => key === 'color');
+  return found ? found.value : before;
+}
+test.each([
+  '我最喜欢的颜色其实是蓝色',
+  '我最喜欢的颜色应该是蓝色',
+  '我最喜欢的颜色改成蓝色了',
+  '我最喜欢的颜色换成了蓝色',
+  '我最喜欢的颜色从紫色变成蓝色了',
+  '把我最喜欢的颜色改成蓝色吧',
+  '我最喜欢的颜色不是紫色，是蓝色',
+  '我最喜欢的颜色不是紫色是蓝色',
+  '我最喜欢的颜色是蓝色，不是紫色',
+  '我最喜欢的颜色不是紫色了，现在是蓝色',
+  '我最喜欢的不是紫色，是蓝色',
+  '别再说我喜欢紫色了，我喜欢的是蓝色',
+  '我以前喜欢紫色，但现在更喜欢蓝色',
+  '其实我最喜欢蓝色啦',
+  '蓝色才是我最喜欢的颜色',
+  '我不喜欢紫色了，喜欢蓝色',
+  '我最喜歡的顏色其實是藍色',
+  '我最喜歡的顏色不是紫色，是藍色',
+  '說錯了，我最喜歡的是藍色',
+  'My favorite color is actually blue',
+  'my favourite colour is blue now',
+  "My favorite color isn't purple, it's blue",
+  'My favorite color is blue, not purple',
+  'Change my favorite color to blue, please',
+  // A word about writing or a joke that is not about these words.
+  '翻译作业终于写完了，我最喜欢的颜色是蓝色',
+  '帮我润色完了谢谢，对了，我最喜欢的颜色是蓝色',
+  '我妈是翻译，我最喜欢的颜色是蓝色',
+  '怎么说呢，我最喜欢的颜色其实是蓝色',
+  '不骗你，我最喜欢的颜色其实是蓝色',
+  '我最喜欢的颜色改成蓝色了，今天同事跟我开玩笑说我善变',
+  'Please answer in English. My favorite color is actually blue',
+  // These were read before, too.
+  '说错了，我最喜欢的颜色是蓝色',
+  '我现在更喜欢蓝色',
+  '我不喜欢紫色了，我喜欢蓝色'
+])('119.3 · 更正喜欢的颜色，换个说法也算 %s', said => {
+  expect(colorAfter(said)).toBe('蓝色');
+});
+test.each([
+  '我妈最喜欢的颜色其实是蓝色',
+  '我朋友最喜欢的颜色不是紫色，是蓝色',
+  '我妹不喜欢紫色了，喜欢蓝色',
+  '蓝色才是我妈最喜欢的颜色',
+  '你最喜欢的颜色其实是蓝色吧',
+  '那件衣服其实是蓝色',
+  '那件衣服不是紫色，是蓝色',
+  '我的车现在换成蓝色了',
+  '我不喜欢紫色的裙子，喜欢蓝色',
+  '我最喜欢的花不是紫色，是蓝色',
+  '我最喜欢的颜色其实是蓝色吗？',
+  '我最喜欢的颜色应该是蓝色吧',
+  '要是我最喜欢的颜色是蓝色就好了',
+  '希望我最喜欢的颜色是蓝色',
+  '帮我写一句话：我最喜欢的颜色其实是蓝色',
+  '帮我写首诗，说我最喜欢的颜色改成蓝色了',
+  '把「我最喜欢的颜色其实是蓝色」翻译成英文',
+  '翻译一下，我最喜欢的颜色其实是蓝色',
+  "My mom's favorite color is actually blue",
+  'Is my favorite color actually blue?',
+  'I wish my favorite color was blue',
+  // Nobody is named as the one who likes blue, or it is somebody the rules do not know.
+  '我奶奶以前喜欢紫色，现在喜欢蓝色',
+  '宝宝不喜欢紫色了，喜欢蓝色',
+  '小雨不喜欢紫色了，喜欢蓝色',
+  '小雨跟我说喜欢紫色，其实喜欢蓝色',
+  '你以前喜欢紫色，现在喜欢蓝色',
+  '阿嬤以前愛穿紫色，現在喜歡藍色',
+  // One of several things.
+  '她织了三条围巾，我最喜欢的是蓝色',
+  '我最喜欢的其实是蓝色',
+  "I don't wear gold, I like silver",
+  // Words for a text, in whatever order.
+  '我最喜欢的颜色其实是蓝色，帮我翻译成英文',
+  '用英语怎么说，我最喜欢的颜色其实是蓝色',
+  '帮我写句台词，我最喜欢的颜色其实是蓝色',
+  '歌里唱，我最喜欢的颜色其实是蓝色',
+  'My favorite color is actually blue, translate this into Chinese',
+  // Taken back at once, or a guess.
+  '我最喜欢的颜色其实是蓝色，骗你的',
+  '我最喜欢的颜色改成蓝色了，开玩笑的啦',
+  'My favorite color is actually blue, just kidding',
+  '我最喜欢的颜色应该是蓝色，不确定',
+  '我也不太确定，我最喜欢的颜色应该是蓝色'
+])('119.6 · 别人的、东西的、问句、愿望和要写的字，不改喜欢的颜色 %s', said => {
+  expect(colorAfter(said)).toBe('紫色');
+});
+test('119.3 · 只说「是蓝色」，没有别的话才可能是在说喜欢的颜色', () => {
+  for (const said of [
+    '说错了，是蓝色',
+    '不对，是蓝色',
+    '不是紫色，是蓝色',
+    '是蓝色啦，不是紫色',
+    '你记错了，应该是蓝色',
+    '說錯了，是藍色的',
+    'sorry, I meant blue',
+    "No, it's blue, not purple"
+  ])
+    expect(bareColor(said, '紫色'), said).toBe('说错了，我喜欢蓝色');
+  // That was right until now.
+  expect(bareColor('早就不喜欢了，现在喜欢蓝色', '紫色')).toBe('我现在喜欢蓝色');
+  for (const said of [
+    '是蓝色',
+    '说错了，是紫色',
+    '说错了，不是红色，是蓝色',
+    '说错了，是蓝色和绿色',
+    '说错了，不喜欢蓝色',
+    '不对，是蓝色吗',
+    '不对，天空是蓝色',
+    '不对，你喜欢的是蓝色',
+    '说错了，是蓝色的裙子',
+    '不对，是周三不是周四',
+    'no, the dress is blue'
+  ])
+    expect(bareColor(said, '紫色'), said).toBeUndefined();
+});
+const gave = '我最喜欢的颜色是紫色';
+test.each([
+  ['说错了，是蓝色', gave, '紫色很好看。你今天的衣服也是紫色吗？'],
+  ['不对，是蓝色', gave, '紫色很有气质！是从小就喜欢吗？'],
+  ['不对，是蓝色', gave, '记住了，你最喜欢紫色。'],
+  ['不是，是蓝色', gave, '原来喜欢紫色呀，真好。'],
+  ['不是紫色，是蓝色', gave, '紫色很神秘，也很温柔。'],
+  ['sorry, I meant blue', 'My favorite color is purple', 'Lovely! Why purple?'],
+  ['不对，是蓝色', '我喜欢什么颜色？', '你提过自己喜欢紫色。'],
+  ['不对，是蓝色', '你还记得我喜欢什么吗', '你喜欢紫色呀，上次你说过。'],
+  ['不對，是藍色', '我喜歡什麼顏色', '你提過自己喜歡紫色。'],
+  ["No, it's blue", 'What color do I like?', 'Your favorite color is purple.'],
+  ['不是，是蓝色', '随便聊聊', '你最喜欢的颜色是紫色，对吧？'],
+  ['早就不喜欢了，现在喜欢蓝色', '给我挑个手机壳', '给你选了紫色的，因为你最喜欢紫色。']
+])('119.3 · 刚说到喜欢的颜色，只说「是蓝色」也算 %s · %s · %s', (said, input, reply) => {
+  expect(colorAfter(said, '紫色', { input, reply })).toBe('蓝色');
+});
+test.each([
+  // The answer to what Momo asked about a thing.
+  ['不是，是蓝色的', gave, '紫色很好看。你今天的衣服也是紫色吗？'],
+  ['不是，是蓝色的', gave, '紫色呀，那你的房间也是这样吗？'],
+  ['不对，是蓝色', gave, '你的新包也是这个颜色吗？'],
+  ['不是，是蓝色的', '我今天买了个新杯子', '是你喜欢的紫色吗？'],
+  ["No, it's blue", 'I bought a new bike today', 'Nice! Is it purple, your favorite?'],
+  ['错啦，是蓝色', '猜猜我今天穿的什么颜色', '紫色？你最喜欢紫色了。'],
+  ['不是啦，是蓝色', '猜猜我今天穿的什么颜色', '紫色，你最喜欢紫色了。'],
+  ['不对，是蓝色', '猜猜我买了什么颜色的包', '你喜欢紫色。'],
+  // A thing came up, or a note that has the color in it.
+  ['不是紫色，是蓝色', gave, '紫色真好。你上次买的裙子就是紫色的。'],
+  ['说错了，是蓝色', '我最喜欢的颜色是紫色，今天买了条绿色裙子', '真好看。'],
+  ['说错了，是蓝色', '我买了紫色的杯子', '你喜欢紫色。'],
+  ['不是紫色，是蓝色', '帮我记住我给女儿买了紫色书包', '记下了：「我给女儿买了紫色书包」。'],
+  ['不是紫色，是蓝色', '帮我看看这朵花', '这是紫罗兰，紫色的，大家都爱。'],
+  // Somebody else likes it, or Momo does.
+  ['说错了，是蓝色', '我妈生日快到了，她也喜欢紫色', '那送她紫色的围巾吧，她喜欢紫色，一定会高兴。'],
+  ['不对，是蓝色', '我妈喜欢什么颜色', '你说过你妈妈喜欢紫色。'],
+  ['不对，是蓝色', '你自己喜欢什么颜色', '我也喜欢紫色。']
+])('119.6 · 说的是东西或者别人，只说「是蓝色」不改 %s · %s · %s', (said, input, reply) => {
+  expect(colorAfter(said, '紫色', { input, reply })).toBe('紫色');
+});
+test('119.6 · 没有记着颜色时，首饰和要写的字', () => {
+  const first = (said: string) =>
+    colorInText(said) ? undefined : proposals(said, at).find(({ key }) => key === 'color')?.value;
+  for (const said of ['I love gold', 'I prefer silver', '翻译一下，我最喜欢的颜色是蓝色'])
+    expect(first(said), said).toBeUndefined();
+  // What Momo writes may be about the user. It only never takes the place of what is on record.
+  expect(first('帮我写个自我介绍，我最喜欢的颜色是蓝色')).toBe('蓝色');
+});
+test('119.3 · 爱好用同样的说法更正也算', () => {
+  const hobbies = (said: string) => {
+    const wrong = misstatement(said);
+    const text = wrong?.slipped || (wrong && denies(wrong, '摄影')) ? wrong.text : said;
+    return proposals(text, at, null, new Set(['摄影'])).map(({ value }) => value);
+  };
+  for (const said of [
+    '我的爱好其实是画画',
+    '我的爱好应该是画画',
+    '我的爱好改成画画了',
+    '我的爱好不是摄影，是画画',
+    '我其实喜欢画画',
+    'My hobby is actually drawing',
+    "My hobby is not photography, it's drawing"
+  ])
+    expect(hobbies(said), said).toEqual(['画画']);
+  // Several can be right at the same time, so only the one that is named was wrong.
+  expect(denies(misstatement("My hobby is not photography, it's drawing")!, '摄影')).toBe(true);
+  for (const said of [
+    '我妈的爱好其实是画画',
+    '你的爱好其实是画画',
+    '说错了，是画画',
+    '她们演了三个节目，我最喜欢的是跳舞'
+  ])
+    expect(hobbies(said), said).toEqual([]);
+});
+test('119.3 · 名字写的是繁体字，更正时还是那几个字', () => {
+  expect(misstatement('说错了，我叫小劉')).toMatchObject({ text: '我叫小劉' });
+});
+// Written by somebody who had not seen the rules: 40 corrections and 40 other sentences. None of the corrections was read
+// before, and 17 at the first try of the new rules, which is the only measurement here. Later the rules learned 9 more from
+// them, and lost as many again, because what read those also took somebody else's color and the color of a thing. Nothing
+// else has ever changed the color.
+test('119.3 · 没看过代码的人写的句子', () => {
+  type Line = { group: string; text: string; had: string; want: string; after?: { who: string; text: string } };
+  const lines = JSON.parse(readFileSync(new URL('color-corrections.json', import.meta.url), 'utf8')) as Line[];
+  const color = (word: string) => canonicalColor(simplified(word)) ?? word;
+  const right = (group: string) =>
+    lines.filter(line => {
+      const { after } = line;
+      // What Momo had been asked was not written down.
+      const last =
+        after &&
+        (after.who === 'user' ? { input: after.text, reply: '' } : { input: '我喜欢什么颜色？', reply: after.text });
+      return line.group === group && colorAfter(line.text, color(line.had), last) === color(line.want);
+    }).length;
+  expect(right('none')).toBe(40);
+  expect(right('change')).toBeGreaterThanOrEqual(17);
 });
 
 test('119.8 · 改成敏感内容时不给出新内容', () => {

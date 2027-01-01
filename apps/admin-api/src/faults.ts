@@ -40,6 +40,8 @@ const items: Record<string, Item> = {
   chat: { name: '聊天服务', over: '停了', at: 'server' },
   worker: { name: '后台任务', over: '停了', at: 'server' },
   web: { name: '网页', over: '停了', at: 'server' },
+  // A server that was off for days still shows the old one for a moment when it starts, and then gets a new one.
+  certificate: { name: '网页的证书', at: 'server', fromSeen: true },
   backup_failed: { name: '每日备份', at: 'server' },
   backup_offsite: { name: '服务器外的备份', at: 'server' },
   backup_expired: { name: '过期的备份', at: 'server' },
@@ -71,8 +73,8 @@ const faultNames: Record<StepFault, string> = {
 const closedName = '密钥解不开，或者域名不再允许';
 
 // `fine` needs a sign of life. An item without a reading was not used lately: nobody knows, so nothing changes. `off`
-// means that nobody wants to know any more.
-export type Reading = { says: string; since?: number } | 'fine' | 'off';
+// means that nobody wants to know any more. `remindMs`: what can wait for days is not repeated every hour.
+export type Reading = { says: string; since?: number; remindMs?: number } | 'fine' | 'off';
 export type Readings = Map<string, Reading>;
 export type Numbers = {
   queue: QueueHealth;
@@ -102,6 +104,21 @@ export const databaseReading = (state: 'fine' | 'stuck' | 'away'): Reading =>
 const leastGb = 5;
 export const diskReading = (gb: number): Reading =>
   gb >= leastGb ? 'fine' : { says: `只剩 ${gb} GB，写满以后聊天会停。先删不用的旧镜像和旧备份` };
+
+// The proxy renews a certificate when a third of its life is left, and then keeps trying. Below a sixth that has gone wrong
+// for long. It is a share, because a certificate for a name lives for months and one for an address for six days.
+export type Certificate = { from: number; until: number };
+export function certificateReading({ from, until }: Certificate, now: number): Reading {
+  const since = Math.round(until - (until - from) / 6);
+  if (now <= since) return 'fine';
+  const closed = '浏览器和手机 App 都打不开';
+  const when = now < until ? `过期，续期一直没有成功。过期以后${closed}` : `已经过期，${closed}`;
+  return {
+    says: `${time.format(until)} ${when}。服务器管理员先看 80 端口有没有放行，域名或 IP 是不是指向这台服务器，再用 ./momo.sh logs web 看原因`,
+    since,
+    remindMs: until - now > 24 * hour ? 24 * hour : remindMs
+  };
+}
 
 export function numberReadings(
   { queue, screening, steps, regions, overdue, unanswered, answers }: Numbers,
@@ -243,7 +260,8 @@ export function due(faults: Fault[], readings: Readings, now: number): Fault[] {
     // Something that comes and goes is one fault, not a new one every time.
     if (cleared !== null) return !untold(fault) && now - cleared >= lastsMs;
     if (told === null) return now - since - calm >= (items[item]?.lastsMs ?? lastsMs);
-    return typeof readings.get(item) === 'object' && now - told >= remindMs;
+    const reading = readings.get(item);
+    return typeof reading === 'object' && now - told >= (reading.remindMs ?? remindMs);
   });
 }
 // `faults` may have changed since the notice went out, so what counts is what it said.

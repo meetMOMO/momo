@@ -518,6 +518,7 @@
 | [MOMO-US-412 AC#8](stories/server/MOMO-US-412-fault-alerts.md#验收标准) | 这段时间不发，到时间自动恢复，不用人记得打开 | ⚠️ |
 | [MOMO-US-412 AC#9](stories/server/MOMO-US-412-fault-alerts.md#验收标准) | 等满 3 分钟后值班群收到一条，写明几条在等、最久的等了多久，没有账号名和聊天内容，状态页有同样的数字。试满三次后用户看到没能回复的说明，后面那条照常回答，群里收到恢复。付费的模型答过以后才出错的，第二次就结束，群里同样收到。求助的消息不会变成这句说明 | ⚠️（须签字） |
 | [MOMO-US-412 AC#10](stories/server/MOMO-US-412-fault-alerts.md#验收标准) | 收到通知，写明还剩几 GB、先删什么。腾出以后收到恢复 | ⚠️ |
+| [MOMO-US-412 AC#11](stories/server/MOMO-US-412-fault-alerts.md#验收标准) | 收到通知，写明几时过期、谁做什么。换好以后收到恢复。证书好着、没有 HTTPS、连不上或者故意关着网页时，不提证书 | ⚠️ |
 | [MOMO-US-413 AC#1](stories/server/MOMO-US-413-secret-care.md#验收标准) | 检查失败，写明哪个文件哪一行，日志里不显示密钥本身 | ⚠️（须签字） |
 | [MOMO-US-413 AC#2](stories/server/MOMO-US-413-secret-care.md#验收标准) | 通过。放行的每一处都写了原因，新加的示例要么用明显的假值，要么也写原因 | ⚠️ |
 | [MOMO-US-413 AC#3](stories/server/MOMO-US-413-secret-care.md#验收标准) | 新备份和服务器外的删除登记都用新密钥，旧密钥打不开。屏幕上不显示密钥，并提醒把新旧两把分别存好，更换以前的备份仍要用旧的打开 | ⚠️（须签字） |
@@ -628,7 +629,7 @@
 | [MOMO-US-603 AC#11](stories/platform/MOMO-US-603-voice-channel.md#验收标准) | 只断开这一条连接，其他人不受影响，内存不持续增长 | ⚠️（须签字） |
 | [MOMO-US-604 AC#1](stories/platform/MOMO-US-604-multi-client.md#验收标准) | 网页 2 秒内（暂定）显示这条消息，随后显示回复，顺序和手机一致 | ⚠️ |
 | [MOMO-US-604 AC#2](stories/platform/MOMO-US-604-multi-client.md#验收标准) | 两条都在，都有回复，两边的先后顺序相同 | ✅ |
-| [MOMO-US-604 AC#3](stories/platform/MOMO-US-604-multi-client.md#验收标准) | 补齐缺的内容，不重复，不漏掉。显示的是现在的版本 | ⚠️ |
+| [MOMO-US-604 AC#3](stories/platform/MOMO-US-604-multi-client.md#验收标准) | 补齐缺的内容，不重复，不漏掉。显示的是现在的版本 | ⚠️（须签字） |
 | [MOMO-US-604 AC#4](stories/platform/MOMO-US-604-multi-client.md#验收标准) | 手机上随之消失。手机当时没联网的，联网后先清掉再显示 | ⚠️（须签字） |
 | [MOMO-US-604 AC#5](stories/platform/MOMO-US-604-multi-client.md#验收标准) | 看不到 A 的任何内容 | ⚠️（须签字） |
 | [MOMO-US-604 AC#6](stories/platform/MOMO-US-604-multi-client.md#验收标准) | 手机上的开关跟着变，下一条回复不再朗读，也不再用记忆 | ⚠️（须签字） |
@@ -729,7 +730,7 @@
 | [MOMO-US-625 AC#2](stories/platform/MOMO-US-625-device-controls.md#验收标准) | 有屏幕的变暗。没有的说明这台不支持 | ✅ |
 | [MOMO-US-625 AC#3](stories/platform/MOMO-US-625-device-controls.md#验收标准) | 都不执行。只会调用音量和亮度 | ⚠️（须签字） |
 | [MOMO-US-625 AC#4](stories/platform/MOMO-US-625-device-controls.md#验收标准) | 说明文字不进入模型，回复不受影响 | ⚠️（须签字） |
-| [MOMO-US-625 AC#5](stories/platform/MOMO-US-625-device-controls.md#验收标准) | 3 秒内（暂定）说没调成，继续聊天，不反复重试 | ⚠️ |
+| [MOMO-US-625 AC#5](stories/platform/MOMO-US-625-device-controls.md#验收标准) | 3 秒内（暂定）说没调成，继续聊天，不反复重试 | ✅ |
 | [MOMO-US-626 AC#1](stories/platform/MOMO-US-626-round-face.md#验收标准) | 得到六张只有脸的图。耳朵和脸都在圆圈里，下巴不碰到固件画声波的地方。待机和眨眼只有眼睛不同 | ✅ |
 | [MOMO-US-626 AC#2](stories/platform/MOMO-US-626-round-face.md#验收标准) | 每张是固件能解的 JPEG，大小不超限，校验值正确。固件不会把它认成别的角色去改画眼睛 | ⚠️ |
 | [MOMO-US-626 AC#3](stories/platform/MOMO-US-626-round-face.md#验收标准) | 每种状态的脸都对，颜色和清晰度正常 | ⬜ |
