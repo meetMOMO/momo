@@ -14,6 +14,8 @@ const phone = vi.hoisted(() => ({
   back: [] as (() => boolean)[],
   language: 'zh',
   state: {} as object,
+  // What was typed about Momo when the login ended.
+  unsaved: undefined as object | undefined,
   call: (async () => ({})) as (method: string, path: string, body?: unknown) => Promise<unknown>,
   open: (async () => ({})) as () => Promise<unknown>,
   request: (async () => ({})) as () => Promise<unknown>,
@@ -79,6 +81,10 @@ vi.mock('../src/app.ts', () => ({
   usesApple: () => false,
   knowAccount: async () => {},
   saveAgent: (edit: object) => phone.save(edit),
+  profileDraft: {
+    read: () => phone.unsaved,
+    leave: (draft?: object) => void (phone.unsaved = 'expired' in phone.state ? draft : undefined)
+  },
   forgetVouched() {},
   active: async () => {},
   dial() {},
@@ -124,6 +130,7 @@ let page: ReturnType<typeof show>;
 beforeEach(() => {
   Object.assign(phone, { spoken: [], back: [], pushed: [], opened: [], asked: [], app: {}, language: 'zh', state: {} });
   phone.reload = phone.save = async () => {};
+  phone.unsaved = undefined;
   vi.useFakeTimers();
 });
 afterEach(() => {
@@ -534,6 +541,8 @@ const buttonOf = (label: string) => page.all(Button).find(({ props }) => props.l
 const texts = () => page.all(Words).map(({ props }) => [props.children].flat().join(''));
 const written = () => page.all(Field).map(({ props }) => props.value);
 const settled = () => vi.advanceTimersByTimeAsync(0);
+// Why something did not work, in the places where a page says so.
+const reasons = () => page.all(Problem).flatMap(({ props }) => (props.error ? failed(props.error) : []));
 test('611.8 · 设置里能改名字、介绍和语气，没存成时写的都还在，说明原因；服务器不能改时没有这一项', async () => {
   phone.call = async () => ({ available: { speech: false } });
   phone.state = { account: { user: 'local:xiaoyu' } };
@@ -596,20 +605,100 @@ test('611.8 · 别处刚改过时不盖掉别处的，写的还在；只是声�
   expect(texts()).toContain(own.agent.changed);
   expect([written()[0], buttonOf(agentText.save)!.disabled]).toEqual(['小满', true]);
   buttonOf(own.agent.restart)!.onPress();
+  await settled();
   expect([written()[0], texts().includes(own.agent.changed)]).toEqual(['团子', false]);
+  // The reason why it was not saved is gone with what was not saved.
+  expect(reasons()).toEqual([]);
 
+  // Only the voice was changed elsewhere, which is in nobody's way.
   page.all(Field)[0]!.props.onChangeText('小满');
-  await changed({ name: '团子', voice: 'minimax/b', version: 5 });
-  expect(texts()).not.toContain(own.agent.changed);
-  let sent: object | undefined;
-  phone.save = async edit => void (sent = edit);
+  const sent: object[] = [];
+  phone.save = async edit => {
+    sent.push(edit);
+    if (sent.length > 1) return agentIs({ ...edit, version: 6 });
+    agentIs({ name: '团子', voice: 'minimax/b', version: 5 });
+    throw new Failure('changed', false);
+  };
   buttonOf(agentText.save)!.onPress();
   await settled();
-  expect(sent).toEqual({ name: '小满', description: '', style: '', voice: 'minimax/b', version: 5 });
+  expect(sent.at(-1)).toEqual({ name: '小满', description: '', style: '', voice: 'minimax/b', version: 5 });
+  expect([reasons(), texts().includes(agentText.saved)]).toEqual([[], true]);
 
   page.all(Field)[2]!.props.onChangeText('短一点 ');
-  await changed({ name: '团子', style: '短一点', voice: 'minimax/b', version: 6 });
+  await changed({ name: '小满', style: '短一点', voice: 'minimax/b', version: 7 });
   expect(texts()).toContain(agentText.saved);
+});
+// What the server has, and whether its answers arrive.
+function profile() {
+  const mine = { agent: { name: 'Momo', description: '', style: '', version: 3 }, answers: true };
+  phone.call = async () => ({ available: { speech: false } });
+  phone.reload = async () => agentIs(mine.agent);
+  phone.save = async edit => {
+    const { version } = edit as typeof mine.agent;
+    if (version !== mine.agent.version) throw new Failure('changed', false);
+    mine.agent = { ...mine.agent, ...edit, version: version + 1 };
+    if (!mine.answers) throw new Failure('offline', true);
+    agentIs(mine.agent);
+  };
+  agentIs(mine.agent);
+  return mine;
+}
+const press = (label: string) => {
+  buttonOf(label)!.onPress();
+  return settled();
+};
+test.each([['没有重新读过'], ['回到 App 时重新读过']])(
+  '611.8 · 存好了但答复丢了，再写一点再存：那是自己存的，不说别处改过，两次写的都存好（%s）',
+  async how => {
+    const server = profile();
+    page = show(Momo);
+    await settled();
+    server.answers = false;
+    page.all(Field)[0]!.props.onChangeText('小满');
+    await press(agentText.save);
+    page.all(Field)[2]!.props.onChangeText('短一点');
+    await press(agentText.save);
+    expect(reasons()).toEqual([own.failures.offline]);
+    if (how !== '没有重新读过') for (const listener of phone.front) listener('active');
+    await settled();
+    page.all(Field)[1]!.props.onChangeText('养了一盆薄荷');
+    expect([texts().includes(own.agent.changed), buttonOf(agentText.save)!.disabled]).toEqual([false, false]);
+    server.answers = true;
+    await press(agentText.save);
+    expect(server.agent).toMatchObject({ name: '小满', description: '养了一盆薄荷', style: '短一点' });
+    expect([reasons(), texts().includes(agentText.saved)]).toEqual([[], true]);
+    // Somebody else's is still not written over, also when the page heard of it only while it was being saved.
+    page.all(Field)[0]!.props.onChangeText('小满满');
+    server.agent = { ...server.agent, name: '团子', version: 9 };
+    await press(agentText.save);
+    expect([server.agent.name, texts().includes(own.agent.changed)]).toEqual(['团子', true]);
+  }
+);
+test('611.8 · 保存时登录失效了：同一个人重新登录，再打开这一页，写的都还在，接着能存', async () => {
+  const server = profile();
+  const { save } = phone;
+  page = show(Momo);
+  await settled();
+  page.all(Field)[1]!.props.onChangeText('养了一盆薄荷');
+  phone.save = async () => {
+    throw new Failure('signed_out', false);
+  };
+  await press(agentText.save);
+  phone.state = { ...phone.state, expired: true };
+  page.close();
+  agentIs(server.agent);
+  phone.save = save;
+  page = show(Momo);
+  await settled();
+  expect(written()).toEqual(['Momo', '养了一盆薄荷', '']);
+  await press(agentText.save);
+  expect(server.agent.description).toBe('养了一盆薄荷');
+  // Going back gives up what is not saved, as on every other page.
+  page.all(Field)[0]!.props.onChangeText('小满');
+  page.close();
+  page = show(Momo);
+  await settled();
+  expect(written()[0]).toBe('Momo');
 });
 test('611.8 · Momo 自己的两个声音和名字一起保存；外面的声音另有一页；没开朗读就都没有', async () => {
   const available: { speech: boolean; speechReceiver?: string; speechService?: string } = { speech: true };

@@ -138,6 +138,37 @@ test('611.8 · 改了名字，各页马上用新的；答复来晚、已经换�
   expect(app.current().account).toEqual({ user: 'laowang', conversations: [] });
 });
 
+test('611.8 · 写了一半的名字和介绍：登录失效时留着，只给同一个人，不存到手机上；自己返回或退出就没有', async () => {
+  const app = await start();
+  const now = { name: '小满', description: '养了一盆薄荷', style: '' };
+  const draft = { known: [{ ...now, name: 'Momo' }], now };
+  const enter = async (user = 'xiaoyu') => {
+    await app.signIn(user, 'secret-one', '手机');
+    if (user === 'xiaoyu') await app.reloadAccount();
+  };
+  const expire = async () => {
+    phone.answer = ended;
+    await expect(app.client.call('GET', '/conversations')).rejects.toThrow();
+    phone.answer = server;
+    app.profileDraft.leave(draft);
+  };
+  await enter();
+  app.profileDraft.leave(draft);
+  expect(app.profileDraft.read()).toBeUndefined();
+  await expire();
+  expect([...phone.kept.keys()]).toEqual([]);
+  await enter();
+  expect(app.profileDraft.read()).toEqual(draft);
+  await app.signOut();
+  await enter();
+  expect(app.profileDraft.read()).toBeUndefined();
+  await expire();
+  await enter('laowang');
+  expect(app.profileDraft.read()).toBeUndefined();
+  await enter();
+  expect(app.profileDraft.read()).toBeUndefined();
+});
+
 test('614.5 · 一页画不出来也记下来，下次打开时报告一次，不带出错的文字', async () => {
   let app = await start();
   await app.signIn('xiaoyu', 'secret-one', '手机');

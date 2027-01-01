@@ -129,6 +129,20 @@ export const drafts: DraftBox = {
   }
 };
 
+// What is being typed on the page about Momo. `known` is what was saved when that began, and what went out since then
+// without a clear answer: one of them is what the server has, unless somebody else changed it. `voice`: once one is picked.
+type Written = Pick<AgentProfile, 'name' | 'description' | 'style'>;
+export type ProfileDraft = { known: Written[]; now: Written & Pick<AgentProfile, 'voice'> };
+let unsaved: { user: string; draft: ProfileDraft } | undefined;
+export const profileDraft = {
+  read: () => (unsaved && unsaved.user === state.account?.user ? unsaved.draft : undefined),
+  // When the page goes away. Whoever goes back gives it up. Whose login has ended finds it again, unless the app was closed.
+  leave(draft?: ProfileDraft) {
+    const { expired, account } = state;
+    unsaved = draft && expired && account ? { user: account.user, draft } : undefined;
+  }
+};
+
 // A crash is written down as it happens and told the next time the app is open and logged in (MOMO-US-614).
 const errors = (globalThis as { ErrorUtils?: { getGlobalHandler(): Handler; setGlobalHandler(next: Handler): void } })
   .ErrorUtils;
@@ -240,7 +254,10 @@ async function enter(way: Way, body: Body, clientName: string, ways: CodeRequest
   // Someone else's drafts are none of this account's business.
   await writing.catch(() => {});
   const same = (state.account?.user ?? (await kept()).user) === name;
-  if (!same) await save('drafts', undefined);
+  if (!same) {
+    unsaved = undefined;
+    await save('drafts', undefined);
+  }
   // A code stands in for a password, and with Apple there is none.
   const { code, missed } = await newCode(way.endsWith('/apple') ? [] : ways);
   // A recovery whose answer got lost may have used up the code they have. Only they know whether it did, so none is made
@@ -351,6 +368,7 @@ const signedOut = (untold: boolean) =>
   });
 async function clear() {
   stretch = undefined;
+  unsaved = undefined;
   dropExports();
   // What was typed just before is on its way there.
   await writing.catch(() => {});
