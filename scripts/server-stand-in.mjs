@@ -71,7 +71,8 @@ case "$all" in
     if [ -e databases ]; then grep -vx "$name" databases >left; mv left databases; fi ;;
   *'-d postgres -f -') cat >swap; if [ -e public-after ]; then mv public-after public; fi ;;
   *'from admin.invitations where used>0'*) cat public 2>/dev/null || echo f ;;
-  *"admin.switch_on('"*) echo f ;;
+  *"admin.switch_on('registration')"*) cat registration 2>/dev/null || echo f ;;
+  *"admin.switch_on('"*) cat debug 2>/dev/null || echo f ;;
   *admin.issue_invitation*) echo 'AAAA-BBBB-CCCC-DDDD 00000000-0000-4000-8000-000000000001' ;;
   *admin.revoke_invitation*) echo t ;;
   *' ollama list') echo 'qwen3:8b 500a1f067a9f' ;;
@@ -79,15 +80,17 @@ case "$all" in
   *'momo-server:v0 test -f apps/admin-api/dist/watch.js' | *'momo-server:v0 test -f apps/admin-api/dist/duty-test.js') exit 1 ;;
   *'admin node apps/admin-api/dist/duty-test.js'*)
     if [ -e no-console ]; then exit 1; fi
-    for name in URL KIND; do export "MOMO_ADMIN_NOTIFY_$name=$(sed -n "s/^MOMO_ADMIN_NOTIFY_$name=//p" ../.env)"; done
+    case "$all" in *exec*) from=running ;; *) from=../.env ;; esac
+    if [ ! -e "$from" ]; then from=../.env; fi
+    for name in URL KIND; do export "MOMO_ADMIN_NOTIFY_$name=$(sed -n "s/^MOMO_ADMIN_NOTIFY_$name=//p" "$from")"; done
     export DATABASE_URL=none MOMO_ADMIN_ONCALL_KEY='${'e'.repeat(64)}'
     exec '${process.execPath}' '${root}/apps/admin-api/dist/duty-test.js' "\${all#*duty-test.js }" ;;
   *'exec -T admin node --input-type=module'*) cat gaps 2>/dev/null || true ;;
-  *'printf %s "'*MOMO_CONSOLE_DOMAIN*) cat console 2>/dev/null || printf admin.momo.example ;;
+  *'printf %s "'*MOMO_CONSOLE_DOMAIN*) [ ! -e no-page ] || exit 1; cat console 2>/dev/null || printf admin.momo.example ;;
   *'printf %s "$MOMO_DOMAIN"') printf momo.example ;;
   *'printf %s "$MOMO_ADMIN_ALLOW"') cat allow 2>/dev/null || printf 192.0.2.1 ;;
   *'ps --status running -q admin') [ -e no-console ] || echo c0ffee ;;
-  *'up -d --wait '*' web') [ ! -e no-web ] ;;
+  *'up -d --wait '*' web') cp ../.env running; [ ! -e no-web ] ;;
   *'ollama ps'*) echo 'qwen3:8b 100% CPU'; sleep 1; echo; echo ;;
   *'replay.js replay'*) if [ -e no-replay ]; then exit 137; fi; cat >replayed ;;
   *'select seq,digest from recovery.head'*) echo '3 ${digest}' ;;

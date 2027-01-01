@@ -403,7 +403,7 @@ export async function backupDrill({ version }) {
   assert.match(thrown.stderr, /群机器人没有收下，它回答的代号是 19024/);
   assert.ok(!thrown.output.includes(robot));
   const untold = momo('signup', 'open');
-  assert.match(untold.stderr, /还差：\n- 值班群还没有收到过测试通知.*\n改好/);
+  assert.match(untold.stderr, /还差：\n- 值班群还没有收到过测试通知.*\n都补好/);
   assert.match(untold.stderr, /从备份恢复以后要通过上线检查.*\n- 后台在哪里都能打开/);
   group('first');
   const cases = sql('select count(*) from safety_cases');
@@ -415,7 +415,12 @@ export async function backupDrill({ version }) {
   assert.match(text, new RegExp(`这是一条测试消息[^]*https://${consoleDomain}/admin/cases$`));
   assert.equal(more.length, 0);
   assert.equal(sql('select count(*) from safety_cases'), cases);
-  assert.match(works('signup', 'open').stdout, /从备份恢复以后要通过上线检查.*\n- 后台在哪里都能打开/);
+  // A restore closes the debug switch by itself, so that is nothing to put right.
+  works('debug', 'open');
+  const opened = works('signup', 'open').stdout;
+  works('debug', 'close');
+  assert.match(opened, /从备份恢复以后要通过上线检查.*\n- 后台在哪里都能打开/);
+  assert.doesNotMatch(opened, /调试开关/);
   const open = async () => (await json('/api/local/register')).open;
   assert.equal(await open(), true);
   // The chat service knows that a notice arrived, and not where.
@@ -426,9 +431,9 @@ export async function backupDrill({ version }) {
     ['second', /收到以后换过群/],
     ['', /没有值班群/]
   ]) {
-    group(path);
+    assert.match(group(path), /邀请注册开着，但现在不接受新的注册，因为：\n- 值班群还没有收到过测试通知/);
     assert.equal(await open(), false, path);
-    assert.match(works('signup', 'status').stdout, said);
+    assert.match(works('signup', 'status').stdout, /收到以后换过群/);
     assert.match(momo('signup', 'open').stderr, said);
     if (!path) group('second');
     works('duty', 'test');
