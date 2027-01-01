@@ -296,20 +296,29 @@ daily() {
 timer_mark() { say "# momo-server $PWD"; }
 timer_owner() { saved timer | cut -d ' ' -f 2; }
 timer_elsewhere() { [[ -n $(timer_owner) && $(timer_owner) != "$(id -un)" ]]; }
-timer_time() {
-  if timer_elsewhere; then
-    saved timer | cut -d ' ' -f 1
-    return
-  fi
+own_timer() {
   { crontab -l 2>/dev/null || true; } | awk -v end=" backup daily >state/daily.log 2>&1 $(timer_mark)" \
     'substr($0, length($0) - length(end) + 1) == end { printf "%02d:%02d", $2, $1 }'
 }
+timer_time() { if timer_elsewhere; then saved timer | cut -d ' ' -f 1; else own_timer; fi; }
+# From before the note: two accounts may have turned it on, each without seeing the other.
+timer_twice() { timer_elsewhere && [ -n "$(own_timer)" ]; }
 auto() {
-  local mark lines problem path='PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
+  local mark lines problem other more path='PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
   command -v crontab >/dev/null || fail '这台服务器没有 crontab，不能定时。先装上 cron，或者自己每天运行 ./momo.sh backup daily，每 5 分钟运行 ./momo.sh backup register。'
   [[ $PWD =~ ^[A-Za-z0-9._/-]+$ ]] || fail '这个目录的路径里有特殊字符，不能写进 crontab。'
-  ! timer_elsewhere || fail "没有改动。每日备份已经由账号 $(timer_owner) 打开了，每天 $(timer_time)。再开一个，每天就会备份两次。
-要改时间或者停掉，用 $(timer_owner) 登录再运行。那个账号已经没有了，就删掉 state/timer，再运行一次。"
+  other="每日备份已经由账号 $(timer_owner) 打开了，每天 $(timer_time)。"
+  # Its own an account may always take back. The other one goes on, and so do the notices about it.
+  if timer_elsewhere && { [ "$1" != off ] || ! timer_twice; }; then
+    more='再开一个，每天就会备份两次。'
+    ! timer_twice || more='这个账号里也有一个以前开的，现在每天备份两次。运行 ./momo.sh backup auto off 停掉它，另一个不受影响。'
+    [ "$1" != off ] || more=''
+    ! id -u "$(timer_owner)" >/dev/null 2>&1 || fail "没有改动。$other$more
+要改时间或者停掉，用 $(timer_owner) 登录再运行。"
+    # Only then does nothing run any more that the note is about.
+    fail "没有改动。$other$more
+那个账号已经没有了，定时也就不会运行。删掉 state/timer，再运行一次。"
+  fi
   mark=$(timer_mark)
   if ! lines=$(LC_ALL=C crontab -l 2>state/crontab.log); then
     grep -qi 'no crontab' state/crontab.log || fail '读不出现有的 crontab，没有改动。'
@@ -325,6 +334,10 @@ $problem"
     lines+=$'\n'"*/5 * * * * cd $PWD && $path ./momo.sh backup register >/dev/null 2>&1 $mark"
   fi
   sed '/./,$!d' <<<"$lines" | crontab - || fail 'crontab 没有写进去。'
+  if timer_elsewhere; then
+    say "这个账号里的定时已停掉。$other"
+    return
+  fi
   if [ "$1" = off ]; then rm -f state/timer; else save timer "$1 $(id -un)"; fi
   rm -f state/backup-watched
   # What failed before is no news on the day it is turned on again.
@@ -354,6 +367,7 @@ backup_status() {
   now=$(clock)
   time=$(timer_time)
   if [ -n "$time" ]; then say "每日备份：每天 $time 自动运行$([ -z "$(timer_owner)" ] || say "，定时在账号 $(timer_owner) 里")"; else say '每日备份：没有打开。用 ./momo.sh backup auto <时:分> 打开'; fi
+  ! timer_twice || say '注意：这个账号里也有一个定时，现在每天备份两次。运行 ./momo.sh backup auto off 停掉它，另一个不受影响。'
   last=$(saved backup-ok)
   if [ -z "$last" ]; then
     say '服务器外的备份：还没有成功过'
