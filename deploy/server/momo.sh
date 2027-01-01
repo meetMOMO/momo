@@ -237,6 +237,8 @@ voice() {
 # Versions from before the console have none, and a rollback may lead to one of them.
 has_console() { docker run --rm --network none "momo-server:$1" test -f apps/admin-api/dist/index.js </dev/null 2>/dev/null; }
 programs() { if has_console "$1"; then say api worker admin web; else say api worker web; fi; }
+# The running page of such a version, or of one with the console at a port of its own, has nothing under /admin/.
+has_console_page() { dc "$1" exec -T web test -f /etc/caddy/console-path.caddy </dev/null 2>/dev/null; }
 # Nor did the first consoles tell anyone about faults (MOMO-US-412).
 has_watch() { docker run --rm --network none "momo-server:$1" test -f apps/admin-api/dist/watch.js </dev/null 2>/dev/null; }
 # While the page is off on purpose, that is no fault.
@@ -517,7 +519,7 @@ look() {
   if has_console "$version"; then
     if [ -z "$(setting MOMO_ADMIN_DOMAIN)" ]; then
       say '注意：后台没有网址，谁都打不开。要用的话填 MOMO_ADMIN_DOMAIN。'
-    elif ! dc "$version" exec -T web test -f /etc/caddy/console-path.caddy </dev/null 2>/dev/null; then
+    elif ! has_console_page "$version"; then
       say '注意：这个版本的后台不在 /admin/ 下面，打不开。聊天照常。'
     else
       say "后台：https://$(setting MOMO_ADMIN_DOMAIN)/admin/"
@@ -541,20 +543,21 @@ $gaps"
 # Asks this machine for a name the way a browser would after looking it up. Says what is wrong, or nothing. Without the
 # reason, a certificate that ran out looks the same as a server that is off (MOMO-US-412).
 name_gap() {
-  local port=${MOMO_HTTPS_PORT:-443} code=0
-  curl -sS ${MOMO_CURL_INSECURE:+-k} -o /dev/null --max-time 5 --connect-to "$1:$port:127.0.0.1:$port" "https://$1:$port/" 2>/dev/null || code=$?
+  local port=${MOMO_HTTPS_PORT:-443} answer code=0
+  # A proxy set in the shell, for pulling images, would look for this address on its own machine.
+  answer=$(curl -sS --noproxy '*' ${MOMO_CURL_INSECURE:+-k} -o /dev/null -w '%{http_code}' --max-time 5 --connect-to "$1:$port:127.0.0.1:$port" "https://$1:$port/" 2>/dev/null) || code=$?
   case $code in
-    0) ;;
+    0) [ "${answer:-200}" -lt 400 ] || say "注意：https://$1 有回答，但是回答的是错误 ${answer}，别人也打不开。看 443 端口是不是被别的程序占着，再运行 ./momo.sh logs web 看原因。" ;;
     51 | 60) say "注意：https://$1 的证书过期或不对，浏览器和手机 App 都会拦下来。先看 80 端口有没有放行，域名或 IP 是不是指向这台服务器，再运行 ./momo.sh logs web 看原因。" ;;
     *) say "注意：程序已经在运行，但 https://$1 还打不开。请检查域名或 IP 是不是这台服务器的，80 和 443 端口有没有放行。" ;;
   esac
 }
 # The page and the console can have a name each, with a certificate of its own. Tries so many times for both together.
 names() {
-  local version=$1 tries=$2 page console name gap bad=0
+  local version=$1 tries=$2 page console='' name gap bad=0
   command -v curl >/dev/null || return 0
   page=$(page_setting "$version" MOMO_DOMAIN 2>/dev/null) || page=$(setting MOMO_DOMAIN)
-  console=$(page_setting "$version" '{MOMO_CONSOLE_DOMAIN:-$MOMO_ADMIN_DOMAIN}' 2>/dev/null) || console=''
+  ! has_console_page "$version" || console=$(page_setting "$version" '{MOMO_CONSOLE_DOMAIN:-$MOMO_ADMIN_DOMAIN}' 2>/dev/null) || console=''
   [ "$console" != "$page" ] || console=''
   for name in $page $console; do
     while gap=$(name_gap "$name") && [ -n "$gap" ] && [ "$tries" -gt 1 ]; do

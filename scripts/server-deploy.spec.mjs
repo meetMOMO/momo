@@ -372,10 +372,38 @@ test('402、412.7 · 聊天页和后台的网址都查，证书过期写明是�
   // Nobody there is another matter.
   answers('momo.example', 7);
   assert.match(run('status').stdout, /https:\/\/momo\.example 还打不开[^\n]*\n就绪检查：没有通过\n$/);
+  // Behind a good certificate something else may answer, or the page is broken. A redirect is what the console says.
+  program('curl', `case "$*" in *'https://momo.example:'*) printf 502 ;; *) printf 302 ;; esac\n`);
+  const broken = run('status');
+  assert.equal(broken.status, 1);
+  assert.match(
+    broken.stdout,
+    /注意：https:\/\/momo\.example 有回答，但是回答的是错误 502，[^\n]*\n就绪检查：没有通过\n$/
+  );
+  // Somebody set a proxy in the shell, to pull images. This machine is asked without it.
+  program('curl', `case "$*" in *'--noproxy *'*) ;; *) exit 5 ;; esac\n`);
+  assert.equal(run('status').status, 0);
   // One name for both is asked once.
   answer('console', 'momo.example');
   answers('momo.example', 60);
   assert.equal(run('status').stdout.match(/证书过期或不对/g).length, 1);
+});
+
+test('402.4 · 回到后台还不在 /admin/ 下面的旧版本，聊天照常就算通过，不去问后台的网址，也不说它打不开是域名的问题', t => {
+  const { place, run, write, lines, program } = deployed(t);
+  write('.env', ...lines('.env'), 'MOMO_ADMIN_DOMAIN=admin.momo.example');
+  write('broken', 'test -f /etc/caddy/console-path.caddy');
+  program('sleep', `echo x >>'${place}/slept'\n`);
+  // The proxy of that version does not know the name.
+  program('curl', `case "$*" in *'https://admin.momo.example:'*) exit 35 ;; esac\n`);
+  const back = run('rollback');
+  assert.equal(back.status, 0, back.output);
+  assert.match(back.stdout, /这个版本的后台不在 \/admin\/ 下面，打不开。聊天照常/);
+  assert.doesNotMatch(back.stdout, /还打不开/);
+  assert.ok(!existsSync(join(place, 'slept')));
+  const { status, stdout } = run('status');
+  assert.equal(status, 0, stdout);
+  assert.match(stdout, /网页：https:\/\/momo\.example\n就绪检查：通过\n$/);
 });
 
 test('402.5 · 磁盘剩得太少时不部署新版本，说明怎么清，程序、数据库和备份都不动；正在运行的版本照样能再部署', t => {
