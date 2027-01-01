@@ -220,6 +220,41 @@ test('611.3 · 退出后手机上什么都不剩；重装后从头开始，换�
   expect([...phone.kept.keys()]).toEqual([]);
 });
 
+test('615 · 退出时服务器没有确认：手机照样清空，登录页说一次，换谁登录以后都不再说', async () => {
+  const app = await start();
+  await app.signIn('xiaoyu', 'secret-one', '手机');
+  await app.signOut();
+  expect(app.current()).toMatchObject({ stage: 'signed_out', untold: false });
+  await app.signIn('xiaoyu', 'secret-one', '手机');
+  phone.answer = (path, body) =>
+    path === '/logout' ? Response.json({ error: 'busy', retry: true }, { status: 503 }) : server(path, body);
+  await app.signOut();
+  expect(app.current()).toMatchObject({ stage: 'signed_out', untold: true });
+  expect([...phone.kept.keys()]).toEqual([]);
+  phone.answer = server;
+  await app.signIn('laowang', 'secret-two', '手机');
+  expect(app.current().untold).toBeUndefined();
+  await app.signOut();
+  expect(app.current().untold).toBe(false);
+});
+test('611.3 · 退出时一直没有答复，App 被关掉：下次打开已经退出，没发出去的字也不留', async () => {
+  let app = await start();
+  await app.signIn('xiaoyu', 'secret-one', '手机');
+  await app.drafts.write('conversation', draft);
+  let asked = false;
+  phone.answer = path => {
+    asked ||= path === '/logout';
+    return new Promise(() => {}) as unknown as Response;
+  };
+  void app.signOut();
+  await vi.waitFor(() => expect(asked).toBe(true));
+  expect([...phone.kept.keys()]).toEqual([]);
+  phone.answer = server;
+  vi.resetModules();
+  app = await start();
+  expect(app.current().stage).toBe('signed_out');
+});
+
 test('604.5, 612.1 · 换一个人登录，不会沿用前一个人对录音的同意', async () => {
   const app = await start();
   await app.signIn('xiaoyu', 'secret-one', '手机');

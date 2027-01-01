@@ -15,6 +15,7 @@ export default function Settings() {
   const name = app.account?.user.replace(/^local:/, '') ?? '';
   const { data, error, reload } = useLoaded<Channels>('/channels');
   const work = useWork();
+  const leaving = useWork();
   const watch = useWatch();
   // Without an answer the page shows what holds for every account.
   const know = useCallback(() => void knowAccount().catch(() => {}), []);
@@ -101,7 +102,13 @@ export default function Settings() {
       </Card>
       {available && <Receivers {...available} />}
       {usesApple(app) && <Words kind="note">{own.apple.account(name)}</Words>}
-      <Button kind="danger" label={ui('logout', { user: name })} onPress={() => void signOut()} />
+      <Problem error={leaving.error} />
+      <Button
+        kind="danger"
+        label={ui('logout', { user: name })}
+        busy={leaving.busy}
+        onPress={() => void leaving.run(signOut)}
+      />
       <Words kind="note">{own.version(version)}</Words>
     </Page>
   );

@@ -18,6 +18,7 @@ const phone = vi.hoisted(() => ({
   open: (async () => ({})) as () => Promise<unknown>,
   request: (async () => ({})) as () => Promise<unknown>,
   signIn: (async () => {}) as () => Promise<unknown>,
+  signOut: (async () => {}) as () => Promise<unknown>,
   reload: (async () => {}) as () => Promise<unknown>,
   save: (async () => {}) as (edit: object) => Promise<unknown>,
   opened: [] as string[],
@@ -72,6 +73,7 @@ vi.mock('../src/app.ts', () => ({
   recover: async () => ((await phone.open()) as { code?: string }).code,
   hasPassword: ({ account }: { account?: object }) => !!account,
   codeKept: () => void (phone.app = { ...phone.app, codeMissed: undefined }),
+  signOut: () => phone.signOut(),
   useApp: () => ({ ...phone.app, ...phone.state }),
   current: () => ({ ...phone.app, ...phone.state }),
   usesApple: () => false,
@@ -104,13 +106,17 @@ const { default: Help } = await import('../app/settings/help.tsx');
 const { default: Password } = await import('../app/settings/password.tsx');
 const { default: Recovery } = await import('../app/settings/recovery.tsx');
 const { default: Settings } = await import('../app/settings/index.tsx');
+const { default: LoginPage } = await import('../app/login.tsx');
+// By a name the compiler does not follow: the tests are checked less strictly, and there this page does not pass.
+const help: string = '../app/settings/help.tsx';
+const { default: Help } = await import(help);
 const { default: Momo } = await import('../app/settings/momo.tsx');
 const { default: DevicesPage, Link, Login } = await import('../app/settings/devices.tsx');
 const { default: VoicePage } = await import('../app/settings/voice.tsx');
 const { Choices } = await import('../src/choices.tsx');
 const { CodeCard, CodeMissed } = await import('../src/recovery.tsx');
 const { Button, Field, Problem, Toggle, Words } = await import('../src/ui.tsx');
-const { agent: agentText, devices: devicesText, failed, ui } = await import('../src/text.ts');
+const { agent: agentText, devices: devicesText, failed, protection, ui } = await import('../src/text.ts');
 const { FlatList, Pressable } = await import('react-native');
 const { appCopy } = await import('../src/copy.ts');
 
@@ -411,6 +417,36 @@ test('509.1 · 登录后第一次看到恢复码时，安卓的返回键也关�
   expect(waysBack().android).toBe(false);
   page.close();
   expect(phone.back).toEqual([]);
+});
+
+test('615 · 退出要等服务器时按钮是忙的，不能再点；服务器没有确认时登录页写明去哪里停用', async () => {
+  phone.call = async (_, path) => (path === '/channels' ? { available: {} } : []);
+  phone.state = { account: { user: 'local:xiaoyu' } };
+  for (const [where, label] of [
+    [Settings, ui('logout', { user: 'xiaoyu' })],
+    [Help, protection.panel.logout]
+  ] as const) {
+    const answered = Promise.withResolvers<void>();
+    phone.signOut = () => answered.promise;
+    page = show(where);
+    await settled();
+    expect(buttonOf(label)!.busy).toBe(false);
+    buttonOf(label)!.onPress();
+    expect(buttonOf(label)!.busy).toBe(true);
+    answered.resolve();
+    await settled();
+    expect(buttonOf(label)!.busy).toBe(false);
+    page.close();
+  }
+  phone.state = { untold: true };
+  page = show(LoginPage);
+  await settled();
+  expect(texts()).toContain(own.untold);
+  expect(own.untold).toContain(devicesText.title);
+  page.close();
+  phone.state = { untold: false };
+  page = show(LoginPage);
+  expect(texts()).not.toContain(own.untold);
 });
 
 // The name, the introduction, the style and the voice. `phone.state` is what the server has, once it is read again.

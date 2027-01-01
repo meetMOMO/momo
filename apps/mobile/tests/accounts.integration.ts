@@ -6,6 +6,7 @@ import {
   type AgentProfile,
   type AppTokens,
   type Conversations,
+  type LoginRecord,
   type SignupState
 } from '@meetmomo/momo-contract';
 import { connect, sql } from '../../../packages/database/dist/index.js';
@@ -35,13 +36,13 @@ async function install(t: TestContext, hosted = true) {
       }
     })
   });
-  const phone = () => {
+  const phone = (go = fetch as unknown as Fetch) => {
     let tokens: AppTokens | undefined;
     const ended: string[] = [];
     const client = apiClient({
       server: lab.origin,
       app: 'ios/1.0.0',
-      fetch: fetch as unknown as Fetch,
+      fetch: go,
       vault: { read: async () => tokens, write: async next => void (tokens = next) },
       ended: why => ended.push(why)
     });
@@ -61,6 +62,32 @@ test('615.1 · 新手机注册后直接能聊天，另一台手机用同样的�
   assert.ok((await client.call<{ code: string }>('POST', '/recovery-code', {})).code);
   assert.ok((await client.call<{ id: string }>('POST', '/conversations')).id);
   assert.equal(await phone().client.enter('/login', form), `local:${form.user}`);
+});
+
+test('615 · 退出时服务器确认了，那边也就停了。没有网时手机照样退出，那次登录能在另一台手机上停掉', async t => {
+  const { phone } = await install(t);
+  let down = false;
+  const go: Fetch = async (url, init) => {
+    if (down) throw new TypeError('Network request failed');
+    return fetch(url, init);
+  };
+  const [left, other] = [phone(go), phone()];
+  const form = { user: `u${randomUUID().slice(0, 12)}`, password: 'sample-password' };
+  await left.client.enter('/register', { ...form, ...agreement });
+  await other.client.enter('/login', form);
+  const logins = () => other.client.call<LoginRecord[]>('GET', '/sessions');
+  assert.equal(await left.client.logout(), true);
+  assert.equal((await logins()).length, 1);
+  await left.client.enter('/login', form);
+  down = true;
+  assert.equal(await left.client.logout(), false);
+  assert.equal(left.tokens(), undefined);
+  const still = (await logins()).filter(({ current }) => !current);
+  assert.equal(still.length, 1);
+  await other.client.call('DELETE', `/sessions/${still[0]!.id}`);
+  assert.equal((await logins()).length, 1);
+  // The page takes this answer for done (MOMO-US-613).
+  await assert.rejects(other.client.call('DELETE', `/sessions/${still[0]!.id}`), { code: 'not_found' });
 });
 
 // What the app and the page count on when an answer got lost: how the server refuses the second try, and what helps then.

@@ -48,11 +48,13 @@ export function apiClient({
 }) {
   let tokens: Promise<AppTokens | undefined> | undefined;
   let exchange: Promise<AppTokens> | undefined;
+  let leaving = false;
   const current = () => (tokens ??= vault.read());
 
   async function keep(next: AppTokens | undefined) {
     // Stored first. Should the app die in between, the pair before is still good, because the new one was never used.
-    await vault.write(next);
+    // On the way out nothing is stored any more.
+    if (!next || !leaving) await vault.write(next);
     tokens = Promise.resolve(next);
   }
   async function send(method: Method, path: string, access?: string, body?: object, signal?: AbortSignal) {
@@ -167,11 +169,23 @@ export function apiClient({
       return code!;
     },
     user: async () => (await current())?.user,
+    // Leaving has to work without a connection too. `false`: the server never heard of it, so there the login goes on.
     async logout() {
-      // Leaving has to work without a connection too. The login itself then ends by itself.
       const held = await current();
-      if (held) await request('POST', '/logout').catch(() => {});
-      await keep(undefined);
+      leaving = true;
+      try {
+        // Gone from the phone before the server is told, which may take long and not outlive the app. Done again below.
+        await vault.write(undefined).catch(() => {});
+        if (held) await request('POST', '/logout');
+        return true;
+      } catch (error) {
+        return error instanceof Failure && error.code === 'signed_out';
+      } finally {
+        // A new pair that is still on its way must not come after it.
+        await exchange?.catch(() => {});
+        leaving = false;
+        await keep(undefined);
+      }
     }
   };
 }

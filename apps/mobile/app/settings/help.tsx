@@ -37,6 +37,7 @@ export default function Help() {
   const [receipt, setReceipt] = useState<ComplaintReceipt>();
   const before = useLoaded<ComplaintRecord[]>('/complaints');
   const { busy, error, run } = useWork();
+  const leaving = useWork();
   const submit = () =>
     void run(async () => {
       setReceipt(undefined);
@@ -109,7 +110,8 @@ export default function Help() {
         </Card>
       ))}
       <Words kind="heading">{text.exit}</Words>
-      <Button kind="plain" label={text.logout} onPress={() => void signOut()} />
+      <Problem error={leaving.error} />
+      <Button kind="plain" label={text.logout} busy={leaving.busy} onPress={() => void leaving.run(signOut)} />
       <Button
         kind="danger"
         label={own.deleteAll}

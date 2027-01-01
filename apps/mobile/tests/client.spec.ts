@@ -142,8 +142,52 @@ test('没有网也能退出', async () => {
   const { client, stored } = setup(() => {
     throw new TypeError('Network request failed');
   });
-  await client.logout();
+  expect(await client.logout()).toBe(false);
   expect(stored()).toBeUndefined();
+});
+test('615 · 退出时说得出服务器有没有确认；已经停掉的也算确认', async () => {
+  for (const [answer, heard] of [
+    [() => new Response(null, { status: 204 }), true],
+    [() => json(401, { error: 'signed_out', retry: false }), true],
+    [() => json(503, { error: 'busy', retry: true }), false],
+    [() => new Response('<html>酒店的登录页</html>', { status: 511 }), false]
+  ] as const) {
+    const { client, stored } = setup(answer);
+    expect(await client.logout()).toBe(heard);
+    expect(stored()).toBeUndefined();
+  }
+});
+test('611.3 · 退出时等服务器答复，令牌已经不在手机上，这时换到的新令牌也不再存', async () => {
+  const held = Promise.withResolvers<Response>();
+  const { client, calls, stored } = setup(
+    path => (path === '/login/refresh' ? json(200, pair(2)) : held.promise),
+    pair(1, 0)
+  );
+  const left = client.logout();
+  await vi.waitFor(() => expect(calls).toEqual(['POST /login/refresh -', 'POST /logout access-2']));
+  expect(stored()).toBeUndefined();
+  held.resolve(new Response(null, { status: 204 }));
+  expect(await left).toBe(true);
+  expect(stored()).toBeUndefined();
+
+  // Another page asks for a new pair while the phone is leaving, and gets it after the server has answered the leaving.
+  const late = Promise.withResolvers<Response>();
+  const second = setup((path, token) =>
+    path === '/login/refresh'
+      ? late.promise
+      : path === '/logout'
+        ? held.promise.then(() => new Response(null, { status: 204 }))
+        : token === 'access-2'
+          ? json(200)
+          : json(401, { error: 'signed_out', retry: false })
+  );
+  const leaving = second.client.logout();
+  const asked = failure(second.client.call('GET', '/conversations'));
+  await vi.waitFor(() => expect(second.calls).toContain('POST /login/refresh -'));
+  late.resolve(json(200, pair(2)));
+  expect(await leaving).toBe(true);
+  await asked;
+  expect([second.stored(), await second.client.user()]).toEqual([undefined, undefined]);
 });
 
 test('事件被拆成几段到达也读得对', () => {

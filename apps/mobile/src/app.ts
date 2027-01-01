@@ -56,6 +56,8 @@ type State = {
   stage: Stage;
   // The login ended by itself, so the login page says why and the user comes back to where they were.
   expired: boolean;
+  // Logged out on this phone, and the server did not confirm it. The login page says so until somebody logs in.
+  untold?: boolean;
   account?: Conversations;
   // Whether staff can read along at the moment (MOMO-US-503). Unknown until the server has said so.
   staff?: boolean;
@@ -242,6 +244,7 @@ async function enter(way: Way, body: Body, clientName: string, ways: CodeRequest
   set({
     stage: 'signed_in',
     expired: false,
+    untold: undefined,
     account: undefined,
     last: same ? state.last : undefined,
     recoveryCode: code,
@@ -316,11 +319,14 @@ export const hasPassword = ({ account }: State) => !!account && (account.signIn?
 export const usesApple = ({ account }: State) => !!account?.signIn?.includes('apple');
 export const codeKept = () => set({ recoveryCode: undefined, codeMissed: undefined });
 export async function signOut() {
-  await client.logout();
+  // Before the server is told, which may take long and not outlive the app, and again for what was typed meanwhile.
+  await clear();
+  const heard = await client.logout();
   await clear();
   set({
     stage: 'signed_out',
     expired: false,
+    untold: !heard,
     account: undefined,
     last: undefined,
     rest: undefined,

@@ -1,5 +1,5 @@
 import type { VoiceEnd, VoiceProblem } from '@meetmomo/momo-contract/voice';
-import { phoneNames, uiWording, type UiLanguage } from '@meetmomo/momo-wording';
+import { devicesCopy, phoneNames, uiWording, type UiLanguage } from '@meetmomo/momo-wording';
 
 // What only the app says (MOMO-US-611, 612). Everything the page says too lives in packages/wording.
 export type AppCopy = {
@@ -34,6 +34,8 @@ export type AppCopy = {
     more: string;
   };
   loginIntro: string;
+  // Logged out on the phone, while the server gave no answer or not the one that counts.
+  untold: string;
   // Where a temporary password is taken.
   openPage: string;
   // What reads differently from the page's signup (MOMO-US-615).
@@ -157,6 +159,7 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
       more: '外部服务会按自己的规则保留收到的内容，Momo 删不掉那一份。'
     },
     loginIntro: '账号、对话和记忆都存在 Momo 的服务器上，这台手机不保存聊天内容。',
+    untold: `这台手机已经退出，但服务器没有确认，那边的这次登录可能还在。可以在别的设备上，或者重新登录以后，到「${devicesCopy['zh-CN'].title}」里停用它。`,
     openPage: '用浏览器打开 Momo 的网页',
     signup: {
       outdated: '要注册新账号，请先更新 App。',
@@ -368,6 +371,7 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
       more: 'Outside services keep what they receive under their own rules, and Momo cannot delete that copy.'
     },
     loginIntro: 'Your account, conversations and memory are on Momo’s server. This phone keeps none of the chat.',
+    untold: `This phone is logged out, but the server did not confirm it, so this login may still be active there. You can stop it under “${devicesCopy.en.title}” on another device, or after you log in again.`,
     openPage: 'Open Momo in the browser',
     signup: {
       outdated: 'To create a new account, please update the app first.',
