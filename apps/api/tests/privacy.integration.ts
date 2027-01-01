@@ -294,7 +294,8 @@ test('119.8 · 改过期的安排停用后，改期前说过它的消息也不�
   // The user goes on using it, and nothing about it was lost.
   await decide('confirm');
   assert.deepEqual(await about(), before);
-  assert.deepEqual((await given()).slice(0, 2), [first, other]);
+  // The message with the day that counts is given again, and the ones with the days before it are not (MOMO-US-016).
+  assert.deepEqual((await given()).slice(0, 2), [other, '看牙改到下周五了']);
 
   await send('不是看牙，是看抑郁症');
   await decide('reject');

@@ -6,6 +6,9 @@ import type { Accounts as List, Invitation, InvitationRegions, Me } from '../typ
 import { Ask, Loaded, Once, Page, Reason, reasonIn, Table, Tag } from '../ui';
 
 type Step = 'suspend' | 'unsuspend' | 'disable' | 'enable' | 'logout' | 'password';
+// Nobody has seen the password that was made, and the old one is gone all the same.
+const lost =
+  '没有得到答复，可能已经重置了。那样的话旧口令已经失效，新的临时口令也看不到了。再重置一次会生成一个新的，前一个就不能用了。';
 // A new password shows a window of its own, so that step says nothing more.
 const steps: Record<Step, { title: string; says: string; confirm: string; said?: string }> = {
   suspend: {
@@ -90,6 +93,9 @@ export function Accounts({ me }: { me: Me }) {
                       <Tag tone="good">正常</Tag>
                     )}
                     {!item.deleted && !item.agreed && <small>还没同意现在的说明</small>}
+                    {!item.deleted && item.temporary && (
+                      <small>有一个临时口令还没有用过。要是重置时没有显示出来，就再重置一次，前一个会作废</small>
+                    )}
                     {!item.deleted && item.apple && <small>用 Apple 登录，没有口令</small>}
                   </td>
                   <td>{item.deleted ? '—' : count(item.logins)}</td>
@@ -158,6 +164,7 @@ export function Accounts({ me }: { me: Me }) {
           errors={
             asking.step === 'password'
               ? {
+                  ...Object.fromEntries([0, 502, 504].map(status => [status, lost])),
                   409: '对方还没有同意现在的说明，不能重置。',
                   no_password: '这个账号用 Apple 登录，没有口令可以重置。'
                 }

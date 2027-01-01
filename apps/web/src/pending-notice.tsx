@@ -9,22 +9,29 @@ export { pendingCopy };
 
 export const candidateElementId = (id: string) => `pending-${id}`;
 
-// Moves to the suggestion and focuses it. On narrow screens the panel slides in first and a hidden element cannot take
-// focus, so keep trying for a few frames. Returns a function that stops trying.
-export function revealCandidate(id: string, frames = 30) {
-  let frame = 0;
-  let left = frames;
+// Moves into the memory panel: to its top, or on to one part of it as soon as that is there. The memory may still have to be
+// read, and until then the focus must not stay on what the panel covers on a phone. There the panel also slides in first,
+// and a hidden element cannot take focus. So it keeps trying, and returns a function that stops it.
+export function revealElement(id?: string) {
+  let timer = 0;
+  let inside = false;
   const step = () => {
-    const target = document.getElementById(candidateElementId(id));
+    const panel = document.getElementById('memory-inspector');
+    // Whoever went on to something else meanwhile is not called back.
+    if (inside && document.activeElement !== panel) return;
+    panel?.focus({ preventScroll: true });
+    inside = !!panel && document.activeElement === panel;
+    if (inside && !id) return panel!.scrollTo(0, 0);
+    const target = inside && document.getElementById(id!);
     if (target) {
-      target.scrollIntoView({ block: 'center' });
+      // Not while the panel is busy, which disables what is in it.
       target.focus({ preventScroll: true });
-      if (document.activeElement === target) return;
+      if (document.activeElement === target) return target.scrollIntoView({ block: 'center' });
     }
-    if (--left > 0) frame = requestAnimationFrame(step);
+    timer = window.setTimeout(step, 50);
   };
-  frame = requestAnimationFrame(step);
-  return () => cancelAnimationFrame(frame);
+  timer = window.setTimeout(step);
+  return () => window.clearTimeout(timer);
 }
 
 export function PendingNotice({ pending, open }: { pending: PendingReview; open: (id: string) => void }) {

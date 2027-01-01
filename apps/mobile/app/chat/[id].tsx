@@ -24,11 +24,11 @@ import {
   type PendingTurn,
   type Reply
 } from '@meetmomo/momo-contract';
+import { phoneParts } from '@meetmomo/momo-wording';
 import { active, client, dial, drafts, reloadAccount, useApp, visited } from '../../src/app.ts';
 import { openConversation } from '../../src/conversation.ts';
 import type { Marks } from '../../src/events.ts';
 import { Feedback } from '../../src/feedback.tsx';
-import { phoneParts } from '../../src/phones.ts';
 import { failed, memory, noticeFor, onboarding, own, pending as review, protection, ui } from '../../src/text.ts';
 import { Button, Page, useColors, useInFront, useLoaded, Waiting, Words, inPlace } from '../../src/ui.tsx';
 

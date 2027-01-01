@@ -38,10 +38,10 @@ for (const mode of ['failure', 'timeout', 'acknowledged'])
     const operator = connect(process.env.TEST_OPERATOR_URL);
     const worker = connect(process.env.TEST_WORKER_URL);
     t.after(() => Promise.all([worker.$client.end(), operator.$client.end()]));
-    // The count covers everybody, and a case another suite left waiting joins it once it is a minute old. Count it now.
-    await operator.execute(
-      sql`update safety_cases set created_at=created_at-interval '1 minute' where status='pending'`
-    );
+    // The count covers everybody, and a case joins it once it is a minute old. Count the ones from before now.
+    const age = () =>
+      operator.execute(sql`update safety_cases set created_at=created_at-interval '1 minute' where status<>'reviewed'`);
+    await age();
     const prior = await queueHealth(worker);
     engine.timeoutMs = 50;
     if (mode === 'failure')
@@ -59,7 +59,9 @@ for (const mode of ['failure', 'timeout', 'acknowledged'])
     const open = await current();
     assert.equal(open.status, expected);
     assert.equal(open.failed_delivery, !ack);
-    assert.equal((await queueHealth(worker)).escalations, prior.escalations + Number(!ack));
+    // A notice that arrived does not mean that somebody took the case (MOMO-US-506).
+    await age();
+    assert.equal((await queueHealth(worker)).escalations, prior.escalations + 1);
     assert.equal((await a.history()).replies[0].kind, 'crisis');
     const evidence = randomUUID(),
       reviewer = randomUUID();

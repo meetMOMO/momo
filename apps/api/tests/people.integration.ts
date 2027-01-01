@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { localExtractor, processJob, replay, sql, takeJob, type Understander } from '@meetmomo/momo-database';
-import { claims, person, trait, understandingSetup, until } from './understanding-fixture.ts';
+import { claims, person, plainKeys, trait, understandingSetup, until } from './understanding-fixture.ts';
 
 const sister = '我姐林悦下个月搬去杭州';
 const sisterClaim = claims([person('我姐', '林悦', 'sibling', sister)]);
@@ -138,7 +138,7 @@ test('110.1c · 无模型也能提议爸爸的颜色，确认后换称呼跨会�
   const recall = await send('我爸最喜欢什么颜色？', await a.create());
   assert.match(recall.prompt.context[0], /我爸.*喜欢的颜色是蓝色/);
   assert.deepEqual(recall.row.context_sources, [first.row.source_no]);
-  assert.deepEqual(recall.row.used_keys, [`person:${dad.id}`]);
+  assert.deepEqual(plainKeys(recall.row), [`person:${dad.id}`]);
   assert.deepEqual(await a.query(sql`select 1 from memory_items where kind='fact' and key='color'`), []);
 
   const update = await say('我父亲现在更喜欢绿色了', await a.create());

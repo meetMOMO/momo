@@ -1,6 +1,9 @@
 import { sql } from 'drizzle-orm';
 import {
+  askedPlans,
+  mayAskPlans,
   cleanTitle,
+  dayAhead,
   eventProposals,
   excluded,
   habitProposal,
@@ -10,8 +13,10 @@ import {
   overlaps,
   recalledPerReply,
   reflectionRules,
+  relativeDay,
   valid,
   type CandidateKind,
+  type Days,
   type EventProposal,
   type HabitProposal,
   type Upcoming
@@ -69,7 +74,7 @@ async function upcomingEvents(tx: Transaction, at: Date, zone: string) {
   const today = localDate(at, zone);
   return (
     await tx.execute<Upcoming>(sql`select id,proposal->>'title' as title,proposal->>'date' as date from memory_items
-      where kind='event' and state='confirmed' and proposal->>'date'>=${today} order by proposal->>'date',created_at`)
+      where kind='event' and state='confirmed' and proposal->>'date'>=${today} order by proposal->>'date',source_no,id`)
   ).rows;
 }
 
@@ -389,41 +394,108 @@ const progressCue = /终于|定了|搞定|筹备|进展|那件事|场地|彩排|
 const historyCue = /以前|之前|上次|过去|曾经|办过|去过|结束了|\b(?:before|last time|used to|previous)\b/i;
 const pastPlanCue = /安排|计划|行程|活动|那件事|\b(?:plans?|events?|schedule|appointments?)\b/i;
 type Plan = { id: string; title: string; date: string; state: string; source_no: number };
+type Dated = Pick<Plan, 'title' | 'date'> & { state?: string };
+// With how far away the day is, because the model counts badly. A plan that was ended before its day is not coming.
+export function planLabel({ title, date, state }: Dated, today: string, language: 'zh-CN' | 'en') {
+  const near = state === 'ended' && date > today ? undefined : relativeDay(date, today, language);
+  if (language === 'en') return `${title} on ${date}${near ? ` (${near})` : ''}`;
+  return `${date}${near ? `（${near}）` : ' '}${title}`;
+}
+// The one plan that may be meant.
+export function maybePlan(plan: Dated, language: 'zh-CN' | 'en', today: string) {
+  return language === 'en'
+    ? `The user may be talking about a plan they confirmed: ${planLabel(plan, today, language)}. Only the plan and date are known; do not invent a company, a place or how it went. If it does not fit, do not mention it.`
+    : `用户说的可能是确认过的这件安排：${planLabel(plan, today, language)}。只知道安排和日期，不要编造公司、地点和经过。对不上时不要提。`;
+}
 // Plans that may be the one meant, with an instruction to ask which. What did not fit is counted, not named.
-export function severalPlans(plans: readonly Pick<Plan, 'title' | 'date'>[], language: 'zh-CN' | 'en', more = 0) {
+export function severalPlans(plans: readonly Dated[], language: 'zh-CN' | 'en', today: string, more = 0) {
   if (language === 'en')
-    return `The user has several confirmed plans: ${plans.map(p => `${p.title} on ${p.date}`).join('; ')}.${more ? ` ${more} more, further from today, are not listed.` : ''} If it is unclear which one they mean, ask first.`;
-  return `用户确认过多件安排：${plans.map(p => `${p.date} ${p.title}`).join('；')}。${more ? `另有 ${more} 件离今天更远的没有列出。` : ''}不确定指哪件时先问清楚，不要猜。`;
+    return `The user has several confirmed plans: ${plans.map(p => `${planLabel(p, today, language)}`).join('; ')}.${more ? ` ${more} more, further from today, are not listed.` : ''} If it is unclear which one they mean, ask first.`;
+  return `用户确认过多件安排：${plans.map(p => `${planLabel(p, today, language)}`).join('；')}。${more ? `另有 ${more} 件离今天更远的没有列出。` : ''}不确定指哪件时先问清楚，不要猜。`;
+}
+// “我明天有什么安排” is answered from what was confirmed for those days. With none, the model is told that there is none.
+// `sure`: the whole sentence asks for it. Otherwise it only sounds like it, and the model decides.
+function agendaLine(
+  plans: readonly Plan[],
+  { from, to }: Days,
+  language: 'zh-CN' | 'en',
+  today: string,
+  more: number,
+  sure: boolean
+) {
+  const list = plans.map(p => planLabel(p, today, language));
+  if (language === 'en') {
+    const when =
+      from === to ? `${from} (${relativeDay(from, today, language)})` : to ? `${from} to ${to}` : 'today or later';
+    const asks = sure
+      ? 'The user is asking about their own plans.'
+      : 'The user may be asking about their own plans. If they are not, mention none of this.';
+    return plans.length
+      ? `${asks} Confirmed for ${when}: ${list.join('; ')}.${more ? ` ${more} later ones are not listed.` : ''} Answer from these. Only the plan and date are known; do not invent a time, a place or other plans.`
+      : `${asks} None is confirmed for ${when}. Say plainly that you have none on record and that there may be some they never confirmed; do not invent any.`;
+  }
+  const when = from === to ? `${from}（${relativeDay(from, today, language)}）` : to ? `${from} 到 ${to} ` : '今天以后';
+  const asks = sure ? '用户在问自己的安排。' : '用户可能在问自己的安排，不是在问时，下面这些都不要提。';
+  return plans.length
+    ? `${asks}${when}确认过的有：${list.join('；')}。${more ? `另有 ${more} 件更晚的没有列出。` : ''}照这些回答，只知道安排和日期，不要编造钟点、地点和别的安排。`
+    : `${asks}${when}没有确认过的安排。照实说没有记到，也说明可能有还没确认的，不要编造。`;
 }
 // Upcoming confirmed events for a progress update; ended ones only for a question about the past.
 // One relevant event is named. Several are listed, the ones nearest to today, at most as many as one reply may carry.
 export async function eventContext(
   tx: Transaction,
-  a: { memory: boolean; events: boolean; timezone: string | null },
+  // `room`: a device that anybody may be listening to. It reads out no list of plans, and brings none up by its day.
+  a: { memory: boolean; events: boolean; timezone: string | null; room?: boolean },
   input: string,
   at: Date,
   language: 'zh-CN' | 'en'
 ) {
-  const none = { lines: [] as string[], used: [] as string[], sources: [] as number[], answer: undefined };
+  const none = { lines: [] as string[], used: [] as string[], sources: [] as number[], answer: undefined, days: false };
   if (!a.memory || !a.events || !a.timezone || !mayRecallEvent(input)) return none;
   const today = localDate(at, a.timezone);
   const rows = (
     await tx.execute<Plan>(sql`select m.id,m.proposal->>'title' as title,m.proposal->>'date' as date,m.state,m.source_no
       from memory_items m where m.kind='event' and m.state in ('confirmed','ended','superseded') and m.proposal is not null
-      order by m.proposal->>'date',m.created_at`)
+      order by m.proposal->>'date',m.source_no,m.id`)
   ).rows;
+  const coming = rows.filter(r => r.state === 'confirmed' && r.date >= today);
   const named = rows.filter(r => overlaps(r.title, input));
+  const asked = a.room ? undefined : askedPlans(input, at, a.timezone);
+  const days = a.room ? undefined : (asked ?? mayAskPlans(input, at, a.timezone));
+  if (days) {
+    const then = coming.filter(r => r.date >= days.from && (!days.to || r.date <= days.to));
+    const shown = then.slice(0, recalledPerReply);
+    // “我那个摄影展是不是定了周六” names a plan that is on another day.
+    const other = coming.find(r => named.includes(r) && !then.includes(r));
+    const used = other && shown.length < recalledPerReply ? [...shown, other] : shown;
+    return {
+      ...none,
+      days: true,
+      lines: [
+        agendaLine(shown, days, language, today, then.length - shown.length, !!asked),
+        ...used.slice(shown.length).map(r => maybePlan(r, language, today))
+      ],
+      used: used.map(r => r.id),
+      sources: used.map(r => r.source_no)
+    };
+  }
   const asksHistory = historyCue.test(input);
   // “以前” selects the time, not the topic. A question about a former city or color needs no past plans.
-  if (!named.length && !(asksHistory ? pastPlanCue : progressCue).test(input)) return none;
+  if (!named.length && !(asksHistory ? pastPlanCue : progressCue).test(input)) {
+    // “明天好紧张” does not say about what. The only plan of that day may be it, and two are not guessed between.
+    const day = a.room ? undefined : dayAhead(input, at, a.timezone);
+    const [plan, ...others] = coming.filter(r => r.date === day);
+    if (!plan || others.length) return none;
+    return { ...none, lines: [maybePlan(plan, language, today)], used: [plan.id], sources: [plan.source_no] };
+  }
   // A rescheduled row was replaced by its new date. It is neither current nor a separate past event.
   const pool = asksHistory
     ? rows.filter(r => r.state === 'ended' || (r.state === 'confirmed' && r.date < today))
-    : rows.filter(r => r.state === 'confirmed' && r.date >= today);
+    : coming;
   const relevant = named.length ? pool.filter(r => named.includes(r)) : pool;
   if (!relevant.length) return none;
   const en = language === 'en';
-  const label = (r: (typeof rows)[number]) => (en ? `${r.title} on ${r.date}` : `${r.date} ${r.title}`);
+  const label = (r: Dated) => planLabel(r, today, language);
   if (relevant.length === 1) {
     const [r] = relevant;
     const past = asksHistory || r!.date < today || r!.state !== 'confirmed';
@@ -432,6 +504,7 @@ export async function eventContext(
     const subject = input.trim().match(/^(.{2,24}?)(?:的)?(?:准备得?|进展)(?:怎么样|如何)了?[？?。]*$/)?.[1];
     const direct = !past && subject && r!.title.includes(subject);
     return {
+      ...none,
       answer: direct
         ? en
           ? `You planned ${r!.title} for ${r!.date}. I don’t know how preparations are going.`
@@ -449,8 +522,8 @@ export async function eventContext(
   // In order of date, so the nearest are the first of what is coming and the last of what is over.
   const nearest = asksHistory ? relevant.slice(-recalledPerReply) : relevant.slice(0, recalledPerReply);
   return {
-    answer: undefined,
-    lines: [severalPlans(nearest, language, relevant.length - nearest.length)],
+    ...none,
+    lines: [severalPlans(nearest, language, today, relevant.length - nearest.length)],
     used: nearest.map(r => r.id),
     sources: nearest.map(r => r.source_no)
   };

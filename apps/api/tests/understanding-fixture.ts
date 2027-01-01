@@ -25,6 +25,8 @@ export const trait = (category: string, value: string, stability: string, eviden
   ...extra
 });
 export const claims = (people: unknown[] = [], traits: unknown[] = []) => ({ people, traits });
+// What a reply used, without the marks that say in which wording it did (`person:<id>@3`, MOMO-US-016).
+export const plainKeys = (row: { used_keys: string[] }) => row.used_keys.filter(key => !key.includes('@'));
 
 export async function until(check: () => unknown, ms = 3000) {
   const end = Date.now() + ms;

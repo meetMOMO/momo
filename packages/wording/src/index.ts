@@ -15,6 +15,7 @@ export * from './onboarding.js';
 export * from './opening.js';
 export * from './pending.js';
 export * from './people.js';
+export * from './phones.js';
 export * from './product.js';
 export * from './protection.js';
 export * from './rest.js';

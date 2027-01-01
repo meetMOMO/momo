@@ -287,13 +287,22 @@ test('502.4、502.5、508.1 · 临时口令只能用一次，先设新口令；�
   assert.equal((await reset(someone.name)).status, 403);
   assert.equal((await someone.page('/conversations')).status, 200);
   await setSwitch('debug', true);
+  // The list tells an admin whose answer got lost that there is one nobody has used.
+  const waits = async () =>
+    (await admin(`/accounts?search=${someone.name}`)).body.accounts.find((row: any) => row.account === someone.name)
+      .temporary;
+  assert.equal(await waits(), false);
+  const lost = (await reset(someone.name)).body.password;
+  assert.equal(await waits(), true);
   const { body, status } = await reset(someone.name);
   assert.equal(status, 201);
+  assert.equal((await page()('/login', { body: { user: someone.name, password: lost } })).status, 401);
   assert.equal((await someone.page('/conversations')).status, 401);
   assert.equal((await page()('/login', { body: { user: someone.name, password: someone.password } })).status, 401);
   const restricted = page();
   const login = await restricted('/login', { body: { user: someone.name, password: body.password } });
   assert.deepEqual([login.status, login.body], [200, { user: someone.id, newPassword: true }]);
+  assert.equal(await waits(), false);
   for (const path of ['/conversations', '/memory', '/sessions', '/channels'])
     assert.deepEqual(
       [(await restricted(path)).status, (await restricted(path)).body],
@@ -314,6 +323,7 @@ test('502.4、502.5、508.1 · 临时口令只能用一次，先设新口令；�
   // Switched off before it was used.
   const unused = (await reset(someone.name)).body.password;
   await setSwitch('debug', false);
+  assert.equal(await waits(), false);
   assert.equal((await page()('/login', { body: { user: someone.name, password: unused } })).status, 401);
   await setSwitch('debug', true);
   assert.equal((await page()('/login', { body: { user: someone.name, password: unused } })).status, 401);
@@ -521,13 +531,98 @@ test('013.6、505 · 自述未成年后申诉：排在前面，要先决定才�
     decisions.map(row => row.detail.replies),
     ['stopped', 'resumed']
   );
+  assert.deepEqual(
+    [await queued(first.id), await queued(second.id)].map(({ suspended, minor }) => [suspended, minor]),
+    [
+      [false, false],
+      [false, false]
+    ]
+  );
   // An appeal that was open before the replies stopped decides nothing about the new stop.
   const stale = await appeal(someone, '停止之前提交的');
   await say(someone.page, '我其实未满18岁', conversation);
   await until(async () => (await state()) === 'minor', 'second stop');
-  assert.equal((await queued(stale.id)).stopped, false);
+  assert.deepEqual([(await queued(stale.id)).stopped, (await queued(stale.id)).minor], [false, true]);
   assert.equal((await answer(stale.id, { answer: '请重新申诉', resume: true })).status, 204);
   assert.equal(await state(), 'minor');
+});
+
+test('510.3、505 · 被工作人员停用的账号申诉：队列写明停用和未成年，答复不会启用，记录里不说恢复了', async t => {
+  const { signIn, user } = site(t);
+  const [duty, admin] = [await signIn('duty'), await signIn('admin')];
+  const someone = await user();
+  const appeal = async (category: string, text: string) =>
+    (await someone.page('/complaints', { body: { kind: 'appeal', category, text } })).body.id as string;
+  const queued = async (id: string) => {
+    const { stopped, suspended, minor } = (await duty('/complaints')).body.find((row: any) => row.id === id);
+    return { stopped, suspended, minor };
+  };
+  const answer = (id: string, body: object) => duty(`/complaints/complaint/${id}/answer`, { body });
+  const state = async () => (await someone.page('/conversations')).body.stopped;
+  const step = (name: string) => admin(`/accounts/${someone.name}/${name}`, { body: { reason: '核对停用' } });
+
+  const early = await appeal('account', '还没有停用');
+  assert.deepEqual(await queued(early), { stopped: false, suspended: false, minor: false });
+  assert.equal((await step('suspend')).status, 204);
+  assert.deepEqual(await queued(early), { stopped: false, suspended: true, minor: false });
+  assert.equal((await answer(early, { answer: '管理员还没有启用' })).status, 204);
+  assert.equal(await state(), 'suspended');
+
+  // Both at once. The one who answers may take back only what was said about the age.
+  await rows(sql`update accounts set minor_at=now() where user_id=${someone.id}`);
+  const both = await appeal('age', '我已经满 18 岁');
+  assert.deepEqual(await queued(both), { stopped: true, suspended: true, minor: true });
+  assert.equal((await answer(both, { answer: '年龄是误会，账号还停用着', resume: true })).status, 204);
+  assert.equal(await state(), 'suspended');
+  const [account] = await rows(sql`select minor_at,suspended_at from accounts where user_id=${someone.id}`);
+  assert.deepEqual([account.minor_at, account.suspended_at === null], [null, false]);
+  const noted = (await audit('complaint_answer')).filter(row => [early, both].includes(row.target));
+  assert.deepEqual(
+    noted.map(row => row.detail.replies),
+    [undefined, 'suspended']
+  );
+  // Somebody on duty cannot start it again. An administrator can.
+  const tried = await duty(`/accounts/${someone.name}/unsuspend`, { body: { reason: '核对停用' } });
+  assert.equal(tried.status, 403);
+  assert.equal((await step('unsuspend')).status, 204);
+  assert.equal(await state(), undefined);
+});
+
+test('502、505 · 锁定的账号申诉过：队列写明锁定，答复不会解除，记录里不说恢复了', async t => {
+  const { signIn, user } = site(t);
+  const [duty, admin] = [await signIn('duty'), await signIn('admin')];
+  const someone = await user();
+  const appeal = async (category: string) =>
+    (await someone.page('/complaints', { body: { kind: 'appeal', category, text: '说的是我弟弟' } })).body.id as string;
+  const queued = async (id: string) => (await duty('/complaints')).body.find((row: any) => row.id === id);
+  const step = (name: string) => admin(`/accounts/${someone.name}/${name}`, { body: { reason: '像是被别人登录了' } });
+  const stopped = async () =>
+    (
+      await rows(sql`select disabled_at is not null as locked,minor_at is not null as minor from accounts
+      where user_id=${someone.id}`)
+    )[0];
+
+  await rows(sql`update accounts set minor_at=now() where user_id=${someone.id}`);
+  const [first, second] = [await appeal('age'), await appeal('other')];
+  assert.equal((await queued(first)).locked, false);
+  assert.equal((await step('disable')).status, 204);
+  for (const id of [first, second]) {
+    const { locked, suspended, minor } = await queued(id);
+    assert.deepEqual([locked, suspended, minor], [true, false, true]);
+  }
+  const answer = { answer: '年龄是误会，账号还锁定着', resume: true };
+  assert.equal((await duty(`/complaints/complaint/${first}/answer`, { body: answer })).status, 204);
+  assert.deepEqual(await stopped(), { locked: true, minor: false });
+  // Nothing is said any more once it is answered.
+  assert.equal((await queued(first)).locked, false);
+  const noted = (await audit('complaint_answer')).filter(row => row.target === first);
+  assert.deepEqual(
+    noted.map(row => row.detail.replies),
+    ['locked']
+  );
+  assert.equal((await duty(`/accounts/${someone.name}/enable`, { body: { reason: '核对' } })).status, 403);
+  assert.equal((await step('enable')).status, 204);
+  assert.equal((await queued(second)).locked, false);
 });
 
 test('506 · 状态、重跑、停用和恢复', async t => {

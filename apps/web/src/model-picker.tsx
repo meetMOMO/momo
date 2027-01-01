@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, localChat } from './chat-api';
+import { api, limit, localChat } from './chat-api';
 import { serverBuild } from './server-build';
 import { uiText, type UiLanguage } from './i18n';
 import type { ModelOption, ModelResponse } from '@meetmomo/momo-contract';
@@ -54,14 +54,11 @@ export function useLocalModel() {
     if (!hasModelStatus) return;
     const controller = new AbortController();
     async function check() {
-      const status = await api<ModelResponse>(
-        '/model',
-        'GET',
-        undefined,
-        AbortSignal.any([controller.signal, AbortSignal.timeout(4000)])
-      )
+      const answer = limit(4000, controller.signal);
+      const status = await api<ModelResponse>('/model', 'GET', undefined, answer.signal)
         .then(parseModels)
         .catch(() => null);
+      answer.end();
       if (!controller.signal.aborted) setModels(status);
     }
     void check();

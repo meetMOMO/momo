@@ -9,6 +9,7 @@ export type QueueHealth = {
   online: number;
   corrections: number;
   unknown: number;
+  // Crisis cases that are still open after a minute and that nobody has taken, whether or not a notice arrived.
   escalations: number;
 };
 export async function queueHealth(db: Database) {
