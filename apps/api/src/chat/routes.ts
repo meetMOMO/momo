@@ -42,7 +42,9 @@ import {
   appleAccount,
   appleSubject,
   signInWays,
-  staffCanRead
+  staffCanRead,
+  dismissOpening,
+  waitingOpening
 } from '@meetmomo/momo-database';
 import {
   agentEdit,
@@ -111,7 +113,7 @@ import { chosenReader, followVoice, speechConsent, speechOn, streamAudio, ticket
 import { voiceRoom } from './voices.js';
 import { speakerEmbedding, transcribe } from './local-voice.js';
 import { follow } from './events.js';
-import { inbox, greetingConsent } from './greetings.js';
+import { openingConsent } from './openings.js';
 import { changePassword, giveRecoveryCode, knownTimezone, localLogin, recoverAccount } from './local-account.js';
 import { readAgent, saveAgent } from './agent.js';
 import { handoffs } from './handoff.js';
@@ -578,6 +580,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     return c.json(
       (await authorized(db, c.get('session'), async (tx, a) => {
         const chosen = await chosenReader(place, tx, a.user_id);
+        const waiting = place.channels.greeting ? await waitingOpening(tx, a, engine.clock()) : undefined;
         return {
           user: a.user_id,
           available: {
@@ -595,7 +598,10 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
           speech: speechOn(place, a, chosen),
           paused: !!a.paused_at,
           timezone: a.timezone,
-          inbox: place.channels.greeting ? await inbox(tx) : []
+          inbox: waiting ? [waiting] : [],
+          ...(a.greeting_quieted_at ? { quieted: true } : {}),
+          // Only confirmed plans are asked about, and both switches have to be on for those.
+          ...(a.memory && a.events ? { plans: true } : {})
         };
       })) satisfies Channels
     );
@@ -605,7 +611,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     const { enabled, timezone } = z
       .strictObject({ enabled: z.boolean(), timezone: z.string().max(80).nullable() })
       .parse(await c.req.json());
-    await authorized(db, c.get('session'), (tx, a) => greetingConsent(tx, a, enabled, timezone, engine.clock()));
+    await authorized(db, c.get('session'), (tx, a) => openingConsent(tx, a, enabled, timezone, engine.clock()));
     return c.body(null, 204);
   });
   app.post('/greeting/resume', async c => {
@@ -617,6 +623,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     );
     return c.body(null, 204);
   });
+  // Seen, which is no answer: it stays until it is answered, turned away or too old.
   app.post('/greeting/:id/read', async c => {
     if (!engine.channels.greeting) throw new Denied(404);
     const id = uuid.parse(c.req.param('id'));
@@ -626,6 +633,14 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
       )
     );
     if (!result.rowCount) throw new Denied(404);
+    return c.body(null, 204);
+  });
+  // Not about this plan any more. The switch stays as it is, unless this is the second one in a row (MOMO-US-308).
+  app.post('/greeting/:id/dismiss', async c => {
+    if (!engine.channels.greeting) throw new Denied(404);
+    const id = uuid.parse(c.req.param('id'));
+    const gone = await authorized(db, c.get('session'), (tx, a) => dismissOpening(tx, a, id, engine.clock()));
+    if (!gone) throw new Denied(404);
     return c.body(null, 204);
   });
   app.get('/memory', async c =>
@@ -954,12 +969,13 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   app.post('/conversations/:id/turns', async c => {
     const s = c.get('session');
     const id = uuid.parse(c.req.param('id'));
-    const { client_message_id, input, externalModel, player, mood } = message.parse(await c.req.json());
+    const { client_message_id, input, externalModel, player, mood, opening } = message.parse(await c.req.json());
     const result = await submitTurn(engine, s, id, client_message_id, input, {
       externalModel: config.local ? externalModel : undefined,
       unknownModel: !config.local && externalModel !== undefined,
       player: player && `${s.id}/${player}`,
-      mood
+      mood,
+      opening
     });
     if (result.state === 'queued' || result.state === 'processing') wake(s.user);
     return c.json(result satisfies TurnAccepted, 202);

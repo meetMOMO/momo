@@ -7,7 +7,7 @@ import { isLocalUser, reportSettings, serverBudget, type Database } from '@meetm
 import type { Config, OwnStep, SafetyStep } from './config.js';
 import { appleAccounts } from './chat/apple.js';
 import { pageDuty, webhook } from './chat/escalation.js';
-import { greet } from './chat/greetings.js';
+import { startOpenings } from './chat/openings.js';
 import { callDesk, type CallDesk } from './voice/call.js';
 import { deviceRoom, deviceRoutes } from './voice/devices.js';
 import { noticeShelf, noticeTexts } from './voice/notices.js';
@@ -255,13 +255,7 @@ export function composeApi(app: Hono, db: Database, config: Config) {
       engine.channels.speech = true;
       engine.speechTimeoutMs = personalTiming.timeoutMs;
     }
-    if (engine.channels.greeting)
-      timers.push(
-        setInterval(() => {
-          for (const id of users.keys())
-            void greet(engine, id).catch(error => logger.warn('greeting_failed', { error: errorCode(error) }));
-        }, 30000)
-      );
+    if (engine.channels.greeting) timers.push(startOpenings(engine));
     const runner = startRunner(engine);
     runners.push(runner);
     const key = synthetic.sessionKey ?? randomBytes(32).toString('hex');
@@ -286,6 +280,7 @@ export function composeApi(app: Hono, db: Database, config: Config) {
     engine.budget = serverBudget;
     if (own) mountUnderstanding(engine, own, server);
     mountSpeech(engine, server.speech);
+    engine.channels.greeting = server.speakFirst;
     const { transcription } = server;
     if (transcription && 'own' in transcription) engine.transcribe = selfHostedTranscribe(transcription.own);
     else if (transcription) engine.externalTranscription = chatTranscription(transcription.external);
@@ -298,6 +293,7 @@ export function composeApi(app: Hono, db: Database, config: Config) {
       reply: modelLabel(reply),
       safety: safety ? modelLabel(safety.provider) : 'off',
       transcription: engine.externalTranscription?.config ?? (engine.transcribe ? 'own' : 'off'),
+      speakFirst: server.speakFirst,
       region: server.support?.region,
       // When someone last checked the number that is shown. Without one, only general advice is given.
       supportChecked: server.support?.line?.checked
@@ -320,6 +316,7 @@ export function composeApi(app: Hono, db: Database, config: Config) {
     engine.places = regions;
     timers.push(setInterval(() => void regions.check(), 1500));
     timers.push(setInterval(() => void regions.watch(), 30_000));
+    if (server.speakFirst) timers.push(startOpenings(engine));
     const runner = startRunner(engine);
     runners.push(runner);
     mountSkills(engine, server.skills);
@@ -370,6 +367,8 @@ export function composeApi(app: Hono, db: Database, config: Config) {
       engine.channels.speech = true;
     }
     mountSpeech(engine, local.externalSpeech);
+    engine.channels.greeting = local.speakFirst;
+    if (local.speakFirst) timers.push(startOpenings(engine));
     engine.preferOpenai = local.preferOpenai;
     mountUnderstanding(engine, local.ollama, local);
     if (local.openai)

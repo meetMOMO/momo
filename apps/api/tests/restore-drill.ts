@@ -13,7 +13,7 @@ import {
 } from '@meetmomo/momo-database';
 import { chatRoutes } from '../dist/chat/routes.js';
 import { createEngine, executeTurn } from '../dist/chat/engine.js';
-import { greet } from '../dist/chat/greetings.js';
+import { speakFirst } from '../dist/chat/openings.js';
 import { claim } from '../dist/chat/store.js';
 import { syntheticProvider } from '@meetmomo/momo-llm';
 import { asTest } from './fixture.ts';
@@ -416,10 +416,16 @@ if (action === 'close') {
           const at = new Date(Date.now() + 3 * 86400000);
           at.setUTCHours(3, 0, 0, 0);
           engine.clock = () => at;
-          if (user === 'control') assert.equal(await greet(engine, user), true);
+          // MOMO-US-308: a confirmed plan that is over the day before. The synthetic chat proposes none by itself.
+          assert.equal((await request('/memory/features', 'PUT', { events: true })).status, 204);
+          const plan = JSON.stringify({ title: '看房', date: new Date(+at - 86400000).toISOString().slice(0, 10) });
+          await query(sql`insert into memory_items(user_id,turn_id,source_no,kind,key,proposal,state,decided_at,consent_version,data_version)
+            select t.user_id,t.id,t.source_no,'event','event',${plan}::jsonb,'confirmed',now(),t.memory_version,t.data_version
+            from turns t order by t.source_no desc limit 1`);
+          if (user === 'control') assert.equal(await speakFirst(engine, user), true);
           else
             await assert.rejects(
-              greet(engine, user, async () => {
+              speakFirst(engine, user, async () => {
                 throw new Error('before delivery');
               }),
               /before delivery/
@@ -523,6 +529,7 @@ if (action === 'close') {
         if (channel !== 'text') assert.equal(state[channel], user !== 'disabled');
         if (channel === 'greeting') {
           assert.equal(state.inbox.length, user === 'control' ? 1 : 0);
+          if (user === 'control') assert.match(state.inbox[0].body, /「看房」/);
           assert.deepEqual(await query(sql`select id from greetings where sent_at is null and hidden_at is null`), []);
         }
         if (channel === 'speech') {

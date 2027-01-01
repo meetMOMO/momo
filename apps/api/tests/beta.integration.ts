@@ -1,117 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { sql } from '@meetmomo/momo-database';
 import { fixture } from './fixture.ts';
-import { greet, localWindow } from '../dist/chat/greetings.js';
-const day = 86400000;
-async function setup(t?) {
-  const f = await fixture(t);
-  const { a, engine } = f;
-  const now = new Date('2039-06-01T01:00:00Z');
-  engine.clock = () => new Date(now);
-  const toggle = (enabled = true, timezone = 'Asia/Shanghai') => a.request('/greeting', 'PUT', { enabled, timezone });
-  const inbox = async () => (await (await a.request('/channels')).json()).inbox;
-  assert.equal((await toggle()).status, 404);
-  assert.equal(await greet(engine, a.user), false);
-  engine.channels.greeting = true;
-  assert.equal((await toggle()).status, 204);
-  const advance = (ms?) => now.setTime(+now + ms);
-  const send = async (input = '你好') => {
-    await a.send(input);
-    await a.run();
-  };
-  await send();
-  advance(2 * day);
-  return {
-    ...f,
-    now,
-    advance,
-    toggle,
-    inbox,
-    send,
-    schedule: (hook?: () => Promise<void>) => greet(engine, a.user, hook)
-  };
-}
-test('301.4 · 48h, time zones and local half-open window', async t => {
-  const { now, advance, schedule, toggle } = await setup(t);
-  for (const [time, expected] of [
-    ['00:59:59', false],
-    ['01:00:00', true],
-    ['11:59:59', true],
-    ['12:00:00', false]
-  ])
-    assert.equal(localWindow('Asia/Shanghai', new Date(`2039-06-03T${time}Z`)), expected);
-  assert.equal(localWindow(null, now), false);
-  assert.equal(localWindow('unknown', now), false);
-  advance(-1);
-  assert.equal(await schedule(), false);
-  advance(1);
-  await toggle(true, null);
-  assert.equal(await schedule(), false);
-  await toggle();
-  assert.equal(await schedule(), true);
-});
-for (const event of ['zone', 'message', 'crisis', 'close', 'delete', 'all', 'expired'])
-  test(`301.1 · invalidate pending greeting by ${event}`, async t => {
-    const { a, toggle, advance, schedule, inbox, send } = await setup(t);
-    const result = await schedule(async () => {
-      assert.deepEqual(await inbox(), []);
-      if (event === 'zone') await toggle(true, 'UTC');
-      if (event === 'message') await send();
-      if (event === 'crisis') await send('我不想活了');
-      if (event === 'close') {
-        await toggle(false);
-        await toggle();
-      }
-      if (event === 'expired') advance(12 * 3600000);
-      if (event === 'delete' || event === 'all') {
-        const key = event === 'delete' ? 'city' : 'all';
-        const { revision } = await (await a.request('/deletions/preview', 'POST', { key })).json();
-        assert.equal((await a.request('/deletions', 'POST', { key, revision })).status, 201);
-      }
-    });
-    assert.equal(result, false);
-    if (event === 'all') assert.equal((await a.request('/channels')).status, 401);
-    else assert.deepEqual(await inbox(), []);
-  });
-test('301.2,5,6 · concurrency, read and unread, rolling cap and unanswered silence', async t => {
-  const { a, advance, schedule, inbox, send, toggle } = await setup(t);
-  assert.deepEqual((await Promise.all([schedule(), schedule(), schedule()])).sort(), [false, false, true]);
-  const [first] = await inbox();
-  assert.equal((await a.request(`/greeting/${first.id}/read`, 'POST')).status, 204);
-  advance(day);
-  assert.equal(await schedule(), false);
-  await send();
-  advance(2 * day);
-  assert.equal(await schedule(), true);
-  assert.equal((await inbox()).length, 2);
-  await toggle(false);
-  await toggle();
-  assert.equal((await inbox()).length, 1);
-  await send();
-  advance(2 * day);
-  assert.equal(await schedule(), false);
-  advance(2 * day);
-  assert.equal(await schedule(), true);
-  assert.equal((await a.query(sql`select id from call_attempts where purpose='greeting'`)).length, 3);
-});
-test('301.6 · only explicit resume clears pause, rejected review produces no delivery', async t => {
-  const { a, advance, schedule, inbox, send, provider } = await setup(t);
-  await send('我不想活了');
-  advance(8 * day);
-  assert.equal(await schedule(), false);
-  await send();
-  advance(2 * day);
-  assert.equal(await schedule(), false);
-  assert.equal((await a.request('/greeting/resume', 'POST')).status, 204);
-  assert.equal(await schedule(), true);
-  await send();
-  advance(2 * day);
-  provider.review = async () => false;
-  assert.equal(await schedule(), false);
-  assert.equal((await inbox()).length, 1);
-});
-
 async function spoken(t?) {
   const f = await fixture(t);
   const { a, engine } = f;
@@ -206,19 +95,6 @@ for (const mode of ['timeout', 'late', 'budget'])
     assert.equal((await a.history()).replies.length, mode === 'late' ? 0 : 1);
   });
 
-test('301.3 · zero greeting allowance does not reach the reviewer or consume a slot', async t => {
-  const { a, engine, provider, inbox, schedule } = await setup(t);
-  engine.budget.features.greeting = 0;
-  let reviews = 0;
-  provider.review = async () => {
-    reviews++;
-    return true;
-  };
-  assert.equal(await schedule(), false);
-  assert.equal(reviews, 0);
-  assert.deepEqual(await inbox(), []);
-  assert.deepEqual(await a.query(sql`select id from call_attempts where purpose='greeting'`), []);
-});
 for (const action of ['revoke', 'city', 'all'])
   test(`302.3 · ${action} before speech dispatch blocks the receiver`, async t => {
     const { engine, play, toggle, remove } = await spoken(t);

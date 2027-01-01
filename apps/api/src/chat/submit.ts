@@ -15,12 +15,14 @@ export async function submitTurn(
   clientId: string,
   input: string,
   // `player`: who makes the sound when this asks for music (MOMO-US-702). `mood`: how it sounded, if it was spoken.
+  // `opening`: the question of Momo's it answers (MOMO-US-308).
   options: {
     externalModel?: string;
     unknownModel?: boolean;
     limits?: Limits;
     player?: string;
     mood?: VoiceMood;
+    opening?: string;
   } = {}
 ): Promise<{ id: string; state: string }> {
   const engine = await engineOf(base, s.user);
@@ -78,7 +80,8 @@ export async function submitTurn(
       speechVersion,
       accepts,
       options.limits,
-      engine.hosted
+      engine.hosted,
+      options.opening
     );
     // Before this is stored for good, so that nobody can start on the reply without it.
     if (options.mood && !registered && turn.state === 'queued') keepMood(engine, turn.id, options.mood);
