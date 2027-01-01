@@ -267,6 +267,13 @@
       "when": 1798790638185,
       "tag": "0037_speak_first",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1798809204744,
+      "tag": "0038_open_cases",
+      "breakpoints": true
     }
   ]
 }
