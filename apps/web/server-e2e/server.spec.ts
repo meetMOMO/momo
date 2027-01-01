@@ -365,6 +365,13 @@ for (const language of ['zh-CN', 'en'] as const) {
       await page.getByRole('button', { name: text('登录', 'Log in'), exact: true }).click();
       const ask = page.locator('.access-panel');
       await expect(ask.getByText(line)).toBeVisible();
+      // Nothing they write is answered before they agree, so it says where to turn.
+      await expect(ask).toContainText(
+        text(
+          '如果你正遇到难处，请告诉你信任的人。有眼前的危险时，请立即联系当地紧急服务。',
+          'please tell someone you trust. In immediate danger, contact local emergency services now.'
+        )
+      );
       await ask.getByRole('checkbox').check();
       await ask.getByRole('button', { name: text('同意并继续聊天', 'Agree and continue') }).click();
       await expect(ask).toHaveCount(0);

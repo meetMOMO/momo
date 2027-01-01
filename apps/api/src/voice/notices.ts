@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   faultNotice,
+  helpLine,
   messages,
   otherSupport,
   support,
@@ -27,6 +28,7 @@ export type NoticeId =
   | 'offline'
   | 'changed'
   | 'externalOffline'
+  | 'agree'
   | 'intro'
   | 'rest'
   | 'done'
@@ -50,6 +52,12 @@ const own: Record<ReplyLanguage, Record<'intro' | 'rest' | 'done' | 'failed' | '
     failed: 'That didn’t work this time. You can use the buttons on the device.',
     unsupported: 'I can’t do that on this device.'
   }
+};
+// Nothing said before they agree is stored or answered (MOMO-US-503). It may have been a call for help, so where to turn
+// comes along, as with everything else that stops the answers.
+const agree: Record<ReplyLanguage, string> = {
+  'zh-CN': '说明更新了，刚才那句话没有存下来。请先在手机或网页上看过新的说明并同意，再接着聊。',
+  en: 'The notice has changed, and what you just said was not kept. Please read the new one and agree to it on your phone or the page before we go on. '
 };
 // On a server somebody does handle a crisis, and may read along while Momo is debugged. This much is always true.
 const hostedIntro: Record<ReplyLanguage, string> = {
@@ -75,6 +83,7 @@ export function noticeTexts(region: string, line?: SupportLine, hosted = true): 
       safe: messages[language].safe,
       budget: messages[language].budget,
       unavailable: messages[language].unavailable,
+      agree: agree[language] + helpLine(region, language, line),
       // Only a developer's machine answers with these.
       ...(hosted
         ? {}

@@ -11,6 +11,7 @@ import {
   type VoiceReceive,
   type VoiceSend
 } from '@meetmomo/momo-contract/voice';
+import { replyLanguage } from '@meetmomo/momo-core';
 import { sql } from '@meetmomo/momo-database';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
 import { requireAdmission, type Engine } from '../chat/engine.js';
@@ -119,6 +120,7 @@ export function phoneVoice(
           conversation: chosen,
           opening: text => rest(session, text),
           notice: reply => shelf.forReply(reply),
+          unagreed: text => shelf.say('agree', replyLanguage(text)),
           music: engine.music?.inCall(session.user, session.id)
         },
         sink,

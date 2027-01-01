@@ -29,7 +29,7 @@ MOMO_APP_SERVER=http://10.0.2.2:4870 pnpm exec expo run:android
 | `MOMO_APP_WATCH`   | 可以不填，默认带[手表 App](watch-app.md)。填 `0` 就不带               |
 | `MOMO_APP_TEAM`    | 苹果开发者的团队编号，10 位。iPhone 和手表两个 App 都用它签名         |
 
-版本号在 `apps/mobile/package.json` 的 `version`，改了接口才能用的功能时要加。应用编号 `com.meetmomo.momo` 在第一次发出去之前还能改，之后改了就成了另一个 App。
+版本号在 `apps/mobile/package.json` 的 `version`，改了接口才能用的功能，或者换了[注册前的说明](../packages/wording/src/signup.ts)时要加，不然分不出新旧。手表的 `apps/watch/Config/Shared.xcconfig` 要跟着改。应用编号 `com.meetmomo.momo` 在第一次发出去之前还能改，之后改了就成了另一个 App。
 
 这些变量写进 `apps/mobile/.env.production.local`，这个文件不进仓库。只在终端里 `export` 不够：Xcode 打包时会重新读一遍设置，看不到终端里的变量，做出来的 App 会去连 `localhost`。
 
@@ -159,6 +159,8 @@ node scripts/testflight.mjs
 ```
 
 低于这个版本的 App 会在 10 秒内停止收发，打开后只显示「请更新 App」。先确认新版已经能装，再执行。对话和记忆都在服务器上，不受影响。
+
+换了注册前的说明以后也要这样做一次。旧版里还是旧的说明，同意不了新的：不能注册，也发不出消息，只会看到一句请更新 App。0.1.1 是带着 2027-01-01 那份说明的第一个版本，它发出去以后，把两个最低版本都设成 `0.1.1`。停用以后旧版里也不能导出和删除了，更新以前可以用网页。
 
 ## 崩溃报告
 

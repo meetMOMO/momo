@@ -106,6 +106,10 @@ export const voiceProblems = {
   transcription_failed: { retry: true, meaning: '没能转成文字，请用户再说一次' },
   transcription_limit: { retry: false, meaning: '今天能听的次数用完了，明天再来，或者打字' },
   not_sent: { retry: true, meaning: '听到了，但没有存成消息，请用户再说一次' },
+  notice_needed: {
+    retry: false,
+    meaning: '说明更新过，用户还没有同意，这句没有存下来。先请用户看过并同意，再接着说'
+  },
   no_reply: { retry: false, meaning: '消息已经保存，这次没能回答。不要再说一遍，到会话记录里看' },
   speech_off: { retry: false, meaning: '没有念：用户没打开朗读，或者朗读的服务换了要重新同意。文字照常显示' },
   speech_limit: { retry: false, meaning: '没有念：今天朗读的额度用完了。文字照常显示' },

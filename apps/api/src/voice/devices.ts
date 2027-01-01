@@ -485,6 +485,7 @@ export function deviceRoutes(engine: Engine, room: DeviceRoom, desk: CallDesk, r
             return wanted && shelf.say(await control.obey(wanted), replyLanguage(text));
           },
           notice: reply => shelf.forReply(reply),
+          unagreed: text => shelf.say('agree', replyLanguage(text)),
           // Each device has its own music, whichever connection it asks on.
           music: engine.music?.inCall(session.user, session.id)
         },

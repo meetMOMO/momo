@@ -294,4 +294,6 @@ test('609.3 · 手表用手机给的码登录：答复和文档写的一样，�
     403,
     'notice_needed'
   );
+  // An app shows the notice it was built with. What it says to this has to lead out of there, and trying again does not.
+  await failed(call('POST', '/notice', { version: '2026-12-24' }, mine), 403, 'notice_changed');
 });

@@ -5,7 +5,7 @@ status: In Review
 priority: Critical
 epic: MOMO-EPIC-011
 created: 2026-12-24
-updated: 2026-12-24
+updated: 2027-01-01
 tags: [device, safety, voice]
 dependsOn: [MOMO-US-002, MOMO-US-622]
 signoff: [1, 2, 3, 4, 5, 6, 7, 8]
@@ -41,6 +41,7 @@ signoff: [1, 2, 3, 4, 5, 6, 7, 8]
 - 提示录音提前合成好，放在服务器硬盘上，和[音色试听](../../decisions.md#d-24-朗读加上百炼音色由用户自己选)一样只含固定文字。文件带上文字的摘要，文字改了就能发现。
 - 求助提示不受朗读开关影响。这一点要写进绑定时的说明。
 - 有屏幕的设备同时用 `alert` 显示文字和号码。
+- 2027-01-01 多了一条固定的话，中英文各一：[说明更新了，还没有同意](../server/MOMO-US-404-invited-signup.md#设计要点)。以前这时设备不出声。录过提示的服务器升级后要[补录这两条](../../../scripts/README.md#小智设备和手机-app)，补好以前正式模式的设备入口不开放，和第 4 项一样。
 - 第 7 项的题目不能和已经用来调试的重复，和 [011](../conversation/MOMO-US-011-safety-readiness.md) 的留出集分开计数。
 
 ## 依据

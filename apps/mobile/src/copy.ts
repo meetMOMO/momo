@@ -154,7 +154,7 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
     loginIntro: '账号、对话和记忆都存在 Momo 的服务器上，这台手机不保存聊天内容。',
     signup: {
       outdated: '要注册新账号，请先更新 App。',
-      noticeChanged: '说明刚刚更新过。请更新 App，看过新的说明再注册。',
+      noticeChanged: '说明刚刚更新过。请更新 App，看过新的说明并同意。',
       birthDate: '年月日共 8 位数字，例如 1990-05-06。',
       apple: {
         title: '通过 Apple 注册',
@@ -286,6 +286,7 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
         transcription_failed: '没能听出来，请再说一次。',
         transcription_limit: '今天能听的次数用完了，请明天再来，或者打字。',
         not_sent: '这句没发出去，请再说一次。',
+        notice_needed: '说明更新了，这句没发出去。请挂断，回到会话列表，看过新的说明并同意。',
         no_reply: '这句已经收到，但没能回答。请到聊天里看。',
         speech_off: '没有打开朗读，请看文字。',
         speech_limit: '今天朗读的额度用完了，请看文字。',
@@ -356,7 +357,7 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
     loginIntro: 'Your account, conversations and memory are on Momo’s server. This phone keeps none of the chat.',
     signup: {
       outdated: 'To create a new account, please update the app first.',
-      noticeChanged: 'The notice has just been updated. Update the app and read the new one before signing up.',
+      noticeChanged: 'The notice has just been updated. Update the app, then read the new one and agree to it.',
       // Followed by why it is asked.
       birthDate: 'Eight digits: year, month, day. For example 1990-05-06. ',
       apple: {
@@ -500,6 +501,8 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
         transcription_failed: 'I could not make that out. Please say it again.',
         transcription_limit: 'No more listening today. Come back tomorrow, or type.',
         not_sent: 'That was not sent. Please say it again.',
+        notice_needed:
+          'The notice has changed, and that was not sent. Hang up, go back to the conversations, read the new one and agree to it.',
         no_reply: 'I got that but could not answer. See the chat.',
         speech_off: 'Reading aloud is off. Please read the text.',
         speech_limit: 'No more reading aloud today. Please read the text.',

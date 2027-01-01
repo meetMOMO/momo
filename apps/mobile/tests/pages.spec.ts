@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { accessCopy } from '@meetmomo/momo-wording';
 import { Failure } from '../src/client.ts';
 import type { CallView, Line } from '../src/line.ts';
 import { show } from './page.ts';
@@ -68,7 +69,8 @@ const { default: Chat } = await import('../app/chat/[id].tsx');
 const { default: Recover } = await import('../app/recover.tsx');
 const { default: Recovery } = await import('../app/settings/recovery.tsx');
 const { CodeCard } = await import('../src/recovery.tsx');
-const { Button, Field, Words } = await import('../src/ui.tsx');
+const { Button, Field, Problem, Words } = await import('../src/ui.tsx');
+const { failed } = await import('../src/text.ts');
 const { appCopy } = await import('../src/copy.ts');
 
 let page: ReturnType<typeof show>;
@@ -218,6 +220,22 @@ test('509.1 · 登录后第一次看到恢复码时，安卓的返回键也关�
   expect(waysBack().android).toBe(false);
   page.close();
   expect(phone.back).toEqual([]);
+});
+
+test('503 · App 里的说明旧了，同意不了时说明要更新 App，不让人来回转', async () => {
+  phone.state = { account: { agreed: false, conversations: [] } };
+  phone.call = async () => {
+    throw new Failure('notice_changed', false);
+  };
+  const { default: Conversations } = await import('../app/index.tsx');
+  page = show(Conversations);
+  const { agree } = accessCopy['zh-CN'];
+  page
+    .all(Button)
+    .find(({ props }) => props.label === agree.submit)!
+    .props.onPress();
+  const said = '说明刚刚更新过。请更新 App，看过新的说明并同意。';
+  await vi.waitFor(() => expect(page.all(Problem).map(({ props }) => failed(props.error))).toEqual([said]));
 });
 
 // What D-31 wants people told before they join. Accounts from before this line see it when they agree again.
