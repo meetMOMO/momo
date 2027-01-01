@@ -116,7 +116,7 @@ export async function traceDrill({ version }) {
   const answered = await upload(recording(spoken, 'discarded'));
   assert.deepEqual([answered.status, JSON.parse(answered.text)], [200, { text: said.discarded }]);
   assert.equal((await upload(recording(spoken, 'refused'))).status, 503);
-  assert.ok((await upload(recording(spoken, 'garbled'))).status >= 400);
+  assert.equal((await upload(recording(spoken, 'garbled'))).status, 503);
   await giveUp(recording(spoken, 'cancelled'), () => until(() => seen().waiting === 1, 20, '识别服务没有收到录音'));
   await until(() => seen().left === 1, 20, '取消以后，识别服务还在等');
   // Half of one, and then whoever speaks is gone.

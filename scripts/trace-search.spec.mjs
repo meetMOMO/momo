@@ -134,7 +134,7 @@ test('the stand-in answers as our own recogniser does, and fails in every way it
   const wait = AbortSignal.timeout(5000);
   assert.deepEqual(await hear(pcm, wait), { text });
   await assert.rejects(hear(recording(unit, 'refused', 1), wait), { status: 503 });
-  await assert.rejects(hear(recording(unit, 'garbled', 1), wait), SyntaxError);
+  await assert.rejects(hear(recording(unit, 'garbled', 1), wait), { status: 503 });
   const away = new AbortController();
   const waiting = hear(recording(unit, 'cancelled', 1), away.signal);
   const seen = async () => (await fetch(origin)).json();

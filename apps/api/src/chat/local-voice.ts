@@ -33,7 +33,9 @@ export function selfHostedTranscribe(asrOrigin: string): Transcribe {
       signal
     });
     if (!response.ok) throw new Denied(503);
-    const value = (await response.json()) as { text?: unknown; mood?: unknown };
+    // An answer that cannot be read is a fault of the service, not of what was asked.
+    const value = (await response.json().catch(() => signal.throwIfAborted())) as
+      { text?: unknown; mood?: unknown } | undefined;
     if (typeof value?.text !== 'string') throw new Denied(503);
     // Preserve the whole utterance. The client rejects over-limit results before appending or sending.
     // How it sounded comes along when the service has a model for that (MOMO-US-021). Anything unknown is left out.
