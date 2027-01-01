@@ -1262,6 +1262,38 @@ test('511.7、512.2 · 核对过了半年会提醒，没有评测过的模型一
   await expect(page.getByText('该重新核对了')).toHaveCount(0);
 });
 
+test('511、501 · 求助电话核对过了半年，两个页面都提醒重新核对，号码照样写着；没有登记的不提醒', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2027-01-01T04:00:00Z'));
+  const day = (checked: string | null) => ({
+    'GET /providers': {
+      body: { ...configured, regions: [{ ...place, phone: checked && '12356', phone_checked: checked }], providers: [] }
+    },
+    'GET /settings': {
+      body: {
+        api: {
+          at: '2027-01-01T00:00:00Z',
+          settings: { build: 'b1', trial: false, steps: {}, region: 'CN', support_checked: checked, oncall_plan: true }
+        }
+      }
+    }
+  });
+  const { table } = await open(page, '/providers', { role: 'ops' }, day('2026-07-05'));
+  const warns = page.getByText('过了半年，该重新核对了');
+  // 180 days and some hours, then a day less.
+  for (const [checked, old] of [
+    ['2026-07-05', 1],
+    ['2026-07-06', 0],
+    [null, 0]
+  ] as const)
+    for (const path of ['providers', 'settings']) {
+      Object.assign(table, day(checked));
+      await page.goto(`/admin/${path}`);
+      await expect(page.getByText(checked ? `${checked} 核对过` : '没有登记')).toBeVisible();
+      if (checked && path === 'providers') await expect(page.getByText(`12356，${checked}`)).toBeVisible();
+      await expect(warns).toHaveCount(old);
+    }
+});
+
 test('511、512 · 新增、选用都要写原因，被拒绝时说人话，原来填的还在', async ({ page }) => {
   const live = { ...service, live: service.draft, draft: null, missing: [] };
   const { sent } = await open(

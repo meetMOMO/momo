@@ -71,6 +71,13 @@ export function Tag({ tone, children }: { tone?: 'bad' | 'good' | 'warn'; childr
   return <span className={`tag ${tone ?? ''}`}>{children}</span>;
 }
 
+// For what somebody checked by hand: a provider's terms, the number to call for help (MOMO-US-511 and 501). Half a year is a
+// guess to start with. The laws and the offers changed faster than that in 2026. It only says so: a number with an old date
+// is still given to whoever needs it.
+const recheckAfterMs = 180 * 86_400_000;
+export const Recheck = ({ checked }: { checked?: string | null }) =>
+  checked && Date.now() - Date.parse(checked) > recheckAfterMs && <Tag tone="warn">过了半年，该重新核对了</Tag>;
+
 // How something went, for a moment, over whatever is open. What a form has to say stays in the form.
 export const notify = {
   done: (text: string) => void toast.success(text, { id: text }),
