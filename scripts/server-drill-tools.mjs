@@ -60,7 +60,11 @@ export const saved = name => readFileSync(join(place, 'state', name), 'utf8').tr
 export const backups = () => readdirSync(join(place, 'backups')).sort();
 
 // Asks this machine for the domain, as a browser would after looking it up. The certificate is Caddy's own.
-export function call(path, { method = 'GET', body, cookie = '', headers = {}, onData, host = domain } = {}) {
+// With `unfinished` the body is only the beginning of it, and `signal` is the only end.
+export function call(
+  path,
+  { method = 'GET', body, cookie = '', headers = {}, onData, host = domain, signal, unfinished } = {}
+) {
   return new Promise((resolve, reject) => {
     const sent = request(
       {
@@ -70,6 +74,7 @@ export function call(path, { method = 'GET', body, cookie = '', headers = {}, on
         rejectUnauthorized: false,
         // A connection of its own: a kept one ends whenever the proxy is replaced.
         agent: false,
+        signal,
         method,
         path,
         headers: { host, cookie, 'X-Momo': 'chat', 'Content-Type': 'application/json', ...headers }
@@ -87,9 +92,9 @@ export function call(path, { method = 'GET', body, cookie = '', headers = {}, on
       }
     );
     sent.on('error', reject);
-    sent.end(
-      body === undefined ? undefined : typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body)
-    );
+    const data = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
+    if (unfinished) sent.write(data);
+    else sent.end(data);
   });
 }
 // The console is under /admin/, whichever address it has.
@@ -138,7 +143,9 @@ export function layOut() {
   assert.equal(existsSync(join(place, '.env')), false);
 }
 export function cleanUp(failed) {
-  if (failed && existsSync(join(place, 'state/current'))) console.log(momo('logs').output.slice(-6000));
+  // What is that long and has neither a space nor a quotation mark is no message. It may be sound.
+  const shown = text => text.replace(/[^\s"]{200,}/g, '…').slice(-6000);
+  if (failed && existsSync(join(place, 'state/current'))) console.log(shown(momo('logs').output));
   if (process.env.MOMO_DRILL_KEEP === '1') return console.log(`${place} · ${project}`);
   spawnSync('docker', ['compose', '-p', project, 'down', '-v', '--remove-orphans'], {
     cwd: place,

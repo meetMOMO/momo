@@ -1,5 +1,6 @@
-// MOMO-US-402, 501 and 508 for real: builds both images, deploys them with deploy/server/momo.sh into a project of its own and breaks
-// things. The models are stand-ins inside the API container, so nothing leaves this machine. Needs Docker, takes minutes.
+// MOMO-US-402, 405, 501 and 508 for real: builds both images, deploys them with deploy/server/momo.sh into a project of
+// its own and breaks things. The models are stand-ins inside the API container, so nothing leaves this machine. Needs
+// Docker, takes minutes.
 //   pnpm test:server
 // `node scripts/server-drill-light.mjs` runs only the part about backups and restoring, without building anything.
 import assert from 'node:assert/strict';
@@ -12,6 +13,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fakeDigest, fakeReply } from './fake-chat.mjs';
 import { backupDrill, standIns } from './server-drill-backup.mjs';
 import { renewDrill } from './server-drill-renew.mjs';
+import { traceDrill } from './server-drill-trace.mjs';
 import {
   backups,
   call,
@@ -126,14 +128,24 @@ try {
   docker(['build', '-q', '-t', `momo-server-web:${tag('one')}`, '-f', 'deploy/server/web.Dockerfile', '.']);
   layOut();
   standIns();
-  cpSync(join(root, 'scripts/fake-chat.mjs'), join(place, 'fake-chat.mjs'));
-  writeFileSync(join(place, 'stand-in.mjs'), "import { fakeChat } from './fake-chat.mjs';\nawait fakeChat(4892);\n");
+  for (const name of ['fake-chat.mjs', 'fake-ears.mjs']) cpSync(join(root, 'scripts', name), join(place, name));
+  writeFileSync(
+    join(place, 'stand-in.mjs'),
+    `import { fakeChat } from './fake-chat.mjs';
+import { fakeEars } from './fake-ears.mjs';
+await fakeChat(4892);
+await fakeEars(4893);
+`
+  );
   writeFileSync(
     join(place, 'drill.yaml'),
     `services:
   api:
     command: ['sh', '-c', 'node /drill/stand-in.mjs & exec node apps/api/dist/index.js']
-    volumes: ['./fake-chat.mjs:/drill/fake-chat.mjs:ro', './stand-in.mjs:/drill/stand-in.mjs:ro']
+    volumes:
+      - ./fake-chat.mjs:/drill/fake-chat.mjs:ro
+      - ./fake-ears.mjs:/drill/fake-ears.mjs:ro
+      - ./stand-in.mjs:/drill/stand-in.mjs:ro
 `
   );
 
@@ -562,6 +574,7 @@ MOMO_ASR_BASE_URL=
     '服务器命令 ios 9.9.9,服务器命令 ios 9.9.9 0.0.0'
   );
 
+  await traceDrill({ version: tag('one') });
   await backupDrill({ version: tag('one') });
   await renewDrill({ version: tag('one') });
   failed = false;
