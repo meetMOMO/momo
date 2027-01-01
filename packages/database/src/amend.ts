@@ -351,6 +351,17 @@ export async function confirmCorrection(tx: Transaction, id: string, at: Date) {
   return row.subject_id;
 }
 
+// The plans the user withdrew since `from`, and when. What was said about one until then is left out of what the model is
+// given (MOMO-US-016). Only the title tells what it was about, so the caller looks for that.
+export async function withdrawnPlans(tx: Transaction, from: string) {
+  return (
+    await tx.execute<{ title: string; until: string }>(
+      sql`select proposal->>'title' as title,valid_until as until from memory_items
+        where kind='event' and state='withdrawn' and valid_until>=${from}::timestamptz`
+    )
+  ).rows;
+}
+
 // Messages that still say a corrected thing the wrong way: where it was said and where it was corrected. They stay in the
 // conversation for the user to read and out of what the model is given. So does a plan the user withdrew, which they were
 // told is not used any more (MOMO-US-016). For a plan on hold or withdrawn, that goes for its other dates too, the same
