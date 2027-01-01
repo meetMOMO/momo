@@ -505,7 +505,7 @@ export async function backupDrill({ version }) {
   renameSync(join(place, 'register.away'), join(far, 'register.momo'));
   const found = momo('restore', last, 'lost');
   assert.match(found.stdout, /删除登记最后一次复制出来是[\s\S]*都已重放/, found.output);
-  assert.match(found.stdout, new RegExp(`^ {2}\\./momo\\.sh operator enable ${operator.name}$`, 'm'));
+  assert.match(found.stdout, new RegExp(`^ {2}\\./momo\\.sh operator enable ${operator.name}  # 管理员$`, 'm'));
   assert.match(found.stderr, /值班群还没有收到过测试通知[\s\S]*没有成功的异地备份/);
   // This one never let anybody in. The one before it did.
   assert.match(momo('reopen', 'debug').stderr, /不能再按调试开放/);

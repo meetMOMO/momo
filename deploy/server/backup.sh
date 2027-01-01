@@ -464,6 +464,9 @@ $problem"
     tail -n 3 state/migrate.log | sed 's/^/    /' >&2
     fail "备份迁移不到现在的版本。没有恢复，${still}。"
   fi
+  # The replay turns everybody off. Whoever was off already in the backup was so for a reason, and looks the same then.
+  staff=$(dc "$version" exec -T postgres psql -X -q -A -t -F ' ' -U postgres -d "$side" -c "select name,case role when 'admin' then '管理员' when 'ops' then '运维' else '值班员' end
+    from admin.operators where disabled_at is null order by name" </dev/null 2>/dev/null) || staff=''
 
   say '停下服务…'
   save closed "$(shown "$(clock)") 开始恢复 $name"
@@ -514,9 +517,9 @@ SQL
   [ -z "$lost" ] || say "注意：删除登记最后一次复制出来是 ${note%% *}（世界时间）。那以后到数据库坏掉之间的删除和撤权不在里面，要问清楚再补做。"
   say '备份以后的删除和撤权都已重放。所有登录都失效了，后台账号全部停用，调试开关和邀请注册都已关闭。'
   # Who may come back is for a person to decide: somebody who was let go after the backup is in it as well.
-  staff=$(psql "$version" -c 'select name from admin.operators where disabled_at is not null order by name' </dev/null 2>/dev/null) || staff=''
-  [ -z "$staff" ] || say "备份里有这些后台账号。只启用现在还该进后台的人，备份以后才停用的也在里面：
-$(sed 's|^|  ./momo.sh operator enable |' <<<"$staff")"
+  [ -z "$staff" ] || say "备份的那一刻，这些后台账号能登录。只启用现在还该进后台的人，备份以后才停用的也在里面：
+$(sed 's|^\([^ ]*\) |  ./momo.sh operator enable \1  # |' <<<"$staff")
+备份以前就停用的不在里面，用 ./momo.sh operator list 看得到全部。"
   [ "$(psql "$version" -c 'select exists(select 1 from admin.providers)' </dev/null 2>/dev/null)" != t ] ||
     say '后台里填过的供应商也都停用了，区域都不再开放注册。服务重新开放以后，到后台「区域和供应商」里逐个看过，点「试一句」，再启用，再开放区域。启用以前，选了它们的区域收不到回复。'
   reopen ''

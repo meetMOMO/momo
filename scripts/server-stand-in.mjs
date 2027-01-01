@@ -82,7 +82,8 @@ case "$all" in
     if [ -e public-after ]; then mv public-after public; fi
     sed 's/ on$/ off/' operators >left; mv left operators ;;
   *'from admin.operators where role in'*) awk '$2 != "ops" { print ($3 == "on" ? "t" : "f") "|" $1 }' operators ;;
-  *'from admin.operators where disabled_at is not null'*) sed -n 's/ .* off$//p' operators ;;
+  *'from admin.operators where disabled_at is null'*)
+    sed -n -e 's/ admin on$/ 管理员/p' -e 's/ ops on$/ 运维/p' -e 's/ duty on$/ 值班员/p' operators ;;
   *"from admin.operators where name='"*)
     name=\${all##*name=\\'}; name=\${name%\\'}
     case "$all" in

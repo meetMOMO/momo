@@ -626,16 +626,18 @@ test('402.7 · 原来的数据库坏了又改过口令，加 lost 照样能恢�
 
 test('402.7、504 · 恢复以后没有人能登录后台就不开放，写明要启用谁；只换口令、只启用运维都不够', t => {
   const it = deployed(t);
-  it.answer('operators', 'lin duty on\nwang admin on\nzhao ops on\n');
+  // One was turned off long before the backup.
+  it.answer('operators', 'gone admin off\nlin duty on\nwang admin on\nzhao ops on\n');
   const nobody = /还差：\n- 没有能登录后台的值班账号，运行 \.\/momo\.sh operator enable <账号名>\n都补好/;
   const restored = it.run('restore', backupOf(it));
   assert.equal(restored.status, 1);
-  const listed = [...restored.stdout.matchAll(/^ {2}\.\/momo\.sh (operator enable \w+)$/gm)].map(match => match[1]);
+  const listed = [...restored.stdout.matchAll(/^ {2}\.\/momo\.sh (operator enable .*)$/gm)].map(match => match[1]);
   assert.deepEqual(
     listed,
-    ['lin', 'wang', 'zhao'].map(name => `operator enable ${name}`),
+    ['lin  # 值班员', 'wang  # 管理员', 'zhao  # 运维'].map(name => `operator enable ${name}`),
     restored.stdout
   );
+  assert.match(restored.stdout, /\n备份以前就停用的不在里面，用 \.\/momo\.sh operator list 看得到全部。\n/);
   assert.match(restored.stderr, nobody);
   // As somebody does who takes it for a password that was forgotten.
   const words = '一个足够长的新口令一二三四\n';
@@ -648,7 +650,9 @@ test('402.7、504 · 恢复以后没有人能登录后台就不开放，写明�
   assert.match(it.run('reopen').stderr, nobody);
   assert.match(it.run('launch-check').stderr, /没有能登录后台的值班账号/);
   assert.ok(existsSync(join(it.place, 'state/closed')));
-  assert.equal(it.run(...listed[0].split(' ')).status, 0);
+  // The whole line, as it is copied.
+  const typed = spawnSync('bash', ['-c', `./momo.sh ${listed[0]}`], it.options);
+  assert.equal(typed.status, 0, typed.stderr);
   const open = it.run('reopen');
   assert.equal(open.status, 0, open.output);
   const again = spawnSync('./momo.sh', ['operator', 'password', 'lin'], { ...it.options, input: words });
