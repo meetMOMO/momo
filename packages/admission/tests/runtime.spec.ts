@@ -45,6 +45,9 @@ test('206.2 · reload account eligibility, signed evidence and public keys for e
   expect(check()).toEqual([]);
   decide(d => (d.decision = 'hold'));
   expect(check()).toEqual([]);
+  // Signed and passed, but for another build or another region.
+  decide(d => (d.evidence[0].scope = 'b'.repeat(64)));
+  expect(check()).toEqual([]);
   decide();
   const file = join(env.MOMO_ADMISSION_DIR, 'dossier.json');
   const invalid = JSON.parse(readFileSync(file, 'utf8'));

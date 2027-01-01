@@ -97,12 +97,15 @@ test('614.3 · 编译后的文字一条挨着一条，前后紧跟别的字母�
     );
 });
 
+// Whoever has one of these can publish an app that passes for ours.
+const signing = ['assets/dist.p12', 'Payload/Momo.app/AuthKey.p8', 'res/raw/upload.jks', 'assets/release.keystore'];
 test('614.3 · 密钥、内网地址、开发版、不加密的连接和多出来的权限都会报出来', () => {
   const bad = problems({
     files: {
       'assets/app.config': config({ name: 'Momo 开发版', extra: { server: 'http://192.168.1.2:3000' } }),
       'main.jsbundle': Buffer.from('x sk-abcdefghijklmnopqrstuvwx y http://10.0.0.8:3000/api'),
-      'assets/.env': Buffer.from('')
+      'assets/.env': Buffer.from(''),
+      ...Object.fromEntries(signing.map(name => [name, Buffer.from('')]))
     },
     server,
     plist: { ...plist, NSCameraUsageDescription: '', NSAppTransportSecurity: { NSAllowsLocalNetworking: true } },
@@ -115,6 +118,7 @@ test('614.3 · 密钥、内网地址、开发版、不加密的连接和多出�
     '模型服务的密钥',
     'http://10.0.0.8:3000',
     '.env',
+    ...signing.map(name => `不该有 ${name}`),
     'NSCameraUsageDescription',
     'iPhone 版允许不加密',
     '安卓版允许不加密',

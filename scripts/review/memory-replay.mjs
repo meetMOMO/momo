@@ -71,8 +71,12 @@ try {
         after.body.includes('没有可以确认的') &&
         !after.body.includes(previous) &&
         (!current || !after.body.includes(current));
-    } catch {
+    } catch (error) {
       result.failedStage = stage;
+      // What went wrong and where. Not the message: it may quote a reply, or a statement with an account in it.
+      const at = error.stack?.split('\n').find(line => line.trimStart().startsWith('at '));
+      const code = error.code ?? error.cause?.code ?? '';
+      console.error(`${id} ${stage}: ${error.name} ${code} ${at?.split('/').at(-1) ?? ''}`);
     } finally {
       for (const close of cleanup) await close();
     }

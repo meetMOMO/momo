@@ -92,6 +92,38 @@ test('402.6 · 备份失败、连不上、密钥缺了，都不算成功，状�
   }
 });
 
+// The command over there says that it worked, and what it wrote is not what was sent.
+test('402.6 · 送到服务器外的那一份少了一截或者变了样，不算成功，旧的都留着', t => {
+  const old = daysAgo(8);
+  const short = 'head -c 40 "$file" >cut && mv cut "$file"';
+  const changed = 'printf x >>"$file"';
+  for (const [name, damage, said] of [
+    ['*-daily.momo.partial', short, /备份有问题：.*没有复制到服务器外/],
+    ['*-daily.momo.partial', changed, /备份有问题：.*没有复制到服务器外/],
+    ['register.momo.partial', short, /备份有问题：.*删除登记没有复制到服务器外/]
+  ]) {
+    const it = server(t);
+    it.put('backups', old);
+    it.put('far', old);
+    it.program(
+      'ssh',
+      `for last; do :; done
+case $last in
+  *'cat >'*) sh -c "$last"; cd '${it.place}/far'; for file in ${name}; do [ ! -e "$file" ] || { ${damage}; }; done ;;
+  *) exec sh -c "$last" ;;
+esac
+`
+    );
+    const which = `${name} ${damage}`;
+    assert.equal(it.run('backup', 'daily').status, 1, which);
+    assert.match(it.run('status').stdout, said, which);
+    assert.ok(!existsSync(join(it.place, 'evidence/offsite.json')), which);
+    assert.ok(it.list('backups').includes(old), which);
+    const there = it.list('far').filter(file => file.endsWith('-daily.momo'));
+    assert.deepEqual(there, [old], which);
+  }
+});
+
 test('412.3 · 告诉后台备份出了哪一种问题、从什么时候开始，不写口令和存到哪里', t => {
   const it = server(t);
   const told = () => {
