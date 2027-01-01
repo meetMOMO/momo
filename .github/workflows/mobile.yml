@@ -54,14 +54,17 @@ jobs:
           set -a
           . apps/mobile/.env.production.local
           pnpm --dir apps/mobile exec expo prebuild --clean --platform android
+      # All four kinds of processor take 26 minutes. A pull request gets the one most phones have, main gets them all.
       - name: Build with a certificate made for this run
         working-directory: apps/mobile/android
+        env:
+          ONLY: ${{ github.event_name == 'pull_request' && 'arm64-v8a' || '' }}
         run: |
           export JAVA_HOME="$JAVA_HOME_17_X64"
           password=$(openssl rand -hex 16)
           "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$RUNNER_TEMP/ci.jks" -alias ci -keyalg RSA -keysize 2048 \
             -validity 2 -storepass "$password" -keypass "$password" -dname 'CN=Momo CI'
-          ./gradlew assembleRelease --no-daemon \
+          ./gradlew assembleRelease --no-daemon ${ONLY:+"-PreactNativeArchitectures=$ONLY"} \
             "-Pandroid.injected.signing.store.file=$RUNNER_TEMP/ci.jks" \
             "-Pandroid.injected.signing.store.password=$password" \
             -Pandroid.injected.signing.key.alias=ci \
