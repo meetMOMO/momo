@@ -22,9 +22,19 @@ import type { UiLanguage } from './i18n';
 // the reminder text are in protection-notice.tsx. None of them blocks the chat, and none reads what was said.
 const date = (iso: string, language: UiLanguage) => new Date(iso).toLocaleDateString(language);
 
+// What somebody wrote but has not sent. `about`: the stop it was written under.
+export type ComplaintDraft = {
+  kind: ComplaintKind;
+  category: ComplaintCategory;
+  text: string;
+  about?: ComplaintCategory;
+};
+
 export function ProtectionPanel({
   language,
   stopped,
+  saved,
+  keep,
   expire,
   close,
   logout,
@@ -33,6 +43,9 @@ export function ProtectionPanel({
   language: UiLanguage;
   // Why the replies are stopped. An appeal against that is what the panel starts with (AC6).
   stopped?: StopReason;
+  // Escape closes the panel at once, so the page keeps what was written until it is sent (MOMO-US-505).
+  saved?: ComplaintDraft;
+  keep: (draft?: ComplaintDraft) => void;
   expire: () => void;
   close: () => void;
   logout: () => void;
@@ -40,9 +53,20 @@ export function ProtectionPanel({
 }) {
   const text = protectionCopy[language].panel;
   const about = stopped && stopAppeals[stopped];
-  const [kind, setKind] = useState<ComplaintKind>(about ? 'appeal' : 'complaint');
-  const [category, setCategory] = useState<ComplaintCategory>(about ?? 'content');
-  const [body, setBody] = useState('');
+  const [form, setForm] = useState<ComplaintDraft>(() => ({
+    kind: about ? 'appeal' : 'complaint',
+    category: about ?? 'content',
+    about,
+    // Written before the replies stopped, or started again: the words stay, and what they are about is chosen anew.
+    ...(saved?.about === about ? saved : undefined),
+    text: saved?.text ?? ''
+  }));
+  const { kind, category, text: body } = form;
+  function write(change: Partial<ComplaintDraft>) {
+    const next = { ...form, ...change };
+    setForm(next);
+    keep(next.text.trim() ? next : undefined);
+  }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<keyof typeof text.errors>();
   const [receipt, setReceipt] = useState<ComplaintReceipt>();
@@ -67,7 +91,7 @@ export function ProtectionPanel({
     try {
       const done = await api<ComplaintReceipt>('/complaints', 'POST', { kind, category, text: body });
       setReceipt(done);
-      setBody('');
+      write({ text: '' });
       await load();
     } catch (e) {
       if (e instanceof RequestError && e.status === 401) return expire();
@@ -107,7 +131,7 @@ export function ProtectionPanel({
               className="ui-select"
               name="kind"
               value={kind}
-              onChange={e => setKind(e.target.value as ComplaintKind)}
+              onChange={e => write({ kind: e.target.value as ComplaintKind })}
             >
               {complaintKinds.map(value => (
                 <option key={value} value={value}>
@@ -122,7 +146,7 @@ export function ProtectionPanel({
               className="ui-select"
               name="category"
               value={category}
-              onChange={e => setCategory(e.target.value as ComplaintCategory)}
+              onChange={e => write({ category: e.target.value as ComplaintCategory })}
             >
               {complaintCategories
                 .filter(value => value !== 'age' || about === 'age')
@@ -141,7 +165,7 @@ export function ProtectionPanel({
               maxLength={2000}
               required
               value={body}
-              onChange={e => setBody(e.target.value)}
+              onChange={e => write({ text: e.target.value })}
             />
             <small>{text.textHint}</small>
           </label>

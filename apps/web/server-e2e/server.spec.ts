@@ -642,6 +642,81 @@ test('505 · 在提交过的地方看到答复', async ({ page }) => {
   await expect(history).not.toContainText('文字已随数据删除清除');
 });
 
+// Writes a complaint and leaves the panel by a slip of the hand.
+async function halfWritten(page: Page, words: string) {
+  await page.getByRole('button', { name: '投诉与退出' }).click();
+  const panel = page.getByRole('dialog', { name: '投诉、申诉与退出' });
+  await panel.getByRole('combobox', { name: '涉及' }).selectOption('privacy');
+  await panel.getByRole('textbox', { name: '说明' }).fill(words);
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  return panel;
+}
+
+test('505 · 投诉写到一半按了 Esc：再打开时字和选的类别都在；发出去或者退出以后就没有了', async ({ page }) => {
+  const state = await mockServer(page);
+  state.onboarding = 'done';
+  await signIn(page);
+  const open = () => page.getByRole('button', { name: '投诉与退出' }).click();
+  const panel = await halfWritten(page, '我看到了别人的聊天');
+  const words = panel.getByRole('textbox', { name: '说明' });
+  await open();
+  await expect(words).toHaveValue('我看到了别人的聊天');
+  await expect(panel.getByRole('combobox', { name: '涉及' })).toHaveValue('privacy');
+  await panel.getByRole('button', { name: '提交', exact: true }).click();
+  await expect(panel).toContainText('40000000-0000-4000-8000-000000000001');
+  expect(state.filed).toEqual([{ kind: 'complaint', category: 'privacy', text: '我看到了别人的聊天' }]);
+  await page.keyboard.press('Escape');
+  await open();
+  await expect(words).toHaveValue('');
+  await page.keyboard.press('Escape');
+
+  // Somebody else may use this page next.
+  await halfWritten(page, '还有一件事');
+  await page.getByRole('button', { name: /^退出 / }).click();
+  await signIn(page);
+  await open();
+  await expect(words).toHaveValue('');
+  expect(state.unexpected).toEqual([]);
+});
+
+test('505 · 投诉写到一半登录过期：本人再登录还在；换一个账号登录看不到，之后本人也没有了', async ({ page }) => {
+  const state = await mockServer(page);
+  state.onboarding = 'done';
+  const login = async (name: string) => {
+    await page.getByLabel('账号', { exact: true }).fill(name);
+    await page.getByLabel('口令', { exact: true }).fill('sample-password');
+    await page.getByRole('button', { name: '登录', exact: true }).click();
+  };
+  const open = () => page.getByRole('button', { name: '投诉与退出' }).click();
+  await signIn(page);
+  const panel = await halfWritten(page, '我看到了别人的聊天');
+  const words = panel.getByRole('textbox', { name: '说明' });
+  const expire = async () => {
+    state.signedIn = false;
+    await open();
+    await expect(panel).toHaveCount(0);
+  };
+  await expire();
+  await login('xiaoyu');
+  await open();
+  await expect(words).toHaveValue('我看到了别人的聊天');
+  await page.keyboard.press('Escape');
+
+  await expire();
+  await login('laowang');
+  await expect(page.getByRole('button', { name: '退出 laowang' })).toBeVisible();
+  await open();
+  await expect(words).toHaveValue('');
+  await page.keyboard.press('Escape');
+  await expire();
+  await login('xiaoyu');
+  await expect(page.getByRole('button', { name: '退出 xiaoyu' })).toBeVisible();
+  await open();
+  await expect(words).toHaveValue('');
+  expect(state.unexpected).toEqual([]);
+});
+
 test('013.6 · 停止回复后说明一直在，聊天、输入和其他入口照常，申诉直接选好类型；没停的账号看不到这一类', async ({
   page
 }) => {

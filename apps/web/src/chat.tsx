@@ -85,7 +85,7 @@ import {
 } from 'lucide-react';
 import './chat.css';
 import './pet/pet.css';
-import { clearRest, ProtectionPanel, useRestReminder } from './protection';
+import { clearRest, ProtectionPanel, useRestReminder, type ComplaintDraft } from './protection';
 import { protectionCopy } from './protection-copy';
 import { fill, ProtectionNotice, StoppedNotice } from './protection-notice';
 import { accessErrors, newest } from '@meetmomo/momo-contract';
@@ -1302,6 +1302,12 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
   const petEntry = useRef<HTMLButtonElement>(null);
   // Keep unsent text in this tab only. Account changes and data deletion clear it.
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  // The same for a complaint that is not sent yet (MOMO-US-505).
+  const complaint = useRef<{ user: string; draft?: ComplaintDraft }>(undefined);
+  const dropUnsent = useRef(() => {
+    setDrafts({});
+    complaint.current = undefined;
+  }).current;
   // Kept here, so the guide stays open across conversations and a visit to the memory page.
   const [guide, setGuide] = useState(false);
   // First-run explanation (MOMO-US-112): saving, a failed save, a decision made in another window, and the one
@@ -1377,7 +1383,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
     } else {
       expiredUser.current = undefined;
       setExpired(false);
-      setDrafts({});
+      dropUnsent();
     }
     reloadAccount();
   }).current;
@@ -1467,6 +1473,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
         setCallThreads(previous => Object.fromEntries(Object.entries(previous).filter(([id]) => ids.has(id))));
         const draftKeys = new Set(data.conversations.map(item => `${data.user}/${item.id}`));
         setDrafts(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => draftKeys.has(key))));
+        if (complaint.current?.user !== data.user) complaint.current = undefined;
         setAccount(data);
         setError(undefined);
       })
@@ -1485,7 +1492,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
         if (e instanceof RequestError && e.status === 401 && expiredUser.current) return;
         expiredUser.current = undefined;
         setExpired(false);
-        setDrafts({});
+        dropUnsent();
         if (!(e instanceof RequestError && e.status === 401)) setError('accountUnavailable');
       });
     return () => controller.abort();
@@ -1913,6 +1920,10 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
                 key={account.user}
                 language={language}
                 stopped={account.stopped}
+                saved={complaint.current?.draft}
+                keep={draft => {
+                  complaint.current = { user: account.user, draft };
+                }}
                 expire={() => refresh(401)}
                 close={() => setProtectionOpen(false)}
                 logout={() => {

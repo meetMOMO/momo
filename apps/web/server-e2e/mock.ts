@@ -66,7 +66,8 @@ export async function mockServer(page: Page) {
     turns: [] as Record<string, unknown>[],
     unexpected: [] as string[]
   };
-  const user = 'local:xiaoyu';
+  // Whoever logged in last.
+  let user = 'local:xiaoyu';
   const facts = () =>
     state.conversations.map(({ id }) => ({
       turn_id: 'turn-1',
@@ -101,6 +102,7 @@ export async function mockServer(page: Page) {
         if (body.register) return json({ error: 'unavailable' }, 403);
         if ((state.accounts[body.user] ?? body.password) !== body.password) return json({ error: 'unavailable' }, 401);
         state.signedIn = true;
+        user = `local:${body.user}`;
         return json(state.temporary ? { user, newPassword: true } : { user });
       }
       if (call === 'GET /notice')
