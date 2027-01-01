@@ -258,6 +258,11 @@ API 和 Worker 统一使用 Drizzle ORM 与 `pg` 访问 PostgreSQL。两者共�
 
 **2027-01-01 调整。** 需求检查脚本已经认控制域的签字单，怎么签见[需求约定](CONVENTIONS.md#按控制域签字)。逐项写的「签字：姓名，日期」仍然有效。重新数过是 148 项，多的是 [404](stories/server/MOMO-US-404-invited-signup.md) 第 10 项，建议归进准入与停用，这样逐项看的是 55 项，**等负责人同意**。第一次签字仍要等第 1 阶段选定模型、固定版本。
 
+还有两件事等负责人定，定之前脚本按括号里的做：
+
+- 「准入与停用」要不要等其余 13 个域都签过才算数。（不要求。只在别的域后来又签过、为更新的版本签过或没有通过时不算。其余的域没签完，[206](stories/release/MOMO-US-206-trial-admission.md) 也到不了 Done。）
+- 「准入与停用」的 8 项能不能由一个人逐项签。（能，和以前一样。但本条要的是四个人，所以[需求约定](CONVENTIONS.md#状态与证据)请大家用签字单。）
+
 ## D-34 迁移到外部登录服务单独成一条故事，暂缓
 
 2026-12-25 负责人确定：[账号 014](stories/conversation/MOMO-US-014-account-lifecycle.md) 原来的第 6 项移到新的[故事 019](stories/conversation/MOMO-US-019-identity-migration.md)，状态为暂缓。
