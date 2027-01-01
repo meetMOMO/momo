@@ -291,9 +291,16 @@ daily() {
   place evidence/offsite.json
   say "完成。${made##*/} 在这台服务器和服务器外各有一份，留 $(setting MOMO_BACKUP_DAYS) 天。"
 }
-# This server's own timer. Other people's lines in it are not ours to lose.
+# This server's own timer. Other people's lines in it are not ours to lose. Every account has a crontab of its own and sees
+# no other, so `auto` leaves a note with the time and whose it is. Without one, as from before, only the own one counts.
 timer_mark() { say "# momo-server $PWD"; }
+timer_owner() { saved timer | cut -d ' ' -f 2; }
+timer_elsewhere() { [[ -n $(timer_owner) && $(timer_owner) != "$(id -un)" ]]; }
 timer_time() {
+  if timer_elsewhere; then
+    saved timer | cut -d ' ' -f 1
+    return
+  fi
   { crontab -l 2>/dev/null || true; } | awk -v end=" backup daily >state/daily.log 2>&1 $(timer_mark)" \
     'substr($0, length($0) - length(end) + 1) == end { printf "%02d:%02d", $2, $1 }'
 }
@@ -301,6 +308,8 @@ auto() {
   local mark lines problem path='PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
   command -v crontab >/dev/null || fail '这台服务器没有 crontab，不能定时。先装上 cron，或者自己每天运行 ./momo.sh backup daily，每 5 分钟运行 ./momo.sh backup register。'
   [[ $PWD =~ ^[A-Za-z0-9._/-]+$ ]] || fail '这个目录的路径里有特殊字符，不能写进 crontab。'
+  ! timer_elsewhere || fail "没有改动。每日备份已经由账号 $(timer_owner) 打开了，每天 $(timer_time)。再开一个，每天就会备份两次。
+要改时间或者停掉，用 $(timer_owner) 登录再运行。那个账号已经没有了，就删掉 state/timer，再运行一次。"
   mark=$(timer_mark)
   if ! lines=$(LC_ALL=C crontab -l 2>state/crontab.log); then
     grep -qi 'no crontab' state/crontab.log || fail '读不出现有的 crontab，没有改动。'
@@ -316,6 +325,7 @@ $problem"
     lines+=$'\n'"*/5 * * * * cd $PWD && $path ./momo.sh backup register >/dev/null 2>&1 $mark"
   fi
   sed '/./,$!d' <<<"$lines" | crontab - || fail 'crontab 没有写进去。'
+  if [ "$1" = off ]; then rm -f state/timer; else save timer "$1 $(id -un)"; fi
   rm -f state/backup-watched
   # What failed before is no news on the day it is turned on again.
   [ "$1" != off ] || rm -f state/backup-kind
@@ -343,7 +353,7 @@ backup_status() {
   local last kept problem now time
   now=$(clock)
   time=$(timer_time)
-  if [ -n "$time" ]; then say "每日备份：每天 $time 自动运行"; else say '每日备份：没有打开。用 ./momo.sh backup auto <时:分> 打开'; fi
+  if [ -n "$time" ]; then say "每日备份：每天 $time 自动运行$([ -z "$(timer_owner)" ] || say "，定时在账号 $(timer_owner) 里")"; else say '每日备份：没有打开。用 ./momo.sh backup auto <时:分> 打开'; fi
   last=$(saved backup-ok)
   if [ -z "$last" ]; then
     say '服务器外的备份：还没有成功过'

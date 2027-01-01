@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -370,6 +371,61 @@ test('402.6 · 定时只加自己的两行，不动别人的', t => {
   assert.equal(readFileSync(join(place, 'crontab'), 'utf8'), others);
   assert.match(run('status').stdout, /没有打开/);
   for (const time of ['24:00', '3:30', '03:30; rm']) assert.equal(run('backup', 'auto', time).status, 1, time);
+});
+
+// Each account has a crontab of its own, and sees no other.
+const someoneElse = ({ place, program }) => {
+  const mine = join(place, 'crontab');
+  renameSync(mine, `${mine}.away`);
+  const real = spawnSync('id', ['-un'], { encoding: 'utf8' }).stdout.trim();
+  program('id', `case $1 in -un) echo helper ;; *) exec /usr/bin/id "$@" ;; esac\n`);
+  return {
+    real,
+    back: () => {
+      rmSync(join(place, 'bin/id'));
+      renameSync(`${mine}.away`, mine);
+    }
+  };
+};
+test('402.6、412.3 · 别的账号来回退和看状态，每日备份的警报还在，写明定时在谁那里；不能再开一个，也不能说已经停掉', t => {
+  const it = server(t);
+  const daily = () => JSON.parse(readFileSync(join(it.place, 'evidence/backup.json'), 'utf8')).daily;
+  assert.equal(it.run('backup', 'auto', '03:30').status, 0);
+  const other = someoneElse(it);
+  writeFileSync(join(it.place, 'state/previous'), 'v0\n');
+  rmSync(join(it.place, 'evidence/backup.json'));
+  const back = it.run('rollback');
+  assert.equal(back.status, 0, back.output);
+  assert.equal(daily(), true);
+  assert.doesNotMatch(back.output, /每日备份没有打开/);
+  const named = `每日备份：每天 03:30 自动运行，定时在账号 ${other.real} 里\n`;
+  assert.ok(it.run('status').stdout.includes(named), named);
+  for (const time of ['04:00', 'off']) {
+    const { status, stderr } = it.run('backup', 'auto', time);
+    assert.equal(status, 1, time);
+    assert.match(stderr, new RegExp(`没有改动。每日备份已经由账号 ${other.real} 打开了，每天 03:30`), time);
+    assert.ok(!existsSync(join(it.place, 'crontab')), time);
+  }
+  assert.equal(daily(), true);
+  other.back();
+  assert.ok(it.run('status').stdout.includes(named));
+
+  // Whoever has it gives it up first, and then it can be somebody else's.
+  assert.equal(it.run('backup', 'auto', 'off').status, 0);
+  assert.deepEqual([daily(), existsSync(join(it.place, 'state/timer'))], [false, false]);
+  someoneElse(it);
+  assert.equal(it.run('backup', 'auto', '04:00').status, 0);
+  assert.match(it.run('status').stdout, /每天 04:00 自动运行，定时在账号 helper 里/);
+});
+
+test('402.6 · 以前打开的定时没有记下是谁的，自己看照旧；再打开一次就记下', t => {
+  const it = server(t);
+  assert.equal(it.run('backup', 'auto', '03:30').status, 0);
+  rmSync(join(it.place, 'state/timer'));
+  assert.match(it.run('status').stdout, /每日备份：每天 03:30 自动运行\n/);
+  assert.equal(it.run('backup', 'auto', '03:30').status, 0);
+  assert.match(it.run('status').stdout, /每天 03:30 自动运行，定时在账号 \S+ 里\n/);
+  assert.equal(readFileSync(join(it.place, 'crontab'), 'utf8').trim().split('\n').length, 2);
 });
 
 test('402.8 · 只要还有删除以前的备份，不管在哪里，都不能结束备份步骤', t => {
