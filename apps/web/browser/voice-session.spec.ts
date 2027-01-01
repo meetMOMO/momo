@@ -144,6 +144,31 @@ test('304 · 后台通话转写中由另一会话开始录音，只提交新录�
   await released(page);
 });
 
+test('405 · 连着说几句时最多两句同时转写，后面的先等着，按说的顺序一句不少', async ({ page }) => {
+  const state = await setup(page);
+  const gates = Array.from({ length: 5 }, () => Promise.withResolvers<void>());
+  let busy = 0;
+  let most = 0;
+  state.transcribe = async index => {
+    most = Math.max(most, ++busy);
+    await gates[index - 1]!.promise;
+    busy--;
+    return { json: { text: '第' + index + '段' } };
+  };
+  await start(page);
+  for (let i = 0; i < 5; i++) await signal(page, 'segment');
+  await expect.poll(() => state.asr.length).toBe(2);
+  // 第二句先转完，第四句接上，第三句还在等第一句。
+  gates[1]!.resolve();
+  await expect.poll(() => state.asr.length).toBe(3);
+  for (const gate of gates) gate.resolve();
+  await expect.poll(() => state.posts.length).toBe(5);
+  expect(state.asr).toHaveLength(5);
+  expect(most).toBe(2);
+  await expect(button(page, '挂断')).toBeVisible();
+  await button(page, '挂断').click();
+});
+
 const playable = (page: Page, url: string) =>
   page.evaluate(
     src =>
