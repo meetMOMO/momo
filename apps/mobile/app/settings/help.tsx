@@ -3,6 +3,7 @@ import { useState } from 'react';
 import {
   complaintCategories,
   complaintKinds,
+  protection as rules,
   stopAppeals,
   type ComplaintReceipt,
   type ComplaintRecord
@@ -17,17 +18,19 @@ const { panel: text } = protection;
 const day = (time: string) => new Date(time).toLocaleDateString(language);
 const explain = ({ code }: Failure) =>
   code === 'limit_reached'
-    ? text.errors.limited
+    ? fill(text.errors.limited, { limit: rules.complaintDailyLimit })
     : code === 'invalid_request' || code === 'too_long'
       ? text.errors.invalid
-      : text.errors.unavailable;
+      : code === 'offline' || code === 'busy'
+        ? text.errors.unsure
+        : text.errors.unavailable;
 
 // Complaints, appeals and the ways out (MOMO-US-013).
 export default function Help() {
   const router = useRouter();
   // While the replies are stopped, an appeal against that comes first (AC6).
   const stopped = useApp().account?.stopped;
-  const about = stopped && stopAppeals[stopped];
+  const about = stopped ? stopAppeals[stopped] : undefined;
   const [kind, setKind] = useState<ComplaintRecord['kind']>(about ? 'appeal' : 'complaint');
   const [category, setCategory] = useState<ComplaintRecord['category']>(about ?? 'content');
   const [details, setDetails] = useState('');
@@ -36,9 +39,15 @@ export default function Help() {
   const { busy, error, run } = useWork();
   const submit = () =>
     void run(async () => {
-      setReceipt(await client.call<ComplaintReceipt>('POST', '/complaints', { kind, category, text: details.trim() }));
-      setDetails('');
-      void before.reload();
+      setReceipt(undefined);
+      try {
+        const complaint = { kind, category, text: details.trim() };
+        setReceipt(await client.call<ComplaintReceipt>('POST', '/complaints', complaint));
+        setDetails('');
+      } finally {
+        // Without an answer only this list can tell whether it arrived.
+        void before.reload();
+      }
     });
   return (
     <Page>
@@ -50,7 +59,7 @@ export default function Help() {
           label={text.kind}
           options={complaintKinds.map(kind => [kind, text.kinds[kind]] as const)}
           value={kind}
-          onChange={setKind}
+          onChange={value => setKind(value)}
           disabled={busy}
         />
         <Choices
@@ -59,7 +68,7 @@ export default function Help() {
             .filter(category => category !== 'age' || about === 'age')
             .map(category => [category, text.categories[category]] as const)}
           value={category}
-          onChange={setCategory}
+          onChange={value => setCategory(value)}
           disabled={busy}
         />
         <Field

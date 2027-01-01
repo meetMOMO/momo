@@ -66,6 +66,8 @@ test('214 · 没开放、没供应商、录音要发到外面，都不收新用�
   );
   expect(await about(found, 'CN')).toMatch(/还没有开放这个区域/);
   expect(await about(found, 'SG')).toMatch(/没有能用的回复供应商/);
+  // Nobody replies there, so there is no model that the conclusion could be about.
+  expect(await about(found, 'SG')).not.toMatch(/409/);
   expect(await about(found, 'US')).toMatch(/语音识别还在用外部接口.*没有核对过的求助热线/);
 });
 

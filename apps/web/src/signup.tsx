@@ -40,11 +40,14 @@ function reason(error: unknown): keyof Copy['errors'] {
 
 export function SignupForm({
   signup,
+  watching,
   language,
   done,
   back
 }: {
   signup: Signup;
+  // Who can read along now (MOMO-US-503). The chat page says it too, but that opens only after they have agreed.
+  watching: string;
   language: UiLanguage;
   // `made`: the password of the account this has just made. Without it, it was a login to one that was there already.
   done: (user: string, answer: LoggedIn, made?: string) => void;
@@ -138,6 +141,7 @@ export function SignupForm({
       )}
       <section className="signup-notice" aria-labelledby="signup-notice">
         <h2 id="signup-notice">{copy.notice.title}</h2>
+        <p>{watching}</p>
         <ul>
           {copy.notice.lines.map(line => (
             <li key={line}>{line}</li>

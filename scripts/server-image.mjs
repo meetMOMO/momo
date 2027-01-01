@@ -11,6 +11,7 @@ import { join, relative } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { parseArgs } from 'node:util';
 import { createGzip } from 'node:zlib';
+import { fileDigests, sendFiles } from './server-files.mjs';
 import { root } from './workspace.mjs';
 
 const options = {
@@ -37,7 +38,8 @@ if (changed && !draft) {
   process.exit(1);
 }
 const minute = new Date().toISOString().replace(/\D/g, '').slice(0, 12);
-const version = git('rev-parse', '--short=12', 'HEAD') + (changed ? `-draft-${minute}` : '');
+const commit = git('rev-parse', '--short=12', 'HEAD');
+const version = commit + (changed ? `-draft-${minute}` : '');
 const images = [`momo-server:${version}`, `momo-server-web:${version}`];
 // The Mac app that the pet page offers (MOMO-US-608) is part of the release. One left from an earlier build never is.
 rmSync(join(root, 'apps/desktop/installer/Momo.dmg'), { force: true });
@@ -50,7 +52,7 @@ if (!noDesktop) {
 }
 const build = (image, ...args) =>
   execFileSync('docker', ['build', '--platform', platform, '-t', image, ...args, '.'], { cwd: root, stdio: 'inherit' });
-build(images[0]);
+build(images[0], '--label', `momo.files=${fileDigests(commit)}`);
 build(images[1], '-f', 'deploy/server/web.Dockerfile');
 
 const folder = join(root, 'dist');
@@ -63,6 +65,7 @@ if ((await ended)[0] !== 0) throw new Error('docker save failed');
 renameSync(`${file}.partial`, file);
 console.log(`
 版本 ${version}，${Math.round(statSync(file).size / 1e6)} MB：${relative(root, file)}
-第一次部署还要把 deploy/server 整个目录传到服务器。然后：
+${git('status', '--porcelain', '--', 'deploy/server') ? 'deploy/server 里没提交的改动不会传过去，要试它们请先提交。\n' : ''}每次都照这三步做。第一步更新部署文件，服务器上的 .env、state 和备份不会动：
+  ${sendFiles(commit)}
   scp ${relative(root, file)} <服务器>:momo/
   在服务器的 momo 目录里：docker load -i momo-server-${version}.tar.gz && ./momo.sh deploy ${version}`);

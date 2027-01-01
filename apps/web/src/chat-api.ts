@@ -36,20 +36,33 @@ export async function api<T>(path: string, method = 'GET', body?: unknown, signa
 // For what a person waits for, with the buttons shut. A network that passes nothing never says so, and after that there has
 // to be another try, as on the phone.
 export async function post<T = void>(path: string, body?: unknown): Promise<T> {
-  const limit = new AbortController();
-  const timer = setTimeout(() => limit.abort(), 20_000);
+  const answer = limit(20_000);
   try {
-    return await api<T>(path, 'POST', body, limit.signal);
+    return await api<T>(path, 'POST', body, answer.signal);
   } finally {
-    clearTimeout(timer);
+    answer.end();
   }
 }
 // Whether that was no clear answer: there is no network, or the server is busy or restarting. It says nothing about the
 // login, and what was asked may have happened all the same.
 export const unanswered = (error: unknown) => !(error instanceof RequestError && error.status < 500);
-// Ends after `ms`, with the page, or as soon as the network is back. By hand, because `AbortSignal.any` is missing in
-// browsers this page still has to open in, such as Safari before 17.4.
-function wait(page: AbortSignal, ms: number) {
+// A new password (MOMO-US-509). `lost`: the new ones of earlier tries without a clear answer. One of them may be the
+// password by now, and then `current` is wrong although nobody mistyped it.
+export async function changePassword(lost: Set<string>, next: string, current?: string) {
+  let refused: unknown;
+  for (const now of [current, ...[...lost].filter(one => one !== next)])
+    try {
+      return await post('/password', { current: now, next });
+    } catch (error) {
+      if (unanswered(error)) lost.add(next);
+      if (!(error instanceof RequestError && error.status === 403)) throw error;
+      refused = error;
+    }
+  throw refused;
+}
+// Ends after `ms`, or with the page. By hand, because `AbortSignal.any` is missing in browsers this page still has to open
+// in, such as Safari before 17.4.
+export function limit(ms: number, page?: AbortSignal) {
   const over = new AbortController();
   const { signal } = over;
   const end = () => {
@@ -57,13 +70,19 @@ function wait(page: AbortSignal, ms: number) {
     over.abort();
   };
   const timer = setTimeout(end, ms);
-  const waiting = { signal, end, online: false };
+  page?.addEventListener('abort', end, { signal });
+  if (page?.aborted) end();
+  return { signal, end };
+}
+// The same, and over as soon as the network is back. Only for what is asked again right away: what was under way may
+// have come through all the same.
+function wait(page: AbortSignal, ms: number) {
+  const waiting = { ...limit(ms, page), online: false };
   const online = () => {
     waiting.online = true;
-    end();
+    waiting.end();
   };
-  page.addEventListener('abort', end, { signal });
-  window.addEventListener('online', online, { signal });
+  window.addEventListener('online', online, { signal: waiting.signal });
   return waiting;
 }
 // For what a page cannot do without: asks until there is a clear answer. `missed` hears of every try without one.

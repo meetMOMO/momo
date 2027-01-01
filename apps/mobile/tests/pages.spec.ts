@@ -12,7 +12,7 @@ const phone = vi.hoisted(() => ({
   back: [] as (() => boolean)[],
   language: 'zh',
   state: {} as object,
-  call: (async () => ({})) as (method: string, path: string) => Promise<unknown>,
+  call: (async () => ({})) as (method: string, path: string, body?: unknown) => Promise<unknown>,
   open: (async () => ({})) as () => Promise<unknown>,
   request: (async () => ({})) as () => Promise<unknown>,
   signIn: (async () => {}) as () => Promise<unknown>,
@@ -54,7 +54,7 @@ vi.mock('expo-router/react-navigation', () => ({ useHeaderHeight: () => 0 }));
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageCode: phone.language }] }));
 vi.mock('../src/app.ts', () => ({
   client: {
-    call: (method: string, path: string) => phone.call(method, path),
+    call: (method: string, path: string, body?: unknown) => phone.call(method, path, body),
     open: () => phone.open(),
     request: () => phone.request()
   },
@@ -85,6 +85,8 @@ const { Stack } = await import('expo-router');
 const { Running } = await import('../app/call/[id].tsx');
 const { default: Chat } = await import('../app/chat/[id].tsx');
 const { default: Recover } = await import('../app/recover.tsx');
+const { default: Help } = await import('../app/settings/help.tsx');
+const { default: Password } = await import('../app/settings/password.tsx');
 const { default: Recovery } = await import('../app/settings/recovery.tsx');
 const { CodeCard, CodeMissed } = await import('../src/recovery.tsx');
 const { Button, Field, Problem, Words } = await import('../src/ui.tsx');
@@ -243,6 +245,90 @@ test('509.5 · 忘了口令：已经改用新口令登录时，这一页不报�
   expect(page.all(Words).filter(({ props }) => props.kind === 'danger')).toEqual([]);
   expect(waysBack()).toEqual(open);
 });
+test.each(['offline', 'busy'])(
+  '509 · 修改口令没有明确答复（%s）：说没能确认；再试时换了新口令也改得成，当前口令真的填错就照常说',
+  async code => {
+    // The password the account has, as on the server: the one it has already may be set again.
+    let kept = 'secret-one';
+    let lost: 'after' | 'before' | undefined;
+    phone.call = (async (_method: string, _path: string, { current, next }: { current: string; next: string }) => {
+      const why = lost;
+      lost = undefined;
+      if (why === 'before') throw new Failure(code, true);
+      if (kept !== current && kept !== next) throw new Failure('wrong_password', false);
+      kept = next;
+      if (why === 'after') throw new Failure(code, true);
+    }) as typeof phone.call;
+    const unsure = '没能确认口令改好没有。请检查连接，内容不用改，再试一次。确认以前先别退出登录，新旧口令都留着。';
+    const done = '口令已修改，其他窗口的登录已失效。';
+    const open = () => {
+      page = show(Password);
+      const said = () => page.all(Words).flatMap(({ props }) => (props.kind === 'danger' ? [props.children] : []));
+      const save = async (current: string, next: string) => {
+        const [now, ...fresh] = page.all(Field);
+        now!.props.onChangeText(current);
+        for (const { props } of fresh) props.onChangeText(next);
+        page.all(Button)[0]!.props.onPress();
+        await vi.advanceTimersByTimeAsync(0);
+        return page.all(Words).some(({ props }) => props.children === done) ? 'done' : said();
+      };
+      return save;
+    };
+    let save = open();
+    expect(page.all(Words)[0]!.props.children).toContain('恢复码还能用。如果别人可能看到过它，也请换一个恢复码。');
+    // Nothing was done, and then it is simply the wrong one.
+    lost = 'before';
+    expect(await save('secret-one', 'secret-two')).toEqual([unsure]);
+    expect(await save('not-the-one', 'secret-two')).toEqual(['当前口令不对。']);
+    expect(await save('not-the-one', 'secret-three')).toEqual(['当前口令不对。']);
+    // Done, but nobody heard of it. The same again settles it.
+    lost = 'after';
+    expect(await save('secret-one', 'secret-two')).toEqual([unsure]);
+    expect(await save('secret-one', 'secret-two')).toBe('done');
+    expect(kept).toBe('secret-two');
+    // And so does another one.
+    save = open();
+    lost = 'after';
+    expect(await save('secret-two', 'secret-four')).toEqual([unsure]);
+    expect(await save('secret-two', 'secret-five')).toBe('done');
+    expect(kept).toBe('secret-five');
+  }
+);
+test.each(['offline', 'busy'])(
+  '505 · 提交投诉没有明确答复（%s）：说不确定，字还在，马上重新读名单；被拒绝时照常说',
+  async code => {
+    const filed: object[] = [];
+    let answer: Failure | undefined = new Failure(code, true);
+    phone.call = async (method, _path, body) => {
+      if (method === 'GET') return [...filed];
+      const arrived = !answer || answer.code === code;
+      const record = { id: 'a-1', state: 'received', source: 'form', created_at: '2026-12-25T02:00:00Z' };
+      if (arrived) filed.push({ ...(body as object), ...record });
+      if (answer) throw answer;
+      return { id: 'a-1', due_at: '2026-12-28T02:00:00Z', days: 3 };
+    };
+    page = show(Help);
+    await vi.advanceTimersByTimeAsync(0);
+    const said = () => page.all(Words).flatMap(({ props }) => (props.kind === 'danger' ? [props.children] : []));
+    const shown = () => page.all(Words).map(({ props }) => props.children);
+    const submit = async () => {
+      page
+        .all(Button)
+        .find(({ props }) => props.label === '提交')!
+        .props.onPress();
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    page.all(Field)[0]!.props.onChangeText('我看到了别人的聊天');
+    expect(shown()).not.toContain('a-1');
+    await submit();
+    expect(said()).toEqual(['不确定提交成功没有。请先看「我提交过的」里有没有这一条，没有再提交一次。说明还在框里。']);
+    expect(page.all(Field)[0]!.props.value).toBe('我看到了别人的聊天');
+    expect(shown()).toContain('a-1');
+    answer = new Failure('limit_reached', false);
+    await submit();
+    expect(said()).toEqual(['24 小时内最多提交 5 条，请稍后再试。']);
+  }
+);
 test('509.6 · 登录后没能显示恢复码：写明，并能去「换一个恢复码」；账号读到以前不出现', () => {
   phone.app = { stage: 'signed_in', codeMissed: 'unseen' };
   page = show(CodeMissed);
@@ -287,8 +373,12 @@ test('503 · App 里的说明旧了，同意不了时说明要更新 App，不�
 });
 
 test.each([
-  ['zh', '2025/12/30 21:40', /^删掉 12\/30 21:40 开始的会话/],
-  ['en', '12/30/2025, 09:40 PM', /^Delete the conversation started on 12\/30, 09:40\sPM and/]
+  ['zh', '2025/12/30 21:40', /^删掉 12\/30 21:40 开始的会话、里面的消息，还有从里面记下的事？/],
+  [
+    'en',
+    '12/30/2025, 09:40 PM',
+    /^Delete the conversation started on 12\/30, 09:40\sPM, its messages and anything remembered from them\?/
+  ]
 ])('001.13 · 手机上删除会话前，写明是哪天几点开始的那一段，不是今年的带年份（%s）', async (language, old, question) => {
   vi.setSystemTime(new Date(2026, 11, 31, 12));
   const [mine, other] = [2026, 2025].map(year => ({
@@ -342,6 +432,20 @@ test.each([
     expect(page.all(Words).map(({ props }) => props.children)).toContain(line);
   }
 );
+
+test('404.5、503 · 注册时说明旁边写着工作人员现在能不能看聊天，跟着调试开关变', async () => {
+  const { default: Signup } = await import('../app/signup.tsx');
+  const { Words } = await import('../src/ui.tsx');
+  const { noticeFor } = await import('../src/text.ts');
+  const now = (staff?: boolean) => {
+    phone.state = { signup: { open: true, anyone: true }, staff };
+    page = show(Signup);
+    const shown = page.all(Words).map(({ props }) => props.children);
+    page.close();
+    return [true, false].filter(either => shown.includes(noticeFor(either)));
+  };
+  expect([now(true), now(false), now()]).toEqual([[true], [false], []]);
+});
 
 test.each([
   ['zh', '用浏览器打开 Momo 的网页'],

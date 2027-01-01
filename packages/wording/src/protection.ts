@@ -29,6 +29,7 @@ type Copy = {
     keep: string;
     history: string;
     historyEmpty: string;
+    historyMissed: string;
     cleared: string;
     states: { received: string; resolved: string };
     fromNotice: string;
@@ -36,7 +37,8 @@ type Copy = {
     exit: string;
     logout: string;
     deleteData: string;
-    errors: { limited: string; invalid: string; unavailable: string };
+    // `unsure`: no clear answer came, so it may have been filed.
+    errors: { limited: string; invalid: string; unavailable: string; unsure: string };
   };
 };
 
@@ -82,6 +84,7 @@ const table: Record<UiLanguage, Copy> = {
       keep: '没有写入聊天内容。',
       history: '我提交过的',
       historyEmpty: '还没有提交过。',
+      historyMissed: '现在读不到。请检查连接，再重新打开这个窗口。写的说明会留着。',
       cleared: '文字已随数据删除清除',
       states: { received: '已收到', resolved: '已处理' },
       fromNotice: '对安全提示的申诉',
@@ -92,7 +95,8 @@ const table: Record<UiLanguage, Copy> = {
       errors: {
         limited: '24 小时内最多提交 {limit} 条，请稍后再试。',
         invalid: '请选择类型和范围，说明不能为空，最多 2000 字。',
-        unavailable: '暂时无法提交，请检查连接后重试。说明还在框里。'
+        unavailable: '暂时无法提交，请检查连接后重试。说明还在框里。',
+        unsure: '不确定提交成功没有。请先看「我提交过的」里有没有这一条，没有再提交一次。说明还在框里。'
       }
     }
   },
@@ -140,6 +144,7 @@ const table: Record<UiLanguage, Copy> = {
       keep: 'No chat content was attached.',
       history: 'What I filed',
       historyEmpty: 'Nothing filed yet.',
+      historyMissed: 'Could not load this now. Check the connection and open this window again. Your text is kept.',
       cleared: 'Text cleared with the data deletion',
       states: { received: 'Received', resolved: 'Handled' },
       fromNotice: 'Appeal against a safety notice',
@@ -150,7 +155,9 @@ const table: Record<UiLanguage, Copy> = {
       errors: {
         limited: 'At most {limit} filings in 24 hours. Try again later.',
         invalid: 'Choose a type and a topic. The details cannot be empty, 2000 characters at most.',
-        unavailable: 'Could not submit. Check the connection and try again. Your text is still in the box.'
+        unavailable: 'Could not submit. Check the connection and try again. Your text is still in the box.',
+        unsure:
+          'We’re not sure it was submitted. Look under “What I filed” first, and submit it again only if it is not there. Your text is still in the box.'
       }
     }
   }

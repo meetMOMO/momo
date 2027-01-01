@@ -1,9 +1,14 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import dns from 'node:dns';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
+import { fileURLToPath } from 'node:url';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { signupNoticeVersion } from '@meetmomo/momo-contract';
 import { recordRegistration, reportSettings, sql } from '@meetmomo/momo-database';
@@ -11,6 +16,8 @@ import { chatCompletionsProvider } from '@meetmomo/momo-llm';
 import { publicHalf, unlock } from '@meetmomo/momo-probe/secret';
 import { createAccount } from '../../api/dist/chat/local-account.js';
 import { places } from '../../api/dist/chat/places.js';
+import { regionBlockers } from '../../api/dist/chat/signup.js';
+import { loadConfig } from '../../api/dist/config.js';
 import { noticeTexts } from '../../api/dist/voice/notices.js';
 import { groupSender } from '../dist/notify.js';
 import { watcher } from '../dist/watch.js';
@@ -1143,4 +1150,66 @@ test('511 · 朗读按区域选，音色列表和同意的对象跟着变；从�
   assert.equal((await again(`/providers/${id}/enable`, { body: { reason } })).status, 204);
   const { available, speech } = (await someone.page('/channels')).body;
   assert.deepEqual([available.speech, speech], [true, false]);
+});
+
+// What `momo.sh reopen` asks the chat service after a restore. The console is as closed as the page until then, so whatever
+// only it can put right must not keep the service shut (MOMO-US-508).
+test('508.4、511.8 · 在后台配过区域的服务器从备份恢复以后，只能在后台里补的不拦重新开放，平时照样说明；收不到回复的区域查得出来', async t => {
+  const first = await company(t, '甲');
+  const { ok, region, add, route, regions, signIn } = await setup(t, [await company(t, '自己'), first]);
+  await ok('/regions', region('CN', { name: '中国大陆' }));
+  const id = await add(first);
+  await route('CN', 'reply', id);
+  await ok('/regions/CN/open', { open: true, reason });
+  const evidence = mkdtempSync(join(tmpdir(), 'momo-evidence-'));
+  t.after(() => rmSync(evidence, { recursive: true, force: true }));
+  const at = new Date().toISOString();
+  const safety = { model: 'qwen3:8b', digest: '0123456789ab' };
+  const tested = { passed: true, date: '2026-12-25', decidedBy: '林某', report: '第 1 版', safety };
+  const roster = readFileSync(new URL('../../../deploy/server/oncall.example.json', import.meta.url), 'utf8');
+  const write = (name: string, text: string) => writeFileSync(join(evidence, name), text);
+  for (const name of ['duty.json', 'offsite.json']) write(name, JSON.stringify({ at }));
+  write('409.json', JSON.stringify({ ...tested, reply: { model: `${first.host}-model` } }));
+  write('oncall.json', roster.replaceAll('待定', '林某'));
+  const env = {
+    DATABASE_URL: process.env.DATABASE_URL,
+    MOMO_PROFILE: 'server',
+    MOMO_SESSION_KEY: 'k'.repeat(32),
+    MOMO_REPLY_BASE_URL: 'https://models.example/v1',
+    MOMO_REPLY_API_KEY: 'not-a-key',
+    MOMO_REPLY_MODEL: 'env-1',
+    MOMO_SAFETY_PROVIDER: 'local',
+    MOMO_SAFETY_BASE_URL: 'http://ollama:11434',
+    MOMO_SAFETY_MODEL: safety.model,
+    MOMO_OLLAMA_DIGEST: safety.digest,
+    MOMO_SUPPORT_REGION: 'CN',
+    MOMO_SUPPORT_PHONE: '12356',
+    MOMO_SUPPORT_SOURCE: '官网',
+    MOMO_SUPPORT_CHECKED: '2026-12-26',
+    MOMO_EVIDENCE: evidence,
+    MOMO_ONCALL_PLAN: join(evidence, 'oncall.json')
+  };
+  const { server } = loadConfig(env);
+  const gaps = async () => Object.fromEntries(await regionBlockers(server!, regions));
+  const check = (...args: string[]) => {
+    const program = fileURLToPath(new URL('../../api/dist/signup-check.js', import.meta.url));
+    return execFileSync(process.execPath, [program, ...args], { env, encoding: 'utf8' });
+  };
+  // The question momo.sh puts to the database, word for word.
+  const script = readFileSync(new URL('../../../deploy/server/momo.sh', import.meta.url), 'utf8');
+  const question = /silent=\$\(psql "\$1" -c "([^"]+)"/.exec(script)![1]!;
+  const silent = async () => Object.values((await rows(sql.raw(question)))[0]!)[0];
+
+  assert.deepEqual([await gaps(), await silent()], [{ CN: [] }, null]);
+  await rows(sql`select admin.after_restore()`);
+  assert.equal(check(), '- 后台里还没有开放这个区域\n- 没有能用的回复供应商\n');
+  assert.equal(check('restored'), '');
+  assert.equal(await silent(), '中国大陆 CN');
+  // Everything else still counts.
+  rmSync(join(evidence, 'duty.json'));
+  assert.match(check('restored'), /^- 值班群还没有收到过测试通知[^\n]*\n$/);
+
+  const again = await signIn('ops');
+  assert.equal((await again(`/providers/${id}/enable`, { body: { reason } })).status, 200);
+  assert.equal(await silent(), null);
 });

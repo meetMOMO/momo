@@ -1,4 +1,4 @@
 // The iPhone app's, which the watch app belongs to. A test of the phone app fails while they differ.
 MOMO_APP_ID = com.meetmomo.momo
-MARKETING_VERSION = 0.1.1
+MARKETING_VERSION = 0.1.2
 CURRENT_PROJECT_VERSION = 1

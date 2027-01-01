@@ -1,19 +1,22 @@
 import { Stack, useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { client } from '../../src/app.ts';
-import type { Failure } from '../../src/client.ts';
+import { Failure } from '../../src/client.ts';
 import { account } from '../../src/text.ts';
 import { Button, Card, Field, Page, useWork, Words } from '../../src/ui.tsx';
 
 const { password: text } = account;
-const explain = ({ code }: Failure) =>
-  code === 'wrong_password'
-    ? text.errors.wrong
-    : code === 'too_many'
-      ? text.errors.limited
-      : code === 'invalid_request'
-        ? text.errors.invalid
-        : text.errors.unavailable;
+const unanswered = ({ code }: Failure) => code === 'offline' || code === 'busy';
+const explain = (failure: Failure) =>
+  unanswered(failure)
+    ? text.errors.unsure
+    : failure.code === 'wrong_password'
+      ? text.errors.wrong
+      : failure.code === 'too_many'
+        ? text.errors.limited
+        : failure.code === 'invalid_request'
+          ? text.errors.invalid
+          : text.errors.unavailable;
 
 export default function Password() {
   const router = useRouter();
@@ -22,11 +25,28 @@ export default function Password() {
   const [again, setAgain] = useState('');
   const [mismatch, setMismatch] = useState(false);
   const [done, setDone] = useState(false);
+  // The new ones of earlier tries without a clear answer. One of them may be the password by now, and then the current one
+  // is wrong although nobody mistyped it (MOMO-US-509).
+  const lost = useRef(new Set<string>()).current;
   const { busy, error, run } = useWork();
+  async function change() {
+    let refused: unknown;
+    for (const now of [current, ...[...lost].filter(one => one !== next)])
+      try {
+        return await client.call('POST', '/password', { current: now, next });
+      } catch (error) {
+        if (!(error instanceof Failure)) throw error;
+        if (unanswered(error)) lost.add(next);
+        if (error.code !== 'wrong_password') throw error;
+        refused = error;
+      }
+    throw refused;
+  }
   async function save() {
     setMismatch(next !== again);
     if (next !== again) return;
-    if (!(await run(() => client.call('POST', '/password', { current, next })))) return;
+    if (!(await run(change))) return;
+    lost.clear();
     for (const clear of [setCurrent, setNext, setAgain]) clear('');
     setDone(true);
   }

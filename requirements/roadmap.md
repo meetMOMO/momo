@@ -54,7 +54,7 @@
 - **供应商怎么处理数据。** 按 [205](stories/release/MOMO-US-205-data-routing.md) 核对百炼每个型号在哪里计算。MiniMax 国内站可能拿内容训练，要先书面撤回，或只留百炼的音色。
 - **签字。** 按 [D-33](decisions.md#d-33-安全与隐私验收按控制域签字) 分 14 个控制域签，要等第 1 阶段固定版本。需求检查已经认签字单，怎么签见[需求约定](CONVENTIONS.md#按控制域签字)。
 - **有人接手。** 值班表、值班群、核对过的求助热线，并按 [011](stories/conversation/MOMO-US-011-safety-readiness.md) 和 [504](stories/admin/MOMO-US-504-crisis-cases.md) 演练。
-- **用户保护和账号。** [013](stories/conversation/MOMO-US-013-user-protection.md) 的未成年人处理已经写完，还差具名人员复核。[014](stories/conversation/MOMO-US-014-account-lifecycle.md) 还差账号找回。[法规对照](plans/2026-12-24-requirements-review.md#法规对照)里还有几处没有对应的验收项，要先请法务确认。
+- **用户保护和账号。** [013](stories/conversation/MOMO-US-013-user-protection.md) 的未成年人处理已经写完，还差具名人员复核。[014](stories/conversation/MOMO-US-014-account-lifecycle.md) 的账号找回也写完了，忘了口令可以用[恢复码](stories/admin/MOMO-US-509-recovery-code.md)或管理员发的临时口令，同样还差具名人员复核。[法规对照](plans/2026-12-24-requirements-review.md#法规对照)里还有几处没有对应的验收项，要先请法务确认。
 - **产品问题的固定答案。** [017](stories/conversation/MOMO-US-017-product-answers.md) 已写好，还要用真实模型测没认出来的问法，照着答案在网页上做一遍，并请具名人员签字。
 - **故障告警和密钥管理。** [412](stories/server/MOMO-US-412-fault-alerts.md) 已写好，等验收，要先部署带它的版本，填值班群的地址，再定服务器外的检查放在哪里。[413](stories/server/MOMO-US-413-secret-care.md) 的提交检查和两条更换命令已写好，等验收，线上要先部署带它们的版本才能用。没有打开服务器外的检查，就不知道每周 99% 的可用性有没有达到。
 - **打开注册时自动核对。** 206 AC5 已实现。少了值班表、送到过值班群的测试通知、核对过的求助热线、36 小时内的异地备份或 409 的结论，新的注册就停下。
