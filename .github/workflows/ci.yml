@@ -93,6 +93,8 @@ jobs:
           - { suite: recovery, run: 'pnpm dev:up && pnpm dev:recovery' }
           - { suite: chat, run: 'pnpm test:chat' }
           - { suite: admission, run: 'pnpm test:admission' }
+          # A change to the rules for names and notes once broke this on main, when it only ran at night.
+          - { suite: memory, run: 'docker compose build api && node scripts/review/memory-check.mjs' }
           - { suite: mobile, run: 'pnpm test:mobile' }
           - { suite: restore, run: 'pnpm test:restore' }
           - { suite: privacy, run: 'pnpm test:privacy', browsers: 'chromium --only-shell' }
