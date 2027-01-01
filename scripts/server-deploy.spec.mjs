@@ -636,6 +636,24 @@ test('206.5 · 值班表、值班群、后台网址、测试通知缺一样就�
   assert.doesNotMatch(it.run('signup', 'open').stdout, /从备份恢复/);
 });
 
+test('404 · 服务器在境内还没填备案号时，打开注册会提醒一句，照样打开；填了或者在别处就不说', t => {
+  const it = deployed(t);
+  const reminder = /提醒：服务器在境内，登录页还没有写网站备案号。办好以后填 MOMO_ICP_FILING/;
+  const opened = () => {
+    const { status, output } = it.run('signup', 'open');
+    assert.equal(status, 0, output);
+    return output;
+  };
+  it.answer('filing', 'CN:');
+  assert.match(opened(), reminder);
+  it.answer('missing', '- 现在谁都可以注册，不用邀请码。要去掉 MOMO_SIGNUP=open\n');
+  assert.match(opened(), reminder);
+  for (const running of ['CN:京ICP备00000000号-1', 'SG:', ':']) {
+    it.answer('filing', running);
+    assert.doesNotMatch(opened(), /备案/, running);
+  }
+});
+
 test('206.5、404.8 · 邀请注册开着却不接受新的注册时，部署结果、status 和 signup status 都说明原因；没打开或谁都能注册时不说', t => {
   const it = deployed(t);
   const gap = '- 值班群还没有收到过测试通知，或者收到以后换过群';

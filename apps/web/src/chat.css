@@ -21,6 +21,17 @@
   margin: 4vh auto;
   padding: clamp(24px, 5vw, 42px);
 }
+.filing {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 20px;
+  padding-bottom: 24px;
+  font-size: 13px;
+}
+.filing a {
+  color: var(--muted);
+}
 .login-panel h1 {
   font-size: 28px;
   letter-spacing: -1px;

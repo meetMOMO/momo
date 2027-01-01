@@ -193,6 +193,7 @@ pnpm server:local reset            # 删掉试跑用的数据库
 - **用量**　每个账号每天约 500 条消息，整台服务器约 1 万条，用完后当天不再调用模型。发给外部识别的录音每天最多 5000 段。这几个数是暂定的，写在 [`budget.ts`](../packages/database/src/budget.ts) 的 `serverBudget`。
 - **登录**　7 天不用就要重新登录，最长 30 天，用 `MOMO_SESSION_HOURS` 和 `MOMO_SESSION_MAX_HOURS` 调整。页面一直开着但没人操作，不算在用。重启接口不会掉线。
 - **求助电话**　`MOMO_SUPPORT_REGION` 按用户在哪里填。号码、来源和核对日期三项一起填才会显示，没有就只给通用的求助提示。
+- **备案号**　服务器在境内时，`MOMO_ICP_FILING` 填网站备案号，`MOMO_POLICE_FILING` 填公安联网备案号。登录和注册页的最下面会显示，点开是备案系统的网页。不填就不显示，写得不对就不能部署。
 - **网页**　`pnpm nx run @meetmomo/momo-web:build-server` 生成服务器版网页，放在 `apps/web/dist-server`，不含标注页、题卡和站点检测。
 
 ### 部署到服务器

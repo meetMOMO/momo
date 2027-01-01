@@ -15,6 +15,7 @@ import { messageForDraft, reconcileDraft, type Draft } from './chat-draft';
 import { Onboarding } from './onboarding';
 import {
   AgreeNotice,
+  Filing,
   lost,
   newRecoveryCode,
   NewPasswordForm,
@@ -1189,7 +1190,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
   const [renewingCode, setRenewingCode] = useState(false);
   const [codeMissed, setCodeMissed] = useState<CodeMissed>();
   const [restricted, setRestricted] = useState(false);
-  const notice = useNotice(language);
+  const { notice, filing } = useNotice(language);
   const [devicesOpen, setDevicesOpen] = useState(false);
   const [protectionOpen, setProtectionOpen] = useState(false);
   const rest = useRestReminder(account?.user);
@@ -1605,15 +1606,18 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
             uiText(language, 'connecting')
           )
         ) : !account ? (
-          <Login
-            key={String(restricted)}
-            refresh={reloadAccount}
-            codeMissed={setCodeMissed}
-            models={models}
-            language={language}
-            expired={expired}
-            restricted={restricted}
-          />
+          <>
+            <Login
+              key={String(restricted)}
+              refresh={reloadAccount}
+              codeMissed={setCodeMissed}
+              models={models}
+              language={language}
+              expired={expired}
+              restricted={restricted}
+            />
+            <Filing filing={filing} />
+          </>
         ) : (
           <div className="chat-frame" data-guide={guide ? 'open' : undefined}>
             <aside ref={sidebar} className="chat-sidebar" data-open={menuOpen || undefined}>

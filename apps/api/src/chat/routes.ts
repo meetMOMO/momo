@@ -146,12 +146,14 @@ const claims = { iss: 'momo-local', aud: 'momo-api' };
 // `server`: how long a login lasts without use and at most (MOMO-US-401). It also closes registration without an
 // invitation, marks the cookie HTTPS-only and takes away what only a developer may see. Without it a login of the page
 // lasts one hour. `signup`: whether the settings allow anyone real to sign up with an invitation (MOMO-US-404), or that
-// anyone may without one (D-41). `apple`: set up to check who Apple vouches for (MOMO-US-615).
+// anyone may without one (D-41). `apple`: set up to check who Apple vouches for (MOMO-US-615). `filing`: the numbers the
+// page shows before a login (MOMO-US-404).
 type ServerLogin = {
   idleMs: number;
   maxMs: number;
   signup?: boolean | 'anyone' | (() => boolean | Promise<ReadonlySet<string>>);
   apple?: Apple;
+  filing?: NoticeState['filing'];
 };
 const pageHour = 3_600_000;
 // A phone stays logged in like on a server, also on a developer's machine.
@@ -319,7 +321,11 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   }
   // Who can read along, for the line that is always on the page, also before a login (MOMO-US-503).
   app.get('/notice', async c =>
-    c.json({ version: signupNoticeVersion, staff: !!server && (await staffCanRead(db)) } satisfies NoticeState)
+    c.json({
+      version: signupNoticeVersion,
+      staff: !!server && (await staffCanRead(db)),
+      ...(server?.filing ? { filing: server.filing } : {})
+    } satisfies NoticeState)
   );
   // A new password with the recovery code (MOMO-US-509). It shares the budget of the login form, so guessing here is no
   // second chance, and every refusal reads the same.

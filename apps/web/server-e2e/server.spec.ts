@@ -142,6 +142,50 @@ test('404 · 有邀请码才注册：先看到说明，码不对时留在表单�
   expect(state.signups.at(-1)).toMatchObject({ user: 'xiaoyu', birthDate: '1990-05-06', agreed: true });
 });
 
+for (const width of [320, 1440])
+  test(`404 · 填了备案号时，登录和注册页的最下面都有，链到备案系统；没填就没有（${width} px）`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    const state = await mockServer(page);
+    state.signupOpen = true;
+    const filing = page.locator('.filing');
+    const open = async () => {
+      const answered = page.waitForResponse(response => response.url().endsWith('/notice'));
+      await page.goto('/');
+      await answered;
+      await expect(page.getByRole('button', { name: '有邀请码，注册新账号' })).toBeVisible();
+    };
+    await open();
+    await expect(filing).toHaveCount(0);
+    await expect(page.getByText('备案')).toHaveCount(0);
+
+    // Only one of the two numbers is there as long as the other is not.
+    state.filing = { icp: '京ICP备00000000号-1' };
+    await open();
+    await expect(filing.getByRole('link')).toHaveText(['京ICP备00000000号-1']);
+
+    state.filing.police = '京公网安备00000000000000号';
+    await open();
+    const shown = async () => {
+      await expect(filing.getByRole('link')).toHaveText(['京ICP备00000000号-1', '京公网安备00000000000000号']);
+      const links = await filing
+        .getByRole('link')
+        .evaluateAll(all => all.map(link => [(link as HTMLAnchorElement).href, (link as HTMLAnchorElement).target]));
+      expect(links).toEqual([
+        ['https://beian.miit.gov.cn/', '_blank'],
+        ['https://beian.mps.gov.cn/#/query/webSearch?code=00000000000000', '_blank']
+      ]);
+      // Below everything else, and nothing sticks out at the side.
+      const [panel, below] = [await page.locator('.login-panel').boundingBox(), await filing.boundingBox()];
+      expect(below!.y).toBeGreaterThanOrEqual(panel!.y + panel!.height);
+      expect(await page.locator('html').evaluate(element => element.scrollWidth)).toBe(width);
+    };
+    await shown();
+    await clean(page, 'login with filing numbers');
+    await page.getByRole('button', { name: '有邀请码，注册新账号' }).click();
+    await expect(page.locator('.signup-form')).toBeVisible();
+    await shown();
+  });
+
 test('404 · 调试时谁都可以注册：只填账号名和口令，同意说明后直接进去', async ({ page }) => {
   const state = await mockServer(page);
   state.signupOpen = 'anyone';

@@ -1552,6 +1552,20 @@
                     "staff": {
                       "type": "boolean",
                       "description": "调试期间工作人员能不能看到聊天内容。常驻说明要跟着它变"
+                    },
+                    "filing": {
+                      "description": "这台服务器的网站备案号，网页写在登录和注册页的最下面。没有填就没有这一项",
+                      "type": "object",
+                      "properties": {
+                        "icp": {
+                          "description": "ICP 备案号",
+                          "type": "string"
+                        },
+                        "police": {
+                          "description": "公安联网备案号",
+                          "type": "string"
+                        }
+                      }
                     }
                   },
                   "required": [

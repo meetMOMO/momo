@@ -122,6 +122,8 @@ services:
       MOMO_PROVIDER_KEY: ${MOMO_PROVIDER_KEY:-}
       MOMO_PROVIDER_HOSTS: ${MOMO_PROVIDER_HOSTS:-}
       MOMO_SERVER_COUNTRY: ${MOMO_SERVER_COUNTRY:-}
+      MOMO_ICP_FILING: ${MOMO_ICP_FILING:-}
+      MOMO_POLICE_FILING: ${MOMO_POLICE_FILING:-}
     # Voice samples as plain files in this directory, to copy away or bring along.
     volumes: ['./samples:/samples', './duty:/duty:ro', './evidence:/evidence:ro']
     networks: [data, outside, models]

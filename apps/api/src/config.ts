@@ -36,6 +36,10 @@ const dailyCharacters = z.preprocess(
   z.coerce.number(wholeCharacters).int(wholeCharacters).min(1, wholeCharacters).max(1e9, wholeCharacters).optional()
 );
 
+// As the register writes it, with one character for the province. It goes on the page, so nothing else gets in.
+const filed = (form: RegExp, example: string) =>
+  z.preprocess(blank, z.string().trim().regex(form, `要照备案系统里写的填，例如 ${example}`).optional());
+
 const schema = z.object({
   // Containers keep the defaults. A run without containers needs its own port, and 127.0.0.1 to stay on this machine.
   LISTEN_HOST: text,
@@ -165,6 +169,9 @@ const schema = z.object({
       .optional()
   ),
   MOMO_PROVIDER_HOSTS: text,
+  // A site in mainland China has to show its filing numbers below its first page (MOMO-US-404).
+  MOMO_ICP_FILING: filed(/^\p{Script=Han}ICP备\d{6,12}号(?:-\d{1,4})?$/u, '京ICP备00000000号-1'),
+  MOMO_POLICE_FILING: filed(/^\p{Script=Han}公网安备 ?\d{14}号$/u, '京公网安备00000000000000号'),
   MOMO_SERVER_COUNTRY: z.preprocess(
     blank,
     z
@@ -392,6 +399,8 @@ function readServer(e: Env, problems: string[]) {
     checks,
     signup: e.MOMO_SIGNUP,
     apple: readApple(e, problems),
+    filing:
+      e.MOMO_ICP_FILING || e.MOMO_POLICE_FILING ? { icp: e.MOMO_ICP_FILING, police: e.MOMO_POLICE_FILING } : undefined,
     // A model that passed no evaluation is in use, here or in the worker, which reads the same line.
     trial: e.MOMO_UNDERSTAND_TRIAL === 'true',
     speech: readSpeech(e, problems),

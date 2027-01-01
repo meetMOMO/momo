@@ -8,11 +8,12 @@ import { protectionCopy } from './protection-copy';
 import { serverBuild } from './server-build';
 import type { UiLanguage } from './i18n';
 
-// Who can read along (MOMO-US-503). Asked again now and then, because staff can be shut out or let in while a page is
+// Who can read along (MOMO-US-503), and the filing numbers of this server. Asked again now and then, because staff can be shut out or let in while a page is
 // open. Until the server has answered, and on a developer's machine, the fixed line stands.
 const askEvery = 5 * 60_000;
 export function useNotice(language: UiLanguage) {
   const [staff, setStaff] = useState<boolean>();
+  const [filing, setFiling] = useState<NoticeState['filing']>();
   useEffect(() => {
     if (!serverBuild) return;
     let asking: AbortController | undefined;
@@ -22,7 +23,10 @@ export function useNotice(language: UiLanguage) {
       asking?.abort();
       const { signal } = (asking = new AbortController());
       keepAsking<NoticeState>('/notice', signal, unknown)
-        .then(state => setStaff(state.staff))
+        .then(state => {
+          setStaff(state.staff);
+          setFiling(state.filing);
+        })
         .catch(() => signal.aborted || unknown());
     };
     ask();
@@ -34,7 +38,32 @@ export function useNotice(language: UiLanguage) {
       window.removeEventListener('focus', ask);
     };
   }, []);
-  return staff === undefined ? protectionCopy[language].notice : watchNotice(language, staff);
+  return { notice: staff === undefined ? protectionCopy[language].notice : watchNotice(language, staff), filing };
+}
+
+// What a site in mainland China has to show below its first page (MOMO-US-404). The addresses are written here, so that
+// a setting names a number and never where the link goes.
+export function Filing({ filing }: { filing: NoticeState['filing'] }) {
+  if (!filing) return null;
+  const { icp, police } = filing;
+  return (
+    <div className="filing" lang="zh-CN">
+      {icp && (
+        <a href="https://beian.miit.gov.cn/" target="_blank" rel="noreferrer">
+          {icp}
+        </a>
+      )}
+      {police && (
+        <a
+          href={`https://beian.mps.gov.cn/#/query/webSearch?code=${police.replace(/\D/g, '')}`}
+          target="_blank"
+          rel="noreferrer"
+        >
+          {police}
+        </a>
+      )}
+    </div>
+  );
 }
 
 // Above the conversation until the person has agreed. Everything about their own data stays within reach.

@@ -10,7 +10,7 @@
 
 下面没有一件已经办好，也没有一件能用命令代替。有一件没办完，就不做第 5 节以后的步骤。
 
-- [ ] 网站备案，只用 IP 访问也要办。用谁的名义办由负责人定。
+- [ ] 网站备案，只用 IP 访问也要办。用谁的名义办由负责人定。办好的备案号填进 `.env`，见第 3 节。
 - [ ] [问法务的五个问题](../requirements/plans/2026-12-25-stage-0-decisions.md#要问法务的)有答复。最要紧的是小范围邀请算不算向公众提供，算的话还要先做安全评估和算法备案。
 - [ ] 买好境内的[显卡服务器](../requirements/plans/2026-12-22-server-version.md#邀请真人前要换的机器)。
 - [ ] [负责人表](../requirements/owners.md)填好姓名，安全和隐私两位没有写过本项目的代码。
@@ -89,6 +89,7 @@ cp evaluation.example.json evidence/409.json
 | `MOMO_ADMIN_DOMAIN`、`MOMO_ADMIN_ALLOW`                                                    | 后台的子域名和允许打开它的来源。没有子域名时见[管理后台](../scripts/README.md#管理后台) |
 | `MOMO_ADMIN_NOTIFY_URL`、`MOMO_ADMIN_NOTIFY_KIND`                                          | 值班群机器人的地址和种类                                                                |
 | `MOMO_SUPPORT_REGION`、`MOMO_SUPPORT_PHONE`、`MOMO_SUPPORT_SOURCE`、`MOMO_SUPPORT_CHECKED` | `CN`，和安全负责人核对过的号码、来源、日期                                              |
+| `MOMO_ICP_FILING`、`MOMO_POLICE_FILING` | 办好的网站备案号和公安联网备案号，登录和注册页的最下面会显示 |
 | `MOMO_OFFSITE`、`MOMO_BACKUP_DAYS`                                                         | 备份放到哪台机器，留几天。由负责人定                                                    |
 
 ## 4. 部署，再核对通知和备份
