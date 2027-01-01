@@ -34,6 +34,25 @@ test('627.1 · 旧安卓要位置权限时，两种语言都说清楚 Momo 不�
   }
 });
 
+test('612 · 「把回复念出来」写明在手机上只管通话，打字聊天不念，网页和手表也用它', () => {
+  const receiver = 'MiniMax (https://api.minimax.test/v1)';
+  for (const [{ speech }, here, elsewhere] of [
+    [appCopy['zh-CN'], /^在手机上只管通话，打字聊天不会念。/, /网页和手表也用这个开关/],
+    [
+      appCopy.en,
+      /^On the phone this is for voice calls\. Replies in a typed chat are not read\./,
+      /page and the watch use the same/
+    ]
+  ] as const) {
+    for (const hint of [speech.hint(), speech.hint(receiver)]) {
+      expect(hint).toMatch(here);
+      expect(hint).toMatch(elsewhere);
+    }
+    expect(speech.hint(receiver)).toContain(receiver);
+    expect(speech.hint()).not.toMatch(/undefined|发给|sent to/);
+  }
+});
+
 test('609.7 · 手表登录不成时，不让通过 Apple 注册的人去输口令，他们没有', () => {
   for (const [{ watch }, password, order] of [
     [appCopy['zh-CN'], /有口令的账号/, /请.*输账号和口令/],

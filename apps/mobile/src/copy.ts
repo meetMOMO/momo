@@ -84,6 +84,7 @@ export type AppCopy = {
   clientName: Record<'ios' | 'android', string>;
   systemSettings: string;
   microphone: { label: string; on: string; off: string; ask: string };
+  // The same switch as on the page and the watch. Of the phone it only reaches the calls.
   speech: { label: string; hint: (receiver?: string) => string };
   // The page for the name, the introduction, the style and the voice. `changed`: saved somewhere else meanwhile.
   agent: { changed: string; restart: string; voices: string; sample: string };
@@ -236,7 +237,7 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
     speech: {
       label: '把回复念出来',
       hint: receiver =>
-        receiver ? `打开后，回复的文字会发给 ${receiver} 变成声音。关掉后只显示文字。` : '关掉后只显示文字。'
+        `在手机上只管通话，打字聊天不会念。网页和手表也用这个开关。${receiver ? `打开后，回复的文字会发给 ${receiver} 变成声音。` : ''}关掉后只显示文字。`
     },
     agent: {
       changed: '别处刚改过这些，现在不能直接保存。你写的还在，想留下就先复制。',
@@ -454,9 +455,7 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
     speech: {
       label: 'Read replies aloud',
       hint: receiver =>
-        receiver
-          ? `When on, the text of replies is sent to ${receiver} to be turned into sound. When off, replies are only shown.`
-          : 'When off, replies are only shown.'
+        `On the phone this is for voice calls. Replies in a typed chat are not read. The web page and the watch use the same switch.${receiver ? ` When on, the text of replies is sent to ${receiver} to be turned into sound.` : ''} When off, replies are only shown.`
     },
     agent: {
       changed:
