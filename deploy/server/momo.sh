@@ -383,6 +383,9 @@ service_key() {
   ! has_console "$1" ||
     printf "select admin.set_service_key('%s');\n" "$(setting MOMO_ADMIN_ONCALL_KEY)" | psql "$1" >/dev/null 2>&1
 }
+# roles.sql finds the passwords in the container of the database, which keeps those it was made with. This makes it again if
+# .env has changed since, or the programs would start with others than the database gets.
+database() { dc "$1" up -d --wait --wait-timeout 120 postgres </dev/null; }
 # The passwords in .env, all of them or none. What is running has the old ones and cannot connect again after this, so it
 # comes right before `start`.
 passwords() { psql "$1" -1 -f - <roles.sql >/dev/null; }
@@ -408,7 +411,7 @@ deploy() {
   [ -n "$now" ] || room
   disk
   say '启动数据库…'
-  dc "$next" up -d --wait --wait-timeout 120 postgres </dev/null || fail '数据库没有起来，程序没有变。用 ./momo.sh logs postgres 看原因。'
+  database "$next" || fail '数据库没有起来，程序没有变。用 ./momo.sh logs postgres 看原因。'
   psql "$next" -v later=1 -f - <roles.sql >/dev/null || fail '数据库的角色没有设好，程序没有变。'
   made=''
   count=$(applied "$next") || fail "读不出数据库现在的状态，没有备份，也没有开始迁移。${now:+仍在运行 ${now}。}"
@@ -460,8 +463,9 @@ rollback() {
   images "$back"
   check "$back"
   say "从 $now 回到 ${back}，数据库不动…"
-  # A deployment that failed may have left new ones in .env.
-  passwords "$back" || fail '数据库没有运行，或者口令没有设好，没有回退，程序没有变。'
+  # A deployment that failed or was refused may have left new ones in .env, and the programs start with those.
+  database "$back" && service_key "$back" && passwords "$back" ||
+    fail '数据库没有起来，或者口令和密钥没有设好，没有回退，程序没有变。用 ./momo.sh logs postgres 看原因。'
   if ! start "$back" >/dev/null 2>&1; then
     explain "$back"
     start "$now" >/dev/null 2>&1 || fail "$back 没有通过健康检查，恢复 $now 也没有成功。现在服务不可用，请看 ./momo.sh logs。"

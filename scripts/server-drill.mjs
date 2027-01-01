@@ -535,7 +535,7 @@ MOMO_ASR_BASE_URL=
   assert.deepEqual([saved('current'), saved('previous')], [tag('one'), tag('four')]);
   assert.equal(await say(cookie, conversation, '清掉旧镜像以后'), fakeReply);
 
-  step('AC5 · 换掉程序的数据库口令：部署半路失败时旧的还能用，部署成功后换成新的');
+  step('AC5 · 换掉程序的数据库口令：部署半路失败时旧的还能用，部署成功或者回退后换成新的');
   change('MOMO_DB_API_PASSWORD', randomBytes(16).toString('hex'));
   assert.match(momo('deploy', tag('error')).stderr, new RegExp(`仍在运行 ${tag('one')}`));
   // It has to sign in again, with the password it was started with.
@@ -546,6 +546,12 @@ MOMO_ASR_BASE_URL=
   assert.deepEqual([saved('current'), saved('previous')], [tag('one'), tag('four')]);
   cookie = await signIn('xiaoyu', words);
   assert.equal(await say(cookie, conversation, '换口令以后'), fakeReply);
+  // Without a deployment in between, the container of the database still has the one from before.
+  change('MOMO_DB_API_PASSWORD', randomBytes(16).toString('hex'));
+  works('rollback');
+  assert.equal(await say(cookie, conversation, '换口令以后直接回退'), fakeReply);
+  works('rollback');
+  assert.deepEqual([saved('current'), saved('previous')], [tag('one'), tag('four')]);
 
   step('602.5 · 改手机 App 的最低版本，操作记录里有原来的和新的');
   works('app', 'ios', '9.9.9');

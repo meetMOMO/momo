@@ -4,7 +4,7 @@ import { cpSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeF
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { server } from './server-stand-in.mjs';
+import { daysAgo, sealed, server } from './server-stand-in.mjs';
 import { root } from './workspace.mjs';
 
 // MOMO-US-402, the parts that need no Docker. `pnpm test:server` deploys for real.
@@ -135,7 +135,8 @@ test('402.1 · 生成口令只补空着的，不改已填的，也不打印', t 
 });
 
 // A server that v1 runs on, after v0. Docker here knows which images there are, writes down what it is told, and fails at
-// the words in `broken`.
+// the words in `broken`. A container keeps the password it was made with: `made` is that of the database's own, `database`
+// the one in force, and `api` the one the program signs in with. `key` is what the database was told about the console's.
 function deployed(t) {
   const it = server(t, {
     MOMO_DOMAIN: 'momo.example',
@@ -166,6 +167,10 @@ case "$*" in
     exit "\${code:-0}" ;;
   *to_regclass*) echo t ;;
   *'from drizzle.'*) echo 32 ;;
+  'compose up '*' postgres') grep ^MOMO_DB_API_PASSWORD= .env >made ;;
+  'compose exec -T postgres psql '*' -d momo -f -' | *' -1 -f -') cat >/dev/null; cat made >database ;;
+  'compose exec -T postgres psql '*' -d momo') cat >key ;;
+  'compose up '*' api '*) grep ^MOMO_DB_API_PASSWORD= .env >api; cmp -s api database ;;
   *) cd - >/dev/null; exec '${it.place}/docker.behind' "$@" ;;
 esac
 `
@@ -175,7 +180,17 @@ esac
   write('state/history', '2026-12-30T00:00:00Z deploy v0', '2026-12-31T00:00:00Z deploy v1');
   write('asked');
   write('broken', 'nothing');
-  return { ...it, write, lines, saved: name => lines(`state/${name}`)[0] };
+  const change = (name, word) =>
+    write('.env', ...lines('.env').map(line => (line.startsWith(`${name}=`) ? `${name}=${word}` : line)));
+  for (const name of ['made', 'database', 'api']) write(name, `MOMO_DB_API_PASSWORD=${'f'.repeat(32)}`);
+  // How many gigabytes are left in this folder, and where Docker keeps its things.
+  const free = (here, docker = here) =>
+    it.program(
+      'df',
+      `echo header\ncase $2 in */far) echo 'x 9 9 ${docker * 1024 * 1024} 9% /' ;; *) echo 'x 9 9 ${here * 1024 * 1024} 9% /' ;; esac\n`
+    );
+  free(100);
+  return { ...it, write, lines, change, free, saved: name => lines(`state/${name}`)[0] };
 }
 
 test('402.4 · 部署成功以后，只留现在的和上一个版本的镜像；没有部署过的不动，部署失败时一个都不清', t => {
@@ -259,4 +274,41 @@ test('402.5 · 换了数据库口令，新版本启动以前失败时，正在�
   const [, first, rest] = /^([^]*?)\n\\if :\{\?later\}\n\\else\n([^]*?)\n\\endif\n/.exec(read('roles.sql'));
   const named = text => [...text.matchAll(/^ALTER ROLE (\w+) PASSWORD/gm)].map(match => match[1]);
   assert.deepEqual([named(first), named(rest)], [['momo_migrate'], ['momo_api', 'momo_worker', 'momo_console']]);
+});
+
+test('402.4 · 改了口令和密钥以后部署被拒绝，或者没做完又改回去，再回退或恢复，程序和数据库用的还是同一份', t => {
+  const old = 'f'.repeat(32);
+  const fresh = '0'.repeat(32);
+  const world = () => {
+    const it = deployed(t);
+    it.change('MOMO_DB_API_PASSWORD', fresh);
+    it.change('MOMO_ADMIN_ONCALL_KEY', fresh);
+    return { ...it, both: () => ['api', 'database'].map(name => it.lines(name)[0].split('=')[1]) };
+  };
+
+  const short = world();
+  short.free(4);
+  assert.equal(short.run('deploy', 'v2').status, 1);
+  assert.deepEqual(short.both(), [old, old]);
+  const back = short.run('rollback');
+  assert.equal(back.status, 0, back.output);
+  assert.deepEqual([short.saved('current'), ...short.both()], ['v0', fresh, fresh]);
+  // Without it the console could no longer tell anyone about a crisis.
+  assert.ok(short.lines('key')[0].includes(fresh));
+
+  const undone = world();
+  undone.write('broken', '-T migrate');
+  assert.match(undone.run('deploy', 'v2').stderr, /仍在运行 v1/);
+  undone.change('MOMO_DB_API_PASSWORD', old);
+  // The one before does not start either, and the current one has to get in again.
+  undone.write('broken', 'v0 compose up -d --wait --wait-timeout 180');
+  assert.match(undone.run('rollback').stderr, /没有回退，仍在运行 v1/);
+  assert.deepEqual(undone.both(), [old, old]);
+
+  const restored = world();
+  const name = daysAgo(1);
+  writeFileSync(join(restored.place, 'backups', name), sealed(restored.key, 'a dump'));
+  const { status, output } = restored.run('restore', name);
+  assert.equal(status, 0, output);
+  assert.deepEqual(restored.both(), [fresh, fresh]);
 });

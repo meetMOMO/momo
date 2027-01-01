@@ -474,7 +474,7 @@ SQL
   fi
   [ -z "$lost" ] || say "注意：删除登记最后一次复制出来是 ${note%% *}（世界时间）。那以后到数据库坏掉之间的删除和撤权不在里面，要问清楚再补做。"
   say '备份以后的删除和撤权都已重放。所有登录都失效了，后台账号全部停用，调试开关和邀请注册都已关闭。'
-  psql "$version" -f - <roles.sql >/dev/null && service_key "$version" ||
+  database "$version" && psql "$version" -f - <roles.sql >/dev/null && service_key "$version" ||
     fail "恢复好了，但程序的口令没有设进数据库。服务仍然关着。运行 ./momo.sh deploy ${version}，再运行 ./momo.sh reopen。"
   reopen ''
 }
