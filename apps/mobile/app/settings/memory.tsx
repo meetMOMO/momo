@@ -673,6 +673,7 @@ function Deletion({
       <Words kind="title">{text.confirmDelete(plan.item ? text.oneItem : text.names[plan.key])}</Words>
       <Words>{text.planDescription(plan.facts ?? 0, plan.turns.length, plan.files ?? 0)}</Words>
       {plan.others && <Words>{text.otherMessages}</Words>}
+      {!all && <Words>{text.agentStays}</Words>}
       {!!plan.named?.length && (
         <Words>{[text.goesByName, ...deletedNames(plan, language).map(line => `• ${line}`)].join('\n')}</Words>
       )}

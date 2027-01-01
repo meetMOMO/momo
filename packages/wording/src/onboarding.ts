@@ -57,7 +57,8 @@ const table: Record<UiLanguage, Copy> = {
           '你提到的带日期的安排，如「下周六办摄影展」。先作为待确认的建议，你确认后才会在其他会话里用到。需要知道你的时区。',
         where: '{where}里你的账号下。',
         off: '在「记忆与数据」取消该项。立即不再提出新安排，待确认的建议作废，也不再用于聊天。',
-        remove: '在「记忆与数据」对已确认的安排点「撤回」，对待确认的点「拒绝」，或点「删除全部数据」。'
+        remove:
+          '在「记忆与数据」对已确认的安排点「撤回」，马上不再用，但这条记录和聊天原文还在。要删掉，就删除说起它的那次会话，或点「删除全部数据」。对待确认的点「拒绝」，内容马上清掉。'
       },
       reflection: {
         label: '学习我确认过的交流习惯',
@@ -65,7 +66,8 @@ const table: Record<UiLanguage, Copy> = {
           '你明确提出的交流方式偏好，目前只有一种：分享日常小事时，回应一个细节就停下，不用问题结尾。先作为待确认的建议，你确认后才生效。',
         where: '{where}里你的账号下。',
         off: '在「记忆与数据」取消该项。立即不再提出新习惯，待确认的建议作废；已确认的习惯继续沿用，直到你撤回。',
-        remove: '在「记忆与数据」对已确认的习惯点「撤回」，或点「删除全部数据」。'
+        remove:
+          '在「记忆与数据」对已确认的习惯点「撤回」，马上不再用，但这条记录和聊天原文还在。要删掉，就删除说起它的那次会话，或点「删除全部数据」。'
       },
       people: {
         label: '记住我提到的家人、朋友和同事（试验）',
@@ -121,7 +123,7 @@ const table: Record<UiLanguage, Copy> = {
         where: 'In {where}, under your account.',
         off: 'Untick it under Memory & data. New plans stop at once, suggestions waiting for you are discarded, and plans are no longer used in chat.',
         remove:
-          'Under Memory & data, choose “Withdraw” on a confirmed plan, “Reject” on a suggestion, or “Delete all data”.'
+          'Under Memory & data, “Withdraw” on a confirmed plan stops its use at once, but the entry and the chat text stay. To delete them, delete the conversation it came from, or choose “Delete all data”. “Reject” on a suggestion clears it at once.'
       },
       reflection: {
         label: 'Learn conversation habits I confirm',
@@ -129,7 +131,8 @@ const table: Record<UiLanguage, Copy> = {
           'A way of talking you ask for clearly. There is only one for now: when you share everyday moments, respond to one detail and stop without a question. It starts as a suggestion and takes effect after you confirm.',
         where: 'In {where}, under your account.',
         off: 'Untick it under Memory & data. New habits stop at once and suggestions waiting for you are discarded. A habit you already confirmed stays in use until you withdraw it.',
-        remove: 'Under Memory & data, choose “Withdraw” on a confirmed habit, or “Delete all data”.'
+        remove:
+          'Under Memory & data, “Withdraw” on a confirmed habit stops its use at once, but the entry and the chat text stay. To delete them, delete the conversation it came from, or choose “Delete all data”.'
       },
       people: {
         label: 'Remember family, friends and colleagues I mention (trial)',
