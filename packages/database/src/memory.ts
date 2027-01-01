@@ -233,6 +233,8 @@ const searches = ['job', 'housing'] as const;
 // `own`: not said to a device, where somebody else may have spoken. `follows`: the message it came right after, unless it
 // answers words of Momo's own.
 type Spoken = { input: string; source_no: number; reply?: string | null; own?: boolean; follows?: number | null };
+export const spokenLike = sql`remember='auto' as own,case when greeting_id is null then (select max(p.source_no) from turns p
+  where p.user_id=turns.user_id and p.conversation_id=turns.conversation_id and p.source_no<turns.source_no) end as follows`;
 // What a message puts right. “我喜欢的不是紫色，是蓝色” does when 紫色 is what is on record. Said of anything else it is only a
 // sentence, and after “说错了” the color that is on record was still true before.
 function putsRight(input: string, known: Iterable<string | null | undefined>) {
@@ -296,8 +298,9 @@ const holds = (key: FactKey, value: string, text: string, now: readonly string[]
 // The messages to leave out of what the model is given, newest first like the rows. Only the words of a message and of its
 // answer count: a later one carries the key of every fact the talk rests on, so that a deletion finds it, and most of
 // those say nothing about the fact.
+// `present`: as it was read, see `buildContext`.
 export function outdatedTurns(
-  rows: readonly { input: string; reply: string; source_no: number; used_keys: readonly string[] }[],
+  rows: readonly (Spoken & { reply: string; used_keys: readonly string[] })[],
   topics: ReadonlyMap<FactKey, Outdated>,
   present: { input: string; source_no: number },
   at: Date
@@ -489,9 +492,7 @@ export async function buildContext(
     ? []
     : (
         await tx.execute<Spoken>(
-          sql`select input,reply,source_no,remember='auto' as own,case when greeting_id is null then
-              (select max(p.source_no) from turns p where p.user_id=turns.user_id and p.conversation_id=turns.conversation_id and p.source_no<turns.source_no) end as follows
-            from turns where conversation_id=${t.conversation_id} and state='committed' and kind='normal' and removed_at is null and memory_version=${t.memory_version} and data_version=${t.data_version}
+          sql`select input,reply,source_no,${spokenLike} from turns where conversation_id=${t.conversation_id} and state='committed' and kind='normal' and removed_at is null and memory_version=${t.memory_version} and data_version=${t.data_version}
             and external_target is not distinct from ${t.external_target ?? null} and source_no<${t.source_no} order by source_no desc limit 8`
         )
       ).rows;
@@ -782,6 +783,7 @@ export async function buildContext(
     });
   }
   return {
+    said,
     context,
     userName,
     colorOnly: topics.direct,

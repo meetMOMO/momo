@@ -324,6 +324,21 @@ async function talking(t: TestContext) {
   return { ...f, met, say, talk, day };
 }
 
+test('016.8 · 喜欢的颜色说错了又更正，旧颜色那一轮不再发，开没开长期记忆都一样', async t => {
+  for (const enabled of [true, false]) {
+    const { request, say } = await account(t);
+    if (enabled) assert.equal((await request('/memory', { enabled }, 'PUT')).status, 204);
+    await say('中午吃了一碗面');
+    await say('我最喜欢的颜色是紫色');
+    // Only together with the message before it does this one say what is blue.
+    for (const next of ['说错了，是蓝色', '按我喜欢的颜色挑条围巾吧']) {
+      const { history } = await say(next);
+      assert.doesNotMatch(JSON.stringify(history), /紫色/, `${enabled} ${next}`);
+      assert.equal(history[0].input, '中午吃了一碗面');
+    }
+  }
+});
+
 test('016.8 · 在聊天里改了日期以后，留下说新日期的那条，说旧日期的原话和回复都不再发', async t => {
   const { say, talk, day, prompts } = await talking(t);
   const [old, later, last] = [day(40), day(70), day(90)];

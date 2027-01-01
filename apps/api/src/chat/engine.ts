@@ -38,6 +38,7 @@ import {
   usedItems,
   type UsedItem,
   outdatedTurns,
+  spokenLike,
   type Attempt,
   type Budget,
   type Database,
@@ -561,10 +562,11 @@ function developerFaultDetail(engine: Engine, turn: Turn): FaultDetail | undefin
 async function localHistory(
   tx: Transaction,
   t: Turn,
-  { keys, outdated, retracted, wrongUntil, lastCityCorrection, sources }: Awaited<ReturnType<typeof buildContext>>,
+  context: Awaited<ReturnType<typeof buildContext>>,
   account: { memory: boolean; events: boolean },
   { historyTurns, historyChars, skills }: Pick<Engine, 'historyTurns' | 'historyChars' | 'skills'>
 ) {
+  const { said, keys, outdated, retracted, wrongUntil, lastCityCorrection, sources } = context;
   // When the message before that one was sent, also if it is not given to the model.
   const sentBefore = (no: ReturnType<typeof sql>) => sql`(select p.received_at from turns p where p.user_id=${t.user_id}
       and p.conversation_id=${t.conversation_id} and p.source_no<${no} order by p.source_no desc limit 1)`;
@@ -579,8 +581,10 @@ async function localHistory(
     latest: number;
     before: string | null;
     last: string;
+    own: boolean;
+    follows: number | null;
   }>(sql`
-    select input,reply,received_at,used_keys,source_no,context_sources,cursor,
+    select input,reply,received_at,used_keys,source_no,context_sources,cursor,${spokenLike},
       ${sentBefore(sql`turns.source_no`)} as before,${sentBefore(sql`${t.source_no}`)} as last,
       (select cursor from conversations where id=${t.conversation_id} and user_id=${t.user_id}) as latest
     from turns where user_id=${t.user_id} and conversation_id=${t.conversation_id}
@@ -592,7 +596,12 @@ async function localHistory(
     ...(await staleNotes(tx, t.conversation_id)),
     ...(await staleCorrections(tx, t.conversation_id))
   ]);
-  const old = outdatedTurns(recent.rows, outdated, t, new Date(t.message_at ?? t.received_at));
+  const old = outdatedTurns(
+    recent.rows,
+    outdated,
+    { input: said, source_no: t.source_no },
+    new Date(t.message_at ?? t.received_at)
+  );
   const told = await toldOf(tx, recent.rows);
   const used = [...recent.rows.flatMap(row => row.used_keys), ...[...told.values()].flatMap(({ tells }) => tells)];
   const inUse = account.memory ? await usedItems(tx, account, used) : new Map<string, UsedItem>();
