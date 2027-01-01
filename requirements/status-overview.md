@@ -144,7 +144,7 @@
 | --- | --- | --- | --- | --- | --- |
 | [MOMO-US-501 用单独的账号登录管理后台，每一次操作都有记录](stories/admin/MOMO-US-501-operator-login.md) | High | In Review | 0/10 | MOMO-US-402 | 2026-12-24 |
 | [MOMO-US-502 管理员能查账号、发邀请、锁定账号和重置口令](stories/admin/MOMO-US-502-accounts.md) | High | In Review | 0/7 | MOMO-US-404、MOMO-US-501 | 2026-12-31 |
-| [MOMO-US-503 调试期能查看账号的聊天和处理过程，上线时一个开关关掉](stories/admin/MOMO-US-503-chat-view.md) | High | In Review | 0/7 | MOMO-US-404、MOMO-US-501 | 2026-12-24 |
+| [MOMO-US-503 调试期能查看账号的聊天和处理过程，上线时一个开关关掉](stories/admin/MOMO-US-503-chat-view.md) | High | In Review | 0/7 | MOMO-US-404、MOMO-US-501 | 2027-01-01 |
 | [MOMO-US-504 出现危机个案能通知到值班人，并记下处理结果](stories/admin/MOMO-US-504-crisis-cases.md) | Critical | In Review | 0/7 | MOMO-US-404、MOMO-US-501 | 2026-12-24 |
 | [MOMO-US-505 投诉和申诉有人回复，用户在原来的面板里看到答复](stories/admin/MOMO-US-505-complaints.md) | High | In Review | 1/5 | MOMO-US-501 | 2026-12-25 |
 | [MOMO-US-506 能看到服务是否正常，能重跑失败任务，也能紧急停用](stories/admin/MOMO-US-506-service-status.md) | Medium | In Review | 0/5 | MOMO-US-406、MOMO-US-501 | 2027-01-01 |
