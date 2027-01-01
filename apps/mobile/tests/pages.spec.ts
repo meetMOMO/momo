@@ -6,6 +6,8 @@ import { show } from './page.ts';
 // What single pages do by themselves (MOMO-US-509, 611, 612). The phone and the server are stand-ins.
 const phone = vi.hoisted(() => ({
   spoken: [] as string[],
+  pushed: [] as string[],
+  app: {} as object,
   back: [] as (() => boolean)[],
   call: (async () => ({})) as (method: string, path: string) => Promise<unknown>,
   open: (async () => ({})) as () => Promise<unknown>,
@@ -29,6 +31,7 @@ vi.mock('react-native', () => {
       }
     },
     Linking: {},
+    Platform: { OS: 'ios' },
     StyleSheet: { create: (styles: object) => styles },
     useColorScheme: () => 'light'
   };
@@ -38,7 +41,7 @@ vi.mock('expo-router', () => ({
   Stack: { Screen: () => null },
   useIsFocused: () => true,
   useLocalSearchParams: () => ({ id: 'c' }),
-  useRouter: () => ({ back() {}, push() {}, dismissTo() {} })
+  useRouter: () => ({ back() {}, push: (page: string) => void phone.pushed.push(page), dismissTo() {} })
 }));
 vi.mock('expo-router/react-navigation', () => ({ useHeaderHeight: () => 0 }));
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageCode: 'zh' }] }));
@@ -49,7 +52,11 @@ vi.mock('../src/app.ts', () => ({
     request: () => phone.request()
   },
   drafts: { read: async () => undefined, write: async () => {} },
-  useApp: () => ({}),
+  platform: 'ios',
+  recover: async () => ((await phone.open()) as { code?: string }).code,
+  hasPassword: ({ account }: { account?: object }) => !!account,
+  codeKept: () => void (phone.app = { ...phone.app, codeMissed: undefined }),
+  useApp: () => phone.app,
   active: async () => {},
   dial() {},
   agreed: {},
@@ -63,13 +70,13 @@ const { Running } = await import('../app/call/[id].tsx');
 const { default: Chat } = await import('../app/chat/[id].tsx');
 const { default: Recover } = await import('../app/recover.tsx');
 const { default: Recovery } = await import('../app/settings/recovery.tsx');
-const { CodeCard } = await import('../src/recovery.tsx');
+const { CodeCard, CodeMissed } = await import('../src/recovery.tsx');
 const { Button, Field, Words } = await import('../src/ui.tsx');
 const { appCopy } = await import('../src/copy.ts');
 
 let page: ReturnType<typeof show>;
 beforeEach(() => {
-  Object.assign(phone, { spoken: [], back: [] });
+  Object.assign(phone, { spoken: [], back: [], pushed: [], app: {} });
   vi.useFakeTimers();
 });
 afterEach(() => {
@@ -209,6 +216,36 @@ test.each([
     expect(waysBack()).toEqual(shut);
   }
 );
+test('509.5 · 忘了口令：已经改用新口令登录时，这一页不报错，也不显示空的恢复码', async () => {
+  phone.open = async () => ({});
+  page = show(Recover);
+  for (const { props } of page.all(Field)) props.onChangeText('secret-two');
+  page.all(Button)[0]!.props.onPress();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(page.all(CodeCard)).toEqual([]);
+  expect(page.all(Words).filter(({ props }) => props.kind === 'danger')).toEqual([]);
+  expect(waysBack()).toEqual(open);
+});
+test('509.6 · 登录后没能显示恢复码：写明，并能去「换一个恢复码」；账号读到以前不出现', () => {
+  phone.app = { stage: 'signed_in', codeMissed: 'unseen' };
+  page = show(CodeMissed);
+  expect(page.all(Words)).toEqual([]);
+  page.close();
+  phone.app = { ...phone.app, account: {} };
+  page = show(CodeMissed);
+  expect(page.all(Words)[0]!.props.children).toContain('没能显示恢复码');
+  expect(page.all(Button).map(({ props }) => props.label)).toEqual(['换一个恢复码', '知道了']);
+  page.all(Button)[0]!.props.onPress();
+  expect(phone.pushed).toEqual(['/settings/recovery']);
+  page.close();
+  page = show(CodeMissed);
+  expect(page.all(Words)).toEqual([]);
+  page.close();
+  // Whoever reads this has a code in hand, and it may be good for nothing by now.
+  phone.app = { ...phone.app, codeMissed: 'used' };
+  page = show(CodeMissed);
+  expect(page.all(Words)[0]!.props.children).toContain('用过的那个恢复码可能已经失效');
+});
 test('509.1 · 登录后第一次看到恢复码时，安卓的返回键也关不掉它', () => {
   page = show(() => CodeCard({ code: 'ABCD-EFGH', done() {}, bare: true }));
   expect(waysBack().android).toBe(false);
