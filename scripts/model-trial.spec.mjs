@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
+import { inspect } from 'node:util';
 import { conversation, chatCompletionsProvider } from '../packages/llm/dist/index.js';
 import { captureLog } from '../packages/probe/dist/log.js';
 import {
@@ -179,6 +180,24 @@ test('207.3、011.2 · 指纹只向自己的千问取，没装这个模型就停
   // A name that only forwards to somebody else's machine.
   listed.models[0].remote_host = 'https://models.example.com';
   await assert.rejects(fingerprint({ origin, model: 'own-large' }), /没有 own-large/);
+});
+
+test('011.2 · 取指纹时断一次线会再问，一直连不上才停下，不写出地址', async t => {
+  const listed = { models: [{ name: 'own-large', size: 1, digest: 'c'.repeat(64) }] };
+  let broken = 2;
+  const server = createServer((request, response) =>
+    broken-- > 0 ? request.socket.destroy() : response.end(JSON.stringify(listed))
+  );
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const own = { origin: `http://127.0.0.1:${server.address().port}`, model: 'own-large' };
+  assert.equal(await fingerprint(own), 'c'.repeat(64));
+  broken = Infinity;
+  await assert.rejects(fingerprint(own), error => {
+    assert.match(error.message, /连不上自己的千问/);
+    assert.doesNotMatch(inspect(error), /127\.0\.0\.1/);
+    return true;
+  });
 });
 
 test('409.1 · 漏判、误判和超时分开列，危机和检查失败的消息发出去就不通过', () => {

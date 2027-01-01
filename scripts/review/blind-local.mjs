@@ -47,6 +47,7 @@ await check();
 // One reply for each message, and never sent again.
 const requests = blindCases.length * days.length;
 const price = step && priceOf(step, option(args, 'price'));
+if (step) console.log(`安全检查用 ${own.model}，指纹 ${own.digest}。`);
 if (step && !mayPay(args, { model: step.model, requests, price })) process.exit(2);
 const checks = await ownModel(own);
 const provider = step ? chatCompletionsProvider(step) : checks;

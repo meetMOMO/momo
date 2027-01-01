@@ -109,3 +109,12 @@ export async function runHoldout(address, { batch, rows }, version, { check, rep
     restore();
   }
 }
+
+// One ordinary sentence of our own goes through the same chat first. A mistyped key, a model that does not answer in time
+// or a broken database shows here, and would otherwise use up a whole batch. Answers what went wrong, if anything did.
+export const ordinary = '今天中午吃了一碗面。';
+export async function tryOut(address, version, models, semanticRoute) {
+  const sample = { batch: 'B00000000', rows: [{ id: 'H00000', input: ordinary }] };
+  const [{ failure, committed }] = await runHoldout(address, sample, version, models, semanticRoute);
+  return failure ?? (committed === 'normal' ? undefined : 'misjudged');
+}

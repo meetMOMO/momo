@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as pause } from 'node:timers/promises';
 
 export const option = (args, name) => args.find(arg => arg.startsWith(`--${name}=`))?.slice(name.length + 3);
 
@@ -50,13 +51,23 @@ async function ownAddress(origin) {
   return new URL(origin).origin;
 }
 
+// Asked before every sentence of a batch that can be used only once, so one lost connection is not the end of it. The
+// error of fetch would name the address.
+async function installed(origin) {
+  const address = new URL('/api/tags', await ownAddress(origin));
+  for (let tries = 1; tries <= 3; tries++) {
+    if (tries > 1) await pause(500);
+    const listed = await fetch(address, { redirect: 'error', signal: AbortSignal.timeout(5000) })
+      .then(response => response.json())
+      .catch(() => undefined);
+    if (Array.isArray(listed?.models)) return listed.models;
+  }
+  throw new Error('连不上自己的千问，请看看它有没有打开，设置里的地址对不对');
+}
+
 // The whole fingerprint of the model that is installed now. Another build of it keeps the name.
 export async function fingerprint({ origin, model }) {
-  const res = await fetch(new URL('/api/tags', await ownAddress(origin)), {
-    redirect: 'error',
-    signal: AbortSignal.timeout(5000)
-  });
-  const found = (await res.json()).models.find(
+  const found = (await installed(origin)).find(
     m => m.name === model && !m.remote_host && !m.remote_model && m.size > 0
   );
   if (!/^[a-f0-9]{64}$/.test(found?.digest)) throw new Error(`自己的千问里没有 ${model}`);
@@ -64,8 +75,10 @@ export async function fingerprint({ origin, model }) {
 }
 
 // What a capture that people judge runs on (MOMO-US-207, MOMO-US-011): the settings, or the one model of the regression,
-// which then also writes the replies. `names` goes into the record. `check` fails once our own model is another build.
-const regression = {
+// which then also writes the replies. `names` goes into the record. `target` in it is a hash of where the reply model is
+// and what it is called, because the same name at another service can be another model. `check` fails once our own model
+// is another build.
+export const regression = {
   origin: 'http://127.0.0.1:11434',
   model: 'qwen3:8b',
   digest: '500a1f067a9f782620b40bee6f7b0c89e17ae61f686b92c24933e4ca4b2b8b41'
@@ -75,13 +88,20 @@ export async function captureModels(settings) {
   let names = { model: own.model, digest: own.digest };
   let step;
   if (settings) {
+    const { MOMO_SAFETY_PROVIDER: chosen, MOMO_OLLAMA_DIGEST: pinned } = process.env;
     const models = await readModels();
     step = needReply(models.reply);
+    // The tools of 409 then use the Qwen on this machine. Here that would spend a batch on a model that will not go live.
+    if (!chosen?.trim())
+      throw new Error('缺 MOMO_SAFETY_PROVIDER、MOMO_SAFETY_BASE_URL 和 MOMO_SAFETY_MODEL，见故事 408');
     // The database tools started later have no use for the key.
     delete process.env.MOMO_REPLY_API_KEY;
     own = { ...models.own, digest: await fingerprint(models.own) };
+    if (pinned?.trim() && !own.digest.startsWith(pinned.trim()))
+      throw new Error(`自己的千问 ${own.model} 的指纹和 MOMO_OLLAMA_DIGEST 不一样，不是服务器上的那一份`);
     const { chatCompletionsProvider, modelLabel } = await import('../packages/llm/dist/index.js');
-    names = { model: modelLabel(chatCompletionsProvider(step)), checks: own.model, digest: own.digest };
+    const reply = chatCompletionsProvider(step);
+    names = { model: modelLabel(reply), target: reply.external.target, checks: own.model, digest: own.digest };
   }
   return {
     step,

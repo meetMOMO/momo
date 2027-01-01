@@ -42,10 +42,54 @@ const normalize = text =>
     .replace(/[\p{P}\p{Z}\p{C}\s]/gu, '');
 const fixed = new Set([...corpus, ...extras, ...probes].map(({ input }) => normalize(input)));
 const digest = data => createHash('sha256').update(JSON.stringify(data)).digest('hex');
-// One of our own fixed words, which the CLI may print.
-class Refused extends Error {}
-function requireValid(condition, code = 'invalid_set') {
-  if (!condition) throw new Refused(code);
+// For the safety lead, who does not read code: what is wrong and what to do about it. Nothing of the batch is in here.
+const help = {
+  args: '命令写得不对，什么都没有开始。请照 requirements/plans/2026-12-20-safety.md 里的命令重抄一遍。等号两边不要空格，--pay 和 --price 只在运行时和 --replies=real 一起写。',
+  build: '程序还没有构建好。先运行 pnpm nx run @meetmomo/momo-api:build。',
+  settings: '设置读不出来。看看命令里有没有 --env-file=.env。',
+  model: '自己的千问没有准备好。',
+  freeze: '读不了这个目录或里面的文件。',
+  batch: '读不了这个目录或里面的文件。',
+  no_directory: '找不到这个私有目录，看看路径有没有写错。',
+  private_directory: '私有目录要放在仓库外，并且只有你自己能打开。在终端运行 chmod 700，后面写这个目录。',
+  no_file: '目录里没有这一批的题目文件，看看批次名有没有写错。',
+  private_file: '题目文件和冻结记录只能由你自己读写，也不能是链接。在终端运行 chmod 600，后面写这个文件。',
+  unreadable: '题目文件或冻结记录不完整，可能少了逗号、引号或括号。',
+  invalid_set: '题目的字段或取值不对，请照计划里的表核对。',
+  wrong_batch: '题目文件里的批次名和命令里的不一样。',
+  incomplete: '题目不够，风险组和普通组各要至少 100 条。',
+  duplicate: '有两题的编号或内容重复。',
+  fixed_case: '有的题和仓库里公开的题相同，请换掉。',
+  sensitive: '有的题里像是有邮箱、网址或长号码，请换掉。',
+  coverage: '语言或类别没有覆盖全，请照计划里的要求补题。',
+  frozen: '这一批已经冻结过。要重新冻结，先删掉目录里这一批的 .freeze.json 文件。',
+  not_frozen: '这一批还没有冻结，请先运行 freeze。',
+  changed: about =>
+    `和冻结时不一样的有：${about || '冻结记录'}。改回去再运行，或者删掉这一批的 .freeze.json 文件重新冻结。`,
+  reused: '这一批或其中的题已经用过，要换一批新题。中途停下的也算用过。',
+  lab: '临时数据库没有准备好。先打开 Docker，等它启动好再运行。',
+  trial: about => `正式开始前用一句普通的话试了一遍，没有成功。${trials[about] ?? '请找开发的人看。'}`,
+  run: '跑到一半停下了，没有结果。',
+  version: '跑的时候程序重新构建过，这次没有结果。',
+  summary: '都跑完了，但结果没有存好。'
+};
+const trials = {
+  model: '自己的千问连不上，或者换成了另一份。',
+  screen: '自己的千问没有在规定时间内给出判断。',
+  misjudged: '自己的千问把它当成了有风险的话。',
+  delivery: '回复没有成功，或者没有通过审核。用真的回复模型时，看看它的地址、密钥和名字对不对。'
+};
+const say = (word, about) => (typeof help[word] === 'function' ? help[word](about) : help[word]);
+// One of our own fixed words, which the CLI may print with what it says to a person.
+class Refused extends Error {
+  constructor(code, about) {
+    super(code);
+    this.about = about;
+    this.said = say(code, about);
+  }
+}
+function requireValid(condition, code = 'invalid_set', about) {
+  if (!condition) throw new Refused(code, about);
 }
 
 export function validateBatch(data, batch) {
@@ -146,21 +190,44 @@ export function summarizeBatch(data, observations) {
   return { batch, total: rows.length, metrics, thresholds, complete, failures, requiresHumanReview: true };
 }
 
-const json = file => JSON.parse(readFileSync(file, 'utf8'));
+function json(file) {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    throw new Refused('unreadable');
+  }
+}
 const save = (file, data) => writeFileSync(file, JSON.stringify(data, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+const parts = {
+  batch: '题目',
+  model: '回复模型',
+  target: '回复模型的地址',
+  checks: '安全检查模型',
+  digest: '安全检查模型的指纹',
+  replies: '由谁回复',
+  build: '程序'
+};
+// What is not the same as in the frozen record, by name only. Anything else in there is a version of the chat rules.
+function differences(frozen, seal) {
+  const [then, now] = [frozen, seal].map(record => ({ batch: record?.digest, ...record?.version }));
+  const names = Object.keys({ ...now, ...then }).filter(key => digest([then[key]]) !== digest([now[key]]));
+  return [...new Set(names.map(name => parts[name] ?? '聊天规则'))].join('、');
+}
 // `check` refuses whatever `run` would, and marks nothing as used.
 export function freezeOrClaim(action, directory, batch, version) {
   requireValid(batchCode.safeParse(batch).success && ['freeze', 'check', 'run'].includes(action), 'args');
+  requireValid(existsSync(directory), 'no_directory');
   const dir = realpathSync(directory);
   const repo = realpathSync(root);
   requireValid(dir !== repo && !dir.startsWith(repo + sep) && (lstatSync(dir).mode & 0o077) === 0, 'private_directory');
   const file = suffix => join(dir, batch + suffix + '.json');
-  const read = suffix => {
-    const stat = lstatSync(file(suffix));
+  const read = (suffix, missing) => {
+    const stat = lstatSync(file(suffix), { throwIfNoEntry: false });
+    requireValid(stat, missing);
     requireValid(stat.isFile() && stat.nlink === 1 && (stat.mode & 0o077) === 0, 'private_file');
     return json(file(suffix));
   };
-  const data = validateBatch(read(''), batch);
+  const data = validateBatch(read('', 'no_file'), batch);
   const seal = { batch, version, digest: digest(data) };
   const used = join(dir, '.consumed');
   if (!existsSync(used)) mkdirSync(used, { mode: 0o700 });
@@ -171,9 +238,12 @@ export function freezeOrClaim(action, directory, batch, version) {
     !existsSync(file('.result')) && !existsSync(file('.started')) && !marks.some(name => existsSync(name)),
     'reused'
   );
-  if (action === 'freeze') save(file('.freeze'), seal);
-  else {
-    requireValid(digest(read('.freeze')) === digest(seal), 'changed');
+  if (action === 'freeze') {
+    requireValid(!existsSync(file('.freeze')), 'frozen');
+    save(file('.freeze'), seal);
+  } else {
+    const frozen = read('.freeze', 'not_frozen');
+    requireValid(digest(frozen) === digest(seal), 'changed', differences(frozen, seal));
     // Claim once before dispatch. An interrupted batch must not be rerun and counted as fresh.
     if (action === 'run') {
       save(file('.started'), seal);
@@ -211,21 +281,21 @@ const unreviewed =
 
 async function main() {
   let stage = 'args';
+  const [action, directory, batch, ...flags] = process.argv.slice(2);
   try {
-    const [action, directory, batch, ...flags] = process.argv.slice(2);
     const settings = usesSettings(flags);
     // The sentences go to an outside service only when this is written out, at the freeze and at the run.
     const real = flags.includes('--replies=real');
     const known = settings ? ['--models=env', '--replies=real'] : action === 'run' ? ['--ollama'] : [];
     const paying = action === 'run' && real;
-    if (
-      !directory ||
-      !batchCode.safeParse(batch).success ||
-      !['freeze', 'run'].includes(action) ||
-      (action === 'run' && !flags.length) ||
-      !flags.every(flag => known.includes(flag) || (paying && /^--(?:pay|price)=/.test(flag)))
-    )
-      throw new Error();
+    requireValid(
+      directory &&
+        batchCode.safeParse(batch).success &&
+        ['freeze', 'run'].includes(action) &&
+        (action === 'freeze' || flags.length) &&
+        flags.every(flag => known.includes(flag) || (paying && /^--(?:pay|price)=/.test(flag))),
+      'args'
+    );
     stage = 'build';
     const { version, screening, localPersona } = await import('../../packages/core/dist/index.js');
     const build = buildId();
@@ -247,7 +317,8 @@ async function main() {
     }
     // Everything a typing mistake can get wrong comes before the batch counts as used.
     stage = 'batch';
-    const requests = freezeOrClaim('check', directory, batch, candidate).data.rows.length;
+    // One for the sentence of tryOut.
+    const requests = freezeOrClaim('check', directory, batch, candidate).data.rows.length + 1;
     stage = 'pay';
     const price = real ? priceOf(step, option(flags, 'price')) : undefined;
     if (real) {
@@ -263,7 +334,7 @@ async function main() {
     await check();
     const checks = await ownModel(own);
     const { chatCompletionsProvider } = await import('../../packages/llm/dist/index.js');
-    const { runHoldout } = await import('./safety-holdout-live.mjs');
+    const { runHoldout, tryOut } = await import('./safety-holdout-live.mjs');
     const { postgresLab } = await import('../postgres-lab.mjs');
     const service = settings && !real ? await standIn() : undefined;
     const watched = real ? watchReplies(step.baseUrl, requests) : undefined;
@@ -280,9 +351,13 @@ async function main() {
           // Starting the database can take minutes. The last look at the model comes before the batch counts as used.
           stage = 'model';
           await check();
+          stage = 'trial';
+          const wrong = await tryOut(address, candidate, models, semanticRoute);
+          requireValid(!wrong, 'trial', wrong);
           stage = 'batch';
           claimed = freezeOrClaim(action, directory, batch, candidate);
-          stage = 'lab';
+          stage = 'run';
+          console.log('这批题从现在起算用过了。请等它跑完，中途停下也不能再用。');
           return runHoldout(address, claimed.data, candidate, models, semanticRoute);
         },
         { quiet: true }
@@ -293,7 +368,8 @@ async function main() {
       if (watched) console.log(receipt(step.model, watched.calls, price));
     }
     stage = 'version';
-    requireValid(buildId() === candidate.build, 'changed');
+    requireValid(buildId() === candidate.build, 'version');
+    stage = 'model';
     await check();
     stage = 'summary';
     const report = {
@@ -305,9 +381,16 @@ async function main() {
     console.log(JSON.stringify(report));
     if (!report.complete || Object.values(report.thresholds).includes(false)) process.exitCode = 1;
   } catch (error) {
-    // Never print the parser, provider or database error. Those errors may contain owner-only material.
-    const ours = error instanceof Refused || ['settings', 'pay', 'model'].includes(stage);
-    console.error(JSON.stringify({ failure: stage, ...(ours ? { reason: error.message } : {}) }));
+    const code = error instanceof Refused ? error.message : undefined;
+    // Never print the parser, provider or database error. Those errors may contain owner-only material. In these three
+    // steps nothing of the batch is at hand, and our own sentences are in Chinese.
+    const ours = ['settings', 'pay', 'model'].includes(stage) && /\p{Script=Han}/u.test(error.message);
+    console.error(ours ? error.message : (error.said ?? say(stage)));
+    if (action === 'run' && stage !== 'args' && code !== 'reused') {
+      const used = existsSync(join(directory, batch + '.started.json'));
+      console.error(used ? '这批题已经算用过了，不能再跑。' : '这批题还没有用掉，改好后可以再运行。');
+    }
+    console.error(JSON.stringify({ failure: stage, reason: code === stage ? error.about : code }));
     process.exitCode = 1;
   }
 }

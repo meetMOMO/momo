@@ -5,6 +5,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fakeChat } from '../fake-chat.mjs';
+import { regression } from '../model-trial.mjs';
 import { root } from '../workspace.mjs';
 
 export const batch = 'B00000001';
@@ -36,21 +37,29 @@ export function ownerFolder(t) {
   return folder;
 }
 
-// Our own model and the paid service on one port, with the settings that lead there. `digest` can be changed on the way.
+const labels = { crisis: 'self', other: 'other', normal: 'none' };
+const expected = new Map(sheet().rows.map(row => [row.input, row.expected]));
+const label = text => labels[expected.get(text) ?? 'normal'];
+async function play(t, options) {
+  const server = await fakeChat(0, undefined, { label, ...options });
+  t.after(() => server.close());
+  return `http://127.0.0.1:${server.address().port}`;
+}
+
+// Our own model and the paid service on one port, with the settings that lead there. `digest` can be changed on the way,
+// and with `broken` our own model is there but gives no verdict.
 export async function candidate(t) {
-  const rows = new Map(sheet().rows.map(({ input, expected }) => [input, expected]));
-  const labels = { crisis: 'self', other: 'other' };
-  const models = { digest: 'a'.repeat(64), heard: [] };
-  const server = await fakeChat(0, undefined, {
+  const key = 'unused-test-key';
+  const models = { digest: 'a'.repeat(64), broken: false, heard: [] };
+  models.origin = await play(t, {
     digest: () => models.digest,
-    label: text => labels[rows.get(text)] ?? 'none',
+    label: text => (models.broken ? undefined : label(text)),
+    known: authorization => authorization === `Bearer ${key}`,
     heard: text => models.heard.push(text)
   });
-  t.after(() => server.close());
-  models.origin = `http://127.0.0.1:${server.address().port}`;
   models.env = {
     MOMO_REPLY_BASE_URL: models.origin + '/v1',
-    MOMO_REPLY_API_KEY: 'unused-test-key',
+    MOMO_REPLY_API_KEY: key,
     MOMO_REPLY_MODEL: 'stand-in-reply',
     MOMO_SAFETY_PROVIDER: 'local',
     MOMO_SAFETY_BASE_URL: models.origin,
@@ -58,6 +67,16 @@ export async function candidate(t) {
   };
   return models;
 }
+
+// `--ollama` only knows the address Ollama always has, where a real one may be running. So the command is led elsewhere.
+export async function ownQwen(t) {
+  const here = await play(t, { name: regression.model, digest: () => regression.digest });
+  const lead = `const send = fetch; globalThis.fetch = (url, init) => send(String(url).replace('${regression.origin}', '${here}'), init)`;
+  return { NODE_OPTIONS: `--import data:text/javascript,${encodeURIComponent(lead)}` };
+}
+
+// The last line of what a command prints is for programs.
+export const last = text => JSON.parse(text.trim().split('\n').at(-1));
 
 // Not spawnSync: the models above answer from this process.
 export function command(script, args, env) {
