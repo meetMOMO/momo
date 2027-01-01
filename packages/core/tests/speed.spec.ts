@@ -1,5 +1,5 @@
 import { runInNewContext } from 'node:vm';
-import { expect, test } from 'vitest';
+import { beforeAll, expect, test } from 'vitest';
 import {
   asksRecentLife,
   asksToStop,
@@ -22,12 +22,15 @@ import {
 // Every rule here once needed seconds or longer for a message of the allowed length, because a repeated part could be
 // read in more than one way or was searched again from every character. The server answers nobody else meanwhile.
 // The limit is far above what a busy machine needs, and stops a rule that would not come back at all.
-const inTime = (run: () => unknown) => runInNewContext('run()', { run }, { timeout: 2000 });
+const inTime = (run: () => unknown, timeout = 2000) => runInNewContext('run()', { run }, { timeout });
 const now = new Date('2026-12-25T04:00:00Z');
 const message = 2000;
 const draft = 4000;
 const long = (start: string, part: string, end: string, length = message) =>
   start + part.repeat(Math.floor((length - start.length - end.length) / part.length)) + end;
+
+// The engine reads the many crisis rules in once per process, at the first long message. That is not what is measured.
+beforeAll(() => inTime(() => classify(long('我', '嗯', '得想死')), 20_000));
 
 test.each(['嗯', '哈', '嗯哈', '刚', '刚刚', '我刚', '我刚刚', '我其实刚刚'])('自述未成年 · 「%s」重复到上限', part => {
   for (const end of ['他我15岁', '他', '15岁的'])
