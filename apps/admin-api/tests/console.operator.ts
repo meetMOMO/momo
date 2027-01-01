@@ -287,13 +287,22 @@ test('502.4、502.5、508.1 · 临时口令只能用一次，先设新口令；�
   assert.equal((await reset(someone.name)).status, 403);
   assert.equal((await someone.page('/conversations')).status, 200);
   await setSwitch('debug', true);
+  // The list tells an admin whose answer got lost that there is one nobody has used.
+  const waits = async () =>
+    (await admin(`/accounts?search=${someone.name}`)).body.accounts.find((row: any) => row.account === someone.name)
+      .temporary;
+  assert.equal(await waits(), false);
+  const lost = (await reset(someone.name)).body.password;
+  assert.equal(await waits(), true);
   const { body, status } = await reset(someone.name);
   assert.equal(status, 201);
+  assert.equal((await page()('/login', { body: { user: someone.name, password: lost } })).status, 401);
   assert.equal((await someone.page('/conversations')).status, 401);
   assert.equal((await page()('/login', { body: { user: someone.name, password: someone.password } })).status, 401);
   const restricted = page();
   const login = await restricted('/login', { body: { user: someone.name, password: body.password } });
   assert.deepEqual([login.status, login.body], [200, { user: someone.id, newPassword: true }]);
+  assert.equal(await waits(), false);
   for (const path of ['/conversations', '/memory', '/sessions', '/channels'])
     assert.deepEqual(
       [(await restricted(path)).status, (await restricted(path)).body],
@@ -314,6 +323,7 @@ test('502.4、502.5、508.1 · 临时口令只能用一次，先设新口令；�
   // Switched off before it was used.
   const unused = (await reset(someone.name)).body.password;
   await setSwitch('debug', false);
+  assert.equal(await waits(), false);
   assert.equal((await page()('/login', { body: { user: someone.name, password: unused } })).status, 401);
   await setSwitch('debug', true);
   assert.equal((await page()('/login', { body: { user: someone.name, password: unused } })).status, 401);

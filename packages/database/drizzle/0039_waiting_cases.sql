@@ -40,3 +40,36 @@ BEGIN
      WHERE o.status='reviewed' AND r.reviewed_at>clock_timestamp()-interval '30 days' ORDER BY r.reviewed_at DESC LIMIT 200)) s
    LEFT JOIN admin.claims c ON c.case_id=s.turn_id LEFT JOIN safety_ops.dispositions d ON d.case_id=s.turn_id) x) y);
 END $$;
+--> statement-breakpoint
+
+-- ── When the answer to a step got lost, MOMO-US-504 and 502 ──
+-- Whoever has the case already and asks again gets what they wanted, and it is written down once. Only somebody else is
+-- refused. The case is locked first, so two of them never both get it.
+CREATE OR REPLACE FUNCTION admin.claim_case(token text,item uuid) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE who admin.operators:=admin.enter(token,'duty');
+BEGIN
+ PERFORM 1 FROM public.safety_cases s WHERE s.turn_id=item AND s.status<>'reviewed' FOR UPDATE;
+ IF NOT FOUND THEN PERFORM admin.refuse(404,'no open case'); END IF;
+ IF EXISTS(SELECT 1 FROM admin.claims c WHERE c.case_id=item AND c.operator_id=who.id AND c.claimed_at IS NOT NULL) THEN RETURN; END IF;
+ INSERT INTO admin.claims AS c(case_id,operator_id,operator_name,claimed_at) VALUES(item,who.id,who.name,clock_timestamp())
+  ON CONFLICT (case_id) DO UPDATE SET operator_id=excluded.operator_id,operator_name=excluded.operator_name,claimed_at=excluded.claimed_at WHERE c.claimed_at IS NULL;
+ IF NOT FOUND THEN PERFORM admin.refuse(409,'already taken'); END IF;
+ PERFORM admin.note(who,'case_claim',item::text,null,null);
+END $$;
+--> statement-breakpoint
+-- As in 0028, and whether a temporary password waits for its one use. Nobody may have seen it, and then it takes another.
+CREATE OR REPLACE FUNCTION admin.accounts(token text,search text,skip integer) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE who admin.operators:=admin.enter(token,'admin'); wanted text:=lower(btrim(coalesce(search,'')));
+BEGIN
+ RETURN (WITH found AS (
+  SELECT a.user_id,a.created_at,a.last_input,a.disabled_at,a.deleted_at,a.minor_at,a.suspended_at FROM public.accounts a
+   WHERE starts_with(a.user_id,'local:') AND strpos(substr(a.user_id,7),wanted)>0
+ ) SELECT jsonb_build_object('total',(SELECT count(*) FROM found),'accounts',coalesce((SELECT jsonb_agg(jsonb_build_object(
+   'account',substr(f.user_id,7),'created_at',f.created_at,'last_input',f.last_input,'disabled',f.disabled_at IS NOT NULL,'minor',f.minor_at IS NOT NULL,'suspended',f.suspended_at IS NOT NULL,
+   'apple',EXISTS(SELECT 1 FROM public.apple_identities i WHERE i.user_id=f.user_id),
+   'temporary',EXISTS(SELECT 1 FROM public.local_credentials l WHERE l.user_id=f.user_id AND l.temporary='issued'),
+   'deleted',f.deleted_at IS NOT NULL,'agreed',admin.agreed(f.user_id),
+   'logins',(SELECT count(*) FROM public.login_sessions s WHERE s.user_id=f.user_id AND s.expires>clock_timestamp())
+   ) ORDER BY f.created_at DESC NULLS LAST,f.user_id)
+  FROM (SELECT * FROM found ORDER BY created_at DESC NULLS LAST,user_id OFFSET greatest(coalesce(skip,0),0) LIMIT 50) f),'[]'::jsonb)));
+END $$;

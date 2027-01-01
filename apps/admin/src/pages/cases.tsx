@@ -12,6 +12,13 @@ const Help = ({ about, children }: { about: string; children: string }) => (
     {children}
   </Link>
 );
+// The list is read again after a claim that was refused or that nobody answered, and it knows who has the case now.
+function claimed(now?: Case): Record<string, string> {
+  const other = '别人已经认领了。';
+  if (!now?.claimed_by) return { 409: other };
+  const says = now.mine ? '这条已经是你认领的。' : other;
+  return Object.fromEntries([0, 409, 500, 502, 503, 504].map(status => [status, says]));
+}
 // The red number in the menu is the first of these.
 function Count({ open }: { open: Case[] }) {
   const [free, mine] = [open.filter(item => !item.claimed_by).length, open.filter(item => item.mine).length];
@@ -181,7 +188,7 @@ export function Cases({ from, me }: { from: UseQueryResult<Case[]>; me: Me }) {
           confirm="认领"
           said={`认领了，个案 ${caseNo(asking.item)} 由你处理。`}
           close={close}
-          errors={{ 409: '别人已经认领了。' }}
+          errors={claimed(from.data?.find(({ case: id }) => id === asking.item.case))}
           run={() => api(`/cases/${asking.item.case}/claim`, {})}
         />
       )}

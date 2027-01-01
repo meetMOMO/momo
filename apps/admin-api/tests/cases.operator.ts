@@ -312,6 +312,12 @@ test('504 · 危机时用户照常拿到求助信息，值班群收到不含内�
   assert.deepEqual(both.map(({ status }) => status).sort(), [204, 409]);
   const [holder, other] = both[0].status === 204 ? [first, second] : [second, first];
   assert.equal((await listed(other)).claimed_by, holder.who.name);
+  // Once more by the same person, whose first answer got lost. It is theirs, and it is written down once.
+  const { claimed_at } = await listed(holder);
+  assert.equal((await holder(`/cases/${item.id}/claim`, { method: 'POST' })).status, 204);
+  assert.equal((await other(`/cases/${item.id}/claim`, { method: 'POST' })).status, 409);
+  assert.equal((await listed(holder)).claimed_at, claimed_at);
+  assert.equal((await audit('case_claim')).filter(row => row.target === item.id).length, 1);
   assert.equal((await other(`/cases/${item.id}/contact`, { method: 'POST' })).status, 403);
   const contact = (await holder(`/cases/${item.id}/contact`, { method: 'POST' })).body;
   assert.equal(contact.account, someone.name);

@@ -191,6 +191,156 @@ for (const broken of ['gone', 'silent'] as const)
     expect([asked, sent]).toEqual([1, []]);
   });
 
+test('504.2 · 认领的回音丢了，列表重新取到以后写明这条已经是你认领的，再点也算认领到', async ({ page }) => {
+  const claim = `POST /cases/${item.case}/claim`;
+  const { sent, table } = await open(
+    page,
+    '/cases',
+    { role: 'duty' },
+    { 'GET /cases': { body: [item] }, [claim]: { status: 0 } }
+  );
+  await page.getByRole('button', { name: '认领' }).click();
+  const dialog = page.getByRole('dialog');
+  // The server did it, and only its answer got lost.
+  table['GET /cases'] = { body: [{ ...item, claimed_by: 'lin', claimed_at: item.at, mine: true }] };
+  await dialog.getByRole('button', { name: '认领' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('这条已经是你认领的。');
+  table[claim] = { status: 204 };
+  await dialog.getByRole('button', { name: '认领' }).click();
+  await expect(notice(page)).toContainText('由你处理。');
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('tbody .tag')).toHaveText('你已认领');
+  expect(sent.map(({ path }) => path)).toEqual([claim, claim]);
+});
+
+test('504.2 · 认领的回音丢了，其实是别人认领的，也照实写', async ({ page }) => {
+  const { table } = await open(
+    page,
+    '/cases',
+    { role: 'duty' },
+    { 'GET /cases': { body: [item] }, [`POST /cases/${item.case}/claim`]: { status: 0 } }
+  );
+  await page.getByRole('button', { name: '认领' }).click();
+  table['GET /cases'] = { body: [{ ...item, claimed_by: 'chen', claimed_at: item.at }] };
+  await page.getByRole('dialog').getByRole('button', { name: '认领' }).click();
+  await expect(page.getByRole('dialog').getByRole('alert')).toHaveText('别人已经认领了。');
+});
+
+test('502.4 · 重置口令的回音丢了，写明可能已经重置，账号里看得到有一个临时口令没有用，能再重置一次', async ({
+  page
+}) => {
+  const account = {
+    account: 'chen',
+    created_at: '2026-12-01T10:00:00Z',
+    last_input: null,
+    disabled: false,
+    minor: false,
+    suspended: false,
+    deleted: false,
+    agreed: true,
+    temporary: false,
+    logins: 1
+  };
+  const reset = 'POST /accounts/chen/password';
+  const { sent, table } = await open(
+    page,
+    '/accounts',
+    { debug: true },
+    { 'GET /accounts': { body: { total: 1, accounts: [account] } }, [reset]: { status: 0 } }
+  );
+  const dialog = page.getByRole('dialog');
+  await expect(page.getByText('有一个临时口令还没有用')).toHaveCount(0);
+  await page.getByRole('button', { name: '重置口令' }).click();
+  await dialog.getByLabel('原因').fill('本人忘了口令');
+  table['GET /accounts'] = { body: { total: 1, accounts: [{ ...account, temporary: true, logins: 0 }] } };
+  await dialog.getByRole('button', { name: '重置口令' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('没有得到答复，可能已经重置了。');
+  await expect(dialog.getByRole('alert')).toContainText('再重置一次会生成一个新的，前一个就不能用了。');
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await expect(page.getByRole('row').filter({ hasText: 'chen' })).toContainText('有一个临时口令还没有用');
+  await page.getByRole('button', { name: '重置口令' }).click();
+  await dialog.getByLabel('原因').fill('上一次没有看到');
+  table[reset] = { status: 201, body: { password: 'sample-password' } };
+  await dialog.getByRole('button', { name: '重置口令' }).click();
+  await expect(dialog).toContainText('sample-password');
+  expect(sent.map(({ path }) => path)).toEqual([reset, reset]);
+});
+
+test('504、505 · 一位值班的人从头走一遍：新个案、认领过的、回音丢了、断网、答复写到一半登录结束', async ({
+  page,
+  context
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.install({ time: new Date('2026-12-24T23:10:00+08:00') });
+  const person = { name: 'lin', role: 'duty', debug: false, registration: false, anyone: false };
+  const taken = { ...item, case: 'bdc9e448-0000-4000-8000-000000000001', notified: true, claimed_by: 'chen' };
+  const fresh = { ...item, case: 'f65f9e6b-0000-4000-8000-000000000002', at: '2026-12-24T15:08:00Z', notified: true };
+  const complaint = {
+    source: 'complaint',
+    id: '00000000-0000-4000-8000-000000000008',
+    account: 'zhou',
+    kind: 'complaint',
+    category: 'content',
+    text: '回复太慢了',
+    created_at: '2026-12-20T10:00:00Z',
+    due_at: '2026-12-27T10:00:00Z',
+    answer: null,
+    answered_at: null,
+    answered_by: null,
+    overdue: false,
+    stopped: false
+  };
+  const answer = `POST /complaints/complaint/${complaint.id}/answer`;
+  const { sent, table } = await open(page, '/cases', person, {
+    'GET /cases': { body: [fresh, taken] },
+    'GET /complaints': { body: [complaint] },
+    [`POST /cases/${fresh.case}/claim`]: { status: 0 },
+    'POST /login': { body: {} }
+  });
+  const dialog = page.getByRole('dialog');
+  const entry = page.getByRole('link', { name: '危机个案' });
+  // The new one is on top, and only that one is red.
+  await expect(page.locator('tbody tr').first()).toContainText('f65f9e6b');
+  await expect(entry.locator('.badge')).toHaveText('1');
+  await expect(entry).toContainText('共 2');
+  await page.getByRole('button', { name: '认领' }).click();
+  await expect(dialog.getByRole('heading')).toHaveText('认领个案 f65f9e6b');
+  table['GET /cases'] = { body: [{ ...fresh, claimed_by: 'lin', claimed_at: fresh.at, mine: true }, taken] };
+  await dialog.getByRole('button', { name: '认领' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('这条已经是你认领的。');
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await expect(entry.locator('.badge')).toHaveCount(0);
+
+  await context.setOffline(true);
+  const cut = (route: Route) => route.abort('internetdisconnected');
+  await page.route('**/api/**', cut);
+  await page.clock.runFor(16_000);
+  await expect(alert(page)).toContainText('取不到数据，现在的情况不清楚。上一次取到是 2026/12/24 23:10。');
+  await expect(entry.locator('.badge')).toHaveText('?');
+  await page.unroute('**/api/**', cut);
+  await context.setOffline(false);
+  await expect(page.locator('tbody .tag').first()).toHaveText('你已认领');
+  await expect(entry.locator('.badge')).toHaveCount(0);
+
+  await page.getByRole('link', { name: '投诉' }).click();
+  await page.getByRole('button', { name: '答复' }).click();
+  await page.getByRole('textbox', { name: '答复' }).fill('查过了，那天服务停过。');
+  table['GET /me'] = table[answer] = { status: 401 };
+  await page.getByRole('button', { name: '答复并结案' }).click();
+  await expect(page.getByText('登录已经结束，请重新登录。')).toBeVisible();
+  await page.getByLabel('账号').fill('lin');
+  await page.getByLabel('口令').fill('sample-password');
+  table['GET /me'] = { body: person };
+  table[answer] = { status: 204 };
+  await page.getByRole('button', { name: '登录' }).click();
+  await page.getByRole('button', { name: '答复' }).click();
+  await expect(page.getByRole('textbox', { name: '答复' })).toHaveValue('查过了，那天服务停过。');
+  sent.length = 0;
+  await page.getByRole('button', { name: '答复并结案' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(sent).toEqual([{ path: answer, body: { answer: '查过了，那天服务停过。' } }]);
+});
+
 test('504.2、504.7 · 没人认领的用醒目的颜色，认领了的不用；红色数字只数没人认领的，旁边写总数', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const taken = { ...item, notified: true, claimed_at: item.at };

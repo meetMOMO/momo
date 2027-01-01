@@ -103,6 +103,8 @@ export type Accounts = {
     agreed: boolean;
     // Signs in with Apple, so there is no password (MOMO-US-615).
     apple?: boolean;
+    // A temporary password was made and nobody has logged in with it.
+    temporary?: boolean;
     logins: number;
   }[];
 };
