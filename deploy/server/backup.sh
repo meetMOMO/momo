@@ -147,7 +147,8 @@ copy_register() {
     [[ $copy != "{\"head\":{\"seq\":${head% *},\"digest\":\"${head#* }\"},"* ]]; then
     if ! read_register "$version" | seal "$version" seal >state/register.momo; then
       rm -f state/register.momo
-      say '删除登记没有读出来，或者没有加密成功'
+      # The register is read with the password in .env, which the database learns only from a deployment.
+      say "删除登记没有读出来，或者没有加密成功。改过 .env 里的数据库口令、还没有部署的话，先运行 ./momo.sh deploy ${version}"
       return
     fi
     bring state/register.momo register.momo || { say '删除登记没有复制到服务器外' && return; }

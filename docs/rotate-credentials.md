@@ -47,7 +47,7 @@ rm state/new-passwords
 ./momo.sh renew backup-key
 ```
 
-它换上新密钥，提醒把两把都另存，再马上用新密钥做一份备份。看到提醒就去存，不用等它做完。打开了每日备份的话，服务器外的备份和删除登记也一起换好。连不上服务器外的存放位置时，它不会开始。
+它换上新密钥，提醒把两把都另存，再马上用新密钥做一份备份。看到提醒就去存，不用等它做完。打开了每日备份的话，服务器外的备份和删除登记也一起换好。连不上服务器外的存放位置时，它不会开始。数据库口令改过、还没有部署的话，先部署成功，再换备份密钥。
 
 密钥不显示，两把都在 `.env` 里：`MOMO_BACKUP_KEY` 是新的，`MOMO_BACKUP_KEY_OLD` 是旧的。**分开存进密码管理器**，旧的注明「只用来打开更换之前的备份」。服务器坏了，只有它们能打开备份。下面这条会在屏幕上显示两把密钥，不要截图，也不要贴到聊天或工单里：
 
@@ -93,7 +93,7 @@ sed -i 's/^MOMO_BACKUP_KEY=.*/MOMO_BACKUP_KEY=/' .env
 | 供应商的密钥：`MOMO_REPLY_API_KEY`、`MOMO_ASR_API_KEY`、`MINIMAX_API_KEY`、`BAILIAN_TTS_API_KEY`，或者在后台填的 | **最急，别人能用它花钱。** 先到百炼或 MiniMax 的控制台删掉这把，再建一把新的。填在 `.env` 里的，改好再部署，同一把可能填在几行里。填在后台的，在[后台换](../requirements/stories/admin/MOMO-US-511-manage-providers.md)。最后在控制台看有没有不认识的用量 |
 | Apple 登录的私钥 `MOMO_APPLE_PRIVATE_KEY` | 在 Apple 开发者网站的 Keys 里撤销它，[建一把新的](mobile-app.md#用-apple-登录)，改 `MOMO_APPLE_KEY_ID` 和 `MOMO_APPLE_PRIVATE_KEY`，再部署。换好以前，用 Apple 登录的人登不进来 |
 | 自动部署用的 SSH 私钥 | **也很急，拿到它就能控制服务器。** 在服务器的 `~/.ssh/authorized_keys` 里删掉末尾是 `momo-deploy` 的那一行，再照[第一次设置](../scripts/README.md#打版本-tag-自动部署)的第 1 步和第 5 步换一把 |
-| 数据库口令 `MOMO_DB_MIGRATE_PASSWORD`、`MOMO_DB_API_PASSWORD`、`MOMO_DB_WORKER_PASSWORD`、`MOMO_DB_CONSOLE_PASSWORD` | 在 `.env` 里清空泄露的那几行，运行 `./momo.sh secrets` 生成新的，再部署。部署没有成功时，原来的版本照常运行，**旧口令也还能用**，要部署到成功为止 |
+| 数据库口令 `MOMO_DB_MIGRATE_PASSWORD`、`MOMO_DB_API_PASSWORD`、`MOMO_DB_WORKER_PASSWORD`、`MOMO_DB_CONSOLE_PASSWORD` | 在 `.env` 里清空泄露的那几行，运行 `./momo.sh secrets` 生成新的，再部署。部署没有成功时，原来的版本照常运行，**旧口令也还能用**，要部署到成功为止。备份密钥也要换的话，**部署成功以后再换**，不然会停在一半。从备份恢复不用等，它会直接用新口令 |
 | 数据库管理员口令 `MOMO_DB_ADMIN_PASSWORD` | **没有换它的命令**，建库以后改 `.env` 不起作用。数据库不对外开放端口，要先进到服务器里才用得上它。告诉项目负责人，由开发者处理 |
 | `MOMO_SESSION_KEY`、`MOMO_ADMIN_ONCALL_KEY`、`MOMO_PROVIDER_KEY` | 和上面的数据库口令一样，清空、生成、部署。换了 `MOMO_SESSION_KEY`，所有人要重新登录。换了 `MOMO_PROVIDER_KEY`，后台里的供应商密钥都要重新填 |
 

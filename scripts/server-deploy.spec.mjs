@@ -4,7 +4,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, stat
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { daysAgo, sealed, server } from './server-stand-in.mjs';
+import { daysAgo, opened, sealed, server } from './server-stand-in.mjs';
 import { root } from './workspace.mjs';
 
 // MOMO-US-402, the parts that need no Docker. `pnpm test:server` deploys for real.
@@ -428,4 +428,27 @@ test('402.7 · 原来的数据库坏了又改过口令，加 lost 照样能恢�
   it.write('broken', 'nothing');
   const { status, output } = it.run('reopen');
   assert.equal(status, 0, output);
+});
+
+test('413.5 · 数据库口令改了还没部署就换备份密钥：停下时说明原因和下一条命令，照着做就能换完', t => {
+  const it = deployed(t);
+  const old = it.key;
+  assert.equal(it.run('backup', 'daily').status, 0);
+  it.changeAll('0'.repeat(32));
+  const renewed = it.run('renew', 'backup-key');
+  const nightly = it.run('backup', 'daily');
+  for (const { status, stderr } of [renewed, nightly]) {
+    assert.equal(status, 1);
+    assert.match(stderr, /删除登记没有读出来[^\n]*数据库口令[^\n]*还没有部署/);
+    assert.deepEqual(told(stderr), ['deploy', 'v1']);
+  }
+  assert.match(it.run('status').stdout, /备份有问题：.*先运行 \.\/momo\.sh deploy v1/);
+  assert.equal(it.run(...told(renewed.stderr)).status, 0);
+  const { status, output } = it.run('renew', 'backup-key');
+  assert.equal(status, 0, output);
+  const now = /^MOMO_BACKUP_KEY=(.*)$/m.exec(readFileSync(join(it.place, '.env'), 'utf8'))[1];
+  const register = join(it.place, 'far/register.momo');
+  assert.notEqual(now, old);
+  assert.ok(opened(now, register).includes('"journal"') && !opened(old, register).includes('"journal"'));
+  assert.ok(existsSync(join(it.place, 'far', it.list('backups').at(-1))));
 });
