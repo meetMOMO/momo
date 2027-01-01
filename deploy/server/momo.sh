@@ -129,13 +129,18 @@ room() {
   [ "$left" -ge "$need" ] || fail "这台服务器只剩 $left MB 内存，至少要有 $need MB，才够 Momo 用又不影响别的程序。没有部署。"
 }
 
-# A full disk stops the database, and chat with it. Backups go into this folder, the rest to where Docker keeps it.
+# A full disk stops the database, and chat with it. Backups go into this folder, the rest to where Docker keeps it. Says what
+# to do about it, or nothing.
 disk() {
   local at left
   for at in . "$(docker info --format '{{.DockerRootDir}}' 2>/dev/null)"; do
     left=$(df -Pk "$at" 2>/dev/null | awk 'NR == 2 { print int($4 / 1048576) }') || continue
-    [ -z "$left" ] || [ "$left" -ge 5 ] || fail "磁盘只剩 $left GB，至少要有 5 GB，不然数据库写满以后聊天会停。没有部署，程序没有变。
-用 docker image ls 找不用的旧镜像，再用 docker image rm 删掉。正在运行的和上一个版本不要删，用 ./momo.sh status 看是哪两个。"
+    [ -z "$left" ] || [ "$left" -ge 5 ] || {
+      say "磁盘只剩 $left GB，至少要有 5 GB，不然数据库写满以后聊天会停。
+用 docker image ls 找不用的旧镜像，再用 docker image rm 删掉。正在运行的和上一个版本不要删，用 ./momo.sh status 看是哪两个。
+backups 目录里的旧备份也占地方。打开每日备份以后，过期的会自己清掉。"
+      return
+    }
   done
 }
 
@@ -402,14 +407,17 @@ drop_old() {
   [ -z "$gone" ] || say "已清掉更早版本的镜像：${gone# }"
 }
 deploy() {
-  local next=$1 now count
+  local next=$1 now count full
   [[ $next =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] || fail '版本名只能用字母、数字、点、下划线和短横线。'
   images "$next"
   now=$(saved current)
   say '检查设置…'
   check "$next"
   [ -n "$now" ] || room
-  disk
+  # The version that runs brings nothing new. To deploy it again is how settings get in, and the way back after a restore.
+  full=$(disk)
+  [ -z "$full" ] || [ "$now" = "$next" ] || fail "没有部署，程序没有变。$full"
+  [ -z "$full" ] || say "注意：$full"
   say '启动数据库…'
   database "$next" || fail '数据库没有起来，程序没有变。用 ./momo.sh logs postgres 看原因。'
   psql "$next" -v later=1 -f - <roles.sql >/dev/null || fail '数据库的角色没有设好，程序没有变。'

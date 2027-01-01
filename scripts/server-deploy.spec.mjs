@@ -214,30 +214,30 @@ test('402.4 · 部署成功以后，只留现在的和上一个版本的镜像�
   assert.ok(!lines('asked').some(line => /image rm.* -f|prune/.test(line)));
 });
 
-test('402.5 · 磁盘剩得太少时不开始部署，说明怎么清，程序、数据库和备份都不动', t => {
-  const { place, program, run, lines, list, saved } = deployed(t);
-  const free = (here, docker) =>
-    program(
-      'df',
-      `echo header\ncase $2 in */far) echo 'x 9 9 ${docker} 9% /' ;; *) echo 'x 9 9 ${here} 9% /' ;; esac\n`
-    );
-  const gigabyte = 1024 * 1024;
+test('402.5 · 磁盘剩得太少时不部署新版本，说明怎么清，程序、数据库和备份都不动；正在运行的版本照样能再部署', t => {
+  const { place, free, run, lines, list, saved } = deployed(t);
   for (const [here, docker] of [
-    [4.9 * gigabyte, 100 * gigabyte],
-    [100 * gigabyte, 4.9 * gigabyte]
+    [4.9, 100],
+    [100, 4.9]
   ]) {
     free(here, docker);
     const { status, stderr } = run('deploy', 'v2');
     assert.equal(status, 1);
-    assert.match(stderr, /磁盘只剩 4 GB，至少要有 5 GB[\s\S]*没有部署[\s\S]*docker image rm/);
+    assert.match(stderr, /没有部署[\s\S]*磁盘只剩 4 GB，至少要有 5 GB[\s\S]*docker image rm[\s\S]*backups/);
   }
   assert.ok(
     !lines('asked').some(line => /compose (?:up|exec|run .*migrate)/.test(line)),
     readFileSync(join(place, 'asked'), 'utf8')
   );
   assert.deepEqual([saved('current'), list('backups')], ['v1', []]);
-  free(6 * gigabyte, 6 * gigabyte);
-  assert.equal(run('deploy', 'v2').status, 0);
+  const again = run('deploy', 'v1');
+  assert.equal(again.status, 0, again.output);
+  assert.match(again.stdout, /注意：磁盘只剩 4 GB/);
+  assert.doesNotMatch(again.output, /没有部署/);
+  free(6);
+  const { status, output } = run('deploy', 'v2');
+  assert.equal(status, 0, output);
+  assert.doesNotMatch(output, /磁盘/);
 });
 
 test('402.5 · 换了数据库口令，新版本启动以前失败时，正在运行的版本用的口令不变；启动前和回退前才一起换', t => {
