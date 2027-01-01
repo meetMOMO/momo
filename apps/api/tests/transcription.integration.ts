@@ -12,6 +12,7 @@ import { createEngine, executeTurn } from '../dist/chat/engine.js';
 import { chatRoutes } from '../dist/chat/routes.js';
 import { claim } from '../dist/chat/store.js';
 import { asTest, fixture } from './fixture.ts';
+import { until } from './understanding-fixture.ts';
 
 // D-23 through the real routes and database: recordings go to an outside service. Here it is a server on this machine.
 const key = 'recording-key-23';
@@ -188,13 +189,10 @@ test('405 · 同时转写的录音有上限：一个账号两段，整个服务�
   outside.state.answer = res => void waiting.push(res);
   const heard = { choices: [{ finish_reason: 'stop', message: { content: words } }] };
   // What was asked so far has reached the service, which keeps it waiting.
-  const reached = async (count: number) => {
-    while (waiting.length < count) await new Promise(resolve => setTimeout(resolve, 5));
-  };
+  const reached = (count: number) => until(() => waiting.length >= count, 30_000);
   const refused = async (response: Promise<Response>) => {
-    const { status, body } = await response;
-    assert.equal(status, 429);
-    await body?.cancel();
+    const answer = await response;
+    assert.deepEqual([answer.status, await answer.json()], [429, { error: 'busy' }]);
   };
   const [first, second, third, fourth, fifth] = [
     await account(),

@@ -198,7 +198,7 @@ function takePlace(user: string) {
   const all = [...taken.values()].reduce((sum, count) => sum + count, 0);
   if (own >= places.account || all >= places.all) {
     logger.warn('transcription_refused', { reason: own >= places.account ? 'account_busy' : 'all_busy' });
-    throw new Denied(429);
+    return;
   }
   taken.set(user, own + 1);
   return () => {
@@ -230,6 +230,9 @@ async function processPcm(
       throw new Denied(404);
   };
   const leave = takePlace(session.user);
+  // Free again in seconds, unlike the 429 of a daily limit, so the phone API can tell an app to try again.
+  if (!leave)
+    return Response.json({ error: 'busy' }, { status: 429, headers: { 'Cache-Control': 'private, no-store' } });
   const timeout = AbortSignal.timeout(model ? 5_000 : 30_000);
   const until = AbortSignal.any([request.signal, timeout]);
   const watch = watchClaim(verify, until, engine.recheckMs);

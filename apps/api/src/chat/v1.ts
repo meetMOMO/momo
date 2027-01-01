@@ -154,13 +154,14 @@ async function forward(chat: Chat, operation: Operation, platform: AppPlatform, 
     return response;
   }
   // The reasons an app has to tell apart from everything else that is refused.
-  if (response.status === 403) {
+  const limited = recording && response.status === 429;
+  if (response.status === 403 || limited) {
     const { error } = (await response.json().catch(() => ({}))) as { error?: unknown };
+    // Too many recordings at once, refused before the first byte is read. Today's limit is another matter.
+    if (limited && error === 'busy') return refuseUpload(request, 'busy');
     const known = reasons.get(error);
     if (known) return fail(known);
   } else await response.body?.cancel();
   if (response.status === 413) return refuseUpload(request);
-  const reason = operation.means?.[response.status] ?? usual[response.status] ?? 'busy';
-  // Too many recordings at once are refused before the first byte is read.
-  return recording && response.status === 429 ? refuseUpload(request, reason) : fail(reason);
+  return fail(operation.means?.[response.status] ?? usual[response.status] ?? 'busy');
 }

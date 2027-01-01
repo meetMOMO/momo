@@ -536,7 +536,7 @@ export const operations: readonly Operation[] = [
     method: 'post',
     path: '/transcribe',
     summary:
-      '把一段录音转成文字，不保存录音。请求体是 16 kHz 单声道的 32 位浮点数（小端），最长 90 秒。同一个账号同时最多转两段，再多的也答 limit_reached，等前面的转完再发',
+      '把一段录音转成文字，不保存录音。请求体是 16 kHz 单声道的 32 位浮点数（小端），最长 90 秒。同一个账号同时最多转两段，再多的答 busy，等前面的转完再发',
     answers: { 200: answers.transcript },
     errors: ['not_found', 'too_long', 'invalid_audio', 'limit_reached'],
     means: { 400: 'invalid_audio', 429: 'limit_reached' }
