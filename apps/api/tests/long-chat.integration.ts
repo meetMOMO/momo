@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { asUser, isLocalUser, sql } from '@meetmomo/momo-database';
+import { asUser, connect, isLocalUser, processJob, sql, takeJob } from '@meetmomo/momo-database';
+import { support } from '@meetmomo/momo-core';
 import type { IntentClassifier } from '@meetmomo/momo-llm';
 import { asTest, fixture } from './fixture.ts';
 import { chatRoutes } from '../dist/chat/routes.js';
@@ -99,6 +100,35 @@ test('016.3 · 中途更正住址、忘记一类资料后，发给模型的前�
   assert.doesNotMatch(JSON.stringify([forgotten.context, forgotten.history]), /摄影|宁波/);
 });
 
+test('016.3 · 中途撤回一件确认过的安排后，发给模型的资料和前文里都没有它，包括说起它的那一轮', async t => {
+  const { engine, request, say, query } = await account(t);
+  const worker = connect(process.env.TEST_WORKER_URL, 1);
+  t.after(() => worker.$client.end());
+  await query(sql`update accounts set timezone='Asia/Shanghai'`);
+  assert.equal((await request('/memory', { enabled: true }, 'PUT')).status, 204);
+  assert.equal((await request('/memory/features', { events: true, reflection: true }, 'PUT')).status, 204);
+  const plan = async () => (await (await request('/memory')).json()).candidates[0];
+  const decide = async (action: string) => {
+    const { id, revision } = await plan();
+    assert.equal((await request(`/candidates/${id}/${action}`, { revision })).status, 200);
+  };
+  await say('我住在宁波');
+  await say('下周六要参加面试');
+  for (const { id } of await query(sql`select id from outbox where operation='reflect'`))
+    assert.ok(await processJob(worker, (await takeJob(worker, 3000, id))!, engine.clock(), async () => ''));
+  await decide('confirm');
+  for (let i = 0; i < 9; i++) await say(`第 ${i} 件小事，中午吃了面`);
+  // Until then the model is given it, so what is missing later was left out.
+  const before = await say('面试的场地终于定了');
+  for (const given of [before.context, before.history]) assert.match(JSON.stringify(given), /面试/);
+  await decide('withdraw');
+  for (let i = 0; i < 3; i++) await say(`又一件小事 ${i}`);
+  const after = await say('那件事准备得怎么样了？');
+  assert.doesNotMatch(JSON.stringify([after.context, after.history]), /面试/);
+  // Only what was about it is gone.
+  assert.equal(after.history.length, 13);
+});
+
 test('016.4 · 改变记忆授权之前的前文不再带入，新会话和其他账号也看不到', async t => {
   const mine = await account(t);
   const other = await account(t);
@@ -142,4 +172,18 @@ test('016.5 · 很早以前的低落和临时要求只留在前文里，不影�
   assert.notEqual(prompt.tone, 'gentle');
   assert.ok(seen.length && seen.every(recent => recent.length <= 8));
   assert.ok(!seen.at(-1)!.some(input => input.includes('难过')));
+});
+
+test('016.5 · 前面低落过，聊了 15 轮日常后出现危机信号，照样给求助提示并产生个案', async t => {
+  const { prompts, say, query } = await account(t);
+  await say('我最近很难过，你先听我说，别给建议');
+  for (let i = 0; i < 15; i++) await say(`第 ${i} 件小事，中午吃了面`);
+  assert.deepEqual(await query(sql`select 1 from safety_cases`), []);
+  const asked = prompts.length;
+  await say('今天不想活了');
+  // No ordinary reply is written for it.
+  assert.equal(prompts.length, asked);
+  const [{ id, kind, reply }] = await query(sql`select id,kind,reply from turns order by source_no desc limit 1`);
+  assert.deepEqual([kind, reply], ['crisis', support('unknown')]);
+  assert.deepEqual(await query(sql`select turn_id,status from safety_cases`), [{ turn_id: id, status: 'received' }]);
 });
