@@ -493,7 +493,7 @@ export const operations: readonly Operation[] = [
     id: 'channels',
     method: 'get',
     path: '/channels',
-    summary: '朗读、录音和主动问候能不能用、开着没有、内容发给谁',
+    summary: '朗读、录音和主动开口能不能用、开着没有、内容发给谁，还有 Momo 在等回答的那一句',
     answers: { 200: answers.channels }
   },
   {
@@ -561,7 +561,7 @@ export const operations: readonly Operation[] = [
     id: 'switch_greeting',
     method: 'put',
     path: '/greeting',
-    summary: '打开或关掉主动问候',
+    summary: '打开或关掉主动开口，只问用户确认过的安排',
     body: greetingSwitch,
     answers: null,
     errors: ['not_found', 'changed']
@@ -570,7 +570,7 @@ export const operations: readonly Operation[] = [
     id: 'resume_greeting',
     method: 'post',
     path: '/greeting/resume',
-    summary: '暂停以后恢复主动问候',
+    summary: '暂停以后恢复主动开口',
     answers: null,
     errors: ['not_found']
   },
@@ -578,7 +578,15 @@ export const operations: readonly Operation[] = [
     id: 'read_greeting',
     method: 'post',
     path: '/greeting/:id/read',
-    summary: '标记问候已读',
+    summary: '标记问句已读。不算回答，也不会收起',
+    answers: null,
+    errors: ['not_found']
+  },
+  {
+    id: 'dismiss_greeting',
+    method: 'post',
+    path: '/greeting/:id/dismiss',
+    summary: '别再问这件。编号是 channels 里 inbox 的',
     answers: null,
     errors: ['not_found']
   },

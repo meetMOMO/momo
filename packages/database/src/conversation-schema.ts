@@ -39,6 +39,8 @@ export const accounts = pgTable(
     greeting: boolean().notNull().default(false),
     greetingVersion: integer('greeting_version').notNull().default(0),
     greetingStart: instant('greeting_start'),
+    // It went off by itself, because nobody answered (MOMO-US-308). Null again as soon as the user decides.
+    greetingQuietedAt: instant('greeting_quieted_at'),
     speech: boolean().notNull().default(false),
     speechVersion: integer('speech_version').notNull().default(0),
     // The outside address this account agreed to send reply text to (MOMO-US-406). Null for a voice on our own machine.
@@ -298,7 +300,9 @@ export const turns = pgTable(
     // `recall`: the reply may use what Momo knows about the user. `remember`: something new may be kept by itself, only
     // after the user agrees, or not at all.
     recall: boolean().notNull().default(true),
-    remember: text().notNull().default('auto')
+    remember: text().notNull().default('auto'),
+    // The question of Momo's that this message answers (MOMO-US-308).
+    greetingId: uuid('greeting_id').references((): AnyPgColumn => greetings.id, { onDelete: 'set null' })
   },
   t => [
     isolation(),
@@ -307,6 +311,7 @@ export const turns = pgTable(
     unique().on(t.userId, t.sourceNo),
     unique().on(t.userId, t.id),
     unique().on(t.conversationId, t.cursor),
+    uniqueIndex('turn_answers').on(t.greetingId),
     check('valid_state', sql`${t.state} in ('queued','processing','paused','cancelled','committed','removed')`),
     check('valid_kind', sql`${t.kind} in ('normal','crisis','safe','other','fault','minor')`),
     check('valid_remember', sql`${t.remember} in ('auto','ask','no')`),
@@ -734,11 +739,19 @@ export const exportsTable = pgTable(
   ]
 ).enableRLS();
 
+// What Momo said first (MOMO-US-308): a question about a plan the user confirmed, one row per plan. The words are not
+// here. Which sentence and which plan are, so a plan that is forgotten takes the question with it everywhere. `silence`
+// are the fixed greetings of MOMO-US-301, which nothing writes any more.
 export const greetings = pgTable(
   'greetings',
   {
     id: uuid().primaryKey().defaultRandom(),
     userId: owned(),
+    trigger: text().notNull().default('silence'),
+    itemId: uuid('item_id').references((): AnyPgColumn => memoryItems.id, { onDelete: 'set null' }),
+    // The plan as it was when it was asked about. One that changed since is not asked about any more.
+    itemRevision: integer('item_revision'),
+    template: text(),
     source: integer('source_no').notNull(),
     version: integer('consent_version').notNull(),
     data: integer('data_version').notNull(),
@@ -746,10 +759,30 @@ export const greetings = pgTable(
     created: instant('created_at').notNull(),
     sent: instant('sent_at'),
     read: instant('read_at'),
+    // Not on the page any more, or never was.
     hidden: instant('hidden_at'),
+    // Unanswered until then, it is put away.
+    expires: instant('expires_at'),
+    // How it ended, for counting. Before it was shown: why it was dropped. After: what the user did with it.
+    result: text(),
     body: text()
   },
-  t => [isolation(), unique().on(t.userId, t.source)]
+  t => [
+    isolation(),
+    uniqueIndex('greeting_silence')
+      .on(t.userId, t.source)
+      .where(sql`${t.trigger} = 'silence'`),
+    uniqueIndex('greeting_plan').on(t.userId, t.itemId),
+    index('greeting_item').on(t.itemId),
+    check('valid_trigger', sql`${t.trigger} in ('silence','event')`),
+    check('valid_template', sql`${t.template} in ('smooth','after')`),
+    check(
+      'valid_result',
+      sql`${t.result} in ('late','consent','memory','stopped','paused','quota','unanswered','told','another','budget','review','fault','changed','answered','dismissed','ignored','withdrawn')`
+    ),
+    // The words of a question are never stored.
+    check('no_words', sql`${t.trigger} = 'silence' or ${t.body} is null`)
+  ]
 ).enableRLS();
 export const audioRequests = pgTable(
   'audio_requests',

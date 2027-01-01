@@ -105,23 +105,24 @@ export function localDate(at: Date, zone: string) {
     at
   );
 }
-const shift = (date: string, days: number) => new Date(Date.parse(date) + days * day).toISOString().slice(0, 10);
+export const shiftDate = (date: string, days: number) =>
+  new Date(Date.parse(date) + days * day).toISOString().slice(0, 10);
 export const valid = (date: string) =>
   Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date;
 export function resolveDate(expression: string, at: Date, zone: string): string | undefined {
   const today = localDate(at, zone);
   const dow = new Date(today).getUTCDay();
-  const monday = shift(today, -((dow + 6) % 7));
+  const monday = shiftDate(today, -((dow + 6) % 7));
   const offsets: Record<string, number> = { 今天: 0, 明天: 1, 后天: 2, 大后天: 3, today: 0, tomorrow: 1 };
   const relative = offsets[expression.toLowerCase()];
-  if (relative !== undefined) return shift(today, relative);
+  if (relative !== undefined) return shiftDate(today, relative);
   const week = expression.match(/^(这|本|下下|下)?(?:个)?(?:周|星期|礼拜)([一二三四五六日天])$/);
   if (week) {
     const offset = (weekday[week[2]!]! + 6) % 7;
     const weeks = week[1] === '下下' ? 2 : week[1] === '下' ? 1 : 0;
-    const date = shift(monday, weeks * 7 + offset);
+    const date = shiftDate(monday, weeks * 7 + offset);
     // A bare weekday means the next one. A past day of this week is not a plan.
-    if (!week[1] && date < today) return shift(date, 7);
+    if (!week[1] && date < today) return shiftDate(date, 7);
     return date >= today ? date : undefined;
   }
   const english = expression
@@ -129,8 +130,8 @@ export function resolveDate(expression: string, at: Date, zone: string): string 
     .match(/^(next|this|on) (sunday|monday|tuesday|wednesday|thursday|friday|saturday)$/);
   if (english) {
     const offset = (englishDays.indexOf(english[2]!) + 6) % 7;
-    const date = shift(monday, (english[1] === 'next' ? 7 : 0) + offset);
-    if (english[1] !== 'next' && date < today) return english[1] === 'on' ? shift(date, 7) : undefined;
+    const date = shiftDate(monday, (english[1] === 'next' ? 7 : 0) + offset);
+    if (english[1] !== 'next' && date < today) return english[1] === 'on' ? shiftDate(date, 7) : undefined;
     return date;
   }
   const full = expression.match(/^(\d{4})(?:年|-)(\d{1,2})(?:月|-)(\d{1,2})[日号]?$/);
@@ -165,8 +166,8 @@ const almostAYear = 270;
 const longestDelay = 300;
 export function dateOfPlan(said: LooseDate, planned: string, today: string): string | undefined {
   if ('weekday' in said) {
-    let date = shift(planned, ((said.weekday + 6) % 7) - ((new Date(planned).getUTCDay() + 6) % 7));
-    while (date < today) date = shift(date, 7);
+    let date = shiftDate(planned, ((said.weekday + 6) % 7) - ((new Date(planned).getUTCDay() + 6) % 7));
+    while (date < today) date = shiftDate(date, 7);
     return date;
   }
   if ('month' in said) {
@@ -202,13 +203,13 @@ function movedDate(verb: string, expression: string, planned: string, at: Date, 
   const name = expression.match(/^个?(?:周|星期|礼拜)([一二三四五六日天])$/)?.[1];
   if (name) {
     let date = dateOfPlan({ weekday: weekday[name]! }, planned, today)!;
-    if (later) while (date <= planned) date = shift(date, 7);
-    if (earlier) while (date >= planned) date = shift(date, -7);
+    if (later) while (date <= planned) date = shiftDate(date, 7);
+    if (earlier) while (date >= planned) date = shiftDate(date, -7);
     return date >= today ? date : undefined;
   }
   const partial = expression.match(/^(\d{1,2})月(\d{1,2})[日号]$/);
   if (partial && later) {
-    const date = nearest(Number(partial[1]), Number(partial[2]), planned, [0, 1], shift(planned, 1));
+    const date = nearest(Number(partial[1]), Number(partial[2]), planned, [0, 1], shiftDate(planned, 1));
     return date && apart(date, planned) <= longestDelay ? date : undefined;
   }
   const date = partial

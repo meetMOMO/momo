@@ -15,6 +15,7 @@ import { exportRegistration } from './registration.js';
 import { memoryList } from './memory.js';
 import { candidateList } from './candidates.js';
 import { noteList } from './notes.js';
+import { exportOpenings, withdrawOpenings } from './openings.js';
 import { correctedCities, dependents, dropDependents, dropSources, dropUndecided } from './understanding.js';
 import type { Transaction } from './index.js';
 
@@ -50,6 +51,8 @@ export async function consent(tx: Transaction, a: Account, allowed: boolean) {
   await tx.execute(
     sql`update turns set state='cancelled',lease_until=null where user_id=${a.user_id} and state in ('queued','processing','paused') and kind='normal'`
   );
+  // A question rests on a saved plan. Turning memory on again does not bring it back (MOMO-US-308).
+  if (!allowed) await withdrawOpenings(tx, a.user_id);
   await tx.execute(sql`update conversations set revision=revision+1 where user_id=${a.user_id}`);
   await tx.execute(sql`update exports set revoked_at=clock_timestamp(),body=null where user_id=${a.user_id}`);
 }
@@ -71,6 +74,7 @@ export async function setFeatures(tx: Transaction, a: FeatureAccount, body: Memo
       await tx.execute(
         sql`update memory_items set state='blocked',proposal=null where user_id=${a.user_id} and kind=${kind} and state in ('proposed','collecting')`
       );
+    if (feature === 'events' && !body.events) await withdrawOpenings(tx, a.user_id);
   }
   const [after] = (
     await tx.execute<{ reflection: boolean; events: boolean; people: boolean; traits: boolean }>(
@@ -287,8 +291,10 @@ export async function erase(
   await tx.execute(
     sql`update audio_requests set revoked_at=clock_timestamp() where user_id=${a.user_id} and revoked_at is null and turn_id in (select id from turns where user_id=${a.user_id} and state='removed')`
   );
+  // A question whose plan is gone finds no words any more. One that was about to appear goes whatever is deleted.
   await tx.execute(
-    sql`update greetings set body=null,hidden_at=clock_timestamp() where user_id=${a.user_id} and hidden_at is null and (${full} or sent_at is null)`
+    sql`update greetings set body=null,hidden_at=clock_timestamp(),result=case when sent_at is null then 'changed' else 'withdrawn' end
+      where user_id=${a.user_id} and hidden_at is null and (${full} or sent_at is null or item_id is null)`
   );
   await tx.execute(
     sql`update conversations set revision=revision+1,revoked_at=case when ${full} then clock_timestamp() else revoked_at end where user_id=${a.user_id}`
@@ -313,7 +319,7 @@ export async function erase(
     await tx.execute(sql`delete from relations where user_id=${a.user_id}`);
     await tx.execute(sql`delete from emotion_changes where user_id=${a.user_id}`);
     await tx.execute(
-      sql`update accounts set deleted_at=clock_timestamp(),memory=false,reflection=false,events=false,people=false,traits=false,memory_version=memory_version+1,speech=false,speech_target=null,speech_version=speech_version+1,greeting=false,greeting_version=greeting_version+1,greeting_start=null,region='unknown',timezone=null,last_input=null,paused_at=null,minor_at=null,suspended_at=null,onboarding=null,onboarding_at=null,memory_hint_at=null where user_id=${a.user_id}`
+      sql`update accounts set deleted_at=clock_timestamp(),memory=false,reflection=false,events=false,people=false,traits=false,memory_version=memory_version+1,speech=false,speech_target=null,speech_version=speech_version+1,greeting=false,greeting_version=greeting_version+1,greeting_start=null,greeting_quieted_at=null,region='unknown',timezone=null,last_input=null,paused_at=null,minor_at=null,suspended_at=null,onboarding=null,onboarding_at=null,memory_hint_at=null where user_id=${a.user_id}`
     );
   }
   return { id, proof };
@@ -392,10 +398,12 @@ export async function buildExport(tx: Transaction, id: string, at: Date) {
   // Whether the replies stopped because of what they said about their age (MOMO-US-013), or an operator stopped them
   // (MOMO-US-510).
   const [account] = (
-    await tx.execute<{ minor_at: string | null; suspended_at: string | null }>(
-      sql`select minor_at,suspended_at from accounts limit 1`
+    await tx.execute<{ minor_at: string | null; suspended_at: string | null; memory: boolean }>(
+      sql`select minor_at,suspended_at,memory from accounts limit 1`
     )
   ).rows;
+  // What Momo asked first (MOMO-US-308), as long as the plan is still there.
+  const openings = await exportOpenings(tx, !!account?.memory);
   const since = (reason: string, at: string) => ({ reason, since: new Date(at).toISOString() });
   const stopped = account?.minor_at
     ? since('minor', account.minor_at)
@@ -405,7 +413,7 @@ export async function buildExport(tx: Transaction, id: string, at: Date) {
   // Every reply says on its own that an AI wrote it, so a reply copied out of the file keeps the mark (013 AC2).
   const marked = turns.rows.map(turn => ({ ...turn, reply_ai_generated: true }));
   await tx.execute(
-    sql`update exports set body=${JSON.stringify({ ai_generated: exportNotice, turns: marked, facts, notes, candidates, about, complaints, feedback, registration, apple, stopped })}::jsonb where id=${id} and revoked_at is null and expires_at>${at}`
+    sql`update exports set body=${JSON.stringify({ ai_generated: exportNotice, turns: marked, openings, facts, notes, candidates, about, complaints, feedback, registration, apple, stopped })}::jsonb where id=${id} and revoked_at is null and expires_at>${at}`
   );
 }
 

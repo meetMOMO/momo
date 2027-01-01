@@ -102,7 +102,9 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
       await tx.execute(sql`insert into accounts(user_id,created_at) values(${user},null) on conflict do nothing`);
       await tx.execute(sql`update exports set revoked_at=now(),body=null where user_id=${user}`);
       await tx.execute(sql`update audio_requests set revoked_at=now() where user_id=${user}`);
-      await tx.execute(sql`update greetings set hidden_at=now(),body=null where user_id=${user} and read_at is null`);
+      await tx.execute(
+        sql`update greetings set hidden_at=now(),body=null,result=coalesce(result,'withdrawn') where user_id=${user} and hidden_at is null`
+      );
       await tx.execute(
         sql`update outbox set state='cancelled',lease_until=null where user_id=${user} and operation in ('export','memory') and state<>'done'`
       );
@@ -223,7 +225,7 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
             sql`update conversations set revoked_at=now(),login_id=null,client=null,client_name=null where user_id=${user}`
           );
           await tx.execute(
-            sql`update accounts set deleted_at=now(),memory=false,reflection=false,events=false,people=false,traits=false,speech=false,speech_target=null,greeting=false,memory_version=memory_version+1,speech_version=speech_version+1,greeting_version=greeting_version+1,paused_at=null,minor_at=null,suspended_at=null,last_input=null,timezone=null,region='unknown',greeting_start=null,onboarding=null,onboarding_at=null,memory_hint_at=null where user_id=${user}`
+            sql`update accounts set deleted_at=now(),memory=false,reflection=false,events=false,people=false,traits=false,speech=false,speech_target=null,greeting=false,memory_version=memory_version+1,speech_version=speech_version+1,greeting_version=greeting_version+1,paused_at=null,minor_at=null,suspended_at=null,last_input=null,timezone=null,region='unknown',greeting_start=null,greeting_quieted_at=null,onboarding=null,onboarding_at=null,memory_hint_at=null where user_id=${user}`
           );
         }
       }
@@ -238,6 +240,10 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
     // The register does not say which logins were stopped after the backup. Bringing one back could let a lost phone in
     // again, so everyone logs in once more and devices are bound again (MOMO-US-601).
     await tx.execute(sql`delete from login_sessions`);
+    // Nor what was asked, answered or put away since. Nobody is asked the same thing twice (MOMO-US-308).
+    await tx.execute(
+      sql`update greetings set hidden_at=now(),body=null,result=coalesce(result,'withdrawn') where hidden_at is null`
+    );
     // The same for what operators handed out or switched on (MOMO-US-404).
     await tx.execute(sql`select admin.after_restore()`);
     await tx.execute(sql`update recovery.head set seq=${trusted.seq},digest=${trusted.digest}`);
