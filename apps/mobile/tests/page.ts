@@ -69,6 +69,8 @@ export function show(Page: () => ReactNode) {
         if (Array.isArray(node)) return node.forEach(look);
         if (!node?.props) return;
         if (node.type === kind) found.push(node);
+        // What stands above a list belongs to the page too.
+        look(node.props.ListHeaderComponent);
         look(node.props.children);
       };
       look(shown);

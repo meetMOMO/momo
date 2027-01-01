@@ -55,7 +55,7 @@ export const loginRequest = z.strictObject({ user: z.string().min(1).max(64), pa
 // POST /register on a server (MOMO-US-404). The invitation is typed by hand, so its shape is judged with the code itself.
 // `notice` repeats which notice the page showed. The birth date is only used to work out the age.
 // Another version asks every account to agree again (MOMO-US-503). It changes with the text in the wording package.
-export const signupNoticeVersion = '2026-12-24';
+export const signupNoticeVersion = '2027-01-01';
 export const adultAge = 18;
 export const registerRequest = z.strictObject({
   invitation: z.string().trim().min(1).max(64),

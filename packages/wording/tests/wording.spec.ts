@@ -60,7 +60,7 @@ test('注册说明的文字变了，版本号也要跟着变', () => {
   const { signupCopy } = wording;
   const text = JSON.stringify([signupCopy['zh-CN'].notice, signupCopy.en.notice]);
   expect({ version: signupNoticeVersion, text: createHash('sha256').update(text).digest('hex') }).toEqual({
-    version: '2026-12-24',
-    text: '003e8d2ec65beb9e05804007288f20830c9982aaed3d3251470de4d722c346f4'
+    version: '2027-01-01',
+    text: 'd24b8311918a78b2fdd8c78bfb854608405ece8ccb8bfc1c899f20d55840d3f1'
   });
 });

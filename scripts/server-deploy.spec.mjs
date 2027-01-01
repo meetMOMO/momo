@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { fakeGroup } from './fake-group.mjs';
 import { daysAgo, opened, sealed, server } from './server-stand-in.mjs';
 import { root } from './workspace.mjs';
 
@@ -172,6 +173,7 @@ case "$*" in
   *' api node --input-type=module '*) grep -q '^MOMO_SESSION_KEY=.' .env || echo '- 缺 MOMO_SESSION_KEY（登录签名密钥）' ;;
   'compose up '*' api '*)
     grep ^MOMO_DB_ .env >programs
+    cp .env answers/running
     grep -q '^MOMO_SESSION_KEY=.' .env && fits _API_ && fits _WORKER_ && fits _CONSOLE_ ;;
   *) cd - >/dev/null; exec '${it.place}/docker.behind' "$@" ;;
 esac
@@ -489,6 +491,217 @@ test('413.5 · 数据库口令改了还没部署就换备份密钥：停下时�
   assert.notEqual(now, old);
   assert.ok(opened(now, register).includes('"journal"') && !opened(old, register).includes('"journal"'));
   assert.ok(existsSync(join(it.place, 'far', it.list('backups').at(-1))));
+});
+
+// The robot of the group answers from this very process, so nothing may block it meanwhile.
+const waiting =
+  ({ options }) =>
+  (...args) =>
+    new Promise(resolve =>
+      execFile('./momo.sh', args, options, (error, stdout, stderr) =>
+        resolve({ status: error?.code ?? 0, stdout, stderr, output: stdout + stderr })
+      ).stdin.end()
+    );
+// The real program of the console sends it, and the real chat service reads what momo.sh writes down about it.
+test('206.5、504.1 · 测试通知送到值班群才算数；没送到时说明是哪一种，不显示地址；换了群或去掉群以后不再算数', async t => {
+  const { signupBlockers } = await import('../apps/api/dist/chat/signup.js');
+  const it = deployed(t);
+  const { server: robot, taken, port } = await fakeGroup();
+  t.after(() => robot.close());
+  const run = waiting(it);
+  const evidence = join(it.place, 'evidence');
+  const counts = () => !signupBlockers({ evidence }).some(gap => gap.includes('测试通知'));
+  const hook = (path, number = port) => `http://127.0.0.1:${number}/${path}/key-of-the-group`;
+  it.write('.env', ...it.lines('.env'), 'MOMO_ADMIN_NOTIFY_URL=', 'MOMO_ADMIN_NOTIFY_KIND=feishu');
+  const tried = async (address, said) => {
+    it.change('MOMO_ADMIN_NOTIFY_URL', address);
+    assert.equal((await run('deploy', 'v1')).status, 0);
+    const { status, output } = await run('duty', 'test');
+    assert.equal(status, said ? 1 : 0, output);
+    assert.match(output, said ?? /^已送到值班群/);
+    assert.doesNotMatch(output, /还没有部署/);
+    assert.doesNotMatch(output, /127\.0\.0\.1|key-of-the-group/);
+    assert.equal(counts(), !said, output);
+  };
+  await tried('', /没有送到：没有值班群/);
+  await tried(hook('refuses'), /没有送到：群机器人没有收下，它回答的代号是 19024/);
+  await tried(hook('taken', 1), /没有送到：连不上群机器人的地址/);
+  // Maintenance holds back the notices about faults, not this one.
+  await run('alerts', 'pause', '60');
+  await tried(hook('taken'));
+  assert.equal(taken.length, 1);
+  assert.match(taken[0], /^Momo 值班通知：这是一条测试消息，没有个案/);
+  assert.doesNotMatch(readFileSync(join(evidence, 'duty.json'), 'utf8'), /127\.0\.0\.1|key-of-the-group/);
+  assert.equal(statSync(join(evidence, 'duty.json')).mode & 0o777, 0o644);
+
+  // The same group after a deployment, and after a version that knows nothing of this.
+  for (const command of [['deploy', 'v1'], ['rollback'], ['rollback']]) {
+    const { status, output } = await run(...command);
+    assert.equal(status, 0, output);
+    assert.doesNotMatch(output, /duty test/);
+    assert.ok(counts(), command.join(' '));
+  }
+  for (const address of [hook('another'), '']) {
+    await tried(hook('taken'));
+    it.change('MOMO_ADMIN_NOTIFY_URL', address);
+    assert.ok(counts(), 'nothing was deployed yet');
+    assert.match((await run('deploy', 'v1')).output, /运行 \.\/momo\.sh duty test/);
+    assert.ok(!counts(), address);
+  }
+  // .env names another group already. The one that runs got it, and nobody is to think that the new one works.
+  const moved = /\.env 里的值班群和正在运行的不一样，还没有部署/;
+  await tried(hook('taken'));
+  it.change('MOMO_ADMIN_NOTIFY_URL', hook('refuses'));
+  const early = await run('duty', 'test');
+  assert.match(early.stdout, moved);
+  assert.ok(counts(), early.output);
+  assert.equal((await run('deploy', 'v1')).status, 0);
+  assert.ok(!counts());
+  it.change('MOMO_ADMIN_NOTIFY_URL', hook('taken'));
+  assert.match((await run('duty', 'test')).stderr, moved);
+  // A version that cannot send one says nothing about the group, so what was proven stays. Without that, it opens nothing:
+  // its chat service does not ask.
+  await tried(hook('taken'));
+  const sent = taken.length;
+  assert.equal((await run('rollback')).status, 0);
+  assert.match((await run('duty', 'test')).stderr, /现在运行的版本还不能发测试通知/);
+  assert.ok(counts());
+  assert.equal((await run('signup', 'open')).status, 0);
+  rmSync(join(evidence, 'duty.json'));
+  assert.match((await run('signup', 'open')).stderr, /还差：\n- 现在运行的版本发不了测试通知/);
+  assert.equal(taken.length, sent);
+  assert.equal((await run('rollback')).status, 0);
+  // A group that stopped taking them counts no longer, either.
+  await tried(hook('taken'));
+  await tried(hook('refuses'), /没有送到/);
+  await tried(hook('taken'));
+  it.answer('no-console', '');
+  assert.match((await run('duty', 'test')).stderr, /没有送到：后台没有运行/);
+  assert.ok(!counts());
+  assert.equal((await run('duty', 'pause')).status, 1);
+});
+
+test('206.5 · 值班表、值班群、后台网址、测试通知缺一样就不打开，逐条说明；还说明以后恢复时上线检查会拦什么', t => {
+  const it = deployed(t);
+  const group = '- 没有值班群。填 MOMO_ADMIN_NOTIFY_URL 和 MOMO_ADMIN_NOTIFY_KIND';
+  const roster = '- 没有值班表。把 oncall.example.json 复制成 duty/oncall.json，填好真实的值班人';
+  const untested = '- 值班群还没有收到过测试通知';
+  const refused = (file, text, said) => {
+    it.answer(file, text);
+    const { status, stderr } = it.run('signup', 'open');
+    assert.equal(status, 1, said);
+    assert.match(stderr, /^没有打开邀请注册，还差：\n/);
+    assert.equal(stderr.split(said).length, 2, stderr);
+    assert.ok(!existsSync(join(it.place, 'state/public')));
+    rmSync(join(it.place, 'answers', file));
+  };
+  refused('gaps', `${group}\n`, group);
+  refused('console', '', '- 后台没有网址');
+  refused('missing', `${untested}\n`, untested);
+  // The setting is there. Nobody can read it while the page is away.
+  refused('no-page', '', '- 读不出后台的网址，网页可能没有运行');
+  // Both programs say so.
+  it.answer('missing', `${roster}\n`);
+  refused('gaps', `${roster}\n`, roster);
+  it.answer('missing', '');
+
+  // The address of the chat itself, and open to everyone: fine for the first ten (D-21), but a restore asks for more.
+  it.answer('console', 'momo.example');
+  it.answer('allow', '');
+  const later = /从备份恢复以后要通过上线检查[^\n]*\n- 后台和聊天页在同一个网址上.*\n- 后台在哪里都能打开/;
+  it.answer('gaps', `${group}\n`);
+  const early = it.run('signup', 'open');
+  assert.equal(early.status, 1);
+  assert.match(early.stderr, later);
+  assert.equal(early.stderr.split(group).length, 2, early.stderr);
+  // With D-41 nothing is asked for, and everything is told.
+  it.answer('missing', '- 现在谁都可以注册，不用邀请码。要去掉 MOMO_SIGNUP=open\n');
+  const anyone = it.run('signup', 'open');
+  assert.equal(anyone.status, 0, anyone.output);
+  assert.match(anyone.stdout, /正式上线前还差：\n- 现在谁都可以注册.*\n- 没有值班群/);
+  assert.match(anyone.stdout, later);
+  it.answer('missing', '');
+  it.answer('gaps', '');
+  const open = it.run('signup', 'open');
+  assert.equal(open.status, 0, open.output);
+  assert.match(open.stdout, /邀请注册已打开/);
+  assert.match(open.stdout, later);
+  // The restore closes the debug switch itself, so nobody has to do it for that.
+  it.answer('debug', 't\n');
+  const debugging = it.run('signup', 'open');
+  assert.match(debugging.stdout, later);
+  assert.doesNotMatch(debugging.stdout, /调试开关/);
+  it.answer('console', 'admin.momo.example');
+  it.answer('allow', '192.0.2.1');
+  assert.doesNotMatch(it.run('signup', 'open').stdout, /从备份恢复/);
+});
+
+test('206.5、404.8 · 邀请注册开着却不接受新的注册时，部署结果、status 和 signup status 都说明原因；没打开或谁都能注册时不说', t => {
+  const it = deployed(t);
+  const gap = '- 值班群还没有收到过测试通知，或者收到以后换过群';
+  const stopped = `邀请注册开着，但现在不接受新的注册，因为：\n${gap}`;
+  const told = (...command) => it.run(...command).stdout;
+  it.answer('missing', `${gap}\n`);
+  // The address of the console is asked for once, when signup is opened. It keeps nobody out later.
+  it.answer('console', '');
+  assert.doesNotMatch(told('deploy', 'v1') + told('status'), /不接受新的注册/);
+  it.answer('registration', 't\n');
+  for (const command of [['deploy', 'v1'], ['status']])
+    assert.ok(told(...command).includes(stopped), command.join(' '));
+  assert.match(told('signup', 'status'), new RegExp(`^邀请注册：开\n现在不接受新的注册，因为：\n${gap}\n(?!-)`));
+  it.answer('missing', `- 现在谁都可以注册，不用邀请码。要去掉 MOMO_SIGNUP=open\n${gap}\n`);
+  assert.doesNotMatch(told('deploy', 'v1') + told('status') + told('signup', 'status'), /不接受新的注册/);
+  it.answer('missing', '');
+  assert.doesNotMatch(
+    told('deploy', 'v1') + told('status') + told('signup', 'status'),
+    /不接受新的注册|后台没有网址，值班/
+  );
+});
+
+test('206 · 开放清单里的命令都在，照顺序运行一遍都成功；写的公开镜像和部署用的一样', async t => {
+  const guide = readFileSync(join(root, 'docs/first-invitations.md'), 'utf8');
+  const images = [...guide.matchAll(/\b(?:postgres|ollama\/ollama):[\w.-]+/g)].map(([name]) => name);
+  const used = [...read('compose.yaml').matchAll(/image: ((?:postgres|ollama\/ollama):\S+)/g)].map(match => match[1]);
+  assert.deepEqual(new Set(images), new Set(used));
+  for (const [, file] of guide.matchAll(/^cp (\S+) \S+$/gm)) assert.ok(existsSync(join(folder, file)), file);
+  const known = new Set(
+    read('.env.example')
+      .match(/^(?:# ?)?(?:MOMO|COMPOSE)_[A-Z_]+(?==)/gm)
+      .map(name => name.replace(/^# ?/, ''))
+  );
+  for (const [name] of guide.matchAll(/\b(?:MOMO|COMPOSE)_[A-Z_]+/g)) assert.ok(known.has(name), name);
+  for (const [, name] of guide.matchAll(/^pnpm (\S+)$/gm))
+    assert.ok(JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts[name], name);
+
+  const { server: robot, taken, port } = await fakeGroup();
+  t.after(() => robot.close());
+  const it = deployed(t);
+  const settings = {
+    MOMO_SESSION_KEY: '',
+    COMPOSE_PROFILES: 'gpu',
+    MOMO_SAFETY_MODEL: 'qwen3:8b',
+    MOMO_OLLAMA_DIGEST: '500a1f067a9f',
+    MOMO_ADMIN_NOTIFY_URL: `http://127.0.0.1:${port}/first`,
+    MOMO_ADMIN_NOTIFY_KIND: 'feishu'
+  };
+  const others = it.lines('.env').filter(line => !(line.split('=')[0] in settings));
+  it.write('.env', ...others, ...Object.entries(settings).map(pair => pair.join('=')));
+  const own = { '<版本>': 'v1', '<账号名>': 'first', '<编号>': '00000000-0000-4000-8000-000000000001' };
+  const commands = [...guide.matchAll(/\.\/momo\.sh ([^`\n]+)/g)].map(([, words]) => words.trim());
+  for (const needed of ['duty test', 'signup open', 'invite 1 7']) assert.ok(commands.includes(needed), needed);
+  // Opening cannot be undone for a restore, so what would stop one is looked at before.
+  assert.ok(
+    commands.indexOf('launch-check') >= 0 && commands.indexOf('launch-check') < commands.indexOf('signup open')
+  );
+  // Who may come is the same for whoever invites and for whoever is invited (D-31).
+  for (const text of [guide, readFileSync(join(root, 'docs/invitation.md'), 'utf8')])
+    assert.match(text, /年满 18 岁、未满 60 岁/);
+  const run = waiting(it);
+  for (const command of commands) {
+    const { status, output } = await run(...command.split(' ').map(word => own[word] ?? word));
+    assert.equal(status, 0, `${command}\n${output}`);
+  }
+  assert.equal(taken.length, 1);
 });
 
 test('402 · 说明和提示里写的 Docker Compose 命令，在服务器上照着运行都带着版本，读不出设置时看得到 Docker 说的原因', t => {

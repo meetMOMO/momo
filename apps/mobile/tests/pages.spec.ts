@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { accessCopy } from '@meetmomo/momo-wording';
 import { Failure } from '../src/client.ts';
 import type { CallView, Line } from '../src/line.ts';
 import { show } from './page.ts';
@@ -9,6 +10,8 @@ const phone = vi.hoisted(() => ({
   pushed: [] as string[],
   app: {} as object,
   back: [] as (() => boolean)[],
+  language: 'zh',
+  state: {} as object,
   call: (async () => ({})) as (method: string, path: string) => Promise<unknown>,
   open: (async () => ({})) as () => Promise<unknown>,
   request: (async () => ({})) as () => Promise<unknown>
@@ -44,7 +47,7 @@ vi.mock('expo-router', () => ({
   useRouter: () => ({ back() {}, push: (page: string) => void phone.pushed.push(page), dismissTo() {} })
 }));
 vi.mock('expo-router/react-navigation', () => ({ useHeaderHeight: () => 0 }));
-vi.mock('expo-localization', () => ({ getLocales: () => [{ languageCode: 'zh' }] }));
+vi.mock('expo-localization', () => ({ getLocales: () => [{ languageCode: phone.language }] }));
 vi.mock('../src/app.ts', () => ({
   client: {
     call: (method: string, path: string) => phone.call(method, path),
@@ -56,7 +59,8 @@ vi.mock('../src/app.ts', () => ({
   recover: async () => ((await phone.open()) as { code?: string }).code,
   hasPassword: ({ account }: { account?: object }) => !!account,
   codeKept: () => void (phone.app = { ...phone.app, codeMissed: undefined }),
-  useApp: () => phone.app,
+  useApp: () => ({ ...phone.app, ...phone.state }),
+  forgetVouched() {},
   active: async () => {},
   dial() {},
   agreed: {},
@@ -65,18 +69,20 @@ vi.mock('../src/app.ts', () => ({
   reloadAccount: async () => {}
 }));
 vi.mock('../src/sound.ts', () => ({ microphone: {}, phoneSound() {} }));
+vi.mock('../src/apple.ts', () => ({}));
 const { Stack } = await import('expo-router');
 const { Running } = await import('../app/call/[id].tsx');
 const { default: Chat } = await import('../app/chat/[id].tsx');
 const { default: Recover } = await import('../app/recover.tsx');
 const { default: Recovery } = await import('../app/settings/recovery.tsx');
 const { CodeCard, CodeMissed } = await import('../src/recovery.tsx');
-const { Button, Field, Words } = await import('../src/ui.tsx');
+const { Button, Field, Problem, Words } = await import('../src/ui.tsx');
+const { failed } = await import('../src/text.ts');
 const { appCopy } = await import('../src/copy.ts');
 
 let page: ReturnType<typeof show>;
 beforeEach(() => {
-  Object.assign(phone, { spoken: [], back: [], pushed: [], app: {} });
+  Object.assign(phone, { spoken: [], back: [], pushed: [], app: {}, language: 'zh', state: {} });
   vi.useFakeTimers();
 });
 afterEach(() => {
@@ -252,3 +258,46 @@ test('509.1 · 登录后第一次看到恢复码时，安卓的返回键也关�
   page.close();
   expect(phone.back).toEqual([]);
 });
+
+test('503 · App 里的说明旧了，同意不了时说明要更新 App，不让人来回转', async () => {
+  phone.state = { account: { agreed: false, conversations: [] } };
+  phone.call = async () => {
+    throw new Failure('notice_changed', false);
+  };
+  const { default: Conversations } = await import('../app/index.tsx');
+  page = show(Conversations);
+  const { agree } = accessCopy['zh-CN'];
+  page
+    .all(Button)
+    .find(({ props }) => props.label === agree.submit)!
+    .props.onPress();
+  const said = '说明刚刚更新过。请更新 App，看过新的说明并同意。';
+  await vi.waitFor(() => expect(page.all(Problem).map(({ props }) => failed(props.error))).toEqual([said]));
+});
+
+// What D-31 wants people told before they join. Accounts from before this line see it when they agree again.
+test.each([
+  ['zh', 'Momo 不能代替心理咨询或治疗。正在经历危机的话，请先不要参加。'],
+  [
+    'en',
+    'Momo is not a substitute for counseling or treatment. If you are going through a crisis, please don’t join for now.'
+  ]
+])(
+  '404.5、503 · 注册时和再次同意说明时，都看得到 Momo 不能代替治疗、正在经历危机的先不参加（%s）',
+  async (language, line) => {
+    Object.assign(phone, {
+      language,
+      state: { signup: { open: true }, account: { agreed: false, conversations: [] } }
+    });
+    // The language of the phone is read once, when the app starts.
+    vi.resetModules();
+    const { default: Signup } = await import('../app/signup.tsx');
+    const { default: Conversations } = await import('../app/index.tsx');
+    const { Words } = await import('../src/ui.tsx');
+    page = show(Signup);
+    expect(page.all(Words).map(({ props }) => props.children)).toContain(line);
+    page.close();
+    page = show(Conversations);
+    expect(page.all(Words).map(({ props }) => props.children)).toContain(line);
+  }
+);

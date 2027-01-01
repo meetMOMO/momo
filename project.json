@@ -38,7 +38,7 @@
     "check-format": { "command": "prettier --check .", "cache": false },
     "test-scripts": {
       "command": "node --test \"scripts/**/*.spec.mjs\"",
-      "dependsOn": [{ "projects": ["@meetmomo/momo-api"], "target": "build" }],
+      "dependsOn": [{ "projects": ["@meetmomo/momo-api", "@meetmomo/momo-admin-api"], "target": "build" }],
       "cache": false
     },
     "audit-action-pins": { "command": "node scripts/audit/workflow-action-pins.mjs", "cache": false },

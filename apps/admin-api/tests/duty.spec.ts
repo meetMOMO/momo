@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
 import { nextStep, type Sent } from '../src/duty.js';
-import { noticeText, switchText } from '../src/notify.js';
+import { noticeText, switchText, testText } from '../src/notify.js';
 import { costOf } from '../src/routes.js';
 
 const start = Date.parse('2026-12-24T02:00:00Z');
@@ -61,6 +61,19 @@ describe('504 · 通知内容', () => {
     expect(text).toContain('10:00:00');
     expect(text).toContain('https://admin.example.com/admin/cases');
     expect(noticeText({ case: 'c-1', reason: 'crisis', at: at(0) })).not.toContain('undefined');
+  });
+});
+
+describe('206 · 测试通知', () => {
+  it('206.5 · begins like a real one, says what it is and leads to the same page', () => {
+    const origin = 'https://admin.example.com';
+    const [first, when, page] = testText(new Date(start), origin).split('\n');
+    const real = noticeText({ case: 'c-1', reason: 'crisis', at: at(0) }, origin);
+    expect(first).toBe('Momo 值班通知：这是一条测试消息，没有个案，不用处理');
+    expect(real.startsWith(first!.split('：')[0]!)).toBe(true);
+    expect(when).toContain('10:00:00');
+    expect(real.split('\n').at(-1)).toBe(page);
+    expect(testText(new Date(start))).not.toContain('后台');
   });
 });
 

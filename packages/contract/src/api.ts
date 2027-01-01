@@ -85,7 +85,11 @@ export const apiErrors = {
   },
   invitation_refused: { status: 403, retry: false, meaning: '邀请码不能用。不说明是哪里不对' },
   adults_only: { status: 403, retry: false, meaning: '没有满 18 周岁，不能注册' },
-  notice_changed: { status: 403, retry: false, meaning: 'App 里的说明不是现在这一版。请用户更新 App 再注册' },
+  notice_changed: {
+    status: 403,
+    retry: false,
+    meaning: 'App 里的说明不是现在这一版。请用户更新 App，看过并同意新的说明'
+  },
   new_password_needed: {
     status: 403,
     retry: false,
@@ -322,10 +326,11 @@ export const operations: readonly Operation[] = [
     id: 'agree',
     method: 'post',
     path: '/notice',
-    summary: '同意现在的说明。编号对不上就重新读一次再请用户看',
+    summary: '同意现在的说明。编号对不上，就是 App 里的说明旧了，请用户更新 App',
     body: noticeAgreement,
     answers: null,
-    errors: ['changed']
+    errors: ['notice_changed'],
+    means: { 409: 'notice_changed' }
   },
   {
     id: 'recovery_code',

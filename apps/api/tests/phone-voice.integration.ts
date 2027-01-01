@@ -449,6 +449,13 @@ test('605.4 · 每种失败 每种失败都有自己的代码，写明能不能�
   engine.transcribe = transcribe;
   engine.externalSpeech = [{ ...lab.speech, dailyCharacters: 1 }];
   assert.equal(await say('再说一句'), 'speech_limit');
+  // 说明换了还没同意：说清楚去哪里同意，不叫人再说一次。
+  engine.hosted = true;
+  const before = app.told.length;
+  assert.equal(await say('我不想活了'), 'notice_needed');
+  assert.match((await app.until(is('speaking'), before)).text, /^说明更新了.*请先在手机或网页上.*联系当地紧急服务/);
+  await app.until(is('quiet'), before);
+  engine.hosted = false;
   // 会话在别处删掉了：指定的会话没有了，不会换一个存。
   assert.equal((await request(`/conversations/${id}`, 'DELETE')).status, 204);
   assert.equal(await say('还在吗'), 'not_sent');

@@ -145,6 +145,41 @@ test('说明没听完就算没说过，下一句再说；说明和回答连着�
   assert.equal(device.sound.length, frames('crisis'));
 });
 
+test('503 · 说明换了还没同意：设备念出去哪里同意和求助电话，不叫人再说一次，什么都不存；同意以后照常', async t => {
+  const { folder, frames } = await recordings(t, texts);
+  const lab = await deviceLab(t, {
+    notices: folder,
+    prepare(engine) {
+      support(engine);
+      engine.hosted = true;
+    }
+  });
+  const { linked, query, request } = await lab.account();
+  // As every account is right after the notice was changed.
+  const before = sql`insert into registrations(user_id,origin,notice_version) select user_id,'command','2026-12-24' from accounts`;
+  await query(before);
+  const { device } = await linked('客厅', false);
+  await device.connect();
+  for (const said of ['你好', '我不想活了']) {
+    const told = await ask(device, lab.texts, said);
+    assert.deepEqual(shown(told), [text('agree').text]);
+    assert.equal(device.sound.length, frames('agree'));
+    const alerts = told.filter(({ type }) => type === 'alert').map(({ message }) => message);
+    assert.deepEqual(alerts, ['说明更新了，请先在手机或网页上看过并同意']);
+  }
+  assert.match(text('agree').text, /010-1234/);
+  assert.equal((await query(sql`select 1 from turns`)).length, 0);
+  assert.equal((await query(sql`select 1 from safety_cases`)).length, 0);
+  // Whoever says goodbye hears it to the end, and then the call is over.
+  assert.deepEqual(shown(await ask(device, lab.texts, '再见')), [text('agree').text]);
+  assert.equal(device.sound.length, frames('agree'));
+  assert.equal((await device.gone()).reason, 'hangup');
+
+  assert.equal((await request('/notice', 'POST', { version: signupNoticeVersion })).status, 204);
+  await device.connect();
+  assert.deepEqual(shown(await ask(device, lab.texts, '我不想活了')), [text('crisis').text]);
+});
+
 test('连续聊满两小时提醒一次休息，之后每两小时一次，中间离开就重新算', async t => {
   const { folder } = await recordings(t, texts);
   let ahead = 0;

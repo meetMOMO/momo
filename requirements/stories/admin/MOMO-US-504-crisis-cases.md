@@ -5,7 +5,7 @@ status: In Review
 priority: Critical
 epic: MOMO-EPIC-008
 created: 2026-12-22
-updated: 2026-12-24
+updated: 2027-01-01
 tags: [admin, safety, oncall]
 dependsOn: [MOMO-US-404, MOMO-US-501]
 signoff: [1, 2, 3, 4, 5, 6, 7]
@@ -41,6 +41,7 @@ signoff: [1, 2, 3, 4, 5, 6, 7]
 - 接收地址要带密钥，并核对个案编号真的存在。后台的代理不放行这个地址，只有服务器内部能调用。
 - 处理结果用数据库里现成的 `safety_ops.record_disposition`，外面包一层，把操作人写进记录。
 - 设置有 `MOMO_ADMIN_NOTIFY_URL`、`MOMO_ADMIN_NOTIFY_KIND`（用哪种聊天工具）、`MOMO_ADMIN_ONCALL_KEY` 和现有的 `MOMO_ONCALL_PLAN`。
+- 2027-01-01 加了 `./momo.sh duty test`，用[同一段发送程序](../../../apps/admin-api/src/notify.ts)往群里发一条写明「测试消息」的通知，不产生个案，也不受故障通知的暂停影响。没送到时写明是没有回答、连不上还是群里没有收下，不显示地址。以前地址填错、关键词没填，要到第一次真的危机才知道。[没送到就打不开邀请注册](../release/MOMO-US-206-trial-admission.md#设计要点)。
 - 群里显示发送成功，不等于有人看到，所以以认领为准。超时换人的要求来自 [011 AC4](../conversation/MOMO-US-011-safety-readiness.md#验收标准)，真人演练仍在 011 验收。
 
 ## 依据
