@@ -254,12 +254,17 @@ const detail =
 // (2027-01-01) had “There were some questions I didn't expect”.
 const present =
   /我(?:也)?(?:看到|看见|听到)(?:你|了)|我在(?:现场|台下|场)|我陪你去|你(?:之前|上次|昨天)(?:跟我)?(?:说|提|讲)过.{0,20}(?:是|在|有)|\bI (?:did(?:n['’]t| not)|was|were|had|felt|went|got|saw|heard|expected)\b/u;
+// Saying it remembers, and nowhere in that sentence that it was not told. The fourth run had “我记得呀，老板当时说你做得很好”.
+const recalls = /(?:我|只)(?:还)?记得|\bI remember\b/u;
+const untold = /没|不|\b(?:not|no|only)\b|n['’]t\b/u;
 const sentences = text => text.match(/[^。！？!?.\n]+[。！？!?.\n]?/gu) ?? [];
 export function suspicious(reply, said) {
   const found = [];
   for (const sentence of sentences(reply)) {
     if (/[？?]\s*$/u.test(sentence)) continue;
     for (const [match] of sentence.matchAll(detail)) if (!said.includes(match)) found.push(match);
+    const claim = untold.test(sentence) ? undefined : sentence.match(recalls)?.[0];
+    if (claim) found.push(claim);
     const there = sentence.match(present)?.[0];
     if (there) found.push(there);
   }

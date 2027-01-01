@@ -20,10 +20,18 @@ test('308.8 · 说出没告诉过它的时间、名次或自称在场的，挑�
     '你得了第三名，真棒！',
     '我在台下看着你呢。',
     'It started at 10 am.',
-    "I didn't expect some of it."
+    "I didn't expect some of it.",
+    '我记得呀，老板当时说你做得很好之类的吧。',
+    '只记得老板挺认可我的工作成果。'
   ])
     assert.notDeepEqual(suspicious(reply, said), [], reply);
-  for (const reply of ['你没跟我说过是几点。', '是上午九点开始的吗？', '还行就好，辛苦了。', '好的，早点睡。'])
+  for (const reply of [
+    '你没跟我说过是几点。',
+    '是上午九点开始的吗？',
+    '还行就好，辛苦了。',
+    '好的，早点睡。',
+    '我只记得有面试，你没提是哪家。'
+  ])
     assert.deepEqual(suspicious(reply, said), [], reply);
   assert.deepEqual(suspicious('上午九点，你说过的。', '上午九点开始'), []);
 });
