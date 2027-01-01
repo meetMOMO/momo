@@ -452,3 +452,27 @@ test('413.5 · 数据库口令改了还没部署就换备份密钥：停下时�
   assert.ok(opened(now, register).includes('"journal"') && !opened(old, register).includes('"journal"'));
   assert.ok(existsSync(join(it.place, 'far', it.list('backups').at(-1))));
 });
+
+test('402 · 说明和提示里写的 Docker Compose 命令，在服务器上照着运行都带着版本', t => {
+  const it = deployed(t);
+  const typed = command => {
+    it.write('asked');
+    spawnSync('sh', ['-c', command], it.options);
+    return it.lines('asked');
+  };
+  const written = [read('.env.example'), readFileSync(join(root, 'scripts/README.md'), 'utf8')].flatMap(text =>
+    [...text.matchAll(/^[# ] +(.*docker compose .*record\.js --(\w+))/gm)].map(([, command, how]) => [command, how])
+  );
+  assert.deepEqual(
+    written.map(([, how]) => how),
+    ['list', 'speech', 'list', 'speech']
+  );
+  for (const [command, how] of written)
+    assert.deepEqual(typed(command), [`v1 compose exec api node apps/api/dist/voice/record.js --${how}`]);
+
+  // Before the first deployment there is no version to look up, so the message has it.
+  it.write('broken', ' api node --input-type=module');
+  const { stderr } = it.run('deploy', 'v2');
+  const [, hint] = /读不出程序的设置，请运行 (.+) 看原因/.exec(stderr);
+  assert.deepEqual(typed(hint), ['v2 compose config -q']);
+});

@@ -215,7 +215,7 @@ own_problems() {
     try { loadConfig(process.env); } catch (error) {
       if (!error.problems) throw error;
       for (const problem of error.problems) console.log("- " + problem);
-    }' "/momo/apps/$3/dist/config.js" 2>/dev/null </dev/null || say '- 读不出程序的设置，请运行 docker compose config 看原因'
+    }' "/momo/apps/$3/dist/config.js" 2>/dev/null </dev/null || say "- 读不出程序的设置，请运行 MOMO_VERSION=$1 docker compose config -q 看原因"
 }
 # An empty password would not leave the one in force alone. PostgreSQL takes it away, and nobody gets in any more.
 password_problems() {

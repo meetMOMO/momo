@@ -336,8 +336,8 @@ rsync -a samples/ <另一台服务器>:/opt/momo/samples/  # 转移，目录结�
 - **固定提示要先录好**　求助提示、听不清、额度用完等固定的话由这台服务器自己放，不经过外部朗读。录音放在 `samples/notices`，缺一条或有一条没有声音，正式模式就不开放设备入口，启动日志会写缺了哪几条，网页和手机照常。提示的文字或求助电话改了，对应的录音要重录。**加上管理后台的这一版改了中英文开场白**（不再说没有人工值守），录过的服务器要重录这两条。先看缺哪些，再选一种录法：
 
   ```bash
-  docker compose exec api node apps/api/dist/voice/record.js --list     # 列出缺的文件名和要念的话，可以自己录
-  docker compose exec api node apps/api/dist/voice/record.js --speech   # 用配好的朗读服务合成，按字数收费
+  MOMO_VERSION=$(cat state/current) docker compose exec api node apps/api/dist/voice/record.js --list     # 列出缺的文件名和要念的话，可以自己录
+  MOMO_VERSION=$(cat state/current) docker compose exec api node apps/api/dist/voice/record.js --speech   # 用配好的朗读服务合成，按字数收费
   ```
 
   录完再部署一次。每一条都要有人听过，尤其是求助提示和电话号码。
