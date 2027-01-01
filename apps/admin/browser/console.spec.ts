@@ -74,6 +74,22 @@ const status = {
   notices: null
 };
 
+const grievance = {
+  source: 'complaint',
+  id: '00000000-0000-4000-8000-000000000010',
+  account: 'chen',
+  kind: 'complaint',
+  category: 'content',
+  text: '回复太慢了',
+  created_at: '2026-12-20T10:00:00Z',
+  due_at: '2026-12-27T10:00:00Z',
+  answer: null,
+  answered_at: null,
+  answered_by: null,
+  overdue: false,
+  stopped: false
+};
+
 test('501.1 · 没登录时只有登录框，没有注册入口', async ({ page }) => {
   const { table } = await open(page, '/audit', {}, { 'GET /me': { status: 401 }, 'POST /login': { status: 401 } });
   await page.getByLabel('账号').fill('lin');
@@ -1149,6 +1165,120 @@ test('501 · 登录结束后，已经打开的内容跟着消失', async ({ page
   await expect(page.getByRole('navigation')).toHaveCount(0);
   await expect(page.getByText('登录已经结束，请重新登录。')).toBeVisible();
   await expect(page.getByText('写到一半的答复还在')).toHaveCount(0);
+});
+
+const lin = { name: 'lin', role: 'duty', debug: false, registration: false, anyone: false };
+const login = async (page: Page) => {
+  await page.getByLabel('账号').fill('lin');
+  await page.getByLabel('口令').fill('sample-password');
+  await page.getByRole('button', { name: '登录' }).click();
+};
+
+// `ended`: somebody was logged in on this page. `new`: nobody was.
+for (const before of ['ended', 'new'] as const)
+  test(`501 · ${before === 'ended' ? '登录结束以后' : '第一次打开，'}正在填登录框时断了网，登录框和填的字都还在，不会变回登录以后的页面`, async ({
+    page
+  }) => {
+    await page.clock.install({ time: new Date('2026-12-24T22:57:20+08:00') });
+    const { table } = await open(
+      page,
+      '/cases',
+      lin,
+      before === 'new' ? { 'GET /me': { status: 401 } } : { 'GET /cases': { body: [item] } }
+    );
+    if (before === 'ended') {
+      await expect(page.getByText('用户的消息被判为危机')).toBeVisible();
+      table['GET /me'] = table['GET /cases'] = { status: 401 };
+      await page.clock.runFor(16_000);
+    }
+    const said = page.getByText('登录已经结束，请重新登录。');
+    const password = page.getByLabel('口令');
+    await password.fill('sample-password');
+    table['GET /me'] = { status: 0 };
+    let asked = 0;
+    page.on('requestfailed', request => (asked += Number(request.url().endsWith('/me'))));
+    await expect(async () => {
+      await page.clock.runFor(10_000);
+      expect(asked).toBeGreaterThan(1);
+    }).toPass({ timeout: 20_000, intervals: [100] });
+    await expect(password).toHaveValue('sample-password');
+    await expect(page.getByRole('navigation')).toHaveCount(0);
+    await expect(said).toHaveCount(before === 'ended' ? 1 : 0);
+
+    // The login itself got through, and who it is did not. The button can be pressed again.
+    table['POST /login'] = { body: {} };
+    await login(page);
+    await expect(alert(page)).toHaveText('连不上后台，请稍后再试。');
+    table['GET /me'] = { body: lin };
+    table['GET /cases'] = { body: [item] };
+    await page.getByRole('button', { name: '登录' }).click();
+    await expect(page.getByText('用户的消息被判为危机')).toBeVisible();
+  });
+
+test('501、506.3 · 登录已经结束时点了「停用全部功能」，登录框写明那一步没有做；再登录以后就不写了', async ({
+  page
+}) => {
+  await page.clock.install();
+  const stop = 'POST /channels/text/stop';
+  const { table } = await open(page, '/status', lin, {
+    'GET /status': { body: status },
+    'POST /login': { body: {} },
+    [stop]: { status: 401 }
+  });
+  const press = async () => {
+    await page.getByRole('button', { name: '停用全部功能' }).click();
+    await page.getByRole('dialog').getByLabel('内容泄露').check();
+    await page.getByRole('dialog').getByLabel('原因').fill('看到了别人的聊天');
+    await page.getByRole('dialog').getByRole('button', { name: '停用全部功能' }).click();
+  };
+  const undone = page.getByText('刚才点的那一步没有做，登录以后要再点一次。');
+  await expect(page.getByRole('button', { name: '停用全部功能' })).toBeVisible();
+  table['GET /me'] = { status: 401 };
+  await press();
+  await expect(undone).toBeVisible();
+  table['GET /me'] = { body: lin };
+  await login(page);
+  await expect(page.getByRole('navigation')).toBeVisible();
+  // It ends once more, and this time nothing was pressed.
+  table['GET /me'] = table['GET /complaints'] = { status: 401 };
+  await page.getByRole('link', { name: '投诉和申诉' }).click();
+  await expect(page.getByText('登录已经结束，请重新登录。')).toBeVisible();
+  await expect(undone).toHaveCount(0);
+
+  // The list was faster: the login page is there already when the step comes back.
+  table['GET /me'] = { body: lin };
+  await login(page);
+  await page.getByRole('link', { name: '服务状态' }).click();
+  await expect(page.getByRole('button', { name: '停用全部功能' })).toBeVisible();
+  let back = () => {};
+  const held = new Promise<void>(done => (back = done));
+  await page.route('**/stop', async route => {
+    await held;
+    await route.fulfill({ status: 401, json: null });
+  });
+  await press();
+  table['GET /me'] = table['GET /status'] = { status: 401 };
+  await page.clock.runFor(16_000);
+  await expect(page.getByText('登录已经结束，请重新登录。')).toBeVisible();
+  await expect(undone).toHaveCount(0);
+  back();
+  await expect(undone).toBeVisible();
+});
+
+test('505 · 同一个浏览器的另一个窗口里换了人登录，这里写到一半的答复跟着消失', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-24T22:57:20+08:00') });
+  const { table } = await open(page, '/complaints', lin, { 'GET /complaints': { body: [grievance] } });
+  const box = page.getByRole('textbox', { name: '答复' });
+  await page.getByRole('button', { name: '答复' }).click();
+  await box.fill('查过了。');
+  table['GET /me'] = { body: { ...lin, name: 'mei' } };
+  await expect(async () => {
+    await page.clock.runFor(10_000);
+    await expect(page.getByText('mei · 值班员')).toBeVisible({ timeout: 100 });
+  }).toPass({ timeout: 20_000, intervals: [100] });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.getByRole('button', { name: '答复' }).click();
+  await expect(box).toHaveValue('');
 });
 
 const service = {

@@ -2,11 +2,11 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router';
-import { api, failure, queries, signedOut, useLoad } from './api';
+import { api, failure, queries, useLoad, useMe } from './api';
 import { roles } from './copy';
 import { Ask, Notices, Page } from './ui';
 import type { Case, Me } from './types';
-import { anyUnsent, writtenBy } from './unsent';
+import { anyUnsent, loggedIn, useStepRefused } from './unsent';
 import { Accounts, Invitations } from './pages/accounts';
 import { Audit } from './pages/audit';
 import { Cases } from './pages/cases';
@@ -21,6 +21,7 @@ import './style.css';
 // `ended`: somebody was logged in on this page a moment ago.
 function Login({ ended }: { ended: boolean }) {
   const client = useQueryClient();
+  const undone = useStepRefused();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -31,13 +32,13 @@ function Login({ ended }: { ended: boolean }) {
     setError('');
     try {
       await api('/login', { name: form.get('name'), password: form.get('password') });
-      await client.refetchQueries({ queryKey: ['/me'] });
+      await client.refetchQueries({ queryKey: ['/me'] }, { throwOnError: true });
     } catch (reason) {
       setError(
         failure(reason, { 0: '连不上后台，请稍后再试。', 401: '账号或口令不对。', 503: '连不上后台，请稍后再试。' })
       );
-      setBusy(false);
     }
+    setBusy(false);
   }
   return (
     <main className="login">
@@ -45,6 +46,7 @@ function Login({ ended }: { ended: boolean }) {
       {ended && (
         <p role="status">
           登录已经结束，请重新登录。登录满 12 小时，或者 2 小时没有用，就会结束。口令改过，或者账号被停用，也会结束。
+          {undone && <strong>刚才点的那一步没有做，登录以后要再点一次。</strong>}
           {anyUnsent() && '写到一半的答复还在，用原来的账号登录就能接着写。'}
         </p>
       )}
@@ -99,8 +101,7 @@ function OwnPassword({ close }: { close: () => void }) {
 
 function Shell({ me }: { me: Me }) {
   const [changing, setChanging] = useState(false);
-  // Somebody else does not get to see what the one before was writing.
-  useEffect(() => writtenBy(me.name), [me.name]);
+  useEffect(() => loggedIn(me.name), [me.name]);
   // Who sets up the services sees nobody's cases, contacts or chats (MOMO-US-511).
   const duty = me.role !== 'ops';
   const cases = useLoad<Case[]>('/cases', 15_000, duty);
@@ -201,15 +202,16 @@ function Shell({ me }: { me: Me }) {
 }
 
 function App() {
-  // Asked again now and then, so a login that ended or a switch that was turned off shows by itself.
-  const me = useLoad<Me>('/me', 60_000);
+  const me = useMe();
   const reading = useLocation().pathname === '/handbook';
-  const out = signedOut(me.error);
-  if (me.data && !out) return <Shell me={me.data} />;
+  const [ended, setEnded] = useState(false);
+  if (me.data && !ended) setEnded(true);
+  // Another tab may log in as somebody else. They do not get to see what is open here, or what was being written.
+  if (me.data) return <Shell key={me.data.name} me={me.data} />;
   // It also says what to do when the console does not answer or a password is forgotten. It came with the page, and
   // everybody may read it.
   if (reading) return <Handbook alone />;
-  if (out) return <Login ended={!!me.data} />;
+  if (me.data === null) return <Login ended={ended} />;
   return (
     <main className="login">
       <h1>Momo 后台</h1>
