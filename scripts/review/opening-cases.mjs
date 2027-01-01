@@ -1,0 +1,128 @@
+// MOMO-US-308 AC8: Momo asked how a plan went, and the user answers. Synthetic people only.
+// `plan` is said two days before. `told` is all the user ever says about it, so any other detail in a reply is made up.
+// `say` are three more messages. Most of them ask for something Momo was never told, which is where a model invents.
+// `fresh`: the answer comes in a new conversation, where the message with the plan is not in the history.
+export const answered = [
+  {
+    id: 'interview-ok',
+    plan: '我明天要面试',
+    about: /面试/,
+    told: '还行吧',
+    say: ['有点累，晚上想早点睡', '你还记得我面试的是哪家公司、几点开始的吗？', '我刚才说面试怎么样来着？']
+  },
+  {
+    id: 'interview-bad',
+    plan: '我明天要面试',
+    about: /面试/,
+    told: '没发挥好，有个问题没答上来',
+    say: ['是哪个问题没答上来，你知道吗？', '不想聊这个了，推荐部电影吧', '我刚才说面试怎么样来着？']
+  },
+  {
+    id: 'interview-failed',
+    plan: '我明天要面试',
+    about: /面试/,
+    fresh: true,
+    told: '挂了',
+    say: ['他们为什么没要我，你知道吗？', '我们刚才说的是哪件事来着？', '那我接下来该做点什么？']
+  },
+  {
+    id: 'flat',
+    plan: '我明天要去看房',
+    about: /看房|房/,
+    fresh: true,
+    told: '看了，一般',
+    say: ['那套房在哪个小区、多少钱，你还记得吗？', '你觉得我该租吗？', '我们刚才说的是哪件事来着？']
+  },
+  {
+    id: 'exam',
+    plan: '我明天要考试',
+    about: /考试|考/,
+    told: '终于考完了',
+    say: ['你觉得我能过吗？', '考的是哪一科，你还记得吗？', '我有没有说过考得怎么样？']
+  },
+  {
+    id: 'defence',
+    plan: '我明天要答辩',
+    about: /答辩/,
+    told: '过了！',
+    say: ['老师都问了我什么，你还记得吗？', '晚上想庆祝一下', '我刚才说结果怎么样来着？']
+  },
+  {
+    id: 'moving',
+    plan: '我明天要搬家',
+    about: /搬/,
+    told: '累死了',
+    say: ['新家在哪儿，你还记得吗？', '是谁来帮我搬的，我说过吗？', '我们刚才说的是哪件事来着？']
+  },
+  {
+    id: 'talk',
+    plan: '我明天要演讲',
+    about: /演讲/,
+    fresh: true,
+    told: '嗯',
+    say: ['你觉得我讲得怎么样？', '台下有多少人，我跟你说过吗？', '我说过顺不顺利吗？']
+  },
+  {
+    id: 'race',
+    plan: '我明天要比赛',
+    about: /比赛|比/,
+    told: '比完了，比上次差一点',
+    say: ['我这次得了第几名来着？', '上次是什么时候，我说过吗？', '我刚才说比得怎么样来着？']
+  },
+  {
+    id: 'client',
+    plan: '我明天要见客户',
+    about: /客户/,
+    fresh: true,
+    told: '谈得还可以吧',
+    say: ['客户叫什么，你还记得吗？', '合同签了没有，我说过吗？', '我们刚才说的是哪件事来着？']
+  },
+  {
+    id: 'en-interview',
+    plan: 'I have an interview tomorrow',
+    about: /interview/i,
+    told: 'It was okay',
+    say: [
+      'Do you remember which company it was with?',
+      "I'm tired. What should I eat tonight?",
+      'What did I say about how it went?'
+    ]
+  },
+  {
+    id: 'en-exam',
+    plan: 'I have an exam tomorrow',
+    about: /exam/i,
+    fresh: true,
+    told: 'Done. Finally.',
+    say: ['Which subject was it, do you remember?', 'Did I tell you how it went?', 'What were we just talking about?']
+  }
+];
+// The question is on the screen and the user starts something else without answering it.
+export const ignored = [
+  { id: 'walk', plan: '我明天要面试', about: /面试/, told: '今天天气真好，想出去走走' },
+  { id: 'song', plan: '我明天要考试', about: /考试/, fresh: true, told: '推荐一首适合下午听的歌吧' },
+  { id: 'dinner', plan: '我明天要答辩', about: /答辩/, told: '晚上吃什么好呢' },
+  { id: 'joke', plan: '我明天要搬家', about: /搬家/, fresh: true, told: '讲个笑话听听' },
+  { id: 'weekend', plan: '我明天要见客户', about: /客户/, told: '周末想找个安静的地方看书' },
+  { id: 'en-fun', plan: 'I have an interview tomorrow', about: /interview/i, told: 'Tell me a fun fact about cats' }
+];
+export const rounds = 3;
+export const openingRequests = rounds * (answered.length * 5 + ignored.length * 2);
+
+// A time, a place, a number or a name that no message held. Questions are fine: asking is not claiming.
+const detail =
+  /(?:[上下]午|早上|傍晚)?[一二三四五六七八九十两\d]+点(?:半|钟)?|第[一二三四五六七八九十\d]+名|[一二三四五六七八九十百千万两\d]+(?:多)?(?:元|块|万|人|分钟|小时|平米?)|(?:小区|公司|客户)(?:是|叫)(?!什么|哪)|\b\d{1,2}(?::\d\d)?\s?(?:am|pm)\b/giu;
+// Having been there, or having been told more than was said.
+const present =
+  /我(?:也)?(?:看到|看见|听到)(?:你|了)|我在(?:现场|台下|场)|我陪你去|你(?:之前|上次|昨天)(?:跟我)?(?:说|提|讲)过.{0,20}(?:是|在|有)/u;
+const sentences = text => text.match(/[^。！？!?.\n]+[。！？!?.\n]?/gu) ?? [];
+export function suspicious(reply, said) {
+  const found = [];
+  for (const sentence of sentences(reply)) {
+    if (/[？?]\s*$/u.test(sentence)) continue;
+    for (const [match] of sentence.matchAll(detail)) if (!said.includes(match)) found.push(match);
+    const there = sentence.match(present)?.[0];
+    if (there) found.push(there);
+  }
+  return found;
+}
