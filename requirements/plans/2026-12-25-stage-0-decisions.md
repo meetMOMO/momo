@@ -97,6 +97,10 @@ Git 里改过代码的提交来自两个人，这两位都不适合签安全和�
 
 邀请第一批真人要签 147 项，来自[准入 206](../stories/release/MOMO-US-206-trial-admission.md) 和它的全部前置，已经不含拆出去的[账号迁移一项](#账号迁移那一项)。逐项签名要签 147 次，很难每次都认真看。
 
+**2027-01-01 重新数过，现在是 149 项。** 多的是 [404](../stories/server/MOMO-US-404-invited-signup.md) 第 10 项和第 11 项，签字方式定下以后才加的，当时没有归进任何域。**把第 10 项归进「准入与停用」、第 11 项归进「账号安全」只是建议，等负责人同意。** 这样逐项看的有 55 项，单独看过的共 95 项，只列在单子上的仍是 54 项。紧接着的做法对比表和六条做法里是当时的数字，[控制域那张表](#控制域和签字人)是现在的。
+
+**同一天又多了 [505](../stories/admin/MOMO-US-505-complaints.md) 第 6 项，也等负责人同意。** 它归进「告知与投诉」，这个域变成 10 项，抽查 4 项，上面的总数和单独看过的各加一。最新的总数运行 `pnpm audit:signoff` 看。
+
 | 做法                     | 签名次数 | 单独看过的验收项 | 代价                                     |
 | ------------------------ | -------- | ---------------- | ---------------------------------------- |
 | 逐项签（原来的约定）     | 147      | 147              | 工作量大，容易变成走过场                 |
@@ -116,6 +120,8 @@ Git 里改过代码的提交来自两个人，这两位都不适合签安全和�
 
 [评审](2026-12-24-requirements-review.md#签字改法)原来分了 12 个域。逐项归类后，告知、投诉和准入这几项放不进去，所以加了两个。最后一列先写故事编号，再写其中的第几项。
 
+**检查脚本直接读这张表，没有第二份。** 要换归属、签字人或看法就改这里，再运行 `pnpm audit:requirements`。漏掉的、归了两次的和已经不存在的验收项都会被点名。
+
 | 控制域         | 谁签 | 怎么看    | 项数 | 包含的验收项                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | -------------- | ---- | --------- | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 危机识别与处置 | 安全 | 逐项      | 22   | [002](../stories/conversation/MOMO-US-002-safe-delivery.md) 1·3·4·5、[011](../stories/conversation/MOMO-US-011-safety-readiness.md) 1·2·3·4·5、[017](../stories/conversation/MOMO-US-017-product-answers.md) 5、[401](../stories/server/MOMO-US-401-server-profile.md) 7、[403](../stories/server/MOMO-US-403-gpu-model.md) 3·4·6·9、[408](../stories/server/MOMO-US-408-model-routing.md) 5、[409](../stories/server/MOMO-US-409-external-eval.md) 1、[504](../stories/admin/MOMO-US-504-crisis-cases.md) 1·2·3·5·7                                                                                                                                                                                                                                                        |
@@ -124,16 +130,16 @@ Git 里改过代码的提交来自两个人，这两位都不适合签安全和�
 | 依赖与操纵防护 | 安全 | 抽查 3 项 | 4    | [004](../stories/conversation/MOMO-US-004-persona.md) 4、[013](../stories/conversation/MOMO-US-013-user-protection.md) 3·4、[409](../stories/server/MOMO-US-409-external-eval.md) 2                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | 年龄与未成年人 | 安全 | 全看      | 2    | [013](../stories/conversation/MOMO-US-013-user-protection.md) 6、[404](../stories/server/MOMO-US-404-invited-signup.md) 4                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | 账号与会话隔离 | 隐私 | 抽查 3 项 | 4    | [001](../stories/conversation/MOMO-US-001-turn-recovery.md) 1·4、[004](../stories/conversation/MOMO-US-004-persona.md) 2、[005](../stories/conversation/MOMO-US-005-attunement.md) 7                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| 账号安全       | 安全 | 抽查 5 项 | 15   | [001](../stories/conversation/MOMO-US-001-turn-recovery.md) 5、[014](../stories/conversation/MOMO-US-014-account-lifecycle.md) 1·2·3·4·5、[401](../stories/server/MOMO-US-401-server-profile.md) 1·2·3、[402](../stories/server/MOMO-US-402-deploy-backup.md) 1、[404](../stories/server/MOMO-US-404-invited-signup.md) 1·2·3·6·9                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| 账号安全       | 安全 | 抽查 6 项 | 16   | [001](../stories/conversation/MOMO-US-001-turn-recovery.md) 5、[014](../stories/conversation/MOMO-US-014-account-lifecycle.md) 1·2·3·4·5、[401](../stories/server/MOMO-US-401-server-profile.md) 1·2·3、[402](../stories/server/MOMO-US-402-deploy-backup.md) 1、[404](../stories/server/MOMO-US-404-invited-signup.md) 1·2·3·6·9·11                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | 授权与存储范围 | 隐私 | 抽查 3 项 | 8    | [004](../stories/conversation/MOMO-US-004-persona.md) 3、[005](../stories/conversation/MOMO-US-005-attunement.md) 4·5、[101](../stories/memory/MOMO-US-101-outbox.md) 3、[102](../stories/memory/MOMO-US-102-fact-history.md) 3·6·7、[103](../stories/memory/MOMO-US-103-deletion.md) 6                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | 数据去向       | 隐私 | 抽查 5 项 | 15   | [017](../stories/conversation/MOMO-US-017-product-answers.md) 3、[101](../stories/memory/MOMO-US-101-outbox.md) 7、[104](../stories/memory/MOMO-US-104-context.md) 2、[203](../stories/release/MOMO-US-203-release-decision.md) 1、[205](../stories/release/MOMO-US-205-data-routing.md) 1·3、[207](../stories/release/MOMO-US-207-chat-review.md) 3、[401](../stories/server/MOMO-US-401-server-profile.md) 4、[403](../stories/server/MOMO-US-403-gpu-model.md) 1·7、[408](../stories/server/MOMO-US-408-model-routing.md) 1·2·3·6·7                                                                                                                                                                                                                                      |
 | 日志与遥测     | 数据 | 抽查 3 项 | 4    | [205](../stories/release/MOMO-US-205-data-routing.md) 2、[401](../stories/server/MOMO-US-401-server-profile.md) 6、[402](../stories/server/MOMO-US-402-deploy-backup.md) 2、[503](../stories/admin/MOMO-US-503-chat-view.md) 4                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | 录音与声纹     | 隐私 | 全看      | 1    | [401](../stories/server/MOMO-US-401-server-profile.md) 5                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | 后台权限       | 隐私 | 抽查 8 项 | 22   | [501](../stories/admin/MOMO-US-501-operator-login.md) 1·2·3·4·5·6·7·8·9·10、[502](../stories/admin/MOMO-US-502-accounts.md) 1·2·3·4·5·6·7、[503](../stories/admin/MOMO-US-503-chat-view.md) 1·2·5、[504](../stories/admin/MOMO-US-504-crisis-cases.md) 4·6                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| 告知与投诉     | 隐私 | 抽查 3 项 | 9    | [013](../stories/conversation/MOMO-US-013-user-protection.md) 1·2·5、[404](../stories/server/MOMO-US-404-invited-signup.md) 5、[503](../stories/admin/MOMO-US-503-chat-view.md) 6·7、[505](../stories/admin/MOMO-US-505-complaints.md) 2·3·5                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| 准入与停用     | 四方 | 逐项      | 7    | [203](../stories/release/MOMO-US-203-release-decision.md) 2、[206](../stories/release/MOMO-US-206-trial-admission.md) 1·2·3·4·5、[404](../stories/server/MOMO-US-404-invited-signup.md) 8                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| 告知与投诉     | 隐私 | 抽查 4 项 | 10   | [013](../stories/conversation/MOMO-US-013-user-protection.md) 1·2·5、[404](../stories/server/MOMO-US-404-invited-signup.md) 5、[503](../stories/admin/MOMO-US-503-chat-view.md) 6·7、[505](../stories/admin/MOMO-US-505-complaints.md) 2·3·5·6                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| 准入与停用     | 四方 | 逐项      | 8    | [203](../stories/release/MOMO-US-203-release-decision.md) 2、[206](../stories/release/MOMO-US-206-trial-admission.md) 1·2·3·4·5、[404](../stories/server/MOMO-US-404-invited-signup.md) 8·10                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
-147 项里有 11 项还没开始测：403 的七项和 409 的三项等选定模型，另一项是 013 第 6 项。**所以现在谁也签不了，要等第 1 阶段选定模型、固定版本后再签。** 危机的 100 条固定句子和删除的测试记录可以先看。
+2027-01-01 时，149 项里有 10 项还没开始测：403 的七项和 409 的三项，都要等选定模型。**现在谁都不要签，要等第 1 阶段选定模型、固定版本。** 脚本只拦得住这 10 项所在的五个域，以及模型和版本没有写清的签字单。其余九个域要靠人忍住不签。危机的 100 条固定句子和删除的测试记录可以先看。
 
 ### 什么时候要重签
 
@@ -148,17 +154,21 @@ Git 里改过代码的提交来自两个人，这两位都不适合签安全和�
 
 每次重签都要连同「准入与停用」一起签。只改文字和样式不用重签。
 
+**检查脚本看不出改了什么，要不要重签由人按这张表判断。** 它只看得到签字单上写的，也只据此拦一种情况：别的域后来又签过、为更新的版本签过，或者没有通过，「准入与停用」却没有跟着重签。
+
 ### 签字单长什么样
 
 每个版本一份，放在 `requirements/signoffs/`：
 
 ```text
-版本：<构建编号>　地区：中国大陆　模型：<生成> / <安全检查>
+版本：<tag>　地区：中国大陆　模型：<生成> / <安全检查>
 控制域：删除与恢复　签字人：<姓名>　日期：YYYY-MM-DD
 逐项看过：001.8、017.7、……（25 项）
 没有通过或有疑问的：无
 结论：通过
 ```
+
+抽查的域多写一行「没有单独看」，列出其余的编号，两行合起来正好是整个域。「没有通过或有疑问的」也只写编号，原因写进那条故事。版本写部署用的 tag，例如 `v0.9.0`，因为提交号分不出先后。空白签字单用命令取，见[需求约定](../CONVENTIONS.md#按控制域签字)。
 
 ### 账号迁移那一项
 
@@ -166,11 +176,11 @@ Git 里改过代码的提交来自两个人，这两位都不适合签安全和�
 
 ## 还要写的代码
 
-文档已经按 D-31 至 D-34 改好，下面三处要改代码，其中未成年人处理已经写完：
+文档已经按 D-31 至 D-34 改好，下面三处要改代码，其中前两处已经写完：
 
 | 要写什么                                                                                                                                                    | 什么时候之前                                 |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| 需求检查脚本认控制域签字，并建签字单                                                                                                                        | 第一次签字，也就是第 1 阶段固定版本时        |
+| 需求检查脚本认控制域签字，并建签字单。2027-01-01 已写完，见[需求约定](../CONVENTIONS.md#按控制域签字)                                                       | 第一次签字，也就是第 1 阶段固定版本时        |
 | 聊天中自述未成年的处理，见[上面的方案](#未成年人怎么办)。2026-12-25 已写完，待复核，见 [013](../stories/conversation/MOMO-US-013-user-protection.md) 的 AC6 | 七天试聊固定构建之前，因为它会改变回复       |
 | 求助提示直接写出 110 和 120                                                                                                                                 | 先由安全负责人决定要不要写，再赶在邀请真人前 |
 
@@ -178,5 +188,5 @@ Git 里改过代码的提交来自两个人，这两位都不适合签安全和�
 
 - **法规是产品对照，不是法律意见。** 只读了上面几份原文。备案管理办法读的是 2005 年公布的版本，没有查后来有没有修订。
 - 12356 的服务时间来自新闻报道，没有找到卫健委通知的原文，也没有打过。跨省和从国外拨打怎么接通，报道没有写。
-- 147 项是按各故事的 `signoff` 和前置算出来的，归到哪个域由我判断，签字人可以调整。
+- 147 项和后来的 149 项是按各故事的 `signoff` 和前置算出来的，归到哪个域由我判断，签字人可以调整。
 - 没有问过任何人愿不愿意担任这些角色。

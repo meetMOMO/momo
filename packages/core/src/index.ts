@@ -5,6 +5,7 @@ export * from './agent.js';
 export * from './events.js';
 export * from './facts.js';
 export * from './feedback.js';
+export * from './forget.js';
 export * from './language.js';
 export * from './leave.js';
 export * from './policy.js';

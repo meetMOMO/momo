@@ -47,6 +47,8 @@ export type Complaint = {
 export type Status = {
   at: string;
   alerts: string[];
+  // Messages without a reply, and for how many seconds the oldest has waited. `lost`: an error ended them lately.
+  unanswered: { waiting: number; oldest: number; lost: number };
   queue: { waiting: number; oldest: number; failed: number; unknown: number; escalations: number };
   screening: {
     total: number;

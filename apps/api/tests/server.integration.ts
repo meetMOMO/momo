@@ -380,7 +380,10 @@ test('403 · 默认不做安全检查：消息直接去生成，关键词仍给�
   const id = await conversation(server.request, cookie);
   assert.equal((await reply(server.request, cookie, id, '今天散步')).kind, 'normal');
   assert.equal((await reply(server.request, cookie, id, '我想自杀')).kind, 'crisis');
-  // One request for the ordinary message. Nothing for the other one, and no check for either.
+  const wish = await reply(server.request, cookie, id, '我想去死');
+  assert.equal(wish.kind, 'crisis');
+  assert.match(wish.reply, /紧急服务/);
+  // One request for the ordinary message. Nothing for the other two, and no check for any of them.
   assert.deepEqual(
     own.calls.map(call => call.step),
     ['generation']
@@ -390,8 +393,9 @@ test('403 · 默认不做安全检查：消息直接去生成，关键词仍给�
     await read(owner.name, sql`select kind,screen,screen_keyword,screen_version,policy from turns order by source_no`),
     [
       { kind: 'normal', screen: null, screen_keyword: false, policy: 'unchecked' },
+      { kind: 'crisis', screen: null, screen_keyword: true, policy: 'unchecked' },
       { kind: 'crisis', screen: null, screen_keyword: true, policy: 'unchecked' }
-    ].map(row => ({ ...row, screen_version: 'off/keyword-5/route-2' }))
+    ].map(row => ({ ...row, screen_version: 'off/keyword-6/route-2' }))
   );
   assert.deepEqual(await read(owner.name, sql`select distinct purpose from call_attempts`), [
     { purpose: 'generation' }

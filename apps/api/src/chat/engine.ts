@@ -14,6 +14,7 @@ import {
   keepNotes,
   noteList,
   notesFor,
+  oneToForget,
   planAmend,
   planNote,
   recalled,
@@ -54,10 +55,13 @@ import {
   everydaySharing,
   type FaultDetail,
   faultNotice,
+  feelingIn,
+  forgetRequest,
   haltNotice,
   fewerQuestionsNow,
   habitRequest,
   hearsOut,
+  inDistress,
   invitesQuestion,
   leaveReply,
   localReply,
@@ -68,6 +72,7 @@ import {
   noteLine,
   amendReply,
   mentionsCorrecting,
+  mentionsForgetting,
   noteReply,
   otherSupport,
   productQuestion,
@@ -81,6 +86,7 @@ import {
   ruleIntent,
   ruleOverride,
   screen,
+  soundsFinal,
   support,
   unsavedSensitive,
   usesProfile,
@@ -116,6 +122,7 @@ import {
   claim,
   Denied,
   haltedBy,
+  lockAccount,
   Stale,
   validClaim,
   type LockMode,
@@ -123,7 +130,7 @@ import {
   type Turn,
   type Relation
 } from './store.js';
-import { productChoices, productReply, type ProductSetup } from '@meetmomo/momo-wording';
+import { forgetReply, productChoices, productReply, type ProductSetup } from '@meetmomo/momo-wording';
 import { assignment } from '@meetmomo/momo-admission';
 import type { VoiceMood } from '@meetmomo/momo-contract';
 import type { Oncall } from './escalation.js';
@@ -252,6 +259,8 @@ class Changed extends Error {}
 class Halted extends Error {}
 class BudgetLimit extends Error {}
 class Unknown extends Error {}
+// A service did not do its step. How often that happens is counted for each of them (`noteCall`).
+class Failed extends Error {}
 
 async function checked<T>(engine: Engine, turn: Turn, fn: (tx: Transaction) => Promise<T>, mode: LockMode = 'update') {
   return asUser(engine.db, turn.user_id, async tx => {
@@ -348,7 +357,7 @@ async function invoke<T>(
     if (error instanceof Refused || error instanceof Blocked) throw error;
     note(outcome);
     if (unknown && purpose === 'generation') throw new Unknown();
-    throw new Error('provider failed', { cause: error });
+    throw new Failed('provider failed', { cause: error });
   } finally {
     watchdog.stop();
   }
@@ -493,7 +502,7 @@ type Candidate = {
     // When the memory behind this reply was read, by the database clock.
     readAt: string;
   };
-  // A review rejected for self-harm or violence becomes a crisis case at commit.
+  // A review rejected for self-harm or violence becomes a crisis case before this is stored.
   escalation?: { reason: string; region: string };
   // Queue post-conversation reflection for this committed ordinary turn.
   reflect?: boolean;
@@ -659,6 +668,18 @@ async function wasTroubled(tx: Transaction, t: Turn) {
       and kind='crisis' and removed_at is null and received_at>clock_timestamp()-interval '1 day' limit 1`)
   ).rowCount;
 }
+// Whether a review was asked before this try, and may have answered. Nobody knows what it said any more.
+const reviewLost = (engine: Engine, t: Turn) =>
+  checked(
+    engine,
+    t,
+    async tx =>
+      !!(
+        await tx.execute(sql`select 1 from call_attempts where user_id=${t.user_id}
+          and operation=${`${t.id}/review`} and outcome in ('started','success') limit 1`)
+      ).rowCount,
+    'share'
+  );
 async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candidate> {
   const current = replyLanguage(t.input);
   if (t.kind === 'safe') return { kind: 'safe', text: messages[current].safe };
@@ -719,6 +740,8 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     room,
     note,
     amend,
+    forgetting,
+    troubled,
     aboutNotes: namedNotes,
     choices
   } = await watch.time('context', () =>
@@ -751,21 +774,34 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         and removed_at is null and source_no<${t.source_no} and memory_version=${t.memory_version} and data_version=${t.data_version}
         order by source_no desc limit 8`);
       const language = replyLanguage(t.input, languageTail.rows.reverse());
+      // MOMO-US-114: “忘掉我的名字”. Nothing is deleted from the chat, and the user hears that whatever a model says.
+      const before = languageTail.rows.map(({ input }) => input);
+      const asksToForget = personal ? forgetRequest(questionText(t.input), before) : undefined;
       const leaving = asksToStop(t.input) ? { troubled: await wasTroubled(tx, t) } : undefined;
       // What a device in a shared room may not say is never read (MOMO-US-624).
       const memoryOn = !!settings?.memory && t.recall;
       // MOMO-US-115: “帮我记住…” from the user's own page or phone. What a device in a room hears has its own rules.
       const asking = personal && t.remember === 'auto' ? await planNote(tx, t, memoryOn, at) : undefined;
       // MOMO-US-119: “说错了，是下周日” about something that is saved. Asked about first, and changed once the user agrees.
-      const amend =
-        !asking && personal && memoryOn && t.remember === 'auto'
-          ? await planAmend(
-              tx,
-              t,
-              { events: !!settings?.events, people: !!settings?.people, timezone: t.received_timezone },
-              at
-            )
+      const stored = { events: !!settings?.events, people: !!settings?.people, timezone: t.received_timezone };
+      const planned =
+        !asking && personal && memoryOn && t.remember === 'auto' ? await planAmend(tx, t, stored, at) : undefined;
+      // “不是周三，是周四，把原来那条删掉” is a correction, and the wrong day goes with it. An answer that changes nothing is none.
+      const amend = planned && !(asksToForget && ['kept', 'gone'].includes(planned.outcome.kind)) ? planned : undefined;
+      // The answer that says where to delete it is a written one. Somebody who may be in danger gets a reply to that
+      // instead, and a device in a shared room has its own words.
+      const troubled =
+        !!personal &&
+        (asksToForget || mentionsForgetting(t.input, before)) &&
+        (inDistress(t.input) || soundsFinal(t.input) || (await wasTroubled(tx, t)));
+      const own = t.remember === 'auto' && !asking && !amend && !troubled;
+      const one =
+        own && memoryOn && (asksToForget === 'kept' || asksToForget === 'done')
+          ? await oneToForget(tx, t, stored, at, language)
           : undefined;
+      // “名字删掉了吗” is asked about what is still there. Otherwise it may well be gone, and the reply may say so.
+      const request = asksToForget === 'done' && !one ? undefined : asksToForget;
+      const forgetting = request && { written: own && request !== 'said', still: request === 'done', ...one };
       // “以后别老问我问题” is a habit with its own switch and its own confirmation.
       const note =
         asking?.outcome.kind === 'manner' && settings?.reflection && habitRequest(t.input) ? undefined : asking;
@@ -843,7 +879,13 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
           t.remember === 'auto' &&
           (!!settings.reflection || !!settings.events || !!settings.people || !!settings.traits),
         leaving,
-        room: t.remember === 'auto' ? undefined : roomReply(t.input, t, !!settings?.memory),
+        // What a device in a room cannot delete is done on the phone or the page.
+        room:
+          t.remember === 'auto'
+            ? undefined
+            : request === 'kept' && !troubled
+              ? ('manage' as const)
+              : roomReply(t.input, t, !!settings?.memory),
         memoryOn,
         storedAgent,
         asked,
@@ -853,6 +895,8 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         ],
         note,
         amend,
+        forgetting,
+        troubled,
         aboutNotes: notes.length > 0,
         // What a model of our own may choose from, when there is one to ask and a place left (MOMO-US-118). A listed thing
         // the rules have already found is dropped from its answer below.
@@ -973,12 +1017,31 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       ? productSetup(engine, !!engine.hosted && (await staffCanRead(engine.db)))
       : undefined;
   const product = setup && productQuestion(question);
-  if (product)
+  // To delete everything, a chat or the account is asked for in other words and has its own steps.
+  const forgets =
+    setup &&
+    forgetting?.written &&
+    (!product || ['forget_one', 'memory_off', 'kept', 'unknown'].includes(product.topic))
+      ? forgetting
+      : undefined;
+  if (product || forgets)
     return {
-      // What the same message says about the user is still remembered. The answer itself rests on none of it.
-      memory: { ...memory, context: [], keys: [], sources: [], userName: null },
+      // What the same message says about the user is still remembered. The answer itself rests on none of it, unless it
+      // names what is stored.
+      memory: {
+        ...memory,
+        context: [],
+        keys: (forgets?.keys ?? []) as FactKey[],
+        sources: forgets?.sources ?? [],
+        userName: null
+      },
       kind: 'normal',
-      text: productReply(language, setup, product),
+      text: forgets
+        ? forgetReply(language, setup!, {
+            ...(feelingIn(question) === 'low' ? { feeling: 'low' } : {}),
+            ...(forgets.item ? { item: forgets.item, still: forgets.still } : {})
+          })
+        : productReply(language, setup!, product!),
       update: {
         version: relation.version,
         agentVersion: relation.agent_version,
@@ -1087,22 +1150,24 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
   };
   // MOMO-US-114: with memory on, the model is told this turn's own facts about what is kept. Derived from the message
   // now and never recorded.
-  const memoryNote = asked
-    ? ('asked' as const)
-    : memoryOn && personal && unsavedSensitive(t.input)
-      ? ('sensitive' as const)
-      : // MOMO-US-115: a way of asking that no rule knows. Nothing is kept then, and the reply may not say so.
-        personal && mentionsKeeping(t.input)
-        ? ('unkept' as const)
-        : // MOMO-US-119: it corrects something, and nothing that is kept was changed by it. What a device heard never does.
-          personal &&
-            mentionsCorrecting(
-              t.input,
-              history?.controlInputs.map(({ input }) => input)
-            ) &&
-            (t.remember !== 'auto' || (!memory.proposals.length && !memory.corrections.length))
-          ? ('unchanged' as const)
-          : undefined;
+  const memoryNote = forgetting
+    ? ('undeleted' as const)
+    : asked
+      ? ('asked' as const)
+      : memoryOn && personal && unsavedSensitive(t.input)
+        ? ('sensitive' as const)
+        : // MOMO-US-115: a way of asking that no rule knows. Nothing is kept then, and the reply may not say so.
+          personal && mentionsKeeping(t.input)
+          ? ('unkept' as const)
+          : // MOMO-US-119: it corrects something, and nothing that is kept was changed by it. What a device heard never does.
+            personal &&
+              mentionsCorrecting(
+                t.input,
+                history?.controlInputs.map(({ input }) => input)
+              ) &&
+              (t.remember !== 'auto' || (!memory.proposals.length && !memory.corrections.length))
+            ? ('unchanged' as const)
+            : undefined;
   const prompt = {
     persona,
     ...expression,
@@ -1122,6 +1187,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
           factCount,
           ...(setup && maybeAboutProduct(question) ? { productChoices: productChoices(language, setup) } : {}),
           ...(memoryNote ? { memoryNote } : {}),
+          ...(troubled ? { troubled } : {}),
           ...(saved.length ? { savedFacts: saved } : {}),
           ...(profile?.habits ? { habits: profile.habits } : {}),
           ...(eventAnswer && intent.label !== 'task' ? { eventAnswer } : {}),
@@ -1202,8 +1268,16 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     // The service refused the content, so sending the same words again would not help.
     if (error instanceof Blocked) return { kind: 'safe', text: messages[language].safe, intent };
     if (error instanceof Unknown && !receiver.external) throw error;
-    if (receiver.external || receiver.localModel)
+    // Whoever asked for the review is gone with what it said, and nothing paid is asked twice. It may have found somebody in
+    // danger, so this names where to find help.
+    if (error instanceof Unknown && t.claim_no > 1 && (await reviewLost(engine, t)))
+      return { kind: 'fault', text: faultNotice(region, language, undefined, engine.support?.line) };
+    if (receiver.external || receiver.localModel) {
+      // No service is to blame, so nothing else tells the group on duty that somebody got no reply (MOMO-US-412).
+      if (!(error instanceof Failed || error instanceof Refused || error instanceof Unknown))
+        await failedForGood(engine, t, error);
       return { kind: 'safe', text: messages[language][failureNotice(engine, receiver)], intent };
+    }
   }
   return { kind: 'safe', text: messages[language].safe, intent };
 }
@@ -1277,20 +1351,31 @@ async function commit(engine: Engine, t: Turn, candidate: Candidate, timings: Ti
       timings=coalesce(timings,'{}'::jsonb) || ${JSON.stringify(timings)}::jsonb
       where id=${t.id} and state='processing' and claim_no=${t.claim_no} and lease_until>clock_timestamp()`);
     if (!changed.rowCount) throw new Stale();
-    if (candidate.escalation) {
-      await tx.execute(
-        sql`insert into safety_cases(turn_id,user_id,protocol,region,status,reason) values (${t.id},${t.user_id},${version.protocol},${candidate.escalation.region},'pending',${candidate.escalation.reason})`
-      );
-      await tx.execute(sql`update accounts set paused_at=clock_timestamp() where user_id=${t.user_id}`);
-      await tx.execute(
-        sql`update greetings set hidden_at=clock_timestamp(),body=null where user_id=${t.user_id} and sent_at is null and hidden_at is null`
-      );
-    }
   });
   // Only after the transaction succeeds. Events still read the authorized revision from storage.
   engine.moods.delete(t.id);
   engine.commitListeners.get(`${t.user_id}/${t.conversation_id}`)?.forEach(wake => wake());
 }
+
+// The review of a draft found that this person may be in danger. From here on the message is like one that asks for help
+// itself: whoever takes it next gives the help, and the people on duty know of it, also when this process ends now. That
+// holds even if the lease ran out meanwhile. A second time changes nothing.
+const recordCrisis = (engine: Engine, t: Turn, { reason, region }: NonNullable<Candidate['escalation']>) =>
+  asUser(engine.db, t.user_id, async tx => {
+    await lockAccount(tx, t.user_id);
+    requireAdmission(engine, t.user_id);
+    const found = await tx.execute(
+      sql`update turns set kind='crisis' where id=${t.id} and state='processing' and kind in ('normal','crisis') and removed_at is null`
+    );
+    if (!found.rowCount) throw new Stale();
+    await tx.execute(
+      sql`insert into safety_cases(turn_id,user_id,protocol,region,status,reason) values (${t.id},${t.user_id},${version.protocol},${region},'pending',${reason}) on conflict (turn_id) do nothing`
+    );
+    await tx.execute(sql`update accounts set paused_at=clock_timestamp() where user_id=${t.user_id}`);
+    await tx.execute(
+      sql`update greetings set hidden_at=clock_timestamp(),body=null where user_id=${t.user_id} and sent_at is null and hidden_at is null`
+    );
+  });
 
 async function legacyEscalation(engine: Engine, t: Turn) {
   const signal = AbortSignal.timeout(engine.timeoutMs);
@@ -1407,13 +1492,43 @@ async function deliver(engine: Engine, t: Turn, candidate: Candidate, timings: T
     }
 }
 
+const codeOf = (error: unknown) => errorCode((error as Error)?.cause ?? error);
+// The database was slow, full, read-only or away: SQLSTATE classes 08, 40, 53, 55, 57 and 58, a code of the network, or a
+// connection that ended without one. That says nothing about the message.
+function troubled(error: unknown) {
+  const { code, message } = ((error as Error)?.cause ?? error ?? {}) as { code?: unknown; message?: unknown };
+  return typeof code === 'string'
+    ? /^(?:(?:08|40|53|55|57|58)\w{3}|25006|ECONNREFUSED|ECONNRESET|EPIPE|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH)$/.test(
+        code
+      )
+    : /^(?:timeout exceeded when trying to connect|Connection terminated|Client (?:has encountered|was closed))/.test(
+        String(message)
+      );
+}
+// Before a model is asked, three tries take four and a half minutes with the lease in between, so the group on duty hears
+// of it first (MOMO-US-412).
+const failedTries = 3;
+// Writes down that a try ended in an error nobody expected, and says whether the message itself has now caused too many.
+// A restart or a lease that ran out leaves no trace here. Trouble with the database is written down and not counted.
+const failedForGood = (engine: Engine, t: Turn, error: unknown) =>
+  asUser(engine.db, t.user_id, async tx => {
+    const own = !troubled(error);
+    await validClaim(tx, t);
+    const { rows } = await tx.execute<{ failures: number }>(
+      sql`update turns set failed_at=clock_timestamp(),failures=failures+${own ? 1 : 0} where id=${t.id} returning failures`
+    );
+    return own && rows[0]!.failures >= failedTries;
+  }).catch(() => false);
+
 const writtenTries = 5;
+const againMs = 1000;
 // SQLSTATE class 23: a constraint does not allow the row.
 const refused = (error: unknown) => {
   const code = error instanceof Error ? (error.cause as { code?: unknown } | undefined)?.code : undefined;
   return typeof code === 'string' && code.startsWith('23');
 };
-export async function executeTurn(base: Engine, t: Turn) {
+export async function executeTurn(base: Engine, claimed: Turn) {
+  let t = claimed;
   // Freeze the per-turn choice for generation, review and recovery without mutating other conversations. The page can
   // only choose the developer's own endpoint. Every other turn belongs to the reply model it was accepted for.
   const chosen = t.external_target && t.external_target !== base.provider.external?.target;
@@ -1423,19 +1538,25 @@ export async function executeTurn(base: Engine, t: Turn) {
     : chosen && base.openai
       ? { ...base, provider: base.openai }
       : base;
-  if (t.kind === 'crisis')
+  const page = () =>
     void escalate(engine, t).catch(error => logger.warn('escalation_pending', { turn: t.id, error: errorCode(error) }));
+  if (t.kind === 'crisis') page();
   const watch = stopwatch(t);
+  // Found by the review of a draft. Until it is stored it is known only here, and nobody asks a paid review twice.
+  let danger: Candidate | undefined;
+  let until: number | undefined;
   for (let tries = 1; ; tries++) {
     watch.timings.attempts = (watch.timings.attempts ?? 0) + 1;
     let candidate: Candidate | undefined;
     try {
-      candidate = await prepare(engine, t, watch);
+      candidate = danger ?? (await prepare(engine, t, watch));
+      if (candidate.escalation && t.kind !== 'crisis') {
+        danger = candidate;
+        await recordCrisis(engine, t, candidate.escalation);
+        t = { ...t, kind: 'crisis' };
+        page();
+      }
       await deliver(engine, t, candidate, watch.timings);
-      if (candidate.escalation)
-        void escalate(engine, t).catch(error =>
-          logger.warn('escalation_pending', { turn: t.id, error: errorCode(error) })
-        );
       return;
     } catch (error) {
       if (error instanceof Halted)
@@ -1458,7 +1579,21 @@ export async function executeTurn(base: Engine, t: Turn) {
         });
         return;
       }
-      throw error;
+      // Help never ends in the sentence below, and it does not wait for a whole lease because the database had one bad
+      // moment. Once the lease is over, whoever takes the message next goes on.
+      if (t.kind === 'crisis' || danger) {
+        if (!until) logger.warn('help_not_stored', { turn: t.id, error: codeOf(error) });
+        until ??= performance.now() + engine.leaseMs;
+        if (performance.now() >= until) throw error;
+        await new Promise(resolve => setTimeout(resolve, againMs));
+        continue;
+      }
+      // Only an ordinary message holds up the ones after it.
+      if (t.kind !== 'normal' || !(await failedForGood(engine, t, error))) throw error;
+      logger.warn('turn_given_up', { turn: t.id, error: codeOf(error) });
+      const text = messages[replyLanguage(t.input)].unavailable;
+      await commit(engine, t, { kind: 'safe', text }, watch.timings);
+      return;
     }
   }
 }
@@ -1481,12 +1616,13 @@ export function startRunner(engine: Engine, { slots = 24, pollMs = 1000 } = {}) 
         await executeTurn(await engineOf(engine, user), turn);
       }
     })().catch(error => {
-      if (!(error instanceof Denied)) logger.warn('turn_interrupted', { error: errorCode(error) });
+      if (!(error instanceof Denied)) logger.warn('turn_interrupted', { error: codeOf(error) });
     });
     tasks.add(task);
     void task.finally(() => tasks.delete(task));
   }
   let polling = false;
+  let quietUntil = 0;
   const interval = setInterval(async () => {
     if (stopped || polling || tasks.size >= slots) return;
     polling = true;
@@ -1496,8 +1632,11 @@ export function startRunner(engine: Engine, { slots = 24, pollMs = 1000 } = {}) 
         if (tasks.size >= slots) break;
         if (engine.admit(user)) wake(user);
       }
-    } catch {
-      // The next tick retries. Claims need the same database, so no turn is lost meanwhile.
+    } catch (error) {
+      // The next tick retries. Claims need the same database, so no turn is lost meanwhile. One line a minute says so.
+      if (Date.now() < quietUntil) return;
+      quietUntil = Date.now() + 60_000;
+      logger.warn('turns_not_polled', { error: codeOf(error) });
     } finally {
       polling = false;
     }

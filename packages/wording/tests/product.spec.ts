@@ -213,3 +213,29 @@ test('017.1 · 给模型的清单和答案一一对应，最后一条是不清�
     expect(choices.at(-1)!.answer).toBe(answers.unknown);
   }
 });
+
+test('114.6 · 请它忘掉时，先说还没删，只有一件就说是哪件、点哪个按钮', () => {
+  const kinds = ['name', 'city', 'preference', 'color', 'housing', 'job', 'event', 'person', 'note'] as const;
+  for (const setup of [server, local])
+    for (const language of languages) {
+      const opening = language === 'en' ? /^Nothing has been deleted yet\./ : /^还没有删掉任何东西。/;
+      const general = wording.forgetReply(language, setup, {});
+      expect(general).toMatch(opening);
+      expect(general).toContain(productAnswers(language, setup).forget_one);
+      const own = quoted(productAnswers(language, setup).forget_one);
+      for (const kind of kinds) {
+        const text = wording.forgetReply(language, setup, { item: { kind, name: '春林' } });
+        expect(text, kind).toMatch(opening);
+        expect(text, kind).toContain('春林');
+        // Every other quoted name is a button the general answer, which is checked against the pages, uses too.
+        const memory = wording.memoryCopy[language];
+        const known = [...own, '春林', ...(kind in memory.names ? [memory.forget(memory.names[kind as 'name'])] : [])];
+        for (const name of quoted(text)) expect(known, `${kind} ${name}`).toContain(name);
+      }
+    }
+  expect(wording.forgetReply('zh-CN', local, { feeling: 'low' })).toMatch(/^听起来你现在挺不好受的.*还没有删掉/);
+  // “名字删掉了吗”: other things may well be gone, so only this one is spoken of.
+  const item = { kind: 'name', name: '春林' } as const;
+  expect(wording.forgetReply('zh-CN', local, { item, still: true })).toMatch(/^还没有删掉。.*「春林」/);
+  expect(wording.forgetReply('en', local, { item, still: true })).toMatch(/^It has not been deleted\..*“春林”/);
+});

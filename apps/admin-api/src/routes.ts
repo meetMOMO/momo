@@ -13,12 +13,14 @@ import {
   limitsFrom,
   screeningAlerts,
   stepAlerts,
+  unansweredAlerts,
   type Database,
   type IntentHealth,
   type LatencyHealth,
   type QueueHealth,
   type ScreeningHealth,
-  type StepHealth
+  type StepHealth,
+  type Unanswered
 } from '@meetmomo/momo-database';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
 import { deriveKey, keep, same } from '@meetmomo/momo-probe/secret';
@@ -271,12 +273,15 @@ export function consoleRoutes({ db, origin, prices, oncall, evidence }: Console)
       intent: IntentHealth;
       latency: LatencyHealth;
     }>(c, 'health', screening.windowSeconds, intent.windowSeconds, latency.windowSeconds);
-    const { steps, overdue, faults } = await ask<{ steps: StepHealth[]; overdue: boolean; faults: FaultRow[] }>(
-      c,
-      'fault_state'
-    );
+    const { steps, overdue, unanswered, faults } = await ask<{
+      steps: StepHealth[];
+      overdue: boolean;
+      unanswered: Unanswered;
+      faults: FaultRow[];
+    }>(c, 'fault_state');
     return c.json({
       ...state,
+      unanswered,
       // What the group on duty was told (MOMO-US-412). Nothing without a group.
       notices: oncall.notify
         ? {
@@ -292,6 +297,7 @@ export function consoleRoutes({ db, origin, prices, oncall, evidence }: Console)
           }
         : null,
       alerts: [
+        ...unansweredAlerts(unanswered),
         ...alerts(state.queue),
         ...(overdue ? ['retention'] : []),
         ...screeningAlerts(state.screening, screening),

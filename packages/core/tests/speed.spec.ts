@@ -1,13 +1,17 @@
 import { runInNewContext } from 'node:vm';
-import { expect, test } from 'vitest';
+import { beforeAll, expect, test } from 'vitest';
 import {
   asksRecentLife,
   asksToStop,
+  classify,
   directExtraction,
   directParentColor,
   endsCall,
   factClauses,
   fewerQuestionsNow,
+  forgetRequest,
+  mentionsForgetting,
+  noteProblem,
   noteRequest,
   proposals,
   questionText,
@@ -15,18 +19,25 @@ import {
   roomReply,
   ruleIntent,
   saysMinor,
+  soundsFinal,
+  thingsToForget,
+  withoutForgetting,
+  withoutGaps,
   withoutInventedLife
 } from '../dist/index.js';
 
 // Every rule here once needed seconds or longer for a message of the allowed length, because a repeated part could be
 // read in more than one way or was searched again from every character. The server answers nobody else meanwhile.
 // The limit is far above what a busy machine needs, and stops a rule that would not come back at all.
-const inTime = (run: () => unknown) => runInNewContext('run()', { run }, { timeout: 2000 });
+const inTime = (run: () => unknown, timeout = 2000) => runInNewContext('run()', { run }, { timeout });
 const now = new Date('2026-12-25T04:00:00Z');
 const message = 2000;
 const draft = 4000;
 const long = (start: string, part: string, end: string, length = message) =>
   start + part.repeat(Math.floor((length - start.length - end.length) / part.length)) + end;
+
+// The engine reads the many crisis rules in once per process, at the first long message. That is not what is measured.
+beforeAll(() => inTime(() => classify(long('我', '嗯', '得想死')), 20_000));
 
 test.each(['嗯', '哈', '嗯哈', '刚', '刚刚', '我刚', '我刚刚', '我其实刚刚'])('自述未成年 · 「%s」重复到上限', part => {
   for (const end of ['他我15岁', '他', '15岁的'])
@@ -55,8 +66,22 @@ test('007.1 · 回复语言 · 很多左引号没有配对，前面几条也一�
     inTime(() => replyLanguage(text, Array(8).fill({ input: text })));
   }
 });
+test('汉字之间的空格 · 去掉，很长的一串也一样快', () => {
+  for (const [text, closed] of [
+    ['我 想\t\n死', '我想死'],
+    [' 我 ok 吗 ', '我ok吗'],
+    ['I want to  die', 'I want to  die'],
+    ['𠮷 x 𠮷', '𠮷x𠮷']
+  ] as const)
+    expect(withoutGaps(text)).toBe(closed);
+  for (const part of [' ', '\t', '\n ']) inTime(() => withoutGaps(long('a', part, 'b', 100_000)));
+});
 test('帮我记住 · 要记的话后面跟着很长的笑声', () => {
   for (const part of ['哈', '哈哈', '哈哈这个']) inTime(() => noteRequest(long('我怕狗', part, '呀请记住')));
+});
+// What an exaggeration takes out is only looked for once the message holds such words, here at its very end.
+test.each(['加班', '没有', '十', '店都', '《', '哈'])('002.8 · 夸张的说法 · 前面「%s」重复到上限', part => {
+  for (const end of ['得想死', '活不下去', '撑不下去']) inTime(() => classify(long('我', part, end)));
 });
 test('名字 · 「my name is」后面跟着很多空格', () => {
   for (const end of ['1', '!!', ':1']) inTime(() => proposals(long('my name is', ' ', end), now));
@@ -90,4 +115,75 @@ test('超时的规则会报错，不会让测试停在那里', () => {
   // Searched again from every character, so this takes seconds. The limit has to end a match that is still running.
   const slow = () => /a+b/.test('a'.repeat(200_000));
   expect(() => runInNewContext('slow()', { slow }, { timeout: 50 })).toThrow(/timed out/);
+});
+test('114.6 · 忘掉我的名字 · 客气话和动词重复到上限', () => {
+  for (const part of [
+    '请',
+    '你',
+    '我想让你',
+    '算了，',
+    '从你的记忆里',
+    '忘',
+    '不再',
+    'please ',
+    'forget ',
+    'my ',
+    'so, '
+  ])
+    for (const end of ['他x', '忘掉我的名字', ' forget my name']) {
+      // The rules read a sentence of up to 120 characters, and the whole message for where it starts.
+      for (const length of [120, message]) inTime(() => forgetRequest(long('', part, end, length)));
+      inTime(() => mentionsForgetting(long('', part, end)));
+    }
+  for (const part of ['好的', '我已经', '都忘', 'i have ', 'your name ', '？！'])
+    for (const asked of [true, false]) inTime(() => withoutForgetting('zh-CN', long('', part, '删掉了', draft), asked));
+  // A row of requests, a list and a goodbye, each up to the limit.
+  for (const part of ['把我的名字删掉吧。', '把把我也忘掉,删掉吧。', '也把，', '全都把', '那条，', 'forget my name, '])
+    for (const read of [forgetRequest, mentionsForgetting, soundsFinal, (text: string) => thingsToForget(text, [], [])])
+      inTime(() => read(long('', part, '忘掉我的名字')));
+});
+// Each of these held the server for seconds at a hundred characters, and for hours at the limit: two ways to read every
+// repeated word, and an end that does not fit.
+test.each([
+  ['删掉我的名字，', '谢谢', 'x'],
+  ['删掉我的名字，', '好不好', 'x'],
+  ['我', '想要', 'x删x'],
+  ['我', '刚刚', 'x删x'],
+  ['我', '早就', 'x忘x'],
+  ['你', '不会', 'x忘掉x'],
+  ['我', '从来', 'x删x'],
+  ['忘掉', '把我从名', 'x'],
+  ['你把', '把我', 'x好不好'],
+  ['已经', '在', 'x删x'],
+  ['忘掉', '这条记忆', 'x'],
+  ['i ', 'happily ', 'deleted x'],
+  ['delete my name ', 'and ', 'x']
+])('114.6 · 请它忘掉 · 「%s」后面「%s」重复到上限', (start, part, end) => {
+  for (const length of [110, message]) {
+    const text = long(start, part, end, length);
+    inTime(() => forgetRequest(text));
+    inTime(() => mentionsForgetting(text));
+    inTime(() => thingsToForget(text, [], []));
+    for (const language of ['zh-CN', 'en'] as const) inTime(() => withoutForgetting(language, text, true));
+  }
+});
+test('115.4 · 不保存的内容 · 数字、金额和身体部位重复到上限', () => {
+  for (const part of [
+    '1',
+    '12,',
+    '三',
+    '三千',
+    '断',
+    '门',
+    '每天吃两',
+    '膝盖总是',
+    'take two ',
+    'borrow 1',
+    'a ',
+    '一，',
+    '电话一',
+    '住十',
+    '的论文'
+  ])
+    for (const end of ['。', '元', '奖金', 'month']) inTime(() => noteProblem(long('', part, end)));
 });

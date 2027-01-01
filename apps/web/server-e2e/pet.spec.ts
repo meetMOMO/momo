@@ -607,6 +607,33 @@ test('608 · 没有登录时在卡片里登录，看不到别的内容', async (
   await expect(page).toHaveURL(/\/pet$/);
 });
 
+test('001.11, 608 · 桌面窗口打开时连不上：收起时也看得到，恢复后自己消失，对话不会自己打开', async ({ page }) => {
+  await inWindow(page);
+  await page.addInitScript(() => localStorage.setItem('momo.pet.open', 'no'));
+  Object.assign(await mockServer(page), settled);
+  let down = true;
+  await page.route('**/api/local/conversations', route =>
+    down ? route.fulfill({ status: 503, json: { error: 'unavailable' } }) : route.fallback()
+  );
+  await page.goto('/pet');
+  const sign = page.locator('.pet-sign');
+  await expect(sign).toHaveText('暂时连不上 Momo，正在重试…');
+  // A press beside the cat is none, and before it is drawn there is no cat.
+  await drawn(page);
+  // Opened, the card says it.
+  await sign.click();
+  await expect(sign).toHaveCount(0);
+  await expect(page.getByText('暂时连不上 Momo，正在重试…')).toBeVisible();
+  await pet(page).click();
+  await expect(sign).toBeVisible();
+  down = false;
+  await page.evaluate(() => void window.dispatchEvent(new Event('online')));
+  await expect(sign).toHaveCount(0, { timeout: 15_000 });
+  await expect(box(page)).toBeHidden();
+  await pet(page).click();
+  await expect(box(page)).toBeVisible();
+});
+
 test('608 · 浏览器不能画 3D 时换成爱心，照样能聊', async ({ page }) => {
   await page.addInitScript(() => {
     HTMLCanvasElement.prototype.getContext = () => null;

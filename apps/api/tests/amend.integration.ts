@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { buildExport, finishJob, sql, takeJob } from '@meetmomo/momo-database';
 import { amendReply, messages, resolveDate } from '@meetmomo/momo-core';
 import { prepareDraft } from '@meetmomo/momo-llm';
@@ -386,6 +387,35 @@ test('119.7 · 改过期的安排名称说错了，改期前的各条一起改�
   // The new title comes from the message that corrected it, at every date.
   await erase([corrected.row.source_no]);
   assert.deepEqual(await events(), [['confirmed', '参加面试', saturday]]);
+});
+
+test('119.8 · 打字和说话更正都一样：改成病、欠款或开门的码时，不存也不念出来', async t => {
+  const { a, send, memory, act } = await setup(t, '嗯。');
+  // What was spoken arrives as text with how it sounded.
+  const speak = async (input: string) => {
+    const sent = await a.request(`/conversations/${a.id}/turns`, 'POST', {
+      input,
+      client_message_id: randomUUID(),
+      mood: 'neutral'
+    });
+    assert.equal(sent.status, 202);
+    await a.run();
+    return { reply: (await a.history()).replies.at(-1) };
+  };
+  await send('帮我记住我周三下午去游泳');
+  for (const [said, secret] of [
+    ['不是游泳，是去做透析', /透析/],
+    ['不是去游泳，是还小陶三千', /三千/],
+    ['不是游泳，是去拿降压药', /降压/]
+  ] as const)
+    for (const tell of [send, speak]) {
+      const { reply } = await tell(said);
+      assert.equal(reply.reply, amendReply('zh-CN', { kind: 'sensitive', before: '我周三下午去游泳' }), said);
+      assert.doesNotMatch(JSON.stringify(await a.query(sql`select value,proposal from memory_items`)), secret);
+      const [held] = (await memory()).notes;
+      assert.deepEqual([held.text, held.held], ['我周三下午去游泳', true]);
+      assert.equal((await act(held, 'confirm')).status, 200);
+    }
 });
 
 test('119.7 · 聊了几千句、记了上千条以后，照样有回复，说错的那几句仍不给模型', async t => {
@@ -794,4 +824,14 @@ test('119.1 · 写更正时数据库不收，这一轮也会结束，后面的�
   assert.deepEqual([sent.state, sent.reply], ['committed', messages['zh-CN'].unavailable]);
   assert.equal((await find('event'))[0].proposal.date, saturday);
   assert.equal((await send('今天天气不错', a.id)).row.state, 'committed');
+});
+
+test('119.1 · 更正的话里顺带说「把原来那条删掉」，照样先问要不要改，不只讲怎么删', async t => {
+  const { send, rows } = await setup(t);
+  await send('帮我记住我周三下午去游泳');
+  for (const text of ['说错了，不是周三，是周四，把原来那条删掉', '不是周三，是周四，错的那条删了吧'])
+    assert.match((await send(text)).reply.reply, /要把「我周三下午去游泳」改成「我周四下午去游泳」吗？/, text);
+  // Nothing to correct: then it is about deleting.
+  assert.match((await send('把游泳那条删掉')).reply.reply, /^还没有删掉任何东西。.*「我周三下午去游泳」/);
+  assert.equal((await rows()).filter(({ kind, state }) => kind === 'note' && state === 'kept').length, 1);
 });

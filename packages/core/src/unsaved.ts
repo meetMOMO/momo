@@ -3,7 +3,8 @@
 // sensitive topic was mentioned, so there is nothing to export, summarise or delete afterwards.
 import { sharing } from './events.js';
 import type { FactKey } from './facts.js';
-import type { ReplyLanguage } from './language.js';
+import { simplified, withoutGaps, type ReplyLanguage } from './language.js';
+import { harmless, neverNoted } from './never-noted.js';
 import type { Prompt } from './policy.js';
 import { englishPreference } from './preferences.js';
 
@@ -20,7 +21,7 @@ const notATopic =
 const disclosures: RegExp[] = [
   // health
   /过敏|失眠|抑郁|焦虑症?|癌症?|怀孕|流产|残疾|确诊|病情|病史|手术|住院|复查|做了?体检|看病|看医生|去(?:了)?医院|医生(?:说|让|建议|开)|生了?病|病了|得了.{0,6}病|患有?.{0,6}(?:病|症)|吃药(?!膳)|服药|在吃.{0,4}药|药物治疗|糖尿病|高血压|心脏病|哮喘|艾滋|乙肝|心理医生|心理咨询|精神科|双相|癫痫|痛风|结核|化疗|我(?:有(?!点)|得了|患了?)[^，。,.!?！？\s]{0,6}(?:病|症|炎)(?![毒态热结候状人])/,
-  /\b(?:allerg(?:y|ic|ies)|medications?|anxiety|depress(?:ed|ion)|insomnia|cancer|pregnan\w*|surgery|therap(?:y|ist)|diagnos(?:ed|is)|disabilit\w*|chronic (?:illness|pain|disease)|(?:in|to|at) (?:the )?hospital|my doctor|antidepressants?|diabetes|diabetic|asthma|hypertension|high blood pressure|hiv|adhd|ptsd|ocd|bipolar|epilepsy|lupus|migraines?|tumou?r|chemo(?:therapy)?|psychiatrist)\b/i,
+  /\b(?:allerg(?:y|ic|ies)|medications?|anxiety|depress(?:ed|ion)|insomnia|cancer|pregnan\w*|surgery|therap(?:y|ist)|diagnos(?:ed|is)|disabilit\w*|chronic (?:illness|pain|disease)|(?<!(?:work|volunteer)(?:s|ed|ing)? )(?:in|to|at) (?:the )?hospital|my doctor|antidepressants?|diabetes|diabetic|asthma|hypertension|high blood pressure|hiv|adhd|ptsd|ocd|bipolar|epilepsy|lupus|migraines?|tumou?r|chemo(?:therapy)?|psychiatrist)\b/i,
   // sexual orientation
   /同性恋|双性恋|性取向|出柜|跨性别|我是(?:gay|les|拉拉|同志)/i,
   /\b(?:gay|lesbian|bisexual|transgender|sexual orientation|came out|coming out)\b|\bi(?:['’]m| am) trans\b/i,
@@ -48,19 +49,15 @@ export function unsavedSensitive(input: string) {
   return sharing(text) && !notATopic.test(text) && disclosures.some(pattern => pattern.test(text));
 }
 
-// The same kinds when the user asks outright to have something kept (MOMO-US-115). Nothing here needs to be a statement
-// about the user: a friend's illness or an account number is refused just the same. The words are read more strictly
-// than above, because a wrong “not kept” is corrected by saying it differently, and a wrongly kept number is not.
-const neverNoted =
-  /密码|口令|验证码|身份证|护照|社保卡?|医保|银行卡|信用卡|卡号|账号|账户|车牌|门牌|地址|住址|路\d+号|\d+(?:号楼|栋|幢|单元)|喜欢的?是?(?:女生|男生|女的|男的|女孩|男孩|同性)|邮箱|微信|手机号|电话号|\d{6,}|(?<!毛)病(?!毒片)|癌|吃药|药物?(?:过敏|名|量)?(?:$|[,，。])|医院|医生|诊断|手术|血压|血糖|月经|例假|痛经|生理期|备孕|堕胎|自闭|多动|抑郁|焦虑|失眠|宗教|教会|信(?:教|佛|基督)|党员|入党|投票|选举|工资|薪|收入|欠.{0,10}(?:钱|块|元|万)|借(?:了|我|他|她).{0,8}(?:钱|块|元|万)|债|贷款|存款|彩礼|股票|基金|坐(?:过|了).{0,4}牢|坐牢|佛教|道教|基督|天主|伊斯兰|穆斯林|回教|犯罪|吸毒|赌博|同性恋|双性恋|性取向|出柜|\b(?:passwords?|passcode|pin(?: code)?|passport|card number|account number|license plate|e-?mail|(?:phone |cell |mobile )?number(?: is)? \+?\d|address|social security|my social|\d{3}-\d{2,4}(?:-\d{4})?|phone number|voted|sick(?:ness)?|illness|disease|diagnos\w*|cancer|doctor|hospital|clinic|pregnan\w*|blood (?:pressure|sugar|type)|vote[ds]?|voting|church|mosque|salary|wages?|income|savings|loans?|debts?|owe[sd]?|islam|muslim|christian(?:ity)?|catholic|jewish|judaism|buddhis[mt]|hindu(?:ism)?|atheist|convert(?:ed)? to|prison|jail|stocks?|gay|lesbian|bisexual|transgender|drugs?|gambl\w*)\b/i;
+// The same kinds when the user asks outright to have something kept (MOMO-US-115), read more strictly: see never-noted.ts.
 // “16 号楼” is “16号楼”, and a phone number stays one when it is written in groups.
 const inGroups = /(?:\d[ -]?){11,}|\b\d{3}[ -]\d{3}[ -]\d{4}\b/;
 export const unsavedKind = (input: string) => {
-  const text = input.normalize('NFKC');
-  const closed = text.replace(/(?<=\p{Script=Han})\s+|\s+(?=\p{Script=Han})/gu, '');
+  const text = simplified(input.normalize('NFKC')).replace(harmless, ' ');
+  const closed = withoutGaps(text);
   return (
     inGroups.test(text) ||
-    [text, closed].some(said => neverNoted.test(said) || disclosures.some(pattern => pattern.test(said)))
+    [text, closed].some(said => [...neverNoted, ...disclosures].some(pattern => pattern.test(said)))
   );
 };
 
@@ -204,7 +201,7 @@ const clauses = (text: string) =>
 const withoutScope = (draft: string) =>
   [memoryScope('zh-CN'), memoryScope('en')].reduce((text, scope) => text.replace(scope, ''), draft);
 export const claimsRemembered = (draft: string) =>
-  clauses(withoutScope(draft)).some(
+  clauses(withoutScope(simplified(draft))).some(
     part => (claimsZh.test(part) && !deniesZh.test(part)) || (claimsEn.test(part) && !deniesEn.test(part))
   );
 // The draft says outright that it has nothing stored, so a remaining “我记得你刚才说过” cannot mislead.
@@ -299,11 +296,14 @@ export function withoutClaim(language: ReplyLanguage, draft: string) {
 // The user asked outright to have it remembered, and it was left out because they may be in danger (MOMO-US-115). They
 // hear that, in one sentence, and neither why nor how to ask again. A question to them stays the last thing said.
 export const notWritten = { 'zh-CN': '这句话我没有记下来。', en: 'I have not written this down.' } as const;
-export function withoutNote(language: ReplyLanguage, draft: string) {
-  const kept = withoutPromise(language, draft.replaceAll(notWritten[language], '')).trim();
-  const last = kept.search(/[^。！？!?.…\n]*[?？][”"’」』）)\s]*$/u);
+export const withoutNote = (language: ReplyLanguage, draft: string) =>
+  beforeQuestion(language, withoutPromise(language, draft.replaceAll(notWritten[language], '')), notWritten[language]);
+// What the system adds goes before a question that ends the draft.
+export function beforeQuestion(language: ReplyLanguage, draft: string, sentence: string) {
+  const kept = draft.trim();
+  const last = kept.search(/(?<![^。！？!?.…\n])[^。！？!?.…\n]*[?？][”"’」』）)\s]*$/u);
   const [said, asked] = last < 0 ? [kept, ''] : [kept.slice(0, last).trim(), kept.slice(last).trim()];
-  return [said, notWritten[language], asked].filter(Boolean).join(language === 'en' ? ' ' : '');
+  return [said, sentence, asked].filter(Boolean).join(language === 'en' ? ' ' : '');
 }
 
 // The message corrects something, and nothing that is stored was changed by it (MOMO-US-119). The reply may not say that it was.
@@ -311,11 +311,22 @@ const claimsChange =
   /(?:改好|改过来|更正(?:好|过来)?|更新(?:好)?|修改(?:好)?|纠正(?:好|过来)?)了|(?:已经?|帮你|给你|这就)(?:把.{1,20})?(?:改成|改为|改到|更新|更正|修正|修改)|\b(?:i(?:['’]ve| have|['’]ll| will)?|it['’]?s been|that['’]?s been) (?:just |now )?(?:updated?|corrected?|changed?|fix(?:ed)?)\b/i;
 // What comes after a colon or on the next line is often a text the user asked for: “帮你改成周日了：……”. Only the claim goes.
 // “18:30” and “3.5” are one thing.
-const pieces = /[^]*?(?:[。！？!?]+[”’」』）)"]*\s*|\.+[”’)"]*(?:\s+|$)|[：:](?!\d)\s*|\n\s*|$)/g;
+export function pieces(draft: string) {
+  const found: string[] = [];
+  let from = 0;
+  for (const { 0: mark, index } of draft.matchAll(/[。！？!?]+[”’」』）)"]*|\.+[”’)"]*|[：:\n]/g)) {
+    let to = index + mark.length;
+    if (index < from || (mark[0] === '.' && /^\S/.test(draft.slice(to, to + 1)))) continue;
+    if (/[：:]/.test(mark) && /^\d/.test(draft.slice(to, to + 1))) continue;
+    while (to < draft.length && !draft[to]!.trim()) to++;
+    found.push(draft.slice(from, to));
+    from = to;
+  }
+  return from < draft.length ? [...found, draft.slice(from)] : found;
+}
 export function withoutChange(language: ReplyLanguage, draft: string) {
   if (!claimsChange.test(draft)) return draft;
-  const kept = draft
-    .match(pieces)!
+  const kept = pieces(draft)
     .filter(piece => !claimsChange.test(piece))
     .join('')
     .trim();
@@ -325,8 +336,17 @@ export function withoutChange(language: ReplyLanguage, draft: string) {
 }
 
 // The instruction added to the model's rules for a turn that carries a note.
-export function memoryNoteRule(note: NonNullable<Prompt['memoryNote']> | 'withheld', language: ReplyLanguage) {
+// `troubled`: somebody who may be in danger is not told how to delete things.
+export function memoryNoteRule(
+  note: NonNullable<Prompt['memoryNote']> | 'withheld',
+  language: ReplyLanguage,
+  troubled = false
+) {
   const scope = memoryScope(language);
+  if (note === 'undeleted')
+    return language === 'en'
+      ? `The user asks you to forget or delete something, and the system deleted nothing. Respond to how they are and what they say. Do not say or imply that you forgot, deleted or cleared it, that you no longer know it, or that you will not remember or mention it again. ${troubled ? 'Do not explain how to delete anything.' : 'The system adds where to delete it, so do not write that yourself.'}`
+      : `对方请你忘掉或删掉一件事，系统这次什么都没有删。先回应对方现在的状态和说的话。不要说你已经忘掉、删掉或清除了，不要说你不知道了，也不要说以后不会再记得或提起。${troubled ? '不要解释怎样删除。' : '系统会补上到哪里删，你不用写。'}`;
   if (note === 'withheld')
     return language === 'en'
       ? `The user asked you to remember something, and the system kept nothing. Respond to how they are and what they say. Do not say or imply that you remembered, noted or saved it, and do not explain why not or how to ask. The system adds one sentence, “${notWritten.en}”, so do not write it yourself.`
