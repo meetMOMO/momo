@@ -7,6 +7,8 @@ import type { Story } from './requirements-docs.ts';
 /** The plan holds the only list of areas. It is read from there, so no second copy can drift away from it. */
 const plan = 'plans/2026-12-25-stage-0-decisions.md';
 const admission = 'MOMO-US-206';
+/** D-31: people are invited from here only. Another region takes another decision. */
+const homeRegion = '中国大陆';
 
 const itemRoles = ['安全负责人', '隐私负责人', '数据负责人'];
 const areaRoles = new Map([
@@ -155,7 +157,6 @@ function compareAreas(areas: Area[], wanted: string[], errors: string[]) {
 
 interface Sheet {
   version: string;
-  region: string;
   models: string;
   area: string;
   signer: string;
@@ -182,7 +183,7 @@ function readIds(label: string, value: string) {
 }
 
 /** One sheet in the form the plan shows. What can never be right is an error, whether or not anything is marked ✅. */
-function readSheet(path: string, code: string, areas: Area[]): Sheet {
+function readSheet(path: string, code: string, areas: Area[], today: string): Sheet {
   const text = normalize(code);
   const marks = [...text.matchAll(new RegExp(`(?<=^|\\s)(${fields.join('|')})\\s*:`, 'gu'))];
   if (text.slice(0, marks[0]?.index).trim()) throw new Error('开头应是「版本：」');
@@ -198,21 +199,32 @@ function readSheet(path: string, code: string, areas: Area[]): Sheet {
     if (!form.test(value)) throw new Error(`「${label}」${hint}`);
     return value;
   };
-  const version = field('版本', /^[\w.-]+$/u, '只能有字母、数字、点和横线');
+  // A tag, because tags have an order. The commit that the server shows cannot tell the newer of two versions.
+  const version = field('版本', /^v\d+\.\d+\.\d+$/u, '应写这个版本的 tag，像 v0.9.0 这样');
   if (path !== `signoffs/${version}.md`) throw new Error(`版本是 ${version}，文件应叫 signoffs/${version}.md`);
+  field('地区', new RegExp(`^${homeRegion}$`, 'u'), `只能写${homeRegion}，见 D-31`);
+  const models = field(
+    '模型',
+    /^[a-z0-9][\w.:@/+-]* \/ [a-z0-9][\w.:@/+-]*$/iu,
+    '应写成「生成 / 安全检查」，写服务器上的模型名，像 qwen3:8b 这样。名字里没有空格，中间的斜线两边各空一格。还没选定就先不要签'
+  );
+  if (models.split(' / ').some(name => /^(?:tb[cd]|todo|none|null|n\/?a|unknown)$/iu.test(name)))
+    throw new Error('「模型」还没有选定，选定以后再签');
   const area = field('控制域', /./u, '');
   if (!areas.some(a => a.name === area)) throw new Error(`没有叫「${area}」的控制域`);
   const date = field('日期', /^\d{4}-\d{2}-\d{2}$/u, '应写成 YYYY-MM-DD');
   if (!calendarDate(date)) throw new Error(`没有 ${date} 这一天`);
+  // Left lying there, it would start to count by itself on that day.
+  if (date > today) throw new Error(`${date} 还没到，应写签字当天`);
   const ids = (label: string) => readIds(label, field(label, /./u, ''));
   const looked = ids('逐项看过');
-  const unseen = values.has('没有单独看') ? ids('没有单独看') : [];
+  // May stay empty: an item on neither line is noticed below.
+  const unseen = values.get('没有单独看') ? ids('没有单独看') : [];
   const twice = [...looked, ...unseen].find((id, i, all) => all.indexOf(id) !== i);
   if (twice) throw new Error(`${twice} 写了两次`);
   return {
     version,
-    region: field('地区', /^\S+$/u, '只写地区'),
-    models: field('模型', /^\S+ \/ \S+$/u, '应写成「生成 / 安全检查」，中间的斜线两边各空一格'),
+    models,
     area,
     signer: field('签字人', /./u, ''),
     date,
@@ -223,7 +235,12 @@ function readSheet(path: string, code: string, areas: Area[]): Sheet {
   };
 }
 
-function readSheets(documents: Map<string, string>, areas: Area[], errors: string[]) {
+/** A sheet that says something in its area does not hold. */
+const objects = (sheet: Sheet) => !sheet.passed || sheet.doubts.length > 0;
+
+const compareVersions = (a: Sheet, b: Sheet) => a.version.localeCompare(b.version, 'en', { numeric: true });
+
+function readSheets(documents: Map<string, string>, areas: Area[], errors: string[], today: string) {
   const sheets: Sheet[] = [];
   for (const [path, text] of documents) {
     if (!path.startsWith('signoffs/')) continue;
@@ -235,26 +252,24 @@ function readSheets(documents: Map<string, string>, areas: Area[], errors: strin
     const first = sheets.length;
     blocks.forEach((block, i) => {
       try {
-        const sheet = readSheet(path, block.text, areas);
+        const sheet = readSheet(path, block.text, areas, today);
         sheets.push(sheet);
-        const { region, models } = sheets[first]!;
-        if (sheet.region !== region || sheet.models !== models)
-          throw new Error(`地区或模型和前面的不一样，同一个版本只能有一种`);
+        if (sheet.models !== sheets[first]!.models) throw new Error('模型和前面的不一样，同一个版本只能有一种');
       } catch (error) {
         errors.push(`${path} 第 ${i + 1} 份：${error instanceof Error ? error.message : error}`);
       }
     });
   }
-  // By day, then by version, then as written. Later ones replace earlier ones.
+  // By day, then by version. Later ones replace earlier ones. Nobody can tell the order within a day, so there an objection
+  // comes last, wherever it stands in the file.
   return sheets.sort(
-    (a, b) => a.date.localeCompare(b.date) || a.version.localeCompare(b.version, 'en', { numeric: true })
+    (a, b) => a.date.localeCompare(b.date) || compareVersions(a, b) || Number(objects(a)) - Number(objects(b))
   );
 }
 
-/** Why a sheet does not count, seen from today's table, owners and date. */
-function refusal(sheet: Sheet, area: Area, role: string | undefined, needed: number, today: string) {
+/** Why a sheet does not count, seen from today's table and owners. */
+function refusal(sheet: Sheet, area: Area, role: string | undefined, needed: number) {
   if (!role) return `要由${area.roles.join('、')}签，名字和 owners.md 一致，一个人只能占一个角色`;
-  if (sheet.date > today) return `${sheet.date} 还没到`;
   if (sheet.doubts.length) return `${sheet.doubts.join('、')} 没有通过或有疑问`;
   if (!sheet.passed) return '结论是不通过';
   // Everything in the area is on the sheet, so a criterion added later is never covered by an older signature.
@@ -271,11 +286,27 @@ export interface AreaState extends Area {
   signed: Sheet[];
   /** Why the area is not signed. */
   reasons: string[];
+  /** The criteria a sheet objects to, with the day, until the area is signed again. */
+  doubted: Map<string, string>;
 }
 
-function judge(area: Area, sheets: Sheet[], people: Map<string, Set<string>>, untested: string[], today: string) {
+/** D-33: whatever is signed again, the admission is signed again with it. So no other area may be ahead of it or object. */
+function aheadOf(admitted: Sheet[], area: Area, sheets: Sheet[]) {
+  const first = admitted.reduce((a, b) => (b.date < a.date ? b : a));
+  const latest = new Map(sheets.filter(s => s.area !== area.name).map(s => [s.area, s]));
+  return [...latest.values()].flatMap(s => {
+    if (objects(s)) return [`「${s.area}」在 ${s.version} 的签字单没有通过`];
+    if (s.date <= first.date && compareVersions(s, first) <= 0) return [];
+    return [`「${s.area}」在 ${s.date} 为 ${s.version} 签过，${area.name}要跟着重签`];
+  });
+}
+
+function judge(area: Area, sheets: Sheet[], people: Map<string, Set<string>>, untested: string[], errors: string[]) {
   const signed = new Map<string, Sheet>();
   const problems = new Map<string, string>();
+  const doubted = new Map<string, string>();
+  /** The last sheet of each signer for this version, as long as it says everything holds. */
+  const passes = new Map<string, Sheet>();
   let version: string | undefined;
   let needed = area.needed;
   for (const sheet of sheets.filter(s => s.area === area.name)) {
@@ -283,14 +314,19 @@ function judge(area: Area, sheets: Sheet[], people: Map<string, Set<string>>, un
     if (sheet.version !== version) {
       signed.clear();
       problems.clear();
+      passes.clear();
       version = sheet.version;
     }
+    if (objects(sheet)) passes.delete(sheet.signer);
+    else passes.set(sheet.signer, sheet);
+    if (objects(sheet)) for (const id of sheet.doubts.length ? sheet.doubts : area.ids) doubted.set(id, sheet.date);
     const roles = area.roles.filter(role => people.get(role)?.has(sheet.signer));
     const role = roles.length === 1 ? roles[0]! : undefined;
-    const problem = refusal(sheet, area, role, needed, today);
+    const problem = refusal(sheet, area, role, needed);
     if (role && !problem) {
       signed.set(role, sheet);
       problems.delete(role);
+      if (signed.size === area.roles.length) doubted.clear();
     } else {
       // Nobody knows whom a signer without the role speaks for, so the sheet cancels all before it.
       if (role) signed.delete(role);
@@ -298,18 +334,23 @@ function judge(area: Area, sheets: Sheet[], people: Map<string, Set<string>>, un
       problems.set(role ?? '', `${version} 里${sheet.signer}签的不算数，${problem}`);
     }
     // D-33: one criterion that does not hold ends the sampling, until the right person has looked at the whole area.
-    if (!sheet.passed || sheet.doubts.length) needed = area.ids.length;
+    if (objects(sheet)) needed = area.ids.length;
     else if (!problem && sheet.looked.length === area.ids.length) needed = area.needed;
   }
+  // D-33: an area with an untested criterion cannot be signed. Such a sheet would start to count by itself once somebody
+  // tests the criterion, and nobody would have looked at the result. So it has to go, it is not enough to ignore it.
+  if (untested.length)
+    for (const { version, signer } of passes.values())
+      errors.push(
+        `signoffs/${version}.md 「${area.name}」的 ${untested.join('、')} 还没测，${signer}签的通过作废。删掉这份签字单，测完重签`
+      );
   const reasons: string[] = [];
   if (untested.length) reasons.push(`${untested.join('、')} 还没测`);
   const missing = area.roles.filter(role => !signed.has(role));
   if (!version) reasons.push('还没有签字单');
   else if (missing.length) reasons.push(...problems.values(), `还差${missing.join('、')}的签字`);
-  // D-33: whatever is signed again, the admission is signed again with it.
-  else if (area.roles.length > 1 && sheets.at(-1)!.version !== version)
-    reasons.push(`${sheets.at(-1)!.version} 已经有新的签字单，${area.name}要跟着重签`);
-  return { ...area, needed, signed: reasons.length ? [] : [...signed.values()], reasons };
+  else if (area.roles.length > 1) reasons.push(...aheadOf([...signed.values()], area, sheets));
+  return { ...area, needed, signed: reasons.length ? [] : [...signed.values()], reasons, doubted };
 }
 
 /** The areas of the plan and whether each one is signed. Without story 206 there is nothing to sign by area. */
@@ -323,10 +364,10 @@ export function readSignoffs(
   const areas = stories.has(admission) ? readAreas(documents.get(plan), errors) : [];
   // A story or a table that could not be read would only add false alarms here. The check fails anyway.
   if (!errors.length) compareAreas(areas, areas.length ? admissionIds(stories) : [], errors);
-  const sheets = readSheets(documents, areas, errors);
+  const sheets = readSheets(documents, areas, errors, today);
   return areas.map(area => {
     const untested = area.ids.filter(id => criterion(stories, id)?.status === '⬜');
-    return judge(area, sheets, people, untested, today);
+    return judge(area, sheets, people, untested, errors);
   });
 }
 
@@ -335,13 +376,24 @@ function criterion(stories: Map<string, Story>, id: string) {
   return stories.get(`MOMO-US-${story}`)?.criteria[Number(number) - 1];
 }
 
-/** Why an area does not vouch for a criterion marked ✅, or undefined when it does. */
-export function areaRefusal(areas: AreaState[], id: string, story: Story) {
-  const area = areas.find(a => a.ids.includes(id));
-  if (!area) return '它不在准入 206 的控制域里，只能逐项签';
-  if (area.reasons.length) return `控制域「${area.name}」还没有签，${area.reasons.join('，')}`;
-  if (area.signed.some(s => s.date < story.created || s.date > story.updated))
-    return `控制域「${area.name}」的签字日期早于这条故事的 created 或晚于 updated`;
+/** Why nobody vouches for a criterion marked ✅, or undefined when somebody does. signed is the day of its own signature. */
+export function signatureRefusal(areas: AreaState[], id: string, story: Story, signed?: string) {
+  let day = signed;
+  if (!day) {
+    const area = areas.find(a => a.ids.includes(id));
+    if (!area) return '它不在准入 206 的控制域里，只能逐项签';
+    if (area.reasons.length) return `控制域「${area.name}」还没有签，${area.reasons.join('，')}`;
+    const days = area.signed.map(s => s.date).sort();
+    if (days[0]! < story.created || days.at(-1)! > story.updated)
+      return `控制域「${area.name}」的签字日期早于这条故事的 created 或晚于 updated`;
+    day = days[0]!;
+  }
+  // Whoever signed did not know of an objection that came later, or may not have known of one from the same day.
+  const doubt = areas
+    .flatMap(a => a.doubted.get(id) ?? [])
+    .sort()
+    .at(-1);
+  if (doubt && doubt >= day) return `${doubt} 的签字单写着它没有通过或有疑问，要在那天以后重新签`;
 }
 
 /** The wide space of the form in the plan. */
@@ -351,7 +403,7 @@ const sheetPath = 'requirements/signoffs/<版本>.md';
 /** The form to fill in. It names no sample: the signer picks on the spot, so nobody can know before. */
 export function blankSheet(area: Area) {
   return [
-    ['版本：<构建编号>', '地区：中国大陆', '模型：<生成> / <安全检查>'].join(gap),
+    ['版本：<tag>', `地区：${homeRegion}`, '模型：<生成> / <安全检查>'].join(gap),
     [`控制域：${area.name}`, '签字人：<姓名>', '日期：<YYYY-MM-DD>'].join(gap),
     '逐项看过：',
     ...(area.needed < area.ids.length ? [`没有单独看：${area.ids.join('、')}`] : []),
@@ -366,17 +418,29 @@ function state(area: AreaState) {
   return `已签，版本 ${version}，模型 ${models}，${area.signed.map(s => `${s.signer} ${s.date}`).join('、')}`;
 }
 
-export function listAreas(areas: AreaState[]) {
+const beforeSigning = '先选定模型、固定版本，再开始签。';
+
+/** A sheet with a mistake in it was never read, so the state would say that there is none. Says what to correct instead. */
+function mistakes(errors: string[]) {
+  const wrong = errors.filter(error => error.startsWith('signoffs/'));
+  if (wrong.length) return ['有签字单要先改好，才知道签没签上：', ...wrong.map(error => `- ${error}`)].join('\n');
+}
+
+export function listAreas(areas: AreaState[], errors: string[]) {
+  const wrong = mistakes(errors);
   return [
     `共 ${areas.length} 个控制域，${areas.reduce((sum, area) => sum + area.ids.length, 0)} 项。看其中一个：pnpm audit:signoff <控制域>`,
+    beforeSigning,
+    ...(wrong ? [wrong] : []),
     ...areas.map(
-      area => `- ${area.name}（${area.roles.join('、')}，${area.ids.length} 项，${area.look}）${state(area)}`
+      area =>
+        `- ${area.name}（${area.roles.join('、')}，${area.ids.length} 项，${area.look}）${wrong ? '' : state(area)}`
     )
   ].join('\n');
 }
 
 /** All a signer needs for one area. */
-export function describeArea(area: AreaState, stories: Story[], people: Map<string, Set<string>>) {
+export function describeArea(area: AreaState, stories: Story[], people: Map<string, Set<string>>, errors: string[]) {
   const byId = new Map(stories.map(story => [story.id, story]));
   const items = area.ids.map(id => ({ id, story: byId.get(`MOMO-US-${id.slice(0, 3)}`)!, ac: criterion(byId, id)! }));
   const pick = (test: (ac: (typeof items)[number]['ac']) => boolean) =>
@@ -389,9 +453,11 @@ export function describeArea(area: AreaState, stories: Story[], people: Map<stri
     '',
     `谁签：${area.roles.map(role => `${role}（${[...(people.get(role) ?? [])].join('、') || 'owners.md 里还没有姓名'}）`).join('、')}${area.roles.length > 1 ? '，每人一份' : ''}`,
     `怎么看：${sampled ? `共 ${area.ids.length} 项，至少逐项看 ${area.needed} 项。看哪几项由签字人当场挑，不要先告诉开发的人` : `${area.ids.length} 项都要逐项看`}`,
-    `现在：${state(area)}`,
+    `现在：${mistakes(errors) ?? state(area)}`,
     `还没测，有一项就不能签：${untested.join('、') || '无'}`,
-    `测过，但证据没有写成工程预审，先看清还缺什么：${open.join('、') || '无'}`,
+    ...(open.length ? [`测过，但证据没有写成工程预审，先看清还缺什么：${open.join('、')}`] : []),
+    // Many a pre-review admits a gap in its last words, so an empty list above would be taken for permission.
+    `${beforeSigning}每一项的证据都要读到最后，里面可能写着还缺什么，这条命令认不出来。${sampled ? '没有单独看的也一样，标 ✅ 以前要读。' : ''}`,
     ''
   ];
   for (const { id, story, ac } of items) {
@@ -402,7 +468,7 @@ export function describeArea(area: AreaState, stories: Story[], people: Map<stri
       `操作：${ac.action}`,
       `预期结果：${ac.expected}`,
       `证据：${ac.evidence}`,
-      ...ac.links.map(link => `- ${/^[a-z][\w+.-]*:/iu.test(link) ? link : repoPath(story.path, link)}`),
+      ...ac.links.map(({ text, href }, i) => `[${i + 1}] ${text}：${repoPath(story.path, href)}`),
       `原文：requirements/${story.path}`,
       ''
     );
@@ -411,8 +477,11 @@ export function describeArea(area: AreaState, stories: Story[], people: Map<stri
     '## 空白签字单',
     '',
     `把下面整块连同前后的 \`\`\` 放进 ${sheetPath}，填完再运行一次这条命令，看「现在」是不是「已签」。`,
+    '版本是 tag，像 v0.9.0 这样。两个模型是这个版本在服务器上用的，像 qwen3:8b 这样。都向技术负责人要。',
     '「没有通过或有疑问的」写编号，没有就写「无」，原因写进那条故事。「结论」写「通过」或「不通过」。',
-    ...(sampled ? ['单独看过的编号，从「没有单独看」移到「逐项看过」。'] : [`这个域的编号：${area.ids.join('、')}`]),
+    ...(sampled
+      ? ['单独看过的编号，从「没有单独看」移到「逐项看过」。全都看了就留空。']
+      : [`这个域的编号：${area.ids.join('、')}`]),
     '发现一项站不住就写不通过，下一份要把整个域逐项看完。',
     '',
     '```text',
@@ -423,5 +492,5 @@ export function describeArea(area: AreaState, stories: Story[], people: Map<stri
 }
 
 function repoPath(story: string, link: string) {
-  return posix.join('requirements', posix.dirname(story), link);
+  return /^[a-z][\w+.-]*:/iu.test(link) ? link : posix.join('requirements', posix.dirname(story), link);
 }

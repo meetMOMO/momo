@@ -60,8 +60,9 @@ function readDocs(root: string) {
 export function signoff(root: string, name?: string) {
   const { errors, areas, stories, people } = readRequirements(readDocs(root));
   const area = areas.find(a => a.name === name);
+  const text = area ? describeArea(area, stories, people, errors) : listAreas(areas, errors);
   if (name && !area) errors.push(`没有叫「${name}」的控制域`);
-  return { errors, text: area ? describeArea(area, stories, people) : listAreas(areas) };
+  return { errors, text };
 }
 
 export function audit(root: string, update: boolean) {
@@ -87,9 +88,9 @@ export function audit(root: string, update: boolean) {
 
 if (import.meta.main) {
   const [mode = '--check', ...names] = process.argv.slice(2);
-  if (!['--check', '--update', '--signoff'].includes(mode) || names.length > (mode === '--signoff' ? 1 : 0))
+  if (!['--check', '--update', '--signoff'].includes(mode) || (mode !== '--signoff' && names.length))
     throw new Error('仅支持 --check、--update 或 --signoff <控制域>');
-  const signing = mode === '--signoff' ? signoff(workspaceRoot, names[0]) : undefined;
+  const signing = mode === '--signoff' ? signoff(workspaceRoot, names.join(' ')) : undefined;
   if (signing) console.log(signing.text);
   const errors = signing?.errors ?? audit(workspaceRoot, mode === '--update');
   if (errors.length) {

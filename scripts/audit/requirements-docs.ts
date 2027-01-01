@@ -2,11 +2,11 @@ import { marked, type Tokens } from 'marked';
 import { parse } from 'yaml';
 import { z } from 'zod';
 import {
-  areaRefusal,
   calendarDate,
   itemSigners,
   readPeople,
   readSignoffs,
+  signatureRefusal,
   visibleText
 } from './requirements-signoffs.ts';
 
@@ -38,12 +38,14 @@ interface Criterion {
   given: string;
   action: string;
   expected: string;
+  /** As plain text. Each link is followed by its number in links, so its words can be told from the sentence. */
   evidence: string;
-  links: string[];
+  links: { text: string; href: string }[];
   status: string;
   signoff: boolean;
-  /** Signed in its own evidence. Undefined when nobody wrote a signature there, so an area may vouch for it. */
-  signed: boolean | undefined;
+  /** The last day it was signed in its own evidence, false when a signature there is wrong. Undefined when there is none, so
+   * an area may vouch for it. */
+  signed: string | false | undefined;
   preReviewed: boolean;
 }
 
@@ -63,14 +65,16 @@ interface SignoffRule {
 function signed(text: string, rule: SignoffRule) {
   const marks = [...text.matchAll(/签字[：:]/gu)];
   if (!marks.length) return;
-  return marks.every(mark => {
+  const days = marks.map(mark => {
     const found = /^签字[：:]\s*([^，,；;。|：:\n]+?)\s*[，,]\s*(\d{4}-\d{2}-\d{2})(?!\d)/u.exec(
       text.slice(mark.index)
     );
     if (!found) return false;
     const [, name, date] = found as unknown as [string, string, string];
-    return rule.signers.has(name.replace(/\s+/gu, ' ')) && calendarDate(date) && date >= rule.from && date <= rule.to;
+    const valid = rule.signers.has(name.replace(/\s+/gu, ' ')) && calendarDate(date);
+    return valid && date >= rule.from && date <= rule.to && date;
   });
+  return days.includes(false) ? false : (days as string[]).sort().at(-1);
 }
 
 export type Story = z.infer<typeof storySchema> & { path: string; criteria: Criterion[] };
@@ -115,15 +119,15 @@ function readCriteria(body: string, rule: SignoffRule): Criterion[] {
       throw new Error(`AC#${i + 1} 的证据提到工程预审，应列入 signoff 等具名签字`);
     // 矩阵与故事的相对路径不同，保留链接文字，读者从 AC 编号进入原文。
     const text = (cell: Tokens.TableCell) => parser.parseInline(cell.tokens, parser.textRenderer);
-    const links: string[] = [];
-    marked.walkTokens(row[5]!.tokens, t => {
-      if (t.type === 'link') links.push(t.href);
+    const links: { text: string; href: string }[] = [];
+    const numbered = Object.assign(new marked.TextRenderer(), {
+      link: ({ text, href }: Tokens.Link) => `${text}[${links.push({ text, href })}]`
     });
     return {
       given: text(row[1]!),
       action: text(row[2]!),
       expected: text(row[3]!),
-      evidence: text(row[5]!),
+      evidence: parser.parseInline(row[5]!.tokens, numbered),
       links,
       status,
       signoff,
@@ -187,10 +191,12 @@ function checkDependencies(stories: Map<string, Story>, errors: string[]) {
 function checkSignoffs(stories: Map<string, Story>, areas: ReturnType<typeof readSignoffs>, errors: string[]) {
   for (const story of stories.values()) {
     story.criteria.forEach((ac, i) => {
-      if (ac.status !== '✅' || !ac.signoff || ac.signed) return;
+      if (ac.status !== '✅' || !ac.signoff) return;
       // A wrong signature in the evidence stays an error, no sheet makes up for it.
       const refused =
-        ac.signed === false ? '证据里的签字不对' : areaRefusal(areas, `${story.id.slice(-3)}.${i + 1}`, story);
+        ac.signed === false
+          ? '证据里的签字不对'
+          : signatureRefusal(areas, `${story.id.slice(-3)}.${i + 1}`, story, ac.signed);
       if (refused)
         errors.push(
           `${story.path} AC#${i + 1} 属安全或隐私验收，✅ 需要具名人员签字。${refused}。逐项签时在证据正文写「签字：姓名，YYYY-MM-DD」，姓名须在 owners.md 安全、隐私或数据负责人的「谁」栏，日期不早于 created、不晚于 updated`
