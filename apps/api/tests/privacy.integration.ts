@@ -422,22 +422,40 @@ test('119.7 · 回退期间旧版本删掉了说更正的消息，被它改过�
   assert.equal((await rows('correction')).length, 1);
 });
 
-// Everything the memory page calls by a name.
+// Everything the memory page shows, one line for each thing it calls by the same words.
+const line = (kind: string, name: string | null, date = '', state = '') => [kind, name, date, state].join('|');
 async function listed(s: Setup) {
-  const { candidates, notes } = await s.memory();
+  const { facts, candidates, notes } = await s.memory();
   return [
-    ...candidates
-      .filter(c => c.state !== 'proposed' && (c.kind === 'event' || c.kind === 'person' || c.kind === 'trait'))
-      .map(({ kind, proposal: { title, name, value, date } }) =>
-        JSON.stringify({ kind, name: title ?? name ?? value, ...(date && { date }) })
-      ),
-    ...notes.map(({ text }) => JSON.stringify({ kind: 'note', name: text }))
+    ...new Set<string>([
+      ...facts.flatMap(({ fact_key, value, item }) => (value || item ? [line(fact_key, value ?? item)] : [])),
+      ...candidates
+        .filter(({ state }) => state !== 'proposed')
+        .map(({ kind, state, proposal }) =>
+          line(
+            kind,
+            kind === 'habit' ? null : (proposal.title ?? proposal.name ?? proposal.value),
+            proposal.date,
+            /^(ended|superseded|withdrawn)$/.test(state) ? state : ''
+          )
+        ),
+      ...notes.map(({ text }) => line('note', text))
+    ])
   ].sort();
 }
+const named = (plan): string[] => plan.named.map(({ kind, name, date, state }) => line(kind, name, date, state));
 // What is forgotten is said first, in a conversation of its own, and the plan is made there afterwards. A fact is passed on
 // from reply to reply, so it takes a plan along that has nothing to do with it. A note or a person takes one that names it.
-const firsts: [string, string, string, (s: Setup) => Promise<{ key: string; item?: string }>][] = [
+type Target = { key: string; item?: string; extras?: number[] };
+const habit = '以后分享小事别总用问题结尾';
+const firsts: [string, string, string, (s: Setup) => Promise<Target>][] = [
   ['称呼', '我叫小雨', '下周六要参加面试', async () => ({ key: 'name' })],
+  [
+    '称呼，再补选说交流习惯的那条消息',
+    '我叫小雨',
+    '下周六要参加面试',
+    async s => ({ key: 'name', extras: [(await s.candidates()).find(c => c.kind === 'habit').source_no] })
+  ],
   ['喜欢的颜色', '我最喜欢的颜色是紫色', '下周六要参加面试', async () => ({ key: 'color' })],
   [
     '一件记下的事',
@@ -454,7 +472,7 @@ const firsts: [string, string, string, (s: Setup) => Promise<{ key: string; item
   ['全部数据', '我叫小雨', '下周六要参加面试', async () => ({ key: 'all' })]
 ];
 for (const [what, first, made, target] of firsts)
-  test(`103.1 · 忘记${what}前列出的安排、人、记下的事和习惯，正好是删完以后少了的那些`, async t => {
+  test(`103.1 · 忘记${what}前列出的，正好是删完以后记忆页上少了的那些`, async t => {
     const s = await setup(t);
     const sister = '我姐林悦今天来看我';
     const night = '我上夜班三年了';
@@ -463,36 +481,43 @@ for (const [what, first, made, target] of firsts)
     s.script.set(night, claims([], [trait('routine', '夜班', 'stated_stable', night)]));
     // Said before, elsewhere: nothing of it rests on what goes.
     await s.plan('下周日要去看牙');
-    await s.say('帮我记住我周末常去河边跑步');
+    for (const text of ['帮我记住我周末常去河边跑步', '我住在北京', habit]) await s.say(text);
+    await s.confirmAll();
     const added = await s.a.request('/people', 'POST', { name: '陈晨', relation: 'friend' });
     assert.equal(added.status, 201);
     const conversation = await s.a.create();
-    for (const text of [first, sister, night, made, '帮我记住我周三下午去游泳']) {
+    // The city was said elsewhere and goes with the message that corrected it.
+    for (const text of [first, sister, night, made, '帮我记住我周三下午去游泳', '说错了，不是北京，是上海']) {
       await s.say(text, conversation);
       await s.confirmAll();
     }
     const before = await listed(s);
     const scope = { extras: [], ...(await target(s)) };
     const plan = await (await s.a.request('/deletions/preview', 'POST', scope)).json();
-    const named = plan.named.map(({ kind, name, date }) => JSON.stringify({ kind, name, date })).sort();
+    const [asked] = plan.named;
+    assert.equal(asked.kind, { people: 'person', notes: 'note', all: 'city' }[scope.key] ?? scope.key);
+    const gone = named(plan).sort();
     const done = await s.a.request('/deletions', 'POST', { ...scope, revision: plan.revision });
     assert.equal(done.status, 201);
     if (scope.key === 'all') {
-      const [left] = await s.a.query(sql`select (select count(*) from memory_items where kind<>'fact')
+      const [left] = await s.a.query(sql`select (select count(*) from memory_items)
         +(select count(*) from manual_people) as n`);
       assert.equal(Number(left.n), 0);
-      assert.deepEqual(named, before);
+      assert.deepEqual(gone, before);
+      assert.match(gone.join(), /habit/);
       return;
     }
     const after = await listed(s);
     assert.deepEqual(
-      named,
+      gone,
       before.filter(line => !after.includes(line))
     );
     // The plan goes although only something else was to be forgotten, and the one made before stays.
-    assert.match(named.join(), /参加/);
+    assert.match(gone.join(), /参加/);
     assert.match(after.join(), /看牙/);
     assert.match(after.join(), /陈晨/);
+    assert.equal(/habit/.test(gone.join()), !!scope.extras.length);
+    if (scope.key === 'name') assert.match(gone.join(), /city\|上海/);
   });
 
 test('103.1 · 预览以后改了名字，要重新看过才能删', async t => {
@@ -507,6 +532,54 @@ test('103.1 · 预览以后改了名字，要重新看过才能删', async t => 
   assert.equal((await s.edit(id, { action: 'rename', revision, name: '小邹' })).status, 200);
   const late = await s.a.request('/deletions', 'POST', { ...scope, revision: plan.revision });
   assert.equal(late.status, 409);
+});
+
+test('103.1 · 改过期又撤回的安排写明哪一条已经不在用；过了一天还没确认的事实，页面不写内容，预览也不写', async t => {
+  const s = await setup(t);
+  const ask = async () => (await s.a.request('/deletions/preview', 'POST', { key: 'name', extras: [] })).json();
+  for (const text of ['我叫小雨', '下周六要参加面试', '面试改到下周五了']) await s.plan(text);
+  await s.act(
+    (await s.candidates()).find(c => c.state === 'confirmed'),
+    'withdraw'
+  );
+  const plan = await ask();
+  assert.deepEqual(
+    plan.named.map(({ kind, state }) => [kind, state]),
+    [
+      ['name', undefined],
+      ['event', 'withdrawn'],
+      ['event', 'superseded']
+    ]
+  );
+  assert.deepEqual(named(plan).sort(), await listed(s));
+  s.clock.setTime(s.clock.getTime() + 25 * 3_600_000);
+  const later = await ask();
+  assert.equal(later.facts, 1);
+  assert.doesNotMatch(JSON.stringify(later.named), /小雨/);
+  assert.deepEqual(named(later).sort(), await listed(s));
+});
+
+test('103.1 · 还有别的消息一起删掉时才说明，不论在哪个会话里，也不论那个人是说出来的还是手动添加的', async t => {
+  const s = await setup(t);
+  const ask = async (scope: Target) => {
+    const plan = await (await s.a.request('/deletions/preview', 'POST', { extras: [], ...scope })).json();
+    return [plan.turns.length, plan.others];
+  };
+  // Said, and corrected: both are about the name itself.
+  for (const text of ['我叫小雨', '说错了，我叫小雪']) await s.say(text);
+  assert.deepEqual(await ask({ key: 'name' }), [2, false]);
+  const elsewhere = await s.a.create();
+  const { row: picked } = await s.say('今天去公园走了走', elsewhere);
+  assert.deepEqual(await ask({ key: 'name', extras: [picked.source_no] }), [3, false]);
+  await s.say('我叫什么名字', elsewhere);
+  assert.deepEqual(await ask({ key: 'name' }), [3, true]);
+  assert.deepEqual(await ask({ key: 'all' }), [4, false]);
+
+  assert.equal((await s.a.request('/people', 'POST', { name: '陈晨', relation: 'friend' })).status, 201);
+  const [{ id: item }] = await s.people();
+  assert.deepEqual(await ask({ key: 'people', item }), [0, false]);
+  await s.say('今天和陈晨喝了咖啡', await s.a.create());
+  assert.deepEqual(await ask({ key: 'people', item }), [1, true]);
 });
 
 test('103.7 · 几千条消息的账号也能全部删除：清空它们超过平时的两秒也照样完成，另一账号不受影响', async t => {

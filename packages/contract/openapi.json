@@ -11191,7 +11191,7 @@
                       ]
                     },
                     "named": {
-                      "description": "会一起删掉的安排、身边的人、记下的事和生活习惯。确认前要把名字列给用户看",
+                      "description": "会删掉的每一样，名字和记忆页上的一样，要忘记的那样排在最前。确认前要列给用户看",
                       "type": "array",
                       "items": {
                         "type": "object",
@@ -11199,9 +11199,16 @@
                           "kind": {
                             "type": "string",
                             "enum": [
+                              "city",
+                              "housing",
+                              "name",
+                              "preference",
+                              "color",
+                              "job",
                               "event",
-                              "person",
+                              "habit",
                               "note",
+                              "person",
                               "trait"
                             ]
                           },
@@ -11213,6 +11220,15 @@
                           },
                           "date": {
                             "type": "string"
+                          },
+                          "state": {
+                            "description": "已经不在用的才有",
+                            "type": "string",
+                            "enum": [
+                              "ended",
+                              "superseded",
+                              "withdrawn"
+                            ]
                           }
                         },
                         "required": [
@@ -11220,6 +11236,10 @@
                           "name"
                         ]
                       }
+                    },
+                    "others": {
+                      "description": "除了说起它的消息，提到或用到过它的其他消息也会删掉。确认前要说明",
+                      "type": "boolean"
                     }
                   },
                   "required": [

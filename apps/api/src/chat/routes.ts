@@ -790,7 +790,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   });
   app.post('/deletions/preview', async c => {
     const { key, extras, item } = deletionScope.parse(await c.req.json());
-    const plan = await authorized(db, c.get('session'), (tx, a) => preview(tx, a, key, extras, item));
+    const plan = await authorized(db, c.get('session'), (tx, a) => preview(tx, a, key, extras, item, engine.clock()));
     if (!plan) throw new Denied(404);
     return c.json(plan satisfies DeletionPlan);
   });
@@ -799,7 +799,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     let owner: string | undefined;
     const result = await authorized(db, c.get('session'), async (tx, a) => {
       if (key === 'all') owner = await appleSubject(tx, a.user_id);
-      return erase(tx, a, key, revision, extras, item);
+      return erase(tx, a, key, revision, extras, item, engine.clock());
     }).catch((error: unknown) => {
       // A server-side SQL error aborts the transaction. A lost COMMIT acknowledgement is ambiguous.
       if (

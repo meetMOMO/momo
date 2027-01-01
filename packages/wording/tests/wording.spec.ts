@@ -85,32 +85,28 @@ test('注册说明不说每个人都填过紧急联系人', () => {
 });
 
 // MOMO-US-103: what the question before a deletion says. Which things those are is covered by privacy.integration.ts.
-test('103.1 · 确认删除前逐项写出会一起没有的安排、人、记下的事和习惯，没有名字的也算一项', () => {
-  const { deletedNames } = wording;
+test('103.1 · 确认删除前逐项写出会没有的事实、安排、人、记下的事和习惯，说法和记忆页一样，不在用的也写明', () => {
+  const { deletedNames, memoryCopy } = wording;
   const plan = {
     named: [
-      { kind: 'event', name: '参加面试', date: '2027-01-09' },
-      { kind: 'person', name: null },
+      { kind: 'city', name: '上海' },
+      { kind: 'event', name: '参加面试', date: '2027-01-08', state: 'withdrawn' },
+      { kind: 'event', name: '参加面试', date: '2027-01-09', state: 'superseded' },
+      { kind: 'habit', name: null },
+      { kind: 'person', name: null, state: 'ended' },
       { kind: 'note', name: '我养了两盆茉莉' },
       { kind: 'trait', name: '夜班' }
     ]
   } as DeletionPlan;
   expect(deletedNames(plan, 'zh-CN')).toEqual([
-    '安排 · 2027-01-09 · 参加面试',
-    '身边的人 · 未命名',
+    '居住地 · 上海',
+    '安排 · 2027-01-08 · 参加面试 · 已撤回',
+    '安排 · 2027-01-09 · 参加面试 · 已改期',
+    `交流习惯 · ${memoryCopy['zh-CN'].habitText}`,
+    '身边的人 · 未命名 · 已结束',
     '让我记住的事 · 我养了两盆茉莉',
     '生活习惯 · 夜班'
   ]);
   // An older server does not say.
   expect(deletedNames({} as DeletionPlan, 'en')).toEqual([]);
-});
-
-test('103.1 · 只有说这件事的那一条消息，或全部删除时，不说还有别的消息', () => {
-  const others = (key: string, turns: number[], extras: number[] = []) =>
-    wording.takesOthers({ key, turns, extras } as DeletionPlan);
-  expect(others('name', [1, 2, 3])).toBe(true);
-  expect(others('name', [1, 2, 3], [3])).toBe(true);
-  expect(others('name', [1])).toBe(false);
-  expect(others('name', [1, 3], [3])).toBe(false);
-  expect(others('all', [1, 2, 3])).toBe(false);
 });

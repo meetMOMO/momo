@@ -12,6 +12,7 @@ async function mock(page: Page) {
     candidates: [] as any[],
     facts: [] as any[],
     named: undefined as any[] | undefined,
+    others: undefined as boolean | undefined,
     refuse: undefined as string | undefined,
     ...{ down: false, enabled: true },
     // How many times the export is asked for before it is there, and how often it was. `lost` answers one of those.
@@ -108,7 +109,8 @@ async function mock(page: Page) {
     if (path === '/deletions/preview')
       return json({
         ...{ key: body.key, item: body.item, items: [], revision: 'a'.repeat(64), cutoff: 20 },
-        ...{ turns: server.named ? [1, 2, 3] : [1], extras: [], facts: 1, files: 0, named: server.named },
+        ...{ turns: server.named ? [1, 2, 3] : [1], extras: [], facts: 1, files: 0 },
+        ...{ named: server.named, others: server.others },
         fragments: [{ source: 1, required: true, snippet: '记住我周末常去河边跑步' }]
       });
     if (path === '/deletions') {
@@ -343,7 +345,9 @@ test('014.1 · 去看一眼来源会话再回来，没发出的草稿还在；�
   }
 });
 
-test('103.1 · 忘记称呼以前，先看到会一起删掉的安排和人叫什么，也说明为什么，手机宽度也放得下', async ({ page }) => {
+test('103.1 · 忘记称呼以前，先看到会删掉的每一样叫什么，也说明为什么还有别的消息，手机宽度也放得下', async ({
+  page
+}) => {
   await page.setViewportSize({ width: 375, height: 740 });
   const server = await mock(page);
   server.facts = [
@@ -354,23 +358,37 @@ test('103.1 · 忘记称呼以前，先看到会一起删掉的安排和人叫�
     }
   ];
   server.named = [
-    { kind: 'event', name: '参加面试', date: '2027-01-09' },
-    { kind: 'person', name: '林悦' },
-    { kind: 'note', name: '我周三下午去游泳' }
+    { kind: 'name', name: '小雨' },
+    { kind: 'city', name: '上海' },
+    { kind: 'event', name: '参加面试', date: '2027-01-08' },
+    { kind: 'event', name: '参加面试', date: '2027-01-09', state: 'superseded' },
+    { kind: 'note', name: '我周三下午去游泳，游完再去接孩子放学，然后一起回家做饭' },
+    { kind: 'person', name: '林悦' }
   ];
+  server.others = true;
   await page.goto('/chat/c1');
   await page.getByRole('button', { name: '会话与设置', exact: true }).click();
   await page.getByRole('button', { name: '记忆与数据' }).click();
   await panel(page).getByRole('button', { name: '忘记称呼' }).click();
   const question = page.getByRole('dialog', { name: '确认删除称呼？' });
   await expect(question).toContainText('将清除 1 条事实、3 轮相关对话');
-  await expect(question).toContainText('同一段对话里的其他消息也会删掉');
+  await expect(question).toContainText(
+    '其他消息提到过要忘记的内容，或者回复时用到过，也会一起删掉，别的会话里的也一样。'
+  );
   await expect(question.getByRole('listitem')).toHaveText([
-    '安排 · 2027-01-09 · 参加面试',
-    '身边的人 · 林悦',
-    '让我记住的事 · 我周三下午去游泳'
+    '称呼 · 小雨',
+    '居住地 · 上海',
+    '安排 · 2027-01-08 · 参加面试',
+    '安排 · 2027-01-09 · 参加面试 · 已改期',
+    '让我记住的事 · 我周三下午去游泳，游完再去接孩子放学，然后一起回家做饭',
+    '身边的人 · 林悦'
   ]);
+  // A screen reader starts at the top and says what goes, not at the first button below it.
+  await expect(question).toBeFocused();
+  await expect(question).toHaveAccessibleDescription(/其他消息提到过.*居住地 · 上海.*身边的人 · 林悦/);
   await expect(question.getByRole('listitem').first()).toBeInViewport();
+  // Long ones wrap, so each has to be told from the next.
+  await expect(question.getByRole('list')).toHaveCSS('list-style-type', 'disc');
   await expect(question.getByRole('button', { name: '确认删除' })).toBeInViewport();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
@@ -379,11 +397,12 @@ test('103.1 · 忘记称呼以前，先看到会一起删掉的安排和人叫�
 
   // A server that does not say what goes: the question as before.
   await question.getByRole('button', { name: '取消' }).click();
-  server.named = undefined;
+  server.named = server.others = undefined;
   await panel(page).getByRole('button', { name: '忘记称呼' }).click();
   await expect(question).toContainText('1 轮相关对话');
   await expect(question.getByRole('listitem')).toHaveCount(0);
-  await expect(question).not.toContainText('会一起删掉');
+  await expect(question).not.toContainText('会删掉');
+  await expect(question).not.toContainText('回复时用到过');
 });
 
 test('103.1 · 导出排队半分钟也等得到，等的时候别的照常能用', async ({ page }) => {

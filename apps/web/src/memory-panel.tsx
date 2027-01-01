@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { Download, RefreshCw, Trash2, X } from 'lucide-react';
 import { api, chatApi, RequestError } from './chat-api';
-import { deletedNames, memoryCopy, takesOthers } from '@meetmomo/momo-wording';
+import { deletedNames, memoryCopy } from '@meetmomo/momo-wording';
 import { useUiLanguage, type UiLanguage } from './i18n';
 import { pendingReview } from '@meetmomo/momo-contract';
 import type {
@@ -496,23 +496,28 @@ export function MemoryPanel({
         <Modal
           className="overlay-question deletion-preview"
           aria-labelledby="deletion-title"
+          aria-describedby="deletion-scope"
+          // Read out from the start. The first button comes after everything that goes.
+          initialFocus="content"
           busy={busy}
           close={() => setPlan(undefined)}
         >
           <fieldset disabled={busy}>
             <h2 id="deletion-title">{text.confirmDelete(plan.item ? text.oneItem : text.names[plan.key])}</h2>
-            <p>{text.planDescription(plan.facts ?? 0, plan.turns.length, plan.files ?? 0)}</p>
-            {takesOthers(plan) && <p>{text.sameConversation}</p>}
-            {!!plan.named?.length && (
-              <>
-                <p>{text.goesByName}</p>
-                <ul>
-                  {deletedNames(plan, language).map((line, i) => (
-                    <li key={`${i}/${line}`}>{line}</li>
-                  ))}
-                </ul>
-              </>
-            )}
+            <div id="deletion-scope">
+              <p>{text.planDescription(plan.facts ?? 0, plan.turns.length, plan.files ?? 0)}</p>
+              {plan.others && <p>{text.otherMessages}</p>}
+              {!!plan.named?.length && (
+                <>
+                  <p>{text.goesByName}</p>
+                  <ul>
+                    {deletedNames(plan, language).map((line, i) => (
+                      <li key={`${i}/${line}`}>{line}</li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </div>
             <details>
               <summary>{text.reviewSnippets(plan.key !== 'all')}</summary>
               {plan.fragments.map(f => (
