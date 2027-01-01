@@ -196,6 +196,62 @@ test('119.3 · 喜好说错了，旧的不算以前的喜好', async t => {
   assert.deepEqual((await memory()).facts.map(f => f.value).sort(), ['绿色', '蓝色'].sort());
 });
 
+test('119.3 · 喜欢的颜色换几种说法更正都算，只说「是蓝色」要刚说到颜色', async t => {
+  const { a, b, send, memory, answer, find } = await setup(t, '嗯。');
+  const color = async (actor = a) =>
+    (await memory(actor)).facts.filter(f => f.fact_key === 'color' && f.active).map(f => f.value);
+  // The same word in a note is not what was misstated.
+  await send('帮我记住我给女儿买了紫色书包');
+  for (const text of [
+    '说错了，是蓝色',
+    '不对，是蓝色',
+    '我最喜欢的颜色其实是蓝色',
+    '我最喜欢的颜色应该是蓝色',
+    '我最喜欢的颜色改成蓝色了',
+    '我最喜欢的颜色不是紫色，是蓝色',
+    'My favorite color is actually blue',
+    '我不喜欢紫色了，喜欢蓝色'
+  ]) {
+    await send('我最喜欢的颜色是紫色');
+    assert.deepEqual(await color(), ['紫色'], text);
+    await send(text);
+    assert.deepEqual(await color(), ['蓝色'], text);
+  }
+  assert.equal((await memory()).notes[0].text, '我给女儿买了紫色书包');
+  // Twice in a row, and right after Momo has said the wrong one.
+  await send('不对，是绿色');
+  assert.deepEqual(await color(), ['绿色']);
+  await send('今天好累');
+  const unrelated = await send('不对，是红色');
+  assert.equal(unrelated.prompt.memoryNote, 'unchanged');
+  assert.deepEqual(await color(), ['绿色']);
+  const later = await a.create();
+  await send('不对，是红色', later);
+  assert.deepEqual(await color(), ['绿色']);
+  answer('你提过自己喜欢绿色。');
+  await send('你还记得我喜欢什么吗', later);
+  answer('嗯。');
+  const known = await send('不对，是红色', later);
+  assert.deepEqual(await color(), ['红色']);
+  assert.match(JSON.stringify(known.prompt.context), /红色/);
+  assert.doesNotMatch(JSON.stringify(known.prompt.context), /绿色/);
+  for (const text of ['我妈最喜欢的颜色其实是蓝色', '那件衣服其实是蓝色', '翻译一下，我最喜欢的颜色其实是蓝色']) {
+    await send(text, later);
+    assert.deepEqual(await color(), ['红色'], text);
+  }
+  assert.deepEqual(await find('correction', 'proposed'), []);
+  // Somebody else may have said it to a device in the room, so it is not put in words the user did not say.
+  await send('我最喜欢的颜色是红色', later);
+  await a.send('说错了，是蓝色', later);
+  await a.query(sql`update turns set remember='ask' where state='queued'`);
+  await a.run();
+  assert.deepEqual(await color(), ['红色']);
+  assert.equal((await a.query(sql`select 1 from memory_items where kind='told'`)).length, 0);
+  // Nothing is on record here, so there is nothing to put right.
+  await send('说错了，是蓝色', undefined, b);
+  assert.deepEqual(await color(b), []);
+});
+
 test('119.4 · 两件都可能时先问，没有记录的账号照常接话', async t => {
   const { b, send, plan, find, rows, saturday, sunday } = await setup(t);
   await plan('下周六要参加面试');

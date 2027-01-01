@@ -1,6 +1,8 @@
 import { sql } from 'drizzle-orm';
 import {
   activityQuestion,
+  bareColor,
+  colorInText,
   asksRecentLife,
   cityDate,
   corrections,
@@ -17,6 +19,8 @@ import {
   multiple,
   preferenceQuestions,
   proposals,
+  spokeOfColor,
+  withSubject,
   type Correction,
   type FactKey,
   type Proposal,
@@ -38,6 +42,7 @@ export type Source = {
   received_at?: string;
   message_at?: string | null;
   external_target?: string | null;
+  remember?: string;
 };
 // Which cities a misstated one can be. Any two short phrases have the shape of two cities, “不是糖醋鱼，是红烧肉” too, so only one
 // that is on record can have been wrong.
@@ -296,6 +301,25 @@ function list(values: string[], en: boolean) {
     : `${items.slice(0, -1).join('、')}和${items.at(-1)}`;
 }
 
+// The message with what it leaves out about the favorite color that is on record (MOMO-US-119). “说错了，是蓝色” is about that
+// one only when it came up right before. Otherwise the message stays what it is. Whoever talks to a device in a room may be
+// somebody else.
+export async function namingColor(tx: Transaction, t: Source, facts: Awaited<ReturnType<typeof memoryList>>, at: Date) {
+  const color = facts.find(f => f.fact_key === 'color' && f.active);
+  if (!color || (t.remember ?? 'auto') !== 'auto') return t.input;
+  const named = bareColor(t.input, color.value!);
+  if (!named) return withSubject(t.input, color.value!);
+  const [before] = (
+    await tx.execute<{ input: string; reply: string; source_no: number }>(
+      sql`select input,reply,source_no from turns where user_id=${t.user_id} and conversation_id=${t.conversation_id} and state='committed' and kind='normal'
+        and remember='auto' and removed_at is null and memory_version=${t.memory_version} and data_version=${t.data_version} and source_no<${t.source_no}
+        order by source_no desc limit 1`
+    )
+  ).rows;
+  // The color on record came from that message, or was said again in it or in the answer to it.
+  return before && (before.source_no === color.source_no || spokeOfColor(before, color.value!, at)) ? named : t.input;
+}
+
 export async function buildContext(
   tx: Transaction,
   t: Source,
@@ -325,8 +349,9 @@ export async function buildContext(
   const searches = ['job', 'housing'] as const;
   const temporarySearches = () => new Set(searches.filter(key => temporary.get(key)));
   for (const row of recent.reverse()) {
+    const wrong = misstatement(row.input);
     for (const p of proposals(
-      row.input,
+      wrong?.slipped ? wrong.text : row.input,
       at,
       temporary.get('color'),
       temporaryHobbies,
@@ -351,32 +376,36 @@ export async function buildContext(
   const knownName = enabled ? savedName : temporary.get('name');
   // “我喜欢的不是紫色，是蓝色” is a correction when 紫色 is what is saved. Said of anything else it is only a sentence, and after
   // “说错了” the color that is saved was still true before.
-  const wrong = enabled && !options?.stated ? misstatement(t.input) : undefined;
+  const input = enabled && !options?.stated ? await namingColor(tx, t, facts, at) : t.input;
+  const wrong = options?.stated ? undefined : misstatement(input);
   const wasWrong = (value: string | null | undefined) => !!value && !!wrong && denies(wrong, value);
   const slipped = !!wrong && (wrong.slipped || [savedName, knownColor, ...knownHobbies].some(value => wasWrong(value)));
-  const said = options?.stated ?? (slipped ? wrong.text : t.input);
+  const said = options?.stated ?? (slipped ? wrong.text : input);
   // Dates are read against the original message, never the time the task runs.
   const received = new Date(t.message_at ?? t.received_at ?? at);
   const [found] = enabled ? corrections(t.input, received, timezone) : [];
   const move = found?.kind === 'value' && !(await knowsCity(tx, t, found.wrong)) ? undefined : found;
   // “说错了，我住在湖州不是杭州” puts the record right. A second one beside it would make it a move.
-  const read = proposals(said, at, knownColor, knownHobbies, knownCity, knownSearches, knownName);
+  const read = proposals(said, at, knownColor, knownHobbies, knownCity, knownSearches, knownName).filter(
+    ({ key }) => key !== 'color' || !colorInText(said)
+  );
   const proposed = read.filter(({ key }) => key !== 'city' || !move);
-  const misstated: Misstated[] = !slipped
-    ? []
-    : [
-        ...proposed.flatMap(({ key, value }): Misstated[] => {
-          const before = key === 'color' ? knownColor : key === 'name' ? savedName : undefined;
-          return value && before && before !== value && (!wrong!.denied.length || wasWrong(before))
-            ? [{ key, value: before }]
-            : [];
-        }),
-        ...(proposed.some(({ key, value }) => key === 'preference' && value)
-          ? wrong.denied
-              .filter(value => knownHobbies.has(value))
-              .map((value): Misstated => ({ key: 'preference', value }))
-          : [])
-      ];
+  const misstated: Misstated[] =
+    !enabled || !slipped || wrong!.moved
+      ? []
+      : [
+          ...proposed.flatMap(({ key, value }): Misstated[] => {
+            const before = key === 'color' ? knownColor : key === 'name' ? savedName : undefined;
+            return value && before && before !== value && (!wrong!.denied.length || wasWrong(before))
+              ? [{ key, value: before }]
+              : [];
+          }),
+          ...(proposed.some(({ key, value }) => key === 'preference' && value)
+            ? [...knownHobbies]
+                .filter(value => wasWrong(value))
+                .map((value): Misstated => ({ key: 'preference', value }))
+            : [])
+        ];
   const corrected: CityCorrection[] = [];
   if (move?.kind === 'ordinal') {
     // The first known home is the baseline. Count changes, not repeated mentions of the same city.

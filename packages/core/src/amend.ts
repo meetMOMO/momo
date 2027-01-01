@@ -10,9 +10,10 @@ import {
   spokenNumber,
   valid
 } from './events.js';
-import type { ReplyLanguage } from './language.js';
+import { aboutOthers, proposals } from './facts.js';
+import { simplified, type ReplyLanguage } from './language.js';
 import { noteProblem, noteRequest } from './notes.js';
-import { canonicalColor } from './preferences.js';
+import { canonicalColor, colorMention, colorStatement, englishPreference } from './preferences.js';
 import { personLabelAllowed, relationCues, relationEn, relationZh } from './understanding.js';
 import { unsavedKind } from './unsaved.js';
 
@@ -664,31 +665,120 @@ export function amendAnswer(input: string): 'yes' | 'no' | undefined {
 // ── What was misstated about the user ─────────────────────────────────────────────────────────────────────────
 // “说错了，我喜欢的是蓝色”: a color, an interest or a name that was wrong from the start. The rules for facts read the new
 // value from `text`. What was saved before is not “以前”, so it does not stay as history. `denied` is what it is not.
+// `about`: it says that it is their favorite color. “我最喜欢的颜色不是紫色了，是蓝色” is read the same way, but 紫色 was right
+// until now: `moved`.
+const ownColor = /喜欢的?颜色|最(?:喜欢|爱)的(?:其实|应该|现在|都|就)?不?是|\bmy fav(?:ou?rite)? colou?r\b/i;
 export function misstatement(input: string) {
-  const text = input.normalize('NFKC').trim();
-  if (text.length > 200 || notMine.test(text) || changed.test(text)) return;
+  const typed = input.normalize('NFKC').trim();
+  const plain = simplified(typed);
+  // A name is kept in the characters it was given in.
+  const text = /[叫名姓]/.test(plain) ? typed : plain;
+  const about = ownColor.test(text);
+  if (text.length > 200 || notMine.test(text) || (changed.test(text) && !about)) return;
   const denied: string[] = [];
+  const deny = (wrong: string) => denied.push(noun(wrong));
   const stated = text
     .replace(opening, '')
-    .replace(/(喜欢|叫)的?不是([^,，。;；!！]{1,12}?)[,，]?(?:而)?是/g, (_, verb: string, wrong: string) => {
-      denied.push(noun(wrong));
-      return verb;
-    })
+    .replace(
+      /(喜欢|最爱|叫|爱好|兴趣)的?(?:颜色)?(?:其实|应该|现在|已经|早就)?不是([^,，。;；!！]{1,12}?)[,，\s]*(?:而|其实|应该|现在|最近|已经|都)?(?:是|(?:改|换|变)成)了?/g,
+      (_, topic: string, wrong: string) => {
+        deny(wrong);
+        return /爱好|兴趣/.test(topic) ? `${topic}是` : topic;
+      }
+    )
+    .replace(
+      /\b(is|are)(?: not|n['’]t) ([a-z ]{2,20}?)(?:,? but|, ?it(?:['’]s| is)) /gi,
+      (_, is: string, wrong: string) => {
+        deny(wrong);
+        return `${is} `;
+      }
+    )
     .replace(
       /[,，\s]*(?:而|并|才)?(?:不是|不叫)([^,，。;；!！是]{1,12})(?=$|[,，。;；!！])|,? *\bnot ([a-z ]{2,20})(?=$|[,.;!])/gi,
       (_, zh?: string, en?: string) => {
-        denied.push(noun((zh ?? en)!));
+        deny((zh ?? en)!);
         return '';
       }
     )
     .replace(/(喜欢)的(?:颜色|东西)?(?:其实|应该)?是/g, '$1')
     .trim();
-  const slipped = slip.test(text);
-  return slipped || denied.length ? { text: stated, denied, slipped } : undefined;
+  // Whoever names the topic means the color, whatever is on record.
+  const slipped = slip.test(text) || (about && denied.length > 0);
+  const moved = changed.test(text) || (about && /不是[^,，。;；!！]{1,8}色了/.test(text));
+  return slipped || denied.length ? { text: stated, denied, slipped, about, moved } : undefined;
 }
-// Whether it says that this saved value was wrong. “紫” and “purple” name the same color as “紫色”.
+// “说错了，是蓝色” and “不是紫色，是蓝色” do not say what is blue. Right after their favorite color came up it is that one, and
+// this is the message with that in it. Besides the colors nothing may be left that says something, or a thing is meant.
+const nothingElse =
+  /你(?:刚才|之前|上次|又|都)?[说讲记写搞弄](?:错|反|的?不对)|不对吧?|不是|(?:早就|已经)?不喜欢\s*了|手滑|嘴瓢|口误|更正|纠正|一下|抱歉|不好意思|对不起|现在|刚才|刚刚|之前|上次|其实|应该|应当|喜欢|颜色|改成|换成|[我说讲记写打搞弄错反了啦的是而才最都对啊呀哦喔噢呃额诶欸哎嗯嘛呢哈]|\b(?:sorry|oops|no|nope|nah|wait|actually|my (?:mistake|bad|fav(?:ou?rite)?)|typo|correction|i(?:['’]m)?|mea?nt?|to|say|said|it(?:['’]?s)?|is|that(?:['’]?s)?|wrong|misspoke|mistyped|not|but|should|be|now|colou?r)\b/gi;
+const disagrees = /^[^,，。!！]{0,3}(?:错[了啦]|不是)|^(?:no|nope|nah|wait|sorry|oops)\b|不喜欢了/i;
+const denied = /(?:不是|\bnot)\s*$/i;
+export function bareColor(input: string, stored: string) {
+  const text = simplified(input.normalize('NFKC').trim());
+  if (text.length > 40 || notMine.test(text)) return;
+  const given = new Set<string>();
+  const wrong = new Set<string>();
+  const rest = text
+    // “是橙的” is 橙色 here.
+    .replace(/([红橙黄绿青蓝紫粉黑白灰棕金银])的/g, '$1色')
+    .replace(colorMention, (word, at: number, whole: string) => {
+      const color = canonicalColor(word);
+      if (color) (denied.test(whole.slice(0, at)) ? wrong : given).add(color);
+      return ' ';
+    })
+    .replace(nothingElse, '');
+  const [color, ...others] = given;
+  if (!color || color === stored || others.length || /[\p{L}\p{N}]/u.test(rest)) return;
+  // Another color was denied, or nothing says that something is wrong.
+  if (wrong.size ? !wrong.has(stored) : !slip.test(text) && !disagrees.test(text)) return;
+  return `${changed.test(text) ? '我现在喜欢' : '说错了，我喜欢'}${color}`;
+}
+// Whether the message before this one gave the color that is on record, or Momo's answer to it said that they like it.
+const likes = /喜欢|爱|钟意|颜色|记[得住下着]|\b(?:fav|like|love|remember|colou?r)/i;
+export function spokeOfColor({ input, reply }: { input: string; reply: string }, stored: string, at: Date) {
+  const words = [stored, englishPreference(stored)];
+  return (
+    proposals(input, at).some(({ key, value }) => key === 'color' && value === stored) ||
+    simplified(reply)
+      .toLowerCase()
+      .split(/[。！!\n]/)
+      .some(line => likes.test(line) && words.some(word => line.includes(word)))
+  );
+}
+// “我现在不喜欢紫色了，喜欢蓝色” does not say again who likes it. With the color on record in the same message, and nobody else, it
+// is the user.
+const unnamed =
+  /(?<=^|[,，。;；!！\s])(?:但|而|其实|还是|现在|最近|如今){0,2}(?:最|更)?(?:喜欢|爱)(?:的(?:颜色)?(?:其实)?是)?(?=[^,，。;；!！\s]{1,6}(?:$|[,，。;；!！\s]))/g;
+// “我不喜欢紫色的裙子，喜欢蓝色” is about a dress.
+const colored = /色的(?=[^,，。;；!！\s])/;
+export function withSubject(input: string, stored: string) {
+  const typed = input.normalize('NFKC');
+  const text = simplified(typed);
+  if (text.length > 200 || !text.includes(stored) || [notMine, aboutOthers, colored].some(rule => rule.test(text)))
+    return input;
+  // From the end, so that the places before it stay the same.
+  return [...text.matchAll(unnamed)].reduceRight(
+    (said, { index }) => `${said.slice(0, index)}我${said.slice(index)}`,
+    typed
+  );
+}
+// “翻译一下，我最喜欢的颜色其实是蓝色” gives a text, and says nothing about the user.
+export function colorInText(input: string) {
+  let asked = false;
+  for (const clause of input.normalize('NFKC').split(pause)) {
+    if (asked && colorStatement(clause.trim())) return true;
+    asked ||= editing.test(clause);
+  }
+  return false;
+}
+// Whether it says that this saved value was wrong. “紫” and “purple” name the same color as “紫色”, and “photography” is 摄影.
 export const denies = ({ denied }: { denied: readonly string[] }, value: string) =>
-  denied.some(wrong => wrong === value || (value.endsWith('色') && canonicalColor(wrong) === value));
+  denied.some(
+    wrong =>
+      wrong === value ||
+      wrong.toLowerCase() === englishPreference(value) ||
+      (value.endsWith('色') && canonicalColor(wrong) === value)
+  );
 // The message says that something was wrong, or denies one value and gives another: “看牙是 9 号，不是 8 号”. When nothing was
 // changed by it, the reply may not say otherwise. Work on a text is another matter, that may well have been changed.
 const editing =
