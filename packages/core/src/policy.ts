@@ -1200,6 +1200,8 @@ export type Prompt = {
   persona: string;
   tone: string;
   input: string;
+  // What Momo itself had asked just before this message, when it spoke first (MOMO-US-308).
+  asked?: string;
   context: string[];
-  history?: { input: string; reply: string }[];
+  history?: { input: string; reply: string; asked?: string }[];
 };

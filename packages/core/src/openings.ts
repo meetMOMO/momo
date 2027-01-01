@@ -88,7 +88,8 @@ export function openingLine(
   language: ReplyLanguage,
   first: boolean
 ) {
+  // The user's own words from before still say “tomorrow”. Whether they went at all is theirs to tell.
   if (language === 'en')
-    return `You asked the user first how “${title}” on ${date} went.${first ? ' This message is their answer.' : ''} Only the plan and date are known; do not invent other details.`;
-  return `你主动问过用户：${date} 的「${title}」怎么样了。${first ? '用户这句话是在回答你。' : ''}只知道安排和日期，不要编造其他细节。`;
+    return `You asked the user first how “${title}” went. It was planned for ${date}, and that day is over.${first ? ' This message is their answer.' : ''} Whether they went and how it was is only what they say. Only the plan and date are known; do not invent other details.`;
+  return `你主动问过用户「${title}」怎么样了。那是 ${date} 的安排，日子已经过了。${first ? '用户这句话是在回答你。' : ''}去没去、结果怎样，以用户说的为准。只知道安排和日期，不要编造其他细节。`;
 }

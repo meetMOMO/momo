@@ -325,9 +325,19 @@ export function conversation(prompt: Prompt): Message[] {
   if (prompt.mood && prompt.mood !== 'neutral') guidance.push(moodRule(prompt.mood, english ? 'en' : 'zh-CN'));
   if (prompt.productChoices) guidance.push(productRule(prompt.productChoices, english));
   const messages: Message[] = [{ role: 'system', content: guidance.join('\n') }];
-  for (const turn of prompt.history ?? [])
-    messages.push({ role: 'user', content: turn.input }, { role: 'assistant', content: turn.reply });
-  messages.push({ role: 'user', content: prompt.input });
+  // A question of its own goes where Momo said it. Without it “还行吧” answers nothing. Some services take no two messages
+  // of one role in a row, so it goes on from the reply before.
+  const said = (input: string, asked?: string) => {
+    const last = messages.at(-1)!;
+    if (asked && last.role === 'assistant') last.content += `\n${asked}`;
+    else if (asked) messages.push({ role: 'assistant', content: asked });
+    messages.push({ role: 'user', content: input });
+  };
+  for (const turn of prompt.history ?? []) {
+    said(turn.input, turn.asked);
+    messages.push({ role: 'assistant', content: turn.reply });
+  }
+  said(prompt.input, prompt.asked);
   return messages;
 }
 

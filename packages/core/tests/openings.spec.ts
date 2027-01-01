@@ -86,7 +86,7 @@ describe('308 · what it says', () => {
   });
   test('the model learns the plan and the day, and nothing else', () => {
     expect(openingLine(on, 'zh-CN', true)).toBe(
-      '你主动问过用户：2027-01-02 的「面试」怎么样了。用户这句话是在回答你。只知道安排和日期，不要编造其他细节。'
+      '你主动问过用户「面试」怎么样了。那是 2027-01-02 的安排，日子已经过了。用户这句话是在回答你。去没去、结果怎样，以用户说的为准。只知道安排和日期，不要编造其他细节。'
     );
     expect(openingLine(on, 'zh-CN', false)).not.toContain('在回答你');
     expect(openingLine(on, 'en', true)).toContain('This message is their answer.');

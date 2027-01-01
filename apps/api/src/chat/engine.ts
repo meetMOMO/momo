@@ -74,6 +74,7 @@ import {
   minorNotice,
   noteLine,
   openingLine,
+  openingText,
   amendReply,
   mentionsCorrecting,
   mentionsForgetting,
@@ -103,7 +104,9 @@ import {
   type Screening,
   type ScreenFault,
   type SupportLine,
-  type Vad
+  type Vad,
+  knownZone,
+  localDate
 } from '@meetmomo/momo-core';
 import {
   Indeterminate,
@@ -552,7 +555,8 @@ async function localHistory(
     lastCityCorrection,
     sources
   }: Awaited<ReturnType<typeof buildContext>>,
-  { historyTurns, historyChars, skills }: Pick<Engine, 'historyTurns' | 'historyChars' | 'skills'>
+  { historyTurns, historyChars, skills }: Pick<Engine, 'historyTurns' | 'historyChars' | 'skills'>,
+  opening?: { answer: number; text: string }
 ) {
   const recent = await tx.execute<{
     input: string;
@@ -632,7 +636,7 @@ async function localHistory(
     if (wrongUntil.some(w => source_no <= w.source && (input.includes(w.value) || reply.includes(w.value)))) continue;
     remaining -= input.length + reply.length;
     if (remaining < 0) break;
-    history.push({ input, reply });
+    history.push({ input, reply, ...(opening?.answer === source_no ? { asked: opening.text } : {}) });
     if (cursor === expected && inputs.length < recentTurns) {
       inputs.push({ input, ageMs: received - new Date(received_at).getTime() });
       expected--;
@@ -747,6 +751,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     factCount,
     eventAnswer,
     history,
+    question: opening,
     language: selectedLanguage,
     region,
     habit,
@@ -793,13 +798,19 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         and external_target is not distinct from ${t.external_target}
         and removed_at is null and source_no<${t.source_no} and memory_version=${t.memory_version} and data_version=${t.data_version}
         order by source_no desc limit 8`);
-      const language = replyLanguage(t.input, languageTail.rows.reverse());
+      // What a device in a shared room may not say is never read (MOMO-US-624).
+      const memoryOn = !!settings?.memory && t.recall;
+      // MOMO-US-308: Momo asked about a plan first, and this message or one just before it was the answer. An answer as
+      // short as “Great!” is in the language of the question, unless the user wrote in another one before.
+      const topic = memoryOn && personal && settings?.events ? await openingTopic(tx, t) : undefined;
+      const today = knownZone(t.received_timezone) ? localDate(at, t.received_timezone) : undefined;
+      const opening = topic && { ...topic, text: openingText(topic, today) };
+      const spoken = opening ? [{ input: opening.text }] : [];
+      const language = replyLanguage(t.input, [...spoken, ...languageTail.rows.reverse()]);
       // MOMO-US-114: “忘掉我的名字”. Nothing is deleted from the chat, and the user hears that whatever a model says.
       const before = languageTail.rows.map(({ input }) => input);
       const asksToForget = personal ? forgetRequest(questionText(t.input), before) : undefined;
       const leaving = asksToStop(t.input) ? { troubled: await wasTroubled(tx, t) } : undefined;
-      // What a device in a shared room may not say is never read (MOMO-US-624).
-      const memoryOn = !!settings?.memory && t.recall;
       // MOMO-US-115: “帮我记住…” from the user's own page or phone. What a device in a room hears has its own rules.
       const asking = personal && t.remember === 'auto' ? await planNote(tx, t, memoryOn, at) : undefined;
       // MOMO-US-119: “说错了，是下周日” about something that is saved. Asked about first, and changed once the user agrees.
@@ -835,8 +846,6 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       const account = { memory: memoryOn, events: !!settings?.events, timezone: t.received_timezone };
       const saidAt = t.message_at ? new Date(t.message_at) : at;
       const events = await eventContext(tx, account, questionText(t.input), saidAt, language);
-      // MOMO-US-308: Momo asked about a plan first, and this message or one just before it was the answer.
-      const topic = memoryOn && personal && settings?.events ? await openingTopic(tx, t) : undefined;
       if (topic) {
         memory.keys.push(`event:${topic.item}` as FactKey);
         memory.sources.push(topic.source_no);
@@ -856,7 +865,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         memory.keys.push(`note:${found.id}` as FactKey);
         memory.sources.push(found.source);
       }
-      const history = personal ? await localHistory(tx, t, memory, engine) : undefined;
+      const history = personal ? await localHistory(tx, t, memory, engine, opening) : undefined;
       if (topic) memory.context.push(openingLine(topic, language, topic.first));
       // The same plan is named once.
       if (events.used.length !== 1 || events.used[0] !== topic?.item) memory.context.push(...events.lines);
@@ -892,6 +901,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         factCount,
         eventAnswer: events.answer,
         history,
+        question: opening,
         language,
         region: engine.support?.region ?? settings?.region ?? 'unknown',
         habit: await confirmedHabit(tx, { memory: memoryOn }),
@@ -941,7 +951,8 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     })
   );
   const { vad, tone } = emotion(t.input, relation.vad, at.getTime() - new Date(relation.updated_at).getTime());
-  const language = history ? replyLanguage(t.input, history.inputs) : selectedLanguage;
+  const spoken = opening ? [{ input: opening.text }] : [];
+  const language = history ? replyLanguage(t.input, [...spoken, ...history.inputs]) : selectedLanguage;
   const persona = personal ? localPersona(relation.agent_version) : version.persona;
   // MOMO-US-015: whoever wants to stop gets a short written goodbye. No model is asked, so nothing can hold them back,
   // and nothing of the message is kept.
@@ -1202,6 +1213,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     ...(quiet ? { mode: 'listen' as const } : {}),
     ...(mood ? { mood } : {}),
     input: t.input,
+    ...(opening?.first && intent.label !== 'task' ? { asked: opening.text } : {}),
     context: memory.context,
     // Previous replies may repeat a personal fact even when this turn has no retrieved context.
     history: intent.label === 'task' ? [] : history?.pairs,

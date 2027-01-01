@@ -551,16 +551,23 @@ test('308.8 · 点了回复就接得住，接下来几轮也记得怎么答的�
   const [asked] = await s.inbox();
   const first = await s.say('还行吧', fresh, { opening: asked.id });
   assert.deepEqual(first.prompt.context, [
-    '你主动问过用户：2039-03-02 的「面试」怎么样了。用户这句话是在回答你。只知道安排和日期，不要编造其他细节。'
+    '你主动问过用户「面试」怎么样了。那是 2039-03-02 的安排，日子已经过了。用户这句话是在回答你。去没去、结果怎样，以用户说的为准。只知道安排和日期，不要编造其他细节。'
   ]);
+  // Momo's own words stand before the answer, so “还行吧” answers something.
+  assert.equal(first.prompt.asked, question);
   const key = `event:${plan.id}`;
   const keys = async id => (await s.a.query(sql`select used_keys from turns where id=${id}`))[0].used_keys;
   assert.ok((await keys(first.turn.id)).includes(key));
   for (let n = 1; n <= 6; n++) {
     const next = await s.say(`他们问得挺细的，第 ${n} 轮`, fresh);
     assert.deepEqual(next.prompt.context, [
-      '你主动问过用户：2039-03-02 的「面试」怎么样了。只知道安排和日期，不要编造其他细节。'
+      '你主动问过用户「面试」怎么样了。那是 2039-03-02 的安排，日子已经过了。去没去、结果怎样，以用户说的为准。只知道安排和日期，不要编造其他细节。'
     ]);
+    assert.equal(next.prompt.asked, undefined);
+    assert.deepEqual(
+      next.prompt.history.map(({ asked }) => asked),
+      [question, ...Array(n - 1).fill(undefined)]
+    );
     assert.equal(next.prompt.history[0].input, '还行吧');
     assert.equal(next.prompt.history.length, n);
     assert.ok((await keys(next.turn.id)).includes(key));
@@ -571,6 +578,26 @@ test('308.8 · 点了回复就接得住，接下来几轮也记得怎么答的�
   assert.deepEqual([later.prompt.context, later.prompt.history], [[], []]);
   // A reload shows the question before the answer.
   assert.equal((await s.a.history(fresh)).replies[0].asked, question);
+});
+test('308.8 · 隔天才回答的，问句写日期。只答「Great!」，用问句的语言回', async t => {
+  const s = await setup(t);
+  await s.plan();
+  s.at(nine);
+  await s.speak();
+  const [asked] = await s.inbox();
+  s.at(nine + day);
+  const late = await s.say('还行吧', await s.a.create(), { opening: asked.id });
+  assert.equal(late.prompt.asked, '3月2日是你说的「面试」，顺利吗？');
+  assert.equal(late.prompt.language, 'zh-CN');
+
+  const e = await setup(t);
+  await e.plan('I have an interview tomorrow');
+  e.at(nine);
+  await e.speak();
+  const [question] = await e.inbox();
+  const { prompt } = await e.say('Great!', await e.a.create(), { opening: question.id });
+  assert.equal(prompt.asked, 'You had “an interview” yesterday. Did it go well?');
+  assert.equal(prompt.language, 'en');
 });
 test('308.8 · 没点回复直接说别的，不提那件安排', async t => {
   const s = await setup(t);
