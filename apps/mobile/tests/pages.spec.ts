@@ -85,6 +85,7 @@ const { Stack } = await import('expo-router');
 const { Running } = await import('../app/call/[id].tsx');
 const { default: Chat } = await import('../app/chat/[id].tsx');
 const { default: Recover } = await import('../app/recover.tsx');
+const { default: Password } = await import('../app/settings/password.tsx');
 const { default: Recovery } = await import('../app/settings/recovery.tsx');
 const { CodeCard, CodeMissed } = await import('../src/recovery.tsx');
 const { Button, Field, Problem, Words } = await import('../src/ui.tsx');
@@ -243,6 +244,36 @@ test('509.5 · 忘了口令：已经改用新口令登录时，这一页不报�
   expect(page.all(Words).filter(({ props }) => props.kind === 'danger')).toEqual([]);
   expect(waysBack()).toEqual(open);
 });
+test.each(['offline', 'busy'])(
+  '509 · 修改口令的答复丢了（%s）：写明口令可能已经改好，再点一次也不说当前口令不对；没丢过时照常说',
+  async code => {
+    const unsure = '没收到答复，口令可能已经改好了。请用刚才填的新口令登录试试，不行再用原来的。';
+    page = show(Password);
+    const said = () => page.all(Words).flatMap(({ props }) => (props.kind === 'danger' ? [props.children] : []));
+    expect(page.all(Words)[0]!.props.children).toContain('恢复码还能用。如果别人可能看到过它，也请换一个恢复码。');
+    for (const { props } of page.all(Field)) props.onChangeText('secret-two');
+    const answer = async (failure?: Failure) => {
+      phone.call = async () => {
+        if (failure) throw failure;
+      };
+      page.all(Button)[0]!.props.onPress();
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    await answer(new Failure('wrong_password', false));
+    expect(said()).toEqual(['当前口令不对。']);
+    await answer(new Failure('too_many', true));
+    expect(said()).toEqual(['尝试次数过多，请稍后再试。']);
+    await answer(new Failure('wrong_password', false));
+    expect(said()).toEqual(['当前口令不对。']);
+    await answer(new Failure(code, true));
+    expect(said()).toEqual([unsure]);
+    await answer(new Failure('wrong_password', false));
+    expect(said()).toEqual([unsure]);
+    await answer();
+    expect(said()).toEqual([]);
+    expect(page.all(Words).map(({ props }) => props.children)).toContain('口令已修改，其他窗口的登录已失效。');
+  }
+);
 test('509.6 · 登录后没能显示恢复码：写明，并能去「换一个恢复码」；账号读到以前不出现', () => {
   phone.app = { stage: 'signed_in', codeMissed: 'unseen' };
   page = show(CodeMissed);

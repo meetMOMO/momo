@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
-import { api, RequestError } from './chat-api';
+import { post, RequestError, unanswered } from './chat-api';
 import { accountCopy } from './account-copy';
 import { Modal, notify } from './overlays';
 import type { UiLanguage } from './i18n';
@@ -19,6 +19,8 @@ export function PasswordPanel({
   const text = accountCopy[language].password;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<keyof typeof text.errors>();
+  // An earlier try got no clear answer. When it did go through, the password it replaced is wrong now (MOMO-US-509).
+  const unsure = useRef(false);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
@@ -28,12 +30,14 @@ export function PasswordPanel({
     setBusy(true);
     setError(undefined);
     try {
-      await api('/password', 'POST', { current, next });
+      await post('/password', { current, next });
       close();
       notify.done(text.done);
     } catch (e) {
       if (e instanceof RequestError && e.status === 401) return expire();
-      if (e instanceof RequestError && e.status === 403) setError('wrong');
+      if (unanswered(e)) unsure.current = true;
+      if (unanswered(e) || (unsure.current && e instanceof RequestError && e.status === 403)) setError('unsure');
+      else if (e instanceof RequestError && e.status === 403) setError('wrong');
       else if (e instanceof RequestError && e.status === 400) setError('invalid');
       else if (e instanceof RequestError && e.status === 429) setError('limited');
       else setError('unavailable');

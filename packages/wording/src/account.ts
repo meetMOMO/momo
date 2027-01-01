@@ -17,7 +17,8 @@ type Copy = {
     saving: string;
     cancel: string;
     done: string;
-    errors: { wrong: string; invalid: string; mismatch: string; limited: string; unavailable: string };
+    // `unsure`: no answer came, so nobody here knows whether the password is the new one by now.
+    errors: { wrong: string; invalid: string; mismatch: string; limited: string; unavailable: string; unsure: string };
   };
 };
 
@@ -39,7 +40,7 @@ const table: Record<UiLanguage, Copy> = {
       open: '修改口令',
       title: '修改口令',
       intro:
-        '修改后，这个账号在其他窗口、手机和设备上的登录会立即失效，旧口令不能再用，小智设备要重新绑定。当前窗口保持登录。',
+        '修改后，这个账号在其他窗口、手机和设备上的登录会立即失效，旧口令不能再用，小智设备要重新绑定。当前窗口保持登录。恢复码还能用。如果别人可能看到过它，也请换一个恢复码。',
       current: '当前口令',
       next: '新口令（至少 8 位）',
       confirm: '再输一次新口令',
@@ -52,7 +53,8 @@ const table: Record<UiLanguage, Copy> = {
         invalid: '新口令至少 8 位，首尾空格不计入长度，且不能和当前口令相同。',
         mismatch: '两次输入的新口令不一致。',
         limited: '尝试次数过多，请稍后再试。',
-        unavailable: '暂时无法修改，请检查连接后重试。'
+        unavailable: '暂时无法修改，请检查连接后重试。',
+        unsure: '没收到答复，口令可能已经改好了。请用刚才填的新口令登录试试，不行再用原来的。'
       }
     }
   },
@@ -74,7 +76,7 @@ const table: Record<UiLanguage, Copy> = {
       open: 'Change password',
       title: 'Change password',
       intro:
-        'After the change, logins of this account in other windows, phones and devices end at once and the old password stops working. A Xiaozhi device has to be linked again. This window stays logged in.',
+        'After the change, logins of this account in other windows, phones and devices end at once and the old password stops working. A Xiaozhi device has to be linked again. This window stays logged in. Your recovery code still works. If somebody else may have seen it, get a new recovery code too.',
       current: 'Current password',
       next: 'New password (at least 8 characters)',
       confirm: 'New password again',
@@ -88,7 +90,9 @@ const table: Record<UiLanguage, Copy> = {
           'The new password needs at least 8 characters (outer spaces do not count) and must differ from the current one.',
         mismatch: 'The two new passwords do not match.',
         limited: 'Too many attempts. Try again later.',
-        unavailable: 'Could not change it. Check the connection and try again.'
+        unavailable: 'Could not change it. Check the connection and try again.',
+        unsure:
+          'No answer came, and your password may have changed already. Try logging in with the new one you just entered. If that fails, use the old one.'
       }
     }
   }

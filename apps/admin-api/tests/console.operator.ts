@@ -355,7 +355,7 @@ test('502.6 · 结束一个账号的全部登录，口令不变', async t => {
   assert.equal((await window('/login', { body: { user: someone.name, password: someone.password } })).status, 200);
 });
 
-test('509.1–3 · 恢复码只给一次；用它设新口令，旧登录和旧码都失效；输错和不存在一样', async t => {
+test('509.1–3 · 恢复码只给一次，改过口令照样能用；用它设新口令，旧登录和旧码都失效；输错和不存在一样', async t => {
   const { user, page } = site(t);
   const someone = await user();
   const issued = await someone.page('/recovery-code', { body: {} });
@@ -369,13 +369,17 @@ test('509.1–3 · 恢复码只给一次；用它设新口令，旧登录和旧�
   assert.deepEqual([wrong.status, wrong.body], [nobody.status, nobody.body]);
   assert.equal(wrong.status, 401);
   assert.equal((await someone.page('/conversations')).status, 200);
+  // A change of the password leaves the code alone, and the page says so.
+  const changed = { current: someone.password, next: 'changed-password' };
+  assert.equal((await someone.page('/password', { body: changed })).status, 204);
   const typed = issued.body.code.toLowerCase().replaceAll('-', ' ');
   const done = await recover(someone.name, typed);
   assert.equal(done.status, 200);
   assert.notEqual(done.body.code, issued.body.code);
   assert.equal((await someone.page('/conversations')).status, 401);
   assert.equal((await recover(someone.name, issued.body.code)).status, 401);
-  assert.equal((await page()('/login', { body: { user: someone.name, password: someone.password } })).status, 401);
+  for (const password of [someone.password, 'changed-password'])
+    assert.equal((await page()('/login', { body: { user: someone.name, password } })).status, 401);
   const back = page();
   assert.equal((await back('/login', { body: { user: someone.name, password: 'recovered-password' } })).status, 200);
   // Another one for whoever knows the password. The one before it stops working.

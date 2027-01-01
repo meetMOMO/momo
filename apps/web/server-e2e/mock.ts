@@ -151,7 +151,13 @@ export async function mockServer(page: Page) {
         return lost >= 0 ? json({}) : route.fulfill({ status: 204 });
       }
       // Any other password is changed with the current one.
-      if (call === 'POST /password' && !request.postDataJSON().current) return json({ error: 'unavailable' }, 403);
+      if (call === 'POST /password') {
+        const { current, next } = request.postDataJSON();
+        const name = user.replace('local:', '');
+        if (!current || (state.accounts[name] ?? current) !== current) return json({ error: 'unavailable' }, 403);
+        state.accounts[name] = next;
+        return lost >= 0 ? json({}) : route.fulfill({ status: 204 });
+      }
       // Given out once, right after a login. With the password there is always another.
       if (call === 'POST /recovery-code') {
         const body = request.postDataJSON();
