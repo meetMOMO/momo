@@ -9,13 +9,13 @@ export { pendingCopy };
 
 export const candidateElementId = (id: string) => `pending-${id}`;
 
-// Moves to the suggestion and focuses it. On narrow screens the panel slides in first and a hidden element cannot take
-// focus, so keep trying for a few frames. Returns a function that stops trying.
-export function revealCandidate(id: string, frames = 30) {
+// Moves to a part of the memory panel and focuses it. On narrow screens the panel slides in first and a hidden element
+// cannot take focus, so keep trying for a few frames. Returns a function that stops trying.
+export function revealElement(id: string, frames = 30) {
   let frame = 0;
   let left = frames;
   const step = () => {
-    const target = document.getElementById(candidateElementId(id));
+    const target = document.getElementById(id);
     if (target) {
       target.scrollIntoView({ block: 'center' });
       target.focus({ preventScroll: true });

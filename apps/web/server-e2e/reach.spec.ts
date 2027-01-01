@@ -215,3 +215,96 @@ test.describe('001.17 · 手机', () => {
     await expect(box(page)).toHaveValue('');
   });
 });
+
+// Long enough that the last button of the panel is far below what is in view.
+const remembered = Array.from({ length: 12 }, (_, i) => ({
+  turn_id: `turn-${i}`,
+  conversation_id: conversation.id,
+  fact_key: 'city',
+  item: '',
+  value: `住过的第 ${i + 1} 个城市`,
+  state: 'active',
+  active: true,
+  source_no: i + 1,
+  valid_from: '2026-12-20T02:00:00Z'
+}));
+async function longMemory(page: Page) {
+  await page.route('**/api/local/memory', async route => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    await route.fulfill({
+      json: {
+        enabled: true,
+        version: 1,
+        reflection: false,
+        events: false,
+        people: false,
+        traits: false,
+        timezone: 'Asia/Shanghai',
+        facts: remembered,
+        candidates: [],
+        about: { facts: [], events: [], habits: [], people: [], traits: [] }
+      }
+    });
+  });
+}
+const panel = (page: Page) => page.getByRole('complementary', { name: '记忆与数据' });
+for (const [name, width, height] of [
+  ['电脑', 1280, 720],
+  ['手机', 375, 667]
+] as const)
+  test(`013.5 · ${name}上点「删除我的数据」，直接到「删除全部数据」，焦点在上面，但没有替人按下去`, async ({
+    page
+  }) => {
+    await page.setViewportSize({ width, height });
+    const state = await chatting(page);
+    await longMemory(page);
+    await page.goto('/');
+    const erase = page.locator('.memory-inspector button', { hasText: '删除全部数据' });
+    await expect(erase).toHaveCount(1);
+    await expect(erase).not.toBeInViewport();
+    const entry = page.getByRole('button', { name: '投诉与退出' });
+    for (const how of ['mouse', 'keyboard']) {
+      await entry.click();
+      const leads = page.getByRole('dialog').getByRole('button', { name: '删除我的数据' });
+      if (how === 'mouse') await leads.click();
+      else await leads.press('Enter');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(erase).toBeInViewport({ ratio: 1 });
+      await expect(erase).toBeFocused();
+      // And it stays there, once the window that led here is gone for good.
+      await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 400)));
+      await expect(erase).toBeFocused();
+      if (how === 'keyboard') break;
+      await page.keyboard.press('Escape');
+      await expect(panel(page)).toBeVisible({ visible: width > 1000 });
+      await page.locator('.memory-inspector').evaluate(panel => panel.scrollTo(0, 0));
+    }
+    expect(state.requests.filter(request => request.includes('/deletions'))).toEqual([]);
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog')).toContainText('全部数据');
+    // Escape closes what is on top first.
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(panel(page)).toBeVisible();
+  });
+
+test('013.5 · 手机上从菜单打开「记忆与数据」，焦点进到里面；按 Esc 关上，焦点回到菜单按钮', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await chatting(page);
+  await longMemory(page);
+  await page.goto('/');
+  const menu = page.getByRole('button', { name: '会话与设置' });
+  await menu.focus();
+  await page.keyboard.press('Enter');
+  const open = page.getByRole('button', { name: '记忆与数据' });
+  await open.focus();
+  await page.keyboard.press('Enter');
+  await expect(panel(page)).toBeFocused();
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  // The next stop is inside it, not behind it.
+  await page.keyboard.press('Tab');
+  await expect(panel(page).getByRole('button', { name: '刷新记忆' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(panel(page)).toBeHidden();
+  await expect(menu).toBeFocused();
+});

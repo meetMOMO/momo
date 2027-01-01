@@ -29,6 +29,8 @@ import {
 
 export { memoryCopy };
 
+// Where the entry in the complaints panel leads (MOMO-US-013).
+export const deleteAllId = 'delete-all';
 type Key = keyof (typeof memoryCopy)['zh-CN']['names'];
 
 // Response shapes from the shared HTTP contract. The receipt also keeps who asked, for the status check.
@@ -498,7 +500,7 @@ export const MemoryPanel = memo(function MemoryPanel({
               <Download size={16} />
               {text.createExport}
             </button>
-            <button className="btn secondary forget" onClick={() => preview('all')}>
+            <button id={deleteAllId} className="btn secondary forget" onClick={() => preview('all')}>
               <Trash2 size={16} />
               {text.deleteAll}
             </button>

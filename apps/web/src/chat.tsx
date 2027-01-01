@@ -20,8 +20,8 @@ import {
   accountChannel,
   limit
 } from './chat-api';
-import { MemoryPanel, Progress, type Receipt } from './memory-panel';
-import { PendingNotice, revealCandidate } from './pending-notice';
+import { deleteAllId, MemoryPanel, Progress, type Receipt } from './memory-panel';
+import { candidateElementId, PendingNotice, revealElement } from './pending-notice';
 import { Answering, OpeningCard, useQuietMoment, type Opening } from './opening';
 import { AgentPanel, type Agent } from './agent-panel';
 import { hasModelStatus, ModelPicker, useLocalModel, type ModelSelection } from './model-picker';
@@ -1304,9 +1304,9 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
     setAsked(previous => (previous?.id === next?.id && previous?.body === next?.body ? previous : next))
   ).current;
   const [reveal, setReveal] = useState<{ id: string; at: number }>();
-  // To one entry of the memory panel: a suggestion that waits, or what a reply says it kept (MOMO-US-115).
-  const openMemory = useCallback(
-    (id: string) => {
+  // To the memory panel, or to one part of it.
+  const openPanel = useCallback(
+    (id = 'memory-inspector') => {
       if (pet) openChatPage();
       setMenuOpen(false);
       setGuide(false);
@@ -1315,6 +1315,8 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
     },
     [pet]
   );
+  // A suggestion that waits, or what a reply says it kept (MOMO-US-115).
+  const openMemory = useCallback((id: string) => openPanel(candidateElementId(id)), [openPanel]);
   const sidebar = useRef<HTMLElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const petEntry = useRef<HTMLButtonElement>(null);
@@ -1354,10 +1356,10 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
       page.lang = previous.lang;
     };
   }, [language]);
-  // The panel is mounted but hidden on narrow screens, so wait for it to open before moving to the suggestion.
+  // The panel is mounted but hidden on narrow screens, so wait for it to open before moving into it.
   useEffect(() => {
     // What was kept a moment ago shows once the panel reads its list again, a few seconds at most.
-    if (reveal) return revealCandidate(reveal.id, 240);
+    if (reveal) return revealElement(reveal.id, 240);
   }, [reveal]);
   const reloadAccount = useRef(() => {
     stopVoice();
@@ -1404,7 +1406,9 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
   }).current;
   // For the memory panel. They stay the same, so that it is not drawn again with each letter somebody types.
   const closeMemory = useRef(() => {
+    setMenuOpen(false);
     setInspectorOpen(false);
+    setReveal(undefined);
     toggle.current?.focus();
   }).current;
   const forgetSpeaker = useRef((person: string) => {
@@ -1451,10 +1455,19 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
     invalidateHistory(i => i + 1);
     bump(i => i + 1);
   }).current;
+  // A window or a notice over the menu or the panel is not outside it: closing that leads back there.
+  const over = (event: Event) => (event.target as Element).closest?.('[role$="dialog"], [data-slot="toast-region"]');
+  // Only on a phone does the panel cover the chat. Beside it, closing changes nothing.
+  useEffect(() => {
+    if (!inspectorOpen) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.isComposing && !menuOpen && !over(event)) closeMemory();
+    };
+    document.addEventListener('keydown', escape);
+    return () => document.removeEventListener('keydown', escape);
+  }, [inspectorOpen, menuOpen, closeMemory]);
   useEffect(() => {
     if (!menuOpen) return;
-    // A window or a notice over the menu is not outside it: closing that leads back to the menu.
-    const over = (event: Event) => (event.target as Element).closest?.('[role$="dialog"], [data-slot="toast-region"]');
     function closeOutside(event: Event) {
       if (!sidebar.current?.contains(event.target as Node) && !over(event)) setMenuOpen(false);
     }
@@ -1889,10 +1902,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
                     )}
                     <button
                       className="inspector-toggle"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        setInspectorOpen(value => !value);
-                      }}
+                      onClick={() => (inspectorOpen ? closeMemory() : openPanel())}
                       aria-expanded={inspectorOpen}
                       aria-controls="memory-inspector"
                     >
@@ -1966,9 +1976,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
                 }}
                 deleteData={() => {
                   setProtectionOpen(false);
-                  if (pet) openChatPage();
-                  setMenuOpen(false);
-                  setInspectorOpen(true);
+                  openPanel(deleteAllId);
                 }}
               />
             )}
@@ -2130,8 +2138,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
                     label: onboardingText(language, localChat).hint.open,
                     run: () => {
                       setMemoryHint(false);
-                      if (pet) openChatPage();
-                      setInspectorOpen(true);
+                      openPanel();
                     }
                   }}
                   close={{ label: onboardingText(language, localChat).hint.dismiss, run: () => setMemoryHint(false) }}
@@ -2142,6 +2149,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
               <aside
                 id="memory-inspector"
                 className="memory-inspector"
+                tabIndex={-1}
                 data-open={inspectorOpen || undefined}
                 aria-label={uiText(language, 'memoryData')}
               >
