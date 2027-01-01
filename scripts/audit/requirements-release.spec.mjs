@@ -7,12 +7,13 @@ import { readRequirements } from './requirements-docs.ts';
 
 // 使用仓库实际故事，检查发布所需的直接和间接前置，不改写验收证据。
 const cwd = join(root, 'requirements');
+const plan = 'plans/2026-12-25-stage-0-decisions.md';
 const documents = new Map(
-  globSync('{epics,stories}/**/*.md', { cwd })
-    .concat('owners.md')
+  globSync('{epics,stories,signoffs}/**/*.md', { cwd })
+    .concat('owners.md', plan)
     .map(path => [path.split(sep).join('/'), readFileSync(join(cwd, path), 'utf8')])
 );
-const { stories, errors } = readRequirements(documents);
+const { stories, errors, areas } = readRequirements(documents);
 assert.deepEqual(errors, []);
 const dependencies = new Map(stories.map(story => [story.id, story.dependsOn]));
 
@@ -99,4 +100,24 @@ test('七天内部试聊和本机语音实验可以独立运行，不改变文�
   assert.ok(prerequisites('MOMO-US-306').has('MOMO-US-304'));
   const identity = prerequisites('MOMO-US-307');
   assert.ok(identity.has('MOMO-US-306') && identity.has('MOMO-US-110'));
+});
+
+test('准入要签的每一项正好归一个控制域，危机、删除和准入逐项看，准入四方都签 (D-33)', () => {
+  const admission = [...prerequisites('MOMO-US-206'), 'MOMO-US-206'];
+  const wanted = stories
+    .filter(story => admission.includes(story.id))
+    .flatMap(story => story.signoff.map(number => `${story.id.slice(-3)}.${number}`));
+  assert.deepEqual(areas.flatMap(area => area.ids).sort(), wanted.sort());
+  assert.equal(areas.length, 14);
+  for (const name of ['危机识别与处置', '删除与恢复', '准入与停用'])
+    assert.equal(areas.find(area => area.name === name).look, '逐项', name);
+  assert.deepEqual(
+    areas.filter(area => area.roles.length > 1).map(area => [area.name, area.roles]),
+    [['准入与停用', ['产品负责人', '安全负责人', '隐私负责人', '技术负责人']]]
+  );
+  // The check reads the plan itself. Losing a criterion there, or the whole table, has to be noticed.
+  const without = (from, to) =>
+    readRequirements(new Map(documents).set(plan, documents.get(plan).replace(from, to))).errors.join('\n');
+  assert.match(without(') 8·10 ', ') 8 '), /项数写的是 8，实际列了 7 项/);
+  assert.match(without('### 控制域和签字人', '### 别的'), /缺少表头为/);
 });
