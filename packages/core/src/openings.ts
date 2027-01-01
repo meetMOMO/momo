@@ -95,12 +95,12 @@ export function openingRule(title: string, language: ReplyLanguage, first: boole
       first
         ? `You have just asked how “${title}” went, and this message is the answer, however short. It is not a goodbye or a new topic. Respond to that answer, in English.`
         : `You asked how “${title}” went, and the user has answered.`
-    } Unless the user says it was moved, do not speak of it as still to come. Speak as yourself, never as the user. Do not add what happened there, and do not say the user told you anything they did not.`;
+    } Do not speak of it as still to come. Only if the user says it was moved has it not happened yet, and then do not ask how it went. Speak as yourself, never as the user. Do not add what happened there, and do not say the user told you anything they did not.`;
   return `${
     first
       ? `你刚问过「${title}」怎么样，用户这句话就是回答，再短也是。不是道别，也不是换话题。先回应这个回答。`
       : `你问过「${title}」怎么样，用户已经回答过。`
-  }除非用户说改期了，不要说成还没发生。用你自己的身份说话，不要替用户补经过、感受和结果，也不要说用户讲过没讲过的事。`;
+  }不要说成还没发生。只有用户说改期了才是还没发生，那就别问结果。用你自己的身份说话，不要替用户补经过、感受和结果，也不要说用户讲过没讲过的事。`;
 }
 // A message from before the day still says “明天要面试”, and no message carries its date. Read a day later, the plan would lie
 // ahead again.

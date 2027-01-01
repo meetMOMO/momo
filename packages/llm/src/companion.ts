@@ -347,6 +347,12 @@ export function conversation(prompt: Prompt): Message[] {
     messages.push({ role: 'assistant', content: turn.reply });
   }
   said(prompt.input, prompt.asked);
+  // The reply model hardly looks at a question that stands alone before the message: “挂了” was a goodbye to it and “Great!”
+  // came out of nowhere. So the answer names its question, this once. What was said later is understood without.
+  if (prompt.asked)
+    messages.at(-1)!.content = english
+      ? `You asked me: ${prompt.asked}\nMy answer: ${prompt.input}`
+      : `你问我：${prompt.asked}\n我的回答：${prompt.input}`;
   return messages;
 }
 
