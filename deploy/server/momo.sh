@@ -170,6 +170,21 @@ backups 目录里的旧备份也占地方。打开每日备份以后，过期的
     }
   done
 }
+# The alarm may be about the disk of Docker, which need not be the one with this folder. The device, where it is mounted and
+# the gigabytes left.
+left_at() { df -Pk "$1" 2>/dev/null | awk 'NR == 2 { print $1, $NF, int($4 / 1048576) }'; }
+tell_disk() {
+  local here docker full
+  here=$(left_at .) || true
+  docker=$(left_at "$(docker info --format '{{.DockerRootDir}}' 2>/dev/null)") || true
+  if [ -z "$docker" ] || [ "${docker% *}" = "${here% *}" ]; then
+    say "磁盘剩余：${here##* } GB"
+  else
+    say "磁盘剩余：这个目录 ${here##* } GB，Docker 用的那块 ${docker##* } GB"
+  fi
+  full=$(disk)
+  [ -z "$full" ] || say "注意：$full"
+}
 
 # Is the model on this server too? Docker Compose reads the same line.
 has_models() { [ -n "$(models_service)" ]; }
@@ -713,7 +728,7 @@ status() {
   [ ! -f state/new-passwords ] || say '测试账号的新口令还在 state/new-passwords。存到别处以后删掉它'
   alerts_status "$now"
   say "试听录音：$(find samples -name '*.wav' 2>/dev/null | wc -l | tr -d ' ') 段，在 samples 目录"
-  say "磁盘剩余：$(df -h . | awk 'NR == 2 { print $4 }')"
+  tell_disk
   # From the proxy to the API, the way a visitor's request goes.
   if dc "$now" exec -T web wget -q -O /dev/null http://127.0.0.1:8080/ </dev/null 2>/dev/null &&
     dc "$now" exec -T web wget -q -O /dev/null http://api:3000/health/ready </dev/null 2>/dev/null; then
@@ -793,6 +808,12 @@ invite() {
   made=$(psql "$(saved current)" -F ' ' -c "select code,id from admin.issue_invitation(null,'服务器命令',$1,$2)" </dev/null) || fail '没有发出邀请码。'
   say "邀请码：${made% *}（只显示这一次，$1 人可用，$2 天后过期）"
   say "编号：${made#* }，作废时用 ./momo.sh uninvite"
+  # Whoever gets the code only reads that it cannot be used.
+  if [ "$(switched "$(saved current)" registration 2>/dev/null)" = f ]; then
+    say '注意：注册现在关着，这个码要等 ./momo.sh signup open 以后才能用。'
+  else
+    tell_stopped "$(saved current)"
+  fi
 }
 uninvite() {
   [ "$(psql "$(saved current)" -c "select admin.revoke_invitation(null,'服务器命令','$1')" </dev/null)" = t ] ||

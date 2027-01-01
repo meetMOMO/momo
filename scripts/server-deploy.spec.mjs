@@ -220,7 +220,7 @@ esac
   const free = (here, docker = here) =>
     it.program(
       'df',
-      `echo header\ncase $2 in */far) echo 'x 9 9 ${docker * 1024 * 1024} 9% /' ;; *) echo 'x 9 9 ${here * 1024 * 1024} 9% /' ;; esac\n`
+      `echo header\ncase $2 in */far) echo '${docker === here ? 'x' : 'y'} 9 9 ${docker * 1024 * 1024} 9% /' ;; *) echo 'x 9 9 ${here * 1024 * 1024} 9% /' ;; esac\n`
     );
   free(100);
   return { ...it, write, lines, change, changeAll, both, free, saved: name => lines(`state/${name}`)[0] };
@@ -296,6 +296,20 @@ test('402 · 镜像里记的是提交过的那一份部署文件，和清单里�
   assert.equal(status, 0, stdout);
   assert.equal(stdout.trim().split('\n').length, readdirSync(place).length);
   assert.ok(readFileSync(join(root, 'docs/first-invitations.md'), 'utf8').includes(`\n${sendFiles()}\n`));
+});
+
+test('412.10 · status 写明这个目录和 Docker 用的磁盘各剩多少，是同一块只写一次；哪一块快满了都说明怎么清', t => {
+  const { free, run } = deployed(t);
+  const told = () => run('status').stdout;
+  free(93.5);
+  assert.match(told(), /^磁盘剩余：93 GB\n(?!注意：磁盘)/m);
+  free(100, 20);
+  assert.match(told(), /^磁盘剩余：这个目录 100 GB，Docker 用的那块 20 GB\n(?!注意：磁盘)/m);
+  free(100, 4.9);
+  assert.match(
+    told(),
+    /^磁盘剩余：这个目录 100 GB，Docker 用的那块 4 GB\n注意：磁盘只剩 4 GB，至少要有 5 GB.*\n.*docker image rm/m
+  );
 });
 
 test('402、412.7 · 聊天页和后台的网址都查，证书过期写明是证书，部署以后和 status 都看得到；里面都正常也不算通过', t => {
@@ -842,6 +856,22 @@ test('206.5、404.8 · 邀请注册开着却不接受新的注册时，部署结
     told('deploy', 'v1') + told('status') + told('signup', 'status'),
     /不接受新的注册|后台没有网址，值班/
   );
+});
+
+test('404 · 发邀请码时注册关着，或者开着却不接受新的注册，当场说明，码照样有效', t => {
+  const { run, answer } = deployed(t);
+  const code = /^邀请码：AAAA-BBBB-CCCC-DDDD（只显示这一次，1 人可用，7 天后过期）\n编号：\S+，作废时用 [^\n]+\n/;
+  const said = () => {
+    const { status, output } = run('invite', '1', '7');
+    assert.equal(status, 0, output);
+    assert.match(output, code);
+    return output.replace(code, '');
+  };
+  assert.equal(said(), '注意：注册现在关着，这个码要等 ./momo.sh signup open 以后才能用。\n');
+  answer('registration', 't');
+  assert.equal(said(), '');
+  answer('missing', '- 回复还在用外部模型\n');
+  assert.equal(said(), '注意：邀请注册开着，但现在不接受新的注册，因为：\n- 回复还在用外部模型\n');
 });
 
 test('206 · 开放清单里的命令都在，照顺序运行一遍都成功；写的公开镜像和部署用的一样', async t => {
