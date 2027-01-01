@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { Download, RefreshCw, Trash2, X } from 'lucide-react';
-import { api, chatApi, RequestError } from './chat-api';
+import { api, chatApi, RequestError, unanswered } from './chat-api';
 import { deletedNames, memoryCopy } from '@meetmomo/momo-wording';
 import { useUiLanguage, type UiLanguage } from './i18n';
 import { pendingReview } from '@meetmomo/momo-contract';
@@ -150,8 +150,11 @@ export function MemoryPanel({
   }, [pendingKey, onPending]);
   useEffect(() => () => onPending?.(undefined), [onPending]);
   const [plan, setPlan] = useState<Plan>();
-  const [unreadable, setUnreadable] = useState(false);
+  const [unreadable, setUnreadable] = useState<'memoryAccess' | 'memoryBusy'>();
   const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  // The account is locked while the server works on it, so the list would only wait and fail. It is read afterwards.
+  const working = useRef(false);
   const [revision, reload] = useState(0);
   const [file, setFile] = useState<string>();
   const [exporting, setExporting] = useState<'waiting' | 'cancelled'>();
@@ -175,7 +178,7 @@ export function MemoryPanel({
         );
         // Older servers omit the candidate fields. Treat them as switched off.
         if (abort.signal.aborted) return;
-        setUnreadable(false);
+        setUnreadable(undefined);
         setSettings({
           reflection: false,
           events: false,
@@ -192,13 +195,16 @@ export function MemoryPanel({
             : undefined;
         if (!abort.signal.aborted) setVoices(summary);
       } catch (e) {
-        if (abort.signal.aborted) return;
-        setUnreadable(true);
-        // A server that is busy or restarting must not cost what is being typed in the list.
-        if (e instanceof RequestError && e.status < 500) setSettings(undefined);
+        if (abort.signal.aborted || working.current) return;
+        // A server that is busy or restarting says nothing about the login, and must not cost what is being typed in the
+        // list.
+        setUnreadable(unanswered(e) ? 'memoryBusy' : 'memoryAccess');
+        if (!unanswered(e)) setSettings(undefined);
       }
     }
-    read.current.again = () => void load();
+    read.current.again = () => {
+      if (!working.current) void load();
+    };
     void load();
     return () => abort.abort();
   }, [revision, user, speakerModel]);
@@ -211,6 +217,7 @@ export function MemoryPanel({
   }, [seen]);
   async function act(task: () => Promise<void>) {
     setBusy(true);
+    working.current = true;
     try {
       await task();
       reload(x => x + 1);
@@ -222,6 +229,7 @@ export function MemoryPanel({
       );
     } finally {
       setBusy(false);
+      working.current = false;
     }
   }
   function feature(name: 'reflection' | 'events' | 'people' | 'traits', enabled: boolean) {
@@ -261,23 +269,24 @@ export function MemoryPanel({
     });
   }
   function confirm() {
-    if (plan)
-      void act(async () => {
-        const result = await api<Receipt>('/deletions', 'POST', {
-          key: plan.key,
-          revision: plan.revision,
-          extras: plan.extras,
-          ...(plan.item ? { item: plan.item } : {})
-        });
-        // Voice bindings are local-only. Keep them in sync with the memory deletion that removed their person.
-        if (plan.key === 'all') await clearSpeakerIdentityUser(user);
-        else if (plan.key === 'people' && plan.item) await removeSpeakerIdentityPerson(user, plan.item);
-        setPlan(undefined);
-        setSettings(undefined);
-        endExport();
-        reload(x => x + 1);
-        deleted({ ...result, user }, { key: plan.key, ...(plan.item ? { item: plan.item } : {}) });
+    if (!plan) return;
+    setDeleting(true);
+    void act(async () => {
+      const result = await api<Receipt>('/deletions', 'POST', {
+        key: plan.key,
+        revision: plan.revision,
+        extras: plan.extras,
+        ...(plan.item ? { item: plan.item } : {})
       });
+      // Voice bindings are local-only. Keep them in sync with the memory deletion that removed their person.
+      if (plan.key === 'all') await clearSpeakerIdentityUser(user);
+      else if (plan.key === 'people' && plan.item) await removeSpeakerIdentityPerson(user, plan.item);
+      setPlan(undefined);
+      setSettings(undefined);
+      endExport();
+      reload(x => x + 1);
+      deleted({ ...result, user }, { key: plan.key, ...(plan.item ? { item: plan.item } : {}) });
+    }).finally(() => setDeleting(false));
   }
   // The server makes one file at a time, after what is already waiting there. The phone waits as long (MOMO-US-613).
   async function requestExport() {
@@ -342,7 +351,7 @@ export function MemoryPanel({
         </button>
       </div>
       <p>{text.description}</p>
-      {unreadable && <p role="alert">{text.errors.memoryAccess}</p>}
+      {unreadable && <p role="alert">{text.errors[unreadable]}</p>}
       {settings && (
         <fieldset disabled={busy}>
           <div className="memory-option memory-master">
@@ -541,6 +550,7 @@ export function MemoryPanel({
               ))}
             </details>
             {plan.key === 'all' && <p>{text.accountDeletionWarning}</p>}
+            {deleting && <p role="status">{text.deleting}</p>}
             <div className="memory-data-actions">
               <button className="btn secondary" onClick={() => setPlan(undefined)}>
                 {text.cancel}

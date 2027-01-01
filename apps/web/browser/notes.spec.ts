@@ -14,7 +14,9 @@ async function mock(page: Page) {
     named: undefined as any[] | undefined,
     others: undefined as boolean | undefined,
     refuse: undefined as string | undefined,
-    ...{ down: false, enabled: true },
+    ...{ down: 0, enabled: true },
+    // How often the list was read, and what its answer or that of a deletion waits for.
+    ...{ reads: 0, reading: undefined as Promise<void> | undefined, deleting: undefined as Promise<void> | undefined },
     // How many times the export is asked for before it is there, and how often it was. `lost` answers one of those.
     ...{
       ready: Infinity,
@@ -48,7 +50,11 @@ async function mock(page: Page) {
       });
     if (path === '/channels')
       return json({ user: 'synthetic-a', available: { input: false, greeting: false, speech: false } });
-    if (path === '/memory' && server.down) return json({ error: 'unavailable' }, 503);
+    if (path === '/memory' && method === 'GET') {
+      server.reads++;
+      await server.reading;
+      if (server.down) return json({ error: 'unavailable' }, server.down);
+    }
     if (path === '/exports') {
       server.exports++;
       server.gone = false;
@@ -114,6 +120,7 @@ async function mock(page: Page) {
         fragments: [{ source: 1, required: true, snippet: '记住我周末常去河边跑步' }]
       });
     if (path === '/deletions') {
+      await server.deleting;
       server.notes = server.notes.filter(note => note.id !== body.item);
       server.gone = true;
       return json({ id: 'receipt-1', proof: 'p'.repeat(32) }, 201);
@@ -300,15 +307,55 @@ test('115.7 · 记忆有一次没读到，正在改写的那条和安排的新�
   await words.fill('我周末常去公园');
   const title = page.locator('#pending-e1').getByRole('textbox', { name: '内容' });
   await title.fill('陪妈妈看牙');
-  server.down = true;
+  server.down = 503;
   const unread = panel(page).getByRole('alert');
-  await expect(unread).toContainText('无法访问记忆');
+  await expect(unread).toHaveText('暂时读不到记忆，稍后会自动再读。');
   await expect(words).toHaveValue('我周末常去公园');
   await expect(title).toHaveValue('陪妈妈看牙');
-  server.down = false;
+  server.down = 0;
   await expect(unread).toHaveCount(0);
   await expect(words).toHaveValue('我周末常去公园');
   await expect(title).toHaveValue('陪妈妈看牙');
+  // Only a clear refusal is about the login.
+  server.down = 403;
+  await expect(unread).toHaveText('无法访问记忆，请返回聊天确认登录状态。');
+});
+
+test('103.7 · 删除要等很久时写明正在删除，按钮看得出按不了；这时读不到列表不算出错', async ({ page }) => {
+  await page.clock.install();
+  const server = await mock(page);
+  server.notes = [kept('n1', '我周末常去河边跑步')];
+  await page.goto('/chat/c1');
+  await page.locator('#pending-n1').getByRole('button', { name: '忘记这条' }).click();
+  const question = page.getByRole('dialog');
+  const confirm = question.getByRole('button', { name: '确认删除' });
+  await expect(confirm).toHaveCSS('opacity', '1');
+  await expect(question.getByRole('status')).toHaveCount(0);
+  // One reading of the list is under way when the deletion starts. The server holds it up and then gives it up.
+  const read = Promise.withResolvers<void>();
+  const deleted = Promise.withResolvers<void>();
+  server.reading = read.promise;
+  server.deleting = deleted.promise;
+  const { reads } = server;
+  await page.clock.fastForward(3000);
+  await expect.poll(() => server.reads).toBe(reads + 1);
+  await confirm.click();
+  await expect(question.getByRole('status')).toHaveText('正在删除，消息很多时要多等一会儿。');
+  await expect(confirm).toBeDisabled();
+  await expect(confirm).toHaveCSS('opacity', '0.5');
+  server.down = 503;
+  const refused = page.waitForResponse(answer => answer.status() === 503);
+  read.resolve();
+  await refused;
+  await page.clock.fastForward(12_000);
+  await expect(panel(page).getByRole('alert')).toHaveCount(0);
+  expect(server.reads).toBe(reads + 1);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/deleting.png` });
+  server.down = 0;
+  deleted.resolve();
+  await expect(toast(page, '已停止使用相关数据')).toBeVisible();
+  await expect(question).toHaveCount(0);
+  await expect(page.locator('#pending-n1')).toHaveCount(0);
 });
 
 test('014.1 · 去看一眼来源会话再回来，没发出的草稿还在；手机上面板自己关上，看得到那段对话', async ({ page }) => {

@@ -34,6 +34,7 @@ export const memoryCopy = {
     progressUnavailable: '进度暂时不可用',
     errors: {
       memoryAccess: '无法访问记忆，请返回聊天确认登录状态。',
+      memoryBusy: '暂时读不到记忆，稍后会自动再读。',
       deletionRolledBack: '删除未生效，原数据保持不变。请稍后重试。',
       operationUnknown: '未能确认操作结果，请刷新核对。删除范围若已变化，请重新预览。',
       exportFailed: '导出没有完成，请稍后再点一次「创建导出」。'
@@ -87,6 +88,7 @@ export const memoryCopy = {
       `将清除 ${facts} 条事实、${turns} 轮相关对话，撤销 ${files} 个导出链接。混合消息会整条移除，已下载的文件无法收回。`,
     goesByName: '会删掉：',
     otherMessages: '其他消息提到过要忘记的内容，或者回复时用到过，也会一起删掉，别的会话里的也一样。',
+    deleting: '正在删除，消息很多时要多等一会儿。',
     reviewSnippets: (withMore: boolean) => `核对片段${withMore ? '或补选其他消息' : ''}`,
     accountDeletionWarning: '这会停用当前账号并退出所有窗口，无法撤销。',
     cancel: '取消',
@@ -150,6 +152,7 @@ export const memoryCopy = {
     progressUnavailable: 'Progress is temporarily unavailable',
     errors: {
       memoryAccess: 'Could not access memory. Return to chat and confirm that you are signed in.',
+      memoryBusy: 'Memory cannot be read right now. This page will try again by itself.',
       deletionRolledBack: 'The deletion did not take effect. The original data is unchanged. Try again later.',
       operationUnknown:
         'The operation result could not be confirmed. Refresh to check. If the deletion scope changed, preview it again.',
@@ -207,6 +210,7 @@ export const memoryCopy = {
     goesByName: 'This will be deleted:',
     otherMessages:
       'Other messages that mention what you want forgotten, or whose reply used it, are deleted too, in other conversations as well.',
+    deleting: 'Deleting. With many messages this takes a little longer.',
     reviewSnippets: (withMore: boolean) => `Review snippets${withMore ? ' or select more messages' : ''}`,
     accountDeletionWarning: 'This will deactivate the current account and sign out all windows. It cannot be undone.',
     cancel: 'Cancel',

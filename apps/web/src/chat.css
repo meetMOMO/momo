@@ -1030,6 +1030,12 @@
   box-shadow: none;
   white-space: normal;
 }
+/* Most answers come at once. Only a wait that lasts is shown. */
+.memory-data-actions .btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+  transition: opacity 0.15s 0.3s;
+}
 .memory-data-actions .secondary {
   border-color: var(--line);
   background: var(--surface);

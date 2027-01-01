@@ -73,6 +73,7 @@ export default function Memory() {
   const [plan, setPlan] = useState<DeletionPlan>();
   const [receipt, setReceipt] = useState<Receipt>();
   const [exporting, setExporting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   // Deleting everything also ends what Apple keeps, which only Apple's own sheet can allow (MOMO-US-615). Closing it
   // deletes nothing: whoever does that may have changed their mind. After it there is a way without Apple.
   const app = useApp();
@@ -143,10 +144,14 @@ export default function Memory() {
           ...(appleCode && { appleCode })
         }))
       });
-      if (key === 'all') return eraseAll(send);
-      const result = await send();
-      setPlan(undefined);
-      setReceipt(result);
+      setDeleting(true);
+      try {
+        if (key === 'all') return await eraseAll(send);
+        setReceipt(await send());
+        setPlan(undefined);
+      } finally {
+        setDeleting(false);
+      }
       await reload();
     });
   const save = () =>
@@ -166,6 +171,7 @@ export default function Memory() {
         <Deletion
           plan={plan}
           busy={busy}
+          deleting={deleting}
           preview={preview}
           cancel={() => {
             setPlan(undefined);
@@ -633,6 +639,7 @@ function Outside() {
 function Deletion({
   plan,
   busy,
+  deleting,
   preview,
   cancel,
   confirm,
@@ -640,6 +647,7 @@ function Deletion({
 }: {
   plan: DeletionPlan;
   busy: boolean;
+  deleting: boolean;
   preview: Preview;
   cancel: () => void;
   confirm: (plan: DeletionPlan, alone?: boolean) => void;
@@ -669,6 +677,7 @@ function Deletion({
         />
       ))}
       {apple && <Words kind={apple === 'ask' ? 'body' : 'danger'}>{own.apple.deletion[apple]}</Words>}
+      {deleting && <Words accessibilityLiveRegion="polite">{text.deleting}</Words>}
       <Button kind="plain" label={text.cancel} disabled={busy} onPress={cancel} />
       <Button kind="danger" label={text.confirmDeletion} busy={busy} onPress={() => confirm(plan)} />
       {apple === 'unconfirmed' && (
