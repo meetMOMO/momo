@@ -72,6 +72,12 @@ export const asksIfRemembered = (input: string) => {
   return askedZh.test(text) || askedEn.test(text);
 };
 
+// “你会记得我吗，我妈已经不记得我了” asks for comfort, with memory on or off. How to have something kept is no answer to it.
+const toBeRemembered =
+  /(?:你|momo|会|能)[^,，。.!！?？;；\n]{0,8}记(?:得|住)(?:我们?|咱们?)(?:[吗么吧不呢]|没有?)?[呀啊]?(?=[,，。.!！?？;；~～…\s]|$)|\b(?:will|would|can|could|do) you (?:(?:still|always|really|even) ){0,2}remember (?:me|us)\b(?! (?:tell|say)ing)/gi;
+export const withoutBeingRemembered = (input: string) => input.normalize('NFKC').replace(toBeRemembered, ' ');
+export const asksToBeRemembered = (input: string) => withoutBeingRemembered(input) !== input.normalize('NFKC');
+
 // The whole message asks it and names no topic (“你记住了吗”, “Did you save that?”), so it is about what was just said.
 // The answer can then be worked out from the stored facts alone, without a model. The length limit keeps matching cheap.
 const onlyAskedZh =

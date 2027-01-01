@@ -76,6 +76,24 @@ test('114 · 难过的时候问「你会记得我吗」，安慰的话不会换�
   expect(
     prepareDraft({ ...base, memoryNote: 'asked', input: '你会记得我吗，我妈已经不记得我了' }, `我会记得你。${kind}`)
   ).toBe(kind);
+  // The same with memory off, where the engine gives the other note.
+  const hurts = '她不记得你，你一定很难过。';
+  for (const input of [
+    '你会记得我吗，我妈已经不记得我了',
+    '你会一直记得我吗？我妈已经不记得我了',
+    '你以后还会记得我吗，我好怕被忘记'
+  ])
+    expect(prepareDraft({ ...base, memoryNote: 'unkept', input }, `会的，我会一直记得你。${hurts}`), input).toBe(hurts);
+  expect(
+    prepareDraft(
+      { ...base, language: 'en', memoryNote: 'unkept', input: 'Will you remember me? My mom doesn’t.' },
+      'I will remember you. That must hurt.'
+    )
+  ).toBe('That must hurt.');
+  // Somebody who does want something kept still hears how.
+  expect(
+    prepareDraft({ ...base, memoryNote: 'unkept', input: '你会记得我吗，我说的你都记好哦' }, '好，我都记住了。')
+  ).toContain('「帮我记住」');
   expect(prepareDraft({ ...base, memoryNote: 'asked', input: '你还记得我对什么过敏吗' }, '是花生吧。')).toBe(
     neverKept('zh-CN', false)
   );

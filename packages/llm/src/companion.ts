@@ -37,6 +37,7 @@ import {
   withoutInventedLife,
   withheldNote,
   withoutAllIsWell,
+  withoutBeingRemembered,
   withoutChange,
   withoutClaim,
   withoutNote,
@@ -434,10 +435,12 @@ function shapeDraft(prompt: Prompt, original: string) {
     if (truthful) return truthful;
   }
   if (memoryNote === 'sensitive') draft = withoutPromise(language, draft);
-  // “我妈不记得我的名字了” asks for nothing, so how to ask for a note is no answer to it.
+  // “我妈不记得我的名字了” and “你会记得我吗” ask for no note, so how to ask for one is no answer to them.
   if (memoryNote === 'unkept')
     draft = (
-      mentionsKeeping(prompt.input.replace(forgotten, ' ')) && !reminding(prompt.input) ? withoutClaim : withoutPromise
+      mentionsKeeping(withoutBeingRemembered(prompt.input).replace(forgotten, ' ')) && !reminding(prompt.input)
+        ? withoutClaim
+        : withoutPromise
     )(language, draft);
   if (memoryNote === 'unchanged') draft = withoutChange(language, draft);
   if (memoryNote === 'undeleted' && (unsavedSensitive(prompt.input) || mentionsKeeping(prompt.input)))

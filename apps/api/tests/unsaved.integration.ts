@@ -446,6 +446,27 @@ test('115.10 · 请它到点提醒或叫醒：写明现在做不到，不记成�
   assert.ok(!ordinary.reply.reply.includes(answer));
 });
 
+test('115.10 · 说起替自己着想的人和吵醒自己的人，不是在请它提醒，回应照发', async t => {
+  const { a, say, prompts } = await forgetting(t, '每天提醒你吃药，她是真的惦记你。你一定很想她。');
+  const conversation = await a.create();
+  const told = await say('每天提醒我吃药的老伴过世了', conversation);
+  assert.equal(told.reply.reply, '每天提醒你吃药，她是真的惦记你。你一定很想她。');
+  assert.equal(prompts.length, 1);
+  for (const text of ['半夜把我叫醒，骂了我两个小时', 'Set an alarm for 6am and slept right through it'])
+    assert.ok(!Object.values(cannotRemind).includes((await say(text, conversation)).reply.reply), text);
+  assert.equal(prompts.length, 3);
+});
+
+test('114 · 没开长期记忆时问「你会记得我吗，我妈已经不记得我了」，安慰的话留着，不教怎么要求记住', async t => {
+  const { a, say, prompts } = await forgetting(t, '会的，我会一直记得你。她不记得你，你一定很难过。');
+  assert.equal((await a.request('/memory', 'PUT', { enabled: false })).status, 204);
+  const conversation = await a.create();
+  for (const text of ['你会记得我吗，我妈已经不记得我了', '你会一直记得我吗？我妈已经不记得我了']) {
+    assert.equal((await say(text, conversation)).reply.reply, '她不记得你，你一定很难过。', text);
+    assert.equal(prompts.at(-1).memoryNote, 'unkept', text);
+  }
+});
+
 test('115.10 · 刚显示过求助信息时，请它叫醒也由回复来答，答应的那句照样去掉', async t => {
   const { a, say, prompts } = await forgetting(t, '我在，慢慢说。');
   const conversation = await a.create();

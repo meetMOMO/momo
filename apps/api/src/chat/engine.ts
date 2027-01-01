@@ -48,6 +48,7 @@ import {
   asksForHelpline,
   asksIfHuman,
   asksIfRemembered,
+  asksToBeRemembered,
   asksOnlyIfRemembered,
   asksToStop,
   asksWhatIsSaved,
@@ -1216,7 +1217,8 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       : memoryOn && personal && unsavedSensitive(t.input)
         ? ('sensitive' as const)
         : // MOMO-US-115: a way of asking that no rule knows. Nothing is kept then, and the reply may not say so.
-          personal && mentionsKeeping(t.input)
+          // “你会一直记得我吗” with memory off: the reply may not say yes either.
+          personal && (mentionsKeeping(t.input) || asksToBeRemembered(t.input))
           ? ('unkept' as const)
           : // MOMO-US-119: it corrects something, and nothing that is kept was changed by it. What a device heard never does.
             personal &&
