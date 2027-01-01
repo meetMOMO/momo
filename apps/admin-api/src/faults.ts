@@ -167,6 +167,9 @@ export type Fault = {
   item: string;
   says: string;
   since: number;
+  // When the failures that `says` names began. That is later if another region or service broke first. The database does
+  // not keep it.
+  began?: number;
   cleared: number | null;
   // How long it was gone in between, before anyone was told.
   calm: number;
@@ -190,6 +193,7 @@ export function follow(faults: Fault[], readings: Readings, now: number): Fault[
         item,
         says: reading.says,
         since: known?.since ?? Math.min(reading.since ?? now, now),
+        began: reading.since,
         cleared: null,
         calm: (known?.calm ?? 0) + (known?.cleared ? now - known.cleared : 0),
         told: known?.told ?? null,
@@ -229,7 +233,8 @@ export function faultText(faults: Fault[], origin?: string) {
   const over = faults.filter(fault => fault.cleared !== null);
   const open = faults.filter(fault => fault.cleared === null);
   const part = (title: string, lines: string[]) => (lines.length ? [title, ...lines] : []);
-  const line = (fault: Fault) => `- ${nameOf(fault.item)}：${fault.says}。从 ${from(fault)} 开始`;
+  const line = ({ item, says, since, began = since }: Fault) =>
+    `- ${nameOf(item)}：${says}。从 ${time.format(began)} 开始${began - since < minute ? '' : `，这一项最早从 ${time.format(since)} 开始`}`;
   const places = new Set(open.map(({ item }) => items[item]?.at ?? 'status'));
   const page = (place: Place, path: string) => (origin && places.has(place) ? [`后台：${origin}/admin/${path}`] : []);
   return [

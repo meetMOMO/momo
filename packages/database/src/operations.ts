@@ -155,9 +155,19 @@ export const noteClosed = (
   region: string,
   found: { step: WatchedStep; service: string; used: string[] }[]
 ) => db.execute(sql`select note_closed(${region},${JSON.stringify(found)})`);
-// Failing now, and not only once. A failure from hours ago that nobody tried again says nothing about now.
+// Failing now, and not only once. A failure from hours ago that nobody tried again says nothing about now. All regions use
+// the same model of our own, and a success in one of them clears the others. So there the failures of all count together.
 export const failingSteps = (steps: StepHealth[], now = Date.now(), windowSeconds = stepLimits.windowSeconds) =>
-  steps.filter(({ failures, at }) => failures >= brokenChecks && now - Date.parse(at) <= windowSeconds * 1000);
+  steps.filter(row => {
+    if (!row.failures) return false;
+    const together =
+      row.service === 'own'
+        ? steps.filter(({ step, service, failures }) => step === row.step && service === 'own' && failures)
+        : [row];
+    const failures = together.reduce((sum, { failures }) => sum + failures, 0);
+    const last = Math.max(...together.map(({ at }) => Date.parse(at)));
+    return failures >= brokenChecks && now - last <= windowSeconds * 1000;
+  });
 export const stepAlerts = (steps: StepHealth[], now = Date.now()) => [
   ...new Set(failingSteps(steps, now).map(({ step }) => `step_${step}`))
 ];

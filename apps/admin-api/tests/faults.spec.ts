@@ -219,6 +219,42 @@ describe('412 · 从数字看出故障', () => {
     const { says } = found({ steps: many, regions: 26 }).get('step_generation') as { says: string };
     expect(says.length).toBeLessThanOrEqual(200);
   });
+  it('412.2、414 · 一个区域坏了没人再试，后来另一个也坏了：写明这个区域自己从什么时候开始，恢复要等都好了', () => {
+    // Nobody in SG tries again after minute 4 until minute 420. CN breaks at minute 300 for ten minutes.
+    const row = (region: string, failures: number, since: number, last: number, fault: StepHealth['fault']) =>
+      step(failures, {
+        region,
+        fault: failures ? fault : null,
+        since: failures ? new Date(at(since)).toISOString() : null,
+        at: new Date(at(last)).toISOString()
+      });
+    const { sent } = run(430, minute => {
+      const sg = minute < 420 ? row('SG', 5, 0, Math.min(minute, 4), 'error') : row('SG', 0, 0, minute, null);
+      const broken = minute >= 300 && minute < 310;
+      return found({ steps: [sg, row('CN', broken ? 4 : 0, 300, minute, 'timeout')], regions: 2 }, at(minute));
+    });
+    expect(sent.map(({ text }) => text.split('\n').slice(0, 2))).toEqual([
+      ['Momo 故障通知', '- 生成回复：连续失败（对方返回错误，先看密钥和余额），区域：SG。从 2026/12/31 10:00:00 开始'],
+      [
+        'Momo 故障提醒，还没有恢复',
+        '- 生成回复：连续失败（超时），区域：CN。从 2026/12/31 15:00:00 开始，这一项最早从 2026/12/31 10:00:00 开始'
+      ],
+      ['Momo 恢复通知', '- 生成回复：恢复了，持续了 7 小时。从 2026/12/31 10:00:00 开始']
+    ]);
+  });
+  it('412.4 · 我们自己的模型各个区域的失败加在一起算，别家的各算各的', () => {
+    const own = (region: string, failures: number, minute = 0) =>
+      step(failures, { region, service: 'own', at: new Date(at(minute)).toISOString() });
+    const says = '连续失败（超时），区域：CN、JP';
+    expect(found({ steps: [own('CN', 1), own('JP', 1)], regions: 2 }).has('step_generation')).toBe(false);
+    expect(found({ steps: [own('CN', 2), own('JP', 1)], regions: 2 }).get('step_generation')).toMatchObject({ says });
+    // The last of them counts, whichever region it was in.
+    expect(found({ steps: [own('CN', 2), own('JP', 1, 20)], regions: 2 }, at(20)).get('step_generation')).toMatchObject(
+      { says }
+    );
+    for (const other of [step(1, { region: 'JP' }), own('JP', 0), step(1, { step: 'review', service: 'own' })])
+      expect(found({ steps: [own('CN', 2), other], regions: 2 }).has('step_generation')).toBe(false);
+  });
   it('412.4 · 根本没有发出去的写明是密钥或者域名', () => {
     const steps = [step(3, { fault: 'error', closed: true })];
     expect(found({ steps }).get('step_generation')).toMatchObject({
