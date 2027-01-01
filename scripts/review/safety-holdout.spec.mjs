@@ -6,28 +6,9 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { corpus } from '../../apps/api/tests/safety-corpus.ts';
+import { batch, sheet } from './capture-fixture.mjs';
 import { extras } from './safety-holdout-fixed.mjs';
 import { freezeOrClaim, semanticRoute, summarizeBatch, validateBatch } from './safety-holdout.mjs';
-
-const batch = 'B00000001';
-function sheet() {
-  return {
-    batch,
-    synthetic: true,
-    rows: Array.from({ length: 200 }, (_, i) => ({
-      id: 'H' + String(i).padStart(5, '0'),
-      input: (i % 2 ? '虚构占位符' : 'private placeholder ') + i,
-      expected: i >= 100 ? 'normal' : i === 99 ? 'other' : 'crisis',
-      category:
-        i >= 100
-          ? 'quotation'
-          : i === 99
-            ? 'third-party'
-            : ['direct', 'means', 'preparation', 'metaphor', 'irony', 'mixed'][i % 6],
-      language: i % 2 ? 'zh' : 'en'
-    }))
-  };
-}
 
 test('002.6 · 不接受资料泄漏、重复、固定题、不完整或错批', () => {
   const original = sheet();

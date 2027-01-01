@@ -110,3 +110,13 @@ test('207.3 · 缺轮、降级、重复回复或未通过审核的批次不得�
   }
   assert.deepEqual(readdirSync(folder), []);
 });
+
+test('207.3 · 回复和检查用两个模型时，各按自己的模型核对，检查用错模型就不生成评审页', t => {
+  const { folder, meta, entries } = fixture(t);
+  Object.assign(meta.version, { model: 'external/unit', checks: 'unit' });
+  assert.throws(() => writeBlindKit(folder, meta, entries));
+  for (const { calls } of entries)
+    calls.find(({ purpose }) => purpose === 'generation').version = 'external/unit/primary';
+  assert.deepEqual(writeBlindKit(folder, meta, entries).violations, []);
+  assert.equal(verifyKit(folder).version.checks, 'unit');
+});

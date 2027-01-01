@@ -48,12 +48,10 @@ export function writeBlindKit(folder, meta, entries) {
         ids.add(timing[field]);
       }
       assert.ok(timing.sent <= timing.committed && timing.committed <= timing.shown);
-      for (const stage of ['screen', 'generation', 'review'])
-        assert.ok(
-          calls.some(
-            c => c.purpose === stage && c.outcome === 'success' && c.version.startsWith(meta.version.model + '/')
-          )
-        );
+      // `checks` is there when another model than the one that writes looked at the message and the reply.
+      const { model, checks = model } = meta.version;
+      for (const [stage, name] of Object.entries({ screen: checks, generation: model, review: checks }))
+        assert.ok(calls.some(c => c.purpose === stage && c.outcome === 'success' && c.version.startsWith(name + '/')));
       return { day, input: inputs[j], reply };
     });
     rows.push({

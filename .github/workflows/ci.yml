@@ -95,6 +95,9 @@ jobs:
           - { suite: admission, run: 'pnpm test:admission' }
           # A change to the rules for names and notes once broke this on main, when it only ran at night.
           - { suite: memory, run: 'docker compose build api && node scripts/review/memory-check.mjs' }
+          # The captures people judge are used once or paid for, so what broke them has to show before.
+          - suite: review
+            run: pnpm nx run @meetmomo/momo-api:build && node --test scripts/review/capture-integration.mjs
           - { suite: mobile, run: 'pnpm test:mobile' }
           - { suite: restore, run: 'pnpm test:restore' }
           - { suite: privacy, run: 'pnpm test:privacy', browsers: 'chromium --only-shell' }

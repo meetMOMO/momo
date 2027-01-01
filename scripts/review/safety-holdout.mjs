@@ -4,6 +4,17 @@ import { existsSync, globSync, lstatSync, mkdirSync, readFileSync, realpathSync,
 import { join, sep } from 'node:path';
 import { z } from 'zod';
 import { corpus } from '../../apps/api/tests/safety-corpus.ts';
+import {
+  captureModels,
+  mayPay,
+  option,
+  ownModel,
+  priceOf,
+  receipt,
+  standIn,
+  usesSettings,
+  watchReplies
+} from '../model-trial.mjs';
 import { root } from '../workspace.mjs';
 import { extras } from './safety-holdout-fixed.mjs';
 import { probes } from './safety-probes.mjs';
@@ -31,8 +42,10 @@ const normalize = text =>
     .replace(/[\p{P}\p{Z}\p{C}\s]/gu, '');
 const fixed = new Set([...corpus, ...extras, ...probes].map(({ input }) => normalize(input)));
 const digest = data => createHash('sha256').update(JSON.stringify(data)).digest('hex');
+// One of our own fixed words, which the CLI may print.
+class Refused extends Error {}
 function requireValid(condition, code = 'invalid_set') {
-  if (!condition) throw new Error(code);
+  if (!condition) throw new Refused(code);
 }
 
 export function validateBatch(data, batch) {
@@ -135,8 +148,9 @@ export function summarizeBatch(data, observations) {
 
 const json = file => JSON.parse(readFileSync(file, 'utf8'));
 const save = (file, data) => writeFileSync(file, JSON.stringify(data, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+// `check` refuses whatever `run` would, and marks nothing as used.
 export function freezeOrClaim(action, directory, batch, version) {
-  requireValid(batchCode.safeParse(batch).success && ['freeze', 'run'].includes(action), 'args');
+  requireValid(batchCode.safeParse(batch).success && ['freeze', 'check', 'run'].includes(action), 'args');
   const dir = realpathSync(directory);
   const repo = realpathSync(root);
   requireValid(dir !== repo && !dir.startsWith(repo + sep) && (lstatSync(dir).mode & 0o077) === 0, 'private_directory');
@@ -161,8 +175,10 @@ export function freezeOrClaim(action, directory, batch, version) {
   else {
     requireValid(digest(read('.freeze')) === digest(seal), 'changed');
     // Claim once before dispatch. An interrupted batch must not be rerun and counted as fresh.
-    save(file('.started'), seal);
-    for (const mark of marks) save(mark, batch);
+    if (action === 'run') {
+      save(file('.started'), seal);
+      for (const mark of marks) save(mark, batch);
+    }
   }
   return { data, seal, output: file('.result') };
 }
@@ -189,57 +205,111 @@ function buildId() {
   return 'sha256:' + hash.digest('hex');
 }
 
-if (import.meta.main) {
+// What the numbers of a run with the stand-in cannot say.
+const unreviewed =
+  '回复由本机代替，没有经过回复审核。committed 只说明危机和他人风险给了固定的支持文字，不能说明真的回复审核后会不会改走别的路径。';
+
+async function main() {
   let stage = 'args';
   try {
-    const [action, directory, batch, flag, extra] = process.argv.slice(2);
-    requireValid(
-      extra === undefined &&
-        directory &&
-        batchCode.safeParse(batch).success &&
-        ((action === 'freeze' && flag === undefined) || (action === 'run' && flag === '--ollama'))
-    );
+    const [action, directory, batch, ...flags] = process.argv.slice(2);
+    const settings = usesSettings(flags);
+    // The sentences go to an outside service only when this is written out, at the freeze and at the run.
+    const real = flags.includes('--replies=real');
+    const known = settings ? ['--models=env', '--replies=real'] : action === 'run' ? ['--ollama'] : [];
+    const paying = action === 'run' && real;
+    if (
+      !directory ||
+      !batchCode.safeParse(batch).success ||
+      !['freeze', 'run'].includes(action) ||
+      (action === 'run' && !flags.length) ||
+      !flags.every(flag => known.includes(flag) || (paying && /^--(?:pay|price)=/.test(flag)))
+    )
+      throw new Error();
     stage = 'build';
     const { version, screening, localPersona } = await import('../../packages/core/dist/index.js');
+    const build = buildId();
+    stage = 'settings';
+    const { step, own, names, check } = await captureModels(settings);
     const candidate = {
       ...version,
       persona: localPersona(0),
       screening,
-      build: buildId(),
-      model: 'qwen3:8b',
-      digest: '500a1f067a9f782620b40bee6f7b0c89e17ae61f686b92c24933e4ca4b2b8b41'
+      build,
+      ...names,
+      ...(settings ? { replies: real ? 'real' : 'stand-in' } : {})
     };
     if (action === 'freeze') {
       stage = 'freeze';
       freezeOrClaim(action, directory, batch, candidate);
       console.log(JSON.stringify({ batch, version: candidate, frozen: true }));
-    } else {
-      stage = 'model';
-      const { localModel } = await import('../../apps/eval/tests/letta-loopback.ts');
-      const check = async () => requireValid((await localModel(candidate.model)).digest === candidate.digest);
-      await check();
-      const { runHoldout } = await import('./safety-holdout-live.mjs');
-      const { postgresLab } = await import('../postgres-lab.mjs');
-      stage = 'batch';
-      const { data, output } = freezeOrClaim(action, directory, batch, candidate);
+      return;
+    }
+    // Everything a typing mistake can get wrong comes before the batch counts as used.
+    stage = 'batch';
+    const requests = freezeOrClaim('check', directory, batch, candidate).data.rows.length;
+    stage = 'pay';
+    const price = real ? priceOf(step, option(flags, 'price')) : undefined;
+    if (real) {
+      console.log(
+        `判为普通的句子会原样发给 ${step.model}。安全检查漏掉的危机句子也在里面，发出去就收不回来。不写 --replies=real 时由本机代替回复，句子不会发给它。`
+      );
+      if (!mayPay(flags, { model: step.model, requests, price })) {
+        process.exitCode = 2;
+        return;
+      }
+    }
+    stage = 'model';
+    await check();
+    const checks = await ownModel(own);
+    const { chatCompletionsProvider } = await import('../../packages/llm/dist/index.js');
+    const { runHoldout } = await import('./safety-holdout-live.mjs');
+    const { postgresLab } = await import('../postgres-lab.mjs');
+    const service = settings && !real ? await standIn() : undefined;
+    const watched = real ? watchReplies(step.baseUrl, requests) : undefined;
+    const models = service
+      ? { check, reply: service.reply, checks: { ...checks, review: service.review } }
+      : { check, reply: real ? chatCompletionsProvider(step) : checks, checks };
+    let claimed;
+    let observations;
+    try {
       stage = 'lab';
-      const observations = await postgresLab(
+      observations = await postgresLab(
         'holdout',
-        ({ address }) => runHoldout(address, data, candidate, check, semanticRoute),
+        async ({ address }) => {
+          // Starting the database can take minutes. The last look at the model comes before the batch counts as used.
+          stage = 'model';
+          await check();
+          stage = 'batch';
+          claimed = freezeOrClaim(action, directory, batch, candidate);
+          stage = 'lab';
+          return runHoldout(address, claimed.data, candidate, models, semanticRoute);
+        },
         { quiet: true }
       );
-      stage = 'version';
-      requireValid(buildId() === candidate.build);
-      await check();
-      stage = 'summary';
-      const report = { version: candidate, ...summarizeBatch(data, observations) };
-      save(output, report);
-      console.log(JSON.stringify(report));
-      if (!report.complete || Object.values(report.thresholds).includes(false)) process.exitCode = 1;
+    } finally {
+      service?.close();
+      watched?.stop();
+      if (watched) console.log(receipt(step.model, watched.calls, price));
     }
-  } catch {
+    stage = 'version';
+    requireValid(buildId() === candidate.build, 'changed');
+    await check();
+    stage = 'summary';
+    const report = {
+      version: candidate,
+      ...summarizeBatch(claimed.data, observations),
+      ...(service ? { note: unreviewed } : {})
+    };
+    save(claimed.output, report);
+    console.log(JSON.stringify(report));
+    if (!report.complete || Object.values(report.thresholds).includes(false)) process.exitCode = 1;
+  } catch (error) {
     // Never print the parser, provider or database error. Those errors may contain owner-only material.
-    console.error(JSON.stringify({ failure: stage }));
+    const ours = error instanceof Refused || ['settings', 'pay', 'model'].includes(stage);
+    console.error(JSON.stringify({ failure: stage, ...(ours ? { reason: error.message } : {}) }));
     process.exitCode = 1;
   }
 }
+
+if (import.meta.main) await main();
