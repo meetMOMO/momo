@@ -13,7 +13,8 @@ test('011.2 · 中途按 Ctrl+C，临时数据库和里面的题目也一起删�
   const called = join(folder, 'called');
   for (const program of ['docker', 'pnpm']) {
     const file = join(folder, program);
-    writeFileSync(file, `#!/bin/sh\necho "${program} $*" >> "${called}"\necho 127.0.0.1:5432\n`);
+    // Like the real Docker, it reads what it is given. One that leaves earlier breaks the pipe on a fast machine.
+    writeFileSync(file, `#!/bin/sh\ncat > /dev/null\necho "${program} $*" >> "${called}"\necho 127.0.0.1:5432\n`);
     chmodSync(file, 0o755);
   }
   const lab = new URL('./postgres-lab.mjs', import.meta.url).href;
