@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { accessCopy } from '@meetmomo/momo-wording';
-import { Failure } from '../src/client.ts';
-import type { CallView, Line } from '../src/line.ts';
+import { Failure, type Client } from '../src/client.ts';
+import { openLine, type CallView, type Dial, type Line, type Sound } from '../src/line.ts';
 import { show } from './page.ts';
 
 // What single pages do by themselves (MOMO-US-509, 611, 612). The phone and the server are stand-ins.
@@ -289,6 +289,32 @@ test('013.2 · Momo 在说时通话页写着「AI 合成声音」，不说时没
   now = calling({ phase: 'speaking' });
   change({ phase: 'ended' });
   expect(phone.spoken).toEqual([label, label]);
+});
+
+test('013.2 · 通话里放歌时不标「AI 合成声音」，歌后面 Momo 开口才标、才念', async () => {
+  const label = ui('syntheticVoice');
+  const socket = { readyState: 1, send() {}, close() {} } as unknown as ReturnType<Dial>;
+  const sound = { start: async () => {}, wait: () => new Promise(() => {}) } as unknown as Sound;
+  const client = { server: 'https://momo.test', headers: async () => ({}) } as unknown as Client;
+  const line = openLine(client, () => socket, sound, {});
+  await line.start();
+  const tell = (...messages: object[]) => {
+    for (const message of messages) socket.onmessage!({ data: JSON.stringify(message) });
+  };
+  page = show(() => Running({ line, speech: true, again() {} }));
+  // As the server sends a song (apps/api/src/voice/call.ts): with a number that no message has.
+  const song = [
+    { type: 'speaking', message: 'song', text: '《星空》' },
+    { type: 'state', state: 'speaking' }
+  ];
+  tell({ type: 'ready', call: 'call', resumed: false }, ...song);
+  expect(texts()).toContain('《星空》');
+  expect([texts().includes(label), phone.spoken]).toEqual([false, []]);
+  tell({ type: 'quiet', message: 'song', why: 'done' }, { type: 'state', state: 'listening' });
+  tell({ type: 'speaking', message: 'one', text: '在。' }, { type: 'state', state: 'speaking', message: 'one' });
+  expect([texts().includes(label), phone.spoken]).toEqual([true, [label]]);
+  tell(...song);
+  expect(texts()).not.toContain(label);
 });
 
 test('612.8 · 断线接回后请用户再说一次的那行字，显示时读屏只念一遍，再断一次才再念', () => {

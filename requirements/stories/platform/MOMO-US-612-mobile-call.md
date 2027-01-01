@@ -21,7 +21,7 @@ signoff: [1, 4, 5, 7]
 
 「把回复念出来」在手机上只管通话，打字聊天不念。网页和手表用的是同一个开关。以前开关下面没写，会让人以为打字聊天也会念，2027-01-01 起写明了，见[文字测试](../../../apps/mobile/tests/copy.spec.ts)。
 
-Momo 在说的时候，通话页写着「AI 合成声音」，和网页朗读时一样，见 [013](../conversation/MOMO-US-013-user-protection.md)。
+Momo 在说的时候，通话页写着「AI 合成声音」，和网页朗读时一样。放歌时不写，那些歌不是合成的人声。见 [013](../conversation/MOMO-US-013-user-protection.md)。
 
 不接入系统的来电界面，Momo 不会主动打来。不含声纹。
 

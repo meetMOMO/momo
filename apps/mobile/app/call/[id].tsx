@@ -115,7 +115,7 @@ export default function Call() {
 }
 
 export function Running({ line, speech, again }: { line: Line; speech: boolean; again: () => void }) {
-  const { phase, heard, said, problem, sayAgain, ended } = useSyncExternalStore(line.subscribe, line.get);
+  const { phase, song, heard, said, problem, sayAgain, ended } = useSyncExternalStore(line.subscribe, line.get);
   const { account, staff } = useApp();
   // Talking is use too, although nobody touches the screen.
   useEffect(() => void active(), [phase]);
@@ -123,13 +123,14 @@ export function Running({ line, speech, again }: { line: Line; speech: boolean; 
   useEffect(() => {
     if (sayAgain) AccessibilityInfo.announceForAccessibility(text.sayAgain);
   }, [sayAgain]);
-  // Whose voice this is (MOMO-US-013). It is on the page each time, and read out once in a call.
+  // Whose voice this is (MOMO-US-013). It is on the page each time, and read out once in a call. A song has none.
+  const voiced = phase === 'speaking' && !song;
   const marked = useRef<Line>(undefined);
   useEffect(() => {
-    if (phase !== 'speaking' || marked.current === line) return;
+    if (!voiced || marked.current === line) return;
     marked.current = line;
     AccessibilityInfo.announceForAccessibility(ui('syntheticVoice'));
-  }, [phase, line]);
+  }, [voiced, line]);
   const explained =
     problem && (problem in voiceProblems || problem === 'lost' || problem === 'unsure')
       ? text.problems[problem as keyof typeof text.problems]
@@ -146,7 +147,7 @@ export function Running({ line, speech, again }: { line: Line; speech: boolean; 
       <Words kind="heading" accessibilityLiveRegion="polite">
         {ended ? why : text.phases[phase as keyof typeof text.phases]}
       </Words>
-      {phase === 'speaking' && <Words kind="note">{ui('syntheticVoice')}</Words>}
+      {voiced && <Words kind="note">{ui('syntheticVoice')}</Words>}
       {!speech && !ended && <Words kind="note">{text.speakerOff}</Words>}
       {heard && (
         <Words kind="note">
