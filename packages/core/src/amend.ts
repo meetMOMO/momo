@@ -498,8 +498,15 @@ export function amendment(
   });
   const found = amended(input, read, at, zone);
   if (!found) return;
-  // What is saved keeps its characters, and the new words come the way they were typed.
   const typed = input.normalize('NFKC');
+  const text = simplified(typed);
+  // “不叫陳杰，叫陳傑” says one name twice in simplified characters, so no other word of it is the new name.
+  const twice = ({ field, before }: Change) => {
+    const way = (from: number) => typed.slice(from, from + before.length);
+    return field === 'name' && way(text.indexOf(before)) !== way(text.lastIndexOf(before));
+  };
+  if ((found.kind === 'change' ? [found.change] : found.kind === 'which' ? found.changes : []).some(twice)) return;
+  // What is saved keeps its characters, and the new words come the way they were typed. A name is new as a whole.
   const written = <T extends { target: Change['target']; before: string; after?: string }>(change: T): T => {
     const item = saved.find(({ kind, id }) => kind === change.target.kind && id === change.target.id)!;
     const whole = item.kind === 'note' ? item.text : item.kind === 'event' ? item.title : (item.name ?? '');
@@ -509,6 +516,7 @@ export function amendment(
     const before = own ?? change.before;
     if (change.after === undefined) return { ...change, before };
     const after = change.after;
+    if (item.kind === 'person') return { ...change, before, after: asWritten(typed, after) };
     let [from, left] = [0, 0];
     while (from < Math.min(before.length, after.length) && change.before[from] === after[from]) from++;
     while (left < Math.min(before.length, after.length) - from && change.before.at(-1 - left) === after.at(-1 - left))

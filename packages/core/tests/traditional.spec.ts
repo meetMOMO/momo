@@ -87,5 +87,16 @@ test('110 114.6 119 · 记着的是一种写法，话里是另一种，也对得
     kind: 'change',
     change: { target: { kind: 'note', id: 'n1' }, field: 'text', before: '车停在地下二层', after: '车停在地下三层' }
   });
+  const plan = { kind: 'event', id: 'e1', title: '和小刘吃饭', date: '2026-12-30' } as const;
+  expect(amendment('不是和小劉吃飯，是和小陳吃飯', [plan], at, 'Asia/Shanghai')).toMatchObject({
+    change: { field: 'title', before: '和小刘吃饭', after: '和小陳吃饭' }
+  });
+  // A new name is the one that was typed, all of it. The same name in both writings is not mistaken for another one.
+  const jie = { kind: 'person', id: 'p2', name: '陈杰', aliases: ['我男朋友'], relation: 'partner' } as const;
+  expect(amendment('我男朋友不叫陳傑，叫陳宇', [jie], at, 'Asia/Shanghai')).toMatchObject({
+    kind: 'change',
+    change: { field: 'name', before: '陈杰', after: '陳宇' }
+  });
+  expect(amendment('我男朋友不叫陳杰，叫陳傑', [jie], at, 'Asia/Shanghai')).toBeUndefined();
   expect(forgetRequest('忘掉我女兒的名字')).toBe(forgetRequest('忘掉我女儿的名字'));
 });
