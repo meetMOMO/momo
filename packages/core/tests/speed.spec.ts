@@ -20,9 +20,11 @@ import {
   factClauses,
   fewerQuestionsNow,
   forgetRequest,
+  givesDay,
   hobbyStatements,
   hobbyWithdrawal,
   localReply,
+  mayTellDay,
   mentionsForgetting,
   mentionsKeeping,
   misstatement,
@@ -44,6 +46,7 @@ import {
   unsavedKind,
   whose,
   withoutForgetting,
+  withoutGapMarks,
   withSubject,
   withoutGaps,
   withoutInventedLife
@@ -438,3 +441,25 @@ test.each(['我 叫 ', '我叫方 ', '在 ', '我住上海 ', '明年我就要',
     }
   }
 );
+
+test('说到日子的字和系统附注重复到上限', () => {
+  for (const part of ['三', '三十', '30', '3 ', ' ', '周', '上个', '月', 'may ', '30th', 'twenty'])
+    for (const end of ['号', '天', '个', 'th', '。'])
+      inTime(() => {
+        const text = long('离', part, end, draft);
+        mayTellDay(text, true);
+        givesDay(text, '2027-01-30');
+      });
+  for (const part of [
+    '〔',
+    '〔系统附注',
+    '系统附注：',
+    '[系统附注',
+    '\n系统附注',
+    '(System note: ',
+    'System note ',
+    '【',
+    ' '
+  ])
+    for (const end of ['〕', ']', '。', '天', '\n']) inTime(() => withoutGapMarks(long('', part, end, draft)));
+});

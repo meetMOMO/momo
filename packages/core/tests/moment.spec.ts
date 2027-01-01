@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { gapMarks, nowLine, relativeDay, withoutGapMarks } from '../dist/index.js';
+import { gapMarks, givesDay, mayTellDay, nowLine, relativeDay, withoutGapMarks } from '../dist/index.js';
 
 const at = new Date('2027-01-01T16:30:00Z');
 const hour = 3600_000;
@@ -32,6 +32,46 @@ test.each([
 ])('105.8 · 安排的日期旁边写离今天多远 %s', (date, zh, en) => {
   expect(relativeDay(date, '2027-01-02', 'zh-CN')).toBe(zh);
   expect(relativeDay(date, '2027-01-02', 'en')).toBe(en);
+});
+
+test.each([
+  '离三十号还早，慢慢挑。',
+  '离 30 号还有一阵。',
+  '二十一号之前都行。',
+  '月底之前做完就来得及。',
+  '还剩四周，一件一件来。',
+  '还有两个星期呢。',
+  '下个月的事，不急。',
+  '春节前弄完就好。',
+  '周六见！',
+  'You still have four weeks.',
+  'The 30th is a Saturday.',
+  'January is long.'
+])('016.8 · 可能说到安排是哪一天的回复认得出 · %s', text => {
+  expect(mayTellDay(text, false)).toBe(true);
+});
+
+test('016.8 · 平常的话不算说到日期，今天和明天只对几天内的安排算', () => {
+  for (const text of [
+    '一起加油。',
+    '一定顺利。',
+    '周围安静吗？',
+    '它倒是一点也不急。',
+    'Sounds good.',
+    'You may rest now.'
+  ])
+    expect(mayTellDay(text, true)).toBe(false);
+  for (const text of ['今天地铁真挤。', '明天加油！', '累了一天，歇歇吧。', 'Good luck tomorrow!']) {
+    expect(mayTellDay(text, true)).toBe(true);
+    expect(mayTellDay(text, false)).toBe(false);
+  }
+});
+
+test('016.8 · 用户自己说到的日子，和安排同一天的才算', () => {
+  for (const text of ['三十号之前得洗完', '30号下午两点开始', '1月30日那天'])
+    expect(givesDay(text, '2027-01-30')).toBe(true);
+  for (const text of ['十号要交报告', '下周六要参加面试', '三号楼在哪', '周日想去爬山'])
+    expect(givesDay(text, '2027-01-30')).toBe(false);
 });
 
 test('105.8 · 隔了半天以上才标出来，标记照抄进回复时去掉', () => {

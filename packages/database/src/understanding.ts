@@ -5,12 +5,16 @@ import {
   extractionRules,
   extractionSignal,
   forgetRequest,
+  givesDay,
+  englishPreference,
   isParentTitle,
+  mayTellDay,
   mentionedPeople,
   overlaps,
   recalledPerReply,
   personLabelAllowed,
   personProfileAllowed,
+  relationCues,
   relationEn,
   relationZh,
   traitReady,
@@ -543,7 +547,8 @@ export async function dropSources(tx: Transaction, user: string, sourceNos: read
 
 // Removes a conversation's memory: every event, habit, note and fact from it or corrected by it, and whatever people
 // and traits rest on its messages. A reply elsewhere that used an event, person or trait which goes with it is
-// removed too, as a deletion preview would require. The API route and the operator's restore share it.
+// removed too, as a deletion preview would require. One that only followed such a reply stays (`carriedKeys`): nobody was
+// shown what goes, and it says nothing of the thing. The API route and the operator's restore share it.
 export async function removeConversationMemory(tx: Transaction, user: string, conversation: string) {
   const sources = (
     await tx.execute<{ source_no: number }>(
@@ -574,7 +579,8 @@ export async function removeConversationMemory(tx: Transaction, user: string, co
     await tx.execute<{
       conversation_id: string;
     }>(sql`update turns set state='removed',input=null,reply=null,removed_at=clock_timestamp(),lease_until=null,used_keys='{}',context_sources='{}'
-      where user_id=${user} and conversation_id<>${conversation} and state<>'removed' and (used_keys && ${keys}
+      where user_id=${user} and conversation_id<>${conversation} and state<>'removed' and (
+        exists(select 1 from unnest(${keys}) k where k=any(used_keys) and not k||'@'=any(used_keys))
         or ('city'=any(used_keys) and context_sources && ${numbers(cities)} and not source_no=any(${numbers(cities)}))) returning conversation_id`)
   ).rows;
   for (const id of new Set(touched.map(r => r.conversation_id)))
@@ -645,46 +651,126 @@ export async function peopleContext(
 
 // What a reply used of a plan, a person or a trait is kept with the revision it saw, `person:<id>@3`, next to the plain key
 // that deletions look for. `seen` is that mark for the thing as it is now. One that was ended is still the same thing, only
-// not to be named any more. Moved, withdrawn or forgotten, it is not in the list.
-export type UsedItem = { seen: string; names: string[]; over: boolean; dated: boolean };
+// not to be named any more. Moved, withdrawn or forgotten, it is not in the list. `tells`: whether a message and its answer
+// name it or can still say what it was: its day, who it was to the user, the color they liked.
+type Pair = { input: string; reply: string };
+export type UsedItem = { seen: string; names: string[]; over: boolean; tells: (pair: Pair, at: Date) => boolean };
 export async function usedItems(tx: Transaction, a: { events: boolean }, keys: readonly string[]) {
   const ids = [...new Set(keys.flatMap(key => /^(?:event|person|trait):([\da-f-]{36})$/.exec(key)?.[1] ?? []))];
   if (!ids.length) return new Map<string, UsedItem>();
   const wanted = sql`any(${`{${ids.join(',')}}`}::uuid[])`;
   const rows = (
-    await tx.execute<{ kind: string; id: string; revision: number; ended: boolean; names: (string | null)[] }>(
-      sql`select kind,id,revision,state='ended' as ended,array[proposal->>'title',proposal->>'name',proposal->>'value',proposal->'profile'->>'favoriteColor']
-          ||array(select jsonb_array_elements_text(coalesce(proposal->'aliases','[]'))) as names from memory_items
+    await tx.execute<{
+      kind: string;
+      id: string;
+      revision: number;
+      ended: boolean;
+      date: string | null;
+      relation: RelationType | null;
+      color: string | null;
+      names: (string | null)[];
+    }>(
+      sql`select kind,id,revision,state='ended' as ended,proposal->>'date' as date,proposal->>'relation' as relation,proposal->'profile'->>'favoriteColor' as color,
+          array[proposal->>'title',proposal->>'name',proposal->>'value']||array(select jsonb_array_elements_text(coalesce(proposal->'aliases','[]'))) as names from memory_items
           where id=${wanted} and kind in ('event','person','trait') and state in ('confirmed','ended') and proposal is not null
-        union all select 'person',id,revision,state='ended',array[name,profile->>'favoriteColor']||aliases from manual_people
+        union all select 'person',id,revision,state='ended',null,relation,profile->>'favoriteColor',array[name]||aliases from manual_people
           where id=${wanted} and state in ('confirmed','ended')`
     )
   ).rows;
   return new Map(
-    rows.map(({ kind, id, revision, ended, names }): [string, UsedItem] => [
+    rows.map(({ kind, id, revision, ended, date, relation, color, names }): [string, UsedItem] => [
       `${kind}:${id}`,
       {
         // Ending it changed nothing else about it and counted as one revision.
         seen: `${kind}:${id}@${ended ? revision - 1 : revision}`,
         names: names.filter(name => !!name) as string[],
         over: ended || (kind === 'event' && !a.events),
-        dated: kind === 'event'
+        tells: ({ input, reply }, at) =>
+          (!!date &&
+            (givesDay(input, date) || mayTellDay(reply, Math.abs(Date.parse(date) - at.getTime()) < 4 * 86400000))) ||
+          (!!relation && !!relationCues[relation]?.test(reply)) ||
+          (!!color && [color.replace(/(?<=.)色$/, ''), englishPreference(color)].some(shade => reply.includes(shade)))
       }
     ])
   );
 }
-export const namesItem = ({ names }: UsedItem, text: string) =>
+const says = (names: readonly string[], text: string) =>
   names.some(name => text.includes(name) || overlaps(name, text));
-// A reply that only follows from what was said before about such a thing. The plain key is for deletions. The revision is
-// for what the message and the reply themselves say, as they may be wrong once the thing is changed. When they say nothing
-// of it, the mark has no revision and they stay.
-const dayWord =
-  /\d *[号日天]|[今明后昨]天|周末|(?:周|星期|礼拜)[一二三四五六日天]|\b(?:today|tomorrow|days?|weekend|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b/i;
-export const carriedKeys = (items: ReadonlyMap<string, UsedItem | undefined>, text: string) =>
-  [...items].flatMap(([key, item]) => [
-    key,
-    item && (namesItem(item, text) || (item.dated && dayWord.test(text))) ? item.seen : `${key}@`
-  ]);
+export const namesItem = ({ names }: UsedItem, { input, reply }: Pair) => says(names, `${input}\n${reply}`);
+// A reply that only follows from what was said before about such a thing. The plain key lets a deletion of the thing find
+// it. `person:<id>@` sets it apart from a reply that used the thing or names it. The revision is there when the message
+// and the reply could be wrong once the thing is changed. Without one they say nothing of it and stay.
+export const carriedKeys = (items: ReadonlyMap<string, UsedItem | undefined>, pair: Pair, at: Date) =>
+  [...items].flatMap(([key, item]) => {
+    if (item && namesItem(item, pair)) return [key, item.seen];
+    return [key, `${key}@`, ...(item?.tells(pair, at) ? [item.seen] : [])];
+  });
+// Which wording of it a reply rests on. `none`: on none, it only came after one that did.
+export function restsOn(used: readonly string[], key: string) {
+  const marks = used.filter(mark => mark.startsWith(`${key}@`));
+  return marks.find(mark => mark !== `${key}@`) ?? (marks.length ? ('none' as const) : undefined);
+}
+
+// What earlier messages told of the user's plans and people, read against how these are now. `outdated`: it is not so any
+// more, because the plan got another day, or the person another name, or was ended or withdrawn. That goes for the message
+// it was learned from, which used nothing, and for those that named it while it waited to be confirmed. `right`: what the
+// message itself puts right, such as the new day of a plan, so it stays although it used the old one. `tells`: what it is
+// the source of. A plan that was withdrawn has its own rules (`withdrawnPlans`, `staleCorrections`), and one that ended did
+// take place.
+export type Told = { outdated: boolean; right: Set<string>; tells: string[] };
+export async function toldOf(tx: Transaction, rows: readonly (Pair & { source_no: number; received_at: string })[]) {
+  const result = new Map<number, Told>();
+  const oldest = rows.at(-1)?.received_at;
+  if (!oldest) return result;
+  const items = (
+    await tx.execute<{
+      kind: string;
+      id: string;
+      state: string;
+      until: string | null;
+      names: string[];
+      name: string | null;
+      relation: RelationType | null;
+      learned: number[];
+      ended_by: number[];
+    }>(sql`select * from (select m.kind,m.id,m.state,m.valid_until as until,m.proposal->>'name' as name,m.proposal->>'relation' as relation,
+        array_remove(array[m.proposal->>'title',m.proposal->>'name']||array(select jsonb_array_elements_text(coalesce(m.proposal->'aliases','[]'))),null) as names,
+        array(select m.source_no union select value::integer from jsonb_each_text(coalesce(m.proposal->'aliasSources','{}')||coalesce(m.proposal->'profileSources','{}'))) as learned,
+        case when m.state='ended' then array(select source_no from memory_sources s where s.item_id=m.id) else '{}' end as ended_by
+      from memory_items m where m.kind in ('event','person') and m.subject_id is null and m.proposal is not null
+        and m.state in ('confirmed','ended','superseded','withdrawn')) i
+      where i.learned && ${numbers(rows.map(row => row.source_no))} or i.until>=${oldest}::timestamptz`)
+  ).rows;
+  for (const { input, reply, source_no, received_at } of rows) {
+    const text = `${input}\n${reply}`;
+    const told: Told = { outdated: false, right: new Set(), tells: [] };
+    const plans = items.filter(
+      item => item.kind === 'event' && /^(?:confirmed|ended)$/.test(item.state) && item.learned.includes(source_no)
+    );
+    for (const plan of plans) told.tells.push(`event:${plan.id}`);
+    for (const { kind, id, state, until, name, relation, names, learned, ended_by } of items) {
+      const source = learned.includes(source_no);
+      const named = says(names, text);
+      const before = !!until && new Date(received_at) <= new Date(until);
+      if (kind === 'event') {
+        if (state !== 'superseded') continue;
+        // Every date a plan had is a row of its own with the same title.
+        if (plans.some(plan => plan.names[0] === names[0])) told.right.add(`event:${id}`);
+        else if (source || (before && named && mayTellDay(text, true))) told.outdated = true;
+      } else if (state === 'confirmed') {
+        // The page keeps the old name as another way to say who it is. 我姐 is right whatever her name turns out to be.
+        const called = names.some(label => text.includes(label) && relationCues[relation!]?.test(label));
+        if (source && (name ? text.includes(name) || called : named)) {
+          told.right.add(`person:${id}`);
+          told.tells.push(`person:${id}`);
+        } else if (source) told.outdated = true;
+      } else if (ended_by.includes(source_no) && !source) told.right.add(`person:${id}`);
+      else if (source || (before && named)) told.outdated = true;
+    }
+    result.set(source_no, told);
+  }
+  return result;
+}
 
 export type TraitRow = { id: string; revision: number; proposal: TraitRecord; sources: number[]; last: string };
 // Confirmed traits, newest evidence first. They apply while long-term memory is on, even after the traits

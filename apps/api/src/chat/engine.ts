@@ -33,6 +33,8 @@ import {
   staleNotes,
   carriedKeys,
   namesItem,
+  restsOn,
+  toldOf,
   usedItems,
   type UsedItem,
   outdatedTurns,
@@ -585,9 +587,11 @@ async function localHistory(
     ...(await staleCorrections(tx, t.conversation_id))
   ]);
   const old = outdatedTurns(recent.rows, outdated, t, new Date(t.message_at ?? t.received_at));
-  const used = recent.rows.flatMap(row => row.used_keys);
+  const told = await toldOf(tx, recent.rows);
+  const used = [...recent.rows.flatMap(row => row.used_keys), ...[...told.values()].flatMap(({ tells }) => tells)];
   const inUse = account.memory ? await usedItems(tx, account, used) : new Map<string, UsedItem>();
   const items = new Map<string, UsedItem | undefined>();
+  const sourced = new Map<string, UsedItem | undefined>();
   const carriers: number[] = [];
   const oldest = recent.rows.at(-1)?.received_at;
   const withdrawn = oldest ? await withdrawnPlans(tx, oldest) : [];
@@ -617,6 +621,7 @@ async function localHistory(
       pairs: [],
       times: [],
       items,
+      sourced,
       carriers,
       inputs: [],
       controlInputs: controlInputs.reverse(),
@@ -625,14 +630,19 @@ async function localHistory(
     };
   for (const { input, reply, received_at, used_keys, source_no, context_sources, cursor } of recent.rows) {
     // Events, people and traits are reread from their confirmed rows each turn. An old reply never carries one forward that
-    // was changed since, or withdrawn, and does not name one that has ended. Words that never said anything of it stay.
+    // was changed since, or withdrawn, and does not name one that has ended. Words that never said anything of it stay, and
+    // so does the message that gave it its new day.
     // While the two talk about a plan Momo asked about, what was said about that one stays (MOMO-US-308).
+    const { outdated: wrong = false, right, tells = [] } = told.get(source_no) ?? {};
     const holds = (key: string) => {
-      const item = inUse.get(key);
-      const same = !!item && used_keys.includes(item.seen) && !(item.over && namesItem(item, `${input}\n${reply}`));
-      return same || used_keys.includes(`${key}@`);
+      const [item, mark] = [inUse.get(key), restsOn(used_keys, key)];
+      if (mark === 'none' || (account.memory && right?.has(key))) return true;
+      // A plan that is over took place. Who somebody was to the user is over with the relation itself.
+      const over = item?.over && (key.startsWith('person:') || namesItem(item, { input, reply }));
+      return !!item && mark === item.seen && !over;
     };
     if (
+      wrong ||
       old.has(source_no) ||
       used_keys.some(
         key =>
@@ -672,8 +682,9 @@ async function localHistory(
     for (const key of used_keys)
       if (!/^(?:event|person|trait):/.test(key)) {
         if (!keys.includes(key as FactKey) && !key.startsWith('noted:')) keys.push(key as FactKey);
-      } else if (!key.includes('@')) items.set(key, inUse.get(key));
-    if (used_keys.some(key => items.has(key))) carriers.push(source_no);
+      } else if (!key.includes('@') && restsOn(used_keys, key) !== 'none') items.set(key, inUse.get(key));
+    for (const key of tells) if (inUse.has(key)) sourced.set(key, inUse.get(key));
+    if (tells.length || used_keys.some(key => items.has(key))) carriers.push(source_no);
     // Erasing a correction also erases indirect replies based on the corrected fact.
     if (lastCityCorrection && used_keys.includes('city'))
       for (const source of context_sources) if (!sources.includes(source)) sources.push(source);
@@ -682,8 +693,10 @@ async function localHistory(
     pairs: history.reverse(),
     // When each of them was sent, and this message.
     times: [...times.reverse(), received],
-    // The plans, people and traits those pairs rest on, and which pairs. This reply rests on them too.
+    // The plans, people and traits those pairs rest on, and which pairs. This reply rests on them too. `sourced`: the ones
+    // that were only learned from a message among them.
     items,
+    sourced,
     carriers,
     inputs: inputs.reverse(),
     controlInputs: controlInputs.reverse(),
@@ -1342,9 +1355,15 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
           memory.keys.push(`companion-color:${key}` as FactKey);
         }
         // A plain question was given no history.
-        const rested = intent.label === 'task' ? [] : [...(history?.items ?? [])];
-        const only = new Map(rested.filter(([key]) => !memory.keys.includes(key as FactKey)));
-        memory.keys.push(...(carriedKeys(only, `${t.input}\n${draft}`) as FactKey[]));
+        const rested = intent.label === 'task' ? undefined : history;
+        const pair = { input: t.input, reply: draft };
+        const sentAt = new Date(t.message_at ?? t.received_at);
+        const unused = ([key]: [string, unknown]) => !memory.keys.includes(key as FactKey);
+        const only = new Map([...(rested?.items ?? [])].filter(unused));
+        // After a message that told of a plan, only what may give its day again rests on it.
+        for (const [key, item] of [...(rested?.sourced ?? [])].filter(unused))
+          if (item && (namesItem(item, pair) || item.tells(pair, sentAt))) only.set(key, item);
+        memory.keys.push(...(carriedKeys(only, pair, sentAt) as FactKey[]));
         return {
           memory: { ...memory, carriers: intent.label === 'task' ? [] : (history?.carriers ?? []) },
           kind: 'normal',

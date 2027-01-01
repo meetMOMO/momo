@@ -1,6 +1,6 @@
 // What the model is told about time. It has no clock, so without this it makes up the day, and a message from last month
 // reads as if it was sent a minute ago.
-import { localDate } from './events.js';
+import { localDate, spokenNumber } from './events.js';
 import type { ReplyLanguage } from './language.js';
 import { knownZone } from './openings.js';
 
@@ -38,6 +38,21 @@ export function relativeDay(date: string, today: string, language: ReplyLanguage
   const near = { '-1': '昨天', 0: '今天', 1: '明天' }[days];
   return near ?? (days > 0 ? `还有 ${days} 天` : `${-days} 天前`);
 }
+
+// Words of an answer that may give the day of a plan: “离三十号还早”, “月底之前做完”, “还剩四周”. Once the plan is moved they are
+// wrong. They may be about anything, so 今天 and 明天 only count for a plan as close as that.
+const someDay =
+  /[\d一二三四五六七八九十几] ?[号日]|[\d二两三四五六七八九十几半] ?天|[\d一二两三四五六七八九十几半] ?个?(?:周(?!围)|星期|礼拜|月|年)|(?:周|星期|礼拜)[一二三四五六日天末]|[上下这本]个?(?:周|星期|礼拜|月)|月[初中底末]|年[初底末前后]|春节|过年|元旦|圣诞|国庆|五一|中秋|端午|清明|情人节|还早|快到|没几天|倒计时|来得及|来不及/;
+const someDayEnglish =
+  /\b(?:days?|weeks?|months?|years?|weekend|(?:mon|tues|wednes|thurs|fri|satur|sun)day|jan(?:uary)?|feb(?:ruary)?|march|apr(?:il)?|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|(?:in|on|by|late|early|until|this|next) may|may \d|\d{1,2}(?:st|nd|rd|th)|(?:fif|six|seven|eigh|nine?|ten|eleven|twelf|thir|four|twentie|thirtie)(?:teen)?th|first|second|third)\b/i;
+const thisDay = /[今明后昨前]天|[今明昨]晚|[今明]早|一天|\b(?:today|tonight|tomorrow|yesterday)\b/i;
+export const mayTellDay = (text: string, close: boolean) =>
+  someDay.test(text) || someDayEnglish.test(text) || (close && thisDay.test(text));
+// “三十号之前得洗完” from the user, about a plan on the 30th. Other days they speak of are their own business.
+export const givesDay = (text: string, date: string) =>
+  [...text.matchAll(/([\d一二三四五六七八九十]{1,3}) ?[号日]/g)].some(
+    ([, number]) => spokenNumber(number!) === Number(date.slice(8))
+  );
 
 // Messages that were sent half a day or more after the ones above them say so. The mark is put in front of the message
 // in the request alone. `times`: when each message of the history was sent, oldest first, and then the present one.

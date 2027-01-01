@@ -490,7 +490,9 @@ test('119.7 · 改过期的安排名称说错了，改期前的各条一起改�
     ['confirmed', '看牙', thursday],
     ['proposed', '看牙', friday]
   ]);
-  assert.ok(thursday !== sunday && (await history()).includes(first));
+  // The model is not given the day it had first. The plan was moved since, so it would be a wrong one (MOMO-US-016).
+  const given = await history();
+  assert.ok(thursday !== sunday && given.includes(other) && !given.includes(first));
 
   const corrected = await send('不是看牙，是洗牙');
   assert.match((await send('对')).reply.reply, /^改好了，「洗牙」/);

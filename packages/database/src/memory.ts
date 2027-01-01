@@ -283,12 +283,16 @@ const stillSearching = {
     /找(?!到).{0,4}房|看房|租房|\b(?:looking for|find|need) (?:a |an |the |my )?(?:new )?(?:apartment|flat|home|house|place|room)\b|\b(?:apartment|flat|home|house)[- ](?:hunt|search)/i,
   job: /找(?!到).{0,4}工作|求职|\b(?:looking for|find|need) (?:a |the )?(?:new )?job\b|\bjob[- ](?:hunt|search)/i
 };
-const holds = (key: FactKey, value: string, text: string) =>
+// 小雨 is how 王小雨 is spoken to, unless the new name ends like that too.
+const givenName = (name: string, now: readonly string[]) =>
+  /^\p{Script=Han}{3,4}$/u.test(name) && !now.some(value => value.endsWith(name.slice(-2))) ? [name.slice(-2)] : [];
+const holds = (key: FactKey, value: string, text: string, now: readonly string[]) =>
   key === 'housing' || key === 'job'
     ? stillSearching[key].test(text)
-    : [value, ...(key === 'city' ? bothNames(value) : key === 'name' ? [] : [englishPreference(value)])].some(name =>
-        text.toLowerCase().includes(name.toLowerCase())
-      );
+    : [
+        value,
+        ...(key === 'city' ? bothNames(value) : key === 'name' ? givenName(value, now) : [englishPreference(value)])
+      ].some(name => text.toLowerCase().includes(name.toLowerCase()));
 // The messages to leave out of what the model is given, newest first like the rows. Only the words of a message and of its
 // answer count: a later one carries the key of every fact the talk rests on, so that a deletion finds it, and most of
 // those say nothing about the fact.
@@ -319,7 +323,7 @@ export function outdatedTurns(
         (all ||
           gone.some(
             ({ value, until, source_no: source }) =>
-              source === source_no || (source_no < until && holds(key, value, `${input}\n${reply}`))
+              source === source_no || (source_no < until && holds(key, value, `${input}\n${reply}`, now))
           ))
       )
         left.add(source_no);
@@ -568,7 +572,9 @@ export async function buildContext(
     (latest, row) => (row.key === 'city' ? Math.max(latest, row.source_no) : latest),
     0
   );
-  for (const fact of facts) if (fact.latest && (!fact.active || fact.uncertain)) excludeFromHistory.add(fact.fact_key);
+  // Also when this message says nothing of it: an earlier one still has the former name.
+  for (const fact of facts) if (!fact.active || fact.uncertain) excludeFromHistory.add(fact.fact_key);
+  if (!enabled) for (const key of factKeys) excludeFromHistory.add(key);
   // Even an indirect follow-up can otherwise bring a superseded address back via a prior reply.
   const currentCity = facts.find(f => f.fact_key === 'city' && f.active);
   if (enabled && !currentCity) excludeFromHistory.add('city');
