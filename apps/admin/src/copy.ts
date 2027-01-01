@@ -27,12 +27,21 @@ export const complaintKinds: Record<string, string> = wording.kindNames;
 export const complaintCategories: Record<string, string> = wording.categories;
 export const feedbackCategories: Record<string, string> = feedbackCopy['zh-CN'].categories;
 
-// What the handbook says not to wait with: somebody saw another person's chat (MOMO-US-505). They may choose the kind for
-// it, or only write it. This knows a few ways to say so, and the handbook asks to read the others as well.
-const others =
-  /(?:别人|他人|其他人|别的人|别的用户|其他用户)[^，。！？\n]{0,6}(?:聊天|对话|消息|记录|记忆|内容|名字|账号)|不是我的(?:聊天|对话|消息|记录|记忆|名字|账号)|(?:someone|somebody) else|another (?:person|user)|other (?:people|users?)\b/i;
-export const mayBeLeak = ({ category, text, answered_at }: Pick<Complaint, 'category' | 'text' | 'answered_at'>) =>
-  !answered_at && category !== 'age' && (category === 'privacy' || others.test(text ?? ''));
+// What the handbook says not to wait with: somebody saw another person's chat, or theirs was seen (MOMO-US-505). This
+// knows a few ways to say so, and the handbook asks to read the others as well. Who chose the kind for privacy may only
+// have a question, so that is marked, and not in red. To chat with other people is no leak: something of theirs is.
+const zhOthers = /其他人|他人|別人|[别別]的人|(?:[别別]的|其[他它])用[户戶]|陌生人/g;
+const zhLeak =
+  /别人的[^，。！？\n]{0,6}(?:聊天|[对對][话話]|消息|[讯訊]息|[记記紀][录錄忆憶]|[内內]容|信息|[资資]料|[语語]音|[录錄]音|名字|[账賬帐帳][号號])|别人(?:聊天|[对對][话話])[记記紀][录錄]|(?<![怕让讓])别人(?:都|也)?(?:能|可以)?[看收读讀]得?到了?我的|被别人[看收]到了|[发發][给給]了别人|不(?:是|[属屬][于於])我[发發]?的(?:聊天|[对對][话話]|消息|[讯訊]息|[记記紀][录錄忆憶]|名字|[账賬帐帳][号號])/;
+const enOthers = /(?:someone|somebody) else|another (?:person|user)|other (?:people|users?)|(?:a )?strangers?/gi;
+const enLeak =
+  /\bothers(?:['’]s? (?:\w{1,15} ){0,2}| )(?:chat|message|conversation|name|memor|histor|record|account|data)|(?:chat|message|conversation|memor|record)\w{0,3} (?:of|from|by|meant for|(?:went|sent|shown) to) others\b|\bothers (?:can |could |has |have )?(?:sees?|saw|seen|reads?|got|received) my\b|(?:not|n['’]t) my (?:chat|message|conversation|name|memor|histor|record|account)/i;
+export function lookFirst({ category, text, answered_at }: Pick<Complaint, 'category' | 'text' | 'answered_at'>) {
+  if (answered_at || category === 'age') return;
+  const said = (text ?? '').replace(zhOthers, '别人').replace(enOthers, 'others');
+  if (zhLeak.test(said) || enLeak.test(said)) return 'leak';
+  return category === 'privacy' ? 'privacy' : undefined;
+}
 
 export const roles = { duty: '值班员', ops: '运维', admin: '管理员' };
 export const dispositions: Record<string, string> = {

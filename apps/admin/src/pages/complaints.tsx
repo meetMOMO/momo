@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, nowKnown, useLoad } from '../api';
-import { complaintCategories, complaintKinds, mayBeLeak, named, when } from '../copy';
+import { complaintCategories, complaintKinds, lookFirst, named, when } from '../copy';
 import type { Complaint, Me } from '../types';
 import { Ask, Loaded, Page, Table, Tag } from '../ui';
 import { keep, keepOnly, unsent } from '../unsent';
@@ -52,7 +52,7 @@ export function Complaints({ me }: { me: Me }) {
         {items => (
           <Table stack head={['截止', '账号', '类型', '说明', '答复']} empty="现在没有投诉和申诉。">
             {items.map(item => (
-              <tr key={item.id} className={item.overdue || mayBeLeak(item) ? 'urgent' : ''}>
+              <tr key={item.id} className={item.overdue || lookFirst(item) === 'leak' ? 'urgent' : ''}>
                 <td>
                   {when(item.due_at)}
                   {item.overdue && <Tag tone="bad">已过期</Tag>}
@@ -66,7 +66,8 @@ export function Complaints({ me }: { me: Me }) {
                 </td>
                 <td>
                   {named(complaintKinds, item.kind)}
-                  {mayBeLeak(item) && <Tag tone="bad">先看，可能是内容泄露</Tag>}
+                  {lookFirst(item) === 'leak' && <Tag tone="bad">先看，可能是内容泄露</Tag>}
+                  {lookFirst(item) === 'privacy' && <Tag tone="warn">隐私与数据，先看</Tag>}
                   <small>
                     {item.source === 'notice' ? '在安全提示上点的' : named(complaintCategories, item.category)}
                   </small>

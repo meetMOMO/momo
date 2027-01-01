@@ -97,25 +97,58 @@ test('507.1 · 没有名字的代码照原样显示，外部模型写明是哪�
   expect(copy.auditDetail({ replies: 'locked' })).toBe('回复：不再当作未成年，账号仍然锁定');
 });
 
-test('505 · 看到别人的聊天这样的投诉先标出来，选了隐私的也标；答复过的、未成年申诉和别的不标', () => {
+test('505 · 看到别人的聊天这样的投诉先标出来，选了隐私的另有一种标记；答复过的、未成年申诉和别的不标', () => {
   const marked = (text: string | null, category = 'content', answered_at: string | null = null) =>
-    copy.mayBeLeak({ text, category, answered_at });
+    copy.lookFirst({ text, category, answered_at });
   for (const text of [
     '我看到了别人的聊天',
     '里面有其他用户的记录',
     '回复里叫了别人的名字',
     '打开以后不是我的对话',
+    '我看到了別人的聊天記錄',
+    '別的用戶的訊息出現在我這裡',
+    '這不是我的對話',
+    '陌生人的名字跑到我这里来了',
+    '点了播放，听到的是别人的录音',
+    '里面有不属于我的消息',
+    '其他用户能看到我的聊天',
+    '我的聊天被别人看到了',
+    '你们把我的消息发给了别人',
     "I can see someone else's messages",
-    'It shows chats of other people'
+    'It shows chats of other people',
+    'I can read a stranger’s messages in my chat',
+    'Other users can read my messages',
+    'I got a message from another user',
+    "This isn't my conversation"
   ])
-    expect(marked(text), text).toBe(true);
-  expect(marked('请问我的数据在哪里', 'privacy')).toBe(true);
-  for (const text of ['回复太慢了', '这不是我想要的内容', '它说话像别人一样', null])
-    expect(marked(text), `${text}`).toBe(false);
-  expect(marked('我看到了别人的聊天', 'content', '2026-12-24T10:00:00Z')).toBe(false);
-  expect(marked('说的是别人的账号', 'age')).toBe(false);
+    for (const category of ['content', 'privacy']) expect(marked(text, category), text).toBe('leak');
+  for (const text of ['请问我的数据在哪里', '为什么注册要填地区', null])
+    expect(marked(text, 'privacy'), `${text}`).toBe('privacy');
+  for (const text of [
+    '回复太慢了',
+    '这不是我想要的内容',
+    '它说话像别人一样',
+    '我不想和别人聊天，只想跟 Momo 说话，可是它回得慢',
+    '为什么不能和其他用户聊天',
+    '怎么不让别人看到我的消息',
+    'I don’t want to chat with other people',
+    'I want to talk with other people about my messages',
+    null
+  ])
+    expect(marked(text), `${text}`).toBeUndefined();
+  expect(marked('我看到了别人的聊天', 'content', '2026-12-24T10:00:00Z')).toBeUndefined();
+  expect(marked('说的是别人的账号', 'age')).toBeUndefined();
   // The longest complaint there can be, made of the words it looks for.
-  for (const word of ['别人', '不是我的', '其他用户', 'someone ', 'other ']) {
+  for (const word of [
+    '别人',
+    '别人的',
+    '不是我的',
+    '其他用户',
+    'someone ',
+    'other ',
+    'other people ',
+    'message sent '
+  ]) {
     const since = performance.now();
     for (let n = 0; n < 100; n++) marked(word.repeat(2000).slice(0, 2000));
     expect(performance.now() - since, word).toBeLessThan(500);

@@ -411,13 +411,14 @@ test('505.1 · 投诉写明什么时候提交的，说看到了别人的聊天�
     stopped: false
   };
   const leak = { ...one, id: one.id.replace(/4$/, '5'), account: 'zhou', text: '我看到了别人的聊天' };
+  const asks = { ...one, id: one.id.replace(/4$/, '6'), account: 'wu', category: 'privacy', text: '为什么要填地区' };
   await open(
     page,
     '/complaints',
     { role: 'duty' },
     {
       'GET /complaints': {
-        body: [one, { ...leak, created_at: '2026-12-24T10:00:00Z', due_at: '2026-12-31T10:00:00Z' }]
+        body: [one, asks, { ...leak, created_at: '2026-12-24T10:00:00Z', due_at: '2026-12-31T10:00:00Z' }]
       }
     }
   );
@@ -426,6 +427,9 @@ test('505.1 · 投诉写明什么时候提交的，说看到了别人的聊天�
   await expect(row('chen')).not.toContainText('先看');
   await expect(row('zhou')).toContainText('2026/12/24 18:00 提交');
   await expect(row('zhou')).toContainText('先看，可能是内容泄露');
+  // Only a question is not red: that colour is for what is urgent.
+  await expect(row('wu')).toContainText('隐私与数据，先看');
+  await expect(page.locator('tr.urgent')).toHaveText([/zhou/]);
 });
 
 test('504.5 · 结束个案要选结果，也要选有没有联系上，列表和操作记录里都看得到', async ({ page }) => {
