@@ -40,7 +40,8 @@ const items: Record<string, Item> = {
   chat: { name: '聊天服务', over: '停了', at: 'server' },
   worker: { name: '后台任务', over: '停了', at: 'server' },
   web: { name: '网页', over: '停了', at: 'server' },
-  certificate: { name: '网页的证书', at: 'server' },
+  // A server that was off for days still shows the old one for a moment when it starts, and then gets a new one.
+  certificate: { name: '网页的证书', at: 'server', fromSeen: true },
   backup_failed: { name: '每日备份', at: 'server' },
   backup_offsite: { name: '服务器外的备份', at: 'server' },
   backup_expired: { name: '过期的备份', at: 'server' },

@@ -115,6 +115,14 @@ test('412, 504, 505 · 群里会出现的每种通知，手册都写了是什么
     .split('\n')
     .find(line => line.startsWith('> - **你自己马上做'))!;
   for (const name of own) expect(now, name).toContain(name);
+  // Before its time the page still opens and it can wait for the day. After that nobody can chat (MOMO-US-412).
+  const [, meaning, who] = rows.find(([name]) => name === '网页的证书')!;
+  expect(meaning).toContain('已经过期的，现在就打不开');
+  expect(who).toContain('已经过期的马上做');
+  const night = section('故障通知')
+    .split('\n')
+    .find(line => line.startsWith('> - **半夜也打电话给服务器管理员'))!;
+  expect(night).toContain('已经过期的网页的证书');
 });
 
 test('504 · 要找的每个人都写明是谁，值班以前存好电话，没有人接时也有下一步', () => {

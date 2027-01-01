@@ -417,6 +417,28 @@ describe('412 · 从数字看出故障', () => {
     // The database keeps lines of up to 200 characters.
     expect(typeof expired === 'object' && expired.says.length).toBeLessThan(200);
   });
+  it('412.11 · 关了几天再开，旧证书还在的那一小会儿不发；三分钟后还没换上新的才发', () => {
+    const day = 24 * 60;
+    // How many minutes after the start the group hears of it, when the new one is there after `renewed`.
+    const told = (renewed: number) => {
+      const start = 6.5 * day;
+      let faults: Fault[] = [];
+      const minutes: number[] = [];
+      for (let minute = 0; minute <= 15; minute += 0.5) {
+        const now = at(start + minute);
+        const span =
+          minute < renewed ? { from: at(0), until: at(6 * day) } : { from: now, until: now + 6 * day * 60_000 };
+        const readings = new Map([['certificate', certificateReading(span, now)]]);
+        faults = follow(faults, readings, now);
+        const news = due(faults, readings, now);
+        if (news.length) minutes.push(minute);
+        faults = answered(faults, news, true, now);
+      }
+      return minutes;
+    };
+    expect(told(1.5)).toEqual([]);
+    expect(told(60)).toEqual([3]);
+  });
   it('412.3 · 备份的三种问题分开写，没开每日备份就不管', () => {
     const now = at(0);
     const last = now / 1000 - 3600;
