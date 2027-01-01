@@ -240,14 +240,22 @@ export function readRequirements(documents: Map<string, string>, day = today()) 
 
 const generated = '> 由 `pnpm audit:requirements:update` 生成。请修改故事或史诗源文件。';
 
-function unfinishedSummary(stories: Story[]) {
-  const deferred = stories.filter(s => s.status === 'Deferred');
-  const open = stories.filter(s => s.status !== 'Done' && s.status !== 'Deferred');
-  const openIds = new Set(open.map(s => s.id));
-  const criteria = open.flatMap(s => s.criteria);
+const unfinished = (stories: Story[]) => stories.filter(s => s.status !== 'Done' && s.status !== 'Deferred');
+
+// Said by the command and not written into the page. Nearly every change moves these numbers, so two changes at the same
+// time would always collide there. The days on which the stories were edited stand in the stories, for the same reason.
+export function unfinishedCounts(stories: Story[]) {
+  const criteria = unfinished(stories).flatMap(s => s.criteria);
   const untested = criteria.filter(ac => ac.status === '⬜').length;
   const review = criteria.filter(ac => ac.status === '⚠️').length;
   const signoff = criteria.filter(ac => ac.signoff && ac.status !== '✅').length;
+  return `未完成的故事里 ⬜ 未验收 ${untested} 项 AC · ⚠️ 待复核 ${review} 项 AC · 两者中待具名签字 ${signoff} 项`;
+}
+
+function unfinishedSummary(stories: Story[]) {
+  const deferred = stories.filter(s => s.status === 'Deferred');
+  const open = unfinished(stories);
+  const openIds = new Set(open.map(s => s.id));
   const groups = Object.groupBy(open, s =>
     s.status === 'In Review' && s.criteria.every(ac => ac.status === '✅') ? 'waiting' : s.status
   );
@@ -262,7 +270,7 @@ function unfinishedSummary(stories: Story[]) {
     '',
     '## 未完成需求',
     '',
-    `共 ${open.length} 条未完成故事 · ⬜ 未验收 ${untested} 项 AC · ⚠️ 待复核 ${review} 项 AC · 两者中待具名签字 ${signoff} 项`,
+    `共 ${open.length} 条未完成故事。还有几项没验收、几项等签字，运行 \`node scripts/audit/requirements.ts\` 看。`,
     '',
     '| 阶段 | 条数 | 故事编号（括号内为尚未完成的直接前置） |',
     '| --- | --- | --- |'
@@ -297,17 +305,13 @@ export function renderViews({ stories, epics }: Pick<ReturnType<typeof readRequi
   ];
   for (const epic of epics) {
     const heading = ['', `## ${epic.id}`, '', `[${epic.title}](${epic.path})`, ''];
-    overview.push(
-      ...heading,
-      '| 故事 | 优先级 | 状态 | 通过 AC | 前置 / 阻塞 | 更新 |',
-      '| --- | --- | --- | --- | --- | --- |'
-    );
+    overview.push(...heading, '| 故事 | 优先级 | 状态 | 通过 AC | 前置 / 阻塞 |', '| --- | --- | --- | --- | --- |');
     matrix.push(...heading, '| 验收项 | 预期结果 | 验收 |', '| --- | --- | --- |');
     for (const story of stories.filter(s => s.epic === epic.id)) {
       const passed = story.criteria.filter(ac => ac.status === '✅').length;
       const deps = [...story.dependsOn, story.blockedBy].filter(Boolean).join('、') || '—';
       overview.push(
-        `| [${story.id} ${story.title}](${story.path}) | ${story.priority} | ${story.status} | ${passed}/${story.criteria.length} | ${deps} | ${story.updated} |`
+        `| [${story.id} ${story.title}](${story.path}) | ${story.priority} | ${story.status} | ${passed}/${story.criteria.length} | ${deps} |`
       );
       story.criteria.forEach((ac, i) => {
         matrix.push(
