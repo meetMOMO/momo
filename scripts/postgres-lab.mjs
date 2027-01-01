@@ -24,6 +24,9 @@ export async function postgresLab(story, run, { quiet = false } = {}) {
       stdio: quiet ? 'ignore' : 'inherit',
       env: { ...process.env, DATABASE_URL: 'postgres://momo_migrate:local-migrate@' + address + '/momo' }
     });
+    // All of this held the process up. A connection the other side closed meanwhile has to be noticed before it is used
+    // again, or the first request to a model fails.
+    await new Promise(setImmediate);
     return await run({ address, compose });
   } finally {
     compose('down', '-v', '--remove-orphans');
