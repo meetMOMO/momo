@@ -437,13 +437,8 @@ function shapeDraft(prompt: Prompt, original: string) {
   if (prompt.questions === 'none' && /[?？]/.test(draft)) {
     const statements = draft.match(/^[^?？]*(?:[。！!]|\.(?=\s|$))/u)?.[0].trim();
     if (statements && !/[?？]/.test(statements)) return statements;
-    return prompt.tone === 'gentle'
-      ? en
-        ? 'That sounds like a lot. I’m here.'
-        : '辛苦了，我在听。'
-      : en
-        ? 'That sounds nice.'
-        : '听起来挺不错的。';
+    // The same words for a loss and for good news. The tone cannot tell them apart: “我奶奶走了” counts as neutral.
+    return en ? 'I’m listening.' : '嗯，我在听。';
   }
   if (prompt.questions === 'one') {
     const first = draft.match(/^[^?？]*[?？]/u)?.[0];

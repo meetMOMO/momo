@@ -5,7 +5,7 @@ status: In Progress
 priority: Medium
 epic: MOMO-EPIC-001
 created: 2026-12-24
-updated: 2026-12-31
+updated: 2027-01-01
 tags: [persona, tone, evaluation]
 dependsOn: [MOMO-US-004]
 signoff: [6]
@@ -23,6 +23,8 @@ signoff: [6]
 - 只改默认角色的写法。用户自己填的说话风格优先，已确认的[交流习惯 107](../memory/MOMO-US-107-interaction.md) 也不变。
 - 在服务器候选版的生成模型上测，调用外部模型的费用先经负责人同意。
 - 要在七天试聊固定构建之前完成。
+
+**2027-01-01 改好一处伤人的回答。** 用户说过别问，草稿又只有一个问题时，问题会删掉，换成一句写好的话。原来语气平常时换成的是夸奖，所以「我奶奶昨天走了，别问了」得到的是一句「挺不错」。规则认不出「走了」「流产了」「被他打了」是难过的事。现在不管什么语气都只回「嗯，我在听。」，英文是 “I’m listening.”。问题前面还有别的话时，照旧留下那几句。见[测试](../../../packages/llm/tests/ollama.spec.ts)。
 
 ## 验收标准
 
