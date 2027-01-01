@@ -1,6 +1,6 @@
 import { callSign, VoiceInput, type CallState, type StopVoice } from './voice-input';
 import { ChannelsPanel, announceChange, useSpeech, tabId, type SpeechMode, type SpeechState } from './channels';
-import { api, RequestError, localChat, chatApi, chatPath, petPath, accountChannel } from './chat-api';
+import { api, keepAsking, RequestError, localChat, chatApi, chatPath, petPath, accountChannel } from './chat-api';
 import { MemoryPanel, Progress, type Receipt } from './memory-panel';
 import { PendingNotice, revealCandidate } from './pending-notice';
 import { AgentPanel, type Agent } from './agent-panel';
@@ -64,7 +64,7 @@ import './pet/pet.css';
 import { clearRest, ProtectionPanel, useRestReminder } from './protection';
 import { protectionCopy } from './protection-copy';
 import { fill, ProtectionNotice, StoppedNotice } from './protection-notice';
-import { newest } from '@meetmomo/momo-contract';
+import { accessErrors, newest } from '@meetmomo/momo-contract';
 import type {
   Conversations as Account,
   History,
@@ -1093,6 +1093,8 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
   const [revision, bump] = useState(0);
   const [historyRevision, invalidateHistory] = useState(0);
   const [error, setError] = useState<UiKey>();
+  // The account was asked for and no answer came yet.
+  const [unreachable, setUnreachable] = useState(false);
   const [receipt, setReceipt] = useState<Receipt>();
   const [audio, setAudio] = useState<SpeechMode>(false);
   const [speech, setSpeech] = useState<SpeechState>({
@@ -1327,10 +1329,12 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
   }, [menuOpen]);
   useEffect(() => {
     const controller = new AbortController();
-    let retry: number | undefined;
-    api<Account>('/conversations', 'GET', undefined, controller.signal)
+    // A server that is busy or restarting, or no network, ends nothing: neither the login nor the text nobody has sent
+    // yet.
+    keepAsking<Account>('/conversations', controller.signal, () => setUnreachable(true))
       .then(data => {
         if (controller.signal.aborted) return;
+        setUnreachable(false);
         if (accountUser.current !== undefined && accountUser.current !== data.user) {
           stopVoice();
           setAudio(false);
@@ -1361,12 +1365,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
       })
       .catch(e => {
         if (controller.signal.aborted) return;
-        // The account on the page is only being read again. A server that is busy or restarting does not end it, and
-        // must not cost the text nobody has sent yet.
-        if (accountUser.current !== undefined && !(e instanceof RequestError && e.status < 500)) {
-          retry = window.setTimeout(() => bump(i => i + 1), 4000);
-          return;
-        }
+        setUnreachable(false);
         stopVoice();
         setActiveThreads({});
         setCallThreads({});
@@ -1380,10 +1379,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
         setDrafts({});
         if (!(e instanceof RequestError && e.status === 401)) setError('accountUnavailable');
       });
-    return () => {
-      controller.abort();
-      clearTimeout(retry);
-    };
+    return () => controller.abort();
   }, [revision, stopVoice]);
   useEffect(() => {
     const bus = new BroadcastChannel(accountChannel);
@@ -1472,8 +1468,12 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
       setAccount(previous => previous && { ...previous, conversations: [made, ...previous.conversations] });
       navigate(pet ? petPath : `${chatPath}/${id}`);
       bump(i => i + 1);
-    } catch {
-      notify.failed(uiText(language, 'createConversationFailed'));
+    } catch (e) {
+      if (e instanceof RequestError && e.status === 401) refresh(401);
+      // What this login still needs shows once the account has been read again.
+      else if (e instanceof RequestError && accessErrors.some(reason => reason === e.code)) bump(i => i + 1);
+      else if (e instanceof RequestError && e.status === 429) notify.failed(accountCopy[language].limited);
+      else notify.failed(uiText(language, 'createConversationFailed'));
     } finally {
       setCreating(false);
     }
@@ -1560,14 +1560,20 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
         ...(act.call && act.call !== 'failed' ? [callSign(language, act.call)] : []),
         ...(act.player ? [uiText(language, 'syntheticVoice')] : [])
       ]
-    : [];
+    : !account && unreachable
+      ? [uiText(language, 'unreachable')]
+      : [];
   return (
     <>
       <main className="shell chat-page" data-pet={pet || undefined} data-closed={(pet && !talkOpen) || undefined}>
         {receipt && <Progress receipt={receipt} close={() => setReceipt(undefined)} />}
         {error && <p role="alert">{uiText(language, error)}</p>}
         {account === undefined ? (
-          uiText(language, 'connecting')
+          unreachable ? (
+            <p role="status">{uiText(language, 'unreachable')}</p>
+          ) : (
+            uiText(language, 'connecting')
+          )
         ) : !account ? (
           <Login
             key={String(restricted)}

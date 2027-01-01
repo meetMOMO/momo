@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { registerErrors, signupNoticeVersion, type SignupState } from '@meetmomo/momo-contract';
 import { signupCopy } from '@meetmomo/momo-wording';
-import { api, RequestError } from './chat-api';
+import { api, keepAsking, RequestError } from './chat-api';
 import { serverBuild } from './server-build';
 import type { UiLanguage } from './i18n';
 
@@ -13,7 +13,7 @@ export function useSignup() {
   useEffect(() => {
     if (!serverBuild) return;
     const controller = new AbortController();
-    api<SignupState>('/register', 'GET', undefined, controller.signal)
+    keepAsking<SignupState>('/register', controller.signal)
       .then(state => {
         if (state.open && state.notice === signupNoticeVersion) setSignup(state.anyone ? 'anyone' : 'invited');
       })
