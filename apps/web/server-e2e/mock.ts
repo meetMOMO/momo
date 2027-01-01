@@ -29,6 +29,8 @@ export async function mockServer(page: Page) {
     invitations: ['GOOD-CODE'],
     // What is done as asked, but whose answer never arrives. Each counts once.
     lost: [] as string[],
+    // What the answer to a message waits for. The message itself is in the conversation at once.
+    held: undefined as Promise<void> | undefined,
     onboarding: 'pending' as 'pending' | 'skipped' | 'done',
     conversations: [] as { id: string; created_at: string }[],
     replies: [] as Reply[],
@@ -64,7 +66,8 @@ export async function mockServer(page: Page) {
     turns: [] as Record<string, unknown>[],
     unexpected: [] as string[]
   };
-  const user = 'local:xiaoyu';
+  // Whoever logged in last.
+  let user = 'local:xiaoyu';
   const facts = () =>
     state.conversations.map(({ id }) => ({
       turn_id: 'turn-1',
@@ -99,6 +102,7 @@ export async function mockServer(page: Page) {
         if (body.register) return json({ error: 'unavailable' }, 403);
         if ((state.accounts[body.user] ?? body.password) !== body.password) return json({ error: 'unavailable' }, 401);
         state.signedIn = true;
+        user = `local:${body.user}`;
         return json(state.temporary ? { user, newPassword: true } : { user });
       }
       if (call === 'GET /notice')
@@ -144,10 +148,18 @@ export async function mockServer(page: Page) {
       if (state.temporary) {
         if (call !== 'POST /password') return json({ error: 'new_password_needed' }, 403);
         state.temporary = false;
+        state.accounts[user.replace('local:', '')] = request.postDataJSON().next;
         return lost >= 0 ? json({}) : route.fulfill({ status: 204 });
       }
-      // Any other password is changed with the current one.
-      if (call === 'POST /password' && !request.postDataJSON().current) return json({ error: 'unavailable' }, 403);
+      // Any other password is changed with the current one. The one it has already may be set again.
+      if (call === 'POST /password') {
+        const { current, next } = request.postDataJSON();
+        const name = user.replace('local:', '');
+        if (![current, next].includes(state.accounts[name] ?? current ?? ''))
+          return json({ error: 'unavailable' }, 403);
+        state.accounts[name] = next;
+        return lost >= 0 ? json({}) : route.fulfill({ status: 204 });
+      }
       // Given out once, right after a login. With the password there is always another.
       if (call === 'POST /recovery-code') {
         const body = request.postDataJSON();
@@ -211,6 +223,7 @@ export async function mockServer(page: Page) {
           kind: state.stopped === 'minor' ? 'minor' : state.stopped ? 'safe' : 'normal',
           ...state.answer
         });
+        await state.held;
         return json({ state: 'completed' }, 202);
       }
       if (/^GET \/conversations\/[^/]+\/events$/.test(call))
@@ -271,12 +284,23 @@ export async function mockServer(page: Page) {
         });
       if (call === 'GET /complaints') return json(state.complaints);
       if (call === 'POST /complaints') {
-        state.filed.push(request.postDataJSON());
-        return json({ id: '40000000-0000-4000-8000-000000000001', due_at: '2026-12-28T02:00:00Z', days: 3 }, 201);
+        const body = request.postDataJSON();
+        const receipt = { id: '40000000-0000-4000-8000-000000000001', due_at: '2026-12-28T02:00:00Z' };
+        state.filed.push(body);
+        state.complaints.push({
+          ...body,
+          ...receipt,
+          source: 'form',
+          state: 'received',
+          created_at: '2026-12-25T02:00:00Z',
+          answer: null,
+          answered_at: null
+        });
+        return json({ ...receipt, days: 3 }, 201);
       }
       if (call === 'POST /deletions/preview')
         return json({
-          key: 'all',
+          key: request.postDataJSON().key,
           items: [],
           cutoff: 1,
           revision: 'r1',
@@ -287,7 +311,8 @@ export async function mockServer(page: Page) {
           files: 0
         });
       if (call === 'POST /deletions') {
-        state.signedIn = false;
+        // Only without all of their data is the account gone.
+        if (request.postDataJSON().key === 'all') state.signedIn = false;
         return json({ id: '20000000-0000-4000-8000-000000000001', proof: '30000000-0000-4000-8000-000000000001' }, 201);
       }
       return unknown();

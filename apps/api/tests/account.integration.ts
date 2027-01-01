@@ -218,6 +218,29 @@ test('修改口令使其他登录立即失效、订阅中断，旧口令不能�
   assert.equal((await request('/conversations', 'GET', undefined, a)).status, 200);
 });
 
+test('509 · 改口令其实成了，只是答复丢了：同样的内容再来一次也成；换一个新口令要用现在的口令，猜不出来照样拒绝', async t => {
+  const { request, session, login, name, query } = await local(t);
+  const user = name();
+  const [first, second, third] = [randomUUID(), randomUUID(), randomUUID()];
+  const a = await session(user, first, true);
+  const change = async (current: string, next: string) =>
+    (await request('/password', 'POST', { current, next }, a)).status;
+  assert.equal(await change(first, second), 204);
+  const b = await session(user, second);
+  // Again, as if nobody had heard of it. The other logins end again as well, which is what the page says.
+  assert.equal(await change(first, second), 204);
+  assert.equal((await request('/conversations', 'GET', undefined, b)).status, 401);
+  assert.equal((await request('/conversations', 'GET', undefined, a)).status, 200);
+  assert.equal((await login(user, second)).status, 200);
+  // The one from before opens nothing any more, neither alone nor for another one.
+  assert.equal(await change(first, third), 403);
+  assert.equal(await change(randomUUID(), randomUUID()), 403);
+  assert.equal((await login(user, first)).status, 401);
+  assert.equal(await change(second, third), 204);
+  assert.equal((await login(user, third)).status, 200);
+  assert.equal((await query(user, sql`select version from local_credentials`))[0].version, 3);
+});
+
 test('口令修改与登录同时发生：账号锁保证修改后不会再有旧口令开出的会话', async t => {
   const { request, session, login, name, query } = await local(t);
   const user = name();

@@ -399,7 +399,8 @@ export async function screenInput(
     const checker = `${tracked}/screen`;
     const reserved = await authorized(engine.db, s, async (tx, a) => {
       // A restart during a check leaves its attempt open, and the same message could never be sent again. Past the time
-      // a check may take, nobody is waiting for it. One by an outside service stays open, because it may be charged.
+      // a check may take, nobody is waiting for it. One by an outside service stays open, because it may be charged. The
+      // page keeps the number of a refused message for 20 s, which has to be longer than this (apps/web/src/chat.tsx).
       if (!provider.external) {
         const abandoned = new Date(engine.clock().getTime() - engine.screenTimeoutMs - 5000);
         await tx.execute(sql`update call_attempts set outcome='cancelled',amount=estimate

@@ -93,7 +93,7 @@ async function setup(t: TestContext, url: string) {
   return { db, engine, prompts, account };
 }
 
-test('D-23 · 页面先知道录音发给谁；只发出这段录音，拿回文字，记一次调用，不产生消息', async t => {
+test('D-23 · 接口说得出录音发给谁；只发出这段录音，拿回文字，记一次调用，不产生消息', async t => {
   const outside = await service(t);
   const { account } = await setup(t, outside.url);
   const chat = await account();

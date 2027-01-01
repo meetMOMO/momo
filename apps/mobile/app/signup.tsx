@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { forgetVouched, platform, signUp, signUpWithApple, useApp } from '../src/app.ts';
 import { askApple } from '../src/apple.ts';
 import type { Failure } from '../src/client.ts';
-import { agreement, failed, own, signup } from '../src/text.ts';
+import { agreement, failed, noticeFor, own, signup } from '../src/text.ts';
 import { Button, Card, Field, Page, Toggle, useWork, Words } from '../src/ui.tsx';
 
 // Apple's word is good for ten minutes with the server. Asked again before that, so that reading slowly costs nothing.
@@ -18,7 +18,7 @@ const dated = (text: string) => {
 // for either way (MOMO-US-404).
 export default function Signup() {
   const router = useRouter();
-  const { signup: state, vouched } = useApp();
+  const { signup: state, staff, vouched } = useApp();
   // Whoever came with Apple stays with Apple, also while the login is being opened and the statement is let go.
   const [apple] = useState(!!vouched);
   const [invited] = useState(!state?.anyone);
@@ -142,6 +142,8 @@ export default function Signup() {
       )}
       <Card>
         <Words kind="heading">{agreement.title}</Words>
+        {/* How things stand now. The chat says it too, but that opens only after they have agreed (MOMO-US-503). */}
+        <Words>{noticeFor(staff)}</Words>
         {agreement.lines.map(line => (
           <Words key={line}>{line}</Words>
         ))}
