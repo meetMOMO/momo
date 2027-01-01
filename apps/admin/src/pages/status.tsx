@@ -49,14 +49,14 @@ export function StatusPage({ me }: { me: Me }) {
             <h2>发给值班群的故障通知</h2>
             {notices?.paused_until && <p>暂停到 {when(notices.paused_until)}，到时间自己恢复。</p>}
             {notices ? (
-              <Table head={['故障', '开始', '通知']} empty="没有故障。">
+              <Table stack head={['故障', '开始', '通知']} empty="没有故障。">
                 {notices.faults.map(({ item, name, says, since, cleared_at, state }) => (
                   <tr key={item}>
                     <td className="text">
                       {name}
                       <small>{cleared_at ? `${when(cleared_at)} 恢复` : says}</small>
                     </td>
-                    <td>{when(since)}</td>
+                    <td>{when(since)} 起</td>
                     <td>
                       {state === 'undelivered' ? (
                         <Tag tone="bad">{named(noticeStates, state)}</Tag>
@@ -71,7 +71,7 @@ export function StatusPage({ me }: { me: Me }) {
               <p>没有填值班群的地址，不会发。</p>
             )}
             <h2>通道</h2>
-            <Table head={['通道', '状态', '']} empty="">
+            <Table stack head={['通道', '状态', '']} empty="">
               {(['replies', 'speech', 'text'] as const).map(channel => {
                 const incident = incidents.find(item => item.channel === channel);
                 return (
@@ -120,7 +120,7 @@ export function StatusPage({ me }: { me: Me }) {
               </dd>
               <dt>失败的任务</dt>
               <dd>{count(queue.failed)}</dd>
-              <dt>等人处理的危机个案</dt>
+              <dt>过了 1 分钟还没有人认领的危机个案</dt>
               <dd>{count(queue.escalations)}</dd>
               <dt>结果不明的外部调用</dt>
               <dd>
@@ -157,13 +157,13 @@ export function StatusPage({ me }: { me: Me }) {
               </dd>
             </dl>
             <h2>失败的任务和等着做的备份清理</h2>
-            <Table head={['时间', '任务', '状态', '次数', '原因', '']} empty="没有。">
+            <Table stack head={['时间', '任务', '状态', '次数', '原因', '']} empty="没有。">
               {jobs.map(job => (
                 <tr key={job.id}>
                   <td>{when(job.at)}</td>
                   <td>{named(jobNames, job.operation)}</td>
                   <td>{named(jobStates, job.state)}</td>
-                  <td>{count(job.attempts)}</td>
+                  <td>{count(job.attempts)} 次</td>
                   <td className="text">
                     <code>{job.error ?? '—'}</code>
                   </td>

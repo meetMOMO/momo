@@ -960,6 +960,33 @@ test('013.6 · 停止回复后说明一直在，聊天、输入和其他入口�
   await expect(panel.locator('option[value="age"]')).toHaveCount(0);
 });
 
+test('002、611.4 · 求助提示里的电话点一下就能拨，重新打开也一样；普通回复里的号码还是文字', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const state = await mockServer(page);
+  state.onboarding = 'done';
+  state.conversations.push({ id: '00000000-0000-4000-8000-000000000001', created_at: '2026-12-22T02:00:00Z' });
+  const help = '有眼前的危险时，请立即拨打 110 或 120，也可以拨打 12356（2026-12-24 核对过）。';
+  const kinds = ['normal', 'crisis', 'safe', 'fault'] as const;
+  kinds.forEach((kind, n) =>
+    state.replies.push({
+      reply_id: `10000000-0000-4000-8000-00000000000${n}`,
+      client_message_id: `20000000-0000-4000-8000-00000000000${n}`,
+      input: '你好',
+      reply: help,
+      kind
+    } as (typeof state.replies)[number])
+  );
+  await signIn(page);
+  for (const kind of kinds) {
+    const reply = page.locator(`[data-reply-kind="${kind}"] .reply-row p`);
+    await expect(reply).toHaveText(help);
+    const numbers = reply.getByRole('link');
+    await expect(numbers).toHaveText(kind === 'normal' ? [] : ['110', '120', '12356']);
+    if (kind !== 'normal') await expect(numbers.last()).toHaveAttribute('href', 'tel:12356');
+  }
+  await clean(page, 'numbers to call');
+});
+
 for (const reason of ['suspended', 'paused'] as const)
   test(`510.5 · ${reason === 'paused' ? '服务暂停回复' : '账号停用'}时，页面写明还能做什么，历史、投诉和删除入口都在`, async ({
     page

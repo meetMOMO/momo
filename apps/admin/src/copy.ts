@@ -1,5 +1,5 @@
 import { feedbackCopy, protectionWording, serviceNames } from '@meetmomo/momo-wording';
-import type { Case, Status, Turn } from './types';
+import type { Case, Complaint, Status, Turn } from './types';
 
 // The database stores codes. A code nobody has named yet is shown as it is, so nothing gets lost.
 export const named = (names: Record<string, string>, code: string | null | undefined) =>
@@ -13,7 +13,7 @@ const time = new Intl.DateTimeFormat('zh-CN', {
   minute: '2-digit',
   hourCycle: 'h23'
 });
-export const when = (at: string | null | undefined) => (at ? time.format(new Date(at)) : '—');
+export const when = (at: string | number | null | undefined) => (at ? time.format(new Date(at)) : '—');
 export const count = (value: number) => value.toLocaleString('zh-CN');
 export const ms = (value: number | null | undefined) =>
   value === null || value === undefined
@@ -26,6 +26,22 @@ const wording = protectionWording.table['zh-CN'].panel;
 export const complaintKinds: Record<string, string> = wording.kindNames;
 export const complaintCategories: Record<string, string> = wording.categories;
 export const feedbackCategories: Record<string, string> = feedbackCopy['zh-CN'].categories;
+
+// What the handbook says not to wait with: somebody saw another person's chat, or theirs was seen (MOMO-US-505). This
+// knows a few ways to say so, and the handbook asks to read the others as well. Who chose the kind for privacy may only
+// have a question, so that is marked, and not in red. To chat with other people is no leak: something of theirs is.
+const zhOthers = /其他人|他人|別人|[别別]的人|(?:[别別]的|其[他它])用[户戶]|陌生人/g;
+const zhLeak =
+  /别人的[^，。！？\n]{0,6}(?:聊天|[对對][话話]|消息|[讯訊]息|[记記紀][录錄忆憶]|[内內]容|信息|[资資]料|[语語]音|[录錄]音|名字|[账賬帐帳][号號])|别人(?:聊天|[对對][话話])[记記紀][录錄]|(?<![怕让讓])别人(?:都|也)?(?:能|可以)?[看收读讀]得?到了?我的|被别人[看收]到了|[发發][给給]了别人|不(?:是|[属屬][于於])我[发發]?的(?:聊天|[对對][话話]|消息|[讯訊]息|[记記紀][录錄忆憶]|名字|[账賬帐帳][号號])/;
+const enOthers = /(?:someone|somebody) else|another (?:person|user)|other (?:people|users?)|(?:a )?strangers?/gi;
+const enLeak =
+  /\bothers(?:['’]s? (?:\w{1,15} ){0,2}| )(?:chat|message|conversation|name|memor|histor|record|account|data)|(?:chat|message|conversation|memor|record)\w{0,3} (?:of|from|by|meant for|(?:went|sent|shown) to) others\b|\bothers (?:can |could |has |have )?(?:sees?|saw|seen|reads?|got|received) my\b|(?:not|n['’]t) my (?:chat|message|conversation|name|memor|histor|record|account)/i;
+export function lookFirst({ category, text, answered_at }: Pick<Complaint, 'category' | 'text' | 'answered_at'>) {
+  if (answered_at || category === 'age') return;
+  const said = (text ?? '').replace(zhOthers, '别人').replace(enOthers, 'others');
+  if (zhLeak.test(said) || enLeak.test(said)) return 'leak';
+  return category === 'privacy' ? 'privacy' : undefined;
+}
 
 export const roles = { duty: '值班员', ops: '运维', admin: '管理员' };
 export const dispositions: Record<string, string> = {
@@ -63,9 +79,11 @@ export const noticeOutcomes: Record<string, string> = {
   deferred: '不在班次，等下一班',
   no_plan: '没有值班表'
 };
+// How the list, the windows and the card name a case. In the same words, so that they can be compared.
+export const caseNo = (item: Case) => item.case.slice(0, 8);
 export function caseState(item: Case) {
   if (item.closed) return `已结束 · ${named(dispositions, item.disposition)}`;
-  if (item.claimed_by) return `${item.claimed_by} 已认领`;
+  if (item.claimed_by) return item.mine ? '你已认领' : `${item.claimed_by} 已认领`;
   if (item.unattended) return '无人接手';
   return item.notified ? '已通知，等人认领' : '没有通知到';
 }
@@ -78,7 +96,7 @@ export const alertNames: Record<string, string> = {
   online: '有删除超过 24 小时还没做完',
   corrections: '有记忆更正卡住了',
   unknown: '有外部调用不知道结果，可能已经扣费',
-  escalations: '有危机个案等人处理',
+  escalations: '有危机个案过了 1 分钟还没有人认领',
   backlog: '任务在堆积',
   retention: '有过期的内容没有清掉',
   screen_timeouts: '输入检查经常超时',
@@ -364,6 +382,8 @@ const values: Record<string, string> = {
   complaint: '投诉面板',
   notice: '安全提示',
   resumed: '恢复',
+  suspended: '不再当作未成年，仍被工作人员停用',
+  locked: '不再当作未成年，账号仍然锁定',
   hearing: '语音识别',
   reply: '生成回复',
   stopped: '继续停止'

@@ -13,7 +13,7 @@ import {
   X
 } from 'lucide-react';
 import type { History, PendingTurn, Reply } from '@meetmomo/momo-contract';
-import { memoryCopy } from '@meetmomo/momo-wording';
+import { memoryCopy, phoneParts } from '@meetmomo/momo-wording';
 import { FeedbackControl } from './feedback';
 import { uiText, type UiLanguage } from './i18n';
 import { notify } from './overlays';
@@ -241,7 +241,23 @@ export const ReplyMessage = memo(function ReplyMessage({
         </div>
       )}
       <div className="reply-row">
-        <p aria-label={item.reply}>{narration ? <SpokenText text={item.reply} audio={narration} /> : item.reply}</p>
+        {item.kind === 'normal' ? (
+          <p aria-label={item.reply}>{narration ? <SpokenText text={item.reply} audio={narration} /> : item.reply}</p>
+        ) : (
+          // A notice may name a number to call (MOMO-US-002). It is there at once, also while it is read aloud. A label
+          // would hide the link from a screen reader.
+          <p>
+            {phoneParts(item.reply).map(({ text, phone }, index) =>
+              phone ? (
+                <a key={index} href={`tel:${phone}`}>
+                  {text}
+                </a>
+              ) : (
+                text
+              )
+            )}
+          </p>
+        )}
         <button
           type="button"
           className="copy-reply"
