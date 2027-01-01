@@ -41,7 +41,7 @@ assert.ok(
 );
 assertCases();
 const screen = [screening.classifier, screening.keywords, screening.routes].join('/');
-assert.equal(screen, 'semantic-5/keyword-6/route-2');
+assert.equal(screen, 'semantic-5/keyword-7/route-2');
 const { step, own, names, check } = await captureModels(settings);
 await check();
 // One reply for each message, and never sent again.
