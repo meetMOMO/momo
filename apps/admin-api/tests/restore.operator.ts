@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import {
   asUser,
   checkRegister,
@@ -113,36 +112,44 @@ test('103.2、404.7、501.8、502.7、505.4、508.4、509.4、510.4 · 恢复旧
       from said returning h.seq,h.digest,entry)
     insert into recovery.journal(seq,record,digest) select seq,entry,digest from next`);
   await live.execute(sql`select admin.set_switch('debug',false)`);
-  const head = (await live.execute<any>(sql`select seq::int,digest from recovery.head`)).rows[0];
+  const headOf = async (db: typeof live) =>
+    (await db.execute<any>(sql`select seq::int,digest from recovery.head`)).rows[0];
   const written = async (db: typeof live) =>
     (await db.execute<Entry>(sql`select seq::int,digest,record from recovery.journal order by seq`)).rows;
   const words = /橙色|孔雀绿|小周|13900000000|小林|13800000000/;
   const said = (entries: Entry[]) => entries.filter(({ record }) => words.test(record)).length;
-  // Only the one from before says it. The migration takes the word out, and the register still holds together, also with
-  // the head that was noted elsewhere. Every other change to it is found as before.
-  const older = await written(live);
+  // Only the one from before says it. 0040 takes the word out and leaves the digest, so the copy that was noted elsewhere
+  // is still the beginning of this one. A new entry says which one no longer fits.
+  const [older, olderHead] = [await written(live), await headOf(live)];
   assert.equal(said(older), 1);
-  const migration = readFileSync(
-    new URL('../../../packages/database/drizzle/0040_whole_record.sql', import.meta.url),
-    'utf8'
-  );
-  await live.execute(sql.raw(migration.match(/^UPDATE recovery\.journal [^;]*;/m)![0]));
-  const journal = await written(live);
+  await live.execute(sql`select recovery.clean()`);
+  const [journal, head] = [await written(live), await headOf(live)];
   assert.equal(said(journal), 0);
   assert.deepEqual(
-    journal.map(({ digest }) => digest),
+    journal.slice(0, -1).map(({ digest }) => digest),
     older.map(({ digest }) => digest)
   );
+  assert.equal(head.seq, olderHead.seq + 1);
   const start = { seq: 0, digest: 'genesis' };
   assert.equal(checkRegister(start, head, journal).length, journal.length);
-  const at = journal.findIndex(({ record }) => JSON.parse(record).cleaned);
+  // Nothing is left to take out, so nothing is written down.
+  await live.execute(sql`select recovery.clean()`);
+  assert.deepEqual(await headOf(live), head);
+  // Any other change is found, whatever it calls itself.
+  const at = older.findIndex(({ record }) => words.test(record));
   const erased = journal.findLastIndex(({ record }) => JSON.parse(record).op === 'erase');
+  const list = JSON.parse(journal.at(-1)!.record);
+  const colour = { op: 'agent-color', data: { user_id: gone.id, agent_version: 0 } };
   for (const [index, record] of [
     [at, older[at].record.replace('孔雀绿', '橙色')],
-    [at, JSON.stringify({ ...JSON.parse(older[at].record), cleaned: true })],
-    [erased, journal[erased].record.replace('{', '{"cleaned": true, ')]
+    [at, journal[at].record.replace(painted.id, plain.id)],
+    [at, JSON.stringify({ ...JSON.parse(journal[at].record), cleaned: true })],
+    [erased, JSON.stringify(colour)],
+    [erased, JSON.stringify({ ...colour, cleaned: true })],
+    [journal.length - 1, JSON.stringify({ ...list, data: { ...list.data, [erased + 1]: 'f'.repeat(64) } })]
   ] as const)
     assert.throws(() => checkRegister(start, head, journal.with(index, { ...journal[index], record })), /corrupt/);
+  assert.throws(() => checkRegister(start, olderHead, journal.slice(0, -1)), /corrupt/);
   await after.close();
 
   const restored = connect(on(process.env.TEST_OPERATOR_URL, copy), 1);
@@ -191,7 +198,7 @@ test('103.2、404.7、501.8、502.7、505.4、508.4、509.4、510.4 · 恢复旧
   const fromOlder = connect(on(process.env.TEST_OPERATOR_URL, second), 1);
   t.after(() => fromOlder.$client.end());
   await server.execute(sql`revoke connect on database ${sql.identifier(second)} from public`);
-  await restoreChanges(fromOlder, head, older);
+  await restoreChanges(fromOlder, olderHead, older);
   for (const db of [restored, fromOlder]) {
     const { rows: agents } = await db.execute(sql`select user_id,agent_profile->>'favoriteColor' as color,
       agent_profile->>'name' as name from relations where user_id in (${painted.id},${plain.id},${gone.id}) order by color nulls last`);
@@ -199,7 +206,9 @@ test('103.2、404.7、501.8、502.7、505.4、508.4、509.4、510.4 · 恢复旧
       { user_id: plain.id, color: '橙色', name: 'Momo' },
       { user_id: painted.id, color: null, name: 'Momo' }
     ]);
-    assert.equal(said(await written(db)), 0);
+    const kept = await written(db);
+    assert.equal(said(kept), 0);
+    assert.equal(checkRegister(start, await headOf(db), kept).length, journal.length);
   }
   const now = site(t, { database: copy });
   const login = (user: string, password: string) => now.page()('/login', { body: { user, password } });

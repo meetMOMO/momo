@@ -286,4 +286,10 @@ test('103.2、103.5 · 删除全部数据以后，每张有账号的表都对照
   const later = connect(on(process.env.TEST_WORKER_URL, copy), 1);
   opened.push(later);
   await check(later);
+
+  // A program from before 0040 only hides what Momo asked first. It can run on this database again after a rollback, and
+  // what it deletes has to end as completely (MOMO-US-402).
+  await after.execute(sql`update greetings set hidden_at=clock_timestamp(),body=null where user_id=${kept}`);
+  await after.execute(sql`update accounts set deleted_at=clock_timestamp() where user_id=${kept}`);
+  assert.deepEqual(await held(after, kept, 'greetings'), []);
 });

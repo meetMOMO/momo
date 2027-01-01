@@ -5,29 +5,29 @@ import { dropDependents, dropSources, dropUndecided, leaveHistory, removeConvers
 
 export type Anchor = { seq: number; digest: string };
 export type Entry = Anchor & { record: string };
-// An entry from before 0040 held the colours the user wrote. They were taken out and the digest was left, which the next
-// entry, the backups and the copies elsewhere stand on. All such an entry can do is clear the colours of its account.
-function cleaned(record: string) {
-  try {
-    const { op, data, cleaned } = JSON.parse(record);
-    return op === 'agent-color' && cleaned === true && !('profile' in data);
-  } catch {
-    return false;
-  }
-}
 // `trusted` is supplied by the independent head store, never derived from the archive being verified.
 export function checkRegister(base: Anchor, trusted: Anchor, entries: Entry[]) {
   if (!base || !trusted || !Array.isArray(entries) || !Number.isSafeInteger(trusted.seq) || trusted.seq < base.seq)
     throw Error('missing register');
   let seq = 0,
     digest = 'genesis';
+  // An entry from before 0040 held the colours the user wrote. They were taken out and its digest was left, because the
+  // next entry, the backups and the copies elsewhere stand on it. So it no longer fits. A later entry that does fit says
+  // what the digest of each of these is now. Any other entry that does not fit was changed by somebody.
+  const unfit = new Map<number, string>();
   for (const entry of entries) {
     if (entry.seq !== ++seq) throw Error('register gap');
     const own = createHash('sha256').update(`${digest}:${seq}:${entry.record}`).digest('hex');
-    if (own !== entry.digest && !cleaned(entry.record)) throw Error('corrupt register');
+    if (own !== entry.digest) unfit.set(seq, own);
+    else {
+      const { op, data } = JSON.parse(entry.record);
+      if (op === 'cleaned')
+        for (const [at, now] of Object.entries(data)) if (unfit.get(Number(at)) === now) unfit.delete(Number(at));
+    }
     digest = entry.digest;
     if (base.seq === seq && base.digest !== digest) throw Error('wrong snapshot');
   }
+  if (unfit.size) throw Error('corrupt register');
   if ((base.seq === 0 && base.digest !== 'genesis') || trusted.seq !== seq || trusted.digest !== digest)
     throw Error('unverified tail');
   return entries.slice(base.seq);
@@ -91,8 +91,13 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
     await tx.execute(sql`alter table registrations disable trigger record_contact`);
     await tx.execute(sql`alter table memory_items disable trigger record_corrected`);
     await tx.execute(sql`alter table memory_items disable trigger record_dropped`);
+    // The register as it was checked, in place of what the backup had of it.
+    await tx.execute(sql`delete from recovery.journal`);
+    await tx.execute(sql`insert into recovery.journal(seq,record,digest)
+      select seq,record,digest from jsonb_to_recordset(${JSON.stringify(entries)}::jsonb) as e(seq bigint,record text,digest text)`);
     for (const entry of changes) {
       const { op, data: d } = JSON.parse(entry.record);
+      if (op === 'cleaned') continue;
       const user = d.user_id;
       if (
         !user ||
@@ -110,12 +115,6 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
         ].includes(op)
       )
         throw Error('unsupported change');
-      // A copy from before 0040 still says the colours, and they stay behind here.
-      const record =
-        op === 'agent-color' && d.profile
-          ? JSON.stringify({ op, cleaned: true, data: { user_id: user, agent_version: d.agent_version } })
-          : entry.record;
-      await tx.execute(sql`insert into recovery.journal values(${entry.seq},${record},${entry.digest})`);
       // When it was opened is not in the register, so that stays unknown.
       await tx.execute(sql`insert into accounts(user_id,created_at) values(${user},null) on conflict do nothing`);
       await tx.execute(sql`update exports set revoked_at=now(),body=null where user_id=${user}`);
@@ -232,7 +231,6 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
           await tx.execute(sql`delete from apple_identities where user_id=${user}`);
           await tx.execute(sql`delete from registrations where user_id=${user}`);
           await tx.execute(sql`delete from manual_people where user_id=${user}`);
-          await tx.execute(sql`delete from greetings where user_id=${user}`);
           await tx.execute(sql`update complaints set body=null,answer=null where user_id=${user}`);
           await tx.execute(
             sql`update conversations set revoked_at=now(),login_id=null,client=null,client_name=null where user_id=${user}`
@@ -260,6 +258,8 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
     // The same for what operators handed out or switched on (MOMO-US-404).
     await tx.execute(sql`select admin.after_restore()`);
     await tx.execute(sql`update recovery.head set seq=${trusted.seq},digest=${trusted.digest}`);
+    // A copy from before 0040 still says the colours, and they stay behind here.
+    await tx.execute(sql`select recovery.clean()`);
     await tx.execute(sql`alter table accounts enable trigger record_access`);
     await tx.execute(sql`alter table conversations enable trigger record_revoke`);
     await tx.execute(sql`alter table deletions enable trigger record_erasure`);

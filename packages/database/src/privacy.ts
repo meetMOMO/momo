@@ -367,10 +367,10 @@ export async function erase(
   for (const op of ['online', 'external', 'backup'])
     await tx.execute(sql`insert into outbox(user_id,operation,reference,data_version,consent_version)
     values(${a.user_id},${op},${id},${a.data_version + 1},${a.memory_version})`);
-  // What is not emptied or deleted here stays for good. The same list stands in recovery.ts for a backup that comes back,
-  // and what may be left is written down in apps/admin-api/tests/erase.operator.ts with the reasons.
+  // What is not emptied or deleted here stays for good, except what Momo asked first, which a trigger on `deleted_at`
+  // takes along (0040). The same list stands in recovery.ts for a backup that comes back, and what may be left is written
+  // down in apps/admin-api/tests/erase.operator.ts with the reasons.
   if (full) {
-    await tx.execute(sql`delete from greetings where user_id=${a.user_id}`);
     await tx.execute(sql`delete from login_sessions where user_id=${a.user_id}`);
     await tx.execute(sql`delete from local_credentials where user_id=${a.user_id}`);
     await tx.execute(sql`delete from apple_identities where user_id=${a.user_id}`);
