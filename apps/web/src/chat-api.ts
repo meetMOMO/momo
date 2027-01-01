@@ -47,9 +47,9 @@ export async function post<T = void>(path: string, body?: unknown): Promise<T> {
 // Whether that was no clear answer: there is no network, or the server is busy or restarting. It says nothing about the
 // login, and what was asked may have happened all the same.
 export const unanswered = (error: unknown) => !(error instanceof RequestError && error.status < 500);
-// Ends after `ms`, with the page, or as soon as the network is back. By hand, because `AbortSignal.any` is missing in
-// browsers this page still has to open in, such as Safari before 17.4.
-export function wait(page: AbortSignal, ms: number) {
+// Ends after `ms` or with the page. By hand, because `AbortSignal.any` is missing in browsers this page still has to open
+// in, such as Safari before 17.4.
+export function limit(page: AbortSignal, ms: number) {
   const over = new AbortController();
   const { signal } = over;
   const end = () => {
@@ -57,14 +57,19 @@ export function wait(page: AbortSignal, ms: number) {
     over.abort();
   };
   const timer = setTimeout(end, ms);
-  const waiting = { signal, end, online: false };
+  page.addEventListener('abort', end, { signal });
+  if (page.aborted) end();
+  return { signal, end };
+}
+// The same, and over as soon as the network is back. Only for what is asked again right away: what was under way may
+// have come through all the same.
+function wait(page: AbortSignal, ms: number) {
+  const waiting = { ...limit(page, ms), online: false };
   const online = () => {
     waiting.online = true;
-    end();
+    waiting.end();
   };
-  page.addEventListener('abort', end, { signal });
-  window.addEventListener('online', online, { signal });
-  if (page.aborted) end();
+  window.addEventListener('online', online, { signal: waiting.signal });
   return waiting;
 }
 // For what a page cannot do without: asks until there is a clear answer. `missed` hears of every try without one.

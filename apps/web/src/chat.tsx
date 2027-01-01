@@ -18,7 +18,7 @@ import {
   chatPath,
   petPath,
   accountChannel,
-  wait
+  limit
 } from './chat-api';
 import { MemoryPanel, Progress, type Receipt } from './memory-panel';
 import { PendingNotice, revealCandidate } from './pending-notice';
@@ -506,9 +506,9 @@ function Transcript({
   const replaced = restoring ? undefined : saved?.replaced;
   const input = useRef<HTMLTextAreaElement>(null);
   const [sending, setSending] = useState(false);
-  // What the box waits for, and the message a second try of which was refused.
+  // What the box waits for, and the message that is refused since then while an earlier try of it is checked.
   const underway = useRef<{ id: string; arrived: boolean; end: () => void }>(undefined);
-  const refused = useRef<string>(undefined);
+  const refused = useRef<{ id: string; since: number }>(undefined);
   const [submitting, setSubmitting] = useState(0);
   const [checkingTurn, setCheckingTurn] = useState(false);
   const turnRevision = useRef(0);
@@ -689,7 +689,7 @@ function Transcript({
           const readingRevision = turnRevision.current;
           const from = cursor ? `after=${cursor}` : `before=${newest}`;
           // On a network that passes nothing this would be the last time the page reads.
-          const answer = wait(abort.signal, 30_000);
+          const answer = limit(abort.signal, 30_000);
           const page = await api<History>(`${path}/turns?${from}`, 'GET', undefined, answer.signal).finally(answer.end);
           if (abort.signal.aborted) return;
           if (epoch !== historyEpoch) {
@@ -747,8 +747,9 @@ function Transcript({
       goingBack = true;
       setReadingEarlier(true);
       const epoch = historyEpoch;
+      const answer = limit(abort.signal, 20_000);
       try {
-        const page = await api<History>(`${path}/turns?before=${earlier}`, 'GET', undefined, abort.signal);
+        const page = await api<History>(`${path}/turns?before=${earlier}`, 'GET', undefined, answer.signal);
         if (abort.signal.aborted) return true;
         if (epoch !== historyEpoch || version !== page.dataVersion) {
           // Something was deleted meanwhile. The other read clears the page and starts again.
@@ -766,6 +767,7 @@ function Transcript({
         reset(e.status);
         return true;
       } finally {
+        answer.end();
         goingBack = false;
         if (!abort.signal.aborted) setReadingEarlier(false);
       }
@@ -928,9 +930,11 @@ function Transcript({
     setSending(true);
     setError(undefined);
     const { signal } = controller.current;
-    const answer = wait(signal, 20_000);
+    const answer = limit(signal, 20_000);
     const sent = { id: message.client_message_id, arrived: false, end: answer.end };
     underway.current = sent;
+    const before = refused.current;
+    refused.current = undefined;
     try {
       await postTurn(message, answer.signal);
       spoke(message.client_message_id);
@@ -945,10 +949,13 @@ function Transcript({
         return;
       }
       if (localChat && e instanceof RequestError && e.status === 409) {
-        // The first try may have arrived late, and the server is still checking it. Under a new number it would be sent
-        // twice. Believed once only: what a crash left behind is refused for good.
-        if (serverBuild && saved.retry === message && refused.current !== message.client_message_id) {
-          refused.current = message.client_message_id;
+        // A server refuses a number only while it checks an earlier try of it. Under a new one the message would be there
+        // twice. A check is over after 13 s at the latest, even if the server went down in the middle. What is refused
+        // for longer than that never got in, and never will under this number.
+        const { client_message_id: number } = message;
+        const since = before?.id === number ? before.since : performance.now();
+        if (serverBuild && performance.now() - since < 20_000) {
+          refused.current = { id: number, since };
           return;
         }
         submitted.current.delete(message.client_message_id);
