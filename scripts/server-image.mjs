@@ -28,9 +28,10 @@ const sources = [
   'deploy/server',
   'docs/duty-handbook.md',
   'Dockerfile',
-  '.dockerignore'
+  '.dockerignore',
+  'package.json'
 ];
-const changed = git('status', '--porcelain', '--', ...sources, 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml');
+const changed = git('status', '--porcelain', '--', ...sources, 'pnpm-lock.yaml', 'pnpm-workspace.yaml');
 if (changed && !draft) {
   console.error(`这些改动还没提交，镜像会和提交号对不上。请先提交，或者加 --draft 只做试用：\n${changed}`);
   process.exit(1);
