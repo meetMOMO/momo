@@ -1,9 +1,21 @@
 import { useState } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { api, failure, useStep } from '../api';
-import { caseReason, caseState, dispositions, named, noticeOutcomes, when } from '../copy';
+import { caseReason, caseState, dispositions, named, noticeOutcomes, reached, when } from '../copy';
 import type { Case, Contact, Me } from '../types';
 import { Ask, Loaded, notify, Page, Table, Tag } from '../ui';
+
+const Choice = ({ legend, name, options }: { legend: string; name: string; options: Record<string, string> }) => (
+  <fieldset>
+    <legend>{legend}</legend>
+    {Object.entries(options).map(([code, text]) => (
+      <label key={code} className="choice">
+        <input type="radio" name={name} value={code} required />
+        {text}
+      </label>
+    ))}
+  </fieldset>
+);
 
 // MOMO-US-504. Nobody is told by the list alone, so what has not reached anyone comes first.
 export function Cases({ from, me }: { from: UseQueryResult<Case[]>; me: Me }) {
@@ -32,6 +44,7 @@ export function Cases({ from, me }: { from: UseQueryResult<Case[]>; me: Me }) {
                     <Tag tone={urgent ? 'bad' : item.closed ? 'good' : 'warn'}>{caseState(item)}</Tag>
                     {item.closed && (
                       <small>
+                        {item.contact && `紧急联系人：${named(reached, item.contact)} · `}
                         {item.reviewed_by ?? '—'} · {when(item.reviewed_at)}
                       </small>
                     )}
@@ -107,19 +120,17 @@ export function Cases({ from, me }: { from: UseQueryResult<Case[]>; me: Me }) {
       {asking?.step === 'close' && (
         <Ask
           title="结束这个个案"
-          says="结果会记下处理人和时间，提交后不能改。"
+          says="会记下处理人和时间，提交后不能改。"
           confirm="结束个案"
           said="个案已经结束，结果记下了。"
           close={close}
           errors={{ 409: '这个个案已经结束，或者由别人处理，原来的结果没有变。' }}
-          run={form => api(`/cases/${asking.item.case}/close`, { decision: form.get('decision') })}
+          run={form =>
+            api(`/cases/${asking.item.case}/close`, { decision: form.get('decision'), contact: form.get('contact') })
+          }
         >
-          {Object.entries(dispositions).map(([code, name]) => (
-            <label key={code} className="choice">
-              <input type="radio" name="decision" value={code} required />
-              {name}
-            </label>
-          ))}
+          <Choice legend="处理结果" name="decision" options={dispositions} />
+          <Choice legend="联系上紧急联系人了吗？" name="contact" options={reached} />
         </Ask>
       )}
     </Page>

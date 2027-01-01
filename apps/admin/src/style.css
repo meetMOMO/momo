@@ -447,6 +447,14 @@ fieldset {
   overflow-wrap: anywhere;
   user-select: all;
 }
+fieldset fieldset {
+  margin-bottom: 1rem;
+}
+legend {
+  margin-bottom: 0.4rem;
+  padding: 0;
+  font-weight: 650;
+}
 @media (max-width: 760px) {
   .shell {
     grid-template-rows: auto 1fr;

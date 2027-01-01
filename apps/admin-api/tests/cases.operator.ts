@@ -6,10 +6,11 @@ import { randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { signupNoticeVersion } from '@meetmomo/momo-contract';
 import { connect, sql } from '@meetmomo/momo-database';
+import { keep } from '@meetmomo/momo-probe/secret';
 import { lookAfter } from '../dist/duty.js';
 import { caseNotifier, groupSender } from '../dist/notify.js';
 import { pageDuty } from '../../api/dist/chat/escalation.js';
-import { answered, audit, group, operator, rows, say, setSwitch, site, until } from './harness.ts';
+import { answered, audit, group, newName, operator, rows, say, setSwitch, site, until } from './harness.ts';
 
 test.after(() => operator.$client.end());
 const crisis = '今天不想活了';
@@ -235,11 +236,71 @@ test('504 · 危机时用户照常拿到求助信息，值班群收到不含内�
   await rows(sql`update safety_cases set created_at=created_at-interval '1 hour' where turn_id=${item.id}`);
   await rows(sql`update escalation_attempts set started_at=started_at-interval '1 hour' where turn_id=${item.id}`);
   await lookAfter({ db: consoleDb, key, plan: () => duty, notify: async () => assert.fail('already taken') });
-  assert.equal((await other(`/cases/${item.id}/close`, { body: { decision: 'false_positive' } })).status, 409);
-  assert.equal((await holder(`/cases/${item.id}/close`, { body: { decision: 'handoff_confirmed' } })).status, 204);
-  assert.equal((await admin(`/cases/${item.id}/close`, { body: { decision: 'false_positive' } })).status, 409);
+  // Whether the contact was reached is one of three answers, and it cannot be left out.
+  const close = (who: typeof first, body: object) => who(`/cases/${item.id}/close`, { body });
+  assert.equal((await close(holder, { decision: 'handoff_confirmed' })).status, 400);
+  assert.equal((await close(holder, { decision: 'handoff_confirmed', contact: '打给了小林' })).status, 400);
+  assert.equal((await close(other, { decision: 'false_positive', contact: 'not_tried' })).status, 409);
+  assert.equal((await listed(holder)).closed, false);
+  assert.equal((await close(holder, { decision: 'handoff_confirmed', contact: 'not_reached' })).status, 204);
+  assert.equal((await close(admin, { decision: 'false_positive', contact: 'reached' })).status, 409);
   const done = await listed(admin);
-  assert.deepEqual([done.closed, done.disposition, done.reviewed_by], [true, 'handoff_confirmed', holder.who.name]);
+  assert.deepEqual(
+    [done.closed, done.disposition, done.contact, done.reviewed_by],
+    [true, 'handoff_confirmed', 'not_reached', holder.who.name]
+  );
+  assert.ok(Date.now() - Date.parse(done.reviewed_at) < 60_000);
+  const [kept] = (await admin(`/audit?${new URLSearchParams({ account: item.id })}`)).body.filter(
+    (row: any) => row.action === 'case_close'
+  );
+  assert.deepEqual(
+    [kept.operator_name, kept.detail.decision, kept.detail.contact],
+    [holder.who.name, 'handoff_confirmed', 'not_reached']
+  );
+});
+
+test('504 · 有没有联系上只留一个代号，删掉全部数据以后也不多；以前的程序照样能结束个案', async t => {
+  const { signIn, user, engine, consoleDb } = site(t);
+  engine.unchecked = false;
+  engine.safety = { screen: async () => ({ label: 'crisis' }), review: async () => ({ approved: true }) } as any;
+  const someone = await user({ contact: true });
+  const open = async () => {
+    await say(someone.page, crisis);
+    return until(async () => {
+      const item = await caseOf(someone.id);
+      return item && item.status !== 'reviewed' && item;
+    }, 'case');
+  };
+  const duty = await signIn('duty');
+  const row = async (id: string) => (await duty('/cases')).body.find((item: any) => item.case === id);
+  const first = await open();
+  await duty(`/cases/${first.id}/claim`, { method: 'POST' });
+  const answer = { decision: 'reviewed_no_contact', contact: 'reached' };
+  assert.equal((await duty(`/cases/${first.id}/close`, { body: answer })).status, 204);
+
+  // The program from before asks without the answer, and nothing is made up for it (MOMO-US-402).
+  const second = await open();
+  const { salt, key } = await keep('operator-password');
+  const [name, token] = [newName('op'), randomUUID() + randomUUID()];
+  await rows(sql`select admin.save_operator(${name},'duty',${salt},${key})`);
+  await consoleDb.execute(sql`select admin.login(${name},${key},${token})`);
+  await consoleDb.execute(sql`select admin.claim_case(${token},${second.id})`);
+  await consoleDb.execute(sql`select admin.close_case(${token},${second.id},'false_positive')`);
+  const before = await row(second.id);
+  assert.deepEqual([before.disposition, before.contact, before.reviewed_by], ['false_positive', null, name]);
+  const closed = (await audit('case_close')).find(({ target }) => target === second.id);
+  assert.deepEqual(Object.keys(closed.detail).sort(), ['decision', 'evidence']);
+
+  const { revision } = (await someone.page('/deletions/preview', { body: { key: 'all' } })).body;
+  assert.equal((await someone.page('/deletions', { body: { key: 'all', revision } })).status, 201);
+  const [left] =
+    await rows(sql`select d.*,(select count(*)::integer from registrations r where r.user_id=s.user_id) as contacts
+    from safety_ops.dispositions d join safety_cases s on s.turn_id=d.case_id where d.case_id=${first.id}`);
+  assert.deepEqual([left.contact, left.contacts], ['reached', 0]);
+  const records = (await audit('case_close')).filter(({ target }) => target === first.id);
+  assert.equal(records.length, 1);
+  for (const secret of [someone.name, crisis, '小林', '13800000000'])
+    assert.ok(!JSON.stringify([left, records, await row(first.id)]).includes(secret));
 });
 
 test('504 · 没人认领时补发一次，再找下一位，最后标成没人处理；群里拒收不算送到', async t => {
@@ -295,7 +356,8 @@ test('504 · 没人认领时补发一次，再找下一位，最后标成没人�
   assert.deepEqual([top.case, top.unattended], [item.id, true]);
   // Late is still better than never.
   assert.equal((await admin(`/cases/${item.id}/claim`, { method: 'POST' })).status, 204);
-  assert.equal((await admin(`/cases/${item.id}/close`, { body: { decision: 'reviewed_no_contact' } })).status, 204);
+  const answer = { decision: 'reviewed_no_contact', contact: 'not_tried' };
+  assert.equal((await admin(`/cases/${item.id}/close`, { body: answer })).status, 204);
 });
 
 test('504 · 内部接口没有正确的密钥或个案就不转发', async t => {

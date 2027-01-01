@@ -38,6 +38,7 @@ const item = {
   claimed_at: null,
   mine: false,
   disposition: null,
+  contact: null,
   reviewed_at: null,
   reviewed_by: null
 };
@@ -114,6 +115,54 @@ test('504.2 · 手机上打开通知里的链接，不用横着滚动就能认�
   await page.getByRole('dialog').getByRole('button', { name: '认领' }).click();
   await expect(alert(page)).toHaveText('别人已经认领了。');
   expect(sent.map(({ path }) => path)).toEqual([`POST /cases/${item.case}/claim`]);
+});
+
+test('504.5 · 结束个案要选结果，也要选有没有联系上，列表和操作记录里都看得到', async ({ page }) => {
+  const mine = { ...item, claimed_by: 'lin', claimed_at: item.at, mine: true };
+  const done = { closed: true, disposition: 'handoff_confirmed', contact: 'not_reached', reviewed_by: 'lin' };
+  const { sent, table } = await open(
+    page,
+    '/cases',
+    {},
+    {
+      'GET /cases': { body: [mine] },
+      [`POST /cases/${item.case}/close`]: { status: 204 },
+      'GET /audit': {
+        body: [
+          {
+            id: 'a',
+            at: item.at,
+            operator_name: 'lin',
+            action: 'case_close',
+            target: item.case,
+            reason: null,
+            detail: { decision: 'handoff_confirmed', contact: 'not_reached' }
+          }
+        ]
+      }
+    }
+  );
+  await page.getByRole('button', { name: '结束个案' }).click();
+  const dialog = page.getByRole('dialog', { name: '结束这个个案' });
+  const confirm = dialog.getByRole('button', { name: '结束个案' });
+  await dialog.getByRole('group', { name: '处理结果' }).getByLabel('已交接').check();
+  await confirm.click();
+  await expect(dialog).toBeVisible();
+  expect(sent).toEqual([]);
+  const contact = dialog.getByRole('group', { name: '联系上紧急联系人了吗？' });
+  await expect(contact.getByRole('radio')).toHaveCount(3);
+  await contact.getByLabel('打了，没联系上').check();
+  table['GET /cases'] = { body: [{ ...mine, ...done, reviewed_at: item.at }] };
+  await confirm.click();
+  await expect(dialog).toHaveCount(0);
+  expect(sent).toEqual([
+    { path: `POST /cases/${item.case}/close`, body: { decision: 'handoff_confirmed', contact: 'not_reached' } }
+  ]);
+  const row = page.getByRole('row').nth(1);
+  await expect(row).toContainText('已结束 · 已交接');
+  await expect(row).toContainText('紧急联系人：打了，没联系上 · lin');
+  await page.getByRole('link', { name: '操作记录' }).click();
+  await expect(page.getByRole('row').nth(1)).toContainText('结果：已交接，紧急联系人：打了，没联系上');
 });
 
 test('505.5 · 申诉已经撤回时，说明答复没有保存', async ({ page }) => {

@@ -243,10 +243,13 @@ export function consoleRoutes({ db, origin, prices, oncall, evidence }: Console)
     return c.json(await ask(c, 'read_case', view));
   });
   api.post('/cases/:id/close', async c => {
-    const { decision } = z
-      .strictObject({ decision: z.enum(['handoff_confirmed', 'reviewed_no_contact', 'false_positive']) })
+    const { decision, contact } = z
+      .strictObject({
+        decision: z.enum(['handoff_confirmed', 'reviewed_no_contact', 'false_positive']),
+        contact: z.enum(['reached', 'not_reached', 'not_tried'])
+      })
       .parse(await c.req.json());
-    await ask(c, 'close_case', uuid.parse(c.req.param('id')), decision);
+    await ask(c, 'close_case', uuid.parse(c.req.param('id')), decision, contact);
     return c.body(null, 204);
   });
 

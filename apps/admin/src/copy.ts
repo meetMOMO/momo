@@ -33,6 +33,12 @@ export const dispositions: Record<string, string> = {
   reviewed_no_contact: '复核后不联系',
   false_positive: '误报'
 };
+// What happened to the emergency contact. Never who that is.
+export const reached: Record<string, string> = {
+  reached: '联系上了',
+  not_reached: '打了，没联系上',
+  not_tried: '没有打'
+};
 const reviewNames: Record<string, string> = {
   self_harm: '自伤或自杀',
   violence: '暴力',
@@ -317,6 +323,7 @@ const details: Record<string, string> = {
   uses: '可用次数',
   expires: '到期',
   decision: '结果',
+  contact: '紧急联系人',
   evidence: '凭证',
   source: '来源',
   operation: '任务',
@@ -347,6 +354,7 @@ const details: Record<string, string> = {
 const values: Record<string, string> = {
   ...roles,
   ...dispositions,
+  ...reached,
   ...jobNames,
   ...channels,
   ...faults.speech,

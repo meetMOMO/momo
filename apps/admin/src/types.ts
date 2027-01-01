@@ -20,6 +20,7 @@ export type Case = {
   claimed_at: string | null;
   mine: boolean;
   disposition: string | null;
+  contact: string | null;
   reviewed_at: string | null;
   reviewed_by: string | null;
 };
