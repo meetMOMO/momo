@@ -208,14 +208,16 @@ duty_gaps() {
     ' </dev/null 2>/dev/null
 }
 private_address() { [[ $1 =~ ^(0|10|127|169\.254|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\. ]] && ! [[ $1 =~ [A-Za-z] ]]; }
-# What one program says about its own settings.
+# What one program says about its own settings. What Compose says when it does not get that far is not repeated here: for a
+# quote without an end in .env it holds the value. The command in the message does the same once more and shows it.
 own_problems() {
   dc "$1" run --rm --no-deps -T "$2" node --input-type=module -e '
     const { loadConfig } = await import(process.argv[1]);
     try { loadConfig(process.env); } catch (error) {
       if (!error.problems) throw error;
       for (const problem of error.problems) console.log("- " + problem);
-    }' "/momo/apps/$3/dist/config.js" 2>/dev/null </dev/null || say "- 读不出程序的设置，请运行 MOMO_VERSION=$1 docker compose config -q 看原因"
+    }' "/momo/apps/$3/dist/config.js" 2>/dev/null </dev/null ||
+    say "- 读不出程序的设置，请运行 MOMO_VERSION=$1 docker compose run --rm --no-deps $2 node apps/$3/dist/config.js 看原因"
 }
 # What goes into the database. An empty password would not leave the one in force alone: PostgreSQL takes it away, and
 # nobody gets in any more. An empty key for the console would be stored like any other.

@@ -150,7 +150,7 @@ function deployed(t) {
     `cd '${it.place}'
 echo "$MOMO_VERSION $*" >>asked
 fits() { [ "$(grep "$1" .env)" = "$(grep "$1" database)" ]; }
-case "$MOMO_VERSION $*" in *"$(cat broken)"*) exit 1 ;; esac
+case "$MOMO_VERSION $*" in *"$(cat broken)"*) echo 'what Docker says' >&2; exit 1 ;; esac
 case "$*" in
   'info --format '*) echo '${it.place}/far' ;;
   'image inspect '*) grep -qx "$3" images ;;
@@ -491,12 +491,12 @@ test('413.5 · 数据库口令改了还没部署就换备份密钥：停下时�
   assert.ok(existsSync(join(it.place, 'far', it.list('backups').at(-1))));
 });
 
-test('402 · 说明和提示里写的 Docker Compose 命令，在服务器上照着运行都带着版本', t => {
+test('402 · 说明和提示里写的 Docker Compose 命令，在服务器上照着运行都带着版本，读不出设置时看得到 Docker 说的原因', t => {
   const it = deployed(t);
   const typed = command => {
     it.write('asked');
-    spawnSync('sh', ['-c', command], it.options);
-    return it.lines('asked');
+    const { stderr } = spawnSync('sh', ['-c', command], it.options);
+    return { asked: it.lines('asked'), stderr };
   };
   const written = [read('.env.example'), readFileSync(join(root, 'scripts/README.md'), 'utf8')].flatMap(text =>
     [...text.matchAll(/^[# ] +(.*docker compose .*record\.js --(\w+))/gm)].map(([, command, how]) => [command, how])
@@ -506,11 +506,22 @@ test('402 · 说明和提示里写的 Docker Compose 命令，在服务器上照
     ['list', 'speech', 'list', 'speech']
   );
   for (const [command, how] of written)
-    assert.deepEqual(typed(command), [`v1 compose exec api node apps/api/dist/voice/record.js --${how}`]);
+    assert.deepEqual(typed(command).asked, [`v1 compose exec api node apps/api/dist/voice/record.js --${how}`]);
 
-  // Before the first deployment there is no version to look up, so the message has it.
-  it.write('broken', ' api node --input-type=module');
+  // Before the first deployment there is no version to look up, so the message has it. It may be Docker that refuses, with
+  // nothing wrong in .env. What it says is not repeated, since it may hold a value, but the command has to show it.
+  it.write('broken', 'compose run --rm --no-deps');
+  it.write('asked');
   const { stderr } = it.run('deploy', 'v2');
-  const [, hint] = /读不出程序的设置，请运行 (.+) 看原因/.exec(stderr);
-  assert.deepEqual(typed(hint), ['v2 compose config -q']);
+  const asked = it.lines('asked').join('\n');
+  const hints = [...stderr.matchAll(/读不出程序的设置，请运行 (.+) 看原因/g)].map(match => match[1]);
+  const files = { admin: 'apps/admin-api/dist/config.js', api: 'apps/api/dist/config.js' };
+  assert.equal(hints.length, 2, stderr);
+  assert.doesNotMatch(stderr, /what Docker says/);
+  for (const [at, [service, file]] of Object.entries(files).entries()) {
+    assert.ok(asked.includes(` /momo/${file}`), asked);
+    const shown = typed(hints[at]);
+    assert.deepEqual(shown.asked, [`v2 compose run --rm --no-deps ${service} node ${file}`]);
+    assert.match(shown.stderr, /what Docker says/);
+  }
 });
