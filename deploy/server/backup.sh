@@ -405,6 +405,11 @@ restore() {
   [ ! -f state/closed ] || still='服务仍然关着'
   docker run --rm --network none "momo-server:$version" test -f packages/database/dist/replay.js </dev/null 2>/dev/null ||
     fail "现在运行的版本还没有恢复功能，先部署新的版本。没有开始，${still}。"
+  # As before a deployment. Further down the service is stopped already, and the programs would not start again.
+  problem=$(all_problems "$version")
+  [ -z "$problem" ] || fail "没有开始，${still}。请先改好 .env：
+$problem
+空着的口令和密钥运行 ./momo.sh secrets 生成，再恢复一次。"
   # After a rollback the register may say things that only the newer version knows. This one would take it for damaged, and
   # say so after the service was stopped. A database that does not answer is looked at further down.
   kinds=$(psql "$version" -c "select distinct record::jsonb->>'op' from recovery.journal" </dev/null 2>/dev/null) || kinds=''
@@ -413,11 +418,6 @@ restore() {
       grep -q "'"'"'$kind'"'"'" packages/database/dist/recovery.js || exit 1
     done' sh $kinds </dev/null 2>/dev/null ||
     fail "删除登记是比 $version 新的版本写的，$version 读不懂，恢复不了，加 lost 也不行。先部署写下登记的那个版本，或者更新的，再恢复。没有开始，${still}。"
-  # As before a deployment. Further down the service is stopped already, and the programs would not start again.
-  problem=$(all_problems "$version")
-  [ -z "$problem" ] || fail "没有开始，${still}。请先改好 .env：
-$problem
-空着的口令和密钥运行 ./momo.sh secrets 生成，再恢复一次。"
   if [ -n "$lost" ] || [ -n "$(setting MOMO_OFFSITE)" ]; then
     problem=$(offsite_problems)
     [ -z "$problem" ] || fail "没有开始，请先改好 .env：
