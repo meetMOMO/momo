@@ -27,6 +27,7 @@
     "audit:secrets": "node scripts/audit/secrets.mjs",
     "audit:requirements": "nx run @meetmomo/momo:audit-requirements",
     "audit:requirements:update": "nx run @meetmomo/momo:update-requirements",
+    "audit:signoff": "node scripts/audit/requirements.ts --signoff",
     "audit:openapi": "nx run @meetmomo/momo:audit-openapi",
     "audit:openapi:update": "nx run @meetmomo/momo:update-openapi",
     "check-format": "prettier --check .",

@@ -1,6 +1,14 @@
-import { marked, type Token, type Tokens } from 'marked';
+import { marked, type Tokens } from 'marked';
 import { parse } from 'yaml';
 import { z } from 'zod';
+import {
+  areaRefusal,
+  calendarDate,
+  itemSigners,
+  readPeople,
+  readSignoffs,
+  visibleText
+} from './requirements-signoffs.ts';
 
 const statuses = ['Backlog', 'In Progress', 'In Review', 'Blocked', 'Deferred', 'Done'] as const;
 const storyId = z.string().regex(/^MOMO-US-\d{3}$/);
@@ -27,83 +35,21 @@ const storySchema = z.strictObject({
 });
 
 interface Criterion {
+  given: string;
+  action: string;
   expected: string;
+  evidence: string;
+  links: string[];
   status: string;
   signoff: boolean;
-}
-
-function calendarDate(text: string) {
-  const date = new Date(`${text}T00:00:00Z`);
-  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === text;
-}
-
-/** 统一全角、组合字符和零宽字符，并解码 HTML 实体，比较时不受写法影响。 */
-function normalize(text: string) {
-  return text
-    .replace(/&#x([0-9a-f]+);/giu, (_, hex: string) => String.fromCodePoint(parseInt(hex, 16)))
-    .replace(/&#(\d+);/gu, (_, dec: string) => String.fromCodePoint(Number(dec)))
-    .replace(/&[a-z][a-z0-9]*;/giu, ' ')
-    .normalize('NFKC')
-    .replace(/\p{Cf}/gu, '');
-}
-
-/** 单元格的可见文字。omitRefs 时去掉链接、图片、行内代码和删除线，签字只能写在正文里。 */
-function visibleText(tokens: Token[], parser: InstanceType<typeof marked.Parser>, omitRefs: boolean): string {
-  const refs = ['link', 'image', 'codespan', 'del'];
-  const text = tokens
-    .map(t => {
-      if (omitRefs && refs.includes(t.type)) return ' ';
-      if (t.type === 'html') return '';
-      if ('tokens' in t && t.tokens) return visibleText(t.tokens, parser, omitRefs);
-      return parser.parseInline([t], parser.textRenderer);
-    })
-    .join('');
-  return normalize(text);
+  /** Signed in its own evidence. Undefined when nobody wrote a signature there, so an area may vouch for it. */
+  signed: boolean | undefined;
+  preReviewed: boolean;
 }
 
 /** 去掉全部空白后的「工程预审」，繁体也算。start 时只看开头，忽略前面的符号和编号。 */
 function preReviewed(text: string, start: boolean) {
   return (start ? /^[^\p{L}]*工程[预預][审審]/u : /工程[预預][审審]/u).test(text.replace(/\s+/gu, ''));
-}
-
-const signerRoles = ['安全负责人', '隐私负责人', '数据负责人'];
-
-/**
- * owners.md「## 角色」下第一张表（表头为 角色、谁）中，安全、隐私、数据负责人一行「谁」栏里的名字。
- * 多个名字用顿号、逗号、分号、斜线或换行分隔，待填时为空，任何签字都不成立。
- */
-function readSigners(owners: string | undefined, errors: string[]) {
-  const signers = new Set<string>();
-  if (owners === undefined) return signers;
-  const tokens = marked.lexer(owners);
-  const heading = tokens.findIndex(t => t.type === 'heading' && t.depth === 2 && t.text.trim() === '角色');
-  const section = heading < 0 ? [] : tokens.slice(heading + 1);
-  const end = section.findIndex(t => t.type === 'heading' && t.depth <= 2);
-  const table = (end < 0 ? section : section.slice(0, end)).find(t => t.type === 'table') as Tokens.Table | undefined;
-  const parser = new marked.Parser();
-  const cell = (c: Tokens.TableCell) =>
-    visibleText(
-      c.tokens.map(t =>
-        t.type === 'html' && /^<br\s*\/?>$/iu.test(t.text.trim()) ? { ...t, type: 'text', text: '、' } : t
-      ),
-      parser,
-      false
-    ).trim();
-  if (!table || table.header.slice(0, 2).map(cell).join('/') !== '角色/谁') {
-    errors.push('owners.md 的「## 角色」下缺少表头为「角色 | 谁」的表，签字无从核对');
-    return signers;
-  }
-  for (const role of signerRoles) {
-    const rows = table.rows.filter(row => cell(row[0]!) === role);
-    if (rows.length !== 1) errors.push(`owners.md 角色表中「${role}」应正好一行`);
-    for (const row of rows) {
-      for (const name of cell(row[1]!).split(/[、,，;；/\n]/u)) {
-        const person = name.trim().replace(/\s+/gu, ' ');
-        if (person && !/^(?:待|—|-)/u.test(person)) signers.add(person);
-      }
-    }
-  }
-  return signers;
 }
 
 interface SignoffRule {
@@ -116,20 +62,18 @@ interface SignoffRule {
 /** 每处「签字：」都要是「签字：姓名，YYYY-MM-DD」，姓名在负责人表里，日期在故事的 created 与 updated 之间。 */
 function signed(text: string, rule: SignoffRule) {
   const marks = [...text.matchAll(/签字[：:]/gu)];
-  return (
-    marks.length > 0 &&
-    marks.every(mark => {
-      const found = /^签字[：:]\s*([^，,；;。|：:\n]+?)\s*[，,]\s*(\d{4}-\d{2}-\d{2})(?!\d)/u.exec(
-        text.slice(mark.index)
-      );
-      if (!found) return false;
-      const [, name, date] = found as unknown as [string, string, string];
-      return rule.signers.has(name.replace(/\s+/gu, ' ')) && calendarDate(date) && date >= rule.from && date <= rule.to;
-    })
-  );
+  if (!marks.length) return;
+  return marks.every(mark => {
+    const found = /^签字[：:]\s*([^，,；;。|：:\n]+?)\s*[，,]\s*(\d{4}-\d{2}-\d{2})(?!\d)/u.exec(
+      text.slice(mark.index)
+    );
+    if (!found) return false;
+    const [, name, date] = found as unknown as [string, string, string];
+    return rule.signers.has(name.replace(/\s+/gu, ' ')) && calendarDate(date) && date >= rule.from && date <= rule.to;
+  });
 }
 
-type Story = z.infer<typeof storySchema> & { path: string; criteria: Criterion[] };
+export type Story = z.infer<typeof storySchema> & { path: string; criteria: Criterion[] };
 type Epic = z.infer<typeof epicSchema> & { path: string };
 
 function readCriteria(body: string, rule: SignoffRule): Criterion[] {
@@ -169,13 +113,23 @@ function readCriteria(body: string, rule: SignoffRule): Criterion[] {
     if (preReviewed(shown, true) && status === '✅') throw new Error(`AC#${i + 1} 的证据是工程预审，不能标 ✅`);
     if (preReviewed(shown, false) && !signoff)
       throw new Error(`AC#${i + 1} 的证据提到工程预审，应列入 signoff 等具名签字`);
-    if (status === '✅' && signoff && !signed(visibleText(row[5]!.tokens, parser, true), rule)) {
-      throw new Error(
-        `AC#${i + 1} 属安全或隐私验收，✅ 需要具名人员签字。在证据正文写「签字：姓名，YYYY-MM-DD」，姓名须在 owners.md 安全、隐私或数据负责人的「谁」栏，日期不早于 created、不晚于 updated`
-      );
-    }
     // 矩阵与故事的相对路径不同，保留链接文字，读者从 AC 编号进入原文。
-    return { expected: parser.parseInline(row[3]!.tokens, parser.textRenderer), status, signoff };
+    const text = (cell: Tokens.TableCell) => parser.parseInline(cell.tokens, parser.textRenderer);
+    const links: string[] = [];
+    marked.walkTokens(row[5]!.tokens, t => {
+      if (t.type === 'link') links.push(t.href);
+    });
+    return {
+      given: text(row[1]!),
+      action: text(row[2]!),
+      expected: text(row[3]!),
+      evidence: text(row[5]!),
+      links,
+      status,
+      signoff,
+      signed: signed(visibleText(row[5]!.tokens, parser, true), rule),
+      preReviewed: preReviewed(shown, true)
+    };
   });
 }
 
@@ -229,12 +183,32 @@ function checkDependencies(stories: Map<string, Story>, errors: string[]) {
   for (const story of stories.values()) visit(story, []);
 }
 
-/** 输入路径相对 requirements/。只解析故事和史诗，签字人取自 owners.md，模板及评审记录不参与统计。 */
-export function readRequirements(documents: Map<string, string>) {
+/** Every ✅ on a safety or privacy criterion needs a signature, in its own evidence or on the sheet of its area. */
+function checkSignoffs(stories: Map<string, Story>, areas: ReturnType<typeof readSignoffs>, errors: string[]) {
+  for (const story of stories.values()) {
+    story.criteria.forEach((ac, i) => {
+      if (ac.status !== '✅' || !ac.signoff || ac.signed) return;
+      // A wrong signature in the evidence stays an error, no sheet makes up for it.
+      const refused =
+        ac.signed === false ? '证据里的签字不对' : areaRefusal(areas, `${story.id.slice(-3)}.${i + 1}`, story);
+      if (refused)
+        errors.push(
+          `${story.path} AC#${i + 1} 属安全或隐私验收，✅ 需要具名人员签字。${refused}。逐项签时在证据正文写「签字：姓名，YYYY-MM-DD」，姓名须在 owners.md 安全、隐私或数据负责人的「谁」栏，日期不早于 created、不晚于 updated`
+        );
+    });
+  }
+}
+
+/** The day where the first testers and signers live, so a sheet signed there this morning is not in the future. */
+const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' });
+
+/** 输入路径相对 requirements/。只解析故事和史诗，签字人取自 owners.md，控制域和签字单见 requirements-signoffs.ts，模板及评审记录不参与统计。 */
+export function readRequirements(documents: Map<string, string>, day = today()) {
   const errors: string[] = [];
   const epics = new Map<string, Epic>();
   const stories = new Map<string, Story>();
-  const signers = readSigners(documents.get('owners.md'), errors);
+  const people = readPeople(documents.get('owners.md'), errors);
+  const signers = itemSigners(people);
   for (const [path, text] of documents) {
     if (!/^(stories|epics)\//.test(path) || ['stories/story.template.md', 'epics/epic.template.md'].includes(path))
       continue;
@@ -252,8 +226,10 @@ export function readRequirements(documents: Map<string, string>) {
     if (!epics.has(story.epic)) errors.push(`${story.path} 缺少史诗 ${story.epic}`);
   }
   checkDependencies(stories, errors);
+  const areas = readSignoffs(documents, stories, people, errors, day);
+  checkSignoffs(stories, areas, errors);
   const byId = (a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id);
-  return { errors, epics: [...epics.values()].sort(byId), stories: [...stories.values()].sort(byId) };
+  return { errors, epics: [...epics.values()].sort(byId), stories: [...stories.values()].sort(byId), areas, people };
 }
 
 const generated = '> 由 `pnpm audit:requirements:update` 生成。请修改故事或史诗源文件。';
@@ -302,7 +278,7 @@ function unfinishedSummary(stories: Story[]) {
   return lines;
 }
 
-export function renderViews({ stories, epics }: ReturnType<typeof readRequirements>) {
+export function renderViews({ stories, epics }: Pick<ReturnType<typeof readRequirements>, 'stories' | 'epics'>) {
   const counts = statuses.map(status => `${status} ${stories.filter(s => s.status === status).length}`);
   const overview = ['# 状态总览', '', generated, '', `共 ${stories.length} 条故事 · ${counts.join(' · ')}`];
   overview.push(...unfinishedSummary(stories));
@@ -311,7 +287,7 @@ export function renderViews({ stories, epics }: ReturnType<typeof readRequiremen
     '',
     generated,
     '',
-    '⬜ 未验收 · ⚠️ 待复核 · ✅ 有验收证据。安全或隐私验收标「须签字」，有具名人员签字后才能标 ✅，签过的标「已签字」。点击编号查看用例及证据。'
+    '⬜ 未验收 · ⚠️ 待复核 · ✅ 有验收证据。安全或隐私验收标「须签字」，有具名人员签字后才能标 ✅。逐项签过的标「已签字」，跟着控制域的签字单签的标「按域签字」，其中有的没有人单独看过。点击编号查看用例及证据。'
   ];
   for (const epic of epics) {
     const heading = ['', `## ${epic.id}`, '', `[${epic.title}](${epic.path})`, ''];
@@ -329,7 +305,7 @@ export function renderViews({ stories, epics }: ReturnType<typeof readRequiremen
       );
       story.criteria.forEach((ac, i) => {
         matrix.push(
-          `| [${story.id} AC#${i + 1}](${story.path}#验收标准) | ${ac.expected.replaceAll('|', '\\|')} | ${ac.status}${ac.signoff ? (ac.status === '✅' ? '（已签字）' : '（须签字）') : ''} |`
+          `| [${story.id} AC#${i + 1}](${story.path}#验收标准) | ${ac.expected.replaceAll('|', '\\|')} | ${ac.status}${ac.signoff ? (ac.status !== '✅' ? '（须签字）' : ac.signed ? '（已签字）' : '（按域签字）') : ''} |`
         );
       });
     }

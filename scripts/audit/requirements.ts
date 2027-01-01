@@ -4,6 +4,7 @@ import GithubSlugger from 'github-slugger';
 import { marked } from 'marked';
 import { root as workspaceRoot } from '../workspace.mjs';
 import { readRequirements, renderViews } from './requirements-docs.ts';
+import { describeArea, listAreas } from './requirements-signoffs.ts';
 
 function markdown(text: string) {
   const slugger = new GithubSlugger();
@@ -48,12 +49,24 @@ function checkLinks(root: string, documents: Map<string, string>) {
   return errors;
 }
 
+function readDocs(root: string) {
+  const cwd = join(root, 'requirements');
+  return new Map(
+    globSync('**/*.md', { cwd }).map(name => [name.split(sep).join('/'), readFileSync(join(cwd, name), 'utf8')])
+  );
+}
+
+/** For the signer: every area with its state, or one area with its criteria and an empty sheet. */
+export function signoff(root: string, name?: string) {
+  const { errors, areas, stories, people } = readRequirements(readDocs(root));
+  const area = areas.find(a => a.name === name);
+  if (name && !area) errors.push(`没有叫「${name}」的控制域`);
+  return { errors, text: area ? describeArea(area, stories, people) : listAreas(areas) };
+}
+
 export function audit(root: string, update: boolean) {
   const cwd = join(root, 'requirements');
-  const docs = new Map<string, string>();
-  for (const name of globSync('**/*.md', { cwd })) {
-    docs.set(name.split(sep).join('/'), readFileSync(join(cwd, name), 'utf8'));
-  }
+  const docs = readDocs(root);
   const data = readRequirements(docs);
   if (data.errors.length) return data.errors;
 
@@ -73,13 +86,16 @@ export function audit(root: string, update: boolean) {
 }
 
 if (import.meta.main) {
-  const mode = process.argv[2] ?? '--check';
-  if (process.argv.length > 3 || !['--check', '--update'].includes(mode)) throw new Error('仅支持 --check 或 --update');
-  const errors = audit(workspaceRoot, mode === '--update');
+  const [mode = '--check', ...names] = process.argv.slice(2);
+  if (!['--check', '--update', '--signoff'].includes(mode) || names.length > (mode === '--signoff' ? 1 : 0))
+    throw new Error('仅支持 --check、--update 或 --signoff <控制域>');
+  const signing = mode === '--signoff' ? signoff(workspaceRoot, names[0]) : undefined;
+  if (signing) console.log(signing.text);
+  const errors = signing?.errors ?? audit(workspaceRoot, mode === '--update');
   if (errors.length) {
     console.error(errors.join('\n'));
     process.exitCode = 1;
-  } else {
+  } else if (!signing) {
     console.log('需求结构、依赖、链接及派生视图检查通过。');
   }
 }
