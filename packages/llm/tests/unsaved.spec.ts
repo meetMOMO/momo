@@ -49,3 +49,18 @@ test('114 · 有资料可用、没有询问提示时，不替换草稿。敏感�
     prepareDraft({ ...base, memoryNote: 'sensitive', input: '我对花生过敏' }, '花生过敏要小心。好的，我记住了。')
   ).toBe('花生过敏要小心。');
 });
+
+test('114 · 说有人不记得自己时，只去掉「我会记得」，不教怎么要求记住', () => {
+  for (const [input, draft, left] of [
+    ['我妈现在连我的名字都不记得了', '这一定很难受。我会一直记得你的。', '这一定很难受。'],
+    ['我昨天跟你说过啊你不记得了', '对不起，让你失望了。我以后会记得。', '对不起，让你失望了。'],
+    ['My mom does not remember me', 'That must hurt. I’ll remember you.', 'That must hurt.']
+  ] as const)
+    expect(
+      prepareDraft({ ...base, language: /[a-z]/i.test(input) ? 'en' : 'zh-CN', input, memoryNote: 'unkept' }, draft),
+      input
+    ).toBe(left);
+  expect(
+    prepareDraft({ ...base, input: '你不记得了，那这次记好哦', memoryNote: 'unkept' }, '好，我记住了。')
+  ).toContain('帮我记住');
+});

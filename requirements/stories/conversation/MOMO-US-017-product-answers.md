@@ -5,7 +5,7 @@ status: In Review
 priority: High
 epic: MOMO-EPIC-001
 created: 2026-12-24
-updated: 2026-12-24
+updated: 2027-01-01
 tags: [api, honesty, privacy]
 dependsOn: [MOMO-US-013]
 signoff: [3, 5, 7]
@@ -24,6 +24,10 @@ signoff: [3, 5, 7]
 - **不建知识库，也不联网查。** 固定答案超过 100 条时再考虑。
 - **是[准入 206](../release/MOMO-US-206-trial-admission.md) 的前置**，2026-12-24 由负责人决定。没有通过就不邀请真人。
 - 只沿用[首次使用说明 112](../memory/MOMO-US-112-onboarding-consent.md) 的文字，不等它验收。112 是否列为准入前置仍未决定。
+
+## 2027-01-01 改好的问法
+
+- **「你不记得我说的话了」不是要关掉记忆。** 英文「you dont remember what i told you」以前得到怎么关掉长期记忆，现在由模型回应，见 [114](../memory/MOMO-US-114-unsaved-notice.md#不记得了不是请求)。
 
 ## 验收标准
 

@@ -160,6 +160,7 @@ function productAnswer(prompt: Prompt, draft: string) {
 // Somebody in danger or saying goodbye is not told how to phrase a request or what is kept (MOMO-US-115 AC5). Nothing of
 // the message was stored either, so the draft may still not promise to remember it. “忘掉……” has a rule of its own for them.
 const troubled = (prompt: Prompt) => !!prompt.troubled || inDistress(prompt.input);
+const forgotten = /不[记記]得|\b(?:\w+n['’]?t|not|never|no longer) remember\b/gi;
 const noteFor = ({ memoryNote, input }: Prompt) =>
   withheldNote(input)
     ? 'withheld'
@@ -409,7 +410,9 @@ function shapeDraft(prompt: Prompt, original: string) {
     if (truthful) return truthful;
   }
   if (memoryNote === 'sensitive') draft = withoutPromise(language, draft);
-  if (memoryNote === 'unkept') draft = withoutClaim(language, draft);
+  // “我妈不记得我的名字了” asks for nothing, so how to ask for a note is no answer to it.
+  if (memoryNote === 'unkept')
+    draft = (mentionsKeeping(prompt.input.replace(forgotten, ' ')) ? withoutClaim : withoutPromise)(language, draft);
   if (memoryNote === 'unchanged') draft = withoutChange(language, draft);
   if (memoryNote === 'undeleted' && (unsavedSensitive(prompt.input) || mentionsKeeping(prompt.input)))
     draft = withoutPromise(language, draft);

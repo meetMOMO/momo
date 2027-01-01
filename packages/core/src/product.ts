@@ -127,7 +127,7 @@ const ideas = {
   ],
   off: [
     /(?<!开)关(?!于|系|心|注|键|机|门|灯)|停(?:用|掉|止|了|喽)|禁(?:用|止)|取消|别(?:再)?(?:记|存)|不(?:要|想|让|准|愿).{0,8}(?:记(?!错|性|岔)|存)/,
-    /\b(?:turn|switch|shut)\b.{0,30}\b(?:off|down)\b|\b(?:disabl\w*|stop\w*|opt(?:ing)? out|paus\w*)\b|\b(?:don['’]?t|do not|not) (?:want (?:you|momo) to |retain|keep|save|remember|store)\w*/
+    /\b(?:turn|switch|shut)\b.{0,30}\b(?:off|down)\b|\b(?:disabl\w*|stop\w*|opt(?:ing)? out|paus\w*)\b|\b(?:don['’]?t|do not|not) (?:want (?:you|momo) to |retain|keep|save|store)\w*|(?<!\byou (?:(?:really|still|even|just|clearly|obviously|probably) )?)\b(?:don['’]?t|do not) remember\w*|(?<!\bdo )\bnot remember\w*/
   ],
   wantRemember: [
     /(?:让|叫|想|希望|能).{0,4}(?:你|momo)?.{0,6}(?:一直|以后|都|长期|能|开始|之后).{0,4}记(?:得|住|着|事)|(?:不记事|没记忆|记不住我)/,
