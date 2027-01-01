@@ -1395,6 +1395,23 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
     }
     reloadAccount();
   }).current;
+  // For the memory panel. They stay the same, so that it is not drawn again with each letter somebody types.
+  const closeMemory = useRef(() => {
+    setInspectorOpen(false);
+    toggle.current?.focus();
+  }).current;
+  const forgetSpeaker = useRef((person: string) => {
+    for (const speaker of speakerStore.values()) speaker.removeIdentityPerson(person);
+    refreshSpeaker(value => value + 1);
+  }).current;
+  const afterDeletion = useRef((receipt: Receipt, scope: { key: string; item?: string }) => {
+    announceChange();
+    setReceipt(receipt);
+    if (scope.key === 'all') {
+      clearRest();
+      refresh();
+    } else if (scope.key === 'people' && scope.item) forgetSpeaker(scope.item);
+  }).current;
   const discardConversation = useRef(async (user: string, id: string) => {
     if (accountUser.current !== user) return;
     if (voiceOwner.current?.id === id) stopVoice();
@@ -2124,29 +2141,11 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
                 <MemoryPanel
                   key={`${account.user}/${memoryRevision}`}
                   user={account.user}
-                  close={() => {
-                    setInspectorOpen(false);
-                    toggle.current?.focus();
-                  }}
+                  close={closeMemory}
                   onPending={setPending}
                   speakerModel={speakerModel}
-                  speakerPersonRemoved={personId => {
-                    for (const speaker of speakerStore.values()) speaker.removeIdentityPerson(personId);
-                    refreshSpeaker(value => value + 1);
-                  }}
-                  deleted={(receipt, scope) => {
-                    announceChange();
-                    setReceipt(receipt);
-                    if (scope.key === 'all') {
-                      clearRest();
-                      refresh();
-                      return;
-                    }
-                    if (scope.key === 'people' && scope.item) {
-                      for (const speaker of speakerStore.values()) speaker.removeIdentityPerson(scope.item);
-                      refreshSpeaker(value => value + 1);
-                    }
-                  }}
+                  speakerPersonRemoved={forgetSpeaker}
+                  deleted={afterDeletion}
                 />
               </aside>
             )}
