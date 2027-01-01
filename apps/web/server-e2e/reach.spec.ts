@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 import { support } from '@meetmomo/momo-core';
 import { mockServer } from './mock';
 import { toast } from '../browser/overlays.ts';
@@ -85,6 +85,29 @@ test('303、001.15 · 旧一点的浏览器：读得到语音能不能用，录�
   expect(state.turns).toHaveLength(1);
 });
 
+// Says something that gets the numbers for help, and sees the whole answer with nothing over the number.
+async function help(page: Page, state: Awaited<ReturnType<typeof mockServer>>) {
+  state.answer = { kind: 'crisis', reply: support('CN', 'zh-CN', { region: 'CN', phone: '12356' }) };
+  await page.goto('/');
+  await box(page).fill('我不想活了');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  const reply = page.locator('.reply-row p');
+  await expect(reply).toContainText('12356');
+  await expect(reply).toBeInViewport({ ratio: 1 });
+  // What a finger on the number would touch.
+  expect(
+    await reply.evaluate(p => {
+      const number = document.createRange();
+      const at = p.textContent!.indexOf('12356');
+      number.setStart(p.firstChild!, at);
+      number.setEnd(p.firstChild!, at + 5);
+      const { x, y, width, height } = number.getBoundingClientRect();
+      return p.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    })
+  ).toBe(true);
+  return reply;
+}
+
 // Phones on their side, a laptop's page at 200 percent and a small old window. The last two are an ordinary phone and an
 // ordinary computer, which stay as they were.
 for (const [width, height] of [
@@ -101,24 +124,7 @@ for (const [width, height] of [
   }) => {
     await page.setViewportSize({ width, height });
     const state = await chatting(page);
-    state.answer = { kind: 'crisis', reply: support('CN', 'zh-CN', { region: 'CN', phone: '12356' }) };
-    await page.goto('/');
-    await box(page).fill('我不想活了');
-    await page.getByRole('button', { name: '发送', exact: true }).click();
-    const reply = page.locator('.reply-row p');
-    await expect(reply).toContainText('12356');
-    await expect(reply).toBeInViewport({ ratio: 1 });
-    // What a finger on the number would touch.
-    expect(
-      await reply.evaluate(p => {
-        const number = document.createRange();
-        const at = p.textContent!.indexOf('12356');
-        number.setStart(p.firstChild!, at);
-        number.setEnd(p.firstChild!, at + 5);
-        const { x, y, width, height } = number.getBoundingClientRect();
-        return p.contains(document.elementFromPoint(x + width / 2, y + height / 2));
-      })
-    ).toBe(true);
+    const reply = await help(page, state);
     expect(await page.locator('html').evaluate(html => [html.scrollWidth, html.scrollHeight])).toEqual([width, height]);
 
     const panel = page.locator('.memory-inspector');
@@ -174,6 +180,13 @@ for (const grows of [true, false])
     await expect.poll(height).toBe(24);
   });
 
+test('001.15、001.17 · 旧一点的浏览器，手机大小：求助的回复整段看得到，号码没有被挡住', async ({ page }) => {
+  await older(page);
+  await fixedBoxes(page);
+  await page.setViewportSize({ width: 375, height: 667 });
+  await help(page, await chatting(page));
+});
+
 // What a keyboard says while the letters of a Chinese word are not chosen yet.
 const composing = (page: Page) =>
   box(page).evaluate(field =>
@@ -213,6 +226,9 @@ test.describe('001.17 · 手机', () => {
     await page.getByRole('button', { name: '发送', exact: true }).tap();
     await expect.poll(() => state.turns.map(turn => turn.input)).toEqual(['第一行\n第二行']);
     await expect(box(page)).toHaveValue('');
+  });
+  test('001.17 · 触屏手机：求助的回复整段看得到，号码没有被挡住', async ({ page }) => {
+    await help(page, await chatting(page));
   });
 });
 
@@ -418,4 +434,71 @@ test('404.12 · 登录后说明更新了：焦点到说明的标题，同意以�
   await page.getByRole('checkbox', { name: /同意/ }).press('Space');
   await page.getByRole('button', { name: '同意并继续聊天' }).press('Enter');
   await expect(page.getByRole('region', { name: '聊天' })).toBeFocused();
+});
+
+const starting = (page: Page) => page.getByText('正在打开 Momo…');
+const late = (page: Page) => page.getByText('一直没打开的话，请检查网络，再刷新页面。');
+// The lines wait by their styles, which page.clock does not move.
+const wait = (page: Page, ms: number) =>
+  page.evaluate(ms => document.getAnimations().forEach(animation => (animation.currentTime = ms)), ms);
+for (const [why, script] of [
+  ['断在一半', (route: Route) => route.abort()],
+  ['浏览器读不懂', (route: Route) => route.fulfill({ contentType: 'text/javascript', body: 'let = => {' })],
+  ['一直没有来', () => undefined]
+] as const)
+  test(`001.18 · 页面的脚本${why}：先写明正在打开，再写明该怎么办，不是一片白`, async ({ page }) => {
+    await mockServer(page);
+    await page.route(/\/assets\/.*\.js$/, script);
+    await page.goto('/', { waitUntil: 'commit' });
+    await expect(starting(page)).toBeVisible();
+    await expect(starting(page)).toContainText('Opening Momo…');
+    await wait(page, 9900);
+    await expect(late(page)).toBeHidden();
+    await wait(page, 10_000);
+    await expect(late(page)).toBeVisible();
+    await expect(late(page)).toContainText('update your browser');
+    await expect(late(page)).toBeInViewport({ ratio: 1 });
+  });
+
+test('001.18 · 样式也没有来：几行字都在，不用等', async ({ page }) => {
+  await mockServer(page);
+  await page.route('**/assets/**', route => route.abort());
+  await page.goto('/');
+  await expect(starting(page)).toBeVisible();
+  await expect(late(page)).toBeVisible();
+});
+
+test('001.18 · 正常打开：该怎么办的那一行一下也不闪', async ({ page }) => {
+  await mockServer(page);
+  await page.addInitScript(() => {
+    const look = () => {
+      const line = document.querySelector('.starting-late');
+      if (line && getComputedStyle(line).visibility === 'visible') console.log('flash');
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  const seen: string[] = [];
+  page.on('console', message => seen.push(message.text()));
+  // Slow enough that there are frames before the app.
+  await page.route(/\/assets\/.*\.js$/, async route => {
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    await route.fallback();
+  });
+  await page.goto('/', { waitUntil: 'commit' });
+  await expect(starting(page)).toBeVisible();
+  await expect(page.locator('.login-panel')).toBeVisible();
+  await expect(page.locator('.starting')).toHaveCount(0);
+  expect(seen).not.toContain('flash');
+});
+
+test.describe('没有 JavaScript', () => {
+  test.use({ javaScriptEnabled: false });
+  test('001.18 · 浏览器关掉了 JavaScript：直接写明', async ({ page }) => {
+    await page.goto('/');
+    // getByText leaves out what is in a <noscript>.
+    const line = page.locator('noscript p');
+    await expect(line).toBeVisible();
+    await expect(line).toContainText('浏览器关掉了 JavaScript，这个页面打不开。');
+  });
 });

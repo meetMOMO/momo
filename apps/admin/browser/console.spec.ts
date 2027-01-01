@@ -937,6 +937,31 @@ test('510.5 · 停用回复写明用户还能做什么，全部停用写明只�
   ]);
 });
 
+test('501 · 后台的脚本没有来：按上线时的安全头，先写明正在打开，再写明该怎么办，不是一片白', async ({ page }) => {
+  const site = readFileSync(new URL('../../../deploy/server/console-path.caddy', import.meta.url), 'utf8');
+  const policy = /Content-Security-Policy "([^"]+)"/.exec(site)![1]!;
+  const refused: string[] = [];
+  page.on('console', message => {
+    if (message.text().includes('Content Security Policy')) refused.push(message.text());
+  });
+  await page.route('**/admin/', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': policy } });
+  });
+  await page.route(/\/assets\/.*\.js$/, route => route.abort());
+  await page.goto('/admin/');
+  await expect(page.getByText('正在打开 Momo 后台…')).toBeVisible();
+  const late = page.getByText('一直没打开的话，请检查网络，再刷新页面。');
+  // The lines wait by their styles, so they can be moved on.
+  const wait = (ms: number) =>
+    page.evaluate(ms => document.getAnimations().forEach(animation => (animation.currentTime = ms)), ms);
+  await wait(9900);
+  await expect(late).toBeHidden();
+  await wait(10_000);
+  await expect(late).toBeVisible();
+  expect(refused).toEqual([]);
+});
+
 test('501 · 按上线时的安全头打开，弹出框和提示都正常', async ({ page }) => {
   const site = readFileSync(new URL('../../../deploy/server/console-path.caddy', import.meta.url), 'utf8');
   const policy = /Content-Security-Policy "([^"]+)"/.exec(site)![1]!;
