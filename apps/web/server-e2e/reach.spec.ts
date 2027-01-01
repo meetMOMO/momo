@@ -87,8 +87,8 @@ test('303、001.15 · 旧一点的浏览器：读得到语音能不能用，录�
 });
 
 // Says something that gets the numbers for help, and sees the whole answer with nothing over the number.
-async function help(page: Page, state: Awaited<ReturnType<typeof mockServer>>) {
-  state.answer = { kind: 'crisis', reply: support('CN', 'zh-CN', { region: 'CN', phone: '12356' }) };
+async function help(page: Page, state: Awaited<ReturnType<typeof mockServer>>, language: 'zh-CN' | 'en' = 'zh-CN') {
+  state.answer = { kind: 'crisis', reply: support('CN', language, { region: 'CN', phone: '12356' }) };
   await page.goto('/');
   await box(page).fill('我不想活了');
   await page.getByRole('button', { name: '发送', exact: true }).click();
@@ -109,8 +109,8 @@ async function help(page: Page, state: Awaited<ReturnType<typeof mockServer>>) {
   return reply;
 }
 
-// Phones on their side, a laptop's page at 200 percent and a small old window. The last two are an ordinary phone and an
-// ordinary computer, which stay as they were.
+// Phones on their side, a laptop's page at 200 percent and a small old window. The last three are an ordinary phone, a
+// small window on a computer with room for three columns, and an ordinary computer. They stay as they were.
 for (const [width, height] of [
   [844, 340],
   [844, 390],
@@ -118,6 +118,7 @@ for (const [width, height] of [
   [768, 400],
   [800, 600],
   [390, 844],
+  [960, 600],
   [1280, 800]
 ] as const)
   test(`001.16 · ${width}×${height}：求助的回复整段看得到，号码没有被挡住；「记忆与数据」打得开也关得上`, async ({
@@ -130,7 +131,7 @@ for (const [width, height] of [
 
     const panel = page.locator('.memory-inspector');
     const close = page.getByRole('button', { name: '关闭记忆与数据' });
-    if (width > 1000) {
+    if (width > 930 && height > 590) {
       // Beside a wide chat it is always there.
       await expect(panel).toBeInViewport({ ratio: 1 });
       await expect(close).toBeHidden();
@@ -143,6 +144,16 @@ for (const [width, height] of [
     await close.click();
     await expect(panel).toBeHidden();
     await expect(reply).toBeInViewport({ ratio: 1 });
+  });
+
+// The English answer is the longest. Windows that are only a little low.
+for (const [width, height] of [
+  [800, 680],
+  [931, 561]
+] as const)
+  test(`001.16 · ${width}×${height}：英文的求助回复更长，也整段看得到，号码没有被挡住`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await help(page, await chatting(page), 'en');
   });
 
 // A browser that does not know the property: neither the rule nor the question whether it is there says yes.

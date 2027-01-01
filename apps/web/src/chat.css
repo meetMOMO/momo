@@ -636,8 +636,10 @@
   }
 }
 /* On a phone: one column, with the menu and the memory panel over it. A low window gets it too, such as a phone on its side
-   or a laptop's page at 200 percent. With the panels beside or below it, one line of the conversation was left. */
-@media (max-width: 740px), (max-width: 1000px) and (max-height: 640px) {
+   or a laptop's page at 200 percent. With the panels beside or below it, one line of the conversation was left. The heights
+   are where the longest answer with numbers for help, the English one, still fits whole. Up to 930px the memory panel lies
+   below the conversation and takes more of it. */
+@media (max-width: 740px), (max-width: 930px) and (max-height: 720px), (max-width: 1000px) and (max-height: 590px) {
   .chat-page,
   .chat-page:has(.chat-frame) {
     padding-block: 8px;
@@ -1804,7 +1806,7 @@ div.agent-preference {
     border-top: 1px solid var(--line);
   }
 }
-@media (max-width: 740px), (max-width: 1000px) and (max-height: 640px) {
+@media (max-width: 740px), (max-width: 930px) and (max-height: 720px), (max-width: 1000px) and (max-height: 590px) {
   .chat-frame[data-guide] {
     grid-template-columns: 100%;
     grid-template-rows: auto minmax(230px, 1fr) minmax(0, 46%);
@@ -2320,12 +2322,12 @@ div.agent-preference {
     display: flex;
   }
 }
-@media (min-width: 1001px), (min-width: 741px) and (min-height: 641px) {
+@media (min-width: 1001px), (min-width: 931px) and (min-height: 591px), (min-width: 741px) and (min-height: 721px) {
   .inspector-toggle {
     display: none !important;
   }
 }
-@media (max-width: 740px), (max-width: 1000px) and (max-height: 640px) {
+@media (max-width: 740px), (max-width: 930px) and (max-height: 720px), (max-width: 1000px) and (max-height: 590px) {
   .chat-page:has(.chat-frame) {
     width: 100%;
     padding-block: 8px;
@@ -2851,7 +2853,7 @@ div.agent-preference {
   flex: none;
   margin: 12px 24px 0;
 }
-@media (max-width: 740px), (max-width: 1000px) and (max-height: 640px) {
+@media (max-width: 740px), (max-width: 930px) and (max-height: 720px), (max-width: 1000px) and (max-height: 590px) {
   .chat-center > .stopped-notice {
     margin-inline: 12px;
   }
