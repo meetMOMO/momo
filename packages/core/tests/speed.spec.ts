@@ -11,6 +11,7 @@ import {
   fewerQuestionsNow,
   forgetRequest,
   mentionsForgetting,
+  noteProblem,
   noteRequest,
   proposals,
   questionText,
@@ -134,4 +135,8 @@ test('114.6 · 忘掉我的名字 · 客气话和动词重复到上限', () => {
     }
   for (const part of ['好的', '我已经', '都忘', 'i have ', 'your name ', '？！'])
     inTime(() => withoutForgetting('zh-CN', long('', part, '删掉了', draft), true));
+});
+test('115.4 · 不保存的内容 · 数字、金额和身体部位重复到上限', () => {
+  for (const part of ['1', '12,', '三', '三千', '断', '门', '每天吃两', '膝盖总是', 'take two ', 'borrow 1', 'a '])
+    for (const end of ['。', '元', '奖金', 'month']) inTime(() => noteProblem(long('', part, end)));
 });

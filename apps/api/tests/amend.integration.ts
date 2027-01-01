@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { buildExport, finishJob, sql, takeJob } from '@meetmomo/momo-database';
 import { amendReply, messages, resolveDate } from '@meetmomo/momo-core';
 import { prepareDraft } from '@meetmomo/momo-llm';
@@ -386,6 +387,35 @@ test('119.7 · 改过期的安排名称说错了，改期前的各条一起改�
   // The new title comes from the message that corrected it, at every date.
   await erase([corrected.row.source_no]);
   assert.deepEqual(await events(), [['confirmed', '参加面试', saturday]]);
+});
+
+test('119.8 · 打字和说话更正都一样：改成病、欠款或开门的码时，不存也不念出来', async t => {
+  const { a, send, memory, act } = await setup(t, '嗯。');
+  // What was spoken arrives as text with how it sounded.
+  const speak = async (input: string) => {
+    const sent = await a.request(`/conversations/${a.id}/turns`, 'POST', {
+      input,
+      client_message_id: randomUUID(),
+      mood: 'neutral'
+    });
+    assert.equal(sent.status, 202);
+    await a.run();
+    return { reply: (await a.history()).replies.at(-1) };
+  };
+  await send('帮我记住我周三下午去游泳');
+  for (const [said, secret] of [
+    ['不是游泳，是去做透析', /透析/],
+    ['不是去游泳，是还小陶三千', /三千/],
+    ['不是游泳，是去拿降压药', /降压/]
+  ] as const)
+    for (const tell of [send, speak]) {
+      const { reply } = await tell(said);
+      assert.equal(reply.reply, amendReply('zh-CN', { kind: 'sensitive', before: '我周三下午去游泳' }), said);
+      assert.doesNotMatch(JSON.stringify(await a.query(sql`select value,proposal from memory_items`)), secret);
+      const [held] = (await memory()).notes;
+      assert.deepEqual([held.text, held.held], ['我周三下午去游泳', true]);
+      assert.equal((await act(held, 'confirm')).status, 200);
+    }
 });
 
 test('119.7 · 聊了几千句、记了上千条以后，照样有回复，说错的那几句仍不给模型', async t => {

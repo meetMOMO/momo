@@ -21,6 +21,7 @@ import {
 // and the third met them once before the rules learned from them, and only that run is a measurement: 12 of 30 and 22 of
 // 40 corrections were read, with 1 of 30 and 0 of 40 other sentences taken for one. `after` is what is offered to the
 // user today, and null marks one that no rule reads. That is harmless as long as nobody is told that it was changed.
+// The code of a locker is null as well: since MOMO-US-115 was widened, no code that opens something is kept.
 type Known = { title: string; date: string } | { name: string; relation: string } | { text: string };
 type Sets = Record<
   'first' | 'second' | 'third',
@@ -577,6 +578,8 @@ test('119.8 · 敏感内容对得上几条都不给出来，也不写进要保�
   // Asked again before anything is written.
   expect(changeProblem({ field: 'text', before: '我周三下午去游泳', after: '我周三下午去看抑郁症' })).toBe('sensitive');
   expect(changeProblem({ field: 'title', before: '参加面试', after: '参加看病' })).toBe('sensitive');
+  for (const after of ['我周三下午去做透析', '我周三要还小陶三千', '我周三的门禁码是 4321', '我周三吃两片二甲双胍'])
+    expect(changeProblem({ field: 'text', before: '我周三下午去游泳', after }), after).toBe('sensitive');
   expect(changeProblem({ field: 'text', before: '我周三下午去游泳', after: '我周四下午去游泳' })).toBeUndefined();
   for (const language of ['zh-CN', 'en'] as const) {
     const reply = amendReply(language, { kind: 'withheld', befores: ['我周三下午去游泳', '我周五晚上也去游泳'] });

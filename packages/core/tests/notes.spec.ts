@@ -117,6 +117,36 @@ test('115.4 · 敏感信息一条也不存，自己的和别人的一样', () =>
     expect(noteRequest(input)?.kind, input).toBe('sensitive');
 });
 
+// Written by kind of sentence while the lists were written, so they only hold what works. They measure nothing. Most are
+// ordinary on purpose: “每天吃两片面包” and “还有三百米” look a lot like a dose and a debt.
+const words: Record<'sensitive' | 'ordinary', string[]> = JSON.parse(
+  readFileSync(new URL('sensitive-notes.json', import.meta.url), 'utf8')
+);
+test('115.4 · 病、药和剂量、欠款分期和收入、开门的码，自己的和别人的都不存', () => {
+  for (const input of [
+    '记住我有脂肪肝',
+    '帮我记住我每天吃两片二甲双胍',
+    '记住我花呗欠了三千',
+    '记住我月供六千',
+    '记住我奖金五千',
+    '记住我血脂高',
+    '记住我爸中风了',
+    '记住我妈有老年痴呆',
+    '帮我记住门禁码是4321',
+    'Remember that I take insulin twice a day',
+    'Please remember that my mom has dementia'
+  ])
+    expect(noteRequest(input)?.kind, input).toBe('sensitive');
+  const missed = words.sensitive.filter(said => noteProblem(said) !== 'sensitive');
+  expect(missed.length, JSON.stringify(missed)).toBeLessThanOrEqual(words.sensitive.length / 100);
+});
+test('115.4 · 只是带着这些字的平常事照常能记', () => {
+  for (const said of ['我不吃香菜', '我喜欢喝粥', '周三交房租', '猫叫胖胖', '我最怕打针', '我每天吃两片面包'])
+    expect(text(`帮我记住${said}`), said).toBe(said);
+  const refused = words.ordinary.filter(said => noteProblem(said) === 'sensitive');
+  expect(refused.length, JSON.stringify(refused)).toBeLessThanOrEqual(words.ordinary.length / 100);
+});
+
 test('115.4 · 地址和号码中间打了空格，一样不存', () => {
   for (const input of [
     '帮我记住我家在 16 号楼',
