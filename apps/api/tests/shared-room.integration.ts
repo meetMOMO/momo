@@ -41,9 +41,10 @@ async function room(t: Parameters<typeof deviceLab>[0], enabled = true, options:
 }
 
 test('刚绑定的设备：不记新的事，也不说私事，不替人删除', async t => {
-  const { linked, ask, facts, memory, type, prompts } = await room(t);
+  const { linked, ask, facts, memory, type, query, prompts } = await room(t);
   await type('我住在苏州');
   await type('我姐姐叫小雨');
+  await query(sql`update accounts set timezone='Asia/Shanghai'`);
   const before = await facts();
   assert.deepEqual(before.map(({ key, value }) => [key, value]).slice(0, 1), [['city', '苏州']]);
   const { device } = await linked();
@@ -52,6 +53,8 @@ test('刚绑定的设备：不记新的事，也不说私事，不替人删除',
   await ask(device, '我搬到杭州了');
   assert.equal(prompts.length, 1);
   assert.ok(!JSON.stringify(prompts).includes('苏州'));
+  // The day and the time are nobody's secret (MOMO-US-105).
+  assert.match(prompts[0].now, /当地是 \d{4}-\d\d-\d\d 星期. \d\d:\d\d/);
   assert.deepEqual(await facts(), before);
   assert.deepEqual((await memory()).candidates, []);
   for (const question of ['我住哪儿', '我姐姐叫什么']) assert.match(await ask(device, question), /手机或网页/);

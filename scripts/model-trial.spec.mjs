@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { inspect } from 'node:util';
+import { gapMarks, nowLine } from '../packages/core/dist/index.js';
 import { conversation, chatCompletionsProvider } from '../packages/llm/dist/index.js';
 import { captureLog } from '../packages/probe/dist/log.js';
 import {
@@ -93,7 +94,9 @@ test('409 · 估算用的上限放得下最长的提示词和历史', () => {
       context: [],
       userName: null,
       watch: 'cases',
-      habits
+      habits,
+      now: nowLine(new Date('2027-01-01T10:00:00Z'), 'Asia/Shanghai', language),
+      gaps: gapMarks([0, 400 * 86_400_000], language)
     };
     const [{ content }] = conversation(prompt);
     // At most 4000 characters of history go along (localReach in apps/api/src/chat/engine.ts).

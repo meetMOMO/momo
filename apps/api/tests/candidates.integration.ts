@@ -70,7 +70,7 @@ test('106.1,2 · 后台整理只提出一条候选，确认前不跨会话使用
   assert.equal((await act(current, 'confirm')).status, 200);
   await send('摄影展的场地终于定了', await a.create());
   assert.deepEqual(prompts.at(-1).context, [
-    '用户确认过的近期安排：2026-12-27 第一次摄影展。只知道安排和日期，不要编造其他细节。'
+    '用户确认过的近期安排：2026-12-27（还有 10 天）第一次摄影展。只知道安排和日期，不要编造其他细节。'
   ]);
   assert.ok(
     (await a.query(sql`select used_keys from turns order by source_no desc limit 1`))[0].used_keys[0].startsWith(
@@ -117,7 +117,7 @@ test('106 · 旧消息没有时区快照时不推算事件，过午夜才处理�
   await a.send('摄影展的场地终于定了');
   clock.setTime(+clock + 2000);
   await a.run();
-  assert.match(prompts.at(-1).context.join(''), /2026-12-18 办摄影展/);
+  assert.match(prompts.at(-1).context.join(''), /2026-12-18（今天）办摄影展/);
   assert.deepEqual((await send('摄影展的场地终于定了')).prompt.context, []);
 });
 
@@ -146,7 +146,7 @@ test('106.3 · 改期替换原安排，明确结束和自然到期后只在问�
   assert.equal((await act(change, 'confirm')).status, 200);
   await send('摄影展筹备有进展了', await a.create());
   assert.deepEqual(prompts.at(-1).context, [
-    '用户确认过的近期安排：2027-01-02 办摄影展。只知道安排和日期，不要编造其他细节。'
+    '用户确认过的近期安排：2027-01-02（还有 16 天）办摄影展。只知道安排和日期，不要编造其他细节。'
   ]);
   assert.deepEqual((await memory()).map(c => c.state).sort(), ['confirmed', 'superseded']);
   // Explicit end.
@@ -155,7 +155,7 @@ test('106.3 · 改期替换原安排，明确结束和自然到期后只在问�
   await send('摄影展的场地终于定了', await a.create());
   assert.deepEqual(prompts.at(-1).context, []);
   await send('我以前办过什么摄影展', await a.create());
-  assert.match(prompts.at(-1).context[0], /之前确认过/);
+  assert.match(prompts.at(-1).context[0], /之前确认过的安排：2027-01-02 办摄影展/);
   // Natural expiry of another confirmed plan.
   await work((await send('明天要参加读书会')).job);
   await act(
@@ -239,7 +239,7 @@ test('106.6 · 一件相关安排时接上话题，多件时先澄清', async t 
   await act((await memory())[0], 'confirm');
   await send('场地终于定了', await a.create());
   assert.deepEqual(prompts.at(-1).context, [
-    '用户确认过的近期安排：2026-12-26 办摄影展。只知道安排和日期，不要编造其他细节。'
+    '用户确认过的近期安排：2026-12-26（还有 9 天）办摄影展。只知道安排和日期，不要编造其他细节。'
   ]);
   for (const input of ['下周六要办摄影展', '下周六要去同学聚会']) await work((await send(input, undefined, b)).job);
   for (const c of await memory(b)) assert.equal((await act(c, 'confirm', {}, b)).status, 200);
@@ -268,8 +268,8 @@ test('说法指南 · 多项安排确认后仍能改期和追问，其他例句�
   assert.deepEqual(change.proposal, { title: '看演唱会', date: '2026-12-27', replaces: concert.id });
   assert.equal((await act(change, 'confirm')).status, 200);
   const ask = async (input: string) => (await send(input, await a.create())).prompt.context.join('');
-  assert.match(await ask('演唱会准备得怎么样了'), /2026-12-27 看演唱会/);
-  assert.match(await ask('When is the concert?'), /a concert on 2026-12-26/);
+  assert.match(await ask('演唱会准备得怎么样了'), /2026-12-27（还有 10 天）看演唱会/);
+  assert.match(await ask('When is the concert?'), /a concert on 2026-12-26 \(in 9 days\)/);
   for (const text of ['如果下周六有空，我就去看演唱会', '朋友下周六要去看演唱会', '下周三要去医院复查']) {
     const { job, prompt } = await send(text);
     assert.doesNotMatch(prompt.context.join(''), /演唱会/);

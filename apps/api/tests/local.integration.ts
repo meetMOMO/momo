@@ -7,7 +7,7 @@ import { chatRoutes } from '../dist/chat/routes.js';
 import { createEngine, executeTurn } from '../dist/chat/engine.js';
 import { claim } from '../dist/chat/store.js';
 import { ollamaProvider } from '@meetmomo/momo-llm';
-import { baseline, halfLife, version } from '@meetmomo/momo-core';
+import { baseline, halfLife, nowLine, version } from '@meetmomo/momo-core';
 
 test('本机预热只接受有效登录，状态轮询不触发加载，预热不等待推理或写入轮次', async t => {
   const { db, provider, a } = await fixture(t);
@@ -620,6 +620,60 @@ test('005.4 · 同一角色的两个会话中，紧接上轮延续节奏，间�
   assert.deepEqual(await a.query(sql`select distinct rules from emotion_changes`), [{ rules: version.rules }]);
   // No mood label is stored as a user fact.
   assert.deepEqual(await a.query(sql`select * from memory_items where kind='fact'`), []);
+});
+
+test('105.8 · 模型知道用户那边的日期和时间，没开长期记忆也不多存，隔了很久的前文写明', async t => {
+  const { a, engine, provider } = await fixture(t);
+  provider.localModel = 'qwen3:8b';
+  const prompts = [];
+  provider.generate = async prompt => {
+    prompts.push(prompt);
+    return '普通回复';
+  };
+  const send = async (input, conversation = a.id) => {
+    await a.send(input, randomUUID(), conversation);
+    await a.run();
+    return prompts.at(-1);
+  };
+  const stored = () =>
+    a.query(sql`select message_at,received_timezone from turns order by source_no desc limit 1`).then(([row]) => row);
+  // Nobody told us where the user is, so the model is not told a day either.
+  assert.match((await send('今天星期几呀')).now, /看不到.*不要猜/);
+  await a.query(sql`update accounts set timezone='Asia/Shanghai'`);
+  const { now } = await send('现在几点了');
+  const [turn] = await a.query(sql`select received_at from turns order by source_no desc limit 1`);
+  assert.equal(now, nowLine(new Date(turn.received_at), 'Asia/Shanghai', 'zh-CN'));
+  // Long-term memory is off, so the message keeps neither. The zone of the login was read for this one request.
+  assert.deepEqual(await stored(), { message_at: null, received_timezone: null });
+  // With it on, the time is the one of the message, however late the answer is written.
+  await a.request('/memory', 'PUT', { enabled: true });
+  let clock = Date.parse('2027-03-05T15:59:00Z');
+  engine.clock = () => new Date(clock);
+  await a.send('今天几号', randomUUID());
+  clock += 10 * 60_000;
+  await a.run();
+  assert.match(prompts.at(-1).now, /2027-03-05 星期五 23:59/);
+  assert.match((await send('What day is it today?')).now, /Saturday 2027-03-06, 00:09/);
+
+  const talk = await a.create();
+  await send('我发烧到39度，好难受', talk);
+  assert.equal((await send('量完了，还是39度', talk)).gaps, undefined);
+  await a.query(sql`update turns set received_at=received_at-interval '31 days' where conversation_id=${talk}`);
+  const back = await send('我回来啦', talk);
+  assert.deepEqual(back.gaps, ['', '', '〔系统附注：和上面的对话隔了 31 天〕']);
+  assert.deepEqual(
+    back.history.map(pair => pair.input),
+    ['我发烧到39度，好难受', '量完了，还是39度']
+  );
+  // And once more from the next message on, now between two messages of the history.
+  assert.deepEqual((await send('早就好了', talk)).gaps, ['', '', '〔系统附注：和上面的对话隔了 31 天〕', '']);
+  const [{ input }] = await a.query(
+    sql`select input from turns where conversation_id=${talk} order by source_no desc limit 1`
+  );
+  assert.equal(input, '早就好了');
+  // A plain sum carries no history, so nothing to say about it.
+  const sum = await send('17 乘 23 是多少', talk);
+  assert.deepEqual([sum.history, sum.gaps], [[], undefined]);
 });
 
 test('005.5 · 非普通成功轮次（取消、重复、危机、审核拒绝、他人风险、检查故障）不推进状态、不写记忆', async t => {

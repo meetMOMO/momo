@@ -1329,6 +1329,11 @@ export type Prompt = {
   productChoices?: readonly { title: string; answer: string }[];
   // Who can read this chat along, on a server (MOMO-US-503).
   watch?: Watch;
+  // The day and time of this message where the user is, or that nobody knows it. For this request only.
+  now?: string;
+  // What stands before a message that came long after the ones above it: one for each of `history`, then one for `input`.
+  // Apart from the texts, because the rules read those.
+  gaps?: string[];
   persona: string;
   tone: string;
   input: string;

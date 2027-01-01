@@ -11,6 +11,7 @@ import {
   defaultManner,
   defaultVoice,
   englishPreference,
+  gapRule,
   hearsOut,
   leansOnCompanion,
   memoryNoteRule,
@@ -33,6 +34,7 @@ import {
   truthfulIdentity,
   unsavedSensitive,
   withoutForgetting,
+  withoutGapMarks,
   withoutHumanClaim,
   withoutInventedLife,
   withheldNote,
@@ -332,10 +334,15 @@ export function conversation(prompt: Prompt): Message[] {
   if (memoryNote) guidance.push(memoryNoteRule(memoryNote, english ? 'en' : 'zh-CN', troubled(prompt)));
   if (prompt.mood && prompt.mood !== 'neutral') guidance.push(moodRule(prompt.mood, english ? 'en' : 'zh-CN'));
   if (prompt.productChoices) guidance.push(productRule(prompt.productChoices, english));
+  // Last, so that everything before it stays the same from one message to the next and a service can go on using it.
+  if (prompt.gaps) guidance.push(gapRule[english ? 'en' : 'zh-CN']);
+  if (prompt.now) guidance.push(prompt.now);
   const messages: Message[] = [{ role: 'system', content: guidance.join('\n') }];
   for (const turn of prompt.history ?? [])
     messages.push({ role: 'user', content: turn.input }, { role: 'assistant', content: turn.reply });
   messages.push({ role: 'user', content: prompt.input });
+  for (const [i, message] of messages.filter(({ role }) => role === 'user').entries())
+    if (prompt.gaps?.[i]) message.content = `${prompt.gaps[i]}\n${message.content}`;
   return messages;
 }
 
@@ -369,7 +376,7 @@ const askedIn = (input: string) => (!/\p{Script=Han}/u.test(input) && /[a-z]/i.t
 export function prepareDraft(prompt: Prompt, original: string) {
   const { input, history } = prompt;
   const language = prompt.language ?? askedIn(input);
-  let draft = shapeDraft(prompt, original);
+  let draft = shapeDraft(prompt, prompt.gaps ? withoutGapMarks(original) : original);
   // Last, so that nothing below can cut these sentences off again. “我已经忘掉了” is never true here, because nothing is
   // deleted from the chat (MOMO-US-114). A written answer that explains how to delete things is left as it is.
   const asked = prompt.memoryNote === 'undeleted';

@@ -173,6 +173,7 @@
 | [MOMO-US-105 AC#5](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 到期可按有效期查历史。删除或撤权后各日期均不再召回，旧问答也不能带回 | ⚠️（须签字） |
 | [MOMO-US-105 AC#6](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 当前至少 95/100、历史至少 90/100，错误可定位到提取、时间选择或生成。记录是否需要 Zep 对照 | ✅ |
 | [MOMO-US-105 AC#7](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 检索和已审回复均达到当前 ≥ 95/100、历史 ≥ 90/100。按类别列出错误阶段、缺答和降级，与固定回归分开报告 | ✅ |
+| [MOMO-US-105 AC#8](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 有用户当地的日期、星期和钟点，和回复同一种语言。不知道时区就写明不知道，不拿服务器的时区猜。隔了 12 小时以上的前文写明隔了多久。安排旁边写「今天」「明天」或「还有 N 天」。关着长期记忆时不多存一项 | ✅ |
 | [MOMO-US-106 AC#1](stories/memory/MOMO-US-106-memory-review.md#验收标准) | 普通已审回复不等后台。只有一条带来源和目标日期的候选，确认前新会话不使用 | ⚠️（须签字） |
 | [MOMO-US-106 AC#2](stories/memory/MOMO-US-106-memory-review.md#验收标准) | 可核对原值、新值、来源与有效期。确认后新会话可问进展，拒绝后旧任务不再提议同一来源 | ⚠️（须签字） |
 | [MOMO-US-106 AC#3](stories/memory/MOMO-US-106-memory-review.md#验收标准) | 当前摘要只显示有效安排，已结束的事仅在询问历史时使用，临时感受不成为用户标签 | ⚠️（须签字） |

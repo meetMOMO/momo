@@ -77,6 +77,8 @@ import {
   mentionsKeeping,
   messages,
   minorNotice,
+  nowLine,
+  gapMarks,
   noteLine,
   openingLine,
   amendReply,
@@ -586,6 +588,7 @@ async function localHistory(
   const oldest = recent.rows.at(-1)?.received_at;
   const withdrawn = oldest ? await withdrawnPlans(tx, oldest) : [];
   const history = [];
+  const times = [];
   const inputs = [];
   const controlInputs = [];
   const received = new Date(t.received_at).getTime();
@@ -606,7 +609,7 @@ async function localHistory(
   // Read role preferences afresh. A user's previous answer, a friend's color or a cleared
   // role preference must not be used to pick a color or attach the wrong deletion keys.
   if (companionQuestion)
-    return { pairs: [], inputs: [], controlInputs: controlInputs.reverse(), companionQuestion, colorTopic };
+    return { pairs: [], times: [], inputs: [], controlInputs: controlInputs.reverse(), companionQuestion, colorTopic };
   for (const { input, reply, received_at, used_keys, source_no, context_sources, cursor } of recent.rows) {
     // Events, people and traits are reread from their confirmed rows each turn. An old reply never carries one forward.
     // While the two talk about a plan Momo asked about, what was said about that one stays (MOMO-US-308).
@@ -641,6 +644,7 @@ async function localHistory(
     remaining -= input.length + reply.length;
     if (remaining < 0) break;
     history.push({ input, reply });
+    times.push(new Date(received_at).getTime());
     if (cursor === expected && inputs.length < recentTurns) {
       inputs.push({ input, ageMs: received - new Date(received_at).getTime() });
       expected--;
@@ -653,6 +657,8 @@ async function localHistory(
   }
   return {
     pairs: history.reverse(),
+    // When each of them was sent, and this message.
+    times: [...times.reverse(), received],
     inputs: inputs.reverse(),
     controlInputs: controlInputs.reverse(),
     companionQuestion,
@@ -757,6 +763,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     history,
     language: selectedLanguage,
     region,
+    zone,
     habit,
     traits,
     reflect,
@@ -792,8 +799,9 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
           events: boolean;
           people: boolean;
           traits: boolean;
+          timezone: string | null;
         }>(
-          sql`select user_id,memory,memory_version,data_version,region,reflection,events,people,traits from accounts where user_id=${t.user_id}`
+          sql`select user_id,memory,memory_version,data_version,region,reflection,events,people,traits,timezone from accounts where user_id=${t.user_id}`
         )
       ).rows;
       const languageTail = await tx.execute<{ input: string }>(sql`
@@ -905,6 +913,8 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         history,
         language,
         region: engine.support?.region ?? settings?.region ?? 'unknown',
+        // With long-term memory off no time zone is kept with the message. The one from the login is only read here.
+        zone: t.received_timezone ?? settings?.timezone,
         habit: await confirmedHabit(tx, { memory: memoryOn }),
         // Confirmed traits are only read here, and only when this turn could use them: its intent decides
         // (MOMO-US-111). Without an intent model only the rules can ask for a plan or advice.
@@ -1230,6 +1240,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
               (t.remember !== 'auto' || (!memory.proposals.length && !memory.corrections.length))
             ? ('unchanged' as const)
             : undefined;
+  const gaps = history && gapMarks(history.times, language);
   const prompt = {
     persona,
     ...expression,
@@ -1239,6 +1250,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     context: memory.context,
     // Previous replies may repeat a personal fact even when this turn has no retrieved context.
     history: intent.label === 'task' ? [] : history?.pairs,
+    ...(gaps && intent.label !== 'task' ? { gaps } : {}),
     ...(engine.hosted ? { watch: (await staffCanRead(engine.db)) ? ('staff' as const) : ('cases' as const) } : {}),
     ...(questions ? { questions } : {}),
     ...(personal
@@ -1246,6 +1258,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
           language,
           agent: agentForPrompt,
           userName: memory.userName,
+          now: nowLine(new Date(t.message_at ?? t.received_at), zone, language),
           factCount,
           ...(setup && maybeAboutProduct(question) ? { productChoices: productChoices(language, setup) } : {}),
           ...(memoryNote ? { memoryNote } : {}),

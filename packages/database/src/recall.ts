@@ -11,7 +11,7 @@ import {
   type ReplyLanguage
 } from '@meetmomo/momo-core';
 import type { Transaction } from './index.js';
-import { severalPlans } from './candidates.js';
+import { planLabel, severalPlans } from './candidates.js';
 import { noteList, storedNotes } from './notes.js';
 import { confirmedPeople, type ConfirmedPerson } from './understanding.js';
 
@@ -74,12 +74,13 @@ export async function recalled(
   const shown = plans.slice(0, limit);
   const result = { ...none, used: shown.map(({ id }) => `event:${id}`), sources: shown.map(p => p.source_no) };
   const [plan] = shown;
-  if (shown.length > 1) result.lines = [severalPlans(shown, language)];
+  const today = localDate(at, a.timezone ?? 'UTC');
+  if (shown.length > 1) result.lines = [severalPlans(shown, language, today)];
   else if (plan)
     result.lines = [
       en
-        ? `The user may be talking about a plan they confirmed: ${plan.title} on ${plan.date}. Only the plan and date are known; do not invent a company, a place or how it went. If it does not fit, do not mention it.`
-        : `用户说的可能是确认过的这件安排：${plan.date} ${plan.title}。只知道安排和日期，不要编造公司、地点和经过。对不上时不要提。`
+        ? `The user may be talking about a plan they confirmed: ${planLabel(plan, today, language)}. Only the plan and date are known; do not invent a company, a place or how it went. If it does not fit, do not mention it.`
+        : `用户说的可能是确认过的这件安排：${planLabel(plan, today, language)}。只知道安排和日期，不要编造公司、地点和经过。对不上时不要提。`
     ];
   const people = has('person') ? await currentPeople(tx) : [];
   const notes = has('note') ? storedNotes(await noteList(tx)) : [];

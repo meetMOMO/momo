@@ -10,6 +10,7 @@ import {
   overlaps,
   recalledPerReply,
   reflectionRules,
+  relativeDay,
   valid,
   type CandidateKind,
   type EventProposal,
@@ -389,11 +390,18 @@ const progressCue = /终于|定了|搞定|筹备|进展|那件事|场地|彩排|
 const historyCue = /以前|之前|上次|过去|曾经|办过|去过|结束了|\b(?:before|last time|used to|previous)\b/i;
 const pastPlanCue = /安排|计划|行程|活动|那件事|\b(?:plans?|events?|schedule|appointments?)\b/i;
 type Plan = { id: string; title: string; date: string; state: string; source_no: number };
+type Dated = Pick<Plan, 'title' | 'date'> & { state?: string };
+// With how far away the day is, because the model counts badly. A plan that was ended before its day is not coming.
+export function planLabel({ title, date, state }: Dated, today: string, language: 'zh-CN' | 'en') {
+  const near = state === 'ended' && date > today ? undefined : relativeDay(date, today, language);
+  if (language === 'en') return `${title} on ${date}${near ? ` (${near})` : ''}`;
+  return `${date}${near ? `（${near}）` : ' '}${title}`;
+}
 // Plans that may be the one meant, with an instruction to ask which. What did not fit is counted, not named.
-export function severalPlans(plans: readonly Pick<Plan, 'title' | 'date'>[], language: 'zh-CN' | 'en', more = 0) {
+export function severalPlans(plans: readonly Dated[], language: 'zh-CN' | 'en', today: string, more = 0) {
   if (language === 'en')
-    return `The user has several confirmed plans: ${plans.map(p => `${p.title} on ${p.date}`).join('; ')}.${more ? ` ${more} more, further from today, are not listed.` : ''} If it is unclear which one they mean, ask first.`;
-  return `用户确认过多件安排：${plans.map(p => `${p.date} ${p.title}`).join('；')}。${more ? `另有 ${more} 件离今天更远的没有列出。` : ''}不确定指哪件时先问清楚，不要猜。`;
+    return `The user has several confirmed plans: ${plans.map(p => `${planLabel(p, today, language)}`).join('; ')}.${more ? ` ${more} more, further from today, are not listed.` : ''} If it is unclear which one they mean, ask first.`;
+  return `用户确认过多件安排：${plans.map(p => `${planLabel(p, today, language)}`).join('；')}。${more ? `另有 ${more} 件离今天更远的没有列出。` : ''}不确定指哪件时先问清楚，不要猜。`;
 }
 // Upcoming confirmed events for a progress update; ended ones only for a question about the past.
 // One relevant event is named. Several are listed, the ones nearest to today, at most as many as one reply may carry.
@@ -423,7 +431,7 @@ export async function eventContext(
   const relevant = named.length ? pool.filter(r => named.includes(r)) : pool;
   if (!relevant.length) return none;
   const en = language === 'en';
-  const label = (r: (typeof rows)[number]) => (en ? `${r.title} on ${r.date}` : `${r.date} ${r.title}`);
+  const label = (r: Dated) => planLabel(r, today, language);
   if (relevant.length === 1) {
     const [r] = relevant;
     const past = asksHistory || r!.date < today || r!.state !== 'confirmed';
@@ -450,7 +458,7 @@ export async function eventContext(
   const nearest = asksHistory ? relevant.slice(-recalledPerReply) : relevant.slice(0, recalledPerReply);
   return {
     answer: undefined,
-    lines: [severalPlans(nearest, language, relevant.length - nearest.length)],
+    lines: [severalPlans(nearest, language, today, relevant.length - nearest.length)],
     used: nearest.map(r => r.id),
     sources: nearest.map(r => r.source_no)
   };
