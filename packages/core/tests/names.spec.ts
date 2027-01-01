@@ -124,6 +124,25 @@ test.each([
 ])('102.7 · 说「叫我%s」，称呼照记', value => {
   for (const said of ['叫我', '以后叫我', '你可以叫我', '称呼我为']) expect(name(said + value), said).toBe(value);
 });
+// Given names without a surname can be made of any characters, a verb first included.
+test.each(
+  (
+    '春林 春梅 秋生 建平 国栋 志明 文杰 思远 晓东 丽华 美玲 秀英 爱国 立新 永强 卫东 红霞 明轩 天佑 晨曦 昊天 诗涵 梦洁 静怡 雅文 慧敏 ' +
+    '乐天 平安 福来 宝玉 家豪 正阳 世杰 少华 振华 德胜 仁杰 东升 长江 清风 彩霞 云飞 鹏程 亦凡 书瑶 学文 学友 君怡 胜男 来喜 保国 起航 ' +
+    '听澜 不凡 默默 重阳 二狗 三毛 杰克 约翰 查理 保罗 可乐 土豆 西瓜'
+  ).split(' ')
+)('102.7 · 没带姓的名字也照记：叫我%s', value => {
+  for (const said of ['叫我', '请叫我', '以后叫我']) expect(name(said + value), said).toBe(value);
+});
+test.each(
+  (
+    '熬粥 挂号 体检 锁门 听网课 测血糖 吸氧 熨衣服 剃须 呼吸 微笑 感恩 相亲 述职 产检 逗猫 付尾款 寄快递 染发 化妆 空腹 伸懒腰 远眺 淘米 ' +
+    '煲汤 除尘 拔插头 跟进 校对 批作业 存钱 低头 念经 守岁 过生日 晨跑 振作 数胎动 表白 道歉 和好 列清单 织毛衣 钓鱼 露营 献血 包粽子 ' +
+    '关灯 关直播 清理冰箱 挺直腰背 联系客户'
+  ).split(' ')
+)('102.7 · 提醒我做的事不当成名字：以后叫我%s', what => {
+  for (const said of ['叫我', '以后叫我']) expect(name(said + what), said).toBeUndefined();
+});
 test.each([
   ['我现在叫老王了', '老王'],
   ['我改叫小雨了', '小雨'],
