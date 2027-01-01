@@ -126,6 +126,27 @@ private let origin = URL(string: "https://momo.example.com")!
     #expect((chat.text, chat.problem) == ("", nil))
   }
 
+  @Test func `在手机上同意了新的说明以后，手表不再叫人去同意；字还在，别的原因不动`() async throws {
+    let (server, _, session) = try await signedIn()
+    try await session.reload()
+    let chat = session.conversation("c")
+    await chat.read()
+    chat.text = "你好"
+    await server.agree(false)
+    await server.refuse(403, #"{"error":"notice_needed","retry":false}"#)
+    await chat.send()
+    try await session.reload()
+    #expect(chat.problem?.code == "notice_needed")
+    await server.agree(true)
+    try await session.reload()
+    #expect(session.conversation("c") === chat)
+    #expect((chat.problem, chat.text, chat.ready) == (nil, "你好", true))
+    await server.refuse(413, #"{"error":"too_long","retry":false}"#)
+    await chat.send()
+    try await session.reload()
+    #expect(chat.problem?.code == "too_long")
+  }
+
   @Test func `连不上时的说法在重新连上以后收起，没发出去的字还在`() async throws {
     let (server, box, session) = try await signedIn()
     let chat = chat(session, box)

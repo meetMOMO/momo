@@ -28,7 +28,8 @@ public final class Conversation {
   public private(set) var sending = false
   public private(set) var online = true
   public private(set) var removed = false
-  /// Why the last message was not taken. Kept until the text changes, goes out again or turns out to have arrived.
+  /// Why the last message was not taken. Kept until the text changes, goes out again or turns out to have arrived, or
+  /// until the reason is gone.
   private var refused: Failure?
   /// Why the last look at the conversation failed. The next one that works ends it.
   private var missed: Failure?
@@ -126,6 +127,10 @@ public final class Conversation {
       }
     }
     if draft.dataVersion != page.dataVersion { keep { $0.dataVersion = page.dataVersion } }
+  }
+  /// The notice was read and agreed to somewhere else. The text is still here to be sent again.
+  func agreed() {
+    if refused?.code == "notice_needed" { refused = nil }
   }
   private func failed(_ error: any Error, sending: Bool = false) {
     guard let failure = Failure.told(error) else { return }
