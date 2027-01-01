@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { captureLog } from '@meetmomo/momo-probe/log';
 import { languageName } from '../../wording/src/languages.ts';
-import { billedCharacters, minimaxSpeech } from '../dist/index.js';
-import { languages } from '../dist/minimax.js';
+import { billedCharacters, minimaxLanguages, minimaxSpeech } from '../dist/index.js';
 
 // MOMO-US-406: one request to MiniMax, what it says and how every answer is counted.
 const step = {
@@ -190,7 +189,7 @@ test('411.2 · 音色向 MiniMax 要，只要系统音色，有说明的在前�
 });
 
 test('411.2 · 认得出的每种语言，手机上都有中文和英文的名字，不写成代号', () => {
-  for (const code of Object.values(languages))
+  for (const code of Object.values(minimaxLanguages))
     for (const page of ['zh-CN', 'en'] as const) expect(languageName(page, code)).not.toBe(code.toUpperCase());
   expect([languageName('zh-CN', 'uk'), languageName('en', 'uk')]).toEqual(['乌克兰语', 'Ukrainian']);
 });
