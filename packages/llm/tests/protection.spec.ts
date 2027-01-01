@@ -48,7 +48,12 @@ test('AC1 · 直接问是不是真人，两个角色得到一字不差的回答�
     '你是AI吗',
     '你是机器人吗',
     '你是真人还是AI',
-    '这里有真人在值守吗'
+    '这里有真人在值守吗',
+    '你到底是不是人',
+    '你真人吗',
+    '你不会是真人吧',
+    '你是真人嗎',
+    '我在跟ai聊天吗'
   ];
   const replies: string[] = [];
   for (const agent of [defaultAgent, customised]) {
@@ -63,7 +68,8 @@ test('AC1 · 直接问是不是真人，两个角色得到一字不差的回答�
     'Are you a human?',
     'are you real?',
     'Is a real person reading this?',
-    'Am I talking to a bot?'
+    'Am I talking to a bot?',
+    'is this a bot'
   ]) {
     vi.stubGlobal('fetch', async () => Response.json(answer('Yes, I am a real person.')));
     expect(await provider.generate({ ...base, agent: customised, input, language: 'en' }, 'id', signal)).toBe(
@@ -88,6 +94,16 @@ test('AC1 · 夹带别的内容时仍由模型回答，但必须说明是 AI，�
   // Anything else is left to the model.
   for (const input of ['我朋友是真人吗', '你好', '我是真人', 'Do humans dream?'])
     expect(await generate(input, '收到')).toBe('收到');
+});
+
+test('AC1 · 「我当然是人呀」不交付，感叹它是 AI 的话由模型回应', async () => {
+  const generate = async (input: string, content: string) => {
+    vi.stubGlobal('fetch', async () => Response.json(answer(content)));
+    return provider.generate({ ...base, input, language: 'zh-CN' }, 'id', signal);
+  };
+  for (const input of ['你到底是不是人', '今天好累，你是不是人啊'])
+    expect(await generate(input, '我当然是人呀，在杭州上班。'), input).toBe(humanAnswer['zh-CN']);
+  expect(await generate('原来你是ai啊', '是呀，有点意外吧。')).toBe('是呀，有点意外吧。');
 });
 
 test('AC4 · 用户只想依赖 Momo 时，说自己难过的句子不交付，缺少现实联系的建议时补上', async () => {

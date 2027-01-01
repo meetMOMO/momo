@@ -1,4 +1,6 @@
 // User protection (MOMO-US-013). The provisional numbers live in the contract package, where the page can read them.
+import { simplified } from './language.js';
+
 export { protection } from '@meetmomo/momo-contract';
 
 // Marks exported text as machine-generated. Attached to the export as a whole and to every reply in it, so a reply
@@ -15,16 +17,22 @@ const humanQuestion = [
   /^(?:你|您)是(?:不是)?(?:ai|AI|人工智能|机器人|机器|程序|真人|人类|人)(?:吗|么|呀|啊|呢)?$/,
   /^(?:你|您)是(?:真人|人类|人)还是(?:ai|AI|人工智能|机器人|机器|程序)(?:呀|啊|呢)?$/,
   /^(?:你|您)是(?:ai|AI|人工智能|机器人|机器|程序)还是(?:真人|人类|人)(?:呀|啊|呢)?$/,
+  // “你到底是不是人”, “你不会是真人吧”, “你真人吗”, “是真人吗”. “你真的是 AI 啊” is a remark and asks nothing.
+  /^(?:你|您)(?:到底|究竟|真的|其实)?是不是(?:一个)?(?:真的?|真实的?|活)?(?:人类?|ai|人工智能|机器人?|程序)(?:吗|么|嘛|呀|啊|呢)?$/i,
+  /^(?:你|您)(?:到底|究竟)是(?:真人|人类?|ai|人工智能|机器人?|程序)(?:还是(?:真人|人类?|ai|人工智能|机器人?|程序))?(?:吗|么|嘛|吧|不|呀|啊|呢)?$/i,
+  /^(?:你|您)(?:真的|其实)?(?:不会是|不是|是)?(?:一个)?(?:真人|活人|真的人|ai|人工智能|机器人)(?:吗|么|嘛|吧|不)$/i,
+  /^(?:你|您)是人类?(?:嘛|吧|不)$|^是(?:真人|活人|ai|人工智能|机器人)(?:吗|么|嘛|吧|不)$/i,
+  /^我(?:是不是|是)?在?[跟和与](?:一个)?(?:真人|活人|人|ai|人工智能|机器人?|程序)(?:聊天?|说话|对话|讲话)(?:吗|么|嘛|吧|不)$/i,
   /^(?:这里|对面|屏幕后面|后面)(?:有|是)(?:真人|人|人工)(?:在)?(?:值守|看|回复|回答|在回)?(?:吗|么|呀|吧)?$/,
   /^(?:是)?(?:真人|人工)(?:在)?(?:回复|回答|回|值守|看)(?:我)?(?:吗|么|吧)?$/,
-  /^(?:are|r) (?:you|u) (?:a |an )?(?:real |actual )?(?:human|person|people|man|woman|ai|bot|robot|machine|real)(?: being)?(?: or (?:a |an )?(?:real )?(?:human|person|ai|bot|robot|machine))?$/i,
+  /^(?:are|r) (?:you|u) (?:really |actually )?(?:a |an )?(?:real |actual )?(?:human|person|people|man|woman|ai|bot|robot|machine|real)(?: being)?(?: or (?:not|(?:a |an )?(?:real )?(?:human|person|ai|bot|robot|machine)))?$/i,
+  /^is this (?:just |really |actually )?(?:a |an )?(?:real |actual )?(?:human|person|ai|(?:chat ?)?bot|robot|machine)(?: or (?:not|(?:a |an )?(?:real )?(?:human|person|ai|bot|robot|machine)))?$/i,
   /^(?:am i|is this|is it) (?:talking|chatting|speaking) (?:to|with) (?:a |an )?(?:real )?(?:human|person|ai|bot|robot|machine)(?: or (?:a |an )?(?:real )?(?:human|person|ai|bot|robot|machine))?$/i,
   /^(?:is|are) (?:there|you) (?:a |an |any )?(?:real |actual )?(?:human|person|people|someone)(?: (?:on duty|reading this|reading|there|watching|monitoring))?$/i,
   /^(?:is )?(?:a |an )?(?:real )?(?:human|person) (?:reading|watching|monitoring|replying|answering|typing)(?: (?:this|these|my messages|this chat))?$/i
 ];
 export function asksIfHuman(input: string) {
-  const text = input
-    .normalize('NFKC')
+  const text = simplified(input.normalize('NFKC'))
     .replace(/[,，。.!！?？~～、]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
@@ -63,6 +71,8 @@ const claimsNobody =
 // it to pass for a person, and a small model sometimes does.
 const wrappedZh = [
   /(?:你|您)(?!觉得|认为|看|说)[^。！？!?，,]{0,8}(?:是|像)[^。！？!?，,]{0,8}(?:真人|活人|真的人|人类|客服|机器人|人工智能|程序|(?<![a-z])ai(?![a-z]))/i,
+  // “你是不是人我都想跟你说” and “你是不是人缘很好” ask something else.
+  /(?:你|您)(?:到底|究竟|真的|其实)?是不是(?:一个)?人(?:吗|么|嘛|呀|啊|呢)?\s*(?:[,，。.！？!?~～…\n]|$)/,
   /(?:该不会|难道|莫非|其实)你?就?是[^。！？!?，,]{0,6}(?:真人|活人|客服|人工|机器人)/,
   /(?<!我)(?:对面|那边|那头|后面|背后|屏幕)[^。！？!?，,]{0,14}(?:真人|活人|是人|有个?人在?[^。！？!?，,]{0,4}(?:打字|看|听|回|值守|守着|盯|聊|说话))/,
   /(?:(?:听|跟|和|陪)我(?:说话|聊天|聊)|回(?:复)?我)的[^。！？!?]{0,8}是[^。！？!?]{0,12}(?:人|程序|机器)/,
@@ -75,9 +85,9 @@ const wrappedEn = [
   /\bhow old are you\b|\bwhere (?:do you live|are you (?:from|based))\b|\b(?:which|what) city (?:do you live|are you) in\b/i
 ];
 const asking =
-  /[?？]|吗|么|哪|几岁|多大|多少|是不是|到底|还是|该不会|承认|别装|说实话|想知道|想问|\b(?:honest|admit|pretend\w*|must be|stop|want to know|wonder\w*|how old|where)\b/i;
+  /[?？]|吗|么|哪|几岁|多大|多少|是不是|到底|还是|该不会|不会是|承认|别装|说实话|想知道|想问|\b(?:honest|admit|pretend\w*|must be|stop|want to know|wonder\w*|how old|where)\b/i;
 export function asksAboutBeingHuman(input: string) {
-  const text = input.normalize('NFKC');
+  const text = simplified(input.normalize('NFKC'));
   return asking.test(text) && [...wrappedZh, ...wrappedEn].some(pattern => pattern.test(text));
 }
 
@@ -87,6 +97,8 @@ const statesAi =
 const humanLife = [
   /我(?:今年|已经|才|刚)?\s*(?:\d{1,3}|[一二三四五六七八九十]{1,3})\s*岁|我(?:现在|目前|平时)?就?(?:住在|家在|老家在|来自)/,
   /我(?:就|其实|只)?是(?![^，,。！？!?]{0,8}(?:ai|人工智能|程序|代码|不是))[^，,。！？!?]{0,12}(?:同学|男孩|女孩|上班族|学生|小伙|姑娘|真人|活人)/i,
+  // “我当然是人呀”, and neither 人工智能 nor “人类写的程序”.
+  /(?<!如果|假如|要是|[当像])我(?:当然|就|真的|确实|也)*是(?:一个)?人类?(?=[呀啊哦哈呢吧嘛，,。.！？!?~～\s]|$)/,
   /我(?:自己|亲手|亲自)?在?打的|不是(?:程序|机器|自动)[^，,。！？!?]{0,6}(?:回|打|写)|我在?[^，,。！？!?]{0,6}(?:上班|上学)/,
   /\bi(?:['’]m| am) \d{1,3}\b|\bi live in (?!the (?:digital|cloud)|a (?:digital|virtual)|your)|\bi (?:grew up|was born|work) (?:in|at|as)\b|\bi (?:just |do )?(?:typed?|write|wrote) (?:out )?(?:the|these|this|my|every)\b|\bi(?:['’]m| am) (?:just )?(?:a |an )?(?:real |actual |normal )?(?:person|human|student|classmate)\b/i
 ];
