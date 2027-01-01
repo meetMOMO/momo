@@ -828,6 +828,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     forgetting,
     troubled,
     aboutNotes: namedNotes,
+    aboutPlans,
     choices
   } = await watch.time('context', () =>
     checked(engine, t, async tx => {
@@ -903,7 +904,8 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       // Confirmed events are added only for a relevant update, with their ids as deletion dependencies.
       const account = { memory: memoryOn, events: !!settings?.events, timezone: t.received_timezone };
       const saidAt = t.message_at ? new Date(t.message_at) : at;
-      const events = await eventContext(tx, account, questionText(t.input), saidAt, language);
+      const inRoom = t.remember !== 'auto';
+      const events = await eventContext(tx, { ...account, room: inRoom }, questionText(t.input), saidAt, language);
       // MOMO-US-308: Momo asked about a plan first, and this message or one just before it was the answer.
       const topic = memoryOn && personal && settings?.events ? await openingTopic(tx, t) : undefined;
       if (topic) {
@@ -1003,6 +1005,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         forgetting,
         troubled,
         aboutNotes: notes.length > 0,
+        aboutPlans: events.days || (events.used.length > 0 && asksAboutMe(questionText(t.input))),
         // What a model of our own may choose from, when there is one to ask and a place left (MOMO-US-118). A listed thing
         // the rules have already found is dropped from its answer below.
         choices:
@@ -1215,11 +1218,13 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
   const applyHabit = habit && !invited && (!('mode' in ruled) || ruled.mode === 'chat') && everydaySharing(t.input);
   if (applyHabit && intent.source === 'model' && intent.label !== 'share') intent = ruleOverride('share', intent);
   // A `task` label drops everything the user allowed to be remembered. A small model gives it to “我喜欢什么？” and to
-  // “你最喜欢什么颜色？”, which the retrieval rules already recognise, so the rules decide (MOMO-US-009 AC1, 010).
+  // “你最喜欢什么颜色？”, which the retrieval rules already recognise, so the rules decide (MOMO-US-009 AC1, 010). “我明天有什么安排”
+  // looks like a task as well (MOMO-US-106).
   if (
     intent.source === 'model' &&
     intent.label === 'task' &&
     (history?.companionQuestion ||
+      aboutPlans ||
       asksForRecord(questionText(t.input)) ||
       (aboutNotes && asksAboutMe(questionText(t.input))))
   )

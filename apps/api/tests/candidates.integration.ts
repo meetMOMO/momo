@@ -249,7 +249,7 @@ test('106.6 · 一件相关安排时接上话题，多件时先澄清', async t 
 });
 
 test('106.7 · 问哪天的安排就带哪天确认过的，没有就写明没有，别人的和没确认的不带', async t => {
-  const { a, b, send, work, memory, act, clock } = await setup(t);
+  const { a, b, engine, send, work, memory, act, clock } = await setup(t);
   const plan = async (input: string, confirmed = true, actor = a) => {
     await work((await send(input, undefined, actor)).job);
     const [item] = (await memory(actor)).filter(({ state }) => state === 'proposed');
@@ -294,6 +294,12 @@ test('106.7 · 问哪天的安排就带哪天确认过的，没有就写明没�
   );
   for (const input of ['明天有什么好看的电影', '你明天有安排吗', '帮我安排一下明天', '他明天有事吗'])
     assert.deepEqual(await ask(input), { context: [], used: 0 }, input);
+  // A small model takes such a question for a task, and a task is given nothing of the user. The rules know better.
+  engine.intent = { version: 'scripted', classify: async () => JSON.stringify({ label: 'task', confidence: 0.95 }) };
+  assert.match((await ask('我明天有什么安排')).context[0], /2026-12-18（明天）面试/);
+  assert.match((await ask('我的摄影展还有几天？')).context[0], /办摄影展/);
+  assert.deepEqual(await ask('帮我写一段摄影展的介绍'), { context: [], used: 0 });
+  engine.intent = undefined;
   // One plan that day may be what the mood is about. With two nobody can tell.
   assert.deepEqual((await ask('明天好紧张')).context, [
     '用户说的可能是确认过的这件安排：2026-12-18（明天）面试。只知道安排和日期，不要编造公司、地点和经过。对不上时不要提。'

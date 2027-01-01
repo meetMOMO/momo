@@ -431,7 +431,8 @@ function agendaLine(plans: readonly Plan[], { from, to }: Days, language: 'zh-CN
 // One relevant event is named. Several are listed, the ones nearest to today, at most as many as one reply may carry.
 export async function eventContext(
   tx: Transaction,
-  a: { memory: boolean; events: boolean; timezone: string | null },
+  // `room`: a device that anybody may be listening to. It reads out no list of plans, and brings none up by its day.
+  a: { memory: boolean; events: boolean; timezone: string | null; room?: boolean },
   input: string,
   at: Date,
   language: 'zh-CN' | 'en'
@@ -445,7 +446,7 @@ export async function eventContext(
       order by m.proposal->>'date',m.created_at`)
   ).rows;
   const coming = rows.filter(r => r.state === 'confirmed' && r.date >= today);
-  const days = askedPlans(input, at, a.timezone);
+  const days = a.room ? undefined : askedPlans(input, at, a.timezone);
   if (days) {
     const then = coming.filter(r => r.date >= days.from && (!days.to || r.date <= days.to));
     const shown = then.slice(0, recalledPerReply);
@@ -462,7 +463,7 @@ export async function eventContext(
   // “以前” selects the time, not the topic. A question about a former city or color needs no past plans.
   if (!named.length && !(asksHistory ? pastPlanCue : progressCue).test(input)) {
     // “明天好紧张” does not say about what. The only plan of that day may be it, and two are not guessed between.
-    const day = dayAhead(input, at, a.timezone);
+    const day = a.room ? undefined : dayAhead(input, at, a.timezone);
     const [plan, ...others] = coming.filter(r => r.date === day);
     if (!plan || others.length) return none;
     return { ...none, lines: [maybePlan(plan, language, today)], used: [plan.id], sources: [plan.source_no] };
