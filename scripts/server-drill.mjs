@@ -518,18 +518,49 @@ MOMO_ASR_BASE_URL=
   assert.equal(opened.stdout.subarray(0, 5).toString(), 'PGDMP');
   assert.notEqual(open('0'.repeat(64)).status, 0);
 
-  step('换掉程序的数据库口令，重新部署后生效');
-  writeFileSync(
-    join(place, '.env'),
-    readFileSync(join(place, '.env'), 'utf8').replace(
-      /^MOMO_DB_API_PASSWORD=.*$/m,
-      `MOMO_DB_API_PASSWORD=${randomBytes(16).toString('hex')}`
-    )
-  );
+  step('AC4 · 部署第三个版本以后，最早的那个版本的镜像没有了，上一个还在，能回退');
+  variant('four', 'RUN true');
+  const images = () =>
+    docker(['images', '--format', '{{.Repository}}:{{.Tag}}'])
+      .split('\n')
+      .filter(name => name.includes(`:${tag('')}`));
+  const before = images();
+  assert.match(works('deploy', tag('four')).stdout, new RegExp(`已清掉更早版本的镜像：${tag('two')}\n`));
+  // The versions that were never in use stay, too.
+  assert.deepEqual(before.filter(name => !images().includes(name)).sort(), [
+    `momo-server-web:${tag('two')}`,
+    `momo-server:${tag('two')}`
+  ]);
+  works('rollback');
+  assert.deepEqual([saved('current'), saved('previous')], [tag('one'), tag('four')]);
+  assert.equal(await say(cookie, conversation, '清掉旧镜像以后'), fakeReply);
+
+  step('AC5 · 换掉程序的数据库口令：部署半路失败时旧的还能用，部署成功或者回退后换成新的');
+  change('MOMO_DB_API_PASSWORD', randomBytes(16).toString('hex'));
+  assert.match(momo('deploy', tag('error')).stderr, new RegExp(`仍在运行 ${tag('one')}`));
+  // It has to sign in again, with the password it was started with.
+  compose('restart', 'api');
+  await until(async () => (await call('/api/local/conversations', { cookie })).status === 200, 60, 'locked out');
+  assert.equal(await say(cookie, conversation, '换口令没有成功'), fakeReply);
   works('deploy', tag('one'));
-  assert.deepEqual([saved('current'), saved('previous')], [tag('one'), tag('two')]);
+  assert.deepEqual([saved('current'), saved('previous')], [tag('one'), tag('four')]);
   cookie = await signIn('xiaoyu', words);
   assert.equal(await say(cookie, conversation, '换口令以后'), fakeReply);
+  // Without a deployment in between, the container of the database still has the one from before.
+  change('MOMO_DB_API_PASSWORD', randomBytes(16).toString('hex'));
+  works('rollback');
+  assert.equal(await say(cookie, conversation, '换口令以后直接回退'), fakeReply);
+  works('rollback');
+  assert.deepEqual([saved('current'), saved('previous')], [tag('one'), tag('four')]);
+
+  step('602.5 · 改手机 App 的最低版本，操作记录里有原来的和新的');
+  works('app', 'ios', '9.9.9');
+  works('app', 'ios', '0.0.0');
+  assert.equal(
+    sql(`select string_agg(concat_ws(' ',operator_name,target,detail->>'from',detail->>'to'),',' order by at)
+      from admin.audit where action='app_minimum'`),
+    '服务器命令 ios 9.9.9,服务器命令 ios 9.9.9 0.0.0'
+  );
 
   await backupDrill({ version: tag('one') });
   await renewDrill({ version: tag('one') });

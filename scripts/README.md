@@ -242,7 +242,7 @@ docker load -i momo-server-<版本>.tar.gz
 | `deletion list`、`deletion finish <编号>`     | 看没完成的删除，结束它的备份步骤。还有旧备份时拒绝                                           |
 | `voice <版本>`                                | 下载自己的语音识别模型并启动。只在有显卡的服务器上用                                         |
 | `logs [服务]`                                 | 看日志。日志里没有消息内容                                                                   |
-| `app <ios 或 android> <最低版本>`             | 停用低于这个版本的手机 App，10 秒内生效                                                      |
+| `app <ios 或 android> <最低版本>`             | 停用低于这个版本的手机 App，10 秒内生效，后台的操作记录里有原来的和新的版本                  |
 | `signup <open 或 close 或 status>`            | 注册的总开关。邀请制时条件没满足就不打开，并说明是哪一条                                     |
 | `invite <人数> <天数>`、`uninvite <编号>`     | 发一个邀请码，或者作废它。邀请码只显示一次                                                   |
 | `operator add <账号名> <duty、ops 或 admin>`  | 开后台账号。`duty` 是值班员，`ops` 是运维，`admin` 是管理员。口令按提示输入，不显示          |
@@ -251,6 +251,7 @@ docker load -i momo-server-<版本>.tar.gz
 | `launch-check`                                | 公开上线前检查一遍，列出还没收紧的，全部收紧才通过                                           |
 
 - 换版本时聊天会断开几秒，因为只有一个实例。
+- **磁盘至少要有 5 GB 空的**，不够就不部署新版本。正在运行的版本仍能再部署一次，用来更新设置。部署成功后只留现在的和上一个版本的镜像，更早的会清掉，还要用就重新 `docker load`。部署以前的备份不会跟着清，打开每日备份以后，过期的才清掉。
 - 服务器上还有别的程序时，第一次部署会先看 80、443 端口和剩余内存，不够就停下。Docker 网段和已有网络冲突时，在 `.env` 里加一行 `MOMO_SUBNET=192.168.77`，换成没人用的网段。
 - **安全检查默认关闭**，只留关键词规则，只限虚构账号。打开填 `MOMO_SAFETY_PROVIDER=local`，需要显卡，见[决策 D-22](../requirements/decisions.md#d-22-安全检查做成开关调试阶段默认不检查)。
 - **千问也由这台服务器跑时**，在 `.env` 里填 `COMPOSE_PROFILES=gpu`（没有显卡填 `cpu`）和 `MOMO_SAFETY_BASE_URL=http://ollama:11434`。用显卡要先装好驱动和 `nvidia-container-toolkit`。用 CPU 一句话约 30 秒，只适合后台的人物和习惯识别。千问不对外开端口，自己也连不上外网。

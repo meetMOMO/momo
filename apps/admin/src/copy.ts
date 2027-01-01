@@ -276,6 +276,7 @@ export const actions: Record<string, string> = {
   operator_disable: '停用后台账号',
   switch: '改开关',
   restore: '从备份恢复',
+  app_minimum: '改手机 App 的最低版本',
   account_suspend: '停用账号',
   account_unsuspend: '启用账号',
   account_disable: '锁定账号',

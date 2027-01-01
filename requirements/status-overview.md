@@ -123,7 +123,7 @@
 | 故事 | 优先级 | 状态 | 通过 AC | 前置 / 阻塞 | 更新 |
 | --- | --- | --- | --- | --- | --- |
 | [MOMO-US-401 服务器运行模式，只开真实聊天，缺密钥就不启动](stories/server/MOMO-US-401-server-profile.md) | Critical | In Review | 0/7 | — | 2026-12-23 |
-| [MOMO-US-402 一条命令部署和回退，每天备份，恢复后删掉的内容不回来](stories/server/MOMO-US-402-deploy-backup.md) | Critical | In Review | 0/8 | MOMO-US-401、MOMO-US-408 | 2026-12-31 |
+| [MOMO-US-402 一条命令部署和回退，每天备份，恢复后删掉的内容不回来](stories/server/MOMO-US-402-deploy-backup.md) | Critical | In Review | 0/8 | MOMO-US-401、MOMO-US-408 | 2027-01-01 |
 | [MOMO-US-403 自托管千问 8B，验证安全检查和意图识别](stories/server/MOMO-US-403-gpu-model.md) | High | In Progress | 0/9 | MOMO-US-402、MOMO-US-408 | 2026-12-23 |
 | [MOMO-US-404 拿到邀请码的成年人才能注册，注册前先知道工作人员能看聊天](stories/server/MOMO-US-404-invited-signup.md) | Critical | In Review | 0/10 | MOMO-US-401、MOMO-US-402 | 2026-12-27 |
 | [MOMO-US-405 服务器版语音输入，录音只发给运营者指定的识别服务](stories/server/MOMO-US-405-server-asr.md) | High | In Progress | 0/6 | MOMO-US-401、MOMO-US-402 | 2026-12-24 |
@@ -147,7 +147,7 @@
 | [MOMO-US-503 调试期能查看账号的聊天和处理过程，上线时一个开关关掉](stories/admin/MOMO-US-503-chat-view.md) | High | In Review | 0/7 | MOMO-US-404、MOMO-US-501 | 2026-12-24 |
 | [MOMO-US-504 出现危机个案能通知到值班人，并记下处理结果](stories/admin/MOMO-US-504-crisis-cases.md) | Critical | In Review | 0/7 | MOMO-US-404、MOMO-US-501 | 2026-12-24 |
 | [MOMO-US-505 投诉和申诉有人回复，用户在原来的面板里看到答复](stories/admin/MOMO-US-505-complaints.md) | High | In Review | 1/5 | MOMO-US-501 | 2026-12-25 |
-| [MOMO-US-506 能看到服务是否正常，能重跑失败任务，也能紧急停用](stories/admin/MOMO-US-506-service-status.md) | Medium | In Review | 0/5 | MOMO-US-406、MOMO-US-501 | 2026-12-25 |
+| [MOMO-US-506 能看到服务是否正常，能重跑失败任务，也能紧急停用](stories/admin/MOMO-US-506-service-status.md) | Medium | In Review | 0/5 | MOMO-US-406、MOMO-US-501 | 2027-01-01 |
 | [MOMO-US-507 能看到聊天和朗读费用、回复反馈、删除进度和当前设置](stories/admin/MOMO-US-507-usage-reports.md) | Low | In Review | 3/6 | MOMO-US-406、MOMO-US-408、MOMO-US-501 | 2026-12-24 |
 | [MOMO-US-508 上线前收紧后台，工作人员看不到聊天也改不了口令](stories/admin/MOMO-US-508-launch-tightening.md) | High | In Review | 0/4 | MOMO-US-501、MOMO-US-502、MOMO-US-503、MOMO-US-509 | 2026-12-24 |
 | [MOMO-US-509 忘了口令时，用自己保管的恢复码找回账号](stories/admin/MOMO-US-509-recovery-code.md) | High | In Review | 0/4 | MOMO-US-404 | 2026-12-31 |
@@ -160,7 +160,7 @@
 | 故事 | 优先级 | 状态 | 通过 AC | 前置 / 阻塞 | 更新 |
 | --- | --- | --- | --- | --- | --- |
 | [MOMO-US-601 手机和设备各有自己的登录，丢了哪一台就停掉哪一台](stories/platform/MOMO-US-601-client-tokens.md) | Critical | In Review | 0/8 | MOMO-US-401 | 2026-12-24 |
-| [MOMO-US-602 接口有版本、有文档，服务器升级后旧 App 照样能用](stories/platform/MOMO-US-602-versioned-api.md) | High | In Review | 4/7 | MOMO-US-601 | 2026-12-24 |
+| [MOMO-US-602 接口有版本、有文档，服务器升级后旧 App 照样能用](stories/platform/MOMO-US-602-versioned-api.md) | High | In Review | 4/7 | MOMO-US-601 | 2027-01-01 |
 | [MOMO-US-603 连上语音通道，说完一句就能听到回复](stories/platform/MOMO-US-603-voice-channel.md) | Critical | In Review | 2/11 | MOMO-US-405、MOMO-US-406、MOMO-US-601 | 2026-12-24 |
 | [MOMO-US-604 手机上聊到一半，换到网页接着聊](stories/platform/MOMO-US-604-multi-client.md) | High | In Review | 1/6 | MOMO-US-001、MOMO-US-601 | 2026-12-31 |
 | [MOMO-US-605 手机用自己的语音格式，换网络也不断，出错说得清](stories/platform/MOMO-US-605-phone-voice-format.md) | High | In Review | 2/6 | MOMO-US-602、MOMO-US-603 | 2026-12-24 |

@@ -129,6 +129,21 @@ room() {
   [ "$left" -ge "$need" ] || fail "这台服务器只剩 $left MB 内存，至少要有 $need MB，才够 Momo 用又不影响别的程序。没有部署。"
 }
 
+# A full disk stops the database, and chat with it. Backups go into this folder, the rest to where Docker keeps it. Says what
+# to do about it, or nothing.
+disk() {
+  local at left
+  for at in . "$(docker info --format '{{.DockerRootDir}}' 2>/dev/null)"; do
+    left=$(df -Pk "$at" 2>/dev/null | awk 'NR == 2 { print int($4 / 1048576) }') || continue
+    [ -z "$left" ] || [ "$left" -ge 5 ] || {
+      say "磁盘只剩 $left GB，至少要有 5 GB，不然数据库写满以后聊天会停。
+用 docker image ls 找不用的旧镜像，再用 docker image rm 删掉。正在运行的和上一个版本不要删，用 ./momo.sh status 看是哪两个。
+backups 目录里的旧备份也占地方。打开每日备份以后，过期的会自己清掉。"
+      return
+    }
+  done
+}
+
 # Is the model on this server too? Docker Compose reads the same line.
 has_models() { [ -n "$(models_service)" ]; }
 models_service() {
@@ -373,17 +388,39 @@ service_key() {
   ! has_console "$1" ||
     printf "select admin.set_service_key('%s');\n" "$(setting MOMO_ADMIN_ONCALL_KEY)" | psql "$1" >/dev/null 2>&1
 }
+# roles.sql finds the passwords in the container of the database, which keeps those it was made with. This makes it again if
+# .env has changed since, or the programs would start with others than the database gets.
+database() { dc "$1" up -d --wait --wait-timeout 120 postgres </dev/null; }
+# The passwords in .env, all of them or none. What is running has the old ones and cannot connect again after this, so it
+# comes right before `start`.
+passwords() { psql "$1" -1 -f - <roles.sql >/dev/null; }
+# A release takes about 760 MB of its own, for good. The one that runs and the one a rollback leads to stay. Only versions
+# from the history of this folder, so other people's images are safe, and without -f, so is one that is still in use.
+drop_old() {
+  local version old='' gone
+  for version in $(awk '$2 == "deploy" && !seen[$3]++ { print $3 }' state/history); do
+    case $version in "$(saved current)" | "$(saved previous)") ;; *) old+=" momo-server:$version momo-server-web:$version" ;; esac
+  done
+  [ -n "$old" ] || return 0
+  # shellcheck disable=SC2086
+  gone=$(docker image rm $old 2>/dev/null | sed -n 's/^Untagged: momo-server:/ /p' | tr -d '\n') || true
+  [ -z "$gone" ] || say "已清掉更早版本的镜像：${gone# }"
+}
 deploy() {
-  local next=$1 now count
+  local next=$1 now count full
   [[ $next =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] || fail '版本名只能用字母、数字、点、下划线和短横线。'
   images "$next"
   now=$(saved current)
   say '检查设置…'
   check "$next"
   [ -n "$now" ] || room
+  # The version that runs brings nothing new. To deploy it again is how settings get in, and the way back after a restore.
+  full=$(disk)
+  [ -z "$full" ] || [ "$now" = "$next" ] || fail "没有部署，程序没有变。$full"
+  [ -z "$full" ] || say "注意：$full"
   say '启动数据库…'
-  dc "$next" up -d --wait --wait-timeout 120 postgres </dev/null || fail '数据库没有起来，程序没有变。用 ./momo.sh logs postgres 看原因。'
-  psql "$next" -f - <roles.sql >/dev/null || fail '数据库的角色没有设好，程序没有变。'
+  database "$next" || fail '数据库没有起来，程序没有变。用 ./momo.sh logs postgres 看原因。'
+  psql "$next" -v later=1 -f - <roles.sql >/dev/null || fail '数据库的角色没有设好，程序没有变。'
   made=''
   count=$(applied "$next") || fail "读不出数据库现在的状态，没有备份，也没有开始迁移。${now:+仍在运行 ${now}。}"
   if [ "$count" -gt 0 ]; then
@@ -406,6 +443,7 @@ deploy() {
   fi
   say "启动 ${next}…"
   service_key "$next" || fail "后台的密钥没有存进数据库，没有换成 ${next}。${now:+仍在运行 ${now}。}"
+  passwords "$next" || fail "数据库的口令没有设好，没有换成 ${next}。${now:+仍在运行 ${now}。}"
   if ! start "$next" >/dev/null 2>&1; then
     explain "$next"
     if [ -z "$now" ] || [ "$now" = "$next" ]; then
@@ -421,6 +459,7 @@ deploy() {
   fi
   say "$(date -u +%Y-%m-%dT%H:%M:%SZ) deploy $next" >>state/history
   say "正在运行 ${next}。"
+  drop_old || true
   look "$next"
 }
 
@@ -432,6 +471,9 @@ rollback() {
   images "$back"
   check "$back"
   say "从 $now 回到 ${back}，数据库不动…"
+  # A deployment that failed or was refused may have left new ones in .env, and the programs start with those.
+  database "$back" && service_key "$back" && passwords "$back" ||
+    fail '数据库没有起来，或者口令和密钥没有设好，没有回退，程序没有变。用 ./momo.sh logs postgres 看原因。'
   if ! start "$back" >/dev/null 2>&1; then
     explain "$back"
     start "$now" >/dev/null 2>&1 || fail "$back 没有通过健康检查，恢复 $now 也没有成功。现在服务不可用，请看 ./momo.sh logs。"
@@ -775,8 +817,13 @@ case $command in
   account) dc "$(saved current)" exec -T api node apps/api/dist/accounts.js create "$1" </dev/null ;;
   app)
     [[ $1 =~ ^(ios|android)$ && $2 =~ ^[0-9]{1,4}(\.[0-9]{1,4}){2}$ ]] || fail "$usage"
-    printf "insert into app_versions(platform,minimum) values ('%s','%s') on conflict (platform) do update set minimum=excluded.minimum,changed_at=now();\n" "$1" "$2" |
-      psql "$(saved current)"
+    # This can lock out every phone. The version before goes into the record of operators, or nothing is changed.
+    psql "$(saved current)" >/dev/null <<SQL || fail '没有改成，还是原来的最低版本。'
+with old as (select minimum from app_versions where platform='$1'),
+  new as (insert into app_versions(platform,minimum) values ('$1','$2')
+    on conflict (platform) do update set minimum=excluded.minimum,changed_at=now())
+select admin.command('app_minimum','$1',jsonb_build_object('from',(select minimum from old),'to','$2'));
+SQL
     say "${1} 的 App 最低版本现在是 ${2}，10 秒内生效。"
     ;;
   signup)

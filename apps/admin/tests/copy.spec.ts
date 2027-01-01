@@ -11,9 +11,9 @@ const allowed = (check: string) =>
   [...new RegExp(`'${check}',\\s*sql\`[^(]*in \\(([^)]*)\\)`).exec(schema)![1].matchAll(/'([^']+)'/g)].map(m => m[1]);
 
 test('501.9 · 数据库会写进操作记录的每个动作都有中文名', () => {
-  const sql = ['0018_invited_signup', '0019_admin_console', '0026_regional_providers'].map(name =>
-    read(`packages/database/drizzle/${name}.sql`)
-  );
+  const sql = ['0018_invited_signup', '0019_admin_console', '0026_regional_providers']
+    .map(name => read(`packages/database/drizzle/${name}.sql`))
+    .concat(read('deploy/server/momo.sh'));
   const written = new Set(
     sql.flatMap(text => [
       ...[...text.matchAll(/admin\.(?:note\(who|command\(),?'(\w+)'/g)].map(m => m[1]),
@@ -22,6 +22,7 @@ test('501.9 · 数据库会写进操作记录的每个动作都有中文名', ()
     ])
   );
   expect(written.size).toBeGreaterThan(15);
+  expect(written).toContain('app_minimum');
   for (const action of written) {
     if (action === 'login_failed' || !/^login_/.test(action)) expect(copy.actions, action).toHaveProperty(action);
   }
