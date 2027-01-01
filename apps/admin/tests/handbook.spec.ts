@@ -37,7 +37,8 @@ const console_ = {
     '在安全提示上点的'
   ]),
   'pages/accounts.tsx': ['锁定', '解除锁定', '重置口令', '用过的账号', '已停用，停止回复'],
-  'pages/status.tsx': ['重跑', '发给值班群的故障通知']
+  'pages/status.tsx': ['重跑', '发给值班群的故障通知'],
+  'ui.tsx': ['取不到数据，现在的情况不清楚。']
 };
 test('504 · 手册里写的每个按钮和页面，后台和聊天页上都有', () => {
   const known = new Set<string>();

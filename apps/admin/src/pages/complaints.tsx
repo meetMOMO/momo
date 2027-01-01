@@ -6,7 +6,7 @@ import { Ask, Loaded, Page, Table, Tag } from '../ui';
 
 // MOMO-US-505
 export function Complaints() {
-  const queue = useLoad<Complaint[]>('/complaints', 60_000);
+  const queue = useLoad<Complaint[]>('/complaints', 15_000);
   const [answering, setAnswering] = useState<Complaint>();
   return (
     <Page

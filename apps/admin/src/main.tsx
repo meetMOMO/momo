@@ -126,7 +126,10 @@ function Shell({ me }: { me: Me }) {
           .map(([to, name]) => (
             <NavLink key={to} to={to}>
               {name}
-              {to === '/cases' && open > 0 && <span className="badge">{open}</span>}
+              {to === '/cases' && (cases.error || open > 0) && (
+                // An old number would pass for a good one.
+                <span className="badge">{cases.error ? '?' : open}</span>
+              )}
             </NavLink>
           ))}
         <div className="who">

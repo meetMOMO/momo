@@ -13,7 +13,7 @@ const time = new Intl.DateTimeFormat('zh-CN', {
   minute: '2-digit',
   hourCycle: 'h23'
 });
-export const when = (at: string | null | undefined) => (at ? time.format(new Date(at)) : '—');
+export const when = (at: string | number | null | undefined) => (at ? time.format(new Date(at)) : '—');
 export const count = (value: number) => value.toLocaleString('zh-CN');
 export const ms = (value: number | null | undefined) =>
   value === null || value === undefined

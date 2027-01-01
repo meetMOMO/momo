@@ -39,6 +39,8 @@ const statuses: Record<number, string> = {
   429: '对方限流，或者额度用完'
 };
 
+// Changing who answers may take the database 20 seconds, and after that the group is told, which may take 10 more.
+const switchMs = 45_000;
 // A guess to start with. The laws and the offers changed faster than that in 2026.
 const recheckAfterMs = 180 * 86_400_000;
 const names = new Intl.DisplayNames('zh-CN', { type: 'region' });
@@ -330,12 +332,16 @@ function Choose({ region, step, setup, close }: { region: Region; step: Way; set
       close={close}
       errors={refusals}
       run={form =>
-        api<{ told: boolean } | undefined>(`/regions/${region.code}/${step}`, {
-          providers:
-            read(form, 'first') === 'env' ? null : ['first', 'second'].map(name => read(form, name)).filter(Boolean),
-          shown: now,
-          reason: reasonIn(form)
-        })
+        api<{ told: boolean } | undefined>(
+          `/regions/${region.code}/${step}`,
+          {
+            providers:
+              read(form, 'first') === 'env' ? null : ['first', 'second'].map(name => read(form, name)).filter(Boolean),
+            shown: now,
+            reason: reasonIn(form)
+          },
+          switchMs
+        )
       }
     >
       {select(
@@ -613,11 +619,15 @@ export function Providers() {
               close={close}
               errors={refusals}
               run={form =>
-                api<{ told: boolean } | undefined>(`/regions/${asking.region.code}/${asking.step}`, {
-                  providers: asking.previous,
-                  shown: asking.region.routes[asking.step]!.providers,
-                  reason: reasonIn(form)
-                })
+                api<{ told: boolean } | undefined>(
+                  `/regions/${asking.region.code}/${asking.step}`,
+                  {
+                    providers: asking.previous,
+                    shown: asking.region.routes[asking.step]!.providers,
+                    reason: reasonIn(form)
+                  },
+                  switchMs
+                )
               }
             >
               <Reason />
@@ -655,9 +665,11 @@ export function Providers() {
               close={close}
               errors={refusals}
               run={form =>
-                api<{ told: boolean } | undefined>(`/providers/${asking.provider.id}/${asking.kind}`, {
-                  reason: reasonIn(form)
-                })
+                api<{ told: boolean } | undefined>(
+                  `/providers/${asking.provider.id}/${asking.kind}`,
+                  { reason: reasonIn(form) },
+                  switchMs
+                )
               }
             >
               <Reason />

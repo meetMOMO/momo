@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 
 // The page alone (MOMO-US-501 to 507). What the database and the API allow is tested in apps/admin-api.
 // A status of 0 is a connection that breaks.
@@ -130,6 +130,66 @@ test('504.2 · 手机上打开通知里的链接，不用横着滚动就能认�
   await expect(alert(page)).toHaveText('别人已经认领了。');
   expect(sent.map(({ path }) => path)).toEqual([`POST /cases/${item.case}/claim`]);
 });
+
+// `gone`: the browser knows that it has no network. `silent`: it thinks it has one, and nobody ever answers.
+for (const broken of ['gone', 'silent'] as const)
+  test(`504、506.1 · ${broken === 'gone' ? '断网' : '发出去的都没有回音'}时半分钟里写明取不到，认领不会一直挂着，连上以后也不会自己再发`, async ({
+    page,
+    context
+  }) => {
+    await page.clock.install({ time: new Date('2026-12-24T22:57:20+08:00') });
+    const claim = `/cases/${item.case}/claim`;
+    const { sent, table } = await open(
+      page,
+      '/cases',
+      { role: 'duty' },
+      { 'GET /cases': { body: [item] }, 'GET /status': { body: status }, [`POST ${claim}`]: { status: 204 } }
+    );
+    const badge = page.getByRole('link', { name: '危机个案' }).locator('.badge');
+    await expect(badge).toHaveText('1');
+    await page.getByRole('button', { name: '认领' }).click();
+    const dialog = page.getByRole('dialog');
+    let asked = 0;
+    page.on('request', request => (asked += Number(request.method() === 'POST')));
+    const cut = (route: Route) => (broken === 'gone' ? route.abort('internetdisconnected') : undefined);
+    await page.route('**/api/**', cut);
+    await context.setOffline(broken === 'gone');
+    await dialog.getByRole('button', { name: '认领' }).click();
+    if (broken === 'silent') {
+      await expect(dialog.getByRole('button', { name: '正在处理…' })).toBeDisabled();
+      await page.clock.runFor(20_000);
+    }
+    await expect(dialog.getByRole('alert')).toHaveText(
+      '没有得到答复，不确定有没有生效。不会自动再发，等页面重新取到数据以后核对。'
+    );
+    expect(asked).toBe(1);
+    await dialog.getByRole('button', { name: '取消' }).click();
+    await expect(dialog).toHaveCount(0);
+    // The list was last read at 22:57, and is asked for every 15 seconds. A list nobody answers is given up after 10.
+    await page.clock.runFor(broken === 'silent' ? 5_000 : 15_000);
+    await expect(alert(page)).toContainText('取不到数据，现在的情况不清楚。上一次取到是 2026/12/24 22:57。');
+    await expect(page.getByRole('row')).toHaveCount(0);
+    await expect(badge).toHaveText('?');
+    await page.getByRole('link', { name: '服务状态' }).click();
+    await page.clock.runFor(broken === 'silent' ? 10_000 : 100);
+    await expect(alert(page)).toContainText('取不到数据，现在的情况不清楚。');
+    // The next try, which nobody answers either, does not take the sentence away.
+    await page.clock.runFor(8_000);
+    await expect(alert(page)).toContainText('取不到数据，现在的情况不清楚。');
+
+    await page.unroute('**/api/**', cut);
+    const newer = { ...item, case: item.case.replace(/1$/, '2') };
+    table['GET /cases'] = { body: [item, newer] };
+    await context.setOffline(false);
+    // Second by second, so that an answer has the time to arrive.
+    await expect(async () => {
+      await page.clock.runFor(1000);
+      await expect(badge).toHaveText('2', { timeout: 100 });
+      await expect(alert(page)).toHaveCount(0, { timeout: 100 });
+    }).toPass({ timeout: 20_000, intervals: [100] });
+    await expect(page.getByLabel('告警')).toBeVisible();
+    expect([asked, sent]).toEqual([1, []]);
+  });
 
 test('504.5 · 结束个案要选结果，也要选有没有联系上，列表和操作记录里都看得到', async ({ page }) => {
   const mine = { ...item, claimed_by: 'lin', claimed_at: item.at, mine: true };
@@ -754,7 +814,9 @@ test('511.5 · 保存时断网、列表又取不到，填到一半的窗口还�
   await form.getByLabel('原因').fill('试一家');
   table['GET /providers'] = { status: 0 };
   await form.getByRole('button', { name: '存成草稿' }).click();
-  await expect(form.getByRole('alert')).toHaveText('没有得到答复，不确定有没有生效。请刷新后核对。');
+  await expect(form.getByRole('alert')).toHaveText(
+    '没有得到答复，不确定有没有生效。不会自动再发，等页面重新取到数据以后核对。'
+  );
   // Old settings do not stay on the page behind it.
   await expect(alert(page).filter({ hasText: '取不到数据' })).toHaveCount(1);
   await expect(page.getByRole('heading', { name: '甲家', includeHidden: true })).toHaveCount(0);
