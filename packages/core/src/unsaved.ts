@@ -354,6 +354,65 @@ export function beforeQuestion(language: ReplyLanguage, draft: string, sentence:
   return [said, sentence, asked].filter(Boolean).join(language === 'en' ? ' ' : '');
 }
 
+// ── “我准时提醒你吃药” (MOMO-US-115) ─────────────────────────────────────────────────────────────────────────────────
+// Nothing reminds or wakes anybody at a time. All of this goes once reminders exist, see `reminding` in notes.ts.
+export const cannotRemind = {
+  'zh-CN': '我现在还不能到点提醒你，也不能叫你起床。请用手机的闹钟或日历设一个，免得错过。',
+  en: 'I can’t remind you or wake you at a set time yet. Please set an alarm or a calendar entry on your phone, so you don’t miss it.'
+} as const;
+const zhCalls =
+  /提醒你(?!们|的|自己|家|老[板公婆师]|[妈爸]|朋友|同事|孩子)|叫醒你|喊醒你|把你(?:叫醒|喊醒)|[叫喊催]你(?:起|醒|出|吃|去|上|睡|一声|[的哦啊哈吧啦呀呢吗]|$)/;
+const zhAt =
+  /到点|准时|按时|定时|到时候?|届时|提前|时间一?到|今晚|明[天早晚]|后天|每[天晚早周]|早上|中午|下午|晚上|(?:周|星期|礼拜)[一二三四五六日天末]|\d|[一二两三四五六七八九十]点/;
+const zhWill = /会|来|一定|就|保证|可以|能|负责|帮你|我/;
+// Somebody or something else does it.
+const zhOther =
+  /闹钟|闹铃|手机|日历|备忘|别人|有人|家[人里]|[妈爸哥姐弟妹奶爷]|朋友|同事|室友|[他她它]|谁|让(?!我)|请|昨|刚才/;
+const zhSets = /(?:[帮给替]你(?!自己|的)|我来|我这就).{0,8}[设定订调](?:置|个|一个|好|了|上).{0,10}(?:闹钟|提醒|闹铃)/;
+const zhIsSet =
+  /(?:闹钟|提醒|闹铃)(?:已经?)?[设定订调](?:置)?(?:好|上)?了|已经?.{0,8}[设定订调](?:置)?(?:好|上)?了?.{0,10}(?:闹钟|提醒|闹铃)/;
+const zhCannot =
+  /(?:不能|没法|没办法|无法|不会|不了|做不到|还不|没有(?:闹钟|提醒)).{0,12}(?:提醒|[叫喊]|闹钟)|(?:提醒|[叫喊]你?).{0,6}(?:不了|做不到)/;
+const enWill =
+  /\bi(?:['’]ll| will| can|['’]m going to| am going to|['’]d be happy to| promise to| would love to)\b.{0,24}\b(?:remind you|wake you|get you up|give you an? (?:\w+ )?(?:reminder|nudge|shout|call)|nudge you|ping you)\b/i;
+const enAt =
+  /\b(?:tomorrow|tonight|on time|(?:at|by|around) (?:\d|noon|six|seven|eight|nine|ten)|when it['’]?s time|every|each|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b|\d ?[ap]\.?m\b/i;
+const enSets =
+  /\bi(?:['’]ve| have|['’]ll| will)? (?:just )?set (?:up )?(?:an?|the|your) .{0,16}(?:alarm|reminder|timer)\b/i;
+const enIsSet = /\b(?:alarm|reminder|timer)(?:['’]s| is| has been)? (?:all |now )?set\b/i;
+const enCannot =
+  /\b(?:can['’]?t|cannot|not able|unable|won['’]?t|don['’]?t|no way)\b.{0,40}\b(?:remind|wake|alarms?|reminders?)\b/i;
+// “好的，没问题！” in front of it agreed to it.
+const agrees =
+  /^(?:(?:好|没问题|当然|可以|行|嗯|放心|交给我|包在我身上|sure|thing|of course|absolutely|will do|got it|ok(?:ay)?|no problem|you got it|definitely|consider it done)[的呀啊吧哦啦咯\s,，、]*)+[。！!.~～]*$/i;
+function promisesToRemind(sentence: string, asked: boolean) {
+  return sentence.split(/[,，。！？!?；;~～\n]|\.(?=\s|$)/).some(part => {
+    if (zhCannot.test(part) || enCannot.test(part)) return false;
+    if (zhSets.test(part) || enSets.test(part) || (asked && (zhIsSet.test(part) || enIsSet.test(part)))) return true;
+    if (enWill.test(part)) return asked || enAt.test(part);
+    const call = part.search(zhCalls);
+    if (call < 0) return false;
+    const before = part.slice(0, call);
+    return !zhOther.test(before) && (zhAt.test(before) || (asked && zhWill.test(before)));
+  });
+}
+// `asked` is what `reminding` read in the message. Without it only a promise with a time goes, because “我会提醒你” may
+// be said of something to talk about.
+export function withoutReminder(language: ReplyLanguage, asked: 'only' | 'also' | 'care' | undefined, draft: string) {
+  // “7 a.m. sharp” is one sentence.
+  const all = pieces(draft.replace(/\b([ap])\.m\.(?=\s[a-z])/g, '$1m'));
+  const kept = all.filter(part => !promisesToRemind(part, !!asked));
+  const promised = kept.length < all.length;
+  if (!promised && (!asked || asked === 'care')) return draft;
+  const rest = kept
+    .filter(part => !asked || !agrees.test(part.trim()))
+    .join('')
+    .trim();
+  if (asked && !zhCannot.test(rest) && !enCannot.test(rest))
+    return beforeQuestion(language, rest, cannotRemind[language]);
+  return rest || (language === 'en' ? 'Thanks for telling me. I’m listening.' : '谢谢你告诉我，我在听。');
+}
+
 // The message corrects something, and nothing that is stored was changed by it (MOMO-US-119). The reply may not say that it was.
 const claimsChange =
   /(?:改好|改过来|更正(?:好|过来)?|更新(?:好)?|修改(?:好)?|纠正(?:好|过来)?)了|(?:已经?|帮你|给你|这就)(?:把.{1,20})?(?:改成|改为|改到|更新|更正|修正|修改)|\b(?:i(?:['’]ve| have|['’]ll| will)?|it['’]?s been|that['’]?s been) (?:just |now )?(?:updated?|corrected?|changed?|fix(?:ed)?)\b/i;

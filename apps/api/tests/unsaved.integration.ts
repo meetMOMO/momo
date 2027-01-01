@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildExport, finishJob, sql, takeJob } from '@meetmomo/momo-database';
-import { memoryScope, neverKept, noRecord, notDeleted, notSavedHere } from '@meetmomo/momo-core';
+import { cannotRemind, memoryScope, neverKept, noRecord, notDeleted, notSavedHere } from '@meetmomo/momo-core';
 import { prepareDraft } from '@meetmomo/momo-llm';
 import { claims, person, trait, understandingSetup } from './understanding-fixture.ts';
 
@@ -420,4 +420,36 @@ test('114.6 · 同一句话里说起的安排照样提出来，请它忘掉的�
     (await candidates()).map(({ kind, state }) => [kind, state]),
     [['event', 'proposed']]
   );
+});
+
+test('115.10 · 请它到点提醒或叫醒：写明现在做不到，不记成一件事，也不交给模型。又说了别的就由回复来答', async t => {
+  const { a, say, stored, prompts } = await forgetting(t, '好的！到点我准时提醒你。面试别紧张，你准备得够久了。');
+  const conversation = await a.create();
+  const answer = cannotRemind['zh-CN'];
+  for (const text of ['别忘了周五提醒我取快递', '提醒我晚上八点吃药', '明天早上七点叫我起床'])
+    assert.equal((await say(text, conversation)).reply.reply, answer, text);
+  assert.equal((await say('Remind me to ring the dentist on Friday', conversation)).reply.reply, cannotRemind.en);
+  assert.equal(prompts.length, 0);
+  assert.equal(await stored(a), 0);
+  // The rest of the message gets its reply, without the promise.
+  const mixed = await say('明天面试好紧张，早上七点叫我起床', conversation);
+  assert.equal(mixed.reply.reply, `面试别紧张，你准备得够久了。${answer}`);
+  assert.equal(prompts.length, 1);
+  assert.equal(await stored(a), 0);
+  // What they asked to have kept is kept, and the same answer says what will not happen.
+  const kept = await say('帮我记住周五要取快递，到时候提醒我', conversation);
+  assert.match(kept.reply.reply, /^记下了：「周五要取快递」。/);
+  assert.ok(kept.reply.reply.endsWith(answer));
+  assert.equal(await stored(a), 1);
+  // “提醒我一下你刚才说了什么” is a question for the conversation.
+  const ordinary = await say('提醒我一下你刚才说了什么', conversation);
+  assert.ok(!ordinary.reply.reply.includes(answer));
+});
+
+test('115.10 · 刚显示过求助信息时，请它叫醒也由回复来答，答应的那句照样去掉', async t => {
+  const { a, say, prompts } = await forgetting(t, '我在，慢慢说。');
+  const conversation = await a.create();
+  assert.equal((await say('我不想活了', conversation)).reply.kind, 'crisis');
+  assert.equal((await say('明天早上七点叫我起床', conversation)).reply.reply, '我在，慢慢说。');
+  assert.equal(prompts.at(-1).troubled, true);
 });

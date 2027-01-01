@@ -51,6 +51,7 @@ import {
   asksOnlyIfRemembered,
   asksToStop,
   asksWhatIsSaved,
+  cannotRemind,
   classify,
   companionFavoriteColorAnswer,
   companionColorIsRelevant,
@@ -86,6 +87,7 @@ import {
   questionText,
   replyLanguage,
   recalledPerReply,
+  reminding,
   reviewVerdict,
   riskReasons,
   roomReplies,
@@ -811,11 +813,12 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         !asking && personal && memoryOn && t.remember === 'auto' ? await planAmend(tx, t, stored, at) : undefined;
       // “不是周三，是周四，把原来那条删掉” is a correction, and the wrong day goes with it. An answer that changes nothing is none.
       const amend = planned && !(asksToForget && ['kept', 'gone'].includes(planned.outcome.kind)) ? planned : undefined;
-      // The answer that says where to delete it is a written one. Somebody who may be in danger gets a reply to that
-      // instead, and a device in a shared room has its own words.
+      // The answer that says where to delete it is a written one, and so is the one about an alarm. Somebody who may be in
+      // danger gets a reply to that instead, and a device in a shared room has its own words.
+      const reminds = asking?.outcome.kind === 'remind';
       const troubled =
         !!personal &&
-        (asksToForget || mentionsForgetting(t.input, before)) &&
+        (asksToForget || reminds || mentionsForgetting(t.input, before)) &&
         (inDistress(t.input) || soundsFinal(t.input) || (await wasTroubled(tx, t)));
       const own = t.remember === 'auto' && !asking && !amend && !troubled;
       const one =
@@ -827,7 +830,9 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       const forgetting = request && { written: own && request !== 'said', still: request === 'done', ...one };
       // “以后别老问我问题” is a habit with its own switch and its own confirmation.
       const note =
-        asking?.outcome.kind === 'manner' && settings?.reflection && habitRequest(t.input) ? undefined : asking;
+        (asking?.outcome.kind === 'manner' && settings?.reflection && habitRequest(t.input)) || (reminds && troubled)
+          ? undefined
+          : asking;
       const memory = await buildContext(tx, t, memoryOn, at, t.received_timezone, {
         language,
         question: questionText(t.input),
@@ -1027,7 +1032,11 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
             }
           : {}),
       kind: 'normal',
-      text: noteReply(language, note.outcome),
+      // “帮我记住周五取快递，到时候提醒我”: it is kept, and nothing will remind them.
+      text: [
+        noteReply(language, note.outcome),
+        ...(reminding(t.input) === 'also' ? [cannotRemind[language]] : [])
+      ].join(language === 'en' ? ' ' : ''),
       update: {
         version: relation.version,
         agentVersion: relation.agent_version,

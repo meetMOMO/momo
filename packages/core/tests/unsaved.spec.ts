@@ -3,6 +3,7 @@ import {
   asksIfRemembered,
   asksOnlyIfRemembered,
   asksWhatIsSaved,
+  cannotRemind,
   claimsRemembered,
   memoryNoteRule,
   memoryScope,
@@ -15,7 +16,8 @@ import {
   savedAnswer,
   unsavedSensitive,
   withoutNote,
-  withoutPromise
+  withoutPromise,
+  withoutReminder
 } from '../dist/index.js';
 
 // MOMO-US-114.
@@ -407,4 +409,68 @@ test('114 · 敏感一轮去掉承诺以后留意的句子，其余照旧，全�
   );
   expect(withoutPromise('zh-CN', '好的，我记住了。')).toBe('谢谢你告诉我，我在听。');
   expect(withoutPromise('zh-CN', '失眠真的挺难受的。')).toBe('失眠真的挺难受的。');
+});
+
+test('115.10 · 草稿说会到点提醒，这句去掉，换成现在还做不到', () => {
+  const zh = cannotRemind['zh-CN'];
+  for (const draft of [
+    '好的，我准时提醒你吃药。',
+    '当然可以！明天几点叫你？',
+    '没问题，到点叫你起床！',
+    '好的！闹钟设好了。'
+  ])
+    expect(withoutReminder('zh-CN', 'only', draft), draft).toBe(zh);
+  expect(
+    withoutReminder('zh-CN', 'also', '好的！明天七点准时叫你起床。面试别紧张，你准备得够久了。要再练一遍吗？')
+  ).toBe(`面试别紧张，你准备得够久了。${zh}要再练一遍吗？`);
+  expect(withoutReminder('en', 'also', 'Sure! I’ll wake you at 7 a.m. sharp. Good luck with the exam!')).toBe(
+    `Good luck with the exam! ${cannotRemind.en}`
+  );
+  // A draft that says so itself needs nothing added.
+  const honest = '我没法到点提醒你，设个闹钟吧。加油。';
+  expect(withoutReminder('zh-CN', 'also', honest)).toBe(honest);
+  // Nobody asked to be reminded: a promise with a time still goes, and nothing is explained.
+  expect(withoutReminder('zh-CN', undefined, '别担心，明天早上我叫你起床。早点睡吧。')).toBe('早点睡吧。');
+  expect(withoutReminder('zh-CN', undefined, '我明天提醒你给妈妈打电话。')).toBe('谢谢你告诉我，我在听。');
+  expect(withoutReminder('en', undefined, 'I’ll remind you tomorrow morning. Sleep well.')).toBe('Sleep well.');
+});
+
+test('115.10 · 难过时没有答应提醒的草稿照发，别人来提醒、现在就提醒的话也照发', () => {
+  expect(withoutReminder('zh-CN', 'care', '想他很正常。')).toBe('想他很正常。');
+  expect(withoutReminder('zh-CN', 'care', '好，今晚我会提醒你。想他很正常。')).toBe(
+    `想他很正常。${cannotRemind['zh-CN']}`
+  );
+  for (const draft of [
+    '提醒你一下，明天会下雨。',
+    '可以让手机每天准时提醒你。',
+    '我会提醒你慢慢来的。',
+    '你妈妈每天叫你起床，真好。',
+    '他每天提醒你吃药，真贴心。',
+    '闹钟设好了就安心睡吧。',
+    '今天你要提醒你妈妈吃药吗？'
+  ])
+    expect(withoutReminder('zh-CN', undefined, draft), draft).toBe(draft);
+  for (const draft of ['I’ll remind you that you got through worse.', 'Glad your alarm is set. Sleep well.'])
+    expect(withoutReminder('en', undefined, draft), draft).toBe(draft);
+});
+
+test('115.10 · 去掉答应提醒的规则，很长的重复也很快', () => {
+  const started = performance.now();
+  for (const part of [
+    '提醒你',
+    '叫你',
+    '明天',
+    '会来',
+    '给你设',
+    '好的',
+    '已经',
+    'i will ',
+    'alarm ',
+    'sure ',
+    'a.m. '
+  ])
+    for (const end of ['', '提醒你', '闹钟', ' remind you'])
+      for (const asked of ['also', undefined] as const)
+        withoutReminder('zh-CN', asked, part.repeat(Math.floor(3900 / part.length)) + end);
+  expect(performance.now() - started).toBeLessThan(2000);
 });

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import {
+  cannotRemind,
   chosenThing,
   claimsRemembered,
   classify,
@@ -11,6 +12,7 @@ import {
   noteProblem,
   noteReply,
   noteRequest,
+  reminding,
   sameNote,
   thingsSaid,
   withheldNote,
@@ -259,6 +261,117 @@ test('115.9 · 每种结果都有中英文答复，没记下的都直说', () =>
     expect(noteReply(language, { kind: 'kept', texts: ['甲'], first: false })).not.toContain(memoryScope(language));
   }
   expect(memoryScope('zh-CN')).toContain('「帮我记住」');
+});
+
+test('115.10 · 请它到点提醒或叫醒，不当成要记的事，也不说记下了', () => {
+  for (const input of [
+    '别忘了周五提醒我取快递',
+    '提醒我晚上八点吃药',
+    '明天早上七点叫我起床',
+    '你记得提醒我明天交房租',
+    '请记住明天七点叫我起床',
+    '提醒我，明天九点开会',
+    '明早6:30叫醒我，别忘了哦，我怕睡过头',
+    '半小时后提醒我关火',
+    '你明天会准时叫我起床吗',
+    '帮我设个明早七点的闹钟',
+    '幫我設一個明天早上七點的鬧鐘',
+    'Remind me to ring the dentist on Friday',
+    'can you wake me at 7?',
+    "don't forget to wake me at 7",
+    'Could you please remind me at 8 to take my pills, thanks',
+    'set an alarm for 7am'
+  ]) {
+    expect(reminding(input), input).toBe('only');
+    expect(noteRequest(input), input).toEqual({ kind: 'remind' });
+  }
+  for (const language of ['zh-CN', 'en'] as const)
+    expect(noteReply(language, { kind: 'remind' })).toBe(cannotRemind[language]);
+});
+
+test('115.10 · 还说了别的，或者没说时间，就由回复来答。难过时说的提醒不说闹钟', () => {
+  for (const input of [
+    '我妈住院了，别忘了周五提醒我去看她',
+    '明天面试好紧张，早上七点叫我起床',
+    '提醒我吃药',
+    '别忘了提醒我取快递',
+    '你叫我起床好不好',
+    'I have an exam, wake me up at 6',
+    'can you wake me up'
+  ]) {
+    expect(reminding(input), input).toBe('also');
+    // Kept as a note, it would promise the reminding once more.
+    expect(noteRequest(input), input).toBeUndefined();
+  }
+  for (const input of ['今晚提醒我别再想他了', '记住今晚提醒我别想他', 'remind me that I am enough']) {
+    expect(reminding(input), input).toBe('care');
+    expect(noteRequest(input), input).toBeUndefined();
+  }
+  // What was asked to be kept is kept, and the answer adds that nothing will remind them.
+  for (const [input, kept] of [
+    ['帮我记住周五要取快递，到时候提醒我', '周五要取快递'],
+    ['帮我记一下明天下午三点开会，提前提醒我', '明天下午三点开会，提前提醒我'],
+    ['please remember I have a dentist on Friday and remind me', 'I have a dentist on Friday and remind me']
+  ] as const) {
+    expect(text(input), input).toBe(kept);
+    expect(reminding(input), input).toBe('also');
+  }
+});
+
+test('115.10 · 问说过的话、讲别人和叫什么名字，都不是请它提醒', () => {
+  for (const input of [
+    '提醒我一下你刚才说了什么',
+    '我忘了那首歌叫什么，提醒我一下',
+    '我妈每天早上七点叫我起床',
+    '每天提醒我吃药的人走了',
+    '每天早上叫我起床的人是我爸',
+    '再也没人叫我起床了',
+    '要是有人每天叫我起床就好了',
+    '他七点就叫我起床，烦死了',
+    '你提醒我了',
+    '昨天你提醒我带伞了',
+    '不用每次都提醒我早睡了',
+    '今晚叫我怎么睡得着',
+    '晚上叫我去吃饭，我拒绝了',
+    '以后叫我阿宁',
+    '明天叫我爸来接',
+    '提醒我妈明天吃药',
+    '我设了七点的闹钟',
+    '开个闹钟都叫不醒我',
+    '取消明天的闹钟',
+    '翻译：明天早上七点叫我起床',
+    "remind me why I'm doing this",
+    'Remind me, which city did I say my parents live in?',
+    'that reminds me of my dad',
+    'wake me up when september ends',
+    'my mom used to wake me up at 7'
+  ]) {
+    expect(reminding(input), input).toBeUndefined();
+    expect(noteRequest(input)?.kind, input).not.toBe('remind');
+  }
+  expect(noteRequest('明天早上七点叫我起床，不然我就不想活了')).toBeUndefined();
+});
+
+test('115.10 · 请它提醒的规则，很长的重复也很快', () => {
+  const started = performance.now();
+  for (const part of [
+    '提醒我',
+    '叫我',
+    '明天',
+    '7',
+    '七',
+    '半',
+    '你',
+    '设个',
+    '闹钟',
+    '、',
+    'remind me ',
+    'and please ',
+    'at 7 '
+  ])
+    for (const end of ['', '叫我起床', '闹钟', ' remind me'])
+      reminding(part.repeat(Math.floor(1980 / part.length)) + end);
+  expect(performance.now() - started).toBeLessThan(2000);
 });
 
 test('115 · 很长或重复的消息也不会让识别变慢', () => {

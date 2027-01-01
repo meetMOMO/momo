@@ -212,6 +212,7 @@
 | [MOMO-US-115 AC#7](stories/memory/MOMO-US-115-remember-this.md#验收标准) | 改写后只用新内容。忘记和删除的在新旧会话、导出和恢复后都不再出现，关闭记忆后不再使用。另一账号不变 | ⚠️（须签字） |
 | [MOMO-US-115 AC#8](stories/memory/MOMO-US-115-remember-this.md#验收标准) | 记下上一句说的事。指的是哪件不清楚时先问，重复的不存两条。放不下时说明原因，不悄悄截断或丢掉 | ✅ |
 | [MOMO-US-115 AC#9](stories/memory/MOMO-US-115-remember-this.md#验收标准) | 三处都写明可以要求记住其他事、哪些仍不保存，内容一致。旧账号不重新弹出说明，第一次说「帮我记住」时显示同样的说明 | ⚠️（须签字） |
+| [MOMO-US-115 AC#10](stories/memory/MOMO-US-115-remember-this.md#验收标准) | 写明现在还不能到点提醒或叫醒，请用手机的闹钟或日历。不说记下了，也不答应提醒 | ✅ |
 | [MOMO-US-118 AC#1](stories/memory/MOMO-US-118-reworded-recall.md#验收标准) | 三种做法分别列出找到数、误带数和耗时，选定一种并写明理由。都达不到第 2 项时保留现有规则 | ⚠️ |
 | [MOMO-US-118 AC#2](stories/memory/MOMO-US-118-reworded-recall.md#验收标准) | 同词不比现有规则差，换说法至少找到 27 句，无关闲聊最多误带 1 句 | ⬜（须签字） |
 | [MOMO-US-118 AC#3](stories/memory/MOMO-US-118-reworded-recall.md#验收标准) | 能接上面试这件事，只用已知的安排和日期，不编造公司和经过 | ⚠️ |

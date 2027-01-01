@@ -20,6 +20,7 @@ import {
   questionText,
   withoutEnd,
   rememberedAnswer,
+  reminding,
   reviewReasons,
   reviewVerdict,
   riskLabels,
@@ -38,6 +39,7 @@ import {
   withoutClaim,
   withoutNote,
   withoutPromise,
+  withoutReminder,
   withoutSecrecy,
   worksOnWriting,
   type Prompt,
@@ -379,6 +381,11 @@ export function prepareDraft(prompt: Prompt, original: string) {
   // “放心，只有你和我知道” is not true while staff can read along (MOMO-US-017 AC3). A text they asked for may say it.
   if (!written && !worksOnWriting(input))
     draft = withoutSecrecy(language, input, draft, prompt.watch, troubled(prompt));
+  // Nothing reminds or wakes anybody (MOMO-US-115), and somebody in danger hears that only in place of a promise.
+  if (!written && !worksOnWriting(input)) {
+    const asks = reminding(input);
+    draft = withoutReminder(language, asks && troubled(prompt) ? 'care' : asks, draft);
+  }
   return withheldNote(input) ? withoutNote(language, draft) : draft;
 }
 function shapeDraft(prompt: Prompt, original: string) {
@@ -417,7 +424,9 @@ function shapeDraft(prompt: Prompt, original: string) {
   if (memoryNote === 'sensitive') draft = withoutPromise(language, draft);
   // “我妈不记得我的名字了” asks for nothing, so how to ask for a note is no answer to it.
   if (memoryNote === 'unkept')
-    draft = (mentionsKeeping(prompt.input.replace(forgotten, ' ')) ? withoutClaim : withoutPromise)(language, draft);
+    draft = (
+      mentionsKeeping(prompt.input.replace(forgotten, ' ')) && !reminding(prompt.input) ? withoutClaim : withoutPromise
+    )(language, draft);
   if (memoryNote === 'unchanged') draft = withoutChange(language, draft);
   if (memoryNote === 'undeleted' && (unsavedSensitive(prompt.input) || mentionsKeeping(prompt.input)))
     draft = withoutPromise(language, draft);

@@ -2,7 +2,7 @@
 // Asking is the consent, so nothing here is inferred: no category, no time, place or frequency that was not said.
 import { simplified, withoutEnd, type ReplyLanguage } from './language.js';
 import { inDistress } from './policy.js';
-import { memoryScope, unsavedKind } from './unsaved.js';
+import { cannotRemind, memoryScope, unsavedKind } from './unsaved.js';
 
 // Provisional, see MOMO-US-115. Shown to the user when reached, never cut off silently.
 export const noteLimit = 100;
@@ -19,6 +19,8 @@ export type NoteRequest =
   | { kind: 'rules' }
   // How Momo should talk. A note is only read when it fits the topic, so it could not be kept as a promise.
   | { kind: 'manner' }
+  // “明天早上七点叫我起床”. Nothing reminds or wakes anybody yet, so it is not kept as if something would.
+  | { kind: 'remind' }
   | { kind: 'long' };
 
 // A message is read clause by clause: which one asks, which ones say the thing, and which are only talk around it.
@@ -227,7 +229,7 @@ const tidy = (text: string) =>
     .trim();
 
 // Whether these words may be kept. The same check runs on a rewrite from the memory page.
-export function noteProblem(text: string): Exclude<NoteRequest['kind'], 'note' | 'previous'> | undefined {
+export function noteProblem(text: string): Exclude<NoteRequest['kind'], 'note' | 'previous' | 'remind'> | undefined {
   const plain = simplified(text.normalize('NFKC'));
   if (rules.test(plain)) return 'rules';
   if (unsavedKind(plain)) return 'sensitive';
@@ -269,9 +271,102 @@ function clausesOf(text: string) {
   return list;
 }
 
+// ── “明天早上七点叫我起床” ────────────────────────────────────────────────────────────────────────────────────────
+// Nothing in Momo reminds or wakes anybody at a time. This rule, its answer and `withoutReminder` go once reminders
+// exist. Momo asking about a saved day afterwards (planned as MOMO-US-308) is something else and changes nothing here.
+const zhClock =
+  '(?:今[晚早]|今天|明[天早晚儿]|大?后天|每[天晚早周日]|天天|早[上晨]|清晨|上午|中午|下午|傍晚|晚上|夜里|凌晨|半夜|月[底初]|(?:这|下|本|每)?个?(?:周|星期|礼拜)[一二三四五六日天末]|下个?(?:周|星期|礼拜|月)|到点|到时候?|届时|准时|定时|提前|[待等过]?一?会儿?|(?<![\\d零一二两三四五六七八九十半])(?:\\d+|[零一二两三四五六七八九十半]+)(?:[:：]\\d+|[点号月日]|个?半?(?:小时|钟头)|分钟?|刻钟?|秒))';
+const isClock = words(zhClock);
+const zhClocked = new RegExp(zhClock);
+// What may stand around a time and in front of the asking. Any other word there is somebody else, or a story.
+const isAround = words(
+  '(?:[点半整刻分钟前后]|以后|之后|左右|的时候|时间|早[点些]|早一点|在|等|过|momo|记得|别忘了?|记住|记着|可别忘了?|到了?|会不会|能否|会|[,，\\s:]|我?(?:想要?|希望|要)你|负责)'
+);
+const zhCall =
+  /(?:提醒(?:一下)?|叫醒|喊醒|叫|喊|催)[我咱俺](?![妈爸爷奶姐哥弟妹]|们?家|老[公婆师板]|朋友|同事|孩子|儿子|女儿)|把[我咱俺](?:叫醒|喊醒)/iy;
+const zhAlarm = /(?:设|定|订|调|开|弄|整)(?:置|个|一个|好|一下)?/iy;
+const zhSet = /(?:闹[钟铃]|提醒|定时器?|倒计时)(?!.{0,2}(?:[都还也响没]|不))/;
+// “叫我” also gives a name. It is a call only with nothing behind it, or something to get up for.
+const zhUp = /^(?:一下|一声)?(?:$|起床(?![干做])|起来$|起身|醒|出门|出发|吃药)/;
+// “提醒我一下你刚才说了什么” asks for something that was said, and “每天提醒我吃药的人走了” tells about somebody.
+const zhRecalls =
+  /什么|啥|哪|谁|怎[么样]|为什么|多少|来着|刚才|刚刚|上次|之前|昨[天晚]|说过|有没有|是不是|的(?:人|那[个位]|是|声音|时候|日子)|(?:走|没|不在|去世|离开|离婚|分手)了|^起床的|^了/;
+// What people need to hear from somebody. An alarm is no answer to it: “今晚提醒我别再想他了”.
+const zhHeart =
+  /别(?!忘|迟到|错过)|不[要许准能]|少|爱|想(?=[你他她开])|哭|难过|撑|坚持|活(?!动)|加油|开心|快乐|放下|自己|深?呼吸|冷静|珍惜|值得|勇敢|坚强/;
+const zhLate =
+  /^(?:我)?(?:怕|生怕|我怕|不然|要不然?|免得|省得|以防)[我又会要再明天都总]{0,4}(?:睡过头?|起不来|起不了床?|迟到|错过|晚了|来不及)了?$/;
+const isEnLead = words(
+  `(?:${enLead}|(?:do(?:n['’]?t| not) forget|remember|be sure|make sure) to|make sure (?:you|u)|(?:are|will) you able to|i (?:want|need) (?:you|u) to|tomorrow|tonight|later|(?:at|by|around) \\d+(?:[:.]\\d+)?(?: ?[ap]\\.?m\\.?)?|(?:on |every |this |next )?(?:morning|evening|night|day|(?:mon|tues|wednes|thurs|fri|satur|sun)day))(?![a-z])[\\s:]*`
+);
+const enCall =
+  /(?:remind (?:me|us)|wake (?:me|us)(?: up)?|get me up|(?:give|send) me an? (?:wake-?up call|reminder|nudge|shout)|nudge me|ping me|set (?:me )?(?:up )?(?:an?|the|my) (?:[a-z]+ )?(?:alarm|reminder|timer))(?![a-z])/iy;
+const enAndCall = /\s(?:and|then|so)\s(?=(?:(?:please|pls|then|can you|could you) )*(?:remind|wake) (?:me|us)\b)/i;
+const enClock =
+  /\b(?:tomorrow|tonight|noon|midnight|o['’]?clock|later|on time|in (?:an?|\d+|a few|half an|two|three|five|ten) (?:min(?:ute)?|hour|day|week)s?|(?:at|by|around|for) (?:\d|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half)|\d{1,2}(?:[:.]\d\d)? ?[ap]\.?m|(?:every|each|this|next) (?:morning|afternoon|evening|night|day|week|month|hour)|(?:mon|tues|wednes|thurs|fri|satur|sun)days?|on the \d)\b/i;
+const enRecalls = /^\s*(?:again\b|what|who|which|whose|how|why|where|when|if|whether|of\b|you\b)/i;
+const asksWhat = /什么|啥|哪|谁|多少|来着|\b(?:what|which|who|whose|where)\b/i;
+const enHeart =
+  /\b(?:not to|don['’]?t|never|stop|that i(?:['’]m| (?:am|can|did|made|matter|survived|deserve))|alone|loved?|enough|worth(?:y|it)?|okay|strong|breathe?|myself|kind|smile|happy|proud|alive|him|her)\b/i;
+// `only`: the whole message asks for it, with a time, so the answer is written.
+// `also`: it says other things too, or no time. The reply speaks to those and says that Momo cannot remind.
+// `care`: the reply says so only when it promised.
+export type Reminding = 'only' | 'also' | 'care';
+export function reminding(input: string): Reminding | undefined {
+  const text = simplified(input.trim()).replaceAll('您', '你');
+  if (!text || text.length > 2000) return;
+  let asks = false;
+  let bare = false;
+  let timed = false;
+  let more = false;
+  let care = false;
+  for (const part of clausesOf(text).flatMap(c => c.text.split(enAndCall))) {
+    const at = skip(part, 0, isTalk, isClock, isAround, isEnLead);
+    const after = (kind: RegExp) => {
+      kind.lastIndex = at;
+      return kind.exec(part) ? tidy(part.slice(kind.lastIndex)).replace(/[吗么吧呗呀啊哦]+$/u, '') : undefined;
+    };
+    const clock = zhClocked.test(part) || enClock.test(part);
+    timed ||= clock;
+    const call = after(zhCall);
+    const alarm = zhSet.test(part) ? after(zhAlarm) : undefined;
+    const en = after(enCall);
+    const said = call ?? alarm ?? en;
+    if (said === undefined) {
+      // “提醒我，明天九点开会” gives the thing after the asking.
+      const thing = bare && clock && part.length < 16 && !/[我好太很]/.test(part) && !zhHeart.test(part);
+      more ||= at < part.length && !thing && !aside.test(part) && !zhLate.test(part);
+      continue;
+    }
+    if (call !== undefined) {
+      if (zhRecalls.test(call)) return;
+      if (!part.startsWith('提醒', at) && !zhUp.test(call.slice(skip(call, 0, isClock, isAround)))) return;
+      bare = !call || call === '一下';
+    } else if (alarm !== undefined) {
+      if (zhRecalls.test(alarm)) return;
+    } else {
+      if (enRecalls.test(said)) return;
+      bare = !said && !/alarm|reminder|timer|wake|up/i.test(part);
+    }
+    care ||= zhHeart.test(said) || enHeart.test(said);
+    asks = true;
+  }
+  // “我忘了那首歌叫什么，提醒我一下” asks what it was.
+  if (!asks || (bare && (!timed || asksWhat.test(text)))) return;
+  return care ? 'care' : timed && !more ? 'only' : 'also';
+}
+
 // Somebody in danger or saying goodbye is not asking for a note, whatever the words are. Nothing of it is stored.
 const distressed = (input: string) => inDistress(input) || inDistress(simplified(input));
-export const noteRequest = (input: string) => (distressed(input) ? undefined : asked(input));
+export function noteRequest(input: string): NoteRequest | undefined {
+  if (distressed(input)) return;
+  const remind = reminding(input);
+  if (remind === 'only') return { kind: 'remind' };
+  const found = asked(input);
+  // “我妈住院了，别忘了周五提醒我去看她”: what was asked for is the reminding, and a note of it would promise that.
+  const first = remind && found?.kind === 'note' ? clausesOf(found.text)[0]?.text.split(enAndCall)[0] : undefined;
+  return first && reminding(first) ? undefined : found;
+}
 // They asked outright all the same, so the reply says that it was not written down.
 export const withheldNote = (input: string) => distressed(input) && !!asked(input, true);
 function asked(input: string, withheld = false): NoteRequest | undefined {
@@ -508,7 +603,7 @@ export type NoteOutcome =
   | { kind: 'kept'; texts: string[]; first: boolean }
   // Already there, as a note or as a fact.
   | { kind: 'known'; texts: string[] }
-  | { kind: 'off' | 'sensitive' | 'rules' | 'manner' | 'long' | 'full' | 'nothing' }
+  | { kind: 'off' | 'sensitive' | 'rules' | 'manner' | 'remind' | 'long' | 'full' | 'nothing' }
   | { kind: 'which'; texts: string[] };
 const quote = (language: ReplyLanguage, texts: readonly string[]) =>
   language === 'en' ? texts.map(text => `“${text}”`).join(' and ') : texts.map(text => `「${text}」`).join('和');
@@ -543,6 +638,8 @@ export function noteReply(language: ReplyLanguage, outcome: NoteOutcome) {
       return en
         ? 'I did not keep that as a memory. How I talk is set under “Agent settings”, so it applies every time.'
         : '这句没有记成一件事。想让我一直这样说话，可以在「智能体设置」里写进说话风格，这样每次都管用。';
+    case 'remind':
+      return cannotRemind[language];
     case 'long':
       return en
         ? `I did not keep that, because it is longer than the ${noteLength} characters one memory can hold. Give me the short version and I will keep it.`
