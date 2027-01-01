@@ -1,5 +1,15 @@
 import type { RelationType } from '@meetmomo/momo-contract';
-import { cleanTitle, dateOfPlan, excluded, localDate, overlaps, resolveDate, valid } from './events.js';
+import {
+  cleanTitle,
+  dateOfPlan,
+  excluded,
+  localDate,
+  monthNames as months,
+  overlaps,
+  resolveDate,
+  spokenNumber,
+  valid
+} from './events.js';
 import type { ReplyLanguage } from './language.js';
 import { noteProblem, noteRequest } from './notes.js';
 import { canonicalColor } from './preferences.js';
@@ -46,14 +56,6 @@ const slip =
 const opening =
   /^(?:[^,，。!！]{0,8}(?:说|讲|记|写|打|搞|弄)错(?:了|啦|字)?|不对(?:不对)*|口误|更正一下|纠正一下|(?:sorry|oops|no|wait)?[,.!]? ?(?:i misspoke|i mistyped|typo|my mistake|correction))[,，.。:：!！\s]*/i;
 
-const digits: Record<string, number> = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
-const number = (text: string) => {
-  if (/^\d+$/.test(text)) return Number(text);
-  const [, tens, ones] = text.match(/^([一二三])?十([一二三四五六七八九])?$/) ?? [];
-  if (text.includes('十')) return (tens ? digits[tens]! : 1) * 10 + (ones ? digits[ones]! : 0);
-  return digits[text];
-};
-const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const weekdays = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const pad = (n: number | string) => String(n).padStart(2, '0');
 const dateWord = new RegExp(
@@ -82,7 +84,7 @@ function dateFor(word: string, planned: string, at: Date, zone: string) {
     text.match(/^([\d一二三四五六七八九十]{1,3})[日号]$/)?.[1] ??
     text.match(/^\d{1,2}$/)?.[0] ??
     text.match(/^(\d{1,2})(?:st|nd|rd|th)$/)?.[1];
-  if (bare !== undefined) return dateOfPlan({ day: number(bare) ?? 0 }, planned, today);
+  if (bare !== undefined) return dateOfPlan({ day: spokenNumber(bare) ?? 0 }, planned, today);
   const weekday = text.match(/^(?:周|星期|礼拜)([一二三四五六日天])$/)?.[1];
   if (weekday) return dateOfPlan({ weekday: '日一二三四五六'.indexOf(weekday.replace('天', '日')) }, planned, today);
   if (weekdays.includes(text)) return dateOfPlan({ weekday: weekdays.indexOf(text) }, planned, today);
@@ -90,7 +92,7 @@ function dateFor(word: string, planned: string, at: Date, zone: string) {
     /^(?:(\d{4})(?:年|-))?([\d一二三四五六七八九十]{1,2})(?:月|[-./])([\d一二三四五六七八九十]{1,3})[日号]?$/
   );
   if (zh) {
-    const [month, day] = [number(zh[2]!) ?? 0, number(zh[3]!) ?? 0];
+    const [month, day] = [spokenNumber(zh[2]!) ?? 0, spokenNumber(zh[3]!) ?? 0];
     const full = `${zh[1]}-${pad(month)}-${pad(day)}`;
     return !zh[1] ? dateOfPlan({ month, day }, planned, today) : valid(full) ? full : undefined;
   }

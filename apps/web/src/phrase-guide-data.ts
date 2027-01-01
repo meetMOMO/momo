@@ -491,8 +491,8 @@ export const phraseGuide: Section[] = [
     id: 'events',
     title: t('有日期的安排', 'Dated plans'),
     summary: t(
-      '回复后由后台整理成候选，在「记忆与数据 → 待确认的记忆变化」确认后，其他会话才会用到。日期可以是今天、明天、后天、大后天、（下）周几或几月几号，不能是过去。',
-      'After the reply a suggestion appears under Memory & data → Memory changes to review; other conversations use it once you confirm. Dates can be today, tomorrow, a (next) weekday or a month and day, never in the past.'
+      '回复后由后台整理成候选，在「记忆与数据 → 待确认的记忆变化」确认后，其他会话才会用到。日期可以是今天、明天、后天、几天后、（下）周几、几号或几月几号，不能是过去。说了几点也只记日期。',
+      'After the reply a suggestion appears under Memory & data → Memory changes to review; other conversations use it once you confirm. Dates can be today, tomorrow, in a few days, a (next) weekday or a day of the month, never in the past. A time of day is not kept.'
     ),
     needs: ['memory', 'events', 'timezone'],
     rules: [
@@ -502,14 +502,17 @@ export const phraseGuide: Section[] = [
         effect: t('提出「日期 · 内容」候选，确认前可以修改。', 'Suggests “date · what”, editable before you confirm.'),
         hits: [
           { text: '下周六我要去看演唱会' },
-          { text: '明天我要去面试' },
+          { text: '明天下午我要去面试' },
+          { text: '我明天有面试' },
           { text: '我们准备下周日去爬山' },
-          { text: 'I’m going to a concert next Saturday.' }
+          { text: 'I’m going to a concert next Saturday.' },
+          { text: 'I have an interview tomorrow at 3pm' }
         ],
         misses: [
           { text: '如果下周六有空，我就去看演唱会', note: t('假设', 'Hypothetical') },
           { text: '朋友下周六要去看演唱会', note: t('别人的安排', 'Someone else’s plan') },
-          { text: '下周三要去医院复查', note: t('健康相关不记录', 'Health matters are not recorded') }
+          { text: '下周三要去医院复查', note: t('健康相关不记录', 'Health matters are not recorded') },
+          { text: '我周三去上海了', note: t('已经过去的事', 'Something that is over') }
         ]
       },
       {

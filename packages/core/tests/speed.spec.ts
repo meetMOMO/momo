@@ -7,6 +7,7 @@ import {
   directExtraction,
   directParentColor,
   endsCall,
+  eventProposals,
   factClauses,
   fewerQuestionsNow,
   forgetRequest,
@@ -105,6 +106,12 @@ test('名字 · 「记住」后面跟着很多空格', () => {
 test('名字 · 称呼、改名和英文的说法重复到很长', () => {
   for (const part of ['叫我', '你叫我', '我姓', '我改名了，', '~', '就行', 'call me ', 'hi my name is ', "i'm "])
     for (const end of ['', '吧', 'x']) inTime(() => proposals(long('叫我', part, end, 100_000), now));
+});
+test('安排 · 日期、「要」和停顿重复到很长', () => {
+  for (const part of ['明天', '明天要', '我', '三点', '还', '一', '我，', '有点紧张', ' ', '\t', 'a ', 'tomorrow '])
+    for (const start of ['', '明天', '周六，', 'i have '])
+      for (const end of ['', ',', ' tomorrow'])
+        inTime(() => eventProposals(long(start, part, end, 20_000), now, 'Asia/Shanghai'));
 });
 // A line break that the rules do not split at ends the match late. The time grew with the cube of the length.
 test('喜欢的颜色 · 很多空格后面跟着少见的换行符', () => {
