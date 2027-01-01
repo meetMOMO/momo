@@ -104,6 +104,15 @@ const cleaned = ({ progress }) =>
     30,
     'the worker did not finish'
   );
+// As after a leak: new ones in .env that nothing was deployed with. Over the network PostgreSQL asks for the one in force,
+// so a program that starts after this has signed in with a new one.
+function leaked() {
+  for (const role of ['MIGRATE', 'API', 'WORKER', 'CONSOLE'])
+    change(`MOMO_DB_${role}_PASSWORD`, randomBytes(16).toString('hex'));
+  const key = randomBytes(32).toString('hex');
+  change('MOMO_ADMIN_ONCALL_KEY', key);
+  return () => assert.equal(sql(`select value=admin.digest('${key}') from admin.secrets where name='service'`), 't');
+}
 // A few days go by, as far as names can tell.
 function age(match, stamp) {
   let count = 0;
@@ -252,7 +261,7 @@ export async function backupDrill({ version }) {
   assert.ok(early.stderr.includes(first), early.stderr);
   assert.equal((await all.progress()).backup, 'queued');
 
-  step('402.7 · 登记对不上时停下，服务不开放，原来的数据库不动');
+  step('402.7 · 登记对不上时停下，服务不开放，原来的数据库不动。这时换了口令和密钥也能重新开放');
   const note = listed('register.checked');
   writeFileSync(join(far, 'register.checked'), note.replace(/ \d+ \w+\n$/, ` 999 ${'a'.repeat(64)}\n`));
   assert.match(momo('backup', 'daily').stderr, /比这个数据库新，或者对不上/);
@@ -267,19 +276,23 @@ export async function backupDrill({ version }) {
   assert.match(works('deploy', version).stdout, /服务还关着/);
   await closed();
   writeFileSync(join(far, 'register.checked'), note);
+  const reopened = leaked();
   works('reopen', 'debug');
+  reopened();
   assert.equal((await call('/')).status, 200);
 
-  step('402.7 · 从备份恢复：删掉的不回来，旧登录全部失效，其余的都在');
+  step('402.7 · 换了口令和密钥还没部署，从备份恢复：删掉的不回来，旧登录全部失效，其余的都在');
   // Forgetting also takes the messages that were answered with it in mind. What is left has to be the same afterwards.
   const kept = () =>
     sql(`select string_agg(user_id||state||coalesce(input,'')||coalesce(reply,''),'|' order by user_id,source_no) from turns
       where user_id in ('local:forgot','local:left','local:stays') and input is distinct from '恢复以后'`);
   const rest = kept();
   assert.equal(rest.split(secret).length, 3);
+  const restored = leaked();
   const back = momo('restore', first);
   assert.match(back.stdout, /备份以后的删除和撤权都已重放/, back.output);
   assert.equal(back.status, 1);
+  restored();
   assert.match(back.stderr, /服务仍然关着，没有对外开放，还差：[\s\S]*没有值班表/);
   await closed();
   works('reopen', 'debug');

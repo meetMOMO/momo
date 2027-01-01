@@ -110,9 +110,14 @@ exec sh -c "$last"
     `case $1 in -l) cat '${place}/crontab' 2>/dev/null || { echo 'no crontab for me' >&2; exit 1; } ;; *) cat >'${place}/crontab' ;; esac\n`
   );
   const env = {
+    MOMO_DOMAIN: 'momo.example',
     MOMO_BACKUP_KEY: 'c'.repeat(64),
+    MOMO_ADMIN_ONCALL_KEY: 'e'.repeat(64),
     MOMO_OFFSITE: `ssh://momo@offsite.invalid${far}`,
     MOMO_BACKUP_DAYS: '7',
+    ...Object.fromEntries(
+      ['ADMIN', 'MIGRATE', 'API', 'WORKER', 'CONSOLE'].map(role => [`MOMO_DB_${role}_PASSWORD`, 'f'.repeat(32)])
+    ),
     ...settings
   };
   writeFileSync(

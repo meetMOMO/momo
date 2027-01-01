@@ -208,28 +208,38 @@ duty_gaps() {
     ' </dev/null 2>/dev/null
 }
 private_address() { [[ $1 =~ ^(0|10|127|169\.254|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\. ]] && ! [[ $1 =~ [A-Za-z] ]]; }
-# What one program says about its own settings.
+# What one program says about its own settings. What Compose says when it does not get that far is not repeated here: for a
+# quote without an end in .env it holds the value. The command in the message does the same once more and shows it.
 own_problems() {
   dc "$1" run --rm --no-deps -T "$2" node --input-type=module -e '
     const { loadConfig } = await import(process.argv[1]);
     try { loadConfig(process.env); } catch (error) {
       if (!error.problems) throw error;
       for (const problem of error.problems) console.log("- " + problem);
-    }' "/momo/apps/$3/dist/config.js" 2>/dev/null </dev/null || say '- 读不出程序的设置，请运行 docker compose config 看原因'
+    }' "/momo/apps/$3/dist/config.js" 2>/dev/null </dev/null ||
+    say "- 读不出程序的设置，请运行 MOMO_VERSION=$1 docker compose run --rm --no-deps $2 node apps/$3/dist/config.js 看原因"
 }
-
-# Everything there is to fix, in one go. No value is ever printed.
-check() {
-  local version=$1 problems='' name value host console=''
-  ! has_console "$version" || console=1
+# What goes into the database. An empty password would not leave the one in force alone: PostgreSQL takes it away, and
+# nobody gets in any more. An empty key for the console would be stored like any other.
+password_problems() {
+  local name value
   for name in MOMO_DB_ADMIN_PASSWORD MOMO_DB_MIGRATE_PASSWORD MOMO_DB_API_PASSWORD MOMO_DB_WORKER_PASSWORD MOMO_DB_CONSOLE_PASSWORD; do
     value=$(setting $name)
     if [ -z "$value" ]; then
-      problems+="- 缺 ${name}（数据库口令）"$'\n'
+      say "- 缺 ${name}（数据库口令）"
     elif ! [[ $value =~ ^[A-Za-z0-9_-]{16,128}$ ]]; then
-      problems+="- $name 至少 16 位，只能用字母、数字、下划线和短横线"$'\n'
+      say "- $name 至少 16 位，只能用字母、数字、下划线和短横线"
     fi
   done
+  ! has_console "$1" || [[ $(setting MOMO_ADMIN_ONCALL_KEY) =~ ^[A-Za-z0-9_-]{32,128}$ ]] ||
+    say '- MOMO_ADMIN_ONCALL_KEY 没填，或者不是 32 位以上的字母、数字、下划线和短横线'
+}
+
+# Everything there is to fix, in one go. No value is ever printed.
+all_problems() {
+  local version=$1 problems='' name value
+  value=$(password_problems "$version")
+  [ -z "$value" ] || problems+="$value"$'\n'
   [[ $(setting MOMO_BACKUP_KEY) =~ ^[0-9a-f]{64}$ ]] || problems+='- MOMO_BACKUP_KEY 没填，或者不是 64 位十六进制数字'$'\n'
   [[ ,$(setting MOMO_BACKUP_KEY_OLD) =~ ^(,|(,[0-9a-f]{64})+)$ ]] || problems+='- MOMO_BACKUP_KEY_OLD 不是 64 位十六进制数字，几把之间用逗号隔开'$'\n'
   value=$(setting MOMO_DOMAIN)
@@ -238,9 +248,7 @@ check() {
   elif private_address "$value"; then
     problems+='- MOMO_DOMAIN 填的是内网 IP，申请不到证书，要填公网 IP'$'\n'
   fi
-  if [ -n "$console" ]; then
-    [[ $(setting MOMO_ADMIN_ONCALL_KEY) =~ ^[A-Za-z0-9_-]{32,128}$ ]] ||
-      problems+='- MOMO_ADMIN_ONCALL_KEY 没填，或者不是 32 位以上的字母、数字、下划线和短横线'$'\n'
+  if has_console "$version"; then
     name=$(setting MOMO_ADMIN_DOMAIN)
     if [ -n "$name" ] && ! [[ $name =~ ^[A-Za-z0-9.-]+$ ]]; then
       problems+='- MOMO_ADMIN_DOMAIN 只填域名或公网 IP，不带 https://、端口和路径。没有子域名就填得和 MOMO_DOMAIN 一样'$'\n'
@@ -266,8 +274,13 @@ check() {
   fi
   value=$(own_problems "$version" api api)
   [ -z "$value" ] || problems+="$value"$'\n'
+  printf %s "$problems"
+}
+check() {
+  local problems name host
+  problems=$(all_problems "$1")
   [ -z "$problems" ] || fail "没有部署，请先改好 .env：
-${problems%$'\n'}
+$problems
 空着的口令和密钥可以用 ./momo.sh secrets 生成。"
   for name in MOMO_SAFETY_BASE_URL MOMO_ASR_BASE_URL; do
     host=$(setting $name)

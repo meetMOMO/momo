@@ -252,7 +252,7 @@ docker load -i momo-server-<版本>.tar.gz
 
 - 换版本时聊天会断开几秒，因为只有一个实例。
 - **磁盘至少要有 5 GB 空的**，不够就不部署新版本。正在运行的版本仍能再部署一次，用来更新设置。部署成功后只留现在的和上一个版本的镜像，更早的会清掉，还要用就重新 `docker load`。部署以前的备份不会跟着清，打开每日备份以后，过期的才清掉。
-- 服务器上还有别的程序时，第一次部署会先看 80、443 端口和剩余内存，不够就停下。Docker 网段和已有网络冲突时，在 `.env` 里加一行 `MOMO_SUBNET=192.168.77`，换成没人用的网段。
+- 服务器上还有别的程序时，第一次部署会先看 80、443 端口和剩余内存，不够就停下。部署说读不出程序的设置时，运行它写的那条命令看原因。写着 `Pool overlaps` 的是 Docker 网段和已有网络冲突，在 `.env` 里加一行 `MOMO_SUBNET=192.168.77`，换成没人用的网段。
 - **安全检查默认关闭**，只留关键词规则，只限虚构账号。打开填 `MOMO_SAFETY_PROVIDER=local`，需要显卡，见[决策 D-22](../requirements/decisions.md#d-22-安全检查做成开关调试阶段默认不检查)。
 - **千问也由这台服务器跑时**，在 `.env` 里填 `COMPOSE_PROFILES=gpu`（没有显卡填 `cpu`）和 `MOMO_SAFETY_BASE_URL=http://ollama:11434`。用显卡要先装好驱动和 `nvidia-container-toolkit`。用 CPU 一句话约 30 秒，只适合后台的人物和习惯识别。千问不对外开端口，自己也连不上外网。
 - **不用域名时**，`MOMO_DOMAIN` 填公网 IP。证书约 6 天到期，自动续期，80 端口要一直开着，IP 要固定。
@@ -336,8 +336,8 @@ rsync -a samples/ <另一台服务器>:/opt/momo/samples/  # 转移，目录结�
 - **固定提示要先录好**　求助提示、听不清、额度用完等固定的话由这台服务器自己放，不经过外部朗读。录音放在 `samples/notices`，缺一条或有一条没有声音，正式模式就不开放设备入口，启动日志会写缺了哪几条，网页和手机照常。提示的文字或求助电话改了，对应的录音要重录。**加上管理后台的这一版改了中英文开场白**（不再说没有人工值守），录过的服务器要重录这两条。先看缺哪些，再选一种录法：
 
   ```bash
-  docker compose exec api node apps/api/dist/voice/record.js --list     # 列出缺的文件名和要念的话，可以自己录
-  docker compose exec api node apps/api/dist/voice/record.js --speech   # 用配好的朗读服务合成，按字数收费
+  MOMO_VERSION=$(cat state/current) docker compose exec api node apps/api/dist/voice/record.js --list     # 列出缺的文件名和要念的话，可以自己录
+  MOMO_VERSION=$(cat state/current) docker compose exec api node apps/api/dist/voice/record.js --speech   # 用配好的朗读服务合成，按字数收费
   ```
 
   录完再部署一次。每一条都要有人听过，尤其是求助提示和电话号码。
@@ -465,13 +465,14 @@ pnpm nx run @meetmomo/momo:audit-requirements
 
 仓库公开后，GitHub 的标准机器不收费。每个任务各用一台干净的机器，同时开始，一项失败不影响看到其他项的结果。所有任务都不用密钥，从 fork 来的 PR 也能全部跑完。
 
-| 工作流                                            | 什么时候跑                          | 跑什么                                                                                                                                                                                                                                           |
-| ------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [CI](../.github/workflows/ci.yml)                 | 每个 PR、每次合入 `main`            | [密钥检查](#密钥检查)，`pnpm test-all`，语音单元测试（Linux 和 macOS），容器里的数据库恢复、聊天、准入、备份恢复、隐私和[部署演练](server-drill.mjs)，手机 App 的代码对真实服务的[收发和通话](mobile-integration.mjs)，五组浏览器测试            |
-| [Mobile](../.github/workflows/mobile.yml)         | 改到手机 App 的 PR、每次合入 `main` | 用正式发布的步骤编译 iPhone 和安卓安装包，再用 [check-app](check-app.mjs) 检查。服务器地址是假的，证书用完就丢，做出来的包不能发                                                                                                                 |
-| [Nightly](../.github/workflows/nightly.yml)       | 每天 02:23（北京时间）              | 容量、200 轮评估、双 Worker 负载、合成语音、观测任务的重试和接管、100 组跨会话更正和遗忘、问候和语音的备份恢复、记忆投影、替身模型上的跨进程续聊，网页在 Safari 和 Firefox 内核上的表现，显卡语音镜像能不能构建。耗时长或受机器快慢影响，不拦 PR |
-| [CodeQL](../.github/workflows/codeql.yml)         | 每个 PR、每次合入 `main`、每周一    | 扫描 JavaScript、Python 和工作流里的安全漏洞。`main` 上的结果在 GitHub 的 Security › Code scanning，PR 里的结果谁都能看到                                                                                                                        |
-| [TestFlight](../.github/workflows/testflight.yml) | 每天 09:17（北京时间）              | [到期提醒](../docs/mobile-app.md#testflight-到期提醒)                                                                                                                                                                                            |
+| 工作流                                            | 什么时候跑                                         | 跑什么                                                                                                                                                                                                                                                                           |
+| ------------------------------------------------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [CI](../.github/workflows/ci.yml)                 | 每个 PR、每次合入 `main`                           | [密钥检查](#密钥检查)，`pnpm test-all`，语音单元测试（Linux 和 macOS），容器里的数据库恢复、聊天、准入、备份恢复、隐私和[部署演练](server-drill.mjs)，手机 App 的代码对真实服务的[收发和通话](mobile-integration.mjs)，五组浏览器测试                                            |
+| [Mobile](../.github/workflows/mobile.yml)         | 改到手机或手表 App、它们用到的包或依赖的 PR 和合入 | 手表 App 自己的测试。用正式发布的步骤编译 iPhone 和安卓安装包，再用 [check-app](check-app.mjs) 检查。服务器地址是假的，证书用完就丢，做出来的包不能发                                                                                                                            |
+| [Desktop](../.github/workflows/desktop.yml)       | 改到桌宠或依赖的 PR 和合入                         | 桌宠自己的 Rust 测试，再编译 Mac 版。做出来的安装包不发                                                                                                                                                                                                                          |
+| [Nightly](../.github/workflows/nightly.yml)       | 每天 02:23（北京时间）                             | 容量、200 轮评估、双 Worker 负载、合成语音、观测任务的重试和接管、100 组跨会话更正和遗忘、问候和语音的备份恢复、记忆投影、替身模型上的跨进程续聊，网页在 Safari 和 Firefox 内核上的表现，显卡语音镜像能不能构建，用到的依赖有没有公开的高危漏洞。耗时长或受机器快慢影响，不拦 PR |
+| [CodeQL](../.github/workflows/codeql.yml)         | 每个 PR、每次合入 `main`、每周一                   | 扫描 JavaScript、Python 和工作流里的安全漏洞。`main` 上的结果在 GitHub 的 Security › Code scanning，PR 里的结果谁都能看到                                                                                                                                                        |
+| [TestFlight](../.github/workflows/testflight.yml) | 每天 09:17（北京时间）                             | [到期提醒](../docs/mobile-app.md#testflight-到期提醒)                                                                                                                                                                                                                            |
 
 - 合并前要求的检查只需选 `passed` 一项。CI 里除了 macOS 语音测试，都通过了它才通过。GitHub 的 macOS 机器有时排不上，所以不等那一项。
 - 公开仓库 60 天没有动静，GitHub 会停掉定时任务，要在 Actions 页面重新打开。

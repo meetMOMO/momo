@@ -134,7 +134,7 @@
 | [MOMO-US-410 部署自托管 Qwen3-ASR，验证录音去向和并发能力](stories/server/MOMO-US-410-self-hosted-asr.md) | High | In Progress | 0/7 | MOMO-US-403、MOMO-US-405 | 2026-12-24 |
 | [MOMO-US-411 先试听再选朗读音色，MiniMax 和百炼的都能选](stories/server/MOMO-US-411-voice-picker.md) | Medium | In Review | 4/8 | MOMO-US-406 | 2026-12-24 |
 | [MOMO-US-412 服务出故障时，值班的人马上收到通知，恢复后也知道](stories/server/MOMO-US-412-fault-alerts.md) | High | In Review | 2/8 | MOMO-US-402、MOMO-US-504、MOMO-US-506 | 2026-12-31 |
-| [MOMO-US-413 密钥进不了仓库，泄露后一条命令就能换掉](stories/server/MOMO-US-413-secret-care.md) | High | In Review | 0/5 | MOMO-US-402 | 2026-12-31 |
+| [MOMO-US-413 密钥进不了仓库，泄露后一条命令就能换掉](stories/server/MOMO-US-413-secret-care.md) | High | In Review | 0/5 | MOMO-US-402 | 2027-01-01 |
 
 ## MOMO-EPIC-008
 
