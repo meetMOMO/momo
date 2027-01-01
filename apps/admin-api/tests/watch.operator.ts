@@ -8,9 +8,18 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { signupNoticeVersion } from '@meetmomo/momo-contract';
-import { asUser, connect, noteStep, recordRegistration, sql, type StepFault } from '@meetmomo/momo-database';
+import {
+  asUser,
+  connect,
+  noteStep,
+  recordRegistration,
+  reportSettings,
+  sql,
+  type StepFault,
+  type WatchedStep
+} from '@meetmomo/momo-database';
 import { captureLog } from '@meetmomo/momo-probe/log';
-import { json, minimax, minimaxAt, speechKey, speechLab } from '../../api/tests/speech-fixture.ts';
+import { bailian, bailianAt, json, minimax, minimaxAt, speechKey, speechLab } from '../../api/tests/speech-fixture.ts';
 import { groupSender } from '../dist/notify.js';
 import { watcher } from '../dist/watch.js';
 import { group, on, operator, rows, say, site, until as wait } from './harness.ts';
@@ -90,14 +99,29 @@ async function regions(t: TestContext, ...codes: string[]) {
   for (const code of codes)
     await rows(sql`insert into admin.regions(code,name,stored_in,computed_in) values(${code},${code},'{CN}','{CN}')`);
 }
+// A service in use, and who does a step in a region, as the console sets them.
+const provider = async (step: string, adapter: string) =>
+  (
+    await rows(sql`insert into admin.providers(name,step,adapter,live)
+      values(${randomUUID().slice(0, 8)},${step},${adapter},'{}') returning id`)
+  )[0].id as string;
+async function route(region: string, step: string, ...chosen: string[]) {
+  await rows(sql`insert into admin.routes(region,step,providers) values(${region},${step},${`{${chosen}}`}::uuid[])
+    on conflict (region,step) do update set providers=excluded.providers`);
+  await rows(sql`select admin.providers_changed()`);
+}
+async function stop(id: string) {
+  await rows(sql`update admin.providers set was=live,draft=live,live=null where id=${id}::uuid`);
+  await rows(sql`select admin.providers_changed()`);
+}
 // Calls that happen at a minute of the clock the watch runs on.
 const calls =
-  ({ db, at }: Awaited<ReturnType<typeof lab>>) =>
+  ({ db, at }: Awaited<ReturnType<typeof lab>>, step: WatchedStep = 'generation') =>
   async (minute: number, region: string, service: string, fault?: StepFault) => {
     const now = new Date(at(minute)).toISOString();
-    await noteStep(db, 'generation', service, fault, region);
+    await noteStep(db, step, service, fault, region);
     await rows(sql`update admin.steps set at=${now},since=case when failures=1 then ${now}::timestamptz else since end
-      where service=${service} and region=${region}`);
+      where step=${step} and service=${service} and region=${region}`);
   };
 const stepRows = async () =>
   (await rows(sql`select step,service,region,failures from admin.steps order by step,region,service`)).map(
@@ -375,6 +399,46 @@ test('412.4 · 生成、朗读、识别连着失败才通知，写明环节和�
   clean(said, chat.user.replace('local:', ''), speechKey, outside.url, '你好');
 });
 
+test('412.4 · 同一个区域有两家朗读，一家坏了，另一家一直好着：照样通知，坏的那家自己好了才恢复', async t => {
+  const { texts, until } = await lab(t);
+  const [broken, works] = [await minimax(t), await bailian(t)];
+  const { engine, account } = await speechLab(t, minimaxAt(broken.url), bailianAt(works.url));
+  engine.hosted = true;
+  // Everybody chose one of the two.
+  const listener = async (voice: string) => {
+    const person = await account();
+    await asUser(engine.db, person.user, tx => recordRegistration(tx, person.user, signupNoticeVersion));
+    const { name, description, style, version } = (await (await person.request('/conversations')).json()).agent;
+    const profile = { name, description, style, version, voice };
+    assert.equal((await person.request('/agent', 'PUT', profile)).status, 200);
+    assert.equal((await person.toggle(true, (await person.channels()).available.speechReceiver)).status, 204);
+    // A reply is read once, so each time it is a new one.
+    return async () => person.hear((await person.send('今天吃了面')).reply_id);
+  };
+  const [one, other] = [await listener('minimax/one'), await listener('aliyun/Cherry')];
+  const noted = async (...expected: string[]) => {
+    const now = async () => (await stepRows()).filter(row => row.startsWith('speech'));
+    for (let i = 0; i < 100 && `${await now()}` !== `${expected}`; i++) await new Promise(r => setTimeout(r, 20));
+    assert.deepEqual(await now(), expected);
+  };
+  broken.state.answer = res => json(res, { base_resp: { status_code: 1004 } });
+  for (let i = 1; i <= 4; i++) {
+    assert.notEqual(await one(), 200);
+    await noted(...(i > 1 ? ['speech aliyun unknown 0'] : []), `speech minimax unknown ${i}`);
+    assert.equal(await other(), 200);
+    await noted('speech aliyun unknown 0', `speech minimax unknown ${i}`);
+  }
+  await until(5, 0);
+  assert.equal(texts().length, 1);
+  assert.match(texts()[0]!, /^Momo 故障通知\n- 朗读：连续失败（对方返回错误，先看密钥和余额）/);
+  broken.state.answer = undefined;
+  assert.equal(await one(), 200);
+  await noted('speech aliyun unknown 0', 'speech minimax unknown 0');
+  await until(9, 5.5);
+  assert.equal(texts().length, 2);
+  assert.match(texts()[1]!, /^Momo 恢复通知\n- 朗读：恢复了/);
+});
+
 test('412.4、414 · 两个区域用同一类服务，一个坏了一个好着：照样通知，写明哪个区域，它自己好了才算恢复', async t => {
   const made = await lab(t);
   const { texts, until, signIn } = made;
@@ -414,9 +478,23 @@ test('412.4、414 · 两个区域用同一类服务，一个坏了一个好着�
   assert.ok((await (await signIn('duty'))('/status')).body.alerts.includes('step_generation'));
 });
 
-test('412.4 · 我们自己的模型只有一份：一个区域答成了，别的区域也算好了', async t => {
+test('412.4 · 我们自己的模型只有一份：各个区域的失败加在一起算，一个区域答成了，别的区域也算好了', async t => {
   const made = await lab(t);
-  await regions(t, 'CN', 'SG');
+  const { texts, until } = made;
+  await regions(t, 'CN', 'SG', 'JP');
+  const hear = calls(made, 'transcription');
+  // Nobody tries three times, and everybody fails.
+  for (const [minute, region] of ['CN', 'SG', 'JP', 'CN'].entries()) {
+    await hear(minute, region, 'own', 'unreachable');
+    await until(minute + 0.5, minute);
+  }
+  assert.equal(texts().length, 1);
+  assert.match(texts()[0]!, /^Momo 故障通知\n- 语音识别：连续失败（连不上），区域：CN、JP、SG。从 /);
+  await hear(10, 'SG', 'own');
+  await until(14, 10);
+  assert.equal(texts().length, 2);
+  assert.match(texts()[1]!, /^Momo 恢复通知\n- 语音识别：恢复了，持续了 10 分钟。/);
+  await rows(sql`delete from admin.steps`);
   const call = calls(made);
   for (let i = 0; i < 3; i++) for (const region of ['SG', 'US']) await call(0, region, 'own', 'timeout');
   await call(0, 'JP', 'external', 'timeout');
@@ -455,50 +533,108 @@ test('412.4、512 · 坏了以后换成另一类服务：故障到换好为止�
   );
 });
 
-test('412.4、511 · 在后台停用，或者谁都不选，是有意关的：不通知，已经通知过的也不再提醒', async t => {
+test('412.2、512 · 朗读坏了以后换成另一家，或者停掉两家里坏的那一家：有人听成了就写恢复，中间换回来也不再说一遍', async t => {
   const made = await lab(t);
   const { texts, until } = made;
-  await regions(t, 'CN', 'SG');
-  const call = calls(made);
-  const [{ id }] = await rows(
-    sql`insert into admin.providers(name,step,adapter,live) values('甲','reply','chat','{}') returning id`
-  );
-  await rows(sql`insert into admin.routes(region,step,providers) values('SG','reply',array[${id}::uuid])`);
-  for (let minute = 0; minute < 6; minute++) {
-    await call(minute, 'SG', 'external', 'error');
+  await regions(t, 'CN');
+  const read = calls(made, 'speech');
+  const [one, other] = [await provider('speech', 'minimax'), await provider('speech', 'bailian')];
+  await route('CN', 'speech', one);
+  for (let minute = 0; minute < 10; minute++) {
+    await read(minute, 'CN', 'minimax', 'error');
     await until(minute + 0.5, minute);
   }
   assert.equal(texts().length, 1);
-  await rows(sql`update admin.providers set was=live,draft=live,live=null`);
-  await until(200, 6.5);
+  for (const [minute, chosen] of [other, one, other].entries()) {
+    await route('CN', 'speech', chosen);
+    await until(10.5 + minute, 10 + minute);
+  }
+  // Nobody has listened yet.
+  await until(39.5, 13);
   assert.equal(texts().length, 1);
+  await read(40, 'CN', 'aliyun');
+  await until(44, 40);
+  assert.equal(texts().length, 2);
+  assert.match(texts()[1]!, /^Momo 恢复通知\n- 朗读：恢复了，持续了 40 分钟。/);
+
+  // Both read aloud, and the one that broke is stopped.
+  await route('CN', 'speech', one, other);
+  for (let minute = 50; minute < 55; minute++) {
+    await read(minute, 'CN', 'minimax', 'error');
+    await until(minute + 0.5, minute);
+  }
+  assert.equal(texts().length, 3);
+  await stop(one);
+  await read(55, 'CN', 'aliyun');
+  await until(59, 55);
+  assert.equal(texts().length, 4);
+  assert.match(texts()[3]!, /^Momo 恢复通知\n- 朗读：恢复了，持续了 5 分钟。/);
+});
+
+test('412.4、511 · 在后台停用，或者谁都不选，是有意关的：不通知，已经通知过的也不再提醒，别的区域好着也不说恢复', async t => {
+  const made = await lab(t);
+  const { texts, until } = made;
+  await regions(t, 'CN', 'SG', 'JP');
+  const call = calls(made);
+  const broken = await provider('reply', 'chat');
+  await route('SG', 'reply', broken);
+  const from = async (minute: number, to: number, ...failing: string[]) => {
+    for (; minute < to; minute++) {
+      await call(minute, 'CN', 'external');
+      for (const region of failing) await call(minute, region, 'external', 'error');
+      await until(minute + 0.5, minute);
+    }
+  };
+  await from(0, 6, 'SG');
+  assert.equal(texts().length, 1);
+  await stop(broken);
   assert.deepEqual(await rows(sql`select * from admin.alerts`), []);
-  // The same when nobody is chosen for the region at all.
-  const health = async (step: string) =>
-    (await rows(sql`select admin.step_health() as health`))[0].health.flatMap((row: any) =>
-      row.step === step ? `${row.region} ${row.service}` : []
-    );
-  await rows(sql`update admin.providers set live=was,was=null,draft=null`);
-  assert.deepEqual(await health('generation'), ['SG external']);
-  await rows(sql`update admin.routes set providers='{}'`);
-  assert.deepEqual(await health('generation'), []);
-  // What is written down about it goes with the next call of anybody.
-  await call(200, 'CN', 'external');
+  assert.deepEqual(await stepRows(), ['generation external CN 0']);
+  // An answer that was on its way comes in later.
+  await call(6, 'SG', 'external', 'timeout');
+  await from(6, 70);
+  assert.equal(texts().length, 1);
   assert.deepEqual(await stepRows(), ['generation external CN 0']);
 
-  // Two services read aloud, and only the one that failed was stopped.
-  const voice = async (adapter: string, live: object | null) =>
-    (
-      await rows(sql`insert into admin.providers(name,step,adapter,draft,live)
-        values(${adapter},'speech',${adapter},'{}',${live && JSON.stringify(live)}) returning id`)
-    )[0].id as string;
-  const [kept, stopped] = [await voice('bailian', {}), await voice('minimax', null)];
-  await rows(
-    sql`insert into admin.routes(region,step,providers) values('SG','speech',array[${kept}::uuid,${stopped}::uuid])`
-  );
-  await rows(sql`insert into admin.steps(step,service,region,failures,fault,since,at) values
-    ('speech','minimax','SG',5,'error',now(),now()),('speech','aliyun','SG',5,'error',now(),now())`);
-  assert.deepEqual(await health('speech'), ['SG aliyun']);
+  // The same when nobody is chosen for the region at all. Another region that is broken as well stays a fault.
+  await route('SG', 'reply', await provider('reply', 'chat'));
+  await from(70, 76, 'SG', 'JP');
+  assert.equal(texts().length, 2);
+  assert.match(texts()[1]!, /^Momo 故障通知\n- 生成回复：.+，区域：JP、SG。/);
+  await route('SG', 'reply');
+  assert.deepEqual(await stepRows(), ['generation external CN 0', 'generation external JP 6']);
+  await from(76, 80, 'JP');
+  await call(80, 'JP', 'external');
+  await from(80, 85);
+  assert.equal(texts().length, 3);
+  assert.match(texts()[2]!, /^Momo 恢复通知\n- 生成回复：恢复了，持续了 10 分钟。/);
+});
+
+test('412.2 · 服务器原来没有填区域，出故障以后才填上：修好就写恢复，不挂一天', async t => {
+  const made = await lab(t);
+  const { db, texts, until } = made;
+  await regions(t);
+  const [before] = await rows(sql`select settings from admin.reports where service='api'`);
+  const settings = JSON.stringify(before?.settings ?? {});
+  t.after(() => rows(sql`update admin.reports set settings=${settings} where service='api'`));
+  const call = calls(made);
+  await reportSettings(db, {});
+  for (let minute = 0; minute < 10; minute++) {
+    await call(minute, 'unknown', 'aliyun', 'error');
+    await until(minute + 0.5, minute);
+  }
+  assert.equal(texts().length, 1);
+  await reportSettings(db, { region: 'CN' });
+  // Another region says nothing about the server's own.
+  await call(10, 'SG', 'aliyun');
+  assert.deepEqual(await stepRows(), ['generation aliyun SG 0', 'generation aliyun unknown 10']);
+  for (let minute = 10; minute < 15; minute++) {
+    await call(minute, 'CN', 'aliyun');
+    await until(minute + 0.5, minute);
+  }
+  assert.deepEqual(await stepRows(), ['generation aliyun CN 0', 'generation aliyun SG 0']);
+  assert.equal(texts().length, 2);
+  assert.match(texts()[1]!, /^Momo 恢复通知\n- 生成回复：恢复了，持续了 10 分钟。/);
 });
 
 test('412.4、402 · 部署和回退：另一个版本记下的不会误报，也不会一直挂着', async t => {

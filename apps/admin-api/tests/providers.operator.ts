@@ -603,13 +603,26 @@ test('512.1 · 没有填值班群也能换，会说没有通知到', async t => 
   assert.deepEqual(await ok('/regions/CN/reply', body, 200), { told: false });
 });
 
-test('412.4、414、511 · 在用的那家密钥解不开或者域名不再允许：没人发消息也通知，重新填好就恢复；没设的和停用的区域不响', async t => {
-  const [own, first] = [await company(t, '自己'), await company(t, '甲')];
-  const { messages, url } = await group(t);
-  const context = await setup(t, [own, first]);
-  const { db, consoleDb, engine, regions, ops, ok, region, draft, add, route, person, chat, report } = context;
+// 值班群收到的故障通知，时钟拨快了，一分钟看一次。
+async function onDuty(t: TestContext, db: Awaited<ReturnType<typeof setup>>['consoleDb']) {
   await rows(sql`delete from admin.steps`);
   await rows(sql`delete from admin.alerts`);
+  const { messages, url } = await group(t);
+  const key = randomUUID() + randomUUID();
+  await rows(sql`select admin.set_service_key(${key})`);
+  const round = watcher({ db, key, send: groupSender({ kind: 'feishu', url }), programs: {} });
+  const began = Date.now();
+  return async (from: number, to: number) => {
+    for (let minute = from; minute <= to; minute++) await round(began + minute * 60_000);
+    return messages.map(body => JSON.parse(body).content.text as string);
+  };
+}
+
+test('412.4、414、511 · 在用的那家密钥解不开或者域名不再允许：没人发消息也通知，重新填好就恢复；没设的和停用的区域不响', async t => {
+  const [own, first] = [await company(t, '自己'), await company(t, '甲')];
+  const context = await setup(t, [own, first]);
+  const { db, consoleDb, engine, regions, ops, ok, region, draft, add, route, person, chat, report } = context;
+  const rounds = await onDuty(t, consoleDb);
   await ok('/regions', region());
   for (const code of ['SG', 'JP', 'US']) await ok('/regions', region(code));
   const writer = await add(first);
@@ -647,14 +660,6 @@ test('412.4、414、511 · 在用的那家密钥解不开或者域名不再允�
     await until(async () => JSON.stringify(await noted()) === JSON.stringify(expected), `${expected}`).catch(async () =>
       assert.deepEqual(await noted(), expected)
     );
-  };
-  const key = randomUUID() + randomUUID();
-  await rows(sql`select admin.set_service_key(${key})`);
-  const round = watcher({ db: consoleDb, key, send: groupSender({ kind: 'feishu', url }), programs: {} });
-  const began = Date.now();
-  const rounds = async (from: number, to: number) => {
-    for (let minute = from; minute <= to; minute++) await round(began + minute * 60_000);
-    return messages.map(body => JSON.parse(body).content.text as string);
   };
   const broken = async () => (await ops('/status')).body.alerts.filter((name: string) => name.startsWith('step_'));
   await look(regions, []);
@@ -706,6 +711,41 @@ test('412.4、414、511 · 在用的那家密钥解不开或者域名不再允�
   first.state.status = 401;
   assert.equal((await chat(someone)).kind, 'safe');
   await look(after, ['generation external CN 1', 'speech minimax CN 0', 'transcription external CN 0']);
+});
+
+test('412.2、511 · 对方不认密钥，停用、换上新的、再启用：坏了只说一遍，另一个区域一直好着也不说恢复', async t => {
+  const [own, first, second] = [await company(t, '自己'), await company(t, '甲'), await company(t, '乙')];
+  const { consoleDb, ok, region, draft, attempt, add, route, person, chat } = await setup(t, [own, first, second]);
+  const rounds = await onDuty(t, consoleDb);
+  for (const code of ['CN', 'SG']) await ok('/regions', region(code));
+  const broken = await add(first);
+  await route('SG', 'reply', broken);
+  await route('CN', 'reply', await add(second));
+  const [there, here] = [await person('SG'), await person('CN')];
+  const noted = async (expected: string) =>
+    until(async () => {
+      const found = await rows(sql`select region,failures from admin.steps where step='generation' order by region`);
+      return found.map(({ region, failures }) => `${region} ${failures}`).join() === expected;
+    }, expected);
+  first.state.status = 401;
+  for (let i = 0; i < 4; i++) await chat(there);
+  await chat(here);
+  await noted('CN 0,SG 4');
+  const told = await rounds(0, 4);
+  assert.equal(told.length, 1);
+  assert.match(told[0]!, /^Momo 故障通知\n- 生成回复：连续失败（对方返回错误，先看密钥和余额），区域：SG。从 /);
+
+  await ok(`/providers/${broken}/disable`, { reason }, 200);
+  await noted('CN 0');
+  assert.deepEqual(await rounds(5, 9), told);
+  first.state.status = 200;
+  await ok('/providers', { ...draft(first), id: broken, key: `key-${randomBytes(9).toString('hex')}` }, 200);
+  assert.equal((await attempt(broken)).result.ok, true);
+  await ok(`/providers/${broken}/enable`, { reason }, 200);
+  assert.deepEqual(await rounds(10, 11), told);
+  assert.equal((await chat(there)).reply, '甲的回复。');
+  await noted('CN 0,SG 0');
+  assert.deepEqual(await rounds(12, 16), told);
 });
 
 test('512 · 已经在等的消息由原来那家答完', async t => {

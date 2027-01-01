@@ -21,27 +21,40 @@ ALTER TABLE admin.steps ADD COLUMN region text NOT NULL DEFAULT '' CHECK(region 
 --> statement-breakpoint
 ALTER TABLE admin.steps DROP CONSTRAINT steps_pkey,ADD CONSTRAINT steps_pkey PRIMARY KEY(step,service,region);
 --> statement-breakpoint
--- Somebody stopped this step in this region, or chose nobody for it. So nothing about it is broken. Only reading aloud can
--- have two services at a time, and there one of them may be stopped alone.
-CREATE FUNCTION admin.step_off(step text,region text,service text) RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
+-- Somebody stopped this step in this region, or chose nobody for it. So nothing about it is broken.
+CREATE FUNCTION admin.step_off(step text,region text) RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
  SELECT EXISTS(SELECT 1 FROM admin.routes t
   WHERE t.region=$2 AND t.step=CASE $1 WHEN 'speech' THEN 'speech' WHEN 'transcription' THEN 'hearing' ELSE 'reply' END
-   AND NOT EXISTS(SELECT 1 FROM admin.providers p WHERE p.id=ANY(t.providers) AND p.live IS NOT NULL
-    AND ($1<>'speech' OR $3=CASE p.adapter WHEN 'bailian' THEN 'aliyun' ELSE p.adapter END)))
+   AND NOT EXISTS(SELECT 1 FROM admin.providers p WHERE p.id=ANY(t.providers) AND p.live IS NOT NULL))
+$$;
+--> statement-breakpoint
+-- As before (MOMO-US-414), and what was written down about a step that is off now goes at once. Turned on again with a new
+-- key, it starts from nothing. If nothing else broke that step, the group hears no more of it: another region that works
+-- is no reason to say that this one works again.
+CREATE OR REPLACE FUNCTION admin.providers_changed() RETURNS void LANGUAGE sql SET search_path=pg_catalog AS $$
+ UPDATE admin.provider_revision SET n=n+1;
+ SELECT pg_advisory_xact_lock(hashtextextended('admin.steps',0));
+ SELECT pg_advisory_xact_lock(hashtextextended('admin.alerts',0));
+ WITH gone AS (DELETE FROM admin.steps s WHERE admin.step_off(s.step,s.region) RETURNING s.step,s.failures)
+  DELETE FROM admin.alerts a USING gone g WHERE a.item='step_'||g.step AND g.failures>=3
+   AND NOT EXISTS(SELECT 1 FROM admin.steps s WHERE s.step=g.step AND s.failures>=3 AND NOT admin.step_off(s.step,s.region))
 $$;
 --> statement-breakpoint
 -- `used` are the services that do this step in this region now. What another one left behind is over, so a new outage
--- counts from its own start. The same goes for what the other version wrote, before a deployment or after a rollback. A
--- model of our own is one for all regions: when it answers in one, it works in the others too. A success after a success is
--- written down once a minute at most. The lock keeps two calls from waiting for each other.
+-- counts from its own start. The same goes for what the other version wrote, before a deployment or after a rollback, and
+-- for what the server wrote while it had no region. A model of our own is one for all regions: when it answers in one, it
+-- works in the others too. A success after a success is written down once a minute at most. The lock keeps two calls from
+-- waiting for each other.
 CREATE FUNCTION note_step(step text,service text,fault text,region text,used text[]) RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
  SELECT pg_advisory_xact_lock(hashtextextended('admin.steps',0));
- DELETE FROM admin.steps s WHERE admin.step_off(s.step,s.region,s.service) OR (s.step=$1 AND (
+ DELETE FROM admin.steps s WHERE s.step=$1 AND (
   (s.region=$4 AND s.service<>ALL($5))
+  OR (s.region='unknown' AND $4=admin.reported()->>'region')
   OR ((s.region='')<>($4='') AND (s.service=$2 OR s.service<>ALL($5)))
-  OR ($3 IS NULL AND $2='own' AND s.service='own' AND s.region<>$4 AND s.failures>0)));
+  OR ($3 IS NULL AND $2='own' AND s.service='own' AND s.region<>$4 AND s.failures>0));
+ -- A call that had begun may end after somebody stopped the step.
  INSERT INTO admin.steps AS s(step,service,region,failures,fault,since,at)
-  VALUES($1,$2,$4,($3 IS NOT NULL)::integer,$3,CASE WHEN $3 IS NOT NULL THEN clock_timestamp() END,clock_timestamp())
+  SELECT $1,$2,$4,($3 IS NOT NULL)::integer,$3,CASE WHEN $3 IS NOT NULL THEN clock_timestamp() END,clock_timestamp() WHERE NOT admin.step_off($1,$4)
  ON CONFLICT ON CONSTRAINT steps_pkey DO UPDATE SET failures=CASE WHEN $3 IS NULL THEN 0 ELSE s.failures+1 END,fault=$3,
   since=CASE WHEN $3 IS NOT NULL THEN coalesce(s.since,clock_timestamp()) END,at=clock_timestamp(),closed=false
   WHERE $3 IS NOT NULL OR s.failures>0 OR s.at<clock_timestamp()-interval '1 minute'
@@ -63,12 +76,12 @@ CREATE OR REPLACE FUNCTION note_step(step text,service text,fault text) RETURNS 
  SELECT public.note_step($1,$2,$3,'',null)
 $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION note_step(text,text,text,text,text[]),note_closed(text,jsonb),admin.step_off(text,text,text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION note_step(text,text,text,text,text[]),note_closed(text,jsonb),admin.step_off(text,text) FROM PUBLIC;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION note_step(text,text,text,text,text[]),note_closed(text,jsonb) TO momo_api;
 --> statement-breakpoint
 CREATE OR REPLACE FUNCTION admin.step_health() RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
- SELECT coalesce(jsonb_agg(to_jsonb(s) ORDER BY s.step,s.region,s.service),'[]'::jsonb) FROM admin.steps s WHERE NOT admin.step_off(s.step,s.region,s.service)
+ SELECT coalesce(jsonb_agg(to_jsonb(s) ORDER BY s.step,s.region,s.service),'[]'::jsonb) FROM admin.steps s
 $$;
 --> statement-breakpoint
 
