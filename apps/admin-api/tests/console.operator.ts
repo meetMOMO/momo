@@ -588,6 +588,43 @@ test('510.3、505 · 被工作人员停用的账号申诉：队列写明停用�
   assert.equal(await state(), undefined);
 });
 
+test('502、505 · 锁定的账号申诉过：队列写明锁定，答复不会解除，记录里不说恢复了', async t => {
+  const { signIn, user } = site(t);
+  const [duty, admin] = [await signIn('duty'), await signIn('admin')];
+  const someone = await user();
+  const appeal = async (category: string) =>
+    (await someone.page('/complaints', { body: { kind: 'appeal', category, text: '说的是我弟弟' } })).body.id as string;
+  const queued = async (id: string) => (await duty('/complaints')).body.find((row: any) => row.id === id);
+  const step = (name: string) => admin(`/accounts/${someone.name}/${name}`, { body: { reason: '像是被别人登录了' } });
+  const stopped = async () =>
+    (
+      await rows(sql`select disabled_at is not null as locked,minor_at is not null as minor from accounts
+      where user_id=${someone.id}`)
+    )[0];
+
+  await rows(sql`update accounts set minor_at=now() where user_id=${someone.id}`);
+  const [first, second] = [await appeal('age'), await appeal('other')];
+  assert.equal((await queued(first)).locked, false);
+  assert.equal((await step('disable')).status, 204);
+  for (const id of [first, second]) {
+    const { locked, suspended, minor } = await queued(id);
+    assert.deepEqual([locked, suspended, minor], [true, false, true]);
+  }
+  const answer = { answer: '年龄是误会，账号还锁定着', resume: true };
+  assert.equal((await duty(`/complaints/complaint/${first}/answer`, { body: answer })).status, 204);
+  assert.deepEqual(await stopped(), { locked: true, minor: false });
+  // Nothing is said any more once it is answered.
+  assert.equal((await queued(first)).locked, false);
+  const noted = (await audit('complaint_answer')).filter(row => row.target === first);
+  assert.deepEqual(
+    noted.map(row => row.detail.replies),
+    ['locked']
+  );
+  assert.equal((await duty(`/accounts/${someone.name}/enable`, { body: { reason: '核对' } })).status, 403);
+  assert.equal((await step('enable')).status, 204);
+  assert.equal((await queued(second)).locked, false);
+});
+
 test('506 · 状态、重跑、停用和恢复', async t => {
   const { signIn, user, page } = site(t);
   const duty = await signIn('duty');

@@ -8,7 +8,7 @@ import { keep, keepOnly, unsent } from '../unsent';
 const name = (item: Complaint) => `${item.source}/${item.id}`;
 
 // Whoever answers has to know whether the person can get replies, and whether the answer changes that (MOMO-US-510).
-const Consequence = ({ item: { stopped, suspended, minor } }: { item: Complaint }) => (
+const Consequence = ({ item: { stopped, suspended, locked, minor } }: { item: Complaint }) => (
   <>
     {stopped ? (
       <p>对方在聊天里说过自己未满 18 岁，现在收不到新的回复。答复时要决定是否恢复，拿不准就继续停止。</p>
@@ -18,6 +18,12 @@ const Consequence = ({ item: { stopped, suspended, minor } }: { item: Complaint 
     {suspended && (
       <p className="alert">
         这个账号{(stopped || minor) && '还'}被工作人员停用了。答复不会启用它，只有管理员能启用，在那以前对方收不到回复。
+      </p>
+    )}
+    {locked && (
+      <p className="alert">
+        这个账号{(stopped || minor || suspended) && '还'}
+        被管理员锁定了。对方登不进，收不到回复，也看不到这条答复。答复不会解除锁定，只有管理员能解除。
       </p>
     )}
     <p>提交后就结案，不能修改，也不能再答复一次。</p>
@@ -32,7 +38,7 @@ export function Complaints({ me }: { me: Me }) {
   const open = !!listed && !listed.answered_at;
   // An admin may stop or start the account while the answer is being written.
   const now = open ? listed : asking;
-  const answering = asking && now && { ...asking, suspended: now.suspended, minor: now.minor };
+  const answering = asking && now && { ...asking, suspended: now.suspended, locked: now.locked, minor: now.minor };
   // One whose confirmation got lost, or that somebody else answered, cannot be gone on with.
   useEffect(() => {
     if (queue.data) keepOnly(queue.data.filter(item => !item.answered_at).map(name));
@@ -55,6 +61,7 @@ export function Complaints({ me }: { me: Me }) {
                 <td>
                   {item.account}
                   {item.suspended && <Tag tone="warn">工作人员停用了这个账号</Tag>}
+                  {item.locked && <Tag tone="warn">这个账号已经锁定</Tag>}
                   {item.minor && <small>说过自己未满 18 岁，停止了回复</small>}
                 </td>
                 <td>
@@ -126,7 +133,13 @@ export function Complaints({ me }: { me: Me }) {
                   请选择
                 </option>
                 <option value="no">继续停止回复</option>
-                <option value="yes">{answering.suspended ? '是误会，但账号仍然停用' : '是误会，恢复回复'}</option>
+                <option value="yes">
+                  {answering.locked
+                    ? '是误会，但账号仍然锁定'
+                    : answering.suspended
+                      ? '是误会，但账号仍然停用'
+                      : '是误会，恢复回复'}
+                </option>
               </select>
             </label>
           )}

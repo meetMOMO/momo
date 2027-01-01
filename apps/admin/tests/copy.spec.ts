@@ -94,6 +94,7 @@ test('507.1 · 没有名字的代码照原样显示，外部模型写明是哪�
   expect(copy.modelText('qwen3:8b/standby')).toBe('qwen3:8b/standby');
   expect(copy.auditTarget('local:lin')).toBe('lin');
   expect(copy.auditDetail({ account: 'local:lin', from: false, to: true })).toBe('账号：lin，原来：关，改为：开');
+  expect(copy.auditDetail({ replies: 'locked' })).toBe('回复：不再当作未成年，账号仍然锁定');
 });
 
 test('505 · 看到别人的聊天这样的投诉先标出来，选了隐私的也标；答复过的、未成年申诉和别的不标', () => {

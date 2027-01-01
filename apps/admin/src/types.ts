@@ -46,9 +46,10 @@ export type Complaint = {
   overdue: boolean;
   // The replies are stopped now, and the answer decides whether they start again.
   stopped: boolean;
-  // What stops them, whatever this one is about. Staff stopped the account, which only an administrator undoes, or the
-  // person said that they are under age.
+  // What stops them, whatever this one is about. Staff stopped or locked the account, which only an administrator undoes,
+  // or the person said that they are under age. Nobody can log in to a locked one, so nobody reads the answer.
   suspended: boolean;
+  locked: boolean;
   minor: boolean;
 };
 export type Status = {

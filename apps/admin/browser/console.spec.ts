@@ -74,6 +74,7 @@ const status = {
   notices: null
 };
 
+const lin = { name: 'lin', role: 'duty', debug: false, registration: false, anyone: false };
 const grievance = {
   source: 'complaint',
   id: '00000000-0000-4000-8000-000000000010',
@@ -879,6 +880,31 @@ test('510.5、505 · 申诉的账号被工作人员停用时，队列和答复�
   expect(sent).toEqual([{ path, body: { answer: '年龄是误会，账号还停用着。', resume: true } }]);
 });
 
+test('502、505 · 申诉的账号被管理员锁定时，队列和答复的窗口都写明对方看不到答复，也不说已经恢复回复', async ({
+  page
+}) => {
+  await page.clock.install({ time: new Date('2026-12-24T22:57:20+08:00') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const aged = { ...grievance, kind: 'appeal', category: 'age', stopped: true, suspended: false, minor: true };
+  const { table } = await open(page, '/complaints', lin, {
+    'GET /complaints': { body: [{ ...aged, locked: false }] }
+  });
+  const dialog = page.getByRole('dialog');
+  const choice = dialog.getByRole('combobox', { name: '处理结果' }).getByRole('option').last();
+  await page.getByRole('button', { name: '答复' }).click();
+  await expect(choice).toHaveText('是误会，恢复回复');
+  await expect(dialog).not.toContainText('锁定');
+  // An administrator locks it while the answer is being written.
+  table['GET /complaints'] = { body: [{ ...aged, locked: true }] };
+  await page.clock.runFor(16_000);
+  await expect(choice).toHaveText('是误会，但账号仍然锁定');
+  await expect(dialog).toContainText(
+    '这个账号还被管理员锁定了。对方登不进，收不到回复，也看不到这条答复。答复不会解除锁定，只有管理员能解除。'
+  );
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await expect(page.getByRole('row').filter({ hasText: 'chen' })).toContainText('这个账号已经锁定');
+});
+
 test('510.5 · 停用回复写明用户还能做什么，全部停用写明只在泄露时用', async ({ page }) => {
   const { sent } = await open(
     page,
@@ -1167,7 +1193,6 @@ test('501 · 登录结束后，已经打开的内容跟着消失', async ({ page
   await expect(page.getByText('写到一半的答复还在')).toHaveCount(0);
 });
 
-const lin = { name: 'lin', role: 'duty', debug: false, registration: false, anyone: false };
 const login = async (page: Page) => {
   await page.getByLabel('账号').fill('lin');
   await page.getByLabel('口令').fill('sample-password');
