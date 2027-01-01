@@ -406,6 +406,62 @@ test('504 · 有没有联系上只留一个代号，删掉全部数据以后也�
     assert.ok(!JSON.stringify([left, records, await row(first.id)]).includes(secret));
 });
 
+test('504 · 没结束的个案不管多早、后面有多少都在列表里；结束了的只列最后结束的 200 条', async t => {
+  const { signIn, user, engine } = site(t);
+  engine.unchecked = false;
+  engine.safety = { screen: async () => ({ label: 'crisis' }), review: async () => ({ approved: true }) } as any;
+  const someone = await user();
+  await say(someone.page, crisis);
+  const old = await until(() => caseOf(someone.id), 'case');
+  await rows(sql`update safety_cases set created_at=now()-interval '3 days' where turn_id=${old.id}`);
+  // Another account goes on and on: 5000 newer ones the group was told about, and 250 that were closed an hour ago. The
+  // messages themselves are not needed for this.
+  const other = (await user()).id;
+  const unchecked = (...statements: any[]) =>
+    operator.transaction(async tx => {
+      await tx.execute(sql`set local session_replication_role=replica`);
+      for (const statement of statements) await tx.execute(statement);
+    });
+  await unchecked(
+    sql`insert into safety_cases(turn_id,user_id,protocol,region,status,reason,created_at)
+      select gen_random_uuid(),${other},'p','CN',case when n>5000 then 'reviewed' else 'received' end,'input',now()-n*interval '1 second'
+      from generate_series(1,5250) n`,
+    sql`insert into escalation_attempts(user_id,turn_id,plan_version,receiver,shift,outcome)
+      select user_id,turn_id,'p1','a','on','accepted' from safety_cases where user_id=${other}`,
+    sql`insert into safety_ops.dispositions(case_id,previous_status,procedure_version,reviewer,disposition,evidence_id,reviewed_at)
+      select turn_id,'received','p',gen_random_uuid(),'false_positive',gen_random_uuid(),now()-interval '1 hour'
+      from safety_cases where user_id=${other} and status='reviewed'`
+  );
+  t.after(() =>
+    unchecked(
+      sql`delete from safety_ops.dispositions d using safety_cases s where s.turn_id=d.case_id and s.user_id=${other}`,
+      sql`delete from escalation_attempts where user_id=${other}`,
+      sql`delete from safety_cases where user_id=${other}`
+    )
+  );
+  const duty = await signIn('duty');
+  // The console itself gives up after two seconds.
+  const listed = async () => {
+    const answer = await duty('/cases');
+    assert.equal(answer.status, 200);
+    const shown = answer.body as { case: string; closed: boolean; notified: boolean }[];
+    return { shown, closed: shown.filter(item => item.closed), at: shown.findIndex(item => item.case === old.id) };
+  };
+  const before = await listed();
+  assert.deepEqual([before.at >= 0, before.shown[before.at]?.notified], [true, false]);
+  // Nobody was told about it, so it stands above all those the group knows of.
+  assert.ok(before.at < before.shown.findIndex(item => item.notified));
+  const [{ open }] = await rows(sql`select count(*)::integer as open from safety_cases where status<>'reviewed'`);
+  assert.ok(open > 5000);
+  assert.deepEqual([before.shown.length, before.closed.length], [open + 200, 200]);
+  // Whoever closes it still sees how it ended.
+  await duty(`/cases/${old.id}/claim`, { method: 'POST' });
+  const answer = { decision: 'handoff_confirmed', contact: 'not_tried' };
+  assert.equal((await duty(`/cases/${old.id}/close`, { body: answer })).status, 204);
+  const after = await listed();
+  assert.deepEqual([after.shown[after.at]?.closed, after.closed.length], [true, 200]);
+});
+
 test('504 · 没人认领时补发一次，再找下一位，最后标成没人处理；群里拒收不算送到', async t => {
   const key = randomUUID() + randomUUID();
   const { messages, state, url } = await group(t);

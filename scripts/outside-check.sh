@@ -41,6 +41,11 @@ down=0 well=0 told=0 failed=0 calm=0
 [ ! -f "$settings.state" ] || read -r down well told failed calm <"$settings.state"
 
 code=$(curl -s -o /dev/null -m 10 -w '%{http_code}' "$CHECK_URL")
+# A certificate that ran out, or is for another name. The server is there, and no browser lets anyone in.
+case $? in
+  51 | 60) certificate='证书过期或不对，看 80 端口和域名解析' ;;
+  *) certificate='' ;;
+esac
 if [ "${code:-0}" -ge 100 ] && [ "$code" -lt 500 ]; then up=1; else up=0; fi
 echo "$now $up" >>"$settings.log"
 # A month is enough to look back on.
@@ -77,9 +82,9 @@ if [ "$up" = 0 ]; then
   well=0
   if [ "$told" = 0 ]; then
     [ $((now - down - calm)) -lt $lasts ] ||
-      text="Momo 故障通知：$CHECK_NAME 从外面连不上，从 $(shown "$down") 开始。先看服务器有没有开机，网络通不通"
+      text="Momo 故障通知：$CHECK_NAME 从外面连不上，从 $(shown "$down") 开始。${certificate:-先看服务器有没有开机，网络通不通}"
   elif [ $((now - told)) -ge $remind ]; then
-    text="Momo 故障提醒：$CHECK_NAME 还是连不上，从 $(shown "$down") 开始"
+    text="Momo 故障提醒：$CHECK_NAME 还是连不上，从 $(shown "$down") 开始${certificate:+。$certificate}"
   fi
 elif [ "$down" != 0 ]; then
   [ "$well" != 0 ] || well=$now

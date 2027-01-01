@@ -86,6 +86,8 @@ function gapIn({ passed, date, decidedBy, report, reply, safety }: Evidence, mod
 const conclusions = (folder: string | undefined, region: string | undefined, home: string | undefined) =>
   [read(folder, '409.json') ?? []].flat().filter(found => (found?.region ?? home) === region);
 function evaluationGap({ evidence, models, placement }: SignupSettings, now: Date, region = placement?.home) {
+  // Nobody replies there, which is a gap of its own. Whoever reads this must not go and change the conclusion for it.
+  if (models?.reply.model === '') return;
   const found = conclusions(evidence, region, placement?.home);
   const gaps = found.map(conclusion => gapIn(conclusion, models, now));
   if (!gaps.length) return `没有外部模型评测（409）的结论。把 evaluation.example.json 复制成 ${file}，照评测结果填好`;
@@ -130,6 +132,10 @@ export function signupBlockers(settings: SignupSettings, now = new Date(), regio
   ];
 }
 
+// What only the console can put right. A restore stops every provider and closes every region, and the console stays as
+// closed as the page until `momo.sh reopen`, so that command cannot wait for these (MOMO-US-508). Nothing is sent to
+// anybody before they are done, and whoever needs help gets it all the same.
+export const forConsole = ['后台里还没有开放这个区域', '没有能用的回复供应商'] as const;
 // The same for every region (MOMO-US-214). Whoever has none of their own belongs to the server's.
 export async function regionBlockers(settings: SignupSettings, places?: Places, now = new Date()) {
   const home = settings.placement?.home ?? 'unknown';
@@ -149,11 +155,7 @@ export async function regionBlockers(settings: SignupSettings, places?: Places, 
       now,
       code
     );
-    found.set(code, [
-      ...(opened ? [] : ['后台里还没有开放这个区域']),
-      ...(model ? [] : ['没有能用的回复供应商']),
-      ...gaps
-    ]);
+    found.set(code, [...(opened ? [] : [forConsole[0]]), ...(model ? [] : [forConsole[1]]), ...gaps]);
   }
   return found;
 }

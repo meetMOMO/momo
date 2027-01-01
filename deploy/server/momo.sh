@@ -94,7 +94,9 @@ seal() {
 
 need_env() {
   [ -f .env ] || fail '还没有 .env。先运行 cp .env.example .env，填好以后再来。'
-  chmod 600 .env
+  # Only its owner and root can, and nobody else can read it either.
+  chmod 600 .env 2>/dev/null ||
+    fail "这个账号用不了这里的命令，什么都没有改。.env 是账号 $(ls -lL .env | awk '{ print $3 }') 的，用那个账号或者 root 登录再运行。"
 }
 need_docker() { docker info >/dev/null 2>&1 || fail '连不上 Docker。请先启动它，或者换有权限的账号。'; }
 need_version() {
@@ -111,6 +113,32 @@ images() {
   for image in "momo-server:$1" "momo-server-web:$1"; do
     docker image inspect "$image" >/dev/null 2>&1 || fail "这台服务器上没有镜像 ${image}。先用 docker load 装入。"
   done
+}
+
+# The files beside this script belong to the image: a new setting reaches a program only through compose.yaml. The image says
+# which ones it was built with, a line for each as `sha256sum` writes it. Names those that are others here.
+other_files() {
+  local digest name
+  while read -r digest name; do
+    [ "$(sha256sum "$name" 2>/dev/null | cut -d ' ' -f 1)" = "$digest" ] || printf ' %s' "$name"
+  done <<<"$1"
+}
+files() {
+  local known other text
+  known=$(docker image inspect --format '{{index .Config.Labels "momo.files"}}' "momo-server:$1" 2>/dev/null) || known=''
+  [[ $known =~ ^[0-9a-f]{64} ]] || {
+    say "注意：$1 的镜像没有记下要配哪一份部署文件，所以没有核对。"
+    return
+  }
+  other=$(other_files "$known")
+  [ -n "$other" ] || return 0
+  # A draft is named after the commit it was made from.
+  text="服务器上的部署文件和 $1 要的不是同一份，新的设置可能到不了程序。不一样的有：${other# }
+在开发机的仓库目录里运行下面这条，再部署一次。服务器上的 .env、state 和备份不会动：
+git archive ${1%%-draft-*}:deploy/server | ssh <服务器> 'tar -xf - -C $(printf %q "$PWD")'"
+  # After a rollback the files are newer than what runs, and new settings still have to get in.
+  [ "$(saved current)" = "$1" ] || fail "没有部署，程序没有变。$text"
+  say "注意：$text"
 }
 
 # Before the first start: is there room beside whatever else runs here? Linux only, which is where it matters.
@@ -143,6 +171,21 @@ backups 目录里的旧备份也占地方。打开每日备份以后，过期的
       return
     }
   done
+}
+# The alarm may be about the disk of Docker, which need not be the one with this folder. The device, where it is mounted and
+# the gigabytes left.
+left_at() { df -Pk "$1" 2>/dev/null | awk 'NR == 2 { print $1, $NF, int($4 / 1048576) }'; }
+tell_disk() {
+  local here docker full
+  here=$(left_at .) || true
+  docker=$(left_at "$(docker info --format '{{.DockerRootDir}}' 2>/dev/null)") || true
+  if [ -z "$docker" ] || [ "${docker% *}" = "${here% *}" ]; then
+    say "磁盘剩余：${here##* } GB"
+  else
+    say "磁盘剩余：这个目录 ${here##* } GB，Docker 用的那块 ${docker##* } GB"
+  fi
+  full=$(disk)
+  [ -z "$full" ] || say "注意：$full"
 }
 
 # Is the model on this server too? Docker Compose reads the same line.
@@ -194,6 +237,8 @@ voice() {
 # Versions from before the console have none, and a rollback may lead to one of them.
 has_console() { docker run --rm --network none "momo-server:$1" test -f apps/admin-api/dist/index.js </dev/null 2>/dev/null; }
 programs() { if has_console "$1"; then say api worker admin web; else say api worker web; fi; }
+# The running page of such a version, or of one with the console at a port of its own, has nothing under /admin/.
+has_console_page() { dc "$1" exec -T web test -f /etc/caddy/console-path.caddy </dev/null 2>/dev/null; }
 # Nor did the first consoles tell anyone about faults (MOMO-US-412).
 has_watch() { docker run --rm --network none "momo-server:$1" test -f apps/admin-api/dist/watch.js </dev/null 2>/dev/null; }
 # While the page is off on purpose, that is no fault.
@@ -208,6 +253,32 @@ duty_gaps() {
     if (!process.env.MOMO_ADMIN_NOTIFY_URL) console.log("- 没有值班群。填 MOMO_ADMIN_NOTIFY_URL 和 MOMO_ADMIN_NOTIFY_KIND");
     ' </dev/null 2>/dev/null
 }
+# Can anybody open a case? Only the people on duty and administrators see them, and a restore turns everybody off.
+desk_gap() {
+  local all
+  all=$(psql "$1" -c "select disabled_at is null,name from admin.operators where role in ('duty','admin')" </dev/null 2>/dev/null) ||
+    { say '- 读不出后台账号，看 ./momo.sh logs postgres' && return; }
+  case $'\n'$all in
+    *$'\n''t|'*) ;;
+    $'\n') say '- 没有能登录后台的值班账号，运行 ./momo.sh operator add <账号名> duty' ;;
+    *) say '- 没有能登录后台的值班账号，运行 ./momo.sh operator enable <账号名>' ;;
+  esac
+}
+# The chat service cannot see who is let into the console. So signup goes on when the last of them goes, and somebody has to
+# be told.
+tell_desk() {
+  local gap
+  gap=$(desk_gap "$1")
+  case $gap in
+    '') ;;
+    *读不出*) say "注意：${gap#- }" ;;
+    *)
+      say "注意：危机个案现在没有人能打开，因为：
+$gap"
+      [ "$(switched "$1" registration 2>/dev/null)" != t ] || say '新的注册不会自己停下。补好以前，先运行 ./momo.sh signup close。'
+      ;;
+  esac
+}
 # The same, and whether they can open the case. Only `signup open` asks for the address of the console as well.
 reach_gaps() {
   local address
@@ -217,6 +288,7 @@ reach_gaps() {
   elif [ -z "$address" ]; then
     say '- 后台没有网址，值班的人打不开个案。填 MOMO_ADMIN_DOMAIN'
   fi
+  desk_gap "$1"
   # The chat service of such a version does not ask for the note itself.
   [ -f evidence/duty.json ] || has_duty_test "$1" ||
     say '- 现在运行的版本发不了测试通知，不知道值班群收不收得到。部署新的版本，再运行 ./momo.sh duty test'
@@ -237,6 +309,15 @@ $gaps"
 }
 # Versions from before the test notice (MOMO-US-206) cannot send one.
 has_duty_test() { docker run --rm --network none "momo-server:$1" test -f apps/admin-api/dist/duty-test.js </dev/null 2>/dev/null; }
+# Somebody chose who replies in a region, and that provider is off, as all of them are after a restore (MOMO-US-511). No
+# notice goes out about it, because it was stopped on purpose, and every program is well.
+tell_regions() {
+  local silent
+  silent=$(psql "$1" -c "select string_agg(g.name||' '||g.code,'、' order by g.code) from admin.regions g join admin.routes r on r.region=g.code
+    where r.step='reply' and cardinality(r.providers)>0 and not exists(select 1 from admin.providers p where p.id=any(r.providers) and p.live is not null)" </dev/null 2>/dev/null) || silent=''
+  [ -z "$silent" ] || say "注意：这些区域选的回复供应商没有启用，那里的人收不到回复，只有求助信息照常：${silent}。
+用运维或管理员的账号登录后台，在「区域和供应商」里逐个看过，点「试一句」，再启用。"
+}
 # The mark of the group in .env. The running console has the one from the last deployment.
 duty_mark() { dc "$1" run --rm --no-deps -T admin node apps/admin-api/dist/duty-test.js mark </dev/null 2>/dev/null; }
 duty_moved() {
@@ -411,7 +492,7 @@ explain() { dc "$1" logs --no-log-prefix --tail 15 api worker admin web 2>&1 | s
 
 # Neither stops a deployment: both can be put right while the programs run.
 look() {
-  local version=$1 domain port gaps
+  local version=$1 gaps
   if [ -f state/closed ]; then
     say '注意：恢复以后服务还关着，外面打不开。运行 ./momo.sh reopen 重新开放。'
     return 0
@@ -438,7 +519,7 @@ look() {
   if has_console "$version"; then
     if [ -z "$(setting MOMO_ADMIN_DOMAIN)" ]; then
       say '注意：后台没有网址，谁都打不开。要用的话填 MOMO_ADMIN_DOMAIN。'
-    elif ! dc "$version" exec -T web test -f /etc/caddy/console-path.caddy </dev/null 2>/dev/null; then
+    elif ! has_console_page "$version"; then
       say '注意：这个版本的后台不在 /admin/ 下面，打不开。聊天照常。'
     else
       say "后台：https://$(setting MOMO_ADMIN_DOMAIN)/admin/"
@@ -451,21 +532,46 @@ $gaps"
     elif [ ! -f evidence/duty.json ]; then
       say '注意：还不知道通知能不能送到值班群。运行 ./momo.sh duty test 发一条测试通知。'
     fi
+    tell_desk "$version"
   fi
+  tell_regions "$version"
   tell_stopped "$version"
   [ -n "$(timer_time)" ] || say '注意：每日备份没有打开。填 MOMO_OFFSITE 和 MOMO_BACKUP_DAYS，再运行 ./momo.sh backup auto <时:分>。'
-  command -v curl >/dev/null || return 0
-  domain=$(setting MOMO_DOMAIN)
-  port=${MOMO_HTTPS_PORT:-443}
   # The first certificate can take a minute.
-  for _ in $(seq 30); do
-    if curl -fsS ${MOMO_CURL_INSECURE:+-k} -o /dev/null --max-time 5 --connect-to "$domain:$port:127.0.0.1:$port" "https://$domain:$port/" 2>/dev/null; then
-      say "网页：https://$domain"
-      return 0
+  names "$version" 30 || true
+}
+# Asks this machine for a name the way a browser would after looking it up. Says what is wrong, or nothing. Without the
+# reason, a certificate that ran out looks the same as a server that is off (MOMO-US-412).
+name_gap() {
+  local port=${MOMO_HTTPS_PORT:-443} answer code=0
+  # A proxy set in the shell, for pulling images, would look for this address on its own machine.
+  answer=$(curl -sS --noproxy '*' ${MOMO_CURL_INSECURE:+-k} -o /dev/null -w '%{http_code}' --max-time 5 --connect-to "$1:$port:127.0.0.1:$port" "https://$1:$port/" 2>/dev/null) || code=$?
+  case $code in
+    0) [ "${answer:-200}" -lt 400 ] || say "注意：https://$1 有回答，但是回答的是错误 ${answer}，别人也打不开。看 443 端口是不是被别的程序占着，再运行 ./momo.sh logs web 看原因。" ;;
+    51 | 60) say "注意：https://$1 的证书过期或不对，浏览器和手机 App 都会拦下来。先看 80 端口有没有放行，域名或 IP 是不是指向这台服务器，再运行 ./momo.sh logs web 看原因。" ;;
+    *) say "注意：程序已经在运行，但 https://$1 还打不开。请检查域名或 IP 是不是这台服务器的，80 和 443 端口有没有放行。" ;;
+  esac
+}
+# The page and the console can have a name each, with a certificate of its own. Tries so many times for both together.
+names() {
+  local version=$1 tries=$2 page console='' name gap bad=0
+  command -v curl >/dev/null || return 0
+  page=$(page_setting "$version" MOMO_DOMAIN 2>/dev/null) || page=$(setting MOMO_DOMAIN)
+  ! has_console_page "$version" || console=$(page_setting "$version" '{MOMO_CONSOLE_DOMAIN:-$MOMO_ADMIN_DOMAIN}' 2>/dev/null) || console=''
+  [ "$console" != "$page" ] || console=''
+  for name in $page $console; do
+    while gap=$(name_gap "$name") && [ -n "$gap" ] && [ "$tries" -gt 1 ]; do
+      tries=$((tries - 1))
+      sleep 2
+    done
+    if [ -n "$gap" ]; then
+      say "$gap"
+      bad=1
+    elif [ "$name" = "$page" ]; then
+      say "网页：https://$name"
     fi
-    sleep 2
   done
-  say "注意：程序已经在运行，但 https://$domain 还打不开。请检查域名或 IP 是不是这台服务器的，80 和 443 端口有没有放行。"
+  return "$bad"
 }
 
 # The chat service and the console know each other by this key. The database keeps its digest.
@@ -495,6 +601,7 @@ deploy() {
   local next=$1 now count full
   [[ $next =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] || fail '版本名只能用字母、数字、点、下划线和短横线。'
   images "$next"
+  files "$next"
   now=$(saved current)
   say '检查设置…'
   check "$next"
@@ -642,7 +749,9 @@ status() {
       f) say '调试开关：关' ;;
       *) say '调试开关：读不出' ;;
     esac
+    tell_desk "$now"
   fi
+  tell_regions "$now"
   tell_stopped "$now"
   last=$(find backups -name '*.momo' 2>/dev/null | sort | tail -n 1)
   say "最近的备份：${last:-没有}"
@@ -652,10 +761,11 @@ status() {
   [ ! -f state/new-passwords ] || say '测试账号的新口令还在 state/new-passwords。存到别处以后删掉它'
   alerts_status "$now"
   say "试听录音：$(find samples -name '*.wav' 2>/dev/null | wc -l | tr -d ' ') 段，在 samples 目录"
-  say "磁盘剩余：$(df -h . | awk 'NR == 2 { print $4 }')"
-  # From the proxy to the API, the way a visitor's request goes.
+  tell_disk
+  # From the proxy to the API, the way a visitor's request goes. All of it can be well inside while nobody gets in.
   if dc "$now" exec -T web wget -q -O /dev/null http://127.0.0.1:8080/ </dev/null 2>/dev/null &&
-    dc "$now" exec -T web wget -q -O /dev/null http://api:3000/health/ready </dev/null 2>/dev/null; then
+    dc "$now" exec -T web wget -q -O /dev/null http://api:3000/health/ready </dev/null 2>/dev/null &&
+    names "$now" 1; then
     say '就绪检查：通过'
   else
     say '就绪检查：没有通过'
@@ -704,8 +814,9 @@ ${missing}
 $later}"
       psql "$version" -c "select admin.set_switch('registration',true)" </dev/null >/dev/null
       now_public
-      say '邀请注册已打开。拿到邀请码的人可以注册了。以后少了其中一条，新的注册会自动停下。'
-      say '后台的网址只在打开时核对。以后要去掉它，先运行 ./momo.sh signup close。'
+      say '邀请注册已打开。拿到邀请码的人可以注册了。'
+      say '有两条只在打开时核对：后台有网址，有值班员或管理员能登录。以后没有了，注册不会自己停，要先运行 ./momo.sh signup close。'
+      say '别的条件以后少了一条，新的注册会自动停下。'
       say '提醒：打开前，负责人要按准入清单确认过。'
       tell_filing "$version"
       [ -z "$later" ] || say "$later"
@@ -719,6 +830,7 @@ $later}"
       case $open:$anyone in t:1) say '注册：开，谁都可以注册' ;; t:) say '邀请注册：开' ;; *) say '注册：关' ;; esac
       [ "$open" != t ] || [ -n "$anyone" ] || [ -z "$blockers" ] || say "现在不接受新的注册，因为：
 ${blockers}"
+      [ "$open" != t ] || tell_desk "$version"
       psql "$version" -F '  ' -c "select id,used||'/'||uses||' 人',to_char(expires_at at time zone 'Asia/Shanghai','YYYY-MM-DD HH24:MI')||' 到期',
         case when revoked_at is not null then '已作废' when expires_at<=now() then '已过期' when used>=uses then '已用完' else '可用' end
         from admin.invitations order by created_at desc limit 20" </dev/null
@@ -730,6 +842,13 @@ invite() {
   made=$(psql "$(saved current)" -F ' ' -c "select code,id from admin.issue_invitation(null,'服务器命令',$1,$2)" </dev/null) || fail '没有发出邀请码。'
   say "邀请码：${made% *}（只显示这一次，$1 人可用，$2 天后过期）"
   say "编号：${made#* }，作废时用 ./momo.sh uninvite"
+  # Whoever gets the code only reads that it cannot be used.
+  if [ "$(switched "$(saved current)" registration 2>/dev/null)" = f ]; then
+    say '注意：注册现在关着，这个码要等 ./momo.sh signup open 以后才能用。'
+  else
+    tell_stopped "$(saved current)"
+    tell_desk "$(saved current)"
+  fi
 }
 uninvite() {
   [ "$(psql "$(saved current)" -c "select admin.revoke_invitation(null,'服务器命令','$1')" </dev/null)" = t ] ||
@@ -760,6 +879,7 @@ operator() {
         t:disable) say "$name 已停用，正在用的登录也结束了。" ;;
         *) say "$name 本来就是这样，没有改动。" ;;
       esac
+      [ "$1" = enable ] || tell_desk "$version"
       return
       ;;
   esac
@@ -781,7 +901,12 @@ operator() {
     add:admin) say "已开后台账号 ${name}，管理员。" ;;
     add:ops) say "已开后台账号 ${name}，运维。" ;;
     add:*) say "已开后台账号 ${name}，值班员。" ;;
-    *) say "$name 的口令已换，原来的登录都结束了。" ;;
+    *)
+      say "$name 的口令已换，原来的登录都结束了。"
+      # As after a restore. Whoever only tries the new password would look for the mistake there.
+      [ "$(psql "$version" -c "select disabled_at is null from admin.operators where name='$name'" </dev/null)" != f ] ||
+        say "注意：$name 现在是停用的，用新口令也登录不了。要让他进来，再运行 ./momo.sh operator enable $name"
+      ;;
   esac
 }
 
@@ -814,11 +939,12 @@ page_setting() {
   fi
 }
 # Before anyone from the public comes in (MOMO-US-508). It asks the programs that are running, not .env, which may have
-# changed since. Prints what is missing. Without an answer it prints why and fails.
+# changed since. Prints what is missing. Without an answer it prints why and fails. With `restored` it leaves out what
+# only the console can mend, which opens together with the page.
 launch_problems() {
   local version=$1 problems address domain allow gaps
   has_console "$version" || { say '现在运行的版本还没有后台，不能检查。' && return 1; }
-  problems=$(dc "$version" exec -T api node apps/api/dist/signup-check.js </dev/null 2>/dev/null) ||
+  problems=$(dc "$version" exec -T api node apps/api/dist/signup-check.js ${2:+"$2"} </dev/null 2>/dev/null) ||
     { say '读不出正在运行的设置，没有通过。请看 ./momo.sh status。' && return 1; }
   case $(switched "$version" debug) in
     f) ;;
@@ -837,7 +963,7 @@ launch_problems() {
   esac
   gaps=$(duty_gaps "$version") || { say '读不出值班设置，没有通过。' && return 1; }
   # The chat service and the console may both miss the roster.
-  printf '%s\n' "$problems" "$gaps" | awk 'NF && !seen[$0]++'
+  printf '%s\n' "$problems" "$gaps" "$(desk_gap "$version")" | awk 'NF && !seen[$0]++'
 }
 launch_check() {
   local problems

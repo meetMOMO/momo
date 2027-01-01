@@ -70,8 +70,15 @@ async function person(name) {
 const recover = async ({ name, code }) =>
   (await call('/api/local/recover', { method: 'POST', body: { user: name, code, next: 'chosen-after-recovery' } }))
     .status;
-// A server that passes the checks for real people opens by itself after a restore.
-const reopen = () => existsSync(join(place, 'state/closed')) && works('reopen', 'debug');
+// Nobody can log in to the console after a restore, so the service stays closed until somebody may again (MOMO-US-504).
+// This does what the command says to do.
+const restore = backup => {
+  const { stdout } = momo('restore', backup);
+  assert.match(stdout, /都已重放/);
+  assert.ok(existsSync(join(place, 'state/closed')));
+  works('operator', 'enable', /operator enable (\S+) {2}# 管理员/.exec(stdout)[1]);
+  works('reopen');
+};
 // Kills the command before one program after another. Each run goes on from what the one before left, until one gets to
 // the end. What its message says to take away is taken away in between.
 async function everyStep(check, ...args) {
@@ -111,8 +118,7 @@ export async function renewDrill({ version }) {
   assert.match(output, /分开另存/);
   works('deploy', version);
   for (const value of [old, now]) assert.ok(!(output + saved('history')).includes(value), 'a key was printed');
-  assert.match(momo('restore', older).stdout, /都已重放/);
-  reopen();
+  restore(older);
 
   const [one, two] = [await person('sample-one'), await person('sample-two')];
   const others = [await person('guest'), await person('newcomer'), await person('early')];
@@ -166,8 +172,7 @@ export async function renewDrill({ version }) {
 
   step('413.4 · 从换口令以前的备份恢复，旧口令不会回来，再换一次就能登录');
   unlinkSync(fresh);
-  assert.match(momo('restore', earlier).stdout, /都已重放/);
-  reopen();
+  restore(earlier);
   assert.equal(await login(one.name, one.password), 401);
   works('renew', 'accounts');
   assert.equal(await login(one.name, words()[one.name]), 200);
