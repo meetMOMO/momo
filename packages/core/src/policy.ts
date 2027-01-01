@@ -1207,6 +1207,9 @@ export type Prompt = {
   // reply must not promise to remember it. `asked`: the user asks whether something was remembered, and only the
   // context counts as saved. `undeleted`: it asks to forget something, and nothing was deleted.
   memoryNote?: 'sensitive' | 'asked' | 'unkept' | 'unchanged' | 'undeleted';
+  // It asks to forget something, and help was shown in this conversation within a day, or the words can be a goodbye.
+  // Nobody is told how to delete things then.
+  troubled?: boolean;
   // With `asked` and a question that names no topic: the facts it can be about, read back from the stored values.
   savedFacts?: SavedFact[];
   // The message may be a question about Momo that no rule recognised (MOMO-US-017). The model names one of these by its

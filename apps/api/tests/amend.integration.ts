@@ -825,3 +825,13 @@ test('119.1 · 写更正时数据库不收，这一轮也会结束，后面的�
   assert.equal((await find('event'))[0].proposal.date, saturday);
   assert.equal((await send('今天天气不错', a.id)).row.state, 'committed');
 });
+
+test('119.1 · 更正的话里顺带说「把原来那条删掉」，照样先问要不要改，不只讲怎么删', async t => {
+  const { send, rows } = await setup(t);
+  await send('帮我记住我周三下午去游泳');
+  for (const text of ['说错了，不是周三，是周四，把原来那条删掉', '不是周三，是周四，错的那条删了吧'])
+    assert.match((await send(text)).reply.reply, /要把「我周三下午去游泳」改成「我周四下午去游泳」吗？/, text);
+  // Nothing to correct: then it is about deleting.
+  assert.match((await send('把游泳那条删掉')).reply.reply, /^还没有删掉任何东西。.*「我周三下午去游泳」/);
+  assert.equal((await rows()).filter(({ kind, state }) => kind === 'note' && state === 'kept').length, 1);
+});

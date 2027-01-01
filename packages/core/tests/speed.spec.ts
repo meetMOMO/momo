@@ -19,6 +19,8 @@ import {
   roomReply,
   ruleIntent,
   saysMinor,
+  soundsFinal,
+  thingsToForget,
   withoutForgetting,
   withoutGaps,
   withoutInventedLife
@@ -134,9 +136,29 @@ test('114.6 · 忘掉我的名字 · 客气话和动词重复到上限', () => {
       inTime(() => mentionsForgetting(long('', part, end)));
     }
   for (const part of ['好的', '我已经', '都忘', 'i have ', 'your name ', '？！'])
-    inTime(() => withoutForgetting('zh-CN', long('', part, '删掉了', draft), true));
+    for (const asked of [true, false]) inTime(() => withoutForgetting('zh-CN', long('', part, '删掉了', draft), asked));
+  // A row of requests, a list and a goodbye, each up to the limit.
+  for (const part of ['把我的名字删掉吧。', '把把我也忘掉,删掉吧。', '也把，', '全都把', '那条，', 'forget my name, '])
+    for (const read of [forgetRequest, mentionsForgetting, soundsFinal, (text: string) => thingsToForget(text, [], [])])
+      inTime(() => read(long('', part, '忘掉我的名字')));
 });
 test('115.4 · 不保存的内容 · 数字、金额和身体部位重复到上限', () => {
-  for (const part of ['1', '12,', '三', '三千', '断', '门', '每天吃两', '膝盖总是', 'take two ', 'borrow 1', 'a '])
+  for (const part of [
+    '1',
+    '12,',
+    '三',
+    '三千',
+    '断',
+    '门',
+    '每天吃两',
+    '膝盖总是',
+    'take two ',
+    'borrow 1',
+    'a ',
+    '一，',
+    '电话一',
+    '住十',
+    '的论文'
+  ])
     for (const end of ['。', '元', '奖金', 'month']) inTime(() => noteProblem(long('', part, end)));
 });

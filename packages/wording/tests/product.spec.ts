@@ -234,4 +234,8 @@ test('114.6 · 请它忘掉时，先说还没删，只有一件就说是哪件�
       }
     }
   expect(wording.forgetReply('zh-CN', local, { feeling: 'low' })).toMatch(/^听起来你现在挺不好受的.*还没有删掉/);
+  // “名字删掉了吗”: other things may well be gone, so only this one is spoken of.
+  const item = { kind: 'name', name: '春林' } as const;
+  expect(wording.forgetReply('zh-CN', local, { item, still: true })).toMatch(/^还没有删掉。.*「春林」/);
+  expect(wording.forgetReply('en', local, { item, still: true })).toMatch(/^It has not been deleted\..*“春林”/);
 });

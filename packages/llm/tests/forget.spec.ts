@@ -49,6 +49,21 @@ test('114.6 · 没有认出来的说法，说已经删掉的话一样去掉。�
     expect(prepareDraft({ ...base, memoryNote: undefined, input }, draft), input).toBe(draft);
 });
 
+test('114.6 · 刚说过危险的话，或者像在告别，就不讲怎么删', () => {
+  const after = { ...base, troubled: true };
+  expect(system(after)).toContain('不要解释怎样删除');
+  expect(prepareDraft(after, '我在听。好的，都删掉了。')).toBe('我在听。');
+  expect(prepareDraft(after, '好的，已经忘掉了。')).toBe('我在，我在听。');
+  // Not read as a request: what is not true goes, and the steps stay out as well.
+  const unread = { ...after, memoryNote: undefined, input: '都别留着了，把它忘掉' };
+  expect(prepareDraft(unread, '好的，我已经把它忘掉了。今天发生什么了？')).not.toMatch(/忘掉了|记忆与数据/);
+});
+
+test('114.6 · 问「删掉了吗」，已经没有的就照实聊，不补一句没有删', () => {
+  const draft = '嗯，你的名字已经删掉了。';
+  expect(prepareDraft({ ...base, memoryNote: undefined, input: '我的名字删掉了吗' }, draft)).toBe(draft);
+});
+
 test('114.6 · 同一句话里还有不会保存的事，答应记住的话也去掉，两条检查不互相抵消', () => {
   const both: Prompt = { ...base, input: '我对花生过敏，忘掉我前男友吧' };
   expect(prepareDraft(both, '花生过敏要小心。我会记得的。他的事我已经忘了。')).toBe(`花生过敏要小心。${truth}`);

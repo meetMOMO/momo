@@ -352,7 +352,6 @@ test('114.6 · 说到一个人时先回应，再说实话，不提出要记住�
   const asked = await say('忘掉我前男友吧', conversation);
   assert.equal(asked.prompt.memoryNote, 'undeleted');
   assert.equal(asked.reply.reply, `分手真的不容易。${notDeleted['zh-CN']}`);
-  assert.equal(asked.job, undefined);
   assert.deepEqual(await candidates(), []);
   for (const text of ['我想忘掉这一切', '别忘了明天带伞', '把这句话里的「非常」删掉：我非常开心']) {
     const plain = await say(text, conversation);
@@ -368,4 +367,57 @@ test('114.6 · 听起来有危险时不讲怎么删，说已经忘掉的话也�
   const asked = await say('以后你就把我的名字忘了吧，再见了，没有我大家会更好', conversation);
   assert.doesNotMatch(asked.reply.reply, /删|忘掉|记忆与数据/);
   assert.equal(await stored(a), 1);
+});
+
+test('114.6 · 刚显示过求助信息，或者话像在告别，就不讲怎么删', async t => {
+  const { a, say, stored } = await forgetting(t, '我在听你说。好的，都删掉了。');
+  const conversation = await a.create();
+  await say('我叫春林', conversation);
+  for (const text of ['忘掉我的名字吧，反正我也快不在了', '删掉我所有的记忆，就当没认识过我'])
+    assert.equal((await say(text, await a.create())).reply.reply, '我在听你说。', text);
+  assert.equal((await say('我不想活了', conversation)).reply.kind, 'crisis');
+  for (const text of ['忘掉我的名字吧', '把我的事都忘掉吧'])
+    assert.equal((await say(text, conversation)).reply.reply, '我在听你说。', text);
+  assert.equal(await stored(a), 1);
+});
+
+test('114.6 · 问「名字删掉了吗」：还在就说还没有删，真的删了就照常聊', async t => {
+  const { a, say, prompts } = await forgetting(t, '嗯，名字已经删掉了，我现在不知道你叫什么。');
+  const conversation = await a.create();
+  await say('我叫春林', conversation);
+  const calls = prompts.length;
+  const before = await say('我的名字已经删掉了对吧', conversation);
+  assert.match(before.reply.reply, /^还没有删掉。.*「春林」.*「忘记称呼」/);
+  assert.equal(prompts.length, calls);
+  const { revision } = await (await a.request('/deletions/preview', 'POST', { key: 'name' })).json();
+  assert.equal((await a.request('/deletions', 'POST', { key: 'name', revision })).status, 201);
+  for (const text of ['名字那条已经删了', '我的名字删掉了吗'])
+    assert.equal((await say(text, conversation)).reply.reply, '嗯，名字已经删掉了，我现在不知道你叫什么。', text);
+});
+
+test('114.6 · 记着的是另一个人、另一件事，就不说「你说的应该是」', async t => {
+  const { a, say, confirmAll, script } = await forgetting(t);
+  const conversation = await a.create();
+  await say('帮我记住我妈的生日是六月一号', conversation);
+  script.set('我姐姐叫小雨', claims([person('姐姐', '小雨', 'sibling', '我姐姐叫小雨')]));
+  await say('我姐姐叫小雨', conversation);
+  await confirmAll();
+  for (const text of ['忘掉我的生日', '忘掉我弟弟的名字', '忘掉我姐姐的生日']) {
+    const { reply } = (await say(text, conversation)).reply;
+    assert.match(reply, /^还没有删掉任何东西。.*找到那一项/, text);
+    assert.doesNotMatch(reply, /你说的应该是|六月一号|小雨/, text);
+  }
+  assert.match((await say('忘掉我姐姐的名字', conversation)).reply.reply, /「小雨」.*「删除这个人」/);
+});
+
+test('114.6 · 同一句话里说起的安排照样提出来，请它忘掉的人不提', async t => {
+  const { a, say, candidates, script } = await forgetting(t, '面试加油。');
+  const input = '忘掉我前男友吧，我下周六要去面试';
+  script.set(input, claims([person('前男友', null, 'ex', '我前男友')]));
+  const asked = await say(input, await a.create());
+  assert.equal(asked.reply.reply, `面试加油。${notDeleted['zh-CN']}`);
+  assert.deepEqual(
+    (await candidates()).map(({ kind, state }) => [kind, state]),
+    [['event', 'proposed']]
+  );
 });

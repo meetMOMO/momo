@@ -207,12 +207,13 @@ export type ForgetItem = {
 export function forgetReply(
   language: UiLanguage,
   setup: ProductSetup,
-  { feeling, item }: { feeling?: 'annoyed' | 'low'; item?: ForgetItem }
+  // `still`: they asked whether it is gone already. Other things may be, so only this one is spoken of.
+  { feeling, item, still }: { feeling?: 'annoyed' | 'low'; item?: ForgetItem; still?: boolean }
 ) {
   const opening = `${feeling ? before[language][feeling] : ''}${
     language === 'en'
-      ? 'Nothing has been deleted yet. I can’t delete things from the chat, so you have to do it yourself. '
-      : '还没有删掉任何东西。我不能在聊天里替你删，要你自己来。'
+      ? `${still && item ? 'It has not been deleted.' : 'Nothing has been deleted yet.'} I can’t delete things from the chat, so you have to do it yourself. `
+      : `${still && item ? '还没有删掉。' : '还没有删掉任何东西。'}我不能在聊天里替你删，要你自己来。`
   }`;
   if (!item) return `${opening}${productAnswers(language, setup).forget_one}`;
   const { memory, people } = names(language, setup.hosted);

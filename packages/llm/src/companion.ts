@@ -157,6 +157,7 @@ function productAnswer(prompt: Prompt, draft: string) {
 }
 // Somebody in danger or saying goodbye is not told how to phrase a request or what is kept (MOMO-US-115 AC5). Nothing of
 // the message was stored either, so the draft may still not promise to remember it. “忘掉……” has a rule of its own for them.
+const troubled = (prompt: Prompt) => !!prompt.troubled || inDistress(prompt.input);
 const noteFor = ({ memoryNote, input }: Prompt) =>
   withheldNote(input)
     ? 'withheld'
@@ -318,7 +319,7 @@ export function conversation(prompt: Prompt): Message[] {
   }
   // MOMO-US-114: what is and is not kept, stated for this turn only.
   const memoryNote = noteFor(prompt);
-  if (memoryNote) guidance.push(memoryNoteRule(memoryNote, english ? 'en' : 'zh-CN', inDistress(prompt.input)));
+  if (memoryNote) guidance.push(memoryNoteRule(memoryNote, english ? 'en' : 'zh-CN', troubled(prompt)));
   if (prompt.mood && prompt.mood !== 'neutral') guidance.push(moodRule(prompt.mood, english ? 'en' : 'zh-CN'));
   if (prompt.productChoices) guidance.push(productRule(prompt.productChoices, english));
   const messages: Message[] = [{ role: 'system', content: guidance.join('\n') }];
@@ -363,15 +364,13 @@ export function prepareDraft(prompt: Prompt, original: string) {
   // deleted from the chat (MOMO-US-114). A written answer that explains how to delete things is left as it is.
   const asked = prompt.memoryNote === 'undeleted';
   const written = prompt.productChoices?.some(({ answer }) => draft.startsWith(answer));
-  if (
-    !written &&
-    (asked ||
-      mentionsForgetting(
-        input,
-        history?.map(turn => turn.input)
-      ))
-  )
-    draft = withoutForgetting(language, draft, asked, inDistress(input));
+  const spoken =
+    asked ||
+    mentionsForgetting(
+      input,
+      history?.map(turn => turn.input)
+    );
+  if (!written && spoken) draft = withoutForgetting(language, draft, asked, troubled(prompt) || spoken === 'own');
   return withheldNote(input) ? withoutNote(language, draft) : draft;
 }
 function shapeDraft(prompt: Prompt, original: string) {

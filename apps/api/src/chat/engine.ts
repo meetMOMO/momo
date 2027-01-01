@@ -72,6 +72,7 @@ import {
   noteLine,
   amendReply,
   mentionsCorrecting,
+  mentionsForgetting,
   noteReply,
   otherSupport,
   productQuestion,
@@ -85,6 +86,7 @@ import {
   ruleIntent,
   ruleOverride,
   screen,
+  soundsFinal,
   support,
   unsavedSensitive,
   usesProfile,
@@ -724,6 +726,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     note,
     amend,
     forgetting,
+    troubled,
     aboutNotes: namedNotes,
     choices
   } = await watch.time('context', () =>
@@ -757,12 +760,8 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         order by source_no desc limit 8`);
       const language = replyLanguage(t.input, languageTail.rows.reverse());
       // MOMO-US-114: “忘掉我的名字”. Nothing is deleted from the chat, and the user hears that whatever a model says.
-      const request = personal
-        ? forgetRequest(
-            questionText(t.input),
-            languageTail.rows.map(({ input }) => input)
-          )
-        : undefined;
+      const before = languageTail.rows.map(({ input }) => input);
+      const asksToForget = personal ? forgetRequest(questionText(t.input), before) : undefined;
       const leaving = asksToStop(t.input) ? { troubled: await wasTroubled(tx, t) } : undefined;
       // What a device in a shared room may not say is never read (MOMO-US-624).
       const memoryOn = !!settings?.memory && t.recall;
@@ -770,17 +769,24 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       const asking = personal && t.remember === 'auto' ? await planNote(tx, t, memoryOn, at) : undefined;
       // MOMO-US-119: “说错了，是下周日” about something that is saved. Asked about first, and changed once the user agrees.
       const stored = { events: !!settings?.events, people: !!settings?.people, timezone: t.received_timezone };
-      const amend =
-        !asking && !request && personal && memoryOn && t.remember === 'auto'
-          ? await planAmend(tx, t, stored, at)
-          : undefined;
+      const planned =
+        !asking && personal && memoryOn && t.remember === 'auto' ? await planAmend(tx, t, stored, at) : undefined;
+      // “不是周三，是周四，把原来那条删掉” is a correction, and the wrong day goes with it. An answer that changes nothing is none.
+      const amend = planned && !(asksToForget && ['kept', 'gone'].includes(planned.outcome.kind)) ? planned : undefined;
       // The answer that says where to delete it is a written one. Somebody who may be in danger gets a reply to that
       // instead, and a device in a shared room has its own words.
-      const written = request === 'kept' && !asking && t.remember === 'auto' && !inDistress(t.input);
-      const forgetting = request && {
-        written,
-        ...(written && memoryOn ? await oneToForget(tx, t, stored, at, language) : {})
-      };
+      const troubled =
+        !!personal &&
+        (asksToForget || mentionsForgetting(t.input, before)) &&
+        (inDistress(t.input) || soundsFinal(t.input) || (await wasTroubled(tx, t)));
+      const own = t.remember === 'auto' && !asking && !amend && !troubled;
+      const one =
+        own && memoryOn && (asksToForget === 'kept' || asksToForget === 'done')
+          ? await oneToForget(tx, t, stored, at, language)
+          : undefined;
+      // “名字删掉了吗” is asked about what is still there. Otherwise it may well be gone, and the reply may say so.
+      const request = asksToForget === 'done' && !one ? undefined : asksToForget;
+      const forgetting = request && { written: own && request !== 'said', still: request === 'done', ...one };
       // “以后别老问我问题” is a habit with its own switch and its own confirmation.
       const note =
         asking?.outcome.kind === 'manner' && settings?.reflection && habitRequest(t.input) ? undefined : asking;
@@ -856,11 +862,15 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
           !!settings?.memory &&
           // What a device heard may come from anyone, so it becomes one item that says so, and nothing else.
           t.remember === 'auto' &&
-          // Whoever asks to have somebody forgotten is not asked to confirm them.
-          !request &&
           (!!settings.reflection || !!settings.events || !!settings.people || !!settings.traits),
         leaving,
-        room: t.remember === 'auto' ? undefined : roomReply(t.input, t, !!settings?.memory),
+        // What a device in a room cannot delete is done on the phone or the page.
+        room:
+          t.remember === 'auto'
+            ? undefined
+            : request === 'kept' && !troubled
+              ? ('manage' as const)
+              : roomReply(t.input, t, !!settings?.memory),
         memoryOn,
         storedAgent,
         asked,
@@ -871,6 +881,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         note,
         amend,
         forgetting,
+        troubled,
         aboutNotes: notes.length > 0,
         // What a model of our own may choose from, when there is one to ask and a place left (MOMO-US-118). A listed thing
         // the rules have already found is dropped from its answer below.
@@ -1013,7 +1024,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       text: forgets
         ? forgetReply(language, setup!, {
             ...(feelingIn(question) === 'low' ? { feeling: 'low' } : {}),
-            ...(forgets.item ? { item: forgets.item } : {})
+            ...(forgets.item ? { item: forgets.item, still: forgets.still } : {})
           })
         : productReply(language, setup!, product!),
       update: {
@@ -1161,6 +1172,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
           factCount,
           ...(setup && maybeAboutProduct(question) ? { productChoices: productChoices(language, setup) } : {}),
           ...(memoryNote ? { memoryNote } : {}),
+          ...(troubled ? { troubled } : {}),
           ...(saved.length ? { savedFacts: saved } : {}),
           ...(profile?.habits ? { habits: profile.habits } : {}),
           ...(eventAnswer && intent.label !== 'task' ? { eventAnswer } : {}),
