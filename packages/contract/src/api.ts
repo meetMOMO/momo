@@ -15,6 +15,7 @@ import {
   manualPerson,
   memoryFeatures,
   messageRequest,
+  newest,
   noteEdit,
   noticeAgreement,
   onboardingChoice,
@@ -179,13 +180,14 @@ export const passwordChange = z.strictObject({
   next: z.string().min(8).max(128)
 });
 export const historyQuery = z.object({
-  after: z.coerce
+  after: z.coerce.number().int().min(0).max(newest).default(0).meta({ description: '上一次拿到的 cursor，第一次用 0' }),
+  before: z.coerce
     .number()
     .int()
-    .min(0)
-    .max(2147483647)
-    .default(0)
-    .meta({ description: '上一次拿到的 cursor，第一次用 0' })
+    .min(1)
+    .max(newest)
+    .optional()
+    .meta({ description: `先看最新的时候用，只取这个位置以前的。第一次用 ${newest}，再往前用上一次拿到的 earlier` })
 });
 
 const wav = { type: 'audio/wav', description: '一段声音' };
@@ -408,7 +410,8 @@ export const operations: readonly Operation[] = [
     id: 'history',
     method: 'get',
     path: '/conversations/:id/turns',
-    summary: '取消息和回复，从 after 往后，一次最多 100 条',
+    summary:
+      '取消息和回复。从 after 往后取，一次最多 500 条。带上 before 就从最新的往前取，一次最多 100 条，每次里面仍是旧的在前',
     query: historyQuery,
     answers: { 200: answers.history },
     errors: ['not_found']

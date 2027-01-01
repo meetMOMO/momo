@@ -147,15 +147,23 @@ export async function mockServer(page: Page) {
         state.onboarding = 'done';
         return route.fulfill({ status: 204 });
       }
-      if (/^GET \/conversations\/[^/]+\/turns$/.test(call))
+      if (/^GET \/conversations\/[^/]+\/turns$/.test(call)) {
+        // The cursors count from 1. Read from the end, the most it gives out at once is 100.
+        const { searchParams } = new URL(request.url());
+        const after = Number(searchParams.get('after'));
+        const before = Number(searchParams.get('before'));
+        const found = state.replies.slice(after, before ? before - 1 : undefined);
+        const start = before ? Math.max(0, found.length - 100) : 0;
         return json({
-          replies: state.replies,
+          replies: found.slice(start),
           pending: [],
-          cursor: state.replies.length,
+          cursor: after + found.length,
           revision: state.replies.length,
           dataVersion: 1,
-          more: false
+          more: false,
+          ...(start ? { earlier: start + 1 } : {})
         });
+      }
       if (/^POST \/conversations\/[^/]+\/turns$/.test(call)) {
         const body = request.postDataJSON();
         state.turns.push(body);

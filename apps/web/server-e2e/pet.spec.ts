@@ -532,6 +532,31 @@ test('608 · 别处删了东西，重新读对话时猫不会把旧回复再演�
   expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).not.toContain('speak');
 });
 
+test('608 · 往前翻出很早的求助提示以后收起对话，来了新回复也不会自己打开', async ({ page }) => {
+  await inWindow(page);
+  const state = await mockServer(page);
+  Object.assign(state, settled);
+  state.replies = Array.from({ length: 130 }, (_, i) => ({
+    reply_id: `10000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`,
+    client_message_id: `20000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`,
+    input: `第 ${i + 1} 句`,
+    reply: '我在听。',
+    kind: i === 9 ? 'crisis' : 'normal'
+  }));
+  await page.goto('/pet');
+  await drawn(page);
+  await expect(page.locator('.messages article')).toHaveCount(100);
+  await page.getByRole('button', { name: '显示更早的消息' }).click();
+  await expect(page.locator('.messages article')).toHaveCount(130);
+  await box(page).fill('今天天气不错');
+  await pet(page).press('Enter');
+  await expect(box(page)).toBeHidden();
+  await page.locator('.composer').evaluate((form: HTMLFormElement) => form.requestSubmit());
+  await expect(page.locator('.messages article')).toHaveCount(131);
+  await page.waitForTimeout(500);
+  await expect(box(page)).toBeHidden();
+});
+
 test('608 · 在桌面窗口里点记忆的链接，另开完整聊天页', async ({ page }) => {
   const state = await open(page);
   state.answer = { noted: ['30000000-0000-4000-8000-000000000001'] };

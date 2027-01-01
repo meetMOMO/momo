@@ -234,7 +234,7 @@ for (const accepted of [true, false]) {
     if (accepted)
       state.replies.push({ ...first, conversation: 'first', reply_id: 'r1', reply: '已接收', kind: 'normal' });
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
-    const read = page.waitForResponse(response => response.url().includes('/turns?after='));
+    const read = page.waitForResponse(response => response.url().includes('/turns?'));
     await refreshHistory(page);
     await read;
     await expect(page.locator('.mine')).toHaveCount(accepted ? 1 : 0);

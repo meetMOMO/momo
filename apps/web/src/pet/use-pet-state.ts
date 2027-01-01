@@ -45,7 +45,8 @@ export function usePetState(
     const { replies, aloud, calling } = latest.current;
     if (!loaded || !replies) return;
     const before = seen.current;
-    const news = replies.filter(({ reply_id }) => !before?.has(reply_id));
+    // What stands after the last one seen. Older messages can be put in above it at any time.
+    const news = replies.slice(replies.findLastIndex(({ reply_id }) => before?.has(reply_id)) + 1);
     seen.current = new Set([...(before ?? []), ...news.map(({ reply_id }) => reply_id)]);
     const reply = news.at(-1);
     if (!before || !reply) return;

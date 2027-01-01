@@ -190,6 +190,7 @@ export const history = z.object({
   revision: count.meta({ description: '会话的版本。和事件里的对比，知道有没有落下' }),
   cursor: count.meta({ description: '下次从这里往后取' }),
   more: z.boolean().meta({ description: '还有更多，用新的 cursor 接着取' }),
+  earlier: count.optional().meta({ description: '只在带 before 时有：前面还有更早的，用它作下一次的 before' }),
   replies: z.array(reply),
   pending: z.array(pendingTurn).meta({ description: '还没有回复的消息' }),
   dataVersion: count.meta({ description: '变大说明删过内容，手机上存的要先清掉，再从 after=0 重新取' })

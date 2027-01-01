@@ -32,7 +32,8 @@ export const memoryCopy = {
     errors: {
       memoryAccess: '无法访问记忆，请返回聊天确认登录状态。',
       deletionRolledBack: '删除未生效，原数据保持不变。请稍后重试。',
-      operationUnknown: '未能确认操作结果，请刷新核对。删除范围若已变化，请重新预览。'
+      operationUnknown: '未能确认操作结果，请刷新核对。删除范围若已变化，请重新预览。',
+      exportFailed: '导出没有完成，请稍后再点一次「创建导出」。'
     },
     title: '记忆与数据',
     refreshMemory: '刷新记忆',
@@ -74,6 +75,8 @@ export const memoryCopy = {
     forget: (name: string) => `忘记${name}`,
     correctionHint: '要更正记录，可以在聊天里直接说，例如「我搬到杭州了」或「说错了，面试是下周日」。',
     createExport: '创建导出',
+    exportWait: '正在准备，通常要几秒到一分钟…',
+    exportCancelled: '数据有变化，准备中的导出已取消。需要时请再点一次「创建导出」。',
     downloadExport: '下载 JSON · 24 小时内有效',
     deleteAll: '删除全部数据',
     confirmDelete: (name: string) => `确认删除${name}？`,
@@ -144,7 +147,8 @@ export const memoryCopy = {
       memoryAccess: 'Could not access memory. Return to chat and confirm that you are signed in.',
       deletionRolledBack: 'The deletion did not take effect. The original data is unchanged. Try again later.',
       operationUnknown:
-        'The operation result could not be confirmed. Refresh to check. If the deletion scope changed, preview it again.'
+        'The operation result could not be confirmed. Refresh to check. If the deletion scope changed, preview it again.',
+      exportFailed: 'The export did not finish. Press “Create export” again in a moment.'
     },
     title: 'Memory & data',
     refreshMemory: 'Refresh memory',
@@ -187,6 +191,9 @@ export const memoryCopy = {
     correctionHint:
       'To correct a record, just say so in chat, such as “I moved to Hangzhou” or “I got it wrong, the interview is next Sunday.”',
     createExport: 'Create export',
+    exportWait: 'Preparing. This usually takes between a few seconds and a minute…',
+    exportCancelled:
+      'Your data changed, so the export being prepared was cancelled. Press “Create export” again if you still need it.',
     downloadExport: 'Download JSON · valid for 24 hours',
     deleteAll: 'Delete all data',
     confirmDelete: (name: string) => `Confirm deleting ${name}?`,

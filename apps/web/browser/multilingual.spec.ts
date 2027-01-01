@@ -369,6 +369,16 @@ test('106/107 · 记忆页列出待确认变化，修改、确认、拒绝和撤
   await expect.poll(() => state.features.at(-1)).toEqual({ reflection: false });
 });
 
+test('007.5 · 页面标明的语言跟着界面语言，读屏用对的声音念', async ({ page }) => {
+  await seedLanguage(page, 'en');
+  await mockChatApi(page, { conversation: true });
+  await page.goto('/chat');
+  await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await page.getByLabel('Interface language', { exact: true }).selectOption('zh-CN');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
+});
+
 test('007.5 · 切换界面语言后登录、聊天、查看记忆、删除和撤权的提示一起切换，原文、对话语言和授权不变', async ({
   page
 }) => {

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 
 // The page alone (MOMO-US-501 to 507). What the database and the API allow is tested in apps/admin-api.
+// A status of 0 is a connection that breaks.
 type Answer = { status?: number; body?: unknown };
 async function open(page: Page, path: string, me: object, answers: Record<string, Answer> = {}) {
   const sent: { path: string; body: any }[] = [];
@@ -16,6 +17,7 @@ async function open(page: Page, path: string, me: object, answers: Record<string
     const name = `${request.method()} ${url.pathname.slice('/admin/api'.length)}`;
     if (request.method() !== 'GET') sent.push({ path: name, body: request.postDataJSON() });
     const { status = 200, body } = table[name] ?? { status: 404, body: { error: 'refused' } };
+    if (!status) return route.abort();
     return route.fulfill({ status, json: body ?? null });
   });
   await page.goto(`/admin${path}`);
@@ -548,6 +550,72 @@ test('511、512 · 新增、选用都要写原因，被拒绝时说人话，原�
   await form.getByRole('button', { name: '换成这个' }).click();
   await expect(alert(page)).toContainText('供应商把数据存在这个区域不允许的国家');
   expect(sent.at(-1)!.body).toEqual({ providers: [live.id], shown: null, reason: '换一家' });
+});
+
+test('511.5 · 保存时断网、列表又取不到，填到一半的窗口还在，连上后能接着存', async ({ page }) => {
+  const { sent, table } = await open(
+    page,
+    '/providers',
+    { role: 'ops' },
+    { 'GET /providers': { body: configured }, 'POST /providers': { status: 0 } }
+  );
+  await page.getByRole('button', { name: '新增供应商' }).click();
+  const form = page.getByRole('dialog');
+  await form.getByLabel('名称').fill('乙家');
+  await form.getByLabel('地址', { exact: false }).first().fill('https://api.example/v1');
+  await form.getByLabel('模型名').fill('model-2');
+  await form.getByLabel('原因').fill('试一家');
+  table['GET /providers'] = { status: 0 };
+  await form.getByRole('button', { name: '存成草稿' }).click();
+  await expect(form.getByRole('alert')).toHaveText('没有得到答复，不确定有没有生效。请刷新后核对。');
+  // Old settings do not stay on the page behind it.
+  await expect(alert(page).filter({ hasText: '取不到数据' })).toHaveCount(1);
+  await expect(page.getByRole('heading', { name: '甲家', includeHidden: true })).toHaveCount(0);
+  await expect(form.getByLabel('模型名')).toHaveValue('model-2');
+  table['GET /providers'] = { body: configured };
+  table['POST /providers'] = { status: 201, body: { id: 'x' } };
+  await form.getByRole('button', { name: '存成草稿' }).click();
+  await expect(form).toHaveCount(0);
+  await expect(page.getByRole('region', { name: '甲家' })).toBeVisible();
+  expect(sent.map(({ body }) => body.settings.model)).toEqual(['model-2', 'model-2']);
+});
+
+test('501.9 · 翻到更早的记录以后，又有新记录也不会漏掉中间的几条', async ({ page }) => {
+  await page.clock.install();
+  const log = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      id: String(count - i),
+      at: new Date(Date.UTC(2026, 11, 1) + (count - i) * 60_000).toISOString(),
+      operator_name: 'lin',
+      action: 'login',
+      target: null,
+      reason: `第 ${count - i} 条`,
+      detail: {}
+    }));
+  let entries = log(260);
+  await open(page, '/audit', {});
+  await page.route('**/api/audit?*', route => {
+    const before = new URL(route.request().url()).searchParams.get('before');
+    return route.fulfill({ json: entries.filter(({ at }) => !before || at < before).slice(0, 100) });
+  });
+  await page.reload();
+  const shown = async () =>
+    (await page.getByRole('cell', { name: /^第 \d+ 条/ }).allTextContents()).map(text => Number(/\d+/.exec(text)![0]));
+  const from = (newest: number, count: number) => Array.from({ length: count }, (_, i) => newest - i);
+  await page.getByRole('button', { name: '更早的' }).click();
+  await expect.poll(shown).toEqual(from(260, 200));
+  entries = log(267);
+  await page.clock.fastForward(6000);
+  const again = page.waitForResponse('**/api/audit?*');
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+  await again;
+  await page.getByRole('button', { name: '更早的' }).click();
+  await expect.poll(shown).toEqual(from(260, 260));
+  await expect(page.getByRole('button', { name: '更早的' })).toHaveCount(0);
+  // Looking again starts from the newest.
+  entries = log(268);
+  await page.getByRole('button', { name: '查找' }).click();
+  await expect.poll(shown).toEqual(from(268, 100));
 });
 
 test('512.1 · 换好、停用以后，通知没有送到值班群就写明要自己去说；送到了只说换好了', async ({ page }) => {

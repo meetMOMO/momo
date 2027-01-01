@@ -5,6 +5,7 @@ import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import { setTimeout as wait } from 'node:timers/promises';
 import { sign, decode } from 'hono/jwt';
+import { newest } from '@meetmomo/momo-contract';
 import { connect, sql } from '@meetmomo/momo-database';
 import { fixture } from './fixture.ts';
 
@@ -257,4 +258,47 @@ test('608 · 历史里的回复带着它的语气，求助提示没有这一项'
   await a.run();
   const last = (await a.history()).replies.at(-1);
   assert.deepEqual([last.kind, 'tone' in last], ['crisis', false]);
+});
+
+test('001.9 · 长会话从最新的一页往前翻，不重不漏，删掉的不出现；从头读一次给得更多', async t => {
+  const { a, b } = await fixture(t);
+  await a.query(sql`insert into turns(id,user_id,conversation_id,client_message_id,source_no,input,kind,data_version,memory_version,state,reply_id,reply,cursor,committed_at)
+    select gen_random_uuid(),${a.user},${a.id},gen_random_uuid(),n,'第 '||n||' 句','normal',data_version,memory_version,'committed',gen_random_uuid(),'答',n,now()
+    from accounts,generate_series(1,601) n`);
+  await a.query(sql`update turns set state='removed',input=null,reply=null,removed_at=now() where cursor=250`);
+  await a.query(sql`update accounts set source_no=601`);
+  await a.query(sql`update conversations set cursor=601,revision=601`);
+  const all = Array.from({ length: 601 }, (_, i) => i + 1).filter(n => n !== 250);
+  const said = (page: { replies: { input: string }[] }) => page.replies.map(({ input }) => Number(input.split(' ')[1]));
+  const read = async (query: string) => {
+    const res = await a.request(`${path(a.id)}?${query}`);
+    assert.equal(res.status, 200);
+    return res.json();
+  };
+
+  const start = await read('after=0');
+  assert.deepEqual([said(start), start.more, 'earlier' in start], [all.slice(0, 500), true, false]);
+  const end = await read(`after=${start.cursor}`);
+  assert.deepEqual([said(end), end.more, end.cursor], [all.slice(500), false, 601]);
+
+  const { reply_id } = (await read('after=599')).replies[0];
+  assert.equal((await a.request(`/replies/${reply_id}/feedback`, 'PUT', { category: 'wrong_tone' })).status, 200);
+  const latest = await read(`before=${newest}`);
+  assert.deepEqual([said(latest), latest.more, latest.cursor], [all.slice(-100), false, 601]);
+  assert.equal(latest.replies.at(-2).feedback.category, 'wrong_tone');
+  // What comes after the newest page is read from its cursor, as ever.
+  await a.send('新的一句');
+  assert.equal((await read(`before=${newest}`)).pending[0].input, '新的一句');
+  await a.run();
+  assert.deepEqual(
+    (await read(`after=${latest.cursor}`)).replies.map(({ input }) => input),
+    ['新的一句']
+  );
+  const pages = [latest];
+  while (pages[0].earlier) pages.unshift(await read(`before=${pages[0].earlier}`));
+  assert.deepEqual(pages.flatMap(said), all);
+  assert.equal(pages.length, 6);
+
+  assert.equal((await a.request(`${path(a.id)}?before=0`)).status, 400);
+  assert.equal((await b.request(`${path(a.id)}?before=${newest}`)).status, 404);
 });

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { problems, toast } from './overlays.ts';
 
 // MOMO-US-115 in the browser, with a mocked chat API: from the reply that says what was kept to that entry on the memory
 // page, rewording it, being told why a rewording was refused, and forgetting it. What the server keeps and gives to the
@@ -10,6 +11,15 @@ async function mock(page: Page) {
     notes: [] as any[],
     candidates: [] as any[],
     refuse: undefined as string | undefined,
+    ...{ down: false, enabled: true },
+    // How many times the export is asked for before it is there, and how often it was. `lost` answers one of those.
+    ...{
+      ready: Infinity,
+      asked: 0,
+      exports: 0,
+      gone: false,
+      lost: undefined as ((asked: number) => unknown) | undefined
+    },
     requests: [] as { path: string; body: any }[],
     replies: [] as any[]
   };
@@ -32,9 +42,27 @@ async function mock(page: Page) {
       return json({ user: 'synthetic-a', conversations: [{ id: 'c1', created_at: '2026-12-21T00:00:00Z' }] });
     if (path === '/channels')
       return json({ user: 'synthetic-a', available: { input: false, greeting: false, speech: false } });
+    if (path === '/memory' && server.down) return json({ error: 'unavailable' }, 503);
+    if (path === '/exports') {
+      server.exports++;
+      server.gone = false;
+      return json({ id: 'e1' }, 201);
+    }
+    if (path === '/exports/e1') {
+      if (server.gone) return json({ error: 'unavailable' }, 404);
+      server.asked++;
+      const lost = server.lost?.(server.asked);
+      if (lost) return lost === 'no answer' ? route.abort() : json({ error: 'unavailable' }, 503);
+      return server.asked < server.ready ? json({ status: 'pending' }, 202) : json({});
+    }
+    if (path === '/memory' && method === 'PUT') {
+      server.enabled = body.enabled;
+      server.gone = true;
+      return json({});
+    }
     if (path === '/memory')
       return json({
-        enabled: true,
+        enabled: server.enabled,
         version: 1,
         ...{ reflection: false, events: false, people: false, traits: false },
         timezone: 'Asia/Shanghai',
@@ -80,6 +108,7 @@ async function mock(page: Page) {
       });
     if (path === '/deletions') {
       server.notes = server.notes.filter(note => note.id !== body.item);
+      server.gone = true;
       return json({ id: 'receipt-1', proof: 'p'.repeat(32) }, 201);
     }
     if (path === '/conversations/c1/turns' && method === 'POST') {
@@ -239,4 +268,118 @@ test('119.8 · 停用的那条写明原因，由用户决定继续用还是删�
   await expect(dentist.getByRole('button', { name: '撤回' })).toBeVisible();
   await page.locator('.fact-row', { hasText: '参加面试' }).getByRole('button', { name: '删掉这条' }).click();
   await expect(page.locator('.fact-row', { hasText: '参加面试' })).toHaveCount(0);
+});
+
+test('115.7 · 记忆有一次没读到，正在改写的那条和安排的新标题都还在', async ({ page }) => {
+  const server = await mock(page);
+  server.notes = [kept('n1', '我周末常去河边跑步')];
+  server.candidates = [
+    {
+      ...{ id: 'e1', kind: 'event', state: 'proposed', proposal: { title: '看牙', date: '2027-01-02' }, revision: 0 },
+      ...{ source_no: 3, conversation_id: 'c1', created_at: '2026-12-21T00:00:00Z', decided_at: null, expired: false }
+    }
+  ];
+  await page.goto('/chat/c1');
+  const words = page.locator('#pending-n1').getByRole('textbox', { name: '内容' });
+  await page.locator('#pending-n1').getByRole('button', { name: '改写' }).click();
+  await words.fill('我周末常去公园');
+  const title = page.locator('#pending-e1').getByRole('textbox', { name: '内容' });
+  await title.fill('陪妈妈看牙');
+  server.down = true;
+  const unread = panel(page).getByRole('alert');
+  await expect(unread).toContainText('无法访问记忆');
+  await expect(words).toHaveValue('我周末常去公园');
+  await expect(title).toHaveValue('陪妈妈看牙');
+  server.down = false;
+  await expect(unread).toHaveCount(0);
+  await expect(words).toHaveValue('我周末常去公园');
+  await expect(title).toHaveValue('陪妈妈看牙');
+});
+
+test('103.1 · 导出排队半分钟也等得到，等的时候别的照常能用', async ({ page }) => {
+  await page.clock.install();
+  const server = await mock(page);
+  server.ready = 30;
+  await page.goto('/chat/c1');
+  const create = panel(page).getByRole('button', { name: '创建导出' });
+  await create.click();
+  await expect(panel(page).getByRole('status')).toHaveText('正在准备，通常要几秒到一分钟…');
+  await expect(create).toBeDisabled();
+  await expect(panel(page).getByRole('button', { name: '删除全部数据' })).toBeEnabled();
+  while (server.asked < server.ready) {
+    const { asked } = server;
+    await page.clock.fastForward(1000);
+    await expect.poll(() => server.asked).toBeGreaterThan(asked);
+  }
+  const link = panel(page).getByRole('link', { name: /下载 JSON/ });
+  await expect(link).toHaveAttribute('href', '/api/chat/exports/e1');
+  await expect(panel(page).getByRole('status')).toHaveCount(0);
+  await expect(toast(page)).toHaveCount(0);
+  expect(server.exports).toBe(1);
+});
+
+test('103.1 · 等导出时忘了一条或关掉长期记忆，写明导出取消了，不说成刚才的操作没成功', async ({ page }) => {
+  const server = await mock(page);
+  server.notes = [kept('n1', '我周末常去河边跑步'), kept('n2', '我养了两盆茉莉')];
+  await page.goto('/chat/c1');
+  const create = panel(page).getByRole('button', { name: '创建导出' });
+  const line = panel(page).getByRole('status');
+  const start = async () => {
+    await create.click();
+    await expect(line).toHaveText(/^正在准备/);
+  };
+  const stopped = async () => {
+    await expect(line).toHaveText('数据有变化，准备中的导出已取消。需要时请再点一次「创建导出」。');
+    await expect(create).toBeEnabled();
+    // The next question to the server would have come by now.
+    const { asked } = server;
+    await page.waitForTimeout(1500);
+    expect(server.asked).toBe(asked);
+    await expect(problems(page)).toHaveCount(0);
+  };
+  await start();
+  await page.locator('#pending-n1').getByRole('button', { name: '忘记这条' }).click();
+  await page.getByRole('button', { name: '确认删除' }).click();
+  await expect(toast(page, '已停止使用相关数据')).toBeVisible();
+  await expect(page.locator('#pending-n1')).toHaveCount(0);
+  await stopped();
+
+  await start();
+  await panel(page).getByRole('checkbox', { name: '允许长期记忆' }).click();
+  await stopped();
+
+  // Something was deleted on another device.
+  await start();
+  server.gone = true;
+  await stopped();
+});
+
+test('103.1 · 等导出时断了一下网或服务器在重启，接着等；90 秒还没有才说没完成', async ({ page }) => {
+  await page.clock.install();
+  const server = await mock(page);
+  server.ready = 6;
+  server.lost = asked => (asked === 2 ? 'no answer' : asked === 4 && 'restarting');
+  await page.goto('/chat/c1');
+  const create = panel(page).getByRole('button', { name: '创建导出' });
+  const link = panel(page).getByRole('link', { name: /下载 JSON/ });
+  const next = async () => {
+    const { asked } = server;
+    await page.clock.fastForward(1000);
+    await expect.poll(() => server.asked).toBeGreaterThan(asked);
+  };
+  await create.click();
+  await expect.poll(() => server.asked).toBe(1);
+  while (server.asked < server.ready) await next();
+  await expect(link).toBeVisible();
+  await expect(toast(page)).toHaveCount(0);
+
+  Object.assign(server, { ready: Infinity, asked: 0, lost: () => 'restarting' });
+  await create.click();
+  await expect.poll(() => server.asked).toBe(1);
+  await next();
+  await expect(toast(page)).toHaveCount(0);
+  await page.clock.fastForward(90_000);
+  await expect(toast(page, '导出没有完成')).toBeVisible();
+  await expect(create).toBeEnabled();
+  expect(server.exports).toBe(2);
 });
