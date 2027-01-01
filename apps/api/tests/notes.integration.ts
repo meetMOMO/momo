@@ -110,7 +110,19 @@ test('115.4 · 敏感信息不保存、不留痕迹，并说明原因', async t 
     '记住我的工资是一万二',
     '帮我记一下我的身份证号是110101199001011234',
     '帮我记住小李得了抑郁症',
-    'Please remember that my passport number is E1234567'
+    'Please remember that my passport number is E1234567',
+    // These were kept word for word.
+    '记住我有脂肪肝',
+    '记住我每天吃两片二甲双胍',
+    '记住我花呗欠了三千',
+    '记住我月供六千',
+    '记住我奖金五千',
+    '记住我血脂高',
+    '记住我爸中风了',
+    '记住我妈有老年痴呆',
+    '帮我记住门禁码是4321',
+    'Remember that I take insulin twice a day',
+    'Remember that my mom has dementia'
   ]) {
     const { reply } = await send(text);
     assert.equal(reply.reply, noteReply(/[a-z]{4}/.test(text) ? 'en' : 'zh-CN', { kind: 'sensitive' }), text);
@@ -201,6 +213,8 @@ test('115.7 · 改写后只用新内容，忘记、关闭和删除全部后都�
   // Reworded: checked like a new one, kept once, and the page's old state changes nothing.
   const note = await find('跑步');
   assert.equal((await (await reword(note, '我的工资是一万二')).json()).refused, 'sensitive');
+  for (const text of ['我周末要吃两片二甲双胍', '我还欠小陶三千', '门禁码是4321', 'my mom has dementia'])
+    assert.equal((await (await reword(note, text)).json()).refused, 'sensitive', text);
   assert.equal((await (await reword(note, '我养了两盆茉莉。')).json()).refused, 'known');
   assert.equal((await (await reword(note, '长'.repeat(101))).json()).refused, 'long');
   assert.equal((await reword(note, '我周末常去公园散步', b)).status, 409, 'not theirs');

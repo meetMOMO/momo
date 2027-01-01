@@ -18,6 +18,7 @@ export const watchCopy: Record<UiLanguage, { staff: string; cases: string }> = {
 export const watchNotice = (language: UiLanguage, staff: boolean) => watchCopy[language][staff ? 'staff' : 'cases'];
 
 // Agreeing to a newer notice (MOMO-US-503), a password somebody else chose (502) and the recovery code (509).
+export type CodeMissed = 'unseen' | 'used';
 type Copy = {
   agree: { title: string; intro: string; submit: string; sending: string; failed: string; needed: string };
   fresh: { title: string; intro: string; done: string };
@@ -28,6 +29,8 @@ type Copy = {
     kept: string;
     done: string;
     open: string;
+    // No answer came about the code. `unseen`: they may have none yet. `used`: the one they have may be used up.
+    missed: Record<CodeMissed, string> & { close: string };
     again: { title: string; intro: string; password: string; submit: string; sending: string };
     errors: { wrong: string; limited: string; unavailable: string };
   };
@@ -71,6 +74,11 @@ export const accessCopy: Record<UiLanguage, Copy> = {
       kept: '我已经保存好了',
       done: '继续',
       open: '换一个恢复码',
+      missed: {
+        unseen: '这次没能显示恢复码。手上还没有的话，请换一个，忘了口令时要用它。',
+        used: '设新口令时用过的那个恢复码可能已经失效，新的没能显示。请换一个，忘了口令时要用它。',
+        close: '知道了'
+      },
       again: {
         title: '换一个恢复码',
         intro: '会给你一个新的恢复码，原来的立即失效。',
@@ -81,7 +89,7 @@ export const accessCopy: Record<UiLanguage, Copy> = {
       errors: {
         wrong: '当前口令不对。',
         limited: '尝试次数过多，请过一会儿再试。',
-        unavailable: '现在换不了，请检查连接后重试。'
+        unavailable: '没收到答复，原来的恢复码可能已经失效。请检查连接后再换一次。'
       }
     },
     recover: {
@@ -128,6 +136,12 @@ export const accessCopy: Record<UiLanguage, Copy> = {
       kept: 'I have saved it',
       done: 'Continue',
       open: 'Get a new recovery code',
+      missed: {
+        unseen:
+          'Your recovery code could not be shown this time. If you don’t have one yet, get a new one. You need it if you forget your password.',
+        used: 'The recovery code you used to set a new password may have stopped working, and the new one could not be shown. Get a new one. You need it if you forget your password.',
+        close: 'Got it'
+      },
       again: {
         title: 'Get a new recovery code',
         intro: 'You will get a new code, and the one you have stops working at once.',
@@ -138,7 +152,8 @@ export const accessCopy: Record<UiLanguage, Copy> = {
       errors: {
         wrong: 'The current password is wrong.',
         limited: 'Too many attempts. Try again later.',
-        unavailable: 'Could not do that now. Check the connection and try again.'
+        unavailable:
+          'No answer came, and the code you have may have stopped working. Check the connection and try again.'
       }
     },
     recover: {

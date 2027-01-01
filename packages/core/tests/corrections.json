@@ -904,7 +904,7 @@
           "text": "My locker code is 5580"
         },
         "said": "locker code is 5508 not 5580, typo on my end",
-        "after": "My locker code is 5508"
+        "after": null
       },
       {
         "saved": {

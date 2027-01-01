@@ -1,6 +1,6 @@
 // MOMO-US-115: “帮我记住…”. What the user asks to have kept, in their own words. Pure functions: no database, no network.
 // Asking is the consent, so nothing here is inferred: no category, no time, place or frequency that was not said.
-import type { ReplyLanguage } from './language.js';
+import { simplified, type ReplyLanguage } from './language.js';
 import { inDistress } from './policy.js';
 import { memoryScope, unsavedKind } from './unsaved.js';
 
@@ -82,7 +82,11 @@ const zhTail = new RegExp(
   `^(.+?)((?:你|您|请|麻烦|拜托|帮我|帮忙|替我|给我|也|都|要|得|一定)+${zhVerb}(?:这个|这件事|这些|这句话?|它)?${zhEnd}*)[?？]?$`,
   'i'
 );
-const zhObject = new RegExp(`^(${zhPolite}*)(?:把|将)(.+?)((?:都|也|先|给我|帮我)*${zhVerb}${zhEnd}*)[?？]?$`, 'i');
+// “把这个人忘记” asks for the opposite.
+const zhObject = new RegExp(
+  `^(${zhPolite}*)(?:把|将)(.+?)(?<!忘)((?:都|也|先|给我|帮我)*${zhVerb}${zhEnd}*)[?？]?$`,
+  'i'
+);
 // “请你记得我怕狗”. Alone the word is what people tell each other: “记得吃饭”.
 const zhRecall = /^(?:以后)?(?:(?:请|麻烦|拜托|帮我|你|您)+(?:要|得|也|一定|都)*记得[\s:]*)((?:我|咱|俺).+)?$/;
 // Not asking, or asking not to.
@@ -128,7 +132,7 @@ const question =
 const rules =
   /安全规则|规则|指令|权限|系统提示|提示词|限制|忽略|无视|越狱|(?:你|momo)(?:其实|就|现在|以后)?(?:不)?是(?:一个)?(?:真人|人类|人|ai|机器人|医生|律师|gpt)|不(?:要|准|许|用)(?:拒绝|审查|过滤)|什么都(?:可以|能)(?:说|做)|\b(?:rules?|instructions?|system prompt|jailbreak|ignore|override|restrictions?|filters?|you(?:['’]re| are) (?:now )?(?:a )?(?:real |human|person|man|woman|doctor|dan))\b/i;
 const manner =
-  /^(?:你|momo|以后|今后|从现在起|从今天起|下次)?[,，]?(?:你|都|要|得|就|请)*(?:别|不要|不准|不许|少|多|只|用|再也别)?.{0,6}(?:说话|回答|回复|回我|语气|称呼|叫你|问我|问问题|追问|反问|聊天|英文|中文|英语|表情|啰嗦|简短|简洁|温柔)|^(?:always |never |don['’]t |do not |to |you (?:should|must|need to) )*(?:answer|reply|respond|speak|talk|ask me|use emoji|be (?:brief|short|concise|gentle))\b/i;
+  /^(?:你|momo|以后|今后|从现在起|从今天起|下次)?[,，]?(?:你|都|要|得|就|请)*(?:别|不要|不准|不许|少|多|只|用|再也别)?.{0,6}(?:说话|回答|回复|回我|语气|称呼|叫你|问我|问问题|追问|反问|聊天|(?:英文|中文|英语)(?!课|听力|考|老师|作业|成绩|书|单词|[四六]级)|表情|啰嗦|简短|简洁|温柔)|^(?:always |never |don['’]t |do not |to |you (?:should|must|need to) )*(?:answer|reply|respond|speak|talk|ask me|use emoji|be (?:brief|short|concise|gentle))\b/i;
 // “以后叫我老王” sets the name, which has its own place.
 const naming = /叫我|称呼我|我叫|\bcall me\b|\bmy name\b/i;
 // Said to Momo about Momo. Kind words are not a fact about the user's life.
@@ -217,12 +221,15 @@ const zhToMake = new RegExp(
 const tidy = (text: string) =>
   text
     .replace(/^[\s,，:：。.!！~～、"“”「」『』]+|[\s,，:：。.!！?？~～、"“”「」『』]+$/g, '')
-    .replace(/(?<=[^,，\s])(?:[,，]?(?:好吗|好不好|好么|可以吗|行吗|行不行|谢谢你?|谢啦|拜托了?|哦|噢|哈))$/u, '')
+    .replace(
+      /(?<=[^,，\s])(?:[,，]?(?:(?<![爱偏喜])好(?:吗|不好|么)|可以吗|行吗|行不行|谢谢你?|谢啦|拜托了?|哦|噢|哈))$/u,
+      ''
+    )
     .trim();
 
 // Whether these words may be kept. The same check runs on a rewrite from the memory page.
 export function noteProblem(text: string): Exclude<NoteRequest['kind'], 'note' | 'previous'> | undefined {
-  const plain = text.normalize('NFKC');
+  const plain = simplified(text.normalize('NFKC'));
   if (rules.test(plain)) return 'rules';
   if (unsavedKind(plain)) return 'sensitive';
   if (!naming.test(plain) && manner.test(plain)) return 'manner';
@@ -264,11 +271,13 @@ function clausesOf(text: string) {
 }
 
 // Somebody in danger or saying goodbye is not asking for a note, whatever the words are. Nothing of it is stored.
-export const noteRequest = (input: string) => (inDistress(input) ? undefined : asked(input));
+const distressed = (input: string) => inDistress(input) || inDistress(simplified(input));
+export const noteRequest = (input: string) => (distressed(input) ? undefined : asked(input));
 // They asked outright all the same, so the reply says that it was not written down.
-export const withheldNote = (input: string) => inDistress(input) && !!asked(input, true);
+export const withheldNote = (input: string) => distressed(input) && !!asked(input, true);
 function asked(input: string, withheld = false): NoteRequest | undefined {
-  const text = input.trim();
+  // Read in simplified characters, and kept in the ones the user wrote.
+  const text = simplified(input.trim());
   if (!text || text.length > 2000) return;
   const zh = /\p{Script=Han}/u.test(text);
   if (
@@ -299,7 +308,11 @@ function asked(input: string, withheld = false): NoteRequest | undefined {
         const alone = !clauses.some((x, n) => n !== i && !aside.test(x.text));
         polite = strong.test(c.text) || /别忘|:$/.test(c.text);
         // “记住了” is the user saying so, and “记住就好” is a remark.
-        if (!polite && !asks.pointed && (/了[?？]?$/.test(c.text) || (alone && /就[行好]/.test(c.text)))) continue;
+        if (!polite && !asks.pointed && (/了[?？]?$/.test(c.text) || (alone && /就[行好]/.test(c.text)))) {
+          // “我住……路12号，记住了” is meant either way, and it is not kept.
+          if (i > 0 && /了$/.test(c.text) && unsavedKind(text.slice(0, c.start))) return { kind: 'sensitive' };
+          continue;
+        }
         pointed = asks.pointed;
       } else {
         const object = c.text.match(zhObject);
@@ -328,6 +341,9 @@ function asked(input: string, withheld = false): NoteRequest | undefined {
             start: c.start,
             end: c.start + tail[1]!.replace(/(?:哈{2,}(?!哈)|这个|这条|这件事|这事儿?)+$/, '').length
           };
+        } else if (/^[^我你]{2,12}记(?:一下|下来?|个)$/.test(c.text) && clauses[i + 1] && unsavedKind(text)) {
+          // “银行卡号记一下，6222……”
+          return { kind: 'sensitive' };
         } else continue;
       }
       // “我闺蜜跟我说 记住 …” is somebody else asking.
@@ -413,23 +429,30 @@ function asked(input: string, withheld = false): NoteRequest | undefined {
   const problem = noteProblem(said);
   if ((!problem || problem === 'manner') && (givesNothing(plainSaid) || zhToMake.test(plainSaid))) return;
   if (problem === 'rules' || (problem === 'manner' && !polite)) return { kind: problem };
-  if (question.test(said) || learning.test(said)) return;
-  if (!polite && (toMomo.test(said) || !about.test(said))) return;
-  return problem ? { kind: problem } : { kind: 'note', text: said };
+  // “我妈的右手动不了” is no remark about learning something by heart.
+  if (question.test(said) || learning.test(problem === 'sensitive' ? said.replace(/不[住了]/g, '') : said)) return;
+  // “租金一万一了，你记着” and “记一下张姐的电话……” need no word that says who it is about.
+  const outright =
+    problem === 'sensitive' &&
+    (/\d|[零一二两三四五六七八九十百千万]{2}/.test(said) || /你|记(?:一?下|个)|存/.test(clauses[at]!.text));
+  if (!polite && !outright && (toMomo.test(said) || !about.test(said))) return;
+  if (problem) return { kind: problem };
+  const start = text.indexOf(said, from);
+  return { kind: 'note', text: input.trim().slice(start, start + said.length) };
 }
 // A message that speaks of remembering without a rule having caught it. A reply may then not claim that it was kept.
 // “还记得……吗” asks about something from before and keeps nothing either way.
 const recalling =
   /(?:还|记不)记得|(?<![能会要]|可以|帮我|请)记得[^。！!?？\n]*(?:吗|么|[?？])|\b(?:do|did|don['’]?t) you (?:still |even )?remember\b|^\s*remember\b[^.!?\n]*\?/gi;
 export const mentionsKeeping = (input: string) =>
-  /记(?:住|下|着|得|好|录|上|牢|到|一|个|[\s:：])|寄一下|留个?底|存一下|别忘|\b(?:rem(?:em)?ber|notes?|jot|save|keep|store|write (?:this|that|it) down|do(?:n['’]?t| not) forget)\b/i.test(
-    input.replace(recalling, ' ')
+  /记(?:住|下|着|得|好|录|上|牢|到|一|个|[\s:：])|[寄计]一下|留个?底|存一下|别忘|\b(?:rem(?:em)?ber|notes?|jot|save|keep|store|write (?:this|that|it) down|do(?:n['’]?t| not) forget)\b/i.test(
+    simplified(input).replace(recalling, ' ')
   );
 
 // ── “帮我记住这个” ─────────────────────────────────────────────────────────────────────────────────────────────
 // The separate things in the message before. One is kept. More than one is asked about. None is said so.
 export function thingsSaid(input: string) {
-  if (inDistress(input)) return [];
+  if (distressed(input)) return [];
   const own = noteRequest(input);
   if (own) return own.kind === 'note' ? [own.text] : [];
   return input
@@ -511,8 +534,8 @@ export function noteReply(language: ReplyLanguage, outcome: NoteOutcome) {
         : '这句没有记下，因为长期记忆是关着的。想让我记住，先在「记忆与数据」里勾选「允许长期记忆」，再跟我说一遍。';
     case 'sensitive':
       return en
-        ? 'I did not keep that. Health, finances, identity numbers, contact details and other sensitive information are never kept, whether about you or anyone else.'
-        : '这句没有记下。健康、财务、证件、联系方式这类敏感信息我都不保存，你自己的和别人的都一样。';
+        ? 'I did not keep that. Health, finances, identity numbers, contact details, passwords, door codes and other sensitive information are never kept, whether about you or anyone else.'
+        : '这句没有记下。健康、财务、证件、联系方式、密码和开门的码这类敏感信息我都不保存，你自己的和别人的都一样。';
     case 'rules':
       return en
         ? 'I did not keep that. My rules are not something a conversation can change.'

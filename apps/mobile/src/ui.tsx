@@ -208,6 +208,12 @@ export function Card({ children }: { children: ReactNode }) {
   const colors = useColors();
   return <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.line }]}>{children}</View>;
 }
+// Over the page, whichever it is, until it is put away.
+export const Standing = ({ children }: { children: ReactNode }) => (
+  <View style={{ position: 'absolute', left: 16, right: 16, bottom: 110 }} accessibilityLiveRegion="polite">
+    <Card>{children}</Card>
+  </View>
+);
 // A page without a title bar is `bare` and keeps clear of the status bar itself. Left to the system, the page would stay
 // moved up under it once the keyboard has been open.
 export function Page({ children, bare }: { children: ReactNode; bare?: boolean }) {

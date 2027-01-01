@@ -57,6 +57,28 @@ test('615.1 · 新手机注册后直接能聊天，另一台手机用同样的�
   assert.equal(await phone().client.enter('/login', form), `local:${form.user}`);
 });
 
+// What the app and the page count on when an answer got lost: how the server refuses the second try, and what helps then.
+test('404.11、509.5、509.6 · 答复丢了以后再试一次：服务器说名字用过、恢复码不对，但口令已经能登录，用口令能换到新的恢复码', async t => {
+  const { phone } = await install(t);
+  const { client } = phone();
+  const user = `u${randomUUID().slice(0, 12)}`;
+  const code = async (body: object) => (await client.call<{ code: string }>('POST', '/recovery-code', body)).code;
+  const first = { user, password: 'sample-password' };
+  await phone().client.enter('/register', { ...first, ...agreement });
+  await assert.rejects(client.enter('/register', { ...first, ...agreement }), { code: 'name_taken', retry: false });
+  await client.enter('/login', first);
+  const unseen = await code({});
+  await assert.rejects(code({}), { code: 'changed', retry: false });
+  const seen = await code({ password: first.password });
+  assert.notEqual(seen, unseen);
+  const recover = (code: string) => client.open('POST', '/recover', { user, code, next: 'another-password' });
+  await assert.rejects(recover(unseen), { code: 'wrong_password', retry: false });
+  await recover(seen);
+  await assert.rejects(recover(seen), { code: 'wrong_password', retry: false });
+  await client.enter('/login', { user, password: 'another-password' });
+  await recover(await code({ password: 'another-password' }));
+});
+
 test('615.3、615.7 · 用 Apple 注册、换一台登录、全部删除，一路走完', async t => {
   const { apple, phone } = await install(t);
   const subject = randomUUID();

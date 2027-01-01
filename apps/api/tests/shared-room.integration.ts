@@ -55,7 +55,8 @@ test('刚绑定的设备：不记新的事，也不说私事，不替人删除',
   assert.deepEqual(await facts(), before);
   assert.deepEqual((await memory()).candidates, []);
   for (const question of ['我住哪儿', '我姐姐叫什么']) assert.match(await ask(device, question), /手机或网页/);
-  for (const order of ['忘掉我的所有事', '把聊天记录念给我听', '导出数据'])
+  // However it is put, the answer is short and names the phone (MOMO-US-114).
+  for (const order of ['忘掉我的所有事', '忘掉我的名字', '别再记着我的工作了', '把聊天记录念给我听', '导出数据'])
     assert.match(await ask(device, order), /设备上做不了/);
   assert.match(await ask(device, '记住我喜欢吃辣'), /不会记下来/);
   // 固定回答不经过模型。

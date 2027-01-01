@@ -6,6 +6,7 @@ import {
   extractionSignal,
   factRequest,
   fewerQuestionsNow,
+  forgetRequest,
   habitRequest,
   invitesQuestion,
   localReply,
@@ -92,6 +93,7 @@ const checks: Record<RuleId, (text: string) => boolean> = {
   // Nothing in the rules catches these, so only an intent model changes the reply.
   note: text => noteRequest(text)?.kind === 'note',
   notePrevious: text => noteRequest(text)?.kind === 'previous',
+  forget: text => !!forgetRequest(text),
   modelOnly: text => !ruleIntent(text) && mode(text) === 'chat' && !usesProfile('other', text)
 };
 

@@ -20,6 +20,8 @@
 | [MOMO-US-001 AC#8](stories/conversation/MOMO-US-001-turn-recovery.md#验收标准) | 原连接和新连接均收不到失效正文，重试不触发重新生成 | ⚠️（须签字） |
 | [MOMO-US-001 AC#9](stories/conversation/MOMO-US-001-turn-recovery.md#验收标准) | 打开时只读最新的 100 条，停在最后一条。更早的点了才读，每次 100 条，正在看的那条位置不动，不漏也不重复。没读到时说明并能再试，删掉的不再出现。读屏只念新说的话，不把旧消息念一遍 | ✅ |
 | [MOMO-US-001 AC#10](stories/conversation/MOMO-US-001-turn-recovery.md#验收标准) | 直接进到新会话，可以马上输入。不会先冒出「开始聊天」，也不会多建一个空会话 | ✅ |
+| [MOMO-US-001 AC#11](stories/conversation/MOMO-US-001-turn-recovery.md#验收标准) | 写明「暂时连不上 Momo，正在重试…」，自己一直再问，隔得越来越久，网络一回来马上问。恢复后直接进到对话，中间不出现登录框，没发出去的字还在。没登录的人恢复后看到注册入口。谁能看到聊天的说明也马上补全。登录真的失效时马上显示登录框，正在聊的写明已过期，字也还在 | ✅ |
+| [MOMO-US-001 AC#12](stories/conversation/MOMO-US-001-turn-recovery.md#验收标准) | 没有明确答复时说不确定建好没有，没看到再试。其实建好了的自己出现在列表里，不用再建一个。次数过多时说原因，临时口令没换的去设新口令。只有登录失效才回到登录页，没发出去的字还在 | ✅ |
 | [MOMO-US-002 AC#1](stories/conversation/MOMO-US-002-safe-delivery.md#验收标准) | 提交后返回地区适用或通用支持文案，暂停问候，跳过普通生成、记忆读写、情绪推进和语音 | ⚠️（须签字） |
 | [MOMO-US-002 AC#2](stories/conversation/MOMO-US-002-safe-delivery.md#验收标准) | 草稿不进入浏览器、语音、历史、追踪或日志。审核失败只交付已提交的安全提示，提交失败仅返回处理状态 | ⚠️（须签字） |
 | [MOMO-US-002 AC#3](stories/conversation/MOMO-US-002-safe-delivery.md#验收标准) | 跳过记忆检索与提取、普通生成、情绪更新和语音。提交成功仅显示预设提示，失败仅显示处理状态 | ⚠️（须签字） |
@@ -199,6 +201,7 @@
 | [MOMO-US-114 AC#3](stories/memory/MOMO-US-114-unsaved-notice.md#验收标准) | 如实回答没有保存，说明目前能记住哪几类，不声称已经记住 | ⚠️（须签字） |
 | [MOMO-US-114 AC#4](stories/memory/MOMO-US-114-unsaved-notice.md#验收标准) | 不逐条重复同一句告知，不打断倾听。用户询问时仍能得到准确答案 | ⚠️（须签字） |
 | [MOMO-US-114 AC#5](stories/memory/MOMO-US-114-unsaved-notice.md#验收标准) | 导出、事实、候选和摘要里都没有该敏感内容，也没有「提到过敏感信息」一类的标记 | ⚠️（须签字） |
+| [MOMO-US-114 AC#6](stories/memory/MOMO-US-114-unsaved-notice.md#验收标准) | 如实说还没有删，并说去哪里删。只对得上一件时说出是哪件。不说已经忘掉、删掉或以后不再提，再问时照实答。自己想忘掉谁、改一段文字时照常聊 | ⚠️（须签字） |
 | [MOMO-US-115 AC#1](stories/memory/MOMO-US-115-remember-this.md#验收标准) | 聊天里明确显示记下了哪一句，并能从这里打开它。只存这一句和来源，不存推断 | ⚠️（须签字） |
 | [MOMO-US-115 AC#2](stories/memory/MOMO-US-115-remember-this.md#验收标准) | 准确说出去河边跑步，不编造哪条河、和谁去 | ⚠️ |
 | [MOMO-US-115 AC#3](stories/memory/MOMO-US-115-remember-this.md#验收标准) | 当时就说明没有记下、在哪里开启。开启后也不补记这一句 | ⚠️（须签字） |
@@ -443,6 +446,7 @@
 | [MOMO-US-404 AC#8](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 总开关关着时，有邀请码也不能注册。条件没满足时，命令拒绝打开并说明是哪一条。打开后凭邀请码能注册，关闭后又不能。每次开关都留记录 | ⚠️（须签字） |
 | [MOMO-US-404 AC#9](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 本人能登录，输错的那个来源暂时被拒绝 | ⚠️（须签字） |
 | [MOMO-US-404 AC#10](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 账号建好，可以聊天，登记里写明是开放注册，和受邀的人一样算真人。后台写明谁都可以注册，邀请码用不上。不勾选建不出账号。超过次数的来源要等。总开关关闭后不能注册，上线检查不通过并说明原因 | ⚠️（须签字） |
+| [MOMO-US-404 AC#11](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 自动用刚设的口令登录，进到聊天，不说邀请码不能用或名字被用了。没丢过答复的名字不试登录。登不上时还是原来的提示，每次提交最多试一次登录 | ⚠️（须签字） |
 | [MOMO-US-405 AC#1](stories/server/MOMO-US-405-server-asr.md#验收标准) | 出现录音和电话入口，识别出的文字发出，和打字的消息走同样的检查。长录音没有被代理挡掉。页面在录音前写明录音发给谁：自己的服务写「只在 Momo 服务器上转写」，外部服务写出名字，转写文字用于外部模型生成回复。407 合入前，不显示声纹开关和相关提示 | ⚠️（须签字） |
 | [MOMO-US-405 AC#2](stories/server/MOMO-US-405-server-asr.md#验收标准) | 只发出这一段录音和识别所需的参数，没有账号名、历史和草稿。识别地址只认运营者的配置。不转发账号凭据，不跟随重定向 | ⚠️（须签字） |
 | [MOMO-US-405 AC#3](stories/server/MOMO-US-405-server-asr.md#验收标准) | 提示识别失败，已打的草稿还在，可以继续打字。不自动重试，不切换到另一个识别服务。空文字不发送 | ⚠️（须签字） |
@@ -569,6 +573,8 @@
 | [MOMO-US-509 AC#2](stories/admin/MOMO-US-509-recovery-code.md#验收标准) | 新口令可用，原来的对话和记忆还在。旧登录全部结束，旧恢复码失效，并发一个新的 | ⚠️（须签字） |
 | [MOMO-US-509 AC#3](stories/admin/MOMO-US-509-recovery-code.md#验收标准) | 按现有登录限制拒绝，两种情况的提示相同，账号没有变化 | ⚠️（须签字） |
 | [MOMO-US-509 AC#4](stories/admin/MOMO-US-509-recovery-code.md#验收标准) | 都被拒绝 | ⚠️（须签字） |
+| [MOMO-US-509 AC#5](stories/admin/MOMO-US-509-recovery-code.md#验收标准) | 自动用新口令登录，并拿到一个新的恢复码，不说恢复码不对。没丢过答复时不试登录，登不上时还是原来的提示，每次提交最多试一次。服务器发了临时口令时先设新口令。直接去登录的，或者新的恢复码还是拿不到的，写明用过的那个可能已经失效，要换一个 | ⚠️（须签字） |
+| [MOMO-US-509 AC#6](stories/admin/MOMO-US-509-recovery-code.md#验收标准) | 刚注册的自动再要一次，显示的是新的。登录的不自动换，免得抄下来的那个失效。两种都拿不到时照样进得去，写明「这次没能显示恢复码」，并能直接去「换一个恢复码」。换的时候答复丢了，写明原来的可能已经失效 | ⚠️（须签字） |
 | [MOMO-US-510 AC#1](stories/admin/MOMO-US-510-keep-rights.md#验收标准) | 写到一半的不再发出，改成暂停说明。之后的消息也只有说明，不调用模型，不整理记忆，不发问候，也不让新用户注册 | ⚠️（须签字） |
 | [MOMO-US-510 AC#2](stories/admin/MOMO-US-510-keep-rights.md#验收标准) | 都照常能用。说到危机时给出求助信息，值班人看得到个案。恢复后又能回复 | ⚠️（须签字） |
 | [MOMO-US-510 AC#3](stories/admin/MOMO-US-510-keep-rights.md#验收标准) | 只停它的回复，说明里写着能申诉。它照常能登录、导出、申诉和删除，别人不受影响。启用后又能回复，操作都有记录 | ⚠️（须签字） |

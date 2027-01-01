@@ -700,6 +700,7 @@ const asksForText = (text: string) =>
     const found = writing.exec(clause);
     return !!found && !ownWork.test(clause.slice(0, found.index));
   });
+export const worksOnWriting = (text: string) => editing.test(text) || asksForText(text);
 // `earlier`: what the user wrote before in this conversation, latest last. Right after “帮我写个通知”, “时间不是周六，是周日” is
 // about the notice, unless it says that something was wrong.
 export const mentionsCorrecting = (input: string, earlier: readonly string[] = []): boolean => {
@@ -710,7 +711,7 @@ export const mentionsCorrecting = (input: string, earlier: readonly string[] = [
   const said = parts(text);
   if (!said.some(part => part.not) || !said.some(part => !part.not && part.word)) return false;
   const task = earlier.findLast(before => !mentionsCorrecting(before));
-  return !task || !(editing.test(task) || asksForText(task)) || !!noteRequest(task);
+  return !task || !worksOnWriting(task) || !!noteRequest(task);
 };
 
 // ── Written answers ───────────────────────────────────────────────────────────────────────────────────────────
@@ -763,9 +764,9 @@ const result = (change: NamedChange, language: ReplyLanguage) => {
       ? `「${change.label}」是你的${to}`
       : `「${to}」`;
 };
-const withheldZh = '新的内容没有存。健康、财务、证件、联系方式这类敏感信息我都不保存。';
+const withheldZh = '新的内容没有存。健康、财务、证件、联系方式、密码和开门的码这类敏感信息我都不保存。';
 const withheldEn =
-  'I did not keep the new version. Health, finances, identity numbers, contact details and other sensitive information are never kept.';
+  'I did not keep the new version. Health, finances, identity numbers, contact details, passwords, door codes and other sensitive information are never kept.';
 export function amendReply(language: ReplyLanguage, outcome: AmendOutcome) {
   const en = language === 'en';
   switch (outcome.kind) {
