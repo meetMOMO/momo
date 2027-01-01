@@ -689,6 +689,13 @@ test('206 · 开放清单里的命令都在，照顺序运行一遍都成功；�
   const own = { '<版本>': 'v1', '<账号名>': 'first', '<编号>': '00000000-0000-4000-8000-000000000001' };
   const commands = [...guide.matchAll(/\.\/momo\.sh ([^`\n]+)/g)].map(([, words]) => words.trim());
   for (const needed of ['duty test', 'signup open', 'invite 1 7']) assert.ok(commands.includes(needed), needed);
+  // Opening cannot be undone for a restore, so what would stop one is looked at before.
+  assert.ok(
+    commands.indexOf('launch-check') >= 0 && commands.indexOf('launch-check') < commands.indexOf('signup open')
+  );
+  // Who may come is the same for whoever invites and for whoever is invited (D-31).
+  for (const text of [guide, readFileSync(join(root, 'docs/invitation.md'), 'utf8')])
+    assert.match(text, /年满 18 岁、未满 60 岁/);
   const run = waiting(it);
   for (const command of commands) {
     const { status, output } = await run(...command.split(' ').map(word => own[word] ?? word));
