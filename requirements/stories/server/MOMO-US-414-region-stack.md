@@ -5,7 +5,7 @@ status: In Review
 priority: High
 epic: MOMO-EPIC-013
 created: 2026-12-26
-updated: 2026-12-31
+updated: 2027-01-01
 tags: [region, privacy, model, speech]
 dependsOn: [MOMO-US-401, MOMO-US-402, MOMO-US-408]
 signoff: [1, 2, 3, 4, 5, 6]
@@ -40,6 +40,7 @@ signoff: [1, 2, 3, 4, 5, 6]
 - 每次请求前都重新查一遍域名，指向内网就不发。结果不缓存，不然缓存期间域名改了指向也发现不了。查一次通常只要几毫秒，回复要几秒。
 - 查域名的问法和真正连接时一样：服务器没有 IPv6，就不问 IPv6 地址。不然有的域名服务器不回答，每次多等 4 秒；有的回一个无效地址，正常的供应商也会被拦。
 - 这项检查只管后台里配的供应商。`.env` 里填的不查，因为自己的模型本来就在内网。`MOMO_PROVIDER_HOSTS` 里写明的本机代理（`http://127.0.0.1:端口`）也照常能用。
+- 每个区域的回复、朗读和识别坏没坏分开算，通知里写明是哪个区域，见 [412](MOMO-US-412-fault-alerts.md#设计要点)。2027-01-01 以前，用同一类服务的另一个区域好着，会把它盖住。
 - 账号属于哪个区域，注册时由邀请码决定，见 [415](MOMO-US-415-home-region.md)。以前没写区域的账号，算服务器自己的区域。
 - 服务器自己的区域写在 `MOMO_SUPPORT_REGION`，所在国家写在 `MOMO_SERVER_COUNTRY`。
 
