@@ -3,7 +3,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import GithubSlugger from 'github-slugger';
 import { marked } from 'marked';
 import { root as workspaceRoot } from '../workspace.mjs';
-import { readRequirements, renderViews } from './requirements-docs.ts';
+import { readRequirements, renderViews, unfinishedCounts } from './requirements-docs.ts';
 import { describeArea, listAreas } from './requirements-signoffs.ts';
 
 function markdown(text: string) {
@@ -98,5 +98,6 @@ if (import.meta.main) {
     process.exitCode = 1;
   } else if (!signing) {
     console.log('需求结构、依赖、链接及派生视图检查通过。');
+    console.log(unfinishedCounts(readRequirements(readDocs(workspaceRoot)).stories));
   }
 }

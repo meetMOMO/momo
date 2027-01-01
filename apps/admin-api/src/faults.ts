@@ -3,11 +3,13 @@ import {
   failingSteps,
   limitsFrom,
   screeningAlerts,
+  unansweredLimits,
   watchedSteps,
   type QueueHealth,
   type ScreeningHealth,
   type StepFault,
-  type StepHealth
+  type StepHealth,
+  type Unanswered
 } from '@meetmomo/momo-database';
 import { z } from 'zod';
 import { time } from './notify.js';
@@ -28,11 +30,13 @@ const forgottenSeconds = 86_400;
 
 type Place = 'status' | 'answers' | 'server';
 // `calmMs`: how long it has to be gone before a fault nobody was told of is forgotten. Three minutes when left out.
-type Item = { name: string; over?: string; at?: Place; lastsMs?: number; calmMs?: number };
+// `fromSeen`: `lastsMs` counts from when it was first seen, although the notice says that it began earlier.
+type Item = { name: string; over?: string; at?: Place; lastsMs?: number; calmMs?: number; fromSeen?: boolean };
 // Everything that rings. The status page shows more, on purpose: a crisis case has its own notice (MOMO-US-504), one lost
 // call would ring until somebody marks it as seen, and what is slow is not broken.
 const items: Record<string, Item> = {
   database: { name: '数据库', at: 'server' },
+  disk: { name: '磁盘', at: 'server' },
   chat: { name: '聊天服务', over: '停了', at: 'server' },
   worker: { name: '后台任务', over: '停了', at: 'server' },
   web: { name: '网页', over: '停了', at: 'server' },
@@ -46,6 +50,9 @@ const items: Record<string, Item> = {
   step_transcription: { name: '语音识别' },
   screen_timeouts: { name: '输入检查' },
   screen_errors: { name: '输入检查' },
+  // By then somebody has waited for two minutes. One more, and it is three like for all others. After a stop of an hour
+  // there are messages that waited for as long, and they too get that minute.
+  unanswered: { name: '等回复的消息', lastsMs: minute, fromSeen: true },
   failed: { name: '失败的任务' },
   // The model that reads along after a chat can keep a few jobs waiting for minutes, and that is nothing to report. Nor is
   // a queue that was short in between.
@@ -75,6 +82,7 @@ export type Numbers = {
   regions: number;
   // Something that expired over an hour ago is still there.
   overdue: boolean;
+  unanswered: Unanswered;
   answers: number;
 };
 
@@ -90,14 +98,37 @@ export const databaseReading = (state: 'fine' | 'stuck' | 'away'): Reading =>
             : '连得上，但是太慢，或者读不出、存不进。先看磁盘是不是满了'
       };
 
+// A deployment asks for as much (`disk` in momo.sh).
+const leastGb = 5;
+export const diskReading = (gb: number): Reading =>
+  gb >= leastGb ? 'fine' : { says: `只剩 ${gb} GB，写满以后聊天会停。先删不用的旧镜像和旧备份` };
+
 export function numberReadings(
-  { queue, screening, steps, regions, overdue, answers }: Numbers,
+  { queue, screening, steps, regions, overdue, unanswered, answers }: Numbers,
   now: number,
   limits = limitsFrom()
 ) {
   const found: Readings = new Map();
   const set = (item: string, bad: boolean, says: string) => found.set(item, bad ? { says } : 'fine');
   const active = alerts(queue);
+  const { waiting, oldest, lost, lostOldest } = unanswered;
+  const late = oldest >= unansweredLimits.oldestSeconds;
+  found.set(
+    'unanswered',
+    late || lost
+      ? {
+          says: [
+            late && `有 ${waiting} 条，最久的等了 ${lasted(oldest * 1000)}`,
+            lost && `有 ${lost} 条出错以后没能回复`,
+            '用 ./momo.sh logs api 看原因'
+          ]
+            .filter(Boolean)
+            .join('，'),
+          // When the person wrote, not when it was noticed here. In whole milliseconds, as the database keeps it.
+          since: now - Math.round(Math.max(late ? oldest : 0, lostOldest) * 1000)
+        }
+      : 'fine'
+  );
   set('failed', active.includes('failed'), `有 ${queue.failed} 个，不会自己重试`);
   set('backlog', active.includes('backlog'), `有 ${queue.waiting} 个，一直没有减下来`);
   set('online', active.includes('online'), `有 ${queue.online} 条超过 24 小时还没有清完`);
@@ -171,7 +202,7 @@ export type Fault = {
   // not keep it.
   began?: number;
   cleared: number | null;
-  // How long it was gone in between, before anyone was told.
+  // How long it was gone in between, before anyone was told. For `fromSeen` also how long it lasted unseen.
   calm: number;
   // The last notice that arrived, and the last attempt if that one did not.
   told: number | null;
@@ -188,17 +219,20 @@ export function follow(faults: Fault[], readings: Readings, now: number): Fault[
       known.cleared ??= now;
       // Over for good before anyone was told. That was the ordinary kind of trouble.
       if (untold(known) && now - known.cleared >= (items[item]?.calmMs ?? lastsMs)) next.delete(item);
-    } else
+    } else {
+      const since = known?.since ?? Math.min(reading.since ?? now, now);
+      const calm = known?.calm ?? (items[item]?.fromSeen ? now - since : 0);
       next.set(item, {
         item,
         says: reading.says,
-        since: known?.since ?? Math.min(reading.since ?? now, now),
+        since,
         began: reading.since,
         cleared: null,
-        calm: (known?.calm ?? 0) + (known?.cleared ? now - known.cleared : 0),
+        calm: calm + (known?.cleared ? now - known.cleared : 0),
         told: known?.told ?? null,
         failed: known?.failed ?? null
       });
+    }
   }
   return [...next.values()];
 }

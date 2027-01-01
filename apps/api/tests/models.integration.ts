@@ -762,7 +762,11 @@ for (const [title, stage, ownReply] of [
     const sent = [replies.calls.length, checks.calls.length];
     await chat.run();
     const [interrupted] = (await chat.history(chat.id)).replies;
-    assert.deepEqual([interrupted.kind, interrupted.reply], ['safe', notices.unavailable]);
+    // The review may have found somebody in danger, and nobody knows any more. So that one names where to find help.
+    assert.deepEqual(
+      [interrupted.kind, interrupted.reply],
+      stage === 'generation' ? ['safe', notices.unavailable] : ['fault', faultNotice('unknown')]
+    );
     // A local reply may be written again. The paid review may not, and neither may a paid reply.
     assert.deepEqual(replies.steps(sent[0]), ownReply ? ['generation'] : []);
     assert.deepEqual(checks.steps(sent[1]), []);

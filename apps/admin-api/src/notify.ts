@@ -1,8 +1,8 @@
 import type { Config } from './config.js';
 
 // Messages to the group of whoever is on duty: about a crisis case (MOMO-US-504), another reply model (MOMO-US-512) or
-// nothing at all, as a test (MOMO-US-206), here, about the service itself (MOMO-US-412) in faults.ts. Never an account,
-// a contact or anything anyone wrote.
+// nothing at all, as a test (MOMO-US-206), here, about the service itself (MOMO-US-412) in faults.ts, about a complaint
+// (MOMO-US-505) in complaints.ts. Never an account, a contact or anything anyone wrote.
 export const notifyKinds = ['feishu', 'dingtalk', 'wecom'] as const;
 export type NotifyKind = (typeof notifyKinds)[number];
 export type Notice = { case: string; reason: string; at: Date | string; duty?: string };

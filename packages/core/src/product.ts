@@ -319,6 +319,8 @@ const annoyed =
   /(?<!麻)烦|气死|生气|无语|受够|崩溃|讨厌|\b(?:annoy\w*|frustrat\w*|fed up|ugh|angry|sick of|hate|unhappy with (?:you|momo|this))\b/i;
 const low =
   /难过|难受|伤心|(?<!积)累(?!积|计)|焦虑|压力|失落|委屈|心情(?:不好|很差|糟)|不开心|害怕|担心|\b(?:sad|upset|tired|exhausted|anxious|worried|stressed|scared|awful|rough day|lonely)\b/i;
+export const feelingIn = (text: string): Feeling | undefined =>
+  annoyed.test(text) ? 'annoyed' : low.test(text) ? 'low' : undefined;
 const forMe =
   /帮我|替我|给我(?!一份)|帮忙(?!指)|麻烦你?|(?:^|[，,])(?:把|删|清|导出|注销|退出)|(?:删|清|注销|导|退)(?:一下|了?吧|了?呗)|\b(?:for me|please (?:delete|erase|wipe|clear|export|close|remove|log|sign)|(?:can|could|would) you (?:please )?(?:delete|erase|wipe|clear|export|close|remove|log|sign|shut))\b/i;
 const actions = new Set<ProductTopic>([
@@ -549,7 +551,7 @@ export function productQuestion(input: string): ProductQuestion | undefined {
     done[language].test(compact) && !ordered ? undefined : rules.find(([, rule]) => rule(has, compact))?.[0];
   if (!topic && !unknown[language].test(compact)) return;
   if (!meansMomo(topic ?? 'unknown', compact, language)) return;
-  const feeling = annoyed.test(compact) ? 'annoyed' : low.test(compact) ? 'low' : undefined;
+  const feeling = feelingIn(compact);
   return {
     topic: topic ?? 'unknown',
     asked: !!topic && actions.has(topic) && (forMe.test(compact) || (!!language && ordered)),

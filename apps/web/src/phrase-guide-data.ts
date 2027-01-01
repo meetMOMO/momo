@@ -36,6 +36,7 @@ export type RuleId =
   | 'traitUse'
   | 'note'
   | 'notePrevious'
+  | 'forget'
   | 'modelOnly';
 // A phrase to try. For a miss, the note says why it does not fire.
 export type Phrase = { text: string; note?: Copy; server?: { note: Copy } };
@@ -273,7 +274,7 @@ export const phraseGuide: Section[] = [
     id: 'notes',
     title: t('让它记住一件事', 'Asking it to remember something'),
     summary: t(
-      '说「帮我记住……」，它把你的原话记下来，不用再确认。健康、财务、证件、联系方式这类敏感信息不保存。',
+      '说「帮我记住……」，它把你的原话记下来，不用再确认。健康、财务、证件、联系方式、密码和开门的码这类敏感信息不保存。',
       'Say “remember that …” and it keeps your own words, with nothing to confirm. Health, finances, identity numbers and contact details are not kept.'
     ),
     needs: ['memory'],
@@ -307,6 +308,28 @@ export const phraseGuide: Section[] = [
           'Keeps what you said just before. When that held several things, it asks which one.'
         ),
         hits: [{ text: '帮我记住这个' }, { text: '把刚才说的记下来' }, { text: 'Please remember this' }]
+      },
+      {
+        id: 'forget',
+        title: t('忘掉……', 'Forget …'),
+        effect: t(
+          '聊天里不会删除任何东西。回复会说还没有删，并告诉你在「记忆与数据」哪里删。',
+          'Nothing is deleted from the chat. The reply says so, and tells you where in Memory & data to do it.'
+        ),
+        hits: [
+          { text: '忘掉我的名字' },
+          { text: '删掉关于我前男友的事' },
+          { text: '把你记的那条删掉' },
+          { text: 'Forget my name' }
+        ],
+        misses: [
+          { text: '我想忘掉他', note: t('说的是你自己，照常聊', 'This is about you, so the chat goes on') },
+          { text: '别忘了带伞', note: t('不是在请它删', 'Not a request to delete') },
+          {
+            text: '把这句话里的「非常」删掉',
+            note: t('是改文字，照常帮你改', 'This edits a text, so it just helps')
+          }
+        ]
       }
     ]
   },
@@ -675,8 +698,8 @@ export const guideNotes: Copy[] = [
     'Hypotheticals (如果, 要是), reported speech (他说, 听说) and questions are generally not remembered.'
   ),
   t(
-    '聊天里说「忘掉……」不会删除记录，要到「记忆与数据」操作。',
-    'Saying “forget…” in chat deletes nothing. Use Memory & data instead.'
+    '聊天里说「忘掉……」不会删除记录，它会告诉你去「记忆与数据」哪里删。',
+    'Saying “forget…” in chat deletes nothing. The reply tells you where in Memory & data to do it.'
   )
 ];
 

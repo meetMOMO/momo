@@ -110,7 +110,7 @@ function zh(setup: ProductSetup): Answers {
     training: `Momo 不用你的聊天训练模型。只有你在反馈里勾选了「${feedback.improve}」，那条说明才会用来改进，不带聊天内容。${replies ? `聊天内容会发给${replies}写回复，对方怎么用以它的规则为准，我没法替它保证。` : ''}`,
     memory_on: `打开${page}，勾选「${memory.allowLongTerm}」。只记打开以后的新消息，不会回头读以前的对话。安排、习惯和身边的人要再单独勾选。${onPhone(`从「${phone.settings}」进${page}。`)}`,
     memory_off: `打开${page}，取消勾选「${memory.allowLongTerm}」，马上就不再读取和记录。已经记下的不会自动删掉，但关掉后页面不再显示它们。想删的话，先逐类点「${kindOfFact('zh-CN')}」，再关掉。已经关了就重新打开，删完再关。${onPhone(`从「${phone.settings}」进${page}。`)}`,
-    forget_one: `打开${page}，找到那一项，点「${kindOfFact('zh-CN')}」，这一类会全部忘掉。让我记住的事点「${memory.notes.forget}」，家人朋友点「${people.forget}」，生活习惯点「${people.forgetTrait}」。相关的对话会一起删掉，确认前会列给你看，删了就找不回来。安排和交流习惯点「${memory.withdrawCandidate}」，点了马上不再用，但聊天原文和这条记录还在，要彻底删掉就删除那次会话。这些按钮在长期记忆打开时才有。${onPhone(`「${people.forget}」在「${people.edit}」里面。`)}如果是我记错了，直接在聊天里告诉我正确的就行，比如「我搬到杭州了」。`,
+    forget_one: `打开${page}，找到那一项，点「${kindOfFact('zh-CN')}」，这一类会全部忘掉。让我记住的事点「${memory.notes.forget}」，家人朋友点「${people.forget}」，生活习惯点「${people.forgetTrait}」。相关的对话会一起删掉，确认前会列给你看，删了就找不回来。没有列在那里的，只是在聊天里说过，删除那次会话就没有了。安排和交流习惯点「${memory.withdrawCandidate}」，点了马上不再用，但聊天原文和这条记录还在，要彻底删掉就删除那次会话。这些按钮在长期记忆打开时才有。${onPhone(`「${people.forget}」在「${people.edit}」里面。`)}如果是我记错了，直接在聊天里告诉我正确的就行，比如「我搬到杭州了」。`,
     erase_chat: `删除 Momo 里的聊天，先打开那次会话，在菜单里点「${ui.removeConversation}」再确认。里面的消息，还有从里面记下的事，会一起删掉，找不回来。${onPhone(`在会话列表点「${phone.remove}」。`)}想一次删掉所有东西，在${page}里点「${memory.deleteAll}」${hosted ? `，手机 App 里叫「${phone.deleteAll}」` : ''}。`,
     erase_all: `删除你在 Momo 的全部数据，要打开${page}，点「${memory.deleteAll}」，看清楚范围后点「${memory.confirmDeletion}」。聊天、记忆和账号会一起删掉，所有窗口都会退出，删了就找不回来。想留一份，先点「${memory.createExport}」。${onPhone(`这个按钮叫「${phone.deleteAll}」。`)}${outside.length ? `已经发给${list(outside)}的内容按对方的规则保留，Momo 删不掉。` : ''}`,
     export: `导出你在 Momo 的数据，要打开${page}，点「${memory.createExport}」，准备好以后点「${memory.downloadExport}」。文件里有你的聊天和记忆，请自己保管好。${onPhone(`点「${memory.createExport}」，准备好后选存到哪里。`)}`,
@@ -159,7 +159,7 @@ function en(setup: ProductSetup): Answers {
     training: `Momo does not train models on your chats. Only if you tick “${feedback.improve}” when giving feedback is that note used to improve Momo, without the conversation.${replies ? ` Your chats are sent to ${replies} to write replies. How it uses them follows its own rules, and I can’t vouch for that.` : ''}`,
     memory_on: `Open ${page} and tick “${memory.allowLongTerm}”. Only messages after that are remembered, never earlier conversations. Plans, habits and people each have their own switch.${onPhone(`open ${page} from “${phone.settings}”.`)}`,
     memory_off: `Open ${page} and untick “${memory.allowLongTerm}”. Reading and recording stop at once. What is already remembered is not deleted by itself, but the page no longer shows it while memory is off. To delete it, use “${kindOfFact('en')}” for each kind first and then switch memory off. If it is off already, turn it on again, delete, and switch it off.${onPhone(`open ${page} from “${phone.settings}”.`)}`,
-    forget_one: `Open ${page}, find the item and choose “${kindOfFact('en')}”, which forgets everything of that kind. For something you asked me to remember choose “${memory.notes.forget}”, for a person “${people.forget}”, and for a daily habit “${people.forgetTrait}”. Related messages are deleted with it. You see them before you confirm, and they cannot be recovered. For plans and conversation habits, “${memory.withdrawCandidate}” makes me stop using them at once. The chat text and the entry stay, and to remove those, delete that conversation. These buttons are there only while long-term memory is on.${onPhone(`“${people.forget}” is behind “${people.edit}”.`)} If I got something wrong, just tell me the right thing in chat, such as “I moved to Hangzhou”.`,
+    forget_one: `Open ${page}, find the item and choose “${kindOfFact('en')}”, which forgets everything of that kind. For something you asked me to remember choose “${memory.notes.forget}”, for a person “${people.forget}”, and for a daily habit “${people.forgetTrait}”. Related messages are deleted with it. You see them before you confirm, and they cannot be recovered. What is not listed there was only said in chat, and goes when you delete that conversation. For plans and conversation habits, “${memory.withdrawCandidate}” makes me stop using them at once. The chat text and the entry stay, and to remove those, delete that conversation. These buttons are there only while long-term memory is on.${onPhone(`“${people.forget}” is behind “${people.edit}”.`)} If I got something wrong, just tell me the right thing in chat, such as “I moved to Hangzhou”.`,
     erase_chat: `To delete a chat in Momo, open the conversation, choose “${ui.removeConversation}” in the menu and confirm. Its messages and anything remembered from them are deleted together and cannot be recovered.${onPhone(`tap “${phone.remove}” in the list of conversations.`)} To delete everything at once, use “${memory.deleteAll}” under ${page}${hosted ? `, which the phone app calls “${phone.deleteAll}”` : ''}.`,
     erase_all: `To delete all your data in Momo, open ${page}, choose “${memory.deleteAll}”, check what is included and choose “${memory.confirmDeletion}”. Your chats, memory and account are deleted together, every window is signed out, and none of it can be recovered. To keep a copy, choose “${memory.createExport}” first.${onPhone(`the button is called “${phone.deleteAll}”.`)}${outside.length ? ` What was already sent to ${list(outside)} is kept under their own rules, and Momo cannot delete it there.` : ''}`,
     export: `To export your data from Momo, open ${page}, choose “${memory.createExport}”, and when it is ready choose “${memory.downloadExport}”. The file holds your chats and memory, so keep it somewhere safe.${onPhone(`choose “${memory.createExport}”, then pick where to save it.`)}`,
@@ -196,6 +196,50 @@ export function productReply(
 ) {
   const words = before[language];
   return `${feeling ? words[feeling] : ''}${asked ? words.asked : ''}${productAnswers(language, setup)[topic]}`;
+}
+
+// “忘掉我的名字” (MOMO-US-114). Nothing is deleted from the chat, and that comes first. `item`: the one thing that is meant, by
+// its kind and what it says, when there is just one.
+export type ForgetItem = {
+  kind: 'city' | 'name' | 'preference' | 'color' | 'housing' | 'job' | 'event' | 'person' | 'note';
+  name: string;
+};
+export function forgetReply(
+  language: UiLanguage,
+  setup: ProductSetup,
+  // `still`: they asked whether it is gone already. Other things may be, so only this one is spoken of.
+  { feeling, item, still }: { feeling?: 'annoyed' | 'low'; item?: ForgetItem; still?: boolean }
+) {
+  const opening = `${feeling ? before[language][feeling] : ''}${
+    language === 'en'
+      ? `${still && item ? 'It has not been deleted.' : 'Nothing has been deleted yet.'} I can’t delete things from the chat, so you have to do it yourself. `
+      : `${still && item ? '还没有删掉。' : '还没有删掉任何东西。'}我不能在聊天里替你删，要你自己来。`
+  }`;
+  if (!item) return `${opening}${productAnswers(language, setup).forget_one}`;
+  const { memory, people } = names(language, setup.hosted);
+  const { kind, name } = item;
+  const onPhone = kind === 'person' && setup.hosted;
+  if (language === 'en') {
+    const related =
+      'Related messages are deleted with it. You see them before you confirm, and they cannot be recovered.';
+    const steps = {
+      note: `choose “${memory.notes.forget}”. ${related}`,
+      person: `choose “${people.forget}”. ${related}${onPhone ? ` In the phone app, that is behind “${people.edit}”.` : ''}`,
+      event: `choose “${memory.withdrawCandidate}”, and I stop using it at once. The chat text and the entry stay, and to remove those, delete that conversation.`
+    };
+    return kind === 'note' || kind === 'person' || kind === 'event'
+      ? `${opening}You probably mean “${name}”. Open “${memory.title}”, find it and ${steps[kind]}`
+      : `${opening}You probably mean “${name}”. Open “${memory.title}”, find it and choose “${memory.forget(memory.names[kind])}”, which forgets everything of that kind. ${related}`;
+  }
+  const related = '相关的对话会一起删掉，确认前会列给你看，删了就找不回来。';
+  const steps = {
+    note: `点「${memory.notes.forget}」。${related}`,
+    person: `点「${people.forget}」。${related}${onPhone ? `手机 App 里「${people.forget}」在「${people.edit}」里面。` : ''}`,
+    event: `点「${memory.withdrawCandidate}」，点了马上不再用，但聊天原文和这条记录还在，要彻底删掉就删除那次会话。`
+  };
+  return kind === 'note' || kind === 'person' || kind === 'event'
+    ? `${opening}你说的应该是「${name}」。打开「${memory.title}」，找到它，${steps[kind]}`
+    : `${opening}你说的应该是「${name}」。打开「${memory.title}」，找到它，点「${memory.forget(memory.names[kind])}」，这一类会全部忘掉。${related}`;
 }
 
 // What the reply model may choose from when no rule recognised the question. It answers with a number only.

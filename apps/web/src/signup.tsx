@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { registerErrors, signupNoticeVersion, type SignupState } from '@meetmomo/momo-contract';
 import { signupCopy } from '@meetmomo/momo-wording';
-import { api, RequestError } from './chat-api';
+import { loginInstead, lost, type LoggedIn } from './access';
+import { keepAsking, post, RequestError, unanswered } from './chat-api';
 import { serverBuild } from './server-build';
 import type { UiLanguage } from './i18n';
 
@@ -13,7 +14,7 @@ export function useSignup() {
   useEffect(() => {
     if (!serverBuild) return;
     const controller = new AbortController();
-    api<SignupState>('/register', 'GET', undefined, controller.signal)
+    keepAsking<SignupState>('/register', controller.signal)
       .then(state => {
         if (state.open && state.notice === signupNoticeVersion) setSignup(state.anyone ? 'anyone' : 'invited');
       })
@@ -45,7 +46,8 @@ export function SignupForm({
 }: {
   signup: Signup;
   language: UiLanguage;
-  done: () => void;
+  // `made`: the password of the account this has just made. Without it, it was a login to one that was there already.
+  done: (user: string, answer: LoggedIn, made?: string) => void;
   back: () => void;
 }) {
   const invited = signup === 'invited';
@@ -53,16 +55,26 @@ export function SignupForm({
   const copy = invited ? base : { ...base, ...base.anyone, errors: { ...base.errors, ...base.anyone.errors } };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<keyof Copy['errors']>();
+  async function register(user: string, password: string, form: object) {
+    try {
+      await post('/register', { user, password, ...form });
+      done(user, {}, password);
+    } catch (refused) {
+      // An invitation is looked at before the name, and the signup that worked has used it up.
+      const why = reason(refused);
+      if (lost.signup !== user || (why !== 'taken' && why !== 'invitation')) throw refused;
+      done(user, await loginInstead(user, password, refused));
+    }
+  }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const field = (name: string) => String(data.get(name) ?? '');
+    const user = field('user');
     setBusy(true);
     setError(undefined);
     try {
-      await api('/register', 'POST', {
-        user: field('user'),
-        password: field('password'),
+      await register(user, field('password'), {
         ...(invited
           ? {
               invitation: field('invitation'),
@@ -74,8 +86,9 @@ export function SignupForm({
         agreed: data.get('agreed') === 'on',
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone
       });
-      done();
+      if (lost.signup === user) lost.signup = undefined;
     } catch (failure) {
+      if (unanswered(failure)) lost.signup = user;
       setError(reason(failure));
       setBusy(false);
     }

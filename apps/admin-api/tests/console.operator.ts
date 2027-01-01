@@ -589,7 +589,7 @@ test('506 · 状态、重跑、停用和恢复', async t => {
   assert.equal((await audit('channel_resume')).length, 2);
 });
 
-test('506.1 · 取数不用读整张表，到期清理用索引找到期的消息；做完的任务不算，取消了的外部任务照样算', async t => {
+test('506.1 · 取数不用读整张表，到期清理和没有回复的消息都走索引；做完的任务不算，取消了的外部任务照样算', async t => {
   const someone = await site(t).user();
   const external = async () => (await rows(sql`select queue_health() as stats`))[0].stats.external;
   const before = await external();
@@ -609,7 +609,7 @@ test('506.1 · 取数不用读整张表，到期清理用索引找到期的消�
           name: string;
           n: number;
         }>(sql`select name,pg_stat_get_xact_numscans(name::regclass)::integer as n
-          from unnest(array['turns','outbox','call_attempts','turn_kept','export_expiry','login_expiry']) name`)
+          from unnest(array['turns','outbox','call_attempts','turn_kept','export_expiry','login_expiry','turn_order']) name`)
       ).rows.map(row => row.n);
     const start = await scans();
     await tx.execute(sql`select queue_health(),screening_health(900),intent_health(900),latency_health(900)`);
@@ -622,6 +622,11 @@ test('506.1 · 取数不用读整张表，到期清理用索引找到期的消�
     const looked = await scans();
     assert.deepEqual(looked.slice(0, 3), cleaned.slice(0, 3));
     assert.ok([3, 4, 5].every(index => looked[index]! > cleaned[index]!));
+    // The messages without a reply (MOMO-US-412) have an index that holds nothing else.
+    await tx.execute(sql`select admin.unanswered()`);
+    const waiting = await scans();
+    assert.deepEqual(waiting.slice(0, 3), looked.slice(0, 3));
+    assert.ok(waiting[6]! > looked[6]!);
   });
 });
 
