@@ -70,6 +70,9 @@ describe('115.1 · 听出「帮我记住」，只留下要记的那句原话', (
 test('115.6 · 不是在请它记的话，每 30 句误存不超过 1 句', () => {
   for (const sentences of [own.not_remember, ...every.map(set => set.not_remember)])
     expect(sentences.filter(noteRequest).length).toBeLessThanOrEqual(1);
+  // These were kept as “我的爱” and “小周这个人忘”.
+  for (const said of ['你记得我的爱好吗？', '你记得我以前的偏好吗', '请你把小周这个人忘记'])
+    expect(noteRequest(said), said).toBeUndefined();
 });
 
 test('115.6 · 没说出内容的不存，让它写东西的也不存，说了内容的照常', () => {

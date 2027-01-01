@@ -5,7 +5,7 @@ status: In Review
 priority: Critical
 epic: MOMO-EPIC-002
 created: 2026-12-16
-updated: 2026-12-21
+updated: 2027-01-01
 tags: [memory, privacy]
 dependsOn: [MOMO-US-102]
 signoff: [1, 2, 3, 4, 5, 6, 7, 8]
@@ -16,6 +16,8 @@ signoff: [1, 2, 3, 4, 5, 6, 7, 8]
 作为用户，我希望先预览删除范围，再确认忘记一件事或删除全部数据，并能核对处理进度。
 
 ## 范围边界
+
+在聊天里说「忘掉……」不会删除任何东西，只会说明还没删和去哪里删，见[故事 114](MOMO-US-114-unsaved-notice.md#请它忘掉一件事)。
 
 单项遗忘和全删使用两组独立数据，分别执行 D1–D6。文本版在两个 Beta 均关闭时完成验收，未开通渠道验证拒绝访问。启用前按实际渠道复测。
 

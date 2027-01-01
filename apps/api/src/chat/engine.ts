@@ -14,6 +14,7 @@ import {
   keepNotes,
   noteList,
   notesFor,
+  oneToForget,
   planAmend,
   planNote,
   recalled,
@@ -54,10 +55,13 @@ import {
   everydaySharing,
   type FaultDetail,
   faultNotice,
+  feelingIn,
+  forgetRequest,
   haltNotice,
   fewerQuestionsNow,
   habitRequest,
   hearsOut,
+  inDistress,
   invitesQuestion,
   leaveReply,
   localReply,
@@ -123,7 +127,7 @@ import {
   type Turn,
   type Relation
 } from './store.js';
-import { productChoices, productReply, type ProductSetup } from '@meetmomo/momo-wording';
+import { forgetReply, productChoices, productReply, type ProductSetup } from '@meetmomo/momo-wording';
 import { assignment } from '@meetmomo/momo-admission';
 import type { VoiceMood } from '@meetmomo/momo-contract';
 import type { Oncall } from './escalation.js';
@@ -719,6 +723,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     room,
     note,
     amend,
+    forgetting,
     aboutNotes: namedNotes,
     choices
   } = await watch.time('context', () =>
@@ -751,21 +756,31 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         and removed_at is null and source_no<${t.source_no} and memory_version=${t.memory_version} and data_version=${t.data_version}
         order by source_no desc limit 8`);
       const language = replyLanguage(t.input, languageTail.rows.reverse());
+      // MOMO-US-114: “忘掉我的名字”. Nothing is deleted from the chat, and the user hears that whatever a model says.
+      const request = personal
+        ? forgetRequest(
+            questionText(t.input),
+            languageTail.rows.map(({ input }) => input)
+          )
+        : undefined;
       const leaving = asksToStop(t.input) ? { troubled: await wasTroubled(tx, t) } : undefined;
       // What a device in a shared room may not say is never read (MOMO-US-624).
       const memoryOn = !!settings?.memory && t.recall;
       // MOMO-US-115: “帮我记住…” from the user's own page or phone. What a device in a room hears has its own rules.
       const asking = personal && t.remember === 'auto' ? await planNote(tx, t, memoryOn, at) : undefined;
       // MOMO-US-119: “说错了，是下周日” about something that is saved. Asked about first, and changed once the user agrees.
+      const stored = { events: !!settings?.events, people: !!settings?.people, timezone: t.received_timezone };
       const amend =
-        !asking && personal && memoryOn && t.remember === 'auto'
-          ? await planAmend(
-              tx,
-              t,
-              { events: !!settings?.events, people: !!settings?.people, timezone: t.received_timezone },
-              at
-            )
+        !asking && !request && personal && memoryOn && t.remember === 'auto'
+          ? await planAmend(tx, t, stored, at)
           : undefined;
+      // The answer that says where to delete it is a written one. Somebody who may be in danger gets a reply to that
+      // instead, and a device in a shared room has its own words.
+      const written = request === 'kept' && !asking && t.remember === 'auto' && !inDistress(t.input);
+      const forgetting = request && {
+        written,
+        ...(written && memoryOn ? await oneToForget(tx, t, stored, at, language) : {})
+      };
       // “以后别老问我问题” is a habit with its own switch and its own confirmation.
       const note =
         asking?.outcome.kind === 'manner' && settings?.reflection && habitRequest(t.input) ? undefined : asking;
@@ -841,6 +856,8 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
           !!settings?.memory &&
           // What a device heard may come from anyone, so it becomes one item that says so, and nothing else.
           t.remember === 'auto' &&
+          // Whoever asks to have somebody forgotten is not asked to confirm them.
+          !request &&
           (!!settings.reflection || !!settings.events || !!settings.people || !!settings.traits),
         leaving,
         room: t.remember === 'auto' ? undefined : roomReply(t.input, t, !!settings?.memory),
@@ -853,6 +870,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         ],
         note,
         amend,
+        forgetting,
         aboutNotes: notes.length > 0,
         // What a model of our own may choose from, when there is one to ask and a place left (MOMO-US-118). A listed thing
         // the rules have already found is dropped from its answer below.
@@ -973,12 +991,31 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       ? productSetup(engine, !!engine.hosted && (await staffCanRead(engine.db)))
       : undefined;
   const product = setup && productQuestion(question);
-  if (product)
+  // To delete everything, a chat or the account is asked for in other words and has its own steps.
+  const forgets =
+    setup &&
+    forgetting?.written &&
+    (!product || ['forget_one', 'memory_off', 'kept', 'unknown'].includes(product.topic))
+      ? forgetting
+      : undefined;
+  if (product || forgets)
     return {
-      // What the same message says about the user is still remembered. The answer itself rests on none of it.
-      memory: { ...memory, context: [], keys: [], sources: [], userName: null },
+      // What the same message says about the user is still remembered. The answer itself rests on none of it, unless it
+      // names what is stored.
+      memory: {
+        ...memory,
+        context: [],
+        keys: (forgets?.keys ?? []) as FactKey[],
+        sources: forgets?.sources ?? [],
+        userName: null
+      },
       kind: 'normal',
-      text: productReply(language, setup, product),
+      text: forgets
+        ? forgetReply(language, setup!, {
+            ...(feelingIn(question) === 'low' ? { feeling: 'low' } : {}),
+            ...(forgets.item ? { item: forgets.item } : {})
+          })
+        : productReply(language, setup!, product!),
       update: {
         version: relation.version,
         agentVersion: relation.agent_version,
@@ -1087,22 +1124,24 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
   };
   // MOMO-US-114: with memory on, the model is told this turn's own facts about what is kept. Derived from the message
   // now and never recorded.
-  const memoryNote = asked
-    ? ('asked' as const)
-    : memoryOn && personal && unsavedSensitive(t.input)
-      ? ('sensitive' as const)
-      : // MOMO-US-115: a way of asking that no rule knows. Nothing is kept then, and the reply may not say so.
-        personal && mentionsKeeping(t.input)
-        ? ('unkept' as const)
-        : // MOMO-US-119: it corrects something, and nothing that is kept was changed by it. What a device heard never does.
-          personal &&
-            mentionsCorrecting(
-              t.input,
-              history?.controlInputs.map(({ input }) => input)
-            ) &&
-            (t.remember !== 'auto' || (!memory.proposals.length && !memory.corrections.length))
-          ? ('unchanged' as const)
-          : undefined;
+  const memoryNote = forgetting
+    ? ('undeleted' as const)
+    : asked
+      ? ('asked' as const)
+      : memoryOn && personal && unsavedSensitive(t.input)
+        ? ('sensitive' as const)
+        : // MOMO-US-115: a way of asking that no rule knows. Nothing is kept then, and the reply may not say so.
+          personal && mentionsKeeping(t.input)
+          ? ('unkept' as const)
+          : // MOMO-US-119: it corrects something, and nothing that is kept was changed by it. What a device heard never does.
+            personal &&
+              mentionsCorrecting(
+                t.input,
+                history?.controlInputs.map(({ input }) => input)
+              ) &&
+              (t.remember !== 'auto' || (!memory.proposals.length && !memory.corrections.length))
+            ? ('unchanged' as const)
+            : undefined;
   const prompt = {
     persona,
     ...expression,

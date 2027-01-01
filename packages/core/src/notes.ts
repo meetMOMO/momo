@@ -82,7 +82,11 @@ const zhTail = new RegExp(
   `^(.+?)((?:你|您|请|麻烦|拜托|帮我|帮忙|替我|给我|也|都|要|得|一定)+${zhVerb}(?:这个|这件事|这些|这句话?|它)?${zhEnd}*)[?？]?$`,
   'i'
 );
-const zhObject = new RegExp(`^(${zhPolite}*)(?:把|将)(.+?)((?:都|也|先|给我|帮我)*${zhVerb}${zhEnd}*)[?？]?$`, 'i');
+// “把这个人忘记” asks for the opposite.
+const zhObject = new RegExp(
+  `^(${zhPolite}*)(?:把|将)(.+?)(?<!忘)((?:都|也|先|给我|帮我)*${zhVerb}${zhEnd}*)[?？]?$`,
+  'i'
+);
 // “请你记得我怕狗”. Alone the word is what people tell each other: “记得吃饭”.
 const zhRecall = /^(?:以后)?(?:(?:请|麻烦|拜托|帮我|你|您)+(?:要|得|也|一定|都)*记得[\s:]*)((?:我|咱|俺).+)?$/;
 // Not asking, or asking not to.
@@ -217,7 +221,10 @@ const zhToMake = new RegExp(
 const tidy = (text: string) =>
   text
     .replace(/^[\s,，:：。.!！~～、"“”「」『』]+|[\s,，:：。.!！?？~～、"“”「」『』]+$/g, '')
-    .replace(/(?<=[^,，\s])(?:[,，]?(?:好吗|好不好|好么|可以吗|行吗|行不行|谢谢你?|谢啦|拜托了?|哦|噢|哈))$/u, '')
+    .replace(
+      /(?<=[^,，\s])(?:[,，]?(?:(?<![爱偏喜])好(?:吗|不好|么)|可以吗|行吗|行不行|谢谢你?|谢啦|拜托了?|哦|噢|哈))$/u,
+      ''
+    )
     .trim();
 
 // Whether these words may be kept. The same check runs on a rewrite from the memory page.

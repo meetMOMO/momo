@@ -6,7 +6,7 @@
 
 ## 未完成需求
 
-共 91 条未完成故事 · ⬜ 未验收 62 项 AC · ⚠️ 待复核 443 项 AC · 两者中待具名签字 407 项
+共 91 条未完成故事 · ⬜ 未验收 62 项 AC · ⚠️ 待复核 444 项 AC · 两者中待具名签字 408 项
 
 | 阶段 | 条数 | 故事编号（括号内为尚未完成的直接前置） |
 | --- | --- | --- |
@@ -51,7 +51,7 @@
 | --- | --- | --- | --- | --- | --- |
 | [MOMO-US-101 后台事件可重试且库内结果只生效一次](stories/memory/MOMO-US-101-outbox.md) | Critical | In Review | 4/7 | MOMO-US-001 | 2026-12-31 |
 | [MOMO-US-102 事实来源、更正与记忆开关](stories/memory/MOMO-US-102-fact-history.md) | High | In Review | 4/8 | MOMO-US-002、MOMO-US-101 | 2026-12-31 |
-| [MOMO-US-103 忘记、导出与删除传播](stories/memory/MOMO-US-103-deletion.md) | Critical | In Review | 0/8 | MOMO-US-102 | 2026-12-21 |
+| [MOMO-US-103 忘记、导出与删除传播](stories/memory/MOMO-US-103-deletion.md) | Critical | In Review | 0/8 | MOMO-US-102 | 2027-01-01 |
 | [MOMO-US-104 换个问法也能用上相关记忆](stories/memory/MOMO-US-104-context.md) | Critical | In Review | 4/9 | MOMO-US-102、MOMO-US-103 | 2026-12-25 |
 | [MOMO-US-105 分清最早、上一次、指定日期和现在](stories/memory/MOMO-US-105-temporal-recall.md) | Critical | In Review | 6/7 | MOMO-US-102、MOMO-US-103 | 2026-12-22 |
 | [MOMO-US-106 对话后整理经历，用户确认记忆变化](stories/memory/MOMO-US-106-memory-review.md) | High | In Review | 1/6 | MOMO-US-101、MOMO-US-103、MOMO-US-104、MOMO-US-105 | 2026-12-21 |
@@ -60,7 +60,7 @@
 | [MOMO-US-109 用另一种语言也能想起、更正和忘记同一件事](stories/memory/MOMO-US-109-language-memory.md) | High | Deferred | 2/5 | MOMO-US-103、MOMO-US-104、第一批只用中文。要请说英文的人时，和 007 一起恢复 | 2026-12-27 |
 | [MOMO-US-112 第一次打开就知道 Momo 能记什么，逐项决定开不开](stories/memory/MOMO-US-112-onboarding-consent.md) | High | In Review | 0/5 | MOMO-US-102 | 2026-12-21 |
 | [MOMO-US-113 有记忆等我确认时，在聊天页就能知道](stories/memory/MOMO-US-113-pending-review.md) | High | In Review | 3/5 | MOMO-US-106 | 2026-12-21 |
-| [MOMO-US-114 我说了它不会记的事，它如实告诉我](stories/memory/MOMO-US-114-unsaved-notice.md) | Medium | In Review | 0/5 | MOMO-US-102 | 2026-12-31 |
+| [MOMO-US-114 我说了它不会记的事，它如实告诉我](stories/memory/MOMO-US-114-unsaved-notice.md) | Medium | In Review | 0/6 | MOMO-US-102 | 2027-01-01 |
 | [MOMO-US-115 我说「帮我记住」的事，它真的记住](stories/memory/MOMO-US-115-remember-this.md) | High | In Review | 1/9 | MOMO-US-102、MOMO-US-103、MOMO-US-112、MOMO-US-114 | 2026-12-24 |
 | [MOMO-US-118 换个说法，它也能想起我确认过的事](stories/memory/MOMO-US-118-reworded-recall.md) | High | Deferred | 1/8 | MOMO-US-104、MOMO-US-106、MOMO-US-110、MOMO-US-115、开关默认关闭，不影响第一批。第一批用户说换个说法就想不起来，并且能在服务器上用 8B 测时恢复 | 2026-12-27 |
 | [MOMO-US-119 聊天里说「说错了」，它就改对原来那条](stories/memory/MOMO-US-119-spoken-correction.md) | Medium | In Review | 4/8 | MOMO-US-102、MOMO-US-105、MOMO-US-106、MOMO-US-110、MOMO-US-115 | 2026-12-24 |

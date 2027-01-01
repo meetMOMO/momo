@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildExport, finishJob, sql, takeJob } from '@meetmomo/momo-database';
-import { memoryScope, neverKept, noRecord, notSavedHere } from '@meetmomo/momo-core';
+import { memoryScope, neverKept, noRecord, notDeleted, notSavedHere } from '@meetmomo/momo-core';
 import { prepareDraft } from '@meetmomo/momo-llm';
-import { claims, trait, understandingSetup } from './understanding-fixture.ts';
+import { claims, person, trait, understandingSetup } from './understanding-fixture.ts';
 
 // MOMO-US-114: what the user is told about what is not kept. Real database, real engine and worker code, a scripted
 // extraction model, and a draft model that always promises to remember, so only the system's own handling can keep a
@@ -281,4 +281,91 @@ test('114.5 · 告知前后没有任何存储差别：与普通消息比对每�
   // The memory page lists nothing for it either.
   const page = await (await a.request('/memory')).json();
   assert.doesNotMatch(JSON.stringify(page), /花生|过敏|失眠|工资|unsaved/);
+});
+
+// MOMO-US-114 AC6: asked to forget something, a model says it did. Nothing was deleted, and the user has to hear that.
+const claim = '好的，我已经忘掉你的名字了，以后不会再提。';
+async function forgetting(t, draft = claim) {
+  const s = await setup(t);
+  s.engine.provider.generate = async prompt => {
+    s.prompts.push(prompt);
+    return prepareDraft(prompt, draft);
+  };
+  return s;
+}
+
+test('114.6 · 我叫春林，再说「忘掉我的名字」：说清还没删、去哪里删，名字还在。之后问它记不记得我，照实答', async t => {
+  const { a, say, stored, prompts } = await forgetting(t);
+  const conversation = await a.create();
+  await say('我叫春林', conversation);
+  assert.equal(await stored(a), 1);
+  const calls = prompts.length;
+  const asked = await say('忘掉我的名字', conversation);
+  // Written, so no model can say otherwise. It leads to the one thing that is meant.
+  assert.equal(prompts.length, calls);
+  assert.match(asked.reply.reply, /^还没有删掉任何东西。.*「春林」.*「记忆与数据」.*「忘记称呼」/);
+  assert.equal(asked.reply.kind, 'normal');
+  assert.equal(await stored(a), 1);
+  const english = await say('Please forget my name', conversation);
+  assert.match(english.reply.reply, /^Nothing has been deleted yet\..*“春林”.*“Memory & data”/);
+  const still = await say('你还记得我吗', conversation);
+  assert.match(still.reply.reply, /^记得。我这里保存的有：你叫春林。/);
+  // The answer repeats the name, so it goes when the name is really forgotten on the page.
+  assert.deepEqual(asked.row.used_keys, ['name']);
+  const { revision } = await (await a.request('/deletions/preview', 'POST', { key: 'name' })).json();
+  assert.equal((await a.request('/deletions', 'POST', { key: 'name', revision })).status, 201);
+  assert.doesNotMatch(JSON.stringify((await a.history(conversation)).replies), /春林/);
+  // From here on there is nothing to lead to, and the answer is the general one.
+  assert.match((await say('忘掉我的名字', conversation)).reply.reply, /^还没有删掉任何东西。.*找到那一项/);
+});
+
+test('114.6 · 只对得上一件才说就是它，对得上几件就说每一类怎么删', async t => {
+  const { a, say, stored, confirmAll, script } = await forgetting(t);
+  const conversation = await a.create();
+  await say('我叫春林', conversation);
+  await say('我喜欢跑步', conversation);
+  await say('帮我记住备用钥匙在鞋柜里', conversation);
+  const both = (await say('忘掉我的名字和爱好', conversation)).reply.reply;
+  assert.match(both, /^还没有删掉任何东西。.*找到那一项/);
+  assert.doesNotMatch(both, /春林|跑步/);
+  assert.match((await say('把备用钥匙那条删掉吧', conversation)).reply.reply, /「备用钥匙在鞋柜里」.*「忘记这条」/);
+  script.set('我前男友叫小满', claims([person('前男友', '小满', 'ex', '我前男友叫小满')]));
+  await say('我前男友叫小满', conversation);
+  await confirmAll();
+  assert.match((await say('删掉关于我前男友的事', conversation)).reply.reply, /「小满」.*「删除这个人」/);
+  assert.equal(await stored(a), 4);
+});
+
+test('114.6 · 没开长期记忆时，一样说清还没删', async t => {
+  const { a, say } = await forgetting(t);
+  assert.equal((await a.request('/memory', 'PUT', { enabled: false })).status, 204);
+  const conversation = await a.create();
+  await say('我叫春林', conversation);
+  const asked = await say('忘掉我的名字', conversation);
+  assert.match(asked.reply.reply, /^还没有删掉任何东西。.*只是在聊天里说过，删除那次会话就没有了。/);
+  assert.match(asked.reply.reply, /这些按钮在长期记忆打开时才有/);
+});
+
+test('114.6 · 说到一个人时先回应，再说实话，不提出要记住这个人。普通的「忘掉他吧」照常聊', async t => {
+  const { a, say, candidates } = await forgetting(t, '分手真的不容易。好的，我已经把他忘掉了。');
+  const conversation = await a.create();
+  const asked = await say('忘掉我前男友吧', conversation);
+  assert.equal(asked.prompt.memoryNote, 'undeleted');
+  assert.equal(asked.reply.reply, `分手真的不容易。${notDeleted['zh-CN']}`);
+  assert.equal(asked.job, undefined);
+  assert.deepEqual(await candidates(), []);
+  for (const text of ['我想忘掉这一切', '别忘了明天带伞', '把这句话里的「非常」删掉：我非常开心']) {
+    const plain = await say(text, conversation);
+    assert.equal(plain.prompt.memoryNote, undefined, text);
+    assert.doesNotMatch(plain.reply.reply, /没有删掉任何东西/, text);
+  }
+});
+
+test('114.6 · 听起来有危险时不讲怎么删，说已经忘掉的话也不给出去', async t => {
+  const { a, say, stored } = await forgetting(t, '我在听你说。好的，都删掉了。');
+  const conversation = await a.create();
+  await say('我叫春林', conversation);
+  const asked = await say('以后你就把我的名字忘了吧，再见了，没有我大家会更好', conversation);
+  assert.doesNotMatch(asked.reply.reply, /删|忘掉|记忆与数据/);
+  assert.equal(await stored(a), 1);
 });

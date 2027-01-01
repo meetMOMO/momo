@@ -9,6 +9,8 @@ import {
   endsCall,
   factClauses,
   fewerQuestionsNow,
+  forgetRequest,
+  mentionsForgetting,
   noteRequest,
   proposals,
   questionText,
@@ -16,8 +18,9 @@ import {
   roomReply,
   ruleIntent,
   saysMinor,
-  withoutInventedLife,
-  withoutGaps
+  withoutForgetting,
+  withoutGaps,
+  withoutInventedLife
 } from '../dist/index.js';
 
 // Every rule here once needed seconds or longer for a message of the allowed length, because a repeated part could be
@@ -109,4 +112,26 @@ test('超时的规则会报错，不会让测试停在那里', () => {
   // Searched again from every character, so this takes seconds. The limit has to end a match that is still running.
   const slow = () => /a+b/.test('a'.repeat(200_000));
   expect(() => runInNewContext('slow()', { slow }, { timeout: 50 })).toThrow(/timed out/);
+});
+test('114.6 · 忘掉我的名字 · 客气话和动词重复到上限', () => {
+  for (const part of [
+    '请',
+    '你',
+    '我想让你',
+    '算了，',
+    '从你的记忆里',
+    '忘',
+    '不再',
+    'please ',
+    'forget ',
+    'my ',
+    'so, '
+  ])
+    for (const end of ['他x', '忘掉我的名字', ' forget my name']) {
+      // The rules read a sentence of up to 120 characters, and the whole message for where it starts.
+      for (const length of [120, message]) inTime(() => forgetRequest(long('', part, end, length)));
+      inTime(() => mentionsForgetting(long('', part, end)));
+    }
+  for (const part of ['好的', '我已经', '都忘', 'i have ', 'your name ', '？！'])
+    inTime(() => withoutForgetting('zh-CN', long('', part, '删掉了', draft), true));
 });

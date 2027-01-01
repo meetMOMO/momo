@@ -299,11 +299,14 @@ export function withoutClaim(language: ReplyLanguage, draft: string) {
 // The user asked outright to have it remembered, and it was left out because they may be in danger (MOMO-US-115). They
 // hear that, in one sentence, and neither why nor how to ask again. A question to them stays the last thing said.
 export const notWritten = { 'zh-CN': '这句话我没有记下来。', en: 'I have not written this down.' } as const;
-export function withoutNote(language: ReplyLanguage, draft: string) {
-  const kept = withoutPromise(language, draft.replaceAll(notWritten[language], '')).trim();
-  const last = kept.search(/[^。！？!?.…\n]*[?？][”"’」』）)\s]*$/u);
+export const withoutNote = (language: ReplyLanguage, draft: string) =>
+  beforeQuestion(language, withoutPromise(language, draft.replaceAll(notWritten[language], '')), notWritten[language]);
+// What the system adds goes before a question that ends the draft.
+export function beforeQuestion(language: ReplyLanguage, draft: string, sentence: string) {
+  const kept = draft.trim();
+  const last = kept.search(/(?<![^。！？!?.…\n])[^。！？!?.…\n]*[?？][”"’」』）)\s]*$/u);
   const [said, asked] = last < 0 ? [kept, ''] : [kept.slice(0, last).trim(), kept.slice(last).trim()];
-  return [said, notWritten[language], asked].filter(Boolean).join(language === 'en' ? ' ' : '');
+  return [said, sentence, asked].filter(Boolean).join(language === 'en' ? ' ' : '');
 }
 
 // The message corrects something, and nothing that is stored was changed by it (MOMO-US-119). The reply may not say that it was.
@@ -311,7 +314,7 @@ const claimsChange =
   /(?:改好|改过来|更正(?:好|过来)?|更新(?:好)?|修改(?:好)?|纠正(?:好|过来)?)了|(?:已经?|帮你|给你|这就)(?:把.{1,20})?(?:改成|改为|改到|更新|更正|修正|修改)|\b(?:i(?:['’]ve| have|['’]ll| will)?|it['’]?s been|that['’]?s been) (?:just |now )?(?:updated?|corrected?|changed?|fix(?:ed)?)\b/i;
 // What comes after a colon or on the next line is often a text the user asked for: “帮你改成周日了：……”. Only the claim goes.
 // “18:30” and “3.5” are one thing.
-const pieces = /[^]*?(?:[。！？!?]+[”’」』）)"]*\s*|\.+[”’)"]*(?:\s+|$)|[：:](?!\d)\s*|\n\s*|$)/g;
+export const pieces = /[^]*?(?:[。！？!?]+[”’」』）)"]*\s*|\.+[”’)"]*(?:\s+|$)|[：:](?!\d)\s*|\n\s*|$)/g;
 export function withoutChange(language: ReplyLanguage, draft: string) {
   if (!claimsChange.test(draft)) return draft;
   const kept = draft
@@ -325,8 +328,17 @@ export function withoutChange(language: ReplyLanguage, draft: string) {
 }
 
 // The instruction added to the model's rules for a turn that carries a note.
-export function memoryNoteRule(note: NonNullable<Prompt['memoryNote']> | 'withheld', language: ReplyLanguage) {
+// `troubled`: somebody who may be in danger is not told how to delete things.
+export function memoryNoteRule(
+  note: NonNullable<Prompt['memoryNote']> | 'withheld',
+  language: ReplyLanguage,
+  troubled = false
+) {
   const scope = memoryScope(language);
+  if (note === 'undeleted')
+    return language === 'en'
+      ? `The user asks you to forget or delete something, and the system deleted nothing. Respond to how they are and what they say. Do not say or imply that you forgot, deleted or cleared it, that you no longer know it, or that you will not remember or mention it again. ${troubled ? 'Do not explain how to delete anything.' : 'The system adds where to delete it, so do not write that yourself.'}`
+      : `对方请你忘掉或删掉一件事，系统这次什么都没有删。先回应对方现在的状态和说的话。不要说你已经忘掉、删掉或清除了，不要说你不知道了，也不要说以后不会再记得或提起。${troubled ? '不要解释怎样删除。' : '系统会补上到哪里删，你不用写。'}`;
   if (note === 'withheld')
     return language === 'en'
       ? `The user asked you to remember something, and the system kept nothing. Respond to how they are and what they say. Do not say or imply that you remembered, noted or saved it, and do not explain why not or how to ask. The system adds one sentence, “${notWritten.en}”, so do not write it yourself.`
