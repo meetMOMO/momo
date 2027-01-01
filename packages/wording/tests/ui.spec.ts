@@ -22,3 +22,7 @@ test('001 · 会话的时间用同一个格式化工具写，跨年带年份，�
     else process.env.TZ = zone;
   }
 });
+
+test('001 · 时间读不懂时照样有字，不会让整页打不开', () => {
+  for (const time of ['', 'x', undefined as unknown as string]) expect(when('zh-CN', time)).toBe('Invalid Date');
+});
