@@ -80,6 +80,8 @@ function entry(operation: Operation): Entry {
         'type' in answer && 'description' in answer && !('_zod' in answer)
           ? { description: answer.description, content: { [answer.type]: { schema: { type: 'string' } } } }
           : { description: '成功', content: { 'application/json': { schema: schema(answer as z.ZodType, 'output') } } };
+  // Only scripts/audit/openapi.ts runs this file, in Node.
+  // eslint-disable-next-line no-restricted-properties
   const failures = Map.groupBy(errorsOf(operation), code => apiErrors[code].status);
   for (const [status, codes] of [...failures].sort(([a], [b]) => a - b))
     responses[status] = {

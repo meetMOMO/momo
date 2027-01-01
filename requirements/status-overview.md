@@ -24,7 +24,7 @@
 
 | 故事 | 优先级 | 状态 | 通过 AC | 前置 / 阻塞 |
 | --- | --- | --- | --- | --- |
-| [MOMO-US-001 会话归属、去重与断线恢复](stories/conversation/MOMO-US-001-turn-recovery.md) | Critical | In Review | 10/14 | — |
+| [MOMO-US-001 会话归属、去重与断线恢复](stories/conversation/MOMO-US-001-turn-recovery.md) | Critical | In Review | 11/18 | — |
 | [MOMO-US-002 危机分流与审核后交付（机制）](stories/conversation/MOMO-US-002-safe-delivery.md) | Critical | In Review | 0/6 | — |
 | [MOMO-US-003 跨会话关系状态的衰减与提交一致性](stories/conversation/MOMO-US-003-emotion.md) | High | In Review | 3/3 | MOMO-US-001、MOMO-US-002 |
 | [MOMO-US-004 新会话中能认出同一个角色](stories/conversation/MOMO-US-004-persona.md) | Critical | In Review | 0/4 | MOMO-US-001、MOMO-US-002 |
@@ -126,7 +126,7 @@
 | [MOMO-US-401 服务器运行模式，只开真实聊天，缺密钥就不启动](stories/server/MOMO-US-401-server-profile.md) | Critical | In Review | 0/7 | — |
 | [MOMO-US-402 一条命令部署和回退，每天备份，恢复后删掉的内容不回来](stories/server/MOMO-US-402-deploy-backup.md) | Critical | In Review | 0/8 | MOMO-US-401、MOMO-US-408 |
 | [MOMO-US-403 自托管千问 8B，验证安全检查和意图识别](stories/server/MOMO-US-403-gpu-model.md) | High | In Progress | 0/9 | MOMO-US-402、MOMO-US-408 |
-| [MOMO-US-404 拿到邀请码的成年人才能注册，注册前先知道工作人员能看聊天](stories/server/MOMO-US-404-invited-signup.md) | Critical | In Review | 0/11 | MOMO-US-401、MOMO-US-402 |
+| [MOMO-US-404 拿到邀请码的成年人才能注册，注册前先知道工作人员能看聊天](stories/server/MOMO-US-404-invited-signup.md) | Critical | In Review | 1/12 | MOMO-US-401、MOMO-US-402 |
 | [MOMO-US-405 服务器版语音输入，录音只发给运营者指定的识别服务](stories/server/MOMO-US-405-server-asr.md) | High | In Progress | 0/6 | MOMO-US-401、MOMO-US-402 |
 | [MOMO-US-406 同意后能听 MiniMax 朗读回复，失败时照常看文字](stories/server/MOMO-US-406-minimax-speech.md) | High | In Progress | 0/9 | MOMO-US-402 |
 | [MOMO-US-407 服务器版连续聊天也能只听我的声音](stories/server/MOMO-US-407-server-speaker.md) | Low | Deferred | 0/5 | MOMO-US-306、MOMO-US-410、依赖已暂缓的 306，随它一起恢复 |

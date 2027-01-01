@@ -20,8 +20,8 @@ import {
   accountChannel,
   limit
 } from './chat-api';
-import { MemoryPanel, Progress, type Receipt } from './memory-panel';
-import { PendingNotice, revealCandidate } from './pending-notice';
+import { deleteAllId, MemoryPanel, Progress, type Receipt } from './memory-panel';
+import { candidateElementId, PendingNotice, revealElement } from './pending-notice';
 import { Answering, OpeningCard, useQuietMoment, type Opening } from './opening';
 import { AgentPanel, type Agent } from './agent-panel';
 import { hasModelStatus, ModelPicker, useLocalModel, type ModelSelection } from './model-picker';
@@ -39,9 +39,11 @@ import {
   lost,
   newRecoveryCode,
   NewPasswordForm,
+  pressed,
   RecoverForm,
   RecoveryCodeCard,
   RecoveryCodePanel,
+  StepHeading,
   useNotice,
   type CodeRequest,
   type LoggedIn
@@ -231,7 +233,9 @@ function Login({
           {hasModelStatus && <ModelPicker models={models} language={language} />}
         </div>
         <div>
-          <h1>{uiText(language, 'loginTitle')}</h1>
+          <StepHeading name={uiText(language, register ? 'createAccount' : 'login')}>
+            {uiText(language, 'loginTitle')}
+          </StepHeading>
           <p>{localChat ? uiText(language, 'localIntro') : uiText(language, 'syntheticIntro')}</p>
         </div>
         {serverBuild || localChat ? (
@@ -360,6 +364,9 @@ function Login({
 }
 
 const maxLength = 2000;
+// A phone or a tablet with nothing but its screen. A mouse or a trackpad means that there is a real keyboard too. A pen
+// does not, and a pen does not hover.
+const onlyFingers = () => matchMedia('(pointer: coarse)').matches && !matchMedia('(any-hover: hover)').matches;
 type Act = {
   state: PetState;
   // The conversation was read, so what stands in it is known.
@@ -899,10 +906,9 @@ function Transcript({
     called.current.add(message.client_message_id);
     const signal = controller.current?.signal;
     setSubmitting(count => count + 1);
+    const answer = limit(30_000, signal);
     try {
-      const timeout = AbortSignal.timeout(30000);
-      const requestSignal = signal ? AbortSignal.any([timeout, signal]) : timeout;
-      await postTurn({ ...message, ...(mood && { mood }) }, requestSignal);
+      await postTurn({ ...message, ...(mood && { mood }) }, answer.signal);
       spoke(message.client_message_id);
     } catch (error) {
       forgetRecording(message.client_message_id);
@@ -920,6 +926,7 @@ function Transcript({
       }
       throw error;
     } finally {
+      answer.end();
       if (!signal?.aborted) checkTurn();
       setSubmitting(count => count - 1);
     }
@@ -1088,29 +1095,35 @@ function Transcript({
         {canPlay && visible && <MusicBar language={language} open={songsOpen} />}
         {answering && <Answering opening={answering} cancel={() => setAnsweringId(undefined)} />}
         <form className="composer" onSubmit={send}>
-          <textarea
-            ref={input}
-            aria-label={visible ? uiText(language, 'message') : undefined}
-            aria-describedby={`composer-hint-${id}`}
-            placeholder={
-              !visible
-                ? undefined
-                : localChat
-                  ? uiText(language, 'localPlaceholder', { name: agent?.name ?? 'Momo' })
-                  : uiText(language, 'syntheticPlaceholder')
-            }
-            value={draft}
-            maxLength={maxLength}
-            rows={1}
-            readOnly={sending || restoring}
-            onChange={e => changeDraft(e.target.value)}
-            onKeyDown={e => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
-                e.preventDefault();
-                if (!e.repeat) e.currentTarget.form?.requestSubmit();
+          <div className="composer-text" data-text={draft}>
+            <textarea
+              ref={input}
+              aria-label={visible ? uiText(language, 'message') : undefined}
+              aria-describedby={`composer-hint-${id}`}
+              placeholder={
+                !visible
+                  ? undefined
+                  : localChat
+                    ? uiText(language, 'localPlaceholder', { name: agent?.name ?? 'Momo' })
+                    : uiText(language, 'syntheticPlaceholder')
               }
-            }}
-          />
+              value={draft}
+              maxLength={maxLength}
+              rows={1}
+              readOnly={sending || restoring}
+              onChange={e => changeDraft(e.target.value)}
+              onKeyDown={e => {
+                if (e.key !== 'Enter' || e.shiftKey) return;
+                // The keyboard on a screen has no Shift + Enter, so there it is a new line and the button sends. A real
+                // one at such a device looks the same from here, and has Ctrl or Cmd to send with.
+                if (onlyFingers() && !e.ctrlKey && !e.metaKey) return;
+                if (!e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
+                  e.preventDefault();
+                  if (!e.repeat) e.currentTarget.form?.requestSubmit();
+                }
+              }}
+            />
+          </div>
           <div className="composer-tools">
             <button
               type="button"
@@ -1158,7 +1171,7 @@ function Transcript({
                   {draft.length} / {maxLength}
                 </span>
               ) : (
-                <span className="keyboard-hint">{uiText(language, 'sendHint')}</span>
+                !onlyFingers() && <span className="keyboard-hint">{uiText(language, 'sendHint')}</span>
               )}
             </span>
             <button type="submit" className="btn primary" aria-label={uiText(language, 'send')} disabled={!canSend}>
@@ -1296,10 +1309,10 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
   const hearOpening = useRef((next?: Opening) =>
     setAsked(previous => (previous?.id === next?.id && previous?.body === next?.body ? previous : next))
   ).current;
-  const [reveal, setReveal] = useState<{ id: string; at: number }>();
-  // To one entry of the memory panel: a suggestion that waits, or what a reply says it kept (MOMO-US-115).
-  const openMemory = useCallback(
-    (id: string) => {
+  const [reveal, setReveal] = useState<{ id?: string; at: number }>();
+  // To the memory panel, or to one part of it.
+  const openPanel = useCallback(
+    (id?: string) => {
       if (pet) openChatPage();
       setMenuOpen(false);
       setGuide(false);
@@ -1308,6 +1321,8 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
     },
     [pet]
   );
+  // A suggestion that waits, or what a reply says it kept (MOMO-US-115).
+  const openMemory = useCallback((id: string) => openPanel(candidateElementId(id)), [openPanel]);
   const sidebar = useRef<HTMLElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const petEntry = useRef<HTMLButtonElement>(null);
@@ -1339,18 +1354,21 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
   useEffect(() => {
     const page = document.documentElement;
     const previous = { title: document.title, lang: page.lang };
-    document.title = `${uiText(language, 'chat')} · Momo`;
-    // A screen reader picks its voice by this, and a browser what to translate.
-    page.lang = language;
     return () => {
       document.title = previous.title;
       page.lang = previous.lang;
     };
-  }, [language]);
-  // The panel is mounted but hidden on narrow screens, so wait for it to open before moving to the suggestion.
+  }, []);
+  // Until somebody is in, each step of getting in names the page itself. A notice to agree to first is such a step too.
+  const outside = account === null;
+  const title = account && !account.agreed ? accessCopy[language].agree.title : uiText(language, 'chat');
   useEffect(() => {
-    // What was kept a moment ago shows once the panel reads its list again, a few seconds at most.
-    if (reveal) return revealCandidate(reveal.id, 240);
+    if (!outside) document.title = `${title} · Momo`;
+    // A screen reader picks its voice by this, and a browser what to translate.
+    document.documentElement.lang = language;
+  }, [language, outside, title]);
+  useEffect(() => {
+    if (reveal) return revealElement(reveal.id);
   }, [reveal]);
   const reloadAccount = useRef(() => {
     stopVoice();
@@ -1397,7 +1415,9 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
   }).current;
   // For the memory panel. They stay the same, so that it is not drawn again with each letter somebody types.
   const closeMemory = useRef(() => {
+    setMenuOpen(false);
     setInspectorOpen(false);
+    setReveal(undefined);
     toggle.current?.focus();
   }).current;
   const forgetSpeaker = useRef((person: string) => {
@@ -1444,10 +1464,19 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
     invalidateHistory(i => i + 1);
     bump(i => i + 1);
   }).current;
+  // A window or a notice over the menu or the panel is not outside it: closing that leads back there.
+  const over = (event: Event) => (event.target as Element).closest?.('[role$="dialog"], [data-slot="toast-region"]');
+  // Only on a phone does the panel cover the chat. Beside it, closing changes nothing.
+  useEffect(() => {
+    if (!inspectorOpen) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.isComposing && !menuOpen && !over(event)) closeMemory();
+    };
+    document.addEventListener('keydown', escape);
+    return () => document.removeEventListener('keydown', escape);
+  }, [inspectorOpen, menuOpen, closeMemory]);
   useEffect(() => {
     if (!menuOpen) return;
-    // A window or a notice over the menu is not outside it: closing that leads back to the menu.
-    const over = (event: Event) => (event.target as Element).closest?.('[role$="dialog"], [data-slot="toast-region"]');
     function closeOutside(event: Event) {
       if (!sidebar.current?.contains(event.target as Node) && !over(event)) setMenuOpen(false);
     }
@@ -1559,6 +1588,13 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
       ));
   const current = thread ? account?.conversations.find(c => c.id === thread) : (kept ?? account?.conversations[0]);
   shown.current = current?.id;
+  // After the login, the notice and the first choices, what was pressed is gone. What comes instead takes the focus.
+  const place = account && `${current ? 'chat' : 'welcome'} ${account.agreed}`;
+  const center = useRef<HTMLElement>(null);
+  const greeting = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (place && pressed() && document.activeElement === document.body) (greeting.current ?? center.current)?.focus();
+  }, [place]);
   useEffect(() => {
     if (!pet) return;
     window.addEventListener('momo-hidden', stopVoice);
@@ -1882,10 +1918,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
                     )}
                     <button
                       className="inspector-toggle"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        setInspectorOpen(value => !value);
-                      }}
+                      onClick={() => (inspectorOpen ? closeMemory() : openPanel())}
                       aria-expanded={inspectorOpen}
                       aria-controls="memory-inspector"
                     >
@@ -1959,9 +1992,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
                 }}
                 deleteData={() => {
                   setProtectionOpen(false);
-                  if (pet) openChatPage();
-                  setMenuOpen(false);
-                  setInspectorOpen(true);
+                  openPanel(deleteAllId);
                 }}
               />
             )}
@@ -1989,7 +2020,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
                 close={() => setRenewingCode(false)}
               />
             )}
-            <section className="chat-center" aria-label={uiText(language, 'chat')}>
+            <section ref={center} className="chat-center" tabIndex={-1} aria-label={uiText(language, 'chat')}>
               {pet && (
                 <div className="pet-bar">
                   <b>{account.agent?.name ?? 'Momo'}</b>
@@ -2017,7 +2048,9 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
               {!current ? (
                 <div className="welcome">
                   <img src={momoCat} alt="" width="52" height="52" />
-                  <h2>{uiText(language, 'welcome', { name: account.agent?.name ?? 'Momo' })}</h2>
+                  <h2 ref={greeting} tabIndex={-1}>
+                    {uiText(language, 'welcome', { name: account.agent?.name ?? 'Momo' })}
+                  </h2>
                   {localChat ? (
                     <>
                       {hasModelStatus && <ModelPicker models={models} language={language} />}
@@ -2123,8 +2156,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
                     label: onboardingText(language, localChat).hint.open,
                     run: () => {
                       setMemoryHint(false);
-                      if (pet) openChatPage();
-                      setInspectorOpen(true);
+                      openPanel();
                     }
                   }}
                   close={{ label: onboardingText(language, localChat).hint.dismiss, run: () => setMemoryHint(false) }}
@@ -2135,6 +2167,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
               <aside
                 id="memory-inspector"
                 className="memory-inspector"
+                tabIndex={-1}
                 data-open={inspectorOpen || undefined}
                 aria-label={uiText(language, 'memoryData')}
               >

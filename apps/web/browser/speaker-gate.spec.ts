@@ -219,12 +219,12 @@ for (const [reason, respond, notice] of [
     await page.evaluate(shorten => {
       // The call site keeps its 5 s limit. Shorten only that timer so the test does not sleep.
       const scope = window as any;
-      const original = AbortSignal.timeout.bind(AbortSignal);
+      const original = window.setTimeout.bind(window);
       scope.timeouts = [] as number[];
-      AbortSignal.timeout = (ms: number) => {
-        if (!new Error().stack?.includes('localSpeakerEmbedding')) return original(ms);
+      scope.setTimeout = (run: () => void, ms: number) => {
+        if (!new Error().stack?.includes('localSpeakerEmbedding')) return original(run, ms);
         scope.timeouts.push(ms);
-        return original(shorten ? 150 : ms);
+        return original(run, shorten ? 150 : ms);
       };
     }, reason === '客户端超时');
     let calls = 0;

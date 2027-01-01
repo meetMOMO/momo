@@ -76,7 +76,7 @@ jobs:
       # Each run empties the folder it writes to, so the two in apps/web get one each.
       - run: >-
           pnpm --dir apps/web exec playwright test -c playwright.server.config.ts --browser="$ENGINE" --retries=2
-          --output=test-results/server server.spec.ts
+          --output=test-results/server server.spec.ts reach.spec.ts
       - if: ${{ !cancelled() }}
         run: pnpm --dir apps/admin exec playwright test --browser="$ENGINE" --retries=2
       - if: ${{ !cancelled() }}

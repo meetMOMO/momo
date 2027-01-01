@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { LoaderCircle, Mic, MicOff, Phone, PhoneOff, X } from 'lucide-react';
-import { chatApi } from './chat-api';
+import { chatApi, limit } from './chat-api';
 import { forBuild, type Wording } from './server-build';
 import type { UiLanguage } from './i18n';
 import type { CaptureProblem } from './voice-detector';
@@ -101,21 +101,33 @@ type Problem =
 type VoiceMode = 'call' | 'record';
 export type StopVoice = (reason?: 'offline') => void;
 export type VoiceSubmit = (spoken: Transcript, recording: Blob, signal: AbortSignal) => Promise<void>;
+// What the server makes of a recording. Out of time reads the same whether the server says so or this page.
+async function hear(path: string, samples: Float32Array, ms: number, page: AbortSignal) {
+  const { signal, end } = limit(ms, page);
+  try {
+    const result = await fetch(`${chatApi}${path}`, {
+      method: 'POST',
+      cache: 'no-store',
+      mode: 'same-origin',
+      redirect: 'error',
+      headers: { 'X-Momo': 'chat', 'Content-Type': 'application/octet-stream' },
+      body: new Float32Array(samples),
+      signal
+    });
+    if (result.status === 504) throw new DOMException('', 'TimeoutError');
+    if (!result.ok) throw new Error();
+    return await result.json();
+  } catch (error) {
+    // Some browsers only say that it was given up, and not why.
+    throw signal.aborted ? signal.reason : error;
+  } finally {
+    end();
+  }
+}
 export async function localSpeakerEmbedding(samples: Float32Array, model: SpeakerModel, signal: AbortSignal) {
   if (!['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname)) throw new Error('Local verification only');
   signal.throwIfAborted();
-  const result = await fetch(`${chatApi}/speaker-embedding`, {
-    method: 'POST',
-    cache: 'no-store',
-    mode: 'same-origin',
-    redirect: 'error',
-    headers: { 'X-Momo': 'chat', 'Content-Type': 'application/octet-stream' },
-    body: new Float32Array(samples),
-    signal: AbortSignal.any([signal, AbortSignal.timeout(5000)])
-  });
-  if (result.status === 504) throw new DOMException('', 'TimeoutError');
-  if (!result.ok) throw new Error();
-  const { embedding, model: used } = await result.json();
+  const { embedding, model: used } = await hear('/speaker-embedding', samples, 5000, signal);
   signal.throwIfAborted();
   if (
     used !== model ||
@@ -131,18 +143,7 @@ export async function localSpeakerEmbedding(samples: Float32Array, model: Speake
 
 async function transcribe(samples: Float32Array, signal: AbortSignal): Promise<Transcript> {
   if (!samples.length) return { text: '' };
-  const result = await fetch(`${chatApi}/transcribe`, {
-    method: 'POST',
-    cache: 'no-store',
-    mode: 'same-origin',
-    redirect: 'error',
-    headers: { 'X-Momo': 'chat', 'Content-Type': 'application/octet-stream' },
-    body: new Float32Array(samples),
-    signal: AbortSignal.any([signal, AbortSignal.timeout(30000)])
-  });
-  if (result.status === 504) throw new DOMException('', 'TimeoutError');
-  if (!result.ok) throw new Error();
-  const { text, mood } = (await result.json()) as Transcript;
+  const { text, mood } = (await hear('/transcribe', samples, 30_000, signal)) as Transcript;
   if (typeof text !== 'string') throw new Error();
   return { text: text.trim(), ...(mood && { mood }) };
 }

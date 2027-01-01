@@ -151,6 +151,8 @@ export async function setup(
   await microphone(page);
   await page.addInitScript(() => {
     const browser = window as any;
+    // Safari before 17.4 does not have it, and nothing here may need it.
+    Reflect.deleteProperty(AbortSignal, 'any');
     browser.EventSource = class extends EventTarget {
       readyState = 1;
       constructor() {

@@ -66,10 +66,10 @@ export const accessCopy: Record<UiLanguage, Copy> = {
       done: '新口令已设好。'
     },
     code: {
-      title: '请保存你的恢复码',
+      title: '请保存你的恢复码，它只显示这一次',
       lines: [
         '忘了口令时，可以用账号名和这个恢复码设新口令。',
-        '它只显示这一次。请抄下来，放在只有你能看到的地方。',
+        '请抄下来，放在只有你能看到的地方。',
         '口令和恢复码都丢了，账号就找不回来了，我们也帮不了你。'
       ],
       label: '恢复码',
@@ -128,10 +128,10 @@ export const accessCopy: Record<UiLanguage, Copy> = {
       done: 'Your new password is set.'
     },
     code: {
-      title: 'Save your recovery code',
+      title: 'Save your recovery code. It is shown only this once',
       lines: [
         'If you forget your password, you can set a new one with your account name and this code.',
-        'It is shown only this once. Write it down and keep it where only you can see it.',
+        'Write it down and keep it where only you can see it.',
         'If you lose both the password and the code, the account cannot be recovered, and we cannot help you.'
       ],
       label: 'Recovery code',

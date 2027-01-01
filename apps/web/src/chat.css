@@ -495,17 +495,39 @@
   border-color: var(--accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 10%, transparent);
 }
-.composer textarea {
-  field-sizing: content;
-  width: 100%;
-  min-width: 0;
+.composer-text {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.composer textarea,
+.composer-text::after {
   min-height: 1.5em;
   max-height: min(20dvh, 9em);
   line-height: 1.5;
   padding-inline: 4px;
+}
+.composer textarea {
+  field-sizing: content;
+  width: 100%;
+  min-width: 0;
   resize: none;
   outline: none;
   overflow-y: auto;
+}
+/* Older browsers do not let the box grow with its text. There a hidden copy behind it gives the height. Measuring it with a
+   script would lay the whole page out twice for each letter. */
+@supports not (field-sizing: content) {
+  .composer-text > textarea,
+  .composer-text::after {
+    grid-area: 1 / 1;
+  }
+  .composer-text::after {
+    content: attr(data-text) ' ';
+    visibility: hidden;
+    overflow: hidden;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+  }
 }
 .composer textarea::placeholder {
   color: var(--muted);
@@ -603,7 +625,8 @@
   .chat-frame[data-guide] .message-area {
     min-height: 40px;
   }
-  .chat-frame[data-guide] .composer textarea {
+  .chat-frame[data-guide] .composer textarea,
+  .chat-frame[data-guide] .composer-text::after {
     max-height: 3em;
   }
 }
@@ -612,7 +635,11 @@
     display: none;
   }
 }
-@media (max-width: 740px) {
+/* On a phone: one column, with the menu and the memory panel over it. A low window gets it too, such as a phone on its side
+   or a laptop's page at 200 percent. With the panels beside or below it, one line of the conversation was left. The heights
+   are where the longest answer with numbers for help, the English one, still fits whole. Up to 930px the memory panel lies
+   below the conversation and takes more of it. */
+@media (max-width: 740px), (max-width: 930px) and (max-height: 720px), (max-width: 1000px) and (max-height: 590px) {
   .chat-page,
   .chat-page:has(.chat-frame) {
     padding-block: 8px;
@@ -1779,7 +1806,7 @@ div.agent-preference {
     border-top: 1px solid var(--line);
   }
 }
-@media (max-width: 740px) {
+@media (max-width: 740px), (max-width: 930px) and (max-height: 720px), (max-width: 1000px) and (max-height: 590px) {
   .chat-frame[data-guide] {
     grid-template-columns: 100%;
     grid-template-rows: auto minmax(230px, 1fr) minmax(0, 46%);
@@ -2211,7 +2238,9 @@ div.agent-preference {
   color: var(--muted);
   font-weight: 400;
 }
-#memory-candidates [data-candidate-state='proposed']:focus {
+/* Where the page led somebody, also with a mouse. */
+#memory-candidates [data-candidate-state='proposed']:focus,
+#delete-all:focus {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
   border-radius: 8px;
@@ -2293,12 +2322,12 @@ div.agent-preference {
     display: flex;
   }
 }
-@media (min-width: 741px) {
+@media (min-width: 1001px), (min-width: 931px) and (min-height: 591px), (min-width: 741px) and (min-height: 721px) {
   .inspector-toggle {
     display: none !important;
   }
 }
-@media (max-width: 740px) {
+@media (max-width: 740px), (max-width: 930px) and (max-height: 720px), (max-width: 1000px) and (max-height: 590px) {
   .chat-page:has(.chat-frame) {
     width: 100%;
     padding-block: 8px;
@@ -2397,6 +2426,19 @@ div.agent-preference {
   .memory-inspector[data-open] {
     visibility: visible;
     transform: translateX(0);
+  }
+  /* It covers the chat here, and a phone has no Escape key. So the way out stays in view however far down somebody is. */
+  .memory-title {
+    position: sticky;
+    z-index: 1;
+    top: 0;
+    margin: -18px -20px 0;
+    padding: 8px 20px;
+    border-bottom: 1px solid var(--line);
+    background: color-mix(in srgb, var(--page) 82%, var(--surface));
+  }
+  .chat-frame > .memory-inspector {
+    scroll-padding-block-start: 56px;
   }
   .memory-title > .inspector-close {
     display: grid;
@@ -2811,7 +2853,7 @@ div.agent-preference {
   flex: none;
   margin: 12px 24px 0;
 }
-@media (max-width: 740px) {
+@media (max-width: 740px), (max-width: 930px) and (max-height: 720px), (max-width: 1000px) and (max-height: 590px) {
   .chat-center > .stopped-notice {
     margin-inline: 12px;
   }
@@ -2834,6 +2876,10 @@ div.agent-preference {
   grid-template-columns: auto minmax(0, 1fr);
   align-items: start;
   gap: 8px;
+}
+/* Where the focus goes when one step replaces another. Nothing can be pressed there. */
+:is(.login-panel h1, .signup-form :is(h1, h2), .welcome h2, .chat-center):focus {
+  outline: none;
 }
 .recovery-code {
   padding: 16px;
@@ -2862,6 +2908,37 @@ div.agent-preference {
 @media (display-mode: standalone) and (hover: none) {
   .chat-center > .thread-body {
     padding-bottom: 26px;
+  }
+}
+/* In a low window everything around the conversation makes room for it. */
+@media (max-width: 1000px) and (max-height: 560px) {
+  .chat-frame > .chat-sidebar {
+    padding-block: 4px;
+  }
+  .sidebar-drawer {
+    max-height: calc(100dvh - 54px);
+  }
+  .chat-center > .thread-body {
+    gap: 6px;
+    padding-block: 6px;
+  }
+  .chat-center .ai-notice {
+    flex-wrap: nowrap;
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .chat-frame .ai-notice button:enabled {
+    flex: none;
+  }
+  .composer {
+    gap: 2px;
+    padding-block: 6px 4px;
+  }
+  .chat-center > .phrase-guide {
+    inset-block: 6px 92px;
+  }
+  .chat-frame > .memory-inspector {
+    inset-block-start: 44px;
   }
 }
 /* The music that plays, above the message box (MOMO-US-702). */

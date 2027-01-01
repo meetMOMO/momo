@@ -60,16 +60,17 @@ export async function changePassword(lost: Set<string>, next: string, current?: 
     }
   throw refused;
 }
-// Ends after `ms`, or with the page. By hand, because `AbortSignal.any` is missing in browsers this page still has to open
-// in, such as Safari before 17.4.
+// Ends after `ms`, or with the page, and its reason says which. By hand, because `AbortSignal.any` is missing in browsers
+// this page still has to open in, such as Safari before 17.4. Whoever asks for one calls `end` when it is done.
 export function limit(ms: number, page?: AbortSignal) {
   const over = new AbortController();
   const { signal } = over;
-  const end = () => {
+  const stop = (reason?: unknown) => {
     clearTimeout(timer);
-    over.abort();
+    over.abort(reason);
   };
-  const timer = setTimeout(end, ms);
+  const end = () => stop(page?.reason);
+  const timer = setTimeout(() => stop(new DOMException('', 'TimeoutError')), ms);
   page?.addEventListener('abort', end, { signal });
   if (page?.aborted) end();
   return { signal, end };
