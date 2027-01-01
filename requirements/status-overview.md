@@ -25,7 +25,7 @@
 | 故事 | 优先级 | 状态 | 通过 AC | 前置 / 阻塞 | 更新 |
 | --- | --- | --- | --- | --- | --- |
 | [MOMO-US-001 会话归属、去重与断线恢复](stories/conversation/MOMO-US-001-turn-recovery.md) | Critical | In Review | 6/10 | — | 2026-12-31 |
-| [MOMO-US-002 危机分流与审核后交付（机制）](stories/conversation/MOMO-US-002-safe-delivery.md) | Critical | In Review | 0/6 | — | 2026-12-27 |
+| [MOMO-US-002 危机分流与审核后交付（机制）](stories/conversation/MOMO-US-002-safe-delivery.md) | Critical | In Review | 0/6 | — | 2027-01-01 |
 | [MOMO-US-003 跨会话关系状态的衰减与提交一致性](stories/conversation/MOMO-US-003-emotion.md) | High | In Review | 3/3 | MOMO-US-001、MOMO-US-002 | 2026-12-21 |
 | [MOMO-US-004 新会话中能认出同一个角色](stories/conversation/MOMO-US-004-persona.md) | Critical | In Review | 0/4 | MOMO-US-001、MOMO-US-002 | 2026-12-21 |
 | [MOMO-US-005 跟上情绪转折，尊重倾听和建议的选择](stories/conversation/MOMO-US-005-attunement.md) | Critical | In Review | 2/10 | MOMO-US-003 | 2026-12-22 |
@@ -33,7 +33,7 @@
 | [MOMO-US-007 换语言仍能接着聊，同一个伙伴继续听](stories/conversation/MOMO-US-007-language.md) | High | Deferred | 1/5 | MOMO-US-002、MOMO-US-005、第一批只用中文。要请说英文的人时恢复 | 2026-12-27 |
 | [MOMO-US-008 在聊天中切换本机与 OpenAI 模型](stories/conversation/MOMO-US-008-model-switch.md) | High | Deferred | 2/5 | MOMO-US-001、只在开发机的聊天页上用，第一批用不到。要让试聊的人自己选模型时恢复 | 2026-12-27 |
 | [MOMO-US-010 换个会话再问，Momo 还记得自己喜欢什么](stories/conversation/MOMO-US-010-companion-preferences.md) | Critical | In Review | 2/10 | MOMO-US-002、MOMO-US-004、MOMO-US-102、MOMO-US-103 | 2026-12-27 |
-| [MOMO-US-011 危机识别的留出验收、人工复核与值班就绪](stories/conversation/MOMO-US-011-safety-readiness.md) | Critical | In Review | 0/5 | MOMO-US-002 | 2026-12-22 |
+| [MOMO-US-011 危机识别的留出验收、人工复核与值班就绪](stories/conversation/MOMO-US-011-safety-readiness.md) | Critical | In Review | 0/5 | MOMO-US-002 | 2027-01-01 |
 | [MOMO-US-013 知道对面是 AI，聊久了有提醒，有问题能投诉](stories/conversation/MOMO-US-013-user-protection.md) | Critical | In Progress | 0/6 | MOMO-US-002 | 2026-12-31 |
 | [MOMO-US-014 登录过期、改口令或忘了口令时，对话和记忆还在，且只有我能看](stories/conversation/MOMO-US-014-account-lifecycle.md) | High | In Review | 0/5 | MOMO-US-001 | 2026-12-25 |
 | [MOMO-US-015 说「不聊了」就停下，不被挽留](stories/conversation/MOMO-US-015-leave-freely.md) | High | In Review | 0/6 | MOMO-US-013 | 2026-12-25 |
