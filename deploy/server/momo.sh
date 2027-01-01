@@ -113,6 +113,32 @@ images() {
   done
 }
 
+# The files beside this script belong to the image: a new setting reaches a program only through compose.yaml. The image says
+# which ones it was built with, a line for each as `sha256sum` writes it. Names those that are others here.
+other_files() {
+  local digest name
+  while read -r digest name; do
+    [ "$(sha256sum "$name" 2>/dev/null | cut -d ' ' -f 1)" = "$digest" ] || printf ' %s' "$name"
+  done <<<"$1"
+}
+files() {
+  local known other text
+  known=$(docker image inspect --format '{{index .Config.Labels "momo.files"}}' "momo-server:$1" 2>/dev/null) || known=''
+  [[ $known =~ ^[0-9a-f]{64} ]] || {
+    say "注意：$1 的镜像没有记下要配哪一份部署文件，所以没有核对。"
+    return
+  }
+  other=$(other_files "$known")
+  [ -n "$other" ] || return 0
+  # A draft is named after the commit it was made from.
+  text="服务器上的部署文件和 $1 要的不是同一份，新的设置可能到不了程序。不一样的有：${other# }
+在开发机的仓库目录里运行下面这条，再部署一次。服务器上的 .env、state 和备份不会动：
+git archive ${1%%-draft-*}:deploy/server | ssh <服务器> 'tar -xf - -C $(printf %q "$PWD")'"
+  # After a rollback the files are newer than what runs, and new settings still have to get in.
+  [ "$(saved current)" = "$1" ] || fail "没有部署，程序没有变。$text"
+  say "注意：$text"
+}
+
 # Before the first start: is there room beside whatever else runs here? Linux only, which is where it matters.
 room() {
   local port left need
@@ -507,6 +533,7 @@ deploy() {
   local next=$1 now count full
   [[ $next =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] || fail '版本名只能用字母、数字、点、下划线和短横线。'
   images "$next"
+  files "$next"
   now=$(saved current)
   say '检查设置…'
   check "$next"

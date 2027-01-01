@@ -1,10 +1,23 @@
 import assert from 'node:assert/strict';
 import { execFile, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fakeGroup } from './fake-group.mjs';
+import { fileDigests, sendFiles } from './server-files.mjs';
 import { daysAgo, opened, sealed, server } from './server-stand-in.mjs';
 import { root } from './workspace.mjs';
 
@@ -154,6 +167,7 @@ fits() { [ "$(grep "$1" .env)" = "$(grep "$1" database)" ]; }
 case "$MOMO_VERSION $*" in *"$(cat broken)"*) echo 'what Docker says' >&2; exit 1 ;; esac
 case "$*" in
   'info --format '*) echo '${it.place}/far' ;;
+  'image inspect --format '*) cat label 2>/dev/null || echo ;;
   'image inspect '*) grep -qx "$3" images ;;
   'image rm '*)
     shift 2
@@ -231,6 +245,57 @@ test('402.4 · 部署成功以后，只留现在的和上一个版本的镜像�
   assert.equal(run('deploy', 'v1').status, 0);
   assert.deepEqual(versions(), kept);
   assert.ok(!lines('asked').some(line => /image rm.* -f|prune/.test(line)));
+});
+
+test('402 · 部署文件和镜像要的不是同一份就不部署，写明是哪几个、怎么再传；正在运行的版本只提醒，镜像里没有记的也只提醒', t => {
+  const { place, run, write, lines, saved } = deployed(t);
+  const digests = () =>
+    spawnSync('sha256sum', ['momo.sh', 'backup.sh', 'renew.sh', 'roles.sql'], { cwd: place, encoding: 'utf8' }).stdout;
+  const label = digests();
+  writeFileSync(join(place, 'label'), label);
+  const same = run('deploy', 'v2');
+  assert.equal(same.status, 0, same.output);
+  assert.doesNotMatch(same.output, /部署文件/);
+
+  appendFileSync(join(place, 'renew.sh'), '# of another version\n');
+  rmSync(join(place, 'roles.sql'));
+  write('asked');
+  const other = run('deploy', 'v3');
+  assert.equal(other.status, 1);
+  assert.match(other.stderr, /^没有部署，程序没有变。服务器上的部署文件和 v3 要的不是同一份/);
+  assert.match(other.stderr, /不一样的有：renew\.sh roles\.sql\n/);
+  assert.ok(
+    other.stderr.includes(`\ngit archive v3:deploy/server | ssh <服务器> 'tar -xf - -C ${realpathSync(place)}'\n`)
+  );
+  assert.ok(!lines('asked').some(line => / compose /.test(line)), lines('asked').join('\n'));
+  assert.equal(saved('current'), 'v2');
+
+  // What runs brings nothing new, and it is how a changed .env gets in after a rollback.
+  write('roles.sql');
+  const again = run('deploy', 'v2');
+  assert.equal(again.status, 0, again.output);
+  assert.match(again.stdout, /注意：服务器上的部署文件和 v2 要的不是同一份[^\n]*不一样的有：renew\.sh\n/);
+
+  // Built before the label, or by hand.
+  rmSync(join(place, 'label'));
+  const unknown = run('deploy', 'v3');
+  assert.equal(unknown.status, 0, unknown.output);
+  assert.match(unknown.stdout, /注意：v3 的镜像没有记下要配哪一份部署文件，所以没有核对。\n/);
+});
+
+test('402 · 镜像里记的是提交过的那一份部署文件，和清单里那条命令传过去的一样', t => {
+  const place = mkdtempSync(join(tmpdir(), 'momo-files-'));
+  t.after(() => rmSync(place, { recursive: true, force: true }));
+  const archive = spawnSync('git', ['archive', 'HEAD:deploy/server'], { cwd: root, maxBuffer: 1 << 26 });
+  assert.equal(spawnSync('tar', ['-xf', '-', '-C', place], { input: archive.stdout }).status, 0);
+  const { status, stdout } = spawnSync('sha256sum', ['-c', '-'], {
+    cwd: place,
+    input: `${fileDigests()}\n`,
+    encoding: 'utf8'
+  });
+  assert.equal(status, 0, stdout);
+  assert.equal(stdout.trim().split('\n').length, readdirSync(place).length);
+  assert.ok(readFileSync(join(root, 'docs/first-invitations.md'), 'utf8').includes(`\n${sendFiles()}\n`));
 });
 
 test('402.5 · 磁盘剩得太少时不部署新版本，说明怎么清，程序、数据库和备份都不动；正在运行的版本照样能再部署', t => {

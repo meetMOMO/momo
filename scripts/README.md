@@ -209,7 +209,16 @@ pnpm server:image     # 按提交号构建两个镜像，存成 dist/momo-server
 
 构建时会先打 [Mac 版桌宠](../docs/desktop-pet.md#发布安装包)的安装包，放进网页镜像，服务器上从宠物页下载。这一步要在 Mac 上做，装好 Rust 和 Xcode 命令行工具，再运行一次 `rustup target add aarch64-apple-darwin x86_64-apple-darwin`。没有这些条件时加 `--no-desktop`，这个版本就不提供下载。
 
-**2. 传到服务器。** 第一次把 [`deploy/server`](../deploy/server/compose.yaml) 整个目录传过去，之后只传镜像文件。这个目录有改动的版本要连目录一起再传一次，服务器上的 `.env`、`state`、`backups`、`samples`、`duty` 和 `evidence` 保留。`momo.sh`、`backup.sh` 和 `renew.sh` 要一起换。**加上管理后台的这一版就是**，传完先运行 `./momo.sh secrets` 补上两个新的密钥，再部署。开发机上的 `deploy/server/.env` 是本机试跑用的，不要直接拿去用。
+**2. 传到服务器。** 每次都把 [`deploy/server`](../deploy/server/compose.yaml) 和镜像文件一起传过去，命令在 `server:image` 最后打印出来：
+
+```bash
+git archive HEAD:deploy/server | ssh <服务器> 'mkdir -p momo && tar -xf - -C momo'
+scp dist/momo-server-<版本>.tar.gz <服务器>:momo/
+```
+
+第一条可以重复运行，只换仓库里有的文件，服务器上的 `.env`、`state`、`backups`、`samples`、`duty` 和 `evidence` 保留，开发机上试跑用的 `.env` 也不会传过去。**只传镜像的话，新的设置到不了程序，新的命令也不存在。** 镜像里记着要配哪一份文件，不一样时 `deploy` 会停下，写明是哪几个。正在运行的版本再部署一次只提醒。2027-01-01 以前打的镜像没有记，只说没有核对。
+
+从加上管理后台以前的版本升级时，传完先运行 `./momo.sh secrets` 补上两个新的密钥，再部署。
 
 旧版本没有记下通过过上线检查。只通过过 `launch-check`、没打开过邀请注册的服务器，升级后运行一次 `touch state/public`，以后恢复时就不能用 `reopen debug` 跳过检查。打开过邀请注册的不用管，命令会从数据库里看出来。
 
