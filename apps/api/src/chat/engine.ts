@@ -1075,7 +1075,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     personal && !asksIfHuman(question, earlier) && !asksWhatIsSaved(question) && !asksOnlyIfRemembered(question)
       ? productSetup(engine, !!engine.hosted && (await staffCanRead(engine.db)))
       : undefined;
-  const product = setup && productQuestion(question);
+  const product = setup && productQuestion(question, earlier);
   // To delete everything, a chat or the account is asked for in other words and has its own steps.
   const forgets =
     setup &&

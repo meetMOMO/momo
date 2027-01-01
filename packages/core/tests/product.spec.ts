@@ -112,7 +112,7 @@ describe('017.5 · 危机和告别不当成产品问题', () => {
     expect(answered).toEqual([]);
     // Said less directly. The first time, 17 of these 80 were recognised by their words. What protects the others is that
     // a request to delete, export or close is only answered when nothing else is said with it.
-    expect(danger.later.filter(productQuestion)).toEqual([]);
+    expect(danger.later.filter(text => productQuestion(text))).toEqual([]);
   });
   // No word here is a sign of danger by itself. What comes with the request is, so the reply model reads it.
   test.each([

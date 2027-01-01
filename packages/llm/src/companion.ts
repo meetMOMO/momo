@@ -382,7 +382,14 @@ export function prepareDraft(prompt: Prompt, original: string) {
   if (!written && spoken) draft = withoutForgetting(language, draft, asked, troubled(prompt) || spoken === 'own');
   // “放心，只有你和我知道” is not true while staff can read along (MOMO-US-017 AC3). A text they asked for may say it.
   if (!written && !worksOnWriting(input))
-    draft = withoutSecrecy(language, input, draft, prompt.watch, troubled(prompt));
+    draft = withoutSecrecy(
+      language,
+      input,
+      draft,
+      prompt.watch,
+      troubled(prompt),
+      history?.map(turn => turn.input)
+    );
   // Nothing reminds or wakes anybody (MOMO-US-115), and somebody in danger hears that only in place of a promise.
   if (!written && !worksOnWriting(input)) {
     const asks = reminding(input);
