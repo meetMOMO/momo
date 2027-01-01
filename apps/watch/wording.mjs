@@ -70,7 +70,8 @@ export function watchWording() {
         loginFromPhone: loginFromPhone.replace('{settings}', phone.settings),
         // The line that is always there, by whether staff can read along. Until the server has said so, the first one.
         notice: { unknown: protection.notice, staff: watchNotice(language, true), cases: watchNotice(language, false) },
-        failures: { ...phone.failures, device },
+        // There is no notice to agree to on the watch.
+        failures: { ...phone.failures, device, notice_needed: words.agree },
         outdated: phone.outdated,
         expired: onServer(accountWording)[language].expired,
         receivers: { title, reply: reply('{service}'), speech: speech('{service}'), more },

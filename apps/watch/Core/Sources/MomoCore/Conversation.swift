@@ -28,13 +28,18 @@ public final class Conversation {
   public private(set) var sending = false
   public private(set) var online = true
   public private(set) var removed = false
-  public private(set) var problem: Failure?
+  /// Why the last message was not taken. Kept until the text changes, goes out again or turns out to have arrived.
+  private var refused: Failure?
+  /// Why the last look at the conversation failed. The next one that works ends it.
+  private var missed: Failure?
+  public var problem: Failure? { refused ?? missed }
   /// It went out before and nobody knows whether it arrived.
   public var unsure: Bool { draft.retry != nil }
   public var text: String {
     get { draft.text }
     set {
       guard !sending, newValue != draft.text else { return }
+      refused = nil
       keep { [dataVersion] in
         $0.text = newValue
         $0.dataVersion = dataVersion ?? $0.dataVersion
@@ -63,7 +68,7 @@ public final class Conversation {
 
   private func keep(_ change: (inout Draft) -> Void) {
     change(&draft)
-    if draft.text.isEmpty { draft.retry = nil }
+    if draft.text.isEmpty { (draft.retry, refused) = (nil, nil) }
     try? vault.save(Draft.name, draft.text.isEmpty ? nil : draft)
   }
 
@@ -101,7 +106,9 @@ public final class Conversation {
     pending = page.pending
     dataVersion = page.dataVersion
     online = true
-    problem = nil
+    missed = nil
+    // That one is over as soon as anything gets through.
+    if refused?.code == Failure.offline.code { refused = nil }
     settleDraft(page)
     if page.more { again = true }
   }
@@ -120,14 +127,14 @@ public final class Conversation {
     }
     if draft.dataVersion != page.dataVersion { keep { $0.dataVersion = page.dataVersion } }
   }
-  private func failed(_ error: any Error) {
+  private func failed(_ error: any Error, sending: Bool = false) {
     guard let failure = Failure.told(error) else { return }
     switch failure.code {
     case "not_found":
       (replies, arrived, pending, removed) = ([], [], [], true)
       keep { $0.text = "" }
     case "offline": online = false
-    default: problem = failure
+    default: if sending { refused = failure } else { missed = failure }
     }
   }
 
@@ -139,19 +146,19 @@ public final class Conversation {
       ?? Draft.Message(client_message_id: UUID().uuidString.lowercased(), input: draft.text)
     keep { $0.retry = message }
     sending = true
-    problem = nil
+    (refused, missed) = (nil, nil)
     defer { sending = false }
     do {
       try await client.data("POST", "/conversations/\(id)/turns", message)
       keep { $0.text = "" }
       await read()
     } catch {
-      failed(error)
+      failed(error, sending: true)
       // Nobody knows whether it arrived. The history does.
       guard let failure = Failure.told(error), !removed else { return }
       guard failure.retry else { return keep { $0.retry = nil } }
       await read()
-      if !draft.text.isEmpty { problem = failure }
+      if !draft.text.isEmpty { refused = failure }
     }
   }
   public func cancel(_ turn: Pending) async {
@@ -175,8 +182,7 @@ public final class Conversation {
     while !Task.isCancelled, !removed {
       await read()
       asked = pending.contains(where: \.working) ? asked + 1 : 0
-      let missed = !online || problem != nil
-      let seconds = missed ? 3 : asked == 0 ? 15 : asked < 15 ? 1 : 3
+      let seconds = !online || missed != nil ? 3 : asked == 0 ? 15 : asked < 15 ? 1 : 3
       for _ in 0..<seconds {
         do { try await Task.sleep(for: .seconds(1)) } catch { return }
         // Something was sent meanwhile.

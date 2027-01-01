@@ -24,6 +24,8 @@ public struct Account: Decodable, Equatable, Sendable {
   public let agent: Agent?
   public let onboarding: String
   public let conversations: [Place]
+  /// Whether a new message would be taken. Before that there is something to read or to choose first.
+  public var ready: Bool { onboarding != "pending" && agreed != false }
 }
 public struct Notice: Decodable, Sendable { public let staff: Bool }
 public struct Created: Decodable, Sendable { public let id: String }

@@ -85,6 +85,92 @@ private let origin = URL(string: "https://momo.example.com")!
     #expect(await server.turns.map(\.input) == ["你好", "你好"])
   }
 
+  @Test func `消息没被收下的原因一直写着，每次读取都不会抹掉；改了字、重发或其实已经送到才收起`() async throws {
+    let (server, box, session) = try await signedIn()
+    let chat = chat(session, box)
+    await chat.read()
+    let notice = Failure("notice_needed", retry: false)
+    func refuse() async {
+      await server.refuse(403, #"{"error":"notice_needed","retry":false}"#)
+      await chat.send()
+      await chat.read()
+      await chat.read()
+      #expect((chat.text, chat.problem) == ("你好", notice))
+    }
+    chat.text = "你好"
+    await refuse()
+    // A read that fails has a reason of its own, and goes with the next one that works.
+    await server.refuse(503, #"{"error":"busy","retry":true}"#)
+    await chat.read()
+    await chat.read()
+    #expect(chat.problem == notice)
+    chat.text = "你好呀"
+    #expect(chat.problem == nil)
+    await server.refuse(503, #"{"error":"busy","retry":true}"#)
+    await chat.read()
+    #expect(chat.problem == .busy)
+    await chat.read()
+    #expect(chat.problem == nil)
+    chat.text = "你好"
+    await refuse()
+    await chat.send()
+    #expect((chat.text, chat.problem) == ("", nil))
+    // It was said to have failed, and is there all the same.
+    chat.text = "你好"
+    await server.refuse(503, #"{"error":"busy","retry":true}"#)
+    await chat.send()
+    #expect(chat.problem == .busy)
+    let draft: Draft = box.load(Draft.name)!
+    await server.take(draft.retry!.client_message_id, "你好")
+    await chat.read()
+    #expect((chat.text, chat.problem) == ("", nil))
+  }
+
+  @Test func `连不上时的说法在重新连上以后收起，没发出去的字还在`() async throws {
+    let (server, box, session) = try await signedIn()
+    let chat = chat(session, box)
+    await chat.read()
+    await server.set(.off)
+    chat.text = "我快到了"
+    await chat.send()
+    #expect((chat.problem, chat.online) == (.offline, false))
+    await server.set(.on)
+    await chat.read()
+    #expect((chat.problem, chat.online, chat.unsure, chat.text) == (nil, true, true, "我快到了"))
+  }
+
+  @Test func `消息没被收下以后，不会因此多问服务器`() async throws {
+    let (server, box, session) = try await signedIn()
+    let chat = chat(session, box)
+    await chat.read()
+    chat.text = "你好"
+    await server.refuse(403, #"{"error":"notice_needed","retry":false}"#)
+    await chat.send()
+    let before = await server.count("GET /conversations/c/turns")
+    let following = Task { await chat.follow() }
+    // After a failed look it asks again in three seconds, otherwise in fifteen.
+    try await Task.sleep(for: .seconds(4))
+    following.cancel()
+    #expect(await server.count("GET /conversations/c/turns") == before + 1)
+  }
+
+  @Test func `说明更新了还没同意，或者还没看过首次说明，就不自己打开会话；去哪里同意，手表有自己的说法`() throws {
+    func account(_ rest: String) throws -> Account {
+      try JSONDecoder().decode(Account.self, from: Data(#"{"user":"local:xiaoyu","conversations":[],\#(rest)}"#.utf8))
+    }
+    #expect(try !account(#""onboarding":"done","agreed":false"#).ready)
+    #expect(try !account(#""onboarding":"pending","agreed":true"#).ready)
+    #expect(try account(#""onboarding":"done","agreed":true"#).ready)
+    // An older server does not say.
+    #expect(try account(#""onboarding":"done""#).ready)
+    for (language, places) in [("zh-CN", ["手机", "网页"]), ("en", ["phone", "web page"])] {
+      let words = Wording.load(language)
+      let said = words.failed(Failure("notice_needed", retry: false))
+      #expect(said == words.agree)
+      for place in places { #expect(said.contains(place)) }
+    }
+  }
+
   @Test func `别处删了内容，手表上的马上清掉；没发出去的字不会漏给别的会话和别的账号`() async throws {
     let (server, box, session) = try await signedIn()
     let chat = chat(session, box)

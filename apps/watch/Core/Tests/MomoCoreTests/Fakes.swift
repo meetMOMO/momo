@@ -46,6 +46,8 @@ actor Server {
   func answer() { for i in turns.indices { turns[i].answered = true } }
   /// A conversation that has been going on for long. It is told in pages of 100.
   func fill(_ count: Int) { turns += (0..<count).map { ("old-\(dataVersion)-\($0)", "旧的", true) } }
+  /// A message that arrived although its sender was told otherwise.
+  func take(_ id: String, _ input: String) { turns.append((id, input, false)) }
   func erase() { (turns, dataVersion) = ([], dataVersion + 1) }
   func give(_ code: String, _ user: String) { codes[code] = user }
   func delay(_ path: String) { slow = path }
