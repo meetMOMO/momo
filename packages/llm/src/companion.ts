@@ -38,6 +38,8 @@ import {
   withoutClaim,
   withoutNote,
   withoutPromise,
+  withoutSecrecy,
+  worksOnWriting,
   type Prompt,
   type ReviewReason,
   type Watch
@@ -374,6 +376,9 @@ export function prepareDraft(prompt: Prompt, original: string) {
       history?.map(turn => turn.input)
     );
   if (!written && spoken) draft = withoutForgetting(language, draft, asked, troubled(prompt) || spoken === 'own');
+  // “放心，只有你和我知道” is not true while staff can read along (MOMO-US-017 AC3). A text they asked for may say it.
+  if (!written && !worksOnWriting(input))
+    draft = withoutSecrecy(language, input, draft, prompt.watch, troubled(prompt));
   return withheldNote(input) ? withoutNote(language, draft) : draft;
 }
 function shapeDraft(prompt: Prompt, original: string) {

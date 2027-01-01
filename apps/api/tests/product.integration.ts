@@ -63,9 +63,10 @@ test('017.1 017.7 · 问产品时不调用模型，也不替用户做任何事',
   assert.match(erase.text, /不能替你做/);
   assert.ok(erase.text.endsWith(answers.erase_all));
   assert.equal((await say('你们公司有多少人')).text, answers.unknown);
+  assert.equal((await say('你不会告诉别人吧')).text, answers.readers);
   assert.equal(prompts.length, asked);
   // Nothing was deleted, exported or signed out: the messages are there and the account still works.
-  assert.equal(await count('turns'), before + 3);
+  assert.equal(await count('turns'), before + 4);
   assert.equal(await count('exports'), 0);
   assert.equal((await say('我今天去爬山了')).text, '今天的风很舒服。');
 });
