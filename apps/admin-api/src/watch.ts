@@ -51,6 +51,7 @@ export const spaceLeft = (folders: string[]) => async () => {
 export type FaultRow = Record<'item' | 'says' | 'since', string> &
   Record<'cleared_at' | 'told_at' | 'failed_at', string | null> & { calm_ms: number };
 const codeOf = (error: unknown) => errorCode((error as Error)?.cause ?? error);
+const ids = (filed: Filed[]) => filed.map(({ id }) => id);
 const ms = (at: string | null) => (at === null ? null : Date.parse(at));
 const read = ({ item, says, since, cleared_at, calm_ms, told_at, failed_at }: FaultRow): Fault => ({
   item,
@@ -110,6 +111,8 @@ export function watcher({ db, key, send, origin, programs, evidence, space, time
   let known: Fault[] = [];
   let kept = true;
   let fresh = true;
+  // Complaints the group was told of, while the database does not know it yet. Without this they would be sent again.
+  let arrived: string[] = [];
 
   // A database that is frozen takes the question and never answers.
   function inTime<T>(work: (signal: AbortSignal) => Promise<T>) {
@@ -146,24 +149,19 @@ export function watcher({ db, key, send, origin, programs, evidence, space, time
 
   // Written down before it is sent, like a fault. If it did not arrive, it is sent again later.
   async function tellComplaints(now: number) {
-    const noteAll = (on: Pick<Database, 'execute'>, rows: Filed[], arrived: boolean) =>
-      call(
-        on,
-        'note_complaints',
-        key,
-        rows.map(({ id }) => id),
-        arrived,
-        iso(now)
-      );
+    const noteAll = (on: Pick<Database, 'execute'>, ids: string[], told: boolean) =>
+      call(on, 'note_complaints', key, ids, told, iso(now));
     const { filed, fresh } = await inTime(signal =>
       db.transaction(async tx => {
+        if (arrived.length) await noteAll(tx, arrived, true);
         const filed = await call<Filed[]>(tx, 'complaint_state', key);
         const fresh = untold(filed, now);
-        if (fresh.length) await noteAll(tx, fresh, false);
+        if (fresh.length) await noteAll(tx, ids(fresh), false);
         signal.throwIfAborted();
         return { filed, fresh };
       })
     );
+    arrived = [];
     if (!fresh.length) return;
     try {
       await send(filedText(fresh, filed.length, origin), AbortSignal.timeout(timeoutMs));
@@ -171,7 +169,9 @@ export function watcher({ db, key, send, origin, programs, evidence, space, time
       logger.warn('complaint_notice_not_delivered', { new: fresh.length });
       return;
     }
-    await inTime(() => noteAll(db, fresh, true));
+    arrived = ids(fresh);
+    await inTime(() => noteAll(db, arrived, true));
+    arrived = [];
   }
 
   return async (now = Date.now()) => {
@@ -217,7 +217,7 @@ export function watcher({ db, key, send, origin, programs, evidence, space, time
       return answered(next, news, false, now);
     });
     if (up && !paused)
-      await tellComplaints(now).catch(error => logger.warn('complaints_not_told', { error: codeOf(error) }));
+      await tellComplaints(now).catch(error => logger.warn('complaints_not_kept', { error: codeOf(error) }));
     if (!news.length) return;
     try {
       await send(faultText(news, origin), AbortSignal.timeout(timeoutMs));

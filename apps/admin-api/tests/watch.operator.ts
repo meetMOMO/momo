@@ -1015,6 +1015,73 @@ test('505.6 · 通知以前撤回了或者已经答复的不发；暂停时不�
   assert.match(texts()[0]!, /\n新收到：申诉 1 条\n/);
 });
 
+test('505.6 · 一个人反复申诉又撤回，一小时最多一条；换一个人照常几分钟内通知', async t => {
+  const { user, texts, until } = await lab(t);
+  const [someone, other] = [await user(), await user()];
+  const appeal = async ({ page }: typeof someone) => {
+    const { client } = await say(page, '这句得到的是安全提示');
+    const reply = await wait(
+      async () =>
+        (
+          await rows(sql`update turns set kind='safe' where client_message_id=${client} and state='committed'
+            returning reply_id`)
+        )[0]?.reply_id
+    );
+    return {
+      make: () => page(`/replies/${reply}/feedback`, { method: 'PUT', body: { category: 'inappropriate' } }),
+      withdraw: () => page(`/replies/${reply}/feedback`, { method: 'DELETE' })
+    };
+  };
+  const again = await appeal(someone);
+  for (let minute = 0; minute < 56; minute += 4) {
+    assert.equal((await again.make()).status, 200);
+    await until(minute + 3.5, minute);
+    await again.withdraw();
+  }
+  assert.equal(texts().length, 1);
+  await (await appeal(other)).make();
+  await again.make();
+  await until(60, 56);
+  assert.equal(texts().length, 2);
+  // Still there when the hour is over, so it is told then.
+  await until(70, 60.5);
+  assert.equal(texts().length, 3);
+  assert.match(texts()[2]!, /\n新收到：申诉 1 条\n/);
+  // Who it was is forgotten with the appeal.
+  await again.withdraw();
+  await rows(sql`update admin.complaint_notices set told_at=now()-interval '61 minutes'`);
+  await until(70.5, 70.5);
+  assert.deepEqual(await rows(sql`select 1 from admin.complaint_notices where appellant=${someone.id}`), []);
+});
+
+test('505.6 · 群里收到了，数据库却没有记下来：不会再发一遍', async t => {
+  const { user, texts, lines, watch, addresses, consoles, at } = await lab(t);
+  const someone = await user();
+  await file(someone.page, 'complaint', '只有一条');
+  let release = async () => {};
+  const send = async (text: string, signal: AbortSignal) => {
+    await watch.send(text, signal);
+    if (texts().length > 1) return;
+    const [held, taken] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    const done = operator.transaction(async tx => {
+      await tx.execute(sql`lock table admin.complaint_notices in access exclusive mode`);
+      taken.resolve();
+      await held.promise;
+    });
+    release = async () => {
+      held.resolve();
+      await done;
+    };
+    await taken.promise;
+  };
+  const round = watcher({ db: consoles[0]!, programs: addresses, ...watch, send });
+  await round(at(4));
+  await release();
+  assert.ok(lines.some(line => line.includes('complaints_not_kept')));
+  for (let minute = 4.5; minute < 15; minute += 0.5) await round(at(minute));
+  assert.equal(texts().length, 1);
+});
+
 test('412.6 · 群地址失效或超时，状态页写明没有送到；好了以后补发一次', async t => {
   const { group: robot, programs, signIn, texts, until, clean } = await lab(t);
   const duty = await signIn('duty');

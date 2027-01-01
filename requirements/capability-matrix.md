@@ -499,7 +499,7 @@
 | [MOMO-US-412 AC#6](stories/server/MOMO-US-412-fault-alerts.md#验收标准) | 状态页写明通知没有送到。地址恢复后补发一次，不刷屏 | ✅ |
 | [MOMO-US-412 AC#7](stories/server/MOMO-US-412-fault-alerts.md#验收标准) | 10 分钟内（暂定）值班群收到通知 | ⚠️ |
 | [MOMO-US-412 AC#8](stories/server/MOMO-US-412-fault-alerts.md#验收标准) | 这段时间不发，到时间自动恢复，不用人记得打开 | ⚠️ |
-| [MOMO-US-412 AC#9](stories/server/MOMO-US-412-fault-alerts.md#验收标准) | 等满 3 分钟后值班群收到一条，写明几条在等、最久的等了多久，没有账号名和聊天内容，状态页有同样的数字。试满三次后用户看到没能回复的说明，后面那条照常回答，群里收到恢复。求助的消息不会变成这句说明 | ⚠️（须签字） |
+| [MOMO-US-412 AC#9](stories/server/MOMO-US-412-fault-alerts.md#验收标准) | 等满 3 分钟后值班群收到一条，写明几条在等、最久的等了多久，没有账号名和聊天内容，状态页有同样的数字。试满三次后用户看到没能回复的说明，后面那条照常回答，群里收到恢复。付费的模型答过以后才出错的，第二次就结束，群里同样收到。求助的消息不会变成这句说明 | ⚠️（须签字） |
 | [MOMO-US-412 AC#10](stories/server/MOMO-US-412-fault-alerts.md#验收标准) | 收到通知，写明还剩几 GB、先删什么。腾出以后收到恢复 | ⚠️ |
 | [MOMO-US-413 AC#1](stories/server/MOMO-US-413-secret-care.md#验收标准) | 检查失败，写明哪个文件哪一行，日志里不显示密钥本身 | ⚠️（须签字） |
 | [MOMO-US-413 AC#2](stories/server/MOMO-US-413-secret-care.md#验收标准) | 通过。放行的每一处都写了原因，新加的示例要么用明显的假值，要么也写原因 | ⚠️ |
@@ -549,7 +549,7 @@
 | [MOMO-US-505 AC#3](stories/admin/MOMO-US-505-complaints.md#验收标准) | 都被拒绝，原来的答复不变。成功的回复在操作记录里有操作人和时间 | ⚠️（须签字） |
 | [MOMO-US-505 AC#4](stories/admin/MOMO-US-505-complaints.md#验收标准) | 导出里带答复。删除后说明和答复都清空，只留编号和时间。恢复后仍是清空的 | ⚠️（须签字） |
 | [MOMO-US-505 AC#5](stories/admin/MOMO-US-505-complaints.md#验收标准) | 提交失败并说明已撤回。队列里不再有它，也不会重新生成记录 | ⚠️（须签字） |
-| [MOMO-US-505 AC#6](stories/admin/MOMO-US-505-complaints.md#验收标准) | 5 分钟内（暂定）值班群收到一条，写明各有几条、一共几条在等、最早的答复期限和后台链接，没有账号名和内容。以后不重复说，撤回的不说。离期限不到 1 天时照旧提醒 | ⚠️（须签字） |
+| [MOMO-US-505 AC#6](stories/admin/MOMO-US-505-complaints.md#验收标准) | 5 分钟内（暂定）值班群收到一条，写明各有几条、一共几条在等、最早的答复期限和后台链接，没有账号名和内容。以后不重复说，撤回的不说。同一个人反复申诉又撤回，一小时最多说一次。离期限不到 1 天时照旧提醒 | ⚠️（须签字） |
 | [MOMO-US-506 AC#1](stories/admin/MOMO-US-506-service-status.md#验收标准) | 看到排队、失败、等回复的消息、检查超时、意图故障和耗时数字，以及现有告警。没有账号名和聊天内容。取数失败时写明取不到，不显示成正常 | ⚠️（须签字） |
 | [MOMO-US-506 AC#2](stories/admin/MOMO-US-506-service-status.md#验收标准) | 失败任务回到排队，并进操作记录。备份任务没有重跑按钮，直接请求也被拒绝 | ⚠️（须签字） |
 | [MOMO-US-506 AC#3](stories/admin/MOMO-US-506-service-status.md#验收标准) | 对应通道立即停止。确认框写明后果：停回复时，用户照常登录、导出、删除和投诉。停全部功能时，连这些也用不了。停朗读时，打字和说话照常 | ⚠️（须签字） |

@@ -11,6 +11,7 @@ const row = (id: string, came: number, more: Partial<Filed> = {}): Filed => ({
   due_at: iso(came + 7 * 1440),
   told_at: null,
   failed_at: null,
+  heard_at: null,
   ...more
 });
 const ids = (filed: Filed[], minute: number) => untold(filed, at(minute)).map(({ id }) => id);
@@ -25,6 +26,13 @@ test('505.6 · 第一条等满 3 分钟才发，这段时间来的几条合成�
   // One that comes later has its own three minutes.
   expect(ids([...told, row('c', 4)], 6.5)).toEqual([]);
   expect(ids([...told, row('c', 4)], 7)).toEqual(['c']);
+});
+
+test('505.6 · 同一个人撤回以后再对回复申诉，离上次通知满一小时才再说，别人的照常', () => {
+  const again = row('a', 5, { kind: 'appeal', heard_at: iso(3) });
+  expect(ids([again], 62.9)).toEqual([]);
+  expect(ids([again], 63)).toEqual(['a']);
+  expect(ids([again, row('b', 6)], 9)).toEqual(['b']);
 });
 
 test('505.6 · 没有送到的隔 5 分钟再发，后来的跟着一起发', () => {
