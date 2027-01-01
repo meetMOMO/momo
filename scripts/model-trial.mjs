@@ -252,11 +252,19 @@ export async function trialLab(address, { reply, checks, people = 1 }) {
     let cookie = '';
     let conversation;
     async function request(path, method = 'GET', body) {
-      const response = await app.request(path, {
-        method,
-        headers: { cookie, 'X-Momo': 'chat', 'Content-Type': 'application/json' },
-        body: body && JSON.stringify(body)
-      });
+      const send = () =>
+        app.request(path, {
+          method,
+          headers: { cookie, 'X-Momo': 'chat', 'Content-Type': 'application/json' },
+          body: body && JSON.stringify(body)
+        });
+      let response = await send();
+      // A busy computer keeps the database past its two seconds. Nothing was kept then, and no model is asked in here, so
+      // it is only tried again.
+      for (let again = 0; response.status === 503 && again < 5; again++) {
+        await pause(1000);
+        response = await send();
+      }
       assert.ok(response.ok, `${method} /${path.split('/')[1]} ${response.status}`);
       if (path === '/login') cookie = response.headers.get('set-cookie').split(';')[0];
       return response.status === 204 ? undefined : response.json();

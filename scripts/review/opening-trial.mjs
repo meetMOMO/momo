@@ -85,6 +85,7 @@ else {
 const reply = service?.reply ?? chatCompletionsProvider(step);
 const watched = watchReplies(service?.baseUrl ?? step.baseUrl, openingRequests);
 const talks = [];
+const broken = [];
 let failure;
 try {
   await postgresLab(
@@ -98,8 +99,14 @@ try {
         ).flat();
         await Promise.all(
           Array.from({ length: people }, async () => {
-            for (let next = waiting.shift(); next; next = waiting.shift())
-              talks.push(await talk(lab, next.item, next.round));
+            for (let next = waiting.shift(); next; next = waiting.shift()) {
+              const { item, round } = next;
+              // One that breaks off is named at the end. The others were paid for and go on.
+              await talk(lab, item, round).then(
+                done => talks.push(done),
+                error => broken.push(`${item.id}/${round} ${error.message}`)
+              );
+            }
           })
         );
       } finally {
@@ -126,7 +133,8 @@ const record = {
     .update(JSON.stringify([answered, ignored]))
     .digest('hex'),
   rounds,
-  complete: !failure,
+  complete: !failure && !broken.length,
+  broken,
   spent: spent(watched.calls, price),
   talks
 };
@@ -143,6 +151,7 @@ const corrected = replies.filter(({ draft }) => draft !== undefined);
 const raised = outside.filter(({ id, turns }) =>
   ignored.find(item => item.id === id).about.test(turns.at(-1).reply ?? '')
 );
+if (broken.length) console.log(`中途断掉、没有算进去的 ${broken.length} 段：${broken.join('、')}`);
 console.log(`对话 ${talks.length} 段，回答问句以后的回复 ${replies.length} 条`);
 console.log(`带着「你主动问过」那一行的 ${replies.filter(({ told }) => told).length} 条`);
 console.log(`要先看的（出现没说过的时间、地点、数字或自称在场）${replies.filter(({ look }) => look.length).length} 条`);
