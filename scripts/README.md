@@ -231,6 +231,7 @@ docker load -i momo-server-<版本>.tar.gz
 | `rollback`                                    | 换回上一个版本，数据库不动                                                                   |
 | `status`                                      | 版本、程序、迁移、备份和磁盘。没有就绪时退出码不是 0                                         |
 | `alerts pause <分钟 或 off>`                  | 维护以前先暂停故障通知，最多 1440 分钟，到时间自己恢复。`off` 是马上恢复                     |
+| `duty test`                                   | 往值班群发一条测试通知，写明送到了还是哪一种失败。换了群要再发一次                           |
 | `backup`                                      | 马上做一份加密备份，放在 `backups/`                                                          |
 | `backup daily`                                | 做每天的那一次：加密备份，连同删除登记复制到服务器外，清掉过期的                             |
 | `backup auto <时:分 或 off>`                  | 每天到点自动做，删除登记每 5 分钟核对一次                                                    |
@@ -243,7 +244,7 @@ docker load -i momo-server-<版本>.tar.gz
 | `voice <版本>`                                | 下载自己的语音识别模型并启动。只在有显卡的服务器上用                                         |
 | `logs [服务]`                                 | 看日志。日志里没有消息内容                                                                   |
 | `app <ios 或 android> <最低版本>`             | 停用低于这个版本的手机 App，10 秒内生效，后台的操作记录里有原来的和新的版本                  |
-| `signup <open 或 close 或 status>`            | 注册的总开关。邀请制时条件没满足就不打开，并说明是哪一条                                     |
+| `signup <open 或 close 或 status>`            | 注册的总开关。邀请制时条件没满足就不打开，并说明是哪一条，还列出以后恢复时上线检查会拦什么   |
 | `invite <人数> <天数>`、`uninvite <编号>`     | 发一个邀请码，或者作废它。邀请码只显示一次                                                   |
 | `operator add <账号名> <duty、ops 或 admin>`  | 开后台账号。`duty` 是值班员，`ops` 是运维，`admin` 是管理员。口令按提示输入，不显示          |
 | `operator password、enable、disable <账号名>` | 换口令、启用、停用后台账号。`operator list` 列出全部                                         |
@@ -260,7 +261,8 @@ docker load -i momo-server-<版本>.tar.gz
 - **每日备份**要先填 `MOMO_OFFSITE` 和 `MOMO_BACKUP_DAYS`，两项都没有默认值。手动 `ssh` 过去一次核对指纹，再运行 `./momo.sh backup auto 03:30` 和一次 `./momo.sh backup daily`。备份不含试听录音。
 - **口令或密钥泄露了**，照[更换步骤](../docs/rotate-credentials.md)做，用上面的两条 `renew`。半路停了就再运行一次，会接着做完。供应商密钥、Apple 私钥和数据库口令没有命令，[那里也写了怎么换](../docs/rotate-credentials.md#别的密钥)。
 - **存放备份的目录里**，`register.momo` 是删除登记，`register.checked` 是它的核对记录，`register.public` 表示这台服务器对外开放过，不要手动删。核对记录丢了，每日备份时会补上。认不出是不是这个数据库写的，就不覆盖，并说明怎么办。
-- **打开邀请注册**还要有值班表、核对过的求助热线、36 小时内成功的异地备份，以及 `evidence/409.json`（照 `evaluation.example.json` 填）。少一样，新的注册马上停下。有几个区域或几个模型时，把 `409.json` 写成列表，一个区域、一个模型一条，每条加上 `"region": "CN"` 这样的区域代码。没写的算服务器自己的区域。
+- **打开邀请注册**还要有值班表、值班群、送到过群里的测试通知、后台的网址、核对过的求助热线、36 小时内成功的异地备份，以及 `evidence/409.json`（照 `evaluation.example.json` 填）。以后少一样，新的注册马上停下，只有后台的网址不再核对，去掉它以前先运行 `./momo.sh signup close`。有几个区域或几个模型时，把 `409.json` 写成列表，一个区域、一个模型一条，每条加上 `"region": "CN"` 这样的区域代码。没写的算服务器自己的区域。
+- **打开过注册的服务器**，从备份恢复以后要通过上线检查才能重新开放，不能再用 `reopen debug`。`signup open` 会列出照现在的设置到时会被哪些拦下，例如后台和聊天页共用一个网址、没有填 `MOMO_ADMIN_ALLOW`。这两条不影响打开注册，但要在需要恢复以前改好。
 - **调试时让谁都可以注册**，在 `.env` 里填 `MOMO_SIGNUP=open`，部署一次，再运行 `./momo.sh signup open`。只要账号名和口令，不看上面那些条件，见[决策 D-41](../requirements/decisions.md#d-41-调试服务器可以开放注册只要账号名和口令)。`./momo.sh signup close` 马上停。开放过以后从备份恢复，要通过上线检查才能重新开放。
 - **让 iPhone 能用 Apple 登录**，在 `.env` 里填 `MOMO_APPLE_TEAM_ID`、`MOMO_APPLE_KEY_ID` 和 `MOMO_APPLE_PRIVATE_KEY`，三项一起填，见[构建说明](../docs/mobile-app.md#用-apple-登录)。
 - `pnpm test:server` 在本机用真实容器把部署、程序被杀后重启、回退和各种失败演练一遍，再查录音有没有留下痕迹，不碰其他项目。`node scripts/server-drill-light.mjs` 不构建镜像，只演练备份、恢复和更换口令密钥，要先 `pnpm build`。只演练更换的话，后面加 `renew`。
@@ -284,10 +286,11 @@ docker load -i momo-server-<版本>.tar.gz
 2. **谁能打开**　`MOMO_ADMIN_ALLOW` 填允许的 IP 或网段，用空格隔开，其他来源看到 403。留空表示哪里都能打开，公开上线前必须填。
 3. **值班表**　把 `oncall.example.json` 复制成 `duty/oncall.json`，填负责人和值班人的真名、班次和响应时限。写着「待定」的不能用。
 4. **值班群**　`MOMO_ADMIN_NOTIFY_URL` 填群机器人的地址，`MOMO_ADMIN_NOTIFY_KIND` 填 `feishu`、`dingtalk` 或 `wecom`。通知只有个案编号、原因代号、时间、值班人和后台链接，没有聊天内容和账号名。
+   部署以后运行 `./momo.sh duty test`，往群里发一条写明「测试消息」的通知。没送到时会写明是没有回答、连不上还是群机器人没有收下，不显示地址，也不产生个案。暂停故障通知时照样能发。送到了才能打开邀请注册，换了群再部署以后要重新发。
    服务故障也发到这个群，见[下一节](#故障通知)。谁来写回复变了也会通知，写明从哪家的哪个型号换到哪个、谁换的。换一家、退回、改了型号再启用、停用都算。
 5. **费用单价**　`MOMO_ADMIN_PRICES` 不填时，费用页只显示用量。
 
-改完运行 `./momo.sh deploy <现在的版本>`。缺值班表或值班群时照常部署，但出现危机个案时通知不到人，部署结果和 `launch-check` 都会写出来。
+改完运行 `./momo.sh deploy <现在的版本>`。缺值班表或值班群时照常部署，但出现危机个案时通知不到人，部署结果和 `launch-check` 都会写出来，邀请注册也打不开。
 
 - 从备份恢复后，后台账号全部停用，调试开关和邀请注册都关闭，要用命令重新打开。
 - 退回到没有后台的旧版本时，后台会停掉，聊天照常。退回到后台还在 8443 端口的版本时，后台打不开，聊天也照常。

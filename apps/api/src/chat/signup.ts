@@ -57,6 +57,10 @@ function copied(folder: string | undefined, now: Date) {
   const age = now.getTime() - Date.parse(String([read(folder, 'offsite.json')].flat()[0]?.at));
   return age > -3_600_000 && age < copyLastsMs;
 }
+// Written by `momo.sh duty test` once the group on duty got its message, and taken away when there is another group or
+// none. The address itself stays with the console.
+const reached = (folder: string | undefined) =>
+  !Number.isNaN(Date.parse(String([read(folder, 'duty.json')].flat()[0]?.at)));
 // The conclusion of MOMO-US-409, filled in by whoever decided. It holds for the models that were tested, not for others.
 const filled = (value: unknown) =>
   typeof value === 'string' &&
@@ -111,6 +115,9 @@ export function signupBlockers(settings: SignupSettings, now = new Date(), regio
     ...(trial ? ['没通过评估的理解模型还在试用。要去掉 MOMO_UNDERSTAND_TRIAL'] : []),
     ...(devices?.mode === 'trial' ? ['小智设备还开着试用。要把 MOMO_DEVICES 换成 on 或 off'] : []),
     ...(loadPlan(oncall?.plan) ? [] : ['没有值班表。把 oncall.example.json 复制成 duty/oncall.json，填好真实的值班人']),
+    ...(reached(evidence)
+      ? []
+      : ['值班群还没有收到过测试通知，或者收到以后换过群。填好值班群并部署，再运行 ./momo.sh duty test']),
     ...(support?.line
       ? []
       : [

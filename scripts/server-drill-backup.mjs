@@ -146,17 +146,35 @@ const conclusion = (change = {}) => {
 
 export async function backupDrill({ version }) {
   const secret = `只有我知道的暗号-${randomBytes(6).toString('hex')}`;
-  for (const name of ['MOMO_OFFSITE', 'MOMO_BACKUP_DAYS', 'MOMO_SUPPORT_REGION', 'MOMO_ADMIN_ALLOW']) change(name, '');
+  for (const name of [
+    'MOMO_OFFSITE',
+    'MOMO_BACKUP_DAYS',
+    'MOMO_SUPPORT_REGION',
+    'MOMO_ADMIN_ALLOW',
+    'MOMO_ADMIN_DOMAIN',
+    'MOMO_ADMIN_NOTIFY_URL',
+    'MOMO_ADMIN_NOTIFY_KIND'
+  ])
+    change(name, '');
   change('MOMO_SAFETY_PROVIDER', 'off');
-  change('MOMO_ADMIN_DOMAIN', consoleDomain);
   rmSync(join(place, 'duty/oncall.json'), { force: true });
   works('deploy', version);
 
-  step('206.5 · 缺值班表、热线、异地备份和 409 结论时，邀请注册打不开，逐条说明');
+  step('206.5 · 缺值班表、值班群、后台网址、测试通知、热线、异地备份和 409 结论时，邀请注册打不开，逐条说明');
   const refused = momo('signup', 'open');
   assert.equal(refused.status, 1);
-  for (const said of [/没有值班表/, /没有核对过的求助热线/, /没有成功的异地备份/, /没有外部模型评测（409）的结论/])
+  for (const said of [
+    /没有值班表/,
+    /没有值班群/,
+    /后台没有网址/,
+    /值班群还没有收到过测试通知/,
+    /没有核对过的求助热线/,
+    /没有成功的异地备份/,
+    /没有外部模型评测（409）的结论/
+  ])
     assert.match(refused.stderr, said);
+  assert.match(momo('duty', 'test').stderr, /没有送到：没有值班群/);
+  change('MOMO_ADMIN_DOMAIN', consoleDomain);
   assert.equal(sql("select admin.switch_on('registration')"), 'f');
 
   // As big as a database gets after some time. A small one fits into the pipes between the programs, and nobody notices
@@ -352,7 +370,7 @@ export async function backupDrill({ version }) {
   assert.deepEqual([ended.backup, ended.complete, ended.retained], ['done', true, ['external']]);
   assert.equal(momo('deletion', 'finish', all.id).status, 1);
 
-  step('206.5 · 四样都有了才打开。打开以后少一样，新的注册马上被拒绝，补上就好');
+  step('206.5 · 都有了才打开。值班群没收下测试通知就打不开。打开以后少一样，新的注册马上被拒绝，补上就好');
   works('debug', 'open');
   works('backup');
   const debugging = newest();
@@ -367,10 +385,55 @@ export async function backupDrill({ version }) {
     change(name, value);
   roster();
   conclusion();
-  works('deploy', version);
-  works('signup', 'open');
+  // The group is a stand-in inside the container of the console.
+  const robot = 'http://127.0.0.1:4894';
+  const group = path => {
+    change('MOMO_ADMIN_NOTIFY_URL', path && `${robot}/${path}`);
+    return works('deploy', version).stdout;
+  };
+  // It may hear about faults as well.
+  const tests = () =>
+    JSON.parse(
+      compose('exec', '-T', 'admin', 'node', '-e', `fetch('${robot}').then(r => r.text()).then(console.log)`)
+    ).filter(text => text.includes('测试消息'));
+  change('MOMO_ADMIN_NOTIFY_KIND', 'feishu');
+  assert.match(group('refuses'), /运行 \.\/momo\.sh duty test/);
+  const thrown = momo('duty', 'test');
+  assert.equal(thrown.status, 1);
+  assert.match(thrown.stderr, /群机器人没有收下，它回答的代号是 19024/);
+  assert.ok(!thrown.output.includes(robot));
+  const untold = momo('signup', 'open');
+  assert.match(untold.stderr, /还差：\n- 值班群还没有收到过测试通知.*\n改好/);
+  assert.match(untold.stderr, /从备份恢复以后要通过上线检查.*\n- 后台在哪里都能打开/);
+  group('first');
+  const cases = sql('select count(*) from safety_cases');
+  // A pause is for the notices about faults.
+  works('alerts', 'pause', '60');
+  assert.match(works('duty', 'test').stdout, /已送到值班群/);
+  works('alerts', 'pause', 'off');
+  const [text, ...more] = tests();
+  assert.match(text, new RegExp(`这是一条测试消息[^]*https://${consoleDomain}/admin/cases$`));
+  assert.equal(more.length, 0);
+  assert.equal(sql('select count(*) from safety_cases'), cases);
+  assert.match(works('signup', 'open').stdout, /从备份恢复以后要通过上线检查.*\n- 后台在哪里都能打开/);
   const open = async () => (await json('/api/local/register')).open;
   assert.equal(await open(), true);
+  // The chat service knows that a notice arrived, and not where.
+  const known = compose('exec', '-T', 'api', 'sh', '-c', 'env; cat /evidence/duty.json');
+  assert.match(known, /"at": "\d{4}-/);
+  assert.ok(!known.includes('4894'));
+  for (const [path, said] of [
+    ['second', /收到以后换过群/],
+    ['', /没有值班群/]
+  ]) {
+    group(path);
+    assert.equal(await open(), false, path);
+    assert.match(works('signup', 'status').stdout, said);
+    assert.match(momo('signup', 'open').stderr, said);
+    if (!path) group('second');
+    works('duty', 'test');
+    assert.equal(await open(), true, path);
+  }
   const without = async (file, said, text) => {
     const path = join(place, file);
     const before = readFileSync(path);
@@ -391,8 +454,6 @@ export async function backupDrill({ version }) {
 
   step('508.4 · 收紧以后恢复调试期的备份：检查没通过就不对外开放，也不能按调试开放');
   change('MOMO_ADMIN_ALLOW', '127.0.0.1/32 192.168.0.0/16 172.16.0.0/12 10.0.0.0/8');
-  change('MOMO_ADMIN_NOTIFY_URL', 'https://duty.invalid/hook');
-  change('MOMO_ADMIN_NOTIFY_KIND', 'feishu');
   works('deploy', version);
   assert.match(works('launch-check').stdout, /^通过/);
   assert.ok(there().includes('register.public'));
@@ -433,7 +494,7 @@ export async function backupDrill({ version }) {
   renameSync(join(place, 'register.away'), join(far, 'register.momo'));
   const found = momo('restore', last, 'lost');
   assert.match(found.stdout, /删除登记最后一次复制出来是[\s\S]*都已重放/, found.output);
-  assert.match(found.stderr, /没有成功的异地备份/);
+  assert.match(found.stderr, /值班群还没有收到过测试通知[\s\S]*没有成功的异地备份/);
   // This one never let anybody in. The one before it did.
   assert.match(momo('reopen', 'debug').stderr, /不能再按调试开放/);
   await closed();
@@ -441,6 +502,7 @@ export async function backupDrill({ version }) {
   assert.equal(kept(), rest);
   // The missing piece can be made while nobody gets in.
   works('backup', 'daily');
+  works('duty', 'test');
   conclusion();
   works('reopen');
   assert.equal(await say(await signIn(stays.name, stays.words), stays.conversation, '新服务器上'), fakeReply);

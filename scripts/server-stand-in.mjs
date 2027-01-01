@@ -73,7 +73,16 @@ case "$all" in
   *'from admin.invitations where used>0'*) cat public 2>/dev/null || echo f ;;
   *"admin.switch_on('debug')"*) echo f ;;
   *signup-check.js*) cat missing 2>/dev/null || true ;;
-  *'momo-server:v0 test -f apps/admin-api/dist/watch.js') exit 1 ;;
+  *'momo-server:v0 test -f apps/admin-api/dist/watch.js' | *'momo-server:v0 test -f apps/admin-api/dist/duty-test.js') exit 1 ;;
+  *'admin node apps/admin-api/dist/duty-test.js'*)
+    if [ -e no-console ]; then exit 1; fi
+    for name in URL KIND; do export "MOMO_ADMIN_NOTIFY_$name=$(sed -n "s/^MOMO_ADMIN_NOTIFY_$name=//p" ../.env)"; done
+    export DATABASE_URL=none MOMO_ADMIN_ONCALL_KEY='${'e'.repeat(64)}'
+    exec '${process.execPath}' '${root}/apps/admin-api/dist/duty-test.js' "\${all#*duty-test.js }" ;;
+  *'exec -T admin node --input-type=module'*) cat gaps 2>/dev/null || true ;;
+  *'printf %s "'*MOMO_CONSOLE_DOMAIN*) cat console 2>/dev/null || printf admin.momo.example ;;
+  *'printf %s "$MOMO_DOMAIN"') printf momo.example ;;
+  *'printf %s "$MOMO_ADMIN_ALLOW"') cat allow 2>/dev/null || printf 192.0.2.1 ;;
   *'ps --status running -q admin') [ -e no-console ] || echo c0ffee ;;
   *'up -d --wait '*' web') [ ! -e no-web ] ;;
   *'ollama ps'*) echo 'qwen3:8b 100% CPU'; sleep 1; echo; echo ;;

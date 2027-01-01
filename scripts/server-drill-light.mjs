@@ -63,6 +63,7 @@ exec '${real}' "$@"
   admin:
     ${ours}
     working_dir: /momo
+    command: ['sh', '-c', "node -e \\"import('/momo/scripts/fake-group.mjs').then(m => m.fakeGroup(4894))\\" & exec node apps/admin-api/dist/index.js"]
   web:
     image: ${caddy}
     command: ['/etc/caddy/web.sh']

@@ -128,7 +128,8 @@ try {
   docker(['build', '-q', '-t', `momo-server-web:${tag('one')}`, '-f', 'deploy/server/web.Dockerfile', '.']);
   layOut();
   standIns();
-  for (const name of ['fake-chat.mjs', 'fake-ears.mjs']) cpSync(join(root, 'scripts', name), join(place, name));
+  for (const name of ['fake-chat.mjs', 'fake-ears.mjs', 'fake-group.mjs'])
+    cpSync(join(root, 'scripts', name), join(place, name));
   writeFileSync(
     join(place, 'stand-in.mjs'),
     `import { fakeChat } from './fake-chat.mjs';
@@ -146,6 +147,10 @@ await fakeEars(4893);
       - ./fake-chat.mjs:/drill/fake-chat.mjs:ro
       - ./fake-ears.mjs:/drill/fake-ears.mjs:ro
       - ./stand-in.mjs:/drill/stand-in.mjs:ro
+  admin:
+    command: ['sh', '-c', "node -e \\"import('/drill/fake-group.mjs').then(m => m.fakeGroup(4894))\\" & exec node apps/admin-api/dist/index.js"]
+    volumes:
+      - ./fake-group.mjs:/drill/fake-group.mjs:ro
 `
   );
 

@@ -25,6 +25,7 @@ usage='用法：./momo.sh <命令>
   status             看版本、程序、数据库和备份的状态
   alerts pause <分钟|off>
                      维护以前先暂停故障通知，最多 1440 分钟，到时间自己恢复。off 是现在就恢复
+  duty test          往值班群发一条测试通知。送到以后才能打开邀请注册，换了群要再发一次
   account <账号名>   开一个账号，口令只显示一次
   signup <open|close|status>
                      打开或关闭邀请注册。条件没满足时不会打开，并说明是哪一条
@@ -207,6 +208,39 @@ duty_gaps() {
     if (!process.env.MOMO_ADMIN_NOTIFY_URL) console.log("- 没有值班群。填 MOMO_ADMIN_NOTIFY_URL 和 MOMO_ADMIN_NOTIFY_KIND");
     ' </dev/null 2>/dev/null
 }
+# The same, and whether they can open the case. Only signup asks for the address of the console as well.
+reach_gaps() {
+  local address
+  duty_gaps "$1" || say '- 读不出值班设置，看 ./momo.sh status'
+  address=$(page_setting "$1" '{MOMO_CONSOLE_DOMAIN:-$MOMO_ADMIN_DOMAIN}' 2>/dev/null) || address=''
+  [ -n "$address" ] || say '- 后台没有网址，值班的人打不开个案。填 MOMO_ADMIN_DOMAIN'
+}
+# Did a test notice arrive at the group that is in .env now? The chat service reads the note, and takes nobody new without it
+# (MOMO-US-206). It never gets the address, so a note about another group has to go before it starts. Versions from before
+# the note do not look at it, and cannot say which group it is about.
+check_duty_note() {
+  local group
+  [ -f evidence/duty.json ] && docker run --rm --network none "momo-server:$1" test -f apps/admin-api/dist/duty-test.js </dev/null 2>/dev/null || return 0
+  group=$(dc "$1" run --rm --no-deps -T admin node apps/admin-api/dist/duty-test.js mark </dev/null 2>/dev/null) || group=''
+  [ -n "$group" ] && grep -qF "\"$group\"" evidence/duty.json || rm -f evidence/duty.json
+}
+duty_test() {
+  local version said
+  version=$(saved current)
+  has_console "$version" || fail '现在运行的版本还没有后台。'
+  # Goes out even while the notices about faults are paused.
+  said=$(dc "$version" exec -T admin node apps/admin-api/dist/duty-test.js </dev/null 2>/dev/null) || {
+    # What arrived once proves nothing any more.
+    rm -f evidence/duty.json
+    fail "没有送到：${said:-后台没有运行，或者这个版本还不能发测试通知，看 ./momo.sh status}。
+送到以前不能打开邀请注册，已经打开的也不接受新的注册。"
+  }
+  printf '{ "at": "%s", "group": "%s" }\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$said" >evidence/duty.json.partial
+  chmod 644 evidence/duty.json.partial
+  place evidence/duty.json
+  say '已送到值班群。请到群里看一眼，那条消息写着「测试消息」。'
+  say '换了值班群再部署以后，要重新发一次。'
+}
 private_address() { [[ $1 =~ ^(0|10|127|169\.254|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\. ]] && ! [[ $1 =~ [A-Za-z] ]]; }
 # What one program says about its own settings. What Compose says when it does not get that far is not repeated here: for a
 # quote without an end in .env it holds the value. The command in the message does the same once more and shows it.
@@ -330,6 +364,7 @@ start() {
   chmod 755 duty evidence
   tell_closed
   [ -n "$(setting MOMO_OFFSITE)" ] || rm -f evidence/offsite.json
+  check_duty_note "$1"
   for name in duty/oncall.json evidence/409.json evidence/offsite.json evidence/pause.json; do [ ! -f $name ] || chmod 644 $name; done
   tell_backup || true
   names=$(programs "$1")
@@ -378,8 +413,12 @@ look() {
       [ -n "$(setting MOMO_ADMIN_ALLOW)" ] || say '注意：后台在哪里都能打开。公开上线前要填 MOMO_ADMIN_ALLOW。'
     fi
     gaps=$(duty_gaps "$version") || gaps='- 读不出值班设置'
-    [ -z "$gaps" ] || say "注意：出现危机个案时通知不到人：
+    if [ -n "$gaps" ]; then
+      say "注意：出现危机个案时通知不到人：
 $gaps"
+    elif [ ! -f evidence/duty.json ]; then
+      say '注意：还不知道通知能不能送到值班群。运行 ./momo.sh duty test 发一条测试通知。'
+    fi
   fi
   [ -n "$(timer_time)" ] || say '注意：每日备份没有打开。填 MOMO_OFFSITE 和 MOMO_BACKUP_DAYS，再运行 ./momo.sh backup auto <时:分>。'
   command -v curl >/dev/null || return 0
@@ -592,30 +631,42 @@ status() {
 
 switched() { psql "$1" -c "select admin.switch_on('$2')" </dev/null; }
 signup() {
-  local version open blockers anyone=''
+  local version open blockers missing later='' anyone=''
   version=$(saved current)
   # The settings of the programs that are running, not the ones .env may have got since.
   blockers=$(dc "$version" exec -T api node apps/api/dist/signup-check.js </dev/null 2>/dev/null) || blockers='- 读不出正在运行的设置，看 ./momo.sh status'
   # Open to anyone while debugging (D-41). It asks for nothing else, but says what is missing. The program says so itself: a
   # version from before D-41 gets the setting too and goes on asking for an invitation.
   case $blockers in *MOMO_SIGNUP=open*) anyone=1 ;; esac
+  missing=$blockers
+  # Both programs may miss the roster.
+  [ "$1" = close ] || missing=$(printf '%s\n' "$blockers" "$(reach_gaps "$version")" | awk 'NF && !seen[$0]++')
   case $1 in
     open)
+      # Once signup was open, `reopen` wants the launch check to pass (MOMO-US-508). Better known now than after a restore.
+      later=$(launch_problems "$version") || later="- $later"
+      later=$(printf '%s\n' "$later" | grep -vxF -e "$missing" || true)
+      [ -z "$later" ] || later="打开过注册的服务器，从备份恢复以后要通过上线检查才能重新开放。照现在的设置，到时还会被这些拦下：
+$later"
       if [ -n "$anyone" ]; then
         psql "$version" -c "select admin.set_switch('registration',true)" </dev/null >/dev/null
         now_public
         say '注册已对所有人开放，不用邀请码。停下来用 ./momo.sh signup close。'
         say "这只适合调试。正式上线前还差：
-${blockers}"
+${missing}"
+        [ -z "$later" ] || say "$later"
         return
       fi
-      [ -z "$blockers" ] || fail "没有打开邀请注册，还差：
-${blockers}
-改好 .env 以后要重新部署一次，再来打开。"
+      [ -z "$missing" ] || fail "没有打开邀请注册，还差：
+${missing}
+改好 .env 以后要重新部署一次，再来打开。${later:+
+$later}"
       psql "$version" -c "select admin.set_switch('registration',true)" </dev/null >/dev/null
       now_public
       say '邀请注册已打开。拿到邀请码的人可以注册了。以后少了其中一条，新的注册会自动停下。'
+      say '后台的网址只在打开时核对。以后要去掉它，先运行 ./momo.sh signup close。'
       say '提醒：打开前，负责人要按准入清单确认过。'
+      [ -z "$later" ] || say "$later"
       ;;
     close)
       psql "$version" -c "select admin.set_switch('registration',false)" </dev/null >/dev/null
@@ -625,7 +676,7 @@ ${blockers}
       open=$(switched "$version" registration) || fail '读不出状态。'
       case $open:$anyone in t:1) say '注册：开，谁都可以注册' ;; t:) say '邀请注册：开' ;; *) say '注册：关' ;; esac
       [ "$open" != t ] || [ -n "$anyone" ] || [ -z "$blockers" ] || say "现在不接受新的注册，因为：
-${blockers}"
+${missing}"
       psql "$version" -F '  ' -c "select id,used||'/'||uses||' 人',to_char(expires_at at time zone 'Asia/Shanghai','YYYY-MM-DD HH24:MI')||' 到期',
         case when revoked_at is not null then '已作废' when expires_at<=now() then '已过期' when used>=uses then '已用完' else '可用' end
         from admin.invitations order by created_at desc limit 20" </dev/null
@@ -759,7 +810,7 @@ $problems"
 command=${1:-}
 [ $# -eq 0 ] || shift
 case $command:$# in
-  secrets:0 | backup:[012] | restore:[12] | reopen:[01] | deletion:[12] | rollback:0 | status:0 | models:1 | voice:1 | deploy:1 | account:1 | app:2 | signup:1 | invite:2 | uninvite:1 | operator:[123] | debug:1 | launch-check:0 | alerts:2 | renew:[1-9] | renew:[1-9][0-9] | logs:0 | logs:1) need_env ;;
+  secrets:0 | backup:[012] | restore:[12] | reopen:[01] | deletion:[12] | rollback:0 | status:0 | models:1 | voice:1 | deploy:1 | account:1 | app:2 | signup:1 | invite:2 | uninvite:1 | operator:[123] | debug:1 | launch-check:0 | alerts:2 | duty:1 | renew:[1-9] | renew:[1-9][0-9] | logs:0 | logs:1) need_env ;;
   *) fail "$usage" ;;
 esac
 case $command in secrets | alerts) ;; *) need_docker ;; esac
@@ -771,7 +822,7 @@ case $command:${1:-} in
     wait_turn
     lock
     ;;
-  secrets:* | deploy:* | models:* | voice:* | rollback:* | backup:* | restore:* | reopen:* | deletion:* | renew:*) lock ;;
+  secrets:* | deploy:* | models:* | voice:* | rollback:* | backup:* | restore:* | reopen:* | deletion:* | renew:* | duty:*) lock ;;
 esac
 case $command in
   secrets) secrets ;;
@@ -826,6 +877,10 @@ case $command in
     [ "$1" = pause ] || fail "$usage"
     [[ $2 =~ ^(off|[1-9][0-9]{0,3})$ ]] && { [ "$2" = off ] || [ "$2" -le 1440 ]; } || fail '分钟填 1 到 1440，马上恢复写 off。'
     pause_alerts "$2"
+    ;;
+  duty)
+    [ "$1" = test ] || fail "$usage"
+    duty_test
     ;;
   account) dc "$(saved current)" exec -T api node apps/api/dist/accounts.js create "$1" </dev/null ;;
   app)

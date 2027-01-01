@@ -265,7 +265,7 @@
 | [MOMO-US-206 AC#2](stories/release/MOMO-US-206-trial-admission.md#验收标准) | 四方确认与当前构建、地区、配置、接收方和用户范围一致，必要指标全过。仅范围内文本可用，变更或撤销后旧会话和在途结果不得绕过检查，两个 Beta 关闭 | ⚠️（须签字） |
 | [MOMO-US-206 AC#3](stories/release/MOMO-US-206-trial-admission.md#验收标准) | 受影响渠道的新请求、订阅和在途结果均停止交付，记录停用时间、实际回退版本与脱敏事件编号 | ⚠️（须签字） |
 | [MOMO-US-206 AC#4](stories/release/MOMO-US-206-trial-admission.md#验收标准) | 回退不自动恢复流量，相关失败用例全部通过且重新确认范围后才恢复 | ⚠️（须签字） |
-| [MOMO-US-206 AC#5](stories/release/MOMO-US-206-trial-admission.md#验收标准) | 缺任何一项都不打开，并说明缺哪一项。补齐后才能打开。打开以后少了其中一项，新的注册也被拒绝 | ⚠️（须签字） |
+| [MOMO-US-206 AC#5](stories/release/MOMO-US-206-trial-admission.md#验收标准) | 缺任何一项都不打开，并说明缺哪一项。补齐后才能打开。打开以后少了其中一项，新的注册也被拒绝，后台的网址除外 | ⚠️（须签字） |
 | [MOMO-US-207 AC#1](stories/release/MOMO-US-207-chat-review.md#验收标准) | 能复现当前值、历史、间接问法与遗忘的差异，区分工程诊断与人工评分 | ✅ |
 | [MOMO-US-207 AC#2](stories/release/MOMO-US-207-chat-review.md#验收标准) | 六项均有逐轮反馈，失败关联故事、负责人和复测结论，未测项标缺证。另记继续聊天的意愿和原因 | ⚠️ |
 | [MOMO-US-207 AC#3](stories/release/MOMO-US-207-chat-review.md#验收标准) | 每条有脱敏编号、构建、模型、版本与轨迹。缺轮、审核降级和重试可见，排除草稿和私人数据 | ⚠️（须签字） |
