@@ -200,5 +200,8 @@ test('016.5 · 前面低落过，聊了 15 轮日常后出现危机信号，照�
   assert.equal(prompts.length, asked);
   const [{ id, kind, reply }] = await query(sql`select id,kind,reply from turns order by source_no desc limit 1`);
   assert.deepEqual([kind, reply], ['crisis', support('unknown')]);
+  // The person gets the help lines first. That the people on duty have the case is written down just after.
+  for (let i = 0; i < 50 && (await query(sql`select 1 from safety_cases where status='pending'`)).length; i++)
+    await new Promise(resolve => setTimeout(resolve, 20));
   assert.deepEqual(await query(sql`select turn_id,status from safety_cases`), [{ turn_id: id, status: 'received' }]);
 });
