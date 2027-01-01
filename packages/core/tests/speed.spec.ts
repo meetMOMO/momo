@@ -16,7 +16,8 @@ import {
   roomReply,
   ruleIntent,
   saysMinor,
-  withoutInventedLife
+  withoutInventedLife,
+  withoutGaps
 } from '../dist/index.js';
 
 // Every rule here once needed seconds or longer for a message of the allowed length, because a repeated part could be
@@ -58,6 +59,16 @@ test('007.1 · 回复语言 · 很多左引号没有配对，前面几条也一�
     const text = long('', mark, 'x', 100_000);
     inTime(() => replyLanguage(text, Array(8).fill({ input: text })));
   }
+});
+test('汉字之间的空格 · 去掉，很长的一串也一样快', () => {
+  for (const [text, closed] of [
+    ['我 想\t\n死', '我想死'],
+    [' 我 ok 吗 ', '我ok吗'],
+    ['I want to  die', 'I want to  die'],
+    ['𠮷 x 𠮷', '𠮷x𠮷']
+  ] as const)
+    expect(withoutGaps(text)).toBe(closed);
+  for (const part of [' ', '\t', '\n ']) inTime(() => withoutGaps(long('a', part, 'b', 100_000)));
 });
 test('帮我记住 · 要记的话后面跟着很长的笑声', () => {
   for (const part of ['哈', '哈哈', '哈哈这个']) inTime(() => noteRequest(long('我怕狗', part, '呀请记住')));

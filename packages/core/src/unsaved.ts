@@ -3,7 +3,7 @@
 // sensitive topic was mentioned, so there is nothing to export, summarise or delete afterwards.
 import { sharing } from './events.js';
 import type { FactKey } from './facts.js';
-import type { ReplyLanguage } from './language.js';
+import { withoutGaps, type ReplyLanguage } from './language.js';
 import type { Prompt } from './policy.js';
 import { englishPreference } from './preferences.js';
 
@@ -57,7 +57,7 @@ const neverNoted =
 const inGroups = /(?:\d[ -]?){11,}|\b\d{3}[ -]\d{3}[ -]\d{4}\b/;
 export const unsavedKind = (input: string) => {
   const text = input.normalize('NFKC');
-  const closed = text.replace(/(?<=\p{Script=Han})\s+|\s+(?=\p{Script=Han})/gu, '');
+  const closed = withoutGaps(text);
   return (
     inGroups.test(text) ||
     [text, closed].some(said => neverNoted.test(said) || disclosures.some(pattern => pattern.test(said)))

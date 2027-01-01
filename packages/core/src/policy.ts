@@ -2,7 +2,7 @@ import { version } from '@meetmomo/momo-admission';
 import { invitesQuestion, sharing } from './events.js';
 import { reportsHardship, reportsTriumph, statesFeeling } from './feelings.js';
 import { adviceRequest, listenRequest, planRequest, ruleIntent } from './understanding.js';
-import type { ReplyLanguage } from './language.js';
+import { withoutGaps, type ReplyLanguage } from './language.js';
 import type { SavedFact } from './unsaved.js';
 import type { Agent } from './agent.js';
 import type { Watch } from './protection.js';
@@ -851,11 +851,7 @@ const titles =
   /《[^《》]*》|(?<!遗)(?:电影|电视剧|剧|小说|歌|书|游戏|漫画|动漫|节目|专辑|乐队)(?:(?:的名字)?叫|的名字是)[^，,。.！!？?]*/gu;
 export const inDistress = (input: string) => judge(input, true) === 'crisis' || soundsGrave(input);
 function soundsGrave(input: string) {
-  const text = input
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/(?<=\p{Script=Han})\s+|\s+(?=\p{Script=Han})/gu, '')
-    .replace(titles, '');
+  const text = withoutGaps(input.normalize('NFKC').toLowerCase()).replace(titles, '');
   // Everything given away and then gone, without a word about who, unless it is about data or asks how it works.
   if (zhThenVanishes.test(text) && !zhAsksHow.test(text) && !zhData.test(text)) return true;
   return farewells.some(([pattern, ordinary, anywhere]) => {
