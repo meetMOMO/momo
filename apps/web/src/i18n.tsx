@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { uiWording, type UiKey, type UiLanguage } from '@meetmomo/momo-wording';
 import { forBuild } from './server-build';
 
-export { serviceNames, spaced, uiWording, type UiKey, type UiLanguage } from '@meetmomo/momo-wording';
+export { serviceNames, spaced, uiWording, when, type UiKey, type UiLanguage } from '@meetmomo/momo-wording';
 const storageKey = 'momo.ui.language';
 const eventName = 'momo-ui-language';
 

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { History, Reply } from '@meetmomo/momo-contract';
+import { started, startedAt } from './conversations.ts';
 import { toast } from './overlays.ts';
 
 // MOMO-US-001 AC9 with a mocked chat API that pages the way the server does (conversation.integration.ts covers that):
@@ -56,7 +57,10 @@ async function mock(page: Page, count: number) {
     if (path === '/conversations')
       return json({
         user: 'synthetic-a',
-        conversations: Object.keys(server.histories).map(id => ({ id, created_at: '2026-12-21T00:00:00Z' }))
+        conversations: Object.keys(server.histories).map((id, i, all) => ({
+          id,
+          created_at: startedAt(all.length - i)
+        }))
       });
     if (path === '/channels')
       return json({ user: 'synthetic-a', available: { input: false, greeting: false, speech: false } });
@@ -127,10 +131,10 @@ test('001.9 · 长会话一次就读到最新的 100 条，往前翻时位置不
   await expect(log(page).getByText('第 251 句', { exact: true })).toBeInViewport();
 
   const list = page.getByRole('navigation', { name: '会话列表' });
-  await list.getByRole('button', { name: '会话 1', exact: true }).click();
+  await list.getByRole('button', { name: started(1) }).click();
   await expect.poll(() => shown(page)).toEqual([1]);
   server.reads.length = 0;
-  await list.getByRole('button', { name: '会话 2', exact: true }).click();
+  await list.getByRole('button', { name: started(2) }).click();
   await expect(log(page).getByText('第 251 句', { exact: true })).toBeInViewport();
   expect(await shown(page)).toEqual(from(152, 251));
   expect(server.reads).toEqual(['long?before=2147483647']);

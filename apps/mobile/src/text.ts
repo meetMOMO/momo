@@ -14,6 +14,7 @@ import {
   signupCopy,
   uiWording,
   watchNotice,
+  when as at,
   type UiKey,
   type UiLanguage
 } from '@meetmomo/momo-wording';
@@ -52,5 +53,4 @@ export const failed = ({ code, retry }: Failure) =>
       notice_changed: own.signup.noticeChanged
     }) as Record<string, string>
   )[code] ?? (retry ? own.failures.busy : own.failures.refused);
-export const when = (time: string) =>
-  new Date(time).toLocaleString(language, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+export const when = (time: string) => at(language, time);

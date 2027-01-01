@@ -1,7 +1,8 @@
 import { expect, type Page } from '@playwright/test';
+import { startedAt } from './conversations.ts';
 
 export const draft = (page: Page) => page.getByLabel('消息', { exact: true });
-export const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+export const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: true });
 export const active = (page: Page) => page.evaluate(() => (window as any).track?.readyState);
 export const workerReady = (page: Page) => page.evaluate(() => typeof (window as any).worker?.onmessage === 'function');
 export const signal = (page: Page, name: string) => page.evaluate(value => (window as any).notify(value), name);
@@ -73,6 +74,7 @@ export async function setup(
   const localSpeech = !!speechMode;
   const chat = speechMode === true ? '/chat' : '/local';
   const user = options.user ?? (chat === '/chat' ? 'synthetic-a' : 'local:demo');
+  const made = new Map(conversations.map((id, i) => [id, startedAt(conversations.length - i)]));
   const consent = options.consent ?? { enabled: speechMode === true };
   const state = {
     input: options.input ?? true,
@@ -236,7 +238,9 @@ export async function setup(
     }
     if (path.endsWith('/conversations')) {
       const agent = localSpeech ? { name: 'Momo', description: '', style: '', version: 0 } : undefined;
-      return route.fulfill({ json: { user, agent, conversations: conversations.map(id => ({ id })) } });
+      return route.fulfill({
+        json: { user, agent, conversations: conversations.map(id => ({ id, created_at: made.get(id) })) }
+      });
     }
     if (path.endsWith('/turns')) {
       const conversation = path.split('/').at(-2)!;

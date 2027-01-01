@@ -8,7 +8,7 @@ import { hasModelStatus, ModelPicker, useLocalModel, type ModelSelection } from 
 import { MusicBar, MusicToggle } from './music-bar';
 import { music, player, useMusicOf } from './music';
 import { serverBuild } from './server-build';
-import { LanguagePicker, uiText, useUiLanguage, type UiKey, type UiLanguage } from './i18n';
+import { LanguagePicker, uiText, useUiLanguage, when, type UiKey, type UiLanguage } from './i18n';
 import { PhraseGuide } from './phrase-guide';
 import { MessageLog, PendingMessage, ReplyMessage } from './chat-messages';
 import { messageForDraft, reconcileDraft, type Draft } from './chat-draft';
@@ -1552,7 +1552,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
     if (!current || !account) return;
     const sure = await ask({
       title: uiText(language, 'removeConversation'),
-      text: uiText(language, 'removeConfirm'),
+      text: uiText(language, 'removeConfirm', { time: when(language, current.created_at) }),
       confirm: uiText(language, 'remove'),
       cancel: uiText(language, 'cancel'),
       danger: true
@@ -1680,7 +1680,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
                 )}
                 <div className="chat-menu">
                   <nav aria-label={uiText(language, 'conversations')}>
-                    {account.conversations.map((item, i) => (
+                    {account.conversations.map(item => (
                       <button
                         key={item.id}
                         aria-current={item.id === current?.id}
@@ -1690,7 +1690,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
                         }}
                       >
                         <MessageCircle size={16} />
-                        {uiText(language, 'conversation', { number: account.conversations.length - i })}
+                        {when(language, item.created_at)}
                         {item.client && item.client !== 'web' && (
                           <small className="conversation-origin">
                             {item.name ?? devicesCopy[language].clients[item.client]}
